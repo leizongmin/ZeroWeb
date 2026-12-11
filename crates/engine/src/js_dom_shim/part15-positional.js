@@ -1111,10 +1111,31 @@
       try { shadowFaceF = st.container != null && st.container.nodeType === 11 && st.container.host != null; } catch (_eShF) { shadowFaceF = false; }
       var kidsF = _p15ParseInert(head, hostHandleF, st.isTplContents, shadowFaceF);
       _p15Sanitize(kidsF, st.processed, st.safe, st.san);
-      var batchF = [];
+      // k354（wptfyi-dom）：mid-flush 锚复校＋逐 kid 解析位 script 执行——
+      // spec：https://wicg.github.io/declarative-partial-updates/（stream
+      // write 的 parser-inserted script 同步执行序）。
+      // stream-insertion-logic C 族「ref_node 位移 mid-chunk」矩阵（~44F）根因：
+      // 旧序整批落位后 flush 尾才执行 script，批内 script 的位移副作用恒发生在
+      // 全部 kid 落位**之后**（写恒 resolve、script 后 token 全部落位）。spec
+      // 流式插入＝parser-inserted script 语义：script 元素插入即同步执行（阻塞
+      // 后续 token 插入），故 kid 落位后立即执行该 kid 子树内 script，下一 kid
+      // **创建/物化前**锚复校判死 → 该写拒绝（parser-abort 标 → 轻中止：已落位
+      // 节点存活＝B6 族 innerHTML 钉面），未到 kid 永不物化（inert 断言面：CE
+      // 不构造、img 不装载——「inert document creation」族）。宽容形（语料
+      // 「temporarily displaced ... restore」案）：判定位＝逐 kid 检查点而非位移
+      // 事件位——位移后下一次插入尝试前已复位则锚活，流继续。script 相对执行
+      // 序不变（逐 kid doc 序＝旧 flush 尾 doc 序，_collectScripts 根自身入列同
+      // 源），仅相对后续落位前移＝spec 序。表族上下文 script（table-text foster
+      // 4 案）同批 foster 兄弟仍先落位＝k355 残面（真解析位执行需引擎 parser
+      // 深项刀位），本刀零回退。尾持保证跨写拼装 script 不早执行（不完整标签
+      // 滞留 buffer 不入批次）不变。
+      var scriptsOnF = !st.isTplContents && _p15RunScriptsOn(st.options, st.processed, st.safe);
+      var abortF = false;
       for (var iF = 0; iF < kidsF.length; iF++) {
         var kidF = kidsF[iF];
         if (!kidF) continue;
+        // mid-flush 锚复校先于物化（inert 断言面——锚死后 kid 永不创建）。
+        if (_p15AnchorDead && _p15AnchorDead()) { abortF = true; break; }
         kidF = _p15Materialize(kidF, st.container, st.safe);
         if (!kidF) continue;
         try {
@@ -1136,17 +1157,33 @@
           } else st.container.appendChild(kidF);
         } catch (_eInsF) { continue; }
         st.inserted.push(kidF);
-        batchF.push(kidF);
+        // 逐 kid 解析位执行（门同旧 flush 尾：runScripts 有效性 + 连接性 + 模板
+        // contents 永不执行——scriptsOnF 已并 isTplContents）。
+        if (scriptsOnF && _p15Connected(st.container)) {
+          _p15EvalScripts(_collectScripts([kidF]));
+          // 执行后锚复校（k354 第二判定位）：script 是**末位幸存 kid** 时下一轮
+          // 检查不触发（shape「removeElements subtree」/「adoption agency」——
+          // script 后 token 已被消毒剔除/不产节点，写须仍拒）。宽容语义按语料
+          // 「no tokens follow → 无插入尝试 → 无错」钉形：仅当①尚有后续 kid
+          // （下一轮检查同判，此处提前断）或②head 内末个 `</script>` 之后存在
+          // 非空白内容（消毒剔除的 token / 不产节点的杂散闭标签 `</b>` 面）才
+          // abort；末 kid 且 script 后零内容＝「moving ref back ... continue」
+          // 宽容案（写 resolve，ref 复位后流继续）。
+          if (_p15AnchorDead && _p15AnchorDead()) {
+            if (iF < kidsF.length - 1) { abortF = true; break; }
+            var _p15LowH = head.toLowerCase();
+            var _p15Sc = _p15LowH.lastIndexOf('</script');
+            var _p15Tail = '';
+            if (_p15Sc >= 0) {
+              var _p15Gt = _p15LowH.indexOf('>', _p15Sc);
+              _p15Tail = _p15Gt >= 0 ? head.slice(_p15Gt + 1) : '';
+            }
+            if (_p15Tail.replace(/\s+/g, '') !== '') { abortF = true; break; }
+          }
+        }
       }
-      // 脚本执行挂逐冲刷（语料 stream-html-unsafe「should execute scripts when
-      // connected」三写案：`</script>` 补全的冲刷批次立即执行；尾持保证跨写
-      // 拼装的 script 不早执行——不完整标签滞留 buffer 不入批次）。批次本地
-      // 收集防跨冲刷重执行。门同 _posHtml step 7：runScripts 有效性 + 连接性 +
-      // 模板 contents 永不执行。
-      if (!st.isTplContents && _p15RunScriptsOn(st.options, st.processed, st.safe)
-          && _p15Connected(st.container)) {
-        _p15EvalScripts(_collectScripts(batchF));
-      }
+      if (abortF) return true;
+      return false;
     };
     // 逐写体（k348 自 sink write 抽出——原体不动，便于错误臂包裹）。
     var _p15WriteSink = function (st, chunk) {
@@ -1178,7 +1215,15 @@
         return globalThis.Promise.reject(dead2S);
       }
       st.buffer += convS;
-      _p15Flush(st, false);
+      // 刀k354：mid-flush 锚死（批内 script 位移 ref 后下一 kid 检查点判死）
+      // → 该写拒绝同写前/强转后两臂（parser-abort 标 → 错误臂 _p15RejectAbort
+      // 轻中止分流；后续写经流 errored 态携 storedError 恒拒）。
+      if (_p15Flush(st, false)) {
+        var dead3S = _hierEx('stream' + pos.charAt(0).toUpperCase() + pos.slice(1) + 'HTML'
+          + (safe === false ? 'Unsafe' : ''));
+        dead3S.__zwP15ParserAbort = true;
+        return globalThis.Promise.reject(dead3S);
+      }
     };
     // 错误面共享臂（k348）：sink abort 显式臂与 sink write 错误臂（chunk
     // DOMString 强转抛错／锚定失效 rejected promise）收敛到此——拒绝写＝流
@@ -1303,6 +1348,9 @@
       close: function () {
         if (stateS.closed) return;
         stateS.closed = true;
+        // k354：close 尾冲刷锚死（批内 script 位移）→ 余 kid 弃（flush 返真）
+        // 但 close 照常 resolve——close 时序 parser-abort 的 rejected close 语义
+        // 无语料断言面，挂引擎 parser 深项刀位（FIXME）。
         _p15Flush(stateS, true);
         // 脚本执行已挂逐冲刷（close 只冲刷尾批）；模板 contents 永不执行由
         // _p15Flush 门保持。
