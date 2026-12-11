@@ -45214,6 +45214,38 @@ return e;
         _zwTransientActive = false;
         return;
       }
+      // 刀svgnav（wptfyi-network DC-2 mixed 余量面）：锚 target 命名帧臂——spec
+      // following hyperlinks 的 chosen navigable 步（the rules for choosing a
+      // navigable：非关键字 target 按 name 匹配 document tree 内嵌 navigable）。
+      // 命中 iframe[name=target] → 经 `__zw_reload_iframe` 导航该帧（s138 form
+      // target named-frame 同形复用：子文档装载/脚本执行/parent.postMessage
+      // 回投全链既有——mixed-content svg-a-tag 判据管道 requestViaSVGAnchor
+      // ＝动态插 `<iframe name>` ＋ SVG `<a href target=name>` 合成 click，依赖
+      // 本臂使 document.py 载入命名帧并向父窗回投射据）。未命中名回落既有
+      // 顶层行为（navigate-svg-anchor-fragment 等既有语料零漂移）；关键字
+      // _self/_parent/_top 维持顶层近似。
+      // https://html.spec.whatwg.org/multipage/document-sequences.html#the-rules-for-choosing-a-navigable
+      if (_r154Target !== '' && _r154Target !== '_self' && _r154Target !== '_parent'
+          && _r154Target !== '_top' && _r154Target !== '_blank') {
+        var _r154Frame = null;
+        try {
+          var _r154Frames = globalThis.document.querySelectorAll('iframe');
+          for (var _r154Fi = 0; _r154Fi < _r154Frames.length; _r154Fi++) {
+            if (_r154Frames[_r154Fi].getAttribute('name') === _r154Target) { _r154Frame = _r154Frames[_r154Fi]; break; }
+          }
+        } catch (_e154fq) {}
+        if (_r154Frame && typeof globalThis.__zw_reload_iframe === 'function') {
+          try {
+            var _r154BaseN = (typeof globalThis._zwDocBaseURL === 'function')
+              ? globalThis._zwDocBaseURL() : String(globalThis.location.href || 'about:blank');
+            var _r154AbsN = new URL(String(_r154Href), _r154BaseN).href;
+            globalThis.__zw_reload_iframe(_r154Frame, _r154AbsN, {});
+          } catch (_e154rn) {}
+          globalThis.__zwNavDownloadRequest = null;
+          _zwTransientActive = false;
+          return;
+        }
+      }
       var _r154Se = null;
       try { _r154Se = (sel || handle) ? _makeProxy(sel, handle) : null; } catch (_e154se2) { _r154Se = null; }
       try {
