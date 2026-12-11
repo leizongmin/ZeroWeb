@@ -2201,6 +2201,24 @@
             if (arguments.length < 1) {
               throw new TypeError("Failed to execute 'setHTML' on 'Element': 1 argument required, but only 0 present.");
             }
+            // 刀k342 script-safe receiver 门（whatwg/html#12753——safe setHTML
+            // 接收者 script → 静默 no-op；live wrapper localName 读，不经
+            // _zwTagFast 缓存——跨测试句柄键复用毒化实证）。ns 域收窄（pos1
+            // script-safe 页 §7 对照案定谳）：HTML/SVG ns 才是门域，自定义 ns 的
+            // 'script' 形元素正常落位；前缀容差同 part15 _k342ScriptFace。
+            try {
+              var _k342r = sel ? _wrapSelector(sel) : (handle != null ? _wrapHandle(handle) : null);
+              if (_k342r && _k342r.nodeType === 1) {
+                var _k342ln = String(_k342r.localName || '').toLowerCase();
+                if (_k342ln === 'script' || _k342ln.slice(-7) === ':script') {
+                  var _k342ns = null;
+                  try { _k342ns = _k342r.namespaceURI; } catch (_eK342ns) { _k342ns = null; }
+                  if (_k342ns == null || _k342ns === ''
+                      || _k342ns === 'http://www.w3.org/1999/xhtml'
+                      || _k342ns === 'http://www.w3.org/2000/svg') return;
+                }
+              }
+            } catch (_eK342r) {}
             globalThis.__zwSanSetHtml(sel, handle, null, value, options, true);
           };
         }
@@ -2658,6 +2676,21 @@
               if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_tcrm) {} }
               _r145SelKids().push(c);
               _zwK91Set(c, 'parentNode',  _tplContent);
+              // 刀k342（positional 三页复发根因）：handle 形子补写父反链
+              // {plainParent: 视图}——k247 sweep 资格门①把 createElement 产物
+              // 挡在 R155 全扫外（该门反链 miss ⇒ 不在容器的无变量对 mock push
+              // 臂不成立：本 push 只写 K91 own 槽，proxy 读经 get trap 拦截取
+              // _parentNodeFor，门下直落 R51 fallback null → part15 位置管线
+              // `parent == null` 静默返回）。plainParent 形（R180 消费臂）返
+              // **contents 视图本体**——spec parentNode 语义 + `_hierOk`
+              // __zwTplContents 印放行 + `<td>` 模板上下文（isTplContents 臂）+
+              // template 元素直接子（引擎 appendChild 写 parentHandle 形）与
+              // content 子（本写点）两形态在 `_posHtml` HRE 门可判。
+              try {
+                if (c && typeof c === 'object' && c.__zwHandle != null) {
+                  _zwNodeParent[c.__zwHandle] = { plainParent: _tplContent };
+                }
+              } catch (_eK342pl) {}
               // 刀127.2（wptfyi-dom s10k155）：视图 registry 直写绕过 _mo_notify 汇流点，
               // 必须显式 bump 父链代际——上方 pre-insert 摘旧父步读 `c.parentNode` 会
               // 触发 R155 sweep miss（本 push 之前 registry 无 c），刀127 的 sweep memo
@@ -2704,6 +2737,12 @@
               if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_tibr) {} }
               if (ref == null || _tidx < 0) _tkids.push(c); else _tkids.splice(_tidx, 0, c);
               _zwK91Set(c, 'parentNode',  _tplContent);
+              // 刀k342：同 appendChild——handle 形子父反链 plainParent 写点。
+              try {
+                if (c && typeof c === 'object' && c.__zwHandle != null) {
+                  _zwNodeParent[c.__zwHandle] = { plainParent: _tplContent };
+                }
+              } catch (_eK342pl2) {}
               // 刀127.2：同 appendChild——registry 直写后 bump 父链代际（R155 sweep
               // memo 失效契约；pre-insert 摘旧父步的 miss 扫描先落 null memo）。
               if (typeof _zwParentLinkBump === 'function') _zwParentLinkBump();
@@ -2721,6 +2760,12 @@
               try { if (typeof _ceApplyConn === 'function') _ceApplyConn(c, false); } catch (_trce) {}
               _trkids.splice(_tridx, 1);
               _zwK91Set(c, 'parentNode',  null);
+              // 刀k342：摘出同步清父反链（null 消费臂 falsy 直落 R51 fallback）。
+              try {
+                if (c && typeof c === 'object' && c.__zwHandle != null) {
+                  _zwNodeParent[c.__zwHandle] = null;
+                }
+              } catch (_eK342pl3) {}
               // 刀127.2：同 appendChild——registry 直写后 bump 父链代际（摘出后 miss
               // 是新真相，需失效旧命中 memo 与父链缓存）。
               if (typeof _zwParentLinkBump === 'function') _zwParentLinkBump();
@@ -14884,6 +14929,20 @@
         // proxy 不可达，故在 get trap 分派）。receiver 形态（元素/Text/Comment/PI/
         // ShadowRoot）由实现体按容器判定消化，本分支只转发。
         // https://github.com/WICG/declarative-partial-updates
+        // 刀k342 receiver exposure 门（methods/stream-positional 页矩阵）：
+        //   deny  = DocumentFragment（_fragmentHandles 伪句柄——probe 实证
+        //           fragment.appendHTML 旧分派成函数）等非分派面 → undefined；
+        //   child 族（before/after/replaceWith ± stream 同位）放行 element/
+        //   chardata（Text/Comment/PI 工厂册）；parent 族（append/prepend/
+        //   stream/streamAppend/streamPrepend）放行 element/shadow（影根册）。
+        //   sel 域按 _zwTagFast 伪标签归类（'#document-fragment'/'#document' →
+        //   deny；'#text' 系 → chardata）。
+        // 刀k342：位置方法族 get 面暴露门收口到共享 helper（part05 闭包顶层
+        // _zwK342PosNameMatch/_zwK342PosExposed——has trap 同源，pos1 判读定谳
+        // 两面分裂 12F；分类逻辑原样迁移，语义不变）。
+        if (_zwK342PosNameMatch(prop) && !_zwK342PosExposed(sel, handle, prop)) {
+          return undefined;
+        }
         if (prop === 'appendHTML' || prop === 'appendHTMLUnsafe'
             || prop === 'prependHTML' || prop === 'prependHTMLUnsafe'
             || prop === 'beforeHTML' || prop === 'beforeHTMLUnsafe'

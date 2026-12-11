@@ -1569,20 +1569,12 @@
             || prop === 'before' || prop === 'after' || prop === 'replaceWith'
             || prop === 'prepend' || prop === 'append'
             // DC-2 切片 7（wptfyi-dom，2026-11-23）：declarative-partial-updates
-            // 位置方法族 `in` 可见性（get trap 分派面，实现体 part15；
-            // R129/R152 同款先例形态）。
+            // 位置方法族 `in` 可见性（get trap 分派面，实现体 part15）；
+            // 刀k342 收窄：无条件列名使 fragment 面 `in` 恒 true（与 get trap 门
+            // 分裂，pos1 12F 定谳）——改走共享暴露矩阵 helper（本文件
+            // _zwK342PosNameMatch/_zwK342PosExposed，R129/R152 同款先例形态）。
             // https://github.com/WICG/declarative-partial-updates
-            || prop === 'appendHTML' || prop === 'appendHTMLUnsafe'
-            || prop === 'prependHTML' || prop === 'prependHTMLUnsafe'
-            || prop === 'beforeHTML' || prop === 'beforeHTMLUnsafe'
-            || prop === 'afterHTML' || prop === 'afterHTMLUnsafe'
-            || prop === 'replaceWithHTML' || prop === 'replaceWithHTMLUnsafe'
-            || prop === 'streamHTML' || prop === 'streamHTMLUnsafe'
-            || prop === 'streamAppendHTML' || prop === 'streamAppendHTMLUnsafe'
-            || prop === 'streamPrependHTML' || prop === 'streamPrependHTMLUnsafe'
-            || prop === 'streamBeforeHTML' || prop === 'streamBeforeHTMLUnsafe'
-            || prop === 'streamAfterHTML' || prop === 'streamAfterHTMLUnsafe'
-            || prop === 'streamReplaceWithHTML' || prop === 'streamReplaceWithHTMLUnsafe'
+            || (_zwK342PosNameMatch(prop) && _zwK342PosExposed(sel, handle, prop))
             || prop === 'data' || prop === 'length' || prop === 'cloneNode'
             || prop === 'childNodes' || prop === 'parentNode' || prop === 'nodeValue'
             || prop === 'textContent' || prop === 'ownerDocument' || prop === 'dispatchEvent'
@@ -2219,6 +2211,64 @@
     try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(proxy); } catch (_eK176mp) {}
     _proxyCache[key] = proxy;
     return proxy;
+  }
+
+  // 刀k342（wptfyi-dom DC-2，2026-12-11）：declarative-partial-updates 位置方法族
+  // `in`/get 双面共享门。DC-2 切片 7 的 has 白名单是无条件列名——pos1 判读定谳
+  //「stream* is not exposed on Document or DocumentFragment」12F：fragment 面的
+  // `in` 命中白名单恒 true，与 get trap 门（part04 同名分派块）分裂。本 helper 把
+  // 名单判定与接收方分类抽到闭包顶层（hoist 语义覆盖 part04 get trap 调用点），
+  // has/get 两面同源。暴露矩阵（WICG declarative-partial-updates 接口归属）：
+  //   child 族（beforeHTML/afterHTML/replaceWithHTML ± stream 同位）→ Element +
+  //   CharacterData；parent 族（appendHTML/prependHTML/streamHTML/streamAppend/
+  //   streamPrepend）→ Element + ShadowRoot；Document/DocumentFragment/
+  //   DocumentType 全族不暴露。handle 册归类：影根册 → shadow；文本/注释/PI 册 →
+  //   chardata；fragment 册 → deny；sel 域按 _zwTagFast 伪标签（'#document' 系
+  //   → deny，'#text' 系 → chardata）。
+  // https://github.com/WICG/declarative-partial-updates
+  function _zwK342PosNameMatch(prop) {
+    return prop === 'appendHTML' || prop === 'appendHTMLUnsafe'
+      || prop === 'prependHTML' || prop === 'prependHTMLUnsafe'
+      || prop === 'beforeHTML' || prop === 'beforeHTMLUnsafe'
+      || prop === 'afterHTML' || prop === 'afterHTMLUnsafe'
+      || prop === 'replaceWithHTML' || prop === 'replaceWithHTMLUnsafe'
+      || prop === 'streamHTML' || prop === 'streamHTMLUnsafe'
+      || prop === 'streamAppendHTML' || prop === 'streamAppendHTMLUnsafe'
+      || prop === 'streamPrependHTML' || prop === 'streamPrependHTMLUnsafe'
+      || prop === 'streamBeforeHTML' || prop === 'streamBeforeHTMLUnsafe'
+      || prop === 'streamAfterHTML' || prop === 'streamAfterHTMLUnsafe'
+      || prop === 'streamReplaceWithHTML' || prop === 'streamReplaceWithHTMLUnsafe';
+  }
+
+  function _zwK342PosExposed(sel, handle, prop) {
+    var _cls = 'element';
+    try {
+      if (handle != null) {
+        if (typeof _shadowHandles !== 'undefined' && _shadowHandles && _shadowHandles[handle]) {
+          _cls = 'shadow';
+        } else if ((typeof _textHandles !== 'undefined' && _textHandles && _textHandles[handle])
+            || (typeof _commentHandles !== 'undefined' && _commentHandles && _commentHandles[handle])
+            || (typeof _piHandles !== 'undefined' && _piHandles && _piHandles[handle])) {
+          _cls = 'chardata';
+        } else if (typeof _fragmentHandles !== 'undefined' && _fragmentHandles && _fragmentHandles[handle]) {
+          _cls = 'deny';
+        }
+      } else {
+        var _tagK342 = String(_zwTagFast(sel, handle) || '').toUpperCase();
+        if (_tagK342 === '#DOCUMENT-FRAGMENT' || _tagK342 === '#DOCUMENT'
+            || _tagK342 === '#DOCUMENTTYPE') {
+          _cls = 'deny';
+        } else if (_tagK342 === '#TEXT' || _tagK342 === '#CDATA-SECTION'
+            || _tagK342 === '#COMMENT' || _tagK342 === '#PROCESSING-INSTRUCTION') {
+          _cls = 'chardata';
+        }
+      }
+    } catch (_eK342x) { _cls = 'element'; }
+    var _lcK342 = String(prop).toLowerCase();
+    var _childK342 = _lcK342.indexOf('beforehtml') >= 0 || _lcK342.indexOf('afterhtml') >= 0
+      || _lcK342.indexOf('replacewithhtml') >= 0;
+    return _childK342 ? (_cls === 'element' || _cls === 'chardata')
+                      : (_cls === 'element' || _cls === 'shadow');
   }
 
   function _wrapSelector(sel) {
@@ -11229,6 +11279,18 @@
       buildBodyTree: _zwMBuildBodyTree,
       // s10k66（刀54）：rWC 写后真树移位 pass（延迟展开收口）。
       rwcPostPass: _zwSanRwcPostPass,
+      // 刀k342：sel/handle 双域 namespaceURI 读出（HTML ns 归一 ''，同 `_zwSelNs`
+      // 语义；handle 域走 `_nsHandles` 印记）。part13 safe context check 的 ns
+      // 划界用——script 类清空门只认解析域，custom ns 不触发。
+      nsOf: function (sel, handle) {
+        try {
+          if (handle != null && typeof _nsHandles !== 'undefined' && _nsHandles[handle]) {
+            return _nsHandles[handle].namespace == null ? '' : String(_nsHandles[handle].namespace);
+          }
+        } catch (_ek342ns1) {}
+        try { return _zwSelNs(sel, handle) || ''; } catch (_ek342ns2) {}
+        return '';
+      },
       realTag: _realTag
     };
   }

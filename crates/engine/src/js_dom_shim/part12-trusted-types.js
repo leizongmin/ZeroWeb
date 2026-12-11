@@ -85,7 +85,13 @@
   // declarative-partial-updates——pass-trusted 页 `TrustedParserOptions` on
   // globalThis + `createParserOptions` 产物 instanceof 断言面；旧版缺接口对象，
   // globalThis 直读 ReferenceError 10F）。brand 槽复用 __zwTtData 数据通道。
-  var TrustedParserOptions = _zwTtMakeInterface('TrustedParserOptions');
+  // 刀k342（wptfyi-dom DC-3 后新语料，2026-12-11）：上游更名
+  // TrustedParserOptions → **TrustedHTMLParserOptions**（promoted 语料
+  // recorded_type === "TrustedHTMLParserOptions" 断言面；stream pass-trusted 页
+  // instanceof 新名）。旧名不注册——sethtml-with-trustedtypes-immutable 页
+  // `assert_false("TrustedParserOptions" in window)` 钉旧名非暴露面；品牌实例
+  // prototype 挂新名，印键 `__zwTtParserOptions` 不变（part13/15 消费零扰）。
+  var TrustedHTMLParserOptions = _zwTtMakeInterface('TrustedHTMLParserOptions');
   var TrustedTypePolicy = _zwTtMakeInterface('TrustedTypePolicy');
   var TrustedTypePolicyFactory = _zwTtMakeInterface('TrustedTypePolicyFactory');
   // 刀㊺（wptfyi-dom s10k45）：serializable toJSON 槽——spec TrustedHTML/
@@ -299,7 +305,15 @@
         throw new TypeError('The ' + typeName + ' callback is not defined for this policy.');
       }
       var r = cb.apply(undefined, arguments);
-      var data = (r === undefined || r === null) ? '' : String(r);
+      // TT spec：回调返 null/undefined = 政策拒绝 → TypeError（刀k342，pos1
+      // trusted-types 页「throws TypeError when the default policy rejects the
+      // input」42 案定谳——旧空串容形把拒绝静默成 '' TrustedHTML，sink 不抛、
+      // 树照落）。'' 串返回仍合法（空串非拒绝）。
+      // https://w3c.github.io/webappsec-trusted-types/dist/spec/#create-trusted-type-policy
+      if (r === undefined || r === null) {
+        throw new TypeError("The policy's " + typeName + " callback rejected the input.");
+      }
+      var data = String(r);
       return _zwTtCreate(iface, brandSet, data);
     };
   };
@@ -416,14 +430,19 @@
     // exactly / e.message 断言——不经 _zwTtPolicyMethod 的 TypeError 包装）；
     // 产物盖 `__zwTtParserOptions` 印（TrustedParserOptions 标记对象——
     // part15 跳过 default policy 二次包装的判定键）。
-    // 切片 8：对象产物包装为 **TrustedParserOptions 实例**（pass-trusted 页
-    // instanceof 断言）——回调产物自有属性平铺到品牌实例（下游 processed.
-    // runScripts/sanitizer 读面穿透；嵌套 sanitizer 配置共享引用，语义等同
-    // 直传），印随实例走。非对象产物维持透传（回调契约外，零包装零印）。
+    // 切片 8：对象产物包装为 **TrustedHTMLParserOptions 实例**（刀k342 更名，
+    // pass-trusted 页 instanceof 断言）——回调产物自有属性平铺到品牌实例
+    // （下游 processed.runScripts/sanitizer 读面穿透；嵌套 sanitizer 配置共享
+    // 引用，语义等同直传），印随实例走。非对象产物 TypeError（刀k342 校验，
+    // 旧透传形态废止——with-parser-options 页 bad_value 矩阵）。
     // https://github.com/WICG/declarative-partial-updates
     if (typeof cbs.createParserOptions === 'function') {
       Object.defineProperty(policy, 'createParserOptions', {
-        value: function (options) {
+        // 刀k342：签名扩三参（options, type, sink）——spec createParserOptions
+        // 回调 type 恒 "TrustedHTMLParserOptions"、sink = sink 名
+        //（positional/order 语料 recorded_sink 断言面；setter 面 part13/part06
+        // 单参调用 → type/sink undefined 原样转发，既有行为零漂移）。
+        value: function (options, type, sink) {
           // 刀⑩（dc2-s10k10）：回调实参 sanitizer 归一 Sanitizer 实例（immutable
           // 语料 clone testing 三案——dict/预设字符串/实例均以 Sanitizer 传回调；
           // 实例形 clone 隔离：回调 removeElement 不得影响 caller 原件）。
@@ -453,9 +472,17 @@
               }
             } catch (_eP10Norm) { _poNorm = options; }
           }
-          var out = cbs.createParserOptions(_poNorm);
-          if (out === null || typeof out !== 'object') return out;
-          var branded = Object.create(TrustedParserOptions.prototype);
+          // 刀k342：三参透传回调（type/sink 第二三参）。
+          var out = cbs.createParserOptions(_poNorm, type, sink);
+          // 刀k342：返回值校验——非对象（null/undefined/number/string/bool）
+          // TypeError（with-parser-options 页 bad_value 六案 + part13 同消息
+          // 备份检查；本层先抛后，part13 检查对 setter 面成为不可达兼容层，
+          // 观测行为同型）。
+          if (out === null || typeof out !== 'object') {
+            throw new globalThis.TypeError(
+              "The default policy's createParserOptions must return an object.");
+          }
+          var branded = Object.create(TrustedHTMLParserOptions.prototype);
           var keysT = Object.keys(out);
           for (var kt = 0; kt < keysT.length; kt++) {
             try { branded[keysT[kt]] = out[keysT[kt]]; } catch (_eTpoCp) {}
@@ -537,7 +564,7 @@
   globalThis.TrustedHTML = TrustedHTML;
   globalThis.TrustedScript = TrustedScript;
   globalThis.TrustedScriptURL = TrustedScriptURL;
-  globalThis.TrustedParserOptions = TrustedParserOptions;
+  globalThis.TrustedHTMLParserOptions = TrustedHTMLParserOptions;
   globalThis.TrustedTypePolicy = TrustedTypePolicy;
   globalThis.TrustedTypePolicyFactory = TrustedTypePolicyFactory;
   globalThis.trustedTypes = trustedTypesInstance;

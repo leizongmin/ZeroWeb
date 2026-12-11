@@ -1318,6 +1318,11 @@
   // https://wicg.github.io/sanitizer-api/#integrate-with-trusted-types
   // https://w3c.github.io/webappsec-trusted-types/dist/spec/#create-parser-options-callback
   function _zwSanProcessParserOptions(options) {
+    // 刀k342 r6（pos4 判读定谳）：管线内部写旁路——part15 物化重建臂的 innerHTML
+    // 重灌是非观察面 sink，刀⑩ 链的单参 createParserOptions 回调不得因内部写
+    // 触发（parser-options 页 recorded_type === undefined / default 回调误计
+    // 109F 案）。旗由 part15 重灌 bracket 置位恢复（同步窗，无并发重入）。
+    try { if (globalThis.__zwSanPoChainBypass === true) return options; } catch (_ePoB) {}
     var enforced = typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced();
     if (!enforced) return options;
     var tt = globalThis.trustedTypes;
@@ -1394,12 +1399,49 @@
     }
     return tn === 'script' || tn.lastIndexOf(':script') === tn.length - 7;
   }
+  // 刀k342：script 类命中后的 ns 划界——script-safe 语义只认解析域
+  //（null/''（HTML 归一）/xhtml/svg，与 part15 `_k342ScriptFace`、part04 setHTML
+  // 门同集合）；custom ns 的 script 命名元素非解析域，localName 命中不清空
+  //（positional-methods custom-ns 案：目标须正常接收消毒后内容）。nsOf 由
+  // part05 `__zwSanBridge` 导出。
+  function _zwSanScriptLikeNs(sel, handle) {
+    var ns = '';
+    try {
+      if (_zwSanBridge && typeof _zwSanBridge.nsOf === 'function') {
+        ns = String(_zwSanBridge.nsOf(sel, handle) || '');
+      }
+    } catch (e) { ns = ''; }
+    return ns === '' || ns === 'http://www.w3.org/1999/xhtml' || ns === 'http://www.w3.org/2000/svg';
+  }
   // setHTML/setHTMLUnsafe 共实现（part04 trap 双域 + part03 ShadowRoot mock 域
   // 调人，经 `globalThis.__zwSanSetHtml` late-bound）。target 非 null = ShadowRoot
   // 域（childNodes 数组就地过滤替换，无引擎写）；否则 sel/handle 域：物化视图
   // 过滤 → `serialize` 净串 → 既有写链（双端同态保持——引擎侧收到的已是净化后
   // 字符串）。
   function _zwSanSetHtmlImpl(sel, handle, target, value, options, safe) {
+    // 刀k342 script-safe 门（whatwg/html#12753——positional-html-into-script-safe
+    // 页 direct_methods 矩阵，仅 safe 面）：setHTML 接收者是 script 元素
+    //（localName 'script'——任意 ns/前缀含 x:script、SVG script）→ 静默 no-op
+    //（undefined 返回语义由调用面持有；此处零变异零执行，options 不审）。
+    // mock 域 target 直读（live localName）；sel/handle 域的门在 part04 setHTML
+    // 闭包（引擎 proxy 接收者 target=null 形——live wrapper 读，不经 _zwTagFast
+    // 缓存——跨测试句柄键复用毒化实证：DIV 控件误杀）。
+    if (safe !== false) {
+      try {
+        if (target != null && target.nodeType === 1) {
+          var _tnK342 = String(target.localName || '').toLowerCase();
+          if (_tnK342 === 'script' || _tnK342.lastIndexOf(':script') === _tnK342.length - 7) {
+            // ns 域收窄（刀k342，pos1 script-safe 页 §7 对照案定谳）：HTML/SVG ns
+            // 才是门域；自定义 ns 的 'script' 形元素正常落位。
+            var _nsK342 = null;
+            try { _nsK342 = target.namespaceURI; } catch (_eK342ns) { _nsK342 = null; }
+            if (_nsK342 == null || _nsK342 === ''
+                || _nsK342 === 'http://www.w3.org/1999/xhtml'
+                || _nsK342 === 'http://www.w3.org/2000/svg') return;
+          }
+        }
+      } catch (_eK342sf) {}
+    }
     var san = _zwSanResolveOptions(options, safe);
     // 刀k280：runScripts 门（#12495 setHTMLUnsafe options.runScripts）——仅 Unsafe
     // face 读取（setHTML/parseHTMLUnsafe 恒不读，「runScripts is ignored when not
@@ -1466,8 +1508,8 @@
       return;
     }
     // safe context check：script 类容器恒产出空（先于消毒——抛 TypeError 面
-    // 目标保持原状，语料断言目标本空）。
-    if (safe && _zwSanIsScriptLike(sel, handle)) {
+    // 目标保持原状，语料断言目标本空）。刀k342 ns 划界见 `_zwSanScriptLikeNs`。
+    if (safe && _zwSanIsScriptLike(sel, handle) && _zwSanScriptLikeNs(sel, handle)) {
       _zwSanBridge.setHtmlUnsafeImpl(sel, handle, '');
       return;
     }

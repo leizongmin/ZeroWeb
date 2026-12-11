@@ -52,15 +52,26 @@
   // 原型面 stranded 在被替换的旧原型对象上（切片 8 探针 p13c 定谳：foreign
   // doc Comment 经新链找 stream*HTML 全 undefined，而 __zwPosHtml 在席）。分派
   // 为幂等 defineProperty，逐次求值重挂零副作用。
-  var _POS_METHODS = ['appendHTML', 'appendHTMLUnsafe', 'prependHTML', 'prependHTMLUnsafe',
-    'beforeHTML', 'beforeHTMLUnsafe', 'afterHTML', 'afterHTMLUnsafe',
-    'replaceWithHTML', 'replaceWithHTMLUnsafe'];
-  var _POS_STREAM_METHODS = ['streamHTML', 'streamHTMLUnsafe',
-    'streamAppendHTML', 'streamAppendHTMLUnsafe',
-    'streamPrependHTML', 'streamPrependHTMLUnsafe',
-    'streamBeforeHTML', 'streamBeforeHTMLUnsafe',
+  // 刀k342 exposure 矩阵拆分（methods 页 assert_own_property 面）：ChildNode
+  // 族（before/after/replaceWith ± Unsafe）在 Element.prototype **与**
+  // CharacterData.prototype；ParentNode 族（append/prepend ± Unsafe）在
+  // Element.prototype **与** ShadowRoot.prototype；stream 族同构分流
+  //（stream/streamAppend/streamPrepend → Element+ShadowRoot；
+  // streamBefore/streamAfter/streamReplaceWith → Element+CharacterData）。
+  // 旧单表双 proto 全量装配把 appendHTML 装上了 CharacterData.prototype
+  //（spec 无此面）且 ShadowRoot.prototype 缺 own prop（assert_own_property 红）。
+  var _POS_CHILD_METHODS = ['beforeHTML', 'beforeHTMLUnsafe',
+    'afterHTML', 'afterHTMLUnsafe', 'replaceWithHTML', 'replaceWithHTMLUnsafe'];
+  var _POS_PARENT_METHODS = ['appendHTML', 'appendHTMLUnsafe',
+    'prependHTML', 'prependHTMLUnsafe'];
+  var _POS_STREAM_CHILD_METHODS = ['streamBeforeHTML', 'streamBeforeHTMLUnsafe',
     'streamAfterHTML', 'streamAfterHTMLUnsafe',
     'streamReplaceWithHTML', 'streamReplaceWithHTMLUnsafe'];
+  var _POS_STREAM_PARENT_METHODS = ['streamHTML', 'streamHTMLUnsafe',
+    'streamAppendHTML', 'streamAppendHTMLUnsafe',
+    'streamPrependHTML', 'streamPrependHTMLUnsafe'];
+  var _POS_METHODS = _POS_CHILD_METHODS.concat(_POS_PARENT_METHODS);
+  var _POS_STREAM_METHODS = _POS_STREAM_CHILD_METHODS.concat(_POS_STREAM_PARENT_METHODS);
   var _posProtoDispatch = function (prop) {
     return function (htmlText, options) {
       var fn = globalThis.__zwPosHtml;
@@ -85,28 +96,29 @@
     };
   };
   try {
-    var _posProtos = [globalThis.Element && globalThis.Element.prototype,
-      globalThis.CharacterData && globalThis.CharacterData.prototype];
-    for (var _pi2 = 0; _pi2 < _posProtos.length; _pi2++) {
-      var _pp = _posProtos[_pi2];
-      if (!_pp) continue;
-      for (var _pj2 = 0; _pj2 < _POS_METHODS.length; _pj2++) {
-        try {
-          Object.defineProperty(_pp, _POS_METHODS[_pj2], {
-            value: _posProtoDispatch(_POS_METHODS[_pj2]),
-            writable: true, configurable: true, enumerable: false
-          });
-        } catch (_ePosDef) {} // 单方法隔离——一个 proto 装配失败不拖垮其余面
-      }
-      for (var _pk2 = 0; _pk2 < _POS_STREAM_METHODS.length; _pk2++) {
-        try {
-          Object.defineProperty(_pp, _POS_STREAM_METHODS[_pk2], {
-            value: _posStreamDispatch(_POS_STREAM_METHODS[_pk2]),
-            writable: true, configurable: true, enumerable: false
-          });
-        } catch (_ePosDefS) {}
-      }
-    }
+    var _posProtoInstall = function (protoObj, childList, parentList, sChildList, sParentList) {
+      if (!protoObj) return;
+      var _installList = function (list, maker) {
+        for (var _pi3 = 0; _pi3 < list.length; _pi3++) {
+          try {
+            Object.defineProperty(protoObj, list[_pi3], {
+              value: maker(list[_pi3]),
+              writable: true, configurable: true, enumerable: false
+            });
+          } catch (_ePosDef) {} // 单方法隔离——一个 proto 装配失败不拖垮其余面
+        }
+      };
+      _installList(childList, _posProtoDispatch);
+      _installList(parentList, _posProtoDispatch);
+      _installList(sChildList, _posStreamDispatch);
+      _installList(sParentList, _posStreamDispatch);
+    };
+    _posProtoInstall(globalThis.Element && globalThis.Element.prototype,
+      _POS_CHILD_METHODS, _POS_PARENT_METHODS, _POS_STREAM_CHILD_METHODS, _POS_STREAM_PARENT_METHODS);
+    _posProtoInstall(globalThis.CharacterData && globalThis.CharacterData.prototype,
+      _POS_CHILD_METHODS, [], _POS_STREAM_CHILD_METHODS, []);
+    _posProtoInstall(globalThis.ShadowRoot && globalThis.ShadowRoot.prototype,
+      [], _POS_PARENT_METHODS, [], _POS_STREAM_PARENT_METHODS);
   } catch (_ePosProto) {}
 
   if (globalThis.__zwPosHtml) return; // 幂等（shim 重装配边界）——实现体域
@@ -118,15 +130,59 @@
   };
 
   // 次序 1：parser options——default policy createParserOptions 包装（仅
-  // enforcement；TrustedParserOptions 标记对象直通，异常原样传播）。
-  var _processOptions = function (options) {
+  // enforcement；TrustedHTMLParserOptions 品牌对象直通，异常原样传播）。
+  // 刀k342 通道化重构：签名扩 sinkName，返回 { options, viaPolicy }——
+  //   - viaPolicy=true：政策通道接管（TrustedHTMLParserOptions 实例/政策产物），
+  //     Unsafe 变体**跳过 createHTML**（with-parser-options 页
+  //     assert_false(createHTMLCalled) 面）。
+  //   - viaPolicy=false：无政策通道——safe 走内建消毒；Unsafe 走 createHTML
+  //     （no-createParserOptions 页「no-options works with createHTML called」面）。
+  // 三参回调（options, "TrustedHTMLParserOptions", sink）——order 页 recorded_type/
+  // recorded_sink 断言面；政策缺 createParserOptions 能力且 caller 给了未审
+  // options → TypeError（no-createParserOptions 页矩阵——vetting/branded 测试
+  // 全部 Unsafe-only，safe 变体不审不入通道：parser-options 页 safe 臂
+  // recorded_type === null 钉面）；返回值非对象 → TypeError（part12 wrapper 已抛，
+  // 此处兜底同消息）。
+  var _processOptions = function (options, sinkName, safe) {
     var enforced = typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced();
-    if (!enforced) return options;
+    if (!enforced || safe !== false) return { options: options, viaPolicy: false };
     var tt = globalThis.trustedTypes;
     var def = (tt && tt.defaultPolicy) || null;
-    if (!def || typeof def.createParserOptions !== 'function') return options;
-    if (options && options.__zwTtParserOptions === true) return options;
-    return def.createParserOptions(options === undefined || options === null ? {} : options);
+    if (options && options.__zwTtParserOptions === true) {
+      return { options: options, viaPolicy: true };
+    }
+    var _hasCPO = !!(def && typeof def.createParserOptions === 'function');
+    var _given = options !== undefined && options !== null;
+    if (!_hasCPO) {
+      if (_given) {
+        // 刀k342 r2（pos2 定谳）：vetting-free 选项豁免——无政策 createParserOptions
+        // 时仅「需审」字典抛 TypeError（no-createParserOptions 页矩阵：sanitizer
+        // 配置/runScripts:true 抛；{runScripts:false}/空字典不抛且照常落位——
+        // trusted-types 页「with vetting-free options passes the correct sink
+        // name」30 案定谳，旧全量抛形把 inert 字典也拦）。已知键面：sanitizer
+        // 任意值需审；runScripts 仅 true 需审；其余键保守需审。
+        var _needsVet = false;
+        if (options && typeof options === 'object') {
+          for (var _vk in options) {
+            if (!Object.prototype.hasOwnProperty.call(options, _vk)) continue;
+            if (_vk === 'runScripts' && options[_vk] !== true) continue;
+            _needsVet = true;
+            break;
+          }
+        }
+        if (_needsVet) {
+          throw new TypeError("Failed to execute '" + sinkName
+            + "': The provided options have not been vetted by a Trusted Types policy.");
+        }
+        return { options: options, viaPolicy: false };
+      }
+      return { options: {}, viaPolicy: false };
+    }
+    var out = def.createParserOptions(_given ? options : {}, 'TrustedHTMLParserOptions', sinkName);
+    if (out === null || typeof out !== 'object') {
+      throw new TypeError("The default policy's createParserOptions must return an object.");
+    }
+    return { options: out, viaPolicy: true };
   };
 
   // WebIDL DOMString 转换（spec primitive conversion → ToString：Symbol 抛
@@ -276,7 +332,79 @@
   var _p15Materialize = function (kid, container, safe) {
     var isTextComment = false;
     try { isTextComment = kid != null && (kid.nodeType === 3 || kid.nodeType === 8); } catch (_eMc) { isTextComment = false; }
-    if (!isTextComment) return kid;
+    if (!isTextComment) {
+      // 刀k342 r3（pos2 前插族 2F + pprobe D2/D3/E/F 探针定谳）：inert parse 产物
+      // 元素 kid 无 __zwHandle（fragmentAddedUnsafeInert 桥产物；handle 容器的
+      // insertBefore wire 分支全键 __zwHandle——parse kid（无柄）+ textEl wrapper
+      // ref（无柄，firstChild 每取新建）双无柄形全落 registry 尾插＝前插位丢失
+      //（got "A<p>B</p>" 形）。createElement 产物 kid 同 ref 形正确落位（D2 实证）
+      // ——无柄元素 kid 重建为引擎注册形：createElement + 属性复制 + 子树
+      // innerHTML 重灌。textEl wrapper ref 面不动（R264 registry 域既有语义）。
+      try {
+        if (kid != null && kid.nodeType === 1 && kid.__zwHandle == null) {
+          // 刀k342 r5（pos3 判读定谳）重建豁免两形——整 kid 保 raw inert 形（pos2
+          // 落位语义，永不引擎激活）：
+          //   ① script 族 kid——createElement 产物带源文本子，插入即引擎动态激活
+          //    （methods 页 runScripts:false 案 did_run=true 30F 根因）；执行权在
+          //    管线步骤 7 _p15EvalScripts 单门（_collectScripts 走 raw kids）。
+          //   ② 子树含声明式根（shadowrootmode）——innerHTML 重灌不处理
+          //    shadowrootmode（methods 页 declarative-SR host.shadowRoot=null
+          //    10F 根因）；bridge 解析产物自带声明式根机制（pos2 全绿面）。
+          var tagK = String(kid.localName || kid.tagName || '').toLowerCase();
+          // ②'（pos5 判读修正）：声明式根探测走 `__zwDeclarativeSR` 印记——解析期
+          // 机制已消费 template（contents 移入 SR、宿主元素盖印），序列化串不再含
+          // 'shadowrootmode'（innerHTML indexOf 探测恒 miss＝r5 旧形 10F 不动根
+          // 因）。宿主 kid 自身印即 SR 载体（part05 _zwResolveRoot180 同键读面）。
+          var _dsrMarkK = false;
+          try { _dsrMarkK = kid.__zwDeclarativeSR != null; } catch (_eDsrK) { _dsrMarkK = false; }
+          var ihPreK = null;
+          try { var _ihT = kid.innerHTML; if (typeof _ihT === 'string') ihPreK = _ihT; } catch (_eIh0K) {}
+          if (tagK === 'script' || _dsrMarkK
+              || (ihPreK != null && ihPreK.indexOf('shadowrootmode') >= 0)) {
+            return kid;
+          }
+          var docK = null;
+          try { docK = container.ownerDocument || null; } catch (_eMdK) { docK = null; }
+          if (!docK && typeof globalThis.document !== 'undefined') docK = globalThis.document;
+          if (docK && tagK && typeof docK.createElement === 'function') {
+            var freshK = docK.createElement(tagK);
+            try {
+              var attrsK = kid.attributes;
+              if (attrsK) {
+                for (var aiK = 0; aiK < attrsK.length; aiK++) {
+                  var aK = attrsK[aiK];
+                  if (aK && aK.name) {
+                    try { freshK.setAttribute(aK.name, aK.value == null ? '' : String(aK.value)); } catch (_eAsK) {}
+                  }
+                }
+              }
+            } catch (_eAtK) {}
+            try {
+              if (ihPreK) {
+                // 刀k342 r4+r6（pos3/pos4 判读定谳）：重灌静默化双臂——TT
+                // enforcement 面 innerHTML 写链有两段观察面：①sink 转换
+                //（default policy createHTML，sink 名 "Element innerHTML"——
+                // trusted-types 页 sinks 数组多余项案、parser-options 页
+                // createHTMLCalled 误置位案、safe 臂 forbidden 改写案）→
+                // __zwTtBypassNextSink 压（part14 内部写先例）；②刀⑩ 链
+                //（__zwSanProcessParserOptions 单参 createParserOptions 回调——
+                // parser-options 页 recorded_type === undefined 109F 案）→
+                // __zwSanPoChainBypass 压（part13 链头 guard）。物化重建是管线
+                // 内部步骤非观察面 sink，两段均须静默；bracket 同步恢复。
+                if (typeof globalThis.__zwTtBypassNextSink === 'function') globalThis.__zwTtBypassNextSink();
+                var _r6Po = false;
+                try { _r6Po = globalThis.__zwSanPoChainBypass === true; } catch (_eR6a) {}
+                try { globalThis.__zwSanPoChainBypass = true; } catch (_eR6b) {}
+                try { freshK.innerHTML = ihPreK; }
+                finally { try { globalThis.__zwSanPoChainBypass = _r6Po; } catch (_eR6c) {} }
+              }
+            } catch (_eIhK) {}
+            return freshK;
+          }
+        }
+      } catch (_eMeK) {}
+      return kid;
+    }
     // safe 变体对 SCRIPT 容器的 text kid 不物化：文本即脚本源，engine 对已连接
     // script 的文本子追加动态启动执行（probe20 t1 直 appendChild 实证，与流无关
     // 的 engine 面语料 stream-html-script-safe「should not allow script execution」
@@ -334,7 +462,15 @@
   // false 显式关；stream-html-run-scripts-option 页 safe 变体 options.runScripts:
   // true 显式开；runScripts-cannot-be-turned-on 页 TT parser-options 不能把 safe
   // 变体开成执行；pass-trusted 页 TT 覆盖可把 Unsafe 关掉）。
-  var _p15RunScriptsOn = function (options, processed, safe) {
+  // 刀k342 viaPolicy 分支（positional parser-options 页 runScripts matrix）：
+  // `did_run === run_scripts_at_policy && !safe && 非模板 contents`——政策通道
+  // 活跃时 **runScripts 单门由政策产物决定，caller 值不读**。positional 调用面
+  // 另持 safe===false 前置门（positional safe 变体永不执行——同页 !safe 因子）；
+  // stream 面不传 viaPolicy 走 legacy 双门（stream 语料 caller 门语义在册）。
+  var _p15RunScriptsOn = function (options, processed, safe, viaPolicy) {
+    if (viaPolicy === true) {
+      return !!(processed && typeof processed === 'object' && processed.runScripts === true);
+    }
     if (safe === false) {
       if (options && typeof options === 'object' && options.runScripts === false) return false;
     } else {
@@ -390,13 +526,69 @@
   };
 
   // 核心管线（次序 1-7）。
+  // 刀k342 script-safe 门（whatwg/html#12753——positional-html-into-script-safe
+  // 页矩阵，**仅 safe 变体**）：接收者（ParentNode 面）或目标父（ChildNode 面）
+  // 是 script 元素（localName 'script'——任意 ns/前缀含 x:script、SVG script）
+  // → **静默 no-op**（undefined 返回、零变异零执行、options 不审）。先于
+  // parser options（silent 语义全遮蔽——options 案 expect undefined 而非
+  // TypeError）。live localName 读（不经 _zwTagFast 缓存——跨测试句柄键复用
+  // 毒化实证：DIV 控件误杀）。Unsafe 变体不在本 PR 钉面，不设门。
+  var _k342ScriptFace = function (node) {
+    try {
+      if (node == null || node.nodeType !== 1) return false;
+      var ln = String(node.localName || '').toLowerCase();
+      // 前缀容差：引擎 localName 对 createElementNS 前缀产物可能回全限定名
+      //（'x:script'——script-safe 页 SVG/HTML 前缀案门域）。
+      if (ln !== 'script' && ln.slice(-7) !== ':script') return false;
+      // ns 域收窄（刀k342，pos1 script-safe 页定谳）：script element = HTML ns
+      // 或 SVG ns；自定义 ns（http://example.com/custom）的 'script' 形元素不属
+      // script-safe 门域（§7 对照案 setHTML 须正常落位）。
+      // https://github.com/whatwg/html/pull/12753
+      var ns = null;
+      try { ns = node.namespaceURI; } catch (_eNsK342) { ns = null; }
+      return ns == null || ns === '' || ns === 'http://www.w3.org/1999/xhtml'
+        || ns === 'http://www.w3.org/2000/svg';
+    } catch (_eSf) { return false; }
+  };
   var _posHtml = function (self, pos, htmlText, options, safe) {
+    if (safe !== false) {
+      // 刀k342 门域分工（pos1 script-safe 页 §5 对照案定谳）：接收者 script 门
+      // 仅 ParentNode 族（append/prepend——目标容器即接收者）；ChildNode 族
+      //（before/after/replaceWith）插目标 = 父容器——接收者 script + 非脚本父
+      // 须正常落位（「uses div as context and inserts markup」矩阵），仅父为
+      // script 时静默 no-op。
+      if (pos === 'before' || pos === 'after' || pos === 'replaceWith') {
+        var _par0 = null;
+        try { _par0 = self.parentNode; } catch (_eP0) { _par0 = null; }
+        if (_k342ScriptFace(_par0)) return undefined;
+      } else {
+        if (_k342ScriptFace(self)) return undefined;
+      }
+    }
     var cap = pos.charAt(0).toUpperCase() + pos.slice(1);
-    var sinkBase = cap + 'HTML' + (safe ? '' : 'Unsafe');
+    // 刀k342：sink/错误消息方法名 = 真实方法拼写（pos 小写起——'beforeHTMLUnsafe'，
+    // 非 'BeforeHTMLUnsafe'——TT 页 expected_sink 精确断言，pos1 定谳）。
+    var sinkBase = pos + 'HTML' + (safe ? '' : 'Unsafe');
+    // 刀k342 sink 名（createParserOptions 第 3 参 + createHTML sink 通道共用）：
+    // ChildNode 族（before/after/replaceWith）→ `Node ${method}`；ParentNode 族
+    // → `${Element|ShadowRoot} ${method}`（with-trusted-types 页 expected_sink
+    // 矩阵；ShadowRoot 面按 receiver 形态判）。
+    var _sinkIface = 'Element';
+    if (pos === 'before' || pos === 'after' || pos === 'replaceWith') {
+      _sinkIface = 'Node';
+    } else {
+      try {
+        if (self != null && self.nodeType === 11 && self.host != null) _sinkIface = 'ShadowRoot';
+      } catch (_eSi) {}
+    }
+    var sinkName = _sinkIface + ' ' + sinkBase;
     // 1. parser options（先于一切层级判定；异常原样传播）
-    var processed = _processOptions(options);
-    // 2. TT createHTML（仅 Unsafe；DOMString 强转与 innerHTML/setHTML 同制）
-    var text = safe ? String(htmlText) : _ttHtml(htmlText, 'Element ' + sinkBase);
+    var _pr = _processOptions(options, sinkName, safe);
+    var processed = _pr.options;
+    // 2. TT createHTML（仅 Unsafe 且政策通道未接管——viaPolicy=true 时跳过，
+    // with-parser-options 页 assert_false(createHTMLCalled) 面；DOMString 强转
+    // 与 innerHTML/setHTML 同制）
+    var text = (_pr.viaPolicy || safe) ? String(htmlText) : _ttHtml(htmlText, sinkName);
     // 3. 容器判定
     var container = self;
     var refNode = null;
@@ -406,18 +598,43 @@
       try { parent = self.parentNode; } catch (_eP) { parent = null; }
       if (parent == null) return; // 无父静默返回（trusted-types 页 null-parent 臂——TT 已先评）
       if (!_hierOk(parent)) throw _hierEx(sinkBase);
-      // template 元素作父 → 插入落 contents（spec the-template-element 语义;
-      // util 矩阵 ref.parentNode 即模板元素/内容视图两形态）。
-      container = (_isTemplate(parent) && parent.content) ? parent.content : parent;
+      // 刀k342 元素父 HRE 门（positional-template-child 页 + methods 页矩阵）：
+      //   - template 元素作父 → HRE（直接子形态——contents 子经刀k342 反链
+      //     plainParent 读到的是 contents 视图本体（nodeType 11），不再走元素
+      //     分支；handle 形模板元素与 contents 视图共享 _handleChildren 数组，
+      //     childNodes 成员判据恒真不可用——probe pos1 六 F 实证）。
+      //   - html 元素作父（connected body/head + disconnected html 两案）→ HRE。
+      if (parent.nodeType === 1) {
+        if (_isTemplate(parent)) {
+          throw _hierEx(sinkBase);
+        } else {
+          var _pTag = '';
+          try { _pTag = String(parent.localName || parent.tagName || '').toLowerCase(); } catch (_ePt) {}
+          if (_pTag === 'html') throw _hierEx(sinkBase);
+          container = parent;
+        }
+      } else {
+        // fragment 形父（ShadowRoot / 模板 contents 视图 / 引擎内容视图）——
+        // _hierOk 放行形态即容器本体。
+        container = parent;
+      }
       refNode = self;
       isReplace = pos === 'replaceWith';
-    } else if (_isTemplate(self)) {
-      // ParentNode 面 receiver 为 template 元素 → 路由 contents（HTMLTemplateElement
-      // 继承 Element.prototype，方法体内路由；spec 面矩阵 object=template）。
-      try {
-        var tplC = self.content;
-        if (tplC) container = tplC;
-      } catch (_eC) {}
+    } else {
+      // 刀k342：receiver 为 html 元素 → HRE（methods 页 connected
+      // documentElement + disconnected html 两案——ParentNode 族无父概念，
+      // 判 receiver 本位）。
+      var _selfTag = '';
+      try { _selfTag = String(self.localName || self.tagName || '').toLowerCase(); } catch (_eSt) {}
+      if (self != null && self.nodeType === 1 && _selfTag === 'html') throw _hierEx(sinkBase);
+      if (_isTemplate(self)) {
+        // ParentNode 面 receiver 为 template 元素 → 路由 contents（HTMLTemplateElement
+        // 继承 Element.prototype，方法体内路由；spec 面矩阵 object=template）。
+        try {
+          var tplC = self.content;
+          if (tplC) container = tplC;
+        } catch (_eC) {}
+      }
     }
     var isTplContents = false;
     try { isTplContents = container != null && container.__zwTplContents === true; } catch (_eTc2) {}
@@ -425,6 +642,16 @@
     // __zwFragHostHandle/parentNode 标记在 _p15ParseInert 消费面保留）。
     var hostHandle = null;
     try { hostHandle = (container && container.__zwHandle != null) ? container.__zwHandle : null; } catch (_eHd) { hostHandle = null; }
+    // 刀k342：模板 contents 视图容器无 handle——经 __zwTplHost 反查宿主模板
+    // 元素 handle 作解析上下文（in-template 插入模式——`<td>` 保形，methods 页
+    // "parses using <template> host as context" 矩阵；null 句柄 = 全文档上下文
+    // 会把 `<td>` 丢弃）。
+    if (hostHandle == null && isTplContents) {
+      try {
+        var _tplHost = container.__zwTplHost;
+        if (_tplHost && _tplHost.__zwHandle != null) hostHandle = _tplHost.__zwHandle;
+      } catch (_eTplHost) {}
+    }
     var _isShadowFace = false;
     try {
       _isShadowFace = container != null && container.nodeType === 11 && container.host != null;
@@ -461,7 +688,12 @@
     }
     // 7. 脚本执行（runScripts 有效性门 + 模板 contents 永不执行——语料
     // target_type !== "template.content" 门；src/type 面挂账见 _p15EvalScripts）
-    if (!isTplContents && _p15RunScriptsOn(options, processed, safe) && _p15Connected(container)) {
+    // 刀k342：safe===false 前置门（positional safe 变体永不执行——parser-options
+    // 页 did_run === policy && !safe 因子）＋ viaPolicy 旗标（政策单门，见
+    // _p15RunScriptsOn 刀k342 分支注释）。
+    if (!isTplContents && safe === false
+        && _p15RunScriptsOn(options, processed, safe, _pr.viaPolicy)
+        && _p15Connected(container)) {
       _p15EvalScripts(_collectScripts(kids));
     }
   };
@@ -493,48 +725,46 @@
   // 文本内字面 '</script' 转义域，随 stream 深面（defer-async-script/
   // with-declarative-shadow-root 尾簇）补章。
   var _posStream = function (self, pos, options, safe) {
-    // 1. parser options
-    var processed = _processOptions(options);
+    // 刀k342 sink 名（同 _posHtml 矩阵；stream 方法名前缀 'stream'）：
+    // stream/streamAppend/streamPrepend → Element|ShadowRoot；streamBefore/
+    // streamAfter/streamReplaceWith → Node（order 页 recorded_sink 断言面）。
+    var _capS = pos === 'html' ? '' : pos.charAt(0).toUpperCase() + pos.slice(1);
+    var _mBaseS = 'stream' + _capS + 'HTML' + (safe ? '' : 'Unsafe');
+    var _sinkIfaceS = 'Element';
+    if (pos === 'before' || pos === 'after' || pos === 'replaceWith') {
+      _sinkIfaceS = 'Node';
+    } else {
+      try {
+        if (self != null && self.nodeType === 11 && self.host != null) _sinkIfaceS = 'ShadowRoot';
+      } catch (_eSiS) {}
+    }
+    var _sinkNameS = _sinkIfaceS + ' ' + _mBaseS;
+    // 1. parser options（先于层级门——order 页「checks createParserOptions
+    // before hierarchy checks」矩阵，含回调内 detach/insert mutation 案）
+    var _prS = _processOptions(options, _sinkNameS);
+    var processed = _prS.options;
     // 2. TT 门（仅 Unsafe；stream 无 html 实参——只验 default policy 存在性与
     // createParserOptions 能力）
     if (safe === false) {
-      var mNameS = pos === 'html' ? 'streamHTMLUnsafe'
-        : 'stream' + pos.charAt(0).toUpperCase() + pos.slice(1) + 'HTMLUnsafe';
       var enforcedS = typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced();
       if (enforcedS) {
         var ttS = globalThis.trustedTypes;
         var defS = (ttS && ttS.defaultPolicy) || null;
         if (!defS) {
-          throw new TypeError("Failed to execute '" + mNameS + "' on 'Element': This document requires 'TrustedHTML' assignment.");
+          throw new TypeError("Failed to execute '" + _mBaseS + "' on 'Element': This document requires 'TrustedHTML' assignment.");
         }
         if (typeof defS.createParserOptions !== 'function') {
-          throw new TypeError("Failed to execute '" + mNameS + "' on 'Element': The default policy does not define createParserOptions.");
+          throw new TypeError("Failed to execute '" + _mBaseS + "' on 'Element': The default policy does not define createParserOptions.");
         }
       }
     }
-    // 3. sanitizer 配置校验（无效配置抛 → 流不创建）；实例创建时快照。
-    var bridgeS = globalThis.__zwSanBridge || null;
-    var resolveS = bridgeS ? bridgeS.resolveOptions : null;
-    var sanSnapS = null;
-    if (typeof resolveS === 'function') {
-      var sanConfigS = (processed && typeof processed === 'object') ? processed.sanitizer : undefined;
-      sanSnapS = resolveS({ sanitizer: sanConfigS }, safe !== false);
-      // config 快照语义：the sanitizer is snapshotted at stream creation——
-      // resolve 对 Sanitizer 实例是透传（part13 resolveOptions instanceof 臂），
-      // 流期间调用方 removeElement/allowElement 变异不得影响已建流
-      //（stream-html-sanitizer「mutating the sanitizer while streaming」12 案）。
-      // 实例形态 get() 平面配置重建（canon 构造期深拷贝零泄漏）；dict 形态
-      // 构造期已 canon 拷贝，不属调用方可变异面。
-      // https://wicg.github.io/declarative-partial-updates/
-      if (sanSnapS != null && sanConfigS != null && sanSnapS === sanConfigS &&
-          typeof sanSnapS.get === 'function' && typeof globalThis.Sanitizer === 'function') {
-        try { sanSnapS = new globalThis.Sanitizer(sanSnapS.get()); } catch (_eSanSnap) {}
-      }
-    }
-    // 4. 层级门 + 插入位路由（语料 create_stream：Before 接收者即 ref——插 ref 前；
-    // After 接收者 = ref.previousSibling——插其后＝ref 前；ReplaceWith 接收者为
-    // 占位元素——写体落占位、close 占位被子替换；Append/Prepend/html 容器 =
-    // receiver 本体，模板元素路由 contents 同 _posHtml）。
+    // 3. 层级门 + 插入位路由（刀k342 序修正：层级门先于 sanitizer 配置校验——
+    // stream-positional 页「throws HierarchyRequestError before validating the
+    // sanitizer config」矩阵：fragment 父 + 无效 sanitizer 配置须 HRE 而非配置
+    // TypeError；pos1 判读定谳旧序反置。语料 create_stream：Before 接收者即
+    // ref——插 ref 前；After 接收者 = ref.previousSibling——插其后＝ref 前；
+    // ReplaceWith 接收者为占位元素——写体落占位、close 占位被子替换；
+    // Append/Prepend/html 容器 = receiver 本体，模板元素路由 contents 同 _posHtml）。
     var containerS = self;
     var refS = null;           // before 位锚（逐冲刷插其前）
     var afterModeS = false;    // after 位开关
@@ -545,11 +775,27 @@
     if (pos === 'before' || pos === 'after' || pos === 'replaceWith') {
       var parentS = null;
       try { parentS = self.parentNode; } catch (_eP2) { parentS = null; }
-      if (parentS == null) return;
+      // 刀k342：无父 → **创建时 HRE**（stream-positional 页 parentless 案 +
+      // order 页 detached CharacterData 案 assert_throws_dom——非 stream 面的
+      // 静默 undefined 形；流无目标位即非法创建）。
+      if (parentS == null) throw _hierEx(_mBaseS);
       if (!_hierOk(parentS)) {
-        throw _hierEx('stream' + pos.charAt(0).toUpperCase() + pos.slice(1) + 'HTMLUnsafe');
+        throw _hierEx(_mBaseS);
       }
-      containerS = (_isTemplate(parentS) && parentS.content) ? parentS.content : parentS;
+      // 刀k342 元素父 HRE 门（与 _posHtml 同矩阵：template 元素作父 HRE——
+      // contents 子经反链 plainParent 读视图本体不走本分支；html 元素作父 HRE）。
+      if (parentS.nodeType === 1) {
+        if (_isTemplate(parentS)) {
+          throw _hierEx(_mBaseS);
+        } else {
+          var _pTagS = '';
+          try { _pTagS = String(parentS.localName || parentS.tagName || '').toLowerCase(); } catch (_ePtS) {}
+          if (_pTagS === 'html') throw _hierEx(_mBaseS);
+          containerS = parentS;
+        }
+      } else {
+        containerS = parentS;
+      }
       if (pos === 'before') refS = self;
       else if (pos === 'after') {
         afterModeS = true;
@@ -582,13 +828,42 @@
           try { while (containerS.firstChild) containerS.removeChild(containerS.firstChild); } catch (_eRwClr) {}
         }
       }
-    } else if (_isTemplate(self)) {
-      try {
-        var tplCS = self.content;
-        if (tplCS) containerS = tplCS;
-      } catch (_eCS) {}
+    } else {
+      // 刀k342：html/append/prepend 的唯一层级门 = receiver 为 html 元素 → HRE
+      //（order 页「Append and Prepend only have a hierarchy check for the html
+      // element」+ methods 页 appendHTML 双案同制）。
+      var _selfTagS = '';
+      try { _selfTagS = String(self.localName || self.tagName || '').toLowerCase(); } catch (_eStS) {}
+      if (self != null && self.nodeType === 1 && _selfTagS === 'html') throw _hierEx(_mBaseS);
+      if (_isTemplate(self)) {
+        try {
+          var tplCS = self.content;
+          if (tplCS) containerS = tplCS;
+        } catch (_eCS) {}
+      }
     }
     try { isTplContentsS = containerS != null && containerS.__zwTplContents === true; } catch (_eTcS) { isTplContentsS = false; }
+    // 4. sanitizer 配置校验（无效配置抛 → 流不创建；在层级门**之后**——
+    // 「throws HierarchyRequestError before validating the sanitizer config」序）；
+    // 实例创建时快照。
+    var bridgeS = globalThis.__zwSanBridge || null;
+    var resolveS = bridgeS ? bridgeS.resolveOptions : null;
+    var sanSnapS = null;
+    if (typeof resolveS === 'function') {
+      var sanConfigS = (processed && typeof processed === 'object') ? processed.sanitizer : undefined;
+      sanSnapS = resolveS({ sanitizer: sanConfigS }, safe !== false);
+      // config 快照语义：the sanitizer is snapshotted at stream creation——
+      // resolve 对 Sanitizer 实例是透传（part13 resolveOptions instanceof 臂），
+      // 流期间调用方 removeElement/allowElement 变异不得影响已建流
+      //（stream-html-sanitizer「mutating the sanitizer while streaming」12 案）。
+      // 实例形态 get() 平面配置重建（canon 构造期深拷贝零泄漏）；dict 形态
+      // 构造期已 canon 拷贝，不属调用方可变异面。
+      // https://wicg.github.io/declarative-partial-updates/
+      if (sanSnapS != null && sanConfigS != null && sanSnapS === sanConfigS &&
+          typeof sanSnapS.get === 'function' && typeof globalThis.Sanitizer === 'function') {
+        try { sanSnapS = new globalThis.Sanitizer(sanSnapS.get()); } catch (_eSanSnap) {}
+      }
+    }
     // 锚定校验（切片 8：stream-insertion-logic reject 族——「ref node is removed /
     // no longer child of the same parent」12 案：ref 摘除或换父后 write 须拒
     // HierarchyRequestError，插入点失效即拒绝、内容不落位）。锚 = 创建时快照：
