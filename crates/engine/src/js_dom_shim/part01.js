@@ -10303,12 +10303,15 @@
         // guard 过滤后追加；**须先于 preflight 构建**（preHeaders 派生自 headersWire，
         // x-preflight-referrer 回读面）。cross-origin 缺省（''/strict-origin-when-
         // cross-origin）/origin/origin-when-cross-origin/strict-origin → origin-only
-        // （scheme 宽化——runner https 页锚 vs WPT http 宇宙，HTTP_ORIGIN 期望面）；
+        // （真实 scheme origin——刀⑤残面勘根 2026-12-10：M4-S25 旧 lenient 宽化在
+        // referrer gen https 页锚 `self.origin + '/'` 断言面外发 http:// 形翻红；
+        // net-api 页锚 M2-S3b 后恒 http，宽化本为 no-op——统一真值）；
         // no-referrer-when-downgrade / unsafe-url → 全 URL；no-referrer → 不发送。
         // page-state-compat M2：sendBeacon 内部通道（init.__zwBeaconReferrerPolicy）——
         // no-cors POST（safelisted CT）同样注入（spec determine request's referrer 不分
-        // 模式）；beacon 通道额外收紧两处 spec 面（仅旗标生效，net-api fetch 通道维持
-        // M4-S25 行为零回归）：① https→http 降级不外发（n-r-w-d / strict-origin /
+        // 模式）；beacon 通道额外收紧两处 spec 面（仅旗标生效；fetch 通道 origin-only
+        // 已于刀⑤残面勘根统一真值 origin，余 M4-S25 行为零回归）：
+        // ① https→http 降级不外发（n-r-w-d / strict-origin /
         // s-o-w-c-o 降级条款）；② same-origin 策略跨源不外发（header-referrer-
         // same-origin.html 跨源 "" 期望面）。
         var _zwBeaconPolicy = (init && typeof init.__zwBeaconReferrerPolicy === 'string' && init.__zwBeaconReferrerPolicy)
@@ -10342,12 +10345,13 @@
               try { _refUrl = new URL(_refInit, _zwCurrentHref()).href; } catch (_eRefUrl) {}
             }
             var _tgtCross = _zwUrlOrigin(url) !== _zwUrlOrigin(_zwCurrentHref());
-            // page-state-compat M2：beacon 通道 origin-only 用真实 scheme origin（spec
-            // 序列化 referrerOrigin = location.origin + '/'，header-referrer-origin.html
-            // 等 https 断言面）；M4-S25 lenient http 宽化仅服务 net-api fetch 期望面。
-            var _originOnly = (_zwBeaconPolicy != null
-              ? _zwUrlOrigin(_zwCurrentHref())
-              : _zwUrlOriginLenient(_zwCurrentHref())) + '/';
+            // origin-only 用真实 scheme origin（spec 序列化 referrerOrigin =
+            // location.origin + '/'，header-referrer-origin.html 等 https 断言面
+            // page-state-compat M2 beacon 先行同形；刀⑤残面勘根 2026-12-10 统一
+            // fetch 通道——M4-S25 lenient 宽化在 net-api M2-S3b http 页锚下本为
+            // no-op，referrer gen https 页锚（wpt.test 无端口）断言 `self.origin
+            // + '/'` 即真值本身）。
+            var _originOnly = _zwUrlOrigin(_zwCurrentHref()) + '/';
             _zwRefOut = _zwReferrerPolicyOut(_refPolicy, _refUrl, _tgtCross, _originOnly,
               _zwRefIsDowngrade, _zwBeaconPolicy != null);
             if (_zwRefOut && !_zwHasHeader(headersWire, 'referer')) {
@@ -10808,7 +10812,7 @@
                   String(nextUrl).indexOf('https:') !== 0;
                 var _hopTgtCross = _zwUrlOrigin(_zwRefOut) !== _zwUrlOrigin(nextUrl);
                 _zwRefOut = _zwReferrerPolicyOut(_refPolicy, _zwRefOut, _hopTgtCross,
-                  _zwUrlOriginLenient(_zwRefOut) + '/', _hopRefIsDowngrade, false);
+                  _zwUrlOrigin(_zwRefOut) + '/', _hopRefIsDowngrade, false);
                 var _hopRefParts = nextWire ? nextWire.split('\x1e') : [];
                 var _hopKeptRef = '';
                 for (var hri = 0; hri + 1 < _hopRefParts.length; hri += 2) {

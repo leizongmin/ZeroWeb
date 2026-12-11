@@ -16170,6 +16170,25 @@
     globalThis._zwOwnDef(this, 'width', bw);
     globalThis._zwOwnDef(this, 'height', bh);
   }
+  // 刀⑤残面（wptfyi-network DC-2 分片二）：img 元素源 wire 读点统一——drawImage/
+  // createPattern/createImageBitmap 三消费站共用。settle wire 表
+  //（part03 fetch 通道 settle 臂 `__zwImgWireByUrl5277`，键 = 选中 URL 绝对形）
+  // 命中即用已 settle 位图（payload 与首载一致——host 重取路径的载荷按当次请求头
+  // 回显，gen image.py 载荷随 Referer 政策通道变化，重取 ≠ 首载）；miss 回退
+  // host `__zw_get_image_wire`（image_cache 快照/现场抓取——非 fetch 通道 settle
+  // 的静态图源既有链零位移）。相对形 key 按文档基 URL 解析对齐 settle 键。
+  //   https://html.spec.whatwg.org/multipage/images.html#the-list-of-available-images
+  function _zwImgSourceWire5277(imgSrc) {
+    var raw = String(imgSrc == null ? '' : imgSrc);
+    try {
+      var table = globalThis.__zwImgWireByUrl5277;
+      if (table && raw) {
+        var key = (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(raw)) ? raw : _zwResolveFetchUrl(raw);
+        if (table[key]) return String(table[key]);
+      }
+    } catch (_eWireLk) {}
+    return (typeof __zw_get_image_wire === 'function') ? String(__zw_get_image_wire(raw)) : '';
+  }
   globalThis.ImageBitmap = globalThis.ImageBitmap || ImageBitmap;
   ImageBitmap.prototype.close = function () {
     // 刀135：this 品牌校验（idlharness「calling operation with this = null didn't
@@ -16218,17 +16237,17 @@
       }
       return wire;
     }
-    // HTMLImageElement：无 getContext + naturalWidth>0（已加载）→ __zw_get_image_wire
-    //（host 按 src 查 image_cache/现场抓取解码——镜像 drawImage img 源 G5 路径，R-baidu7：
+    // HTMLImageElement：无 getContext + naturalWidth>0（已加载）→ _zwImgSourceWire5277
+    //（JS settle wire 表优先，miss 回退 host `__zw_get_image_wire` 按 src 查
+    // image_cache/现场抓取解码——镜像 drawImage img 源 G5 路径，R-baidu7：
     // baidu fetch→img→createImageBitmap 管线元素源此前落 null → "不支持的 source" rejection）。
     // https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#createimagebitmap
     // FIXME: spec 对未完全可解码源要求等待加载（img not complete → await load）、
     // 破损态 → InvalidStateError；本切片 naturalWidth=0 落入通用 null 拒绝路径。
     if (typeof src.getContext !== 'function' && typeof src.naturalWidth === 'number' && src.naturalWidth > 0) {
-      if (typeof __zw_get_image_wire !== 'function') return null;
       var imgSrc = (src.getAttribute ? String(src.getAttribute('src') || '') : '') || String(src.src || '');
       if (!imgSrc) return null;
-      var iwire = String(__zw_get_image_wire(imgSrc));
+      var iwire = _zwImgSourceWire5277(imgSrc);
       return iwire ? iwire : null;
     }
     // HTMLCanvasElement：有 getContext（canvas 元素）。经 getImageData 取全 canvas wire（镜像 drawImage canvas 源）。
@@ -17963,7 +17982,7 @@
         imgSrc2 = String(image.getAttribute('href') || '') || String(image.getAttribute('xlink:href') || '');
       }
       if (image && typeof image.getContext !== 'function' && (image.naturalWidth > 0 || (isSvgImg && imgSrc2)) && (image.naturalHeight === undefined || image.naturalHeight > 0) && typeof __zw_get_image_wire === 'function') {
-        var iwire2 = String(__zw_get_image_wire(imgSrc2));
+        var iwire2 = _zwImgSourceWire5277(imgSrc2);
         if (iwire2) {
           var pid2 = String(__zw_canvas_op(h, 'createPattern', iwire2, String(repetition || '')));
           if (pid2 && pid2 !== '0') {
@@ -18637,11 +18656,12 @@
         }
         return;
       }
-      // R34xx：G5 —— HTMLImageElement 源（naturalWidth>0 = 已加载）→ __zw_get_image_wire
-      //（host 查 image_cache 编码 ImageData wire）。img 元素无 getContext。
+      // R34xx：G5 —— HTMLImageElement 源（naturalWidth>0 = 已加载）→
+      // _zwImgSourceWire5277（JS settle wire 表优先，miss 回退 host
+      // `__zw_get_image_wire` 查 image_cache 编码 ImageData wire）。img 元素无 getContext。
       if (image && typeof image.getContext !== 'function' && image.naturalWidth > 0 && typeof __zw_get_image_wire === 'function') {
         var imgSrc = (image.getAttribute ? String(image.getAttribute('src') || '') : '') || String(image.src || '');
-        var iwire = String(__zw_get_image_wire(imgSrc));
+        var iwire = _zwImgSourceWire5277(imgSrc);
         if (iwire) {
           // s247：非 origin-clean 图像源 → 污染（spec drawImage 步骤——
           // security.drawImage.image.*：跨源图（data:/blob: 除外）绘制即污染）。
