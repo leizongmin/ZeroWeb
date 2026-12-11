@@ -94,9 +94,16 @@ pub enum HostCallback {
 /// same-origin，宿主据此决定 fetch credentials 标记）。spec：动态 import 的
 /// 请求 credentials mode 取调用点 script 元素的 fetch options（`crossorigin`
 /// 属性推导）。
+/// 刀⑤c：第六参 = 调用窗 active script 元素 referrerpolicy（Rust 侧读全局
+/// `__zwActiveScriptRp`——shim 外链 script 求值窗置位/finally 复原，part03
+/// `_zwExecFetchedImpl`；undefined/空串 = 元素未投递政策，宿主回落文档缺省链；
+/// 有值 = 元素属性解析的合法 label，随图取回以 `__zw_lp` 标记穿 fetcher）。spec：
+/// import() 的请求 referrer policy = referring script 的政策（classic 体 =
+/// prepare-the-script-element 步骤 13 元素属性解析值）。
 /// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
+/// https://w3c.github.io/webappsec-referrer-policy/#referrer-policy-attribute
 #[allow(clippy::type_complexity)] // 镜像 HostCallback 形态（Arc 闭包跨 V8 回调边界）
-pub type DynamicImportResolver = Arc<dyn Fn(&str, &str, &str, &str, &str) -> String + Send + Sync + 'static>;
+pub type DynamicImportResolver = Arc<dyn Fn(&str, &str, &str, &str, &str, &str) -> String + Send + Sync + 'static>;
 
 /// s256（动态 import 延迟决议——delay-load/trickle 慢模块时序族）：宿主延迟
 /// 回包的挂起条目。宿主 resolver 以包裹契约 `1\u{1f}<delay_ms>\u{1f}<inner>`
@@ -251,6 +258,19 @@ fn dynamic_import_callback<'s, 'i>(
         })
         .map(|s| s.to_rust_string_lossy(scope))
         .unwrap_or_default();
+    // 刀⑤c：调用窗 active script 元素 referrerpolicy 槽（读法同上 cred——锁外 V8
+    // 操作既有风格；undefined/空串 = 元素未投递政策，resolver 面回落文档缺省链）。
+    let active_rp = v8::String::new(scope, "__zwActiveScriptRp")
+        .and_then(|key| scope.get_current_context().global(scope).get(scope, key.into()))
+        .and_then(|v| {
+            if v.is_undefined() || v.is_null() {
+                None
+            } else {
+                v.to_string(scope)
+            }
+        })
+        .map(|s| s.to_rust_string_lossy(scope))
+        .unwrap_or_default();
     let contract = match state.lock() {
         Ok(st) => match st.resolver.as_ref() {
             Some(resolver) => resolver(
@@ -259,6 +279,7 @@ fn dynamic_import_callback<'s, 'i>(
                 st.nonce.as_deref().unwrap_or(""),
                 &type_attr,
                 &active_cred,
+                &active_rp,
             ),
             // 未注册宿主：V8 默认行为即 reject 普通 Error("Not supported")（原生效语义）。
             None => {
@@ -4272,12 +4293,14 @@ mod tests {
         let calls: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>> =
             std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let calls_cb = calls.clone();
-        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(move |spec, referrer, _nonce, _type_attr, _cred| {
-            calls_cb.lock().unwrap().push((spec.to_string(), referrer.to_string()));
-            "https://zero.test/a.js\u{1f}(function() { return (function() { \
+        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(
+            move |spec, referrer, _nonce, _type_attr, _cred, _rp| {
+                calls_cb.lock().unwrap().push((spec.to_string(), referrer.to_string()));
+                "https://zero.test/a.js\u{1f}(function() { return (function() { \
              globalThis.__s88_eval = true; return { from: 'a.js' }; })(); })()"
-                .to_string()
-        }));
+                    .to_string()
+            },
+        ));
         sandbox.set_dynamic_import_referrer("https://zero.test/page.html");
         let settled: std::sync::Arc<std::sync::Mutex<Option<String>>> =
             std::sync::Arc::new(std::sync::Mutex::new(None));
@@ -4319,7 +4342,7 @@ mod tests {
     #[test]
     fn test_native_dynamic_import_window_scope_bridge_s339() {
         let mut sandbox = V8Sandbox::new().unwrap();
-        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(|spec, _referrer, _nonce, _type_attr, _cred| {
+        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(|spec, _referrer, _nonce, _type_attr, _cred, _rp| {
             let (resolved, body) = if spec == "./a.js" {
                 (
                     "https://zero.test/a.js",
@@ -4391,11 +4414,13 @@ mod tests {
         let seen: std::sync::Arc<std::sync::Mutex<Vec<String>>> =
             std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let seen_cb = seen.clone();
-        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(move |spec, _referrer, _nonce, _type_attr, cred| {
-            seen_cb.lock().unwrap().push(format!("{spec}|{cred}"));
-            let body = "(function() { globalThis.__zwNsMark = true; return {}; })()";
-            format!("https://zero.test/{spec}\u{1f}{body}")
-        }));
+        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(
+            move |spec, _referrer, _nonce, _type_attr, cred, _rp| {
+                seen_cb.lock().unwrap().push(format!("{spec}|{cred}"));
+                let body = "(function() { globalThis.__zwNsMark = true; return {}; })()";
+                format!("https://zero.test/{spec}\u{1f}{body}")
+            },
+        ));
         sandbox
             .execute(
                 "globalThis.__zwActiveScriptCred = 'include';\n\
@@ -4415,6 +4440,41 @@ mod tests {
         );
     }
 
+    /// 刀⑤c（referrer-policy 元素政策穿面——native resolver 第 6 参）：调用窗全局
+    /// `__zwActiveScriptRp` 槽值原样穿入 resolver 第 6 参（shim 外链 script 求值窗
+    /// 置位/finally 复原，part03 `_zwExecFetchedImpl` 的读出端契约钉）；槽缺席
+    /// （undefined）→ 空串（元素未投递政策，宿主回落文档缺省链——主文档 worker
+    /// /无属性元素面零漂移钉）。三 spec 分钉躲 module map 缓存（s124 同规）。
+    /// https://w3c.github.io/webappsec-referrer-policy/#referrer-policy-attribute
+    #[test]
+    fn test_native_dynamic_import_referrer_policy_slot_knife5c() {
+        let mut sandbox = V8Sandbox::new().unwrap();
+        let seen: std::sync::Arc<std::sync::Mutex<Vec<String>>> =
+            std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen_cb = seen.clone();
+        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(
+            move |spec, _referrer, _nonce, _type_attr, _cred, rp| {
+                seen_cb.lock().unwrap().push(format!("{spec}|{rp}"));
+                let body = "(function() { globalThis.__zwNsMark = true; return {}; })()";
+                format!("https://zero.test/{spec}\u{1f}{body}")
+            },
+        ));
+        sandbox
+            .execute(
+                "globalThis.__zwActiveScriptRp = 'origin';\n\
+                 import('./rp.js').then(function () {});\n",
+            )
+            .expect("槽 origin 面 import() 不得同步 throw");
+        sandbox
+            .execute("import('./absent.js').then(function () {});\n")
+            .expect("槽缺席面 import() 不得同步 throw");
+        assert_eq!(
+            seen.lock().unwrap().join(","),
+            "./rp.js|origin,./absent.js|",
+            "槽值原样穿入第 6 参：origin 直传、缺席（undefined）空串缺省"
+        );
+    }
+
     /// s252（链接/instantiation 失败——classic 上下文原生回调通道）：resolver 返回
     /// tag 3 契约（`3\x1fresolved\x1fmessage`）→ 逐次新 SyntaxError reject（spec：
     /// link 失败不入 module map、不记账——WPT dynamic-imports-script-error
@@ -4423,7 +4483,7 @@ mod tests {
     #[test]
     fn test_native_dynamic_import_link_failure_s252() {
         let mut sandbox = V8Sandbox::new().unwrap();
-        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(|_spec, _referrer, _nonce, _type_attr, _cred| {
+        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(|_spec, _referrer, _nonce, _type_attr, _cred, _rp| {
             "3\u{1f}https://zero.test/bad.js\u{1f}Compile error: Module https://zero.test/bad.js does not provide an export named default"
                 .to_string()
         }));
@@ -4472,7 +4532,7 @@ mod tests {
             std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let seen_cb = seen.clone();
         sandbox.set_dynamic_import_resolver(std::sync::Arc::new(
-            move |_spec, _referrer, _nonce, type_attr, _cred| {
+            move |_spec, _referrer, _nonce, type_attr, _cred, _rp| {
                 seen_cb.lock().unwrap().push(type_attr.to_string());
                 format!(
                     "https://zero.test/m.json\u{1f}(function() {{ return (function() {{ \
@@ -4538,7 +4598,7 @@ mod tests {
             std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let calls_cb = calls.clone();
         sandbox.set_dynamic_import_resolver(std::sync::Arc::new(
-            move |spec, _referrer, _nonce, _type_attr, _cred| {
+            move |spec, _referrer, _nonce, _type_attr, _cred, _rp| {
                 calls_cb.lock().unwrap().push(spec.to_string());
                 if spec.ends_with("fail.js") {
                     return String::new(); // 取回失败三态
@@ -4666,7 +4726,7 @@ mod tests {
         // 宿主 resolver：data: spec 回 webview 形契约（resolved = 合成串自身）；非
         // data: spec（blob: 落穿面）返空 = 态①顶层取回失败。
         sandbox.set_dynamic_import_resolver(std::sync::Arc::new(
-            move |spec, _referrer, _nonce, _type_attr, _cred| {
+            move |spec, _referrer, _nonce, _type_attr, _cred, _rp| {
                 seen_cb.lock().unwrap().push(spec.to_string());
                 if spec.starts_with("data:") {
                     format!("{spec}\u{1f}(function(){{ return {{ foo: 'bar' }}; }})()")
@@ -4791,17 +4851,19 @@ mod tests {
             ..Default::default()
         })
         .unwrap();
-        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(move |spec, _referrer, _nonce, type_attr, _cred| {
-            // 契约 resolved 对齐 webview 真实现（绝对 URL——裸键回退读与播种键
-            // 同形的前提；k274 stub 的 data: 自引用形不适用本测）。
-            let resolved = format!("https://zero.test/{}", spec.trim_start_matches("./"));
-            let body = if type_attr == "json" {
-                "{ from: 'json' }"
-            } else {
-                "{ from: 'js' }"
-            };
-            format!("{resolved}\u{1f}(function(){{ return {body}; }})()")
-        }));
+        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(
+            move |spec, _referrer, _nonce, type_attr, _cred, _rp| {
+                // 契约 resolved 对齐 webview 真实现（绝对 URL——裸键回退读与播种键
+                // 同形的前提；k274 stub 的 data: 自引用形不适用本测）。
+                let resolved = format!("https://zero.test/{}", spec.trim_start_matches("./"));
+                let body = if type_attr == "json" {
+                    "{ from: 'json' }"
+                } else {
+                    "{ from: 'js' }"
+                };
+                format!("{resolved}\u{1f}(function(){{ return {body}; }})()")
+            },
+        ));
         sandbox.set_dynamic_import_referrer("https://zero.test/page.html");
         let settled: std::sync::Arc<std::sync::Mutex<Option<String>>> =
             std::sync::Arc::new(std::sync::Mutex::new(None));
@@ -4870,7 +4932,7 @@ mod tests {
             std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let nonces_cb = nonces.clone();
         sandbox.set_dynamic_import_resolver(std::sync::Arc::new(
-            move |_spec, _referrer, nonce, _type_attr, _cred| {
+            move |_spec, _referrer, nonce, _type_attr, _cred, _rp| {
                 nonces_cb.lock().unwrap().push(nonce.to_string());
                 String::new() // 空契约 → reject TypeError（本测只看透传，不关心落定）
             },
@@ -4932,11 +4994,13 @@ mod tests {
     #[test]
     fn test_native_dynamic_import_reaches_eval_compiled_string() {
         let mut sandbox = V8Sandbox::new().unwrap();
-        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(|_spec, _referrer, _nonce, _type_attr, _cred| {
-            "https://zero.test/a.js\u{1f}(function() { return (function() { \
+        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(
+            |_spec, _referrer, _nonce, _type_attr, _cred, _rp| {
+                "https://zero.test/a.js\u{1f}(function() { return (function() { \
              globalThis.__s88_eval = true; return { from: 'a.js' }; })(); })()"
-                .to_string()
-        }));
+                    .to_string()
+            },
+        ));
         sandbox.set_dynamic_import_referrer("https://zero.test/page.html");
         let settled: std::sync::Arc<std::sync::Mutex<Option<String>>> =
             std::sync::Arc::new(std::sync::Mutex::new(None));
@@ -4968,9 +5032,9 @@ mod tests {
     #[test]
     fn test_native_dynamic_import_fetch_failure_rejects_type_error() {
         let mut sandbox = V8Sandbox::new().unwrap();
-        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(|_spec, _referrer, _nonce, _type_attr, _cred| {
-            String::new()
-        }));
+        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(
+            |_spec, _referrer, _nonce, _type_attr, _cred, _rp| String::new(),
+        ));
         let settled: std::sync::Arc<std::sync::Mutex<Option<String>>> =
             std::sync::Arc::new(std::sync::Mutex::new(None));
         let settled_cb = settled.clone();
@@ -5010,13 +5074,15 @@ mod tests {
             ..Default::default()
         })
         .unwrap();
-        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(|_spec, _referrer, _nonce, _type_attr, _cred| {
-            // 40ms 延迟包裹 + 成功契约（IIFE 求值为 namespace；体计数一次求值）。
-            "1\u{1f}40\u{1f}https://zero.test/slow.js\u{1f}(function() { return \
+        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(
+            |_spec, _referrer, _nonce, _type_attr, _cred, _rp| {
+                // 40ms 延迟包裹 + 成功契约（IIFE 求值为 namespace；体计数一次求值）。
+                "1\u{1f}40\u{1f}https://zero.test/slow.js\u{1f}(function() { return \
              (function() { globalThis.__s256 = (globalThis.__s256|0) + 1; \
              return { from: 'slow.js' }; })(); })()"
-                .to_string()
-        }));
+                    .to_string()
+            },
+        ));
         sandbox.set_dynamic_import_referrer("https://zero.test/page.html");
         let settled: std::sync::Arc<std::sync::Mutex<Vec<String>>> =
             std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -5058,9 +5124,9 @@ mod tests {
     #[test]
     fn test_native_dynamic_import_graph_cut_rejects_type_error() {
         let mut sandbox = V8Sandbox::new().unwrap();
-        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(|_spec, _referrer, _nonce, _type_attr, _cred| {
-            "https://zero.test/graphcut.js\u{1f}".to_string()
-        }));
+        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(
+            |_spec, _referrer, _nonce, _type_attr, _cred, _rp| "https://zero.test/graphcut.js\u{1f}".to_string(),
+        ));
         let settled: std::sync::Arc<std::sync::Mutex<Option<String>>> =
             std::sync::Arc::new(std::sync::Mutex::new(None));
         let settled_cb = settled.clone();

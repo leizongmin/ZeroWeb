@@ -7038,6 +7038,26 @@
       ? globalThis.__zwSwapImportReferrer(abs) : null;
     var prevN = (typeof globalThis.__zwSwapImportNonce === 'function')
       ? globalThis.__zwSwapImportNonce('') : null;
+    // 刀⑤c（wptfyi-network DC-2 分片二）：元素 referrerpolicy → 动态 import() 取回
+    // 政策槽位——外链 script 元素求值窗内置 `globalThis.__zwActiveScriptRp`（s340
+    // `__zwActiveScriptCred` 同形槽），v8_runtime native resolver 第 6 参读出穿
+    // compile_module_contract（webview `__zw_lp` 标记随图取回，runner script.py
+    // 臂消费）。spec：import() 的请求政策 = referring script 的政策（classic 体
+    // = 元素属性解析值，prepare-the-script-element 步骤 13；module 体 = 元素属性
+    // 随图继承，whatwg/html#9210）；非法 label 不置位（spec invalid 值按未置位
+    // 顺延文档政策，img 臂八关键字白名单同集）。prev 快照-复原同 muted 臂——
+    // 嵌套求值窗幂等，后续 timer/微任务回调窗零外溢。
+    //   https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+    //   https://w3c.github.io/webappsec-referrer-policy/#referrer-policy-attribute
+    var prevRp = '__zwActiveScriptRp' in globalThis ? globalThis.__zwActiveScriptRp : undefined;
+    try {
+      var _rpExec = String(_elx.referrerPolicy || '').toLowerCase();
+      if (_rpExec && { 'no-referrer': 1, 'no-referrer-when-downgrade': 1, 'same-origin': 1,
+        'origin': 1, 'strict-origin': 1, 'origin-when-cross-origin': 1,
+        'strict-origin-when-cross-origin': 1, 'unsafe-url': 1 }.hasOwnProperty(_rpExec)) {
+        globalThis.__zwActiveScriptRp = _rpExec;
+      }
+    } catch (_eRpExec) {}
     // s97：写入脚本执行面求值窗标记——外链槽位由 part06 面经
     // `__zwDocWritePendingSlot` 挂链，求值窗内嵌套 write 的面从本槽位下一
     // 槽起走即时 pass（插入点语义：嵌套写入内联在当前外链求值窗内同步
@@ -7085,6 +7105,8 @@
       if (_zwMutedArm) globalThis._zwMutedScriptDepth = _zwMutedPrev;
       if (prev !== null) globalThis.__zwSwapImportReferrer(prev);
       if (prevN !== null) globalThis.__zwSwapImportNonce(prevN);
+      if (prevRp === undefined) delete globalThis.__zwActiveScriptRp;
+      else globalThis.__zwActiveScriptRp = prevRp;
     }
     try { _elx.dispatchEvent(new Event('load')); } catch (_eS96l) {}
     if (typeof _cb === 'function') { try { _cb(); } catch (_eS97cb1) {} }

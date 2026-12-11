@@ -8452,18 +8452,30 @@ fn route_script_subresource_script(
     let query = src.split('?').nth(1).unwrap_or("");
     let gen_request = wpt_query_value(query, "action").is_some() || wpt_query_value(query, "redirection").is_some();
     // wptfyi-network DC-2 分片二刀⑤ face A：script.py 载荷 Referer 预算——
-    // fetcher 契约无请求头，runner 端按 determine-request's-referrer 计算（文档
-    // meta 政策 filter 合法集 → 缺省 SGO，与引擎 JS `_zwDocReferrerPolicy` 同
-    // 源同默认；重定向面按原始 src 首跳值，上游 301 保 Referer 同形）。referrer
-    // 源：引擎 module 装载传「导入方脚本 URL」——http(s) 页/模块即规范源；`data:`
-    // wrapper 脚本（gen script-tag-dynamic-import 形 `data:text/javascript,import(...)`
-    // ——经典脚本 settings 归属文档）回落案页 URL。
+    // fetcher 契约无请求头，runner 端按 determine-request's-referrer 计算（政策链
+    // = `__zw_lp` 元素级标记（刀⑤c 动态 import() 穿入——引擎 compile_module_
+    // contract 元素政策随图取回标记；normalize 合法集判定，非法 label 按 spec 忽略
+    // 顺延）→ 文档 meta 政策 filter 合法集 → 缺省 SGO，与引擎 JS
+    // `_zwDocReferrerPolicy` 同源同默认；重定向面按原始 src 首跳值，上游 301 保
+    // Referer 同形）。referrer 源：引擎 module 装载传「导入方脚本 URL」——http(s)
+    // 页/模块即规范源；`data:` wrapper 脚本（gen script-tag-dynamic-import 形
+    // `data:text/javascript,import(...)`——经典脚本 settings 归属文档）回落案页 URL。
+    // 标记读形不剥离（s124 `__zw_lp` 同法——载荷/记账按查询参数名解析，标记参数
+    // 对端点语义零影响；Referer 源取引用方 URL，标记不进 Referer 值）。
     // https://fetch.spec.whatwg.org/#determine-request-s-referrer
+    // https://w3c.github.io/webappsec-referrer-policy/#referrer-policy-attribute
     let referer = if gen_request {
-        let policy = ctx
-            .doc_referrer_policy
-            .as_deref()
-            .filter(|p| is_known_referrer_policy(p))
+        let lp_policy = src
+            .split('?')
+            .nth(1)
+            .and_then(|query| query.split('&').find_map(|kv| kv.strip_prefix("__zw_lp=")));
+        let policy = lp_policy
+            .and_then(normalize_referrer_policy_label)
+            .or_else(|| {
+                ctx.doc_referrer_policy
+                    .as_deref()
+                    .filter(|p| is_known_referrer_policy(p))
+            })
             .unwrap_or("strict-origin-when-cross-origin");
         let referrer_source = if page_url.starts_with("http://") || page_url.starts_with("https://") {
             page_url

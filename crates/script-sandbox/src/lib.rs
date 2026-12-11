@@ -678,14 +678,18 @@ pub trait Sandbox {
     /// credentials mode（`__zwActiveScriptCred` 全局槽读出；undefined/空串 =
     /// 缺省 same-origin——宿主据此决定 fetch credentials 标记，spec 动态
     /// import 的请求 credentials 取调用点 script 元素 fetch options）。
+    /// 刀⑤c：第六参 = 调用窗 active script 元素 referrerpolicy
+    ///（`__zwActiveScriptRp` 全局槽读出；undefined/空串 = 元素未投递政策，
+    /// 宿主回落文档缺省链；有值 = 合法 label，随图取回 `__zw_lp` 标记穿 fetcher）。
     /// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
+    /// https://w3c.github.io/webappsec-referrer-policy/#referrer-policy-attribute
     /// 须在 `execute` 之前调用；未注册时动态 import() 维持引擎默认 reject 语义。
     ///
     /// **默认 no-op**：QuickJS 后端降级（classic 上下文动态 import() 维持不支持态）。
     #[allow(clippy::type_complexity)] // 镜像 register_callback 模式
     fn set_dynamic_import_resolver(
         &mut self,
-        _resolver: std::sync::Arc<dyn Fn(&str, &str, &str, &str, &str) -> String + Send + Sync>,
+        _resolver: std::sync::Arc<dyn Fn(&str, &str, &str, &str, &str, &str) -> String + Send + Sync>,
     ) {
     }
 

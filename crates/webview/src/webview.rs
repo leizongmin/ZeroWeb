@@ -5137,7 +5137,7 @@ impl WebView {
             // s413：声明式 CSS module map 穿 V8 原生 resolver（Arc clone，'static）。
             let decl_native = std::sync::Arc::clone(&decl_css_modules);
             sandbox.set_dynamic_import_resolver(std::sync::Arc::new(
-                move |spec: &str, parent: &str, nonce: &str, type_attr: &str, credentials: &str| {
+                move |spec: &str, parent: &str, nonce: &str, type_attr: &str, credentials: &str, element_rp: &str| {
                     if spec.is_empty() {
                         return String::new();
                     }
@@ -5172,9 +5172,18 @@ impl WebView {
                         &spec_eff,
                         if type_attr.is_empty() { None } else { Some(type_attr) },
                         &decl_native,
-                        // s268：动态 import() 元素级 referrerpolicy 未穿（resolver
-                        // 契约无元素上下文；doc 默认链回落，同上方 shim 面）。
-                        None,
+                        // 刀⑤c（wptfyi-network DC-2 分片二）：调用窗 active script
+                        // 元素 referrerpolicy（resolver 第 6 参，v8_runtime 读全局
+                        // `__zwActiveScriptRp` 穿入——shim 外链 script 求值窗置位，
+                        // part03 `_zwExecFetchedImpl`）。非空 = 元素属性解析的合法
+                        // label，随图取回 `__zw_lp` 标记穿 fetcher（runner script.py
+                        // 臂消费剥离）；空串 = 元素未投递政策，文档缺省链回落。shim
+                        // 面（下方 `__zw_compile_module` 回调）仍 s268 挂账——重写
+                        // 模块体发射链无元素上下文，语料钉面（classic data:-wrapper
+                        // dynamic-import）走本臂。
+                        // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+                        // https://w3c.github.io/webappsec-referrer-policy/#referrer-policy-attribute
+                        if element_rp.is_empty() { None } else { Some(element_rp) },
                         // s340：调用窗 active script credentials mode（resolver 第 5
                         // 参，v8_runtime 读全局 `__zwActiveScriptCred` 穿入——shim 子
                         // 文档合并体段序置位 + 注册包装体执行窗恢复）。空串/same-origin
