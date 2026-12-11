@@ -636,7 +636,10 @@ impl<S: CheapCloneStr> Style<S> {
         box_sizing: BoxSizing::BorderBox,
         direction: Direction::Ltr,
         vertical_writing_mode: false,
-        overflow: Point { x: Overflow::Visible, y: Overflow::Visible },
+        overflow: Point {
+            x: Overflow::Visible,
+            y: Overflow::Visible,
+        },
         scrollbar_width: 0.0,
         #[cfg(feature = "float_layout")]
         float: Float::None,
@@ -698,9 +701,15 @@ impl<S: CheapCloneStr> Style<S> {
         #[cfg(feature = "grid")]
         grid_auto_flow: GridAutoFlow::Row,
         #[cfg(feature = "grid")]
-        grid_row: Line { start: GridPlacement::<S>::Auto, end: GridPlacement::<S>::Auto },
+        grid_row: Line {
+            start: GridPlacement::<S>::Auto,
+            end: GridPlacement::<S>::Auto,
+        },
         #[cfg(feature = "grid")]
-        grid_column: Line { start: GridPlacement::<S>::Auto, end: GridPlacement::<S>::Auto },
+        grid_column: Line {
+            start: GridPlacement::<S>::Auto,
+            end: GridPlacement::<S>::Auto,
+        },
     };
 }
 
@@ -923,6 +932,13 @@ impl<S: CheapCloneStr> BlockItemStyle for Style<S> {
         self.item_is_inline_level
     }
 
+    /// ZW R6921：行内级 flex/grid 容器标记（inline-flex/inline-grid 块化前原始
+    /// display）——块布局对其免传父 stretch known 宽（CSS2 §10.3.5 fit-content）。
+    #[inline(always)]
+    fn item_is_inline_flex_grid(&self) -> bool {
+        self.item_is_inline_level && matches!(self.display, crate::style::Display::Flex | crate::style::Display::Grid)
+    }
+
     /// ZW R4465：vm 包含块百分比基标记（随 BlockItemStyle 下传 item 主循环）。
     #[inline(always)]
     fn pct_base_inline_is_height(&self) -> bool {
@@ -962,6 +978,11 @@ impl<T: BlockItemStyle> BlockItemStyle for &'_ T {
     #[inline(always)]
     fn item_is_inline_level(&self) -> bool {
         (*self).item_is_inline_level()
+    }
+
+    #[inline(always)]
+    fn item_is_inline_flex_grid(&self) -> bool {
+        (*self).item_is_inline_flex_grid()
     }
 
     #[inline(always)]
@@ -1389,9 +1410,15 @@ mod tests {
             #[cfg(feature = "grid")]
             grid_auto_flow: Default::default(),
             #[cfg(feature = "grid")]
-            grid_row: Line { start: GridPlacement::Auto, end: GridPlacement::Auto },
+            grid_row: Line {
+                start: GridPlacement::Auto,
+                end: GridPlacement::Auto,
+            },
             #[cfg(feature = "grid")]
-            grid_column: Line { start: GridPlacement::Auto, end: GridPlacement::Auto },
+            grid_column: Line {
+                start: GridPlacement::Auto,
+                end: GridPlacement::Auto,
+            },
         };
 
         assert_eq!(Style::DEFAULT, Style::<DefaultCheapStr>::default());

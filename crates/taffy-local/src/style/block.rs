@@ -63,6 +63,15 @@ pub trait BlockItemStyle: CoreStyle {
         false
     }
 
+    /// ZW R6921：该 item 为行内级 flex/grid 容器（inline-flex/inline-grid 块化前
+    /// 原始 display）——块布局不把父 stretch 宽当 known 传下（CSS2 §10.3.5
+    /// fit-content），防 flex/grid 对齐 free_space 基与 fit-content 缩盒脱钩。
+    /// 默认非行内级容器。
+    #[inline(always)]
+    fn item_is_inline_flex_grid(&self) -> bool {
+        false
+    }
+
     /// ZW R4465：vm 包含块百分比基标记（同 BlockContainerStyle 同名方法）。
     #[inline(always)]
     fn pct_base_inline_is_height(&self) -> bool {

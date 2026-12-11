@@ -3770,11 +3770,14 @@ pub fn apply_advanced_property_value(
                 "end" => AlignContentValue::End,
                 // R1412：flex-start/flex-end 此前未解析（fall through → return false →
                 // 默认 Normal → taffy 默认 flex-start pack），致 align-content:flex-end 被
-                // 当作 flex-start（lines 在顶不在底）。CSS css-align-3：flex 容器的 block 轴
-                // 上 flex-start/flex-end 等价 start/end（horizontal-tb 下）。vertical/RTL 差异
-                // 属 R109 territory。驱动 css-flexbox/flex-align-content-end 簇。
-                "flex-start" => AlignContentValue::Start,
-                "flex-end" => AlignContentValue::End,
+                // 当作 flex-start（lines 在顶不在底）。R6921 改保留 flex-relative 语义
+                // （css-flexbox-1 §5.3：wrap-reverse 互换 cross-start/end，flex-start/
+                // flex-end 随之翻边——align-content-horiz/vert-002 wrap-reverse 语料
+                // flex-start→底、flex-end→顶、start/end 不翻；css-align-3 legacy 的
+                // start/end 等价仅在非 flex 上下文成立）。驱动 css-flexbox
+                // align-content-*-002 簇。
+                "flex-start" => AlignContentValue::FlexStart,
+                "flex-end" => AlignContentValue::FlexEnd,
                 "center" => AlignContentValue::Center,
                 "stretch" => AlignContentValue::Stretch,
                 "baseline" => AlignContentValue::Baseline,

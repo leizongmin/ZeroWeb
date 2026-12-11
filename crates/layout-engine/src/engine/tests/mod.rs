@@ -1140,3 +1140,5 @@ mod r6917_vertwm_static_pos_pin;
 mod r6918_htb_abspos_align_pin;
 /// R6919 flex 容器混合子（in-flow 兄弟在场）abspos 静态位＋auto margin 勘形钉测。
 mod r6919_flex_abspos_mixed_children_pin;
+/// R6921 align-content flex-start/flex-end flex-relative 语义（wrap-reverse 翻边）钉测。
+mod r6921_wrap_reverse_align_content_pin;

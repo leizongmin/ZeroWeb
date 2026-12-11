@@ -2445,6 +2445,12 @@ pub enum AlignContentValue {
     Start,
     /// end。
     End,
+    /// flex-start（flex 容器 flex-relative 边：wrap-reverse 下 cross-start/end
+    /// 互换，css-flexbox-1 §5.3——flex-start/flex-end 随之翻边，start/end 不翻；
+    /// css-align-3 legacy 仅在非 flex 上下文与 start/end 等价）。R6921。
+    FlexStart,
+    /// flex-end（语义域同 [`AlignContentValue::FlexStart`]）。R6921。
+    FlexEnd,
     /// center。
     Center,
     /// stretch。

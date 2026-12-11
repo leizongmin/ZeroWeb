@@ -3806,7 +3806,10 @@ fn position_cells(
                     // 裸 start/end/center ＝ safe by default（css-align-3
                     // §overflow-values；WPT align-content-table-cell-005 assert），
                     // 溢出回退 start；bare start 与 safe start 恒 dy=0。
-                    zero_style_system::property::types::AlignContentValue::Start => 0.0,
+                    // R6921：flex-start/flex-end 在表 cell（非 flex 上下文）按
+                    // css-align-3 legacy 与 start/end 等价。
+                    zero_style_system::property::types::AlignContentValue::Start
+                    | zero_style_system::property::types::AlignContentValue::FlexStart => 0.0,
                     zero_style_system::property::types::AlignContentValue::Center => {
                         if available < 0.0 {
                             0.0
@@ -3814,7 +3817,8 @@ fn position_cells(
                             available / 2.0
                         }
                     }
-                    zero_style_system::property::types::AlignContentValue::End => {
+                    zero_style_system::property::types::AlignContentValue::End
+                    | zero_style_system::property::types::AlignContentValue::FlexEnd => {
                         if available < 0.0 {
                             0.0
                         } else {

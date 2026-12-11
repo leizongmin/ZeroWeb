@@ -1,12 +1,12 @@
 //! Style type for representing available space as a sizing constraint
 use crate::{
+    Size,
     prelude::{FromLength, TaffyMaxContent, TaffyMinContent, TaffyZero},
     sys::abs,
-    Size,
 };
 
 #[cfg(feature = "parse")]
-use crate::util::parse::{from_str_from_css, CssParseResult, FromCss, Parser, Token};
+use crate::util::parse::{CssParseResult, FromCss, Parser, Token, from_str_from_css};
 
 /// The amount of space available to a node in a given axis
 /// <https://www.w3.org/TR/css-sizing-3/#available>
@@ -153,11 +153,17 @@ impl From<Option<f32>> for AvailableSpace {
 impl Size<AvailableSpace> {
     /// Convert `Size<AvailableSpace>` into `Size<Option<f32>>`
     pub fn into_options(self) -> Size<Option<f32>> {
-        Size { width: self.width.into_option(), height: self.height.into_option() }
+        Size {
+            width: self.width.into_option(),
+            height: self.height.into_option(),
+        }
     }
 
     /// If passed value is Some then return AvailableSpace::Definite containing that value, else return self
     pub fn maybe_set(self, value: Size<Option<f32>>) -> Size<AvailableSpace> {
-        Size { width: self.width.maybe_set(value.width), height: self.height.maybe_set(value.height) }
+        Size {
+            width: self.width.maybe_set(value.width),
+            height: self.height.maybe_set(value.height),
+        }
     }
 }

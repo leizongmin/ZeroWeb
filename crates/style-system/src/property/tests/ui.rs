@@ -1322,12 +1322,13 @@ fn test_apply_align_content_keywords() {
     assert_eq!(style.align_content, AlignContentValue::SpaceEvenly);
     assert!(apply_property_value(&mut style, "align-content", "center"));
     assert_eq!(style.align_content, AlignContentValue::Center);
-    // R1412：flex-start/flex-end 此前未解析（fall through → 默认 Normal），现映射
-    // Start/End（horizontal-tb 下 flex-start=end of block axis 等价 start/end）。
+    // R1412：flex-start/flex-end 此前未解析（fall through → 默认 Normal）。R6921
+    // 改保留 flex-relative 变体（css-flexbox-1 §5.3 wrap-reverse 翻边；taffy
+    // FLEX_START/FLEX_END 臂消费），不再折算 Start/End。
     assert!(apply_property_value(&mut style, "align-content", "flex-start"));
-    assert_eq!(style.align_content, AlignContentValue::Start);
+    assert_eq!(style.align_content, AlignContentValue::FlexStart);
     assert!(apply_property_value(&mut style, "align-content", "flex-end"));
-    assert_eq!(style.align_content, AlignContentValue::End);
+    assert_eq!(style.align_content, AlignContentValue::FlexEnd);
 }
 
 /// 验证 align-content 对无效值返回 false。

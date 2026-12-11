@@ -1424,6 +1424,11 @@ fn convert_align_content(value: &AlignContentValue) -> Option<taffy::style::Alig
         AlignContentValue::Normal => None,
         AlignContentValue::Start => Some(taffy::style::AlignContent::START),
         AlignContentValue::End => Some(taffy::style::AlignContent::END),
+        // R6921：flex-start/flex-end 保留 flex-relative 语义——taffy 依
+        // is_wrap_reverse 翻边（css-flexbox-1 §5.3；taffy
+        // compute_alignment_offset FlexStart/FlexEnd 臂）。
+        AlignContentValue::FlexStart => Some(taffy::style::AlignContent::FLEX_START),
+        AlignContentValue::FlexEnd => Some(taffy::style::AlignContent::FLEX_END),
         AlignContentValue::Center => Some(taffy::style::AlignContent::CENTER),
         AlignContentValue::Stretch => Some(taffy::style::AlignContent::STRETCH),
         AlignContentValue::Baseline => None,

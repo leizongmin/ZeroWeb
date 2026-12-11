@@ -6404,6 +6404,10 @@ fn align_content_to_css(a: &AlignContentValue) -> String {
         AlignContentValue::Normal => "normal",
         AlignContentValue::Start => "start",
         AlignContentValue::End => "end",
+        // R6921：bare flex-start/flex-end 独立语义域（wrap-reverse 翻边），
+        // computed value = as specified。
+        AlignContentValue::FlexStart => "flex-start",
+        AlignContentValue::FlexEnd => "flex-end",
         AlignContentValue::Center => "center",
         AlignContentValue::Stretch => "stretch",
         AlignContentValue::Baseline => "baseline",

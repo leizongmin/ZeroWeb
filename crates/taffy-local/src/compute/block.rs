@@ -4,10 +4,10 @@ use crate::style::{AvailableSpace, CoreStyle, LengthPercentageAuto, Overflow, Po
 use crate::style_helpers::TaffyMaxContent;
 use crate::tree::{CollapsibleMarginSet, Layout, LayoutInput, LayoutOutput, RunMode, SizingMode};
 use crate::tree::{LayoutPartialTree, LayoutPartialTreeExt, NodeId};
-use crate::util::debug::debug_log;
-use crate::util::sys::f32_max;
-use crate::util::sys::Vec;
 use crate::util::MaybeMath;
+use crate::util::debug::debug_log;
+use crate::util::sys::Vec;
+use crate::util::sys::f32_max;
 use crate::util::{MaybeResolve, ResolveOrZero};
 use crate::{
     BlockContainerStyle, BlockItemStyle, BoxGenerationMode, BoxSizing, Direction, LayoutBlockContainer, RequestedAxis,
@@ -182,7 +182,9 @@ impl BlockContext<'_> {
     /// Search a space suitable for laying out non-floated content into
     pub fn find_content_slot(&self, min_y: f32, clear: Clear, after: Option<usize>) -> ContentSlot {
         let mut slot =
-            self.bfc.float_context.find_content_slot(min_y + self.y_offset, self.content_box_insets, clear, after);
+            self.bfc
+                .float_context
+                .find_content_slot(min_y + self.y_offset, self.content_box_insets, clear, after);
         slot.y -= self.y_offset;
         slot.x -= self.insets[0];
         slot
@@ -190,7 +192,10 @@ impl BlockContext<'_> {
 
     /// Get the bottom of lowest relevant float for the specific clear property
     pub fn cleared_threshold(&self, clear: Clear) -> Option<f32> {
-        self.bfc.float_context.cleared_threshold(clear).map(|threshold| threshold - self.y_offset)
+        self.bfc
+            .float_context
+            .cleared_threshold(clear)
+            .map(|threshold| threshold - self.y_offset)
     }
 
     /// Update the height that descendent floats with the height that floats consume
@@ -245,6 +250,13 @@ struct BlockItem {
     /// 侧已块化 Block）。其垂直 margin 不并入父容器塌穿集——父容器全部 in-flow
     /// item 均行内级时父子塌穿整体禁用。
     is_inline_level: bool,
+
+    /// ZW R6921：该 item 为行内级 flex/grid 容器（inline-flex/inline-grid 块化前
+    /// 原始 display）。不把父块流 stretch 宽当 known 传下（CSS2 §10.3.5 收缩适配
+    /// fit-content）——stretch known 与宿主 fit-content 缩盒脱钩时 flex 对齐
+    /// free_space 基失真（inline-flexbox-wrap-vertically-width-calculation 实证
+    /// known 784 ≠ used 110）。
+    is_inline_flex_grid: bool,
 
     #[cfg(feature = "float_layout")]
     /// The `float` style of the node
@@ -301,7 +313,12 @@ pub fn compute_block_layout(
     inputs: LayoutInput,
     block_ctx: Option<&mut BlockContext<'_>>,
 ) -> LayoutOutput {
-    let LayoutInput { known_dimensions, parent_size, run_mode, .. } = inputs;
+    let LayoutInput {
+        known_dimensions,
+        parent_size,
+        run_mode,
+        ..
+    } = inputs;
     let style = tree.get_block_container_style(node_id);
 
     // Pull these out earlier to avoid borrowing issues
@@ -309,12 +326,23 @@ pub fn compute_block_layout(
     let is_scroll_container = overflow.x.is_scroll_container() || overflow.y.is_scroll_container();
     let aspect_ratio = style.aspect_ratio();
     // ZW R4465：vm 包含块的子，margin/padding 百分比基 = 父 CB 物理高（§7.2）。
-    let pct_side_basis = if style.pct_base_inline_is_height() { parent_size.height } else { parent_size.width };
-    let padding = style.padding().resolve_or_zero(pct_side_basis, |val, basis| tree.calc(val, basis));
-    let border = style.border().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
+    let pct_side_basis = if style.pct_base_inline_is_height() {
+        parent_size.height
+    } else {
+        parent_size.width
+    };
+    let padding = style
+        .padding()
+        .resolve_or_zero(pct_side_basis, |val, basis| tree.calc(val, basis));
+    let border = style
+        .border()
+        .resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
     let padding_border_size = (padding + border).sum_axes();
-    let box_sizing_adjustment =
-        if style.box_sizing() == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
+    let box_sizing_adjustment = if style.box_sizing() == BoxSizing::ContentBox {
+        padding_border_size
+    } else {
+        Size::ZERO
+    };
 
     let min_size = style
         .min_size()
@@ -345,13 +373,19 @@ pub fn compute_block_layout(
         _ => None,
     });
 
-    let styled_based_known_dimensions =
-        known_dimensions.or(min_max_definite_size).or(clamped_style_size).maybe_max(padding_border_size);
+    let styled_based_known_dimensions = known_dimensions
+        .or(min_max_definite_size)
+        .or(clamped_style_size)
+        .maybe_max(padding_border_size);
 
     // Short-circuit layout if the container's size is fully determined by the container's size and the run mode
     // is ComputeSize (and thus the container's size is all that we're interested in)
     if run_mode == RunMode::ComputeSize {
-        if let Size { width: Some(width), height: Some(height) } = styled_based_known_dimensions {
+        if let Size {
+            width: Some(width),
+            height: Some(height),
+        } = styled_based_known_dimensions
+        {
             return LayoutOutput::from_outer_size(Size { width, height });
         }
 
@@ -369,7 +403,10 @@ pub fn compute_block_layout(
         Some(inherited_bfc) if !is_scroll_container => compute_inner(
             tree,
             node_id,
-            LayoutInput { known_dimensions: styled_based_known_dimensions, ..inputs },
+            LayoutInput {
+                known_dimensions: styled_based_known_dimensions,
+                ..inputs
+            },
             inherited_bfc,
         ),
         _ => {
@@ -378,7 +415,10 @@ pub fn compute_block_layout(
             compute_inner(
                 tree,
                 node_id,
-                LayoutInput { known_dimensions: styled_based_known_dimensions, ..inputs },
+                LayoutInput {
+                    known_dimensions: styled_based_known_dimensions,
+                    ..inputs
+                },
                 &mut root_ctx,
             )
         }
@@ -393,7 +433,12 @@ fn compute_inner(
     #[allow(unused_mut)] mut block_ctx: &mut BlockContext<'_>,
 ) -> LayoutOutput {
     let LayoutInput {
-        known_dimensions, parent_size, available_space, run_mode, vertical_margins_are_collapsible, ..
+        known_dimensions,
+        parent_size,
+        available_space,
+        run_mode,
+        vertical_margins_are_collapsible,
+        ..
     } = inputs;
 
     let style = tree.get_block_container_style(node_id);
@@ -404,7 +449,11 @@ fn compute_inner(
     // ZW R4465：vm 包含块的子，padding/margin 百分比基 = 父 CB 物理高（§7.2）。
     // flag 提前捕捉（style 代理在 drop(style) 后不可用，:5xx inset 分支复用）。
     let pct_base_is_height = style.pct_base_inline_is_height();
-    let pct_side_basis = if pct_base_is_height { parent_size.height } else { parent_size.width };
+    let pct_side_basis = if pct_base_is_height {
+        parent_size.height
+    } else {
+        parent_size.width
+    };
     let padding = raw_padding.resolve_or_zero(pct_side_basis, |val, basis| tree.calc(val, basis));
     let border = raw_border.resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
     let direction = style.direction();
@@ -418,8 +467,18 @@ fn compute_inner(
             _ => 0.0,
         });
         match direction {
-            Direction::Ltr => Rect { top: 0.0, left: 0.0, right: offsets.x, bottom: offsets.y },
-            Direction::Rtl => Rect { top: 0.0, left: offsets.x, right: 0.0, bottom: offsets.y },
+            Direction::Ltr => Rect {
+                top: 0.0,
+                left: 0.0,
+                right: offsets.x,
+                bottom: offsets.y,
+            },
+            Direction::Rtl => Rect {
+                top: 0.0,
+                left: offsets.x,
+                right: 0.0,
+                bottom: offsets.y,
+            },
         }
     };
     let padding_border = padding + border;
@@ -430,8 +489,11 @@ fn compute_inner(
     #[cfg(feature = "float_layout")]
     block_ctx.apply_content_box_inset([content_box_inset.left, content_box_inset.right]);
 
-    let box_sizing_adjustment =
-        if style.box_sizing() == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
+    let box_sizing_adjustment = if style.box_sizing() == BoxSizing::ContentBox {
+        padding_border_size
+    } else {
+        Size::ZERO
+    };
     let size = style
         .size()
         .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
@@ -456,8 +518,13 @@ fn compute_inner(
     // newly-filled axis is adopted (and clamped); an incoming known size is left
     // as the parent resolved it (re-clamping would undo padding/border overrides).
     let known_dimensions = {
-        let derived = known_dimensions.maybe_apply_aspect_ratio(aspect_ratio).maybe_clamp(min_size, max_size);
-        Size { width: known_dimensions.width.or(derived.width), height: known_dimensions.height.or(derived.height) }
+        let derived = known_dimensions
+            .maybe_apply_aspect_ratio(aspect_ratio)
+            .maybe_clamp(min_size, max_size);
+        Size {
+            width: known_dimensions.width.or(derived.width),
+            height: known_dimensions.height.or(derived.height),
+        }
     };
     let container_content_box_size = known_dimensions.maybe_sub(content_box_inset.sum_axes());
 
@@ -513,11 +580,12 @@ fn compute_inner(
     // 双窗覆盖）。
     if *INLINE_CHILD_NO_COLLAPSE {
         let has_inflow = items.iter().any(|item| item.position != Position::Absolute);
-        let all_inflow_inline =
-            has_inflow && items.iter().all(|item| item.position == Position::Absolute || item.is_inline_level);
+        let all_inflow_inline = has_inflow
+            && items
+                .iter()
+                .all(|item| item.position == Position::Absolute || item.is_inline_level);
         let any_vert_margin = items.iter().any(|item| {
-            (item.position != Position::Absolute)
-                && (!item.margin.top.0.is_zero() || !item.margin.bottom.0.is_zero())
+            (item.position != Position::Absolute) && (!item.margin.top.0.is_zero() || !item.margin.bottom.0.is_zero())
         });
         if all_inflow_inline && any_vert_margin {
             own_margins_collapse_with_children = Line::FALSE;
@@ -550,22 +618,32 @@ fn compute_inner(
         if inputs.flex_base_probe {
             intrinsic_width.max(padding_border_size.width)
         } else {
-            intrinsic_width.maybe_clamp(min_size.width, max_size.width).maybe_max(Some(padding_border_size.width))
+            intrinsic_width
+                .maybe_clamp(min_size.width, max_size.width)
+                .maybe_max(Some(padding_border_size.width))
         }
     });
 
     // Short-circuit if computing size and both dimensions known
     if let (RunMode::ComputeSize, Some(container_outer_height)) = (run_mode, known_dimensions.height) {
-        return LayoutOutput::from_outer_size(Size { width: container_outer_width, height: container_outer_height });
+        return LayoutOutput::from_outer_size(Size {
+            width: container_outer_width,
+            height: container_outer_height,
+        });
     }
 
     // We can also short-circuit if the width is known and only the width has been requested.
     if run_mode == RunMode::ComputeSize && inputs.axis == RequestedAxis::Horizontal {
-        return LayoutOutput::from_outer_size(Size { width: container_outer_width, height: 0.0 });
+        return LayoutOutput::from_outer_size(Size {
+            width: container_outer_width,
+            height: 0.0,
+        });
     }
 
-    let container_percentage_resolution_height =
-        known_dimensions.height.or(size.height.maybe_max(min_size.height)).or(min_size.height);
+    let container_percentage_resolution_height = known_dimensions
+        .height
+        .or(size.height.maybe_max(min_size.height))
+        .or(min_size.height);
 
     // 3. Perform final item layout and return content height
     // ZW R4465：vm 包含块时 padding 基 = 父 CB 物理高（parent_size.height，§7.2；
@@ -612,7 +690,10 @@ fn compute_inner(
             }
         })
         .maybe_max(Some(padding_border_size.height));
-    let final_outer_size = Size { width: container_outer_width, height: container_outer_height };
+    let final_outer_size = Size {
+        width: container_outer_width,
+        height: container_outer_height,
+    };
 
     // Apply `align-content` to in-flow non-floated items if requested. The per-item layouts were
     // held back in `item.final_layout` so that this step can shift `location.y` before tree commit.
@@ -643,7 +724,10 @@ fn compute_inner(
                     if let Some(layout) = item.final_layout.as_ref() {
                         inflow_content_size = inflow_content_size.f32_max(compute_content_size_contribution(
                             layout.location
-                                + Point { x: -resolved_content_box_inset.left, y: -resolved_content_box_inset.top },
+                                + Point {
+                                    x: -resolved_content_box_inset.left,
+                                    y: -resolved_content_box_inset.top,
+                                },
                             layout.size,
                             layout.content_size,
                             item.overflow,
@@ -669,7 +753,10 @@ fn compute_inner(
     // 4. Layout absolutely positioned children
     let absolute_position_inset = resolved_border + scrollbar_gutter;
     let absolute_position_area = final_outer_size - absolute_position_inset.sum_axes();
-    let absolute_position_offset = Point { x: absolute_position_inset.left, y: absolute_position_inset.top };
+    let absolute_position_offset = Point {
+        x: absolute_position_inset.left,
+        y: absolute_position_inset.top,
+    };
     let absolute_content_size = perform_absolute_layout_on_absolute_children(
         tree,
         &items,
@@ -698,8 +785,9 @@ fn compute_inner(
     }
 
     // 7. Determine whether this node can be collapsed through
-    let all_in_flow_children_can_be_collapsed_through =
-        items.iter().all(|item| item.position == Position::Absolute || item.can_be_collapsed_through);
+    let all_in_flow_children_can_be_collapsed_through = items
+        .iter()
+        .all(|item| item.position == Position::Absolute || item.can_be_collapsed_through);
     let can_be_collapsed_through =
         !has_styles_preventing_being_collapsed_through && all_in_flow_children_can_be_collapsed_through;
 
@@ -715,13 +803,17 @@ fn compute_inner(
             first_child_top_margin_set
         } else {
             // ZW R4465：vm 包含块的子，margin 百分比基 = 父 CB 物理高（§7.2）。
-            let margin_top = raw_margin.top.resolve_or_zero(pct_side_basis, |val, basis| tree.calc(val, basis));
+            let margin_top = raw_margin
+                .top
+                .resolve_or_zero(pct_side_basis, |val, basis| tree.calc(val, basis));
             CollapsibleMarginSet::from_margin(margin_top)
         },
         bottom_margin: if own_margins_collapse_with_children.end {
             last_child_bottom_margin_set
         } else {
-            let margin_bottom = raw_margin.bottom.resolve_or_zero(pct_side_basis, |val, basis| tree.calc(val, basis));
+            let margin_bottom = raw_margin
+                .bottom
+                .resolve_or_zero(pct_side_basis, |val, basis| tree.calc(val, basis));
             CollapsibleMarginSet::from_margin(margin_bottom)
         },
         margins_can_collapse_through: can_be_collapsed_through,
@@ -744,13 +836,26 @@ fn generate_item_list(
             // ZW R4465：vm 包含块的子，padding 百分比四侧全按基高（§7.2；Rect-vs-Size
             // 默认按轴分——htb 口径不变）。vm 基 = 父 content box 物理高。
             let child_pct_h = child_style.pct_base_inline_is_height();
-            let child_pct_basis =
-                if child_pct_h { Size { width: node_inner_size.height, height: node_inner_size.height } } else { node_inner_size };
-            let padding = child_style.padding().resolve_or_zero(child_pct_basis, |val, basis| tree.calc(val, basis));
-            let border = child_style.border().resolve_or_zero(node_inner_size, |val, basis| tree.calc(val, basis));
+            let child_pct_basis = if child_pct_h {
+                Size {
+                    width: node_inner_size.height,
+                    height: node_inner_size.height,
+                }
+            } else {
+                node_inner_size
+            };
+            let padding = child_style
+                .padding()
+                .resolve_or_zero(child_pct_basis, |val, basis| tree.calc(val, basis));
+            let border = child_style
+                .border()
+                .resolve_or_zero(node_inner_size, |val, basis| tree.calc(val, basis));
             let pb_sum = (padding + border).sum_axes();
-            let box_sizing_adjustment =
-                if child_style.box_sizing() == BoxSizing::ContentBox { pb_sum } else { Size::ZERO };
+            let box_sizing_adjustment = if child_style.box_sizing() == BoxSizing::ContentBox {
+                pb_sum
+            } else {
+                Size::ZERO
+            };
 
             let position = child_style.position();
             let overflow = child_style.overflow();
@@ -778,6 +883,7 @@ fn generate_item_list(
                 margins_isolated: child_style.margins_isolated(),
                 margins_end_isolated: child_style.margins_end_isolated(),
                 is_inline_level: child_style.item_is_inline_level(),
+                is_inline_flex_grid: child_style.item_is_inline_flex_grid(),
                 pct_base_height: child_pct_h,
                 #[cfg(feature = "float_layout")]
                 float,
@@ -824,7 +930,10 @@ fn determine_content_based_container_width(
     items: &[BlockItem],
     available_width: AvailableSpace,
 ) -> f32 {
-    let available_space = Size { width: available_width, height: AvailableSpace::MinContent };
+    let available_space = Size {
+        width: available_width,
+        height: AvailableSpace::MinContent,
+    };
 
     let mut max_child_width = 0.0;
     #[cfg(feature = "float_layout")]
@@ -887,7 +996,10 @@ fn perform_final_layout_on_in_flow_children(
     let container_inner_width = container_outer_width - resolved_content_box_inset.horizontal_axis_sum();
     let container_percentage_resolution_height =
         container_percentage_resolution_height.maybe_sub(resolved_content_box_inset.vertical_axis_sum());
-    let parent_size = Size { width: Some(container_inner_width), height: container_percentage_resolution_height };
+    let parent_size = Size {
+        width: Some(container_inner_width),
+        height: container_percentage_resolution_height,
+    };
     // Vertical available space in block flow is indefinite, NOT a min-content
     // constraint: MaxContent is taffy's representation of "indefinite".
     // Passing MinContent here made every descendant grid believe it was being
@@ -895,8 +1007,10 @@ fn perform_final_layout_on_in_flow_children(
     // has zero free space — so auto rows containing only scroll-container
     // items (overflow != visible, automatic minimum size = 0) collapsed to
     // zero height. Browsers size such rows to the item's content.
-    let available_space =
-        Size { width: AvailableSpace::Definite(container_inner_width), height: AvailableSpace::MaxContent };
+    let available_space = Size {
+        width: AvailableSpace::Definite(container_inner_width),
+        height: AvailableSpace::MaxContent,
+    };
 
     // TODO: handle nested blocks with different widths
     #[cfg(feature = "float_layout")]
@@ -926,7 +1040,10 @@ fn perform_final_layout_on_in_flow_children(
                 Direction::Ltr => resolved_content_box_inset.left,
                 Direction::Rtl => container_outer_width - resolved_content_box_inset.right,
             };
-            item.static_position = Point { x, y: y_offset_for_absolute }
+            item.static_position = Point {
+                x,
+                y: y_offset_for_absolute,
+            }
         } else {
             // ZW R5067（CSS2 §10.1 + §10.3.3）：in-flow 子的百分比 margin 相对**包含块
             // 宽度 = 父 content box 宽**（非 border-box）——旧用 container_outer_width
@@ -949,8 +1066,16 @@ fn perform_final_layout_on_in_flow_children(
             let item_non_auto_x_margin_sum = item_non_auto_margin.horizontal_axis_sum();
 
             let scrollbar_size = Size {
-                width: if item.overflow.y == Overflow::Scroll { item.scrollbar_width } else { 0.0 },
-                height: if item.overflow.x == Overflow::Scroll { item.scrollbar_width } else { 0.0 },
+                width: if item.overflow.y == Overflow::Scroll {
+                    item.scrollbar_width
+                } else {
+                    0.0
+                },
+                height: if item.overflow.x == Overflow::Scroll {
+                    item.scrollbar_width
+                } else {
+                    0.0
+                },
             };
 
             // Handle floated boxes
@@ -1050,8 +1175,9 @@ fn perform_final_layout_on_in_flow_children(
                 'block: {
                     // Set y_margin_offset (different bfc child)
                     if !is_collapsing_with_first_margin_set || !own_margins_collapse_with_children.start {
-                        y_margin_offset =
-                            active_collapsible_margin_set.collapse_with_margin(item_non_auto_margin.top).resolve();
+                        y_margin_offset = active_collapsible_margin_set
+                            .collapse_with_margin(item_non_auto_margin.top)
+                            .resolve();
                     };
                     let min_y = committed_y_offset + y_margin_offset;
 
@@ -1070,8 +1196,7 @@ fn perform_final_layout_on_in_flow_children(
                         // https://www.w3.org/TR/CSS22/visuren.html#bfc-blocks
                         let slot = match item.size.width {
                             Some(width)
-                                if *FLOAT_CHILD_COLLAPSE_THROUGH
-                                    && width + item_non_auto_x_margin_sum > slot.width =>
+                                if *FLOAT_CHILD_COLLAPSE_THROUGH && width + item_non_auto_x_margin_sum > slot.width =>
                             {
                                 let below_all_floats =
                                     block_ctx.cleared_threshold(Clear::Both).unwrap_or(slot.y).max(min_y);
@@ -1088,7 +1213,10 @@ fn perform_final_layout_on_in_flow_children(
                         let stretch_width = container_inner_width - item_non_auto_x_margin_sum;
                         break 'block (
                             stretch_width,
-                            Point { x: resolved_content_box_inset.left, y: min_y },
+                            Point {
+                                x: resolved_content_box_inset.left,
+                                y: min_y,
+                            },
                             container_inner_width,
                         );
                     }
@@ -1097,17 +1225,28 @@ fn perform_final_layout_on_in_flow_children(
                 }
             };
 
-            let known_dimensions = if item.is_table {
+            let mut known_dimensions = if item.is_table {
                 Size::NONE
             } else {
                 item.size
                     .map_width(|width| {
                         // TODO: Allow stretch-sizing to be conditional, as there are exceptions.
                         // e.g. Table children of blocks do not stretch fit
-                        Some(width.unwrap_or(stretch_width).maybe_clamp(item.min_size.width, item.max_size.width))
+                        Some(
+                            width
+                                .unwrap_or(stretch_width)
+                                .maybe_clamp(item.min_size.width, item.max_size.width),
+                        )
                     })
                     .maybe_clamp(item.min_size, item.max_size)
             };
+            // ZW R6921：行内级 flex/grid 容器不继承父 stretch 宽为 known（CSS2
+            // §10.3.5 收缩适配 fit-content）——stretch known 与宿主 fit-content
+            // 缩盒脱钩时 flex/grid 对齐 free_space 基失真（inline-flexbox-wrap-
+            // vertically-width-calculation 实证 known 784 ≠ used 110）。
+            if item.is_inline_flex_grid {
+                known_dimensions.width = None;
+            }
 
             //
 
@@ -1127,7 +1266,10 @@ fn perform_final_layout_on_in_flow_children(
                     && !(item.margins_isolated && *CELL_MARGIN_ISOLATE)
                 {
                     if item.margins_end_isolated && *TABLE_MARGIN_END_ISOLATE {
-                        Line { start: true, end: false }
+                        Line {
+                            start: true,
+                            end: false,
+                        }
                     } else {
                         Line::TRUE
                     }
@@ -1154,8 +1296,10 @@ fn perform_final_layout_on_in_flow_children(
                 let insets = [inset_left, inset_right];
 
                 // Compute child layout
-                let mut child_block_ctx =
-                    block_ctx.sub_context((y_offset_for_absolute + item_non_auto_margin.top).max(clear_pos), insets);
+                let mut child_block_ctx = block_ctx.sub_context(
+                    (y_offset_for_absolute + item_non_auto_margin.top).max(clear_pos),
+                    insets,
+                );
                 let output = tree.compute_block_child_layout(item.node_id, inputs, Some(&mut child_block_ctx));
 
                 // Extract float contribution from child block context
@@ -1171,8 +1315,12 @@ fn perform_final_layout_on_in_flow_children(
             };
             let final_size = item_layout.size;
 
-            let top_margin_set = item_layout.top_margin.collapse_with_margin(item_margin.top.unwrap_or(0.0));
-            let bottom_margin_set = item_layout.bottom_margin.collapse_with_margin(item_margin.bottom.unwrap_or(0.0));
+            let top_margin_set = item_layout
+                .top_margin
+                .collapse_with_margin(item_margin.top.unwrap_or(0.0));
+            let bottom_margin_set = item_layout
+                .bottom_margin
+                .collapse_with_margin(item_margin.bottom.unwrap_or(0.0));
 
             // Expand auto margins to fill available space
             // Note: Vertical auto-margins for relatively positioned block items simply resolve to 0.
@@ -1194,9 +1342,13 @@ fn perform_final_layout_on_in_flow_children(
             };
 
             // Resolve item inset
-            let inset = item.inset.zip_size(Size { width: container_inner_width, height: 0.0 }, |p, s| {
-                p.maybe_resolve(s, |val, basis| tree.calc(val, basis))
-            });
+            let inset = item.inset.zip_size(
+                Size {
+                    width: container_inner_width,
+                    height: 0.0,
+                },
+                |p, s| p.maybe_resolve(s, |val, basis| tree.calc(val, basis)),
+            );
             let inset_offset = Point {
                 x: if direction.is_rtl() {
                     inset.right.map(|x| -x).or(inset.left).unwrap_or(0.0)
@@ -1210,7 +1362,9 @@ fn perform_final_layout_on_in_flow_children(
             if item.is_in_same_bfc
                 && (!is_collapsing_with_first_margin_set || !own_margins_collapse_with_children.start)
             {
-                y_margin_offset = active_collapsible_margin_set.collapse_with_margin(resolved_margin.top).resolve()
+                y_margin_offset = active_collapsible_margin_set
+                    .collapse_with_margin(resolved_margin.top)
+                    .resolve()
             };
 
             #[cfg(feature = "float_layout")]
@@ -1262,14 +1416,13 @@ fn perform_final_layout_on_in_flow_children(
             // 或无 float 底（clear_pos = 0，负 margin 页 relpos-calcs/top 家族
             // 依赖）走旧式。
             // kill-switch `ZW_FLOAT_CHILD_COLLAPSE_THROUGH=0` 回退。
-            let placement_y = if *FLOAT_CHILD_COLLAPSE_THROUGH
-                && clear_pos > 0.0
-                && clear_pos > committed_y_offset + y_margin_offset
-            {
-                (committed_y_offset + y_margin_offset).max(clear_pos)
-            } else {
-                committed_y_offset.max(clear_pos) + y_margin_offset
-            };
+            let placement_y =
+                if *FLOAT_CHILD_COLLAPSE_THROUGH && clear_pos > 0.0 && clear_pos > committed_y_offset + y_margin_offset
+                {
+                    (committed_y_offset + y_margin_offset).max(clear_pos)
+                } else {
+                    committed_y_offset.max(clear_pos) + y_margin_offset
+                };
             #[cfg(not(feature = "float_layout"))]
             let placement_y = committed_y_offset.max(clear_pos) + y_margin_offset;
             let mut location = if item.is_in_same_bfc {
@@ -1338,7 +1491,11 @@ fn perform_final_layout_on_in_flow_children(
             #[cfg(feature = "content_size")]
             {
                 inflow_content_size = inflow_content_size.f32_max(compute_content_size_contribution(
-                    location + Point { x: -resolved_content_box_inset.left, y: -resolved_content_box_inset.top },
+                    location
+                        + Point {
+                            x: -resolved_content_box_inset.left,
+                            y: -resolved_content_box_inset.top,
+                        },
                     final_size,
                     item_layout.content_size,
                     item.overflow,
@@ -1414,12 +1571,20 @@ fn perform_final_layout_on_in_flow_children(
     }
 
     let last_child_bottom_margin_set = active_collapsible_margin_set;
-    let bottom_y_margin_offset =
-        if own_margins_collapse_with_children.end { 0.0 } else { last_child_bottom_margin_set.resolve() };
+    let bottom_y_margin_offset = if own_margins_collapse_with_children.end {
+        0.0
+    } else {
+        last_child_bottom_margin_set.resolve()
+    };
 
     committed_y_offset += resolved_content_box_inset.bottom + bottom_y_margin_offset;
     let content_height = f32_max(0.0, committed_y_offset);
-    (inflow_content_size, content_height, first_child_top_margin_set, last_child_bottom_margin_set)
+    (
+        inflow_content_size,
+        content_height,
+        first_child_top_margin_set,
+        last_child_bottom_margin_set,
+    )
 }
 
 /// Perform absolute layout on all absolutely positioned children.
@@ -1448,33 +1613,52 @@ fn perform_absolute_layout_on_absolute_children<T: LayoutBlockContainer>(
 
         // R5293：修正域限纯块级内容（kill-switch `ZW_ABSPOS_AUTO_H_PCT_BASE=0`
         // 连同本检查一并回退）。
-        let content_block_only = child_style.is_block()
-            && {
-                let mut block_only = true;
-                for child in tree.child_ids(item.node_id) {
-                    let sub_style = tree.get_block_child_style(child);
-                    if sub_style.is_table() || !sub_style.is_block() {
-                        block_only = false;
-                        break;
-                    }
+        let content_block_only = child_style.is_block() && {
+            let mut block_only = true;
+            for child in tree.child_ids(item.node_id) {
+                let sub_style = tree.get_block_child_style(child);
+                if sub_style.is_table() || !sub_style.is_block() {
+                    block_only = false;
+                    break;
                 }
-                block_only
-            };
+            }
+            block_only
+        };
 
         let aspect_ratio = child_style.aspect_ratio();
-        let margin =
-            child_style.margin().map(|margin| margin.resolve_to_option(area_width, |val, basis| tree.calc(val, basis)));
-        let padding = child_style.padding().resolve_or_zero(Some(area_width), |val, basis| tree.calc(val, basis));
-        let border = child_style.border().resolve_or_zero(Some(area_width), |val, basis| tree.calc(val, basis));
+        let margin = child_style
+            .margin()
+            .map(|margin| margin.resolve_to_option(area_width, |val, basis| tree.calc(val, basis)));
+        let padding = child_style
+            .padding()
+            .resolve_or_zero(Some(area_width), |val, basis| tree.calc(val, basis));
+        let border = child_style
+            .border()
+            .resolve_or_zero(Some(area_width), |val, basis| tree.calc(val, basis));
         let padding_border_sum = (padding + border).sum_axes();
-        let box_sizing_adjustment =
-            if child_style.box_sizing() == BoxSizing::ContentBox { padding_border_sum } else { Size::ZERO };
+        let box_sizing_adjustment = if child_style.box_sizing() == BoxSizing::ContentBox {
+            padding_border_sum
+        } else {
+            Size::ZERO
+        };
 
         // Resolve inset
-        let left = child_style.inset().left.maybe_resolve(area_width, |val, basis| tree.calc(val, basis));
-        let right = child_style.inset().right.maybe_resolve(area_width, |val, basis| tree.calc(val, basis));
-        let top = child_style.inset().top.maybe_resolve(area_height, |val, basis| tree.calc(val, basis));
-        let bottom = child_style.inset().bottom.maybe_resolve(area_height, |val, basis| tree.calc(val, basis));
+        let left = child_style
+            .inset()
+            .left
+            .maybe_resolve(area_width, |val, basis| tree.calc(val, basis));
+        let right = child_style
+            .inset()
+            .right
+            .maybe_resolve(area_width, |val, basis| tree.calc(val, basis));
+        let top = child_style
+            .inset()
+            .top
+            .maybe_resolve(area_height, |val, basis| tree.calc(val, basis));
+        let bottom = child_style
+            .inset()
+            .bottom
+            .maybe_resolve(area_height, |val, basis| tree.calc(val, basis));
 
         // Compute known dimensions from min/max/inherent size styles
         let style_size = child_style
@@ -1504,7 +1688,9 @@ fn perform_absolute_layout_on_absolute_children<T: LayoutBlockContainer>(
         if let (None, Some(left), Some(right)) = (known_dimensions.width, left, right) {
             let new_width_raw = area_width.maybe_sub(margin.left).maybe_sub(margin.right) - left - right;
             known_dimensions.width = Some(f32_max(new_width_raw, 0.0));
-            known_dimensions = known_dimensions.maybe_apply_aspect_ratio(aspect_ratio).maybe_clamp(min_size, max_size);
+            known_dimensions = known_dimensions
+                .maybe_apply_aspect_ratio(aspect_ratio)
+                .maybe_clamp(min_size, max_size);
         }
 
         // Fill in height from top/bottom and reapply aspect ratio if:
@@ -1513,7 +1699,9 @@ fn perform_absolute_layout_on_absolute_children<T: LayoutBlockContainer>(
         if let (None, Some(top), Some(bottom)) = (known_dimensions.height, top, bottom) {
             let new_height_raw = area_height.maybe_sub(margin.top).maybe_sub(margin.bottom) - top - bottom;
             known_dimensions.height = Some(f32_max(new_height_raw, 0.0));
-            known_dimensions = known_dimensions.maybe_apply_aspect_ratio(aspect_ratio).maybe_clamp(min_size, max_size);
+            known_dimensions = known_dimensions
+                .maybe_apply_aspect_ratio(aspect_ratio)
+                .maybe_clamp(min_size, max_size);
         }
 
         let measured_size = tree.measure_child_size_both(
@@ -1528,7 +1716,9 @@ fn perform_absolute_layout_on_absolute_children<T: LayoutBlockContainer>(
             Line::FALSE,
         );
 
-        let final_size = known_dimensions.unwrap_or(measured_size).maybe_clamp(min_size, max_size);
+        let final_size = known_dimensions
+            .unwrap_or(measured_size)
+            .maybe_clamp(min_size, max_size);
 
         // R5293（CSS2 §10.5）：内容派生高（样式/inset 均未定高）不得回灌为子代
         // 百分比高解析基——包含块高依赖内容时子代 `height:<percentage>` 计算
@@ -1544,8 +1734,7 @@ fn perform_absolute_layout_on_absolute_children<T: LayoutBlockContainer>(
         // TABLE_MARGIN_END_ISOLATE）。
         // FIXME(table-margin)：表 wrapper bottom_margin CS/PL 不对称根因待表域
         // 结构化识别后消除（当前由 end-isolate 门在下游兜住）。
-        let height_content_derived =
-            *ABSPOS_AUTO_H_PCT_BASE && known_dimensions.height.is_none() && content_block_only;
+        let height_content_derived = *ABSPOS_AUTO_H_PCT_BASE && known_dimensions.height.is_none() && content_block_only;
 
         let abs_space = Size {
             width: AvailableSpace::Definite(area_width.maybe_clamp(min_size.width, max_size.width)),
@@ -1555,7 +1744,10 @@ fn perform_absolute_layout_on_absolute_children<T: LayoutBlockContainer>(
         let relayout = |tree: &mut T, known_height: Option<f32>| {
             tree.perform_child_layout(
                 item.node_id,
-                Size { width: Some(final_size.width), height: known_height },
+                Size {
+                    width: Some(final_size.width),
+                    height: known_height,
+                },
                 area_size.map(Some),
                 abs_space,
                 SizingMode::ContentSize,
@@ -1563,22 +1755,45 @@ fn perform_absolute_layout_on_absolute_children<T: LayoutBlockContainer>(
             )
         };
 
-        let layout_output = relayout(tree, if height_content_derived { None } else { Some(final_size.height) });
+        let layout_output = relayout(
+            tree,
+            if height_content_derived {
+                None
+            } else {
+                Some(final_size.height)
+            },
+        );
         // 采信重排时：定位与 tree 记录用回排后的实际高（§10.6.4 内容高，
         // 含塌穿 margin 溢入）。ContentSize 模式下叶盒忽略自身 min/max
         //（leaf.rs sizing 分支），重算高须补外层钳
         //（absolute-non-replaced-max-height-* 依赖）。
         let final_size = if height_content_derived {
-            Size { width: final_size.width, height: layout_output.size.height }.maybe_clamp(min_size, max_size)
+            Size {
+                width: final_size.width,
+                height: layout_output.size.height,
+            }
+            .maybe_clamp(min_size, max_size)
         } else {
             final_size
         };
 
         let non_auto_margin = Rect {
-            left: if left.is_some() { margin.left.unwrap_or(0.0) } else { 0.0 },
-            right: if right.is_some() { margin.right.unwrap_or(0.0) } else { 0.0 },
+            left: if left.is_some() {
+                margin.left.unwrap_or(0.0)
+            } else {
+                0.0
+            },
+            right: if right.is_some() {
+                margin.right.unwrap_or(0.0)
+            } else {
+                0.0
+            },
             top: if top.is_some() { margin.top.unwrap_or(0.0) } else { 0.0 },
-            bottom: if bottom.is_some() { margin.bottom.unwrap_or(0.0) } else { 0.0 },
+            bottom: if bottom.is_some() {
+                margin.bottom.unwrap_or(0.0)
+            } else {
+                0.0
+            },
         };
 
         // Expand auto margins to fill available space
@@ -1587,8 +1802,12 @@ fn perform_absolute_layout_on_absolute_children<T: LayoutBlockContainer>(
             // Auto margins for absolutely positioned elements in block containers only resolve
             // if inset is set. Otherwise they resolve to 0.
             let absolute_auto_margin_space = Point {
-                x: right.map(|right| area_size.width - right - left.unwrap_or(0.0)).unwrap_or(final_size.width),
-                y: bottom.map(|bottom| area_size.height - bottom - top.unwrap_or(0.0)).unwrap_or(final_size.height),
+                x: right
+                    .map(|right| area_size.width - right - left.unwrap_or(0.0))
+                    .unwrap_or(final_size.width),
+                y: bottom
+                    .map(|bottom| area_size.height - bottom - top.unwrap_or(0.0))
+                    .unwrap_or(final_size.height),
             };
             let free_space = Size {
                 width: absolute_auto_margin_space.x - final_size.width - non_auto_margin.horizontal_axis_sum(),
@@ -1622,10 +1841,7 @@ fn perform_absolute_layout_on_absolute_children<T: LayoutBlockContainer>(
                     if !auto_margin_inset_gate {
                         insets_definite = true;
                     }
-                    if auto_margin_count == 2
-                        && (!insets_definite
-                            || (style_size.width.unwrap() >= free_space.width))
-                    {
+                    if auto_margin_count == 2 && (!insets_definite || (style_size.width.unwrap() >= free_space.width)) {
                         0.0
                     } else if insets_definite && auto_margin_count > 0 {
                         free_space.width / auto_margin_count as f32
@@ -1641,9 +1857,7 @@ fn perform_absolute_layout_on_absolute_children<T: LayoutBlockContainer>(
                     if !auto_margin_inset_gate {
                         insets_definite = true;
                     }
-                    if auto_margin_count == 2
-                        && (!insets_definite
-                            || (style_size.height.unwrap() >= free_space.height))
+                    if auto_margin_count == 2 && (!insets_definite || (style_size.height.unwrap() >= free_space.height))
                     {
                         0.0
                     } else if insets_definite && auto_margin_count > 0 {
@@ -1698,8 +1912,16 @@ fn perform_absolute_layout_on_absolute_children<T: LayoutBlockContainer>(
         // Note: axis intentionally switched here as scrollbars take up space in the opposite axis
         // to the axis in which scrolling is enabled.
         let scrollbar_size = Size {
-            width: if item.overflow.y == Overflow::Scroll { item.scrollbar_width } else { 0.0 },
-            height: if item.overflow.x == Overflow::Scroll { item.scrollbar_width } else { 0.0 },
+            width: if item.overflow.y == Overflow::Scroll {
+                item.scrollbar_width
+            } else {
+                0.0
+            },
+            height: if item.overflow.x == Overflow::Scroll {
+                item.scrollbar_width
+            } else {
+                0.0
+            },
         };
 
         tree.set_unrounded_layout(
@@ -1719,7 +1941,10 @@ fn perform_absolute_layout_on_absolute_children<T: LayoutBlockContainer>(
 
         #[cfg(feature = "content_size")]
         {
-            let relative_location = Point { x: location.x - area_offset.x, y: location.y - area_offset.y };
+            let relative_location = Point {
+                x: location.x - area_offset.x,
+                y: location.y - area_offset.y,
+            };
             absolute_content_size = absolute_content_size.f32_max(compute_content_size_contribution(
                 relative_location,
                 final_size,
