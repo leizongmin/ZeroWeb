@@ -63,11 +63,9 @@ pub(crate) fn secfeat_ws_stash_action(query: &str, request_scheme: &str) {
         "purge" => {
             stash_take(stash, &path, &key);
         }
-        "check-scheme" => {
-            if request_scheme == "https" || request_scheme == "wss" {
-                stash_take(stash, &path, &key);
-                stash_put(stash, &path, &key, "upgraded");
-            }
+        "check-scheme" if request_scheme == "https" || request_scheme == "wss" => {
+            stash_take(stash, &path, &key);
+            stash_put(stash, &path, &key, "upgraded");
         }
         // 未知 action 零操作（上游 return False 臂序）。
         _ => {}
