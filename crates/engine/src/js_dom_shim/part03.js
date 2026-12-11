@@ -150,7 +150,33 @@
       }
     }
     self.open = function(method, url, _async, username, password) {
-      self._zwXhrMethod = String(method || 'GET').toUpperCase();
+      // 刀xhre-open：open() 方法三步校验（xhr.spec open 步骤）——①非 method
+      // token（RFC 7230 tchar，零长含空串）→ SyntaxError；②forbidden method
+      //（CONNECT/TRACE/TRACK，ASCII ci）→ SecurityError；③归一化仅 ci 命中
+      // CONNECT/DELETE/GET/HEAD/OPTIONS/POST/PUT/SET/TRACE 九法 → ASCII 大写，
+      // 其余方法**逐字保留**（case-sensitive 面：patCH/copy/movE 不归一）。
+      // `method || 'GET'` 兜底同撤——空串方法必须抛。
+      //   https://xhr.spec.whatwg.org/#dom-xmlhttprequest-open
+      var _zwXhrRawMethod = String(method);
+      if (!/^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/.test(_zwXhrRawMethod)) {
+        throw new (globalThis.DOMException || Error)(
+          'The method name contains invalid characters.', 'SyntaxError');
+      }
+      var _zwXhrMethodUpper = _zwXhrRawMethod.toUpperCase();
+      if (_zwXhrMethodUpper === 'TRACE' || _zwXhrMethodUpper === 'TRACK' ||
+          _zwXhrMethodUpper === 'CONNECT') {
+        throw new (globalThis.DOMException || Error)(
+          'The method is forbidden.', 'SecurityError');
+      }
+      var _ZW_XHR_METHOD_NORM = ['CONNECT', 'DELETE', 'GET', 'HEAD', 'OPTIONS',
+        'POST', 'PUT', 'SET', 'TRACE'];
+      self._zwXhrMethod = _zwXhrRawMethod;
+      for (var _zwMi = 0; _zwMi < _ZW_XHR_METHOD_NORM.length; _zwMi++) {
+        if (_zwXhrMethodUpper === _ZW_XHR_METHOD_NORM[_zwMi]) {
+          self._zwXhrMethod = _ZW_XHR_METHOD_NORM[_zwMi];
+          break;
+        }
+      }
       self._zwXhrUrl = resolveXhrUrl(url);
       // net-api M3-S2：sync 标记（xhr.spec——_async === false 即同步 XHR；send 经 host
       // 同步契约直返（runner），DONE 同步到达）。
@@ -160,6 +186,13 @@
       if (!self._zwXhrAsync && _zwTimeoutMs > 0 && typeof window !== 'undefined') {
         throw new (globalThis.DOMException || Error)(
           'The object does not support the operation.', 'InvalidStateError');
+      }
+      // 刀xhre-open：sync XHR 且 responseType ≠ '' → InvalidAccessError（xhr.spec
+      // open 步骤——responsetype-set-sync 面：UNSENT 态先设 responseType 再 sync
+      // open 必抛，onreadystatechange 不得触发；spec 序 timeout 查在前本查在后）。
+      if (!self._zwXhrAsync && self._zwXhrResponseType && typeof window !== 'undefined') {
+        throw new (globalThis.DOMException || Error)(
+          'responseType cannot be set on a sync XHR.', 'InvalidAccessError');
       }
       // https://xhr.spec.whatwg.org/#the-open()-method
       // 步骤 13-14：username/password **非 null** 才覆写 URL 对应字段（null/
