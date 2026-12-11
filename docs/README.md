@@ -16,6 +16,7 @@
 | [development/windows.md](development/windows.md) | Windows 开发环境配置 |
 | [development/building-and-testing.md](development/building-and-testing.md) | 构建、测试、reftest 与本地运行入口 |
 | [engineering/quality-gates.md](engineering/quality-gates.md) | 命令与质量门禁 |
+| [engineering/wpt-binding-gate.md](engineering/wpt-binding-gate.md) | WPT 冻结源码、构建产物与批次结果的绑定门禁 |
 | [releases/packaging.md](releases/packaging.md) | 打包、签名公证与自动发布 |
 | [zeroweb-knowledge](../.agents/skills/zeroweb-knowledge/SKILL.md) | 按领域定位源码、架构约束和历史原因 |
 | [zeroweb-verify](../.agents/skills/zeroweb-verify/SKILL.md) | 按用户任务选择验证流程、判据和证据范围 |
