@@ -1136,3 +1136,5 @@ mod r5993_width_slot_bare_fit_content_tests;
 /// 静态位仍按「唯一 flex item」justify/align 物理合成（css-flexbox-1 §4.1）。
 mod r6916_grid_cb_vwm_abspos_pin;
 mod r6917_vertwm_static_pos_pin;
+/// R6918 水平域 align-self/justify-content 族 abspos 静态位勘形钉测。
+mod r6918_htb_abspos_align_pin;

@@ -688,6 +688,18 @@ pub enum AlignmentValue {
     Start,
     /// end。
     End,
+    /// self-start（css-align-3 §3.4 item-relative start：按**子元素自身**书写
+    /// 模式/方向求起点边；仅 align-items/align-self/justify-items/justify-self
+    /// 受理，justify-content 不受理）。
+    SelfStart,
+    /// self-end（css-align-3 §3.4 item-relative end）。
+    SelfEnd,
+    /// left（css-align-3 §5.3 物理左对齐：仅 justify-content/justify-items/
+    /// justify-self 受理；主轴垂直时按 start 回退——justify-content-005..008
+    /// 语料 right/left→主轴起点实证）。
+    Left,
+    /// right（css-align-3 §5.3 物理右对齐；受理域同 left）。
+    Right,
     /// baseline。
     Baseline,
     /// last baseline（css-align-3 §4.2）。基线共享不可行时按 fallback alignment

@@ -326,6 +326,9 @@ pub(super) fn align_item_within_area(
     let alignment_based_offset = match alignment_keyword {
         // TODO: Add support for baseline alignment. For now we treat it as "start".
         AlignItemsKeyword::Start
+        // FIXME(css-align-3 §3.4)：grid in-flow self-start/self-end 按 item 自身
+        // 书写模式求轴未建模，降级同 Start/End（abspos 静态位臂精确解析）。
+        | AlignItemsKeyword::SelfStart
         | AlignItemsKeyword::FlexStart
         | AlignItemsKeyword::Baseline
         | AlignItemsKeyword::Stretch => {
@@ -335,7 +338,7 @@ pub(super) fn align_item_within_area(
                 resolved_margin.start
             }
         }
-        AlignItemsKeyword::End | AlignItemsKeyword::FlexEnd => {
+        AlignItemsKeyword::End | AlignItemsKeyword::SelfEnd | AlignItemsKeyword::FlexEnd => {
             if direction.is_rtl() {
                 resolved_margin.start
             } else {

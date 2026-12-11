@@ -1815,19 +1815,19 @@ pub fn apply_property_value_with_quirks(
             }
         }
         "justify-content" => {
-            if let Some(v) = values::parse_alignment(value) {
+            if let Some(v) = values::parse_alignment_for("justify-content", value) {
                 style.justify_content = v;
                 return true;
             }
         }
         "align-items" => {
-            if let Some(v) = values::parse_alignment(value) {
+            if let Some(v) = values::parse_alignment_for("align-items", value) {
                 style.align_items = v;
                 return true;
             }
         }
         "align-self" => {
-            if let Some(v) = values::parse_alignment(value) {
+            if let Some(v) = values::parse_alignment_for("align-self", value) {
                 style.align_self = v;
                 return true;
             }

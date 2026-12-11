@@ -1930,6 +1930,23 @@ fn align_flex_items_along_cross_axis(
                 0.0
             }
         }
+        // FIXME(css-align-3 §3.4)：in-flow self-start/self-end 应按 **item 自身**
+        // 书写模式求轴；taffy 缺 per-item WM 轴映射，先按 Start/End 降级（abspos
+        // 静态位臂在 flexbox.rs 中按子 direction 精确解析）。
+        AlignItemsKeyword::SelfStart => {
+            if cross_axis_should_reverse {
+                free_space
+            } else {
+                0.0
+            }
+        }
+        AlignItemsKeyword::SelfEnd => {
+            if cross_axis_should_reverse {
+                0.0
+            } else {
+                free_space
+            }
+        }
         AlignItemsKeyword::FlexStart => {
             if constants.is_wrap_reverse ^ cross_axis_should_reverse {
                 free_space
@@ -2343,6 +2360,10 @@ fn perform_absolute_layout_on_absolute_children(
             .maybe_add(box_sizing_adjustment);
         let mut known_dimensions = style_size.maybe_clamp(min_size, max_size);
 
+        // css-align-3 §3.4 self-start/self-end 的解析基准（在 drop 前捕获）：
+        // 交叉轴水平时按子元素自身 direction 求边。
+        let child_is_rtl = child_style.direction().is_rtl();
+
         drop(child_style);
 
         // Fill in width from left/right and reapply aspect ratio if:
@@ -2476,6 +2497,24 @@ fn perform_absolute_layout_on_absolute_children(
             // spec read keeps gentest fixtures green; reconsider if Chromium changes behavior.
             match (constants.justify_content.unwrap_or(JustifyContent::START).keyword(), main_axis_flex_start_reversed)
             {
+                // css-align-3 §5.3：left/right 为物理左/右对齐。inset 访问器为纯
+                // 物理轴映射（row→left、column→top），水平主轴两臂即物理边、与
+                // direction/flex-direction 无关（justify-content-001/003/004/rtl-001
+                // 语料）；垂直主轴按 start 回退（justify-content-005..008 语料
+                // left/right 均落块轴起点）；vertical-rl 行（物理垂直主轴）的物理
+                // 映射由 postprocess R6915 通道接管，此处中性落主起点。
+                (AlignContentKeyword::Left, _) if constants.is_row && !constants.vertical_writing_mode => {
+                    constants.content_box_inset.main_start(constants.dir) + resolved_margin.main_start(constants.dir)
+                }
+                (AlignContentKeyword::Right, _) if constants.is_row && !constants.vertical_writing_mode => {
+                    constants.container_size.main(constants.dir)
+                        - constants.content_box_inset.main_end(constants.dir)
+                        - final_size.main(constants.dir)
+                        - resolved_margin.main_end(constants.dir)
+                }
+                (AlignContentKeyword::Left, _) | (AlignContentKeyword::Right, _) => {
+                    constants.content_box_inset.main_start(constants.dir) + resolved_margin.main_start(constants.dir)
+                }
                 // R6913（css-flexbox-1 §4.1）：abspos 静态位按「唯一 flex item」求位，
                 // space-between 单项 ≡ flex-start——须随 `main_axis_flex_start_reversed`
                 // 反转端点（此前 `_` 通配恒给主起点，ltr row-reverse 静态位落到左缘）。
@@ -2497,23 +2536,28 @@ fn perform_absolute_layout_on_absolute_children(
                 {
                     constants.content_box_inset.main_start(constants.dir) + resolved_margin.main_start(constants.dir)
                 }
-                (AlignContentKeyword::Start, false) => {
-                    constants.content_box_inset.main_start(constants.dir) + resolved_margin.main_start(constants.dir)
-                }
-                (AlignContentKeyword::Start, true) => {
+                // css-align-3 §5.3：start/end 为 flow-relative（行内/块轴 start、
+                // end）——不随 flex-direction 反转翻边（justify-content-003/004
+                // row-reverse 语料 start→左、end→右；justify-content-rtl-001 语料
+                // start→右、end→左）；仅 direction 反转分流。垂直主轴 start=
+                // 块轴起点（005 语料 start→顶）、end=块轴终点（005 end→底）。
+                (AlignContentKeyword::Start, _) if main_is_rtl => {
                     constants.container_size.main(constants.dir)
                         - constants.content_box_inset.main_end(constants.dir)
                         - final_size.main(constants.dir)
                         - resolved_margin.main_end(constants.dir)
                 }
-                (AlignContentKeyword::End, false) => {
+                (AlignContentKeyword::Start, _) => {
+                    constants.content_box_inset.main_start(constants.dir) + resolved_margin.main_start(constants.dir)
+                }
+                (AlignContentKeyword::End, _) if main_is_rtl => {
+                    constants.content_box_inset.main_start(constants.dir) + resolved_margin.main_start(constants.dir)
+                }
+                (AlignContentKeyword::End, _) => {
                     constants.container_size.main(constants.dir)
                         - constants.content_box_inset.main_end(constants.dir)
                         - final_size.main(constants.dir)
                         - resolved_margin.main_end(constants.dir)
-                }
-                (AlignContentKeyword::End, true) => {
-                    constants.content_box_inset.main_start(constants.dir) + resolved_margin.main_start(constants.dir)
                 }
                 (AlignContentKeyword::FlexEnd, false)
                 | (AlignContentKeyword::FlexStart, true)
@@ -2566,33 +2610,71 @@ fn perform_absolute_layout_on_absolute_children(
                 > constants.container_size.cross(constants.dir)
                     - constants.content_box_inset.cross_axis_sum(constants.dir);
             let cross_keyword = resolve_self_alignment_safety(align_self, cross_overflows);
+            // css-align-3 §5.3：交叉轴 start/end 为 flow-relative——不随 wrap-reverse
+            // 翻边（align-self-002/006 语料 start→交叉正向起点），仅按交叉轴方向
+            // 分流（align-self-rtl-003/004 列容器语料 start→行内起点）。baseline
+            // 静态位按不可行回退 start（css-align-3 §5.3，vertWM-001 实证）。
+            // self-start/self-end 的 child_is_rtl 于上方 drop(child_style) 前捕获。
             match (cross_keyword, cross_axis_flex_start_reversed) {
                 // Stretch alignment does not apply to absolutely positioned items
                 // See "Example 3" at https://www.w3.org/TR/css-flexbox-1/#abspos-items
                 // Note: Stretch should be FlexStart not Start when we support both
-                (AlignItemsKeyword::Start, false) => {
-                    constants.content_box_inset.cross_start(constants.dir) + resolved_margin.cross_start(constants.dir)
-                }
-                (AlignItemsKeyword::Start, true) => {
+                (AlignItemsKeyword::Start, _) if cross_is_rtl => {
                     constants.container_size.cross(constants.dir)
                         - constants.content_box_inset.cross_end(constants.dir)
                         - final_size.cross(constants.dir)
                         - resolved_margin.cross_end(constants.dir)
                 }
-                (AlignItemsKeyword::End, false) => {
+                (AlignItemsKeyword::Start, _) => {
+                    constants.content_box_inset.cross_start(constants.dir) + resolved_margin.cross_start(constants.dir)
+                }
+                (AlignItemsKeyword::End, _) if cross_is_rtl => {
+                    constants.content_box_inset.cross_start(constants.dir) + resolved_margin.cross_start(constants.dir)
+                }
+                (AlignItemsKeyword::End, _) => {
                     constants.container_size.cross(constants.dir)
                         - constants.content_box_inset.cross_end(constants.dir)
                         - final_size.cross(constants.dir)
                         - resolved_margin.cross_end(constants.dir)
                 }
-                (AlignItemsKeyword::End, true) => {
+                // css-align-3 §3.4：self-start/self-end 按**子元素自身** direction
+                // 求边（交叉轴水平=子行内轴，子 direction 决定起点边；align-self-
+                // rtl-003 子 rtl→右、rtl-004 子 ltr→左 实证）。垂直交叉轴=子块轴
+                // 起点（horizontal-tb 子恒顶/底），与 direction 无关。不随
+                // wrap-reverse 翻边（align-self-002 语料 self-start→顶）。
+                (AlignItemsKeyword::SelfStart, _) if cross_axis_is_horizontal && child_is_rtl => {
+                    constants.container_size.cross(constants.dir)
+                        - constants.content_box_inset.cross_end(constants.dir)
+                        - final_size.cross(constants.dir)
+                        - resolved_margin.cross_end(constants.dir)
+                }
+                (AlignItemsKeyword::SelfStart, _) => {
                     constants.content_box_inset.cross_start(constants.dir) + resolved_margin.cross_start(constants.dir)
                 }
-                (AlignItemsKeyword::Baseline | AlignItemsKeyword::Stretch | AlignItemsKeyword::FlexStart, false)
+                (AlignItemsKeyword::SelfEnd, _) if cross_axis_is_horizontal && child_is_rtl => {
+                    constants.content_box_inset.cross_start(constants.dir) + resolved_margin.cross_start(constants.dir)
+                }
+                (AlignItemsKeyword::SelfEnd, _) => {
+                    constants.container_size.cross(constants.dir)
+                        - constants.content_box_inset.cross_end(constants.dir)
+                        - final_size.cross(constants.dir)
+                        - resolved_margin.cross_end(constants.dir)
+                }
+                // baseline 静态位回退 start（flow-relative，同 start 分流）。
+                (AlignItemsKeyword::Baseline, _) if cross_is_rtl => {
+                    constants.container_size.cross(constants.dir)
+                        - constants.content_box_inset.cross_end(constants.dir)
+                        - final_size.cross(constants.dir)
+                        - resolved_margin.cross_end(constants.dir)
+                }
+                (AlignItemsKeyword::Baseline, _) => {
+                    constants.content_box_inset.cross_start(constants.dir) + resolved_margin.cross_start(constants.dir)
+                }
+                (AlignItemsKeyword::Stretch | AlignItemsKeyword::FlexStart, false)
                 | (AlignItemsKeyword::FlexEnd, true) => {
                     constants.content_box_inset.cross_start(constants.dir) + resolved_margin.cross_start(constants.dir)
                 }
-                (AlignItemsKeyword::Baseline | AlignItemsKeyword::Stretch | AlignItemsKeyword::FlexStart, true)
+                (AlignItemsKeyword::Stretch | AlignItemsKeyword::FlexStart, true)
                 | (AlignItemsKeyword::FlexEnd, false) => {
                     constants.container_size.cross(constants.dir)
                         - constants.content_box_inset.cross_end(constants.dir)

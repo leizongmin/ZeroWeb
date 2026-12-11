@@ -236,6 +236,9 @@ pub(super) fn compute_alignment_gutter_adjustment(
         | AlignContentKeyword::FlexStart
         | AlignContentKeyword::End
         | AlignContentKeyword::FlexEnd
+        // left/right 物理对齐按单边 flush 分配，gutter 权重同 Start/End（1）。
+        | AlignContentKeyword::Left
+        | AlignContentKeyword::Right
         | AlignContentKeyword::Center => 1,
         AlignContentKeyword::Stretch => 0,
         AlignContentKeyword::SpaceBetween => 0,
@@ -248,6 +251,8 @@ pub(super) fn compute_alignment_gutter_adjustment(
         | AlignContentKeyword::Start
         | AlignContentKeyword::FlexEnd
         | AlignContentKeyword::End
+        | AlignContentKeyword::Left
+        | AlignContentKeyword::Right
         | AlignContentKeyword::Center
         | AlignContentKeyword::Stretch => 0,
         AlignContentKeyword::SpaceBetween => 1,

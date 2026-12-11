@@ -4247,6 +4247,11 @@ fn alignment_str(a: &AlignmentValue) -> String {
         AlignmentValue::Stretch => "stretch",
         AlignmentValue::Start => "start",
         AlignmentValue::End => "end",
+        // css-align-3 §3.4/§5.3：computed value = as specified（R6918 新关键字）。
+        AlignmentValue::SelfStart => "self-start",
+        AlignmentValue::SelfEnd => "self-end",
+        AlignmentValue::Left => "left",
+        AlignmentValue::Right => "right",
         AlignmentValue::Baseline => "baseline",
         AlignmentValue::LastBaseline => "last baseline",
         // R5401（css-align-3 §overflow-values）：computed value = as specified。

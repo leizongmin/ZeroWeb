@@ -66,7 +66,9 @@ pub(crate) fn compute_alignment_offset(
 ) -> f32 {
     if is_first {
         match alignment_mode {
-            AlignContentKeyword::Start => 0.0,
+            // css-align-3 §5.3：left/right 物理对齐在垂直对齐轴上按 start 回退
+            //（水平轴的首项偏移同样落 0 起点）。
+            AlignContentKeyword::Start | AlignContentKeyword::Left | AlignContentKeyword::Right => 0.0,
             AlignContentKeyword::FlexStart => {
                 if layout_is_flex_reversed {
                     free_space
@@ -104,6 +106,8 @@ pub(crate) fn compute_alignment_offset(
         let free_space = free_space.max(0.0);
         gap + match alignment_mode {
             AlignContentKeyword::Start
+            | AlignContentKeyword::Left
+            | AlignContentKeyword::Right
             | AlignContentKeyword::FlexStart
             | AlignContentKeyword::End
             | AlignContentKeyword::FlexEnd

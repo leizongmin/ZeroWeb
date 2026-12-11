@@ -483,6 +483,51 @@ pub fn parse_alignment(value: &str) -> Option<AlignmentValue> {
     parse_alignment_keyword(&lower)
 }
 
+/// 按属性上下文解析对齐值：在共享关键字之外放行各属性的专属值。
+///
+/// css-align-3 grammar 差异（§5.3/§3.4）：
+/// - `left`/`right`（物理对齐）仅 justify-content/justify-items/justify-self
+///   受理；align-items/align-self 不受理。
+/// - `self-start`/`self-end`（item-relative 对齐）仅 align-items/align-self/
+///   justify-items/justify-self 受理；justify-content 不受理（其 grammar 只收
+///   content-position/content-distribution）。
+pub fn parse_alignment_for(property: &str, value: &str) -> Option<AlignmentValue> {
+    let lower = value.trim().to_ascii_lowercase();
+    let extra = |name: &str| -> Option<AlignmentValue> {
+        match name {
+            "self-start"
+                if matches!(
+                    property,
+                    "align-items" | "align-self" | "justify-items" | "justify-self"
+                ) =>
+            {
+                Some(AlignmentValue::SelfStart)
+            }
+            "self-end"
+                if matches!(
+                    property,
+                    "align-items" | "align-self" | "justify-items" | "justify-self"
+                ) =>
+            {
+                Some(AlignmentValue::SelfEnd)
+            }
+            "left" if matches!(property, "justify-content" | "justify-items" | "justify-self") => {
+                Some(AlignmentValue::Left)
+            }
+            "right" if matches!(property, "justify-content" | "justify-items" | "justify-self") => {
+                Some(AlignmentValue::Right)
+            }
+            _ => None,
+        }
+    };
+    // `safe`/`unsafe` 前缀臂（与 parse_alignment 同构）：专属关键字不与
+    // overflow-position 组合受理（css-align-3 §overflow-values 值域不变）。
+    if lower.starts_with("safe ") || lower.starts_with("unsafe ") {
+        return parse_alignment(&lower);
+    }
+    parse_alignment_keyword(&lower).or_else(|| extra(&lower))
+}
+
 /// 裸对齐关键字（不含 `safe`/`unsafe` 前缀）。
 fn parse_alignment_keyword(value: &str) -> Option<AlignmentValue> {
     match value {

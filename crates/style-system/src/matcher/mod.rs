@@ -2549,7 +2549,9 @@ fn is_property_supported(property: &str, value: &str) -> bool {
                 || lower.starts_with("scroll(")
                 || lower.starts_with("view(")
         }
-        "justify-content" | "align-items" | "align-content" | "align-self" => parse_alignment(trimmed).is_some(),
+        "justify-content" | "align-items" | "align-content" | "align-self" => {
+            parse_alignment_for(property, trimmed).is_some()
+        }
         // https://drafts.csswg.org/css-grid-2/#line-placement
         "grid-column-start" | "grid-column-end" | "grid-row-start" | "grid-row-end" => {
             crate::property::parse_grid_line(trimmed).is_some()

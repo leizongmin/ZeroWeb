@@ -2254,7 +2254,9 @@ fn expand_place(
 fn is_place_longhand_value(property: &str, value: &str) -> bool {
     let lower = value.to_ascii_lowercase();
     match property {
-        "align-items" | "align-self" | "justify-content" => zero_css_parser::values::parse_alignment(value).is_some(),
+        "align-items" | "align-self" | "justify-content" => {
+            zero_css_parser::values::parse_alignment_for(property, value).is_some()
+        }
         "align-content" => {
             // R5401（css-align-3 §overflow-values）：safe/unsafe 前缀仅可与位置关键字
             // 组合（与 apply_advanced 接受集一致，不放宽；`safe stretch` 等仍非法）。

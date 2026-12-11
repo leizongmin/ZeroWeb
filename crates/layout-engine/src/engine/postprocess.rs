@@ -1217,6 +1217,10 @@ fn vertical_flex_sole_item_static_pos(
     } else {
         (Edge::Bottom, Edge::Top)
     };
+    // css-align-3 §5.3/§3.4：start/end/baseline（交叉轴）与 self-start/self-end
+    // 为 flow/item-relative——**不随 wrap-reverse 翻边**（R6918 水平域语料
+    // align-self-002/006 实证），故在 swap 前快照 flow 边。
+    let (flow_cross_fwd, flow_cross_bwd) = (cross_fwd, cross_bwd);
     if matches!(
         container_style.flex_wrap,
         zero_css_parser::values::FlexWrapValue::WrapReverse
@@ -1234,6 +1238,15 @@ fn vertical_flex_sole_item_static_pos(
         container_style.justify_content,
         AlignmentValue::FlexEnd | AlignmentValue::End | AlignmentValue::SafeEnd | AlignmentValue::SafeFlexEnd
     );
+    // css-align-3 §5.3：justify `left`/`right` 物理对齐。垂直主轴（vWM row，
+    // 主轴=行内垂直）按 flow start/end 回退（justify-content-vertWM-001 语料
+    // left→顶/right→底）；水平主轴（vWM column，主轴=块轴水平）按物理左/右
+    // 边（vertWM-002 语料 left→左/right→右，与块向 rl/lr 无关）。
+    let main_physical = match container_style.justify_content {
+        AlignmentValue::Left => Some(if main_is_vertical { main_start } else { Edge::Left }),
+        AlignmentValue::Right => Some(if main_is_vertical { main_end } else { Edge::Right }),
+        _ => None,
+    };
     // css-flexbox-1 §4.1：静态位交叉轴取子 **align-self**（非 auto 覆盖容器
     // align-items；auto = 继承容器值）。last baseline 按 fallback self-end
     //（css-align-3 §5.3 不可行回退；语料 vertWM-001 实证 baseline→start、
@@ -1252,18 +1265,79 @@ fn vertical_flex_sole_item_static_pos(
             | AlignmentValue::SafeFlexEnd
             | AlignmentValue::LastBaseline
     );
-    let main_edge = if main_center {
+    // css-align-3 §3.4：self-start/self-end 按**子元素自身**书写模式/方向求边
+    // ——轴对应（§3.4）：对齐轴与子块轴平行→子块轴起点边；与子行内轴平行→
+    // 子行内轴起点边。行内基方向（css-writing-modes-3 §6.1）：水平 WM 由
+    // `direction` 决定（ltr 左→右/rtl 右→左）；垂直 WM 行内基方向恒上→下，
+    // `direction: rtl` 反转为下→上（vertWM-004 子 vlr+rtl self-start→底实证）。
+    // 块轴方向：horizontal-tb 恒上→下；vertical-rl 右→左 / vertical-lr 左→右。
+    let child_self_edges = child_style.map(|s| {
+        use zero_style_system::property::types::{DirectionValue, WritingModeValue};
+        let child_rtl = matches!(s.direction, DirectionValue::Rtl);
+        let self_start = match s.writing_mode {
+            WritingModeValue::HorizontalTb => {
+                if main_is_vertical {
+                    // 交叉轴水平（vWM row）=子行内轴：direction 定左右。
+                    if child_rtl { Edge::Right } else { Edge::Left }
+                } else {
+                    // 交叉轴垂直（vWM column）=子块轴：htb 块向恒上→下。
+                    Edge::Top
+                }
+            }
+            WritingModeValue::VerticalRl | WritingModeValue::VerticalLr => {
+                if main_is_vertical {
+                    // 交叉轴水平=子块轴：vertical-rl 右→左 / vertical-lr 左→右。
+                    if matches!(s.writing_mode, WritingModeValue::VerticalRl) {
+                        Edge::Right
+                    } else {
+                        Edge::Left
+                    }
+                } else {
+                    // 交叉轴垂直=子行内轴：direction: rtl 反转为下→上（§6.1）。
+                    if child_rtl { Edge::Bottom } else { Edge::Top }
+                }
+            }
+        };
+        let self_end = match self_start {
+            Edge::Left => Edge::Right,
+            Edge::Right => Edge::Left,
+            Edge::Top => Edge::Bottom,
+            Edge::Bottom => Edge::Top,
+        };
+        (self_start, self_end)
+    });
+    let main_edge = if let Some(edge) = main_physical {
+        Some(edge)
+    } else if main_center {
         None
     } else if main_at_end {
         Some(main_end)
     } else {
         Some(main_start)
     };
-    let cross_edge = if align_center {
+    let cross_edge = if matches!(effective_align, AlignmentValue::SelfStart) {
+        Some(child_self_edges.map_or(flow_cross_fwd, |(start, _)| start))
+    } else if matches!(effective_align, AlignmentValue::SelfEnd) {
+        Some(child_self_edges.map_or(flow_cross_bwd, |(_, end)| end))
+    } else if align_center {
         None
+    } else if matches!(
+        effective_align,
+        AlignmentValue::Start | AlignmentValue::SafeStart | AlignmentValue::Baseline
+    ) {
+        // flow-relative 起点（含 baseline 不可行回退 start，css-align-3 §5.3）。
+        Some(flow_cross_fwd)
+    } else if matches!(
+        effective_align,
+        AlignmentValue::End | AlignmentValue::SafeEnd | AlignmentValue::LastBaseline
+    ) {
+        // flow-relative 终点（last baseline 回退 self-end，css-align-3 §5.3）。
+        Some(flow_cross_bwd)
     } else if align_at_end {
+        // flex-end 族：flex-relative（wrap-reverse 翻边，R6916 语料实证）。
         Some(cross_bwd)
     } else {
+        // flex-start/stretch/normal/auto：flex-relative 起点（post-swap）。
         Some(cross_fwd)
     };
     let (mut x, mut y) = (0.0_f32, 0.0_f32);

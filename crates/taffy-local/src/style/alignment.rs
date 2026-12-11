@@ -24,6 +24,16 @@ pub enum AlignItemsKeyword {
     Start,
     /// Items are packed toward the end of the axis.
     End,
+    /// Items are packed toward the start of the axis, resolved against the
+    /// **item's own** writing mode / direction (css-align-3 §3.4 self-start).
+    /// In-flow compute treats this like `Start` (FIXME(css-align-3 §3.4):
+    /// per-item writing-mode axis mapping unimplemented in-flow); the flexbox
+    /// abspos static-position arm resolves it from the child's own direction.
+    SelfStart,
+    /// Items are packed toward the end of the axis, resolved against the
+    /// **item's own** writing mode / direction (css-align-3 §3.4 self-end).
+    /// In-flow compute treats this like `End`; see [`AlignItemsKeyword::SelfStart`].
+    SelfEnd,
     /// Items are packed towards the flex-relative start of the axis.
     ///
     /// For flex containers with flex_direction RowReverse or ColumnReverse this is
@@ -54,6 +64,16 @@ pub enum AlignContentKeyword {
     Start,
     /// Items are packed toward the end of the axis.
     End,
+    /// Items are packed flush toward the **physical left** edge (css-align-3
+    /// §5.3 left). On a vertical alignment axis this behaves as `Start`
+    /// (css-align-3: left ≡ start on a vertical axis); the flexbox abspos
+    /// static-position arm applies the physical mapping directly.
+    Left,
+    /// Items are packed flush toward the **physical right** edge (css-align-3
+    /// §5.3 right). On a vertical alignment axis this behaves as `Start`
+    /// (css-align-3: right ≡ start on a vertical axis; justify-content-005..008
+    /// corpus right→main-start offset evidence).
+    Right,
     /// Items are packed towards the flex-relative start of the axis.
     FlexStart,
     /// Items are packed towards the flex-relative end of the axis.
@@ -86,6 +106,8 @@ impl AlignContentKeyword {
             Self::FlexStart => Self::FlexEnd,
             Self::FlexEnd => Self::FlexStart,
             Self::Stretch => Self::End,
+            // left/right 是物理对齐，方向反转不改变目标边（css-align-3 §5.3）。
+            Self::Left | Self::Right => self,
             Self::Center | Self::SpaceBetween | Self::SpaceEvenly | Self::SpaceAround => self,
         }
     }
@@ -135,6 +157,13 @@ impl AlignItems {
     pub const START: Self = Self { keyword: AlignItemsKeyword::Start, safety: AlignmentSafety::Unsafe };
     /// Items are packed toward the end of the axis.
     pub const END: Self = Self { keyword: AlignItemsKeyword::End, safety: AlignmentSafety::Unsafe };
+    /// Items are packed toward the start of the axis, resolved against the
+    /// item's own writing mode / direction (css-align-3 §3.4 self-start).
+    pub const SELF_START: Self =
+        Self { keyword: AlignItemsKeyword::SelfStart, safety: AlignmentSafety::Unsafe };
+    /// Items are packed toward the end of the axis, resolved against the
+    /// item's own writing mode / direction (css-align-3 §3.4 self-end).
+    pub const SELF_END: Self = Self { keyword: AlignItemsKeyword::SelfEnd, safety: AlignmentSafety::Unsafe };
     /// Items are packed towards the flex-relative start of the axis.
     pub const FLEX_START: Self = Self { keyword: AlignItemsKeyword::FlexStart, safety: AlignmentSafety::Unsafe };
     /// Items are packed towards the flex-relative end of the axis.
@@ -203,6 +232,8 @@ impl FromCss for AlignItems {
             },
             "start" => Ok(Self::START),
             "end" => Ok(Self::END),
+            "self-start" => Ok(Self::SELF_START),
+            "self-end" => Ok(Self::SELF_END),
             "flex-start" => Ok(Self::FLEX_START),
             "flex-end" => Ok(Self::FLEX_END),
             "center" => Ok(Self::CENTER),
@@ -257,6 +288,10 @@ impl AlignContent {
     pub const START: Self = Self { keyword: AlignContentKeyword::Start, safety: AlignmentSafety::Unsafe };
     /// Items are packed toward the end of the axis.
     pub const END: Self = Self { keyword: AlignContentKeyword::End, safety: AlignmentSafety::Unsafe };
+    /// Items are packed flush toward the physical left edge (css-align-3 §5.3 left).
+    pub const LEFT: Self = Self { keyword: AlignContentKeyword::Left, safety: AlignmentSafety::Unsafe };
+    /// Items are packed flush toward the physical right edge (css-align-3 §5.3 right).
+    pub const RIGHT: Self = Self { keyword: AlignContentKeyword::Right, safety: AlignmentSafety::Unsafe };
     /// Items are packed towards the flex-relative start of the axis.
     pub const FLEX_START: Self = Self { keyword: AlignContentKeyword::FlexStart, safety: AlignmentSafety::Unsafe };
     /// Items are packed towards the flex-relative end of the axis.
@@ -330,6 +365,8 @@ impl FromCss for AlignContent {
             },
             "start" => Ok(Self::START),
             "end" => Ok(Self::END),
+            "left" => Ok(Self::LEFT),
+            "right" => Ok(Self::RIGHT),
             "flex-start" => Ok(Self::FLEX_START),
             "flex-end" => Ok(Self::FLEX_END),
             "center" => Ok(Self::CENTER),
@@ -364,6 +401,8 @@ pub type JustifyContent = AlignContent;
 const ALIGN_ITEMS_NAMES: &[&str] = &[
     "Start",
     "End",
+    "SelfStart",
+    "SelfEnd",
     "FlexStart",
     "FlexEnd",
     "Center",
@@ -382,6 +421,8 @@ impl serde::Serialize for AlignItems {
         let name = match (self.keyword, self.safety) {
             (AlignItemsKeyword::Start, AlignmentSafety::Unsafe) => "Start",
             (AlignItemsKeyword::End, AlignmentSafety::Unsafe) => "End",
+            (AlignItemsKeyword::SelfStart, AlignmentSafety::Unsafe) => "SelfStart",
+            (AlignItemsKeyword::SelfEnd, AlignmentSafety::Unsafe) => "SelfEnd",
             (AlignItemsKeyword::FlexStart, AlignmentSafety::Unsafe) => "FlexStart",
             (AlignItemsKeyword::FlexEnd, AlignmentSafety::Unsafe) => "FlexEnd",
             (AlignItemsKeyword::Center, AlignmentSafety::Unsafe) => "Center",
@@ -410,6 +451,8 @@ impl<'de> serde::Deserialize<'de> for AlignItems {
                 Ok(match v {
                     "Start" => AlignItems::START,
                     "End" => AlignItems::END,
+                    "SelfStart" => AlignItems::SELF_START,
+                    "SelfEnd" => AlignItems::SELF_END,
                     "FlexStart" => AlignItems::FLEX_START,
                     "FlexEnd" => AlignItems::FLEX_END,
                     "Center" => AlignItems::CENTER,
@@ -434,6 +477,8 @@ impl<'de> serde::Deserialize<'de> for AlignItems {
 const ALIGN_CONTENT_NAMES: &[&str] = &[
     "Start",
     "End",
+    "Left",
+    "Right",
     "FlexStart",
     "FlexEnd",
     "Center",
@@ -454,6 +499,8 @@ impl serde::Serialize for AlignContent {
         let name = match (self.keyword, self.safety) {
             (AlignContentKeyword::Start, AlignmentSafety::Unsafe) => "Start",
             (AlignContentKeyword::End, AlignmentSafety::Unsafe) => "End",
+            (AlignContentKeyword::Left, AlignmentSafety::Unsafe) => "Left",
+            (AlignContentKeyword::Right, AlignmentSafety::Unsafe) => "Right",
             (AlignContentKeyword::FlexStart, AlignmentSafety::Unsafe) => "FlexStart",
             (AlignContentKeyword::FlexEnd, AlignmentSafety::Unsafe) => "FlexEnd",
             (AlignContentKeyword::Center, AlignmentSafety::Unsafe) => "Center",
@@ -484,6 +531,8 @@ impl<'de> serde::Deserialize<'de> for AlignContent {
                 Ok(match v {
                     "Start" => AlignContent::START,
                     "End" => AlignContent::END,
+                    "Left" => AlignContent::LEFT,
+                    "Right" => AlignContent::RIGHT,
                     "FlexStart" => AlignContent::FLEX_START,
                     "FlexEnd" => AlignContent::FLEX_END,
                     "Center" => AlignContent::CENTER,

@@ -736,7 +736,7 @@ pub fn computed_style_to_taffy(
             }
         },
         align_items: convert_alignment_to_align_items(&style.align_items),
-        align_self: convert_alignment_to_align_self(&style.align_self),
+        align_self: convert_alignment_to_align_self(&style.align_self, &style.position),
         align_content: convert_align_content(&style.align_content),
         justify_content: grid_justify_content(&style.justify_content, &style.display, style),
         justify_items: convert_justify_items(&style.justify_items),
@@ -1258,6 +1258,13 @@ fn convert_alignment_to_align_items(value: &AlignmentValue) -> Option<taffy::sty
         AlignmentValue::Baseline => Some(taffy::style::AlignItems::BASELINE),
         AlignmentValue::Start => Some(taffy::style::AlignItems::START),
         AlignmentValue::End => Some(taffy::style::AlignItems::END),
+        // css-align-3 §3.4：self-start/self-end 为 item-relative 对齐；abspos
+        // 静态位臂按子 direction 解析（R6918），in-flow 降级同 Start/End。
+        AlignmentValue::SelfStart => Some(taffy::style::AlignItems::SELF_START),
+        AlignmentValue::SelfEnd => Some(taffy::style::AlignItems::SELF_END),
+        // left/right 仅 justify-* 受理（css-align-3 §5.3），align-items 语境
+        // parser 已拒收，此臂仅为穷尽性。
+        AlignmentValue::Left | AlignmentValue::Right => None,
         // R5154：容器级 last baseline 未实现基线共享，维持解析失败时代理值
         // stretch（default_impl 初始值）；item 级 fallback-end 见 tree.rs build_subtree。
         // FIXME(css-align-3 §4.2): 容器级 last baseline 应使 item 参与 last-baseline
@@ -1275,8 +1282,12 @@ fn convert_alignment_to_align_items(value: &AlignmentValue) -> Option<taffy::sty
     }
 }
 
-/// 转换 AlignmentValue 到 taffy AlignSelf。
-fn convert_alignment_to_align_self(value: &AlignmentValue) -> Option<taffy::style::AlignSelf> {
+/// 转换 AlignmentValue 到 taffy AlignSelf。`position` 用于 last baseline 的
+/// abspos 域限定回退（见 LastBaseline 臂）。
+fn convert_alignment_to_align_self(
+    value: &AlignmentValue,
+    position: &PositionValue,
+) -> Option<taffy::style::AlignSelf> {
     // AlignSelf 是 AlignItems 的 type alias
     match value {
         AlignmentValue::Auto => None, // 继承容器 align-items
@@ -1289,10 +1300,30 @@ fn convert_alignment_to_align_self(value: &AlignmentValue) -> Option<taffy::styl
         AlignmentValue::Baseline => Some(taffy::style::AlignSelf::BASELINE),
         AlignmentValue::Start => Some(taffy::style::AlignSelf::START),
         AlignmentValue::End => Some(taffy::style::AlignSelf::END),
-        // R5154：last baseline 单节点转换维持 Auto（≡ 解析失败时的有效值，flex/
-        // block 零行为变化）；grid item 的 fallback safe self-end 在 tree.rs
-        // build_subtree 父上下文处改写（此处无父 display 可判）。
-        AlignmentValue::LastBaseline => None,
+        // css-align-3 §3.4：self-start/self-end 按子自身书写模式求边；abspos
+        // 静态位臂按子 direction 精确解析（R6918 flexbox.rs），in-flow 降级
+        // Start/End（taffy in-flow 臂 FIXME 同）。
+        AlignmentValue::SelfStart => Some(taffy::style::AlignSelf::SELF_START),
+        AlignmentValue::SelfEnd => Some(taffy::style::AlignSelf::SELF_END),
+        // left/right 仅 justify-* 受理，align-self 语境 parser 已拒收（穷尽性臂）。
+        AlignmentValue::Left | AlignmentValue::Right => None,
+        // R6918（css-flexbox-1 §4.1 abspos items）：全 auto inset 的 abspos 唯一
+        // item 静态位按 align-self 求位，last baseline 基线共享不可行→回退到
+        // **对齐容器的 flow-relative end**（css-align-3 §5.3 回退）。映射为
+        // `End` 而非 `FlexEnd`：taffy End 臂按容器 direction 分流（rtl 列容器
+        // 行内终点=左，rtl-003/004 语料）且不随 wrap-reverse 翻边（002/004
+        // wrap-reverse 行语料 last baseline→交叉 flow 终点=底，FlexEnd 会翻转
+        // 落顶）。仅 abspos 域改写——in-flow flex last baseline 维持 R5154 Auto
+        // 语义（基线共享近似，钉测 r5154_flex_last_baseline_stays_auto_semantics
+        // 守护）；grid item 的 safe self-end 仍在 tree.rs build_subtree 父上下文
+        // 改写。
+        AlignmentValue::LastBaseline => {
+            if matches!(position, PositionValue::Absolute) {
+                Some(taffy::style::AlignSelf::END)
+            } else {
+                None
+            }
+        }
         // R5401：safe 修饰同 align-items（AlignSelf 是 AlignItems 的 type alias）。
         AlignmentValue::SafeStart => Some(taffy::style::AlignSelf::SAFE_START),
         AlignmentValue::SafeEnd => Some(taffy::style::AlignSelf::SAFE_END),
@@ -1317,11 +1348,18 @@ fn convert_alignment_to_justify_content(value: &AlignmentValue) -> Option<taffy:
         AlignmentValue::SpaceEvenly => Some(taffy::style::JustifyContent::SPACE_EVENLY),
         AlignmentValue::Start => Some(taffy::style::JustifyContent::START),
         AlignmentValue::End => Some(taffy::style::JustifyContent::END),
+        // css-align-3 §5.3：left/right 物理对齐，taffy abspos 主轴臂按物理边/
+        // 垂直主轴 start 回退解析（R6918 flexbox.rs）。
+        AlignmentValue::Left => Some(taffy::style::JustifyContent::LEFT),
+        AlignmentValue::Right => Some(taffy::style::JustifyContent::RIGHT),
         AlignmentValue::Stretch => Some(taffy::style::JustifyContent::STRETCH),
         AlignmentValue::Baseline => None, // baseline 不适用于 justify-content
         // R5154：last baseline 不适用于 justify-content（维持初始 flex-start，
         // ≡ 解析失败时的有效值）。
         AlignmentValue::LastBaseline => None,
+        // self-start/self-end 仅 self-alignment 属性受理（css-align-3 §5.3
+        // justify-content grammar 不含 self-position），parser 已拒收（穷尽性臂）。
+        AlignmentValue::SelfStart | AlignmentValue::SelfEnd => None,
         // R5401（css-align-3 §overflow-values）：safe 修饰传入 taffy，剩余空间为负时
         // 由 apply_alignment_fallback 回退 start（flexbox-safe-overflow-position-001）。
         AlignmentValue::SafeStart => Some(taffy::style::JustifyContent::SAFE_START),

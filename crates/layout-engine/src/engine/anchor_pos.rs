@@ -588,14 +588,14 @@ fn align_from_align(
     let start_low = logical_start_low(axis_is_inline, inline_low, block_low);
     Some(match v {
         Stretch => AreaAlign::Fill,
-        Start | FlexStart | SafeStart | SafeFlexStart => {
+        Start | FlexStart | SafeStart | SafeFlexStart | SelfStart => {
             if start_low {
                 AreaAlign::Low
             } else {
                 AreaAlign::High
             }
         }
-        End | FlexEnd | SafeEnd | SafeFlexEnd => {
+        End | FlexEnd | SafeEnd | SafeFlexEnd | SelfEnd => {
             if start_low {
                 AreaAlign::High
             } else {
@@ -603,7 +603,10 @@ fn align_from_align(
             }
         }
         Center | SafeCenter => AreaAlign::Center,
-        Auto | Normal | Baseline | LastBaseline | SpaceBetween | SpaceAround | SpaceEvenly => return None,
+        // left/right 仅 justify-* 受理（css-align-3 §5.3），align-self 语境不可达。
+        Auto | Normal | Baseline | LastBaseline | Left | Right | SpaceBetween | SpaceAround | SpaceEvenly => {
+            return None;
+        }
     })
 }
 
