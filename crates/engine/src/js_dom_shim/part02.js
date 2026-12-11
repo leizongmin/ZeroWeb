@@ -7315,6 +7315,127 @@
     var ess = e ? e[1] : '';
     return ess === 'text/xml' || ess === 'application/xml' || /\/[a-z0-9._-]+\+xml$/.test(ess);
   };
+  // 刀xhre-rxml（wptfyi-network）：responseXML 文档构造——strict 门复用
+  // _zwXmlWf114（非良构/空体 → null，spec parse failure 面：non-well-formed 七腿
+  // ＋basic 空响应腿），嫁接 Document 读面（document-properties 页 21 腿：
+  // domain/URL/documentURI/baseURI〔<base> 动态求值含 host 世界元素 getAttribute
+  // 回落〕/referrer/title/readyState/location/defaultView/body/doctype/all
+  //〔HTMLAllCollection 原型〕/cookie 门〔无 browsing context 语义：getter ''，
+  // setter no-op〕/styleSheets/implementation/images/forms/links/getElementById/
+  // getElementsByTagName）。嫁接仅实例级——_zwXmlParseDoc 产物共享面与
+  // DOMParser XML 面零触碰。lastModified 双腿挂账（corpus 缺
+  // document-lastModified-utils.js＋last-modified.py 端点）。
+  //   https://xhr.spec.whatwg.org/#the-responsexml-attribute
+  //   https://xhr.spec.whatwg.org/#document-response-entity-body
+  globalThis._zwXmlResponseDoc = function (src, url, headers) {
+    if (typeof _zwXmlWf114 === 'function') {
+      var wf = _zwXmlWf114(String(src == null ? '' : src));
+      if (wf && wf.err) return null;
+    }
+    var doc = _zwXmlParseDoc(src);
+    if (!doc) return null;
+    var docUrl = String(url || '');
+    doc.URL = docUrl;
+    doc.documentURI = docUrl;
+    try {
+      var _rxUrlObj = docUrl ? new globalThis.URL(docUrl) : null;
+      Object.defineProperty(doc, 'domain', {
+        get: function () { return _rxUrlObj ? _rxUrlObj.hostname : ''; },
+        configurable: true,
+      });
+    } catch (_eRxU) {}
+    var _rxBaseWalk = function (node, cb) {
+      var kids = node.childNodes;
+      if (!kids || !kids.length) return null;
+      for (var bi = 0; bi < kids.length; bi++) {
+        if (cb(kids[bi])) return kids[bi];
+        var f = _rxBaseWalk(kids[bi], cb);
+        if (f) return f;
+      }
+      return null;
+    };
+    Object.defineProperty(doc, 'baseURI', {
+      get: function () {
+        var b = _rxBaseWalk(doc, function (k) {
+          if (k.nodeType !== 1 || k.localName !== 'base') return false;
+          if (!((k._attrs && k._attrs.href != null)
+            || (typeof k.getAttribute === 'function' && k.getAttribute('href') != null))) return false;
+          // 外来（host 世界）元素存活判据：host head.appendChild 搬回时其内部
+          // parentNode 指回 host，但 doc.childNodes 残留死条目（host get trap
+          // 不回 _zwXmlNode 嫁接的 expando parentNode，host 侧摘除查不到本
+          // doc）——外来元素以 parentNode 假值判活（嫁接时 host 内部父为空，
+          // 搬回后指回 host 即死）；原生 _zwXmlNode 树 parentNode 链完整恒活。
+          return (k instanceof _zwXmlNode) || !k.parentNode;
+        });
+        var href = b ? ((b._attrs && b._attrs.href != null) ? b._attrs.href
+          : (typeof b.getAttribute === 'function' ? b.getAttribute('href') : null)) : null;
+        if (!href) return docUrl;
+        try { return new globalThis.URL(String(href), docUrl).href; } catch (_eRxB) { return docUrl; }
+      },
+      configurable: true,
+    });
+    // documentElement.remove() 实例嫁接（base redirect 腿步 1：移除根 <base> 后
+    // baseURI 回落 responseURL）。仅实例级——_zwXmlNode.prototype 共享面与
+    // DOMParser XML 面零触碰。
+    try {
+      var _rxDe = doc.documentElement;
+      if (_rxDe && typeof _rxDe.remove !== 'function') {
+        _rxDe.remove = function () {
+          var p = _rxDe.parentNode;
+          if (p && typeof p.removeChild === 'function') p.removeChild(_rxDe);
+          else if (p && p.childNodes) {
+            var ri = p.childNodes.indexOf(_rxDe);
+            if (ri >= 0) p.childNodes.splice(ri, 1);
+          }
+        };
+      }
+    } catch (_eRxR) {}
+    doc.referrer = '';
+    doc.title = '';
+    doc.readyState = 'complete';
+    doc.location = null;
+    doc.defaultView = null;
+    doc.body = null;
+    Object.defineProperty(doc, 'doctype', {
+      get: function () { return _rxBaseWalk(doc, function (k) { return k.nodeType === 10; }); },
+      configurable: true,
+    });
+    try {
+      if (globalThis.HTMLAllCollection && globalThis.HTMLAllCollection.prototype) {
+        var _rxAll = Object.create(globalThis.HTMLAllCollection.prototype);
+        _rxAll.length = 0;
+        doc.all = _rxAll;
+      }
+    } catch (_eRxA) {}
+    Object.defineProperty(doc, 'cookie', {
+      get: function () { return ''; },
+      set: function () {},
+      configurable: true,
+    });
+    doc.styleSheets = {};
+    doc.implementation = {};
+    doc.images = {};
+    doc.forms = {};
+    doc.links = {};
+    doc.getElementById = function (id) {
+      var want = String(id == null ? '' : id);
+      return _rxBaseWalk(doc, function (k) {
+        return k.nodeType === 1 && k._attrs && k._attrs.id === want;
+      });
+    };
+    doc.getElementsByTagName = function (name) {
+      var want = String(name == null ? '' : name);
+      var hits = [];
+      _rxBaseWalk(doc, function (k) {
+        // XML 文档 getElementsByTagName 大小写敏感——元素名在 nodeName（限定名）/localName
+        // （冒号后段），nodeValue 元素态恒 null 不可作匹配字段。
+        if (k.nodeType === 1 && (k.nodeName === want || k.localName === want)) hits.push(k);
+        return false;
+      });
+      return hits;
+    };
+    return doc;
+  };
   // 刀114'（wptfyi-dom，domparsing parsererror 簇 22F＋CDATA 代理 2F）：XML mime
   // well-formedness 前置校验（XML 1.0 §2.8 根元素唯一＋嵌套匹配＋属性引号＋
   // QName/xmlns 约束＋实体引用声明性）——parseFromString XML mime 步骤「解析

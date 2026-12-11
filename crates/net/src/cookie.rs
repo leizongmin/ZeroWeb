@@ -365,16 +365,36 @@ impl CookieStore {
         // 被当普通 cookie 存储，绕过这些前缀的安全语义（认证/CSRF token 防护）。
         // ① `__Secure-` 前缀：须设 Secure 属性（§5.4 step 12.1）。
         // ② `__Host-` 前缀：须设 Secure + 无 Domain（host-only）+ Path 恰为 "/"（§5.4 step 12.2）。
-        // 仅校验「属性可判」部分（Secure/Domain/Path）；完整 __Host- 还要求请求经 https 到达——
-        // https 约束由 Secure 属性本身的发送规则承载（非 https 不发 Secure cookie），故 parse 时
-        // 属性校验已闭合前缀的核心安全语义。名称前缀比较 ASCII 大小写敏感（前缀字面 '__Host-'/'__Secure-'）。
-        if cookie.name.starts_with("__Secure-") {
-            if !cookie.secure {
+        // ③ `__Http-` / `__Host-Http-` 前缀（Chromium HttpOnly 前缀扩展，WPT cookies/prefix
+        //    口径——与引擎 shim part06 前缀门同语义层）：须设 Secure + HttpOnly，
+        //    __Host-Http- 额外要求 host-only + Path 恰为 "/"。
+        // 仅校验「属性可判」部分（Secure/Domain/Path/HttpOnly）；完整 __Host- 还要求请求经
+        // https 到达——https 约束由 Secure 属性本身的发送规则承载（非 https 不发 Secure
+        // cookie），故 parse 时属性校验已闭合前缀的核心安全语义。
+        // 前缀比较 **ASCII 大小写不敏感**（bis §5.4 step 12 "case-insensitive match"，
+        // 引擎 shim 同款；WPT cookies/prefix/__SeCuRe、__HoSt 大小写混排案为判据面）。
+        let lower_name = cookie.name.to_ascii_lowercase();
+        if lower_name.starts_with("__host-http-") {
+            if !cookie.secure || !cookie.http_only {
                 return Err(NetError::InvalidCookie(
-                    "__Secure- prefixed cookie must have Secure attribute".to_string(),
+                    "__Host-Http- prefixed cookie must have Secure and HttpOnly attributes".to_string(),
                 ));
             }
-        } else if cookie.name.starts_with("__Host-") {
+            if !cookie.host_only {
+                return Err(NetError::InvalidCookie(
+                    "__Host-Http- prefixed cookie must not have Domain attribute".to_string(),
+                ));
+            }
+            if cookie.path.as_deref().is_some_and(|p| p != "/") {
+                return Err(NetError::InvalidCookie(
+                    "__Host-Http- prefixed cookie must have Path=\"/\"".to_string(),
+                ));
+            }
+        } else if lower_name.starts_with("__secure-") && !cookie.secure {
+            return Err(NetError::InvalidCookie(
+                "__Secure- prefixed cookie must have Secure attribute".to_string(),
+            ));
+        } else if lower_name.starts_with("__host-") {
             if !cookie.secure {
                 return Err(NetError::InvalidCookie(
                     "__Host- prefixed cookie must have Secure attribute".to_string(),
@@ -393,6 +413,10 @@ impl CookieStore {
                     "__Host- prefixed cookie must have Path=\"/\"".to_string(),
                 ));
             }
+        } else if lower_name.starts_with("__http-") && (!cookie.secure || !cookie.http_only) {
+            return Err(NetError::InvalidCookie(
+                "__Http- prefixed cookie must have Secure and HttpOnly attributes".to_string(),
+            ));
         }
 
         // Max-Age 优先于 Expires
@@ -946,10 +970,67 @@ mod tests {
             CookieStore::parse_set_cookie("sid=1").is_ok(),
             "普通 cookie 无前缀不要求 Secure"
         );
-        // 小写前缀非前缀（前缀字面大小写敏感，__host- 非前缀）
+        // 前缀匹配 ASCII 大小写不敏感（bis §5.4 step 12 "case-insensitive match"；
+        // WPT cookies/prefix __HoSt/__SeCuRe 大小写混排案为判据面）——小写前缀同校验。
         assert!(
-            CookieStore::parse_set_cookie("__host-sid=1").is_ok(),
-            "前缀大小写敏感：__host-（小写）非 __Host- 前缀，不校验"
+            CookieStore::parse_set_cookie("__host-sid=1").is_err(),
+            "__host-（小写）同 __Host- 前缀语义，无 Secure 须拒绝"
+        );
+        assert!(
+            CookieStore::parse_set_cookie("__SeCuRe-sid=1").is_err(),
+            "__SeCuRe（大小写混排）同 __Secure- 前缀语义，无 Secure 须拒绝"
+        );
+        assert!(
+            CookieStore::parse_set_cookie("__host-sid=1; Secure").is_ok(),
+            "__host-（小写）合法形态（Secure + 无 Domain + 无 Path）须接受"
+        );
+    }
+
+    #[test]
+    fn test_parse_cookie_http_prefix_rules() {
+        // __Http-（Chromium HttpOnly 前缀扩展，WPT cookies/prefix 口径）：须
+        // Secure + HttpOnly；无 Path 限制（Path=/cookies/ 合法——与 __Host- 有意差异）。
+        assert!(
+            CookieStore::parse_set_cookie("__Http-sid=1; Path=/").is_err(),
+            "__Http- 前缀无 Secure 须拒绝"
+        );
+        assert!(
+            CookieStore::parse_set_cookie("__Http-sid=1; Secure; Path=/").is_err(),
+            "__Http- 前缀无 HttpOnly 须拒绝"
+        );
+        assert!(
+            CookieStore::parse_set_cookie("__Http-sid=1; Secure; HttpOnly; Path=/").is_ok(),
+            "__Http- 前缀 Secure+HttpOnly 须接受"
+        );
+        assert!(
+            CookieStore::parse_set_cookie("__Http-sid=1; Secure; HttpOnly; Path=/cookies/").is_ok(),
+            "__Http- 前缀无 Path 限制，Path=/cookies/ 须接受"
+        );
+        // __Host-Http-：在 __Http- 基础上叠加 __Host- 全部约束（host-only + Path=/）。
+        assert!(
+            CookieStore::parse_set_cookie("__Host-Http-sid=1; Secure; Path=/").is_err(),
+            "__Host-Http- 前缀无 HttpOnly 须拒绝"
+        );
+        assert!(
+            CookieStore::parse_set_cookie("__Host-Http-sid=1; Secure; HttpOnly; Domain=example.com").is_err(),
+            "__Host-Http- 前缀带 Domain 须拒绝"
+        );
+        assert!(
+            CookieStore::parse_set_cookie("__Host-Http-sid=1; Secure; HttpOnly; Path=/app").is_err(),
+            "__Host-Http- 前缀 Path≠/ 须拒绝"
+        );
+        assert!(
+            CookieStore::parse_set_cookie("__Host-Http-sid=1; Secure; HttpOnly").is_ok(),
+            "__Host-Http- 前缀 Secure+HttpOnly+host-only+无 Path 须接受"
+        );
+        assert!(
+            CookieStore::parse_set_cookie("__Host-Http-sid=1; Secure; HttpOnly; Path=/").is_ok(),
+            "__Host-Http- 前缀显式 Path=/ 须接受"
+        );
+        // 大小写混排同前缀语义（bis §5.4 case-insensitive）。
+        assert!(
+            CookieStore::parse_set_cookie("__HtTp-sid=1; Path=/").is_err(),
+            "__HtTp-（大小写混排）同 __Http- 前缀语义，须拒绝"
         );
     }
 

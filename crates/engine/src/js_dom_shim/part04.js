@@ -560,7 +560,55 @@
           var rfRaw = handle ? __zw_get_attr_handle(handle, prop) : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, prop) : __zw_get_attr(sel, prop));
           rfRaw = (rfRaw == null) ? '' : String(rfRaw).toLowerCase();
           if (prop === 'spellcheck') return rfRaw !== 'false'; // "false"→false，余（含缺省）→true（spec 默认 true）
-          return rfRaw !== 'no';                               // translate："no"→false，余→true（默认 true）
+          // 刀k292（wptfyi-html）：translate 枚举 ASCII 大小写不敏感（"YeS"→yes；
+          // "yeſ" 非法——ASCII-CI 不折叠 U+017F）；spec 三态 default——missing/
+          // invalid → Inherit（祖先链上行），**empty → Yes**（translate="" 恒
+          // true 不继承；全量腿 012 P2F 定谳：Chrome/Safari 遵 spec 过、Firefox
+          // 误按 invalid 继承败，wpt.fyi rev 9145fa2dc4 实测）。祖先走用
+          // `_parentNodeFor(sel, handle, true)` 元素代理 + `.getAttribute`/
+          // `.parentElement` 实例层上行（64 步界，s407 静态门同形；detached
+          // createElement 树可达——`__zw_parent` sel 桥仅覆盖文档快照，探针
+          // zz-k292 实证）；祖先步 getAttribute DOM 语义 absent→null/空串→''
+          // 天然区分。missing/empty 区分须 presence 检查——`__zw_get_attr*`
+          // 对 absent 与空串均返 ''（part01 popover R3071 注释同形约束）。
+          // 旧行为缺省/非法/空串恒 true（无继承）。
+          // https://html.spec.whatwg.org/multipage/interaction.html#attr-translate
+          if (prop === 'translate') {
+            var trPresent, trRaw;
+            if (handle) {
+              trPresent = (typeof __zw_has_attr_handle === 'function') && __zw_has_attr_handle(handle, 'translate') === '1';
+              trRaw = __zw_get_attr_handle(handle, 'translate');
+            } else if (typeof __zw_has_attr_lw === 'function') {
+              trPresent = __zw_has_attr_lw(sel, 'translate') === '1';
+              trRaw = __zw_get_attr_lw(sel, 'translate');
+            } else {
+              trPresent = (typeof __zw_has_attr === 'function') && __zw_has_attr(sel, 'translate') === '1';
+              trRaw = __zw_get_attr(sel, 'translate');
+            }
+            if (trPresent) {
+              var trSelf = (trRaw == null) ? '' : String(trRaw);
+              if (trSelf === '') return true; // empty value default = Yes 态
+              if (/^[yY][eE][sS]$/.test(trSelf)) return true;
+              if (/^[nN][oO]$/.test(trSelf)) return false;
+              // 非法值 → Inherit 态，落祖先链
+            }
+            var trAnc = null;
+            try { trAnc = _parentNodeFor(sel, handle, true); } catch (_eK292tr) { trAnc = null; }
+            var trWalk = 0;
+            while (trAnc && trWalk++ < 64) {
+              var trAt = null;
+              try { trAt = trAnc.getAttribute('translate'); } catch (_eK292ga) { trAt = null; }
+              if (trAt != null) {
+                trAt = String(trAt);
+                if (trAt === '') return true; // 祖先空串同 Yes 态
+                if (/^[yY][eE][sS]$/.test(trAt)) return true;
+                if (/^[nN][oO]$/.test(trAt)) return false;
+                // 祖先非法值 → 其 Inherit 态，继续上溯
+              }
+              try { trAnc = trAnc.parentElement; } catch (_eK292pe) { trAnc = null; }
+            }
+            return true; // 全链无关键字：根（html 元素 Inherit 态）默认 translate-enabled
+          }
         }
         // FR-009：资源获取 settle 后的 IMG / media / track IDL 状态。
         // https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-naturalwidth

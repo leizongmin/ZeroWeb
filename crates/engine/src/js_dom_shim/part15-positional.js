@@ -394,7 +394,16 @@
           if (!tg) continue;
           var cns = null;
           try { cns = (c.namespaceURI == null) ? null : String(c.namespaceURI); } catch (_eCns) { cns = null; }
-          var useNs = (cns && cns !== NS_HTML) ? cns : ((nsCtx && nsCtx !== NS_HTML) ? nsCtx : null);
+          // k357（wptfyi-dom）：显式 HTML ns 子不继承外来父域——HTML 集成点
+          //（foreignObject/desc/title；MathML mi/mo/mn/ms/mtext）下的 XHTML 子
+          // 按解析产物真 ns 保 HTML（deep 条目 _zwMEl 兜底 XHTML＝显式），旧规则
+          // nsCtx 继承把显式 XHTML 子错拔进外来 ns（zz-k357 E6 div-in-
+          // foreignObject 面）。缺 ns 容差继承保持（k347 mock 容差臂）。
+          // https://html.spec.whatwg.org/multipage/parsing.html#html-integration-point
+          var useNs = null;
+          if (cns && cns !== NS_HTML) useNs = cns;
+          else if (cns === NS_HTML) useNs = null;
+          else useNs = (nsCtx && nsCtx !== NS_HTML) ? nsCtx : null;
           if (useNs) {
             try { out = docK.createElementNS(useNs, tg); } catch (_eCe1) { out = null; }
           }
@@ -412,6 +421,16 @@
               }
             }
           } catch (_eCas) {}
+          // k356 层 A（wptfyi-dom）：克隆保印（s118 already-started 章镜像）——重
+          // 建臂克隆丢 `__zwFragNoExec` 印＝引擎插入臂自动执行①＋walker
+          // _p15EvalScripts 再执行②（表族探针 P2 静态形 ×2 实证；波及所有经重建
+          // 臂落位的嵌套 script 子树，非表族独有）。克隆产物 SCRIPT 补盖同章：引
+          // 擎插臂消费此印抑制自动执行，walker 收集臂（_collectScripts）不消费——
+          // k354 单门执行语义不变，双执行收敛单执行。
+          // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+          if (String(tg).toUpperCase() === 'SCRIPT') {
+            try { out.__zwFragNoExec = true; } catch (_eK356cst) {}
+          }
           rec(c, out, useNs, depth + 1);
         }
         if (out) {
@@ -466,7 +485,27 @@
           try { docK = container.ownerDocument || null; } catch (_eMdK) { docK = null; }
           if (!docK && typeof globalThis.document !== 'undefined') docK = globalThis.document;
           if (docK && tagK && typeof docK.createElement === 'function') {
-            var freshK = docK.createElement(tagK);
+            // k357（wptfyi-dom）：壳保外来 ns＋foreign 大小写——mock kid 自带解析
+            // 产物真 ns（deep JSON `ns` 字段透传，_zwMEl 兜底 XHTML），旧壳恒
+            // createElement(tagK)＝HTML ns＋tagK 小写化丢 foreignObject 壳形
+            //（zz-k357 探针定谳：静态 innerHTML 臂 E1/E7 全绿，流式臂 E2-E6 全
+            // HTML ns——上下文透传与解析层均正确（D1/D4 直拍 ns 在），唯壳创建
+            // 站丢失）。外来 ns 走 createElementNS＋raw localName（svg
+            // querySelector('foreignObject') 大小写敏感匹配面）；HTML ns/缺 ns 落
+            // 既有臂零变化。子级克隆保真由 _p15CloneSubtree 消费（k347 面递归逐
+            // 点真 ns）。spec＝fragment 解析产物按源 token ns 物化。
+            // https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-parsing-algorithm
+            var nsK = null;
+            try { nsK = (kid.namespaceURI == null) ? null : String(kid.namespaceURI); } catch (_eNsK) { nsK = null; }
+            var lnK = '';
+            try { lnK = String(kid.localName || kid.tagName || tagK); } catch (_eLnK) { lnK = tagK; }
+            var freshK = null;
+            if (nsK && nsK !== 'http://www.w3.org/1999/xhtml' && typeof docK.createElementNS === 'function') {
+              try { freshK = docK.createElementNS(nsK, lnK); } catch (_eNsC) { freshK = null; }
+            }
+            if (!freshK) {
+              freshK = docK.createElement(tagK);
+            }
             try {
               var attrsK = kid.attributes;
               if (attrsK) {
@@ -478,13 +517,32 @@
                 }
               }
             } catch (_eAtK) {}
+            // k356 层 B+C（wptfyi-dom）：shell-first 重放条件——直接子含 foster
+            // 元数据（__zwF）∧ 子树含 script。表族 script×foster 交互形（语料
+            // shape2 section 包裹族）：批解析把静态 foster 结果烧死在原子克隆树里
+            // ＝script 执行时 text/bold 已按解析时 foster 落位，而 spec 逐 token
+            // ——script 副作用**之后**的 foster token 落点由副作用后活树态决定
+            // （table 被移走 → 流域逃逸 → 静默丢）。原子克隆不可修复，须壳先入
+            // 活文档、子按 token 序逐个重放。无 script 的静态 foster 原子形
+            //（P1/P3/P5 全绿面）不触发条件零变化。
+            var _k356Foster = false;
+            try {
+              var mcK = kid.childNodes || [];
+              for (var miK = 0; miK < mcK.length; miK++) {
+                var mK = mcK[miK];
+                if (mK && mK.__zwF != null) { _k356Foster = true; break; }
+              }
+            } catch (_eMrK) { _k356Foster = false; }
+            if (_k356Foster) {
+              try { if (_collectScripts([kid]).length > 0) freshK.__zwP15ReplayFrom = kid; } catch (_eK356rs) {}
+            }
             try {
               // 刀k347：重灌臂废——innerHTML 序列化→上下文重解析往返不保消毒
               // 恒等（机制定谳见 _p15CloneSubtree 章注释），改命名空间保持递归
               // 结构克隆；克隆无解析面，r4+r6 双静默臂（__zwTtBypassNextSink 压
               // ＋__zwSanPoChainBypass bracket）随重灌臂移除（其存在理由＝重解析
               // sink 观察面，克隆无 sink）。ihPreK 仍供 r5② 豁免探测（上方）。
-              _p15CloneSubtree(kid, freshK, docK);
+              if (!freshK.__zwP15ReplayFrom) _p15CloneSubtree(kid, freshK, docK);
             } catch (_eIhK) {}
             return freshK;
           }
@@ -523,6 +581,52 @@
     } catch (_eMm) {
       return kid;
     }
+  };
+
+  // k356 层 B+C（wptfyi-dom）：子级 token 序重放（shell-first 消费端）。真实壳
+  // realShell **已插入活文档**；mock 子数组（带 __zwTo/__zwF/__zwFid 元数据——
+  // part03 _zwMBuildDeepTreeNode 从 deep JSON 携带）按 token 序逐个：foster 解位
+  //（target 活父非 realShell ＝ 流域逃逸静默丢，spec「appropriate place」foster
+  // 分支的活树态判定；语料 shape2 elsewhere="<table></table>" 钉形）→ 物化 →
+  // 插入 → 逐 kid script 同步执行（k354 语义下沉到嵌套层）。返回是否有 script
+  // 已执行——caller 据此置 __zwP15ScriptsDone 跳过 flush 尾整 kid eval（防重执
+  // 行；嵌套重放的 script 已按 token 位执行完毕）。
+  // FIXME(k356): 深层嵌套（foster 目标与重放壳隔层）与跨写 foster 上下文（open
+  // table 元素跨 write 边界存续——本引擎逐写批解析无栈记忆）未实现；语料形
+  // （单写批内 table 顶层/一层包裹）全覆盖。
+  var _p15ReplayChildren = function (mockParent, realShell, safe, scriptsOn) {
+    var kids = null;
+    try { kids = mockParent.childNodes; } catch (_eRc) { kids = null; }
+    if (!kids || !kids.length) return false;
+    var arr = kids.slice();
+    arr.sort(function (a, b) { return ((a && a.__zwTo) || 0) - ((b && b.__zwTo) || 0); });
+    var fidMap = {};
+    var ranAny = false;
+    for (var i = 0; i < arr.length; i++) {
+      var mock = arr[i];
+      if (!mock) continue;
+      // foster 解位先于物化（丢弃 kid 永不物化——inert 断言面 CE 不构造）。
+      var tgt = null;
+      if (mock.__zwF != null) {
+        tgt = (mock.__zwF != null && fidMap[mock.__zwF]) ? fidMap[mock.__zwF] : null;
+        if (!tgt || tgt.parentNode !== realShell) continue;
+      }
+      var real = _p15Materialize(mock, realShell, safe);
+      if (!real) continue;
+      try {
+        if (tgt) realShell.insertBefore(real, tgt);
+        else realShell.appendChild(real);
+      } catch (_eRi) { continue; }
+      if (mock.__zwFid != null) fidMap[mock.__zwFid] = real;
+      if (real.__zwP15ReplayFrom) {
+        // 嵌套 shell-first（重放壳的子自身含 script×foster 交互）递归。
+        if (_p15ReplayChildren(real.__zwP15ReplayFrom, real, safe, scriptsOn)) ranAny = true;
+      } else if (scriptsOn && _p15Connected(realShell)) {
+        _p15EvalScripts(_collectScripts([real]));
+        ranAny = true;
+      }
+    }
+    return ranAny;
   };
 
   // 消毒统一底座（safe 无配置 → 默认实例；processed.sanitizer 在席 → 配置实例——
@@ -1134,6 +1238,31 @@
       try { shadowFaceF = st.container != null && st.container.nodeType === 11 && st.container.host != null; } catch (_eShF) { shadowFaceF = false; }
       var kidsF = _p15ParseInert(head, hostHandleF, st.isTplContents, shadowFaceF);
       _p15Sanitize(kidsF, st.processed, st.safe, st.san);
+      // k356 层 B+C（wptfyi-dom）：顶层 token 序重放——批解析 kid 表 doc 序，spec
+      // 逐 token（table 先建再 foster 后续，script 执行时 table 已在 doc＝P10 静态
+      // 形对照）。带 __zwTo 元数据的批次按 token 序重放：foster kid 解位 target
+      // **当前**树位（script 副作用后活树态），流域逃逸静默丢（语料 shape1/2
+      // 「children … are dropped, without erroring the stream」钉形——shape2
+      // elsewhere="<table></table>" 实证 foster 内容不跟随 table 落 elsewhere）。
+      // 无元数据批次零变化。sanitizer replaceWithChildren 解包子自带各自元数据
+      //（part03 逐节点携带），数组 splice 位保序——重排序只动排序视图，不动
+      // kidsF 原序（abortF 尾判读 iF 与尾 script 探测按排序视图自洽）。
+      var fidMapF = null;
+      var metaOnF = false;
+      for (var miF = 0; miF < kidsF.length; miF++) {
+        var mF = null;
+        try { mF = kidsF[miF] ? kidsF[miF].__zwTo : null; } catch (_eK356ms) { mF = null; }
+        if (mF != null) { metaOnF = true; break; }
+      }
+      if (metaOnF) {
+        kidsF.sort(function (a, b) {
+          var av = 0, bv = 0;
+          try { av = (a && a.__zwTo) || 0; } catch (_eK356sa) {}
+          try { bv = (b && b.__zwTo) || 0; } catch (_eK356sb) {}
+          return av - bv;
+        });
+        fidMapF = {};
+      }
       // k354（wptfyi-dom）：mid-flush 锚复校＋逐 kid 解析位 script 执行——
       // spec：https://wicg.github.io/declarative-partial-updates/（stream
       // write 的 parser-inserted script 同步执行序）。
@@ -1159,10 +1288,26 @@
         if (!kidF) continue;
         // mid-flush 锚复校先于物化（inert 断言面——锚死后 kid 永不创建）。
         if (_p15AnchorDead && _p15AnchorDead()) { abortF = true; break; }
+        // k356：foster 解位先于物化（丢弃 kid 永不物化——inert 断言面 CE 不构
+        // 造）。target 活父非流容器＝流域逃逸静默丢（不 error 流、不入 inserted）。
+        var mockF = kidF;
+        var fosterTgtF = null;
+        if (metaOnF) {
+          var fOfF = null;
+          try { fOfF = mockF.__zwF; } catch (_eK356fr) { fOfF = null; }
+          if (fOfF != null) {
+            fosterTgtF = fidMapF ? (fidMapF[fOfF] || null) : null;
+            if (!fosterTgtF) { continue; }
+            var tpF = null;
+            try { tpF = fosterTgtF.parentNode; } catch (_eK356fp) { tpF = null; }
+            if (tpF !== st.container) { continue; }
+          }
+        }
         kidF = _p15Materialize(kidF, st.container, st.safe);
         if (!kidF) continue;
         try {
-          if (st.replaceWrap) st.container.appendChild(kidF);
+          if (fosterTgtF) st.container.insertBefore(kidF, fosterTgtF);
+          else if (st.replaceWrap) st.container.appendChild(kidF);
           else if (refS) st.container.insertBefore(kidF, refS);
           else if (afterModeS) st.container.insertBefore(kidF, afterRefS);
           else if (pos === 'prepend') {
@@ -1175,9 +1320,19 @@
             // （他动摘除且未被锚校验拒的宽容域）回退尾插不弃 kid。后续批插
             // 上一批末节点之后保写序（双写案 got "21" 反转形实证）。
             var anchorF = null;
+            // k356（wptfyi-dom）：lastIns 链改序贯回落＋锚位校验——lastIns 被
+            // 批内 script 移出容器（表族 shape1 prepend 形实证）时 nextSibling
+            // 读新父域返 null/异父，旧 if/else 直落尾插＝「after」落到 ref 后
+            //（语料期望插创建时参考子前）。回落 ppFirstS（创建时参考子仍在容
+            // 器＝锚活）保插入点驻留语义；双写序/空目标尾插面不受影响（lastIns
+            // 在容器内时 nextSibling 链先命中，与旧序一致）。
             if (st.lastIns) {
               try { anchorF = st.lastIns.nextSibling || null; } catch (_eLi) { anchorF = null; }
-            } else {
+              if (anchorF) {
+                try { if (anchorF.parentNode !== st.container) anchorF = null; } catch (_eLia) { anchorF = null; }
+              }
+            }
+            if (!anchorF) {
               anchorF = ppFirstS || null;
               if (anchorF) {
                 try { if (anchorF.parentNode !== st.container) anchorF = null; } catch (_ePpF) { anchorF = null; }
@@ -1192,9 +1347,27 @@
           } else st.container.appendChild(kidF);
         } catch (_eInsF) { continue; }
         st.inserted.push(kidF);
+        // k356：fid 登记（foster target 交叉引用键 → 活节点，后续 foster kid 解
+        // 位消费）＋ shell-first 子级重放（marker 由 _p15Materialize 置——重建壳
+        // 零子克隆，子按 token 序在活壳内逐个落位+同步执行）。
+        if (metaOnF) {
+          var fidSelfF = null;
+          try { fidSelfF = mockF.__zwFid; } catch (_eK356fs) { fidSelfF = null; }
+          if (fidSelfF != null && fidMapF) fidMapF[fidSelfF] = kidF;
+        }
+        var replayFromF = null;
+        try { replayFromF = kidF.__zwP15ReplayFrom; } catch (_eK356rp) { replayFromF = null; }
+        if (replayFromF) {
+          if (_p15ReplayChildren(replayFromF, kidF, st.safe, scriptsOnF)) {
+            try { kidF.__zwP15ScriptsDone = true; } catch (_eK356sd) {}
+          }
+        }
         // 逐 kid 解析位执行（门同旧 flush 尾：runScripts 有效性 + 连接性 + 模板
-        // contents 永不执行——scriptsOnF 已并 isTplContents）。
-        if (scriptsOnF && _p15Connected(st.container)) {
+        // contents 永不执行——scriptsOnF 已并 isTplContents；k356 重放批次子级
+        // script 已按 token 位执行完毕，整 kid eval 跳过防重执行）。
+        var scriptsDoneF = false;
+        try { scriptsDoneF = kidF.__zwP15ScriptsDone === true; } catch (_eK356sk) { scriptsDoneF = false; }
+        if (scriptsOnF && !scriptsDoneF && _p15Connected(st.container)) {
           _p15EvalScripts(_collectScripts([kidF]));
           // 执行后锚复校（k354 第二判定位）：script 是**末位幸存 kid** 时下一轮
           // 检查不触发（shape「removeElements subtree」/「adoption agency」——
