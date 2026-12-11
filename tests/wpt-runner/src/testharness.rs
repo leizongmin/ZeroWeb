@@ -10998,27 +10998,33 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
     // runner 路径包裹，零产品面。WPT pagereveal/order-in-new-document-navigation
     // 「pagereveal,rAF」。
     let _ = webview.execute_script(
-        "(function(){try{if(globalThis.__zwPagerevealFired===undefined){globalThis.__zwPagerevealFired=false;}var _zwOrigRaf=globalThis.requestAnimationFrame;if(typeof _zwOrigRaf==='function'){globalThis.requestAnimationFrame=function(fn){try{if(!globalThis.__zwPagerevealFired){globalThis.__zwPagerevealFired=true;var mk=globalThis.__zwMakeTrustedEvent;var pr=mk?mk('pagereveal'):new Event('pagereveal');try{if(globalThis.Event&&globalThis.Event.prototype){Object.setPrototypeOf(pr,globalThis.Event.prototype);}}catch(_e5prp){}globalThis.dispatchEvent(pr);}}catch(_e5pr){}return _zwOrigRaf.call(globalThis,fn);};}}catch(_e5pr0){}})();",
+        // 刀k282：包裹器内 pagereveal 派发后、原 rAF 调用前叠 autofocus 候选 flush
+        //（spec update the rendering 序：flush autofocus candidates 先于本渲染机会的
+        // rAF 回调批——queue-non-focusable「becomes focusable before a frame」与
+        // stable-document 断言前显式 await rAF 形的聚焦相位挂点）。
+        // https://html.spec.whatwg.org/multipage/interaction.html#flushing-autofocus-candidates
+        "(function(){try{if(globalThis.__zwPagerevealFired===undefined){globalThis.__zwPagerevealFired=false;}var _zwOrigRaf=globalThis.requestAnimationFrame;if(typeof _zwOrigRaf==='function'){globalThis.requestAnimationFrame=function(fn){try{if(!globalThis.__zwPagerevealFired){globalThis.__zwPagerevealFired=true;var mk=globalThis.__zwMakeTrustedEvent;var pr=mk?mk('pagereveal'):new Event('pagereveal');try{if(globalThis.Event&&globalThis.Event.prototype){Object.setPrototypeOf(pr,globalThis.Event.prototype);}}catch(_e5prp){}globalThis.dispatchEvent(pr);}}catch(_e5pr){}try{if(typeof globalThis.__zwAfFlush282==='function'){globalThis.__zwAfFlush282();}}catch(_e5afr){}return _zwOrigRaf.call(globalThis,fn);};}}catch(_e5pr0){}})();",
     );
     // M2-S12（navigation-compat，2026-10-20）：初始 autofocus 处理——spec flush
-    // autofocus candidates 的「ready for post-load tasks」相位（文档序首个合格
-    // candidate 获焦；interaction.html#the-autofocus-attribute）。runner 模型里
-    // 页面脚本用同步 rAF stub，setup 期 `rAF×2` await 在脚本任务内即解——该相位
-    // 必须落在**全部页面脚本之前**才可观察（真浏览器 post-parse 相位的页可观察
-    // 等价位）。合格性：connected（querySelectorAll 语义自带）+ 非 disabled +
-    // 非 hidden input；首个即 break（flush 语义：余者作废）。
+    // autofocus candidates 的「ready for post-load tasks」相位。
+    // 刀k282（wptfyi-html，2026-12-11）：**聚焦相位改造**——bootstrap 不再预聚焦
+    //（spec queue 不判 focusable；真浏览器页同步脚本可观察相位 focused area 仍是
+    // document——WPT not-on-first-task「The element is not focused during the
+    // initial parsing task」断言面），改为建 autofocus 候选队列（解析序＝插入序，
+    // spec queue 步骤 7 remove+append 语义的 bootstrap 全集初始化）；消费移交
+    // __zwAfFlush282（part06 定义，spec flushing autofocus candidates 镜像）——
+    // 挂点：本文件上方 rAF 包裹器（渲染机会）＋part06 load 臂（无 rAF 页兜底）。
+    // k259 三门（disabled/hidden input/popover）随 queue 语义退役——移入
+    // __zwAfFocusable282 flush 判定（spec flush 步骤 10 get the focusable area 位）。
     // 仅 testharness runner 路径执行，零产品面（产品宿主 autofocus 管线随真实
     // focus 域另行接线）。WPT navigation-api/focus-reset/autofocus promise_setup
-    // 「Non-navigation API autofocus was processed」。
+    // 「Non-navigation API autofocus was processed」（rAF 包裹器 flush 先于
+    // rAF×2 resolve——聚焦相位对 setup 断言等价）。
     // FIXME(产品面): 浏览器宿主解析路径的 autofocus 初始处理未接线。
-    // 刀k259（wptfyi-html，2026-12-09）：候选门补刀182 同款非 showing popover 渲染门
-    //——closed popover（UA display:none）非 focusable area，候选跳过续查次位
-    //（part06 R4600c flush 同语义既有门；此前本注入无门 → popover-focus.html 加载期
-    // 首个 [autofocus]＝closed popover 被聚焦，activeElement 落 display:none 元素）。
-    // walk 异常回可渲染（刀182 同款保守缺省——保持既有行为不扩大拒绝面）。
-    // https://html.spec.whatwg.org/multipage/interaction.html#flushing-autofocus-candidates
+    // FIXME(队列门): spec queue 步骤 3-5（fully active/sandboxing/allow focus 门）
+    // runner 单文档模型恒过，未镜像。
     let _ = webview.execute_script(
-        "(function(){try{var _c=document.querySelectorAll('[autofocus]');for(var i=0;i<_c.length;i++){var _e=_c[i];if(_e.disabled)continue;if(_e.tagName==='INPUT'&&String(_e.type).toLowerCase()==='hidden')continue;var _ok=true;try{var _a=_e,_g=0;while(_a&&_a.nodeType===1&&_g++<64){if(_a.hasAttribute('popover')&&!_a.matches(':popover-open')){_ok=false;break;}_a=_a.parentNode;}}catch(_eg){_ok=true;}if(!_ok)continue;if(typeof _e.focus==='function'){_e.focus();break;}}}catch(_eAfp){}})();",
+        "(function(){try{globalThis.__zwAfQueue282=[];var _c=document.querySelectorAll('[autofocus]');for(var i=0;i<_c.length;i++){globalThis.__zwAfQueue282.push(_c[i]);}}catch(_eAfp){}})();",
     );
     // s112（html-semantics M2，parser 外链时序调度）：页面侧脚本调度器。预处理把
     // defer/async/trickle 外链单元改投 `__zwSchedRegister(kind, delayMs, fn)`（见

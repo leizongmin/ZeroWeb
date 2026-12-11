@@ -39154,6 +39154,19 @@ return e;
         if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
         return headEl;
       },
+      // 刀k282（wptfyi-html，2026-12-11）：detached 文档 activeElement——本厂产物
+      // （cloneNode/createHTMLDocument/DOMParser/template）无焦点域（无 bootstrap
+      // 队列机、不可聚焦），spec
+      // https://html.spec.whatwg.org/multipage/interaction.html#dom-document-activeelement
+      // 「focused area null → body element」分支镜像；documentElement 缺失 → null
+      // （步骤 1）。WPT autofocus-in-not-fully-active-document
+      // 「doc.activeElement === doc.body」同引用断言面——经同一 body getter 出口保
+      // 引用恒等（assert_equals true 路径零 format_value，clone 树元素无 attributes
+      // 槽的 format 炸点不触达）。
+      get activeElement() {
+        if (!this.documentElement) return null;
+        return this.body;
+      },
       // M3 documents 簇（spec #dom-document-body getter）——html 元素的首个 body 或
       // frameset 子（HTML-ns）；无 document element / 非 HTML-ns root（createElementNS
       // ('http://example.org/test','html')）/ 无直接 body/frameset 子（x 内 body 不算）

@@ -2516,6 +2516,95 @@
     }
     return focusable;
   }
+  // k282（wptfyi-html）：主文档 autofocus 候选队列 flush——spec flushing autofocus
+  // candidates 镜像（https://html.spec.whatwg.org/multipage/interaction.html#flushing-autofocus-candidates）。
+  // 队列由 M2-S12 bootstrap（testharness.rs，解析序＝插入序全集初始化）＋childList
+  // 汇流点插入钩（part01，动态插入追尾——spec queue 步骤 7 remove+append）维护；
+  // 消费挂点：runner rAF 包裹器（渲染机会，testharness.rs——first.html 解析期
+  // await rAF 形聚焦相位）＋part06 R4600c load 臂（无 rAF 页兜底）。
+  // 与旧 R4600c 树序 QSA 一次性 pick 的语义差：①插入序非树序（first-when-later-
+  // but-before prepend 形——时序首胜树序首）；②断连不移队、重连追尾（first-
+  // reconnected）；③空队列 flush 不置 processed（stable-document load 后插入仍可
+  // queue）；④队首移除后判定，null 续查次位（skip-non-focusable/queue-non-
+  // focusable 双案区分＝disabled 是否在 flush 前解除）；⑤script-blocking
+  // stylesheet set 门保留队首（spin-by-blocking-style-sheet——runner 等价位
+  // __zwStylesheetFetchPending）。
+  globalThis.__zwAfFlush282 = function () {
+    try {
+      if (globalThis.__zwAfProcessed282) return; // spec 步 1：processed 门
+      var _q = globalThis.__zwAfQueue282;
+      if (!_q || _q.length === 0) return; // spec 步 2：空队列 no-op（processed 不置位）
+      // spec 步 3：focused area 非 topDocument（已有元素聚焦）→ 整队丢弃＋置位
+      //（focusable-area-in-top-document「topDocument focused area is not topDocument」
+      // 与 not-processed-when-top-document-has-focused-element 断言面）。
+      var _cur = null;
+      try { _cur = document.activeElement; } catch (_eAeF) { _cur = null; }
+      if (_cur && _cur.nodeType === 1 && _cur !== document.body && _cur !== document.documentElement) {
+        _q.length = 0;
+        globalThis.__zwAfProcessed282 = true;
+        return;
+      }
+      while (_q.length) {
+        var _el = _q[0];
+        // spec 步 5：script-blocking style sheet set 非空 → 保留队首 return
+        //（「element is the currently-best candidate, but doc is not ready for
+        // autofocusing. We'll try again next time」）。
+        try {
+          if (typeof globalThis.__zwStylesheetFetchPending === 'function' && globalThis.__zwStylesheetFetchPending()) return;
+        } catch (_eSsF) {}
+        _q.shift(); // spec 步 6
+        var _target = (_el && _el.nodeType === 1) ? _el : null;
+        if (_target && !__zwAfFocusable282(_target)) _target = null; // spec 步 10
+        if (_target) {
+          // spec 步 11：整队丢弃＋置位＋focusing steps（runner 面＝el.focus() 桥——
+          // focus/focusin 派发＋activeElement 锚＋area→img 特形均桥内承载；聚焦
+          // 相位在页监听器就绪后，事件可观察面由桥自然覆盖，R4600c 已聚焦补发
+          // 分支随之退役）。
+          _q.length = 0;
+          globalThis.__zwAfProcessed282 = true;
+          try { _target.focus(); } catch (_eAfTf) {}
+          return;
+        }
+        // target null → continue（队首已移除，spec 循环取下一个）
+      }
+    } catch (_eAfF) {}
+  };
+  // k282：flush 步骤 10 判定——R4600 判定族（pending-removed/closed dialog/hidden/
+  // inert/disabled/hidden input/默认可聚焦 tag+tabindex）＋刀182 popover 爬门＋
+  // computed display:none 爬门（spin 页 #first{display:none} 形）＋显式断连门
+  //（first-reconnected remove 后 flush 窗）。
+  globalThis.__zwAfFocusable282 = function (el) {
+    try {
+      if (!el || el.nodeType !== 1) return false;
+      try { if (!el.parentNode) return false; } catch (_ePnF) { return false; }
+      // 刀182：非 showing popover 子树非渲染（UA display:none）→ 非 focusable area
+      var _afAnc = el, _afAg = 0;
+      while (_afAnc && _afAnc.nodeType === 1 && _afAg++ < 64) {
+        try {
+          if (_afAnc.hasAttribute('popover') && !_afAnc.matches(':popover-open')) return false;
+        } catch (_ePvF) {}
+        _afAnc = _afAnc.parentNode;
+      }
+      // computed display:none（自身及祖先——spec focusable area「being rendered」；
+      // runner 样式引擎 getComputedStyle 单元查询已实证，祖先面爬链同语义）。
+      // area 豁免——UA 渲染模型 area 无自有盒（computed display:none 恒真），spec
+      // focusable area 表「shapes of area elements … associated with an img element
+      // that is being rendered」以关联 img 判渲染，非 area 自身 display
+      //（autofocus-area「activeElement === area」断言面，k282 爬门首版回归）。
+      var _afIsArea = false;
+      try { _afIsArea = String(el.tagName || '').toLowerCase() === 'area'; } catch (_eArT) {}
+      try {
+        if (typeof getComputedStyle === 'function' && !_afIsArea) {
+          var _afD = el, _afDg = 0;
+          while (_afD && _afD.nodeType === 1 && _afDg++ < 96) {
+            if (getComputedStyle(_afD).display === 'none') return false;
+            _afD = _afD.parentNode;
+          }
+        }
+      } catch (_eCsF) {}
+      return _zwDialogFocusableAreaR4600(el);
+    } catch (_eAf3) { return true; } // 判定异常保守可聚焦（刀182 同款保守缺省）
+  };
   // sequentially focusable——focusable area 且 tabindex != -1（spec sequential focus
   // navigation；tabindex=-1 可聚焦但非 keyboard-focusable——child-sequential-focus
   // 「Only keyboard-focusable elements」断言面）。
@@ -13121,6 +13210,25 @@
       if (_npA) {
         for (var _npI = 0; _npI < _npA.length; _npI++) {
           var _npC = _npA[_npI];
+          // k282：autofocus 候选队列 insertion 追尾（spec queue an element 步骤 7
+          // remove+append——插入序维护＋重连追尾，first-reconnected「disconnected
+          // and reconnected before flushing」与 first-when-later[-but-before]
+          // 插入序判据页）。processed 已置位后插入不入队（spec queue 步骤 7 门；
+          // navigation-api/focus-reset/autofocus 后期用例「introduced after
+          // finished, does not get focused」断言面）。主文档域消费（__zwAfFlush282
+          // 同一 globalThis）；伴生域（k281 独立 globalThis 无 __zwAfQueue282）与
+          // iframe 文档无队列机——钩内 null 门自然跳过，k281 伴生 flush 机不吃
+          // 队列零交叉。fully active/sandboxing/allow focus 门 runner 单文档模型
+          // 恒过未镜像（FIXME 产品面）。
+          try {
+            if (_npC && _npC.nodeType === 1 && !globalThis.__zwAfProcessed282 && globalThis.__zwAfQueue282) {
+              if (_npC.hasAttribute && _npC.hasAttribute('autofocus')) {
+                var _afQi282 = globalThis.__zwAfQueue282.indexOf(_npC);
+                if (_afQi282 >= 0) globalThis.__zwAfQueue282.splice(_afQi282, 1);
+                globalThis.__zwAfQueue282.push(_npC);
+              }
+            }
+          } catch (_eAfQ282) {}
           if (_npC && _npC.__zwHandle) {
             // 嵌套簇 B1（2026-11-12）：补 prevSibling 锚——nextSibling identity 跨代际
             // miss 时 overlay 的 R5450 prev 回落此前只覆盖 `_zwSelPendingParent` 槽形态

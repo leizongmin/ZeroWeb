@@ -14186,6 +14186,16 @@
         }
       }
       if (_aeP) return _aeP;
+      // k282（wptfyi-html）：focused area 回落视口（spec activeElement getter 步骤
+      // 4-6——candidate 是 Document 本身时返回 body element）。runner 恒视口态，旧
+      // 硬编码 globalThis.document.body 对非主文档形态（document.cloneNode(false)
+      // 产物共享本 getter）错位——WPT autofocus-in-not-fully-active-document
+      // 「doc.activeElement === doc.body」断言 clone 文档自身 body（同引用短路
+      // 依赖：assert_equals true 路径零 format，异引用 fail 路径 format_value 读
+      // clone 形 attributes 炸 TypeError length）。this 门：主文档恒原样。
+      try {
+        if (this && this !== globalThis.document && this.body) return this.body;
+      } catch (_eAeK282) {}
       return globalThis.document.body;
     },
     // Page Visibility + 焦点状态（R2824）——headless 页面默认「可见 + 已聚焦」。hidden 读
@@ -14891,83 +14901,21 @@
       // SVGAnimationElement-getStartTime 的 pre-load pause 断言
       // getCurrentTime()===0 定谳）。
       try { if (typeof globalThis._zwSmilDocStart === 'function') globalThis._zwSmilDocStart(document); } catch (_eSmilStart) {}
-      // R4600c（html-semantics s26 续，2026-10-22）：flush autofocus candidates——
-      // spec https://html.spec.whatwg.org/multipage/interaction.html#flushing-autofocus-candidates
-      // 文档退出 loading 态 → autofocus processed flag 置位 + 首个候选跑 focusing
-      // steps。候选 = 树序首个 [autofocus] 且为 focusable area（R4600 判定族复用：
-      // closed dialog 排除/disabled/hidden/inert；headless 无 viewport 语义，
-      // document 全域树序首个近似 top-most candidate）。processed 旗标防 load 重
-      // 派发双 focus（spec 同名 flag 语义）。focusin 事件面（R3247 focus 路径）——
-      // dialog-autofocus 家族 waitUntilLoadedAndAutofocused 断言面。
-      // 刀182（wptfyi-html，2026-12-05）spec 步 4/10 两门补齐（runner load 派发在
-      // setTimeout(0) 中途泵——flush 微任务落测试中段，无门则抢焦点，popover-focus
-      // 26F 根因）：①步 4 flush 门——focused area 非 document（已有元素聚焦）→ 候选
-      // 放弃不聚焦（body/documentElement 回落视口态才跑 focusing steps；候选已聚焦
-      // 的补发分支不受影响）；②步 10 候选门——非 showing popover 及其后代非渲染
-      //（UA display:none）→ 非 focusable area，候选跳过续查次位。
+      // R4600c → k282（wptfyi-html，2026-12-11）：load 臂 autofocus flush 改造——
+      // 树序 QSA 一次性 pick（含已聚焦补发分支）退役，改调 __zwAfFlush282 候选队列
+      // 机（part01 定义——插入序/断连移队/空队列不置位/队首判定移除/style-sheet 门
+      // spec 全语义；M2-S12 bootstrap 建队＋childList 汇流点插入钩供队，spec
+      // https://html.spec.whatwg.org/multipage/interaction.html#flushing-autofocus-candidates）。
+      // 聚焦相位变化：M2-S12 bootstrap 不再预聚焦（解析期断言面 not-on-first-task
+      // 「The element is not focused during the initial parsing task」），聚焦统一
+      // 收敛到 flush 挂点（runner rAF 包裹器渲染机会＋本臂），focus/focusin 事件由
+      // focus 桥在页监听器就绪后自然派发，旧「已聚焦补发」分支随之退役。步 3 门
+      //（已有元素聚焦→整队丢弃＋置位）承接刀182 两门的抢焦防护（popover-focus
+      // 26F 根因面——中途泵 load 时测试已聚焦则队列丢弃不聚焦）。flush 幂等
+      //（processed/空队列双门），load 重派发无重入面。
       try {
-        if (!globalThis._zwAutofocusProcessedR4600c &&
-            typeof _zwDialogFocusableAreaR4600 === 'function' &&
-            typeof document !== 'undefined' && document.querySelectorAll) {
-          globalThis._zwAutofocusProcessedR4600c = true;
-          var _r4600cCands = document.querySelectorAll('[autofocus]');
-          var _r4600cPick = null;
-          for (var _r4600ci = 0; _r4600ci < _r4600cCands.length; _r4600ci++) {
-            var _r4600cc = _r4600cCands[_r4600ci];
-            if (!_r4600cc || _r4600cc.nodeType !== 1) continue;
-            var _r4600cRendered = true;
-            try {
-              var _r4600cAnc = _r4600cc, _r4600cAg = 0;
-              while (_r4600cAnc && _r4600cAnc.nodeType === 1 && _r4600cAg++ < 64) {
-                if (_r4600cAnc.hasAttribute('popover') && !_r4600cAnc.matches(':popover-open')) { _r4600cRendered = false; break; }
-                _r4600cAnc = _r4600cAnc.parentNode;
-              }
-            } catch (_e4600cr) {}
-            if (!_r4600cRendered) continue; // 刀182：非 showing popover 子树非渲染 → 跳过
-            if (_zwDialogFocusableAreaR4600(_r4600cc)) {
-              _r4600cPick = _r4600cc;
-              break;
-            }
-          }
-          // spec flush 是独立 task（非 load 派发内联步）——defer 到 task 队列。
-          // 已聚焦面（runner 预脚本 autofocus 注入先落 activeElement 态，其 focusing
-          // steps 事件相位派发在页面监听器注册前——zz-debug 探针 T8/T9 实证 ae 落位
-          // 而页内 focusin 零达）：focusing steps 对已聚焦元素本不重派（spec no-op），
-          // 页可观察面将永远缺一次 focusin——真实浏览器 flush 事件恰在监听器就绪后
-          // 派发一次，此处补发 focus/focusin 即该语义的 runner 模型等价位（identity
-          // 判定：activeElement getter 与 QSA 同源 _makeProxy 缓存）。
-          if (_r4600cPick && typeof _defer === 'function') {
-            _defer(function () {
-              try {
-                if (document.activeElement === _r4600cPick) {
-                  var _r4600cK = _r4600cPick.__zwSelector != null || _r4600cPick.__zwHandle != null
-                    ? _elKey(_r4600cPick.__zwSelector, _r4600cPick.__zwHandle) : null;
-                  var _r4600cFE = _makeEvent('focus', { bubbles: false, cancelable: false });
-                  _dispatchWithBubble(_r4600cK, _r4600cPick.__zwSelector, _r4600cPick.__zwHandle, _r4600cFE);
-                  var _r4600cFI = _makeEvent('focusin', { bubbles: true, cancelable: false });
-                  _dispatchWithBubble(_r4600cK, _r4600cPick.__zwSelector, _r4600cPick.__zwHandle, _r4600cFI);
-                  return;
-                }
-                // 刀182 spec 步 4 flush 门：回调执行时（_defer 微任务晚于 load 派发）
-                // focused area 非 document（已有元素聚焦，body/documentElement 回落视
-                // 口态）→ 候选放弃不聚焦。无门则 runner 中途泵 load 时 flush 在测试
-                // 进行中抢焦点（popover-focus 26F 根因）。
-                var _r4600cCur = document.activeElement;
-                if (_r4600cCur && _r4600cCur.nodeType === 1 &&
-                    _r4600cCur !== document.body && _r4600cCur !== document.documentElement) return;
-              } catch (_e4600ce) {}
-              try { _r4600cPick.focus(); } catch (_e4600cf) {}
-            });
-          } else if (_r4600cPick) {
-            try {
-              var _r4600cCur = document.activeElement;
-              if (_r4600cCur && _r4600cCur.nodeType === 1 &&
-                  _r4600cCur !== document.body && _r4600cCur !== document.documentElement) {
-                _r4600cPick = null; // 刀182 spec 步 4 flush 门（同步臂同语义）
-              }
-            } catch (_e4600cg) {}
-            if (_r4600cPick) try { _r4600cPick.focus(); } catch (_e4600cf) {}
-          }
+        if (typeof globalThis.__zwAfFlush282 === 'function') {
+          globalThis.__zwAfFlush282();
         }
       } catch (_e4600c) {}
     }
