@@ -394,7 +394,16 @@
           if (!tg) continue;
           var cns = null;
           try { cns = (c.namespaceURI == null) ? null : String(c.namespaceURI); } catch (_eCns) { cns = null; }
-          var useNs = (cns && cns !== NS_HTML) ? cns : ((nsCtx && nsCtx !== NS_HTML) ? nsCtx : null);
+          // k357（wptfyi-dom）：显式 HTML ns 子不继承外来父域——HTML 集成点
+          //（foreignObject/desc/title；MathML mi/mo/mn/ms/mtext）下的 XHTML 子
+          // 按解析产物真 ns 保 HTML（deep 条目 _zwMEl 兜底 XHTML＝显式），旧规则
+          // nsCtx 继承把显式 XHTML 子错拔进外来 ns（zz-k357 E6 div-in-
+          // foreignObject 面）。缺 ns 容差继承保持（k347 mock 容差臂）。
+          // https://html.spec.whatwg.org/multipage/parsing.html#html-integration-point
+          var useNs = null;
+          if (cns && cns !== NS_HTML) useNs = cns;
+          else if (cns === NS_HTML) useNs = null;
+          else useNs = (nsCtx && nsCtx !== NS_HTML) ? nsCtx : null;
           if (useNs) {
             try { out = docK.createElementNS(useNs, tg); } catch (_eCe1) { out = null; }
           }
@@ -476,7 +485,27 @@
           try { docK = container.ownerDocument || null; } catch (_eMdK) { docK = null; }
           if (!docK && typeof globalThis.document !== 'undefined') docK = globalThis.document;
           if (docK && tagK && typeof docK.createElement === 'function') {
-            var freshK = docK.createElement(tagK);
+            // k357（wptfyi-dom）：壳保外来 ns＋foreign 大小写——mock kid 自带解析
+            // 产物真 ns（deep JSON `ns` 字段透传，_zwMEl 兜底 XHTML），旧壳恒
+            // createElement(tagK)＝HTML ns＋tagK 小写化丢 foreignObject 壳形
+            //（zz-k357 探针定谳：静态 innerHTML 臂 E1/E7 全绿，流式臂 E2-E6 全
+            // HTML ns——上下文透传与解析层均正确（D1/D4 直拍 ns 在），唯壳创建
+            // 站丢失）。外来 ns 走 createElementNS＋raw localName（svg
+            // querySelector('foreignObject') 大小写敏感匹配面）；HTML ns/缺 ns 落
+            // 既有臂零变化。子级克隆保真由 _p15CloneSubtree 消费（k347 面递归逐
+            // 点真 ns）。spec＝fragment 解析产物按源 token ns 物化。
+            // https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-parsing-algorithm
+            var nsK = null;
+            try { nsK = (kid.namespaceURI == null) ? null : String(kid.namespaceURI); } catch (_eNsK) { nsK = null; }
+            var lnK = '';
+            try { lnK = String(kid.localName || kid.tagName || tagK); } catch (_eLnK) { lnK = tagK; }
+            var freshK = null;
+            if (nsK && nsK !== 'http://www.w3.org/1999/xhtml' && typeof docK.createElementNS === 'function') {
+              try { freshK = docK.createElementNS(nsK, lnK); } catch (_eNsC) { freshK = null; }
+            }
+            if (!freshK) {
+              freshK = docK.createElement(tagK);
+            }
             try {
               var attrsK = kid.attributes;
               if (attrsK) {
