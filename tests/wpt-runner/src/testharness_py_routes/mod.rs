@@ -181,8 +181,9 @@ fn py_routes() -> &'static [PyRoute] {
         },
         // cookies sidecar 预置刀（wptfyi-network DC-2）——cookies/resources/
         // 传输回执端点族（活引用集 list.py/echo-json.py；cookie.py 随
-        // httpCookieTest iframe 漏斗定谳摘除；刀面收窄与传输腿现状注记见
-        // cookies_net.rs 模块头）。
+        // httpCookieTest iframe 漏斗定谳摘除；刀面收窄与传输腿注记见
+        // cookies_net.rs 模块头）。set.py 随 fetch 车道 Cookie 附着刀入册
+        //（set_prefixed_cookie_via_http_test 置位/清理通道）。
         PyRoute {
             matches: PyRouteMatch::Exact("cookies/resources/list.py"),
             handle: route_cookies_list_py,
@@ -190,6 +191,10 @@ fn py_routes() -> &'static [PyRoute] {
         PyRoute {
             matches: PyRouteMatch::Exact("cookies/resources/echo-json.py"),
             handle: route_cookies_echo_json_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("cookies/resources/set.py"),
+            handle: route_cookies_set_py,
         },
         PyRoute {
             matches: PyRouteMatch::Exact("FileAPI/file/resources/echo-content-escaped.py"),

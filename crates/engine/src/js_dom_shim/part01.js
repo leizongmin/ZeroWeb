@@ -8525,6 +8525,31 @@
       json: function() { return Promise.resolve(JSON.parse(ok ? body : 'null')); }
     };
   }
+  // cookies 传输刀（wptfyi-network DC-2，2026-12-12）：HTTP 响应 Set-Cookie 逐条
+  // 入页域 jar（消费腿，与请求侧 `_zwCookieHeaderForUrl` 附着腿成对）。raw 值经
+  // getSetCookie 特例取（R3222 response guard 挡 get/has/迭代、不挡该特例）——
+  // 须在 filtered-response 应用前消费（真实浏览器于 HTTP-network fetch 存储，
+  // opaque 过滤后头已不可达）。连接 URL 按 `_zwCookieSetFromWs` 协议门 1:1 合成
+  //（https:→wss: / http:→ws:；host/path 取生效跳 URL——request-uri 语义，
+  // default-path 由路径派生）；viaHttpApi=true＝HTTP-facing 存储（HttpOnly 按
+  // bis §5.3 置位，WS 握手 M5-S3 同形）。无 jar 桥/空值静默 no-op（无 cookie
+  // 写面通道零漂移）。中跳（redirect 循环体）消费未接线——挂 httpRedirectCookieTest
+  // 面（R115 中跳头对 JS 不可见同族）。
+  // FIXME: redirect 循环体中跳 Set-Cookie 消费（httpRedirectCookieTest 解锁腿）。
+  function _zwConsumeResponseSetCookie(response, effUrl) {
+    if (!response || !response.headers ||
+        typeof response.headers.getSetCookie !== 'function' ||
+        typeof globalThis._zwCookieSetFromWs !== 'function') return;
+    var scl;
+    try { scl = response.headers.getSetCookie(); } catch (_eScGet) { return; }
+    if (!scl || !scl.length) return;
+    var synthUrl = String(effUrl || '').replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
+    if (!synthUrl) return;
+    for (var i = 0; i < scl.length; i++) {
+      try { globalThis._zwCookieSetFromWs(String(scl[i]), synthUrl); } catch (_eScSet) {}
+    }
+  }
+
   // 解析 host→JS wire 为 Response。`__zwfr:` 前缀 → status/statusText/headers/body；
   // `__zw_fetch_error:` 或非 wire → 落 _makeResponse（错误 / 旧路径兼容）。
   function _makeResponseFromWire(raw) {
@@ -10643,24 +10668,29 @@
           //   https://fetch.spec.whatwg.org/#http-network-or-cache-fetch
           headersWire = _zwAddHeader(headersWire, 'Origin', _zwDocOrigin);
         }
-        // s383（html-semantics M2 切片 383）：Cookie 请求头附加（script-crossorigin-network
-        // 车道）。位置在 preflight 判定面之后——真实浏览器 Cookie 由网络层在 CORS
-        // safelist 判定后追加、不触发 preflight，本位同形。触发面收窄到动态 classic
-        // 脚本车道（slot 由 part03 s110 臂前置，_zwFetchMainImpl 头部一次性捕获——
-        // script 车道外恒 null no-op；jar 非空面 corpus 仅 credentials 族 5 文件，
-        // classic 车道仅 script-crossorigin-network 在用）。附加判据 = 脚本 credentials
-        // mode include 或请求同源（RFC 6265bis §5.4 cookie-header——与 s338 check-cookie
-        // 仿真、net-api M4 cors-cookie 仿真同判据式）；jar 检索复用 WS 握手桥
+        // s383（html-semantics M2 切片 383）→ cookies 传输刀（wptfyi-network DC-2，
+        // 2026-12-12）推广：Cookie 请求头附加从 classic script 车道收窄面放开到全部
+        // fetch 车道。位置在 preflight 判定面之后——真实浏览器 Cookie 由网络层在
+        // CORS safelist 判定后追加、不触发 preflight，本位同形。附加判据 = credentials
+        // mode include 或请求同源（'omit' 不附——fetch spec HTTP-network fetch step 9；
+        // 与 s338 check-cookie 仿真、net-api M4 cors-cookie 仿真同判据式）。credentials
+        // 来源：脚本车道 slot（_zwScc383 由 part03 s110 臂前置、_zwFetchMainImpl 头部
+        // 一次性捕获——其值即该车道的 credentials mode，原臂语义逐字节保形）优先，
+        // 其余车道用 fetch init credentials。jar 检索复用 WS 握手桥
         // `_zwCookieHeaderForUrl`（part06 M5-S3 globalThis 桥——域/路径匹配、secure、
-        // 过期、路径长度排序已实现），空 jar 返空串不附（muted-errors 等无
-        // document.cookie 写面零漂移）。
+        // 过期、路径长度排序已实现），空 jar 返空串不附（全通道无 document.cookie
+        // 写面零漂移；页面 JS 不可自设 Cookie——R3221 forbidden request-header 门，
+        // 此追加为实现侧行为）。SameSite 读取上下文（Lax/Strict 判据）未建模——jar
+        // 不存属性面，samesite/ 目录 Mission 排除维持。
+        // FIXME: samesite/ 排除面回撤时按 RFC 6265bis §5.4 补 SameSite 上下文判据。
         //   https://www.rfc-editor.org/info/rfc6265bis
-        if (_zwScc383 != null && typeof globalThis._zwCookieHeaderForUrl === 'function') {
-          var _zwCkAttach383 = ((_zwScc383 === 'include') ||
+        var _zwCredAttach = (_zwScc383 != null) ? _zwScc383 : credentials;
+        if (_zwCredAttach !== 'omit' && typeof globalThis._zwCookieHeaderForUrl === 'function') {
+          var _zwCkAttach = ((_zwCredAttach === 'include') ||
               (_zwReqOrigin && _zwDocOrigin && _zwReqOrigin === _zwDocOrigin))
             ? String(globalThis._zwCookieHeaderForUrl(url)) : '';
-          if (_zwCkAttach383 && !_zwHasHeader(headersWire, 'cookie')) {
-            headersWire = _zwAddHeader(headersWire, 'Cookie', _zwCkAttach383);
+          if (_zwCkAttach && !_zwHasHeader(headersWire, 'cookie')) {
+            headersWire = _zwAddHeader(headersWire, 'Cookie', _zwCkAttach);
           }
         }
         // net-api M2-S10：体缺失的 POST 请求补 Content-Length: 0（浏览器 POST 无体
@@ -10686,6 +10716,7 @@
         };
         var finishFetch = function(raw, hopUrl) {
           var response = _makeResponseFromWire(raw);
+          _zwConsumeResponseSetCookie(response, hopUrl || url);
           if (typeof globalThis.__zwServiceWorkerFetchSettled === 'function') {
             try { globalThis.__zwServiceWorkerFetchSettled(); } catch (_eSwFetchSettled) {}
           }
@@ -10744,6 +10775,7 @@
         // 手动模式不跟随——redirect='manual' 落 opaqueredirect 既有面）。
         var finishHop = function(raw, hopUrl) {
           var response = _makeResponseFromWire(raw);
+          _zwConsumeResponseSetCookie(response, hopUrl);
           if (typeof globalThis.__zwServiceWorkerFetchSettled === 'function') {
             try { globalThis.__zwServiceWorkerFetchSettled(); } catch (_eSwFetchSettled) {}
           }

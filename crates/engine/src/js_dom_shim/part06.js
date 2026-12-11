@@ -502,13 +502,16 @@
     if (httpOnlyAttr && !scope.viaHttpApi) return;
     // prefix 门（bis §4.1.3 + §5.6；corpus 实证大小写不敏感）。__Http- / __Host-Http-
     // 为 Chromium HttpOnly 前缀扩展（WPT cookies/prefix 口径）：__Http- 要求
-    // Secure+HttpOnly、__Host-Http- 额外要求 host-only+Path=/；经 DOM 的 HttpOnly
-    // 已在上一步整条忽略，两前缀经 document.cookie 恒拒收。
+    // Secure+HttpOnly、__Host-Http- 额外要求 host-only+Path=/。经 DOM 的 HttpOnly
+    // 已在上一步整条忽略（此处 httpOnlyAttr=true 蕴含 viaHttpApi=true），故两前缀
+    // 在 HTTP API 车道按属性条件收、经 document.cookie 恒拒收（zero-net 侧同语义
+    // 层：net/cookie.rs parse 前缀门）。与前缀比较均 ASCII 大小写不敏感
+    //（bis §5.4 step 12 "case-insensitive match"）。
     var lowerName = name.toLowerCase();
     if (lowerName.indexOf('__secure-') === 0 && !secure) return;
-    if (lowerName.indexOf('__host-http-') === 0) return;
+    if (lowerName.indexOf('__host-http-') === 0 && (!secure || !httpOnlyAttr || !hostOnly || cookiePath !== '/')) return;
     if (lowerName.indexOf('__host-') === 0 && (!secure || !hostOnly || cookiePath !== '/')) return;
-    if (lowerName.indexOf('__http-') === 0) return;
+    if (lowerName.indexOf('__http-') === 0 && (!secure || !httpOnlyAttr)) return;
     // 过期判定（Max-Age 优先于 Expires；≤0 即刻过期）
     var now = Date.now();
     var expiry = null;
