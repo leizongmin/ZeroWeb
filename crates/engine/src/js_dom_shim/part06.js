@@ -17036,7 +17036,13 @@
           var en = ec.nodeType | 0;
           var ecIsEl = (en === 1 || en === 11);
           if (!ecIsEl && !isCd(ec)) return;
-          if (!sc.parentNode || !ec.parentNode) return;
+          // K350（js-dom）：**ec 分离容器放宽**——wrap() detached 根是合法端点
+          //（spec `dom-range-delete-contents` 的 contained 判定不依赖端点父；
+          // contains 证明由下方 cac 走链承担——probe 自 ec 上行含 ec 自身，
+          // 不相关游离树 cac=null return）。sc 侧父链仍必需（② 爬升/⑤ 塌缩
+          // 消费 sc.parentNode；PI 页 (pi,6)-(container,3) 形态 sc=PI 有父）。
+          // https://dom.spec.whatwg.org/#dom-range-deletecontents
+          if (!sc.parentNode) return;
           // cac：sc 祖先链上首个含 ec 的容器（R268 同款）。
           var chain = [], cur = sc, hops = 0;
           while (cur && hops++ < 128) { chain.push(cur); cur = cur.parentNode; }
@@ -17578,7 +17584,9 @@
           // 旧守卫在此拒绝 doc sc 使 29/31,x 的 ⓪ 尾段从未执行，probe 实证
           // dbg=unset 而 collapse 却发生）。仅要求 sc 非 doc 时有父。
           var scParOk = (sc.nodeType === 9) || !!sc.parentNode;
-          if (!scParOk || !ec.parentNode) return;
+          // K350（js-dom）：**ec 分离容器放宽**（R279 同款——contains 证明交
+          // cac 走链；sc 侧 ①' 爬升仍消费父链，门保留）。
+          if (!scParOk) return;
           // cac：sc 祖先链上首个含 ec 的容器（R268 同款）。
           var chain = [], cur = sc, hops = 0;
           while (cur && hops++ < 128) { chain.push(cur); cur = cur.parentNode; }
@@ -18143,8 +18151,15 @@
           if (!scOk || !ecOk) return;
           // R287：doc sc 的 parentNode 恒 null 是合法形态（R282 在 extract 侧的
           // 同款修正——clone 侧漏对称移植使 29/31,x 的 doc-sc 路径从未执行）。
-          var scParOk287 = (sc.nodeType === 9) || !!sc.parentNode;
-          if (!scParOk287 || !ec.parentNode) return;
+          // K350（js-dom）：**分离容器双端点放宽**（R279/R280 同款收敛——容器型
+          // sc（1/11）与分离 ec 均合法端点，contains 证明交下方 cac 走链
+          //（!cac return）；CharData sc 无父仍拒——同节点面走 R281b）。
+          // PI 页 (pi,6)-(container,3)/(container,0)-(pi,5) wrap() detached
+          // 双形态此前被双端点门全灭（cloneContents 20F 簇根因）。
+          // https://dom.spec.whatwg.org/#dom-range-clonecontents
+          var scParOk287 = (sc.nodeType === 9 || sc.nodeType === 1
+            || sc.nodeType === 11) || !!sc.parentNode;
+          if (!scParOk287) return;
           // 同容器形态留给 _coveredChildren 既有路径（含 doc 容器 [so,eo)）。
           if (sc === ec) {
             if (scCd) return;

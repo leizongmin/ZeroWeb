@@ -8125,11 +8125,20 @@
     // 可入 _zwParseEl 的 _ensureMutTree 子树（normalize 经 Element.prototype 归一）。
     // CDATA 的 spec 校验：XML 文档才允许（HTML 文档抛 NotSupportedError）。
     d.createTextNode = function (text) {
-      return {
+      // 刀k350：薄文档 CharacterData cloneNode——part06 R281 cloneContents 的
+      // sc===cac 臂对 contained 子调 cloneNode(true)（PI 页 wrap() "before"/
+      // "after" 文本），旧产物无 cloneNode → TypeError 被臂内 catch 吞 →
+      // contained 克隆静默缺失（xml 域 end-inside frag 只剩 PI 切片）。
+      // CharData 无子——深浅同形（spec concept-node-clone 文本段）。轻量世界
+      // 无 wire/MO（与 k349 D4b 元素臂同口径）。
+      // https://dom.spec.whatwg.org/#concept-node-clone
+      var _k350t = {
         nodeType: 3, nodeName: '#text', data: String(text == null ? '' : text),
         get nodeValue() { return this.data; }, set nodeValue(v) { this.data = String(v == null ? '' : v); },
         parentNode: null, ownerDocument: d, childNodes: [],
       };
+      _k350t.cloneNode = function (_deep) { return d.createTextNode(_k350t.data); };
+      return _k350t;
     };
     d.createComment = function (text) {
       var _k176c = {
@@ -8137,6 +8146,9 @@
         get nodeValue() { return this.data; }, set nodeValue(v) { this.data = String(v == null ? '' : v); },
         parentNode: null, ownerDocument: d, childNodes: [],
       };
+      // 刀k350：CharacterData cloneNode 同族补齐（createTextNode 臂同款——contained
+      // comment 经 R281 中段/尾段克隆臂同缺口）。
+      _k176c.cloneNode = function (_deep) { return d.createComment(_k176c.data); };
       // 刀176：真平台对象身份登记（k176 注册表）。
       try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(_k176c); } catch (_eK176c3) {}
       return _k176c;
@@ -8156,6 +8168,9 @@
         get nodeValue() { return this.data; }, set nodeValue(v2) { this.data = String(v2 == null ? '' : v2); },
         parentNode: null, ownerDocument: d, childNodes: [],
       };
+      // 刀k350：CharacterData cloneNode 同族补齐（createTextNode 臂同款——CDATA 源
+      // data 已过本校验，clone 复检恒过）。
+      _k176cd.cloneNode = function (_deep) { return d.createCDATASection(_k176cd.data); };
       // 刀176：真平台对象身份登记（k176 注册表）。
       try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(_k176cd); } catch (_eK176cd2) {}
       return _k176cd;
