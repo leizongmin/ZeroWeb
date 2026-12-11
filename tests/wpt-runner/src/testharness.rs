@@ -4157,6 +4157,25 @@ pub const CSP_CORPUS_SUBDIRS: &[&str] = &[
     "content-security-policy/gen/top.meta/worker-src-none",
     "content-security-policy/gen/top.meta/worker-src-self",
     "content-security-policy/gen/top.meta/worker-src-wildcard",
+    // wptfyi-network DC-2 刀 csp-workerex（2026-12-11）：未导入目录的 worker 形态
+    // 排除预选导入面——attr/elem 指令、unsafe-hashes、CSP 解析面、资源提示、svg
+    // 文档面与 gen/top.http-rp 五目录（script-tag 窗形页；worker-*/sharedworker-*/
+    // worklet-* 变体由 [`security_case_skipped`] 的 /gen/ 按名规则排除，与 top.meta
+    // 同规）。仍不拉（预选排除，记账于 fetch-security-csp-subset.sh 头注释）：
+    // inside-worker/worker-src（worker 执行面）、reporting*/report-hash（report
+    // 管道服务端依赖）、nonce-hiding（iframe 面）、plugin-types（废弃指令）、
+    // embedded-enforcement（死规范）、webrtc/xslt（引擎缺席）。
+    "content-security-policy/gen/top.http-rp/script-src-self",
+    "content-security-policy/gen/top.http-rp/script-src-wildcard",
+    "content-security-policy/gen/top.http-rp/worker-src-none",
+    "content-security-policy/gen/top.http-rp/worker-src-self",
+    "content-security-policy/gen/top.http-rp/worker-src-wildcard",
+    "content-security-policy/parsing",
+    "content-security-policy/script-src-attr-elem",
+    "content-security-policy/style-src-attr-elem",
+    "content-security-policy/unsafe-hashes",
+    "content-security-policy/resource-hints",
+    "content-security-policy/svg",
 ];
 
 /// Mixed Content goal（security-hardening M1 / DC-1；gap-batch1 M2 扩面 DC-3）
@@ -4190,10 +4209,15 @@ pub const SECURE_CONTEXTS_SUBDIRS: &[&str] = &["secure-contexts"];
 /// Security 三 corpus 共用运行面筛减规则（fetch 脚本头注释同域，双保险）：
 /// - `*(-ref|-notref).html`（reftest 参照页，observers 先例）
 /// - `*-manual.html`（需真实用户交互，clipboard/fullscreen 先例）
+/// - `worker-*` / `sharedworker-*` / `worklet-*` 页名前缀（全 corpus）——worker
+///   页族形态（刀cspwkr：从 /gen/ 生成簇扩到非 gen 目录）
 /// - source 含 `<iframe`——iframe 依赖面（按内容而非名字判定，observers 先例；
 ///   frame-ancestors / form-action 深依赖 iframe 语义，runner 无 iframe 文档管道）
 /// - source 含 `new Worker(` / `SharedWorker(` / `navigator.serviceWorker`——worker
 ///   执行面（inside-worker / secure-contexts worker 族，runner 无 worker 文档管道）
+/// - source 含 helper 驱动 worker 断言 / audioWorklet 模块加载 / SW 注册 helper
+///   标记——非 worker 命名的 worker/Worklet/SW 执行面（刀cspwkr，页源无 Worker
+///   构造字面可匹配）
 fn security_case_skipped(relative: &str, source: &str) -> bool {
     let name = relative.rsplit('/').next().unwrap_or(relative);
     if name.ends_with("-ref.html")
@@ -4202,16 +4226,18 @@ fn security_case_skipped(relative: &str, source: &str) -> bool {
         // secure-contexts 的 iframe 内嵌 helper 页（仅作为上游 iframe 用例的载荷，
         // 独立执行必 Fail——resources/ 同类，observers 先例）
         || name.starts_with("postMessage-helper")
-        // wptfyi-network DC-2 分片一（记账完整性）：gen 生成页 worker 形态
+        // wptfyi-network DC-2 分片一（记账完整性）：worker 页族形态
         // （worker-*/sharedworker-*/worklet-* 变体名，helper 驱动、页源无字面
         // `new Worker(` 标记可匹配）在 runner 无 worker 管道下以「无违规 =
-        // allowed」平凡通过（T6 实证 30 子测试伪过，见 goal evidence 档
-        // T6 记账完整性注记）——按名排除，真实行为面 = script-tag 等纯 window
-        // 形态页。
-        || (relative.contains("/gen/")
-            && (name.starts_with("worker-")
-                || name.starts_with("sharedworker-")
-                || name.starts_with("worklet-")))
+        // allowed」平凡通过（T6 实证 gen 簇 30 子测试伪过）——按名排除，真实
+        // 行为面 = script-tag 等纯 window 形态页。刀cspwkr（wptfyi-network
+        // DC-2）：前缀排除从 /gen/ 生成簇扩到全 corpus——非 gen 目录同有
+        // helper 驱动页族（CSP script-src worker-{set-timeout,importscripts,
+        // data-set-timeout} 三页，runner 无 worker 管道结构败），mixed/
+        // secure-contexts 语料对非 gen 命名零命中零漂移。
+        || name.starts_with("worker-")
+        || name.starts_with("sharedworker-")
+        || name.starts_with("worklet-")
     {
         return true;
     }
@@ -4219,6 +4245,19 @@ fn security_case_skipped(relative: &str, source: &str) -> bool {
         || source.contains("new Worker(")
         || source.contains("SharedWorker(")
         || source.contains("navigator.serviceWorker")
+        // 刀cspwkr：非 worker 命名的 helper/Worklet/SW 驱动页（恰集 5 页：
+        // script-src script-src-strict_dynamic_worker / sandbox
+        // service-worker-sandbox / frame-ancestors frame-ancestors-from-
+        // serviceworker / script-src audioworklet 双页）——断言名取自
+        // content-security-policy/support/{testharness-helper,
+        // dedicated-worker-helper}.js，audioWorklet.addModule 为 worklet
+        // 模块加载、service_worker_unregister_and_register 为 SW 注册 helper，
+        // runner 无 worklet/SW 管道结构败或伪过；mixed/secure-contexts 语料
+        // 对四标记零命中零漂移。
+        || source.contains("assert_worker_is_loaded")
+        || source.contains("assert_shared_worker_is_loaded")
+        || source.contains("audioWorklet.addModule(")
+        || source.contains("service_worker_unregister_and_register")
 }
 
 /// Run the pinned upstream Content-Security-Policy window subset

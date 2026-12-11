@@ -13,9 +13,15 @@
 #   img-src/connect-src/frame-src/font-src/media-src/object-src/base-uri/form-action/
 #   frame-ancestors）+ 违规报告面（securitypolicyviolation）+ meta 解析面（meta）+
 #   generic 矩阵 + gen/top.meta 生成面 + blob/child-src。**第二批（R7 扩批）新增**：
-#   inheritance/navigation/sandbox/unsafe-eval/wasm-unsafe-eval。**仍不拉**：
-#   inside-worker/reporting*/embedded-enforcement/nonce-hiding/plugin-types/
-#   resource-hints/svg/webrtc/xslt（worker 执行面 / HTTP server 依赖 / 范围外指令）
+#   inheritance/navigation/sandbox/unsafe-eval/wasm-unsafe-eval。**第三批
+#   （wptfyi-network DC-2 刀 csp-workerex 2026-12-11）新增**：gen/top.http-rp
+#   （script-tag 窗形；worker-*/sharedworker-*/worklet-* 变体由 runner 侧
+#   security_case_skipped /gen/ 按名规则排除）+ parsing/script-src-attr-elem/
+#   style-src-attr-elem/unsafe-hashes/resource-hints/svg（窗口可执行面）。
+#   **仍不拉**（worker 形态排除预选）：
+#   inside-worker/worker-src（worker 执行面）、reporting*/report-hash（report
+#   管道服务端依赖）、nonce-hiding（iframe 面）、plugin-types（废弃指令）、
+#   embedded-enforcement（死规范）、webrtc/xslt（引擎缺席）
 #   ——后续按簇扩批，master.md 记账。
 # - mixed-content — 顶层可执行面（blob.https.sub.html / imageset.https.sub.html）+
 #   resources/。gen/ 为 window.js/iframe 包装形态（runner 无 wrapper，照 observers
@@ -73,6 +79,13 @@ git -C "${TMP}/wpt" sparse-checkout set --no-cone \
   "content-security-policy/unsafe-eval/**" \
   "content-security-policy/wasm-unsafe-eval/**" \
   "content-security-policy/gen/top.meta/**" \
+  "content-security-policy/gen/top.http-rp/**" \
+  "content-security-policy/parsing/**" \
+  "content-security-policy/script-src-attr-elem/**" \
+  "content-security-policy/style-src-attr-elem/**" \
+  "content-security-policy/unsafe-hashes/**" \
+  "content-security-policy/resource-hints/**" \
+  "content-security-policy/svg/**" \
   "content-security-policy/resources/**" \
   "content-security-policy/support/**" \
   "mixed-content/blob.https.sub.html" \
