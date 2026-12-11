@@ -5,8 +5,10 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（370）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（372）
 
+- 2026-12-11 [shim 字节偏移翻转 plain-mock append 臂——对账修复须用偏移鲁棒的章门](bugs/2026-12/2026-12-11-shim-line-offset-append-flip.md) — engine
+- 2026-12-11 [冻结 bin 漏补 hunk：include_str! 内嵌字节提取 diff 捕获法](bugs/2026-12/2026-12-11-frozen-bin-partial-hunk-drift-extraction.md) — zero-engine, wpt-runner
 - 2026-12-10 [状态机键改型必须同步对齐全部注册表键域——popover 槽键两族查表 miss](bugs/2026-12/2026-12-10-popover-slot-key-dispatch-rekey.md) — engine
 - 2026-12-10 [引擎桥测 per-step-pristine apply 模型必须步间重播种 shim 视图——k261 起 wire 章重算前提由渲染器 apply 通知承载](bugs/2026-12/2026-12-10-bridge-per-step-pristine-apply-needs-shim-viewsync.md) — engine
 - 2026-12-09 [语法通道页面级 drain 时序彩票——单跑对比无意义，N 连跑定性](bugs/2026-12/2026-12-09-syntax-page-drain-timing-lottery.md) — wpt-runner, engine/js-dom-shim

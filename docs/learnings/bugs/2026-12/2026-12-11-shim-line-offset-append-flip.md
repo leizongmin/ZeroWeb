@@ -1,7 +1,9 @@
-# shim 字节偏移翻转 plain-mock append 臂——对账修复须用偏移鲁棒的章门
+---
+date: 2026-12-11
+modules: engine
+---
 
-**date**: 2026-12-11
-**modules**: engine
+# shim 字节偏移翻转 plain-mock append 臂——对账修复须用偏移鲁棒的章门
 
 ## 问题描述
 
