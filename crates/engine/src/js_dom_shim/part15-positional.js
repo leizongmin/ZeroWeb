@@ -356,6 +356,72 @@
   // mock 族容器（模板 contents __zwTplContents 章 / ShadowRoot face）保持原 kid
   // 直插，其余容器（引擎代管 proxy、普通 mock 元素）一律重建——重建产物在 mock
   // 父下 splice 落位文本读面等价。
+  // 刀k347：命名空间保持递归结构克隆（src 子树 → dst 引擎形根）。bridge inert
+  // 产物子面（childNodes/nodeType/namespaceURI/attributes）与 part13 消毒 walk
+  // 同一消费面读取；子节点经 docK 原语重建（createTextNode/createComment/
+  // createElementNS——part01 _nsHandles ns 登记面）即引擎注册形，插入 wire 与
+  // createElement 产物同权。无解析面：无 sink 观察面、无树构建隐式重包裹
+  // （innerHTML 序列化→上下文重解析往返会为 td 重新隐式补 tr＝sanitizer
+  // replaceWithChildrenElements 移除复活，32 子测中毒；HTML-ns 根下重解析不进
+  // 外来内容模式＝SVG/MathML 命名空间丢失，~16 子测）。逐节点 namespaceURI
+  // 保真优先，缺 ns 时继承父上下文（foreign 子树 mock 缺属性容差）。深度/节点
+  // 双预算防病态嵌套二次放大（_collectScripts nodeBudget 同章）。
+  var _p15CloneSubtree = function (src, dstRoot, docK) {
+    var NS_HTML = 'http://www.w3.org/1999/xhtml';
+    var budget = 4096;
+    var rec = function (node, dstParent, nsCtx, depth) {
+      if (budget-- <= 0 || depth > 256) return;
+      var kids = null;
+      try { kids = node.childNodes; } catch (_eCk) { kids = null; }
+      if (!kids) return;
+      for (var i = 0; i < kids.length; i++) {
+        var c = kids[i];
+        if (!c) continue;
+        var nt = 0;
+        try { nt = c.nodeType; } catch (_eCn) { nt = 0; }
+        var out = null;
+        if (nt === 3 || nt === 4) {
+          var tx = '';
+          try { tx = (c.nodeValue != null ? c.nodeValue : (c.data != null ? c.data : '')) || ''; } catch (_eCt) { tx = ''; }
+          try { out = docK.createTextNode(tx); } catch (_eCt2) { out = null; }
+        } else if (nt === 8) {
+          var cm = '';
+          try { cm = (c.nodeValue != null ? c.nodeValue : (c.data != null ? c.data : '')) || ''; } catch (_eCm) { cm = ''; }
+          try { out = docK.createComment(cm); } catch (_eCm2) { out = null; }
+        } else if (nt === 1) {
+          var tg = '';
+          try { tg = String(c.localName || c.tagName || ''); } catch (_eCg) { tg = ''; }
+          if (!tg) continue;
+          var cns = null;
+          try { cns = (c.namespaceURI == null) ? null : String(c.namespaceURI); } catch (_eCns) { cns = null; }
+          var useNs = (cns && cns !== NS_HTML) ? cns : ((nsCtx && nsCtx !== NS_HTML) ? nsCtx : null);
+          if (useNs) {
+            try { out = docK.createElementNS(useNs, tg); } catch (_eCe1) { out = null; }
+          }
+          if (!out) {
+            try { out = docK.createElement(tg); } catch (_eCe2) { continue; }
+          }
+          try {
+            var at = c.attributes;
+            if (at) {
+              for (var ai = 0; ai < at.length; ai++) {
+                var a = at[ai];
+                if (a && a.name) {
+                  try { out.setAttribute(a.name, a.value == null ? '' : String(a.value)); } catch (_eCa) {}
+                }
+              }
+            }
+          } catch (_eCas) {}
+          rec(c, out, useNs, depth + 1);
+        }
+        if (out) {
+          try { dstParent.appendChild(out); } catch (_eCp) {}
+        }
+      }
+    };
+    rec(src, dstRoot, null, 0);
+  };
+
   var _p15Materialize = function (kid, container, safe) {
     var isTextComment = false;
     try { isTextComment = kid != null && (kid.nodeType === 3 || kid.nodeType === 8); } catch (_eMc) { isTextComment = false; }
@@ -390,6 +456,12 @@
               || (ihPreK != null && ihPreK.indexOf('shadowrootmode') >= 0)) {
             return kid;
           }
+          // 豁免③（刀k347）：template kid 保 raw 直插——克隆臂经 childNodes 不经
+          // contents 视图（模板内容驻 __zwTplContents 不入 childNodes），innerHTML
+          // 重灌臂已废；raw 形等价 pre-k342 插入语义（A 臂模板语料全绿面）。
+          if (tagK === 'template') {
+            return kid;
+          }
           var docK = null;
           try { docK = container.ownerDocument || null; } catch (_eMdK) { docK = null; }
           if (!docK && typeof globalThis.document !== 'undefined') docK = globalThis.document;
@@ -407,24 +479,12 @@
               }
             } catch (_eAtK) {}
             try {
-              if (ihPreK) {
-                // 刀k342 r4+r6（pos3/pos4 判读定谳）：重灌静默化双臂——TT
-                // enforcement 面 innerHTML 写链有两段观察面：①sink 转换
-                //（default policy createHTML，sink 名 "Element innerHTML"——
-                // trusted-types 页 sinks 数组多余项案、parser-options 页
-                // createHTMLCalled 误置位案、safe 臂 forbidden 改写案）→
-                // __zwTtBypassNextSink 压（part14 内部写先例）；②刀⑩ 链
-                //（__zwSanProcessParserOptions 单参 createParserOptions 回调——
-                // parser-options 页 recorded_type === undefined 109F 案）→
-                // __zwSanPoChainBypass 压（part13 链头 guard）。物化重建是管线
-                // 内部步骤非观察面 sink，两段均须静默；bracket 同步恢复。
-                if (typeof globalThis.__zwTtBypassNextSink === 'function') globalThis.__zwTtBypassNextSink();
-                var _r6Po = false;
-                try { _r6Po = globalThis.__zwSanPoChainBypass === true; } catch (_eR6a) {}
-                try { globalThis.__zwSanPoChainBypass = true; } catch (_eR6b) {}
-                try { freshK.innerHTML = ihPreK; }
-                finally { try { globalThis.__zwSanPoChainBypass = _r6Po; } catch (_eR6c) {} }
-              }
+              // 刀k347：重灌臂废——innerHTML 序列化→上下文重解析往返不保消毒
+              // 恒等（机制定谳见 _p15CloneSubtree 章注释），改命名空间保持递归
+              // 结构克隆；克隆无解析面，r4+r6 双静默臂（__zwTtBypassNextSink 压
+              // ＋__zwSanPoChainBypass bracket）随重灌臂移除（其存在理由＝重解析
+              // sink 观察面，克隆无 sink）。ihPreK 仍供 r5② 豁免探测（上方）。
+              _p15CloneSubtree(kid, freshK, docK);
             } catch (_eIhK) {}
             return freshK;
           }
