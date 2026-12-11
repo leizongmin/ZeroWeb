@@ -8006,24 +8006,46 @@
       };
       _p110.then(function (_r) {
         if (!_r.ok && _r.status) throw new Error('HTTP ' + _r.status);
-        // k270：MIME 类型门——spec fetch a classic script：提取的 MIME type 非
-        // JavaScript MIME type → return failure（元素 error 事件，catch 臂既有
-        // 语义）。whitespace/空 src 解析到页面 URL（text/html）由此臂拒——旧形
-        // 页面体 eval 抛 SyntaxError 走 rejection→catch 意外派 error（k270 S2
-        // catch 接住报告后此意外通道失效，promise-resolution-order 钉 error 序）。
-        // 缺 Content-Type（扩展名无映射/内部投递面）放行防误拒；essence = ';'
-        // 前缀剥离。
+        // k270→刀nosniff-corp：MIME 门改 nosniff 断言面——X-Content-Type-Options:
+        // nosniff 断言时提取的 MIME type 必须 JavaScript MIME type（含 CT 缺失
+        // 拦截），未断言面 spec 无 MIME 检查步（parsing-nosniff nosniff=false
+        // 规则臂 CT x/x 期望 load 的实证面）。k270 旧无条件门保留一个 carve-out：
+        // script src 解析为文档 URL 自身（空/空白 src 面，text/html 文档体 eval
+        // SyntaxError → rejection→catch 意外派 error 通道破坏 promise-resolution-
+        // order 钉序——k270 实证），该面保留拒绝；真实端点非 JS MIME 面放行。
+        // 缺 Content-Type 且未断言 nosniff（扩展名无映射/内部投递面）放行防误拒；
+        // essence = ';' 前缀剥离。
+        // https://fetch.spec.whatwg.org/#determine-nosniff
         // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-script
         var _zwMimeOk = true;
         try {
           var _ct96 = (_r.headers && typeof _r.headers.get === 'function')
             ? (_r.headers.get('content-type') || '') : '';
-          if (_ct96) {
-            var _ess96 = String(_ct96).split(';')[0].trim().toLowerCase();
+          var _xn96 = (_r.headers && typeof _r.headers.get === 'function')
+            ? (_r.headers.get('x-content-type-options') || '') : '';
+          if (_zwXctoNosniff(_xn96)) {
+            var _ess96 = _ct96 ? String(_ct96).split(';')[0].trim().toLowerCase() : '';
             _zwMimeOk = /^text\/javascript\d*(\.\d+)?$/.test(_ess96)
               || /^application\/(javascript|ecmascript|x-ecmascript)$/.test(_ess96)
               || /^text\/(ecmascript|ecmascript-6|jscript|x-ecmascript)$/.test(_ess96)
               || _ess96 === 'module';
+          } else if (_ct96) {
+            var _essOk96 = (function () {
+              var _ess96b = String(_ct96).split(';')[0].trim().toLowerCase();
+              return /^text\/javascript\d*(\.\d+)?$/.test(_ess96b)
+                || /^application\/(javascript|ecmascript|x-ecmascript)$/.test(_ess96b)
+                || /^text\/(ecmascript|ecmascript-6|jscript|x-ecmascript)$/.test(_ess96b)
+                || _ess96b === 'module';
+            })();
+            if (!_essOk96) {
+              var _doc96 = '';
+              try { _doc96 = String((globalThis.location && globalThis.location.href) || ''); } catch (_eD96) {}
+              var _srcAbs96 = url;
+              try { _srcAbs96 = new URL(String(url), _doc96 || 'about:blank').href; } catch (_eU96) {}
+              // 拒绝面仅文档 URL 自身（空/空白 src 面——k270 注记）；其余非 JS
+              // MIME 真实端点面 spec 无 MIME 检查步 → 放行。
+              _zwMimeOk = !(_doc96 && _srcAbs96 === _doc96);
+            }
           }
         } catch (_eM96) {}
         if (!_zwMimeOk) throw new Error('script MIME type not a JavaScript MIME type');
@@ -8203,12 +8225,30 @@
   //   宽容放行（legacy quirks 色面——limited-quirks 经 compatMode 真值化仍 CSS1Compat）。
   // 同步全判定，返 'load' | 'error'（fetch then 链内直调，无 async 包装）。
   // https://drafts.csswg.org/css-syntax-3/#the-stylesheet-content-type-error
+  // 刀nosniff-corp：X-Content-Type-Options: nosniff 断言判定（script MIME 门与
+  // stylesheet 判定共用）——fetch spec determine nosniff：get-decode-split 取
+  // 逗号首值，剥首尾 HTTP whitespace（0x09/0x0A/0x0D/0x20——\v/\f 不属 HTTP
+  // whitespace，`nosniff\u000B` 面不置位）后 ASCII 大小写不敏感比较。Headers.get
+  // 重复合并 ", " join 即 wire 多行头首值语义（parsing-nosniff 15 规则表案面）。
+  // https://fetch.spec.whatwg.org/#determine-nosniff
+  function _zwXctoNosniff(_xn) {
+    var _xv = String(_xn == null ? '' : _xn).split(',')[0] || '';
+    var _xs = 0, _xe = _xv.length;
+    while (_xs < _xe && (_xv.charCodeAt(_xs) === 9 || _xv.charCodeAt(_xs) === 10 ||
+        _xv.charCodeAt(_xs) === 13 || _xv.charCodeAt(_xs) === 32)) _xs++;
+    while (_xe > _xs && (_xv.charCodeAt(_xe - 1) === 9 || _xv.charCodeAt(_xe - 1) === 10 ||
+        _xv.charCodeAt(_xe - 1) === 13 || _xv.charCodeAt(_xe - 1) === 32)) _xe--;
+    return _xv.slice(_xs, _xe).toLowerCase() === 'nosniff';
+  }
   function _zwStylesheetJudge(_ssR, _ssUrl) {
     var _ssCt = '';
     var _ssSn = '';
     try { _ssCt = String(_ssR.headers.get('content-type') || ''); } catch (_eCt) {}
-    try { _ssSn = String(_ssR.headers.get('x-content-type-options') || '').trim().toLowerCase(); } catch (_eSn) {}
-    var _ssNosniff = _ssSn.split(/\s+/).indexOf('nosniff') >= 0;
+    try { _ssSn = String(_ssR.headers.get('x-content-type-options') || ''); } catch (_eSn) {}
+    // 刀nosniff-corp：nosniff 判定改 determine nosniff 语义（逗号首值 + HTTP
+    // whitespace 剥边后 ci 比较——旧 split(/\s+/) 误读 "nosniff, x"/"x nosniff"
+    // 两形，见上方助手注记）。
+    var _ssNosniff = _zwXctoNosniff(_ssSn);
     var _ssEssence = _ssCt.split(';')[0].trim().toLowerCase();
     if (_ssNosniff && _ssEssence !== 'text/css') return 'error';
     if (!_ssEssence || _ssEssence.indexOf('/') < 0) return 'load';

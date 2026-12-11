@@ -5176,6 +5176,16 @@ pub const NET_API_CORPUS_SUBDIRS: &[&str] = &[
     // 编排）走 net_api_case_skipped metadata 块，逐域记账。
     "fetch/metadata",
     "fetch/metadata/generated",
+    // wptfyi-network DC-2 fetch/api 余量分片次刀（刀nosniff-corp）：X-Content-Type-
+    // Options: nosniff MIME 门（元素车道 script/style/img）+ Cross-Origin-Resource-
+    // Policy 头 no-cors 门（fetch()/元素 no-cors）两响应侧消费族。端点族由 py 路由
+    // 注册表承接（fetch_security.rs——nosniff .py 原始头注入/css.py 304 重验形/
+    // 两 image.py 字节体双通道 + corp 五端点）；worker/importScripts 页走
+    // `new Worker(` 通用源筛排除，probe 后定 carve-out。.https 页锚 :8444（corp
+    // .https 谓词），余页 :8000 http 锚——same-site 不对称子句页锚翻转面见
+    // evidence/2026-12-12-knife-nosniff-corp.md。
+    "fetch/nosniff",
+    "fetch/cross-origin-resource-policy",
     "fetch/data-urls",
     "fetch/content-type",
     "fetch/content-length",
@@ -5241,6 +5251,19 @@ fn net_api_case_uses_http_page(case_name: &str) -> bool {
         // 地跨源（baseline「Failed to fetch」根因）。非 trustworthy 断言臂（gen
         // http 页族）维持 http 锚不动。metadata_case_uses_ported_origin 同款。
         && !(case_name.starts_with("fetch/metadata/") && case_name.contains(".https."))
+        // 刀nosniff-corp：CORP 语料 `.https.` 页同 carve-out——fetch.https.any.js /
+        // scheme-restriction.https.window.js 页锚 https :8444（HTTPS_ORIGIN 同口）；
+        // http 锚下 HTTPS 端点目的地跨 scheme 撕裂（metadata .https. 同款）。
+        && !(case_name.starts_with("fetch/cross-origin-resource-policy/")
+            && case_name.contains(".https."))
+}
+
+/// 刀nosniff-corp：CORP 语料 `.https.` 案页锚端口化 wpt.test:8444——页 origin 与
+/// get_host_info HTTPS_ORIGIN（{{ports[https][0]}} 替换值）同口；:8000 http 锚下
+/// same-site 不对称子句翻转面（页 scheme 参与「request origin scheme https」判定）
+/// 与 localBaseURL 同源撕裂面同 metadata_case_uses_ported_origin 先例。
+fn corp_case_uses_https_ported_origin(case_name: &str) -> bool {
+    case_name.starts_with("fetch/cross-origin-resource-policy/") && case_name.contains(".https.")
 }
 
 /// wptfyi-network DC-2 刀fetch-metadata：metadata `.https.` 案页锚端口化
@@ -6795,6 +6818,12 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         // wpt.test:8444（谓词注释见 metadata_case_uses_ported_origin——页 origin
         // 与 helper.sub.js httpsOrigin 臂 {{ports[https][0]}} 替换值同口）。
         "wpt.test:8444"
+    } else if corp_case_uses_https_ported_origin(case_name) {
+        // 刀nosniff-corp：CORP `.https.` 案锚 wpt.test:8444——页 origin 与
+        // get_host_info HTTPS_ORIGIN 同口（谓词注释见
+        // corp_case_uses_https_ported_origin）。余页（fetch.any.js/syntax.any.js/
+        // scheme-restriction.any.js/元素两页）落下方 net-api 分支 http :8000 锚。
+        "wpt.test:8444"
     } else if security_gen_case_uses_ported_origin(case_name) {
         if security_gen_case_uses_http_page(case_name) {
             "wpt.test:8000"
@@ -6968,6 +6997,13 @@ fn wpt_data_image_fetcher(
             && let Some(Ok(bytes)) =
                 crate::testharness_py_routes::secfeat_image_arm(stash, page_url, doc_referrer_policy.as_deref(), url)
         {
+            return Some(bytes);
+        }
+        // 刀nosniff-corp：nosniff/corp image.py 解码面真字节臂（image.html
+        // img.width==96 断言须 96×96 真图；corp image.py green.png——事件判据走
+        // 漏斗通道，本臂仅像素面，跨源 URL 由漏斗门拦截面覆盖）。语义注记见
+        // fetch_security.rs fetchsec_image_arm。
+        if let Some(bytes) = crate::testharness_py_routes::fetchsec_image_arm(&root, url) {
             return Some(bytes);
         }
         // 仅 wpt.test 域名（测试资源）；其他 URL 回退网络。M5-S5：页锚 scheme 双态
@@ -7896,6 +7932,19 @@ fn py_script_fetch_routes() -> &'static [PyScriptRoute] {
             matches: ScriptFetchMatch::Exact("html/semantics/scripting-1/the-script-element/serve-custom-response.py"),
             handle: route_script_serve_custom_response,
         },
+        // 刀nosniff-corp：nosniff worker 页 script 分表双臂（worker.html Worker
+        // 构造器 + importscripts.js importScripts 走 `__zw_fetch_script`）——
+        // `?type=` 派生 scripty 判定（runner 侧 Err = NetworkError 契约），
+        // 置 intent/通配谓词臂之前（Exact 全等无遮蔽风险，臂序随表头惯例）。
+        // 语义注记见 fetch_security.rs 模块头。
+        PyScriptRoute {
+            matches: ScriptFetchMatch::Exact("fetch/nosniff/resources/js.py"),
+            handle: route_fetchsec_script_js,
+        },
+        PyScriptRoute {
+            matches: ScriptFetchMatch::Exact("fetch/nosniff/resources/worker.py"),
+            handle: route_fetchsec_script_worker,
+        },
         // k275：text-module/repeated-imports 双端点臂——上游 wptserve handler
         // 不在语料（59 goal 脚本挂账面），按 per-key 请求计数状态机仿真：首请求
         // 回一种体、后续回另一种（上游 stash.take/put 语义）。置于 data_module_intent
@@ -8016,6 +8065,53 @@ fn route_script_not_found_2(
 }
 
 /// route_script_module_fetch_tester 臂——注册表切片六 6b 迁入，体逐字节保持（dedent + ctx/env 重绑定）。
+/// 刀nosniff-corp：script 分表 js.py 臂（importscripts.js importScripts 通道）
+/// ——`?type=` 派生 scripty 判定（mime_is_scripty 四 essence 集）：scripty 交付
+/// 真体（outcome 缺省 f 的 FAIL log 体由 importscripts.js 顶定义 log/p
+/// postMessage 函数承接）；非 scripty/缺参 → Err（`__zw_fetch_script`
+/// NetworkError 契约——importScripts 捕获后按 e.name 分派 PASS 面）。端点语义
+/// 与上游对照见 testharness_py_routes/fetch_security.rs 模块头。
+fn route_fetchsec_script_js(
+    _ctx: &ScriptRouteCtx,
+    _env: &ScriptFetchEnv,
+    _page_url: &str,
+    src: &str,
+    clean: &str,
+) -> Result<String, String> {
+    let query = src.split('?').nth(1).unwrap_or("");
+    let type_param = wpt_query_value(query, "type");
+    let scripty = type_param.as_deref().map(mime_is_scripty).unwrap_or(false);
+    if !scripty {
+        return Err(format!("non-scripty MIME for script: {clean}"));
+    }
+    let outcome = wpt_query_value(query, "outcome").unwrap_or_else(|| "f".to_string());
+    Ok(crate::testharness_py_routes::fetchsec_js_body(
+        type_param.as_deref(),
+        &outcome,
+    ))
+}
+
+/// 刀nosniff-corp：script 分表 worker.py 臂（worker.html Worker 构造器通道）——
+/// 同 js.py scripty 判定；scripty 交付 postMessage('hi') 体（passes 臂
+/// onmessage data 断言；fails 臂缺参/非 JS MIME → Err → worker error 事件）。
+fn route_fetchsec_script_worker(
+    _ctx: &ScriptRouteCtx,
+    _env: &ScriptFetchEnv,
+    _page_url: &str,
+    src: &str,
+    clean: &str,
+) -> Result<String, String> {
+    let query = src.split('?').nth(1).unwrap_or("");
+    let scripty = wpt_query_value(query, "type")
+        .as_deref()
+        .map(mime_is_scripty)
+        .unwrap_or(false);
+    if !scripty {
+        return Err(format!("non-scripty MIME for script: {clean}"));
+    }
+    Ok("// nothing to see here\nthis.postMessage('hi')".to_string())
+}
+
 fn route_script_module_fetch_tester(
     _ctx: &ScriptRouteCtx,
     _env: &ScriptFetchEnv,

@@ -30,6 +30,7 @@ pub(crate) use http_cache::HttpCachePyStash;
 mod cookies_net;
 mod es;
 mod fetch;
+mod fetch_security;
 mod http_cache;
 mod metadata_net;
 mod misc;
@@ -40,6 +41,7 @@ mod xhr_endpoints;
 use cookies_net::*;
 use es::*;
 use fetch::*;
+use fetch_security::*;
 use http_cache::*;
 use metadata_net::*;
 use misc::*;
@@ -47,6 +49,9 @@ use security_features::*;
 use site::*;
 use xhr::*;
 use xhr_endpoints::*;
+// 刀nosniff-corp：script 分表 js.py/worker.py 臂共用的 body 派生与图片解码
+// 通道臂回供（testharness.rs script 臂区 / wpt_data_image_fetcher 消费）。
+pub(crate) use fetch_security::{fetchsec_image_arm, fetchsec_js_body};
 // wptfyi-network DC-2 分片一：gen 端点族 stash 类型与 script fetcher 臂回供
 //（testharness.rs PyEndpointCtx/ScriptRouteCtx 构建点与字段共用）；刀mixed-3
 // 回供进程级单例与 ws fixture `/stash_responder` 臂（testharness.rs 案 runner
@@ -222,6 +227,44 @@ fn py_routes() -> &'static [PyRoute] {
         PyRoute {
             matches: PyRouteMatch::Exact("fetch/metadata/resources/echo-as-json.py"),
             handle: route_metadata_echo_as_json_py,
+        },
+        // 刀nosniff-corp（wptfyi-network DC-2 fetch/api 余量分片次刀）——fetch/
+        // nosniff + fetch/cross-origin-resource-policy 端点族（门消费臂在 engine
+        // shim；worker/importScripts 页走 script 分表臂，不在本表）。nosniff.py
+        // 原始头注入（status 220 + `?nosniff=` \r\n 多行头）须在静态回退臂前——
+        // .py 静态读会泄漏 Python 源。语义注记与上游对照见 fetch_security.rs
+        // 模块头。
+        PyRoute {
+            matches: PyRouteMatch::Exact("fetch/nosniff/resources/nosniff.py"),
+            handle: route_fetchsec_nosniff_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("fetch/nosniff/resources/js.py"),
+            handle: route_fetchsec_js_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("fetch/nosniff/resources/css.py"),
+            handle: route_fetchsec_css_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("fetch/nosniff/resources/image.py"),
+            handle: route_fetchsec_nosniff_image_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("fetch/cross-origin-resource-policy/resources/hello.py"),
+            handle: route_fetchsec_corp_hello_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("fetch/cross-origin-resource-policy/resources/script.py"),
+            handle: route_fetchsec_corp_script_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("fetch/cross-origin-resource-policy/resources/image.py"),
+            handle: route_fetchsec_corp_image_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("fetch/cross-origin-resource-policy/resources/redirect.py"),
+            handle: route_fetchsec_corp_redirect_py,
         },
         PyRoute {
             matches: PyRouteMatch::Exact("FileAPI/file/resources/echo-content-escaped.py"),

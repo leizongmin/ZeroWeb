@@ -9291,6 +9291,35 @@
   // 影响（期望 error 案语义不变）。FIXME(compat)：crossorigin 属性形态的
   // stylesheet 仍应走 CORS check（语料无该形态，未分型）。
   var _zwStylesheetChannelDepth = 0;
+  // 刀nosniff-corp：Cross-Origin-Resource-Policy 判定（fetch spec cross-origin
+  // resource policy check 的消费面，settleFetch 每跳响应调用）。policy 整值
+  // 大小写敏感比较（HTTP wire 已剥 OWS；合法 token 集合 {same-origin,
+  // same-site, cross-origin}，其余值 invalid → 放行——syntax 语料 7 值全
+  // invalid 面）；same-origin/same-site 与响应 URL（每跳）origin 比较。
+  // same-site 站等近似 host 全等（语料面：alt./www1. 子域承载 notsamesite/
+  // remote 源恒 blocked 臂，允许臂全同 host——wpt.test vs www1.wpt.test 真值
+  // same-site 语义不入近似，伤面仅 scheme-restriction.https mixed-img 结构性
+  // F）；same-site 不对称子句：响应 scheme https 且请求 origin scheme 非
+  // https → blocked（scheme-restriction 两语料面：http 页取 https same-site
+  // blocked、https 页取 http same-site 放行）。解析失败侧放行（network error
+  // 假阳性面收敛）。
+  // https://fetch.spec.whatwg.org/#cross-origin-resource-policy-check
+  function _zwCorpBlocked(_crResp, _crUrl) {
+    var _crPolicy = null;
+    try { _crPolicy = _crResp.headers.get('cross-origin-resource-policy'); } catch (_eCr) {}
+    if (_crPolicy !== 'same-origin' && _crPolicy !== 'same-site') return false;
+    var _crPage = null;
+    var _crRes = null;
+    try { _crPage = new URL(_zwCurrentHref()); } catch (_eCrP) {}
+    try { _crRes = new URL(String(_crUrl), _crPage ? _crPage.href : undefined); } catch (_eCrR) {}
+    if (!_crPage || !_crRes) return false;
+    if (_crPolicy === 'same-origin') {
+      return (_crPage.protocol + '//' + _crPage.host) !== (_crRes.protocol + '//' + _crRes.host);
+    }
+    if (_crPage.hostname !== _crRes.hostname) return true;
+    if (_crRes.protocol === 'https:' && _crPage.protocol !== 'https:') return true;
+    return false;
+  }
   // 刀fetch-metadata（wptfyi-network DC-2 fetch/api 余量分片）：stylesheet
   // 车道 crossorigin 臂计数——link CORS settings attribute 非空（anonymous/
   // use-credentials）→ 请求 mode cors（HTML link processing model potential
@@ -10327,6 +10356,11 @@
       // k270：classic script 内部取回通道快照（s153/s247 同型——part03 _zwArm96
       // fetch(url) 同步段置位，no-cors script 取回语义豁免，见上方旗标声明注记）。
       var _zwScriptChannel = _zwClassicScriptChannelDepth > 0;
+      // 刀nosniff-corp：script CORS 窗快照（s383 depth 同型一次性捕获）——classic
+      // script CORS settings attribute 在场时取回走 cors 语义，CORP 门按 fetch
+      // spec 只作用 no-cors 请求，script 车道入门条件以本快照取反排除 cors 窗。
+      // https://fetch.spec.whatwg.org/#cross-origin-resource-policy-check
+      var _zwScriptCorsSnap = _zwClassicScriptCorsDepth > 0;
       // net-api 二期 M2-S10 记账 2 清偿：XHR 异步 fetchFn dict init 的 setRequestHeader
       // 首见原始大小写经内部 `__zwHeaderCase` 旁路（与 `__zwInternalHeadersWire` 同型
       // 内部通道；同步路径 caseMap 参数语义对齐）。
@@ -11026,6 +11060,23 @@
             return;
           }
           var response = _makeResponseFromWire(raw);
+          // 刀nosniff-corp：Cross-Origin-Resource-Policy 门（fetch spec cross-origin
+          // resource policy check）——每跳响应入门（重定向中间跳亦检，corp 语料
+          // 「redirect 响应带头」臂逐跳语义；判定与 blocked 语义见 _zwCorpBlocked
+          // 注记）。活跃面：显式 mode 'no-cors' ∪ img 车道快照（img 无 crossorigin
+          // 属性 no-cors 运行核；crossorigin 形不入深度 → 不入门）∪ script 车道
+          // 非 cors 窗（classic script 无 CORS settings attribute no-cors 语义，
+          // s383 快照排除 cors 窗）。导航响应不入本面（本函数仅子资源取回）。
+          // blocked → network error（TypeError reject，错误样板同上方臂）。
+          // https://fetch.spec.whatwg.org/#cross-origin-resource-policy-check
+          if ((mode === 'no-cors' || _zwImgChannel ||
+              (_zwScriptChannel && !_zwScriptCorsSnap)) &&
+              _zwCorpBlocked(response, hopUrl || url)) {
+            settled = true;
+            delete globalThis.__zw_pending[currentId || id];
+            reject(new TypeError('Failed to fetch'));
+            return;
+          }
           var loc = null;
           if (_zwFetchRedirectStatus(response.status) && redirect !== 'manual' &&
               response.headers && typeof response.headers.get === 'function') {
