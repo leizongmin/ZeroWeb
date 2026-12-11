@@ -128,6 +128,27 @@
       }
       return _zwResolveFetchUrl(url);
     }
+    // 刀xhre-ct：作者 Content-Type charset 调整（xhr.spec send() string/Document 臂
+    // 精确三分语义）——①CT 不可 MIME 解析 → 原样不动（「invalid MIME type is not
+    // changed」面）；②charset 参数值 ci 匹配 utf-8 → 原样不动（引号包裹/尾空格/
+    // 小写 utf-8/带后续参数五腿 verbatim 面）；③charset 非 utf-8 → MIME 序列化
+    // 替换该参数值为 UTF-8（其余参数保序保留）。复用 part01 _zwParseMimeType /
+    // _zwSerializeMimeType（跨 part 共享作用域，同 _headersToWire）。
+    //   https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
+    function _zwXhrAdjustCharsetUtf8(ctValue) {
+      if (typeof _zwParseMimeType !== 'function' || typeof _zwSerializeMimeType !== 'function') return;
+      var mt = _zwParseMimeType(ctValue);
+      if (!mt) return;
+      for (var i = 0; i < mt.params.length; i++) {
+        if (mt.params[i][0] === 'charset') {
+          if (String(mt.params[i][1]).toLowerCase() !== 'utf-8') {
+            mt.params[i][1] = 'UTF-8';
+            self._zwXhrHeaders['content-type'] = _zwSerializeMimeType(mt);
+          }
+          return;
+        }
+      }
+    }
     self.open = function(method, url, _async, username, password) {
       self._zwXhrMethod = String(method || 'GET').toUpperCase();
       self._zwXhrUrl = resolveXhrUrl(url);
@@ -860,13 +881,48 @@
       // xhr.spec send()：GET/HEAD → data 置 null（无体、无派生 CT——send-usp GET/HEAD
       // 「sends neither a body nor a Content-Type」面）；USP 体 + 作者 CT 带 charset →
       // charset 替换为 UTF-8（「replaces the charset parameter」面）。同步/异步两路共用
-      //（置于 sync 分派之前）。
+      //（置于 sync 分派之前）。刀xhre-ct：同步臂体管线补齐——Document 体序列化＋
+      // 派生/替换（仅同步臂门控——异步臂由 fetch body 提取原生处理序列化与派生，
+      // 此处重复会双派生且改变异步 body 形态）；string 作者 CT 带 charset 替换 UTF-8
+      //（xhr.spec send string 臂，同步/异步两路同规）。派生 CT 不写 _zwXhrHeaders
+      //（小写名上线破坏 filter_name 回显大小写面）——sync 臂经 _zwAddHeader 保头名形。
+      //   https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
+      //   https://fetch.spec.whatwg.org/#bodyinit-extract
+      var _zwXhrDocDerivedCt = '';
       if (self._zwXhrMethod === 'GET' || self._zwXhrMethod === 'HEAD') {
         body = null;
       } else if (typeof URLSearchParams === 'function' && body instanceof URLSearchParams) {
         var uspCt = self._zwXhrHeaders['content-type'];
         if (uspCt && /;[ \t]*charset=/i.test(uspCt)) {
           self._zwXhrHeaders['content-type'] = uspCt.replace(/;[ \t]*charset=[^;]*/i, ';charset=UTF-8');
+        }
+      } else if (self._zwXhrAsync === false && typeof Document === 'function' &&
+          body instanceof Document) {
+        // xhr.spec send() Document 臂（同步）：序列化入体（HTML 用 outerHTML，其余
+        // XMLSerializer）；作者 CT 带 charset → 替换 UTF-8；无作者 CT → 派生标志
+        //（HTML → text/html;charset=UTF-8，其余 → application/xml;charset=UTF-8），
+        // sync 臂统一经 _zwAddHeader 上线。
+        var _zwDocIsHtml = body.documentElement &&
+          String(body.documentElement.localName).toLowerCase() === 'html';
+        try {
+          body = _zwDocIsHtml ? body.documentElement.outerHTML
+            : new XMLSerializer().serializeToString(body);
+        } catch (_eXhrDocSer) {
+          body = String(body);
+        }
+        var docCt = self._zwXhrHeaders['content-type'];
+        if (docCt) {
+          _zwXhrAdjustCharsetUtf8(docCt);
+        } else {
+          _zwXhrDocDerivedCt = _zwDocIsHtml
+            ? 'text/html;charset=UTF-8' : 'application/xml;charset=UTF-8';
+        }
+      } else if (typeof body === 'string') {
+        // xhr.spec send() string 臂：作者 CT charset 调整（见 _zwXhrAdjustCharsetUtf8
+        // 三分语义——charset 非 utf-8 才序列化替换，其余原样）；无 CT 派生在 sync 臂。
+        var strCt = self._zwXhrHeaders['content-type'];
+        if (strCt) {
+          _zwXhrAdjustCharsetUtf8(strCt);
         }
       }
       if (self._zwXhrAsync === false && typeof globalThis.__zw_fetch === 'function') {
@@ -888,6 +944,19 @@
           }
         } else if (body != null) {
           syncBody = String(body);
+        }
+        // 刀xhre-ct：无作者 CT 派生臂（fetch body 提取同语义，同步臂对齐；经
+        // _zwAddHeader 保线上头名形——写入 _zwXhrHeaders 会以小写名上线破坏
+        // filter_name 回显大小写面）。Blob/FormData 派生为上方既有臂。
+        if (!_zwHasHeader(syncHeaders, 'content-type')) {
+          if (_zwXhrDocDerivedCt) {
+            syncHeaders = _zwAddHeader(syncHeaders, 'Content-Type', _zwXhrDocDerivedCt);
+          } else if (typeof body === 'string') {
+            syncHeaders = _zwAddHeader(syncHeaders, 'Content-Type', 'text/plain;charset=UTF-8');
+          } else if (typeof URLSearchParams === 'function' && body instanceof URLSearchParams) {
+            syncHeaders = _zwAddHeader(syncHeaders, 'Content-Type',
+              'application/x-www-form-urlencoded;charset=UTF-8');
+          }
         }
         if (syncBody && !_zwHasHeader(syncHeaders, 'content-length')) {
           var syncCl = 0;
