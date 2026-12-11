@@ -7434,6 +7434,17 @@
       });
       return hits;
     };
+    // 刀xhre-sprn：querySelector 轻量嫁接（xhr.spec document 响应读面消费
+    // responsedocument-decoding 页 querySelector("x").textContent）。单一 type
+    // selector 语义（compound/ descendant 组合器不支持——完整 selector 引擎在
+    // host DOM 面，_zwXmlNode 裸树不硬接）；大小写敏感同 XML。
+    //   https://dom.spec.whatwg.org/#dom-parentnode-queryselector
+    doc.querySelector = function (s) {
+      var want = String(s == null ? '' : s);
+      return _rxBaseWalk(doc, function (k) {
+        return k.nodeType === 1 && k.localName === want;
+      });
+    };
     return doc;
   };
   // 刀114'（wptfyi-dom，domparsing parsererror 簇 22F＋CDATA 代理 2F）：XML mime

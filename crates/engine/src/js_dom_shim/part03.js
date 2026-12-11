@@ -46,14 +46,16 @@
     // net-api M4-S16：withCredentials（xhr.spec——默认 false；setter 在非 UNSENT/OPENED
     // 态抛 InvalidStateError——「setting withCredentials when not in UNSENT, OPENED state」面）。
     // net-api M4-S20：timeout IDL（xhr.spec §the-timeout-attribute——默认 0；setter 于
-    // sync XHR（document 语境）→ InvalidStateError；async 任意态可设/可中途改）。
+    // sync XHR（document 语境）→ InvalidAccessError（刀xhre-sprn 错型订正，旧
+    // InvalidStateError 与 timeout-sync 页 assert_throws_dom 判据相悖）；async
+    // 任意态可设/可中途改）。
     var _zwTimeoutMs = 0;
     Object.defineProperty(self, 'timeout', {
       get: function () { return _zwTimeoutMs; },
       set: function (v) {
         if (self._zwXhrAsync === false) {
           throw new (globalThis.DOMException || Error)(
-            'The object does not support the operation.', 'InvalidStateError');
+            'The object does not support the operation.', 'InvalidAccessError');
         }
         var n = Number(v);
         _zwTimeoutMs = isNaN(n) || n < 0 ? 0 : n;
@@ -151,10 +153,18 @@
       return false;
     }
     function resolveXhrUrl(url) {
+      // 刀xhre-sprn：URL fetch 处理带 fragment 排除（xhr.spec #dom-xmlhttprequest-open
+      // 步骤 8 —— open-url-fragment 页「fragment is removed from URL before
+      // request」面：请求 URL 剥 #fragment（requri.py?help=#foobar → ?help=）。
+      // 已解析 href 内 query 部 # 已 %23 化，字符串剥尾段安全。
       if (self._zwXhrBaseUrl && typeof globalThis.URL === 'function') {
-        try { return new globalThis.URL(String(url), self._zwXhrBaseUrl).href; } catch (_eXhrUrl) {}
+        try {
+          var _frU = new globalThis.URL(String(url), self._zwXhrBaseUrl);
+          _frU.hash = '';
+          return _frU.href;
+        } catch (_eXhrUrl) {}
       }
-      return _zwResolveFetchUrl(url);
+      return String(_zwResolveFetchUrl(url)).replace(/#.*/, '');
     }
     // 刀xhre-ct：作者 Content-Type charset 调整（xhr.spec send() string/Document 臂
     // 精确三分语义）——①CT 不可 MIME 解析 → 原样不动（「invalid MIME type is not
@@ -209,11 +219,13 @@
       // net-api M3-S2：sync 标记（xhr.spec——_async === false 即同步 XHR；send 经 host
       // 同步契约直返（runner），DONE 同步到达）。
       self._zwXhrAsync = !(_async === false);
-      // net-api M4-S20：open() 于 sync XHR 且 timeout ≠ 0 → InvalidStateError（xhr.spec
-      // open 步骤——synconmain「calling open() after timeout is set must throw」面）。
+      // net-api M4-S20：open() 于 sync XHR 且 timeout ≠ 0 → InvalidAccessError
+      //（xhr.spec open 步骤——synconmain「calling open() after timeout is set
+      // must throw」面；刀xhre-sprn 错型订正 InvalidStateError → InvalidAccessError，
+      // timeout-sync 页第二腿 assert_throws_dom 判据）。
       if (!self._zwXhrAsync && _zwTimeoutMs > 0 && typeof window !== 'undefined') {
         throw new (globalThis.DOMException || Error)(
-          'The object does not support the operation.', 'InvalidStateError');
+          'The object does not support the operation.', 'InvalidAccessError');
       }
       // 刀xhre-open：sync XHR 且 responseType ≠ '' → InvalidAccessError（xhr.spec
       // open 步骤——responsetype-set-sync 面：UNSENT 态先设 responseType 再 sync
@@ -644,6 +656,11 @@
       }
       var text = _zwXhrDecode(bytes);
       self.responseText = text;
+      // 刀xhre-sprn：''/text 态 response 同步补写（xhr.spec #the-response-attribute
+      // getter——responseType '' or "text" 时返回 responseText 同值；旧实现只写
+      // responseText，response 槽留空——response-invalid-responsetype 页
+      // assert_equals(client.response, 'bottom\n') 面根因）。
+      self.response = text;
       var rt = self._zwXhrResponseType || '';
       if (rt === 'json') {
         // xhr.spec §the response attribute（JSON response steps）：json 解析基于
@@ -1444,6 +1461,10 @@
         self.statusText = '';
         self.responseText = '';
         self.response = '';
+        // 刀xhre-sprn：abort 终态清 responseXML（xhr.spec #the-abort()-method
+        // request error steps——abort-during-done 页三腿 assert responseXML null；
+        // 旧实现漏清 Document 槽——accessor set 槽置 null）。
+        self.responseXML = null;
         self.responseURL = '';
         self._zwXhrResponseHeaders = {};
         // upload 目标 abort/loadend（spec request error steps 步骤 6——upload complete
@@ -1467,6 +1488,9 @@
         self.statusText = '';
         self.responseText = '';
         self.response = '';
+        // 刀xhre-sprn：DONE 态 abort 同清 responseXML（同上 spec request error
+        // steps 面——abort-during-done (sync)/(sync aborted in readystatechange) 腿）。
+        self.responseXML = null;
         self.responseURL = '';
         self._zwXhrResponseHeaders = {};
         self.readyState = 0; // UNSENT 直赋——spec 不派发 readystatechange
