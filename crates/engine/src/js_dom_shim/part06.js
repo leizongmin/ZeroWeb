@@ -22705,6 +22705,22 @@
         _zwSettleResourceKey(key, sel, handle, tag, '', 'error', 0, 0, 4);
         return;
       }
+      // 刀mixed-2（wptfyi-network DC-2）：headless 媒体装载＝模拟态机（本 settle
+      // 点只登记选中 URL，不发真实请求）——mixed gen 语料经 check-scheme/purge
+      // 端点观察到达。补 fire-and-forget 取回：页 https/wss 时 audio/video 同属
+      // optionally-blockable autoupgrade 面——取回入媒体车道窗
+      //（_zwMediaMixedGateDepth），part01 混合门升级臂把 http 初始请求改写
+      // https（端口保留）、重定向跳同臂升级；https 原样。响应弃用、事件序列
+      // 不变（https 到达 purge 臂记 allowed、check-scheme 臂记 upgraded）。
+      // about:/data: 候选不入（非网络取回面）。
+      //   https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+      if (String(absUrl).indexOf('http://') === 0 || String(absUrl).indexOf('https://') === 0) {
+        var _mzPageMc = String(_zwCurrentHref() || '');
+        if (_mzPageMc.indexOf('https://') === 0 || _mzPageMc.indexOf('wss://') === 0) {
+          _zwMediaMixedGateDepth++;
+          try { fetch(String(absUrl)).catch(function (_mzMcE) {}); } catch (_mzMcE2) {} finally { _zwMediaMixedGateDepth--; }
+        }
+      }
       _zwSettleResourceKey(key, sel, handle, tag, absUrl, 'loaded', 0, 0);
       // M3 扩批 XL（2026-09-04）：data: 媒体候选两段 settle——spec 资源获取面 data: URL
       // fetch 恒成功（currentSrc 已置——location currentSrc 断言面零回归），但载荷非可播

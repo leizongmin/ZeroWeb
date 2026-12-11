@@ -9185,11 +9185,21 @@
   //（JS 可见 response.type 'opaque'）未建，img 通道响应不走该过滤。
   var _zwImgNoCorsChannelDepth = 0;
   // 刀mixed-1：img 元素混合门豁免计数（`__zwImgRunUpdate5277` 取回点**全形态**
-  // 置位——crossorigin 形 img 不入 no-cors 旗标但同为 optionally-blockable，
-  // 不入 mixed-content 阻断面；picture 包裹 img 走独立装载路径不经本门漏斗）。
+  // 置位——crossorigin 形 img 不入 no-cors 旗标但同为 optionally-blockable）。
+  // 刀mixed-2 起车道语义收窄为升级面：非 picture 包裹形初始 http 请求 scheme
+  // 升级 https（端口保留——downgrade 语料 originMap 端口即 https 口）。
   // part03 取回点在 fetch() 调用窗内置位/清位，_zwFetchMainImpl 同步段快照
   // 判定同上两旗标。
   var _zwImgMixedGateDepth = 0;
+  // 刀mixed-2：picture 包裹 img 取回车道计数（`__zwImgRunUpdate5277` 取回点按
+  // img 的 picture 父判定置位）——mixed gen 语料 picture-tag 全臂期望 blocked
+  // （blockable 面，https 页初始 http 拒为 network error），与 img 升级面分流。
+  // part03 取回点在 fetch() 调用窗内置位/清位，_zwFetchMainImpl 同步段快照。
+  var _zwPicMixedGateDepth = 0;
+  // 刀mixed-2：媒体 fire-and-forget 取回车道计数（part06 媒体装载 settle 点
+  // fetch() 调用窗置位/清位）——audio/video 同属 optionally-blockable
+  // autoupgrade 面（初始臂升级 http→https ＋重定向跳升级，同 img 车道）。
+  var _zwMediaMixedGateDepth = 0;
   // k270：classic script 内部取回通道旗标（s153/s247 同型，part03 _zwArm96 取回点
   // 置位/清位，fetch() 同步段快照进闭包）。上游语义：spec fetch a classic script
   // request mode 'no-cors'（HTML #fetch-a-classic-script）——跨源无 ACAO 照常取回
@@ -10158,6 +10168,12 @@
       var _zwSsChannel = _zwStylesheetChannelDepth > 0;
       // s247：img 内部取回通道快照（同型——运行时 img no-cors 语义豁免）。
       var _zwImgChannel = _zwImgNoCorsChannelDepth > 0;
+      // 刀mixed-2：img/媒体取回车道快照（no-cors 旗标 ∪ 全形态豁免窗 / 媒体窗）
+      // ——混合门升级臂判据（http 初始请求改写 https）＋重定向跳升级臂；picture
+      // 包裹形由 _zwPicMixedGateDepth 快照分流到阻止臂。
+      var _zwImgMixedLane = _zwImgChannel || _zwImgMixedGateDepth > 0;
+      var _zwPicMixedLane = _zwPicMixedGateDepth > 0;
+      var _zwMediaMixedLane = _zwMediaMixedGateDepth > 0;
       // k270：classic script 内部取回通道快照（s153/s247 同型——part03 _zwArm96
       // fetch(url) 同步段置位，no-cors script 取回语义豁免，见上方旗标声明注记）。
       var _zwScriptChannel = _zwClassicScriptChannelDepth > 0;
@@ -10298,18 +10314,31 @@
         }
         // 刀mixed-1（wptfyi-network DC-2）：mixed-content 门——https/wss 安全上下文
         // 对 http/ws 请求拒为 network error。车道：本漏斗 connect 面（fetch/async
-        // XHR/sendBeacon）＋classic-script 车道（part03 s110 臂经 fetch()）；img/
+        // XHR/sendBeacon）＋classic-script 车道（part03 s110 臂经 fetch()）；
         // stylesheet 车道不入本门（webview check_resource_url 与 part03 _ssMixed
-        // 既有门，img 属升级面；_zwImgMixedGateDepth 覆盖 crossorigin 形 img）。
-        // audio/video 媒体装载经本漏斗的形同为升级面后续刀接线（现行为零变化）。
+        // 既有门）。刀mixed-2 升级臂：img 车道（no-cors 旗标 ∪ 全形态豁免窗，
+        // optionally-blockable）初始 http 请求 scheme 升级 https——端口保留
+        // （mixed gen downgrade 语料 originMap 端口即 https 口，downgrade 形
+        // `http://[host]:[https-port]` 升级回 https 即可装载）；picture 包裹形
+        // 分流阻止臂（语料 picture-tag 全臂 blocked）。audio/video 媒体取回面
+        // 由 part06 媒体装载 settle 点 fire-and-forget 臂自升级（不经本门）。
         // 重定向跳不复检：spec mixed-content 检查施于初始请求（https origin
         // swap-scheme 降级跟随臂语料期望 allowed——真浏览器同形），仅拦初始 http/ws。
         //   https://fetch.spec.whatwg.org/#http-fetch
-        if (!_zwImgChannel && !_zwSsChannel && _zwImgMixedGateDepth === 0) {
+        if (!_zwSsChannel) {
           var _zwPageHrefMc = String(_zwCurrentHref() || '');
           if (_zwPageHrefMc.indexOf('https://') === 0 || _zwPageHrefMc.indexOf('wss://') === 0) {
             var _zwReqUrlMc = String(url);
-            if (_zwReqUrlMc.indexOf('http://') === 0 || _zwReqUrlMc.indexOf('ws://') === 0) {
+            if (_zwReqUrlMc.indexOf('http://') === 0) {
+              if ((_zwImgMixedLane && !_zwPicMixedLane) || _zwMediaMixedLane) {
+                // 刀mixed-2：img/媒体升级臂——scheme 前缀互换（host/端口/路径
+                // 原样，downgrade 语料 originMap 端口即 https 口）。
+                url = 'https://' + _zwReqUrlMc.slice('http://'.length);
+              } else {
+                reject(new TypeError('Failed to fetch'));
+                return;
+              }
+            } else if (_zwReqUrlMc.indexOf('ws://') === 0 && !_zwImgMixedLane) {
               reject(new TypeError('Failed to fetch'));
               return;
             }
@@ -10785,6 +10814,21 @@
             }
             var nextUrl = hopUrl;
             try { nextUrl = new URL(loc, hopUrl).href; } catch (_eHopLoc) {}
+            // 刀mixed-2（wptfyi-network DC-2）：img/媒体 autoupgrade 车道重定向跳
+            // 升级——真实浏览器逐网络事务升级含重定向跳（mixed gen swap-scheme
+            // upgraded 臂：初始 http 升级 https 后 301 swap Location 回 http，
+            // 跳须再升级 https 才落 check-scheme upgraded 判据）。仅
+            // optionally-blockable 车道（img 非 picture 包裹形 ∪ 媒体取回）；
+            // connect 车道跳不升级（https origin swap-scheme 降级跟随臂语料期望
+            // allowed——mixed-1 既有语义零变化）。https 页锚门同初始臂。
+            //   https://fetch.spec.whatwg.org/#http-redirect-fetch
+            if (((_zwImgMixedLane && !_zwPicMixedLane) || _zwMediaMixedLane) &&
+                String(nextUrl).indexOf('http://') === 0) {
+              var _zwPageHopMc = String(_zwCurrentHref() || '');
+              if (_zwPageHopMc.indexOf('https://') === 0 || _zwPageHopMc.indexOf('wss://') === 0) {
+                nextUrl = 'https://' + String(nextUrl).slice('http://'.length);
+              }
+            }
             // http-cache goal M2：fetch spec HTTP-redirect fetch——mode same-origin
             // 链上跳到跨源 Location → network error（only-if-cached 强制 same-origin，
             // request-cache-only-if-cached「does not follow redirects across origins

@@ -4906,10 +4906,16 @@
           try { if (globalThis._zwImgDeferredReq5277) delete globalThis._zwImgDeferredReq5277[_imKey]; } catch (_e5277dfc) {}
           try {
             if (_imXoAttr === '') _zwImgNoCorsChannelDepth++;
-            // 刀mixed-1：img 取回全形态入混合门豁免窗（crossorigin 形同样
-            // optionally-blockable——不拦不升级，升级面后续刀）。
-            _zwImgMixedGateDepth++;
-            try { _imFetchP = fetch(_imSrc, _imRpInit); } finally { _zwImgMixedGateDepth--; if (_imXoAttr === '') _zwImgNoCorsChannelDepth--; }
+            // 刀mixed-2：img 取回车道分流——picture 父形入阻止窗（语料
+            // picture-tag 全臂期望 blocked，blockable 面），裸 img/srcset 形
+            // 入豁免窗（part01 混合门升级臂——optionally-blockable autoupgrade）。
+            var _imPicMixed = false;
+            try {
+              var _imPar5277 = _makeProxy(sel, handle).parentElement || null;
+              _imPicMixed = !!(_imPar5277 && _zw5277Tag(_imPar5277) === 'PICTURE');
+            } catch (_e5277pic) {}
+            if (_imPicMixed) _zwPicMixedGateDepth++; else _zwImgMixedGateDepth++;
+            try { _imFetchP = fetch(_imSrc, _imRpInit); } finally { if (_imPicMixed) _zwPicMixedGateDepth--; else _zwImgMixedGateDepth--; if (_imXoAttr === '') _zwImgNoCorsChannelDepth--; }
           } catch (_eImgChan) {
             _imInflightEnd();
             _imFail();
