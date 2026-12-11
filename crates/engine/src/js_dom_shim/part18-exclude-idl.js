@@ -905,6 +905,16 @@ var _k123IdlTargets = [
     if (mName === 'setHTMLUnsafe' && typeof globalThis.__zwSanSetHtml === 'function') {
       return globalThis.__zwSanSetHtml(null, null, thisArg, args[0], args[1], false);
     }
+    // 刀k281（autofocus 域）：companion dialog show 路由——window.open 伴生文档
+    // 的 innerHTML 系 dialog 无 R5256 own 钩，show() 此前落本 stub 静默 no-op
+    //（probe I2 实证 open=false/post 不迁）。伴生活跃印（`__zwCompanionActive281`）
+    // 命中即走 companion show 体（open 置位＋dialog focusing steps）；其余文档
+    // stub 语义不变（detached 形 R5256 面零涉）。
+    // https://html.spec.whatwg.org/multipage/interactive-elements.html#dom-dialog-show
+    if (mName === 'show' && typeof globalThis.__zwCompanionDlgShow281 === 'function'
+        && globalThis.__zwCompanionDlgShow281(thisArg)) {
+      return undefined;
+    }
     return undefined;
   }
 

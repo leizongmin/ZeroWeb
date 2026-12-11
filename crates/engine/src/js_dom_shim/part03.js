@@ -2353,12 +2353,30 @@
           // WC-M3 切片 4：slotAssignment 枚举存储（'manual'/'named'）——imperative
           // assign 的 manual 分配语义经 __zwManualAssigned 接通。
           slotAssignment: _sa194,
+          // k281（wptfyi-html）：delegatesFocus 存位——伴生域 autofocus flush 委托
+          // 臂读（spec ShadowRootInit.delegatesFocus；此前轻量根丢弃该 init 位，
+          // delegatesFocus 宿主在 flush 判定不可聚焦 → supported-elements
+          // delegatesFocus 两案红）。
+          // https://dom.spec.whatwg.org/#dictdef-shadowrootinit
+          delegatesFocus: !!(init && init.delegatesFocus),
           host: el194,
           childNodes: [],
           get firstChild() { return this.childNodes.length ? this.childNodes[0] : null; },
           get lastChild() { return this.childNodes.length ? this.childNodes[this.childNodes.length - 1] : null; },
           hasChildNodes: function () { return this.childNodes.length > 0; },
         };
+        // k281：轻量根 activeElement——per-root 焦点锚读（伴生 flush 委托臂写
+        // `__zwAfShadowAnchor281`：delegatesFocus 宿主聚焦时 shadow 内首可聚焦
+        // 后代落锚——focus chain retargeting 的 shadow 域内层读面，
+        // supported-elements「shadow.activeElement.tagName === 'INPUT'」判据）。
+        // 无锚 null（k123 原型 stub 恒 null 同形；own accessor 先命中语义等价）。
+        // https://html.spec.whatwg.org/multipage/interaction.html#focus-chain
+        try {
+          Object.defineProperty(shadow, 'activeElement', {
+            configurable: true, enumerable: true,
+            get: function () { return this.__zwAfShadowAnchor281 || null; }
+          });
+        } catch (_e281sha) {}
         // DC-2s2（RT 切片 2，WPT reference-target property-reflection imperative-setup
         // 15F 根因）：轻量根宿主（无 sel/handle 身份的解析种子等）——ShadowRootInit.
         // referenceTarget 在此消费（探针 P14a：mode/host 恒等 ✓ 而 RT 读 null；proto
@@ -37476,7 +37494,26 @@
           e.showModal = function () {
             throw new (globalThis.DOMException)("Failed to execute 'showModal' on 'HTMLDialogElement': The element's node document is not active.", 'InvalidStateError');
           };
-          e.show = function () {};
+          // k281（wptfyi-html）：companion 活跃臂——伴生文档（window.open 伴生窗
+          // 文档，`__zwCompanionActive281` 印）的 show() 按 spec 生效：置 open 属
+          // 性＋dialog focusing steps（[autofocus] 候选经伴生焦点机落焦——
+          // autofocus-dialog「<dialog>-contained autofocus element gets focused
+          // when the dialog is shown」判据）。R5256 detached 原语义零变（无印
+          // 仍静默 no-op）。showModal companion 形保持活动性 throw——伴生
+          // top-layer 面未建（FIXME: 伴生 showModal top-layer＋focusing 待
+          // 语料入集再落）。
+          // https://html.spec.whatwg.org/multipage/interactive-elements.html#dom-dialog-show
+          e.show = function () {
+            var _doc281 = null;
+            try { _doc281 = e.ownerDocument || null; } catch (_e281od5) { _doc281 = null; }
+            if (!_doc281 || !_doc281.__zwCompanionActive281) return;
+            try { if (typeof e.setAttribute === 'function') e.setAttribute('open', ''); } catch (_e281so5) {}
+            try {
+              if (typeof globalThis.__zwCompanionDlgFocus281 === 'function') {
+                globalThis.__zwCompanionDlgFocus281(_doc281, e);
+              }
+            } catch (_e281df5) {}
+          };
           e.close = function () {
             try { if (typeof e.hasAttribute === 'function' && e.hasAttribute('open')) e.removeAttribute('open'); } catch (_e5256dc) {}
           };

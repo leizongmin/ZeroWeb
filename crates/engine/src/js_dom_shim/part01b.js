@@ -1223,6 +1223,185 @@
       throw new TypeError('Illegal invocation');
     }
   };
+  // k281（wptfyi-html）：伴生文档焦点机——flush／focusing 步共享落点。聚焦 =
+  // focus(非冒泡)→focusin(冒泡) 派发＋per-doc 锚写（`__zwAfAnchor281`，伴生
+  // activeElement getter 读）；不落主文档全局 `_zwMElFocused`（焦点态 per-doc
+  // 隔离，skip-another 主断言依赖）。聚焦后伴生窗派 'scroll'——headless 无
+  // viewport，聚焦即 scroll-into-view 近似面（update-the-rendering
+  // [autofocus, scroll, animationFrame] 序判据的 scroll 位）。
+  // https://html.spec.whatwg.org/multipage/interaction.html#focusing-steps
+  function _zwCompanionFocus281(doc, win, el) {
+    if (!doc || !el || el.nodeType !== 1) return;
+    try {
+      var _fEv281 = new globalThis.Event('focus');
+      el.dispatchEvent(_fEv281);
+      var _fiEv281 = new globalThis.Event('focusin');
+      try { _fiEv281.bubbles = true; } catch (_e281fb) {}
+      el.dispatchEvent(_fiEv281);
+    } catch (_e281fd) {}
+    try { doc.__zwAfAnchor281 = el; } catch (_e281fa) {}
+    try { if (win && typeof win.dispatchEvent === 'function') win.dispatchEvent(new globalThis.Event('scroll')); } catch (_e281fs) {}
+  }
+  // k281：dialog focusing steps（伴生域）——树序首个 [autofocus] 可达候选聚焦
+  //（autofocus-dialog「<dialog>-contained autofocus element gets focused when
+  // the dialog is shown」判据面；dialog.show() companion 活跃臂经本机落焦）。
+  // https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-focusing-steps
+  globalThis.__zwCompanionDlgFocus281 = function (doc, dlg) {
+    if (!doc || !dlg) return;
+    var cands = null;
+    try { cands = dlg.querySelectorAll('[autofocus]'); } catch (_e281dq) { return; }
+    if (!cands || !cands.length) return;
+    for (var _di281 = 0; _di281 < cands.length; _di281++) {
+      var c = cands[_di281];
+      if (!c || c.nodeType !== 1) continue;
+      var _fk281 = 0;
+      try { _fk281 = _zwCompanionFocusable281(c); } catch (_e281dfk) { _fk281 = 0; }
+      if (_fk281 === 2) {
+        var _win281 = null;
+        try { _win281 = doc.defaultView || null; } catch (_e281dw) { _win281 = null; }
+        _zwCompanionFocus281(doc, _win281, c);
+        return;
+      }
+    }
+  };
+  // k281：companion dialog show 语义体——open 属性置位＋dialog focusing steps。
+  // 返 false＝非伴生文档（R5256 detached 原语义路径继续）。innerHTML 系构建的
+  // dialog 无 R5256 own 钩（经 k123 IDL stub 到达），part18 `show` 路由消费本体。
+  globalThis.__zwCompanionDlgShow281 = function (dlg) {
+    var doc = null;
+    try { doc = dlg.ownerDocument || null; } catch (_e281ods) { doc = null; }
+    if (!doc || !doc.__zwCompanionActive281) return false;
+    try { if (typeof dlg.setAttribute === 'function') dlg.setAttribute('open', ''); } catch (_e281so6) {}
+    try {
+      if (typeof globalThis.__zwCompanionDlgFocus281 === 'function') {
+        globalThis.__zwCompanionDlgFocus281(doc, dlg);
+      }
+    } catch (_e281df6) {}
+    return true;
+  };
+  // k281：轻量焦点可达判定（解析节点域）。返回 2=直接可聚焦、1=delegatesFocus
+  // 宿主（委托形态）、0=不可聚焦。判据：contenteditable／tabindex／固有可聚焦
+  // 标签（input/textarea/select/button/iframe＋a|area|link 带 href）。
+  // delegatesFocus 经宿主 shadowRoot 读（轻量域 closed 根经宿主影子读可达
+  // ——探针 E hostShadowRead 实证）；本域 `_zwLtShadowByHost` 注册表为权威源。
+  function _zwCompanionFocusable281(el) {
+    var ln = '';
+    try { ln = String(el.localName || '').toLowerCase(); } catch (_e281ln) { return 0; }
+    try {
+      var ce = el.getAttribute && el.getAttribute('contenteditable');
+      if (ce != null && ce !== 'false') return 2;
+    } catch (_e281ce) {}
+    try { if (el.getAttribute && el.getAttribute('tabindex') != null) return 2; } catch (_e281ti) {}
+    var _intrinsic = { input: 1, textarea: 1, select: 1, button: 1, iframe: 1 };
+    if (_intrinsic[ln]) return 2;
+    if (ln === 'a' || ln === 'area' || ln === 'link') {
+      try { if (el.getAttribute('href') != null) return 2; } catch (_e281hr) {}
+    }
+    // delegatesFocus 宿主（spec autofocus delegate 委托形态——宿主自身可聚焦）。
+    try {
+      var _sr281 = _zwCompanionShadowOf281(el);
+      if (_sr281 && _sr281.delegatesFocus) return 1;
+    } catch (_e281df) {}
+    return 0;
+  }
+  // k281：宿主轻量 shadow 根读（注册表权威，宿主 shadowRoot 影子读回落）。
+  function _zwCompanionShadowOf281(el) {
+    try {
+      if (typeof _zwLtShadowByHost !== 'undefined') {
+        for (var _si281 = _zwLtShadowByHost.length - 1; _si281 >= 0; _si281--) {
+          if (_zwLtShadowByHost[_si281] && _zwLtShadowByHost[_si281].host === el) {
+            return _zwLtShadowByHost[_si281].shadow;
+          }
+        }
+      }
+    } catch (_e281so) {}
+    try { return el.shadowRoot || null; } catch (_e281sr) { return null; }
+  }
+  // k281：伴生文档 autofocus flush——spec flushing autofocus candidates 的解析
+  // 节点域镜像（R4600c 主文档机旁域）。树序首个候选且：HTML ns（非 HTML 元素
+  // 非候选）＋不在未 open dialog 子树（dialog focusing steps 专属）＋焦点可达；
+  // delegatesFocus 宿主走委托臂——shadow 内首可聚焦后代落 shadow 锚（shadow
+  // activeElement 读面），无可聚焦后代宿主跳过续查（spec autofocus delegate
+  // 落空形态）。聚焦后伴生窗派 scroll（聚焦 scroll-into-view 近似）。
+  // https://html.spec.whatwg.org/multipage/interaction.html#flushing-autofocus-candidates
+  function _zwCompanionFlush281(doc, win) {
+    if (!doc || doc.__zwAfAnchor281) return; // 锚位即 processed 门（幂等重入 no-op）
+    var cands = null;
+    try { cands = doc.querySelectorAll('[autofocus]'); } catch (_e281q) { return; }
+    if (!cands || !cands.length) return;
+    for (var _ci281 = 0; _ci281 < cands.length; _ci281++) {
+      var c = cands[_ci281];
+      if (!c || c.nodeType !== 1) continue;
+      try {
+        var _ns281 = c.namespaceURI || '';
+        if (_ns281 && _ns281 !== 'http://www.w3.org/1999/xhtml') continue;
+      } catch (_e281ns) {}
+      // 未 open dialog 子树跳过（autofocus-dialog「dialog can contain autofocus
+      // … without stopping page autofocus」——dialog 内候选由 show() 的 dialog
+      // focusing steps 消费，文档 flush 不取）。
+      var _anc281 = c, _dg281 = 0, _inDlg281 = false;
+      while (_anc281 && _dg281++ < 64) {
+        if (_anc281.nodeType === 1 &&
+            String(_anc281.localName || '').toLowerCase() === 'dialog') {
+          var _open281 = false;
+          try { _open281 = _anc281.hasAttribute('open'); } catch (_e281op) {}
+          if (!_open281) { _inDlg281 = true; break; }
+        }
+        try { _anc281 = _anc281.parentNode; } catch (_e281pn) { break; }
+      }
+      if (_inDlg281) continue;
+      var _fk281 = 0;
+      try { _fk281 = _zwCompanionFocusable281(c); } catch (_e281fk) { _fk281 = 0; }
+      if (_fk281 === 2) {
+        _zwCompanionFocus281(doc, win, c);
+        return;
+      }
+      if (_fk281 === 1) {
+        // delegatesFocus 委托臂：shadow 内首可聚焦后代落 shadow 锚（shadow
+        // activeElement retarget 读），文档锚落宿主（focus chain retargeting
+        // ——文档域只见宿主）；无可聚焦后代 = 委托落空 → 宿主跳过续查次位。
+        var _sr281 = null;
+        try { _sr281 = _zwCompanionShadowOf281(c); } catch (_e281sr2) { _sr281 = null; }
+        if (_sr281) {
+          var _inner281 = _zwCompanionFirstFocusable281(_sr281);
+          try { _sr281.__zwAfShadowAnchor281 = _inner281 || null; } catch (_e281sa) {}
+          if (_inner281) {
+            _zwCompanionFocus281(doc, win, c);
+            return;
+          }
+        }
+        continue;
+      }
+    }
+  }
+  // k281：shadow 子树树序首可聚焦后代（委托臂扫描；递归 shadow 含嵌套宿主）。
+  function _zwCompanionFirstFocusable281(root) {
+    if (!root || !root.childNodes) return null;
+    var _q281 = root.childNodes.slice ? root.childNodes.slice() : [];
+    for (var _qi281 = 0; _qi281 < _q281.length; _qi281++) {
+      var n = _q281[_qi281];
+      if (!n || n.nodeType !== 1) continue;
+      var _nf281 = 0;
+      try { _nf281 = _zwCompanionFocusable281(n); } catch (_e281nf) { _nf281 = 0; }
+      if (_nf281 === 2) return n;
+      if (_nf281 === 1) {
+        var _nsr281 = null;
+        try { _nsr281 = _zwCompanionShadowOf281(n); } catch (_e281nsr) { _nsr281 = null; }
+        if (_nsr281) {
+          var _deep281 = _zwCompanionFirstFocusable281(_nsr281);
+          if (_deep281) return n; // 委托链经宿主 retarget——文档域锚仍落外层宿主
+        }
+      }
+      try {
+        if (n.childNodes && n.childNodes.length) {
+          var _sub281 = _zwCompanionFirstFocusable281(n);
+          if (_sub281) return _sub281;
+        }
+      } catch (_e281sub) {}
+    }
+    return null;
+  }
+
   // 刀109' Face C（wptfyi-dom，remove-and-adopt-thcrash）：window.open() headless
   // 近似升级——about:blank 伴生窗口最小面替代 R2979 的纯 null（popup-blocked 语义
   // 使 open() 返 null，用例断言 `popup.document` 面直接 TypeError）。文档取
@@ -1485,6 +1664,99 @@
           globalThis.__zwAuxOpenByName[_zwTargetName].win = _zwOpenWin;
         } catch (_eK188reg) {}
       }
+      // k281（wptfyi-html，autofocus 域 10F）：companion 窗 EventTarget／rAF／
+      // activeElement／load 面——window.open 返回窗此前是纯数据 stub，autofocus
+      // 语料 `waitForLoad(w)`（=w.addEventListener）首触即 TypeError
+      //（supported-elements 6F／autofocus-dialog 2F／skip-another 1F／
+      // update-the-rendering 1F 同签名根因）。Window 实现 EventTarget（spec），
+      // 同 realm 单窗模型最小 per-win 监听表即可（帧窗 part05 完整 realm 臂本域
+      // 无必要）。rAF 委托主窗（同一帧泵时序）。spec window open steps。
+      // https://html.spec.whatwg.org/multipage/window-object.html#window-open-steps
+      _zwOpenWin._et_listeners281 = {};
+      _zwOpenWin.addEventListener = function (type, fn) {
+        if (typeof type !== 'string' || typeof fn !== 'function') return;
+        var key = String(type);
+        (this._et_listeners281[key] || (this._et_listeners281[key] = [])).push(fn);
+      };
+      _zwOpenWin.removeEventListener = function (type, fn) {
+        var key = String(type);
+        var list = this._et_listeners281[key];
+        if (!list) return;
+        this._et_listeners281[key] = list.filter(function (l) { return l !== fn; });
+      };
+      _zwOpenWin.dispatchEvent = function (event) {
+        if (!event || !event.type) throw new TypeError('Invalid event');
+        var list = (this._et_listeners281[String(event.type)] || []).slice();
+        try { event.target = this; } catch (_e281tg) {}
+        try { event.currentTarget = this; } catch (_e281ct) {}
+        // R372 同款不覆盖外层 in-flight（嵌套上报面保持外层 event 槽）。
+        var _zwPrev281 = globalThis.event;
+        var _zwOwn281 = !_zwPrev281;
+        if (_zwOwn281) { try { globalThis.event = event; } catch (_e281ge) {} }
+        try {
+          for (var _i281 = 0; _i281 < list.length; _i281++) {
+            try { list[_i281].call(this, event); } catch (_e281ls) {}
+          }
+        } finally {
+          if (_zwOwn281) { try { globalThis.event = _zwPrev281; } catch (_e281gf) {} }
+        }
+        try { return !event.defaultPrevented; } catch (_e281dp) { return true; }
+      };
+      // k281：伴生 rAF 包裹器——回调前先跑伴文 autofocus flush（spec 序：flush
+      // 属 update the rendering，先于本帧 rAF 回调；页在 load 监听器内注册的
+      // rAF 因微任务 FIFO 须经本包裹恢复序——update-the-rendering
+      // [autofocus, scroll, animationFrame] 判据）。flush 幂等（锚位即门：已
+      // 聚焦/无可候选皆 no-op，后续帧零开销）。
+      _zwOpenWin.requestAnimationFrame = function (fn) {
+        var _doc281r = _zwOpenDoc, _win281r = this;
+        return typeof globalThis.requestAnimationFrame === 'function'
+          ? globalThis.requestAnimationFrame(function (ts) {
+              try {
+                if (typeof _zwCompanionFlush281 === 'function' &&
+                    _doc281r && !_doc281r.__zwAfAnchor281) {
+                  _zwCompanionFlush281(_doc281r, _win281r);
+                }
+              } catch (_e281rf) {}
+              if (typeof fn === 'function') fn(ts);
+            }) : 0;
+      };
+      // k281：伴生文档 activeElement——per-doc 锚（flush／dialog focusing steps
+      // 写 `__zwAfAnchor281`），无锚回落 body（spec activeElement 无 focused area
+      // 回落 body）。不落主文档全局 `_zwMElFocused` 槽——伴生聚焦不污染主文档
+      // 焦点态（spec focused area per-document；skip-another 第二断言
+      // document.activeElement===body 依赖此隔离）。
+      try {
+        Object.defineProperty(_zwOpenDoc, 'activeElement', {
+          configurable: true, enumerable: true,
+          get: function () {
+            return this.__zwAfAnchor281 || this.body || this.documentElement || null;
+          }
+        });
+      } catch (_e281ae) {}
+      // k281：伴生文档「fully active」标记——R5256 detached 文档 dialog show()
+      // 恒 no-op／showModal 恒 throw 的域判定豁免臂（companion 是自身 browsing
+      // context 的活动文档；autofocus-dialog「<dialog>-contained autofocus …
+      // when the dialog is shown」依赖 show() 生效）。主文档 createHTMLDocument
+      // detached 形不带本标记，R5256 原语义零变。
+      try { _zwOpenDoc.__zwCompanionActive281 = true; } catch (_e281ca) {}
+      // k281：companion 文档退出 loading 近似——defer 派 load（页监听器在 open()
+      // 同任务内先注册，微任务时点必在位；waitForLoad(w) 解析面），随继独立
+      // defer 跑 autofocus flush（spec flushing autofocus candidates——页
+      // continuation 微任务之后、已排 rAF 回调之前，update-the-rendering
+      // [autofocus, scroll, animationFrame] 序判据）。
+      // https://html.spec.whatwg.org/multipage/interaction.html#flushing-autofocus-candidates
+      try {
+        if (typeof _defer === 'function') {
+          _defer(function () {
+            try { _zwOpenWin.dispatchEvent(new globalThis.Event('load')); } catch (_e281ld) {}
+            if (typeof _zwCompanionFlush281 === 'function') {
+              _defer(function () {
+                try { _zwCompanionFlush281(_zwOpenDoc, _zwOpenWin); } catch (_e281fl) {}
+              });
+            }
+          });
+        }
+      } catch (_e281sch) {}
       return _zwOpenWin;
     } catch (_eOpen) {
       return null;
