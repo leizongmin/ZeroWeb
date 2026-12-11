@@ -1,12 +1,40 @@
     self.status = 0;
     self.statusText = '';
-    self.responseText = '';
+    // 刀xhre-rxml：responseText/responseXML 换 accessor（xhr.spec getter 门——
+    // responseText 仅 ''/text 态可读、responseXML 仅 ''/document 态可读，其余
+    // InvalidStateError：non-document-types 页五腿）。赋值面走 setter 存内部槽，
+    // 读门零触碰（''/'text'/'document' 态既有读面恒等）。
+    //   https://xhr.spec.whatwg.org/#the-responsetext-attribute
+    //   https://xhr.spec.whatwg.org/#the-responsexml-attribute
+    var _zwXhrRtVal = '';
+    Object.defineProperty(self, 'responseText', {
+      get: function () {
+        var rt = self._zwXhrResponseType || '';
+        if (rt !== '' && rt !== 'text') {
+          throw new (globalThis.DOMException || Error)(
+            'responseText is only available if responseType is "" or "text".', 'InvalidStateError');
+        }
+        return _zwXhrRtVal;
+      },
+      set: function (v) { _zwXhrRtVal = v; },
+      configurable: true,
+    });
     self.response = '';
     self.responseURL = '';
     self.responseType = '';
-    // net-api M3-S2：responseXML 恒 null（XML 文档解析未实现——spec 非 document
-    // responseType 恒 null；overridemimetype-done-state 面）。
-    self.responseXML = null;
+    var _zwRxVal = null;
+    Object.defineProperty(self, 'responseXML', {
+      get: function () {
+        var rt = self._zwXhrResponseType || '';
+        if (rt !== '' && rt !== 'document') {
+          throw new (globalThis.DOMException || Error)(
+            'responseXML is only available if responseType is "" or "document".', 'InvalidStateError');
+        }
+        return _zwRxVal;
+      },
+      set: function (v) { _zwRxVal = v; },
+      configurable: true,
+    });
     self.onreadystatechange = null;
     self.onload = null;
     self.onerror = null;
@@ -664,6 +692,10 @@
           var docParsed = docCtRaw ? _zwParseMimeType(docCtRaw) : null;
           docMime = docParsed ? _zwSerializeMimeType(docParsed) : null;
         }
+        // 刀xhre-rxml：MIME failure/缺席回落 text/xml（xhr.spec set a document
+        // response——media-type 面 ''/bogus/bogus+xml/application 四腿必 parse；
+        // CT 在场非 XML 仍 null——invalid-type top.txt 面防线保持）。
+        if (!docMime) docMime = 'text/xml';
         if (typeof _zwParsedDoc === 'function'
             && (docMime === 'text/html' || docMime === 'application/xhtml+xml')) {
           // 编码判定（charset 面语义与依据见 _zwXhrScanMetaCharset 注释块）：
@@ -727,8 +759,10 @@
               }
             }
           } catch (_eXhrBodyGraft) {}
-        } else if (_zwXhrIsXmlMime(docMime) && typeof _zwXmlParseDoc === 'function') {
-          self.responseXML = _zwXmlParseDoc(text);
+        } else if (_zwXhrIsXmlMime(docMime) && typeof _zwXmlResponseDoc === 'function') {
+          // 刀xhre-rxml：strict 门（_zwXmlWf114 复用——非良构/空体 → null）＋
+          // Document 读面嫁接（getElementById/URL 族/cookie 门/objectProps 面）。
+          self.responseXML = _zwXmlResponseDoc(text, self.responseURL, self._zwXhrResponseHeaders);
           self.response = self.responseXML;
         } else {
           // 非 HTML/XML MIME → response/responseXML 保持 null
@@ -740,11 +774,15 @@
         // net-api M5-S12：rt '' + XML MIME → responseXML（spec responseXML getter——
         // ''/document 类型运行 set a document response；template-element 三腿经
         // data:text/xml 默认类型访问）。无 CT 不猜 MIME → responseXML 保持 null。
-        if (rt === '' && typeof _zwXmlParseDoc === 'function') {
+        if (rt === '' && (typeof _zwXmlResponseDoc === 'function' || typeof _zwXmlParseDoc === 'function')) {
           var xCtRaw = self._zwXhrOverrideMime || self._zwXhrResponseHeaders['content-type'];
           var xParsed = xCtRaw ? _zwParseMimeType(xCtRaw) : null;
-          if (xParsed && _zwXhrIsXmlMime(_zwSerializeMimeType(xParsed))) {
-            self.responseXML = _zwXmlParseDoc(text);
+          // 刀xhre-rxml：MIME failure/缺席回落 text/xml（同 document 臂 spec 一致
+          // 语义）＋ strict 门/嫁接。
+          if (!xParsed || _zwXhrIsXmlMime(_zwSerializeMimeType(xParsed))) {
+            self.responseXML = typeof _zwXmlResponseDoc === 'function'
+              ? _zwXmlResponseDoc(text, self.responseURL, self._zwXhrResponseHeaders)
+              : _zwXmlParseDoc(text);
           }
         }
       }
