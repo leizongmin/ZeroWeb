@@ -4119,6 +4119,10 @@ fn run_corpus_subdirs_ext(
             // → "Unhandled variant" 恒崩假账；case 名带 query 与上游 dashboard 对齐。
             let variants = case_variants(&source);
             if variants.is_empty() {
+                // k358 崩溃定位：逐页起跑 eprintln（stderr 直冲——stdout 全量
+                // 缓冲至腿尾，整腿 V8 崩溃 stdout 零行；stderr 末印页名＝崩溃
+                // 页。判定行 ^Pass/^Fail/^Timeout 不受污染）。
+                eprintln!("ZWRT-PAGE {relative}");
                 let results =
                     run_testharness_html(wpt_root, &relative, &source, &harness_source, corpus_case_timeout());
                 cases.push((relative, results));
@@ -4126,6 +4130,7 @@ fn run_corpus_subdirs_ext(
             }
             for variant in variants {
                 let case_name = format!("{relative}{variant}");
+                eprintln!("ZWRT-PAGE {case_name}");
                 let results =
                     run_testharness_html(wpt_root, &case_name, &source, &harness_source, corpus_case_timeout());
                 cases.push((case_name, results));

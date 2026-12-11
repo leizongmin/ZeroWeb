@@ -11413,10 +11413,17 @@
       },
       // k358：声明式根视图挂载（part15 流式会话 SR op 消费——宿主 feed 期已
       // 物化、close 物化后 SR 观测面后至；own 印记＋ShadowRoot 原型节点，
-      // E op 内联 sr 字段消费同机制）。FIXME(k358): close 后挂载不做引擎域
-      // transfer 注册（工厂代理无 sel/handle——_shadowRoots 注册表同豁免形）。
+      // E op 内联 sr 字段消费同机制）。FIXME 消除：宿主为引擎注册形
+      //（materialize 重建臂 createElement 产物）__zwHandle 在册——挂载后
+      // transferDeclarativeSR 补章 `_shadowRoots` 注册表（shadowRoot getter
+      // part04 trap 读面；v5 探针 P6 T1 ATTACH 后 SHADOWROOT=NULL 实证缺口）。
       attachSrView: function (hostNode, srEntry, scripting) {
         return _zwAttachDeclarativeSRView(hostNode, srEntry, scripting);
+      },
+      // k358：声明式根 handle 域注册（attachSrView 后消费——宿主 own 印记 +
+      // __zwHandle 双全时 `_shadowRoots` 注册表登记，getter 域可见）。
+      transferDeclarativeSR: function (srcNode, dstProxy) {
+        return _zwTransferDeclarativeSR(srcNode, dstProxy);
       },
       serialize: _zwMSerialize,
       buildBodyTree: _zwMBuildBodyTree,

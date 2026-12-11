@@ -1715,5 +1715,88 @@
       }
       return 'keep';
     };
+    // k358 DSR 三门消费面（part15 SR op／内联 sr 挂载前调用）。SR 视图 nodes
+    // 为 op 形深条目（{k:'E',tag,attrs:[{n,v}],children}）——真树过滤臂不可达
+    //（engine close 物化先于 shim 逐 op 判读＝sr 子树 attrs 恒 raw 形，
+    // 「remove-internal」面 forbidden 残留实证）。view 适配
+    // _zwSanFilterElementAttrs 的 removeAttribute 消费形；过滤后回写 attrs。
+    // unwrap 臂＝SR 树内并位（子级不上出 shadow root——与 sanMockTreeS 模板
+    // contents 围栏同语义，上提域＝SR 子树内部）。
+    globalThis.__zwSanBridge.sanSrNodesFilter = function (nodes, san, safe) {
+      var cfgO = san && san.__zwSanCfg ? san.__zwSanCfg : null;
+      if (!cfgO || !nodes || !nodes.length) return nodes;
+      var mkViewO = function (tagO, attrsO) {
+        var listO = [];
+        try {
+          var raO = attrsO || [];
+          for (var jO = 0; jO < raO.length; jO++) {
+            listO.push({ name: String(raO[jO].n), value: raO[jO].v == null ? '' : String(raO[jO].v), namespaceURI: null });
+          }
+        } catch (_eSrA) { listO = []; }
+        return {
+          nodeType: 1, tagName: tagO, localName: tagO, namespaceURI: null,
+          attributes: listO,
+          removeAttribute: function (qO) {
+            var qlO = String(qO).toLowerCase();
+            for (var rO = listO.length - 1; rO >= 0; rO--) {
+              if (String(listO[rO].name).toLowerCase() === qlO) listO.splice(rO, 1);
+            }
+          }
+        };
+      };
+      var walkO = function (listW) {
+        var outW = [];
+        for (var iW = 0; iW < listW.length; iW++) {
+          var ndW = listW[iW];
+          if (!ndW) continue;
+          if (ndW.k !== 'E') { outW.push(ndW); continue; }
+          var viewW = mkViewO(ndW.tag, ndW.attrs);
+          var vdW = { v: 'keep', entry: null };
+          try { vdW = _zwSanElementVerdict(viewW, cfgO, safe); } catch (_eSrV) { vdW = { v: 'keep', entry: null }; }
+          if (vdW.v === 'remove') continue;
+          if (vdW.v === 'keep') {
+            try { _zwSanFilterElementAttrs(viewW, cfgO, safe, vdW.entry); } catch (_eSrF) {}
+          }
+          var kidsW = walkO(ndW.children || []);
+          if (vdW.v === 'unwrap') {
+            for (var uW = 0; uW < kidsW.length; uW++) outW.push(kidsW[uW]);
+            continue;
+          }
+          ndW.attrs = viewW.attributes.map(function (mW) { return { n: mW.name, v: mW.value }; });
+          ndW.children = kidsW;
+          outW.push(ndW);
+        }
+        return outW;
+      };
+      try { return walkO(nodes); } catch (_eSrWk) { return nodes; }
+    };
+    // shadowrootmode 剥离探测（removeAttributes 配置命中＝DSR 视同 plain
+    // template——engine close 物化不知 shim 消毒面，SR op/sr 字段照达＝挂载
+    // 前按配置重判；「remove-shadow-root」面 expected null 门）。probe mock
+    // 走真过滤臂（元素判读 remove 同样视为不存活）。**中性 tag**：template
+    // 命中 fence/unwrap 专项判读（verdict 面非 attr 面——probe9 rs/ri 倒置实
+    // 证），attr 存活问的是配置方向，须用无专项语义的元素名探测。
+    // https://wicg.github.io/sanitizer-api/#sanitizerconfig-removeattributes
+    globalThis.__zwSanBridge.sanAttrSurvives = function (tag, attrName, san, safe) {
+      var cfgO = san && san.__zwSanCfg ? san.__zwSanCfg : null;
+      if (!cfgO) return true;
+      var attrsS = [{ name: String(attrName), value: 'open', namespaceURI: null }];
+      var viewS = {
+        nodeType: 1, tagName: tag, localName: tag, namespaceURI: null,
+        attributes: attrsS,
+        removeAttribute: function (qS) {
+          var qlS = String(qS).toLowerCase();
+          for (var rS = attrsS.length - 1; rS >= 0; rS--) {
+            if (String(attrsS[rS].name).toLowerCase() === qlS) attrsS.splice(rS, 1);
+          }
+        }
+      };
+      try {
+        var vdS = _zwSanElementVerdict(viewS, cfgO, safe);
+        if (vdS.v === 'remove') return false;
+        if (vdS.v === 'keep') _zwSanFilterElementAttrs(viewS, cfgO, safe, vdS.entry);
+      } catch (_eSrS2) { return true; }
+      return attrsS.length > 0;
+    };
   }
 })();

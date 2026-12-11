@@ -95,18 +95,28 @@ impl HtmlStreamSession {
         self.finished = true;
         // finish 前 last walk：feed 间已建未发节点补发（正常流 feed 即发，此步
         // 通常空）。builder 借用随使用点结束（NLL），随后 parser 被 take 消费。
+        let p = self.parser.take().unwrap();
         let pre = {
-            let builder = &self.parser.as_ref().unwrap().tokenizer.sink.sink;
+            let builder = &p.tokenizer.sink.sink;
             let out = builder.stream_ops_json(&mut self.seen, &mut self.text_len);
             builder.stream_take_pops();
             out
         };
-        // finish＝tokenizer.end()（EOF token：弹栈＋未闭 RAWTEXT 落位）＋
-        // sink.finish()（DomBuilder → Document）。
+        // finish 分解（TendrilSink::finish 同序——drain feed＋tokenizer.end()＋
+        // sink.finish()）。k358：EOF 弹栈分册——TreeBuilder::end 对**仍在栈**的
+        // 元素逐个 sink.pop（词法未闭 script 的 pop 落账＝「EOF 停滞」标记）；
+        // 对照面：词法已闭但被 foreign 闭栈 truncate 静默弹出（SVG script 等，
+        // html5ever FIXME#118——`</_>` 臂 `open_elems.truncate` 不产 sink.pop）
+        // 不入此册。popEof 下发 shim——close 残余 per-script noExec（未闭 script
+        // 停滞不入树执行点；truncate 面 script 仍执行＝SVG script REG 修复）。
+        {
+            while let markup5ever::interface::TokenizerResult::Script(_) = p.tokenizer.feed(&p.input_buffer) {}
+        }
+        p.tokenizer.end();
+        let eof_pops = p.tokenizer.sink.sink.stream_take_pops();
         let mut doc: Document = {
-            use tendril::TendrilSink;
-            let p = self.parser.take().unwrap();
-            p.finish()
+            use markup5ever::interface::TreeSink;
+            p.tokenizer.sink.sink.finish()
         };
         doc.set_scripting_enabled(false);
         // k358：声明式 shadow root 物化（unsafe 流语义——whatwg/dom#831 物化属
@@ -120,18 +130,33 @@ impl HtmlStreamSession {
         // 终轮增量：finish 触发的节点（EOF 弹栈前未完成的 RAWTEXT 文本等）自
         // Document 走查补发（同一 seen/text_len 状态延续）。
         let tail = document_ops_json(&doc, &mut self.seen, &mut self.text_len);
-        concat_ops(&pre, &tail)
+        concat_ops(&pre, &tail, &eof_pops)
     }
 }
 
-/// 两 payload 的 ops 数组拼接（本模块自产形，pop 清单以后者为准——恒空）。
-fn concat_ops(a: &str, b: &str) -> String {
+/// 两 payload 的 ops 数组拼接＋close 终轮 EOF 弹栈册（`popEof` 键——词法未闭
+/// 元素标记；pop 清单恒空——EOF 弹栈不属 token 观测面，shim 执行门按 popEof
+/// 分册判读）。空臂不产分隔逗号（`[A,]`／`[,B]`／`[,]` 均非法 JSON——
+/// JSON.parse 抛错＝整 payload 弃，尾部增量随丢；两臂全空产 `[]`）。
+fn concat_ops(a: &str, b: &str, eof_pops: &[NodeId]) -> String {
     let strip_ops = |s: &str| -> String {
         let start = s.find("\"ops\":[").map(|p| p + "\"ops\":[".len()).unwrap_or(0);
         let end = s.rfind("],\"pop\":").unwrap_or(s.len());
         s[start..end].to_string()
     };
-    format!("{{\"ops\":[{},{}],\"pop\":[]}}", strip_ops(a), strip_ops(b))
+    let (a_ops, b_ops) = (strip_ops(a), strip_ops(b));
+    let joined = match (a_ops.is_empty(), b_ops.is_empty()) {
+        (true, true) => String::new(),
+        (true, false) => b_ops,
+        (false, true) => a_ops,
+        (false, false) => format!("{},{}", a_ops, b_ops),
+    };
+    let eof_json: Vec<String> = eof_pops.iter().map(|n| n.as_ffi().to_string()).collect();
+    format!(
+        "{{\"ops\":[{}],\"pop\":[],\"popEof\":[{}]}}",
+        joined,
+        eof_json.join(",")
+    )
 }
 
 /// Document 侧走查（close 终轮——finish 后 DomBuilder 已转 Document，同一
@@ -212,29 +237,27 @@ fn document_ops_json(doc: &Document, seen: &mut HashSet<NodeId>, text_len: &mut 
                         p_fid,
                     ));
                     text_len.insert(id, cur);
-                } else if let Some(prev) = text_len.get(&id) {
-                    if cur > *prev {
-                        // ap op 带 to＝首 token 序（同 builder 走查；Document 侧无
-                        // token meta 表——走查沿用 seen/text_len，to 缺省 0 位次
-                        // 即终轮序，shim 排序自然保尾位）。
-                        ops.push(format!(
-                            "{{\"k\":\"T\",\"fid\":{},\"ap\":{}}}",
-                            id.as_ffi(),
-                            json_escape(&t.content[*prev..]),
-                        ));
-                        text_len.insert(id, cur);
-                    }
+                } else if let Some(prev) = text_len.get(&id)
+                    && cur > *prev
+                {
+                    // ap op 带 to＝首 token 序（同 builder 走查；Document 侧无
+                    // token meta 表——走查沿用 seen/text_len，to 缺省 0 位次
+                    // 即终轮序，shim 排序自然保尾位）。
+                    ops.push(format!(
+                        "{{\"k\":\"T\",\"fid\":{},\"ap\":{}}}",
+                        id.as_ffi(),
+                        json_escape(&t.content[*prev..]),
+                    ));
+                    text_len.insert(id, cur);
                 }
             }
-            NodeKind::Comment(c) => {
-                if seen.insert(id) {
-                    ops.push(format!(
-                        "{{\"k\":\"C\",\"v\":{},\"fid\":{},\"p\":{}}}",
-                        json_escape(&c.content),
-                        id.as_ffi(),
-                        p_fid,
-                    ));
-                }
+            NodeKind::Comment(c) if seen.insert(id) => {
+                ops.push(format!(
+                    "{{\"k\":\"C\",\"v\":{},\"fid\":{},\"p\":{}}}",
+                    json_escape(&c.content),
+                    id.as_ffi(),
+                    p_fid,
+                ));
             }
             _ => {}
         }
@@ -274,8 +297,8 @@ fn sr_entry_obj(doc: &Document, host: NodeId) -> Option<String> {
         .iter()
         .filter_map(|&k| doc_entry_deep(doc, k))
         .collect();
-    let rt_json = rt.map(|v| json_escape(v)).unwrap_or_else(|| "null".to_string());
-    let asas_json = asas.map(|v| json_escape(v)).unwrap_or_else(|| "null".to_string());
+    let rt_json = rt.map(json_escape).unwrap_or_else(|| "null".to_string());
+    let asas_json = asas.map(json_escape).unwrap_or_else(|| "null".to_string());
     Some(format!(
         "{{\"m\":\"{mode}\",\"d\":{df},\"c\":{cl},\"s\":{srl},\"r\":{cer},\"rt\":{rt_json},\"sa\":\"{sa}\",\"asas\":{asas_json},\"nodes\":[{}]}}",
         entries.join(",")

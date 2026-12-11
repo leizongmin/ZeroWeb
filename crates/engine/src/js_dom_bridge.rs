@@ -5013,13 +5013,19 @@ const HTML_STREAM_SESSION_CAP: usize = 64;
 /// noscript 按 markup）；`quirks_quirks`＝context 文档 compatMode 传播
 /// （stream-fragment-context C5——quirks 下 `<p><table>` 不闭 p）。
 pub fn html_stream_create(ctx_ns: &str, ctx_tag: &str, scripting: bool, quirks_quirks: bool) -> u64 {
+    // k358：context local 归一（trim＋ASCII 小写）——shim `_realTag` 返回大写
+    // tagName，html5ever fragment context 插入模式选择按 LocalName 原样匹配
+    //（"TABLE" ≠ "table" → 恒落 InBody＝表族上下文全灭）。旧批解析臂同归一
+    //（`parse_html_fragment` 消费链 js_dom_bridge.rs `lowered` 同章）。
+    // https://html.spec.whatwg.org/multipage/parsing.html#reset-the-insertion-mode-appropriately
+    let ctx_local = ctx_tag.trim().to_ascii_lowercase();
     let sid = HTML_STREAM_NEXT_SID.with(|n| {
         let mut n = n.borrow_mut();
         let v = *n;
         *n += 1;
         v
     });
-    let session = zero_dom::HtmlStreamSession::create(ctx_ns, ctx_tag, scripting, quirks_quirks);
+    let session = zero_dom::HtmlStreamSession::create(ctx_ns, &ctx_local, scripting, quirks_quirks);
     HTML_STREAM_SESSIONS.with(|reg| {
         let mut reg = reg.borrow_mut();
         if reg.len() >= HTML_STREAM_SESSION_CAP {

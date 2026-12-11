@@ -347,10 +347,16 @@ impl DomBuilder {
     }
 
     /// k358（wptfyi-dom）：取走流式会话 pop 日志（开元素弹出序——元素完成点；
-    /// 仅流式会话构建器有账，常规解析返空表）。
+    /// 仅流式会话构建器有账，常规解析返空表）。取走后**换入空账**（Option
+    /// 置 None 会永久杀掉 `pop` 回调记账——feed≥2 的 pop 与 close 期 EOF 弹栈
+    /// pop 全丢，v5 探针 T2 popEof 空册实证）。
     pub fn stream_take_pops(&self) -> Vec<NodeId> {
-        match self.inner.borrow_mut().stream_pop_log.take() {
-            Some(log) => log,
+        let mut inner = self.inner.borrow_mut();
+        match inner.stream_pop_log.take() {
+            Some(log) => {
+                inner.stream_pop_log = Some(Vec::new());
+                log
+            }
             None => Vec::new(),
         }
     }
@@ -384,9 +390,9 @@ impl DomBuilder {
                 .find(|&c| matches!(inner.nodes.get(c).map(|n| &n.kind), Some(NodeKind::Element(_))))
         });
         let Some(frag_root) = frag_root else {
-            return format!("{{\"ops\":[],\"pop\":[]}}");
+            return "{\"ops\":[],\"pop\":[]}".to_string();
         };
-        let pops = inner.stream_pop_log.as_ref().map(|l| l.as_slice()).unwrap_or(&[]);
+        let pops = inner.stream_pop_log.as_deref().unwrap_or(&[]);
         let pop_json: Vec<String> = pops.iter().map(|n| n.as_ffi().to_string()).collect();
         stream_walk_children(
             &inner.nodes,
@@ -506,6 +512,7 @@ pub(crate) fn stream_json_str(s: &str) -> String {
 /// 即终态）；文本首次见到发全量创建、已见且增长发 `ap` 增量段；注释首见发创建。
 /// template contents 子随宿主 op 流内联（p＝宿主 fid——批解析深 JSON 同形，
 /// contents 不再独立成树）。
+#[allow(clippy::too_many_arguments)]
 fn stream_walk_children(
     nodes: &slotmap::SlotMap<NodeId, NodeData>,
     tpl_map: &HashMap<NodeId, NodeId>,
@@ -556,11 +563,11 @@ fn stream_walk_children(
                         stack.push((c, id.as_ffi()));
                     }
                 }
-                if let Some(&tpl) = tpl_map.get(&id) {
-                    if let Some(tn) = nodes.get(tpl) {
-                        for &c in tn.children.iter().rev() {
-                            stack.push((c, id.as_ffi()));
-                        }
+                if let Some(&tpl) = tpl_map.get(&id)
+                    && let Some(tn) = nodes.get(tpl)
+                {
+                    for &c in tn.children.iter().rev() {
+                        stack.push((c, id.as_ffi()));
                     }
                 }
             }
@@ -575,30 +582,28 @@ fn stream_walk_children(
                         meta_suffix(true),
                     ));
                     text_len.insert(id, cur);
-                } else if let Some(prev) = text_len.get(&id) {
-                    if cur > *prev {
-                        // ap op 带 to＝该文本节点首 token 序（排序位锚——同 feed 后
-                        // 续创建 op 必落在其 token 之后，ap 先处理＝spec 序）。
-                        ops.push(format!(
-                            "{{\"k\":\"T\",\"fid\":{},\"ap\":{}{}}}",
-                            id.as_ffi(),
-                            stream_json_str(&t.content[*prev..]),
-                            stream_meta_suffix(meta, id, false),
-                        ));
-                        text_len.insert(id, cur);
-                    }
+                } else if let Some(prev) = text_len.get(&id)
+                    && cur > *prev
+                {
+                    // ap op 带 to＝该文本节点首 token 序（排序位锚——同 feed 后
+                    // 续创建 op 必落在其 token 之后，ap 先处理＝spec 序）。
+                    ops.push(format!(
+                        "{{\"k\":\"T\",\"fid\":{},\"ap\":{}{}}}",
+                        id.as_ffi(),
+                        stream_json_str(&t.content[*prev..]),
+                        stream_meta_suffix(meta, id, false),
+                    ));
+                    text_len.insert(id, cur);
                 }
             }
-            NodeKind::Comment(c) => {
-                if seen.insert(id) {
-                    ops.push(format!(
-                        "{{\"k\":\"C\",\"v\":{},\"fid\":{},\"p\":{}{}}}",
-                        stream_json_str(&c.content),
-                        id.as_ffi(),
-                        p_fid,
-                        meta_suffix(true),
-                    ));
-                }
+            NodeKind::Comment(c) if seen.insert(id) => {
+                ops.push(format!(
+                    "{{\"k\":\"C\",\"v\":{},\"fid\":{},\"p\":{}{}}}",
+                    stream_json_str(&c.content),
+                    id.as_ffi(),
+                    p_fid,
+                    meta_suffix(true),
+                ));
             }
             _ => {}
         }
@@ -866,11 +871,11 @@ impl TreeSink for DomBuilder {
                 NodeOrText::AppendNode(node_id) => {
                     let mut inner = self.inner.borrow_mut();
                     let inner = &mut *inner;
-                    if let Some(tm) = inner.token_meta.as_mut() {
-                        if let Some(meta) = tm.get_mut(&node_id) {
-                            meta.fostered = true;
-                            meta.foster_target = Some(*element);
-                        }
+                    if let Some(tm) = inner.token_meta.as_mut()
+                        && let Some(meta) = tm.get_mut(&node_id)
+                    {
+                        meta.fostered = true;
+                        meta.foster_target = Some(*element);
                     }
                     NodeOrText::AppendNode(node_id)
                 }
