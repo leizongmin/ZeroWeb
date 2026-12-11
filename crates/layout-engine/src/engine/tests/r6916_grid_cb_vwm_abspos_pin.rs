@@ -38,6 +38,7 @@ fn assert_pos_grid(wm: &str, dir: &str, jc: &str, ai: &str, want_x: f32, want_y:
     assert_pos_grid_wrap(wm, dir, jc, ai, "nowrap", want_x, want_y, what);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn assert_pos_grid_wrap(wm: &str, dir: &str, jc: &str, ai: &str, wrap: &str, want_x: f32, want_y: f32, what: &str) {
     let html = r#"<html><head></head><body>
 <div id="grid"><div id="flex"><div id="a"></div></div></div>
