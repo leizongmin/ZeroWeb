@@ -21086,7 +21086,7 @@
           }
           Reflect.set(_pfT, 'cssText', value);
           return true;
-        } else if (p === 'relList') {
+        } else if (p === 'relList' || p === 'blocking') {
           // 刀163b：[PutForwards=rel] 写侧转发——relList 赋值（a/area/form/link HTML ns
           // + SVG a；R374 get 侧反射读对应写侧，表外元素落 expando 常规语义）。
           // DOMString 反射 null → 'null'（title/lang/dir 臂同款约定）。
@@ -21102,11 +21102,28 @@
               _pfRlTag = String(_zwTagFast(sel, handle) || '').toLowerCase();
             }
           } catch (_ePfRt) {}
-          var _pfRlHit = _pfRlNs === 'http://www.w3.org/1999/xhtml'
+          // 刀k293：link 双 [PutForwards] 成员分路——relList 转发仅 p==='relList'
+          // 时命中（link 同时具备 relList[PutForwards=rel] 与 blocking
+          // [PutForwards=value]，无 p 判别则 link.blocking= 被上面 rel 臂截走写
+          // 'rel' attr，blocking-idl-attr link 案 expected 'asdf' got '' 实证）。
+          var _pfRlHit = p === 'relList' && (_pfRlNs === 'http://www.w3.org/1999/xhtml'
             ? (_pfRlTag === 'a' || _pfRlTag === 'area' || _pfRlTag === 'link' || _pfRlTag === 'form')
-            : (_pfRlNs === 'http://www.w3.org/2000/svg' && _pfRlTag === 'a');
+            : (_pfRlNs === 'http://www.w3.org/2000/svg' && _pfRlTag === 'a'));
           if (_pfRlHit) {
             _makeProxy(sel, handle).setAttribute('rel', value === null ? 'null' : String(value));
+            return true;
+          }
+          // 刀k293（wptfyi-html）：blocking [PutForwards=value] 写侧转发——
+          // [SameObject, PutForwards=value] readonly attribute DOMTokenList
+          // blocking（link/script/style HTML ns；get 侧 R5009 片 d _classListProxy
+          // 同门）。blocking-idl-attr：el.blocking = 'asdf' → attr 'blocking' 落
+          // 'asdf'，getter DOMTokenList 值串化 'asdf'（旧版 setter 缺席落 expando
+          // → attr 空 → getter '' 3F）。
+          // https://webidl.spec.whatwg.org/#PutForwards
+          // https://html.spec.whatwg.org/multipage/semantics.html#dom-link-blocking
+          if (_pfRlNs === 'http://www.w3.org/1999/xhtml'
+              && (_pfRlTag === 'link' || _pfRlTag === 'script' || _pfRlTag === 'style')) {
+            _makeProxy(sel, handle).setAttribute('blocking', value === null ? 'null' : String(value));
             return true;
           }
         } else if (p === 'id') {

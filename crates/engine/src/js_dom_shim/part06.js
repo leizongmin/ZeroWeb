@@ -12669,6 +12669,17 @@
       globalThis.__zwDocWriteNewFrom = 0;
       // s353：解析阻塞面记账同步重置（已放行前缀归零 = 空缓冲全放行）。
       globalThis.__zwDocWriteVisLen = 0;
+      // 刀k293（wptfyi-html）：loading 相位 open＝spec abort active parser 早退
+      // 近似——document.open steps 中止活动解析器后「若 parser 因此终止 → 直接
+      // return document」，不走 erase 步骤（opening-the-input-stream/002：open
+      // 于解析期调用后 body 内容存活断言；bailout-side-effects 族同语义根）。
+      // runner 无 live parser 可中止，页面脚本执行窗（readyState 'loading'，
+      // script_gen 起点注入）近似为重置写流记账＋跳过 body wipe；complete 相位
+      //（Playwright setContent 三连，R5001 M3 片 a）erase 语义不变。
+      // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-open-steps
+      var _k293Loading = false;
+      try { _k293Loading = globalThis.document && globalThis.document.readyState === 'loading'; } catch (_eK293rs) {}
+      if (_k293Loading) return globalThis.document;
       try {
         var _dwoBody = globalThis.document.body;
         // 刀③b②：open 清空是引擎内部面（TT enforced 页 innerHTML hook 会对 ''

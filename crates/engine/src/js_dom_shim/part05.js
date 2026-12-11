@@ -31209,6 +31209,17 @@
     // 数组经迭代与 slice 同形零漂移。
     // https://webidl.spec.whatwg.org/#es-sequence
     var _mePortsSeq = [];
+    // 刀k293（wptfyi-html）：ports 成员显式 null → TypeError——MessageEventInit
+    // ports 是 sequence<MessagePort>（缺省 []），成员**在场**时走 WebIDL sequence
+    // 转换：GetMethod(V, @@iterator) 对 null 返 undefined → 抛（messageevent-
+    // constructor 'Passing null for ports member'）。成员缺席（undefined 落缺省
+    // []）与 falsy 非序列形维持既有静默口径（内部派发点 ports 实参 undefined
+    // 合法，零回归面）。
+    // https://webidl.spec.whatwg.org/#es-sequence
+    // https://html.spec.whatwg.org/multipage/comms.html#message-event-init
+    if (options && options.ports === null) {
+      throw new TypeError("Failed to construct 'MessageEvent': Failed to read the 'ports' property from 'MessageEventInit': The provided value cannot be converted to a sequence.");
+    }
     if (options && options.ports) {
       var _gK188 = (typeof Symbol !== 'undefined' && Symbol.iterator) ? options.ports[Symbol.iterator] : undefined;
       if (typeof _gK188 === 'function') {

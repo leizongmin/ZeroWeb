@@ -27419,7 +27419,17 @@
     // `_zwTargetOverride` 的事件在此保留预写值。
     if (event && event._zwTargetOverride !== undefined) {
       globalThis.__zwDwbOverrideHit = 'yes';
-      // keep pre-set target
+      // 刀k293（wptfyi-html）：预写 target 落空回填 document——script_gen 侧
+      // `ev.target = document` 对 Event getter-only accessor 赋值静默落空
+      //（sloppy no-op / strict throw 均不落槽），override 分支保住的预写值是
+      // null（the-end load/pageshow `e.target === document` 断言 2F 根因）。
+      // override 通道唯一用户＝生命周期尾 window 通道派发，spec the-end 该二
+      // 事件 target 是 Document——nullish 时回填 globalThis.document（页面
+      // `document` 同一 proxy，identity 断言成立）。
+      // https://html.spec.whatwg.org/multipage/indices.html#events-load
+      if (event.target == null && globalThis.document) {
+        try { _zwEvSetM(event, 'target', globalThis.document); } catch (_eK293bt) {}
+      }
     } else {
       globalThis.__zwDwbOverrideHit = 'no';
       _zwEvSetM(event, 'target', target);
