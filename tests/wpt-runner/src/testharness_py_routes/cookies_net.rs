@@ -3,26 +3,22 @@
 //! 315976933870b34d6ea30e3f6643403edae678ba，wptserve handler 不在语料——按上游
 //! 脚本逐条仿真）。
 //!
-//! 刀面注记（活引用集证据：扫描子目录＋helper 链 grep）：本通道活端点——
-//! `list.py`/`echo-json.py`（传输回执面：domain-attribute-* 断言腿、
-//! secure/set-from-* 回执腿）与 `set.py`（fetch 车道 Cookie 附着刀入册，
-//! `set_prefixed_cookie_via_http_test` 置位/清理通道）。`cookie.py`
-//! （`httpCookieTest` 置位通道）随该 helper 的 iframe 漏斗定谳摘除（消费页面
-//! 维持标记性 Fail，无活调用——臂体与 fetch Set-Cookie 消费链解码见 evidence，
-//! 挂 iframe 漏斗刀复活）。其余上游端点（set-cookie.py、drop*、setSameSite*、
-//! setSecure/dropSecure、redirectWithCORSHeaders、imgIfMatch、postToParent、
-//! list-cookies-for-script）在当前扫描面无活引用（调用页全在 iframe-skip/
-//! Non-secure/samesite 排除域），不移植；后续排除面回撤（recon ③ samesite
-//! 可执行子集）按需补臂。s338 既有 `cookies/resources/set-cookie.py` 臂
-//! （site.rs）不动——调用方与上游 path 参数契约本就分叉，两调用面无交集。
+//! 刀面收窄注记（活引用集证据：扫描子目录＋helper 链 grep）：本通道当前活引用
+//! 只需两端点——`list.py`/`echo-json.py`（传输回执面：domain-attribute-* 断言
+//! 腿、secure/set-from-* 回执腿）。`cookie.py`（`httpCookieTest` 置位通道）随
+//! 该 helper 的 iframe 漏斗定谳摘除（消费页面维持标记性 Fail，无活调用——臂体
+//! 与 fetch Set-Cookie 消费链解码见 evidence，挂 iframe 漏斗刀复活）。其余上游
+//! 端点（set.py、set-cookie.py、drop*、setSameSite*、setSecure/dropSecure、
+//! redirectWithCORSHeaders、imgIfMatch、postToParent、list-cookies-for-script）
+//! 在当前扫描面无活引用（调用页全在 iframe-skip/Non-secure/samesite 排除域），
+//! 不移植；后续排除面回撤（recon ③ samesite 可执行子集）按需补臂。s338 既有
+//! `cookies/resources/set-cookie.py` 臂（site.rs）不动——调用方与上游 path 参数
+//! 契约本就分叉，两调用面无交集。
 //!
-//! 传输腿现状（fetch 车道 Cookie 附着刀落地，2026-12-12）：请求侧附着＝part01
-//! s383 判据推广（credentials include 或同源，`_zwCookieHeaderForUrl` jar 检索）；
-//! 响应侧消费＝part01 settle `_zwConsumeResponseSetCookie`（Set-Cookie 经
-//! getSetCookie 特例入页域 jar，`_zwCookieSetFromWs` 协议门 wss 合成）。回执
-//! 端点按请求 Cookie 头应答——断言「不该发送」与「应发送」两腿皆真判。
-//! SameSite 读取上下文未建模（jar 不存属性面，samesite/ 目录排除维持）；
-//! redirect 中跳消费未接线（挂 httpRedirectCookieTest iframe 漏斗面）。
+//! 传输腿现状：请求侧 Cookie 附着是引擎面（part01.js s383 现窄化 classic script
+//! 车道；页面 fetch init.headers 被 R3221 forbidden request-header 门拦）——
+//! 本刀不接线，`list.py`/`echo-json.py` 回执按空 Cookie 头应答：断言「不该发送」
+//! 的腿为真通过，「应发送」的腿诚实 Fail（挂账 fetch 车道附着引擎刀）。
 
 use super::*;
 
@@ -143,26 +139,4 @@ pub(crate) fn route_cookies_echo_json_py(
     }
     let body = format!("{{ {} }}", values.join(","));
     Some(Ok(cookies_json_response(req, 200, headers, &body)))
-}
-
-/// `cookies/resources/set.py` 臂——query 原文 percent 解码后作 `Set-Cookie` 回应
-/// （上游 `unquote(request.url_parts.query)` 1:1——cookie 串可含空格（`Expires`
-/// 属性日期）须解码；wptserve `unquote` 不转 `+`，`percent_decode_str` 同形），
-/// 体 `{"success": true}` 逐字节镜像。消费腿＝shim settle `_zwConsumeResponseSetCookie`
-/// 将响应 Set-Cookie 入页域 jar（part01 cookies 传输刀，viaHttpApi 存储）。
-/// https://github.com/web-platform-tests/wpt/blob/315976933870/cookies/resources/set.py
-pub(crate) fn route_cookies_set_py(
-    _ctx: &PyEndpointCtx,
-    _clean: &str,
-    path_part: &str,
-    req: &zero_engine::fetch_bridge::FetchRequest,
-) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
-    let query = path_part.split_once('?').map(|(_, query)| query).unwrap_or("");
-    let query = query.split('#').next().unwrap_or(query);
-    let cookie = percent_encoding::percent_decode_str(query)
-        .decode_utf8_lossy()
-        .to_string();
-    let mut headers = cookies_cors_json_headers(req);
-    headers.push(("Set-Cookie".into(), cookie));
-    Some(Ok(cookies_json_response(req, 200, headers, "{\"success\": true}")))
 }

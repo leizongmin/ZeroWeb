@@ -829,22 +829,8 @@ pub(crate) fn route_inspect_headers(
     // 消费 `?filter_name=User-Agent` 断言 XHR 回显 UA 头）：命中请求头逐行回显
     // body 形 `Name: value\n`（上游 wptserve writer.write；大小写不敏感匹配，
     // 名按请求侧原样回显）。?headers=/?cors= 两臂既有语义不变。
-    // 刀xhre-ct（wptfyi-network）：filter_value 臂——上游 get_response 的
-    // `if filter_value:` 分支**优先**于 filter_name（值域臂），请求头值全值
-    // 精确匹配（isomorphic_encode 字节等值）→ 每命中回 `name,`（无换行，逐项
-    // 追加；xhr/setrequestheader-header-allowed 消费 `?filter_value=t1, t2`
-    // 断同名多值 combine）。?filter_value 缺席或空值回落 filter_name 臂（上游
-    // 同形——空串 falsy 走 elif）。
-    //   https://github.com/web-platform-tests/wpt/blob/3159769/xhr/resources/inspect-headers.py
     let mut body = String::new();
-    if let Some(want_value) = wpt_query_value(query, "filter_value").filter(|f| !f.is_empty()) {
-        for (name, value) in &req.headers {
-            if value == &want_value {
-                body.push_str(name.as_str());
-                body.push(',');
-            }
-        }
-    } else if let Some(filter) = wpt_query_value(query, "filter_name").filter(|f| !f.is_empty()) {
+    if let Some(filter) = wpt_query_value(query, "filter_name").filter(|f| !f.is_empty()) {
         for (name, value) in &req.headers {
             if name.eq_ignore_ascii_case(&filter) {
                 body.push_str(&format!("{}: {}\n", name, value));

@@ -1545,21 +1545,7 @@
         var _zwBaseU = (typeof globalThis._zwDocBaseURL === 'function')
           ? globalThis._zwDocBaseURL() : String(globalThis.location.href || 'about:blank');
         _zwOpenHref = new URL(_zwUrlArg == null || _zwUrlArg === '' ? 'about:blank' : String(_zwUrlArg), _zwBaseU).href;
-      } catch (_eK188u) {
-        // 刀k292（wptfyi-html）：window open steps 步 8 URL parse failure →
-        // SyntaxError DOMException（旧行为吞解析失败回落 about:blank——
-        // window-open-invalid-url assert_throws_dom("SyntaxError") 面）。缺省形
-        //（缺参/undefined/空串 → about:blank，spec 步 3）不 throw；base URL
-        // 解析失败维持旧宽容回落（无语料钉面）。
-        // https://html.spec.whatwg.org/multipage/window-object.html#window-open-steps
-        var _zwBadUrl = (arguments.length >= 1 && arguments[0] != null && arguments[0] !== '')
-          ? String(arguments[0]) : '';
-        if (_zwBadUrl !== '') {
-          throw new (globalThis.DOMException || Error)(
-            'Failed to parse URL from ' + _zwBadUrl, 'SyntaxError');
-        }
-        _zwOpenHref = 'about:blank';
-      }
+      } catch (_eK188u) { _zwOpenHref = 'about:blank'; }
       // k188：named target 复用（rules for choosing a navigable existing 分支）
       // ——同名再 open → 在既有窗装载（windowType existing，步 16 noopener 仅
       // 抑制 set opener，既有 opener 关系保持——noopener-target 页断 haveOpener
@@ -1867,11 +1853,6 @@
       } catch (_e290win) {}
       return _zwOpenWin;
     } catch (_eOpen) {
-      // 刀k292（wptfyi-html）：URL parse failure 的 SyntaxError 须穿透本函数级
-      // 容错回落（window open steps 步 8 throw 语义——被 _eOpen 吞成 null 违反
-      // window-open-invalid-url assert_throws_dom 钉面）。函数体内 name
-      // 'SyntaxError' 的运行时异常仅此刀自抛一种，其余内部错误维持 null 容错。
-      if (_eOpen && _eOpen.name === 'SyntaxError') throw _eOpen;
       return null;
     }
   };

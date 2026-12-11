@@ -7804,7 +7804,6 @@ dependencies = [
  "encoding_rs",
  "flate2",
  "getrandom 0.3.4",
- "hashbrown 0.17.1",
  "jpeg-encoder",
  "k12",
  "ml-dsa",

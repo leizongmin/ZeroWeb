@@ -5166,16 +5166,6 @@ pub const NET_API_CORPUS_SUBDIRS: &[&str] = &[
     // simple 语义升级 + redirect-empty-location.py 新 fixture 后导入；`.h2.` 形态案
     // skip 规则排除）。
     "fetch/api/redirect",
-    // wptfyi-network DC-2 fetch/api 余量分片首刀（刀fetch-metadata）：Sec-Fetch-*
-    // 请求头发射面——generated element-* 形态族（http 页断言头缺席＝非 trustworthy
-    // 目的地，https 页断言 dest/mode/site 精确值）＋fetch()/style 顶层页。
-    // 通道条目双态：`fetch/metadata` 只枚举顶层页（walker 非递归），`generated/`
-    // 显式单列（66 页元素族）。端点族 resources/record-headers.py / record-header
-    // .py / echo-as-json.py 由 py 路由注册表承接（键内部化——原始 uuid query 值
-    // 直作 stash 键，不引 md5）；排除面（worker/SW/worklet/元素臂缺席车道/多窗
-    // 编排）走 net_api_case_skipped metadata 块，逐域记账。
-    "fetch/metadata",
-    "fetch/metadata/generated",
     "fetch/data-urls",
     "fetch/content-type",
     "fetch/content-length",
@@ -5233,22 +5223,7 @@ fn net_api_case_uses_http_page(case_name: &str) -> bool {
     //（secure-context 面，document.cookie Secure/SameSite 判据前提）+ wss 连接
     //（constants.sub.js location.protocol 臂翻 wss 分支）。wpt_flags=https 落在
     // case 名 query 里，路径前缀仍命中；页锚归 https://wpt.test（无端口锚）。
-    NET_API_CORPUS_SUBDIRS.iter().any(|dir| case_name.starts_with(dir))
-        && !case_name.contains("wpt_flags=https")
-        // 刀fetch-metadata：metadata `.https.` 中缀案页锚 https——helper.sub.js
-        // makeRequestURL 缺省臂 httpsOrigin（https://{{host}}:{{ports[https][0]}}
-        // 替换值 https://wpt.test:8444）即页 origin 同口；http 页锚下 https 目的
-        // 地跨源（baseline「Failed to fetch」根因）。非 trustworthy 断言臂（gen
-        // http 页族）维持 http 锚不动。metadata_case_uses_ported_origin 同款。
-        && !(case_name.starts_with("fetch/metadata/") && case_name.contains(".https."))
-}
-
-/// wptfyi-network DC-2 刀fetch-metadata：metadata `.https.` 案页锚端口化
-/// wpt.test:8444——上游 wptserve 形态下 `.https.` 页由 https 交付，页 origin 与
-/// helper.sub.js httpsOrigin/httpsSameSite 臂（{{ports[https][0]}} 替换值 8444）
-/// 同口，site 断言（same-origin/same-site）不再撕裂。security gen 端口化先例。
-fn metadata_case_uses_ported_origin(case_name: &str) -> bool {
-    case_name.starts_with("fetch/metadata/") && case_name.contains(".https.")
+    NET_API_CORPUS_SUBDIRS.iter().any(|dir| case_name.starts_with(dir)) && !case_name.contains("wpt_flags=https")
 }
 
 /// 刀105（wptfyi-html Origin.from）：html/browsers/origin/api 页锚 http :8000——
@@ -5393,80 +5368,6 @@ fn net_api_case_skipped(relative: &str, source: &str) -> bool {
         || relative == "fetch/http-cache/basic-auth-cache-test-ref.html"
     {
         return true;
-    }
-    // wptfyi-network DC-2 刀fetch-metadata：metadata 语料排除面（fetch/metadata/
-    // 前缀案名门——逐域记账，理由与回收条件随各条；worker/SW 源面由下方通用源筛
-    // 承接不重列）。KEPT 面＝shim fetch 车道旗标可派生 dest/mode 的臂：img/
-    // picture/input-image（_zwImgChannel/_zwImgMixedGateDepth/_zwPicMixedGateDepth
-    // → image）、stylesheet link（_zwSsChannel → style）、classic script
-    //（_zwScriptChannel/_zwSflHint → script）、fetch()（dest empty、mode 原值）、
-    // 模块 import 面（script-module-*/script-json-*/script-text-*——模块车道旗标
-    // 未分化，probe 记账后定 skip 或引擎臂）、fetch-preflight/trailing-dot
-    //（.any.js——preflight OPTIONS 臂挂 slice 2）。
-    if relative.starts_with("fetch/metadata/") {
-        const METADATA_SKIP_PAGE_PREFIXES: &[&str] = &[
-            // worklet 车道（addModule 引擎缺席——recon 挂账风险条 1）。
-            "audioworklet.",
-            "paint-worklet.",
-            // 顶层 worklet 页文件名变体（generated/ 页为 `audioworklet.`，顶层
-            // 页为 `audio-worklet.`——probe-2 定谳整页 1F 同因排除）。
-            "audio-worklet.",
-            // 元素臂车道缺席（embed/object/track 媒体与插件元素、a/area href 不
-            // 触发取回、iframe/frame 导航子文档、meta-refresh/link-prefetch/
-            // link-icon(favicon)/video/video-poster/audio 媒体车道）。
-            "element-a.",
-            "element-area.",
-            "element-frame.",
-            "element-iframe.",
-            "element-embed.",
-            "element-object.",
-            "element-meta-refresh.",
-            "element-link-",
-            "element-video",
-            "element-audio.",
-            // input-image（probe-2 定谳整页 Timeout——input image 元素取回车道
-            // 未接入 shim fetch 漏斗，页零子测 settle）。
-            "element-input-image.",
-            // 表单导航编排（form submit 替换文档——多文档管道同因排除）。
-            "form-submission.",
-            // CSS 内部资源车道（background-image/@font-face 由 CSS 管道取回，
-            // 未证实流经 shim fetch 车道——probe 后回收）+ SVG image 车道。
-            "css-font-face.",
-            "css-images.",
-            "svg-image.",
-            // 顶层页元素臂与编排面：object/embed/track 元素车道、text 动态
-            // import with {type:"text"}（import attributes + text dest）、
-            // navigation（{{headers[...]}} 服务面 + navigate face 挂 slice 2）、
-            // preload（link rel=preload 车道缺席）。
-            "embed.",
-            "object.",
-            "track.",
-            "text.",
-            "preload.",
-            "navigation.",
-            // 多窗/卸载/表单导航编排（multi-globals 先例——window.open/unload/
-            // 同站跨端口 window.open 面；form-submission 导航替换文档）。
-            "window-open.",
-            "unload.",
-            "same-site-different-port.",
-            "window-history.",
-            "window-location.",
-            "header-refresh.",
-            // header-link 面（header-link.py 端点暂缓臂 + Link 响应头预载）。
-            "header-link.",
-            // report 面（CSP report-to 通道缺席——post-to-owner.py 暂缓臂同域）。
-            "report.",
-            // SW 编排面（probe-2 定谳 44F 整页——SW 经 helper 间接注册，页面源
-            // 无 `navigator.serviceWorker` 字面使通用源筛漏检；注册+respondWith
-            // + frame.html 三层编排＝worker 族管道同因排除）。
-            "fetch-via-serviceworker.",
-        ];
-        if METADATA_SKIP_PAGE_PREFIXES
-            .iter()
-            .any(|prefix| name.starts_with(prefix))
-        {
-            return true;
-        }
     }
     if relative.contains("/resources/") {
         return true;
@@ -6790,11 +6691,6 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
     // {{ports[https][0]}} 替换值同口）。
     let page_authority = if navigation_case_uses_ported_origin(case_name) {
         "wpt.test:9443"
-    } else if metadata_case_uses_ported_origin(case_name) {
-        // wptfyi-network DC-2 刀fetch-metadata：metadata `.https.` 案锚
-        // wpt.test:8444（谓词注释见 metadata_case_uses_ported_origin——页 origin
-        // 与 helper.sub.js httpsOrigin 臂 {{ports[https][0]}} 替换值同口）。
-        "wpt.test:8444"
     } else if security_gen_case_uses_ported_origin(case_name) {
         if security_gen_case_uses_http_page(case_name) {
             "wpt.test:8000"
@@ -6855,15 +6751,6 @@ pub(crate) fn apply_wpt_substitutions(source: &str) -> String {
         .replace("{{hosts[alt][]}}", "alt.wpt.test")
         .replace("{{hosts[alt][www]}}", "www1.alt.wpt.test")
         .replace("{{hosts[alt][www2]}}", "www2.alt.wpt.test")
-        // 刀fetch-metadata：空 site 键族（{{hosts[][...]}}——helper.sub.js
-        // httpSameSite/httpsSameSite 臂 {{hosts[][www]}} 与 preload/trailing-dot
-        // 语料 {{hosts[][www2]}}）。此前字面残留令 makeRequestURL 产出
-        // `http://{{ho…` Invalid URL（baseline 根因②）。www/www2 子域与 {{host}}
-        // 同可注册域（wpt.test）——site 判定 same-site 臂的物理前提；TLS fixture
-        // 叶证书 `*.wpt.test` 通配覆盖（ws_fixture SAN 面含 www./alt. 变体）。
-        .replace("{{hosts[][www]}}", "www.wpt.test")
-        .replace("{{hosts[][www2]}}", "www2.wpt.test")
-        .replace("{{hosts[][]}}", "wpt.test")
         // 端口值对齐上游 /common/get-host-info.js 真值（http [8000,8081]、https
         // [8444,8443]）——[0] 必须非默认端口：真 WPT 环境下字符串字面量（"…:8000/"）
         // 与 `new URL().origin` 序列化形（非默认端口保留）两判据形殊途同归；曾映射
@@ -9862,13 +9749,6 @@ fn wpt_data_fetch_handler_with_stash(
     // 臂共享调用方传入的同一 Arc；None 回落空表——test 包装零共享，语义注记见
     // testharness_py_routes::security_features）。
     let secfeat_stash = secfeat_stash.unwrap_or_default();
-    // wptfyi-network DC-2 刀fetch-metadata：fetch/metadata/resources/ 端点族的
-    // 案级 stash（uuid → 记录头 JSON；put 首写胜出、retrieve/take 取走清空——
-    // 上游 wptserve server.stash 语义 1:1。record-headers.py 全头记录与
-    // record-header.py 四字段记录共享同一表——键为 uuid 案内唯一。handler
-    // per-case 构建，案内键自清、跨案零泄漏，同 beacon_stash 先例；端点臂语义
-    // 注记见 testharness_py_routes::metadata_net）。
-    let metadata_stash: crate::testharness_py_routes::MetadataStash = std::sync::Arc::default();
     // http-cache goal M1-b：案级 HTTP 缓存（DC-3 单实现——直接复用 zero-net
     // HttpCache，与浏览器通道同一缓存语义层；包裹器见 wpt_cache_py_wrapped_handler）。
     let case_cache = std::sync::Arc::new(std::sync::Mutex::new(zero_net::HttpCache::new()));
@@ -9897,7 +9777,6 @@ fn wpt_data_fetch_handler_with_stash(
         cache_py_stash: std::sync::Arc::clone(&cache_py_stash),
         http_cache_py_stash,
         secfeat_stash,
-        metadata_stash,
         case_cache: std::sync::Arc::clone(&case_cache),
     });
     let base: zero_engine::fetch_bridge::FetchHandler =

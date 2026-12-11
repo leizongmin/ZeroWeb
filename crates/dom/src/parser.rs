@@ -121,38 +121,6 @@ pub fn parse_html_fragment_with_scripting(
     doc
 }
 
-/// k356（wptfyi-dom）：[`parse_html_fragment_with_scripting`] 的 token 序记账变体
-/// （流式 inert 底座 opt-in——DomBuilder 逐 token 记 [`TokenMeta`] 侧表，随
-/// Document 携带；其余行为逐字节同源）。消费端见 [`TokenMeta`] 注。
-pub fn parse_html_fragment_with_scripting_meta(
-    html: &str,
-    namespace: &str,
-    local_name: &str,
-    scripting_enabled: bool,
-) -> Document {
-    use html5ever::driver::ParseOpts;
-    use markup5ever::{LocalName, Namespace, QualName};
-    use tendril::TendrilSink;
-
-    let owned;
-    let html = if namespace == HTML_NAMESPACE {
-        html
-    } else {
-        owned = translate_cdata_sections(html);
-        owned.as_str()
-    };
-    let context_qname = QualName::new(None, Namespace::from(namespace), LocalName::from(local_name));
-    let builder = DomBuilder::with_token_tracking();
-    let mut opts = ParseOpts::default();
-    opts.tree_builder.scripting_enabled = scripting_enabled;
-    let parser = html5ever::parse_fragment(builder, opts, context_qname, Vec::new(), scripting_enabled);
-    let prepassed = declarative_shadow::restore_declarative_shadow_templates(html);
-    let mut doc = parser.one(prepassed.as_ref());
-    declarative_shadow::restore_shadowrootmode_values(&mut doc);
-    doc.set_scripting_enabled(scripting_enabled);
-    doc
-}
-
 /// [`parse_html_fragment_with_scripting`] 的**声明式 shadow 物化**变体（M3 Batch 2，
 /// s180/gethtml）——`setHTMLUnsafe` / `parseHTMLUnsafe` 的解析面（whatwg/dom#831：
 /// 物化只属文档加载与 unsafe 双 API）。解析后 [`Document::materialize_declarative_shadow_roots`]
@@ -174,24 +142,6 @@ pub fn parse_html_fragment_with_scripting_materialized(
     // handle 域转登门 falsy＝corpus 7F 共享根因）。挂载在物化臂之后、template 元
     // 素存活（非消费——s10k2 二分锚形），scripting 域门同文档路径（inert 不物化）。
     // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
-    if scripting_enabled {
-        doc.attach_empty_declarative_shadow_roots();
-    }
-    doc
-}
-
-/// k356（wptfyi-dom）：[`parse_html_fragment_with_scripting_materialized`] 的 token
-/// 序记账孪生（流式 inert 底座 opt-in）——解析臂走
-/// [`parse_html_fragment_with_scripting_meta`]，物化/空根挂载步骤与原函数逐字节
-/// 同形（NodeIds 稳定，物化移模板不失效侧表）。
-pub fn parse_html_fragment_with_scripting_materialized_meta(
-    html: &str,
-    namespace: &str,
-    local_name: &str,
-    scripting_enabled: bool,
-) -> Document {
-    let mut doc = parse_html_fragment_with_scripting_meta(html, namespace, local_name, scripting_enabled);
-    doc.materialize_declarative_shadow_roots();
     if scripting_enabled {
         doc.attach_empty_declarative_shadow_roots();
     }
@@ -244,28 +194,6 @@ pub fn parse_html_from_file(path: &std::path::Path) -> std::io::Result<Document>
 
 // ── DomBuilder ──────────────────────────────────────────────────────
 
-/// k356（wptfyi-dom）：流式 token 序侧表条目——opt-in fragment 特化解析逐 token
-/// 记账。`ord`＝元素/文本/注释 token 发序（1 起，create_element/create_comment/
-/// create_pi/append(新文本) 回调序＝token 序）；`fostered`＋`foster_target`＝
-/// foster parenting 上下文（html5ever 树构建器 foster 分支唯一入口
-/// `append_based_on_parent_node` 回调——target＝last table handle，spec
-/// 「appropriate place for inserting a node」foster 分支）。消费端：bridge 深条目
-/// JSON per-node `to`/`f`/`fid` 字段 → part15 位置方法族 token 序重放（批解析把
-/// 静态 foster 结果烧死在树序里，script 副作用形态的运行态树形状与批解析树形状
-/// 本身不同——重放必须解析层带出 token 序；表族 foster 簇 14F 勘根，蓝图见
-/// wptfyi-dom evidence 2026-12-12-k356）。仅 opt-in 构建器记账，常规解析零成本。
-pub struct TokenMeta {
-    /// token 发序（1 起，create_element/create_comment/create_pi/append(新文本)
-    /// 回调序＝token 处理序）——重放调度键。
-    pub ord: u64,
-    /// 该 token 经 foster parenting 插入（html5ever append_based_on_parent_node
-    /// 回调入口）。
-    pub fostered: bool,
-    /// foster 落位目标（last table handle——spec「appropriate place」foster 分支；
-    /// 重放时按其**当前**树位解析插入点）。
-    pub foster_target: Option<NodeId>,
-}
-
 /// DOM 树构建器，实现 html5ever 的 TreeSink trait。
 ///
 /// 使用 `RefCell` 提供内部可变性，使 html5ever 可以通过 `&self` 修改 DOM 树。
@@ -291,11 +219,6 @@ struct DomBuilderInner {
     /// ElementData 字段同 [`DomBuilderInner::template_contents_map`] 尺寸敏感理由）。
     /// finish 后经 `into_document` → `Document::from_builder_parts` 搬移。
     is_value_map: HashMap<NodeId, String>,
-    /// k356（wptfyi-dom）：流式 token 序侧表（同 [`TokenMeta`] 注）——仅 opt-in
-    /// 构建器（[`DomBuilder::with_token_tracking`]）为 Some；counter＝已发 token 数。
-    /// finish 后经 `into_document` → `Document::set_token_meta` 搬移。
-    token_meta: Option<HashMap<NodeId, TokenMeta>>,
-    token_ord: u64,
 }
 
 impl DomBuilder {
@@ -315,18 +238,8 @@ impl DomBuilder {
                 template_contents_map: HashMap::new(),
                 form_owner_map: HashMap::new(),
                 is_value_map: HashMap::new(),
-                token_meta: None,
-                token_ord: 0,
             }),
         }
-    }
-
-    /// k356（wptfyi-dom）：创建携带 token 序记账的构建器（流式 inert 底座 opt-in——
-    /// 仅 [`parse_html_fragment_with_scripting_meta`] 消费，常规解析零成本）。
-    pub fn with_token_tracking() -> Self {
-        let b = Self::new();
-        b.inner.borrow_mut().token_meta = Some(HashMap::new());
-        b
     }
 
     /// 消费构建器，返回 Document。
@@ -344,9 +257,6 @@ impl DomBuilder {
         );
 
         doc.set_quirks_mode(inner.quirks_mode);
-        if let Some(meta) = inner.token_meta {
-            doc.set_token_meta(meta);
-        }
         // 检测 XHTML 文档（DOCTYPE public_id 含 "XHTML"），置位 content_is_xml 供
         // style-system matcher 按大小写敏感语义处理属性值选择器（CSS Selectors §6.3）。
         doc.detect_and_set_content_is_xml();
@@ -440,63 +350,24 @@ impl TreeSink for DomBuilder {
         if let Some(v) = is_value {
             inner.is_value_map.insert(id, v);
         }
-        // k356：token 序记账（opt-in）——create_element 回调＝start tag token 处理点。
-        let inner = &mut *inner;
-        if let Some(tm) = inner.token_meta.as_mut() {
-            inner.token_ord += 1;
-            tm.insert(
-                id,
-                TokenMeta {
-                    ord: inner.token_ord,
-                    fostered: false,
-                    foster_target: None,
-                },
-            );
-        }
         id
     }
 
     fn create_comment(&self, text: StrTendril) -> Self::Handle {
         let mut inner = self.inner.borrow_mut();
-        let id = inner
+        inner
             .nodes
-            .insert(NodeData::new(NodeKind::Comment(CommentData::new(&text))));
-        let inner = &mut *inner;
-        if let Some(tm) = inner.token_meta.as_mut() {
-            inner.token_ord += 1;
-            tm.insert(
-                id,
-                TokenMeta {
-                    ord: inner.token_ord,
-                    fostered: false,
-                    foster_target: None,
-                },
-            );
-        }
-        id
+            .insert(NodeData::new(NodeKind::Comment(CommentData::new(&text))))
     }
 
     fn create_pi(&self, target: StrTendril, data: StrTendril) -> Self::Handle {
         let mut inner = self.inner.borrow_mut();
-        let id = inner.nodes.insert(NodeData::new(NodeKind::ProcessingInstruction(
+        inner.nodes.insert(NodeData::new(NodeKind::ProcessingInstruction(
             ProcessingInstructionData {
                 target: target.to_string(),
                 data: data.to_string(),
             },
-        )));
-        let inner = &mut *inner;
-        if let Some(tm) = inner.token_meta.as_mut() {
-            inner.token_ord += 1;
-            tm.insert(
-                id,
-                TokenMeta {
-                    ord: inner.token_ord,
-                    fostered: false,
-                    foster_target: None,
-                },
-            );
-        }
-        id
+        )))
     }
 
     fn append(&self, parent: &Self::Handle, child: NodeOrText<Self::Handle>) {
@@ -549,19 +420,6 @@ impl TreeSink for DomBuilder {
                     }
                 } else {
                     let text_id = inner.nodes.insert(NodeData::new(NodeKind::Text(TextData::new(&text))));
-                    // k356：character token 记账（opt-in）——新建文本节点＝文本 token。
-                    let inner = &mut *inner;
-                    if let Some(tm) = inner.token_meta.as_mut() {
-                        inner.token_ord += 1;
-                        tm.insert(
-                            text_id,
-                            TokenMeta {
-                                ord: inner.token_ord,
-                                fostered: false,
-                                foster_target: None,
-                            },
-                        );
-                    }
                     if let Some(child_data) = inner.nodes.get_mut(text_id) {
                         child_data.parent = Some(*parent);
                     }
@@ -576,54 +434,9 @@ impl TreeSink for DomBuilder {
     fn append_based_on_parent_node(
         &self,
         element: &Self::Handle,
-        prev_element: &Self::Handle,
+        _prev_element: &Self::Handle,
         child: NodeOrText<Self::Handle>,
     ) {
-        // k356（wptfyi-dom）：本回调＝html5ever 树构建器 foster parenting 唯一入口
-        // （spec「appropriate place for inserting a node」foster 分支——last table
-        // 有 parent → 其前位；无 parent → prev_element 位）。opt-in 记账： fostered
-        // 旗标＋target（last table）落侧表；文本 token 在此就地建节点（append 臂
-        // 建的文本拿不到 foster 上下文），随元素同形标 fostered。
-        // https://html.spec.whatwg.org/multipage/parsing.html#appropriate-place-for-inserting-a-node
-        let tracking = {
-            let inner = self.inner.borrow();
-            inner.token_meta.is_some()
-        };
-        let child = if tracking {
-            match child {
-                NodeOrText::AppendText(text) => {
-                    let mut inner = self.inner.borrow_mut();
-                    let inner = &mut *inner;
-                    let ord = inner.token_ord + 1;
-                    let text_id = inner.nodes.insert(NodeData::new(NodeKind::Text(TextData::new(&text))));
-                    if let Some(tm) = inner.token_meta.as_mut() {
-                        inner.token_ord = ord;
-                        tm.insert(
-                            text_id,
-                            TokenMeta {
-                                ord,
-                                fostered: true,
-                                foster_target: Some(*element),
-                            },
-                        );
-                    }
-                    NodeOrText::AppendNode(text_id)
-                }
-                NodeOrText::AppendNode(node_id) => {
-                    let mut inner = self.inner.borrow_mut();
-                    let inner = &mut *inner;
-                    if let Some(tm) = inner.token_meta.as_mut() {
-                        if let Some(meta) = tm.get_mut(&node_id) {
-                            meta.fostered = true;
-                            meta.foster_target = Some(*element);
-                        }
-                    }
-                    NodeOrText::AppendNode(node_id)
-                }
-            }
-        } else {
-            child
-        };
         let has_parent = {
             let inner = self.inner.borrow();
             inner.nodes.get(*element).and_then(|n| n.parent).is_some()
@@ -632,7 +445,7 @@ impl TreeSink for DomBuilder {
         if has_parent {
             self.append_before_sibling(element, child);
         } else {
-            self.append(prev_element, child);
+            self.append(element, child);
         }
     }
 

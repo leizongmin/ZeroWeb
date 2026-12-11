@@ -1089,21 +1089,7 @@
           } else {
             var inner = n.childNodes || [];
             var args = [i, 1];
-            // k356（wptfyi-dom）：foster 元数据随解包下放——被解包元素自身带
-            // foster 落位元数据（__zwF，流式记账底座 deep_entry_json_unsafe_m
-            // 发射）而子无时，子继承该目标。spec 形：rwce 元素在表族 foster 域
-            // 被 span token foster 到 table 前，其子 token 的落位＝同一 foster
-            // 位；解包剥掉元素皮后若不下放，子按普通 token append（shape1
-            // text/bold 滞留实证）。非流条目（innerHTML 面）无 __zwF 零赋值。
-            var _k356uwF = null;
-            try { _k356uwF = (n.__zwF != null) ? n.__zwF : null; } catch (_eK356uw) { _k356uwF = null; }
-            for (var j = 0; j < inner.length; j++) {
-              var _k356uwC = inner[j];
-              if (_k356uwF != null && _k356uwC) {
-                try { if (_k356uwC.__zwF == null) _k356uwC.__zwF = _k356uwF; } catch (_eK356uwF) {}
-              }
-              args.push(_k356uwC);
-            }
+            for (var j = 0; j < inner.length; j++) args.push(inner[j]);
             Array.prototype.splice.apply(kids, args);
           }
         } else {

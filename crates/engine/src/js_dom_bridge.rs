@@ -4779,18 +4779,15 @@ pub fn parse_html_subtree_deep_json_unsafe(
                 // textarea 等 rawtext tokenizer 态与 table 族插入模式从未生效）。
                 // https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-parsing-algorithm
                 let ctx_lc = ctx.to_ascii_lowercase();
-                // k356（wptfyi-dom）：流式 token 序记账——物化孪生（NodeIds 稳定，
-                // 物化移模板不失效侧表），meta 随条目发射（无条目路径零字节）。
-                let frag = zero_dom::parse_html_fragment_with_scripting_materialized_meta(
+                let frag = zero_dom::parse_html_fragment_with_scripting_materialized(
                     html,
                     "http://www.w3.org/1999/xhtml",
                     &ctx_lc,
                     scripting,
                 );
-                let meta = frag.token_meta();
                 let entries: Vec<String> = fragment_top_level_children(&frag)
                     .into_iter()
-                    .filter_map(|c| deep_entry_json_unsafe_m(&frag, c, meta))
+                    .filter_map(|c| deep_entry_json_unsafe(&frag, c))
                     .collect();
                 return format!("[{}]", entries.join(","));
             }
@@ -4810,13 +4807,10 @@ pub fn parse_html_subtree_deep_json_unsafe(
             // k278：foreign context 集成点透传——同 [`parse_html_subtree_deep_json`]
             // foreign 分支注（物化对偶同面，防视图/写链分叉）。
             let ctx = foreign_context_local_name(context_local);
-            // k356：foreign 臂同记账孪生（流式 ctxTag 任意 ns host——SVG host 流
-            // 的表族 foster 面同语义）。
-            let frag = zero_dom::parse_html_fragment_with_scripting_materialized_meta(html, ns, &ctx, scripting);
-            let meta = frag.token_meta();
+            let frag = zero_dom::parse_html_fragment_with_scripting_materialized(html, ns, &ctx, scripting);
             let entries: Vec<String> = fragment_top_level_children(&frag)
                 .into_iter()
-                .filter_map(|c| deep_entry_json_unsafe_m(&frag, c, meta))
+                .filter_map(|c| deep_entry_json_unsafe(&frag, c))
                 .collect();
             format!("[{}]", entries.join(","))
         }
@@ -4853,47 +4847,10 @@ fn deep_attr_entry_json(a: &zero_dom::Attribute) -> String {
 }
 
 fn deep_entry_json_unsafe(doc: &Document, id: NodeId) -> Option<String> {
-    deep_entry_json_unsafe_m(doc, id, None)
-}
-
-/// k356（wptfyi-dom）：token 序记账变体——`meta` 在值时逐节点追加 `to`（token
-/// 发序）/`f`（foster 落位目标 NodeId）/`fid`（自身 NodeId，foster 目标交叉引用
-/// 键）三字段。仅流式 inert 底座（fragmentAddedUnsafeInert 链）经
-/// [`parse_html_subtree_deep_json_unsafe`] 的记账解析携带；常规深条目（innerHTML
-/// 视图/setHTMLUnsafe 物化面）走无 meta 臂零字节。
-fn deep_entry_json_unsafe_m(
-    doc: &Document,
-    id: NodeId,
-    meta: Option<&hashbrown::HashMap<NodeId, zero_dom::TokenMeta>>,
-) -> Option<String> {
     let node = doc.get(id)?;
-    // k356：meta 三字段（顺序随首个出现字段拼前导逗号；文本/注释条目同形）。
-    let meta_suffix =
-        |meta: Option<&hashbrown::HashMap<NodeId, zero_dom::TokenMeta>>, with_fid: bool, nid: NodeId| -> String {
-            let Some(m) = meta else { return String::new() };
-            let Some(tm) = m.get(&nid) else { return String::new() };
-            let mut s = format!(",\"to\":{}", tm.ord);
-            if let Some(t) = tm.foster_target {
-                // NodeId 数值化＝slotmap KeyData as_ffi（zero_dom::NodeId::as_ffi——
-                // 同文档内唯一，删除槽不复用——fid/f 交叉引用键语义足够）。
-                s.push_str(&format!(",\"f\":{}", t.as_ffi()));
-            }
-            if with_fid {
-                s.push_str(&format!(",\"fid\":{}", nid.as_ffi()));
-            }
-            s
-        };
     match &node.kind {
-        NodeKind::Text(t) => Some(format!(
-            "{{\"k\":\"T\",\"v\":{}{}}}",
-            json_str(&t.content),
-            meta_suffix(meta, false, id)
-        )),
-        NodeKind::Comment(c) => Some(format!(
-            "{{\"k\":\"C\",\"v\":{}{}}}",
-            json_str(&c.content),
-            meta_suffix(meta, false, id)
-        )),
+        NodeKind::Text(t) => Some(format!("{{\"k\":\"T\",\"v\":{}}}", json_str(&t.content))),
+        NodeKind::Comment(c) => Some(format!("{{\"k\":\"C\",\"v\":{}}}", json_str(&c.content))),
         NodeKind::Element(e) => {
             let tag = json_str(e.local_name());
             // 刀②（sanitizer-api，2026-11-22）：foreign ns 透传——与
@@ -4903,7 +4860,6 @@ fn deep_entry_json_unsafe_m(
             } else {
                 format!(",\"ns\":{}", json_str(e.namespace()))
             };
-            let meta_field = meta_suffix(meta, true, id);
             let attrs: Vec<String> = e.attributes.iter().map(deep_attr_entry_json).collect();
             let sr_field = shadow_root_entry_json(doc, id);
             let raw_kids = match doc.template_contents_children(id) {
@@ -4916,19 +4872,17 @@ fn deep_entry_json_unsafe_m(
                 .collect();
             let kids: Vec<String> = kids_src
                 .iter()
-                .filter_map(|&k| deep_entry_json_unsafe_m(doc, k, meta))
+                .filter_map(|&k| deep_entry_json_unsafe(doc, k))
                 .collect();
             // sr_field 自带前导逗号且可能为空，必须拼在元素对象闭括号**内**，
             // 否则产出非法 JSON、shim 端 JSON.parse 静默回退未物化臂（42 号 M3 勘根）。
-            // meta_field 同形内拼（k356——tag 后、children 前，闭括号内）。
             Some(format!(
-                "{{\"k\":\"E\",\"tag\":{}{},\"attrs\":[{}],\"children\":[{}]{}{}}}",
+                "{{\"k\":\"E\",\"tag\":{}{},\"attrs\":[{}],\"children\":[{}]{}}}",
                 tag,
                 ns_field,
                 attrs.join(","),
                 kids.join(","),
                 sr_field,
-                meta_field,
             ))
         }
         _ => None,

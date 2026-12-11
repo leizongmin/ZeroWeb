@@ -31,7 +31,6 @@ mod cookies_net;
 mod es;
 mod fetch;
 mod http_cache;
-mod metadata_net;
 mod misc;
 mod security_features;
 mod site;
@@ -41,7 +40,6 @@ use cookies_net::*;
 use es::*;
 use fetch::*;
 use http_cache::*;
-use metadata_net::*;
 use misc::*;
 use security_features::*;
 use site::*;
@@ -54,9 +52,6 @@ use xhr_endpoints::*;
 pub(crate) use security_features::{
     SecurityFeaturesStash, global_stash, secfeat_image_arm, secfeat_script_arm, secfeat_ws_stash_action,
 };
-// wptfyi-network DC-2 刀fetch-metadata：metadata 端点族 stash 类型回供构建点
-//（testharness.rs PyEndpointCtx 构建处 + security_features.rs test 包装）。
-pub(crate) use metadata_net::MetadataStash;
 
 /// fetch handler 案级上下文——原闭包捕获的 12 项 per-case 状态收敛；各表
 /// 语义注释随原声明保留在 testharness.rs 构建点（handler per-case 构建、
@@ -93,12 +88,6 @@ pub(crate) struct PyEndpointCtx {
     // `<script src>` 通道发生，announce/take 在 fetch 桥 xhr.py 通道发生）。
     // per-case 构建、案内键自清、跨案零泄漏；语义注记见 security_features.rs。
     pub(crate) secfeat_stash: SecurityFeaturesStash,
-    // wptfyi-network DC-2 刀fetch-metadata：fetch/metadata/resources/ 端点族
-    //（record-headers.py / record-header.py）案级 stash（uuid → 记录头 JSON；
-    // put 首写胜出、retrieve/take 取走清空——上游 wptserve server.stash 语义
-    // 1:1。per-case 构建、案内键自清、跨案零泄漏，语义注记见
-    // testharness_py_routes::metadata_net）。
-    pub(crate) metadata_stash: MetadataStash,
     #[allow(dead_code)]
     // 与外层 wpt_cache_py_wrapped_handler 共享同一 Arc（包裹器承载缓存语义；dispatch 内 cache.py 臂直调 fixture）——切片对齐保留
     pub(crate) case_cache: Arc<Mutex<zero_net::HttpCache>>,
@@ -192,9 +181,8 @@ fn py_routes() -> &'static [PyRoute] {
         },
         // cookies sidecar 预置刀（wptfyi-network DC-2）——cookies/resources/
         // 传输回执端点族（活引用集 list.py/echo-json.py；cookie.py 随
-        // httpCookieTest iframe 漏斗定谳摘除；刀面收窄与传输腿注记见
-        // cookies_net.rs 模块头）。set.py 随 fetch 车道 Cookie 附着刀入册
-        //（set_prefixed_cookie_via_http_test 置位/清理通道）。
+        // httpCookieTest iframe 漏斗定谳摘除；刀面收窄与传输腿现状注记见
+        // cookies_net.rs 模块头）。
         PyRoute {
             matches: PyRouteMatch::Exact("cookies/resources/list.py"),
             handle: route_cookies_list_py,
@@ -202,26 +190,6 @@ fn py_routes() -> &'static [PyRoute] {
         PyRoute {
             matches: PyRouteMatch::Exact("cookies/resources/echo-json.py"),
             handle: route_cookies_echo_json_py,
-        },
-        PyRoute {
-            matches: PyRouteMatch::Exact("cookies/resources/set.py"),
-            handle: route_cookies_set_py,
-        },
-        // 刀fetch-metadata（wptfyi-network DC-2 fetch/api 余量分片首刀）——
-        // fetch/metadata/resources/ 端点族（活引用集 record-headers.py/echo-as
-        // -json.py/record-header.py；键前缀响应形与暂缓臂记账见 metadata_net.rs
-        // 模块头）。
-        PyRoute {
-            matches: PyRouteMatch::Exact("fetch/metadata/resources/record-headers.py"),
-            handle: route_metadata_record_headers_py,
-        },
-        PyRoute {
-            matches: PyRouteMatch::Exact("fetch/metadata/resources/record-header.py"),
-            handle: route_metadata_record_header_py,
-        },
-        PyRoute {
-            matches: PyRouteMatch::Exact("fetch/metadata/resources/echo-as-json.py"),
-            handle: route_metadata_echo_as_json_py,
         },
         PyRoute {
             matches: PyRouteMatch::Exact("FileAPI/file/resources/echo-content-escaped.py"),

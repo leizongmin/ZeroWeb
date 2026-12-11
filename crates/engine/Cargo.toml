@@ -15,9 +15,6 @@ quickjs = ["script-runtime", "zero-script-sandbox/quickjs", "dep:rquickjs"]
 zero-product-version = { workspace = true }
 zero-runtime-config = { workspace = true }
 zero-dom = { workspace = true }
-# k356（wptfyi-dom）：流式 token 序侧表消费——zero-dom Document::token_meta 返回
-# hashbrown 表（dom crate 内部位表同型），bridge deep JSON 发射面直接消费。
-hashbrown = { workspace = true }
 zero-css-parser = { workspace = true }
 zero-style-system = { workspace = true }
 zero-layout-engine = { workspace = true }

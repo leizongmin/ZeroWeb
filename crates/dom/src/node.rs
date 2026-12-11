@@ -1,6 +1,6 @@
 //! DOM 节点核心类型定义。
 
-use slotmap::{Key, new_key_type};
+use slotmap::new_key_type;
 
 // ── NodeId ──────────────────────────────────────────────────────────
 
@@ -20,13 +20,6 @@ impl NodeId {
     #[inline]
     pub fn is_valid(self) -> bool {
         true
-    }
-
-    /// k356（wptfyi-dom）：数值化＝slotmap KeyData as_ffi（同文档内唯一、删除槽
-    /// 不复用）——流式 token 序侧表的 `fid`/`f` JSON 交叉引用键发射面。
-    #[inline]
-    pub fn as_ffi(self) -> u64 {
-        self.data().as_ffi()
     }
 }
 

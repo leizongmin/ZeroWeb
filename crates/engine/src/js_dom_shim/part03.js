@@ -1,40 +1,12 @@
     self.status = 0;
     self.statusText = '';
-    // 刀xhre-rxml：responseText/responseXML 换 accessor（xhr.spec getter 门——
-    // responseText 仅 ''/text 态可读、responseXML 仅 ''/document 态可读，其余
-    // InvalidStateError：non-document-types 页五腿）。赋值面走 setter 存内部槽，
-    // 读门零触碰（''/'text'/'document' 态既有读面恒等）。
-    //   https://xhr.spec.whatwg.org/#the-responsetext-attribute
-    //   https://xhr.spec.whatwg.org/#the-responsexml-attribute
-    var _zwXhrRtVal = '';
-    Object.defineProperty(self, 'responseText', {
-      get: function () {
-        var rt = self._zwXhrResponseType || '';
-        if (rt !== '' && rt !== 'text') {
-          throw new (globalThis.DOMException || Error)(
-            'responseText is only available if responseType is "" or "text".', 'InvalidStateError');
-        }
-        return _zwXhrRtVal;
-      },
-      set: function (v) { _zwXhrRtVal = v; },
-      configurable: true,
-    });
+    self.responseText = '';
     self.response = '';
     self.responseURL = '';
     self.responseType = '';
-    var _zwRxVal = null;
-    Object.defineProperty(self, 'responseXML', {
-      get: function () {
-        var rt = self._zwXhrResponseType || '';
-        if (rt !== '' && rt !== 'document') {
-          throw new (globalThis.DOMException || Error)(
-            'responseXML is only available if responseType is "" or "document".', 'InvalidStateError');
-        }
-        return _zwRxVal;
-      },
-      set: function (v) { _zwRxVal = v; },
-      configurable: true,
-    });
+    // net-api M3-S2：responseXML 恒 null（XML 文档解析未实现——spec 非 document
+    // responseType 恒 null；overridemimetype-done-state 面）。
+    self.responseXML = null;
     self.onreadystatechange = null;
     self.onload = null;
     self.onerror = null;
@@ -156,55 +128,8 @@
       }
       return _zwResolveFetchUrl(url);
     }
-    // 刀xhre-ct：作者 Content-Type charset 调整（xhr.spec send() string/Document 臂
-    // 精确三分语义）——①CT 不可 MIME 解析 → 原样不动（「invalid MIME type is not
-    // changed」面）；②charset 参数值 ci 匹配 utf-8 → 原样不动（引号包裹/尾空格/
-    // 小写 utf-8/带后续参数五腿 verbatim 面）；③charset 非 utf-8 → MIME 序列化
-    // 替换该参数值为 UTF-8（其余参数保序保留）。复用 part01 _zwParseMimeType /
-    // _zwSerializeMimeType（跨 part 共享作用域，同 _headersToWire）。
-    //   https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
-    function _zwXhrAdjustCharsetUtf8(ctValue) {
-      if (typeof _zwParseMimeType !== 'function' || typeof _zwSerializeMimeType !== 'function') return;
-      var mt = _zwParseMimeType(ctValue);
-      if (!mt) return;
-      for (var i = 0; i < mt.params.length; i++) {
-        if (mt.params[i][0] === 'charset') {
-          if (String(mt.params[i][1]).toLowerCase() !== 'utf-8') {
-            mt.params[i][1] = 'UTF-8';
-            self._zwXhrHeaders['content-type'] = _zwSerializeMimeType(mt);
-          }
-          return;
-        }
-      }
-    }
     self.open = function(method, url, _async, username, password) {
-      // 刀xhre-open：open() 方法三步校验（xhr.spec open 步骤）——①非 method
-      // token（RFC 7230 tchar，零长含空串）→ SyntaxError；②forbidden method
-      //（CONNECT/TRACE/TRACK，ASCII ci）→ SecurityError；③归一化仅 ci 命中
-      // CONNECT/DELETE/GET/HEAD/OPTIONS/POST/PUT/SET/TRACE 九法 → ASCII 大写，
-      // 其余方法**逐字保留**（case-sensitive 面：patCH/copy/movE 不归一）。
-      // `method || 'GET'` 兜底同撤——空串方法必须抛。
-      //   https://xhr.spec.whatwg.org/#dom-xmlhttprequest-open
-      var _zwXhrRawMethod = String(method);
-      if (!/^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/.test(_zwXhrRawMethod)) {
-        throw new (globalThis.DOMException || Error)(
-          'The method name contains invalid characters.', 'SyntaxError');
-      }
-      var _zwXhrMethodUpper = _zwXhrRawMethod.toUpperCase();
-      if (_zwXhrMethodUpper === 'TRACE' || _zwXhrMethodUpper === 'TRACK' ||
-          _zwXhrMethodUpper === 'CONNECT') {
-        throw new (globalThis.DOMException || Error)(
-          'The method is forbidden.', 'SecurityError');
-      }
-      var _ZW_XHR_METHOD_NORM = ['CONNECT', 'DELETE', 'GET', 'HEAD', 'OPTIONS',
-        'POST', 'PUT', 'SET', 'TRACE'];
-      self._zwXhrMethod = _zwXhrRawMethod;
-      for (var _zwMi = 0; _zwMi < _ZW_XHR_METHOD_NORM.length; _zwMi++) {
-        if (_zwXhrMethodUpper === _ZW_XHR_METHOD_NORM[_zwMi]) {
-          self._zwXhrMethod = _ZW_XHR_METHOD_NORM[_zwMi];
-          break;
-        }
-      }
+      self._zwXhrMethod = String(method || 'GET').toUpperCase();
       self._zwXhrUrl = resolveXhrUrl(url);
       // net-api M3-S2：sync 标记（xhr.spec——_async === false 即同步 XHR；send 经 host
       // 同步契约直返（runner），DONE 同步到达）。
@@ -214,13 +139,6 @@
       if (!self._zwXhrAsync && _zwTimeoutMs > 0 && typeof window !== 'undefined') {
         throw new (globalThis.DOMException || Error)(
           'The object does not support the operation.', 'InvalidStateError');
-      }
-      // 刀xhre-open：sync XHR 且 responseType ≠ '' → InvalidAccessError（xhr.spec
-      // open 步骤——responsetype-set-sync 面：UNSENT 态先设 responseType 再 sync
-      // open 必抛，onreadystatechange 不得触发；spec 序 timeout 查在前本查在后）。
-      if (!self._zwXhrAsync && self._zwXhrResponseType && typeof window !== 'undefined') {
-        throw new (globalThis.DOMException || Error)(
-          'responseType cannot be set on a sync XHR.', 'InvalidAccessError');
       }
       // https://xhr.spec.whatwg.org/#the-open()-method
       // 步骤 13-14：username/password **非 null** 才覆写 URL 对应字段（null/
@@ -692,10 +610,6 @@
           var docParsed = docCtRaw ? _zwParseMimeType(docCtRaw) : null;
           docMime = docParsed ? _zwSerializeMimeType(docParsed) : null;
         }
-        // 刀xhre-rxml：MIME failure/缺席回落 text/xml（xhr.spec set a document
-        // response——media-type 面 ''/bogus/bogus+xml/application 四腿必 parse；
-        // CT 在场非 XML 仍 null——invalid-type top.txt 面防线保持）。
-        if (!docMime) docMime = 'text/xml';
         if (typeof _zwParsedDoc === 'function'
             && (docMime === 'text/html' || docMime === 'application/xhtml+xml')) {
           // 编码判定（charset 面语义与依据见 _zwXhrScanMetaCharset 注释块）：
@@ -759,10 +673,8 @@
               }
             }
           } catch (_eXhrBodyGraft) {}
-        } else if (_zwXhrIsXmlMime(docMime) && typeof _zwXmlResponseDoc === 'function') {
-          // 刀xhre-rxml：strict 门（_zwXmlWf114 复用——非良构/空体 → null）＋
-          // Document 读面嫁接（getElementById/URL 族/cookie 门/objectProps 面）。
-          self.responseXML = _zwXmlResponseDoc(text, self.responseURL, self._zwXhrResponseHeaders);
+        } else if (_zwXhrIsXmlMime(docMime) && typeof _zwXmlParseDoc === 'function') {
+          self.responseXML = _zwXmlParseDoc(text);
           self.response = self.responseXML;
         } else {
           // 非 HTML/XML MIME → response/responseXML 保持 null
@@ -774,15 +686,11 @@
         // net-api M5-S12：rt '' + XML MIME → responseXML（spec responseXML getter——
         // ''/document 类型运行 set a document response；template-element 三腿经
         // data:text/xml 默认类型访问）。无 CT 不猜 MIME → responseXML 保持 null。
-        if (rt === '' && (typeof _zwXmlResponseDoc === 'function' || typeof _zwXmlParseDoc === 'function')) {
+        if (rt === '' && typeof _zwXmlParseDoc === 'function') {
           var xCtRaw = self._zwXhrOverrideMime || self._zwXhrResponseHeaders['content-type'];
           var xParsed = xCtRaw ? _zwParseMimeType(xCtRaw) : null;
-          // 刀xhre-rxml：MIME failure/缺席回落 text/xml（同 document 臂 spec 一致
-          // 语义）＋ strict 门/嫁接。
-          if (!xParsed || _zwXhrIsXmlMime(_zwSerializeMimeType(xParsed))) {
-            self.responseXML = typeof _zwXmlResponseDoc === 'function'
-              ? _zwXmlResponseDoc(text, self.responseURL, self._zwXhrResponseHeaders)
-              : _zwXmlParseDoc(text);
+          if (xParsed && _zwXhrIsXmlMime(_zwSerializeMimeType(xParsed))) {
+            self.responseXML = _zwXmlParseDoc(text);
           }
         }
       }
@@ -952,48 +860,13 @@
       // xhr.spec send()：GET/HEAD → data 置 null（无体、无派生 CT——send-usp GET/HEAD
       // 「sends neither a body nor a Content-Type」面）；USP 体 + 作者 CT 带 charset →
       // charset 替换为 UTF-8（「replaces the charset parameter」面）。同步/异步两路共用
-      //（置于 sync 分派之前）。刀xhre-ct：同步臂体管线补齐——Document 体序列化＋
-      // 派生/替换（仅同步臂门控——异步臂由 fetch body 提取原生处理序列化与派生，
-      // 此处重复会双派生且改变异步 body 形态）；string 作者 CT 带 charset 替换 UTF-8
-      //（xhr.spec send string 臂，同步/异步两路同规）。派生 CT 不写 _zwXhrHeaders
-      //（小写名上线破坏 filter_name 回显大小写面）——sync 臂经 _zwAddHeader 保头名形。
-      //   https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
-      //   https://fetch.spec.whatwg.org/#bodyinit-extract
-      var _zwXhrDocDerivedCt = '';
+      //（置于 sync 分派之前）。
       if (self._zwXhrMethod === 'GET' || self._zwXhrMethod === 'HEAD') {
         body = null;
       } else if (typeof URLSearchParams === 'function' && body instanceof URLSearchParams) {
         var uspCt = self._zwXhrHeaders['content-type'];
         if (uspCt && /;[ \t]*charset=/i.test(uspCt)) {
           self._zwXhrHeaders['content-type'] = uspCt.replace(/;[ \t]*charset=[^;]*/i, ';charset=UTF-8');
-        }
-      } else if (self._zwXhrAsync === false && typeof Document === 'function' &&
-          body instanceof Document) {
-        // xhr.spec send() Document 臂（同步）：序列化入体（HTML 用 outerHTML，其余
-        // XMLSerializer）；作者 CT 带 charset → 替换 UTF-8；无作者 CT → 派生标志
-        //（HTML → text/html;charset=UTF-8，其余 → application/xml;charset=UTF-8），
-        // sync 臂统一经 _zwAddHeader 上线。
-        var _zwDocIsHtml = body.documentElement &&
-          String(body.documentElement.localName).toLowerCase() === 'html';
-        try {
-          body = _zwDocIsHtml ? body.documentElement.outerHTML
-            : new XMLSerializer().serializeToString(body);
-        } catch (_eXhrDocSer) {
-          body = String(body);
-        }
-        var docCt = self._zwXhrHeaders['content-type'];
-        if (docCt) {
-          _zwXhrAdjustCharsetUtf8(docCt);
-        } else {
-          _zwXhrDocDerivedCt = _zwDocIsHtml
-            ? 'text/html;charset=UTF-8' : 'application/xml;charset=UTF-8';
-        }
-      } else if (typeof body === 'string') {
-        // xhr.spec send() string 臂：作者 CT charset 调整（见 _zwXhrAdjustCharsetUtf8
-        // 三分语义——charset 非 utf-8 才序列化替换，其余原样）；无 CT 派生在 sync 臂。
-        var strCt = self._zwXhrHeaders['content-type'];
-        if (strCt) {
-          _zwXhrAdjustCharsetUtf8(strCt);
         }
       }
       if (self._zwXhrAsync === false && typeof globalThis.__zw_fetch === 'function') {
@@ -1015,19 +888,6 @@
           }
         } else if (body != null) {
           syncBody = String(body);
-        }
-        // 刀xhre-ct：无作者 CT 派生臂（fetch body 提取同语义，同步臂对齐；经
-        // _zwAddHeader 保线上头名形——写入 _zwXhrHeaders 会以小写名上线破坏
-        // filter_name 回显大小写面）。Blob/FormData 派生为上方既有臂。
-        if (!_zwHasHeader(syncHeaders, 'content-type')) {
-          if (_zwXhrDocDerivedCt) {
-            syncHeaders = _zwAddHeader(syncHeaders, 'Content-Type', _zwXhrDocDerivedCt);
-          } else if (typeof body === 'string') {
-            syncHeaders = _zwAddHeader(syncHeaders, 'Content-Type', 'text/plain;charset=UTF-8');
-          } else if (typeof URLSearchParams === 'function' && body instanceof URLSearchParams) {
-            syncHeaders = _zwAddHeader(syncHeaders, 'Content-Type',
-              'application/x-www-form-urlencoded;charset=UTF-8');
-          }
         }
         if (syncBody && !_zwHasHeader(syncHeaders, 'content-length')) {
           var syncCl = 0;
@@ -5069,13 +4929,6 @@
           try {
           var _imXoAttr = '';
           try { _imXoAttr = String(_zw5277Attr(sel, handle, 'crossorigin') || ''); } catch (_eXo5277) {}
-          // 刀fetch-metadata：缺席/present-empty 可辨原始值（_zw5277Attr 缺席返
-          // null，present-empty 返 ''）——no-cors 通道豁免按注释语义仅限**无属性**
-          // 形态；crossorigin=""（anonymous 态）→ cors 车道窗。_imXoAttr（String
-          // 归一）维持 canvas origin-clean 记账消费零变化。
-          //   https://html.spec.whatwg.org/multipage/urls-and-fetching.html#reflecting-content-attributes-in-idl-attributes
-          var _imXoRaw = null;
-          try { _imXoRaw = _zw5277Attr(sel, handle, 'crossorigin'); } catch (_eXo5277b) {}
           // 刀⑤ face A：img 请求携带元素 referrerpolicy（HTML #updating-the-image-data
           // 的 request 帧取 img referrerpolicy 属性 > 文档 policy container 缺省；
           // req.attr 页 ambient meta unsafe-url + 元素属性覆盖形态——script 通道
@@ -5112,7 +4965,7 @@
           // 语义），在飞/已终态图由视口 helper 的 state/在飞 skip 兜底。
           try { if (globalThis._zwImgDeferredReq5277) delete globalThis._zwImgDeferredReq5277[_imKey]; } catch (_e5277dfc) {}
           try {
-            if (_imXoRaw == null) _zwImgNoCorsChannelDepth++;
+            if (_imXoAttr === '') _zwImgNoCorsChannelDepth++;
             // 刀mixed-2：img 取回车道分流——picture 父形入阻止窗（语料
             // picture-tag 全臂期望 blocked，blockable 面），裸 img/srcset 形
             // 入豁免窗（part01 混合门升级臂——optionally-blockable autoupgrade）。
@@ -5122,7 +4975,7 @@
               _imPicMixed = !!(_imPar5277 && _zw5277Tag(_imPar5277) === 'PICTURE');
             } catch (_e5277pic) {}
             if (_imPicMixed) _zwPicMixedGateDepth++; else _zwImgMixedGateDepth++;
-            try { _imFetchP = fetch(_imSrc, _imRpInit); } finally { if (_imPicMixed) _zwPicMixedGateDepth--; else _zwImgMixedGateDepth--; if (_imXoRaw == null) _zwImgNoCorsChannelDepth--; }
+            try { _imFetchP = fetch(_imSrc, _imRpInit); } finally { if (_imPicMixed) _zwPicMixedGateDepth--; else _zwImgMixedGateDepth--; if (_imXoAttr === '') _zwImgNoCorsChannelDepth--; }
           } catch (_eImgChan) {
             _imInflightEnd();
             _imFail();
@@ -7791,11 +7644,6 @@
       // https://html.spec.whatwg.org/multipage/scripting.html#fetch-a-classic-script
       // https://html.spec.whatwg.org/multipage/webappapis.html#muted-errors
       _zwClassicScriptChannelDepth++;
-      // 刀fetch-metadata：script CORS settings attribute 在场（IDL 反射 null=
-      // 缺席；空串 anonymous 态算在场）→ cors 车道窗（Sec-Fetch-Mode cors
-      // 派生；取回通道 CORS check 豁免不变——script lane 既有语义零变化）。
-      //   https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
-      if (_zwScc383 != null) _zwClassicScriptCorsDepth++;
       // 刀⑤（wptfyi-network DC-2 分片二）：元素 referrerpolicy 内容属性 → 请求
       // 政策——prepare-the-script-element 步骤 13（合法 label 解析为 request 的
       // policy，否则沿用文档 policy container 缺省）。注入 init.referrerPolicy：
@@ -7825,7 +7673,7 @@
           if (_itg96) _zwInit96.integrity = _itg96;
         }
       } catch (_eRp96) {}
-      try { var _p110 = fetch(url, _zwInit96); } finally { if (_zwScc383 != null) _zwClassicScriptCorsDepth--; _zwClassicScriptChannelDepth--; }
+      try { var _p110 = fetch(url, _zwInit96); } finally { _zwClassicScriptChannelDepth--; }
       globalThis._zwScriptFetchInFlight = (globalThis._zwScriptFetchInFlight || 0) + 1;
       var _zwSettled110 = function () {
         globalThis._zwScriptFetchInFlight
@@ -8884,12 +8732,7 @@
   // s158：`_ssCollect`（可选）——各层取回文本 push（顶层先、@import 内层随后），
   // 顶层 done 回调按身份键存 overlay 表。error 路径层文本可能缺失（按既有聚合
   // error 语义整链置空串）。
-  // 刀fetch-metadata：第 6 参 _ssCors——link CORS settings attribute 在场
-  //（含空串 anonymous 态）→ _zwStylesheetCorsDepth 置位窗（Sec-Fetch-Mode
-  // cors 派生）。@import 内层递归/ preload 转换臂不传 → undefined → no-cors
-  // 既有语义零变化。
-  //   https://html.spec.whatwg.org/multipage/semantics.html#the-link-element
-  globalThis._zwSsVisitCss = function (_ssUrl, _ssAbsUrl, _ssDepth, _ssOnDoneRaw, _ssCollect, _ssCors) {
+  globalThis._zwSsVisitCss = function (_ssUrl, _ssAbsUrl, _ssDepth, _ssOnDoneRaw, _ssCollect) {
     var _ssBlocked = false;
     try {
       var _ssPageHref = (typeof globalThis._zwDocBaseURL === 'function')
@@ -8916,10 +8759,7 @@
     var _ssP;
     try {
       _zwStylesheetChannelDepth++;
-      // 刀fetch-metadata：CORS settings attribute 在场 → cors 车道窗（同步段
-      // 快照进 _zwFetchMainImpl 闭包，Sec-Fetch-Mode 派生消费）。
-      if (_ssCors != null) _zwStylesheetCorsDepth++;
-      try { _ssP = fetch(_ssUrl); } finally { if (_ssCors != null) _zwStylesheetCorsDepth--; _zwStylesheetChannelDepth--; }
+      try { _ssP = fetch(_ssUrl); } finally { _zwStylesheetChannelDepth--; }
     } catch (_eSsF157) {
       _zwSsLoadPending--;
       _ssOnDoneRaw('error');
@@ -9029,25 +8869,6 @@
       }
       var _ssHref = _ssReadAttr('href');
       if (!_ssHref || typeof fetch !== 'function') return;
-      // 刀fetch-metadata：CORS settings attribute 原始读（null=缺席 → no-cors；
-      // 空串/anonymous/use-credentials → cors 车道窗）。_ssReadAttr 尾部 String()
-      // 归一抹掉缺席 null（宿主 handle 通道缺席返 ''——native unwrap_or_default，
-      // s154 注）——style.https 页无 crossorigin 臂依赖缺席判据，故 host 读空后
-      // 落 elObj.getAttribute 真回落定 verdict（缺席 null 保持；present-empty ''
-      // 保持＝anonymous 态 cors）。elObj 缺席的静态通道残留：host '' 判在场
-      // （cors 窗）——语料无解析树 link sec-fetch-mode 断言面，FIXME 随元素臂
-      // 回撤核对。
-      //   https://html.spec.whatwg.org/multipage/semantics.html#the-link-element
-      var _ssCors = null;
-      try {
-        _ssCors = handle ? __zw_get_attr_handle(handle, 'crossorigin')
-          : (typeof __zw_get_attr_lw === 'function'
-            ? __zw_get_attr_lw(sel, 'crossorigin') : __zw_get_attr(sel, 'crossorigin'));
-      } catch (_eCo0) {}
-      if (!_ssCors && elObj && typeof elObj.getAttribute === 'function') {
-        try { _ssCors = elObj.getAttribute('crossorigin'); } catch (_eCo1) {}
-      }
-      _ssCors = _ssCors == null ? null : String(_ssCors);
       // 幂等门：解析后绝对 URL 相同（含两者均解析失败的逐字相等回落）→ 不重取。
       if (prevHref != null && typeof __zw_parse_url === 'function') {
         try {
@@ -9244,7 +9065,7 @@
             if (!noOverlay) _zwSsRecomputeExt();
           }
           _ssFire(_ssV);
-        }, _ssCollect, _ssCors);
+        }, _ssCollect);
       };
       var _ssMediaRaw = _ssReadAttr('media');
       var _ssMediaNorm = String(_ssMediaRaw || '')
@@ -37487,30 +37308,17 @@
   // 印章（同浅臂逐层盖章——顶层不入列不盖，形态一致）。
   function _zwMBuildDeepTreeNode(entry, parent, scripting) {
     if (!entry) return null;
-    // k356（wptfyi-dom）：文本/注释条目同形携带 token 序元数据（fostered 文本
-    // 「text」/「 x」/「after」的重放依赖 `to`/`f`——表族 foster 簇勘根）。
-    if (entry.k === 'T') {
-      var _tK356 = _zwMText(String(entry.v == null ? '' : entry.v), parent);
-      if (entry.to != null) { try { _tK356.__zwTo = entry.to; } catch (_eK356tt) {} }
-      if (entry.f != null) { try { _tK356.__zwF = entry.f; } catch (_eK356tf) {} }
-      return _tK356;
-    }
+    if (entry.k === 'T') return _zwMText(String(entry.v == null ? '' : entry.v), parent);
     if (entry.k === 'C') {
       var cv = String(entry.v == null ? '' : entry.v);
       if (cv.charAt(0) === '?') {
         var _piInner = cv.slice(1, cv.length >= 1 && cv.charAt(cv.length - 1) === '?' ? -1 : undefined);
         var _piSp = _piInner.indexOf(' ');
         if (_piSp > 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_piInner.slice(0, _piSp))) {
-          var _piK356 = _zwMPiFromBogus(cv, parent);
-          if (entry.to != null) { try { _piK356.__zwTo = entry.to; } catch (_eK356pt) {} }
-          if (entry.f != null) { try { _piK356.__zwF = entry.f; } catch (_eK356pf) {} }
-          return _piK356;
+          return _zwMPiFromBogus(cv, parent);
         }
       }
-      var _cK356 = _zwMComment(cv, parent);
-      if (entry.to != null) { try { _cK356.__zwTo = entry.to; } catch (_eK356ct) {} }
-      if (entry.f != null) { try { _cK356.__zwF = entry.f; } catch (_eK356cf) {} }
-      return _cK356;
+      return _zwMComment(cv, parent);
     }
     // 属性经工厂 attrs 映射直灌（镜像 `_zwMBuildNode` 浅臂 `_zwMEl(snap)` 的
     // attrs:{name:value} 消费形态，id/cls 同浅快照喂 IDL 反射字段）——解析产物
@@ -37529,16 +37337,6 @@
       // `ns` 字段——SVG/MathML 条目真实 ns；HTML ns 缺省，`_zwMEl` 兜底 XHTML）。
       ns: entry.ns }, parent);
     _zwMApplyAttrNsMeta(node, ats);
-    // k356（wptfyi-dom）：流式 token 序元数据随 mock 节点携带（`to`＝token 发序、
-    // `f`＝foster 落位目标 fid、`fid`＝自身 fid——Rust 侧 DomBuilder 逐 token 记账
-    // 经 deep_entry_json_unsafe_m 发射，仅 fragmentAddedUnsafeInert 流式底座条目
-    // 有字段）。part15 消费面（_p15Flush 顶层重放＋_p15Materialize 子级重放）：
-    // 批解析把静态 foster 结果烧死树序，script 副作用形态的运行态树形状与批解析
-    // 树形状不同——重放须带 token 序。innerHTML 视图/setHTMLUnsafe 条目无字段
-    // 零赋值。
-    if (entry.to != null) { try { node.__zwTo = entry.to; } catch (_eK356mt) {} }
-    if (entry.f != null) { try { node.__zwF = entry.f; } catch (_eK356mf) {} }
-    if (entry.fid != null) { try { node.__zwFid = entry.fid; } catch (_eK356mi) {} }
     // s180/gethtml（M3 Batch 2）：物化条目的 `sr` 字段——unsafe 解析（setHTMLUnsafe/
     // parseHTMLUnsafe/document write 物化面）在本元素上挂声明式 shadow root 视图。
     // spec：物化只属文档路径与 unsafe 双 API（whatwg/dom#831），template 已消费、
