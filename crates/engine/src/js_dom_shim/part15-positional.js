@@ -890,6 +890,7 @@
     var afterRefS = null;      // after 位锚（创建时快照 self.nextSibling——逐冲刷插
                                // 其前保写序；null = 尾插）
     var replaceWrapS = false;  // replaceWith：写体落 self，close 拆壳
+    var rwRemovePendS = false; // replaceWith 元素臂：接收者移除挂起（配置校验后执行）
     var isTplContentsS = false;
     if (pos === 'before' || pos === 'after' || pos === 'replaceWith') {
       var parentS = null;
@@ -920,31 +921,38 @@
         afterModeS = true;
         try { afterRefS = self.nextSibling || null; } catch (_eNsS) { afterRefS = null; }
       } else {
-        // replaceWith：写体落**接收者自身**（占位壳）——语料 create_stream 形为
-        // 占位元素（insertBefore 占位, ref 后流挂占位），写体逐冲刷入占位、close
-        // 拆壳（占位子提升到父位 + 占位摘除）。旧版容器误设 parentS——写体直落
-        // 父尾（位置/时序双错：stream-positional「with a ref_node」族 got
-        // `<p>X</p><span></span>A`；探针 p10 midPh 空 = 占位零内容实证）。
-        // 切片 8 补（sanitizer-safe 全量跑红 4 案实证）：receiver 为 Comment/
-        // Text（`Comment/Text.streamReplaceWithHTML` 直挂形态）不能承载子——
-        // 铸真占位元素插 receiver 前位（spec placeholder 语义），写体落占位、
-        // close 拆壳换占位并移除 receiver（ReplaceWith 语义=内容替换目标）。
-        replaceWrapS = true;
+        // replaceWith：语料 create_stream 形为占位元素（insertBefore 占位, ref
+        // 后流挂占位）。切片 8 补（sanitizer-safe 全量跑红 4 案实证）：receiver
+        // 为 Comment/Text（`Comment/Text.streamReplaceWithHTML` 直挂形态）不能
+        // 承载子——铸真占位壳插 receiver 前位，写体落壳、close 拆壳提升并移除
+        // receiver（壳即占位接收者，ReplaceWith 语义=内容替换目标）。
+        // 刀k355 统一模型（corpus 13 行注释＋782-784 注释钉形：ReplaceWith 插
+        // 入点＝ref_node 前位）：**参考子 rwNextS＝移除前 self.nextSibling**
+        //（create_stream 占位形＝ref_node 本尊——内容插 ref 前＝占位原位；
+        // 直调尾子形＝null → append 域，后加兄弟在前）。元素接收者**call 即
+        // 移除**（insertion-logic「the node is removed when the method is
+        // called」案 parentNode null 断言）→ 内容**直落创建时父**（旧子随接
+        // 收者移除一并消失＝整体替换语义），插入走既有 refS 臂（containerS=
+        // parentS＋refS=rwNextS），无占位壳无拆壳（replaceWrap=false）。
+        // 移除必须后置于参考子读数（移除后读恒 null＝位移拒绝 12 案失锚）。
+        // 执行点再后置至配置校验后（rwRemovePendS）：spec 步序＝层级门 → 配置
+        // 校验 → 接收者移除，移除先于校验＝无效配置 TypeError 时接收者已被摘
+        // 除（「the node is not removed」断言红）。
         containerS = self;
         var rwWrapS = null;
+        var rwNextS = null;
+        try { rwNextS = self.nextSibling || null; } catch (_eRwN) { rwNextS = null; }
         if (self.nodeType !== 1) {
+          replaceWrapS = true;
           try {
             rwWrapS = self.ownerDocument.createElement('div');
             parentS.insertBefore(rwWrapS, self);
             containerS = rwWrapS;
           } catch (_eRwPh) { rwWrapS = null; containerS = self; }
         } else {
-          // 元素接收者自壳：创建即清旧子。ReplaceWith 语义 = 接收者被流内容
-          // 整体替换（spec placeholder = 新铸空占位元素，初始无子）；close 拆壳
-          // 把占位子提升到接收者位后摘壳——不清则旧子与新流子并列提升泄漏
-          //（语料 streamReplaceWithHTML 8 案 got "AB"/"AAB" 形根因；
-          // create_and_stream 接收者 innerHTML=old_html 后旧子即引擎侧在壳）。
-          try { while (containerS.firstChild) containerS.removeChild(containerS.firstChild); } catch (_eRwClr) {}
+          containerS = parentS;
+          refS = rwNextS;
+          rwRemovePendS = true;
         }
       }
     } else {
@@ -983,6 +991,13 @@
         try { sanSnapS = new globalThis.Sanitizer(sanSnapS.get()); } catch (_eSanSnap) {}
       }
     }
+    // k355 序修正：replaceWith 元素接收者移除执行点——后置于 sanitizer 配置
+    // 校验之后（spec 步序＝层级门 → 配置校验 → 接收者移除），仍在 call 同步
+    // 域（先于锚快照/首冲刷/任何写）→ insertion-logic call-time
+    // `parentNode === null` 断言与位移拒绝 12 案锚面保形。
+    if (rwRemovePendS) {
+      try { parentS.removeChild(self); } catch (_eRwRm) {}
+    }
     // 锚定校验（切片 8：stream-insertion-logic reject 族——「ref node is removed /
     // no longer child of the same parent」12 案：ref 摘除或换父后 write 须拒
     // HierarchyRequestError，插入点失效即拒绝、内容不落位）。锚 = 创建时快照：
@@ -1005,13 +1020,21 @@
         } catch (_eAbB) { return true; }
       };
     } else if (pos === 'replaceWith') {
-      var rwRefS = null;
-      try { rwRefS = self.nextSibling || null; } catch (_eAbR) { rwRefS = null; }
-      // 锚父 = 创建时 parentS（非 containerS——replaceWith 容器已改占位自身，
+      // k355 重锚（双缺口根修）：①参考子改路由块**移除前**捕获的 rwNextS
+      //（旧在本块读 self.nextSibling＝元素臂已移除后 → 恒 null＝位移拒绝
+      // 12 案失锚）；②元素臂接收者 call 即移除 → self.parentNode 恒 null——
+      // 旧首判（self 离父即死）＝每写必拒 mass P2F 根因（中间态 solo
+      // 106P/47F 实证）。锚形：元素臂（replaceWrap=false）＝rwRefS 单判
+      //（离创建时父 → 死；null＝append 域恒活——直调尾子形无 reject 面）；
+      // Comment/Text 壳臂接收者驻父至 close → 保 self 判＋rwRefS 双判保形。
+      var rwRefS = rwNextS;
+      // 锚父 = 创建时 parentS（非 containerS——Comment/Text 壳臂容器已改壳，
       // ref/self 的 parentNode 判定必须对创建时父）。
       var rwParentS = parentS;
       _p15AnchorDead = function () {
-        try { if (self.parentNode !== rwParentS) return true; } catch (_eAbR2) { return true; }
+        if (replaceWrapS) {
+          try { if (self.parentNode !== rwParentS) return true; } catch (_eAbR2) { return true; }
+        }
         if (!rwRefS) return false;
         try { return rwRefS.parentNode !== rwParentS; } catch (_eAbR3) { return true; }
       };
@@ -1071,8 +1094,8 @@
       self: self, container: containerS, safe: safe,
       options: options, processed: processed, isTplContents: isTplContentsS,
       replaceWrap: replaceWrapS,
-      wrap: rwWrapS,     // replaceWith 铸占位（Comment/Text 接收者；null=元
-                         // 素接收者自壳）
+      wrap: rwWrapS,     // replaceWith 铸占位（Comment/Text 壳臂；null=元素
+                         // 直落形——k355 统一模型无壳无拆壳）
       san: sanSnapS,     // 创建时快照实例（config 快照语义；null=无桥域）
     };
     // 逐冲刷：未完标签尾持留 → 解析 → 消毒 → 插入位。
@@ -1143,16 +1166,28 @@
           else if (refS) st.container.insertBefore(kidF, refS);
           else if (afterModeS) st.container.insertBefore(kidF, afterRefS);
           else if (pos === 'prepend') {
-            // prepend 写序保持（spec 插入点驻留形）：首批锚容器当前首子（旧
-            // firstIns 形的回退臂——insertion-logic ref_node 8 案实证 anchor=null
-            // 尾插回退丢位），后续批插上一批末节点之后保写序（双写案 got "21"
-            // 反转形实证——旧 firstIns 前插形把后续写放到首写之前）。
+            // prepend 写序保持（spec 插入点驻留形）：首批锚＝**创建时**快照
+            // ppFirstS（k355：语料「inserts before the first child at call
+            // time, not the current first child」×2＋「empty target appends
+            // after children added later」×2——call 与首冲刷间他动增删子面，
+            // 插入点驻留创建时参考子/空目标＝尾插域，不随各批重解当前首子
+            // 漂移；与上方 _p15AnchorDead 的 ppFirstS 同源快照）。锚离位
+            // （他动摘除且未被锚校验拒的宽容域）回退尾插不弃 kid。后续批插
+            // 上一批末节点之后保写序（双写案 got "21" 反转形实证）。
             var anchorF = null;
-            try { anchorF = st.container.firstChild || null; } catch (_ePpF) { anchorF = null; }
             if (st.lastIns) {
               try { anchorF = st.lastIns.nextSibling || null; } catch (_eLi) { anchorF = null; }
+            } else {
+              anchorF = ppFirstS || null;
+              if (anchorF) {
+                try { if (anchorF.parentNode !== st.container) anchorF = null; } catch (_ePpF) { anchorF = null; }
+              }
             }
-            st.container.insertBefore(kidF, anchorF);
+            try {
+              st.container.insertBefore(kidF, anchorF);
+            } catch (_ePpIns) {
+              try { st.container.appendChild(kidF); } catch (_ePpIns2) { continue; }
+            }
             st.lastIns = kidF;
           } else st.container.appendChild(kidF);
         } catch (_eInsF) { continue; }
@@ -1263,9 +1298,11 @@
         }
       } catch (_eCntA) {}
     };
-    // 刀k352 ReplaceWith 拆壳共享体（close 收尾与轻中止同用——占位（wrap 或
-    // 元素接收者自身）子提升到接收者位、占位与接收者摘除；Comment/Text 接收者
-    // 双摘除=ReplaceWith 内容替换目标。原 close 内联体逐字迁出，行为不变）。
+    // 刀k352 ReplaceWith 拆壳共享体（close 收尾与轻中止同用——k355 统一模型
+    // 后仅 Comment/Text 壳臂有壳；元素臂内容直落 parentS，replaceWrap=false
+    // 不进本体）：占位子提升到占位参考位（提升锚=wrapW 自身——对壳稳定，壳
+    // 先于 receiver 摘除的时序下与旧 st.self 锚同效）、占位与接收者摘除=
+    // ReplaceWith 内容替换目标。原 close 内联体逐字迁出，行为不变）。
     var _p15UnwrapReplaceWith = function (st) {
       var wrapW = st.wrap || st.self;
       var pW = null;
@@ -1277,7 +1314,11 @@
           for (var iw = 0; iw < ckW.length; iw++) if (ckW[iw]) kidsW.push(ckW[iw]);
         } catch (_eCkW) { kidsW = []; }
         for (var jw = 0; jw < kidsW.length; jw++) {
-          try { pW.insertBefore(kidsW[jw], st.self); } catch (_eMvW) {}
+          // k355：提升锚＝占位自身（wrapW）——元素接收者 call 时已移除
+          //（st.self.parentNode=null），旧 st.self 锚必掷 NotFoundError 被吞
+          // ＝流内容静默丢弃；wrapW 在父内恒为占位参考位，Comment/Text 接收
+          // 者终态同形（占位子提升→摘占位→摘接收者）。
+          try { pW.insertBefore(kidsW[jw], wrapW); } catch (_eMvW) {}
         }
         try { pW.removeChild(wrapW); } catch (_eRmW) {
           try { if (typeof wrapW.remove === 'function') wrapW.remove(); } catch (_eRmW2) {}
