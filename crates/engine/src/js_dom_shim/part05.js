@@ -2541,60 +2541,145 @@
   // WPT dom/nodes/processing-instruction-attributes.html）。PI 的 data 即属性的序列化
   // 形态：`a="b" x="yy"` ⇔ [['a','b'],['x','yy']]，读写双向同步——setAttribute 族改
   // 属性后 data 重序列化，data= 重新解析属性。属性名大小写敏感（distinct：ABC ≠ abc）。
-  // 解析仅接受良构 name="value" 对（空白分隔，值双引号包裹）——畸形（a=b 无引号）整体
-  // 视为无属性（data 保留原串）。序列化的值转义镜像 host escape_html（& " < > U+00A0），
-  // WPT "check attribute value" 簇与 element.outerHTML 提取值逐串相等。
+  // k343 收紧（新 pin 语料 92cf24df3e，processing-instruction-attributes 三页 ~900 子测）：
+  // 解析按 xml-stylesheet #dt-parsing PseudoAtts 文法（Name S? '=' S? ('"' AttValue '"'
+  // | "'" AttValue "'"；伪属性之间至少一个空白；重复名/畸形名值 → 整体失败无属性，
+  // data 保留原串）；名按 XML Name production（whatwg/dom#1524——首字符 NameStartChar、
+  // 余位 NameChar）；值按 XML Char + Reference production（预定义五实体 + &#dec;/
+  // &#xhex; 单遍解析替换文本不再重扫；字面 '<' 与非 Char 字面失败）。序列化转义按
+  // whatwg/dom#1511 update-data-from-attributes（仅 & " < >——\t\n 与 U+00A0 原样，
+  // PI 非 HTML 属性序列化，新 pin 语料 valid/invalid value 簇以 pi.data 逐串对照）。
+  // XML Char production（setAttribute 值校验 + Reference 值校验共用）：\t\n\r、
+  // #x20-#xD7FF（含 DEL/C1）、#xE000-#xFFFD、#x10000-#x10FFFF；拒绝其余 C0 控制、
+  // 代理区 #xD800-#xDFFF、非字符 #xFFFE/#xFFFF。
+  function _zwPiIsXmlChar(cp) {
+    return cp === 0x09 || cp === 0x0A || cp === 0x0D
+      || (cp >= 0x20 && cp <= 0xD7FF)
+      || (cp >= 0xE000 && cp <= 0xFFFD)
+      || (cp >= 0x10000 && cp <= 0x10FFFF);
+  }
+  // XML Name production：NameStartChar（":"|[A-Z]|"_"|[a-z]|#xC0-#xD6|#xD8-#xF6|
+  // #xF8-#x2FF|#x370-#x37D|#x37F-#x1FFF|#x200C-#x200D|#x2070-#x218F|#x2C00-#x2FEF|
+  // #x3001-#xD7FF|#xF900-#xFDCF|#xFDF0-#xFFFD|#x10000-#xEFFFF）；NameChar 加 "-"
+  // "." [0-9] #xB7 #x300-#x36F #x203F-#x2040。
+  function _zwPiIsNameStartChar(cp) {
+    return cp === 0x3A || (cp >= 0x41 && cp <= 0x5A) || cp === 0x5F
+      || (cp >= 0x61 && cp <= 0x7A)
+      || (cp >= 0xC0 && cp <= 0xD6) || (cp >= 0xD8 && cp <= 0xF6)
+      || (cp >= 0xF8 && cp <= 0x2FF) || (cp >= 0x370 && cp <= 0x37D)
+      || (cp >= 0x37F && cp <= 0x1FFF) || (cp >= 0x200C && cp <= 0x200D)
+      || (cp >= 0x2070 && cp <= 0x218F) || (cp >= 0x2C00 && cp <= 0x2FEF)
+      || (cp >= 0x3001 && cp <= 0xD7FF) || (cp >= 0xF900 && cp <= 0xFDCF)
+      || (cp >= 0xFDF0 && cp <= 0xFFFD) || (cp >= 0x10000 && cp <= 0xEFFFF);
+  }
+  function _zwPiIsNameCharCp(cp) {
+    return _zwPiIsNameStartChar(cp) || cp === 0x2D || cp === 0x2E
+      || (cp >= 0x30 && cp <= 0x39) || cp === 0xB7
+      || (cp >= 0x300 && cp <= 0x36F) || (cp >= 0x203F && cp <= 0x2040);
+  }
   function _zwPiParseAttrs(data) {
     var s = String(data == null ? '' : data);
     var attrs = [];
+    var seen = Object.create(null);
     var i = 0, n = s.length;
-    var isWs = function (c) { return c === ' ' || c === '\t' || c === '\n' || c === '\f' || c === '\r'; };
-    var isNameChar = function (c) {
-      return !isWs(c) && c !== '=' && c !== '>' && c !== '/' && c !== '"' && c !== '<';
-    };
+    // PseudoAtts 分隔空白按 XML S production（space/tab/CR/LF；\f 非 S）。
+    var isWs = function (c) { return c === ' ' || c === '\t' || c === '\n' || c === '\r'; };
     while (i < n && isWs(s.charAt(i))) i++;
     while (i < n) {
       var start = i;
-      while (i < n && isNameChar(s.charAt(i))) i++;
+      while (i < n && !isWs(s.charAt(i)) && s.charAt(i) !== '=') i++;
       var name = s.slice(start, i);
+      if (!_zwPiValidName(name)) return null;
       while (i < n && isWs(s.charAt(i))) i++;
       if (i >= n || s.charAt(i) !== '=') return null;
       i++;
       while (i < n && isWs(s.charAt(i))) i++;
-      if (i >= n || s.charAt(i) !== '"') return null;
+      if (i >= n || (s.charAt(i) !== '"' && s.charAt(i) !== "'")) return null;
+      var q = s.charAt(i);
       i++;
       var vstart = i;
-      while (i < n && s.charAt(i) !== '"') i++;
+      while (i < n && s.charAt(i) !== q) i++;
       if (i >= n) return null;
       var value = _zwPiUnescape(s.slice(vstart, i));
+      if (value === null) return null;
       i++;
-      if (!name) return null;
+      if (seen[name] !== undefined) return null; // 重复名 → 整体失败（all-or-nothing）
+      seen[name] = true;
       attrs.push([name, value]);
+      // 伪属性之间至少一个空白（'name="p"other="q"' → 整体失败）；串尾空白允许（S?）。
+      if (i < n && !isWs(s.charAt(i))) return null;
       while (i < n && isWs(s.charAt(i))) i++;
     }
     return attrs;
   }
-  // PI 属性值序列化转义（对齐 Rust escape_html / JS outerHTML 属性转义全集：& " < >
-  // U+00A0——WPT check-attribute-value 簇用 element.outerHTML 提取值逐串对照，
-  // element 与 PI 两面同款转义才相等）。
+  // PI 属性值序列化转义（whatwg/dom#1511 update-data-from-attributes 全集：仅
+  // & " < >——\t\n 与 U+00A0 原样保留，PI 非 HTML 属性序列化；新 pin 语料
+  // valid/invalid attribute value 簇按该算法对照 pi.data 逐串相等）。
   function _zwPiEscape(v) {
     return String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;')
-      .replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/ /g, '&nbsp;');
+      .replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
-  // PI 属性值解析反转义（&amp; &quot; &lt; &gt; —— setAttribute 原值往返）。
+  // PI 属性值解析反转义（xml-stylesheet AttValue 的 Reference production，单遍扫描）。
+  // 预定义实体 amp/lt/gt/quot/apos 大小写敏感（"&AMP;" 失败）；CharRef &#dec;/&#xhex;
+  // 值须落在 XML Char（&#0;/&#xDFFF;/&#xFFFE;/越界溢出失败；&#xFDD0;/&#xFFFD;/astral
+  // 合法）；替换文本不再重扫（"&#38;lt;" ⇒ "&lt;" 字面、"&amp;#65;" ⇒ "&#65;" 字面）；
+  // 畸形引用（"&amp" 无分号、"&unknown;"、孤立 '&'、字面 '<'、非 Char 字面）返 null
+  // ＝整体无属性。
   function _zwPiUnescape(v) {
-    return String(v).replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+    var s = String(v == null ? '' : v);
+    var named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'' };
+    var out = '';
+    var i = 0, n = s.length;
+    while (i < n) {
+      if (s.charAt(i) === '&') {
+        var rest = s.slice(i), m;
+        if ((m = /^&#x([0-9a-fA-F]+);/.exec(rest)) !== null) {
+          var hv = parseInt(m[1], 16);
+          if (hv > 0x10FFFF || !_zwPiIsXmlChar(hv)) return null;
+          out += String.fromCodePoint(hv); i += m[0].length; continue;
+        }
+        if ((m = /^&#([0-9]+);/.exec(rest)) !== null) {
+          var dv = parseInt(m[1], 10);
+          if (dv > 0x10FFFF || !_zwPiIsXmlChar(dv)) return null;
+          out += String.fromCodePoint(dv); i += m[0].length; continue;
+        }
+        if ((m = /^&([a-zA-Z][a-zA-Z0-9]*);/.exec(rest)) !== null) {
+          if (!(m[1] in named)) return null;
+          out += named[m[1]]; i += m[0].length; continue;
+        }
+        return null;
+      }
+      var cp = s.codePointAt(i);
+      if (cp === 0x3C || !_zwPiIsXmlChar(cp)) return null;
+      out += String.fromCodePoint(cp);
+      i += cp > 0xFFFF ? 2 : 1;
+    }
+    return out;
   }
-  // WPT invalid_names 判定：名含 '=' '>' '/' 空白或首字符为 '=' → InvalidCharacterError
-  //（/x/、x/、b>、a=、=x、x\t 等；'$'/'_' 等按 XML Name 宽集合法）。
+  // setAttribute 值校验（whatwg/dom#1524）：全串 XML Char（空串合法；toggleAttribute
+  // 只写空串故无值检）。
+  function _zwPiValidValue(v) {
+    var s = String(v);
+    var i = 0;
+    while (i < s.length) {
+      var cp = s.codePointAt(i);
+      if (!_zwPiIsXmlChar(cp)) return false;
+      i += cp > 0xFFFF ? 2 : 1;
+    }
+    return true;
+  }
+  // WPT invalid/valid_names 判定（whatwg/dom#1524）：按 XML Name 全 production 校验
+  //（首字符 NameStartChar、余 NameChar；代理对合并为码点、孤立代理即失败；空名失败）。
   function _zwPiValidName(name) {
     var n = String(name);
     if (n === '') return false;
-    for (var i = 0; i < n.length; i++) {
-      var c = n.charAt(i);
-      if (c === '=' || c === '>' || c === '/' || c === '<' || c === '"' || c === ' '
-        || c === '\t' || c === '\n' || c === '\f' || c === '\r') return false;
+    var first = n.codePointAt(0);
+    if (!_zwPiIsNameStartChar(first)) return false;
+    var i = first > 0xFFFF ? 2 : 1;
+    while (i < n.length) {
+      var cp = n.codePointAt(i);
+      if (!_zwPiIsNameCharCp(cp)) return false;
+      i += cp > 0xFFFF ? 2 : 1;
     }
     return true;
   }

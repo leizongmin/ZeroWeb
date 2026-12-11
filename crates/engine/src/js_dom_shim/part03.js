@@ -36627,6 +36627,13 @@
           "Failed to execute 'setAttribute' on 'ProcessingInstruction': The name provided is not valid.",
           'InvalidCharacterError');
       }
+      // k343（whatwg/dom#1524）：值须全 XML Char（C0 控制除 \t\n\r、代理区、
+      // #xFFFE/#xFFFF → InvalidCharacterError）；\t\n 与 astral 原样写入。
+      if (!_zwPiValidValue(String(value))) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to execute 'setAttribute' on 'ProcessingInstruction': The value provided is not valid.",
+          'InvalidCharacterError');
+      }
       var attrs = attrsOf();
       var hit = false;
       for (var si = 0; si < attrs.length; si++) {

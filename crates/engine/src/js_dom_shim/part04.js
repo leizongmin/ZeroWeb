@@ -4690,7 +4690,14 @@
                   "Failed to execute 'setAttribute' on 'ProcessingInstruction': The name provided is not valid.",
                   'InvalidCharacterError');
               }
+              // k343（whatwg/dom#1524）：值须全 XML Char（C0 控制除 \t\n\r、代理区、
+              // #xFFFE/#xFFFF → InvalidCharacterError）；与 part03 M-view 臂同语义。
               var v = String(value);
+              if (!_zwPiValidValue(v)) {
+                throw new (globalThis.DOMException || Error)(
+                  "Failed to execute 'setAttribute' on 'ProcessingInstruction': The value provided is not valid.",
+                  'InvalidCharacterError');
+              }
               var attrs = _zwPiAttrs(handle);
               var hit = false;
               for (var _psi = 0; _psi < attrs.length; _psi++) {
