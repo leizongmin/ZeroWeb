@@ -18,6 +18,8 @@ Linux 下长期 agent/rally 或双 clone 并行开发时，先用 `make dev-guar
 
 10. 并行时**归因纪律**：main 是两流组合态，单树全绿 ≠ main 全绿；红灯先 `git log`/bisect 归因到流再修；跨流计数（如渲染文档的测试总数）异步漂移，更新前先 pull 核对；各流只写自己的 goal 控制面。
 
+    冻结 WPT testharness 结果按 [绑定门禁](../engineering/wpt-binding-gate.md) 接入：协调者先批准完整候选、输入 pins 和精确测试计划，各流使用独立 bundle/target；结果计数或提交前执行 `wpt-binding-verify`，同时核对外部 spec、完整覆盖和 index。补刀及合并后的组合源码需要新冻结与构建，不能把单流旧 receipt 改绑给 main；多腿批次中途失败不得仅凭日志标记续用。
+
 11. 并行不改变**用户决策门禁**：深结构 / 改 Mission / 许可证 / 破坏性操作仍须用户点名或拍板。
 
 12. **性能门禁（perf-gate 体系，2026-08-08 落地）**：涉及性能关键路径（解析/样式/布局/绘制/Canvas/JS 桥/网络）的变更或代码量明显积累时，跑 `make bench-gate`（测量 + 门禁比较，退出码 0/1/2，全经 test-guard 包裹）。首次使用：`make bench-gate`（全 NEW/PASS）→ `make bench-capture JUSTIFICATION="初始基线"` → 再 `make bench-gate`（真比较）。新指标/新场景用 `record-bench-baseline.sh` 纳入基线；**禁止为通过门禁临时改测量配置或跳门禁**（config_hash 会暴露，政策见 docs/specs/performance-and-resource-budget.md）。**定向测量**（2026-08-18）：迭代期只改了个别 crate 时，用 `ZERO_WEB_BENCH_CRATES=zero-css-parser,zero-dom make bench-gate` 只测相关微基准（全量 ~8-9 分钟 → 定向通常 1-3 分钟；css-parser 5000 规则档单档 ~5 分钟是大头，见 docs/learnings/performance/2026-08/2026-08-08-css-parser-quadratic-scaling.md）；合入前/周期性再跑全量。注意：perf-gate 只对报告**实际包含**的条目做比较，定向跑不覆盖未测 crate——不能替代全量 capture，也不能作为跳过全量门禁的理由。

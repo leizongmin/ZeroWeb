@@ -29,6 +29,8 @@
 
 多进程测试必须先构建与当前源码及 feature 一致的 renderer/compositor/image-decoder，不能复用旧版本子进程；全量入口已包含此步骤。
 
+使用冻结 WPT runner 或并行 rally 的 testharness 结果作为提交依据时，按 [源码、产物与结果绑定门禁](wpt-binding-gate.md) 固定完整候选与数据集，依次运行 `wpt-binding-build`、`wpt-binding-batch` 和 `wpt-binding-verify`。严格 verify 同时核对独立测试计划、完整子测覆盖、工作树和暂存区；`BOUND` 仅证明归因成立，行为与性能门禁仍按本次改动单独判定。
+
 CSS、布局、绘制或 Web API 语义兼容性修复必须附带对应 WPT/reftest。优先用 `make import-wpt TEST=<上游用例> REF=<参照页> NOTE="Rxxxx 修复"` 导入 `tests/wpt-runner` 常驻断言集，并记入 `imported-tests.txt`；无法导入时至少补等价本地 reftest/单测。用例与修复同一提交。该约定来自 2026-08-07 调研 P1/P4：通过的上游用例进入常驻 CI，避免已修行为退化。
 
 ## 按影响选择检查

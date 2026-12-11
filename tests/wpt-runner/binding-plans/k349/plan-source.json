@@ -1,0 +1,12 @@
+{
+  "case": "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+  "suite": "testharness-dom",
+  "filter": "processing-instruction-attributes-clone-and-range.html",
+  "wpt_revision": "92cf24df3e2ae47139c3c9b94fc05fb6ba369225",
+  "url": "https://github.com/web-platform-tests/wpt/blob/92cf24df3e2ae47139c3c9b94fc05fb6ba369225/dom/nodes/processing-instruction-attributes-clone-and-range.html",
+  "git_blob": "6379a21f7f8c40d4ba3ed14c8bf62bdaabff60be",
+  "method": "Read pinned upstream test registration source and expand 4 source variants, 4 range variants and 4 attribute mutations without executing test callbacks or using any ZeroWeb result.",
+  "registered_subtests": 136,
+  "important": "The four importNode registered names are independently verified. The public incident/commit does not identify which two changed; do not claim a specific pair without original run records.",
+  "source_sha256": "f1f2a224b44e5ad93e451fada0bf28150164bbdf7ed24cf58418e4cbae04985b"
+}

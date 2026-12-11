@@ -185,6 +185,68 @@ endif
 zero-wpt-runner-release:
 	cargo build --release --bin zero-wpt-runner
 
+# 冻结 WPT 证据：先显式 inspect/freeze，再按 build → batch → verify 顺序执行。
+# 不依赖 target/test-guard target，避免首次运行时裸编译守卫；准备方式见文档。
+# 路径经环境传入并在 shell 中引用，不把用户值拼成可执行命令。
+# 详见 docs/engineering/wpt-binding-gate.md。
+.PHONY: wpt-binding-test wpt-binding-build wpt-binding-batch wpt-binding-verify
+ifneq ($(origin BUNDLE),undefined)
+export BUNDLE
+endif
+ifneq ($(origin BATCH_DIR),undefined)
+export BATCH_DIR
+endif
+ifneq ($(origin SPEC),undefined)
+export SPEC
+endif
+ifneq ($(origin RUSTY_V8_ARCHIVE),undefined)
+export RUSTY_V8_ARCHIVE
+endif
+ifneq ($(origin SOURCE_DATE_EPOCH),undefined)
+export SOURCE_DATE_EPOCH
+endif
+ifneq ($(origin BINDING_TEST_GUARD_JSON),undefined)
+export BINDING_TEST_GUARD_JSON
+endif
+
+ifeq ($(OS),Windows_NT)
+wpt-binding-test wpt-binding-build wpt-binding-batch wpt-binding-verify:
+	@echo "Error: WPT binding targets currently require POSIX"; exit 2
+else
+wpt-binding-test:
+	@test -x ./target/test-guard || { echo "Error: prebuild target/test-guard under an outer resource guard; see docs/engineering/wpt-binding-gate.md" >&2; exit 2; }
+	./target/test-guard --per-proc-mem 1 --total-mem 2 --time-limit 300 -- python3 scripts/test_zeroweb_binding_gate.py
+
+wpt-binding-build:
+	@set -eu; \
+		test -n "$${BUNDLE:-}" || { echo "Error: BUNDLE must name an existing frozen bundle" >&2; exit 2; }; \
+		test -x ./target/test-guard || { echo "Error: prebuild target/test-guard under an outer resource guard; see docs/engineering/wpt-binding-gate.md" >&2; exit 2; }; \
+		archive="$${RUSTY_V8_ARCHIVE:-$$PWD/.cargo/rusty_v8/archive}"; \
+		test -f "$$archive" || { echo "Error: prepare RUSTY_V8_ARCHIVE before the binding build" >&2; exit 2; }; \
+		head=$$(python3 -c 'import json, pathlib, sys; print(json.loads((pathlib.Path(sys.argv[1]) / "source.json").read_text())["head"])' "$$BUNDLE"); \
+		epoch="$${SOURCE_DATE_EPOCH:-$$(git show -s --format=%ct --end-of-options "$$head")}"; \
+		python3 scripts/zeroweb_binding_gate.py build "$$BUNDLE" \
+			--cargo-bin zero-wpt-runner \
+			--guard-json '["./target/test-guard","--per-proc-mem","8","--total-mem","16","--time-limit","1800","--"]' \
+			--timeout 1860 --material-env "RUSTY_V8_ARCHIVE=$$archive" \
+			--env "ZERO_BUILD_COMMIT=$$head" --env "SOURCE_DATE_EPOCH=$$epoch" \
+			-- cargo build --locked --release --bin zero-wpt-runner --message-format=json-render-diagnostics
+
+wpt-binding-batch:
+	@set -eu; \
+		test -n "$${BUNDLE:-}" && test -n "$${BATCH_DIR:-}" && test -n "$${SPEC:-}" || { echo "Error: set BUNDLE, BATCH_DIR and SPEC" >&2; exit 2; }; \
+		test -x ./target/test-guard || { echo "Error: prebuild target/test-guard under an outer resource guard; see docs/engineering/wpt-binding-gate.md" >&2; exit 2; }; \
+		python3 scripts/zeroweb_binding_gate.py run-batch "$$BUNDLE" "$$BATCH_DIR" --spec "$$SPEC" \
+			--guard-json '["./target/test-guard","--per-proc-mem","4","--total-mem","8","--time-limit","900","--"]' --timeout 930
+
+wpt-binding-verify:
+	@set -eu; \
+		test -n "$${BUNDLE:-}" && test -n "$${BATCH_DIR:-}" && test -n "$${SPEC:-}" || { echo "Error: set BUNDLE, BATCH_DIR and SPEC" >&2; exit 2; }; \
+		python3 scripts/zeroweb_binding_gate.py verify-batch "$$BUNDLE" "$$BATCH_DIR" --spec "$$SPEC" \
+			--candidate "$$PWD" --candidate-index "$$PWD" \
+			--require-complete --require-subtest-coverage --require-candidate-index
+endif
+
 # 全量测试：先无内存上限编译，再由 test-guard 包裹已编译测试运行。无人值守 /
 # rally / CI 请用此 target，不要裸跑 cargo test。可调阈值：./target/test-guard --compile-first --per-proc-mem 6 --total-mem 12 -- cargo test --workspace
 # 2026-08-08：纳入 QuickJS 矩阵（v8/quickjs 接口一致性保证——此前 quickjs 只在 CI，

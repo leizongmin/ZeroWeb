@@ -1,0 +1,546 @@
+[
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() preserves processing instruction attributes (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Cloned processing instruction has an independent attribute list (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() reflects attributes modified before cloning (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() unescapes character references written by setAttribute() (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() does not normalize whitespace in data (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() of a processing instruction with unparsable data has no attributes (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Deep cloning a parent preserves processing instruction attributes (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "importNode() preserves processing instruction attributes (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range cloneContents() with start and end inside the processing instruction updates the cloned processing instruction's attributes (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range cloneContents() with start inside the processing instruction updates the cloned processing instruction's attributes (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range cloneContents() with end inside the processing instruction updates the cloned processing instruction's attributes (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range cloneContents() with boundaries splitting an attribute value updates the cloned processing instruction's attributes (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range extractContents() with start and end inside the processing instruction updates the attributes of both processing instructions (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range extractContents() with start inside the processing instruction updates the attributes of both processing instructions (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range extractContents() with end inside the processing instruction updates the attributes of both processing instructions (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range extractContents() with boundaries splitting an attribute value updates the attributes of both processing instructions (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range deleteContents() with start and end inside the processing instruction updates the processing instruction's attributes (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range deleteContents() with start inside the processing instruction updates the processing instruction's attributes (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range deleteContents() with end inside the processing instruction updates the processing instruction's attributes (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range deleteContents() with boundaries splitting an attribute value updates the processing instruction's attributes (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Attributes can be modified after a range operation changed the processing instruction's data (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range inside processing instruction data is collapsed by setAttribute() of an existing attribute (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range inside processing instruction data is collapsed by setAttribute() of a new attribute (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range inside processing instruction data is collapsed by removeAttribute() (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range inside processing instruction data is collapsed by toggleAttribute() (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range ending inside processing instruction data is updated by setAttribute() of an existing attribute (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range ending inside processing instruction data is updated by setAttribute() of a new attribute (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range ending inside processing instruction data is updated by removeAttribute() (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range ending inside processing instruction data is updated by toggleAttribute() (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "appendData() updates processing instruction attributes (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "insertData() updates processing instruction attributes (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "deleteData() updates processing instruction attributes (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "replaceData() updates processing instruction attributes (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "CharacterData methods can make processing instruction data unparsable and parsable again (source: html-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() preserves processing instruction attributes (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Cloned processing instruction has an independent attribute list (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() reflects attributes modified before cloning (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() unescapes character references written by setAttribute() (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() does not normalize whitespace in data (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() of a processing instruction with unparsable data has no attributes (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Deep cloning a parent preserves processing instruction attributes (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "importNode() preserves processing instruction attributes (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range cloneContents() with start and end inside the processing instruction updates the cloned processing instruction's attributes (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range cloneContents() with start inside the processing instruction updates the cloned processing instruction's attributes (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range cloneContents() with end inside the processing instruction updates the cloned processing instruction's attributes (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range cloneContents() with boundaries splitting an attribute value updates the cloned processing instruction's attributes (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range extractContents() with start and end inside the processing instruction updates the attributes of both processing instructions (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range extractContents() with start inside the processing instruction updates the attributes of both processing instructions (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range extractContents() with end inside the processing instruction updates the attributes of both processing instructions (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range extractContents() with boundaries splitting an attribute value updates the attributes of both processing instructions (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range deleteContents() with start and end inside the processing instruction updates the processing instruction's attributes (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range deleteContents() with start inside the processing instruction updates the processing instruction's attributes (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range deleteContents() with end inside the processing instruction updates the processing instruction's attributes (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range deleteContents() with boundaries splitting an attribute value updates the processing instruction's attributes (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Attributes can be modified after a range operation changed the processing instruction's data (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range inside processing instruction data is collapsed by setAttribute() of an existing attribute (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range inside processing instruction data is collapsed by setAttribute() of a new attribute (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range inside processing instruction data is collapsed by removeAttribute() (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range inside processing instruction data is collapsed by toggleAttribute() (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range ending inside processing instruction data is updated by setAttribute() of an existing attribute (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range ending inside processing instruction data is updated by setAttribute() of a new attribute (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range ending inside processing instruction data is updated by removeAttribute() (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range ending inside processing instruction data is updated by toggleAttribute() (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "appendData() updates processing instruction attributes (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "insertData() updates processing instruction attributes (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "deleteData() updates processing instruction attributes (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "replaceData() updates processing instruction attributes (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "CharacterData methods can make processing instruction data unparsable and parsable again (source: html-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() preserves processing instruction attributes (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Cloned processing instruction has an independent attribute list (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() reflects attributes modified before cloning (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() unescapes character references written by setAttribute() (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() does not normalize whitespace in data (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() of a processing instruction with unparsable data has no attributes (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Deep cloning a parent preserves processing instruction attributes (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "importNode() preserves processing instruction attributes (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range cloneContents() with start and end inside the processing instruction updates the cloned processing instruction's attributes (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range cloneContents() with start inside the processing instruction updates the cloned processing instruction's attributes (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range cloneContents() with end inside the processing instruction updates the cloned processing instruction's attributes (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range cloneContents() with boundaries splitting an attribute value updates the cloned processing instruction's attributes (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range extractContents() with start and end inside the processing instruction updates the attributes of both processing instructions (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range extractContents() with start inside the processing instruction updates the attributes of both processing instructions (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range extractContents() with end inside the processing instruction updates the attributes of both processing instructions (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range extractContents() with boundaries splitting an attribute value updates the attributes of both processing instructions (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range deleteContents() with start and end inside the processing instruction updates the processing instruction's attributes (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range deleteContents() with start inside the processing instruction updates the processing instruction's attributes (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range deleteContents() with end inside the processing instruction updates the processing instruction's attributes (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range deleteContents() with boundaries splitting an attribute value updates the processing instruction's attributes (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Attributes can be modified after a range operation changed the processing instruction's data (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range inside processing instruction data is collapsed by setAttribute() of an existing attribute (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range inside processing instruction data is collapsed by setAttribute() of a new attribute (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range inside processing instruction data is collapsed by removeAttribute() (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range inside processing instruction data is collapsed by toggleAttribute() (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range ending inside processing instruction data is updated by setAttribute() of an existing attribute (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range ending inside processing instruction data is updated by setAttribute() of a new attribute (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range ending inside processing instruction data is updated by removeAttribute() (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range ending inside processing instruction data is updated by toggleAttribute() (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "appendData() updates processing instruction attributes (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "insertData() updates processing instruction attributes (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "deleteData() updates processing instruction attributes (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "replaceData() updates processing instruction attributes (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "CharacterData methods can make processing instruction data unparsable and parsable again (source: xml-dom)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() preserves processing instruction attributes (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Cloned processing instruction has an independent attribute list (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() reflects attributes modified before cloning (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() unescapes character references written by setAttribute() (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() does not normalize whitespace in data (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "cloneNode() of a processing instruction with unparsable data has no attributes (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Deep cloning a parent preserves processing instruction attributes (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "importNode() preserves processing instruction attributes (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range cloneContents() with start and end inside the processing instruction updates the cloned processing instruction's attributes (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range cloneContents() with start inside the processing instruction updates the cloned processing instruction's attributes (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range cloneContents() with end inside the processing instruction updates the cloned processing instruction's attributes (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range cloneContents() with boundaries splitting an attribute value updates the cloned processing instruction's attributes (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range extractContents() with start and end inside the processing instruction updates the attributes of both processing instructions (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range extractContents() with start inside the processing instruction updates the attributes of both processing instructions (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range extractContents() with end inside the processing instruction updates the attributes of both processing instructions (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range extractContents() with boundaries splitting an attribute value updates the attributes of both processing instructions (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range deleteContents() with start and end inside the processing instruction updates the processing instruction's attributes (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range deleteContents() with start inside the processing instruction updates the processing instruction's attributes (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range deleteContents() with end inside the processing instruction updates the processing instruction's attributes (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Range deleteContents() with boundaries splitting an attribute value updates the processing instruction's attributes (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Attributes can be modified after a range operation changed the processing instruction's data (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range inside processing instruction data is collapsed by setAttribute() of an existing attribute (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range inside processing instruction data is collapsed by setAttribute() of a new attribute (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range inside processing instruction data is collapsed by removeAttribute() (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range inside processing instruction data is collapsed by toggleAttribute() (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range ending inside processing instruction data is updated by setAttribute() of an existing attribute (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range ending inside processing instruction data is updated by setAttribute() of a new attribute (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range ending inside processing instruction data is updated by removeAttribute() (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "Live range ending inside processing instruction data is updated by toggleAttribute() (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "appendData() updates processing instruction attributes (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "insertData() updates processing instruction attributes (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "deleteData() updates processing instruction attributes (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "replaceData() updates processing instruction attributes (source: xml-parser)"
+  ],
+  [
+    "dom/nodes/processing-instruction-attributes-clone-and-range.html",
+    "CharacterData methods can make processing instruction data unparsable and parsable again (source: xml-parser)"
+  ]
+]
