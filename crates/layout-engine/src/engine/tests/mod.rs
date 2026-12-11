@@ -870,6 +870,7 @@ mod r5470_float_remeasure_sibling_reanchor_tests;
 mod r5471_float_band_marginbox_tests;
 /// R6912/R6913 域核探针：flex 容器 abspos 子静态位置（css-flexbox-1 §4.1）。
 mod r6912_absflex_static_pos_probe;
+mod r6915_vertical_flex_abspos_pin;
 mod trending_band_strut_tests;
 
 mod r5250_inline_relpos_shift_map;

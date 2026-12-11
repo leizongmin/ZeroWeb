@@ -874,6 +874,155 @@ pub(super) fn fix_vertical_mode_abs_pos(root: &mut LayoutBox, doc: &Document, st
             continue;
         };
 
+        // R6915（css-flexbox-1 §4.1 abspos items）：垂直书写模式 **flex** 容器的
+        // 全 auto inset abspos 子静态位 = 按「唯一 flex item」求位——justify-content
+        // 感知主轴、align-items 感知交叉轴。taffy 交换帧（水平=行内）的 abspos 臂只认
+        // taffy Direction（R3931 按 CSS direction 映射，块方向 rl/lr 未编码——k341
+        // 注释挂账），静态位恒失真（探针 r6914：C1/C2 x=0、C3 y=70＝交换帧容器宽
+        // 误作垂直尺寸）；in-flow 子由垂直块流 restack 通道按块方向重排，abspos 子
+        // 不走 restack——此处按 css-writing-modes-3 §2 轴映射物理合成：
+        //   - CSS row：主轴=行内轴（物理垂直；direction:rtl 反转为底→顶）
+        //   - CSS column：主轴=块轴（物理水平；vertical-rl 右→左 / vertical-lr 左→右）
+        //   - justify flex-start=主轴正向起点（row-reverse/column-reverse 对调）；
+        //     space-between/around/evenly 单项 ≡ flex-start（§4.1 唯一 item）
+        //   - align flex-start=交叉正向起点（row 交叉=块轴、column 交叉=行内轴）
+        //   - stretch/normal 静态位按 flex-start；baseline 回退 start（基线共享未建模）
+        //   - 静态位 auto margin = 0（CSS2 §10.3.7）
+        // 坐标语义=相对容器 content box（本 pass 既有约定）；与 R4425 IFC 通道正交：
+        // 仅 flex 容器父 + 全 inset auto 接管，non-auto inset 与非 flex 容器走既有臂。
+        let container_is_flex = styles
+            .get(&container_node_id)
+            .is_some_and(|s| matches!(s.display, DisplayValue::Flex | DisplayValue::InlineFlex));
+        let child_style = styles.get(&child_node_id);
+        let child_insets_all_auto = child_style.is_some_and(|s| {
+            matches!(s.top, LengthValue::Auto)
+                && matches!(s.bottom, LengthValue::Auto)
+                && matches!(s.left, LengthValue::Auto)
+                && matches!(s.right, LengthValue::Auto)
+        });
+        if container_is_flex
+            && child_insets_all_auto
+            && let Some(cs) = styles.get(&container_node_id)
+        {
+            // 静态位下 auto margin 记 0；非 auto 用 extract 还原后的视觉槽值。
+            let mval = |auto: bool, cur: f32| if auto { 0.0 } else { cur };
+            let (ml, mr, mt, mb) = (
+                mval(
+                    child_style.is_some_and(|s| matches!(s.margin_left, LengthValue::Auto)),
+                    child.margin_left,
+                ),
+                mval(
+                    child_style.is_some_and(|s| matches!(s.margin_right, LengthValue::Auto)),
+                    child.margin_right,
+                ),
+                mval(
+                    child_style.is_some_and(|s| matches!(s.margin_top, LengthValue::Auto)),
+                    child.margin_top,
+                ),
+                mval(
+                    child_style.is_some_and(|s| matches!(s.margin_bottom, LengthValue::Auto)),
+                    child.margin_bottom,
+                ),
+            );
+            let cw = root.content_width.max(0.0);
+            let ch = root.content_height.max(0.0);
+            let (w, h) = (child.width, child.height);
+            // 主轴/交叉正向物理边（R6915 轴映射）。
+            // Edge::Top/Bottom/Left/Right = 主轴或交叉起点落的物理边。
+            #[derive(PartialEq, Clone, Copy)]
+            enum Edge {
+                Top,
+                Bottom,
+                Left,
+                Right,
+            }
+            let block_rl = root.writing_mode.is_block_flow_rl();
+            let inline_ltr = !matches!(cs.direction, zero_style_system::property::types::DirectionValue::Rtl);
+            let main_reversed = matches!(
+                cs.flex_direction,
+                FlexDirectionValue::RowReverse | FlexDirectionValue::ColumnReverse
+            );
+            let main_is_vertical = matches!(
+                cs.flex_direction,
+                FlexDirectionValue::Row | FlexDirectionValue::RowReverse
+            );
+            // 正向主轴起点：row=行内轴起点（ltr 顶 / rtl 底）；column=块轴起点
+            //（vertical-rl 右 / vertical-lr 左）。
+            let (main_fwd, main_bwd) = if main_is_vertical {
+                if inline_ltr {
+                    (Edge::Top, Edge::Bottom)
+                } else {
+                    (Edge::Bottom, Edge::Top)
+                }
+            } else if block_rl {
+                (Edge::Right, Edge::Left)
+            } else {
+                (Edge::Left, Edge::Right)
+            };
+            let (main_start, main_end) = if main_reversed {
+                (main_bwd, main_fwd)
+            } else {
+                (main_fwd, main_bwd)
+            };
+            // 正向交叉起点：row 交叉=块轴（rl 右 / lr 左）；column 交叉=行内轴
+            //（ltr 顶 / rtl 底）。
+            let (cross_fwd, cross_bwd) = if main_is_vertical {
+                if block_rl {
+                    (Edge::Right, Edge::Left)
+                } else {
+                    (Edge::Left, Edge::Right)
+                }
+            } else if inline_ltr {
+                (Edge::Top, Edge::Bottom)
+            } else {
+                (Edge::Bottom, Edge::Top)
+            };
+            let main_center = matches!(cs.justify_content, AlignmentValue::Center | AlignmentValue::SafeCenter);
+            let main_at_end = matches!(
+                cs.justify_content,
+                AlignmentValue::FlexEnd | AlignmentValue::End | AlignmentValue::SafeEnd | AlignmentValue::SafeFlexEnd
+            );
+            let align_center = matches!(cs.align_items, AlignmentValue::Center | AlignmentValue::SafeCenter);
+            let align_at_end = matches!(
+                cs.align_items,
+                AlignmentValue::FlexEnd | AlignmentValue::End | AlignmentValue::SafeEnd | AlignmentValue::SafeFlexEnd
+            );
+            let main_edge = if main_center {
+                None
+            } else if main_at_end {
+                Some(main_end)
+            } else {
+                Some(main_start)
+            };
+            let cross_edge = if align_center {
+                None
+            } else if align_at_end {
+                Some(cross_bwd)
+            } else {
+                Some(cross_fwd)
+            };
+            let (mut x, mut y) = (0.0_f32, 0.0_f32);
+            // 位置按**物理边**求解：Left/Top 边=margin 起点侧；Right/Bottom 边=
+            // span−margin 终点−尺寸；None=居中（space-* 主轴单项已在 main_edge
+            // 归 flex-start，None 仅 center）。
+            let place = |edge: Option<Edge>, cur: &mut f32, span: f32, m0: f32, m1: f32, size: f32| match edge {
+                Some(Edge::Left) | Some(Edge::Top) => *cur = m0,
+                Some(Edge::Right) | Some(Edge::Bottom) => *cur = span - m1 - size,
+                None => *cur = (span - size - m0 - m1) / 2.0 + m0,
+            };
+            // 主轴：row=物理 y、column=物理 x；交叉互换。
+            if main_is_vertical {
+                place(main_edge, &mut y, ch, mt, mb, h);
+                place(cross_edge, &mut x, cw, ml, mr, w);
+            } else {
+                place(main_edge, &mut x, cw, ml, mr, w);
+                place(cross_edge, &mut y, ch, mt, mb, h);
+            }
+            child.x = x;
+            child.y = y;
+            continue;
+        }
+
         // 查找匹配的 fragment（node_id 一致）
         let fragment_opt = fragments.iter().find(|f| f.node_id == child_node_id);
         // R4430 Fix C：**空白** abs-pos 子（无内容 fragment）的静态位合成 = **IFC 尾游标**
