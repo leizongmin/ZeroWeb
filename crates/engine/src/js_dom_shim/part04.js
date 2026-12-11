@@ -18833,6 +18833,21 @@
             // https://github.com/MicrosoftEdge/MSEdgeExplainers/blob/main/ShadowDOM/explainer.md
             if (String(_shType).trim().toLowerCase() === 'module') return undefined;
             if (String(_shType) !== '' && String(_shType).toLowerCase() !== 'text/css') return null;
+            // k358（wptfyi-dom）：流式会话 C6 sheet 门——style 开元素期（pop/
+            // close/abort 未解旗）sheet 恒 null（update a style block 跑点＝
+            // `</style>` pop；旗仅 k358 流式管线挂载＝静态解析/常规插入面零
+            // 回归）。旗读双域：sel expando 直读＋globalThis.__zwP15SheetPendH
+            // [handle] 契约域读（part15 _p15SheetFlagSet 双写；IIFE 单元边界）。
+            // https://html.spec.whatwg.org/multipage/semantics.html#update-a-style-block
+            if (_shTag === 'STYLE') {
+              var _styPendS = false;
+              try {
+                _styPendS = (sel && sel.__zwP15SheetPending === true)
+                  || (handle != null && globalThis.__zwP15SheetPendH
+                    && globalThis.__zwP15SheetPendH[handle] === true);
+              } catch (_eStyPendS) { _styPendS = false; }
+              if (_styPendS) return null;
+            }
             if (_shTag === 'LINK') {
               var _lrel = (handle ? __zw_get_attr_handle(handle, 'rel') : (sel ? __zw_get_attr(sel, 'rel') : '')) || '';
               if (!/\bstylesheet\b/i.test(_lrel)) return null; // link 非 stylesheet → null

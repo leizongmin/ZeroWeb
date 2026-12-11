@@ -296,6 +296,13 @@ struct DomBuilderInner {
     /// finish 后经 `into_document` → `Document::set_token_meta` 搬移。
     token_meta: Option<HashMap<NodeId, TokenMeta>>,
     token_ord: u64,
+    /// k358（wptfyi-dom）：流式会话 pop 日志（opt-in——仅
+    /// [`DomBuilder::with_stream_tracking`] 为 Some）。html5ever 树构建器逐次
+    /// `sink.pop` 回调在此落账（开元素弹出＝元素**完成**点），跨 feed 增量发射
+    /// 消费（style 元素 sheet 门——spec update-a-style-block 在元素弹出时才跑，
+    /// 流式 style 开元素期间 sheet 恒 null；stream-fragment-context C6 勘根）。
+    /// 常规解析 None 零成本。
+    stream_pop_log: Option<Vec<NodeId>>,
 }
 
 impl DomBuilder {
@@ -317,6 +324,7 @@ impl DomBuilder {
                 is_value_map: HashMap::new(),
                 token_meta: None,
                 token_ord: 0,
+                stream_pop_log: None,
             }),
         }
     }
@@ -327,6 +335,70 @@ impl DomBuilder {
         let b = Self::new();
         b.inner.borrow_mut().token_meta = Some(HashMap::new());
         b
+    }
+
+    /// k358（wptfyi-dom）：创建流式会话构建器——token 序记账＋pop 日志双开（
+    /// [`HtmlStreamSession`](crate::stream_session::HtmlStreamSession) 底座；
+    /// 常规解析零成本）。
+    pub fn with_stream_tracking() -> Self {
+        let b = Self::with_token_tracking();
+        b.inner.borrow_mut().stream_pop_log = Some(Vec::new());
+        b
+    }
+
+    /// k358（wptfyi-dom）：取走流式会话 pop 日志（开元素弹出序——元素完成点；
+    /// 仅流式会话构建器有账，常规解析返空表）。
+    pub fn stream_take_pops(&self) -> Vec<NodeId> {
+        match self.inner.borrow_mut().stream_pop_log.take() {
+            Some(log) => log,
+            None => Vec::new(),
+        }
+    }
+
+    /// k358（wptfyi-dom）：流式会话增量发射——自上次调用以来新建/变更的节点按
+    /// 文档序发**扁平 op 流**（消费端＝shim part15 会话重放；条目字段与 k356
+    /// deep JSON 元数据协议同形：`to`＝token 发序、`f`＝foster 落位目标 fid、
+    /// `fid`＝自身身份（slotmap KeyData as_ffi——会话文档内唯一、删除槽不复用），
+    /// 新增 `p`＝父 fid（0＝片段根，消费端走位次锚）、`ap`＝既有文本节点增量
+    /// 尾段）。op 形：
+    ///   `{"k":"E","tag":..,"attrs":[..],"to","fid","p","f"?,"ns"?}` 元素创建
+    ///   `{"k":"T","v":..,"to","fid","p","f"?}`     文本创建（v＝当前全量 data）
+    ///   `{"k":"T","fid","ap":..}`                  既有文本增量（跨 feed 追加段）
+    ///   `{"k":"C","v":..,"to","fid","p","f"?}`     注释创建
+    /// 顶层 payload：`{"ops":[...],"pop":[fid..]}`（pop＝本次发射窗口弹出的元素
+    /// ——C6 style sheet 门消费）。`seen`/`text_len` 由调用方（会话）跨 feed 持有。
+    /// OPTIMIZATION: 全树遍历 per feed——流式输入为测试小页量级，全量走查开销
+    /// 可忽略；大流按 seen 表早退（已发子树仍须下钻探增量文本，无法剪枝）。
+    pub fn stream_ops_json(
+        &self,
+        seen: &mut std::collections::HashSet<NodeId>,
+        text_len: &mut HashMap<NodeId, usize>,
+    ) -> String {
+        let inner = self.inner.borrow();
+        let mut ops: Vec<String> = Vec::new();
+        // 片段根＝文档首个元素子（new_for_fragment 建的合成 html 根；其子＝片段节点）。
+        let frag_root = inner.nodes.get(inner.root).and_then(|n| {
+            n.children
+                .iter()
+                .copied()
+                .find(|&c| matches!(inner.nodes.get(c).map(|n| &n.kind), Some(NodeKind::Element(_))))
+        });
+        let Some(frag_root) = frag_root else {
+            return format!("{{\"ops\":[],\"pop\":[]}}");
+        };
+        let pops = inner.stream_pop_log.as_ref().map(|l| l.as_slice()).unwrap_or(&[]);
+        let pop_json: Vec<String> = pops.iter().map(|n| n.as_ffi().to_string()).collect();
+        stream_walk_children(
+            &inner.nodes,
+            &inner.template_contents_map,
+            inner.token_meta.as_ref(),
+            frag_root,
+            0,
+            seen,
+            text_len,
+            &mut ops,
+        );
+        format!("{{\"ops\":[{}],\"pop\":[{}]}}", ops.join(","), pop_json.join(","))
     }
 
     /// 消费构建器，返回 Document。
@@ -357,6 +429,179 @@ impl DomBuilder {
 impl Default for DomBuilder {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+// ── k358 流式会话增量发射（[`DomBuilder::stream_ops_json`] 底座）──────────
+
+/// k356 同形 token 元数据后缀（`to`／`f`；`with_fid` 追加 `fid`）——字段语义与
+/// 引擎侧 `deep_entry_json_unsafe_m` 逐字节一致（消费端 shim 元数据协议共享）。
+fn stream_meta_suffix(meta: Option<&HashMap<NodeId, TokenMeta>>, nid: NodeId, with_fid: bool) -> String {
+    let Some(m) = meta else { return String::new() };
+    let Some(tm) = m.get(&nid) else { return String::new() };
+    let mut s = format!(",\"to\":{}", tm.ord);
+    if let Some(t) = tm.foster_target {
+        s.push_str(&format!(",\"f\":{}", t.as_ffi()));
+    }
+    if with_fid {
+        s.push_str(&format!(",\"fid\":{}", nid.as_ffi()));
+    }
+    s
+}
+
+/// 属性条目（`{"n":..,"v":..}` ＋外来 ns 三键 ans/al/ap）——引擎侧
+/// `deep_attr_entry_json` 同形（qname 前缀拼接、HTML ns 归缺省不发）。
+fn stream_attr_entry_json(a: &markup5ever::Attribute) -> String {
+    let qname = match a.name.prefix.as_deref() {
+        Some(p) if !p.is_empty() => format!("{}:{}", p, a.name.local.as_ref()),
+        _ => a.name.local.to_string(),
+    };
+    let jstr = |s: &str| {
+        format!(
+            "\"{}\"",
+            s.replace('\\', "\\\\")
+                .replace('"', "\\\"")
+                .replace('\n', "\\n")
+                .replace('\r', "\\r")
+                .replace('\t', "\\t")
+                .replace('\u{8}', "\\b")
+                .replace('\u{c}', "\\f")
+        )
+    };
+    let mut out = format!("{{\"n\":{},\"v\":{}", jstr(&qname), jstr(&a.value));
+    if !a.name.ns.is_empty() && &*a.name.ns != HTML_NAMESPACE {
+        out.push_str(&format!(",\"ans\":{}", jstr(&a.name.ns)));
+        out.push_str(&format!(",\"al\":{}", jstr(a.name.local.as_ref())));
+        if let Some(p) = a.name.prefix.as_deref().filter(|p| !p.is_empty()) {
+            out.push_str(&format!(",\"ap\":{}", jstr(p)));
+        }
+    }
+    out.push('}');
+    out
+}
+
+/// JSON 字符串字面量（控制字符转义）——与引擎侧 `json_str` 同形最小实现。
+pub(crate) fn stream_json_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// 前序走查（文档序）发增量 op 流。`parent_fid`＝当前父条目身份（片段根＝0）。
+/// 元素首次见到发创建 op（attrs 快照——html5ever 解析器不在创建后改属性，快照
+/// 即终态）；文本首次见到发全量创建、已见且增长发 `ap` 增量段；注释首见发创建。
+/// template contents 子随宿主 op 流内联（p＝宿主 fid——批解析深 JSON 同形，
+/// contents 不再独立成树）。
+fn stream_walk_children(
+    nodes: &slotmap::SlotMap<NodeId, NodeData>,
+    tpl_map: &HashMap<NodeId, NodeId>,
+    meta: Option<&HashMap<NodeId, TokenMeta>>,
+    parent: NodeId,
+    parent_fid: u64,
+    seen: &mut std::collections::HashSet<NodeId>,
+    text_len: &mut HashMap<NodeId, usize>,
+    ops: &mut Vec<String>,
+) {
+    let mut stack: Vec<(NodeId, u64)> = nodes
+        .get(parent)
+        .map(|n| n.children.iter().rev().map(|&c| (c, parent_fid)).collect())
+        .unwrap_or_default();
+    // 深度预算防病态嵌套（批解析 deep_entry_json 同章 4096/256 形——走查预算按
+    // 节点数；超预算静默截断＝解析产物视图面既有语义）。
+    let mut budget: usize = 65536;
+    while let Some((id, p_fid)) = stack.pop() {
+        if budget == 0 {
+            break;
+        }
+        budget -= 1;
+        let Some(node) = nodes.get(id) else { continue };
+        let meta_suffix = |with_fid: bool| stream_meta_suffix(meta, id, with_fid);
+        match &node.kind {
+            NodeKind::Element(e) => {
+                if seen.insert(id) {
+                    let ns_field = if e.namespace() == HTML_NAMESPACE {
+                        String::new()
+                    } else {
+                        format!(",\"ns\":{}", stream_json_str(e.namespace()))
+                    };
+                    let attrs: Vec<String> = e.attributes.iter().map(stream_attr_entry_json).collect();
+                    ops.push(format!(
+                        "{{\"k\":\"E\",\"tag\":{}{},\"attrs\":[{}],\"fid\":{},\"p\":{}{}}}",
+                        stream_json_str(e.local_name()),
+                        ns_field,
+                        attrs.join(","),
+                        id.as_ffi(),
+                        p_fid,
+                        meta_suffix(true),
+                    ));
+                }
+                // 子续走（栈序反转保文档序；子父 fid＝本元素）；template contents
+                // 子随宿主内联（批解析深 JSON 同形，contents 不独立成树）。
+                if let Some(nd) = nodes.get(id) {
+                    for &c in nd.children.iter().rev() {
+                        stack.push((c, id.as_ffi()));
+                    }
+                }
+                if let Some(&tpl) = tpl_map.get(&id) {
+                    if let Some(tn) = nodes.get(tpl) {
+                        for &c in tn.children.iter().rev() {
+                            stack.push((c, id.as_ffi()));
+                        }
+                    }
+                }
+            }
+            NodeKind::Text(t) => {
+                let cur = t.content.len();
+                if seen.insert(id) {
+                    ops.push(format!(
+                        "{{\"k\":\"T\",\"v\":{},\"fid\":{},\"p\":{}{}}}",
+                        stream_json_str(&t.content),
+                        id.as_ffi(),
+                        p_fid,
+                        meta_suffix(true),
+                    ));
+                    text_len.insert(id, cur);
+                } else if let Some(prev) = text_len.get(&id) {
+                    if cur > *prev {
+                        // ap op 带 to＝该文本节点首 token 序（排序位锚——同 feed 后
+                        // 续创建 op 必落在其 token 之后，ap 先处理＝spec 序）。
+                        ops.push(format!(
+                            "{{\"k\":\"T\",\"fid\":{},\"ap\":{}{}}}",
+                            id.as_ffi(),
+                            stream_json_str(&t.content[*prev..]),
+                            stream_meta_suffix(meta, id, false),
+                        ));
+                        text_len.insert(id, cur);
+                    }
+                }
+            }
+            NodeKind::Comment(c) => {
+                if seen.insert(id) {
+                    ops.push(format!(
+                        "{{\"k\":\"C\",\"v\":{},\"fid\":{},\"p\":{}{}}}",
+                        stream_json_str(&c.content),
+                        id.as_ffi(),
+                        p_fid,
+                        meta_suffix(true),
+                    ));
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -395,6 +640,15 @@ impl TreeSink for DomBuilder {
 
     fn parse_error(&self, _msg: Cow<'static, str>) {
         // 解析错误：html5ever 自动进行错误恢复
+    }
+
+    // k358（wptfyi-dom）：流式会话 pop 落账（树构建器弹出开元素＝元素**完成**点
+    // ——pop 日志仅 opt-in 会话构建器记录，常规解析零成本）。默认实现 no-op 同。
+    fn pop(&self, node: &Self::Handle) {
+        let mut inner = self.inner.borrow_mut();
+        if let Some(log) = inner.stream_pop_log.as_mut() {
+            log.push(*node);
+        }
     }
 
     fn get_document(&self) -> Self::Handle {

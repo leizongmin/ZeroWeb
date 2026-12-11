@@ -11380,6 +11380,38 @@
       fragmentAddedUnsafeInert: function (html, hostHandle) {
         return _zwFragmentAddedUnsafe(html, hostHandle, true);
       },
+      // k358（wptfyi-dom）：流式会话 flat op 条目构建（part15 会话重放消费——
+      // deep JSON 条目消费体同用，children 缺省空＝op 流扁平形；scripting=false
+      // inert 语义同 fragmentAddedUnsafeInert 面）。__zwTo/__zwF/__zwFid 元数据
+      // 随条目携带（_zwMBuildDeepTreeNode 同章）。
+      buildFlatOp: function (entry, parent) {
+        return _zwMBuildDeepTreeNode(entry, parent, false);
+      },
+      // k358：流式会话 context 解析（hostHandle → [ctxNs, ctxTag]；HTML ns 归
+      // '' 由调用方回填全名，shadow handle → tag ''＝body 兜底——
+      // _zwFragmentAddedUnsafe context 同式）。
+      streamCtx: function (hostHandle) {
+        var _sCtxNs = '';
+        try {
+          if (hostHandle != null && typeof _nsHandles !== 'undefined' && _nsHandles[hostHandle]) {
+            _sCtxNs = String(_nsHandles[hostHandle].namespace || '');
+          }
+        } catch (_eSctxN) {}
+        var _sCtxTag = '';
+        try {
+          if (hostHandle != null && !(typeof _shadowHandles !== 'undefined' && _shadowHandles[hostHandle])) {
+            _sCtxTag = String(_realTag(null, hostHandle) || '');
+          }
+        } catch (_eSctxT) {}
+        return [_sCtxNs, _sCtxTag];
+      },
+      // k358：声明式根视图挂载（part15 流式会话 SR op 消费——宿主 feed 期已
+      // 物化、close 物化后 SR 观测面后至；own 印记＋ShadowRoot 原型节点，
+      // E op 内联 sr 字段消费同机制）。FIXME(k358): close 后挂载不做引擎域
+      // transfer 注册（工厂代理无 sel/handle——_shadowRoots 注册表同豁免形）。
+      attachSrView: function (hostNode, srEntry, scripting) {
+        return _zwAttachDeclarativeSRView(hostNode, srEntry, scripting);
+      },
       serialize: _zwMSerialize,
       buildBodyTree: _zwMBuildBodyTree,
       // s10k66（刀54）：rWC 写后真树移位 pass（延迟展开收口）。

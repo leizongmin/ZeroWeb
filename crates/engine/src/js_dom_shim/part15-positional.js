@@ -1201,196 +1201,417 @@
       wrap: rwWrapS,     // replaceWith 铸占位（Comment/Text 壳臂；null=元素
                          // 直落形——k355 统一模型无壳无拆壳）
       san: sanSnapS,     // 创建时快照实例（config 快照语义；null=无桥域）
+      // k358（wptfyi-dom）会话重放面：
+      session: 0,        // 流式解析会话 sid（0=未创建；close/abort 即回收）
+      liveMap: {},       // fid → 已物化活节点（op 流 p/f 交叉引用键）
+      redirectMap: {},   // fid → unwrap 判读后的子级并位指令 {p, f}（消毒面）
+      stylePends: [],    // 开元素期 style 活节点（sheet 门旗挂载域；pop/close/abort 解旗）
+      pendStash: {},     // fid → 整装 stash 记录（script/template——文本/contents
+                         // 先入 mock 后插注册，R368 盖章/R51c 展开消费完整子树形）
+      pendOrder: [],     // stash 根 fid 队列（pop 整装物化按 token 序保序）
     };
-    // 逐冲刷：未完标签尾持留 → 解析 → 消毒 → 插入位。
+    // k358 C6 sheet 门旗（style 开元素期挂、pop/close/abort 三路解）——expando
+    // ＋handle 键全局表双写（part04 sheet getter 跨 proxy 读：sel expando 直读
+    // ＋globalThis.__zwP15SheetPendH[handle] 契约域读；IIFE 单元边界只走
+    // globalThis 契约）。
+    var _p15SheetFlagSet = function (nodeF, onF) {
+      try { if (nodeF) nodeF.__zwP15SheetPending = onF ? true : false; } catch (_eSf1) {}
+      try {
+        if (!globalThis.__zwP15SheetPendH) globalThis.__zwP15SheetPendH = {};
+        var hF = null;
+        try { hF = nodeF && nodeF.__zwHandle; } catch (_eSf2) { hF = null; }
+        if (hF != null) {
+          if (onF) globalThis.__zwP15SheetPendH[hF] = true;
+          else delete globalThis.__zwP15SheetPendH[hF];
+        }
+      } catch (_eSf3) {}
+    };
+    // 逐冲刷（k358 会话重放重构）：持久解析会话（html5ever 跨 write 持活——
+    // chunk 界仅 tokenizer 输入事件，开元素栈/foster 上下文/文本合并/RAWTEXT/
+    // quirks 天然跨批）feed chunk → 增量 op 流 → 逐 op 管线：锚复校 → 落位解析
+    //（foster f / unwrap redirect / 根位次锚）→ script/template pop 整装物化 →
+    // 消毒判读 → 物化 → 插入 → 记账。旧逐批全新解析（每批即 EOF——
+    // stream-fragment-context C1-C6 族 17F 勘根）整体替换；shim 侧残余持留仅
+    // script 执行时序（`<script` 未闭滞留 buffer，整 span 同 feed 才 pop）。
+    // spec: https://html.spec.whatwg.org/multipage/parsing.html（chunk 边界非 EOF）
     var _p15Flush = function (st, isClose) {
       var buf = st.buffer;
-      if (!buf) return;
-      var cut = buf.length;
-      if (!isClose) {
+      if (!buf && !isClose) return;
+      var cut = buf ? buf.length : 0;
+      if (!isClose && buf) {
         var lt = buf.lastIndexOf('<');
         if (lt >= 0 && buf.indexOf('>', lt) < 0) cut = lt;
-        // RAWTEXT 未闭元素尾持（spec 流解析缓冲 script data——语料
-        // stream-html-unsafe「should execute scripts when connected」三写案：
-        // <script> 开标签后数据到 </script> 前不得入冲刷批次，否则引擎 inert
-        // 解析对未闭合 RAWTEXT 产空文本 script、执行域拿不到源）。textarea/title
-        // 同章（可显转义文本面）。开标签自身未完（无 '>'）更早持留。
+        // k358 持留收窄 script-only（执行时序面——spec script data 状态缓冲，
+        // 语料 stream-html-unsafe 三写案；style/textarea/title 跨 chunk 由会话
+        // tokenizer 状态自持。开标签自身未完（无 '>'）更早持留）。
         // https://html.spec.whatwg.org/multipage/parsing.html#script-data-state
         var bufLow = buf.toLowerCase();
-        var rtNames = ['script', 'style', 'textarea', 'title'];
-        for (var ri = 0; ri < rtNames.length; ri++) {
-          var openRt = bufLow.lastIndexOf('<' + rtNames[ri]);
-          if (openRt < 0) continue;
-          var afterRt = bufLow.charAt(openRt + 1 + rtNames[ri].length);
-          if (afterRt && /[a-z0-9]/.test(afterRt)) continue;
-          var gtRt = bufLow.indexOf('>', openRt);
-          if (gtRt < 0) { if (openRt < cut) cut = openRt; continue; }
-          if (bufLow.indexOf('</' + rtNames[ri], gtRt) < 0 && openRt < cut) cut = openRt;
-        }
-      }
-      if (cut <= 0 && !isClose) return;
-      var head = buf.slice(0, cut);
-      st.buffer = buf.slice(cut);
-      if (!head) return;
-      var hostHandleF = null;
-      try { hostHandleF = (st.container && st.container.__zwHandle != null) ? st.container.__zwHandle : null; } catch (_eHdF) { hostHandleF = null; }
-      var shadowFaceF = false;
-      try { shadowFaceF = st.container != null && st.container.nodeType === 11 && st.container.host != null; } catch (_eShF) { shadowFaceF = false; }
-      var kidsF = _p15ParseInert(head, hostHandleF, st.isTplContents, shadowFaceF);
-      _p15Sanitize(kidsF, st.processed, st.safe, st.san);
-      // k356 层 B+C（wptfyi-dom）：顶层 token 序重放——批解析 kid 表 doc 序，spec
-      // 逐 token（table 先建再 foster 后续，script 执行时 table 已在 doc＝P10 静态
-      // 形对照）。带 __zwTo 元数据的批次按 token 序重放：foster kid 解位 target
-      // **当前**树位（script 副作用后活树态），流域逃逸静默丢（语料 shape1/2
-      // 「children … are dropped, without erroring the stream」钉形——shape2
-      // elsewhere="<table></table>" 实证 foster 内容不跟随 table 落 elsewhere）。
-      // 无元数据批次零变化。sanitizer replaceWithChildren 解包子自带各自元数据
-      //（part03 逐节点携带），数组 splice 位保序——重排序只动排序视图，不动
-      // kidsF 原序（abortF 尾判读 iF 与尾 script 探测按排序视图自洽）。
-      var fidMapF = null;
-      var metaOnF = false;
-      for (var miF = 0; miF < kidsF.length; miF++) {
-        var mF = null;
-        try { mF = kidsF[miF] ? kidsF[miF].__zwTo : null; } catch (_eK356ms) { mF = null; }
-        if (mF != null) { metaOnF = true; break; }
-      }
-      if (metaOnF) {
-        kidsF.sort(function (a, b) {
-          var av = 0, bv = 0;
-          try { av = (a && a.__zwTo) || 0; } catch (_eK356sa) {}
-          try { bv = (b && b.__zwTo) || 0; } catch (_eK356sb) {}
-          return av - bv;
-        });
-        fidMapF = {};
-      }
-      // k354（wptfyi-dom）：mid-flush 锚复校＋逐 kid 解析位 script 执行——
-      // spec：https://wicg.github.io/declarative-partial-updates/（stream
-      // write 的 parser-inserted script 同步执行序）。
-      // stream-insertion-logic C 族「ref_node 位移 mid-chunk」矩阵（~44F）根因：
-      // 旧序整批落位后 flush 尾才执行 script，批内 script 的位移副作用恒发生在
-      // 全部 kid 落位**之后**（写恒 resolve、script 后 token 全部落位）。spec
-      // 流式插入＝parser-inserted script 语义：script 元素插入即同步执行（阻塞
-      // 后续 token 插入），故 kid 落位后立即执行该 kid 子树内 script，下一 kid
-      // **创建/物化前**锚复校判死 → 该写拒绝（parser-abort 标 → 轻中止：已落位
-      // 节点存活＝B6 族 innerHTML 钉面），未到 kid 永不物化（inert 断言面：CE
-      // 不构造、img 不装载——「inert document creation」族）。宽容形（语料
-      // 「temporarily displaced ... restore」案）：判定位＝逐 kid 检查点而非位移
-      // 事件位——位移后下一次插入尝试前已复位则锚活，流继续。script 相对执行
-      // 序不变（逐 kid doc 序＝旧 flush 尾 doc 序，_collectScripts 根自身入列同
-      // 源），仅相对后续落位前移＝spec 序。表族上下文 script（table-text foster
-      // 4 案）同批 foster 兄弟仍先落位＝k355 残面（真解析位执行需引擎 parser
-      // 深项刀位），本刀零回退。尾持保证跨写拼装 script 不早执行（不完整标签
-      // 滞留 buffer 不入批次）不变。
-      var scriptsOnF = !st.isTplContents && _p15RunScriptsOn(st.options, st.processed, st.safe);
-      var abortF = false;
-      for (var iF = 0; iF < kidsF.length; iF++) {
-        var kidF = kidsF[iF];
-        if (!kidF) continue;
-        // mid-flush 锚复校先于物化（inert 断言面——锚死后 kid 永不创建）。
-        if (_p15AnchorDead && _p15AnchorDead()) { abortF = true; break; }
-        // k356：foster 解位先于物化（丢弃 kid 永不物化——inert 断言面 CE 不构
-        // 造）。target 活父非流容器＝流域逃逸静默丢（不 error 流、不入 inserted）。
-        var mockF = kidF;
-        var fosterTgtF = null;
-        if (metaOnF) {
-          var fOfF = null;
-          try { fOfF = mockF.__zwF; } catch (_eK356fr) { fOfF = null; }
-          if (fOfF != null) {
-            fosterTgtF = fidMapF ? (fidMapF[fOfF] || null) : null;
-            if (!fosterTgtF) { continue; }
-            var tpF = null;
-            try { tpF = fosterTgtF.parentNode; } catch (_eK356fp) { tpF = null; }
-            if (tpF !== st.container) { continue; }
+        var openRt = bufLow.lastIndexOf('<script');
+        if (openRt >= 0) {
+          var afterRt = bufLow.charAt(openRt + 7);
+          if (!(afterRt && /[a-z0-9]/.test(afterRt))) {
+            var gtRt = bufLow.indexOf('>', openRt);
+            if (gtRt < 0) { if (openRt < cut) cut = openRt; }
+            else if (bufLow.indexOf('</script', gtRt) < 0 && openRt < cut) cut = openRt;
           }
         }
-        kidF = _p15Materialize(kidF, st.container, st.safe);
-        if (!kidF) continue;
+      }
+      if (!isClose && cut <= 0) return;
+      var head = buf ? buf.slice(0, cut) : '';
+      st.buffer = buf ? buf.slice(cut) : '';
+      // 会话惰性创建（首次冲刷——context 解析同 _zwFragmentAddedUnsafe：ns 自
+      // handle、shadow/mock 兜 body；inert 旗恒 false；quirks 自 context 文档
+      // compatMode 传播——C5）。
+      if (!st.session) {
+        var hostHandleS = null;
+        try { hostHandleS = (st.container && st.container.__zwHandle != null) ? st.container.__zwHandle : null; } catch (_eHdS) { hostHandleS = null; }
+        var ctxPairS = null;
+        try { ctxPairS = (globalThis.__zwSanBridge && typeof globalThis.__zwSanBridge.streamCtx === 'function') ? globalThis.__zwSanBridge.streamCtx(hostHandleS) : null; } catch (_eSctxS) { ctxPairS = null; }
+        var ctxNsS = (ctxPairS && ctxPairS[0]) ? ctxPairS[0] : 'http://www.w3.org/1999/xhtml';
+        var ctxTagS = (ctxPairS && typeof ctxPairS[1] === 'string' && ctxPairS[1]) ? ctxPairS[1] : 'body';
+        var quirksS = false;
+        try { quirksS = !!(st.container && st.container.ownerDocument && st.container.ownerDocument.compatMode === 'BackCompat'); } catch (_eQkS) { quirksS = false; }
+        try { st.session = globalThis.__zw_html_stream_create(ctxNsS, ctxTagS, '0', quirksS ? '1' : '0'); } catch (_eSessS) { st.session = 0; }
+        if (!st.session) return;
+      }
+      // feed ＋（close 时）EOF 终轮——双 payload ops 顺序合并（close tail ops
+      // ＝finish 弹栈/RAWTEXT 收尾节点，token 序恒在 feed ops 后），pop 清单并集。
+      var opsS = [];
+      var popsS = {};
+      var popArrS = [];
+      var parsePayS = function (payS) {
+        if (!payS) return;
+        var pjS = null;
+        try { pjS = JSON.parse(payS); } catch (_ePayS) { pjS = null; }
+        if (!pjS) return;
+        if (pjS.ops && pjS.ops.length) for (var piS = 0; piS < pjS.ops.length; piS++) opsS.push(pjS.ops[piS]);
+        if (pjS.pop && pjS.pop.length) for (var qiS = 0; qiS < pjS.pop.length; qiS++) {
+          var pfS = pjS.pop[qiS];
+          if (popsS[pfS] !== true) { popsS[pfS] = true; popArrS.push(pfS); }
+        }
+      };
+      if (head) {
+        var payF = '';
+        try { payF = globalThis.__zw_html_stream_feed(st.session, head); } catch (_eSfdS) { payF = ''; }
+        parsePayS(payF);
+      }
+      if (isClose && st.session) {
+        var payC = '';
+        try { payC = globalThis.__zw_html_stream_close(st.session); } catch (_eClsS) { payC = ''; }
+        st.session = 0;
+        parsePayS(payC);
+      }
+      var scriptsOnS = !st.isTplContents && _p15RunScriptsOn(st.options, st.processed, st.safe);
+      var abortS = false;
+      // 消毒判读底座（快照语义同旧 _p15Sanitize——st.san 在席用快照，缺席即时
+      // 解析；per-op 判读直读＋keep 臂属性就地过滤，unwrap/remove 按判读分流）。
+      var sanVerdictS = null;
+      var sanOptsS = null;
+      try {
+        var bridgeS = globalThis.__zwSanBridge || null;
+        if (bridgeS && typeof bridgeS.sanOpVerdict === 'function') {
+          sanVerdictS = bridgeS.sanOpVerdict;
+          sanOptsS = (st.san != null) ? st.san : null;
+          if (sanOptsS == null && typeof bridgeS.resolveOptions === 'function') {
+            var sanCfgS = (st.processed && typeof st.processed === 'object') ? st.processed.sanitizer : undefined;
+            sanOptsS = bridgeS.resolveOptions({ sanitizer: sanCfgS }, st.safe);
+          }
+        }
+      } catch (_eSanB2) { sanVerdictS = null; }
+      // 落位（foster 覆盖 → redirect 父 → 根位次锚族——k355/k356 锚语义同形：
+      // refS/afterRefS 静态锚、prepend lastIns→ppFirstS 回落链）。返回真＝已入树。
+      var placeNodeS = function (liveP, plcP) {
         try {
-          if (fosterTgtF) st.container.insertBefore(kidF, fosterTgtF);
-          else if (st.replaceWrap) st.container.appendChild(kidF);
-          else if (refS) st.container.insertBefore(kidF, refS);
-          else if (afterModeS) st.container.insertBefore(kidF, afterRefS);
+          if (plcP.foster) {
+            st.container.insertBefore(liveP, plcP.foster);
+          } else if (plcP.parent) {
+            plcP.parent.appendChild(liveP);
+          } else if (st.replaceWrap) st.container.appendChild(liveP);
+          else if (refS) st.container.insertBefore(liveP, refS);
+          else if (afterModeS) st.container.insertBefore(liveP, afterRefS);
           else if (pos === 'prepend') {
-            // prepend 写序保持（spec 插入点驻留形）：首批锚＝**创建时**快照
-            // ppFirstS（k355：语料「inserts before the first child at call
-            // time, not the current first child」×2＋「empty target appends
-            // after children added later」×2——call 与首冲刷间他动增删子面，
-            // 插入点驻留创建时参考子/空目标＝尾插域，不随各批重解当前首子
-            // 漂移；与上方 _p15AnchorDead 的 ppFirstS 同源快照）。锚离位
-            // （他动摘除且未被锚校验拒的宽容域）回退尾插不弃 kid。后续批插
-            // 上一批末节点之后保写序（双写案 got "21" 反转形实证）。
-            var anchorF = null;
-            // k356（wptfyi-dom）：lastIns 链改序贯回落＋锚位校验——lastIns 被
-            // 批内 script 移出容器（表族 shape1 prepend 形实证）时 nextSibling
-            // 读新父域返 null/异父，旧 if/else 直落尾插＝「after」落到 ref 后
-            //（语料期望插创建时参考子前）。回落 ppFirstS（创建时参考子仍在容
-            // 器＝锚活）保插入点驻留语义；双写序/空目标尾插面不受影响（lastIns
-            // 在容器内时 nextSibling 链先命中，与旧序一致）。
+            // prepend 写序保持（spec 插入点驻留形）：首批锚＝创建时快照
+            // ppFirstS（k355——call 与首冲刷间他动增删子面，插入点驻留创建时
+            // 参考子/空目标＝尾插域）；后续批插上一批末节点之后保写序（双写案
+            // got "21" 反转形实证）。k356 lastIns 链序贯回落＋锚位校验——lastIns
+            // 被批内 script 移出容器时 nextSibling 读异父域，回落 ppFirstS
+            //（创建时参考子仍在容器＝锚活）保插入点驻留语义。
+            var anchorP = null;
             if (st.lastIns) {
-              try { anchorF = st.lastIns.nextSibling || null; } catch (_eLi) { anchorF = null; }
-              if (anchorF) {
-                try { if (anchorF.parentNode !== st.container) anchorF = null; } catch (_eLia) { anchorF = null; }
+              try { anchorP = st.lastIns.nextSibling || null; } catch (_eLiP) { anchorP = null; }
+              if (anchorP) {
+                try { if (anchorP.parentNode !== st.container) anchorP = null; } catch (_eLiaP) { anchorP = null; }
               }
             }
-            if (!anchorF) {
-              anchorF = ppFirstS || null;
-              if (anchorF) {
-                try { if (anchorF.parentNode !== st.container) anchorF = null; } catch (_ePpF) { anchorF = null; }
+            if (!anchorP) {
+              anchorP = ppFirstS || null;
+              if (anchorP) {
+                try { if (anchorP.parentNode !== st.container) anchorP = null; } catch (_ePpFP) { anchorP = null; }
               }
             }
             try {
-              st.container.insertBefore(kidF, anchorF);
-            } catch (_ePpIns) {
-              try { st.container.appendChild(kidF); } catch (_ePpIns2) { continue; }
+              st.container.insertBefore(liveP, anchorP);
+            } catch (_ePpInsP) {
+              try { st.container.appendChild(liveP); } catch (_ePpIns2P) { return false; }
             }
-            st.lastIns = kidF;
-          } else st.container.appendChild(kidF);
-        } catch (_eInsF) { continue; }
-        st.inserted.push(kidF);
-        // k356：fid 登记（foster target 交叉引用键 → 活节点，后续 foster kid 解
-        // 位消费）＋ shell-first 子级重放（marker 由 _p15Materialize 置——重建壳
-        // 零子克隆，子按 token 序在活壳内逐个落位+同步执行）。
-        if (metaOnF) {
-          var fidSelfF = null;
-          try { fidSelfF = mockF.__zwFid; } catch (_eK356fs) { fidSelfF = null; }
-          if (fidSelfF != null && fidMapF) fidMapF[fidSelfF] = kidF;
+            st.lastIns = liveP;
+          } else st.container.appendChild(liveP);
+          return true;
+        } catch (_eInsP) { return false; }
+      };
+      // stash mock DSR 探测（shadowrootmode 属性在案——值大小写无关；mock
+      // attributes 数组 {name}/{n} 双形消费）。
+      var mockHasDsrS = function (mkD) {
+        try {
+          var atsD = mkD && mkD.attributes;
+          if (atsD && atsD.length) {
+            for (var diD = 0; diD < atsD.length; diD++) {
+              var adD = atsD[diD];
+              var nmD = adD ? (adD.name != null ? adD.name : adD.n) : null;
+              if (nmD != null && String(nmD).toLowerCase() === 'shadowrootmode') return true;
+            }
+          }
+        } catch (_eDsrD) {}
+        return false;
+      };
+      // 执行后锚复校（k354 第二判定位会话形）：idxP 后续 op 在队＝abort；末
+      // op＝head 尾 `</script>` 后非空白判定（宽容案同旧——末 op 且零尾内容＝
+      // 流继续；跨 feed pop 的 script 其闭标签不在本 head＝宽容继续）。
+      var postScriptCheckS = function (idxP) {
+        if (!_p15AnchorDead || !_p15AnchorDead()) return;
+        if (idxP < opsS.length - 1) { abortS = true; return; }
+        var lowHP = (head || '').toLowerCase();
+        var scIxP = lowHP.lastIndexOf('</script');
+        var tailP = '';
+        if (scIxP >= 0) {
+          var scGtP = lowHP.indexOf('>', scIxP);
+          tailP = scGtP >= 0 ? head.slice(scGtP + 1) : '';
         }
-        var replayFromF = null;
-        try { replayFromF = kidF.__zwP15ReplayFrom; } catch (_eK356rp) { replayFromF = null; }
-        if (replayFromF) {
-          if (_p15ReplayChildren(replayFromF, kidF, st.safe, scriptsOnF)) {
-            try { kidF.__zwP15ScriptsDone = true; } catch (_eK356sd) {}
+        if (tailP.replace(/\s+/g, '') !== '') abortS = true;
+      };
+      // stash 整装物化（pop 点＝闭标签处理点＝spec 执行点）：完整 mock
+      //（文本/contents 已入 childNodes）→ 物化（script/template 豁免形 raw 直
+      // 插——R368 盖章/R51c 子树展开消费完整形）→ 落位（开元素期捕获位次）→
+      // 记账 → script 执行。plc＝{foster, parent} 活节点引用（创建时解析）。
+      var flushStashS = function (fidRun, idxRun) {
+        var recRun = st.pendStash[fidRun];
+        if (!recRun || recRun.root !== true) return;
+        delete st.pendStash[fidRun];
+        var liveRun = _p15Materialize(recRun.mock, st.container, st.safe);
+        if (!liveRun) return;
+        if (!placeNodeS(liveRun, recRun.plc)) return;
+        st.inserted.push(liveRun);
+        st.liveMap[fidRun] = liveRun;
+        var tagRun = '';
+        try { tagRun = String(liveRun.tagName || '').toUpperCase(); } catch (_eTgRun) { tagRun = ''; }
+        if (tagRun === 'SCRIPT') {
+          try { liveRun.__zwFragNoExec = true; } catch (_eStRun) {}
+          if (scriptsOnS) {
+            try { liveRun.__zwP15ScriptRan = true; } catch (_eRrRun) {}
+            if (_p15Connected(st.container)) {
+              _p15EvalScripts([liveRun]);
+              postScriptCheckS(idxRun);
+            }
           }
         }
-        // 逐 kid 解析位执行（门同旧 flush 尾：runScripts 有效性 + 连接性 + 模板
-        // contents 永不执行——scriptsOnF 已并 isTplContents；k356 重放批次子级
-        // script 已按 token 位执行完毕，整 kid eval 跳过防重执行）。
-        var scriptsDoneF = false;
-        try { scriptsDoneF = kidF.__zwP15ScriptsDone === true; } catch (_eK356sk) { scriptsDoneF = false; }
-        if (scriptsOnF && !scriptsDoneF && _p15Connected(st.container)) {
-          _p15EvalScripts(_collectScripts([kidF]));
-          // 执行后锚复校（k354 第二判定位）：script 是**末位幸存 kid** 时下一轮
-          // 检查不触发（shape「removeElements subtree」/「adoption agency」——
-          // script 后 token 已被消毒剔除/不产节点，写须仍拒）。宽容语义按语料
-          // 「no tokens follow → 无插入尝试 → 无错」钉形：仅当①尚有后续 kid
-          // （下一轮检查同判，此处提前断）或②head 内末个 `</script>` 之后存在
-          // 非空白内容（消毒剔除的 token / 不产节点的杂散闭标签 `</b>` 面）才
-          // abort；末 kid 且 script 后零内容＝「moving ref back ... continue」
-          // 宽容案（写 resolve，ref 复位后流继续）。
-          if (_p15AnchorDead && _p15AnchorDead()) {
-            if (iF < kidsF.length - 1) { abortF = true; break; }
-            var _p15LowH = head.toLowerCase();
-            var _p15Sc = _p15LowH.lastIndexOf('</script');
-            var _p15Tail = '';
-            if (_p15Sc >= 0) {
-              var _p15Gt = _p15LowH.indexOf('>', _p15Sc);
-              _p15Tail = _p15Gt >= 0 ? head.slice(_p15Gt + 1) : '';
+      };
+      // 残余子树 op 探测（同 feed 后续 op 仍指 stash 子树任一 fid——defer 整装
+      // 到子树 op 全处理完的边界；pop 与内容 op 同 payload 时序对齐）。
+      var stashSubtreePendS = function (recQ, fromIx) {
+        for (var sq = fromIx; sq < opsS.length; sq++) {
+          var pq = opsS[sq] ? opsS[sq].p : null;
+          if (pq != null && recQ.fids[pq] === true) return true;
+        }
+        return false;
+      };
+      // pop 整装（逐 op 边界调用＝闭标签 token 后最近处理点）：C6 sheet 门解旗
+      //（pop 清单全量扫——style 弹出＝update-a-style-block 跑点）；stash 按
+      // 队列 token 序整装。DSR 形 template（shadowrootmode）不整装——消费面在
+      // 宿主 sr 字段/SR op 下发（plain 形不入 light 树＝spec consumed 面）。
+      // 子树 defer：pop 与内容 op 同 payload 时，残余子树 op 在队（p 指 stash
+      // 子树任一 fid）不整装——内容先行、边界/尾 flush 收尾。
+      var flushStashesS = function (idxFlush) {
+        for (var uiS = 0; uiS < popArrS.length; uiS++) {
+          var upS = st.liveMap[popArrS[uiS]];
+          if (upS) _p15SheetFlagSet(upS, false);
+        }
+        var deferFl = {};
+        for (var fsI = 0; fsI < st.pendOrder.length; fsI++) {
+          var fsFid = st.pendOrder[fsI];
+          if (popsS[fsFid] !== true) continue;
+          var fsRec = st.pendStash[fsFid];
+          if (!fsRec) continue;
+          if (mockHasDsrS(fsRec.mock)) continue;
+          if (idxFlush < opsS.length && stashSubtreePendS(fsRec, idxFlush)) { deferFl[fsFid] = true; continue; }
+          flushStashS(fsFid, idxFlush);
+        }
+        st.pendOrder = st.pendOrder.filter(function (fidFl) {
+          var rFl = st.pendStash[fidFl];
+          if (!rFl) return false;
+          if (popsS[fidFl] !== true) return true;
+          return mockHasDsrS(rFl.mock) || deferFl[fidFl] === true;
+        });
+      };
+      // 逐 op 管线（to 稳定排序——ap op 自带 to＝首 token 序；SR op 无 to 恒
+      // 殿后＝close 终轮补发位）。
+      opsS.sort(function (a, b) {
+        var av = (a && a.k === 'SR') ? Number.MAX_SAFE_INTEGER : ((a && a.to) || 0);
+        var bv = (b && b.k === 'SR') ? Number.MAX_SAFE_INTEGER : ((b && b.to) || 0);
+        return av - bv;
+      });
+      for (var oiS = 0; oiS < opsS.length; oiS++) {
+        var opS = opsS[oiS];
+        if (!opS) continue;
+        // pop 整装先于本 op（闭标签 token 在前——script 执行点＝pop 处理点，
+        // 后续 op 物化前；k354 执行后锚复校见 flushStashS）。
+        flushStashesS(oiS);
+        // mid-flush 锚复校先于物化（inert 断言面——锚死后后续永不创建）。
+        if (_p15AnchorDead && _p15AnchorDead()) { abortS = true; break; }
+        // SR op（close 终轮补发——宿主 feed 期已物化、close 物化后 SR 观测面
+        // 后至）：视图挂载（own shadowRoot/印记＝shadowRoot 读面 spec 形）。
+        if (opS.k === 'SR') {
+          var hostSR = st.liveMap[opS.host] || null;
+          try {
+            if (hostSR && opS.sr && globalThis.__zwSanBridge && typeof globalThis.__zwSanBridge.attachSrView === 'function') {
+              globalThis.__zwSanBridge.attachSrView(hostSR, opS.sr, false);
             }
-            if (_p15Tail.replace(/\s+/g, '') !== '') { abortF = true; break; }
+          } catch (_eSrOp) {}
+          continue;
+        }
+        // ap op：既有文本增量段（引擎单节点跨 feed 生长——C3 合并自然形；
+        // stash 子记录 mock 优先——script/template 开元素期内文本）。
+        if (opS.k === 'T' && opS.v === undefined && opS.ap !== undefined) {
+          var stRecA = st.pendStash[opS.fid] || null;
+          var tnodeA = stRecA ? stRecA.mock : (st.liveMap[opS.fid] || null);
+          if (!tnodeA || tnodeA.nodeType !== 3) continue;
+          try {
+            if (typeof tnodeA.appendData === 'function') tnodeA.appendData(String(opS.ap));
+            else tnodeA.data = String((tnodeA.data || '') + opS.ap);
+          } catch (_eApS) {}
+          continue;
+        }
+        var fS = null, pS = 0, fidS = null;
+        try { fS = (opS.f != null) ? opS.f : null; } catch (_eOpFS) { fS = null; }
+        try { pS = (opS.p != null) ? opS.p : 0; } catch (_eOpPS) { pS = 0; }
+        try { fidS = (opS.fid != null) ? opS.fid : null; } catch (_eFidS) { fidS = null; }
+        // foster 解位先于物化（丢弃 op 永不物化——inert 断言面 CE 不构造；
+        // target 活父非流容器＝流域逃逸静默丢——k356 同制）。
+        var fosterS = null;
+        if (fS != null) {
+          fosterS = st.liveMap[fS] || null;
+          if (!fosterS) continue;
+          var tpS = null;
+          try { tpS = fosterS.parentNode; } catch (_eTpS) { tpS = null; }
+          if (tpS !== st.container) continue;
+        }
+        // unwrap redirect 链（消毒 unwrap 子级并位——继承被剥元素父/foster 位）。
+        var pEffS = pS;
+        var fEffS = null;
+        var hopS = 0;
+        while (hopS++ < 64 && st.redirectMap[pEffS]) {
+          var rdS = st.redirectMap[pEffS];
+          pEffS = rdS.p;
+          if (rdS.f != null) fEffS = rdS.f;
+        }
+        if (fEffS != null && fS == null) {
+          fosterS = st.liveMap[fEffS] || null;
+          if (!fosterS) continue;
+          var tp2S = null;
+          try { tp2S = fosterS.parentNode; } catch (_eTp2S) { tp2S = null; }
+          if (tp2S !== st.container) continue;
+        }
+        // 父解析（stash mock 优先——script/template 开元素期子级入 stash；
+        // liveMap miss＝祖先消毒剔除/移除（remove 面）静默丢；0＝根位次锚）。
+        var parentS = null;
+        var stashS = null;
+        if (!fosterS && pEffS !== 0) {
+          stashS = st.pendStash[pEffS] || null;
+          if (!stashS) {
+            parentS = st.liveMap[pEffS] || null;
+            if (!parentS) continue;
           }
+        }
+        // 构建 mock（part03 深条目消费体同用——children 缺省空＝扁平形；
+        // __zwTo/__zwF/__zwFid/sr 随条目；stash 子级父传 stash mock）。
+        var mockS = null;
+        try {
+          mockS = (globalThis.__zwSanBridge && typeof globalThis.__zwSanBridge.buildFlatOp === 'function')
+            ? globalThis.__zwSanBridge.buildFlatOp(opS, stashS ? stashS.mock : null) : null;
+        } catch (_eBldS) { mockS = null; }
+        if (!mockS) continue;
+        if (stashS) {
+          // 开元素期子级入 stash mock（整装面——part03 深树构建同款直推；子
+          // 记录 rf＝根 stash fid，供 ap op 后续增量段寻址＋pop 边界子树
+          // defer 探测；根记录 fids 集合同步登记）。
+          var rootFidS = (stashS.root === true) ? pEffS : stashS.rf;
+          try {
+            stashS.mock.childNodes.push(mockS);
+            if (fidS != null) st.pendStash[fidS] = { mock: mockS, root: false, rf: rootFidS };
+            if (fidS != null && rootFidS != null && st.pendStash[rootFidS] && st.pendStash[rootFidS].fids) {
+              st.pendStash[rootFidS].fids[fidS] = true;
+            }
+          } catch (_ePshS) {}
+          continue;
+        }
+        // 幂等防重（close 终轮撞已物化——seen 表跨 feed 共享，防御臂零成本）。
+        if (fidS != null && st.liveMap[fidS]) continue;
+        // 消毒判读（元素/注释/PI——keep 臂属性已滤；unwrap 子级并位 redirect；
+        // remove 子级经 liveMap miss 静默丢）。
+        if (sanVerdictS && sanOptsS) {
+          var vdS = 'keep';
+          try { vdS = sanVerdictS(mockS, sanOptsS, st.safe); } catch (_eVdS) { vdS = 'keep'; }
+          if (vdS === 'remove') continue;
+          if (vdS === 'unwrap' && fidS != null) {
+            st.redirectMap[fidS] = { p: pEffS, f: (fEffS != null) ? fEffS : fS };
+            continue;
+          }
+        }
+        // script/template 整装 stash（R368 盖章链消费完整子树形——文本/contents
+        // 先入 mock 后插注册；pop 点物化＝spec 执行点）。fids＝子树 fid 集合
+        //（pop 边界 defer 探测键）。
+        var tagMockS = '';
+        try { tagMockS = String(mockS.tagName || mockS.localName || '').toUpperCase(); } catch (_eTgMS) { tagMockS = ''; }
+        if (fidS != null && (tagMockS === 'SCRIPT' || tagMockS === 'TEMPLATE')) {
+          var fidsNewS = {};
+          fidsNewS[fidS] = true;
+          st.pendStash[fidS] = { mock: mockS, root: true, plc: { foster: fosterS, parent: parentS }, fids: fidsNewS };
+          st.pendOrder.push(fidS);
+          continue;
+        }
+        // 物化（壳 createElementNS/foreign 大小写/DSR/template/script 豁免同形
+        // ——k357 壳 ns 臂复用）＋落位＋记账。
+        var liveS = _p15Materialize(mockS, st.container, st.safe);
+        if (!liveS) continue;
+        if (!placeNodeS(liveS, { foster: fosterS, parent: parentS })) continue;
+        st.inserted.push(liveS);
+        if (fidS != null) st.liveMap[fidS] = liveS;
+        // C6 sheet 门旗（style 开元素期——pop 清单/close/abort 三路解旗）。
+        var tagLiveS = '';
+        try { tagLiveS = String(liveS.tagName || '').toUpperCase(); } catch (_eTgLS) { tagLiveS = ''; }
+        if (tagLiveS === 'STYLE' && fidS != null) {
+          _p15SheetFlagSet(liveS, true);
+          st.stylePends.push(liveS);
         }
       }
-      if (abortF) return true;
+      // 尾 flush：feed 窗内已 pop 未整装的 stash（pop 与末 op 同 payload——无
+      // 后续 op 边界时由此补，idx＝末 op）。
+      flushStashesS(opsS.length);
+      if (isClose) {
+        // close 收尾：EOF 弹栈无观测口（finish 触发 pop 不入清单）——残余根
+        // stash 全量整装（DSR 形跳过——宿主 sr 字段/SR op 下发消费）；style
+        // sheet 门全量解旗（close＝全样式跑点）。
+        for (var cfI = 0; cfI < st.pendOrder.length; cfI++) {
+          var cfFid = st.pendOrder[cfI];
+          var cfRec = st.pendStash[cfFid];
+          if (!cfRec || cfRec.root !== true) continue;
+          if (mockHasDsrS(cfRec.mock)) continue;
+          flushStashS(cfFid, opsS.length - 1);
+        }
+        for (var cpI = 0; cpI < st.stylePends.length; cpI++) {
+          _p15SheetFlagSet(st.stylePends[cpI], false);
+        }
+      }
+      if (abortS) return true;
       return false;
     };
     // 逐写体（k348 自 sink write 抽出——原体不动，便于错误臂包裹）。
@@ -1446,6 +1667,19 @@
     var _p15AbortState = function (st) {
       if (st.closed) return;
       st.closed = true;
+      // k358：流式会话回收（sid 注销——引擎侧注册表随调移除；残余 stash 永不
+      // 整装＝buffer 未落位语义；style sheet 门旗全量解旗防悬挂 null sheet）。
+      try {
+        if (st.session) {
+          if (typeof globalThis.__zw_html_stream_drop === 'function') globalThis.__zw_html_stream_drop(st.session);
+          st.session = 0;
+        }
+      } catch (_eSessAb) {}
+      st.pendStash = {};
+      st.pendOrder = [];
+      for (var spAb = 0; spAb < st.stylePends.length; spAb++) {
+        _p15SheetFlagSet(st.stylePends[spAb], false);
+      }
       // 回滚本流已落位节点（语料「Aborting」案——内容清空）；template contents
       // 面已插的也回滚（流生命周期一致）。
       for (var iAb = 0; iAb < st.inserted.length; iAb++) {
@@ -1525,6 +1759,19 @@
     var _p15LightAbortState = function (st) {
       if (st.closed) return;
       st.closed = true;
+      // k358：流式会话回收（同 _p15AbortState——轻中止保已落位节点，会话/stash
+      // /门旗面同死：parser-abort 后无后续 token，残余 stash 永不整装）。
+      try {
+        if (st.session) {
+          if (typeof globalThis.__zw_html_stream_drop === 'function') globalThis.__zw_html_stream_drop(st.session);
+          st.session = 0;
+        }
+      } catch (_eSessAbL) {}
+      st.pendStash = {};
+      st.pendOrder = [];
+      for (var spAbL = 0; spAbL < st.stylePends.length; spAbL++) {
+        _p15SheetFlagSet(st.stylePends[spAbL], false);
+      }
       if (st.replaceWrap) _p15UnwrapReplaceWith(st);
     };
     // 刀k352 拒绝臂分流：parser-abort 标记错误（锚失效）且流内无 pending

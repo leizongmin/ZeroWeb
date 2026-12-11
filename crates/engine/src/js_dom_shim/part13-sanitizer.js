@@ -1691,5 +1691,29 @@
   if (globalThis.__zwSanBridge) {
     globalThis.__zwSanBridge.resolveOptions = _zwSanResolveOptions;
     globalThis.__zwSanBridge.filterList = _zwSanFilterList;
+    // k358（wptfyi-dom）：流式会话 per-op 消毒判读——part15 flat op 流消费面。
+    // filterList 的数组三态读回对**扁平 op**（子级未到、unwrap 提升源空）无
+    // unwrap/remove 区分形；判读直读＋keep 臂属性就地过滤，shim 按判读分流
+    //（unwrap 子级并位 redirect / remove 子级经 liveMap miss 静默丢）。判定域与
+    // _zwSanFilterList 单元素臂同源（verdict + attrs 两站；注释/PI 判定同款门）。
+    globalThis.__zwSanBridge.sanOpVerdict = function (mock, san, safe) {
+      if (!mock || typeof mock.nodeType !== 'number') return 'keep';
+      var cfgO = san && san.__zwSanCfg ? san.__zwSanCfg : null;
+      if (!cfgO) return 'keep';
+      if (mock.nodeType === 1) {
+        var vdO = _zwSanElementVerdict(mock, cfgO, safe);
+        if (vdO.v === 'keep') {
+          try { _zwSanFilterElementAttrs(mock, cfgO, safe, vdO.entry); } catch (_eSovA) {}
+        }
+        return String(vdO.v || 'keep');
+      }
+      if (mock.nodeType === 8) {
+        return (safe ? !cfgO.__zwCommentsExplicitTrue : !cfgO.comments) ? 'remove' : 'keep';
+      }
+      if (mock.nodeType === 7) {
+        return _zwSanPiAllowed(mock, cfgO) ? 'keep' : 'remove';
+      }
+      return 'keep';
+    };
   }
 })();

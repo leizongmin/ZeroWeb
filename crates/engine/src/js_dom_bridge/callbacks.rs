@@ -1551,6 +1551,51 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // k358（wptfyi-dom）：流式解析会话四回调——跨 write 持久解析器状态（html5ever
+    // Parser 跨 feed 存活）的 shim 通道。旧流式写链逐批全新解析＝批界即 EOF，
+    // stream-fragment-context C1-C6 族勘根（跨 chunk 开元素重创建/foster 上下文
+    // 丢失/文本不合并/RAWTEXT 持留/quirks 不传播）。语义：
+    //   create  args[ctx_ns, ctx_tag, scripting('0'=inert), quirks('1'=Quirks)] → sid
+    //   feed    args[sid, chunk] → 增量 op 流 `{"ops":[..],"pop":[..]}`
+    //   close   args[sid] → 终轮 op 流（EOF 弹栈＋未闭 RAWTEXT 落位）
+    //   drop    args[sid]（abort 回收，无返回消费）
+    sandbox.register_callback(
+        "__zw_html_stream_create",
+        Box::new(|args: &[String]| -> String {
+            let ctx_ns = args
+                .first()
+                .map(String::as_str)
+                .unwrap_or("http://www.w3.org/1999/xhtml");
+            let ctx_tag = args.get(1).map(String::as_str).unwrap_or("div");
+            let scripting = args.get(2).map(|s| s != "0").unwrap_or(false);
+            let quirks = args.get(3).map(|s| s == "1").unwrap_or(false);
+            crate::js_dom_bridge::html_stream_create(ctx_ns, ctx_tag, scripting, quirks).to_string()
+        }),
+    );
+    sandbox.register_callback(
+        "__zw_html_stream_feed",
+        Box::new(|args: &[String]| -> String {
+            let sid = args.first().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+            let chunk = args.get(1).map(String::as_str).unwrap_or("");
+            crate::js_dom_bridge::html_stream_feed(sid, chunk)
+        }),
+    );
+    sandbox.register_callback(
+        "__zw_html_stream_close",
+        Box::new(|args: &[String]| -> String {
+            let sid = args.first().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+            crate::js_dom_bridge::html_stream_close(sid)
+        }),
+    );
+    sandbox.register_callback(
+        "__zw_html_stream_drop",
+        Box::new(|args: &[String]| -> String {
+            let sid = args.first().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+            crate::js_dom_bridge::html_stream_drop(sid);
+            String::new()
+        }),
+    );
+
     // k120（wptfyi-html，2026-12-02）：文档级深 JSON——iframe text/html 载荷的
     // 文档级树构建（DOCTYPE + 文档层子；html5lib url-flavor serializeTree 数据源，
     // body 寻址的 `__zw_parse_html_subtree` 不含 DOCTYPE/文档层形态）。条目形态 =

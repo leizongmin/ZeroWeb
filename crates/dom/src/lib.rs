@@ -32,6 +32,7 @@ mod parser;
 mod query;
 mod range;
 mod serializer;
+mod stream_session;
 mod traversal;
 
 pub use document::*;
@@ -44,6 +45,7 @@ pub use node::*;
 pub use parser::*;
 pub use query::*;
 pub use range::*;
+pub use stream_session::HtmlStreamSession;
 pub use traversal::*;
 
 #[cfg(test)]

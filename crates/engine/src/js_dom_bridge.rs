@@ -4989,6 +4989,78 @@ fn shadow_root_entry_json(doc: &Document, host: NodeId) -> String {
         entries.join(",")
     )
 }
+
+// ── k358（wptfyi-dom）流式解析会话桥（[`zero_dom::HtmlStreamSession`] 注册表
+// ＋四原生回调底座）────────────────────────────────────────────────────
+
+thread_local! {
+    /// k358：活跃流式解析会话表（sid → 会话）。归属模型同 [`DOC_ACTIVE_SELECTOR`]：
+    /// html5ever Parser 非 Send（tendril 缓冲非原子），会话与 shim 求值同线程
+    /// 创建/喂入/关闭，thread_local 即正确归属；跨页残留由显式 drop 通道回收
+    /// （close/abort），上限淘汰兜底遗弃流泄漏（writer 异常路径漏 drop 时挤最老）。
+    static HTML_STREAM_SESSIONS: std::cell::RefCell<hashbrown::HashMap<u64, zero_dom::HtmlStreamSession>> =
+        std::cell::RefCell::new(hashbrown::HashMap::new());
+    /// k358：会话 id 计数器（单调递增；0 恒空号——shim 以 0 判建会话失败）。
+    static HTML_STREAM_NEXT_SID: std::cell::RefCell<u64> = const { std::cell::RefCell::new(1) };
+}
+
+/// k358：注册表上限（同进程遗弃会话兜底淘汰线——正常流 close/abort 即回收，
+/// 上限仅防异常路径漏 drop 的无界增长；淘汰无序＝被挤会话本就无消费方）。
+const HTML_STREAM_SESSION_CAP: usize = 64;
+
+/// k358：创建流式解析会话，返回 sid。ctx 语义同 [`parse_html_fragment_with_scripting`]
+/// （HTML ns 传全名、外来 ns 传真名）；`scripting`＝inert 旗（流式底座恒 false，
+/// noscript 按 markup）；`quirks_quirks`＝context 文档 compatMode 传播
+/// （stream-fragment-context C5——quirks 下 `<p><table>` 不闭 p）。
+pub fn html_stream_create(ctx_ns: &str, ctx_tag: &str, scripting: bool, quirks_quirks: bool) -> u64 {
+    let sid = HTML_STREAM_NEXT_SID.with(|n| {
+        let mut n = n.borrow_mut();
+        let v = *n;
+        *n += 1;
+        v
+    });
+    let session = zero_dom::HtmlStreamSession::create(ctx_ns, ctx_tag, scripting, quirks_quirks);
+    HTML_STREAM_SESSIONS.with(|reg| {
+        let mut reg = reg.borrow_mut();
+        if reg.len() >= HTML_STREAM_SESSION_CAP {
+            if let Some(oldest) = reg.iter().next().map(|(k, _)| *k) {
+                reg.remove(&oldest);
+            }
+        }
+        reg.insert(sid, session);
+    });
+    sid
+}
+
+/// k358：喂入 chunk，返回增量 op 流 JSON（`{"ops":[..],"pop":[..]}`）。未知 sid
+/// 恒返空增量——会话已被 close/淘汰的迟到 feed 静默丢弃。
+pub fn html_stream_feed(sid: u64, chunk: &str) -> String {
+    HTML_STREAM_SESSIONS.with(|reg| {
+        let mut reg = reg.borrow_mut();
+        match reg.get_mut(&sid) {
+            Some(s) => s.feed(chunk),
+            None => String::from("{\"ops\":[],\"pop\":[]}"),
+        }
+    })
+}
+
+/// k358：关闭会话（EOF 弹栈＋终轮增量），返回终轮 op 流并回收槽位。
+pub fn html_stream_close(sid: u64) -> String {
+    HTML_STREAM_SESSIONS.with(|reg| {
+        let mut reg = reg.borrow_mut();
+        match reg.remove(&sid) {
+            Some(s) => s.close(),
+            None => String::from("{\"ops\":[],\"pop\":[]}"),
+        }
+    })
+}
+
+/// k358：丢弃会话（abort 路径——解析树半途不物化，直接回收槽位）。
+pub fn html_stream_drop(sid: u64) {
+    HTML_STREAM_SESSIONS.with(|reg| {
+        reg.borrow_mut().remove(&sid);
+    });
+}
 /// `Range.createContextualFragment` 的 context 元素面（spec §8.5.7：startContainer
 /// Element 或 Text/CDATASection 的 parentElement，`<html>` 容器与 null 回落 body）。
 /// 经 [`parse_html_fragment_with_scripting`] 以 (HTML ns, context_tag) 解析，顶层子
