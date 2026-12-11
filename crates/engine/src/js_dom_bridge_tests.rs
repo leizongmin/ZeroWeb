@@ -724,3 +724,4 @@ include!("js_dom_bridge_tests/part247_k338_offset_distance_terms_pins.rs");
 // abspos 012/013 整页 P→0 机制根因的修后面（身份恒等/偏移值/fixed null/body 回落/
 // parsed 静态链零漂移；面注释见文件头）。
 include!("js_dom_bridge_tests/part248_k340_offsetparent_handle_pin.rs");
+include!("js_dom_bridge_tests/part249_r6920_offset_bodyicb_pin.rs");

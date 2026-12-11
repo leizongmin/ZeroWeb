@@ -1147,18 +1147,20 @@ fn test_layout_geometry_e2e() {
             .value,
         "50"
     );
-    // offsetTop/Left = 相对 offsetParent padding edge（CSSOM View spec；mock 下 #d
-    // 与 body 同 rect "10,20,100,50"、body 无 border → 相对偏移 0,0）。
+    // offsetTop/Left = 相对 offsetParent padding edge；offsetParent=非定位 body
+    // fallback 锚时相对初始 containing block（R6920：含 body 自身 margin 偏移，
+    // Chrome 行为——mock 下 #d 与 body 同 rect "10,20,100,50"、body 无 border →
+    // ICB 锚 20,10；旧减法语义 0,0 已废）。
     assert_eq!(
         sandbox.execute("document.querySelector('#d').offsetTop").unwrap().value,
-        "0"
+        "20"
     );
     assert_eq!(
         sandbox
             .execute("document.querySelector('#d').offsetLeft")
             .unwrap()
             .value,
-        "0"
+        "10"
     );
     // visibility 检查（修旧 undefined>0=false bug）。
     assert_eq!(

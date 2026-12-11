@@ -23819,6 +23819,19 @@
     }
     var opWrap = _zwOffsetParentSel(sel, handle);
     if (!opWrap) return Math.round(axis === 'left' ? r.x : r.y);
+    // offsetParent=canonical body（walk 命中 BODY 或耗尽回落）且 body 非定位：
+    // body 是算法 fallback 锚而非普通 positioned 祖先——偏移相对初始 containing
+    // block，含 body 自身 margin（offsetLeft/Top 链累计到页面坐标的惯用法锚定；
+    // https://drafts.csswg.org/cssom-view-1/#dom-htmlelement-offsetleft Chrome
+    // 行为：body 默认 margin 8 下静态/float 子 offsetLeft = 文档绝对 x，
+    // css-flexbox align-content-horiz-001 族 data-offset-x 8/30/52）。body 自身
+    // positioned 时是 positioned 祖先命中，保持下方 border-box 相对路径。
+    if (!opWrap.__zwHandle && opWrap.__zwSelector === 'body') {
+      var _bodyPos = _zwOffsetGcs('body', null, 'position');
+      if (!_bodyPos || _bodyPos === 'static') {
+        return Math.round(axis === 'left' ? r.x : r.y);
+      }
+    }
     var opRect = _zwLayoutRectTrap(opWrap.__zwSelector || null, opWrap.__zwHandle || null);
     if (!opRect) return axis === 'left' ? r.x : r.y;
     var opBorder = parseFloat(_zwOffsetGcs(opWrap.__zwSelector || null, opWrap.__zwHandle || null, axis === 'left' ? 'border-left-width' : 'border-top-width'));
