@@ -6285,6 +6285,26 @@
             var _r122Val = String(value);
             var _r122Added = _zwAttrInstUpsert(key, qn, ns === '' ? null : ns,
               _r122Colon >= 0 ? qn.slice(0, _r122Colon) : null, local, _r122Val);
+            // k353 F2（attributes.html「another prefix … should not change the
+            // prefix」v4 腿 REG 67P/0F→66P/1F 定谳）：upsert 原位更新（返 false）
+            // 保**既有 qname**（spec 步骤 9 prefix unchanged）——host 写若仍指向
+            // incoming qn，host 扁平存储双拼共存（x:alink+y:alink，
+            // attributes.length 2≠1）。原位更新时 host 写指向既有实例 qname；
+            // 新增（返 true）写 incoming qn 同既有语义。
+            var _r122HostQn = qn;
+            if (!_r122Added) {
+              try {
+                var _r122L2 = _zwAttrInstances.get(key) || [];
+                for (var _r122k2 = 0; _r122k2 < _r122L2.length; _r122k2++) {
+                  var _r122it2 = _r122L2[_r122k2];
+                  var _r122itNs = _r122it2.ns != null ? String(_r122it2.ns) : null;
+                  if (_r122itNs === (ns === '' ? null : String(ns)) && _r122it2.local === local) {
+                    _r122HostQn = _r122it2.qname;
+                    break;
+                  }
+                }
+              } catch (_e122F2) {}
+            }
             // host 只写该 local 的首实例（多实例第二起 host 不写——扁平存储无法共存；
             // getAttribute 走实例层 first-match，host 仅渲染 best-effort）。
             var _r122IsFirst = false;
@@ -6299,10 +6319,23 @@
             // WC-M1 切片 3：CE 旧值须在 host 写入**前**捕获（写入后回读即新值）。
             var _ceNsEntry = _ceEntryFor(key, sel, handle);
             var _ceNsOld = _ceNsEntry ? _ce_attrValue(sel, handle, local) : null;
-            if (_r122Added && _r122IsFirst) {
-              if (handle && typeof __zw_set_attr_handle === 'function') __zw_set_attr_handle(handle, qn, String(value));
-              else if (typeof __zw_set_attr === 'function') __zw_set_attr(sel, qn, _r122Val);
-              else proxy.setAttribute(qn, value);
+            // k353（wptfyi-dom）：host 写门收窄 `_r122IsFirst`——`_r122Added` 对原位
+            // 更新（upsert 返 false）为 false，替换既有属性（markup 已有该 attr，首次
+            // JS NS 写之后的所有 NS 写）从此不落 host → host/lw 视图滞留旧值、实例层
+            // 已新（getAttribute host-first 读回旧值；页内 setAttributeNS 后立即查询
+            // 类族全错）。读侧无对应补偿（getAttribute host 优先），写侧漏发即整体
+            // 分裂脑。普通 setAttribute 路径 host 写无条件，NS 路径本臂对齐同语义。
+            // 多实例同 local（isFirst=false）维持不写（扁平存储无法共存，既有限定）。
+            // MO notify/CE 回调臂早已按「替换亦变更」处理（R46/WC-M3 切片 8 同窗），
+            // 本臂补齐存储面。WPT ParentNode-querySelector-class-change svg 三案
+            //（setAttributeNS(null,'class',…) 写回后 g.a/svg g.a 恒 stale 判）实证。
+            // F2：原位更新且既有 qname ≠ incoming qn 时 host 写指向既有 qname
+            //（`_r122HostQn`）——见上方 F2 注记（attributes.html REG 实证）。
+            // https://dom.spec.whatwg.org/#dom-element-setattributens
+            if (_r122IsFirst) {
+              if (handle && typeof __zw_set_attr_handle === 'function') __zw_set_attr_handle(handle, _r122HostQn, String(value));
+              else if (typeof __zw_set_attr === 'function') __zw_set_attr(sel, _r122HostQn, _r122Val);
+              else proxy.setAttribute(_r122HostQn, value);
             }
             // svg-compat M3 S3：setAttributeNS 写 href/type 到 SVG script 同触发
             // （xlink:href 即 local 'href'；门与语义见 _zwSvgScriptMaybeStart 注记）。
