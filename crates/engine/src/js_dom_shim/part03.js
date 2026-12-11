@@ -5069,6 +5069,13 @@
           try {
           var _imXoAttr = '';
           try { _imXoAttr = String(_zw5277Attr(sel, handle, 'crossorigin') || ''); } catch (_eXo5277) {}
+          // 刀fetch-metadata：缺席/present-empty 可辨原始值（_zw5277Attr 缺席返
+          // null，present-empty 返 ''）——no-cors 通道豁免按注释语义仅限**无属性**
+          // 形态；crossorigin=""（anonymous 态）→ cors 车道窗。_imXoAttr（String
+          // 归一）维持 canvas origin-clean 记账消费零变化。
+          //   https://html.spec.whatwg.org/multipage/urls-and-fetching.html#reflecting-content-attributes-in-idl-attributes
+          var _imXoRaw = null;
+          try { _imXoRaw = _zw5277Attr(sel, handle, 'crossorigin'); } catch (_eXo5277b) {}
           // 刀⑤ face A：img 请求携带元素 referrerpolicy（HTML #updating-the-image-data
           // 的 request 帧取 img referrerpolicy 属性 > 文档 policy container 缺省；
           // req.attr 页 ambient meta unsafe-url + 元素属性覆盖形态——script 通道
@@ -5105,7 +5112,7 @@
           // 语义），在飞/已终态图由视口 helper 的 state/在飞 skip 兜底。
           try { if (globalThis._zwImgDeferredReq5277) delete globalThis._zwImgDeferredReq5277[_imKey]; } catch (_e5277dfc) {}
           try {
-            if (_imXoAttr === '') _zwImgNoCorsChannelDepth++;
+            if (_imXoRaw == null) _zwImgNoCorsChannelDepth++;
             // 刀mixed-2：img 取回车道分流——picture 父形入阻止窗（语料
             // picture-tag 全臂期望 blocked，blockable 面），裸 img/srcset 形
             // 入豁免窗（part01 混合门升级臂——optionally-blockable autoupgrade）。
@@ -5115,7 +5122,7 @@
               _imPicMixed = !!(_imPar5277 && _zw5277Tag(_imPar5277) === 'PICTURE');
             } catch (_e5277pic) {}
             if (_imPicMixed) _zwPicMixedGateDepth++; else _zwImgMixedGateDepth++;
-            try { _imFetchP = fetch(_imSrc, _imRpInit); } finally { if (_imPicMixed) _zwPicMixedGateDepth--; else _zwImgMixedGateDepth--; if (_imXoAttr === '') _zwImgNoCorsChannelDepth--; }
+            try { _imFetchP = fetch(_imSrc, _imRpInit); } finally { if (_imPicMixed) _zwPicMixedGateDepth--; else _zwImgMixedGateDepth--; if (_imXoRaw == null) _zwImgNoCorsChannelDepth--; }
           } catch (_eImgChan) {
             _imInflightEnd();
             _imFail();
@@ -7784,6 +7791,11 @@
       // https://html.spec.whatwg.org/multipage/scripting.html#fetch-a-classic-script
       // https://html.spec.whatwg.org/multipage/webappapis.html#muted-errors
       _zwClassicScriptChannelDepth++;
+      // 刀fetch-metadata：script CORS settings attribute 在场（IDL 反射 null=
+      // 缺席；空串 anonymous 态算在场）→ cors 车道窗（Sec-Fetch-Mode cors
+      // 派生；取回通道 CORS check 豁免不变——script lane 既有语义零变化）。
+      //   https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+      if (_zwScc383 != null) _zwClassicScriptCorsDepth++;
       // 刀⑤（wptfyi-network DC-2 分片二）：元素 referrerpolicy 内容属性 → 请求
       // 政策——prepare-the-script-element 步骤 13（合法 label 解析为 request 的
       // policy，否则沿用文档 policy container 缺省）。注入 init.referrerPolicy：
@@ -7813,7 +7825,7 @@
           if (_itg96) _zwInit96.integrity = _itg96;
         }
       } catch (_eRp96) {}
-      try { var _p110 = fetch(url, _zwInit96); } finally { _zwClassicScriptChannelDepth--; }
+      try { var _p110 = fetch(url, _zwInit96); } finally { if (_zwScc383 != null) _zwClassicScriptCorsDepth--; _zwClassicScriptChannelDepth--; }
       globalThis._zwScriptFetchInFlight = (globalThis._zwScriptFetchInFlight || 0) + 1;
       var _zwSettled110 = function () {
         globalThis._zwScriptFetchInFlight
@@ -8872,7 +8884,12 @@
   // s158：`_ssCollect`（可选）——各层取回文本 push（顶层先、@import 内层随后），
   // 顶层 done 回调按身份键存 overlay 表。error 路径层文本可能缺失（按既有聚合
   // error 语义整链置空串）。
-  globalThis._zwSsVisitCss = function (_ssUrl, _ssAbsUrl, _ssDepth, _ssOnDoneRaw, _ssCollect) {
+  // 刀fetch-metadata：第 6 参 _ssCors——link CORS settings attribute 在场
+  //（含空串 anonymous 态）→ _zwStylesheetCorsDepth 置位窗（Sec-Fetch-Mode
+  // cors 派生）。@import 内层递归/ preload 转换臂不传 → undefined → no-cors
+  // 既有语义零变化。
+  //   https://html.spec.whatwg.org/multipage/semantics.html#the-link-element
+  globalThis._zwSsVisitCss = function (_ssUrl, _ssAbsUrl, _ssDepth, _ssOnDoneRaw, _ssCollect, _ssCors) {
     var _ssBlocked = false;
     try {
       var _ssPageHref = (typeof globalThis._zwDocBaseURL === 'function')
@@ -8899,7 +8916,10 @@
     var _ssP;
     try {
       _zwStylesheetChannelDepth++;
-      try { _ssP = fetch(_ssUrl); } finally { _zwStylesheetChannelDepth--; }
+      // 刀fetch-metadata：CORS settings attribute 在场 → cors 车道窗（同步段
+      // 快照进 _zwFetchMainImpl 闭包，Sec-Fetch-Mode 派生消费）。
+      if (_ssCors != null) _zwStylesheetCorsDepth++;
+      try { _ssP = fetch(_ssUrl); } finally { if (_ssCors != null) _zwStylesheetCorsDepth--; _zwStylesheetChannelDepth--; }
     } catch (_eSsF157) {
       _zwSsLoadPending--;
       _ssOnDoneRaw('error');
@@ -9009,6 +9029,25 @@
       }
       var _ssHref = _ssReadAttr('href');
       if (!_ssHref || typeof fetch !== 'function') return;
+      // 刀fetch-metadata：CORS settings attribute 原始读（null=缺席 → no-cors；
+      // 空串/anonymous/use-credentials → cors 车道窗）。_ssReadAttr 尾部 String()
+      // 归一抹掉缺席 null（宿主 handle 通道缺席返 ''——native unwrap_or_default，
+      // s154 注）——style.https 页无 crossorigin 臂依赖缺席判据，故 host 读空后
+      // 落 elObj.getAttribute 真回落定 verdict（缺席 null 保持；present-empty ''
+      // 保持＝anonymous 态 cors）。elObj 缺席的静态通道残留：host '' 判在场
+      // （cors 窗）——语料无解析树 link sec-fetch-mode 断言面，FIXME 随元素臂
+      // 回撤核对。
+      //   https://html.spec.whatwg.org/multipage/semantics.html#the-link-element
+      var _ssCors = null;
+      try {
+        _ssCors = handle ? __zw_get_attr_handle(handle, 'crossorigin')
+          : (typeof __zw_get_attr_lw === 'function'
+            ? __zw_get_attr_lw(sel, 'crossorigin') : __zw_get_attr(sel, 'crossorigin'));
+      } catch (_eCo0) {}
+      if (!_ssCors && elObj && typeof elObj.getAttribute === 'function') {
+        try { _ssCors = elObj.getAttribute('crossorigin'); } catch (_eCo1) {}
+      }
+      _ssCors = _ssCors == null ? null : String(_ssCors);
       // 幂等门：解析后绝对 URL 相同（含两者均解析失败的逐字相等回落）→ 不重取。
       if (prevHref != null && typeof __zw_parse_url === 'function') {
         try {
@@ -9205,7 +9244,7 @@
             if (!noOverlay) _zwSsRecomputeExt();
           }
           _ssFire(_ssV);
-        }, _ssCollect);
+        }, _ssCollect, _ssCors);
       };
       var _ssMediaRaw = _ssReadAttr('media');
       var _ssMediaNorm = String(_ssMediaRaw || '')

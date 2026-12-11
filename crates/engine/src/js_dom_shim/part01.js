@@ -9278,6 +9278,13 @@
   // 影响（期望 error 案语义不变）。FIXME(compat)：crossorigin 属性形态的
   // stylesheet 仍应走 CORS check（语料无该形态，未分型）。
   var _zwStylesheetChannelDepth = 0;
+  // 刀fetch-metadata（wptfyi-network DC-2 fetch/api 余量分片）：stylesheet
+  // 车道 crossorigin 臂计数——link CORS settings attribute 非空（anonymous/
+  // use-credentials）→ 请求 mode cors（HTML link processing model potential
+  // CORS request；无属性 → no-cors 既有语义零变化）。@import 内层无 CORS
+  // settings attribute 恒 no-cors。Sec-Fetch-Mode 按本旗标派生。
+  //   https://html.spec.whatwg.org/multipage/semantics.html#the-link-element
+  var _zwStylesheetCorsDepth = 0;
   // s247：img 元素内部取回通道（no-cors 语义）——`__zwImgRunUpdate5277` 的运行时
   // img 取回走页面 fetch()（默认 cors 模式）→ 跨源图（WPT www1 host 的
   // addCrossOriginYellowImage 等）被 CORS check 拒（本地静态臂无 ACAO）→ error
@@ -9326,6 +9333,12 @@
   // https://html.spec.whatwg.org/multipage/scripting.html#fetch-a-classic-script
   // https://html.spec.whatwg.org/multipage/webappapis.html#muted-errors
   var _zwClassicScriptChannelDepth = 0;
+  // 刀fetch-metadata：classic script 车道 crossorigin 臂计数——script CORS
+  // settings attribute 非空（anonymous/use-credentials）→ 请求 mode cors
+  //（HTML prepare-the-script-element CORS settings；无属性 no-cors 既有语义
+  // 零变化）。Sec-Fetch-Mode 按本旗标派生。
+  //   https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+  var _zwClassicScriptCorsDepth = 0;
   function _zwFetchApplyFilteredResponse(response, requestUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, opaqueOrigin, _zwScriptChannel) {
     // https://fetch.spec.whatwg.org/#concept-filtered-response-basic
     // https://fetch.spec.whatwg.org/#concept-filtered-response-cors
@@ -9450,6 +9463,13 @@
       if (ln === 'origin' || ln === 'content-length' ||
           ln.indexOf('access-control-') === 0 || ln === 'referer' ||
           ln === 'last-event-id' || ln === 'user-agent') {
+        continue;
+      }
+      // 刀fetch-metadata：sec-fetch-* 为 UA 受控 forbidden request header——非
+      // author request header，不入 ACRH 值（重定向跳线缆携元数据后，跳臂
+      // preflight 重算若不剔除会把 UA 头列入 ACRH——与浏览器不符）。
+      //   https://fetch.spec.whatwg.org/#forbidden-header-name
+      if (ln.indexOf('sec-fetch-') === 0) {
         continue;
       }
       if (ln === 'accept') {
@@ -10595,6 +10615,23 @@
             // 「x-control-request-headers」精确断言面）。
             preHeaders = _zwAddHeader(preHeaders, 'Access-Control-Request-Headers', _acrhNames.sort().join(','));
           }
+          // 刀fetch-metadata：preflight OPTIONS 亦为独立请求——元数据头按
+          // preflight 目标 URL 发射（dest=empty 恒定——preflight 无目的地；
+          // mode=cors 恒定；site/storage-access 按目标 origin 重算）。此前
+          // preflight 线缆无 sec-fetch-*，fetch/metadata echo-as-json.py 预检
+          // 门（OPTIONS sec-fetch-mode 非 cors → 403 Failed）拒 → TypeError
+          // fetch-preflight 两案红根因。位置在 ACRH 后——sec-fetch-* 为 UA
+          // 受控 forbidden 头（_zwPreNamesOf 同步剔除）不入 ACRH 值。
+          //   https://w3c.github.io/webappsec-fetch-metadata/#rules-to-set-fetch-metadata-request-headers
+          var _zwSfPreSite = _zwSfSiteOf(_zwUrlOrigin(url));
+          if (_zwSfPreSite) {
+            preHeaders = _zwAddHeader(preHeaders, 'Sec-Fetch-Dest', 'empty');
+            preHeaders = _zwAddHeader(preHeaders, 'Sec-Fetch-Mode', 'cors');
+            preHeaders = _zwAddHeader(preHeaders, 'Sec-Fetch-Site', _zwSfPreSite);
+            if (_zwSfPreSite === 'cross-site') {
+              preHeaders = _zwAddHeader(preHeaders, 'Sec-Fetch-Storage-Access', 'none');
+            }
+          }
           // t5：preflight 经 _zwRunPreflight（__zw_pending 异步契约，见该函数注记）。
           globalThis.__zw_fetch_counter = (globalThis.__zw_fetch_counter | 0) + 1;
           var preId = '__zwfid:pre' + globalThis.__zw_fetch_counter;
@@ -10700,6 +10737,114 @@
         if (method === 'POST' && (rawBody == null || rawBody === '') &&
             !_zwHasHeader(headersWire, 'content-length')) {
           headersWire = _zwAddHeader(headersWire, 'Content-Length', '0');
+        }
+        // 刀fetch-metadata（wptfyi-network DC-2 fetch/api 余量分片首刀）：Sec-Fetch-*
+        // 请求头发射臂——Fetch Metadata §3 逐请求元数据（dest/mode/site/storage-
+        // access；user 仅用户激活导航面发，shim fetch 车道不发——gen 语料 user
+        // 断言空串=缺席形恰合）。发射前提信任门：请求 URL 非 potentially
+        // trustworthy（http 目的地）不发头——gen http 页 assert_not_own_property
+        // 断言面。site 判据：request origin 与文档 origin 全等 → same-origin；
+        // 可注册域近似（runner 无 PSL——剥 www./www1./www2. 主机前缀）且 scheme
+        // 相等 → same-site；其余 cross-site（alt.wpt.test 与 wpt.test 判异即 gen
+        // cross-site 臂）。dest/mode 按车道旗标派生（img/picture→image、
+        // stylesheet→style、classic script→script；fetch 车道 dest=empty、
+        // mode=init.mode 原值——Fetch 序列化空目的地 → "empty"，浏览器同形）。
+        // storage-access：cross-site 请求发 `none`（无 Storage Access 参与面），
+        // same-origin/same-site 不发（gen 语料 same-site assert_not_own_property
+        // 断言面）。位置在 preflight 判定面之后——头为实现侧内部直设（同
+        // Origin/Cookie 注入位），不触发 preflight。
+        //   https://w3c.github.io/webappsec-fetch-metadata/#rules-to-set-fetch-metadata-request-headers
+        //   https://github.com/whatwg/fetch/pull/1854（Sec-Fetch-Storage-Access）
+        // baseOrigin：比较基 origin（request's origin 语义）——初始请求/初始
+        // preflight 缺省文档 origin；重定向跳臂传**上一跳 URL origin**（HTTP-redirect
+        // fetch 产出新请求，site 按「重定向发起方 vs 新目的地」判定——gen 链臂
+        // [httpsOrigin, httpsCrossSite, httpsOrigin] 落地跳期望 cross-site 实证）。
+        // scheme 参与 same-site 判定（降级跳 http 基 → cross-site——gen「HTTPS
+        // downgrade-upgrade」落地臂同面）。
+        function _zwSfSiteOf(reqOrigin, baseOrigin) {
+          var _zwSfBase = baseOrigin == null ? _zwDocOrigin : baseOrigin;
+          if (!reqOrigin || String(reqOrigin).indexOf('https:') !== 0) return '';
+          var _zwSfReg = function(origin) {
+            return (String(origin).split('/')[2] || '').split(':')[0]
+              .replace(/^www[12]?\.([A-Za-z0-9.-]+)$/, '$1');
+          };
+          if (reqOrigin === _zwSfBase) return 'same-origin';
+          var _zwSfReqReg = _zwSfReg(reqOrigin);
+          if (_zwSfReqReg && _zwSfReqReg === _zwSfReg(_zwSfBase) &&
+              (reqOrigin.indexOf('https:') === 0) ===
+              (String(_zwSfBase).indexOf('https:') === 0)) {
+            return 'same-site';
+          }
+          return 'cross-site';
+        }
+        // 车道派生 + 头组装配（初始发射臂与 settleFetch 重定向跳臂共用——每跳
+        // 为独立请求按该跳 URL 重算，信任门逐跳判定）。空串 = 不可信目的地不发。
+        // stickySite：链上 sticky site 下限（重定向跳臂传上一跳 sticky 值——site
+        // 只升不降，矩阵 [CS,CS]→cross-site / [SS,SS]→same-site / [O,CS,O]→
+        // cross-site 全臂实证；逐跳重算值更严则取重算值）。不可信落地（信任门
+        // 先行 return ''）不受 sticky 复活。
+        function _zwSfHeadersFor(reqUrl, reqMode, baseOrigin, stickySite) {
+          var _zwSfReqOrigin = _zwUrlOrigin(reqUrl);
+          var _zwSfSite = _zwSfSiteOf(_zwSfReqOrigin, baseOrigin);
+          if (!_zwSfSite) return '';
+          if (stickySite) _zwSfSite = _zwSfStickyMax(_zwSfSite, stickySite);
+          var _zwSfDest = 'empty';
+          var _zwSfMode = reqMode;
+          if (_zwImgMixedLane || _zwPicMixedLane) {
+            _zwSfDest = 'image';
+            _zwSfMode = _zwImgChannel ? 'no-cors' : 'cors';
+          } else if (_zwSsChannel) {
+            _zwSfDest = 'style';
+            _zwSfMode = _zwStylesheetCorsDepth > 0 ? 'cors' : 'no-cors';
+          } else if (_zwSflHint === 'script' || _zwScriptChannel) {
+            _zwSfDest = 'script';
+            _zwSfMode = _zwClassicScriptCorsDepth > 0 ? 'cors' : 'no-cors';
+          }
+          var _zwSfWire = '';
+          _zwSfWire = _zwAddHeader(_zwSfWire, 'Sec-Fetch-Dest', _zwSfDest);
+          _zwSfWire = _zwAddHeader(_zwSfWire, 'Sec-Fetch-Mode', _zwSfMode);
+          _zwSfWire = _zwAddHeader(_zwSfWire, 'Sec-Fetch-Site', _zwSfSite);
+          if (_zwSfSite === 'cross-site') {
+            _zwSfWire = _zwAddHeader(_zwSfWire, 'Sec-Fetch-Storage-Access', 'none');
+          }
+          return _zwSfWire;
+        }
+        // 线缆 sec-fetch-* 剥离（跳臂用——初始线缆遗留元数据须按新跳 URL 重判，
+        // 降级跳（https→http）落信任门剥除语义）。
+        // sticky-max：site 限制度序 same-origin < same-site < cross-site，取更严者。
+        function _zwSfStickyMax(a, b) {
+          var _zwSfRank = { 'same-origin': 0, 'same-site': 1, 'cross-site': 2 };
+          var _zwSfRa = _zwSfRank[String(a || '')];
+          var _zwSfRb = _zwSfRank[String(b || '')];
+          if (_zwSfRa == null) return b || '';
+          if (_zwSfRb == null) return a || '';
+          return _zwSfRa >= _zwSfRb ? a : b;
+        }
+        // 线缆头取值（首现，大小写不敏感；无 helper 前跳臂 sticky 读）。
+        function _zwSfWireVal(wire, name) {
+          var parts = wire ? wire.split('\x1e') : [];
+          var ln = String(name).toLowerCase();
+          for (var i = 0; i + 1 < parts.length; i += 2) {
+            if (String(parts[i]).toLowerCase() === ln) return String(parts[i + 1]);
+          }
+          return '';
+        }
+        function _zwSfStrip(wire) {
+          var parts = wire ? wire.split('\x1e') : [];
+          var kept = '';
+          for (var sfi = 0; sfi + 1 < parts.length; sfi += 2) {
+            if (String(parts[sfi]).toLowerCase().indexOf('sec-fetch-') === 0) continue;
+            kept = kept ? kept + '\x1e' + parts[sfi] + '\x1e' + parts[sfi + 1]
+                        : parts[sfi] + '\x1e' + parts[sfi + 1];
+          }
+          return kept;
+        }
+        if (_zwReqOrigin && _zwReqOrigin.indexOf('https:') === 0 &&
+            !_zwHasHeader(headersWire, 'sec-fetch-site')) {
+          var _zwSfSeg = _zwSfHeadersFor(url, mode);
+          if (_zwSfSeg) {
+            headersWire = headersWire ? headersWire + '\x1e' + _zwSfSeg : _zwSfSeg;
+          }
         }
 
         globalThis.__zw_fetch_counter = (globalThis.__zw_fetch_counter | 0) + 1;
@@ -11154,6 +11299,25 @@
               }
               nextWire = _zwAddHeader(nextWire, 'Content-Length', String(hopLen));
             }
+            // 刀fetch-metadata：重定向跳 Sec-Fetch-* 逐跳重算——HTTP-redirect fetch
+            // 产出**新请求**（每跳按该跳 URL 重新判定元数据），非初始头集原样回放。
+            // 先剥初始线缆遗留（降级跳 http 落信任门剥除语义——gen「HTTPS downgrade
+            // (header not sent)」断言面），再按新跳 URL 信任门 + 车道派生重发（车道
+            // 旗标快照同初始——重定向不改变请求车道）。升级链（http 初始 → https 跳）
+            // 首跳被信任门剥除的元数据在 https 跳补发——gen「HTTPS upgrade」
+            // cross-site 断言面。
+            //   https://w3c.github.io/webappsec-fetch-metadata/#rules-to-set-fetch-metadata-request-headers
+            //   https://fetch.spec.whatwg.org/#http-redirect-fetch
+            // sticky 下限取自上一跳线缆（**剥除前**捕获）——site 只升不降
+            //（[CS,CS]/[SS,SS] 单跳链落地臂期望初始 site 保持）。
+            var _zwSfSticky = _zwSfWireVal(nextWire, 'sec-fetch-site');
+            nextWire = _zwSfStrip(nextWire);
+            // site 比较基＝上一跳 URL origin（hopUrl＝当前重定向响应的请求 URL）
+            // ——非文档 origin，见 _zwSfSiteOf baseOrigin 注记。
+            var _zwSfHopSeg = _zwSfHeadersFor(nextUrl, mode, _zwUrlOrigin(hopUrl), _zwSfSticky);
+            if (_zwSfHopSeg) {
+              nextWire = nextWire ? nextWire + '\x1e' + _zwSfHopSeg : _zwSfHopSeg;
+            }
             // net-api M4-S24：fetch spec cors-preflight-fetch——重定向后的请求仍携
             // 非 safelisted method/自定义头 → 对新 URL **重跑 preflight**（主 fetch
             // 递归语义；cors-redirect-preflight「after redirection」面）。preflight
@@ -11228,6 +11392,20 @@
               if (_rpAcrh.length > 0) {
                 // M2-S11：与主路径同形——排序后 `,` 连接无空格。
                 rpHeaders = _zwAddHeader(rpHeaders, 'Access-Control-Request-Headers', _rpAcrh.sort().join(','));
+              }
+              // 刀fetch-metadata：跳臂 preflight 同初始臂——元数据按 preflight
+              // 目标（nextUrl）发射（dest=empty/mode=cors 恒定，site 逐跳重算，
+              // 比较基同跳臂＝上一跳 URL origin，sticky 下限同跳臂；不可信落地
+              // 逐跳值空串门先行，sticky 不复活）。
+              var _zwSfRpSite = _zwSfSiteOf(_zwUrlOrigin(nextUrl), _zwUrlOrigin(hopUrl));
+              if (_zwSfRpSite) _zwSfRpSite = _zwSfStickyMax(_zwSfRpSite, _zwSfSticky);
+              if (_zwSfRpSite) {
+                rpHeaders = _zwAddHeader(rpHeaders, 'Sec-Fetch-Dest', 'empty');
+                rpHeaders = _zwAddHeader(rpHeaders, 'Sec-Fetch-Mode', 'cors');
+                rpHeaders = _zwAddHeader(rpHeaders, 'Sec-Fetch-Site', _zwSfRpSite);
+                if (_zwSfRpSite === 'cross-site') {
+                  rpHeaders = _zwAddHeader(rpHeaders, 'Sec-Fetch-Storage-Access', 'none');
+                }
               }
               // t5：重定向臂 preflight 与主路径同一异步契约缺陷（浏览器 fetch_bridge
               // 同步返 "" → 恒判失败）——经 _zwRunPreflight 等待。缓存仅成功后写入
