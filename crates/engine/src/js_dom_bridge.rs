@@ -5028,10 +5028,10 @@ pub fn html_stream_create(ctx_ns: &str, ctx_tag: &str, scripting: bool, quirks_q
     let session = zero_dom::HtmlStreamSession::create(ctx_ns, &ctx_local, scripting, quirks_quirks);
     HTML_STREAM_SESSIONS.with(|reg| {
         let mut reg = reg.borrow_mut();
-        if reg.len() >= HTML_STREAM_SESSION_CAP {
-            if let Some(oldest) = reg.iter().next().map(|(k, _)| *k) {
-                reg.remove(&oldest);
-            }
+        if reg.len() >= HTML_STREAM_SESSION_CAP
+            && let Some(oldest) = reg.iter().next().map(|(k, _)| *k)
+        {
+            reg.remove(&oldest);
         }
         reg.insert(sid, session);
     });

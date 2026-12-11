@@ -1549,7 +1549,7 @@ pub(crate) fn route_xhr_content(
     // 刀xhre-sprn2：响应 Content-Length（wptserve 每响应自动头——上游回显响应带
     // CL；send-sync-response-event-order「load(12,12,true)」total/computable 取
     // 响应 CL 面，async progress 同源）。字节长度（UTF-8 编码体）。
-    headers.push(("content-length".into(), body.as_bytes().len().to_string()));
+    headers.push(("content-length".into(), body.len().to_string()));
     Some(Ok(zero_engine::fetch_bridge::FetchResponse {
         status: 200,
         status_text: "OK".to_string(),
