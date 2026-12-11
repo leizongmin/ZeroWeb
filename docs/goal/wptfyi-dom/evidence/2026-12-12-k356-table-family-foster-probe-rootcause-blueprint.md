@@ -29,3 +29,9 @@
 3. **P9 template-for**：marker-range 机制独立缺口另立（非本簇 14F 依赖）。
 
 预期收益：表族 ×14 中层 A 独立可收静态形子集；层 B+C 收满族。k353 递延 id 组 `:not([id])` 仍候选并行。
+
+## 勘察增量（01:33 实钟，层 B/C 实现前置定谳）
+
+1. **树形状本身已错（层 B 加严）**：批解析（html5ever `parse_fragment`，crates/dom/src/parser.rs:72）在 script-副作用形态下烧死静态 foster 结果——spec 运行态 text/bold token 在 script 副作用**之后**处理（落点由副作用后状态决定），批解析树 [script,text,bold,table,after] 与运行态树形状不同。shim 侧任何执行序调度都无法复现——层 B 必须解析层发射 token 序＋shim 按 token 序重放插入。
+2. **drop 非 follow（语料钉死）**：shape1 断言 parent 串无 text/bold；shape2 断言 `elsewhere.innerHTML === "<table></table>"`——table 移入 elsewhere 后 foster 内容**不跟随**（落点逃出流域 → 静默丢，测试名「children … are dropped, without erroring the stream」）。层 C 验位丢弃的判定＝重放时 foster 落点在流域外 → drop 不 error。
+3. **发射点可行**：`DomBuilder`（parser.rs:226）是本仓自有 TreeSink 实现，回调序＝token 序（`create_element`/`append`/`insert_before`/reparent 系逐回调触发）——fragment 特化路径 side-table（NodeId→`{tokenOrd, fostered, fosterTarget}`）逐回调记账即可，`into_document` 侧携带或 Document 扩字段；消费端 `deep_entry_json`/`deep_entry_json_unsafe`（js_dom_bridge.rs:4969/4849）双臂同源加字段。只读勘察，未动码。
