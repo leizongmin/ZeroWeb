@@ -7089,6 +7089,21 @@
         globalThis._zwMutedScriptDepth = _zwMutedPrev + 1;
       }
     } catch (_eMutedSetup) {}
+    // s341（html-semantics M2 切片 341）：spec 脚本元素栈求值窗——外链取回体
+    // 求值窗 push 元素身份、finally pop（s109 内联动态臂同法，part03 _zwScriptMaybeStartDynamic
+    // 取回路径此前缺窗——体 `document.currentScript.id` 恒 TypeError：sri_hash/
+    // strict_dynamic 页体 postMessage(currentScript.id) 全数求值失败，k270 把求值
+    // 异常改道 report the exception（不再沿 .then 链 reject）后元素 error 消失 →
+    // 页级 Timeout 根因②）。per-document 栈挂当前连接文档，嵌套取回窗（体内
+    // appendChild 外链）栈序幂等。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#dom-document-currentscript
+    var _zwCsDoc341f = globalThis.document;
+    var _zwCsSt341f = null;
+    try {
+      _zwCsSt341f = _zwCsDoc341f.__zwScriptElStack
+        || (_zwCsDoc341f.__zwScriptElStack = []);
+      _zwCsSt341f.push(_elx);
+    } catch (_eCs341f) { _zwCsSt341f = null; }
     try {
       // 执行体免门遮蔽（刀㉙返修三g，part15 同类收口）。
       if (_code) (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _code);
@@ -7101,6 +7116,7 @@
       // https://html.spec.whatwg.org/multipage/webappapis.html#report-the-error
       _zwReportFetchedScriptError(abs, _eS96Ev);
     } finally {
+      if (_zwCsSt341f) { try { _zwCsSt341f.pop(); } catch (_eCs341p) {} }
       if (_s97EvSlot >= 0) globalThis.__zwDocWriteEvalSlot = -1;
       if (_zwMutedArm) globalThis._zwMutedScriptDepth = _zwMutedPrev;
       if (prev !== null) globalThis.__zwSwapImportReferrer(prev);
@@ -7546,11 +7562,25 @@
       // （gen req.attr 簇）由此解耦 ambient unsafe-url——attr no-referrer 页
       // omitted 期望不再被全 URL 外发翻转。
       //   https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+      // sri_hash 回归根因刀（wptfyi-network DC-2 T10 判读）：元素 integrity 元数据
+      // 内容属性 → init.integrity——part01 M2-S7 verify 门（`_zwFetchVerifyIntegrity`）
+      // 消费，不匹配 reject → 本臂 catch → 元素 error（spec：SRI 摘要失配取归
+      // 失败，prepare-the-script-element「response 为 network error」臂）。此前
+      // 元素取回不携 integrity：失配脚本照常取回求值——sri_hash 页 expected-block
+      // 臂失据；同页 expected-run 臂赖 currentScript 窗（_zwExecFetchedImpl s341
+      // 窗，见上方注）双补后整页可 settle。读内容属性原值（IDL 反射不归一）。
+      //   https://fetch.spec.whatwg.org/#fetching（verify the integrity of response）
+      //   https://www.w3.org/TR/SRI/#verify-metadata
+      //   https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
       var _zwInit96 = null;
       try {
         var _rp96 = el96.referrerPolicy;
-        if (_rp96) {
-          _zwInit96 = { referrerPolicy: String(_rp96) };
+        var _itg96 = '';
+        try { _itg96 = String(el96.getAttribute('integrity') || ''); } catch (_eItg96) {}
+        if (_rp96 || _itg96) {
+          _zwInit96 = {};
+          if (_rp96) _zwInit96.referrerPolicy = String(_rp96);
+          if (_itg96) _zwInit96.integrity = _itg96;
         }
       } catch (_eRp96) {}
       try { var _p110 = fetch(url, _zwInit96); } finally { _zwClassicScriptChannelDepth--; }
