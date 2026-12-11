@@ -1,0 +1,94 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>k353 probe: selector engine [id] and :not([attr]) faces</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<div id=log></div>
+<div id="d1">
+  <span id="s1"></span>
+  <span id="s2" class="foo"></span>
+  <span id="s3"></span>
+</div>
+<script>
+"use strict";
+test(() => {
+  const d = document.getElementById("d1");
+  const s1 = document.getElementById("s1");
+  // D1a: [id] presence (static parsed)
+  const hit = d.querySelector("[id]");
+  assert_not_equals(hit, null, "querySelector [id] presence; got=" + (hit ? hit.id : "null"));
+}, "p1 static [id]");
+
+test(() => {
+  const s1 = document.getElementById("s1");
+  assert_true(s1.hasAttribute("id"), "hasAttribute(id); names=" + s1.getAttributeNames().join(",") + "; attrs=" + s1.attributes.length);
+}, "p2 attr map sees id");
+
+test(() => {
+  const s1 = document.getElementById("s1");
+  assert_true(s1.matches("[id]"), "matches [id]");
+}, "p3 matches [id]");
+
+test(() => {
+  const d = document.getElementById("d1");
+  const hit = d.querySelector(":not([class])");
+  // s1/s3 have no class; first match in doc order = s1
+  assert_equals(hit ? hit.id : "null", "s1", "querySelector :not([class]) first");
+}, "p4 :not([class])");
+
+test(() => {
+  const d = document.getElementById("d1");
+  const hit = d.querySelector(":not(.foo)");
+  assert_equals(hit ? hit.id : "null", "s1", "querySelector :not(.foo) first");
+}, "p5 :not(.foo)");
+
+test(() => {
+  const s1 = document.getElementById("s1");
+  assert_true(s1.matches(":not([class])"), "matches :not([class])");
+}, "p6 matches :not([class])");
+
+test(() => {
+  const d = document.getElementById("d1");
+  const s4 = document.createElement("span");
+  s4.setAttribute("id", "s4");
+  d.appendChild(s4);
+  const hit = d.querySelector("[id=s4]");
+  assert_not_equals(hit, null, "dynamic setAttribute id then querySelector [id=s4]");
+}, "p7 dynamic [id]");
+
+test(() => {
+  // parse-only check: does the selector parse at all (chain cache)?
+  const d = document.getElementById("d1");
+  let n = 0;
+  try { n = d.querySelectorAll("[id]").length; } catch (e) { n = -1; }
+  assert_equals(n, 4, "querySelectorAll [id] count; got=" + n);
+}, "p8 qSA [id] count");
+
+test(() => {
+  const d = document.getElementById("d1");
+  let n = -1;
+  try { n = d.querySelectorAll(":not([class])").length; } catch (e) { n = -2; }
+  assert_equals(n, 3, "querySelectorAll :not([class]) count; got=" + n);
+}, "p9 qSA :not([class]) count");
+
+test(() => {
+  // id-value arm: [id=s1] exact
+  const d = document.getElementById("d1");
+  const hit = d.querySelector("[id=s1]");
+  assert_not_equals(hit, null, "querySelector [id=s1] exact");
+}, "p10 [id=s1] exact");
+
+test(() => {
+  // compound: span[id]
+  const d = document.getElementById("d1");
+  const hit = d.querySelector("span[id]");
+  assert_not_equals(hit, null, "querySelector span[id] compound");
+}, "p11 span[id] compound");
+
+test(() => {
+  // #id arm for contrast (getElementById path known working)
+  const d = document.getElementById("d1");
+  const hit = d.querySelector("#s1");
+  assert_not_equals(hit, null, "querySelector #s1 id arm");
+}, "p12 #s1 id arm");
+</script>
