@@ -145,7 +145,7 @@
       }
     }
     if (_cspCache !== null && (_cspFpNoDoc || fp === _cspCacheFp)) return _cspCache;
-    var state = { enforced: false, hasList: false, lists: [], allowDuplicates: false, reportOnly: false, roPolicy: '', enforcePolicy: '', listPolicy: '', scriptSrcPolicy: '', scriptSrcHasUnsafeEval: false };
+    var state = { enforced: false, hasList: false, lists: [], allowDuplicates: false, reportOnly: false, roPolicy: '', enforcePolicy: '', listPolicy: '', scriptSrcPolicy: '', scriptSrcHasUnsafeEval: false, upgradeInsecure: false };
     try {
       var metas = (globalThis.document.head || globalThis.document).getElementsByTagName('meta');
       for (var i = 0; i < metas.length; i++) {
@@ -206,6 +206,16 @@
               if (curStar) continue; // '*' 优先：名单项被忽略
               curList.push(tok);
             }
+          } else if (dname === 'upgrade-insecure-requests') {
+            // 刀uir（wptfyi-network DC-2）：UIR 政策位——connect 车道升级臂
+            // 消费面（part01 fetch 初始门/重定向跳臂、part03 同步 XHR 门
+            // 经 _zwUirPagePolicy 读；part06 WS 单元独立 IIFE 不见主闭包名，
+            // 经本出口 globalThis 直读）。RO 政策只报告
+            // 不执法，不升级（spec UIR 仅执法政策升级）。帧自有交付记录
+            //（_zwTtPerDocCsp44b）不携带此位——runner 无帧响应 CSP 头 wire，
+            // FIXME: 帧面政策位随帧交付通道。
+            //   https://w3c.github.io/webappsec-upgrade-insecure-requests/#delivery
+            if (!isRo) state.upgradeInsecure = true;
           }
         }
         if (curList !== null) {

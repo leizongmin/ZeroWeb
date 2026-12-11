@@ -845,7 +845,16 @@
       if (_zwPageMcSync.indexOf('https://') === 0 || _zwPageMcSync.indexOf('wss://') === 0) {
         var _zwReqMcSync = String(self._zwXhrUrl);
         if (_zwReqMcSync.indexOf('http://') === 0 || _zwReqMcSync.indexOf('ws://') === 0) {
-          throw new (globalThis.DOMException || Error)('A network error occurred.', 'NetworkError');
+          // 刀uir：UIR 政策页同步臂 http→https 升级（spec 逐请求升级同异步臂；
+          // 端口保留，UIR 语料 upgrade origin 形 `http://[host]:[https-port]`）。
+          // _zwXhrUrl 原位改写，后续 sync 流程同 https 面。ws URL 于 XHR 非法
+          // 面（同步臂无 WebSocket 语义）维持 NetworkError。
+          //   https://w3c.github.io/webappsec-upgrade-insecure-requests/#upgrade-request
+          if (_zwReqMcSync.indexOf('http://') === 0 && _zwUirPagePolicy()) {
+            self._zwXhrUrl = 'https://' + _zwReqMcSync.slice('http://'.length);
+          } else {
+            throw new (globalThis.DOMException || Error)('A network error occurred.', 'NetworkError');
+          }
         }
       }
       // xhr.spec send()：GET/HEAD → data 置 null（无体、无派生 CT——send-usp GET/HEAD

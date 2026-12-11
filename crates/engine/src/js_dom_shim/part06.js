@@ -30872,6 +30872,25 @@ function _zwCaretFromSelText(sel, end) {
       var DE2 = (typeof globalThis.DOMException === 'function') ? globalThis.DOMException : DOMException;
       throw new DE2("The URL's scheme must be ws or wss. '" + resolved.protocol + "' is not valid.", 'SyntaxError');
     }
+    // 刀uir（wptfyi-network DC-2）：UIR 政策页 ws→wss 升级臂——spec 逐请求升级
+    // 含 WebSocket（HTML §network：政策页 wsURL scheme ws → wss）。scheme 前缀
+    // 互换端口保留（UIR 语料 upgrade origin 形 `ws://[host]:[wss-port]`，升级
+    // 回 wss 即可装载——fixture TLS 端点同口）。url/origin 属性按升级后序列化
+    // 形（resolved 先改写再落实例槽）。无政策页零触碰（ws:// 维持原样）。
+    // 政策位读**自足于本单元**（part06 WS IIFE 不见 part01 主闭包名，k192 同形
+    // ——直经 globalThis.__zwTtCspState 出口读 upgradeInsecure 位）。
+    //   https://w3c.github.io/webappsec-upgrade-insecure-requests/#upgrade-request
+    if (resolved.protocol === 'ws:') {
+      var _zwUirWsOn = false;
+      try {
+        if (typeof globalThis.__zwTtCspState === 'function') {
+          _zwUirWsOn = globalThis.__zwTtCspState().upgradeInsecure === true;
+        }
+      } catch (_eUirWsPol) {}
+      if (_zwUirWsOn) {
+        try { resolved = new URL(resolved.href.replace(/^ws:/, 'wss:')); } catch (_eUirWs) { /* 改写失败保持原 URL */ }
+      }
+    }
     // spec step 7-11：protocols 归一（string → [string]）；任一空串 / 含非合法字符 / 重复 →
     // SyntaxError。合法 protocol = RFC 7230 token（= RFC 2616 token——可打印 ASCII 减
     // separators「()<>@,;:\"/[]?={} SP HT」，/https://fetch.spec.whatwg.org/#concept-header-value

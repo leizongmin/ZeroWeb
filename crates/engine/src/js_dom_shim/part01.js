@@ -9281,6 +9281,17 @@
   // fetch() 调用窗置位/清位）——audio/video 同属 optionally-blockable
   // autoupgrade 面（初始臂升级 http→https ＋重定向跳升级，同 img 车道）。
   var _zwMediaMixedGateDepth = 0;
+  // 刀uir（wptfyi-network DC-2）：页面 upgrade-insecure-requests 政策位读——
+  // 复用 part14 meta CSP 扫描（__zwTtCspState 状态 upgradeInsecure 位，本闭包
+  // 声明跨 part01–06 互见，part03 同步 XHR 门/part06 WebSocket 构造同消费）。
+  // 惰性消费：仅 https/wss 页对 http/ws 请求的 mixed 门面调用（无政策页零新增
+  // 扫描；调用窗＝blocked 臂判定前臂）。帧自有交付记录无此位（runner 无帧
+  // 响应 CSP 头 wire）→ 帧内文档不升级（corpus 无可执行帧面）。
+  //   https://w3c.github.io/webappsec-upgrade-insecure-requests/#upgrade-request
+  function _zwUirPagePolicy() {
+    if (typeof globalThis.__zwTtCspState !== 'function') return false;
+    try { return globalThis.__zwTtCspState().upgradeInsecure === true; } catch (_eUirPol) { return false; }
+  }
   // k270：classic script 内部取回通道旗标（s153/s247 同型，part03 _zwArm96 取回点
   // 置位/清位，fetch() 同步段快照进闭包）。上游语义：spec fetch a classic script
   // request mode 'no-cors'（HTML #fetch-a-classic-script）——跨源无 ACAO 照常取回
@@ -10415,6 +10426,13 @@
                 // 刀mixed-2：img/媒体升级臂——scheme 前缀互换（host/端口/路径
                 // 原样，downgrade 语料 originMap 端口即 https 口）。
                 url = 'https://' + _zwReqUrlMc.slice('http://'.length);
+              } else if (_zwUirPagePolicy()) {
+                // 刀uir：UIR 政策页 connect 车道升级臂——spec 逐请求升级（含
+                // 本初始请求），scheme 前缀互换端口保留（UIR 语料 upgrade
+                // origin 形即 `http://[host]:[https-port]`，升级回 https 即可
+                // 装载；无政策页维持 reject 臂）。
+                //   https://w3c.github.io/webappsec-upgrade-insecure-requests/#upgrade-request
+                url = 'https://' + _zwReqUrlMc.slice('http://'.length);
               } else {
                 reject(new TypeError('Failed to fetch'));
                 return;
@@ -10907,6 +10925,17 @@
                 String(nextUrl).indexOf('http://') === 0) {
               var _zwPageHopMc = String(_zwCurrentHref() || '');
               if (_zwPageHopMc.indexOf('https://') === 0 || _zwPageHopMc.indexOf('wss://') === 0) {
+                nextUrl = 'https://' + String(nextUrl).slice('http://'.length);
+              }
+            } else if (_zwUirPagePolicy() &&
+                String(nextUrl).indexOf('http://') === 0) {
+              // 刀uir：UIR 政策页 connect 车道重定向跳升级臂——真实浏览器逐
+              // 网络事务升级含重定向跳（downgrade 语料跳 Location 回
+              // `http://[host]:[https-port]`，升级回 https 落 check-scheme
+              // upgraded 判据；无政策页跳不升级维持 mixed-1 语义零变化）。
+              //   https://w3c.github.io/webappsec-upgrade-insecure-requests/#upgrade-request
+              var _zwPageHopUir = String(_zwCurrentHref() || '');
+              if (_zwPageHopUir.indexOf('https://') === 0 || _zwPageHopUir.indexOf('wss://') === 0) {
                 nextUrl = 'https://' + String(nextUrl).slice('http://'.length);
               }
             }

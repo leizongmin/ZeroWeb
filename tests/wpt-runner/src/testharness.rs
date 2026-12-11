@@ -10905,9 +10905,13 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
         // `websockets/` 用例启用：CSP/cookies 通道的 WebSocket 用例维持无宿主降级，
         // 跨通道零耦合（run-rules §10）。刀mixed-3：mixed-content 套件同启用——
         // gen ws 判据流（same-wss 臂经 `/stash_responder` 端点；blocked 臂客户端
-        // 混合门先拒零连接，宿主启用不改变其观察面）。
-        ws_host_factory: (case_name.starts_with("websockets/") || case_name.starts_with("mixed-content/"))
-            .then(crate::ws_fixture::fixture_ws_host_factory),
+        // 混合门先拒零连接，宿主启用不改变其观察面）。刀uir：upgrade-insecure-
+        // requests 套件同启用——ws downgrade 臂经引擎 UIR 升级臂落 wss（fixture
+        // TLS 端口同口）；unset 臂 ws:// 明文连 TLS 口握手失败维持 blocked 面。
+        ws_host_factory: (case_name.starts_with("websockets/")
+            || case_name.starts_with("mixed-content/")
+            || case_name.starts_with("upgrade-insecure-requests/"))
+        .then(crate::ws_fixture::fixture_ws_host_factory),
         ..WebViewConfig::default()
     });
     case_timer.done("new");
