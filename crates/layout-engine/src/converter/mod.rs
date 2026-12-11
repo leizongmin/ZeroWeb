@@ -209,6 +209,12 @@ pub fn computed_style_to_taffy(
             zero_style_system::DirectionValue::Rtl => taffy::style::Direction::Rtl,
             _ => taffy::style::Direction::Ltr,
         },
+        // k341（css-writing-modes-3）：垂直书写模式标记——taffy 无 writing_mode
+        // 槽位，垂直域的块方向（rl/lr）未编码进 Direction（现仅按 direction
+        // 属性映射，R3931），主轴反转端点不可判定。方向敏感的 abspos 静态位
+        // space-between 反转分支（taffy flexbox R6913 门）据此退回中性分支；
+        // 块方向接线属垂直域独立刀面。
+        vertical_writing_mode: style.writing_mode.is_vertical_block_flow(),
         overflow: taffy::geometry::Point {
             x: convert_overflow_computed(&overflow_x_computed, &style.overflow_x),
             y: convert_overflow_computed(&overflow_y_computed, &style.overflow_y),

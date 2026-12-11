@@ -21,6 +21,13 @@ pub trait FlexboxContainerStyle: CoreStyle {
         Style::<Self::CustomIdent>::DEFAULT.gap
     }
 
+    /// k341（css-writing-modes-3）：容器是否处于垂直书写模式
+    /// （taffy 无 writing_mode 槽位，块方向未编码）
+    #[inline(always)]
+    fn vertical_writing_mode(&self) -> bool {
+        Style::<Self::CustomIdent>::DEFAULT.vertical_writing_mode
+    }
+
     // Alignment properties
 
     /// How should content contained within this item be aligned in the cross/block axis

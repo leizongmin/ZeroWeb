@@ -128,6 +128,9 @@ struct AlgoConstants {
     dir: FlexDirection,
     /// The layout direction of the current segment being laid out
     layout_direction: Direction,
+    /// k341（css-writing-modes-3）：容器是否处于垂直书写模式
+    /// （taffy 无 writing_mode 槽位，块方向未编码）
+    vertical_writing_mode: bool,
     /// Is this segment a row
     is_row: bool,
     /// Is this segment a column
@@ -473,6 +476,7 @@ fn compute_constants(
     let align_content = style.align_content().unwrap_or(AlignContent::STRETCH);
     let justify_content = style.justify_content();
     let layout_direction = style.direction();
+    let vertical_writing_mode = style.vertical_writing_mode();
 
     // Scrollbar gutters are reserved when the `overflow` property is set to `Overflow::Scroll`.
     // However, the axis are switched (transposed) because a node that scrolls vertically needs
@@ -499,6 +503,7 @@ fn compute_constants(
     AlgoConstants {
         dir,
         layout_direction,
+        vertical_writing_mode,
         is_row,
         is_column,
         is_wrap,
@@ -2471,10 +2476,25 @@ fn perform_absolute_layout_on_absolute_children(
             // spec read keeps gentest fixtures green; reconsider if Chromium changes behavior.
             match (constants.justify_content.unwrap_or(JustifyContent::START).keyword(), main_axis_flex_start_reversed)
             {
-                (AlignContentKeyword::SpaceBetween, _)
+                // R6913（css-flexbox-1 §4.1）：abspos 静态位按「唯一 flex item」求位，
+                // space-between 单项 ≡ flex-start——须随 `main_axis_flex_start_reversed`
+                // 反转端点（此前 `_` 通配恒给主起点，ltr row-reverse 静态位落到左缘）。
+                (AlignContentKeyword::SpaceBetween, false)
                 | (AlignContentKeyword::Stretch, false)
                 | (AlignContentKeyword::FlexStart, false)
                 | (AlignContentKeyword::FlexEnd, true) => {
+                    constants.content_box_inset.main_start(constants.dir) + resolved_margin.main_start(constants.dir)
+                }
+                // k341 门（css-writing-modes-3）：垂直书写模式容器的块流方向
+                // （vertical-rl/lr 的 rl/lr）未进 taffy 编码，反转端点不可判定——
+                // space-between 反转臂退回主起点分支（语料 position-absolute-001
+                // cell 74＝vrl ltr column-reverse sb 实证 offsetLeft=0；误走主终点
+                // 臂得 -20）。水平容器不受门（htb row-reverse/column-reverse sb
+                // 保持主终点臂，001 cell 24/29/34/39 b1 电池 F2P 绿实证）。垂直块
+                // 方向接线是 gap C 独立刀面。
+                (AlignContentKeyword::SpaceBetween, true)
+                    if constants.vertical_writing_mode =>
+                {
                     constants.content_box_inset.main_start(constants.dir) + resolved_margin.main_start(constants.dir)
                 }
                 (AlignContentKeyword::Start, false) => {
@@ -2497,6 +2517,7 @@ fn perform_absolute_layout_on_absolute_children(
                 }
                 (AlignContentKeyword::FlexEnd, false)
                 | (AlignContentKeyword::FlexStart, true)
+                | (AlignContentKeyword::SpaceBetween, true)
                 | (AlignContentKeyword::Stretch, true) => {
                     constants.container_size.main(constants.dir)
                         - constants.content_box_inset.main_end(constants.dir)

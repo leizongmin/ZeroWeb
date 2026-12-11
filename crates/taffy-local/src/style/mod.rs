@@ -461,6 +461,10 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     pub box_sizing: BoxSizing,
     /// Sets the direction of text, table and grid columns, and horizontal overflow.
     pub direction: Direction,
+    /// k341（css-writing-modes-3）：节点处于垂直书写模式——taffy 无
+    /// writing_mode 槽位，垂直域块方向（rl/lr）未编码，方向敏感的 abspos
+    /// 静态位主轴反转分支（space-between 门）须退回中性分支。
+    pub vertical_writing_mode: bool,
 
     // Overflow properties
     /// How children overflowing their container should affect layout
@@ -631,6 +635,7 @@ impl<S: CheapCloneStr> Style<S> {
         block_margins_stay_inside: false,
         box_sizing: BoxSizing::BorderBox,
         direction: Direction::Ltr,
+        vertical_writing_mode: false,
         overflow: Point { x: Overflow::Visible, y: Overflow::Visible },
         scrollbar_width: 0.0,
         #[cfg(feature = "float_layout")]
@@ -980,6 +985,10 @@ impl<T: BlockItemStyle> BlockItemStyle for &'_ T {
 #[cfg(feature = "flexbox")]
 impl<S: CheapCloneStr> FlexboxContainerStyle for Style<S> {
     #[inline(always)]
+    fn vertical_writing_mode(&self) -> bool {
+        self.vertical_writing_mode
+    }
+    #[inline(always)]
     fn flex_direction(&self) -> FlexDirection {
         self.flex_direction
     }
@@ -1007,6 +1016,10 @@ impl<S: CheapCloneStr> FlexboxContainerStyle for Style<S> {
 
 #[cfg(feature = "flexbox")]
 impl<T: FlexboxContainerStyle> FlexboxContainerStyle for &'_ T {
+    #[inline(always)]
+    fn vertical_writing_mode(&self) -> bool {
+        (**self).vertical_writing_mode()
+    }
     #[inline(always)]
     fn flex_direction(&self) -> FlexDirection {
         (*self).flex_direction()
@@ -1319,6 +1332,7 @@ mod tests {
             #[cfg(feature = "float_layout")]
             clear: Default::default(),
             direction: Default::default(),
+            vertical_writing_mode: false,
             overflow: Default::default(),
             scrollbar_width: 0.0,
             position: Default::default(),

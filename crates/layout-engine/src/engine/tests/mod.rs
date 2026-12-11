@@ -868,6 +868,8 @@ mod r5295_wrapped_padding_box_x_tests;
 mod r5470_float_remeasure_sibling_reanchor_tests;
 /// R5471 own_floats 排除带 margin-box 判弃/裁顶口径测试。
 mod r5471_float_band_marginbox_tests;
+/// R6912/R6913 域核探针：flex 容器 abspos 子静态位置（css-flexbox-1 §4.1）。
+mod r6912_absflex_static_pos_probe;
 mod trending_band_strut_tests;
 
 mod r5250_inline_relpos_shift_map;

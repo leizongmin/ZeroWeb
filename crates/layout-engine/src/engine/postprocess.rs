@@ -3147,9 +3147,20 @@ pub(super) fn fix_rtl_abspos_static_position(root: &mut LayoutBox, styles: &Hash
             (cb_rtl, cb_content_width)
         };
         let _ = self_positioned;
+        // R6912（css-flexbox-1 §4.1 abspos items）：flex 容器的 abspos 子静态位置 =
+        // 「作为唯一 flex item 求位」（justify-content/direction 感知），taffy 的
+        // abspos 臂（R3931 direction 接线后）已按语义计算；本 pass 的 flow 右缘镜像
+        // 是 §10.3.7 纯流语义，会覆写 flex 感知值（rtl row flex-end 期望主轴终点侧，
+        // 镜像恒给右缘=恰好同值仅 flex-start 形巧合）。故 flex 父跳过镜像；grid 父
+        // 同语义族（css-grid §abspos static position）待 grid 域 A/B 后另判。
+        let self_is_flex_container = box_node
+            .node_id
+            .and_then(|id| styles.get(&id))
+            .is_some_and(|s| matches!(s.display, DisplayValue::Flex | DisplayValue::InlineFlex));
         for child in &mut box_node.children {
             if child.is_absolute
                 && child_cb_rtl
+                && !self_is_flex_container
                 && child.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
                     matches!(s.left, LengthValue::Auto)
                         && matches!(s.right, LengthValue::Auto)
