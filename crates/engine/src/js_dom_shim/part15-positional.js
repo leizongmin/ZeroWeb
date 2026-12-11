@@ -166,6 +166,25 @@
           for (var _vk in options) {
             if (!Object.prototype.hasOwnProperty.call(options, _vk)) continue;
             if (_vk === 'runScripts' && options[_vk] !== true) continue;
+            // 刀k346：零 own 键平面 sanitizer 配置＝免审（vettingFreeOptions
+            // 「an empty sanitizer config is allowed」案——电池 A/B 定谳 k342
+            // 保守键面把 {sanitizer:{}} 也拦＝san 腿 −3P 六案翻红）。Sanitizer
+            // 实例（__zwSanCfg 非枚举定义 for-in 恒空——品牌排除）、"default"
+            // 预设串、非空 config（removeElements:[] 空数组键也算）仍需审——
+            // unvettedSanitizerOptions 五案 throw 面不动。
+            if (_vk === 'sanitizer') {
+              var _sv = options[_vk];
+              if (_sv != null && typeof _sv === 'object'
+                && !(typeof globalThis.Sanitizer === 'function' && _sv instanceof globalThis.Sanitizer)) {
+                var _svEmpty = true;
+                for (var _sk in _sv) {
+                  if (!Object.prototype.hasOwnProperty.call(_sv, _sk)) continue;
+                  _svEmpty = false;
+                  break;
+                }
+                if (_svEmpty) continue;
+              }
+            }
             _needsVet = true;
             break;
           }
@@ -208,7 +227,15 @@
     if (!def || typeof def.createHTML !== 'function') {
       throw new TypeError("Failed to execute '" + sinkName + "' on 'Element': This document requires 'TrustedHTML' assignment.");
     }
-    return String(def.createHTML(s, 'TrustedHTML', sinkName));
+    var _cHtml = def.createHTML(s, 'TrustedHTML', sinkName);
+    // default policy 返 null/undefined = 政策拒绝（positional-methods-with-
+    // trusted-types「throws TypeError when the default policy rejects the
+    // input」42 案；刀k346 印记分域——显式政策直调面空串容忍见 part12
+    // _zwTtPolicyMethod，本咨询点是拒绝语义唯一消费面）
+    if (typeof globalThis.__zwTtNullBornHas === 'function' && globalThis.__zwTtNullBornHas(_cHtml)) {
+      throw new TypeError("The default policy's createHTML callback rejected the input.");
+    }
+    return String(_cHtml);
   };
 
   var _isTemplate = function (node) {
@@ -741,7 +768,13 @@
     var _sinkNameS = _sinkIfaceS + ' ' + _mBaseS;
     // 1. parser options（先于层级门——order 页「checks createParserOptions
     // before hierarchy checks」矩阵，含回调内 detach/insert mutation 案）
-    var _prS = _processOptions(options, _sinkNameS);
+    // 刀k346（wptfyi-dom）：补传 safe——刀k342 给 _processOptions 加
+    // `safe !== false` 早退后，stream 调用点漏传第三参 → 政策通道对全部
+    // stream* 方法死（默认政策 createParserOptions 不再被咨询），runScripts-off
+    // 页 12 案 did_run=true、with-trusted-types sanitizer/error-in-policy/
+    // createParserOptions-order 页整页摆红（电池 A/B 定谳）。positional 调用点
+    // 本就传 safe——两族语义对齐。
+    var _prS = _processOptions(options, _sinkNameS, safe);
     var processed = _prS.options;
     // 2. TT 门（仅 Unsafe；stream 无 html 实参——只验 default policy 存在性与
     // createParserOptions 能力）

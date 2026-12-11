@@ -289,6 +289,9 @@
   // 刀③⑤：名单域重名追踪（仅 CSP trusted-types 指令存在时启用——
   // 无指令页重名容忍；'allow-duplicates' 在列时也容忍）。
   var _zwTtCreatedNames = null;
+  // 刀k346：回调返 null/undefined 出生的 TrustedType 印记（default policy sink
+  // 咨询点拒绝判据——直调面空串容忍与 sink 面拒绝语义分域的载体）
+  var _zwTtNullBorn = null;
   var _zwTtEmptyHtml = null;
   var _zwTtEmptyScript = null;
 
@@ -305,18 +308,33 @@
         throw new TypeError('The ' + typeName + ' callback is not defined for this policy.');
       }
       var r = cb.apply(undefined, arguments);
-      // TT spec：回调返 null/undefined = 政策拒绝 → TypeError（刀k342，pos1
-      // trusted-types 页「throws TypeError when the default policy rejects the
-      // input」42 案定谳——旧空串容形把拒绝静默成 '' TrustedHTML，sink 不抛、
-      // 树照落）。'' 串返回仍合法（空串非拒绝）。
-      // https://w3c.github.io/webappsec-trusted-types/dist/spec/#create-trusted-type-policy
+      // TT spec「create a trusted type」算法：policy function 不返值取空串
+      //（crbug 430335244 回归语义，语料 policy-without-return-value 页头注释引
+      // spec step 4 + createXXX 判据 [s => null, ""]——刀k342 曾在本共享包装臂
+      // 一刀切 throw，电池 A/B 定谳 tt 腿 −10P 回归 pwrv/createXXX/createXYZ
+      // 三页族＝刀㊴ 29f40a997 空串容形成果回退）。拒绝面分域保留：default
+      // policy 在 **sink 咨询点**（part15 _ttHtml）返 null/undefined = 拒绝 →
+      // TypeError（positional-methods-with-trusted-types「throws TypeError when
+      // the default policy rejects the input」42 案）——null 出生印记经
+      // `__zwTtNullBornHas` 仅供咨询点消费，直调面零感知。
+      // https://www.w3.org/TR/trusted-types/#create-a-trusted-type-algorithm
+      var data = (r === undefined || r === null) ? '' : String(r);
+      var o = _zwTtCreate(iface, brandSet, data);
       if (r === undefined || r === null) {
-        throw new TypeError("The policy's " + typeName + " callback rejected the input.");
+        if (_zwTtNullBorn === null) _zwTtNullBorn = new WeakSet();
+        _zwTtNullBorn.add(o);
       }
-      var data = String(r);
-      return _zwTtCreate(iface, brandSet, data);
+      return o;
     };
   };
+  // 刀k346 跨 part 面：null 出生印记查询（part15 _ttHtml 咨询点消费；
+  // part 文件 IIFE 单元边界——跨单元经 globalThis，无条件 defineProperty
+  // 同 __zwTtEnforced 风格——重装配刷新闭包防 stale WeakSet）
+  Object.defineProperty(globalThis, '__zwTtNullBornHas', {
+    value: function (o) {
+      return _zwTtNullBorn !== null && _zwTtNullBorn.has(o);
+    }, writable: true, configurable: true
+  });
 
   var trustedTypesInstance = {};
   trustedTypesInstance.__proto__ = TrustedTypePolicyFactory.prototype;
