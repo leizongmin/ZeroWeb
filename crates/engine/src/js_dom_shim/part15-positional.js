@@ -1109,22 +1109,79 @@
         _p15EvalScripts(_collectScripts(batchF));
       }
     };
-    return new globalThis.WritableStream({
-      write: function (chunk) {
-        if (stateS.closed) return;
-        // 锚定校验先于内容吸收（失效写不进 buffer——close 尾冲刷亦不见失效块；
-        // 拒绝经 sink write 返 rejected promise，流 error，语料
-        // promise_rejects_dom 断言面）。
-        if (_p15AnchorDead && _p15AnchorDead()) {
-          var deadNameS = 'stream' + pos.charAt(0).toUpperCase() + pos.slice(1) + 'HTML'
-            + (safe === false ? 'Unsafe' : '');
-          return globalThis.Promise.reject(_hierEx(deadNameS));
+    // 逐写体（k348 自 sink write 抽出——原体不动，便于错误臂包裹）。
+    var _p15WriteSink = function (st, chunk) {
+      if (st.closed) return;
+      // 锚定校验先于内容吸收（失效写不进 buffer——close 尾冲刷亦不见失效块；
+      // 拒绝经 sink write 返 rejected promise，流 error，语料
+      // promise_rejects_dom 断言面）。
+      if (_p15AnchorDead && _p15AnchorDead()) {
+        var deadNameS = 'stream' + pos.charAt(0).toUpperCase() + pos.slice(1) + 'HTML'
+          + (safe === false ? 'Unsafe' : '');
+        return globalThis.Promise.reject(_hierEx(deadNameS));
+      }
+      // String 强转即 TT 域外的 WebIDL DOMString 语义：Symbol 抛 TypeError →
+      // write promise 拒绝（语料「writing a Symbol」案）；null/undefined/数字
+      // 按 String() 文本化（「null undefined」/「345」案）。
+      st.buffer += _p15DomString(chunk);
+      _p15Flush(st, false);
+    };
+    // 错误面共享臂（k348）：sink abort 显式臂与 sink write 错误臂（chunk
+    // DOMString 强转抛错／锚定失效 rejected promise）收敛到此——拒绝写＝流
+    // 中止：closed 置位、已落位节点回滚、铸占位摘除、计数递减。
+    // https://html.spec.whatwg.org/#html-streaming-methods ：写拒绝须阻断
+    // parser——挂起阻塞脚本不执行、缓冲 markup 不落位（语料
+    // stream-html-parser-blocking-script.html D6 断言面）。k348 前 write 错误
+    // 臂只经 WritableStream 机制打 rejected promise、状态机不停，首批写已落
+    // 位节点残留＝D6 四拒绝案红因；abort 显式臂本就回滚
+    // （toStringAbortAndThrow 案独绿）。closed 守卫使「abort 后再抛错」次序
+    // （toStringAbortAndThrow 案 abort 与 throw 同步发）幂等。
+    var _p15AbortState = function (st) {
+      if (st.closed) return;
+      st.closed = true;
+      // 回滚本流已落位节点（语料「Aborting」案——内容清空）；template contents
+      // 面已插的也回滚（流生命周期一致）。
+      for (var iAb = 0; iAb < st.inserted.length; iAb++) {
+        var nAb = st.inserted[iAb];
+        if (!nAb) continue;
+        try {
+          if (nAb.parentNode && typeof nAb.parentNode.removeChild === 'function') nAb.parentNode.removeChild(nAb);
+          else if (typeof nAb.remove === 'function') nAb.remove();
+        } catch (_eAb) {}
+      }
+      // 铸占位同步回滚（Comment/Text 接收者 replaceWith——占位空壳不残留）。
+      if (st.wrap) {
+        try {
+          if (st.wrap.parentNode && typeof st.wrap.parentNode.removeChild === 'function') {
+            st.wrap.parentNode.removeChild(st.wrap);
+          } else if (typeof st.wrap.remove === 'function') st.wrap.remove();
+        } catch (_eAbW) {}
+      }
+      try {
+        if (pos === 'html' && typeof globalThis.WeakMap === 'function' && globalThis.__zwPosStreamCount) {
+          var cntA = globalThis.__zwPosStreamCount.get(containerS) || 1;
+          globalThis.__zwPosStreamCount.set(containerS, Math.max(0, cntA - 1));
         }
-        // String 强转即 TT 域外的 WebIDL DOMString 语义：Symbol 抛 TypeError →
-        // write promise 拒绝（语料「writing a Symbol」案）；null/undefined/数字
-        // 按 String() 文本化（「null undefined」/「345」案）。
-        stateS.buffer += _p15DomString(chunk);
-        _p15Flush(stateS, false);
+      } catch (_eCntA) {}
+    };
+    return new globalThis.WritableStream({
+      // k348 错误臂：sink write 抛错／rejected promise 先收敛 abort 态（
+      // _p15AbortState）再透传原错误——拒绝恒等不变（promise_rejects_* 断言
+      // 面），流状态机与显式 abort 臂同收敛。
+      write: function (chunk) {
+        try {
+          var rW = _p15WriteSink(stateS, chunk);
+          if (rW && typeof rW.then === 'function') {
+            return rW.then(undefined, function (eW) {
+              _p15AbortState(stateS);
+              throw eW;
+            });
+          }
+          return rW;
+        } catch (eW2) {
+          _p15AbortState(stateS);
+          throw eW2;
+        }
       },
       close: function () {
         if (stateS.closed) return;
@@ -1166,32 +1223,7 @@
         } catch (_eCntC) {}
       },
       abort: function (reason) {
-        if (stateS.closed) return;
-        stateS.closed = true;
-        // 回滚本流已落位节点（语料「Aborting」案——内容清空）；template contents
-        // 面已插的也回滚（流生命周期一致）。
-        for (var iAb = 0; iAb < stateS.inserted.length; iAb++) {
-          var nAb = stateS.inserted[iAb];
-          if (!nAb) continue;
-          try {
-            if (nAb.parentNode && typeof nAb.parentNode.removeChild === 'function') nAb.parentNode.removeChild(nAb);
-            else if (typeof nAb.remove === 'function') nAb.remove();
-          } catch (_eAb) {}
-        }
-        // 铸占位同步回滚（Comment/Text 接收者 replaceWith——占位空壳不残留）。
-        if (stateS.wrap) {
-          try {
-            if (stateS.wrap.parentNode && typeof stateS.wrap.parentNode.removeChild === 'function') {
-              stateS.wrap.parentNode.removeChild(stateS.wrap);
-            } else if (typeof stateS.wrap.remove === 'function') stateS.wrap.remove();
-          } catch (_eAbW) {}
-        }
-        try {
-          if (pos === 'html' && typeof globalThis.WeakMap === 'function' && globalThis.__zwPosStreamCount) {
-            var cntA = globalThis.__zwPosStreamCount.get(containerS) || 1;
-            globalThis.__zwPosStreamCount.set(containerS, Math.max(0, cntA - 1));
-          }
-        } catch (_eCntA) {}
+        _p15AbortState(stateS);
       },
     });
   };
