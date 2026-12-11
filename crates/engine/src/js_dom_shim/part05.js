@@ -24863,12 +24863,22 @@
           "Failed to set the '" + key + "' property on 'DOMStringMap': The property name is not a valid attribute local name.",
           'InvalidCharacterError');
       }
-      // 落属性经元素自身 setAttribute（实例层 upsert/class/反射缓存同步/MO record/CE
-      // attributeChangedCallback 全链共享——直接 __zw_set_attr* 只记 host mutation，
-      // R122 实例层残留使 hasAttribute 读 stale 旧值）。回调缺席才回落裸 host 写。
+      // 落属性经元素自身 setAttributeNS(null, name, value)（spec HTML #dom-dataset
+      // setter「set an attribute value … using localName name and namespace null」
+      // ——匹配面仅 ns=null 实例：同 local 多 ns 共存（setAttributeNS('foo',…)+
+      // setAttributeNS('bar',…)）时落**新** null-ns 实例不动既有 NS 实例
+      //（custom-attrs「dataset … not interfere with namespaced attributes」
+      // attributes.length 3 面；旧 setAttribute 非 NS 按 local first-match 原位
+      // 改写 foo 实例 → length 2）。单 null-ns 常规形与 setAttribute 同语义
+      //（实例层 upsert/class/反射缓存同步/MO record/CE attributeChangedCallback
+      // 全链共享）。回调缺席才回落裸 host 写。dataset 读侧 readAttr 仍 host
+      // latest-wins（多实例 null-ns 实例值 ≠ host 首实例值的读回失真未钉面，
+      // 挂账不扩）。
+      // https://html.spec.whatwg.org/multipage/dom.html#dom-dataset
       var pr = null;
       try { pr = typeof _makeProxy === 'function' ? _makeProxy(sel, handle) : null; } catch (_eDsMk) {}
-      if (pr && typeof pr.setAttribute === 'function') pr.setAttribute(name, String(value));
+      if (pr && typeof pr.setAttributeNS === 'function') pr.setAttributeNS(null, name, String(value));
+      else if (pr && typeof pr.setAttribute === 'function') pr.setAttribute(name, String(value));
       else if (handle) __zw_set_attr_handle(handle, name, String(value));
       else __zw_set_attr(sel, name, String(value));
     };
