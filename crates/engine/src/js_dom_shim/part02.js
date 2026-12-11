@@ -11714,6 +11714,60 @@
     };
   }
 
+  // WindowControlsOverlay（刀k286，wptfyi-html）——Window Controls Overlay API
+  //（navigator.windowControlsOverlay，PWA titlebar overlay 面）。headless runner
+  // 无 overlay 窗：visible 恒 false、getTitlebarAreaRect 返全 0 空 DOMRect（spec
+  //「非 overlay 环境返回空 rect」）。平台对象形制（guideline #40／T66 同款）：接口
+  // 对象 Illegal constructor＋@@toStringTag（w/e 缺省 false 与 WebIDL 形一致）、
+  // 实例 Object.create(prototype)；ongeometrychange own 槽 accessor＋EventTarget
+  // 三件 no-op 注册（headless 无源不派发，PermissionStatus 同款）。
+  // https://wicg.github.io/window-controls-overlay/#windowcontrolsoverlay-interface
+  if (typeof globalThis.WindowControlsOverlay !== 'function') {
+    var _zwWcoIface = function WindowControlsOverlay() {
+      throw new TypeError("Illegal constructor");
+    };
+    Object.defineProperty(_zwWcoIface.prototype, Symbol.toStringTag, {
+      value: 'WindowControlsOverlay',
+      configurable: true,
+    });
+    // https://wicg.github.io/window-controls-overlay/#dom-windowcontrolsoverlay-visible
+    Object.defineProperty(_zwWcoIface.prototype, 'visible', {
+      configurable: true, enumerable: true,
+      get: function () { return false; },
+    });
+    // https://wicg.github.io/window-controls-overlay/#dom-windowcontrolsoverlay-gettitlebararearect
+    _zwWcoIface.prototype.getTitlebarAreaRect = function () {
+      return new globalThis.DOMRect(0, 0, 0, 0);
+    };
+    Object.defineProperty(_zwWcoIface.prototype, 'ongeometrychange', {
+      configurable: true, enumerable: true,
+      get: function () { return this._zwWcoOnChange || null; },
+      set: function (v) { this._zwWcoOnChange = v; },
+    });
+    _zwWcoIface.prototype.addEventListener = function (type, fn) {
+      if (typeof fn !== 'function') return;
+      var ls = this._zwWcoListeners || (this._zwWcoListeners = {});
+      (ls[type] || (ls[type] = [])).push(fn);
+    };
+    _zwWcoIface.prototype.removeEventListener = function (type, fn) {
+      var ls = this._zwWcoListeners && this._zwWcoListeners[type];
+      if (!ls) return;
+      var i = ls.indexOf(fn);
+      if (i >= 0) ls.splice(i, 1);
+    };
+    _zwWcoIface.prototype.dispatchEvent = function () { return false; };
+    globalThis.WindowControlsOverlay = _zwWcoIface;
+  }
+  // navigator.windowControlsOverlay 单例（spec attribute 恒同对象）。WPT 钉面
+  // assert_idl_attribute 走 _assert_inherits＝**拒 own 属性**（hasOwnProperty 门）
+  // ——挂 Navigator.prototype 原型链 getter，不落字面量 own 面（k127 own 影蔽
+  // 同理）。
+  var _zwWcoInstance = Object.create(globalThis.WindowControlsOverlay.prototype);
+  Object.defineProperty(globalThis.Navigator.prototype, 'windowControlsOverlay', {
+    configurable: true, enumerable: true,
+    get: function () { return _zwWcoInstance; },
+  });
+
   // navigator 平台对象构造：字面量外层属性全为 own 数据属性（无访问器/展开），经
   // Object.create 挂 Navigator.prototype 后 Object.assign 逐键复制——own 面
   //（键序/可枚举性/值）与原字面量恒等，仅 [[Prototype]] 换 Navigator.prototype
