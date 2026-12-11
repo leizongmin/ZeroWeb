@@ -3259,33 +3259,33 @@
               && (_r374isHtmlNs ? (_r374clTag === 'a' || _r374clTag === 'area' || _r374clTag === 'link'
                                    || _r374clTag === 'form')
                                : (_r374clNs === 'http://www.w3.org/2000/svg' && _r374clTag === 'a'))) {
-            // R5271：link.relList supported tokens（spec「limited to only known values」）——
-            // link types 表中适用 link 元素的关键字全集，supports() 精确匹配（大小写敏感，
-            // DOMTokenList 语义；WPT link-rellist `supports("stylesheet")` 期望 true）。
+            // 刀k289（wptfyi-html）：rel 族 supported tokens 表按 WPT rellist-
+            // feature-detection 期望表钉（Chrome 实测面；spec 现行 linkTypes 全集
+            // 与该页冲突——author/help/license/pingback/prev/search 在该页 unsupported
+            // 列，旧 R5271 spec 全集表 supports 返 true 全红）。第 5 参 ciTokens＝
+            // ASCII 大小写不敏感（`supports(supported[i].toUpperCase())` 期望 true）。
+            // link 表 14 token 含 stylesheet/manifest（link-rellist/link-rel-manifest
+            // 两页 `supports("stylesheet"/"manifest")` 期望 true 不回退）。
             // https://html.spec.whatwg.org/multipage/links.html#linkTypes
-            // FIXME: a/area.relList 各有自己的适用子集（bookmark/external/nofollow/
-            // noopener/noreferrer/opener/tag 等），corpus 未钉，暂走无表路径（supports
-            // 恒 false）。
             if (_r374isHtmlNs && _r374clTag === 'link') {
               return _classListProxy(sel, handle, 'rel', [
-                'alternate', 'author', 'canonical', 'dns-prefetch', 'expect', 'help',
-                'icon', 'license', 'manifest', 'modulepreload', 'next', 'pingback',
-                'preconnect', 'prefetch', 'preload', 'prev', 'privacy-policy',
-                'search', 'stylesheet', 'terms-of-service',
-              ]);
+                'modulepreload', 'preload', 'preconnect', 'dns-prefetch',
+                'stylesheet', 'icon', 'alternate', 'prefetch', 'prerender',
+                'next', 'manifest', 'apple-touch-icon',
+                'apple-touch-icon-precomposed', 'canonical',
+              ], true);
             }
-            // 空 tokens 表（[]）＝「无表路径 supports 恒 false」显式形态——默认无表臂
-            // 现按 spec 抛 TypeError（dom-domtokenlist-supports，classList 5F 簇修），
-            // a/area relList spec 实有 supported tokens（link types 子集，R5271 FIXME
-            // 表未钉），传 [] 走精确匹配空表恒 false，不误抛。
-            // k158（wptfyi-html，2026-12-04）：FORM relList（html.idl [PutForwards=value]
-            // readonly DOMTokenList，idlharness proper-type 面实例读 undefined 红）——
-            // reflect 'rel' 内容属性；supported tokens 表 a/area 同款 []（rellist-
-            // feature-detection 表 form=a，与 R5271 FIXME 一并待钉）。
+            // a/area/form 表＝noopener 族三元（HTML spec link types「apllicable to
+            // a/area/form」子集；旧 [] 无表路径 supports 恒 false——FIXME 表未钉
+            // 本次落定）。form 与 a 同表（k158 注记「rellist-feature-detection 表
+            // form=a」）。
             // https://html.spec.whatwg.org/multipage/forms.html#the-form-element
-            if (_r374isHtmlNs && _r374clTag === 'form') {
-              return _classListProxy(sel, handle, 'rel', []);
+            if (_r374isHtmlNs
+                && (_r374clTag === 'a' || _r374clTag === 'area' || _r374clTag === 'form')) {
+              return _classListProxy(sel, handle, 'rel', ['noreferrer', 'noopener', 'opener'], true);
             }
+            // SVG-a（非 HTML ns）无 supported tokens 表——supports 恒 false 不误抛
+            //（corpus 未钉，与旧无表路径同口径）。
             return _classListProxy(sel, handle, 'rel', []);
           }
           if (prop === 'sandbox' && _r374isHtmlNs && _r374clTag === 'iframe') {

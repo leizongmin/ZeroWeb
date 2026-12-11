@@ -3598,6 +3598,24 @@
     var d = _makeDetachedDocument('');
     d.__zwUnsafeMaterialize = true;
     if (s) d.write(s);
+    // 刀k289（wptfyi-html）：parseHTMLUnsafe 产物 SCRIPT 盖 already-started 章
+    //（s118/part15 `_zwParseInert` 同章机制——写流产物 plain mock 无稳定 sel/handle，
+    // 章落对象属性，移动换代后身份断链不影响章读）。spec：parser 创建的 script
+    // 元素 parser document 非空，prepare-the-script-element 首门早退——adopt/append
+    // 入活文档永不执行；本 API 无 options 体，执行门恒关。章读走
+    // querySelectorAll 同一取视图（childNodes 视图访问重建 wrapper，对象章丢失
+    // ——zz-probe 定谳）；prepare 门章读在对象本体（part03 `__zwFragNoExec` 首门）。
+    // WPT setHTMLUnsafe-runScripts「runScripts is ignored for parseHTMLUnsafe」
+    // Element/ShadowRoot 双案（append 产物 script 期望 did_run=false）。
+    // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+    try {
+      var _k289Scs = d.querySelectorAll('script');
+      if (_k289Scs) {
+        for (var _k289si = 0; _k289si < _k289Scs.length; _k289si++) {
+          try { if (_k289Scs[_k289si]) _k289Scs[_k289si].__zwFragNoExec = true; } catch (_eK289st) {}
+        }
+      }
+    } catch (_eK289q) {}
     // 刀⑭（s10k14）：parseHTML 文档骨架保真——write() 产物落 body 活树
     // （_tree 活视图），文档级 childNodes 从不挂载骨架＝主文档迭代器以返回文
     // 档为根只达根节点（WPT sanitizer-parseHTML 22F "Additional nodes at the
@@ -25261,7 +25279,7 @@
   //（force 参被忽略——常见 `classList.toggle('x', cond)` 模式失效）、`replace`、`item`、`length`、indexed 访问、
   // `forEach`、`toString`/`value`、variadic add/remove、`Symbol.iterator`。modern 框架/库高频用 length/indexed/
   // forEach 迭代 + replace + toggle(cond) 条件切换。Proxy 暴露动态 length + indexed 访问（每次读 live 列表）。
-  function _classListProxy(sel, handle, attrName, supportedTokens) {
+  function _classListProxy(sel, handle, attrName, supportedTokens, ciTokens) {
     // R374（js-dom M4/DC-3）：attrName 参数化（默认 'class'）——relList/sandbox/sizes/
     // htmlFor(output) 同为 DOMTokenList 反射（WPT dom/lists
     // DOMTokenList-coverage-for-attributes 全族）。缓存键带 attr 后缀防同元素多列表互踩。
@@ -25270,6 +25288,11 @@
     // noremoteplayback 大小写敏感精确匹配）；未传时 supports 返 false（spec 其它
     // DOMTokenList 属性无 supported tokens 定义——WPT dom/lists 基线不测 supports）。
     // https://html.spec.whatwg.org/multipage/media.html#dom-media-controlslist
+    // 刀k289（wptfyi-html）：ciTokens 第 5 参——rel 族 supported tokens 比较 ASCII
+    // 大小写不敏感（HTML link types/noopener 族关键字 ASCII case-insensitive 匹配，
+    // spec links.html#linkTypes「compared ASCII case-insensitively」；WPT rellist-
+    // feature-detection `supports(supported[i].toUpperCase())` 期望 true——旧精确
+    // 匹配全臂红）。仅 rel 调用点传 true；controlsList/sandbox 保持精确匹配不传。
     attrName = attrName || 'class';
     // R374：默认 'class' 保持**无后缀键**——_classCache 的其余写点（className setter/
     // host merge/R358 清桶等）全用无后缀键，后缀化会使同脚本内 class 读/写分裂两个
@@ -25421,9 +25444,12 @@
           throw new TypeError(
             "Failed to execute 'supports' on 'DOMTokenList': this DOMTokenList does not have supported tokens defined.");
         }
-        var t = String(token);
+        // 刀k289：ciTokens（rel 族）比较 ASCII 大小写不敏感（表项全 ASCII，表构造期
+        // 逐项 toLowerCase 与入参 toLowerCase 对比——JS toLowerCase 的 Unicode 展开
+        // 差异面（Kelvin sign 等）corpus 不可达，FIXME(ascii-only) 挂账）。
+        var t = ciTokens ? String(token).toLowerCase() : String(token);
         for (var i = 0; i < supportedTokens.length; i++) {
-          if (supportedTokens[i] === t) return true;
+          if ((ciTokens ? supportedTokens[i].toLowerCase() : supportedTokens[i]) === t) return true;
         }
         return false;
       },

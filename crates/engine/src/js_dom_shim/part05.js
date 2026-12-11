@@ -1396,6 +1396,14 @@
           // s241：实例层同步（同 part04 value 族臂——reflected 直写臂不经
           // setAttribute，`_zwAttrInstSyncNoNs` 刷新实例层读侧种子记录）。
           _zwAttrInstSyncNoNs(key, _refAttr, _refVal);
+          // 刀k289（wptfyi-html）：DOMTokenList 反射族（R374 ':attr' 后缀键）缓存同步
+          // ——本直写臂与 part04 setAttribute 尾钩（5468，k173 PutForwards 顺序实证）
+          // 同类；R3069 写后不刷新已建后缀键时，同 turn 二次 IDL 写后 relList 等
+          // contains 读 stale 首值（rellist-feature-detection 四 tag「setting rel
+          // must work」第二写 `rel='prefetch'` 红根因——probe9 定谳：attr/实例层已
+          // 新、`String(relList)` 仍首值）。仅刷新已建键（!= null 门），无键属性零
+          // 影响（class 恒无后缀键不涉——classList 走专用臂不经此处）。
+          if (_classCache[key + ':' + _refAttr] != null) _classCache[key + ':' + _refAttr] = _refVal;
           // T84（R2 F1）：name/id 反射直写臂补登 named 候选集——本臂不经
           // setAttribute/removeAttribute 尾钩也不经 `_zwPAIdAdd`，pending 元素
           // 同 turn 授名（`form.name= 'x'` 等）后 `_zwNACollectMatches` 候选集
