@@ -836,6 +836,18 @@
           return;
         }
       }
+      // 刀mixed-1（wptfyi-network DC-2）：同步 XHR mixed-content 门——异步臂门在
+      // fetch 漏斗（part01 _zwFetchMainImpl），同步臂直调 __zw_fetch 绕过漏斗，
+      // 独立同规门（https/wss 页对 http/ws URL 拒）。sync send 网络错误约定：
+      // NetworkError 同步抛（同上 scheme dispatch 臂）。
+      //   https://fetch.spec.whatwg.org/#http-fetch
+      var _zwPageMcSync = String(_zwCurrentHref() || '');
+      if (_zwPageMcSync.indexOf('https://') === 0 || _zwPageMcSync.indexOf('wss://') === 0) {
+        var _zwReqMcSync = String(self._zwXhrUrl);
+        if (_zwReqMcSync.indexOf('http://') === 0 || _zwReqMcSync.indexOf('ws://') === 0) {
+          throw new (globalThis.DOMException || Error)('A network error occurred.', 'NetworkError');
+        }
+      }
       // xhr.spec send()：GET/HEAD → data 置 null（无体、无派生 CT——send-usp GET/HEAD
       // 「sends neither a body nor a Content-Type」面）；USP 体 + 作者 CT 带 charset →
       // charset 替换为 UTF-8（「replaces the charset parameter」面）。同步/异步两路共用
@@ -4885,7 +4897,10 @@
           try { if (globalThis._zwImgDeferredReq5277) delete globalThis._zwImgDeferredReq5277[_imKey]; } catch (_e5277dfc) {}
           try {
             if (_imXoAttr === '') _zwImgNoCorsChannelDepth++;
-            try { _imFetchP = fetch(_imSrc, _imRpInit); } finally { if (_imXoAttr === '') _zwImgNoCorsChannelDepth--; }
+            // 刀mixed-1：img 取回全形态入混合门豁免窗（crossorigin 形同样
+            // optionally-blockable——不拦不升级，升级面后续刀）。
+            _zwImgMixedGateDepth++;
+            try { _imFetchP = fetch(_imSrc, _imRpInit); } finally { _zwImgMixedGateDepth--; if (_imXoAttr === '') _zwImgNoCorsChannelDepth--; }
           } catch (_eImgChan) {
             _imInflightEnd();
             _imFail();

@@ -9184,6 +9184,12 @@
   // 对象不外泄 JS，无 opaque 暴露面）。FIXME(compat)：真实 opaque 过滤面
   //（JS 可见 response.type 'opaque'）未建，img 通道响应不走该过滤。
   var _zwImgNoCorsChannelDepth = 0;
+  // 刀mixed-1：img 元素混合门豁免计数（`__zwImgRunUpdate5277` 取回点**全形态**
+  // 置位——crossorigin 形 img 不入 no-cors 旗标但同为 optionally-blockable，
+  // 不入 mixed-content 阻断面；picture 包裹 img 走独立装载路径不经本门漏斗）。
+  // part03 取回点在 fetch() 调用窗内置位/清位，_zwFetchMainImpl 同步段快照
+  // 判定同上两旗标。
+  var _zwImgMixedGateDepth = 0;
   // k270：classic script 内部取回通道旗标（s153/s247 同型，part03 _zwArm96 取回点
   // 置位/清位，fetch() 同步段快照进闭包）。上游语义：spec fetch a classic script
   // request mode 'no-cors'（HTML #fetch-a-classic-script）——跨源无 ACAO 照常取回
@@ -10289,6 +10295,25 @@
           if (_schemeHit.reject) reject(new TypeError('Failed to fetch'));
           else resolve(_schemeHit.response);
           return;
+        }
+        // 刀mixed-1（wptfyi-network DC-2）：mixed-content 门——https/wss 安全上下文
+        // 对 http/ws 请求拒为 network error。车道：本漏斗 connect 面（fetch/async
+        // XHR/sendBeacon）＋classic-script 车道（part03 s110 臂经 fetch()）；img/
+        // stylesheet 车道不入本门（webview check_resource_url 与 part03 _ssMixed
+        // 既有门，img 属升级面；_zwImgMixedGateDepth 覆盖 crossorigin 形 img）。
+        // audio/video 媒体装载经本漏斗的形同为升级面后续刀接线（现行为零变化）。
+        // 重定向跳不复检：spec mixed-content 检查施于初始请求（https origin
+        // swap-scheme 降级跟随臂语料期望 allowed——真浏览器同形），仅拦初始 http/ws。
+        //   https://fetch.spec.whatwg.org/#http-fetch
+        if (!_zwImgChannel && !_zwSsChannel && _zwImgMixedGateDepth === 0) {
+          var _zwPageHrefMc = String(_zwCurrentHref() || '');
+          if (_zwPageHrefMc.indexOf('https://') === 0 || _zwPageHrefMc.indexOf('wss://') === 0) {
+            var _zwReqUrlMc = String(url);
+            if (_zwReqUrlMc.indexOf('http://') === 0 || _zwReqUrlMc.indexOf('ws://') === 0) {
+              reject(new TypeError('Failed to fetch'));
+              return;
+            }
+          }
         }
         // net-api-compat-v3 M3：main fetch 步骤 3 mode 分支（no-cors 臂）——redirect
         // mode 非 follow 且 current URL 跨源 → network error（入口即拒，先于任何网络
