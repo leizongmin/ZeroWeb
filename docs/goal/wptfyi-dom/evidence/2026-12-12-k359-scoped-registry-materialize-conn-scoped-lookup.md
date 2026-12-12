@@ -1,7 +1,7 @@
 # 刀k359 · 流式物化 scoped registry 关联＋连接派发 scoped 反查蓝图与判读（2026-12-12）
 
 - 刀面：domparsing `stream-html-custom-element.html` 29P/30F → 51P/8F（**+22P/−22F，newF=0**）；dom 全腿 3052P/368F/7T → 3061P/346F/7T，**changed=1/90 regression_rows=0**（另 zz-k356/zz-k357 残页 REMOVAL 记账＝判读后 sweep 出语料）。
-- 刀体：两文件 +71/−4（part03.js 三处＋part15-positional.js 三处），终 bin `1eba1f807001b5045289813b49f0df66`。
+- 刀体：两文件 +71/−4（part03.js 三处＋part15-positional.js 三处），终 bin `1eba1f807001b5045289813b49f0df66` @ 构建树＝k358 末树 `f0c735bfa`＋k359 刀面（amend 树 `496c3a73e`）；A/B 两腿同 bin 同窗。落库提交 `311d43f09`（rebase 并入对端 k300/xhre 五笔后推）。
 
 ## 1. 定谳（探针四轮，`evidence/k359-probes/` 存档）
 
