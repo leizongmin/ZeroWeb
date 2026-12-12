@@ -1475,24 +1475,33 @@
       // 同语义。
       // https://wicg.github.io/sanitizer-api/
       var sanMockTreeS = function (mk) {
-        if (!mk || !mk.childNodes || !mk.childNodes.length) return;
-        for (var sm = 0; sm < mk.childNodes.length; sm++) {
-          var ch = mk.childNodes[sm];
-          if (!ch) continue;
-          var chTagS = '';
-          try { chTagS = String(ch.tagName || ch.localName || '').toUpperCase(); } catch (_eSmT) { chTagS = ''; }
-          var vdS2 = 'keep';
-          try { vdS2 = sanVerdictS(ch, sanOptsS, st.safe); } catch (_eSmV) { vdS2 = 'keep'; }
-          if (vdS2 === 'remove') { mk.childNodes.splice(sm, 1); sm--; continue; }
-          if (vdS2 === 'unwrap') {
-            var hoistS = (chTagS === 'TEMPLATE') ? [] : (ch.childNodes || []);
-            var argsS = [sm, 1].concat(hoistS);
-            Array.prototype.splice.apply(mk.childNodes, argsS);
-            sm += hoistS.length - 1;
-            for (var hrS = 0; hrS < hoistS.length; hrS++) sanMockTreeS(hoistS[hrS]);
-            continue;
+        if (!mk) return;
+        // k365（wptfyi-dom）：contents 槽与 light childNodes 双列走（template
+        // stash mock 子级经 k365 槽分流后驻槽列，直推列恒空——单列走漏槽列
+        // 消毒面＝keep 臂属性滤失效）。splice/递归按列引用操作，语义不变。
+        var _k365Lists = [mk.childNodes];
+        try { if (Array.isArray(mk._zwTplContentKids)) _k365Lists.push(mk._zwTplContentKids); } catch (_eK365Ls) {}
+        for (var _k365Li = 0; _k365Li < _k365Lists.length; _k365Li++) {
+          var mkL = _k365Lists[_k365Li];
+          if (!mkL || !mkL.length) continue;
+          for (var sm = 0; sm < mkL.length; sm++) {
+            var ch = mkL[sm];
+            if (!ch) continue;
+            var chTagS = '';
+            try { chTagS = String(ch.tagName || ch.localName || '').toUpperCase(); } catch (_eSmT) { chTagS = ''; }
+            var vdS2 = 'keep';
+            try { vdS2 = sanVerdictS(ch, sanOptsS, st.safe); } catch (_eSmV) { vdS2 = 'keep'; }
+            if (vdS2 === 'remove') { mkL.splice(sm, 1); sm--; continue; }
+            if (vdS2 === 'unwrap') {
+              var hoistS = (chTagS === 'TEMPLATE') ? [] : (ch.childNodes || []);
+              var argsS = [sm, 1].concat(hoistS);
+              Array.prototype.splice.apply(mkL, argsS);
+              sm += hoistS.length - 1;
+              for (var hrS = 0; hrS < hoistS.length; hrS++) sanMockTreeS(hoistS[hrS]);
+              continue;
+            }
+            sanMockTreeS(ch);
           }
-          sanMockTreeS(ch);
         }
       };
       // stash 整装物化（pop 点＝闭标签处理点＝spec 执行点）：完整 mock
@@ -1783,9 +1792,24 @@
           // 开元素期子级入 stash mock（整装面——part03 深树构建同款直推；子
           // 记录 rf＝根 stash fid，供 ap op 后续增量段寻址＋pop 边界子树
           // defer 探测；根记录 fids 集合同步登记）。
-          var rootFidS = (stashS.root === true) ? pEffS : stashS.rf;
+          // k365（wptfyi-dom）：HTML ns template stash mock 子级入 contents 槽
+          //（`_zwTplContentKids`——buildFlatOp 起始条目经 _zwMBuildDeepTreeNode
+          // 分流臂建槽，streaming 子 op 补推须同槽；直推 childNodes＝raw 物化
+          // 消费 light 子级，template.content 空视图＋unwrap light 展开提升＝
+          // sanitizer×template 36F 根因①）。foreign ns template＝普通元素同批面
+          //（childNodes 直推，分流臂同门）。无槽态（旧形 mock）回落 childNodes。
+          // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+          var _k365Sink = stashS.mock.childNodes;
           try {
-            stashS.mock.childNodes.push(mockS);
+            if (Array.isArray(stashS.mock._zwTplContentKids)
+                && String(stashS.mock.tagName || '').toUpperCase() === 'TEMPLATE'
+                && String(stashS.mock.namespaceURI || 'http://www.w3.org/1999/xhtml')
+                  === 'http://www.w3.org/1999/xhtml') {
+              _k365Sink = stashS.mock._zwTplContentKids;
+            }
+          } catch (_eK365Sink) {}
+          try {
+            _k365Sink.push(mockS);
             if (fidS != null) st.pendStash[fidS] = { mock: mockS, root: false, rf: rootFidS };
             if (fidS != null && rootFidS != null && st.pendStash[rootFidS] && st.pendStash[rootFidS].fids) {
               st.pendStash[rootFidS].fids[fidS] = true;
@@ -1805,6 +1829,23 @@
             return true;
           }
           if (vdS === 'unwrap' && fidS != null) {
+            // k365（wptfyi-dom）：template 目标 unwrap＝contents 子弃非并位
+            //（spec the-template-element——template light 树恒无子，
+            // replaceWithChildren 取 light 子级展开＝空集弃 contents；redirect
+            // 并位臂把后至 contents 子提升到 unwrap 位父＝「escaping template」
+            // ＋table 弃双族 24F 根因②）。批臂 sanMockTreeS TEMPLATE hoist 空
+            // 集同语义；drop 登记＝子级经 parent-miss dropFids 链静默弃。
+            // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+            var _k365TplUw = false;
+            try {
+              _k365TplUw = String(mockS.tagName || '').toUpperCase() === 'TEMPLATE'
+                && String(mockS.namespaceURI || 'http://www.w3.org/1999/xhtml')
+                  === 'http://www.w3.org/1999/xhtml';
+            } catch (_eK365Uw) { _k365TplUw = false; }
+            if (_k365TplUw) {
+              dropFidsS[fidS] = true;
+              return true;
+            }
             st.redirectMap[fidS] = { p: pEffS, f: (fEffS != null) ? fEffS : fS };
             return true;
           }
