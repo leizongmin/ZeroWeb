@@ -12,10 +12,8 @@
 //! 复刻探针给 a1=50/b1=20，runner 单容器页与 48 容器全页 got 同值——单
 //! 测与 runner 零分叉。早前「文档语境依赖布局（隔离 0/30 vs 全页 5/35）」
 //! 挂账系探针形态错写（wrap≠wrap-reverse）叠加容器序号错位产生的幻象，
-//! 已撤销。故本钉测只锚「跨行不再并组」这一门行为：旧门 a1=b1=5（单组
-//! 摆首行位），修后各行独立落位；V1 页为 wrap 形，runner 同构 wrap 真页
-//! （子测 35 系）got 亦 0/30——wrap 正向页基线组 B−bx 位移缺失（chrome
-//! 期望 5/35、got 0/30）为真实遗留缺口，挂账独立刀。
+//! 已撤销。V1 页为 wrap 正向形：gen15 已补每行基线组 B−bx 位移（chrome
+//! 期望 5/35；gen14 时代 got 0/30 = taffy 直映位），V1 断言锚 gen15 组位。
 //! - nowrap 单行 / wrap 但总和装得下（de-facto 单行）：G5 照常参与，基线
 //!   组 B = max(ml+bx) = 10 → 全组 x = 5（门改不得误杀单行容器）。
 //!
@@ -48,11 +46,11 @@ fn assert_close(label: &str, got: f32, want: f32) {
     assert!((got - want).abs() < 0.5, "{label}: want {want} got {got}");
 }
 
-/// 页 `.flexbox 34` 缩小版（vertical-lr row wrap，height 30 → 每行 3 项 ×
-/// 10px 主轴幅，行 cross 幅 = 30）：隔离态引擎树各行基线子独立落位——
-/// 行 A 贴本行 cross-start（x=0）、行 B 贴行 B cross-start（x=30）。旧门
-/// （事后盒位判恒单行）会把两行基线子并成单组全摆 x=5——本断言即门回归
-/// 判别器。
+/// 页 `.flexbox 34` 缩小版（vertical-lr row **wrap 正向**，height 30 → 每行
+/// 3 项 × 10px 主轴幅，行 cross 幅 = 30）：gen15 每行基线组位移——行 A 组
+/// x = 0 + (B−bx) = 5、行 B 组 x = 30 + (B−bx) = 35（B = max(ml+bx) = 10）。
+/// 旧门（事后盒位判恒单行）把两行并成单组全摆 x=5；gen14 门（整臂跳过）
+/// 落 taffy 直映位 0/30——两态均非 chrome 组位，本断言即两门回归判别器。
 #[test]
 fn r6922g14_vlr_wrap_multiline_baseline_per_line() {
     let html = r#"<html><body>
@@ -67,8 +65,8 @@ fn r6922g14_vlr_wrap_multiline_baseline_per_line() {
 </body></html>"#;
     let a1 = box_of(html, "a1");
     let b1 = box_of(html, "b1");
-    assert_close("wrap line-A baseline x (own line start)", a1.x, 0.0);
-    assert_close("wrap line-B baseline x (own line start)", b1.x, 30.0);
+    assert_close("wrap line-A baseline x (row start + B-bx)", a1.x, 5.0);
+    assert_close("wrap line-B baseline x (row start 30 + B-bx)", b1.x, 35.0);
 }
 
 /// nowrap 同构（单行）：G5 照常参与，跨项基线组 B = max(ml+bx) = 10 →

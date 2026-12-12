@@ -3399,7 +3399,16 @@ impl LayoutEngine {
                     /// 项内是否含真实文本（可折叠空白不算）——KV3 合成组翻边判定。
                     has_text: bool,
                 }
-                if !g5_multi_line {
+                // R6922G15：wrap 正向多行容器进每行基线组臂（下方 multi 分支）；
+                // wrap-reverse 多行维持整臂跳过——taffy 逐行反向堆叠位与 chrome
+                // 贴行 start 位重合（multiline-align-self 34/36/42/44 gen14 实证
+                // 50/20 全过），无组位移需求。
+                let g5_wrap_forward = !g5_multi_line
+                    || matches!(
+                        taffy.style(taffy_id).map(|s| s.flex_wrap),
+                        Ok(taffy::style::FlexWrap::Wrap)
+                    );
+                if g5_wrap_forward {
                     let mut g5_parts: Vec<G5BaselinePart> = Vec::new();
                     for (idx, child) in children_boxes.iter().enumerate() {
                         if child.is_absolute || child.is_fixed || !matches!(child.float, FloatValue::None) {
@@ -3559,33 +3568,104 @@ impl LayoutEngine {
                             p.faces_right = false;
                         }
                     }
-                    for g5_faces_right in [false, true] {
-                        let g5_group: Vec<_> = g5_parts.iter().filter(|p| p.faces_right == g5_faces_right).collect();
-                        if g5_group.is_empty() {
-                            continue;
+                    if g5_multi_line {
+                        // R6922G15（css-flexbox-1 §8.3 行内基线共享组）：wrap 正向
+                        // 多行——每行独立基线组。行划分 = 流序累计主轴外尺寸（gen14
+                        // 判据同口径 +0.5 容差，主轴 margin 计入）；行 cross-start =
+                        // 前行累计 cross 外幅（ml+w+mr 逐项 max，vlr/vrl 行沿物理 x
+                        // 堆叠；align-content 非 start 的行框重排挂账）。组公式与单
+                        // 行臂同款左冲式：B_row = max(ml+bx)、x = row_start +
+                        // B_row − bx。chrome 拟合（multiline-align-self 33/35/41/43
+                        // 期望 5/35：行 A start 0、行 B start 30，B=10 → a1=0+10−5、
+                        // b1=30+10−5）。含文本右冲组维持 taffy 位挂账（多行右冲模
+                        // 型无拟合数据）；wrap-reverse 不进本臂（上方门）。
+                        let mut g15_rows: Vec<(f32, Vec<usize>)> = Vec::new();
+                        let mut g15_row_start = 0.0f32;
+                        let mut g15_row_main = 0.0f32;
+                        let mut g15_row_cross = 0.0f32;
+                        let mut g15_row: Vec<usize> = Vec::new();
+                        // 行界按整流累计（非基线项同样占主轴幅）——只按基线参与项
+                        // 划分会把跨行基线项误并进前行（V1 首跑实证：行 A 划成
+                        // [a1,a2,b1]，b1 落 5 非 35）。
+                        for (g15_ci, g15_c) in children_boxes.iter().enumerate() {
+                            if g15_c.is_absolute || g15_c.is_fixed || !matches!(g15_c.float, FloatValue::None) {
+                                continue;
+                            }
+                            let g15_cs = g15_c.node_id.and_then(|nid| styles.get(&nid));
+                            let g15_margins = |top: bool| -> f32 {
+                                g15_cs
+                                    .map(|cs| {
+                                        let (a, b) = if top {
+                                            (&cs.margin_top, &cs.margin_bottom)
+                                        } else {
+                                            (&cs.margin_left, &cs.margin_right)
+                                        };
+                                        crate::inline_finalization::resolve_definite_real_length(a, cs).unwrap_or(0.0)
+                                            + crate::inline_finalization::resolve_definite_real_length(b, cs)
+                                                .unwrap_or(0.0)
+                                    })
+                                    .unwrap_or(0.0)
+                            };
+                            let g15_main = g15_c.height + g15_margins(true);
+                            if g15_row_main > 0.0 && g15_row_main + g15_main > g5_content_main + 0.5 {
+                                g15_rows.push((g15_row_start, std::mem::take(&mut g15_row)));
+                                g15_row_start += g15_row_cross;
+                                g15_row_main = 0.0;
+                                g15_row_cross = 0.0;
+                            }
+                            g15_row_main += g15_main;
+                            g15_row_cross = g15_row_cross.max(g15_c.width + g15_margins(false));
+                            if let Some(g15_pi) = g5_parts.iter().position(|p| p.idx == g15_ci) {
+                                g15_row.push(g15_pi);
+                            }
                         }
-                        // ZW R6922G11（css-align-3 §9.5 基线共享组）：右冲单参与
-                        // 者组无对齐约束——右冲 B = content_w − max(mr+w−bx) 会把
-                        // 唯一参与者推到容器右缘（flex-align-baseline-overflow-003
-                        // target4 A x=280 → offset 290/want 10 实证），跳过冲齐保
-                        // 自然流位。左冲单例 B = max(ml+bx) = 自身距离，落位恒自
-                        // 身 margin+基线 ≡ taffy 基线 offset 0 的 start 锚语义
-                        //（css-flexbox-1 §8.5），保留（flex-align-baseline-overflow-
-                        // 002 target6 A 恃此锚 290→10 翻绿实证）。
-                        if g5_group.len() == 1 && g5_faces_right {
-                            continue;
+                        if !g15_row.is_empty() {
+                            g15_rows.push((g15_row_start, g15_row));
                         }
-                        let g5_baseline = if g5_faces_right {
-                            content_w
-                                - g5_group
-                                    .iter()
-                                    .map(|p| p.mr + p.width - p.baseline_x)
-                                    .fold(f32::MIN, f32::max)
-                        } else {
-                            g5_group.iter().map(|p| p.ml + p.baseline_x).fold(f32::MIN, f32::max)
-                        };
-                        for p in &g5_group {
-                            children_boxes[p.idx].x = g5_baseline - p.baseline_x;
+                        for (g15_row_start, g15_idxs) in &g15_rows {
+                            let g15_left: Vec<&G5BaselinePart> = g15_idxs
+                                .iter()
+                                .map(|&pi| &g5_parts[pi])
+                                .filter(|p| !p.faces_right)
+                                .collect();
+                            if g15_left.is_empty() {
+                                continue;
+                            }
+                            let g15_b = g15_left.iter().map(|p| p.ml + p.baseline_x).fold(f32::MIN, f32::max);
+                            for p in &g15_left {
+                                children_boxes[p.idx].x = g15_row_start + g15_b - p.baseline_x;
+                            }
+                        }
+                    } else {
+                        for g5_faces_right in [false, true] {
+                            let g5_group: Vec<_> =
+                                g5_parts.iter().filter(|p| p.faces_right == g5_faces_right).collect();
+                            if g5_group.is_empty() {
+                                continue;
+                            }
+                            // ZW R6922G11（css-align-3 §9.5 基线共享组）：右冲单参与
+                            // 者组无对齐约束——右冲 B = content_w − max(mr+w−bx) 会把
+                            // 唯一参与者推到容器右缘（flex-align-baseline-overflow-003
+                            // target4 A x=280 → offset 290/want 10 实证），跳过冲齐保
+                            // 自然流位。左冲单例 B = max(ml+bx) = 自身距离，落位恒自
+                            // 身 margin+基线 ≡ taffy 基线 offset 0 的 start 锚语义
+                            //（css-flexbox-1 §8.5），保留（flex-align-baseline-overflow-
+                            // 002 target6 A 恃此锚 290→10 翻绿实证）。
+                            if g5_group.len() == 1 && g5_faces_right {
+                                continue;
+                            }
+                            let g5_baseline = if g5_faces_right {
+                                content_w
+                                    - g5_group
+                                        .iter()
+                                        .map(|p| p.mr + p.width - p.baseline_x)
+                                        .fold(f32::MIN, f32::max)
+                            } else {
+                                g5_group.iter().map(|p| p.ml + p.baseline_x).fold(f32::MIN, f32::max)
+                            };
+                            for p in &g5_group {
+                                children_boxes[p.idx].x = g5_baseline - p.baseline_x;
+                            }
                         }
                     }
                 }

@@ -1152,3 +1152,6 @@ mod r6922g13_vrl_mirror_chain_pin;
 /// R6922G14 竖排多行 flex 基线组单行门钉测（多行跳过 G5／单行 nowrap 与
 /// de-facto 单行照常参与）。
 mod r6922g14_multiline_baseline_gate_pin;
+/// R6922G15 竖排多行 wrap-reverse 跳过臂钉测（gen15 multi 分支 wrap-only
+/// 门守护：taffy 反向堆叠位 = chrome 位不被捕获）。
+mod r6922g15_wrap_reverse_multiline_skip_pin;
