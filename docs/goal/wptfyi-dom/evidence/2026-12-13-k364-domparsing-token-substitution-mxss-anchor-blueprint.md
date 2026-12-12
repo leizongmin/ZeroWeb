@@ -102,3 +102,22 @@ make 并发＝磁盘守卫连坐＋solo 判读墙钟毒化双险）。判读数�
 （k362r4-work/domparse-NEW3.log＝k362 收账期全腿，3070P/337F/7T 与 master.md 现账一致；
 mxss/pending-text/sanitizer 三页 F 集 k359→k362 恒等）。源码行号以 2a05707ee 工作树为准，
 k363 落库后行号可能平移，改动点按函数名定位。
+
+## 8. 判据 v3 收敛与落点复验（04:10 预飞轮追加）
+
+- **cherry-pick 落点复验**：`d17ebcee2` → origin tip `6dcff6a43` 干净（+45/−4 仅
+  `testharness.rs`）；origin 新增三提交（`1138afb28` xhr py-routes、`15fa8ff59`/`6dcff6a43`
+  layout-engine+docs）与刀面零重叠。
+- **BASE 重锚升级**：v2 的 dp/tt BASE（`dp-NEW2.log`/`tt-NEW2.log`，bin `8395634c`＝03:21
+  WIP 字节）采于 k363 迭代中途；其后再迭代 11+ 轮 solo probe（`probe3-r11`、`solo-page1-r8`），
+  落库字节必漂移。BASE 链升级为 7 腿（dp/tt 重锚＋5 保险腿），落库 HEAD 上先建 bin 再跑；
+  两链日志头部加 `bin_md5=` 运行时字节绑定。
+- **token 案页普查收敛**（语料 grep，枚举稳定）：dp 1（mxss）；tt 可跑案页 3
+  （navigate-006＋Window-sink-mismatch＋Window-create-policy；DedicatedWorker 对页
+  tt 腿 0 访问＝枚举不变量锚）；imp 6；cors 2；**san/sri/quirk 均 0 案页＝纯不变量腿**，
+  changed-set 必须为空（替换过射即 INVALID 的强绊线）。
+- **tt 参考态**（03:21 字节）：navigate-005 T（无 token，恒等必需）＋navigate-006 T＋
+  Window 两页 5P。
+- **发射序锁定**：k363 落库 X → pull --rebase（dedupe 984f26b73）→ X 上建 bin →
+  `base-k364-base.sh`（7 BASE 腿）→ cherry-pick `d17ebcee2` → 显式重建 bin →
+  `battery-k364-new.sh`（7 NEW 腿）→ 按 v3 changed-set 判据判读。
