@@ -1,3 +1,11 @@
+**2026-12-13 04:0x · R6922 gen15 闭合＝wrap 正向多行基线组每行位移刀 commit **15fa8ff59**（4 文件 +188−37＝engine.rs wrap-only 门收窄＋每行基线组臂＋r6922g14 V1 断言更新 5/35＋新钉测 r6922g15 wrap-reverse 跳过守护）＝3845 电池 b42（bin 32dfb910）键级四基线 recon **双硬门 PASS：P2F[G14]=0 ∧ P2F[b27]=0**＝F2P[G14]=+4 恰为 multiline-align-self `.flexbox` 33/35/41/43＝零误伤零 missing**
+
+- **刀形**：gen14 多行整臂跳过收窄为 wrap-reverse 专属（taffy 逐行反向堆叠位与 chrome 贴翻转侧 start 位重合，真页实测 50/20——r6922g15 钉测守误伤判别）；wrap 正向进每行基线组臂，组 x = 行 cross-start + B−bx（G14CTX 轮重定性的真实缺口兑现：chrome 期望 5/35）。
+- **证据全账** .acceptance/wptfyi-css/k341/：r6922g15-solo.log（bin md5 双录 32dfb9109526ae9fcefc0a36b1b68610；solo 定谳 4 键 F→P 零其他位移）＋r6922g15b42-battery.log（首轮 DONE n=3845 03:50:54）＋r6922g15b42-batrecon.py/.out（pages=3845 changed_run=1066 missing=0；TOTAL [G14]+4/−0 [b27]+114/−0 [gen4]+90/−0 [G12]+531/−0，四基线 P2F 全零；[G12] 含 position-absolute-013 已知 +432 空壳 phantom 侧账拦截，b39 轮同源非新回归）。
+- **孪生双发披露**：relay 孪生化身（--resume 同 sid）排队 flock 后 sweep2 全量重跑追加中（同 bin 页级确定性恒等；recon `_seen` 去重取首轮行、已存 .out 不受覆写影响；不杀等排干）；NOTES-TWIN-1816 03:5x 收账＋提交窗宣告条目在案。
+- **门禁**：fmt --all --check 零 diff＋git diff --check 干净（本化身复验）；r6922g1x 定向钉测 11 绿（test-guard compile-first 本化身复验）；clippy/enginelib 红集恒等沿用 03:4x 车道条目已录证据（树态零变化复用）；lei-pre-commit-guard PASS（子 Agent 隔离扫描 4 文件 188 行零发现零提醒）；rebase 1138afb28（xhr shim/routes＋docs，与 layout-engine/taffy-local 零交叠）后 push 1138afb28..15fa8ff59，leaf.rs knife A md5 e809a9df 恒等留树维持。
+- **下一步**：DC-2 新目录普查（Grid/Sizing/Anchor 高权重缺口）或 R6922 挂账刀（链上 margin 非 0 前进量 FIXME vlr/vrl 同账、多行盒容器 last 链取尾流内子近似）；副刀挂账池不变（LayoutBox 膨胀/layout_box_size_pin 1408>1360、r5507）。
+
 **2026-12-13 04:1x · R6922 G14CTX 勘形轮＝「文档语境依赖布局」挂账**撤销**（幻象解剖）＝真实遗留缺口重定性：wrap 正向页竖排基线组 B−bx 位移缺失（子测 35 系 chrome 期望 5/35、got 0/30）**
 
 - **幻象解剖（三层错误叠加）**：真页 multiline-align-self 子测 34 实为 vertical-lr row **wrap-reverse**（gen13 时代勘形误记 wrap）＋上轮隔离探针复刻把 flex-wrap 写成 wrap＋gen13 Fail 消息「expected 35」实为 Fail 36（rtl 页）——容器序号错位。三方数字（wrap 探针 got 0/30、gen13 G5 错摆 got 5、wrap-reverse chrome 50/20）被错误对齐成「隔离 0/30 vs 全页 5/35 语境翻面」假象。
