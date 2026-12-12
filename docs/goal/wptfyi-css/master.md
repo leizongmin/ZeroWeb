@@ -1,3 +1,10 @@
+**2026-12-13 00:5x · R6922 knife A 证据轮裁决＝leaf.rs 留树维持仲裁（零位移不入提交）＝b34（gen12 face 55fe1987＋leaf.rs knife A，bin e64b5b83d20ef1f6449479c041ef7acb）3845 电池 recon：vs gen12 face 基线（G12KV4）排除残缺页后键级 **0/0**＋vs b27（G11NEW）**+15/−0** 键集与 gen12 face vs b27 恒同（overflow-003+5/line-clamp-003+6/multicol-003+3/grid-003+1，全为 gen12 已收账收益）＝knife A 零增益零回归，gen12 收账全部有效**
+
+- **phantom gain 拦截（本轮勘形核心）**：首轮 recon F2P[HEAD]=+432 伪增益＝position-absolute-013（432 subtest `.flexbox N`）b32 代跑时超时空壳（227 bytes `Timeout … testharness completed without reporting`；KA/G11 均 30564 bytes 满输出）——+432 全落该页且残缺侧 Fail 行同缺 → `P2F=op∩nf` 假干净（检测盲区）；排除后真值 0/0。纪律：残缺页（Timeout/RC 异常/bytes 异常）不参与键级差分，对账须双侧 bytes+键数。
+- **裁决**：knife A（leaf.rs 零内容叶显式基线）留树维持不入提交；solo 6 页 RC=1 根因＝table-001/002/003 页路径不存在＋baseline-rules 两页 suite 误用（应 testharness-css-align），电池权威（NOTES-TWIN-1816 00:40x 条目已披露）。
+- **gen13 蓝图已备**：−40 副账定形＝vrl（vertical-rl）嵌套容器形——G5 臂分支② `matches!(VerticalLr)` 只覆盖 vlr，vrl 无行内内容项走分支③ continue 滞留 taffy start 位致组失步；flex-002 最富证据集；风险锚 overflow-002 key11；配方见 NOTES-TWIN-1816 00:40x。
+- **下一步**：gen13 vrl 链刀——探针 bin→flex-002/overflow-002/grid-002 solo 定谳 vrl 链几何与组冲边→刀→3845 电池双硬门（P2F[b27]=0 含 key11、P2F[HEAD]=0）。
+
 **2026-12-13 00:4x · R6922 gen12 竖排基线嵌套链合成刀 commit **55fe1987**（4 文件 +263−2＝engine.rs 链臂三刀＋inline_content::has_any_text＋钉测 r6922g12_nested_baseline_chain_pin 3 形态）＝3845 电池三基线 recon **F2P[b27]=+15／P2F=0、F2P[HEAD]=+179／P2F=0 双硬门 PASS**（gen4 副账 +31/−40 全为 gen11 提交旧账非本次新增）＝overflow-003 12/12 治愈（+5）＋line-clamp-003 +6＋multicol-003 +3＋grid-003 +1＝flex-002 含文本组恢复（面朝式维持）＋overflow-002 key11 保住（vrl 全路径维持 b27）**
 
 全账 .acceptance/wptfyi-css/k341/：r6922g12kv3-solo.log（b31 kv3=794d3feb，faces 回退+vlr 无文本链臂+钳位 [0,w]，F2P[b27]=+5/P2F=0 但 overflow-003 12/12 未兑现）＋r6922g12kv4-solo.log（b32 kv4=a7a2dc1f，44 页 solo F2P[b27]=+15/P2F=0）＋r6922g12kv4-battery.log（G12KV4 LEG n=3845，BIN md5 a7a2dc1f 与 solo 对质一致，BATTERY-DONE 00:21:23，同 session 化身代跑闭环）＋r6922g12kv4-batrecon.py/.out（pages=3845 changed_run=1066 missing=0）＋r6922g12kv4-final.log（b33 剥探针终态 aaa8b497，PROBE-STRINGS=0 门过，44 页复验与 b32 逐键恒等）。
