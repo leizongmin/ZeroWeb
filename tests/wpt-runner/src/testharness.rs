@@ -5258,6 +5258,18 @@ pub const NET_API_CORPUS_SUBDIRS: &[&str] = &[
     // evidence/2026-12-12-knife-nosniff-corp.md。
     "fetch/nosniff",
     "fetch/cross-origin-resource-policy",
+    // wptfyi-network DC-2 fetch/api 余量分片二刀（刀range-shard）：Range 请求面——
+    // blob URL fetch Range 切片（shim `_zwExtractBlobRange` 既有，FileAPI/fetch
+    // scheme-fetch blob 臂）＋ data: 面（Range 忽略）＋ Headers guard privileged
+    // no-CORS 面（part02 `_ZW_PRIVILEGED_NO_CORS` 既有）＋ CORS-safelisted Range
+    // 值面（preflight 判定——safe range 免预检、start>end/suffix/畸形触发）＋
+    // Accept-Encoding: identity 附加（HTTP-network-or-cache fetch——Range 在场）。
+    // 端点族 resources/{long-wav,video-with-range,video-with-aged-proxy-cache,
+    // partial-script,partial-text,stash-take}.py 由 py 路由注册表承接
+    //（range_endpoints.rs，上游 pin `315976933` 1:1）。SW 页族（sw*.https.window
+    // .js——navigator.serviceWorker 源筛）通用排除，媒体消费面（audio progress/
+    // video play）引擎缺席为诚实红。
+    "fetch/range",
     "fetch/data-urls",
     "fetch/content-type",
     "fetch/content-length",
@@ -10100,6 +10112,12 @@ fn wpt_data_fetch_handler_with_stash(
     // per-case 构建，案内键自清、跨案零泄漏，同 beacon_stash 先例；端点臂语义
     // 注记见 testharness_py_routes::metadata_net）。
     let metadata_stash: crate::testharness_py_routes::MetadataStash = std::sync::Arc::default();
+    // wptfyi-network DC-2 刀range-shard：fetch/range/resources/ 端点族的案级
+    // stash（uuid 键 → 值；long-wav.py 记录 / stash-take.py 取走共享——上游
+    // wptserve server.stash `/fetch/range/` path 域语义 1:1。键为 uuid 案内唯一，
+    // handler per-case 构建、案内键自清、跨案零泄漏，同 metadata_stash 先例；
+    // 端点臂语义注记见 testharness_py_routes::range_endpoints）。
+    let range_stash: crate::testharness_py_routes::RangeStash = std::sync::Arc::default();
     // http-cache goal M1-b：案级 HTTP 缓存（DC-3 单实现——直接复用 zero-net
     // HttpCache，与浏览器通道同一缓存语义层；包裹器见 wpt_cache_py_wrapped_handler）。
     let case_cache = std::sync::Arc::new(std::sync::Mutex::new(zero_net::HttpCache::new()));
@@ -10129,6 +10147,7 @@ fn wpt_data_fetch_handler_with_stash(
         http_cache_py_stash,
         secfeat_stash,
         metadata_stash,
+        range_stash,
         case_cache: std::sync::Arc::clone(&case_cache),
     });
     let base: zero_engine::fetch_bridge::FetchHandler =

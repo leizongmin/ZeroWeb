@@ -34,6 +34,7 @@ mod fetch_security;
 mod http_cache;
 mod metadata_net;
 mod misc;
+mod range_endpoints;
 mod security_features;
 mod site;
 mod xhr;
@@ -45,6 +46,7 @@ use fetch_security::*;
 use http_cache::*;
 use metadata_net::*;
 use misc::*;
+use range_endpoints::*;
 use security_features::*;
 use site::*;
 use xhr::*;
@@ -62,6 +64,9 @@ pub(crate) use security_features::{
 // wptfyi-network DC-2 刀fetch-metadata：metadata 端点族 stash 类型回供构建点
 //（testharness.rs PyEndpointCtx 构建处 + security_features.rs test 包装）。
 pub(crate) use metadata_net::MetadataStash;
+// 刀range-shard（wptfyi-network DC-2 fetch/api 余量分片二刀）：range 端点族
+// stash 类型回供构建点（testharness.rs PyEndpointCtx 构建处）。
+pub(crate) use range_endpoints::RangeStash;
 
 /// fetch handler 案级上下文——原闭包捕获的 12 项 per-case 状态收敛；各表
 /// 语义注释随原声明保留在 testharness.rs 构建点（handler per-case 构建、
@@ -104,6 +109,11 @@ pub(crate) struct PyEndpointCtx {
     // 1:1。per-case 构建、案内键自清、跨案零泄漏，语义注记见
     // testharness_py_routes::metadata_net）。
     pub(crate) metadata_stash: MetadataStash,
+    // 刀range-shard：fetch/range/resources/ 端点族（long-wav.py / stash-take.py
+    // 两臂共享）案级 stash（uuid 键 → 值；take/put = remove/insert——上游
+    // wptserve server.stash `/fetch/range/` path 域语义 1:1。per-case 构建、
+    // 案内键自清、跨案零泄漏，语义注记见 testharness_py_routes::range_endpoints）。
+    pub(crate) range_stash: RangeStash,
     #[allow(dead_code)]
     // 与外层 wpt_cache_py_wrapped_handler 共享同一 Arc（包裹器承载缓存语义；dispatch 内 cache.py 臂直调 fixture）——切片对齐保留
     pub(crate) case_cache: Arc<Mutex<zero_net::HttpCache>>,
@@ -779,6 +789,48 @@ fn py_routes() -> &'static [PyRoute] {
         PyRoute {
             matches: PyRouteMatch::Exact("xhr/resources/infinite-redirects.py"),
             handle: route_xhr_ep_infinite_redirects,
+        },
+        // 刀range-shard（wptfyi-network DC-2 fetch/api 余量分片二刀）——fetch/
+        // range/resources/ 端点族五臂（上游
+        // https://github.com/web-platform-tests/wpt/blob/3159769/fetch/range/
+        // resources/<name>.py 1:1，语义注记见 range_endpoints.rs；partial-text
+        // .py 仅 SW 页消费——源筛排除，记账不移植）。置于非 GET 兜底门之前——
+        // long-wav OPTIONS 404 "Preflight not accepted" 预检拒绝判据流需非 GET
+        // 可达；其余端点上游无方法门。
+        PyRoute {
+            matches: PyRouteMatch::DirSuffix {
+                dir: "fetch/range/",
+                suffix: "/long-wav.py",
+            },
+            handle: route_range_long_wav,
+        },
+        PyRoute {
+            matches: PyRouteMatch::DirSuffix {
+                dir: "fetch/range/",
+                suffix: "/stash-take.py",
+            },
+            handle: route_range_stash_take,
+        },
+        PyRoute {
+            matches: PyRouteMatch::DirSuffix {
+                dir: "fetch/range/",
+                suffix: "/partial-script.py",
+            },
+            handle: route_range_partial_script,
+        },
+        PyRoute {
+            matches: PyRouteMatch::DirSuffix {
+                dir: "fetch/range/",
+                suffix: "/video-with-range.py",
+            },
+            handle: route_range_video_with_range,
+        },
+        PyRoute {
+            matches: PyRouteMatch::DirSuffix {
+                dir: "fetch/range/",
+                suffix: "/video-with-aged-proxy-cache.py",
+            },
+            handle: route_range_video_aged_proxy,
         },
         PyRoute {
             matches: PyRouteMatch::Custom(pred_method_gate_non_get),

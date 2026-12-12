@@ -9503,6 +9503,46 @@
   // 现行 spec；旧「2024 移出安全名单恒入列」注记过时，fr/bzh/eu 合法值误预检）；
   // origin/content-length/access-control-*/referer/last-event-id/user-agent 恒跳过。
   // preflight 触发与 ACRH/ACAH 覆盖检查共用本名单（单一事实源）。
+  // 刀range-shard（wptfyi-network DC-2 fetch/api 余量分片二刀）：range 值面
+  // safelist spec 化——旧 `bytes=\d+-\d*` 档缺两破格面：值长 >128（spec 首查，
+  // 129 字节超长腿误免预检）与数值 start>end（'bytes=10-9' 误免预检）。parse
+  // 按「parse a single range header value(allowWhitespace=false)」1:1：'bytes'
+  // 前缀（大小写敏感）、第 6 码位 '='、ASCII digit 串起、'-'、digit 串终、
+  // 位置须尽、start/end 全空 failure、数值 start>end failure（十进制串比较——
+  // 61 位数字超出 Number 安全整数域）；suffix（start 空）不入 safelist（spec
+  // 注释——浏览器历史上不发 suffix range）。
+  // https://fetch.spec.whatwg.org/#cors-safelisted-request-header
+  // https://fetch.spec.whatwg.org/#parse-a-single-range-header-value
+  function _zwIsSafelistedRangeHeader(val) {
+    if (val.length > 128) return false;
+    if (val.indexOf('bytes') !== 0) return false;
+    var pos = 5; // 「第 6 码位」——'bytes' 之后
+    if (val.charAt(pos) !== '=') return false;
+    pos += 1;
+    var startDigits = '';
+    var endDigits = '';
+    while (pos < val.length && val.charCodeAt(pos) >= 0x30 && val.charCodeAt(pos) <= 0x39) {
+      startDigits += val.charAt(pos);
+      pos += 1;
+    }
+    if (val.charAt(pos) !== '-') return false;
+    pos += 1;
+    while (pos < val.length && val.charCodeAt(pos) >= 0x30 && val.charCodeAt(pos) <= 0x39) {
+      endDigits += val.charAt(pos);
+      pos += 1;
+    }
+    if (pos !== val.length) return false;
+    if (startDigits === '' && endDigits === '') return false;
+    if (startDigits !== '' && endDigits !== '' && _zwDecimalGreaterThan(startDigits, endDigits)) return false;
+    return startDigits !== '';
+  }
+  // 十进制串数值比较（去前导零后先比长度再字典序——任意位数字面）。
+  function _zwDecimalGreaterThan(a, b) {
+    var sa = a.replace(/^0+/, '');
+    var sb = b.replace(/^0+/, '');
+    if (sa.length !== sb.length) return sa.length > sb.length;
+    return sa > sb;
+  }
   function _zwPreNamesOf(headersWire) {
     var names = [];
     var parts = headersWire ? headersWire.split('\x1e') : [];
@@ -9542,16 +9582,18 @@
         continue;
       }
       if (ln === 'range') {
-        // fetch spec CORS-safelisted request-header（2022+ Range 面）：值经
-        // 「parse a single range header value(allowWhitespace=false)」成功且
-        // start 非空才 safelist——`bytes=\d+-\d*`（无空白、字面量大小写敏感、
-        // start 必填）；suffix（`bytes=-500`，spec 注释明言不 safelist——浏览器
-        // 历史上不发）、多段、空白、畸形仍触发 preflight。Chrome/FF 同面——
-        // 媒体 CDN 拉取（MSE/DASH init+media segment 的 Range 请求）从不预检；
-        // 误预检使按 Origin 条件回 ACAO 的 CDN 对 OPTIONS 拒答 → 全候选
-        // Failed to fetch（t8s-4 bilibili 起播断链面）。
+        // fetch spec CORS-safelisted request-header（2022+ Range 面）：值长
+        // ≤128 且经「parse a single range header value(allowWhitespace=false)」
+        // 成功且 start 非空才 safelist——无空白、字面量大小写敏感、start 必填、
+        // 数值 start≤end；suffix（`bytes=-500`，spec 注释明言不 safelist——
+        // 浏览器历史上不发）、多段、空白、畸形、超长、start>end 仍触发
+        // preflight（刀range-shard spec 化——判定体见
+        // _zwIsSafelistedRangeHeader）。Chrome/FF 同面——媒体 CDN 拉取（MSE/
+        // DASH init+media segment 的 Range 请求）从不预检；误预检使按 Origin
+        // 条件回 ACAO 的 CDN 对 OPTIONS 拒答 → 全候选 Failed to fetch（t8s-4
+        // bilibili 起播断链面，保留动机）。
         // https://fetch.spec.whatwg.org/#cors-safelisted-request-header
-        if (/^bytes=\d+-\d*$/.test(val)) continue;
+        if (_zwIsSafelistedRangeHeader(val)) continue;
         push(ln);
         continue;
       }
@@ -11613,6 +11655,18 @@
           }
           if (!_zwHasHeader(headersWire, 'accept')) {
             headersWire = _zwAddHeader(headersWire, 'Accept', '*/*');
+          }
+          // 刀range-shard：HTTP-network-or-cache fetch——header list 含 Range →
+          // append Accept-Encoding: identity（作者已设 AE 不重复附加；spec 系
+          // 「逐 HTTP 修改：已含同名头不追加」同效简化——FIXME: 无条件 append
+          // 后按 HTTP 语义去重的完整形）。位置在 CORS-preflight 判定后（本臂
+          // 即 preflight 重入收敛点）——AE: identity 为 UA 附加头，不入
+          // _zwPreNamesOf 名单（否则 safe Range 跨域腿恒误预检）。general.any
+          // 「Fetch with range header will be sent with Accept-Encoding:
+          // identity」面——端点经 stash 记录 AE 值断言。
+          // https://fetch.spec.whatwg.org/#http-network-or-cache-fetch
+          if (_zwHasHeader(headersWire, 'range') && !_zwHasHeader(headersWire, 'accept-encoding')) {
+            headersWire = _zwAddHeader(headersWire, 'Accept-Encoding', 'identity');
           }
           var _sync = __zw_fetch(
             id,
