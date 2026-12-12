@@ -14146,9 +14146,11 @@ fn apply_testdriver_command(
                 *shift_sticky = event_type == "keydown";
             }
             let detail_json = format!(
-                "{{\"key\":{},\"code\":{},\"shiftKey\":{}}}",
+                "{{\"key\":{},\"code\":{},\"keyCode\":{},\"which\":{},\"shiftKey\":{}}}",
                 serde_json::to_string(&event_key).unwrap_or_else(|_| "\"\"".into()),
                 serde_json::to_string(&event_key).unwrap_or_else(|_| "\"\"".into()),
+                webdriver_key_code(&key),
+                webdriver_key_code(&key),
                 *shift_sticky
             );
             let script = zero_engine::script_dispatch_key_at_active(&event_type, &detail_json);
@@ -14491,6 +14493,8 @@ fn apply_testdriver_command(
                 Some(&zero_engine::DomEventDetail {
                     key: Some(event_key.clone()),
                     code: Some(event_key.clone()),
+                    key_code: Some(webdriver_key_code(&key)),
+                    which: Some(webdriver_key_code(&key)),
                     shift_key: *shift_sticky,
                     ..Default::default()
                 }),
@@ -14989,9 +14993,13 @@ fn apply_testdriver_command(
                     '\u{E017}' => "Delete".to_string(),
                     character => character.to_string(),
                 };
+                // 刀k296：legacy 键码按原始 PUA 码取（key 名归一前的 WebDriver 码）。
+                let key_code_k296 = webdriver_key_code(&character.to_string());
                 let key_detail = zero_engine::DomEventDetail {
                     key: Some(key.clone()),
                     code: Some(key.clone()),
+                    key_code: Some(key_code_k296),
+                    which: Some(key_code_k296),
                     shift_key: shift_sticky,
                     ctrl_key: ctrl_sticky,
                     alt_key: alt_sticky,
@@ -15342,6 +15350,37 @@ fn dispatch_action(
 /// dialog-focusability：`<dialog contenteditable=true open>` 须入 Tab 序）。isContentEditable
 /// 走 shim R3187 枚举态（大小写不敏感 + inherit 继承）；嵌套 editable 非 host 与
 /// contenteditable=false 孤岛不入序。显式 tabindex 元素优先 tabIndex 臂（含 ""）。
+/// 刀k296：WebDriver 键 PUA 码 → UI Events legacy `keyCode`/`which`（宿主真实按键
+/// 通道透传——WPT focus-tabindex 族 keydown `evt.keyCode === 9` 断言面）。键码取
+/// UI Events key-code 表（w3c/uievents legacy-dOM-event-attributes）；未知键 0。
+/// https://w3c.github.io/uievents/#events-keyboard-key-location
+/// https://w3c.github.io/webdriver/#keyboard-actions
+fn webdriver_key_code(key: &str) -> u32 {
+    match key {
+        "\u{E003}" => 8,               // Backspace
+        "\u{E004}" => 9,               // Tab
+        "\u{E006}" | "\u{E007}" => 13, // Return / Enter
+        "\u{E008}" => 16,              // Shift
+        "\u{E009}" => 17,              // Control
+        "\u{E00A}" => 18,              // Alt
+        "\u{E00B}" => 19,              // Pause
+        "\u{E00C}" => 27,              // Escape
+        "\u{E00D}" => 32,              // Space
+        "\u{E00E}" => 33,              // PageUp
+        "\u{E00F}" => 34,              // PageDown
+        "\u{E010}" => 35,              // End
+        "\u{E011}" => 36,              // Home
+        "\u{E012}" => 37,              // ArrowLeft
+        "\u{E013}" => 38,              // ArrowUp
+        "\u{E014}" => 39,              // ArrowRight
+        "\u{E015}" => 40,              // ArrowDown
+        "\u{E016}" => 45,              // Insert
+        "\u{E017}" => 46,              // Delete
+        "\u{E03D}" => 91,              // Meta
+        _ => 0,
+    }
+}
+
 /// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
 /// https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation
 /// https://html.spec.whatwg.org/multipage/interaction.html#focusing-steps
@@ -15360,9 +15399,13 @@ fn dispatch_tab_focus(webview: &mut WebView, forward: bool) -> Option<String> {
     // 否则首个可聚焦成员；HTML spec 未规定，Chromium platform-convention 解，
     // WPT radio-focus-navigation 族钉面；form owner 键复用 R4005 `el.form` 面）；
     // ②Shift+Tab 反向导航（focus-utils.js navigateFocusBackward 的 Actions 键盘链）；
-    // ③焦点不在序中（body 起点/被剔 radio 代表）→ 文档序最近邻选择（HTML §6.6.5
-    // sequential focus navigation 的 DOM-order 选择机制近似——旧 `next=seq[0]` 只对
-    // body 起点等价，checked 动态切换代表后 Tab from 被剔成员会错落首元素）。
+    // ③焦点不在序中→ 刀k296 分治：body/无锚起点（forward）优先查 fixup 前锚
+    // `__zwSfNavOrigin`（shim `_zwFocusFixupRun` 记账——fixup 后 focused area 回落
+    // body 但导航起点保留原焦点区，sequential-focus-navigation-after-disabled 钉面
+    // Tab→原位次之后首候选），无前锚取 seq2[0]（sequential focus navigation order
+    // 首元素——正 tabindex 组先于文档序零组，focus-tabindex-order 钉面）；其余非序锚
+    // （被剔 radio 代表等）保持文档序最近邻选择（旧 `next=seq[0]` 一刀切对被剔成员
+    // 会错落首元素，checked 动态切换代表后 Tab from 被剔成员钉面）。
     // https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation
     let script = "(function(){\
         var fwd=__TAB_FWD__;\
@@ -15633,10 +15676,22 @@ fn dispatch_tab_focus(webview: &mut WebView, forward: bool) -> Option<String> {
             if(fwd){if(idx2+1<seq2.length){next=seq2[idx2+1];nextPos=pos2[idx2+1];}}\
             else{if(idx2>0){next=seq2[idx2-1];nextPos=pos2[idx2-1];}}\
         }else{\
+            if(fwd&&(act===document.body||!act)&&seq2.length>0){\
+                var _t21Org=null;try{_t21Org=globalThis.__zwSfNavOrigin||null;}catch(_eOg0){_t21Org=null;}\
+                if(_t21Org&&_t21Org.nodeType===1){\
+                    var _t21Op=-1;for(var o3=0;o3<all.length;o3++){if(all[o3]===_t21Org||(_t21Org.__zwHandle&&all[o3].__zwHandle===_t21Org.__zwHandle)){_t21Op=o3;break;}}\
+                    if(_t21Op>=0){\
+                        for(var q5=0;q5<seq2.length;q5++){var p5=pos2[q5];if(p5>_t21Op&&(next===null||p5<nextPos)){next=seq2[q5];nextPos=p5;}}\
+                    }\
+                }\
+                if(!next){next=seq2[0];nextPos=pos2[0];}\
+            }\
+            else{\
             for(var q4=0;q4<seq2.length;q4++){\
                 var p4=pos2[q4];\
                 if(fwd){if(p4>actPos&&(next===null||p4<nextPos)){next=seq2[q4];nextPos=p4;}}\
                 else{if(p4>=0&&p4<actPos&&(next===null||p4>nextPos)){next=seq2[q4];nextPos=p4;}}\
+            }\
             }\
         }\
         if(next){var _t21Mr=null;try{_t21Mr=_t21Mb(next);}catch(_eM8){_t21Mr=null;}if(_t21Mr){var _t21Rp=null;try{_t21Rp=_t21Rep(_t21Mr);}catch(_eR8){_t21Rp=null;}if(_t21Rp)next=_t21Rp;}}\

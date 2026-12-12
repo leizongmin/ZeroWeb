@@ -20799,6 +20799,19 @@
         // turn 重取——loop 回调重注册落失效位之后＝逐帧仍见推进，R3254 收敛循环
         // 语义不变）。
         try { fn(_k295RafTurnTs()); } catch (_e) {}
+        // 刀k296：focus fixup rule 派发点扩展（RO-less 页面）——spec fixup 在 update
+        // the rendering 尾跑（rAF 回调与 RO 派发之后；whatwg/html#8321）；k279 刀只在
+        // RO `_schedule` 派发尾挂了 `_zwFocusFixupRun`（本文件 RO 派发块），无 RO 页面
+        // （sequential-focus-navigation-after-disabled 双 rAF 臂）fixup 永不执行 →
+        // activeElement 滞留失焦元素。排**下一微任务**非就地——k279 时序钉面「rAF 回调
+        // 内/RO 回调内 activeElement 未变」：RO `_defer` 派发微任务若先入队（observe
+        // 先于本 rAF 注册），FIFO 仍先于本 fixup 微任务执行，RO 尾 fixup 先行、本处
+        // no-op；无 RO 页面 fixup 落 rAF 回调后微任务位＝渲染机会近似。
+        Promise.resolve().then(function () {
+          if (typeof globalThis._zwFocusFixupRun === 'function') {
+            try { globalThis._zwFocusFixupRun(); } catch (_eFx296) {}
+          }
+        });
       });
     }
     return id;
@@ -20821,6 +20834,13 @@
     if (typeof __zw_mut_hover_sync_settle === 'function') { try { __zw_mut_hover_sync_settle(); } catch (_eMhs8b) {} }
     var cbs = _rafPending; _rafPending = {}; // 本帧快照、清空（rAF 内重注册入下一帧队列）
     for (var id in cbs) { try { cbs[id](ts); } catch (_e) {} }
+    // 刀k296：focus fixup rule 派发点扩展（帧驱动同 OFF 路径注记——回调后下一微任务
+    // 位，RO 派发 FIFO 先行时本处 no-op）。
+    Promise.resolve().then(function () {
+      if (typeof globalThis._zwFocusFixupRun === 'function') {
+        try { globalThis._zwFocusFixupRun(); } catch (_eFx296b) {}
+      }
+    });
     // DC-2/M3：tick 末回报余量（rAF 内重注册计入）——回调链停止重注册即归 0，泵自停。
     if (typeof __zw_raf_interest === 'function') __zw_raf_interest(Object.keys(_rafPending).length);
   };

@@ -12,6 +12,12 @@ pub struct DomEventDetail {
     pub key: Option<String>,
     /// `KeyboardEvent.code`
     pub code: Option<String>,
+    /// `KeyboardEvent.keyCode`——宿主真实按键的 legacy 键码（UI Events key-code 表；
+    /// 刀k296 focus-tabindex 族 keydown `evt.keyCode === 9` 断言面）。null = 缺省 0
+    ///（页内构造面不受影响——仅宿主按键通道经 DomEventDetail 透传）。
+    pub key_code: Option<u32>,
+    /// `KeyboardEvent.which`——keyCode 同值（UI Events legacy 语义）。
+    pub which: Option<u32>,
     /// `CompositionEvent.data` / `InputEvent.data`。
     pub data: Option<String>,
     /// `InputEvent.inputType`。
@@ -138,8 +144,12 @@ pub fn script_dispatch_dom_event(selector: &str, event_type: &str, detail: Optio
             // pointerlock-compat M3 s2：movementX/Y 位移流透传（i64 缺省 0）。
             let movement_x = d.movement_x;
             let movement_y = d.movement_y;
+            // 刀k296：legacy 键码透传（null = 缺省 0——shim KeyboardEvent 分支读 null
+            // 落 0；页内构造面不经此通道零变化）。
+            let key_code = d.key_code.map(|v| format!("{v}")).unwrap_or_else(|| "null".to_string());
+            let which = d.which.map(|v| format!("{v}")).unwrap_or_else(|| "null".to_string());
             format!(
-                "{{key:{key},code:{code},submitter:{submitter},data:{data},inputType:{input_type},isComposing:{is_composing},shiftKey:{shift_key},ctrlKey:{ctrl_key},altKey:{alt_key},metaKey:{meta_key},clientX:{client_x},clientY:{client_y},button:{button},buttons:{buttons},detail:{detail_count},relatedTarget:{related_target},bubbles:{bubbles},pointerType:{pointer_type},pointerId:{pointer_id},dataTransferId:{data_transfer_id},movementX:{movement_x},movementY:{movement_y}}}"
+                "{{key:{key},code:{code},keyCode:{key_code},which:{which},submitter:{submitter},data:{data},inputType:{input_type},isComposing:{is_composing},shiftKey:{shift_key},ctrlKey:{ctrl_key},altKey:{alt_key},metaKey:{meta_key},clientX:{client_x},clientY:{client_y},button:{button},buttons:{buttons},detail:{detail_count},relatedTarget:{related_target},bubbles:{bubbles},pointerType:{pointer_type},pointerId:{pointer_id},dataTransferId:{data_transfer_id},movementX:{movement_x},movementY:{movement_y}}}"
             )
         }
     };

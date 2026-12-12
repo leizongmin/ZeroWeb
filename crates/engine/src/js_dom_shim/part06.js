@@ -7723,6 +7723,9 @@
           cancelable: true,
           key: (detail ? (detail.key || '') : ''),
           code: (detail ? (detail.code || detail.key || '') : ''),
+          // 刀k296：宿主按键 legacy 键码透传（detailJson keyCode/which；缺省 0）。
+          keyCode: (detail && detail.keyCode != null) ? detail.keyCode : 0,
+          which: (detail && detail.which != null) ? detail.which : 0,
           shiftKey: !!(detail && detail.shiftKey),
           ctrlKey: !!(detail && detail.ctrlKey),
           altKey: !!(detail && detail.altKey),
@@ -26080,6 +26083,12 @@
         cancelable: true,
         key: detail.key || '',
         code: detail.code || detail.key || '',
+        // 刀k296：宿主真实按键 legacy 键码透传（UI Events key-code 表——runner
+        // webdriver_key_code 填值；null → 0 缺省，页内构造面不经此通道零变化）。
+        // WPT focus-tabindex 族 keydown `evt.keyCode === 9` 断言面。
+        // https://w3c.github.io/uievents/#events-keyboard-key-location
+        keyCode: (detail.keyCode != null) ? detail.keyCode : 0,
+        which: (detail.which != null) ? detail.which : 0,
         shiftKey: _zmDef8.shiftKey,
         ctrlKey: _zmDef8.ctrlKey,
         altKey: _zmDef8.altKey,
@@ -29057,6 +29066,13 @@
         fagOk = _zwFocusableAreaGate(p.__zwSelector || null, p.__zwHandle || null) !== false;
       } catch (_eFxFag) { fagOk = true; }
       if (fagOk) return; // 仍 focusable area（或门不可用）→ 不动作
+      // 刀k296：fixup 前锚记账——sequential focus navigation starting point（spec
+      // focus fixup rule：focused area 回落 body 后，导航起点保留原焦点区；
+      // sequential-focus-navigation-after-disabled 钉面：Tab from body → 原焦点位次
+      // 之后首个候选，非导航序首元素）。消费面＝runner dispatch_tab_focus body-起点
+      // 臂（testharness.rs，读 __zwSfNavOrigin 查 all 位次后文档序最近邻）。
+      // https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation
+      globalThis.__zwSfNavOrigin = p;
       if (globalThis._zwMElFocused) {
         // MEl 域 unfocus 序就地展开（对齐 `_zwUnfocusIfFocused`：blur/focusout 落
         // 焦点元素 + 无 body focus；gate 已判 false 才到此）。
