@@ -8888,6 +8888,25 @@
           win[_k195Gn] = globalThis[_k195Gn];
         }
       }
+      // 刀k361（wptfyi-dom）：Streams API 构造器转发——Streams spec 全为 [Exposed=*]
+      //（Window+Worker）接口，`__zwHtmlTagIface` 值集与 `_zwHtmlElementIfaces` 清单
+      // 均不含 → iframe realm 流构造器全缺（domparsing stream-html-custom-element
+      // 「stream is in the iframe's realm」的 `stream instanceof
+      // iframeWin.WritableStream` 断言炸 "undefined"；zz-k361 probe1 B1-G4 定谳
+      // `typeof iframeWin.WritableStream === 'undefined'`）。polyfill 单 realm：
+      // 主 window 构造器直引（R181/k117h/k195 同模式）——_posStream 流对象经
+      // `new globalThis.WritableStream` 创建（part15），原型链即主构造器，
+      // 转发后 per-realm instanceof 成立。幂等守卫跳过主窗缺席名。
+      // https://streams.spec.whatwg.org/#rs-class-definition
+      var _k361StreamIfaces = ['ReadableStream', 'WritableStream', 'TransformStream',
+        'WritableStreamDefaultWriter', 'WritableStreamDefaultController',
+        'ByteLengthQueuingStrategy', 'CountQueuingStrategy'];
+      for (var _k361Si = 0; _k361Si < _k361StreamIfaces.length; _k361Si++) {
+        var _k361Sn = _k361StreamIfaces[_k361Si];
+        if (win[_k361Sn] === undefined && typeof globalThis[_k361Sn] === 'function') {
+          win[_k361Sn] = globalThis[_k361Sn];
+        }
+      }
       // k117i：iframe realm getComputedStyle——cbie/pseudo-class-defined 的
       // `w.getComputedStyle(el).color` 颜色断言此前炸 "view.getComputedStyle is not
       // a function"（R181 iface 转发表只覆盖构造器，CSSOM 方法面缺失）。

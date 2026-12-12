@@ -21766,8 +21766,37 @@
       var entry = null;
       var isElement = false;
       try { isElement = node.nodeType === 1; } catch (_eNt) { isElement = false; }
+      // 刀k361（wptfyi-dom）：effective registry 独占探针——spec look up a custom
+      // element definition 只问元素 node document 生效 registry（adopted/streamed
+      // 元素 node document 为 iframe 文档时主表命中不得劫持反应；E1/E2 adopted
+      // mid-stream registry 定谳：主表先查使 main-log 得 constructed/connected 而
+      // iframeLog 缺 connected——构造经 regK359 落 iframe、连接被主表短路）。
+      // 解析命中非主非 null registry → 本 walk 只查该 registry（miss 恒 null 不回
+      // 落主表＝spec 单一 registry 语义）；解析 miss/主实例/null 印（主文档、
+      // detached 无槽文档、模板 contents owner 域）→ _k361Scoped 不在席，下方既有
+      // 链逐字零变化。命中置 _k218Realm（adoptedCallback 抑制门与 k117f/k200/k359
+      // 反查臂同语义）。
+      // https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-definition
+      var _k361Scoped = null;
+      if (isElement && typeof globalThis.__zwCeResolveRegistryOf === 'function') {
+        try {
+          var _k361R = globalThis.__zwCeResolveRegistryOf(node);
+          if (_k361R && _k361R !== globalThis.customElements
+              && !(typeof _zwCeIsRegNullMark === 'function' && _zwCeIsRegNullMark(_k361R))
+              && typeof _k361R.get === 'function') {
+            _k361Scoped = _k361R;
+          }
+        } catch (_eK361r) { _k361Scoped = null; }
+      }
       if (ns || nh) {
-        entry = _ceEntryFor(key, ns, nh);
+        if (_k361Scoped) {
+          var _k361TagH = '';
+          try { _k361TagH = String(_zwTagFast(ns, nh) || '').toLowerCase(); } catch (_eK361th) { _k361TagH = ''; }
+          var _k361CH = null;
+          try { _k361CH = _k361TagH ? _k361Scoped.get(_k361TagH) : null; } catch (_eK361gh) { _k361CH = null; }
+          if (typeof _k361CH === 'function') { entry = { ctor: _k361CH }; _k218Realm = true; }
+        }
+        if (!_k361Scoped) entry = _ceEntryFor(key, ns, nh);
         // 刀200（upgrading.html iframe adopt+insert 面 L186 assert_true instanceof）：
         // 主文档 createElement 产物（handle world 章）经合成 docEl appendChild 收养
         // 插入 iframe 文档时，定义在 iframe per-realm registry（`_zwCERegistry` 槽）
@@ -21783,7 +21812,7 @@
         //（part05 appendChild）CE 派发先于 adopt 传播（adoptedCallback oldDocument
         // 语义），`node.ownerDocument` 此刻仍读旧文档——hint 是唯一新文档源；无
         // hint 的既有路径回落 ownerDocument 零变化。
-        if (!entry && _k200Synthetic && typeof _zwTagFast === 'function') {
+        if (!entry && !_k361Scoped && _k200Synthetic && typeof _zwTagFast === 'function') {
           var _k200HTag = null;
           try { _k200HTag = String(_zwTagFast(ns, nh) || '').toLowerCase(); } catch (_eK200ht) { _k200HTag = null; }
           var _k200HDoc = (_ceInhDoc && _ceInhDoc !== globalThis.document) ? _ceInhDoc : null;
@@ -21806,8 +21835,10 @@
         // ctor。createElement {customElementRegistry} 关联产物（own slot）与 scoped
         // 容器未绑定子（解析走祖先 slot）的连接/断开派发面；主表与文档默认命中页
         // 零触碰（resolve 只在双 miss 后走）。_k218Realm 同 k117f/k200 反查臂语义。
+        // 刀k361：_k361Scoped 在席时本臂不重跑（同一 resolve 结果；scoped miss 恒
+        // entry null 不回落本臂——spec 单一 registry 语义）。
         // https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-definition
-        if (!entry && typeof globalThis.__zwCeResolveRegistryOf === 'function') {
+        if (!entry && !_k361Scoped && typeof globalThis.__zwCeResolveRegistryOf === 'function') {
           var _k359Reg = null;
           try { _k359Reg = globalThis.__zwCeResolveRegistryOf(node); } catch (_eK359r) { _k359Reg = null; }
           if (_k359Reg && _k359Reg !== globalThis.customElements
@@ -21828,7 +21859,15 @@
         var ptag = '';
         try { ptag = String(node.tagName || node.localName || '').toLowerCase(); } catch (_ePt) { ptag = ''; }
         if (ptag) {
-          entry = _ce_registry[ptag] || null;
+          // 刀k361：plain 分支同款独占语义（探针已在分支上方统一计算）——scoped
+          // 在席只查该 registry（miss 恒 null 不回落主表/cbi/k117f/k359 既有链）；
+          // 不在席主表原语义逐字零变化。
+          if (_k361Scoped) {
+            var _k361CP = null;
+            try { _k361CP = _k361Scoped.get(ptag); } catch (_eK361gp) { _k361CP = null; }
+            if (typeof _k361CP === 'function') { entry = { ctor: _k361CP }; _k218Realm = true; }
+          }
+          if (!_k361Scoped) entry = _ce_registry[ptag] || null;
           // 刀㊽（sanitizer-api，2026-11-28）：customized built-in 反查——plain 解析
           // 代理的 tag 是宿主名（div），注册名是 CE 名（foo-bar），tag 直查恒 miss
           // → connectedCallback 永不派（corpus sethtml-with-custom-elements sanity
@@ -21837,7 +21876,7 @@
           // cbi 计数门（define 只增不减的结构性空快道）→ getAttribute('is') →
           // `__zwCERegistryLookup(is, 宿主名)`。断开 walk 同样命中（键组删除对称）。
           // https://html.spec.whatwg.org/multipage/custom-elements.html#concept-element-defined
-          if (!entry && _ce_cbi_count > 0) {
+          if (!entry && !_k361Scoped && _ce_cbi_count > 0) {
             var _k48Is = null;
             try { _k48Is = node.getAttribute('is'); } catch (_eK48Is) { _k48Is = null; }
             if (_k48Is && globalThis.__zwCERegistryLookup) {
@@ -21856,9 +21895,11 @@
           // createElement 升级产物（part05 刀117f 臂）是 plain 元素，其定义在
           // iframe registry 不在主表——无此臂 connected/disconnected 恒 miss
           //（zz-probe-iframe Q 臂基线 types=[]）。门 = ownerDocument 非主文档 +
-          // registry 非全局实例非 null 印；主文档语义零触碰。
+          // registry 非全局实例非 null 印；主文档语义零触碰。刀k361：scoped 在席
+          // 时本臂被独占探针取代（同一 registry 的 parent-chain 解析覆盖
+          // ownerDocument 路径；ownerDocument 滞留主文档的 adopted 形不在本臂域）。
           // https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-definition
-          if (!entry) {
+          if (!entry && !_k361Scoped) {
             var _k117fDoc = null;
             try { _k117fDoc = node.ownerDocument || null; } catch (_e117fod) { _k117fDoc = null; }
             if (_k117fDoc && _k117fDoc !== globalThis.document) {
@@ -21873,9 +21914,10 @@
             }
           }
           // k359（wptfyi-dom）：scoped 反查同章（plain 产物——createElement option
-          // 关联/解析 ctx-slot 关联的 plain 元素；sel/handle 分支同判据）。
+          // 关联/解析 ctx-slot 关联的 plain 元素；sel/handle 分支同判据）。刀k361：
+          // _k361Scoped 在席时本臂不重跑（探针已消费同一 resolve 结果）。
           // https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-definition
-          if (!entry && typeof globalThis.__zwCeResolveRegistryOf === 'function') {
+          if (!entry && !_k361Scoped && typeof globalThis.__zwCeResolveRegistryOf === 'function') {
             var _k359RegP = null;
             try { _k359RegP = globalThis.__zwCeResolveRegistryOf(node); } catch (_eK359rp) { _k359RegP = null; }
             if (_k359RegP && _k359RegP !== globalThis.customElements

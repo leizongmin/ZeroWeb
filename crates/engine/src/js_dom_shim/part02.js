@@ -6097,7 +6097,9 @@
   _zwParseEl.prototype._zwWrapQ = function (info) {
     if (!this._zwQWrapMap || !(this._zwQWrapMap instanceof Map)) {
       try { this._zwQWrapMap = new Map(); } catch (_e158w) {
-        return _zwParseElIfaceChain(new _zwParseEl(info));
+        var _e361w0 = _zwParseElIfaceChain(new _zwParseEl(info));
+        if (this._zwOwnerDoc) { try { _e361w0._zwOwnerDoc = this._zwOwnerDoc; } catch (_eK361w0) {} }
+        return _e361w0;
       }
     }
     var map = this._zwQWrapMap;
@@ -6107,6 +6109,12 @@
     if (map.size > 512) map.clear();
     var e = _zwParseElIfaceChain(new _zwParseEl(info));
     e._zwRootHtml = this._zwRootHtml || this.outerHTML;
+    // 刀k361（wptfyi-dom）：元素级查询产物 ownerDocument 域章传播——查询根带
+    // `_zwOwnerDoc`（DOMParser 文档 doc 级查询产物，k361 doc 级面）时子树产物同
+    // 域（B2：流式后 `target.querySelectorAll("*")` 产物 ownerDocument 断言）；
+    // 主文档域根无章 → 产物 R156 缺省回落，逐字零变化。
+    // https://dom.spec.whatwg.org/#dom-parentnode-queryselectorall
+    if (this._zwOwnerDoc) { try { e._zwOwnerDoc = this._zwOwnerDoc; } catch (_eK361wp) {} }
     map.set(key, e);
     return e;
   };
@@ -6216,6 +6224,30 @@
       } catch (_e) {}
     }
     this._mtree = node;
+    // 刀k361（wptfyi-dom）：mut 树 ownerDocument 域章——查询根带 `_zwOwnerDoc`（B2：
+    // DOMParser 文档流式写入后 `b.firstChild.ownerDocument` 断言）时，树内文本/注释
+    // 子（_zwMText/_zwMComment 轻量产物，ownerDocument 走 Text/Comment prototype
+    // getter 恒主文档）盖 own 章指向源文档；_zwMEl 元素自带 ownerDocument 描述符链
+    // 不动（hasOwnProperty 守卫），外部 append 产物（createElement 时域已盖章）不动。
+    // 无 `_zwOwnerDoc` 的主文档域逐字零变化。
+    // https://dom.spec.whatwg.org/#dom-node-ownerdocument
+    if (this._zwOwnerDoc) {
+      var _k361Doc = this._zwOwnerDoc;
+      var _k361Stamp = function (n361) {
+        if (!n361 || typeof n361 !== 'object') return;
+        var nt361 = 0;
+        try { nt361 = n361.nodeType || 0; } catch (_eK361nt) { return; }
+        if ((nt361 === 3 || nt361 === 8)
+            && !Object.prototype.hasOwnProperty.call(n361, 'ownerDocument')) {
+          try { _zwK91Set(n361, 'ownerDocument', _k361Doc); } catch (_eK361od) {}
+        }
+        var k361 = n361.childNodes;
+        if (k361 && k361.length) {
+          for (var i361 = 0; i361 < k361.length; i361++) _k361Stamp(k361[i361]);
+        }
+      };
+      try { _k361Stamp(node); } catch (_eK361sw) {}
+    }
     // 刀116'（wptfyi-dom s10k127）：XML 文档 mut 树命名空间链补印——解析快照元素
     // namespaceURI 由 R186/查询面按默认 xmlns 印章（代理视图 own 字段），转 _zwMEl
     // 后子代 ns 丢失（snap 不携）。ownerDocument mime 含 xml 时递归重算默认 ns 链
@@ -6692,6 +6724,12 @@
     // 回落主 document，文档内祖先解析无通道）。
     var _e = _zwParseElIfaceChain(new _zwParseEl(arr[0]));
     try { _e._zwRootHtml = this._html; } catch (_eS244rh) {}
+    // 刀k361（wptfyi-dom）：doc 级产物 ownerDocument 域章——spec 查询产物的 node
+    // document 即源文档（B2：DOMParser 文档 target.ownerDocument 断言＋流式物化
+    // docK 解析 `container.ownerDocument` 域）；旧 R156 缺省回落主文档使流式 docK
+    // 恒主文档、产物域错。getElementById/getElementsByTagName 委托本面同获章。
+    // https://dom.spec.whatwg.org/#dom-parentnode-queryselector
+    try { _e._zwOwnerDoc = this; } catch (_eK361od) {}
     return _e;
   };
   _zwParsedDoc.prototype.querySelectorAll = function (sel) {
@@ -6701,6 +6739,8 @@
     for (var i = 0; i < arr.length; i++) {
       var e = _zwParseElIfaceChain(new _zwParseEl(arr[i]));
       try { e._zwRootHtml = this._html; } catch (_eS244rh2) {}
+      // 刀k361：doc 级产物域章（querySelector 同注）。
+      try { e._zwOwnerDoc = this; } catch (_eK361od2) {}
       out.push(e);
     }
     return out;
