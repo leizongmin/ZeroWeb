@@ -109,6 +109,8 @@ Commands:
                        (performance-api-compat goal M1 / DC-1)
   testharness-longtask-timing  Run pinned longtask-timing window testharness cases
                        (performance-api-compat goal M1 / DC-1)
+  testharness-server-timing  Run pinned server-timing window testharness cases
+                       (performance-api-compat goal M1 / DC-1)
   testharness-web-components  Run imported custom-elements/shadow-dom/the-template-element
                        testharness cases (web-components goal M1 / DC-1)
   testharness-shadow-dom  Run shadow-dom render-coupled supplement pool cases
@@ -746,6 +748,7 @@ fn run_main() {
         "testharness-navigation-timing" => cmd_testharness_navigation_timing(&options, filter.as_deref()),
         "testharness-event-timing" => cmd_testharness_event_timing(&options, filter.as_deref()),
         "testharness-longtask-timing" => cmd_testharness_longtask_timing(&options, filter.as_deref()),
+        "testharness-server-timing" => cmd_testharness_server_timing(&options, filter.as_deref()),
         "testharness-net-api" => cmd_testharness_net_api(&options, filter.as_deref()),
         "testharness-encoding" => cmd_testharness_encoding(&options, filter.as_deref()),
         "testharness-encoding-legacy-mb" => cmd_testharness_encoding_legacy_mb(&options, filter.as_deref()),
@@ -2698,9 +2701,10 @@ fn cmd_testharness_web_animations(options: &CliOptions, filter: Option<&str>) {
 }
 
 /// `testharness-resource-timing` / `testharness-navigation-timing` /
-/// `testharness-event-timing` / `testharness-longtask-timing` 子命令 — 跑导入的上游
-/// performance-api 四 corpus window 可执行子集（performance-api-compat goal M1 /
-/// DC-1）。
+/// `testharness-event-timing` / `testharness-longtask-timing` /
+/// `testharness-server-timing` 子命令 — 跑导入的上游 performance-api 五 corpus
+/// window 可执行子集（performance-api-compat goal M1 / DC-1；server-timing 为
+/// wptfyi-network DC-3 导入腿）。
 ///
 /// 用例由 `tests/wpt-runner/scripts/goals/19-performance-api-compat.sh` 按需拉到
 /// `wpt-data/`（gitignored）：`.html` 直跑 + `.any.js`/`.window.js` 以 window 变体
@@ -2731,6 +2735,12 @@ fn cmd_testharness_event_timing(options: &CliOptions, filter: Option<&str>) {
 fn cmd_testharness_longtask_timing(options: &CliOptions, filter: Option<&str>) {
     run_observers_cmd(options, filter, |wpt_root, filter| {
         testharness::run_longtask_timing_cases(wpt_root, filter)
+    });
+}
+
+fn cmd_testharness_server_timing(options: &CliOptions, filter: Option<&str>) {
+    run_observers_cmd(options, filter, |wpt_root, filter| {
+        testharness::run_server_timing_cases(wpt_root, filter)
     });
 }
 

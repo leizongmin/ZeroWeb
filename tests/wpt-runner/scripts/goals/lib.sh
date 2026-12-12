@@ -123,6 +123,15 @@ for entry in json.load(sys.stdin):
           *.html | *.htm | *.js | *.mjs | *.json | *.xml | *.xhtml | *.svg | *.css)
             fetch_raw "${dir}/${name}" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
             ;;
+          # 图片资产（GOAL_PULL_IMAGES=1 opt-in，server-timing cross_origin/
+          # test-headers img src → resource 条目面）：img/fetch 用例引用的二进制
+          # 资产。上游仅 sidecar 无实体的名字（如 blue_tao.png 只有 .sub.headers）
+          # 列表里不出现，不存在双拉面。
+          *.png)
+            if [[ "${GOAL_PULL_IMAGES:-0}" == "1" ]]; then
+              fetch_raw "${dir}/${name}" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+            fi
+            ;;
           # .headers sidecar（wptserve per-file 响应头——xmldecl support 的
           # *-vs-http 族断言 HTTP charset 头优先；runner fetch 通道读 sidecar
           # 覆盖 Content-Type。无害全量拉取——上游对 .html 同名 sidecar 语义）。

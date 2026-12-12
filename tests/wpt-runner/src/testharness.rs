@@ -5062,9 +5062,10 @@ pub fn run_web_animations_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(S
 }
 
 // ── performance-api-compat goal（docs/goal/archive/performance-api-compat.md M1 / DC-1）：
-// resource / navigation / event / longtask 四 corpus window 可执行子集。拉取面 =
+// resource / navigation / event / longtask / server-timing 五 corpus window 可执行
+// 子集（server-timing 为 wptfyi-network DC-3 导入腿）。拉取面 =
 // tests/wpt-runner/scripts/goals/19-performance-api-compat.sh（DIRS 与本表同域双
-// 保险）。WPT 无 performance-api 顶层目录——四件套是四个独立顶层套件（M1 实测）。
+// 保险）。WPT 无 performance-api 顶层目录——各件是独立顶层套件（M1 实测）。
 
 /// resource-timing corpus pinned upstream subset（PerformanceResourceTiming 条目
 /// 生成与 buffer 语义面）。
@@ -5080,6 +5081,10 @@ pub const EVENT_TIMING_SUBDIRS: &[&str] = &["event-timing"];
 
 /// longtask-timing corpus pinned upstream subset（longtask 长任务判定面）。
 pub const LONGTASK_TIMING_SUBDIRS: &[&str] = &["longtask-timing"];
+
+/// server-timing corpus pinned upstream subset（Server-Timing 响应头 →
+/// PerformanceServerTiming 条目面，wptfyi-network DC-3 导入腿）。
+pub const SERVER_TIMING_SUBDIRS: &[&str] = &["server-timing"];
 
 /// performance-api 四 corpus 绝对路径 helper 补充（`timing_absolute_helper_extras`
 /// 消费 TIMING_ABSOLUTE_HELPERS——在此追加本 goal 引用面，本地缺失时跳过该 extra，
@@ -5161,6 +5166,13 @@ pub fn run_event_timing_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(Str
 /// （performance-api-compat goal M1 / DC-1）。filter 按路径子串过滤。
 pub fn run_longtask_timing_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
     run_performance_api_subdirs(wpt_root, LONGTASK_TIMING_SUBDIRS, filter)
+}
+
+/// Run the pinned upstream server-timing window subset
+/// （performance-api-compat goal M1 / DC-1，wptfyi-network DC-3 导入腿——窗面
+/// 首跑基线，Server-Timing 条目管线缺面如实记账）。filter 按路径子串过滤。
+pub fn run_server_timing_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
+    run_performance_api_subdirs(wpt_root, SERVER_TIMING_SUBDIRS, filter)
 }
 
 /// performance-api 四 corpus 共用扫描器（[`run_timing_subdirs`] 同构：`.html` 直跑 +
