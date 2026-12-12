@@ -8253,6 +8253,12 @@
   // throw 上报后继续后续臂（与 _zwPrepareSrcScript 顶层 catch 同策略，不因
   // 单脚本体异常丢队列）。
   globalThis.__zwFlushDrainPendingSrc = function () {
+    // 刀k301（wptfyi-html）：document.write 隐式写流会话臂交付毕静态尾回挂
+    //（part15b 扣留面——真实解析写脚本执行期静态尾未入树，交付毕按源序回挂
+    // ＝源解析复行；load/testharness completion 取 div#log 前生效）。
+    if (typeof globalThis.__zwDocWriteSessSettle === 'function') {
+      try { globalThis.__zwDocWriteSessSettle(); } catch (_fdSess355) {}
+    }
     globalThis.__zwDeliveryDrainActive = false;
     var _fdq355 = globalThis.__zwDrainPendingSrcArms || [];
     globalThis.__zwDrainPendingSrcArms = [];

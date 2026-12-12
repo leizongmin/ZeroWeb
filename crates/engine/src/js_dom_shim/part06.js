@@ -12650,6 +12650,11 @@
         var _k290ro = globalThis.__zwRealOpenK290 || globalThis.open;
         return _k290ro(arguments[0], arguments[1], arguments[2]);
       }
+      // 刀k301（wptfyi-html）：显式 open＝新流起点——隐式会话写流在途即弃
+      //（k358 会话回收；open 后 write 走显式流早退，R5001 契约原样）。
+      if (typeof globalThis.__zwDocWriteSessDrop === 'function') {
+        try { globalThis.__zwDocWriteSessDrop(); } catch (_eSessK301Dr) {}
+      }
       globalThis.__zwDocWriteOpen = true;
       globalThis.__zwDocWriteBuffer = '';
       globalThis.__zwDocWriteBase = null;
@@ -12727,11 +12732,6 @@
         globalThis.__zwDocWriteRunFace = function () {
           var _dwsBody = globalThis.document.body;
           if (!_dwsBody || !_dwsBody.getElementsByTagName) return;
-          var _dwsBaseKids = globalThis.__zwDocWriteBaseChildCount;
-          if (typeof _dwsBaseKids !== 'number') return;
-          var _dwsKids = null;
-          try { _dwsKids = _dwsBody.childNodes; } catch (_eS97k) { return; }
-          if (!_dwsKids) return;
           // 收集缓冲尾段子树的 script 元素（文档序；节点预算防病态写入——写流
           // 内容已过解析器一次，预算是二次放大保险）。
           var _dwsList = [];
@@ -12748,13 +12748,32 @@
               _dwsWalk(_dwsCh);
             }
           };
-          var _dwsBufTop = _dwsKids.length - _dwsBaseKids;
-          if (_dwsBufTop < 0) _dwsBufTop = 0;
-          for (var _dwsS = _dwsKids.length - _dwsBufTop; _dwsS < _dwsKids.length; _dwsS++) {
-            var _dwsTop = _dwsKids[_dwsS];
-            if (!_dwsTop || _dwsTop.nodeType !== 1) continue;
-            if (String(_dwsTop.tagName || '').toUpperCase() === 'SCRIPT') { _dwsList.push(_dwsTop); continue; }
-            _dwsWalk(_dwsTop);
+          // 刀k301（wptfyi-html）：会话写流产品根收集分支——head 写流产物以流
+          // 起点 body 首子锚前插（bufTop 尾段计数不适用：产品在基线子头部不在
+          // 尾），产物根列表按物化序＝token 序（face 槽位跨 face 调用稳定增长，
+          // 水位线/嵌套分界记账原样消费）。
+          var _dwsRoots = (globalThis.__zwDwSActive === true && globalThis.__zwDocWriteProductRoots) || null;
+          if (_dwsRoots) {
+            for (var _dwsR = 0; _dwsR < _dwsRoots.length; _dwsR++) {
+              var _dwsTopR = _dwsRoots[_dwsR];
+              if (!_dwsTopR || _dwsTopR.nodeType !== 1) continue;
+              if (String(_dwsTopR.tagName || '').toUpperCase() === 'SCRIPT') { _dwsList.push(_dwsTopR); continue; }
+              _dwsWalk(_dwsTopR);
+            }
+          } else {
+            var _dwsBaseKids = globalThis.__zwDocWriteBaseChildCount;
+            if (typeof _dwsBaseKids !== 'number') return;
+            var _dwsKids = null;
+            try { _dwsKids = _dwsBody.childNodes; } catch (_eS97k) { return; }
+            if (!_dwsKids) return;
+            var _dwsBufTop = _dwsKids.length - _dwsBaseKids;
+            if (_dwsBufTop < 0) _dwsBufTop = 0;
+            for (var _dwsS = _dwsKids.length - _dwsBufTop; _dwsS < _dwsKids.length; _dwsS++) {
+              var _dwsTop = _dwsKids[_dwsS];
+              if (!_dwsTop || _dwsTop.nodeType !== 1) continue;
+              if (String(_dwsTop.tagName || '').toUpperCase() === 'SCRIPT') { _dwsList.push(_dwsTop); continue; }
+              _dwsWalk(_dwsTop);
+            }
           }
           // 求值窗（嵌套 write 进入）：从求值槽位下一起走即时 pass——只执行新增
           // 内联、src 槽位按 s352 嵌套链/既有主链分派、不动水位线/挂链记账（主链
@@ -13188,12 +13207,18 @@
         var _veFound = (typeof globalThis.__zwDocWriteFindBlockingClose === 'function')
           ? globalThis.__zwDocWriteFindBlockingClose(_veBuf, _veVis) : -1;
         var _veNew = (_veFound >= 0 && _veFound < _veBuf.length) ? _veFound : _veBuf.length;
-        var _veGate = globalThis.__zwDocWriteReplay;
-        globalThis.__zwDocWriteReplay = true;
-        try {
-          _veBody.insertAdjacentHTML('beforeend', _veBuf.slice(_veVis, _veNew));
-        } catch (_veE) {}
-        globalThis.__zwDocWriteReplay = _veGate;
+        if (globalThis.__zwDwSActive === true && typeof globalThis.__zwDocWriteSessFeedRange === 'function') {
+          // 刀k301：会话写流续流——停车段经 k358 会话喂入（追加臂仅 body 写流
+          // 既有口径）。
+          try { globalThis.__zwDocWriteSessFeedRange(_veVis, _veNew); } catch (_veEs) {}
+        } else {
+          var _veGate = globalThis.__zwDocWriteReplay;
+          globalThis.__zwDocWriteReplay = true;
+          try {
+            _veBody.insertAdjacentHTML('beforeend', _veBuf.slice(_veVis, _veNew));
+          } catch (_veE) {}
+          globalThis.__zwDocWriteReplay = _veGate;
+        }
         globalThis.__zwDocWriteVisLen = _veNew;
         return true;
       };
@@ -13422,6 +13447,14 @@
         globalThis.__zwDocWriteVisLen = (_dwpFound >= 0 && _dwpFound < globalThis.__zwDocWriteBuffer.length)
           ? _dwpFound : globalThis.__zwDocWriteBuffer.length;
       }
+      // 刀k301（wptfyi-html）：head 写流会话臂——k358 HtmlStreamSession 底座
+      //（html5ever Parser 跨 write 持活）接 document.write：写 markup 与未解析
+      // 静态尾 tokenizer 级合并（逐写批全新解析＝批界即 EOF 的 R5001 追加臂，
+      // 仅余 body 写流/显式流口径）。会话臂在停车决策后接管（visLen 定界即喂
+      // 入界），返真短路旧臂基线重放块。
+      // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-write-steps
+      if (typeof globalThis.__zwDocWriteSessWrite === 'function'
+          && globalThis.__zwDocWriteSessWrite()) return;
       try {
         var _dwbBody = globalThis.document.body;
         if (_dwbBody) {
@@ -13521,8 +13554,20 @@
       }
       if (typeof globalThis.__zwTtCspDirty === 'function') globalThis.__zwTtCspDirty(); // 返修②：HTML sink 写面后置 enforcement 脏位（注入 meta 同块内生效，013 face）
       globalThis.__zwDocWriteBuffer += '\n';
+      // 刀k301：会话写流 '\n' 后置管道泵（spec 步骤 5 在写入后——'\n' 即时入
+      // 解析流；textContent 断言面丢尾 \n 防御）。
+      if (typeof globalThis.__zwDocWriteSessPump === 'function') {
+        try { globalThis.__zwDocWriteSessPump(); } catch (_eSessPu) {}
+      }
     },
     close: function () {
+      // 刀k301（wptfyi-html）：会话写流 close＝余量喂入＋EOF 弹栈终轮（spec
+      // document close steps——parser imply EOF 全量解析）。旧臂缓冲一次性
+      // innerHTML 应用为显式 open/close 周期（PW setContent R5001 契约）语义，
+      // 会话流内容已逐写物化，不再整缓冲重放。
+      // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-close-steps
+      if (typeof globalThis.__zwDocWriteSessClose === 'function'
+          && globalThis.__zwDocWriteSessClose()) return;
       var _dwcHtml = globalThis.__zwDocWriteBuffer;
       globalThis.__zwDocWriteBuffer = null;
       globalThis.__zwDocWriteOpen = false;

@@ -7980,6 +7980,13 @@ pub fn generate_js_dom_shim() -> &'static str {
         // __zwSanBridge.fragmentAddedUnsafe）。
         // https://github.com/WICG/declarative-partial-updates
         s.push_str(include_str!("js_dom_shim/part15-positional.js"));
+        // part15b（2026-12-12 wptfyi-html 刀k301）：document.write 隐式写流会话
+        // 臂——head 写流接 k358 HtmlStreamSession 底座（html5ever Parser 跨
+        // write 持活），写入 markup 与未解析静态尾 tokenizer 级合并（R5001
+        // 追加臂仅余 body 写流/显式 open/close 周期口径）。链尾 globalThis 契
+        // 约（part12-15 同制）；写流消费 part06 s353 停车账与 s97 face 导出，
+        // op 物化消费 part15 文件尾 `__zwP15Materialize` 导出域。
+        s.push_str(include_str!("js_dom_shim/part15b-docwrite-session.js"));
         // part16（2026-11-29 wptfyi-dom DC-2 刀80）：IDL 接口原型面系统性挂载——
         // 成员表（part16-idl-table.js，pinned dom.idl+fullscreen.idl 一次性生成）
         // 驱动常量形覆写（构造器 face {w:false,e:true,c:false}）＋缺席接口最小

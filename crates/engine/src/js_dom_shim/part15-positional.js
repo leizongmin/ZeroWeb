@@ -2163,4 +2163,9 @@
 
   globalThis.__zwPosHtml = _posHtml;
   globalThis.__zwPosStream = _posStream;
+  // 刀k301（wptfyi-html）：物化域导出——document.write 隐式写流会话臂（
+  // part15b-docwrite-session.js）消费 op 物化（无柄 mock 重建/脚本豁免①/模板
+  // raw 豁免③/text-comment 落域机制同源复用，不再副本 part15 闭包体）。
+  // safe=false 调用形＝unsafe 流语义（script 容器 text kid 照常落域）。
+  globalThis.__zwP15Materialize = _p15Materialize;
 })();
