@@ -8002,6 +8002,7 @@ pub fn generate_js_dom_shim() -> &'static str {
         // 约（part12-15 同制）；写流消费 part06 s353 停车账与 s97 face 导出，
         // op 物化消费 part15 文件尾 `__zwP15Materialize` 导出域。
         s.push_str(include_str!("js_dom_shim/part15b-docwrite-session.js"));
+        s.push_str(include_str!("js_dom_shim/part15c-dpu.js"));
         // part16（2026-11-29 wptfyi-dom DC-2 刀80）：IDL 接口原型面系统性挂载——
         // 成员表（part16-idl-table.js，pinned dom.idl+fullscreen.idl 一次性生成）
         // 驱动常量形覆写（构造器 face {w:false,e:true,c:false}）＋缺席接口最小

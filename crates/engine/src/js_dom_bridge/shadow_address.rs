@@ -244,6 +244,15 @@ pub(crate) fn ds_scoped_entry(doc: &Document, id: NodeId, host: NodeId) -> Optio
     match &node.kind {
         NodeKind::Text(t) => Some(format!("{{\"k\":\"T\",\"v\":{}}}", json_str(&t.content))),
         NodeKind::Comment(c) => Some(format!("{{\"k\":\"C\",\"v\":{}}}", json_str(&c.content))),
+        // 刀k303（wptfyi-html）：PI 条目下发——declarative shadow 根首层直排 PI
+        //（partial-updates shadow-root 语料 `<?marker>`/`<?start>` 直排 SR）此前
+        // 落 `_ => None` 被丢，s176 内容绑后面无 PI＝shadow 树 marker/region 失配。
+        // 键形 t/v 同 T/C 口径（shim binder createProcessingInstruction 消费）。
+        NodeKind::ProcessingInstruction(pi) => Some(format!(
+            "{{\"k\":\"PI\",\"t\":{},\"v\":{}}}",
+            json_str(&pi.target),
+            json_str(&pi.data)
+        )),
         NodeKind::Element(e) => {
             let tag = json_str(e.local_name());
             let sel_field = match shadow_scoped_selector(doc, host, id) {

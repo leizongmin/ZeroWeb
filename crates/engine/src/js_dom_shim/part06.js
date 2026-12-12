@@ -15700,6 +15700,14 @@
         // 刀107'：前沿身份快照（消费方：part01 钳制 `_moClampRecordToParseFrontier` +
         // 边界补回放 `_moReplayFrontierAdvance`）。
         _zwCurrentScriptEl = (_s95El && _s95El.nodeType === 1) ? _s95El : null;
+        // 刀k303（wptfyi-html）：declarative partial updates 投递界应用——spec WICG
+        // declarative-partial-updates：`<template for>` 在解析位（`</template>` 完成）
+        // 即时应用 marker 区。引擎全解析先行的交付形态下应用点近似为「下一阻塞脚本
+        // 投递前」——树序先于本脚本的未决模板逐个应用（含补内容 script 显式执行；
+        // part15c 域实现，失败静默非安全边界）。重入卫门在 DPU 域内。
+        if (_s95El && _s95El.nodeType === 1 && typeof globalThis.__zwDpuApplyBefore === 'function') {
+          try { globalThis.__zwDpuApplyBefore(_s95El); } catch (_eDpuK303) {}
+        }
         if (_s95El && _s95El.__zwSelector) {
           if (!globalThis._zwScriptStarted) globalThis._zwScriptStarted = {};
           globalThis._zwScriptStarted[_s95El.__zwSelector] = true;
@@ -15744,6 +15752,11 @@
   // 臂保——本表只进 part03 `_zwScriptMaybeStartDynamic` 的 started 门）。
   // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
   globalThis.__zw_stamp_parser_scripts = function (idxList) {
+    // 刀k303（wptfyi-html）：declarative partial updates 页面脚本阶段复位——
+    // part15c 未决模板队列随文档换代重建（stamp = 阶段起点，ceiling 复位同批）。
+    if (typeof globalThis.__zwDpuReset === 'function') {
+      try { globalThis.__zwDpuReset(); } catch (_eDpuK303r) {}
+    }
     // s365（html-semantics M2 切片 365）：全体 script 元素 sel→文档序号表——宿主在
     // 页面脚本阶段起点（ceiling 未激活=全量视图，写创建脚本尚不存在）调用本函数
     // 时枚举一次；交付窗内的 script 枚举门（part05 `_zwGateDeliveredScripts`）查

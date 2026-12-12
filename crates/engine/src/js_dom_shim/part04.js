@@ -2442,6 +2442,17 @@
           }
           return _tcK263Live;
         }
+        // 刀k303（wptfyi-html）：HTMLTemplateElement.buffer 反射 getter（WICG
+        // declarative fragment——buffer 布尔内容属性，在席即 true；WPT
+        // partial-updates/tentative/fragment/buffer-reflection.html 判据面）。
+        // 读走 has 通道（`__zw_get_attr_handle` 缺属性与空值同返空串，无法分辨
+        // 布尔反射缺席——callbacks.rs String::new() 兜底）。setter 在下方 set trap
+        // buffer 臂对称。
+        if (prop === 'buffer' && _zwTagFast(sel, handle) === 'TEMPLATE') {
+          var _dpuB = handle ? __zw_has_attr_handle(handle, 'buffer')
+            : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'buffer') : __zw_has_attr(sel, 'buffer'));
+          return _dpuB === '1';
+        }
         // js-dom M3 R95：`<template>`.content（HTMLTemplateElement，spec `the-template-element`：
         // 模板内容放 inert DocumentFragment）。lit-html 的 Template.createElement 路径：
         // `createElement('template'); t.innerHTML = html; return t`，随后 `t.content` 取解析
@@ -22148,6 +22159,17 @@
           // 静默丢失（WPT reactions output.htmlFor）。sel 路径原有，补齐双路径。
           if (handle) { __zw_set_attr_handle(handle, 'for', _ohfV); moAttr = 'for'; }
           else { __zw_set_attr(sel, 'for', _ohfV); moAttr = 'for'; }
+        } else if (p === 'buffer' && _zwTagFast(sel, handle) === 'TEMPLATE') {
+          // 刀k303（wptfyi-html）：HTMLTemplateElement.buffer 反射 setter（布尔
+          // 反射——truthy 置空串属性，falsy 摘除；buffer-reflection.html 判据面）。
+          // getter 在 get trap buffer 臂对称。moAttr 随写保持 CE reactions 通路。
+          if (value) {
+            if (handle) { __zw_set_attr_handle(handle, 'buffer', ''); moAttr = 'buffer'; }
+            else { __zw_set_attr(sel, 'buffer', ''); moAttr = 'buffer'; }
+          } else {
+            if (handle && typeof __zw_remove_attr_handle === 'function') __zw_remove_attr_handle(handle, 'buffer');
+            else if (typeof __zw_remove_attr === 'function') __zw_remove_attr(sel, 'buffer');
+          }
         } else if (p === 'htmlFor' && (_zwTagFast(sel, handle) === 'LABEL' || _zwTagFast(sel, handle) === 'TEMPLATE')) {
           // `label.htmlFor = x`（R2840）——反射 `for` 属性（attr 名映射 htmlFor→for）。LABEL＋
           // TEMPLATE（k117i：reflect-html-for.tentative template.htmlFor 同 string 反射族）。

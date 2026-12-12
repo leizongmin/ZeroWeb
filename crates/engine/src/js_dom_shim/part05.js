@@ -10176,6 +10176,13 @@
       if (!entry) return null;
       if (entry.k === 'T') return globalThis.document.createTextNode(String(entry.v == null ? '' : entry.v));
       if (entry.k === 'C') return globalThis.document.createComment(String(entry.v == null ? '' : entry.v));
+      // 刀k303：PI 条目镜像（s173 detached 镜像同 s176 绑定面口径——engine
+      // ds_scoped_entry 已下发 t/v，缺臂时镜像域 PI 静默丢）。
+      if (entry.k === 'PI') {
+        return globalThis.document.createProcessingInstruction(
+          String(entry.t == null ? '' : entry.t),
+          String(entry.v == null ? '' : entry.v));
+      }
       if (entry.k !== 'E') return null;
       // R4100 成员资格快路 census（见 part03 __zwDetailsScan4100 门注）：声明式
       // shadow 树构建走主世界 createElement（非 `_zwMEl`），此处单独 census。
@@ -10284,6 +10291,16 @@
         // 刀k234：同 Text 臂（Comment 同走 R129 isComment 摘表分支）。
         _zwRegisterLeafChildLink176(_k201c, rootHandle);
         kids176.push(_k201c);
+      } else if (_entry176 && _entry176.k === 'PI') {
+        // 刀k303（wptfyi-html）：PI 条目绑 shim 本地 PI 节点（part02
+        // createProcessingInstruction 真 PI 视图五件套）——shadow 根首层直排
+        // `<?marker>`/`<?start>` 此前随 T/C 臂缺席被丢，DPU shadow-root 面
+        // marker/region 失配（partial-updates shadow-root 语料判据面）。
+        var _k303pi = globalThis.document.createProcessingInstruction(
+          String(_entry176.t == null ? '' : _entry176.t),
+          String(_entry176.v == null ? '' : _entry176.v));
+        _zwRegisterLeafChildLink176(_k303pi, rootHandle);
+        kids176.push(_k303pi);
       }
     }
     if (kids176.length) {

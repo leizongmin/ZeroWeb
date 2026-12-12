@@ -8475,6 +8475,12 @@
     if (typeof globalThis.__zwDocWriteSessSettle === 'function') {
       try { globalThis.__zwDocWriteSessSettle(); } catch (_fdSess355) {}
     }
+    // 刀k303（wptfyi-html）：declarative partial updates 交付毕全量应用——余量
+    // 模板（最后一个阻塞脚本之后完成解析者）在 load/testharness completion 前
+    // 落位（part15c 域实现；失败静默非安全边界）。
+    if (typeof globalThis.__zwDpuApplyAll === 'function') {
+      try { globalThis.__zwDpuApplyAll(); } catch (_fdDpuK303) {}
+    }
     globalThis.__zwDeliveryDrainActive = false;
     var _fdq355 = globalThis.__zwDrainPendingSrcArms || [];
     globalThis.__zwDrainPendingSrcArms = [];
