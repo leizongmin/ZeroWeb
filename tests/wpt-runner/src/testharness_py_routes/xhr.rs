@@ -534,7 +534,7 @@ pub(crate) fn route_xhr_authentication(
 pub(crate) fn route_xhr_image_gif(
     _ctx: &PyEndpointCtx,
     _clean: &str,
-    _path_part: &str,
+    path_part: &str,
     req: &zero_engine::fetch_bridge::FetchRequest,
 ) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
     // net-api M4-S20 fixture：xhr/resources/image.gif（responseurl 重定向
@@ -545,6 +545,27 @@ pub(crate) fn route_xhr_image_gif(
     ];
     let mut headers: Vec<(String, String)> = Vec::new();
     headers.push(("content-type".into(), "image/gif".into()));
+    // 刀xhr-dec：pipe=gzip 压缩臂（progress-events-response-data-gzip 判据面——
+    // 上游 image.gif 为静态文件经 wptserve pipe=gzip 通道压缩；runner 侧 image.gif
+    // 由本臂供给，pipe 压缩在臂内兑现）。CE + 压缩长 CL 头随体落地（progress 腿
+    // 断言 loaded ≥ CL；UA 解码在 dispatch 收口）。trickle 等 pipe token 本臂
+    // 不消费（runner 忽略未知 pipe——语料无时序断言面）。
+    let pipe_query = path_part.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let pipe_gzip = wpt_query_value(pipe_query, "pipe")
+        .map(|v| v.split('|').any(|token| token.trim() == "gzip"))
+        .unwrap_or(false);
+    let body = if pipe_gzip {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        use std::io::Write;
+        let _ = encoder.write_all(&body);
+        encoder.finish().unwrap_or_default()
+    } else {
+        body
+    };
+    if pipe_gzip {
+        headers.push(("content-encoding".into(), "gzip".into()));
+        headers.push(("content-length".into(), body.len().to_string()));
+    }
     wpt_add_fetch_metadata(&mut headers, req, 200);
     Some(Ok(zero_engine::fetch_bridge::FetchResponse {
         status: 200,

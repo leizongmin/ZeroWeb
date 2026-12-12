@@ -426,6 +426,23 @@ fn py_routes() -> &'static [PyRoute] {
             },
             handle: route_xhr_image_gif,
         },
+        // 刀xhr-dec：压缩回显端点（response-data-gzip/deflate 判据页）——仅 xhr/
+        // 语料引用（全库 grep 实证），DirSuffix 窄域；POST 可达（语料同步 XHR
+        // POST），置于尾部非 GET 405 门之前。
+        PyRoute {
+            matches: PyRouteMatch::DirSuffix {
+                dir: "xhr/",
+                suffix: "/gzip.py",
+            },
+            handle: route_xhr_gzip_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::DirSuffix {
+                dir: "xhr/",
+                suffix: "/zlib.py",
+            },
+            handle: route_xhr_zlib_py,
+        },
         PyRoute {
             matches: PyRouteMatch::Suffix("/echo-headers.py"),
             handle: route_echo_headers,
@@ -980,6 +997,52 @@ fn py_routes() -> &'static [PyRoute] {
 
 /// fetch handler 分派入口——原闭包体逐字节迁出（testharness.rs 原位只剩
 /// ctx 构建 + 本调用）；臂序/行为不变，后续批次在本文件内逐族转注册项。
+/// 刀xhr-dec（wptfyi-network 2026-12-13）：py 端点响应 Content-Encoding 透明解码
+/// 层——UA 网络层语义（xhr.spec send 步骤 12 响应体流经 content 解码；HTTP
+/// content coding gzip/deflate 膨胀）。收口点 = 注册表臂返回后（覆盖全部 py
+/// 端点）；CE 头唯一来源 = 刀xhr-dec 两压缩端点 + image.gif pipe=gzip，既有
+/// 响应零 CE 头——本层对存量面零改动（零 P2F）。头保持原样：CE 与压缩 CL
+/// 可见（response-data-gzip 判据面断言 getResponseHeader('content-encoding')
+/// 与 CL < 原文长），仅 body 膨胀；解码失败（截断/魔数不符）保原体不吞错。
+fn wpt_decode_content_encoding(
+    mut resp: zero_engine::fetch_bridge::FetchResponse,
+) -> zero_engine::fetch_bridge::FetchResponse {
+    use std::io::Read;
+    let encoding = resp
+        .headers
+        .iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case("content-encoding"))
+        .map(|(_, v)| v.trim().to_ascii_lowercase());
+    match encoding.as_deref() {
+        Some("gzip") | Some("deflate") => {}
+        _ => return resp,
+    }
+    let wire = resp
+        .body_bytes
+        .take()
+        .unwrap_or_else(|| std::mem::take(&mut resp.body).into_bytes());
+    let mut decoded = Vec::new();
+    let ok = match encoding.as_deref() {
+        Some("gzip") => flate2::read::GzDecoder::new(&wire[..])
+            .read_to_end(&mut decoded)
+            .is_ok(),
+        _ => flate2::read::ZlibDecoder::new(&wire[..])
+            .read_to_end(&mut decoded)
+            .is_ok(),
+    };
+    if ok {
+        resp.body = String::from_utf8_lossy(&decoded).into_owned();
+        resp.body_bytes = Some(decoded);
+    } else {
+        // 解码失败保原体不吞错——body 同步 lossy 回填（serialize_response 对
+        // UTF-8 body_bytes 落 body 字段——wire 序列化契约 FetchResponse::body
+        // 为 lossy 文本回退，清空会伪空体）。
+        resp.body = String::from_utf8_lossy(&wire).into_owned();
+        resp.body_bytes = Some(wire);
+    }
+    resp
+}
+
 pub(crate) fn dispatch(
     ctx: &PyEndpointCtx,
     req: &zero_engine::fetch_bridge::FetchRequest,
@@ -1016,7 +1079,10 @@ pub(crate) fn dispatch(
             continue;
         }
         if let Some(result) = (route.handle)(ctx, clean, &path_part, req) {
-            return result;
+            // 刀xhr-dec：响应 Content-Encoding 透明解码收口（UA 网络层语义——
+            // 上游 wptserve 端点发压缩体，浏览器 decode 前透明膨胀）。头保持
+            // 原样（CE/压缩 CL 可见——response-data-gzip 判据面），仅体替换。
+            return result.map(wpt_decode_content_encoding);
         }
     }
 

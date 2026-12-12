@@ -4,9 +4,8 @@
 //! 实证 29 页 56 子测为端点门控失败（页请求未注册端点 → dispatch 落穿静态读 →
 //! 404 空体，跨源面 CORS 判据失败 → Failed to fetch）。上游源逐字对照
 //! https://github.com/web-platform-tests/wpt/blob/3159769/xhr/resources/<name>.py。
-//! 暂缓两压缩端点：gzip.py/zlib.py 需要 deflate 压缩依赖 + fetch 桥
-//! Content-Encoding 解码（响应解不出即恒真败，移植零收益），FIXME 挂 runner
-//! 解码刀面。
+//! 刀xhr-ep 曾暂缓的两压缩端点（gzip.py/zlib.py）已由刀xhr-dec（wptfyi-network
+//! 2026-12-13）清偿——flate2 压缩 + dispatch 响应 Content-Encoding 解码收口。
 
 use super::*;
 
@@ -658,7 +657,87 @@ pub(crate) fn route_xhr_ep_infinite_redirects(
     )))
 }
 
-// gzip.py / zlib.py——FIXME: 压缩端点暂缓（wptfyi-network DC-2 刀xhr-ep 收账）：
-// 响应需真实 deflate 压缩（runner 无 flate2 类依赖）且判据页断言 UA 侧
-// Content-Encoding 解码回显（fetch 桥无解码层）——两层缺位时移植恒真败零收益。
-// 解码刀面（fetch 桥 Content-Encoding gzip/deflate + 压缩依赖引入）另立后补臂。
+// gzip.py / zlib.py——刀xhr-dec（wptfyi-network 2026-12-13）：刀xhr-ep 暂缓注记
+// 清偿。上游 1:1（pin 315976933 xhr/resources/gzip.py|zlib.py）：GET `?content=`
+// 原样字节（Latin-1 还原，status.py 同口径）否则请求体（body_bytes 优先——
+// binary body 保真）→ flate2 压缩 → CE 头 + 压缩长 CL 头。判据页
+//（response-data-gzip/deflate）断言 UA 侧解码回显 + CE 头可见 + CL 为压缩长
+// ——UA 解码层在 dispatch 收口（mod.rs wpt_decode_content_encoding）。
+
+/// 压缩回显端点族共用装配。
+fn route_xhr_compress_echo(
+    req: &zero_engine::fetch_bridge::FetchRequest,
+    path_part: &str,
+    encoding: &str,
+    encode: fn(Vec<u8>) -> Vec<u8>,
+) -> zero_engine::fetch_bridge::FetchResponse {
+    let query = path_part.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let output: Vec<u8> = wpt_query_value_bytes(query, "content")
+        .map(|v| v.chars().map(|c| c as u8).collect())
+        .or_else(|| req.body_bytes.clone())
+        .or_else(|| req.body.clone().map(|b| b.into_bytes()))
+        .unwrap_or_default();
+    let compressed = encode(output);
+    // 头面 1:1 上游（Content-type text/plain / Content-Encoding / X-Request-Method
+    // / X-Request-Query（query 或 "NO"）/ X-Request-Content-Length|Content-Type
+    // （请求头回显或 "NO"）/ Content-Length = 压缩长）。
+    let headers = vec![
+        ("content-type".to_string(), "text/plain".to_string()),
+        ("content-encoding".to_string(), encoding.to_string()),
+        ("x-request-method".to_string(), req.method.clone()),
+        (
+            "x-request-query".to_string(),
+            if query.is_empty() {
+                "NO".to_string()
+            } else {
+                query.to_string()
+            },
+        ),
+        (
+            "x-request-content-length".to_string(),
+            ep_req_header(req, "content-length").unwrap_or_else(|| "NO".to_string()),
+        ),
+        (
+            "x-request-content-type".to_string(),
+            ep_req_header(req, "content-type").unwrap_or_else(|| "NO".to_string()),
+        ),
+        ("content-length".to_string(), compressed.len().to_string()),
+    ];
+    ep_response(req, 200, "OK", headers, compressed)
+}
+
+/// gzip 整段压缩（上游 gzip.GzipFile mode="w"——默认压缩级）。
+fn gzip_encode(data: Vec<u8>) -> Vec<u8> {
+    use std::io::Write;
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    let _ = encoder.write_all(&data);
+    encoder.finish().unwrap_or_default()
+}
+
+/// zlib 整段压缩（上游 zlib.compress(output, 9)——压缩级 9）。
+fn zlib_encode(data: Vec<u8>) -> Vec<u8> {
+    use std::io::Write;
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(9));
+    let _ = encoder.write_all(&data);
+    encoder.finish().unwrap_or_default()
+}
+
+/// xhr/resources/gzip.py 臂。
+pub(crate) fn route_xhr_gzip_py(
+    _ctx: &PyEndpointCtx,
+    _clean: &str,
+    path_part: &str,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
+    Some(Ok(route_xhr_compress_echo(req, path_part, "gzip", gzip_encode)))
+}
+
+/// xhr/resources/zlib.py 臂。
+pub(crate) fn route_xhr_zlib_py(
+    _ctx: &PyEndpointCtx,
+    _clean: &str,
+    path_part: &str,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
+    Some(Ok(route_xhr_compress_echo(req, path_part, "deflate", zlib_encode)))
+}

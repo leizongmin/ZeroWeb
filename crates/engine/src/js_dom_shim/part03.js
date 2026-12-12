@@ -320,9 +320,21 @@
         }
       }
     };
+    // 刀xhr-dec：XML 声明 encoding 伪属性嗅探——ASCII 首 1024 字节窗内取
+    // `<?xml ... ?>` 声明段（XML 声明必居文档首），段内 encoding="..."/'...'
+    // 伪属性值作 TextDecoder label；无声明/无伪属性 → null（回落 UTF-8）。
+    function _zwXhrXmlPrologEncoding(bytes) {
+      var n = bytes.length < 1024 ? bytes.length : 1024;
+      var head = '';
+      for (var pi = 0; pi < n; pi++) head += String.fromCharCode(bytes[pi]);
+      var decl = /^<\?xml[\s\S]{0,990}?\?>/.exec(head);
+      if (!decl) return null;
+      var enc = /\bencoding\s*=\s*("([^"]*)"|'([^']*)')/.exec(decl[0]);
+      return enc ? (enc[2] !== undefined ? enc[2] : enc[3]) : null;
+    }
     // net-api M5-S11：响应体解码共享链（fill 主路径与 bad-chunk 部分体同构——
     // BOM 嗅探 + override/replacement 语义一处维护）。
-    function _zwXhrDecode(bytes) {
+    function _zwXhrDecode(bytes, allowProlog) {
       // encoding-compat M3：Encoding #decode 的 BOM 嗅探序——响应字节首部 BOM
       // （UTF-8/UTF-16LE/BE）优先于 label 定解码器（unsupported-encodings：
       // override=utf-32 表外回退后 FF FE BOM → utf-16le 面）。
@@ -354,6 +366,20 @@
       }
       if (bomEnc) {
         return new TextDecoder(bomEnc).decode(bytes);
+      }
+      // 刀xhr-dec：XML prolog 编码嗅探——label 缺席（BOM 未命中且无 charset 参/
+      // override）时 XML essence 响应先扫 `<?xml ... encoding=?>` 声明伪属性再落
+      // UTF-8（序 = BOM > charset 参 > prolog > UTF-8）。嗅探门 = rt ''（default）
+      // 或 'document' 响应面且 XML essence——responsetext-decoding 语料 :49
+      //「default + application/xml 无参」嗅探腿（期望 1252 解码）vs :71 rt
+      // 'text' 同 body 同 CT 期望 UTF-8 不嗅探（Chrome 互操作判据）；HTML 面
+      // 「An HTML-ish response isn't sniffed」由 essence 门排除（document 臂
+      // HTML 的 meta 嗅探走 _zwXhrScanMetaCharset 独立链）。
+      if (allowProlog && !label && ctParsed && _zwXhrIsXmlMime(ctParsed.type + '/' + ctParsed.subtype)) {
+        var prologEnc = _zwXhrXmlPrologEncoding(bytes);
+        if (prologEnc) {
+          try { return new TextDecoder(prologEnc).decode(bytes); } catch (_eXhrProlog) {}
+        }
       }
       if (label) {
         try { return new TextDecoder(label).decode(bytes); } catch (_eXhrCharset) { return new TextDecoder().decode(bytes); }
@@ -642,13 +668,18 @@
       var bytes = bytesOverride != null ? bytesOverride
         : (response._bodyBytes != null ? response._bodyBytes
         : _zw_utf8_encode(response._bodyText == null ? '' : String(response._bodyText)));
+      // 刀xhr-dec：rt 读取前移（XML prolog 嗅探门参——bad-chunk 部分体与主路径
+      // 同构）。门 = default（''）或 document——显式 'text' 不嗅探（responsetext
+      // 语料 :71 判据；见 _zwXhrDecode prolog 层注记）。
+      var rt = self._zwXhrResponseType || '';
+      var sniffProlog = rt === '' || rt === 'document';
       // net-api M5-S11：bad-chunk XHR 面（M5-S9 标记头扩 XHR 路径）——异步中段网络
       // 错误：good 字节先按 HEADERS_RECEIVED + LOADING 面兑现（部分体可见——
       // response-body-errors rs3「TEST_CHUNK 可见」断言面），随后 request error
       // steps（响应全清 + rs4 + error/loadend (0,0,false)——「clear response on bad
       // chunk」+ event-error「zeros」面）。同步路径在 send 调用点直接抛 NetworkError。
       if (self._zwXhrAsync && response._bodyErrorAfter != null) {
-        self.responseText = _zwXhrDecode(bytes.slice(0, response._bodyErrorAfter | 0));
+        self.responseText = _zwXhrDecode(bytes.slice(0, response._bodyErrorAfter | 0), sniffProlog);
         changeReadyState(3);
         var bcGen = self._zwReqGen;
         setTimeout(function () {
@@ -674,14 +705,13 @@
         }, 0);
         return;
       }
-      var text = _zwXhrDecode(bytes);
+      var text = _zwXhrDecode(bytes, sniffProlog);
       self.responseText = text;
       // 刀xhre-sprn：''/text 态 response 同步补写（xhr.spec #the-response-attribute
       // getter——responseType '' or "text" 时返回 responseText 同值；旧实现只写
       // responseText，response 槽留空——response-invalid-responsetype 页
       // assert_equals(client.response, 'bottom\n') 面根因）。
       self.response = text;
-      var rt = self._zwXhrResponseType || '';
       // 刀wptfyi-dc2：responseXML 延迟兑现槽——spec set a document response 属
       // handle response end-of-body（rs(3) 后、rs(4) 前写入），LOADING 帧
       // responseXML 须保持 null（abort-during-loading「rs(3) handler 内
@@ -736,7 +766,12 @@
         if (!docMime) {
           var docCtRaw = self._zwXhrResponseHeaders['content-type'];
           var docParsed = docCtRaw ? _zwParseMimeType(docCtRaw) : null;
-          docMime = docParsed ? _zwSerializeMimeType(docParsed) : null;
+          // 刀xhr-dec：分支匹配用 essence（type/subtype）——serialize 含参数
+          //（'text/html;charset=utf-8'）恒失配 text/html 分支 → 带 charset 参的
+          // HTML 响应落 else null（responsedocument-decoding 两腿 responseXML
+          // null 根因）。charset 参仍由下方编码链经 docParsed.params 消费；
+          // XML 分支 _zwXhrIsXmlMime 本就按 essence 判（行为不变）。
+          docMime = docParsed ? docParsed.type + '/' + docParsed.subtype : null;
         }
         // 刀xhre-rxml：MIME failure/缺席回落 text/xml（xhr.spec set a document
         // response——media-type 面 ''/bogus/bogus+xml/application 四腿必 parse；
@@ -838,6 +873,13 @@
       // 事件序面依赖 total/computable 同源）。
       var clVal = parseInt(self._zwXhrResponseHeaders['content-length'], 10);
       if (isNaN(clVal) || clVal < 0) clVal = 0;
+      // 刀xhr-dec：CE 响应进度面——UA 侧 content 解码（gzip/deflate）后 loaded 恒
+      // 为**线上压缩字节**（CL 头值），解码后总长不可知 → lengthComputable=false
+      // ＋ total=0（progress-events-response-data-gzip loadend「even if total is
+      // not computable」分支：total===0 且 loaded ≥ CL——loaded=压缩 CL 恰等）。
+      // 存量响应零 CE 头（CE 唯一来源 = 刀xhr-dec runner 端点族）——零 P2F 面。
+      var ceHdr = String(self._zwXhrResponseHeaders['content-encoding'] || '').toLowerCase();
+      var ceActive = ceHdr === 'gzip' || ceHdr === 'deflate';
       if (!syncMode) {
         // net-api M4-S21：LOADING readystatechange 可多次发射（spec processBodyChunk——
         // 每块一发）。刀wptfyi-dc2：finite 模型按端点块标记发射——trickle 端点
@@ -855,7 +897,7 @@
         if (_zwPendingRx !== null) self.responseXML = _zwPendingRx;
         // net-api M4-S21：progress（spec handle response end-of-body 步骤 6——async 限定）。
         if (self._zwXhrAsync !== false) {
-          fireP('progress', bytes.length, clVal, clVal !== 0);
+          fireP('progress', ceActive ? clVal : bytes.length, ceActive ? 0 : clVal, ceActive ? false : clVal !== 0);
         }
       } else if (_zwPendingRx !== null) {
         self.responseXML = _zwPendingRx;
@@ -865,8 +907,8 @@
       // 刀wptfyi-dc2：abort 于 rs(4) handler（DONE 态步骤 3 置 UNSENT，静默）→
       // load/loadend 不发（spec abort 后无后续事件面）。
       if (self._zwXhrAborted) return;
-      fireP('load', bytes.length, clVal, clVal !== 0);
-      fireP('loadend', bytes.length, clVal, clVal !== 0);
+      fireP('load', ceActive ? clVal : bytes.length, ceActive ? 0 : clVal, ceActive ? false : clVal !== 0);
+      fireP('loadend', ceActive ? clVal : bytes.length, ceActive ? 0 : clVal, ceActive ? false : clVal !== 0);
     };
     self.send = function(body) {
       if (self.readyState !== 1) {
