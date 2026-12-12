@@ -1,0 +1,92 @@
+<!DOCTYPE HTML>
+<meta charset="utf-8">
+<title>k360 probe: AAR MV op replay reactions</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<div id="container"></div>
+<script>
+let elementCount = 0;
+function createCustomElementClass() {
+  const log = [];
+  const name = `custom-elem-${++elementCount}`;
+  const cls = class extends HTMLElement {
+    constructor() { super(); log.push("constructed"); }
+    connectedCallback() { log.push("connected"); }
+    disconnectedCallback() { log.push("disconnected"); }
+  };
+  customElements.define(name, cls);
+  return { name, cls, log };
+}
+
+// D-a: 单写 misnested AAR——反应序六拍 + 终树。
+promise_test(async (t) => {
+  const container = document.getElementById("container");
+  t.add_cleanup(() => container.replaceChildren());
+  const { name, log } = createCustomElementClass();
+  const writer = container.streamHTMLUnsafe({ sanitizer: { elements: ["b", "div", name] } }).getWriter();
+  await writer.write(`<b><div><${name}>text</${name}></b></div>`);
+  await writer.close();
+  assert_equals(container.innerHTML, `<b></b><div><b><${name}>text</${name}></b></div>`, "D-a final tree");
+  assert_array_equals(log, ["constructed", "connected", "disconnected", "connected", "disconnected", "connected"], "D-a reactions");
+}, "D-a single-write misnested AAR reactions");
+
+// D-b: 两写 misnested AAR——chunk 界跨 AAR 移动账随次写补发。
+promise_test(async (t) => {
+  const container = document.getElementById("container");
+  t.add_cleanup(() => container.replaceChildren());
+  const { name, log } = createCustomElementClass();
+  const writer = container.streamHTMLUnsafe({ sanitizer: { elements: ["b", "div", name] } }).getWriter();
+  await writer.write(`<b><div><${name}>text</${name}>`);
+  await writer.write(`</b></div>`);
+  await writer.close();
+  assert_equals(container.innerHTML, `<b></b><div><b><${name}>text</${name}></b></div>`, "D-b final tree");
+  assert_array_equals(log, ["constructed", "connected", "disconnected", "connected", "disconnected", "connected"], "D-b reactions");
+}, "D-b two-chunk misnested AAR reactions");
+
+// D-c: 无 sanitizer 面（Unsafe 无 options）——同一反应序。
+promise_test(async (t) => {
+  const container = document.getElementById("container");
+  t.add_cleanup(() => container.replaceChildren());
+  const { name, log } = createCustomElementClass();
+  const writer = container.streamHTMLUnsafe().getWriter();
+  await writer.write(`<b><div><${name}>t</${name}></b></div>`);
+  await writer.close();
+  assert_array_equals(log, ["constructed", "connected", "disconnected", "connected", "disconnected", "connected"], "D-c reactions");
+  assert_equals(container.innerHTML, `<b></b><div><b><${name}>t</${name}></b></div>`, "D-c final tree");
+}, "D-c unsafe no-options misnested AAR reactions");
+
+// D-d: 非 CE 邻域零漂移——普通 misnested innerHTML 批解析面终树不变（无 M 面）。
+test(() => {
+  const container = document.getElementById("container");
+  container.innerHTML = "<b><div><span>x</span></b></div>";
+  assert_equals(container.innerHTML, "<b></b><div><b><span>x</span></b></div>", "D-d static batch tree");
+  container.replaceChildren();
+}, "D-d static innerHTML misnested tree unchanged");
+
+// D-e: safe streamHTML（sanitizer 在席）——反应序同 Unsafe 面。
+promise_test(async (t) => {
+  const container = document.getElementById("container");
+  t.add_cleanup(() => container.replaceChildren());
+  const { name, log } = createCustomElementClass();
+  const writer = container.streamHTML({ sanitizer: { elements: ["b", "div", name] } }).getWriter();
+  await writer.write(`<b><div><${name}>t</${name}></b></div>`);
+  await writer.close();
+  assert_array_equals(log, ["constructed", "connected", "disconnected", "connected", "disconnected", "connected"], "D-e reactions");
+  assert_equals(container.innerHTML, `<b></b><div><b><${name}>t</${name}></b></div>`, "D-e final tree");
+}, "D-e safe streamHTML misnested AAR reactions");
+
+// D-f: streamAppendHTMLUnsafe——append 语境同反应序（容器既有子不受扰）。
+promise_test(async (t) => {
+  const container = document.getElementById("container");
+  t.add_cleanup(() => container.replaceChildren());
+  const { name, log } = createCustomElementClass();
+  const writer = container.streamAppendHTMLUnsafe({ sanitizer: { elements: ["b", "div", name] } }).getWriter();
+  await writer.write(`<b><div><${name}>t</${name}></b></div>`);
+  await writer.close();
+  assert_array_equals(log, ["constructed", "connected", "disconnected", "connected", "disconnected", "connected"], "D-f reactions");
+  assert_equals(container.innerHTML, `<b></b><div><b><${name}>t</${name}></b></div>`, "D-f final tree");
+}, "D-f streamAppendHTMLUnsafe misnested AAR reactions");
+</script>
+</body>
+</html>
