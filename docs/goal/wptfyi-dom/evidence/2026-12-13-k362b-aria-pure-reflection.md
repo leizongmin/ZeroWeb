@@ -50,6 +50,7 @@ setter 两侧早已正确（part05 enum setter 逐字、part04 role setter 逐�
 
 - 刀字节直跑 **4640P/40F**：39F 家基底逐名恒等（normalized roster comm 只有 `test_element_aria_r2807` 独苗 only-in-k362b，only-in-k361 空）——新红即刀语义联动的 legacy 期望（缺省断言 `''`），无引擎侧意外面。
 - part06.rs 期望修复后 rerun **4640P/39F 家基底恢复**（r2807 翻绿），独立两套 rerun 同数。
+- D 实例 wc repeat 腿（交叉火力复盘时仍在飞，事后确认完成）：**21970P/299F/11T——对 battery 除 idlsetters 页外逐名恒等**（comm 非该页差异空）、F 299 恒等、idlsetters 页 2683P＋整页 T1（尾部截 17 行）——battery 语料级复现第三重加固（wobble 六样本谱系 2700/2696/2683+T1 电池语境＋2700 绿/2686+T1/2667+T1 solo 语境，零翻红）。
 
 ### tt 腿
 
