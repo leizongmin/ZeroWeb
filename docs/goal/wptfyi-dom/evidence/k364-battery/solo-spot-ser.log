@@ -1,0 +1,30 @@
+bash tests/wpt-runner/scripts/fetch-web-components-subset.sh
+web-components subset ready: 175+62+20+10+15+2+54+28 cases + 5+4+1+1+3+2+21 helpers @ 92cf24df3e2a
+rustc -O scripts/test-guard.rs -o target/test-guard
+cargo build --release --bin zero-wpt-runner
+./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit 600 -- ./target/release/zero-wpt-runner testharness-web-components scoped-custom-element-registry-serialization
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: A global registry child of a global registry parent does not serialize the attribute
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: A null registry child of a global registry parent serializes the attribute
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: Serialization entry points agree for a scoped registry boundary
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: A null registry child of a null registry parent does not redundantly serialize the attribute
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: Serialization entry points omit a child using the same scoped registry as its parent
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: outerHTML omits the attribute when a null registry matches its parent
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: A different scoped registry child serializes the attribute
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: A global registry child of a null registry parent does not serialize an inverse marker
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: A global registry child of a scoped registry parent does not serialize an inverse marker
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: A detached global registry element does not serialize the attribute
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: A detached null registry element serializes the attribute
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: A detached scoped registry element serializes the attribute
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: A null registry element in a DocumentFragment serializes the attribute like a detached one
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: A shadow tree child compares against its null registry ShadowRoot
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: A null registry shadow tree child serializes a boundary from a global registry ShadowRoot
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: ShadowRoot serialization omits a child using the same scoped registry
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: Template serialization uses the template contents registry
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: Nested template serialization uses the template contents registry
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: A synthesized registry attribute precedes content attributes
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: Serialization preserves an existing non-empty attribute value
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: Serialization does not repeat the attribute through a null registry subtree
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: A serialized null registry boundary survives reparsing without redundant markers
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: A serialized scoped registry boundary reparses as null and can be initialized
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: A registry boundary on a non-HTML element does not synthesize the attribute
+Pass custom-elements/registries/scoped-custom-element-registry-serialization.html :: A literal attribute on a non-HTML element serializes without registry semantics

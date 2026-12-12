@@ -1,0 +1,138 @@
+bash tests/wpt-runner/scripts/fetch-gap-batch1-subset.sh
+gap-batch1 corpus subset already present (WPT 315976933870b34d6ea30e3f6643403edae678ba); FORCE=1 to refetch
+rustc -O scripts/test-guard.rs -o target/test-guard
+cargo build --release --bin zero-wpt-runner
+./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit 1800 -- ./target/release/zero-wpt-runner testharness-subresource-integrity 
+Fail subresource-integrity/subresource-integrity.html :: Style: Same-origin with correct sha256 hash
+  assert_equals: expected "rgb(255, 255, 0)" but got "rgba(0, 0, 0, 0)"
+Fail subresource-integrity/subresource-integrity.html :: Style: Same-origin with correct sha384 hash
+  assert_equals: expected "rgb(255, 255, 0)" but got "rgba(0, 0, 0, 0)"
+Fail subresource-integrity/subresource-integrity.html :: Style: Same-origin with correct sha512 hash
+  assert_equals: expected "rgb(255, 255, 0)" but got "rgba(0, 0, 0, 0)"
+Fail subresource-integrity/subresource-integrity.html :: Style: Same-origin with empty integrity
+  assert_equals: expected "rgb(255, 255, 0)" but got "rgba(0, 0, 0, 0)"
+Fail subresource-integrity/subresource-integrity.html :: Style: Same-origin with non-Base64 integrity
+  assert_equals: expected "rgb(255, 255, 0)" but got "rgba(0, 0, 0, 0)"
+Fail subresource-integrity/subresource-integrity.html :: Style: Same-origin with incorrect hash.
+  assert_unreached: Bad load succeeded. Reached unreachable code
+Fail subresource-integrity/subresource-integrity.html :: Style: Same-origin with multiple sha256 hashes, including correct.
+  assert_equals: expected "rgb(255, 255, 0)" but got "rgba(0, 0, 0, 0)"
+Fail subresource-integrity/subresource-integrity.html :: Style: Same-origin with multiple sha256 hashes, including unknown algorithm.
+  assert_equals: expected "rgb(255, 255, 0)" but got "rgba(0, 0, 0, 0)"
+Fail subresource-integrity/subresource-integrity.html :: Style: Same-origin with sha256 mismatch, sha512 match
+  assert_equals: expected "rgb(255, 255, 0)" but got "rgba(0, 0, 0, 0)"
+Fail subresource-integrity/subresource-integrity.html :: Style: Same-origin with sha256 match, sha512 mismatch
+  assert_unreached: Bad load succeeded. Reached unreachable code
+Fail subresource-integrity/subresource-integrity.html :: Style: <crossorigin='anonymous'> with correct hash, ACAO: *
+  assert_equals: expected "rgb(255, 255, 0)" but got "rgba(0, 0, 0, 0)"
+Fail subresource-integrity/subresource-integrity.html :: Style: <crossorigin='anonymous'> with incorrect hash, ACAO: *
+  assert_unreached: Bad load succeeded. Reached unreachable code
+Fail subresource-integrity/subresource-integrity.html :: Style: <crossorigin='use-credentials'> with correct hash, CORS-eligible
+  assert_equals: expected "rgb(255, 255, 0)" but got "rgba(0, 0, 0, 0)"
+Fail subresource-integrity/subresource-integrity.html :: Style: <crossorigin='use-credentials'> with incorrect hash CORS-eligible
+  assert_unreached: Bad load succeeded. Reached unreachable code
+Fail subresource-integrity/subresource-integrity.html :: Style: <crossorigin='anonymous'> with CORS-ineligible resource
+  assert_unreached: Bad load succeeded. Reached unreachable code
+Fail subresource-integrity/subresource-integrity.html :: Style: Cross-origin, not CORS request, with correct hash
+  assert_unreached: Bad load succeeded. Reached unreachable code
+Fail subresource-integrity/subresource-integrity.html :: Style: Cross-origin, not CORS request, with hash mismatch
+  assert_unreached: Bad load succeeded. Reached unreachable code
+Fail subresource-integrity/subresource-integrity.html :: Style: Cross-origin, empty integrity
+  assert_equals: expected "rgb(255, 255, 0)" but got "rgba(0, 0, 0, 0)"
+Fail subresource-integrity/subresource-integrity.html :: Style: Same-origin with correct hash, options.
+  assert_equals: expected "rgb(255, 255, 0)" but got "rgba(0, 0, 0, 0)"
+Fail subresource-integrity/subresource-integrity.html :: Style: Same-origin with unknown algorithm only.
+  assert_equals: expected "rgb(255, 255, 0)" but got "rgba(0, 0, 0, 0)"
+Fail subresource-integrity/subresource-integrity.html :: Style: Same-origin with correct sha256 hash, rel='stylesheet license'
+  assert_equals: expected "rgb(255, 255, 0)" but got "rgba(0, 0, 0, 0)"
+Fail subresource-integrity/subresource-integrity.html :: Style: Same-origin with correct sha256 hash, rel='license stylesheet'
+  assert_equals: expected "rgb(255, 255, 0)" but got "rgba(0, 0, 0, 0)"
+Fail subresource-integrity/subresource-integrity.html :: Style: Same-origin with correct sha256 and sha512 hash, rel='alternate stylesheet' enabled
+  assert_equals: expected "rgb(255, 0, 0)" but got "rgba(0, 0, 0, 0)"
+Fail subresource-integrity/subresource-integrity.html :: Style: Same-origin with incorrect sha256 and sha512 hash, rel='alternate stylesheet' enabled
+  assert_unreached: Bad load succeeded. Reached unreachable code
+Fail subresource-integrity/subresource-integrity.html :: Script: Same-origin with non-Base64 hash.
+  assert_unreached: Good load fired error handler. Reached unreachable code
+Pass subresource-integrity/subresource-integrity.html :: Script: Same-origin with incorrect hash.
+Fail subresource-integrity/subresource-integrity.html :: Script: Same-origin with empty integrity => set to incorrect hash after prepare.
+  assert_unreached: Good load fired error handler. Reached unreachable code
+Fail subresource-integrity/subresource-integrity.html :: Script: Same-origin with correct integrity => set to incorrect hash after prepare.
+  assert_unreached: Good load fired error handler. Reached unreachable code
+Pass subresource-integrity/subresource-integrity.html :: Script: Same-origin with sha256 match, sha512 mismatch
+Pass subresource-integrity/subresource-integrity.html :: Script: <crossorigin='anonymous'> with incorrect hash, ACAO: *
+Pass subresource-integrity/subresource-integrity.html :: Script: <crossorigin='use-credentials'> with incorrect hash CORS-eligible
+Pass subresource-integrity/subresource-integrity.html :: Script: Cross-origin, not CORS request, with hash mismatch
+Fail subresource-integrity/subresource-integrity.html :: Script: Same-origin with correct hash, options.
+  assert_unreached: Good load fired error handler. Reached unreachable code
+Fail subresource-integrity/subresource-integrity.html :: Script: Same-origin with unknown algorithm only.
+  assert_unreached: Good load fired error handler. Reached unreachable code
+Pass subresource-integrity/subresource-integrity.html :: Script: Same-origin with correct sha256 hash.
+Pass subresource-integrity/subresource-integrity.html :: Script: Same-origin with correct sha384 hash.
+Pass subresource-integrity/subresource-integrity.html :: Script: Same-origin with correct sha512 hash.
+Pass subresource-integrity/subresource-integrity.html :: Script: Same-origin with empty integrity.
+Fail subresource-integrity/subresource-integrity.html :: Script: Same-origin with incorrect integrity => cleared after prepare.
+  assert_unreached: Bad load succeeded. Reached unreachable code
+Fail subresource-integrity/subresource-integrity.html :: Script: Same-origin with incorrect integrity => set to correct hash after prepare.
+  assert_unreached: Bad load succeeded. Reached unreachable code
+Pass subresource-integrity/subresource-integrity.html :: Script: Same-origin with multiple sha256 hashes, including correct.
+Pass subresource-integrity/subresource-integrity.html :: Script: Same-origin with multiple sha256 hashes, including unknown algorithm.
+Pass subresource-integrity/subresource-integrity.html :: Script: Same-origin with sha256 mismatch, sha512 match
+Pass subresource-integrity/subresource-integrity.html :: Script: <crossorigin='anonymous'> with correct hash, ACAO: *
+Pass subresource-integrity/subresource-integrity.html :: Script: <crossorigin='use-credentials'> with correct hash, CORS-eligible
+Fail subresource-integrity/subresource-integrity.html :: Script: <crossorigin='anonymous'> with CORS-ineligible resource
+  assert_unreached: Bad load succeeded. Reached unreachable code
+Fail subresource-integrity/subresource-integrity.html :: Script: Cross-origin, not CORS request, with correct hash
+  assert_unreached: Bad load succeeded. Reached unreachable code
+Pass subresource-integrity/subresource-integrity.html :: Script: Cross-origin, empty integrity
+Pass subresource-integrity/integrity-policy/preload-script-with-integrity.https.html :: Script with integrity in initial HTML should not trigger Integrity-Policy reports (tests preload scanner)
+Timeout subresource-integrity/integrity-policy/parsing.html?type=enforce :: subresource-integrity/integrity-policy/parsing.html?type=enforce
+  testharness completion callback was not called (test=function, hook=function, scripts=[206416, 9849, 2712, 0, 3920], state={"loaded":true,"pending":11,"phase":2,"tests":11}, test_wait=false)
+Pass subresource-integrity/integrity-policy/parsing.html?type=report :: Ensure that test is working with a valid destination
+Pass subresource-integrity/integrity-policy/parsing.html?type=report :: Ensure that test is working with a valid destination and source
+Timeout subresource-integrity/integrity-policy/parsing.html?type=report :: subresource-integrity/integrity-policy/parsing.html?type=report
+  testharness completion callback was not called (test=function, hook=function, scripts=[206416, 9849, 2712, 0, 3920], state={"loaded":true,"pending":9,"phase":3,"tests":11}, test_wait=false)
+Timeout subresource-integrity/integrity-policy/style.https.html?reporting=false :: subresource-integrity/integrity-policy/style.https.html?reporting=false
+  testharness completion callback was not called (test=function, hook=function, scripts=[206416, 9849, 2712, 3179, 0, 10722], state={"loaded":true,"pending":12,"phase":2,"tests":12}, test_wait=false)
+Timeout subresource-integrity/integrity-policy/style.https.html?reporting=true :: subresource-integrity/integrity-policy/style.https.html?reporting=true
+  testharness completion callback was not called (test=function, hook=function, scripts=[206416, 9849, 2712, 3179, 0, 10722], state={"loaded":true,"pending":12,"phase":2,"tests":12}, test_wait=false)
+Timeout subresource-integrity/integrity-policy/script.https.html?reporting=false :: subresource-integrity/integrity-policy/script.https.html?reporting=false
+  testharness completion callback was not called (test=function, hook=function, scripts=[206416, 9849, 2712, 3179, 0, 10314], state={"loaded":true,"pending":12,"phase":2,"tests":12}, test_wait=false)
+Timeout subresource-integrity/integrity-policy/script.https.html?reporting=true :: subresource-integrity/integrity-policy/script.https.html?reporting=true
+  testharness completion callback was not called (test=function, hook=function, scripts=[206416, 9849, 2712, 3179, 0, 10314], state={"loaded":true,"pending":12,"phase":2,"tests":12}, test_wait=false)
+Timeout subresource-integrity/integrity-policy/tentative/signature.https.html :: Ensure that a script with signature integrity runs
+  Test timed out
+Fail subresource-integrity/signatures/tentative/accept-signature.parser-inserted.html :: Single, valid integrity assertion.
+  assert_equals: expected (string) "true" but got (object) null
+Fail subresource-integrity/signatures/tentative/accept-signature.parser-inserted.html :: One matching + malformed integrity assertion.
+  assert_equals: expected (string) "true" but got (object) null
+Fail subresource-integrity/signatures/tentative/accept-signature.parser-inserted.html :: One matching + one mismatching integrity assertion.
+  assert_equals: expected (string) "true" but got (object) null
+Fail subresource-integrity/signatures/tentative/accept-signature.parser-inserted.html :: One matching + one mismatching + malformed integrity assertion.
+  assert_equals: expected (string) "true" but got (object) null
+Pass subresource-integrity/signatures/tentative/inline.html :: No `signature`, no `integrity` => executes
+Pass subresource-integrity/signatures/tentative/inline.html :: No `signature`, invalid `integrity` => executes
+Pass subresource-integrity/signatures/tentative/inline.html :: No `signature`, valid `integrity` => executes
+Pass subresource-integrity/signatures/tentative/inline.html :: No `signature`, multiple `integrity` => executes
+Pass subresource-integrity/signatures/tentative/inline.html :: invalid `signature`, no `integrity` => executes
+Pass subresource-integrity/signatures/tentative/inline.html :: invalid `signature`, invalid `integrity` => executes
+Pass subresource-integrity/signatures/tentative/inline.html :: invalid `signature`, valid `integrity` => executes
+Pass subresource-integrity/signatures/tentative/inline.html :: invalid `signature`, multiple `integrity` => executes
+Fail subresource-integrity/signatures/tentative/inline.html :: valid `signature`, no `integrity` => blocked
+  assert_unreached: Should be blocked. Reached unreachable code
+Fail subresource-integrity/signatures/tentative/inline.html :: valid `signature`, invalid `integrity` => blocked
+  assert_unreached: Should be blocked. Reached unreachable code
+Pass subresource-integrity/signatures/tentative/inline.html :: valid `signature`, valid `integrity` => executes
+Pass subresource-integrity/signatures/tentative/inline.html :: valid `signature`, multiple `integrity` => executes
+Fail subresource-integrity/signatures/tentative/inline.html :: multiple `signature`, no `integrity` => blocked
+  assert_unreached: Should be blocked. Reached unreachable code
+Fail subresource-integrity/signatures/tentative/inline.html :: multiple `signature`, invalid `integrity` => blocked
+  assert_unreached: Should be blocked. Reached unreachable code
+Pass subresource-integrity/signatures/tentative/inline.html :: multiple `signature`, valid `integrity` => executes
+Pass subresource-integrity/signatures/tentative/inline.html :: multiple `signature`, multiple `integrity` => executes
+Pass subresource-integrity/signatures/tentative/inline.html :: valid `signature`, valid `integrity`, non-ASCII => executes
+Fail subresource-integrity/signatures/tentative/inline.html :: SVG valid `signature`, no `integrity` => blocked
+  assert_unreached: Should be blocked. Reached unreachable code
+Fail subresource-integrity/signatures/tentative/inline.html :: SVG valid `signature`, invalid `integrity` => blocked
+  assert_unreached: Should be blocked. Reached unreachable code
+Pass subresource-integrity/signatures/tentative/inline.html :: SVG valid `signature`, valid `integrity` => executes
+Pass subresource-integrity/signatures/tentative/inline.html :: SVG valid `signature`, multiple `integrity` => executes
