@@ -303,6 +303,36 @@ struct DomBuilderInner {
     /// 流式 style 开元素期间 sheet 恒 null；stream-fragment-context C6 勘根）。
     /// 常规解析 None 零成本。
     stream_pop_log: Option<Vec<NodeId>>,
+    /// k360（wptfyi-dom）：流式会话**移动账**（同 pop 日志 opt-in 门）。html5ever
+    /// 树构建器对已见节点的结构搬移（AAR——adoption agency algorithm 的
+    /// `remove_from_parent`＋`append` 对与 `reparent_children` 批搬移）在此落账，
+    /// `stream_ops_json` 以 `{"k":"M","fid","p","to"}` op 补发——已发节点父变更
+    /// 永不重发＝shim 活树不感知移动（k359 D 组 4F 根因）。移动反应序（AAR 中间
+    /// 态 disc/conn 对）由 shim 以真实 DOM 移动重放派发。常规解析 None 零成本。
+    stream_move_log: Option<Vec<StreamMoveEvent>>,
+    /// k360：`reparent_children` 目标父登记（AAR 步 16 的替换元素——步 17 才入树；
+    /// 该 append 据此判「延迟落位」→ 记 M＋[`DomBuilderInner::stream_move_placed`]
+    /// 标记，walk 对标记元素发 `np` 旗（shim 创建不落位，落位由 M op 承担——替换
+    /// 壳早落位会对其将移入的子树提前派发连接反应）。
+    stream_move_targeted: std::collections::HashSet<NodeId>,
+    /// k360：延迟落位标记（fid → 记账落位父）——walk 发 `np` 旗的依据。
+    stream_move_placed: HashMap<NodeId, NodeId>,
+    /// k360：待决摘除（AAR 步 13.9/14 的 remove_from_parent 前半——后续同节点
+    /// append 落位时闭合为 M op；frameset 路径等无后续 append 的摘除不入账＝
+    /// shim 保既有陈旧视图语义零变化）。
+    stream_move_pending_remove: HashMap<NodeId, u64>,
+    /// k360：节点首落位父（创建 append 记账）——walk 发 E op 的 `p` 取**首落位
+    /// 父**而非走查时父（终树位）：被移动节点须先落原位派发首轮连接反应，再经
+    /// M op 重放移动。未移动节点两值恒等零变化。
+    stream_move_first_parent: HashMap<NodeId, NodeId>,
+}
+
+/// k360：移动账条目（`to`＝事件时 token 序锚——创建 op 以 `ord` 计数，M op 取
+/// 当前 `token_ord`：同 token 内创建递增后移动取新值，稳定排序载荷序＝sink 调用序）。
+struct StreamMoveEvent {
+    ord: u64,
+    child: NodeId,
+    new_parent: NodeId,
 }
 
 impl DomBuilder {
@@ -325,6 +355,11 @@ impl DomBuilder {
                 token_meta: None,
                 token_ord: 0,
                 stream_pop_log: None,
+                stream_move_log: None,
+                stream_move_targeted: std::collections::HashSet::new(),
+                stream_move_placed: HashMap::new(),
+                stream_move_pending_remove: HashMap::new(),
+                stream_move_first_parent: HashMap::new(),
             }),
         }
     }
@@ -342,8 +377,68 @@ impl DomBuilder {
     /// 常规解析零成本）。
     pub fn with_stream_tracking() -> Self {
         let b = Self::with_token_tracking();
-        b.inner.borrow_mut().stream_pop_log = Some(Vec::new());
+        let mut inner = b.inner.borrow_mut();
+        inner.stream_pop_log = Some(Vec::new());
+        inner.stream_move_log = Some(Vec::new());
+        drop(inner);
         b
+    }
+
+    /// k360（wptfyi-dom）：取走流式会话移动账并换入空账（同 [`Self::stream_take_pops`]
+    /// 换入语义——置 None 会永久杀掉 sink 移动记账）。仅流式会话构建器有账。
+    fn stream_take_moves(&self) -> Vec<StreamMoveEvent> {
+        let mut inner = self.inner.borrow_mut();
+        match inner.stream_move_log.take() {
+            Some(log) => {
+                inner.stream_move_log = Some(Vec::new());
+                log
+            }
+            None => Vec::new(),
+        }
+    }
+
+    /// k360：sink 落位点移动记账（`append`／`append_before_sibling` 的 AppendNode
+    /// 臂共用——调用方已持 `inner` borrow_mut，本体直收内结构免二次借用）。三分：
+    /// ①子有异父＝真移动（append_before_sibling 内建摘除或异常双插——记 M）；
+    /// ②子无父且在待决摘除册＝AAR 摘除-落位对闭合（记 M、清册；首落位父不覆盖
+    /// ——保留移动前原位）；③子无父且为 `reparent_children` 目标＝AAR 替换元素
+    /// 延迟落位（记 M＋`np` 落位标记）；④其余＝创建首落位（仅记首落位父，零 op）。
+    fn stream_move_note_placement(inner: &mut DomBuilderInner, parent: NodeId, child: NodeId) {
+        let Some(_) = inner.stream_move_log.as_ref() else {
+            return;
+        };
+        let cur_parent = inner.nodes.get(child).and_then(|n| n.parent);
+        let ord = inner.token_ord;
+        let is_targeted = inner.stream_move_targeted.contains(&child);
+        let pending = inner.stream_move_pending_remove.remove(&child);
+        let log = inner.stream_move_log.as_mut().unwrap();
+        match cur_parent {
+            Some(p) if p != parent => {
+                log.push(StreamMoveEvent {
+                    ord,
+                    child,
+                    new_parent: parent,
+                });
+            }
+            _ => {
+                if pending.is_some() {
+                    log.push(StreamMoveEvent {
+                        ord,
+                        child,
+                        new_parent: parent,
+                    });
+                } else if is_targeted {
+                    log.push(StreamMoveEvent {
+                        ord,
+                        child,
+                        new_parent: parent,
+                    });
+                    inner.stream_move_placed.insert(child, parent);
+                } else {
+                    inner.stream_move_first_parent.entry(child).or_insert(parent);
+                }
+            }
+        }
     }
 
     /// k358（wptfyi-dom）：取走流式会话 pop 日志（开元素弹出序——元素完成点；
@@ -380,6 +475,9 @@ impl DomBuilder {
         seen: &mut std::collections::HashSet<NodeId>,
         text_len: &mut HashMap<NodeId, usize>,
     ) -> String {
+        // k360：移动账先排空（borrow_mut 窗口须早于下方共享 `inner` 借用；M op
+        // 排空序与 ops 阵尾接序无关——walk op 先入阵后 M op 追加）。
+        let moves = self.stream_take_moves();
         let inner = self.inner.borrow();
         let mut ops: Vec<String> = Vec::new();
         // 片段根＝文档首个元素子（new_for_fragment 建的合成 html 根；其子＝片段节点）。
@@ -398,12 +496,30 @@ impl DomBuilder {
             &inner.nodes,
             &inner.template_contents_map,
             inner.token_meta.as_ref(),
+            &inner.stream_move_first_parent,
+            &inner.stream_move_placed,
+            frag_root,
             frag_root,
             0,
             seen,
             text_len,
             &mut ops,
         );
+        // k360：移动账 op 尾接（walk op 先入阵＝同 `to` 稳定排序时创建先于移动
+        // ——sink 调用序内创建恒先于其后的移动；M op 按事件序追加保批内次序。
+        // 片段根父写 0 哨兵，消费端落容器位）。
+        for mv in moves {
+            ops.push(format!(
+                "{{\"k\":\"M\",\"fid\":{},\"p\":{},\"to\":{}}}",
+                mv.child.as_ffi(),
+                if mv.new_parent == frag_root {
+                    0
+                } else {
+                    mv.new_parent.as_ffi()
+                },
+                mv.ord,
+            ));
+        }
         format!("{{\"ops\":[{}],\"pop\":[{}]}}", ops.join(","), pop_json.join(","))
     }
 
@@ -507,36 +623,57 @@ pub(crate) fn stream_json_str(s: &str) -> String {
     out
 }
 
-/// 前序走查（文档序）发增量 op 流。`parent_fid`＝当前父条目身份（片段根＝0）。
-/// 元素首次见到发创建 op（attrs 快照——html5ever 解析器不在创建后改属性，快照
-/// 即终态）；文本首次见到发全量创建、已见且增长发 `ap` 增量段；注释首见发创建。
-/// template contents 子随宿主 op 流内联（p＝宿主 fid——批解析深 JSON 同形，
-/// contents 不再独立成树）。
+/// 前序走查（文档序）发增量 op 流。`parent`＝当前父节点、`parent_fid`＝其条目
+/// 身份（片段根＝0）、`frag_root`＝片段根节点（0 哨兵映射）。元素首次见到发创建
+/// op（attrs 快照——html5ever 解析器不在创建后改属性，快照即终态）；文本首次
+/// 见到发全量创建、已见且增长发 `ap` 增量段；注释首见发创建。template contents
+/// 子随宿主 op 流内联（p＝宿主 fid——批解析深 JSON 同形，contents 不再独立成树）。
+/// k360：`first_parent` 在席（会话移动账域）时 E/T/C op 的 `p` 取**首落位父**
+/// （被移动节点先落原位派发首轮连接反应，移动由 M op 重放；片段根父写 0 哨兵；
+/// 未移动节点两值恒等零变化）；`move_placed` 命中（AAR 替换元素——落位由 M op
+/// 承担）加 `"np":1` 旗（shim 创建不落位）。
 #[allow(clippy::too_many_arguments)]
 fn stream_walk_children(
     nodes: &slotmap::SlotMap<NodeId, NodeData>,
     tpl_map: &HashMap<NodeId, NodeId>,
     meta: Option<&HashMap<NodeId, TokenMeta>>,
+    first_parent: &HashMap<NodeId, NodeId>,
+    move_placed: &HashMap<NodeId, NodeId>,
+    frag_root: NodeId,
     parent: NodeId,
     parent_fid: u64,
     seen: &mut std::collections::HashSet<NodeId>,
     text_len: &mut HashMap<NodeId, usize>,
     ops: &mut Vec<String>,
 ) {
-    let mut stack: Vec<(NodeId, u64)> = nodes
+    // 栈条目 (child, 结构真父, 父条目身份)——template contents 子的结构真父＝
+    // contents fragment（首落位父记账形），条目身份仍＝宿主元素（p 内联契约）。
+    let mut stack: Vec<(NodeId, NodeId, u64)> = nodes
         .get(parent)
-        .map(|n| n.children.iter().rev().map(|&c| (c, parent_fid)).collect())
+        .map(|n| n.children.iter().rev().map(|&c| (c, parent, parent_fid)).collect())
         .unwrap_or_default();
     // 深度预算防病态嵌套（批解析 deep_entry_json 同章 4096/256 形——走查预算按
     // 节点数；超预算静默截断＝解析产物视图面既有语义）。
     let mut budget: usize = 65536;
-    while let Some((id, p_fid)) = stack.pop() {
+    while let Some((id, struct_parent, p_fid)) = stack.pop() {
         if budget == 0 {
             break;
         }
         budget -= 1;
         let Some(node) = nodes.get(id) else { continue };
         let meta_suffix = |with_fid: bool| stream_meta_suffix(meta, id, with_fid);
+        // k360：首落位父覆写（仅差异面——未移动节点取走查父；片段根写 0 哨兵；
+        // contents fragment 子的首落位父＝contents fragment 本尊＝走查真父恒等）。
+        let emit_p = match first_parent.get(&id).copied() {
+            Some(fp) if fp != struct_parent => {
+                if fp == frag_root {
+                    0
+                } else {
+                    fp.as_ffi()
+                }
+            }
+            _ => p_fid,
+        };
         match &node.kind {
             NodeKind::Element(e) => {
                 if seen.insert(id) {
@@ -546,13 +683,15 @@ fn stream_walk_children(
                         format!(",\"ns\":{}", stream_json_str(e.namespace()))
                     };
                     let attrs: Vec<String> = e.attributes.iter().map(stream_attr_entry_json).collect();
+                    let np_field = if move_placed.contains_key(&id) { ",\"np\":1" } else { "" };
                     ops.push(format!(
-                        "{{\"k\":\"E\",\"tag\":{}{},\"attrs\":[{}],\"fid\":{},\"p\":{}{}}}",
+                        "{{\"k\":\"E\",\"tag\":{}{},\"attrs\":[{}],\"fid\":{},\"p\":{}{}{}}}",
                         stream_json_str(e.local_name()),
                         ns_field,
                         attrs.join(","),
                         id.as_ffi(),
-                        p_fid,
+                        emit_p,
+                        np_field,
                         meta_suffix(true),
                     ));
                 }
@@ -560,14 +699,14 @@ fn stream_walk_children(
                 // 子随宿主内联（批解析深 JSON 同形，contents 不独立成树）。
                 if let Some(nd) = nodes.get(id) {
                     for &c in nd.children.iter().rev() {
-                        stack.push((c, id.as_ffi()));
+                        stack.push((c, id, id.as_ffi()));
                     }
                 }
                 if let Some(&tpl) = tpl_map.get(&id)
-                    && let Some(tn) = nodes.get(tpl)
+                    && nodes.get(tpl).is_some()
                 {
-                    for &c in tn.children.iter().rev() {
-                        stack.push((c, id.as_ffi()));
+                    for &c in nodes.get(tpl).unwrap().children.iter().rev() {
+                        stack.push((c, tpl, id.as_ffi()));
                     }
                 }
             }
@@ -578,7 +717,7 @@ fn stream_walk_children(
                         "{{\"k\":\"T\",\"v\":{},\"fid\":{},\"p\":{}{}}}",
                         stream_json_str(&t.content),
                         id.as_ffi(),
-                        p_fid,
+                        emit_p,
                         meta_suffix(true),
                     ));
                     text_len.insert(id, cur);
@@ -601,7 +740,7 @@ fn stream_walk_children(
                     "{{\"k\":\"C\",\"v\":{},\"fid\":{},\"p\":{}{}}}",
                     stream_json_str(&c.content),
                     id.as_ffi(),
-                    p_fid,
+                    emit_p,
                     meta_suffix(true),
                 ));
             }
@@ -785,6 +924,8 @@ impl TreeSink for DomBuilder {
                     }
                     inner.nodes.remove(node_id);
                 } else {
+                    // k360：落位记账先于树变更（账读移动前父位——真移动判据）。
+                    Self::stream_move_note_placement(&mut inner, *parent, node_id);
                     if let Some(child_data) = inner.nodes.get_mut(node_id) {
                         child_data.parent = Some(*parent);
                     }
@@ -986,6 +1127,8 @@ impl TreeSink for DomBuilder {
 
         match new_node {
             NodeOrText::AppendNode(node_id) => {
+                // k360：落位记账先于树变更（本臂内建旧父摘除＝真移动面）。
+                Self::stream_move_note_placement(&mut inner, parent, node_id);
                 // 从旧父节点移除
                 let old_parent = inner.nodes.get(node_id).and_then(|n| n.parent);
                 if let Some(old_p) = old_parent
@@ -1056,6 +1199,12 @@ impl TreeSink for DomBuilder {
 
     fn remove_from_parent(&self, target: &Self::Handle) {
         let mut inner = self.inner.borrow_mut();
+        // k360：待决摘除记账（会话门——AAR 摘除-落位对的前半；无后续落位的摘除
+        // 如 frameset 臂不入 M 账＝shim 保既有语义）。
+        if inner.stream_move_log.is_some() {
+            let ord = inner.token_ord;
+            inner.stream_move_pending_remove.insert(*target, ord);
+        }
         let parent = inner.nodes.get(*target).and_then(|n| n.parent);
 
         if let Some(parent) = parent
@@ -1097,6 +1246,21 @@ impl TreeSink for DomBuilder {
         let mut inner = self.inner.borrow_mut();
 
         let children: Vec<NodeId> = inner.nodes.get(*node).map(|n| n.children.clone()).unwrap_or_default();
+
+        // k360：AAR 步 16 批搬移记账（逐子 M op——shim 真实 DOM 移动派发反应；
+        // 目标父登记＝步 17 延迟落位判据）。
+        if inner.stream_move_log.is_some() {
+            let ord = inner.token_ord;
+            inner.stream_move_targeted.insert(*new_parent);
+            let log = inner.stream_move_log.as_mut().unwrap();
+            for &child in &children {
+                log.push(StreamMoveEvent {
+                    ord,
+                    child,
+                    new_parent: *new_parent,
+                });
+            }
+        }
 
         if let Some(node_data) = inner.nodes.get_mut(*node) {
             node_data.children.clear();
@@ -2597,5 +2761,128 @@ mod declarative_materialize_contents_tests {
             "s173 预变换值还原（Open → open）"
         );
         assert!(doc.shadow_root(kids[0]).is_none(), "ul 非 valid 宿主不 attach");
+    }
+
+    // ── k360 流式会话移动账（AAR MV op）──
+
+    use crate::stream_session::HtmlStreamSession;
+
+    /// 会话 op 流 M op 提取（`"k":"M","fid":X,"p":Y,"to":Z` 三元组序表）。
+    fn mv_ops(text: &str) -> Vec<(String, String, String)> {
+        let mut out = Vec::new();
+        let mut rest = text;
+        while let Some(i) = rest.find("\"k\":\"M\",\"fid\":") {
+            let seg = &rest[i + "\"k\":\"M\",\"fid\":".len()..];
+            let num = |s: &str| -> String { s.chars().take_while(|c| c.is_ascii_digit()).collect() };
+            let fid = num(seg);
+            let after_fid = &seg[fid.len()..];
+            let p = after_fid.strip_prefix(",\"p\":").map(num).unwrap_or_default();
+            let after_p = &after_fid[p.len() + ",\"p\":".len()..];
+            let to = after_p.strip_prefix(",\"to\":").map(num).unwrap_or_default();
+            out.push((fid, p, to));
+            rest = &rest[i + 1..];
+        }
+        out
+    }
+
+    /// E op fid 提取（首个 `"k":"E","tag":<tag>` 的 `"fid":N`）。
+    fn e_fid(tag: &str, text: &str) -> Option<String> {
+        let marker = format!("\"k\":\"E\",\"tag\":\"{tag}\",");
+        let i = text.find(&marker)?;
+        let rest = &text[i + marker.len()..];
+        let j = rest.find("\"fid\":")?;
+        Some(
+            rest[j + "\"fid\":".len()..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect(),
+        )
+    }
+
+    /// k359 D 组钉面：misnested `<b><div><my-ce></b></div>` 单写 AAR——op 流须
+    /// 补发移动账三条 M op（div→片段根、my-ce→替换 b、替换 b→div），替换 b 走
+    /// `np` 延迟落位旗（落位由第三条 M 承担——壳早落位会对其移入子树提前派发
+    /// 连接反应），被移动子 E op `p`＝首落位父（my-ce 落 div 非终树位替换 b）。
+    /// 反应序预期（shim 真实 DOM 移动派发）：constructed, connected, disconnected,
+    /// connected, disconnected, connected。
+    #[test]
+    fn stream_session_aar_moves_emit_mv_ops() {
+        let mut s = HtmlStreamSession::create("http://www.w3.org/1999/xhtml", "body", false, false);
+        let pay = s.feed("<b><div><my-ce>text</my-ce></b></div>");
+        let tail = s.close();
+        assert_eq!(pay.matches("\"k\":\"M\"").count(), 3, "AAR 三次搬移须落 M 账: {pay}");
+        assert_eq!(pay.matches("\"np\":1").count(), 1, "AAR 替换元素须唯一 np 旗: {pay}");
+        assert!(!tail.contains("\"k\":\"M\""), "移动账单次发射（feed 排空）: {tail}");
+        let b_fid = e_fid("b", &pay).expect("原 b E op 在案");
+        let div_fid = e_fid("div", &pay).expect("div E op 在案");
+        let myce_fid = e_fid("my-ce", &pay).expect("my-ce E op 在案");
+        let mv = mv_ops(&pay);
+        assert_eq!(
+            mv[0],
+            (div_fid.clone(), "0".into(), mv[0].2.clone()),
+            "首 M＝div→片段根: {pay}"
+        );
+        assert_eq!(
+            mv[1],
+            (myce_fid.clone(), mv[1].1.clone(), mv[1].2.clone()),
+            "次 M 子＝my-ce: {pay}"
+        );
+        let newb_fid = mv[1].1.clone();
+        assert_ne!(newb_fid, b_fid, "替换 b 须为新节点: {pay}");
+        assert_eq!(
+            mv[2],
+            (newb_fid.clone(), div_fid.clone(), mv[2].2.clone()),
+            "末 M＝替换 b→div: {pay}"
+        );
+        // np 旗与替换 b 同 op；my-ce E op p＝首落位父 div。
+        let np_i = pay.find("\"np\":1").expect("np 旗在案");
+        assert!(
+            pay[..np_i]
+                .rfind(&format!("\"k\":\"E\",\"tag\":\"b\",\"attrs\":[],\"fid\":{newb_fid}"))
+                .is_some(),
+            "np 旗挂替换 b E op: {pay}"
+        );
+        let myce_op_i = pay
+            .find(&format!(
+                "\"k\":\"E\",\"tag\":\"my-ce\",\"attrs\":[],\"fid\":{myce_fid}"
+            ))
+            .expect("my-ce E op");
+        assert!(
+            pay[myce_op_i..].starts_with(&format!(
+                "\"k\":\"E\",\"tag\":\"my-ce\",\"attrs\":[],\"fid\":{myce_fid},\"p\":{div_fid}"
+            )),
+            "my-ce E op p＝首落位父 div: {pay}"
+        );
+        // to 序：首 M（div→根）先于替换 b E op（同 token 内创建递增后移动取旧值
+        // ——M0.to < newb.to；替换后两 M 与 newb 同 to＝sink 调用序保序）。
+        let m0_to: u64 = mv[0].2.parse().expect("to 数值");
+        let op_start = pay[..np_i].rfind("{\"k\":\"E\"").expect("np op 起点");
+        let op_end = pay[np_i..].find('}').map(|i| np_i + i).expect("np op 终点");
+        let op_seg = &pay[op_start..op_end];
+        let newb_to: u64 = op_seg
+            .find("\"to\":")
+            .map(|i| {
+                op_seg[i + 5..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect::<String>()
+                    .parse()
+                    .expect("to 数值")
+            })
+            .expect("替换 b to 在案");
+        assert!(m0_to < newb_to, "M0 先于替换 b 创建序: {pay}");
+    }
+
+    /// k360 钉面：两写 AAR（chunk 界跨 AAR）——移动账随第二写 payload 补发，
+    /// 首写 payload 零 M（`</b>` 未至树形未变）。
+    #[test]
+    fn stream_session_aar_moves_two_chunk() {
+        let mut s = HtmlStreamSession::create("http://www.w3.org/1999/xhtml", "body", false, false);
+        let p1 = s.feed("<b><div><my-ce>text</my-ce>");
+        assert_eq!(p1.matches("\"k\":\"M\"").count(), 0, "AAR 未触发首写零 M: {p1}");
+        let p2 = s.feed("</b></div>");
+        let _tail = s.close();
+        assert_eq!(p2.matches("\"k\":\"M\"").count(), 3, "次写补发三条 M: {p2}");
+        assert_eq!(p2.matches("\"np\":1").count(), 1, "替换 b np 旗随次写: {p2}");
     }
 }

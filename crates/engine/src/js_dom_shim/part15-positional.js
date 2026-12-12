@@ -1651,6 +1651,43 @@
           } catch (_eApS) {}
           return true;
         }
+        // k360 MV op：会话移动重放（引擎 sink 移动账——AAR adoption agency 摘除
+        // -落位对与 reparent 批搬移）。真实 DOM 移动派发 CE 反应（spec 移动序＝
+        // 前树 disconnect 经 removeChild 面、入位 connected 经 append 面——平台
+        // insertAdjacentElement 同形）。p=0 ＝落容器（片段根哨兵——AAR 步 14 公共
+        // 祖先位）；目标父 stash＝ scripting/template 开元素期内移动，非 AAR 面
+        // （格式元素替换壳），按 drop 记账不 defer 防环。消毒判读不重跑（移动不
+        // 是插入——创建 op 已判，spec sanitize 不随移动重触发）。
+        // https://html.spec.whatwg.org/multipage/parsing.html#adoption-agency-algorithm
+        if (opS.k === 'M') {
+          var mvChildS = (opS.fid != null) ? (st.liveMap[opS.fid] || null) : null;
+          if (!mvChildS) {
+            if (opS.fid != null && inPayS[opS.fid] && !dropFidsS[opS.fid]) return false;
+            return true;
+          }
+          var mvPzS = (opS.p != null) ? opS.p : 0;
+          var mvHopS = 0;
+          while (mvHopS++ < 64 && st.redirectMap[mvPzS]) mvPzS = st.redirectMap[mvPzS].p;
+          var mvParentS = null;
+          if (mvPzS === 0) mvParentS = st.container;
+          else if (st.pendStash[mvPzS]) {
+            if (opS.fid != null) dropFidsS[opS.fid] = true;
+            return true;
+          } else mvParentS = st.liveMap[mvPzS] || null;
+          if (!mvParentS) {
+            if (mvPzS !== 0 && inPayS[mvPzS] && !dropFidsS[mvPzS]) return false;
+            return true;
+          }
+          try {
+            var mvOldPS = null;
+            try { mvOldPS = mvChildS.parentNode || null; } catch (_eMvOgS) { mvOldPS = null; }
+            if (mvOldPS && typeof mvOldPS.removeChild === 'function') {
+              try { mvOldPS.removeChild(mvChildS); } catch (_eMvRmS) {}
+            }
+            mvParentS.appendChild(mvChildS);
+          } catch (_eMvOpS) {}
+          return true;
+        }
         var fS = null, pS = 0, fidS = null;
         try { fS = (opS.f != null) ? opS.f : null; } catch (_eOpFS) { fS = null; }
         try { pS = (opS.p != null) ? opS.p : 0; } catch (_eOpPS) { pS = 0; }
@@ -1793,10 +1830,16 @@
           return true;
         }
         // 物化（壳 createElementNS/foreign 大小写/DSR/template/script 豁免同形
-        // ——k357 壳 ns 臂复用）＋落位＋记账。
+        // ——k357 壳 ns 臂复用）＋落位＋记账。k360：`np` 旗＝AAR 替换元素延迟
+        // 落位（步 17 append M op 承担落位——壳早落位会对其移入子树提前派发连
+        // 接反应；创建保持 detached，liveMap 在册供 M 寻址）。
         var liveS = _p15Materialize(mockS, st.container, st.safe);
         if (!liveS) {
           if (fidS != null) dropFidsS[fidS] = true;
+          return true;
+        }
+        if (opS.np === 1) {
+          if (fidS != null) st.liveMap[fidS] = liveS;
           return true;
         }
         if (!placeNodeS(liveS, { foster: fosterS, parent: parentS })) {
