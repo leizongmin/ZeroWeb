@@ -60,6 +60,7 @@ BASE 2963P/19F/16T = NEW **2963P/19F/16T 逐位恒等**（NEWIN/GONE 双向空�
 - BASE 臂（k361 锚 bin `runner-k361-anchor.bin`）：3070P/337F/7T（=3414 归一行）
 - NEW 臂首跑日志恰 2×（6140P/674F/14T = 恰 2×3414）：孪生席双发射碰撞日志，按双写者规则弃用原生计数；**dedup 抢救法**（`sort -u` 归一行后 comm）：3414 行 = BASE 3414 行，双向 comm 空 → **逐位恒等**。双写者同 bin 同语料前提下 dedup 与单跑等价成立（raw 恰 2× + 行集全等三证）。
 - 干净单跑臂（domparse2，flock 单例）在飞作冗余确认，不阻塞收口。
+- 干净单跑臂已落（NEW3 臂，01:22）：3070P/337F/7T，norm multiset md5 `d2b51062a6035cf56b0c77bdc1a9ead1` 与 BASE 臂全同＝dedup 抢救判定独立复核成立（补记：domparse-arm 席）。
 - 面 0 Δ 与预期一致：domparsing 语料不含 template innerHTML replace 面。
 
 ## 全量 dom 广域 smoke（judge 口径错位修正记录）
