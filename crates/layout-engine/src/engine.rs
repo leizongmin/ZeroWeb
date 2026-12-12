@@ -2559,7 +2559,6 @@ impl LayoutEngine {
 
     // R6922G13：vrl 通道使参数表增至 8（同 R6916 helper 先例，allow 整形）。
     #[allow(clippy::too_many_arguments)]
-    #[allow(clippy::too_many_arguments)] // R6922G13 vrl 臂新增 vrl 参（同 R6916 8 参先例）
     fn r6922_nested_baseline_descend(
         taffy: &TaffyTree<NodeId>,
         taffy_to_dom: &HashMap<taffy::NodeId, NodeId>,
