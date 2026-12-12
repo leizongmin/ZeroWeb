@@ -2529,6 +2529,96 @@ impl LayoutEngine {
         }
     }
 
+    /// R6922G12（css-flexbox-1 §8.5 + css-writing-modes-3 §5.2 + css-align-3
+    /// §9.1）：竖排基线组中嵌套容器项的基线链合成——无直系行内内容的容器项
+    /// （嵌套 flex/grid/multicol 等）自身无行盒，其基线 = 首/尾 flex item 的
+    /// 基线链（css-flexbox-1 §8.5 flex line 基线取 line 内 first/last flex
+    /// item；item 序 = order 序恒定，reverse 只翻物理方向不改序）。沿 taffy
+    /// 树下降（`Layout::location` = 子 border box 相对父 border box），累计
+    /// 位置前进；链终点为无流内子的叶：border-box 中央合成（css-align-3 §9.1
+    /// ——竖排 atomic inline 基线 = margin-box central，空 margin 时即
+    /// border-box 中央，与 G5 外层空叶臂同口径）。返回基线距该节点 border-box
+    /// 左缘的 x；链断（文本载体/子项全 OOF/超深）返回 None，调用侧维持 taffy
+    /// start 回退位不参与组。FIXME: 链上 margin 非 0 的前进量未计（G5 外层
+    /// margin 域 FIXME(R6922) 同账）；多行盒容器的 last 链取尾流内子近似。
+    fn r6922_nested_baseline_x(
+        taffy: &TaffyTree<NodeId>,
+        taffy_to_dom: &HashMap<taffy::NodeId, NodeId>,
+        doc: &Document,
+        styles: &HashMap<NodeId, ComputedStyle>,
+        node: taffy::NodeId,
+        pref_last: bool,
+    ) -> Option<(f32, bool)> {
+        Self::r6922_nested_baseline_descend(taffy, taffy_to_dom, doc, styles, node, pref_last, 0)
+    }
+
+    fn r6922_nested_baseline_descend(
+        taffy: &TaffyTree<NodeId>,
+        taffy_to_dom: &HashMap<taffy::NodeId, NodeId>,
+        doc: &Document,
+        styles: &HashMap<NodeId, ComputedStyle>,
+        node: taffy::NodeId,
+        pref_last: bool,
+        depth: u32,
+    ) -> Option<(f32, bool)> {
+        // 病态深嵌套防栈爆：基线链超 8 层放弃合成（回退 taffy start 位）。
+        if depth > 8 {
+            return None;
+        }
+        let dom_nid = taffy_to_dom.get(&node).copied()?;
+        // 文本载体（匿名文本项）无元素级基线语义（外层同短路）——链断回退。
+        if doc.get(dom_nid).is_some_and(|n| matches!(&n.kind, NodeKind::Text(_))) {
+            return None;
+        }
+        let layout = taffy.layout(node).ok()?;
+        let kids: Vec<taffy::NodeId> = taffy
+            .children(node)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|k| match taffy.style(*k).map(|s| (s.display, s.position)) {
+                Ok((taffy::style::Display::None, _)) => false,
+                Ok((_, taffy::style::Position::Absolute)) => false,
+                Ok(_) => true,
+                Err(_) => false,
+            })
+            .collect();
+        // css-flexbox-1 §8.5：first 基线链取 line 内 first flex item（主轴起点
+        // 侧 = order 序首）、last 取尾。grid/block 容器同序近似（auto-flow/
+        // 块流序 = DOM 序）。
+        let kid = if pref_last {
+            kids.last().copied()
+        } else {
+            kids.first().copied()
+        };
+        let Some(kid) = kid else {
+            // 无流内子：空叶/原子叶 → border-box 中央合成（css-align-3 §9.1）。
+            return Some((layout.size.width / 2.0, false));
+        };
+        let advance = taffy.layout(kid).ok()?;
+        // R6922G12KV3：前进量取物理水平分量——行内叶（span，引擎 inline 侧
+        // 排布）taffy 帧 x 退化（cross 位 0），物理水平位在 y；块级子 x 载
+        // 物理水平、y 是 cross 位（overflow-003 G12ADV 探针：V1 div x=15/y=15
+        // 实证——x+y 对块级子双计 cross 位 +15，span x=0/y=0·20 则两轴和
+        // 恰物理位）。判别用引擎 computed display（taffy 包装后 span 的
+        // style.display 恒 Block，不可用）。
+        let kid_inline = taffy_to_dom.get(&kid).and_then(|d| styles.get(d)).is_some_and(|cs| {
+            matches!(
+                cs.display,
+                zero_css_parser::values::DisplayValue::Inline | zero_css_parser::values::DisplayValue::InlineBlock
+            )
+        });
+        let advance_h = if kid_inline {
+            advance.location.x + advance.location.y
+        } else {
+            advance.location.x
+        };
+        let (bx, entered_block) =
+            Self::r6922_nested_baseline_descend(taffy, taffy_to_dom, doc, styles, kid, pref_last, depth + 1)?;
+        // entered_block = 链上出现过块级子（嵌套容器合成链）；纯行内叶链
+        // （span 基线）为 false。调用侧据此分流钳位。
+        Some((advance_h + bx, entered_block || !kid_inline))
+    }
+
     /// 当父元素具有垂直书写模式时，taffy 的布局结果是轴交换后的，
     /// 需要在提取时交换回来以获得正确的视觉坐标。
     #[allow(clippy::too_many_arguments)]
@@ -3236,6 +3326,8 @@ impl LayoutEngine {
                     ml: f32,
                     mr: f32,
                     width: f32,
+                    /// 项内是否含真实文本（可折叠空白不算）——KV3 合成组翻边判定。
+                    has_text: bool,
                 }
                 if !g5_multi_line {
                     let mut g5_parts: Vec<G5BaselinePart> = Vec::new();
@@ -3268,12 +3360,45 @@ impl LayoutEngine {
                             continue;
                         };
                         let g5_is_empty = doc.first_child(nid).is_none();
+                        // R6922G12KV3：真实文本判定（可折叠空白不算，nbsp 保留）。
+                        let g5_has_text = crate::inline_content::has_any_text(doc, nid);
                         let g5_baseline_x = if g5_is_empty {
                             child.width / 2.0
-                        } else {
-                            if !crate::inline_content::has_inline_content(doc, styles, nid) {
+                        } else if matches!(own_writing_mode, WritingModeValue::VerticalLr) && !g5_has_text {
+                            // R6922G12KV3：vlr 容器无文本项（空 inline-block 行列 /
+                            // 嵌套容器）基线链合成——css-flexbox-1 §8.5 容器基线 =
+                            // 首/尾 flex item 基线链；链结果钳位 [0, item border-box
+                            // 宽]（csswg-drafts#7660 overflow 页 ±200 margin 观测：
+                            // 合成基线不出 border box，§8.3 无必要轴基线 → border box
+                            // 合成）。vrl 容器链几何未勘形（chrome 观测与恒定 bx 模型
+                            // 矛盾），维持 b27 跳过路径。链断维持 taffy start 回退位。
+                            let Some((g5_nested, g5_entered_block)) = Self::r6922_nested_baseline_x(
+                                taffy,
+                                taffy_to_dom,
+                                doc,
+                                styles,
+                                children_taffy[idx],
+                                g5_pref_last,
+                            ) else {
                                 continue;
+                            };
+                            // R6922G12KV3：合成链（链上出现过块级子）钳位
+                            // [0, w−ml−mr]——csswg-drafts#7660 overflow 页 ±200
+                            // margin 观测：合成基线不出 margin box（V5/V6 +200
+                            // 联立实证上界 = 130−10−10 = 110；V3/V4 −200 下界 0）。
+                            // 纯行内叶链（span 基线）不钳——chrome V4/V6 plain
+                            // bx=30 > w=20 照用（行盒基线可出 border box）。
+                            if g5_entered_block {
+                                g5_nested.clamp(0.0, (child.width - g5_ml - g5_mr).max(0.0))
+                            } else {
+                                g5_nested
                             }
+                        } else if !crate::inline_content::has_inline_content(doc, styles, nid) {
+                            // vrl 容器无行内内容项（嵌套容器）：G5 跳过，维持 taffy
+                            // start 位（b27 gen11 锚定行为——overflow-002 target6
+                            // 单例左冲锚恃此，翻链会丢 key11 翻绿）。
+                            continue;
+                        } else {
                             // 行盒半高 = CSS used line-height/2（列宽 = 行高）：显式
                             // length/number 按 CSS 值解析，normal 回退字体自然行高
                             //（resolve_font_metrics——CSS 行高非 font metrics，
@@ -3324,6 +3449,10 @@ impl LayoutEngine {
                         // 实证），该页由 block.rs R6922G9 clamp 基线承接——翻边只余
                         // 002/003 lr-last 右冲组被打回（div2/3 打回左冲位），R6922G9
                         // 回退本式。
+                        // R6922G12KV3：本式仅约束**含真实文本成员**的组（文本基线面
+                        // 朝物理侧，flex-002 联立实证）；含合成基线成员的组由下方
+                        // KV3 臂统一翻左冲（gen12 曾对 vlr 容器全组恒左冲——flex-002
+                        // 文本组被误翻 3 键 P2F，回退本式 + 合成组单独翻边）。
                         let g5_faces_right = matches!(cs.writing_mode, WritingModeValue::VerticalRl) != g5_pref_last;
                         g5_parts.push(G5BaselinePart {
                             idx,
@@ -3332,7 +3461,21 @@ impl LayoutEngine {
                             ml: g5_ml,
                             mr: g5_mr,
                             width: child.width,
+                            has_text: g5_has_text,
                         });
+                    }
+                    // R6922G12KV3（css-flexbox-1 §8.3：无必要轴基线 → border box 合成；
+                    // 组冲边 = cross-start）：vlr 容器内含合成基线成员（空 inline-block
+                    // 行列/嵌套容器，无文本）的组恒贴 cross-start（左缘）——chrome
+                    // overflow-002/003 六变体 + line-clamp-003 联立实证（合成组右冲
+                    // 模型全部算术否决；含文本组不受此臂影响，仍走上方面朝式）。
+                    // FIXME: vrl 容器合成组冲边未勘形（chrome 观测自相矛盾，
+                    // csswg-drafts#7660），维持面朝式。
+                    if matches!(own_writing_mode, WritingModeValue::VerticalLr) && g5_parts.iter().any(|p| !p.has_text)
+                    {
+                        for p in &mut g5_parts {
+                            p.faces_right = false;
+                        }
                     }
                     for g5_faces_right in [false, true] {
                         let g5_group: Vec<_> = g5_parts.iter().filter(|p| p.faces_right == g5_faces_right).collect();

@@ -24,6 +24,26 @@ pub(crate) fn has_direct_text(doc: &Document, dom_id: NodeId) -> bool {
     })
 }
 
+/// 子树内是否存在真实文本（可折叠空白不算——与 `has_direct_text` 同口径，
+/// nbsp 不视为空白）。用于基线合成的「合成 vs 文本」分流：空 inline-block
+/// 行列（无文本）项按 css-flexbox-1 §8.3 走 border box 合成链，含文本项走
+/// 行盒基线。深度限 16 防病态深树栈爆（超深按无文本处理，链侧自会回退）。
+pub(crate) fn has_any_text(doc: &Document, dom_id: NodeId) -> bool {
+    fn walk(doc: &Document, dom_id: NodeId, depth: u32) -> bool {
+        if depth > 16 {
+            return false;
+        }
+        doc.child_nodes(dom_id)
+            .iter()
+            .any(|child_id| match doc.get(*child_id).map(|node| &node.kind) {
+                Some(NodeKind::Text(text)) => text.content.chars().any(|ch| !crate::inline::is_collapsible_ws(ch)),
+                Some(NodeKind::Element(_)) => walk(doc, *child_id, depth + 1),
+                _ => false,
+            })
+    }
+    walk(doc, dom_id, 0)
+}
+
 /// Checks for direct text or inline-level element children.
 pub(crate) fn has_inline_content(doc: &Document, styles: &HashMap<NodeId, ComputedStyle>, dom_id: NodeId) -> bool {
     if has_direct_text(doc, dom_id) {

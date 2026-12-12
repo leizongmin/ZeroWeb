@@ -1145,3 +1145,6 @@ mod r6921_wrap_reverse_align_content_pin;
 /// R6922 正交 flex 根方向翻译（LR/RL 主轴映射＋RL 行序镜像门＋单行 align-content
 /// 无效果＋块流 restack flex 容器排除）钉测。
 mod r6922_orthogonal_flex_translation_pin;
+/// R6922G12KV4 竖排 flex 基线组嵌套容器合成链钉测（行内叶链不钳／合成链钳位
+/// [0,w−ml−mr]／块级前进量只取 x）。
+mod r6922g12_nested_baseline_chain_pin;
