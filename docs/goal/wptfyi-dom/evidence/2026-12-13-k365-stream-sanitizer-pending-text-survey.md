@@ -40,6 +40,19 @@ streamHTML 家族横跨：`part15-positional.js`（流式管线＋template 路�
 （:15283 prop 门等）。**part04/05/06 在 k363 WIP 在飞清单**＝字节漂移中，线级根因
 与刀面草案待 k363 落库后做；part15-positional/part13 稳定，本轮证据已采。
 
+## 3.5 订正（04:35 失败消息级勘形）：pending-text 25F 非单机制
+
+dp-NEW3 失败消息逐条取证后推翻 §2 首段「单机制坐实」读法（grep 零命中误导——
+`procOpS` :1649 已有 `'T'+ap` 增量臂经 `appendData`，注释「C3 合并自然形」；DOM 语义
+appendData≡replaceData(length,0,data)，观测面恒等）。25F 实为四族：
+A 跨 chunk 合并未达（13 条：节点数 2-vs-1／3-vs-2／0-vs-1＝逐 write 新建 Text，
+`ap` 形 op 未达 materialization 或 fid 链断）；B mock data 投影 null（firstChild.data
+＝null）；C ShadowRoot 接收器零物化（6 条 1-vs-0）；D script 阻塞边界 flush 时序
+（3-4 条：阻塞前未 flush／trailing 过早解析／resume 合并）。且 `procOpS/pendStash/
+liveMap` 即 k36x op-materialization 域＝**与 k363 落库面重叠，k363 落库后须重勘归因**
+（部分断言或随其重写翻面）。刀面草案顺延，k365 排序让位 k366（sanitizer×template
+36F＝part13/part15 稳定面，勘形不受影响）。
+
 ## 4. 刀形预估与排队
 
 k365 主刀＝pending-text 25F（part15-positional flush 合并臂，单机制预期高翻面率）；
