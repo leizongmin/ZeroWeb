@@ -21951,6 +21951,58 @@
     Object.defineProperty(_zw139CinDesc.set, 'name',
       { value: 'set clientInformation', writable: false, enumerable: false, configurable: true });
   } catch (_eK139cin) {}
+  // 刀k300（wptfyi-html）：CSP sandbox 判定共用 helper（扫描体单遍双结果）——
+  // originAgentCluster getter（k295）用 __zwCspSandboxNoSameOrigin（有 sandbox 指令
+  // 且缺 allow-same-origin token → opaque → origin-keyed，getter 钉面
+  // csp-sandbox-yes/no.https.html 不动）；document.domain setter（part06 主文档
+  // own / part17 detached 原型重挂）用 __zwCspSandboxed（**有 sandbox 指令即
+  // true，无关 token**——Chrome 实测锚定（wptfyi summary-chrome）：sandboxed-
+  // document_domain（sidecar `sandbox allow-scripts allow-same-origin`）setter 恒抛
+  // SecurityError 5/5 PASS，about-blank-window/document_domain_setter 普通页 setter
+  // 成功 3/3·1/1 PASS——spec origin-keyed agent cluster 判定的 Chrome 实现把
+  // CSP sandbox 文档钉 origin-keyed，effective domain 视 null）。
+  // https://www.w3.org/TR/CSP3/#framework-directive-sandbox
+  // https://html.spec.whatwg.org/multipage/dom.html#dom-document-domain
+  var _zwCspSandboxScan = function () {
+    var r = { present: false, blocked: false };
+    try {
+      var _k295Head = globalThis.document && globalThis.document.head;
+      var _k295Metas = _k295Head ? _k295Head.getElementsByTagName('meta') : null;
+      if (_k295Metas) {
+        for (var i295 = 0; i295 < _k295Metas.length; i295++) {
+          var he295 = '', ct295 = '';
+          try { he295 = String(_k295Metas[i295].getAttribute('http-equiv') || '').toLowerCase(); } catch (_eK295he) {}
+          if (he295 !== 'content-security-policy') continue;
+          try { ct295 = String(_k295Metas[i295].getAttribute('content') || ''); } catch (_eK295ct) {}
+          var dirs295 = ct295.split(';');
+          for (var d295 = 0; d295 < dirs295.length; d295++) {
+            var dir295 = dirs295[d295].trim();
+            if (dir295 === '') continue;
+            var sp295 = dir295.indexOf(' ');
+            var dn295 = (sp295 < 0 ? dir295 : dir295.slice(0, sp295)).toLowerCase();
+            if (dn295 !== 'sandbox') continue;
+            r.present = true;
+            var dv295 = sp295 < 0 ? '' : dir295.slice(sp295 + 1).trim();
+            var toks295 = dv295.split(/\s+/);
+            var blocked295 = true;
+            for (var t295 = 0; t295 < toks295.length; t295++) {
+              if (toks295[t295] === 'allow-same-origin') { blocked295 = false; break; }
+            }
+            if (blocked295) r.blocked = true;
+          }
+        }
+      }
+    } catch (_eK295oac) {}
+    return r;
+  };
+  Object.defineProperty(globalThis, '__zwCspSandboxed', {
+    value: function () { return _zwCspSandboxScan().present; },
+    writable: true, enumerable: false, configurable: true,
+  });
+  Object.defineProperty(globalThis, '__zwCspSandboxNoSameOrigin', {
+    value: function () { return _zwCspSandboxScan().blocked; },
+    writable: true, enumerable: false, configurable: true,
+  });
   Object.defineProperty(globalThis, 'originAgentCluster', {
     enumerable: true, configurable: true,
     get: function () {
@@ -21964,34 +22016,11 @@
       // OAC-header 页全 NotRun/Timeout/Fail 账面不动）。
       // https://html.spec.whatwg.org/multipage/dom.html#dom-document-originagentcluster
       // https://www.w3.org/TR/CSP3/#framework-directive-sandbox
-      try {
-        var _k295Head = globalThis.document && globalThis.document.head;
-        var _k295Metas = _k295Head ? _k295Head.getElementsByTagName('meta') : null;
-        if (_k295Metas) {
-          for (var i295 = 0; i295 < _k295Metas.length; i295++) {
-            var he295 = '', ct295 = '';
-            try { he295 = String(_k295Metas[i295].getAttribute('http-equiv') || '').toLowerCase(); } catch (_eK295he) {}
-            if (he295 !== 'content-security-policy') continue;
-            try { ct295 = String(_k295Metas[i295].getAttribute('content') || ''); } catch (_eK295ct) {}
-            var dirs295 = ct295.split(';');
-            for (var d295 = 0; d295 < dirs295.length; d295++) {
-              var dir295 = dirs295[d295].trim();
-              if (dir295 === '') continue;
-              var sp295 = dir295.indexOf(' ');
-              var dn295 = (sp295 < 0 ? dir295 : dir295.slice(0, sp295)).toLowerCase();
-              if (dn295 !== 'sandbox') continue;
-              var dv295 = sp295 < 0 ? '' : dir295.slice(sp295 + 1).trim();
-              var toks295 = dv295.split(/\s+/);
-              var blocked295 = true;
-              for (var t295 = 0; t295 < toks295.length; t295++) {
-                if (toks295[t295] === 'allow-same-origin') { blocked295 = false; break; }
-              }
-              if (blocked295) return true;
-            }
-          }
-        }
-      } catch (_eK295oac) {}
-      return false;
+      // 刀k300：扫描体提取 __zwCspSandboxNoSameOrigin 共用 helper——getter 与
+      // document.domain setter（part06 主文档 / part17 detached 原型）的 opaque
+      // 判定同一份（spec setter「effective domain null → SecurityError」，opaque
+      // 即 effective domain null），逻辑逐字节同前搬家。
+      return globalThis.__zwCspSandboxNoSameOrigin();
     },
   });
   try {

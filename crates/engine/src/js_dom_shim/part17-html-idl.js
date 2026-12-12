@@ -648,6 +648,35 @@ HTMLVideoElement:"HTMLMediaElement",
     try { Object.defineProperty(_k173BodyGet, 'name', { value: 'get body', configurable: true }); } catch (_eK173bgn) {}
     try { Object.defineProperty(_k173BodySet, 'name', { value: 'set body', configurable: true }); } catch (_eK173bsn) {}
     Object.defineProperty(_Doc.prototype, 'body', { get: _k173BodyGet, set: _k173BodySet, enumerable: true, configurable: true });
+
+    // 刀k300（wptfyi-html，sandboxed-document_domain 4F）：Document.prototype domain
+    // **setter 重挂**——k122 generic route 的 set 臂＝品牌过即 `_k122Slot` 静默
+    // own 槽（detached 四形态赋值零异常＝4F 根因之一；主文档 own 面 part06 同刀）。
+    // 语义沿 spec setter：agent cluster origin-keyed → SecurityError，否则成功。
+    // detached 文档（new Document / createHTMLDocument / createDocument /
+    // template content ownerDocument）脚本跑在创建全局，判定用 __zwCspSandboxed
+    //（CSP sandbox meta 存在即 true，无关 token——Chrome 实测锚定，见 part01
+    // helper 注）：sandboxed-document_domain 页（sidecar CSP sandbox）创建者
+    // origin-keyed → 五形态恒抛（wptfyi Chrome 5/5 PASS 钉面）；普通页 → 静默
+    // 成功（ZeroWeb 无 origin 重写域模型，成功形＝no-op）。getter 保留 k122 既有
+    // get（品牌卫兵 + 缺省 string，沿 body 重挂同形 e:true+c:true）。
+    // https://html.spec.whatwg.org/multipage/dom.html#dom-document-domain
+    var _k300DomDesc = null;
+    try { _k300DomDesc = Object.getOwnPropertyDescriptor(_Doc.prototype, 'domain'); } catch (_eK300gd) {}
+    if (_k300DomDesc && _k300DomDesc.get) {
+      var _k300DomSet = function (_v) {
+        if (!(this instanceof _Doc)) throw new TypeError('Illegal invocation');
+        if (globalThis.__zwCspSandboxed && globalThis.__zwCspSandboxed()) {
+          throw new (globalThis.DOMException || Error)(
+            "Failed to set the 'domain' property on 'Document': The document's origin is opaque.",
+            'SecurityError');
+        }
+      };
+      try { Object.defineProperty(_k300DomSet, 'name', { value: 'set domain', configurable: true }); } catch (_eK300dsn) {}
+      Object.defineProperty(_Doc.prototype, 'domain', {
+        get: _k300DomDesc.get, set: _k300DomSet, enumerable: true, configurable: true,
+      });
+    }
   }
   // relList [PutForwards=rel] 写侧：a/area/link/form（HTML ns）四原型 accessor 补
   // set——转发 `this.rel = value`（DOMString null→'null' 沿 k163b trap 臂约定；

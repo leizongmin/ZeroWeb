@@ -14128,11 +14128,25 @@
     },
     get referrer() { return ''; },
     // document.domain——getter 返 origin 的 domain（host 去端口，spec；opaque origin 回 ''）。
-    // setter 已废弃（Chrome 115+ 禁用）不实现。读路径是站点兼容面：bilibili reporter-pb
-    // cookie 助手 `document.domain.split('.').slice(-2).join('.')` 在缺成员时读 undefined
+    // setter（刀k300）：spec「agent cluster origin-keyed → SecurityError，否则写 domain
+    // 成功」——判定＝CSP sandbox meta 存在（__zwCspSandboxed 共用 helper，无关
+    // allow-same-origin token：Chrome 实测锚定，见 part01 helper 注）；sandboxed-
+    // document_domain 5 形态恒抛（sidecar `sandbox allow-scripts allow-same-origin`
+    // 页 wptfyi Chrome 5/5 PASS 钉面），普通页（about-blank-window「document.domain =
+    // document.domain」Should not throw 断言面）静默成功——ZeroWeb 无 origin 重写域
+    // 模型，成功形＝no-op（getter 读面 hostname 不变；alias 可观测面无该域模型）。
+    // 读路径是站点兼容面：bilibili reporter-pb cookie 助手
+    // `document.domain.split('.').slice(-2).join('.')` 在缺成员时读 undefined
     // 抛 TypeError（6× Uncaught in promise，2026-10-05 stack 命名修复后定位）。
     // https://html.spec.whatwg.org/multipage/dom.html#dom-document-domain
     get domain() { return globalThis.location ? (globalThis.location.hostname || '') : ''; },
+    set domain(_v) {
+      if (globalThis.__zwCspSandboxed && globalThis.__zwCspSandboxed()) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to set the 'domain' property on 'Document': The document's origin is opaque.",
+          'SecurityError');
+      }
+    },
     // document.activeElement——当前焦点元素（focus()/blur() 操作 _activeElKey）；无焦点回落 body（spec）。
     // R148：解析节点焦点（_zwMElFocused——R114 focus() 设置）优先于 proxy 态（所有权互斥，
     // _zwMEl focus 已清 _activeElKey，双态并存时解析节点为准是防御性回落）。
