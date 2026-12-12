@@ -5077,7 +5077,11 @@ fn performance_api_absolute_helper_extras(wpt_root: &Path, source: &str) -> Vec<
         .filter_map(|(src, local)| {
             read_corpus_to_string(wpt_root.join(local))
                 .ok()
-                .map(|content| ((*src).to_string(), content))
+                // 刀rt-sub（wptfyi-network DC-3 残量）：helper 载荷同挂静态 token 表
+                // （dc3-c1 absolute_helpers 读侧同构）——get-host-info.sub.js
+                // {{host}}/{{ports[...]}} 字面残留令 host 常量集解析失效。helper 无
+                // {{location[...]}} 消费面，静态表即足。
+                .map(|content| ((*src).to_string(), apply_wpt_substitutions(&content)))
         })
         .collect()
 }
@@ -5193,6 +5197,17 @@ fn run_performance_api_subdirs(
             let results = if is_any_js {
                 run_any_js_window_case(wpt_root, &relative, &source, &harness_source)
             } else {
+                // 刀rt-sub（wptfyi-network DC-3 残量）：timing 四通道页源 wptserve
+                // substitution 补齐——此前 walker 零页面级替换，{{host}}/{{ports[...]}}/
+                // {{location[path]}} 字面残留令 URL 构造 TypeError Invalid URL（基线
+                // 失败分族 A 3 页，见 evidence/2026-12-13-rt-baseline-probe.md）。dom
+                // 刀83＋dc3-c1 双先例同构：替换只动行内 token 不动行数；skip 判定与
+                // helper 路径 contains 已按原始 source 预计算（上方），此处仅页源入
+                // 执行器前替换。`.any.js` 分支不在此列——any_js_window_wrapper 已挂
+                // 静态表。
+                let (page_scheme, page_authority) = testharness_page_anchor(&relative);
+                let substituted =
+                    apply_wpt_substitutions_for_page(&source, page_scheme, page_authority, &format!("/{relative}"));
                 let extras = performance_api_absolute_helper_extras(wpt_root, &source);
                 let extra_refs = extras
                     .iter()
@@ -5201,7 +5216,7 @@ fn run_performance_api_subdirs(
                 run_testharness_html_inner(
                     wpt_root,
                     &relative,
-                    &source,
+                    &substituted,
                     &harness_source,
                     &extra_refs,
                     CORPUS_CASE_TIMEOUT,
@@ -5454,6 +5469,15 @@ fn navigator_secure_context_case_uses_http_page(case_name: &str) -> bool {
 /// https://html.spec.whatwg.org/multipage/webappapis.html#dom-window-origin
 fn self_origin_case_uses_http_page(case_name: &str) -> bool {
     case_name.starts_with("html/dom/self-origin")
+}
+
+/// 刀rt-sub（wptfyi-network DC-3 残量）：timing 四通道 http 页锚——上游
+/// navigation-timing/nav2-test-attributes-values 页内字面 http 期望自 URL
+/// （`http://{{host}}:{{ports[http][0]}}/…` 字面拼 `entry.name` 断言，上游
+/// wptserve plain 页 :8000 形态）；timing 缺省 https 锚下 `entry.name` 为
+/// https:// 形，字面期望撕裂（刀后基线唯一 http/https 锚面，四通道扫描单页）。
+fn timing_case_uses_http_page(case_name: &str) -> bool {
+    case_name.starts_with("navigation-timing/nav2-test-attributes-values")
 }
 
 /// wptfyi-network DC-2 分片一：gen 生成簇页锚保真——上游 gen 页由所属 scheme
@@ -6993,6 +7017,7 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         || security_gen_case_uses_http_page(case_name)
         || navigator_secure_context_case_uses_http_page(case_name)
         || self_origin_case_uses_http_page(case_name)
+        || timing_case_uses_http_page(case_name)
     {
         "http"
     } else {
@@ -7030,6 +7055,7 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
     } else if net_api_case_uses_http_page(case_name)
         || origin_api_case_uses_http_page(case_name)
         || self_origin_case_uses_http_page(case_name)
+        || timing_case_uses_http_page(case_name)
     {
         // net-api 二期 M2-S3b：net-api 页锚端口化 wpt.test:8000——上游 wptserve
         // 形态下 get_host_info().HTTP_ORIGIN = http://wpt.test:8000（{{ports[http][0]}}
