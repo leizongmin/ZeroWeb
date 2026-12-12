@@ -922,7 +922,14 @@
           self.responseText = text;
           if (rt === '') self.response = text;
         } else {
-          for (var rs3i = 0; rs3i < rs3N; rs3i++) changeReadyState(3);
+          // 刀xhre-doc：空体响应零 LOADING 帧发射（xhr.spec send() process response
+          // body——readystatechange 3 按体块发射，空体零块；send-redirect-post-upload
+          // 301/302/303 终跳 GET 回显空体「no onreadystatechange readyState=3」
+          // 恰序面）。progress 照发（handle response end-of-body 终 progress 与
+          // 块发射解耦——firing-events 族判据面）。
+          if (bytes.length !== 0) {
+            for (var rs3i = 0; rs3i < rs3N; rs3i++) changeReadyState(3);
+          }
           // 刀wptfyi-dc2：abort 于 rs(3) handler → error steps 已收尾 → fill 恢复后
           // 不得补发 progress/DONE/load/loadend（abort-during-loading [1,2,3,4]
           // 恰集面）。
@@ -1565,11 +1572,32 @@
       // net-api M4-S21：被后继 send 取代（loadstart handler 内 re-open + re-send）→
       // 不再发题（迟发响应会被代际守卫丢弃，省一次空放）。
       if (reqGen !== self._zwReqGen) return;
-      // 刀wptfyi-dc2：异步臂 Document 体原位 String 化（M4-S20 旧位语义逐字保真——
-      // fetch 层无 Document 体提取，此处串化为 async 线上形态；同步臂已由上方
-      // Document 专管臂消费）。
+      // 刀xhre-doc：异步臂 Document 体序列化（xhr.spec send() body init Document
+      // 臂——HTML 用 outerHTML、其余 XMLSerializer；作者 CT 带 charset → 替换
+      // UTF-8，缺席 → 派生 application/xml / text/html;charset=UTF-8。同步臂同
+      // 语义既有（上方 _zwXhrDocDerivedCt 臂）。旧 String(body) 形线上
+      // "[object XMLDocument]" 垃圾——send-entity-body-document-bogus 四腿
+      // content.py 回显断言面）。派生 CT 写 _zwXhrHeaders + case 表（fetchFn
+      // 直读该表组装线缆，经 _headersToWire caseMap 保线上首见名形——与漏斗
+      // Blob/FormData 派生 CT 的 capitalized 线缆名同型）。
+      //   https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
       if (body != null && typeof Document === 'function' && body instanceof Document) {
-        body = String(body);
+        var _zwDocIsHtmlA = body.documentElement &&
+          String(body.documentElement.localName).toLowerCase() === 'html';
+        try {
+          body = _zwDocIsHtmlA ? body.documentElement.outerHTML
+            : new XMLSerializer().serializeToString(body);
+        } catch (_eXhrDocSerA) {
+          body = String(body);
+        }
+        var _zwDocCtA = self._zwXhrHeaders['content-type'];
+        if (_zwDocCtA) {
+          _zwXhrAdjustCharsetUtf8(_zwDocCtA);
+        } else {
+          self._zwXhrHeaders['content-type'] = _zwDocIsHtmlA
+            ? 'text/html;charset=UTF-8' : 'application/xml;charset=UTF-8';
+          self._zwXhrHeaderCase['content-type'] = 'Content-Type';
+        }
       }
       // net-api M4-S21：发题后移一跳（finite 模型——transmission 事件挂 fetch 成功路，
       // 此处只发出请求；abort-during-upload / timeout / CORS 失败：abort 先至 → 不发题）。

@@ -8569,8 +8569,16 @@
   var _ZW_XML_VOID116 = { area: 1, base: 1, basefont: 1, bgsound: 1, br: 1, col: 1, embed: 1, frame: 1, hr: 1, img: 1, input: 1, keygen: 1, link: 1, menuitem: 1, meta: 1, param: 1, source: 1, track: 1, wbr: 1 };
   // 属性值转义（spec https://w3c.github.io/DOM-Parsing/#dfn-serializing-an-attribute-value）：
   // `&`→`&amp;`、`<`→`&lt;`、`>`→`&gt;`、`"`→`&quot;`、\t\n\r→数值实体（roundtrip 必需）。
+  // 刀xhre-doc：serialize with errors 前置换——XML Char production 外字符（未配对
+  // 代理、C0/C1 控制符）→ U+FFFD（配对代理＝合法 Astral 码点，双元匹配保留）。
+  // send-entity-body-document-bogus「x="\uD800" → "�"」断言面；另由 wire 层
+  // JS→UTF-8 转换兜底（未配对代理恒单置换）。
+  // FIXME: astral 非字符（U+FFFE/U+FFFF 等）同属 Char production 外，未替。
+  //   https://w3c.github.io/DOM-Parsing/#the-xml-serialization-algorithm
   function _zwXmlEscAttr(v) {
     return String(v)
+      .replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]|[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g,
+        function (_m) { return _m.length === 2 ? _m : '�'; })
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/\t/g, '&#9;').replace(/\n/g, '&#xA;')
       .replace(/\r/g, '&#xD;');
@@ -8821,7 +8829,14 @@
       } else if (at.local === 'xmlns' || at.prefix === 'xmlns') {
         continue; // #47：null-ns 字面 xmlns（setAttribute 产物）——inconsistent 恒剥除
       }
-      out += ' ' + (cp != null ? cp + ':' : '') + at.local + '="' + _zwXmlEscAttr(at.value) + '"';
+      // 刀xhre-doc：null-ns 带前缀属性保源前缀（xml mime 面）——XML mime 解析
+      // 产出的 test:test="gee" 属性按 DOM-Parsing「qualified name = prefix +
+      // local」规则发射源前缀（send-entity-body-document-bogus 「test:test="gee"」
+      // 断言面）；HTML mime 面维持原剥前缀形（outerHTML 行为零变化）。
+      // FIXME: 解析侧前缀属性 ns 绑定未建（attr ns 恒 null，仅源名保形）。
+      //   https://w3c.github.io/DOM-Parsing/#dfn-serializing-an-attribute
+      var _atQn = cp != null ? cp : (st.xmlMime && at.prefix != null ? at.prefix : null);
+      out += ' ' + (_atQn != null ? _atQn + ':' : '') + at.local + '="' + _zwXmlEscAttr(at.value) + '"';
     }
     // spec 步骤 15：子序列化前把本元素局部 map（recording/属性循环累积后）设回
     // namespace prefix map 状态——子与后续兄弟继承（Chrome 单调累积语义，WPT #45
@@ -8853,7 +8868,10 @@
     var st = { pm: new Map(), idx: 1, xmlMime: false };
     st.pm.set(_ZW_XML_NS116, ['xml']); // spec 步 3：XML ns → ['xml']
     try {
-      var od = node.ownerDocument;
+      // 刀xhre-doc：Document 节点 ownerDocument 恒 null（DOM spec）——xml mime
+      // 探测回落自身 contentType（parseFromString/responseXML 产物 R81 已装配）；
+      // 旧形 document 级序列化 xmlMime 恒 false → null-ns 带前缀属性保形臂死码。
+      var od = node.nodeType === 9 ? node : node.ownerDocument;
       var ct = od && od.contentType ? String(od.contentType) : '';
       st.xmlMime = ct.indexOf('xml') !== -1;
     } catch (_eK116mime) {}

@@ -1479,6 +1479,15 @@ pub(crate) fn route_xhr_redirect(
         }));
     }
     let location = wpt_query_value(query, "location").unwrap_or_else(|| format!("{}?followed", clean));
+    // 上游链式跳臂：Location 值以 redirect.py 开头时回填同码 code 参——链第二跳
+    // 携同状态码（307/308 链保法保体 → send-redirect (307, POST, 链) 终点
+    // x-request-method=POST；301/302/303 链逐跳转换判据面）。上游逐字：
+    // `if location.startswith("redirect.py"): location += "&code=" + str(code)`。
+    let location = if location.starts_with("redirect.py") {
+        format!("{}&code={}", location, code)
+    } else {
+        location
+    };
     let mut headers: Vec<(String, String)> = Vec::new();
     headers.push(("location".into(), location));
     wpt_add_fetch_metadata(&mut headers, req, code);
