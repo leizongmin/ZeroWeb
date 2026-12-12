@@ -59,8 +59,9 @@ BASE 2963P/19F/16T = NEW **2963P/19F/16T 逐位恒等**（NEWIN/GONE 双向空�
 
 - BASE 臂（k361 锚 bin `runner-k361-anchor.bin`）：3070P/337F/7T（=3414 归一行）
 - NEW 臂首跑日志恰 2×（6140P/674F/14T = 恰 2×3414）：孪生席双发射碰撞日志，按双写者规则弃用原生计数；**dedup 抢救法**（`sort -u` 归一行后 comm）：3414 行 = BASE 3414 行，双向 comm 空 → **逐位恒等**。双写者同 bin 同语料前提下 dedup 与单跑等价成立（raw 恰 2× + 行集全等三证）。
-- 干净单跑臂（domparse2，flock 单例）在飞作冗余确认，不阻塞收口。
+- domparse2 臂终态补记（r4 续跑席）：flock 单例臂完跑＝**恰 2×（6140P/674F/14T）**，非干净单跑——与首跑日志同窗同象；干净单跑由 NEW3 臂承担（下条）。
 - 干净单跑臂已落（NEW3 臂，01:22）：3070P/337F/7T，norm multiset md5 `d2b51062a6035cf56b0c77bdc1a9ead1` 与 BASE 臂全同＝dedup 抢救判定独立复核成立（补记：domparse-arm 席）。
+- **2× 根因定谳**（r4 续跑席，空闲复现销账）：domparse2 日志头部含**两条 cargo `Finished`**（43.28s＋39.96s，其一 `Blocking waiting for file lock on build directory`）**＋两条 test-guard recipe banner**＝01:05–01:18 多执行体窗内同 target 两路 make 执行流并写一路径（stderr 锁步相邻成对、stdout 腿尾双块＝双进程各自整腿缓冲）；非 bin 固有、非 make 通道固有——空闲系统复现 direct 与 make 两通道均干净单跑 3414 行/88 页恰 1×。六臂一 md5 `d2b51062`：BASE（k361 锚 direct）／ab BASE／NEW2 dedupe／NEW3／空闲 direct 复现／空闲 make 复现 norm 全同。「domparsing 2× 报告重复」待查项就此销账：瞬时窗伪象，非 runner bug，无新刀。
 - 面 0 Δ 与预期一致：domparsing 语料不含 template innerHTML replace 面。
 
 ## 全量 dom 广域 smoke（judge 口径错位修正记录）
