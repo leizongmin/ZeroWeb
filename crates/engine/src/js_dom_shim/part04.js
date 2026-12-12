@@ -187,57 +187,34 @@
             || _cmdLow === 'open' || _cmdLow === 'toggle-popover' || _cmdLow === 'show-popover'
             || _cmdLow === 'hide-popover') ? _cmdLow : '';
         }
-        // `el.role`——反射 role 属性（无 → ''）；同步 set→get 优先读缓存。
+        // `el.role`——反射 role 属性；同步 set→get 优先读缓存。k362b（WAI-ARIA
+        // 1.3 §6.3.2 纯反射，https://w3c.github.io/aria/）：missing → null
+        //（「a missing ARIA attribute will return null」——R5009 片 e 的「初始
+        // unset → ''」与 _zwAriaExplicit set-then-remove 舞蹈退役；present 逐字
+        // 透明回读 §6.3.4）。WPT ElementInternals-accessibility-values 全 48 名
+        // 断言缺省 null。
         if (prop === 'role') {
           var rlc = _reflectedAttrs[key];
           if (rlc && Object.prototype.hasOwnProperty.call(rlc, 'role')) return rlc['role'];
           var _roleHas = (handle ? __zw_has_attr_handle(handle, 'role') : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'role') : __zw_has_attr(sel, 'role'))) === '1';
-          if (!_roleHas) {
-            // R5009 片 e（M4 片 e）：set-then-remove → null（nullable 语义，WPT
-            // aria-attribute-reflection testNullable；初始 unset → ''）。
-            try {
-              var _roleEx = _zwAriaExplicit.get(key);
-              if (_roleEx && _roleEx.has('role')) return null;
-            } catch (_eRoleEx) {}
-          }
+          if (!_roleHas) return null;
           return (handle ? __zw_get_attr_handle(handle, 'role') : __zw_get_attr(sel, 'role')) || '';
         }
-        // R5009 片 e（M4 片 a）：ARIA enumerated 反射（w3c/aria#2484 tentative——
-        // elements-aria-enumerated.js 表）。每属性：keywords 白名单 ascii 小写；
-        // missing → null（isNullable 全员）——**但 defaultVal 有值者返 default**
-        //（ariaAutoComplete/Busy/Current/Disabled/Hidden/Invalid/Live/Modal/
-        // MultiLine/MultiSelectable/ReadOnly/Required/Sort）；invalid → invalidVal。
+        // R5009 片 e（M4 片 a）：ARIA enumerated 反射。k362b 纯反射改判（WAI-ARIA
+        // 1.3 §6.3.2/§6.3.4，https://w3c.github.io/aria/）：missing → null（缺省值
+        // 表「MUST NOT reflect to IDL」——R5009 片 e 的 d/inv 缺省回落与 explicit
+        // 舞蹈退役）；present → attr 串原样逐字回读（「ARIA attributes are not
+        // validated on get」、invalid 值透传 Examples 26/27——不再 keyword canonical
+        // 化）。setter 侧（part04/part05 同名臂）已逐字 String 写，闭环由本臂定形。
         // 置于既有 `_ariaAttrName` plain 面之前（枚举遮蔽）。
         if (typeof prop === 'string' && prop.length > 4 && prop.charAt(0) === 'a' && prop.charAt(1) === 'r' && prop.charAt(2) === 'i' && _ZW_ARIA_ENUMS.hasOwnProperty(prop)) {
-          var _p5arDef = _ZW_ARIA_ENUMS[prop];
-          var _p5arAttr = _p5arDef.attr;
+          var _p5arAttr = _ZW_ARIA_ENUMS[prop].attr;
           var _p5arHas = (handle
             ? __zw_has_attr_handle(handle, _p5arAttr)
             : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, _p5arAttr) : __zw_has_attr(sel, _p5arAttr))) === '1';
-          if (!_p5arHas) {
-            // R5009 片 e（M4 片 a）：set-then-remove → null（default slots 语义——
-            // 初始 unset → defaultVal；IDL 显式 set（含 set null 移除）后 missing →
-            // null，WPT aria-attribute-reflection-enumerated 'IDL set to null →
-            // IDL get null' 实证）。
-            try {
-              var _p5arEx = _zwAriaExplicit.get(key);
-              if (_p5arEx && _p5arEx.has(_p5arAttr)) return null;
-            } catch (_eArEx) {}
-            return (_p5arDef.d != null) ? _p5arDef.d : null;
-          }
-          try {
-            var _p5arEx2 = _zwAriaExplicit.get(key);
-            if (!_p5arEx2) { _p5arEx2 = new Set(); _zwAriaExplicit.set(key, _p5arEx2); }
-            _p5arEx2.add(_p5arAttr);
-          } catch (_eArEx2) {}
-          var _p5arRaw = String((handle
-            ? __zw_get_attr_handle(handle, _p5arAttr)
-            : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, _p5arAttr) : __zw_get_attr(sel, _p5arAttr))) == null
-            ? '' : (handle ? __zw_get_attr_handle(handle, _p5arAttr)
-            : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, _p5arAttr) : __zw_get_attr(sel, _p5arAttr))));
-          var _p5arLo = _p5arRaw.toLowerCase();
-          if (_p5arDef.kw.hasOwnProperty(_p5arLo)) return _p5arLo;
-          return _p5arDef.inv != null ? _p5arDef.inv : (_p5arDef.d != null ? _p5arDef.d : null);
+          if (!_p5arHas) return null;
+          return String(handle ? __zw_get_attr_handle(handle, _p5arAttr)
+            : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, _p5arAttr) : __zw_get_attr(sel, _p5arAttr)));
         }
         // R5009 片 e（M4 片 e）：ARIA Element 反射 getter（ARIAMixin——WPT
         // aria-element-reflection/disconnected 全族）。三态：① IDL 显式引用优先
@@ -288,26 +265,26 @@
           for (var _aek = 0; _aek < _aeList.length; _aek++) _aeSig += '|' + String(_aeList[_aek]);
           var _aeCache = _zwAriaElCache[key] ? _zwAriaElCache[key][_aeEntry.attr] : null;
           if (_aeCache && _aeCache.sig === _aeSig) return _aeCache.arr;
-          var _aeArr = _aeList.slice();
+          // k362b（WAI-ARIA 1.3 §10.1 ARIAMixin，https://w3c.github.io/aria/）：
+          // 复数成员 getter 返 FrozenArray<Element>?——Object.isFrozen 断言面。
+          // 同一数组对象继续走 _zwAriaElCache 身份缓存（getter identity invariant
+          // 断言不受冻结影响：缓存命中原样返回同一冻结数组）。
+          var _aeArr = Object.freeze(_aeList.slice());
           if (!_zwAriaElCache[key]) _zwAriaElCache[key] = {};
           _zwAriaElCache[key][_aeEntry.attr] = { sig: _aeSig, arr: _aeArr };
           return _aeArr;
         }
         // `el.ariaXxx`——反射 aria-* 属性（ariaLabel↔aria-label, ariaLabelledBy↔aria-labelledby, ...）。
-        // 经 `_ariaAttrName` 通用映射覆盖全部 aria IDL 属性；无 → ''。同步 set→get 优先读缓存。
-        // R5009 片 e（M4 片 e）：set-then-remove → null（nullable——testNullable 全族；
-        // 初始 unset → ''）。置于 `_ZW_ARIA_EL_ATTRS` 之后（element 反射名不带此映射）。
+        // 经 `_ariaAttrName` 通用映射覆盖全部 aria IDL 属性；同步 set→get 优先读缓存。
+        // k362b（WAI-ARIA 1.3 §6.3.2 纯反射，https://w3c.github.io/aria/）：
+        // missing → null（R5009 片 e 的「初始 unset → ''」与 explicit 舞蹈退役）；
+        // present 逐字回读。置于 `_ZW_ARIA_EL_ATTRS` 之后（element 反射名不带此映射）。
         var _ariaName = _ariaAttrName(prop);
         if (_ariaName) {
           var arc = _reflectedAttrs[key];
           if (arc && Object.prototype.hasOwnProperty.call(arc, _ariaName)) return arc[_ariaName];
           var _ariaHas = (handle ? __zw_has_attr_handle(handle, _ariaName) : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, _ariaName) : __zw_has_attr(sel, _ariaName))) === '1';
-          if (!_ariaHas) {
-            try {
-              var _ariaExP = _zwAriaExplicit.get(key);
-              if (_ariaExP && _ariaExP.has(_ariaName)) return null;
-            } catch (_eAriaExP) {}
-          }
+          if (!_ariaHas) return null;
           return (handle ? __zw_get_attr_handle(handle, _ariaName) : __zw_get_attr(sel, _ariaName)) || '';
         }
         // R4001（html-semantics M2 切片 13）：selected autocomplete value 算法助手族。

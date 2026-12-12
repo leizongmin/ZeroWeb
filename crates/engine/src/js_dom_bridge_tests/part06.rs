@@ -3235,7 +3235,8 @@ fn test_element_aria_r2807() {
         "ariaExpanded set 后读回（aria-expanded）"
     );
 
-    // 无属性默认 ''（role + aria*）。
+    // 缺省 null（刀k362b 纯反射化：WAI-ARIA 1.3 §6.3.2「a missing ARIA attribute will
+    // return null」；旧 R5009「初始 unset → ''」语义已随刀退役）。
     sandbox
         .execute(
             "var d = document.createElement('div');\
@@ -3244,13 +3245,13 @@ fn test_element_aria_r2807() {
         .unwrap();
     assert_eq!(
         sandbox.execute("String(globalThis.__dr)").unwrap().value,
-        "",
-        "无 role 属性 role 须 ''"
+        "null",
+        "无 role 属性 role 须 null（§6.3.2 missing → null）"
     );
     assert_eq!(
         sandbox.execute("String(globalThis.__dal)").unwrap().value,
-        "",
-        "无 aria-label ariaLabel 须 ''"
+        "null",
+        "无 aria-label ariaLabel 须 null（§6.3.2 missing → null）"
     );
 }
 
