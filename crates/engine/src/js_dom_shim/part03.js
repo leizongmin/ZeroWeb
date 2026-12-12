@@ -14892,13 +14892,29 @@
         var _r156OD = n.ownerDocument;
         if (deepKids) {
           var cs = n.childNodes;
+          // k298：TEMPLATE 源 contents 驻 `_zwTplContentKids` 槽（childNodes 空——
+          // 物化站分流后形态）；克隆件同槽复制（spec the-template-element 克隆步骤
+          // contents 随克隆），无槽态回落 childNodes 既有面。
+          // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+          var _k298Slot = null;
+          try {
+            if (String(n.tagName || '').toUpperCase() === 'TEMPLATE' && n._zwTplContentKids) {
+              cs = n._zwTplContentKids;
+              _k298Slot = o2._zwTplContentKids = [];
+            }
+          } catch (_eTk298c) {}
           if (cs) for (var j = 0; j < cs.length; j++) {
             var cc = _zwDeepCloneEl(cs[j], true);
             if (cc) {
               if (_r156OD !== undefined && cc.ownerDocument === undefined) {
                 try { _zwK91Set(cc, 'ownerDocument',  _r156OD); } catch (_e156od3) {}
               }
-              o2.appendChild(cc);
+              if (_k298Slot) {
+                _k298Slot.push(cc);
+                try { _zwK91Set(cc, 'parentNode', o2); } catch (_eTk298p) {}
+              } else {
+                o2.appendChild(cc);
+              }
             }
           }
         }
@@ -31336,7 +31352,13 @@
     for (var i = 0; i < node.attributes.length; i++) attrStr += ' ' + node.attributes[i].name + '="' + _zwMEscapeAttr(node.attributes[i].value) + '"';
     if (_ZW_VOID_TAGS[tag]) return '<' + tag + attrStr + '>';
     var inner = '';
-    for (var j = 0; j < node.childNodes.length; j++) inner += _zwMSerialize(node.childNodes[j]);
+    // k298 修正：TEMPLATE contents 驻 `_zwTplContentKids` 槽（childNodes 空——part03
+    // 物化站分流态），序列化经 `_zwTplKidsOf` 槽感知取活列表（sanitizer 链
+    // serialize→reparse 中转否则丢 contents＝template-for-sanitization 钉面；非模板
+    // 与无槽动态装配态回落 childNodes 既有面零变化）。
+    // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+    var _k298SerKids = _zwTplKidsOf(node);
+    for (var j = 0; j < _k298SerKids.length; j++) inner += _zwMSerialize(_k298SerKids[j]);
     return '<' + tag + attrStr + '>' + inner + '</' + tag + '>';
   }
   // R5004 M3 片 b（html-syntax-compat）：**XML 序列化**（DOM-Parsing §3.2.1 XML
@@ -34302,7 +34324,12 @@
     // 刀176：own 访问器身份臂（attribute-getter step 1.1.2.1——M 家族 own 面
     // 不经原型 k122/k123 门；派生/Proxy receiver 抛，真身注册放行）。
     if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
-    var s = ''; for (var i = 0; i < this.childNodes.length; i++) s += _zwMSerialize(this.childNodes[i]); return s;
+    // k298：TEMPLATE 序列化 contents（spec the-template-element innerHTML getter——
+    // 物化产物 contents 驻 `_zwTplContentKids` 槽不入 childNodes；无槽动态装配态
+    // 回落 childNodes 既有面）。经 _zwTplKidsOf 同源读面。
+    // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+    var _ihTk = _zwTplKidsOf(this);
+    var s = ''; for (var i = 0; i < _ihTk.length; i++) s += _zwMSerialize(_ihTk[i]); return s;
   }
   function _zwInnerHTMLSet(v) {
     var node = this;
@@ -35468,8 +35495,9 @@
             // 实证）。首读对齐＝身份锚唯一真源（幂等重盖嵌套模板链）。
             // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
             try {
-              for (var _k102gi = 0; _k102gi < node.childNodes.length; _k102gi++) {
-                _zwRestampTplOwnerDoc(node.childNodes[_k102gi], node._zwContentsOwnerDoc);
+              var _k102gk = _zwTplKidsOf(node);
+              for (var _k102gi = 0; _k102gi < _k102gk.length; _k102gi++) {
+                _zwRestampTplOwnerDoc(_k102gk[_k102gi], node._zwContentsOwnerDoc);
               }
             } catch (_eK102g) {}
           }
@@ -35493,8 +35521,9 @@
                 node._zwContentsOwnerDoc = _zwTplOwnerDocFor(_zwSrcDoc2);
                 node._zwContentsOwnerDocSrc = _zwSrcDoc2;
                 try {
-                  for (var _k102gj = 0; _k102gj < node.childNodes.length; _k102gj++) {
-                    _zwRestampTplOwnerDoc(node.childNodes[_k102gj], node._zwContentsOwnerDoc);
+                  var _k102gjk = _zwTplKidsOf(node);
+                  for (var _k102gj = 0; _k102gj < _k102gjk.length; _k102gj++) {
+                    _zwRestampTplOwnerDoc(_k102gjk[_k102gj], node._zwContentsOwnerDoc);
                   }
                 } catch (_eK102gj) {}
               }
@@ -35505,20 +35534,23 @@
             // content 子树内元素 append 门反查宿主（_zwTplContentsElementGuard）。
             __zwTplContentViewSlot: true,
             __zwTplHost: node,
-            get childNodes() { return node.childNodes; },
-            hasChildNodes: function () { return node.childNodes.length > 0; },
+            // k298：经 `_zwTplKidsOf` 取活列表——槽形态读 `_zwTplContentKids`，动态
+            // 装配态回落 childNodes 别名（既有面零变化）。
+            get childNodes() { return _zwTplKidsOf(node); },
+            hasChildNodes: function () { return _zwTplKidsOf(node).length > 0; },
             // R5261：ParentNode 首/末子 + 元素族 getter（part04 `_tplContent` sel 视图
             // R151 同款——fragment 是 ParentNode，spec `dom-parentnode-children`；
             // WPT name-attribute「exclusivity enforcement with attachment scenario
             // connected-in-template」经 content.firstElementChild 取装配容器，plain
             // 视图缺族 getter 恒 undefined，setup 断言直接失败）。
             // https://dom.spec.whatwg.org/#dom-parentnode-children
-            get firstChild() { var k = node.childNodes; return k.length ? k[0] : null; },
-            get lastChild() { var k = node.childNodes; return k.length ? k[k.length - 1] : null; },
+            get firstChild() { var k = _zwTplKidsOf(node); return k.length ? k[0] : null; },
+            get lastChild() { var k = _zwTplKidsOf(node); return k.length ? k[k.length - 1] : null; },
             get children() {
               var out = [];
-              for (var i = 0; i < node.childNodes.length; i++) {
-                if (node.childNodes[i] && node.childNodes[i].nodeType === 1) out.push(node.childNodes[i]);
+              var _wcTk = _zwTplKidsOf(node);
+              for (var i = 0; i < _wcTk.length; i++) {
+                if (_wcTk[i] && _wcTk[i].nodeType === 1) out.push(_wcTk[i]);
               }
               return out;
             },
@@ -35547,7 +35579,7 @@
                 return c;
               }
               if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_wcRm) {} }
-              node.childNodes.push(c);
+              _zwTplKidsOf(node).push(c);
               _zwK91Set(c, 'parentNode',  node);
               // 刀102：append 进 contents 即入 contents owner 域（spec pre-insert
               // adopt 步——frag.ownerDocument 读数即 contents owner）。
@@ -35556,7 +35588,8 @@
             },
             insertBefore: function (c, ref) {
               if (ref == null) return frag.appendChild(c);
-              var _wcIdx = node.childNodes.indexOf(ref);
+              var _wcKidsIns = _zwTplKidsOf(node);
+              var _wcIdx = _wcKidsIns.indexOf(ref);
               if (_wcIdx < 0) return frag.appendChild(c);
               // 刀k243：宿主循环门（同 appendChild）。
               if (typeof _zwTplContentHostCycle === 'function' && _zwTplContentHostCycle(c, node)) {
@@ -35565,20 +35598,21 @@
                   'HierarchyRequestError');
               }
               if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_wcRm2) {} }
-              node.childNodes.splice(_wcIdx, 0, c);
+              _wcKidsIns.splice(_wcIdx, 0, c);
               _zwK91Set(c, 'parentNode',  node);
               // 刀102：同 appendChild——contents owner 域对齐。
               _zwK102AdoptInto(frag, c);
               return c;
             },
             removeChild: function (c) {
-              var _wcIdx2 = node.childNodes.indexOf(c);
+              var _wcKidsRm = _zwTplKidsOf(node);
+              var _wcIdx2 = _wcKidsRm.indexOf(c);
               if (_wcIdx2 < 0) {
                 throw new (globalThis.DOMException || Error)(
                   "Failed to execute 'removeChild' on 'Node': The node to be removed is not a child of this node.",
                   'NotFoundError');
               }
-              node.childNodes.splice(_wcIdx2, 1);
+              _wcKidsRm.splice(_wcIdx2, 1);
               _zwK91Set(c, 'parentNode',  null);
               return c;
             },
@@ -37447,6 +37481,19 @@
     };
     return n;
   }
+  // k298（wptfyi-html）：plain 模板 contents 槽解析。深/浅物化站对 TEMPLATE 条目把
+  // contents 子导入 `_zwTplContentKids` 槽（k280 setHTMLUnsafe 路由同槽名）——元素视图
+  // childNodes 空（spec the-template-element「template should not have any child nodes」，
+  // template-child-nodes 钉面），content 视图与 mutation/克隆面经本 resolver 取活列表。
+  // 无槽（动态 createElement('template') + appendChild/innerHTML 装配）回落 childNodes
+  // 别名——既有内联约定零变化。
+  // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+  function _zwTplKidsOf(node) {
+    try {
+      if (node && node.nodeType === 1 && node._zwTplContentKids) return node._zwTplContentKids;
+    } catch (_eTk298) {}
+    return node ? (node.childNodes || []) : [];
+  }
   function _zwMBuildNode(html, entry, parent, scripting) {
     if (entry.k === 'T') return _zwMText(entry.v, parent);
     if (entry.k === 'C') {
@@ -37473,14 +37520,23 @@
     var node = _zwMEl(snap, parent);
     // WC-M2：`<template>` 的内容在 contents fragment（host parser 真实化）——读参数化
     // html 的**深 JSON**（contents 子非文档树节点，selector 二次定位不可达），本地构建
-    // 子树（旧读路径——iframe 树 content 视图/序列化——零改动继续工作）。
+    // 子树（旧读路径——iframe 树 content 视图/序列化——经 `_zwTplKidsOf` 槽感知读面
+    // 继续工作）。k298：contents 入 `_zwTplContentKids` 槽（childNodes 空——spec
+    // the-template-element；动态装配无槽态不受影响）。
+    // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
     if (String(node.tagName || '').toUpperCase() === 'TEMPLATE'
         && typeof __zw_parse_template_contents === 'function') {
       try {
         var _mtcArr = JSON.parse(__zw_parse_template_contents(html, entry.s) || '[]');
+        // k298 修正：contents 槽仅 HTML ns 模板——foreign ns `<template>` 是普通元素，
+        // 子驻 childNodes（serializeTree SVG-ns 臂走元素 childNodes，svg 臂钉面）。
+        // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+        var _mtcSink = (String(node.namespaceURI || 'http://www.w3.org/1999/xhtml')
+          === 'http://www.w3.org/1999/xhtml')
+          ? (node._zwTplContentKids = []) : node.childNodes;
         for (var _mti = 0; _mti < _mtcArr.length; _mti++) {
           var _mtc = _zwMBuildDeepEntry(_mtcArr[_mti], node);
-          if (_mtc) node.childNodes.push(_mtc);
+          if (_mtc) _mtcSink.push(_mtc);
         }
       } catch (_eTn) {}
       // 刀102：构建后自顶向下重盖 contents 子树 ownerDocument＝本模板的 contents
@@ -37489,8 +37545,9 @@
       // 主文档键 owner（外层 owner 印未落），本遍历序即 spec 逐层派生，自动纠偏。
       try {
         var _k102od = _zwTplOwnerDocFor(node.ownerDocument || null);
-        for (var _k102i = 0; _k102i < node.childNodes.length; _k102i++) {
-          _zwRestampTplOwnerDoc(node.childNodes[_k102i], _k102od);
+        var _k102mk = _zwTplKidsOf(node);
+        for (var _k102i = 0; _k102i < _k102mk.length; _k102i++) {
+          _zwRestampTplOwnerDoc(_k102mk[_k102i], _k102od);
         }
       } catch (_eK102o) {}
       return node;
@@ -37610,9 +37667,24 @@
       // null 断言）。模板元素自身仍按 ctxReg 域重建（上行 31248）。
       // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
       var _k122cIsTpl = String(node.tagName || '').toUpperCase() === 'TEMPLATE';
+      // k298：TEMPLATE 源 contents 驻 `_zwTplContentKids` 槽（childNodes 空——物化
+      // 站分流后形态）——重建件 contents 逐 kid 重建（contents 域 registry 同刀122c
+      // null 印）入 `el._zwTplContentKids` 槽（k280 同槽名，part04 content getter
+      // handle 臂首读），元素视图 childNodes 保持空（spec the-template-element）。
+      // 无槽态（旧内联约定源——动态装配面）回落 childNodes 既有面。
+      // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+      var _k298TplSlot = null;
+      if (_k122cIsTpl && node._zwTplContentKids) {
+        _k298TplSlot = node._zwTplContentKids;
+        el._zwTplContentKids = [];
+      }
+      var kids = _k298TplSlot || (node.childNodes || []);
       for (var j = 0; j < kids.length; j++) {
         var ck = _wcRebuildAsHandle(kids[j], _k122cIsTpl ? _ZW_CE_NULL_REG : ctxReg);
-        if (ck) el.appendChild(ck);
+        if (ck) {
+          if (_k298TplSlot) el._zwTplContentKids.push(ck);
+          else el.appendChild(ck);
+        }
       }
       // 刀②续（s10-registries DC-2，2026-11-24）：源 plain 节点带声明式 shadow root
       // 视图（contents 深条目 `sr` 字段挂的 __zwDeclarativeSR）→ 重建 handle 元素
@@ -37694,9 +37766,27 @@
       try { _zwAttachDeclarativeSRView(node, entry.sr); } catch (_eSrTd2) {}
     }
     if (Array.isArray(entry.children)) {
-      for (var ci = 0; ci < entry.children.length; ci++) {
-        var ck = _zwMBuildDeepEntry(entry.children[ci], node);
-        if (ck) node.childNodes.push(ck);
+      // k298：TEMPLATE 条目 contents 入 `_zwTplContentKids` 槽——deep JSON 通道把
+      // contents 内联为 children（host deep_entry_json 设计决定，深臂无 selector 二次
+      // 定位），本物化站分流：元素视图 childNodes 空（spec the-template-element
+      // 「template should not have any child nodes」），content 视图经槽读取。嵌套
+      // 模板由递归同规则自处理。
+      // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+      // k298 修正：槽分流仅 HTML ns 模板——foreign ns `<template>` 是普通元素，子驻
+      // childNodes（serializeTree SVG-ns 臂走元素 childNodes，svg 臂钉面）。
+      if (String(node.tagName || '').toUpperCase() === 'TEMPLATE'
+          && String(node.namespaceURI || 'http://www.w3.org/1999/xhtml')
+            === 'http://www.w3.org/1999/xhtml') {
+        node._zwTplContentKids = [];
+        for (var ci = 0; ci < entry.children.length; ci++) {
+          var ck = _zwMBuildDeepEntry(entry.children[ci], node);
+          if (ck) node._zwTplContentKids.push(ck);
+        }
+      } else {
+        for (var ci = 0; ci < entry.children.length; ci++) {
+          var ck = _zwMBuildDeepEntry(entry.children[ci], node);
+          if (ck) node.childNodes.push(ck);
+        }
       }
     }
       // WC-M3：plain 工厂 slot 挂接（HTMLSlotElement 原型）。
@@ -37772,11 +37862,20 @@
       try { _zwAttachDeclarativeSRView(node, entry.sr, scripting); } catch (_eSrB2) {}
     }
     var kids = Array.isArray(entry.children) ? entry.children : [];
+    // k298：TEMPLATE 条目 contents 入 `_zwTplContentKids` 槽（同 `_zwMBuildDeepEntry`
+    // 分流臂——innerHTML 写链 `_zwMBuildBodyTree` 深臂与 k120 文档物化臂皆经本站）。
+    // 修正：槽分流仅 HTML ns——foreign ns `<template>` 是普通元素，子驻 childNodes
+    // （serializeTree SVG-ns 臂走元素 childNodes，svg 臂钉面）。
+    // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+    var _k298List = (String(node.tagName || '').toUpperCase() === 'TEMPLATE'
+      && String(node.namespaceURI || 'http://www.w3.org/1999/xhtml')
+        === 'http://www.w3.org/1999/xhtml')
+      ? (node._zwTplContentKids = []) : node.childNodes;
     for (var ci = 0; ci < kids.length; ci++) {
       var ck = _zwMBuildDeepTreeNode(kids[ci], node, scripting);
       if (ck) {
         try { if (scripting === false) ck.__zwTreeScripting = false; } catch (_e5ds) {}
-        node.childNodes.push(ck);
+        _k298List.push(ck);
       }
     }
     // 刀102（wptfyi-html，2026-11-30）：template contents 归一——深树臂的 contents
@@ -37792,8 +37891,9 @@
         var _k102src = null;
         try { _k102src = node.ownerDocument || null; } catch (_eK102sr) { _k102src = null; }
         var _k102od = _zwTplOwnerDocFor(_k102src);
-        for (var _k102i = 0; _k102i < node.childNodes.length; _k102i++) {
-          _zwRestampTplOwnerDoc(node.childNodes[_k102i], _k102od);
+        var _k102dk = _zwTplKidsOf(node);
+        for (var _k102i = 0; _k102i < _k102dk.length; _k102i++) {
+          _zwRestampTplOwnerDoc(_k102dk[_k102i], _k102od);
         }
       } catch (_eK102o) {}
     }

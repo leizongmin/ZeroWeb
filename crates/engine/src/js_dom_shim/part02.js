@@ -6162,15 +6162,23 @@
     var node = _zwMEl(snap, null);
     // WC-M2：template 根的 contents 在独立 inert DocumentFragment（host 解析器真实化
     //——`<template>` 内容子不进常规 childNodes，`__zw_parse_html_child_nodes` 对
-    // template 定位恒返空数组，`.content` 视图（plain 工厂惰性 fragment，别名
-    // childNodes）看不到任何内容子）。读参数化 outerHTML 的深 JSON
-    //（`__zw_parse_template_contents`，_zwMBuildNode template 分支同数据源）本地
-    // 构建进 childNodes。inert 印章随既有分支同口径（parse-el 恒 inert 文档面）。
+    // template 定位恒返空数组，`.content` 视图（plain 工厂惰性 fragment，k298 起经
+    // `_zwTplKidsOf` 槽感知读面））。读参数化 outerHTML 的深 JSON
+    //（`__zw_parse_template_contents`，_zwMBuildNode template 分支同数据源）本地构建
+    // 入 `_zwTplContentKids` 槽（childNodes 空——spec the-template-element）。
+    // inert 印章随既有分支同口径（parse-el 恒 inert 文档面）。
     // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
     if (String(tag).toLowerCase() === 'template'
         && typeof __zw_parse_template_contents === 'function') {
       try {
         var _s287tcArr = JSON.parse(__zw_parse_template_contents(this.outerHTML, 'template') || '[]');
+        // k298 修正：contents 槽仅 HTML ns 模板——foreign ns（SVG/MathML）`<template>`
+        // 是普通元素，子驻 childNodes（serializeTree SVG-ns 臂走元素 childNodes，
+        // template.dat svg 臂钉面）。同款门见 `_k120TplMove`。
+        // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+        var _s287Sink = (String(node.namespaceURI || 'http://www.w3.org/1999/xhtml')
+          === 'http://www.w3.org/1999/xhtml')
+          ? (node._zwTplContentKids = []) : node.childNodes;
         for (var _s287ti = 0; _s287ti < _s287tcArr.length; _s287ti++) {
           var _s287tc = _zwMBuildDeepEntry(_s287tcArr[_s287ti], node);
           if (_s287tc) {
@@ -6180,7 +6188,7 @@
               var k7c = n7c.childNodes || [];
               for (var j7c = 0; j7c < k7c.length; j7c++) stampInertTpl(k7c[j7c]);
             })(_s287tc);
-            node.childNodes.push(_s287tc);
+            _s287Sink.push(_s287tc);
           }
         }
       } catch (_e287tpl) {}

@@ -431,6 +431,28 @@
           if (String(tg).toUpperCase() === 'SCRIPT') {
             try { out.__zwFragNoExec = true; } catch (_eK356cst) {}
           }
+          // k298：TEMPLATE 源 contents 驻 `_zwTplContentKids` 槽（childNodes 空——
+          // part03 物化站分流后形态）——克隆件经临时容器收集后同槽复制（spec
+          // the-template-element 克隆步骤 contents 随克隆；引擎形 content 视图
+          // k280/R5241 同槽名读面）。无槽态回落 childNodes 既有面。
+          // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+          try {
+            if (String(tg).toUpperCase() === 'TEMPLATE' && c._zwTplContentKids) {
+              var _k298SlotK = out._zwTplContentKids = [];
+              var _k298Tk = c._zwTplContentKids;
+              for (var _k298ti = 0; _k298ti < _k298Tk.length; _k298ti++) {
+                var _k298Tmp = (docK && typeof docK.createDocumentFragment === 'function')
+                  ? docK.createDocumentFragment() : null;
+                if (!_k298Tmp) break;
+                _p15CloneSubtree(_k298Tk[_k298ti], _k298Tmp, docK);
+                var _k298Ck = null;
+                try { _k298Ck = _k298Tmp.childNodes ? _k298Tmp.childNodes.slice() : null; } catch (_eTk298s) { _k298Ck = null; }
+                if (_k298Ck) for (var _k298cj = 0; _k298cj < _k298Ck.length; _k298cj++) {
+                  if (_k298Ck[_k298cj]) _k298SlotK.push(_k298Ck[_k298cj]);
+                }
+              }
+            }
+          } catch (_eTk298p15) {}
           rec(c, out, useNs, depth + 1);
         }
         if (out) {

@@ -2957,6 +2957,17 @@
           // textContent 模式）；无子回落 host 值（textContent= 写入）。
           if (handle) {
             var _ihKids = (function () {
+              // k298：TEMPLATE handle contents 驻 `_zwTplContentKids` 槽（_wcRebuildAsHandle
+              // 分流后元素视图空）——innerHTML 序列化 contents（spec the-template-element
+              // innerHTML getter；outerHTML 级联同源——克隆深臂经本串重灌保 contents）。
+              // 无槽态（动态 appendChild 装配）回落既有融合。
+              // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+              if (_zwTagFast(sel, handle) === 'TEMPLATE') {
+                try {
+                  var _k298px = _makeProxy(sel, handle);
+                  if (_k298px && _k298px._zwTplContentKids) return _k298px._zwTplContentKids;
+                } catch (_eTkIh) {}
+              }
               if (_isContainerHandle(handle)) return _handleChildNodes(handle);
               var _ihL = (typeof _zwLocalChildNodes === 'function') ? _zwLocalChildNodes(sel, handle) : null;
               var _ihK = (_handleChildren[handle] || []).slice();
@@ -10063,13 +10074,27 @@
                       // 直读，刀⑧/122e shadow-transport 择串面零触碰（122e 前缀逻辑
                       // 在 ih 选定后照常运行）。
                       var _k349plain = false;
+                      // k298：子树含 TEMPLATE 子代（contents 驻 `_zwTplContentKids` 槽——
+                      // 引擎串对 shim 槽不可见，序列化丢 contents ＝ importNode/cloneNode
+                      // 深臂重灌缺 contents）改道融合串（outerHTML 级联读槽）。模板自身
+                      // handle 源同门（本臂源即模板时直达融合 getter 模板槽分支）。
+                      // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+                      var _k298tplSub = false;
                       try {
                         var _k349hc = _handleChildren[handle];
                         if (_k349hc) for (var _k349i = 0; _k349i < _k349hc.length; _k349i++) {
-                          if (_k349hc[_k349i] && !_k349hc[_k349i].__zwHandle) { _k349plain = true; break; }
+                          var _k349k = _k349hc[_k349i];
+                          if (_k349k && !_k349k.__zwHandle) { _k349plain = true; break; }
+                          (function _k298Walk(nW) {
+                            if (!nW || nW.nodeType !== 1 || _k298tplSub) return;
+                            if (String(nW.tagName || '').toUpperCase() === 'TEMPLATE') { _k298tplSub = true; return; }
+                            var kW = null;
+                            try { kW = nW.childNodes; } catch (_e298w) { kW = null; }
+                            if (kW) for (var jW = 0; jW < kW.length; jW++) _k298Walk(kW[jW]);
+                          })(_k349k);
                         }
                       } catch (_eK349hc) {}
-                      if (_k349plain && typeof _makeProxy === 'function') {
+                      if ((_k349plain || _k298tplSub) && typeof _makeProxy === 'function') {
                         var _k349px = _makeProxy(sel, handle);
                         if (_k349px && _k349px.innerHTML != null) return String(_k349px.innerHTML);
                       }

@@ -4432,6 +4432,12 @@
               var pk = kids[pi];
               if (!pk) continue;
               if (Array.isArray(pk.childNodes) && pk.childNodes.length) _k120PiSwap(pk.childNodes);
+              // k298 修正：HTML ns 模板 contents 驻 `_zwTplContentKids` 槽（childNodes
+              // 空——part03 物化站分流态），bogus→PI 重解释须覆盖槽内条目（
+              // processing-instructions.dat template 臂 `<?pi ?>` 钉面）。
+              // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+              if (pk.nodeType === 1 && Array.isArray(pk._zwTplContentKids)
+                  && pk._zwTplContentKids.length) _k120PiSwap(pk._zwTplContentKids);
               if (pk.nodeType !== 8 && pk.nodeType !== 7) continue;
               // 判别源：Comment 取 data；PI 取 target/data 重组（builder R123 臂先转
               // 的 PI 面在此按语料规则重裁——本面树上全部 PI 皆 bogus comment 派生）。
