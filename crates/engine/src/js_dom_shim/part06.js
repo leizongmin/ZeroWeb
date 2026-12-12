@@ -28797,6 +28797,10 @@
       // 本谓词（spec 模态 dialog inertness，focusable-area 切片）。
       if (typeof _zwDialogModalFocusGateOk === 'function' && !_zwDialogModalFocusGateOk(el)) return false;
       var tag = String(el.tagName || '').toUpperCase();
+      // 刀k297：OBJECT 入固有核心——spec focusable area 清单含 object 元素
+      //（chrome-object-tab-focus-bug Tab 入序断言面；Chromium/Firefox 恒聚焦）。
+      // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+      if (tag === 'OBJECT') return true;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') {
         // s212（html-semantics M2）：disabled 控件非 focusable area（mousedown 默认
         // 动作聚焦与宿主 pre-focus 步共用本谓词，focusing steps no-op 同门）——

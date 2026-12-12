@@ -15445,7 +15445,7 @@ fn dispatch_tab_focus(webview: &mut WebView, forward: bool) -> Option<String> {
         }\
         function _t21Base(el){\
             var t=_t21Tag(el);\
-            if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT'||t==='BUTTON'||t==='SUMMARY'||t==='DETAILS'||t==='IFRAME'||t==='MENUITEM')return true;\
+            if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT'||t==='BUTTON'||t==='SUMMARY'||t==='DETAILS'||t==='IFRAME'||t==='MENUITEM'||t==='OBJECT')return true;\
             if(t==='A'||t==='AREA')return el.hasAttribute('href');\
             if(el.hasAttribute('tabindex'))return true;\
             var ce=el.getAttribute('contenteditable');\

@@ -6572,6 +6572,13 @@
         // 均不可取消（cancelable:false）。仅焦点真变时派发（已聚焦元素 focus() no-op，spec 不重派 focus）。
         if (prop === 'focus') {
           return function() {
+            // 刀k297：FocusOptions 预读——preventScroll:true 跳过 focusing steps 尾
+            // UA 滚动面（HTML focusing steps「scroll the element into view」受
+            // FocusOptions.preventScroll 门控；preventScroll-textarea 钉面 scrollY
+            // 恒 0）。非对象参数零变化（既有调用无参/undefined 形不动）。
+            // https://html.spec.whatwg.org/multipage/interaction.html#focusing-steps
+            var _k297Ns = false;
+            try { _k297Ns = !!(arguments.length > 0 && arguments[0] && typeof arguments[0] === 'object' && arguments[0].preventScroll); } catch (_eK297ns) {}
             // 刀117d：FACE focus 门（HTML #focusability-of-form-associated-custom-
             // elements——无 tabindex 的 FACE 默认不可聚焦；disabled FACE 即使有
             // tabindex 也不可；focusability.html 钉面）。非 dash-tag 零额外开销。
@@ -6812,8 +6819,19 @@
             var rtForNew = r148Related || oldProxy || null; // 新侧 focus/focusin 的 relatedTarget
             if (oldProxy || r148OldMEl) {
               var oldEl = oldProxy || r148OldMEl;
-              var _zwBL = _makeEvent('blur', { bubbles: false, cancelable: false });
-              // UI Events：focusin/focusout composed:true（focus/blur composed:false）
+              // 刀k297：blur composed:true＋__zwTrusted——UI Events 现行 composed 表
+              // focus/blur 均 composed:true（composed.window.js 断言面；旧注
+              // 「focus/blur composed:false」系 spec 更新前文本）；UA 派发 isTrusted=true
+              //（focus-management/focus-events trusted 断言面，R312 __zwTrusted 内部口）。
+              var _zwBL = _makeEvent('blur', { bubbles: false, cancelable: false, composed: true, __zwTrusted: true });
+              // 刀k297：UA 通道印记——本 blur 经页面 dispatchEvent 入口路由（R312
+              // _zwDispatchGuard 对无 `_zwUaDispatch` 印记的 trusted 事件翻 false＝
+              // 脚本派发语义），而派发源是 focusing steps 的 UA 迁移行为（isTrusted
+              // =true，focus-events trusted 断言面）。印记使首过保持 trusted；印记
+              // 消费后页面拿同一对象再派发翻 false（Event-dispatch-redispatch 语义
+              // 不破）。focus 臂经 _dispatchWithBubble 内部引擎不经 guard，无需印记。
+              try { _zwBL._zwUaDispatch = true; } catch (_eBLua) {}
+              // UI Events：focusin/focusout composed:true
               //——shadow 内焦点迁移的失焦序须跨界到 document/window（spec 焦点事件
               // composed 表；interest 机器 enter/leave 的 document 级 focusin/focusout
               // capture 监听依赖此面——event-path.html J 案）。sel 域 k235 walk 的
@@ -6867,7 +6885,9 @@
             try {
               // R148：focus/focusin 携带 relatedTarget（FocusEvent 语义——retargeting 后
               // 的旧焦点；proxy 旧焦点同样携带——focus-automated relatedTargets 断言面）。
-              var r148FE = _makeEvent('focus', { bubbles: false, cancelable: false });
+              // 刀k297：focus composed:true＋__zwTrusted（同 _zwBL 面注——composed.window.js
+              // focus/blur composed 断言面＋focus-events trusted 断言面）。
+              var r148FE = _makeEvent('focus', { bubbles: false, cancelable: false, composed: true, __zwTrusted: true });
               if (rtForNew) { try { r148FE.relatedTarget = rtForNew; } catch (_e148r) {} }
               _dispatchWithBubble(key, sel, handle, r148FE);
               // UI Events：focusin composed:true（同上 _zwFO 面注——interest 机器
@@ -6910,7 +6930,7 @@
             // fixup）包旗不滚（Chromium 同款 close 恢复不滚；focus-after-close 后半
             // 「close 后 scrollTop==0」断言面）。detached 臂已提前 return（无几何无滚动）。
             // https://html.spec.whatwg.org/multipage/interaction.html#focusing-steps
-            if (globalThis.__zwFocusNoScroll !== true && typeof __zw_getBoundingClientRect === 'function') {
+            if (globalThis.__zwFocusNoScroll !== true && !_k297Ns && typeof __zw_getBoundingClientRect === 'function') {
               try {
                 var _fsId = sel || handle;
                 var _fsT = 0, _fsH = 0, _fsHave = false;
@@ -7045,7 +7065,9 @@
             if (typeof _navMarkFocusChanged === 'function') { try { _navMarkFocusChanged(); } catch (_eNfcB) {} }
             try {
               // 尾簇 6b：blur 先于 focusout（WPT focus-events 断言序，同 focus 迁移序）。
-              _dispatchWithBubble(key, sel, handle, _makeEvent('blur', { bubbles: false, cancelable: false }));
+              // 刀k297：blur() 臂同 focus() 迁移臂——composed:true＋__zwTrusted
+              //（composed.window.js el.blur() blur 断言面；spec 同表）。
+              _dispatchWithBubble(key, sel, handle, _makeEvent('blur', { bubbles: false, cancelable: false, composed: true, __zwTrusted: true }));
               _dispatchWithBubble(key, sel, handle, _makeEvent('focusout', { bubbles: true, cancelable: false }));
             } catch (_e) {}
             // s128（html-semantics M2）：text control change-on-blur——用户编辑置脏
