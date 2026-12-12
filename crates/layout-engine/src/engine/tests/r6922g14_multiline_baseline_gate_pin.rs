@@ -6,13 +6,16 @@
 //! 基线子并成单组摆回首行位（multiline-align-self 34/36/42/44 gen5 回归
 //! 实证：wrap 页行 B 基线子 expected offsetLeft 35 / got 5）。
 //!
-//! 三层事实（multiline-align-self `.flexbox 34`，offsetLeft = 布局树 x）：
-//! - 真页（48 容器全文档）修后 offsetLeft 5/35 全过（b41 电池 recon +4 实
-//!   证）；同容器**隔离**单测下引擎树给 0/30（taffy 逐行 start 位，孪生精
-//!   确复刻探针 g14 时代勘形）——5/35 的全页值经文档语境测量路径产生
-//!   （语境依赖挂账独立勘形轮，先于本刀存在）。故本钉测只锚「跨行不再
-//!   并组」这一门行为：旧门 a1=b1=5（单组摆首行位），修后 a1=0、b1=30
-//!   （各行独立落位）。
+//! 勘形订正（G14CTX 轮）：真页 multiline-align-self `.flexbox 34` 实为
+//! vertical-lr row **wrap-reverse**（gen13 时代勘形误记 wrap）。其 chrome
+//! 期望 a1 offset-x=50/b1=20 与 taffy 直映位全等；单测 wrap-reverse 精确
+//! 复刻探针给 a1=50/b1=20，runner 单容器页与 48 容器全页 got 同值——单
+//! 测与 runner 零分叉。早前「文档语境依赖布局（隔离 0/30 vs 全页 5/35）」
+//! 挂账系探针形态错写（wrap≠wrap-reverse）叠加容器序号错位产生的幻象，
+//! 已撤销。故本钉测只锚「跨行不再并组」这一门行为：旧门 a1=b1=5（单组
+//! 摆首行位），修后各行独立落位；V1 页为 wrap 形，runner 同构 wrap 真页
+//! （子测 35 系）got 亦 0/30——wrap 正向页基线组 B−bx 位移缺失（chrome
+//! 期望 5/35、got 0/30）为真实遗留缺口，挂账独立刀。
 //! - nowrap 单行 / wrap 但总和装得下（de-facto 单行）：G5 照常参与，基线
 //!   组 B = max(ml+bx) = 10 → 全组 x = 5（门改不得误杀单行容器）。
 //!
