@@ -1,3 +1,12 @@
+**2026-12-13 04:1x · R6922 G14CTX 勘形轮＝「文档语境依赖布局」挂账**撤销**（幻象解剖）＝真实遗留缺口重定性：wrap 正向页竖排基线组 B−bx 位移缺失（子测 35 系 chrome 期望 5/35、got 0/30）**
+
+- **幻象解剖（三层错误叠加）**：真页 multiline-align-self 子测 34 实为 vertical-lr row **wrap-reverse**（gen13 时代勘形误记 wrap）＋上轮隔离探针复刻把 flex-wrap 写成 wrap＋gen13 Fail 消息「expected 35」实为 Fail 36（rtl 页）——容器序号错位。三方数字（wrap 探针 got 0/30、gen13 G5 错摆 got 5、wrap-reverse chrome 50/20）被错误对齐成「隔离 0/30 vs 全页 5/35 语境翻面」假象。
+- **定谳证据链（四方全等 a1=50/b1=20）**：ZW_TAFFY_TREE_DUMP 三腿对照——K=34 截断/K=48 全页/全内联版（class 规则展开 style 属性）容器 34 taffy 子树逐字节同 → cascade 差异/双遍布局/尾随容器依赖全排除；单测 wrap-reverse 精确复刻探针 a1=50/b1=20；runner 单容器页故意失败探针（b1 expected 改 999）读 got=20；chrome 页面期望 a1=50/b1=20。单测与 runner 零分叉，勘形结论与钉测注释订正同步入库（dbeedbe7f）。
+- **真实遗留缺口（保留挂账，重定性）**：wrap 正向页（子测 35 vlr rtl wrap 等）gen14 多行跳过 G5 后 taffy 直映 0/30，chrome 对 wrap 形给每行基线组 B−bx 位移（+5 → 5/35）；wrap-reverse 形 chrome 贴 start 位（50/20）恰与 taffy 直映重合——两形态 chrome 语义不对称，下一刀先勘形 chrome wrap 基线组语义再动刀，电池双硬门（P2F[G14]=0 ∧ P2F[b27]=0）。
+- **证据全账** .acceptance/wptfyi-css/k341/g14ctx/（11 件）：dump.err/dump-34.err/dump-34i.err（taffy 三腿）＋page.out/page-34.out/page-34i.out/page-c34.out/page-c34b.out（runner 四腿，c34b 含故意失败 got=20）＋unittest-wr.out（单测 wrap-reverse 探针 PROBE a1=50/b1=20）＋mktrunc.py/mkinl.py 配方。
+- **门禁**：fmt --check 零 diff；enginelib r6922g14 定向腿 3 passed；lei-pre-commit-guard PASS；push d717dec21..dbeedbe7f（钉测注释订正 1 文件 +10−7 纯注释）。勘形过程零源码行为改动（临时探针文件/页面已清零残留，mod 行还原）。
+- **下一步**：wrap 正向页基线组位移刀（chrome wrap 语义勘形 → 刀 → 3845 电池双硬门）；或 DC-2 新目录普查（Grid/Sizing/Anchor 高权重缺口）。R6922 挂账余：链上 margin 非 0 前进量 FIXME（vlr/vrl 同账）、多行盒容器 last 链取尾流内子近似；副刀挂账池不变（LayoutBox 膨胀/layout_box_size_pin 1408>1360、r5507）。
+
 **2026-12-13 03:2x · R6922 gen14 闭合＝多行 flex 基线组单行门判据刀 commit **9b31c35db**（3 文件 +138−8＝engine.rs `g5_multi_line` 主轴总和判据＋钉测 r6922g14_multiline_baseline_gate_pin 3 形态）＝3845 电池 b41（bin 0052f16df08ddfc063caed7e24eec89d）键级 recon **双硬门 PASS：P2F[G13]=0 ∧ P2F[b27]=0**＝净 F2P +4 恰为 multiline-align-self group B 四键（34/36/42/44）＝P2F[gen4] 归零（+86/−0，vs-gen4 最后残账闭合）＝vs-G12 +527/−0**
 
 - **根因与刀形**：gen6 单行门用事后盒位判据（每 item y+h ≤ 内容盒）——taffy 已换行的容器逐行都装得下，判恒单行 → G5 组装臂跨行并组把行 B 基线子摆回首行位（expected offset-x 35 got 5）。改为主轴外尺寸总和判据（css-flexbox-1 §7.2 行拟合口径，主轴 margin 计入、styles 缺席按 0）：总和 > 内容盒 ⟺ 真多行，G5 整臂跳过回 taffy 逐行位；nowrap 溢出单行不误判。钉测 3 形态：wrap 真多行各行独立落位（旧门判别器 5/5 → 0/30）、nowrap 单行照常（5/5）、wrap 声明但装得下的 de-facto 单行不误杀（5/5）。
