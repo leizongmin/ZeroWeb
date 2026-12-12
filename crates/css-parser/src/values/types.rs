@@ -717,6 +717,33 @@ pub enum AlignmentValue {
     SafeFlexEnd,
     /// safe center。
     SafeCenter,
+    // ── 刀 k366（css-align-3 overflow-values：computed 值保形串化语料钉面）──
+    // 本组 overflow 修饰变体由 `parse_alignment_for`（属性上下文感知）受理；
+    // 无属性上下文的 `parse_alignment` 维持 unsafe 丢弃（R5401 泛型契约不变）。
+    // 布局消费方将本组全部映射到对应裸值/Safe* 等价 taffy 值——行为零变化，
+    // 仅计算值串化与 CSS.supports 文法门保形（justify-content-computed 等
+    // parsing 页 `unsafe end`→`unsafe end` 钉面）。
+    /// safe normal（仅 align-items/align-self/justify-items/justify-self 受理；
+    /// content 轴无 overflow?normal 文法）。
+    SafeNormal,
+    /// unsafe normal（受理域同 [`AlignmentValue::SafeNormal`]）。
+    UnsafeNormal,
+    /// unsafe end（overflow-position + end；布局 ≡ [`AlignmentValue::End`]）。
+    UnsafeEnd,
+    /// unsafe center（overflow-position + center；布局 ≡ [`AlignmentValue::Center`]）。
+    UnsafeCenter,
+    /// unsafe flex-start（计算值串化 `unsafe flow-start`；布局 ≡ FlexStart）。
+    UnsafeFlexStart,
+    /// unsafe flex-end（计算值串化 `unsafe flow-end`；布局 ≡ FlexEnd）。
+    UnsafeFlexEnd,
+    /// safe self-end（item/self 轴专属；布局 ≡ [`AlignmentValue::SelfEnd`]）。
+    SafeSelfEnd,
+    /// safe left（justify 轴专属；布局 ≡ [`AlignmentValue::Left`]）。
+    SafeLeft,
+    /// unsafe left（justify 轴专属；布局 ≡ [`AlignmentValue::Left`]）。
+    UnsafeLeft,
+    /// unsafe right（justify 轴专属；布局 ≡ [`AlignmentValue::Right`]）。
+    UnsafeRight,
 }
 
 /// CSS box-sizing 值。

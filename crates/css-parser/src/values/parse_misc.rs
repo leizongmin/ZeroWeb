@@ -520,10 +520,70 @@ pub fn parse_alignment_for(property: &str, value: &str) -> Option<AlignmentValue
             _ => None,
         }
     };
-    // `safe`/`unsafe` 前缀臂（与 parse_alignment 同构）：专属关键字不与
-    // overflow-position 组合受理（css-align-3 §overflow-values 值域不变）。
+    // `safe`/`unsafe` 前缀臂（刀 k366：属性上下文感知）——css-align-3
+    // §overflow-values `<overflow-position>? <position>`：overflow 修饰的
+    // 计算值保形（css-align parsing 语料钉面 `unsafe end`→`unsafe end`、
+    // `safe flex-start`→`safe flow-start`）；轴专属组合在此收紧（共享 parser
+    // 总比消费方 grammar 宽——overflow?normal/self-* 仅 item/self 轴、
+    // overflow?left/right 仅 justify-content；无属性上下文的
+    // [`parse_alignment`] 维持 unsafe 丢弃，R5401 泛型契约不变）。
     if lower.starts_with("safe ") || lower.starts_with("unsafe ") {
-        return parse_alignment(&lower);
+        let safe = lower.starts_with("safe ");
+        let keyword = lower[if safe { 5 } else { 7 }..].trim();
+        // 裸位置/分布关键字 + flow 别名（全轴通用槽）。
+        let base = match keyword {
+            "start" => Some(if safe {
+                AlignmentValue::SafeStart
+            } else {
+                AlignmentValue::Start
+            }),
+            // unsafe start 无专属变体（语料未钉计算串化形；裸值回退 R5401 契约）。
+            "end" => Some(if safe {
+                AlignmentValue::SafeEnd
+            } else {
+                AlignmentValue::UnsafeEnd
+            }),
+            "center" => Some(if safe {
+                AlignmentValue::SafeCenter
+            } else {
+                AlignmentValue::UnsafeCenter
+            }),
+            "flex-start" | "flow-start" => Some(if safe {
+                AlignmentValue::SafeFlexStart
+            } else {
+                AlignmentValue::UnsafeFlexStart
+            }),
+            "flex-end" | "flow-end" => Some(if safe {
+                AlignmentValue::SafeFlexEnd
+            } else {
+                AlignmentValue::UnsafeFlexEnd
+            }),
+            // overflow?normal/self-end 仅 item/self 轴（content 轴无该文法——
+            // place.rs axis 门同域）。
+            "normal" if property != "justify-content" => Some(if safe {
+                AlignmentValue::SafeNormal
+            } else {
+                AlignmentValue::UnsafeNormal
+            }),
+            "self-end" if property != "justify-content" => {
+                // safe self-end 保留（语料钉形 `safe self-end`）；unsafe self-end
+                // 无专属变体回退拒绝（FIXME: overflow+self-start unsafe 形文法面挂账）。
+                if safe { Some(AlignmentValue::SafeSelfEnd) } else { None }
+            }
+            // overflow?left/right 仅 justify-content（物理对齐非 align 轴文法）。
+            "left" if property == "justify-content" => Some(if safe {
+                AlignmentValue::SafeLeft
+            } else {
+                AlignmentValue::UnsafeLeft
+            }),
+            "right" if property == "justify-content" => {
+                // safe right 无专属变体（语料未钉）；unsafe right 保留
+                //（justify-content-computed `unsafe right` 钉形）。
+                if safe { None } else { Some(AlignmentValue::UnsafeRight) }
+            }
+            _ => None,
+        };
+        return base;
     }
     parse_alignment_keyword(&lower).or_else(|| extra(&lower))
 }
@@ -536,6 +596,11 @@ fn parse_alignment_keyword(value: &str) -> Option<AlignmentValue> {
         "normal" => Some(AlignmentValue::Normal),
         "flex-start" => Some(AlignmentValue::FlexStart),
         "flex-end" => Some(AlignmentValue::FlexEnd),
+        // 刀 k366：flow-start/flow-end（css-align-3 编辑草案 flow-relative 位置
+        // 关键字，本语料代合法输入形；与 flex-* 同义、计算值串化保形——
+        // justify-content/align-items-computed `flow-start` 钉面）。
+        "flow-start" => Some(AlignmentValue::FlexStart),
+        "flow-end" => Some(AlignmentValue::FlexEnd),
         "center" => Some(AlignmentValue::Center),
         "space-between" => Some(AlignmentValue::SpaceBetween),
         "space-around" => Some(AlignmentValue::SpaceAround),

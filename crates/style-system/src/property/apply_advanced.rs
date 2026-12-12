@@ -3735,9 +3735,49 @@ pub fn apply_advanced_property_value(
                 "center" => JustifyItemsValue::Center,
                 "stretch" => JustifyItemsValue::Stretch,
                 "baseline" => JustifyItemsValue::Baseline,
+                // 刀 k366（css-align-3 §4.2）：first baseline ≡ baseline、
+                // last baseline 保形（justify-items-computed `last baseline` 钉面）。
+                "first baseline" => JustifyItemsValue::Baseline,
+                "last baseline" => JustifyItemsValue::LastBaseline,
+                // 刀 k366：self-position 全集（justify-items-computed 钉面）。
+                "self-start" => JustifyItemsValue::SelfStart,
+                "self-end" => JustifyItemsValue::SelfEnd,
+                // 刀 k366：flex-* 与 flow-* 同义（本语料代 flow-relative 规范化，
+                // 计算值串化 flow-*——justify-items-computed 钉面）。
+                "flex-start" | "flow-start" => JustifyItemsValue::FlexStart,
+                "flex-end" | "flow-end" => JustifyItemsValue::FlexEnd,
                 // R2382：CSS Box Align 3 物理位置关键字（Chrome 支持）。
                 "left" => JustifyItemsValue::Left,
                 "right" => JustifyItemsValue::Right,
+                // 刀 k366：legacy 值（css-align-3 §5.3——justify-items 专属；
+                // computed 页 `legacy`→`normal`、`legacy left` 保形钉面）。
+                "legacy" => JustifyItemsValue::Legacy,
+                "legacy left" => JustifyItemsValue::LegacyLeft,
+                "legacy center" => JustifyItemsValue::LegacyCenter,
+                "legacy right" => JustifyItemsValue::LegacyRight,
+                // 刀 k366：overflow 修饰形（css-align-3 §overflow-values，
+                // 与 place.rs axis 门同域——computed 保形，unsafe 无专属变体形
+                // 折算裸值，R5401「unsafe ≡ 裸值」契约）。
+                "safe start" => JustifyItemsValue::SafeStart,
+                "safe end" => JustifyItemsValue::SafeEnd,
+                "safe center" => JustifyItemsValue::SafeCenter,
+                "safe flex-start" | "safe flow-start" => JustifyItemsValue::SafeFlexStart,
+                "safe flex-end" | "safe flow-end" => JustifyItemsValue::SafeFlexEnd,
+                "safe normal" => JustifyItemsValue::SafeNormal,
+                "unsafe normal" => JustifyItemsValue::UnsafeNormal,
+                "safe self-end" => JustifyItemsValue::SafeSelfEnd,
+                "unsafe center" => JustifyItemsValue::UnsafeCenter,
+                "unsafe flex-start" | "unsafe flow-start" => JustifyItemsValue::UnsafeFlexStart,
+                "unsafe flex-end" | "unsafe flow-end" => JustifyItemsValue::UnsafeFlexEnd,
+                "safe left" => JustifyItemsValue::SafeLeft,
+                "unsafe left" => JustifyItemsValue::UnsafeLeft,
+                "unsafe right" => JustifyItemsValue::UnsafeRight,
+                "unsafe start" => JustifyItemsValue::Start,
+                "unsafe end" => JustifyItemsValue::End,
+                "unsafe self-start" => JustifyItemsValue::SelfStart,
+                "unsafe self-end" => JustifyItemsValue::SelfEnd,
+                "safe self-start" => JustifyItemsValue::SelfStart,
+                "safe right" => JustifyItemsValue::Right,
                 _ => return false,
             };
             style.justify_items = v;
@@ -3753,9 +3793,37 @@ pub fn apply_advanced_property_value(
                 "center" => JustifySelfValue::Center,
                 "stretch" => JustifySelfValue::Stretch,
                 "baseline" => JustifySelfValue::Baseline,
+                // 刀 k366：全词汇（同 justify-items 臂，legacy 仅 justify-items
+                // 文法故无；justify-self-computed 钉面）。
+                "first baseline" => JustifySelfValue::Baseline,
+                "last baseline" => JustifySelfValue::LastBaseline,
+                "self-start" => JustifySelfValue::SelfStart,
+                "self-end" => JustifySelfValue::SelfEnd,
+                "flex-start" | "flow-start" => JustifySelfValue::FlexStart,
+                "flex-end" | "flow-end" => JustifySelfValue::FlexEnd,
                 // R2382：CSS Box Align 3 物理位置关键字（Chrome 支持）。
                 "left" => JustifySelfValue::Left,
                 "right" => JustifySelfValue::Right,
+                "safe start" => JustifySelfValue::SafeStart,
+                "safe end" => JustifySelfValue::SafeEnd,
+                "safe center" => JustifySelfValue::SafeCenter,
+                "safe flex-start" | "safe flow-start" => JustifySelfValue::SafeFlexStart,
+                "safe flex-end" | "safe flow-end" => JustifySelfValue::SafeFlexEnd,
+                "safe normal" => JustifySelfValue::SafeNormal,
+                "unsafe normal" => JustifySelfValue::UnsafeNormal,
+                "safe self-end" => JustifySelfValue::SafeSelfEnd,
+                "unsafe center" => JustifySelfValue::UnsafeCenter,
+                "unsafe flex-start" | "unsafe flow-start" => JustifySelfValue::UnsafeFlexStart,
+                "unsafe flex-end" | "unsafe flow-end" => JustifySelfValue::UnsafeFlexEnd,
+                "safe left" => JustifySelfValue::SafeLeft,
+                "unsafe left" => JustifySelfValue::UnsafeLeft,
+                "unsafe right" => JustifySelfValue::UnsafeRight,
+                "unsafe start" => JustifySelfValue::Start,
+                "unsafe end" => JustifySelfValue::End,
+                "unsafe self-start" => JustifySelfValue::SelfStart,
+                "unsafe self-end" => JustifySelfValue::SelfEnd,
+                "safe self-start" => JustifySelfValue::SelfStart,
+                "safe right" => JustifySelfValue::Right,
                 _ => return false,
             };
             style.justify_self = v;
@@ -3778,8 +3846,16 @@ pub fn apply_advanced_property_value(
                 // align-content-*-002 簇。
                 "flex-start" => AlignContentValue::FlexStart,
                 "flex-end" => AlignContentValue::FlexEnd,
+                // 刀 k366：flow-* 与 flex-* 同义（本语料代 flow-relative 规范化，
+                // 计算值串化 flow-*——align-content-computed 钉面）。
+                "flow-start" => AlignContentValue::FlexStart,
+                "flow-end" => AlignContentValue::FlexEnd,
                 "center" => AlignContentValue::Center,
                 "stretch" => AlignContentValue::Stretch,
+                // 刀 k366：first baseline ≡ baseline、last baseline 保形
+                // （css-align-3 §4.1，align-content-computed 钉面）。
+                "first baseline" => AlignContentValue::Baseline,
+                "last baseline" => AlignContentValue::LastBaseline,
                 "baseline" => AlignContentValue::Baseline,
                 "space-between" => AlignContentValue::SpaceBetween,
                 "space-around" => AlignContentValue::SpaceAround,
@@ -3790,16 +3866,18 @@ pub fn apply_advanced_property_value(
                 // 成 Start/End）。unsafe 前缀与裸值同义（Unsafe 为默认），按 R1412 折算。
                 "safe start" => AlignContentValue::SafeStart,
                 "safe end" => AlignContentValue::SafeEnd,
-                "safe flex-start" => AlignContentValue::SafeFlexStart,
-                "safe flex-end" => AlignContentValue::SafeFlexEnd,
+                "safe flex-start" | "safe flow-start" => AlignContentValue::SafeFlexStart,
+                "safe flex-end" | "safe flow-end" => AlignContentValue::SafeFlexEnd,
                 "safe center" => AlignContentValue::SafeCenter,
-                "unsafe start" | "unsafe flex-start" => AlignContentValue::Start,
+                "unsafe start" | "unsafe flex-start" | "unsafe flow-start" => AlignContentValue::Start,
                 // R5583：unsafe center/end 与裸值分家——表 cell 域裸值按 safe
                 //（溢出回退 start，css-align-3 §overflow-values；WPT
                 // align-content-table-cell-005 assert「safe by default」），unsafe
                 // 溢出保持居中/末边（004）。converter 镜像 taffy CENTER/END，
                 // flex 域行为零变化。
                 "unsafe end" | "unsafe flex-end" => AlignContentValue::UnsafeEnd,
+                // 刀 k366：unsafe flow-end 与 unsafe flex-end 同义（同上，保形变体）。
+                "unsafe flow-end" => AlignContentValue::UnsafeFlexEnd,
                 "unsafe center" => AlignContentValue::UnsafeCenter,
                 _ => return false,
             };

@@ -1277,6 +1277,17 @@ fn convert_alignment_to_align_items(value: &AlignmentValue) -> Option<taffy::sty
         AlignmentValue::SafeFlexStart => Some(taffy::style::AlignItems::SAFE_FLEX_START),
         AlignmentValue::SafeFlexEnd => Some(taffy::style::AlignItems::SAFE_FLEX_END),
         AlignmentValue::SafeCenter => Some(taffy::style::AlignItems::SAFE_CENTER),
+        // 刀 k366：overflow/self/normal 全形（css-align computed 语料）。
+        // taffy 无 SAFE_STRETCH/SAFE_SELF_END 常量——normal/self-end 映射裸值
+        // （非溢出行为正确；溢出回退 FIXME(css-align-3 §overflow-values)）。
+        AlignmentValue::SafeNormal | AlignmentValue::UnsafeNormal => Some(taffy::style::AlignItems::STRETCH),
+        AlignmentValue::UnsafeEnd => Some(taffy::style::AlignItems::END),
+        AlignmentValue::UnsafeCenter => Some(taffy::style::AlignItems::CENTER),
+        AlignmentValue::UnsafeFlexStart => Some(taffy::style::AlignItems::FLEX_START),
+        AlignmentValue::UnsafeFlexEnd => Some(taffy::style::AlignItems::FLEX_END),
+        AlignmentValue::SafeSelfEnd => Some(taffy::style::AlignItems::SELF_END),
+        // left/right 系仅 justify-content 受理（穷尽性臂）。
+        AlignmentValue::SafeLeft | AlignmentValue::UnsafeLeft | AlignmentValue::UnsafeRight => None,
         // space-between, space-around, space-evenly 不适用于 align-items
         AlignmentValue::SpaceBetween | AlignmentValue::SpaceAround | AlignmentValue::SpaceEvenly => None,
     }
@@ -1330,6 +1341,17 @@ fn convert_alignment_to_align_self(
         AlignmentValue::SafeFlexStart => Some(taffy::style::AlignSelf::SAFE_FLEX_START),
         AlignmentValue::SafeFlexEnd => Some(taffy::style::AlignSelf::SAFE_FLEX_END),
         AlignmentValue::SafeCenter => Some(taffy::style::AlignSelf::SAFE_CENTER),
+        // 刀 k366：overflow/self/normal 全形（css-align computed 语料）。
+        // taffy 无 SAFE_STRETCH/SAFE_SELF_END 常量——normal/self-end 映射裸值
+        // （非溢出行为正确；溢出回退 FIXME(css-align-3 §overflow-values)）。
+        AlignmentValue::SafeNormal | AlignmentValue::UnsafeNormal => Some(taffy::style::AlignSelf::STRETCH),
+        AlignmentValue::UnsafeEnd => Some(taffy::style::AlignSelf::END),
+        AlignmentValue::UnsafeCenter => Some(taffy::style::AlignSelf::CENTER),
+        AlignmentValue::UnsafeFlexStart => Some(taffy::style::AlignSelf::FLEX_START),
+        AlignmentValue::UnsafeFlexEnd => Some(taffy::style::AlignSelf::FLEX_END),
+        AlignmentValue::SafeSelfEnd => Some(taffy::style::AlignSelf::SELF_END),
+        // left/right 系仅 justify-content 受理（穷尽性臂）。
+        AlignmentValue::SafeLeft | AlignmentValue::UnsafeLeft | AlignmentValue::UnsafeRight => None,
         AlignmentValue::SpaceBetween | AlignmentValue::SpaceAround | AlignmentValue::SpaceEvenly => None,
     }
 }
@@ -1367,6 +1389,19 @@ fn convert_alignment_to_justify_content(value: &AlignmentValue) -> Option<taffy:
         AlignmentValue::SafeFlexStart => Some(taffy::style::JustifyContent::SAFE_FLEX_START),
         AlignmentValue::SafeFlexEnd => Some(taffy::style::JustifyContent::SAFE_FLEX_END),
         AlignmentValue::SafeCenter => Some(taffy::style::JustifyContent::SAFE_CENTER),
+        // 刀 k366：overflow/normal/self 全形。normal 系臂仅穷尽性（justify-content
+        // 语境 parser 拒收 normal）；taffy 无 SAFE_LEFT——safe left 映射 LEFT
+        //（溢出回退 FIXME(css-align-3 §overflow-values)）。
+        AlignmentValue::SafeNormal => Some(taffy::style::JustifyContent::SAFE_FLEX_START),
+        AlignmentValue::UnsafeNormal => Some(taffy::style::JustifyContent::FLEX_START),
+        AlignmentValue::UnsafeEnd => Some(taffy::style::JustifyContent::END),
+        AlignmentValue::UnsafeCenter => Some(taffy::style::JustifyContent::CENTER),
+        AlignmentValue::UnsafeFlexStart => Some(taffy::style::JustifyContent::FLEX_START),
+        AlignmentValue::UnsafeFlexEnd => Some(taffy::style::JustifyContent::FLEX_END),
+        AlignmentValue::SafeSelfEnd => None,
+        AlignmentValue::SafeLeft => Some(taffy::style::JustifyContent::LEFT),
+        AlignmentValue::UnsafeLeft => Some(taffy::style::JustifyContent::LEFT),
+        AlignmentValue::UnsafeRight => Some(taffy::style::JustifyContent::RIGHT),
     }
 }
 
@@ -1432,6 +1467,12 @@ fn convert_align_content(value: &AlignContentValue) -> Option<taffy::style::Alig
         AlignContentValue::Center => Some(taffy::style::AlignContent::CENTER),
         AlignContentValue::Stretch => Some(taffy::style::AlignContent::STRETCH),
         AlignContentValue::Baseline => None,
+        // 刀 k366：last baseline 同 baseline（容器级基线共享未实现，维持代理；
+        // FIXME(css-align-3 §4.1): 容器级 last baseline 基线组）。
+        AlignContentValue::LastBaseline => None,
+        // 刀 k366：unsafe flow 形映射对应裸值（R5583 同域——flex 域零变化）。
+        AlignContentValue::UnsafeFlexStart => Some(taffy::style::AlignContent::FLEX_START),
+        AlignContentValue::UnsafeFlexEnd => Some(taffy::style::AlignContent::FLEX_END),
         // R5401（css-align-3 §overflow-values）：safe 修饰传入 taffy，剩余空间为负时
         // 由 apply_alignment_fallback 回退 start（flexbox-safe-overflow-position-001）。
         AlignContentValue::SafeStart => Some(taffy::style::AlignContent::SAFE_START),
@@ -1465,6 +1506,34 @@ fn convert_justify_items(value: &JustifyItemsValue) -> Option<taffy::style::Alig
         // R2382：left/right 物理位置 → LTR 水平下 start/end（ZW 仅水平 tb 布局）。
         JustifyItemsValue::Left => Some(taffy::style::AlignItems::START),
         JustifyItemsValue::Right => Some(taffy::style::AlignItems::END),
+        // 刀 k366：全词汇（css-align-3 §5.2.2）。grid 行内轴语境 flex-* ≡ start/
+        // end（css-align-3 §5.3 flow-relative）——映射裸值；self-start/self-end
+        // 传 taffy SELF_*；taffy 无 SAFE_SELF_END/SAFE_STRETCH 常量，normal/
+        // self-end 系映射裸值（溢出回退 FIXME(css-align-3 §overflow-values)）。
+        JustifyItemsValue::SelfStart => Some(taffy::style::AlignItems::SELF_START),
+        JustifyItemsValue::SelfEnd => Some(taffy::style::AlignItems::SELF_END),
+        JustifyItemsValue::FlexStart => Some(taffy::style::AlignItems::START),
+        JustifyItemsValue::FlexEnd => Some(taffy::style::AlignItems::END),
+        // 行内轴 baseline 不适用（css-align-3 §8.5），维持初始（≡解析失败）。
+        JustifyItemsValue::LastBaseline => None,
+        // legacy 组行为等同对应裸值（css-align-3 §5.3 legacy 关键字仅影响
+        // flex/grid 子项继承，taffy 未建模——FIXME(css-align-3 §5.3)）。
+        JustifyItemsValue::Legacy => None,
+        JustifyItemsValue::LegacyLeft => Some(taffy::style::AlignItems::START),
+        JustifyItemsValue::LegacyCenter => Some(taffy::style::AlignItems::CENTER),
+        JustifyItemsValue::LegacyRight => Some(taffy::style::AlignItems::END),
+        JustifyItemsValue::SafeStart => Some(taffy::style::AlignItems::SAFE_START),
+        JustifyItemsValue::SafeEnd => Some(taffy::style::AlignItems::SAFE_END),
+        JustifyItemsValue::SafeCenter => Some(taffy::style::AlignItems::SAFE_CENTER),
+        JustifyItemsValue::SafeFlexStart => Some(taffy::style::AlignItems::SAFE_START),
+        JustifyItemsValue::SafeFlexEnd => Some(taffy::style::AlignItems::SAFE_END),
+        JustifyItemsValue::SafeNormal | JustifyItemsValue::UnsafeNormal => None,
+        JustifyItemsValue::SafeSelfEnd => Some(taffy::style::AlignItems::SELF_END),
+        JustifyItemsValue::UnsafeCenter => Some(taffy::style::AlignItems::CENTER),
+        JustifyItemsValue::UnsafeFlexStart => Some(taffy::style::AlignItems::START),
+        JustifyItemsValue::UnsafeFlexEnd => Some(taffy::style::AlignItems::END),
+        JustifyItemsValue::SafeLeft | JustifyItemsValue::UnsafeLeft => Some(taffy::style::AlignItems::START),
+        JustifyItemsValue::UnsafeRight => Some(taffy::style::AlignItems::END),
     }
 }
 
@@ -1484,6 +1553,25 @@ fn convert_justify_self(value: &JustifySelfValue) -> Option<taffy::style::AlignS
         // R2382：left/right 物理位置 → LTR 水平下 start/end（ZW 仅水平 tb 布局）。
         JustifySelfValue::Left => Some(taffy::style::AlignSelf::START),
         JustifySelfValue::Right => Some(taffy::style::AlignSelf::END),
+        // 刀 k366：全词汇（同 convert_justify_items 臂映射，无 legacy 组）。
+        JustifySelfValue::SelfStart => Some(taffy::style::AlignSelf::SELF_START),
+        JustifySelfValue::SelfEnd => Some(taffy::style::AlignSelf::SELF_END),
+        JustifySelfValue::FlexStart => Some(taffy::style::AlignSelf::START),
+        JustifySelfValue::FlexEnd => Some(taffy::style::AlignSelf::END),
+        // 行内轴 baseline 不适用（css-align-3 §8.5），维持初始（≡解析失败）。
+        JustifySelfValue::LastBaseline => None,
+        JustifySelfValue::SafeStart => Some(taffy::style::AlignSelf::SAFE_START),
+        JustifySelfValue::SafeEnd => Some(taffy::style::AlignSelf::SAFE_END),
+        JustifySelfValue::SafeCenter => Some(taffy::style::AlignSelf::SAFE_CENTER),
+        JustifySelfValue::SafeFlexStart => Some(taffy::style::AlignSelf::SAFE_START),
+        JustifySelfValue::SafeFlexEnd => Some(taffy::style::AlignSelf::SAFE_END),
+        JustifySelfValue::SafeNormal | JustifySelfValue::UnsafeNormal => None,
+        JustifySelfValue::SafeSelfEnd => Some(taffy::style::AlignSelf::SELF_END),
+        JustifySelfValue::UnsafeCenter => Some(taffy::style::AlignSelf::CENTER),
+        JustifySelfValue::UnsafeFlexStart => Some(taffy::style::AlignSelf::START),
+        JustifySelfValue::UnsafeFlexEnd => Some(taffy::style::AlignSelf::END),
+        JustifySelfValue::SafeLeft | JustifySelfValue::UnsafeLeft => Some(taffy::style::AlignSelf::START),
+        JustifySelfValue::UnsafeRight => Some(taffy::style::AlignSelf::END),
     }
 }
 

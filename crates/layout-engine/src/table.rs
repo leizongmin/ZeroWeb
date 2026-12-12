@@ -3809,7 +3809,9 @@ fn position_cells(
                     // R6921：flex-start/flex-end 在表 cell（非 flex 上下文）按
                     // css-align-3 legacy 与 start/end 等价。
                     zero_style_system::property::types::AlignContentValue::Start
-                    | zero_style_system::property::types::AlignContentValue::FlexStart => 0.0,
+                    // 刀 k366：unsafe flow-start ≡ flex-start（表 cell 非 flex 语境）。
+                    | zero_style_system::property::types::AlignContentValue::FlexStart
+                    | zero_style_system::property::types::AlignContentValue::UnsafeFlexStart => 0.0,
                     zero_style_system::property::types::AlignContentValue::Center => {
                         if available < 0.0 {
                             0.0
@@ -3826,9 +3828,11 @@ fn position_cells(
                         }
                     }
                     // unsafe 系：溢出保持居中/末边（dy 可负，内容上移露出带内段，
-                    // 表 overflow:hidden 裁剪带外段；WPT 004）。
+                    // 表 overflow:hidden 裁剪带外段；WPT 004）。刀 k366：unsafe
+                    // flow-end ≡ unsafe flex-end（表 cell 非 flex 语境）。
                     zero_style_system::property::types::AlignContentValue::UnsafeCenter => available / 2.0,
-                    zero_style_system::property::types::AlignContentValue::UnsafeEnd => available,
+                    zero_style_system::property::types::AlignContentValue::UnsafeEnd
+                    | zero_style_system::property::types::AlignContentValue::UnsafeFlexEnd => available,
                     zero_style_system::property::types::AlignContentValue::SafeCenter => {
                         if available < 0.0 {
                             0.0

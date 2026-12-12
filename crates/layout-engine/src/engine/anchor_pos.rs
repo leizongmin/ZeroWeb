@@ -572,7 +572,42 @@ fn align_from_justify(
         Left => AreaAlign::Low,
         Right => AreaAlign::High,
         Center => AreaAlign::Center,
-        Auto | Normal | Baseline => return None,
+        // 刀 k366：全词汇。行内轴 flex-*/flow-* ≡ 流相对 start/end（css-align-3
+        // §5.3）；Safe*/Unsafe* 按底层对齐（溢出安全折让未建模 FIXME）；legacy
+        // 组仅 justify-items 文法，justify-self 不可达。
+        SelfStart => {
+            if start_low {
+                AreaAlign::Low
+            } else {
+                AreaAlign::High
+            }
+        }
+        SelfEnd => {
+            if start_low {
+                AreaAlign::High
+            } else {
+                AreaAlign::Low
+            }
+        }
+        FlexStart => {
+            if start_low {
+                AreaAlign::Low
+            } else {
+                AreaAlign::High
+            }
+        }
+        FlexEnd => {
+            if start_low {
+                AreaAlign::High
+            } else {
+                AreaAlign::Low
+            }
+        }
+        SafeStart | SafeFlexStart | UnsafeFlexStart | SafeLeft | UnsafeLeft => AreaAlign::Low,
+        SafeEnd | SafeFlexEnd | UnsafeFlexEnd | UnsafeRight | SafeSelfEnd => AreaAlign::High,
+        SafeCenter | UnsafeCenter => AreaAlign::Center,
+        SafeNormal | UnsafeNormal => return None,
+        Auto | Normal | Baseline | LastBaseline => return None,
     })
 }
 
@@ -603,8 +638,47 @@ fn align_from_align(
             }
         }
         Center | SafeCenter => AreaAlign::Center,
-        // left/right 仅 justify-* 受理（css-align-3 §5.3），align-self 语境不可达。
-        Auto | Normal | Baseline | LastBaseline | Left | Right | SpaceBetween | SpaceAround | SpaceEvenly => {
+        // 刀 k366：overflow/normal 全形按底层对齐（溢出安全折让未建模 FIXME）；
+        // left/right 系仅 justify-* 受理（css-align-3 §5.3），align-self 语境不可达。
+        SafeNormal | UnsafeNormal => {
+            if start_low {
+                AreaAlign::Low
+            } else {
+                AreaAlign::High
+            }
+        }
+        UnsafeEnd => {
+            if start_low {
+                AreaAlign::High
+            } else {
+                AreaAlign::Low
+            }
+        }
+        UnsafeCenter => AreaAlign::Center,
+        UnsafeFlexStart => {
+            if start_low {
+                AreaAlign::Low
+            } else {
+                AreaAlign::High
+            }
+        }
+        UnsafeFlexEnd => {
+            if start_low {
+                AreaAlign::High
+            } else {
+                AreaAlign::Low
+            }
+        }
+        SafeSelfEnd => {
+            if start_low {
+                AreaAlign::High
+            } else {
+                AreaAlign::Low
+            }
+        }
+        // left/right 系仅 justify-* 受理（css-align-3 §5.3），align-self 语境不可达。
+        Auto | Normal | Baseline | LastBaseline | Left | Right | SafeLeft | UnsafeLeft | UnsafeRight | SpaceBetween
+        | SpaceAround | SpaceEvenly => {
             return None;
         }
     })

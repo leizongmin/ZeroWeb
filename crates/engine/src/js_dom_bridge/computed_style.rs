@@ -4238,8 +4238,11 @@ fn alignment_str(a: &AlignmentValue) -> String {
     match a {
         AlignmentValue::Auto => "auto",
         AlignmentValue::Normal => "normal",
-        AlignmentValue::FlexStart => "flex-start",
-        AlignmentValue::FlexEnd => "flex-end",
+        // 刀 k366（css-align-3 §3.3/§5.2.1 计算值：flex-start→flow-start、
+        // flex-end→flow-end——WPT css-align 计算值语料以此代规范化，
+        // contentPosition/selfPosition computed classes 钉面）。
+        AlignmentValue::FlexStart => "flow-start",
+        AlignmentValue::FlexEnd => "flow-end",
         AlignmentValue::Center => "center",
         AlignmentValue::SpaceBetween => "space-between",
         AlignmentValue::SpaceAround => "space-around",
@@ -4257,9 +4260,20 @@ fn alignment_str(a: &AlignmentValue) -> String {
         // R5401（css-align-3 §overflow-values）：computed value = as specified。
         AlignmentValue::SafeStart => "safe start",
         AlignmentValue::SafeEnd => "safe end",
-        AlignmentValue::SafeFlexStart => "safe flex-start",
-        AlignmentValue::SafeFlexEnd => "safe flex-end",
+        AlignmentValue::SafeFlexStart => "safe flow-start",
+        AlignmentValue::SafeFlexEnd => "safe flow-end",
         AlignmentValue::SafeCenter => "safe center",
+        // 刀 k366：overflow 修饰全形（as specified，css-align-computed 钉面）。
+        AlignmentValue::SafeNormal => "safe normal",
+        AlignmentValue::UnsafeNormal => "unsafe normal",
+        AlignmentValue::UnsafeEnd => "unsafe end",
+        AlignmentValue::UnsafeCenter => "unsafe center",
+        AlignmentValue::UnsafeFlexStart => "unsafe flow-start",
+        AlignmentValue::UnsafeFlexEnd => "unsafe flow-end",
+        AlignmentValue::SafeSelfEnd => "safe self-end",
+        AlignmentValue::SafeLeft => "safe left",
+        AlignmentValue::UnsafeLeft => "unsafe left",
+        AlignmentValue::UnsafeRight => "unsafe right",
     }
     .to_string()
 }
@@ -6404,13 +6418,15 @@ fn align_content_to_css(a: &AlignContentValue) -> String {
         AlignContentValue::Normal => "normal",
         AlignContentValue::Start => "start",
         AlignContentValue::End => "end",
-        // R6921：bare flex-start/flex-end 独立语义域（wrap-reverse 翻边），
-        // computed value = as specified。
-        AlignContentValue::FlexStart => "flex-start",
-        AlignContentValue::FlexEnd => "flex-end",
+        // 刀 k366（css-align-3 §3.3 计算值：flex-start→flow-start、flex-end→flow-end
+        // ——WPT css-align 计算值语料钉面；布局语义域不变，仅串化形）。
+        AlignContentValue::FlexStart => "flow-start",
+        AlignContentValue::FlexEnd => "flow-end",
         AlignContentValue::Center => "center",
         AlignContentValue::Stretch => "stretch",
         AlignContentValue::Baseline => "baseline",
+        // 刀 k366：last baseline 保形（css-align-3 §4.1，as specified）。
+        AlignContentValue::LastBaseline => "last baseline",
         AlignContentValue::SpaceBetween => "space-between",
         AlignContentValue::SpaceAround => "space-around",
         AlignContentValue::SpaceEvenly => "space-evenly",
@@ -6418,12 +6434,15 @@ fn align_content_to_css(a: &AlignContentValue) -> String {
         //（safe flex-start/flex-end 保留位置语义，见 apply_advanced R5401 注）。
         AlignContentValue::SafeStart => "safe start",
         AlignContentValue::SafeEnd => "safe end",
-        AlignContentValue::SafeFlexStart => "safe flex-start",
-        AlignContentValue::SafeFlexEnd => "safe flex-end",
+        AlignContentValue::SafeFlexStart => "safe flow-start",
+        AlignContentValue::SafeFlexEnd => "safe flow-end",
         AlignContentValue::SafeCenter => "safe center",
         // R5583：unsafe 修饰 computed value = as specified。
         AlignContentValue::UnsafeCenter => "unsafe center",
         AlignContentValue::UnsafeEnd => "unsafe end",
+        // 刀 k366：unsafe flow 形（as specified，k366 新变体）。
+        AlignContentValue::UnsafeFlexStart => "unsafe flow-start",
+        AlignContentValue::UnsafeFlexEnd => "unsafe flow-end",
     }
     .to_string()
 }
@@ -6440,6 +6459,32 @@ fn justify_items_to_css(j: &JustifyItemsValue) -> String {
         JustifyItemsValue::Baseline => "baseline",
         JustifyItemsValue::Left => "left",
         JustifyItemsValue::Right => "right",
+        // 刀 k366：全词汇（css-align-3 §5.2.2 computed value = as specified；
+        // flex-*→flow-* 规范化同 alignment_str；legacy 组保形——computed 页
+        // `legacy left` 钉面；`legacy` 单独→`normal` 钉面）。
+        JustifyItemsValue::SelfStart => "self-start",
+        JustifyItemsValue::SelfEnd => "self-end",
+        JustifyItemsValue::FlexStart => "flow-start",
+        JustifyItemsValue::FlexEnd => "flow-end",
+        JustifyItemsValue::LastBaseline => "last baseline",
+        JustifyItemsValue::Legacy => "normal",
+        JustifyItemsValue::LegacyLeft => "legacy left",
+        JustifyItemsValue::LegacyCenter => "legacy center",
+        JustifyItemsValue::LegacyRight => "legacy right",
+        JustifyItemsValue::SafeStart => "safe start",
+        JustifyItemsValue::SafeEnd => "safe end",
+        JustifyItemsValue::SafeCenter => "safe center",
+        JustifyItemsValue::SafeFlexStart => "safe flow-start",
+        JustifyItemsValue::SafeFlexEnd => "safe flow-end",
+        JustifyItemsValue::SafeNormal => "safe normal",
+        JustifyItemsValue::UnsafeNormal => "unsafe normal",
+        JustifyItemsValue::SafeSelfEnd => "safe self-end",
+        JustifyItemsValue::UnsafeCenter => "unsafe center",
+        JustifyItemsValue::UnsafeFlexStart => "unsafe flow-start",
+        JustifyItemsValue::UnsafeFlexEnd => "unsafe flow-end",
+        JustifyItemsValue::SafeLeft => "safe left",
+        JustifyItemsValue::UnsafeLeft => "unsafe left",
+        JustifyItemsValue::UnsafeRight => "unsafe right",
     }
     .to_string()
 }
@@ -6456,6 +6501,27 @@ fn justify_self_to_css(j: &JustifySelfValue) -> String {
         JustifySelfValue::Baseline => "baseline",
         JustifySelfValue::Left => "left",
         JustifySelfValue::Right => "right",
+        // 刀 k366：全词汇（css-align-3 §5.2.3 computed value = as specified，
+        // 同 justify-items 臂、无 legacy 组）。
+        JustifySelfValue::SelfStart => "self-start",
+        JustifySelfValue::SelfEnd => "self-end",
+        JustifySelfValue::FlexStart => "flow-start",
+        JustifySelfValue::FlexEnd => "flow-end",
+        JustifySelfValue::LastBaseline => "last baseline",
+        JustifySelfValue::SafeStart => "safe start",
+        JustifySelfValue::SafeEnd => "safe end",
+        JustifySelfValue::SafeCenter => "safe center",
+        JustifySelfValue::SafeFlexStart => "safe flow-start",
+        JustifySelfValue::SafeFlexEnd => "safe flow-end",
+        JustifySelfValue::SafeNormal => "safe normal",
+        JustifySelfValue::UnsafeNormal => "unsafe normal",
+        JustifySelfValue::SafeSelfEnd => "safe self-end",
+        JustifySelfValue::UnsafeCenter => "unsafe center",
+        JustifySelfValue::UnsafeFlexStart => "unsafe flow-start",
+        JustifySelfValue::UnsafeFlexEnd => "unsafe flow-end",
+        JustifySelfValue::SafeLeft => "safe left",
+        JustifySelfValue::UnsafeLeft => "unsafe left",
+        JustifySelfValue::UnsafeRight => "unsafe right",
     }
     .to_string()
 }
@@ -6861,14 +6927,42 @@ mod r5401_safe_overflow_serialization_tests {
     #[test]
     fn safe_overflow_position_serializes_as_specified() {
         assert_eq!(alignment_str(&AlignmentValue::SafeCenter), "safe center");
-        assert_eq!(alignment_str(&AlignmentValue::SafeFlexEnd), "safe flex-end");
-        assert_eq!(alignment_str(&AlignmentValue::SafeFlexStart), "safe flex-start");
+        // 刀 k366：flex 系串化 flow-*（css-align-3 §3.3 计算值规范化）。
+        assert_eq!(alignment_str(&AlignmentValue::SafeFlexEnd), "safe flow-end");
+        assert_eq!(alignment_str(&AlignmentValue::SafeFlexStart), "safe flow-start");
         assert_eq!(alignment_str(&AlignmentValue::SafeStart), "safe start");
         assert_eq!(alignment_str(&AlignmentValue::SafeEnd), "safe end");
         // unsafe 前缀解析期丢弃（Unsafe 为默认）→ 序列化裸关键字。
         assert_eq!(alignment_str(&AlignmentValue::Center), "center");
-        assert_eq!(align_content_to_css(&AlignContentValue::SafeFlexEnd), "safe flex-end");
+        assert_eq!(align_content_to_css(&AlignContentValue::SafeFlexEnd), "safe flow-end");
         assert_eq!(align_content_to_css(&AlignContentValue::SafeStart), "safe start");
+    }
+
+    /// 刀 k366：计算值通道全词汇钉测（css-align computed 语料钉面——flex→flow
+    /// 规范化、overflow as-specified、last baseline 保形、legacy 组 justify-items 专属）。
+    #[test]
+    fn k366_full_vocabulary_computed_serialization() {
+        // flow-* 规范化（contentPosition/selfPosition computed classes）。
+        assert_eq!(alignment_str(&AlignmentValue::FlexStart), "flow-start");
+        assert_eq!(alignment_str(&AlignmentValue::FlexEnd), "flow-end");
+        // overflow 修饰新变体 as specified。
+        assert_eq!(alignment_str(&AlignmentValue::SafeNormal), "safe normal");
+        assert_eq!(alignment_str(&AlignmentValue::UnsafeNormal), "unsafe normal");
+        assert_eq!(alignment_str(&AlignmentValue::UnsafeEnd), "unsafe end");
+        assert_eq!(alignment_str(&AlignmentValue::UnsafeCenter), "unsafe center");
+        assert_eq!(alignment_str(&AlignmentValue::UnsafeFlexStart), "unsafe flow-start");
+        assert_eq!(alignment_str(&AlignmentValue::UnsafeFlexEnd), "unsafe flow-end");
+        assert_eq!(alignment_str(&AlignmentValue::SafeSelfEnd), "safe self-end");
+        assert_eq!(alignment_str(&AlignmentValue::SafeLeft), "safe left");
+        assert_eq!(alignment_str(&AlignmentValue::UnsafeLeft), "unsafe left");
+        assert_eq!(alignment_str(&AlignmentValue::UnsafeRight), "unsafe right");
+        // align-content：last baseline 保形＋unsafe flow 形。
+        assert_eq!(align_content_to_css(&AlignContentValue::LastBaseline), "last baseline");
+        assert_eq!(align_content_to_css(&AlignContentValue::FlexStart), "flow-start");
+        assert_eq!(
+            align_content_to_css(&AlignContentValue::UnsafeFlexEnd),
+            "unsafe flow-end"
+        );
     }
 }
 

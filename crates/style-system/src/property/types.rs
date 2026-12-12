@@ -2409,6 +2409,55 @@ pub enum JustifyItemsValue {
     Left,
     /// right（CSS Box Align 3 物理位置关键字，LTR 水平映射 end）。R2382。
     Right,
+    // ── 刀 k366（css-align parsing 语料钉面：justify-items 计算值全词汇）──
+    /// self-start（item-relative 起点，计算值保形）。布局 ≡ [`JustifyItemsValue::Start`]。
+    SelfStart,
+    /// self-end（item-relative 终点，计算值保形）。布局 ≡ [`JustifyItemsValue::End`]。
+    SelfEnd,
+    /// flex-start（计算值串化 `flow-start`——本语料代 flow-relative 规范化；
+    /// 布局 ≡ [`JustifyItemsValue::Start`]）。
+    FlexStart,
+    /// flex-end（计算值串化 `flow-end`；布局 ≡ [`JustifyItemsValue::End`]）。
+    FlexEnd,
+    /// last baseline（计算值保形；布局按 [`JustifyItemsValue::Baseline`] 等价回退）。
+    LastBaseline,
+    /// legacy（css-align-3 §5.3 legacy 值；计算值折算 `normal`）。
+    Legacy,
+    /// legacy left（计算值保形）。
+    LegacyLeft,
+    /// legacy center（计算值保形）。
+    LegacyCenter,
+    /// legacy right（计算值保形）。
+    LegacyRight,
+    /// safe start。布局 ≡ [`JustifyItemsValue::Start`]。
+    SafeStart,
+    /// safe end。布局 ≡ [`JustifyItemsValue::End`]。
+    SafeEnd,
+    /// safe center。布局 ≡ [`JustifyItemsValue::Center`]。
+    SafeCenter,
+    /// safe flex-start（计算值串化 `safe flow-start`）。布局 ≡ Start。
+    SafeFlexStart,
+    /// safe flex-end（计算值串化 `safe flow-end`）。布局 ≡ End。
+    SafeFlexEnd,
+    /// safe normal（css-align-3 overflow-values；布局 ≡ Normal）。
+    SafeNormal,
+    /// unsafe normal（布局 ≡ Normal）。
+    UnsafeNormal,
+    /// safe self-end（计算值保形；布局 ≡ End）。
+    SafeSelfEnd,
+    /// unsafe center（计算值保形；布局 ≡ Center）。
+    UnsafeCenter,
+    /// safe flex-start 的 unsafe 对：`unsafe flex-start`（计算值串化
+    /// `unsafe flow-start`；布局 ≡ Start）。
+    UnsafeFlexStart,
+    /// unsafe flex-end（计算值串化 `unsafe flow-end`；布局 ≡ End）。
+    UnsafeFlexEnd,
+    /// safe left（计算值保形；布局 ≡ Left）。
+    SafeLeft,
+    /// unsafe left（计算值保形；布局 ≡ Left）。
+    UnsafeLeft,
+    /// unsafe right（计算值保形；布局 ≡ Right）。
+    UnsafeRight,
 }
 
 /// CSS justify-self 值。
@@ -2432,6 +2481,46 @@ pub enum JustifySelfValue {
     Left,
     /// right（CSS Box Align 3 物理位置关键字，LTR 水平映射 end）。R2382。
     Right,
+    // ── 刀 k366（css-align parsing 语料钉面：justify-self 计算值全词汇，
+    // legacy 仅 justify-items 文法故无 legacy 组）──
+    /// self-start（计算值保形）。布局 ≡ [`JustifySelfValue::Start`]。
+    SelfStart,
+    /// self-end（计算值保形）。布局 ≡ [`JustifySelfValue::End`]。
+    SelfEnd,
+    /// flex-start（计算值串化 `flow-start`；布局 ≡ Start）。
+    FlexStart,
+    /// flex-end（计算值串化 `flow-end`；布局 ≡ End）。
+    FlexEnd,
+    /// last baseline（计算值保形；布局按 Baseline 等价回退）。
+    LastBaseline,
+    /// safe start。布局 ≡ Start。
+    SafeStart,
+    /// safe end。布局 ≡ End。
+    SafeEnd,
+    /// safe center。布局 ≡ Center。
+    SafeCenter,
+    /// safe flex-start（计算值串化 `safe flow-start`）。布局 ≡ Start。
+    SafeFlexStart,
+    /// safe flex-end（计算值串化 `safe flow-end`）。布局 ≡ End。
+    SafeFlexEnd,
+    /// safe normal（布局 ≡ Normal）。
+    SafeNormal,
+    /// unsafe normal（布局 ≡ Normal）。
+    UnsafeNormal,
+    /// safe self-end（计算值保形；布局 ≡ End）。
+    SafeSelfEnd,
+    /// unsafe center（计算值保形；布局 ≡ Center）。
+    UnsafeCenter,
+    /// unsafe flex-start（计算值串化 `unsafe flow-start`；布局 ≡ Start）。
+    UnsafeFlexStart,
+    /// unsafe flex-end（计算值串化 `unsafe flow-end`；布局 ≡ End）。
+    UnsafeFlexEnd,
+    /// safe left（计算值保形；布局 ≡ Left）。
+    SafeLeft,
+    /// unsafe left（计算值保形；布局 ≡ Left）。
+    UnsafeLeft,
+    /// unsafe right（计算值保形；布局 ≡ Right）。
+    UnsafeRight,
 }
 
 /// CSS align-content 值。
@@ -2481,6 +2570,15 @@ pub enum AlignContentValue {
     SpaceAround,
     /// space-evenly。
     SpaceEvenly,
+    /// last baseline（css-align-3 §4.2 baseline-position；计算值保形串化
+    /// `last baseline`，布局消费方按 [`AlignContentValue::Baseline`] 等价回退）。
+    /// 刀 k366（css-align parsing 语料 `last baseline` 钉面）。
+    LastBaseline,
+    /// unsafe flex-start（计算值串化 `unsafe flow-start`；布局 ≡ FlexStart）。
+    /// 刀 k366（align-content-computed `unsafe flow-end` 钉面姊妹形）。
+    UnsafeFlexStart,
+    /// unsafe flex-end（计算值串化 `unsafe flow-end`；布局 ≡ FlexEnd）。刀 k366。
+    UnsafeFlexEnd,
 }
 
 /// CSS empty-cells 计算值。

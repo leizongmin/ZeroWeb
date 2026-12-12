@@ -1246,7 +1246,7 @@ fn test_get_computed_style_composite() {
     assert_eq!(computed_style_property(html, "#c", "flex-wrap"), "wrap");
     assert_eq!(computed_style_property(html, "#c", "justify-content"), "space-between");
     assert_eq!(computed_style_property(html, "#c", "align-items"), "center");
-    assert_eq!(computed_style_property(html, "#c", "align-self"), "flex-end");
+    assert_eq!(computed_style_property(html, "#c", "align-self"), "flow-end");
     assert_eq!(computed_style_property(html, "#c", "writing-mode"), "vertical-rl");
     assert_eq!(computed_style_property(html, "#c", "object-fit"), "cover");
     assert_eq!(computed_style_property(html, "#c", "isolation"), "isolate");
@@ -1258,10 +1258,11 @@ fn test_get_computed_style_composite() {
     assert_eq!(computed_style_property(html, "#l", "list-style-position"), "inside");
 
     // 默认值（ZeroWeb initial：justify-content=flex-start、align-items=stretch、align-self=auto；
-    // 注：Chromium Box Align 3 initial 为 normal，ZeroWeb default 取 flex-start/stretch，diverge）。
+    // 注：Chromium Box Align 3 initial 为 normal，ZeroWeb default 取 flex-start/stretch，diverge；
+    // 刀 k366 计算值串化 flex-*→flow-*（css-align-3 §3.3），默认 FlexStart 串化为 flow-start）。
     assert_eq!(computed_style_property(html, "#plain", "flex-direction"), "row");
     assert_eq!(computed_style_property(html, "#plain", "flex-wrap"), "nowrap");
-    assert_eq!(computed_style_property(html, "#plain", "justify-content"), "flex-start");
+    assert_eq!(computed_style_property(html, "#plain", "justify-content"), "flow-start");
     assert_eq!(computed_style_property(html, "#plain", "align-items"), "stretch");
     assert_eq!(computed_style_property(html, "#plain", "align-self"), "auto");
     assert_eq!(computed_style_property(html, "#plain", "writing-mode"), "horizontal-tb");

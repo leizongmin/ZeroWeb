@@ -11,6 +11,7 @@ use zero_dom::QuirksMode;
 use crate::cascade::{CascadeOrder, is_css_wide_keyword};
 use crate::computed::INITIAL_ROOT_LINE_HEIGHT_PX;
 use crate::property::apply_advanced::logical_alias_physical_slot;
+use crate::property::types::JustifyItemsValue;
 use crate::property::types::LineHeightValue;
 use crate::property::{
     ComputedStyle, PropertyRegistry, apply_initial_value, apply_property_value_with_quirks, inherit_property,
@@ -577,6 +578,27 @@ pub fn compute_inherited_style_with_quirks(
         && let Some(parent) = parent_style
     {
         style.color = parent.color.clone();
+    }
+
+    // css-align-3 §5.2.2：bare `legacy` 的 computed value 依赖**父元素**的 legacy
+    // 位置分量——父 computed justify-items 为 legacy left/center/right 时取同值，
+    // 否则 = normal（`justify-items legacy depends on inherited value` 语料：
+    // target `legacy` + 容器 legacy center → `legacy center`；容器 flex-end →
+    // `normal`）。链式解析由父元素已递归归一保证（父元素 compute 同一本函数）；
+    // 无父（根）或父非 legacy 位置 → normal。legacy left/center/right 显式形
+    // 无继承依赖（apply 臂直存）。place-items 简写 justify 分量 bare legacy
+    // 同过此槽（place-items-computed `flex-end legacy` → `flow-end legacy center`）。
+    // driving: css-align justify-items-computed / place-items-computed legacy 臂。
+    // https://drafts.csswg.org/css-align-3/#propdef-justify-items
+    if style.justify_items == JustifyItemsValue::Legacy {
+        style.justify_items = match parent_style.map(|p| &p.justify_items) {
+            Some(
+                inherited @ (JustifyItemsValue::LegacyLeft
+                | JustifyItemsValue::LegacyCenter
+                | JustifyItemsValue::LegacyRight),
+            ) => inherited.clone(),
+            _ => JustifyItemsValue::Normal,
+        };
     }
 
     // k253：查询容器 inline-size 环境位收口（css-contain-3 §container-lengths）。
