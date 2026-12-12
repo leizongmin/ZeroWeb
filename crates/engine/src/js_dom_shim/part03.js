@@ -1090,7 +1090,12 @@
         if (body instanceof Blob) {
           syncBody = _zwEncodeBytesPrefix(_zw_blobBytes(body));
           if ((body.type || '') && !_zwHasHeader(syncHeaders, 'content-type')) {
-            syncHeaders = _zwAddHeader(syncHeaders, 'Content-Type', body.type);
+            // 刀xhre-sprn2：Blob 型 CT charset 参数值小写（浏览器 XHR 发送路径行为
+            // ——setrequestheader-content-type「application/xml;charset=ASCII →
+            // charset=ascii」wire 面；Blob.type 槽本体保值见 part02 `_zw_blob_type`）。
+            syncHeaders = _zwAddHeader(syncHeaders, 'Content-Type',
+              String(body.type).replace(/(charset[ \t]*=[ \t]*)([^;]*)/i,
+                function (_m, _a, _b) { return _a + _b.toLowerCase(); }));
           }
         } else if (typeof FormData === 'function' && body instanceof FormData) {
           var syncMp = body._zwMultipart();
