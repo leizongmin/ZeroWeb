@@ -107,6 +107,11 @@ fetch_raw "fetch/api/resources/top.txt" || FAILED_FETCHES=$((FAILED_FETCHES + 1)
 fetch_raw "fetch/api/resources/cors-top.txt" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 fetch_raw "fetch/api/resources/empty.txt" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 
+# 刀xhre-sprn3（2026-12-13）：xhr/resources/utf16.txt（18B，send-receive-utf16
+# 载体；此前语料 404 致该页全红）。resources/ 同 M2-S3c 先例——.txt 靠 DIRS
+# 递归拉不到，显式列文件。
+fetch_raw "xhr/resources/utf16.txt" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+
 goals_fetch_all
 goals_inventory
 goals_next_steps "${GOAL}"

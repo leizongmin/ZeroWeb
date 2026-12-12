@@ -11780,6 +11780,29 @@
           var _isd = /[?&]delay=(\d+)/.exec(_us);
           return Math.min((_isd ? (parseInt(_isd[1], 10) || 0) : 0) * 1000, 30000);
         }
+        // 刀xhre-sprn3：xhr trickle.py 端点 finite 模型延迟——上游
+        // xhr/resources/trickle.py `delay = ms 参数 / 1E3`（缺省 500ms；`delay=`
+        // 参惰性——response-data-progress ?delay=150 语料面），headers 前后及每块
+        // sleep 整段折叠为发题前单延迟（fetch wrapper 与 XHR send 计时器判定共用
+        // ——send-timeout-events timeout=1 竞速面：500ms 发题延迟 > 1ms 计时器
+        // → timeout 先至，迟到响应由 fill abort/gen 守卫丢弃）。窄域 xhr/——
+        // fetch/api/resources/trickle.py 语料（stream-response/response-cancel-stream
+        // 族）既有零延迟基线不受扰动。
+        if (_us.indexOf('xhr/resources/trickle.py') >= 0) {
+          var _tm = /[?&]ms=(\d+)/.exec(_us);
+          return Math.min(_tm ? (parseInt(_tm[1], 10) || 0) : 500, 30000);
+        }
+        // 刀xhre-sprn3：corsenabled.py `?delay=N`（上游 time.sleep **秒**——pin
+        // 3159769 逐字核对）同折算为发题前 N×1000ms。同步 wire 契约下 runner 端
+        // sleep 冻结 JS 求值（timeout-cors-async timeout=100 竞速面：2s runner
+        // sleep 期间 100ms 计时器永无机会 → load 恒先至——s163 stylesheet.py 同款
+        // 根因），计时竞速必须由发题侧承载；runner 秒语义 sleep 保留（非 shim
+        // 车道上游形态），XHR/fetch 车道时点由本臂裁决。无 delay 参的
+        // auth1/auth2/auth7/auth8 族零延迟不变。
+        if (_us.indexOf('corsenabled.py') >= 0) {
+          var _cd = /[?&]delay=(\d+)/.exec(_us);
+          return Math.min(_cd ? (parseInt(_cd[1], 10) || 0) * 1000 : 0, 30000);
+        }
         var _dm = /[?&]ms=(\d+)/.exec(_us);
         if (_dm && _us.indexOf('delay.py') >= 0) {
           return Math.min(parseInt(_dm[1], 10) || 0, 30000);

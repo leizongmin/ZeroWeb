@@ -1385,12 +1385,15 @@ pub(crate) fn route_xhr_corsenabled(
                 .into(),
         ),
     ];
-    let delay_ms = wpt_query_value(query, "delay")
+    // 刀xhre-sprn3：delay 语义订正为**秒**（上游 `time.sleep(delay)`——pin
+    // 3159769 逐字核对；旧实现误作毫秒 → timeout-cors-async ?delay=2&timeout=100
+    // 面 2ms 响应先至 load 恒胜 timeout 计时器）。上限随单位同缩（10s 墙钟护栏）。
+    let delay_s = wpt_query_value(query, "delay")
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(0)
-        .min(10_000);
-    if delay_ms > 0 {
-        std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+        .min(10);
+    if delay_s > 0 {
+        std::thread::sleep(std::time::Duration::from_secs(delay_s));
     }
     // net-api M3：上游 `?safelist_content_type` → **追加第二条**
     // `Access-Control-Allow-Headers: content-type`（上游逐字等价补齐——

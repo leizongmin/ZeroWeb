@@ -729,8 +729,12 @@
         try { parsedJson = JSON.parse(new TextDecoder().decode(bytes)); } catch (_eXhrJson) {}
         self.response = parsedJson;
       } else if (rt === 'arraybuffer') {
-        var ab = new Uint8Array(bytes.length);
-        for (var ai = 0; ai < bytes.length; ai++) ab[ai] = bytes[ai];
+        // 刀xhre-sprn3：xhr.spec #the-response-attribute arraybuffer 臂 response
+        // 为 **ArrayBuffer** 实体（response-data-arraybuffer `instanceof
+        // ArrayBuffer` 面——旧 Uint8Array 形失配视图构造判据）。拷贝经视图 set
+        //（bytes 两形——Array/Uint8Array——皆 array-like 可收）。
+        var ab = new ArrayBuffer(bytes.length);
+        new Uint8Array(ab).set(bytes);
         self.response = ab;
       } else if (rt === 'blob') {
         // xhr.spec get a final MIME type：override 非空 → 逐字使用（含 parse 失败的
@@ -887,18 +891,50 @@
         // 面）；未标记单块响应一发（abort-during-done async 期望 [1,2,3,4] 恰一发
         // 面——旧恒双发伪 [1,2,3,3,4]）。
         var rs3N = (response._bodyChunks | 0) || 1;
-        for (var rs3i = 0; rs3i < rs3N; rs3i++) changeReadyState(3);
-        // 刀wptfyi-dc2：abort 于 rs(3) handler → error steps 已收尾 → fill 恢复后
-        // 不得补发 progress/DONE/load/loadend（abort-during-loading [1,2,3,4]
-        // 恰集面）。
-        if (self._zwXhrAborted) return;
+        // 刀xhre-sprn3：多块标记响应走逐块臂（spec processBodyChunk per-chunk
+        // 通知——每块 LOADING rs(3) + progress，responseText 渐进增长
+        // response-data-progress「body did not grow」面；firing-events 族
+        // loaded/total/computable 逐发判据同源）。块界按均分近似（finite 模型
+        // 整段体已知，块尺寸 = floor(len/N)，末块补足——trickle 13B 块恰整除）。
+        // 未标记/单块/CE 响应走下方旧形（abort-during-done async 恰一发面零漂移；
+        // CE 面 loaded=压缩 CL 语义不变）。
+        if (rs3N > 1 && !ceActive) {
+          var chunkSize = Math.floor(bytes.length / rs3N) || 1;
+          for (var cp = 1; cp <= rs3N; cp++) {
+            var upto = (cp === rs3N) ? bytes.length : cp * chunkSize;
+            var partText = _zwXhrDecode(bytes.slice(0, upto), sniffProlog);
+            self.responseText = partText;
+            if (rt === '') self.response = partText;
+            changeReadyState(3);
+            // 刀wptfyi-dc2：abort 于 rs(3) handler → error steps 已收尾 → fill
+            // 恢复后不得补发 progress/DONE/load/loadend（abort-during-loading
+            // [1,2,3,4] 恰集面）。
+            if (self._zwXhrAborted) return;
+            // net-api M4-S21：progress（spec handle response end-of-body 步骤 6——
+            // async 限定）。
+            if (self._zwXhrAsync !== false) {
+              fireP('progress', upto, clVal, clVal !== 0);
+              if (self._zwXhrAborted) return;
+            }
+          }
+          // DONE 前恢复整段解码文本（rs(4)/load 面全量可见——partial 仅 LOADING
+          // 帧投影；response 槽仅 ''/text 镜像，json/blob/document 臂槽位不动）。
+          self.responseText = text;
+          if (rt === '') self.response = text;
+        } else {
+          for (var rs3i = 0; rs3i < rs3N; rs3i++) changeReadyState(3);
+          // 刀wptfyi-dc2：abort 于 rs(3) handler → error steps 已收尾 → fill 恢复后
+          // 不得补发 progress/DONE/load/loadend（abort-during-loading [1,2,3,4]
+          // 恰集面）。
+          if (self._zwXhrAborted) return;
+          // net-api M4-S21：progress（spec handle response end-of-body 步骤 6——async 限定）。
+          if (self._zwXhrAsync !== false) {
+            fireP('progress', ceActive ? clVal : bytes.length, ceActive ? 0 : clVal, ceActive ? false : clVal !== 0);
+          }
+        }
         // 刀wptfyi-dc2：responseXML 于 LOADING 帧保持 null——rs(3) 后、rs(4) 前
         // 兑现（rs(3) 内 abort → 守卫已 return，responseXML 保持清场 null）。
         if (_zwPendingRx !== null) self.responseXML = _zwPendingRx;
-        // net-api M4-S21：progress（spec handle response end-of-body 步骤 6——async 限定）。
-        if (self._zwXhrAsync !== false) {
-          fireP('progress', ceActive ? clVal : bytes.length, ceActive ? 0 : clVal, ceActive ? false : clVal !== 0);
-        }
       } else if (_zwPendingRx !== null) {
         self.responseXML = _zwPendingRx;
       }
