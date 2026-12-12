@@ -1,0 +1,49 @@
+bash tests/wpt-runner/scripts/fetch-gap-batch1-subset.sh
+gap-batch1 corpus subset already present (WPT 315976933870b34d6ea30e3f6643403edae678ba); FORCE=1 to refetch
+rustc -O scripts/test-guard.rs -o target/test-guard
+cargo build --release --bin zero-wpt-runner
+    Finished `release` profile [optimized] target(s) in 0.18s
+./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit 1800 -- ./target/release/zero-wpt-runner testharness-domparsing zz-k359-probe
+ZWRT-PAGE domparsing/zz-k359-probe.html
+ZWRT-PAGE domparsing/zz-k359-probe4.html
+ZWRT-PAGE domparsing/zz-k359-probe2.html
+ZWRT-PAGE domparsing/zz-k359-probe3.html
+Pass domparsing/zz-k359-probe.html :: zz-k359 S1 createElement scoped slot sanity
+Pass domparsing/zz-k359-probe.html :: zz-k359 S2 static innerHTML scoped registry baseline
+Pass domparsing/zz-k359-probe.html :: zz-k359 A2 stream uses scoped registry (connected target)
+Pass domparsing/zz-k359-probe.html :: zz-k359 A3 ShadowRoot uses ShadowRoot registry
+Pass domparsing/zz-k359-probe.html :: zz-k359 A1 replaceWithChildrenElements preserves scoped registry
+Pass domparsing/zz-k359-probe.html :: zz-k359 C1 disconnected scoped target constructs before write resolves
+Fail domparsing/zz-k359-probe.html :: zz-k359 B1r stream realm is iframe realm
+  promise_test: Unhandled rejection with value: object "TypeError: Right-hand side of 'instanceof' is not an object"
+Pass domparsing/zz-k359-probe.html :: zz-k359 B1d streamed nodes have iframe document ownerDocument
+Fail domparsing/zz-k359-probe.html :: zz-k359 B2 DOMParser document ownerDocument
+  assert_array_equals: B2: all ownerDocument === parsedDoc, mismatches=["DIV","P","B"] count=3 lengths differ, expected array [] length 0, got ["DIV", "P", "B"] length 3
+Pass domparsing/zz-k359-probe.html :: zz-k359 D1 AAR final tree shape
+Fail domparsing/zz-k359-probe.html :: zz-k359 D2 AAR CE reaction order
+  assert_array_equals: D2: AAR reaction order got [] lengths differ, expected array ["constructed", "connected", "disconnected", "connected", "disconnected", "connected"] length 6, got [] length 0
+Fail domparsing/zz-k359-probe.html :: zz-k359 E1 mid-stream adoption flips ownerDocument
+  assert_equals: E1: post-adoption node ownerDocument expected Document node with 1 child but got Document node with 2 children
+Pass domparsing/zz-k359-probe.html :: zz-k359 E2 mid-stream adoption uses new document registry
+Fail domparsing/zz-k359-probe4.html :: zz-k359r4 D4a single-write AAR reactions
+  assert_array_equals: D4a: single-write AAR reactions got ["constructed","connected"] lengths differ, expected array ["constructed", "connected", "disconnected", "connected", "disconnected", "connected"] length 6, got ["constructed", "connected"] length 2
+Fail domparsing/zz-k359-probe4.html :: zz-k359r4 D4b two-chunk AAR reactions
+  assert_array_equals: D4b: two-chunk AAR reactions got ["constructed","connected"] lengths differ, expected array ["constructed", "connected", "disconnected", "connected", "disconnected", "connected"] length 6, got ["constructed", "connected"] length 2
+Fail domparsing/zz-k359-probe4.html :: zz-k359r4 E4 cross-document appendChild adoption
+  assert_array_equals: E4c: adoption reactions got ["constructed","connected"] lengths differ, expected array ["constructed", "connected", "disconnected", "connected"] length 4, got ["constructed", "connected"] length 2
+Fail domparsing/zz-k359-probe2.html :: zz-k359r2 F1 sticky-flag sentinel
+  assert_true: F1: createElement constructs, log=[] expected true got false
+Fail domparsing/zz-k359-probe2.html :: zz-k359r2 D3 nested CE without AAR
+  assert_array_equals: D3: nested non-AAR reactions got [] lengths differ, expected array ["constructed", "connected"] length 2, got [] length 0
+Fail domparsing/zz-k359-probe2.html :: zz-k359r2 D8 two-chunk AAR
+  assert_array_equals: D8a: chunk1 reactions got [] lengths differ, expected array ["constructed", "connected"] length 2, got [] length 0
+Pass domparsing/zz-k359-probe2.html :: zz-k359r2 S3b scoped-created element append under plain parent
+Pass domparsing/zz-k359-probe2.html :: zz-k359r2 S3c scoped-created element append under scoped parent
+Fail domparsing/zz-k359-probe2.html :: zz-k359r2 B3 parsedDoc createElement/adoption identity
+  assert_equals: B3c: target.ownerDocument got other expected object "[object Object]" but got Document node with 2 children
+Fail domparsing/zz-k359-probe2.html :: zz-k359r2 E3 cross-document appendChild adoption
+  assert_array_equals: E3a: baseline reactions got [] lengths differ, expected array ["constructed", "connected"] length 2, got [] length 0
+Fail domparsing/zz-k359-probe3.html :: zz-k359r3 P1 plain createElement chain
+  promise_test: test body must return a 'thenable' object (received undefined)
+Pass domparsing/zz-k359-probe3.html :: zz-k359r3 P2 stream plain CE
+make: *** [Makefile:1349: testharness-domparsing] Error 1

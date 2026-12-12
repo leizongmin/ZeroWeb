@@ -366,7 +366,10 @@
   // 外来内容模式＝SVG/MathML 命名空间丢失，~16 子测）。逐节点 namespaceURI
   // 保真优先，缺 ns 时继承父上下文（foreign 子树 mock 缺属性容差）。深度/节点
   // 双预算防病态嵌套二次放大（_collectScripts nodeBudget 同章）。
-  var _p15CloneSubtree = function (src, dstRoot, docK) {
+  // k359（wptfyi-dom）：regK＝容器生效 registry（`_p15Materialize` 解析透传——scoped
+  // 容器嵌套子同域关联面；undefined＝缺省域零 delta）。模板 contents 克隆位传
+  // undefined（inert 域永不升级）。
+  var _p15CloneSubtree = function (src, dstRoot, docK, regK) {
     var NS_HTML = 'http://www.w3.org/1999/xhtml';
     var budget = 4096;
     var rec = function (node, dstParent, nsCtx, depth) {
@@ -408,7 +411,10 @@
             try { out = docK.createElementNS(useNs, tg); } catch (_eCe1) { out = null; }
           }
           if (!out) {
-            try { out = docK.createElement(tg); } catch (_eCe2) { continue; }
+            // k359：scoped 关联臂同 materialize（HTML ns 子——CE 仅 HTML ns 域）。
+            try { out = (regK !== undefined)
+              ? docK.createElement(tg, { customElementRegistry: regK })
+              : docK.createElement(tg); } catch (_eCe2) { continue; }
           }
           try {
             var at = c.attributes;
@@ -506,6 +512,21 @@
           var docK = null;
           try { docK = container.ownerDocument || null; } catch (_eMdK) { docK = null; }
           if (!docK && typeof globalThis.document !== 'undefined') docK = globalThis.document;
+          // k359（wptfyi-dom）：容器生效 registry 关联（spec 片段解析 concept-create-element
+          // 按上下文对象生效 registry——scoped/shadow/adopted 容器面）。resolve(container)
+          // ≠ resolve(docK) 时 createElement 显式 {customElementRegistry} 关联（part03
+          // s9 刀①臂——slot 写入＋条目表直构）；null＝null registry 钉扎。同域（detached
+          // 无槽回落文档默认、模板 contents owner doc null 域、全局定义页）零 delta——
+          // 既有文档默认直构保持。
+          // https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
+          var regK359;
+          try {
+            if (typeof globalThis.__zwCeResolveRegistryOf === 'function') {
+              var regC359 = globalThis.__zwCeResolveRegistryOf(container);
+              var regD359 = globalThis.__zwCeResolveRegistryOf(docK);
+              if (regC359 !== undefined && regC359 !== regD359) regK359 = regC359;
+            }
+          } catch (_eRegK359) {}
           if (docK && tagK && typeof docK.createElement === 'function') {
             // k357（wptfyi-dom）：壳保外来 ns＋foreign 大小写——mock kid 自带解析
             // 产物真 ns（deep JSON `ns` 字段透传，_zwMEl 兜底 XHTML），旧壳恒
@@ -526,7 +547,11 @@
               try { freshK = docK.createElementNS(nsK, lnK); } catch (_eNsC) { freshK = null; }
             }
             if (!freshK) {
-              freshK = docK.createElement(tagK);
+              // k359：scoped 关联臂——regK359 在席时显式 {customElementRegistry}（null
+              // 钉扎同制）；缺省域既有臂零变化。
+              freshK = (regK359 !== undefined)
+                ? docK.createElement(tagK, { customElementRegistry: regK359 })
+                : docK.createElement(tagK);
             }
             try {
               var attrsK = kid.attributes;
@@ -564,7 +589,7 @@
               // 结构克隆；克隆无解析面，r4+r6 双静默臂（__zwTtBypassNextSink 压
               // ＋__zwSanPoChainBypass bracket）随重灌臂移除（其存在理由＝重解析
               // sink 观察面，克隆无 sink）。ihPreK 仍供 r5② 豁免探测（上方）。
-              if (!freshK.__zwP15ReplayFrom) _p15CloneSubtree(kid, freshK, docK);
+              if (!freshK.__zwP15ReplayFrom) _p15CloneSubtree(kid, freshK, docK, regK359);
             } catch (_eIhK) {}
             return freshK;
           }

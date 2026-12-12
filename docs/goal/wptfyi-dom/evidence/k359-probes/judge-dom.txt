@@ -1,0 +1,6 @@
+TOTALS base P/F/T = 3052/368/7  new P/F/T = 3061/346/7
+changed pages:
+  domparsing/stream-html-custom-element.html: base 29P/30F/0T -> new 51P/8F/0T  (newF=0 goneF=22)
+  domparsing/zz-k356-verify.html: base 6P/0F/0T -> new 0P/0F/0T  (newF=0 goneF=0)
+  domparsing/zz-k357-probe.html: base 7P/0F/0T -> new 0P/0F/0T  (newF=0 goneF=0)
+regression rows (new Fail keys): 0

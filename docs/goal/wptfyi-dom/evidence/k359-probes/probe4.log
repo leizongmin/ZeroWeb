@@ -1,0 +1,14 @@
+bash tests/wpt-runner/scripts/fetch-gap-batch1-subset.sh
+gap-batch1 corpus subset already present (WPT 315976933870b34d6ea30e3f6643403edae678ba); FORCE=1 to refetch
+rustc -O scripts/test-guard.rs -o target/test-guard
+cargo build --release --bin zero-wpt-runner
+    Finished `release` profile [optimized] target(s) in 0.22s
+./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit 1800 -- ./target/release/zero-wpt-runner testharness-domparsing zz-k359-probe4
+ZWRT-PAGE domparsing/zz-k359-probe4.html
+Fail domparsing/zz-k359-probe4.html :: zz-k359r4 D4a single-write AAR reactions
+  assert_array_equals: D4a: single-write AAR reactions got ["constructed","connected"] lengths differ, expected array ["constructed", "connected", "disconnected", "connected", "disconnected", "connected"] length 6, got ["constructed", "connected"] length 2
+Fail domparsing/zz-k359-probe4.html :: zz-k359r4 D4b two-chunk AAR reactions
+  assert_array_equals: D4b: two-chunk AAR reactions got ["constructed","connected"] lengths differ, expected array ["constructed", "connected", "disconnected", "connected", "disconnected", "connected"] length 6, got ["constructed", "connected"] length 2
+Fail domparsing/zz-k359-probe4.html :: zz-k359r4 E4 cross-document appendChild adoption
+  assert_array_equals: E4c: adoption reactions got ["constructed","connected"] lengths differ, expected array ["constructed", "connected", "disconnected", "connected"] length 4, got ["constructed", "connected"] length 2
+make: *** [Makefile:1349: testharness-domparsing] Error 1
