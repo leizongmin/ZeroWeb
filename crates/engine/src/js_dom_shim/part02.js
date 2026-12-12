@@ -10719,6 +10719,14 @@
       _navOngoing = null;
       try { og.abort(_navNavAbortError()); } catch (_eStp) {}
     }
+    // 刀k-xhrfree-stop：文档加载中止随停进行中子资源请求——在飞 XHR 逐个走
+    // request error steps（abort 臂，task 异步；abort-after-stop 窗内 abortFired
+    // 面）。登记机/终止语义见 part03 XHR 构造闭包 `_zwXhrStopHit` 注记；
+    // fetch()/WebSocket 随 stop 中止未实装（FIXME 另行刀面）。
+    //   https://html.spec.whatwg.org/multipage/nav-history-apis.html#stop-loading
+    try {
+      if (typeof globalThis.__zwXhrStopAll === 'function') globalThis.__zwXhrStopAll();
+    } catch (_eStpXhr) {}
   };
   // ===== M2-S4B：navigate 事件 + navigation.navigate()/reload() + intercept 拦截面 =====
   // spec：nav-history-apis#navigate-event。navigate 在导航算法内**同步**派发（cancelable；

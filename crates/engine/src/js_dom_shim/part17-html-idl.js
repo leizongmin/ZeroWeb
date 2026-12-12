@@ -677,6 +677,33 @@ HTMLVideoElement:"HTMLMediaElement",
         get: _k300DomDesc.get, set: _k300DomSet, enumerable: true, configurable: true,
       });
     }
+    // 刀k-xhrfree-pp（wptfyi-network xhr sync-xhr-supported 1F）：Permissions Policy
+    // API 最小诚实面——`document.permissionsPolicy`（webappsec-permissions-policy
+    // #dom-document-permissionspolicy——PermissionsPolicy 对象，per-document 单例）。
+    // features()（#dom-permissionspolicy-features——UA 支持特性有序列表）与
+    // allowedFeatures()（#dom-permissionspolicy-allowedfeatures——本文档允许特性）
+    // 同集：ZeroWeb 引擎现支持/无闸面 = 'sync-xhr'（window 语境同步 XHR 可用；
+    // 无 Permissions-Policy 头 / iframe allow 属性闸模型——FIXME 头与 allow 属性
+    // 管道另行刀面）。tentative 语料判据：assert_in_array('sync-xhr',
+    // document.permissionsPolicy.features())。
+    //   https://w3c.github.io/webappsec-permissions-policy/#dom-document-permissionspolicy
+    Object.defineProperty(_Doc.prototype, 'permissionsPolicy', {
+      get: function () {
+        if (!(this instanceof _Doc)) throw new TypeError('Illegal invocation');
+        var p = this.__zwPermissionsPolicy;
+        if (p == null) {
+          var _kPPFeat = ['sync-xhr'];
+          p = {};
+          p.features = function () { return _kPPFeat.slice(); };
+          p.allowedFeatures = function () { return _kPPFeat.slice(); };
+          try { Object.defineProperty(p, Symbol.toStringTag, { value: 'PermissionsPolicy', configurable: true }); } catch (_ePPt) {}
+          try { Object.defineProperty(this, '__zwPermissionsPolicy', { value: p, configurable: true }); } catch (_ePPs) {}
+        }
+        return p;
+      },
+      enumerable: true,
+      configurable: true,
+    });
   }
   // relList [PutForwards=rel] 写侧：a/area/link/form（HTML ns）四原型 accessor 补
   // set——转发 `this.rel = value`（DOMString null→'null' 沿 k163b trap 臂约定；

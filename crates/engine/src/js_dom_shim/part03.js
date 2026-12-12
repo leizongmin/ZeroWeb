@@ -170,6 +170,105 @@
       }
       return String(_zwResolveFetchUrl(url)).replace(/#.*/, '');
     }
+    // 刀k-xhrfree-enc：open() URL 文档编码覆写（xhr.spec open 步骤「encoding-parse
+    // a URL」← HTML #encoding-parsing-a-url——encoding override = API URL character
+    // encoding，即文档编码；fetch() 无此覆写——XHR 特有窄域）。仅覆写编码 ≠ UTF-8
+    // 且串含非 ASCII 时介入：①非 ASCII 标量逐个按覆写编码出字节；②编码失败槽
+    //（windows-1252 空槽 0x81/0x8D/0x8F/0x90/0x9D、表外标量）走 Encoding #encode
+    // HTML error mode 出 `&#N;` 序列；③编码产出按 unreserved 外 %XX 转义（大写
+    // 十六进制——open-url-encoding 双腿实证契约：ß→%DF、孤代理→%26%2365533%3B，
+    // HTML 转义合成串 & # ; 转义、十进制数字字面；浏览器线缆面逐字对齐）；④ASCII
+    // 标量原样透传（既有
+    // query/path 语法不受扰——?a=1&b=2 面）。FIXME: 仅实装 windows-1252 单字节
+    // 编码器（Encoding #index-windows-1252-encoder：0xA0-0xFF 恒等 + 0x80-0x9F
+    // 高位槽映射），其余非 UTF-8 文档编码回落 UTF-8 产出（编码族全表另行刀面）。
+    //   https://xhr.spec.whatwg.org/#dom-xmlhttprequest-open
+    //   https://encoding.spec.whatwg.org/#index-windows-1252-encoder
+    var _zwWp1252EncMap = null;
+    // windows-1252 标量 → 字节（-1 = 编码错误槽）。0x20-0x7E/0xA0-0xFF 恒等；
+    // 高位槽按 index 表；0x00-0x1F/0x7F-0x9F 表外标量与空槽均错误。
+    function _zw1252EncodeScalar(cp) {
+      if (cp >= 0x20 && cp <= 0x7E) return cp;
+      if (cp >= 0xA0 && cp <= 0xFF) return cp;
+      if (!_zwWp1252EncMap) {
+        _zwWp1252EncMap = {};
+        var tbl = [[0x20AC, 0x80], [0x201A, 0x82], [0x0192, 0x83], [0x201E, 0x84],
+          [0x2026, 0x85], [0x2020, 0x86], [0x2021, 0x87], [0x02C6, 0x88],
+          [0x2030, 0x89], [0x0160, 0x8A], [0x2039, 0x8B], [0x0152, 0x8C],
+          [0x017D, 0x8E], [0x2018, 0x91], [0x2019, 0x92], [0x201C, 0x93],
+          [0x201D, 0x94], [0x2022, 0x95], [0x2013, 0x96], [0x2014, 0x97],
+          [0x02DC, 0x98], [0x2122, 0x99], [0x0161, 0x9A], [0x203A, 0x9B],
+          [0x0153, 0x9C], [0x017E, 0x9E], [0x0178, 0x9F]];
+        for (var ti = 0; ti < tbl.length; ti++) _zwWp1252EncMap[tbl[ti][0]] = tbl[ti][1];
+      }
+      return _zwWp1252EncMap[cp] != null ? _zwWp1252EncMap[cp] : -1;
+    }
+    function _zwXhrOpenUrlEncodeOverride(s) {
+      var out = '';
+      for (var i = 0; i < s.length; i++) {
+        var c = s.charCodeAt(i);
+        // WebIDL USVString 收敛：孤代理（缺尾随低代理的高代理、含未配对低代理）
+        // 默认收敛 U+FFFD；合法代理对才合成标量值（astral 表外 → HTML 转义 &#N;
+        // 按标量计）。
+        if (c >= 0xD800 && c <= 0xDFFF) {
+          var cpv = 0xFFFD;
+          if (c < 0xDC00 && i + 1 < s.length) {
+            var d2 = s.charCodeAt(i + 1);
+            if (d2 >= 0xDC00 && d2 <= 0xDFFF) {
+              cpv = 0x10000 + ((c - 0xD800) << 10) + (d2 - 0xDC00);
+              i++;
+            }
+          }
+          out += _zwXhrPctOverrideBytes(cpv);
+          continue;
+        }
+        if (c < 0x80) {
+          out += s.charAt(i);
+          continue;
+        }
+        out += _zwXhrPctOverrideBytes(c);
+      }
+      return out;
+    }
+    function _zwXhrPctOverrideBytes(cp) {
+      var b = _zw1252EncodeScalar(cp);
+      // 编码错误槽 → HTML error mode `&#N;`（十进制标量）作为产出序列。
+      var seq = b >= 0 ? String.fromCharCode(b) : '&#' + cp + ';';
+      // 产出序列转义（大写十六进制）：unreserved（字母数字 + -._~）字面，其余
+      // %XX——成功槽单字节恒 ≥ 0x80 → %DF 面；HTML 转义合成串按同规逐字符
+      // 处理（&#65533; → %26%2365533%3B——& # ; 转义、十进制数字字面，浏览器
+      // 线缆实证契约）。
+      var r = '';
+      for (var k = 0; k < seq.length; k++) {
+        var bb = seq.charCodeAt(k);
+        if ((bb >= 0x41 && bb <= 0x5A) || (bb >= 0x61 && bb <= 0x7A) ||
+            (bb >= 0x30 && bb <= 0x39) || bb === 0x2D || bb === 0x2E ||
+            bb === 0x5F || bb === 0x7E) {
+          r += seq.charAt(k);
+        } else {
+          r += '%' + (bb < 16 ? '0' : '') + bb.toString(16).toUpperCase();
+        }
+      }
+      return r;
+    }
+    function _zwXhrDocEncodingOverride() {
+      // 文档编码 label：characterSet（host `__zw_get_character_set` 优先，meta 嗅探
+      // 回落——part06 characterSet getter 同源）；`__zw_text_encoding_of` 归一为
+      // Encoding 规范名；非 UTF-8/replacement 才算覆写生效。
+      var lbl = '';
+      try { lbl = String(globalThis.document && globalThis.document.characterSet || ''); } catch (_eEncLbl) {}
+      if (!lbl) return null;
+      try {
+        if (typeof __zw_text_encoding_of === 'function') {
+          var norm = __zw_text_encoding_of(lbl);
+          if (norm) lbl = String(norm);
+        }
+      } catch (_eEncNorm) {}
+      if (/^utf-?8$/i.test(lbl) || /^replacement$/i.test(lbl)) return null;
+      if (/^windows-1252$/i.test(lbl)) return 'windows-1252';
+      // FIXME: 其余非 UTF-8 文档编码族未实装覆写编码器——回落 null（UTF-8 产出）。
+      return null;
+    }
     // 刀xhre-ct：作者 Content-Type charset 调整（xhr.spec send() string/Document 臂
     // 精确三分语义）——①CT 不可 MIME 解析 → 原样不动（「invalid MIME type is not
     // changed」面）；②charset 参数值 ci 匹配 utf-8 → 原样不动（引号包裹/尾空格/
@@ -219,6 +318,14 @@
           break;
         }
       }
+      // 刀k-xhrfree-enc：文档编码覆写介入点（override ≠ UTF-8 且含非 ASCII 才
+      // 改写——编码后字符串交既有 URL 解析链，%XX 全 ASCII 无二次处理）。
+      // USVString 转换恰一次（open-parameters-tostring 判据——url toString 恰
+      // 一次且序在 method 后 username 前；覆写失效时字符串原样续传不二次转换）。
+      url = String(url);
+      if (/[\u0080-\uFFFF]/.test(url) && _zwXhrDocEncodingOverride() === 'windows-1252') {
+        url = _zwXhrOpenUrlEncodeOverride(url);
+      }
       self._zwXhrUrl = resolveXhrUrl(url);
       // net-api M3-S2：sync 标记（xhr.spec——_async === false 即同步 XHR；send 经 host
       // 同步契约直返（runner），DONE 同步到达）。
@@ -252,6 +359,15 @@
           self._zwXhrUrl = parsed.href;
         } catch (_eXhrCredentialsUrl) {}
       }
+      // 刀k-xhrfree-stop：open() 步骤「terminate this's fetch controller」——在飞
+      // fetch **静默**终止（spec 明注「A fetch can be ongoing at this point」且该
+      // 终止不跑 request error steps：后继 settle 被 send() invoked=false + 代际
+      // 守卫双双丢弃——无 abort/loadend）。finite 模型投影 = 代际递增：挂起发题
+      // setTimeout 与迟到 wire 响应的 reqGen 守卫全部失效丢弃。stop-after 场景
+      // window.stop() 挂起的终止任务亦被此代际取消（open-after-stop「open()
+      // 取消挂起终止——onabort/onloadend unreached」面）。
+      //   https://xhr.spec.whatwg.org/#the-open()-method
+      self._zwReqGen++;
       self._zwXhrAborted = false;
       self._zwXhrSent = false;
       // 刀xhre-sprn2：open() 清请求头记录（xhr.spec open 步骤 11——author request
@@ -665,6 +781,16 @@
       //（abort-during-headers-received [1,2,4] 恰集面——续跑会补发
       // LOADING/DONE/load/loadend 伪事件）。
       if (!syncMode && self._zwXhrAborted) return;
+      // 刀k-xhrfree-head：HEAD 响应体客户端必忽略（RFC 9110 §9.3.2——HEAD 响应
+      // 「A client MUST be able to ignore a message body」；fetch spec HTTP-fetch
+      // HEAD/CONNECT null-body 同投影——服务端 echo-method 回显方法名字面体不进
+      // responseText/response/responseXML）。async/sync 臂同经本填充路径（同步臂
+      // `_zwFillFromResponse(syncProbe, null, true)`），单点收口。状态/头不受体
+      // 忽略影响（status 200 + CL 头保留面）。
+      //   https://rfc-editor.org/rfc/rfc9110#section-9.3.2
+      if (self._zwXhrMethod === 'HEAD') {
+        bytesOverride = new Uint8Array(0);
+      }
       var bytes = bytesOverride != null ? bytesOverride
         : (response._bodyBytes != null ? response._bodyBytes
         : _zw_utf8_encode(response._bodyText == null ? '' : String(response._bodyText)));
@@ -995,6 +1121,12 @@
         throw new (globalThis.DOMException || Error)('The object is in an invalid state.', 'InvalidStateError');
       }
       self._zwXhrSent = true; // net-api M3-S1：setRequestHeader 状态校验消费
+      // 刀k-xhrfree-stop：在飞登记（window.stop() 终止扫描源；终局由 sweep 摘除）。
+      try {
+        if (globalThis.__zwXhrLive && globalThis.__zwXhrLive.indexOf(self) === -1) {
+          globalThis.__zwXhrLive.push(self);
+        }
+      } catch (_eXhrReg) {}
       // net-api M4-S16：请求代际标记（abort/复用后晚到响应不再回填——spec abort the fetch；
       // responseurl-after-abort「new response after abort() and reuse」面的竞态根因）。
       var reqGen = ++self._zwReqGen;
@@ -1748,6 +1880,62 @@
         self.readyState = 0; // UNSENT 直赋——spec 不派发 readystatechange
       }
     };
+    // 刀k-xhrfree-stop：window.stop() 文档加载中止的 XHR 面。HTML「stop loading」
+    // 随文档中止进行中子资源请求——在飞 XHR 走 request error steps（abort 臂）：
+    // status 0 + DONE readystatechange + abort/loadend (0,0,false)，经 **task 异步**
+    //（abort-after-stop「sync 检查 + 200ms 窗内 abortFired」面——stop() 同步返回，
+    // 事件后续任务兑现）。迟到 wire 响应由 _zwXhrAborted 守卫丢弃；后继 open()
+    // 代际递增取消挂起任务（open-after-stop 面）。fetch()/WebSocket 随 stop 中止
+    // 未实装（FIXME——fetch 通道 stop 语义另行刀面，本刀窄域 = XHR 在飞请求）。
+    //   https://html.spec.whatwg.org/multipage/nav-history-apis.html#stop-loading
+    //   https://xhr.spec.whatwg.org/#request-error-steps
+    // 在飞登记表（sweep 源）：send() 登记，终局（sent 撤销/READY DONE）由 sweep
+    // 摘除——表仅持在飞窗口强引用。
+    if (!globalThis.__zwXhrLive) globalThis.__zwXhrLive = [];
+    self._zwXhrStopHit = function () {
+      if (self._zwXhrAborted || !self._zwXhrSent) return;
+      if (self.readyState === 4) return;
+      self._zwXhrAborted = true; // 挂起发题 setTimeout 与迟到 wire 响应守卫
+      var stopGen = self._zwReqGen;
+      setTimeout(function () {
+        // open() 代际递增 = terminate fetch controller——挂起终止取消（无事件）。
+        if (stopGen !== self._zwReqGen) return;
+        if (!self._zwXhrSent || self.readyState === 4) return;
+        // request error steps（abort 臂——响应重置 + DONE + abort/loadend）。
+        self._zwXhrSent = false;
+        self.status = 0;
+        self.statusText = '';
+        self.responseText = '';
+        self.response = '';
+        self.responseXML = null;
+        self.responseURL = '';
+        self._zwXhrResponseHeaders = {};
+        changeReadyState(4);
+        if (self._zwUpload && self._zwHadBody && self._zwUploadListener) {
+          try {
+            self._zwUpload.dispatchEvent(
+              new ProgressEvent('abort', { lengthComputable: false, loaded: 0, total: 0 }));
+            self._zwUpload.dispatchEvent(
+              new ProgressEvent('loadend', { lengthComputable: false, loaded: 0, total: 0 }));
+          } catch (_eUsU) {}
+        }
+        fireP('abort', 0, 0, false);
+        fireP('loadend', 0, 0, false);
+      }, 0);
+    };
+    if (!globalThis.__zwXhrStopAll) {
+      globalThis.__zwXhrStopAll = function () {
+        var live = globalThis.__zwXhrLive;
+        for (var si = live.length - 1; si >= 0; si--) {
+          var x = live[si];
+          if (!x || x._zwXhrSent !== true || x.readyState === 4) {
+            live.splice(si, 1);
+            continue;
+          }
+          try { x._zwXhrStopHit(); } catch (_eXhrStopAll) {}
+        }
+      };
+    }
     // net-api M3-S1：setRequestHeader（xhr.spec §4.6.3）——须 OPENED 且未发送
     //（InvalidStateError）；name = header name token、value = header value（ByteString
     // 无 NUL/LF/CR、无首尾 HTTP tab/space；先 Normalize 剥首尾）→ SyntaxError；
