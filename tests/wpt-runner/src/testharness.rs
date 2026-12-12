@@ -4118,21 +4118,42 @@ fn run_corpus_subdirs_ext(
             // 矩阵（?Backspace/?Delete/…），页面 `location.search` 分派——query 缺席
             // → "Unhandled variant" 恒崩假账；case 名带 query 与上游 dashboard 对齐。
             let variants = case_variants(&source);
+            // k364（wptfyi-dom）：gap-batch1 通道 wptserve 页面级替换补齐——九套件共用
+            // 通道此前零替换（token 字面残留＝innerhtml-mxss `a.href` 期望串
+            // `{{host}}`/`{{ports[http][0]}}` 残留 30F 根因①，dom/ 通道刀83 :1695/:1708
+            // 两臂先例）。skip 与 variants 探测保原始 source（替换只动行内 token 不动
+            // 行数＝CSP sidecar 行号口径不受扰）；锚取 testharness_page_anchor——与
+            // run_testharness_html_inner 文档 origin 同函数同值，页锚端口化案
+            //（mxss http:8000）替换值与页 origin 同口；location[path] 取无 query 页
+            // 路径，variant case 名 query 不进替换（刀83 同注）。
+            let (page_scheme, page_authority) = testharness_page_anchor(&relative);
+            let substituted =
+                apply_wpt_substitutions_for_page(&source, page_scheme, page_authority, &format!("/{relative}"));
             if variants.is_empty() {
                 // k358 崩溃定位：逐页起跑 eprintln（stderr 直冲——stdout 全量
                 // 缓冲至腿尾，整腿 V8 崩溃 stdout 零行；stderr 末印页名＝崩溃
                 // 页。判定行 ^Pass/^Fail/^Timeout 不受污染）。
                 eprintln!("ZWRT-PAGE {relative}");
-                let results =
-                    run_testharness_html(wpt_root, &relative, &source, &harness_source, corpus_case_timeout());
+                let results = run_testharness_html(
+                    wpt_root,
+                    &relative,
+                    &substituted,
+                    &harness_source,
+                    corpus_case_timeout(),
+                );
                 cases.push((relative, results));
                 continue;
             }
             for variant in variants {
                 let case_name = format!("{relative}{variant}");
                 eprintln!("ZWRT-PAGE {case_name}");
-                let results =
-                    run_testharness_html(wpt_root, &case_name, &source, &harness_source, corpus_case_timeout());
+                let results = run_testharness_html(
+                    wpt_root,
+                    &case_name,
+                    &substituted,
+                    &harness_source,
+                    corpus_case_timeout(),
+                );
                 cases.push((case_name, results));
             }
         }
@@ -6997,6 +7018,19 @@ pub(crate) fn wpt_js_has_long_timeout(source: &str) -> bool {
 /// 语料 incumbent 链页 `{{location[scheme]}}/{{location[path]}}` 字面残留 →
 /// iframe src URL 解析失败 → load 永不派发 → 父页 onload 不触发 → pending:1
 /// 恒 Timeout）。谓词语义与原内联块逐字保留，仅抽函数。
+/// k364（wptfyi-dom）：domparsing mxss 案页 http:8000 端口化谓词——上游 wptserve
+/// 形态下 `domparsing/innerhtml-mxss.sub.html` 由
+/// `http://{{host}}:{{ports[http][0]}}` 交付（页内 `a.href` 期望串
+/// `http://{{host}}:{{ports[http][0]}}/domparsing/…` 的替换值即页 origin 全等形）；
+/// runner 默认锚 `https://wpt.test` 与之撕裂（got `https://wpt.test/domparsing/…`
+/// vs expected `http://wpt.test:8000/domparsing/…`，30F 根因②）。单案端口化＝复现
+/// 上游端口形态（net-api M2-S3b `wpt.test:8000`／mixed gen `wpt.test:8444` 同先例，
+/// 谓词经 [testharness_page_anchor] scheme/authority 双链生效）。页内零
+/// secure-context 断言面（isSecureContext 翻假无消费）、零 `{{location[...]}}` 消费。
+fn domparsing_case_uses_http_ported_page(case_name: &str) -> bool {
+    case_name == "domparsing/innerhtml-mxss.sub.html"
+}
+
 fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
     // net-api M5-S1：websockets 用例页面走 http origin——上游 `?default` 变体语义
     // 即 http 页面 + ws 连接（constants.sub.js 判 `location.protocol === 'https:'`
@@ -7018,6 +7052,7 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         || navigator_secure_context_case_uses_http_page(case_name)
         || self_origin_case_uses_http_page(case_name)
         || timing_case_uses_http_page(case_name)
+        || domparsing_case_uses_http_ported_page(case_name)
     {
         "http"
     } else {
@@ -7052,6 +7087,12 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         } else {
             "wpt.test:8444"
         }
+    } else if domparsing_case_uses_http_ported_page(case_name) {
+        // k364（wptfyi-dom）：mxss 页锚 http 页形态 :8000——上游 wptserve
+        // `http://{{host}}:{{ports[http][0]}}` 页 origin，页内 a.href 期望串替换值
+        // `http://wpt.test:8000/…` 全等（net-api M2-S3b 同口先例；谓词注释见
+        // domparsing_case_uses_http_ported_page）。
+        "wpt.test:8000"
     } else if net_api_case_uses_http_page(case_name)
         || origin_api_case_uses_http_page(case_name)
         || self_origin_case_uses_http_page(case_name)
