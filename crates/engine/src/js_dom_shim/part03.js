@@ -39846,6 +39846,45 @@ return e;
       _r130WireSiblings(headEl.childNodes);
       return c;
     };
+    // 刀k299（wptfyi-html，template-end-tag-without-start-one 5F + generating-of-implied-end-tags
+    // 4F + template-owner-document 1F）：headEl **innerHTML 访问器对**——docEl（刀113'）/
+    // body（R3017）同款缺口：旧无 setter，赋值沿原型链 miss 落死 plain own prop（detached
+    // 工厂文档 `doc.head.innerHTML = '<template id="tmpl"></template>'` 后 head.childNodes
+    // 仍 [TITLE]、doc.querySelector('#tmpl') null 探针实证）。setter：旧子经 s408 removeChild
+    // 逐个摘除（NotFound 校验 + parentNode 清理），markup 经 _zwMBuildBodyTree（body 语境
+    // host 解析——游离 `</template>` 忽略、template 建槽、title/meta 走 in-head 规则；语料
+    // 形与 in-body 孪生页全绿面一致）解析后逐子 headEl.appendChild（reparent +
+    // _r130WireSiblings 既有三件套）；`_r179HeadHtml` 同步重建（detHtml 包装层是 doc 级
+    // querySelector 读 head 的通道——不重建则 `doc.querySelector('#tmpl'/'title')` 恒读
+    // R130 旧 title 段）；查询缓存代际失效（body/docEl setter 同款三件）。getter 回读
+    // verbatim own html（docEl 刀113' 保旧契约同形——未赋值 undefined 零变化）。
+    // https://html.spec.whatwg.org/multipage/dom.html#dom-element-innerhtml
+    Object.defineProperty(headEl, 'innerHTML', {
+      get: function () { return headEl.__zwOwnHtml; },
+      set: function (v) {
+        var _k299s = v == null ? '' : String(v);
+        headEl.__zwOwnHtml = _k299s;
+        var _k299Old = headEl.childNodes.slice();
+        for (var _k299i = 0; _k299i < _k299Old.length; _k299i++) headEl.removeChild(_k299Old[_k299i]);
+        var _k299Root = _zwMBuildBodyTree(_k299s, '', false, doc.__zwUnsafeMaterialize === true);
+        // **快照后迭代**——headEl.appendChild 内 `c.parentNode.removeChild(c)` 会把子从
+        // builder root 的 live childNodes splice 掉（同一数组引用），按索引直迭代会在
+        // 移位后提前终止（T4 形 [template,title] 只装下 template 实证）。
+        var _k299New = (_k299Root && _k299Root.childNodes) ? _k299Root.childNodes.slice() : [];
+        for (var _k299j = 0; _k299j < _k299New.length; _k299j++) headEl.appendChild(_k299New[_k299j]);
+        var _k299Ser = '';
+        try {
+          for (var _k299k = 0; _k299k < headEl.childNodes.length; _k299k++) {
+            _k299Ser += _zwMSerialize(headEl.childNodes[_k299k]);
+          }
+          _r179HeadHtml = '<head>' + _k299Ser + '</head>';
+        } catch (_k299ser) {}
+        _zwQWrapGen++;
+        _zwQWrapCache.clear();
+        _zwNodeBridgeMap.clear();
+      },
+      configurable: true,
+    });
     // 刀216（wptfyi-dom）：headEl ChildNode 三件套（before/after/replaceWith）——
     // reactions/ChildNode 跨文档三连链接收者域（`newContainer.firstChild.before`
     // 的 firstChild 即 headEl）。旧无自备供给 → Element.prototype 路由（_defOp
