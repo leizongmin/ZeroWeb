@@ -1750,8 +1750,33 @@ fn calculate_children_base_lines(
 
             let baseline = measured_size_and_baselines.first_baselines.y;
             let height = measured_size_and_baselines.size.height;
-
             child.baseline = baseline.unwrap_or(height) + child.margin.top;
+            // ZW R6922G5（csswg-drafts#7660 chrome 判读 + css-align-3 §4.2 fallback）：
+            // 基线落自身 margin box 交叉起点外侧（基线相对 margin box 顶为负）的项
+            // 不具基线共享资格，回退 self-start（翻 FLEX_START：content-sized + 行
+            // 交叉起点位，置零 baseline 防 calculate_cross_size max 毒化）。负
+            // margin-block-start 盒把首行基线拉出盒外（flex-align-baseline-overflow-
+            // 001 target3 inner 实证：负基线项把同线项拖到 got 90/want 10；剔除后
+            // 余单参与者 offset 0 → 保持假想 start 位恢复）。基线恰在盒缘（= 0）
+            // 仍参与；无 corpus 驱动的合成负基线形态维持既有 unwrap_or(height) 臂。
+            if child.baseline < 0.0 {
+                child.align_self = AlignSelf::FLEX_START;
+                child.baseline = 0.0;
+            }
+            // ZW R6922G11（css-align-3 §9.5 基线导出 / css-overflow-3 scroll
+            // container）：滚动容器（overflow 任一轴非 visible/clip）不导出内容
+            // 基线——可滚动内容的首行位置不稳定，基线共享资格与负基线臂同源
+            // 剔除（回退 self-start：css-flexbox-1 §8.5 baseline 无基线回退
+            // start；置零 baseline 防 calculate_cross_size max 毒化）。
+            // flex-align-baseline-overflow-001/003 inner（overflow:hidden）实证：
+            // 合成基线 120 把同线项错推（001 target3 A got 90/want 10），剔除后
+            // 该项按 start 位、同线项按组余量回自然位。
+            if !matches!(child.overflow.x, Overflow::Visible | Overflow::Clip)
+                || !matches!(child.overflow.y, Overflow::Visible | Overflow::Clip)
+            {
+                child.align_self = AlignSelf::FLEX_START;
+                child.baseline = 0.0;
+            }
         }
     }
 }

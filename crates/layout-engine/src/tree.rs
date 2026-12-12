@@ -807,6 +807,7 @@ pub(crate) fn build_layout_tree_with_r109(
         None,
         false,
         root_cb_wm,
+        false,
         viewport_width,
         viewport_height,
     );
@@ -3706,6 +3707,7 @@ fn build_subtree(
     parent_grid_areas: Option<&GridAreaMap>,
     in_shadow: bool,
     parent_writing_mode: WritingModeValue,
+    parent_in_r6922_zone: bool,
     viewport_w: f32,
     viewport_h: f32,
 ) -> taffy::NodeId {
@@ -4676,7 +4678,15 @@ fn build_subtree(
     // 注意：此轴交换仅影响布局盒的几何位置。文本字符的垂直排列（逐字竖排）
     // 和字符旋转由 paint 层的 GlyphPrimitive.rotation 字段控制。
     let is_vertical = parent_writing_mode.is_vertical_block_flow();
-    if is_vertical {
+    // R6922（css-flexbox-1 §5.1 + css-writing-modes-3 §7.1）：正交 flex 根物理帧域——
+    // 根已按物理帧翻译方向（下方 R6922 臂），其 **整棵 item 子树** 保持物理 CSS 直接
+    // 进 taffy（honest column 帧）：域旗随 build 递归传播（读 build 父链，contents
+    // 包装等 build 父≠DOM 父的边界与 parent_writing_mode 既有口径一致），item 内层
+    // 孙代不再交换——否则孙代交换帧尺寸会污染 item 的 taffy 内容尺寸（wmvert-001
+    // b(width:auto) 内 fixedSizeChild 实证：孙 w30 交换成 taffy w10 → b intrinsic
+    // 30→10 → 行 stretch 分布全错）。与 engine.rs extract_layout 的 R6922 免
+    // un-transpose 域同构，两处须同步修改。
+    if is_vertical && !parent_in_r6922_zone {
         // R5467 缺陷 2¹²（css-sizing-3 §5.2.2 + css-writing-modes-3 §7.3 正交链）：
         // 交换帧 % 尺寸解析基址错位——taffy 把子 % 对父 taffy 槽可用空间解析，而
         // 竖排容器的 taffy 槽是交换帧 junk（探针 2026-12-04：img height:50% 竖排
@@ -4717,6 +4727,119 @@ fn build_subtree(
         // 多列全 chrome 精确），rl 向镜像反而把 kid x 全翻（mlpx 40→0）。病灶仅在
         // 塌穿通道（件 A：容器块轴 margin 不与子代折叠）。
     }
+    // R6922（css-flexbox-1 §5.1/§9 + css-writing-modes-3 §7.1）：正交 flex 根方向
+    // 翻译臂。vertical 写向 flex 容器（父 htb）的 row 主轴 = 行内轴 = 物理竖直 =
+    // taffy column——容器**不**进交换帧（物理足迹保留：body 内兄弟堆叠/页高不变，
+    // offset-y 断言依赖），仅按写向翻译 flex-direction 并把 gap w↔h 换槽，taffy 以
+    // htb 同款 flex 行算法在物理帧内计算（wrap/align-content/align-items/stretch
+    // 全走 taffy 原生——探针 D/H/H2 与 htb column 容器逐位同构实证）。item 由上方
+    // 免交换臂接力；输出侧见 engine.rs extract_layout（免 un-transpose + content-box
+    // rebasing + RL 行序镜像）。block 容器正交根不在此臂（12.7 vertical_block_flow
+    // 通道负责）；sideways 变体 parse 时已归一（R1785）。
+    let is_r6922_flex_root = !is_vertical
+        && matches!(parent_writing_mode, WritingModeValue::HorizontalTb)
+        && computed.writing_mode.is_vertical_block_flow()
+        && matches!(computed.display, DisplayValue::Flex | DisplayValue::InlineFlex);
+    if is_r6922_flex_root {
+        // 方向翻译：row 族主轴 = 行内轴（两写向均物理上→下）→ taffy column 族；
+        // column 族主轴 = 块轴——LR 块流左→右 = taffy row，RL 右→左 = taffy
+        // row-reverse（RL 的反向在 taffy 主轴吸收，物理镜像只在输出侧行序一处）。
+        // direction:rtl（css-writing-modes-3 §2 行内基向）翻行内轴：row 族主轴随
+        // 之翻边（css-flexbox-1 §5.1 vrl+rtl+row 主起点 = 物理底——R6915 pin
+        // in-flow vrl rtl row (40,10) 实证），映射在 column 族内翻 Row↔RowReverse。
+        // taffy Direction 在本根**中性化为 Ltr**：converter R3931 按 CSS direction
+        // 接线 taffy Direction，而 taffy 的 rtl 语义轴属 taffy 帧（Row 翻主、Column
+        // 翻交叉，flexbox.rs:2065/:2247）——翻译后 css row→taffy column 使 rtl 的
+        // taffy 交叉翻边落错轴（RL row+rtl 双翻：taffy 已右锚、镜像再翻回 0，
+        // 探针实证 taffy loc x=40→extract 0），LR row+rtl 则 taffy 交叉翻边把 css
+        // 块轴交叉（rtl 不触及）错翻。方向语义全部由本映射（主轴翻边）＋输出侧
+        // RL 镜像（交叉翻边）表达，taffy 侧必须中性。column 族 rtl 翻**交叉**（行内）
+        // 轴的对齐侧无语料/pin 驱动，FIXME(R6922) 暂缺。
+        let rtl = matches!(computed.direction, zero_style_system::DirectionValue::Rtl);
+        taffy_style.flex_direction = match computed.writing_mode {
+            WritingModeValue::VerticalRl => match taffy_style.flex_direction {
+                taffy::style::FlexDirection::Row if rtl => taffy::style::FlexDirection::ColumnReverse,
+                taffy::style::FlexDirection::RowReverse if rtl => taffy::style::FlexDirection::Column,
+                taffy::style::FlexDirection::Row => taffy::style::FlexDirection::Column,
+                taffy::style::FlexDirection::RowReverse => taffy::style::FlexDirection::ColumnReverse,
+                taffy::style::FlexDirection::Column => taffy::style::FlexDirection::RowReverse,
+                taffy::style::FlexDirection::ColumnReverse => taffy::style::FlexDirection::Row,
+            },
+            _ => match taffy_style.flex_direction {
+                taffy::style::FlexDirection::Row if rtl => taffy::style::FlexDirection::ColumnReverse,
+                taffy::style::FlexDirection::RowReverse if rtl => taffy::style::FlexDirection::Column,
+                taffy::style::FlexDirection::Row => taffy::style::FlexDirection::Column,
+                taffy::style::FlexDirection::RowReverse => taffy::style::FlexDirection::ColumnReverse,
+                taffy::style::FlexDirection::Column => taffy::style::FlexDirection::Row,
+                taffy::style::FlexDirection::ColumnReverse => taffy::style::FlexDirection::RowReverse,
+            },
+        };
+        taffy_style.direction = taffy::style::Direction::Ltr;
+        // R6922（css-align-3 §5.3）：justify-content 物理 left/right 随方向翻译
+        // 重映射为 flex 相对——taffy 对 Left/Right 无物理分化（alignment.rs
+        // compute_alignment_offset 与 Start 同 offset 0；探针 RL/LR left/right
+        // 四变体全落 x=0），而翻译帧 Row/RowReverse 的 FlexStart/FlexEnd 物理
+        // 正确（探针 RL flex-start x=50/flex-end x=0 实证，wmvert-002 RL+right
+        // want 50 got 0 同源）。taffy Row（CSS column LR，块流左→右）left=主
+        // 起点/right=主终点；RowReverse（CSS column RL，块流右→左）right=主
+        // 起点/left=主终点。CSS row 族（翻译后 taffy Column 族）主轴物理竖直，
+        // left/right 按 css-align 竖轴 ≡ start 维持 taffy 原值 FIXME(R6922)
+        //（无语料驱动）；flex-start/end/center/space-* 流相对，不动。
+        if matches!(
+            taffy_style.flex_direction,
+            taffy::style::FlexDirection::Row | taffy::style::FlexDirection::RowReverse
+        ) {
+            taffy_style.justify_content = taffy_style.justify_content.map(|jc| match jc.keyword {
+                kw @ (taffy::style::AlignContentKeyword::Left | taffy::style::AlignContentKeyword::Right) => {
+                    let to_start = matches!(
+                        (kw, taffy_style.flex_direction),
+                        (
+                            taffy::style::AlignContentKeyword::Left,
+                            taffy::style::FlexDirection::Row
+                        ) | (
+                            taffy::style::AlignContentKeyword::Right,
+                            taffy::style::FlexDirection::RowReverse
+                        )
+                    );
+                    taffy::style::JustifyContent {
+                        keyword: if to_start {
+                            taffy::style::AlignContentKeyword::FlexStart
+                        } else {
+                            taffy::style::AlignContentKeyword::FlexEnd
+                        },
+                        safety: jc.safety,
+                    }
+                }
+                _ => jc,
+            });
+        }
+        // R6922G5（css-flexbox-1 §9.4 + css-align-3 §9.2）：zone row 族根 baseline
+        // 容器的参与项 content-sized——基线参与项免 cross stretch（§9.4 假想/内容
+        // 尺寸口径），R5154 容器级 LastBaseline→STRETCH 代理值在 zone 内会把 last
+        // 组整体拉伸满行（flex-align-baseline-003 div2/3/5/6 拉伸 200 宽实证），
+        // 归一映射 taffy BASELINE（taffy 对 Column 的 baseline = start 回退且免
+        // stretch），组内基线共享定位由 extract 侧 R6922G5 组臂按 GEN5 模型（chrome
+        // 四探针勘形）重排。域外维持 R5154 代理值不动
+        //（r5154_flex_last_baseline_stays_auto_semantics pin 守护）。
+        if matches!(
+            computed.align_items,
+            zero_css_parser::values::AlignmentValue::Baseline | zero_css_parser::values::AlignmentValue::LastBaseline
+        ) {
+            taffy_style.align_items = Some(taffy::style::AlignItems::BASELINE);
+        }
+        // 正交根标记（css-writing-modes-3 §5.2）：taffy 块布局不把父 stretch 宽当
+        // known 传下——正交子盒块轴 extent = fit-content，column 族翻译后主轴
+        // （物理横）indefinite 使 percent flex-basis 走 content 臂（taffy 主尺寸
+        // auto → basis percent 不解析，容器/item 同步内容内收；definite 784 →
+        // 0%×784=0 塌 0，flex-one-sets-flex-basis-to-zero-px want 14 got 0 实证）。
+        // 显式 width 仍走 style size known，不受此旗影响。
+        taffy_style.orthogonal_flex_root = true;
+        // gap 换槽（css-flexbox-1 §8：row 容器主轴 gap = column-gap、column 容器
+        // 主轴 gap = row-gap；翻译恒翻 row↔column 族，故两写向统一 w↔h）。
+        std::mem::swap(&mut taffy_style.gap.width, &mut taffy_style.gap.height);
+    }
+    // R6922 物理帧域传播：根开启域，域内子树保持物理帧（上方免交换臂消费）。
+    let r6922_zone_for_children = parent_in_r6922_zone || is_r6922_flex_root;
 
     // 记录此元素的 writing mode，用于子元素轴交换判断
     let own_writing_mode = computed.writing_mode.clone();
@@ -4751,6 +4874,7 @@ fn build_subtree(
             grid_areas.as_ref(),
             &mut child_taffy_ids,
             &own_writing_mode,
+            r6922_zone_for_children,
             viewport_w,
             viewport_h,
         );
@@ -4765,6 +4889,7 @@ fn build_subtree(
             grid_areas.as_ref(),
             &mut child_taffy_ids,
             &own_writing_mode,
+            r6922_zone_for_children,
             viewport_w,
             viewport_h,
         );
@@ -4930,6 +5055,7 @@ fn build_subtree(
                         grid_areas.as_ref(),
                         false,
                         child_frame_wm,
+                        r6922_zone_for_children,
                         viewport_w,
                         viewport_h,
                     );
@@ -5040,6 +5166,7 @@ fn build_subtree(
                                         grid_areas.as_ref(),
                                         false,
                                         own_writing_mode.clone(),
+                                        r6922_zone_for_children,
                                         viewport_w,
                                         viewport_h,
                                     )
@@ -5074,6 +5201,7 @@ fn build_subtree(
                                             grid_areas.as_ref(),
                                             false,
                                             own_writing_mode.clone(),
+                                            r6922_zone_for_children,
                                             viewport_w,
                                             viewport_h,
                                         );
@@ -5158,6 +5286,7 @@ fn build_subtree(
                                 grid_areas.as_ref(),
                                 false,
                                 own_writing_mode.clone(),
+                                r6922_zone_for_children,
                                 viewport_w,
                                 viewport_h,
                             );
@@ -5670,6 +5799,7 @@ fn build_subtree(
                                     grid_areas.as_ref(),
                                     false,
                                     own_writing_mode.clone(),
+                                    r6922_zone_for_children,
                                     viewport_w,
                                     viewport_h,
                                 );
@@ -5684,6 +5814,7 @@ fn build_subtree(
                             grid_areas.as_ref(),
                             false,
                             own_writing_mode.clone(),
+                            r6922_zone_for_children,
                             viewport_w,
                             viewport_h,
                         );
@@ -5902,6 +6033,7 @@ fn collect_shadow_children(
     parent_grid_areas: Option<&GridAreaMap>,
     output: &mut Vec<taffy::NodeId>,
     writing_mode: &WritingModeValue,
+    in_r6922_zone: bool,
     viewport_w: f32,
     viewport_h: f32,
 ) {
@@ -5940,6 +6072,7 @@ fn collect_shadow_children(
                                 parent_grid_areas,
                                 false,
                                 writing_mode.clone(),
+                                in_r6922_zone,
                                 viewport_w,
                                 viewport_h,
                             );
@@ -5966,6 +6099,7 @@ fn collect_shadow_children(
                                 parent_grid_areas,
                                 true,
                                 writing_mode.clone(),
+                                in_r6922_zone,
                                 viewport_w,
                                 viewport_h,
                             );
@@ -5989,6 +6123,7 @@ fn collect_shadow_children(
                 parent_grid_areas,
                 true,
                 writing_mode.clone(),
+                in_r6922_zone,
                 viewport_w,
                 viewport_h,
             );
@@ -6010,6 +6145,7 @@ fn collect_shadow_slot_children(
     parent_grid_areas: Option<&GridAreaMap>,
     output: &mut Vec<taffy::NodeId>,
     writing_mode: &WritingModeValue,
+    in_r6922_zone: bool,
     viewport_w: f32,
     viewport_h: f32,
 ) {
@@ -6047,6 +6183,7 @@ fn collect_shadow_slot_children(
                                 parent_grid_areas,
                                 false,
                                 writing_mode.clone(),
+                                in_r6922_zone,
                                 viewport_w,
                                 viewport_h,
                             );
@@ -6072,6 +6209,7 @@ fn collect_shadow_slot_children(
                                 parent_grid_areas,
                                 true,
                                 writing_mode.clone(),
+                                in_r6922_zone,
                                 viewport_w,
                                 viewport_h,
                             );
@@ -6095,6 +6233,7 @@ fn collect_shadow_slot_children(
                 parent_grid_areas,
                 true,
                 writing_mode.clone(),
+                in_r6922_zone,
                 viewport_w,
                 viewport_h,
             );

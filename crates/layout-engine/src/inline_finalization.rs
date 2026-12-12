@@ -292,7 +292,7 @@ pub fn resolve_tab_size_length_px(value: &LengthValue, font_size: &LengthValue) 
     px.is_finite().then_some(px.max(0.0) as f32)
 }
 
-fn resolve_definite_real_length(value: &LengthValue, style: &ComputedStyle) -> Option<f32> {
+pub(crate) fn resolve_definite_real_length(value: &LengthValue, style: &ComputedStyle) -> Option<f32> {
     match value {
         LengthValue::Auto
         | LengthValue::Percentage(_)
@@ -2883,7 +2883,7 @@ pub(crate) fn try_measure_fragment_segment(
     known_dimensions: Size<Option<f32>>,
     available_space: Size<AvailableSpace>,
     inline_fonts: InlineFontContext<'_>,
-) -> Option<Size<f32>> {
+) -> Option<(Size<f32>, Option<f32>)> {
     if std::env::var("ZW_FRAGMENT_MEASURE").as_deref() == Ok("0") {
         return None;
     }
@@ -2923,10 +2923,40 @@ pub(crate) fn try_measure_fragment_segment(
     } else {
         width
     };
-    Some(Size {
-        width: out_width,
-        height: inline_ctx.total_height(),
-    })
+    // R6922G10c（css-flexbox-1 §8.3 + CSS2 §10.8.1）：段首行基线随段测量产出，
+    // 与主路径 measure_text_content_with_baseline 同口径（IFC 首行 line.y +
+    // baseline_y，内容系；段叶盒 = 宿主内容盒内的行段盒，无自身 padding/border，
+    // taffy 子基线 border-box 相对约定下原值即 border 系）。过滤器语义同主路径
+    // R6922G10：原子盒 run（text 空、font_size 0、有尺寸）计入——原子盒段（空
+    // inline-block 行）基线 = 行 max 原子盒底缘语义位，容器 flex item 经
+    // block.rs 首流内子链传导（flex-align-baseline-overflow-001 div 链基线 =
+    // 首 span 底缘 20）；无字形段（br 段）维持 None 合成基线（ZW 空行盒度量
+    // 未按基线语义校准，主路径同约定）。竖排宿主段不导出 y 基线（段 IFC 恒
+    // 横排，行坐标物理语义错位，维持合成）。
+    let host_vertical = styles
+        .get(&host_id)
+        .is_some_and(|s| s.writing_mode.is_vertical_block_flow());
+    let first_baseline = if host_vertical {
+        None
+    } else {
+        inline_ctx
+            .lines
+            .first()
+            .filter(|line| {
+                line.runs.iter().any(|f| {
+                    f.text.chars().any(|c| !c.is_whitespace())
+                        || (f.font_size == 0.0 && (f.width > 0.0 || f.height > 0.0))
+                })
+            })
+            .map(|line| line.y + line.baseline_y)
+    };
+    Some((
+        Size {
+            width: out_width,
+            height: inline_ctx.total_height(),
+        },
+        first_baseline,
+    ))
 }
 
 /// T112 layout 探针：measure 调用归桶薄包装（计数 + 墙钟）。探针禁用时
@@ -3187,6 +3217,38 @@ fn measure_text_content_with_baseline_inner(
     // 片段 width=tab_advance 参与 extent）。ZW_MEASURE_PRESERVE=0 时同关（回退旧口径）。
     let preserve_ws_text = std::env::var("ZW_MEASURE_PRESERVE").as_deref() != Ok("0")
         && crate::inline_content::has_preserved_ws_text(doc, styles, dom_id);
+    // R6922（css-writing-modes-3 §7.1 + css-flexbox-1 §5.1）：正交 flex 根物理帧域
+    // 判定——任一祖先为正交 flex 根（自身 vertical 写向 flex 容器且父 htb，与
+    // tree.rs is_r6922_flex_root 同谓词；tree.rs 域旗随 build 递归传播，整棵 item
+    // 子树保持物理帧、域内嵌套竖排块不再交换，故测量侧上行到根而非止于首个竖排
+    // 祖先）。域内叶 IFC 按**自身取向**排版（htb 叶横排 / 竖排叶竖排）并返回
+    // honest 物理口径（无交换转置）——旧路径按父取向跑 IFC 且 viv 交换帧消费，
+    // 域内两者皆错层：vertical IFC 在 INFINITY 约束下列 x 右缘锚定 →
+    // measured_width = INFINITY → flex inf−inf = NaN / fit-content 钳定值塌 0
+    //（align-items-baseline-vert-rl-column-horz-items offsetTop NaN、
+    // flex-one-sets-flex-basis-to-zero-px want 14 got 0 实证；R5456 仅治 float/abs
+    // 收缩叶，块级 flex item 为本刀驱动案）。contents 包装等 build 父≠DOM 父边界
+    // FIXME（与 parent_writing_mode 口径同源，罕见）。空叶 baseline 合成消费见
+    // 下方早返臂。
+    let in_r6922_zone = {
+        let mut zone = false;
+        let mut cursor = doc.parent_node(dom_id);
+        while let Some(ancestor) = cursor {
+            if let Some(s) = styles.get(&ancestor)
+                && s.writing_mode.is_vertical_block_flow()
+                && matches!(s.display, DisplayValue::Flex | DisplayValue::InlineFlex)
+                && doc
+                    .parent_node(ancestor)
+                    .and_then(|pid| styles.get(&pid))
+                    .is_some_and(|ps| matches!(ps.writing_mode, WritingModeValue::HorizontalTb))
+            {
+                zone = true;
+                break;
+            }
+            cursor = doc.parent_node(ancestor);
+        }
+        zone
+    };
     if !has_inline_content(doc, styles, dom_id) && !preserve_ws_text && run_in_prepended.is_none() {
         // 无行内内容的叶节点（如空的 flex/grid 子元素）：
         // 尺寸来自 known_dimensions（taffy 已知的尺寸），
@@ -3256,12 +3318,26 @@ fn measure_text_content_with_baseline_inner(
             }
             style.and_then(|s| resolve_definite_real_length(&s.height, s))
         });
+        // R6922（css-align-3 §baseline-export / §9.5）：域内竖排空叶无基线时按
+        // border box 中央合成——chrome 实证：align-items-baseline-column-vert div3
+        //（空 40×40 继承 vertical-rl）want offset-y 20，基线方程 y+m+b 三项恒等
+        //（16+5+24 = 24+5+16 = 20+5+20 = 45）→ 合成基线 = h/2。taffy 对 None 合成
+        // height+margin.top（flexbox.rs），空盒底边毒化组锚（div1 want 16 got 29
+        // 同源）。仅 zone 竖排叶门控——域外空叶合成语义无 corpus 驱动不动。
+        let baseline = if in_r6922_zone
+            && style.is_some_and(|s| s.writing_mode.is_vertical_block_flow())
+            && explicit_h.is_some_and(|h| h.is_finite() && h > 0.0)
+        {
+            Some(explicit_h.unwrap() / 2.0)
+        } else {
+            None
+        };
         return (
             Size {
                 width: explicit_w.unwrap_or(0.0),
                 height: explicit_h.unwrap_or(0.0),
             },
-            None,
+            baseline,
         );
     }
 
@@ -3368,9 +3444,16 @@ fn measure_text_content_with_baseline_inner(
             OverflowWrapValue::BreakWord | OverflowWrapValue::Anywhere
         ) || matches!(s.word_break, zero_style_system::WordBreakValue::BreakWord)
     });
+    let ifc_vertical = if in_r6922_zone {
+        // 域内按自身取向：htb 叶横排（物理 w = 行内 extent、h = Σ 行高，经主路径
+        // 返回天然 honest）；竖排叶物理口径见下方 R6922 臂。
+        measure_style.is_some_and(|s| s.writing_mode.is_vertical_block_flow())
+    } else {
+        is_vertical
+    };
     let mut inline_ctx = InlineFormattingContext::new(width)
-        .with_vertical(is_vertical)
-        .with_vertical_rtl(is_vertical_rtl)
+        .with_vertical(ifc_vertical)
+        .with_vertical_rtl(ifc_vertical && is_vertical_rtl)
         .with_no_wrap(no_wrap)
         .with_preserve_whitespace(preserve)
         .with_break_at_newline(break_at_newline)
@@ -3480,6 +3563,74 @@ fn measure_text_content_with_baseline_inner(
     let own_vertical = styles
         .get(&dom_id)
         .is_some_and(|s| s.writing_mode.is_vertical_block_flow());
+    // R6922 域内竖排叶 honest 物理口径：taffy 帧无交换（tree.rs 域内免交换臂），
+    // 消费 w = 物理宽 / h = 物理高——主路径 vertical IFC 的 measured_width 是
+    // INFINITY 右缘锚定伪值，且 R4431/R5467 交换帧转置口径（w=最深列深 /
+    // h=Σ列宽）对 honest 帧错层。列流 IFC（R4437 同形）按自身取向重排：深度 =
+    // definite 行内尺寸（known height / CSS height Px），无则 INFINITY 单列
+    // max-content；返回物理宽 = Σ 列宽（total_height，vertical 下 line.height 即
+    // 列宽）、物理高 = 最深列深；基线 None（竖排 central 域挂账，R5338 同口径）。
+    // MinContent 测量不进门：主路径 MinContent 约束 = 0 深度 → 逐词断列 → Σ 列宽
+    // 反超 max-content（min>max 倒挂），维持既有路径现状（R4437 FIXME 同族）。
+    // FIXME: 域内竖排叶 final Definite 测量的深度取自主尺寸槽（应交叉轴）——
+    // base-size/intrinsic 测量（MaxContent → INFINITY 单列）语义正确，flex 基
+    // 尺寸即本刀驱动案，definite 高 + 长文本多列块轴 extent 有驱动案再接。
+    if in_r6922_zone && own_vertical && !matches!(available_space.width, AvailableSpace::MinContent) {
+        let css_height = styles.get(&dom_id).and_then(|s| match &s.height {
+            zero_css_parser::values::LengthValue::Px(v) if v.is_finite() && *v > 0.0 => Some(*v as f32),
+            _ => None,
+        });
+        let depth = known_dimensions.height.or(css_height).unwrap_or(f32::INFINITY);
+        let mut col_ctx = InlineFormattingContext::new(depth)
+            .with_vertical(true)
+            .with_vertical_rtl(
+                styles
+                    .get(&dom_id)
+                    .is_some_and(|s| matches!(s.writing_mode, WritingModeValue::VerticalRl)),
+            )
+            .with_no_wrap(no_wrap)
+            .with_preserve_whitespace(preserve)
+            .with_break_at_newline(break_at_newline)
+            .with_break_word(break_word);
+        // FIXME: 域内竖排叶含 inline-block 子（img/span 盒）时列断深度语义未接
+        // ib_sizes/img_intrinsic_sizes（R4437/R5467 竖排叶臂同缺），有驱动案再接。
+        // R5311 同源 text-indent（列深基准；INFINITY 深度下百分比缩进按循环
+        // 百分比 = 0 惯例取 0，与主路径 3385 形一致）。
+        if let Some(s) = measure_style {
+            let indent = resolve_text_indent(
+                &s.text_indent,
+                &s.font_size,
+                if depth.is_finite() { depth } else { 0.0 },
+            );
+            if indent != 0.0 {
+                col_ctx = col_ctx.with_text_indent(indent);
+            }
+        }
+        col_ctx = configure_inline_fonts(col_ctx, inline_fonts, false);
+        col_ctx.layout(doc, dom_id, styles);
+        let block_extent = if col_ctx.lines.is_empty() {
+            let (fs, lh) = crate::inline::resolve_font_metrics(styles.get(&dom_id));
+            lh.max(fs)
+        } else {
+            col_ctx.total_height()
+        };
+        let inline_extent = col_ctx
+            .all_fragments()
+            .iter()
+            .map(|f| f.y + f.height)
+            .fold(0.0_f32, f32::max);
+        return (
+            Size {
+                width: known_dimensions.width.unwrap_or(block_extent),
+                height: known_dimensions.height.unwrap_or(if inline_extent > 0.0 {
+                    inline_extent
+                } else {
+                    balanced_height
+                }),
+            },
+            None,
+        );
+    }
     if std::env::var("ZW_VIV_MEASURE").as_deref() == Ok("1") && is_vertical && own_vertical {
         let inline_extent = inline_ctx
             .all_fragments()
@@ -3623,6 +3774,11 @@ fn measure_text_content_with_baseline_inner(
     // kill-switch。
     if !own_vertical
         && is_vertical
+        // R6922 域内 float/abs 叶维持 honest 物理口径：主路径已按自身取向横排，
+        // 域内免交换臂（extract_layout R6922）按物理值消费 w/h——交换帧转置返回
+        // 错层。R5456 实证页（float-lft-orthog-htb-in-vrl-002/003）父为竖排块
+        // 容器非 flex，域判定 false 不受扰。
+        && !in_r6922_zone
         && styles.get(&dom_id).is_some_and(|s| {
             !matches!(s.float, zero_css_parser::values::FloatValue::None)
                 || matches!(
@@ -3691,15 +3847,35 @@ fn measure_text_content_with_baseline_inner(
     // flexbox_align-items-baseline 实证）。基线坐标 = 行顶 y + 行内基线偏移
     //（内容系；调用方叠加 border/padding 顶距换算 border 系）。行级垂直域
     //（vertical writing-mode 臂）早退返回 None，维持合成基线，central 域挂账。
-    // 无字形首行（仅 `<br>` 等空行）不导出：ZW 空行盒度量未按基线语义校准
-    //（chromium 取 br 行基线，ZW br 行高/基线近似值有偏），保守回退合成基线。
-    // FIXME: 行度量校准后放开（css-multicol/baseline-001 族依赖此项：multicol
-    // 列感知基线未实现，双重合成 coincidence 绿，真实基线导出反而暴露缺口）。
+    // R6922G10（css-flexbox-1 §8.3 + CSS2 §10.8.1）：纯原子行内盒首行同样导出——
+    // 空 inline-block 基线 = 自身底 margin 边缘（无行盒时），apply_vertical_alignment
+    // 行 ascent 已按原子盒 baseline 取 max，line.baseline_y 即该语义位（chrome
+    // flex-align-baseline-overflow-001 判例：div 首行 = 20px span 底缘 20，合成
+    // 底边 40 使组基线落第二行、同线项错推 +80）。原子盒在 IFC 行内为
+    // text 空且 font_size 0 的 run（IFC InlineItem::InlineBlock 臂约定）。
+    // 无字形首行（仅 `<br>`、零内容 run）仍不导出：ZW 空行盒度量未按基线语义
+    // 校准（chromium 取 br 行基线，ZW br 行高/基线近似值有偏），保守回退合成
+    // 基线。FIXME: 行度量校准后放开（css-multicol/baseline-001 族依赖此项：
+    // multicol 列感知基线未实现，双重合成 coincidence 绿，真实基线导出反而
+    // 暴露缺口）。
     let first_baseline = inline_ctx
         .lines
         .first()
-        .filter(|line| line.runs.iter().any(|f| f.text.chars().any(|c| !c.is_whitespace())))
-        .map(|line| line.y + line.baseline_y);
+        .filter(|line| {
+            line.runs.iter().any(|f| {
+                f.text.chars().any(|c| !c.is_whitespace()) || (f.font_size == 0.0 && (f.width > 0.0 || f.height > 0.0))
+            })
+        })
+        .map(|line| line.y + line.baseline_y)
+        // R6922G10b（CSS2 §10.8.1）：无行盒叶基线合成 = 内容盒底缘（content
+        // height；调用方叠加 border/padding 顶距 → border-box 底，同
+        // unwrap_or(height) 合成形）。与 flex 层 unwrap_or(height) 恒等，故 flex
+        // 直子行为不变；变化仅经 block.rs first_inflow_baseline 链传导——容器
+        // flex item 首子为空原子盒/空块叶时取其底缘为真实链基线（overflow-001
+        // div = 首 span 底缘 20，合成底边 40 使组基线落第二行错推 +80）。
+        // 可折叠纯空白行同此臂（chrome 折叠后无行盒 → 底 margin 边缘）。竖排
+        // 叶基线轴为横向，合成不走此处（早退臂维持 None）。
+        .or_else(|| (!ifc_vertical).then_some(height_out));
     (
         Size {
             width: width_out,

@@ -544,6 +544,8 @@ fn parse_alignment_keyword(value: &str) -> Option<AlignmentValue> {
         "start" => Some(AlignmentValue::Start),
         "end" => Some(AlignmentValue::End),
         "baseline" => Some(AlignmentValue::Baseline),
+        // css-align-3 §4.2：first baseline 显式形式 ≡ baseline（首基线共享）。
+        "first baseline" => Some(AlignmentValue::Baseline),
         "last baseline" => Some(AlignmentValue::LastBaseline),
         _ => None,
     }

@@ -258,6 +258,12 @@ struct BlockItem {
     /// known 784 ≠ used 110）。
     is_inline_flex_grid: bool,
 
+    /// ZW R6922（css-writing-modes-3 §5.2 + §7.1）：该 item 为正交 flex/grid 根
+    /// （htb 父块 + vertical 写向 flex 容器）。不把父块流 stretch 宽当 known 传下
+    /// ——正交子盒块轴 extent = fit-content，主轴（翻译后物理横）须 indefinite
+    /// （percent flex-basis → content；definite → 0% 解析塌 0）。
+    is_orthogonal_flex_grid: bool,
+
     #[cfg(feature = "float_layout")]
     /// The `float` style of the node
     float: Float,
@@ -656,7 +662,8 @@ fn compute_inner(
     let resolved_border = raw_border.resolve_or_zero(Some(container_outer_width), |val, basis| tree.calc(val, basis));
     let resolved_content_box_inset = resolved_padding + resolved_border + scrollbar_gutter;
     #[cfg_attr(not(feature = "content_size"), allow(unused_mut))]
-    let (mut inflow_content_size, mut intrinsic_outer_height, first_child_top_margin_set, last_child_bottom_margin_set) =
+    #[cfg_attr(not(feature = "content_size"), allow(unused_mut))]
+    let (mut inflow_content_size, mut intrinsic_outer_height, first_child_top_margin_set, last_child_bottom_margin_set, first_inflow_baseline) =
         perform_final_layout_on_in_flow_children(
             tree,
             run_mode,
@@ -798,7 +805,35 @@ fn compute_inner(
         size: final_outer_size,
         #[cfg(feature = "content_size")]
         content_size,
-        first_baselines: Point::NONE,
+        // ZW R6922G9（csswg-drafts#7660 chrome 判读）：滚动容器（overflow 非
+        // visible）基线 = 首流内子真实基线 clamp 到自身边框盒 [0, height]——
+        // chrome 全谱实证（flex-align-baseline-overflow-001/003 六目标）：盒内
+        // 原样（45/75）、负基线钳 0（margin-block-start:-200 把首行基线拉出盒上
+        // 缘）、越下缘钳盒高（+200 形态钳 110=盒高）。first_inflow_baseline 已
+        // 为容器 border-box 相对（:1519 记录点），clamp 后符合 taffy 约定
+        //（flexbox.rs baseline.unwrap_or(height) + margin.top = margin 外缘距）。
+        // ZW R6922G10（css-flexbox-1 §8.5 + CSS2 §10.8.1 链）：非滚动块容器
+        // 全量导出首流内子链基线（正值不再置 NONE）——chrome 模型：基线组内
+        // 容器 item 基线 = 首流内子基线递归（div > 空 inline-block span →
+        // span 底缘）。此前正值置 NONE 使 flex 层 unwrap_or(height) 以盒底
+        // 合成：多子堆叠形态（overflow-001 div = 两 span 40 高、链基线 20）
+        // 组基线落第二行、同线项错推 +80（key5 P2F 实证）。波及面 = 容器
+        // item 的基线组对齐从盒底合成改真实链基线，全量电池 recon vs HEAD
+        // 裁决（键级 F2P/P2F 双向）；负值照旧导出（flex 层 G9 clamp →
+        // FLEX_START 排除语义不变）。FIXME :1519 销案。
+        first_baselines: match first_inflow_baseline {
+            Some(y) => {
+                if is_scroll_container {
+                    Point {
+                        x: None,
+                        y: Some(y.clamp(0.0, final_outer_size.height)),
+                    }
+                } else {
+                    Point { x: None, y: Some(y) }
+                }
+            }
+            None => Point::NONE,
+        },
         top_margin: if own_margins_collapse_with_children.start {
             first_child_top_margin_set
         } else {
@@ -884,6 +919,7 @@ fn generate_item_list(
                 margins_end_isolated: child_style.margins_end_isolated(),
                 is_inline_level: child_style.item_is_inline_level(),
                 is_inline_flex_grid: child_style.item_is_inline_flex_grid(),
+                is_orthogonal_flex_grid: child_style.item_is_orthogonal_flex_grid(),
                 pct_base_height: child_pct_h,
                 #[cfg(feature = "float_layout")]
                 float,
@@ -991,7 +1027,7 @@ fn perform_final_layout_on_in_flow_children(
     direction: Direction,
     own_margins_collapse_with_children: Line<bool>,
     block_ctx: &mut BlockContext<'_>,
-) -> (Size<f32>, f32, CollapsibleMarginSet, CollapsibleMarginSet) {
+) -> (Size<f32>, f32, CollapsibleMarginSet, CollapsibleMarginSet, Option<f32>) {
     // Resolve container_inner_width for sizing child nodes using initial content_box_inset
     let container_inner_width = container_outer_width - resolved_content_box_inset.horizontal_axis_sum();
     let container_percentage_resolution_height =
@@ -1026,6 +1062,9 @@ fn perform_final_layout_on_in_flow_children(
     let mut first_child_top_margin_set = CollapsibleMarginSet::ZERO;
     let mut active_collapsible_margin_set = CollapsibleMarginSet::ZERO;
     let mut is_collapsing_with_first_margin_set = true;
+    // ZW R6922G5：首流内子的基线记账（见循环内记录点与 LayoutOutput 构造处门）。
+    let mut first_inflow_child_seen = false;
+    let mut first_inflow_baseline = Option::<f32>::None;
 
     #[cfg(feature = "float_layout")]
     let mut has_active_floats = block_ctx.has_active_floats(committed_y_offset);
@@ -1245,6 +1284,15 @@ fn perform_final_layout_on_in_flow_children(
             // 缩盒脱钩时 flex/grid 对齐 free_space 基失真（inline-flexbox-wrap-
             // vertically-width-calculation 实证 known 784 ≠ used 110）。
             if item.is_inline_flex_grid {
+                known_dimensions.width = None;
+            }
+            // ZW R6922（css-writing-modes-3 §5.2 + §7.1）：正交 flex/grid 根同免
+            // ——正交子盒块轴 extent = fit-content（shrink-to-fit 非 stretch），
+            // column 族翻译后主轴（物理横）indefinite 使 percent flex-basis 走
+            // content 臂（taffy 主尺寸 auto → basis percent 不解析 → 容器/item
+            // 同步内容内收；definite 784 → 0%×784=0 塌 0，
+            // flex-one-sets-flex-basis-to-zero-px want 14 got 0 实证）。
+            if item.is_orthogonal_flex_grid {
                 known_dimensions.width = None;
             }
 
@@ -1474,6 +1522,21 @@ fn perform_final_layout_on_in_flow_children(
                 }
             }
 
+            // ZW R6922G5（css-align-3 §4 基线导出 + css-flexbox-1 §8.3）：容器首基线
+            // 集取自首流内子的基线，按其在容器 border-box 内的最终落位换算
+            //（location.y 已含容器 content inset；子 first_baselines.y 为子
+            // border-box 相对）。仅字面首流内子参与——子自身无基线（嵌套块容器，
+            // 本刀不做递归导出）时容器维持无基线，不回退取后续子。float/absolute
+            // 分支在本路径之外，天然排除（css-align §4.2 非流内盒不导出基线）。
+            // FIXME: 嵌套块容器递归已由 R6922G10 逐级 LayoutOutput 传导实现
+            //（子容器自导链基线，本层 map 叠加落位即完整递归；LayoutOutput
+            // 构造处全量导出见 :8xx）；余 gap = 非 block 布局型首子（flex/grid
+            // 容器子）链基线未核。
+            if !first_inflow_child_seen {
+                first_inflow_child_seen = true;
+                first_inflow_baseline = item_layout.first_baselines.y.map(|b| location.y + b);
+            }
+
             // Defer `set_unrounded_layout` to the post-loop pass in `compute_inner` so that
             // `align-content` can shift `location.y` before the layout is committed to the tree.
             item.final_layout = Some(Layout {
@@ -1584,6 +1647,7 @@ fn perform_final_layout_on_in_flow_children(
         content_height,
         first_child_top_margin_set,
         last_child_bottom_margin_set,
+        first_inflow_baseline,
     )
 }
 

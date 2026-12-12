@@ -870,11 +870,19 @@ fn apply_vertical_block_flow_sizing_inner(
                     // R4447：不限子自身 wm——正交 flex 容器的 htb item 同样吃 cross stretch
                     //（hl/hr span 472→122；子样式已在父 vertical 交换帧内，taffy 逻辑宽 =
                     // 物理高对两类子一致）。
+                    // R6922：zone 成员（正交 flex 根 item 子树）免交换帧——taffy 逻辑宽 =
+                    // 物理宽而非交换帧的物理高，本臂 fill 会把 cross 拉伸值写进物理宽槽
+                    //（overflow-auto-006 div9/10 align-self:baseline want 32 got 62 实证：
+                    // fill=容器 content_height 50 → item taffy 宽 50 → 52 → 容器 62）。
+                    // zone 内 cross stretch 由 taffy 原生解析（无 align-self 时 item
+                    // h=50 stretch 实证），baseline 项 content-sized 本就免 stretch，
+                    // 整域跳过。
                     if !matches!(cs.display, DisplayValue::Block | DisplayValue::ListItem)
                         || !matches!(cs.height, LengthValue::Auto)
                         || c.is_absolute
                         || c.is_fixed
                         || !matches!(c.float, FloatValue::None)
+                        || c.in_r6922_zone
                     {
                         continue;
                     }
@@ -1083,6 +1091,33 @@ pub fn vertical_block_child_indices_ex(
         if !is_vertical_table_cell {
             return None;
         }
+    }
+    // R6922（css-flexbox-1 §2.1 独立格式化上下文 + §4.1 flex item 非块盒）：正交
+    // flex 容器排除——子是 flex item（taffy 主/交叉轴算法 + 本刀 tree.rs R6922 物理
+    // 帧方向翻译），块流 restack 会把 flex 行打包（align-content/stretch）覆盖成
+    // 顺序堆叠（align-content-wmvert-001 勘形 got 8/18 顺序左排实证；RL 域恰与
+    // flex-end+镜像巧合同形故此前未见）。abspos flex 容器维持既有臂（上方 R4439
+    // 子流放通道 + R6915-R6918 abspos flex 静态位域），不在本排除。
+    // R6922：物理帧域成员整体退出本 pass——域内 taffy 结果即物理终局（tree.rs 翻译臂
+    // + extract 免 un-transpose），块流 restack/Σ 宽重算的 viv 前提「taffy 交换帧 junk
+    // 须按内容重算」在域内不成立：restack 会把 flex 行打包覆盖成顺序堆叠，Σ 宽重算
+    // 把 item auto cross 的 taffy stretch 值打回内容宽（探针实证 110→30）。
+    if b.in_r6922_zone {
+        return None;
+    }
+    // R6922：正交（htb 父）flex 容器排除——子是 flex item（taffy 主/交叉轴算法 +
+    // tree.rs R6922 物理帧方向翻译），块流 restack 会把 flex 行打包（align-content/
+    // stretch）覆盖成顺序堆叠（align-content-wmvert-001 勘形 got 8/18 顺序左排实证；
+    // RL 域恰与 flex-end+镜像巧合同形故此前未见）。收窄到正交域：viv（竖父）flex
+    // 容器走既有交换帧通道（R6917 系已绿），行为维持 HEAD。abspos flex 容器维持
+    // 既有臂（上方 R4439 子流放通道 + R6915-R6918 abspos flex 静态位域），不在本排除。
+    if !b.is_absolute
+        && matches!(parent_wm, WritingModeValue::HorizontalTb)
+        && b.node_id
+            .and_then(|id| styles.get(&id))
+            .is_some_and(|s| matches!(s.display, DisplayValue::Flex | DisplayValue::InlineFlex))
+    {
+        return None;
     }
     // t-fup-s24-flip-red：block-level 子判据补 ListItem——UA 默认 li 已翻 ListItem
     // （converter 映射 taffy Block），漏列则 vertical 容器下 ≥2 个 UA li 全部缺席

@@ -262,6 +262,10 @@ pub fn parse_alignment(value: &str) -> Option<AlignmentValue> {
         "start" => Some(AlignmentValue::Start),
         "end" => Some(AlignmentValue::End),
         "baseline" => Some(AlignmentValue::Baseline),
+        // css-align-3 §4.2：first baseline 显式形式 ≡ baseline（首基线共享）。
+        // flex-align-baseline-003 div1/div4 align-self: first baseline 曾漏解析
+        // 落 Auto（继承容器 last），基线兼容性分组随 pref 翻组。
+        "first baseline" => Some(AlignmentValue::Baseline),
         "last baseline" => Some(AlignmentValue::LastBaseline),
         _ => None,
     }

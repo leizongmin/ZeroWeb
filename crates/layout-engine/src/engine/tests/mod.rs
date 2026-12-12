@@ -1142,3 +1142,6 @@ mod r6918_htb_abspos_align_pin;
 mod r6919_flex_abspos_mixed_children_pin;
 /// R6921 align-content flex-start/flex-end flex-relative 语义（wrap-reverse 翻边）钉测。
 mod r6921_wrap_reverse_align_content_pin;
+/// R6922 正交 flex 根方向翻译（LR/RL 主轴映射＋RL 行序镜像门＋单行 align-content
+/// 无效果＋块流 restack flex 容器排除）钉测。
+mod r6922_orthogonal_flex_translation_pin;

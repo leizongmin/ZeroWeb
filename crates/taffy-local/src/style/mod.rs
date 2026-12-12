@@ -465,6 +465,13 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// writing_mode 槽位，垂直域块方向（rl/lr）未编码，方向敏感的 abspos
     /// 静态位主轴反转分支（space-between 门）须退回中性分支。
     pub vertical_writing_mode: bool,
+    /// ZW R6922（css-writing-modes-3 §5.2 + §7.1）：正交 flex/grid 根（htb 父块 +
+    /// vertical 写向 flex 容器，taffy 物理帧翻译臂置位）。块布局不得把父 stretch
+    /// 宽当 known 传下——正交子盒块轴 extent = fit-content，column 族翻译后主轴
+    /// （物理横）须 indefinite（percent flex-basis → content；definite 784 → 0%×784
+    /// = 0，flex-one-sets-flex-basis-to-zero-px want 14 got 0 实证）。vrl+rtl 等域内
+    /// flex 容器（交换帧通道）与 htb flex 不置位。
+    pub orthogonal_flex_root: bool,
 
     // Overflow properties
     /// How children overflowing their container should affect layout
@@ -636,6 +643,7 @@ impl<S: CheapCloneStr> Style<S> {
         box_sizing: BoxSizing::BorderBox,
         direction: Direction::Ltr,
         vertical_writing_mode: false,
+        orthogonal_flex_root: false,
         overflow: Point {
             x: Overflow::Visible,
             y: Overflow::Visible,
@@ -939,6 +947,13 @@ impl<S: CheapCloneStr> BlockItemStyle for Style<S> {
         self.item_is_inline_level && matches!(self.display, crate::style::Display::Flex | crate::style::Display::Grid)
     }
 
+    /// ZW R6922：正交 flex/grid 根标记（engine 树构建 R6922 物理帧翻译臂置位，
+    /// 见 [`Style::orthogonal_flex_root`]）。
+    #[inline(always)]
+    fn item_is_orthogonal_flex_grid(&self) -> bool {
+        self.orthogonal_flex_root
+    }
+
     /// ZW R4465：vm 包含块百分比基标记（随 BlockItemStyle 下传 item 主循环）。
     #[inline(always)]
     fn pct_base_inline_is_height(&self) -> bool {
@@ -983,6 +998,11 @@ impl<T: BlockItemStyle> BlockItemStyle for &'_ T {
     #[inline(always)]
     fn item_is_inline_flex_grid(&self) -> bool {
         (*self).item_is_inline_flex_grid()
+    }
+
+    #[inline(always)]
+    fn item_is_orthogonal_flex_grid(&self) -> bool {
+        (*self).item_is_orthogonal_flex_grid()
     }
 
     #[inline(always)]
@@ -1354,6 +1374,7 @@ mod tests {
             clear: Default::default(),
             direction: Default::default(),
             vertical_writing_mode: false,
+            orthogonal_flex_root: false,
             overflow: Default::default(),
             scrollbar_width: 0.0,
             position: Default::default(),

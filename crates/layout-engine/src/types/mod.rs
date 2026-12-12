@@ -171,6 +171,13 @@ pub struct LayoutBox {
     /// 自身绘制/几何独立于流。struct-check 的 block_children 判定排除之（37-form
     /// fixture：p 的提升 input 盒曾被计为 block children 触发 concat 误报）。
     pub hoisted_atomic: bool,
+    /// R6922（css-flexbox-1 §5.1 + css-writing-modes-3 §7.1）：正交 flex 根物理帧域
+    /// 成员戳（extract 期推导）——根（htb 父 + vertical 写向 flex 容器）及其整棵 item
+    /// 子树保持物理帧进 taffy（tree.rs 翻译臂 + extract 免 un-transpose），taffy 结果
+    /// 即物理终局。块流 restack/sizing 后处理（vertical_block_flow）据此整体退出：
+    /// 其 viv 前提「taffy 交换帧 junk 须按内容重算」在域内不成立，重算会把 taffy
+    /// stretch 行宽打回内容宽（探针实证 item auto cross 110→30）。
+    pub in_r6922_zone: bool,
     /// 对应的 DOM 节点 ID。
     pub node_id: Option<NodeId>,
     /// 盒子的位置（相对于父元素的内容区域）。
@@ -882,6 +889,7 @@ impl Default for LayoutBox {
         Self {
             inline_reported_rect: None,
             hoisted_atomic: false,
+            in_r6922_zone: false,
             node_id: None,
             writing_mode_sideways_lr: false,
             x: 0.0,

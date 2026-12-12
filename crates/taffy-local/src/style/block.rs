@@ -72,6 +72,18 @@ pub trait BlockItemStyle: CoreStyle {
         false
     }
 
+    /// ZW R6922（css-writing-modes-3 §5.2 + §7.1）：该 item 为正交 flex/grid 根
+    /// （htb 父块 + vertical 写向 flex 容器，taffy 物理帧翻译臂）——正交子盒块轴
+    /// extent 按 fit-content（shrink-to-fit），块布局不把父 stretch 宽当 known 传下。
+    /// 否则 column 族翻译后主轴（物理横）definite → percent flex-basis 解析成
+    /// 0%（flex-one-sets-flex-basis-to-zero-px 实证 want 14 got 0；Chrome 语义：
+    /// 主尺寸 indefinite → basis content，容器 fit-content 与 item 主尺寸同步内收）。
+    /// 默认非正交根。
+    #[inline(always)]
+    fn item_is_orthogonal_flex_grid(&self) -> bool {
+        false
+    }
+
     /// ZW R4465：vm 包含块百分比基标记（同 BlockContainerStyle 同名方法）。
     #[inline(always)]
     fn pct_base_inline_is_height(&self) -> bool {

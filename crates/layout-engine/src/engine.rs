@@ -762,7 +762,7 @@ impl LayoutEngine {
                         cur = doc.parent_node(id);
                     }
                     if let Some(host_id) = host_id
-                        && let Some(size) = crate::inline_finalization::try_measure_fragment_segment(
+                        && let Some((size, baseline)) = crate::inline_finalization::try_measure_fragment_segment(
                             doc,
                             styles,
                             host_id,
@@ -772,9 +772,17 @@ impl LayoutEngine {
                             inline_fonts,
                         )
                     {
-                        // 片段级测量基线未映射（FIXME：try_measure_fragment_segment
-                        // 出首行基线后接入）→ None = taffy 合成基线（原行为）。
-                        return (size, None);
+                        // R6922G10c：段首行基线接入（原 FIXME「片段级测量基线未
+                        // 映射」销案，inline_finalization 段测量点同款过滤器）。
+                        // 段叶盒无自身 padding/border，基线原值即 taffy border 系
+                        // 约定，不叠加宿主 inset（宿主层级已计）。kill-switch 与
+                        // 叶通道同源（ZW_FLEX_LEAF_BASELINE，default-on）。
+                        let baseline = if std::env::var("ZW_FLEX_LEAF_BASELINE").as_deref() != Ok("0") {
+                            baseline
+                        } else {
+                            None
+                        };
+                        return (size, baseline);
                     }
                 }
                 let (size, baseline) = measure_text_content_with_baseline(
@@ -841,6 +849,7 @@ impl LayoutEngine {
             &root_cb_wm,
             doc,
             &r109,
+            false,
             false,
         );
         layout_probe::stage_end(layout_probe::StageId::ExtractFirst, __probe_e1);
@@ -1257,6 +1266,7 @@ impl LayoutEngine {
                 doc,
                 &r109,
                 false,
+                false,
             );
             layout_probe::stage_end(layout_probe::StageId::ExtractAuthority, __probe_ea);
             layout_probe::set_measure_pass(None);
@@ -1334,6 +1344,7 @@ impl LayoutEngine {
                 &root_cb_wm,
                 doc,
                 &r109,
+                false,
                 false,
             );
             layout_probe::stage_end(layout_probe::StageId::ExtractMerge, __probe_em);
@@ -2402,6 +2413,7 @@ impl LayoutEngine {
             doc,
             &cached.r109,
             false,
+            false,
         );
         // R4122：增量路径同 containment-CB 门控（与全量路径 step 4 一致）。
         let root_under_containment = std::env::var("ZW_CONTAIN_FIXED_CB").as_deref() != Ok("0")
@@ -2529,6 +2541,7 @@ impl LayoutEngine {
         doc: &Document,
         r109: &R109Wiring,
         parent_is_flex_grid: bool,
+        parent_is_r6922_flex_root: bool,
     ) -> LayoutBox {
         let layout = taffy.layout(taffy_id).cloned().unwrap_or_default();
         // t-p113：未取整层副本，供 IFC 约束宽/高使用（kill-switch 关闭时退化为取整层）。
@@ -2592,6 +2605,8 @@ impl LayoutEngine {
                     - layout.padding.bottom)
                     .max(0.0),
                 is_anonymous_text_item: true,
+                // R6922：zone 成员（域内文本项无独立 taffy 帧，随父域免交换）。
+                in_r6922_zone: parent_is_r6922_flex_root,
                 ..Default::default()
             };
         }
@@ -2902,10 +2917,15 @@ impl LayoutEngine {
         // 需要交换回正确的视觉坐标。
         // 与 tree.rs 中的 apply_vertical_writing_mode 轴交换配合使用：
         // 输入时将 CSS 垂直属性交换到 taffy 水平模型，输出时交换回视觉坐标。
+        // R6922：正交 flex 根的 item 豁免——根按物理帧翻译方向进 taffy（tree.rs
+        // R6922 臂），item 样式未交换、taffy 帧即物理帧，交换会把它转置成 junk。
+        // 谓词由递归侧（下方 is_r6922_flex_root）随帧传递，与 tree.rs 免交换臂
+        // 同构，两处须同步修改。
         if matches!(
             parent_writing_mode,
             WritingModeValue::VerticalRl | WritingModeValue::VerticalLr
-        ) {
+        ) && !parent_is_r6922_flex_root
+        {
             // 交换位置
             std::mem::swap(&mut x, &mut y);
             // 交换尺寸
@@ -3050,6 +3070,15 @@ impl LayoutEngine {
         // 特判，tree.rs root_effective_wm 字段注），taffy 把首子列 gap margin 错
         // 折进物理 y（探针 zz_probe4452 Q1 body y=16/chrome 8，Q4 html 显式
         // vertical 全转置帧则正确）。
+        // R6922：本节点是否为正交 flex 根（父 htb + 自身 vertical 写向 + flex 容器）
+        // ——为真时子代免 un-transpose（taffy 帧即物理帧，tree.rs 翻译臂的输出侧
+        // 接力），并改走物理帧 content-box rebasing + RL 行序镜像（下方臂）。
+        let is_r6922_flex_root = own_writing_mode.is_vertical_block_flow()
+            && matches!(parent_writing_mode, WritingModeValue::HorizontalTb)
+            && matches!(
+                computed.map(|s| &s.display),
+                Some(DisplayValue::Flex | DisplayValue::InlineFlex)
+            );
         let child_frame_wm = if taffy.parent(taffy_id).is_none() {
             parent_writing_mode.clone()
         } else {
@@ -3070,6 +3099,10 @@ impl LayoutEngine {
                     computed.map(|s| &s.display),
                     Some(DisplayValue::Flex | DisplayValue::InlineFlex | DisplayValue::Grid | DisplayValue::InlineGrid)
                 ),
+                // R6922 帧域随子树传播（对应 tree.rs `r6922_zone_for_children`）：
+                // 根的整棵 item 子树保持物理帧——孙代免 un-transpose，否则交换帧
+                // 尺寸污染 item 的 taffy 内容尺寸（b auto 宽 intrinsic 30→10）。
+                parent_is_r6922_flex_root || is_r6922_flex_root,
             ));
         }
 
@@ -3106,11 +3139,14 @@ impl LayoutEngine {
             //（taffy flex 项定位走主/交叉轴解析，frame 归一口径未证）不在本臂——
             // flexbox-overflow-padding-002（vertical flex +25px 帧误减 1.05% 翻红）与
             // block-flow-direction-vlr-008（float 容器 5.17% 翻红）归因后排除。
+            // R6922 放开：正交 flex 根已按物理帧翻译（tree.rs R6922 臂），taffy 帧即
+            // 物理帧，与 htb 容器同口径吃 border+padding rebasing（R4473 时代的 +25px
+            // 帧误减病根是交换帧 junk，翻译帧不再存在）。
             && computed.is_some_and(|s| matches!(s.float, FloatValue::None))
-            && !matches!(
+            && (!matches!(
                 computed.map(|s| &s.display),
                 Some(DisplayValue::Flex | DisplayValue::InlineFlex)
-            )
+            ) || is_r6922_flex_root)
         {
             // R4473：vertical 容器同一换算（轴交换版）——taffy location 同样 border-box
             // 相对，vertical 父的子盒经 extract 轴交换（x=taffy.y / y=taffy.x）后仍携带
@@ -3126,6 +3162,208 @@ impl LayoutEngine {
                 }
                 child.x -= border_left + padding_left;
                 child.y -= border_top + padding_top;
+            }
+            // R6922：RL 根行序镜像——taffy 物理帧的 flex 行沿 cross 轴左→右堆叠
+            //（LR 语义），vertical-rl 块流右→左：流内 item x 镜像到内容盒对称位
+            //（x' = content_w − x − w；taffy flexbox RTL 臂同形，flexbox.rs
+            // contribution_location）。容器尺寸物理未交换，content_w 直接可减；
+            // margin 槽位不镜像（R5468 同律：位置通道自洽优先；vertical-RL flex
+            // item margin 域 FIXME 无 corpus 驱动），abspos/fixed 由
+            // fix_vertical_mode_abs_pos 通道接管不在此翻。
+            // 门：仅翻译后 row 族（taffy Column/ColumnReverse——cross = taffy x）。
+            // 翻译后 column 族（CSS column/row-reverse 主轴镜像，taffy Row/RowReverse
+            // ——x = 主轴，taffy RTL 臂已吸收右→左/反向）镜像会把主轴位序打回左锚。
+            if is_r6922_flex_root
+                && own_writing_mode == WritingModeValue::VerticalRl
+                && matches!(
+                    taffy.style(taffy_id).map(|s| s.flex_direction),
+                    Ok(taffy::style::FlexDirection::Column | taffy::style::FlexDirection::ColumnReverse)
+                )
+            {
+                let content_w = (width - border_left - border_right - padding_left - padding_right).max(0.0);
+                for child in &mut children_boxes {
+                    if child.is_absolute || child.is_fixed || !matches!(child.float, FloatValue::None) {
+                        continue;
+                    }
+                    child.x = content_w - child.x - child.width;
+                }
+            }
+            // R6922G5（css-align-3 §9.2 + css-flexbox-1 §8.3/§9.4）：zone row 族根的
+            // 基线共享组定位——GEN5 模型（chrome 四探针勘形 2026-12-12，
+            // .acceptance/wptfyi-css/k341/gen5/）：① 参与项按兼容性分组，兼容类 ≡
+            // 基线同一物理侧（同 block flow + 同 preference / 反之，faces_right =
+            // (wm==rl) == (pref==last) 的取反）；② 组向基线面朝侧 flush：左向组
+            // B = content_left + max(ml + baseline_x)、右向组
+            // B = content_right − max(mr + w − baseline_x)——距离量到 margin edge，
+            // 最远项 margin box 贴容器边；③ 组内其余项按共享基线挂线：
+            // border_x = B − baseline_x。flex-align-baseline-003 期望
+            // 120/105/126/20/35/42（组A B=150 flush 右 / 组B B=50 flush 左）。
+            // §9.4 参与条件：item 行内轴平行容器主轴（row 根主轴竖直 → item 自身
+            // 竖排 WM）、有效 preference baseline 族（§5.2 self 覆盖容器）、交叉
+            // margin 非 auto。基线值（item border-box 左缘起）：空叶 = border box
+            // 中央合成（css-align-3 §9.1，与测量侧空叶 explicit_h/2 臂同语义）；
+            // 竖排文本叶 = 行盒半高（列宽 = line-height，vlr 列左→右堆叠首列在左 /
+            // vrl 右→左首列在右，first/last 各取对应列半高侧，加 border+padding 到
+            // border-box 口径）。深层容器项基线 FIXME（维持 taffy start 回退位）；
+            // wrap 多行分组 FIXME（基线 wrap 页现行为 Fail，无回退风险）。跑在 RL
+            // 镜像之后：参与项 x 全量重写，非参与项维持镜像位。
+            if is_r6922_flex_root
+                && matches!(
+                    taffy.style(taffy_id).map(|s| s.flex_direction),
+                    Ok(taffy::style::FlexDirection::Column | taffy::style::FlexDirection::ColumnReverse)
+                )
+            {
+                let content_w = (width - border_left - border_right - padding_left - padding_right).max(0.0);
+                // 单行门：wrap 容器基线组按 flex 行划分（css-flexbox-1 §8.3 行内
+                // 共享），extract 侧无 taffy 行界可依——多行容器整臂跳过（维持
+                // taffy 逐行 start 位），单行判定：NoWrap 恒单行；Wrap/WrapReverse
+                // 需全部流内 item 主轴装得下内容盒（flex-002 vrl wrap 目标 gen6
+                // 跨行重排丢 face 16 键实证）。溢出单行（nowrap 高 item 超容器）
+                // 不误判：nowrap 直接放行。
+                let g5_multi_line = matches!(
+                    taffy.style(taffy_id).map(|s| s.flex_wrap),
+                    Ok(taffy::style::FlexWrap::Wrap | taffy::style::FlexWrap::WrapReverse)
+                ) && !children_boxes
+                    .iter()
+                    .filter(|c| !c.is_absolute && !c.is_fixed && matches!(c.float, FloatValue::None))
+                    .all(|c| {
+                        c.y + c.height <= height - border_top - border_bottom - padding_top - padding_bottom + 0.5
+                    });
+                struct G5BaselinePart {
+                    idx: usize,
+                    faces_right: bool,
+                    baseline_x: f32,
+                    ml: f32,
+                    mr: f32,
+                    width: f32,
+                }
+                if !g5_multi_line {
+                    let mut g5_parts: Vec<G5BaselinePart> = Vec::new();
+                    for (idx, child) in children_boxes.iter().enumerate() {
+                        if child.is_absolute || child.is_fixed || !matches!(child.float, FloatValue::None) {
+                            continue;
+                        }
+                        let Some(nid) = child.node_id else { continue };
+                        let Some(cs) = styles.get(&nid) else { continue };
+                        if !cs.writing_mode.is_vertical_block_flow() {
+                            continue;
+                        }
+                        let g5_pref_last = match &cs.align_self {
+                            // §5.2 auto 继承容器：容器非 baseline 族（normal/stretch 等）
+                            // → 非参与——wm 继承使 align-content 页 item 全竖排，误参与
+                            // 会把整页 item 拉成基线组（gen6 电池 wmvert-001 34 键回退
+                            // 实证）；显式 normal ≠ baseline 族，一并排除。
+                            zero_css_parser::values::AlignmentValue::Auto => match computed.map(|s| &s.align_items) {
+                                Some(zero_css_parser::values::AlignmentValue::Baseline) => false,
+                                Some(zero_css_parser::values::AlignmentValue::LastBaseline) => true,
+                                _ => continue,
+                            },
+                            zero_css_parser::values::AlignmentValue::Baseline => false,
+                            zero_css_parser::values::AlignmentValue::LastBaseline => true,
+                            _ => continue,
+                        };
+                        let g5_ml = crate::inline_finalization::resolve_definite_real_length(&cs.margin_left, cs);
+                        let g5_mr = crate::inline_finalization::resolve_definite_real_length(&cs.margin_right, cs);
+                        let (Some(g5_ml), Some(g5_mr)) = (g5_ml, g5_mr) else {
+                            continue;
+                        };
+                        let g5_is_empty = doc.first_child(nid).is_none();
+                        let g5_baseline_x = if g5_is_empty {
+                            child.width / 2.0
+                        } else {
+                            if !crate::inline_content::has_inline_content(doc, styles, nid) {
+                                continue;
+                            }
+                            // 行盒半高 = CSS used line-height/2（列宽 = 行高）：显式
+                            // length/number 按 CSS 值解析，normal 回退字体自然行高
+                            //（resolve_font_metrics——CSS 行高非 font metrics，
+                            // flex-align-baseline-003 div2 lh30 探针 36 自然高实证）。
+                            let g5_half = match &cs.line_height {
+                                zero_style_system::property::types::LineHeightValue::Length(lv) => {
+                                    crate::inline_finalization::resolve_definite_real_length(lv, cs).unwrap_or_else(
+                                        || {
+                                            let (_, nat) = crate::inline::resolve_font_metrics(Some(cs));
+                                            nat
+                                        },
+                                    )
+                                }
+                                zero_style_system::property::types::LineHeightValue::Number(n) => {
+                                    let fs = crate::inline::resolve_font_metrics(Some(cs)).0;
+                                    (*n * fs as f64) as f32
+                                }
+                                zero_style_system::property::types::LineHeightValue::Normal => {
+                                    crate::inline::resolve_font_metrics(Some(cs)).1
+                                }
+                            };
+                            let g5_half = g5_half / 2.0;
+                            let g5_px = |v: &zero_css_parser::values::LengthValue| {
+                                crate::inline_finalization::resolve_definite_real_length(v, cs).unwrap_or(0.0)
+                            };
+                            let g5_pl = g5_px(&cs.padding_left);
+                            let g5_pr = g5_px(&cs.padding_right);
+                            let g5_bl = g5_px(&cs.border_left_width);
+                            let g5_br = g5_px(&cs.border_right_width);
+                            if matches!(cs.writing_mode, WritingModeValue::VerticalRl) {
+                                if g5_pref_last {
+                                    g5_bl + g5_pl + g5_half
+                                } else {
+                                    child.width - g5_br - g5_pr - g5_half
+                                }
+                            } else if g5_pref_last {
+                                child.width - g5_br - g5_pr - g5_half
+                            } else {
+                                g5_bl + g5_pl + g5_half
+                            }
+                        };
+                        // R6922G5G（css-flexbox-1 §8.3 冲齐侧，Chrome 实证校准）：组冲齐
+                        // 侧按「基线面朝物理侧」划分——faces_right = (wm==rl) !=
+                        // (pref==last)：vrl-first/vlr-last 右冲、vrl-last/vlr-first 左冲
+                        //（flex-align-baseline-002/003 vlr-last 右冲组 want 105/126 全绿
+                        // 实证）。gen8 曾改 lr-last 恒左冲（overflow-003 target4 意图），
+                        // 但 G5 臂在 overflow 页零参与（空 span 无 inline content 探针
+                        // 实证），该页由 block.rs R6922G9 clamp 基线承接——翻边只余
+                        // 002/003 lr-last 右冲组被打回（div2/3 打回左冲位），R6922G9
+                        // 回退本式。
+                        let g5_faces_right = matches!(cs.writing_mode, WritingModeValue::VerticalRl) != g5_pref_last;
+                        g5_parts.push(G5BaselinePart {
+                            idx,
+                            faces_right: g5_faces_right,
+                            baseline_x: g5_baseline_x,
+                            ml: g5_ml,
+                            mr: g5_mr,
+                            width: child.width,
+                        });
+                    }
+                    for g5_faces_right in [false, true] {
+                        let g5_group: Vec<_> = g5_parts.iter().filter(|p| p.faces_right == g5_faces_right).collect();
+                        if g5_group.is_empty() {
+                            continue;
+                        }
+                        // ZW R6922G11（css-align-3 §9.5 基线共享组）：右冲单参与
+                        // 者组无对齐约束——右冲 B = content_w − max(mr+w−bx) 会把
+                        // 唯一参与者推到容器右缘（flex-align-baseline-overflow-003
+                        // target4 A x=280 → offset 290/want 10 实证），跳过冲齐保
+                        // 自然流位。左冲单例 B = max(ml+bx) = 自身距离，落位恒自
+                        // 身 margin+基线 ≡ taffy 基线 offset 0 的 start 锚语义
+                        //（css-flexbox-1 §8.5），保留（flex-align-baseline-overflow-
+                        // 002 target6 A 恃此锚 290→10 翻绿实证）。
+                        if g5_group.len() == 1 && g5_faces_right {
+                            continue;
+                        }
+                        let g5_baseline = if g5_faces_right {
+                            content_w
+                                - g5_group
+                                    .iter()
+                                    .map(|p| p.mr + p.width - p.baseline_x)
+                                    .fold(f32::MIN, f32::max)
+                        } else {
+                            g5_group.iter().map(|p| p.ml + p.baseline_x).fold(f32::MIN, f32::max)
+                        };
+                        for p in &g5_group {
+                            children_boxes[p.idx].x = g5_baseline - p.baseline_x;
+                        }
+                    }
+                }
             }
         }
 
@@ -3474,6 +3712,9 @@ impl LayoutEngine {
             fixed_y_insets_all_auto,
             is_sticky,
             is_flex_grid_item: parent_is_flex_grid,
+            // R6922：物理帧域成员戳（根自身 is_r6922_flex_root 或父已在域内）——
+            // 块流 restack/sizing 后处理域退出消费（vertical_block_child_indices_ex）。
+            in_r6922_zone: parent_is_r6922_flex_root || is_r6922_flex_root,
             is_abspos_cb,
             float,
             clear,
