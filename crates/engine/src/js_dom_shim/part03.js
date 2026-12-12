@@ -35,10 +35,6 @@
       set: function (v) { _zwRxVal = v; },
       configurable: true,
     });
-    self.onreadystatechange = null;
-    self.onload = null;
-    self.onerror = null;
-    self.onloadend = null;
     self._et_listeners = {};
     self._zwXhrMethod = 'GET';
     self._zwReqGen = 0;
@@ -638,6 +634,11 @@
         });
       }
       if (!syncMode) changeReadyState(2);
+      // 刀wptfyi-dc2：abort 于 rs(2) handler → request error steps 已收尾
+      //（rs(4)+abort/loadend 由 abort 发）→ fill 恢复后不得续跑
+      //（abort-during-headers-received [1,2,4] 恰集面——续跑会补发
+      // LOADING/DONE/load/loadend 伪事件）。
+      if (!syncMode && self._zwXhrAborted) return;
       var bytes = bytesOverride != null ? bytesOverride
         : (response._bodyBytes != null ? response._bodyBytes
         : _zw_utf8_encode(response._bodyText == null ? '' : String(response._bodyText)));
@@ -681,6 +682,11 @@
       // assert_equals(client.response, 'bottom\n') 面根因）。
       self.response = text;
       var rt = self._zwXhrResponseType || '';
+      // 刀wptfyi-dc2：responseXML 延迟兑现槽——spec set a document response 属
+      // handle response end-of-body（rs(3) 后、rs(4) 前写入），LOADING 帧
+      // responseXML 须保持 null（abort-during-loading「rs(3) handler 内
+      // responseXML null（pre-abort）」面根因——旧形在 rs(3) 前已挂 Document）。
+      var _zwPendingRx = null;
       if (rt === 'json') {
         // xhr.spec §the response attribute（JSON response steps）：json 解析基于
         // **UTF-8 decode**（Encoding #utf-8-decode），不走 _zwXhrDecode 的 final
@@ -773,7 +779,7 @@
           }
           self.response = new _zwParsedDoc(docText);
           if (docCharset) self.response._zwEncoding = docCharset;
-          self.responseXML = self.response;
+          _zwPendingRx = self.response;
           // R5262（F 族 xhr-response 收口）：response.body 换 wrapper-world 实体
           // 节点——`_zwParseEl` 快照 body 无接口原型（`instanceof HTMLBodyElement`
           // 失败）、innerHTML 是 ctor own data property（赋值仅覆写字符串不触发
@@ -802,8 +808,8 @@
         } else if (_zwXhrIsXmlMime(docMime) && typeof _zwXmlResponseDoc === 'function') {
           // 刀xhre-rxml：strict 门（_zwXmlWf114 复用——非良构/空体 → null）＋
           // Document 读面嫁接（getElementById/URL 族/cookie 门/objectProps 面）。
-          self.responseXML = _zwXmlResponseDoc(text, self.responseURL, self._zwXhrResponseHeaders);
-          self.response = self.responseXML;
+          _zwPendingRx = _zwXmlResponseDoc(text, self.responseURL, self._zwXhrResponseHeaders);
+          self.response = _zwPendingRx;
         } else {
           // 非 HTML/XML MIME → response/responseXML 保持 null
           //（spec set a document response 的 return 分支）。
@@ -820,7 +826,7 @@
           // 刀xhre-rxml：MIME failure/缺席回落 text/xml（同 document 臂 spec 一致
           // 语义）＋ strict 门/嫁接。
           if (!xParsed || _zwXhrIsXmlMime(_zwSerializeMimeType(xParsed))) {
-            self.responseXML = typeof _zwXmlResponseDoc === 'function'
+            _zwPendingRx = typeof _zwXmlResponseDoc === 'function'
               ? _zwXmlResponseDoc(text, self.responseURL, self._zwXhrResponseHeaders)
               : _zwXmlParseDoc(text);
           }
@@ -833,17 +839,32 @@
       var clVal = parseInt(self._zwXhrResponseHeaders['content-length'], 10);
       if (isNaN(clVal) || clVal < 0) clVal = 0;
       if (!syncMode) {
-        changeReadyState(3);
         // net-api M4-S21：LOADING readystatechange 可多次发射（spec processBodyChunk——
-        // 每块一发；finite 模型两次——event-readystatechange-loaded「>1」面）。
-        changeReadyState(3);
+        // 每块一发）。刀wptfyi-dc2：finite 模型按端点块标记发射——trickle 端点
+        // `x-zero-body-chunks` N 块 → N 发（event-readystatechange-loaded「>1」
+        // 面）；未标记单块响应一发（abort-during-done async 期望 [1,2,3,4] 恰一发
+        // 面——旧恒双发伪 [1,2,3,3,4]）。
+        var rs3N = (response._bodyChunks | 0) || 1;
+        for (var rs3i = 0; rs3i < rs3N; rs3i++) changeReadyState(3);
+        // 刀wptfyi-dc2：abort 于 rs(3) handler → error steps 已收尾 → fill 恢复后
+        // 不得补发 progress/DONE/load/loadend（abort-during-loading [1,2,3,4]
+        // 恰集面）。
+        if (self._zwXhrAborted) return;
+        // 刀wptfyi-dc2：responseXML 于 LOADING 帧保持 null——rs(3) 后、rs(4) 前
+        // 兑现（rs(3) 内 abort → 守卫已 return，responseXML 保持清场 null）。
+        if (_zwPendingRx !== null) self.responseXML = _zwPendingRx;
         // net-api M4-S21：progress（spec handle response end-of-body 步骤 6——async 限定）。
         if (self._zwXhrAsync !== false) {
           fireP('progress', bytes.length, clVal, clVal !== 0);
         }
+      } else if (_zwPendingRx !== null) {
+        self.responseXML = _zwPendingRx;
       }
       self._zwXhrSent = false; // handle response end-of-body 步骤 8：send() invoked 撤销
       changeReadyState(4);
+      // 刀wptfyi-dc2：abort 于 rs(4) handler（DONE 态步骤 3 置 UNSENT，静默）→
+      // load/loadend 不发（spec abort 后无后续事件面）。
+      if (self._zwXhrAborted) return;
       fireP('load', bytes.length, clVal, clVal !== 0);
       fireP('loadend', bytes.length, clVal, clVal !== 0);
     };
@@ -851,15 +872,6 @@
       if (self.readyState !== 1) {
         throw new (globalThis.DOMException || Error)('The object is in an invalid state.', 'InvalidStateError');
       }
-      // net-api M4-S21：send() invoked 已置 → InvalidStateError（spec send 步骤 2——
-      // loadstart-and-state「send() during loadstart」重入面；重入会沿 loadstart 递归）。
-      if (self._zwXhrSent) {
-        throw new (globalThis.DOMException || Error)('The object is in an invalid state.', 'InvalidStateError');
-      }
-      self._zwXhrSent = true; // net-api M3-S1：setRequestHeader 状态校验消费
-      // net-api M4-S16：请求代际标记（abort/复用后晚到响应不再回填——spec abort the fetch；
-      // responseurl-after-abort「new response after abort() and reuse」面的竞态根因）。
-      var reqGen = ++self._zwReqGen;
       // net-api M3-S1：send(body) body 类型校验（xhr.spec §4.7.2——SharedArrayBuffer /
       // 其视图 → TypeError；send-data-sharedarraybuffer 面）。
       if (body != null && typeof SharedArrayBuffer === 'function') {
@@ -873,6 +885,34 @@
       if (self._zwXhrMethod === 'GET' || self._zwXhrMethod === 'HEAD') {
         body = null;
       }
+      // 刀wptfyi-dc2：非标准 body 类型 **先于 send() invoked 置位** String 化（WebIDL
+      // 实参转换先于方法步执行——send-data-unexpected-tostring 三腿：转换窗口内
+      // abort() 视作 opened-未sent no-op（readyState 1）、open() 二开胜、send() 重入
+      // inner wins；转换异常（toString 抛出/返回对象）从 send 同步上抛
+      // （send-data-es-object 面）。ArrayBuffer/视图为 XMLHttpRequestBodyInit 合法
+      // 体——交 fetch 层 byte-wire（send-data-arraybuffer 面）。Document 跳过——
+      // 同步臂 Document 专管（序列化 + 派生 CT，下方 :1060 区）、异步臂原位
+      // String 化（setTimeout 前，保持 _zwXhrDocDerivedCt instanceof 判定先于
+      // 串化——setrequestheader-content-type Document 派生 CT P2F 回归根因）。
+      // https://webidl.spec.whatwg.org/#es-union
+      if (body != null && !(typeof Blob === 'function' && body instanceof Blob) &&
+          !(typeof FormData === 'function' && body instanceof FormData) &&
+          !(typeof URLSearchParams === 'function' && body instanceof URLSearchParams) &&
+          !(typeof Document === 'function' && body instanceof Document) &&
+          !(typeof ArrayBuffer === 'function' && body instanceof ArrayBuffer) &&
+          !(typeof ArrayBuffer === 'function' && ArrayBuffer.isView && ArrayBuffer.isView(body))) {
+        body = String(body);
+      }
+      // net-api M4-S21：转换后重检 send() invoked（spec send 步骤 2——toString 内
+      // send() 重入 inner wins：内层已置 sent → 外层此处抛 InvalidStateError，
+      // 内层请求不受扰）。
+      if (self._zwXhrSent) {
+        throw new (globalThis.DOMException || Error)('The object is in an invalid state.', 'InvalidStateError');
+      }
+      self._zwXhrSent = true; // net-api M3-S1：setRequestHeader 状态校验消费
+      // net-api M4-S16：请求代际标记（abort/复用后晚到响应不再回填——spec abort the fetch；
+      // responseurl-after-abort「new response after abort() and reuse」面的竞态根因）。
+      var reqGen = ++self._zwReqGen;
       // net-api M4-S21：upload listener flag（spec send 步骤 5——send 时点快照；transmission
       // 与 upload 事件仅在 flag 下派发——event-upload-progress「registered too late」面：
       // late 注册的 onprogress/onloadstart 不回溯生效）。存实例供 abort/timeout/error
@@ -1135,8 +1175,14 @@
           syncHeaders = _zwAddHeader(syncHeaders, 'Content-Length', String(syncCl));
         }
         // net-api M4-S18：同步入口 Origin 注入（跨源时——镜像异步入口注入面；
-        // redirect-cors/allow 族的 Origin 回显门控依赖）。
-        if (_zwUrlOrigin(self._zwXhrUrl) !== _zwUrlOrigin(_zwCurrentHref()) &&
+        // redirect-cors/allow 族的 Origin 回显门控依赖）。刀wptfyi-dc2：扩同源
+        // **非 GET/HEAD** 方法——XHR 请求 mode 恒 cors（fetch spec HTTP fetch 步骤
+        // Origin 恒附；浏览器同源 POST 亦附）——basic-post-with-non-cors-
+        // safelisted-content-type 同源腿端点按 Origin 缺席回 500（status 500 ≠
+        // 期望 200）面。GET/HEAD 同源维持不附（线上最小扰动）。
+        // https://fetch.spec.whatwg.org/#http-fetch
+        if ((_zwUrlOrigin(self._zwXhrUrl) !== _zwUrlOrigin(_zwCurrentHref()) ||
+             (self._zwXhrMethod !== 'GET' && self._zwXhrMethod !== 'HEAD')) &&
             _zwUrlOrigin(_zwCurrentHref()) && !_zwHasHeader(syncHeaders, 'origin')) {
           syncHeaders = _zwAddHeader(syncHeaders, 'Origin', _zwUrlOrigin(_zwCurrentHref()));
         }
@@ -1170,52 +1216,21 @@
             '__zwxhr:pre', 'OPTIONS', self._zwXhrUrl, preHeaders, '',
             '', '', 'cors', 'follow', _zwWithCreds ? 'include' : 'same-origin');
           var preResp = _makeResponseFromWire(preWire);
-          var preOrigin = response_headers_get(preResp, 'access-control-allow-origin');
-          var preOk = preResp.status >= 200 && preResp.status < 300 &&
-            (preOrigin === preDocOrigin || preOrigin === '*');
-          if (!preOk) {
-            throw new (globalThis.DOMException || Error)('Failed to fetch', 'NetworkError');
-          }
-          // net-api M3：ACAH 覆盖同步镜像（异步 M2-S11 统一面）——逐项大小写
-          // 不敏感；authorization 恒须显式列出（`*` 永不覆盖——M4-S24 沿革），
-          // 其余名 `*` 仅无凭据通配。preflight **HTTP 级失败**（非 2xx / 缺
-          // ACAO）维持上方同步抛（basic-cors-not-enabled assert_throws 面），
-          // **ACAH 覆盖失败**走 error 事件路径非同步抛（语料 cors-setrequestheader-
-          // no-cred auth8 断 errorFired + status 0——上游 Edge 159 该腿红，语料
-          // 期望为标尺）。
+          // 刀wptfyi-dc2：判定单一事实源换 _zwPreflightJudgeOk（part01——旧手写
+          // 判据缺 ACAM 覆盖/'*' 凭据守卫/token 校验——preflight-denied 端点
+          // 200+ACAO 无 ACAM 误放行，sync-method-denied "did not throw" 面根因）。
+          // preflight 失败 = fetch CORS check false = 网络错误（fetch #cors-preflight-
+          // fetch）→ XHR request error steps **同步先抛再无事件**（spec 序：sync 在
+          // readystatechange/error/loadend 前 throw——无任何事件；语料标尺 sync-
+          // method-denied / basic-cors-not-enabled / preflight-sync-header-denied
+          // assert_throws_dom 面。上游 Chrome 161 no-cred auth8 腿亦因此红——
+          // wpt.fyi c=[1,2] 实证，spec 保真即上游 parity）。
           // https://fetch.spec.whatwg.org/#cors-preflight-fetch
-          if (preOk && preNames.length > 0) {
-            var preAllowedHdrs = response_headers_get(preResp, 'access-control-allow-headers');
-            var paParts = preAllowedHdrs == null ? [] :
-              String(preAllowedHdrs).toLowerCase().split(',').map(function (s) { return s.trim(); });
-            var paStar = paParts.indexOf('*') >= 0 && !_zwWithCreds;
-            for (var pai = 0; pai < preNames.length; pai++) {
-              var pnCov = preNames[pai];
-              if (paParts.indexOf(pnCov) >= 0) continue;
-              if (pnCov === 'authorization') { preOk = false; break; }
-              if (paStar) continue;
-              preOk = false;
-              break;
-            }
-            if (!preOk) {
-              // 镜像异步 fetchFn rejection 的 request error steps：响应面全清 +
-              // DONE + upload error/loadend（有体且有 listener 时）+ error/loadend。
-              self._zwXhrSent = false;
-              self.status = 0;
-              self.statusText = '';
-              self.responseText = '';
-              self.response = '';
-              changeReadyState(4);
-              if (self._zwHadBody && self._zwUploadListener && self._zwUpload) {
-                try {
-                  self._zwUpload.dispatchEvent(new ProgressEvent('error', { lengthComputable: false, loaded: 0, total: 0 }));
-                  self._zwUpload.dispatchEvent(new ProgressEvent('loadend', { lengthComputable: false, loaded: 0, total: 0 }));
-                } catch (_ePreUe) {}
-              }
-              fireP('error', 0, 0, false);
-              fireP('loadend', 0, 0, false);
-              return;
-            }
+          // https://xhr.spec.whatwg.org/#request-error-steps
+          var preJudge = _zwPreflightJudgeOk(preResp, preDocOrigin, !preDocOrigin,
+            _zwWithCreds ? 'include' : 'same-origin', self._zwXhrMethod, preNames);
+          if (!preJudge.ok) {
+            throw new (globalThis.DOMException || Error)('Failed to fetch', 'NetworkError');
           }
         }
         // 刀xhre-sprn2：同步臂缺省请求头补齐（镜像异步漏斗 M2-S3c——仅缺省补齐不
@@ -1294,15 +1309,12 @@
               syncHeaders = _zwAddHeader(syncHeaders, 'Authorization', _syncAuthVal);
               continue;
             }
-            // net-api M3：跨源 + 凭据在场的 401 挑战 → 同步抛 NetworkError
-            //（镜像 async 同门——挑战响应不得透传跨源 JS，亦无跨源重试路径）。
-            var _syncDocOrigin = _zwUrlOrigin(_zwCurrentHref());
-            var _syncReqOrigin = _zwUrlOrigin(syncUrl);
-            if (_syncDocOrigin && _syncReqOrigin !== _syncDocOrigin &&
-                (reqAuthUser != null || reqAuthPass != null ||
-                 _zwXhrAuthSessionHas(_syncReqOrigin))) {
-              throw new (globalThis.DOMException || Error)('Failed to fetch', 'NetworkError');
-            }
+            // 刀wptfyi-dc2：跨源 401 压制撤除——401 带合法 CORS 头（ACAO origin +
+            // ACAC true）应透传 JS（access-control-preflight-credential-sync 断
+            // status 401 面）；401 无 ACAO/`*` 含凭据仍由下方通用 CORS 门
+            // _zwFetchApplyFilteredResponse 同步抛 NetworkError
+            //（send-authentication-basic-cors-not-enabled assert_throws 面——该端
+            // 点 401 无 ACAO，压制本就冗余）。语料两族按端点 CORS 头有无自然分型。
           }
           var syncLoc = null;
           if (_zwFetchRedirectStatus(syncProbe.status) && syncProbe.headers &&
@@ -1475,14 +1487,10 @@
       // net-api M4-S21：被后继 send 取代（loadstart handler 内 re-open + re-send）→
       // 不再发题（迟发响应会被代际守卫丢弃，省一次空放）。
       if (reqGen !== self._zwReqGen) return;
-      // net-api M4-S20：非标准 body 类型 send 时即 String 化（转换异常——toString 抛出/
-      // 返回对象——从 send 同步上抛，send-data-es-object 面）。ArrayBuffer/视图为
-      // XMLHttpRequestBodyInit 合法体——交 fetch 层 byte-wire（send-data-arraybuffer 面）。
-      if (body != null && !(typeof Blob === 'function' && body instanceof Blob) &&
-          !(typeof FormData === 'function' && body instanceof FormData) &&
-          !(typeof URLSearchParams === 'function' && body instanceof URLSearchParams) &&
-          !(typeof ArrayBuffer === 'function' && body instanceof ArrayBuffer) &&
-          !(typeof ArrayBuffer === 'function' && ArrayBuffer.isView && ArrayBuffer.isView(body))) {
+      // 刀wptfyi-dc2：异步臂 Document 体原位 String 化（M4-S20 旧位语义逐字保真——
+      // fetch 层无 Document 体提取，此处串化为 async 线上形态；同步臂已由上方
+      // Document 专管臂消费）。
+      if (body != null && typeof Document === 'function' && body instanceof Document) {
         body = String(body);
       }
       // net-api M4-S21：发题后移一跳（finite 模型——transmission 事件挂 fetch 成功路，
@@ -1540,18 +1548,15 @@
                 .then(onFetchResponse, onFetchError);
               return;
             }
-            // net-api M3：跨源 + 凭据在场（显式或会话缓存）的 401 挑战 → 网络
-            // 错误（透明认证挑战响应不得透传跨源 JS，亦无跨源重试路径——
-            // basic-cors 断失败面：status 0 + responseText ''；语料为标尺，
-            // 上游 Edge 159 同绿）。
-            var _docOrigin401 = _zwUrlOrigin(_zwCurrentHref());
-            var _reqOrigin401 = _zwUrlOrigin(self._zwXhrUrl);
-            if (_docOrigin401 && _reqOrigin401 !== _docOrigin401 &&
-                (reqAuthUser != null || reqAuthPass != null ||
-                 _zwXhrAuthSessionHas(_reqOrigin401))) {
-              onFetchError();
-              return;
-            }
+            // 刀wptfyi-dc2：跨源 401 压制撤除——401 带合法 CORS 头（ACAO origin +
+            // ACAC true）应 fill 透传 JS（access-control-preflight-credential-async
+            // 断 onload status 401 面；arm 探针：userinfo 剥离存 reqAuthUser →
+            // 压制分支误触 onFetchError status 0）。send-authentication-basic-cors
+            // 的失败面不在此层：上游 auth1/ 目录无 corsenabled.py（wptserve 404、
+            // 无 CORS 头），preflight OPTIONS 打 404 → judge 拒 → onFetchError
+            // status 0（runner 端 auth1/corsenabled* 同改逐字 404，见
+            // testharness_py_routes/xhr.rs 刀wptfyi-dc2 臂）；401 无 ACAO/`*` 含
+            // 凭据仍由 fetch 层 cors check 拒绝。语料两族按端点有无自然分型。
           }
           // net-api M4-S21：transmission 完成（spec processRequestEndOfBody——仅
           // upload listener 且有体；CORS 失败/超时路径不派 progress——
@@ -1576,17 +1581,26 @@
       }, 0);
     };
     // net-api M4-S16：abort() spec 化（xhr.spec §the-abort()-method + §request error
-    // steps）——①OPENED+sent/HEADERS_RECEIVED/LOADING → request error steps（DONE +
-    // readystatechange 先于响应重置，随后 abort + loadend；响应置 network error：status
-    // 0 / 头清空 / responseURL ''）②DONE → 置 UNSENT + reset，**不派发任何事件**（spec
-    // 仅改状态；abort-progress-events「no events fire in UNSENT」面）。
+    // steps）——刀wptfyi-dc2 重排：①OPENED+sent/HEADERS_RECEIVED/LOADING → request
+    // error steps（响应重置**先于** DONE readystatechange——open-during-abort-
+    // processing 在 rs(4) 内 open()+send() 重入，send() invoked 须已撤销；upload
+    // abort/loadend 先于 XHR abort/loadend——open-during-abort-event 事件序面）
+    // ②事件后仅 state 仍 DONE 才置 UNSENT（rs(4) 内 open() 落 state 1 → 保留——
+    // open-during-abort [1,4,1]/open-during-abort-processing 终态 1 面）③DONE 态
+    // abort → 置 UNSENT + 响应重置，**不派发任何事件**（abort-progress-events
+    // 「no events fire in UNSENT」面）。
+    // https://xhr.spec.whatwg.org/#the-abort()-method
+    // https://xhr.spec.whatwg.org/#request-error-steps
     self.abort = function() {
+      // spec 步骤 1：abort the ongoing fetch controller（finite 模型无在飞
+      // controller——gen/aborted 守卫即其投影）。
       self._zwXhrAborted = true;
       var st = self.readyState;
       if ((st === 1 && self._zwXhrSent) || st === 2 || st === 3) {
-        changeReadyState(4); // request error steps 步骤 1：DONE + readystatechange
-        self._zwXhrSent = false;
-        self.status = 0;
+        // spec 步骤 2：request error steps——步骤 2/3 响应重置先行，步骤 5
+        // DONE readystatechange 后发。
+        self._zwXhrSent = false; // request error steps 步骤 2：send() invoked 撤销
+        self.status = 0;         // 步骤 3：response → network error（清场投影）
         self.statusText = '';
         self.responseText = '';
         self.response = '';
@@ -1596,9 +1610,11 @@
         self.responseXML = null;
         self.responseURL = '';
         self._zwXhrResponseHeaders = {};
-        // upload 目标 abort/loadend（spec request error steps 步骤 6——upload complete
-        // false 且 upload listener 时；abort-upload-event-abort 面：
-        // upload.onabort 收 ProgressEvent 且 e.target === xhr.upload）。
+        changeReadyState(4); // request error steps 步骤 5：DONE + readystatechange
+        // 步骤 6：upload complete false→true——upload listener 时 upload 目标
+        // abort + loadend (0,0,false) 先于 XHR abort/loadend
+        //（abort-upload-event-abort：upload.onabort 收 ProgressEvent 且
+        // e.target === xhr.upload；open-during-abort-event upload 先发面）。
         if (self._zwUpload && self._zwHadBody && self._zwUploadListener) {
           try {
             self._zwUpload.dispatchEvent(
@@ -1607,12 +1623,13 @@
               new ProgressEvent('loadend', { lengthComputable: false, loaded: 0, total: 0 }));
           } catch (_eUa) {}
         }
-        fireP('abort', 0, 0, false);
-        fireP('loadend', 0, 0, false);
-        // spec 步骤 3：request error steps 后 state 已 DONE → 置 UNSENT（静默——
-        // abort-progress-events「State should be UNSENT immediately after abort」面）。
-        self.readyState = 0;
-      } else if (st === 4) {
+        fireP('abort', 0, 0, false);   // 步骤 7
+        fireP('loadend', 0, 0, false); // 步骤 8
+      }
+      // spec 步骤 3：state DONE（含上臂事件后复检——rs(4) 内 open()/open()+send()
+      // 落 state 1 → 跳过）→ 置 UNSENT + 响应重置，静默（abort-progress-events
+      // 「State should be UNSENT immediately after abort」面）。
+      if (self.readyState === 4) {
         self.status = 0;
         self.statusText = '';
         self.responseText = '';
@@ -1804,6 +1821,49 @@
   globalThis.XMLHttpRequest.prototype.HEADERS_RECEIVED = 2;
   globalThis.XMLHttpRequest.prototype.LOADING = 3;
   globalThis.XMLHttpRequest.prototype.DONE = 4;
+  // 刀wptfyi-dc2：on* 事件处理器属性 IDL 化——DOM event handler 属性 setter 语义＝
+  // 先撤既有内部 listener 再按 **set 序**注册进 _et_listeners（getter 返当前
+  // handler，未设返 null）。旧形为实例自有数据属性，派发落 EventTarget.prototype
+  //.dispatchEvent 的 R114 尾臂（listeners 先、属性后）——xmlhttprequest-eventtarget
+  // 序错（b,c,a，期望 a,b,c）且 rs(4) 断言在 c4 先抛、a4 伪影缺席。接注册表后
+  // 属性 handler 与 addEventListener listener 同表同序；R114 尾臂同引用去重不双发。
+  // 8 名覆盖 spec 全集（readystatechange/loadstart/progress/abort/error/load/
+  // timeout/loadend）。已 removeEventListener 的 handler 属性值保留、由 R114 尾臂
+  // 兜底发射（次要保真缺口，语料未及）。
+  // https://dom.spec.whatwg.org/#concept-event-listener-invoke
+  // https://xhr.spec.whatwg.org/#xmlhttprequesteventtarget
+  (function () {
+    if (!globalThis.XMLHttpRequest || !globalThis.XMLHttpRequest.prototype) return;
+    var _zwProtoX = globalThis.XMLHttpRequest.prototype;
+    var _zwXhrEvNames = ['readystatechange', 'loadstart', 'progress', 'abort', 'error',
+      'load', 'timeout', 'loadend'];
+    for (var _zwEi = 0; _zwEi < _zwXhrEvNames.length; _zwEi++) {
+      (function (_zwEvType) {
+        var _zwSlot = '_zwH_' + _zwEvType;
+        Object.defineProperty(_zwProtoX, 'on' + _zwEvType, {
+          get: function () {
+            var v = this[_zwSlot];
+            return v === undefined ? null : v;
+          },
+          set: function (fn) {
+            var reg = this._et_listeners || (this._et_listeners = {});
+            var list = reg[_zwEvType];
+            var old = this[_zwSlot];
+            if (list && old != null) {
+              var oi = list.indexOf(old);
+              if (oi >= 0) list.splice(oi, 1);
+            }
+            this[_zwSlot] = fn;
+            if (typeof fn === 'function') {
+              (reg[_zwEvType] = list || []).push(fn);
+            }
+          },
+          enumerable: true,
+          configurable: true,
+        });
+      })(_zwXhrEvNames[_zwEi]);
+    }
+  })();
 
   function _ieEventType(type) {
     var s = String(type);

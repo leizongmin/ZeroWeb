@@ -8601,6 +8601,11 @@
     // net-api M5-S9：中段网络错误标记（bad-chunk-encoding fixture——首 N 字节合法、
     // 之后流 error，fetch spec mid-body network error 面）。消费后剥离，JS 不可见。
     var bodyErrorAfter = _takeHeaderValue(headers, 'x-zero-body-error-after');
+    // 刀wptfyi-dc2：finite 模型分块标记（xhr trickle.py——`x-zero-body-chunks` N 块
+    // 消费后剥离，JS 不可见；XHR fill 侧 LOADING readystatechange 每块一发——
+    // event-readystatechange-loaded「>1」面；未标记响应单发——abort-during-done
+    // async [1,2,3,4] 恰一发面）。
+    var bodyChunks = _takeHeaderValue(headers, 'x-zero-body-chunks');
     _takeHeaderValue(headers, 'x-zero-resource-type');
     // SW fetch body cancel 反传锚：受控页面经 Service Worker respondWith 的响应由
     // webview 附加内部事件 id 头（消费后即从 headers 移除，JS 不可见）。
@@ -8694,6 +8699,8 @@
     response._bodyError = bodyError;
     response._bodyErrorAfter = (bodyErrorAfter != null && isFinite(parseInt(bodyErrorAfter, 10)))
       ? Math.max(0, parseInt(bodyErrorAfter, 10)) : null;
+    response._bodyChunks = (bodyChunks != null && isFinite(parseInt(bodyChunks, 10)))
+      ? Math.max(0, parseInt(bodyChunks, 10)) : null;
     return response;
   }
   function _zwBytesFromBodyPart(part) {
@@ -9638,64 +9645,79 @@
   //      credentials, mode, redirect, cache } → Promise<{ resp, ok }>。缓存与失败处置由调用方
   // 执行（M2-S11：两臂均仅覆盖检查成功后写缓存——spec store 步位于 CORS check
   // 成功分支内，失败预检不落缓存）。
+  // net-api M2-S11：preflight 判定单一事实源（异步 _zwRunPreflight 与 XHR 同步
+  // 预检臂共用——刀wptfyi-dc2：同步臂旧手写判据缺 ACAM 覆盖/'*' 凭据守卫/token
+  // 校验，preflight-denied 端点 200+ACAO 无 ACAM 误放行——sync-method-denied
+  // "did not throw" 面根因）。返回 { ok, methods, allowed }；失败处置由调用方
+  // 执行（同步臂一律 throw NetworkError——request error steps sync 先抛再无
+  // 事件，见 part03）。
+  // https://fetch.spec.whatwg.org/#cors-preflight-fetch
+  function _zwPreflightJudgeOk(preResp, preDocOrigin, opaqueOrigin, credentials,
+      method, preNames) {
+    var preOrigin = response_headers_get(preResp, 'access-control-allow-origin');
+    var preMethods = response_headers_get(preResp, 'access-control-allow-methods');
+    var preAllowedHdrs = response_headers_get(preResp, 'access-control-allow-headers');
+    var ok = (preResp.status >= 200 && preResp.status < 300) &&
+      (preOrigin === preDocOrigin || opaqueOrigin && preOrigin === 'null' ||
+       (preOrigin === '*' && credentials !== 'include'));
+    // ACAM/ACAH 值先经提取校验——`#method`/`#field-name` 逗号表逐项 token 语法
+    //（含空格等非 tchar → failure → network error；cors-preflight-response-validation
+    // "Bad value" 面）。
+    // https://fetch.spec.whatwg.org/#extract-header-list-values
+    var _preListOk = function (raw) {
+      if (raw == null) return true;
+      var its = String(raw).split(',');
+      for (var ti = 0; ti < its.length; ti++) {
+        var tt = its[ti].trim();
+        if (tt && !/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(tt)) return false;
+      }
+      return true;
+    };
+    if (ok && (!_preListOk(preMethods) || !_preListOk(preAllowedHdrs))) ok = false;
+    // ACAM 覆盖 spec 化——非 safelisted method 须逐项匹配（method token **大小写
+    // 敏感**——PATCH/patch、DELETE/delete 面）；`*` 仅无凭据通配（含凭据 → 拒，
+    // star 面）；缺 ACAM → 拒。safelisted method 不检 ACAM。
+    // https://fetch.spec.whatwg.org/#cors-preflight-fetch
+    if (ok && !_zwFetchIsSafelistedMethod(method)) {
+      var pmOk = false;
+      if (preMethods === '*' && credentials !== 'include') {
+        pmOk = true;
+      } else if (preMethods != null) {
+        var pmParts = String(preMethods).split(',');
+        for (var pi = 0; pi < pmParts.length; pi++) {
+          if (pmParts[pi].trim() === String(method)) { pmOk = true; break; }
+        }
+      }
+      if (!pmOk) { ok = false; }
+    }
+    // ACAH 覆盖统一面——逐项大小写不敏感匹配；authorization 恒须显式列出
+    //（`*` 永不覆盖，M4-S24 沿革）；其余名 `*` 仅无凭据通配（含凭据时仅字面
+    // 同名——star `["*", "1"]` 面角标）。
+    if (ok && preNames.length > 0) {
+      var paParts = preAllowedHdrs == null ? [] :
+        String(preAllowedHdrs).toLowerCase().split(',').map(function (s) { return s.trim(); });
+      var paStar = paParts.indexOf('*') >= 0 && credentials !== 'include';
+      for (var ai = 0; ai < preNames.length; ai++) {
+        var pn = preNames[ai];
+        if (paParts.indexOf(pn) >= 0) continue;
+        if (pn === 'authorization') { ok = false; break; }
+        if (paStar) continue;
+        ok = false;
+        break;
+      }
+    }
+    return { ok: ok, methods: preMethods, allowed: preAllowedHdrs };
+  }
   function _zwRunPreflight(p) {
     return new Promise(function (preResolve) {
       var settlePre = function (preWire) {
         delete globalThis.__zw_pending[p.id];
         var preResp = _makeResponseFromWire(preWire);
-        var preOrigin = response_headers_get(preResp, 'access-control-allow-origin');
-        var preMethods = response_headers_get(preResp, 'access-control-allow-methods');
-        var preAllowedHdrs = response_headers_get(preResp, 'access-control-allow-headers');
-        var preOk = (preResp.status >= 200 && preResp.status < 300) &&
-          (preOrigin === p.preDocOrigin || p.opaqueOrigin && preOrigin === 'null' ||
-           (preOrigin === '*' && p.credentials !== 'include'));
-        // net-api M2-S11：ACAM/ACAH 值先经提取校验——`#method`/`#field-name` 逗号表
-        // 逐项 token 语法（含空格等非 tchar → failure → network error；
-        // cors-preflight-response-validation "Bad value" 面）。
-        // https://fetch.spec.whatwg.org/#extract-header-list-values
-        var _preListOk = function (raw) {
-          if (raw == null) return true;
-          var its = String(raw).split(',');
-          for (var ti = 0; ti < its.length; ti++) {
-            var tt = its[ti].trim();
-            if (tt && !/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(tt)) return false;
-          }
-          return true;
-        };
-        if (preOk && (!_preListOk(preMethods) || !_preListOk(preAllowedHdrs))) preOk = false;
-        // net-api M2-S11：ACAM 覆盖 spec 化——非 safelisted method 须逐项匹配（method
-        // token **大小写敏感**——PATCH/patch、DELETE/delete 面）；`*` 仅无凭据通配
-        //（含凭据 → 拒，star 面）；缺 ACAM → 拒。safelisted method 不检 ACAM。
-        // https://fetch.spec.whatwg.org/#cors-preflight-fetch
-        if (preOk && !_zwFetchIsSafelistedMethod(p.method)) {
-          var pmOk = false;
-          if (preMethods === '*' && p.credentials !== 'include') {
-            pmOk = true;
-          } else if (preMethods != null) {
-            var pmParts = String(preMethods).split(',');
-            for (var pi = 0; pi < pmParts.length; pi++) {
-              if (pmParts[pi].trim() === String(p.method)) { pmOk = true; break; }
-            }
-          }
-          if (!pmOk) preOk = false;
-        }
-        // net-api M2-S11：ACAH 覆盖统一面——逐项大小写不敏感匹配；authorization 恒须
-        // 显式列出（`*` 永不覆盖，M4-S24 沿革）；其余名 `*` 仅无凭据通配（含凭据时仅
-        // 字面同名——star `["*", "1"]` 面角标）。
-        if (preOk && p.preNames.length > 0) {
-          var paParts = preAllowedHdrs == null ? [] :
-            String(preAllowedHdrs).toLowerCase().split(',').map(function (s) { return s.trim(); });
-          var paStar = paParts.indexOf('*') >= 0 && p.credentials !== 'include';
-          for (var ai = 0; ai < p.preNames.length; ai++) {
-            var pn = p.preNames[ai];
-            if (paParts.indexOf(pn) >= 0) continue;
-            if (pn === 'authorization') { preOk = false; break; }
-            if (paStar) continue;
-            preOk = false;
-            break;
-          }
-        }
-        preResolve({ resp: preResp, ok: preOk, methods: preMethods, allowed: preAllowedHdrs });
+        var preJudge = _zwPreflightJudgeOk(preResp, p.preDocOrigin, p.opaqueOrigin,
+          p.credentials, p.method, p.preNames);
+        var preOk = preJudge.ok;
+        preResolve({ resp: preResp, ok: preOk, methods: preJudge.methods,
+          allowed: preJudge.allowed });
       };
       globalThis.__zw_pending[p.id] = settlePre;
       var preWireSync = __zw_fetch(p.id, 'OPTIONS', p.url, p.preHeaders, '', '', '', p.mode, p.redirect, p.credentials,

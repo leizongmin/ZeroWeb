@@ -18226,12 +18226,14 @@
   // http-authorization 注记——UA 持凭据时 401 挑战透明认证，401 响应不透传
   // JS；send-authentication-basic / basic-setrequestheader-existing-session
   // 挑战流 + basic-repeat-no-args「无参第二请求复用缓存凭据」面）。
-  // 语料定谳 + wpt.fyi Edge 159 master 旁证（auth 面 9 文件 8 绿，唯 cors-no-cred
-  // 1/2 与本仓同歧）：同源才透明重试（跨源 401 挑战不透传 JS 亦不重试——
-  // basic-cors 断失败面，语料期望为标尺）；open()/URL userinfo 显式凭据恒
-  // 优先于会话缓存（competing-names-passwords「must override cached
-  // credentials」面）；作者 Authorization 头显式在场不捕获 URL 凭据
-  //（header wins——setrequestheader-and-arguments 面）。
+  // 刀wptfyi-dc2 语义更新：同源才透明重试保持；跨源 401 压制撤除（返回 null
+  // 即透传）——401 带合法 CORS 头经 cors check 透传 JS（access-control-
+  // preflight-credential-{sync,async} status 401 面），无 ACAO/`*` 含凭据由
+  // fetch 层 cors check 拒绝（send-authentication-basic-cors 断失败面）——
+  // 语料两族按端点 CORS 头有无自然分型，特判压制删除。
+  // open()/URL userinfo 显式凭据恒优先于会话缓存（competing-names-passwords
+  // 「must override cached credentials」面）；作者 Authorization 头显式在场
+  // 不捕获 URL 凭据（header wins——setrequestheader-and-arguments 面）。
   var _ZW_XHR_AUTH_SESSIONS = null;
   function _zwXhrAuthChallengeValue(status, resp, reqUrl, reqUser, reqPass) {
     if (status !== 401 || !reqUrl) return null;
@@ -18254,11 +18256,6 @@
     if (!_ZW_XHR_AUTH_SESSIONS) _ZW_XHR_AUTH_SESSIONS = {};
     _ZW_XHR_AUTH_SESSIONS[_zwUrlOrigin(reqUrl)] = { user: reqUser || '', pass: reqPass || '' };
     return authVal;
-  }
-  // net-api M3：跨源 401 挑战门辅助——该源是否已有会话凭据（无显式凭据请求的
-  // 挑战面判定用）。
-  function _zwXhrAuthSessionHas(origin) {
-    return Boolean(_ZW_XHR_AUTH_SESSIONS && _ZW_XHR_AUTH_SESSIONS[origin]);
   }
   globalThis.XMLHttpRequest = function() {
     var self = this;

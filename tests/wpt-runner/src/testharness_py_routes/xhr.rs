@@ -428,6 +428,24 @@ pub(crate) fn route_xhr_authentication(
         Some((user, pass))
     });
     let corsenabled = clean.ends_with("/corsenabled.py") || clean.ends_with("/corsenabled-no-authorize.py");
+    if corsenabled && clean.starts_with("xhr/resources/auth1/") {
+        // 刀wptfyi-dc2：上游 auth1/ 目录只有 auth.py，corsenabled*.py 不存在
+        //（wptserve 404、无 CORS 头，见 wpt master xhr/resources/auth1）——
+        // send-authentication-basic-cors.htm 断言 withCredentials 跨源请求
+        // 失败（status 0/responseText ''）靠的正是该端点缺失；auth7/8 的
+        // CORS 壳（ACAO origin 回显 + ACAC true）若套到 auth1，凭据 401
+        // 可读（cors check 过）→ 案红。逐字 404，认证状态机一并拒答。
+        let mut headers404: Vec<(String, String)> = Vec::new();
+        headers404.push(("content-type".into(), "text/plain".into()));
+        wpt_add_fetch_metadata(&mut headers404, req, 404);
+        return Some(Ok(zero_engine::fetch_bridge::FetchResponse {
+            status: 404,
+            status_text: "Not Found".to_string(),
+            headers: headers404,
+            body: String::new(),
+            body_bytes: Some(Vec::new()),
+        }));
+    }
     let mut headers: Vec<(String, String)> = Vec::new();
     headers.push(("content-type".into(), "text/plain".into()));
     if corsenabled {
@@ -555,6 +573,11 @@ pub(crate) fn route_xhr_trickle(
         .min(128);
     let body = "TEST_TRICKLE\n".repeat(count);
     let mut headers: Vec<(String, String)> = Vec::new();
+    // 刀wptfyi-dc2：finite 模型块标记——`x-zero-body-chunks`（fetch 桥消费剥离，
+    // JS 不可见；XHR fill 侧 LOADING readystatechange 每块一发——
+    // event-readystatechange-loaded「>1」面。上游逐块 500ms 延迟由 finite 模型
+    // 折叠后，块数经此通道保真）。
+    headers.push(("x-zero-body-chunks".into(), count.to_string()));
     headers.push(("content-type".into(), "text/plain".into()));
     if path_part.contains("specifylength=1") {
         headers.push(("content-length".into(), (count * 13).to_string()));
@@ -1471,16 +1494,28 @@ pub(crate) fn route_xhr_well_formed_xml(
 pub(crate) fn route_xhr_pass_txt(
     _ctx: &PyEndpointCtx,
     _clean: &str,
-    _path_part: &str,
+    path_part: &str,
     req: &zero_engine::fetch_bridge::FetchRequest,
 ) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
     // net-api M4-S16 fixture：xhr/resources/pass.txt（abort-progress-events
     // 的 send+abort 竞态载体——内容不断言，请求须可进入在飞态）。
     // M4-S18：ACAO *（runner 页面 https 而 get-host-info HTTP_ORIGIN 为 http——
     // 跨 scheme hop 的 cors check 放行面，runner 环境适配）。
-    let mut headers: Vec<(String, String)> = Vec::new();
-    headers.push(("access-control-allow-origin".into(), "*".into()));
-    headers.push(("content-type".into(), "text/plain".into()));
+    // 刀wptfyi-dc2：`?pipe=header(...)` 管道头接线（镜像 route_xhr_top_txt——
+    // access-control-response-with-exposed-headers 经 pipe 带 ACEH/x-foo 断
+    // getResponseHeader("X-FOO")="BAR" 面；旧实现整丢弃 pipe 头使 ACEH/ACAO
+    // 全缺）。pipe 头优先，缺省补 ACAO */CT 维持无 pipe 载体原貌。
+    let query = path_part.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let mut headers = wpt_pipe_headers(query);
+    if !headers
+        .iter()
+        .any(|(n, _)| n.eq_ignore_ascii_case("access-control-allow-origin"))
+    {
+        headers.push(("access-control-allow-origin".into(), "*".into()));
+    }
+    if !headers.iter().any(|(n, _)| n.eq_ignore_ascii_case("content-type")) {
+        headers.push(("content-type".into(), "text/plain".into()));
+    }
     wpt_add_fetch_metadata(&mut headers, req, 200);
     Some(Ok(zero_engine::fetch_bridge::FetchResponse {
         status: 200,
