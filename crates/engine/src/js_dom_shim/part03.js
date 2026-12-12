@@ -15117,7 +15117,12 @@
         try { _vN = (_vN.host != null) ? _vN.host : _vN.parentNode; } catch (_eVpnK123) { break; }
       }
       if (_vDoc && typeof _zwCeAdoptStampSubtree === 'function') {
-        _zwCeAdoptStampSubtree(c, _vDoc);
+        // k363（wptfyi-dom）：同文档旗（同 part05 _k237ViewIns 臂注）——同域插入
+        // null own 粘滞，跨文档子保持 adopt 重钉；`_zwCeNoBc` 域印产物
+        // （template contents）ownerDocument 读 shim 捷径恒主文档，按域印判跨文档。
+        var _k363sdV = false;
+        try { _k363sdV = c.ownerDocument === _vDoc && c._zwCeNoBc !== true; } catch (_eK363sdV) { _k363sdV = false; }
+        _zwCeAdoptStampSubtree(c, _vDoc, undefined, _k363sdV);
       }
     } catch (_eVwK123) {}
     return c;
@@ -17157,6 +17162,19 @@
     if (doc === globalThis.document) return globalThis.customElements;
     return null;
   }
+  // k363（wptfyi-dom）：HTML ns 判定双层读——先 shim 侧 namespaceURI（重解析产物
+  // mut 树携带 ns），回落 createElementNS 键表 `_zwElementNsFor`（probe L4 r6 实证
+  // 该表对 innerHTML 产物 handle 返 null＝单层读把 HTML 重解析产物误拒出 HTML 门）。
+  // 双读皆未知（null）保守拒出（svg 字面属性防误钉保持）。
+  function _zwK363ElHtmlNs(el, handle) {
+    var _n = null;
+    try { _n = (el && el.namespaceURI != null) ? String(el.namespaceURI) : null; } catch (_eK363ns1) { _n = null; }
+    if (_n == null && handle != null && typeof globalThis._zwElementNsFor === 'function') {
+      try { _n = globalThis._zwElementNsFor(null, handle); } catch (_eK363ns2) { _n = null; }
+      if (_n != null) _n = String(_n);
+    }
+    return _n === 'http://www.w3.org/1999/xhtml';
+  }
   // effective registry 解析（getter/升级路由共享）：own slot → 沿祖先（元素 slot/属性 →
   // shadow root slot，无 slot 越界到 host）→ 文档默认（主文档 = 全局实例；iframe doc =
   // per-realm 槽；detached 无槽 = null）。
@@ -17217,6 +17235,22 @@
           try { _ps = _cur.__zwSelector; } catch (_eCePs) { _ps = null; }
           if (_ps != null && typeof __zw_has_attr === 'function'
               && __zw_has_attr(String(_ps), 'customelementregistry') === '1') return null;
+          // k363（wptfyi-dom）：handle 域产物补臂——innerHTML/setHTMLUnsafe 重解析产物
+          // 是 handle 世界（无 __zwSelector，probe L4 实证 sel=false hnd=true），刀122a
+          // 选择器臂不可达＝边界标记读不到（「serialized boundary reparses as null」
+          // expected null got object）。经 __zw_has_attr_handle 读引擎属性；门 ns＝
+          // HTML 命名空间（attr-customelementregistry 语义仅 HTML ns 元素——字面属性
+          // 非 HTML ns 元素无 registry 语义，serialization 页 svg 字面案）。FIXME：
+          // handle 读为 live 引擎面，set-after-parse 同被视作 parse 印（刀122a 快照
+          // 选择器臂无此混淆；语料无 set-after-parse 钉面，后续片收窄）。
+          // https://html.spec.whatwg.org/multipage/custom-elements.html#attr-customelementregistry
+          var _ph = null;
+          try { _ph = _cur.__zwHandle; } catch (_eCePh) { _ph = null; }
+          if (_ps == null && _ph != null && typeof __zw_has_attr_handle === 'function'
+              && __zw_has_attr_handle(_ph, 'customelementregistry') === '1'
+              && _zwK363ElHtmlNs(_cur, _ph)) {
+            return null;
+          }
         }
       }
       try { _cur = _cur.parentNode; } catch (_eCePn) { break; }
@@ -17308,6 +17342,15 @@
       try { _pnSel = el.__zwSelector; } catch (_ePnS) { _pnSel = null; }
       if (_pnSel != null && typeof __zw_has_attr === 'function'
           && __zw_has_attr(String(_pnSel), 'customelementregistry') === '1') return true;
+      // k363（wptfyi-dom）：handle 域补臂（同 _zwCeResolveElementRegistry 臂注——
+      // 重解析产物 handle 世界；ns＝HTML 门防字面属性误钉）。
+      var _pnH363 = null;
+      try { _pnH363 = el.__zwHandle; } catch (_ePnH) { _pnH363 = null; }
+      if (_pnSel == null && _pnH363 != null && typeof __zw_has_attr_handle === 'function'
+          && __zw_has_attr_handle(_pnH363, 'customelementregistry') === '1'
+          && _zwK363ElHtmlNs(el, _pnH363)) {
+        return true;
+      }
     }
     return false;
   }
@@ -17323,7 +17366,7 @@
   // 属性探测未落（FIXME 刀②续：D(noattr)/D(attr-null) 双面共占，翻转面随 DSR
   // 模板克隆物化刀同落）。exclusive DF（非 shadow 的 11 型）：孩子直接落 doc 默认。
   // 全挂 __zwCeScopedActive 门——未用 scoped API 页面零触碰零开销。
-  function _zwCeAdoptStampSubtree(root, doc, _rootParentReg) {
+  function _zwCeAdoptStampSubtree(root, doc, _rootParentReg, _sameDocInsert) {
     // 刀124（wptfyi-dom s10k149）：第 3 参＝根节点插入容器的域解析值（spec
     // concept-node-adopt 后代重解析的 lookup(parent) 规则——ownNull 根 `_target =
     // _parentReg` 须取**实际父**域，非新文档默认）。跨文档 adopt 臂（R191/R368/SR
@@ -17421,8 +17464,30 @@
           // 在非 scoped 域落新文档 registry（effective-global T1/T2/T4/T6/T8/T9）。
           // （刀123 复核：ownNull 粘滞 null 形已证伪——effective-global T1 显式
           // null+unset 父 append 新文档读 winG。）
-          var _target = (!_ownNull || _exclusiveDFParent) ? _docEff : _parentReg;
-          try { _zwCeElRegSlots.set(n, _eff(_target)); _zwCeRegStampHandleKey(n, _eff(_target)); } catch (_eCeEs2) {}
+          // k363（wptfyi-dom）：`_sameDocInsert`＝插入不换文档（spec concept-node-pre-insert
+          // 「parent 与 node 同文档即不 adopt」——registry 重解析只随 concept-node-adopt
+          // 文档变更步运行）。同文档插入显式 null 保持 own 槽（scoped-registry
+          // serialization 页矩阵「null child of global parent serializes the attribute」
+          // ——重钉 parent 域＝null 丢失＝边界合成消失； scoped 父域 T3 落 null 与粘滞
+          // 读值同形不受影响；跨文档臂（contents 产物/iframe doc）`_sameDocInsert`
+          // 恒 false 保持刀124 既有重钉）。
+          // https://github.com/whatwg/html/issues/10854
+          if (!(_ownNull && _sameDocInsert)) {
+            var _target = (!_ownNull || _exclusiveDFParent) ? _docEff : _parentReg;
+            var _k363Ins = _eff(_target);
+            try { _zwCeElRegSlots.set(n, _k363Ins); _zwCeRegStampHandleKey(n, _k363Ins); } catch (_eCeEs2) {}
+            // 刀k363（wptfyi-dom）：双身份面重钉——外来 ns 产物 mask/raw WeakMap 键分离、
+            // __zwHandle 共享；解析器 unwrap 落 raw 槽且槽读优先于 handle 键回落（
+            // _zwCeResolveElementRegistry 首查），解析期 ctx 块 raw 面补写值若仅本单面
+            // 重钉不覆盖＝插入后旧值反超（Element-innerHTML「innerHTML on a template
+            // with a scoped registry should use the scoped registry of the document」
+            // append 后 expected registry got null P→F 实证）。raw 面补写同重钉值保持
+            // 两身份面收敛；HTML ns 产物双面同 identity 零 delta。
+            var _k363InsRaw = _zwCeUnwrapIdl(n);
+            if (_k363InsRaw && _k363InsRaw !== n) {
+              try { _zwCeElRegSlots.set(_k363InsRaw, _k363Ins); } catch (_eK363ir) {}
+            }
+          }
         } else if (_sl === undefined
             && _docEff !== _ZW_CE_NULL_REG && _parentReg !== _ZW_CE_NULL_REG) {
           // 刀123（wptfyi-dom s10k148）：unset 元素插入连接域盖印文档默认（spec
@@ -17430,6 +17495,13 @@
           // I2/A3/D(noattr) 插入面；null 域父链/doc 默认缺席不落印，链读自落 null，
           // detached 树（F5）零触达）。
           try { _zwCeElRegSlots.set(n, _docEff); _zwCeRegStampHandleKey(n, _docEff); _sl = _docEff; } catch (_eCeEs123) {}
+          // 刀k363（wptfyi-dom）：双身份面重钉（同上方 ctx 臂注——unset 插入连接域盖印
+          // 文档默认的 raw 面收敛；scoped-registry-append「Null registry element should
+          // gain effective ... registry from its parent upon adoption」同根因面）。
+          var _k363InsRaw2 = _zwCeUnwrapIdl(n);
+          if (_k363InsRaw2 && _k363InsRaw2 !== n) {
+            try { _zwCeElRegSlots.set(_k363InsRaw2, _docEff); } catch (_eK363ir2) {}
+          }
         }
         // 刀123（wptfyi-dom s10k148）：插入升级扫描——盖印后定义在场即构造（I1/
         // D(noattr) instanceof 面）。`_ceUpgradeElIfRegistered` 自带钉扎早退
@@ -21582,6 +21654,136 @@
   // parse 钉扎 / 无 browsing context 文档域）；registry 对象原样。
   globalThis.__zwCeResolveRegistryOf = function (el) {
     try { return _zwCeResolveElementRegistry(el); } catch (_eCeRro) { return undefined; }
+  };
+  // k363（wptfyi-dom）：序列化上下文 registry 解析全局桥——XMLSerializer/HTML 序列化
+  // 边界合成消费（part02 闭包域不可直达 part03 内部）。spec（scoped registries 序列化
+  // 边界，https://html.spec.whatwg.org/multipage/custom-elements.html#attr-customelementregistry
+  // ＋ https://w3c.github.io/DOM-Parsing/#dfn-xml-serialization）：子元素序列化上下文＝
+  // ①父元素（非 template）→ 父元素生效 registry；②template 元素的 shim 视图子＝
+  // contents 子（引擎 template 轻子恒空，视图子全部来自 contents）→ contents owner
+  // document 无 browsing context → null registry；③shadow root → 根槽位（无显式槽＝
+  // 宿主 node document 默认）；④普通 fragment 顶层／分离元素 → owner document 默认
+  //（主文档＝global，impl/XML 文档＝null）；⑤document 子 → 该 document 默认（同④）。
+  // 返回 null＝null registry / globalThis.customElements＝global / registry 对象＝scoped；
+  // undefined＝解析异常（调用方零 delta 不标记）。
+  globalThis.__zwCeSerializationContextOf = function (el) {
+    try {
+      var _p = null;
+      try { _p = el && el.parentNode; } catch (_eCtxP) { return undefined; }
+      if (_p == null) {
+        // k363 刀体补臂：template contents 产物分离形（pn=null——嵌套 template
+        // 视图子不回链模板 proxy，probe zz-k363c C1 实证 own=null/ctx=global 分裂
+        // → 序列化误发射边界属性）——contents owner document 无 browsing context
+        // 印（_zwCeNoBc，own 解析器 _zwCeResolveElementRegistry 尾臂同源）→ 上下文
+        // null。无印分离元素保持 owner document 默认（主文档＝global）。
+        // https://html.spec.whatwg.org/multipage/dom.html#template-contents-owner-document
+        try { if (el && el._zwCeNoBc === true) { return null; } } catch (_eCtxNb) {}
+        // 分离元素：owner document 上下文（主文档＝global；impl/XML 无槽文档＝null）。
+        return _zwCeDocDefault(el && el.ownerDocument);
+      }
+      var _pt = 0;
+      try { _pt = _p.nodeType; } catch (_eCtxPt) { return undefined; }
+      if (_pt === 1) {
+        var _ptag = '';
+        try { _ptag = String(_p.localName || '').toLowerCase(); } catch (_eCtxTg) {}
+        if (_ptag === 'template') {
+          // shim 视图 template 子＝contents 子（contents registry＝null）。
+          return null;
+        }
+        return _zwCeResolveElementRegistry(_p);
+      }
+      if (_pt === 11) {
+        var _srHost = null;
+        try { _srHost = _p.host; } catch (_eCtxHs) { _srHost = null; }
+        if (_srHost != null) {
+          // shadow root：显式槽位优先，无槽＝宿主 node document 默认（k123 截断同形）。
+          var _sr = undefined;
+          try { _sr = _p._zwCERegistry; } catch (_eCtxSr) { _sr = undefined; }
+          if (_sr !== undefined) return _zwCeIsRegNullMark(_sr) ? null : _sr;
+          var _srDoc = null;
+          try { _srDoc = _srHost.ownerDocument; } catch (_eCtxHd) { _srDoc = null; }
+          return _zwCeDocDefault(_srDoc);
+        }
+        // 普通 fragment 顶层：owner document 上下文。
+        return _zwCeDocDefault(el && el.ownerDocument);
+      }
+      if (_pt === 9) return _zwCeDocDefault(_p);
+      return _zwCeDocDefault(el && el.ownerDocument);
+    } catch (_eCtxO) {
+      return undefined;
+    }
+  };
+  // k363（wptfyi-dom）：XML mime DOMParser 文档 documentElement 的 mut 树种子——
+  // HTML 管线把 foreign 内容按 HTML 解析规则处理（spec parsing-main-inforeign：
+  // b/big/blockquote/…/span/table 等标签在 foreign 内容里弹栈回 HTML——`<svg><span>`
+  // 的 span 落成 svg 的兄弟），而 DOMParser 三纯 XML mime 是 XML 解析（XML 树形：
+  // span 为 svg 子）。probe zz-k363b B2/B3/B5 实证：解析快照根 outerHTML 丢子
+  //（`<svg></svg>`）＋`__zw_parse_html_child_nodes` 空——HTML 管线产物无法下游
+  // 重建，种子臂在 parseFromString 收口处以 _zwXmlParseDoc tokenizer 树（XHR
+  // responseXML 同源；xmlns 默认栈继承 ns；CDATA 展开为文本）递归转换 _zwMEl/
+  // _zwMText/_zwMComment 预置根 `_mtree`（_ensureMutTree 首查短路）——childNodes/
+  // firstElementChild/序列化读面走 XML 真形。template（HTML ns）子入
+  // _zwTplContentKids 槽（childNodes 恒空，spec the-template-element）；inert
+  // 印章随 _ensureMutTree parse-el 树同口径递归。仅限三纯 XML mime（xhtml+xml
+  // 保持 HTML 管线——HTML5 命名实体全表解码域，tokenizer 只解五具名＋数字）。
+  // 仅种子根；非根查询产物仍走 HTML 管线 outerHTML 重建（foreign 嵌套查询面语料
+  // 无钉，FIXME 后续片按需扩）。attrs 带 customelementregistry 的转换子经 _zwMEl
+  // 工厂 刀122a 印章自动落 null registry 槽（attr-customelementregistry parse 步）。
+  // https://w3c.github.io/DOM-Parsing/#the-domparser-interface
+  function _zwK363XmlToMEl(xn, parent) {
+    if (xn == null) return null;
+    if (xn.nodeType === 3) {
+      return _zwMText(xn.nodeValue != null ? xn.nodeValue : '', parent);
+    }
+    if (xn.nodeType === 8) {
+      return _zwMComment(xn.nodeValue != null ? xn.nodeValue : '', parent);
+    }
+    if (xn.nodeType !== 1) return null; // PI/doctype——documentElement 子域不出现
+    var at = xn._attrs || {};
+    var snap = { tag: String(xn.localName || ''), ns: xn.namespaceURI,
+      attrs: at, preserveCase: true };
+    if (at.id != null) snap.id = at.id;
+    if (at['class'] != null) snap.cls = at['class'];
+    var node = _zwMEl(snap, parent);
+    var isHtmlTpl = (xn.namespaceURI === 'http://www.w3.org/1999/xhtml'
+      && String(xn.localName || '').toLowerCase() === 'template');
+    var sink = isHtmlTpl ? (node._zwTplContentKids = []) : node.childNodes;
+    var kids = isHtmlTpl ? ((xn._content && xn._content.childNodes) || [])
+      : (xn.childNodes || []);
+    for (var i = 0; i < kids.length; i++) {
+      var c = _zwK363XmlToMEl(kids[i], node);
+      if (c) sink.push(c);
+    }
+    return node;
+  }
+  globalThis._zwK363XmlSeedMutTree = function (parseEl, src) {
+    try {
+      if (parseEl == null || typeof _zwXmlParseDoc !== 'function'
+          || typeof _zwMEl !== 'function') return;
+      var xd = _zwXmlParseDoc(src);
+      var xe = xd && xd.documentElement;
+      if (xe == null) return;
+      var root = _zwK363XmlToMEl(xe, null);
+      if (root == null) return;
+      // inert 印章（DOMParser 文档 scripting disabled——序列化转义分支消费面）。
+      (function stampInert(n3s) {
+        if (!n3s) return;
+        try { n3s.__zwTreeScripting = false; } catch (_e3s) {}
+        var k3s = n3s.childNodes || [];
+        for (var j3s = 0; j3s < k3s.length; j3s++) stampInert(k3s[j3s]);
+        var t3s = n3s._zwTplContentKids;
+        if (t3s) for (var j3t = 0; j3t < t3s.length; j3t++) stampInert(t3s[j3t]);
+      })(root);
+      // k363（wptfyi-dom）：经共享 adopt 段置树（part02 `_zwParseElAdoptMTree`）——
+      // 直设 `_mtree` 绕过 lazy build 读面 rewire＝attributes 读面落回原型扁平快照
+      // 旧值、setAttributeNS 写 MEl 记录序列化不可见（dp 腿 XMLSerializer
+      // parse→setAttributeNS→serialize 5×P→F 实证）；k361 章＋刀116' ns 链补印同段复用。
+      if (typeof globalThis._zwParseElAdoptMTree === 'function') {
+        globalThis._zwParseElAdoptMTree(parseEl, root);
+      } else {
+        parseEl._mtree = root;
+      }
+    } catch (_eK363seed) {}
   };
   globalThis._zwCeHydrateEngineTwins117 = function (roots) {
     try {
@@ -38065,11 +38267,37 @@
       // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inforeign
       var _k13Ns = '';
       try { _k13Ns = node.namespaceURI == null ? '' : String(node.namespaceURI); } catch (_eK13ns) { _k13Ns = ''; }
+      // k363（wptfyi-dom）：parse 印记源（customelementregistry 内容属性）——容器域
+      // 印让位边界语义。HTML ns 源带该属性＝解析边界（spec attr-customelementregistry：
+      // 元素 registry null），容器 ctxReg（doc 默认/SR 槽）不得覆盖——旧形盖 global
+      // 槽使「serialized boundary reparses as null」getter 读 global（probe L4 r6/r7
+      // 实证 ownDirect=global、rawH=1 但槽早退先于 attr 臂）。源是 _zwMEl 一次性解析
+      // 代理，attributes 即解析快照（无 live 面 set-after-parse 混淆）。无页级门：
+      // 刀122a memo 门（scoped 活性/静态快照印）依赖页历史——probe r11 实证冷页
+      // 首次 innerHTML 重解析时 act=undefined＝边界标记被容器域印遮蔽（observer
+      // 语义按解析内容判定，不按页面是否触过 scoped registry）。本扫 O(属性数)
+      // 且与既有 attr 拷贝循环同量级，无条件直扫。显式 null option 创建＝刀①
+      // null 印槽（升级抑制 + getter null），initialize 仍可后置重钉 scoped；
+      // 后代按 null 域递归（registry 沿祖先解析——边界内后代 null）。
+      // https://html.spec.whatwg.org/multipage/custom-elements.html#attr-customelementregistry
+      var _k363Mark = false;
+      if (!_k13Ns || _k13Ns === 'http://www.w3.org/1999/xhtml') {
+        try {
+          var _k363ats = node.attributes || [];
+          for (var _k363i = 0; _k363i < _k363ats.length; _k363i++) {
+            if (_k363ats[_k363i] && String(_k363ats[_k363i].name) === 'customelementregistry') {
+              _k363Mark = true; break;
+            }
+          }
+        } catch (_eK363mk) { _k363Mark = false; }
+      }
       var el;
       if (_k13Ns && _k13Ns !== 'http://www.w3.org/1999/xhtml') {
         var _k13Local = node.localName != null ? String(node.localName) : tag;
         try { el = globalThis.document.createElementNS(_k13Ns, _k13Local); }
         catch (_eK13cEns) { el = globalThis.document.createElement(tag); }
+      } else if (_k363Mark) {
+        el = globalThis.document.createElement(tag, { customElementRegistry: null });
       } else {
         // 刀122c（wptfyi-dom s10k144）：重建产物按 fragment 解析上下文域创建——scoped
         // 实例经 createElement option 走既有条目表升级（_ceRunCtor 全语义：章/原型/
@@ -38083,8 +38311,24 @@
           : globalThis.document.createElement(tag,
               { customElementRegistry: (ctxReg === _ZW_CE_NULL_REG) ? null : ctxReg });
       }
-      if (ctxReg !== undefined && typeof _zwCeElRegSlots !== 'undefined') {
-        try { _zwCeElRegSlots.set(el, ctxReg); _zwCeRegStampHandleKey(el, ctxReg); } catch (_eK8cReb) {}
+      if (typeof _zwCeElRegSlots !== 'undefined' && typeof _ZW_CE_NULL_REG !== 'undefined') {
+        try {
+          if (_k363Mark) { _zwCeElRegSlots.set(el, _ZW_CE_NULL_REG); _zwCeRegStampHandleKey(el, _ZW_CE_NULL_REG); }
+          else if (ctxReg !== undefined) {
+            _zwCeElRegSlots.set(el, ctxReg); _zwCeRegStampHandleKey(el, ctxReg);
+            // 刀k363（wptfyi-dom）：双身份面写——外来 ns 产物经 createElementNS 工厂
+            // 尾 mask（`_zwIdlMaskRev`），创建时点 刀⑧ plain 臂把文档默认印在 raw
+            // 面（`_wrapHandle` 身份），本块 set 在 mask 面——解析器入口 unwrap 落
+            // raw 面读到 刀⑧ 印（probe zz-k363d D2 TRACEsvg：slot=hit/hstamp=NULL
+            // 双面分裂，svg getter global ≠ null 容器域）。raw 面补写同值使 ctx 域
+            // 在两身份面一致（HTML ns 产物双面同 identity，ctl2 实证零 delta）。
+            var _k363Raw = _zwCeUnwrapIdl(el);
+            if (_k363Raw && _k363Raw !== el) {
+              _zwCeElRegSlots.set(_k363Raw, ctxReg);
+              _zwCeRegStampHandleKey(_k363Raw, ctxReg);
+            }
+          }
+        } catch (_eK8cReb) {}
       }
       // s120（html-semantics M2 切片 120）：fragment already-started 章随 t8r 物化
       // 传递——innerHTML setter 打标在 _zwMEl 解析代理上（s118），物化 wrapper 是
@@ -38144,8 +38388,16 @@
       }
       var kids = _k298TplSlot || (node.childNodes || []);
       for (var j = 0; j < kids.length; j++) {
-        var ck = _wcRebuildAsHandle(kids[j], _k122cIsTpl ? _ZW_CE_NULL_REG : ctxReg);
+        var ck = _wcRebuildAsHandle(kids[j],
+          (_k122cIsTpl || _k363Mark) ? _ZW_CE_NULL_REG : ctxReg);
         if (ck) {
+          // 刀k363（wptfyi-dom）：contents 域标记——template 子逐元素盖 `_zwCeNoBc`
+          //（R145 content 访问器同款印章）：嵌套 template 视图子 parentNode 不回链
+          // 模板 proxy（probe zz-k363c C1 pn=null 实证），序列化上下文解析器分离臂
+          // 无法经 parentNode 识别 contents 域，`_zwCeNoBc` 是解析器可读的域载体
+          //（克隆/adopt 重建经同递归自动继承）。
+          // https://html.spec.whatwg.org/multipage/dom.html#template-contents-owner-document
+          if (_k122cIsTpl) { try { ck._zwCeNoBc = true; } catch (_eK363nb) {} }
           if (_k298TplSlot) el._zwTplContentKids.push(ck);
           else el.appendChild(ck);
         }

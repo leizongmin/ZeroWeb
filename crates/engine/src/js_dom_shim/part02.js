@@ -6223,7 +6223,15 @@
         }
       } catch (_e) {}
     }
-    this._mtree = node;
+    return _zwParseElAdoptMTree(this, node);
+  };
+  // k363（wptfyi-dom）：adopt 段（lazy build 与 XML seed 臂共享出口）——`_mtree` 置位＋
+  // k361 ownerDocument 域章＋刀116' XML ns 链补印＋读面 rewire（mutation 后序列化反映
+  // 变更的承重段）。第二建树入口（part03 `_zwK363XmlSeedMutTree` 预置 tokenizer 树）
+  // 必须同走本段：绕过＝attributes 读面落回原型扁平快照旧值、setAttributeNS 写 MEl
+  // 记录序列化不可见（dp 腿 XMLSerializer parse→setAttributeNS→serialize 5×P→F 实证）。
+  function _zwParseElAdoptMTree(self, node) {
+    self._mtree = node;
     // 刀k361（wptfyi-dom）：mut 树 ownerDocument 域章——查询根带 `_zwOwnerDoc`（B2：
     // DOMParser 文档流式写入后 `b.firstChild.ownerDocument` 断言）时，树内文本/注释
     // 子（_zwMText/_zwMComment 轻量产物，ownerDocument 走 Text/Comment prototype
@@ -6231,8 +6239,8 @@
     // 不动（hasOwnProperty 守卫），外部 append 产物（createElement 时域已盖章）不动。
     // 无 `_zwOwnerDoc` 的主文档域逐字零变化。
     // https://dom.spec.whatwg.org/#dom-node-ownerdocument
-    if (this._zwOwnerDoc) {
-      var _k361Doc = this._zwOwnerDoc;
+    if (self._zwOwnerDoc) {
+      var _k361Doc = self._zwOwnerDoc;
       var _k361Stamp = function (n361) {
         if (!n361 || typeof n361 !== 'object') return;
         var nt361 = 0;
@@ -6257,7 +6265,7 @@
     // https://w3c.github.io/DOM-Parsing/#xml-serializing-an-element
     var _k116ct = '';
     try {
-      var _k116od = this.ownerDocument;
+      var _k116od = self.ownerDocument;
       if (_k116od && _k116od.contentType) _k116ct = String(_k116od.contentType);
     } catch (_eK116ct) {}
     if (_k116ct.indexOf('xml') !== -1) {
@@ -6293,16 +6301,16 @@
       };
       _k116Walk(node);
     }
-    var self = this;
     // rewire 读字段为 live 树视图（mutation 后 body.innerHTML 等反映变更）。
-    Object.defineProperty(this, 'innerHTML', { get: function () { return node.innerHTML; }, configurable: true });
-    Object.defineProperty(this, 'outerHTML', { get: function () { return node.outerHTML; }, configurable: true });
-    Object.defineProperty(this, 'textContent', { get: function () { return node.textContent; }, configurable: true });
-    Object.defineProperty(this, 'getAttribute', { value: function (n) { return node.getAttribute(n); }, configurable: true });
-    Object.defineProperty(this, 'hasAttribute', { value: function (n) { return node.hasAttribute(n); }, configurable: true });
-    Object.defineProperty(this, 'attributes', { get: function () { return node.attributes; }, configurable: true });
+    Object.defineProperty(self, 'innerHTML', { get: function () { return node.innerHTML; }, configurable: true });
+    Object.defineProperty(self, 'outerHTML', { get: function () { return node.outerHTML; }, configurable: true });
+    Object.defineProperty(self, 'textContent', { get: function () { return node.textContent; }, configurable: true });
+    Object.defineProperty(self, 'getAttribute', { value: function (n) { return node.getAttribute(n); }, configurable: true });
+    Object.defineProperty(self, 'hasAttribute', { value: function (n) { return node.hasAttribute(n); }, configurable: true });
+    Object.defineProperty(self, 'attributes', { get: function () { return node.attributes; }, configurable: true });
     return node;
-  };
+  }
+  globalThis._zwParseElAdoptMTree = _zwParseElAdoptMTree;
   Object.defineProperty(_zwParseEl.prototype, 'childNodes', { get: function () { return this._ensureMutTree().childNodes; }, configurable: true });
   Object.defineProperty(_zwParseEl.prototype, 'children', { get: function () { return this._ensureMutTree().children; }, configurable: true });
   Object.defineProperty(_zwParseEl.prototype, 'firstChild', { get: function () { return this._ensureMutTree().firstChild; }, configurable: true });
@@ -6430,6 +6438,30 @@
     this._nsAttrMeta[q] = { ns: ns == null || ns === '' ? null : String(ns),
       prefix: ci > 0 ? q.slice(0, ci) : null, local: ci > 0 ? q.slice(ci + 1) : q };
   };
+  _zwParseEl.prototype.hasAttributeNS = function (ns, local) {
+    return this.getAttributeNS(ns, local) !== null;
+  };
+  // k363（wptfyi-dom）：解析快照扁平限定名的 ns 拆解（getAttributeNS 解析回落与
+  // attributes 视图共享）。unprefixed＝null ns（XML 属性无默认命名空间）；xmlns/
+  // xmlns:*＝XMLNS ns；xml 前缀＝XML ns 预定义；其余前缀经本元素 xmlns: 声明解析
+  //（序列化器在前缀首用处发射声明——声明与用点同元素；嵌套继承作用域未建 FIXME）。
+  // https://dom.spec.whatwg.org/#concept-attribute-namespace
+  function _zwK363AttrNsOf(qname, el) {
+    var k = String(qname);
+    if (k === 'xmlns') return 'http://www.w3.org/2000/xmlns/';
+    if (k.lastIndexOf('xmlns:', 0) === 0) return 'http://www.w3.org/2000/xmlns/';
+    var ci = k.indexOf(':');
+    if (ci <= 0) return null;
+    var pfx = k.slice(0, ci);
+    if (pfx === 'xml') return 'http://www.w3.org/XML/1998/namespace';
+    if (pfx === 'xmlns') return 'http://www.w3.org/2000/xmlns/';
+    try {
+      if (el && el._attrs && Object.prototype.hasOwnProperty.call(el._attrs, 'xmlns:' + pfx)) {
+        return String(el._attrs['xmlns:' + pfx]);
+      }
+    } catch (_eK363rs) {}
+    return null;
+  }
   _zwParseEl.prototype.getAttributeNS = function (ns, local) {
     if (this._nsAttrMeta) {
       var want = (ns == null || ns === '') ? null : String(ns);
@@ -6439,11 +6471,85 @@
         if (m.local === String(local) && m.ns === want) return this.getAttribute(q);
       }
     }
+    // k363（wptfyi-dom）：解析快照扁平属性回落——DOMParser XML 产物无 _nsAttrMeta
+    //（R156 只记 setAttributeNS 写面），按限定名拆解匹配（ns+local 双匹配，大小写
+    // 敏感同 _nsAttrMeta 臂）。spec https://dom.spec.whatwg.org/#dom-element-getattributens
+    var _k363want = (ns == null || ns === '') ? null : String(ns);
+    var _k363loc = String(local);
+    for (var _k363q in this._attrs) {
+      if (!Object.prototype.hasOwnProperty.call(this._attrs, _k363q)) continue;
+      var _k363ns = _zwK363AttrNsOf(_k363q, this);
+      var _k363nsHit = (_k363ns == null) ? (_k363want == null) : (String(_k363ns) === _k363want);
+      if (!_k363nsHit) continue;
+      var _k363l = _k363q;
+      if (_k363q === 'xmlns') _k363l = 'xmlns';
+      else if (_k363q.lastIndexOf('xmlns:', 0) === 0) _k363l = _k363q.slice(6);
+      else {
+        var _k363ci = _k363q.indexOf(':');
+        if (_k363ci > 0) _k363l = _k363q.slice(_k363ci + 1);
+      }
+      if (_k363l === _k363loc) {
+        var _k363v = this._attrs[_k363q];
+        return _k363v == null ? null : String(_k363v);
+      }
+    }
     return null;
   };
-  _zwParseEl.prototype.hasAttributeNS = function (ns, local) {
-    return this.getAttributeNS(ns, local) !== null;
-  };
+  // k363（wptfyi-dom）：attributes NamedNodeMap 只读视图——刀114 overlay 旧把
+  // attributes 遮蔽为 undefined 数据槽（薄 XML 树 Array.from(parsed.attributes)
+  // 「undefined is not iterable」、.length undefined）。原型自有成员后 overlay 让位
+  //（_114Have 原型检查）。条目形状同 getAttributeNode 刀㊺d 快照（Attr 字段面），
+  // ns/local/prefix 经 _zwK363AttrNsOf 拆解；快照只读域同已知限制①。
+  // https://dom.spec.whatwg.org/#dom-element-attributes
+  Object.defineProperty(_zwParseEl.prototype, 'attributes', {
+    configurable: true,
+    get: function () {
+      var src = this._attrs || {};
+      var list = [];
+      for (var k in src) {
+        if (!Object.prototype.hasOwnProperty.call(src, k)) continue;
+        var ns = _zwK363AttrNsOf(k, this);
+        var ln = k, pf = null;
+        if (k === 'xmlns') {
+          ln = 'xmlns';
+        } else if (k.lastIndexOf('xmlns:', 0) === 0) {
+          pf = 'xmlns'; ln = k.slice(6);
+        } else {
+          var ci = k.indexOf(':');
+          if (ci > 0) { pf = k.slice(0, ci); ln = k.slice(ci + 1); }
+        }
+        var v = src[k] == null ? '' : String(src[k]);
+        list.push({ nodeType: 2, name: k, nodeName: k, localName: ln, prefix: pf,
+          namespaceURI: ns, value: v, nodeValue: v, specified: true });
+      }
+      list.item = function (i) {
+        var j = Number(i) || 0;
+        return (j >= 0 && j < list.length) ? list[j] : null;
+      };
+      list.getNamedItem = function (n) {
+        for (var i2 = 0; i2 < list.length; i2++) if (list[i2].name === String(n)) return list[i2];
+        return null;
+      };
+      return list;
+    },
+  });
+  // k363（wptfyi-dom）：firstElementChild（ParentNode 成员）——刀114 overlay 旧遮
+  // undefined（薄 XML 树 `parsed.firstElementChild.hasAttribute` TypeError 面）。
+  // 走 mut 树 childNodes（与 children accessor 同源）；template 视图子驻 contents 槽
+  // childNodes 恒空＝spec 语义（contents 非 child）。无元素子返 null。
+  // https://dom.spec.whatwg.org/#dom-parentnode-firstelementchild
+  Object.defineProperty(_zwParseEl.prototype, 'firstElementChild', {
+    configurable: true,
+    get: function () {
+      var kids = null;
+      try { kids = this._ensureMutTree().childNodes; } catch (_eK363fe) { return null; }
+      if (!kids) return null;
+      for (var i = 0; i < kids.length; i++) {
+        if (kids[i] && kids[i].nodeType === 1) return kids[i];
+      }
+      return null;
+    },
+  });
   _zwParseEl.prototype.hasChildNodes = function () { return this._ensureMutTree().hasChildNodes(); };
   // js-dom M4 R112：detached 解析元素的事件面（WPT Event-dispatch-bubbles "In new Document()"
   // 等——targets 链 [doc, docEl, body, #table, #table-body, #parent] 逐一 addEventListener，
@@ -7212,8 +7318,16 @@
         // 刀126（wptfyi-dom s10k151）：注释按 `-->` 定界（XML 1.0 §2.5——注释体可含
         // `<`/`>`，旧 `indexOf('>')` 跳过遇注释内 `<xpath>`/`<tree>` 类文本会把
         // 伪标签当元素压栈，domxpath/xml_xpath_tests.xml 头注释即整树嵌错根）。
+        // k363（wptfyi-dom）：注释建节点入树（旧只跳过＝种子树丢注释，
+        // DOMParser-parseFromString-xml-empty-nodes「Should generate an empty comment
+        // node」documentElement.firstChild null 3×P→F 实证；XML 1.0 §2.5 注释是
+        // 逻辑节点）。nodeType 8 face 同 text 臂（nodeValue 建后置）。
+        // https://dom.spec.whatwg.org/#concept-node-comment
         if (src.indexOf('<!--', lt) === lt) {
           var cme = src.indexOf('-->', lt + 4);
+          var _k363cm = new _zwXmlNode(8, '#comment');
+          _k363cm.nodeValue = src.slice(lt + 4, cme < 0 ? n : cme);
+          insertTarget().appendChild(_k363cm);
           i = cme < 0 ? n : cme + 3;
           continue;
         }
@@ -7978,6 +8092,14 @@
           // _ensureMutTree ns 链补印的 mime 门恒假（探针 odct=text/html 定谳）。
           _r186root._zwOwnerDoc = d;
           d.documentElement = _r186root;
+          // k363（wptfyi-dom）：三纯 XML mime 的 documentElement mut 树种子——HTML
+          // 管线 foreign-content 规则不适用 XML 解析（`<svg><span>` 的 span 被弹成
+          // svg 兄弟，树形失真且 outerHTML 丢子无法下游重建）。tokenizer 种子臂详
+          // 注见 part03 `_zwK363XmlSeedMutTree`（xhtml+xml 不进——HTML5 实体全表域）。
+          if (d.mimeType !== 'application/xhtml+xml'
+              && typeof globalThis._zwK363XmlSeedMutTree === 'function') {
+            try { globalThis._zwK363XmlSeedMutTree(_r186root, html); } catch (_eK363seed) {}
+          }
         }
       } else {
         d.documentElement = null;
@@ -8651,11 +8773,21 @@
         if (a == null) continue;
         nm = String(a.name != null ? a.name : (a.nodeName != null ? a.nodeName : ''));
         av = String(a.value != null ? a.value : (a.nodeValue != null ? a.nodeValue : ''));
+        // k363（wptfyi-dom）：条目自带 namespaceURI/prefix 优先——proxy 世界 attributes
+        // 视图已携 ns 元数据（setAttributeNS 产物 probe L9 实证 prefix/ns 在场），旧读
+        // 面只取 name/value 使 ns 断 null＝前缀在步 13 被剥（序列化 output 丢
+        // example: 前缀＋xmlns:example 声明——「namespaced attribute」判据面）。
+        var ans = (a.namespaceURI != null && a.namespaceURI !== undefined) ? String(a.namespaceURI) : null;
+        var apf = (a.prefix != null && a.prefix !== undefined && a.prefix !== '') ? String(a.prefix)
+          : (function () { var ci = nm.indexOf(':'); return ci > 0 ? nm.slice(0, ci) : null; })();
         var m = meta ? meta[nm] : (n._nsAttrMeta ? n._nsAttrMeta[nm] : null);
         if (m) {
           out.push({ name: nm, value: av, ns: m.ns == null ? null : String(m.ns),
             prefix: m.prefix != null && m.prefix !== '' ? String(m.prefix) : null,
             local: m.local != null && m.local !== '' ? String(m.local) : nm });
+        } else if (ans != null) {
+          out.push({ name: nm, value: av, ns: ans, prefix: apf,
+            local: apf != null ? nm.slice(apf.length + 1) : nm });
         } else if (xmlMime && (nm === 'xmlns' || nm.indexOf('xmlns:') === 0)) {
           out.push({ name: nm, value: av, ns: _ZW_XMLNS_NS116, prefix: nm === 'xmlns' ? null : 'xmlns', local: nm === 'xmlns' ? 'xmlns' : nm.slice(6) });
         } else {
@@ -8795,6 +8927,31 @@
         qname = local;
         nsInherited = ns;
         out += qname;
+      }
+    }
+    // k363（wptfyi-dom）：scoped registry 序列化边界合成（spec
+    // https://html.spec.whatwg.org/multipage/custom-elements.html#attr-customelementregistry
+    // ＋ https://w3c.github.io/DOM-Parsing/#dfn-xml-serialization）——HTML 命名空间元素
+    // 生效 registry ≠ 序列化上下文且 ≠ global 时，在 xmlns 声明之后、content attributes
+    // 之前发射 `customelementregistry` 合成属性（值恒空串；已有同名 null-ns content
+    // attribute 时透传不重复〔authored 值随属性面自然序列化〕；外来命名空间元素不标记
+    // ——foreign 内 HTML 子按自身 ns 独立判定）。门：trap 世界元素（__zwSelector/
+    // __zwHandle）＋part03 桥在席——XML 轻量树（_zwParseEl/_zwXmlNode 产物）零触碰。
+    if (ns === _ZW_XML_XHTML_NS
+        && (n.__zwSelector != null || n.__zwHandle != null)
+        && typeof globalThis.__zwCeResolveRegistryOf === 'function'
+        && typeof globalThis.__zwCeSerializationContextOf === 'function') {
+      var _k363Own, _k363Ctx;
+      try { _k363Own = globalThis.__zwCeResolveRegistryOf(n); } catch (_eK363o) { _k363Own = undefined; }
+      try { _k363Ctx = globalThis.__zwCeSerializationContextOf(n); } catch (_eK363c) { _k363Ctx = undefined; }
+      var _k363Authored = false;
+      for (var _k363i = 0; _k363i < attrs.length; _k363i++) {
+        if (attrs[_k363i].ns == null && attrs[_k363i].local === 'customelementregistry') { _k363Authored = true; break; }
+      }
+      var _k363OwnGlobal = _k363Own != null && _k363Own === globalThis.customElements;
+      if (_k363Own !== undefined && _k363Ctx !== undefined && !_k363Authored
+          && !_k363OwnGlobal && _k363Own !== _k363Ctx) {
+        out += ' customelementregistry=""';
       }
     }
     // 步骤 13：属性序列化。信任形判定（浏览器真值分岔，见块首注）：全 map 无非 XML

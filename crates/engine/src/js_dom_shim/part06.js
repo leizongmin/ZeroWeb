@@ -16795,10 +16795,30 @@
           var _k124Dm = function (n) {
             if (!n || typeof n !== 'object') return;
             if ((n.nodeType | 0) === 1) {
+              // k363（wptfyi-dom）：解析标记元素跳过容器域盖章——标记 markup 自带
+              // `customelementregistry` 内容属性＝own registry 来自解析（attr-customelementregistry
+              // parse 步：HTML ns 元素 null 钉），容器域槽会遮蔽 resolver 的标记读臂
+              //（slot 早退优先——「serialized boundary reparses as null」面 expected
+              // null got object 根因）。ns＝HTML 门同 resolver 补臂。
+              // https://html.spec.whatwg.org/multipage/custom-elements.html#attr-customelementregistry
+              var _k363Marked = false;
               try {
-                _zwCeElRegSlots.set(n, _k124CtxSlot);
-                if (typeof _zwCeRegStampHandleKey === 'function') _zwCeRegStampHandleKey(n, _k124CtxSlot);
-              } catch (_eK124st) {}
+                if (globalThis.__zwCeScopedActive === true || globalThis.__zwCePageHasCeAttr === true) {
+                  var _k363H = n.__zwHandle;
+                  if (_k363H != null && typeof __zw_has_attr_handle === 'function'
+                      && __zw_has_attr_handle(_k363H, 'customelementregistry') === '1') {
+                    var _k363NsM = (typeof globalThis._zwElementNsFor === 'function')
+                      ? globalThis._zwElementNsFor(null, _k363H) : 'http://www.w3.org/1999/xhtml';
+                    if (_k363NsM === 'http://www.w3.org/1999/xhtml') _k363Marked = true;
+                  }
+                }
+              } catch (_eK363mk) { _k363Marked = false; }
+              if (!_k363Marked) {
+                try {
+                  _zwCeElRegSlots.set(n, _k124CtxSlot);
+                  if (typeof _zwCeRegStampHandleKey === 'function') _zwCeRegStampHandleKey(n, _k124CtxSlot);
+                } catch (_eK124st) {}
+              }
               var _nm = '';
               try { _nm = String(n.localName || n.tagName || '').toLowerCase(); } catch (_eK124nm2) { _nm = ''; }
               var _ctor = (_k124CtxPub && typeof _k124CtxPub.get === 'function' && _nm) ? _k124CtxPub.get(_nm) : undefined;

@@ -9752,7 +9752,15 @@
           if (_vNt237 === 9) { _vDoc237 = _vN237; break; }
           try { _vN237 = (_vN237.host != null) ? _vN237.host : _vN237.parentNode; } catch (_eNp237) { break; }
         }
-        if (_vDoc237 && typeof _zwCeAdoptStampSubtree === 'function') _zwCeAdoptStampSubtree(c237, _vDoc237);
+        if (_vDoc237 && typeof _zwCeAdoptStampSubtree === 'function') {
+          // k363（wptfyi-dom）：同文档旗——SR 视图插入子 ownerDocument 与宿主文档
+          // 同域＝非 adopt（spec concept-node-pre-insert），null own 槽粘滞；跨文档
+          // 子（模板 contents 克隆等）保持 adopt 重钉（I2 面）。`_zwCeNoBc` 域印
+          // 产物 ownerDocument 读 shim 捷径恒主文档，按域印判跨文档。
+          var _k363sd237 = false;
+          try { _k363sd237 = c237.ownerDocument === _vDoc237 && c237._zwCeNoBc !== true; } catch (_eK363sd237) { _k363sd237 = false; }
+          _zwCeAdoptStampSubtree(c237, _vDoc237, undefined, _k363sd237);
+        }
       } catch (_eVw237) {}
     };
     try {
@@ -10783,6 +10791,18 @@
       _defGetter(globalThis.Element && globalThis.Element.prototype, 'customElementRegistry', _k103CerB(globalThis.Element, function () {
         try { return _zwCeResolveElementRegistry(this) || null; } catch (_eCeElG) { return null; }
       }));
+      // 刀k363（wptfyi-dom）：快照/视图世界产物读面——part03 构造点不嫁接刀114
+      // bridge（链上无 Element.prototype），SR 视图嵌套查询产物（
+      // probe zz-k363e PROBE1 nqProto=_zwParseEl）读 customElementRegistry 恒
+      // undefined＝scoped-registry-append 面 227 expected null got undefined。
+      // 无 brand check（_zwParseEl 产物非 instanceof Element；Element.prototype
+      // 品牌包层不动——idlharness「prototype 上取属性须 throw」面不受影响）；
+      // 刀114 桥接产物经 own 成员全量复制取得同语义副本（遮链上 branded
+      // accessor——实例接收者本就合法，语义同形）。
+      // https://github.com/whatwg/html/issues/10854
+      _defGetter(typeof _zwParseEl === 'function' ? _zwParseEl.prototype : null, 'customElementRegistry', function () {
+        try { return _zwCeResolveElementRegistry(this) || null; } catch (_eCePeG) { return null; }
+      });
       _defGetter(globalThis.Document && globalThis.Document.prototype, 'customElementRegistry', _zwCeDocGetter ? _k103CerB(globalThis.Document, _zwCeDocGetter) : _zwCeDocGetter);
       _defGetter(globalThis.ShadowRoot && globalThis.ShadowRoot.prototype, 'customElementRegistry', _zwCeSrGetter ? _k103CerB(globalThis.ShadowRoot, _zwCeSrGetter) : _zwCeSrGetter);
       // 刀103'：enumerable true＋getter name 规范形钉（idlharness enumerable/name
@@ -23551,7 +23571,14 @@
           // 域 null 印直子插入 handle 容器后按 adopt 重解析重钉（容器域第 3 参同上）。
           try {
             if (_r4600c.nodeType === 1 && typeof _zwCeAdoptStampSubtree === 'function') {
-              _zwCeAdoptStampSubtree(_r4600c, globalThis.document, _k124Pr);
+              // k363（wptfyi-dom）：同文档插入旗（spec concept-node-pre-insert 不换文档
+              // 即不 adopt）——主文档产物展平进主文档容器＝null own 槽粘滞；contents
+              // 文档产物（ownerDocument ≠ 主文档）保持 adopt 重钉。`_zwCeNoBc` 域印
+              // 产物（template contents，owner document 无 BC）ownerDocument 读 shim
+              // 捷径恒主文档，须按域印判跨文档（Element-innerHTML 面 177 实证）。
+              var _k363sd = false;
+              try { _k363sd = _r4600c.ownerDocument === globalThis.document && _r4600c._zwCeNoBc !== true; } catch (_eK363sd) { _k363sd = false; }
+              _zwCeAdoptStampSubtree(_r4600c, globalThis.document, _k124Pr, _k363sd);
             }
           } catch (_eK124fk) {}
           // 刀k228：added 记平子（R47 约定 addedNodes=平子）——fragment 空壳不入列
@@ -23670,7 +23697,13 @@
         if (_k124an && typeof _k124an === 'object'
             && (_k124an.nodeType === 1 || _k124an.nodeType === 11)
             && typeof _zwCeAdoptStampSubtree === 'function') {
-          _zwCeAdoptStampSubtree(_k124an, globalThis.document, _k124Pr);
+          // k363（wptfyi-dom）：同文档插入旗（同 23553 臂注）——ownerDocument 与主
+          // 文档同域＝非 adopt 插入，显式 null own 槽粘滞不重钉；`_zwCeNoBc` 域印
+          // 产物（template contents）ownerDocument 读 shim 捷径恒主文档，按域印判
+          // 跨文档保持 adopt 重钉（Element-innerHTML 面 177 实证）。
+          var _k363sdA = false;
+          try { _k363sdA = _k124an.ownerDocument === globalThis.document && _k124an._zwCeNoBc !== true; } catch (_eK363sdA) { _k363sdA = false; }
+          _zwCeAdoptStampSubtree(_k124an, globalThis.document, _k124Pr, _k363sdA);
         }
       } catch (_eK124ai) {}
     }

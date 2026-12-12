@@ -3211,6 +3211,56 @@
                   .replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/ /g, '&nbsp;');
                 attrStr += ' is="' + _k48IsvEsc + '"';
               }
+              // 刀k363（wptfyi-dom）：HTML 序列化 registry 边界合成——page2 面
+              //（scoped-custom-element-registry-serialization 11F「入口一致」簇）。
+              // spec（scoped registry 序列化边界，attr-customelementregistry ＋
+              // serialising-html-fragments）：HTML 命名空间元素生效 registry ≠ 序列化
+              // 上下文（__zwCeSerializationContextOf：父元素/template→null/shadow 根
+              // 槽位/fragment·分离→owner doc 默认）且 ≠ global 时，在 content
+              // attributes（含 is 重物化）之前合成 `customelementregistry=""`（值恒
+              // 空串；已有同名 content attribute 时透传不重复；非 HTML ns 元素不合成
+              // ——svg/g foreign 面 L228 判据）。合成不驻 live 属性面（hasAttribute
+              // 恒 false——L214 钉面），仅序列化输出；重解析经 attr-customelementregistry
+              // parse 步章回 null registry（幂等：authored 属性面透传同字节）。本
+              // outerHTML getter 是 innerHTML/getHTML/shadow innerHTML 子元素递归的
+              // 唯一 detached 标签发射点（part04 innerHTML getter 元素子走
+              // `_ihn.outerHTML`；_zwGetHtmlKids180 无资格根回落 proxy innerHTML）。
+              // sel 挂载域走 host `__zw_get_outer_html`（Rust 序列化器）——corpus
+              // 无钉面，FIXME 后续片按需补。
+              try {
+                var _k363px = (typeof _makeProxy === 'function') ? _makeProxy(sel, handle) : null;
+                // 刀k363（wptfyi-dom）：NoBc 域印发射抑制——contents 克隆深印章
+                // （_r145StampNoBc：NoBc＋null 槽全后代）产物插入 BC 文档树时
+                // insert-restamp 被门口卫兵拦（plain 页零 scoped 活性零 parse
+                // 印章——remove-next-sibling-during-replace-with dom 页＋r380
+                // 桥测实证 post.own=null 伪影照读误发射）。scoped／parse 印章页
+                // A2 重钉把 NoBc 产物收敛进父域（NoBc-null 对不共存）；门侧
+                // NoBc 抑制恰覆盖「NoBc 印＋own null＋ctx 非 null」伪影集，
+                // 真实显式 null option 元素（createElement option，无 NoBc 印）
+                // 发射不受影响（serialization 页「null child of global parent」
+                // 面零变化）。读不到印（undefined）时回落原判定（fail-open 至
+                // r3 行为——scoped 页已验全绿面）。
+                if (_k363px
+                    && _k363px._zwCeNoBc !== true
+                    && typeof globalThis.__zwCeResolveRegistryOf === 'function'
+                    && typeof globalThis.__zwCeSerializationContextOf === 'function'
+                    && String(_k363px.namespaceURI || '') === 'http://www.w3.org/1999/xhtml') {
+                  var _k363Own = globalThis.__zwCeResolveRegistryOf(_k363px);
+                  var _k363Ctx = globalThis.__zwCeSerializationContextOf(_k363px);
+                  var _k363Authored = false;
+                  if (names) {
+                    var _k363nm = String(names).split('|');
+                    for (var _k363ni = 0; _k363ni < _k363nm.length; _k363ni++) {
+                      if (_k363nm[_k363ni] === 'customelementregistry') { _k363Authored = true; break; }
+                    }
+                  }
+                  var _k363Global = _k363Own != null && _k363Own === globalThis.customElements;
+                  if (_k363Own !== undefined && _k363Ctx !== undefined && !_k363Authored
+                      && !_k363Global && _k363Own !== _k363Ctx) {
+                    attrStr = ' customelementregistry=""' + attrStr;
+                  }
+                }
+              } catch (_eK363hs) {}
               if (VOID[tag.toLowerCase()]) return '<' + tag + attrStr + '>';
               // WC-M2 / 切片 8（wptfyi-dom，2026-11-24）：内容面走 **innerHTML
               // getter 同源融合视图**（_zwLocalChildNodes 种子 + _handleChildren
@@ -20217,6 +20267,17 @@
               for (var _ihMi = 0; _ihMi < _ihAdded.length; _ihMi++) {
                 var _ihMk = _ihAdded[_ihMi];
                 var _ihMw = (_ihMk && _ihMk.nodeType === 1) ? _wcRebuildAsHandle(_ihMk, _k8CtxSlot) : _ihMk;
+                // 刀k363（wptfyi-dom）：TEMPLATE 容器 contents 顶层产物盖 `_zwCeNoBc`
+                // 域印——嵌套模板递归臂（part03 _wcRebuildAsHandle TEMPLATE 子逐元素）
+                // 只盖重建源本身为 template 的子，顶层产物 rebuild 源是普通元素＝域印
+                // 缺失；而 handle 产物 ownerDocument 走 shim 捷径恒主文档，插入同文档
+                // 旗（part05 `_k363sd` 族）据此误判非 adopt → null own 槽粘滞不重钉
+                //（Element-innerHTML「innerHTML on a template with a scoped registry」
+                // 面 177 append 后 expected global got null 实证）。contents owner
+                // document 无 browsing context，插入任何 BC 文档即 concept-node-adopt
+                // 文档变更，域印是旗运算可读的跨文档载体（与 ctx NULL 印同门 `_k8IsTpl`）。
+                // https://html.spec.whatwg.org/multipage/dom.html#template-contents-owner-document
+                if (_ihMw && _k8IsTpl) { try { _ihMw._zwCeNoBc = true; } catch (_eK363nb2) {} }
                 if (_ihMw && _ihMw !== _ihMk && _ihMw.__zwHandle && _zwNodeParent) {
                   _zwNodeParent[_ihMw.__zwHandle] = { parentSel: null, parentHandle: handle, nextSibling: null };
                 }
