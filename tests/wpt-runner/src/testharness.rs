@@ -5270,6 +5270,14 @@ pub const NET_API_CORPUS_SUBDIRS: &[&str] = &[
     // .js——navigator.serviceWorker 源筛）通用排除，媒体消费面（audio progress/
     // video play）引擎缺席为诚实红。
     "fetch/range",
+    // wptfyi-network fetch/api 余量分片三首刀（刀security-1xx）：HTTP 1xx 信息性
+    // 状态面——1xx-response.any.js 四子测（pipe=status(100)/(101)/(103)/(199)，
+    // 静态回退 pipe 通道 ＋ /common/text-plain.txt 载体）。shim 刀面＝settleFetch
+    // 1xx 门（100/103/199 → network error；101 → accepted 空体——null body status
+    // 剥体）。sparse 语料仅两文件（fetch-security-1xx-subset.sh）：fetch/security
+    // 余面（dangling-markup / embedded-credentials / redirect-to-url-with-
+    // credentials）深导航基建面不入本轮，余量挂账。
+    "fetch/security",
     "fetch/data-urls",
     "fetch/content-type",
     "fetch/content-length",

@@ -8615,10 +8615,12 @@
     var bodyArg = body.indexOf('__zw_bytes:') === 0 ? _zwDecodeBytesPrefix(body) : body;
     // net-api M2-S3c：null body status（fetch spec #null-body-status——204/205/304）
     // wire 响应体置 null——`response.body` 须为 null 而非空流（response-null-body
-    // 族断言 `body === null`；.text() 空串语义不变）。101 仅信息性响应面，fetch
-    // 通道不可达，不入表。
+    // 族断言 `body === null`；.text() 空串语义不变）。101 经刀security-1xx 后
+    // fetch 通道可达（fetch/security/1xx-response.any.js「accepted, with removing
+    // body」面）——101 ∈ null body status（§2.2.3），main fetch 步骤 22 剥体同表。
     // https://fetch.spec.whatwg.org/#null-body-status
-    if (status === 204 || status === 205 || status === 304) bodyArg = null;
+    // https://fetch.spec.whatwg.org/#concept-main-fetch
+    if (status === 101 || status === 204 || status === 205 || status === 304) bodyArg = null;
     // net-api M5-S11：wire 头保真判定（须在构造前——Response ctor 对 string body 的
     // spec 默认 content-type 注入不适用于网络响应：wire 头无 content-type → 可见头表
     // 不得凭空出现，getallresponseheaders-after-reuse headers-basic.asis「仅 foo-test」
@@ -11128,6 +11130,31 @@
             delete globalThis.__zw_pending[currentId || id];
             reject(new TypeError('Failed to fetch'));
             return;
+          }
+          // 刀security-1xx（wptfyi-network fetch/api 分片三）：HTTP 1xx 信息性状态
+          // 门。fetch spec HTTP-network fetch 步骤 8.5——100–199 全体 informational
+          // response，Continue/Early-Hints 语义下循环**等最终响应**：fetch() 通道
+          // processEarlyHintsResponse 为 null（仅 websocket 模式 101、103＋非空
+          // processEarlyHintsResponse 才 break 循环），单状态行端点（pipe=status(N)）
+          // 连接随信息性响应终结、最终响应永不到达 → 终局 network error（TypeError
+          // reject）。101 例外——whatwg/fetch#1397 测试面将其定格「accepted, with
+          // removing body」：101 ∈ null body status（§2.2.3），main fetch 步骤 22
+          // 剥体（_makeResponseFromWire null body 表），resolve＋status 101＋空体。
+          // 门置于 _makeResponseFromWire/CORP/redirect 全策略门之前——信息性响应
+          // 在网络层消费，永不进入响应策略链。
+          //   https://fetch.spec.whatwg.org/#concept-http-network-fetch
+          //   https://fetch.spec.whatwg.org/#concept-main-fetch
+          //   https://fetch.spec.whatwg.org/#concept-status
+          //   https://github.com/whatwg/fetch/issues/1397
+          if (typeof raw === 'string' && raw.indexOf('__zwfr:') === 0) {
+            var _frP1 = raw.indexOf('\x1f');
+            var _frStatus = _frP1 > 0 ? parseInt(raw.slice(7, _frP1), 10) || 0 : 0;
+            if (_frStatus >= 100 && _frStatus <= 199 && _frStatus !== 101) {
+              settled = true;
+              delete globalThis.__zw_pending[currentId || id];
+              reject(new TypeError('Failed to fetch'));
+              return;
+            }
           }
           var response = _makeResponseFromWire(raw);
           // 刀nosniff-corp：Cross-Origin-Resource-Policy 门（fetch spec cross-origin
