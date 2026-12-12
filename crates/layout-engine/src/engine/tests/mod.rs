@@ -1148,3 +1148,4 @@ mod r6922_orthogonal_flex_translation_pin;
 /// R6922G12KV4 竖排 flex 基线组嵌套容器合成链钉测（行内叶链不钳／合成链钳位
 /// [0,w−ml−mr]／块级前进量只取 x）。
 mod r6922g12_nested_baseline_chain_pin;
+mod r6922g13_vrl_mirror_chain_pin;
