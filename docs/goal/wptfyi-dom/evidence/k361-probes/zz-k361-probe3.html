@@ -1,0 +1,98 @@
+<!DOCTYPE HTML>
+<meta charset="utf-8">
+<title>k361 probe3: materialization registry resolve direct shots</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<div id="container"></div>
+<script>
+let elementCount = 0;
+function mkCE() {
+  const log = [];
+  const name = `custom-elem-${++elementCount}`;
+  const cls = class extends HTMLElement {
+    constructor() { super(); log.push("constructed"); }
+    connectedCallback() { log.push("connected"); }
+  };
+  customElements.define(name, cls);
+  return { name, cls, log };
+}
+function regName(r, iframe) {
+  if (r === undefined) return "undefined";
+  if (r === null) return "null";
+  if (iframe && r === iframe.contentWindow.customElements) return "IFRAME-REG";
+  if (r === customElements) return "MAIN-REG";
+  return "other:" + (r && r.constructor && r.constructor.name);
+}
+function regOf(el) {
+  try { return globalThis.__zwCeResolveRegistryOf(el); } catch (e) { return "throw:" + e; }
+}
+
+// E4-a: adopt 后流式 write 普通 div——ownerDocument 域
+promise_test(async (t) => {
+  const iframe = document.createElement("iframe");
+  t.add_cleanup(() => { iframe.remove(); target.remove(); });
+  iframe.srcdoc = "<!doctype html><body></body>";
+  await new Promise(r => { iframe.addEventListener("load", r, { once: true }); document.body.appendChild(iframe); });
+  const target = document.getElementById("container").appendChild(document.createElement("div"));
+  const writer = target.streamHTMLUnsafe().getWriter();
+  await writer.write("<p></p>");
+  iframe.contentDocument.body.appendChild(target);
+  const od = target.ownerDocument;
+  assert_equals(od, iframe.contentDocument, `E4-a target.ownerDocument after adopt: ${od === document ? "MAIN-DOC" : od === iframe.contentDocument ? "IFRAME-DOC" : "other"}`);
+  await writer.write("<div id='d1'>x</div>");
+  await writer.close();
+  const d1 = target.querySelector("#d1");
+  assert_not_equals(d1, null, "E4-a d1 exists");
+  assert_equals(d1.ownerDocument, iframe.contentDocument, `E4-a d1.ownerDocument: ${d1.ownerDocument === document ? "MAIN-DOC" : d1.ownerDocument === iframe.contentDocument ? "IFRAME-DOC" : "other"}`);
+}, "E4-a streamed node ownerDocument after adopt");
+
+// E4-b: adopt 后 resolve(target) 域
+promise_test(async (t) => {
+  const iframe = document.createElement("iframe");
+  t.add_cleanup(() => { iframe.remove(); target.remove(); });
+  iframe.srcdoc = "<!doctype html><body></body>";
+  await new Promise(r => { iframe.addEventListener("load", r, { once: true }); document.body.appendChild(iframe); });
+  const target = document.getElementById("container").appendChild(document.createElement("div"));
+  assert_equals(regOf(target), customElements, `E4-b pre-adopt resolve(target)=${regName(regOf(target), iframe)}`);
+  iframe.contentDocument.body.appendChild(target);
+  assert_equals(regOf(target), iframe.contentWindow.customElements, `E4-b post-adopt resolve(target)=${regName(regOf(target), iframe)}`);
+  const writer = target.streamHTMLUnsafe().getWriter();
+  await writer.write("<p></p>");
+  await writer.write("<section></section>");
+  await writer.close();
+  const sec = target.querySelector("section");
+  assert_equals(regOf(sec), iframe.contentWindow.customElements, `E4-b resolve(streamed section)=${regName(regOf(sec), iframe)}`);
+}, "E4-b resolveElementRegistry after adopt");
+
+// E4-c: adopt 后流式 CE——构造域直拍
+promise_test(async (t) => {
+  const iframe = document.createElement("iframe");
+  t.add_cleanup(() => { iframe.remove(); target.remove(); });
+  iframe.srcdoc = "<!doctype html><body></body>";
+  await new Promise(r => { iframe.addEventListener("load", r, { once: true }); document.body.appendChild(iframe); });
+  const { name, log } = mkCE();
+  const iframeLog = [];
+  const IframeCE = class extends iframe.contentWindow.HTMLElement {
+    constructor() { super(); iframeLog.push("constructed"); }
+    connectedCallback() { iframeLog.push("connected"); }
+  };
+  iframe.contentWindow.customElements.define(name, IframeCE);
+  const target = document.getElementById("container").appendChild(document.createElement("div"));
+  const writer = target.streamHTMLUnsafe().getWriter();
+  await writer.write("<p></p>");
+  iframe.contentDocument.body.appendChild(target);
+  await writer.write(`<${name}></${name}>`);
+  await writer.close();
+  const el = target.querySelector(name);
+  assert_not_equals(el, null, "E4-c el exists");
+  const elReg = regOf(el);
+  const isIframe = el instanceof IframeCE;
+  const ctorName = el && el.constructor && el.constructor.name;
+  assert_equals(elReg, iframe.contentWindow.customElements, `E4-c resolve(el)=${regName(elReg, iframe)}; ctor=${ctorName}; instanceofIframeCE=${isIframe}; mainLog=${JSON.stringify(log)}; iframeLog=${JSON.stringify(iframeLog)}`);
+  assert_array_equals(iframeLog, ["constructed", "connected"], `E4-c iframeLog=${JSON.stringify(iframeLog)}`);
+  assert_array_equals(log, [], `E4-c mainLog=${JSON.stringify(log)}`);
+}, "E4-c streamed CE constructor domain after adopt");
+</script>
+</body>
+</html>

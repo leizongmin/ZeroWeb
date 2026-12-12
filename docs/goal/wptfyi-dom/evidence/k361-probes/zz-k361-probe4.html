@@ -1,0 +1,65 @@
+<!DOCTYPE HTML>
+<meta charset="utf-8">
+<title>k361 probe4: materialized node form inspection</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<div id="container"></div>
+<script>
+function dumpNode(n) {
+  if (!n) return "null";
+  var parts = [];
+  parts.push("tag=" + (n.tagName || n.nodeName || "?"));
+  parts.push("handle=" + (n.__zwHandle != null ? String(n.__zwHandle).slice(0, 8) : "none"));
+  parts.push("sel=" + (n.__zwSelector != null ? "yes" : "none"));
+  try { parts.push("ctor=" + (n.constructor && n.constructor.name)); } catch (e) { parts.push("ctor=?"); }
+  var pd = null;
+  try { pd = Object.getOwnPropertyDescriptor(n, "ownerDocument"); } catch (e) { pd = null; }
+  parts.push("ownOd=" + (pd ? (pd.get ? "getter" : "value") : "proto"));
+  var od = null;
+  try { od = n.ownerDocument; } catch (e) { od = "throw"; }
+  try { parts.push("odIsMain=" + (od === document)); } catch (e) { parts.push("od=?"); }
+  return parts.join(" ");
+}
+function dumpDoc(d) {
+  if (!d) return "null";
+  if (d === document) return "MAIN";
+  return "doc(body-kids=" + (d.body ? d.body.childNodes.length : "?") + ")";
+}
+
+// E5-a: adopt 后流式普通 div 形态全拍
+promise_test(async (t) => {
+  const iframe = document.createElement("iframe");
+  t.add_cleanup(() => { iframe.remove(); target.remove(); });
+  iframe.srcdoc = "<!doctype html><body></body>";
+  await new Promise(r => { iframe.addEventListener("load", r, { once: true }); document.body.appendChild(iframe); });
+  const target = document.getElementById("container").appendChild(document.createElement("div"));
+  const writer = target.streamHTMLUnsafe().getWriter();
+  await writer.write("<p></p>");
+  iframe.contentDocument.body.appendChild(target);
+  await writer.write("<div id='d1'>x</div>");
+  await writer.close();
+  const d1 = target.querySelector("#d1");
+  assert_not_equals(d1, null, "E5-a d1 exists");
+  let msg = "E5-a dump d1: " + dumpNode(d1);
+  assert_equals(d1.ownerDocument, iframe.contentDocument, msg);
+}, "E5-a adopted-stream div form dump");
+
+// E5-b: 对照——iframe 元素会话（B1-G1 形）同字段
+promise_test(async (t) => {
+  const iframe = document.createElement("iframe");
+  t.add_cleanup(() => iframe.remove());
+  iframe.srcdoc = "<!doctype html><body><div id='tgt'></div></body>";
+  await new Promise(r => { iframe.addEventListener("load", r, { once: true }); document.body.appendChild(iframe); });
+  const tgt = iframe.contentDocument.getElementById("tgt");
+  const writer = tgt.streamHTMLUnsafe().getWriter();
+  await writer.write("<div id='d2'>y</div>");
+  await writer.close();
+  const d2 = tgt.querySelector("#d2");
+  assert_not_equals(d2, null, "E5-b d2 exists");
+  let msg = "E5-b dump d2: " + dumpNode(d2);
+  assert_equals(d2.ownerDocument, iframe.contentDocument, msg);
+}, "E5-b iframe-session div form dump (control)");
+</script>
+</body>
+</html>

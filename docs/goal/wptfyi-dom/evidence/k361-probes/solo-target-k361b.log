@@ -1,0 +1,70 @@
+bash tests/wpt-runner/scripts/fetch-gap-batch1-subset.sh
+gap-batch1 corpus subset already present (WPT 315976933870b34d6ea30e3f6643403edae678ba); FORCE=1 to refetch
+rustc -O scripts/test-guard.rs -o target/test-guard
+cargo build --release --bin zero-wpt-runner
+    Finished `release` profile [optimized] target(s) in 0.19s
+./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit 1800 -- ./target/release/zero-wpt-runner testharness-domparsing domparsing/stream-html-custom-element.html
+ZWRT-PAGE domparsing/stream-html-custom-element.html
+Pass domparsing/stream-html-custom-element.html :: streamHTML on Element invokes CE reactions synchronously for removed children and on write
+Pass domparsing/stream-html-custom-element.html :: streamHTML on ShadowRoot invokes CE reactions synchronously for removed children and on write
+Pass domparsing/stream-html-custom-element.html :: streamHTMLUnsafe on Element invokes CE reactions synchronously for removed children and on write
+Pass domparsing/stream-html-custom-element.html :: streamHTMLUnsafe on ShadowRoot invokes CE reactions synchronously for removed children and on write
+Pass domparsing/stream-html-custom-element.html :: streamReplaceWithHTML on ChildNode invokes CE reactions synchronously for replaced element and on write
+Pass domparsing/stream-html-custom-element.html :: streamReplaceWithHTMLUnsafe on ChildNode invokes CE reactions synchronously for replaced element and on write
+Pass domparsing/stream-html-custom-element.html :: streamAppendHTML on Element invokes CE reactions on write/close without removing existing elements
+Pass domparsing/stream-html-custom-element.html :: streamAppendHTML on ShadowRoot invokes CE reactions on write/close without removing existing elements
+Pass domparsing/stream-html-custom-element.html :: streamAppendHTMLUnsafe on Element invokes CE reactions on write/close without removing existing elements
+Pass domparsing/stream-html-custom-element.html :: streamAppendHTMLUnsafe on ShadowRoot invokes CE reactions on write/close without removing existing elements
+Pass domparsing/stream-html-custom-element.html :: streamPrependHTML on Element invokes CE reactions on write/close without removing existing elements
+Pass domparsing/stream-html-custom-element.html :: streamPrependHTML on ShadowRoot invokes CE reactions on write/close without removing existing elements
+Pass domparsing/stream-html-custom-element.html :: streamPrependHTMLUnsafe on Element invokes CE reactions on write/close without removing existing elements
+Pass domparsing/stream-html-custom-element.html :: streamPrependHTMLUnsafe on ShadowRoot invokes CE reactions on write/close without removing existing elements
+Pass domparsing/stream-html-custom-element.html :: streamBeforeHTML on ChildNode invokes CE reactions on write/close without removing target element
+Pass domparsing/stream-html-custom-element.html :: streamBeforeHTMLUnsafe on ChildNode invokes CE reactions on write/close without removing target element
+Pass domparsing/stream-html-custom-element.html :: streamAfterHTML on ChildNode invokes CE reactions on write/close without removing target element
+Pass domparsing/stream-html-custom-element.html :: streamAfterHTMLUnsafe on ChildNode invokes CE reactions on write/close without removing target element
+Pass domparsing/stream-html-custom-element.html :: streamHTML with replaceWithChildrenElements preserves scoped customElementRegistry
+Pass domparsing/stream-html-custom-element.html :: streamHTML should use scoped custom element registry
+Pass domparsing/stream-html-custom-element.html :: streamHTML on ShadowRoot uses ShadowRoot's customElementRegistry
+Pass domparsing/stream-html-custom-element.html :: streamHTMLUnsafe with replaceWithChildrenElements preserves scoped customElementRegistry
+Pass domparsing/stream-html-custom-element.html :: streamHTMLUnsafe should use scoped custom element registry
+Pass domparsing/stream-html-custom-element.html :: streamHTMLUnsafe on ShadowRoot uses ShadowRoot's customElementRegistry
+Pass domparsing/stream-html-custom-element.html :: streamAppendHTML with replaceWithChildrenElements preserves scoped customElementRegistry
+Pass domparsing/stream-html-custom-element.html :: streamAppendHTML should use scoped custom element registry
+Pass domparsing/stream-html-custom-element.html :: streamAppendHTML on ShadowRoot uses ShadowRoot's customElementRegistry
+Pass domparsing/stream-html-custom-element.html :: streamAppendHTMLUnsafe with replaceWithChildrenElements preserves scoped customElementRegistry
+Pass domparsing/stream-html-custom-element.html :: streamAppendHTMLUnsafe should use scoped custom element registry
+Pass domparsing/stream-html-custom-element.html :: streamAppendHTMLUnsafe on ShadowRoot uses ShadowRoot's customElementRegistry
+Pass domparsing/stream-html-custom-element.html :: streamPrependHTML with replaceWithChildrenElements preserves scoped customElementRegistry
+Pass domparsing/stream-html-custom-element.html :: streamPrependHTML should use scoped custom element registry
+Pass domparsing/stream-html-custom-element.html :: streamPrependHTML on ShadowRoot uses ShadowRoot's customElementRegistry
+Pass domparsing/stream-html-custom-element.html :: streamPrependHTMLUnsafe with replaceWithChildrenElements preserves scoped customElementRegistry
+Pass domparsing/stream-html-custom-element.html :: streamPrependHTMLUnsafe should use scoped custom element registry
+Pass domparsing/stream-html-custom-element.html :: streamPrependHTMLUnsafe on ShadowRoot uses ShadowRoot's customElementRegistry
+Pass domparsing/stream-html-custom-element.html :: streamHTMLUnsafe: CE callbacks run before the next inline script in the same chunk
+Pass domparsing/stream-html-custom-element.html :: streamAppendHTMLUnsafe: CE callbacks run before the next inline script in the same chunk
+Pass domparsing/stream-html-custom-element.html :: streamPrependHTMLUnsafe: CE callbacks run before the next inline script in the same chunk
+Pass domparsing/stream-html-custom-element.html :: streamBeforeHTMLUnsafe: CE callbacks run before the next inline script in the same chunk
+Pass domparsing/stream-html-custom-element.html :: streamAfterHTMLUnsafe: CE callbacks run before the next inline script in the same chunk
+Pass domparsing/stream-html-custom-element.html :: streamReplaceWithHTMLUnsafe: CE callbacks run before the next inline script in the same chunk
+Pass domparsing/stream-html-custom-element.html :: Streamed nodes in an iframe have the iframe document as ownerDocument, and stream is in the iframe's realm
+Fail domparsing/stream-html-custom-element.html :: Streamed nodes in a DOMParser document have the DOMParser document as ownerDocument
+  assert_equals: DIV ownerDocument must be the DOMParser document expected object "[object Object]" but got Document node with 2 children
+Pass domparsing/stream-html-custom-element.html :: Streamed nodes into <template> have tpl.content.ownerDocument as their ownerDocument
+Pass domparsing/stream-html-custom-element.html :: streamHTML on <template> does not construct or upgrade top-level or nested custom elements
+Pass domparsing/stream-html-custom-element.html :: streamHTML on a disconnected target with scoped registry constructs custom elements before write() resolves
+Pass domparsing/stream-html-custom-element.html :: streamHTML with misnested formatting elements (<b><div><my-ce></my-ce></b></div>) invokes adoption agency CE reactions in order
+Pass domparsing/stream-html-custom-element.html :: streamHTMLUnsafe on <template> does not construct or upgrade top-level or nested custom elements
+Pass domparsing/stream-html-custom-element.html :: streamHTMLUnsafe on a disconnected target with scoped registry constructs custom elements before write() resolves
+Pass domparsing/stream-html-custom-element.html :: streamHTMLUnsafe with misnested formatting elements (<b><div><my-ce></my-ce></b></div>) invokes adoption agency CE reactions in order
+Pass domparsing/stream-html-custom-element.html :: streamAppendHTML on <template> does not construct or upgrade top-level or nested custom elements
+Pass domparsing/stream-html-custom-element.html :: streamAppendHTML on a disconnected target with scoped registry constructs custom elements before write() resolves
+Pass domparsing/stream-html-custom-element.html :: streamAppendHTML with misnested formatting elements (<b><div><my-ce></my-ce></b></div>) invokes adoption agency CE reactions in order
+Pass domparsing/stream-html-custom-element.html :: streamAppendHTMLUnsafe on <template> does not construct or upgrade top-level or nested custom elements
+Pass domparsing/stream-html-custom-element.html :: streamAppendHTMLUnsafe on a disconnected target with scoped registry constructs custom elements before write() resolves
+Pass domparsing/stream-html-custom-element.html :: streamAppendHTMLUnsafe with misnested formatting elements (<b><div><my-ce></my-ce></b></div>) invokes adoption agency CE reactions in order
+Fail domparsing/stream-html-custom-element.html :: streamHTMLUnsafe uses the new document's registry after the target is adopted mid-stream
+  assert_array_equals: the original document's definition must not be used lengths differ, expected array [] length 0, got ["connected"] length 1
+Fail domparsing/stream-html-custom-element.html :: streamHTMLUnsafe uses the new document's registry after the target is adopted mid-stream for children of a replaceWithChildrenElements element
+  assert_array_equals: the original document's definition must not be used lengths differ, expected array [] length 0, got ["connected"] length 1
+make: *** [Makefile:1349: testharness-domparsing] Error 1
