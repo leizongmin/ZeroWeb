@@ -13,8 +13,10 @@
 # **显式不拉（记账，重入条件见括号）**：
 # - fetch/api/redirect|urls|scheme（wptserve .py 端点重依赖——runner fixture 通道扩展后；
 #   cors 域 M4-S23 起拉取——preflight cache/OPTIONS 三前置已落）
-# - fetch/api/policies|metadata|cross-origin-resource-policy|local-network-access|security
-#   （策略/头面——security-hardening goal 域）
+# - fetch/api/policies：DC-3 全量对账 C 腿（刀dc3-c1，2026-12-13）起拉取——Referrer-Policy/
+#   CSP sidecar 转注入 + absolute_helpers executor 载荷通道落地；余
+#   fetch/api/metadata|cross-origin-resource-policy|local-network-access|security（策略/
+#   头面——security-hardening goal 域）
 # - fetch/http-cache|stale-while-revalidate|content-encoding|connection-pool|range|nosniff|orb|corb
 #   （HTTP 栈本体/内容编码/ORB 读取算法——goal 排除「HTTP 栈本身」；nosniff 策略面归 security）
 # - fetch/compression-dictionary|fetch-later（新 API + 服务器基建，二期评估）
@@ -53,6 +55,11 @@ DIRS=(
   # ── fetch/api/redirect：net-api-compat-v3 M1b（redirect.py per-token stash
   #    fixture 落地后导入；.h2. 形态案 runner 无 HTTP/2 skip 规则排除）──
   "fetch/api/redirect"
+  # ── fetch/api/policies：DC-3 全量对账 C 腿（刀dc3-c1，2026-12-13）——4 referrer
+  #    窗面页（Referrer-Policy sidecar meta 转注入）+ csp-blocked（CSP sidecar
+  #    转注入）；worker wrapper 5 页 net-api worker 执行面源筛排除、SW 注册页 4 页
+  #    net_api_case_skipped 筛减记账──
+  "fetch/api/policies"
   "fetch/data-urls"
   "fetch/data-urls/resources"
   "fetch/content-type"

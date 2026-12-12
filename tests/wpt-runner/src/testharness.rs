@@ -5270,6 +5270,15 @@ pub const NET_API_CORPUS_SUBDIRS: &[&str] = &[
     // .js——navigator.serviceWorker 源筛）通用排除，媒体消费面（audio progress/
     // video play）引擎缺席为诚实红。
     "fetch/range",
+    // wptfyi-network DC-3 全量对账 C 腿（刀dc3-c1）：fetch/api/policies 策略头
+    // 面——4 referrer 窗面页（Referrer-Policy sidecar → meta referrer 转注入）
+    // ＋ csp-blocked（CSP sidecar → meta http-equiv 转注入，两注入 run_net_api_
+    // cases options.inject_sidecar scoped 挂）；executor js 经 absolute_helpers
+    // 载荷通道（模板 token 同页面源替换）。worker wrapper 5 页由通用源筛排除
+    //（`new Worker(` 字面——net-api「worker 执行面」既有口径）；SW 注册页 4 页
+    // 由 net_api_case_skipped 筛减（service_worker_test 封装在 test-helpers
+    // 内无源字面，漏检堵门）。sparse 语料 31 文件（20-net-api-compat.sh DIRS）。
+    "fetch/api/policies",
     // wptfyi-network fetch/api 余量分片三首刀（刀security-1xx）：HTTP 1xx 信息性
     // 状态面——1xx-response.any.js 四子测（pipe=status(100)/(101)/(103)/(199)，
     // 静态回退 pipe 通道 ＋ /common/text-plain.txt 载体）。shim 刀面＝settleFetch
@@ -5618,6 +5627,13 @@ fn net_api_case_skipped(relative: &str, source: &str) -> bool {
     if relative.contains("/resources/") {
         return true;
     }
+    // 刀dc3-c1：fetch/api/policies SW 注册页——service_worker_test() 封装在
+    // test-helpers.sub.js（runner 无 SW 注册管道，语料 helper 亦未导入），
+    // 页面源无 `navigator.serviceWorker` 字面使通用源筛漏检——页红 ScriptError
+    // 伪败，按 worker 族管道同因筛减记账（SW 管道落地后重入）。
+    if relative.starts_with("fetch/api/policies/") && name.contains("-service-worker.") {
+        return true;
+    }
     source.contains("<iframe")
         || source.contains("createElement('iframe')")
         || source.contains("createElement(\"iframe\")")
@@ -5904,6 +5920,13 @@ fn run_any_js_corpus_subdirs_with_helpers_variants(
                     .filter_map(|(src, local)| {
                         read_corpus_to_string(wpt_root.join(local))
                             .ok()
+                            // 刀dc3-c1：absolute-helper 载荷同页面源 substitution
+                            // 面——executor js 内嵌 {{domains}}/{{ports}} token
+                            //（referrer-origin.js 跨源臂），上游 wptserve 对 js
+                            // 载荷同替换，runner 侧 `<script src>` 相对内联路径
+                            //（inline_local_scripts）不触 token。本 walker 全部
+                            // 调用点 absolute_helpers 恒 &[]，既有账零波及。
+                            .map(|content| apply_wpt_substitutions(&content))
                             .map(|content| ((*src).to_string(), content))
                     })
                     .collect();
@@ -5983,12 +6006,37 @@ pub fn run_net_api_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, 
         NET_API_CORPUS_SUBDIRS,
         filter,
         net_api_case_skipped,
-        &[],
+        // 刀dc3-c1：policies referrer executor js 走 absolute_helpers 载荷通道
+        //（读文件处同页面源 substitution——js 内嵌 {{domains}}/{{ports}} token，
+        // inline_local_scripts 相对内联路径不触 token）。csp-blocked.js/utils.js
+        // 无 token，维持相对内联路径。
+        &[
+            ("referrer-no-referrer.js", "fetch/api/policies/referrer-no-referrer.js"),
+            ("referrer-origin.js", "fetch/api/policies/referrer-origin.js"),
+            (
+                "referrer-origin-when-cross-origin.js",
+                "fetch/api/policies/referrer-origin-when-cross-origin.js",
+            ),
+            ("referrer-unsafe-url.js", "fetch/api/policies/referrer-unsafe-url.js"),
+        ],
         CorpusRunOptions {
             extra_forms: true,
             // runner-net-infra M2（D4）：net-api 通道对 websockets 子树开 wss 变体
             // 枚举（最小分母——其余 corpus 分母不动，见 loop 内 ws_wss_enumeration）。
             ws_wss_variants: true,
+            // 刀dc3-c1：policies 头通道 scoped 注入——Referrer-Policy sidecar →
+            // meta referrer（[`inject_referrer_sidecar_meta`] 同款语义）＋ CSP
+            // sidecar → meta http-equiv（[`inject_csp_sidecar_meta`]），两注入
+            // 仅 `fetch/api/policies/` 前缀生效（全通道开会放大到既有 sidecar
+            // 账面——run_corpus_subdirs_ext 注记先例），其余 corpus 原文零变化。
+            inject_sidecar: Some(|root, page_relative, source| {
+                if page_relative.starts_with("fetch/api/policies/") {
+                    let rp = inject_referrer_sidecar_meta(root, page_relative, source);
+                    inject_csp_sidecar_meta(root, page_relative, &rp)
+                } else {
+                    source.to_string()
+                }
+            }),
             ..CorpusRunOptions::default()
         },
     )
