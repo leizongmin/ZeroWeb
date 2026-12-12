@@ -3930,6 +3930,110 @@ fn inject_csp_sidecar_meta(root: &Path, page_relative: &str, source: &str) -> St
     format!("{metas}{source}")
 }
 
+/// server-timing 静态表 bootstrap 注入（刀st-entries，wptfyi-network den 540 腿）。
+/// runner 无响应头投递——语料 sidecar（`{path}.headers`/`{path}.sub.headers`，
+/// 前者优先，同名双形以 `.headers` 为准）的 `Server-Timing:` /
+/// `Timing-Allow-Origin:` 头以资源 URL pathname 键组静态表随页源注入
+/// （`globalThis.__zwServerTimingMap`，值 `[st 原值, tao 原值]`）；shim 条目
+/// 发射/导航条目按 pathname 查表解析（part01b `_zwStForUrl`），跨源无 TAO →
+/// 空数组门在 shim。仅 `server-timing/` 前缀页生效（run_corpus_subdirs_ext
+/// 注记先例——全 wpt-data 215 sidecar 跨 12 目录，全局开启会放大其他套件账面）。
+/// https://w3c.github.io/server-timing/
+fn inject_server_timing_bootstrap(root: &Path, page_relative: &str, source: &str) -> String {
+    if !page_relative.starts_with("server-timing/") {
+        return source.to_string();
+    }
+    let suite_dir = root.join("server-timing");
+    let mut map = serde_json::Map::new();
+    let mut stack = vec![suite_dir];
+    while let Some(current) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&current) else {
+            continue;
+        };
+        let mut entries: Vec<_> = entries.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let Some(file_name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            // `.sub.headers` 先剥——`.headers` 后缀亦命中其尾，序反即错键。
+            let (resource_name, is_sub) = if let Some(stripped) = file_name.strip_suffix(".sub.headers") {
+                (stripped, true)
+            } else if let Some(stripped) = file_name.strip_suffix(".headers") {
+                (stripped, false)
+            } else {
+                continue;
+            };
+            let Ok(sidecar) = read_corpus_to_string(&path) else {
+                continue;
+            };
+            let mut st = String::new();
+            let mut tao = String::new();
+            for line in sidecar.lines() {
+                let Some((key, value)) = line.split_once(':') else {
+                    continue;
+                };
+                if key.trim().eq_ignore_ascii_case("server-timing") {
+                    st = value.trim().to_string();
+                } else if key.trim().eq_ignore_ascii_case("timing-allow-origin") {
+                    tao = value.trim().to_string();
+                }
+            }
+            if st.is_empty() && tao.is_empty() {
+                continue;
+            }
+            let Ok(rel) = path.strip_prefix(root) else {
+                continue;
+            };
+            let rel = rel.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
+            let resource_dir = rel.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+            let key = if resource_dir.is_empty() {
+                format!("/{resource_name}")
+            } else {
+                format!("/{resource_dir}/{resource_name}")
+            };
+            // `.headers` 优先：排序序保证其先处理，`.sub.headers` 变体不覆盖。
+            if is_sub && map.contains_key(&key) {
+                continue;
+            }
+            map.insert(key, serde_json::json!([st, tao]));
+        }
+    }
+    if map.is_empty() {
+        return source.to_string();
+    }
+    let json = serde_json::to_string(&serde_json::Value::Object(map)).unwrap_or_default();
+    if json.is_empty() {
+        return source.to_string();
+    }
+    // `<` 全转义防 `</script>` 早闭（JSON 内 `<` 等价合法）。
+    let json = json.replace('<', "\\u003c");
+    let bootstrap = format!("<script>globalThis.__zwServerTimingMap={json};</script>\n");
+    // head 开标签后插入（inject_csp_sidecar_meta 同法；语料页全有 head）。
+    let lower = source.to_lowercase();
+    if let Some(head_pos) = lower.find("<head") {
+        let after_tag = &lower[head_pos + 5..];
+        let is_boundary = after_tag
+            .chars()
+            .next()
+            .is_some_and(|c| c == '>' || c.is_whitespace() || c == '/');
+        if is_boundary && let Some(gt_off) = source[head_pos..].find('>') {
+            let insert_at = head_pos + gt_off + 1;
+            let mut out = String::with_capacity(source.len() + bootstrap.len());
+            out.push_str(&source[..insert_at]);
+            out.push_str(&bootstrap);
+            out.push_str(&source[insert_at..]);
+            return out;
+        }
+    }
+    source.to_string()
+}
+
 /// `<page>.headers` sidecar 的 `Referrer-Policy:` → head 内 `<meta name="referrer">`
 /// 注入（wptfyi-network DC-2 分片二刀⑤⑥-face1，referrer-policy gen `*.http-rp`
 /// 页政策头通道）：runner 无响应头投递，上游 wptserve 按 sidecar 下发政策头——
@@ -5241,6 +5345,9 @@ fn run_performance_api_subdirs(
                 let (page_scheme, page_authority) = testharness_page_anchor(&relative);
                 let substituted =
                     apply_wpt_substitutions_for_page(&source, page_scheme, page_authority, &format!("/{relative}"));
+                // 刀st-entries：server-timing 静态表 bootstrap——仅 server-timing/
+                // 前缀页生效（注入器内门），其余 timing 四通道页源零变化。
+                let substituted = inject_server_timing_bootstrap(wpt_root, &relative, &substituted);
                 let extras = performance_api_absolute_helper_extras(wpt_root, &source);
                 let extra_refs = extras
                     .iter()

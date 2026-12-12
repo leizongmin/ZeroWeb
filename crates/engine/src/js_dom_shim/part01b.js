@@ -2398,6 +2398,23 @@
   for (var _zk = 0; _zk < _zwNavTimingKeys.length; _zk++) {
     _zwNavTimingEntry[_zwNavTimingKeys[_zk]] = 0;
   }
+  // Server-Timing（刀st-entries）：导航条目 serverTiming——文档 sidecar 面
+  // （test_server_timing.https.html.sub.headers 双 metric1 断言；无 sidecar 页
+  // 空数组即 idl 断言面）。惰性 getter 同 name 形（part05 才装配 location；
+  // 静态表由 runner 页源注入，访问时已在）。
+  try {
+    Object.defineProperty(_zwNavTimingEntry, 'serverTiming', {
+      get: function () {
+        try {
+          var href = String((globalThis.location && globalThis.location.href) || '');
+          return _zwStForUrl(href);
+        } catch (_eStNav) {
+          return [];
+        }
+      },
+      configurable: true,
+    });
+  } catch (_eStNavDef) {}
   _perfEntries.push(_zwNavTimingEntry);
 
   // ── Resource Timing（performance-api-compat M3 slice 1）──
@@ -2443,6 +2460,178 @@
   };
   try { PerformanceResourceTiming.prototype[Symbol.toStringTag] = 'PerformanceResourceTiming'; } catch (_e) {}
   globalThis.PerformanceResourceTiming = PerformanceResourceTiming;
+
+  // ── Server-Timing（wptfyi-network 刀st-entries，den 540 腿）──
+  // PerformanceServerTiming 接口 + Server-Timing 头解析 + 条目挂接。
+  // https://w3c.github.io/server-timing/
+  // 数据通道：runner 无响应头投递——语料 sidecar 的 Server-Timing /
+  // Timing-Allow-Origin 头由 runner 以 URL pathname 键静态表
+  // （globalThis.__zwServerTimingMap，值 [st 原值, tao 原值]）随页源注入；
+  // 表缺席（其他通道）时条目 serverTiming 恒空数组（spec 缺省）。
+  function PerformanceServerTiming() {
+    throw new TypeError('Illegal constructor');
+  }
+  PerformanceServerTiming.prototype = {
+    name: '',
+    duration: 0,
+    description: '',
+    toJSON: function () {
+      return { name: this.name, duration: this.duration, description: this.description };
+    },
+  };
+  try { PerformanceServerTiming.prototype[Symbol.toStringTag] = 'PerformanceServerTiming'; } catch (_e) {}
+  globalThis.PerformanceServerTiming = PerformanceServerTiming;
+  // 头值解析（Chrome 互操作判据，85 案真值表 node TDD 85/85——server-timing/
+  // resources/parsing 语料）：条目逗号分隔（引号感知）；条目名 tchar*（首非
+  // tchar 截断，空名丢条目）；参数分号分隔（引号感知），参数名 ci，dur/desc
+  // 首次出现占槽；参数值 token（tchar*）或 quoted-string（反斜杠转义）；
+  // 畸形值 → 槽缺省（0 / ''）。
+  function _zwStIsTchar(c) {
+    if (!c) return false;
+    var code = c.charCodeAt(0);
+    if ((code >= 0x30 && code <= 0x39) || (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a)) return true;
+    return "!#$%&'*+-.^_`|~".indexOf(c) >= 0;
+  }
+  function _zwStIsOws(c) { return c === ' ' || c === '\t'; }
+  function _zwStTrimOws(s) { return s.replace(/^[ \t]+/, '').replace(/[ \t]+$/, ''); }
+  function _zwStQuoted(s) {
+    var out = '', i = 1, n = s.length;
+    while (i < n) {
+      var c = s[i];
+      if (c === '\\' && i + 1 < n) { out += s[i + 1]; i += 2; continue; }
+      if (c === '"') return { ok: true, value: out };
+      out += c; i += 1;
+    }
+    return { ok: false, value: '' };
+  }
+  function _zwStToken(s) {
+    var out = '';
+    for (var i = 0; i < s.length; i++) {
+      if (_zwStIsTchar(s[i])) out += s[i]; else break;
+    }
+    return out;
+  }
+  function _zwStNum(s) {
+    var t = _zwStTrimOws(String(s));
+    if (!/^[-+]?(\d+(\.\d*)?|\.\d+)$/.test(t)) return 0;
+    var x = Number(t);
+    return isFinite(x) ? x : 0;
+  }
+  function _zwStParseHeader(value) {
+    var out = [];
+    if (typeof value !== 'string' || value.length === 0) return out;
+    var v = value, i = 0, n = v.length;
+    while (i < n) {
+      while (i < n && (v[i] === ',' || _zwStIsOws(v[i]))) i += 1;
+      if (i >= n) break;
+      var name = '';
+      while (i < n && _zwStIsTchar(v[i])) { name += v[i]; i += 1; }
+      if (name.length === 0) {
+        while (i < n && v[i] !== ',') i += 1;
+        continue;
+      }
+      while (i < n && v[i] !== ';' && v[i] !== ',') i += 1;
+      var dur = 0, desc = '', durSet = false, descSet = false;
+      while (i < n && v[i] === ';') {
+        i += 1;
+        var start = i, inQ = false, esc = false;
+        while (i < n) {
+          var c = v[i];
+          if (esc) { esc = false; }
+          else if (c === '\\') { esc = true; }
+          else if (c === '"') { inQ = !inQ; }
+          else if (!inQ && (c === ';' || c === ',')) break;
+          i += 1;
+        }
+        var p = _zwStTrimOws(v.slice(start, i));
+        var eq = p.indexOf('=');
+        var pname = _zwStTrimOws(eq < 0 ? p : p.slice(0, eq));
+        var pval = eq < 0 ? null : p.slice(eq + 1);
+        var pl = pname.toLowerCase();
+        if (pl === 'dur' && !durSet) {
+          durSet = true;
+          if (pval !== null) {
+            var s = _zwStTrimOws(pval);
+            if (s.charAt(0) === '"') {
+              var q = _zwStQuoted(s);
+              dur = q.ok ? _zwStNum(q.value) : 0;
+            } else {
+              dur = _zwStNum(_zwStToken(s));
+            }
+          }
+        } else if (pl === 'desc' && !descSet) {
+          descSet = true;
+          if (pval !== null) {
+            var s2 = _zwStTrimOws(pval);
+            if (s2.charAt(0) === '"') {
+              var q2 = _zwStQuoted(s2);
+              desc = q2.ok ? q2.value : '';
+            } else {
+              desc = _zwStToken(s2);
+            }
+          }
+        }
+      }
+      if (i < n && v[i] === ',') i += 1;
+      out.push({ name: name, duration: dur, description: desc });
+    }
+    return out;
+  }
+  // 条目 serverTiming 解析：URL pathname 查表 → 同源直给；跨源按 TAO 门
+  // （resource-timing #cross-origin-resources——Server-Timing 属受限属性，
+  // 无 Timing-Allow-Origin 通配/精确匹配 → 空数组）。
+  function _zwStForUrl(url) {
+    var m = globalThis.__zwServerTimingMap;
+    if (!m || typeof url !== 'string' || url.length === 0) return [];
+    var path = '', urlOrigin = '', urlHost = '', urlProto = '';
+    try {
+      var u = new URL(url, (globalThis.location && globalThis.location.href) || '');
+      path = u.pathname;
+      urlOrigin = u.origin;
+      urlHost = u.hostname;
+      urlProto = u.protocol;
+    } catch (_eStU) {
+      return [];
+    }
+    var hit = null;
+    try { hit = m[path] || null; } catch (_eStM) { hit = null; }
+    if (!hit) return [];
+    var pageOrigin = '', pageHost = '', pageProto = '';
+    try {
+      pageOrigin = String(globalThis.location.origin || '');
+      var pu = new URL(globalThis.location.href);
+      pageHost = pu.hostname;
+      pageProto = pu.protocol;
+    } catch (_eStO) {}
+    // 同源判按 protocol+hostname（端口不敏感）：runner 页锚（wpt.test）与
+    // get-host-info 资源锚（wpt.test:8444，HTTPS_ORIGIN 别名形）是同一服务器的
+    // 双锚形——端口差是 host 锚方案工件而非真实跨源；www1.wpt.test 远端别名
+    // hostname 不同 → 仍落 TAO 门。
+    // https://w3c.github.io/server-timing/#the-performanceservertiming-interface
+    var sameOrigin = !!(pageHost && urlHost && pageProto === urlProto && pageHost === urlHost);
+    if (!sameOrigin) {
+      var tao = String(hit[1] || '');
+      var taoOk = false;
+      if (tao) {
+        var parts = tao.split(',');
+        for (var k = 0; k < parts.length; k++) {
+          var pv = _zwStTrimOws(parts[k]);
+          if (pv === '*' || (pageOrigin && pv === pageOrigin)) { taoOk = true; break; }
+        }
+      }
+      if (!taoOk) return [];
+    }
+    var parsed = _zwStParseHeader(String(hit[0] || ''));
+    var out = [];
+    for (var j = 0; j < parsed.length; j++) {
+      var item = Object.create(PerformanceServerTiming.prototype);
+      item.name = parsed[j].name;
+      item.duration = parsed[j].duration;
+      item.description = parsed[j].description;
+      out.push(item);
+    }
+    return out;
+  }
 
   // fetch 发起方旗标（Resource Timing initiatorType 通道）：内部装载方（R387b 动态
   // 外链脚本 / XHR send）在调 fetch 前**同步**置位，fetch 包裹读后即清——一次 fetch
@@ -2534,6 +2723,13 @@
     entry.transferSize = (meta && meta.transferSize >= 0) ? meta.transferSize : 0;
     entry.encodedBodySize = (meta && meta.encodedBodySize >= 0) ? meta.encodedBodySize : 0;
     entry.decodedBodySize = (meta && meta.decodedBodySize >= 0) ? meta.decodedBodySize : 0;
+    // Server-Timing（刀st-entries）：条目 serverTiming 恒数组（spec；表缺席
+    // 或跨源无 TAO → 空）。挂点单点覆盖 fetch/img/script/XHR 全发射通道。
+    try {
+      entry.serverTiming = _zwStForUrl(name);
+    } catch (_eStEmit) {
+      entry.serverTiming = [];
+    }
     if (_zwCountResEntries() < _zwResBufCap) {
       _perfEntries.push(entry);
       _notifyEntry(entry);
