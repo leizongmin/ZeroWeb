@@ -1,0 +1,63 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>k358 probe9 - sanitizer bridge introspection</title>
+<link rel="help" href="https://html.spec.whatwg.org/#html-streaming-methods" />
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<p id="target"></p>
+<script>
+  promise_test(async () => {
+    var log = [];
+    var br = null;
+    try { br = globalThis.__zwSanBridge || null; } catch (e) { log.push("br-err:" + e); }
+    log.push("bridge=" + (br ? "yes" : "NO"));
+    if (br && typeof br.resolveOptions === "function") {
+      var san1 = null;
+      try { san1 = br.resolveOptions({ sanitizer: { removeAttributes: ["forbidden"] } }, false); } catch (e) { log.push("res-err:" + e); }
+      log.push("san1=" + (san1 ? typeof san1 : "null"));
+      try { log.push("san1cfg=" + (san1 && san1.__zwSanCfg != null ? JSON.stringify(san1.__zwSanCfg) : "absent")); } catch (e) { log.push("cfg-err:" + e); }
+      if (br.sanAttrSurvives) {
+        try { log.push("survives-rs(" + "template/shadowrootmode/rs-cfg/unsafe)=" + br.sanAttrSurvives("template", "shadowrootmode", san1, false)); } catch (e) { log.push("sv1-err:" + e); }
+        try { log.push("survives-ri(template/shadowrootmode/ri-cfg/unsafe)=" + br.sanAttrSurvives("template", "shadowrootmode", br.resolveOptions({ sanitizer: { removeAttributes: ["shadowrootmode"] } }, false), false)); } catch (e) { log.push("sv2-err:" + e); }
+        try { log.push("survives-ri-h1(forbidden/ri-cfg/unsafe)=" + br.sanAttrSurvives("h1", "forbidden", san1, false)); } catch (e) { log.push("sv3-err:" + e); }
+      } else log.push("survives=MISSING");
+      if (br.sanSrNodesFilter) {
+        try {
+          var nodes1 = [{ k: "E", tag: "h1", attrs: [{ n: "forbidden", v: "yes" }], children: [] }];
+          var out1 = br.sanSrNodesFilter(nodes1, san1, false);
+          log.push("filter-out=" + JSON.stringify(out1));
+        } catch (e) { log.push("fl-err:" + e); }
+      } else log.push("filter=MISSING");
+      if (br.sanOpVerdict) {
+        try {
+          var mockT = { nodeType: 1, tagName: "TEMPLATE", localName: "template", namespaceURI: null, attributes: [{ name: "shadowrootmode", value: "open", namespaceURI: null }], removeAttribute: function () {} };
+          log.push("verdict-template=" + br.sanOpVerdict(mockT, san1, false));
+        } catch (e) { log.push("vd-err:" + e); }
+        try {
+          var mockH = { nodeType: 1, tagName: "H1", localName: "h1", namespaceURI: null, attributes: [{ name: "forbidden", value: "yes", namespaceURI: null }], removeAttribute: function (q) { var a = mockH.attributes; for (var i = a.length - 1; i >= 0; i--) if (String(a[i].name).toLowerCase() === String(q).toLowerCase()) a.splice(i, 1); } };
+          var vdH = br.sanOpVerdict(mockH, san1, false);
+          log.push("verdict-h1=" + vdH + " mockattrs=" + JSON.stringify(mockH.attributes));
+        } catch (e) { log.push("vdh-err:" + e); }
+      } else log.push("verdict=MISSING");
+      if (br.sanSrNodesFilter) {
+        try {
+          var nodes2 = [{ k: "E", tag: "h1", attrs: [{ name: "forbidden", value: "yes", namespaceURI: null }], children: [] }];
+          log.push("filter-nameval=" + JSON.stringify(br.sanSrNodesFilter(nodes2, san1, false)));
+        } catch (e) { log.push("fl2-err:" + e); }
+        try {
+          var nodes3 = [{ k: "E", tag: "h1", attrs: [{ n: "forbidden", v: "yes" }], children: [] }];
+          log.push("filter-safe1=" + JSON.stringify(br.sanSrNodesFilter(nodes3, san1, true)));
+        } catch (e) { log.push("fl3-err:" + e); }
+        try {
+          var san2 = br.resolveOptions({ sanitizer: {} }, false);
+          var nodes4 = [{ k: "E", tag: "h1", attrs: [{ n: "forbidden", v: "yes" }], children: [] }];
+          log.push("filter-nonecfg=" + JSON.stringify(br.sanSrNodesFilter(nodes4, san2, false)) + " cfg2=" + (san2 && san2.__zwSanCfg != null ? "yes" : "absent"));
+        } catch (e) { log.push("fl4-err:" + e); }
+      }
+    }
+    if (br && br.sanSrNodesFilter) {
+      log.push("FNSRC-BEGIN " + String(br.sanSrNodesFilter.toString()) + " FNSRC-END");
+    }
+    assert_true(false, "P9 bridge introspection: " + log.join(" ||| "));
+  }, "probe9 bridge introspection");
+</script>

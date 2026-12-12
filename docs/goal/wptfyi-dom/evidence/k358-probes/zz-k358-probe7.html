@@ -1,0 +1,76 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>k358 stream session probe 7</title>
+<link rel="help" href="https://html.spec.whatwg.org/#html-streaming-methods">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+  // zz-k358-probe7: SVG script pop 记账缺册勘根（run-scripts-option SVG ×2
+  // REG——v4 close 残余 noExec 一刀切后暴露）。三拍各自 dump 关键面。
+
+  function patchIO(log) {
+    const rawFeed = globalThis.__zw_html_stream_feed;
+    const rawClose = globalThis.__zw_html_stream_close;
+    globalThis.__zw_html_stream_feed = function (sid, chunk) {
+      const out = rawFeed(sid, chunk);
+      log.push("FEED[" + String(chunk).slice(0, 16) + "] -> " + out);
+      return out;
+    };
+    globalThis.__zw_html_stream_close = function (sid) {
+      const out = rawClose(sid);
+      log.push("CLOSE -> " + out);
+      return out;
+    };
+    return function unpatch() {
+      globalThis.__zw_html_stream_feed = rawFeed;
+      globalThis.__zw_html_stream_close = rawClose;
+    };
+  }
+
+  promise_test(async () => {
+    const log = [];
+    const un = patchIO(log);
+    try {
+      const ph = document.body.appendChild(document.createElement("div"));
+      const writer = ph.streamHTMLUnsafe({ runScripts: true }).getWriter();
+      window.did_run = false;
+      await writer.write("<svg><script>window.did_run = true;</" + "script></svg>");
+      await writer.close();
+      log.push("DIDRUN=" + window.did_run);
+      log.push("PH=" + JSON.stringify(ph.innerHTML));
+      delete window.did_run;
+    } finally { un(); }
+    assert_true(false, "P7 T1 svg-script payload: " + log.join(" ||| "));
+  }, "zz-k358 P7 T1 svg script payload dump");
+
+  promise_test(async () => {
+    const log = [];
+    const un = patchIO(log);
+    try {
+      const ph = document.body.appendChild(document.createElement("div"));
+      const writer = ph.streamHTMLUnsafe({ runScripts: true }).getWriter();
+      window.did_run2 = false;
+      await writer.write("<p>before<script>window.did_run2 = true;");
+      await writer.close();
+      log.push("DIDRUN=" + window.did_run2);
+      log.push("PH=" + JSON.stringify(ph.innerHTML));
+      delete window.did_run2;
+    } finally { un(); }
+    assert_true(false, "P7 T2 unclosed-script popEof: " + log.join(" ||| "));
+  }, "zz-k358 P7 T2 unclosed script popEof dump");
+
+  promise_test(async () => {
+    const ph = document.body.appendChild(document.createElement("div"));
+    const writer = ph.streamHTMLUnsafe({ runScripts: true }).getWriter();
+    window.did_run3 = false;
+    await writer.write("<svg><script>window.did_run3 = true;</" + "script></svg>");
+    await writer.close();
+    const ran = window.did_run3;
+    const ns = ph.querySelector("svg > script")
+      ? String(ph.querySelector("svg > script").namespaceURI)
+      : "MISSING";
+    delete window.did_run3;
+    assert_true(ran, "P7 T3 svg-script exec verdict ran=" + ran + " ns=" + ns);
+  }, "zz-k358 P7 T3 svg script executes with runScripts true");
+</script>

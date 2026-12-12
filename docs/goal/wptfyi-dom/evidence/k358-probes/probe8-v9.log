@@ -1,0 +1,7 @@
+ZWRT-PAGE domparsing/zz-k358-probe8.html
+Fail domparsing/zz-k358-probe8.html :: probe8 T1 remove-internal unsafe dump
+  assert_true: P8 T1 remove-internal-unsafe MID span=SPAN[] ||| sameObj=true ||| ownSR=none ||| protoSR=none ||| dsrView=absent ||| POST span=SPAN[] ||| sameObj=true ||| ownSR=none ||| protoSR=none ||| dsrView=dsrView :: SR type=11/open ||| kids=1 ||| kid0=H1[] ||| qSA-h1=H1[] ||| qSA-h1-text="Forbidden" ||| served :: SR type=11/open ||| kids=1 ||| kid0=H1[] ||| qSA-h1=H1[] ||| qSA-h1-text="Forbidden" expected true got false
+Fail domparsing/zz-k358-probe8.html :: probe8 T2 none unsafe dump
+  assert_true: P8 T2 none-unsafe span=SPAN[] ||| sameObj=true ||| ownSR=none ||| protoSR=none ||| dsrView=dsrView :: SR type=11/open ||| kids=1 ||| kid0=H1[forbidden=yes] ||| qSA-h1=H1[forbidden=yes] ||| qSA-h1-text="Forbidden" ||| served :: SR type=11/open ||| kids=1 ||| kid0=H1[forbidden=yes] ||| qSA-h1=H1[forbidden=yes] ||| qSA-h1-text="Forbidden" expected true got false
+Fail domparsing/zz-k358-probe8.html :: probe8 T3 remove-internal safe dump
+  assert_true: P8 T3 remove-internal-safe span=SPAN[] ||| sameObj=true ||| ownSR=none ||| protoSR=none ||| dsrView=dsrView :: SR type=11/open ||| kids=1 ||| kid0=H1[] ||| qSA-h1=H1[] ||| qSA-h1-text="Forbidden" ||| served :: SR type=11/open ||| kids=1 ||| kid0=H1[] ||| qSA-h1=H1[] ||| qSA-h1-text="Forbidden" expected true got false

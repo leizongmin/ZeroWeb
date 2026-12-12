@@ -1,0 +1,14 @@
+Fail domparsing/zz-k358-probe3.html :: zz-k358 D1 ref at chunk end
+  assert_true: D1 ref-at-end: "{\"ops\":[{\"k\":\"T\",\"v\":\"a\",\"fid\":4294967300,\"p\":0,\"to\":3,\"fid\":4294967300}],\"pop\":[]} ||| CLOSE:{\"ops\":[,{\"k\":\"T\",\"fid\":4294967300,\"ap\":\">\"}],\"pop\":[]}" expected true got false
+Fail domparsing/zz-k358-probe3.html :: zz-k358 D2 ref mid chunk
+  assert_true: D2 ref-mid: "{\"ops\":[{\"k\":\"T\",\"v\":\"a>b\",\"fid\":4294967300,\"p\":0,\"to\":3,\"fid\":4294967300}],\"pop\":[]} ||| CLOSE:{\"ops\":[,],\"pop\":[]}" expected true got false
+Fail domparsing/zz-k358-probe3.html :: zz-k358 D3 partial ref at end
+  assert_true: D3 partial-ref: "{\"ops\":[{\"k\":\"T\",\"v\":\"a\",\"fid\":4294967300,\"p\":0,\"to\":3,\"fid\":4294967300}],\"pop\":[]} ||| CLOSE:{\"ops\":[,{\"k\":\"T\",\"fid\":4294967300,\"ap\":\"&\"}],\"pop\":[]}" expected true got false
+Fail domparsing/zz-k358-probe3.html :: zz-k358 D4 option real input
+  assert_true: D4 option-real: "{\"ops\":[{\"k\":\"T\",\"v\":\"Option Text & <Label\",\"fid\":4294967300,\"p\":0,\"to\":3,\"fid\":4294967300}],\"pop\":[]} ||| CLOSE:{\"ops\":[,{\"k\":\"T\",\"fid\":4294967300,\"ap\":\">\"}],\"pop\":[]}" expected true got false
+Fail domparsing/zz-k358-probe3.html :: zz-k358 D5 numeric ref at end
+  assert_true: D5 numeric-ref: "{\"ops\":[{\"k\":\"T\",\"v\":\"x>\",\"fid\":4294967300,\"p\":0,\"to\":3,\"fid\":4294967300}],\"pop\":[]} ||| CLOSE:{\"ops\":[,],\"pop\":[]}" expected true got false
+Fail domparsing/zz-k358-probe3.html :: zz-k358 D6 plain text tail
+  assert_true: D6 plain-tail: "{\"ops\":[{\"k\":\"T\",\"v\":\"abc\",\"fid\":4294967300,\"p\":0,\"to\":3,\"fid\":4294967300}],\"pop\":[]} ||| CLOSE:{\"ops\":[,],\"pop\":[]}" expected true got false
+Fail domparsing/zz-k358-probe3.html :: zz-k358 D7 ref across chunk boundary
+  assert_true: D7 two-chunk: "{\"ops\":[{\"k\":\"T\",\"v\":\"a\",\"fid\":4294967300,\"p\":0,\"to\":3,\"fid\":4294967300}],\"pop\":[]} ||| {\"ops\":[],\"pop\":[]} ||| CLOSE:{\"ops\":[,{\"k\":\"T\",\"fid\":4294967300,\"ap\":\">\"}],\"pop\":[]}" expected true got false

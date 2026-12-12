@@ -1,0 +1,75 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>k358 stream session probe</title>
+<link rel="help" href="https://html.spec.whatwg.org/#html-streaming-methods">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+  // zz-k358-probe: 会话重放回归三族勘根——table 上下文 tbody/tr/td、option
+  // 字符引用、tr 位置族。双臂取证：原始 op 流（__zw_html_stream_* 直拍）＋
+  // 真实 stream API 物化（innerHTML）。期望值内嵌断言消息（runner 丢 Pass 消息）。
+
+  function dumpOps(tag, chunk) {
+    let sid = 0;
+    try { sid = globalThis.__zw_html_stream_create('http://www.w3.org/1999/xhtml', tag, '0', '0'); } catch (e) { return 'CREATE-ERR ' + e; }
+    if (!sid) return 'SID=0';
+    const all = [];
+    try { all.push(globalThis.__zw_html_stream_feed(sid, chunk)); } catch (e) { return 'FEED-ERR ' + e; }
+    try { all.push(globalThis.__zw_html_stream_close(sid)); } catch (e) { all.push('CLOSE-ERR ' + e); }
+    return all.join(' ||| ');
+  }
+
+  promise_test(async () => {
+    const raw = dumpOps('table', '<tr><td>x</td></tr>');
+    assert_true(false, "P1 raw-ops table ctx: " + JSON.stringify(raw));
+  }, "zz-k358 P1 raw ops table ctx");
+
+  promise_test(async () => {
+    const tbl = document.createElement('table');
+    document.body.appendChild(tbl);
+    const w = tbl.streamHTMLUnsafe().getWriter();
+    await w.write('<tr><td>x</td></tr>');
+    await w.close();
+    assert_true(false, "P2 materialized table ctx innerHTML=" + JSON.stringify(tbl.innerHTML) + " kids=" + tbl.childNodes.length);
+    tbl.remove();
+  }, "zz-k358 P2 materialized table ctx");
+
+  promise_test(async () => {
+    const raw = dumpOps('tr', '<td>NewCell</td>');
+    assert_true(false, "P3 raw-ops tr ctx: " + JSON.stringify(raw));
+  }, "zz-k358 P3 raw ops tr ctx");
+
+  promise_test(async () => {
+    const raw = dumpOps('option', 'Text &amp; <Label>');
+    assert_true(false, "P4 raw-ops option ctx: " + JSON.stringify(raw));
+  }, "zz-k358 P4 raw ops option ctx");
+
+  promise_test(async () => {
+    const opt = document.createElement('option');
+    document.body.appendChild(opt);
+    const w = opt.streamHTMLUnsafe().getWriter();
+    await w.write('Text &amp; <Label>');
+    await w.close();
+    assert_true(false, "P5 materialized option ctx innerHTML=" + JSON.stringify(opt.innerHTML) + " kidTags=" + Array.from(opt.childNodes).map(n => n.nodeType + ":" + String(n.nodeName)).join(","));
+    opt.remove();
+  }, "zz-k358 P5 materialized option ctx");
+
+  promise_test(async () => {
+    const tr = document.createElement('tr');
+    const td0 = document.createElement('td');
+    td0.textContent = 'Initial';
+    tr.appendChild(td0);
+    const tbl = document.createElement('table');
+    tbl.appendChild(tr);
+    document.body.appendChild(tbl);
+    const td1 = document.createElement('td');
+    td1.textContent = 'x';
+    tr.appendChild(td1);
+    const w = td1.streamBeforeHTMLUnsafe().getWriter();
+    await w.write('<td>NewCell</td>');
+    await w.close();
+    assert_true(false, "P6 tr positional innerHTML=" + JSON.stringify(tr.innerHTML));
+    tbl.remove();
+  }, "zz-k358 P6 tr positional");
+</script>

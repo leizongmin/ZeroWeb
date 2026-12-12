@@ -1,0 +1,134 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>k358 stream session probe 6</title>
+<link rel="help" href="https://html.spec.whatwg.org/#html-streaming-methods">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+  // zz-k358-probe6: v3 残族勘根（DSR unsafe-none ×6／top-level plain ×6／
+  // adoption-agency ×4／displaced-foster ×4）。四拍各自 dump 关键面。
+
+  function patchIO(log) {
+    const rawFeed = globalThis.__zw_html_stream_feed;
+    const rawClose = globalThis.__zw_html_stream_close;
+    const rawAttach = globalThis.__zwSanBridge && globalThis.__zwSanBridge.attachSrView;
+    globalThis.__zw_html_stream_feed = function (sid, chunk) {
+      const out = rawFeed(sid, chunk);
+      log.push("FEED[" + String(chunk).slice(0, 24) + "] -> " + out);
+      return out;
+    };
+    globalThis.__zw_html_stream_close = function (sid) {
+      const out = rawClose(sid);
+      log.push("CLOSE -> " + out);
+      return out;
+    };
+    if (rawAttach) {
+      globalThis.__zwSanBridge.attachSrView = function (host, sr, scripting) {
+        let r;
+        try { r = rawAttach(host, sr, scripting); } catch (e) { r = "THROW " + e; }
+        log.push("ATTACH host=" + String(host && host.tagName) +
+          " srKeys=" + (sr ? Object.keys(sr).join("/") : "null") +
+          " scripting=" + scripting + " -> " + r);
+        return r;
+      };
+    }
+    return function unpatch() {
+      globalThis.__zw_html_stream_feed = rawFeed;
+      globalThis.__zw_html_stream_close = rawClose;
+      if (rawAttach) globalThis.__zwSanBridge.attachSrView = rawAttach;
+    };
+  }
+
+  promise_test(async () => {
+    const log = [];
+    const un = patchIO(log);
+    try {
+      const parent = document.createElement("div");
+      const ref = parent.appendChild(document.createElement("div"));
+      const writer = ref.streamHTMLUnsafe({}).getWriter();
+      await writer.write('<span>\n<template shadowrootmode="open"><h1 forbidden="yes">Forbidden</h1></template>\n</span>');
+      await writer.close();
+      const span = parent.querySelector("span");
+      log.push("SPAN=" + (span ? String(span.tagName) : "MISSING"));
+      log.push("SHADOWROOT=" + (span && span.shadowRoot ? "SET " + String(span.shadowRoot) : "NULL"));
+      let dsr = null;
+      try { dsr = span.__zwDeclarativeSR ? "SET" : "null"; } catch (e) { dsr = "ERR"; }
+      log.push("DSRMARK=" + dsr);
+    } finally { un(); }
+    assert_true(false, "P6 T1 dsr-unsafe-none: " + log.join(" ||| "));
+  }, "zz-k358 P6 T1 dsr unsafe-none matrix shape");
+
+  promise_test(async () => {
+    const log = [];
+    const un = patchIO(log);
+    try {
+      const parent = document.createElement("div");
+      const ph = parent.appendChild(document.createElement("div"));
+      const writer = ph.streamHTMLUnsafe().getWriter();
+      await writer.write('<template shadowrootmode="open"><p>top-level</p></template><span>after</span>');
+      await writer.close();
+      const tpl = parent.querySelector("template");
+      log.push("TPL=" + (tpl ? "PRESENT mode=" + tpl.getAttribute("shadowrootmode") : "MISSING"));
+      log.push("SPAN=" + (parent.querySelector("span") ? "PRESENT" : "MISSING"));
+      log.push("PH_SHADOW=" + (ph.shadowRoot ? "SET" : "NULL"));
+    } finally { un(); }
+    assert_true(false, "P6 T2 top-level plain: " + log.join(" ||| "));
+  }, "zz-k358 P6 T2 top-level plain template");
+
+  promise_test(async () => {
+    const log = [];
+    const un = patchIO(log);
+    try {
+      const parent = document.createElement("div");
+      document.body.appendChild(parent);
+      const ref_node = parent.appendChild(document.createElement("span"));
+      window.remove_ref = () => ref_node.remove();
+      const writer = ref_node.streamBeforeHTMLUnsafe({ runScripts: true }).getWriter();
+      await writer.write("<b><p>x");
+      log.push("W1 parent=" + JSON.stringify(parent.innerHTML));
+      let w2 = "RESOLVED";
+      try { await writer.write("<script>window.remove_ref();<" + "/script></b>"); } catch (e) { w2 = "REJECTED " + e.name; }
+      log.push("W2=" + w2);
+      log.push("REF_CONNECTED=" + ref_node.isConnected);
+      log.push("PARENT=" + JSON.stringify(parent.innerHTML));
+      delete window.remove_ref;
+    } finally { un(); }
+    assert_true(false, "P6 T3 adoption-agency before: " + log.join(" ||| "));
+  }, "zz-k358 P6 T3 adoption agency before");
+
+  promise_test(async () => {
+    const log = [];
+    const un = patchIO(log);
+    try {
+      const parent = document.body.appendChild(document.createElement("div"));
+      const ref_node = parent.appendChild(document.createElement("span"));
+      const elsewhere = document.createElement("div");
+      window.move_table_and_ref = () => {
+        elsewhere.append(parent.querySelector("table"));
+        ref_node.remove();
+      };
+      window.restore_ref = () => parent.append(ref_node);
+      const writer = ref_node.streamBeforeHTMLUnsafe({
+        runScripts: true,
+        sanitizer: { replaceWithChildrenElements: ["span"] },
+      }).getWriter();
+      let w = "RESOLVED";
+      try {
+        await writer.write(
+          "<section><table><span>" +
+          "<script>window.move_table_and_ref();<" + "/script>" +
+          "text<b>bold</b>" +
+          "</span></table>" +
+          "<script>window.restore_ref();<" + "/script>" +
+          "<em>kept</em></section>after");
+      } catch (e) { w = "REJECTED " + e.name; }
+      log.push("W=" + w);
+      log.push("PARENT=" + JSON.stringify(parent.innerHTML));
+      log.push("ELSEWHERE=" + JSON.stringify(elsewhere.innerHTML));
+      delete window.move_table_and_ref;
+      delete window.restore_ref;
+    } finally { un(); }
+    assert_true(false, "P6 T4 displaced-foster before: " + log.join(" ||| "));
+  }, "zz-k358 P6 T4 displaced foster before");
+</script>
