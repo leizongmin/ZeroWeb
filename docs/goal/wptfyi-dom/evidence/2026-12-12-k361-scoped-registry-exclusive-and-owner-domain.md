@@ -53,6 +53,12 @@ k360 递延三组，k361a 探针（`evidence/k361-probes/probe1-k361a.log`）定
 
 **4640P/39F（52.27s）**，失败名册对 k360 账面 39 名 **逐名恒等**（`comm -3` 仅 k360 文件 `result:` 摘要行格式残影，测试名零差异）＝家基底（k294 账面承），非本刀造成。
 
+### 独立复核（并行推刀席＝原 ae809ab8 席，23:20 补记）
+
+- 同 bin 锚独立重放同款四腿电池链（`/tmp/k361-work/battery.sh`，22:38 发射）：dom **3070P/337F/7T**、tt **2963P/19F/16T**、wc **21938P/343F/10T**、englib **4640P/39F**——与上四节逐数一致，独立第三复演成立。
+- img-ctor Prepend control-check newin 增**第三轮数据点**：k359 轮 log（`/tmp/k359-work/dom-NEW.log`，k359 字节＝更早代际）同名子测同红——359/361 两代红、360 轮绿，与「页级 Timeout 前推进拍数抽签」机理三点三角吻合，存量抖动归属加固。
+- 操作警示：本席 wc BASE 臂（23:03 发射）与收账席 wc 臂同窗并发全量同语料电池，双写者令 `wc-BASE.log` 计数恰 2×（43876P/686F/20T）且中途截断——该日志弃用，A/B 定谳以收账席 solo 臂为准；并发席在同 clone 跑同语料电池时日志路径须席前缀隔离。两席各自 BASE/restore 序列并发交叠后收敛：本席 restore 复核 worktree clean＋bin `064a2216` 恒等，git 实况无残渣。
+
 ## 4. 保险验证
 
 - bin 锚：`target/release/zero-wpt-runner` md5 `064a2216f18e44f8590ea845f1b182f3`（22:39:58 构建 @ HEAD `05e2ea5d5`＝k361 刀体），dom/tt/wc 三腿同 bin；englib 腿同源码 debug 工件。
