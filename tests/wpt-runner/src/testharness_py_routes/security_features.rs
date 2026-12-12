@@ -843,6 +843,7 @@ mod tests {
             query_encoding_stash: std::sync::Arc::default(),
             vary_value_override: std::sync::Arc::new(std::sync::Mutex::new(None)),
             cache_py_stash: std::sync::Arc::default(),
+            range_stash: std::sync::Arc::default(),
             http_cache_py_stash: std::sync::Arc::default(),
             secfeat_stash: std::sync::Arc::clone(&stash),
             metadata_stash: std::sync::Arc::default(),
