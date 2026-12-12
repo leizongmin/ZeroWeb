@@ -3358,19 +3358,37 @@ impl LayoutEngine {
                 let content_w = (width - border_left - border_right - padding_left - padding_right).max(0.0);
                 // 单行门：wrap 容器基线组按 flex 行划分（css-flexbox-1 §8.3 行内
                 // 共享），extract 侧无 taffy 行界可依——多行容器整臂跳过（维持
-                // taffy 逐行 start 位），单行判定：NoWrap 恒单行；Wrap/WrapReverse
-                // 需全部流内 item 主轴装得下内容盒（flex-002 vrl wrap 目标 gen6
-                // 跨行重排丢 face 16 键实证）。溢出单行（nowrap 高 item 超容器）
-                // 不误判：nowrap 直接放行。
+                // taffy 逐行 start 位）。R6922G14 单行判据 = 流内 item 主轴外尺寸
+                // 总和 ≤ 内容盒（css-flexbox-1 §7.2 行拟合口径，主轴 margin 计入，
+                // styles 缺席按 0）；总和超出 ⟺ 真多行——grow 每行至多填满内容盒，
+                // 两行起总和必超。gen6 原判用事后盒位（c.y+h ≤ 内容盒）：taffy 已
+                // 换行的容器逐行都装得下，判恒单行 → G5 跨行并组把行 B 基线子摆
+                // 回首行位（multiline-align-self 34/36/42/44 gen5 回归实证）。
+                // 溢出单行（nowrap 高 item 超容器）不误判：nowrap 直接放行。
+                let g5_content_main = height - border_top - border_bottom - padding_top - padding_bottom;
                 let g5_multi_line = matches!(
                     taffy.style(taffy_id).map(|s| s.flex_wrap),
                     Ok(taffy::style::FlexWrap::Wrap | taffy::style::FlexWrap::WrapReverse)
-                ) && !children_boxes
+                ) && children_boxes
                     .iter()
                     .filter(|c| !c.is_absolute && !c.is_fixed && matches!(c.float, FloatValue::None))
-                    .all(|c| {
-                        c.y + c.height <= height - border_top - border_bottom - padding_top - padding_bottom + 0.5
-                    });
+                    .map(|c| {
+                        c.height
+                            + c.node_id
+                                .and_then(|nid| styles.get(&nid))
+                                .map(|cs| {
+                                    crate::inline_finalization::resolve_definite_real_length(&cs.margin_top, cs)
+                                        .unwrap_or(0.0)
+                                        + crate::inline_finalization::resolve_definite_real_length(
+                                            &cs.margin_bottom,
+                                            cs,
+                                        )
+                                        .unwrap_or(0.0)
+                                })
+                                .unwrap_or(0.0)
+                    })
+                    .sum::<f32>()
+                    > g5_content_main + 0.5;
                 struct G5BaselinePart {
                     idx: usize,
                     faces_right: bool,

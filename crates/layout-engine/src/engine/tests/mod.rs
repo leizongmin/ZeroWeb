@@ -1149,3 +1149,6 @@ mod r6922_orthogonal_flex_translation_pin;
 /// [0,w−ml−mr]／块级前进量只取 x）。
 mod r6922g12_nested_baseline_chain_pin;
 mod r6922g13_vrl_mirror_chain_pin;
+/// R6922G14 竖排多行 flex 基线组单行门钉测（多行跳过 G5／单行 nowrap 与
+/// de-facto 单行照常参与）。
+mod r6922g14_multiline_baseline_gate_pin;
