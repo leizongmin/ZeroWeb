@@ -2138,8 +2138,16 @@ pub fn apply_dom_mutations_full(
                 // https://dom.spec.whatwg.org/#concept-node-replace-all（页面持旧子
                 // 引用再插回 = 同节点 move 语义，宿主镜像须可复活；shim 侧元素身份由
                 // shim registry 持有，片段重解析不破语义）
+                // 刀k362：template 目标与 [`replace_inner_html`] 内部路由同一 replace
+                // 对象（contents fragment）——记账集必须等于实际被 sweep 的子集，否则
+                // contents 旧子跨批 re-insert 无 stash 可复活（k233 数据丢失面同形）。
+                // 非模板 target == node，行为零变化。
+                let k362_replace_target = doc.template_contents(node).unwrap_or(node);
                 {
-                    let wiped: Vec<NodeId> = doc.get(node).map(|n| n.children.clone()).unwrap_or_default();
+                    let wiped: Vec<NodeId> = doc
+                        .get(k362_replace_target)
+                        .map(|n| n.children.clone())
+                        .unwrap_or_default();
                     for kid in wiped {
                         let kid_meta = match doc.get(kid).map(|n| &n.kind) {
                             Some(NodeKind::Element(e)) => Some((e.local_name().to_ascii_lowercase(), e.id.clone())),
@@ -3703,9 +3711,15 @@ fn replace_all_sweep_children(doc: &Document, parent: NodeId) -> Vec<NodeId> {
 }
 
 pub(crate) fn replace_inner_html(doc: &mut Document, parent: NodeId, html: &str) -> Result<(), String> {
-    let children = replace_all_sweep_children(doc, parent);
+    // 刀k362：目标是 template 元素时，replace 对象是其 contents fragment（内容子
+    // 不驻元素 childNodes——spec the-template-element childNodes 恒空；元素本位写入
+    // 使旧内容滞留 contents、新解析子落到元素子，shim 内容视图重读引擎 contents
+    // 即恒旧）。contents 缺席（动态 createElement 模板无槽）保持元素本位。
+    // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-innerhtml-innerhtml
+    let target = doc.template_contents(parent).unwrap_or(parent);
+    let children = replace_all_sweep_children(doc, target);
     for child in children {
-        doc.remove_child(parent, child).map_err(|e| e.to_string())?;
+        doc.remove_child(target, child).map_err(|e| e.to_string())?;
     }
     // R5294：不 trim——spec fragment parsing algorithm 对入参串无 trim 步骤
     //（https://html.spec.whatwg.org/multipage/dom.html#dom-element-innerhtml），
@@ -3739,7 +3753,7 @@ pub(crate) fn replace_inner_html(doc: &mut Document, parent: NodeId, html: &str)
     let frag_children = fragment_top_level_children(&frag_doc);
     for frag_child in frag_children {
         let copied = copy_subtree_from(doc, &frag_doc, frag_child);
-        doc.append_child(parent, copied).map_err(|e| e.to_string())?;
+        doc.append_child(target, copied).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -3754,9 +3768,14 @@ pub(crate) fn replace_inner_html(doc: &mut Document, parent: NodeId, html: &str)
 /// Batch 1 教训：两端必须同态，防快照回环分叉）。
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtmlunsafe
 pub(crate) fn replace_inner_html_unsafe(doc: &mut Document, parent: NodeId, html: &str) -> Result<(), String> {
-    let children = replace_all_sweep_children(doc, parent);
+    // 刀k362：同 [`replace_inner_html`]——template 目标 replace 对象为 contents
+    // fragment（spec parse and replace 步骤 2「target = template contents if this
+    // is a template element」）。contents 缺席保持元素本位。
+    // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtmlunsafe
+    let target = doc.template_contents(parent).unwrap_or(parent);
+    let children = replace_all_sweep_children(doc, target);
     for child in children {
-        doc.remove_child(parent, child).map_err(|e| e.to_string())?;
+        doc.remove_child(target, child).map_err(|e| e.to_string())?;
     }
     if html.is_empty() {
         return Ok(());
@@ -3776,7 +3795,7 @@ pub(crate) fn replace_inner_html_unsafe(doc: &mut Document, parent: NodeId, html
     let frag_children = fragment_top_level_children(&frag_doc);
     for frag_child in frag_children {
         let copied = copy_subtree_from(doc, &frag_doc, frag_child);
-        doc.append_child(parent, copied).map_err(|e| e.to_string())?;
+        doc.append_child(target, copied).map_err(|e| e.to_string())?;
     }
     Ok(())
 }

@@ -725,3 +725,6 @@ include!("js_dom_bridge_tests/part247_k338_offset_distance_terms_pins.rs");
 // parsed 静态链零漂移；面注释见文件头）。
 include!("js_dom_bridge_tests/part248_k340_offsetparent_handle_pin.rs");
 include!("js_dom_bridge_tests/part249_r6920_offset_bodyicb_pin.rs");
+// 刀k362（wptfyi-dom，2026-12-13）：innerHTML=/setHTMLUnsafe 对 template 的 replace
+// 对象路由钉测——contents redirect 三方同 target（面注释见文件头）。
+include!("js_dom_bridge_tests/part250_k362_template_replace_contents_pins.rs");

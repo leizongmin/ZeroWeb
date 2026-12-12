@@ -34503,19 +34503,30 @@
     // context 路径不经此处）。
     // https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
     try { kids = _zwMBuildBodyTree(String(v == null ? '' : v), '', undefined, undefined, _zwMElCtxTag(node)).childNodes; } catch (_e181p) { kids = []; }
+    // 刀k362（wptfyi-dom）：TEMPLATE contents 槽路由——spec innerHTML setter 步骤 2
+    //（replace 对象＝template contents fragment；the-template-element 内容子不入元素
+    // childNodes，getter k298 `_zwTplKidsOf` 同源读槽）。槽形态（解析产物模板）写入
+    // 改道槽数组原位清空重填——content 视图 `get childNodes` 活读同槽立即可见，序列
+    // 化 getter 不再恒旧（innerhtml-on-templates file-load 语料红根因：旧内容滞留槽、
+    // 新解析子落元素 childNodes）。槽缺席（动态装配态）保持 childNodes 既有面零变化。
+    // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-innerhtml-innerhtml
+    // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+    var _k362Sink = (node && node.nodeType === 1 && node._zwTplContentKids) ? node._zwTplContentKids : null;
     // t7（js-dom P15 修复，对偶面）：被整体替换的旧 handle 子同步摘 host——append
     // 侧已落 host 的子若只清 JS 世界会残留幽灵。新解析子仍为 plain 视图（host 落地
-    // 属 insertBefore 对偶后续切片，与修复前一致）。
+    // 属 insertBefore 对偶后续切片，与修复前一致）。contents 槽形态摘槽内旧子。
     var _t7kids = [];
-    try { _t7kids = node.childNodes.slice(); } catch (_e117sl) { _t7kids = []; }
+    try { _t7kids = (_k362Sink || node.childNodes).slice(); } catch (_e117sl) { _t7kids = []; }
     for (var _t7o = 0; _t7o < _t7kids.length; _t7o++) _zwT7EmitHostRemove(_t7kids[_t7o], null, null);
-    // 刀117d：bulk 替换 CE 断连派发——先整组 unlink（清 childNodes＋子反链置 null）
-    // 后逐元素子派发（与 _zwMElRemoveChild 的先 splice 后 _ceApplyConn 同序；先派
-    // 后 unlink 会令后处理子的 owner 解析见半拆树——兄弟 form 尚链，attr 关联回翻
-    // 双派发，钉⑦ x2s ["f1",null,"f1"] 实证）。spec concept-node-remove steps；trap
-    // innerHTML 臂逐子走 _ceApplyConn 同语义，本 plain bulk 路径旧缺（R181 只装装载
-    // 面）。_ceApplyConn was 门保证未连子树零派发；registry 空表快道对无 CE 页 O(1)。
-    _zwK91Set(node, 'childNodes',  []);
+    // 刀117d：bulk 替换 CE 断连派发——先整组 unlink（清 childNodes／contents 槽＋子
+    // 反链置 null）后逐元素子派发（与 _zwMElRemoveChild 的先 splice 后 _ceApplyConn
+    // 同序；先派后 unlink 会令后处理子的 owner 解析见半拆树——兄弟 form 尚链，attr
+    // 关联回翻双派发，钉⑦ x2s ["f1",null,"f1"] 实证）。spec concept-node-remove
+    // steps；trap innerHTML 臂逐子走 _ceApplyConn 同语义，本 plain bulk 路径旧缺
+    //（R181 只装装载面）。_ceApplyConn was 门保证未连子树零派发；registry 空表快道
+    // 对无 CE 页 O(1)。
+    if (_k362Sink) _k362Sink.length = 0;
+    else _zwK91Set(node, 'childNodes',  []);
     for (var _o117i = 0; _o117i < _t7kids.length; _o117i++) {
       var _o117c = _t7kids[_o117i];
       if (_o117c && _o117c.nodeType === 1) {
@@ -34523,7 +34534,11 @@
         try { if (typeof _ceApplyConn === 'function') _ceApplyConn(_o117c, false); } catch (_e117html) {}
       }
     }
-    _zwK91Set(node, 'childNodes',  kids);
+    if (_k362Sink) {
+      for (var _k362i = 0; _k362i < kids.length; _k362i++) _k362Sink.push(kids[_k362i]);
+    } else {
+      _zwK91Set(node, 'childNodes',  kids);
+    }
     for (var _r181i = 0; _r181i < kids.length; _r181i++) {
       try { _zwK91Set(kids[_r181i], 'parentNode',  node); } catch (_e181pp) {}
       // R181（js-dom M4）：解析子继承创建域（本节点的 ownerDocument——
