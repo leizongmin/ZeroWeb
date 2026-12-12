@@ -713,10 +713,9 @@
           var _soHas = (handle ? __zw_has_attr_handle(handle, 'src') : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'src') : __zw_has_attr(sel, 'src'))) === '1';
           if (!_soHas) return '';
           var _soRaw = handle ? __zw_get_attr_handle(handle, 'src') : (typeof __zw_has_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'src') : __zw_get_attr(sel, 'src'));
-          // R5009 片 d（M4 片 d）：空串按**原串**判（同 media src——控制串剥离判空
-          // 曾误返 ""；resolveUrl('') detached-a 自洽返原串）。
+          // 刀k295（wptfyi-html）F2 翻面：空串在场 → 解析（parse('') = 文档地址，
+          // resolveUrl anchor parse-success 对齐）；缺失上方 !has 已返 ''。
           var _soStr = String(_soRaw == null ? '' : _soRaw);
-          if (_soStr === '') return '';
           var _soClean = _soStr.replace(/^[\x00-\x20]+/, '').replace(/[\x00-\x20]+$/, '');
           return _zwResolveFetchUrl(_soClean);
         }
@@ -813,17 +812,13 @@
           // https://html.spec.whatwg.org/multipage/media.html#dom-media-preservespitch
           if (prop === 'preservesPitch') return (_ms && _ms.preservesPitch !== undefined) ? !!_ms.preservesPitch : true;
           // src IDL getter：URL 属性——反射 + base 解析为绝对 URL（同 a.href / track.src 语义）。
-          // R5009 片 d（M4 片 d）：空串 → ''（corpus resolveUrl('') 经 detached-a
-          // 自洽返原串——文档 URL 曾误返；WPT reflection-embedded
-          // 'video.src/audio.src setAttribute("")' 期望 ""）。
+          // 刀k295（wptfyi-html）F2 翻面：空串在场 → 解析（parse('') = 文档地址，
+          // resolveUrl anchor parse-success 对齐）；缺失 !has 已返 ''。
           if (prop === 'src') {
             var _mvHas = (handle ? __zw_has_attr_handle(handle, 'src') : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'src') : __zw_has_attr(sel, 'src'))) === '1';
             if (!_mvHas) return '';
             var _mvRaw = handle ? __zw_get_attr_handle(handle, 'src') : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'src') : __zw_get_attr(sel, 'src'));
-            // R5009 片 d（M4 片 d）：空串按**原串**判（attr === '' 才返 ''——二进制
-            // 控制串剥离后为空但 resolveUrl 返原串，剥离判空曾误返 ""）。
             var _mvStr = String(_mvRaw == null ? '' : _mvRaw);
-            if (_mvStr === '') return '';
             var _mvClean = _mvStr.replace(/^[\x00-\x20]+/, '').replace(/[\x00-\x20]+$/, '');
             return _zwResolveFetchUrl(_mvClean);
           }
@@ -946,9 +941,9 @@
             var _tsHas = (handle ? __zw_has_attr_handle(handle, 'src') : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'src') : __zw_has_attr(sel, 'src'))) === '1';
             if (!_tsHas) return '';
             var _tsRaw = handle ? __zw_get_attr_handle(handle, 'src') : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'src') : __zw_get_attr(sel, 'src'));
-            // R5009 片 e（M4 片 b）：空串 → ''（WPT url 型 resolveUrl 经 detached-a
-            // 组件读取回落原串——与 base/link.href 同口径）。
-            if (_tsRaw == null || _tsRaw === '') return '';
+            // 刀k295（wptfyi-html）F2 翻面：空串在场 → 解析（parse('') = 文档地址，
+            // resolveUrl anchor parse-success 对齐）；缺失上方 !has 已返 ''。
+            if (_tsRaw == null) return '';
             var _tsClean = String(_tsRaw).replace(/^[\x00-\x20]+/, '').replace(/[\x00-\x20]+$/, '');
             return _zwResolveFetchUrl(_tsClean);
           }
@@ -18785,8 +18780,12 @@
           return _sg ? (prop === 'scrollTop' ? _sg.top : _sg.left) : 0;
         }
         if (prop === 'src' && _zwTagFast(sel, handle) === 'IFRAME') {
+          // 刀k295（wptfyi-html）F2 翻面：空串在场 → 解析（parse('') = 文档地址）；
+          // 缺失 → ''（has 门判——lw 对缺失返 ''，真值判分不开两态）。
+          var _iframeHas = (handle ? __zw_has_attr_handle(handle, 'src') : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'src') : __zw_has_attr(sel, 'src'))) === '1';
           var _iframeSrc = handle ? __zw_get_attr_handle(handle, 'src') : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'src') : __zw_get_attr(sel, 'src'));
-          return _iframeSrc ? _zwResolveFetchUrl(_iframeSrc) : '';
+          if (!_iframeHas || _iframeSrc == null) return '';
+          return _zwResolveFetchUrl(_iframeSrc);
         }
         // offsetParent：spec 算法（CSSOM View §dom-htmlelement-offsetparent）——最近
         // positioned 祖先或最近 CB 建立者祖先（transform/perspective/filter/contain）
@@ -19064,15 +19063,13 @@
               ? __zw_get_attr_handle(handle, _r5uAttr)
               : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, _r5uAttr) : __zw_get_attr(sel, _r5uAttr));
             if (!_r5uHas || _r5uRaw == null) return '';
-            // 刀㊴：SCRIPT.src **在场空串仍解析**——spec reflect 对 URL 型内容属性
-            // 「absent → ''」，在场（含空串）即 parse，'' 对 base URL 解析成功＝base
-            // 自身＝文档 URL（同 formAction 臂 `parse('')` 口径）。TT 语料
-            // policy-without-return-value createScriptURL 面：policy 回调返 undefined
-            // → TT 层产空串写入 src attr → `script.src` 期望 document.location.href。
-            // 其余 tag 维持「空 → ''」原口径：TRACK/iframe 有专用臂（各自 corpus 钉形
-            // ——R5009 片 e/video/audio 串）；表内余 tag 无空串语料面，泛化待证据。
+            // 刀㊴ → 刀k295（wptfyi-html）F2 全表翻面：SCRIPT.src 在场空串解析面扩
+            // 至全表（IMG/OBJECT/EMBED/VIDEO poster/TRACK src/INPUT src/FRAME/
+            // BLOCKQUOTE/Q/INS/DEL cite 等）——spec reflect 对 URL 型内容属性
+            // 「absent → ''」，在场（含空串）即 parse，'' 对 base URL 解析成功＝
+            // 文档 URL。resolveUrl harness 口径（detached-a 空串 parse-success）
+            // 对齐后全表自洽（旧「空 → ''」quirk 口径移除）。
             // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflect
-            if (_r5uRaw === '' && _zwTagFast(sel, handle) !== 'SCRIPT') return '';
             if (typeof __zw_parse_url === 'function') {
               try {
                 // net-api M5-S7：解析基 = 文档基 URL（<base href> 优先——url 型反射

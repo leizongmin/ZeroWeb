@@ -13956,13 +13956,33 @@
       return (_rs8m === 'loading' || _rs8m === 'interactive' || _rs8m === 'complete') ? _rs8m : 'complete';
     },
     // M3 documents 簇（spec #resource-metadata-management——lastModified readonly
-    // DOMString）：页面无 Last-Modified 元数据（runner 不接 HTTP 响应头，*.headers
-    // sidecar 管道挂账）→ spec 回落「current date and time at local 时区」（Chrome
-    // 同口径）。格式 NN/NN/NNNN NN:NN:SS（document-lastModified-01 三测：格式 regexp +
-    // load/timeout 后 approximate-now——逐读现时满足）。旧恒 undefined 3F。
+    // DOMString）：无 Last-Modified 元数据 → spec 回落「current date and time at
+    // local 时区」（Chrome 同口径）。格式 NN/NN/NNNN NN:NN:SS（document-lastModified-01
+    // 三测：格式 regexp + load/timeout 后 approximate-now——逐读现时满足）。旧恒
+    // undefined 3F。
+    // 刀k295（wptfyi-html）F4：Last-Modified 元数据面——runner 自 `.headers`
+    // sidecar（`Last-Modified:` 响应头）转注入 `<meta name="zw-last-modified">`
+    //（runner 无响应头投递，meta 等价预处置）；getter 优先读 meta 时间（spec
+    // lastModified = resource 的 last modified date and time at local 时区——
+    // document-lastModified.html 钉面），缺 meta/不可解析回落现时。
+    // https://html.spec.whatwg.org/multipage/dom.html#document.lastmodified
     get lastModified() {
       function _lm2(n) { return (n < 10 ? '0' : '') + n; }
-      var d = new Date();
+      var d = null;
+      try {
+        var _k295Head = globalThis.document && globalThis.document.head;
+        var _k295Metas = _k295Head ? _k295Head.getElementsByTagName('meta') : null;
+        if (_k295Metas) {
+          for (var i295lm = 0; i295lm < _k295Metas.length; i295lm++) {
+            if (String(_k295Metas[i295lm].getAttribute('name') || '').toLowerCase() === 'zw-last-modified') {
+              var parsed295 = new Date(String(_k295Metas[i295lm].getAttribute('content') || ''));
+              if (!isNaN(parsed295.getTime())) d = parsed295;
+              break;
+            }
+          }
+        }
+      } catch (_eK295lm) {}
+      if (!d) d = new Date();
       return _lm2(d.getMonth() + 1) + '/' + _lm2(d.getDate()) + '/' + d.getFullYear()
         + ' ' + _lm2(d.getHours()) + ':' + _lm2(d.getMinutes()) + ':' + _lm2(d.getSeconds());
     },
@@ -15195,6 +15215,12 @@
     'animationstart', 'animationend', 'animationiteration', 'animationcancel',
     'transitionstart', 'transitionend', 'transitionrun', 'transitioncancel',
     'afterscriptexecute', 'beforescriptexecute', 'securitypolicyviolation', 'slotchange',
+    // 刀k295（wptfyi-html）F5：window onmove——WindowEventHandlers 专有成员（spec
+    // #handler-window-onmove，CSS View Transitions 窗口移动事件；event-handler-
+    // onmove-01.tentative「window.onmove + dispatchEvent('move')」钉面——清单缺
+    // 列名时赋值落 plain 数据属性，dispatch 不触发）。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#handler-window-onmove
+    'move',
   ].forEach(_defineWinOnHandler);
   // 刀115：GEH 全表补缺（语料 interfaces/html.idl GlobalEventHandlers mixin 76 成员
   // 对账——15 名缺定义使 window.onX 读 undefined、WPT event-handler-all-global-events

@@ -47608,10 +47608,16 @@ return e;
                 return JSON.parse(_bJson5270).href || _bDoc5270;
               } catch (_eB5270) { return String(_bRaw5270); }
             }
+            // 刀k295（wptfyi-html）F2 翻面：href 内容属性**在场**（含空串）→ 解析
+            //（parse('') = 文档地址成功，与 A/AREA 臂同款——resolveUrl anchor
+            // parse-success 对齐）；**缺失** → ''（spec url null）。快照读对缺失
+            // 统一返空串与在场空串不可分，has 门判缺（iframe src 臂 k295b 同款
+            // 双门；reflection-metadata link.href unset P2F 直证）。
+            var _r5blHas = (handle ? __zw_has_attr_handle(handle, 'href')
+              : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'href') : __zw_has_attr(sel, 'href'))) === '1';
             var _r5blRaw = handle ? __zw_get_attr_handle(handle, 'href') : __zw_get_attr(sel, 'href');
-            if (_r5blRaw == null || _r5blRaw === '' || typeof __zw_parse_url !== 'function') {
-              return _r5blRaw == null ? '' : String(_r5blRaw);
-            }
+            if (!_r5blHas || _r5blRaw == null) return '';
+            if (typeof __zw_parse_url !== 'function') return String(_r5blRaw);
             try {
               var _r5blBase = globalThis.location ? globalThis.location.href : '';
               var _r5blJson = __zw_parse_url(String(_r5blRaw), _r5blBase);
@@ -47626,13 +47632,16 @@ return e;
           //（WPT navigate-anchor-cross-origin「脚本设 href 后同步 click」形态）。
           var aRaw = handle ? __zw_get_attr_handle(handle, 'href') : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'href') : __zw_get_attr(sel, 'href'));
           if (!aRaw) {
-            // R5009 片 e：空/缺失 href → ''——WPT reflection.js 的 url 期望经
-            // resolveUrl（引擎自身 detached-a 组件实现：空串 parse 失败 → 组件 ''
-            // → ret '//' 回落原串）自洽；此前 resolve 页面 URL 与 harness 口径冲突
-            //（a.href setAttribute('') expected ''）。
+            // R5009 片 e → 刀k295（wptfyi-html）F2 翻面：href 内容属性**缺失** →
+            // ''（spec url 为 null 组件空）。**存在但空串** → 解析（spec resolve ''
+            // = 文档地址 parse 成功，§2.4.3）——组件读取（resolveUrl 经 detached-a）
+            // 与 IDL getter 同源一致（reflection-misc script.src setAttribute("")
+            // 自洽面；旧 quirk 口径「空串恒 ''」随 harness anchor parse-success
+            // 对齐翻面）。
+            // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflect
+            // https://url.spec.whatwg.org/#resolve-a-url
             var aEmptyPresent = (handle ? __zw_has_attr_handle(handle, 'href') : __zw_has_attr(sel, 'href')) === '1';
-            if (!aEmptyPresent || prop !== 'href') return '';
-            return '';
+            if (!aEmptyPresent) return '';
           }
           if (typeof __zw_parse_url !== 'function') return prop === 'href' ? aRaw : '';
           try {

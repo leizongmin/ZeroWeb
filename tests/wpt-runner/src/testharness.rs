@@ -3984,6 +3984,73 @@ fn inject_referrer_sidecar_meta(root: &Path, page_relative: &str, source: &str) 
     format!("{meta}{source}")
 }
 
+/// `<page>.headers` sidecar 的 `Last-Modified:` → head 内
+/// `<meta name="zw-last-modified">` 注入（刀k295 wptfyi-html F4，
+/// document.lastModified 元数据面通道）：runner 无响应头投递，上游 wptserve 按
+/// sidecar 下发 `Last-Modified` 响应头——以 meta 等价预处置，shim getter 优先读
+/// 此 meta（spec lastModified = resource 的 last modified date and time；缺 meta
+/// 回落现时——document-lastModified-01 无 sidecar 三测维持）。首键命中生效；
+/// 无 sidecar / 无该键 → 原文零变化。
+/// https://html.spec.whatwg.org/multipage/dom.html#document.lastmodified
+fn inject_last_modified_sidecar_meta(root: &Path, page_relative: &str, source: &str) -> String {
+    let sidecar = match read_corpus_to_string(root.join(format!("{page_relative}.headers"))) {
+        Ok(text) => text,
+        Err(_) => match read_corpus_to_string(root.join(format!("{page_relative}.sub.headers"))) {
+            Ok(text) => text,
+            Err(_) => return source.to_string(),
+        },
+    };
+    let mut stamp = None;
+    for line in sidecar.lines() {
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        if key.trim().eq_ignore_ascii_case("last-modified") {
+            let stamp_raw = value.trim();
+            if !stamp_raw.is_empty() {
+                stamp = Some(stamp_raw.to_owned());
+                break;
+            }
+        }
+    }
+    let Some(stamp) = stamp else {
+        return source.to_string();
+    };
+    let escaped = stamp.replace('"', "&quot;");
+    let meta = format!("<meta name=\"zw-last-modified\" content=\"{escaped}\">\n");
+    let lower = source.to_lowercase();
+    if let Some(head_pos) = lower.find("<head") {
+        let after_tag = &lower[head_pos + 5..];
+        let is_boundary = after_tag
+            .chars()
+            .next()
+            .is_some_and(|c| c == '>' || c.is_whitespace() || c == '/');
+        if is_boundary && let Some(gt_off) = source[head_pos..].find('>') {
+            let insert_at = head_pos + gt_off + 1;
+            let mut out = String::with_capacity(source.len() + meta.len());
+            out.push_str(&source[..insert_at]);
+            out.push_str(&meta);
+            out.push_str(&source[insert_at..]);
+            return out;
+        }
+    }
+    format!("{meta}{source}")
+}
+
+/// html-syntax 通道 `.headers` sidecar 组合注入（刀k295 wptfyi-html F3+F4）：
+/// ① CSP（enforce 面）→ head 内 `<meta http-equiv>`（复用
+/// [`inject_csp_sidecar_meta`]——CSP `sandbox` 无 allow-same-origin → 文档
+/// origin opaque → origin-keyed，shim originAgentCluster getter 消费面，
+/// csp-sandbox-yes/no 双页钉面）；② `Last-Modified:` → `<meta
+/// name="zw-last-modified">`（shim document.lastModified getter 消费面，
+/// document-lastModified.html 钉面）。仅 html 形态调用（调用点 is_html 门）。
+/// https://www.w3.org/TR/CSP3/#framework-directive-sandbox
+/// https://html.spec.whatwg.org/multipage/dom.html#document.lastmodified
+fn inject_html_syntax_sidecar_meta(root: &Path, page_relative: &str, source: &str) -> String {
+    let csp = inject_csp_sidecar_meta(root, page_relative, source);
+    inject_last_modified_sidecar_meta(root, page_relative, &csp)
+}
+
 /// [`run_corpus_subdirs`] 的扩展名变体（gap-batch1 cors 面：上游 topdir 主面
 /// 用 `.htm` 扩展名，observers 等既有 .html 调用方走缺省委托不受影响）。
 /// `inject_sidecar` 按套件选挂（None = 零注入）：trusted-types 挂
@@ -5344,6 +5411,17 @@ fn navigator_secure_context_case_uses_http_page(case_name: &str) -> bool {
     case_name.ends_with("/the-navigator-object/secure_context.html")
 }
 
+/// 刀k295（wptfyi-html）：dom/self-origin 页锚 http :8000——上游 wptserve 形态
+/// plain 命名 `.any.js` 由 http 交付，页断言 `self.origin === "http://" +
+/// location.host` 锚 http 形；runner 缺省 https 锚下 self.origin 为 https 形＝
+/// 恒红面。双变体（window + dedicated worker）同翻：worker 变体页脚本 URL 与
+/// 变体页同锚（shim Worker `_resolvedScriptUrl` 对变体页基解析），worker 腿
+/// `self.origin`/`location.host` 同源一致。origin_api http :8000 锚先例。
+/// https://html.spec.whatwg.org/multipage/webappapis.html#dom-window-origin
+fn self_origin_case_uses_http_page(case_name: &str) -> bool {
+    case_name.starts_with("html/dom/self-origin")
+}
+
 /// wptfyi-network DC-2 分片一：gen 生成簇页锚保真——上游 gen 页由所属 scheme
 /// 测试口服役（`https://…:8443` / `http://…:8000`），页 origin 与
 /// `{{ports[<scheme>][0]}}` 替换值同口同 scheme。runner 缺省锚（https 443 无
@@ -5670,6 +5748,13 @@ struct CorpusRunOptions {
     /// runner-net-infra M2（D4）：websockets 子树 wss 变体枚举（追加键，
     /// 仅 net-api 通道——最小分母）。
     ws_wss_variants: bool,
+    /// 刀k295（wptfyi-html）：`.headers` sidecar 注入挂点（None = 零注入）——
+    /// html-syntax 通道挂 [`inject_html_syntax_sidecar_meta`]（CSP sandbox → meta
+    /// http-equiv：originAgentCluster getter 消费面；Last-Modified → meta
+    /// zw-last-modified：document.lastModified getter 消费面）。trusted-types/
+    /// referrer 逐套件先例同款闸门面，其余通道零变化（全 wpt-data 215 个
+    /// sidecar 横跨 12 目录，全局开启会放大到其他套件账面）。
+    inject_sidecar: Option<fn(&Path, &str, &str) -> String>,
 }
 
 fn run_any_js_corpus_subdirs_with_helpers_variants(
@@ -5719,11 +5804,18 @@ fn run_any_js_corpus_subdirs_with_helpers_variants(
             if filter.is_some_and(|filter| !relative.contains(filter)) {
                 continue;
             }
-            let Ok(source) = read_corpus_to_string(&path) else {
+            let Ok(mut source) = read_corpus_to_string(&path) else {
                 continue;
             };
             if case_skipped(&relative, &source) {
                 continue;
+            }
+            // 刀k295（wptfyi-html）：`.headers` sidecar 注入挂点——html-syntax 通道
+            // 挂组合注入器（CSP sandbox → meta http-equiv + Last-Modified → meta
+            // zw-last-modified），仅 html 形态（.any.js/.window.js 页面无 sidecar
+            // 消费面）。其余通道 options.inject_sidecar None 零注入。
+            if is_html && let Some(inject) = options.inject_sidecar {
+                source = inject(wpt_root, &relative, &source);
             }
             // navigation-compat S4K：variant-meta 展开（expand_variants 且 html 形态）。
             let variants = if options.expand_variants && is_html {
@@ -6392,6 +6484,10 @@ pub fn run_html_syntax_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(Stri
             // 批四十九实证）；CI 墙钟增量以批三十二本地 probe 实测入账。
             worker_variants: true,
             window_lane_by_meta: true,
+            // 刀k295（wptfyi-html）：`.headers` sidecar 组合注入（F3 CSP sandbox
+            // originAgentCluster + F4 Last-Modified lastModified；谓词注释见
+            // inject_html_syntax_sidecar_meta）。
+            inject_sidecar: Some(inject_html_syntax_sidecar_meta),
             ..CorpusRunOptions::default()
         },
     )
@@ -6823,6 +6919,7 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         || origin_api_case_uses_http_page(case_name)
         || security_gen_case_uses_http_page(case_name)
         || navigator_secure_context_case_uses_http_page(case_name)
+        || self_origin_case_uses_http_page(case_name)
     {
         "http"
     } else {
@@ -6857,13 +6954,19 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         } else {
             "wpt.test:8444"
         }
-    } else if net_api_case_uses_http_page(case_name) || origin_api_case_uses_http_page(case_name) {
+    } else if net_api_case_uses_http_page(case_name)
+        || origin_api_case_uses_http_page(case_name)
+        || self_origin_case_uses_http_page(case_name)
+    {
         // net-api 二期 M2-S3b：net-api 页锚端口化 wpt.test:8000——上游 wptserve
         // 形态下 get_host_info().HTTP_ORIGIN = http://wpt.test:8000（{{ports[http][0]}}
         // 替换值）与页锚 origin 全等，同源判定不再撕裂（access-control-and-redirects
         // 「same-origin redirect」面：:8000 端点此前被按跨源预检、无 ACAO 即翻红）。
         // 非默认端口替换形与 `new URL().origin` 序列化形一致（:8000 保留），s116
         // :80 默认端口两形撕裂面不复现。ref/page-state http 家族维持无端口锚不动。
+        // 刀k295（wptfyi-html）：dom/self-origin 并入（`self.origin === "http://" +
+        // location.host`——上游 wptserve plain 命名 :8000 形态，谓词注释见
+        // self_origin_case_uses_http_page）。
         "wpt.test:8000"
     } else {
         "wpt.test"

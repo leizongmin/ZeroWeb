@@ -29842,6 +29842,26 @@
       var iname = _zwWorkerInterfaces[wi];
       if (globalThis[iname] !== undefined && wctx[iname] === undefined) wctx[iname] = globalThis[iname];
     }
+    // 刀k295（wptfyi-html）F6：worker 世界 Atomics 影子——主域 wait 已 wrap（window
+    // agent [[CanBlock]] false 对 SAB 抛 TypeError，part01 Atomics.wait 臂），worker
+    // agent 可阻塞（spec ECMA-262 DoWait；requires-success.any.worker 原生
+    // timed-out 面保持）。with(self) 装载下影子优先命中；克隆形（descriptor 逐名
+    // 复制 + wait 显式装回原生）避免与主域 wrap 互染。
+    // https://tc39.es/ecma262/#sec-atomics.wait
+    if (wctx.Atomics === undefined && typeof Atomics === 'object' && Atomics && _zwK295NatAtomicsWait) {
+      try {
+        var _zwK295WAt = {};
+        var _zwK295An = Object.getOwnPropertyNames(Atomics);
+        for (var _zwK295Ai = 0; _zwK295Ai < _zwK295An.length; _zwK295Ai++) {
+          try {
+            Object.defineProperty(_zwK295WAt, _zwK295An[_zwK295Ai],
+              Object.getOwnPropertyDescriptor(Atomics, _zwK295An[_zwK295Ai]));
+          } catch (_eK295ad) {}
+        }
+        _zwK295WAt.wait = _zwK295NatAtomicsWait;
+        wctx.Atomics = _zwK295WAt;
+      } catch (_eK295wa) {}
+    }
     // 页面侧缺位的 worker 规范接口——无功能接口对象（interface-objects 001 own-property 面）。
     var _zwWorkerInertInterfaces = ['XMLHttpRequestEventTarget', 'FileReaderSync', 'TextMetrics'];
     for (var zi = 0; zi < _zwWorkerInertInterfaces.length; zi++) {

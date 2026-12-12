@@ -20741,6 +20741,17 @@
   // frames 不变窗判收敛）在恒 0 时间戳下永不收敛 → 套件 3 案全 Timeout（testharness
   // completion 不触发）。真实时间戳 + frames 递增使该循环在预算内（64 帧）自然收敛，
   // 断言进入可执行面（Timeout → 真断言结果）。DOMHighResTimeStamp 单调性满足。
+  // 刀k295（wptfyi-html）：F8 同帧 turn-stamp 缓存钟——本 turn（rAF 派发 drain）
+  // 首个派发读钟缓存；失效微任务排在首个读钟点之后＝本 drain 全部回调共享同值，
+  // drain 尾置位下 turn 重取（rAF loop 重注册逐帧推进，R3254 语义不变）。
+  var _k295TurnTs = -1;
+  function _k295RafTurnTs() {
+    if (_k295TurnTs < 0) {
+      _k295TurnTs = (typeof __zw_performance_now === 'function') ? (Number(__zw_performance_now()) || 0) : 0;
+      Promise.resolve().then(function () { _k295TurnTs = -1; });
+    }
+    return _k295TurnTs;
+  }
   globalThis.requestAnimationFrame = function(fn) {
     var id = _timerId++;
     if (globalThis.__ZW_RAF_FRAME_DRIVEN) {
@@ -20762,25 +20773,32 @@
       // 微任务队列无界膨胀风险不新增；时间戳取真实时钟语义不变（R3254 收敛循环
       // 逐回调仍见推进时钟）。
       _rafBudget--;
-      // 刀k294：时间戳改注册点取值＋数值化——(a) DOMHighResTimeStamp 是 number，
-      // 宿主钟 `__zw_performance_now()` 返字符串（part01b performance.now 公共面
-      // Number() 包同源钟），裸传＝callback-timestamp typeof 'string' 红面；
-      // (b) 同一脚本同步注册的回调属同一帧队列，共享同一帧起点时间（spec run the
-      // animation frame callbacks——same-dispatch-time 双回调 a===b 钉面），逐回调
-      // 现取现发各读各钟＝值裂。收敛循环（R3254）语义不变：loop 回调重注册时
-      // 重取注册点钟，逐帧仍见推进。
-      var _k294Ts = (typeof __zw_performance_now === 'function') ? (Number(__zw_performance_now()) || 0) : 0;
+      // 刀k294：时间戳数值化——DOMHighResTimeStamp 是 number，宿主钟
+      // `__zw_performance_now()` 返字符串（part01b performance.now 公共面
+      // Number() 包同源钟），裸传＝callback-timestamp typeof 'string' 红面。
+      // 刀k295（wptfyi-html）：取值点改派发 turn 缓存（见下方 F8 注记）。
       _rafOffPending[id] = fn;
       Promise.resolve().then(function () {
         // 刀k294：撤销检查——注册点入表，cancelAnimationFrame 出表；被撤销回调
         // 不派发（微任务已在队列，落点此处判）。正常路径自删后派发，零行为差。
         if (_rafOffPending[id] !== fn) return;
         delete _rafOffPending[id];
+        // 刀k295（wptfyi-html）：F9 视口 scroll 事件异步化配套——pending 视口
+        // scroll 在 rAF 回调派发点先清（spec update the rendering：run the scroll
+        // steps 先于 run the animation frame callbacks——update-the-rendering 页
+        // ['autofocus','scroll','animationFrame'] 序钉面）。
+        if (typeof _zwFireWinScrollFlush === 'function') { try { _zwFireWinScrollFlush(); } catch (_eK295sf) {} }
         // uievents-compat 尾簇 8：rAF 回调 = 「update the rendering」边界近似——回调
         // 派发前重结算 mutation 驱动的瞬态悬停跨界（真实浏览器在渲染机会重算 hover
         // 并派边界事件）。无瞬态时零成本。
         if (typeof __zw_mut_hover_sync_settle === 'function') { try { __zw_mut_hover_sync_settle(); } catch (_eMhs8) {} }
-        try { fn(_k294Ts); } catch (_e) {}
+        // 刀k295（wptfyi-html）：F8 同帧 turn-stamp——同一脚本同步注册的回调属同
+        // 一帧队列，共享同一帧起点时间（spec run the animation frame callbacks；
+        // same-dispatch-time 双回调 a===b 钉面）。k294 注册点逐回调现取现发各读各
+        // 钟＝值裂；改派发点懒取钟（本 turn 首个派发读钟缓存，失效微任务置位下
+        // turn 重取——loop 回调重注册落失效位之后＝逐帧仍见推进，R3254 收敛循环
+        // 语义不变）。
+        try { fn(_k295RafTurnTs()); } catch (_e) {}
       });
     }
     return id;
@@ -21917,6 +21935,42 @@
     enumerable: true, configurable: true,
     get: function () {
       if (this !== globalThis) throw new TypeError('Illegal invocation');
+      // 刀k295（wptfyi-html）：CSP sandbox 文档 origin-keyed 面——head meta CSP
+      // `sandbox` 指令（runner 自 `.headers` sidecar 转注入 `<meta http-equiv>`）
+      // 且缺 allow-same-origin token → 文档 origin opaque → origin-keyed（spec
+      // 「opaque origin documents must be origin-keyed」），getter 翻 true。
+      // csp-sandbox-yes/no.https.html 双页钉面（expected true）。header OAC 面
+      //（Origin-Agent-Cluster: ?1/?0 响应头）runner 无响应头投递不建模（语料
+      // OAC-header 页全 NotRun/Timeout/Fail 账面不动）。
+      // https://html.spec.whatwg.org/multipage/dom.html#dom-document-originagentcluster
+      // https://www.w3.org/TR/CSP3/#framework-directive-sandbox
+      try {
+        var _k295Head = globalThis.document && globalThis.document.head;
+        var _k295Metas = _k295Head ? _k295Head.getElementsByTagName('meta') : null;
+        if (_k295Metas) {
+          for (var i295 = 0; i295 < _k295Metas.length; i295++) {
+            var he295 = '', ct295 = '';
+            try { he295 = String(_k295Metas[i295].getAttribute('http-equiv') || '').toLowerCase(); } catch (_eK295he) {}
+            if (he295 !== 'content-security-policy') continue;
+            try { ct295 = String(_k295Metas[i295].getAttribute('content') || ''); } catch (_eK295ct) {}
+            var dirs295 = ct295.split(';');
+            for (var d295 = 0; d295 < dirs295.length; d295++) {
+              var dir295 = dirs295[d295].trim();
+              if (dir295 === '') continue;
+              var sp295 = dir295.indexOf(' ');
+              var dn295 = (sp295 < 0 ? dir295 : dir295.slice(0, sp295)).toLowerCase();
+              if (dn295 !== 'sandbox') continue;
+              var dv295 = sp295 < 0 ? '' : dir295.slice(sp295 + 1).trim();
+              var toks295 = dv295.split(/\s+/);
+              var blocked295 = true;
+              for (var t295 = 0; t295 < toks295.length; t295++) {
+                if (toks295[t295] === 'allow-same-origin') { blocked295 = false; break; }
+              }
+              if (blocked295) return true;
+            }
+          }
+        }
+      } catch (_eK295oac) {}
       return false;
     },
   });
@@ -22272,6 +22326,30 @@
   // `crossOriginIsolated`：需 COOP+COEP 响应头隔离。headless 无 → false（SharedArrayBuffer / 跨 origin
   // 资源不受隔离，feature-detect 库正确回落）。
   Object.defineProperty(globalThis, 'crossOriginIsolated', { configurable: true, value: false });
+  // 刀k295（wptfyi-html）：Atomics.wait window 域 [[CanBlock]] false 面——window
+  // agent 不可阻塞（HTML #integration-with-the-javascript-agent-formalism /
+  // ECMA-262 Atomics.wait DoWait：SAB + [[CanBlock]] false → TypeError；非共享
+  // buffer 走原生 not-equal，序不变）。worker 世界 wctx.Atomics 影子保留原生 wait
+  //（worker agent 可阻塞，part05 worker 世界克隆）；requires-success.any.worker
+  // 原生 timed-out 面不受影响。requires-failure.https.any.js（window 腿）钉面。
+  // https://tc39.es/ecma262/#sec-atomics.wait
+  // https://html.spec.whatwg.org/multipage/webappapis.html#integration-with-the-javascript-agent-formalism
+  var _zwK295NatAtomicsWait = (typeof Atomics === 'object' && Atomics) ? Atomics.wait : null;
+  if (_zwK295NatAtomicsWait && typeof SharedArrayBuffer !== 'undefined') {
+    try {
+      Atomics.wait = function (ta, index, value, timeout) {
+        var buf = null;
+        try { buf = ta && ta.buffer; } catch (_eK295awb) {}
+        // spec DoWait 步序近似：ValidateIntegerTypedArray/ValidateAtomicAccess
+        //（类型/界 RangeError 面）交原生非共享臂保持；此处只拦「共享 buffer + window
+        // 域」组合（[[CanBlock]] false）——语料无界检查钉面，序展开待证据。
+        if (buf && buf instanceof SharedArrayBuffer) {
+          throw new TypeError('Atomics.wait cannot be called in this context');
+        }
+        return _zwK295NatAtomicsWait.apply(this, arguments);
+      };
+    } catch (_eK295aw) {}
+  }
   // `reportError(reason)`：向 window 派发 ErrorEvent（error 上报库 / Promise catch 转错误事件 / 兜底未捕获错误
   // 报告高频）。经 globalThis.dispatchEvent（R2932）触 window 'error' listener + onerror IDL handler（R2932 注册）。
   // spec reportError 把 reason 转 ErrorEvent 派发到 window error handler；headless 复用 dispatchEvent 路径。
@@ -22432,20 +22510,52 @@
   }
   // R3051：scroll 事件派发（R3047 follow-up）。scrollTo/scrollBy/scrollTop= 后派发 'scroll' 事件，使
   // scroll-listener（infinite scroll / lazy load / sticky nav / parallax）在程序化滚动后触发。real browser 异步
-  // 派发 + 同帧 coalesce；headless 同步派发（每滚动操作一事件，documented 近似）。element 经 _dispatchWithBubble，
-  // window（sel/handle 均空）经 globalThis.dispatchEvent。'_makeEvent('scroll')' 默认 bubbles=false/cancelable=false（spec）。
+  // 派发 + 同帧 coalesce。element 经 _dispatchWithBubble（保持同步派发——语料 element
+  // scroll 面钉形）；window（sel/handle 均空）异步化：pending 旗标 + 双派发点——
+  // ① rAF 回调派发点先清（spec update the rendering：run the scroll steps 先于
+  // run the animation frame callbacks——update-the-rendering 页序钉面）；② task
+  // 兜底（无 rAF 注册面——microtask_after_script 页微任务先清序钉面：spec clean
+  // up after running script 微任务检查点先于后续渲染更新任务）。
+  //'_makeEvent('scroll')' 默认 bubbles=false/cancelable=false（spec）。
+  // 刀k295（wptfyi-html）：F9——旧 window 同步派发在 scrollBy 后立即触 listener
+  //（microtask_after_script/raf 两页 events 数组 'scroll' 抢在 promise 1 前＝红面）；
+  // 视口 scroll 事件 target 序与 spec 对齐改异步（状态位 _zwApplyScroll 同步不变，
+  // 只延事件派发）。
+  // https://drafts.csswg.org/cssom-view-1/#document-scroll-steps
+  // https://html.spec.whatwg.org/multipage/webappapis.html#clean-up-after-running-script
+  var _zwWinScrollPend = false;
+  function _zwFireWinScrollFlush() {
+    if (!_zwWinScrollPend) return;
+    _zwWinScrollPend = false;
+    try {
+      if (typeof globalThis.dispatchEvent === 'function') {
+        globalThis.dispatchEvent(_makeEvent('scroll'));
+        // R5257（html-semantics M2 切片 52，2026-10-24）：视口 scroll 事件派发到
+        // document（spec CSSOM View 视口滚动 scroll 事件 target 是 Document）。非
+        // 冒泡事件 bubble 腿被 `event.bubbles` 门控（_dispatchWithBubble），window
+        // 监听不双计；'doc' 槽只触发 document 注册面。
+        if (typeof _dispatchWithBubble === 'function' && typeof _elKey === 'function') {
+          _dispatchWithBubble(_elKey('html', null), 'html', null, _makeEvent('scroll'), 'doc');
+        }
+      }
+    } catch (_eK295sf2) {}
+  }
   function _zwFireScroll(key, sel, handle) {
     try {
       if (sel || handle) _dispatchWithBubble(key, sel, handle, _makeEvent('scroll'));
-      else if (typeof globalThis.dispatchEvent === 'function') {
-        globalThis.dispatchEvent(_makeEvent('scroll'));
-        // R5257（html-semantics M2 切片 52，2026-10-24）：视口 scroll 事件同步派发到
-        // document（spec CSSOM View 视口滚动 scroll 事件 target 是 Document；此前只
-        // 派 window——document.addEventListener('scroll') 永收不到，WPT focus-after-close
-        // document 监听腿悬挂根因之一）。非冒泡事件 bubble 腿被 `event.bubbles` 门控
-        //（_dispatchWithBubble），window 监听不双计；'doc' 槽只触发 document 注册面。
-        if (typeof _dispatchWithBubble === 'function' && typeof _elKey === 'function') {
-          _dispatchWithBubble(_elKey('html', null), 'html', null, _makeEvent('scroll'), 'doc');
+      else {
+        // 置位 + task 兜底：rAF drain 无注册时兜底派发（microtask_after_script 页
+        // 无 rAF——promise1child 在 promise1 执行时注册，FIFO 序下任何微任务位
+        // flush 都会抢在其前，故须落真 task 位晚于全部微任务）。englib 无 host
+        // setTimeout 时 _zwInternalTask 回落 _defer 微任务位，execute 末尾
+        // perform_microtask_checkpoint drain——同 execute 内合批一次，englib
+        // 断言按合批语义适配（R3051 ③ / R3254_kp4 同步读改 drain 后读）。
+        // rAF 派发点 flush 与本兜底靠 _zwWinScrollPend 互斥幂等，双通道零重复。
+        _zwWinScrollPend = true;
+        if (typeof _zwInternalTask === 'function') {
+          _zwInternalTask(function () { _zwFireWinScrollFlush(); });
+        } else {
+          _zwFireWinScrollFlush();
         }
       }
     } catch (_e) {}

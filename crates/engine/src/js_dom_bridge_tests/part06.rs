@@ -4230,8 +4230,6 @@ globalThis.__lastCancelable = null;
 addEventListener('scroll', function (e) { __scrollEvents++; __lastCancelable = e.cancelable; });
 scrollTo(0, 300);
 globalThis.__y1 = scrollY;
-globalThis.__ev1 = __scrollEvents;
-globalThis.__c1 = __lastCancelable;
 scrollBy(0, 50);
 globalThis.__y2 = scrollY;
 scrollTo({ top: 100 });
@@ -4248,13 +4246,16 @@ globalThis.__elTop = d.scrollTop;
         "300",
         "scrollTo(0,300) 后 scrollY 须为 300"
     );
+    // 刀k295 F9：视口 scroll 改 spec 异步（update-the-rendering 步序；englib task
+    // 兜底回落 queueMicrotask，execute 末尾 checkpoint drain）——事件计数/性质
+    // 读断言移至 drain 后 execute。三次窗口程序化滚动合批一次。
     assert_eq!(
-        sandbox.execute("String(globalThis.__ev1)").unwrap().value,
+        sandbox.execute("String(globalThis.__scrollEvents)").unwrap().value,
         "1",
-        "程序化滚动须派 scroll 事件"
+        "程序化滚动合批须派 scroll 事件（drain 后读，coalesce）"
     );
     assert_eq!(
-        sandbox.execute("String(globalThis.__c1)").unwrap().value,
+        sandbox.execute("String(globalThis.__lastCancelable)").unwrap().value,
         "false",
         "scroll 事件须不可取消（spec）"
     );

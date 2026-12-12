@@ -1383,7 +1383,12 @@ fn test_scroll_event_dispatch_r3051() {
         .unwrap();
     assert_eq!(sandbox.execute("globalThis.__elCount").unwrap().value, "2", "scrollTop= + scrollBy 各派发一次（count=2）");
 
-    // ③ window scrollTo/scrollBy → 派发 'scroll' 到 window listener。
+    // ③ window scrollTo/scrollBy → 派发 'scroll' 到 window listener。刀k295 F9：
+    // 视口 scroll 改 spec 异步（update-the-rendering 步序——CSSOM View document
+    // scroll steps；microtask_after_script/raf 两页 scroll listener 同步抢跑
+    // promise 链红面），程序化滚动手合批 drain 一次（real browser 异步 coalesce
+    // 同款；element 臂同步不变）。englib 无 host setTimeout，task 兜底回落
+    // queueMicrotask，execute 末尾 checkpoint drain。
     sandbox
         .execute(
             "globalThis.__winCount = 0;\
@@ -1392,7 +1397,7 @@ fn test_scroll_event_dispatch_r3051() {
              window.scrollBy(0, 25);",
         )
         .unwrap();
-    assert_eq!(sandbox.execute("globalThis.__winCount").unwrap().value, "2", "window scrollTo + scrollBy 各派发一次（window listener count=2）");
+    assert_eq!(sandbox.execute("globalThis.__winCount").unwrap().value, "1", "window scrollTo + scrollBy 合批 drain 派发一次（coalesce count=1）");
 
     // ④ scroll 事件不冒泡（spec bubbles=false）——子元素 scroll 不触父 listener。
     sandbox

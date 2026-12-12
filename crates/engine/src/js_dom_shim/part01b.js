@@ -1700,6 +1700,39 @@
               }
             } catch (_eK188uh) {}
             return _zwOUrl ? _zwOUrl.href : _zwOpenHref;
+          },
+          // 刀k295（wptfyi-html）F7：companion location.href setter——location.href
+          // IDL setter = navigate（spec #dom-location-href；getter-only 定义使父窗
+          // `w.location.href = ...` 弹窗导航抛 TypeError——print-during-unload/
+          // beforeunload 双页钉面）。写侧与 open 复用导航同链路：相对 URL 对父窗
+          // 基解析，named 走注册表 key、aux 走本 open 的 _zwAuxKey，经
+          // _zwLoadIframeEntry 装载 + _zwOUrl 同步（getter 回落面反映新 URL）。
+          // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-href
+          set: function (v) {
+            try {
+              // 相对解析基 = entry settings object（调用方）文档 URL（spec
+              // #dom-location-href "relative to the entry settings object"）——
+              // 父窗 `w.location.href = 'resources/dest.html'` 相对父窗解析，
+              // 不对目标窗现 URL（_zwOUrl 是伴生窗基，print-during 双页
+              // resources/ 重复拼接直证）。
+              var _zwSetHref = new URL(String(v),
+                (globalThis.location && globalThis.location.href)
+                  ? globalThis.location.href
+                  : (_zwOUrl ? _zwOUrl.href : (_zwOpenHref || 'about:blank'))).href;
+              var _zwSetKey = _zwAuxKey;
+              try {
+                if (_zwIsNamed && globalThis.__zwAuxOpenByName
+                    && globalThis.__zwAuxOpenByName[_zwTargetName]) {
+                  _zwSetKey = globalThis.__zwAuxOpenByName[_zwTargetName].key;
+                }
+              } catch (_eK188sk) {}
+              if (_zwSetKey != null && typeof _zwLoadIframeEntry === 'function') {
+                _zwLoadIframeEntry(_zwSetKey, _zwSetHref,
+                  { aux: true, opener: globalThis, auxPopup: _zwPopup, auxGeom: _zwGeom188,
+                    targetName: _zwTargetName !== '' ? _zwTargetName : undefined });
+                try { _zwOUrl = new URL(_zwSetHref); } catch (_eK188ou) {}
+              }
+            } catch (_eK188sh) {}
           }
         });
       } catch (_eK188uh2) {}
