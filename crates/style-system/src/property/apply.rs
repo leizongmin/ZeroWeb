@@ -3398,7 +3398,7 @@ fn corner_prop_validate_grammar(prop: &str, v: &str) -> Option<bool> {
 /// shorthand 属性（apply 链无展开臂，展开在 cascade 层）与 css-wide keyword
 /// （Cascading 4 §7.3 上下文无关）同样放行。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 126] = [
+    const VALIDATED_PROPERTIES: [&str; 129] = [
         "transform",
         "rotate",
         "scale",
@@ -3768,6 +3768,12 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         // https://drafts.csswg.org/css-contain-3/#container-type
         "container-type",
         "container-name",
+        // k365 place-* 简写写面文法门（css-align-3 §place-items/§place-content/
+        // §place-self——单源 shorthand::place::place_shorthand_parse 严格轴文法
+        // 裁决；展开/读重组同该单点）。分派臂见 [`validate_decl_value`] 中段。
+        "place-items",
+        "place-content",
+        "place-self",
     ];
     let prop = property.trim().to_ascii_lowercase();
     // sibling-index()/sibling-count() 写面门（CSS Values 5 §tree-counting，
@@ -4067,6 +4073,24 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
     // corner 名回落下方通用臂）。
     if let Some(verdict) = corner_prop_validate(&prop, v) {
         return verdict;
+    }
+    // k365 place-* 简写写面文法门（css-align-3 §place-items/§place-content/
+    // §place-self——单源 [`crate::shorthand::place::place_shorthand_parse`]
+    // 严格轴文法：轴组件集 + legacy 仅 justify-items + auto 仅 self 轴 +
+    // justify-content 无 baseline + distribution 仅 content 轴 + 缺省 justify
+    // 复制/baseline 回落 start）。替换函数形（var()/env()/attr()）放行 store
+    // 原文（computed 期替换重裁——font-family 臂同型豁免）；css-wide keyword
+    // 上方通用臂已放行。driving: css-align parsing/place-{items,content,self}-
+    // invalid 38 形（'auto'/'space-around'/'legacy center'/'first baseline
+    // first baseline' 等——此前白名单外放行 store 原文回显即 Fail）。
+    // https://drafts.csswg.org/css-align-3/#place-items-property
+    // https://drafts.csswg.org/css-align-3/#place-content-property
+    // https://drafts.csswg.org/css-align-3/#place-self-property
+    if crate::shorthand::place::place_shorthand_longhands(&prop).is_some() {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return crate::shorthand::place::place_shorthand_parse(&prop, v).is_some();
     }
     // 刀 N 二期 font 族写面文法门（css-fonts-4 §family-name-value + §font-prop）
     // ——置于 value_has_unimplemented_function 放行臂之前（`simple()` 形非法

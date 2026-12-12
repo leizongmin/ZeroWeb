@@ -92,7 +92,21 @@ pub(super) fn extended_visual_or_layout_property_supported(property: &str, value
         // https://drafts.csswg.org/css-align-3/#justify-items-property
         // https://drafts.csswg.org/css-align-3/#justify-self-property
         "justify-items" | "justify-self" => justify_items_supported(value),
-        "place-items" | "place-content" | "place-self" => shorthand_supported(property, value),
+        // k365：place-* 简写 supports 严格文法（css-align-3 §place-shorthand 单源
+        // place_shorthand_parse——宽松 expand_shorthands 集不认 legacy 对/
+        // 'first baseline right legacy' 等组合形，parsing/place-*-shorthand.html
+        // CSS.supports 断言面）。css-wide keyword 上下文无关恒真（Cascading 4
+        // §7.3，宽松臂既有口径零漂移）。
+        "place-items" | "place-content" | "place-self" => {
+            if matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+            ) {
+                true
+            } else {
+                crate::shorthand::place::place_shorthand_parse(property, value).is_some()
+            }
+        }
         // https://www.w3.org/TR/css-position-3/#propdef-z-index
         // sibling 哨兵 (1,1)：支持性判定与兄弟序无关（CSS Values 5 §tree-counting）。
         "z-index" => {

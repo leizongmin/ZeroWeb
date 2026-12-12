@@ -7648,6 +7648,21 @@ fn decl_supported(style: &mut zero_style_system::ComputedStyle, prop: &str, val:
             _ => zero_style_system::property::parse_grid_line_shorthand(val).is_some(),
         };
     }
+    // 刀 k365：`place-items`/`place-content`/`place-self` 简写 supports 门前置
+    //（grid placement 臂同型——known_properties 注册表只列长手，尾门对简写名
+    // 恒假；文法面由写面 validate_decl_value place 分派臂同一解析单点
+    // place_shorthand_parse 裁决——严格文法（legacy 对/overflow 双轴/baseline
+    // 轴别/omitted-justify 复制回退）全经该文法；css-wide 关键字值由上方置顶
+    // 臂先截。@supports 通道 matcher supports.rs 同源）。driving:
+    // parsing/place-*-shorthand.html unrelated-longhands 17F（test_shorthand_value
+    // `CSS.supports` 前置门断言）。
+    // <https://drafts.csswg.org/css-align-3/#place-shorthand>
+    if matches!(
+        prop.to_ascii_lowercase().as_str(),
+        "place-items" | "place-content" | "place-self"
+    ) {
+        return zero_style_system::validate_decl_value(&prop.to_ascii_lowercase(), val);
+    }
     // css-values-5 §interpolate-size：属性在 known_properties 注册表外
     //（decl_supported 尾门 contains 恒假 → interpolate-size-interpolation
     // 页 `CSS.supports('interpolate-size', v)` 前置门整页翻红），文法面由

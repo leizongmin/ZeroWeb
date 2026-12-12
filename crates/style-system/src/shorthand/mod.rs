@@ -22,6 +22,7 @@ mod mask;
 use mask::expand_mask;
 mod transition;
 use transition::{expand_animation, expand_transition};
+pub mod place;
 
 /// 是否为简写层支持的 CSS-wide 关键字（inherit/initial/unset，大小写不敏感）。
 ///

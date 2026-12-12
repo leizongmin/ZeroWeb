@@ -408,6 +408,14 @@ pub(crate) fn gap_rule_shorthand_expand_json(prop: &str, value: &str) -> String 
     if prop.eq_ignore_ascii_case("flex") {
         return flex_shorthand_expand_json(value);
     }
+    // 刀 k365：place-* 家族共用本站（shim 写面 miss 兜底链任意名直达——
+    // transition/mask/animation-range 臂同型）。严格文法单源 style-system
+    // [`place_shorthand_parse`]（轴组件集 + legacy 对 + first baseline
+    // canonical + 缺省 justify 复制/baseline 回落 start）。
+    // https://drafts.csswg.org/css-align-3/#place-items-property
+    if zero_style_system::shorthand::place::place_shorthand_longhands(prop).is_some() {
+        return place_shorthand_expand_json(prop, value);
+    }
     if let Some(longhands) = gap_rule_shorthand_longhands(prop) {
         if value.is_empty() {
             // remove 语义：名单 longhand 逐名清（值空）。
@@ -486,6 +494,13 @@ pub(crate) fn gap_rule_shorthand_reconstruct_from_style(raw: &str, prop: &str) -
     {
         return overflow_family_value(&style_attr_decls(raw), prop).unwrap_or_default();
     }
+    // 刀 k365：place-* 家族读面（简写 getter 重组折叠 + longhand getter 拆槽
+    // ——kc5r87 overflow 家族双面对偶先例，shim readProp 通用 miss 兜底任意名
+    // 直达）。写面展开形（CSSOM 写落库 longhand 声明）与 attr 车道 raw 原文
+    // 形（setAttribute 不展开——拆槽严格文法单源）双兼容。
+    if place_family_of(prop).is_some() {
+        return place_family_value(&style_attr_decls(raw), prop).unwrap_or_default();
+    }
     if gap_rule_shorthand_longhands(prop).is_none() {
         return String::new();
     }
@@ -534,6 +549,128 @@ fn overflow_family_value(decls: &[StyleDecl], prop: &str) -> Option<String> {
 #[used]
 #[allow(dead_code)]
 static KC5R87_OVERFLOW_FAMILY_MARKER: [u8; 29] = *b"zw-overflow-family-2026-11-24";
+
+/// 刀 k365：place-* 家族名归属（简写 3 名 + longhand 6 名）→ (简写名, align
+/// longhand, justify longhand)；非家族名 None。
+/// https://drafts.csswg.org/css-align-3/#place-items-property
+fn place_family_of(prop: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    match prop.trim().to_ascii_lowercase().as_str() {
+        "place-items" | "align-items" | "justify-items" => Some(("place-items", "align-items", "justify-items")),
+        "place-content" | "align-content" | "justify-content" => {
+            Some(("place-content", "align-content", "justify-content"))
+        }
+        "place-self" | "align-self" | "justify-self" => Some(("place-self", "align-self", "justify-self")),
+        _ => None,
+    }
+}
+
+#[used]
+#[allow(dead_code)]
+static K365_PLACE_FAMILY_MARKER: [u8; 26] = *b"zw-place-family-2026-12-13";
+
+/// 刀 k365：place-* 简写展开（css-align-3 §place-shorthand shim inline 通道）
+/// ——严格文法单源 [`zero_style_system::shorthand::place::place_shorthand_parse`]
+/// → canonical (align, justify) 对 JSON。css-wide 关键字逐 longhand 透传
+///（Cascading-4 §7.3，animation-range 臂同口径）；空值 → 名单 longhand 一并清
+///（R3211 简写空值同约）；非法值 → 空串（shim 写面已先过 validate_decl_value
+/// place 臂硬拒，此处防御回落通用写路径）。
+/// https://drafts.csswg.org/css-align-3/#place-self-property
+fn place_shorthand_expand_json(prop: &str, value: &str) -> String {
+    let Some((align_prop, justify_prop)) = zero_style_system::shorthand::place::place_shorthand_longhands(prop) else {
+        return String::new();
+    };
+    let v = value.trim();
+    if matches!(
+        v.to_ascii_lowercase().as_str(),
+        "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+    ) {
+        return serde_json::to_string(&[
+            (align_prop.to_string(), v.to_string()),
+            (justify_prop.to_string(), v.to_string()),
+        ])
+        .unwrap_or_default();
+    }
+    if v.is_empty() {
+        return serde_json::to_string(&[
+            (align_prop.to_string(), String::new()),
+            (justify_prop.to_string(), String::new()),
+        ])
+        .unwrap_or_default();
+    }
+    match zero_style_system::shorthand::place::place_shorthand_parse(prop, v) {
+        Some((a, j)) => {
+            serde_json::to_string(&[(align_prop.to_string(), a), (justify_prop.to_string(), j)]).unwrap_or_default()
+        }
+        None => String::new(),
+    }
+}
+
+/// 刀 k365：place-* 家族值（简写 getter 重组折叠／longhand getter 拆槽）。
+/// 槽源：显式 longhand 声明优先（末次非空匹配覆盖——R3213 同型），回落 raw
+/// place-* 声明严格文法轴切分（[`place_shorthand_parse`]——非法原文不拆槽）。
+/// 简写 getter = 双槽齐备折叠（全等折叠单值形——'stretch stretch' →
+/// 'stretch'）；缺任一槽 → None（不可串化 → shim 判空回落空值语义）。
+/// https://drafts.csswg.org/css-align-3/#place-content-property
+fn place_family_value(decls: &[StyleDecl], prop: &str) -> Option<String> {
+    let (shorthand, align_prop, justify_prop) = place_family_of(prop)?;
+    let get = |name: &str| -> Option<String> {
+        let mut found = None;
+        for d in decls {
+            if d.prop.eq_ignore_ascii_case(name) && !d.value.is_empty() {
+                found = Some(d.value.clone());
+            }
+        }
+        found
+    };
+    let raw_shorthand = get(shorthand);
+    let slot = |longhand: &str, align: bool| -> Option<String> {
+        if let Some(v) = get(longhand) {
+            // 拆槽合法性门（Cascading-4 §7.3 拆槽语义 + Chromium 简写串化）：
+            // 既有宽校验器可存 place 轴文法外组合形（shorthand-serialization-001
+            // 四拒面）——css-wide 关键字透传（原文形），其余槽位须过该轴文法，
+            // 不可表示 → None（整体 ""）。
+            if matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+            ) {
+                return Some(v.trim().to_string());
+            }
+            return zero_style_system::shorthand::place::place_axis_component_valid(longhand, &v);
+        }
+        let raw = raw_shorthand.clone()?;
+        // css-wide 关键字逐 longhand 透传（Cascading-4 §7.3——简写收到关键字
+        // 即逐分量展开同名关键字；setAttribute 原文槽位无展开臂，拆槽在此
+        // 补齐，关键字母保留原文形——place-items-shorthand-003 `initial`
+        // expanded value 断言面）。
+        if matches!(
+            raw.trim().to_ascii_lowercase().as_str(),
+            "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+        ) {
+            return Some(raw.trim().to_string());
+        }
+        let (a, j) = zero_style_system::shorthand::place::place_shorthand_parse(shorthand, &raw)?;
+        Some(if align { a } else { j })
+    };
+    let a = slot(align_prop, true)?;
+    let j = slot(justify_prop, false)?;
+    let lower = prop.trim().to_ascii_lowercase();
+    if lower == shorthand {
+        // 简写串化折叠门（Cascading-4/CSSOM shorthand serialization——全
+        // longhand 可表为轴文法形才串化；宽松写面收下的越界组合形整串化空，
+        // place_axis_component_valid 单源裁决）：longhand getter 分支不过门
+        // （显式声明原文回显）。shorthand-serialization-001 四拒面。
+        if zero_style_system::shorthand::place::place_axis_component_valid(align_prop, &a).is_none()
+            || zero_style_system::shorthand::place::place_axis_component_valid(justify_prop, &j).is_none()
+        {
+            return None;
+        }
+        Some(if a == j { a } else { format!("{a} {j}") })
+    } else if lower == align_prop {
+        Some(a)
+    } else {
+        Some(j)
+    }
+}
 
 /// 刀 AR：animation-range 简写展开（css-scroll-animations-1 §animation-range
 /// shim inline 通道）——[`zero_css_parser::values::parse_animation_range_shorthand`]
@@ -2529,6 +2666,156 @@ mod gap_rule_cssom_tests {
             j,
             r#"[["column-rule-width","10px"],["column-rule-style","solid"],["column-rule-color","red"]]"#
         );
+    }
+
+    /// k365 place-* 家族：写面展开 canonical 对（first baseline canonical +
+    /// legacy 对序 + 缺省 justify 复制/baseline 回落 start）+ css-wide/空值 +
+    /// 读重组（简写 getter 全等塌缩折叠 + longhand 拆槽 + 显式 longhand 优先 +
+    /// 非法原文不拆槽）。
+    #[test]
+    fn test_place_shorthand_expand_and_reconstruct() {
+        // 展开：canonical 对（css-align parsing/place-*-valid 钉形）。
+        assert_eq!(
+            gap_rule_shorthand_expand_json("place-items", "first baseline"),
+            r#"[["align-items","baseline"],["justify-items","baseline"]]"#
+        );
+        assert_eq!(
+            gap_rule_shorthand_expand_json("place-items", "first baseline right legacy"),
+            r#"[["align-items","baseline"],["justify-items","legacy right"]]"#
+        );
+        assert_eq!(
+            gap_rule_shorthand_expand_json("place-content", "first baseline"),
+            r#"[["align-content","baseline"],["justify-content","start"]]"#
+        );
+        assert_eq!(
+            gap_rule_shorthand_expand_json("place-self", "unsafe center stretch"),
+            r#"[["align-self","unsafe center"],["justify-self","stretch"]]"#
+        );
+        // css-wide 逐 longhand 透传 / 空值 remove 列表 / 非法空串。
+        assert_eq!(
+            gap_rule_shorthand_expand_json("place-content", "initial"),
+            r#"[["align-content","initial"],["justify-content","initial"]]"#
+        );
+        assert_eq!(
+            gap_rule_shorthand_expand_json("place-items", ""),
+            r#"[["align-items",""],["justify-items",""]]"#
+        );
+        assert_eq!(gap_rule_shorthand_expand_json("place-items", "auto"), "");
+        // 读重组：展开形 longhand 声明 → 简写 getter 全等塌缩折叠。
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style(
+                "align-items: baseline; justify-items: last baseline",
+                "place-items"
+            ),
+            "baseline last baseline"
+        );
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style("align-items: stretch; justify-items: stretch", "place-items"),
+            "stretch"
+        );
+        // attr 车道 raw 原文拆槽（setAttribute 通道——longhand getter）。
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style("place-items: first baseline last baseline", "align-items"),
+            "baseline"
+        );
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style("place-items: first baseline last baseline", "justify-items"),
+            "last baseline"
+        );
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style("place-content: first baseline", "justify-content"),
+            "start"
+        );
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style("place-items: center safe end", "align-items"),
+            "center"
+        );
+        // 显式 longhand 优先于 raw 简写拆槽（混存合并——Chromium serialize 同形）。
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style("place-items: center; align-items: end", "place-items"),
+            "end center"
+        );
+        // css-wide 关键字拆槽逐 longhand 透传（Cascading-4 §7.3——setAttribute
+        // 原文槽位，place-items-shorthand-003 expanded value 断言面）。
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style("place-items: initial", "align-items"),
+            "initial"
+        );
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style("place-content: inherit", "justify-content"),
+            "inherit"
+        );
+        // 简写串化折叠门：显式 longhand 越界组合形（宽松写面收下）不可串化
+        //（place_axis_component_valid 单源——shorthand-serialization-001 四拒
+        // 形 P2F 修复面；双 longhand 同置＝页 harness 逐 case 全置形）。
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style(
+                "align-content: baseline safe right; justify-content: normal",
+                "place-content"
+            ),
+            ""
+        );
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style("align-self: auto; justify-self: self-end safe", "place-self"),
+            ""
+        );
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style(
+                "align-content: normal; justify-content: space-evenly start",
+                "place-content"
+            ),
+            ""
+        );
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style(
+                "align-self: auto; justify-self: last baseline start",
+                "place-self"
+            ),
+            ""
+        );
+        // 正控：双槽合法仍折叠（门不误伤）。
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style("align-content: normal; justify-content: start", "place-content"),
+            "normal start"
+        );
+        // 拆槽合法性门：宽校验器存下的混轴非法组合形不串化（任一槽不可表示
+        // → 整体 ""——shorthand-serialization-001 四拒面，battery recon P2F
+        // 揭示后补刀）。
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style(
+                "align-content: baseline safe right; justify-content: normal",
+                "place-content"
+            ),
+            ""
+        );
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style(
+                "justify-content: space-evenly start; align-content: normal",
+                "place-content"
+            ),
+            ""
+        );
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style("align-self: self-end safe; justify-self: auto", "place-self"),
+            ""
+        );
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style(
+                "justify-self: last baseline start; align-self: auto",
+                "place-self"
+            ),
+            ""
+        );
+        // 非法原文不拆槽 → 空串；缺槽不可串化 → 空串；非家族名空串。
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style("place-items: left", "align-items"),
+            ""
+        );
+        assert_eq!(
+            gap_rule_shorthand_reconstruct_from_style("align-items: center", "place-items"),
+            ""
+        );
+        assert_eq!(gap_rule_shorthand_reconstruct_from_style("color: red", "color"), "");
     }
 
     /// shim inline 通道读重组（style 声明串域）：longhand 集重组 / 跨轴失配
