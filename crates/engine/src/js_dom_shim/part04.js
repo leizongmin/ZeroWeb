@@ -200,21 +200,49 @@
           if (!_roleHas) return null;
           return (handle ? __zw_get_attr_handle(handle, 'role') : __zw_get_attr(sel, 'role')) || '';
         }
-        // R5009 片 e（M4 片 a）：ARIA enumerated 反射。k362b 纯反射改判（WAI-ARIA
-        // 1.3 §6.3.2/§6.3.4，https://w3c.github.io/aria/）：missing → null（缺省值
-        // 表「MUST NOT reflect to IDL」——R5009 片 e 的 d/inv 缺省回落与 explicit
-        // 舞蹈退役）；present → attr 串原样逐字回读（「ARIA attributes are not
-        // validated on get」、invalid 值透传 Examples 26/27——不再 keyword canonical
-        // 化）。setter 侧（part04/part05 同名臂）已逐字 String 写，闭环由本臂定形。
+        // R5009 片 e（M4 片 a）：ARIA enumerated 反射（w3c/aria#2484 tentative——
+        // elements-aria-enumerated.js 表）。每属性：keywords 白名单 ascii 小写；
+        // missing → defaultVal（表有值者——ariaAutoComplete/Busy/Current/Disabled/
+        // Hidden/Invalid/Live/Modal/MultiLine/MultiSelectable/ReadOnly/Required/
+        // Sort——否则 null）＋set-then-remove → null（_zwAriaExplicit 舞蹈）；
+        // invalid → invalidVal 回落 defaultVal。k362b 曾按 WAI-ARIA 1.3 §6.3.2
+        //（https://w3c.github.io/aria/）改判纯反射（missing→null、invalid 逐字
+        // 透传），但 pinned 语料 enumerated 页（html/dom/aria-attribute-reflection-
+        // enumerated.tentative，reflection.js enumExpected：keyword canonical 化、
+        // 否则 invalidVal）要求本表语义——纯反射改判使该页 1,160 断言 P→F
+        //（刀k302 定谳回退本臂；role/plain aria 臂维持 k362b missing→null 面）。
+        // FIXME(wai-aria-1.3): 草案纯反射模型与此表并存冲突，待上游 draft 定稿再裁。
         // 置于既有 `_ariaAttrName` plain 面之前（枚举遮蔽）。
         if (typeof prop === 'string' && prop.length > 4 && prop.charAt(0) === 'a' && prop.charAt(1) === 'r' && prop.charAt(2) === 'i' && _ZW_ARIA_ENUMS.hasOwnProperty(prop)) {
-          var _p5arAttr = _ZW_ARIA_ENUMS[prop].attr;
+          var _p5arDef = _ZW_ARIA_ENUMS[prop];
+          var _p5arAttr = _p5arDef.attr;
           var _p5arHas = (handle
             ? __zw_has_attr_handle(handle, _p5arAttr)
             : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, _p5arAttr) : __zw_has_attr(sel, _p5arAttr))) === '1';
-          if (!_p5arHas) return null;
-          return String(handle ? __zw_get_attr_handle(handle, _p5arAttr)
-            : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, _p5arAttr) : __zw_get_attr(sel, _p5arAttr)));
+          if (!_p5arHas) {
+            // R5009 片 e（M4 片 a）：set-then-remove → null（default slots 语义——
+            // 初始 unset → defaultVal；IDL 显式 set（含 set null 移除）后 missing →
+            // null，WPT aria-attribute-reflection-enumerated 'IDL set to null →
+            // IDL get null' 实证）。
+            try {
+              var _p5arEx = _zwAriaExplicit.get(key);
+              if (_p5arEx && _p5arEx.has(_p5arAttr)) return null;
+            } catch (_eArEx) {}
+            return (_p5arDef.d != null) ? _p5arDef.d : null;
+          }
+          try {
+            var _p5arEx2 = _zwAriaExplicit.get(key);
+            if (!_p5arEx2) { _p5arEx2 = new Set(); _zwAriaExplicit.set(key, _p5arEx2); }
+            _p5arEx2.add(_p5arAttr);
+          } catch (_eArEx2) {}
+          var _p5arRaw = String((handle
+            ? __zw_get_attr_handle(handle, _p5arAttr)
+            : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, _p5arAttr) : __zw_get_attr(sel, _p5arAttr))) == null
+            ? '' : (handle ? __zw_get_attr_handle(handle, _p5arAttr)
+            : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, _p5arAttr) : __zw_get_attr(sel, _p5arAttr))));
+          var _p5arLo = _p5arRaw.toLowerCase();
+          if (_p5arDef.kw.hasOwnProperty(_p5arLo)) return _p5arLo;
+          return _p5arDef.inv != null ? _p5arDef.inv : (_p5arDef.d != null ? _p5arDef.d : null);
         }
         // R5009 片 e（M4 片 e）：ARIA Element 反射 getter（ARIAMixin——WPT
         // aria-element-reflection/disconnected 全族）。三态：① IDL 显式引用优先
