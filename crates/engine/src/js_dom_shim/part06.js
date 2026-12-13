@@ -30078,9 +30078,18 @@ function _zwRegisterTextEl(el, handle, sel, text) {
       // 轴1a 根因）。本函数位于 part06 闭包外段（_mo_notify 不可直呼），经 globalThis
       // 双键投递口（part01 暴露）。键序 handle→sel 与 observe() 注册 id 解析（_mo_id）
       // 同序镜像；精确父 id 直达（无 subtree 要求，R48 parentSel 同口径），祖先
-      // subtree observer 经 _mo_notify 冒泡链。host SetChildText 同步仍按登记 sel 门
-      //（零 wire 变化）；oldValue 已由各写臂无条件预捕获（__prevForMo）。
+      // subtree observer 经 _mo_notify 冒泡链。oldValue 已由各写臂无条件预捕获
+      //（__prevForMo）。
+      // 刀k367 电池 newF 收口（stream-append-html non-empty style）：host 同步原按
+      // 登记 sel 门（detached 登记恒零 wire）——detached 创建后**再连接**的父（style
+      // innerHTML→head.append→stream merge 形）写时点 __zwSelector 已非空，补同款
+      // SetChildText wire（child index 0，与上方登记 sel 臂同语义同假设）；引擎侧子 0
+      // 缺席时宿主 set_text_content(parent) 兜底（R49 越界臂同口径）。style 元素文本
+      // 的样式重评估走此 wire。仅 handle-only（仍未连接）保持本地（旧语义）。
       // https://dom.spec.whatwg.org/#queue-a-mutation-record
+      if (el.__zwSelector != null && typeof __zw_set_child_text === 'function') {
+        __zw_set_child_text(el.__zwSelector, '0', nv);
+      }
       globalThis.__zw_mo_notify_text_parent(
         el.__zwHandle != null ? null : el.__zwSelector, el.__zwHandle,
         node, node.__prevForMo != null ? node.__prevForMo : null);
