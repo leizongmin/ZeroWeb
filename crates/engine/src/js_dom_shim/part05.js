@@ -16338,6 +16338,62 @@
     if (aClamped >= 1) return 'rgb(' + cl(r) + ', ' + cl(g) + ', ' + cl(b) + ')';
     return 'rgba(' + cl(r) + ', ' + cl(g) + ', ' + cl(b) + ', ' + aClamped + ')';
   }
+  // 刀k310：CSS Color 4 函数形 computed 序列化（CSS Color 4 §13.2——computed 值不坍缩
+  // legacy rgb；canvas fillStyle/strokeStyle/shadowColor getter 保留表示面）。color()/lab()/
+  // lch()/oklab()/oklch()/hwb() 六形：none 分量保真、越界分量不 clamp（仅 alpha clamp
+  // [0,1] 且恰 1 省略）、percent → number（color() 分量与 oklab/oklch L /100、lab a/b
+  // ×1.25、lch C ×1.5、oklab/oklch C ×2/5、lab/lch L 与 hwb W/B 同数域去 %）。解析失败
+  //（结构不符/未知空间/非法单位）返 '' → getter 回落 legacy 路径（无效输入保持旧值语义）。
+  // https://www.w3.org/TR/css-color-4/#serializing-color-values
+  // FIXME: 角度仅接受裸数（deg/rad/grad/turn 回落既有路径——语料零在腿）。
+  function _zwK310C4Serialize(v) {
+    var m = /^(color|lab|lch|oklab|oklch|hwb)\(([^()]*)\)$/i.exec(String(v).trim());
+    if (!m) return '';
+    var form = m[1].toLowerCase();
+    var inner = m[2].replace(/[\t\n\f\r ]+/g, ' ').trim();
+    var mm = /^(.*?)\s*([\d.+-]+%?|none)\s+([\d.+-]+%?|none)\s+([\d.+-]+%?|none)(?:\s*\/\s*([\d.+-]+%?|none))?$/.exec(inner);
+    if (!mm) return '';
+    if (form === 'color') {
+      var sp = mm[1].toLowerCase();
+      if (sp !== 'srgb' && sp !== 'srgb-linear' && sp !== 'display-p3' && sp !== 'a98-rgb' &&
+          sp !== 'prophoto-rgb' && sp !== 'rec2020' && sp !== 'xyz' && sp !== 'xyz-d50' && sp !== 'xyz-d65') return '';
+    } else if (mm[1] !== '') {
+      return '';
+    }
+    var out = [];
+    for (var i = 0; i < 3; i++) {
+      var tk = mm[i + 2];
+      if (tk === 'none') { out.push('none'); continue; }
+      var n = parseFloat(tk);
+      if (!isFinite(n)) return '';
+      if (tk.charAt(tk.length - 1) === '%') {
+        var sv = '';
+        if (form === 'color') sv = String(n / 100);
+        else if (form === 'lab') sv = (i === 0) ? String(n) : String(n * 1.25);
+        else if (form === 'lch') sv = (i === 0) ? String(n) : (i === 1 ? String(n * 1.5) : '');
+        else if (form === 'oklab') sv = (i === 0) ? String(n / 100) : String((n * 2) / 5);
+        else if (form === 'oklch') sv = (i === 0) ? String(n / 100) : (i === 1 ? String((n * 2) / 5) : '');
+        if (sv === '') return '';
+        out.push(sv);
+      } else {
+        out.push(String(n));
+      }
+    }
+    var aOut = null;
+    if (mm[5] != null) {
+      if (mm[5] === 'none') {
+        aOut = 'none';
+      } else {
+        var an = parseFloat(mm[5]);
+        if (!isFinite(an)) return '';
+        var av = (mm[5].charAt(mm[5].length - 1) === '%') ? an / 100 : an;
+        if (av < 0) av = 0; else if (av > 1) av = 1;
+        if (av !== 1) aOut = String(av);
+      }
+    }
+    var head = (form === 'color') ? 'color(' + mm[1].toLowerCase() + ' ' : form + '(';
+    return head + out.join(' ') + (aOut != null ? ' / ' + aOut : '') + ')';
+  }
   // R3079：CanvasGradient proxy。_zwGrad 为渐变 host id 标记（fillStyle/strokeStyle setter 检测）。
   // R34xx：addColorStop 参数校验（spec：offset 非有限/越界抛 IndexSizeError；颜色无效抛
   // SyntaxError——2d.gradient.object.invalidoffset/invalidcolor）+ 全局 CanvasGradient 构造器
@@ -17190,6 +17246,10 @@
         //（2d.fillStyle.colormix/relativecolor）。
         if (typeof this._fs === 'string' && typeof __zw_canvas_op === 'function') {
           var v = String(this._fs);
+          // 刀k310：CSS Color 4 函数形（color()/lab()/lch()/oklab()/oklch()/hwb()）getter
+          // 保留表示（computed 序列化不坍缩 legacy rgb——color.window.js 断言面）。
+          var _c4 = _zwK310C4Serialize(v);
+          if (_c4) return _c4;
           if (v.indexOf('color-mix(') === 0 || v.indexOf('rgb(from ') === 0 ||
               v.indexOf('hsl(from ') === 0 || v.indexOf('color(from ') === 0) {
             var r4 = String(__zw_canvas_op(this._handle, 'parseColorCss4', v));
@@ -17239,6 +17299,9 @@
         // 2d.strokeStyle.colormix/relativecolor）。
         if (typeof this._ss === 'string' && typeof __zw_canvas_op === 'function') {
           var v = String(this._ss);
+          // 刀k310：CSS Color 4 函数形 getter 保留表示（同 fillStyle 注）。
+          var _c4 = _zwK310C4Serialize(v);
+          if (_c4) return _c4;
           if (v.indexOf('color-mix(') === 0 || v.indexOf('rgb(from ') === 0 ||
               v.indexOf('hsl(from ') === 0 || v.indexOf('color(from ') === 0) {
             var r4 = String(__zw_canvas_op(this._handle, 'parseColorCss4', v));
@@ -17664,6 +17727,12 @@
         __zw_canvas_op(this._handle, 'setShadowColor', _v);
       },
       get: function () {
+        // 刀k310：CSS Color 4 函数形 getter 保留表示（同 fillStyle 注——
+        // 2d.color.space.p3.fillText.shadow shadowColor color() 设值读回面）。
+        if (typeof this._sc === 'string') {
+          var _c4 = _zwK310C4Serialize(String(this._sc));
+          if (_c4) return _c4;
+        }
         if (typeof __zw_canvas_op === 'function') {
           var r = String(__zw_canvas_op(this._handle, 'getShadowColor'));
           if (r) return r;
