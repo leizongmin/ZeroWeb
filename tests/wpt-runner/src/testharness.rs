@@ -12674,7 +12674,28 @@ fn prepare_harness_html(
     // 得 null 元素 → assert_array_equals 对 actual 元素报「expected property N to be
     // null」假 Fail（`:dir(ltr)` 全文档精确集合断言面）。无引用页面注入臂形状不变。
     let harness_marker = format!("{csp_nonce_attr} data-zw-harness");
-    let harness_body = format!("\n{timer_stub}{harness_source}\n{reporter}\n{cache_abort_fixture}{multiplier_setup}\n");
+    // 刀st-script-rt（wptfyi-network DC-2）：基建脚本（testharness.js /
+    // testharnessreport.js / testdriver.js / inline_extras helper）体尾接 Resource
+    // Timing 发射——上游同为 `<script src>` 外链形态，真浏览器装载完成即入 resource
+    // buffer；runner 全内联投递后 engine 读不到原始 src（data-inline 发射面在基建
+    // 通道零命中），server-timing resource_timing_idl
+    // `getEntriesByType('resource')[0]` undefined 即此缺口。体尾 append 不改标签
+    // 属性/元素数量（s354 序号、s336 报告位置、s367 referrer/import 基三面零碰撞）；
+    // 执行点＝脚本体求值完成＝spec 装载完成，先于页面测试体（level1 相对计数先快照
+    // 面安全）；name 取 location.origin + 原始 src（spec entry name 绝对 URL 形）。
+    // harness 体在 testharness.js/testharnessreport.js 两占位分支共用，发射名按
+    // 占位区分（report-only 页发射 report src，不虚标 testharness.js）。
+    // https://w3c.github.io/resource-timing/#processing-model
+    let rt_emit_tail = |src: &str| {
+        format!(
+            "\ntry {{ if (typeof __zwEmitResourceTiming === 'function') __zwEmitResourceTiming(location.origin + '{}', 'script', performance.now(), performance.now()); }} catch (_eRtHarness) {{}}\n",
+            src
+        )
+    };
+    let harness_body_base =
+        format!("\n{timer_stub}{harness_source}\n{reporter}\n{cache_abort_fixture}{multiplier_setup}\n");
+    let harness_body = format!("{harness_body_base}{}", rt_emit_tail("/resources/testharness.js"));
+    let harness_body_report = format!("{harness_body_base}{}", rt_emit_tail("/resources/testharnessreport.js"));
     let harness = format!("<script{harness_marker}>{harness_body}</script>");
     // R130（js-dom M4）：crash 类用例（*-crash.html）不引 testharness.js——纯脚本页
     // 断言「不崩溃」。上游跑法是浏览器不崩即 PASS；本 runner 的 completion 探针依赖
@@ -12695,7 +12716,7 @@ fn prepare_harness_html(
             source,
             "/resources/testharnessreport.js",
             &harness_marker,
-            &harness_body,
+            &harness_body_report,
         )
     } else {
         inject_harness_script_before_page_scripts(source, &harness)
@@ -12715,15 +12736,21 @@ fn prepare_harness_html(
         .strip_prefix("<script>")
         .and_then(|stub| stub.strip_suffix("</script>"))
         .unwrap_or_default();
-    html = replace_script_source_fidelity(&html, "/resources/testdriver.js", &harness_marker, testdriver_body);
+    // 刀st-script-rt：testdriver 体尾同款发射（占位 src 保真）。
+    let testdriver_body = format!("{testdriver_body}{}", rt_emit_tail("/resources/testdriver.js"));
+    html = replace_script_source_fidelity(&html, "/resources/testdriver.js", &harness_marker, &testdriver_body);
     html = replace_script_source(&html, "/resources/testdriver-vendor.js", "");
     html = replace_script_source(&html, "/resources/testdriver-actions.js", "");
     // canvas-tests.js 等用例框架脚本：与 testharness.js 同款内联（外部脚本提取器不加载 src）。
     for (script_src, inline_source) in inline_extras {
+        // 刀st-script-rt：helper 体尾同款发射（src 即占位键，绝对 helper 表皆根路径形）。
         html = replace_script_source(
             &html,
             script_src,
-            &format!("<script{csp_nonce_attr} data-zw-harness>{inline_source}</script>"),
+            &format!(
+                "<script{csp_nonce_attr} data-zw-harness>{inline_source}{}</script>",
+                rt_emit_tail(script_src)
+            ),
         );
     }
     // js-dom goal：用例引用的本地 .js 测试体（如 <script src="attributes.js">、

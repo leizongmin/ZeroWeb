@@ -5766,6 +5766,40 @@ impl WebView {
             //（Inline 臂 move 后枚举不可再借；inlined_src 有值 = runner data-inline
             // 取回内联，体行号属脚本自身文件坐标，偏移基 0）。
             let catch_inline_script = matches!(script, zero_engine::pipeline::PageScript::Inline(_));
+            // 刀st-script-rt（wptfyi-network DC-2）：静态 parse-time 脚本单元的
+            // Resource Timing 发射 URL——runner 内联投递（data-inline 原始 src）与
+            // engine 直取外链单元均不经 shim fetch 漏斗（part01 s96 通道只覆盖运行期
+            // 变更触发），初始文档静态 script 此前零条目（server-timing
+            // resource_timing_idl `getEntriesByType('resource')[0]` undefined 实证）。
+            // 外链按 s356 文档基解析（与取回臂 fetch_src 同形，含 mc 升级替身）；
+            // 内联投递按 data-inline 原始 src（s261/s101 双形态归一）。data: src 无
+            // 网络事务不产条目；真内联（无 data-inline）spec 无条目。
+            // https://w3c.github.io/resource-timing/#processing-model
+            let rt_script_url: Option<String> = match &script {
+                zero_engine::pipeline::PageScript::External(src)
+                | zero_engine::pipeline::PageScript::ExternalModule { src, .. } => {
+                    let base = script_bases
+                        .get(script_index)
+                        .map(String::as_str)
+                        .unwrap_or(self.current_url.as_deref().unwrap_or("about:blank"));
+                    Some(resolve_document_url(
+                        base,
+                        mc_script_fetch_src.as_deref().unwrap_or(src.as_str()),
+                    ))
+                }
+                _ => script_csp_info
+                    .get(script_index)
+                    .and_then(|info| info.inlined_src.clone())
+                    .filter(|s| !s.starts_with("data:"))
+                    .map(|src| {
+                        let normalized = if src.contains("://") || src.starts_with('/') {
+                            src
+                        } else {
+                            format!("/{src}")
+                        };
+                        resolve_document_url(&doc_url, &normalized)
+                    }),
+            };
             let (code, is_module) = match script {
                 zero_engine::pipeline::PageScript::Inline(c) => (consumed_prefix.unwrap_or(c), false),
                 // R3083：`<script type="module">` 经 compile_module_script 转 import/export 为经典可执行
@@ -5856,6 +5890,19 @@ impl WebView {
                     }
                 }
             };
+            // 刀st-script-rt：发射点＝体求值前（spec 装载完成即入缓冲，测试体运行前
+            // 落地）；initiatorType 'script'，时长窗取发射时刻（内联投递/直取均无
+            // 网络事务）。失败取回臂（上方 fetch Err continue）与无 fetcher 跳过臂
+            // 不发射——load-error 语料无 RT 断言面（FIXME: spec 失败取回也入缓冲）。
+            // https://w3c.github.io/resource-timing/#processing-model
+            if let Some(rt_url) = rt_script_url {
+                let _ = sandbox.execute(&format!(
+                    "try {{ if (typeof __zwEmitResourceTiming === 'function') \
+                     __zwEmitResourceTiming('{}', 'script', performance.now(), performance.now()); }} \
+                     catch (_eRtScript) {{}}",
+                    escape_js_string(&rt_url)
+                ));
+            }
             // s344-r2：入口图注册键（s102 包装级 parse 失败报告的失败扫描清单——
             // compile Ok 臂填装；编译 Err 臂 continue 不达 s102，恒空）。
             let mut module_dep_keys: Vec<String> = Vec::new();

@@ -2456,6 +2456,9 @@
       transferSize: this.transferSize,
       encodedBodySize: this.encodedBodySize,
       decodedBodySize: this.decodedBodySize,
+      renderBlockingStatus: this.renderBlockingStatus,
+      responseStatus: this.responseStatus,
+      contentType: this.contentType,
     };
   };
   try { PerformanceResourceTiming.prototype[Symbol.toStringTag] = 'PerformanceResourceTiming'; } catch (_e) {}
@@ -2723,6 +2726,19 @@
     entry.transferSize = (meta && meta.transferSize >= 0) ? meta.transferSize : 0;
     entry.encodedBodySize = (meta && meta.encodedBodySize >= 0) ? meta.encodedBodySize : 0;
     entry.decodedBodySize = (meta && meta.decodedBodySize >= 0) ? meta.decodedBodySize : 0;
+    // RT-2 扩展属性（刀st-script-rt：静态 script 发射解锁 resource-timing/tojson.html
+    // 全键清单断言——页面此前等 buffered 观察首条目挂起 Timeout，发射落地后暴露本
+    // 接口缺面）。renderBlockingStatus 枚举缺省 non-blocking（runner 无
+    // render-blocking 资源形态）；responseStatus 状态码未知面诚实 0（spec：unknown
+    // / not-exposed → 0；meta 未携状态码——FIXME: _makeResponseFromWire __zwRtMeta
+    // 补 responseStatus 穿参后升级真值）；contentType MIME 未知面空串（spec：
+    // not known → 空串）。
+    // https://w3c.github.io/resource-timing/#dom-performanceresourcetiming-renderblockingstatus
+    // https://w3c.github.io/resource-timing/#dom-performanceresourcetiming-responsestatus
+    // https://w3c.github.io/resource-timing/#dom-performanceresourcetiming-contenttype
+    entry.renderBlockingStatus = 'non-blocking';
+    entry.responseStatus = (meta && meta.responseStatus >= 0) ? meta.responseStatus : 0;
+    entry.contentType = '';
     // Server-Timing（刀st-entries）：条目 serverTiming 恒数组（spec；表缺席
     // 或跨源无 TAO → 空）。挂点单点覆盖 fetch/img/script/XHR 全发射通道。
     try {
