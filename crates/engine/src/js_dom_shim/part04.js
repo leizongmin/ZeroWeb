@@ -15198,6 +15198,106 @@
             // 参数 + 移除自身：ref = 自身在父 registry 的索引（每插入推进），先 registry 移除旧位
             // 参数（移动语义），最后 splice 移除自身 + 反链清理。
             var _rwParent = (handle && _zwNodeParent && _zwNodeParent[handle]) ? _zwNodeParent[handle] : null;
+            // 刀k366b（wptfyi-dom sanitizer-api stream-html-custom-element-sanitizer A 族
+            // 18F）：**sel 父形态**——handle 章接收者（getElementById 对引擎换代产物的
+            // R100 handle 章 wrapper）挂 **sel 父**（静态 body/container 链）。旧守卫只认
+            // `_rwParent.parentHandle`（R117 父臂为 handle 父专属），sel 父形态恒静默
+            // `return undefined`＝replaceWith 整体 no-op：页 cleanup 换代 2..N 全部静默
+            // 丢失，同一引擎节点留任 id 槽，下一 test 的 gEBI 经 R100 复得同一旧 handle
+            // 章 wrapper → `attachShadow` 的 `_elKey('@旧handle')` 已注册恒抛
+            // NotSupportedError（探针 P2 s2/s3 THROW 对照 P7 remove+append 正常链钉死）。
+            // 修：父可 sel 寻址时按 spec replaceWith 两段式收口——参数经 s165 同款 wire
+            //（`__zw_insert_before(父sel, 子handle, ref=自身handle`；applier 侧
+            // InsertBefore arm selector miss 后经 handle 表解析，ref 逐次前插堆叠保参数
+            // 序）逐参数前插，再 `__zw_remove_handle` 移除自身。记账集镜像双漏斗已证
+            // 面：R4200 unmark + 反链直写（_insertAdjacentVariadic handle 直项 k241 同
+            // 形）+ `_zwPAIdAdd`（同 turn gEBI pending 快径——下一 test 的 getElementById
+            // 必须同 turn 命中换代新节点，否则 R100 回落旧 handle 章）+ R5246 父桶
+            // removed 记账 + k147 单条 childList record + R140 live sync + R2994 CE
+            // 派发。self 作参数＝移动重插抵消，跳过插入段（R117 `_rwSelfInArgs` 同
+            // 口径）。sel 章参数（静态元素移动）与脚本参数执行面本臂不扩（handle 父臂
+            // 同不覆盖；现状 no-op 保持）。
+            // https://dom.spec.whatwg.org/#dom-childnode-replacewith
+            if (handle && _rwParent && !_rwParent.parentHandle && _rwParent.parentSel
+                && typeof __zw_insert_before === 'function') {
+              var _rkPSel = _rwParent.parentSel;
+              var _rkSelf = _makeProxy(null, handle);
+              var _rkNext = null;
+              try { _rkNext = _rkSelf.nextSibling || null; } catch (_eRkNx) { _rkNext = null; }
+              var _rkSeen = {};
+              var _rkAdded = [];
+              var _rkCE = [];
+              for (var _rkA = 0; _rkA < arguments.length; _rkA++) {
+                var _rkV = arguments[_rkA];
+                var _rkN = null;
+                if (typeof _rkV === 'object' && _rkV && _rkV.__zwHandle) {
+                  if (_rkSeen[_rkV.__zwHandle]) continue;
+                  _rkSeen[_rkV.__zwHandle] = true;
+                  if (_rkV.__zwHandle === handle) continue; // self 参数＝移动重插抵消（跳过插入段）
+                  _rkN = _rkV;
+                } else if (typeof _rkV === 'string' && typeof __zw_create_text === 'function') {
+                  // 刀㊽同源：string 参数物化为真文本节点（spec concept-node-convert）。
+                  var _rkT = __zw_create_text(_rkV);
+                  if (_rkT) {
+                    try { _textHandles[_rkT] = true; } catch (_eRkTh) {}
+                    _rkN = _wrapHandle(_rkT);
+                  }
+                }
+                // FIXME(k366b)：sel 章参数（静态元素移动）与脚本参数执行面本臂不扩
+                //（handle 父臂同不覆盖）——留旧 no-op 口径，待视图链整刀再收。
+                if (!_rkN || !_rkN.__zwHandle) continue;
+                try { __zw_insert_before(_rkPSel, _rkN.__zwHandle, handle); } catch (_eRkIb) {}
+                try {
+                  if (typeof _zwUnmarkRemovedHandle === 'function') _zwUnmarkRemovedHandle(_rkN.__zwHandle);
+                } catch (_eRkUm) {}
+                // 反链直写（_insertAdjacentVariadic handle 直项 k241 同形）——s165 臂无
+                // 本地记账，overlay 同 turn 可见性由本直写保证（R51 汇流点重复记账有
+                // addedSet 去重，双写无害）。
+                try {
+                  if (typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+                    _zwNodeParent[_rkN.__zwHandle] = { parentSel: _rkPSel, parentHandle: null,
+                      nextSibling: (_rkAdded.length ? _rkAdded[_rkAdded.length - 1] : (_rkNext || null)) };
+                  }
+                } catch (_eRkNp) {}
+                try { if (typeof _zwPAIdAdd === 'function') _zwPAIdAdd(_rkN); } catch (_eRkPa) {}
+                _rkAdded.push(_rkN);
+                if (_rkN.nodeType === 1) _rkCE.push(_rkN);
+              }
+              // 移除自身（spec replaceWith 末段；sel 臂 handle 移除分支同形）。
+              try { __zw_remove_handle(handle); } catch (_eRkRm) {}
+              if (typeof _zwMarkRemovedHandle === 'function') _zwMarkRemovedHandle(handle);
+              try { _zwRemoveIframeWindowClientForNode(_rkSelf); } catch (_eRkIfr) {}
+              try {
+                if (typeof _zwNodeParent !== 'undefined' && _zwNodeParent) delete _zwNodeParent[handle];
+              } catch (_eRkDp) {}
+              // R5246 同款：self-removal 父桶记账（合并视图子读按父桶 removed identity
+              // 剔除）；added 分桶同 canonical 入口先行（23348 added 形 + 15146 removed
+              // 形各自已证形分立调用）。
+              try {
+                if (typeof _zwHCLiveInvalidate === 'function') {
+                  if (_rkAdded.length) _zwHCLiveInvalidate(_rkAdded.slice(), [], _rkPSel, null);
+                  _zwHCLiveInvalidate([], [_rkSelf], _rkPSel, null);
+                }
+              } catch (_eRkInv) {}
+              // k147 单条 childList record（replaceChild sel 父臂同形；nextSibling 记录
+              // 字段按 spec record 语义＝插入位后继）。
+              _mo_notify(_rkPSel, null, { type: 'childList', addedNodes: _rkAdded, removedNodes: [_rkSelf], nextSibling: _rkNext || null });
+              // R140：父 live childNodes 同步（sel 臂 R140 双路同形）。
+              try {
+                if (globalThis._zwLiveNLSync && globalThis._zwLiveNLSync[_rkPSel]) globalThis._zwLiveNLSync[_rkPSel]();
+                var _rkLnlC = globalThis._zwLiveNLCache;
+                if (_rkLnlC && _rkLnlC[_rkPSel] && typeof _rkLnlC[_rkPSel].__zwRefresh === 'function') {
+                  _rkLnlC[_rkPSel].__zwRefresh();
+                }
+              } catch (_eRkLnl) {}
+              // R2994：插入子按父连接态连入；自身断连（R117 handle 父臂同形，sel 父）。
+              var _rkPc = _ceParentConnected(_rkPSel, null);
+              for (var _rkC = 0; _rkC < _rkCE.length; _rkC++) {
+                try { _ceApplyConn(_rkCE[_rkC], _rkPc); } catch (_eRkCeA) {}
+              }
+              try { _ceApplyConn(_rkSelf, false); } catch (_eRkCeR) {}
+              return undefined;
+            }
             if (!handle || !_rwParent || !_rwParent.parentHandle) return undefined;
             var _rwKids = _handleChildren[_rwParent.parentHandle];
             if (!_rwKids) return undefined;

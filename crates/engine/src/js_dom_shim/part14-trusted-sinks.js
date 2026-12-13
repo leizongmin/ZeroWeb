@@ -1590,14 +1590,33 @@
     try {
       Object.defineProperty(proto, 'setHTMLUnsafe', {
         writable: true, enumerable: true, configurable: true,
-        value: function (html) {
+        value: function (html, options) {
           var sv;
           if (_zwTtEnforced()) {
             sv = String(_zwTtSinkValue('TrustedHTML', html, 'Element setHTMLUnsafe'));
-            if (typeof globalThis.__zwTtBypassNextSink === 'function') globalThis.__zwTtBypassNextSink();
+            // 刀k366b（sanitizer-api）：createHTML 后 default policy
+            // createParserOptions 链（part04 trap 臂同形）——返回值校验
+            // TypeError＋sanitizer 注入经 options 传 `__zwSanSetHtml` 既有
+            // resolveOptions 管道消费。
+            // https://wicg.github.io/sanitizer-api/#integrate-with-trusted-types
+            if (typeof globalThis.__zwSanProcessParserOptions === 'function') {
+              options = globalThis.__zwSanProcessParserOptions(options);
+            }
           } else {
             sv = (html == null) ? '' : String(html);
           }
+          // 刀k366b（sanitizer-api）：options 透传单咽喉（part04 trap 臂同形）——
+          // 旧签名 `(html)` 丢 options 落 raw innerHTML 静默零消毒（WPT
+          // stream-html-custom-element-sanitizer「setHTMLUnsafe in
+          // createHTMLDocument() with scoped registry」2F 静态根因；同页
+          // setHTML/async/sync 变体全 PASS 面零触碰）。
+          // https://wicg.github.io/sanitizer-api/ #dom-element-sethtmlunsafe
+          if (typeof globalThis.__zwSanSetHtml === 'function') {
+            if (typeof globalThis.__zwTtCspDirty === 'function') globalThis.__zwTtCspDirty();
+            globalThis.__zwSanSetHtml(null, null, this, sv, options, false);
+            return;
+          }
+          if (typeof globalThis.__zwTtBypassNextSink === 'function') globalThis.__zwTtBypassNextSink();
           this.innerHTML = sv;
         },
       });
