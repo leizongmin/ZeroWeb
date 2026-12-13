@@ -285,24 +285,28 @@ fn apply_calc_size_definite(style: &mut ComputedStyle, property: &str, value: &s
             if let Some(slots) = style.anchor_size_slots.as_mut() {
                 slots.min_width = None;
             }
+            clear_stretch_size_slot(style, "min-width");
         }
         "max-width" => {
             style.max_width = v;
             if let Some(slots) = style.anchor_size_slots.as_mut() {
                 slots.max_width = None;
             }
+            clear_stretch_size_slot(style, "max-width");
         }
         "min-height" => {
             style.min_height = v;
             if let Some(slots) = style.anchor_size_slots.as_mut() {
                 slots.min_height = None;
             }
+            clear_stretch_size_slot(style, "min-height");
         }
         "max-height" => {
             style.max_height = v;
             if let Some(slots) = style.anchor_size_slots.as_mut() {
                 slots.max_height = None;
             }
+            clear_stretch_size_slot(style, "max-height");
         }
         "flex-basis" => style.flex_basis = FlexBasisValue::Length(v),
         _ => return None,
@@ -373,6 +377,71 @@ fn clear_calc_size_slot(style: &mut ComputedStyle, property: &str) {
 /// HEAD 已含 cs-definite-sizing-slots 旧烙印，本刀判别用独立新串）。
 #[used]
 static CALC_SIZE_S2B_MARKER: &str = "CALCSIZE-S2 basis-resolve";
+
+/// 刀 STRETCH-FUNC（css-sizing-4 §funcdef-width-stretch）：
+/// `stretch( <length-percentage [0,∞]> )` 内参捕获——整值单层
+/// `stretch(...)` 平衡函数形返内参原文（小写 trim），其余（var 族/关键字/
+/// 截断形）None 落原生臂。文法有效性（内参非空/非负/无逗号分隔/lp 或
+/// math）由调用方域门与写门 [`crate::validate_decl_value`] 同源裁决，
+/// 此处只做外壳捕形。
+/// <https://drafts.csswg.org/css-sizing-4/#funcdef-width-stretch>
+fn stretch_func_inner_capture(value: &str) -> Option<Box<str>> {
+    let v = value.trim();
+    let lower = v.to_ascii_lowercase();
+    let rest = lower.strip_prefix("stretch(")?;
+    let inner = rest.strip_suffix(')')?.trim();
+    if inner.is_empty() {
+        return None;
+    }
+    Some(inner.to_owned().into_boxed_str())
+}
+
+/// stretch() 尺寸槽清位（css-sizing-4 §funcdef-width-stretch；后声明胜出
+/// 与 [`clear_calc_size_slot`] 同构——min/max 槽落 plain/关键字/none 声明
+/// 时清除对应承载槽，级联晚到声明必须废掉早前捕获）。
+fn clear_stretch_size_slot(style: &mut ComputedStyle, property: &str) {
+    let Some(slots) = style.stretch_size_slots.as_mut() else {
+        return;
+    };
+    match property {
+        "min-width" => slots.min_width = None,
+        "min-height" => slots.min_height = None,
+        "max-width" => slots.max_width = None,
+        "max-height" => slots.max_height = None,
+        _ => {}
+    }
+}
+
+/// 刀 STRETCH-FUNC：内参文法有效性（css-sizing-4 §funcdef-width-stretch
+/// `<length-percentage [0,∞]>`——非空/非负/无逗号分隔（双参形拒）/lp 词面
+/// 或 calc() 数学形；border-width 关键字借道面显式拒与 fit-content 臂同
+/// 口径）。写门 sizing_decl_normalize 臂、apply 捕获臂、decl_supported
+/// supports 臂三站共享同一裁决口径（单源）。
+pub fn stretch_func_inner_valid(inner: &str) -> bool {
+    let t = inner.trim();
+    let lower = t.to_ascii_lowercase();
+    if t.is_empty() || t.starts_with('-') || t.contains(',') {
+        return false;
+    }
+    if matches!(lower.as_str(), "thin" | "medium" | "thick") {
+        return false;
+    }
+    // <length-percentage [0,∞]> 文法面（css-sizing-4 §funcdef-width-stretch）：
+    // 内参仅数值单位形与 math function——parse_length 的关键字/尺寸函数扩展
+    // 变体在 stretch() 内参位非法：裸 ident（auto/none/min-content/max-content/
+    // stretch/any…）与 fit-content() 函数形前置拒（thin/medium/thick 上臂已拒
+    // ——parse_length 数值化收 1/3/5px 会被误放）。
+    if lower == "fit-content" || lower.starts_with("fit-content(") {
+        return false;
+    }
+    if !t.contains('(') && !t.starts_with(|c: char| c.is_ascii_digit() || c == '+' || c == '.') {
+        return false;
+    }
+    if t.matches('(').count() != t.matches(')').count() {
+        return false;
+    }
+    zero_css_parser::values::parse_length(t).is_some() || zero_css_parser::values::parse_math_function(t).is_some()
+}
 
 /// calc-size() 非 definite 值承载槽捕获（css-values-5 §8 `calc-size()`；
 /// S2b intrinsic 刀——布局期 basis→px 解析的 style-system 半边）。
@@ -1009,6 +1078,20 @@ pub fn apply_property_value_with_quirks(
                 style.anchor_size_slots.get_or_insert_with(Box::default).min_width = Some(raw);
                 return true;
             }
+            // 刀 STRETCH-FUNC（css-sizing-4 §funcdef-width-stretch）：内参
+            // 原文承载（typed 尺寸槽不动＝布局缺省路径零漂移；gCS 计算值
+            // = 内参解析后 wrapper 回显）。
+            if let Some(inner) = stretch_func_inner_capture(value) {
+                if stretch_func_inner_valid(&inner) {
+                    style.stretch_size_slots.get_or_insert_with(Box::default).min_width = Some(inner);
+                    if let Some(slots) = style.anchor_size_slots.as_mut() {
+                        slots.min_width = None;
+                    }
+                    clear_calc_size_slot(style, "min-width");
+                    return true;
+                }
+                return false;
+            }
             if let Some(v) = parse_length_fn(value) {
                 if !sizing_length_is_valid(value, &v) {
                     return false;
@@ -1018,6 +1101,7 @@ pub fn apply_property_value_with_quirks(
                     slots.min_width = None;
                 }
                 clear_calc_size_slot(style, "min-width");
+                clear_stretch_size_slot(style, "min-width");
                 return true;
             }
         }
@@ -1026,6 +1110,18 @@ pub fn apply_property_value_with_quirks(
             if let Some(raw) = anchor_size_slot_capture(value) {
                 style.anchor_size_slots.get_or_insert_with(Box::default).min_height = Some(raw);
                 return true;
+            }
+            // 刀 STRETCH-FUNC：内参原文承载（min-width 臂同构）。
+            if let Some(inner) = stretch_func_inner_capture(value) {
+                if stretch_func_inner_valid(&inner) {
+                    style.stretch_size_slots.get_or_insert_with(Box::default).min_height = Some(inner);
+                    if let Some(slots) = style.anchor_size_slots.as_mut() {
+                        slots.min_height = None;
+                    }
+                    clear_calc_size_slot(style, "min-height");
+                    return true;
+                }
+                return false;
             }
             if let Some(v) = parse_length_fn(value) {
                 if !sizing_length_is_valid(value, &v) {
@@ -1041,6 +1137,7 @@ pub fn apply_property_value_with_quirks(
                     slots.min_height = None;
                 }
                 clear_calc_size_slot(style, "min-height");
+                clear_stretch_size_slot(style, "min-height");
                 return true;
             }
         }
@@ -1051,12 +1148,25 @@ pub fn apply_property_value_with_quirks(
                     slots.max_width = None;
                 }
                 clear_calc_size_slot(style, "max-width");
+                clear_stretch_size_slot(style, "max-width");
                 return true;
             }
             // css-anchor-position-1 §4 anchor-size()：尺寸槽原文承载（同 width 臂）。
             if let Some(raw) = anchor_size_slot_capture(value) {
                 style.anchor_size_slots.get_or_insert_with(Box::default).max_width = Some(raw);
                 return true;
+            }
+            // 刀 STRETCH-FUNC：内参原文承载（min-width 臂同构）。
+            if let Some(inner) = stretch_func_inner_capture(value) {
+                if stretch_func_inner_valid(&inner) {
+                    style.stretch_size_slots.get_or_insert_with(Box::default).max_width = Some(inner);
+                    if let Some(slots) = style.anchor_size_slots.as_mut() {
+                        slots.max_width = None;
+                    }
+                    clear_calc_size_slot(style, "max-width");
+                    return true;
+                }
+                return false;
             }
             if let Some(v) = parse_length_fn(value) {
                 if !sizing_length_is_valid(value, &v) {
@@ -1067,6 +1177,7 @@ pub fn apply_property_value_with_quirks(
                     slots.max_width = None;
                 }
                 clear_calc_size_slot(style, "max-width");
+                clear_stretch_size_slot(style, "max-width");
                 return true;
             }
         }
@@ -1077,12 +1188,25 @@ pub fn apply_property_value_with_quirks(
                     slots.max_height = None;
                 }
                 clear_calc_size_slot(style, "max-height");
+                clear_stretch_size_slot(style, "max-height");
                 return true;
             }
             // css-anchor-position-1 §4 anchor-size()：尺寸槽原文承载（同 width 臂）。
             if let Some(raw) = anchor_size_slot_capture(value) {
                 style.anchor_size_slots.get_or_insert_with(Box::default).max_height = Some(raw);
                 return true;
+            }
+            // 刀 STRETCH-FUNC：内参原文承载（min-width 臂同构）。
+            if let Some(inner) = stretch_func_inner_capture(value) {
+                if stretch_func_inner_valid(&inner) {
+                    style.stretch_size_slots.get_or_insert_with(Box::default).max_height = Some(inner);
+                    if let Some(slots) = style.anchor_size_slots.as_mut() {
+                        slots.max_height = None;
+                    }
+                    clear_calc_size_slot(style, "max-height");
+                    return true;
+                }
+                return false;
             }
             if let Some(v) = parse_length_fn(value) {
                 if !sizing_length_is_valid(value, &v) {
@@ -1094,6 +1218,7 @@ pub fn apply_property_value_with_quirks(
                     slots.max_height = None;
                 }
                 clear_calc_size_slot(style, "max-height");
+                clear_stretch_size_slot(style, "max-height");
                 return true;
             }
         }
@@ -7743,5 +7868,52 @@ mod r4086_stretch_tests {
         // 只看末字符，外层 ( 永不配平（末尾 ) 属 sign），不得落
         // is_single_spanning + unknown-function 双豁免误放行。
         assert!(!validate_decl_value("opacity", "progress(5, 0%, sign(10px)"));
+    }
+}
+
+// ── 刀 STRETCH-FUNC (k376)：stretch() 内参文法门钉测 ────────────────────
+// 期望形取 css-sizing/parsing/stretch-function.html 语料锚（12 props ×
+// 3 valid + 4 invalid）：文法门是写门/decl_supported/apply 三通道共享
+// oracle，单点钉面。keyword/尺寸函数扩展变体拒为 gen1 探针实证回归锚
+//（parse_length 变体收面 auto/fit-content() 曾漏过）。
+#[cfg(test)]
+mod k376_stretch_func_inner_valid_tests {
+    use super::stretch_func_inner_valid;
+
+    #[test]
+    fn valid_lp_and_math_forms_accepted() {
+        // 语料 valid 三形
+        assert!(stretch_func_inner_valid("10px"));
+        assert!(stretch_func_inner_valid("10%"));
+        assert!(stretch_func_inner_valid("calc(10% - 0.5em)"));
+        // 数值形扩展：unitless 0（<length> 零合法）、+/．起始、空白 trim
+        assert!(stretch_func_inner_valid("0"));
+        assert!(stretch_func_inner_valid("+5em"));
+        assert!(stretch_func_inner_valid(".5rem"));
+        assert!(stretch_func_inner_valid(" 20px "));
+        assert!(stretch_func_inner_valid("calc(10px + 0.5em)"));
+    }
+
+    #[test]
+    fn keyword_and_malformed_forms_rejected() {
+        // 语料 invalid 四形
+        assert!(!stretch_func_inner_valid("-10px"));
+        assert!(!stretch_func_inner_valid("auto"));
+        assert!(!stretch_func_inner_valid(""));
+        assert!(!stretch_func_inner_valid("10px, 20px"));
+        // 裸关键字/尺寸函数扩展变体（<length-percentage [0,∞]> 文法面外）
+        assert!(!stretch_func_inner_valid("none"));
+        assert!(!stretch_func_inner_valid("min-content"));
+        assert!(!stretch_func_inner_valid("max-content"));
+        assert!(!stretch_func_inner_valid("fit-content"));
+        assert!(!stretch_func_inner_valid("fit-content(10px)"));
+        assert!(!stretch_func_inner_valid("stretch"));
+        assert!(!stretch_func_inner_valid("content"));
+        assert!(!stretch_func_inner_valid("thin"));
+        assert!(!stretch_func_inner_valid("medium"));
+        assert!(!stretch_func_inner_valid("thick"));
+        // 非零 unitless 与残缺 math 形
+        assert!(!stretch_func_inner_valid("10"));
+        assert!(!stretch_func_inner_valid("calc(10% + )"));
     }
 }

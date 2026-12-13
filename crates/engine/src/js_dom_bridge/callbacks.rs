@@ -6751,28 +6751,45 @@ fn camel_to_kebab_name(name: &str) -> String {
 fn sizing_decl_normalize(prop: &str, raw: &str) -> Option<String> {
     let is_min = prop == "min-width" || prop == "min-height";
     let is_max = prop == "max-width" || prop == "max-height";
-    if !is_min && !is_max {
-        return None;
-    }
     let core = raw.trim();
     if core.is_empty() {
         return Some(String::new());
     }
     let lower = core.to_ascii_lowercase();
+    // 替换期/专臂裁决函数形：原文透传（有效性由 var 替换、anchor-func 臂、
+    // apply_calc_size_definite、random 替换＋apply 通道各自持有）——共享臂
+    // 置顶（对八 fail-open 属性 echo 恒等零漂移；stretch(var(--x)) 混合形
+    // 解析时真，先于下方 stretch 文法门）。
+    if ["var(", "env(", "anchor(", "anchor-size(", "calc-size(", "random("]
+        .iter()
+        .any(|f| core.contains(f))
+    {
+        return Some(core.to_string());
+    }
+    // 刀 STRETCH-FUNC（css-sizing-4 §funcdef-width-stretch）：尺寸十二属性
+    // `stretch( <length-percentage [0,∞]> )` 文法门（shim 网关属性清单同步
+    // 扩 4→12——width/height/logical 八属性此前不经本门 fail-open 存储，
+    // 非法 stretch 形原文回显即 invalid 页 Fail；本臂合法 echo 保形/非法
+    // None 拒，其余值对八属性维持既有 fail-open echo 零漂移）。
+    // <https://drafts.csswg.org/css-sizing-4/#funcdef-width-stretch>
+    if lower.starts_with("stretch(") && core.ends_with(')') {
+        let inner = core["stretch(".len()..core.len() - 1].trim();
+        if zero_style_system::stretch_func_inner_valid(inner) {
+            return Some(core.to_string());
+        }
+        return None;
+    }
+    if !is_min && !is_max {
+        // width/height/logical 八属性：fail-open echo 保形（既有通道零漂移
+        // ——仅 stretch() 形被上方臂截流裁决）。
+        return Some(core.to_string());
+    }
     // CSS-wide keyword：echo 小写（上下文无关，Cascading 4 §7.1-7.4）
     if matches!(
         lower.as_str(),
         "initial" | "inherit" | "unset" | "revert" | "revert-layer"
     ) {
         return Some(lower);
-    }
-    // 替换期/专臂裁决函数形：原文透传（有效性由 var 替换、anchor-func 臂、
-    // apply_calc_size_definite、random 替换＋apply 通道各自持有）。
-    if ["var(", "env(", "anchor(", "anchor-size(", "calc-size(", "random("]
-        .iter()
-        .any(|f| core.contains(f))
-    {
-        return Some(core.to_string());
     }
     // 属性专属关键字：auto 仅 min-*（css-sizing-3 §5.1）、none 仅 max-*
     //（§5.2——max-invalid 语料 auto 拒收靶；min-* none 拒）。

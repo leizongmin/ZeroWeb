@@ -432,6 +432,15 @@ pub struct ComputedStyle {
     /// 原样，与 anchor_size_slots 同口径）。None = 页面无该形声明零成本。非继承。
     pub calc_size_slots: Option<Box<CalcSizeSlots>>,
 
+    /// `stretch()` 尺寸槽声明内参原文按槽承载（css-sizing-4
+    /// §funcdef-width-stretch `stretch( <length-percentage [0,∞]> )`——min/max
+    /// 四属性计算值保留 `stretch(内参)` 声明形（cssom-1 min/max 非 resolved
+    /// value 特例集，gCS 计算值 = 内参 font-relative 解析后 wrapper 回显）。
+    /// typed 尺寸槽不落内参近似值（布局保持既有缺省路径零漂移），仅声明
+    /// 存活承载（anchor_size_slots 同构）。None = 页面无该形声明零成本。
+    /// 非继承。
+    pub stretch_size_slots: Option<Box<StretchSizeSlots>>,
+
     /// interpolate-size 计算值（css-values-5 §interpolate-size：
     /// `numeric-only | allow-keywords`，初始 numeric-only）——G1a 刀存储站，
     /// gCS `interpolate-size` 回读消费（interpolate-size-computed 语料）。
@@ -1041,6 +1050,20 @@ pub struct CalcSizeSlots {
     pub max_height: Option<Box<str>>,
     /// `flex-basis: calc-size(...)` 声明原文。
     pub flex_basis: Option<Box<str>>,
+}
+
+/// `stretch()` 尺寸槽声明原文集（css-sizing-4 §funcdef-width-stretch；见
+/// [`ComputedStyle::stretch_size_slots`]）。槽位名 = 物理尺寸属性名。
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StretchSizeSlots {
+    /// `min-width: stretch(<lp>)` 声明内参原文。
+    pub min_width: Option<Box<str>>,
+    /// `min-height: stretch(<lp>)` 声明内参原文。
+    pub min_height: Option<Box<str>>,
+    /// `max-width: stretch(<lp>)` 声明内参原文。
+    pub max_width: Option<Box<str>>,
+    /// `max-height: stretch(<lp>)` 声明内参原文。
+    pub max_height: Option<Box<str>>,
 }
 
 /// interpolate-size 属性计算值（css-values-5 §interpolate-size，G1a 刀；

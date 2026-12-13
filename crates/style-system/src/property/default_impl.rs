@@ -229,6 +229,7 @@ impl Default for ComputedStyle {
             anchor_inset_left: None,
             anchor_size_slots: None,
             calc_size_slots: None,
+            stretch_size_slots: None,
             // css-values-5 §interpolate-size 初始值 numeric-only（G1a 刀）。
             interpolate_size: InterpolateSize::NumericOnly,
 

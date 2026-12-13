@@ -1378,6 +1378,12 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // add 预合成臂已把可加端点换算为本域形，关键字端点原样进入）→ 离散
         // 翻转（css-values-4 §8.5.6 ≥0.5 → to）。
         "width" | "height" | "max-width" | "max-height" | "min-width" | "min-height" => {
+            // 刀 STRETCH-FUNC：双侧 stretch 内参 lerp 先行（css-sizing-4
+            // §funcdef-width-stretch——interpolate_stretch_func 文档注）；单侧
+            // stretch 对 parse_lp_terms 不可解析 → 既有离散翻转零改动。
+            if let Some(v) = interpolate_stretch_func(from, to, t) {
+                return v;
+            }
             match (parse_lp_terms(from), parse_lp_terms(to)) {
                 (Some((fpx, fpc)), Some((tpx, tpc))) => {
                     if fpc == 0.0 && tpc == 0.0 {
@@ -3444,6 +3450,13 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         // k233：text-indent 移入前段 LP 逐 token 门（% 轴端点对真插值）——保留
         // 即 unreachable pattern 遮蔽（r3 fame2b 同款纪律）。
         "min-width" | "max-width" | "min-height" | "max-height" => {
+            // 刀 STRETCH-FUNC：双侧 stretch 内参 lerp 先行（css-sizing-4
+            // §funcdef-width-stretch——interpolate_stretch_func 文档注）；单侧
+            // stretch 对 parse_px_strict 恒 None（stretch 外壳非 px 词面）→
+            // 既有离散回落零改动。
+            if let Some(v) = interpolate_stretch_func(from, to, t) {
+                return Some(v);
+            }
             let fv = parse_px_strict(from)?;
             let tv = parse_px_strict(to)?;
             Some(format!("{:.2}px", lerp(fv, tv, t)))
@@ -4459,6 +4472,57 @@ fn interpolate_text_indent_lp(from: &str, to: &str, t: f64) -> Option<String> {
     } else {
         format_px_num(px)
     })
+}
+
+/// 刀 STRETCH-FUNC（css-sizing-4 §funcdef-width-stretch）：stretch() 内参
+/// 解析——`stretch( <length-percentage [0,∞]> )` 外壳剥除后内参走
+/// [`parse_lp_terms`] 双 term 分解（'100px'/'20%'/两 term calc 形）；空内参
+/// /逗号分隔多参形 None（写门已拒，插值端防御）。单侧对判定由调用方以
+/// 双侧解析齐备为准。
+fn parse_stretch_func_lp(s: &str) -> Option<(f64, f64)> {
+    let t = s.trim();
+    let inner = t.strip_prefix("stretch(")?.strip_suffix(')')?.trim();
+    if inner.is_empty() || inner.contains(',') {
+        return None;
+    }
+    parse_lp_terms(inner)
+}
+
+/// 刀 STRETCH-FUNC：stretch() 内参插值——「interpolates with stretch() by
+/// its argument, and not with a value that sizes another box」（css-sizing-4
+/// §funcdef-width-stretch）：内参 length-percentage 逐 term lerp（css-values-4
+/// §8.5.6），跨型对（px↔%）产 `stretch(calc(P% + Npx))` 页 canonical 形
+///（% 项先序、零项恒保留——页锚 at(0) 'calc(0% + 100px)'、at(1)
+/// 'calc(20% + 0px)'；与 text-indent t=0 from-verbatim 特例异域：stretch()
+/// 计算值全程 wrapper 内参形）；纯 px 对/纯 % 对单 term 形；负 px 外推项
+/// " - Npx"（css-values-4 §10.5 calc 负项减号形同径）。单侧 stretch 对
+///（stretch↔plain 跨盒尺寸域）None＝非插值对 → 调用方离散（≥0.5→to）。
+/// <https://drafts.csswg.org/css-sizing-4/#funcdef-width-stretch>
+fn interpolate_stretch_func(from: &str, to: &str, t: f64) -> Option<String> {
+    let (fpx, fpc) = parse_stretch_func_lp(from)?;
+    let (tpx, tpc) = parse_stretch_func_lp(to)?;
+    if !fpx.is_finite() || !tpx.is_finite() || !fpc.is_finite() || !tpc.is_finite() {
+        return None;
+    }
+    // 同型对单 term 保型（css-values-4 §8.5.6 同型 lerp 不引入 calc
+    // wrapper——fit-tolerance 纯 % 臂 '30.00%' 同径先例）：纯 px 对（双侧
+    // % 项皆零）px 形、纯 % 对（双侧 px 项皆零且双侧 % 项非零）% 形。
+    // '0%' 与 '0px' 均解析为零型 (0,0)——零值端点跨型对落 mixed 臂保守
+    // calc 形（语料无此形；FIXME(stretch-type-zero) 类型区分需端点串级
+    // 携带，parse_lp_terms 双标量不含型）。
+    if fpc == 0.0 && tpc == 0.0 {
+        return Some(format!("stretch({}px)", js_trim_num(lerp(fpx, tpx, t))));
+    }
+    if fpx == 0.0 && tpx == 0.0 && fpc != 0.0 && tpc != 0.0 {
+        return Some(format!("stretch({}%)", js_trim_num(lerp(fpc, tpc, t))));
+    }
+    let (px, pct) = (lerp(fpx, tpx, t), lerp(fpc, tpc, t));
+    let px_seg = if px < 0.0 {
+        format!(" - {}px", js_trim_num(-px))
+    } else {
+        format!(" + {}px", js_trim_num(px))
+    };
+    Some(format!("stretch(calc({}%{}))", js_trim_num(pct), px_seg))
 }
 
 /// 判「预合成已否受理」（与 start 泳道 [`compose_animation_value`] 同解析器同界）。
@@ -14206,5 +14270,75 @@ mod tests {
             .find(|p| p.name == "transform-origin")
             .expect("混合 op 合成链应产出 transform-origin");
         assert_eq!(v2.value, "150.00px 150.00px 50.00px");
+    }
+}
+
+// ── 刀 STRETCH-FUNC (k376)：stretch() 内参插值钉测 ──────────────────────
+// 期望形取 css-sizing/animation/stretch-function-interpolation.html 语料锚
+//（混合对 % 项先序/零项恒保留 'calc(0% + 100px)'/'calc(20% + 0px)'；纯 px/
+// % 对单 term 形；负 px 外推 " - Npx" 减号形；单侧 stretch 对 None 离散）。
+#[cfg(test)]
+mod k376_stretch_interp_tests {
+    use super::interpolate_stretch_func;
+
+    #[test]
+    fn pure_pairs_single_term() {
+        assert_eq!(
+            interpolate_stretch_func("stretch(10px)", "stretch(60px)", 0.5),
+            Some("stretch(35px)".to_string())
+        );
+        assert_eq!(
+            interpolate_stretch_func("stretch(10%)", "stretch(30%)", 0.5),
+            Some("stretch(20%)".to_string())
+        );
+        // 端点域 t=0/1
+        assert_eq!(
+            interpolate_stretch_func("stretch(10px)", "stretch(60px)", 0.0),
+            Some("stretch(10px)".to_string())
+        );
+        assert_eq!(
+            interpolate_stretch_func("stretch(10%)", "stretch(30%)", 1.0),
+            Some("stretch(30%)".to_string())
+        );
+    }
+
+    #[test]
+    fn mixed_pair_page_anchors() {
+        // 语料混合对锚形：t=0 保 0% 项、t=1 保 0px 项（零项恒保留）、
+        // t=0.5 双非零项 % 先序。
+        assert_eq!(
+            interpolate_stretch_func("stretch(calc(0% + 100px))", "stretch(calc(10% + 50px))", 0.0),
+            Some("stretch(calc(0% + 100px))".to_string())
+        );
+        assert_eq!(
+            interpolate_stretch_func("stretch(calc(0% + 100px))", "stretch(calc(10% + 50px))", 1.0),
+            Some("stretch(calc(10% + 50px))".to_string())
+        );
+        assert_eq!(
+            interpolate_stretch_func("stretch(calc(0% + 100px))", "stretch(calc(10% + 50px))", 0.5),
+            Some("stretch(calc(5% + 75px))".to_string())
+        );
+        // 负 px 外推 " - Npx" 减号形。
+        assert_eq!(
+            interpolate_stretch_func("stretch(calc(10% + 50px))", "stretch(calc(20% + 0px))", 1.5),
+            Some("stretch(calc(25% - 25px))".to_string())
+        );
+    }
+
+    #[test]
+    fn one_sided_pair_none() {
+        // 单侧 stretch 对（stretch↔plain 跨盒尺寸域）非插值对 → 离散。
+        assert_eq!(interpolate_stretch_func("stretch(10px)", "30px", 0.7), None);
+        assert_eq!(interpolate_stretch_func("30px", "stretch(10px)", 0.7), None);
+    }
+
+    #[test]
+    fn zero_endpoint_cross_type_conservative_calc() {
+        // 零值端点跨型对（'0px'↔'50%'——parse_lp_terms 双标量不含型，
+        // 零型 (0,0) 不区分 px/%）落 mixed 臂保守 calc 形。
+        assert_eq!(
+            interpolate_stretch_func("stretch(0px)", "stretch(50%)", 0.5),
+            Some("stretch(calc(25% + 0px))".to_string())
+        );
     }
 }

@@ -3531,14 +3531,21 @@
       if (globalThis.__zw_anchor_func_check(propName, raw) !== 'true') return null;
     }
     // wptfyi-css 刀 SIZING-GRAMMAR（css-sizing-3 §5.1/§5.2 尺寸四属性＋CSSOM-1
-    // §setproperty 写门）：min-*/max-* 声明值整值委托宿主 `sizing_decl_normalize`
+    // §setproperty 写门）＋刀 STRETCH-FUNC（css-sizing-4 §funcdef-width-stretch
+    // 尺寸十二属性）：min-*/max-* 声明值整值委托宿主 `sizing_decl_normalize`
     // 单点——非法返 'null' 拒（T47 DF-3 同语义：赋值忽略保留原值）；`0`→`0px`
     // canonical（CSSOM-1 §serialize，唯一重写点）；CSS-wide echo 小写；其余合法
-    // 保形。anchor()/anchor-size() 值已由上方 anchor-func 臂前置校验（本臂宿主
+    // 保形。width/height/logical 八属性经宿主门仅 stretch() 形截流裁决
+    //（合法 echo 保形/非法拒），其余值 fail-open echo 保形（既有通道零漂移）。
+    // anchor()/anchor-size() 值已由上方 anchor-func 臂前置校验（本臂宿主
     // 侧透传）。尾部 !important 先剥再校验（appearance 臂同款正则）。回调未
     // 注册（兜底链）不校验零漂移。
-    if ((propName === 'min-width' || propName === 'min-height'
-         || propName === 'max-width' || propName === 'max-height')
+    if ((propName === 'width' || propName === 'height'
+         || propName === 'min-width' || propName === 'min-height'
+         || propName === 'max-width' || propName === 'max-height'
+         || propName === 'inline-size' || propName === 'block-size'
+         || propName === 'min-inline-size' || propName === 'min-block-size'
+         || propName === 'max-inline-size' || propName === 'max-block-size')
         && typeof globalThis.__zw_sizing_normalize_decl === 'function') {
       var _szCore = raw.replace(/\s*!\s*important\s*$/i, '').trim();
       if (_szCore !== '') {

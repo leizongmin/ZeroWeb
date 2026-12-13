@@ -943,10 +943,21 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         // k184：calc-size 承载槽 echo 优先（计算值保留声明形，cssom-1 min/max
         // 非 resolved 特例），槽空回落 typed 槽串化零漂移。
         "min-width" => {
+            // 刀 STRETCH-FUNC（css-sizing-4 §funcdef-width-stretch）：stretch()
+            // 承载槽优先——计算值 = 内参 font-relative 解析后 wrapper 回显
+            //（'calc(10px + 0.5em)'→'20px'、% 项保留形；sizing_length_to_css
+            // 复用 [0,∞) 负钳与 % 保留口径）。
+            if let Some(inner) = style.stretch_size_slots.as_ref().and_then(|s| s.min_width.as_deref()) {
+                return stretch_computed_to_css(inner, font_size_px);
+            }
             let slot = style.calc_size_slots.as_ref().and_then(|s| s.min_width.as_deref());
             sizing_computed_with_slot(slot, &style.min_width, false, font_size_px)
         }
         "min-height" => {
+            // 刀 STRETCH-FUNC：承载槽优先（min-width 臂同构）。
+            if let Some(inner) = style.stretch_size_slots.as_ref().and_then(|s| s.min_height.as_deref()) {
+                return stretch_computed_to_css(inner, font_size_px);
+            }
             let slot = style.calc_size_slots.as_ref().and_then(|s| s.min_height.as_deref());
             sizing_computed_with_slot(slot, &style.min_height, false, font_size_px)
         }
@@ -959,10 +970,18 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         // 槽内 Auto 变体（级联 none 声明写入径）computed 语境归一 none；
         // min-* auto 保 "auto"（§5.1）。
         "max-width" => {
+            // 刀 STRETCH-FUNC：承载槽优先（min-width 臂同构）。
+            if let Some(inner) = style.stretch_size_slots.as_ref().and_then(|s| s.max_width.as_deref()) {
+                return stretch_computed_to_css(inner, font_size_px);
+            }
             let slot = style.calc_size_slots.as_ref().and_then(|s| s.max_width.as_deref());
             sizing_computed_with_slot(slot, &style.max_width, true, font_size_px)
         }
         "max-height" => {
+            // 刀 STRETCH-FUNC：承载槽优先（min-width 臂同构）。
+            if let Some(inner) = style.stretch_size_slots.as_ref().and_then(|s| s.max_height.as_deref()) {
+                return stretch_computed_to_css(inner, font_size_px);
+            }
             let slot = style.calc_size_slots.as_ref().and_then(|s| s.max_height.as_deref());
             sizing_computed_with_slot(slot, &style.max_height, true, font_size_px)
         }
@@ -3686,6 +3705,25 @@ fn sizing_length_to_css(lv: &LengthValue, font_size_px: f64) -> String {
         },
         other => length_to_css(other, font_size_px),
     }
+}
+
+/// 刀 STRETCH-FUNC（css-sizing-4 §funcdef-width-stretch）：`stretch(<lp>)`
+/// 承载槽计算值串化——内参走 [`sizing_length_to_css`]（px 词面/静态 calc
+/// font-relative 解析、% 项保留形、[0,∞) 负结果钳 0px——页锚
+/// 'stretch(calc(10px + 0.5em))'→'stretch(20px)' @font-size:20px、
+/// 'stretch(calc(10% + 40px))' 保 calc 形）后 wrapper 回显。内参解析失败
+///（写门已裁，防御面）回落原文 echo。
+/// <https://drafts.csswg.org/css-sizing-4/#funcdef-width-stretch>
+fn stretch_computed_to_css(inner: &str, font_size_px: f64) -> String {
+    let resolved = zero_css_parser::values::parse_length(inner)
+        .or_else(|| {
+            zero_css_parser::values::parse_math_function(inner)
+                .map(|expr| zero_css_parser::values::LengthValue::Calc(Box::new(expr)))
+        })
+        .map(|lv| sizing_length_to_css(&lv, font_size_px))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| inner.to_string());
+    format!("stretch({resolved})")
 }
 
 /// min/max 尺寸槽计算值串化（k184，css-values-5 §8 × cssom-1）：calc-size()
@@ -8300,5 +8338,31 @@ mod quirks_mode_gcs_tests {
     fn empty_markup_about_blank_no_quirks() {
         // 空 markup = about:blank 语义 → NoQuirks（strict），与 k210 旧行为一致。
         assert_eq!(set_style_and_query(""), "3px");
+    }
+}
+
+// ── 刀 STRETCH-FUNC (k376)：stretch() 计算值串化钉测 ────────────────────
+// 期望形取 css-sizing/parsing/stretch-function.html 计算值四锚（target
+// font-size:20px）：px 词面 echo、% 保留、% 涉 calc 保形、纯静态 calc
+// font-relative 解析折叠；内参解析失败防御 echo（写门已裁面）。
+#[cfg(test)]
+mod k376_stretch_computed_serialize_tests {
+    use super::stretch_computed_to_css;
+
+    #[test]
+    fn page_anchor_forms() {
+        assert_eq!(stretch_computed_to_css("10px", 20.0), "stretch(10px)");
+        assert_eq!(stretch_computed_to_css("20%", 20.0), "stretch(20%)");
+        assert_eq!(
+            stretch_computed_to_css("calc(10% + 40px)", 20.0),
+            "stretch(calc(10% + 40px))"
+        );
+        // em font-relative 解析折叠（0.5em@20px → calc 纯 px 折 20px）。
+        assert_eq!(stretch_computed_to_css("calc(10px + 0.5em)", 20.0), "stretch(20px)");
+    }
+
+    #[test]
+    fn defensive_echo_on_parse_failure() {
+        assert_eq!(stretch_computed_to_css("nonsense", 16.0), "stretch(nonsense)");
     }
 }

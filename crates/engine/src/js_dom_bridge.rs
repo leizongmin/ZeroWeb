@@ -7784,6 +7784,43 @@ fn decl_supported(style: &mut zero_style_system::ComputedStyle, prop: &str, val:
     {
         return verdict;
     }
+    // 刀 STRETCH-FUNC（css-sizing-4 §funcdef-width-stretch）：尺寸十二属性
+    // `stretch( <length-percentage [0,∞]> )` supports 文法门（尾门 apply
+    // oracle 对 stretch 形恒拒 → 假阴性；interpolation-testcommon 每通道
+    // `CSS.supports(property, from/to)` 前置门依赖——stretch-function-
+    // interpolation 页 120F 支持门整页翻红根因）。文法与写门
+    // sizing_decl_normalize stretch 臂同一单源（[`zero_style_system::
+    // stretch_func_inner_valid`]）；var() 替换形解析时真（写门透传口径）。
+    // 非尺寸槽属性域回落既有通道零漂移。
+    // <https://drafts.csswg.org/css-sizing-4/#funcdef-width-stretch>
+    if val.contains("stretch(")
+        && matches!(
+            prop.to_ascii_lowercase().as_str(),
+            "width"
+                | "height"
+                | "min-width"
+                | "min-height"
+                | "max-width"
+                | "max-height"
+                | "inline-size"
+                | "block-size"
+                | "min-inline-size"
+                | "min-block-size"
+                | "max-inline-size"
+                | "max-block-size"
+        )
+    {
+        if val.contains("var(") {
+            return true;
+        }
+        let core = val.trim();
+        let lower = core.to_ascii_lowercase();
+        if !(lower.starts_with("stretch(") && core.ends_with(')')) {
+            return false;
+        }
+        let inner = core["stretch(".len()..core.len() - 1].trim();
+        return zero_style_system::stretch_func_inner_valid(inner);
+    }
     zero_style_system::PropertyRegistry::known_properties().contains(&prop)
         // sibling 哨兵 (1,1)：支持性判定与兄弟序无关（CSS Values 5 §tree-counting，
         // tree-counting 页 `CSS.supports('z-index', 'calc(2 * sibling-index())')`

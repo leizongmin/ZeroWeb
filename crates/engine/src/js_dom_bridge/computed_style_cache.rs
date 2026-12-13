@@ -2037,6 +2037,18 @@ pub(crate) fn min_size_auto_resolved_for_selector(
         "min-height" => &style.min_height,
         _ => return None,
     };
+    // 刀 STRETCH-FUNC（css-sizing-4 §funcdef-width-stretch）：stretch() 承载槽
+    // 在场 = 计算值是 stretch() 形非 'auto'——raw-only 捕获不动 typed 尺寸槽
+    //（布局零漂移），typed 面 Auto 是槽位伴生假象，门契约（computed `auto`
+    // 的 resolved 0px 面）不适用 → None 回落静态串化 stretch 臂。
+    // https://drafts.csswg.org/css-sizing-4/#funcdef-width-stretch
+    if style.stretch_size_slots.as_ref().is_some_and(|s| match prop {
+        "min-width" => s.min_width.is_some(),
+        "min-height" => s.min_height.is_some(),
+        _ => false,
+    }) {
+        return None;
+    }
     if !matches!(size, LengthValue::Auto) {
         return None;
     }
