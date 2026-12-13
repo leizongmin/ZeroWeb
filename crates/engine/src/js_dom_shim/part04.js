@@ -7836,6 +7836,31 @@
               }
               return _zwElementHasState(proxy, _k211arg);
             }
+            // 刀k309（wptfyi-html）：`:lang(...)` 运行时臂——handle 通道（shadow 树/
+            // detached 形，`__zwSelector` 恒 null）matches 终点 `!sel → false` 短路使
+            // 宿主 lang_dir.rs 权威面不可达（探针 zz-k309 定谳）。语义重演
+            // matches_lang＋HTML「language of an element」shadow 更新面（node-tree 父链
+            // ＋shadow root→host 跨界，slot lang 不漏 slotted 内容——part01
+            // `_zwK309*` 注释）。light sel 通道透传宿主静态面（lang-attribute-shadow
+            // light 元素六案已绿，零变化）。仅裸函数形特判；复合/组合器形落 host 既有
+            // 语义（语料无此用法）。qSA 面（part06）语料无 shadow :lang 查询，FIXME 挂账。
+            // https://html.spec.whatwg.org/multipage/dom.html#language
+            if (!sel && q.slice(0, 6) === ':lang(' && q.slice(-1) === ')') {
+              var _k309Ranges = q.slice(6, -1).split(',');
+              var _k309ok = true;
+              for (var _k309ri = 0; _k309ri < _k309Ranges.length; _k309ri++) {
+                _k309Ranges[_k309ri] = String(_k309Ranges[_k309ri]).replace(/^[ \t\n\f\r]+/, '').replace(/[ \t\n\f\r]+$/, '');
+                if (_k309Ranges[_k309ri] === '') _k309ok = false;
+              }
+              if (_k309ok) {
+                var _k309lang = _zwK309ResolvedLang(proxy, 0);
+                if (!_k309lang) return false; // 无 lang 或空 lang＝explicitly unknown
+                for (var _k309rj = 0; _k309rj < _k309Ranges.length; _k309rj++) {
+                  if (_zwK309LangRangeMatches(_k309Ranges[_k309rj], _k309lang)) return true;
+                }
+                return false;
+              }
+            }
             // 刀k305（wptfyi-html）：`:granted` PEPC 伪类运行时臂（granted-selector 两页
             // 钉面——denied/granted/denied 三态翻转断言）。权限态现查 __zwPermissionState
             // 注册表（test_driver.set_permission 写入面）；非 geolocation 名恒 false

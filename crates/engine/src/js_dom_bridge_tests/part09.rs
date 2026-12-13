@@ -8888,3 +8888,115 @@ fn test_focus_options_focus_visible_k308() {
         "blur 清模态——失焦后 :focus-visible 不匹配（R3902 既有面）"
     );
 }
+
+#[test]
+fn test_matches_lang_shadow_including_k309() {
+    // 刀k309：`:lang()` handle 通道运行时臂（shadow 树/detached 形，`__zwSelector` 恒 null
+    // ＝matches 终点 `!sel → false` 短路面）。语义重演 lang_dir.rs matches_lang＋HTML
+    // 「language of an element」shadow 更新面：node-tree 父链＋shadow root→host 跨界续走
+    //（非 flat tree——slot lang 不漏 slotted 内容）；裸 lang 属性仅 HTML ns；空 lang＝
+    // explicitly unknown 终局。WPT lang-attribute-shadow 六案＋lang-attribute.window.js
+    // unnamespaced 案钉面。
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body>\
+         <div id='c1' lang='en-US'><div id='host1'><span id='span1'></span></div></div>\
+         <div id='c3' lang='en-GB'><div id='host3'></div></div>\
+         <div id='host4'></div>\
+         </body></html>"
+            .to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+
+    // ① shadow 树面：slot 自身 lang 命中（handle 通道修复面——基线全 false）；
+    // shadow 父链继承；host 链续走（host3 无 lang → c3 en-GB）。
+    sandbox
+        .execute(
+            "const sh1 = document.getElementById('host1').attachShadow({mode:'open'});\
+             sh1.innerHTML = '<slot id=\"slot1\" lang=\"en-AU\"></slot>';\
+             const sh3 = document.getElementById('host3').attachShadow({mode:'open'});\
+             sh3.innerHTML = '<div id=\"sd3\"><slot id=\"slot3\"></slot></div>';\
+             globalThis.__r = [];\
+             globalThis.__r.push(sh1.getElementById('slot1').matches(':lang(en-AU)'));\
+             globalThis.__r.push(sh1.getElementById('slot1').matches(':lang(en-US)'));\
+             globalThis.__r.push(sh3.getElementById('slot3').matches(':lang(en-GB)'));",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__r.join('|')").unwrap().value,
+        "true|false|true",
+        "slot 自身 lang 命中＋不匹配容器语言＋host 链续走（lang-attribute-shadow case 1/探针 P6 spec 形）"
+    );
+
+    // ② slotted 内容走 light 父链（slot lang 不漏给 assigned slotted 内容——case 1
+    // span 期望 en-US 非 en-AU 钉面）；shadow 父 lang 继承且最近祖先终局（case 6 形，
+    // 不再穿 host 链回落 c1 en-US）。
+    sandbox
+        .execute(
+            "const host4 = document.getElementById('host4');\
+             host4.attachShadow({mode:'open'}).innerHTML = '<div id=\"sd2\" lang=\"en-CA\"><div id=\"deep\"></div></div>';\
+             globalThis.__r2 = [];\
+             globalThis.__r2.push(document.getElementById('span1').matches(':lang(en-US)'));\
+             globalThis.__r2.push(document.getElementById('span1').matches(':lang(en-AU)'));\
+             globalThis.__r2.push(host4.shadowRoot.getElementById('deep').matches(':lang(en-CA)'));\
+             globalThis.__r2.push(host4.shadowRoot.getElementById('deep').matches(':lang(en-US)'));",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__r2.join('|')").unwrap().value,
+        "true|false|true|false",
+        "slotted span 继承 light 链 en-US、不继承 slot en-AU；shadow 内最近 lang=en-CA 终局"
+    );
+
+    // ③ 裸 lang 属性仅 HTML ns（createElementNS 非 HTML ns 元素 lang 不参与——
+    // lang-attribute.window.js unnamespaced 案 child 形）；空 lang 终局 false。
+    sandbox
+        .execute(
+            "const cont = document.createElement('div');\
+             document.body.append(cont);\
+             cont.setAttribute('lang', 'en-CA');\
+             const foreign = document.createElementNS('div', 'test');\
+             cont.append(foreign);\
+             foreign.setAttribute('lang', 'en-NZ');\
+             const emptyLang = document.createElement('div');\
+             document.body.append(emptyLang);\
+             emptyLang.setAttribute('lang', '');\
+             globalThis.__r3 = [];\
+             globalThis.__r3.push(cont.matches(':lang(en-CA)'));\
+             globalThis.__r3.push(foreign.matches(':lang(en-CA)'));\
+             globalThis.__r3.push(foreign.matches(':lang(en-NZ)'));\
+             globalThis.__r3.push(emptyLang.matches(':lang(en-CA)'));",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__r3.join('|')").unwrap().value,
+        "true|true|false|false",
+        "非 HTML ns child 走父链 en-CA（unnamespaced 案 spec 形）；空 lang＝explicitly unknown 终局 false"
+    );
+
+    // ④ 范围前缀语义：:lang(en) 匹配 en-US 元素（BCP 47 前缀），:lang(en-US) 不匹配 en。
+    sandbox
+        .execute(
+            "globalThis.__r4 = [];\
+             globalThis.__r4.push(cont.matches(':lang(en)'));\
+             globalThis.__r4.push(cont.matches(':lang(EN)'));\
+             globalThis.__r4.push(cont.matches(':lang(*)'));",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__r4.join('|')").unwrap().value,
+        "true|true|true",
+        "范围大小写不敏感＋裸 * 通配（lang_dir.rs lang_range_matches 同口径）"
+    );
+}

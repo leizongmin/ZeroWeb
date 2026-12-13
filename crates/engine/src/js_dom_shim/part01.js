@@ -5626,6 +5626,59 @@
   // 方向性主算法（镜像 dom lang_dir.rs element_is_rtl）：dir 显式态直断；Undefined 态
   // bdi（HTML ns）→ contents、input type=tel（HTML ns）→ 恒 ltr、其余父链走查（父非元素
   // → ltr，detached 根同）；Auto 态 → _zwK186AutoRtl。深度 32 防异常环。
+  // 刀k309（wptfyi-html）：`:lang()` 运行时臂 helper 族——handle 通道（shadow 树/
+  // detached 形，`__zwSelector` 恒 null）matches 终点 `!sel → false` 短路使宿主
+  // dom lang_dir.rs 权威面不可达（探针 zz-k309 定谳：shadow 内元素含自身 lang 属性
+  // 全 false；light sel 通道 host 面恒绿不接管）。语义重演 dom lang_dir.rs
+  // matches_lang＋HTML「language of an element」shadow 更新面：**node-tree 父链**
+  // 走查＋shadow root→host 跨界续走（**非 flat tree**——slot 的 lang 不漏给
+  // assigned slotted 内容，slotted 走 light 父链——lang-attribute-shadow case 1
+  // span 期望 en-US 非 en-AU 钉面；宿主祖先 lang 经 host 传递续走）。
+  // https://html.spec.whatwg.org/multipage/dom.html#language
+  function _zwK309LangRangeMatches(range, lang) {
+    var _k309r = String(range).toLowerCase();
+    var _k309l = String(lang).toLowerCase();
+    if (_k309r === '*') return _k309l !== '';
+    var _k309rt = _k309r.split('-');
+    var _k309lt = _k309l.split('-');
+    if (_k309rt.length > _k309lt.length) return false;
+    for (var _k309i = 0; _k309i < _k309rt.length; _k309i++) {
+      if (_k309rt[_k309i] !== '*' && _k309rt[_k309i] !== _k309lt[_k309i]) return false;
+    }
+    return true;
+  }
+  // shadow-including 祖先链语言解析：自身 xml:lang 优先（XML 规范，任意 ns）；
+  // 裸 `lang` 属性仅 HTML ns（HTML #the-lang-and-xml:lang-attributes——非 HTML ns
+  // 元素的 un-namespaced lang 不参与语言判定，lang-attribute.window.js
+  // 「unnamespaced lang attribute only works on elements in the HTML namespace」
+  // createElementNS("div",...) child 期望父 lang 钉面）；空 lang＝explicitly
+  // unknown 终局 ''（不再向上走查、无 pragma 回落——pragma 面仅宿主静态权威）；
+  // parentNode 走查，nodeType 11（shadow root/DocumentFragment）→ .host 跨界续走；
+  // depth 守卫防环。getAttribute/namespaceURI 对 handle 通道 proxy 可用（探针 P0
+  // 定谳：own/ancestor 双面＋ns 双面）。
+  function _zwK309ResolvedLang(proxy, depth) {
+    if (depth > 64 || !proxy) return null;
+    var _k309lang = null;
+    try { _k309lang = proxy.getAttribute ? proxy.getAttribute('xml:lang') : null; } catch (_eK309xl) { _k309lang = null; }
+    if (_k309lang == null) {
+      var _k309ns = '';
+      try { _k309ns = String(proxy.namespaceURI || ''); } catch (_eK309ns) { _k309ns = ''; }
+      if (_k309ns === 'http://www.w3.org/1999/xhtml') {
+        try { _k309lang = proxy.getAttribute ? proxy.getAttribute('lang') : null; } catch (_eK309l) { _k309lang = null; }
+      }
+    }
+    if (_k309lang != null) return String(_k309lang);
+    var _k309parent = null;
+    try { _k309parent = proxy.parentNode || null; } catch (_eK309p) { _k309parent = null; }
+    if (_k309parent) {
+      var _k309pnt = 0;
+      try { _k309pnt = _k309parent.nodeType || 0; } catch (_eK309pnt) { _k309pnt = 0; }
+      if (_k309pnt === 11) {
+        try { _k309parent = _k309parent.host || null; } catch (_eK309h) { _k309parent = null; }
+      }
+    }
+    return _zwK309ResolvedLang(_k309parent, depth + 1);
+  }
   function _zwK186IsRtl(proxy, sel, handle, depth) {
     if (depth > 32 || !proxy) return false;
     var _k186h = handle || null;
