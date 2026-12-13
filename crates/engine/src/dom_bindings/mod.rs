@@ -33,6 +33,7 @@ mod gc;
 //（`__zw_grid_normalize_decl`/`__zw_style_supported_prop`）与 native setter 同源
 // 复用——crate 内可见即可，不外泄 API 面。
 pub(crate) mod grid_cssom;
+pub(crate) mod grid_lanes_cssom;
 mod html_element;
 mod namednodemap;
 mod node;

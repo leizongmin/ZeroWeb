@@ -266,6 +266,11 @@ impl PropertyRegistry {
             }
             "grid-auto-rows" | "grid-auto-columns" => Some(OptionalString(None)),
             "grid-template-areas" => Some(OptionalString(None)),
+            // CSS Grid Lanes 属性族（刀 GRID-LANES-REGISTER）：字符串域，
+            // None 即初始（direction column / pack normal / tolerance normal）。
+            "grid-lanes-direction" | "grid-lanes-pack" | "fit-tolerance" | "flow-tolerance" => {
+                Some(OptionalString(None))
+            }
 
             // Transform
             "transform" => Some(Transform(zero_css_parser::values::TransformValue::None)),
@@ -915,6 +920,10 @@ impl PropertyRegistry {
             "row-gap",
             "grid-auto-rows",
             "grid-auto-columns",
+            "grid-lanes-direction",
+            "grid-lanes-pack",
+            "fit-tolerance",
+            "flow-tolerance",
             "outline-width",
             "outline-style",
             "outline-color",

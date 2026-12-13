@@ -1911,6 +1911,33 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         "grid-column" => grid_line_pair_to_css(&style.grid_column_start, &style.grid_column_end),
         "grid-row" => grid_line_pair_to_css(&style.grid_row_start, &style.grid_row_end),
         "grid-area" => grid_area_to_css(style),
+        // ── CSS Grid Lanes 属性族（刀 GRID-LANES-REGISTER）──
+        // direction computed canonical（'row track-reverse fill-reverse' →
+        // 'row fill-reverse track-reverse'，direction-computed 页 11 案钉）；
+        // None = 初始 column。
+        "grid-lanes-direction" => style
+            .grid_lanes_direction
+            .as_deref()
+            .and_then(zero_style_system::property::canonical_grid_lanes_direction)
+            .unwrap_or_else(|| "column".to_string()),
+        "grid-lanes-pack" => style.grid_lanes_pack.clone().unwrap_or_else(|| "normal".to_string()),
+        "fit-tolerance" => grid_lanes_tolerance_to_css(&style.fit_tolerance, font_size_px),
+        "flow-tolerance" => grid_lanes_tolerance_to_css(&style.flow_tolerance, font_size_px),
+        // grid-lanes 简写 gCS 重组（serialization 页 gCS.gridLanes 通道）：四
+        // longhand 字段重组，全缺省兜底 'column'（computed 无缺席语义）；
+        // computed 通道 direction 先行 canonical fill-first（specified 保序在
+        // reconstruct 核心，gCS.direction-computed 页钉同源）。
+        "grid-lanes" => crate::dom_bindings::grid_lanes_cssom::reconstruct_grid_lanes_shorthand(
+            style.grid_template_areas.as_deref(),
+            style.grid_template_rows.as_deref(),
+            style.grid_template_columns.as_deref(),
+            style
+                .grid_lanes_direction
+                .as_deref()
+                .and_then(zero_style_system::property::canonical_grid_lanes_direction)
+                .as_deref(),
+        )
+        .unwrap_or_else(|| "column".to_string()),
         // ── containment 簇（R2741）── content-visibility（3 关键字，初值 visible）+
         // contain-intrinsic-width/height（Option<LengthValue>，None→none，CSS Sizing 4 初值
         // none；KC-4：auto 旗标回显 `auto <len>` 前缀）。
@@ -5950,6 +5977,43 @@ fn opt_css_string(s: &Option<String>, default: &str) -> String {
 /// - areas==none → `"<rows> / <cols>"`（rows/cols 各自可为 `none`，如仅设列时 `none / 1fr 1fr`）；
 /// - areas!=none → 把引号区域串逐行交错进行尺寸：`"<area0> <size0> <area1> <size1> ... / <cols>"`，
 ///   且仅当 area 数 == 行尺寸数可重组（Chromium 对不等数同样返 `""` 空串不可序列化）。
+///
+/// fit-tolerance / flow-tolerance computed 串化（刀 GRID-LANES-REGISTER，
+/// fit/flow-tolerance-computed 页钉面）：normal/infinite 恒等；calc 形经
+/// [`calc_computed_to_css`] 静态求值（em/ex 按 font 解 px）——纯静态结果钳
+/// [0,∞)（'calc(-0.5em + 10px)' @40px → '-10px' → '0px'；'calc(0.5em +
+/// 10px)' → '30px'），含 % 项的 canonical 保留符号形按写入原文回放
+///（'calc(20% + 10px)' 恒等——canonical 串化可能重排项序，钉面按写入形）；
+/// plain 形走 [`length_to_css`]（'10px'/'20%' 恒等，相对单位解 px）。
+fn grid_lanes_tolerance_to_css(value: &Option<String>, font_size_px: f64) -> String {
+    let Some(v) = value.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return "normal".to_string();
+    };
+    if v.eq_ignore_ascii_case("normal") || v.eq_ignore_ascii_case("infinite") {
+        return v.to_ascii_lowercase();
+    }
+    // calc 形（parse_length 不吃 calc，独立 parse_calc 臂——style-system
+    // parse_grid_lanes_tolerance 同型判别，存储面恒合法，fail-soft 保形）。
+    if let Some(expr) = parse_calc(v) {
+        let Some(s) = calc_computed_to_css(&expr, font_size_px, None) else {
+            return v.to_string();
+        };
+        if s.contains('%') {
+            return v.to_string();
+        }
+        if let Some(n) = s.strip_suffix("px").and_then(|x| x.parse::<f64>().ok())
+            && n < 0.0
+        {
+            return "0px".to_string();
+        }
+        return s;
+    }
+    match parse_length(v) {
+        Some(lv) => length_to_css(&lv, font_size_px),
+        None => v.to_string(),
+    }
+}
+
 fn grid_template_shorthand_to_css(style: &ComputedStyle) -> String {
     let rows = style.grid_template_rows.as_deref();
     let cols = style.grid_template_columns.as_deref();

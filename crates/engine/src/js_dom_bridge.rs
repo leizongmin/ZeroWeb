@@ -7678,6 +7678,17 @@ fn decl_supported(style: &mut zero_style_system::ComputedStyle, prop: &str, val:
         return crate::dom_bindings::grid_cssom::expand_grid_template_shorthand(&prop.to_ascii_lowercase(), val)
             .is_some();
     }
+    // 刀 GRID-LANES-REGISTER：`grid-lanes` 简写 supports 门前置（template 臂
+    // 同型——文法面由写面展开同一解析单点 expand_grid_lanes_shorthand 裁决
+    //（css-grid-3 简写文法），非法值同拒；var() 替换引用解析时真。driving:
+    // grid-lanes shorthand 族页 test_computed_value `CSS.supports` 前置门断言。
+    // <https://drafts.csswg.org/css-grid-3/#grid-lanes-shorthand>
+    if prop.eq_ignore_ascii_case("grid-lanes") {
+        if val.contains("var(") {
+            return true;
+        }
+        return crate::dom_bindings::grid_lanes_cssom::expand_grid_lanes_shorthand("grid-lanes", val).is_some();
+    }
     // css-values-5 §interpolate-size：属性在 known_properties 注册表外
     //（decl_supported 尾门 contains 恒假 → interpolate-size-interpolation
     // 页 `CSS.supports('interpolate-size', v)` 前置门整页翻红），文法面由

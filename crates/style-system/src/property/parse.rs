@@ -227,7 +227,7 @@ fn parse_grid_track_list(value: &str, allow_repeat: bool) -> Option<String> {
     (explicit_track_count > 0).then(|| tokens.join(" "))
 }
 
-fn parse_grid_repeat_track_count(token: &str) -> Option<usize> {
+pub(super) fn parse_grid_repeat_track_count(token: &str) -> Option<usize> {
     let inner = grid_track_function_inner(token, "repeat")?;
     let comma = find_top_level_comma(inner)?;
     let count = inner[..comma].trim();
@@ -256,7 +256,7 @@ fn parse_grid_repeat_track_count(token: &str) -> Option<usize> {
         .filter(|total| *total <= i16::MAX as usize)
 }
 
-fn grid_single_track_supported(token: &str, allow_fit_content: bool) -> bool {
+pub(super) fn grid_single_track_supported(token: &str, allow_fit_content: bool) -> bool {
     let token = token.trim();
     if token.eq_ignore_ascii_case("auto") || grid_content_track_keyword(token) {
         return true;
@@ -283,7 +283,7 @@ fn grid_single_track_supported(token: &str, allow_fit_content: bool) -> bool {
 
 /// CSS Grid named-line groups annotate track boundaries; they do not add tracks.
 /// https://drafts.csswg.org/css-grid-2/#typedef-line-names
-fn grid_line_names_supported(value: &str) -> bool {
+pub(super) fn grid_line_names_supported(value: &str) -> bool {
     let Some(names) = value.strip_prefix('[').and_then(|value| value.strip_suffix(']')) else {
         return false;
     };
@@ -337,7 +337,7 @@ fn grid_content_track_keyword(value: &str) -> bool {
 /// 期钳 0）。layout 侧 [`crate::property::parse`] 的字串再解析消费方
 /// （layout-engine converter）有独立更严门，负值轨道在其回退 auto，
 /// 不产生渲染面越界。
-fn grid_length_percentage_supported(value: &str) -> bool {
+pub(super) fn grid_length_percentage_supported(value: &str) -> bool {
     // css-grid-2 §7.2 `<track-breadth>` 只接受 <length-percentage>/<flex>/内容关键字/auto；
     // 共享 parse_length 会把 border-width 关键字 thin/medium/thick 映射为 Px(1/3/5)
     // （CSS 2.1 §8.5.1），按消费方 grammar 在此显式排除（同 flex-basis / scroll-padding
@@ -390,7 +390,7 @@ fn strip_ascii_case_suffix<'a>(value: &'a str, suffix: &str) -> Option<&'a str> 
     value.get(..suffix_start).map(str::trim)
 }
 
-fn grid_track_function_inner<'a>(token: &'a str, name: &str) -> Option<&'a str> {
+pub(super) fn grid_track_function_inner<'a>(token: &'a str, name: &str) -> Option<&'a str> {
     let prefix_len = name.len();
     let prefix = token.get(..prefix_len)?;
     if token.len() <= prefix_len + 1

@@ -3194,7 +3194,7 @@
   // 刀 GRID-TEMPLATE-EXPAND：`grid`/`grid-template` 简写入族（合法值先经
   // `__zw_style_shorthand_expand` 展开落长手，简写名仅收 var()/CSS-wide 关键字
   // 让位形；非法值 normalize 'null' 拒——声面同 Rust is_grid_family_prop）。
-  var _zwGridFamilySet = '|grid|grid-template|grid-auto-flow|grid-template-columns|grid-template-rows|grid-auto-columns|grid-auto-rows|grid-template-areas|grid-row-start|grid-row-end|grid-column-start|grid-column-end|grid-row|grid-column|grid-area|';
+  var _zwGridFamilySet = '|grid|grid-template|grid-auto-flow|grid-template-columns|grid-template-rows|grid-auto-columns|grid-auto-rows|grid-template-areas|grid-row-start|grid-row-end|grid-column-start|grid-column-end|grid-row|grid-column|grid-area|grid-lanes|grid-lanes-direction|grid-lanes-pack|fit-tolerance|flow-tolerance|';
   function _zwIsGridFamilyProp(name) {
     return _zwGridFamilySet.indexOf('|' + String(name) + '|') >= 0;
   }

@@ -6069,6 +6069,12 @@ pub fn register_dom_callbacks(
                 if !gt.is_empty() {
                     return gt;
                 }
+                // 刀 GRID-LANES-REGISTER：grid-lanes 简写读重组（template 臂对偶面
+                // ——serialization 页 `style.gridLanes` 断言通道）。
+                let gl = crate::dom_bindings::css_style_declaration::grid_lanes_reconstruct_from_style(raw, prop);
+                if !gl.is_empty() {
+                    return gl;
+                }
                 if prop.eq_ignore_ascii_case("font") {
                     return crate::dom_bindings::css_style_declaration::font_shorthand_reconstruct_from_style(raw);
                 }

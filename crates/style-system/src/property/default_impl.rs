@@ -205,6 +205,10 @@ impl Default for ComputedStyle {
             grid_auto_rows: None,
             grid_auto_columns: None,
             grid_template_areas: None,
+            grid_lanes_direction: None,
+            grid_lanes_pack: None,
+            fit_tolerance: None,
+            flow_tolerance: None,
 
             // 定位
             // CSS 2.1 §9.3.2: top/right/bottom/left 初始值为 auto

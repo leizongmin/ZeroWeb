@@ -12,6 +12,7 @@ mod default_impl;
 pub(crate) mod ident;
 pub mod inherit;
 pub mod parse;
+pub mod parse_grid_lanes;
 pub mod registry;
 pub mod types;
 
@@ -20,6 +21,7 @@ pub use apply::*;
 pub use computed_style::*;
 pub use inherit::*;
 pub use parse::*;
+pub use parse_grid_lanes::*;
 pub use registry::*;
 pub use types::*;
 

@@ -443,6 +443,36 @@ pub(crate) fn grid_template_reconstruct_from_style(raw: &str, prop: &str) -> Str
     super::grid_cssom::reconstruct_grid_template_shorthand(prop, &vals).unwrap_or_default()
 }
 
+/// 刀 GRID-LANES-REGISTER 读面：grid-lanes 简写 specified 串重组
+///（native getPropertyValue/named getter 臂——grid-template 臂对偶面）。
+/// 四长手全缺 / 任一 css-wide / 不可重组返 None（调用方回落空值语义）。
+fn grid_lanes_reconstruct(props: &[StyleDecl], prop: &str) -> Option<String> {
+    if prop != "grid-lanes" {
+        return None;
+    }
+    let mut areas = None;
+    let mut rows = None;
+    let mut columns = None;
+    let mut direction = None;
+    for d in props {
+        match d.prop.as_str() {
+            "grid-template-areas" => areas = Some(d.value.as_str()),
+            "grid-template-rows" => rows = Some(d.value.as_str()),
+            "grid-template-columns" => columns = Some(d.value.as_str()),
+            "grid-lanes-direction" => direction = Some(d.value.as_str()),
+            _ => {}
+        }
+    }
+    super::grid_lanes_cssom::reconstruct_grid_lanes_shorthand(areas, rows, columns, direction)
+}
+
+/// shim 读通道（`__zw_style_shorthand_reconstruct` grid-lanes 臂）：style
+/// attribute 原文域重组（attr 域切分/末次覆盖/空值段缺席语义在
+/// [`super::grid_lanes_cssom::grid_lanes_reconstruct_from_style`] 内聚）。
+pub(crate) fn grid_lanes_reconstruct_from_style(raw: &str, prop: &str) -> String {
+    super::grid_lanes_cssom::grid_lanes_reconstruct_from_style(raw, prop)
+}
+
 /// priority 由 shim 按 `!important` 后缀逐名回拼，本函数恒返非 important 形。
 /// driving: css-gaps 语料 rule-inset-shorthand / gap-decorations-rule-shorthand
 /// inline roundtrip 页（wptfyi-css 刀 D inline 站）。
@@ -521,6 +551,27 @@ pub(crate) fn gap_rule_shorthand_expand_json(prop: &str, value: &str) -> String 
         }
         if super::grid_cssom::grid_template_expand_gate(prop, value)
             && let Some(expanded) = super::grid_cssom::expand_grid_template_shorthand(prop, value)
+        {
+            let pairs: Vec<(String, String)> = expanded.into_iter().map(|(p, v)| (p.to_string(), v)).collect();
+            return serde_json::to_string(&pairs).unwrap_or_default();
+        }
+        return String::new();
+    }
+    // 刀 GRID-LANES-REGISTER：grid-lanes 简写共用本站（placement/template 臂
+    // 同型——shim 写面 miss 兜底链任意名直达，native setter/setProperty 臂同
+    // 源同语义）。合法值展开落四长手（css-grid-3 简写 reset 语义——控
+    // template-columns/rows/areas/direction，不含 grid-lanes-pack）；非法值
+    // 返空串 → shim 判空回落通用写路径 → grid normalize 'null' 拒；var() /
+    // 整值全局关键字 gate 让位返空串 → 简写名 canonical 存储（cascade 语义，
+    // shorthand-crash 页 var() 形不炸）。
+    if let Some(longhands) = super::grid_lanes_cssom::grid_lanes_longhands(prop) {
+        if value.is_empty() {
+            // remove 语义：名单 longhand 逐名清（值空）。
+            let pairs: Vec<(String, &str)> = longhands.iter().map(|n| ((*n).to_string(), "")).collect();
+            return serde_json::to_string(&pairs).unwrap_or_default();
+        }
+        if super::grid_lanes_cssom::grid_lanes_expand_gate(prop, value)
+            && let Some(expanded) = super::grid_lanes_cssom::expand_grid_lanes_shorthand(prop, value)
         {
             let pairs: Vec<(String, String)> = expanded.into_iter().map(|(p, v)| (p.to_string(), v)).collect();
             return serde_json::to_string(&pairs).unwrap_or_default();
@@ -2102,6 +2153,9 @@ fn native_style_named_getter(
             // 臂同形态——展开落长手后简写名无本名声明，valid 页
             // `style.grid` 断言通道）。
             .or_else(|| grid_template_reconstruct(&props, &prop))
+            // 刀 GRID-LANES-REGISTER：grid-lanes 简写读重组（同上形态——serialization
+            // 页 `style.gridLanes` 断言通道）。
+            .or_else(|| grid_lanes_reconstruct(&props, &prop))
     })
     .flatten()
     .unwrap_or_default();
@@ -2213,6 +2267,26 @@ fn native_style_named_setter(
             write_props(d, owner, &props);
         });
         return v8::Intercepted::kYes;
+    } else if super::grid_lanes_cssom::grid_lanes_expand_gate(&prop, val.trim()) {
+        // 刀 GRID-LANES-REGISTER：grid-lanes 简写展开落四长手（template 臂同型
+        // ——css-grid-3 简写 reset 语义，控 template-columns/rows/areas/direction
+        // 不含 grid-lanes-pack；非法值声明忽略，gate 让位简写名 canonical 存储）。
+        let Some(expanded) = super::grid_lanes_cssom::expand_grid_lanes_shorthand(&prop, val.trim()) else {
+            return v8::Intercepted::kYes;
+        };
+        let longhands = super::grid_lanes_cssom::grid_lanes_longhands(&prop).unwrap_or(&[]);
+        with_dom_mut(|d| {
+            let mut props = current_props(d, owner);
+            props.retain(|d| d.prop != prop);
+            props.retain(|d| !longhands.contains(&d.prop.as_str()));
+            props.extend(expanded.into_iter().map(|(p, v)| StyleDecl {
+                prop: p.to_string(),
+                value: v,
+                important: false,
+            }));
+            write_props(d, owner, &props);
+        });
+        return v8::Intercepted::kYes;
     } else if super::grid_cssom::grid_template_expand_gate(&prop, val.trim()) {
         // 刀 GRID-TEMPLATE-EXPAND：grid/grid-template 简写展开落长手（placement
         // 臂同型同源——css-grid-1 §7.3/§7.6 简写 reset 语义，`grid` 控六长手 /
@@ -2278,6 +2352,11 @@ fn native_style_named_setter(
             // 刀 GRID-TEMPLATE-EXPAND：grid/grid-template 简写空值 = 所控长手
             // 一并复位（`grid` 六长手 / `grid-template` 三长手，同上形态）。
             if let Some(longhands) = super::grid_cssom::grid_template_longhands(&prop) {
+                props.retain(|d| !longhands.contains(&d.prop.as_str()));
+            }
+            // 刀 GRID-LANES-REGISTER：grid-lanes 简写空值 = 所控四长手一并复位
+            //（不含 grid-lanes-pack——shorthand-testcommon unrelated 钉面，同上形态）。
+            if let Some(longhands) = super::grid_lanes_cssom::grid_lanes_longhands(&prop) {
                 props.retain(|d| !longhands.contains(&d.prop.as_str()));
             }
         } else if let Some(decl) = props.iter_mut().find(|d| d.prop == prop) {
@@ -2457,6 +2536,8 @@ fn native_style_get_property_value_invoke(
             .or_else(|| grid_placement_reconstruct(&props, &prop))
             // 刀 GRID-TEMPLATE-EXPAND：grid/grid-template 简写读重组（同上形态）。
             .or_else(|| grid_template_reconstruct(&props, &prop))
+            // 刀 GRID-LANES-REGISTER：grid-lanes 简写读重组（同上形态）。
+            .or_else(|| grid_lanes_reconstruct(&props, &prop))
     })
     .flatten()
     .unwrap_or_default();
@@ -2540,6 +2621,11 @@ fn native_style_set_property_invoke(
             if let Some(longhands) = super::grid_cssom::grid_template_longhands(&prop) {
                 props.retain(|d| !longhands.contains(&d.prop.as_str()));
             }
+            // 刀 GRID-LANES-REGISTER：grid-lanes 简写空值 = 所控四长手一并复位
+            //（不含 grid-lanes-pack，同上形态）。
+            if let Some(longhands) = super::grid_lanes_cssom::grid_lanes_longhands(&prop) {
+                props.retain(|d| !longhands.contains(&d.prop.as_str()));
+            }
             write_props(d, owner, &props);
         });
         return;
@@ -2593,6 +2679,26 @@ fn native_style_set_property_invoke(
             return;
         };
         let longhands = super::grid_cssom::placement_longhands(&prop).unwrap_or(&[]);
+        with_dom_mut(|d| {
+            let mut props = current_props(d, owner);
+            props.retain(|d| d.prop != prop);
+            props.retain(|d| !longhands.contains(&d.prop.as_str()));
+            props.extend(expanded.into_iter().map(|(p, v)| StyleDecl {
+                prop: p.to_string(),
+                value: v,
+                important,
+            }));
+            write_props(d, owner, &props);
+        });
+        return;
+    } else if super::grid_lanes_cssom::grid_lanes_expand_gate(&prop, val.trim()) {
+        // 刀 GRID-LANES-REGISTER：grid-lanes 简写展开落四长手（template 臂同型
+        // ——css-grid-3 简写 reset 语义，不含 grid-lanes-pack；展开声明
+        // priority 透传；非法值声明忽略，gate 让位简写名 canonical 存储）。
+        let Some(expanded) = super::grid_lanes_cssom::expand_grid_lanes_shorthand(&prop, val.trim()) else {
+            return;
+        };
+        let longhands = super::grid_lanes_cssom::grid_lanes_longhands(&prop).unwrap_or(&[]);
         with_dom_mut(|d| {
             let mut props = current_props(d, owner);
             props.retain(|d| d.prop != prop);

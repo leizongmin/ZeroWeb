@@ -53,6 +53,19 @@ pub(crate) fn canonicalize_grid_decl(prop: &str, value: &str) -> Option<String> 
                 None
             }
         }
+        // 刀 GRID-LANES-REGISTER：grid-lanes 简写名声明（gate 让位面同上——
+        // var()/CSS-wide 已在函数顶放行，此处仅收 gate 让位透传 + 文法核验拒
+        // 非法）。四长手值为 style-system 展开单点产出的 canonical 形。
+        "grid-lanes" => {
+            if zero_style_system::property::grid_lanes_longhand_values(value).is_some() {
+                Some(value.to_string())
+            } else {
+                None
+            }
+        }
+        "grid-lanes-direction" => zero_style_system::property::parse_grid_lanes_direction(value),
+        "grid-lanes-pack" => zero_style_system::property::parse_grid_lanes_pack(value),
+        "fit-tolerance" | "flow-tolerance" => zero_style_system::property::parse_grid_lanes_tolerance(value),
         "grid-auto-flow" => canonicalize_auto_flow(value),
         "grid-template-columns" | "grid-template-rows" => {
             match zero_style_system::property::parse::parse_grid_template_track_list(value)? {
@@ -99,6 +112,12 @@ pub(crate) fn is_grid_family_prop(prop: &str) -> bool {
             | "grid-row"
             | "grid-column"
             | "grid-area"
+            // 刀 GRID-LANES-REGISTER：CSS Grid Lanes 属性族。
+            | "grid-lanes"
+            | "grid-lanes-direction"
+            | "grid-lanes-pack"
+            | "fit-tolerance"
+            | "flow-tolerance"
     )
 }
 
@@ -441,6 +460,12 @@ pub(crate) const SUPPORTED_STYLE_PROPS: &[&str] = &[
     "grid-auto-rows",
     "grid-template-areas",
     "grid-template",
+    // CSS Grid Lanes 属性族（刀 GRID-LANES-REGISTER）
+    "grid-lanes",
+    "grid-lanes-direction",
+    "grid-lanes-pack",
+    "fit-tolerance",
+    "flow-tolerance",
     "grid-row-start",
     "grid-row-end",
     "grid-column-start",

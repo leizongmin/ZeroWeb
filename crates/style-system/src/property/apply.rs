@@ -1,6 +1,7 @@
 //! CSS 属性值应用到 ComputedStyle。
 
 use super::parse::*;
+use super::parse_grid_lanes::{parse_grid_lanes_direction, parse_grid_lanes_pack, parse_grid_lanes_tolerance};
 use super::types::*;
 use crate::computed::calc_contains_percentage;
 use zero_css_parser::values;
@@ -2373,6 +2374,31 @@ pub fn apply_property_value_with_quirks(
         "grid-template-areas" => {
             if let Some(v) = parse_grid_template_areas_value(value) {
                 style.grid_template_areas = v;
+                return true;
+            }
+        }
+        // ── CSS Grid Lanes 属性族（刀 GRID-LANES-REGISTER）──
+        "grid-lanes-direction" => {
+            if let Some(v) = parse_grid_lanes_direction(value) {
+                style.grid_lanes_direction = Some(v);
+                return true;
+            }
+        }
+        "grid-lanes-pack" => {
+            if let Some(v) = parse_grid_lanes_pack(value) {
+                style.grid_lanes_pack = Some(v);
+                return true;
+            }
+        }
+        "fit-tolerance" => {
+            if let Some(v) = parse_grid_lanes_tolerance(value) {
+                style.fit_tolerance = Some(v);
+                return true;
+            }
+        }
+        "flow-tolerance" => {
+            if let Some(v) = parse_grid_lanes_tolerance(value) {
+                style.flow_tolerance = Some(v);
                 return true;
             }
         }

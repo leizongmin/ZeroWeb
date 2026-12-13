@@ -1493,6 +1493,23 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
             style.grid_template_areas = default_style.grid_template_areas;
             true
         }
+        // CSS Grid Lanes 属性族（刀 GRID-LANES-REGISTER）。
+        "grid-lanes-direction" => {
+            style.grid_lanes_direction = default_style.grid_lanes_direction;
+            true
+        }
+        "grid-lanes-pack" => {
+            style.grid_lanes_pack = default_style.grid_lanes_pack;
+            true
+        }
+        "fit-tolerance" => {
+            style.fit_tolerance = default_style.fit_tolerance;
+            true
+        }
+        "flow-tolerance" => {
+            style.flow_tolerance = default_style.flow_tolerance;
+            true
+        }
         // 定位
         "top" => {
             style.top = default_style.top;

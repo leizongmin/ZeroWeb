@@ -256,6 +256,14 @@ fn pending_shorthand_longhands(property: &str) -> Option<&'static [&'static str]
         "grid-column" => &["grid-column-start", "grid-column-end"],
         "grid-row" => &["grid-row-start", "grid-row-end"],
         "grid-template" => &["grid-template-areas", "grid-template-rows", "grid-template-columns"],
+        // CSS Grid Lanes 简写（刀 GRID-LANES-REGISTER）：k271 css-wide 门
+        // （CSS.supports('grid-lanes','inherit')）与 var() pending-substitution 面。
+        "grid-lanes" => &[
+            "grid-template-areas",
+            "grid-template-rows",
+            "grid-template-columns",
+            "grid-lanes-direction",
+        ],
         "margin-block" => &["margin-block-start", "margin-block-end"],
         "margin-inline" => &["margin-inline-start", "margin-inline-end"],
         "padding-block" => &["padding-block-start", "padding-block-end"],
@@ -924,6 +932,9 @@ fn expand_one(property: &str, value: &str, important: bool, specificity: (u32, u
 
         // ── Grid template 简写 ──
         "grid-template" => expand_grid_template(value, important, specificity),
+
+        // ── CSS Grid Lanes 简写（刀 GRID-LANES-REGISTER）──
+        "grid-lanes" => expand_grid_lanes(value, important, specificity),
 
         // ── Grid 简写（css-grid-2 §8.6）──
         // grid: <'grid-template'> 形（rows[/cols] 轨道列表/areas）复用 grid-template 展开
@@ -2304,6 +2315,31 @@ fn is_place_longhand_value(property: &str, value: &str) -> bool {
 ///   → grid-template-rows: 100px 200px; grid-template-columns: 1fr 1fr 1fr
 /// - `grid-template: "header header" 50px "main main" 1fr / 1fr 1fr`
 ///   → grid-template-areas + grid-template-rows + grid-template-columns
+///
+/// CSS Grid Lanes 简写级联展开（刀 GRID-LANES-REGISTER）：文法与四长手
+/// 产出单点复用 [`crate::property::grid_lanes_longhand_values`]（CSSOM
+/// 展开同源），原子校验——文法不过整条丢弃，不产生部分展开。
+/// <https://drafts.csswg.org/css-grid-3/#grid-lanes-shorthand>
+fn expand_grid_lanes(value: &str, important: bool, specificity: (u32, u32, u32)) -> Vec<MatchingDecl> {
+    let value = value.trim();
+    if matches_css_wide_keyword(value) {
+        return wide_keyword_to_longhands(
+            value,
+            crate::property::GRID_LANES_SHORTHAND_LONGHANDS,
+            important,
+            specificity,
+        );
+    }
+    crate::property::grid_lanes_longhand_values(value)
+        .map(|pairs| {
+            pairs
+                .into_iter()
+                .map(|(prop, val)| (prop.to_string(), val, important, specificity))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn expand_grid_template(value: &str, important: bool, specificity: (u32, u32, u32)) -> Vec<MatchingDecl> {
     let mk = |prop: &str, val: &str| -> MatchingDecl { (prop.to_string(), val.to_string(), important, specificity) };
     let value = value.trim();

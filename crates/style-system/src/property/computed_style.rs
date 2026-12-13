@@ -359,6 +359,17 @@ pub struct ComputedStyle {
     /// 存储 CSS 原始值字符串（如 '"header header" "sidebar main"'），
     /// 在布局转换时解析为区域映射。
     pub grid_template_areas: Option<String>,
+    /// grid-lanes-direction 属性（CSS Grid Lanes tentative）。
+    /// 存储 specified 保序串（'row track-reverse fill-reverse' 原样），
+    /// None = 初始 column；computed 串化 canonical 化由 engine 序列化臂做。
+    pub grid_lanes_direction: Option<String>,
+    /// grid-lanes-pack 属性（CSS Grid Lanes tentative），None = 初始 normal。
+    pub grid_lanes_pack: Option<String>,
+    /// fit-tolerance 属性（CSS Grid Lanes tentative），规范化串（'0'→'0px'），
+    /// None = 初始 normal。
+    pub fit_tolerance: Option<String>,
+    /// flow-tolerance 属性（CSS Grid Lanes tentative），None = 初始 normal。
+    pub flow_tolerance: Option<String>,
 
     // ── 定位 ──
     /// top 属性。
