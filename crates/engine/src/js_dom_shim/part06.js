@@ -3321,6 +3321,57 @@
       .replace(/(^|[^\w.])\.(?=\d)/g, '$10.');
     return out !== v ? out : v;
   }
+  // 刀 STR-SER：字符串/URL/counter 串化 canonical 单源（cssom-1 §serializing
+  // CSS values/§serializing strings/§serializing URLs＋css-counter-styles-3
+  // 第二实参缺省 decimal 省略＋css-fonts-4 §font-family 串化合法 ident 序列
+  // unquote）。与 _zwNumCanon 同站双面挂点（写臂 _zwNormalizeDeclValue 通用
+  // 臂尾＋读臂 part03 readProp/readLonghand），双面幂等（canonical 输入零漂
+  // 移）。保守整值形：只在**整值单函数/单串**匹配时改写——复合值（'a' 'b'、
+  // counter(x) 's'、url(a) url(b)、attr 兜底串等）与含反斜杠转义负载保形。
+  // ① url() 引号补齐：无引号形/单引号形 → 双引号形（内文 url token 文法安全
+  //    子集：无引号/空白/括号；url("X") canonical 保形不重写）；
+  // ② 整值单引号串 'X' → "X"（cssom-1 串化双引号形；X 无单/双引号——含 '
+  //    即复合串序列非单 token）；
+  // ③ counter(<ident>, decimal) → counter(<ident>)（decimal 精确小写匹配）；
+  // ④ font-family 引号剥离（仅本属性，先于②防串化门吃掉族名）：'X'/"X" → X，
+  //    X 为合法 ident 序列（空格分隔、每段非数字开头 CSS ident 字符集）且非
+  //    css-wide/泛型族关键字——引号串与关键字语义不同名（'serif' 是族名字面
+  //    serif），关键字负载保形不剥。
+  // https://drafts.csswg.org/cssom/#serializing-css-values
+  function _zwStrCanon(propName, value) {
+    var v = String(value == null ? '' : value);
+    if (!v || v.indexOf('\\') !== -1) return v;
+    var m = /^counter\(\s*([a-zA-Z_-][a-zA-Z0-9_-]*)\s*,\s*decimal\s*\)$/.exec(v);
+    if (m) return 'counter(' + m[1] + ')';
+    m = /^url\(\s*([\s\S]*?)\s*\)$/i.exec(v);
+    if (m) {
+      var u = m[1];
+      if (u && u.charAt(0) !== '"' && u.charAt(0) !== "'"
+          && !/[\s'"()]/.test(u)) return 'url("' + u + '")';
+      if (u.length >= 2 && u.charAt(0) === "'"
+          && u.charAt(u.length - 1) === "'" && u.indexOf('"') === -1) {
+        return 'url("' + u.slice(1, -1) + '")';
+      }
+      return v;
+    }
+    if (propName === 'font-family' && v.length >= 2) {
+      var q = v.charAt(0), qc = v.charAt(v.length - 1);
+      if (q === qc && (q === "'" || q === '"')) {
+        var fam = v.slice(1, -1);
+        if (!fam || /["'\\]/.test(fam)) return v;
+        if (!/^[a-zA-Z_\u0080-\uFFFF][a-zA-Z0-9_\-\u0080-\uFFFF]*( [a-zA-Z_\u0080-\uFFFF][a-zA-Z0-9_\-\u0080-\uFFFF]*)*$/.test(fam)) return v;
+        if (/^(inherit|initial|unset|revert|revert-layer|none|serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-serif|ui-sans-serif|ui-monospace|ui-rounded|math|fangsong)$/i.test(fam)) return v;
+        return fam;
+      }
+    }
+    if (v.length >= 2 && v.charAt(0) === "'" && v.charAt(v.length - 1) === "'") {
+      var s = v.slice(1, -1);
+      if (s.indexOf('"') === -1 && s.indexOf("'") === -1) {
+        return '"' + s + '"';
+      }
+    }
+    return v;
+  }
   // 声明值逐 token 归一（propName：_styleDeclName 归一后的属性名，定 <color> 上下文门）。
   // ① CSS-wide keyword：全属性 ASCII lowercase（上下文无关，t48 oracle a6-a9/x1）；
   // ② 其余归一（hex/命名/系统色/legacy 函数）仅 <color> 上下文（_zwIsColorContext）——
@@ -3684,7 +3735,10 @@
     // 值域 canonical 挂账 cssText fold 刀。driving: cssom serialize-values
     // 页 164F（background-position 组合矩阵 105F＋单属性长度/百分比 ~50F）。
     // https://drafts.csswg.org/cssom/#serializing-css-values
-    return _zwNumCanon(changed ? out.join(' ') : raw);
+    // 刀 STR-SER 通用臂尾段（_zwStrCanon 单源，函数头注释）——与 _zwNumCanon
+    // 同站串接（url/单串/counter-decimal/font-family 四形 canonical，双面幂
+    // 等）。cssText 写臂不经本函数（k371 挂账维持）。
+    return _zwStrCanon(propName, _zwNumCanon(changed ? out.join(' ') : raw));
   }
 
   // 规则/元素样式声明名归一（DF-5，R5114 返修）：`--` 前缀名 case-sensitive 保留原样；

@@ -35827,6 +35827,12 @@
         var _rpWant = _styleDeclName(name);
         if (!(_rpWant.charAt(0) === '-' && _rpWant.charAt(1) === '-')) {
           _rpV = _zwNumCanon(_rpV);
+          // 刀 STR-SER 读臂（cssom-1 §serializing CSS values）——url/单串/
+          // counter-decimal/font-family 串化 canonical（_zwStrCanon 单源与写
+          // 臂通用臂尾共用、双面幂等），driving: serialize-values 页 6 残 F
+          //（url 引号 ×3/counter decimal 省略/'string' 双引号/'Lucida Grande'
+          // unquote）。
+          _rpV = _zwStrCanon(_rpWant, _rpV);
         }
         return _rpV;
       }
@@ -46568,6 +46574,9 @@ return e;
       var _rlWant = _styleDeclName(name);
       if (!(_rlWant.charAt(0) === '-' && _rlWant.charAt(1) === '-')) {
         _rlV = _zwNumCanon(_rlV);
+        // 刀 STR-SER 读臂（cssom-1 §serializing CSS values）——同 readProp
+        // 站（_zwStrCanon 单源双面幂等，serialize-values 页 6 残 F driving）。
+        _rlV = _zwStrCanon(_rlWant, _rlV);
       }
       return _rlV;
     };
