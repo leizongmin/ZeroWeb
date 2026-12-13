@@ -1,0 +1,4 @@
+    Finished `release` profile [optimized] target(s) in 0.23s
+ZWRT-PAGE domparsing/stream-html-sanitizer-safe.html
+ZWRT-PAGE domparsing/stream-html-sanitizer.html
+make: *** [Makefile:1349: testharness-domparsing] Error 1
