@@ -13310,6 +13310,44 @@
     }
     return false;
   }
+  // 刀k367：subtree 祖先感知的 characterData oldValue 采集判定——精确 id 之外镜像
+  // _mo_notify 投递冒泡链（sel 走 __zw_parent 祖先链 / handle-only 走 _zwNodeParent
+  // 反链，与下方 delivery 同序同域）：任一将收到该记录的 observer（subtree +
+  // characterData + characterDataOldValue）命中即须捕获。旧精确 id 判定漏观测注册在
+  // 祖先（observe(container,{subtree,characterDataOldValue}) 下编辑子文本）的
+  // observer＝characterData 记录 oldValue 恒 null（spec：queueing 时按「将收到该
+  // 记录的 observer」options 决定 oldValue）。_mo_any_subtree 门＝无 subtree observer
+  // 页零额外成本（精确 id 判定已覆盖非 subtree 注册）。
+  // https://dom.spec.whatwg.org/#queue-a-mutation-record
+  function _mo_any_wants_char_old_deep(handle, sel) {
+    if (_mo_any_wants_char_old(_mo_id(handle, sel))) return true;
+    if (!_mo_any_subtree()) return false;
+    var observers = globalThis.__zw_mo_observers;
+    if (sel && typeof __zw_parent === 'function') {
+      try {
+        var chain = _ancestorChain(sel); // [self, parent, ..., root]
+        for (var k = 1; k < chain.length; k++) {
+          for (var i = 0; i < observers.length; i++) {
+            var opts = observers[i]._targets['s:' + chain[k]];
+            if (opts && opts.subtree && opts.characterData && _mo_obs_wants_char_old(opts)) return true;
+          }
+        }
+      } catch (_eMocdSel) {}
+    } else if (handle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+      var _mhCd = handle, _mhCdG = 0;
+      while (_mhCd != null && _mhCdG < 4096) {
+        var _mhCdL = _zwNodeParent[_mhCd];
+        if (!_mhCdL || !_mhCdL.parentHandle) break;
+        for (var i2 = 0; i2 < observers.length; i2++) {
+          var opts2 = observers[i2]._targets['h:' + _mhCdL.parentHandle];
+          if (opts2 && opts2.subtree && opts2.characterData && _mo_obs_wants_char_old(opts2)) return true;
+        }
+        _mhCd = _mhCdL.parentHandle;
+        _mhCdG++;
+      }
+    }
+    return false;
+  }
   // 读元素当前文本（mutate 前的 old value）。handle 走 mutation replay（query_text_from_mutations），
   // sel 走 latest-wins（__zw_get_text_lw，R3028 闭合 textContent= 后 stale 旧值）；回调缺失 → null（deliver 侧判）。
   function _mo_read_text(sel, handle) {
@@ -13394,6 +13432,13 @@
   // 本地视图）编辑时发 characterData record（_mo_id/_mo_notify 为本 IIFE 私有，跨 part 不可见）。
   globalThis.__zw_mo_notify_text = function (sel, targetNode, oldValue) {
     _mo_notify(sel, null, { type: 'characterData', oldValue: oldValue, target: targetNode });
+  };
+  // 刀k367：handle/sel 双键 characterData 投递口——part06 闭包外段（_zwRegisterTextEl
+  // 位于 :29803 `})();` 之后的全局域，_mo_notify 闭包私有不可直呼）的 sel-miss 回落臂
+  //：登记期 sel 空（detached 容器 innerHTML 文本）时按写时点父身份（handle 优先，镜像
+  // observe() 的 _mo_id 键序）投递；record.target = 文本节点自身（R49 同语义）。
+  globalThis.__zw_mo_notify_text_parent = function (sel, handle, targetNode, oldValue) {
+    _mo_notify(sel, handle, { type: 'characterData', oldValue: oldValue, target: targetNode });
   };
 
   // js-dom M4 R107：body/frameset 的 Window-forwarding event handler 名集（spec HTML

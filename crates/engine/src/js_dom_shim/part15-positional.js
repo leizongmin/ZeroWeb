@@ -1402,6 +1402,38 @@
       // refS/afterRefS 静态锚、prepend lastIns→ppFirstS 回落链）。返回真＝已入树。
       var placeNodeS = function (liveP, plcP) {
         try {
+          // 刀k367 A1：pending text 合并臂——spec flush pending text：插入位
+          // 紧前为 Text 时字符合并进该 Text（characterData replace data 语义，
+          // 零 childList 记录）。锚位解析镜像下方落位臂优先级（foster→parent
+          // →replaceWrap→refS→afterModeS→prepend〔不合并：插入点在首位，紧前
+          // 无邻〕→else append）。幸存节点经 st.mergedInto 交 caller 重挂
+          // liveMap（保跨 chunk ap op 寻址链）；孤儿新节点不入 st.inserted
+          //（abort/回滚面不触已合并内容）。mock Text 无 appendData＝守卫回落
+          // 原插入臂；appendData 抛＝mergedInto 置空回落，行为不劣于现状。
+          // https://html.spec.whatwg.org/multipage/parsing.html#flush-pending-text
+          if (liveP && liveP.nodeType === 3) {
+            var mgPrev = null;
+            if (plcP.foster) {
+              try { mgPrev = plcP.foster.previousSibling || null; } catch (_eMgF) { mgPrev = null; }
+            } else if (plcP.parent) {
+              try { mgPrev = plcP.parent.lastChild || null; } catch (_eMgP) { mgPrev = null; }
+            } else if (st.replaceWrap) {
+              try { mgPrev = st.container.lastChild || null; } catch (_eMgW) { mgPrev = null; }
+            } else if (refS) {
+              try { mgPrev = refS.previousSibling || null; } catch (_eMgR) { mgPrev = null; }
+            } else if (afterModeS) {
+              try { mgPrev = afterRefS.previousSibling || null; } catch (_eMgA) { mgPrev = null; }
+            } else if (pos !== 'prepend') {
+              try { mgPrev = st.container.lastChild || null; } catch (_eMgC) { mgPrev = null; }
+            }
+            if (mgPrev && mgPrev.nodeType === 3 && typeof mgPrev.appendData === 'function') {
+              var mgData = '';
+              try { mgData = String(liveP.data == null ? '' : liveP.data); } catch (_eMgD) { mgData = ''; }
+              st.mergedInto = mgPrev;
+              try { mgPrev.appendData(mgData); } catch (_eMgAd) { st.mergedInto = null; }
+              if (st.mergedInto) return true;
+            }
+          }
           if (plcP.foster) {
             // k358：foster 落位随 target 现位（target 自父前插——嵌套形 target
             // 父＝写体内层元素非容器，container.insertBefore 越层引用 refNode
@@ -1538,9 +1570,18 @@
         if (tagRun === 'SCRIPT') {
           try { liveRun.__zwFragNoExec = true; } catch (_eStRun) {}
         }
+        st.mergedInto = null;
         if (!placeNodeS(liveRun, recRun.plc)) return;
-        st.inserted.push(liveRun);
-        st.liveMap[fidRun] = liveRun;
+        if (st.mergedInto) {
+          // 刀k367 A1：stash 整装同形消费——liveMap[fid] 重挂幸存节点（跨
+          // chunk ap op 寻址保真）、孤儿新节点不入 st.inserted（与下方物化臂
+          // 消费块同口径）。
+          if (fidRun != null) st.liveMap[fidRun] = st.mergedInto;
+          st.mergedInto = null;
+        } else {
+          st.inserted.push(liveRun);
+          st.liveMap[fidRun] = liveRun;
+        }
         if (tagRun === 'SCRIPT') {
           // k358：close 残余整装 script 不执行（未闭 `<script` 滞留 buffer——
           // close feed 收尾才入 stash，无 pop 观测口；spec：未达 parser-inserted
@@ -1883,8 +1924,16 @@
           if (fidS != null) st.liveMap[fidS] = liveS;
           return true;
         }
+        st.mergedInto = null;
         if (!placeNodeS(liveS, { foster: fosterS, parent: parentS })) {
           if (fidS != null) dropFidsS[fidS] = true;
+          return true;
+        }
+        if (st.mergedInto) {
+          // 刀k367 A1：合并入前邻 Text——liveMap[fid] 重挂幸存节点（跨 chunk
+          // ap op 续写寻址）；孤儿新节点不入 st.inserted（零 childList 记录面）。
+          if (fidS != null) st.liveMap[fidS] = st.mergedInto;
+          st.mergedInto = null;
           return true;
         }
         st.inserted.push(liveS);
@@ -2197,7 +2246,13 @@
         } catch (_eCntC) {}
       },
       abort: function (reason) {
-        _p15AbortState(stateS);
+        // 刀k367 E：显式 abort＝已落位内容保留、仅弃 pending（spec abort 语义；
+        // 语料「Aborting」案判据 expected "flushed" + 零 childList 记录——保
+        // 内容＋跳过 removeChild 即双满足）。路由 k352 轻中止原语（session
+        // drop/pendStash/门旗/replaceWrap 摘除同死，无 inserted 回滚）。写拒绝
+        // 分流臂 _p15RejectAbort（k348 全回滚面）与 _p15AbortState 共享臂零触碰。
+        // https://html.spec.whatwg.org/#html-streaming-methods
+        _p15LightAbortState(stateS);
       },
     });
   };

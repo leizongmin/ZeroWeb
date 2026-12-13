@@ -4917,7 +4917,7 @@
               var cur = _pi ? String(_pi.data == null ? '' : _pi.data) : '';
               var nv = cur + String(s);
               try { globalThis.__zwAdjustRangesForData(_makeProxy(sel, handle), 0, cur.length, String(s).length); } catch (_eK349ap) {}
-              var _piOldA = _mo_any_wants_char_old(_mo_id(handle, sel)) ? cur : null;
+              var _piOldA = _mo_any_wants_char_old_deep(handle, sel) ? cur : null;
               if (_piHandles[handle]) _piHandles[handle].data = nv;
               _zwTextDataSet(handle, nv, function () { __zw_set_text_handle(handle, nv); });
               try { _mo_notify(sel, handle, { type: 'characterData', oldValue: _piOldA, target: _makeProxy(sel, handle) }); } catch (_eK349apm) {}
@@ -4939,7 +4939,7 @@
               if (c > cur.length - o) c = cur.length - o;
               var nv = cur.slice(0, o) + cur.slice(o + c);
               try { globalThis.__zwAdjustRangesForData(_makeProxy(sel, handle), o, c, 0); } catch (_eK349de) {}
-              var _piOldD4 = _mo_any_wants_char_old(_mo_id(handle, sel)) ? cur : null;
+              var _piOldD4 = _mo_any_wants_char_old_deep(handle, sel) ? cur : null;
               if (_piHandles[handle]) _piHandles[handle].data = nv;
               _zwTextDataSet(handle, nv, function () { __zw_set_text_handle(handle, nv); });
               try { _mo_notify(sel, handle, { type: 'characterData', oldValue: _piOldD4, target: _makeProxy(sel, handle) }); } catch (_eK349dem) {}
@@ -4959,7 +4959,7 @@
               }
               var nv = cur.slice(0, o) + String(s) + cur.slice(o);
               try { globalThis.__zwAdjustRangesForData(_makeProxy(sel, handle), o, 0, String(s).length); } catch (_eK349in) {}
-              var _piOldI = _mo_any_wants_char_old(_mo_id(handle, sel)) ? cur : null;
+              var _piOldI = _mo_any_wants_char_old_deep(handle, sel) ? cur : null;
               if (_piHandles[handle]) _piHandles[handle].data = nv;
               _zwTextDataSet(handle, nv, function () { __zw_set_text_handle(handle, nv); });
               try { _mo_notify(sel, handle, { type: 'characterData', oldValue: _piOldI, target: _makeProxy(sel, handle) }); } catch (_eK349inm) {}
@@ -4981,7 +4981,7 @@
               if (c > cur.length - o) c = cur.length - o;
               var nv = cur.slice(0, o) + String(s) + cur.slice(o + c);
               try { globalThis.__zwAdjustRangesForData(_makeProxy(sel, handle), o, c, String(s).length); } catch (_eK349rp) {}
-              var _piOldR = _mo_any_wants_char_old(_mo_id(handle, sel)) ? cur : null;
+              var _piOldR = _mo_any_wants_char_old_deep(handle, sel) ? cur : null;
               if (_piHandles[handle]) _piHandles[handle].data = nv;
               _zwTextDataSet(handle, nv, function () { __zw_set_text_handle(handle, nv); });
               try { _mo_notify(sel, handle, { type: 'characterData', oldValue: _piOldR, target: _makeProxy(sel, handle) }); } catch (_eK349rpm) {}
@@ -5036,7 +5036,7 @@
             if (!handle) return undefined;
             var _r336cdCurA = isPI ? String(_piHandles[handle].data)
               : _zwTextDataGet(handle, function () { return __zw_get_text_handle(handle); });
-            var _r336cdOldA = _mo_any_wants_char_old(_mo_id(handle, sel)) ? _r336cdCurA : null;
+            var _r336cdOldA = _mo_any_wants_char_old_deep(handle, sel) ? _r336cdCurA : null;
             var nv = _r336cdCurA + String(s);
             if (isPI) _piHandles[handle].data = nv;
             _zwTextDataSet(handle, nv, function () { __zw_set_text_handle(handle, nv); });
@@ -5068,7 +5068,7 @@
             try { globalThis.__zwAdjustRangesForData(_makeProxy(sel, handle), o, c, 0); } catch (_eR260d) {}
             // R336：characterData record（观察者可挂文本节点自身，_mo_id 按 handle 解析；
             // oldValue = 编辑前数据。WPT MutationObserver-characterData "(2)" 族）。
-            var _r336cdOld = _mo_any_wants_char_old(_mo_id(handle, sel)) ? cur : null;
+            var _r336cdOld = _mo_any_wants_char_old_deep(handle, sel) ? cur : null;
             if (isPI) _piHandles[handle].data = nv;
             _zwTextDataSet(handle, nv, function () { __zw_set_text_handle(handle, nv); });
             try { _mo_notify(sel, handle, { type: 'characterData', oldValue: _r336cdOld, target: _makeProxy(sel, handle) }); } catch (_e336cd) {}
@@ -5091,7 +5091,7 @@
             var nv = cur.slice(0, o) + String(s) + cur.slice(o);
             var ins260b = String(s).length;
             try { globalThis.__zwAdjustRangesForData(_makeProxy(sel, handle), o, 0, ins260b); } catch (_eR260i) {}
-            var _r336cdOldI = _mo_any_wants_char_old(_mo_id(handle, sel)) ? cur : null;
+            var _r336cdOldI = _mo_any_wants_char_old_deep(handle, sel) ? cur : null;
             if (isPI) _piHandles[handle].data = nv;
             _zwTextDataSet(handle, nv, function () { __zw_set_text_handle(handle, nv); });
             try { _mo_notify(sel, handle, { type: 'characterData', oldValue: _r336cdOldI, target: _makeProxy(sel, handle) }); } catch (_e336cdi) {}
@@ -5118,7 +5118,7 @@
             var nv = cur.slice(0, o) + String(s) + cur.slice(o + c);
             // R260：live-range 边界调整（同 delete/insert）。
             try { globalThis.__zwAdjustRangesForData(_makeProxy(sel, handle), o, c, String(s).length); } catch (_eR260rp) {}
-            var _r336cdOldR = _mo_any_wants_char_old(_mo_id(handle, sel)) ? cur : null;
+            var _r336cdOldR = _mo_any_wants_char_old_deep(handle, sel) ? cur : null;
             if (isPI) _piHandles[handle].data = nv;
             _zwTextDataSet(handle, nv, function () { __zw_set_text_handle(handle, nv); });
             try { _mo_notify(sel, handle, { type: 'characterData', oldValue: _r336cdOldR, target: _makeProxy(sel, handle) }); } catch (_e336cdr) {}

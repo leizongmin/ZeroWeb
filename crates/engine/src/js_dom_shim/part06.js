@@ -30044,6 +30044,19 @@ function _zwRegisterTextEl(el, handle, sel, text) {
       if (typeof globalThis.__zw_mo_notify_text === 'function') {
         globalThis.__zw_mo_notify_text(sel, node, node.__prevForMo != null ? node.__prevForMo : null);
       }
+    } else if (el && (el.__zwHandle != null || el.__zwSelector)
+      && typeof globalThis.__zw_mo_notify_text_parent === 'function') {
+      // 刀k367：登记期 sel 空（detached 容器 innerHTML 文本等）不灭记录面——写时点
+      // 动态解析父身份投 characterData record（旧臂此形零记录＝k367 pending-text 页
+      // 轴1a 根因）。本函数位于 part06 闭包外段（_mo_notify 不可直呼），经 globalThis
+      // 双键投递口（part01 暴露）。键序 handle→sel 与 observe() 注册 id 解析（_mo_id）
+      // 同序镜像；精确父 id 直达（无 subtree 要求，R48 parentSel 同口径），祖先
+      // subtree observer 经 _mo_notify 冒泡链。host SetChildText 同步仍按登记 sel 门
+      //（零 wire 变化）；oldValue 已由各写臂无条件预捕获（__prevForMo）。
+      // https://dom.spec.whatwg.org/#queue-a-mutation-record
+      globalThis.__zw_mo_notify_text_parent(
+        el.__zwHandle != null ? null : el.__zwSelector, el.__zwHandle,
+        node, node.__prevForMo != null ? node.__prevForMo : null);
     }
   };
   // R260 dataChange 簇（dom-expansion M2）：本域（textContent= 建的本地文本节点，

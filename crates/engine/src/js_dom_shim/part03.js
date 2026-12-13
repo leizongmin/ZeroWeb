@@ -38155,8 +38155,26 @@
     // 变量——此处换装后全部用户写（.data=/.nodeValue=/appendData/insertData/
     // deleteData/replaceData/splitText 半程）经 D1 写穿透。
     _write = function (nv) {
+      var _pre = _cur();
       _writeRaw(nv);
       _zwD1PersistData(n, nv);
+      // 刀k367：plain/M 家族面（无 __zwHandle/__zwSelector 印——detached 容器 innerHTML
+      // 混合标记文本子、_zwMText/_zwMComment 构造域）写时点动态解析父身份投
+      // characterData record，镜像 part05 sel 域 _write 的父身份投递形；无身份父
+      //（foreign doc mock 树）零投递零开销。构造期初始写走上方旧 _write 不入本臂
+      //（插入本身的记录由解析 childList 面承担，同 D1 构造期冗余入队注记）。
+      // oldValue 本臂预捕获——deliver 仅向 characterDataOldValue observer 填
+      //（_mo_deliverToId R3025/R3028）。
+      // https://dom.spec.whatwg.org/#queue-a-mutation-record
+      try {
+        var _pk367 = n.parentNode;
+        var _ps367 = _pk367 && _pk367.__zwSelector != null ? _pk367.__zwSelector : null;
+        var _ph367 = _pk367 && _pk367.__zwHandle != null ? _pk367.__zwHandle : null;
+        if (_ps367 != null || _ph367 != null) {
+          var _old367 = _mo_any_wants_char_old_deep(_ph367, _ps367) ? _pre : null;
+          _mo_notify(_ps367, _ph367, { type: 'characterData', oldValue: _old367, target: n });
+        }
+      } catch (_eK367pw) {}
     };
     // R353（WPT Range-mutations dataChange foreign/xml shim 腿 190F）：三个整值
     // setter（data/nodeValue/textContent）spec 语义统一为 replace(0, len, 新值)——

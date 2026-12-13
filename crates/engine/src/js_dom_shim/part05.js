@@ -19298,7 +19298,9 @@
       var _write = function (nv) {
         var _moTgt = _mo_id(null, parentSel);
         var _pre = _cur();
-        var _old = (_moTgt != null && _mo_any_wants_char_old(_moTgt)) ? _pre : null;
+        // 刀k367：subtree 祖先 observer（observe(祖先,{subtree,characterDataOldValue})）
+        // 也须捕获 oldValue——deep 判定镜像投递冒泡链（精确 parentSel id 已含在本判定）。
+        var _old = (_moTgt != null && _mo_any_wants_char_old_deep(null, parentSel)) ? _pre : null;
         // 嵌套簇 scene A 缺陷①（2026-11-12）：__zwChildIndex 是**构造时**索引戳——同
         // turn 结构插入（insertBefore/appendChild）使 childNodes 序漂移后按戳写即命中
         // 错节点（r7 探针 MUT SetChildText{#ce,2} 按陈旧戳打到漂移后位次实证）。写前按
