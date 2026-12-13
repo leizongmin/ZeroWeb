@@ -35800,7 +35800,22 @@
         return String(globalThis.__zw_style_shorthand_reconstruct(readRaw(), 'font'));
       }
       var v = readDeclValue(name);
-      if (v != null) return _styleValueAndPriority(v).value;
+      if (v != null) {
+        var _rpV = _styleValueAndPriority(v).value;
+        // 刀 NUM-SER 读臂（cssom-1 §serializing CSS values）——IDL getter/
+        // getPropertyValue 是声明值串化点：setAttribute/parse 落库原文经读面
+        // 数字词元 canonical（前导零补齐/负零折叠，_zwNumCanon 单源与写臂
+        // _zwNormalizeDeclValue 通用臂尾共用、双面幂等）。custom `--` 值字面
+        // token 流保形（DF-5）；font 简写/gap-rule 重组臂已先行 return 不经
+        // 本臂；cssText 读面（_k198PlainCssText）值域 canonical 挂账 cssText
+        // fold 刀。非数字词元形快路径零漂移（R3213 原文回显口径在非数字域不变）。
+        // https://drafts.csswg.org/cssom/#serializing-css-values
+        var _rpWant = _styleDeclName(name);
+        if (!(_rpWant.charAt(0) === '-' && _rpWant.charAt(1) === '-')) {
+          _rpV = _zwNumCanon(_rpV);
+        }
+        return _rpV;
+      }
       // wptfyi-css css-gaps 刀 D inline 站：gap-rule/inset 简写读重组（T50 面同
       // 回调同语义——直接声明 miss 时从名单 longhand 重组 specified 串；非家族名
       // / 缺任一 longhand / 不可重组空串回落，回调未注册零漂移）。
@@ -46526,7 +46541,21 @@ return e;
     };
     var readLonghand = function(name) {
       var v = readDeclValue(name);
-      return v == null ? '' : _styleValueAndPriority(v).value;
+      if (v == null) return '';
+      var _rlV = _styleValueAndPriority(v).value;
+      // 刀 NUM-SER 读臂（cssom-1 §serializing CSS values）——IDL getter/
+      // getPropertyValue 是声明值串化点：setAttribute/parse 落库原文经读面
+      // 数字词元 canonical（前导零补齐/负零折叠，_zwNumCanon 单源与写臂
+      // _zwNormalizeDeclValue 通用臂尾共用、双面幂等）。custom `--` 值字面
+      // token 流保形（DF-5）；font 简写/position-try 合成/gap-rule 重组臂在
+      // readProp 层先行分流；cssText 读面值域 canonical 挂账 cssText fold 刀。
+      // 非数字词元形快路径零漂移（R3213 原文回显口径在非数字域不变）。
+      // https://drafts.csswg.org/cssom/#serializing-css-values
+      var _rlWant = _styleDeclName(name);
+      if (!(_rlWant.charAt(0) === '-' && _rlWant.charAt(1) === '-')) {
+        _rlV = _zwNumCanon(_rlV);
+      }
+      return _rlV;
     };
     var readProp = function(name) {
       // 刀 N 三期：font 简写读旁路（css-fonts-4 §font-prop serialization）——

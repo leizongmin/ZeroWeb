@@ -3299,6 +3299,26 @@
     if (body === '0') return '0' + m[4];
     return (m[1] === '-' ? '-' : '') + body + m[4];
   }
+  // 刀 NUM-SER：数字词元 canonical 单源（cssom-1 §serializing CSS values——
+  // <number> 串化前导零补齐 `.5`→`0.5`、`-.5%`→`-0.5%`；负零折叠 `-0px`→`0px`、
+  // `-00px`→`0px`）。写臂（_zwNormalizeDeclValue 通用臂尾）与读臂（part03
+  // readProp IDL getter 串化点）共用本函数，双面幂等（canonical 输入零漂移）。
+  // 引号段与 url() 参数值整值跳过（字符串/URI 内容非数字词元域——保守保形，
+  // url 引号补齐 / '…'→"…" 串化挂账另刀）。快路径：值无 '.' 且无 '-0' 词元
+  // 原文零开销返回。词元起点 `(^|[^\w.])` 含行首/空白/逗号/括号/斜杠/加减号，
+  // `1.5e2`/`e-.5` 科学计数字形由 \w 前界保护不误补；`$10.` 替换回拼字面 '.'
+  //（模式侧 `\.(?=\d)` 消费点号、`\d` 仅 lookahead 不消费——组 1 后补 '0.'）。
+  // https://drafts.csswg.org/cssom/#serializing-css-values
+  function _zwNumCanon(value) {
+    var v = String(value == null ? '' : value);
+    if (/['"]|url\(/i.test(v)) return v;
+    if (!/[.]/.test(v) && !/(^|[^\w.])-0+(?![.\d])/.test(v)) return v;
+    var out = v
+      .replace(/(^|[^\w.])-0+(?![.\d])/g, '$10')
+      .replace(/(^|[^\w.])-\.(\d)/g, '$1-0.$2')
+      .replace(/(^|[^\w.])\.(?=\d)/g, '$10.');
+    return out !== v ? out : v;
+  }
   // 声明值逐 token 归一（propName：_styleDeclName 归一后的属性名，定 <color> 上下文门）。
   // ① CSS-wide keyword：全属性 ASCII lowercase（上下文无关，t48 oracle a6-a9/x1）；
   // ② 其余归一（hex/命名/系统色/legacy 函数）仅 <color> 上下文（_zwIsColorContext）——
@@ -3655,7 +3675,14 @@
       if (norm !== tok) changed = true;
       out.push(norm);
     }
-    return changed ? out.join(' ') : raw;
+    // 刀 NUM-SER 通用臂尾段（_zwNumCanon 单源，函数头注释）——grid/display/
+    // color 等专项臂先于本臂 return 各自产出 canonical（双 canonical 幂等零
+    // 重叠），通用臂只覆盖无专项臂属性（background-position/长度/百分比/
+    // line-height 类）。cssText 写臂（_zwCssTextParseExpand）不经本函数——
+    // 值域 canonical 挂账 cssText fold 刀。driving: cssom serialize-values
+    // 页 164F（background-position 组合矩阵 105F＋单属性长度/百分比 ~50F）。
+    // https://drafts.csswg.org/cssom/#serializing-css-values
+    return _zwNumCanon(changed ? out.join(' ') : raw);
   }
 
   // 规则/元素样式声明名归一（DF-5，R5114 返修）：`--` 前缀名 case-sensitive 保留原样；
