@@ -526,7 +526,16 @@ pub fn canvas_context_op(reg: &mut CanvasRegistry, handle: &str, op: &str, args:
             let src = arg(0);
             match zero_render_foundation::image_cache::decode_data_uri(src) {
                 Ok(img) => encode_image_wire(&img.pixels, img.width, img.height),
-                Err(_) => "0:0;".into(),
+                // 刀k368：解码失败不再冒充合法零尺寸 wire——旧 Err 臂返 "0:0;"，与
+                // R56h 合法零尺寸解码（SVG width=0 → Ok(img 0×0)）同形，shim 侧
+                // img 装载链无法区分「零尺寸合法 → loaded」与「真解码失败 →
+                // broken」，404 HTML 体等非图响应被误 settle 为 loaded 并派 load
+                //（stream-sanitizer-img-ctor 3F 根因）。改返失败标记，part05
+                // createImageBitmap blob 分支拦截后按 InvalidStateError reject 并携
+                // _zwDecodeFail 判别位（HTML #updating-the-image-data：响应非可
+                // 解码图像 → broken + error 事件；合法零尺寸语义走 Ok 臂不变）。
+                //   https://html.spec.whatwg.org/multipage/images.html#updating-the-image-data
+                Err(_) => "!zwdecfail".into(),
             }
         }
         "setFillStyle" => {

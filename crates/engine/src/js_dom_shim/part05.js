@@ -17000,9 +17000,24 @@
           || (typeof src.width === 'number' && typeof src.close === 'function')
         ));
         var wire = _zwImageBitmapSourceToWire(src);
+        // 刀k368：宿主解码失败标记拦截（js_dom_bridge/canvas.rs decodeImageBitmap
+        // Err 臂改返 "!zwdecfail"——旧返 "0:0;" 与 R56h 合法零尺寸（SVG width=0）
+        // 同形，img 装载链把 404 HTML 体等非图响应误 settle 为 loaded 并派 load）。
+        // 标记与 wire-null（空体/非图源）两路都 reject 携 _zwDecodeFail 判别位的
+        // InvalidStateError（spec：source data not valid → InvalidStateError），
+        // part03 img 装载链据此区分「合法零尺寸 → loaded」与「真解码失败 →
+        // broken + error 事件」。
+        //   https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#createimagebitmap
+        if (typeof wire === 'string' && wire.indexOf('!zwdecfail') === 0) {
+          var _bmFailEx5276 = _zwDomException('createImageBitmap: source 解码失败', 'InvalidStateError');
+          _bmFailEx5276._zwDecodeFail = true;
+          return Promise.reject(_bmFailEx5276);
+        }
         if (wire === null) {
           if (isBitmapSrcKind) {
-            return Promise.reject(_zwDomException('createImageBitmap: source 解码失败', 'InvalidStateError'));
+            var _bmNullEx5276 = _zwDomException('createImageBitmap: source 解码失败', 'InvalidStateError');
+            _bmNullEx5276._zwDecodeFail = true;
+            return Promise.reject(_bmNullEx5276);
           }
           return Promise.reject(new TypeError('createImageBitmap: 不支持的 source 或解码失败'));
         }

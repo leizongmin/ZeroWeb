@@ -5750,7 +5750,13 @@
                 // 0，drawImage no-op——2d.drawImage.zerosource.image 期望 onload 且
                 // 不绘制）；真解码失败（broken）→ error 事件。
                 if (_imEpochStale()) { _imInflightEnd(); return; }
-                if (e && e.name === 'InvalidStateError') {
+                // 刀k368：_zwDecodeFail 判别位收窄——part05 createImageBitmap 对
+                // 真解码失败（宿主 "!zwdecfail" 标记/空体/非图源）reject 的
+                // InvalidStateError 携该位；不带位才走 R56h 合法零尺寸（SVG
+                // width=0）loaded 语义，带位走 _imFail（broken + error 事件——
+                // 本臂注释既有意图，此前机制无法区分两种 InvalidStateError，
+                // 404 HTML 体被误 loaded 并派 load）。
+                if (e && e.name === 'InvalidStateError' && !e._zwDecodeFail) {
                   if (!_resourceStates[_imKey]) {
                     _resourceStates[_imKey] = { url: _imSrc, outcome: 'loaded', width: 0, height: 0, error: null, density: _imDensity };
                     _zwImgDispatch('load');

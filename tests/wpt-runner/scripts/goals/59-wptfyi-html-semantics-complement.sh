@@ -99,6 +99,21 @@ fetch_raw "common/top-layer.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 fetch_raw "close-watcher/resources/helpers.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 fetch_raw "fonts/ahem.css" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 fetch_raw "images/blue.png" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+# 批十九（2026-12-14）：the-img-element 页引用的 /images/ 资产补齐（k368b 勘形
+# 发现——假 load 缺陷曾把缺资产伪装成 loaded，修复后 404 面显形为整页挂/Fail，
+# 按引用页实测补拉；asset 清单＝grep /images/ 对 embedded-content 子树逐文件核对）。
+# green-100x50.png：natural-size-orientation/current-pixel-density 等 naturalWidth
+# 断言页；rrgg-256x256.png：historical-progress-event onload 等待页；broken.png：
+# 上游即 38B 非图文本（error 语义夹具）——environment-changes/iframed.sub 页；
+# movie_300_frame_0.png：the-video-element video_initially_paused-ref 页；
+# threecolors.png：usemap-casing 双页＋the-area-element area-download-click 页。
+# /images/not-found 上游不存在（404 即夹具语义，update-the-image-data lazy 面
+# error 测试按引用时 404 判定），不拉。
+fetch_raw "images/green-100x50.png" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+fetch_raw "images/rrgg-256x256.png" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+fetch_raw "images/broken.png" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+fetch_raw "images/movie_300_frame_0.png" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+fetch_raw "images/threecolors.png" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 fetch_raw "media/movie_5.mp4" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 fetch_raw "media/sound_5.mp3" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 
