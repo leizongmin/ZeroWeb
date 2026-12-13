@@ -83,8 +83,9 @@ setAttribute 单 op 投 4 条 characterData record。
 
 根因＝该臂对 PI（nodeType 7）无让位门：PI 属性写的记录面归 PI 伪属性层
 （part04 PI setAttribute 显式 `_mo_notify` 等），`_write` 臂的父身份动态投递对
-PI 数据重写属重复发射。修复（刀k367.2，刀体 `ab2a6d3dc`）＝臂内
-`n.nodeType === 7` 早退让位，Text/Comment 增益面不入此分支零扰。
+PI 数据重写属重复发射。修复（刀k367.2，刀体 `07cd86d74`＝rebase 前
+`ab2a6d3dc` 同字节）＝臂内 `n.nodeType === 7` 早退让位，Text/Comment 增益面
+不入此分支零扰。
 
 fix-verify 三绿（02:39–02:42，固定树）：探针 records=1；PI 判据行 Pass（页余
 1F＝BASE 已有 `Valid pseudo-attribute "a=\">\""` 在案旧红）；`FILTER=stream-` 七页
