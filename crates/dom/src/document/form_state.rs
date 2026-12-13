@@ -228,7 +228,7 @@ impl Document {
         }
         match tag {
             "input" => {
-                crate::query::input_placeholder_applies(&crate::query::normalized_input_state(
+                crate::query::input_placeholder_applies(crate::query::normalized_input_state(
                     self.get_attribute(node, "type").as_deref(),
                 )) && self.get_attribute(node, "value").is_none_or(|v| v.is_empty())
             }

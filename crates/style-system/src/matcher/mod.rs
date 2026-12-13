@@ -830,11 +830,6 @@ fn is_enabled(doc: &Document, element: NodeId) -> bool {
     }
 }
 
-/// 可设 `required` 的元素（HTML spec `:required`/`:optional` 仅限可约束表单控件）。
-fn is_requireable_tag(tag: &str) -> bool {
-    matches!(tag, "input" | "select" | "textarea")
-}
-
 /// input `type` 状态归一 + required 适用集（HTML §4.10.5.2.2 applies to 表）——
 /// dom query.rs 同名助手同源镜像（style-system 与 dom crate 无依赖边，按既有
 /// 表单 helper 双份惯例各持一份；未知状态 invalid value default → text）。

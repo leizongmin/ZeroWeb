@@ -1362,11 +1362,6 @@ fn is_checked(elem: &ElementData) -> bool {
     }
 }
 
-/// 可设 `required` 的元素（HTML spec `:required`/`:optional` 仅限可约束表单控件）。
-fn is_requireable_tag(tag: &str) -> bool {
-    matches!(tag, "input" | "select" | "textarea")
-}
-
 /// input `type` 内容属性归一（HTML §4.10.5.4 type 状态映射表）：小写化后命中已知
 /// 状态名原样返回；未知/缺失按 invalid value default 落 `text` 状态
 ///（JS shim `_zwNormalizeInputType` 同源，Rust 侧静态权威一致）。
