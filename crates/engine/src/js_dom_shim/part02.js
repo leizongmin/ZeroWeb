@@ -7286,7 +7286,7 @@
     get: function () { return this._content || null; },
     configurable: true,
   });
-  globalThis._zwXmlParseDoc = function (src) {
+  globalThis._zwXmlParseDoc = function (src, includePi) {
     src = String(src == null ? '' : src);
     var n = src.length;
     var doc = new _zwXmlNode(9, '#document');
@@ -7337,6 +7337,25 @@
       }
       if (c1 === '?') { // xml 声明 / PI
         var pe = src.indexOf('?>', lt);
+        // k304（wptfyi-html）：PI 建节点臂（includePi 门——仅 k363 seed 臂开启；XHR
+        // responseXML/domxpath 既有消费面零扰动，兄弟流域不扩）。XML PI 是逻辑节点
+        //（spec XML 1.0 §2.6）——serializing-html-fragments processing-instructions
+        // 「PI adopted from XML document」documentElement.firstChild 断言整链依赖：
+        // k363 seed 臂预置 tokenizer 树后 HTML 惰性重建不再兜底，漏建 PI 即
+        // appendChild(undefined) TypeError P2F。`<?xml …?>` 声明不是 PI 不入树
+        //（spec XML 1.0 §2.8）；`xml-stylesheet` 等真实 PI 照建。nodeType 7 face 同
+        // text 臂（nodeValue 建后置；data＝target 后首个空白分隔符之后的原文）。
+        // https://dom.spec.whatwg.org/#api-processing-instruction
+        if (includePi && pe > lt) {
+          var _k304body = src.slice(lt + 2, pe);
+          var _k304m = /^([^\s]*)\s?/.exec(_k304body);
+          var _k304target = _k304m ? _k304m[1] : '';
+          if (_k304target !== 'xml') {
+            var _k304pi = new _zwXmlNode(7, _k304target);
+            _k304pi.nodeValue = _k304body.slice(_k304m ? _k304m[0].length : 0);
+            insertTarget().appendChild(_k304pi);
+          }
+        }
         i = pe < 0 ? n : pe + 2;
         continue;
       }

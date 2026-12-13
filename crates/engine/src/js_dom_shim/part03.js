@@ -14355,6 +14355,16 @@
     _zwK285DefRO(_k285up, 'error');
     _zwK285DefSetConstraints(_k285up);
     _zwK285DefLegacy(_k285up);
+    // 刀k304（wptfyi-html）：onstream 事件处理器 IDL 成员面——R107 同制（HTMLBody/
+    // FrameSet on* 原型数据属性 null 仅枚举/in 面；get/set trap 既有 on* 通用机制
+    // 先行，派发 roundtrip zz-probe-k285/zz-k304-idl 双探针实证已在）。缺此名时
+    // `"onstream" in element` false（onstream-attribute 钉面第一断言）。
+    // https://github.com/WICG/PEPC#usermedia-element
+    if (!Object.prototype.hasOwnProperty.call(_k285up, 'onstream')) {
+      Object.defineProperty(_k285up, 'onstream', {
+        value: null, writable: true, enumerable: true, configurable: true,
+      });
+    }
   }
   if (globalThis.HTMLUserMediaElement
       && typeof globalThis.HTMLUserMediaElement.isTypeSupported !== 'function') {
@@ -21744,7 +21754,19 @@
     if (xn.nodeType === 8) {
       return _zwMComment(xn.nodeValue != null ? xn.nodeValue : '', parent);
     }
-    if (xn.nodeType !== 1) return null; // PI/doctype——documentElement 子域不出现
+    if (xn.nodeType === 7) {
+      // k304（wptfyi-html）：PI 转换臂——旧 `nodeType!==1 return null` 假设
+      // documentElement 子域无 PI，`<root><?target data?></root>` 的 firstChild
+      // 断言链实证反例（serializing-html-fragments processing-instructions
+      // 「PI adopted from XML document」P2F）。经 R123 `_zwMPiFromBogus` 建 PI 视
+      // 图节点（bogus data 回环 `?t d?` 无损——与 HTML innerHTML 派生 PI 同工厂同
+      // face，序列化/属性视图/ownerDocument 口径一致）。
+      // https://dom.spec.whatwg.org/#api-processing-instruction
+      var _k304t = String(xn.nodeName == null ? '' : xn.nodeName);
+      var _k304d = xn.nodeValue == null ? '' : String(xn.nodeValue);
+      return _zwMPiFromBogus('?' + _k304t + (_k304d ? ' ' + _k304d : '') + '?', parent);
+    }
+    if (xn.nodeType !== 1) return null; // doctype——documentElement 子域不出现
     var at = xn._attrs || {};
     var snap = { tag: String(xn.localName || ''), ns: xn.namespaceURI,
       attrs: at, preserveCase: true };
@@ -21766,7 +21788,10 @@
     try {
       if (parseEl == null || typeof _zwXmlParseDoc !== 'function'
           || typeof _zwMEl !== 'function') return;
-      var xd = _zwXmlParseDoc(src);
+      // k304（wptfyi-html）：includePi=true——seed 树带 PI（tokenizer `<?` 臂；
+      // documentElement 子域 PI 经 `_zwK363XmlToMEl` nodeType 7 臂转 PI 视图节点，
+      // serializing-html-fragments processing-instructions firstChild 断言链依赖）。
+      var xd = _zwXmlParseDoc(src, true);
       var xe = xd && xd.documentElement;
       if (xe == null) return;
       var root = _zwK363XmlToMEl(xe, null);

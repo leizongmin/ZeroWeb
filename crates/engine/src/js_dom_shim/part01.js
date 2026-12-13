@@ -21125,6 +21125,28 @@
           if (_k211BgVal) return _k211BgVal;
         }
       }
+      // 刀k304（wptfyi-html）：PEPC 锁定样式窄臂（仅 geolocation/install/usermedia
+      // 三元素名，其余元素/属性保持原链零扰动）。锁定值投影走 part19 域
+      // __zwPepcLocked（bounded-css/bounded-sizes/negative-offset/invalid-css 四族
+      // 断言面）；raw 读经回调落 host 通道（miss '' 不锁），静态强制值（box-shadow
+      // none 族）零 raw 读取。display 不在锁定表——display-values validation 生命周期
+      // 面挂账不受扰。
+      // https://github.com/WICG/PEPC/blob/main/explainer.md#locking-the-pepc-style
+      if (elt && !isBackdropPseudo && !pseudoElt
+          && typeof globalThis.__zwPepcLocked === 'function') {
+        try {
+          var _k304v = globalThis.__zwPepcLocked(elt, prop, function (p) {
+            if (sel && typeof __zw_get_computed_style === 'function') {
+              try { return String(__zw_get_computed_style(sel, p) || ''); } catch (_eK304gc) { return ''; }
+            }
+            if (hdl && typeof __zw_get_computed_style_by_handle === 'function') {
+              try { return String(__zw_get_computed_style_by_handle(hdl, p) || ''); } catch (_eK304gh) { return ''; }
+            }
+            return '';
+          });
+          if (_k304v !== null && _k304v !== undefined) return _k304v;
+        } catch (_eK304ls) {}
+      }
       // 刀168（wptfyi-html）：非 showing popover 的 UA display:none 探针（见
       // _zwPvHiddenByState 注——UA 规则不在级联，探针读形按 showing 态补真值）。
       // showing 态零增量（helper 早退）；body/根 mock 等无身份读形早退恒 false。

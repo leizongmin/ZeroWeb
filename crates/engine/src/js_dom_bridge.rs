@@ -8076,6 +8076,13 @@ pub fn generate_js_dom_shim() -> &'static str {
         // ——三种探测全挂实证），勿改回 world 门。配件：part05 EventSource
         // [[Call]] 守卫（k123 TrackEvent 同款）。
         s.push_str(include_str!("js_dom_shim/part18-exclude-idl.js"));
+        // part19（2026-12-13 wptfyi-html 刀k304）：PEPC（Permission Element，WICG
+        // permission element 提案）锁定样式窄臂——`geolocation`/`install`/`usermedia`
+        // 三元素名的 getComputedStyle 锁定值投影＋innerText/outerText 空读（part01
+        // query 窄臂与 part04 trap 域经 globalThis 契约消费）。链尾 IIFE 形制
+        //（part12-18 同制——外层 shim IIFE 锁顶层函数，链尾件只走 globalThis）。
+        // spec：https://github.com/WICG/PEPC/blob/main/explainer.md#locking-the-pepc-style
+        s.push_str(include_str!("js_dom_shim/part19-pepc.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

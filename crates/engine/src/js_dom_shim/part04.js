@@ -2275,6 +2275,19 @@
           if (handle && _piHandles[handle] && prop === 'textContent') {
             return _piHandles[handle].data;
           }
+          // 刀k304（wptfyi-html）：PEPC 元素 innerText/outerText 臂——PEPC（permission
+          // element 三元素名）本体渲染为部件但其子内容不渲染（explainer locking 域；
+          // no-children-rendered 三页钉面：innerText '' 与 textContent/innerHTML 保留
+          // 分立）。textContent 不在臂内（保留语义）。tag 串门（trap 闭包无 elt，
+          // _zwTagFast 产大写 tag）。
+          // https://github.com/WICG/PEPC/blob/main/explainer.md#locking-the-pepc-style
+          if ((prop === 'innerText' || prop === 'outerText')
+              && typeof globalThis.__zwPepcTagIs === 'function') {
+            var _k304tag = _zwTagFast(sel, handle);
+            if (_k304tag && globalThis.__zwPepcTagIs(_k304tag)) {
+              return '';
+            }
+          }
           // `innerText`（R3260）≈ textContent 近似——real innerText 是 layout/CSS-aware（排除 hidden 元素、
           // `<br>`/block →换行、white-space 处理）；headless 无 layout 透出到 JS，best-effort 返 textContent。
           // 高频读元素渲染文本（`el.innerText` 此前返 undefined）；setter 同 textContent（替换全部子为文本节点）。
