@@ -11290,6 +11290,37 @@ pub(crate) fn wpt_pipe_status(query: &str) -> Option<u16> {
         .find_map(|command| command.strip_prefix("status(")?.strip_suffix(')')?.parse::<u16>().ok())
 }
 
+/// 上游 wptserve pipes.py `trickle(delay, chunk_size)`（wpt pin 31597693）的
+/// 静态臂时序面转写：`?pipe=trickle(d0.3)` 令响应投递延迟 0.3s。本 runner 的
+/// fetch bridge 全量投递（无分块流式响应通道），故以 hold-then-send 等价
+/// 实现——script fetch 在延迟窗内保持 pending（解析器 blocked 语义不变），
+/// body 延迟后整体到达，即满足 domparsing stream-html 外链族
+/// `slow.sub.js?pipe=trickle(d0.1–0.5)` 的「write 后未装载 / close 后装载」
+/// 窗口断言；分块逐字节投递非必需（FIXME: chunk_size 分块语义待流式响应
+/// 通道）。实参形 `d0.3` / `d=0.3` / 裸 `0.3` 均接受（实参按 `,` 切分，先例
+/// ＝wpt_pipe_split_args）；多 token（`|` 连接）与多实参取最大延迟。上限
+/// 5s 护栏：语料最大 d0.5，防病态 query 吃满 guard 墙钟（本地 runner 非信
+/// 任面输入仅此一道，非安全边界）。
+pub(crate) fn wpt_pipe_trickle_delay(query: &str) -> std::time::Duration {
+    let Some(pipe) = wpt_query_value(query, "pipe") else {
+        return std::time::Duration::ZERO;
+    };
+    pipe.split('|')
+        .filter_map(|command| {
+            let args = command.strip_prefix("trickle(")?.strip_suffix(')')?;
+            args.split(',')
+                .filter_map(|arg| {
+                    let num = arg.trim().strip_prefix('d').unwrap_or(arg.trim());
+                    let num = num.trim_start_matches('=');
+                    num.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0)
+                })
+                .max_by(|a, b| a.partial_cmp(b).expect("finitude filtered above"))
+        })
+        .max_by(|a, b| a.partial_cmp(b).expect("finitude filtered above"))
+        .map(|secs| std::time::Duration::from_secs_f64(secs.min(5.0)))
+        .unwrap_or(std::time::Duration::ZERO)
+}
+
 pub(crate) fn wpt_static_resource_headers(path: &str) -> Vec<(String, String)> {
     // WAB2-M2-s2（web-api-batch2 goal，2026-09-23）：补图片/数据类静态资源 MIME——
     // clipboard-apis write-blobs 族经 `fetch('resources/greenbox.png')` → blob.type 断言

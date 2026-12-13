@@ -20,8 +20,8 @@ pub(crate) use crate::testharness::{
     apply_harness_completion_patch, apply_wpt_substitutions_for_page, es_status_reconnect_response,
     inline_local_scripts, serve_interactions_stylesheet, sniff_document_encoding, wpt_add_fetch_metadata,
     wpt_apply_get_query_substitutions, wpt_cache_py_fixture, wpt_load_error_events_response, wpt_pipe_headers,
-    wpt_pipe_status, wpt_query_value, wpt_query_value_bytes, wpt_sidecar_headers, wpt_static_resource_headers,
-    wpt_status_text, wpt_url_path,
+    wpt_pipe_status, wpt_pipe_trickle_delay, wpt_query_value, wpt_query_value_bytes, wpt_sidecar_headers,
+    wpt_static_resource_headers, wpt_status_text, wpt_url_path,
 };
 // 47 号 http-cache goal M3：fetch/http-cache 端点族 stash 类型回供构建点
 //（testharness.rs PyEndpointCtx 构建处显式注记用）。
@@ -1358,6 +1358,18 @@ pub(crate) fn dispatch(
             } else {
                 (bytes.clone(), String::from_utf8_lossy(&bytes).into_owned())
             };
+            // 刀k370（wptfyi-dom，2026-12-14）：静态臂通用 `?pipe=trickle(dN)`
+            // 支持（hold-then-send，语义见 wpt_pipe_trickle_delay 文档）——
+            // domparsing stream-html 外链族 slow.sub.js?pipe=trickle(d0.1–0.5)
+            // 窗口断言的共同前置；此前仅 xhr/fetch/xmldecl 三条专用 trickle.py
+            // 路由有延迟语义，静态臂 pipe= 只认 header(...)/status(...)
+            //（site.rs:496 在册 trickle pipe 不可复现）。延迟作用于本请求响应
+            // 投递，handler 与页面泵解耦（k369 kick 链 trace 实证），页面计时
+            // 器在窗内正常推进。
+            let trickle_delay = wpt_pipe_trickle_delay(query);
+            if !trickle_delay.is_zero() {
+                std::thread::sleep(trickle_delay);
+            }
             wpt_nul_header_gate(zero_engine::fetch_bridge::FetchResponse {
                 status,
                 status_text: wpt_status_text(status).to_string(),

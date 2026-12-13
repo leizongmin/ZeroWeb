@@ -148,3 +148,33 @@ slow.sub.js 族「write 后未装载/close 后装载」窗口断言；分块逐�
   resolve）——sink close 早退路径。
 - part15-positional.js 2552 行超 2000 行限（HEAD 已 2267，既有超限；本刀
   +285）——按职责拆分另立任务。
+
+## 刀k370（2026-12-14）：trickle pipe 支持——static 臂通用 `?pipe=trickle(dN)`
+
+机制：runner fetch bridge 全量投递（无流式分块通道），以 hold-then-send
+等价上游 pipes.py `trickle(delay, chunk_size)`（wpt pin 31597693）——
+script fetch 在延迟窗内保持 pending（解析器 blocked 语义不变），body 延迟
+后整体到达，满足「write 后未装载 / close 后装载」窗口断言。实参
+`d0.3`/`d=0.3`/裸数均接受，多 token/多实参取最大延迟，5s 上限护栏。
+落点：testharness.rs `wpt_pipe_trickle_delay`（wpt_pipe_status 邻位）＋
+mod.rs 静态臂 `wpt_nul_header_gate` 前按延迟 sleep；site.rs:496「trickle
+pipe 不可复现」在册撤销。
+
+判读（NEW bin k370 对 bat369 dp log 逐字对账，/tmp/k370-*）：
+
+- pending-text solo 26P/0F rc=0——k369 收口面零漂移。
+- dp 全腿电池 3213P/241F/4T vs 3214P/242F/4T：**P2F=0、页级 T 集恒等**；
+  唯一漂移＝blocking-script 两子测转挂起（结果行 27→25）：
+  ①「Removing iframe while stream is blocked on external script does not
+  crash or execute scripts」（基线 Pass＝trickle 坍缩下脚本瞬时装载、
+  「blocked on external script」前提空洞化下的空洞过）；
+  ②「streamHTMLUnsafe: close() waits for a pending parser-blocking script
+  and remaining input」（基线 F）。
+  真时序窗还原后两者 promise 永不 settle＝**blocked-stream 的 close/abort
+  settle 语义未实现**，与挂账 close-waits 族（write-after-closed reject
+  挂起）同根，B 层共同根新落点：blocked-stream close/abort settle。
+- 其余 10 个 trickle 面（reentrancy/defer-async/tt 外链族）逐字零漂移。
+
+计分口径：−1P/−1F、T 恒等（净近零）；实质收益＝窗断言面从「时序坍缩假
+信号」转「真实挂起」，B 层语义修复的前提就位。证据
+k370-verify/{bat370-dp-full,bs,pt-solo}.log.gz。
