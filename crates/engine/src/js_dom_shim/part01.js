@@ -9338,26 +9338,29 @@
   // 刀corb-img（wptfyi-network DC-2）：跨源 no-cors img 响应 CORB nosniff 门判据
   //（img 车道专用——调用点 settleFetch 以 _zwImgChannel 快照入门，wire 级响应头
   // 完整可达；暴露响应经 cors 过滤剥非 safelisted 头，img 元素臂读不到 XCO）。
-  // mimesniff html/json/xml MIME type 集阻止臂：nosniff 在场且跨源时，CT
-  // essence ∈ 集（text/html、text/json、application/json、text/xml、
-  // application/xml、application/xhtml+xml、+json/+xml 后缀；essence 经
-  // parse-a-MIME-type 小写归一——大小写/参数变体同拦）→ blocked。放行面＝
-  // 空/非 sensical CT（extract failure）、image/*（image/svg+xml 先于 +xml
-  // 后缀豁免）、text/css、JavaScript MIME types、application/dash+xml
-  //（media 格式豁免——corb/img-mime-types-coverage passes 注释「video
-  // format」）。同源不拦（nosniff/image.html 同源 text/html 臂期望放行——
-  // 语料「CORB ignores same-origin requests」注记；跨源判据 = 响应 URL
-  // origin ≠ 文档 origin，_zwCorpBlocked 同形 host 比对）。ORB 窄放行面
-  //（text/css/JS16 全放、office/zip/multipart/csv 等全 block）与 corb 语料对
-  // dash+xml/octet-stream 期望分裂＝上游两测试语义冲突，本门取 corb 广 block
-  // 集零 P2F 形——orb 残 39F（窄放行面差）挂后续刀勘根。
+  // ORB 窄放行面判据（刀corb-orb）：img 车道跨源时，CT essence ∈ 放行面
+  //（image/*——image/svg+xml 与参数变体同放、text/css、JavaScript MIME
+  // types〔_zwIsJsMimeEssence 16 essence 表〕）→ allowed；其余 essence
+  //（html/json/xml 真面＋+json/+xml 真后缀、dash+xml、office/zip/gzip/pdf/
+  // csv/vtt/event-stream/multipart/protobuf/mpegurl/octet-stream/
+  // x-www-form-urlencoded/假后缀 text/x-json 等）→ 全 blocked。essence 经
+  // parse-a-MIME-type 小写归一——大小写/参数变体同拦。判据取自 orb/
+  // img-mime-types-coverage 语料（annevk/orb spec——ORB 为现行判据，CORB 已
+  // 废弃并入；CORB 广 block 集为其真子集，门形从 corb 广集枚举改为放行面取
+  // 反）。无 XCO 前置——ORB 对 opaque 响应无条件判（nosniff 响应头只是
+  // CORB 时代 noseiffing 提示；orb known-mime-type/status 端点无 XCO 期望
+  // block，XCO 前置会漏拦）。代价归因：corb/img-mime-types-coverage passes
+  // 12 案（x/x、dash+xml「video format」carve-out、octet-stream、
+  // x-www-form-urlencoded、application/jsonp、假后缀族 7）翻红——上游两语
+  // 料对同一端点期望冲突不可两全，以现行 ORB 判据为准。空/非 sensical CT
+  //（extract failure）放行。同源不拦（nosniff/image.html 同源 text/html 臂
+  // 期望放行——语料「CORB ignores same-origin requests」注记；跨源判据 =
+  // 响应 URL origin ≠ 文档 origin，_zwCorpBlocked 同形 host 比对）。
   //   https://mimesniff.spec.whatwg.org/#html-mime-type
   //   https://mimesniff.spec.whatwg.org/#json-mime-type
   //   https://mimesniff.spec.whatwg.org/#xml-mime-type
-  function _zwCorbBlocked(_cbResp, _cbUrl) {
-    var _cbXn = null;
-    try { _cbXn = _cbResp.headers.get('x-content-type-options'); } catch (_eCb1) {}
-    if (!_zwXctoNosniff(_cbXn)) return false;
+  //   https://github.com/annevk/orb
+  function _zwOrbBlocked(_cbResp, _cbUrl) {
     var _cbPage = null;
     var _cbRes = null;
     try { _cbPage = new URL(_zwCurrentHref()); } catch (_eCb2) {}
@@ -9371,11 +9374,8 @@
     if (!_cbExt) return false;
     var _cbEss = _cbExt.essence;
     if (_cbEss.slice(0, 6) === 'image/' || _cbEss === 'text/css'
-        || _cbEss === 'application/dash+xml' || _zwIsJsMimeEssence(_cbEss)) return false;
-    return _cbEss === 'text/html' || _cbEss === 'text/json'
-      || _cbEss === 'application/json' || _cbEss === 'text/xml'
-      || _cbEss === 'application/xml' || _cbEss === 'application/xhtml+xml'
-      || _cbEss.slice(-5) === '+json' || _cbEss.slice(-4) === '+xml';
+        || _zwIsJsMimeEssence(_cbEss)) return false;
+    return true;
   }
   // 刀fetch-metadata（wptfyi-network DC-2 fetch/api 余量分片）：stylesheet
   // 车道 crossorigin 臂计数——link CORS settings attribute 非空（anonymous/
@@ -11250,20 +11250,19 @@
             reject(new TypeError('Failed to fetch'));
             return;
           }
-          // 刀corb-img（wptfyi-network DC-2）：跨源 no-cors img 响应 CORB nosniff
-          // 门——mimesniff html/json/xml MIME type 集阻止臂（判据面
-          // corb/img-mime-types-coverage：blocklist 15 臂全 onerror＝html/json/
-          // xml essence 含 +json/+xml 后缀与大小写/参数变体；passes 21 臂全
-          // onload＝空 CT/image/*（svg+xml 先豁免）/text/css/JS 族/dash+xml
-          // media 豁免/json-xml-ish 非集形）。同源不拦（nosniff/image.html 同源
-          // text/html 臂期望放行）。ORB 窄放行面与 corb 语料期望分裂＝上游两
-          // 测试语义冲突，取 corb 广 block 集零 P2F 形，orb 残 39F 挂后续刀勘根。
-          // 门置于 wire 级（暴露响应经 cors 过滤剥 XCO——img 元素臂读不到）；
-          // blocked → network error（TypeError reject，img 臂 .catch → _imFail →
-          // error 事件，_zwCorpBlocked 阻止臂同形）。
+          // 刀corb-img（wptfyi-network DC-2）：跨源 no-cors img 响应 ORB 门
+          //（刀corb-orb 改形——判据与注记见 _zwOrbBlocked：ORB 窄放行面取
+          // 反、无 XCO 前置、corb 语料 12 案翻红归因）。同源不拦。redirect
+          // 状态响应跳过——ORB 判定只对最终非 redirect 响应（HTTP-redirect
+          // fetch 每 hop 递归，中间 3xx 不进判；metadata element-img/picture
+          // redirect 链案 302 hop 跨源非 image CT 被无条件判拦＝+50 假红勘
+          // 根）。门置于 wire 级（暴露响应经 cors 过滤剥 XCO——img 元素臂
+          // 读不到）；blocked → network error（TypeError reject，img 臂 .catch
+          // → _imFail → error 事件，_zwCorpBlocked 阻止臂同形）。
           //   https://mimesniff.spec.whatwg.org/#html-mime-type
           //   https://fetch.spec.whatwg.org/#cross-origin-resource-policy-check
-          if (_zwImgChannel && _zwCorbBlocked(response, hopUrl || url)) {
+          if (_zwImgChannel && !_zwFetchRedirectStatus(response.status) &&
+              _zwOrbBlocked(response, hopUrl || url)) {
             settled = true;
             delete globalThis.__zw_pending[currentId || id];
             reject(new TypeError('Failed to fetch'));
