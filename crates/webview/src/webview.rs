@@ -5823,8 +5823,22 @@ impl WebView {
                             // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
                             let fetch_src_base = script_bases.get(script_index).map(String::as_str).unwrap_or(page_url);
                             let fetch_src = mc_script_fetch_src.as_deref().unwrap_or(src.as_str());
-                            let fetch_src = &resolve_document_url(fetch_src_base, fetch_src);
-                            match fetch(page_url, fetch_src) {
+                            let resolved_fetch_src = resolve_document_url(fetch_src_base, fetch_src);
+                            // 刀corb-script（wptfyi-network）：classic 元素车道识别标记——fetcher
+                            // 车道分流面。spec fetch a classic script 无 MIME 检查步（CT 无关取回
+                            // 执行；MIME 门属 fetch a single module script 与 worker script
+                            // fetch），runner fetcher 借本查询对识别 classic 臂：非 scripty CT
+                            // 放行＋CORB nosniff 门（XCO nosniff＋非 JS CT → Err＝block→元素
+                            // error）；module/worker/动态 import 车道（无标记）scripty 门语义零
+                            // 变化（__zw_fetch_script/__zw_compile_module/native import 均不带
+                            // 本标记）。
+                            // https://html.spec.whatwg.org/multipage/scripting.html#fetch-a-classic-script
+                            let fetch_src = if resolved_fetch_src.contains('?') {
+                                format!("{resolved_fetch_src}&__zw_lane=classic")
+                            } else {
+                                format!("{resolved_fetch_src}?__zw_lane=classic")
+                            };
+                            match fetch(page_url, &fetch_src) {
                                 Ok(code) => (code, false),
                                 Err(e) => {
                                     // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-script

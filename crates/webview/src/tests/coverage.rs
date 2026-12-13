@@ -684,9 +684,13 @@ fn test_external_script_fetch_r3090() {
     use std::sync::Arc;
     let mut wv = crate::WebViewBuilder::new()
         .script_source_fetcher(Arc::new(|_page, src| {
-            if src == "./app.js" {
+            // 刀corb-script：classic 车道识别标记剥离——fetcher 契约面（classic 外链臂
+            // 追加 `__zw_lane=classic` 查询对作车道元数据，源判定按去 query 路径；
+            // runner 侧 fetcher 经 `clean` 去 query 同口径）。
+            let path = src.split('?').next().unwrap_or(src);
+            if path == "./app.js" {
                 Ok("globalThis.__appExt = 'app-ok';".to_string())
-            } else if src == "./mod.js" {
+            } else if path == "./mod.js" {
                 // 模块体：副作用设全局 + export（compile_module_script 转 export，body 副作用执行）。
                 Ok("globalThis.__modExt = 'mod-ok'; export const x = 1;".to_string())
             } else {

@@ -8117,18 +8117,48 @@ fn wpt_data_script_fetcher_with_stash(
                         .then(|| value.trim().to_string())
                 })
         });
-        let mime_from_sidecar = read_corpus_to_string(root.join(format!("{clean}.headers")))
-            .ok()
+        // 刀corb-script：侧车头单次读盘提取双字段——Content-Type（MIME 派生序②）与
+        // X-Content-Type-Options（CORB nosniff 门消费面——classic 元素车道放行非
+        // scripty CT 的 block 判据）。pipe 形 XCO 语料 0 形不建模（FIXME 免——门仅
+        // 侧车读取）。
+        let sidecar_headers = read_corpus_to_string(root.join(format!("{clean}.headers"))).ok();
+        let mime_from_sidecar = sidecar_headers.as_deref().and_then(|headers| {
+            headers.lines().find_map(|line| {
+                let (key, value) = line.split_once(':')?;
+                if key.trim().eq_ignore_ascii_case("content-type") {
+                    Some(value.trim().to_string())
+                } else {
+                    None
+                }
+            })
+        });
+        let nosniff_from_sidecar = sidecar_headers
+            .as_deref()
             .and_then(|headers| {
                 headers.lines().find_map(|line| {
                     let (key, value) = line.split_once(':')?;
-                    if key.trim().eq_ignore_ascii_case("content-type") {
+                    if key.trim().eq_ignore_ascii_case("x-content-type-options") {
                         Some(value.trim().to_string())
                     } else {
                         None
                     }
                 })
-            });
+            })
+            .is_some_and(|value| value.eq_ignore_ascii_case("nosniff"));
+        // 刀corb-script（wptfyi-network）：classic 元素车道标记（webview classic 外链臂
+        // 追加 `__zw_lane=classic` 查询对）——fetcher 车道分流：classic 臂非 scripty
+        // CT 放行（fetch a classic script 无 MIME 检查步）＋CORB nosniff 门（nosniff
+        // ＋非 JS CT → Err＝block→元素 error，corb script-js-mislabeled-as-html-nosniff
+        // 判据面）；module/worker/importScripts/动态 import 车道（无标记）scripty 门
+        // 维持（workers-compat M2 语义零变化）。
+        // https://html.spec.whatwg.org/multipage/scripting.html#fetch-a-classic-script
+        // https://fetch.spec.whatwg.org/#corb（nosniff 保护面）
+        let classic_lane = src
+            .split('?')
+            .nth(1)
+            .into_iter()
+            .flat_map(|query| query.split('&'))
+            .any(|pair| pair.eq_ignore_ascii_case("__zw_lane=classic"));
         // s107（JSON module）：`.json` 静态文件与 `serve-with-content-type.py?fn=<rel>&ct=<mime>`
         // 动态 handler 的 JSON 意图面——按 Content-Type 判 JSON MIME type：essence
         // application/json | text/json 或 `+json` 后缀、`;参数` 剥离（text/json 为
@@ -8247,7 +8277,7 @@ fn wpt_data_script_fetcher_with_stash(
                 Some("js") | Some("mjs")
             )
         };
-        if !scripty {
+        if !scripty && !(classic_lane && !nosniff_from_sidecar) {
             return Err(format!("non-scripty MIME for script: {clean}"));
         }
         // workers-compat M2：`.any.js` 作 worker 顶脚本（页面 `new Worker('/…x.any.worker.js')`
