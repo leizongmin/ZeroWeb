@@ -1474,9 +1474,31 @@
       // 收旗——sel/handle 域同语义在 impl 内直跑）。
       if (_rs280) { try { globalThis.__zwSetHtmlUnsafeCeDefer280 = true; } catch (_e280mf) {} }
       var addedS;
+      // 刀k366b2：html 接收者真实 context 解析——target mock 域旧恒 body 上下文，
+      // 对 HTML 文档的 html 元素接收者（createHTMLDocument 产物等 MEl plain 世界）
+      // 写 `<head>/<body>` 骨架串时骨架被 body 上下文剥除，`doc.body` getter null
+      //（positional-methods「setHTMLUnsafe on an html element succeeds」P2F 回归，
+      // 刀k366b 电池 dp 腿判读暴露）。ctxTag 第 5 参走 s10k60 真实 context 片段
+      // 路径（html context 的 head/body 骨架由 host 解析器保留＝BASE innerHTML
+      // 语义）。contentType 门复用 part03 `get body` HTML 判定形——XML/xhtml
+      // 文档的 html 根保持 body 上下文（刀k280 xml 面零扰动）。
+      // https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-parsing-algorithm
+      var _tgtTagK366b = '';
+      try {
+        if (target.nodeType === 1
+            && String(target.namespaceURI || '') === 'http://www.w3.org/1999/xhtml'
+            && String(target.localName || '').toLowerCase() === 'html') {
+          var _ctK366b = null;
+          try { _ctK366b = target.ownerDocument ? target.ownerDocument.contentType : null; } catch (_eK366bct) { _ctK366b = null; }
+          if (typeof _ctK366b !== 'string'
+              || (_ctK366b.indexOf('html') >= 0 && _ctK366b !== 'application/xhtml+xml')) {
+            _tgtTagK366b = 'html';
+          }
+        }
+      } catch (_eK366btt) { _tgtTagK366b = ''; }
       try {
         addedS = (_zwSanBridge && _zwSanBridge.buildBodyTree)
-          ? _zwSanBridge.buildBodyTree(strS, '', undefined, true).childNodes : [];
+          ? _zwSanBridge.buildBodyTree(strS, '', undefined, true, _tgtTagK366b).childNodes : [];
         if (san && addedS.length) _zwSanFilterList(addedS, san, safe);
         // 刀k280：移除侧 CE 断开＋runScripts 执行臂（#12495）——mock 域经
         // `__zwSanBridge.unsafePostWrite` 桥（sel/handle 域同语义在 impl 内直跑）。
