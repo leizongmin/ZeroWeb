@@ -737,15 +737,18 @@
   };
 
   // 内联 script 求值（src/type 面挂账 FIXME；调用方持三门）。
-  var _p15EvalScripts = function (scripts) {
+  // noCs：跳过 currentScript 栈窗（shadow 容器流——spec 脚本元素栈不收录
+  // shadow 树内脚本，currentScript 恒 null；stream-html-parser-blocking-script
+  // F6 shadow 案判据面）。
+  var _p15EvalScripts = function (scripts, noCs) {
     for (var s = 0; s < scripts.length; s++) {
       var sc = scripts[s];
       var src = '';
       try { src = String((sc.getAttribute && sc.getAttribute('src')) || ''); } catch (_eSrc) { src = ''; }
       var ty = '';
       try { ty = String((sc.getAttribute && sc.getAttribute('type')) || ''); } catch (_eTy) { ty = ''; }
-      // FIXME(spec-gap): src 外链 fetch 链与 type 分类（module/classic 求值域）随
-      // 脚本通道深项刀位——语料位置方法族输入恒内联经典 script，本刀只走内联臂。
+      // FIXME(spec-gap): type 分类（module/classic 求值域）随脚本通道深项刀位
+      // ——src 外链臂已入 k369（flushStashS SCRIPT 物化臂 blocked 链）。
       if (src || ty) continue;
       var code = _scriptText(sc);
       if (code) {
@@ -758,7 +761,30 @@
         // eval 编译（刀㉘ 契约，part03 s109 臂/part06 写面同形遮蔽）——
         // 页面显式 eval 面（SHIMW 门管辖域）与脚本执行体分流。
         // https://html.spec.whatwg.org/multipage/webappapis.html#run-a-classic-script
-        try { (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, code); } catch (_eEv) {}
+        // 刀k369（wptfyi-dom）：s341 currentScript 栈窗（part04 R387 内联臂同法
+        // ——per-document 栈挂当前连接文档，执行窗 push 元素身份、finally pop）
+        // ＋求值抛错改道 report the exception（part03 k270 同语义——旧臂 catch
+        // 吞点，「streamHTMLUnsafe continues parsing after runtime script error」
+        // window.onerror 判据恒假红）。
+        // https://html.spec.whatwg.org/multipage/webappapis.html#dom-document-currentscript
+        var _csDocK = globalThis.document;
+        var _csStK = null;
+        if (!noCs && _csDocK) {
+          try {
+            _csStK = _csDocK.__zwScriptElStack
+              || (_csDocK.__zwScriptElStack = []);
+            _csStK.push(sc);
+          } catch (_eCsK) { _csStK = null; }
+        }
+        try {
+          (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, code);
+        } catch (_eEv) {
+          if (typeof globalThis._zwReportListenerError === 'function') {
+            try { globalThis._zwReportListenerError(_eEv, null); } catch (_eEvR) {}
+          }
+        } finally {
+          if (_csStK) { try { _csStK.pop(); } catch (_eCsP) {} }
+        }
       }
     }
   };
@@ -1256,7 +1282,21 @@
       pendStash: {},     // fid → 整装 stash 记录（script/template——文本/contents
                          // 先入 mock 后插注册，R368 盖章/R51c 展开消费完整子树形）
       pendOrder: [],     // stash 根 fid 队列（pop 整装物化按 token 序保序）
+      // k369（wptfyi-dom）外链阻塞链态：
+      parsing: false,    // op 走查窗重入门（内联脚本求值中嵌套 write 只累积）
+      blocked: null,     // 在飞外链阻塞脚本 {gate}（write 只累积；cb resume）
+      closePend: false,  // blocked 期 close 挂起（resume drain 完成后走终局）
+      abortSeen: false,  // 中止/写拒已判（resume cb no-op 防 buffer 复活）
+      drainPend: false,  // 重入窗内嵌套 write 待 drain 标
+      deferQueue: [],    // defer 外链元素（close 终局 task 串行执行域）
     };
+    // k369：shadow 容器判定（shadow 容器流内联臂跳 currentScript 栈窗——F6 案
+    // shadow 内 currentScript 恒 null）。
+    var inShadowS = false;
+    try {
+      inShadowS = !!(containerS && containerS.nodeType === 11
+        && containerS.host != null);
+    } catch (_eShS) { inShadowS = false; }
     // k358 C6 sheet 门旗（style 开元素期挂、pop/close/abort 三路解）——expando
     // ＋handle 键全局表双写（part04 sheet getter 跨 proxy 读：sel expando 直读
     // ＋globalThis.__zwP15SheetPendH[handle] 契约域读；IIFE 单元边界只走
@@ -1281,9 +1321,44 @@
     // stream-fragment-context C1-C6 族 17F 勘根）整体替换；shim 侧残余持留仅
     // script 执行时序（`<script` 未闭滞留 buffer，整 span 同 feed 才 pop）。
     // spec: https://html.spec.whatwg.org/multipage/parsing.html（chunk 边界非 EOF）
+    // 刀k369（wptfyi-dom）：外链 parser-blocking script 截断扫描——buffer 内首个
+    // 「完整开闭且带非空 src 且无 defer」的 script 元素，返回其 `</script>` 闭标签
+    // `>` 后索引（无则 -1）。defer/空 src/内联不阻塞（spec defer 非 parser-blocking
+    // ——D4 案 defer 先于 blocking script 同 chunk，截断须跳过 defer 元素）。
+    // 属性域扫描与既有 k358 持留逻辑同原始级（indexOf 朴素扫描——语料属性值无
+    // '>' 案面，FIXME: 引号内 '>' 随 tokenizer 深项刀位）。
+    // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inhead
+    var _p15BlockingScriptEnd = function (low) {
+      var ixS = 0;
+      while (ixS < low.length) {
+        var opS = low.indexOf('<script', ixS);
+        if (opS < 0) return -1;
+        var naS = low.charAt(opS + 7);
+        if (naS && /[a-z0-9]/.test(naS)) { ixS = opS + 7; continue; }
+        var gtS = low.indexOf('>', opS);
+        if (gtS < 0) return -1;
+        var openS = low.slice(opS, gtS + 1);
+        var mS = openS.match(/src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+        var srcS = mS ? (mS[1] != null ? mS[1] : (mS[2] != null ? mS[2] : mS[3])) : '';
+        var deferS = /\sdefer[\s=/>]/i.test(openS);
+        if (srcS !== '' && !deferS) {
+          var clS = low.indexOf('</script', gtS);
+          if (clS < 0) return -1;
+          var cgtS = low.indexOf('>', clS);
+          if (cgtS < 0) return -1;
+          return cgtS + 1;
+        }
+        ixS = gtS + 1;
+      }
+      return -1;
+    };
     var _p15Flush = function (st, isClose) {
       var buf = st.buffer;
       if (!buf && !isClose) return;
+      // 刀k369：blocked 期（外链阻塞脚本在飞）与 flush 重入窗（内联脚本求值中
+      // 嵌套 write——D3 案）只累积不冲刷；resume/close 尾走显式 drain（k354 锚
+      // 判读域不变）。
+      if (!isClose && (st.blocked || st.parsing)) return;
       var cut = buf ? buf.length : 0;
       if (!isClose && buf) {
         var lt = buf.lastIndexOf('<');
@@ -1302,6 +1377,11 @@
             else if (bufLow.indexOf('</script', gtRt) < 0 && openRt < cut) cut = openRt;
           }
         }
+        // k369：首个完整外链阻塞 script 处截断——script 前内容本冲刷落位、
+        // script 元素物化即 blocked（kick 取回链），尾段滞留 buffer 至 resume
+        //（write() 不等阻塞脚本——D1 案；resume 后按 buffer 序续解析——D2 案序）。
+        var extEndK = _p15BlockingScriptEnd(bufLow);
+        if (extEndK >= 0 && extEndK < cut) cut = extEndK;
       }
       if (!isClose && cut <= 0) return;
       var head = buf ? buf.slice(0, cut) : '';
@@ -1430,7 +1510,23 @@
               var mgData = '';
               try { mgData = String(liveP.data == null ? '' : liveP.data); } catch (_eMgD) { mgData = ''; }
               st.mergedInto = mgPrev;
+              var _moOldK369 = null;
+              try { _moOldK369 = mgPrev.data == null ? null : String(mgPrev.data); } catch (_eMgOk) { _moOldK369 = null; }
               try { mgPrev.appendData(mgData); } catch (_eMgAd) { st.mergedInto = null; }
+              // k369（wptfyi-dom pending-text F1）：视图内 mock 文本合并不经引擎
+              // appendData trap（IDL 原型路由直写 plain 字段——无 sel/handle 无引擎
+              // 汇流臂）＝字符合并生效但零记录。按 k91 父是 template content 视图
+              // 补投 characterData（'h:'+__zwTplMoKey 合成键；part15 在主 IIFE 外，
+              // 经 part01 导出桥 __zw_mo_notify_text_parent 进 _mo_notify 汇流点，
+              // handle=合成键精确投递，characterData 面无 R51/s109 越权副作用）。
+              // oldValue 取并前快照；observer 未请求时 deliverToId 恒填 null。
+              // https://dom.spec.whatwg.org/#mutationobserver-characterdata
+              try {
+                var _moVwK369 = mgPrev.parentNode;
+                if (_moVwK369 && _moVwK369.__zwTplContentViewSlot === true && _moVwK369.__zwTplMoKey != null) {
+                  globalThis.__zw_mo_notify_text_parent(null, _moVwK369.__zwTplMoKey, mgPrev, _moOldK369);
+                }
+              } catch (_eMgVw) {}
               if (st.mergedInto) return true;
             }
           }
@@ -1592,7 +1688,70 @@
           if (!noExecRun && scriptsOnS) {
             try { liveRun.__zwP15ScriptRan = true; } catch (_eRrRun) {}
             if (_p15Connected(st.container)) {
-              _p15EvalScripts([liveRun]);
+              // 刀k369（wptfyi-dom）：parser-blocking 外链臂——非空 src 且非 defer
+              // 走 s96 取回链（_zwPrepareSrcScript 直呼**已落位原体**——物化产物
+              // 恒 handle 域成员过身份门；s341 求值窗推原体身份，体内
+              // currentScript.remove() 移真元素＝「Resumed fragment parser after
+              // self-removing external <script>」案邻接合并前提；__zwFragNoExec
+              // 印只挡引擎插入臂（place 前已印，k356 双执行根除序），不挡本显式
+              // 发起——gate 身份/nomodule/for-event/type 门全套生效）。cb 契约：
+              // 门挡同步返、取回链尾异步返——两形都经 resume 臂续解析（blocked
+              // 置位先于呼出，同步 cb 清旗＋schedule 防重入）。中止面
+              // （abort/写拒/收容 detach）经 __zwStreamAbortGate 在执行点判
+              //（part03 _zwExecFetchedImpl k369 头）——挂起脚本不执行、buffer 弃。
+              // defer 元素入 st.deferQueue（close 终局 task 串行执行——D4/F5 案
+              // 「close resolves before defer scripts run」序）。内联臂走既有
+              // _p15EvalScripts（k369 加 currentScript 栈窗＋错误上报）。
+              // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+              var srcK = '';
+              try { srcK = String((liveRun.getAttribute && liveRun.getAttribute('src')) || ''); } catch (_eSk) { srcK = ''; }
+              var deferK = false;
+              try { deferK = !!(liveRun.hasAttribute && liveRun.hasAttribute('defer')); } catch (_eDk) {}
+              var trimK = srcK.replace(/^[\t\n\x0C\r ]+|[\t\n\x0C\r ]+$/g, '');
+              // 刀k369 修正（probe 定谳 trace `kick -> gate-async=false -> cb` 无
+              // fetch）：_p15Stamp 已盖 __zwFragNoExec（s118 fragment already-started
+              // 章），物化入位时 R368 盖 handle 章点把章转移进 run-once 表——k369
+              // kick 直用已落位原体撞 already-started 门同步 bail（流脚本全体假红
+              // 根因）。流的物化落位是 parser 本体的首次插入（非 JS 侧移动），章
+              // 语义不适用；显式发起前摘章＋清非执行性转移标记。fetch 发起臂会重
+              // 置 run-once（成功 kick 后 later-move already-started 语义由重置恢
+              // 复；bail 面 nomodule 等本就不执行）。defer 队同原体，close 后
+              // runDeferC 同撞此门，摘章必须在路由判定前。
+              try { delete liveRun.__zwFragNoExec; } catch (_e369fn) {}
+              try {
+                var _lrH369 = liveRun.__zwHandle;
+                if (_lrH369 != null && globalThis._zwRanScripts && globalThis._zwRanScripts[_lrH369]) {
+                  delete globalThis._zwRanScripts[_lrH369];
+                }
+              } catch (_e369ro) {}
+              if (trimK !== '' && !deferK && typeof globalThis._zwPrepareSrcScript === 'function') {
+                var gateK = { off: false, orig: liveRun };
+                try { liveRun.__zwStreamAbortGate = gateK; } catch (_eGk) {}
+                var blockedK = { gate: gateK };
+                st.blocked = blockedK;
+                // k369：s355 排水门豁免计数（门读见 part03 _zwDrainHold355 k369 分
+                // 支）——kick 置位、cb 收口递减（sync bail/取回链尾/abort gate.off
+                // 各路径的 cb 都经此收口；计数泄漏仅限页级，无害）。
+                try {
+                  globalThis.__zwP15StreamBlockedCount = (globalThis.__zwP15StreamBlockedCount | 0) + 1;
+                } catch (_e369sc) {}
+                try {
+                  globalThis._zwPrepareSrcScript(liveRun, function () {
+                    try {
+                      globalThis.__zwP15StreamBlockedCount = Math.max(0, (globalThis.__zwP15StreamBlockedCount | 0) - 1);
+                    } catch (_e369sd) {}
+                    if (st.blocked === blockedK) st.blocked = null;
+                    if (st.closed || st.abortSeen) return;
+                    setTimeout(function () { _p15DrainS(st); }, 0);
+                  });
+                } catch (_eKickK) {
+                  if (st.blocked === blockedK) st.blocked = null;
+                }
+              } else if (trimK !== '' && deferK) {
+                (st.deferQueue = st.deferQueue || []).push(liveRun);
+              } else {
+                _p15EvalScripts([liveRun], inShadowS);
+              }
             }
           }
         }
@@ -1645,6 +1804,9 @@
       };
       // 逐 op 管线（to 稳定排序——ap op 自带 to＝首 token 序；SR op 无 to 恒
       // 殿后＝close 终轮补发位）。
+      // k369：op 走查窗置 parsing 重入门（内联脚本求值中嵌套 write 只累积；
+      // 写 sink 在 flush 返回后 drain——D3 案序）。单一尾出口清除（无中途 return）。
+      st.parsing = true;
       opsS.sort(function (a, b) {
         var av = (a && a.k === 'SR') ? Number.MAX_SAFE_INTEGER : ((a && a.to) || 0);
         var bv = (b && b.k === 'SR') ? Number.MAX_SAFE_INTEGER : ((b && b.to) || 0);
@@ -1695,10 +1857,23 @@
             if (opS.fid != null) dropFidsS[opS.fid] = true;
             return true;
           }
+          var _moOldA369 = null;
+          var _moVwA369 = null;
+          try {
+            _moOldA369 = tnodeA.data == null ? null : String(tnodeA.data);
+            _moVwA369 = tnodeA.parentNode;
+          } catch (_eApOk369) {}
           try {
             if (typeof tnodeA.appendData === 'function') tnodeA.appendData(String(opS.ap));
             else tnodeA.data = String((tnodeA.data || '') + opS.ap);
           } catch (_eApS) {}
+          // k369（wptfyi-dom pending-text F1）：同 placeNodeS 合并臂——视图内 mock
+          // 文本跨 chunk 增量段补投 characterData（桥接同源；非视图父零成本跳过）。
+          try {
+            if (_moVwA369 && _moVwA369.__zwTplContentViewSlot === true && _moVwA369.__zwTplMoKey != null) {
+              globalThis.__zw_mo_notify_text_parent(null, _moVwA369.__zwTplMoKey, tnodeA, _moOldA369);
+            }
+          } catch (_eApVw369) {}
           return true;
         }
         // k360 MV op：会话移动重放（引擎 sink 移动账——AAR adoption agency 摘除
@@ -2027,7 +2202,8 @@
           if (tailPO.replace(/\s+/g, '') !== '') abortS = true;
         }
       }
-      if (abortS) return true;
+      if (abortS) { st.parsing = false; return true; }
+      st.parsing = false;
       return false;
     };
     // 逐写体（k348 自 sink write 抽出——原体不动，便于错误臂包裹）。
@@ -2060,6 +2236,11 @@
         return globalThis.Promise.reject(dead2S);
       }
       st.buffer += convS;
+      // 刀k369：blocked 期写只累积（D2 案——resume 后按 buffer 序续解析）；
+      // flush 重入窗内写只累积＋置 drainPend（D3 案——内联脚本求值中嵌套 write
+      // 落在余下 chunk 之后）。
+      if (st.blocked) return;
+      if (st.parsing) { st.drainPend = true; return; }
       // 刀k354：mid-flush 锚死（批内 script 位移 ref 后下一 kid 检查点判死）
       // → 该写拒绝同写前/强转后两臂（parser-abort 标 → 错误臂 _p15RejectAbort
       // 轻中止分流；后续写经流 errored 态携 storedError 恒拒）。
@@ -2068,6 +2249,12 @@
           + (safe === false ? 'Unsafe' : ''));
         dead3S.__zwP15ParserAbort = true;
         return globalThis.Promise.reject(dead3S);
+      }
+      // k369：重入窗嵌套写在本冲刷返回后续解（D3 序）；blocked 置位（本写含
+      // 阻塞 script）时 drain 首查自返。
+      if (st.drainPend && !st.blocked) {
+        st.drainPend = false;
+        _p15DrainS(st);
       }
     };
     // 错误面共享臂（k348）：sink abort 显式臂与 sink write 错误臂（chunk
@@ -2083,6 +2270,8 @@
     var _p15AbortState = function (st) {
       if (st.closed) return;
       st.closed = true;
+      // k369：在飞阻塞链中止（gate off——挂起脚本不执行；defer 队弃）。
+      _p15NeuterBlockedS(st);
       // k358：流式会话回收（sid 注销——引擎侧注册表随调移除；残余 stash 永不
       // 整装＝buffer 未落位语义；style sheet 门旗全量解旗防悬挂 null sheet）。
       try {
@@ -2175,6 +2364,8 @@
     var _p15LightAbortState = function (st) {
       if (st.closed) return;
       st.closed = true;
+      // k369：在飞阻塞链中止（同 _p15AbortState——轻中止保内容，链面同死）。
+      _p15NeuterBlockedS(st);
       // k358：流式会话回收（同 _p15AbortState——轻中止保已落位节点，会话/stash
       // /门旗面同死：parser-abort 后无后续 token，残余 stash 永不整装）。
       try {
@@ -2203,6 +2394,96 @@
         _p15AbortState(st);
       }
     };
+    // 刀k369（wptfyi-dom）：在飞阻塞链中止（abort 显式臂/写拒两收敛臂共用头）——
+    // gate.off 置位（part03 执行点判：取回在飞期中止＝脚本不执行——D6 五拒绝案
+    // 「Pending blocking script must not execute after rejected write」判据面）
+    // ＋abortSeen 旗（resume cb no-op）＋defer 队弃（close-reject 案「deferred
+    // script must not execute when close() rejects」判据面）。须在 closed 判后
+    // 调（「once closing has started, abort() doesn't abort」——close 挂起期
+    // abort 不折链）。
+    var _p15NeuterBlockedS = function (st) {
+      if (st.blocked) {
+        try { st.blocked.gate.off = true; } catch (_eNb) {}
+        st.blocked = null;
+      }
+      st.abortSeen = true;
+      st.deferQueue = [];
+    };
+    // k369 resume drain：blocked 清除后按 buffer 序续解析（D2 案序——blocked 期
+    // 写入的 chunk 先于阻塞脚本发起的写；内联脚本求值中嵌套写的 drainPend 段
+    // 同循环消费）。持留（未完标签）断环；新 blocked 再断（下一 resume cb 续）；
+    // 锚死（flush 返真）记 dead 交 close 终局拒绝（streamBeforeHTMLUnsafe
+    // close-reject 案 HierarchyRequestError）。
+    var _p15DrainS = function (st) {
+      if (st.closed && !st.closePend) return;
+      if (st.blocked || st.parsing || st.abortSeen) return;
+      var deadD = false;
+      var guardD = 0;
+      while (st.buffer && st.buffer.length && guardD++ < 64) {
+        var lenD = st.buffer.length;
+        var rD = false;
+        try { rD = _p15Flush(st, false); } catch (_eDr) { break; }
+        st.drainPend = false;
+        if (rD) { deadD = true; break; }
+        if (st.blocked) break;
+        if (st.buffer.length === lenD) break;
+      }
+      if (st.closePend && !st.blocked) {
+        st.closePend = false;
+        _p15FinishCloseS(st, deadD);
+      }
+    };
+    // k369 close 终局（close sink 与 blocked resume 汇合点）：k354 锚死（本臂
+    // dead 或尾冲刷返真）→ 抛 HierarchyRequestError（close promise 拒绝——
+    // streamBeforeHTMLUnsafe「close() rejects with HierarchyRequestError if
+    // referenceChild is removed after a pending parser-blocking script」钉面；
+    // deferred script 弃——Neuter 已清队）。正常尾＝既有 close 语义逐字（尾冲刷
+    // → ReplaceWith 拆壳 → 计数递减）＋defer 队 task 化串行执行（close resolve
+    // 后任务——「close() resolves before defer scripts run」D4/F5 案序；串行经
+    // cb 链＝in-order，外链 defer 经 s96 取回链执行）。
+    var _p15FinishCloseS = function (st, dead) {
+      if (dead) throw _hierEx('stream' + pos.charAt(0).toUpperCase() + pos.slice(1) + 'HTML'
+        + (safe === false ? 'Unsafe' : ''));
+      var rejC = false;
+      try { rejC = _p15Flush(st, true); } catch (_eFc) { rejC = true; }
+      if (rejC) throw _hierEx('stream' + pos.charAt(0).toUpperCase() + pos.slice(1) + 'HTML'
+        + (safe === false ? 'Unsafe' : ''));
+      // 脚本执行已挂逐冲刷（close 只冲刷尾批）；模板 contents 永不执行由
+      // _p15Flush 门保持。
+      // ReplaceWith 拆壳：占位（wrap 或元素接收者自身）子提升到接收者位、
+      // 占位与接收者摘除（写体落 placeholder 形态收尾——stream-positional
+      // 页终态断言面；Comment/Text 接收者双摘除=ReplaceWith 内容替换目标）。
+      // 刀k352 体迁 _p15UnwrapReplaceWith 共享（轻中止同用，行为逐字不变）。
+      if (st.replaceWrap) {
+        _p15UnwrapReplaceWith(st);
+      }
+      try {
+        if (pos === 'html' && typeof globalThis.WeakMap === 'function' && globalThis.__zwPosStreamCount) {
+          var cntC = globalThis.__zwPosStreamCount.get(containerS) || 1;
+          globalThis.__zwPosStreamCount.set(containerS, Math.max(0, cntC - 1));
+        }
+      } catch (_eCntC) {}
+      var dqC = st.deferQueue;
+      st.deferQueue = [];
+      if (dqC && dqC.length) {
+        var runDeferC = function (ixC) {
+          if (ixC >= dqC.length) return;
+          var elC = dqC[ixC];
+          var srcC = '';
+          try { srcC = String((elC.getAttribute && elC.getAttribute('src')) || ''); } catch (_eSc) { srcC = ''; }
+          var trimC = srcC.replace(/^[\t\n\x0C\r ]+|[\t\n\x0C\r ]+$/g, '');
+          if (trimC !== '' && typeof globalThis._zwPrepareSrcScript === 'function') {
+            try {
+              globalThis._zwPrepareSrcScript(elC, function () { runDeferC(ixC + 1); });
+            } catch (_eDqC) { runDeferC(ixC + 1); }
+          } else {
+            try { _p15EvalScripts([elC], inShadowS); } catch (_eDqI) {}
+            runDeferC(ixC + 1);
+          }
+        };
+        setTimeout(function () { runDeferC(0); }, 0);
+      }
+    };
     return new globalThis.WritableStream({
       // k348 错误臂：sink write 抛错／rejected promise 先收敛 abort 态（
       // _p15AbortState）再透传原错误——拒绝恒等不变（promise_rejects_* 断言
@@ -2225,25 +2506,12 @@
       close: function () {
         if (stateS.closed) return;
         stateS.closed = true;
-        // k354：close 尾冲刷锚死（批内 script 位移）→ 余 kid 弃（flush 返真）
-        // 但 close 照常 resolve——close 时序 parser-abort 的 rejected close 语义
-        // 无语料断言面，挂引擎 parser 深项刀位（FIXME）。
-        _p15Flush(stateS, true);
-        // 脚本执行已挂逐冲刷（close 只冲刷尾批）；模板 contents 永不执行由
-        // _p15Flush 门保持。
-        // ReplaceWith 拆壳：占位（wrap 或元素接收者自身）子提升到接收者位、
-        // 占位与接收者摘除（写体落 placeholder 形态收尾——stream-positional
-        // 页终态断言面；Comment/Text 接收者双摘除=ReplaceWith 内容替换目标）。
-        // 刀k352 体迁 _p15UnwrapReplaceWith 共享（轻中止同用，行为逐字不变）。
-        if (stateS.replaceWrap) {
-          _p15UnwrapReplaceWith(stateS);
-        }
-        try {
-          if (pos === 'html' && typeof globalThis.WeakMap === 'function' && globalThis.__zwPosStreamCount) {
-            var cntC = globalThis.__zwPosStreamCount.get(containerS) || 1;
-            globalThis.__zwPosStreamCount.set(containerS, Math.max(0, cntC - 1));
-          }
-        } catch (_eCntC) {}
+        // 刀k369：blocked 期 close 挂起（close promise 待 resume drain——D4 案
+        // 「close() does not run the blocked parser synchronously」＋close-waits
+        // 族「close promise has not settled while the parser-blocking script is
+        // still pending」判据面）；resume cb → _p15DrainS → _p15FinishCloseS。
+        if (stateS.blocked) { stateS.closePend = true; return; }
+        _p15FinishCloseS(stateS, false);
       },
       abort: function (reason) {
         // 刀k367 E：显式 abort＝已落位内容保留、仅弃 pending（spec abort 语义；
@@ -2252,6 +2520,23 @@
         // drop/pendStash/门旗/replaceWrap 摘除同死，无 inserted 回滚）。写拒绝
         // 分流臂 _p15RejectAbort（k348 全回滚面）与 _p15AbortState 共享臂零触碰。
         // https://html.spec.whatwg.org/#html-streaming-methods
+        // 刀k369：EOF 停滞残余 script 物化（D7 案「Abort with an unclosed
+        // <script> marks it already started」——abort 后入树＋already-started
+        // 印＋零执行；同 D5 close 残余机制，popEofSet 册判 noExec）。混合形
+        // （popEofSet 外残余 stash 在册）不物化——abort 面永不执行待整装脚本。
+        if (!stateS.blocked && stateS.popEofSet) {
+          var canResidK = true;
+          for (var pkK in stateS.pendStash) {
+            var rcK = stateS.pendStash[pkK];
+            if (rcK && rcK.root === true && !(stateS.popEofSet && stateS.popEofSet[pkK] === true)) {
+              canResidK = false;
+              break;
+            }
+          }
+          if (canResidK) {
+            try { _p15Flush(stateS, true); } catch (_eR7K) {}
+          }
+        }
         _p15LightAbortState(stateS);
       },
     });

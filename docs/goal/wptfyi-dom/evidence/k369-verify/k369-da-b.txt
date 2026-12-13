@@ -1,0 +1,3 @@
+element.streamAppendHTMLUnsafe with defer/async scripts
+element.streamAppendHTMLUnsafe: defer and module scripts run after close() resolves, one per task
+element.streamAppendHTMLUnsafe: streamed importmap registers and resolves specifiers for streamed module scripts

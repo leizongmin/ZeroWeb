@@ -12830,6 +12830,12 @@
       return globalThis.document;
     },
     write: function () {
+      // 刀k369（wptfyi-dom）：ignore-destructive-writes 计数窗静默忽略——stream
+      // 外链阻塞脚本求值期计数在位（part03 _zwExecFetchedImpl k369 窗），体内
+      // document.write 整体忽略（F7 案「External script document.write is
+      // ignored」判据面；内联流脚本无计数不进本臂 → 隐式 open 照常）。
+      // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-write-steps
+      if ((globalThis.__zwP15IgnoreDestructive | 0) > 0) return;
       // s97（html-semantics M2 切片 97）：写入脚本执行面（__zwDocWriteRunFace）惰性
       // 安装——显式 open 流（下方早退、close 一次性应用）与隐式流共用同一执行体，
       // 安装须先于 open 早退。

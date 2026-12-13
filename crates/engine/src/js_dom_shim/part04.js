@@ -2782,6 +2782,24 @@
               // https://html.spec.whatwg.org/multipage/custom-elements.html#enqueue-a-custom-element-callback-reaction
               // https://html.spec.whatwg.org/#the-template-element
               try { if (typeof _ceApplyConn === 'function') _ceApplyConn(c, true, proxy._zwTplOwnerDoc, true); } catch (_tcce) {}
+              // k369（wptfyi-dom pending-text F1）：视图 registry 直写不经 _mo_notify
+              // 汇流点——observe(content) 注册（'h:'+__zwTplMoKey 合成键，part01 observe
+              // k369 分支）后此处直投 childList 记录。绕过 _mo_notify 是刻意的：该汇流
+              // 点的 R51 反链整写会抹掉上方刀k342 plainParent 形（R155/R180 消费臂读点），
+              // 且 s109/盖章/域 bump 对 inert 视图域全部越权。不冒泡：视图非树成员，
+              // spec subtree 观察不跨 contents 边界。record.target = 视图本体。
+              // https://dom.spec.whatwg.org/#mutationobserver-child-list
+              try {
+                if (_tplContent.__zwTplMoKey != null) {
+                  var _k369ak = _r145SelKids();
+                  _mo_deliverToId('h:' + _tplContent.__zwTplMoKey, {
+                    type: 'childList', target: _tplContent,
+                    addedNodes: [c], removedNodes: [],
+                    previousSibling: _k369ak.length > 1 ? _k369ak[_k369ak.length - 2] : null,
+                    nextSibling: null
+                  }, false);
+                }
+              } catch (_ek369ac) {}
               return c;
             },
             insertBefore: function (c, ref) {
@@ -2820,6 +2838,19 @@
               if (typeof _zwParentLinkBump === 'function') _zwParentLinkBump();
               // s10k30 刀㉚：同 appendChild adopt-only 臂注（contents inert，不派 connected）。
               try { if (typeof _ceApplyConn === 'function') _ceApplyConn(c, true, proxy._zwTplOwnerDoc, true); } catch (_tibce) {}
+              // k369：同 appendChild——直投 childList 记录（sibling 锚按插入位）。
+              try {
+                if (_tplContent.__zwTplMoKey != null) {
+                  var _k369ik = _r145SelKids();
+                  var _k369ii = _k369ik.indexOf(c);
+                  _mo_deliverToId('h:' + _tplContent.__zwTplMoKey, {
+                    type: 'childList', target: _tplContent,
+                    addedNodes: [c], removedNodes: [],
+                    previousSibling: _k369ii > 0 ? _k369ik[_k369ii - 1] : null,
+                    nextSibling: _k369ii + 1 < _k369ik.length ? _k369ik[_k369ii + 1] : null
+                  }, false);
+                }
+              } catch (_ek369ib) {}
               return c;
             },
             removeChild: function (c) {
@@ -2841,6 +2872,19 @@
               // 刀127.2：同 appendChild——registry 直写后 bump 父链代际（摘出后 miss
               // 是新真相，需失效旧命中 memo 与父链缓存）。
               if (typeof _zwParentLinkBump === 'function') _zwParentLinkBump();
+              // k369：同 appendChild——直投 childList 记录（removedNodes 面；sibling
+              // 锚按摘出位：prev = 前驱、next = 顶替者）。
+              try {
+                if (_tplContent.__zwTplMoKey != null) {
+                  var _k369rk = _r145SelKids();
+                  _mo_deliverToId('h:' + _tplContent.__zwTplMoKey, {
+                    type: 'childList', target: _tplContent,
+                    addedNodes: [], removedNodes: [c],
+                    previousSibling: _tridx > 0 ? _k369rk[_tridx - 1] : null,
+                    nextSibling: _tridx < _k369rk.length ? _k369rk[_tridx] : null
+                  }, false);
+                }
+              } catch (_ek369rc) {}
               return c;
             },
             // DC-2 切片 7（wptfyi-dom，2026-11-23）：declarative-partial-updates

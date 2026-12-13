@@ -1283,13 +1283,18 @@ pub(crate) fn dispatch(
                     .map(|(_, rest)| rest.split('/').next().unwrap_or("wpt.test"))
                     .unwrap_or("wpt.test");
                 let frame_path = wpt_url_path(&req.url);
-                apply_wpt_substitutions_for_page(
+                // 刀k369（wptfyi-dom）：.sub.js/.sub.html 按请求查询串 `{{GET[name]}}`
+                // 替换——slow.sub.js（stream-html-parser-blocking-script 夹具）以
+                // `{{GET[id]}}`/`{{GET[tag]}}` 模板驱动事件域（id 缺省恒推 events），
+                // 字面残留使脚本事件恒空＝blocked 矩阵全假红。GET 替换先例＝.html
+                // fetch 通道（下方同函数 wpt_apply_get_query_substitutions 臂）。
+                let sub_page = apply_wpt_substitutions_for_page(
                     &String::from_utf8_lossy(&bytes),
                     frame_scheme,
                     frame_authority,
                     frame_path,
-                )
-                .into_bytes()
+                );
+                wpt_apply_get_query_substitutions(sub_page, query).into_bytes()
             } else {
                 bytes
             };

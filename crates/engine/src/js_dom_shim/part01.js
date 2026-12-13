@@ -14592,6 +14592,19 @@
       }
       id = '__r189:' + String(target.tagName) + ':' + String(target._zwSeq);
     }
+    // k369（wptfyi-dom pending-text F1）：template content 视图目标——视图是 plain
+    // 对象（无 handle/sel；R189 门限 nodeType 1 不覆盖）→ id null → observe 静默
+    // no-op，content 内任何 mutation 都不产记录（WPT stream-html-pending-text
+    // "template.streamHTML() coalesces streamed text inside template.content via
+    // replace data" 根因之一）。落合成键 '__tplv:'+seq（惰性——未观测视图零开销），
+    // 注册键与 part04 视图 mutation 发射点（_mo_deliverToId 直投 'h:'+__zwTplMoKey）
+    // 对齐。视图是 inert fragment（非树成员）→ 不走 R387 解析积压回放，无 doc 站。
+    if (id == null && target.nodeType === 11 && target.__zwTplContentViewSlot === true) {
+      if (target.__zwTplMoKey == null) {
+        try { target.__zwTplMoKey = '__tplv:' + String(Math.random()).slice(2); } catch (_e369tk) {}
+      }
+      id = 'h:' + target.__zwTplMoKey;
+    }
     // js-dom M4 R48：parsed 文本/注释节点（_wrapNodeEntry 普通对象，无自身 sel/handle）——观测
     // 落到**父元素 id**（其 characterData 编辑 notify 发 s:parentSel，见 part05 _write）。target
     // proxy 仍记原文本节点（record.target 语义）。无父 sel 的纯快照节点不可观测（旧 no-op）。

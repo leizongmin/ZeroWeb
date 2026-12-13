@@ -7808,6 +7808,26 @@
     } catch (_eRfe) {}
   }
   function _zwExecFetchedImpl(_u, _elx, _code, _cb) {
+    // 刀k369（wptfyi-dom）：stream 外链阻塞脚本执行点 gate 判——取回在飞期流被
+    // 中止（abort/写拒 gate.off）或收容已脱树（iframe 移除——F12 案「Scripts in
+    // removed iframe must not execute」；D6 回滚臂移除原体同判）→ 跳过执行与
+    // load 事件，只回 cb（resume 链照常收口；stream 侧 abortSeen 防复活）。
+    // 同 gate 在场＝stream 发起面：求值窗置 ignore-destructive 计数（F7 案——
+    // 体内 document.write 被忽略；内联流脚本无计数 → 隐式 open 照常，part06
+    // write 入口读）。IS_CONNECTED 读面仿真常在（引擎活元素）；非布尔回落连接。
+    var _g369 = null;
+    try { _g369 = (_elx && _elx.__zwStreamAbortGate) || null; } catch (_eG369r) { _g369 = null; }
+    if (_g369) {
+      var _gLive369 = true;
+      try {
+        _gLive369 = (_g369.orig && typeof _g369.orig.isConnected === 'boolean')
+          ? _g369.orig.isConnected : true;
+      } catch (_eG369l) { _gLive369 = true; }
+      if (_g369.off || !_gLive369) {
+        if (typeof _cb === 'function') { try { _cb(); } catch (_eG369c) {} }
+        return;
+      }
+    }
     var abs = _u;
     try {
       abs = new URL(_u, (globalThis.document && globalThis.document.baseURI)
@@ -7883,6 +7903,10 @@
         || (_zwCsDoc341f.__zwScriptElStack = []);
       _zwCsSt341f.push(_elx);
     } catch (_eCs341f) { _zwCsSt341f = null; }
+    // 刀k369：stream 阻塞脚本求值窗 ignore-destructive 计数（part06 document.write
+    // 入口读——F7 案外链流脚本 write 忽略）。finally 幂等清。
+    var _gIdw369 = !!_g369;
+    if (_gIdw369) globalThis.__zwP15IgnoreDestructive = (globalThis.__zwP15IgnoreDestructive | 0) + 1;
     try {
       // 执行体免门遮蔽（刀㉙返修三g，part15 同类收口）。
       if (_code) (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _code);
@@ -7896,6 +7920,7 @@
       _zwReportFetchedScriptError(abs, _eS96Ev);
     } finally {
       if (_zwCsSt341f) { try { _zwCsSt341f.pop(); } catch (_eCs341p) {} }
+      if (_gIdw369) globalThis.__zwP15IgnoreDestructive = Math.max(0, (globalThis.__zwP15IgnoreDestructive | 0) - 1);
       if (_s97EvSlot >= 0) globalThis.__zwDocWriteEvalSlot = -1;
       if (_zwMutedArm) globalThis._zwMutedScriptDepth = _zwMutedPrev;
       if (prev !== null) globalThis.__zwSwapImportReferrer(prev);
@@ -8023,6 +8048,12 @@
     // 窗内后继脚本。
     function _zwDrainHold355() {
       if (globalThis.__zwDeliveryDrainActive !== true) return false;
+      // 刀k369（wptfyi-dom）：stream 阻塞臂豁免——stream 外链 kick 与写流同 s353
+      // 语义（src 先于其后 markup：stream 本体 blocked 等脚本，hold 会死锁该序；
+      // probe 定谳 trace `kick -> hold355 -> gate-async=true`——交付窗内 promise_
+      // test 起 stream，交付毕前旗标恒真）。计数器由 part15 kick/cb 维护
+      //（__zwP15StreamBlockedCount），abort 中止面经 cb 收口同步清零。
+      if ((globalThis.__zwP15StreamBlockedCount | 0) > 0) return false;
       return !(typeof globalThis.__zwDocWritePendingSlot === 'number'
         && globalThis.__zwDocWritePendingSlot >= 0);
     }
