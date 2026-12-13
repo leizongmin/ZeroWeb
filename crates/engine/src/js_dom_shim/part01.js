@@ -1280,8 +1280,9 @@
     return src == null ? null : src;
   }
   // R3071：Popover 事件派发中用。构造 ToggleEvent 数据对象（type + newState/oldState + bubbles/cancelable/composed）。
-  // spec ToggleEvent extends Event，直接属性 newState/oldState（非 CustomEvent.detail）。headless 同步派发（spec 队列
-  // task，近似——documented 限制）；beforetoggle cancelable（可 preventDefault 阻止显隐）+ 非 bubble；toggle 非 cancelable。
+  // spec ToggleEvent extends Event，直接属性 newState/oldState（非 CustomEvent.detail）。beforetoggle 同步派发且仅
+  // closed→open（show）方向 cancelable（刀k307）；toggle 经 `_zwPvQueueToggleTask` 异步派发（spec queue a popover
+  // toggle event task——刀k307，微任务近似）。
   // R4400（M2 切片 24，2026-10-22）：第 5 参 `source`（可选）——invoker 命令触发的
   // 开合携带激活元素，缺省 null（spec ToggleEventInit.source default null）。
   // 刀k235：第 6 参 `composed`（可选，缺省 false 保持既有语料机器零变化）——声明式
@@ -1311,6 +1312,44 @@
     ev.newState = newState;
     ev.source = source == null ? null : source;
     return ev;
+  }
+  // 刀k307（wptfyi-html）：spec「queue a popover toggle event task」——toggle 事件
+  // 异步化＋per-key 合并（popover-events「toggle show is fired asynchronously」/
+  //「toggle event is coalesced」断言面）。oldState 入队时定格（show→closed／
+  // hide→open），newState 触发时实时读 `_zwTopLayer[key]`（show 后立即 hide 等
+  // 合并形派发净零变迁 oldState===newState——coalescedShow/Hide closed→closed/
+  // open→open 断言面）；pending 期间重复入队 spec 步 1 直接 return。runner rAF
+  // OFF 路径回调经微任务派发（刀㊺e），宏任务近似会晚于 `await waitForRender()`
+  // 双 rAF continuation → 断言读 0 伪 F；故 task 以 `Promise.resolve().then`
+  // 微任务近似（同刀㊺e 基建；浏览器 task 序与 rAF 同为宏任务先排先跑，行为
+  // 对齐）。stale key（导航 reset/断连后触发）派发静默——R4200 同款兜底。
+  // https://html.spec.whatwg.org/multipage/popover.html#queue-a-popover-toggle-event-task
+  var _zwPvTogglePending = {};
+  function _zwPvQueueToggleTask(key, sel, handle, oldState, source, composedCap, fixedNew) {
+    // pending 合并（spec 步 1）；唯一穿透＝pending 自身排于 show 算法内（busy 印记）
+    // 且本次 queue 也在 show 算法内——show 主体的 queue 在 focusing steps 内重入 hide
+    // 的 task 之后须再排一条（WPT popover-events「toggle still fired if removed during
+    // focus/blur」期望 hide/show 各一条 toggle）；常规 show 撞 hide pending 合并
+    //（coalesced 二段 coalescedShow open→open 单条）不受影响。
+    if (_zwPvTogglePending[key]) {
+      if (!(_zwPvShowBusy && _zwPvTogglePending[key].fixedNew)) return;
+    }
+    var _k307Entry = { sel: sel, handle: handle, source: source, cap: composedCap, fixedNew: !!fixedNew };
+    _zwPvTogglePending[key] = _k307Entry;
+    Promise.resolve().then(function () {
+      if (_zwPvTogglePending[key] === _k307Entry) delete _zwPvTogglePending[key];
+      // newState 实时读 `_zwTopLayer[key]`（coalesced 合并形读当下态）；fixedNew（show
+      // 内 attr-change hide 重入，与 top-layer 保留同门）固定入队方向——保留伪态下
+      // hide task 须 closed（WPT popover-events 期望 hide toggle open→closed）。
+      var newState = _k307Entry.fixedNew
+        ? (oldState === 'closed' ? 'open' : 'closed')
+        : (_zwTopLayer[key] ? 'open' : 'closed');
+      var ev = _makeToggleEvent('toggle', oldState, newState, false, _k307Entry.source, !!_k307Entry.cap);
+      if (_k307Entry.cap && typeof _zwK235ArmInvokerEvent === 'function') {
+        try { _zwK235ArmInvokerEvent(ev, _k307Entry.source, _k307Entry.sel); } catch (_eK307ar) {}
+      }
+      try { _dispatchWithBubble(key, _k307Entry.sel, _k307Entry.handle, ev); } catch (_eK307tg) {}
+    });
   }
   // R3071：读 popover 内容属性的枚举值。spec enumerated attribute（html/popover.html#the-popover-attribute）：
   // missing value default = no popover（无属性 → null）；invalid value default = manual（属性存在但空串/无效/"manual"
@@ -1595,11 +1634,10 @@
         try { if (_zwPopoverTypeOrImplicit(sel, handle) !== null) _expando[key + '::pvPrevFocusedR5400'] = _pv5400Orig; } catch (_ePv5400S) {}
       }
       // 刀k235：toggle 终事件同臂（H 案 promise resolve 面——middleH/innerH 站
-      // adjStation fire 依赖 cap 印记机器）。
-      var _k235Ev2 = _makeToggleEvent('toggle', 'closed', 'open', false, _pivSrc,
+      // adjStation fire 依赖 cap 印记机器）。刀k307：spec queue a popover toggle
+      // event task——异步派发（oldState=closed 定格），cap 印记入 task。
+      _zwPvQueueToggleTask(key, sel, handle, 'closed', _pivSrc,
         !!(_k235PivCtx && _k235PivCtx.cap));
-      if (_k235PivCtx) _zwK235ArmInvokerEvent(_k235Ev2, _pivSrc, sel);
-      _dispatchWithBubble(key, sel, handle, _k235Ev2);
     } finally {
       _zwPvShowBusy = false;
     }
@@ -1997,11 +2035,19 @@
         if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
       }
       if (fireEvents) {
-        if (!_dispatchWithBubble(key, sel, handle, _makeToggleEvent('beforetoggle', 'open', 'closed', true, _pivSrc))) return;
+        // 刀k307：beforetoggle 只有 closed→open（show）转换可取消（spec hide popover
+        // 算法 beforetoggle 不可 preventDefault 阻止隐藏——popover-events「cancelable
+        // only for the show transition」探针 P3/P6 钉面）。preventDefault 随之无中止
+        // 效果，dispatch 恒 true 正常走完。
+        if (!_dispatchWithBubble(key, sel, handle, _makeToggleEvent('beforetoggle', 'open', 'closed', false, _pivSrc))) return;
         if (_zwPopoverTypeOrImplicit(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
         if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
       }
-      delete _zwTopLayer[key];
+      // 刀k307：show 算法内的 attribute-change hide 重入（focusing steps blur 移属性
+      // 钉面）top-layer 保留——show 主体后续 queue 的 toggle task 触发时实时读态仍
+      // open（WPT popover-events 期望末条 toggle closed→open 的读态前提）；事件面
+      //（beforetoggle/toggle task）照走。非重入形照删。
+      if (!(attrChangeHide && _zwPvShowBusy)) delete _zwTopLayer[key];
       _zwK215PushShowing(); // 刀k215：showing 集合清态同步推 gCS 通道（关态 display:none 生效）
       _zwPvCleanupMode(key); // mode 出册 + hint stack parent 尾步（本体被隐或 hint 列表空 → null）
       // 刀k212（interest invoker）：目标 popover 关闭即 interest 丢失——机器自 initiated
@@ -2011,7 +2057,10 @@
       try { if (globalThis.__zwK212TargetHidden) globalThis.__zwK212TargetHidden(key); } catch (_eK212Th) {}
       // 刀k215（menu invoker :open 清册）：hide 即清 invoker 表本目标的登记
       try { if (globalThis.__zwK215MenuTargetHidden) globalThis.__zwK215MenuTargetHidden(key); } catch (_eK215Th) {}
-      if (fireEvents) _dispatchWithBubble(key, sel, handle, _makeToggleEvent('toggle', 'open', 'closed', false, _pivSrc));
+      // 刀k307：spec queue a popover toggle event task——异步派发（oldState=open 定格）。
+      // show 内 attr-change 重入（attrChangeHide && _zwPvShowBusy）与 top-layer 保留
+      // 同门 → fixedNew 固定 closed 方向（top-layer 保留伪态下实时读错向）。
+      if (fireEvents) _zwPvQueueToggleTask(key, sel, handle, 'open', _pivSrc, undefined, !!(attrChangeHide && _zwPvShowBusy));
       // 刀171：popover hiding focusing steps（spec hide popover 步 19/20）——previously
       // focused 非空（读即清，重开重捕获）且 focusRestore（spec focusPreviousElement）
       // 且当前焦点锚是 popover shadow-including inclusive 后代 → 对 previously focused
@@ -2064,7 +2113,11 @@
     key = _zwPvCanonKey(key, handle); // 刀k258：writer 侧 key 归一（IDL setter/attr 移除四调用点统一单键）
     if (key in _zwPvPosCache) delete _zwPvPosCache[key]; // 刀168：position 快照失效
     if (!_zwTopLayer[key]) return;
-    if (_zwPvHiding[key] || _zwPvShowBusy) return;
+    // 刀k307：showBusy 重入放行——spec popover attribute change steps 无 show 豁免，
+    // show 算法 focusing steps 内 blur 处理器移属性（WPT popover-events「toggle still
+    // fired if removed during focus/blur」钉面）须触发 hide（事件面照走、top-layer
+    // 保留见 _zwHidePopover 刀k307 注）。hiding flag 守卫（_zwPvHiding）保留不变。
+    if (_zwPvHiding[key]) return;
     var _pv167New;
     try { _pv167New = _zwReadPopover(sel, handle); } catch (_ePv167r) { _pv167New = null; }
     if (_pv167New === oldForm) return;

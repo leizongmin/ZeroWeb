@@ -968,16 +968,20 @@ fn test_popover_api_r3071() {
     sandbox
         .execute(
             "var m1 = document.getElementById('m1');\
-             var log = [];\
-             m1.addEventListener('beforetoggle', function(e){ log.push('bt:'+e.oldState+'->'+e.newState); });\
-             m1.addEventListener('toggle', function(e){ log.push('tg:'+e.oldState+'->'+e.newState); });\
+             globalThis.__log3071s = [];\
+             m1.addEventListener('beforetoggle', function(e){ globalThis.__log3071s.push('bt:'+e.oldState+'->'+e.newState); });\
+             m1.addEventListener('toggle', function(e){ globalThis.__log3071s.push('tg:'+e.oldState+'->'+e.newState); });\
              globalThis.__errNone = '';\
              try { document.getElementById('none').showPopover(); } catch(e){ globalThis.__errNone = e.name; }\
              m1.showPopover();\
-             globalThis.__afterShow = JSON.stringify(log);\
              globalThis.__errShown = '';\
              try { m1.showPopover(); } catch(e){ globalThis.__errShown = e.name; }",
         )
+        .unwrap();
+    // 刀k307：toggle 经 queue a popover toggle event task 异步派发（微任务近似）——capture
+    // 借 execute 末 checkpoint 排空后独立 execute 读（同步读只有 beforetoggle）。
+    sandbox
+        .execute("globalThis.__afterShow = JSON.stringify(globalThis.__log3071s);")
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__errNone").unwrap().value,
@@ -998,6 +1002,9 @@ fn test_popover_api_r3071() {
     // ④ hidePopover：未 showing → 静默 no-op（R5233：spec check popover validity 态不匹配返回
     // false 布尔而非 DOMException，hide popover 算法仅在 validityResult 为异常时抛）；派发
     // beforetoggle(open→closed)+toggle(open→closed)；:popover-open matches 特判随 showing 翻转。
+    // 刀k307：show 与 hide 分独立 execute——toggle 异步（queue a popover toggle event task），
+    // show 的 toggle task 借首段 execute 末 checkpoint 排空；hide 的 listener 在其后注册
+    // 才不吞 show 侧事件；capture 再独立 execute。
     sandbox
         .execute(
             "globalThis.__errHidden = '';\
@@ -1005,14 +1012,21 @@ fn test_popover_api_r3071() {
              var m2 = document.getElementById('m2');\
              globalThis.__m2PoBefore = m2.matches(':popover-open');\
              m2.showPopover();\
-             globalThis.__m2PoShown = m2.matches(':popover-open');\
-             var log2 = [];\
-             m2.addEventListener('beforetoggle', function(e){ log2.push('bt:'+e.oldState+'->'+e.newState); });\
-             m2.addEventListener('toggle', function(e){ log2.push('tg:'+e.oldState+'->'+e.newState); });\
-             m2.hidePopover();\
-             globalThis.__m2PoAfter = m2.matches(':popover-open');\
-             globalThis.__afterHide = JSON.stringify(log2);",
+             globalThis.__m2PoShown = m2.matches(':popover-open');",
         )
+        .unwrap();
+    sandbox
+        .execute(
+            "var m2 = document.getElementById('m2');\
+             globalThis.__log3071h = [];\
+             m2.addEventListener('beforetoggle', function(e){ globalThis.__log3071h.push('bt:'+e.oldState+'->'+e.newState); });\
+             m2.addEventListener('toggle', function(e){ globalThis.__log3071h.push('tg:'+e.oldState+'->'+e.newState); });\
+             m2.hidePopover();\
+             globalThis.__m2PoAfter = m2.matches(':popover-open');",
+        )
+        .unwrap();
+    sandbox
+        .execute("globalThis.__afterHide = JSON.stringify(globalThis.__log3071h);")
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__errHidden").unwrap().value,
@@ -1048,13 +1062,7 @@ fn test_popover_api_r3071() {
              pv.addEventListener('toggle', function(e){ pvlog.push(e.newState); });\
              pv.addEventListener('beforetoggle', function(e){ if(e.newState === 'open') e.preventDefault(); });\
              pv.showPopover();\
-             globalThis.__pvToggle = JSON.stringify(pvlog);\
-             var tg = document.getElementById('tg');\
-             var tglog = [];\
-             tg.addEventListener('toggle', function(e){ tglog.push(e.newState); });\
-             tg.togglePopover(); tglog.push('m');\
-             tg.togglePopover();\
-             globalThis.__tgToggle = JSON.stringify(tglog);",
+             globalThis.__pvToggle = JSON.stringify(pvlog);",
         )
         .unwrap();
     assert_eq!(
@@ -1062,10 +1070,28 @@ fn test_popover_api_r3071() {
         "[]",
         "beforetoggle preventDefault 阻止 show（无 toggle 事件，元素未显）"
     );
+    // 刀k307：toggle 异步——两段翻转分独立 execute（各借 execute 末 checkpoint 排空；
+    // 若 show 侧 toggle 未先排空，hide 侧 queue 会按 pending 合并吞并成单条——本断言
+    // ["open","closed"] 同时钉住「show 侧先派发」序）。旧断言 'm' 同步序标记随同步派发
+    // 语义废除（spec queue a popover toggle event task 异步派发）。
+    sandbox
+        .execute(
+            "var tg = document.getElementById('tg');\
+             globalThis.__tglog3071 = [];\
+             tg.addEventListener('toggle', function(e){ globalThis.__tglog3071.push(e.newState); });\
+             tg.togglePopover();",
+        )
+        .unwrap();
+    sandbox
+        .execute("document.getElementById('tg').togglePopover();")
+        .unwrap();
+    sandbox
+        .execute("globalThis.__tgToggle = JSON.stringify(globalThis.__tglog3071);")
+        .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__tgToggle").unwrap().value,
-        r#"["open","m","closed"]"#,
-        "togglePopover 翻转：show(open) → hide(closed)"
+        r#"["open","closed"]"#,
+        "togglePopover 翻转：show(open) → hide(closed)（异步逐段排空）"
     );
 }
 
@@ -1104,15 +1130,23 @@ fn test_popover_target_activation_r3072() {
     register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
 
     // ① popovertargetaction=toggle（默认）：click 按钮 → 目标 popover toggle（closed→open）。toggle 事件派发。
+    // 刀k307：toggle 异步——两次 click 分独立 execute（各借 execute 末 checkpoint 排空；
+    // 同 execute 双迁移会被 queue a popover toggle event task 的 pending 合并成单条）。
     sandbox
         .execute(
-            "var p1log = [];\
-             document.getElementById('p1').addEventListener('toggle', function(e){ p1log.push(e.newState); });\
-             document.getElementById('bToggle').click();\
-             globalThis.__toggleOpen = JSON.stringify(p1log);\
-             document.getElementById('bToggle').click();\
-             globalThis.__toggleClose = JSON.stringify(p1log);",
+            "globalThis.__p1log = [];\
+             document.getElementById('p1').addEventListener('toggle', function(e){ globalThis.__p1log.push(e.newState); });\
+             document.getElementById('bToggle').click();",
         )
+        .unwrap();
+    sandbox
+        .execute(
+            "globalThis.__toggleOpen = JSON.stringify(globalThis.__p1log);\
+             document.getElementById('bToggle').click();",
+        )
+        .unwrap();
+    sandbox
+        .execute("globalThis.__toggleClose = JSON.stringify(globalThis.__p1log);")
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__toggleOpen").unwrap().value,
@@ -1126,16 +1160,24 @@ fn test_popover_target_activation_r3072() {
     );
 
     // ② popovertargetaction=show：click → show。已 showing 再 show → no-op（刀110：showPopover 已 showing 静默 return）。
+    // 刀k307：toggle 异步——show click 与 capture 分独立 execute（借 execute 末 checkpoint
+    // 排空）；第二次 click（已 showing no-op）随 capture 段，无 queue。
     sandbox
         .execute(
-            "var p2log = [];\
+            "globalThis.__p2log = [];\
              var p2 = document.getElementById('p2');\
-             p2.addEventListener('toggle', function(e){ p2log.push(e.newState); });\
-             document.getElementById('bShow').click();\
-             globalThis.__showOnce = JSON.stringify(p2log);\
-             document.getElementById('bShow').click();\
-             globalThis.__showAgain = JSON.stringify(p2log);",
+             p2.addEventListener('toggle', function(e){ globalThis.__p2log.push(e.newState); });\
+             document.getElementById('bShow').click();",
         )
+        .unwrap();
+    sandbox
+        .execute(
+            "globalThis.__showOnce = JSON.stringify(globalThis.__p2log);\
+             document.getElementById('bShow').click();",
+        )
+        .unwrap();
+    sandbox
+        .execute("globalThis.__showAgain = JSON.stringify(globalThis.__p2log);")
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__showOnce").unwrap().value,
@@ -1195,11 +1237,14 @@ fn test_popover_target_activation_r3072() {
     // ⑤ 祖先链：click 按钮内部子节点（span）→ 找最近含 popovertarget 的祖先（button）触发（nearest-ancestor 语义）。
     sandbox
         .execute(
-            "var p1log2 = [];\
-             document.getElementById('p1').addEventListener('toggle', function(e){ p1log2.push(e.newState); });\
-             document.getElementById('spanInner').click();\
-             globalThis.__inner = JSON.stringify(p1log2);",
+            "globalThis.__p1log2 = [];\
+             document.getElementById('p1').addEventListener('toggle', function(e){ globalThis.__p1log2.push(e.newState); });\
+             document.getElementById('spanInner').click();",
         )
+        .unwrap();
+    // 刀k307：toggle 异步——capture 借 execute 末 checkpoint 排空后独立 execute 读。
+    sandbox
+        .execute("globalThis.__inner = JSON.stringify(globalThis.__p1log2);")
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__inner").unwrap().value,
@@ -1286,11 +1331,14 @@ fn test_popover_target_idl_r3073() {
              var p2 = document.getElementById('p2');\
              bProg.popoverTargetElement = p2;\
              globalThis.__setProg = String(bProg.popoverTargetElement === p2);\
-             var p2log = [];\
-             p2.addEventListener('toggle', function(e){ p2log.push(e.newState); });\
-             bProg.click();\
-             globalThis.__progClick = JSON.stringify(p2log);",
+             globalThis.__p2logR = [];\
+             p2.addEventListener('toggle', function(e){ globalThis.__p2logR.push(e.newState); });\
+             bProg.click();",
         )
+        .unwrap();
+    // 刀k307：toggle 异步——capture 借 execute 末 checkpoint 排空后独立 execute 读。
+    sandbox
+        .execute("globalThis.__progClick = JSON.stringify(globalThis.__p2logR);")
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__setProg").unwrap().value,
@@ -1353,14 +1401,19 @@ fn test_popover_target_idl_r3073() {
              globalThis.__setHide = bProg.popoverTargetAction;\
              globalThis.__setHideAttr = bProg.getAttribute('popovertargetaction');\
              // p1 未显示 → hide click no-op（无 toggle）
-             var p1log = [];\
-             document.getElementById('p1').addEventListener('toggle', function(e){ p1log.push(e.newState); });\
+             globalThis.__p1logR = [];\
+             document.getElementById('p1').addEventListener('toggle', function(e){ globalThis.__p1logR.push(e.newState); });\
              bProg.click();\
-             globalThis.__hideNoop = JSON.stringify(p1log);\
-             // 设 show → click → 显示
+             globalThis.__hideNoop = JSON.stringify(globalThis.__p1logR);\
+             // 设 show → click → 显示（刀k307：toggle 异步——capture 分独立 execute）
              bProg.popoverTargetAction = 'show';\
-             bProg.click();\
-             globalThis.__showClick = JSON.stringify(p1log);\
+             bProg.click();",
+        )
+        .unwrap();
+    sandbox
+        .execute(
+            "globalThis.__showClick = JSON.stringify(globalThis.__p1logR);\
+             var bProg = document.getElementById('bProg');\
              // invalid → toggle（getter 映射）
              bProg.popoverTargetAction = 'bogus';\
              globalThis.__invalid = bProg.popoverTargetAction;",
