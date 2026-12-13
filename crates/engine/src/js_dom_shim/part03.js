@@ -38500,6 +38500,14 @@
       //（_mo_deliverToId R3025/R3028）。
       // https://dom.spec.whatwg.org/#queue-a-mutation-record
       try {
+        // 刀k367.2（bat367 电池 dom 腿 P2F 收口）：PI（nodeType 7）让位——解析面 PI
+        // 的属性/data 写在 PI 伪属性层已发恰一条 characterData record（BASE 形，
+        // processing-instruction-attributes「mutation from html-parser」判据记录数
+        // 1；本臂对同一次写的数据重穿再发＝setAttribute 单 op 记录 1→4，探针
+        // zz-bat367-pi-probe 定谳 4 条全 target≡pi/oldValue=null，链内 bisect
+        // part03 单文件复现）。让位后 PI 面与 BASE 逐位同形；Text/Comment 增益面
+        //（pending-text 22F→P＋stream 六页 12F→P）不入此分支零扰。
+        if (n.nodeType === 7) return;
         var _pk367 = n.parentNode;
         var _ps367 = _pk367 && _pk367.__zwSelector != null ? _pk367.__zwSelector : null;
         var _ph367 = _pk367 && _pk367.__zwHandle != null ? _pk367.__zwHandle : null;
