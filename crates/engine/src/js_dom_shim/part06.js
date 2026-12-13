@@ -30081,14 +30081,20 @@ function _zwRegisterTextEl(el, handle, sel, text) {
       // subtree observer 经 _mo_notify 冒泡链。oldValue 已由各写臂无条件预捕获
       //（__prevForMo）。
       // 刀k367 电池 newF 收口（stream-append-html non-empty style）：host 同步原按
-      // 登记 sel 门（detached 登记恒零 wire）——detached 创建后**再连接**的父（style
-      // innerHTML→head.append→stream merge 形）写时点 __zwSelector 已非空，补同款
-      // SetChildText wire（child index 0，与上方登记 sel 臂同语义同假设）；引擎侧子 0
-      // 缺席时宿主 set_text_content(parent) 兜底（R49 越界臂同口径）。style 元素文本
-      // 的样式重评估走此 wire。仅 handle-only（仍未连接）保持本地（旧语义）。
+      // 登记 sel 门（detached 登记恒零 wire）。k367 复验勘形（fix-verify solo bin
+      // 21d9cfca 目标行仍红）：innerHTML 纯文本注册的 detached 父是 **handle 域**
+      //（R34xx「created handle 元素无 sel」；__zwSelector 盖章点 part04:2358/2439
+      // 均 `if (sel)`——append 连接后 __zwSelector 仍 undefined，下方 sel 门
+      // `!= null` 松散不等恒假零 wire）——补 handle 臂 `__zw_set_text_handle`
+      //（SetTextOnHandle → 宿主 element 级 set_text_content；同本文件动态文本臂
+      // 既有先例）。宿主按 handle 解析：detached 未入树＝unknown handle lenient
+      // 跳过（旧语义零变化），已连接＝合并文本落树、样式重评估经宿主
+      // collect_stylesheets 现读生效（style/title 纯文本子域同覆盖）。
       // https://dom.spec.whatwg.org/#queue-a-mutation-record
       if (el.__zwSelector != null && typeof __zw_set_child_text === 'function') {
         __zw_set_child_text(el.__zwSelector, '0', nv);
+      } else if (el.__zwHandle != null && typeof __zw_set_text_handle === 'function') {
+        __zw_set_text_handle(el.__zwHandle, nv);
       }
       globalThis.__zw_mo_notify_text_parent(
         el.__zwHandle != null ? null : el.__zwSelector, el.__zwHandle,
