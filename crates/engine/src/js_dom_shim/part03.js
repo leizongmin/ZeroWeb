@@ -46647,7 +46647,60 @@ return e;
             var _r154BaseN = (typeof globalThis._zwDocBaseURL === 'function')
               ? globalThis._zwDocBaseURL() : String(globalThis.location.href || 'about:blank');
             var _r154AbsN = new URL(String(_r154Href), _r154BaseN).href;
-            globalThis.__zw_reload_iframe(_r154Frame, _r154AbsN, {});
+            // 刀rpnav（wptfyi-network rp gen a-tag/svg-a-tag 解锁）：named-navigable
+            // 锚导航 Referer 发射面——following hyperlinks 的 request's referrer 步。
+            // document.py payload 判据双键 = 服务端 headers.referer（subresource.py
+            // items() 小写回显，刀⑤ 已验证）＋ payload document.referrer（gen
+            // test-case.sub.js checkResult 双断言），两键都须按 referrer policy
+            // 取真值。策略解析：锚 referrerpolicy 属性（req.attr 车道 8 现代标签，
+            // 非法 label 回落文档）＞ 文档 meta（top.meta 车道＋刀⑥ http-rp sidecar
+            // 同形注入——_zwDocReferrerPolicy 缺省 SGO）；rel=noreferrer 强制不发
+            //（req.rel-noref 车道——following hyperlinks 的 noreferrer 判定先于
+            // policy 计算）。外发值共用刀⑤ _zwReferrerPolicyOut 映射（refUrl/
+            // originOnly 取导航源＝父文档，fetch/XHR 通道同规不扰既有窗面车道）；
+            // 线缆名小写 `referer`（刀⑤ wptserve 回显同形验证）。子文档
+            // document.referrer 经既有 flags.referrer 预置链落位（part01 finish
+            // _zwReferrer；无外发值 → '' → payload 上报 undefined——omitted 期望面）。
+            // flags 经 __zw_reload_iframe → _zwLoadIframeEntry 双透传（sandbox
+            // 合并不剥键；fetch 分支 headersWire 直入 __zw_fetch 位置 3）。
+            // https://w3c.github.io/webappsec-referrer-policy/#determine-requests-referrer
+            var _r154NavFlags = { referrer: '', headersWire: '' };
+            try {
+              var _r154RelN = ' ' + String((handle
+                ? __zw_get_attr_handle(handle, 'rel')
+                : (sel ? (typeof __zw_get_attr_lw === 'function'
+                  ? __zw_get_attr_lw(sel, 'rel') : __zw_get_attr(sel, 'rel')) : '')) || '')
+                .toLowerCase().replace(/\s+/g, ' ').trim() + ' ';
+              if (_r154RelN.indexOf(' noreferrer ') < 0) {
+                var _r154PolN = '';
+                try {
+                  var _r154PolAttrN = String((handle
+                    ? __zw_get_attr_handle(handle, 'referrerpolicy')
+                    : (sel ? (typeof __zw_get_attr_lw === 'function'
+                      ? __zw_get_attr_lw(sel, 'referrerpolicy') : __zw_get_attr(sel, 'referrerpolicy')) : '')) || '')
+                    .trim().toLowerCase();
+                  if (_r154PolAttrN === 'no-referrer' || _r154PolAttrN === 'no-referrer-when-downgrade'
+                      || _r154PolAttrN === 'same-origin' || _r154PolAttrN === 'origin'
+                      || _r154PolAttrN === 'strict-origin' || _r154PolAttrN === 'origin-when-cross-origin'
+                      || _r154PolAttrN === 'strict-origin-when-cross-origin'
+                      || _r154PolAttrN === 'unsafe-url') {
+                    _r154PolN = _r154PolAttrN;
+                  }
+                } catch (_e154rnPol) {}
+                if (!_r154PolN) _r154PolN = _zwDocReferrerPolicy();
+                var _r154ParHrefN = _zwCurrentHref();
+                var _r154ParOrgN = _zwUrlOrigin(_r154ParHrefN);
+                var _r154DownN = String(_r154ParHrefN).indexOf('https:') === 0
+                  && String(_r154AbsN).indexOf('https:') !== 0;
+                var _r154RefOutN = _zwReferrerPolicyOut(_r154PolN, _r154ParHrefN,
+                  _zwUrlOrigin(_r154AbsN) !== _r154ParOrgN, _r154ParOrgN + '/', _r154DownN, false);
+                if (_r154RefOutN) {
+                  _r154NavFlags.referrer = String(_r154RefOutN);
+                  _r154NavFlags.headersWire = _zwAddHeader('', 'referer', _r154RefOutN);
+                }
+              }
+            } catch (_e154rnRef) {}
+            globalThis.__zw_reload_iframe(_r154Frame, _r154AbsN, _r154NavFlags);
           } catch (_e154rn) {}
           globalThis.__zwNavDownloadRequest = null;
           _zwTransientActive = false;

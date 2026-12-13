@@ -4816,6 +4816,10 @@ pub const REFERRER_POLICY_SUBDIRS: &[&str] = &[
     "referrer-policy/gen/top.meta/strict-origin-when-cross-origin",
     "referrer-policy/gen/top.meta/unsafe-url",
     "referrer-policy/gen/top.meta/unset",
+    "referrer-policy/gen/top.meta/origin-when-crossorigin",
+    // 刀rpnav：req.rel-noref 单叶（no-referrer/a-tag 1 页 4 场景，rel=noreferrer
+    // 交付面——锚臂 noreferrer 判定发射面随刀rpnav 落地后可跑）。
+    "referrer-policy/gen/req.rel-noref/no-referrer",
 ];
 
 /// input-events corpus pinned upstream subset（M0 池 25 文件顶层全量）。
@@ -4846,9 +4850,15 @@ pub const STORAGE_SUBDIRS: &[&str] = &["storage", "storage/buckets"];
 /// 2026-12-10-wpt-security-gen-fake-pass-shapes）：
 /// - worker-/sharedworker-/worklet- 前缀：runner 无 worker 管道，页内脚本提前
 ///   死亡 → 断言零执行平凡通过；
-/// - iframe-tag/a-tag/svg-a-tag 前缀（document.py 通道）：subresource 经导航/
-///   iframe 源上下文发出，Referer 源上下文（刀⑦）缺席 → 判据 `headers.referer`
-///   恒 undefined ∈ 全部 expectation 可接受集 → 形态②伪过。刀⑦ 落地后重估。
+/// - iframe-tag 前缀（document.py 通道）：subresource 经 iframe src 属性装载
+///   发出，装载路径 flags 通道（headersWire/referrer 预置）未接政策解析 →
+///   判据双键 `headers.referer`/`document.referrer` 缺真值 → 形态②伪过。
+///
+/// a-tag/svg-a-tag 前缀原同列形态②排除——刀rpnav（2026-12-13）named-navigable
+/// 锚导航 Referer 发射面落地后摘除：part03 锚臂按 referrer policy 发射
+/// `headers.referer`（刀⑤ 映射共用）＋ flags.referrer 预置子文档
+/// `document.referrer`，双判据键取真值，伪过防线不再需要。mixed gen
+/// svg-a-tag 同构先例（named iframe + document.py + postMessage 回投）已收口。
 ///
 /// 其余 gen 页与既有 generic/css-integration/4K 三族沿用 gap_batch1 基座规则
 ///（skip 行为零变化）。
@@ -4858,9 +4868,7 @@ fn referrer_case_skipped(relative: &str, source: &str) -> bool {
         && (name.starts_with("worker-")
             || name.starts_with("sharedworker-")
             || name.starts_with("worklet-")
-            || name.starts_with("iframe-tag")
-            || name.starts_with("a-tag")
-            || name.starts_with("svg-a-tag"))
+            || name.starts_with("iframe-tag"))
     {
         return true;
     }
