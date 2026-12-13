@@ -138,6 +138,21 @@ wc/dom 不重跑：返修仅触碰 part14 prototype 臂（非 trap 世界 plain 
 返修把无 options 调用面**收向基线**（`_zwSanResolveOptions` undefined→null→原串直通
 ＝pre-knife 同路径），不引入新暴露面。
 
+### 5.3 landed 组合态臂（落地树 23ba87e84 两全量腿，10:48 rebase 字节域闭合）
+
+发射器 `landed-arms.sh`（flock 守卫、等 new2b all-done marker 后串行 dp+tt 全量腿，
+非 FILTER 窄跑——探针帽伪影教训在案；10:50 供数席发射并判读，收编入档），链账
+`k366b-landed.log`：
+
+| 腿 | base（r1 复用） | landed | 判读 |
+|---|---|---|---|
+| dp | 3242P/296F/7T（剔 zz-k366a 探针 131 行＝3137P/270F/7T） | **3157P/250F/7T**（bin `3a0c45f2`，10:58:40→11:01:28 exit=2） | 对 base 剔探针口径 comm 双向恰 CE 页同名 20 行 F→P 翻转、面级零其他漂移；CE 页 122P/0F＋positional-methods P2F 行 Pass 落地树双确认（与席A spot3 solo-ce exit=0/solo-posm exit=2 互证） |
+| tt | 2963P/19F/16T | **2963P/19F/16T**（bin `3a0c45f2`，11:01:29→11:09:52 exit=2） | jrows md5 `9765d7af` 三向全同（landed==new2b==base）＝**逐字节恒等第 5 臂**；与席A spot3 tt 臂（11:02:05 同 bin 同语料）双链并跑互证零冲突（文件名分域＋cargo build 锁串行化） |
+
+landed 臂证明：10:48 rebase 合流兄弟流（k304/k305，part01-06/19 等）后的落地组合对
+dp 刀域恰保持 CE 页翻转面、对 tt 语料零扰动——组合态证据链闭合，`3a0c45f2` 域归属
+由 §5.2 san 行 permission-icon ×4 grep 直证背书（落地树字节非同源重建漂移）。
+
 ## 6. 工件（evidence/k366b-battery/，add -f 入库）
 
 - 探针页：`zz-k366b-probe.html`（电池前已 sweep 出 corpus）。
@@ -169,3 +184,7 @@ wc/dom 不重跑：返修仅触碰 part14 prototype 臂（非 trap 世界 plain 
   原 `k366b-new2-{tt,san,wc}.*` 因兄弟席双发射链并发写同组文件全部作废，
   隔离于 /tmp `quarantine-doublewriter/`（杀前均经 pgrep cmdline 归属核验，
   兄弟账本自记 exit=137）。
+- landed 组合态臂（10:50 供数席，§5.3）：`k366b-landed.log`（链账）、
+  `judge-landed-{dp,tt}.txt`＋`judge-landed-tt.sh`（判读摘要与脚本）、
+  腿日志 `k366b-landed-{dp,tt}.log.gz`（~0.5M gzip 形，小于 8M/4M 不入库线）＋
+  `.err`＋`.exit`。
