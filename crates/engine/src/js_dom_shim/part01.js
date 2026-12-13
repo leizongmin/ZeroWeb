@@ -9335,6 +9335,48 @@
     if (_crRes.protocol === 'https:' && _crPage.protocol !== 'https:') return true;
     return false;
   }
+  // 刀corb-img（wptfyi-network DC-2）：跨源 no-cors img 响应 CORB nosniff 门判据
+  //（img 车道专用——调用点 settleFetch 以 _zwImgChannel 快照入门，wire 级响应头
+  // 完整可达；暴露响应经 cors 过滤剥非 safelisted 头，img 元素臂读不到 XCO）。
+  // mimesniff html/json/xml MIME type 集阻止臂：nosniff 在场且跨源时，CT
+  // essence ∈ 集（text/html、text/json、application/json、text/xml、
+  // application/xml、application/xhtml+xml、+json/+xml 后缀；essence 经
+  // parse-a-MIME-type 小写归一——大小写/参数变体同拦）→ blocked。放行面＝
+  // 空/非 sensical CT（extract failure）、image/*（image/svg+xml 先于 +xml
+  // 后缀豁免）、text/css、JavaScript MIME types、application/dash+xml
+  //（media 格式豁免——corb/img-mime-types-coverage passes 注释「video
+  // format」）。同源不拦（nosniff/image.html 同源 text/html 臂期望放行——
+  // 语料「CORB ignores same-origin requests」注记；跨源判据 = 响应 URL
+  // origin ≠ 文档 origin，_zwCorpBlocked 同形 host 比对）。ORB 窄放行面
+  //（text/css/JS16 全放、office/zip/multipart/csv 等全 block）与 corb 语料对
+  // dash+xml/octet-stream 期望分裂＝上游两测试语义冲突，本门取 corb 广 block
+  // 集零 P2F 形——orb 残 39F（窄放行面差）挂后续刀勘根。
+  //   https://mimesniff.spec.whatwg.org/#html-mime-type
+  //   https://mimesniff.spec.whatwg.org/#json-mime-type
+  //   https://mimesniff.spec.whatwg.org/#xml-mime-type
+  function _zwCorbBlocked(_cbResp, _cbUrl) {
+    var _cbXn = null;
+    try { _cbXn = _cbResp.headers.get('x-content-type-options'); } catch (_eCb1) {}
+    if (!_zwXctoNosniff(_cbXn)) return false;
+    var _cbPage = null;
+    var _cbRes = null;
+    try { _cbPage = new URL(_zwCurrentHref()); } catch (_eCb2) {}
+    try { _cbRes = new URL(String(_cbUrl), _cbPage ? _cbPage.href : undefined); } catch (_eCb3) {}
+    if (!_cbPage || !_cbRes) return false;
+    if ((_cbPage.protocol + '//' + _cbPage.host) === (_cbRes.protocol + '//' + _cbRes.host)) return false;
+    var _cbCt = null;
+    try { _cbCt = _cbResp.headers.get('content-type'); } catch (_eCb4) {}
+    var _cbExt = null;
+    try { _cbExt = _zwExtractMime(_cbCt); } catch (_eCb5) {}
+    if (!_cbExt) return false;
+    var _cbEss = _cbExt.essence;
+    if (_cbEss.slice(0, 6) === 'image/' || _cbEss === 'text/css'
+        || _cbEss === 'application/dash+xml' || _zwIsJsMimeEssence(_cbEss)) return false;
+    return _cbEss === 'text/html' || _cbEss === 'text/json'
+      || _cbEss === 'application/json' || _cbEss === 'text/xml'
+      || _cbEss === 'application/xml' || _cbEss === 'application/xhtml+xml'
+      || _cbEss.slice(-5) === '+json' || _cbEss.slice(-4) === '+xml';
+  }
   // 刀fetch-metadata（wptfyi-network DC-2 fetch/api 余量分片）：stylesheet
   // 车道 crossorigin 臂计数——link CORS settings attribute 非空（anonymous/
   // use-credentials）→ 请求 mode cors（HTML link processing model potential
@@ -11203,6 +11245,25 @@
           if ((mode === 'no-cors' || _zwImgChannel ||
               (_zwScriptChannel && !_zwScriptCorsSnap)) &&
               _zwCorpBlocked(response, hopUrl || url)) {
+            settled = true;
+            delete globalThis.__zw_pending[currentId || id];
+            reject(new TypeError('Failed to fetch'));
+            return;
+          }
+          // 刀corb-img（wptfyi-network DC-2）：跨源 no-cors img 响应 CORB nosniff
+          // 门——mimesniff html/json/xml MIME type 集阻止臂（判据面
+          // corb/img-mime-types-coverage：blocklist 15 臂全 onerror＝html/json/
+          // xml essence 含 +json/+xml 后缀与大小写/参数变体；passes 21 臂全
+          // onload＝空 CT/image/*（svg+xml 先豁免）/text/css/JS 族/dash+xml
+          // media 豁免/json-xml-ish 非集形）。同源不拦（nosniff/image.html 同源
+          // text/html 臂期望放行）。ORB 窄放行面与 corb 语料期望分裂＝上游两
+          // 测试语义冲突，取 corb 广 block 集零 P2F 形，orb 残 39F 挂后续刀勘根。
+          // 门置于 wire 级（暴露响应经 cors 过滤剥 XCO——img 元素臂读不到）；
+          // blocked → network error（TypeError reject，img 臂 .catch → _imFail →
+          // error 事件，_zwCorpBlocked 阻止臂同形）。
+          //   https://mimesniff.spec.whatwg.org/#html-mime-type
+          //   https://fetch.spec.whatwg.org/#cross-origin-resource-policy-check
+          if (_zwImgChannel && _zwCorbBlocked(response, hopUrl || url)) {
             settled = true;
             delete globalThis.__zw_pending[currentId || id];
             reject(new TypeError('Failed to fetch'));
