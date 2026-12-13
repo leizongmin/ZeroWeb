@@ -1999,7 +1999,68 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         // （逐索引 zip 等长列表，省初值，逗号连接），Chromium 150 oracle 锚定。
         "transition" => transition_shorthand_to_css(style),
         "animation" => animation_shorthand_to_css(style),
+        // ── CSS Anchor Positioning（css-anchor-position-1）anchor 族五长手 ──
+        // computed = as-specified 恒等折叠（初始值/槽位折叠单点见
+        // anchor_family_computed_to_css——shim plain 臂同源）。刀 ANCHOR-INTERP：
+        // canonicalize（js_anim/cssa/过渡咨询共享）apply+串化往返与过渡端点捕获
+        // 依赖本面——此前默认 '' 使往返恒等 None（咨询恒回落级联）、端点空串拒
+        // 登记（AD 过渡不启动）。
+        // https://drafts.csswg.org/css-anchor-position-1/
+        "anchor-name" | "position-anchor" | "position-try-order" | "position-try-fallbacks" | "position-area" => {
+            anchor_family_computed_to_css(style, prop)
+        }
         _ => String::new(),
+    }
+}
+
+/// anchor 族五长手 gCS 串化（css-anchor-position-1，刀 ANCHOR-INTERP）：
+/// computed = as-specified 恒等折叠——初始值/文法归一单点
+/// dom_bindings::anchor_props::computed_value（shim plain 臂
+/// __zw_anchor_computed 同源）；position-area 槽位折叠单点
+/// dom_bindings::position_area::computed_value（part01c plain 臂同源）。
+/// canonicalize（js_anim/cssa/过渡咨询共享）apply+串化往返与过渡端点捕获
+/// 依赖本面——此前默认 '' 使往返恒等 None（咨询恒回落级联）、端点空串拒
+/// 登记（AD 过渡不启动）。
+/// https://drafts.csswg.org/css-anchor-position-1/
+fn anchor_family_computed_to_css(style: &ComputedStyle, prop: &str) -> String {
+    #[cfg(feature = "v8")]
+    {
+        match prop {
+            "anchor-name" => crate::dom_bindings::anchor_props::computed_value(
+                "anchor-name",
+                style.anchor_name.as_deref().unwrap_or(""),
+            ),
+            "position-anchor" => crate::dom_bindings::anchor_props::computed_value(
+                "position-anchor",
+                style.position_anchor.as_deref().unwrap_or(""),
+            ),
+            "position-try-order" => crate::dom_bindings::anchor_props::computed_value(
+                "position-try-order",
+                style.position_try_order.as_deref().unwrap_or(""),
+            ),
+            "position-try-fallbacks" => crate::dom_bindings::anchor_props::computed_value(
+                "position-try-fallbacks",
+                style.position_try_fallbacks.as_deref().unwrap_or(""),
+            ),
+            // position-area 初始值 none（css-anchor-position-1
+            // §position-area-property computed value: none）——
+            // position_area::computed_value 无空声明初始值映射（'' 直落原样），
+            // 空槽在此归一，保 canonicalize 往返对显式 none 形恒等
+            //（ser0=ser1="none" → None 回落 echo）。
+            "position-area" if style.position_area.as_deref().is_none_or(|v| v.trim().is_empty()) => "none".to_string(),
+            "position-area" => {
+                crate::dom_bindings::position_area::computed_value(style.position_area.as_deref().unwrap_or_default())
+            }
+            _ => String::new(),
+        }
+    }
+    // FIXME: quickjs 通道 anchor 族 gCS 串化未镜像 dom_bindings（DC-7 双引擎
+    // 对等挂账），暂回落空串（本刀前尾门行为；js_dom_bridge decl_supported
+    // grid 臂 cfg 成对先例同款）。
+    #[cfg(not(feature = "v8"))]
+    {
+        let _ = (style, prop);
+        String::new()
     }
 }
 

@@ -25091,9 +25091,23 @@
           // parse_offset_position_value 全文法受理（css-motion-1 §offset-position
           // normal | auto | <position>）＋gCS 串化恒等。normal 端点同豁免
           //（语料语法域内，tick verbatim 通道同面）。
+          // 刀 ANCHOR-INTERP（wptfyi-css，2026-12-13，zw-anchor-interp-k372）：
+          // position-anchor 裸 'auto'/position-try-order 裸 'normal' 端点豁免——
+          // ③ 门对 auto↔--foo/normal↔most-width 端点对置 unsafe 不注册
+          //（property-interpolations 页 WAAPI 残 4F×2 组：at(0.5)+ 期望 to、
+          // got 恒 underlying 静态初值＝门独病法证形；CSSA/CT 同端点组
+          // allow-discrete 双通道全 Pass＝引擎离散链无恙，k169/k177/k182/k338
+          // 同形）。引擎链在位：tick 通用离散翻转臂（css-values-4 §8.5.6
+          // verbatim ≥0.5→to）＋apply 写臂五长手全形受理（初值 None 同未声明）
+          // ＋canonicalize 串化（anchor_props/position_area::computed_value
+          // 初值单点，js_anim/cssa/过渡咨询共享）＋transition_registry AD
+          // discrete 登记臂（css-anchor-position-1 各 propdef animation type:
+          // discrete）。anchor-name/position-area/position-try-fallbacks 初值
+          // 'none' 非裸关键字表成员不中本门，无豁免必要。
+          // https://drafts.csswg.org/css-anchor-position-1/
           // https://drafts.csswg.org/web-animations-1/#processing-a-keyframes-argument
           if ((/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
-               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position)$/.test(_zwWaapiPropKebab(_zgk)) ||
+               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order)$/.test(_zwWaapiPropKebab(_zgk)) ||
                  (/^(width|height|min-width|max-width|min-height|max-height)$/.test(_zwWaapiPropKebab(_zgk)) &&
                   /^(auto|fit-content|min-content|max-content|stretch|none)$/.test(_zgvT))))) {
             _zwUnsafe = true; break;

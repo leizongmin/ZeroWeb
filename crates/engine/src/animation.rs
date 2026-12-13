@@ -7806,6 +7806,16 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         "font-family" | "font-style" | "font-stretch" | "line-height" => {
             zero_style_system::apply_property_value(style, name, value);
         }
+        // 刀 ANCHOR-INTERP（wptfyi-css，2026-12-13）：css-anchor-position-1
+        // anchor 族五长手动画写达臂——委托 style-system 单声明 apply（原文
+        // 小写存储，apply.rs anchor 族臂同矩阵）。此前落 `_` 默认臂静默丢弃 →
+        // canonicalize（js_anim/cssa/过渡咨询共享）apply+串化往返恒等返 None →
+        // 咨询恒回落级联静态值（property-interpolations.html 230F：CSS
+        // Animations/Web Animations 通道 ≥0.5 不翻转根因）。
+        // https://drafts.csswg.org/css-anchor-position-1/
+        "anchor-name" | "position-anchor" | "position-area" | "position-try-order" | "position-try-fallbacks" => {
+            zero_style_system::apply_property_value(style, name, value);
+        }
         // variant-caps 无 style-system 单声明臂（apply.rs 零命中）——值域文法
         // 直写（css-fonts-4 §font-variant-caps-prop，`<'font-variant-caps'>`
         // 七关键字；无效值落 store 前门拒，动画覆盖面解析失败静默跳过）。

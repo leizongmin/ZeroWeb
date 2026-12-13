@@ -21687,7 +21687,18 @@
                 && typeof globalThis.__zwPlainComputed === 'function') {
               try {
                 var _paGV = globalThis.__zwPlainComputed(elt, kp);
-                if (_paGV !== '') return _paGV;
+                if (_paGV !== '') {
+                  // 刀 ANCHOR-INTERP：活动动画/过渡 override 值可 ≠ 静态折叠——
+                  // host 咨询值非空、非 css-wide 字面量回声、且 ≠ plain 折叠时采
+                  // host（族计算值空间无 css-wide 合形，五字面量恒为回声）。
+                  // 静态面 host 折叠单点与 plain 同源（position_area::
+                  // computed_value）恒等不触发，零漂移。
+                  // https://drafts.csswg.org/css-anchor-position-1/
+                  if (_csGV !== '' && _csGV !== 'initial' && _csGV !== 'inherit'
+                      && _csGV !== 'unset' && _csGV !== 'revert'
+                      && _csGV !== 'revert-layer' && _csGV !== _paGV) return _csGV;
+                  return _paGV;
+                }
               } catch (_ePAGV) {}
             }
             // wptfyi-css 组F：anchor 族宿主回声覆盖（position-area 同构——host 对
@@ -21702,7 +21713,20 @@
                 && typeof globalThis.__zwPlainComputed === 'function') {
               try {
                 var _anGV = globalThis.__zwPlainComputed(elt, kp);
-                if (_anGV !== '') return _anGV;
+                if (_anGV !== '') {
+                  // 刀 ANCHOR-INTERP：活动动画/过渡 override 值可 ≠ 静态折叠——
+                  // host 咨询值非空、非 css-wide 字面量回声、且 ≠ plain 折叠时采
+                  // host（族计算值空间无 css-wide 合形，字面量恒为回声）。静态面
+                  // host 折叠单点与 plain 同源（anchor_props::computed_value）
+                  // 恒等不触发，零漂移。position-visibility/anchor-scope/
+                  // position-try 简写刀面未接 host 串化臂——host 恒回声字面量，
+                  // 本门不触发维持 plain 优先零漂移。
+                  // https://drafts.csswg.org/css-anchor-position-1/
+                  if (_csGV !== '' && _csGV !== 'initial' && _csGV !== 'inherit'
+                      && _csGV !== 'unset' && _csGV !== 'revert'
+                      && _csGV !== 'revert-layer' && _csGV !== _anGV) return _csGV;
+                  return _anGV;
+                }
               } catch (_eANGV) {}
             }
             // DC-2 次批：宿主 partial-parse 抢答覆盖（注释形/currentcolor/

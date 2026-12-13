@@ -2206,6 +2206,20 @@ pub fn apply_property_value_with_quirks(
             }
             return true;
         }
+        "position-try-order" => {
+            // css-anchor-position-1 §position-try-order：五关键字（normal/
+            // most-width/most-height/most-block-size/most-inline-size）；normal/
+            // 空 → None 语义同未声明。原文小写存储（族面同矩阵——文法校验单点
+            // 在 engine dom_bindings::anchor_props，动画/过渡咨询 canonicalize
+            // 往返消费，刀 ANCHOR-INTERP）。
+            let v = value.trim().to_ascii_lowercase();
+            if v.is_empty() || v == "normal" {
+                style.position_try_order = None;
+            } else {
+                style.position_try_order = Some(v.into_boxed_str());
+            }
+            return true;
+        }
         "overflow-x" => {
             if let Some(v) = values::parse_overflow(value) {
                 style.overflow_x = v;

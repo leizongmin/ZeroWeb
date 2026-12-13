@@ -500,7 +500,7 @@ const TRANSITIONABLE_PROPERTIES: [&str; 109] = [
 /// mask-image 此前 A/B 定谳不入 [`TRANSITIONABLE_PROPERTIES`]（plain 面端点跨块
 /// 陈旧），allow-discrete 面按本表显式接入——plain 面清单不变。
 /// <https://drafts.fxtf.org/css-masking-1/#the-mask-image>
-const DISCRETE_TRANSITIONABLE: [&str; 27] = [
+const DISCRETE_TRANSITIONABLE: [&str; 32] = [
     "mask",
     "mask-image",
     "font-size-adjust",
@@ -568,6 +568,19 @@ const DISCRETE_TRANSITIONABLE: [&str; 27] = [
     "grid-column-start",
     "grid-column-end",
     "grid-template-areas",
+    // 刀 ANCHOR-INTERP（wptfyi-css，2026-12-13）：css-anchor-position-1 anchor
+    // 族五长手 discrete-only（css-anchor-position-1 各 propdef animation type:
+    // discrete；仅 allow-discrete 可过渡，css-transitions-2
+    // §transition-behavior-property）——`all` 通配 allow-discrete 位并入管辖
+    // （显式名单位本就照常登记）。求值端 eased≥0.5 翻转通用臂在位；canonicalize
+    // 往返（apply+串化臂）刀 ANCHOR-INTERP 同批接入。驱动：
+    // property-interpolations.html allow-discrete 双通道 78F。
+    // <https://drafts.csswg.org/css-anchor-position-1/>
+    "anchor-name",
+    "position-anchor",
+    "position-area",
+    "position-try-order",
+    "position-try-fallbacks",
 ];
 
 /// 单属性登记（显式声明与 `all` 通配展开共用）：duration≤0 / 端点空串同值 /
@@ -1483,6 +1496,153 @@ mod tests {
             "eased(0.5)=0.6≥0.5 → 离散 to='visible' 或终值巧合回落级联，got {v:?}"
         );
         clear_all();
+    }
+
+    /// anchor 族 AD 对构造（刀 ANCHOR-INTERP，css-anchor-position-1；harness seek
+    /// 形同 [`make_cv_pair`]——duration=100s + delay=-50s +
+    /// bezier(0,(8at−1)/6,1,·) + allow-discrete 位；端点由调用方直填字段）。
+    fn make_anchor_ad_pair(
+        at: f64,
+        property: &str,
+        set_field: impl Fn(&mut ComputedStyle, bool),
+    ) -> (ComputedStyle, ComputedStyle) {
+        let mut prev = ComputedStyle::default();
+        let mut new = ComputedStyle::default();
+        set_field(&mut prev, false);
+        set_field(&mut new, true);
+        new.transition_property = vec![property.to_string()];
+        new.transition_behavior = vec!["allow-discrete".to_string()];
+        new.transition_duration = vec![100.0];
+        new.transition_delay = vec![-50.0];
+        let c = (8.0 * at - 1.0) / 6.0;
+        new.transition_timing_function = vec![TimingFunctionValue::CubicBezier(0.0, c, 1.0, c)];
+        (prev, new)
+    }
+
+    /// 刀 ANCHOR-INTERP 端到端钉（css-anchor-position-1 #anchor-name-prop；页锚
+    /// property-interpolations.html allow-discrete 双通道 78F）：anchor-name
+    /// `--foo`→`--bar` 离散对——端点经 serialize 臂 as-specified 恒等 echo 捕获
+    /// （strict 探针默认臂 None → 离散登记），at=0.3 eased<0.5 → from、at=0.6
+    /// eased≥0.5 → to（终值巧合回落级联合法）。修复前 serialize 默认空串拒登记
+    /// ＝gCS 恒静态终值。
+    #[test]
+    fn test_anchor_name_ad_discrete_flip() {
+        let html = r#"<html><body><div id="t"></div></body></html>"#;
+        let doc = parse_html(html);
+        let nid = crate::find_by_selector(&doc, "#t").expect("target");
+        clear_all();
+        let (prev, new) = make_anchor_ad_pair(0.3, "anchor-name", |st, to| {
+            st.anchor_name = Some(if to { "--bar" } else { "--foo" }.into());
+        });
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "anchor-name", &base, None).expect("override");
+        assert_eq!(v, "--foo", "eased(0.5)=0.3<0.5 → 离散 from='--foo'，got {v}");
+        clear_all();
+        let (prev, new) = make_anchor_ad_pair(0.6, "anchor-name", |st, to| {
+            st.anchor_name = Some(if to { "--bar" } else { "--foo" }.into());
+        });
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "anchor-name", &base, None);
+        assert!(
+            v.is_none() || v.as_deref() == Some("--bar"),
+            "eased(0.5)=0.6≥0.5 → 离散 to='--bar' 或终值巧合回落级联，got {v:?}"
+        );
+        clear_all();
+    }
+
+    /// 刀 ANCHOR-INTERP 端到端钉（css-anchor-position-1 #position-try-order-prop）：
+    /// position-try-order `normal`（未声明槽 → serialize 初始值 echo）→
+    /// `most-width` 离散对，at=0.3 → from='normal'、at=0.6 → to（终值巧合回落
+    /// 级联合法）。修复前空槽 ser='' 被 from.is_empty() 门拒登记。
+    #[test]
+    fn test_position_try_order_ad_flip_from_initial() {
+        let html = r#"<html><body><div id="t"></div></body></html>"#;
+        let doc = parse_html(html);
+        let nid = crate::find_by_selector(&doc, "#t").expect("target");
+        clear_all();
+        let (prev, new) = make_anchor_ad_pair(0.3, "position-try-order", |st, to| {
+            st.position_try_order = to.then(|| "most-width".into());
+        });
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "position-try-order", &base, None).expect("override");
+        assert_eq!(v, "normal", "eased(0.5)=0.3<0.5 → 离散 from='normal'，got {v}");
+        clear_all();
+        let (prev, new) = make_anchor_ad_pair(0.6, "position-try-order", |st, to| {
+            st.position_try_order = to.then(|| "most-width".into());
+        });
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "position-try-order", &base, None);
+        assert!(
+            v.is_none() || v.as_deref() == Some("most-width"),
+            "eased(0.5)=0.6≥0.5 → 离散 to='most-width' 或终值巧合回落级联，got {v:?}"
+        );
+        clear_all();
+    }
+
+    /// 刀 ANCHOR-INTERP canonicalize 往返钉（js_anim/cssa/过渡咨询共享咨询——
+    /// apply_single_property 五长手委托臂 + serialize_computed_property_impl 五
+    /// 串化臂往返）：换值 → Some(canonical 形)；同值/初始值归一恒等 → None
+    /// （echo 回落合法——css-transitions 咨询侧可观察契约）。修复前默认 '' 使
+    /// 往返恒等 None＝ANIM/WAAPI 通道 ≥0.5 不翻转根因。
+    #[test]
+    fn test_anchor_family_canonicalize_roundtrip() {
+        let mut base = ComputedStyle::default();
+        base.anchor_name = Some("--foo".into());
+        base.position_anchor = Some("--bar".into());
+        base.position_try_order = Some("most-width".into());
+        base.position_try_fallbacks = Some("--f1".into());
+        base.position_area = Some("center".into());
+        // 换值 → canonical 形（position-area 双关键字轴序折叠——serialize_decl_pair
+        // canonical 固定序）。
+        assert_eq!(
+            canonicalize("anchor-name", "--baz", &base, None).as_deref(),
+            Some("--baz")
+        );
+        assert_eq!(
+            canonicalize("position-anchor", "--qux", &base, None).as_deref(),
+            Some("--qux")
+        );
+        assert_eq!(
+            canonicalize("position-try-order", "most-height", &base, None).as_deref(),
+            Some("most-height")
+        );
+        assert_eq!(
+            canonicalize("position-try-fallbacks", "--f2", &base, None).as_deref(),
+            Some("--f2")
+        );
+        assert_eq!(
+            canonicalize("position-area", "top center", &base, None).as_deref(),
+            Some("center top")
+        );
+        // 同值 → 恒等 None（echo 回落）。
+        assert_eq!(canonicalize("anchor-name", "--foo", &base, None), None);
+        assert_eq!(canonicalize("position-anchor", "--bar", &base, None), None);
+        assert_eq!(canonicalize("position-try-order", "most-width", &base, None), None);
+        assert_eq!(canonicalize("position-try-fallbacks", "--f1", &base, None), None);
+        assert_eq!(canonicalize("position-area", "center", &base, None), None);
+        // 初始值面：空基（未声明）换值 → canonical；显式 none 对空基恒等
+        // （serialize 空槽归一初始值 none——css-anchor-position-1 各 prop
+        // computed value）。
+        let empty = ComputedStyle::default();
+        assert_eq!(canonicalize("anchor-name", "--a", &empty, None).as_deref(), Some("--a"));
+        assert_eq!(
+            canonicalize("position-anchor", "--b", &empty, None).as_deref(),
+            Some("--b")
+        );
+        assert_eq!(
+            canonicalize("position-try-order", "most-width", &empty, None).as_deref(),
+            Some("most-width")
+        );
+        assert_eq!(
+            canonicalize("position-area", "center", &empty, None).as_deref(),
+            Some("center")
+        );
+        assert_eq!(canonicalize("position-area", "none", &empty, None), None);
+        assert_eq!(canonicalize("position-try-order", "normal", &empty, None), None);
     }
 
     /// text-shadow 对构造（橙 `rgb(255, 165, 0) 10px 30px 10px` → 绿

@@ -398,6 +398,10 @@ pub struct ComputedStyle {
     /// last-successful 状态机，custom `--pt` 需 shim 期 fallback 应用引擎），
     /// 声明承载供门控与后续 fallback 引擎消费。非继承。
     pub position_try_fallbacks: Option<Box<str>>,
+    /// `position-try-order` 属性原文（css-anchor-position-1 §position-try-order；
+    /// normal/空 → None 语义同未声明；五关键字文法校验单点在 engine
+    /// dom_bindings::anchor_props）。非继承。
+    pub position_try_order: Option<Box<str>>,
     /// `top: anchor(...)` 声明原文（css-anchor-position-1 §anchor；仅含
     /// `anchor(` 函数形的声明承载——布局期 anchor_pos pass 求值后回填 inset，
     /// 本字段置位时对应 inset 槽存 Auto。None = 非 anchor() 声明/未声明）。
@@ -1209,6 +1213,7 @@ impl ComputedStyle {
             &self.position_anchor,
             &self.position_area,
             &self.position_try_fallbacks,
+            &self.position_try_order,
             &self.anchor_inset_top,
             &self.anchor_inset_right,
             &self.anchor_inset_bottom,
