@@ -16750,8 +16750,28 @@
   }
   // R3310：source → wire 串（同步）。返 null 表 source 不可识别/解码失败（调用方 reject）。
   // 三 source 分发：Blob（host 解码）/ ImageData（JS 直接编码）/ HTMLCanvasElement（getImageData 取 wire）。
+  // k312：SVG <image> 元素 href 读点（SVGImageElement——非 HTML img，无 naturalWidth
+  // 链）：getAttributeNS(xlink,'href') → 'xlink:href' 限定名 → SVG2 'href' 三级回落。
+  function _zwSvgImageHref(src) {
+    try {
+      if (typeof src.getAttributeNS === 'function') {
+        var h = String(src.getAttributeNS('http://www.w3.org/1999/xlink', 'href') || '');
+        if (h) return h;
+      }
+    } catch (_eSvgH1) {}
+    try { var h2 = String(src.getAttribute('xlink:href') || ''); if (h2) return h2; } catch (_eSvgH2) {}
+    try { return String(src.getAttribute('href') || ''); } catch (_eSvgH3) { return ''; }
+  }
   function _zwImageBitmapSourceToWire(src) {
     if (!src) return null;
+    // ImageBitmap 源（k312——R3310 诚实范围② 落地）：clone——共享 wire 串（JS 串不可变，
+    // close() 置自身槽不影响他例；drawImage 位图源同款 duck 判）。closed 位图（_closed
+    // 或尺寸归零）→ null（调用方 InvalidStateError reject——spec closed 位图禁再造）。
+    // https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-createimagebitmap
+    if (src._zwBitmapWire !== undefined) {
+      if (src._closed === true || (src.width | 0) <= 0 || (src.height | 0) <= 0) return null;
+      return String(src._zwBitmapWire);
+    }
     // Blob：有 _parts + size（instanceof Blob 或 duck-type）。字节 → base64 data URI → host decodeImageBitmap。
     var isBlob = src instanceof Blob || (src._parts !== undefined && typeof src.size === 'number');
     if (isBlob) {
@@ -16790,6 +16810,17 @@
       if (!imgSrc) return null;
       var iwire = _zwImgSourceWire5277(imgSrc);
       return iwire ? iwire : null;
+    }
+    // SVGImageElement 源（k312——SVG ns <image> 元素，localName 'image'，无
+    // naturalWidth/getContext）：href 读点 → _zwImgSourceWire5277（与 img 源同
+    // settle 表/host wire 栅格链——bitmap PNG 与 vector SVG 同路径）。
+    // https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-createimagebitmap
+    if (typeof src.getAttribute === 'function' &&
+        String(src.localName || '').toLowerCase() === 'image') {
+      var svgHref = _zwSvgImageHref(src);
+      if (!svgHref) return null;
+      var svgWire = _zwImgSourceWire5277(svgHref);
+      return svgWire ? svgWire : null;
     }
     // HTMLCanvasElement：有 getContext（canvas 元素）。经 getImageData 取全 canvas wire（镜像 drawImage canvas 源）。
     if (typeof src.getContext === 'function') {
@@ -17013,6 +17044,12 @@
             bmUnclean = _zwCanvasSrcCrossOrigin((src.getAttribute ? String(src.getAttribute('src') || '') : '') || String(src.src || ''));
           } else if (typeof src.getContext === 'function' && src._ctx) {
             bmUnclean = !!src._ctx._zwUnclean;
+          } else if (src._zwBitmapWire !== undefined) {
+            // k312：ImageBitmap 源 → 位图 origin-clean 继承源位图（spec clone 语义）。
+            bmUnclean = !!src._zwBitmapUnclean;
+          } else if (String(src.localName || '').toLowerCase() === 'image') {
+            // k312：SVGImageElement 源 → href 跨源判（同 img src 判式）。
+            bmUnclean = _zwCanvasSrcCrossOrigin(_zwSvgImageHref(src));
           }
         }
         var bm = _zwMakeImageBitmap(wire);
@@ -17040,6 +17077,26 @@
         // p3 位图在 srgb 画布上的转换基准——createImageBitmap.p3.rgba.unorm8）。
         if (src && src.data && typeof src.colorSpace === 'string') {
           bm._zwBitmapCs = src.colorSpace;
+        }
+        // k312：ImageBitmap 源的 float16 覆盖层与色彩空间承持（clone 语义——
+        // bitmap→bitmap 往返保持原始浮点与转换基准；裁剪/翻转与 wire 变换同步，
+        // 镜像上方 ImageData F16 路径）。
+        if (src && src._zwBitmapF16 && src._zwBitmapF16.length) {
+          var bwS = src.width | 0;
+          var bhS = src.height | 0;
+          if (bwS > 0 && bhS > 0) {
+            var rawB = src._zwBitmapF16;
+            if (sw != null || sh != null) {
+              rawB = _zwCropF16Data(rawB, bwS, bhS, sx, sy, sw, sh);
+            }
+            if (flipY) {
+              rawB = _zwFlipF16DataY(rawB, bm.width, bm.height);
+            }
+            bm._zwBitmapF16 = rawB;
+          }
+        }
+        if (src && typeof src._zwBitmapCs === 'string' && src._zwBitmapCs) {
+          bm._zwBitmapCs = src._zwBitmapCs;
         }
         return bm;
       });
