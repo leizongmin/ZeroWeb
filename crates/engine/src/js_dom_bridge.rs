@@ -7675,8 +7675,18 @@ fn decl_supported(style: &mut zero_style_system::ComputedStyle, prop: &str, val:
         if val.contains("var(") {
             return true;
         }
-        return crate::dom_bindings::grid_cssom::expand_grid_template_shorthand(&prop.to_ascii_lowercase(), val)
-            .is_some();
+        #[cfg(feature = "v8")]
+        {
+            return crate::dom_bindings::grid_cssom::expand_grid_template_shorthand(&prop.to_ascii_lowercase(), val)
+                .is_some();
+        }
+        // FIXME: quickjs 通道 grid/grid-template 简写文法面未镜像 dom_bindings
+        //（DC-7 双引擎对等挂账），暂回落 false（position-area 臂先例同型，
+        // 与该刀前置的注册表尾门行为一致）。
+        #[cfg(not(feature = "v8"))]
+        {
+            return false;
+        }
     }
     // 刀 GRID-LANES-REGISTER：`grid-lanes` 简写 supports 门前置（template 臂
     // 同型——文法面由写面展开同一解析单点 expand_grid_lanes_shorthand 裁决
@@ -7687,7 +7697,16 @@ fn decl_supported(style: &mut zero_style_system::ComputedStyle, prop: &str, val:
         if val.contains("var(") {
             return true;
         }
-        return crate::dom_bindings::grid_lanes_cssom::expand_grid_lanes_shorthand("grid-lanes", val).is_some();
+        #[cfg(feature = "v8")]
+        {
+            return crate::dom_bindings::grid_lanes_cssom::expand_grid_lanes_shorthand("grid-lanes", val).is_some();
+        }
+        // FIXME: quickjs 通道 grid-lanes 简写文法面未镜像 dom_bindings（DC-7
+        // 对等挂账），暂回落 false（grid 臂同型）。
+        #[cfg(not(feature = "v8"))]
+        {
+            return false;
+        }
     }
     // 刀 CSZ-SER：`size`/`min-size`/`max-size` 简写 supports 门前置（grid-lanes
     // 臂同型——known_properties 注册表只列维度长手，尾门对简写名恒假；文法面
@@ -7703,7 +7722,16 @@ fn decl_supported(style: &mut zero_style_system::ComputedStyle, prop: &str, val:
         if val.contains("var(") {
             return true;
         }
-        return crate::dom_bindings::css_style_declaration::size_shorthand_supported(prop, val);
+        #[cfg(feature = "v8")]
+        {
+            return crate::dom_bindings::css_style_declaration::size_shorthand_supported(prop, val);
+        }
+        // FIXME: quickjs 通道 size/min/max-size 简写文法面未镜像 dom_bindings
+        //（DC-7 对等挂账），暂回落 false（grid 臂同型）。
+        #[cfg(not(feature = "v8"))]
+        {
+            return false;
+        }
     }
     // css-values-5 §interpolate-size：属性在 known_properties 注册表外
     //（decl_supported 尾门 contains 恒假 → interpolate-size-interpolation

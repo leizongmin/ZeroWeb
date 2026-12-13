@@ -1923,21 +1923,9 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         "grid-lanes-pack" => style.grid_lanes_pack.clone().unwrap_or_else(|| "normal".to_string()),
         "fit-tolerance" => grid_lanes_tolerance_to_css(&style.fit_tolerance, font_size_px),
         "flow-tolerance" => grid_lanes_tolerance_to_css(&style.flow_tolerance, font_size_px),
-        // grid-lanes 简写 gCS 重组（serialization 页 gCS.gridLanes 通道）：四
-        // longhand 字段重组，全缺省兜底 'column'（computed 无缺席语义）；
-        // computed 通道 direction 先行 canonical fill-first（specified 保序在
-        // reconstruct 核心，gCS.direction-computed 页钉同源）。
-        "grid-lanes" => crate::dom_bindings::grid_lanes_cssom::reconstruct_grid_lanes_shorthand(
-            style.grid_template_areas.as_deref(),
-            style.grid_template_rows.as_deref(),
-            style.grid_template_columns.as_deref(),
-            style
-                .grid_lanes_direction
-                .as_deref()
-                .and_then(zero_style_system::property::canonical_grid_lanes_direction)
-                .as_deref(),
-        )
-        .unwrap_or_else(|| "column".to_string()),
+        // grid-lanes 简写 gCS 重组走 [`grid_lanes_shorthand_to_css`]（四
+        // longhand 通道与 quickjs 回落形见该函数注记）。
+        "grid-lanes" => grid_lanes_shorthand_to_css(style),
         // ── containment 簇（R2741）── content-visibility（3 关键字，初值 visible）+
         // contain-intrinsic-width/height（Option<LengthValue>，None→none，CSS Sizing 4 初值
         // none；KC-4：auto 旗标回显 `auto <len>` 前缀）。
@@ -6011,6 +5999,35 @@ fn grid_lanes_tolerance_to_css(value: &Option<String>, font_size_px: f64) -> Str
     match parse_length(v) {
         Some(lv) => length_to_css(&lv, font_size_px),
         None => v.to_string(),
+    }
+}
+
+// grid-lanes 简写 gCS 重组（serialization 页 gCS.gridLanes 通道）：四
+// longhand 字段重组，全缺省兜底 'column'（computed 无缺席语义）；
+// computed 通道 direction 先行 canonical fill-first（specified 保序在
+// reconstruct 核心，gCS.direction-computed 页钉同源）。
+fn grid_lanes_shorthand_to_css(style: &ComputedStyle) -> String {
+    #[cfg(feature = "v8")]
+    {
+        crate::dom_bindings::grid_lanes_cssom::reconstruct_grid_lanes_shorthand(
+            style.grid_template_areas.as_deref(),
+            style.grid_template_rows.as_deref(),
+            style.grid_template_columns.as_deref(),
+            style
+                .grid_lanes_direction
+                .as_deref()
+                .and_then(zero_style_system::property::canonical_grid_lanes_direction)
+                .as_deref(),
+        )
+        .unwrap_or_else(|| "column".to_string())
+    }
+    // FIXME: quickjs 通道 grid-lanes gCS 重组未镜像 dom_bindings（DC-7
+    // 双引擎对等挂账），暂回落初值 'column'（reconstruct unwrap_or_else
+    // 兜底同形；js_dom_bridge decl_supported grid-lanes 臂同款）。
+    #[cfg(not(feature = "v8"))]
+    {
+        let _ = style;
+        "column".to_string()
     }
 }
 
