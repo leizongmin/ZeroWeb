@@ -1,7 +1,7 @@
 # k365 判读收账：流式 sanitizer×template 三族 36F 收口
 
 蓝图/勘形：[2026-12-13-k365-stream-sanitizer-pending-text-survey.md](2026-12-13-k365-stream-sanitizer-pending-text-survey.md)（含 k366 候选勘形 §5）。
-电池工件：tmpfs 源 `/tmp/k363-work/k365-{base,new}-{dp,tt,wc,dom}.log|.err|.exit`＋链日志 `k365-battery.log`＋发射/判读脚本＋2 solo 日志＋landing solo 三件已复制入 [k365-battery/](k365-battery/)（38 件，4.1MB——大件 dom/wc 腿日志 gzip、小件平文，`add -f` 入库——k364 先例，跨轮 comm/锚核对依赖历史电池日志在库；判读数已全文转录本档）。
+电池工件：tmpfs 源 `/tmp/k363-work/k365-{base,new}-{dp,tt,wc,dom}.log|.err|.exit`＋链日志 `k365-battery.log`＋发射/判读脚本＋2 solo 日志＋landing solo 三件已复制入 [k365-battery/](k365-battery/)（38 件，4.1MB——大件 dom/wc 腿日志 gzip、小件平文，`add -f` 入库——k364 先例，跨轮 comm/锚核对依赖历史电池日志在库；判读数已全文转录本档）。发射脚本归档件为路径规范化形（line 5 `cd "$(git rev-parse --show-toplevel)"`，余字节与运行原件恒等；运行原件含本机路径不入库，md5 `5d3fffe3` 于发射时记档）。
 
 ## 字节绑定链（双 bin）
 
