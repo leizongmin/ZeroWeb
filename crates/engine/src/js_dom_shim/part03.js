@@ -46101,6 +46101,42 @@ return e;
           _k198MoOld = _mo_read_attr(sel, handle, 'style');
         }
       }
+      // 刀 GRID-PLACE-EXPAND：grid 家族空值写（R3211 remove 语义）在归一前摘声明
+      // ——grid normalize 对空串恒 'null' 拒（canonicalize_grid_decl 文法不收空值，
+      // 语义 = 声明忽略），空值落归一恒被吞致 grid 家族空值写不摘段（css-grid
+      // parsing grid-row/column/area-shorthand unrelated-longhands 16F 机制根因
+      // ——清长手后 length 恒 2）。placement 简写名走 expand 空值 remove 名单
+      //（placement longhands 一并清，css-gaps 刀 D 空值臂同形）；名单外 grid 家族
+      // 名通用删除臂。全名单缺席 = 纯 no-op 早退（k198 判官形同语义，不派 MO/CE）。
+      // 非 grid 家族名不受影响（零漂移）。
+      if (raw.trim() === '' && _zwIsGridFamilyProp(prop)
+          && typeof globalThis.__zw_style_shorthand_expand === 'function') {
+        var _gpeJson = null;
+        try { _gpeJson = JSON.parse(String(globalThis.__zw_style_shorthand_expand(prop, ''))); } catch (_gpeE) { _gpeJson = null; }
+        var _gpeAny = false;
+        if (_gpeJson && _gpeJson.length) {
+          if (readProp(prop)) _gpeAny = true;
+          for (var _gpei = 0; _gpei < _gpeJson.length; _gpei++) {
+            if (readProp(_gpeJson[_gpei][0])) { _gpeAny = true; break; }
+          }
+          if (!_gpeAny) return; // 全名单缺席 = 纯 no-op（k198 判官形同语义）
+          if (handle) __zw_set_style_handle(handle, prop, '');
+          else __zw_set_style(sel, prop, '');
+          for (var _gpej = 0; _gpej < _gpeJson.length; _gpej++) {
+            if (handle) __zw_set_style_handle(handle, _gpeJson[_gpej][0], '');
+            else __zw_set_style(sel, _gpeJson[_gpej][0], '');
+          }
+        } else if (readProp(prop)) {
+          // 名单外 grid 家族名（长手等）：通用删除（绕过 normalize 空串拒）。
+          if (handle) __zw_set_style_handle(handle, prop, '');
+          else __zw_set_style(sel, prop, '');
+        } else {
+          return; // 无声明可摘 = no-op
+        }
+        _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style', oldValue: _k198MoOld });
+        _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()), _k198Pre);
+        return;
+      }
       // wptfyi-css 组 F：position-try 简写拆分臂（css-anchor-position-1
       // §position-try-prop shorthand——写简写拆 `position-try-order` +
       // `position-try-fallbacks` 两长手落库，`position-try` 键本身不占声明位

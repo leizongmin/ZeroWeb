@@ -7,6 +7,12 @@
 //! ignored），合法值回写 canonical 串（等价于浏览器的 declared-value
 //! serialization）。非 grid 属性不受影响（原样存储）。
 //!
+//! 刀 GRID-PLACE-EXPAND：grid-row / grid-column / grid-area 三 placement
+//! 简写在 canonicalize 分派前先经 [`expand_placement_shorthand`] 展开落长手
+//! 声明（css-grid-1 §8.3 reset 语义——简写名原样落盘形态使长手读恒空，
+//! WPT css-grid/parsing 三页 0P 根因）；var() 与整值全局关键字仍走简写名
+//! 存储（[`placement_expand_gate`]）。
+//!
 //! 为何不复用 style-system 解析器全部家族：`parse_grid_line` 不支持
 //! `span <custom-ident>` / `span <integer> <custom-ident>` 形
 //!（GridLineValue 无 span+ident 变体，style-system 侧挂账），而语料
@@ -129,6 +135,10 @@ fn grid_line_canonical(line: &CssomGridLine) -> String {
             (None, None) => "span".to_string(),
             (Some(c), None) => format!("span {c}"),
             (None, Some(n)) => format!("span {n}"),
+            // <integer> 1 携带 <custom-ident> 时冗余省略（'span 1 two' →
+            // 'span two'——css-grid-2 <grid-line> 串化语料锚，WPT
+            // grid-column/area-shorthand 期望形；无 name 时 'span 1' 保留）。
+            (Some(1), Some(n)) => format!("span {n}"),
             (Some(c), Some(n)) => format!("span {c} {n}"),
         },
         CssomGridLine::Name(n) => n.clone(),
@@ -140,6 +150,25 @@ fn grid_line_canonical(line: &CssomGridLine) -> String {
 fn grid_line_custom_ident(token: &str) -> Option<String> {
     if token.eq_ignore_ascii_case("auto")
         || token.eq_ignore_ascii_case("span")
+        // CSS 全局关键字非 <custom-ident>（grid-area 'auto / initial' 等组合形
+        // invalid 矩阵；整值关键字由 canonicalize_grid_decl 置顶臂先截）。
+        || [
+            "initial",
+            "inherit",
+            "unset",
+            "revert",
+            "revert-layer",
+            "default",
+        ]
+        .iter()
+        .any(|k| token.eq_ignore_ascii_case(k))
+        // 引号串非 ident（"'string'" / '"1st"' invalid 形）。
+        || token.starts_with(['\'', '"'])
+        // '+' / '.' 不能起头 ident（'+-3' 非法数值字面量不落 ident 槽）；
+        // '-' 后接数字为 number token 形（'-1st'）。'-'/'--' 起头且后接非数字
+        // 仍按 ident 受理（'-a-'、'--a' 合法锚）。
+        || token.starts_with(['+', '.'])
+        || (token.starts_with('-') && token.as_bytes().get(1).is_some_and(|b| b.is_ascii_digit()))
         || token.parse::<f64>().is_ok()
         || token.starts_with(|c: char| c.is_ascii_digit())
         || token.contains('/')
@@ -159,7 +188,9 @@ fn parse_grid_line_token(value: &str) -> Option<CssomGridLine> {
                 return Some(CssomGridLine::Auto);
             }
             if t.eq_ignore_ascii_case("span") {
-                return Some(CssomGridLine::Span(None, None));
+                // span 单独非法：[ span && [<integer> || <custom-ident>] ] 要求
+                // int/ident 至少一项（'span' / 'sPaN' invalid 矩阵）。
+                return None;
             }
             if let Ok(n) = t.parse::<i64>() {
                 return (n != 0).then_some(CssomGridLine::Line(n));
@@ -178,6 +209,12 @@ fn parse_grid_line_token(value: &str) -> Option<CssomGridLine> {
             };
             let span = span_first || span_at.is_some();
             if !span && first.eq_ignore_ascii_case("auto") {
+                return None;
+            }
+            // span 不得夹于 int/ident 之间（'2 span first' / 'first span 1'
+            // invalid 矩阵）；居首 'span 2 first'、居尾 '2 i span' /
+            // '5 somegridarea span' 受理。
+            if tokens.len() == 3 && span_at == Some(1) {
                 return None;
             }
             // 去 span 位后的余 token 序（span-first 时去首 token，等价原 rest）。
@@ -234,7 +271,12 @@ fn parse_grid_line_pair_cssom(value: &str) -> Option<(CssomGridLine, CssomGridLi
             }
             parse_grid_line_token(rest)?
         }
-        None => CssomGridLine::Auto,
+        // 无斜杠缺省端（css-grid-1 §8.3 grid-column/row）：start 为裸
+        // <custom-ident> 时 end 复制该 ident（'last' → 两端 'last'），否则 auto。
+        None => match &start {
+            CssomGridLine::Name(n) => CssomGridLine::Name(n.clone()),
+            _ => CssomGridLine::Auto,
+        },
     };
     Some((start, end))
 }
@@ -298,6 +340,80 @@ fn grid_area_canonical(rs: &CssomGridLine, cs: &CssomGridLine, re: &CssomGridLin
             .map(|l| grid_line_canonical(l))
             .collect::<Vec<_>>()
             .join(" / "),
+    }
+}
+
+/// grid placement 简写（grid-row / grid-column / grid-area）所控长手名单
+///（css-grid-1 §8.3 reset 语义：空值复位 / 展开让位共享名单）。
+/// https://drafts.csswg.org/css-grid-1/#placement-shorthands
+pub(crate) fn placement_longhands(prop: &str) -> Option<&'static [&'static str]> {
+    match prop {
+        "grid-row" => Some(&["grid-row-start", "grid-row-end"]),
+        "grid-column" => Some(&["grid-column-start", "grid-column-end"]),
+        "grid-area" => Some(&["grid-row-start", "grid-column-start", "grid-row-end", "grid-column-end"]),
+        _ => None,
+    }
+}
+
+/// 简写展开臂门：三 placement 简写且值非 var() 引用、非整值 CSS 全局关键字
+///（cascade 语义下简写名声明保留——canonicalize_grid_decl 置顶臂同口径；
+/// var() parse 期恒有效、替换期才展开，css-typed-om var() 钉面）。
+pub(crate) fn placement_expand_gate(prop: &str, value: &str) -> bool {
+    placement_longhands(prop).is_some()
+        && !value.contains("var(")
+        && !["inherit", "initial", "unset", "revert", "revert-layer"]
+            .iter()
+            .any(|k| value.eq_ignore_ascii_case(k))
+}
+
+/// placement 简写展开为长手 `(prop, canonical 串)` 对。非法值返 `None`（调用方
+/// 丢弃声明）。分量 canonical 与长手写面同源（[`grid_line_canonical`]）。
+pub(crate) fn expand_placement_shorthand(prop: &str, value: &str) -> Option<Vec<(&'static str, String)>> {
+    match prop {
+        "grid-row" | "grid-column" => {
+            let (start, end) = parse_grid_line_pair_cssom(value)?;
+            let (start_prop, end_prop) = if prop == "grid-row" {
+                ("grid-row-start", "grid-row-end")
+            } else {
+                ("grid-column-start", "grid-column-end")
+            };
+            Some(vec![
+                (start_prop, grid_line_canonical(&start)),
+                (end_prop, grid_line_canonical(&end)),
+            ])
+        }
+        "grid-area" => {
+            let (rs, cs, re, ce) = parse_grid_area_cssom(value)?;
+            Some(vec![
+                ("grid-row-start", grid_line_canonical(&rs)),
+                ("grid-column-start", grid_line_canonical(&cs)),
+                ("grid-row-end", grid_line_canonical(&re)),
+                ("grid-column-end", grid_line_canonical(&ce)),
+            ])
+        }
+        _ => None,
+    }
+}
+
+/// placement 简写读重组：从名单长手 canonical 串重组简写 specified 串（css-grid-1
+/// §8.3 简写 serialization——[`grid_line_pair_canonical`] / [`grid_area_canonical`]
+/// 最小化形）。任一长手缺席/非法返 `None`（调用方回落空值语义）。
+pub(crate) fn reconstruct_placement_shorthand(prop: &str, longhands: &[Option<&str>]) -> Option<String> {
+    let slot = |i: usize| -> Option<&str> { longhands.get(i).copied().flatten() };
+    match prop {
+        "grid-row" | "grid-column" => {
+            let rs = parse_grid_line_token(slot(0)?)?;
+            let re = parse_grid_line_token(slot(1)?)?;
+            Some(grid_line_pair_canonical(&rs, &re))
+        }
+        "grid-area" => {
+            let rs = parse_grid_line_token(slot(0)?)?;
+            let cs = parse_grid_line_token(slot(1)?)?;
+            let re = parse_grid_line_token(slot(2)?)?;
+            let ce = parse_grid_line_token(slot(3)?)?;
+            Some(grid_area_canonical(&rs, &cs, &re, &ce))
+        }
+        _ => None,
     }
 }
 
@@ -454,6 +570,103 @@ mod tests {
         assert_eq!(canonicalize_grid_decl("grid-row-start", "span 2 3"), None);
         assert_eq!(canonicalize_grid_decl("grid-row-start", "span span"), None);
         assert_eq!(canonicalize_grid_decl("grid-row-start", "5 2 span"), None);
+    }
+
+    // 刀 GRID-PLACE-EXPAND（css-grid-1 §8.3 placement 简写）：CSSOM 写面展开
+    // 落长手 + 分量 canonical。语料锚 = WPT css-grid/parsing grid-row/column/
+    // area-shorthand 三页期望矩阵（无斜杠缺省端裸 ident 复制、span 1 冗余
+    // 省略、area 缺省填充、middle-span / 引号 / 全局关键字拒绝）。
+    // https://drafts.csswg.org/css-grid-1/#placement-shorthands
+    #[test]
+    fn test_placement_shorthand_expand_matrix() {
+        assert_eq!(
+            expand_placement_shorthand("grid-row", "last"),
+            Some(vec![
+                ("grid-row-start", "last".to_string()),
+                ("grid-row-end", "last".to_string())
+            ])
+        );
+        assert_eq!(
+            expand_placement_shorthand("grid-row", "10"),
+            Some(vec![
+                ("grid-row-start", "10".to_string()),
+                ("grid-row-end", "auto".to_string())
+            ])
+        );
+        assert_eq!(
+            expand_placement_shorthand("grid-column", "span 1 two / four 3 span"),
+            Some(vec![
+                ("grid-column-start", "span two".to_string()),
+                ("grid-column-end", "span 3 four".to_string()),
+            ])
+        );
+        assert_eq!(
+            expand_placement_shorthand("grid-area", "a / b / c"),
+            Some(vec![
+                ("grid-row-start", "a".to_string()),
+                ("grid-column-start", "b".to_string()),
+                ("grid-row-end", "c".to_string()),
+                ("grid-column-end", "b".to_string()),
+            ])
+        );
+        assert_eq!(
+            expand_placement_shorthand("grid-area", "+90 -a- / 2 i span"),
+            Some(vec![
+                ("grid-row-start", "90 -a-".to_string()),
+                ("grid-column-start", "span 2 i".to_string()),
+                ("grid-row-end", "auto".to_string()),
+                ("grid-column-end", "auto".to_string()),
+            ])
+        );
+        // 拒面：middle-span / 裸 span / 引号串 / 全局关键字组合形 / 空分量。
+        assert_eq!(expand_placement_shorthand("grid-row", "2 span first"), None);
+        assert_eq!(expand_placement_shorthand("grid-row", "first span 1 / last"), None);
+        assert_eq!(expand_placement_shorthand("grid-row", "span / span"), None);
+        assert_eq!(expand_placement_shorthand("grid-area", "'s'"), None);
+        assert_eq!(expand_placement_shorthand("grid-area", "auto / initial"), None);
+        assert_eq!(expand_placement_shorthand("grid-row", "5 /"), None);
+        // 展开臂门：var() 与整值全局关键字让位（cascade 语义简写名保留）。
+        assert!(!placement_expand_gate("grid-row", "var(--A)"));
+        assert!(!placement_expand_gate("grid-area", "inherit"));
+        assert!(placement_expand_gate("grid-area", "auto"));
+        // 长手写面 canonical 同源：span 1 + ident 冗余省略。
+        assert_eq!(
+            canonicalize_grid_decl("grid-row-start", "span 1 two").as_deref(),
+            Some("span two")
+        );
+    }
+
+    // 刀 GRID-PLACE-EXPAND 读面：placement 简写读重组（css-grid-1 §8.3 简写
+    // serialization 最小化——等值塌缩单值 / 缺省端省略；valid 页
+    // getPropertyValue 断言通道）。任一长手缺席恒 None（回落空值语义）。
+    #[test]
+    fn test_placement_shorthand_reconstruct() {
+        assert_eq!(
+            reconstruct_placement_shorthand("grid-row", &[Some("auto"), Some("auto")]).as_deref(),
+            Some("auto")
+        );
+        assert_eq!(
+            reconstruct_placement_shorthand("grid-row", &[Some("10"), Some("auto")]).as_deref(),
+            Some("10")
+        );
+        assert_eq!(
+            reconstruct_placement_shorthand("grid-row", &[Some("one"), Some("2")]).as_deref(),
+            Some("one / 2")
+        );
+        assert_eq!(
+            reconstruct_placement_shorthand("grid-area", &[Some("a"), Some("b"), Some("c"), Some("b")]).as_deref(),
+            Some("a / b / c")
+        );
+        assert_eq!(
+            reconstruct_placement_shorthand("grid-area", &[Some("auto"), Some("auto"), Some("auto"), Some("auto")])
+                .as_deref(),
+            Some("auto")
+        );
+        assert_eq!(reconstruct_placement_shorthand("grid-row", &[Some("10"), None]), None);
+        assert_eq!(
+            reconstruct_placement_shorthand("grid-area", &[Some("a"), Some("b"), Some("c"), None]),
+            None
+        );
     }
 
     // 刀 TO-GRID face B（css-grid-2 §track-breadth）：负 <length-percentage> 与

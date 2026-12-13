@@ -6056,6 +6056,13 @@ pub fn register_dom_callbacks(
                 if !gap.is_empty() {
                     return gap;
                 }
+                // 刀 GRID-PLACE-EXPAND：placement 简写读重组（gap 臂对偶面，font
+                // 名分派臂同型——展开落长手后简写名无本名声明，valid 页
+                // `getPropertyValue('grid-area')` 断言通道）。
+                let grid = crate::dom_bindings::css_style_declaration::grid_placement_reconstruct_from_style(raw, prop);
+                if !grid.is_empty() {
+                    return grid;
+                }
                 if prop.eq_ignore_ascii_case("font") {
                     return crate::dom_bindings::css_style_declaration::font_shorthand_reconstruct_from_style(raw);
                 }

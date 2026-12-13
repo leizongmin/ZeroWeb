@@ -373,6 +373,41 @@ fn gap_rule_reconstruct(props: &[StyleDecl], prop: &str) -> Option<String> {
 /// 关键字逐 longhand 透传）。空值 → `(名, "")` 列表（shim 侧逐名 remove 语义
 /// ——R3211 简写空值 = 名单 longhand 一并清）。非家族简写名 / 展开失败 →
 /// 空串（shim 判空回落通用写路径零漂移——position-try split 臂同约定）。
+/// 刀 GRID-PLACE-EXPAND 读面：placement 简写 specified 串重组（native
+/// getPropertyValue 臂——简写名无本名声明时从名单 longhand 重组，gap_rule_reconstruct
+/// 对偶面；canonical 最小化单源 grid_cssom）。任一长手缺席/非法返 None（调用方
+/// 回落空值语义）。
+fn grid_placement_reconstruct(props: &[StyleDecl], prop: &str) -> Option<String> {
+    let longhands = super::grid_cssom::placement_longhands(prop)?;
+    let vals: Vec<Option<&str>> = longhands
+        .iter()
+        .map(|lh| props.iter().find(|d| d.prop == *lh).map(|d| d.value.as_str()))
+        .collect();
+    super::grid_cssom::reconstruct_placement_shorthand(prop, &vals)
+}
+
+/// shim 读通道（`__zw_style_shorthand_reconstruct` grid 臂）：style attribute
+/// 原文域重组（[`grid_placement_reconstruct`] 对偶——声明串切分，同名末次出现
+/// 覆盖，空值段 = 移除语义置缺席）。非家族名 / 任一长手缺席 / 非法返空串（shim
+/// 判空回落空值语义，font/gap 臂同约定）。
+pub(crate) fn grid_placement_reconstruct_from_style(raw: &str, prop: &str) -> String {
+    let Some(longhands) = super::grid_cssom::placement_longhands(prop) else {
+        return String::new();
+    };
+    let mut vals: Vec<Option<&str>> = vec![None; longhands.len()];
+    for seg in raw.split(';') {
+        let Some(colon) = seg.find(':') else {
+            continue;
+        };
+        let name = seg[..colon].trim();
+        let val = seg[colon + 1..].trim();
+        if let Some(idx) = longhands.iter().position(|lh| lh.eq_ignore_ascii_case(name)) {
+            vals[idx] = if val.is_empty() { None } else { Some(val) };
+        }
+    }
+    super::grid_cssom::reconstruct_placement_shorthand(prop, &vals).unwrap_or_default()
+}
+
 /// priority 由 shim 按 `!important` 后缀逐名回拼，本函数恒返非 important 形。
 /// driving: css-gaps 语料 rule-inset-shorthand / gap-decorations-rule-shorthand
 /// inline roundtrip 页（wptfyi-css 刀 D inline 站）。
@@ -415,6 +450,27 @@ pub(crate) fn gap_rule_shorthand_expand_json(prop: &str, value: &str) -> String 
     // https://drafts.csswg.org/css-align-3/#place-items-property
     if zero_style_system::shorthand::place::place_shorthand_longhands(prop).is_some() {
         return place_shorthand_expand_json(prop, value);
+    }
+    // 刀 GRID-PLACE-EXPAND：grid placement 三简写共用本站（shim 写面 miss 兜底
+    // 链任意名直达——flex/place 臂同型；native setter 臂同源同语义）。value 参
+    // 为 shim normalize 后 core canonical 串（_zwNormalizeDeclValue grid 臂先行
+    // ——canonical 形恒在本展开文法域内：缺省端复制 / span 1 冗余省略幂等）。
+    // 非法值返空串 → shim 判空回落通用写路径 → grid normalize 'null' 拒（声明
+    // 忽略同 native 语义）；var() / 整值全局关键字 gate 让位返空串 → 简写名
+    // canonical 存储（cascade 语义，typed-om var() 钉面不回退）。
+    if let Some(longhands) = super::grid_cssom::placement_longhands(prop) {
+        if value.is_empty() {
+            // remove 语义：名单 longhand 逐名清（值空）。
+            let pairs: Vec<(String, &str)> = longhands.iter().map(|n| ((*n).to_string(), "")).collect();
+            return serde_json::to_string(&pairs).unwrap_or_default();
+        }
+        if super::grid_cssom::placement_expand_gate(prop, value)
+            && let Some(expanded) = super::grid_cssom::expand_placement_shorthand(prop, value)
+        {
+            let pairs: Vec<(String, String)> = expanded.into_iter().map(|(p, v)| (p.to_string(), v)).collect();
+            return serde_json::to_string(&pairs).unwrap_or_default();
+        }
+        return String::new();
     }
     if let Some(longhands) = gap_rule_shorthand_longhands(prop) {
         if value.is_empty() {
@@ -2078,6 +2134,25 @@ fn native_style_named_setter(
             write_props(d, owner, &props);
         });
         return v8::Intercepted::kYes;
+    } else if super::grid_cssom::placement_expand_gate(&prop, val.trim()) {
+        // 刀 GRID-PLACE-EXPAND：grid placement 简写展开落长手（setProperty 臂
+        // 同型同源——named setter ≡ setProperty 无 priority）。
+        let Some(expanded) = super::grid_cssom::expand_placement_shorthand(&prop, val.trim()) else {
+            return v8::Intercepted::kYes;
+        };
+        let longhands = super::grid_cssom::placement_longhands(&prop).unwrap_or(&[]);
+        with_dom_mut(|d| {
+            let mut props = current_props(d, owner);
+            props.retain(|d| d.prop != prop);
+            props.retain(|d| !longhands.contains(&d.prop.as_str()));
+            props.extend(expanded.into_iter().map(|(p, v)| StyleDecl {
+                prop: p.to_string(),
+                value: v,
+                important: false,
+            }));
+            write_props(d, owner, &props);
+        });
+        return v8::Intercepted::kYes;
     } else if super::grid_cssom::is_grid_family_prop(&prop) {
         match super::grid_cssom::canonicalize_grid_decl(&prop, val.trim()) {
             Some(v) => v,
@@ -2114,6 +2189,11 @@ fn native_style_named_setter(
             // 刀 TS：transition 简写空值 = 所控 longhand 一并复位（同上形态）。
             if prop == "transition" {
                 props.retain(|d| !TRANSITION_LONGHANDS.contains(&d.prop.as_str()));
+            }
+            // 刀 GRID-PLACE-EXPAND：grid placement 简写空值 = 所控长手一并复位
+            //（spec 简写 remove 语义，同上形态）。
+            if let Some(longhands) = super::grid_cssom::placement_longhands(&prop) {
+                props.retain(|d| !longhands.contains(&d.prop.as_str()));
             }
         } else if let Some(decl) = props.iter_mut().find(|d| d.prop == prop) {
             // upsert（已存在→更新值）；named setter 等价 setProperty(prop, value) 无 priority → 重置 important。
@@ -2284,7 +2364,12 @@ fn native_style_get_property_value_invoke(
             return Some(found.value.clone());
         }
         // css-gaps 刀 B：简写名无本名声明时从名单 longhand 重组 specified 串。
-        gap_rule_shorthand_longhands(&prop).and_then(|_| gap_rule_reconstruct(&props, &prop))
+        gap_rule_shorthand_longhands(&prop)
+            .and_then(|_| gap_rule_reconstruct(&props, &prop))
+            // 刀 GRID-PLACE-EXPAND：placement 简写读重组（同 gap 臂形态——展开
+            // 落长手后简写名无本名声明，valid 页 `getPropertyValue('grid-area')`
+            // 断言通道）。
+            .or_else(|| grid_placement_reconstruct(&props, &prop))
     })
     .flatten()
     .unwrap_or_default();
@@ -2358,6 +2443,11 @@ fn native_style_set_property_invoke(
             if prop == "transition" {
                 props.retain(|d| !TRANSITION_LONGHANDS.contains(&d.prop.as_str()));
             }
+            // 刀 GRID-PLACE-EXPAND：grid placement 简写空值 = 所控长手一并复位
+            //（spec 简写 remove 语义，同上形态）。
+            if let Some(longhands) = super::grid_cssom::placement_longhands(&prop) {
+                props.retain(|d| !longhands.contains(&d.prop.as_str()));
+            }
             write_props(d, owner, &props);
         });
         return;
@@ -2398,6 +2488,28 @@ fn native_style_set_property_invoke(
             props.retain(|d| d.prop != prop);
             props.retain(|d| !TRANSITION_LONGHANDS.contains(&d.prop.as_str()));
             props.extend(expanded);
+            write_props(d, owner, &props);
+        });
+        return;
+    } else if super::grid_cssom::placement_expand_gate(&prop, val.trim()) {
+        // 刀 GRID-PLACE-EXPAND：grid placement 简写展开落长手（css-grid-1 §8.3
+        // 简写 reset 语义；原 canonicalize 通道把简写名原样落盘使 shorthand-
+        // testcommon 长手读恒空——WPT css-grid/parsing grid-row/column/area
+        // 三页 0P 机制根因）。展开语义与 gap-rule/transition 臂同型；canonical
+        // 分量串化 grid_cssom 单源。
+        let Some(expanded) = super::grid_cssom::expand_placement_shorthand(&prop, val.trim()) else {
+            return;
+        };
+        let longhands = super::grid_cssom::placement_longhands(&prop).unwrap_or(&[]);
+        with_dom_mut(|d| {
+            let mut props = current_props(d, owner);
+            props.retain(|d| d.prop != prop);
+            props.retain(|d| !longhands.contains(&d.prop.as_str()));
+            props.extend(expanded.into_iter().map(|(p, v)| StyleDecl {
+                prop: p.to_string(),
+                value: v,
+                important,
+            }));
             write_props(d, owner, &props);
         });
         return;
