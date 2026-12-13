@@ -1417,6 +1417,18 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
                 None => from.to_string(),
             },
         },
+        // 刀 TOL-INTERP（wptfyi-css，2026-12-14）：fit-tolerance/flow-tolerance
+        // CSSA/WAAPI tick 臂——[`interpolate_tolerance_lp`] 产出（与 CT strict
+        // 门共享单点）；normal/infinite 端点对 None 回落离散翻转 ≥0.5→to
+        //（css-values-4 §8.5.6，no-interp 对 expectFlip(0.5) 语义）。
+        // https://drafts.csswg.org/css-grid-3/#placement-tolerance
+        "fit-tolerance" | "flow-tolerance" => {
+            match interpolate_tolerance_lp(from, to, t) {
+                Some(v) => v,
+                None if t >= 0.5 => to.to_string(),
+                None => from.to_string(),
+            }
+        }
         "top"
         | "left"
         | "right"
@@ -3017,6 +3029,13 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         // 可解析——页锚 calc-interpolation 0%→100px 过渡通道；求值端走
         // [`interpolate_text_indent_lp`] % 轴混合形，宽松臂 :1786 委托同体）。
         | "text-indent" => interpolate_lp_token_strict(from, to, t),
+        // 刀 TOL-INTERP（wptfyi-css，2026-12-14）：fit-tolerance/flow-tolerance
+        // 可过渡登记（css-grid-3 tentative §placement-tolerance，by computed
+        // value）——单值 LP 臂 [`interpolate_tolerance_lp`]（[0,∞) 值域钳 0 纯
+        // px 形）；normal/infinite 端点对 None＝非 animatable 对不启动过渡、
+        // 静态跳终值（css-transitions-1 §starting-of-transitions，no-interp 对
+        // expectFlip(from, to, -Infinity) 恒 to 语义）。
+        "fit-tolerance" | "flow-tolerance" => interpolate_tolerance_lp(from, to, t),
         // k282：transform-origin 轴级插值（css-transforms-1 §transform-origin-
         // property by computed value）——端点关键字归一＋三分量 z 轴拆分（臂
         // 2/3）；端点解析失败回落 strict LP 既有语义零漂移。独立臂不与
@@ -4324,6 +4343,45 @@ fn js_trim_num(v: f64) -> String {
         s = "0".to_string();
     }
     s
+}
+
+/// 刀 TOL-INTERP（wptfyi-css，2026-12-14）：fit-tolerance/flow-tolerance 单值
+/// LP 插值（css-grid-3 tentative §placement-tolerance，`normal | infinite |
+/// <length-percentage [0,∞]>`，by computed value）。端点关键字（normal/
+/// infinite）→ None＝离散回落（调用方 CT 门不启动过渡/CSSA-WAAPI 翻转）。
+/// [0,∞) 值域钳 0 仅施静态可解形（纯 px 结果——% 项在场时计算值不可解析
+/// 不钳）；跨型对 calc 混合形 **0px 绝对零项丢弃、0% 项保留**（% 轴静态不可
+/// 解析非确定零，规范简化只消确定零——页锚 at(0)→'calc(10px + 0%)'、
+/// at(1)→'50%'，[`render_lp_terms`] 零项折叠两轴全消与本页面口径不合故独立
+/// 产形）。串形 {:.2} 经 harness normalizeValue roundNumbers 与期望字面恒等。
+/// <https://drafts.csswg.org/css-grid-3/#placement-tolerance>
+fn interpolate_tolerance_lp(from: &str, to: &str, t: f64) -> Option<String> {
+    let (fpx, fpc) = parse_lp_terms(from)?;
+    let (tpx, tpc) = parse_lp_terms(to)?;
+    if !fpc.is_finite() || !tpc.is_finite() {
+        return None;
+    }
+    let px = lerp(fpx, tpx, t);
+    let pct = lerp(fpc, tpc, t);
+    if fpc == 0.0 && tpc == 0.0 {
+        // 纯 px 对：[0,∞) 计算值域钳 0（页锚 at(-1) 期望 '0px'）。
+        return Some(format!("{:.2}px", px.max(0.0)));
+    }
+    if fpx == 0.0 && tpx == 0.0 {
+        return Some(format!("{:.2}%", pct));
+    }
+    // 跨型对：px 项绝对零恒消（确定零）；% 项零保留（calc 静态不可解形）。
+    if px == 0.0 {
+        return Some(format!("{:.2}%", pct));
+    }
+    if pct == 0.0 {
+        return Some(format!("calc({:.2}px + 0%)", px));
+    }
+    if pct < 0.0 {
+        Some(format!("calc({:.2}px - {:.2}%)", px, -pct))
+    } else {
+        Some(format!("calc({:.2}px + {:.2}%)", px, pct))
+    }
 }
 
 /// k233：calc 内外层空白感知 token 切分——'calc(50% - 25px)' 单 token 保形
@@ -7816,6 +7874,16 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         "anchor-name" | "position-anchor" | "position-area" | "position-try-order" | "position-try-fallbacks" => {
             zero_style_system::apply_property_value(style, name, value);
         }
+        // 刀 TOL-INTERP（wptfyi-css，2026-12-14）：grid-lanes tolerance 二长手
+        // 动画写达臂——委托 style-system 单声明 apply（parse_grid_lanes_tolerance
+        // 单点，apply.rs GRID-LANES 臂同矩阵）。此前落 `_` 默认臂静默丢弃 →
+        // canonicalize（js_anim/cssa/过渡咨询共享）apply+串化往返恒等返 None →
+        // 咨询恒回落级联静态（interpolation 双页 CSSA/WAAPI 通道恒 'normal'
+        // 根因，k372 ANCHOR-INTERP 同形）。
+        // https://drafts.csswg.org/css-grid-3/#placement-tolerance
+        "fit-tolerance" | "flow-tolerance" => {
+            zero_style_system::apply_property_value(style, name, value);
+        }
         // variant-caps 无 style-system 单声明臂（apply.rs 零命中）——值域文法
         // 直写（css-fonts-4 §font-variant-caps-prop，`<'font-variant-caps'>`
         // 七关键字；无效值落 store 前门拒，动画覆盖面解析失败静默跳过）。
@@ -7870,6 +7938,109 @@ mod tests {
         assert_eq!(content_visibility_interp_value("hidden", "visible", 0.1), "visible");
         assert_eq!(content_visibility_interp_value("hidden", "visible", 0.9), "visible");
         assert_eq!(content_visibility_interp_value("hidden", "visible", 1.5), "visible");
+    }
+
+    // ── wptfyi-css 刀 TOL-INTERP fit/flow-tolerance 插值钉测 ──────────
+    // 期望形取 grid-lanes interpolation 双页语料钉（fit-tolerance-interpolation
+    // /flow-tolerance-interpolation 各 126F）：纯 px 钳 0、跨型对 0px 项丢弃/
+    // 0% 项保留、关键字端点 strict None（CT 不启动）+ loose 翻转（CSSA/WAAPI）。
+
+    /// strict 臂（CT 登记门/求值共享单点）：四对语料形全链。
+    #[test]
+    fn test_tol_interp_strict_lp_forms() {
+        // 纯 px 对 + [0,∞) 钳 0（at -1 → 0px、at 2 → 90px 外插）
+        assert_eq!(
+            interpolate_property_value_strict("fit-tolerance", "10px", "50px", -1.0),
+            Some("0.00px".to_string())
+        );
+        assert_eq!(
+            interpolate_property_value_strict("fit-tolerance", "10px", "50px", 0.5),
+            Some("30.00px".to_string())
+        );
+        assert_eq!(
+            interpolate_property_value_strict("flow-tolerance", "10px", "50px", 2.0),
+            Some("90.00px".to_string())
+        );
+        // 纯 % 对
+        assert_eq!(
+            interpolate_property_value_strict("fit-tolerance", "10%", "50%", 0.5),
+            Some("30.00%".to_string())
+        );
+        // px↔% 跨型：at 0 保 0% 项、at 1 px 项消（绝对零丢弃）
+        assert_eq!(
+            interpolate_property_value_strict("fit-tolerance", "10px", "50%", 0.0),
+            Some("calc(10.00px + 0%)".to_string())
+        );
+        assert_eq!(
+            interpolate_property_value_strict("fit-tolerance", "10px", "50%", 0.5),
+            Some("calc(5.00px + 25.00%)".to_string())
+        );
+        assert_eq!(
+            interpolate_property_value_strict("fit-tolerance", "10px", "50%", 1.0),
+            Some("50.00%".to_string())
+        );
+        // calc↔calc 跨型 lerp
+        assert_eq!(
+            interpolate_property_value_strict("flow-tolerance", "calc(20% + 10px)", "calc(60% + 50px)", 0.25),
+            Some("calc(20.00px + 30.00%)".to_string())
+        );
+        // 关键字端点（normal/infinite）＝非 animatable 对：strict None
+        assert_eq!(
+            interpolate_property_value_strict("fit-tolerance", "normal", "50px", 0.5),
+            None
+        );
+        assert_eq!(
+            interpolate_property_value_strict("fit-tolerance", "infinite", "50px", 0.5),
+            None
+        );
+        assert_eq!(
+            interpolate_property_value_strict("fit-tolerance", "normal", "infinite", 0.5),
+            None
+        );
+        assert_eq!(
+            interpolate_property_value_strict("fit-tolerance", "10px", "normal", 0.5),
+            None
+        );
+    }
+
+    /// loose 臂（CSSA/WAAPI tick）：LP 形与 strict 恒等；关键字端点翻转 0.5。
+    #[test]
+    fn test_tol_interp_loose_discrete_flip() {
+        assert_eq!(
+            interpolate_property_value("fit-tolerance", "10px", "50px", 0.75),
+            "40.00px"
+        );
+        assert_eq!(
+            interpolate_property_value("fit-tolerance", "normal", "50px", 0.4),
+            "normal"
+        );
+        assert_eq!(
+            interpolate_property_value("fit-tolerance", "normal", "50px", 0.5),
+            "50px"
+        );
+        assert_eq!(
+            interpolate_property_value("fit-tolerance", "infinite", "50px", 0.9),
+            "50px"
+        );
+    }
+
+    /// apply 写达臂：插值产形落 ComputedStyle 槽（canonicalize apply+串化往返
+    /// 可见性前提）；关键字端点同槽（no-interp 翻转 from 侧恒等回落前提）。
+    #[test]
+    fn test_tol_interp_apply_write_through() {
+        let mut style = zero_style_system::ComputedStyle::default();
+        assert!(style.fit_tolerance.is_none());
+        apply_single_property("fit-tolerance", "40.00px", &mut style);
+        assert_eq!(style.fit_tolerance.as_deref(), Some("40.00px"));
+        apply_single_property("fit-tolerance", "calc(20.00px + 30.00%)", &mut style);
+        assert_eq!(style.fit_tolerance.as_deref(), Some("calc(20.00px + 30.00%)"));
+        apply_single_property("fit-tolerance", "normal", &mut style);
+        assert_eq!(style.fit_tolerance.as_deref(), Some("normal"));
+        apply_single_property("flow-tolerance", "10.00%", &mut style);
+        assert_eq!(style.flow_tolerance.as_deref(), Some("10.00%"));
+        // 非法值拒写（槽位不动）
+        apply_single_property("fit-tolerance", "-5px", &mut style);
+        assert_eq!(style.fit_tolerance.as_deref(), Some("normal"));
     }
 
     /// auto↔visible 同侧对（双非 hidden）维持离散翻转（css-values-4 §8.5.6

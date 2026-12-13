@@ -25112,8 +25112,18 @@
           // 'none' 非裸关键字表成员不中本门，无豁免必要。
           // https://drafts.csswg.org/css-anchor-position-1/
           // https://drafts.csswg.org/web-animations-1/#processing-a-keyframes-argument
+          // 刀 TOL-INTERP（wptfyi-css，2026-12-14，zw-tol-interp-k375）：fit-tolerance/
+          // flow-tolerance 裸 'normal' 端点豁免——③ 门对 normal↔{50px,infinite} 端点
+          // 对置 unsafe 不注册（grid-lanes interpolation 页 WAAPI 残 11F×2 页全 t
+          // got 恒 underlying 'normal'＝门独病法证形；CSSA/CT 同端点组离散翻转全
+          // Pass＝引擎离散链无恙，k169/k177/k182/k329/k372 同形）。引擎链在位：
+          // interpolate_property_value/strict 臂 interpolate_tolerance_lp（normal/
+          // infinite 端点 parse None → 离散翻转 css-values-4 §8.5.6 ≥0.5→to，
+          // css-grid-3 §placement-tolerance `normal | infinite | <length-percentage>`）
+          // ＋apply 写臂 tolerance 槽＋canonicalize grid_lanes_tolerance_to_css 串化。
+          // https://drafts.fxtf.org/css-grid-3/#placement-tolerance
           if ((/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
-               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order)$/.test(_zwWaapiPropKebab(_zgk)) ||
+               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order|fit-tolerance|flow-tolerance)$/.test(_zwWaapiPropKebab(_zgk)) ||
                  (/^(width|height|min-width|max-width|min-height|max-height)$/.test(_zwWaapiPropKebab(_zgk)) &&
                   /^(auto|fit-content|min-content|max-content|stretch|none)$/.test(_zgvT))))) {
             _zwUnsafe = true; break;
@@ -25201,7 +25211,16 @@
             // 插值性，WAAPI 登记放行（web-animations-1 §5.5 animate keyframe
             // 处理）。非复合帧专用（composite/add 族走 _zwIsOp 引擎合成分类面，
             // composition 页 face2f 域不在本刀）。
-            _zup === 'offset-position';
+            _zup === 'offset-position' ||
+            // 刀 TOL-INTERP（wptfyi-css，2026-12-14，zw-tol-interp-k375）：fit-tolerance/
+            // flow-tolerance 混合单位端点对豁免——④ 整串单位 multiset 误杀 px↔% 对
+            //（'10px' ↔ '50%' px ≠ % → 不登记 → WAAPI 全 at 恒 underlying 'normal'，
+            // grid-lanes interpolation 页残 3F×2 页＝门独病法证形；CSSA/CT 同端点组
+            // 引擎 tolerance 臂连续插值全 Pass＝引擎链无恙唯 shim 门，k233d/k179/
+            // k328/k338 同形）。引擎 tick 臂 interpolate_tolerance_lp px/% 独立 lerp
+            // 产 calc 混合形（css-values-4 §8.5.6 interpolation-calc），帧间单位串
+            // 不约束插值性，WAAPI 登记放行（web-animations-1 §5.5）。
+            _zup === 'fit-tolerance' || _zup === 'flow-tolerance';
           // 刀 A1b（css-masking/animations R3，2026-11-18）：position 族逗号列表
           //（mask/background/object-position，css-masking-1 §5.3 文法同 bg-position）
           // 帧间**层数失配**（2 层→1/3 层）被 ④ 整串单位 multiset 误杀——

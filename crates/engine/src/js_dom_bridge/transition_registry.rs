@@ -314,7 +314,7 @@ fn cancel_disqualified_entries(
 /// [`register_property_if_changed`] strict 门，清单内属性若 strict 臂缺席恒
 /// REG-STRICT 拒（不启动），但显式声明位仍会进管辖（无害冗余）；新增名须与
 /// animation.rs strict 臂同批核对（r80 刀 R2 八名同批）。
-const TRANSITIONABLE_PROPERTIES: [&str; 109] = [
+const TRANSITIONABLE_PROPERTIES: [&str; 111] = [
     // 刀 k175（wptfyi-css，2026-11-29）：grid-template-columns/rows plain 面
     // 登记——css-grid-1 §7.4 by computed value（同构轨列表真插值 strict 臂
     // [`crate::animation::interpolate_track_lists_strict`]；异构对 strict None
@@ -388,6 +388,13 @@ const TRANSITIONABLE_PROPERTIES: [&str; 109] = [
     "columns",
     "column-width",
     "filter",
+    // 刀 TOL-INTERP（wptfyi-css，2026-12-14）：fit-tolerance/flow-tolerance
+    // 可过渡登记（css-grid-3 tentative §placement-tolerance，by computed
+    // value；strict 臂 animation.rs [`interpolate_tolerance_lp`] 同批——
+    // 清单 ⊆ strict 臂全集不变量）。normal/infinite 端点对 strict None
+    // 不登记静态跳终值（no-interp 对 expectFlip(-∞) 语义维持）。
+    "fit-tolerance",
+    "flow-tolerance",
     "font-size",
     "font-size-adjust",
     // 刀 FI：font 三通道（css-fonts-4 §font-width-prop 关键字↔% 数值 lerp、
