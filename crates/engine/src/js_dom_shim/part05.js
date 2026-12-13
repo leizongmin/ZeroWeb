@@ -9575,6 +9575,113 @@
     // 主窗不注册：identity 臂（t === globalThis）已覆盖。IIFE 内 WeakSet 引用经由
     // part01b 顶层 var 全局可见（shim 单脚本拼接作用域）。
     try { _zwK174WinSet.add(win); } catch (_eK174reg) {}
+    // 刀k311：cross-origin WindowProxy descriptor face（HTML §7.2
+    // CrossOriginProperties + CrossOriginGetOwnPropertyHelper——
+    // https://html.spec.whatwg.org/multipage/browsers.html#crossorigingetownpropertyhelper-(-o,-p-)）。
+    // 帧 URL origin ≠ 直接父 origin 的 iframe win 落 spec 十三键 own face：
+    // methods close/focus/blur/postMessage own data（value 缓存 fn，name = key、
+    // length 0/0/0/1——postMessage 包转发既有三参实现，name/length 已合 spec 的
+    // focus/blur 保既有 fn 恒等，close 缺席面 = no-op）；accessors window/self/
+    // location/closed/frames/length/top/opener/parent own accessor（getter
+    // name "get <key>" length 0 委托既有 getter/值槽快照/缺省值；location
+    // setter name "set location" length 1 委托 K175 导航臂；self/parent/window
+    // 不带 set——跨源 spec 面只读，sloppy 赋值静默忽略（K175 [Replaceable]
+    // defineProperty 路径不触发）。attributes 按 spec：Writable:false /
+    // Enumerable:true / Configurable:false——method/accessor 的不可写性挡目标
+    // 侧覆盖穿透（frame.html `window.focus = "override"` 覆盖测试面）。值语义
+    // 经委托保持——shim 单 realm，win 兼帧自有脚本窗脸，face 只改 descriptor
+    // 形不改值路径。父 origin 见证 = doc._zwReferrer（创建时父 href，part01
+    // finish 路径预置）；无 referrer 槽的 fallback 路径回落页面 href。
+    // in-leg 消费面 = cross-origin-objects-function-{length,name,caching}.html
+    // descriptor name/length/缓存恒等 6F。FIXME(k311): 非 spec 键隐藏面
+    //（[[GetOwnProperty]] 任意键 undefined）未实现；sandboxed/data: 帧的
+    // opaque origin 未并入判式（about:blank/srcdoc 经 origin 'null' 守卫回落
+    // 同源 face）；跨代嵌套的孙帧父 origin 比较走 referrer 槽近似。
+    var _zwK311ParentHref = '';
+    try {
+      _zwK311ParentHref = (doc && doc._zwReferrer != null && String(doc._zwReferrer) !== '')
+        ? String(doc._zwReferrer) : _zwCurrentHref();
+    } catch (_eK311p) { _zwK311ParentHref = ''; }
+    var _zwK311Cross = false;
+    try {
+      if (doc && doc._zwURL && _zwK311ParentHref &&
+          typeof _zwUrlOrigin === 'function') {
+        var _zwK311FrameO = String(_zwUrlOrigin(String(doc._zwURL)) || '');
+        var _zwK311PageO = String(_zwUrlOrigin(_zwK311ParentHref) || '');
+        _zwK311Cross = !!_zwK311FrameO && _zwK311FrameO !== 'null' &&
+          !!_zwK311PageO && _zwK311PageO !== 'null' && _zwK311FrameO !== _zwK311PageO;
+      }
+    } catch (_eK311o) { _zwK311Cross = false; }
+    if (_zwK311Cross) {
+      [
+        ['close', 0], ['focus', 0], ['blur', 0], ['postMessage', 1],
+      ].forEach(function (_k311M) {
+        var _k311Key = _k311M[0], _k311Len = _k311M[1];
+        var _k311Old = null;
+        try { _k311Old = win[_k311Key]; } catch (_eK311mr) {}
+        var _k311Fn;
+        if (typeof _k311Old === 'function' && _k311Old.length === _k311Len &&
+            _k311Old.name === _k311Key) {
+          _k311Fn = _k311Old;
+        } else {
+          _k311Fn = typeof _k311Old === 'function'
+            ? function () { return _k311Old.apply(this, arguments); }
+            : function () {};
+          try {
+            Object.defineProperty(_k311Fn, 'name', { value: _k311Key });
+            Object.defineProperty(_k311Fn, 'length', { value: _k311Len });
+          } catch (_eK311fn) {}
+        }
+        try {
+          Object.defineProperty(win, _k311Key, {
+            value: _k311Fn, writable: false, enumerable: true, configurable: false,
+          });
+        } catch (_eK311md) {}
+      });
+      ['window', 'self', 'location', 'closed', 'frames', 'length', 'top', 'opener', 'parent']
+        .forEach(function (_k311A) {
+          var _k311Old = null;
+          try { _k311Old = Object.getOwnPropertyDescriptor(win, _k311A); } catch (_eK311go) {}
+          var _k311Get;
+          if (_k311Old && typeof _k311Old.get === 'function') {
+            var _k311OldGet = _k311Old.get;
+            _k311Get = function () { return _k311OldGet.call(this); };
+          } else if (_k311Old && 'value' in _k311Old) {
+            var _k311Val = _k311Old.value;
+            _k311Get = function () { return _k311Val; };
+          } else {
+            // 缺席键缺省：closed false / opener null / length 0（FIXME(k311):
+            // live 帧计数未接）；window/self/top/parent 缺省 = 自身 WindowProxy。
+            var _k311Miss;
+            if (_k311A === 'closed') _k311Miss = false;
+            else if (_k311A === 'opener') _k311Miss = null;
+            else if (_k311A === 'length') _k311Miss = 0;
+            else _k311Miss = win;
+            _k311Get = function () { return _k311Miss; };
+          }
+          var _k311Set = (_k311A === 'location' && _k311Old &&
+            typeof _k311Old.set === 'function') ? _k311Old.set : undefined;
+          if (_k311A === 'location') {
+            var _k311OldSet = _k311Set;
+            _k311Set = function (v) {
+              return _k311OldSet ? _k311OldSet.call(this, v) : undefined;
+            };
+            try {
+              Object.defineProperty(_k311Set, 'name', { value: 'set location' });
+              Object.defineProperty(_k311Set, 'length', { value: 1 });
+            } catch (_eK311sl) {}
+          }
+          try {
+            Object.defineProperty(_k311Get, 'name', { value: 'get ' + _k311A });
+            Object.defineProperty(_k311Get, 'length', { value: 0 });
+          } catch (_eK311ga) {}
+          try {
+            Object.defineProperty(win, _k311A, {
+              get: _k311Get, set: _k311Set, enumerable: true, configurable: false,
+            });
+          } catch (_eK311ad) {}
+        });
+    }
     return win;
   }
 
