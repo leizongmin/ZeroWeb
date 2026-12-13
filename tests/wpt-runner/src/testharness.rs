@@ -17674,6 +17674,7 @@ mod tests {
             mode: Some("no-cors".to_string()),
             redirect: None,
             cache: None,
+            js_lane: false,
         };
         // 置 cookie 两枚（语料 helper 原序：同源相对 + cross www2 绝对）。
         let same = handler(&make_req(
@@ -17753,6 +17754,7 @@ mod tests {
             mode: None,
             redirect: None,
             cache: None,
+            js_lane: false,
         };
         let endpoint = |query: &str| {
             handler(&make_req(format!(
@@ -19028,6 +19030,7 @@ async_test(function(test) {
             mode: None,
             redirect: None,
             cache: None,
+            js_lane: false,
         };
         let resp = handler(&make_req(
             "https://wpt.test/dom/nodes/encoding.py?label=unicode-1-1-utf-8",
@@ -19072,6 +19075,7 @@ async_test(function(test) {
             mode: None,
             redirect: None,
             cache: None,
+            js_lane: false,
         };
         let endpoint = "https://wpt.test/html/semantics/scripting-1/the-script-element/serve-custom-response.py";
         let page = "https://wpt.test/html/semantics/scripting-1/the-script-element/module/shared-dependency-repeated-import.html";
@@ -19196,6 +19200,7 @@ async_test(function(test) {
             // http-cache M2 wire 第 12 参（c6dcbce0a）漏改本 test 初始化器的
             // 最小补齐：缺省 → None（字段语义见 fetch_bridge），与全 None 行一致。
             cache: None,
+            js_lane: false,
         };
         let endpoint = "https://wpt.test/html/semantics/scripting-1/the-script-element/module-fetch-tester.py";
         let page =
@@ -19262,6 +19267,7 @@ async_test(function(test) {
                 mode: None,
                 redirect: None,
                 cache: None,
+                js_lane: false,
             };
         fn header_of<'a>(resp: &'a zero_engine::fetch_bridge::FetchResponse, name: &str) -> Option<&'a str> {
             resp.headers
@@ -19336,6 +19342,7 @@ async_test(function(test) {
             mode: None,
             redirect: None,
             cache: None,
+            js_lane: false,
         };
         // 基本 urlencoded 对。
         let basic = handler(&make_req("POST", Some("basic=test"))).unwrap();
@@ -19410,6 +19417,7 @@ async_test(function(test) {
             mode: None,
             redirect: None,
             cache: None,
+            js_lane: false,
         })
         .unwrap();
         assert_eq!(with_ct.status, 200);
@@ -19426,6 +19434,7 @@ async_test(function(test) {
             mode: None,
             redirect: None,
             cache: None,
+            js_lane: false,
         })
         .unwrap();
         assert!(no_ct.body.contains("postMessage('FAIL'"), "FAIL verdict");
@@ -19444,6 +19453,7 @@ async_test(function(test) {
             mode: None,
             redirect: None,
             cache: None,
+            js_lane: false,
         };
         let set_url =
             "https://wpt.test/service-workers/cache-storage/resources/vary.py?set-vary-value-override-cookie=x-test";
@@ -19489,6 +19499,7 @@ async_test(function(test) {
             mode: None,
             redirect: None,
             cache: None,
+            js_lane: false,
         };
 
         let get = handler(&make_req("GET", None)).unwrap();
@@ -19513,6 +19524,7 @@ async_test(function(test) {
             mode: None,
             redirect: None,
             cache: None,
+            js_lane: false,
         };
 
         let resp = handler(&req).unwrap();
@@ -19535,6 +19547,7 @@ async_test(function(test) {
             mode: None,
             redirect: None,
             cache: None,
+            js_lane: false,
         };
 
         // 200 组：test 含 `_load` → 执行体（executed = true）+ text/javascript。
@@ -20698,6 +20711,7 @@ globalThis.test(function() {
             mode: None,
             redirect: None,
             cache: None,
+            js_lane: false,
         };
 
         let resp = handler(&req).unwrap();
@@ -20724,6 +20738,7 @@ globalThis.test(function() {
                 credentials: None,
                 mode: mode.map(str::to_string),
                 redirect: redirect.map(str::to_string),
+                js_lane: false,
             };
         let response_type = |response: zero_engine::fetch_bridge::FetchResponse| {
             response

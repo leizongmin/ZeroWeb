@@ -1286,6 +1286,7 @@
       parsing: false,    // op 走查窗重入门（内联脚本求值中嵌套 write 只累积）
       blocked: null,     // 在飞外链阻塞脚本 {gate}（write 只累积；cb resume）
       closePend: false,  // blocked 期 close 挂起（resume drain 完成后走终局）
+      closeGate: null,   // 刀k371：close-promise gate 句柄（blocked 期 close 的 settle 域）
       abortSeen: false,  // 中止/写拒已判（resume cb no-op 防 buffer 复活）
       drainPend: false,  // 重入窗内嵌套 write 待 drain 标
       deferQueue: [],    // defer 外链元素（close 终局 task 串行执行域）
@@ -1725,7 +1726,10 @@
                 }
               } catch (_e369ro) {}
               if (trimK !== '' && !deferK && typeof globalThis._zwPrepareSrcScript === 'function') {
-                var gateK = { off: false, orig: liveRun };
+                // 刀k371：gate 捕获元素所属文档（part03 执行点 handle 子树复验
+                // 兜底面——facade 换绑后 kick 面 isConnected 假阴，见彼处注）。
+                var gateK = { off: false, orig: liveRun, doc: null };
+                try { gateK.doc = liveRun.ownerDocument || null; } catch (_eGkD) { gateK.doc = null; }
                 try { liveRun.__zwStreamAbortGate = gateK; } catch (_eGk) {}
                 var blockedK = { gate: gateK };
                 st.blocked = blockedK;
@@ -1741,7 +1745,18 @@
                       globalThis.__zwP15StreamBlockedCount = Math.max(0, (globalThis.__zwP15StreamBlockedCount | 0) - 1);
                     } catch (_e369sd) {}
                     if (st.blocked === blockedK) st.blocked = null;
-                    if (st.closed || st.abortSeen) return;
+                    // 刀k371（wptfyi-dom）：closePend 例外——close 挂起期（sink.close
+                    // 置 closePend，k369）resume 仍须 drain（缓冲余段落位＋chunk 内联
+                    // 脚本＋defer 队续走→ _p15FinishCloseS 终局；close promise 待此——
+                    // 语料 close-waits 族「close() waits for a pending parser-blocking
+                    // script and remaining input」判据面）。k370 trickle 实窗后显影：
+                    // 旧 `st.closed` 一刀切使 closePend drain 死锁、余段永不落位
+                    //（zz-k371 probe 定谳：close 完成而 #after-blocking/#second-chunk
+                    // 双缺）。abort/写拒折叠面不变（abortSeen／closed 无 closePend
+                    // 仍返——「Pending blocking script must not execute after
+                    // rejected write」语义保持）。
+                    // https://html.spec.whatwg.org/multipage/scripting.html#html-streaming-methods
+                    if ((st.closed && !st.closePend) || st.abortSeen) return;
                     setTimeout(function () { _p15DrainS(st); }, 0);
                   });
                 } catch (_eKickK) {
@@ -2430,7 +2445,20 @@
       }
       if (st.closePend && !st.blocked) {
         st.closePend = false;
-        _p15FinishCloseS(st, deadD);
+        // 刀k371：close-promise gate settle——blocked 期 close 的 promise 待此
+        //（sink close 返 gate，见彼处注）。_p15FinishCloseS 锚死臂 throw
+        // HierarchyRequestError：旧形该 throw 逃逸 resume setTimeout＝未捕获
+        // 异常＋close promise 永不 settle（before-reject 案挂起形态）；gate 化
+        // 后异常转 reject——close promise 判读面与同步 close 臂（sink 直接
+        // throw，WritableStream shim processClose 捕获转 reject）逐字同形。
+        var gateG = st.closeGate;
+        st.closeGate = null;
+        try {
+          _p15FinishCloseS(st, deadD);
+          if (gateG) gateG.resolve();
+        } catch (_eFcG) {
+          if (gateG) gateG.reject(_eFcG);
+        }
       }
     };
     // k369 close 终局（close sink 与 blocked resume 汇合点）：k354 锚死（本臂
@@ -2510,7 +2538,18 @@
         // 「close() does not run the blocked parser synchronously」＋close-waits
         // 族「close promise has not settled while the parser-blocking script is
         // still pending」判据面）；resume cb → _p15DrainS → _p15FinishCloseS。
-        if (stateS.blocked) { stateS.closePend = true; return; }
+        // 刀k371：sink close 返 undefined 时 WritableStream shim processClose
+        // 以 Promise.resolve(undefined) 提前 settle close promise（k371 probe
+        // 定谳：blocked 期 close「已履行」而 #after-blocking/#second-chunk 未
+        // 落位）。改返 gate promise，由 drain 终局 settle（成功 resolve／锚死
+        // reject HierarchyRequestError）——「close promise has not settled
+        // while the parser-blocking script is still pending」真实挂起面。
+        if (stateS.blocked) {
+          stateS.closePend = true;
+          return new Promise(function (resG, rejG) {
+            stateS.closeGate = { resolve: resG, reject: rejG };
+          });
+        }
         _p15FinishCloseS(stateS, false);
       },
       abort: function (reason) {

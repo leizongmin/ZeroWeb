@@ -1363,11 +1363,17 @@ pub(crate) fn dispatch(
             // domparsing stream-html 外链族 slow.sub.js?pipe=trickle(d0.1–0.5)
             // 窗口断言的共同前置；此前仅 xhr/fetch/xmldecl 三条专用 trickle.py
             // 路由有延迟语义，静态臂 pipe= 只认 header(...)/status(...)
-            //（site.rs:496 在册 trickle pipe 不可复现）。延迟作用于本请求响应
-            // 投递，handler 与页面泵解耦（k369 kick 链 trace 实证），页面计时
-            // 器在窗内正常推进。
+            //（site.rs:496 在册 trickle pipe 不可复现）。
+            // 刀k371 勘误：k370 原注「handler 与页面泵解耦」不成立——runner
+            // 同步 fetch 契约下本 handler 运行在页面 JS 线程上，sleep 冻结
+            // 整个页面泵（k371 探针实测 fetch/text/step_timeout 全部同步
+            // 冻结），30s 案预算被 hold 窗吃尽 → blocking-script 页 6 子测
+            // 挂起。JS fetch() 车道（FetchRequest.js_lane，id __zwfid:）改由
+            // shim part01 setTimeout 非阻塞 hold 承担延迟（单份、页面计时器
+            // 照常泵送），本臂 sleep 收窄到非 JS 车道（XHR/track/导航直呼
+            // __zw_fetch，无包装器前置延迟，行为与 k370 形态一致）。
             let trickle_delay = wpt_pipe_trickle_delay(query);
-            if !trickle_delay.is_zero() {
+            if !trickle_delay.is_zero() && !req.js_lane {
                 std::thread::sleep(trickle_delay);
             }
             wpt_nul_header_gate(zero_engine::fetch_bridge::FetchResponse {

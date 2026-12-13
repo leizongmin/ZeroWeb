@@ -162,6 +162,7 @@ pub(super) fn apply_scripted_dom_mutations(
                     mode: args.get(7).filter(|value| !value.is_empty()).cloned(),
                     redirect: args.get(8).filter(|value| !value.is_empty()).cloned(),
                     cache: None,
+                    js_lane: false,
                 };
                 match handler(&req) {
                     Ok(resp) => zero_engine::fetch_bridge::serialize_response(&resp),

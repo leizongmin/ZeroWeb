@@ -863,6 +863,7 @@ mod tests {
             mode: None,
             redirect: None,
             cache: None,
+            js_lane: false,
         }
     }
 

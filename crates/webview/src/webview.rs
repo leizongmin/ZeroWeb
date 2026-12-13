@@ -4479,6 +4479,7 @@ impl WebView {
                                     mode: None,
                                     redirect: None,
                                     cache: None,
+                                    js_lane: false,
                                 };
                                 let resp = match handler(&req).ok() {
                                     Some(resp) => resp,
@@ -4756,6 +4757,10 @@ impl WebView {
                         cache: (!fetch_id.starts_with("r115iframe:"))
                             .then(|| args.get(11).filter(|value| !value.is_empty()).cloned())
                             .flatten(),
+                        // 刀k371：JS fetch() 包装器车道印（`__zwfid:` id）——shim 侧
+                        // setTimeout 已承载 trickle hold（part01），宿主静态臂跳过
+                        // 同步 sleep（同步契约下 sleep 冻结 JS 泵——zz-k371 probe 定谳）。
+                        js_lane: fetch_id.starts_with("__zwfid:"),
                     };
                     let page_url = sw_page_url.lock().map(|url| url.clone()).unwrap_or_default();
                     let fetch_client_id = args.get(5).filter(|value| !value.is_empty()).cloned();
@@ -8458,6 +8463,7 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                 mode: None,
                 redirect: None,
                 cache: None,
+                js_lane: false,
             })?;
             return Ok(ServiceWorkerFetchResponse {
                 status: response.status,

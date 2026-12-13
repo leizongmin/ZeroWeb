@@ -7822,6 +7822,29 @@
       try {
         _gLive369 = (_g369.orig && typeof _g369.orig.isConnected === 'boolean')
           ? _g369.orig.isConnected : true;
+        // 刀k371（wptfyi-dom）：facade 换绑失真修复——流物化元素的 JS facade
+        // 会被引擎在写 settle 后重注册（k371 探针 E/I 定谳：同一引擎 handle
+        // 换 wrapper——kick 面 isConnected 读 false 而节点仍在文档子树，
+        // MutationObserver 全程零移除记录），facade isConnected 判活对活节点
+        // 假阴 → 挂起阻塞脚本全部静默跳执行（slow 事件域 6 子测红根因）。
+        // facade 读 false 时以 gate 捕获文档的 handle 子树复验兜底：同文档
+        // 任意位置查到同 handle 活体＝照常执行（含流容器外同文档位移——
+        // k369 isConnected 全文档语义保持）；查无＝真脱树跳执行（F12 iframe
+        // 移除＝文档随死查无；D6 回滚臂移除＝gate.off 已先行短路）。
+        if (!_gLive369 && _g369.orig && _g369.orig.__zwHandle != null && _g369.doc
+            && typeof _g369.doc.querySelectorAll === 'function') {
+          var _gHit369 = false;
+          try {
+            var _gAll369 = _g369.doc.querySelectorAll('script');
+            for (var _gqi369 = 0; _gqi369 < _gAll369.length; _gqi369++) {
+              if (_gAll369[_gqi369] && _gAll369[_gqi369].__zwHandle === _g369.orig.__zwHandle) {
+                _gHit369 = true;
+                break;
+              }
+            }
+          } catch (_eGq369) {}
+          if (_gHit369) _gLive369 = true;
+        }
       } catch (_eG369l) { _gLive369 = true; }
       if (_g369.off || !_gLive369) {
         if (typeof _cb === 'function') { try { _cb(); } catch (_eG369c) {} }

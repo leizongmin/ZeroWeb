@@ -11892,12 +11892,19 @@
             // 平移 load 时序——s152 判式面
             // link-load-fired-before-scripting-unblocked）。fetch API 面 timeout
             // 竞速用例不在扫描窗内，延迟语义零变化。
-            var _tp = /[?&]pipe=trickle\((?:[a-z]+)?(\d+)\)/.exec(_us);
+            var _tp = /[?&]pipe=trickle\((?:[a-z]+)?(\d+(?:\.\d+)?)\)/.exec(_us);
             if (_tp) {
               var _ssScanCollapseOnly = globalThis.__zwScanCollapseTrickle === true
                 && typeof globalThis.__zw_test_setTimeout !== 'function';
               if (!_ssScanCollapseOnly) {
-                _delayMs = Math.min(parseInt(_tp[1], 10) * 1000 || 0, 30000);
+                // 刀k371：小数形 d0.3 补齐（trickle 语法完整面，与 runner
+                // wpt_pipe_trickle_delay 同语义）；host 静态臂对 JS fetch()
+                // 车道（id __zwfid: → FetchRequest.js_lane）跳过 sleep，
+                // 本处 setTimeout 非阻塞 hold 单份承担延迟——双重延迟
+                // （shim setTimeout＋host sleep 串行 2×）且 JS 线程冻结
+                // 的 k370 形态只保留给非 JS 车道（XHR/track/导航直呼
+                // __zw_fetch，无本包装器前置延迟）。
+                _delayMs = Math.min(Math.round(parseFloat(_tp[1]) * 1000) || 0, 30000);
               }
             }
           }

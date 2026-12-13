@@ -53,6 +53,12 @@ pub struct FetchRequest {
     /// wire 第 12 参（index 11——index 10 已被 iframe 通道 client-id 载荷占用，
     /// 见 js_dom_shim part01 R115/S7 调用点），枚举合法性由 shim 层校验。
     pub cache: Option<String>,
+    /// 刀k371（wptfyi-dom）：请求来自 shim `fetch()` 包装器车道（wire id `__zwfid:`）。
+    /// 该车道的 `?pipe=trickle(dN)` 延迟由 shim 侧 `setTimeout` 延迟发题承载
+    ///（part01——runner 同步契约下宿主 sleep 冻结 JS 泵，先例＝delay.py M4-S20 臂），
+    /// 宿主侧（testharness_py_routes 静态臂）不再 hold。其余车道（`__zwxhr:`/
+    /// `trackvtt:`/`r115iframe:`/引擎侧直呼——shim 无延迟层）保持宿主 hold。
+    pub js_lane: bool,
 }
 
 /// JS `fetch` 响应——status/status_text/headers/body。
@@ -370,6 +376,9 @@ impl FetchBridge {
                 // http-cache goal M2：wire index 11 = init.cache 六态（空串/缺省 →
                 // None；旧宿主 10 参调用 wire 短于 12 → get(11)=None 向后兼容）。
                 let cache = args.get(11).filter(|value| !value.is_empty()).cloned();
+                // 刀k371：JS fetch() 包装器车道印（`__zwfid:` id——异步桥同 wire 契约，
+                // 宿主静态臂按本印跳过 trickle hold，见 FetchRequest::js_lane）。
+                let js_lane = id.starts_with("__zwfid:");
                 let req = FetchRequest {
                     url,
                     method,
@@ -380,6 +389,7 @@ impl FetchBridge {
                     mode,
                     redirect,
                     cache,
+                    js_lane,
                 };
                 let handler_opt: Option<FetchHandler> = handler_cell.lock().ok().and_then(|c| c.as_ref().cloned());
                 let resolver = resolver.clone();
