@@ -7812,6 +7812,14 @@
               }
               return _zwElementHasState(proxy, _k211arg);
             }
+            // 刀k305（wptfyi-html）：`:granted` PEPC 伪类运行时臂（granted-selector 两页
+            // 钉面——denied/granted/denied 三态翻转断言）。权限态现查 __zwPermissionState
+            // 注册表（test_driver.set_permission 写入面）；非 geolocation 名恒 false
+            //（:denied/:active 族不在刀面，保持 host 既有 miss 语义）。
+            // https://github.com/WICG/PEPC/blob/main/explainer.md
+            if (q === ':granted' && typeof globalThis.__zwPepcMatchesGranted === 'function') {
+              return globalThis.__zwPepcMatchesGranted(proxy);
+            }
             if (/^:(is|where|not)\(/.test(q) && q.indexOf(':state(') >= 0
               && q.charAt(q.length - 1) === ')') {
               var _k211neg = q.slice(1, 4) === 'not';
@@ -20033,6 +20041,13 @@
             if (!_onHandlers[key]) _onHandlers[key] = {};
             _onHandlers[key][_ot] = value;
             _zwK266SlotSet(key, _ot, value);
+            // 刀k305（wptfyi-html）：PEPC validationstatuschange 机器布防钩（仅
+            // onvalidationstatuschange 名；非 PEPC 元素/重复布防在 part19 机器内部门
+            // 早退——语料 9 页 handler 安装先于等待，legacy-mode 不设 handler 不布防）。
+            if (_ot === 'validationstatuschange'
+                && typeof globalThis.__zwPepcArmValidation === 'function') {
+              try { globalThis.__zwPepcArmValidation(_makeProxy(sel, handle)); } catch (_e305pav) {}
+            }
           } else {
             if (_onHandlers[key]) _onHandlers[key][_ot] = null;
             _zwK266SlotSet(key, _ot, null);

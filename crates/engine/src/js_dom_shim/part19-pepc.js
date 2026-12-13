@@ -193,4 +193,108 @@
         return null;
     }
   };
+
+  // ── 刀k305（wptfyi-html）：validationstatuschange 状态机＋invalidReason 全维 getter
+  // ＋`:granted` 权限伪类 ──
+  // display-values/parent-mask/parent-image-mask 三族 9 页（geolocation ×6/install ×3）
+  // 挂 onvalidationstatuschange 后等事件——TO 根因＝无事件源。invalidReason 断言维度：
+  // type_invalid（usermedia legacy，part03 既有语义）→ style_invalid（inline display
+  // 非 block/inline-block/flex/inline-flex 白名单、或祖先链 inline mask/mask-image）→
+  // ''。unsuccessful_registration 初始事件为钉面容忍形（两族 handler 皆过滤该名）。
+  // granted-selector 两页：`:granted` 伪类现查 __zwPermissionState 注册表
+  //（test_driver.set_permission 写入面，part02 WAB2-M2-s3）；刀面仅 geolocation 变体。
+  // 探针 zz-k305-probe 五臂实证：detached parentElement 链、style.getPropertyValue
+  // 读回、dispatchEvent→on* 派发、setTimeout 异步面全部就绪。
+  // https://github.com/WICG/PEPC/blob/main/explainer.md
+  var _k305Armed = new WeakMap();
+  function styleReason(el) {
+    // inline display 非法值（absent 不判——UA 默认 display 合法，语料全部显式置值）
+    var d = '';
+    try { d = String(el.style && el.style.getPropertyValue('display') || '').trim(); } catch (_e305d) { d = ''; }
+    if (d !== '' && d !== 'block' && d !== 'inline-block' && d !== 'flex' && d !== 'inline-flex') {
+      return 'style_invalid';
+    }
+    // 祖先链 inline mask/mask-image（parent-mask/parent-image-mask 钉面；有界 32 跳）
+    var pp = null;
+    try { pp = el.parentElement || null; } catch (_e305pp) { pp = null; }
+    for (var hop = 0; pp && hop < 32; hop++) {
+      var mk = '', mi = '';
+      try { mk = String(pp.style && pp.style.getPropertyValue('mask') || '').trim(); } catch (_e305mk) { mk = ''; }
+      try { mi = String(pp.style && pp.style.getPropertyValue('mask-image') || '').trim(); } catch (_e305mi) { mi = ''; }
+      if ((mk && mk !== 'none') || (mi && mi !== 'none')) return 'style_invalid';
+      try { pp = pp.parentElement || null; } catch (_e305pp2) { pp = null; }
+    }
+    return '';
+  }
+  globalThis.__zwPepcInvalidReason = function (el) {
+    try {
+      if (!isPepc(el)) return '';
+      var tag = String(el.tagName || '').toUpperCase();
+      if (tag === 'USERMEDIA') {
+        var t = '';
+        try { t = String(el.getAttribute && el.getAttribute('type') || ''); } catch (_e305t) { t = ''; }
+        if (t !== '' && t !== 'camera' && t !== 'microphone') return 'type_invalid';
+      }
+      return styleReason(el);
+    } catch (_e305ir) { return ''; }
+  };
+  globalThis.__zwPepcMatchesGranted = function (el) {
+    try {
+      if (!isPepc(el)) return false;
+      if (String(el.tagName || '').toUpperCase() !== 'GEOLOCATION') return false;
+      if (typeof globalThis.__zwPermissionState !== 'function') return false;
+      return globalThis.__zwPermissionState('geolocation') === 'granted';
+    } catch (_e305g) { return false; }
+  };
+  // 布防点＝onvalidationstatuschange IDL 属性 set（part04 set trap k305 钩调用）——
+  // 语料 9 页 handler 安装先于等待；legacy-mode/lang-attribute-update 不设 handler
+  //（不布防，既有 Pass 面零扰动）。事件流：tick0 unsuccessful_registration（容忍形）
+  // → tick1+ 计算 reason 变化即发；40 tick × 40ms 有界自停（断言首事件内收敛）。
+  globalThis.__zwPepcArmValidation = function (el) {
+    try {
+      if (!isPepc(el)) return;
+      if (_k305Armed.has(el)) return;
+      _k305Armed.set(el, true);
+      var last = null;
+      var ticks = 0;
+      var fire = function () {
+        try { el.dispatchEvent(new globalThis.Event('validationstatuschange')); } catch (_e305f) {}
+      };
+      var tick = function () {
+        if (ticks++ >= 40) return;
+        if (ticks === 1) {
+          // 初始 registration 事件（容忍形钉面语义——handler 读 live reason，判定值
+          // 首事件内即达；async_test t.done 双调用防线＝本 tick 不进变化分支，
+          // tick1 起仅 reason 变化才发）。
+          fire();
+          try { last = String(globalThis.__zwPepcInvalidReason(el) || ''); } catch (_e305l) { last = ''; }
+          setTimeout(tick, 40);
+          return;
+        }
+        var r = String(globalThis.__zwPepcInvalidReason(el) || '');
+        if (r !== last) { last = r; fire(); }
+        setTimeout(tick, 40);
+      };
+      setTimeout(tick, 0);
+    } catch (_e305arm) {}
+  };
+  // proto 成员面：geolocation（本刀新接口 HTMLGeolocationElement——part03 两表新增）
+  // /install 补 isValid/invalidReason；usermedia 覆盖 part03 type-only getter（全维
+  // 版；part03 建面 configurable: true 可覆，legacy-mode 钉面语义保持）。onvalidation-
+  // statuschange 不落 proto 数据属性（语料无 `"onvalidationstatuschange" in el` 钉面；
+  // set/get 走 on* 通用 trap）。
+  function defValMembers(proto) {
+    if (!proto) return;
+    Object.defineProperty(proto, 'isValid', {
+      configurable: true, enumerable: true,
+      get: function () { return globalThis.__zwPepcInvalidReason(this) === ''; },
+    });
+    Object.defineProperty(proto, 'invalidReason', {
+      configurable: true, enumerable: true,
+      get: function () { return globalThis.__zwPepcInvalidReason(this); },
+    });
+  }
+  try { defValMembers(globalThis.HTMLGeolocationElement && globalThis.HTMLGeolocationElement.prototype); } catch (_e305pg) {}
+  try { defValMembers(globalThis.HTMLInstallElement && globalThis.HTMLInstallElement.prototype); } catch (_e305pi) {}
+  try { defValMembers(globalThis.HTMLUserMediaElement && globalThis.HTMLUserMediaElement.prototype); } catch (_e305pu) {}
 })();

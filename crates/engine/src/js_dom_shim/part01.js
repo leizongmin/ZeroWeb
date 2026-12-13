@@ -21125,6 +21125,28 @@
           if (_k211BgVal) return _k211BgVal;
         }
       }
+      // 刀k305（wptfyi-html）：::permission-icon fill 窄臂（icon-color-defaults 两页钉面
+      // ——权限图标 fill 默认取文本 color）。宿主伪元素名单（k133）无 permission-icon
+      // ——本体回落 face fill 恒 miss；此臂仅 fill 属性、仅 PEPC 三名命中时投影 color。
+      // https://github.com/WICG/PEPC/blob/main/explainer.md#locking-the-pepc-style
+      if (prop === 'fill' && elt && !isBackdropPseudo
+          && typeof globalThis.__zwPepcTagIs === 'function') {
+        var _k305lc = String(_pseudo == null ? '' : _pseudo).toLowerCase();
+        if (_k305lc === '::permission-icon' || _k305lc === ':permission-icon') {
+          var _k305t = '';
+          try { _k305t = String(elt.tagName || '').toUpperCase(); } catch (_e305pt) { _k305t = ''; }
+          if (globalThis.__zwPepcTagIs(_k305t)) {
+            // color 读走**本体 gCS 全链重入**（plain fallback/inline 继承等兜底全继承；
+            // 无 pseudo 第二参不再进入本臂，单层重入无环）——handle 通道对 createElement
+            // 产物 miss（probe2 P5 实证）时本体读形仍可达。
+            var _k305c = '';
+            try {
+              _k305c = String(globalThis.getComputedStyle(elt).getPropertyValue('color') || '');
+            } catch (_e305gc) { _k305c = ''; }
+            return _k305c;
+          }
+        }
+      }
       // 刀k304（wptfyi-html）：PEPC 锁定样式窄臂（仅 geolocation/install/usermedia
       // 三元素名，其余元素/属性保持原链零扰动）。锁定值投影走 part19 域
       // __zwPepcLocked（bounded-css/bounded-sizes/negative-offset/invalid-css 四族

@@ -4449,6 +4449,10 @@
     'HTMLBodyElement','HTMLButtonElement','HTMLCameraElement','HTMLCanvasElement','HTMLDListElement','HTMLDataElement',
     'HTMLDataListElement','HTMLDetailsElement','HTMLDialogElement','HTMLDirectoryElement','HTMLDivElement','HTMLElement',
     'HTMLEmbedElement','HTMLFieldSetElement','HTMLFontElement','HTMLFrameElement','HTMLFrameSetElement',
+    // 刀k305（wptfyi-html）：HTMLGeolocationElement（PEPC geolocation 变体——validation
+    // 三族 display-values/parent-mask/parent-image-mask invalidReason 钉面；WICG PEPC）。
+    // https://github.com/WICG/PEPC/blob/main/explainer.md
+    'HTMLGeolocationElement',
     'HTMLHRElement','HTMLHeadElement','HTMLHeadingElement','HTMLHtmlElement','HTMLIFrameElement',
     // 刀k285：HTMLInstallElement（install 元素 feature-detect 面——WICG install-element）。
     'HTMLImageElement','HTMLInstallElement','HTMLInputElement','HTMLLIElement','HTMLLabelElement','HTMLLegendElement',
@@ -14164,6 +14168,9 @@
     dt: 'HTMLElement', em: 'HTMLElement', embed: 'HTMLEmbedElement', fieldset: 'HTMLFieldSetElement',
     figcaption: 'HTMLElement', figure: 'HTMLElement', font: 'HTMLFontElement', footer: 'HTMLElement',
     form: 'HTMLFormElement', frame: 'HTMLFrameElement', frameset: 'HTMLFrameSetElement',
+    // 刀k305（wptfyi-html）：geolocation 入表（PEPC geolocation 变体 validation 族钉面
+    // ——HTMLGeolocationElement 接口；getPrototypeOf part05 同表路由，上文 k285 注）。
+    geolocation: 'HTMLGeolocationElement',
     h1: 'HTMLHeadingElement', h2: 'HTMLHeadingElement', h3: 'HTMLHeadingElement', h4: 'HTMLHeadingElement',
     h5: 'HTMLHeadingElement', h6: 'HTMLHeadingElement', head: 'HTMLHeadElement', header: 'HTMLElement',
     hgroup: 'HTMLElement', hr: 'HTMLHRElement', html: 'HTMLHtmlElement', i: 'HTMLElement',
