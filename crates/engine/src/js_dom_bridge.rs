@@ -7689,6 +7689,22 @@ fn decl_supported(style: &mut zero_style_system::ComputedStyle, prop: &str, val:
         }
         return crate::dom_bindings::grid_lanes_cssom::expand_grid_lanes_shorthand("grid-lanes", val).is_some();
     }
+    // 刀 CSZ-SER：`size`/`min-size`/`max-size` 简写 supports 门前置（grid-lanes
+    // 臂同型——known_properties 注册表只列维度长手，尾门对简写名恒假；文法面
+    // 由写面展开同一解析单点 size_shorthand_expand_json 裁决——分量
+    // `<length-percentage [0,∞]> | auto` ×1/2（max-size `none`），thin/medium/
+    // thick 非维度语法显式拒（FIXME: css-page-3 页尺寸关键字 landscape/A4 文法
+    // 挂账——语料零接触不 implement）；var() 替换引用解析时真（grid-lanes 臂
+    // 同口径）；css-wide 关键字值由上方置顶关键字臂先截（注册表外回落 false）。
+    // driving: css-sizing parsing size/min/max-size-shorthand 三页
+    // test_shorthand_value `CSS.supports` 前置门（k369 电池 recon 增益页残账 16F）。
+    // https://drafts.csswg.org/css-sizing-4/#size-shorthand
+    if matches!(prop.to_ascii_lowercase().as_str(), "size" | "min-size" | "max-size") {
+        if val.contains("var(") {
+            return true;
+        }
+        return crate::dom_bindings::css_style_declaration::size_shorthand_supported(prop, val);
+    }
     // css-values-5 §interpolate-size：属性在 known_properties 注册表外
     //（decl_supported 尾门 contains 恒假 → interpolate-size-interpolation
     // 页 `CSS.supports('interpolate-size', v)` 前置门整页翻红），文法面由

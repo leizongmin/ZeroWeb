@@ -490,9 +490,13 @@ fn size_shorthand_longhands(prop: &str) -> Option<(&'static str, &'static str)> 
 /// min/max 槽 min-content/max-content/fit-content() 同 width 文法）。宽度语法
 /// 单源 [`zero_css_parser::values::parse_length`]（auto/min-content/max-content/
 /// fit-content()/calc() 全在其域），唯 border-width 关键字 thin/medium/thick
-/// 非维度语法显式拒。
-fn size_shorthand_component_ok(tok: &str) -> bool {
+/// 非维度语法显式拒；`none` 仅 max-size 槽合法（max-width 文法初始值，
+/// css-sizing-3 §4.3——min-size/size width 文法不含）。
+fn size_shorthand_component_ok(prop: &str, tok: &str) -> bool {
     let t = tok.trim();
+    if t.eq_ignore_ascii_case("none") {
+        return prop.eq_ignore_ascii_case("max-size");
+    }
     if t.eq_ignore_ascii_case("thin") || t.eq_ignore_ascii_case("medium") || t.eq_ignore_ascii_case("thick") {
         return false;
     }
@@ -519,8 +523,10 @@ fn size_shorthand_expand_json(prop: &str, value: &str) -> String {
     }
     let toks: Vec<&str> = value.split_whitespace().collect();
     let (wv, hv) = match toks.len() {
-        1 if size_shorthand_component_ok(toks[0]) => (toks[0], toks[0]),
-        2 if size_shorthand_component_ok(toks[0]) && size_shorthand_component_ok(toks[1]) => (toks[0], toks[1]),
+        1 if size_shorthand_component_ok(prop, toks[0]) => (toks[0], toks[0]),
+        2 if size_shorthand_component_ok(prop, toks[0]) && size_shorthand_component_ok(prop, toks[1]) => {
+            (toks[0], toks[1])
+        }
         _ => return String::new(),
     };
     // 零值长度 canonical 化（`0` → `0px`，CSSOM 长度 canonical 单位——grid 站
@@ -528,6 +534,19 @@ fn size_shorthand_expand_json(prop: &str, value: &str) -> String {
     let wv = super::grid_cssom::canonical_zero_length_token(wv);
     let hv = super::grid_cssom::canonical_zero_length_token(hv);
     serde_json::to_string(&[(w, wv), (h, hv)]).unwrap_or_default()
+}
+
+/// 刀 CSZ-SER supports 面（`CSS.supports` / `decl_supported` shim 通道 host
+/// 裁决单源）：值文法可展开 ⇔ 支持。空值与 CSS-wide / `var()` 由展开器返空
+/// 判不支持——supports 裁决值文法（声明存在性语义），`var()` 替换引用由
+/// decl_supported 臂先行截真（grid-lanes 臂同口径），css-wide 关键字值由
+/// decl_supported 置顶关键字臂先截（注册表外回落 false）。
+/// https://drafts.csswg.org/css-sizing-4/#size-shorthand
+pub(crate) fn size_shorthand_supported(prop: &str, val: &str) -> bool {
+    if val.trim().is_empty() {
+        return false;
+    }
+    !size_shorthand_expand_json(prop, val).is_empty()
 }
 
 /// 刀 CSZ-SER 读面（shim `__zw_style_reconstruct` size 臂单源）：style 声明串
@@ -596,6 +615,13 @@ mod size_shorthand_tests {
             size_shorthand_expand_json("max-size", "auto 5%"),
             r#"[["max-width","auto"],["max-height","5%"]]"#
         );
+        // `none` 仅 max-size 槽合法（max-width 文法初始值，css-sizing-3）。
+        assert_eq!(
+            size_shorthand_expand_json("max-size", "none"),
+            r#"[["max-width","none"],["max-height","none"]]"#
+        );
+        assert_eq!(size_shorthand_expand_json("size", "none"), "");
+        assert_eq!(size_shorthand_expand_json("min-size", "none"), "");
     }
 
     /// var() / CSS-wide 让位（简写名 canonical 存储）；非法分量回落原文存储；
@@ -653,6 +679,29 @@ mod size_shorthand_tests {
             size_shorthand_reconstruct_from_style("width: 100px; height: 100px", "size"),
             "100px"
         );
+    }
+
+    /// supports 面：合法文法 ⇔ 真（空值恒假——expand 空值返 remove 名单非空，
+    /// 须守卫）；非法文法（landscape/medium/三 token）假；remove 名单形不冒真。
+    #[test]
+    fn test_size_shorthand_supported() {
+        // 三 shorthand parsing 页 test_shorthand_value `CSS.supports` 前置门
+        // 实测值形（100px/auto/min-content max-content/none）。
+        assert!(size_shorthand_supported("size", "100px"));
+        assert!(size_shorthand_supported("size", "100px 200px"));
+        assert!(size_shorthand_supported("size", "auto"));
+        assert!(size_shorthand_supported("min-size", "min-content max-content"));
+        assert!(size_shorthand_supported("max-size", "none"));
+        assert!(size_shorthand_supported("min-size", "0"));
+        // 非法文法假；landscape/medium 是 expand 显式拒形。
+        assert!(!size_shorthand_supported("size", "landscape"));
+        assert!(!size_shorthand_supported("size", "medium"));
+        assert!(!size_shorthand_supported("size", "10px medium"));
+        // 空值守卫（expand('') 返 remove 名单 JSON 非空——不守卫会误真）。
+        assert!(!size_shorthand_supported("size", ""));
+        assert!(!size_shorthand_supported("size", "   "));
+        // 未知简写名假（longhands 查表 miss）。
+        assert!(!size_shorthand_supported("grid", "100px"));
     }
 }
 
