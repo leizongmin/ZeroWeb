@@ -7663,6 +7663,21 @@ fn decl_supported(style: &mut zero_style_system::ComputedStyle, prop: &str, val:
     ) {
         return zero_style_system::validate_decl_value(&prop.to_ascii_lowercase(), val);
     }
+    // 刀 GRID-TEMPLATE-EXPAND：`grid`/`grid-template` 简写 supports 门前置
+    //（k365 place 臂同型——known_properties 注册表只列长手，尾门对简写名恒假；
+    // 文法面由写面展开同一解析单点 expand_grid_template_shorthand 裁决
+    //（css-grid-1 §7.3/§7.6 四形文法：none / 区串 / template 斜杠 / auto-flow），
+    // 非法值同拒零宽放；var() 替换引用解析时真（写面 gate 同口径）。
+    // driving: parsing/grid-shorthand.html＋grid-template-shorthand.html
+    // unrelated-longhands 16F（test_shorthand_value `CSS.supports` 前置门断言）。
+    // <https://drafts.csswg.org/css-grid-1/#grid-shorthand>
+    if matches!(prop.to_ascii_lowercase().as_str(), "grid" | "grid-template") {
+        if val.contains("var(") {
+            return true;
+        }
+        return crate::dom_bindings::grid_cssom::expand_grid_template_shorthand(&prop.to_ascii_lowercase(), val)
+            .is_some();
+    }
     // css-values-5 §interpolate-size：属性在 known_properties 注册表外
     //（decl_supported 尾门 contains 恒假 → interpolate-size-interpolation
     // 页 `CSS.supports('interpolate-size', v)` 前置门整页翻红），文法面由

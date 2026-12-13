@@ -3191,7 +3191,10 @@
   // span-ident/<integer> <ident> 形，track-list/areas echo，CSS Grid §7.4 缺省槽
   // 填充 + 尾部最小化，CSS 全局关键字放行）。整值分派先于下方分词器——grid 值含
   // `/` 与嵌套函数形，逐 token 切分会劈散。宿主返 null（拒）| canonical 串。
-  var _zwGridFamilySet = '|grid-auto-flow|grid-template-columns|grid-template-rows|grid-auto-columns|grid-auto-rows|grid-template-areas|grid-row-start|grid-row-end|grid-column-start|grid-column-end|grid-row|grid-column|grid-area|';
+  // 刀 GRID-TEMPLATE-EXPAND：`grid`/`grid-template` 简写入族（合法值先经
+  // `__zw_style_shorthand_expand` 展开落长手，简写名仅收 var()/CSS-wide 关键字
+  // 让位形；非法值 normalize 'null' 拒——声面同 Rust is_grid_family_prop）。
+  var _zwGridFamilySet = '|grid|grid-template|grid-auto-flow|grid-template-columns|grid-template-rows|grid-auto-columns|grid-auto-rows|grid-template-areas|grid-row-start|grid-row-end|grid-column-start|grid-column-end|grid-row|grid-column|grid-area|';
   function _zwIsGridFamilyProp(name) {
     return _zwGridFamilySet.indexOf('|' + String(name) + '|') >= 0;
   }

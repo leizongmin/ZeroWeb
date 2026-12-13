@@ -6063,6 +6063,12 @@ pub fn register_dom_callbacks(
                 if !grid.is_empty() {
                     return grid;
                 }
+                // 刀 GRID-TEMPLATE-EXPAND：grid/grid-template 简写读重组（placement
+                // 臂对偶面——serialization/valid 页 `style.grid` 断言通道）。
+                let gt = crate::dom_bindings::css_style_declaration::grid_template_reconstruct_from_style(raw, prop);
+                if !gt.is_empty() {
+                    return gt;
+                }
                 if prop.eq_ignore_ascii_case("font") {
                     return crate::dom_bindings::css_style_declaration::font_shorthand_reconstruct_from_style(raw);
                 }
