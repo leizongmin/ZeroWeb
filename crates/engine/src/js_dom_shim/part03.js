@@ -35605,6 +35605,134 @@
     },
   });
 
+  // 刀 CSSTEXT-SER（cssom-1 §set the css text ＋ §serialize a CSS declaration
+  // block——简写声明在声明块层展开落 longhand，css-grid-1 §7.3 / css-grid-3
+  // grid-lanes / css-sizing-4 §5.2 简写 reset 语义）：cssText 写臂
+  // parse-reserialize 扩简写单源——_parseDeclarations 后逐声明经
+  // `__zw_style_shorthand_expand` 宿主分派（gap/grid/grid-lanes/size 家族；
+  // 非家族名 / var() / CSS-wide / 非法值回调返空 → 原声明 pass-through，
+  // 既有语义零漂移）。展开臂：已产出序列中本家族名（简写名 + 名单 longhand）
+  // 滤除后逐名落位（priority 透传）；remove 对 (名,'') 仅滤除不落值。
+  // 家族 longhand 名在位替换（末次胜，R3213 口径）仅对**本轮展开产出**的
+  // 家族名生效——'grid: …; grid-template-rows: 20px' 混写形 longhand 落位、
+  // 域外重复声明 echo 语义不变。at 声明（@apply）与 `--` 自定义属性不参与。
+  function _zwCssTextParseExpand(text) {
+    var decls = _parseDeclarations(String(text == null ? '' : text));
+    var out = [];
+    var famNames = {};
+    for (var i = 0; i < decls.length; i++) {
+      var d = decls[i];
+      if (d.at || !d.name || d.name.charAt(0) === '-') { out.push(d); continue; }
+      var pri = _styleValueAndPriority(d.value);
+      var core = pri.value;
+      var expanded = null;
+      if (core && typeof globalThis.__zw_style_shorthand_expand === 'function') {
+        var gJson = String(globalThis.__zw_style_shorthand_expand(d.name, core));
+        if (gJson) {
+          try {
+            var gD = JSON.parse(gJson);
+            if (gD && gD.length) expanded = gD;
+          } catch (_gE) { expanded = null; }
+        }
+      }
+      if (!expanded) {
+        if (d.name in famNames) {
+          var repl = null;
+          for (var j = 0; j < out.length; j++) {
+            if (!out[j].at && out[j].name === d.name) { repl = out[j]; break; }
+          }
+          if (repl) { repl.value = d.value; continue; }
+        }
+        out.push(d);
+        continue;
+      }
+      var drop = {};
+      drop[d.name] = true;
+      for (var k = 0; k < expanded.length; k++) drop[expanded[k][0]] = true;
+      var kept = [];
+      for (var j2 = 0; j2 < out.length; j2++) {
+        var o = out[j2];
+        if (!o.at && (o.name in drop)) continue;
+        kept.push(o);
+      }
+      out = kept;
+      for (var k2 = 0; k2 < expanded.length; k2++) {
+        var gv = expanded[k2][1];
+        famNames[expanded[k2][0]] = true;
+        if (gv !== '') out.push({ name: expanded[k2][0], value: gv + (pri.priority ? ' !important' : '') });
+      }
+      famNames[d.name] = true;
+    }
+    return out;
+  }
+
+  // 刀 CSSTEXT-SER 读臂（cssom-1 §serialize a CSS declaration block——全部
+  // longhand 在列且简写可 round-trip 时串化为简写，Chromium 口径）：声明块
+  // 简写折叠单源——任一家族简写名在列（attr 通道原文域态）或任一声明带
+  // priority（重组站无 priority 模型）→ null（回显原语义零漂移）；否则逐
+  // 家族（grid 六长手 → grid-lanes 四长手 → grid-template 三长手，最长优先）
+  // 经 `__zw_style_shorthand_reconstruct` 裁决（缺任一 longhand / css-wide /
+  // 不可 round-trip 返空），命中则以 `__zw_style_shorthand_expand(名, '')`
+  // remove 名单为滤除集、首命中位落简写声明。size 家族不折（css-sizing-4
+  // §5.2 serialization 钉形：longhands never serialize back into the shorthands）。
+  function _zwCssTextParseFold(raw) {
+    var decls;
+    try {
+      decls = _parseDeclarations(String(raw == null ? '' : raw));
+    } catch (_pfE) { return null; }
+    if (!decls.length) return null;
+    var fams = ['grid', 'grid-lanes', 'grid-template'];
+    // grid/grid-lanes 共享 template-* 长手命名空间：grid/grid-template 展开不
+    // 发射 grid-lanes-direction，而 lanes 展开恒发射（缺省补 'column'）。无
+    // direction 的 store 折 lanes 臂会丢 rows 轴（direction 缺省 column ⇒ 只
+    // 序列化 columns）——数据丢失，故 lanes 臂仅对确含 grid-lanes-direction
+    // 的 store 开放（grid: '30px 40px / 50px 60px' + flow column 存态折回
+    // grid-template 形，css-grid-1 §7.3 serialization 钉）。
+    var hasLanesDir = false;
+    for (var i = 0; i < decls.length; i++) {
+      var d = decls[i];
+      if (d.at || !d.name) continue;
+      var n = d.name.toLowerCase();
+      if (n === 'grid' || n === 'grid-template' || n === 'grid-lanes') return null;
+      if (n === 'grid-lanes-direction') hasLanesDir = true;
+      if (/!\s*important\s*$/i.test(d.value)) return null;
+    }
+    if (typeof globalThis.__zw_style_shorthand_reconstruct !== 'function'
+        || typeof globalThis.__zw_style_shorthand_expand !== 'function') return null;
+    var ser = _zwSerializeDecls(decls);
+    for (var f = 0; f < fams.length; f++) {
+      var fam = fams[f];
+      if (fam === 'grid-lanes' && !hasLanesDir) continue;
+      var rec = String(globalThis.__zw_style_shorthand_reconstruct(ser, fam));
+      if (!rec) continue;
+      var drop = null;
+      var rj = String(globalThis.__zw_style_shorthand_expand(fam, ''));
+      if (rj) {
+        try {
+          var rl = JSON.parse(rj);
+          if (rl && rl.length) {
+            drop = {};
+            for (var q = 0; q < rl.length; q++) drop[rl[q][0]] = true;
+          }
+        } catch (_rE) { drop = null; }
+      }
+      if (!drop) return null;
+      var out = [];
+      var inserted = false;
+      for (var j = 0; j < decls.length; j++) {
+        var o = decls[j];
+        if (!o.at && o.name && (o.name.toLowerCase() in drop)) {
+          if (!inserted) { out.push({ name: fam, value: rec }); inserted = true; }
+          continue;
+        }
+        out.push(o);
+      }
+      if (!inserted) return null;
+      return out;
+    }
+    return null;
+  }
+
   function _zwMStyleProxy(node) {
     var readRaw = function () {
       var v = node.getAttribute('style');
@@ -35618,6 +35746,10 @@
     // https://www.w3.org/TR/cssom-1/#serialize-a-css-declaration-block
     var _k198PlainCssText = function () {
       try {
+        // 刀 CSSTEXT-SER：读臂先折简写（全 longhand 在列且可 round-trip），
+        // 未命中回落 k198 规范形（echo 原语义零漂移）。
+        var folded = _zwCssTextParseFold(readRaw());
+        if (folded) return _zwSerializeDecls(folded);
         return _zwSerializeDecls(_parseDeclarations(readRaw()));
       } catch (_e198pc) {
         return readRaw();
@@ -35858,9 +35990,11 @@
         if (ps === 'cssText') {
           // 刀k198：cssText 写同读规范形（parse-reserialize 后落 attr）——原文透传
           // ＝T52 mini-impl 旧边界，与 WeakMap set 臂同一对管线。
+          // 刀 CSSTEXT-SER：写臂简写声明块层展开落 longhand（_zwCssTextParseExpand
+          // 单源；非家族名 pass-through 零漂移）。
           var text;
           try {
-            text = _zwSerializeDecls(_parseDeclarations(String(v == null ? '' : v)));
+            text = _zwSerializeDecls(_zwCssTextParseExpand(String(v == null ? '' : v)));
           } catch (_e198pws) {
             text = v == null ? '' : String(v);
           }
@@ -35879,7 +36013,8 @@
       set: function (v) {
         var text;
         try {
-          text = _zwSerializeDecls(_parseDeclarations(String(v == null ? '' : v)));
+          // 刀 CSSTEXT-SER：写臂简写声明块层展开落 longhand（同 trap 臂单源）。
+          text = _zwSerializeDecls(_zwCssTextParseExpand(String(v == null ? '' : v)));
         } catch (_e198ps) {
           text = v == null ? '' : String(v);
         }
@@ -46662,13 +46797,17 @@ return e;
     // accessor）同读面。
     var _k198CssTextRead = function () {
       try {
+        // 刀 CSSTEXT-SER：读臂先折简写（同 plain 臂单源），未命中回落规范形。
+        var folded = _zwCssTextParseFold(readRaw());
+        if (folded) return _zwSerializeDecls(folded);
         return _zwSerializeDecls(_parseDeclarations(readRaw()));
       } catch (_e198ct) {
         return readRaw();
       }
     };
     var _k182Write = function (v) {
-      var text = _zwSerializeDecls(_parseDeclarations(String(v == null ? '' : v)));
+      // 刀 CSSTEXT-SER：写臂简写声明块层展开落 longhand（plain 臂同源）。
+      var text = _zwSerializeDecls(_zwCssTextParseExpand(String(v == null ? '' : v)));
       var _ceOldSt = (typeof _ce_attrValue === 'function')
         ? _ce_attrValue(sel, handle, 'style') : null;
       // 刀k198：MO oldValue 写前捕获（attr 读投影后 pre-write 读即真旧值）——

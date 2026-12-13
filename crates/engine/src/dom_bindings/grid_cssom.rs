@@ -694,8 +694,9 @@ fn split_template_slash(value: &str) -> Option<(String, String)> {
 
 /// 零值长度词元 canonical 化：`0` / `0.0` / `-0` 等零值 <length> → `0px`
 ///（CSSOM 长度 canonical 单位——语料锚 `grid-template: "a" / 0` → `"a" / 0px`）。
-/// 非零值或非长度词元保形。
-fn canonical_zero_length_token(token: &str) -> String {
+/// 非零值或非长度词元保形。刀 k369 CSSTEXT-SER size 家族展开共用本站
+///（`min-size: 0` → `0px` 语料锚 min-size-valid 页同形）。
+pub(crate) fn canonical_zero_length_token(token: &str) -> String {
     let t = token.trim();
     let digits = t.strip_prefix('+').or(t.strip_prefix('-')).unwrap_or(t);
     if digits.parse::<f64>().is_ok_and(|n| n == 0.0) && zero_css_parser::values::parse_length(t).is_some() {

@@ -6075,6 +6075,13 @@ pub fn register_dom_callbacks(
                 if !gl.is_empty() {
                     return gl;
                 }
+                // 刀 CSZ-SER：size 简写家族读重组（grid-lanes 臂对偶面——
+                // size-shorthand-serialization 页 `getPropertyValue('size')`
+                // 断言通道）。
+                let sz = crate::dom_bindings::css_style_declaration::size_shorthand_reconstruct_from_style(raw, prop);
+                if !sz.is_empty() {
+                    return sz;
+                }
                 if prop.eq_ignore_ascii_case("font") {
                     return crate::dom_bindings::css_style_declaration::font_shorthand_reconstruct_from_style(raw);
                 }

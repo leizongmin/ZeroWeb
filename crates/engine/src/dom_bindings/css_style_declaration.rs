@@ -473,6 +473,189 @@ pub(crate) fn grid_lanes_reconstruct_from_style(raw: &str, prop: &str) -> String
     super::grid_lanes_cssom::grid_lanes_reconstruct_from_style(raw, prop)
 }
 
+/// 刀 CSZ-SER：css-sizing-4 size 简写家族三成员 → 维度 longhand 对
+///（§5.1-5.2 tentative——`size` 控 width/height、`min-size` 控 min-width/
+/// min-height、`max-size` 控 max-width/max-height）。
+/// https://drafts.csswg.org/css-sizing-4/#sizing-shorthand-properties
+fn size_shorthand_longhands(prop: &str) -> Option<(&'static str, &'static str)> {
+    match prop.to_ascii_lowercase().as_str() {
+        "size" => Some(("width", "height")),
+        "min-size" => Some(("min-width", "min-height")),
+        "max-size" => Some(("max-width", "max-height")),
+        _ => None,
+    }
+}
+
+/// size 家族单分量文法（css-sizing-4 §5.2：`<length-percentage [0,∞]> | auto`，
+/// min/max 槽 min-content/max-content/fit-content() 同 width 文法）。宽度语法
+/// 单源 [`zero_css_parser::values::parse_length`]（auto/min-content/max-content/
+/// fit-content()/calc() 全在其域），唯 border-width 关键字 thin/medium/thick
+/// 非维度语法显式拒。
+fn size_shorthand_component_ok(tok: &str) -> bool {
+    let t = tok.trim();
+    if t.eq_ignore_ascii_case("thin") || t.eq_ignore_ascii_case("medium") || t.eq_ignore_ascii_case("thick") {
+        return false;
+    }
+    zero_css_parser::values::parse_length(t).is_some()
+}
+
+/// 刀 CSZ-SER 写面（shim cssText 写臂经 `__zw_style_shorthand_expand` 单源）：
+/// `size` 家族展开落维度 longhand（单值复制双槽、双值按序）；`var()` /
+/// CSS-wide keyword 让位返空串（简写名 canonical 存储，grid gate 同约）；
+/// 非法值返空串回落通用写路径（原文存储同既有语义）；空值返 remove 名单
+///（双 longhand 逐名清）。
+fn size_shorthand_expand_json(prop: &str, value: &str) -> String {
+    let Some((w, h)) = size_shorthand_longhands(prop) else {
+        return String::new();
+    };
+    if value.is_empty() {
+        return serde_json::to_string(&[(w, ""), (h, "")]).unwrap_or_default();
+    }
+    let is_css_wide = ["inherit", "initial", "unset", "revert", "revert-layer"]
+        .iter()
+        .any(|k| value.eq_ignore_ascii_case(k));
+    if value.contains("var(") || is_css_wide {
+        return String::new();
+    }
+    let toks: Vec<&str> = value.split_whitespace().collect();
+    let (wv, hv) = match toks.len() {
+        1 if size_shorthand_component_ok(toks[0]) => (toks[0], toks[0]),
+        2 if size_shorthand_component_ok(toks[0]) && size_shorthand_component_ok(toks[1]) => (toks[0], toks[1]),
+        _ => return String::new(),
+    };
+    // 零值长度 canonical 化（`0` → `0px`，CSSOM 长度 canonical 单位——grid 站
+    // canonical_zero_length_token 共用，语料锚 min-size-valid '0'→'0px'）。
+    let wv = super::grid_cssom::canonical_zero_length_token(wv);
+    let hv = super::grid_cssom::canonical_zero_length_token(hv);
+    serde_json::to_string(&[(w, wv), (h, hv)]).unwrap_or_default()
+}
+
+/// 刀 CSZ-SER 读面（shim `__zw_style_reconstruct` size 臂单源）：style 声明串
+///（attribute 原文域）重组 `size`/`min-size`/`max-size` specified 串——双
+/// longhand 全在且无 CSS-wide / `!important`（简写不可串化带 priority 态）→
+/// `<w> <h>` 双值形；缺任一 / 带 priority → 空串（shim 判空回落空值语义）。
+/// 同名末次覆盖、空值段 = 移除语义置缺席（grid_template_reconstruct_from_style
+/// 切分模型对偶）。
+pub(crate) fn size_shorthand_reconstruct_from_style(raw: &str, prop: &str) -> String {
+    let Some((w, h)) = size_shorthand_longhands(prop) else {
+        return String::new();
+    };
+    let mut wv: Option<&str> = None;
+    let mut hv: Option<&str> = None;
+    for seg in raw.split(';') {
+        let Some(colon) = seg.find(':') else {
+            continue;
+        };
+        let name = seg[..colon].trim();
+        let val = seg[colon + 1..].trim();
+        if val.is_empty() || val.contains('!') {
+            continue;
+        }
+        if name.eq_ignore_ascii_case(w) {
+            wv = Some(val);
+        } else if name.eq_ignore_ascii_case(h) {
+            hv = Some(val);
+        }
+    }
+    match (wv, hv) {
+        // 双槽恒等折叠单值形（css-sizing-4 §5.2 serialization 页钉："Identical
+        // dimensions serialize as a single value"——'100px 100px'→'100px'、
+        // 'auto auto'→'auto'；size-valid 页 auto 形 P2F 根因即缺此折叠）。
+        (Some(a), Some(b)) if a.eq_ignore_ascii_case(b) => a.to_string(),
+        (Some(a), Some(b)) => format!("{a} {b}"),
+        _ => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod size_shorthand_tests {
+    use super::*;
+
+    /// size-shorthand-serialization.tentative.html 钉形：单值复制双槽、双值
+    /// 按序落位（css-sizing-4 §5.2 tentative）。
+    #[test]
+    fn test_size_expand_shapes() {
+        assert_eq!(
+            size_shorthand_expand_json("size", "100px"),
+            r#"[["width","100px"],["height","100px"]]"#
+        );
+        assert_eq!(
+            size_shorthand_expand_json("size", "100px 200px"),
+            r#"[["width","100px"],["height","200px"]]"#
+        );
+        assert_eq!(
+            size_shorthand_expand_json("min-size", "10em"),
+            r#"[["min-width","10em"],["min-height","10em"]]"#
+        );
+        // 零值长度 canonical 化（min-size-valid 页 '0'→'0px' 语料锚）。
+        assert_eq!(
+            size_shorthand_expand_json("min-size", "0"),
+            r#"[["min-width","0px"],["min-height","0px"]]"#
+        );
+        assert_eq!(
+            size_shorthand_expand_json("max-size", "auto 5%"),
+            r#"[["max-width","auto"],["max-height","5%"]]"#
+        );
+    }
+
+    /// var() / CSS-wide 让位（简写名 canonical 存储）；非法分量回落原文存储；
+    /// border-width 关键字非维度语法显式拒；空值 = remove 名单。
+    #[test]
+    fn test_size_expand_gates() {
+        assert_eq!(size_shorthand_expand_json("size", "var(--x)"), "");
+        assert_eq!(size_shorthand_expand_json("size", "inherit"), "");
+        assert_eq!(size_shorthand_expand_json("size", "landscape"), "");
+        assert_eq!(size_shorthand_expand_json("size", "medium"), "");
+        assert_eq!(size_shorthand_expand_json("size", "10px medium"), "");
+        assert_eq!(size_shorthand_expand_json("size", "thin 10px"), "");
+        assert_eq!(
+            size_shorthand_expand_json("size", ""),
+            r#"[["width",""],["height",""]]"#
+        );
+    }
+
+    /// 重组：双 longhand 全在 → `<w> <h>`；缺任一 / 带 priority → 空；
+    /// 同名末次覆盖；大小写无关匹配。
+    #[test]
+    fn test_size_reconstruct_from_style() {
+        assert_eq!(
+            size_shorthand_reconstruct_from_style("width: 100px; height: 200px", "size"),
+            "100px 200px"
+        );
+        assert_eq!(
+            size_shorthand_reconstruct_from_style("width: 10px; color: red; height: 20px", "size"),
+            "10px 20px"
+        );
+        assert_eq!(
+            size_shorthand_reconstruct_from_style("width: 1px; width: 2px; height: 3px", "size"),
+            "2px 3px"
+        );
+        assert_eq!(size_shorthand_reconstruct_from_style("width: 100px", "size"), "");
+        assert_eq!(
+            size_shorthand_reconstruct_from_style("width: 100px !important; height: 1px", "size"),
+            ""
+        );
+        assert_eq!(
+            size_shorthand_reconstruct_from_style("WIDTH: 7px; Height: 8px", "size"),
+            "7px 8px"
+        );
+        assert_eq!(
+            size_shorthand_reconstruct_from_style("min-width: 1px; min-height: 2px", "min-size"),
+            "1px 2px"
+        );
+        // 双槽恒等折叠单值形（size-valid 页 'auto' P2F 钉 + serialization 页
+        // "Identical dimensions serialize as a single value" 注释钉）。
+        assert_eq!(
+            size_shorthand_reconstruct_from_style("width: auto; height: auto", "size"),
+            "auto"
+        );
+        assert_eq!(
+            size_shorthand_reconstruct_from_style("width: 100px; height: 100px", "size"),
+            "100px"
+        );
+    }
+}
+
 /// priority 由 shim 按 `!important` 后缀逐名回拼，本函数恒返非 important 形。
 /// driving: css-gaps 语料 rule-inset-shorthand / gap-decorations-rule-shorthand
 /// inline roundtrip 页（wptfyi-css 刀 D inline 站）。
@@ -577,6 +760,12 @@ pub(crate) fn gap_rule_shorthand_expand_json(prop: &str, value: &str) -> String 
             return serde_json::to_string(&pairs).unwrap_or_default();
         }
         return String::new();
+    }
+    // 刀 CSZ-SER：size 简写家族共用本站（grid-lanes 臂同型——shim 写面 miss
+    // 兜底链任意名直达，cssText 写臂同源同语义）。展开落维度 longhand 双槽；
+    // 非法值返空串 → shim 判空回落通用写路径原文存储；var() / CSS-wide 让位。
+    if size_shorthand_longhands(prop).is_some() {
+        return size_shorthand_expand_json(prop, value);
     }
     if let Some(longhands) = gap_rule_shorthand_longhands(prop) {
         if value.is_empty() {
