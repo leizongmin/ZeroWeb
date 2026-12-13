@@ -451,6 +451,10 @@ fn matches_pseudo_class(doc: &Document, element: NodeId, pc: &PseudoClassSelecto
             "enabled" => is_enabled(doc, element),
             "required" => is_required(doc, element),
             "optional" => is_optional(doc, element),
+            // `:autofill`/`:-webkit-autofill`——UA 自动填充运行时态（HTML §4.10.7.1），
+            // CSS 级联静态面永不匹配（DOM query.rs `PseudoClass::Autofill` 同源；识别
+            // 动机：autofill.html test_valid_selector/insertRule 接受面）。
+            "autofill" | "-webkit-autofill" => false,
             "read-only" => is_read_only(doc, element),
             "read-write" => is_read_write(doc, element),
             "placeholder-shown" => is_placeholder_shown(doc, element),
@@ -831,22 +835,93 @@ fn is_requireable_tag(tag: &str) -> bool {
     matches!(tag, "input" | "select" | "textarea")
 }
 
-/// `:required` 匹配：可约束元素带 `required` 属性。
+/// input `type` 状态归一 + required 适用集（HTML §4.10.5.2.2 applies to 表）——
+/// dom query.rs 同名助手同源镜像（style-system 与 dom crate 无依赖边，按既有
+/// 表单 helper 双份惯例各持一份；未知状态 invalid value default → text）。
+fn input_required_applies(doc: &Document, element: NodeId) -> bool {
+    const KNOWN: &[&str] = &[
+        "hidden",
+        "text",
+        "search",
+        "tel",
+        "url",
+        "email",
+        "password",
+        "date",
+        "month",
+        "week",
+        "time",
+        "datetime-local",
+        "number",
+        "range",
+        "color",
+        "checkbox",
+        "radio",
+        "file",
+        "submit",
+        "image",
+        "reset",
+        "button",
+    ];
+    let raw = doc
+        .get_attribute_str(element, "type")
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let state = if KNOWN.contains(&raw.as_str()) {
+        raw
+    } else {
+        "text".to_string()
+    };
+    matches!(
+        state.as_str(),
+        "text"
+            | "search"
+            | "url"
+            | "tel"
+            | "email"
+            | "password"
+            | "date"
+            | "month"
+            | "week"
+            | "time"
+            | "datetime-local"
+            | "number"
+            | "checkbox"
+            | "radio"
+            | "file"
+    )
+}
+
+/// `:required` 匹配：可约束元素带 `required` 属性且 required 适用其 input type
+///（select/textarea 不按 type 门控；HTML §4.10.7.1）。
 fn is_required(doc: &Document, element: NodeId) -> bool {
     let tag = match element_tag_name(doc, element) {
         Some(t) => t,
         None => return false,
     };
-    is_requireable_tag(&tag) && doc.get_attribute_str(element, "required").is_some()
+    match tag.as_str() {
+        "input" => doc.get_attribute_str(element, "required").is_some() && input_required_applies(doc, element),
+        "select" | "textarea" => doc.get_attribute_str(element, "required").is_some(),
+        _ => false,
+    }
 }
 
-/// `:optional` 匹配：可约束元素无 `required` 属性（`:required` 在可约束元素上的补集）。
+/// `:optional` 匹配：required 适用的 input 无 `required` 属性；select/textarea 无
+/// `required` 属性。required 不适用的 input type（hidden/submit 等）两者皆不匹配
+///（HTML §4.10.7.1；required-optional-hidden 钉面同 dom query.rs）。
 fn is_optional(doc: &Document, element: NodeId) -> bool {
     let tag = match element_tag_name(doc, element) {
         Some(t) => t,
         None => return false,
     };
-    is_requireable_tag(&tag) && doc.get_attribute_str(element, "required").is_none()
+    match tag.as_str() {
+        // `:optional` = NOT `:required`（required 不适用 input type 恒 `:optional`
+        //——WPT required-optional-hidden 钉面，与 dom query.rs 同源）。
+        "input" => !(doc.get_attribute_str(element, "required").is_some() && input_required_applies(doc, element)),
+        "select" | "textarea" => doc.get_attribute_str(element, "required").is_none(),
+        _ => false,
+    }
 }
 
 /// `:read-write` 匹配（CSS Basic UI）：可编辑表单文本控件——委派
@@ -1989,6 +2064,7 @@ const SUPPORTED_PSEUDO_ELEMENTS: &[&str] = &[
 const SUPPORTED_SIMPLE_PSEUDO_CLASSES: &[&str] = &[
     "active",
     "any-link",
+    "autofill",
     "blank",
     "checked",
     "default",

@@ -9309,6 +9309,47 @@
         } catch (_e) {}
         return _zwMakeCollection(out, false);
       }
+      // 刀k306（wptfyi-html）：:valid/:invalid 复合/组合器形 qSA 运行时特判——
+      // 宿主静态权威面不含 patternMismatch（需 regex 引擎）与脏值（IDL .value 写
+      // 不落内容属性——k184/k226 勘界课同源），`#patternConstraints :valid` 形宿主
+      // 恒差。超集枚举全元素（'*' 文档序——跨 tag 容器/候选混排保序）＋逐元素拆解
+      // 重入（k184/k185/k187 同款结构）：前缀链 closest（宿主静态面权威）＋末段裸
+      // 形 matches（全臂链——candidacy/FACE/FORM 聚合/fieldset JS 聚合/k306
+      // pattern·脏值候选臂）。拆解不接（:not(:valid)/`input:valid` 末段等）落宿主
+      // 既有语义零变化。
+      // FIXME(composite): 末段带非伪类成分与否定/函数形未接；元素级 qSA 子树作用
+      // 域同形未接。
+      // https://html.spec.whatwg.org/multipage/semantics-other.html#selector-valid
+      if (q.indexOf(':valid') >= 0 || q.indexOf(':invalid') >= 0) {
+        var _k306cx = (typeof _zwK306SplitValidComplex === 'function')
+          ? _zwK306SplitValidComplex(q) : null;
+        if (_k306cx) {
+          var _k306out = [];
+          try {
+            var _k306all = (typeof __zw_query_all === 'function')
+              ? String(__zw_query_all('*') || '') : '';
+            var _k306list = _k306all.split('|').filter(Boolean);
+            var _k306seen = {};
+            for (var _k306i = 0; _k306i < _k306list.length; _k306i++) {
+              var _k306el = null;
+              try { _k306el = _zwQueryWrapIdentity(_k306list[_k306i]); } catch (_e306w) { _k306el = null; }
+              var _k306sk = (_k306el && (_k306el.__zwSelector || _k306el.__zwHandle)) || ('h' + _k306i);
+              if (_k306seen[_k306sk]) continue;
+              _k306seen[_k306sk] = 1;
+              if (!_k306el) continue;
+              try {
+                if (_k306cx.pre) {
+                  var _k306anc = null;
+                  try { _k306anc = _k306el.closest(_k306cx.pre); } catch (_e306ca) { _k306anc = null; }
+                  if (!_k306anc) continue;
+                }
+                if (_k306el.matches(_k306cx.last) === true) _k306out.push(_k306el);
+              } catch (_e306cm) {}
+            }
+          } catch (_e306qsa) {}
+          return _zwMakeCollection(_k306out, false);
+        }
+      }
       // 刀180（wptfyi-html）：`:popover-open`/`:popover-closed` 裸伪类查询特判——
       // host 选择器引擎静态面无 popover 运行时态（dom parse 刀180 起接纳为合法、
       // 静态零命中），document qSA 裸形原生路径恒空集（且刀180 前直接 SyntaxError：

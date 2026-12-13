@@ -215,7 +215,9 @@ impl Document {
 
     /// `:placeholder-shown`（CSS UI）：input/textarea 正在显示 placeholder。
     /// = 有 `placeholder` 属性 且 当前无值：`<input>` 的 `value` 属性为空/缺省；
-    /// `<textarea>` 的文本内容为空/纯空白。供 DOM `:placeholder-shown` 选择器与 CSS 同源。
+    /// `<textarea>` 的文本内容为空/纯空白。`<input>` 另按 type 状态门控
+    ///（HTML §4.10.5.2.3 placeholder「applies to」表——submit/hidden 等状态不适用，
+    /// placeholder-shown-type-change 钉面）。供 DOM `:placeholder-shown` 选择器与 CSS 同源。
     pub fn is_placeholder_shown(&self, node: NodeId) -> bool {
         let tag = match self.element_local_name(node) {
             Some(t) => t,
@@ -225,7 +227,11 @@ impl Document {
             return false;
         }
         match tag {
-            "input" => self.get_attribute(node, "value").is_none_or(|v| v.is_empty()),
+            "input" => {
+                crate::query::input_placeholder_applies(&crate::query::normalized_input_state(
+                    self.get_attribute(node, "type").as_deref(),
+                )) && self.get_attribute(node, "value").is_none_or(|v| v.is_empty())
+            }
             "textarea" => !self.element_has_text_content(node),
             _ => false,
         }

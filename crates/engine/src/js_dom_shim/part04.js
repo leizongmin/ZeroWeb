@@ -8083,6 +8083,23 @@
             if (q === ':invalid' || q === ':valid') {
               var _pvTag = _zwTagFast(sel, handle);
               if (_pvTag === 'FIELDSET') {
+                // 刀k306（wptfyi-html）：fieldset JS 态截答臂（候选门形，k184/k226 同款
+                // 勘界课——JS 运行时态宿主静态权威面不可见）。候选后代存在任一 JS 侧
+                // 有效度信号（customValidity 登记过〔含已清空 ''——valid-invalid-
+                // fieldset-disconnected C4 复评面〕/脏值域/输入脏/脏 checkedness/
+                // required·type·maxlength·minlength lw≠快照（IDL 同 turn 写）/select
+                // 组内脏 selectedness）→ 整树 JS 聚合（各候选 `_validityState` 全旗标
+                // 汇总，lw 融合读写）；零信号维持刀179 宿主穿透零漂移（纯属性文档
+                // 行为不变）。候选集与宿主 is_validation_candidate 同源
+                //（input/select/textarea——s208 注记）。
+                // https://html.spec.whatwg.org/multipage/semantics-other.html#selector-valid
+                var _k306fsAgg = null;
+                try {
+                  if (typeof globalThis.__zwK306FieldsetAggregate === 'function') {
+                    _k306fsAgg = globalThis.__zwK306FieldsetAggregate(proxy);
+                  }
+                } catch (_e306fsA) { _k306fsAgg = null; }
+                if (_k306fsAgg !== null) return q === ':valid' ? _k306fsAgg : !_k306fsAgg;
                 // 刀179：fieldset 容器 :valid/:invalid 聚合**穿透落 host**——dom
                 // validation.rs 容器臂双形态齐备（is_invalid_element ②③ 原有；
                 // is_valid_element 刀179 补 :valid form/fieldset——spec
@@ -8142,6 +8159,115 @@
                 }
                 var _pvValid = _validityState(key, sel, handle).valid;
                 return q === ':valid' ? _pvValid : !_pvValid;
+              }
+              // 刀k306（wptfyi-html）：候选约束元素（input/select/textarea）:valid/:invalid
+              // JS 截答臂（候选门形，k184/k226 同款勘界课——宿主静态权威面不含
+              // patternMismatch（需 regex 引擎）、脏值、customError 登记；存在任一 JS
+              // 可见有效度信号才接管：pattern 属性（lw 或快照）/脏值域/输入脏/
+              // customValidity 登记过（含已清空 ''——复评面）。零信号透传宿主静态
+              // 权威（valueMissing/range 静态子集，纯属性文档零漂移）。
+              // https://html.spec.whatwg.org/multipage/semantics-other.html#selector-valid
+              if (_pvTag === 'INPUT' || _pvTag === 'SELECT' || _pvTag === 'TEXTAREA') {
+                var _k306sig = false;
+                try {
+                  if (_customValidity && Object.prototype.hasOwnProperty.call(_customValidity, key)) _k306sig = true;
+                  if (!_k306sig && (_userEdited[key] === true || _inputValuesSet[key] === true)) _k306sig = true;
+                  if (!_k306sig && sel && typeof __zw_has_attr_lw === 'function' && typeof __zw_has_attr === 'function'
+                      && (__zw_has_attr_lw(sel, 'pattern') === '1' || __zw_has_attr(sel, 'pattern') === '1')) _k306sig = true;
+                } catch (_e306sig) { _k306sig = false; }
+                if (_k306sig) {
+                  var _k306vsEl = null;
+                  try { _k306vsEl = _validityState(key, sel, handle); } catch (_e306vse) { _k306vsEl = null; }
+                  if (_k306vsEl && _k306vsEl._zwVsSlots) {
+                    var _k306ok = _k306vsEl._zwVsSlots.valid === true;
+                    return q === ':valid' ? _k306ok : !_k306ok;
+                  }
+                }
+              }
+            }
+            // 刀k306（wptfyi-html）：:valid/:invalid 复合/组合器形 matches 运行时臂
+            //（拆解器文法见 part03 `_zwK306SplitValidComplex`）。语义 AND：前缀链
+            // closest 命中（宿主静态面权威——前缀无运行时伪类）＋末段裸形重入本
+            // matches 全臂链（candidacy/FACE/容器聚合/k306 pattern·脏值候选臂）。
+            // closest 异常（host 不识前缀形）落宿主链既有语义零变化。
+            // https://html.spec.whatwg.org/multipage/semantics-other.html#selector-valid
+            // 裸形（q 恰为 :valid/:invalid）不接——上方 R57 臂已终局（fieldset 穿透
+            // 亦然），重入即无限递归。
+            if (q !== ':valid' && q !== ':invalid' && typeof _zwK306SplitValidComplex === 'function') {
+              var _k306cx = _zwK306SplitValidComplex(q);
+              if (_k306cx) {
+                if (_k306cx.pre) {
+                  var _k306anc = undefined;
+                  try { _k306anc = proxy.closest(_k306cx.pre); } catch (_e306cxp) { _k306anc = undefined; }
+                  if (_k306anc === undefined) { /* closest 失败——落宿主链 */ }
+                  else if (!_k306anc) return false;
+                  else return proxy.matches(_k306cx.last);
+                }
+                return proxy.matches(_k306cx.last);
+              }
+            }
+            // 刀k306（wptfyi-html）：`:required`/`:optional`/`:placeholder-shown` 运行时
+            // 臂——type/required IDL 同 turn 写（lw 层）宿主静态权威面不可见（s148 勘界
+            // 课同源：Rust 快照恒旧值），且 placeholder-shown 须脏值域感知（spec 值模式
+            // 非内容属性）。候选门：input/select/textarea 且存在任一 lw≠快照分歧
+            //（required 在场/type 值）或 `:placeholder-shown` 脏值域信号（`_inputValuesSet`）
+            // 才 JS 求值；零分歧透传宿主静态权威面（Rust type 门控刀k306 已补齐，
+            // 纯属性文档零漂移）。语义按 HTML §4.10.7.1：`:required` = required 在场且
+            // required 适用该 type；`:optional` = NOT `:required`（WPT
+            // required-optional-hidden 钉面：hidden+required 仍 `:optional`）。
+            // handle 通道（createElement 产物）无 lw/快照双层，落链尾既有语义。
+            // FIXME(composite): 复合/组合器形（`#x :required`）宿主通道未接运行时态。
+            // https://html.spec.whatwg.org/multipage/#pseudo-classes
+            if (q === ':required' || q === ':optional' || q === ':placeholder-shown') {
+              var _k306rqTag = _zwTagFast(sel, handle);
+              if (sel && (_k306rqTag === 'INPUT' || _k306rqTag === 'SELECT' || _k306rqTag === 'TEXTAREA')) {
+                var _k306rqLwReq = (typeof __zw_has_attr_lw === 'function') ? __zw_has_attr_lw(sel, 'required') : null;
+                var _k306rqSnapReq = (typeof __zw_has_attr === 'function') ? __zw_has_attr(sel, 'required') : null;
+                var _k306rqLwTy = '', _k306rqSnapTy = '';
+                if (_k306rqTag === 'INPUT') {
+                  try { _k306rqLwTy = String((typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'type') : '') || ''); } catch (_e306rqlt) { _k306rqLwTy = ''; }
+                  try { _k306rqSnapTy = String((typeof __zw_get_attr === 'function' ? __zw_get_attr(sel, 'type') : '') || ''); } catch (_e306rqst) { _k306rqSnapTy = ''; }
+                }
+                var _k306rqDiv = _k306rqLwReq !== _k306rqSnapReq
+                  || (_k306rqTag === 'INPUT' && _k306rqLwTy.toLowerCase() !== _k306rqSnapTy.toLowerCase())
+                  || (q === ':placeholder-shown' && _inputValuesSet[key] === true);
+                if (_k306rqDiv) {
+                  // 归一（HTML invalid value default → Text；`_zwNormalizeInputType`
+                  // part01 共享 helper——Rust normalized_input_state 镜像）。
+                  var _k306rqTy = _zwNormalizeInputType(_k306rqLwTy);
+                  var _k306reqApl = { text: 1, search: 1, url: 1, tel: 1, email: 1, password: 1,
+                    date: 1, month: 1, week: 1, time: 1, 'datetime-local': 1, number: 1,
+                    checkbox: 1, radio: 1, file: 1 }[_k306rqTy] === 1;
+                  var _k306req = _k306rqLwReq === '1';
+                  if (q === ':required') return _k306req && (_k306rqTag !== 'INPUT' || _k306reqApl);
+                  if (q === ':optional') {
+                    // `:optional` = NOT `:required`（required 适用 input：required 在场
+                    // 且适用 → false；required 不适用 type（hidden 等）→ 恒 true——
+                    // WPT required-optional-hidden 钉面：hidden+required 仍 `:optional`）。
+                    return _k306rqTag === 'INPUT' ? !(_k306req && _k306reqApl) : !_k306req;
+                  }
+                  // `:placeholder-shown`——placeholder 适用 type + placeholder 属性 + 当前
+                  // 值空（spec 值模式：dirty flag 真走 IDL 值，假走内容属性）。
+                  var _k306phApl = { text: 1, search: 1, url: 1, tel: 1, email: 1, password: 1,
+                    number: 1, date: 1, month: 1, week: 1, time: 1, 'datetime-local': 1 }[_k306rqTy] === 1;
+                  var _k306phHas = (typeof __zw_has_attr_lw === 'function') ? __zw_has_attr_lw(sel, 'placeholder') === '1' : false;
+                  if (_k306rqTag === 'INPUT') {
+                    if (!_k306phApl) return false;
+                    if (!_k306phHas) return false;
+                    var _k306val = '';
+                    if (_inputValuesSet[key] === true) _k306val = String(_inputValues[key] == null ? '' : _inputValues[key]);
+                    else {
+                      try { _k306val = String((typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'value') : '') || ''); } catch (_e306rqv) { _k306val = ''; }
+                    }
+                    return _k306val === '';
+                  }
+                  // TEXTAREA：placeholder + 文本内容空（`_controlValue` 脏感知，与
+                  // form_state.rs element_has_text_content 同语义——脏值/子文本双源）。
+                  if (!_k306phHas) return false;
+                  var _k306taVal = '';
+                  try { _k306taVal = String(_controlValue(sel, handle, key) || ''); } catch (_e306rqt) { _k306taVal = ''; }
+                  return _k306taVal === '';
+                }
               }
             }
             // k184（wptfyi-html）：`:in-range`/`:out-of-range` 运行时值臂——input IDL
@@ -10102,6 +10228,13 @@
                 var _r3901DstKey = _elKey(null, nh);
                 _inputValues[_r3901DstKey] = _inputValues[key];
                 _inputValuesSet[_r3901DstKey] = _inputValuesSet[key] === true;
+                // 刀k306：dirty 值旗标（`_userEdited`）随克隆传播——R3901 漏这张表，
+                // tooLong 门控 `_userEdited[key] && _isTextControl`（part03
+                // _validityState），send_keys 打脏的源（maxLength=0 后 value 超长）
+                // 克隆件 dirty 缺位 → tooLong 不适用 → clone :invalid 不匹配 /
+                // clone.validity.valid === true 双断言 F（invalid-after-clone.html）。
+                // https://html.spec.whatwg.org/multipage/form-elements.html#the-input-element:cloning-steps
+                if (_userEdited[key] === true) _userEdited[_r3901DstKey] = true;
               }
             } catch (_e3901cl) {}
             // R3902b（HTML §4.10.5.4 cloning steps）：dirty checkedness 与 indeterminateness

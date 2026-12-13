@@ -23766,6 +23766,128 @@
     return _vs;
   }
 
+  // 刀k306（wptfyi-html）：fieldset `:valid`/`:invalid` JS 态截答聚合（part04 匹配臂
+  // FIELDSET 分支调用）。候选门形（k184/k226 同款勘界课）：候选后代存在任一 JS 侧
+  // 有效度信号才接管，返 true/false＝聚合结果；零信号返 null＝维持刀179 宿主穿透
+  //（纯属性文档零漂移）。信号集：①customValidity 登记过（含已清空 ''——复评面）；
+  // ②脏值域/输入脏/脏 checkedness；③required/type/maxlength/minlength lw≠快照
+  //（IDL 同 turn 写）；④select 组内脏 selectedness（R3909 `_zwOptAnyDirty`）。聚合
+  // = 各候选 `_validityState` 全旗标汇总（lw 融合，pattern/typeMismatch 等宿主静态
+  // 面无旗标在此可见）；候选集与宿主 is_validation_candidate 同源
+  //（input/select/textarea——s208 注记）。候选枚举经元素级 qSA 逐 tag（host 通道
+  // 逗号选择器顶层不支持的既有口径）。
+  // https://html.spec.whatwg.org/multipage/semantics-other.html#selector-valid
+  globalThis.__zwK306FieldsetAggregate = function (fsPx) {
+    try {
+      var _k306cands = [];
+      for (var _k306ti = 0; _k306ti < ['input', 'select', 'textarea'].length; _k306ti++) {
+        var _k306list = null;
+        try { _k306list = fsPx.querySelectorAll(['input', 'select', 'textarea'][_k306ti]); } catch (_e306q) { _k306list = null; }
+        if (!_k306list) continue;
+        for (var _k306li = 0; _k306li < _k306list.length; _k306li++) {
+          var _k306el = _k306list.item ? _k306list.item(_k306li) : _k306list[_k306li];
+          if (_k306el) _k306cands.push(_k306el);
+        }
+      }
+      var _k306signal = false;
+      var _k306keys = {};
+      for (var _k306ci = 0; _k306ci < _k306cands.length; _k306ci++) {
+        var _k306c = _k306cands[_k306ci];
+        var _k306cs = _k306c.__zwSelector || null;
+        var _k306ch = _k306c.__zwHandle || null;
+        var _k306ck = _elKey(_k306cs, _k306ch);
+        _k306keys[_k306ck] = { sel: _k306cs, handle: _k306ch };
+        if (typeof _customValidity === 'object' && _customValidity
+            && Object.prototype.hasOwnProperty.call(_customValidity, _k306ck)) { _k306signal = true; break; }
+        if (_userEdited[_k306ck] === true || _inputValuesSet[_k306ck] === true) { _k306signal = true; break; }
+        if (typeof _checkedDirtyState === 'object' && _checkedDirtyState
+            && Object.prototype.hasOwnProperty.call(_checkedDirtyState, _k306ck)) { _k306signal = true; break; }
+        if (_k306cs) {
+          // sel 通道 lw≠快照分歧（IDL 同 turn 写——宿主快照读恒旧值，s148 勘界课）。
+          try {
+            if (typeof __zw_has_attr_lw === 'function' && typeof __zw_has_attr === 'function'
+                && __zw_has_attr_lw(_k306cs, 'required') !== __zw_has_attr(_k306cs, 'required')) { _k306signal = true; break; }
+            if (typeof __zw_get_attr_lw === 'function' && typeof __zw_get_attr === 'function') {
+              var _k306lwT = String(__zw_get_attr_lw(_k306cs, 'type') || '');
+              var _k306snT = String(__zw_get_attr(_k306cs, 'type') || '');
+              if (_k306lwT.toLowerCase() !== _k306snT.toLowerCase()) { _k306signal = true; break; }
+              var _k306lwM = String(__zw_get_attr_lw(_k306cs, 'maxlength') || '');
+              var _k306snM = String(__zw_get_attr(_k306cs, 'maxlength') || '');
+              if (_k306lwM !== _k306snM) { _k306signal = true; break; }
+              var _k306lwN = String(__zw_get_attr_lw(_k306cs, 'minlength') || '');
+              var _k306snN = String(__zw_get_attr(_k306cs, 'minlength') || '');
+              if (_k306lwN !== _k306snN) { _k306signal = true; break; }
+            }
+          } catch (_e306lw) {}
+        }
+      }
+      if (!_k306signal) {
+        // select 组内脏 selectedness（R3909 `_zwOptAnyDirty` 语境版——候选门补全；
+        // dirty option 使 select 有效度偏离快照静态面）。
+        for (var _k306ci2 in _k306keys) {
+          var _k306k2 = _k306keys[_k306ci2];
+          if (_k306k2.handle) continue;
+          try {
+            var _k306tag2 = '';
+            try { _k306tag2 = String(_zwTagFast(_k306k2.sel, null) || '').toUpperCase(); } catch (_e306t2) {}
+            if (_k306tag2 !== 'SELECT') continue;
+            var _k306lst2 = _zwListOfOptions(_k306k2.sel, null);
+            if (_zwOptAnyDirty(_k306lst2)) { _k306signal = true; break; }
+          } catch (_e306od2) {}
+        }
+      }
+      if (!_k306signal) return null;
+      var _k306allValid = true;
+      for (var _k306ci3 = 0; _k306ci3 < _k306cands.length; _k306ci3++) {
+        var _k306c3 = _k306cands[_k306ci3];
+        var _k306ck3 = _elKey(_k306c3.__zwSelector || null, _k306c3.__zwHandle || null);
+        try {
+          var _k306vs = _validityState(_k306ck3, _k306c3.__zwSelector || null, _k306c3.__zwHandle || null);
+          if (_k306vs && _k306vs.valid === false) { _k306allValid = false; break; }
+        } catch (_e306vs) {}
+      }
+      return _k306allValid;
+    } catch (_e306agg) {
+      return null;
+    }
+  };
+
+  // 刀k306（wptfyi-html）：:valid/:invalid 复合/组合器形拆解器（matches/qSA 特判
+  // 共用）。宿主静态权威面不含 patternMismatch（需 regex 引擎）与脏值（IDL .value
+  // 写不落内容属性——k184/k226 勘界课同源），复杂形（`#patternConstraints :valid`）
+  // 宿主通道恒差。文法：顶层（[]/引号深度感知）无逗号/函数伪类/伪元素；末段
+  // compound 恰为裸 `:valid`/`:invalid`；前缀链（可复合/组合器——宿主 closest
+  // 静态面权威）不含 :valid/:invalid（避免前缀再走静态面误判）。不接返 null
+  //（调用方落既有宿主语义零变化）。
+  // FIXME(composite): 末段带非伪类成分（`input:valid`）与 :not(:valid) 函数形未接。
+  globalThis._zwK306SplitValidComplex = function (q) {
+    var s = String(q == null ? '' : q);
+    if (s.indexOf(':valid') < 0 && s.indexOf(':invalid') < 0) return null;
+    if (s.indexOf('::') >= 0 || s.indexOf('(') >= 0) return null;
+    var cut = -1, depth = 0, iq = null, i = 0;
+    for (i = 0; i < s.length; i++) {
+      var c = s.charAt(i);
+      if (iq) { if (c === iq) iq = null; continue; }
+      if (c === '"' || c === "'") { iq = c; continue; }
+      if (c === '[') depth++;
+      else if (c === ']') { depth--; if (depth < 0) return null; }
+      else if (depth === 0 && c === ',') return null;
+      else if (depth === 0 && (c === ' ' || c === '\t' || c === '\n' || c === '\f' || c === '\r'
+          || c === '>' || c === '+' || c === '~')) cut = i;
+    }
+    if (depth !== 0 || iq) return null;
+    var last, pre;
+    if (cut < 0) { last = s; pre = ''; }
+    else {
+      last = s.substring(cut).replace(/^[\s>+~]+/, '');
+      pre = s.substring(0, cut).replace(/[\s>+~]+$/, '');
+    }
+    if (last !== ':valid' && last !== ':invalid') return null;
+    if (pre && (pre.indexOf(':valid') >= 0 || pre.indexOf(':invalid') >= 0
+        || pre.indexOf('::') >= 0 || pre.indexOf('(') >= 0 || pre.indexOf(',') >= 0)) return null;
+    return { pre: pre, last: last };
+  };
+
   // Web Animations Animation 对象（el.animate，R2827 stub → R2965 真关键帧应用）。headless 无真时间轴
   // → 动画「瞬间完成」：创建即 playState='running'，execute 末 _defer microtask 后 playState='finished' +
   // finished Promise resolve + onfinish 触发（除非 cancel）。R2965：finish 时若 fill ∈ {forwards, both}，

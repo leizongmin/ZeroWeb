@@ -243,6 +243,13 @@ pub enum PseudoClass {
     /// `:popover-closed`——popover 非显示态（HTML §6.12.2，与 [`PseudoClass::PopoverOpen`]
     /// 同源识别动机：静态解析不可知 → 恒不匹配，识别使查询不抛 SyntaxError）。
     PopoverClosed,
+    /// `:autofill`/`:-webkit-autofill`——正被浏览器自动填充的表单控件（HTML §4.10.7.1
+    /// https://html.spec.whatwg.org/multipage/#selector-autofill）。自动填充是 UA 交互
+    /// 运行时状态，headless 解析流程无填充引擎 → 静态永不匹配（镜像
+    /// [`PseudoClass::Fullscreen`]/[`PseudoClass::PopoverOpen`] 识别动机：autofill.html
+    /// `test_valid_selector(":autofill")` 断言 querySelector/insertRule 不抛）。
+    /// FIXME: 无 autofill 引擎接入计划；保持永不匹配语义。
+    Autofill,
     /// `:focus`——当前获得焦点的元素（CSS Selectors L3 §6.6.2 / DOM §3.3 Focus）。焦点为运行时
     /// 状态（engine JS 桥 `.focus()`/`.blur()` 注入 `Document`，`set_focus_element`），DOM 静态
     /// 解析不可知 → `querySelector` 恒不匹配（镜像 [`PseudoClass::Visited`]/[`PseudoClass::Fullscreen`]）。
@@ -624,6 +631,9 @@ impl SimpleSelector {
             // hidePopover），静态不可知 → 永不匹配（同 :fullscreen/:modal；真实匹配在
             // engine shim JS 特判臂 R5233/刀180）。
             PseudoClass::PopoverOpen | PseudoClass::PopoverClosed => false,
+            // `:autofill`/`:-webkit-autofill`——UA 自动填充运行时态，静态不可知 → 永不
+            // 匹配（同 :fullscreen/:modal；真实匹配语义未接入，见枚举注记）。
+            PseudoClass::Autofill => false,
             // `:focus`/`:focus-visible`/`:focus-within`——运行时焦点状态（JS .focus()/用户交互），
             // 静态解析的 DOM 不可知（matches_full=false，非延后——延后会在 `:not(:focus)` 等否定
             // 嵌套里把「延后 true」泄漏成真匹配，同 :target/:valid 家族的两阶段模型局限）。
@@ -1357,14 +1367,113 @@ fn is_requireable_tag(tag: &str) -> bool {
     matches!(tag, "input" | "select" | "textarea")
 }
 
-/// `:required`——可约束元素带 `required` 属性。
-fn is_required(elem: &ElementData) -> bool {
-    is_requireable_tag(elem.local_name()) && elem.has_attribute("required")
+/// input `type` 内容属性归一（HTML §4.10.5.4 type 状态映射表）：小写化后命中已知
+/// 状态名原样返回；未知/缺失按 invalid value default 落 `text` 状态
+///（JS shim `_zwNormalizeInputType` 同源，Rust 侧静态权威一致）。
+pub(crate) fn normalized_input_state(raw: Option<&str>) -> &'static str {
+    const KNOWN: &[&str] = &[
+        "hidden",
+        "text",
+        "search",
+        "tel",
+        "url",
+        "email",
+        "password",
+        "date",
+        "month",
+        "week",
+        "time",
+        "datetime-local",
+        "number",
+        "range",
+        "color",
+        "checkbox",
+        "radio",
+        "file",
+        "submit",
+        "image",
+        "reset",
+        "button",
+    ];
+    let t = raw.unwrap_or("").trim().to_ascii_lowercase();
+    for k in KNOWN {
+        if *k == t {
+            return k;
+        }
+    }
+    "text"
 }
 
-/// `:optional`——可约束元素无 `required` 属性。
+/// `required` 内容属性适用的 input type 状态集（HTML §4.10.5.2.2「applies to」表；
+/// hidden/submit/image/reset/button/range/color 不适用——required-optional-hidden
+/// 钉面：hidden input 不匹配 `:required` 但仍 `:optional`〔= NOT `:required`〕）。
+pub(crate) fn input_required_applies(state: &str) -> bool {
+    matches!(
+        state,
+        "text"
+            | "search"
+            | "url"
+            | "tel"
+            | "email"
+            | "password"
+            | "date"
+            | "month"
+            | "week"
+            | "time"
+            | "datetime-local"
+            | "number"
+            | "checkbox"
+            | "radio"
+            | "file"
+    )
+}
+
+/// `placeholder` 内容属性适用的 input type 状态集（HTML §4.10.5.2.3「applies to」表；
+/// checkbox/radio/file/range/color/hidden/submit/image/reset/button 不适用）。
+pub(crate) fn input_placeholder_applies(state: &str) -> bool {
+    matches!(
+        state,
+        "text"
+            | "search"
+            | "url"
+            | "tel"
+            | "email"
+            | "password"
+            | "number"
+            | "date"
+            | "month"
+            | "week"
+            | "time"
+            | "datetime-local"
+    )
+}
+
+/// `:required`——可约束元素带 `required` 属性且 required 适用该 input type
+///（select/textarea 不按 type 门控；HTML §4.10.7.1 selector 定义）。
+fn is_required(elem: &ElementData) -> bool {
+    match elem.local_name() {
+        "input" => {
+            elem.has_attribute("required")
+                && input_required_applies(normalized_input_state(elem.get_attribute_str("type")))
+        }
+        "select" | "textarea" => elem.has_attribute("required"),
+        _ => false,
+    }
+}
+
+/// `:optional`——NOT `:required`（`:required` = required 适用 input 带属性 /
+/// select·textarea 带 `required`）。required 不适用 input type（hidden 等）恒
+/// `:optional`——WPT required-optional-hidden 钉面：hidden+required 仍 `:optional`
+///（`:not(:optional)` 不命中，sibling 保持粉底）。
 fn is_optional(elem: &ElementData) -> bool {
-    is_requireable_tag(elem.local_name()) && !elem.has_attribute("required")
+    match elem.local_name() {
+        "input" => {
+            !(elem.has_attribute("required")
+                && input_required_applies(normalized_input_state(elem.get_attribute_str("type"))))
+        }
+        "select" | "textarea" => !elem.has_attribute("required"),
+        _ => false,
+    }
 }
 
 /// `:any-link`（CSS Selectors L4 §18）——超链接源锚并集：`<a>`/`<area>`/`<link>` 带 `href`
@@ -2193,6 +2302,10 @@ fn parse_pseudo(name: &str, args: Option<&str>) -> Option<PseudoClass> {
         "enabled" => Some(PseudoClass::Enabled),
         "required" => Some(PseudoClass::Required),
         "optional" => Some(PseudoClass::Optional),
+        // `:autofill`/`:-webkit-autofill`（HTML §4.10.7.1 + WebKit 别名）——识别为
+        // 合法伪类（autofill.html test_valid_selector 两断言面；-webkit- 前缀按
+        // CSS 名单同款直收）。静态永不匹配（[`PseudoClass::Autofill`] 注记）。
+        "autofill" | "-webkit-autofill" => Some(PseudoClass::Autofill),
         "read-write" => Some(PseudoClass::ReadWrite),
         "read-only" => Some(PseudoClass::ReadOnly),
         "placeholder-shown" => Some(PseudoClass::PlaceholderShown),
