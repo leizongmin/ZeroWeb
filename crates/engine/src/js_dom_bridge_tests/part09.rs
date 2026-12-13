@@ -8803,3 +8803,88 @@ fn test_window_onerror_legacy_five_arg_adapter_and_report_position_s336() {
          刀k266 对齐 spec report-the-exception 的 API base URL，WPT reporterror.any 定谳面）"
     );
 }
+
+#[test]
+fn test_focus_options_focus_visible_k308() {
+    // 刀k308：FocusOptions.focusVisible + :focus-visible auto 启发式（R3902 旗标落定面）。
+    // spec：显式 focusVisible true/false 直定模态（HTML focusing steps「true 则如键盘
+    // 聚焦运作」）；缺省 auto 落 text-entry 启发式——input/textarea/contenteditable
+    // 匹配、button/tabindex div 不匹配（WPT focusVisible.html {} 断言面；
+    // Selectors L4 §14 https://www.w3.org/TR/selectors-4/#focus-visible-pseudo）。
+    // 既有面守护：focus-keyboard-js——脚本 focus() on input auto 仍匹配 true。
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body>\
+         <input id='inp'>\
+         <textarea id='ta'></textarea>\
+         <div id='ce' contenteditable></div>\
+         <div id='cefalse' contenteditable='false'></div>\
+         <button id='btn'>ABC</button>\
+         <div id='tbx' tabindex=0></div>\
+         </body></html>"
+            .to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+
+    // ① auto 启发式：input/textarea/contenteditable 脚本聚焦匹配，button/tabindex div 不匹配。
+    // 每步聚焦不同元素（已聚焦元素 focus() no-op 不重落模态——spec 不重派 focus 同门）。
+    sandbox
+        .execute(
+            "var $ = function(id) { return document.getElementById(id); };\
+             globalThis.__o = [];\
+             function fv(id) { return $(id).matches(':focus-visible'); }\
+             $('inp').focus(); globalThis.__o.push(fv('inp'), fv('btn'));\
+             $('btn').focus(); globalThis.__o.push(fv('btn'), fv('inp'));\
+             $('ta').focus(); globalThis.__o.push(fv('ta'));\
+             $('tbx').focus(); globalThis.__o.push(fv('tbx'));\
+             $('ce').focus(); globalThis.__o.push(fv('ce'));\
+             $('cefalse').focus(); globalThis.__o.push(fv('cefalse'));",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__o.join('|')").unwrap().value,
+        "true|false|false|false|true|false|true|false",
+        "auto 启发式：input/textarea/contenteditable true，button/tabindex div/contenteditable=false false"
+    );
+
+    // ② 显式 FocusOptions.focusVisible：非可键入元素 true 强制匹配、false 强制不匹配。
+    sandbox
+        .execute(
+            "globalThis.__o2 = [];\
+             $('tbx').focus({ focusVisible: true }); globalThis.__o2.push(fv('tbx'));\
+             $('btn').focus(); globalThis.__o2.push(fv('btn'));\
+             $('tbx').focus({ focusVisible: false }); globalThis.__o2.push(fv('tbx'));\
+             $('btn').focus({ focusVisible: true }); globalThis.__o2.push(fv('btn'));",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__o2.join('|')").unwrap().value,
+        "true|false|false|true",
+        "显式 focusVisible true/false 直定模态（focusVisible.html focusVisible 选项断言面）"
+    );
+
+    // ③ 失焦清模态（R3902 既有面）：blur 后 :focus-visible 不匹配。
+    sandbox
+        .execute(
+            "globalThis.__o3 = [];\
+             $('inp').focus({ focusVisible: true }); globalThis.__o3.push(fv('inp'));\
+             $('inp').blur(); globalThis.__o3.push(fv('inp'));",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__o3.join('|')").unwrap().value,
+        "true|false",
+        "blur 清模态——失焦后 :focus-visible 不匹配（R3902 既有面）"
+    );
+}

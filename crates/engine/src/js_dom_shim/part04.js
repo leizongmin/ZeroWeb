@@ -6669,6 +6669,18 @@
             // https://html.spec.whatwg.org/multipage/interaction.html#focusing-steps
             var _k297Ns = false;
             try { _k297Ns = !!(arguments.length > 0 && arguments[0] && typeof arguments[0] === 'object' && arguments[0].preventScroll); } catch (_eK297ns) {}
+            // 刀k308：FocusOptions.focusVisible 预读——显式 true/false 直定 :focus-visible
+            // 模态（HTML focusing steps FocusOptions：「focusVisible: true 则表现得如键盘
+            // 聚焦；false 反之」；focusVisible.html {focusVisible:false} 断言面）。缺省/
+            // undefined＝auto，落获焦相位 text-entry 启发式（见 R3902 落定点）。
+            // https://html.spec.whatwg.org/multipage/interaction.html#dom-focus-visible
+            var _k308Fv = null;
+            try {
+              if (arguments.length > 0 && arguments[0] && typeof arguments[0] === 'object'
+                  && arguments[0].focusVisible !== undefined) {
+                _k308Fv = !!arguments[0].focusVisible;
+              }
+            } catch (_eK308fv) {}
             // 刀117d：FACE focus 门（HTML #focusability-of-form-associated-custom-
             // elements——无 tabindex 的 FACE 默认不可聚焦；disabled FACE 即使有
             // tabindex 也不可；focusability.html 钉面）。非 dash-tag 零额外开销。
@@ -6955,9 +6967,21 @@
             globalThis._zwBlurChangeFiredSel = null;
             // s128：text control change 基线捕获（blur 提交时净值比较用）。
             if (globalThis.__zw_text_change_baseline) globalThis.__zw_text_change_baseline(key, sel, handle);
-            // R3902：脚本 focus() → :focus-visible 匹配（Selectors L4 §14——脚本聚焦
-            // 无先验指针交互即可见焦点；headless 近似恒匹配，见 part06 旗标注释）。
-            _zwFocusVisibleMod = true;
+            // R3902 + 刀k308：:focus-visible 模态落定（Selectors L4 §14——脚本聚焦按
+            // UA 启发式判定可见焦点；headless 近似 text-entry 面：input/textarea/
+            // contenteditable 匹配、其余不匹配——focusVisible.html {} 断言面
+            // input/#contenteditable true、button/tabindex div false）。显式
+            // FocusOptions.focusVisible 直给（刀k308：true/false 强制，缺省 auto）。
+            var _k308Tag = '';
+            try { _k308Tag = String(_zwTagFast(sel, handle) || '').toUpperCase(); } catch (_eK308t) {}
+            var _k308Auto = _k308Tag === 'INPUT' || _k308Tag === 'TEXTAREA';
+            if (!_k308Auto) {
+              try {
+                var _k308Ce = proxy.getAttribute('contenteditable');
+                _k308Auto = _k308Ce != null && String(_k308Ce).toLowerCase() !== 'false';
+              } catch (_eK308ce) {}
+            }
+            _zwFocusVisibleMod = _k308Fv != null ? _k308Fv : _k308Auto;
             // selection-compat M2（2026-11-04）：contenteditable 焦点初选区——聚焦
             // editing host 且 selection 不在其子树内时，caret 落宿主首个可见可编辑位
             //（walker + refocus 保持门见 part06 `__zw_initial_selection_on_focus`

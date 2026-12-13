@@ -648,10 +648,12 @@
   //（_elKey(sel,handle)）。focus()/blur() 经 Proxy get trap 操作。纯状态追踪，无真输入焦点/无事件派发。
   var _activeElKey = null;
   // R3902（html-semantics M2）：`:focus-visible` 模态近似（CSS Selectors L4 §14
-  // https://www.w3.org/TR/selectors-4/#focus-visible-pseudo——脚本 focus() 落键盘
-  // 式可见焦点（无先验指针交互即匹配，WPT focus-dynamic-type-change 断言面）；
-  // 指针 mousedown 焦点不匹配）。宿主驱动焦点（__zw_host_focus——mousedown 与 Tab
-  // 导航共用钩子，无模态信号）保持旗标原值（保守：沿用最近一次脚本模态）。
+  // https://www.w3.org/TR/selectors-4/#focus-visible-pseudo——脚本 focus() 模态
+  // 落定：显式 FocusOptions.focusVisible 直给（刀k308），缺省 auto 按 text-entry
+  // 启发式（input/textarea/contenteditable 匹配、其余不——focusVisible.html
+  // {} 断言面；focus-dynamic-type-change 断言面）；指针 mousedown 焦点不匹配）。
+  // 宿主驱动焦点（__zw_host_focus——mousedown 与 Tab 导航共用钩子，无模态信号）
+  // 保持旗标原值（保守：沿用最近一次脚本模态）。
   var _zwFocusVisibleMod = false;
 
   // R2938 Fullscreen + R2939 Pointer Lock 状态追踪。headless 无真 OS 全屏 / 指针锁（host 无窗口全屏 / 鼠标
