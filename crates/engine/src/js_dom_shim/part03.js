@@ -40837,7 +40837,14 @@ return e;
       for (var _dbei = 0; _dbei < kids.length; _dbei++) {
         var _dbeK = kids[_dbei];
         if (!_dbeK || _dbeK.nodeType !== 1) continue;
-        if (typeof _dbeK.__zwSelector === 'string' || typeof _dbeK.__zwHandle === 'string') return docEl;
+        // 刀k368：与 documentElement getter 同款收窄——仅 html 元素子回落 docEl 站，
+        // 其余真元素子返本身（body getter 严格首元素子语义随之 spec 对齐）。
+        if (typeof _dbeK.__zwSelector === 'string' || typeof _dbeK.__zwHandle === 'string') {
+          var _k368Dln = '';
+          try { _k368Dln = String(_dbeK.localName || '').toLowerCase(); } catch (_eK368Dln) { _k368Dln = ''; }
+          if (_k368Dln !== 'html') return _dbeK;
+          return docEl;
+        }
         return _dbeK;
       }
       return null;
@@ -40925,7 +40932,17 @@ return e;
           if (k && k.nodeType === 1) {
             // handle 形态是 string（_elKey '@'+handle）；sel 形态是 string。两者都非
             // string（null/undefined）= plain-object 子（_zwMEl 自建 root）。
-            if (typeof k.__zwSelector === 'string' || typeof k.__zwHandle === 'string') return docEl;
+            // 刀k368（wptfyi-dom）：回落收窄——仅 html 元素子保持 docEl 站（R112 派发形
+            // 「主文档 html 克隆 appendChild 入 detached doc」站点稳定性）；其余真元素子
+            //（跨文档 replaceChild 收养的 table 等）按 spec 首元素子返本身——旧宽回落使
+            // docElement 恒 stale ≠ 新收养根（stream-html-sanitizer AAA 两案红面根因）。
+            // https://dom.spec.whatwg.org/#ref-for-dom-document-documentelement
+            if (typeof k.__zwSelector === 'string' || typeof k.__zwHandle === 'string') {
+              var _k368Ln = '';
+              try { _k368Ln = String(k.localName || '').toLowerCase(); } catch (_eK368Ln) { _k368Ln = ''; }
+              if (_k368Ln !== 'html') return k;
+              return docEl;
+            }
             return k;
           }
         }
