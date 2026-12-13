@@ -35680,6 +35680,300 @@
     return out;
   }
 
+  // 刀 SHORTHAND-FOLD（cssom-1 §serialize a CSS declaration block——cssText
+  // canonical 串化物理简写家族折叠，shorthand-values 页 Chromium 口径钉形）：
+  // border/overflow/outline/margin/padding/list-style 六家族。授权声明文本展
+  // 开入槽位模型（组内末次胜、important 跨序压制 normal 槽），组内折叠串化
+  //（normal 组先、important 组尾随，shorthand-values T6 钉形）。
+  // 家族触发门：同家族声明 ≥2（单声明家族原文透传——'border: 1px solid red'
+  // 已 canonical 不重排）；成员值含 css-wide keyword/var() 整家族拒折（展开
+  // 语义失真）。
+  // border 三级（css-backgrounds-3 §border 简写 reset border-image 语义）：
+  // ① 12 槽全在、四侧 width/style/color 逐族恒等、image 在列且 'none' →
+  //    'border: W S C'（初始 medium/none/currentcolor 分量省略）；
+  // ② 12 槽全在不等 → 'border-width: <TRBL 1-4 折叠>; border-style: …;
+  //    border-color: …'＋image 在列尾随 'border-image: <值>'（授权 border 的
+  //    reset 痕迹须显性化——T5/T7 钉形；T3 无 image 授权则不发射）；
+  // ③ 侧不完整（跨组压制后）→ 完整侧 'border-<side>: W S C' 折叠、残留槽
+  //    逐槽透传（T6 钉形）。
+  // overflow X Y 恒等塌缩单值；outline W S C 序钉形（分量省略初始）；
+  // margin/padding TRBL 1-4 值折叠；list-style position type image 序钉形
+  //（image 'none' 省略，T13）。分类失败/词元超界整体返 null（回显原语义）。
+  var _zwPhysBorderW = /^(0|[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[a-zA-Z%]+)?|thin|medium|thick)$/i;
+  var _zwPhysBorderS = /^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i;
+  var _zwPhysWscInitial = ['medium', 'none', 'currentcolor'];
+  function _zwPhysTokens(v) {
+    var out = [], cur = '', depth = 0, i, ch;
+    for (i = 0; i < v.length; i++) {
+      ch = v.charAt(i);
+      if (ch === '(') { depth++; cur += ch; }
+      else if (ch === ')') { depth--; cur += ch; }
+      else if (depth === 0 && (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r')) {
+        if (cur) { out.push(cur); cur = ''; }
+      } else cur += ch;
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+  function _zwPhysWsc(tokens) {
+    // border <width>||<style>||<color> 1-3 词元各恰一次归类（css-backgrounds-3
+    // §border-value）；不可归类返 null。缺省分量补初始（侧简写缺省分量置初始，
+    // css-backgrounds-3 §border-top）。
+    var w = null, s = null, c = null;
+    if (tokens.length < 1 || tokens.length > 3) return null;
+    for (var i = 0; i < tokens.length; i++) {
+      var t = tokens[i];
+      if (s === null && _zwPhysBorderS.test(t)) s = t;
+      else if (w === null && _zwPhysBorderW.test(t)) w = t;
+      else if (c === null) c = t;
+      else return null;
+    }
+    return [w || _zwPhysWscInitial[0], s || _zwPhysWscInitial[1], c || _zwPhysWscInitial[2]];
+  }
+  function _zwPhysTrbl(tokens) {
+    var n = tokens.length;
+    if (n < 1 || n > 4) return null;
+    if (n === 1) return [tokens[0], tokens[0], tokens[0], tokens[0]];
+    if (n === 2) return [tokens[0], tokens[1], tokens[0], tokens[1]];
+    if (n === 3) return [tokens[0], tokens[1], tokens[2], tokens[1]];
+    return tokens;
+  }
+  function _zwPhysCollapse(t) {
+    if (t[3] === t[1]) {
+      if (t[2] === t[0]) {
+        if (t[1] === t[0]) return t[0];
+        return t[0] + ' ' + t[1];
+      }
+      return t[0] + ' ' + t[1] + ' ' + t[2];
+    }
+    return t.join(' ');
+  }
+  function _zwPhysJoinWsc(w, s, c) {
+    var out = [], a = [w, s, c], i;
+    for (i = 0; i < 3; i++) if (a[i] !== _zwPhysWscInitial[i]) out.push(a[i]);
+    return out.length ? out.join(' ') : 'none';
+  }
+  function _zwPhysFamilyOf(n) {
+    if (n === 'border' || n === 'border-image'
+        || n === 'border-width' || n === 'border-style' || n === 'border-color') return 'border';
+    if (/^border-(top|right|bottom|left)(-(width|style|color))?$/.test(n)) return 'border';
+    if (n === 'margin-top' || n === 'margin-right' || n === 'margin-bottom' || n === 'margin-left') return 'margin';
+    if (n === 'padding-top' || n === 'padding-right' || n === 'padding-bottom' || n === 'padding-left') return 'padding';
+    if (n === 'overflow-x' || n === 'overflow-y') return 'overflow';
+    if (n === 'outline-width' || n === 'outline-style' || n === 'outline-color') return 'outline';
+    if (n === 'list-style-type' || n === 'list-style-position' || n === 'list-style-image') return 'list-style';
+    return null;
+  }
+  // 声明 → 槽位赋值表 [slotName, value]；不可展开（分类失败/词元超界）返 null。
+  function _zwPhysExpandSlots(n, v) {
+    var toks = _zwPhysTokens(v), m;
+    if (n === 'border') {
+      var wsc = _zwPhysWsc(toks);
+      if (!wsc) return null;
+      return [['border-top-width', wsc[0]], ['border-right-width', wsc[0]], ['border-bottom-width', wsc[0]], ['border-left-width', wsc[0]],
+              ['border-top-style', wsc[1]], ['border-right-style', wsc[1]], ['border-bottom-style', wsc[1]], ['border-left-style', wsc[1]],
+              ['border-top-color', wsc[2]], ['border-right-color', wsc[2]], ['border-bottom-color', wsc[2]], ['border-left-color', wsc[2]],
+              ['border-image', 'none']];
+    }
+    m = /^border-(top|right|bottom|left)$/.exec(n);
+    if (m) {
+      var sw = _zwPhysWsc(toks);
+      if (!sw) return null;
+      var sd = m[1];
+      return [['border-' + sd + '-width', sw[0]], ['border-' + sd + '-style', sw[1]], ['border-' + sd + '-color', sw[2]]];
+    }
+    m = /^border-(top|right|bottom|left)-(width|style|color)$/.exec(n);
+    if (m) return [['border-' + m[1] + '-' + m[2], v.trim()]];
+    if (n === 'border-width' || n === 'border-style' || n === 'border-color') {
+      var part = n.slice(7);
+      var trbl = _zwPhysTrbl(toks);
+      if (!trbl) return null;
+      var sides = ['top', 'right', 'bottom', 'left'];
+      return sides.map(function (sd2) { return ['border-' + sd2 + '-' + part, trbl[sides.indexOf(sd2)]]; });
+    }
+    if (n === 'border-image') return [['border-image', v.trim()]];
+    m = /^(margin|padding)-(top|right|bottom|left)$/.exec(n);
+    if (m) return [[m[1] + '-' + m[2], v.trim()]];
+    if (n === 'margin' || n === 'padding') {
+      var fam = n;
+      var t2 = _zwPhysTrbl(toks);
+      if (!t2) return null;
+      return [['margin-top', t2[0]], ['margin-right', t2[1]], ['margin-bottom', t2[2]], ['margin-left', t2[3]]].map(function (p) {
+        return [p[0].replace('margin', fam), p[1]];
+      });
+    }
+    if (n === 'overflow-x' || n === 'overflow-y') return [[n, v.trim()]];
+    if (n === 'outline-width' || n === 'outline-style' || n === 'outline-color') return [[n, v.trim()]];
+    m = /^list-style-(type|position|image)$/.exec(n);
+    if (m) return [[n, v.trim()]];
+    return null;
+  }
+  function _zwPhysShorthandFold(decls) {
+    var famCount = {}, famTaint = {}, famOrder = [], i, d, n, fam;
+    for (i = 0; i < decls.length; i++) {
+      d = decls[i];
+      if (d.at || !d.name) continue;
+      n = d.name.toLowerCase();
+      fam = _zwPhysFamilyOf(n);
+      if (!fam) continue;
+      if (!(fam in famCount)) { famCount[fam] = 0; famOrder.push(fam); }
+      famCount[fam]++;
+      var dv = String(d.value).replace(/!\s*important\s*$/i, '').trim();
+      if (/^(inherit|initial|unset|revert|revert-layer|all)$/i.test(dv) || /var\s*\(/i.test(dv)) famTaint[fam] = true;
+    }
+    var foldable = {};
+    for (fam in famCount) if (famCount[fam] >= 2 && !famTaint[fam]) foldable[fam] = true;
+    var hasFold = false;
+    for (fam in foldable) { hasFold = true; break; }
+    if (!hasFold) return null;
+    // 槽位模型：normal/important 两组（组内末次胜）；important 槽同步压制
+    // normal 组同名槽（跨序优先级语义，T6 钉形）。
+    var groups = { n: {}, i: {} };
+    for (i = 0; i < decls.length; i++) {
+      d = decls[i];
+      if (d.at || !d.name) continue;
+      n = d.name.toLowerCase();
+      if (!foldable[_zwPhysFamilyOf(n)]) continue;
+      var imp = /!\s*important\s*$/i.test(d.value);
+      var v = String(d.value).replace(/!\s*important\s*$/i, '').trim();
+      var slots = _zwPhysExpandSlots(n, v);
+      if (!slots) return null;
+      var g = groups[imp ? 'i' : 'n'];
+      for (var s2 = 0; s2 < slots.length; s2++) {
+        g[slots[s2][0]] = { value: slots[s2][1], ord: i * 100 + s2 };
+      }
+    }
+    var sn = groups.n, si = groups.i, k;
+    for (k in si) delete sn[k];
+    // 组内家族折叠表示（返回 {decls: [...], firstOrd: 最小槽序}）
+    function famRepr(fam, g) {
+      var keys = [], kn;
+      for (kn in g) keys.push(kn);
+      if (!keys.length) return { decls: [], firstOrd: 0 };
+      var defs = {
+        margin: ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'],
+        padding: ['padding-top', 'padding-right', 'padding-bottom', 'padding-left']
+      };
+      function ordOf(sl) { return g[sl] ? g[sl].ord : -1; }
+      if (fam === 'margin' || fam === 'padding') {
+        var need = defs[fam];
+        for (var q = 0; q < 4; q++) if (!g[need[q]]) return null;
+        var vals = need.map(function (sl2) { return g[sl2].value; });
+        return { decls: [{ name: fam, value: _zwPhysCollapse(vals) }], firstOrd: Math.min.apply(null, need.map(ordOf)) };
+      }
+      if (fam === 'overflow') {
+        if (!g['overflow-x'] || !g['overflow-y']) return null;
+        var ox = g['overflow-x'].value, oy = g['overflow-y'].value;
+        return { decls: [{ name: 'overflow', value: ox === oy ? ox : ox + ' ' + oy }],
+                 firstOrd: Math.min(ordOf('overflow-x'), ordOf('overflow-y')) };
+      }
+      if (fam === 'outline') {
+        if (!g['outline-width'] || !g['outline-style'] || !g['outline-color']) return null;
+        return { decls: [{ name: 'outline',
+                           value: _zwPhysJoinWsc(g['outline-width'].value, g['outline-style'].value, g['outline-color'].value) }],
+                 firstOrd: Math.min(ordOf('outline-width'), ordOf('outline-style'), ordOf('outline-color')) };
+      }
+      if (fam === 'list-style') {
+        if (!g['list-style-type'] || !g['list-style-position'] || !g['list-style-image']) return null;
+        var pos = g['list-style-position'].value, typ = g['list-style-type'].value, img = g['list-style-image'].value;
+        var lv = [];
+        if (pos !== 'none') lv.push(pos);
+        lv.push(typ);
+        if (img !== 'none') lv.push(img);
+        return { decls: [{ name: 'list-style', value: lv.join(' ') }],
+                 firstOrd: Math.min(ordOf('list-style-type'), ordOf('list-style-position'), ordOf('list-style-image')) };
+      }
+      // border 三级
+      var sides = ['top', 'right', 'bottom', 'left'];
+      var wv = [], sv = [], cv = [], full = true, q2;
+      for (q2 = 0; q2 < 4; q2++) {
+        var wk = 'border-' + sides[q2] + '-width', sk = 'border-' + sides[q2] + '-style', ck = 'border-' + sides[q2] + '-color';
+        if (!g[wk] || !g[sk] || !g[ck]) full = false;
+        wv.push(g[wk] ? g[wk].value : null);
+        sv.push(g[sk] ? g[sk].value : null);
+        cv.push(g[ck] ? g[ck].value : null);
+      }
+      var img = g['border-image'] ? g['border-image'].value : null;
+      var uniform = false, uVal = null;
+      if (full) {
+        uniform = true;
+        for (q2 = 1; q2 < 4; q2++) {
+          if (wv[q2] !== wv[0] || sv[q2] !== sv[0] || cv[q2] !== cv[0]) { uniform = false; break; }
+        }
+      }
+      if (full && uniform && img === 'none') {
+        // image 'none'（border reset 语义）吸收进 border 简写，不单列
+        uVal = _zwPhysJoinWsc(wv[0], sv[0], cv[0]);
+        var bd = [{ name: 'border', value: uVal }];
+        return { decls: bd, firstOrd: Math.min.apply(null, keys.map(function (kn2) { return g[kn2].ord; })) };
+      }
+      if (full) {
+        var bdecls = [
+          { name: 'border-width', value: _zwPhysCollapse(wv) },
+          { name: 'border-style', value: _zwPhysCollapse(sv) },
+          { name: 'border-color', value: _zwPhysCollapse(cv) }
+        ];
+        if (img !== null) bdecls.push({ name: 'border-image', value: img });
+        return { decls: bdecls, firstOrd: Math.min.apply(null, keys.map(function (kn3) { return g[kn3].ord; })) };
+      }
+      // ③ 侧不完整：完整侧折叠＋残留槽逐槽
+      var pd = [];
+      var firstO = null;
+      for (q2 = 0; q2 < 4; q2++) {
+        var sd2 = sides[q2];
+        var wq = g['border-' + sd2 + '-width'], sq = g['border-' + sd2 + '-style'], cq = g['border-' + sd2 + '-color'];
+        if (wq && sq && cq) {
+          pd.push({ name: 'border-' + sd2, value: _zwPhysJoinWsc(wq.value, sq.value, cq.value) });
+          if (firstO === null) firstO = Math.min(wq.ord, sq.ord, cq.ord);
+        } else {
+          ['width', 'style', 'color'].forEach(function (part2) {
+            var sl3 = g['border-' + sd2 + '-' + part2];
+            if (sl3) {
+              pd.push({ name: 'border-' + sd2 + '-' + part2, value: sl3.value });
+              if (firstO === null) firstO = sl3.ord;
+            }
+          });
+        }
+      }
+      if (img !== null) {
+        pd.push({ name: 'border-image', value: img });
+        if (firstO === null) firstO = g['border-image'].ord;
+      }
+      return pd.length ? { decls: pd, firstOrd: firstO } : null;
+    }
+    var reprs = {}, haveRepr = false;
+    for (fam in foldable) {
+      var rn = famRepr(fam, sn), ri = famRepr(fam, si);
+      if (rn === null || ri === null) return null;
+      reprs[fam] = { n: rn, i: ri };
+      if (rn.decls.length || ri.decls.length) haveRepr = true;
+    }
+    if (!haveRepr) return null;
+    // 装配：原文顺序——折叠家族在组内首槽位落折叠声明（家族声明全吸收）；
+    // 非家族/未折叠声明原位透传（值含 priority 原样）；i 组表示尾随（T6）。
+    var out = [], absorbed = {}, fi;
+    for (i = 0; i < decls.length; i++) {
+      d = decls[i];
+      if (!d.at && d.name && foldable[_zwPhysFamilyOf(d.name.toLowerCase())] && !absorbed[_zwPhysFamilyOf(d.name.toLowerCase())]) {
+        var fam2 = _zwPhysFamilyOf(d.name.toLowerCase());
+        absorbed[fam2] = true;
+        for (fi = 0; fi < reprs[fam2].n.decls.length; fi++) out.push(reprs[fam2].n.decls[fi]);
+        continue;
+      }
+      if (!d.at && d.name && foldable[_zwPhysFamilyOf(d.name.toLowerCase())]) continue;
+      out.push(d);
+    }
+    for (fi = 0; fi < famOrder.length; fi++) {
+      var fam3 = famOrder[fi];
+      if (!foldable[fam3]) continue;
+      for (var fj = 0; fj < reprs[fam3].i.decls.length; fj++) {
+        var idl = reprs[fam3].i.decls[fj];
+        out.push({ name: idl.name, value: idl.value + ' !important' });
+      }
+    }
+    return out;
+  }
+
   // 刀 CSSTEXT-SER 读臂（cssom-1 §serialize a CSS declaration block——全部
   // longhand 在列且简写可 round-trip 时串化为简写，Chromium 口径）：声明块
   // 简写折叠单源——任一家族简写名在列（attr 通道原文域态）或任一声明带
@@ -35695,6 +35989,10 @@
       decls = _parseDeclarations(String(raw == null ? '' : raw));
     } catch (_pfE) { return null; }
     if (!decls.length) return null;
+    // 刀 SHORTHAND-FOLD：物理简写家族折叠优先（priority 分组模型，T6 important
+    // 组尾随钉形）；未命中回落 grid 重组臂（k369 无 priority 模型维持原语义）。
+    var phys = _zwPhysShorthandFold(decls);
+    if (phys) return phys;
     var fams = ['grid', 'grid-lanes', 'grid-template'];
     // grid/grid-lanes 共享 template-* 长手命名空间：grid/grid-template 展开不
     // 发射 grid-lanes-direction，而 lanes 展开恒发射（缺省补 'column'）。无
