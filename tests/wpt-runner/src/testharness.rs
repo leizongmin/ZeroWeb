@@ -4141,6 +4141,45 @@ fn inject_last_modified_sidecar_meta(root: &Path, page_relative: &str, source: &
     format!("{meta}{source}")
 }
 
+/// fetch 小块（刀fsmall）：`.headers` sidecar `Content-Length:` → 文档字节截断
+///（fetch/content-length/content-length.html 判据面——runner 无响应头投递，
+/// sidecar CL 即上游 wptserve 交付响应的 CL 头；浏览器网络层按 CL 截断实体体，
+/// HTML 解析器只见截断后字节）。截断点按 String 字符边界回退（判据面 ASCII
+/// 精确字节 403；多字节语料无此形）。sidecar 缺席 / 无 CL 键 / CL ≥ 源长 →
+/// 原文零变化（其余 214 sidecar 无 CL 键，零账面放大）。
+fn apply_sidecar_content_length_truncation(root: &Path, page_relative: &str, source: &str) -> String {
+    let sidecar = match read_corpus_to_string(root.join(format!("{page_relative}.headers"))) {
+        Ok(text) => text,
+        Err(_) => match read_corpus_to_string(root.join(format!("{page_relative}.sub.headers"))) {
+            Ok(text) => text,
+            Err(_) => return source.to_string(),
+        },
+    };
+    let mut cl = None;
+    for line in sidecar.lines() {
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        if key.trim().eq_ignore_ascii_case("content-length") {
+            if let Ok(parsed) = value.trim().parse::<usize>() {
+                cl = Some(parsed);
+            }
+            break;
+        }
+    }
+    let Some(cl) = cl else {
+        return source.to_string();
+    };
+    if cl >= source.len() {
+        return source.to_string();
+    }
+    let mut end = cl.min(source.len());
+    while end > 0 && !source.is_char_boundary(end) {
+        end -= 1;
+    }
+    source[..end].to_string()
+}
+
 /// html-syntax 通道 `.headers` sidecar 组合注入（刀k295 wptfyi-html F3+F4）：
 /// ① CSP（enforce 面）→ head 内 `<meta http-equiv>`（复用
 /// [`inject_csp_sidecar_meta`]——CSP `sandbox` 无 allow-same-origin → 文档
@@ -5450,6 +5489,23 @@ pub const NET_API_CORPUS_SUBDIRS: &[&str] = &[
     // 余面（dangling-markup / embedded-credentials / redirect-to-url-with-
     // credentials）深导航基建面不入本轮，余量挂账。
     "fetch/security",
+    // wptfyi-network fetch 小块七块导入预勘刀（刀fsmall，2026-12-13）：fetch/ 顶层
+    // 余量小块五目录（语料 fetch-small-blocks-subset.sh，pin `315976933`；data-urls/
+    // content-type/h1-parsing 既有导入）。CE 判据面＝gzip/br 静态资源 CE 透明解码
+    //（`wpt_decode_content_encoding` 扩静态臂）＋bad-gzip/bad-br corrupt-body 消费
+    // 拒绝；zstd 解码器缺席（zstd crate 不入工作区依赖），注册排除记账见
+    // net_api_case_skipped。Origin 头发射面＝shim Origin 头（fetch 漏斗＋表单 POST
+    // 导航臂）＋跨源重定向 tainted origin 旗标（fetch.spec #origin-header）。ORB/
+    // CORB 判据面＝orb 判据 helper 五发起通道（fetch no-cors/img/audio/video/
+    // script）＋corb single_test 元素面——ORB 门引擎刀候选另立，本轮 honest F 落账；
+    // reftest 形（rel="match"）页 net_api_case_skipped 筛减（像素对比面归 reftest
+    // 通道）。
+    "fetch/content-encoding/gzip",
+    "fetch/content-encoding/br",
+    "fetch/content-encoding/zstd",
+    "fetch/origin",
+    "fetch/orb/tentative",
+    "fetch/corb",
     "fetch/data-urls",
     "fetch/content-type",
     "fetch/content-length",
@@ -5804,6 +5860,46 @@ fn net_api_case_skipped(relative: &str, source: &str) -> bool {
     // 页面源无 `navigator.serviceWorker` 字面使通用源筛漏检——页红 ScriptError
     // 伪败，按 worker 族管道同因筛减记账（SW 管道落地后重入）。
     if relative.starts_with("fetch/api/policies/") && name.contains("-service-worker.") {
+        return true;
+    }
+    // 刀fsmall（fetch 小块七块导入预勘刀，2026-12-13）小块语料筛减记账：
+    // - `fetch/content-encoding/zstd` 整叶——zstd 解码器缺席（zstd crate 不入工作区
+    //   依赖；br/gzip 由 flate2/brotli 承接）。解码刀落地后回收。
+    // - orb/corb reftest 形页（`rel="match"`/`rel='match'` 源标记）——像素对比面归
+    //   reftest 通道（net-api testharness 通道无 oracle 比对臂），照 encoding 先例
+    //   记账排除。
+    // - `fetch/origin` assorted.window.js 放行例外（encoding unsupported-labels 先例
+    //   ——iframe 为 harness 脚手架：frame 装载→contentDocument 表单→submit.click()
+    //   →stash 观测，同源 frame 通道 svgnav/encoding 两先例已在）。
+    if relative.starts_with("fetch/content-encoding/zstd/") {
+        return true;
+    }
+    if (relative.starts_with("fetch/orb/") || relative.starts_with("fetch/corb/"))
+        && (source.contains("rel=\"match\"") || source.contains("rel='match'") || name.ends_with("-ref.html"))
+    {
+        return true;
+    }
+    if relative == "fetch/origin/assorted.window.js" {
+        return false;
+    }
+    // - `fetch/h1-parsing/resources-with-0x00-in-header.window.js` 放行例外（assorted
+    //   同例——iframe 为判据脚手架：frame 导航 network error 不置 frameLoaded 门）。
+    if relative == "fetch/h1-parsing/resources-with-0x00-in-header.window.js" {
+        return false;
+    }
+    // - `fetch/content-encoding/*/[gzip|br]-navigation.https.window.js`——SW 编排页
+    //   （service-worker test-helpers.sub.js 注册 SW 响应压缩体；helper 未随 sparse
+    //   语料 + runner 无 SW 注册管道，worker 族管道同因筛减记账。probe-1 定谳：页
+    //   首行「load support ... No such file or directory」整页 Fail）。
+    if relative == "fetch/content-encoding/gzip/gzip-navigation.https.window.js"
+        || relative == "fetch/content-encoding/br/br-navigation.https.window.js"
+    {
+        return true;
+    }
+    // - `fetch/redirects/subresource-fragments.html`——`_assertPixelApprox` 像素断言
+    //   helper 未随 sparse 语料（probe-1 定谳：4 案全 _assertPixelApprox undefined
+    //   ScriptError 伪败，非引擎行为面）；helper 落地后回收。
+    if relative == "fetch/redirects/subresource-fragments.html" {
         return true;
     }
     source.contains("<iframe")
@@ -6202,11 +6298,15 @@ pub fn run_net_api_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, 
             // 仅 `fetch/api/policies/` 前缀生效（全通道开会放大到既有 sidecar
             // 账面——run_corpus_subdirs_ext 注记先例），其余 corpus 原文零变化。
             inject_sidecar: Some(|root, page_relative, source| {
+                // 刀fsmall：sidecar CL 文档截断（fetch/content-length/content-length.html
+                // 判据面——全 wpt-data 仅两 CL sidecar，另一为 resources/ 子资源不
+                // 入页面通道，零账面放大）。
+                let cl = apply_sidecar_content_length_truncation(root, page_relative, source);
                 if page_relative.starts_with("fetch/api/policies/") {
-                    let rp = inject_referrer_sidecar_meta(root, page_relative, source);
+                    let rp = inject_referrer_sidecar_meta(root, page_relative, &cl);
                     inject_csp_sidecar_meta(root, page_relative, &rp)
                 } else {
-                    source.to_string()
+                    cl
                 }
             }),
             ..CorpusRunOptions::default()

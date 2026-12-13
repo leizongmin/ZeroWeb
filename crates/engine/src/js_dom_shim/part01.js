@@ -10687,6 +10687,40 @@
             }
           }
         }
+        // 刀fsmall（fetch 小块七块导入预勘刀，2026-12-13）：fetch 通道 Origin 发射
+        //（fetch spec HTTP-network-fetch append Request `Origin` header）——method
+        // ∉ {GET,HEAD} 或（mode cors 且目标跨源）时追加。值派生：cors 臂恒请求源
+        // 序列化（append-a-request-origin-header cors 臂不吃 referrer policy——
+        // origin 语料 fetchReferrerPolicy cors 行五 policy 全表 HTTP_ORIGIN 实证）；
+        // 非 cors 臂（no-cors/basic POST）走 request referrer policy 派生——
+        // no-referrer → 'null'、same-origin 策略跨源目标 → 'null'，其余
+        //（origin/origin-when-cross-origin/no-referrer-when-downgrade/unsafe-url/
+        // strict-origin 族）→ 源序列化（origin 语料 no-cors 行五 policy × 两
+        // destination 全表）。线缆名小写 `origin`（gen 端点族 JSON 回显按 wire
+        // 逐字，判据 stash JSON 直比 origins.HTTP_ORIGIN 无斜杠尾）。重定向跨源
+        // 跳置 tainted flag → 后续逐跳 "null"（settleFetch 跳环同位承接，
+        // 308-redirect 判据）。
+        //   https://fetch.spec.whatwg.org/#http-network-fetch
+        //   https://fetch.spec.whatwg.org/#append-a-request-origin-header
+        var _zwOriginOut = null;
+        if (_zwHasRealPageOrigin() &&
+            ((method !== 'GET' && method !== 'HEAD') ||
+             (mode === 'cors' && _zwUrlOrigin(url) !== _zwUrlOrigin(_zwCurrentHref())))) {
+          if (mode === 'cors') {
+            _zwOriginOut = _zwUrlOrigin(_zwCurrentHref()) || 'null';
+          } else {
+            var _zwOriPolicy = String(init.referrerPolicy != null ? init.referrerPolicy
+              : (isRequestLike && input.referrerPolicy != null ? input.referrerPolicy : '')
+              || _zwDocReferrerPolicy());
+            var _zwOriCross = _zwUrlOrigin(url) !== _zwUrlOrigin(_zwCurrentHref());
+            _zwOriginOut = (_zwOriPolicy === 'no-referrer' ||
+                            (_zwOriPolicy === 'same-origin' && _zwOriCross))
+              ? 'null' : (_zwUrlOrigin(_zwCurrentHref()) || 'null');
+          }
+        }
+        if (_zwOriginOut != null && !_zwHasHeader(headersWire, 'origin')) {
+          headersWire = _zwAddHeader(headersWire, 'origin', _zwOriginOut);
+        }
         // net-api M4-S18：CORS-preflight（fetch spec §cors-preflight-fetch）——非 safelisted
         // cors 请求先发 OPTIONS（ACRM/ACAH + Origin），2xx + ACAM/ACAH 覆盖 → 继续；
         // 失败 → network error。M4-S22：cache 命中（ACAM/ACAH 覆盖当前 method/自定义头，
@@ -11445,6 +11479,29 @@
                 ? _zwAddHeader(keptO, 'Origin', _zwHopOriginOpaque ? 'null' : _hopDocOrigin)
                 : keptO;
             }
+            // 刀fsmall：非 cors 模式跳臂 Origin（fetch spec HTTP-redirect fetch
+            // tainted-origin flag）——初始臂已发射 Origin（`_zwOriginOut` 非 null，
+            // method ∉ {GET,HEAD} 或 cors 跨源）的请求：跳跨源（当前跳 origin ≠
+            // 文档 origin 且 Location origin ≠ 当前跳 origin）→ 值 sticky 置 "null"
+            // 后续逐跳恒 "null"（origin 语料「Origin header and 308 redirect」判据：
+            // no-cors POST REMOTE→HTTP_ORIGIN 跳置旗，尾跳记录 "null"）；初始无
+            // Origin 的链不发射（GET/HEAD 无 Origin 面零变化）。cors 矩阵臂保持
+            // 上方既有门零回归（M3 收敛 60 行全绿面不动）。
+            //   https://fetch.spec.whatwg.org/#http-redirect-fetch
+            if (mode !== 'cors' && nextUrl && _zwOriginOut != null) {
+              if (_zwUrlOriginLenient(hopUrl) !== _zwUrlOriginLenient(_zwCurrentHref()) &&
+                  _zwUrlOrigin(nextUrl) !== _zwUrlOrigin(hopUrl)) {
+                _zwOriginOut = 'null';
+              }
+              var oPartsNc = nextWire ? nextWire.split('\x1e') : [];
+              var keptONc = '';
+              for (var oni = 0; oni + 1 < oPartsNc.length; oni += 2) {
+                if (String(oPartsNc[oni]).toLowerCase() === 'origin') continue;
+                keptONc = keptONc ? keptONc + '\x1e' + oPartsNc[oni] + '\x1e' + oPartsNc[oni + 1]
+                                  : oPartsNc[oni] + '\x1e' + oPartsNc[oni + 1];
+              }
+              nextWire = _zwAddHeader(keptONc, 'origin', _zwOriginOut);
+            }
             // net-api-compat-v3 M3：体 null **或空串**（无体 GET/HEAD 跳——初始 body
             // 变量无体时为 ''，非 null）不加 Content-Length（fetch spec body 传输
             // 后为 null → HTTP fetch 不 append；浏览器无体 GET 不带 CL——
@@ -11614,6 +11671,17 @@
           try {
             _finResp = finishFetch(raw, hopUrl);
           } catch (error) { reject(error); return; }
+          if (_finResp && _finResp.__zwFetchErrorTag != null) {
+            // 刀fsmall：funnel 内头解析门（响应头值 NUL）错误 tag 响应 → fetch
+            // reject TypeError（fetch spec network error——此前 resolve ok:false
+            // status:0 伪 Response，fetch/h1-parsing 0x00 fetch 腿假 resolve 面）。
+            // 宿主 dispatch 咽喉门（wpt_nul_header_gate）为 py/静态臂第一道
+            //（Err → 上方 wire tag 臂拒）；本门为其余生产面兜底。script 元素
+            // 车道经 fetch reject → 取回链 catch → 元素 error 同面承接。
+            //   https://fetch.spec.whatwg.org/#http-network-fetch
+            reject(new TypeError('Failed to fetch'));
+            return;
+          }
           // net-api M2-S9：settle 后 signal abort → response body 中止（fetch spec
           // abort-a-fetch——response 已交付时 abort 错误体而非 fetch promise）。
           //   https://fetch.spec.whatwg.org/#abort-a-fetch

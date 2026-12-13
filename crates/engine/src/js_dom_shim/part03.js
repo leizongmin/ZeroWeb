@@ -8381,17 +8381,26 @@
         // https://fetch.spec.whatwg.org/#determine-nosniff
         // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-script
         var _zwMimeOk = true;
+        var _ctEnc96 = null;
         try {
           var _ct96 = (_r.headers && typeof _r.headers.get === 'function')
-            ? (_r.headers.get('content-type') || '') : '';
+            ? _r.headers.get('content-type') : null;
           var _xn96 = (_r.headers && typeof _r.headers.get === 'function')
             ? (_r.headers.get('x-content-type-options') || '') : '';
+          // 刀fsmall-ct：nosniff 断言面 = fetch spec「should response to request be
+          // blocked due to nosniff?」（script-like destination：extract-a-MIME-type
+          // failure 或 essence 非 JavaScript MIME type → blocked → network error →
+          // 元素 error）。extract 走 _zwExtractMime（get-decode-split 引号感知切分 +
+          // parse-a-MIME-type 逐值 + 末有效值胜 + charset 继承链——helper 注记全表）。
+          // k270→刀nosniff-corp 未断言面保留：CT 缺失或不可解析（essence 无 '/'）
+          // 放行；可解析非 JS essence 仅 src 解析==文档 URL 自身（空/空白 src 面，
+          // k270 注记）拒绝——真实端点非 JS MIME 面 spec 无 MIME 检查步 → 放行。
+          //   https://fetch.spec.whatwg.org/#should-response-to-request-be-blocked-due-to-nosniff?
+          //   https://fetch.spec.whatwg.org/#concept-header-extract-mime-type
+          //   https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-script
+          var _ext96 = _zwExtractMime(_ct96);
           if (_zwXctoNosniff(_xn96)) {
-            var _ess96 = _ct96 ? String(_ct96).split(';')[0].trim().toLowerCase() : '';
-            _zwMimeOk = /^text\/javascript\d*(\.\d+)?$/.test(_ess96)
-              || /^application\/(javascript|ecmascript|x-ecmascript)$/.test(_ess96)
-              || /^text\/(ecmascript|ecmascript-6|jscript|x-ecmascript)$/.test(_ess96)
-              || _ess96 === 'module';
+            if (!_ext96 || !_zwIsJsMimeEssence(_ext96.essence)) _zwMimeOk = false;
           } else if (_ct96) {
             var _essOk96 = (function () {
               var _ess96b = String(_ct96).split(';')[0].trim().toLowerCase();
@@ -8410,11 +8419,21 @@
               _zwMimeOk = !(_doc96 && _srcAbs96 === _doc96);
             }
           }
+          // legacy extract an encoding：extract 成功且有 charset 参数时有效 label 胜
+          // charset 属性（fetch-a-classic-script「intentionally ignores the MIME type
+          // essence」）；无效 label 回落 charset 属性（_zwCsEnc）/ UTF-8 文本面。
+          // FIXME: decode 算法 BOM 嗅探覆盖（TextDecoder utf-16 系 label 面未对齐
+          // encoding spec decode——语料无 BOM 案面，挂账）。
+          if (_ext96 && _ext96.charset) {
+            var _encCt96 = _zwEncodingFromLabel(_ext96.charset, false);
+            if (_encCt96) _ctEnc96 = _encCt96;
+          }
         } catch (_eM96) {}
         if (!_zwMimeOk) throw new Error('script MIME type not a JavaScript MIME type');
-        if (_zwCsEnc && typeof TextDecoder === 'function' && _r.arrayBuffer) {
+        var _decEnc96 = _ctEnc96 || _zwCsEnc;
+        if (_decEnc96 && typeof TextDecoder === 'function' && _r.arrayBuffer) {
           return _r.arrayBuffer().then(function (_ab122) {
-            return new TextDecoder(_zwCsEnc).decode(_ab122);
+            return new TextDecoder(_decEnc96).decode(_ab122);
           });
         }
         return _r.text();
@@ -8614,6 +8633,190 @@
     while (_xe > _xs && (_xv.charCodeAt(_xe - 1) === 9 || _xv.charCodeAt(_xe - 1) === 10 ||
         _xv.charCodeAt(_xe - 1) === 13 || _xv.charCodeAt(_xe - 1) === 32)) _xe--;
     return _xv.slice(_xs, _xe).toLowerCase() === 'nosniff';
+  }
+  // 刀fsmall-ct：Content-Type 多值 MIME 提取链（fetch spec extract a MIME type），
+  // fetch/content-type/script.window.js 18 语料案逐案钉死语义：
+  //  ① get 合并重复 CT 头为 ", " join 单串（Headers.get 同形，wire 多行头保真）；
+  //  ② get-decode-split value——逗号切分**引号感知**：遇 `"` 收 collect an HTTP
+  //     quoted string（extract-value=false，含引号原样回填）；引号未终结直吞至
+  //     输入尾（`text/javascript;", x/x` 单值化——语料案 10/16 关键面）；已终结
+  //     引号后仍有输入则 continue 累积到下一逗号（spec 例 `"1,2", 3` → 单值）；
+  //  ③ parse a MIME type（mimesniff）逐值：type 无 `/`、非 token code point、
+  //     subtype 前导空白均 failure（'error'/''/`"text/javascript"` 案面）；参数名
+  //     非 token 丢弃但解析继续（`text/javascript;"` → essence tj 无参数——案 10/16）；
+  //  ④ extract：failure 或 essence `*/*` 跳过；**末有效值胜**；essence 变化时
+  //     charset 重置（取新值 charset 参数）、同 essence 无 charset 参数时继承
+  //     （案 14/15 继承 w1252、案 17 x/x;w1252 → tj 重置回 UTF-8）。
+  // 门消费 = nosniff 断言面 essence 须 JavaScript MIME type（16 essence 表）；
+  // 解码消费 = charset（legacy extract an encoding——essence 无关，无效 label 回落）。
+  //   https://fetch.spec.whatwg.org/#header-value-get-decode-and-split
+  //   https://fetch.spec.whatwg.org/#collect-an-http-quoted-string
+  //   https://fetch.spec.whatwg.org/#concept-header-extract-mime-type
+  //   https://mimesniff.spec.whatwg.org/#parse-a-mime-type
+  //   https://mimesniff.spec.whatwg.org/#javascript-mime-type
+  function _zwIsHttpWs(_c) {
+    return _c === 9 || _c === 10 || _c === 13 || _c === 32;
+  }
+  function _zwIsTokenStr(_t) {
+    if (!_t) return false;
+    for (var _i = 0; _i < _t.length; _i++) {
+      var _c = _t.charCodeAt(_i);
+      var _ok = (_c >= 0x30 && _c <= 0x39) || (_c >= 0x41 && _c <= 0x5A) || (_c >= 0x61 && _c <= 0x7A)
+        || _c === 0x21 || _c === 0x23 || _c === 0x24 || _c === 0x25 || _c === 0x26 || _c === 0x27
+        || _c === 0x2A || _c === 0x2B || _c === 0x2D || _c === 0x2E || _c === 0x5E || _c === 0x5F
+        || _c === 0x60 || _c === 0x7C || _c === 0x7E;
+      if (!_ok) return false;
+    }
+    return true;
+  }
+  function _zwIsQuotedTokenStr(_t) {
+    for (var _i = 0; _i < _t.length; _i++) {
+      var _c = _t.charCodeAt(_i);
+      if (!(_c === 9 || (_c >= 0x20 && _c <= 0x7E) || (_c >= 0x80 && _c <= 0xFF))) return false;
+    }
+    return true;
+  }
+  // get, decode, and split（header value）——引号感知逗号切分，逐项剥 HTTP
+  // tab/space（isomorphic decode 面：wire 头已是 JS 字符串，跳过）。
+  function _zwSplitHeaderValues(_v) {
+    var _in = String(_v == null ? '' : _v);
+    var _pos = 0, _len = _in.length;
+    var _vals = [], _tmp = '';
+    while (true) {
+      var _seg96 = _pos;
+      while (_pos < _len && _in.charCodeAt(_pos) !== 0x22 && _in.charCodeAt(_pos) !== 0x2C) _pos++;
+      _tmp += _in.slice(_seg96, _pos);
+      if (_pos < _len && _in.charCodeAt(_pos) === 0x22) {
+        // collect an HTTP quoted string（extract-value=false：返回 positionStart..
+        // position 含——引号段原样回填，仅推进位置后切片）。
+        var _ps = _pos;
+        _pos++;
+        while (true) {
+          while (_pos < _len && _in.charCodeAt(_pos) !== 0x22 && _in.charCodeAt(_pos) !== 0x5C) _pos++;
+          if (_pos >= _len) break;
+          var _qb = _in.charAt(_pos);
+          _pos++;
+          if (_qb === '\\') {
+            if (_pos >= _len) break;
+            _pos++;
+          } else break;
+        }
+        _tmp += _in.slice(_ps, _pos);
+        if (_pos < _len) continue;
+      }
+      var _ts = 0, _te = _tmp.length;
+      while (_ts < _te && _zwIsHttpWs(_tmp.charCodeAt(_ts))) _ts++;
+      while (_te > _ts && _zwIsHttpWs(_tmp.charCodeAt(_te - 1))) _te--;
+      _vals.push(_tmp.slice(_ts, _te));
+      _tmp = '';
+      if (_pos >= _len) return _vals;
+      _pos++;
+    }
+  }
+  // parse a MIME type（mimesniff）→ { essence, params } | null（failure）。
+  function _zwParseMimeValue(_v) {
+    var _s = String(_v == null ? '' : _v);
+    var _st = 0, _se = _s.length;
+    while (_st < _se && _zwIsHttpWs(_s.charCodeAt(_st))) _st++;
+    while (_se > _st && _zwIsHttpWs(_s.charCodeAt(_se - 1))) _se--;
+    var _in = _s.slice(_st, _se);
+    var _pos = 0, _len = _in.length;
+    var _tEnd = _pos;
+    while (_tEnd < _len && _in.charCodeAt(_tEnd) !== 0x2F) _tEnd++;
+    var _type = _in.slice(_pos, _tEnd);
+    _pos = _tEnd;
+    if (!_zwIsTokenStr(_type)) return null;
+    if (_pos >= _len) return null;
+    _pos++;
+    var _sEnd = _pos;
+    while (_sEnd < _len && _in.charCodeAt(_sEnd) !== 0x3B) _sEnd++;
+    var _sub = _in.slice(_pos, _sEnd);
+    _pos = _sEnd;
+    var _subE = _sub.length;
+    while (_subE > 0 && _zwIsHttpWs(_sub.charCodeAt(_subE - 1))) _subE--;
+    _sub = _sub.slice(0, _subE);
+    if (!_zwIsTokenStr(_sub)) return null;
+    var _params = {};
+    while (_pos < _len) {
+      _pos++;
+      while (_pos < _len && _zwIsHttpWs(_in.charCodeAt(_pos))) _pos++;
+      var _nEnd = _pos;
+      while (_nEnd < _len && _in.charCodeAt(_nEnd) !== 0x3B && _in.charCodeAt(_nEnd) !== 0x3D) _nEnd++;
+      var _pname = _in.slice(_pos, _nEnd).toLowerCase();
+      _pos = _nEnd;
+      if (_pos < _len) {
+        if (_in.charCodeAt(_pos) === 0x3B) continue;
+        _pos++;
+      }
+      if (_pos >= _len) break;
+      var _pval = null;
+      if (_in.charCodeAt(_pos) === 0x22) {
+        _pos++;
+        var _qAcc = '';
+        while (true) {
+          while (_pos < _len && _in.charCodeAt(_pos) !== 0x22 && _in.charCodeAt(_pos) !== 0x5C) {
+            _qAcc += _in.charAt(_pos);
+            _pos++;
+          }
+          if (_pos >= _len) break;
+          var _qb2 = _in.charAt(_pos);
+          _pos++;
+          if (_qb2 === '\\') {
+            if (_pos >= _len) { _qAcc += '\\'; break; }
+            _qAcc += _in.charAt(_pos);
+            _pos++;
+          } else break;
+        }
+        while (_pos < _len && _in.charCodeAt(_pos) !== 0x3B) _pos++;
+        _pval = _qAcc;
+      } else {
+        var _vEnd = _pos;
+        while (_vEnd < _len && _in.charCodeAt(_vEnd) !== 0x3B) _vEnd++;
+        _pval = _in.slice(_pos, _vEnd);
+        _pos = _vEnd;
+        var _pvE = _pval.length;
+        while (_pvE > 0 && _zwIsHttpWs(_pval.charCodeAt(_pvE - 1))) _pvE--;
+        _pval = _pval.slice(0, _pvE);
+        if (!_pval) continue;
+      }
+      if (_pname && _zwIsTokenStr(_pname) && _zwIsQuotedTokenStr(_pval)
+          && !Object.prototype.hasOwnProperty.call(_params, _pname)) {
+        _params[_pname] = _pval;
+      }
+    }
+    return { essence: _type.toLowerCase() + '/' + _sub.toLowerCase(), params: _params };
+  }
+  // extract a MIME type → { essence, charset } | null（values null 或全 failure 面）。
+  function _zwExtractMime(_ctGet) {
+    if (_ctGet == null) return null;
+    var _vals = _zwSplitHeaderValues(_ctGet);
+    var _mime = null, _essence = null, _charset = null;
+    for (var _i = 0; _i < _vals.length; _i++) {
+      var _tmp = _zwParseMimeValue(_vals[_i]);
+      if (_tmp === null || _tmp.essence === '*/*') continue;
+      _mime = _tmp;
+      if (_mime.essence !== _essence) {
+        _charset = Object.prototype.hasOwnProperty.call(_mime.params, 'charset')
+          ? _mime.params['charset'] : null;
+        _essence = _mime.essence;
+      } else if (!Object.prototype.hasOwnProperty.call(_mime.params, 'charset') && _charset != null) {
+        _mime.params['charset'] = _charset;
+      }
+    }
+    if (_mime === null) return null;
+    return {
+      essence: _mime.essence,
+      charset: Object.prototype.hasOwnProperty.call(_mime.params, 'charset')
+        ? _mime.params['charset'] : null
+    };
+  }
+  function _zwIsJsMimeEssence(_ess) {
+    var _jsEssences96 = ['application/ecmascript', 'application/javascript',
+      'application/x-ecmascript', 'application/x-javascript', 'text/ecmascript',
+      'text/javascript', 'text/javascript1.0', 'text/javascript1.1', 'text/javascript1.2',
+      'text/javascript1.3', 'text/javascript1.4', 'text/javascript1.5', 'text/jscript',
+      'text/livescript', 'text/x-ecmascript', 'text/x-javascript'];
+    return _jsEssences96.indexOf(String(_ess).toLowerCase()) >= 0;
   }
   function _zwStylesheetJudge(_ssR, _ssUrl) {
     var _ssCt = '';

@@ -32,6 +32,9 @@ percent-encoding = "2"
 # wptfyi-network 刀xhr-dec：gzip/deflate 压缩回显端点（xhr/resources/gzip.py|zlib.py）
 # ＋ image.gif pipe=gzip 静态压缩 ＋ dispatch 响应 Content-Encoding 解码层
 flate2 = "1"
+# 刀fsmall：fetch/content-encoding br 静态/py 臂 CE 解码（8.0.4 已在锁树——
+# zero-net reqwest brotli feature 同版本，零锁变更）
+brotli = "8"
 # s115：classic 外链脚本响应解码序（BOM > ct charset 参数 > charset 属性 > UTF-8）
 encoding_rs = { workspace = true }
 # net-api M5-S1：内嵌 WS fixture 端点握手 accept 推导（ws_fixture.rs）

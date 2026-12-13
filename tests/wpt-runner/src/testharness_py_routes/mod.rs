@@ -31,6 +31,7 @@ mod cookies_net;
 mod es;
 mod fetch;
 mod fetch_security;
+mod fsmall;
 mod http_cache;
 mod metadata_net;
 mod misc;
@@ -43,6 +44,7 @@ use cookies_net::*;
 use es::*;
 use fetch::*;
 use fetch_security::*;
+use fsmall::*;
 use http_cache::*;
 use metadata_net::*;
 use misc::*;
@@ -849,6 +851,50 @@ fn py_routes() -> &'static [PyRoute] {
             },
             handle: route_range_video_aged_proxy,
         },
+        // 刀fsmall（fetch 小块七块导入预勘刀，2026-12-13）：h1 裸响应 / CL / CT /
+        // origin 端点族——语料与语义注记见 fsmall.rs 模块头。origin 族 POST 判据
+        // （redirect-and-stash 308 链 fetch POST / referrer-policy 表单 POST）
+        // 须先于非 GET 兜底门可达，故置于门之前（上游 wptserve 端点无方法门）。
+        PyRoute {
+            matches: PyRouteMatch::Exact("fetch/h1-parsing/resources/message.py"),
+            handle: route_h1_message_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("fetch/h1-parsing/resources/status-code.py"),
+            handle: route_h1_status_code_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("fetch/content-length/resources/content-length.py"),
+            handle: route_content_length_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("fetch/content-type/resources/content-type.py"),
+            handle: route_content_type_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("fetch/origin/resources/redirect-and-stash.py"),
+            handle: route_origin_redirect_and_stash_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("fetch/origin/resources/referrer-policy.py"),
+            handle: route_origin_referrer_policy_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("fetch/h1-parsing/resources/script-with-0x00-in-header.py"),
+            handle: route_h1_script_nul_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("fetch/h1-parsing/resources/document-with-0x00-in-header.py"),
+            handle: route_h1_document_nul_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("fetch/content-encoding/gzip/resources/bad-gzip-body.py"),
+            handle: route_bad_gzip_body_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("fetch/content-encoding/br/resources/bad-br-body.py"),
+            handle: route_bad_br_body_py,
+        },
         PyRoute {
             matches: PyRouteMatch::Custom(pred_method_gate_non_get),
             handle: route_method_not_supported,
@@ -1004,43 +1050,111 @@ fn py_routes() -> &'static [PyRoute] {
 /// 响应零 CE 头——本层对存量面零改动（零 P2F）。头保持原样：CE 与压缩 CL
 /// 可见（response-data-gzip 判据面断言 getResponseHeader('content-encoding')
 /// 与 CL < 原文长），仅 body 膨胀；解码失败（截断/魔数不符）保原体不吞错。
+/// 刀fsmall：br 臂（brotli 直依赖，锁树 8.0.4 经 zero-net reqwest features 在树）
+/// ＋ 失败面升级——bad-gzip/bad-br 判据 = fetch resolve 但消费拒 TypeError（spec
+/// 解码失败 = body 传输错误面），保原体外附加 `x-zero-body-error-after` 消费拒绝
+/// 标记头（shim _takeHeaderValue 剥离 + _zwConsumeBodyBytes 拒 TypeError；既有
+/// M5-S9 mid-body network error 通道零 shim 改动）。
+/// 刀fsmall：响应头名/值含 NUL → 网络错误（fetch spec HTTP-network fetch 头解析
+/// failure → network error——fetch reject TypeError；script/iframe 元素车道经宿主
+/// Err → `__zw_fetch_error:` wire tag → 元素 error / 不装载，0x00 判据四腿之
+/// script/frame 两腿）。py 臂与静态臂统一咽喉（fstatic 独立 `xhr.rs` asis 臂不
+/// 经此——xhr 判据面既有宽松语义零变化）。
+/// https://fetch.spec.whatwg.org/#http-network-fetch
+/// https://fetch.spec.whatwg.org/#concept-header-list-decode-split
+fn wpt_nul_header_gate(
+    resp: zero_engine::fetch_bridge::FetchResponse,
+) -> Result<zero_engine::fetch_bridge::FetchResponse, String> {
+    for (name, value) in &resp.headers {
+        if name.contains('\0') || value.contains('\0') {
+            return Err("header-value-nul".into());
+        }
+    }
+    Ok(resp)
+}
+
 fn wpt_decode_content_encoding(
     mut resp: zero_engine::fetch_bridge::FetchResponse,
 ) -> zero_engine::fetch_bridge::FetchResponse {
-    use std::io::Read;
     let encoding = resp
         .headers
         .iter()
         .find(|(n, _)| n.eq_ignore_ascii_case("content-encoding"))
         .map(|(_, v)| v.trim().to_ascii_lowercase());
     match encoding.as_deref() {
-        Some("gzip") | Some("deflate") => {}
+        Some(enc) if wpt_ce_is_supported(enc) => {}
         _ => return resp,
     }
     let wire = resp
         .body_bytes
         .take()
         .unwrap_or_else(|| std::mem::take(&mut resp.body).into_bytes());
-    let mut decoded = Vec::new();
-    let ok = match encoding.as_deref() {
-        Some("gzip") => flate2::read::GzDecoder::new(&wire[..])
-            .read_to_end(&mut decoded)
-            .is_ok(),
-        _ => flate2::read::ZlibDecoder::new(&wire[..])
-            .read_to_end(&mut decoded)
-            .is_ok(),
-    };
-    if ok {
-        resp.body = String::from_utf8_lossy(&decoded).into_owned();
-        resp.body_bytes = Some(decoded);
-    } else {
-        // 解码失败保原体不吞错——body 同步 lossy 回填（serialize_response 对
-        // UTF-8 body_bytes 落 body 字段——wire 序列化契约 FetchResponse::body
-        // 为 lossy 文本回退，清空会伪空体）。
-        resp.body = String::from_utf8_lossy(&wire).into_owned();
-        resp.body_bytes = Some(wire);
+    match wpt_ce_decode_core(encoding.as_deref().unwrap_or(""), &wire) {
+        Some(decoded) => {
+            resp.body = String::from_utf8_lossy(&decoded).into_owned();
+            resp.body_bytes = Some(decoded);
+        }
+        None => {
+            // 解码失败保原体 + 消费拒绝标记（fetch spec：body 解码错误 = network error
+            // 面——resolve 后消费族同拒 TypeError；bad-gzip-body/bad-br-body 判据形）。
+            // body 同步 lossy 回填（serialize_response 对 UTF-8 body_bytes 落 body
+            // 字段——wire 序列化契约 FetchResponse::body 为 lossy 文本回退，清空会伪
+            // 空体）。
+            resp.body = String::from_utf8_lossy(&wire).into_owned();
+            resp.body_bytes = Some(wire);
+            resp.headers.push(("x-zero-body-error-after".into(), "0".into()));
+        }
     }
     resp
+}
+
+/// CE 编码支持判定（gzip/deflate/br——刀fsmall 加 br）。
+fn wpt_ce_is_supported(encoding: &str) -> bool {
+    matches!(encoding, "gzip" | "deflate" | "br")
+}
+
+/// CE 解码核心——成功返解码字节、失败返 None（截断/魔数不符）。py 臂与静态臂共用。
+fn wpt_ce_decode_core(encoding: &str, wire: &[u8]) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut decoded = Vec::new();
+    match encoding {
+        "gzip" => {
+            flate2::read::GzDecoder::new(wire).read_to_end(&mut decoded).ok()?;
+        }
+        "br" => {
+            // brotli::Decompressor 流式读（标准流接口，in/out buffer 40KiB 同
+            // 上游示例量级；截断/魔数不符 → read Err）。
+            brotli::Decompressor::new(wire, 40 * 1024)
+                .read_to_end(&mut decoded)
+                .ok()?;
+        }
+        _ => {
+            flate2::read::ZlibDecoder::new(wire).read_to_end(&mut decoded).ok()?;
+        }
+    }
+    Some(decoded)
+}
+
+/// 刀fsmall：静态臂 Content-Encoding 透明解码（`.headers` sidecar CE——
+/// fetch/content-encoding foo.*.gz|br / big.text.gz|br 语料面；py 臂
+/// [`wpt_decode_content_encoding`] 同语义收口）。解码失败同形保原体 + 追加
+/// `x-zero-body-error-after` 消费拒绝标记头（headers 就地追加）。
+fn wpt_static_ce_decode(headers: &mut Vec<(String, String)>, bytes: Vec<u8>) -> Vec<u8> {
+    let encoding = headers
+        .iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case("content-encoding"))
+        .map(|(_, v)| v.trim().to_ascii_lowercase());
+    match encoding.as_deref() {
+        Some(enc) if wpt_ce_is_supported(enc) => {}
+        _ => return bytes,
+    }
+    match wpt_ce_decode_core(encoding.as_deref().unwrap_or(""), &bytes) {
+        Some(decoded) => decoded,
+        None => {
+            headers.push(("x-zero-body-error-after".into(), "0".into()));
+            bytes
+        }
+    }
 }
 
 pub(crate) fn dispatch(
@@ -1082,12 +1196,18 @@ pub(crate) fn dispatch(
             // 刀xhr-dec：响应 Content-Encoding 透明解码收口（UA 网络层语义——
             // 上游 wptserve 端点发压缩体，浏览器 decode 前透明膨胀）。头保持
             // 原样（CE/压缩 CL 可见——response-data-gzip 判据面），仅体替换。
-            return result.map(wpt_decode_content_encoding);
+            return result.map(wpt_decode_content_encoding).and_then(wpt_nul_header_gate);
         }
     }
 
     match std::fs::read(root.join(clean)) {
         Ok(bytes) => {
+            // 刀fsmall：`.asis` 裸响应（wptserve 原样回读裸 HTTP 字节）→ H1 解析
+            // 层——解析失败 Err(String) = network error（fetch reject TypeError，
+            // fetch/h1-parsing 判据面）；语义见 fsmall.rs parse_raw_h1_response。
+            if clean.ends_with(".asis") {
+                return parse_raw_h1_response(&bytes);
+            }
             let query = path_part.split_once('?').map(|(_, query)| query).unwrap_or("");
             let mut headers = wpt_pipe_headers(query);
             let default_headers = wpt_static_resource_headers(clean);
@@ -1118,6 +1238,10 @@ pub(crate) fn dispatch(
             {
                 headers.push(("Access-Control-Allow-Origin".into(), "*".into()));
             }
+            // 刀fsmall：静态臂 CE 透明解码（sidecar CE gzip/deflate/br——头保持
+            // 原样，仅体膨胀；失败保原体 + 消费拒绝标记头）。头表既定后执行，
+            // CT 覆盖/追加序不受影响。
+            let bytes = wpt_static_ce_decode(&mut headers, bytes);
             let status = wpt_pipe_status(query).unwrap_or(200);
             wpt_add_fetch_metadata(&mut headers, req, status);
             // net-api M5-S1：`.sub.js` 服务端替换（上游 wptserve 对 .sub 文件做
@@ -1229,7 +1353,7 @@ pub(crate) fn dispatch(
             } else {
                 (bytes.clone(), String::from_utf8_lossy(&bytes).into_owned())
             };
-            Ok(zero_engine::fetch_bridge::FetchResponse {
+            wpt_nul_header_gate(zero_engine::fetch_bridge::FetchResponse {
                 status,
                 status_text: wpt_status_text(status).to_string(),
                 headers,
