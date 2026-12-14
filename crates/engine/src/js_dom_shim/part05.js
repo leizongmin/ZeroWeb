@@ -23967,6 +23967,26 @@
         if (_k238Self && typeof _k238Self.appendChild === 'function') {
           try { _k238Self.appendChild(item); } catch (_eK238ap) {}
         }
+      } else if (item && typeof item === 'object' && item.nodeType === 1
+          && !item.__zwHandle && !item.__zwSelector && sel && !handle) {
+        // 刀k386（wptfyi-dom，2026-12-14）：plain 元素参数 + sel 容器——跨文档
+        // 收养面。stream-html-parser-blocking-script「displacing ref_node after
+        // detaching the stream's realm」面的 document.body.append(iframe 工厂
+        // placeholder) 此前掉文本臂被 String() 化成 '[object HTMLDivElement]'
+        // 伪文本子且真身滞留（探针 zz-k386-dis4 G2 定谳：parentNode null、
+        // contains false、.children 计数少一）；同形 appendChild 臂 R368 无父型
+        // 限制全绿（G1/H3：收养落树＋ownerDocument 换戳＋id 表注册＋ref_removed
+        // resolve＋displaced after 压制全对）——spec dom-parentnode-append 逐参
+        // pre-insert 与 appendChild 恒等，变参专路漏此象即分途违约。委派
+        // appendChild trap 全臂（R368 host 身份盖章收养＋wire＋MO/CE conn＋
+        // s118/s95 插入步），不入 added 避免调用方尾 _mo_notify 双发（k238
+        // 委派臂同口径）。 FIXME(45-M3+) 收口（委派替代镜像，C3 块不复制）。
+        // https://dom.spec.whatwg.org/#dom-parentnode-append
+        // https://dom.spec.whatwg.org/#concept-node-adopt
+        var _k386Self = (typeof _makeProxy === 'function') ? _makeProxy(sel, null) : null;
+        if (_k386Self && typeof _k386Self.appendChild === 'function') {
+          try { _k386Self.appendChild(item); } catch (_eK386ap) {}
+        }
       } else if (item && typeof item === 'object' && item.nodeType != null && handle) {
         _r48flushStr();
         // 刀k349（D3）：plain 节点参数 + handle 容器——M-view PI（innerHTML 解析的
