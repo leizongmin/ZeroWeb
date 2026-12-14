@@ -118,7 +118,7 @@ fetch_dir_html() {
   local names
   names=$(curl --fail --location --silent --show-error --retry 3 --connect-timeout 8 --max-time 30 \
     "${GH_API_AUTH[@]}" \
-    "${API_ROOT}/${dir}" | grep -o '"name": "[^"]*"')
+    "${API_ROOT}/${dir}?ref=${WPT_REV}" | grep -o '"name": "[^"]*"')
   while IFS= read -r line; do
     local name="${line#\"name\": \"}"
     name="${name%\"}"
