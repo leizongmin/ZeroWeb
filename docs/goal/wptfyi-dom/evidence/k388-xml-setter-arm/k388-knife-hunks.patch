@@ -1,0 +1,359 @@
+diff --git a/crates/engine/src/js_dom_shim/part02.js b/crates/engine/src/js_dom_shim/part02.js
+index b78f1176b..25b598d42 100644
+--- a/crates/engine/src/js_dom_shim/part02.js
++++ b/crates/engine/src/js_dom_shim/part02.js
+@@ -7199,6 +7199,131 @@
+     this.nodeValue = type === 3 ? '' : null;
+     this._attrs = {};
+   }
++  // 刀k388（M3 XML setter 面收残）：XML 域 createElement 产物 innerHTML/查询面
++  // 共享嫁接（双工厂消费：DOMParser 轻量产物 + k200 XHR `_zwXmlNode` 产物——
++  // 两产物旧形态各自缺面：轻量无 innerHTML 描述符（赋值静默落 own 属性 no-op：
++  // enforced 页不抛、createHTML 不触＝xml-document-sanitizer DOMParser 双脸钉面）
++  // ＋无 querySelector（探针 P2「elem.querySelector is not a function」定谳）；
++  // k200 产物经 E2 k176 登记后赋值落 k123 `_k123Slot` own data 槽同形静默——
++  // 「did not throw」＋createHTMLCalled false 双脸同根因）。本嫁接仅 XML 域可达
++  // （HTML 分流 `__zwDocCreateElementFor` 先行返回），set 臂即 XML 文档 TT 管道：
++  // **字符串入参保留 sinkValue 转换**（缺 createHTML/回调 null → TypeError＝抛出
++  // 脸域；「provides both」脸 createHTML 已调同绿），**TrustedHTML 品牌入参
++  // `__zwTtData` 直落零回调**（判别＝非枚举 own 槽），零审门/CPO（TT spec
++  // compliant input 对 XML 文档落回 compliant string，parser-options 整段不咨询）。
++  // 解析插复用 plain 世界 `_zwFragmentAdded`（part03 函数声明——外层单 IIFE 提升
++  // 跨 part 裸名可达，part05 R181 先例），替换语义同步维护 children/parentNode
++  //（k344 replaceChildren 同形；`children` 缺席时按需建——_zwXmlNode 产物无此槽）。
++  // get 臂序列化（Text/CDATA/Comment + 元素 outerHTML——part05 R181 getter 形；
++  // data 缺席回落 nodeValue——_zwXmlNode 文本节点只置 nodeValue）。
++  // 查询面单选择器 tag/#id 两形（Element 语境 descendants-only 不含自身——spec
++  // #dom-parentnode-queryselector；XML 大小写敏感恒等）。
++  // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-input-algorithm
++  function _zwXmlElemGraftK388(n) {
++    Object.defineProperty(n, 'innerHTML', {
++      configurable: true,
++      get: function () {
++        var _k388s = '';
++        var _k388k = n.childNodes || [];
++        for (var _k388gi = 0; _k388gi < _k388k.length; _k388gi++) {
++          var _k388c = _k388k[_k388gi];
++          if (!_k388c) continue;
++          if (_k388c.nodeType === 3 || _k388c.nodeType === 4) {
++            var _k388d = _k388c.data != null ? _k388c.data : _k388c.nodeValue;
++            _k388s += String(_k388d != null ? _k388d : '');
++          } else if (_k388c.nodeType === 8) {
++            var _k388cd = _k388c.data != null ? _k388c.data : _k388c.nodeValue;
++            _k388s += '<!--' + String(_k388cd != null ? _k388cd : '') + '-->';
++          } else if (_k388c.nodeType === 1 && typeof _k388c.outerHTML === 'string') {
++            _k388s += _k388c.outerHTML;
++          }
++        }
++        return _k388s;
++      },
++      set: function (v) {
++        var _lcBrandK388 = v !== null && v !== undefined
++          && typeof v === 'object' && v.__zwTtData !== undefined;
++        if (!_lcBrandK388
++            && typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
++            && typeof globalThis.__zwTtSinkValue === 'function') {
++          v = String(globalThis.__zwTtSinkValue('TrustedHTML', v == null ? '' : v,
++            'Element innerHTML'));
++        }
++        var _k388kids = [];
++        try { _k388kids = _zwFragmentAdded(String(v == null ? '' : v)); } catch (_e388p) { _k388kids = []; }
++        var _k388old = (n.childNodes || []).slice();
++        n.childNodes.length = 0;
++        if (!n.children) _zwK91Set(n, 'children', []);
++        n.children.length = 0;
++        for (var _k388o = 0; _k388o < _k388old.length; _k388o++) {
++          try { _zwK91Set(_k388old[_k388o], 'parentNode', null); } catch (_e388un) {}
++        }
++        for (var _k388a = 0; _k388a < _k388kids.length; _k388a++) {
++          var _k388c2 = _k388kids[_k388a];
++          if (!_k388c2) continue;
++          n.childNodes.push(_k388c2);
++          if (_k388c2.nodeType === 1) n.children.push(_k388c2);
++          try { _zwK91Set(_k388c2, 'parentNode', n); } catch (_e388pl) {}
++        }
++      },
++    });
++    n.querySelector = function (sel) {
++      var _k388want = String(sel == null ? '' : sel).trim();
++      var _k388out = null;
++      var _k388w = function (nd) {
++        if (_k388out || !nd || nd.nodeType !== 1) return;
++        var _k388hit = false;
++        if (_k388want.charAt(0) === '#') {
++          try {
++            _k388hit = typeof nd.getAttribute === 'function'
++              && nd.getAttribute('id') === _k388want.slice(1);
++          } catch (_e388q) {}
++        } else {
++          var _k388ln = '';
++          try { _k388ln = String(nd.localName != null ? nd.localName : (nd.tagName || '')); } catch (_e388l) {}
++          _k388hit = _k388ln === _k388want; // XML 大小写敏感恒等
++        }
++        if (_k388hit) { _k388out = nd; return; }
++        var _k388kc = nd.childNodes || [];
++        for (var _k388i = 0; _k388i < _k388kc.length; _k388i++) {
++          _k388w(_k388kc[_k388i]);
++          if (_k388out) return;
++        }
++      };
++      var _k388kc0 = n.childNodes || [];
++      for (var _k388si = 0; _k388si < _k388kc0.length; _k388si++) {
++        _k388w(_k388kc0[_k388si]);
++        if (_k388out) break;
++      }
++      return _k388out;
++    };
++    n.querySelectorAll = function (sel) {
++      var _k388want = String(sel == null ? '' : sel).trim();
++      var _k388hits = [];
++      var _k388match = function (nd) {
++        if (!nd || nd.nodeType !== 1) return false;
++        if (_k388want.charAt(0) === '#') {
++          try {
++            return typeof nd.getAttribute === 'function'
++              && nd.getAttribute('id') === _k388want.slice(1);
++          } catch (_e388q) { return false; }
++        }
++        var _k388ln = '';
++        try { _k388ln = String(nd.localName != null ? nd.localName : (nd.tagName || '')); } catch (_e388l) {}
++        return _k388ln === _k388want; // XML 大小写敏感恒等
++      };
++      (function _k388w(nd) {
++        if (!nd) return;
++        var _k388kc = nd.childNodes || [];
++        for (var _k388i = 0; _k388i < _k388kc.length; _k388i++) {
++          var _k388c = _k388kc[_k388i];
++          if (_k388match(_k388c)) _k388hits.push(_k388c);
++          _k388w(_k388c);
++        }
++      })(n);
++      return _k388hits;
++    };
++  }
+   _zwXmlNode.prototype.appendChild = function (c) {
+     // s10k30 刀㉚（wptfyi-dom）：fragment/ShadowRoot 展平臂（spec pre-insert：fragment
+     // 逐子移入原容器——WPT adopted-callback Moving template content / Moving the
+@@ -7574,6 +7699,15 @@
+           Object.setPrototypeOf(el, globalThis.Element.prototype);
+         }
+       } catch (_eK200Ce) {}
++      // 刀k388：k176 身份登记——Element.prototype 链尾接后
++      // Node.prototype.isPrototypeOf(el) 恒真，未登记即 k123 `_k123Accessor` 品牌门
++      // `Illegal invocation`（throw 脸旧形以该 TypeError 假绿）；登记后赋值改落
++      // k123 `_k123Slot` own data 槽——同样静默（「did not throw」＋createHTML
++      // 不触＝provides-both 脸钉面）。真管道＝下方 innerHTML/查询面共享嫁接
++      //（own accessor 遮蔽 k123 原型 stub，XML setter 域见 helper 注记）。
++      try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(el); } catch (_eK388reg) {}
++      // 刀k388：innerHTML/querySelector 面共享嫁接（DOMParser 轻量产物同款）。
++      try { _zwXmlElemGraftK388(el); } catch (_eK388gr2) {}
+       return el;
+     };
+     // k199（s10k199）：adoptNode 面（spec
+@@ -8698,6 +8832,9 @@
+           }
+         },
+       });
++      // 刀k388（M3 XML setter 面收残）：innerHTML/查询面共享嫁接——形与 k200
++      // XHR 产物同款（_zwXmlElemGraftK388，本文件 _zwXmlNode 域共享 helper）。
++      try { _zwXmlElemGraftK388(n); } catch (_eK388gr) {}
+       // 刀176：真平台对象身份登记（k176 注册表——createElementNS 同源复用本对象）。
+       try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(n); } catch (_eK176xn) {}
+       return n;
+diff --git a/crates/engine/src/js_dom_shim/part03.js b/crates/engine/src/js_dom_shim/part03.js
+index 6ccd319da..22122e1a1 100644
+--- a/crates/engine/src/js_dom_shim/part03.js
++++ b/crates/engine/src/js_dom_shim/part03.js
+@@ -35422,6 +35422,36 @@
+   }
+   function _zwOuterHTMLSet(markup) {
+     var node = this;
++    // 刀k388（M3 XML gate plain 臂首装 TT 管道）：XML 文档 outerHTML compliant
++    // string 管道——**仅 XML 文档启用**（非 XML plain 面保持无管道既有行为零
++    // 漂移；trap 世界 outerHTML 走 part04 代理臂不经此处）。字符串入参 sinkValue
++    // 转换（缺 createHTML/回调 null → TypeError＝xml-document-sanitizer outerHTML
++    // 抛出脸域；「provides both」脸 createHTML 已调同绿）；TrustedHTML 品牌直落
++    // 零回调（下方 `_zwFragmentAdded` 既有 String 化收品牌 toString——data）；
++    // 零审门/CPO/净化（TT spec compliant input 对 XML 文档落回 compliant string，
++    // parser-options 整段不咨询——「without calling createParserOptions」脸钉死）。
++    // 判据＝文档 contentType 含 'xml'：createDocument/new Document 印
++    // `__zwContentType` 槽（part06/part03），DOMParser/responseXML 产物 plain own
++    // `contentType`（part02）——slot 缺席回落 plain（XMLSerializer xmlMime 探测
++    // 同形）；text/html 不含 'xml' 零涉。
++    // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-input-algorithm
++    var _pohXmlK388 = false;
++    var _pohBrandK388 = false;
++    try {
++      var _pohOdK388 = node && node.ownerDocument;
++      var _pohCtK388 = _pohOdK388 ? String(
++        (_pohOdK388.__zwContentType !== undefined ? _pohOdK388.__zwContentType
++          : _pohOdK388.contentType) || '') : '';
++      _pohXmlK388 = _pohCtK388.indexOf('xml') !== -1;
++      _pohBrandK388 = _pohXmlK388 && markup !== null && markup !== undefined
++        && typeof markup === 'object' && markup.__zwTtData !== undefined;
++    } catch (_ePohXml388) {}
++    if (_pohXmlK388 && !_pohBrandK388
++        && typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
++        && typeof globalThis.__zwTtSinkValue === 'function') {
++      markup = String(globalThis.__zwTtSinkValue('TrustedHTML', markup == null ? '' : markup,
++        'Element outerHTML'));
++    }
+     var parent = null;
+     try { parent = node.parentNode; } catch (_eOhP) { parent = null; }
+     if (!parent || typeof parent !== 'object') return;
+@@ -40902,6 +40932,48 @@ return e;
+           })(headEl);
+           if (_k212found) return _k212found;
+         }
++        // 刀k388（M3 XML 下钻）：XML 型 detached 文档 queryOne 根子树扫——
++        // createDocument 印 `__zwContentType` 含 'xml'（createHTMLDocument
++        // 'text/html' 零涉），其 documentElement 由 createElement(NS)+appendChild
++        // 建、不入 R159 detHtml 结构树（body/head/html + body 内容树），queryBody
++        // 恒 miss；queryAll 既有全 doc 树走查零变化（探针 DIAG3 docQSA=4 实证），
++        // 仅补 queryOne miss 后的 documentElement 子树扫。tag/#id 两形（#id 走
++        // getAttribute；tag XML 大小写敏感恒等），复杂选择器集成挂账 FIXME 同
++        // k212 headEl 形。xml-document-sanitizer outerHTML 脸
++        // `doc.querySelector('#xml-span')` 钉面。
++        // https://dom.spec.whatwg.org/#dom-parentnode-queryselector
++        var _k388ct = '';
++        try {
++          _k388ct = String((doc && doc.__zwContentType !== undefined
++            ? doc.__zwContentType : (doc && doc.contentType)) || '');
++        } catch (_eK388ct) {}
++        if (_k388ct.indexOf('xml') !== -1) {
++          var _k388sel = String(sel == null ? '' : sel).trim();
++          var _k388root = null;
++          try { _k388root = doc.documentElement; } catch (_eK388re) { _k388root = null; }
++          var _k388found = null;
++          (function _k388w(nd) {
++            if (_k388found || !nd || nd.nodeType !== 1) return;
++            var _k388hit = false;
++            if (_k388sel.charAt(0) === '#') {
++              try {
++                _k388hit = typeof nd.getAttribute === 'function'
++                  && nd.getAttribute('id') === _k388sel.slice(1);
++              } catch (_eK388id) {}
++            } else if (/^[a-zA-Z][\w-]*$/.test(_k388sel)) {
++              var _k388ln = '';
++              try { _k388ln = String(nd.localName != null ? nd.localName : (nd.tagName || '')); } catch (_eK388ln) {}
++              _k388hit = _k388ln === _k388sel; // XML 大小写敏感恒等
++            }
++            if (_k388hit) { _k388found = nd; return; }
++            var _k388kc = nd.childNodes || [];
++            for (var _k388i = 0; _k388i < _k388kc.length; _k388i++) {
++              _k388w(_k388kc[_k388i]);
++              if (_k388found) return;
++            }
++          })(_k388root);
++          if (_k388found) return _k388found;
++        }
+         return null;
+       }
+       return _zwWrapCached(a[0]);
+diff --git a/crates/engine/src/js_dom_shim/part04.js b/crates/engine/src/js_dom_shim/part04.js
+index 69fa9b434..f6e9c39fa 100644
+--- a/crates/engine/src/js_dom_shim/part04.js
++++ b/crates/engine/src/js_dom_shim/part04.js
+@@ -20669,16 +20669,48 @@
+               //（既有观察序零漂移——先审记回调、后转换串、末净化）。
+               // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
+               var _ihSinkK385b = _ihShadowRoot ? 'ShadowRoot innerHTML' : 'Element innerHTML';
++              // 刀k388（M3 XML gate 外推 setter 臂，part03 iAH plain 臂同形）：XML 文档
++              // innerHTML 零审门/CPO 咨询——TT spec compliant input 对 XML 文档落回
++              // compliant string（parser-options 审门整段不咨询）。判据＝文档
++              // contentType 含 'xml'：createDocument/new Document 印 `__zwContentType`
++              // 槽（part06/part03），DOMParser.parseFromString/responseXML 产物为
++              // plain own `contentType`（part02）——slot 缺席回落 plain
++              //（XMLSerializer xmlMime 探测同形）；text/html 不含 'xml' 零涉。
++              // 文档型门只豁免审门/刀⑩ CPO 链——**字符串入参保留 sinkValue 转换**
++              //（缺 createHTML/回调 null → TypeError＝xml-document-sanitizer
++              // DOMParser/XHR 抛出脸域；「provides both」脸 createHTML 已调＋CPO
++              // 未调＋sanitizer 不串级同绿）；**TrustedHTML 品牌入参直落零回调**
++              //（_ihVal 已是本臂首行 String(value)——TrustedHTML toString 即 data）。
++              // 品牌判别＝`__zwTtData` 非枚举 own 槽（part12 工厂挂，forge 不可及）。
++              // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-input-algorithm
++              var _ihXmlK388 = false;
++              var _ihBrandK388 = false;
++              try {
++                var _ihOdK388 = _ihShadowRoot ? null : _makeProxy(sel, handle).ownerDocument;
++                var _ihCtK388 = _ihOdK388 ? String(
++                  (_ihOdK388.__zwContentType !== undefined ? _ihOdK388.__zwContentType
++                    : _ihOdK388.contentType) || '') : '';
++                _ihXmlK388 = _ihCtK388.indexOf('xml') !== -1;
++                _ihBrandK388 = _ihXmlK388 && value !== null && value !== undefined
++                  && typeof value === 'object' && value.__zwTtData !== undefined;
++              } catch (_eIhXml388) {}
+               var _ihViaK385b = false;
+               var _ihRsk385b = false;
+               var _ihPoOptK385b = null;
+-              if (typeof globalThis.__zwPosVetParserOptions === 'function') {
++              if (!_ihXmlK388 && typeof globalThis.__zwPosVetParserOptions === 'function') {
+                 var _ihPrK385b = globalThis.__zwPosVetParserOptions({ runScripts: false }, _ihSinkK385b, false);
+                 _ihPoOptK385b = _ihPrK385b.options;
+                 _ihViaK385b = _ihPrK385b.viaPolicy === true;
+                 _ihRsk385b = !!(_ihPoOptK385b && _ihPoOptK385b.runScripts === true);
+               }
+-              if (!_ihViaK385b) {
++              if (_ihXmlK388) {
++                // XML 字符串路径：sinkValue only（零审门/零净化——_ihPoOptK385b 恒
++                // null 串级臂自然跳过）；品牌直落＝_ihVal 保持首行 String(value)。
++                if (!_ihBrandK388) {
++                  _ihVal = String(globalThis.__zwTtSinkValue('TrustedHTML', value === null ? '' : value,
++                    _ihSinkK385b));
++                }
++              } else if (!_ihViaK385b) {
+                 // 管道收 **raw** 值（null 已归一 ''；TT 实例保品牌——先 String 化会毁
+                 // isHTML 判定，探针 zz-knife3b2-probe p03 实证），管道内做 String 化。
+                 _ihVal = String(globalThis.__zwTtSinkValue('TrustedHTML', value === null ? '' : value,
+@@ -21549,6 +21581,25 @@
+           // 管道（default-policy null 臂读回 ""）。非 enforcement 页零变化。
+           // https://w3c.github.io/webappsec-trusted-types/dist/spec/#the-outerhtml-property
+           var _ohM2Roots = null; // 刀k385b：政策通道 runScripts roots（三写路径各自落值）
++          // 刀k388（M3 XML gate 外推 setter 臂，innerHTML 臂同形）：XML 文档 outerHTML
++          // 零审门/CPO 咨询——TT spec compliant input 对 XML 文档落回 compliant
++          // string（parser-options 审门整段不咨询）。判据＝文档 contentType 含 'xml'
++          //（`__zwContentType` 槽缺席回落 plain own `contentType`——DOMParser/XHR
++          // 产物形；text/html 不含 'xml' 零涉）。字符串入参保留 sinkValue 转换
++          //（缺 createHTML → TypeError）；TrustedHTML 品牌入参直落零回调（品牌判别
++          // ＝`__zwTtData` 非枚举 own 槽）。
++          // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-input-algorithm
++          var _ohXmlK388 = false;
++          var _ohBrandK388 = false;
++          try {
++            var _ohOdK388 = _makeProxy(sel, handle).ownerDocument;
++            var _ohCtK388 = _ohOdK388 ? String(
++              (_ohOdK388.__zwContentType !== undefined ? _ohOdK388.__zwContentType
++                : _ohOdK388.contentType) || '') : '';
++            _ohXmlK388 = _ohCtK388.indexOf('xml') !== -1;
++            _ohBrandK388 = _ohXmlK388 && value !== null && value !== undefined
++              && typeof value === 'object' && value.__zwTtData !== undefined;
++          } catch (_eOhXml388) {}
+           if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
+               && typeof globalThis.__zwTtSinkValue === 'function') {
+             // 刀k385b：审门前置＋ initial `{runScripts: false}`＋ viaPolicy 跳过
+@@ -21558,13 +21609,23 @@
+             var _ohViaK385b = false;
+             var _ohRsk385b = false;
+             var _ohPoOptK385b = null;
+-            if (typeof globalThis.__zwPosVetParserOptions === 'function') {
++            if (!_ohXmlK388 && typeof globalThis.__zwPosVetParserOptions === 'function') {
+               var _ohPrK385b = globalThis.__zwPosVetParserOptions({ runScripts: false }, 'Element outerHTML', false);
+               _ohPoOptK385b = _ohPrK385b.options;
+               _ohViaK385b = _ohPrK385b.viaPolicy === true;
+               _ohRsk385b = !!(_ohPoOptK385b && _ohPoOptK385b.runScripts === true);
+             }
+-            if (!_ohViaK385b) {
++            if (_ohXmlK388) {
++              // XML 字符串路径：sinkValue only（零审门/零净化——_ohPoOptK385b 恒
++              // null 串级臂自然跳过）；品牌直落＝管道整体跳过，_ohVal 落入下方
++              // XML 直落串化臂（21544 预 String 化毁品牌判定，此处以 raw 重算）。
++              if (!_ohBrandK388) {
++                _ohVal = String(globalThis.__zwTtSinkValue('TrustedHTML', value === null ? '' : value,
++                  'Element outerHTML'));
++              } else {
++                _ohVal = String(value == null ? '' : value);
++              }
++            } else if (!_ohViaK385b) {
+               // 管道收 **raw** 值（null 已归一 ''；TT 实例保品牌——探针 p09 实证先
+               // String 化毁 isHTML 判定），管道内做 String 化。
+               _ohVal = String(globalThis.__zwTtSinkValue('TrustedHTML', value === null ? '' : value,

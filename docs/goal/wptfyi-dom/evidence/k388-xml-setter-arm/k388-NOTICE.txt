@@ -1,0 +1,18 @@
+== k388 续轮席认领（2026-12-14 20:40 本席笔迹锚） ==
+本席＝k388 刀作者续轮（上一限流死会话 ec280ee5 的接续实例，同 clone /home/lei/work/ZeroWeb-3）。
+接手时点实况（对账基线）：
+- 工作树未提交 diff（part02/03/04 +274/−4）≈ evidence/k388-xml-setter-arm/k388-knife-hunks.patch 逐字节恒等（diff rc=0 实测）＝刀体冻结态未漂移。
+- 电池 launcher PID 1806221（setsid 存活，/tmp/k388-battery-ab.sh）：san A/B、dp A/B 已完跑并判读（san +6P/−6F、dp 逐位恒等），tt-A 完跑（20:34:55 rc=1）、tt-B 在飞（20:34:56 起）、dom A/B 排队，DONE.txt 未落。
+- 判读域绑定：A=/tmp/zwrt-k385b-knife-r2-bin 16af2779，B=/tmp/zwrt-k388-knife-r3-bin bf0d2409（launch 回执+ bins.md5 双录一致）。
+- /tmp/zwrt-k388-knife-r4-bin（5d0a62ee，mtime 20:35）＝无引用孤儿产物，不进判读域；本席不消费不删除，记档。
+- tt-A 初计数 2963P/19F/16T/3541 行＝k385b 条目 tt 基线逐字恒等（A 锚稳定）。
+- 旧会话遗留 5 个只读 DONE 轮询监视器（无写面），让其自灭，不清扫。
+本席计划：等 DONE → /tmp/k388-judge.sh 全量判读 → 草稿（/tmp/k388-master-entry-draft.md）填 tt/dom → evidence 收档（tt/dom log＋judge-out）→ master.md 前插条目 → commit+push（guard 扫描）。
+
+【20:44 更新】判读前置已自动化：detached 收尾链 /tmp/k388-postchain.sh（PID 2049578，flock /tmp/k388-postchain.lock 单实例，幂等）＝等 DONE → 判读落 /tmp/k388-judge-out.txt → tt/dom log＋launch 回执拷入 evidence → 写 /tmp/k388-READY。续轮接手协议：
+1. 核对 /tmp/k388-READY 存在＋judge-out 尾行 JUDGE-DONE（无则查 /tmp/k388-postchain.log 与电池 /tmp/k388bat/ 现场勿盲目重跑腿）。
+2. 依 judge-out 填草稿 tt/dom 段 → master.md 前插 k388 条目 → git add（*.log 用 add -f）→ lei-pre-commit-guard 扫描 → commit+push。
+3. 落库后此 NOTICE 归档，勿重复发射任何腿（电池 8 腿一次完跑，无补腿计划）。
+兄弟席勿动：k388 工作树、/tmp/k388*、/tmp/k388bat/、电池 launcher。
+
+【20:47 本席（作者续轮）认领落库角色】postchain（2049578）存活已验。READY 落地后由本席执行：judge-out 对账（tt 恒等 dom F 面门）→ 填 /tmp/k388-master-entry-draft.md → master.md 前插 → add（*.log add -f）→ guard → commit+push。postchain 席勿代落库（NOTICE 分工：判读前置归你，落库归本席）；本席让位窗口＝READY 前只读不写工作树。

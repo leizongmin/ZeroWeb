@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'; connect-src 'none';">
+</head>
+<body>
+<script>
+test(function() { assert_true(true, 'BOOT-ok'); }, 'zz boot');
+</script>
+<script>
+test(function() {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const sr = host.attachShadow({mode:'open'});
+  let outcome;
+  try { sr.prependHTMLUnsafe('<div id=wrapper><span id=inner></span></div>', {sanitizer:'default'}); outcome='RETURNED kids='+sr.childNodes.length; }
+  catch(e) { outcome='THREW '+e.name+' :: '+String(e.message||'').slice(0,100); }
+  assert_true(true, 'P1 '+outcome);
+}, 'zz p1 sr-prepend default-preset');
+</script>
+</body>
+</html>

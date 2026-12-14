@@ -1,0 +1,212 @@
+================ corpus=sanitizer-api
+arm=A  Pass=1947 Fail=111 Timeout=6  lines=2253
+arm=B  Pass=1837 Fail=105 Timeout=7  lines=2129
+-- page-set: A=49 B=49  A-only=[] B-only=[]
+-- zz-pages: A=[] B=[]
+-- GONE-F (count=6):
+   GONE sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: :: outerHTML on XML document does not call createParserOptions or throw TypeError whe
+   GONE sanitizer-api/sethtml-xml-document-sanitizer.html :: :: innerHTML on XML document created by DOMParser executes createHTML and does not call createParse
+   GONE sanitizer-api/sethtml-xml-document-sanitizer.html :: :: innerHTML on XML document created by DOMParser throws TypeError without calling createParserOpti
+   GONE sanitizer-api/sethtml-xml-document-sanitizer.html :: :: innerHTML on XML document from XHR response executes createHTML and does not call createParserOp
+   GONE sanitizer-api/sethtml-xml-document-sanitizer.html :: :: outerHTML on XML document executes createHTML and does not call createParserOptions when default
+   GONE sanitizer-api/sethtml-xml-document-sanitizer.html :: :: outerHTML on XML document throws TypeError without calling createParserOptions if default policy
+-- NEW-F (count=0):
+-- P2F (count=0):
+-- F2P (count=6)
+   F2P  sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: outerHTML on XML document does not call createParserOptions or throw TypeError when Trus
+   F2P  sanitizer-api/sethtml-xml-document-sanitizer.html :: innerHTML on XML document created by DOMParser executes createHTML and does not call createParserOptio
+   F2P  sanitizer-api/sethtml-xml-document-sanitizer.html :: innerHTML on XML document created by DOMParser throws TypeError without calling createParserOptions if
+   F2P  sanitizer-api/sethtml-xml-document-sanitizer.html :: innerHTML on XML document from XHR response executes createHTML and does not call createParserOptions 
+   F2P  sanitizer-api/sethtml-xml-document-sanitizer.html :: outerHTML on XML document executes createHTML and does not call createParserOptions when default polic
+   F2P  sanitizer-api/sethtml-xml-document-sanitizer.html :: outerHTML on XML document throws TypeError without calling createParserOptions if default policy provi
+-- Timeout: A=6 B=7 new=[sanitizer-api/trustedhtml-unvetted-parser-options-default-createHTML.html :: sanitizer-api/trustedhtml-unvetted-parser-options-default-createHTML.html ] gone=[]
+================ corpus=domparsing
+arm=A  Pass=3296 Fail=171 Timeout=2  lines=3746
+arm=B  Pass=0 Fail=0 Timeout=0  lines=15
+-- page-set: A=88 B=0  A-only=[domparsing/Comment-serialization-double-hyphen.html domparsing/DOMParser-parseFromString-encoding.html domparsing/DOMParser-parseFromString-html.html domparsing/DOMParser-parseFromString-stylesheets.html domparsing/DOMParser-parseFromString-url-moretests.html domparsing/DOMParser-parseFromString-xml-CDATA.html domparsing/DOMParser-parseFromString-xml-doctype.html domparsing/DOMParser-parseFromString-xml-empty-nodes.html domparsing/DOMParser-parseFromString-xml-internal-subset.html domparsing/DOMParser-parseFromString-xml-parsererror.html domparsing/DOMParser-parseFromString-xml-scripting-support-disabled.html domparsing/DOMParser-parseFromString-xml.html domparsing/DOMParser-xml-character-entities.html domparsing/XMLSerializer-serializeToString.html domparsing/all-stream-methods-with-trusted-types-no-policy.html domparsing/createContextualFragment-external-scripts-async.html domparsing/createContextualFragment-xhtml.xhtml domparsing/createContextualFragment.html domparsing/domparser-spurious-attributes.html domparsing/html-insertion-methods-html-element.html domparsing/html-unsafe-external-scripts-async.html domparsing/innerhtml-01.xhtml domparsing/innerhtml-03.xhtml domparsing/innerhtml-04.html domparsing/innerhtml-06.html domparsing/innerhtml-07.html domparsing/innerhtml-08.html domparsing/innerhtml-empty-document-element.html domparsing/innerhtml-li-autoclosing.html domparsing/innerhtml-mxss.sub.html domparsing/insert-adjacent-parent-errors.html domparsing/insert-adjacent.html domparsing/insert_adjacent_html-xhtml.xhtml domparsing/insert_adjacent_html.html domparsing/outerhtml-01.html domparsing/outerhtml-02.html domparsing/positional-html-into-script-safe.html domparsing/positional-methods-with-parser-options.html domparsing/positional-methods-with-trusted-types-no-createParserOptions.html domparsing/positional-methods-with-trusted-types.html domparsing/positional-methods.html domparsing/positional-template-child.html domparsing/stream-append-html-unsafe.html domparsing/stream-append-html.html domparsing/stream-fragment-context.html domparsing/stream-html-abort-unblocks-rendering-defer.html domparsing/stream-html-abort-unblocks-rendering.html domparsing/stream-html-custom-element-sanitizer.html domparsing/stream-html-custom-element.html domparsing/stream-html-defer-async-script.html domparsing/stream-html-disconnected-target-scripts.html domparsing/stream-html-element.html domparsing/stream-html-live-document.html domparsing/stream-html-parser-blocking-script.html domparsing/stream-html-pending-text.html domparsing/stream-html-reentrancy.html domparsing/stream-html-run-scripts-option.html domparsing/stream-html-sanitizer-safe.html domparsing/stream-html-sanitizer.html domparsing/stream-html-script-safe.html domparsing/stream-html-stylesheet-does-not-block-scripts.html domparsing/stream-html-unsafe.html domparsing/stream-html-with-declarative-shadow-root.html domparsing/stream-html-with-trusted-types-adopt.tentative.html domparsing/stream-html-with-trusted-types-createParserOptions-order.html domparsing/stream-html-with-trusted-types-error-in-policy.html domparsing/stream-html-with-trusted-types-from-non-tt.tentative.html domparsing/stream-html-with-trusted-types-no-createParserOptions.html domparsing/stream-html-with-trusted-types-pass-trusted.html domparsing/stream-html-with-trusted-types-report-only.html domparsing/stream-html-with-trusted-types-reporting.html domparsing/stream-html-with-trusted-types-runScripts-can-be-turned-on.html domparsing/stream-html-with-trusted-types-runScripts-off.html domparsing/stream-html-with-trusted-types-sanitizer.html domparsing/stream-html.html domparsing/stream-insertion-logic.html domparsing/stream-positional-template-child.html domparsing/stream-positional.html domparsing/stream-sanitizer-customized-builtins.html domparsing/stream-sanitizer-img-ctor.html domparsing/stream-sanitizer-resource-fetch.html domparsing/style_attribute_html.html domparsing/svg-template.html domparsing/unclosed-script-already-started.html domparsing/unsafe-and-trusted-types-external-scripts-async.html domparsing/xml-parse-serialize-roundtrip.html domparsing/xml-serialization.xhtml domparsing/xmldomparser.html ] B-only=[]
+-- zz-pages: A=[] B=[]
+-- GONE-F (count=171):
+   GONE domparsing/DOMParser-xml-character-entities.html :: :: Should return an error document for undefined (HTML) character entities in type application/xhtml
+   GONE domparsing/DOMParser-xml-character-entities.html :: :: Should return an error document for undefined (HTML) character entities in type application/xml
+   GONE domparsing/DOMParser-xml-character-entities.html :: :: Should return an error document for undefined (HTML) character entities in type image/svg+xml
+   GONE domparsing/DOMParser-xml-character-entities.html :: :: Should return an error document for undefined (HTML) character entities in type text/xml
+   GONE domparsing/XMLSerializer-serializeToString.html :: :: Check if attribute serialization takes into account of following xmlns:* attributes
+   GONE domparsing/XMLSerializer-serializeToString.html :: :: Check if no special handling for XLink namespace unlike HTML serializer.
+   GONE domparsing/XMLSerializer-serializeToString.html :: :: Check if start tag serialization applied the original prefix even if it is declared in an ancestor
+   GONE domparsing/XMLSerializer-serializeToString.html :: :: Check if start tag serialization takes into account of its xmlns:* attributes
+   GONE domparsing/createContextualFragment-external-scripts-async.html :: :: External scripts from createContextualFragment() have async=true and execute as as
+   GONE domparsing/createContextualFragment-xhtml.xhtml :: :: <html>, <head> and <body> in a different namespace must not be special
+   GONE domparsing/html-insertion-methods-html-element.html :: :: afterHTML on head/body (parent is the html element) throws HierarchyRequestError
+   GONE domparsing/html-insertion-methods-html-element.html :: :: afterHTMLUnsafe on head/body (parent is the html element) throws HierarchyRequestError
+   GONE domparsing/html-insertion-methods-html-element.html :: :: appendHTML on the html element throws HierarchyRequestError
+   GONE domparsing/html-insertion-methods-html-element.html :: :: appendHTMLUnsafe on the html element throws HierarchyRequestError
+   GONE domparsing/html-insertion-methods-html-element.html :: :: beforeHTML on head/body (parent is the html element) throws HierarchyRequestError
+   GONE domparsing/html-insertion-methods-html-element.html :: :: beforeHTMLUnsafe on head/body (parent is the html element) throws HierarchyRequestError
+   GONE domparsing/html-insertion-methods-html-element.html :: :: prependHTML on the html element throws HierarchyRequestError
+   GONE domparsing/html-insertion-methods-html-element.html :: :: prependHTMLUnsafe on the html element throws HierarchyRequestError
+   GONE domparsing/html-insertion-methods-html-element.html :: :: replaceWithHTML on head/body (parent is the html element) throws HierarchyRequestError
+   GONE domparsing/html-insertion-methods-html-element.html :: :: replaceWithHTMLUnsafe on head/body (parent is the html element) throws HierarchyRequestError
+   GONE domparsing/html-insertion-methods-html-element.html :: :: setHTML on the html element replaces head and body
+   GONE domparsing/html-insertion-methods-html-element.html :: :: setHTMLUnsafe on the html element replaces head and body
+   GONE domparsing/html-unsafe-external-scripts-async.html :: :: ShadowRoot.appendHTMLUnsafe with { runScripts: true }: external scripts execute as async
+   GONE domparsing/html-unsafe-external-scripts-async.html :: :: ShadowRoot.prependHTMLUnsafe with { runScripts: true }: external scripts execute as async
+   GONE domparsing/html-unsafe-external-scripts-async.html :: :: afterHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as asy
+   GONE domparsing/html-unsafe-external-scripts-async.html :: :: afterHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async=
+   GONE domparsing/html-unsafe-external-scripts-async.html :: :: appendHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as as
+   GONE domparsing/html-unsafe-external-scripts-async.html :: :: appendHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async
+   GONE domparsing/html-unsafe-external-scripts-async.html :: :: beforeHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as as
+   GONE domparsing/html-unsafe-external-scripts-async.html :: :: beforeHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async
+   GONE domparsing/html-unsafe-external-scripts-async.html :: :: prependHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as a
+   GONE domparsing/html-unsafe-external-scripts-async.html :: :: prependHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have asyn
+   GONE domparsing/html-unsafe-external-scripts-async.html :: :: replaceWithHTMLUnsafe with { runScripts: true } on connected element: external scripts execute 
+   GONE domparsing/html-unsafe-external-scripts-async.html :: :: replaceWithHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have 
+   GONE domparsing/innerhtml-01.xhtml :: :: innerHTML in XHTML: getting while the document is in an invalid state
+   GONE domparsing/innerhtml-01.xhtml :: :: innerHTML in XHTML: getting while the document is in an invalid state 1
+   GONE domparsing/innerhtml-03.xhtml :: :: innerHTML in XHTML
+   GONE domparsing/innerhtml-03.xhtml :: :: innerHTML in XHTML 1
+   GONE domparsing/innerhtml-03.xhtml :: :: innerHTML in XHTML 3
+   GONE domparsing/innerhtml-03.xhtml :: :: innerHTML in XHTML 4
+   GONE domparsing/innerhtml-03.xhtml :: :: innerHTML in XHTML 7
+   GONE domparsing/insert_adjacent_html-xhtml.xhtml :: :: insertAdjacentHTML in HTML
+   GONE domparsing/positional-methods.html :: :: setHTML on an html element succeeds
+   GONE domparsing/stream-fragment-context.html :: :: streamAfterHTML: streamed text merges into preceding Text node
+   GONE domparsing/stream-fragment-context.html :: :: streamAfterHTMLUnsafe: streamed text merges into preceding Text node
+   GONE domparsing/stream-fragment-context.html :: :: streamAppendHTML into an element in an XML document uses the HTML parser
+   GONE domparsing/stream-fragment-context.html :: :: streamAppendHTMLUnsafe into an element in an XML document uses the HTML parser
+   GONE domparsing/stream-fragment-context.html :: :: streamHTML into an element in an XML document uses the HTML parser
+   GONE domparsing/stream-fragment-context.html :: :: streamHTMLUnsafe into an element in an XML document uses the HTML parser
+   GONE domparsing/stream-fragment-context.html :: :: streamHTMLUnsafe respects quirks mode vs no-quirks mode of context document
+   GONE domparsing/stream-fragment-context.html :: :: streamPrependHTML into an element in an XML document uses the HTML parser
+   GONE domparsing/stream-fragment-context.html :: :: streamPrependHTMLUnsafe into an element in an XML document uses the HTML parser
+   GONE domparsing/stream-html-abort-unblocks-rendering-defer.html :: :: domparsing/stream-html-abort-unblocks-rendering-defer.html
+   GONE domparsing/stream-html-abort-unblocks-rendering.html :: :: domparsing/stream-html-abort-unblocks-rendering.html
+   GONE domparsing/stream-html-defer-async-script.html :: :: element.streamAppendHTMLUnsafe with defer/async scripts
+   GONE domparsing/stream-html-defer-async-script.html :: :: element.streamAppendHTMLUnsafe with defer/module scripts should not execute on abort
+   GONE domparsing/stream-html-defer-async-script.html :: :: element.streamAppendHTMLUnsafe: async scripts do not block parsing and run in load order
+   GONE domparsing/stream-html-defer-async-script.html :: :: element.streamAppendHTMLUnsafe: defer and module scripts run after close() resolves, one per task
+   GONE domparsing/stream-html-defer-async-script.html :: :: element.streamAppendHTMLUnsafe: streamed importmap registers and resolves specifiers for streamed m
+   GONE domparsing/stream-html-defer-async-script.html :: :: element.streamHTMLUnsafe with defer/async scripts
+   GONE domparsing/stream-html-defer-async-script.html :: :: element.streamHTMLUnsafe with defer/module scripts should not execute on abort
+   GONE domparsing/stream-html-defer-async-script.html :: :: element.streamHTMLUnsafe: async scripts do not block parsing and run in load order
+   GONE domparsing/stream-html-defer-async-script.html :: :: element.streamHTMLUnsafe: defer and module scripts run after close() resolves, one per task
+   GONE domparsing/stream-html-defer-async-script.html :: :: element.streamHTMLUnsafe: streamed importmap registers and resolves specifiers for streamed module 
+   GONE domparsing/stream-html-defer-async-script.html :: :: element.streamPrependHTMLUnsafe: defer scripts do not run if the reference child is removed before 
+   GONE domparsing/stream-html-disconnected-target-scripts.html :: :: streamAppendHTMLUnsafe with runScripts: true into a disconnected element: external scripts
+   GONE domparsing/stream-html-disconnected-target-scripts.html :: :: streamHTMLUnsafe with runScripts: true into a disconnected element: external scripts run a
+   GONE domparsing/stream-html-element.html :: :: streamAfterHTML on head/body (parent is the html element) throws HierarchyRequestError
+   GONE domparsing/stream-html-element.html :: :: streamAfterHTMLUnsafe on head/body (parent is the html element) throws HierarchyRequestError
+   GONE domparsing/stream-html-element.html :: :: streamAppendHTML on the html element throws HierarchyRequestError
+   GONE domparsing/stream-html-element.html :: :: streamAppendHTMLUnsafe on the html element throws HierarchyRequestError
+   GONE domparsing/stream-html-element.html :: :: streamBeforeHTML on head/body (parent is the html element) throws HierarchyRequestError
+   GONE domparsing/stream-html-element.html :: :: streamBeforeHTMLUnsafe on head/body (parent is the html element) throws HierarchyRequestError
+   GONE domparsing/stream-html-element.html :: :: streamHTML on the html element implies head and body
+   GONE domparsing/stream-html-element.html :: :: streamHTML on the html element replaces head and body
+   GONE domparsing/stream-html-element.html :: :: streamHTMLUnsafe on the html element implies head and body
+   GONE domparsing/stream-html-element.html :: :: streamHTMLUnsafe on the html element replaces head and body
+   GONE domparsing/stream-html-element.html :: :: streamPrependHTML on the html element throws HierarchyRequestError
+   GONE domparsing/stream-html-element.html :: :: streamPrependHTMLUnsafe on the html element throws HierarchyRequestError
+   GONE domparsing/stream-html-element.html :: :: streamReplaceWithHTML on head/body (parent is the html element) throws HierarchyRequestError
+   GONE domparsing/stream-html-element.html :: :: streamReplaceWithHTMLUnsafe on head/body (parent is the html element) throws HierarchyRequestError
+   GONE domparsing/stream-html-live-document.html :: :: document.close() on the live document does not close the parser of streamAppendHTMLUnsafe
+   GONE domparsing/stream-html-live-document.html :: :: document.close() on the live document does not close the parser of streamHTMLUnsafe
+   GONE domparsing/stream-html-live-document.html :: :: document.close() on the live document does not close the parser of streamPrependHTMLUnsafe
+   GONE domparsing/stream-html-live-document.html :: :: document.write() from a script streamed by streamAppendHTMLUnsafe writes to the live document
+   GONE domparsing/stream-html-live-document.html :: :: document.write() from a script streamed by streamHTMLUnsafe writes to the live document
+   GONE domparsing/stream-html-live-document.html :: :: document.write() from a script streamed by streamPrependHTMLUnsafe writes to the live document
+   GONE domparsing/stream-html-reentrancy.html :: :: documentElement.streamHTMLUnsafe: abort() from a foster-parented custom element reaction in table text does
+   GONE domparsing/stream-html-reentrancy.html :: :: streamAppendHTMLUnsafe: abort() from a foster-parented custom element reaction in table text keeps patch ma
+   GONE domparsing/stream-html-reentrancy.html :: :: streamAppendHTMLUnsafe: abort() from a microtask before a streamed script is prepared prevents that script 
+   GONE domparsing/stream-html-reentrancy.html :: :: streamAppendHTMLUnsafe: customized built-in <template for> upgrades at microtask checkpoint after patching
+   GONE domparsing/stream-html-reentrancy.html :: :: streamAppendHTMLUnsafe: customized built-in <template shadowrootmode> upgrades at microtask checkpoint afte
+   GONE domparsing/stream-html-reentrancy.html :: :: streamHTMLUnsafe: abort() from a foster-parented custom element reaction in table text keeps patch markers 
+   GONE domparsing/stream-html-reentrancy.html :: :: streamHTMLUnsafe: abort() from a microtask before a streamed script is prepared prevents that script from r
+   GONE domparsing/stream-html-reentrancy.html :: :: streamHTMLUnsafe: customized built-in <template for> upgrades at microtask checkpoint after patching
+   GONE domparsing/stream-html-reentrancy.html :: :: streamHTMLUnsafe: customized built-in <template shadowrootmode> upgrades at microtask checkpoint after atta
+   GONE domparsing/stream-html-reentrancy.html :: :: streamPrependHTMLUnsafe: abort() from a foster-parented custom element reaction in table text keeps patch m
+   GONE domparsing/stream-html-reentrancy.html :: :: streamPrependHTMLUnsafe: abort() from a microtask before a streamed script is prepared prevents that script
+   GONE domparsing/stream-html-reentrancy.html :: :: streamPrependHTMLUnsafe: customized built-in <template for> upgrades at microtask checkpoint after patching
+   GONE domparsing/stream-html-reentrancy.html :: :: streamPrependHTMLUnsafe: customized built-in <template shadowrootmode> upgrades at microtask checkpoint aft
+   GONE domparsing/stream-html-run-scripts-option.html :: :: element.streamAppendHTMLUnsafe does not run SVG scripts with runScripts: false
+   GONE domparsing/stream-html-run-scripts-option.html :: :: element.streamAppendHTMLUnsafe: a streamed <script> moved to another document before its end tag do
+   GONE domparsing/stream-html-run-scripts-option.html :: :: element.streamAppendHTMLUnsafe: a streamed <script> moved within the same document before its end t
+   GONE domparsing/stream-html-run-scripts-option.html :: :: element.streamAppendHTMLUnsafe: a streamed SVG <script> does not execute after the target moves to 
+   GONE domparsing/stream-html-run-scripts-option.html :: :: element.streamHTMLUnsafe does not run SVG scripts with runScripts: false
+   GONE domparsing/stream-html-run-scripts-option.html :: :: element.streamHTMLUnsafe: a streamed <script> moved to another document before its end tag does not
+   GONE domparsing/stream-html-run-scripts-option.html :: :: element.streamHTMLUnsafe: a streamed <script> moved within the same document before its end tag sti
+   GONE domparsing/stream-html-run-scripts-option.html :: :: element.streamHTMLUnsafe: a streamed SVG <script> does not execute after the target moves to anothe
+   GONE domparsing/stream-html-with-declarative-shadow-root.html :: :: streamAfterHTMLUnsafe: a top-level <template shadowrootmode> is inserted as a plain templ
+   GONE domparsing/stream-html-with-declarative-shadow-root.html :: :: streamAppendHTMLUnsafe: a top-level <template shadowrootmode> is inserted as a plain temp
+   GONE domparsing/stream-html-with-declarative-shadow-root.html :: :: streamBeforeHTMLUnsafe: a top-level <template shadowrootmode> is inserted as a plain temp
+   GONE domparsing/stream-html-with-declarative-shadow-root.html :: :: streamHTMLUnsafe: a top-level <template shadowrootmode> is inserted as a plain template
+   GONE domparsing/stream-html-with-declarative-shadow-root.html :: :: streamPrependHTMLUnsafe: a top-level <template shadowrootmode> is inserted as a plain tem
+   GONE domparsing/stream-html-with-declarative-shadow-root.html :: :: streamReplaceWithHTMLUnsafe: a top-level <template shadowrootmode> is inserted as a plain
+   GONE domparsing/stream-html-with-trusted-types-adopt.tentative.html :: :: streamAfterHTML on an element adopted from a non-TT document into a TT document ret
+   GONE domparsing/stream-html-with-trusted-types-adopt.tentative.html :: :: streamAfterHTMLUnsafe on an element adopted from a TT document into a non-TT docume
+   GONE domparsing/stream-html-with-trusted-types-adopt.tentative.html :: :: streamAfterHTMLUnsafe on an element adopted from a non-TT document into a TT docume
+   GONE domparsing/stream-html-with-trusted-types-adopt.tentative.html :: :: streamAppendHTML on an element adopted from a non-TT document into a TT document re
+   GONE domparsing/stream-html-with-trusted-types-adopt.tentative.html :: :: streamAppendHTMLUnsafe on an element adopted from a TT document into a non-TT docum
+   GONE domparsing/stream-html-with-trusted-types-adopt.tentative.html :: :: streamAppendHTMLUnsafe on an element adopted from a non-TT document into a TT docum
+   GONE domparsing/stream-html-with-trusted-types-adopt.tentative.html :: :: streamBeforeHTML on an element adopted from a non-TT document into a TT document re
+   GONE domparsing/stream-html-with-trusted-types-adopt.tentative.html :: :: streamBeforeHTMLUnsafe on an element adopted from a TT document into a non-TT docum
+   GONE domparsing/stream-html-with-trusted-types-adopt.tentative.html :: :: streamBeforeHTMLUnsafe on an element adopted from a non-TT document into a TT docum
+   GONE domparsing/stream-html-with-trusted-types-adopt.tentative.html :: :: streamHTML on an element adopted from a non-TT document into a TT document returns 
+   GONE domparsing/stream-html-with-trusted-types-adopt.tentative.html :: :: streamHTMLUnsafe on an element adopted from a TT document into a non-TT document re
+   GONE domparsing/stream-html-with-trusted-types-adopt.tentative.html :: :: streamHTMLUnsafe on an element adopted from a non-TT document into a TT document th
+   GONE domparsing/stream-html-with-trusted-types-adopt.tentative.html :: :: streamPrependHTML on an element adopted from a non-TT document into a TT document r
+   GONE domparsing/stream-html-with-trusted-types-adopt.tentative.html :: :: streamPrependHTMLUnsafe on an element adopted from a TT document into a non-TT docu
+   GONE domparsing/stream-html-with-trusted-types-adopt.tentative.html :: :: streamPrependHTMLUnsafe on an element adopted from a non-TT document into a TT docu
+   GONE domparsing/stream-html-with-trusted-types-adopt.tentative.html :: :: streamReplaceWithHTML on an element adopted from a non-TT document into a TT docume
+   GONE domparsing/stream-html-with-trusted-types-adopt.tentative.html :: :: streamReplaceWithHTMLUnsafe on an element adopted from a TT document into a non-TT 
+   GONE domparsing/stream-html-with-trusted-types-adopt.tentative.html :: :: streamReplaceWithHTMLUnsafe on an element adopted from a non-TT document into a TT 
+   GONE domparsing/stream-html-with-trusted-types-from-non-tt.tentative.html :: :: streamAfterHTMLUnsafe called from non-TT document on an element adopted into 
+   GONE domparsing/stream-html-with-trusted-types-from-non-tt.tentative.html :: :: streamAppendHTMLUnsafe called from non-TT document on an element adopted into
+   GONE domparsing/stream-html-with-trusted-types-from-non-tt.tentative.html :: :: streamBeforeHTMLUnsafe called from non-TT document on an element adopted into
+   GONE domparsing/stream-html-with-trusted-types-from-non-tt.tentative.html :: :: streamHTMLUnsafe called from non-TT document on an element adopted into a TT 
+   GONE domparsing/stream-html-with-trusted-types-from-non-tt.tentative.html :: :: streamPrependHTMLUnsafe called from non-TT document on an element adopted int
+   GONE domparsing/stream-html-with-trusted-types-from-non-tt.tentative.html :: :: streamReplaceWithHTMLUnsafe called from non-TT document on an element adopted
+   GONE domparsing/stream-html-with-trusted-types-runScripts-can-be-turned-on.html :: :: The default TT policy can turn runScripts on if they are off in the opt
+   GONE domparsing/stream-html-with-trusted-types-runScripts-can-be-turned-on.html :: :: The default TT policy can turn runScripts on if they are off in the opt
+   GONE domparsing/stream-html-with-trusted-types-runScripts-can-be-turned-on.html :: :: The default TT policy can turn runScripts on if they are off in the opt
+   GONE domparsing/stream-html-with-trusted-types-runScripts-can-be-turned-on.html :: :: The default TT policy can turn runScripts on if they are off in the opt
+   GONE domparsing/stream-html-with-trusted-types-runScripts-can-be-turned-on.html :: :: The default TT policy can turn runScripts on if they are off in the opt
+   GONE domparsing/stream-html-with-trusted-types-runScripts-can-be-turned-on.html :: :: The default TT policy can turn runScripts on if they are off in the opt
+   GONE domparsing/stream-insertion-logic.html :: :: streamAppendHTMLUnsafe: adopting the target into another document mid-stream continues inserting nodes with
+   GONE domparsing/stream-insertion-logic.html :: :: streamHTMLUnsafe: a replaceWithChildrenElements element foster parented before a table that became the docu
+   GONE domparsing/stream-insertion-logic.html :: :: streamHTMLUnsafe: adopting the target into another document mid-stream continues inserting nodes without ru
+   GONE domparsing/stream-insertion-logic.html :: :: streamPrependHTMLUnsafe: adopting the target into another document mid-stream continues inserting nodes wit
+   GONE domparsing/stream-positional.html :: :: streamAfterHTML on child of HTMLTemplateElement content streams after child
+   GONE domparsing/stream-positional.html :: :: streamAfterHTMLUnsafe on child of HTMLTemplateElement content streams after child
+   GONE domparsing/stream-positional.html :: :: streamAppendHTML on HTMLTemplateElement appends to content
+   GONE domparsing/stream-positional.html :: :: streamAppendHTMLUnsafe on HTMLTemplateElement appends to content
+   GONE domparsing/stream-positional.html :: :: streamBeforeHTML on child of HTMLTemplateElement content streams before child
+   GONE domparsing/stream-positional.html :: :: streamBeforeHTMLUnsafe on child of HTMLTemplateElement content streams before child
+   GONE domparsing/stream-positional.html :: :: streamPrependHTML on HTMLTemplateElement prepends to content
+   GONE domparsing/stream-positional.html :: :: streamPrependHTMLUnsafe on HTMLTemplateElement prepends to content
+   GONE domparsing/stream-positional.html :: :: streamReplaceWithHTML on child of HTMLTemplateElement content replaces child
+   GONE domparsing/stream-positional.html :: :: streamReplaceWithHTMLUnsafe on child of HTMLTemplateElement content replaces child
+   GONE domparsing/svg-template.html :: :: document
+   GONE domparsing/svg-template.html :: :: fragment
+   GONE domparsing/unclosed-script-already-started.html :: :: Unclosed <script> from createContextualFragment() never runs
+   GONE domparsing/unsafe-and-trusted-types-external-scripts-async.html :: :: afterHTMLUnsafe with Trusted Types default policy setting runScripts: true: extern
+   GONE domparsing/unsafe-and-trusted-types-external-scripts-async.html :: :: afterbegin with Trusted Types default policy setting runScripts: true: external sc
+   GONE domparsing/unsafe-and-trusted-types-external-scripts-async.html :: :: afterend with Trusted Types default policy setting runScripts: true: external scri
+   GONE domparsing/unsafe-and-trusted-types-external-scripts-async.html :: :: appendHTMLUnsafe with Trusted Types default policy setting runScripts: true: exter
+   GONE domparsing/unsafe-and-trusted-types-external-scripts-async.html :: :: beforeHTMLUnsafe with Trusted Types default policy setting runScripts: true: exter
+   GONE domparsing/unsafe-and-trusted-types-external-scripts-async.html :: :: beforebegin with Trusted Types default policy setting runScripts: true: external s
+   GONE domparsing/unsafe-and-trusted-types-external-scripts-async.html :: :: beforeend with Trusted Types default policy setting runScripts: true: external scr
+   GONE domparsing/unsafe-and-trusted-types-external-scripts-async.html :: :: outerHTML with Trusted Types default policy setting runScripts: true: external scr
+   GONE domparsing/unsafe-and-trusted-types-external-scripts-async.html :: :: prependHTMLUnsafe with Trusted Types default policy setting runScripts: true: exte
+   GONE domparsing/unsafe-and-trusted-types-external-scripts-async.html :: :: replaceWithHTMLUnsafe with Trusted Types default policy setting runScripts: true: 
+-- NEW-F (count=0):
+-- P2F (count=0):
+-- F2P (count=0)
+-- Timeout: A=2 B=0 new=[] gone=[domparsing/stream-html-with-trusted-types-report-only.html :: domparsing/stream-html-with-trusted-types-report-only.html domparsing/stream-html-with-trusted-types-reporting.html :: domparsing/stream-h]
+================ corpus=trusted-types
+MISSING /tmp/k388bat/trusted-types-A.log
+MISSING /tmp/k388bat/trusted-types-B.log
+SKIP (missing arm)
+================ corpus=dom
+MISSING /tmp/k388bat/dom-A.log
+MISSING /tmp/k388bat/dom-B.log
+SKIP (missing arm)
+JUDGE-DONE 2026-12-14 20:23:33
