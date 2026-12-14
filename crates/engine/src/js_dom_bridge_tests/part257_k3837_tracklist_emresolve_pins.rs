@@ -68,11 +68,11 @@ fn test_k3837_tracklist_em_resolve_computed() {
         "100px 50% 1fr [item]",
         "线名/fr/% 原样，em 解析"
     );
-    // calc() 体内跳过改写（FIXME computed calc 折叠通道未建挂账；体内 em 保持 raw）。
+    // calc() 体折叠（k383⑧ 兑现：无 % 平铺体 em 解析求和单一 px；体外 em 同解析）。
     assert_eq!(
         gcs(&mut sandbox, "g2", "grid-template-columns"),
-        "calc(1em + 2px) 20px",
-        "calc 体跳过，体外 em 解析"
+        "12px 20px",
+        "calc 体折叠，体外 em 解析"
     );
     // rem 不解析（R4643 记档口径：根依赖面维持记档候选）。
     assert_eq!(gcs(&mut sandbox, "g4", "grid-template-columns"), "2rem 30px", "rem 原样 em 解析");

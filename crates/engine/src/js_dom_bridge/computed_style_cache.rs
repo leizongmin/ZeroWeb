@@ -2339,6 +2339,12 @@ fn grid_track_list_has_intrinsic_auto_repeat(value: &str) -> bool {
 #[allow(dead_code)]
 static K3837_TRACKLIST_EMRESOLVE_FACE: [u8; 21] = *b"ZW-K3837-EMRESOLVE-01";
 
+/// ZW-K3838 刀面指纹（grid-auto 轨道 computed 无 % calc 折叠接线）：bin 内
+/// grep -a 可验。`#[used]` 防 DCE 剥除。
+#[used]
+#[allow(dead_code)]
+static K3838_AUTOTRACK_CALCFOLD_FACE: [u8; 30] = *b"ZW-K3838-AUTOTRACK-CALCFOLD-01";
+
 /// k383⑦（css-grid-1 §7.2.5 computed value of a track listing）串级解析：
 /// computed track list 中每个 <length-percentage> 以 computed 形参列——font
 /// 相对长度按所属元素字号绝对化为 px（R5193/own_font_size_px 同口径，字号
@@ -2346,10 +2352,14 @@ static K3837_TRACKLIST_EMRESOLVE_FACE: [u8; 21] = *b"ZW-K3837-EMRESOLVE-01";
 /// font_size_px 传入）；%（相对轨道参考尺寸）、fr、关键词、线名不属长度解
 /// 析，原样保留。分词按运行段（[0-9A-Za-z.+-] 连续段）扫：段尾 ci "em" 且
 /// 数字前缀可完整解析 → 以 px 改写；其余段逐字原样（specified 串化空白形
-/// 态零漂移）。calc() 体内跳过改写：FIXME computed calc 折叠通道未建（含
-/// %，withcontent 页 `calc(30% + 40px)` 挂账），半改写只会产出
-/// "calc(10px + 20px)" 类非规范中间形，calc 域整族维持挂账。rem 根依赖面
-/// 维持记档候选（R4643 口径）。
+/// 态零漂移）。
+/// k383⑧（css-values-3 calc() computed value + track-breadth 文法禁负）：
+/// 无 % 平铺 calc 体折叠为单一 px 值（em 项按元素字号解析后逐项带符号求和，
+/// 和 < 0 钳 0px——grid-auto-columns/rows computed 页 oracle 形
+/// `calc(10px - 0.5em)`→`0px`）；含 % / 其他单位 / 嵌套括号的 calc 体维持
+/// raw——FIXME computed calc % 折叠通道未建（含 %，withcontent 页
+/// `calc(30% + 40px)` used 值 `130px` 挂账＝taffy calc_resolver 混型域切⑨）。
+/// rem 根依赖面维持记档候选（R4643 口径）。
 /// https://drafts.csswg.org/css-grid-1/#grid-template-columns
 pub(crate) fn resolve_track_list_font_relative(value: &str, font_size_px: f64) -> String {
     // 快路径：串内无 e/E 即不可能有 em 段，恒等返回（绝大多数键零开销）。
@@ -2389,7 +2399,7 @@ pub(crate) fn resolve_track_list_font_relative(value: &str, font_size_px: f64) -
             in_calc[i] = true;
         }
     }
-    // 第二遍：运行段逐段判读改写，段外字节按字符原样复制（UTF-8 安全）。
+    // 第二遍：运行段原子判读改写，段外字节按字符原样复制（UTF-8 安全）。
     let mut out = String::with_capacity(value.len());
     let mut i = 0usize;
     while i < bytes.len() {
@@ -2397,23 +2407,59 @@ pub(crate) fn resolve_track_list_font_relative(value: &str, font_size_px: f64) -
         let starts_number = (b.is_ascii_digit()
             || (matches!(b, b'+' | b'-' | b'.') && bytes.get(i + 1).is_some_and(|c| c.is_ascii_digit())))
             && (i == 0 || !is_track_list_run_byte(bytes[i - 1]));
-        if !starts_number {
-            // i 恒在字符边界（运行段字节集全 ASCII，非运行段按整字推进）。
-            let ch = value[i..].chars().next().unwrap();
-            out.push(ch);
-            i += ch.len_utf8();
+        if starts_number {
+            let mut j = i;
+            while j < bytes.len() && is_track_list_run_byte(bytes[j]) {
+                j += 1;
+            }
+            let run_text = &value[i..j];
+            match em_run_as_px(run_text, font_size_px).filter(|_| !in_calc[i]) {
+                Some(px) => out.push_str(&px),
+                None => out.push_str(run_text),
+            }
+            i = j;
             continue;
         }
-        let mut j = i;
-        while j < bytes.len() && is_track_list_run_byte(bytes[j]) {
-            j += 1;
+        if is_track_list_run_byte(b) {
+            // 标识符运行段整段处理（k383⑧：calc 段折叠成功则连同 calc(…)span
+            // 一起替换，先前逐字复制会把 "calc" 前缀漏进输出——钉测实证）。
+            let mut j = i;
+            while j < bytes.len() && is_track_list_run_byte(bytes[j]) {
+                j += 1;
+            }
+            let run_text = &value[i..j];
+            if bytes.get(j) == Some(&b'(') && run_text.eq_ignore_ascii_case("calc") {
+                let mut depth = 1usize;
+                let mut close = None;
+                for (k, &kb) in bytes[j + 1..].iter().enumerate() {
+                    match kb {
+                        b'(' => depth += 1,
+                        b')' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                close = Some(j + 1 + k);
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(close) = close {
+                    if let Some(px) = fold_flat_calc_px(&value[j + 1..close], font_size_px) {
+                        out.push_str(&px);
+                        i = close + 1;
+                        continue;
+                    }
+                }
+            }
+            out.push_str(run_text);
+            i = j;
+            continue;
         }
-        let run_text = &value[i..j];
-        match em_run_as_px(run_text, font_size_px).filter(|_| !in_calc[i]) {
-            Some(px) => out.push_str(&px),
-            None => out.push_str(run_text),
-        }
-        i = j;
+        // i 恒在字符边界（运行段字节集全 ASCII，非运行段按整字推进）。
+        let ch = value[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
     }
     out
 }
@@ -2440,11 +2486,71 @@ fn em_run_as_px(run: &str, font_size_px: f64) -> Option<String> {
         return None;
     }
     let px = n * font_size_px;
+    Some(format_track_px(px))
+}
+
+/// px 值 → 串：整数形态免小数尾巴，其余走 f64 最短往返。
+fn format_track_px(px: f64) -> String {
     if px == px.trunc() && px.abs() < 1e15 {
-        Some(format!("{}px", px as i64))
+        format!("{}px", px as i64)
     } else {
-        Some(format!("{}px", px))
+        format!("{}px", px)
     }
+}
+
+/// k383⑧：平铺 calc 体求和折叠——仅受理 [±] 数值 px/em 线性项序列（逐项
+/// 可带符号；空白分隔可选），求和后轨道宽度文法禁负（css-grid-1 track
+/// breadth）钳 0px。遇 % / 其他单位 / 嵌套括号 / 函数 / 空体 → None（调用
+/// 方整族维持 raw）。
+fn fold_flat_calc_px(body: &str, font_size_px: f64) -> Option<String> {
+    if body.bytes().any(|b| matches!(b, b'(' | b')')) {
+        return None;
+    }
+    let bytes = body.as_bytes();
+    let mut sum = 0.0f64;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let mut term_sign = 1.0f64;
+        if i < bytes.len() && (bytes[i] == b'+' || bytes[i] == b'-') {
+            if bytes[i] == b'-' {
+                term_sign = -1.0;
+            }
+            i += 1;
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+        }
+        let start = i;
+        while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
+            i += 1;
+        }
+        if i == start {
+            return None;
+        }
+        let n: f64 = body[start..i].parse().ok()?;
+        let ustart = i;
+        while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
+            i += 1;
+        }
+        let unit = &body[ustart..i];
+        let v = if unit.eq_ignore_ascii_case("px") {
+            n
+        } else if unit.eq_ignore_ascii_case("em") {
+            n * font_size_px
+        } else if unit.is_empty() && n == 0.0 {
+            0.0
+        } else {
+            return None;
+        };
+        sum += term_sign * v;
+    }
+    if sum < 0.0 {
+        sum = 0.0;
+    }
+    Some(format_track_px(sum))
 }
 
 pub(crate) fn grid_resolved_for_selector(

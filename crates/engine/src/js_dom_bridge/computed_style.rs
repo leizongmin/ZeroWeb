@@ -1914,8 +1914,11 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         // grid-template-* 初始 none；grid-auto-* 初始 auto（CSS Grid §6.1/§6.4）。
         // k383⑦（css-grid-1 §7.2.5 computed track list）：resolved 值特例通道
         // （grid_resolved_for_selector used/⑥ 塌缩臂）之外的 computed 回落臂，
-        // 轨道串按元素字号解析 font 相对长度（em→px；%/fr/线名原样；calc 体
-        // 跳过挂账）。
+        // 轨道串按元素字号解析 font 相对长度（em→px；%/fr/线名原样）。
+        // k383⑧（css-values-3 calc computed + track-breadth 禁负）：无 % 平铺
+        // calc 体折叠单一 px（负和钳 0px）；含 %/嵌套维持 raw（% used 值域
+        // taffy calc_resolver 混型挂账切⑨）。grid-auto-* computed「as
+        // specified」同通道接线（css-grid-1 §6.4）。
         "grid-template-columns" => style
             .grid_template_columns
             .as_deref()
@@ -1931,8 +1934,16 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         // Chromium 150 oracle：全 none→"none"；areas==none→"<rows> / <cols>"；areas!=none→引号区域与行尺寸
         // 逐行交错 + " / " + cols（area 数 != 行尺寸数 → "" 空串，Chromium 同样不可序列化）。
         "grid-template" => grid_template_shorthand_to_css(style),
-        "grid-auto-columns" => opt_css_string(&style.grid_auto_columns, "auto"),
-        "grid-auto-rows" => opt_css_string(&style.grid_auto_rows, "auto"),
+        "grid-auto-columns" => style
+            .grid_auto_columns
+            .as_deref()
+            .map(|v| super::computed_style_cache::resolve_track_list_font_relative(v, font_size_px))
+            .unwrap_or_else(|| "auto".to_string()),
+        "grid-auto-rows" => style
+            .grid_auto_rows
+            .as_deref()
+            .map(|v| super::computed_style_cache::resolve_track_list_font_relative(v, font_size_px))
+            .unwrap_or_else(|| "auto".to_string()),
         // ── grid 线定位 longhand + 简写（R2759）── grid-column/row-start/end longhand + grid-column/row/area
         // 简写（CSSOM 最小化），Chromium 150 oracle 锚定。
         "grid-column-start" => grid_line_to_css(&style.grid_column_start),
