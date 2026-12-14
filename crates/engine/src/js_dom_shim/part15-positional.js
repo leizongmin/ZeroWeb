@@ -1217,10 +1217,40 @@
       // 对创建时父 parentS 同样视为存活，否则模板 content 流逐写全拒
       //（语料 streamBeforeHTML on child of HTMLTemplateElement 2F 根因）。
       // 非模板路由 containerS === parentS，附加判定零变化。
+      // 刀k377（wptfyi-dom）：位移同步真源补查——容器 childNodes 同步视图成员
+      // 身份扫描（创建时基线门）。stale 槽形：流物化近邻落位给 refS 盖
+      // `_zwSelPendingParent` 槽（parentHandle 形），s325 清槽门只清 parentSel
+      // 形 → 页面 remove() 后 refS.parentNode 恒读旧挂点（probe3 实证 refpn=ph
+      // 稳态、树已删）→ 位检不出位移 → close 误 fulfilled、defer 照跑、
+      // after-removal 照落（stream-html-parser-blocking-script 子测 A）。视图
+      // 成员同步 splice（probe3 实证：活 inV=1、移除后同刻 inV=0），身份比较
+      // 不依赖 `__zwSelector`/`__zwHandle`——流物化 mock（innerHTML 产物）两章
+      // 全缺（sel=none/h=none 实证），`__zwPa2RemovedTables` 标记表按 sel 键查
+      // 对此形不可达（章在页面新铸 facade 上，锚 facade 无章可查）。
+      // `containerS.contains(refS)` 亦不可用：_zwNodeContains 沿
+      // other.parentNode 上行，stale 槽链直抵 containerS 恒真。基线门：创建时
+      // refS 不在视图＝视图身份扫描不可信面（wired facade 重包裹/模板 contents
+      // 路由视图语义待证），回落 pn 检原行为零变化；基线在视图而成员离席＝
+      // 位移/moved-out 真信号（adopt 案与 pn 检双证合流）。活锚基线在视图→
+      // 扫描零误伤——stream-insertion-logic 写拒族 12 案与 pending-text 案不翻。
+      // 链尾件契约（本文件头形制注）只走 globalThis 面。
+      var anchorInVBaseK = (function () {
+        try {
+          var kidsB = containerS.childNodes;
+          var nB = kidsB ? kidsB.length : 0;
+          for (var viB = 0; viB < nB; viB++) { if (kidsB[viB] === refS) return true; }
+        } catch (_eVvB) {}
+        return false;
+      })();
       _p15AnchorDead = function () {
         try {
           var pnB = refS.parentNode;
-          return pnB !== containerS && pnB !== parentS;
+          if (pnB !== containerS && pnB !== parentS) return true;
+          if (!anchorInVBaseK) return false;
+          var kidsK = containerS.childNodes;
+          var nK = kidsK ? kidsK.length : 0;
+          for (var viK = 0; viK < nK; viK++) { if (kidsK[viK] === refS) return false; }
+          return true;
         } catch (_eAbB) { return true; }
       };
     } else if (pos === 'replaceWith') {
@@ -1693,6 +1723,33 @@
         // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
         if (tagRun === 'SCRIPT') {
           try { liveRun.__zwFragNoExec = true; } catch (_eStRun) {}
+          // 刀k377（wptfyi-dom）：子锚/前插/嵌入位物化产物身份补盖（identity-first，
+          // 先于落位 wire）——R368 plain 子盖章只在 appendChild 入口臂（part04），
+          // insertBefore wire 臂无对应面：refS/afterModeS/prepend/foster 落位的
+          // SCRIPT 无 __zwHandle/__zwSelector，kick 直撞 _zwPrepareSrcScriptGate
+          // 首行身份门**同步 bail**（cb 同拍返＝blocked 即清、解析永不阻塞、外链
+          // 永不取回执行——zz-k377-p4a 探针定谳：kick h=undefined＋s96-in 未达＋
+          // write 15ms 同步跑完全 chunk）。章必须贴在 wire 之前＝handle 随
+          // insertBefore 入树（宿主索引可寻址、snapshot 可查）——kick 块内补章则
+          // mock 章与宿主树节点断链，k371 exec369 qSA 复验兜底面同 handle 永远
+          // miss（p4a 补章复跑 exec369 live=false SKIP 实证）。落位后自动执行由
+          // 上方 __zwFragNoExec 印压制（insertBefore wire 臂 s120 门 _s97ibFrag
+          // 先置拦截，双执行根除序同 k356）；k369 kick 摘章＋run-once 清理照常。
+          // fragment-face 容器（模板 contents/ShadowRoot——inert 解析域）不盖章
+          //（R368 容器门同口径，容器 registry 语义保真）；append/嵌套
+          // appendChild 位既有 R368 章先至，本臂 no-op 零变化。spec：流解析产物
+          // 入活文档即 parser-inserted script，prepare-the-script-element 取回臂
+          // 以元素身份为前提（src/defer/async/nomodule 判读走 mock 属性 API，
+          // host 属性回填 R4004 面此路径无消费）。
+          // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+          if (liveRun.__zwHandle == null && liveRun.__zwSelector == null
+              && !(st.container && st.container.nodeType === 11)
+              && typeof __zw_create_element === 'function') {
+            try {
+              liveRun.__zwHandle = __zw_create_element('script');
+              (globalThis._zwHandleCreateTag = globalThis._zwHandleCreateTag || {})[liveRun.__zwHandle] = 'script';
+            } catch (_e377st) {}
+          }
         }
         st.mergedInto = null;
         if (!placeNodeS(liveRun, recRun.plc)) return;
