@@ -1593,14 +1593,29 @@
         value: function (html, options) {
           var sv;
           if (_zwTtEnforced()) {
-            sv = String(_zwTtSinkValue('TrustedHTML', html, 'Element setHTMLUnsafe'));
-            // 刀k366b（sanitizer-api）：createHTML 后 default policy
-            // createParserOptions 链（part04 trap 臂同形）——返回值校验
-            // TypeError＋processed.sanitizer 经 `_zwSanResolveOptions` 既有
-            // 管道消费。
-            // https://wicg.github.io/sanitizer-api/#integrate-with-trusted-types
-            if (typeof globalThis.__zwSanProcessParserOptions === 'function') {
-              options = globalThis.__zwSanProcessParserOptions(options);
+            // 刀k385：审门前置（spec get-trusted-type-compliant-parser-options——
+            // options 审定先于 TT 字符串转换）——unvetted 需审面＝违规＋TypeError
+            //（sample "Element setHTMLUnsafe|"，语料首断言 exactly-1 violation）；
+            // 政策通道（viaPolicy＝default createParserOptions 产物/品牌
+            // TrustedHTMLParserOptions）跳过 createHTML（createParserOptions 页
+            // prevent-createHTML 断言面——createHTML stub 恒 throw）。审门缺席
+            //（旧装配序）回退 sinkValue 先行旧形，零漂移。原 lenient
+            // `__zwSanProcessParserOptions` 调用由 strict 审门吸收（CPO 存在时
+            // 3 参回调＋返回值校验同型，刀k366b 链语义承）。
+            // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
+            // https://github.com/w3c/trusted-types/issues/615
+            var _k385Via = false;
+            if (typeof globalThis.__zwPosVetParserOptions === 'function') {
+              var _prK385el = globalThis.__zwPosVetParserOptions(options, 'Element setHTMLUnsafe', false);
+              options = _prK385el.options;
+              _k385Via = _prK385el.viaPolicy === true;
+            }
+            if (_k385Via) {
+              // 政策通道：TT 字符串转换（createHTML）整体跳过——#615「vetted
+              // parser options satisfies Trusted Types」语义（raw string 直落）。
+              sv = (html == null) ? '' : String(html);
+            } else {
+              sv = String(_zwTtSinkValue('TrustedHTML', html, 'Element setHTMLUnsafe'));
             }
           } else {
             sv = (html == null) ? '' : String(html);

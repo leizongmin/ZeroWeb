@@ -13227,9 +13227,17 @@
               var _dwsExecText = _dwsText;
               var _dwsIsPend = false;
               try { _dwsIsPend = !!(globalThis.__zwDocWritePendingScriptSlots || {})[_dwsWm]; } catch (_ePd2) {}
-              if (_dwsIsPend && typeof globalThis.__zwTtEnforced === 'function'
+              if (_dwsIsPend && globalThis.__zwSetHtmlUnsafeCeDefer280 !== true
+                && typeof globalThis.__zwTtEnforced === 'function'
                 && globalThis.__zwTtEnforced()
                 && typeof globalThis.__zwTtSinkValue === 'function') {
+                // 刀k385：k280 runScripts 写窗旗立时免 TT script-text 转换——
+                // setHTMLUnsafe runScripts:true（经 strict 审门授权）写链内
+                // parser 物化 script 的体文本非 author sink 赋值，转换臂误拦＝
+                // 幻影违规（sample "HTMLScriptElement text|…"）＋执行阻断
+                //（did_run false，zz-k385 A4 探针定谳；unvetted 面在审门已抛，
+                // 永不开窗——旗窗只覆盖 vetted/政策通道写）。
+                // https://github.com/whatwg/html/pull/12495
                 var _dwsSink = (String(_dwsEl.namespaceURI || '') === 'http://www.w3.org/2000/svg')
                   ? 'SVGScriptElement text' : 'HTMLScriptElement text';
                 var _dwsConv = null;

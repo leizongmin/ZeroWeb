@@ -143,7 +143,13 @@
   // 全部 Unsafe-only，safe 变体不审不入通道：parser-options 页 safe 臂
   // recorded_type === null 钉面）；返回值非对象 → TypeError（part12 wrapper 已抛，
   // 此处兜底同消息）。
-  var _processOptions = function (options, sinkName, safe) {
+  // 刀k385：第 4 参 vetRunScripts（缺省真）——hasRunScripts=false sink（
+  // Document.parseHTMLUnsafe）传 false：runScripts 非该接口字典成员，按
+  // #615 语义不构成需审面（unvetted-parser-options 页 parseHTMLUnsafe
+  // 「as runScripts is not an option」免审直通臂；caller 禁改现有 3 参
+  // 调用形——undefined → 缺省真，位置/流面行为零漂移）。
+  var _processOptions = function (options, sinkName, safe, vetRunScripts) {
+    var _vetRs = vetRunScripts !== false;
     var enforced = typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced();
     if (!enforced || safe !== false) return { options: options, viaPolicy: false };
     var tt = globalThis.trustedTypes;
@@ -165,7 +171,7 @@
         if (options && typeof options === 'object') {
           for (var _vk in options) {
             if (!Object.prototype.hasOwnProperty.call(options, _vk)) continue;
-            if (_vk === 'runScripts' && options[_vk] !== true) continue;
+            if (_vk === 'runScripts' && (!_vetRs || options[_vk] !== true)) continue;
             // 刀k346：零 own 键平面 sanitizer 配置＝免审（vettingFreeOptions
             // 「an empty sanitizer config is allowed」案——电池 A/B 定谳 k342
             // 保守键面把 {sanitizer:{}} 也拦＝san 腿 −3P 六案翻红）。Sanitizer
@@ -190,6 +196,18 @@
           }
         }
         if (_needsVet) {
+          // 刀k385：throw 面补 TT 违规派发（Gap A）——unvetted-parser-options 页
+          // `trusted_type_violation_for(TypeError, fn)` 断言序首查 exactly-1
+          // violation，仅 throw 无违规＝「a single violation reported」红。sample
+          // 载荷恒空串（语料 assert_equals(violation.sample, `${sink.sample}|`)
+          // ——violation is for the options, not the string）；blockedURI/
+          // effectiveDirective/disposition 走 `_zwTtViolation` 缺省
+          //（'trusted-types-sink'/'require-trusted-types-for'/'enforce'）。
+          // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
+          // https://github.com/w3c/trusted-types/issues/615
+          if (typeof globalThis.__zwTtViolation === 'function') {
+            try { globalThis.__zwTtViolation(sinkName, '', '', 'enforce'); } catch (_eK385V) {}
+          }
           throw new TypeError("Failed to execute '" + sinkName
             + "': The provided options have not been vetted by a Trusted Types policy.");
         }
@@ -2840,6 +2858,14 @@
 
   globalThis.__zwPosHtml = _posHtml;
   globalThis.__zwPosStream = _posStream;
+  // 刀k385（wptfyi-dom sanitizer-api 簇）：strict parser-options 审门导出——
+  // part13（Document.parseHTMLUnsafe 包装）／part14（HTMLElement.prototype
+  // setHTMLUnsafe plain 臂）／part03（ShadowRoot.setHTMLUnsafe own 臂）消费。
+  // 返回 { options, viaPolicy }（k342 通道化契约）；unvetted 需审面＝违规派发
+  // ＋TypeError（Gap A 补面）。跨 part 只走 globalThis 契约（part15 为链尾件，
+  // 消费方在页面期调用——装配序无关）。
+  // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
+  globalThis.__zwPosVetParserOptions = _processOptions;
   // 刀k301（wptfyi-html）：物化域导出——document.write 隐式写流会话臂（
   // part15b-docwrite-session.js）消费 op 物化（无柄 mock 重建/脚本豁免①/模板
   // raw 豁免③/text-comment 落域机制同源复用，不再副本 part15 闭包体）。

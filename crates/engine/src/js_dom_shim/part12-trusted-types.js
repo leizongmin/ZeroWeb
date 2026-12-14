@@ -491,7 +491,12 @@
             } catch (_eP10Norm) { _poNorm = options; }
           }
           // 刀k342：三参透传回调（type/sink 第二三参）。
-          var out = cbs.createParserOptions(_poNorm, type, sink);
+          // 刀k385：extra args 全量透传（unvetted-createParserOptions 页
+          // 「forwards extra arguments」——callback 形 (options, type, sink,
+          // ...rest)，`policy.createParserOptions(opts, "arg1", 42, obj)` 第 4+
+          // 参原样达回调；旧形固定 3 参截断。3 参调用 rest 空＝零漂移）。
+          var _restK385 = Array.prototype.slice.call(arguments, 3);
+          var out = cbs.createParserOptions.apply(this, [_poNorm, type, sink].concat(_restK385));
           // 刀k342：返回值校验——非对象（null/undefined/number/string/bool）
           // TypeError（with-parser-options 页 bad_value 六案 + part13 同消息
           // 备份检查；本层先抛后，part13 检查对 setter 面成为不可达兼容层，

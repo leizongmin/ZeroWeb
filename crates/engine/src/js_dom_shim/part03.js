@@ -3616,12 +3616,23 @@
           // 校验 TypeError；processed.sanitizer 经 options 传 `__zwSanSetHtml`
           // 既有管道消费）。轻量 mock 域（本原型臂）与 handle 域（part04 trap
           // 臂已接）双域同形。非 enforcement 页零变化。
+          // 刀k385：序倒易位——strict 审门（`__zwPosVetParserOptions`，part15
+          // 导出）前置于 sink 转换：unvetted 需审面＝违规＋TypeError（sample
+          // "ShadowRoot setHTMLUnsafe|"）；政策通道（viaPolicy）跳过 createHTML
+          //（#615 vetted-options-satisfies 语义）。审门缺席回退 sinkValue 先行
+          // 旧形。processed.sanitizer 经 options 传 `__zwSanSetHtml` 既有管道
+          //（k280 runScripts 执行臂同读 options——runScripts 政策覆盖面承）。
+          // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
           // https://wicg.github.io/sanitizer-api/#integrate-with-trusted-types
-          if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
-              && typeof globalThis.__zwTtSinkValue === 'function') {
-            value = String(globalThis.__zwTtSinkValue('TrustedHTML', value, 'ShadowRoot setHTMLUnsafe'));
-            if (typeof globalThis.__zwSanProcessParserOptions === 'function') {
-              options = globalThis.__zwSanProcessParserOptions(options);
+          if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()) {
+            var _k385ViaSR = false;
+            if (typeof globalThis.__zwPosVetParserOptions === 'function') {
+              var _prK385sr = globalThis.__zwPosVetParserOptions(options, 'ShadowRoot setHTMLUnsafe', false);
+              options = _prK385sr.options;
+              _k385ViaSR = _prK385sr.viaPolicy === true;
+            }
+            if (!_k385ViaSR && typeof globalThis.__zwTtSinkValue === 'function') {
+              value = String(globalThis.__zwTtSinkValue('TrustedHTML', value, 'ShadowRoot setHTMLUnsafe'));
             }
           }
           if (typeof globalThis.__zwTtCspDirty === 'function') globalThis.__zwTtCspDirty(); // 返修②：HTML sink 写面后置 enforcement 脏位（注入 meta 同块内生效，013 face）
@@ -4269,8 +4280,11 @@
     // #dom-document-parsehtmlunsafe 步骤 1，sink "Document parseHTMLUnsafe"；
     // plain union null → "null" 进管道——语料 default-policy null 臂读回
     // "null"）。非 enforcement 页零变化。
+    // 刀k385：`__zwTtSinkGateBypass` 窗旗免检（part13 strict 审门/净化臂置位
+    // ——内部直通串与净化中间串不二次过 TT 转换；旗窗同步无重入）。
     // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-parsehtmlunsafe
     if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
+        && globalThis.__zwTtSinkGateBypass !== true
         && typeof globalThis.__zwTtSinkValue === 'function') {
       html = String(globalThis.__zwTtSinkValue('TrustedHTML', html, 'Document parseHTMLUnsafe'));
     }

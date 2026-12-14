@@ -11452,6 +11452,18 @@
     for (var _j = 0; _j < _rsList.length; _j++) {
       var _sc = _rsList[_j];
       try { if (_sc.__zwFragNoExec) _sc.__zwFragNoExec = false; } catch (_e280us) {}
+      // 刀k385：runScripts 授权写产物脚本体信任盖章——TT spec
+      // #enforcement-in-scripts parser 投递产物文本可信；授权写（runScripts:true
+      // 过审门/viaPolicy）物化的 script 体文本非 author sink 赋值，prepare
+      // consult（`__zwTtScriptExecGate`）按快照等值判可信免转换。无盖章＝无
+      // createScript 政策页幻影违规（sample「HTMLScriptElement text|…」，zz-k385
+      // probe-b/c/e 定谳：转换站点＝exec consult 门，旗窗 [true,false] 已在
+      // exec 前降——旗检查无效）＋执行阻断。本臂仅 runScripts===true 授权域可达
+      //（impl 尾 `runScripts === true` 门＋mock 域 unsafePostWrite 同门），解析
+      // 投递盖章（part06 页脚本阶段起点枚举）不覆盖动态写产物（FIXME 挂账边界）
+      // ——本盖章补动态写域。unvetted 面审门已抛永不到此＝授权域无外溢。
+      // https://w3c.github.io/webappsec-trusted-types/dist/spec/#enforcement-in-scripts
+      try { if (typeof globalThis.__zwTtScriptTrustStamp === 'function') globalThis.__zwTtScriptTrustStamp(_sc); } catch (_eK385st) {}
       try { if (typeof _zwScriptMaybeStartDynamic === 'function') _zwScriptMaybeStartDynamic(_sc); } catch (_e280pr) {}
     }
   }

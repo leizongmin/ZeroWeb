@@ -2219,17 +2219,34 @@
             // _shadowHandles 判；语料同名两页实证）。plain union：null → "null"
             // 进管道（语料 default-policy null 臂读回 "null"）。非 enforcement 页
             // 零变化。setHTML（safe 面）非 TT sink 不挂钩（消毒即保护）。
-            if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
-                && typeof globalThis.__zwTtSinkValue === 'function') {
-              value = String(globalThis.__zwTtSinkValue('TrustedHTML', value,
-                (handle && _shadowHandles[handle]) ? 'ShadowRoot setHTMLUnsafe' : 'Element setHTMLUnsafe'));
-              // 刀⑩：createHTML 之后 default policy createParserOptions 链（语料
-              // 「exception in createHTML prevents createParserOptions from
-              // running」序断言）——返回值校验 TypeError＋sanitizer 注入经
-              // options 传 `__zwSanSetHtml` 既有 resolveOptions 管道消费。
-              // https://wicg.github.io/sanitizer-api/#integrate-with-trusted-types
-              if (typeof globalThis.__zwSanProcessParserOptions === 'function') {
-                options = globalThis.__zwSanProcessParserOptions(options);
+            if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()) {
+              // 刀k385（wptfyi-dom sanitizer-api 簇）：审门前置——本 trap 臂是
+              // setHTMLUnsafe 语料面实服务臂（part14 plain 臂 hasOwnProperty 门
+              // 零可达），unvetted 需审面此前无审定＝违规 0（语料
+              // 「a single violation reported expected 1 but got 0」48F 簇根因）
+              // 或 value 门 sample 带载荷（「violation is for the options, not
+              // the string」红）。spec get-trusted-type-compliant-parser-options
+              // 序：options 审定先于 TT 字符串转换；政策通道（branded
+              // TrustedHTMLParserOptions）跳过 createHTML（#615 vetted options
+              // satisfies 语义）。审门缺席（旧装配序）回退 sinkValue 先行旧形
+              // 零漂移（刀⑩ CPO 链语义承）。
+              // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
+              // https://github.com/w3c/trusted-types/issues/615
+              var _k385SinkTr = (handle && _shadowHandles[handle]) ? 'ShadowRoot setHTMLUnsafe' : 'Element setHTMLUnsafe';
+              var _k385ViaTr = false;
+              if (typeof globalThis.__zwPosVetParserOptions === 'function') {
+                var _prK385tr = globalThis.__zwPosVetParserOptions(options, _k385SinkTr, false);
+                options = _prK385tr.options;
+                _k385ViaTr = _prK385tr.viaPolicy === true;
+                if (!_k385ViaTr && typeof globalThis.__zwTtSinkValue === 'function') {
+                  value = String(globalThis.__zwTtSinkValue('TrustedHTML', value, _k385SinkTr));
+                }
+              } else if (typeof globalThis.__zwTtSinkValue === 'function') {
+                // 旧装配序：sinkValue 先行＋CPO 链（刀⑩序断言面保序零漂移）。
+                value = String(globalThis.__zwTtSinkValue('TrustedHTML', value, _k385SinkTr));
+                if (typeof globalThis.__zwSanProcessParserOptions === 'function') {
+                  options = globalThis.__zwSanProcessParserOptions(options);
+                }
               }
             }
             if (typeof globalThis.__zwTtCspDirty === 'function') globalThis.__zwTtCspDirty(); // 返修②：HTML sink 写面后置 enforcement 脏位（注入 meta 同块内生效，013 face）

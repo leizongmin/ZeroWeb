@@ -745,3 +745,7 @@ include!("js_dom_bridge_tests/part254_k315_fullscreen_showpopover_invalid_state_
 // 刀k384（wptfyi-dom，2026-12-14）：模板接收者流写落位钉测——宿主清容＋contents
 // 独立槽＋写拒轻中止保内容（面注释见文件头）。
 include!("js_dom_bridge_tests/part254_k384_stream_template_pins.rs");
+// 刀k385（wptfyi-dom，2026-12-14）：审门前置＋政策通道＋runScripts 授权写钉测
+// ——unvetted 违规派发/解析 sink runScripts 免审/extra args 透传/viaPolicy 跳
+// createHTML/empty-config 转换（面注释见文件头）。
+include!("js_dom_bridge_tests/part255_k385_tt_parser_options_pins.rs");

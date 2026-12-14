@@ -1610,7 +1610,19 @@
       if (added[i]) clean += _zwSanBridge.serialize(added[i]);
     }
     clean = _zwSanPlaintextTailStrip(clean, added);
-    var doc = legacy(clean);
+    // 刀k385：净化中间串是管线内部产物——经 legacy（part03 sink 门）回环时置
+    // `__zwTtSinkGateBypass` 窗旗免二次 TT 转换（旧形在 enforced＋createHTML-only
+    // 政策面误唤 default createHTML／误派违规——parseHTMLUnsafe「allowed」族
+    // （empty sanitizer config / TrustedHTMLParserOptions / vetted config）红根
+    // 因；unvetted 输入在包装 strict 审门已抛，永不达此臂）。同步窗无重入
+    //（k342 `__zwSanPoChainBypass` 同纪律）。
+    try { globalThis.__zwTtSinkGateBypass = true; } catch (_eK385b1) {}
+    var doc;
+    try {
+      doc = legacy(clean);
+    } finally {
+      try { globalThis.__zwTtSinkGateBypass = false; } catch (_eK385b2) {}
+    }
     // 刀⑭（s10k14）：文档级骨架过滤＋DOCTYPE 注入。骨架走 _zwSanElementVerdict
     // 同源语义（elements 定义但未列→remove＝tc1/3/5/6/7/8 期望的 head-less/
     // html-only/空文档形；html remove→整文档清空）；safe 基线表不含
@@ -1694,13 +1706,43 @@
           // options 传 {}——parsehtmlunsafe 语料「can inject a sanitizer config」
           // 无第二参脸；返回值校验 TypeError；TrustedParserOptions 印直通）。
           // 非 enforcement 页零变化。
+          // 刀k385：lenient 换 strict 审门（`__zwPosVetParserOptions`）——
+          // unvetted 需审面＝违规＋TypeError（sample "Document parseHTMLUnsafe|"；
+          // 旧形 throw 实为净化中间串二次门，sample 带载荷＝语料 sample 断言红）；
+          // 第 4 参 vetRunScripts=false（hasRunScripts=false sink——runScripts 非
+          // 本接口字典成员，「as runScripts is not an option」免审直通）。
+          // viaPolicy 政策通道置 `__zwTtSinkGateBypass` 窗旗（part03 sink 门
+          // 消费）：direct-legacy 臂对 raw 输入免二次 TT 转换（#615 vetted
+          // options satisfies 语义——prevent-createHTML 断言面）。净化臂内部
+          // 串的旗窗在 `_zwSanParseHtmlImpl` 自置（不依赖 viaPolicy——vetting-free
+          // {sanitizer:{}} 净化产物同样合法直落）。
+          // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
           var _p10Enf = typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced();
-          if (_p10Enf && typeof globalThis.__zwSanProcessParserOptions === 'function') {
-            options = globalThis.__zwSanProcessParserOptions(options);
+          var _p10Via = false;
+          if (_p10Enf && typeof globalThis.__zwPosVetParserOptions === 'function') {
+            var _prK385pu = globalThis.__zwPosVetParserOptions(options, 'Document parseHTMLUnsafe', false, false);
+            options = _prK385pu.options;
+            _p10Via = _prK385pu.viaPolicy === true;
           }
           var s = (options !== null && typeof options === 'object') ? options.sanitizer : undefined;
-          if (s === undefined || s === null) return _zwSanLegacyUnsafe(html);
-          return _zwSanParseHtmlImpl(html, options, false);
+          if (_p10Via) { try { globalThis.__zwTtSinkGateBypass = true; } catch (_eK385bp) {} }
+          try {
+            if (s === undefined || s === null) return _zwSanLegacyUnsafe(html);
+            // 刀k385 r2：s-set 分支（净化管线）不经 part03 sink 门——raw 串的
+            // TT 转换须在管线前显式补（enforced＋审门在座＋非政策通道）：语料
+            // 「string with an empty sanitizer config is converted by createHTML」
+            // 断言 createHTMLCalls===1；管线内部 legacy(clean) 已在
+            // _zwSanParseHtmlImpl 旗窗内直通（k385 旗纪律），不再二次转换。
+            // 审门缺席回退旧形（管线内部二次门），零漂移。
+            if (_p10Enf && !_p10Via
+                && typeof globalThis.__zwPosVetParserOptions === 'function'
+                && typeof globalThis.__zwTtSinkValue === 'function') {
+              html = String(globalThis.__zwTtSinkValue('TrustedHTML', html, 'Document parseHTMLUnsafe'));
+            }
+            return _zwSanParseHtmlImpl(html, options, false);
+          } finally {
+            if (_p10Via) { try { globalThis.__zwTtSinkGateBypass = false; } catch (_eK385bp2) {} }
+          }
         };
         try { Object.defineProperty(globalThis.Document.parseHTMLUnsafe, 'name', { value: 'parseHTMLUnsafe', configurable: true }); } catch (_e140UnN) {}
         try { globalThis.Document.__zwSanUnsafeWrapped = true; } catch (_eWrap) {}
