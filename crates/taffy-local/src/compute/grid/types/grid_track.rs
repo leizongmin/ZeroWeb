@@ -57,6 +57,14 @@ pub(in super::super) struct GridTrack {
     /// A temporary scratch value when "distributing space"
     /// See: https://www.w3.org/TR/css3-grid-layout/#infinitely-growable
     pub infinitely_growable: bool,
+
+    /// ZW-K3834: intrinsic floor for tracks inside the single auto-repetition
+    /// (`repeat(auto-fill|auto-fit, <intrinsic-or-fixed-size>)`). css-grid-1 §7.2.5 sizes
+    /// automatic repetition tracks by the items' min-content contribution; the grid-lanes
+    /// oracle applies that contribution uniformly to every repetition instance (all lanes
+    /// inherit the common repetition size) before §12.8 Stretch auto Tracks redistributes
+    /// the remainder. 0.0 = no floor (tracks outside the auto-repetition and gutters).
+    pub auto_repeat_intrinsic_floor: f32,
 }
 
 impl GridTrack {
@@ -79,6 +87,7 @@ impl GridTrack {
             base_size_planned_increase: 0.0,
             growth_limit_planned_increase: 0.0,
             infinitely_growable: false,
+            auto_repeat_intrinsic_floor: 0.0,
         }
     }
 

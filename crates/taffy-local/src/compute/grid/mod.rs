@@ -175,6 +175,31 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         None => AutoRepeatStrategy::MinRepetitionsThatDoOverflow,
     });
 
+    // ZW-K3834: auto-repeat 段内内在轨道的重复计数与统一取底都用 item 的最大确定
+    // 外尺寸（css-grid-1 §7.2.5 以 min-content contribution 定寸）。摆放（§7.5）在
+    // 显式轨解析之后才能进行，此阶段唯一可得的内容基尺寸是 item 的确定 outer size
+    //（definite size + margin/border/padding）；内容定寸（width:auto 等）item 的
+    // 真实贡献要到 §12.5 才可测，此处按 0 计。
+    // FIXME(k3834): 内容定寸 item 的 min-content 贡献需预置测量通道，目前按 0 计。
+    let mut intrinsic_contribution = Size { width: 0.0, height: 0.0 };
+    for child_id in tree.child_ids(node) {
+        let child_style = tree.get_grid_child_style(child_id);
+        if child_style.box_generation_mode() == BoxGenerationMode::None
+            || child_style.position() == Position::Absolute
+        {
+            continue;
+        }
+        let calc = |val, basis| tree.calc(val, basis);
+        let definite_size = child_style.size().map(|dim| dim.into_option().unwrap_or(0.0));
+        let child_offsets = child_style.padding().resolve_or_zero(auto_fit_container_size.width, calc)
+            + child_style.border().resolve_or_zero(auto_fit_container_size.width, calc)
+            + child_style.margin().resolve_or_zero(auto_fit_container_size.width, calc);
+        intrinsic_contribution.width =
+            f32_max(intrinsic_contribution.width, definite_size.width + child_offsets.horizontal_axis_sum());
+        intrinsic_contribution.height =
+            f32_max(intrinsic_contribution.height, definite_size.height + child_offsets.vertical_axis_sum());
+    }
+
     // Compute the number of rows and columns in the explicit grid *template*
     // (explicit tracks from grid_areas are computed separately below)
     let (col_auto_repetition_count, grid_template_col_count) = compute_explicit_grid_size_in_axis(
@@ -183,6 +208,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         auto_repeat_fit_strategy.width,
         |val, basis| tree.calc(val, basis),
         AbsoluteAxis::Horizontal,
+        intrinsic_contribution.width,
     );
     let (row_auto_repetition_count, grid_template_row_count) = compute_explicit_grid_size_in_axis(
         &style,
@@ -190,6 +216,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         auto_repeat_fit_strategy.height,
         |val, basis| tree.calc(val, basis),
         AbsoluteAxis::Vertical,
+        intrinsic_contribution.height,
     );
 
     // type CustomIdent<'a> = <<Tree as LayoutPartialTree>::CoreContainerStyle<'_> as CoreStyle>::CustomIdent;
@@ -249,6 +276,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         column_track_counts_for_init,
         &style,
         AbsoluteAxis::Horizontal,
+        intrinsic_contribution.width,
         |column_index| {
             let occupancy_index = if direction.is_rtl() {
                 rtl_column_occupancy_index_for_initialization(column_index, final_col_counts)
@@ -258,9 +286,14 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
             cell_occupancy_matrix.column_is_occupied(occupancy_index)
         },
     );
-    initialize_grid_tracks(&mut rows, final_row_counts, &style, AbsoluteAxis::Vertical, |row_index| {
-        cell_occupancy_matrix.row_is_occupied(row_index)
-    });
+    initialize_grid_tracks(
+        &mut rows,
+        final_row_counts,
+        &style,
+        AbsoluteAxis::Vertical,
+        intrinsic_contribution.height,
+        |row_index| cell_occupancy_matrix.row_is_occupied(row_index),
+    );
     if direction.is_rtl() {
         reverse_non_gutter_tracks(&mut columns, final_col_counts);
     }

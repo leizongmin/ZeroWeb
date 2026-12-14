@@ -20,13 +20,24 @@ pub(crate) enum AutoRepeatStrategy {
     MinRepetitionsThatDoOverflow,
 }
 
+/// ZW-K3834 刀面指纹（auto-repeat 内在轨道受理）：bin 内 grep -a 可验。
+#[used]
+#[allow(dead_code)]
+static K3834_AUTOREPEAT_INTRINSIC_FACE: [u8; 32] = *b"ZW-K3834-AUTOREPEAT-INTRINSIC-01";
+
 /// Compute the number of rows and columns in the explicit grid
+///
+/// `intrinsic_contribution` is the items' maximum definite outer size in this axis
+/// (css-grid-1 §7.2.5 sizes automatic repetition tracks by the min-content contribution;
+/// pre-placement only definite sizes are known, so intrinsic (`auto`/`min-content`/
+/// `max-content`/`fit-content`) tracks inside the single auto-repetition take this value).
 pub(crate) fn compute_explicit_grid_size_in_axis(
     style: &impl GridContainerStyle,
     auto_fit_container_size: Option<f32>,
     auto_fit_strategy: AutoRepeatStrategy,
     resolve_calc_value: impl Fn(*const (), f32) -> f32,
     axis: AbsoluteAxis,
+    intrinsic_contribution: f32,
 ) -> (u16, u16) {
     let template = match axis {
         AbsoluteAxis::Horizontal => style.grid_template_columns(),
@@ -65,15 +76,22 @@ pub(crate) fn compute_explicit_grid_size_in_axis(
         .sum::<u16>();
 
     let auto_repetition_count: u16 = template.clone().filter(|track_def| track_def.is_auto_repetition()).count() as u16;
-    let all_track_defs_have_fixed_component = template.clone().all(|track_def| match track_def {
-        GenericGridTemplateComponent::Single(sizing_function) => sizing_function.has_fixed_component(),
-        GenericGridTemplateComponent::Repeat(repeat) => {
-            repeat.tracks().all(|sizing_function| sizing_function.has_fixed_component())
-        }
-    });
-
-    let template_is_valid =
-        auto_repetition_count == 0 || (auto_repetition_count == 1 && all_track_defs_have_fixed_component);
+    // ZW-K3834: 只有 auto-repeat 之外的轨道（Single 与固定次数 Repeat）仍要求至少一侧
+    // 为固定尺寸——它们的假想尺寸直接进入重复计数的除法。auto-repeat 自身内部允许
+    // 内在尺寸（css-grid-1 §7.2.5 自动尺寸取 item 最小贡献；grid-lanes 拓展文法
+    // `[ <fixed-size> | auto ]`，WPT css-grid grid-lanes intrinsic-auto-repeat 簇），
+    // 重复段内内在轨道的假想尺寸在下方求和中取 `intrinsic_contribution`。
+    let template_is_valid = auto_repetition_count == 0
+        || (auto_repetition_count == 1
+            && template.clone().all(|track_def| match track_def {
+                GenericGridTemplateComponent::Single(sizing_function) => sizing_function.has_fixed_component(),
+                GenericGridTemplateComponent::Repeat(repeat) => match repeat.count() {
+                    RepetitionCount::Count(_) => {
+                        repeat.tracks().all(|sizing_function| sizing_function.has_fixed_component())
+                    }
+                    RepetitionCount::AutoFit | RepetitionCount::AutoFill => true,
+                },
+            }));
 
     // If the template is invalid because it contains multiple auto-repetition definitions or it combines an auto-repetition
     // definition with non-fixed-size track sizing functions, then disregard it entirely and default to zero explicit tracks
@@ -118,6 +136,28 @@ pub(crate) fn compute_explicit_grid_size_in_axis(
                 max_size.map(|max| max.maybe_max(min_size)).or(min_size).unwrap()
             }
 
+            /// ZW-K3834: auto-repeat 段内轨道的假想尺寸。定值轨道与 [`track_definite_value`]
+            /// 同语义；两侧皆非定值（auto / min-content / max-content / fit-content）时，
+            /// css-grid-1 §7.2.5 以 item 最小内容贡献（`intrinsic_contribution`）定寸，
+            /// fit-content 的定值上限再封顶该贡献（fit-content(200px) + 30px item → 30px）。
+            fn track_repetition_size(
+                sizing_function: TrackSizingFunction,
+                parent_size: Option<f32>,
+                calc_resolver: &impl Fn(*const (), f32) -> f32,
+                intrinsic_contribution: f32,
+            ) -> f32 {
+                let max_size = sizing_function.max.definite_value(parent_size, calc_resolver);
+                let min_size = sizing_function.min.definite_value(parent_size, calc_resolver);
+                if let Some(size) = max_size.map(|max| max.maybe_max(min_size)).or(min_size) {
+                    return size;
+                }
+                sizing_function
+                    .max
+                    .definite_limit(parent_size, calc_resolver)
+                    .map(|limit| limit.min(intrinsic_contribution))
+                    .unwrap_or(intrinsic_contribution)
+            }
+
             let non_repeating_track_used_space: f32 = template
                 .clone()
                 .map(|track_def| match track_def {
@@ -142,7 +182,9 @@ pub(crate) fn compute_explicit_grid_size_in_axis(
 
             // Compute the amount of space that a single repetition of the repeated track list takes
             let per_repetition_track_used_space: f32 = repetition_definition_iter
-                .map(|sizing_function| track_definite_value(sizing_function, parent_size, &resolve_calc_value))
+                .map(|sizing_function| {
+                    track_repetition_size(sizing_function, parent_size, &resolve_calc_value, intrinsic_contribution)
+                })
                 .sum::<f32>();
 
             // We special case the first repetition here because the number of gaps in the first repetition
@@ -200,11 +242,18 @@ pub(crate) fn compute_explicit_grid_size_in_axis(
 
 /// Resolve the track sizing functions of explicit tracks, automatically created tracks, and gutters
 /// given a set of track counts and all of the relevant styles
+///
+/// `intrinsic_contribution` (ZW-K3834) is the same items' maximum definite outer size as in
+/// [`compute_explicit_grid_size_in_axis`]; it is stamped onto every intrinsic (auto /
+/// min-content / max-content / fit-content max) track created from the single auto-repetition
+/// as `auto_repeat_intrinsic_floor` for the pre-stretch uniform seeding (css-grid-1 §7.2.5
+/// + grid-lanes oracle semantics).
 pub(super) fn initialize_grid_tracks(
     tracks: &mut Vec<GridTrack>,
     counts: TrackCounts,
     style: &impl GridContainerStyle,
     axis: AbsoluteAxis,
+    intrinsic_contribution: f32,
     track_has_items: impl Fn(usize) -> bool,
 ) {
     // Extract styles
@@ -294,6 +343,13 @@ pub(super) fn initialize_grid_tracks(
                             for track_def in iter.take(auto_repeated_track_count) {
                                 let mut track =
                                     GridTrack::new(track_def.min_sizing_function(), track_def.max_sizing_function());
+                                // ZW-K3834: 内在轨道（max = auto/min-content/max-content/
+                                // fit-content）盖 min-content 贡献印——track sizing 在
+                                // §12.8 前按此印做整段统一取底（auto-fit 塌缩轨道塌缩
+                                // 时同印作废，取底步跳过 is_collapsed）。
+                                if track.max_track_sizing_function.is_intrinsic() {
+                                    track.auto_repeat_intrinsic_floor = intrinsic_contribution;
+                                }
                                 let mut gutter = GridTrack::gutter(gap);
 
                                 // Auto-fit tracks that don't contain should be collapsed.
@@ -388,6 +444,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            0.0,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -395,6 +452,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            0.0,
         );
         assert_eq!(col_count, 2);
         assert_eq!(row_count, 4);
@@ -419,6 +477,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            0.0,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -426,6 +485,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            0.0,
         );
         assert_eq!(col_count, 3);
         assert_eq!(row_count, 4);
@@ -450,6 +510,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            0.0,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -457,6 +518,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            0.0,
         );
         assert_eq!(col_count, 3);
         assert_eq!(row_count, 4);
@@ -481,6 +543,7 @@ mod test {
             AutoRepeatStrategy::MinRepetitionsThatDoOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            0.0,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -488,6 +551,7 @@ mod test {
             AutoRepeatStrategy::MinRepetitionsThatDoOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            0.0,
         );
         assert_eq!(col_count, 3);
         assert_eq!(row_count, 4);
@@ -512,6 +576,7 @@ mod test {
             AutoRepeatStrategy::MinRepetitionsThatDoOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            0.0,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -519,6 +584,7 @@ mod test {
             AutoRepeatStrategy::MinRepetitionsThatDoOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            0.0,
         );
         assert_eq!(col_count, 4);
         assert_eq!(row_count, 5);
@@ -543,6 +609,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            0.0,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -550,6 +617,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            0.0,
         );
         assert_eq!(col_count, 4); // 2 repetitions * 2 repeated tracks = 4 tracks in total
         assert_eq!(row_count, 6); // 3 repetitions * 2 repeated tracks = 4 tracks in total
@@ -575,6 +643,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            0.0,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -582,6 +651,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            0.0,
         );
         assert_eq!(col_count, 2); // 2 tracks + 1 gap
         assert_eq!(row_count, 3); // 3 tracks + 2 gaps
@@ -606,6 +676,7 @@ mod test {
             AutoRepeatStrategy::MinRepetitionsThatDoOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            0.0,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -613,6 +684,7 @@ mod test {
             AutoRepeatStrategy::MinRepetitionsThatDoOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            0.0,
         );
         assert_eq!(col_count, 3);
         assert_eq!(row_count, 1);
@@ -638,6 +710,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            0.0,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -645,6 +718,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            0.0,
         );
         assert_eq!(col_count, 3); // 3 tracks + 2 gaps
         assert_eq!(row_count, 2); // 2 tracks + 1 gap
@@ -670,6 +744,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Horizontal,
+            0.0,
         );
         let (auto_row_reps, row_count) = compute_explicit_grid_size_in_axis(
             &grid_style,
@@ -677,6 +752,7 @@ mod test {
             AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
             |_, _| 42.42,
             AbsoluteAxis::Vertical,
+            0.0,
         );
         assert_eq!(col_count, 5); // 40px horizontal padding
         assert_eq!(row_count, 4); // 20px vertical padding
@@ -710,7 +786,7 @@ mod test {
 
         // Call function
         let mut tracks = Vec::new();
-        initialize_grid_tracks(&mut tracks, track_counts, &grid_style, AbsoluteAxis::Horizontal, |_| false);
+        initialize_grid_tracks(&mut tracks, track_counts, &grid_style, AbsoluteAxis::Horizontal, 0.0, |_| false);
 
         // Assertions
         let expected = vec![
@@ -746,5 +822,213 @@ mod test {
             assert_eq!(actual.min_track_sizing_function, min, "Track {idx} (0-based index)");
             assert_eq!(actual.max_track_sizing_function, max, "Track {idx} (0-based index)");
         }
+    }
+
+    // ZW-K3834 钉测：auto-repeat 内在轨道的重复计数与内在贡献印。断言真值源 =
+    // grid-lanes intrinsic-auto-repeat 语料 oracle（parsing/grid-template-*-intrinsic-
+    // auto-repeat-computed*.tentative.html + grid-lanes withcontent 页），非设计推演。
+
+    fn k3834_style(
+        template: Vec<crate::style::GridTemplateComponent<DefaultCheapStr>>,
+        size: f32,
+    ) -> Style<DefaultCheapStr> {
+        Style {
+            display: Display::Grid,
+            size: Size { width: length(size), height: length(size) },
+            grid_template_columns: template,
+            ..Default::default()
+        }
+    }
+
+    /// `repeat(auto-fill, auto)` + 30px item 贡献、300px 容器 → floor(300/30) = 10 次
+    /// （grid-lanes withcontent 页 `30px×10` oracle 的计数臂）。
+    #[test]
+    fn k3834_auto_fill_intrinsic_counts_from_item_contribution() {
+        use crate::style::RepetitionCount::AutoFill;
+        let grid_style = k3834_style(vec![repeat(AutoFill, vec![auto()])], 300.0);
+        let preferred_size = grid_style.size.map(|s| s.into_option());
+        let (reps, count) = compute_explicit_grid_size_in_axis(
+            &grid_style,
+            preferred_size.get_abs(AbsoluteAxis::Horizontal),
+            AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
+            |_, _| 42.42,
+            AbsoluteAxis::Horizontal,
+            30.0,
+        );
+        assert_eq!(reps, 10);
+        assert_eq!(count, 10);
+    }
+
+    /// 无 item（贡献 0）：内在轨道段假想尺寸 0 → 单次重复退化（R5573 同径），
+    /// 计数 1（parsing intrinsic-auto-repeat-computed 页 `1px 0px 3px` oracle 的计数臂）。
+    #[test]
+    fn k3834_auto_fill_intrinsic_no_items_yields_single_repetition() {
+        use crate::style::RepetitionCount::AutoFill;
+        let grid_style = k3834_style(vec![length(1.0), repeat(AutoFill, vec![auto()]), length(3.0)], 1.0);
+        let preferred_size = grid_style.size.map(|s| s.into_option());
+        let (reps, count) = compute_explicit_grid_size_in_axis(
+            &grid_style,
+            preferred_size.get_abs(AbsoluteAxis::Horizontal),
+            AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
+            |_, _| 42.42,
+            AbsoluteAxis::Horizontal,
+            0.0,
+        );
+        assert_eq!(reps, 1);
+        assert_eq!(count, 3);
+    }
+
+    /// `repeat(auto-fit, auto)` 计数与 auto-fill 同径（withcontent 页 `300px 0px×9`
+    /// oracle 的计数臂；塌缩与 §12.8 拉伸由 initialize/track sizing 承担）。
+    #[test]
+    fn k3834_auto_fit_intrinsic_count_matches_auto_fill() {
+        use crate::style::RepetitionCount::AutoFit;
+        let grid_style = k3834_style(vec![repeat(AutoFit, vec![auto()])], 300.0);
+        let preferred_size = grid_style.size.map(|s| s.into_option());
+        let (reps, count) = compute_explicit_grid_size_in_axis(
+            &grid_style,
+            preferred_size.get_abs(AbsoluteAxis::Horizontal),
+            AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
+            |_, _| 42.42,
+            AbsoluteAxis::Horizontal,
+            30.0,
+        );
+        assert_eq!(reps, 10);
+        assert_eq!(count, 10);
+    }
+
+    /// fit-content(200px) 段内定值上限封顶贡献：30px item → 段内假想尺寸 30 而非 200
+    /// （rows-withcontent 页 `22px [f g h] 30px` oracle 的计数臂）。
+    #[test]
+    fn k3834_fit_content_intrinsic_capped_by_contribution() {
+        use crate::style::RepetitionCount::AutoFill;
+        let grid_style = k3834_style(vec![repeat(AutoFill, vec![fit_content(length(200.0))])], 300.0);
+        let preferred_size = grid_style.size.map(|s| s.into_option());
+        let (reps, count) = compute_explicit_grid_size_in_axis(
+            &grid_style,
+            preferred_size.get_abs(AbsoluteAxis::Horizontal),
+            AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
+            |_, _| 42.42,
+            AbsoluteAxis::Horizontal,
+            30.0,
+        );
+        assert_eq!(reps, 10);
+        assert_eq!(count, 10);
+    }
+
+    /// 混形 `21px repeat(auto-fill, 22px auto) 24px`：段内 22 + 30 = 52/次，容器 300
+    /// → 21+24+4×52 = 253 ≤ 300 且 5 次溢出 → 4 次（rows-withcontent 页 `41.75px`
+    /// oracle 的计数臂：§12.8 再把 47px 余量均分给 4 条 auto 轨 → 41.75px）。
+    #[test]
+    fn k3834_mixed_fixed_and_intrinsic_repetition_count() {
+        use crate::style::RepetitionCount::AutoFill;
+        let grid_style = k3834_style(
+            vec![length(21.0), repeat(AutoFill, vec![length(22.0), auto()]), length(24.0)],
+            300.0,
+        );
+        let preferred_size = grid_style.size.map(|s| s.into_option());
+        let (reps, count) = compute_explicit_grid_size_in_axis(
+            &grid_style,
+            preferred_size.get_abs(AbsoluteAxis::Horizontal),
+            AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
+            |_, _| 42.42,
+            AbsoluteAxis::Horizontal,
+            30.0,
+        );
+        assert_eq!(reps, 4);
+        assert_eq!(count, 10); // 2 fixed + 4 × 2
+    }
+
+    /// 多个 auto-repeat 仍整模板无效（文法上限 1 个，与既有语义一致）。
+    #[test]
+    fn k3834_multiple_auto_repeats_still_invalid() {
+        use crate::style::RepetitionCount::{AutoFill, AutoFit};
+        let grid_style = k3834_style(vec![repeat(AutoFill, vec![auto()]), repeat(AutoFill, vec![auto()])], 300.0);
+        let preferred_size = grid_style.size.map(|s| s.into_option());
+        let (reps, count) = compute_explicit_grid_size_in_axis(
+            &grid_style,
+            preferred_size.get_abs(AbsoluteAxis::Horizontal),
+            AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
+            |_, _| 42.42,
+            AbsoluteAxis::Horizontal,
+            30.0,
+        );
+        assert_eq!(reps, 0);
+        assert_eq!(count, 0);
+    }
+
+    /// auto-repeat 之外的内在 Single 仍拒（auto 与 auto-repeat 并存非法；
+    /// `has_fixed_component` 外侧要求保留）。
+    #[test]
+    fn k3834_intrinsic_single_outside_repeat_still_invalid() {
+        use crate::style::RepetitionCount::AutoFill;
+        let grid_style = k3834_style(vec![auto(), repeat(AutoFill, vec![length(10.0)])], 300.0);
+        let preferred_size = grid_style.size.map(|s| s.into_option());
+        let (reps, count) = compute_explicit_grid_size_in_axis(
+            &grid_style,
+            preferred_size.get_abs(AbsoluteAxis::Horizontal),
+            AutoRepeatStrategy::MaxRepetitionsThatDoNotOverflow,
+            |_, _| 42.42,
+            AbsoluteAxis::Horizontal,
+            30.0,
+        );
+        assert_eq!(reps, 0);
+        assert_eq!(count, 0);
+    }
+
+    /// 内在贡献印：auto-repeat 段内内在轨道（max = auto）盖 30 印；非内在轨道
+    /// （定值 max）与 gutter 不盖。
+    #[test]
+    fn k3834_initialize_stamps_intrinsic_floor_in_auto_repeat() {
+        use crate::style::RepetitionCount::AutoFit;
+
+        let grid_style: Style<DefaultCheapStr> = Style {
+            display: Display::Grid,
+            gap: length(0.0),
+            grid_template_columns: vec![length(100.0), repeat(AutoFit, vec![auto(), length(40.0)])],
+            ..Default::default()
+        };
+        // 1 fixed + 2×2 auto-repeat tracks, none collapsed (both have "items")
+        let track_counts = TrackCounts { negative_implicit: 0, explicit: 5, positive_implicit: 0 };
+        let mut tracks = Vec::new();
+        initialize_grid_tracks(&mut tracks, track_counts, &grid_style, AbsoluteAxis::Horizontal, 30.0, |_| true);
+
+        // Track layout (with gutters): [gutter, 100px, gutter, auto, gutter, 40px, gutter, auto, gutter]
+        // auto() tracks (indexes 3 and 7 in the track vec) get the 30px floor stamped;
+        // fixed tracks and gutters keep floor 0.
+        let auto_track_a = &tracks[3];
+        let auto_track_b = &tracks[7];
+        assert!(auto_track_a.max_track_sizing_function.is_auto());
+        assert_eq!(auto_track_a.auto_repeat_intrinsic_floor, 30.0);
+        assert_eq!(auto_track_b.auto_repeat_intrinsic_floor, 30.0);
+        assert_eq!(tracks[1].auto_repeat_intrinsic_floor, 0.0); // fixed 100px track
+        assert_eq!(tracks[5].auto_repeat_intrinsic_floor, 0.0); // fixed 40px track
+        assert_eq!(tracks[0].auto_repeat_intrinsic_floor, 0.0); // gutter
+    }
+
+    /// 塌缩轨道（auto-fit 空轨）盖印后塌缩：collapse 只清 sizing 函数与 is_collapsed，
+    /// 取底步（track sizing）跳过 is_collapsed——此处钉塌缩位与印共存的事实。
+    #[test]
+    fn k3834_collapsed_tracks_keep_stamped_floor_but_flagged() {
+        use crate::style::RepetitionCount::AutoFit;
+
+        let grid_style: Style<DefaultCheapStr> = Style {
+            display: Display::Grid,
+            gap: length(0.0),
+            grid_template_columns: vec![repeat(AutoFit, vec![auto()])],
+            ..Default::default()
+        };
+        let track_counts = TrackCounts { negative_implicit: 0, explicit: 2, positive_implicit: 0 };
+        let mut tracks = Vec::new();
+        // Track 0 has items (occupied), track 1 empty → collapsed
+        initialize_grid_tracks(&mut tracks, track_counts, &grid_style, AbsoluteAxis::Horizontal, 30.0, |idx| idx == 0);
+
+        let occupied = &tracks[1]; // [gutter, track0, gutter, track1, gutter]
+        let collapsed = &tracks[3];
+        assert!(!occupied.is_collapsed);
+        assert_eq!(occupied.auto_repeat_intrinsic_floor, 30.0);
+        assert!(collapsed.is_collapsed);
+        assert_eq!(collapsed.min_track_sizing_function, MinTrackSizingFunction::ZERO);
+        assert_eq!(collapsed.max_track_sizing_function, MaxTrackSizingFunction::ZERO);
     }
 }

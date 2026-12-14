@@ -407,6 +407,19 @@ pub(super) fn track_sizing_algorithm<Tree: LayoutPartialTree>(
         axis_available_space_for_expansion,
     );
 
+    // ZW-K3834: auto-repeat 段内在轨道统一取底（css-grid-1 §7.2.5 + grid-lanes oracle
+    // 语义）。内在轨道（auto/min-content/max-content/fit-content）的重复计数以 item
+    // 最小内容贡献定寸；lanes 语义把同一贡献统一施于整段每个重复实例——空内在轨道
+    // 基尺寸取底到该贡献后，§12.8 把剩余空间均分给 auto max 轨道（41.75px = 30 + 47/4
+    // 形态见证）。取底放在 maximise（fit-content 增长上限受 max-content 封顶，先取底
+    // 会被 maximise 按上限回缩）与 §12.8（auto 轨道吸收余量）之间；塌缩轨道（auto-fit
+    // 空轨）作废取底保持 0px。
+    for track in axis_tracks.iter_mut() {
+        if !track.is_collapsed && track.base_size < track.auto_repeat_intrinsic_floor {
+            track.base_size = track.auto_repeat_intrinsic_floor;
+        }
+    }
+
     // 11.8. Stretch auto Tracks
     // This step expands tracks that have an auto max track sizing function by dividing any remaining positive, definite free space equally amongst them.
     if axis_alignment == AlignContent::STRETCH {
