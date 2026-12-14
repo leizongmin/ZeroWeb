@@ -28,6 +28,11 @@ static K271_CYCLE_CHANNEL_FACE: [u8; 28] = *b"ZW-K271-CYCLE-CHANNEL-FACE-1";
 #[allow(dead_code)]
 static K313_CC_MATH_CASCADE_FACE: [u8; 28] = *b"ZW-K313-CC-MATH-CASCADE-FACE";
 
+// k381 刀面指纹（revert 族保留键槽位孪生弃置）：bin 内 grep -a 可验。
+#[used]
+#[allow(dead_code)]
+static K381_REVERT_SLOT_TWIN_FACE: [u8; 32] = *b"ZW-K381-REVERT-SLOT-TWIN-DROP-01";
+
 /// CSS 声明来源。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Origin {
@@ -960,7 +965,29 @@ fn cascade_impl<'a>(
             // origin 回退均非逻辑别名名，不受影响。
             // https://drafts.csswg.org/css-cascade-5/#revert-layer
             let retained_keyword = winner.is_none() && is_css_wide_keyword(w.value);
-            if !retained_keyword || !crate::inheritance::is_logical_property_name(property) {
+            // k381：revert 族保留键的槽位孪生弃置——简写名（known_properties 含
+            // "font" 等，`all` 展开按注册表生成简写名 virtual；`margin: revert-layer`
+            // 直写形经 expand_shorthands css-wide 不展开同样以简写名到达）与物理
+            // 别名（margin-top 等）的保留 revert 键入 result 后，apply/延迟臂按
+            // unset 语义组写物理槽：简写名组写与同 map 长手 UA 胜者的先后随
+            // HashMap 迭代序＝per-render 硬币（探针 A6 六跑 4/2 翻面，inherit.rs
+            // "font" 组继承臂写 font_style 实证）；物理 revert-layer 别名经 R4449
+            // 槽位仲裁 CascadeOrder 消解——author order 恒 > UA order，确定性压掉
+            // UA 逻辑胜者（blockquote margin 16px→0px 恒红，探针 C2/B3）。revert
+            // 族键不可自洽解析（语义＝回退更低 tier，需同 map 内长手/UA 条目携带
+            // 该信息），弃置后孤立形 absent ≡ 非继承 initial ≡ 既有 unset 简化语义
+            // 零漂移。裸 `revert` 在物理别名名下保留（find_revert_fallback 槽映射
+            // 臂工作正常，revert-val-005 通道）；inherit/initial/unset 自洽解析
+            // 保留不动。
+            // https://drafts.csswg.org/css-cascade-5/#revert-layer
+            let retained_revert_slot_twin = retained_keyword
+                && (is_revert_layer_value(w.value) || is_revert_value(w.value))
+                && (crate::shorthand::is_shorthand_property(property)
+                    || (is_revert_layer_value(w.value)
+                        && crate::inheritance::is_physical_alias_property_name(property)));
+            if !retained_keyword
+                || (!crate::inheritance::is_logical_property_name(property) && !retained_revert_slot_twin)
+            {
                 // k319（R5993）：revert-won 键入旁表，两形——截止产物胜者（revert
                 // 截止后取到更低 origin 声明，值已非 "revert" 文本）与保留裸 `revert`
                 // 关键字形（无更低 origin 候选，交 inheritance 回退）。记录值＝触发
@@ -3862,5 +3889,167 @@ mod tests {
             kw_subst_cutoff_select("color", &decls, &r1b, "revert-rule", false, &mut dummy).expect("更低规则存在");
         assert_eq!(value, "green");
         assert_eq!(order, r0);
+    }
+
+    // ===== k381：revert 族保留键槽位孪生弃置钉组 =====
+
+    /// k381（探针 A1 形）：UA 逻辑 margin + font-style + @layer `all: revert-layer`
+    /// 全展开——简写名（font）与物理别名（margin-top）保留键弃置，UA 胜者存活。
+    #[test]
+    fn k381_all_revert_layer_shorthand_physical_retained_dropped() {
+        let decls = vec![
+            CascadedDeclaration {
+                property: "margin-block-start",
+                value: "1em",
+                order: CascadeOrder::new(Origin::UserAgent, None, (0, 0, 0), 0, false),
+            },
+            CascadedDeclaration {
+                property: "margin-inline-start",
+                value: "40px",
+                order: CascadeOrder::new(Origin::UserAgent, None, (0, 0, 0), 1, false),
+            },
+            CascadedDeclaration {
+                property: "font-style",
+                value: "italic",
+                order: CascadeOrder::new(Origin::UserAgent, None, (0, 0, 0), 2, false),
+            },
+            CascadedDeclaration {
+                property: "all",
+                value: "revert-layer",
+                order: CascadeOrder::new(Origin::Author, Some(0), (0, 0, 0), 0, false),
+            },
+        ];
+        let result = cascade(decls, false);
+        assert_eq!(result.get("margin-block-start"), Some(&"1em".to_string()));
+        assert_eq!(result.get("margin-inline-start"), Some(&"40px".to_string()));
+        assert_eq!(result.get("font-style"), Some(&"italic".to_string()));
+        assert!(!result.contains_key("margin-top"), "物理别名保留键应弃置");
+        assert!(!result.contains_key("font"), "简写名保留键应弃置");
+        // 非孪生长手保留键照常透传（R2386 通道不受影响）。
+        assert_eq!(result.get("color"), Some(&"revert-layer".to_string()));
+    }
+
+    /// k381（探针 B3 形）：UA 逻辑 margin + @layer 直写物理
+    /// `margin-top: revert-layer`——保留键弃置，UA 逻辑胜者喂槽。
+    #[test]
+    fn k381_direct_physical_revert_layer_dropped_ua_logical_survives() {
+        let decls = vec![
+            CascadedDeclaration {
+                property: "margin-block-start",
+                value: "1em",
+                order: CascadeOrder::new(Origin::UserAgent, None, (0, 0, 0), 0, false),
+            },
+            CascadedDeclaration {
+                property: "margin-inline-start",
+                value: "40px",
+                order: CascadeOrder::new(Origin::UserAgent, None, (0, 0, 0), 1, false),
+            },
+            CascadedDeclaration {
+                property: "margin-top",
+                value: "revert-layer",
+                order: CascadeOrder::new(Origin::Author, Some(0), (0, 0, 0), 0, false),
+            },
+        ];
+        let result = cascade(decls, false);
+        assert!(!result.contains_key("margin-top"), "物理别名 revert-layer 保留键应弃置");
+        assert_eq!(result.get("margin-block-start"), Some(&"1em".to_string()));
+        assert_eq!(result.get("margin-inline-start"), Some(&"40px".to_string()));
+    }
+
+    /// k381（探针 A7/C1 形）：UA font-style + 简写名 `font: revert`——保留键弃置，
+    /// UA 长手胜者存活。
+    #[test]
+    fn k381_shorthand_revert_dropped_ua_longhand_survives() {
+        let decls = vec![
+            CascadedDeclaration {
+                property: "font-style",
+                value: "italic",
+                order: CascadeOrder::new(Origin::UserAgent, None, (0, 0, 0), 0, false),
+            },
+            CascadedDeclaration {
+                property: "font",
+                value: "revert",
+                order: CascadeOrder::new(Origin::Author, Some(0), (0, 0, 0), 0, false),
+            },
+        ];
+        let result = cascade(decls, false);
+        assert!(!result.contains_key("font"), "简写名 revert 保留键应弃置");
+        assert_eq!(result.get("font-style"), Some(&"italic".to_string()));
+    }
+
+    /// k381：物理别名**裸 `revert`** 保留键照常保留（k319 find_revert_fallback
+    /// 槽映射臂消费；revert-val-005 通道）。
+    #[test]
+    fn k381_retained_revert_physical_alias_kept_for_slot_fallback() {
+        let decls = vec![
+            CascadedDeclaration {
+                property: "font-style",
+                value: "italic",
+                order: CascadeOrder::new(Origin::UserAgent, None, (0, 0, 0), 0, false),
+            },
+            CascadedDeclaration {
+                property: "margin-top",
+                value: "revert",
+                order: CascadeOrder::new(Origin::Author, None, (0, 0, 0), 0, false),
+            },
+        ];
+        let result = cascade(decls, false);
+        assert_eq!(result.get("margin-top"), Some(&"revert".to_string()));
+    }
+
+    /// k381：弃置门只限 revert 族——`margin: inherit` 保留键照常透传（自洽解析）。
+    #[test]
+    fn k381_retained_non_revert_shorthand_kept() {
+        let decls = vec![CascadedDeclaration {
+            property: "margin",
+            value: "inherit",
+            order: CascadeOrder::new(Origin::Author, None, (0, 0, 0), 0, false),
+        }];
+        let result = cascade(decls, false);
+        assert_eq!(result.get("margin"), Some(&"inherit".to_string()));
+    }
+
+    /// k381：孤立长手 revert-layer 保留键照常透传（R2386 通道不变）。
+    #[test]
+    fn k381_lone_longhand_revert_layer_passthrough() {
+        let decls = vec![CascadedDeclaration {
+            property: "color",
+            value: "revert-layer",
+            order: CascadeOrder::new(Origin::Author, None, (0, 0, 0), 0, false),
+        }];
+        let result = cascade(decls, false);
+        assert_eq!(result.get("color"), Some(&"revert-layer".to_string()));
+    }
+
+    /// k381（探针 A6 全形 apply 复制）：UA display+font-style + @layer
+    /// `all: revert-layer` → inheritance 主循环后 font_style 槽恒 Italic
+    /// （弃置前该槽随胜者 map 迭代序在 Italic/Normal 翻面＝per-render 硬币）。
+    #[test]
+    fn k381_apply_deterministic_font_style_under_all_revert_layer() {
+        let decls = vec![
+            CascadedDeclaration {
+                property: "display",
+                value: "block",
+                order: CascadeOrder::new(Origin::UserAgent, None, (0, 0, 0), 0, false),
+            },
+            CascadedDeclaration {
+                property: "font-style",
+                value: "italic",
+                order: CascadeOrder::new(Origin::UserAgent, None, (0, 0, 0), 1, false),
+            },
+            CascadedDeclaration {
+                property: "all",
+                value: "revert-layer",
+                order: CascadeOrder::new(Origin::Author, Some(0), (0, 0, 0), 0, false),
+            },
+        ];
+        let cascaded = cascade(decls, false);
+        let parent = crate::ComputedStyle::default();
+        let style = crate::inheritance::compute_inherited_style(Some(&parent), &cascaded);
+        assert_eq!(
+            style.font_style,
+            zero_css_parser::values::FontStyleValue::Italic,
+            "UA italic 胜者必须存活（弃置前随迭代序翻面）"
+        );
     }
 }

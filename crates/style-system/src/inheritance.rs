@@ -726,6 +726,54 @@ pub(crate) fn is_logical_property_name(property: &str) -> bool {
     )
 }
 
+/// 物理别名属性判定（k381）——[`is_logical_property_name`] 各族的物理孪生名
+/// （css-logical-1 §overlapping-aliases 同槽竞争对侧）。k381 cascade 保留键
+/// 弃置门消费：revert 族保留键在物理别名名下入 result 后，R4449 槽位仲裁按
+/// CascadeOrder 消解——author order 恒 > UA order，物理别名保留键确定性压掉
+/// UA 逻辑名胜者（blockquote `margin: revert-layer` → margin 0px，探针 C2/B3
+/// 实证），弃置后由同 map 内逻辑名 UA 胜者喂槽（css-cascade-5 #revert-layer
+/// 「as if the property was not declared」语义）。
+/// <https://drafts.csswg.org/css-logical-1/#logical-propset-physical-equivalents>
+pub(crate) fn is_physical_alias_property_name(property: &str) -> bool {
+    matches!(
+        property,
+        "margin-top"
+            | "margin-right"
+            | "margin-bottom"
+            | "margin-left"
+            | "padding-top"
+            | "padding-right"
+            | "padding-bottom"
+            | "padding-left"
+            | "top"
+            | "right"
+            | "bottom"
+            | "left"
+            | "border-top-width"
+            | "border-right-width"
+            | "border-bottom-width"
+            | "border-left-width"
+            | "border-top-style"
+            | "border-right-style"
+            | "border-bottom-style"
+            | "border-left-style"
+            | "border-top-color"
+            | "border-right-color"
+            | "border-bottom-color"
+            | "border-left-color"
+            | "width"
+            | "height"
+            | "min-width"
+            | "min-height"
+            | "max-width"
+            | "max-height"
+            | "corner-top-left-shape"
+            | "corner-top-right-shape"
+            | "corner-bottom-left-shape"
+            | "corner-bottom-right-shape"
+    )
+}
+
 // css-fonts-4 §5.2 #relative-weights 相对权重表（bolder：<350→400、350-549→
 // 700、550-899→900、≥900 保持原值；lighter：<100 保持、100-549→100、
 // 550-749→400、≥750→700）——边界 350/550/900 与 100/550/750 实证钉面
