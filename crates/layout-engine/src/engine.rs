@@ -119,7 +119,9 @@ fn resolve_definite_width_border_box(style: &ComputedStyle, padding_border_w: f3
 
 /// 刀 A'（CSS Grid §7.2.6 resolved value）：遍历 taffy 树收集 grid 容器两轴
 /// used 轨道串。门 = taffy Display::Grid/InlineGrid 且 detailed info 非 None。
-/// 名集取容器 Style `grid_template_*_names`（converter 侧固定 repeat 已展开）。
+/// 名集取容器 Style `grid_template_*_names`（converter 侧固定 repeat 已展开；
+/// auto-repeat 名集按布局 resolved 显式轨数经 [`expand_grid_template_names`]
+/// 展开，不适用时透传平铺集）。
 /// https://drafts.csswg.org/css-grid-1/#resolved-track-list
 fn collect_grid_resolved_tracks(
     tree: &TaffyTree<NodeId>,
@@ -138,17 +140,31 @@ fn collect_grid_resolved_tracks(
         let taffy::DetailedLayoutInfo::Grid(info) = tree.detailed_layout_info(*t_id) else {
             continue;
         };
+        // k383③：auto-repeat 模板平铺名集按布局 resolved 显式轨数展开（Repeat
+        // 内名集插位＋边界合并）；展开不适用（None）时透传平铺集＝纯尺寸串回退。
+        let column_names = crate::converter::expand_grid_template_names(
+            style.grid_template_columns.as_slice(),
+            style.grid_template_column_names.as_slice(),
+            info.columns.explicit_tracks,
+        );
         let columns = crate::converter::serialize_grid_resolved_axis(
             info.columns.sizes.as_slice(),
             info.columns.negative_implicit_tracks,
             info.columns.explicit_tracks,
-            style.grid_template_column_names.as_slice(),
+            column_names
+                .as_deref()
+                .unwrap_or(style.grid_template_column_names.as_slice()),
+        );
+        let row_names = crate::converter::expand_grid_template_names(
+            style.grid_template_rows.as_slice(),
+            style.grid_template_row_names.as_slice(),
+            info.rows.explicit_tracks,
         );
         let rows = crate::converter::serialize_grid_resolved_axis(
             info.rows.sizes.as_slice(),
             info.rows.negative_implicit_tracks,
             info.rows.explicit_tracks,
-            style.grid_template_row_names.as_slice(),
+            row_names.as_deref().unwrap_or(style.grid_template_row_names.as_slice()),
         );
         map.insert(d_id, GridResolvedTracks { columns, rows });
     }

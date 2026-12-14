@@ -742,15 +742,103 @@ pub(super) fn convert_grid_line(value: &GridLineValue) -> taffy::style::GridPlac
 // resolved = computed（engine gCS 通道 None 回落静态串化承接）。
 // https://drafts.csswg.org/css-grid-1/#resolved-track-list
 
+/// k383③ bin 指纹（DCE 防剥课：#[used] static，strings 可验）。
+#[used]
+#[allow(dead_code)]
+static K3833_AUTOREPEAT_NAMES_FACE: [u8; 28] = *b"ZW-K3833-AUTOREPEAT-NAMES-01";
+
+/// auto-repeat 名集展开（css-grid-1 §7.2.6 used 值串化的名插位面）——刀 k383③。
+///
+/// auto-fill/auto-fit 模板的平铺名集（`Style::grid_template_*_names`）不含重复
+/// 展开（重复次数布局期才定）；此函数按组件结构＋布局 resolved 显式轨数
+/// `resolved_explicit` 反推放置重复数 R＝(E−静态轨数)/每重复轨数，把 Repeat
+/// 内名集逐重复展开，并按网格线合并相邻名集——合并序＝模板前置→rep leading
+/// →rep trailing（=下一 rep leading 前缘）→模板后置（withcontent 页 oracle
+/// 逐字驱动：`[b] [c]→[b c]`、整 repeat+auto-fit 三源交界 `[e f g] [h i] [j]`
+/// →`[e f g h i j]`）。
+///
+/// `flat` 平铺名集与组件对应约定（[`parse_grid_template_with_context`] 生产形）：
+/// `flat[i]` = 组件 i 前缘名集，`flat[components.len()]` = 模板尾集；整数
+/// repeat 已被 parser 展开为 Single 并把内名集并入 flat（本函数不重复展开）。
+///
+/// 返回 `None`＝不展开（上层回退平铺名集＝既有纯尺寸串行为）：无 auto-repeat
+/// 组件、整数 repeat 组件（converter 不产，防御回退）、双 auto-repeat（文法
+/// 非法面）、每重复零轨、E<静态轨数、除不尽、`flat` 与组件数失配、或展开后
+/// 线数 ≠ E+1（不变量核）。
+///
+/// R=0（auto-fit 零放置合法面）＝重复不贡献轨道与名集。
+/// https://drafts.csswg.org/css-grid-1/#resolved-track-list
+pub(crate) fn expand_grid_template_names(
+    components: &[taffy::style::GridTemplateComponent<String>],
+    flat: &[Vec<String>],
+    resolved_explicit: u16,
+) -> Option<Vec<Vec<String>>> {
+    use taffy::style::{GridTemplateComponent, RepetitionCount};
+
+    if flat.len() != components.len() + 1 {
+        return None;
+    }
+    // 静态轨数普查＋定位唯一 auto-repeat（每重复轨数）。
+    let mut static_tracks = 0usize;
+    let mut auto_rep: Option<usize> = None;
+    for comp in components {
+        match comp {
+            GridTemplateComponent::Single(_) => static_tracks += 1,
+            GridTemplateComponent::Repeat(rep) => {
+                // 整数 repeat 在 converter 产出里已展开为 Single；此形态保守回退。
+                if !matches!(rep.count, RepetitionCount::AutoFill | RepetitionCount::AutoFit) {
+                    return None;
+                }
+                if auto_rep.is_some() {
+                    return None;
+                }
+                auto_rep = Some(rep.tracks.len());
+            }
+        }
+    }
+    let per_rep = auto_rep?;
+    if per_rep == 0 || (resolved_explicit as usize) < static_tracks {
+        return None;
+    }
+    let rem = resolved_explicit as usize - static_tracks;
+    if !rem.is_multiple_of(per_rep) {
+        return None;
+    }
+    let reps = rem / per_rep;
+
+    // 线集拼接：out[k] = 第 k 条网格线（轨道 k 前缘）名集；相邻来源按遭遇序合并。
+    let mut out: Vec<Vec<String>> = vec![Vec::new()];
+    for (i, comp) in components.iter().enumerate() {
+        out.last_mut().expect("seed line").extend(flat[i].iter().cloned());
+        match comp {
+            GridTemplateComponent::Single(_) => out.push(Vec::new()),
+            GridTemplateComponent::Repeat(rep) => {
+                for _ in 0..reps {
+                    if let Some(leading) = rep.line_names.first() {
+                        out.last_mut().expect("boundary line").extend(leading.iter().cloned());
+                    }
+                    for t in 0..rep.tracks.len() {
+                        out.push(rep.line_names.get(t + 1).cloned().unwrap_or_default());
+                    }
+                }
+            }
+        }
+    }
+    out.last_mut()
+        .expect("final line")
+        .extend(flat[components.len()].iter().cloned());
+    (out.len() == resolved_explicit as usize + 1).then_some(out)
+}
+
 /// 单轴 used 轨道串化。入参：`sizes` = taffy DetailedGridTracksInfo::sizes
 ///（[负隐式, 显式, 正隐式] 原序，gutter 不含）；`neg`/`exp` = 负隐式/显式轨道数；
 /// `outer_names` = taffy Style `grid_template_*_names` 名集（converter 固定
 /// repeat 已展开 → 显式轨道 N+1 集形）。
 ///
 /// 名集拼接快速路径：`outer_names.len() == exp+1` 时按显式区边界插名（空集跳过
-///——`[] auto [ ]` 的空名集不产空括号）。auto-repeat 模板名集未展开（len 不符）
-/// → 退纯尺寸串。
-/// FIXME(css-grid §7.2.6): auto-repeat + 线名模板的名集展开挂账后续刀。
+///——`[] auto [ ]` 的空名集不产空括号）。auto-repeat 模板的名集展开由
+/// [`expand_grid_template_names`] 在调用侧先行完成；展开不适用（返回 None）时
+/// 上层透传平铺名集（len 不符）→ 退纯尺寸串。
 ///
 /// px 整数串化沿 gCS 串通道 half-down 契约（kc5r105 刀 ε 双通道双形——used
 /// width 同形；frac>0.5 上取整、≤0.5 下取整）。
@@ -905,5 +993,177 @@ mod track_calc_dimension_tests {
         let mixed_track = super::parse_single_track_with_context("calc(30% + 40px)", 16.0, 0.0, 0.0);
         let auto_track = super::parse_single_track_with_context("auto", 16.0, 0.0, 0.0);
         assert_eq!(mixed_track, auto_track);
+    }
+}
+
+#[cfg(test)]
+mod expand_grid_names_tests {
+    use super::{expand_grid_template_names, serialize_grid_resolved_axis};
+    use taffy::style::{GridTemplateComponent, GridTemplateRepetition, RepetitionCount, TrackSizingFunction};
+
+    fn single(px: f32) -> TrackSizingFunction {
+        match super::parse_single_track_with_context(&format!("{px}px"), 16.0, 0.0, 0.0) {
+            GridTemplateComponent::Single(t) => t,
+            _ => unreachable!("裸长度必产 Single 组件"),
+        }
+    }
+
+    fn names(sets: &[&[&str]]) -> Vec<Vec<String>> {
+        sets.iter().map(|s| s.iter().map(|n| n.to_string()).collect()).collect()
+    }
+
+    fn auto_rep(count: RepetitionCount, tracks: &[f32], line_names: &[&[&str]]) -> GridTemplateComponent<String> {
+        GridTemplateComponent::Repeat(GridTemplateRepetition {
+            count,
+            tracks: tracks.iter().map(|&p| single(p)).collect(),
+            line_names: names(line_names),
+        })
+    }
+
+    /// withcontent 页 form D 全字复刻（css-grid-1 §7.2.6 used 名插位）：两轨 rep
+    /// 边界合并 `[b]`+`[c]`→`[b c]`、尾 rep `[e]`+`[f]`→`[e f]`，串化逐字＝oracle。
+    #[test]
+    fn form_d_two_track_rep_matches_oracle() {
+        let comps = vec![
+            GridTemplateComponent::Single(single(21.0)),
+            auto_rep(RepetitionCount::AutoFill, &[22.0, 23.0], &[&["c"], &["d"], &["e"]]),
+            GridTemplateComponent::Single(single(24.0)),
+        ];
+        let flat = names(&[&["a"], &["b"], &["f"], &["g"]]);
+        let expanded = expand_grid_template_names(&comps, &flat, 12).expect("form D 可展开");
+        assert_eq!(expanded.len(), 13);
+        let mut sizes = vec![21.0];
+        for _ in 0..5 {
+            sizes.push(22.0);
+            sizes.push(23.0);
+        }
+        sizes.push(24.0);
+        assert_eq!(
+            serialize_grid_resolved_axis(&sizes, 0, 12, &expanded).unwrap(),
+            "[a] 21px [b c] 22px [d] 23px [e c] 22px [d] 23px [e c] 22px [d] 23px [e c] 22px [d] 23px [e c] 22px [d] 23px [e f] 24px [g]"
+        );
+    }
+
+    /// withcontent 页 form E 全字复刻：三名集 rep `[d e] [f g h] [i j k l]` 跨
+    /// 重复合并 `[i j k l d e]`、三源交界 `[i j k l]`+`[m n]`→`[i j k l m n]`。
+    #[test]
+    fn form_e_three_name_set_rep_matches_oracle() {
+        let comps = vec![
+            GridTemplateComponent::Single(single(21.0)),
+            auto_rep(
+                RepetitionCount::AutoFill,
+                &[22.0, 23.0],
+                &[&["d", "e"], &["f", "g", "h"], &["i", "j", "k", "l"]],
+            ),
+            GridTemplateComponent::Single(single(24.0)),
+        ];
+        let flat = names(&[&["a"], &["b", "c"], &["m", "n"], &["o"]]);
+        let expanded = expand_grid_template_names(&comps, &flat, 12).expect("form E 可展开");
+        let mut sizes = vec![21.0];
+        for _ in 0..5 {
+            sizes.push(22.0);
+            sizes.push(23.0);
+        }
+        sizes.push(24.0);
+        assert_eq!(
+            serialize_grid_resolved_axis(&sizes, 0, 12, &expanded).unwrap(),
+            "[a] 21px [b c d e] 22px [f g h] 23px [i j k l d e] 22px [f g h] 23px [i j k l d e] 22px [f g h] 23px [i j k l d e] 22px [f g h] 23px [i j k l d e] 22px [f g h] 23px [i j k l m n] 24px [o]"
+        );
+    }
+
+    /// 合成形 form B（withcontent form #9 同型前缘名模式）：`100px repeat(auto-fill,
+    /// [two] 100px)` R=2，rep leading 逐重复插位、rep 尾集并入下一重复前缘（末行
+    /// ＝rep 尾集∪模板尾集＝空，css-grid-1 §7.2.6）。
+    #[test]
+    fn form_b_leading_name_per_rep() {
+        let comps = vec![
+            GridTemplateComponent::Single(single(100.0)),
+            auto_rep(RepetitionCount::AutoFill, &[100.0], &[&["two"], &[]]),
+        ];
+        let flat = names(&[&[], &[], &[]]);
+        let expanded = expand_grid_template_names(&comps, &flat, 3).expect("form B 可展开");
+        assert_eq!(
+            serialize_grid_resolved_axis(&[100.0, 100.0, 100.0], 0, 3, &expanded).unwrap(),
+            "100px [two] 100px [two] 100px"
+        );
+    }
+
+    /// R=0 退化（auto-fit 零放置合法面）：重复不贡献轨与名集，模板边界名集
+    /// 全并入唯一线集；零轨串化走 "none" 不看名集。
+    #[test]
+    fn auto_fit_zero_reps_collapses_to_single_line() {
+        let comps = vec![auto_rep(RepetitionCount::AutoFit, &[100.0], &[&["x"], &[]])];
+        let flat = names(&[&["a"], &["b"]]);
+        let expanded = expand_grid_template_names(&comps, &flat, 0).expect("R=0 合法");
+        assert_eq!(expanded, vec![vec!["a".to_string(), "b".to_string()]]);
+        assert_eq!(serialize_grid_resolved_axis(&[], 0, 0, &expanded).unwrap(), "none");
+    }
+
+    /// withcontent 页 form F 全字复刻（整数 repeat＋auto-repeat 同模板）：整数
+    /// repeat 已由 parser 展开为 4 个 Single（内名集并入 flat 槽位），auto-fit
+    /// rep 尾集∪前缘＝边界合并 `[n o p q j]`、末行 `[n o p q r s]` 无 j。
+    #[test]
+    fn form_f_integer_repeat_plus_auto_fit_matches_oracle() {
+        let comps = vec![
+            GridTemplateComponent::Single(single(20.0)),
+            GridTemplateComponent::Single(single(21.0)),
+            GridTemplateComponent::Single(single(20.0)),
+            GridTemplateComponent::Single(single(21.0)),
+            auto_rep(
+                RepetitionCount::AutoFit,
+                &[22.0, 23.0],
+                &[&["j"], &["k", "l", "m"], &["n", "o", "p", "q"]],
+            ),
+        ];
+        let flat = names(&[
+            &["a", "b"],
+            &["c", "d"],
+            &["e", "f", "g", "b"],
+            &["c", "d"],
+            &["e", "f", "g", "h", "i"],
+            &["r", "s"],
+        ]);
+        let expanded = expand_grid_template_names(&comps, &flat, 12).expect("form F 可展开");
+        let mut sizes = vec![20.0, 21.0, 20.0, 21.0];
+        for _ in 0..4 {
+            sizes.push(0.0);
+            sizes.push(0.0);
+        }
+        assert_eq!(
+            serialize_grid_resolved_axis(&sizes, 0, 12, &expanded).unwrap(),
+            "[a b] 20px [c d] 21px [e f g b] 20px [c d] 21px [e f g h i j] 0px [k l m] 0px [n o p q j] 0px [k l m] 0px [n o p q j] 0px [k l m] 0px [n o p q j] 0px [k l m] 0px [n o p q r s]"
+        );
+    }
+
+    /// 拒绝面：双 auto-repeat、每重复零轨、除不尽、E<静态轨、Count(n) 组件、
+    /// flat 长度失配、无 auto-repeat（快速路径域）。
+    #[test]
+    fn rejects_inapplicable_shapes() {
+        // 双 auto-repeat。
+        let double = vec![
+            auto_rep(RepetitionCount::AutoFill, &[10.0], &[&[]]),
+            auto_rep(RepetitionCount::AutoFit, &[10.0], &[&[]]),
+        ];
+        assert_eq!(expand_grid_template_names(&double, &names(&[&[], &[], &[]]), 2), None);
+        // 每重复零轨。
+        let zero_track = vec![auto_rep(RepetitionCount::AutoFill, &[], &[&["x"]])];
+        assert_eq!(expand_grid_template_names(&zero_track, &names(&[&[], &[]]), 1), None);
+        // 除不尽（静态 1 + 每重复 2，E=4 → 余 3）。
+        let indiv = vec![
+            GridTemplateComponent::Single(single(10.0)),
+            auto_rep(RepetitionCount::AutoFill, &[20.0, 20.0], &[&[]]),
+        ];
+        assert_eq!(expand_grid_template_names(&indiv, &names(&[&[], &[], &[]]), 4), None);
+        // E < 静态轨数。
+        assert_eq!(expand_grid_template_names(&indiv, &names(&[&[], &[], &[]]), 0), None);
+        // Count(n) 组件（converter 不产，防御回退）。
+        let counted = vec![auto_rep(RepetitionCount::Count(2), &[20.0], &[&[]])];
+        assert_eq!(expand_grid_template_names(&counted, &names(&[&[], &[]]), 2), None);
+        // flat 长度失配。
+        let one_rep = vec![auto_rep(RepetitionCount::AutoFill, &[10.0], &[&[]])];
+        assert_eq!(expand_grid_template_names(&one_rep, &names(&[&[]]), 1), None);
+        // 无 auto-repeat：全 Single → None（上层透传平铺集走快速路径）。
+        let all_single = vec![GridTemplateComponent::Single(single(10.0))];
+        assert_eq!(expand_grid_template_names(&all_single, &names(&[&[], &[]]), 1), None);
     }
 }
