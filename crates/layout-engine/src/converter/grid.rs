@@ -15,7 +15,7 @@ pub(super) fn parse_grid_tracks_with_context(
     vw: f32,
     vh: f32,
 ) -> Vec<taffy::style::GridTemplateComponent<String>> {
-    parse_grid_template_with_context(value, font_size, vw, vh).0
+    parse_grid_template_with_context(value, font_size, vw, vh, None).0
 }
 
 /// 将轨道尺寸与同一显式网格线上定义的名称一并转换。
@@ -28,6 +28,7 @@ pub(super) fn parse_grid_template_with_context(
     font_size: f32,
     vw: f32,
     vh: f32,
+    percent_basis: Option<f32>,
 ) -> (Vec<taffy::style::GridTemplateComponent<String>>, Vec<Vec<String>>) {
     let Some(value) = value else {
         return (vec![], vec![]);
@@ -45,7 +46,7 @@ pub(super) fn parse_grid_template_with_context(
             continue;
         }
         if let Some(inner) = grid_track_function_inner(&token, "repeat") {
-            let (repeat_tracks, repeat_line_names) = parse_repeat_with_context(inner, font_size, vw, vh);
+            let (repeat_tracks, repeat_line_names) = parse_repeat_with_context(inner, font_size, vw, vh, percent_basis);
             let auto_repeat = repeat_tracks.len() == 1
                 && matches!(
                     repeat_tracks.first(),
@@ -65,7 +66,13 @@ pub(super) fn parse_grid_template_with_context(
                 line_names.push(Vec::new());
             }
         } else {
-            tracks.push(parse_single_track_with_context(&token, font_size, vw, vh));
+            tracks.push(parse_single_track_with_context(
+                &token,
+                font_size,
+                vw,
+                vh,
+                percent_basis,
+            ));
             line_names.push(Vec::new());
         }
     }
@@ -161,7 +168,7 @@ pub(super) fn is_grid_line_names_token(token: &str) -> bool {
 /// 对于固定次数，直接展开为对应数量的轨道。
 #[cfg(test)]
 pub(super) fn parse_repeat(inner: &str) -> Vec<taffy::style::GridTemplateComponent<String>> {
-    parse_repeat_with_context(inner, 16.0, 0.0, 0.0).0
+    parse_repeat_with_context(inner, 16.0, 0.0, 0.0, None).0
 }
 
 pub(super) fn parse_repeat_with_context(
@@ -169,6 +176,7 @@ pub(super) fn parse_repeat_with_context(
     font_size: f32,
     vw: f32,
     vh: f32,
+    percent_basis: Option<f32>,
 ) -> (Vec<taffy::style::GridTemplateComponent<String>>, Vec<Vec<String>>) {
     use taffy::style::{GridTemplateComponent, GridTemplateRepetition, RepetitionCount, TrackSizingFunction};
 
@@ -186,7 +194,7 @@ pub(super) fn parse_repeat_with_context(
     let inner_tracks: Vec<TrackSizingFunction> = inner_tokens
         .iter()
         .filter(|token| !is_grid_line_names_token(token))
-        .map(|t| parse_single_track_as_non_repeated(t, font_size, vw, vh))
+        .map(|t| parse_single_track_as_non_repeated(t, font_size, vw, vh, percent_basis))
         .collect();
     let inner_line_names = parse_grid_line_name_sets(&inner_tokens);
 
@@ -243,6 +251,7 @@ pub(super) fn parse_single_track_as_non_repeated(
     font_size: f32,
     vw: f32,
     vh: f32,
+    percent_basis: Option<f32>,
 ) -> taffy::style::TrackSizingFunction {
     use taffy::style::TrackSizingFunction;
 
@@ -272,11 +281,11 @@ pub(super) fn parse_single_track_as_non_repeated(
         return TrackSizingFunction::from_percent(pct / 100.0);
     }
     if let Some(inner) = grid_track_function_inner(s, "minmax") {
-        return parse_minmax_as_non_repeated_with_context(inner, font_size, vw, vh);
+        return parse_minmax_as_non_repeated_with_context(inner, font_size, vw, vh, percent_basis);
     }
     // fit-content() 函数
     if let Some(inner) = grid_track_function_inner(s, "fit-content") {
-        if let Some((val, is_pct)) = parse_length_percentage(inner.trim(), font_size, vw, vh) {
+        if let Some((val, is_pct)) = parse_length_percentage(inner.trim(), font_size, vw, vh, percent_basis) {
             return TrackSizingFunction {
                 min: taffy::style::MinTrackSizingFunction::auto(),
                 max: if is_pct {
@@ -287,7 +296,7 @@ pub(super) fn parse_single_track_as_non_repeated(
             };
         }
     }
-    if let Some((value, is_percent)) = parse_length_percentage(s, font_size, vw, vh) {
+    if let Some((value, is_percent)) = parse_length_percentage(s, font_size, vw, vh, percent_basis) {
         return if is_percent {
             TrackSizingFunction::from_percent(value)
         } else {
@@ -364,9 +373,11 @@ pub(super) fn parse_single_auto_track_with_context(
         return TrackSizingFunction::from_percent(pct / 100.0);
     }
     if let Some(inner) = grid_track_function_inner(s, "minmax") {
-        return parse_minmax_as_non_repeated_with_context(inner, font_size, vw, vh);
+        // k383⑨：grid-auto-* 轨道链不注入 % 基（None＝混型 calc 维持 auto 回退，
+        // 与既有 ⑧ echo 通道口径并行；基注入挂账 FIXME(calc-track-mixed) 续）。
+        return parse_minmax_as_non_repeated_with_context(inner, font_size, vw, vh, None);
     }
-    if let Some((value, is_percent)) = parse_length_percentage(s, font_size, vw, vh) {
+    if let Some((value, is_percent)) = parse_length_percentage(s, font_size, vw, vh, None) {
         return if is_percent {
             TrackSizingFunction::from_percent(value)
         } else {
@@ -380,7 +391,7 @@ pub(super) fn parse_single_auto_track_with_context(
 /// 解析 minmax() 函数内部，返回 TrackSizingFunction。
 #[cfg(test)]
 pub(super) fn parse_minmax_as_non_repeated(inner: &str) -> taffy::style::TrackSizingFunction {
-    parse_minmax_as_non_repeated_with_context(inner, 16.0, 0.0, 0.0)
+    parse_minmax_as_non_repeated_with_context(inner, 16.0, 0.0, 0.0, None)
 }
 
 pub(super) fn parse_minmax_as_non_repeated_with_context(
@@ -388,14 +399,15 @@ pub(super) fn parse_minmax_as_non_repeated_with_context(
     font_size: f32,
     vw: f32,
     vh: f32,
+    percent_basis: Option<f32>,
 ) -> taffy::style::TrackSizingFunction {
     let parts: Vec<&str> = inner.split(',').collect();
     if parts.len() != 2 {
         return taffy::style::TrackSizingFunction::AUTO;
     }
 
-    let min = parse_min_track_with_context(parts[0].trim(), font_size, vw, vh);
-    let max = parse_max_track_with_context(parts[1].trim(), font_size, vw, vh);
+    let min = parse_min_track_with_context(parts[0].trim(), font_size, vw, vh, percent_basis);
+    let max = parse_max_track_with_context(parts[1].trim(), font_size, vw, vh, percent_basis);
 
     taffy::geometry::MinMax { min, max }
 }
@@ -403,7 +415,7 @@ pub(super) fn parse_minmax_as_non_repeated_with_context(
 /// 解析单个 grid track 值。
 #[cfg(test)]
 pub(super) fn parse_single_track(s: &str) -> taffy::style::GridTemplateComponent<String> {
-    parse_single_track_with_context(s, 16.0, 0.0, 0.0)
+    parse_single_track_with_context(s, 16.0, 0.0, 0.0, None)
 }
 
 pub(super) fn parse_single_track_with_context(
@@ -411,6 +423,7 @@ pub(super) fn parse_single_track_with_context(
     font_size: f32,
     vw: f32,
     vh: f32,
+    percent_basis: Option<f32>,
 ) -> taffy::style::GridTemplateComponent<String> {
     use taffy::style::TrackSizingFunction;
 
@@ -442,11 +455,11 @@ pub(super) fn parse_single_track_with_context(
         return TrackSizingFunction::from_percent(pct / 100.0).into();
     }
     if let Some(inner) = grid_track_function_inner(s, "minmax") {
-        return parse_minmax_with_context(inner, font_size, vw, vh).into();
+        return parse_minmax_with_context(inner, font_size, vw, vh, percent_basis).into();
     }
     // fit-content() 函数：映射为 taffy 的 FitContent 轨道尺寸
     if let Some(inner) = grid_track_function_inner(s, "fit-content") {
-        if let Some((val, is_pct)) = parse_length_percentage(inner.trim(), font_size, vw, vh) {
+        if let Some((val, is_pct)) = parse_length_percentage(inner.trim(), font_size, vw, vh, percent_basis) {
             return taffy::style::GridTemplateComponent::Single(taffy::geometry::MinMax {
                 min: taffy::style::MinTrackSizingFunction::auto(),
                 max: if is_pct {
@@ -458,7 +471,7 @@ pub(super) fn parse_single_track_with_context(
         }
     }
     // 默认尝试解析为长度
-    if let Some((value, is_percent)) = parse_length_percentage(s, font_size, vw, vh) {
+    if let Some((value, is_percent)) = parse_length_percentage(s, font_size, vw, vh, percent_basis) {
         return if is_percent {
             TrackSizingFunction::from_percent(value).into()
         } else {
@@ -475,13 +488,27 @@ pub(super) fn parse_single_track_with_context(
 #[allow(dead_code)]
 static K3832_CALC_TRACK_ARM_FACE: [u8; 25] = *b"ZW-K3832-CALCTRACK-ARM-01";
 
+/// k383⑨ bin 指纹（轨道混型 calc % 基＝轨道轴 content box；#[used] 防 DCE）。
+#[used]
+#[allow(dead_code)]
+static K3839_CALCTRACK_MIXED_BASIS_FACE: [u8; 27] = *b"ZW-K3839-CALCTRACK-BASIS-01";
+
 /// 解析并解析 CSS Grid 轨道的 length-percentage，返回 (值, 是否百分比)。
 ///
 /// em/rem 与 viewport 单位按现有样式系统计算值转换，再交给 Taffy。
 /// https://drafts.csswg.org/css-grid-2/#typedef-track-breadth
 /// https://drafts.csswg.org/css-values-4/#lengths
 /// fit-content 轨道使用同一转换（Taffy 0.12.1 接受 px/percent 的 f32）。
-pub(super) fn parse_length_percentage(s: &str, font_size: f32, vw: f32, vh: f32) -> Option<(f32, bool)> {
+/// k383⑨：`percent_basis` ＝ grid 容器轨道轴 content box 宽（mod 侧
+/// grid_track_percent_basis 注入），供混型 calc 的 % 叶解析（基缺席时混型
+/// 维持 None＝auto 回退）。
+pub(super) fn parse_length_percentage(
+    s: &str,
+    font_size: f32,
+    vw: f32,
+    vh: f32,
+    percent_basis: Option<f32>,
+) -> Option<(f32, bool)> {
     // css-grid-2 §7.2 `<track-breadth>` 不含 border-width 关键字；共享 parse_length 会把
     // thin/medium/thick 映射为 Px(1/3/5)（CSS 2.1 §8.5.1），按消费方 grammar 排除，
     // 与其它非法轨道值一致由上层回退 auto。
@@ -535,7 +562,27 @@ pub(super) fn parse_length_percentage(s: &str, font_size: f32, vw: f32, vh: f32)
                     .filter(|v| v.is_finite())
                     .map(|fraction| (fraction as f32, true))
             }
-            CalcDimensionClass::Mixed => None,
+            CalcDimensionClass::Mixed => {
+                // 刀 k383⑨（css-values-4 §10.5 混型型别 + css-grid-1 §7.2.5 轨道
+                // % 基＝轨道轴 content box）：grid 容器 definite 宽（转换期注入
+                // mod 侧 grid_track_percent_basis）时 % 叶可解——全式 eval（% 项乘
+                // 基、em 项按字号、viewport 项按视口），和 < 0 钳 0（css-grid-2
+                // §12.1 used 期非负钳制，PureLength 臂同口径）。基缺席（非
+                // definite 宽容器/auto 轨道链）维持 None＝auto 回退；FIXME:
+                // taffy CompactLength::calc + calc_resolver 休眠基建接线后解
+                // 非 definite 基混型红（FIXME(calc-track-mixed) 全语义域）。
+                percent_basis.and_then(|basis| {
+                    let ctx = zero_css_parser::values::CalcContext {
+                        parent_length: Some(basis as f64),
+                        font_size: Some(font_size as f64),
+                        viewport_width: Some(vw as f64),
+                        viewport_height: Some(vh as f64),
+                        ..Default::default()
+                    };
+                    let v = zero_css_parser::values::eval_calc_with_context(expr, &ctx)?;
+                    (v.is_finite()).then(|| (v.max(0.0) as f32, false))
+                })
+            }
         };
     }
     // R5588（css-values-4 #lengths + css-grid-2 §7.2 <track-breadth>）：`<length>`
@@ -561,7 +608,7 @@ pub(super) fn parse_length_percentage(s: &str, font_size: f32, vw: f32, vh: f32)
 
 #[cfg(test)]
 pub(super) fn parse_minmax(inner: &str) -> taffy::style::TrackSizingFunction {
-    parse_minmax_with_context(inner, 16.0, 0.0, 0.0)
+    parse_minmax_with_context(inner, 16.0, 0.0, 0.0, None)
 }
 
 pub(super) fn parse_minmax_with_context(
@@ -569,14 +616,15 @@ pub(super) fn parse_minmax_with_context(
     font_size: f32,
     vw: f32,
     vh: f32,
+    percent_basis: Option<f32>,
 ) -> taffy::style::TrackSizingFunction {
     let parts: Vec<&str> = inner.split(',').collect();
     if parts.len() != 2 {
         return taffy::style::TrackSizingFunction::AUTO;
     }
 
-    let min = parse_min_track_with_context(parts[0].trim(), font_size, vw, vh);
-    let max = parse_max_track_with_context(parts[1].trim(), font_size, vw, vh);
+    let min = parse_min_track_with_context(parts[0].trim(), font_size, vw, vh, percent_basis);
+    let max = parse_max_track_with_context(parts[1].trim(), font_size, vw, vh, percent_basis);
 
     taffy::geometry::MinMax { min, max }
 }
@@ -586,7 +634,7 @@ pub(super) fn parse_minmax_with_context(
 /// 支持 auto、内容关键字及 CSS length-percentage 值。
 #[cfg(test)]
 pub(super) fn parse_min_track(s: &str) -> taffy::style::MinTrackSizingFunction {
-    parse_min_track_with_context(s, 16.0, 0.0, 0.0)
+    parse_min_track_with_context(s, 16.0, 0.0, 0.0, None)
 }
 
 pub(super) fn parse_min_track_with_context(
@@ -594,6 +642,7 @@ pub(super) fn parse_min_track_with_context(
     font_size: f32,
     vw: f32,
     vh: f32,
+    percent_basis: Option<f32>,
 ) -> taffy::style::MinTrackSizingFunction {
     use taffy::style::MinTrackSizingFunction;
 
@@ -607,7 +656,7 @@ pub(super) fn parse_min_track_with_context(
     if s.eq_ignore_ascii_case("max-content") {
         return MinTrackSizingFunction::MAX_CONTENT;
     }
-    if let Some((value, is_percent)) = parse_length_percentage(s, font_size, vw, vh) {
+    if let Some((value, is_percent)) = parse_length_percentage(s, font_size, vw, vh, percent_basis) {
         return if is_percent {
             MinTrackSizingFunction::percent(value)
         } else {
@@ -623,7 +672,7 @@ pub(super) fn parse_min_track_with_context(
 /// 支持 auto、fr、内容关键字及 CSS length-percentage 值。
 #[cfg(test)]
 pub(super) fn parse_max_track(s: &str) -> taffy::style::MaxTrackSizingFunction {
-    parse_max_track_with_context(s, 16.0, 0.0, 0.0)
+    parse_max_track_with_context(s, 16.0, 0.0, 0.0, None)
 }
 
 pub(super) fn parse_max_track_with_context(
@@ -631,6 +680,7 @@ pub(super) fn parse_max_track_with_context(
     font_size: f32,
     vw: f32,
     vh: f32,
+    percent_basis: Option<f32>,
 ) -> taffy::style::MaxTrackSizingFunction {
     use taffy::style::MaxTrackSizingFunction;
 
@@ -647,7 +697,7 @@ pub(super) fn parse_max_track_with_context(
     if let Some(flex) = parse_non_negative_number_with_suffix(s, "fr") {
         return MaxTrackSizingFunction::from_fr(flex);
     }
-    if let Some((value, is_percent)) = parse_length_percentage(s, font_size, vw, vh) {
+    if let Some((value, is_percent)) = parse_length_percentage(s, font_size, vw, vh, percent_basis) {
         return if is_percent {
             MaxTrackSizingFunction::percent(value)
         } else {
@@ -953,46 +1003,69 @@ mod track_calc_dimension_tests {
 
     /// 刀 k383②（css-values-4 §10.5 型别分型＋css-grid-2 §12.1 used 期非负
     /// 钳制）：calc() 轨道尺寸三臂——纯长度求值、负 used 钳 0、纯百分比归一、
-    /// 混型维持 auto 回退（withcontent 页 oracle 5 形驱动；此前 calc 一律
-    /// 回退 auto 全塌）。
+    /// 混型基缺席维持 auto 回退（withcontent 页 oracle 5 形驱动；此前 calc
+    /// 一律回退 auto 全塌）。
+    /// 刀 k383⑨（css-grid-1 §7.2.5 轨道 % 基注入）：混型两臂——基缺席维持
+    /// None＝auto 回退；definite 基（300）时全式求值折 px（30%×300+40=130，
+    /// oracle calc(30% + 40px)→130px 形）＋负和钳 0（§12.1 同口径）。
     #[test]
     fn calc_track_dimension_classification() {
         // 纯长度型：em 叶随字号求值（oracle calc(0.5em + 10px) @40px → 30px）。
         assert_eq!(
-            parse_length_percentage("calc(0.5em + 10px)", 40.0, 0.0, 0.0),
+            parse_length_percentage("calc(0.5em + 10px)", 40.0, 0.0, 0.0, None),
             Some((30.0, false))
         );
         assert_eq!(
-            parse_length_percentage("calc(10px + 20px)", 16.0, 0.0, 0.0),
+            parse_length_percentage("calc(10px + 20px)", 16.0, 0.0, 0.0, None),
             Some((30.0, false))
         );
         // 负 used 值钳 0（oracle calc(-0.5em + 10px) @40px → 0px）。
         assert_eq!(
-            parse_length_percentage("calc(-0.5em + 10px)", 40.0, 0.0, 0.0),
+            parse_length_percentage("calc(-0.5em + 10px)", 40.0, 0.0, 0.0, None),
             Some((0.0, false))
         );
         // 裸负长度维持文法 [0,∞] 拒口径（与 calc used 钳制两臂语义不同源）。
-        assert_eq!(parse_length_percentage("-10px", 16.0, 0.0, 0.0), None);
+        assert_eq!(parse_length_percentage("-10px", 16.0, 0.0, 0.0, None), None);
         // 纯百分比型：parent_length=1 归一（% 和＝分数，与裸 % 通道同型）。
         assert_eq!(
-            parse_length_percentage("calc(20% + 10%)", 16.0, 0.0, 0.0),
+            parse_length_percentage("calc(20% + 10%)", 16.0, 0.0, 0.0, None),
             Some((0.3, true))
         );
-        // 混型恒拒（% 基转换期未知，auto 回退挂账 FIXME(calc-track-mixed)）。
-        assert_eq!(parse_length_percentage("calc(30% + 40px)", 16.0, 0.0, 0.0), None);
-        assert_eq!(parse_length_percentage("calc(20% + 1em)", 16.0, 0.0, 0.0), None);
+        // 混型基缺席维持拒面（% 基转换期未知，auto 回退；FIXME(calc-track-mixed)
+        // taffy calc_resolver 全语义域续）。
+        assert_eq!(parse_length_percentage("calc(30% + 40px)", 16.0, 0.0, 0.0, None), None);
+        assert_eq!(parse_length_percentage("calc(20% + 1em)", 16.0, 0.0, 0.0, None), None);
+        // k383⑨ 混型基注入臂：30%×300+40=130（px 形）；em 项按字号解析。
+        assert_eq!(
+            parse_length_percentage("calc(30% + 40px)", 40.0, 0.0, 0.0, Some(300.0)),
+            Some((130.0, false))
+        );
+        assert_eq!(
+            parse_length_percentage("calc(20% + 1em)", 40.0, 0.0, 0.0, Some(300.0)),
+            Some((100.0, false))
+        );
+        // 负和钳 0（30%×300−100=−10 → 0）。
+        assert_eq!(
+            parse_length_percentage("calc(30% - 100px)", 16.0, 0.0, 0.0, Some(300.0)),
+            Some((0.0, false))
+        );
     }
 
-    /// 轨道级恒等：calc 纯长度轨道与同值裸长度轨道同构；混型轨道维持 auto。
+    /// 轨道级恒等：calc 纯长度轨道与同值裸长度轨道同构；混型轨道基缺席维持
+    /// auto，基注入（300）折 px 后与同值裸长度轨道同构（k383⑨）。
     #[test]
     fn calc_track_matches_bare_length_track() {
-        let calc_track = super::parse_single_track_with_context("calc(20px + 10px)", 16.0, 0.0, 0.0);
-        let ref_track = super::parse_single_track_with_context("30px", 16.0, 0.0, 0.0);
+        let calc_track = super::parse_single_track_with_context("calc(20px + 10px)", 16.0, 0.0, 0.0, None);
+        let ref_track = super::parse_single_track_with_context("30px", 16.0, 0.0, 0.0, None);
         assert_eq!(calc_track, ref_track);
 
-        let mixed_track = super::parse_single_track_with_context("calc(30% + 40px)", 16.0, 0.0, 0.0);
-        let auto_track = super::parse_single_track_with_context("auto", 16.0, 0.0, 0.0);
+        let mixed_track = super::parse_single_track_with_context("calc(30% + 40px)", 16.0, 0.0, 0.0, None);
+        let auto_track = super::parse_single_track_with_context("auto", 16.0, 0.0, 0.0, None);
         assert_eq!(mixed_track, auto_track);
+
+        let mixed_with_basis = super::parse_single_track_with_context("calc(30% + 40px)", 16.0, 0.0, 0.0, Some(300.0));
+        let px_track = super::parse_single_track_with_context("130px", 16.0, 0.0, 0.0, None);
+        assert_eq!(mixed_with_basis, px_track);
     }
 }
 
@@ -1002,7 +1075,7 @@ mod expand_grid_names_tests {
     use taffy::style::{GridTemplateComponent, GridTemplateRepetition, RepetitionCount, TrackSizingFunction};
 
     fn single(px: f32) -> TrackSizingFunction {
-        match super::parse_single_track_with_context(&format!("{px}px"), 16.0, 0.0, 0.0) {
+        match super::parse_single_track_with_context(&format!("{px}px"), 16.0, 0.0, 0.0, None) {
             GridTemplateComponent::Single(t) => t,
             _ => unreachable!("裸长度必产 Single 组件"),
         }

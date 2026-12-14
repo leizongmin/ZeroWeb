@@ -61,6 +61,58 @@ fn contain_ar_transfer_enabled() -> bool {
 /// 行号和列号均为 1-based，区间为 [start, end)。
 pub type GridAreaMap = std::collections::HashMap<String, (i16, i16, i16, i16)>;
 
+/// 刀 k383⑨（css-grid-1 §7.2.5 轨道 % 基＝轨道轴 content box）：grid 容器
+/// 轨道轴 definite 尺寸声明时返回该轴轨道混型 calc 的 % 基（content box
+/// 尺寸）。`vertical=false`＝列轴用 width（padding/border 水平折算，
+/// [`crate::engine::resolve_definite_width_border_box`] 同源）；`vertical=true`
+/// ＝行轴用 height（padding/border 垂直折算，
+/// [`crate::engine::resolve_definite_height_border_box`] 镜像）。声明非相对形
+/// resolve（返回 border-box 尺寸）后折算 content box；%/auto/calc 尺寸、
+/// padding/border 含不可解形（含 %——padding % 基为包含块尺寸，嵌套循环
+/// 域不在此解）时 None（混型 calc 轨道维持 auto 回退）。min/max 尺寸钳未折算
+/// （语料页钳越界不触发；FIXME 轨道基钳语义挂账）。仅 grid 容器注入——非
+/// grid 容器轨道串不经布局（⑥ resolved 通道语义域外），混型行为面不扩大。
+/// https://drafts.csswg.org/css-grid-1/#grid-template-columns
+fn grid_track_percent_basis(style: &ComputedStyle, font_size: f32, vw: f32, vh: f32, vertical: bool) -> Option<f32> {
+    if !matches!(style.display, DisplayValue::Grid | DisplayValue::InlineGrid) {
+        return None;
+    }
+    // padding/border 沿轨道轴 resolve（px_len 形同 computed_style_to_taffy 内
+    // frame 路径先例；em 按元素字号、rem 按根 16、viewport 形按视口）。
+    let px_len = |v: &LengthValue| -> Option<f32> {
+        let resolved = zero_style_system::resolve_length(v, font_size as f64, Some(vw as f64), Some(vh as f64));
+        (resolved.is_finite() && !matches!(v, LengthValue::Percentage(_) | LengthValue::Calc(_)))
+            .then_some(resolved as f32)
+    };
+    let bw = |w: &LengthValue, s: &BorderStyleValue| -> f32 {
+        if matches!(s, BorderStyleValue::None | BorderStyleValue::Hidden) {
+            0.0
+        } else {
+            px_len(w).unwrap_or(f32::NAN)
+        }
+    };
+    let padding_border = if vertical {
+        px_len(&style.padding_top)?
+            + px_len(&style.padding_bottom)?
+            + bw(&style.border_top_width, &style.border_top_style)
+            + bw(&style.border_bottom_width, &style.border_bottom_style)
+    } else {
+        px_len(&style.padding_left)?
+            + px_len(&style.padding_right)?
+            + bw(&style.border_left_width, &style.border_left_style)
+            + bw(&style.border_right_width, &style.border_right_style)
+    };
+    if !padding_border.is_finite() {
+        return None;
+    }
+    let definite_border_box = if vertical {
+        crate::engine::resolve_definite_height_border_box(style, padding_border)
+    } else {
+        crate::engine::resolve_definite_width_border_box(style, padding_border)
+    };
+    definite_border_box.map(|d| (d - padding_border).max(0.0))
+}
+
 /// 将 ComputedStyle 转换为 taffy::Style。
 ///
 /// 处理所有 CSS 属性到 taffy 布局属性的映射。
@@ -77,10 +129,13 @@ pub fn computed_style_to_taffy(
     let vh = viewport_h;
     let grid_font_size =
         zero_style_system::resolve_length(&style.font_size, 16.0, Some(vw as f64), Some(vh as f64)) as f32;
+    // 行轴 % 基＝content box 高、列轴＝content box 宽（§7.2.5 轨道轴基）。
+    let rows_basis = grid_track_percent_basis(style, grid_font_size, vw, vh, true);
+    let columns_basis = grid_track_percent_basis(style, grid_font_size, vw, vh, false);
     let (grid_template_rows, grid_template_row_names) =
-        parse_grid_template_with_context(&style.grid_template_rows, grid_font_size, vw, vh);
+        parse_grid_template_with_context(&style.grid_template_rows, grid_font_size, vw, vh, rows_basis);
     let (grid_template_columns, grid_template_column_names) =
-        parse_grid_template_with_context(&style.grid_template_columns, grid_font_size, vw, vh);
+        parse_grid_template_with_context(&style.grid_template_columns, grid_font_size, vw, vh, columns_basis);
 
     // CSS 2.1 §10.3.5: 浮动非替换元素的 margin-left/right: auto 解析为 0
     let is_float = matches!(style.float, FloatValue::Left | FloatValue::Right);

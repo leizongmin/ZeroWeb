@@ -64,11 +64,11 @@ fn test_convert_grid_tracks_ignores_named_line_blocks_for_track_sizing() {
         other => panic!("expected minmax(15rem, 1fr), got {other:?}"),
     }
     assert_eq!(
-        parse_length_percentage("15rem", 16.0, 1366.0, 768.0),
+        parse_length_percentage("15rem", 16.0, 1366.0, 768.0, None),
         Some((240.0, false))
     );
     assert_eq!(
-        parse_length_percentage("2rem", 16.0, 1366.0, 768.0),
+        parse_length_percentage("2rem", 16.0, 1366.0, 768.0, None),
         Some((32.0, false))
     );
 }

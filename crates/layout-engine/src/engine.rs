@@ -95,7 +95,7 @@ fn containing_block_direction(
     None
 }
 
-fn resolve_definite_width_border_box(style: &ComputedStyle, padding_border_w: f32) -> Option<f32> {
+pub(crate) fn resolve_definite_width_border_box(style: &ComputedStyle, padding_border_w: f32) -> Option<f32> {
     let content_width = match &style.width {
         LengthValue::Auto
         | LengthValue::Percentage(_)
@@ -114,6 +114,31 @@ fn resolve_definite_width_border_box(style: &ComputedStyle, padding_border_w: f3
     Some(match style.box_sizing {
         BoxSizingValue::BorderBox => content_width.max(0.0),
         BoxSizingValue::ContentBox => (content_width + padding_border_w).max(0.0),
+    })
+}
+
+/// 刀 k383⑨（css-grid-1 §7.2.5 轨道 % 基行轴）：definite height 声明的
+/// border-box 尺寸（[`resolve_definite_width_border_box`] 垂直轴镜像；em 按
+/// 元素字号、min/max 高钳与 %/auto/内容关键字形同 width 口径拒面）。
+pub(crate) fn resolve_definite_height_border_box(style: &ComputedStyle, padding_border_h: f32) -> Option<f32> {
+    let content_height = match &style.height {
+        LengthValue::Auto
+        | LengthValue::Percentage(_)
+        | LengthValue::MinContent
+        | LengthValue::MaxContent
+        | LengthValue::FitContent(_) => return None,
+        LengthValue::Px(v) if *v == f64::INFINITY => return None,
+        other => {
+            let font_size_px = zero_style_system::computed::resolve_length(&style.font_size, 16.0, None, None);
+            zero_style_system::computed::resolve_length(other, font_size_px, None, None) as f32
+        }
+    };
+    if !content_height.is_finite() {
+        return None;
+    }
+    Some(match style.box_sizing {
+        BoxSizingValue::BorderBox => content_height.max(0.0),
+        BoxSizingValue::ContentBox => (content_height + padding_border_h).max(0.0),
     })
 }
 

@@ -761,3 +761,4 @@ include!("js_dom_bridge_tests/part257_k3837_tracklist_emresolve_pins.rs");
 // computed 接线＋无 % 平铺 calc 体折叠（负和钳 0px；%/嵌套 raw 挂账）
 // ＋恒等控制臂（面注释见文件头）。
 include!("js_dom_bridge_tests/part258_k3838_autotrack_calcfold_pins.rs");
+include!("js_dom_bridge_tests/part259_k3839_calctrack_mixed_basis_pins.rs");

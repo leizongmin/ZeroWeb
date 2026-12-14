@@ -960,11 +960,14 @@ fn test_parse_grid_tracks_rejects_border_width_keywords() {
     use taffy::style::MinTrackSizingFunction;
 
     // length-percentage 入口直接拒绝三个 border-width 关键字
-    assert_eq!(parse_length_percentage("medium", 16.0, 0.0, 0.0), None);
-    assert_eq!(parse_length_percentage("thin", 16.0, 0.0, 0.0), None);
-    assert_eq!(parse_length_percentage("thick", 16.0, 0.0, 0.0), None);
+    assert_eq!(parse_length_percentage("medium", 16.0, 0.0, 0.0, None), None);
+    assert_eq!(parse_length_percentage("thin", 16.0, 0.0, 0.0, None), None);
+    assert_eq!(parse_length_percentage("thick", 16.0, 0.0, 0.0, None), None);
     // 合法值不受影响
-    assert_eq!(parse_length_percentage("10px", 16.0, 0.0, 0.0), Some((10.0, false)));
+    assert_eq!(
+        parse_length_percentage("10px", 16.0, 0.0, 0.0, None),
+        Some((10.0, false))
+    );
 
     // minmax(thick, 1fr)：min 侧回退 auto，而非 5px 长度
     let track = parse_minmax("thick, 1fr");
