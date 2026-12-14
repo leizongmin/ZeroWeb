@@ -8617,7 +8617,14 @@
           var _k242all = __zw_query_all(sel);
           if (_k242all) {
             var _k242list = _zwK242ResortProxies(String(_k242all).split('|').filter(Boolean).map(_zwQueryWrapIdentity));
-            if (_k242list.length && _k242list[0] && _k242list[0].__zwSelector !== hit) hit = _k242list[0].__zwSelector;
+            // 刀k378：序首无 sel 形防御——流物化产物是盖章 plain 子（k372b 定谳），
+            // `_zwQueryWrapIdentity` 对其返 handle proxy，`__zwSelector` 恒 null；
+            // 旧形 `__zwSelector !== hit` 把 hit 污染成 null → 单查漏命中（R51c
+            // 回落不接组合器形，null 直透）。序首校正是 sel 形替换：plain 子首
+            // 无法以 sel 表达 → 保守保 host 命中（sel-proxy 首照常替换；s44 复查
+            // 臂同防御既有——`.__zwSelector` truthy 才收）。
+            var _k242first = (_k242list.length && _k242list[0]) ? _k242list[0].__zwSelector : null;
+            if (typeof _k242first === 'string' && _k242first && _k242first !== hit) hit = _k242first;
           }
         } catch (_eK242dq) {}
       }

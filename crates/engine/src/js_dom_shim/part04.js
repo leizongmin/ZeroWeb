@@ -16713,7 +16713,11 @@
                     var _k242sub = __zw_query_all_sub(sel, String(q));
                     if (_k242sub) {
                       var _k242subList = _zwK242ResortProxies(String(_k242sub).split('|').filter(Boolean).map(_zwQueryWrapIdentity));
-                      if (_k242subList.length && _k242subList[0] && _k242subList[0].__zwSelector !== hit) hit = _k242subList[0].__zwSelector;
+                      // 刀k378：序首无 sel 形防御（part06 document qS 主门同款）——
+                      // plain 子 handle proxy `__zwSelector` 恒 null，旧形把 hit
+                      // 污染成 null → 单查漏命中。
+                      var _k242subFirst = (_k242subList.length && _k242subList[0]) ? _k242subList[0].__zwSelector : null;
+                      if (typeof _k242subFirst === 'string' && _k242subFirst && _k242subFirst !== hit) hit = _k242subFirst;
                     }
                   } catch (_eK242eq) {}
                 }
