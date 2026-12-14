@@ -2272,6 +2272,67 @@ pub(crate) fn with_generation_rects_for_selector<T>(
 /// OPTIMIZATION: 与 width/height 查询同页并存时各自 miss 臂各触发一次
 /// [`compute_bridge_layout`]（021 型页 width/height + gridTemplate 同代共 2 次重
 /// 建布局）；两表合一挂账后续刀。
+/// ZW-K3836 刀面指纹（非 grid 容器内在 auto-repeat resolved 塌缩）：bin 内
+/// grep -a 可验。`#[used]` 防 DCE 剥除（k267/k268 constants 不物化课）。
+#[used]
+#[allow(dead_code)]
+static K3836_NONGRID_RESOLVED_FACE: [u8; 28] = *b"ZW-K3836-NONGRID-RESOLVED-01";
+
+/// k383⑥（css-grid-1 §7.2.6 resolved value，非 grid 容器臂）串级判据：track
+/// list 串含 auto-fill/auto-fit 重复且重复体内出现内在 track 尺寸（auto /
+/// min-content / max-content / fit-content(…)）→ 重复数离开 grid 容器布局
+/// 不可解，整个 track listing resolved = "none"。定寸重复体（Oriol 控制页
+/// `repeat(auto-fill, 2px)` 群）不塌缩＝维持 computed 回落（＝specified 串化
+/// 回显）。分词匹配防子串误中：auto-fill/auto-fit 自含 "auto"，须按分隔符
+/// （空白/逗号/方括号）切 token 后全词比较。
+fn grid_track_list_has_intrinsic_auto_repeat(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    let mut rest: &str = &lower;
+    while let Some(pos) = rest.find("repeat(") {
+        let after_count = &rest[pos + "repeat(".len()..];
+        let keyword_len = if after_count.starts_with("auto-fill") {
+            "auto-fill".len()
+        } else if after_count.starts_with("auto-fit") {
+            "auto-fit".len()
+        } else {
+            // 定数 repeat(1, …)／其余形：跳过本 repeat 继续扫。
+            rest = &rest[pos + "repeat(".len()..];
+            continue;
+        };
+        let body = &after_count[keyword_len..];
+        // 重复体 = auto-fill/auto-fit 之后到配对闭括号（depth 记 repeat( 自身）。
+        let mut depth = 1i32;
+        let mut end: Option<usize> = None;
+        for (i, c) in body.char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(end) = end else {
+            // 括号不配对（非文法形）：终止扫描防死循环。
+            break;
+        };
+        let inner = &body[..end];
+        let intrinsic = inner.split([' ', '\t', '\n', ',', '[', ']']).any(|t| {
+            let t = t.trim();
+            t == "auto" || t == "min-content" || t == "max-content" || t.starts_with("fit-content")
+        });
+        if intrinsic {
+            return true;
+        }
+        rest = &body[end..];
+    }
+    false
+}
+
 pub(crate) fn grid_resolved_for_selector(
     sel: &str,
     prop: &str,
@@ -2285,7 +2346,21 @@ pub(crate) fn grid_resolved_for_selector(
         return None;
     }
     if !matches!(style.display, DisplayValue::Grid | DisplayValue::InlineGrid) {
-        return None;
+        // k383⑥（css-grid-1 §7.2.6 resolved value，非 grid 容器臂）：内在
+        // auto-repeat（auto-fill/auto-fit × auto/min-content/max-content/
+        // fit-content(…)）重复数离开 grid 容器布局不可解 → 整 track listing
+        // resolved = "none"（ tentative nogrid 页 rows/columns 各 12 断言；
+        // display:block 无 grid 容器盒，本元素不入 used-px 串表）。定寸
+        // auto-repeat 与其余值返 None = 外层缺省通道 computed 回落（specified
+        // 串化回显，Oriol 控制页 `repeat(auto-fill, 2px)` 群维持）。
+        // https://drafts.csswg.org/css-grid-1/#resolved-track-list
+        let value = match prop {
+            "grid-template-columns" => style.grid_template_columns.as_deref(),
+            _ => style.grid_template_rows.as_deref(),
+        };
+        return value
+            .filter(|v| grid_track_list_has_intrinsic_auto_repeat(v))
+            .map(|_| "none".to_string());
     }
     let css = active_external_css();
     let adopted = active_adopted_css();

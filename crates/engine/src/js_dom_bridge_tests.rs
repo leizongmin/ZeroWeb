@@ -749,3 +749,7 @@ include!("js_dom_bridge_tests/part254_k384_stream_template_pins.rs");
 // ——unvetted 违规派发/解析 sink runScripts 免审/extra args 透传/viaPolicy 跳
 // createHTML/empty-config 转换（面注释见文件头）。
 include!("js_dom_bridge_tests/part255_k385_tt_parser_options_pins.rs");
+// 刀k383⑥（wptfyi-css，2026-12-14）：getComputedStyle grid-template-columns/rows
+// resolved 非 grid 容器内在 auto-repeat 整列塌缩 "none"（tentative 臂）＋定值/
+// 固定次数/无 repeat 回显零漂移控制臂（面注释见文件头）。
+include!("js_dom_bridge_tests/part256_k3836_nongrid_resolved_pins.rs");
