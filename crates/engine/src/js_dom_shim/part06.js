@@ -29123,10 +29123,13 @@
   // 状态同步只写 `_activeElKey`（R148 proxy/解析节点所有权互斥同款——宿主焦点即 proxy 焦点，
   // 后续页面 `focus()` 在同元素上按已聚焦 no-op）。宿主侧 kill-switch
   // `ZW_HOST_FOCUS_STATE_SYNC=0` 时不调本钩子（回落「只派事件不更状态」旧路径）。
-  globalThis.__zw_host_focus = function (sel) {
+  // 第 2 参 hOpt（刀k317）：调用方已 R100 反查的 handle 域（'_zwFocusSel' 归一臂）——
+  // 键计算与物化域同落 '@h'（页面既有 wrapper 复用，双 wrapper 不再物化）；缺省
+  // 位置域零变化（既有 caller 全单参）。
+  globalThis.__zw_host_focus = function (sel, hOpt) {
     var k = null;
     try {
-      k = _elKey(sel, null);
+      k = hOpt ? _elKey(null, hOpt) : _elKey(sel, null);
       // 幂等守卫（UI Events：聚焦已聚焦元素不重派 focus——shim focus() 同款语义
       // part04「已聚焦 → no-op」）：宿主 mousedown/mouseup 双达 focus_target 时只派一次。
       if (_activeElKey === k) return;
@@ -29135,7 +29138,9 @@
       if (globalThis._zwMElFocused) globalThis._zwMElFocused = null;
       // 宿主聚焦的元素页面可能从未触碰（无 proxy 缓存）→ get-or-create，防 activeElement
       // getter 回落 body（页面随后读 activeElement 须命中被聚焦元素本身）。
-      if (!_proxyCache[k] && typeof _makeProxy === 'function') _makeProxy(sel, null);
+      // 刀k317：hOpt 域物化 handle 形（`_makeProxy(null, h)`——canonical 身份域，
+      // 与页面 wrapper 键同域）。
+      if (!_proxyCache[k] && typeof _makeProxy === 'function') _makeProxy(hOpt ? null : sel, hOpt || null);
       _activeElKey = k;
       // ZRG-2026-10-31：获焦相位落定即新失焦 transition 之前——清上一失焦的去重闩，
       // 防陈旧闩压掉后续「shim 臂未派、宿主账应兜底」的 change 补派。
@@ -29436,8 +29441,19 @@
       }
       sel = _fzAnc;
     }
+    // 刀k317（wptfyi-html）：焦点键 canonical 域归一（R100 反查先于键计算）——
+    // 动态建元素（createElement+append）wrapper 落 handle 域（'@h'，__zwSelector
+    // 为 null），而点击管道 hit 扫描产出位置 sel；`_elKey(sel, null)` 落位置域键
+    // ＋ `__zw_host_focus` 对无缓存键 `_makeProxy` 物化第二 wrapper ＝ 同节点双
+    // JS 对象，`document.activeElement === el` 身份断恒红（zz-k317-probe 定谳：
+    // 页持 btn h=__n13 vs activeElement 物化 html:nth-child(1) > body:nth-child(2)
+    // > button:nth-child(4) h=null；popover-focus button-click 族首败面，下游
+    // detached 级联与 `#popover-id` 残留皆承其面）。R100 身份表只收动态注册节点
+    //（静态 parse 元素不在表——s163 同款判读）→ 反查空、键域零变化。
+    var _k317H = '';
+    try { _k317H = (typeof __zw_handle_for_selector === 'function') ? (__zw_handle_for_selector(sel) || '') : ''; } catch (_eK317a) {}
     var k = null;
-    try { k = _elKey(sel, null); } catch (_eF0) { return; }
+    try { k = _k317H ? _elKey(null, _k317H) : _elKey(sel, null); } catch (_eF0) { return; }
     if (_activeElKey === k) return; // 已聚焦 → no-op（spec 不重派）
     var oldKey = _activeElKey;
     if (oldKey && _proxyCache[oldKey]) {
@@ -29445,7 +29461,7 @@
       try { oldSel = _proxyCache[oldKey].__zwSelector || null; } catch (_eF1) {}
       if (oldSel && typeof __zw_host_blur === 'function') __zw_host_blur(oldSel);
     }
-    if (typeof __zw_host_focus === 'function') __zw_host_focus(sel);
+    if (typeof __zw_host_focus === 'function') __zw_host_focus(sel, _k317H);
   };
   // 刀k279（wptfyi-html focus 域）：focus fixup rule——focused area 失去 focusability
   // 时回落 body。spec：fixup 在 update the rendering 内跑（rAF 回调与 ResizeObserver
