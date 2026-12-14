@@ -10101,7 +10101,11 @@
     if (_sXfer === null && options && typeof options === 'object' && options.transfer !== undefined) {
       _sList = _zwConvertTransferSequence(options.transfer);
       _zwValidateTransferList(_sList, null);
-      _sXfer = { orig: [], clones: [] };
+      // orig 预填 MessagePort（postMessage 路径同构——part05 29973 先例）：克隆期
+      // port 引用转义查 xfer.orig，空表恒 miss 即抛「could not be cloned」＝
+      // structured-clone battery「MessagePort/detached 二次拒/delete-global 转移」
+      // 三案同根（2026-12-15 修正）。
+      _sXfer = { orig: _sList.filter(_zwIsMessagePort), clones: [] };
     }
     var _sOut = _zw_structured_clone(value, typeof WeakMap !== 'undefined' ? new WeakMap() : new Map(), _sXfer);
     if (_sList !== null) {

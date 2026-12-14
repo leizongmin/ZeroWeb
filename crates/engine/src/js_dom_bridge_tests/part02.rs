@@ -1282,6 +1282,62 @@ fn test_structured_clone_r2773() {
 }
 
 #[test]
+fn test_structured_clone_transfer_port_k322() {
+    // 刀k322：公开 structuredClone(value, {transfer}) 路径 xfer.orig 预填缺口——
+    // orig 空表恒 miss → MessagePort 转移恒抛「could not be cloned」（battery
+    // structured-clone.with-transferables「MessagePort/detached 二次拒/delete-global」
+    // 三案同根，2026-12-15 修正）。postMessage 路径（part05）orig 预填先例同构。
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+
+    // transfer MessagePort 成功：克隆体接管配对（copy._other === port1）且类型保真。
+    assert_eq!(
+        sandbox
+            .execute(
+                "var ch = new MessageChannel(); \
+                 var copy = structuredClone(ch.port2, { transfer: [ch.port2] }); \
+                 String(copy instanceof MessagePort && copy._other === ch.port1)"
+            )
+            .unwrap()
+            .value,
+        "true"
+    );
+    // 已转移 port 二次转移拒（spec transfer 步 is-detached check → DataCloneError）。
+    assert_eq!(
+        sandbox
+            .execute(
+                "try { structuredClone(ch.port2, { transfer: [ch.port2] }); 'no-throw' } \
+                 catch (e) { e.name }"
+            )
+            .unwrap()
+            .value,
+        "DataCloneError"
+    );
+    // delete globalThis.MessagePort 后转移仍成功（_zwTransferPort 原型链 constructor
+    // 兜底——battery「An object whose interface is deleted from the global object
+    // must still be received」面）。
+    assert_eq!(
+        sandbox
+            .execute(
+                "var ch2 = new MessageChannel(); \
+                 var mpC = globalThis.MessagePort; delete globalThis.MessagePort; \
+                 var ok = false; \
+                 try { var c2 = structuredClone(ch2.port1, { transfer: [ch2.port1] }); \
+                       ok = c2 instanceof mpC; } finally { globalThis.MessagePort = mpC; } \
+                 String(ok)"
+            )
+            .unwrap()
+            .value,
+        "true"
+    );
+}
+
+#[test]
 fn test_queue_microtask_r2774() {
     // R2774：queueMicrotask（microtask 调度，高频）。V8 embed 未暴露全局，用 Promise.resolve().then
     // polyfill；execute 末 microtask checkpoint 派发。callback 在该 execute 末运行（下 execute 可读）。
