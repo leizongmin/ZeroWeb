@@ -2647,13 +2647,36 @@
         // <script> marks it already started」——abort 后入树＋already-started
         // 印＋零执行；同 D5 close 残余机制，popEofSet 册判 noExec）。混合形
         // （popEofSet 外残余 stash 在册）不物化——abort 面永不执行待整装脚本。
-        if (!stateS.blocked && stateS.popEofSet) {
+        // 刀k379：k358 持留形补冲刷——未闭 `<script` span 与开标签未完两种 hold
+        // 把残余整段滞留 st.buffer（feed 从未发生、session 未建、popEofSet 永不
+        // 置位＝k369 臂对 D7 写形恒假，探针 html 空定谳）。abort 时对持留形补
+        // close 式冲刷（_p15Flush isClose 吃整 buffer→EOF 终轮 popEof 册→noExec
+        // 物化，同 D5 标记语义）；持留 span 定义域内无完整顶层元素（hold 切点即
+        // 最后 `<script`/未完 `<` 位）＝D6 尾段不落位零回退；blocked/parsing 期
+        // 维持不冲刷（k369 原门）。
+        // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inhead
+        var residHoldK = false;
+        if (stateS.buffer && typeof stateS.buffer === 'string' && stateS.buffer.length) {
+          var bufLowK = stateS.buffer.toLowerCase();
+          var ltK = bufLowK.lastIndexOf('<');
+          var incomplK = ltK >= 0 && bufLowK.indexOf('>', ltK) < 0;
+          var opRtK = bufLowK.lastIndexOf('<script');
+          var scriptHoldK = false;
+          if (opRtK >= 0 && !(bufLowK.charAt(opRtK + 7) && /[a-z0-9]/.test(bufLowK.charAt(opRtK + 7)))) {
+            var gtRtK = bufLowK.indexOf('>', opRtK);
+            scriptHoldK = gtRtK < 0 || bufLowK.indexOf('</script', gtRtK) < 0;
+          }
+          residHoldK = incomplK || scriptHoldK;
+        }
+        if (!stateS.blocked && !stateS.parsing && (stateS.popEofSet || residHoldK)) {
           var canResidK = true;
-          for (var pkK in stateS.pendStash) {
-            var rcK = stateS.pendStash[pkK];
-            if (rcK && rcK.root === true && !(stateS.popEofSet && stateS.popEofSet[pkK] === true)) {
-              canResidK = false;
-              break;
+          if (stateS.popEofSet) {
+            for (var pkK in stateS.pendStash) {
+              var rcK = stateS.pendStash[pkK];
+              if (rcK && rcK.root === true && !(stateS.popEofSet && stateS.popEofSet[pkK] === true)) {
+                canResidK = false;
+                break;
+              }
             }
           }
           if (canResidK) {
