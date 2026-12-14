@@ -3022,6 +3022,8 @@ pub fn apply_dom_mutations_full(
                                                     html.trim(),
                                                     &context_ns,
                                                     &context_local,
+                                                    // 刀k395：fragment quirks 继承 context 元素 node document（in-body table close-p 门）。
+                                                    doc.quirks_mode() == zero_dom::QuirksMode::Quirks,
                                                 );
                                                 let mut copied = Vec::new();
                                                 for frag_child in fragment_top_level_children(&frag_doc) {
@@ -3809,7 +3811,11 @@ pub(crate) fn replace_inner_html(doc: &mut Document, parent: NodeId, html: &str)
     } else {
         doc.scripting_enabled()
     };
-    let frag_doc = parse_html_fragment_with_scripting(html, &context_ns, &context_local, scripting);
+    // 刀k395：fragment quirks 继承目标文档（spec fragment parsing algorithm 步骤 4——
+    // quirks 下 in-body `<table>` 不闭 p，sanitizer-api sethtml-quirks-mode 五脸根因）。
+    // https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-parsing-algorithm
+    let quirks = doc.quirks_mode() == zero_dom::QuirksMode::Quirks;
+    let frag_doc = parse_html_fragment_with_scripting(html, &context_ns, &context_local, scripting, quirks);
     let frag_children = fragment_top_level_children(&frag_doc);
     for frag_child in frag_children {
         let copied = copy_subtree_from(doc, &frag_doc, frag_child);
@@ -3850,8 +3856,14 @@ pub(crate) fn replace_inner_html_unsafe(doc: &mut Document, parent: NodeId, html
     } else {
         doc.scripting_enabled()
     };
-    let frag_doc =
-        zero_dom::parse_html_fragment_with_scripting_materialized(html, &context_ns, &context_local, scripting);
+    // 刀k395：fragment quirks 继承目标文档（replace_inner_html 同口径）。
+    let frag_doc = zero_dom::parse_html_fragment_with_scripting_materialized(
+        html,
+        &context_ns,
+        &context_local,
+        scripting,
+        doc.quirks_mode() == zero_dom::QuirksMode::Quirks,
+    );
     let frag_children = fragment_top_level_children(&frag_doc);
     for frag_child in frag_children {
         let copied = copy_subtree_from(doc, &frag_doc, frag_child);
@@ -4146,7 +4158,14 @@ fn insert_adjacent_html(doc: &mut Document, node: NodeId, position: &str, html: 
     // R5001 M3 片 a：scripting 旗标随目标文档（template context 规则同 replace_inner_html）。
     let scripting = !(context_local.eq_ignore_ascii_case("template") && context_ns == "http://www.w3.org/1999/xhtml")
         && doc.scripting_enabled();
-    let frag_doc = parse_html_fragment_with_scripting(html, &context_ns, &context_local, scripting);
+    // 刀k395：fragment quirks 继承目标文档（in-body table close-p 门）。
+    let frag_doc = parse_html_fragment_with_scripting(
+        html,
+        &context_ns,
+        &context_local,
+        scripting,
+        doc.quirks_mode() == zero_dom::QuirksMode::Quirks,
+    );
     let kids = fragment_top_level_children(&frag_doc);
     // dc2-s10k9（刀⑨）：html context 面（beforebegin/afterend 于 head/body 元素＝context
     // 取父＝html 根；afterbegin/beforeend 于 html 根自身）产物剥壳——spec 链（reset
@@ -4215,7 +4234,14 @@ pub(crate) fn replace_outer_html_node(doc: &mut Document, node: NodeId, html: &s
         let scripting = !(context_local.eq_ignore_ascii_case("template")
             && context_ns == "http://www.w3.org/1999/xhtml")
             && doc.scripting_enabled();
-        let frag_doc = parse_html_fragment_with_scripting(html, &context_ns, &context_local, scripting);
+        // 刀k395：fragment quirks 继承目标文档（in-body table close-p 门）。
+        let frag_doc = parse_html_fragment_with_scripting(
+            html,
+            &context_ns,
+            &context_local,
+            scripting,
+            doc.quirks_mode() == zero_dom::QuirksMode::Quirks,
+        );
         let kids = fragment_top_level_children(&frag_doc);
         for k in kids {
             let copied = copy_subtree_from(doc, &frag_doc, k);
@@ -4679,7 +4705,10 @@ pub fn child_nodes_json_full(html: &str, elem_sel: &str, context_ns: Option<&str
             child_nodes_json_doc(&doc, elem_sel)
         }
         Some(ns) => {
-            let frag = parse_html_fragment_with_scripting(html, ns, "body", scripting);
+            // FIXME(k395): 回调域无目标文档句柄，quirks 传播挂账（foreign context 的
+            // in-body table close-p 差异消费面语料未现；此臂走 foreign content 规则
+            // 不入 in-body，行为等价）。
+            let frag = parse_html_fragment_with_scripting(html, ns, "body", scripting, false);
             let entries: Vec<String> = fragment_top_level_children(&frag)
                 .into_iter()
                 .filter_map(|c| node_entry_json(&frag, c))
@@ -4734,6 +4763,7 @@ pub fn parse_html_subtree_deep_json(
     context_ns: Option<&str>,
     scripting: bool,
     context_local: Option<&str>,
+    quirks_quirks: bool,
 ) -> String {
     match context_ns {
         None | Some("http://www.w3.org/1999/xhtml") => {
@@ -4746,11 +4776,13 @@ pub fn parse_html_subtree_deep_json(
             // https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-parsing-algorithm
             if let Some(ctx) = context_local.filter(|s| !s.is_empty()) {
                 let ctx_lc = ctx.to_ascii_lowercase();
+                // 刀k395：quirks 继承 context 文档（shim 第 6 参传播——C5 同口径）。
                 let frag = zero_dom::parse_html_fragment_with_scripting(
                     html,
                     "http://www.w3.org/1999/xhtml",
                     &ctx_lc,
                     scripting,
+                    quirks_quirks,
                 );
                 let entries: Vec<String> = fragment_top_level_children(&frag)
                     .into_iter()
@@ -4783,7 +4815,8 @@ pub fn parse_html_subtree_deep_json(
             // 17F 勘根。非集成点 foreign context 传真名或 "body" 行为等价（元素名
             // 只参与集成点判定，tokenizer/插入模式不 consult 非 HTML ns 名）。
             let ctx = foreign_context_local_name(context_local);
-            let frag = parse_html_fragment_with_scripting(html, ns, &ctx, scripting);
+            // FIXME(k395): 回调域 quirks 传播挂账（同 child_nodes_json_full foreign 臂注）。
+            let frag = parse_html_fragment_with_scripting(html, ns, &ctx, scripting, false);
             let entries: Vec<String> = fragment_top_level_children(&frag)
                 .into_iter()
                 .filter_map(|c| deep_entry_json(&frag, c))
@@ -4846,6 +4879,7 @@ pub fn parse_html_subtree_deep_json_unsafe(
     context_ns: Option<&str>,
     context_local: Option<&str>,
     scripting: bool,
+    quirks_quirks: bool,
 ) -> String {
     match context_ns {
         None | Some("http://www.w3.org/1999/xhtml") => {
@@ -4865,6 +4899,7 @@ pub fn parse_html_subtree_deep_json_unsafe(
                     "http://www.w3.org/1999/xhtml",
                     &ctx_lc,
                     scripting,
+                    quirks_quirks,
                 );
                 let meta = frag.token_meta();
                 let entries: Vec<String> = fragment_top_level_children(&frag)
@@ -4891,7 +4926,7 @@ pub fn parse_html_subtree_deep_json_unsafe(
             let ctx = foreign_context_local_name(context_local);
             // k356：foreign 臂同记账孪生（流式 ctxTag 任意 ns host——SVG host 流
             // 的表族 foster 面同语义）。
-            let frag = zero_dom::parse_html_fragment_with_scripting_materialized_meta(html, ns, &ctx, scripting);
+            let frag = zero_dom::parse_html_fragment_with_scripting_materialized_meta(html, ns, &ctx, scripting, false);
             let meta = frag.token_meta();
             let entries: Vec<String> = fragment_top_level_children(&frag)
                 .into_iter()
@@ -5155,8 +5190,14 @@ pub fn html_stream_drop(sid: u64) {
 /// probe-dbg1）。scripting 旗标随 range 所在文档（createHTMLDocument/DOMParser
 /// inert 文档 → noscript 按 markup 解析 + 实体解码，序列化走转义分支）。
 pub fn fragment_children_json(html: &str, context_tag: &str, scripting: bool) -> String {
-    let frag =
-        zero_dom::parse_html_fragment_with_scripting(html, "http://www.w3.org/1999/xhtml", context_tag, scripting);
+    // FIXME(k395): 回调域 quirks 传播挂账（同 child_nodes_json_full foreign 臂注）。
+    let frag = zero_dom::parse_html_fragment_with_scripting(
+        html,
+        "http://www.w3.org/1999/xhtml",
+        context_tag,
+        scripting,
+        false,
+    );
     let entries: Vec<String> = fragment_top_level_children(&frag)
         .into_iter()
         .filter_map(|c| deep_entry_json(&frag, c))

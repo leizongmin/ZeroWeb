@@ -3666,8 +3666,12 @@
           var kids = this.childNodes;
           if (!kids || !kids.length) return;
           var _sv = value === null ? '' : String(value);
+          // 刀k395：quirks 传播——shadow root ownerDocument compatMode（降级臂桥缺
+          // 席面；主消费臂在 part13 sanitizer 物化臂）。
+          var _qk395 = '0';
+          try { _qk395 = (this.ownerDocument && this.ownerDocument.compatMode === 'BackCompat') ? '1' : '0'; } catch (_eQk395) {}
           var added = (typeof _zwMBuildBodyTree === 'function')
-            ? _zwMBuildBodyTree(_sv, '', undefined, true).childNodes : [];
+            ? _zwMBuildBodyTree(_sv, '', undefined, true, '', _qk395).childNodes : [];
           kids.length = 0;
           for (var i = 0; i < added.length; i++) if (added[i]) kids.push(added[i]);
         },
@@ -3692,8 +3696,12 @@
           var kids = this.childNodes;
           if (!kids || !kids.length) return;
           var _sv = value === null ? '' : String(value);
+          // 刀k395：quirks 传播——shadow root ownerDocument compatMode（降级臂桥缺
+          // 席面；主消费臂在 part13 sanitizer 物化臂）。
+          var _qk395 = '0';
+          try { _qk395 = (this.ownerDocument && this.ownerDocument.compatMode === 'BackCompat') ? '1' : '0'; } catch (_eQk395) {}
           var added = (typeof _zwMBuildBodyTree === 'function')
-            ? _zwMBuildBodyTree(_sv, '', undefined, true).childNodes : [];
+            ? _zwMBuildBodyTree(_sv, '', undefined, true, '', _qk395).childNodes : [];
           kids.length = 0;
           for (var i = 0; i < added.length; i++) if (added[i]) kids.push(added[i]);
         },
@@ -35720,7 +35728,13 @@
     // 第 5 参消费。本 setter 只装 MEl plain 面（trap 世界 innerHTML 走引擎
     // context 路径不经此处）。
     // https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
-    try { kids = _zwMBuildBodyTree(String(v == null ? '' : v), '', undefined, undefined, _zwMElCtxTag(node)).childNodes; } catch (_e181p) { kids = []; }
+    // 刀k395：第 6 参 quirks——本元素 node document 的 compatMode 传播（quirks 下
+    // `<p><table>` 保留嵌套；sethtml-quirks-mode innerHTML control 脸根因面）。
+    try {
+      var _qk395 = '0';
+      try { _qk395 = (node && node.ownerDocument && node.ownerDocument.compatMode === 'BackCompat') ? '1' : '0'; } catch (_eQk395) {}
+      kids = _zwMBuildBodyTree(String(v == null ? '' : v), '', undefined, undefined, _zwMElCtxTag(node), _qk395).childNodes;
+    } catch (_e181p) { kids = []; }
     // 刀k362（wptfyi-dom）：TEMPLATE contents 槽路由——spec innerHTML setter 步骤 2
     //（replace 对象＝template contents fragment；the-template-element 内容子不入元素
     // childNodes，getter k298 `_zwTplKidsOf` 同源读槽）。槽形态（解析产物模板）写入
@@ -39890,7 +39904,13 @@
   // M3 清单 1：第 5 参 `ctxTag`——宿主元素 local name，unsafe 面透传引擎走真实 context
   // 片段解析（全文档路径丢弃宿主祖先 → 声明式模板重挂 body ∈ 名单误物化，attachment
   // 170F 勘根）；foreign ns / 缺省引擎侧忽略（'body' 兜底同款）。
-  function _zwMBuildBodyTree(innerHtml, ctxNs, scripting, materialize, ctxTag) {
+  // 刀k395：第 6 参 `quirks`——'1' = context 元素 node document Quirks（compatMode
+  // 'BackCompat'），透传 host 深臂 fragment 解析（in-body `<table>` close-p 门按
+  // quirks 短路；spec fragment parsing algorithm 步骤 4 mode 继承）。缺省/'0' ＝
+  // no-quirks 与旧行为零变化。消费面＝_zwInnerHTMLSet/part13 sanitizer 物化臂/
+  // part05 R181 工厂 setter/ShadowRoot 降级臂。
+  // https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-parsing-algorithm
+  function _zwMBuildBodyTree(innerHtml, ctxNs, scripting, materialize, ctxTag, quirks) {
     var html = '<body>' + innerHtml + '</body>';
     var body = _zwMEl({ tag: 'body' }, null);
     // OPTIMIZATION（encoding-legacy-mb DC-2，2026-10-28）：单次解析深树臂——host 一
@@ -39910,7 +39930,7 @@
         // 下 '<body>' 包裹会原样进 text 产物；包裹仅 body 寻址的全文档路径需要。
         // https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-parsing-algorithm
         var _p5deep = JSON.parse(
-          _p5SubtreeFn(ctxTag ? innerHtml : html, 'body', ctxNs ? String(ctxNs) : '', (scripting === false) ? '0' : '1', ctxTag ? String(ctxTag) : ''));
+          _p5SubtreeFn(ctxTag ? innerHtml : html, 'body', ctxNs ? String(ctxNs) : '', (scripting === false) ? '0' : '1', ctxTag ? String(ctxTag) : '', quirks === '1' ? '1' : '0'));
         if (Array.isArray(_p5deep)) {
           for (var di5 = 0; di5 < _p5deep.length; di5++) {
             if (_p5deep[di5]) body.childNodes.push(_zwMBuildDeepTreeNode(_p5deep[di5], body, scripting));
@@ -40020,7 +40040,21 @@
           }
           if (_s10k60CtxTag === 'TEMPLATE') _s10k60CtxTag = '';
         } catch (_eS10k60Ct) { _s10k60CtxTag = ''; }
-        kids = _zwMBuildBodyTree(String(html == null ? '' : html), _r5000ctxNs, _r5000scr, undefined, _s10k60CtxTag).childNodes;
+        // 刀k395：quirks 传播——宿主 ownerDocument compatMode（handle 域经 proxy
+        // ownerDocument；sel/page 域经全局 document；quirks 下 in-body `<table>`
+        // 不闭 p，spec fragment parsing algorithm 步骤 4 mode 继承）。
+        // https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-parsing-algorithm
+        var _qk395 = '0';
+        try {
+          var _qk395od = null;
+          if (hostHandle != null && typeof _wrapHandle === 'function') {
+            var _qk395px = _wrapHandle(hostHandle);
+            try { _qk395od = _qk395px ? _qk395px.ownerDocument : null; } catch (_eQk395a) {}
+          }
+          if (_qk395od == null) { try { _qk395od = globalThis.document; } catch (_eQk395b) {} }
+          _qk395 = (_qk395od && _qk395od.compatMode === 'BackCompat') ? '1' : '0';
+        } catch (_eQk395) {}
+        kids = _zwMBuildBodyTree(String(html == null ? '' : html), _r5000ctxNs, _r5000scr, undefined, _s10k60CtxTag, _qk395).childNodes;
       }
       // R123：顶层子盖宿主 handle 印章（__zwFragHostHandle）——PI 视图等解析节点上行找
       // sel/handle 祖先时到片段根即断（_zwMEl parentNode=null），印章提供宿主回链

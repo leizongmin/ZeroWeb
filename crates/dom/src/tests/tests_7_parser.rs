@@ -1035,10 +1035,28 @@ fn test_parse_text_node_merging_complex_structure() {
 ///（非 body context 下的 foster-parent 丢失）。返回结构 Document > html（合成包裹）> tbody > tr > td。
 #[test]
 fn parse_html_fragment_table_context_r3182() {
-    let doc = crate::parse_html_fragment("<tr><td>x</td></tr>", "http://www.w3.org/1999/xhtml", "table");
+    let doc = crate::parse_html_fragment("<tr><td>x</td></tr>", "http://www.w3.org/1999/xhtml", "table", false);
     // html5ever fragment 模式产物：Document > html > tbody > tr > td。
     let serialized = doc.outer_html(doc.root());
     assert_eq!(serialized, "<html><tbody><tr><td>x</td></tr></tbody></html>");
+}
+
+/// 刀k395（wptfyi-dom quirks-mode 5F）：fragment 解析 quirks 继承——quirks context
+/// 文档的 `<p><table></table>` 保留嵌套（in-body `<table>` 的 close-p 门按 quirks
+/// 短路），no-quirks 下 table 闭 p（兄弟形）。WPT sanitizer-api
+/// sethtml-quirks-mode.html 五脸（setHTML/setHTMLUnsafe/innerHTML control）的解析
+/// 底座回归锁。
+/// https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inbody
+#[test]
+fn parse_html_fragment_quirks_table_keeps_p_k395() {
+    // no-quirks（缺省）：table start tag 闭 p。
+    let doc = crate::parse_html_fragment("<p><table></table>", "http://www.w3.org/1999/xhtml", "div", false);
+    assert_eq!(doc.outer_html(doc.root()), "<html><p></p><table></table></html>");
+    // quirks：table 不闭 p，p 包裹嵌套形。
+    let doc = crate::parse_html_fragment("<p><table></table>", "http://www.w3.org/1999/xhtml", "div", true);
+    assert_eq!(doc.outer_html(doc.root()), "<html><p><table></table></p></html>");
+    // 产物文档 quirks 标志随种子（spec fragment parsing algorithm 步骤 4 mode 继承）。
+    assert_eq!(doc.quirks_mode(), crate::QuirksMode::Quirks);
 }
 
 /// R5004（html-syntax-compat M4 残差重归因）：MathML `annotation-xml` HTML

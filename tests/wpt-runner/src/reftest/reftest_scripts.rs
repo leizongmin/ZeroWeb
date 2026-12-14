@@ -629,7 +629,7 @@ fn apply_document_write_flushes(html: String, hits: &[(usize, String)]) -> Strin
         let decoded = if buf.contains('<') {
             buf.clone()
         } else {
-            let frag = zero_dom::parse_html_fragment(buf, "http://www.w3.org/1999/xhtml", "body");
+            let frag = zero_dom::parse_html_fragment(buf, "http://www.w3.org/1999/xhtml", "body", false);
             frag.text_content(frag.root()).unwrap_or_else(|| buf.clone())
         };
         mutations.push(DomMutation::SetOuterHtml {

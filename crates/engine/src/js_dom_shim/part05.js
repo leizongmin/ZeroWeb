@@ -5916,7 +5916,13 @@
           // tag（同 part03 _zwInnerHTMLSet 对偶面——本 R181 defineProperty 后装于
           // iframe 工厂元素，其上为实际生效 setter）。非家族 tag 传 ''＝零变化。
           // https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
-          try { kids = _zwMBuildBodyTree(String(v == null ? '' : v), '', undefined, undefined, _zwMElCtxTag(el)).childNodes; } catch (_e181s) { kids = []; }
+          // 刀k395：第 6 参 quirks——元素 node document compatMode 传播
+          //（_zwInnerHTMLSet 对偶面同口径）。
+          try {
+            var _qk395 = '0';
+            try { _qk395 = (el && el.ownerDocument && el.ownerDocument.compatMode === 'BackCompat') ? '1' : '0'; } catch (_eQk395) {}
+            kids = _zwMBuildBodyTree(String(v == null ? '' : v), '', undefined, undefined, _zwMElCtxTag(el), _qk395).childNodes;
+          } catch (_e181s) { kids = []; }
           _zwK91Set(el, 'childNodes',  kids);
           // R365（js-dom M1/M4 CE registry 专项第二片）：**解析子的 node document =
           // 元素当前文档**（spec create-an-element-for-a-token 步骤 1：node document 非
@@ -11002,7 +11008,21 @@
           _uCtxTag = String(_realTag(null, hostHandle) || '');
         }
       } catch (_eUtg2) { _uCtxTag = ''; }
-      var kids = _zwMBuildBodyTree(String(html == null ? '' : html), _uCtxNs, _uScr, true, _uCtxTag).childNodes;
+      // 刀k395：quirks 传播——宿主 ownerDocument compatMode（handle 域经 proxy
+      // ownerDocument；quirks 下 in-body `<table>` 不闭 p；_zwFragmentAdded 对偶
+      // 面同口径）。
+      // https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-parsing-algorithm
+      var _qk395 = '0';
+      try {
+        var _qk395od = null;
+        if (hostHandle != null && typeof _wrapHandle === 'function') {
+          var _qk395px = _wrapHandle(hostHandle);
+          try { _qk395od = _qk395px ? _qk395px.ownerDocument : null; } catch (_eQk395a) {}
+        }
+        if (_qk395od == null) { try { _qk395od = globalThis.document; } catch (_eQk395b) {} }
+        _qk395 = (_qk395od && _qk395od.compatMode === 'BackCompat') ? '1' : '0';
+      } catch (_eQk395) {}
+      var kids = _zwMBuildBodyTree(String(html == null ? '' : html), _uCtxNs, _uScr, true, _uCtxTag, _qk395).childNodes;
       if (hostHandle != null) {
         var _uHostProxy = null;
         try { _uHostProxy = (typeof _wrapHandle === 'function') ? _wrapHandle(hostHandle) : null; } catch (_eUhp) {}

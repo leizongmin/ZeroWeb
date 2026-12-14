@@ -1608,8 +1608,15 @@
         }
       } catch (_eK366btt) { _tgtTagK366b = ''; }
       try {
+        // 刀k395：quirks 传播——target node document compatMode（spec fragment
+        // parsing algorithm 步骤 4；quirks 下 in-body `<table>` 不闭 p，
+        // sethtml-quirks-mode setHTML/setHTMLUnsafe 四脸根因面）。
+        var _qk395 = '0';
+        try {
+          _qk395 = (target && target.ownerDocument && target.ownerDocument.compatMode === 'BackCompat') ? '1' : '0';
+        } catch (_eQk395) {}
         addedS = (_zwSanBridge && _zwSanBridge.buildBodyTree)
-          ? _zwSanBridge.buildBodyTree(strS, '', undefined, true, _tgtTagK366b).childNodes : [];
+          ? _zwSanBridge.buildBodyTree(strS, '', undefined, true, _tgtTagK366b, _qk395).childNodes : [];
         if (san && addedS.length) _zwSanFilterList(addedS, san, safe);
         // 刀k280：移除侧 CE 断开＋runScripts 执行臂（#12495）——mock 域经
         // `__zwSanBridge.unsafePostWrite` 桥（sel/handle 域同语义在 impl 内直跑）。

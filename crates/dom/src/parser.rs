@@ -63,17 +63,27 @@ pub fn parse_html_with_scripting_unmaterialized(html: &str, scripting_enabled: b
 /// foster-parent 丢失）。context 元素的 prefix 对片段解析无影响，故仅需 namespace + local_name。
 ///
 /// spec：https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-parsing-algorithm
-pub fn parse_html_fragment(html: &str, namespace: &str, local_name: &str) -> Document {
-    parse_html_fragment_with_scripting(html, namespace, local_name, true)
+pub fn parse_html_fragment(html: &str, namespace: &str, local_name: &str, quirks_quirks: bool) -> Document {
+    parse_html_fragment_with_scripting(html, namespace, local_name, true, quirks_quirks)
 }
 
 /// [`parse_html_fragment`] 的 scripting 变体——fragment 目标为 inert 文档
 ///（DOMParser/createHTMLDocument/template content）时 false（noscript 按 markup 解析）。
+///
+/// `quirks_quirks`（刀k395，wptfyi-dom quirks-mode 5F）：context 元素 node document
+/// 的 quirks 种子（spec fragment parsing algorithm 步骤 4——「Let document be a new
+/// Document node … whose mode is set to the context element's node document's mode」）。
+/// 树构建行为面＝in-body `<table>` start tag 的 close-p 门（「If the Document is not
+/// set to quirks mode, and the stack of open elements has a p element in button scope,
+/// then close a p element」——quirks 下 `<p><table>` 保留嵌套）；与流式会话
+/// [`crate::stream_session::HtmlStreamSession::create`] 的 C5 传播同口径。
+/// https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inbody
 pub fn parse_html_fragment_with_scripting(
     html: &str,
     namespace: &str,
     local_name: &str,
     scripting_enabled: bool,
+    quirks_quirks: bool,
 ) -> Document {
     use html5ever::driver::ParseOpts;
     use markup5ever::{LocalName, Namespace, QualName};
@@ -102,6 +112,12 @@ pub fn parse_html_fragment_with_scripting(
     let builder = DomBuilder::new();
     let mut opts = ParseOpts::default();
     opts.tree_builder.scripting_enabled = scripting_enabled;
+    // 刀k395：quirks 种子（C5 同口径——[`parse_html_fragment_with_scripting`] 文档注）。
+    opts.tree_builder.quirks_mode = if quirks_quirks {
+        QuirksMode::Quirks
+    } else {
+        QuirksMode::NoQuirks
+    };
     // html5ever 0.38 起 parse_fragment 增第 5 参 `context_element_allows_scripting`
     //（spec fragment parsing 的 scripting 旗标，影响 context 元素 tokenizer 初始态
     // 甄别）——与文档级 scripting 旗标同值传入。
@@ -118,6 +134,11 @@ pub fn parse_html_fragment_with_scripting(
     let mut doc = parser.one(prepassed.as_ref());
     declarative_shadow::restore_shadowrootmode_values(&mut doc);
     doc.set_scripting_enabled(scripting_enabled);
+    doc.set_quirks_mode(if quirks_quirks {
+        QuirksMode::Quirks
+    } else {
+        QuirksMode::NoQuirks
+    });
     doc
 }
 
@@ -129,6 +150,7 @@ pub fn parse_html_fragment_with_scripting_meta(
     namespace: &str,
     local_name: &str,
     scripting_enabled: bool,
+    quirks_quirks: bool,
 ) -> Document {
     use html5ever::driver::ParseOpts;
     use markup5ever::{LocalName, Namespace, QualName};
@@ -145,11 +167,22 @@ pub fn parse_html_fragment_with_scripting_meta(
     let builder = DomBuilder::with_token_tracking();
     let mut opts = ParseOpts::default();
     opts.tree_builder.scripting_enabled = scripting_enabled;
+    // 刀k395：quirks 种子（与 [`parse_html_fragment_with_scripting`] 同口径）。
+    opts.tree_builder.quirks_mode = if quirks_quirks {
+        QuirksMode::Quirks
+    } else {
+        QuirksMode::NoQuirks
+    };
     let parser = html5ever::parse_fragment(builder, opts, context_qname, Vec::new(), scripting_enabled);
     let prepassed = declarative_shadow::restore_declarative_shadow_templates(html);
     let mut doc = parser.one(prepassed.as_ref());
     declarative_shadow::restore_shadowrootmode_values(&mut doc);
     doc.set_scripting_enabled(scripting_enabled);
+    doc.set_quirks_mode(if quirks_quirks {
+        QuirksMode::Quirks
+    } else {
+        QuirksMode::NoQuirks
+    });
     doc
 }
 
@@ -164,8 +197,9 @@ pub fn parse_html_fragment_with_scripting_materialized(
     namespace: &str,
     local_name: &str,
     scripting_enabled: bool,
+    quirks_quirks: bool,
 ) -> Document {
-    let mut doc = parse_html_fragment_with_scripting(html, namespace, local_name, scripting_enabled);
+    let mut doc = parse_html_fragment_with_scripting(html, namespace, local_name, scripting_enabled, quirks_quirks);
     doc.materialize_declarative_shadow_roots();
     // s10k62（sanitizer-api sethtml-with-declarative-shadow-root，2026-11-28）：空
     // contents 声明式根**非消费**挂载——与文档路径（[`parse_html_with_builder`]）同
@@ -189,8 +223,10 @@ pub fn parse_html_fragment_with_scripting_materialized_meta(
     namespace: &str,
     local_name: &str,
     scripting_enabled: bool,
+    quirks_quirks: bool,
 ) -> Document {
-    let mut doc = parse_html_fragment_with_scripting_meta(html, namespace, local_name, scripting_enabled);
+    let mut doc =
+        parse_html_fragment_with_scripting_meta(html, namespace, local_name, scripting_enabled, quirks_quirks);
     doc.materialize_declarative_shadow_roots();
     if scripting_enabled {
         doc.attach_empty_declarative_shadow_roots();
@@ -2681,11 +2717,11 @@ mod cdata_fragment_tests {
         // WPT html/syntax/parsing/cdata-in-integration-point-fragment：MathML/SVG
         // context 下 CDATA 应为 character data（textContent "xy"），HTML context 下
         // 保持 bogus comment（吞掉）。
-        let mi = parse_html_fragment("x<![CDATA[y]]>", "http://www.w3.org/1998/Math/MathML", "mi");
+        let mi = parse_html_fragment("x<![CDATA[y]]>", "http://www.w3.org/1998/Math/MathML", "mi", false);
         assert_eq!(mi.text_content(mi.root()), Some("xy".to_string()));
-        let path = parse_html_fragment("x<![CDATA[y]]>", "http://www.w3.org/2000/svg", "path");
+        let path = parse_html_fragment("x<![CDATA[y]]>", "http://www.w3.org/2000/svg", "path", false);
         assert_eq!(path.text_content(path.root()), Some("xy".to_string()));
-        let body = parse_html_fragment("x<![CDATA[y]]>", "http://www.w3.org/1999/xhtml", "body");
+        let body = parse_html_fragment("x<![CDATA[y]]>", "http://www.w3.org/1999/xhtml", "body", false);
         assert_eq!(body.text_content(body.root()), Some("x".to_string()));
     }
 }

@@ -285,6 +285,7 @@ mod tests {
             "http://www.w3.org/1999/xhtml",
             "body",
             true,
+            false,
         );
         let tmpl = doc
             .query_selector(doc.root(), "template[shadowrootmode]")
@@ -333,6 +334,7 @@ mod tests {
             "http://www.w3.org/1999/xhtml",
             "body",
             true,
+            false,
         );
         // template 消费、真根建立。
         assert!(
@@ -441,6 +443,7 @@ mod tests {
             "http://www.w3.org/1999/xhtml",
             "body",
             true,
+            false,
         );
         let host = doc.query_selector(doc.root(), "div.host").expect("host present");
         let sr = doc.shadow_root(host).expect("declarative root attached");
@@ -467,6 +470,7 @@ mod tests {
             "http://www.w3.org/1999/xhtml",
             "body",
             true,
+            false,
         );
         let host2 = doc2.query_selector(doc2.root(), "div.host").expect("host present");
         let sr2 = doc2.shadow_root(host2).expect("declarative root attached");
@@ -487,6 +491,7 @@ mod tests {
             "http://www.w3.org/1999/xhtml",
             "body",
             true,
+            false,
         );
         let host3 = doc3.query_selector(doc3.root(), "div.host").expect("host present");
         let sr3 = doc3.shadow_root(host3).expect("declarative root attached");
@@ -516,6 +521,7 @@ mod tests {
             "http://www.w3.org/1999/xhtml",
             "body",
             true,
+            false,
         );
         let tmpl = doc
             .query_selector(doc.root(), "template[shadowrootmode]")
@@ -534,6 +540,7 @@ mod tests {
             "http://www.w3.org/1999/xhtml",
             "body",
             true,
+            false,
         );
         let div = doc2.query_selector(doc2.root(), "div#theelement").expect("div present");
         assert!(doc2.shadow_root(div).is_some(), "safelist host materializes");
@@ -550,6 +557,7 @@ mod tests {
             "http://www.w3.org/1999/xhtml",
             "body",
             true,
+            false,
         );
         let br = doc3.query_selector(doc3.root(), "br#theelement").expect("br present");
         assert!(doc3.shadow_root(br).is_none(), "void host gets no root");
