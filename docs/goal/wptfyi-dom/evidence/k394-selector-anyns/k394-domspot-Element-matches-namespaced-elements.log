@@ -1,0 +1,6 @@
+Pass dom/nodes/Element-matches-namespaced-elements.html :: empty string namespace, matches
+Pass dom/nodes/Element-matches-namespaced-elements.html :: has a namespace, matches
+Pass dom/nodes/Element-matches-namespaced-elements.html :: has a namespace, *|, matches
+Pass dom/nodes/Element-matches-namespaced-elements.html :: empty string namespace, webkitMatchesSelector
+Pass dom/nodes/Element-matches-namespaced-elements.html :: has a namespace, webkitMatchesSelector
+Pass dom/nodes/Element-matches-namespaced-elements.html :: has a namespace, *|, webkitMatchesSelector

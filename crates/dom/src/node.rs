@@ -257,6 +257,32 @@ impl ElementData {
         self.attributes.iter().any(|a| attr_full_name_eq(a, &name))
     }
 
+    /// 刀k392（wptfyi-dom）：any-ns 分派形属性查找——`any_ns=true` 时按 **local
+    /// name** 对任意命名空间命中（CSS Namespaces §attribute selectors `[*|attr]`
+    /// 语义；限定名 `xlink:href` 的 local=href 命中），`false` 走既有限定名
+    /// [`Self::get_attribute`]。local 比对沿用 [`Self::attr_name_effective`]（HTML
+    /// 元素查询名 ASCII 小写；SVG/MathML 原样大小写敏感）。
+    /// https://www.w3.org/TR/css-namespaces/#css-attr-selectors
+    pub fn get_attribute_any_ns(&self, name: &str, any_ns: bool) -> Option<String> {
+        if !any_ns {
+            return self.get_attribute(name);
+        }
+        let name = self.attr_name_effective(name);
+        self.attributes
+            .iter()
+            .find(|a| a.name.local.as_ref() == &*name)
+            .map(|a| a.value.to_string())
+    }
+
+    /// [`Self::get_attribute_any_ns`] 的存在性判定形（`[*|attr]` Exists 臂）。
+    pub fn has_attribute_any_ns(&self, name: &str, any_ns: bool) -> bool {
+        if !any_ns {
+            return self.has_attribute(name);
+        }
+        let name = self.attr_name_effective(name);
+        self.attributes.iter().any(|a| a.name.local.as_ref() == &*name)
+    }
+
     /// 获取所有属性名。
     pub fn attribute_names(&self) -> Vec<String> {
         // R190：限定名输出（prefix:local）——旧只返 local 使 `xmlns:xlink` 变 "xlink"

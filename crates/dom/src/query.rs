@@ -350,6 +350,12 @@ pub struct AttributeSelector {
     /// ASCII 小写），`s`/`S` 置 false（显式敏感，HTML 属性本就敏感，恒等）。
     /// WPT ParentNode-querySelector-case-insensitive 的 `input[name*=user i]`。
     pub ci: bool,
+    /// 刀k392（wptfyi-dom）：显式 `*|` 任意命名空间前缀（CSS Namespaces §attribute
+    /// selectors——`[*|attr]` 按 **local name** 对任意 ns 属性命中，含带前缀限定名
+    /// `xlink:href`（local=href）；无前缀 `[attr]` 旧形仍按限定名比对（L4 any-ns
+    /// 缺省语义 FIXME 挂账，改动面收敛本钉）。语料 sanitizer-javascript-url 段 4
+    /// `div.querySelector("[*|href]")` fallback 实证。
+    pub any_ns: bool,
 }
 
 /// 属性值匹配模式。
@@ -417,12 +423,12 @@ impl SimpleSelector {
             let ci = attr_sel.ci;
             match &attr_sel.matcher {
                 AttributeMatcher::Exists => {
-                    if !elem.has_attribute(&attr_sel.name) {
+                    if !elem.has_attribute_any_ns(&attr_sel.name, attr_sel.any_ns) {
                         return false;
                     }
                 }
                 AttributeMatcher::Exact(value) => {
-                    let attr = elem.get_attribute(&attr_sel.name);
+                    let attr = elem.get_attribute_any_ns(&attr_sel.name, attr_sel.any_ns);
                     let hit = match (&attr, ci) {
                         (Some(v), true) => v.eq_ignore_ascii_case(value),
                         (Some(v), false) => v.as_str() == value.as_str(),
@@ -433,7 +439,7 @@ impl SimpleSelector {
                     }
                 }
                 AttributeMatcher::Includes(value) => {
-                    let attr_val = match elem.get_attribute(&attr_sel.name) {
+                    let attr_val = match elem.get_attribute_any_ns(&attr_sel.name, attr_sel.any_ns) {
                         Some(v) => v,
                         None => return false,
                     };
@@ -461,7 +467,7 @@ impl SimpleSelector {
                     if value.is_empty() {
                         return false;
                     }
-                    let attr_val = match elem.get_attribute(&attr_sel.name) {
+                    let attr_val = match elem.get_attribute_any_ns(&attr_sel.name, attr_sel.any_ns) {
                         Some(v) => v,
                         None => return false,
                     };
@@ -480,7 +486,7 @@ impl SimpleSelector {
                     if value.is_empty() {
                         return false;
                     }
-                    let attr_val = match elem.get_attribute(&attr_sel.name) {
+                    let attr_val = match elem.get_attribute_any_ns(&attr_sel.name, attr_sel.any_ns) {
                         Some(v) => v,
                         None => return false,
                     };
@@ -499,7 +505,7 @@ impl SimpleSelector {
                     if value.is_empty() {
                         return false;
                     }
-                    let attr_val = match elem.get_attribute(&attr_sel.name) {
+                    let attr_val = match elem.get_attribute_any_ns(&attr_sel.name, attr_sel.any_ns) {
                         Some(v) => v,
                         None => return false,
                     };
@@ -514,7 +520,7 @@ impl SimpleSelector {
                     }
                 }
                 AttributeMatcher::DashMatch(value) => {
-                    let attr_val = match elem.get_attribute(&attr_sel.name) {
+                    let attr_val = match elem.get_attribute_any_ns(&attr_sel.name, attr_sel.any_ns) {
                         Some(v) => v,
                         None => return false,
                     };
@@ -2639,7 +2645,12 @@ fn parse_simple_selector_ctx(
                     AttrOp::Substring => AttributeMatcher::Substring(value),
                     AttrOp::DashMatch => AttributeMatcher::DashMatch(value),
                 };
-                AttributeSelector { name, matcher, ci }
+                AttributeSelector {
+                    name,
+                    matcher,
+                    ci,
+                    any_ns: attr_content.trim().starts_with("*|"),
+                }
             } else {
                 AttributeSelector {
                     name: unescape_css_string(attr_content.trim().strip_prefix("*|").unwrap_or(attr_content.trim())),
@@ -2647,6 +2658,7 @@ fn parse_simple_selector_ctx(
                     // `[attr]` 仅存在判定无值比较——无标志面（`[attr i]` 是非法
                     // 选择器，浏览器同拒；此处宽容解析为存在，flag 忽略）。
                     ci: false,
+                    any_ns: attr_content.trim().starts_with("*|"),
                 }
             };
 

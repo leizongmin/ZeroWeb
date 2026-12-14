@@ -1,0 +1,73 @@
+ZWRT-PAGE sanitizer-api/sanitizer-config.html
+Pass sanitizer-api/sanitizer-config.html :: Sanitizer constructor without config.
+Pass sanitizer-api/sanitizer-config.html :: Sanitizer constructor with empty config.
+Pass sanitizer-api/sanitizer-config.html :: Sanitizer constructor with null as config.
+Pass sanitizer-api/sanitizer-config.html :: Sanitizer constructor with undefined as config.
+Pass sanitizer-api/sanitizer-config.html :: Sanitizer constructor with config ignore unknown values.
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig comments field.
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig dataAttributes field.
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig javascriptURLs field.
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: elements: ["div"]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: elements: [{"name":"b"}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: elements: [{"name":"b","namespace":null}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: elements: [{"name":"b","namespace":""}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: elements: [{"name":"p","namespace":"http://www.w3.org/1999/xhtml"}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: elements: [{"name":"bla","namespace":"http://fantasy.org/namespace"}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: removeElements: ["div"]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: removeElements: [{"name":"b"}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: removeElements: [{"name":"b","namespace":null}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: removeElements: [{"name":"b","namespace":""}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: removeElements: [{"name":"p","namespace":"http://www.w3.org/1999/xhtml"}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: removeElements: [{"name":"bla","namespace":"http://fantasy.org/namespace"}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: replaceWithChildrenElements: ["div"]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: replaceWithChildrenElements: [{"name":"b"}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: replaceWithChildrenElements: [{"name":"b","namespace":null}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: replaceWithChildrenElements: [{"name":"b","namespace":""}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: replaceWithChildrenElements: [{"name":"p","namespace":"http://www.w3.org/1999/xhtml"}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: replaceWithChildrenElements: [{"name":"bla","namespace":"http://fantasy.org/namespace"}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: processingInstructions: ["target-1"]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: processingInstructions: [{"target":"target-1"}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: removeProcessingInstructions: ["target-1"]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: removeProcessingInstructions: [{"target":"target-1"}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: attributes: ["href"]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: attributes: [{"name":"href","namespace":null}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: attributes: [{"name":"href","namespace":""}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: attributes: [{"name":"href","namespace":"https://www.w3.org/1999/xlink"}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: removeAttributes: ["href"]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: removeAttributes: [{"name":"href","namespace":null}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: removeAttributes: [{"name":"href","namespace":""}]
+Pass sanitizer-api/sanitizer-config.html :: SanitizerConfig, normalization: removeAttributes: [{"name":"href","namespace":"https://www.w3.org/1999/xlink"}]
+Pass sanitizer-api/sanitizer-config.html :: Test elements addition.
+Pass sanitizer-api/sanitizer-config.html :: Test elements removal.
+Pass sanitizer-api/sanitizer-config.html :: Test elements replacewithchildren.
+Pass sanitizer-api/sanitizer-config.html :: Test processingInstructions addition.
+Pass sanitizer-api/sanitizer-config.html :: Test processingInstructions removal.
+Pass sanitizer-api/sanitizer-config.html :: Test attribute addition.
+Pass sanitizer-api/sanitizer-config.html :: Test attribute removal.
+Pass sanitizer-api/sanitizer-config.html :: Test attribute-per-element sets (i.e. overwrites).
+Pass sanitizer-api/sanitizer-config.html :: Test removeAttribute-per-element sets (i.e. overwrites).
+Pass sanitizer-api/sanitizer-config.html :: Both elements and removeElements should not be allowed.
+Pass sanitizer-api/sanitizer-config.html :: Both attributes and removeAttributes should not be allowed.
+Pass sanitizer-api/sanitizer-config.html :: Both processingInstructions and removeProcessingInstructions should not be allowed.
+Pass sanitizer-api/sanitizer-config.html :: config[elements] should not allow duplicates
+Pass sanitizer-api/sanitizer-config.html :: config[removeElements] should not allow duplicates
+Pass sanitizer-api/sanitizer-config.html :: config[replaceWithChildrenElements] should not allow duplicates
+Pass sanitizer-api/sanitizer-config.html :: config[attributes] should not allow duplicates
+Pass sanitizer-api/sanitizer-config.html :: config[removeAttributes] should not allow duplicates
+Pass sanitizer-api/sanitizer-config.html :: config[processingInstructions] should not allow duplicate targets
+Pass sanitizer-api/sanitizer-config.html :: config[removeProcessingInstructions] should not allow duplicate targets
+Pass sanitizer-api/sanitizer-config.html :: config[replaceWithChildrenElements] should not allow non-replaceable elements
+Pass sanitizer-api/sanitizer-config.html :: config[elements] and config[replaceWithChildrenElements] should not intersect
+Pass sanitizer-api/sanitizer-config.html :: config[removeElements] and config[replaceWithChildrenElements] should not intersect
+Pass sanitizer-api/sanitizer-config.html :: Duplicates in element[attributes] with config[attributes] should not be allowed.
+Pass sanitizer-api/sanitizer-config.html :: Duplicates in element[removeAttributes] with config[attributes] should not be allowed.
+Pass sanitizer-api/sanitizer-config.html :: config[attributes] and element[attributes] should not intersect.
+Pass sanitizer-api/sanitizer-config.html :: element[removeAttributes] should be a subset of config[attributes]
+Pass sanitizer-api/sanitizer-config.html :: element[attributes] with a data attribute must not co-exist with config[dataAttributes] set to true.
+Pass sanitizer-api/sanitizer-config.html :: config[attributes] with a data attribute must not co-exist with config[dataAttributes] set to true.
+Pass sanitizer-api/sanitizer-config.html :: element[attributes] and element[removeAttributes] should not both exist with config[removeAttributes].
+Pass sanitizer-api/sanitizer-config.html :: Duplicates in element[attributes] with config[removeAttributes] should not be allowed.
+Pass sanitizer-api/sanitizer-config.html :: Duplicates in element[removeAttributes] with config[removeAttributes] should not be allowed.
+Pass sanitizer-api/sanitizer-config.html :: config[removeAttributes] and element[attributes] should not intersect.
+Pass sanitizer-api/sanitizer-config.html :: config[removeAttributes] and element[removeAttributes] should not intersect.
+Pass sanitizer-api/sanitizer-config.html :: Can not use config[dataAttributes] and config[removeAttributes] together.

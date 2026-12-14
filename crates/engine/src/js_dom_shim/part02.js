@@ -7267,6 +7267,29 @@
         }
       },
     });
+    // 刀k392（wptfyi-dom）：`[*|attr]` Exists 形（CSS Namespaces §attribute
+    // selectors——任意命名空间按 local name 命中，限定名 xlink:href 的
+    // local=href 命中）。语料 sanitizer-javascript-url 段 4 fallback
+    // `div.querySelector("[*|href]")` 在 mock 树臂走本 walker（真树臂由
+    // zero-dom query.rs any_ns 臂同刀覆盖）。非 `[*|…]` 形返 null＝不接管。
+    // https://www.w3.org/TR/css-namespaces/#css-attr-selectors
+    var _zwK392AttrHit = function (nd, want) {
+      if (want.charAt(0) !== '[' || want.charAt(want.length - 1) !== ']') return null;
+      var an = want.slice(1, -1).trim();
+      if (an.lastIndexOf('*|', 0) !== 0) return null;
+      var local = an.slice(2).trim();
+      try {
+        var as = nd.attributes;
+        if (!as) return false;
+        for (var i = 0; i < as.length; i++) {
+          var a = as[i];
+          if (!a) continue;
+          var lo = String(a.localName != null ? a.localName : a.name);
+          if (lo === local) return true;
+        }
+      } catch (_eK392a) { return false; }
+      return false;
+    };
     n.querySelector = function (sel) {
       var _k388want = String(sel == null ? '' : sel).trim();
       var _k388out = null;
@@ -7282,6 +7305,10 @@
           var _k388ln = '';
           try { _k388ln = String(nd.localName != null ? nd.localName : (nd.tagName || '')); } catch (_e388l) {}
           _k388hit = _k388ln === _k388want; // XML 大小写敏感恒等
+        }
+        if (!_k388hit) {
+          var _k388ah = _zwK392AttrHit(nd, _k388want);
+          if (_k388ah !== null) _k388hit = _k388ah;
         }
         if (_k388hit) { _k388out = nd; return; }
         var _k388kc = nd.childNodes || [];
@@ -7310,7 +7337,9 @@
         }
         var _k388ln = '';
         try { _k388ln = String(nd.localName != null ? nd.localName : (nd.tagName || '')); } catch (_e388l) {}
-        return _k388ln === _k388want; // XML 大小写敏感恒等
+        if (_k388ln === _k388want) return true; // XML 大小写敏感恒等
+        var _k388ah = _zwK392AttrHit(nd, _k388want);
+        return _k388ah === true; // 刀k392：`[*|attr]` Exists 形（null＝非 attr 形不接管）
       };
       (function _k388w(nd) {
         if (!nd) return;
