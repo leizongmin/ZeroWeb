@@ -1,0 +1,6 @@
+head=0ab0cbdc21a3eb8f0095844bb7d16b4207e02856
+3aa3000fbd3c3e1677272a3d14d57119  /home/lei/work/ZeroWeb-3/.acceptance/wptfyi-dom/k383/binA
+266f5bd9cf72d457d807e055bf5c1bfd  /home/lei/work/ZeroWeb-3/.acceptance/wptfyi-dom/k383/binB
+tree-after= M crates/engine/src/js_dom_bridge_tests.rs; M crates/engine/src/js_dom_shim/part02.js; M crates/engine/src/js_dom_shim/part06.js;?? crates/engine/src/js_dom_bridge_tests/part252_k383_thindoc_stylesheets_pins.rs;?? evidence/;
+done=2026-12-14 13:23:19
+a5d6ad93d520e58c005a33d71122a066  binA-rebuild-A2(solo 6P/0F) at 2026-12-14 13:25:26
