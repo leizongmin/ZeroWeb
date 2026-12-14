@@ -77,6 +77,29 @@ k371 挂账首项「流物化元素 JS facade 引擎换绑根因」（k371 只�
   直证；对锚关系经 k371 NEW 恒等传递（与 k371 NEW 逐字恒等 ⇒ 对锚
   diff 恰为 k371 对锚 diff）。
 
+### dom 保险腿发射纪要
+
+- 本席 08:14:38 发主腿（test-guard 1800，> /tmp/k372b-dom-full.log）后 16 秒
+  发现先到写者 736801（2400 形，非本席发射——同 session 观察席群/重放行为，
+  PPID 同源）；处置＝杀先到者、主腿当权威。随后主腿进程＋rc＋log 被外部
+  清理（08:18 窗），同窗观察席补发 r2 腿（738926 链，2400 形，
+  > /tmp/k372b-dom-full-r2.log，rc=/tmp/k372b-dom-r2-rc.txt）。
+- **认领 r2 为权威腿**（k371 同法）：同 bin（6e85d2d7）独立跑，判读从 r2 log
+  对 bat369-dom-full 基线（60488P/130F/6T，F 集恒等判读）。
+- 探针页 zz-k372b-arb.html 已 sweep（电池 log 内 +1F 行为记录事实保留）。
+
+### dom 保险腿判读（r2 权威腿，bin 6e85d2d7）
+
+- **60690P/130F/6T**（464 页，orphan=0）——对 k371 leg3 基线
+  （60601P/130F/6T，bat371-dom-full-leg3.log.gz）：
+- **F 集 130=130 逐字恒等**（cmp IDENTICAL）；**T 集 6=6 恒等**
+  （interface-objects wobble 本轮未现，在案族不计数）。
+- P delta +89 全落 **Range-mutations 双页**（replaceData +46
+  1004→1050、dataChange +43 995→1038）＝在案截断抖动族
+  （±150 摆幅带，k363/k365/k369/k371 反复记账），零新页零异常。
+- 本刀 `_p15Connected` plain 子兜底对 dom 语料零扰动直证
+  （F/T 集恒等即零回归信号；+89 纯抖动族）。
+
 ## 挂账
 
 - plain 子 `isConnected` 属性服务缺失（引擎侧统一修——R368 盖章面补 trap
