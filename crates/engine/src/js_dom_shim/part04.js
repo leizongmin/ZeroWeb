@@ -16732,12 +16732,24 @@
                 if (hit) {
                   var _r310qb = _zwPendingByParent.get(sel);
                   var _r310stale = false;
+                  // 刀k380：与 qSA 臂齐改（两平行臂须同修，k373d 单臂教训）——
+                  // handle 形 removed 条目（流物化 plain 子，`__zwSelector` 恒
+                  // null）旧比较漏收 → 同 turn replaceChildren 后 qS 沿 host
+                  // 快照命中已删子（bs 页 D3 qS=before 实证）。hit sel 反查
+                  // handle 后对 removed 条目 handle 核对，slice45 同向。
+                  var _r380HitH = '';
+                  if (_r310qb && _r310qb.removed.length && typeof __zw_handle_for_selector === 'function') {
+                    try { _r380HitH = String(__zw_handle_for_selector(hit) || ''); } catch (_e380hB) { _r380HitH = ''; }
+                  }
                   if (_r310qb && _r310qb.removed.length) {
                     for (var _r310qr = 0; _r310qr < _r310qb.removed.length; _r310qr++) {
                       var _r310qf = [];
                       _zwHCCollectSubtree(_r310qb.removed[_r310qr], _r310qf);
                       for (var _r310qi = 0; _r310qi < _r310qf.length; _r310qi++) {
-                        if (_r310qf[_r310qi] && _r310qf[_r310qi].__zwSelector === hit) { _r310stale = true; break; }
+                        var _r310qe = _r310qf[_r310qi];
+                        if (_r310qe && _r310qe.__zwSelector === hit) { _r310stale = true; break; }
+                        if (_r380HitH && _r310qe && !_r310qe.__zwSelector && _r310qe.__zwHandle
+                            && String(_r310qe.__zwHandle) === _r380HitH) { _r310stale = true; break; }
                       }
                       if (_r310stale) break;
                     }
@@ -17257,18 +17269,34 @@
                   var _r310b2 = _zwPendingByParent.get(sel);
                   if (_r310b2 && _r310b2.removed.length) {
                     var _r310rm = new Set();
+                    // 刀k380：handle 形 removed 条目单列——流物化产物是 R368 盖章
+                    // plain 子（k372b），`__zwSelector` 恒 null，旧收集漏整类条目
+                    // → 同容器同 turn replaceChildren 后 qSA 沿 host 快照捡回已删
+                    // 子（bs 页 D3：qsa 多捡已删 #before，探针 zz-k380-d3c 四证）。
+                    // 剔除臂与 slice45 `_zwHitPendingRemoved` 同向：host 命中 sel
+                    // 反查 handle（`__zw_handle_for_selector`）再对 removed 条目
+                    // handle 集核对；桥缺席（engine 纯测试环境）回落纯 sel 集零变化。
+                    var _r310rmH = new Set();
                     for (var _r310r = 0; _r310r < _r310b2.removed.length; _r310r++) {
                       var _r310flat = [];
                       _zwHCCollectSubtree(_r310b2.removed[_r310r], _r310flat);
                       for (var _r310f = 0; _r310f < _r310flat.length; _r310f++) {
                         var _r310rs = _r310flat[_r310f] && _r310flat[_r310f].__zwSelector;
                         if (_r310rs) _r310rm.add(_r310rs);
+                        else if (_r310flat[_r310f] && _r310flat[_r310f].__zwHandle) _r310rmH.add(String(_r310flat[_r310f].__zwHandle));
                       }
                     }
-                    if (_r310rm.size) {
+                    if (_r310rm.size || _r310rmH.size) {
+                      var _r380HandleArm = _r310rmH.size && typeof __zw_handle_for_selector === 'function';
                       var _r310kept = [];
                       for (var _r310k = 0; _r310k < _r310list.length; _r310k++) {
-                        if (!_r310rm.has(_r310list[_r310k])) _r310kept.push(_r310list[_r310k]);
+                        if (_r310rm.has(_r310list[_r310k])) continue;
+                        if (_r380HandleArm) {
+                          var _r380h = null;
+                          try { _r380h = __zw_handle_for_selector(_r310list[_r310k]) || null; } catch (_e380h) { _r380h = null; }
+                          if (_r380h && _r310rmH.has(String(_r380h))) continue;
+                        }
+                        _r310kept.push(_r310list[_r310k]);
                       }
                       _r310list = _r310kept;
                     }

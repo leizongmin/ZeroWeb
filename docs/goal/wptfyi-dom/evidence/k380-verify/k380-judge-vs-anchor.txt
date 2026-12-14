@@ -1,0 +1,56 @@
+[NEW(k380)] sched_formal=88 distinct_formal_pages=88 orphans=0 P=3246 F=221 T=2
+[OLD(k372b)] sched_formal=88 distinct_formal_pages=88 orphans=0 P=3224 F=243 T=2
+
+DELTA vs k372b anchor: dP=+22 dF=-22 dT=+0
+
+GONE-F (22):
+  -1 [Fail] domparsing/stream-html-parser-blocking-script.html :: Abort with an unclosed <script> marks it already started
+  -1 [Fail] domparsing/stream-html-parser-blocking-script.html :: DOM mutations inside streamed parser-blocking script maintain correct insertion order
+  -1 [Fail] domparsing/stream-html-parser-blocking-script.html :: Inline script writing to its own stream appends after the remainder of the current chunk
+  -1 [Fail] domparsing/stream-html-parser-blocking-script.html :: streamBeforeHTMLUnsafe: close() rejects with HierarchyRequestError if referenceChild is removed after a pending parser-blocking script
+  -1 [Fail] domparsing/stream-html-parser-blocking-script.html :: streamPrependHTMLUnsafe: close() waits for a pending parser-blocking script and remaining input
+  -1 [Fail] domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: abort() from a custom element reaction is deferred until the current chunk is parsed
+  -1 [Fail] domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: abort() from a streamed inline script is deferred until the current chunk is parsed
+  -1 [Fail] domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: close() from a streamed inline script after a parser-blocking script closes the stream after the current chunk
+  -1 [Fail] domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: write() and close() from a streamed inline script are processed after the current chunk
+  -1 [Fail] domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: write() from a custom element reaction is processed after the current chunk
+  -1 [Fail] domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: write() from a streamed inline script after a parser-blocking script is parsed after the current chunk
+  -1 [Fail] domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: close() from a streamed inline script after a parser-blocking script closes the stream after the current chunk
+  -1 [Fail] domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: write() from a streamed inline script after a parser-blocking script is parsed after the current chunk
+  -1 [Fail] domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: abort() from a custom element reaction is deferred until the current chunk is parsed
+  -1 [Fail] domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: abort() from a streamed inline script is deferred until the current chunk is parsed
+  -1 [Fail] domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: close() from a streamed inline script after a parser-blocking script closes the stream after the current chunk
+  -1 [Fail] domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: write() and close() from a streamed inline script are processed after the current chunk
+  -1 [Fail] domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: write() from a custom element reaction is processed after the current chunk
+  -1 [Fail] domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: write() from a streamed inline script after a parser-blocking script is parsed after the current chunk
+  -1 [Fail] domparsing/stream-html-stylesheet-does-not-block-scripts.html :: streamPrependHTMLUnsafe: a streamed <link rel=stylesheet> does not block a following streamed external script
+  -1 [Fail] domparsing/stream-html-with-trusted-types-pass-trusted.html :: A given TrustedHTMLParserOptions can override default policy's runScript/safety for streamAfterHTMLUnsafe
+  -1 [Fail] domparsing/stream-html-with-trusted-types-pass-trusted.html :: A given TrustedHTMLParserOptions can override default policy's runScript/safety for streamBeforeHTMLUnsafe
+NEW-F (0):
+
+PAGE-SET comm: new-only=[] old-only=[]
+
+Pass-GONE (0):
+Pass-NEW (22):
+  +1 domparsing/stream-html-parser-blocking-script.html :: Abort with an unclosed <script> marks it already started
+  +1 domparsing/stream-html-parser-blocking-script.html :: DOM mutations inside streamed parser-blocking script maintain correct insertion order
+  +1 domparsing/stream-html-parser-blocking-script.html :: Inline script writing to its own stream appends after the remainder of the current chunk
+  +1 domparsing/stream-html-parser-blocking-script.html :: streamBeforeHTMLUnsafe: close() rejects with HierarchyRequestError if referenceChild is removed after a pending parser-blocking script
+  +1 domparsing/stream-html-parser-blocking-script.html :: streamPrependHTMLUnsafe: close() waits for a pending parser-blocking script and remaining input
+  +1 domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: abort() from a custom element reaction is deferred until the current chunk is parsed
+  +1 domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: abort() from a streamed inline script is deferred until the current chunk is parsed
+  +1 domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: close() from a streamed inline script after a parser-blocking script closes the stream after the current chunk
+  +1 domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: write() and close() from a streamed inline script are processed after the current chunk
+  +1 domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: write() from a custom element reaction is processed after the current chunk
+  +1 domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: write() from a streamed inline script after a parser-blocking script is parsed after the current chunk
+  +1 domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: close() from a streamed inline script after a parser-blocking script closes the stream after the current chunk
+  +1 domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: write() from a streamed inline script after a parser-blocking script is parsed after the current chunk
+  +1 domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: abort() from a custom element reaction is deferred until the current chunk is parsed
+  +1 domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: abort() from a streamed inline script is deferred until the current chunk is parsed
+  +1 domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: close() from a streamed inline script after a parser-blocking script closes the stream after the current chunk
+  +1 domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: write() and close() from a streamed inline script are processed after the current chunk
+  +1 domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: write() from a custom element reaction is processed after the current chunk
+  +1 domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: write() from a streamed inline script after a parser-blocking script is parsed after the current chunk
+  +1 domparsing/stream-html-stylesheet-does-not-block-scripts.html :: streamPrependHTMLUnsafe: a streamed <link rel=stylesheet> does not block a following streamed external script
+  +1 domparsing/stream-html-with-trusted-types-pass-trusted.html :: A given TrustedHTMLParserOptions can override default policy's runScript/safety for streamAfterHTMLUnsafe
+  +1 domparsing/stream-html-with-trusted-types-pass-trusted.html :: A given TrustedHTMLParserOptions can override default policy's runScript/safety for streamBeforeHTMLUnsafe
