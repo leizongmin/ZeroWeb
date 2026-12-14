@@ -742,3 +742,6 @@ include!("js_dom_bridge_tests/part253_k382_inert_script_seal_pins.rs");
 // fullscreen 元素 showPopover 抛 InvalidStateError＋非栈员不牵连＋出栈恢复
 //（面注释见文件头）。
 include!("js_dom_bridge_tests/part254_k315_fullscreen_showpopover_invalid_state_pins.rs");
+// 刀k384（wptfyi-dom，2026-12-14）：模板接收者流写落位钉测——宿主清容＋contents
+// 独立槽＋写拒轻中止保内容（面注释见文件头）。
+include!("js_dom_bridge_tests/part254_k384_stream_template_pins.rs");
