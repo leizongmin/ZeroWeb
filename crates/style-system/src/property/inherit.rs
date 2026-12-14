@@ -1455,10 +1455,13 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         // Grid
         "grid-template-columns" => {
             style.grid_template_columns = default_style.grid_template_columns;
+            // 刀 k380: subgrid 侧槽随 initial 复位（default 恒 None）。
+            style.grid_template_columns_subgrid = default_style.grid_template_columns_subgrid;
             true
         }
         "grid-template-rows" => {
             style.grid_template_rows = default_style.grid_template_rows;
+            style.grid_template_rows_subgrid = default_style.grid_template_rows_subgrid;
             true
         }
         "grid-auto-flow" => {

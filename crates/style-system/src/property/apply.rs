@@ -2456,15 +2456,44 @@ pub fn apply_property_value_with_quirks(
             }
         }
         // ── Grid 属性 ──
+        // 刀 k380: subgrid 文法值落 raw-only 侧槽（k376 StretchSizeSlots 同型）。
+        // typed 级联竞争在 cascade.rs 旁表化排除（`@subgrid-` 伪键延迟应用，
+        // v4——apply 层 typed=None 翻转会抹掉级联回落胜者，subgrid-baseline-011
+        // 域 P2F 实证），本臂 subgrid 分支只服务 CSS.supports / CSSOM setter /
+        // var() 替换直通面——typed 槽不触碰（先序声明值存活）。last-wins：后到
+        // normal 声明清侧槽。写入点唯一即本臂。
+        // <https://drafts.csswg.org/css-grid-2/#subgrids>
+        "@subgrid-grid-template-columns" if crate::property::grid_subgrid::is_grid_template_subgrid_value(value) => {
+            style.grid_template_columns_subgrid = Some(value.to_string());
+            return true;
+        }
+        "@subgrid-grid-template-rows" if crate::property::grid_subgrid::is_grid_template_subgrid_value(value) => {
+            style.grid_template_rows_subgrid = Some(value.to_string());
+            return true;
+        }
         "grid-template-columns" => {
             if let Some(v) = parse_grid_template_track_list(value) {
-                style.grid_template_columns = v;
+                if v.as_ref()
+                    .is_some_and(|s| crate::property::grid_subgrid::is_grid_template_subgrid_value(s))
+                {
+                    style.grid_template_columns_subgrid = v;
+                } else {
+                    style.grid_template_columns_subgrid = None;
+                    style.grid_template_columns = v;
+                }
                 return true;
             }
         }
         "grid-template-rows" => {
             if let Some(v) = parse_grid_template_track_list(value) {
-                style.grid_template_rows = v;
+                if v.as_ref()
+                    .is_some_and(|s| crate::property::grid_subgrid::is_grid_template_subgrid_value(s))
+                {
+                    style.grid_template_rows_subgrid = v;
+                } else {
+                    style.grid_template_rows_subgrid = None;
+                    style.grid_template_rows = v;
+                }
                 return true;
             }
         }
@@ -7915,5 +7944,69 @@ mod k376_stretch_func_inner_valid_tests {
         // 非零 unitless 与残缺 math 形
         assert!(!stretch_func_inner_valid("10"));
         assert!(!stretch_func_inner_valid("calc(10% + )"));
+    }
+}
+
+// ── 刀 k380：grid-template-* subgrid 侧槽路由钉测 ────────────────────────
+// 布局隔离不变式：typed 级联竞争在 cascade.rs 旁表化排除（subgrid 声明按 k380
+// 前弃置同构不入 typed 竞争），apply 面 subgrid 值只写 raw-only 侧槽、typed 槽
+// 不触碰（先序声明值存活＝cascade-fallthrough 保形）；last-wins 后到 normal 清侧槽。
+#[cfg(test)]
+mod k380_grid_subgrid_slot_routing_tests {
+    use crate::ComputedStyle;
+    use crate::property::apply::apply_property_value;
+
+    #[test]
+    fn k380_subgrid_value_routes_to_side_slot_typed_untouched() {
+        let mut s = ComputedStyle::default();
+        assert!(apply_property_value(&mut s, "grid-template-columns", "subgrid [a] []"));
+        assert_eq!(s.grid_template_columns_subgrid.as_deref(), Some("subgrid [a] []"));
+        assert_eq!(s.grid_template_columns, None);
+        assert!(apply_property_value(&mut s, "grid-template-rows", "subgrid"));
+        assert_eq!(s.grid_template_rows_subgrid.as_deref(), Some("subgrid"));
+        assert_eq!(s.grid_template_rows, None);
+    }
+
+    #[test]
+    fn k380_normal_value_after_subgrid_flips_back_last_wins() {
+        let mut s = ComputedStyle::default();
+        assert!(apply_property_value(&mut s, "grid-template-columns", "subgrid [a]"));
+        assert!(apply_property_value(&mut s, "grid-template-columns", "100px auto"));
+        assert_eq!(s.grid_template_columns_subgrid, None);
+        assert_eq!(s.grid_template_columns.as_deref(), Some("100px auto"));
+        // 反向：后到 subgrid 声明 typed 槽不触碰——先序 30px 存活
+        // （subgrid-baseline-011 域级联回落保形钉）。
+        assert!(apply_property_value(&mut s, "grid-template-rows", "30px"));
+        assert!(apply_property_value(&mut s, "grid-template-rows", "subgrid [b] [c]"));
+        assert_eq!(s.grid_template_rows.as_deref(), Some("30px"));
+        assert_eq!(s.grid_template_rows_subgrid.as_deref(), Some("subgrid [b] [c]"));
+    }
+
+    #[test]
+    fn k380_axis_slots_independent() {
+        let mut s = ComputedStyle::default();
+        assert!(apply_property_value(&mut s, "grid-template-columns", "subgrid [x]"));
+        // rows 轴 normal 声明不得清 columns 侧槽
+        assert!(apply_property_value(&mut s, "grid-template-rows", "auto"));
+        assert_eq!(s.grid_template_columns_subgrid.as_deref(), Some("subgrid [x]"));
+        assert_eq!(s.grid_template_columns, None);
+        assert_eq!(s.grid_template_rows.as_deref(), Some("auto"));
+        assert_eq!(s.grid_template_rows_subgrid, None);
+    }
+
+    /// cascade 旁表伪键臂：只写侧槽、typed 槽不触碰；非 subgrid 形拒绝。
+    #[test]
+    fn k380_subgrid_slot_pseudo_key_applies_side_slot_only() {
+        let mut s = ComputedStyle::default();
+        assert!(apply_property_value(&mut s, "grid-template-columns", "100px auto"));
+        assert!(apply_property_value(
+            &mut s,
+            "@subgrid-grid-template-columns",
+            "subgrid [a]"
+        ));
+        assert_eq!(s.grid_template_columns_subgrid.as_deref(), Some("subgrid [a]"));
+        assert_eq!(s.grid_template_columns.as_deref(), Some("100px auto"));
+        assert!(!apply_property_value(&mut s, "@subgrid-grid-template-rows", "100px"));
+        assert_eq!(s.grid_template_rows_subgrid, None);
     }
 }

@@ -2384,6 +2384,106 @@ pub(crate) fn grid_resolved_for_selector(
     result
 }
 
+// ── gCS grid-template-* subgrid 声明值 resolved 通道（刀 k380）──
+
+/// CSSOM resolved value + css-grid-2 §grid-subgrid-children：grid-template-
+/// columns/rows 声明值为 `subgrid` 文法（raw-only 侧槽在场；typed 级联竞争已
+/// 在 cascade 旁表化排除，typed 槽＝k380 前 base 世界值）时的三臂 computed
+/// 口径——
+/// 1) 元素非 grid 容器：resolved = computed = specified 原文（侧槽直读回显，
+///    不触 doc）；
+/// 2) grid 容器且父元素非 grid 容器（或无父）：subgrid 无效 → "none"（initial）；
+/// 3) grid 容器且父 grid 容器：lanes 轴（父元素该轴有显式 template）→ 声明
+///    线名按本轴 span 展开（[`zero_style_system::property::grid_subgrid::
+///    expand_grid_subgrid_line_names`]）；standalone 轴 → "none"。
+///
+/// lanes 轴判据勘形（css-grid-3 tentative 两页 oracle，两页父元素均未声明
+/// grid-lanes-direction）：父元素声明轴 template 即 lanes 轴。FIXME: 父为
+/// 普通 grid（k379 Route D 后枚举与 grid-lanes 同形）时误按本规则串化——
+/// 专用枚举变体刀随 masonry 恢复语义精度。
+///
+/// 咨询位在刀 A' used-px 通道（[`grid_resolved_for_selector`]）之前——
+/// subgrid 声明值经侧槽隔离，永不入 typed 槽/taffy 轨道串。
+/// https://drafts.csswg.org/css-grid-2/#grid-subgrid-children
+pub(crate) fn grid_subgrid_resolved_for_selector(
+    sel: &str,
+    prop: &str,
+    style: &ComputedStyle,
+    html: &str,
+    drain_gen: usize,
+    style_version: usize,
+    mutations: impl FnOnce() -> Vec<DomMutation>,
+) -> Option<String> {
+    let rows_axis = match prop {
+        "grid-template-columns" => false,
+        "grid-template-rows" => true,
+        _ => return None,
+    };
+    let declared = if rows_axis {
+        style.grid_template_rows_subgrid.as_deref()
+    } else {
+        style.grid_template_columns_subgrid.as_deref()
+    }?;
+    // 侧槽唯一写入源（apply routing）已产 canonical 形，门判定双保险保留。
+    if !zero_style_system::property::grid_subgrid::is_grid_template_subgrid_value(declared) {
+        return None;
+    }
+    // 臂 1：非 grid 容器 resolved = computed = specified 原文——侧槽直读回显
+    // （typed 槽为 base 世界级联值，静态回显通道读不到 subgrid 串）。
+    if !matches!(style.display, DisplayValue::Grid | DisplayValue::InlineGrid) {
+        return Some(declared.to_string());
+    }
+    let mut result = None;
+    with_cached_document_styles_lazy(html, drain_gen, style_version, mutations, |doc, styles| {
+        let Some(node) = super::find_by_selector(doc, sel) else {
+            return;
+        };
+        // 臂 2：父缺失（根元素/分离节点）＝父非 grid 容器 → 无效 subgrid。
+        let Some(parent) = doc.parent_node(node).and_then(|pid| styles.get(&pid)) else {
+            result = Some("none".to_string());
+            return;
+        };
+        if !matches!(parent.display, DisplayValue::Grid | DisplayValue::InlineGrid) {
+            result = Some("none".to_string());
+            return;
+        }
+        // 臂 3：父 grid 容器——lanes 轴（父该轴显式 template）→ span 展开；
+        // standalone 轴 → none。
+        let parent_axis_template = if rows_axis {
+            parent.grid_template_rows.as_ref()
+        } else {
+            parent.grid_template_columns.as_ref()
+        };
+        if parent_axis_template.is_none() {
+            result = Some("none".to_string());
+            return;
+        }
+        let span = subgrid_axis_span(style, rows_axis);
+        result = Some(zero_style_system::property::grid_subgrid::expand_grid_subgrid_line_names(declared, span));
+    });
+    result
+}
+
+/// 本轴 span（css-grid-2 §grid-item-placement：span 组取显式 count；起止线
+/// 均定数取差；缺省 1）。
+fn subgrid_axis_span(style: &ComputedStyle, rows_axis: bool) -> u32 {
+    use zero_style_system::property::GridLineValue;
+    let (start, end) = if rows_axis {
+        (&style.grid_row_start, &style.grid_row_end)
+    } else {
+        (&style.grid_column_start, &style.grid_column_end)
+    };
+    match (start, end) {
+        (GridLineValue::Span { count: Some(c), .. }, _) | (_, GridLineValue::Span { count: Some(c), .. }) => {
+            (*c).max(1) as u32
+        }
+        (GridLineValue::Line { line: a, .. }, GridLineValue::Line { line: b, .. }) => {
+            (*a as i32 - *b as i32).abs().max(1) as u32
+        }
+        _ => 1,
+    }
+}
+
 /// border-box rect → gCS width/height used px 串（box-sizing 扣减口径见
 /// [`used_size_for_selector`] 门集）。`floor_form`＝CSM 通道臂（gen2 刀 ε 双
 /// 通道双形，见函数尾注）。

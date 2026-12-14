@@ -3304,6 +3304,22 @@ pub fn register_dom_callbacks(
                 ) {
                     return v;
                 }
+                // gCS grid-template-* subgrid 声明值 resolved 通道（刀 k380）——
+                // css-grid-2 §grid-subgrid-children：非 grid 容器回落原文回显；
+                // grid 容器父非 grid 归 "none"；lanes 轴按 span 展开线名。咨询位
+                // 在 used-px 通道（刀 A'）前——subgrid 声明值不得落 taffy 轨道串。
+                // https://drafts.csswg.org/css-grid-2/#grid-subgrid-children
+                if let Some(v) = super::computed_style_cache::grid_subgrid_resolved_for_selector(
+                    sel,
+                    prop,
+                    style,
+                    snap.as_str(),
+                    doc_drain_gen,
+                    style_version,
+                    || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                ) {
+                    return v;
+                }
                 // gCS grid-template-columns/rows resolved used-value echo（刀 A'，
                 // css-grid 81 页盘子）——CSSOM resolved value special case + CSS
                 // Grid §7.2.6：生成 grid 容器盒的元素 resolved = used 轨道 px 串
@@ -3555,6 +3571,19 @@ pub fn register_dom_callbacks(
                 style_version,
                 || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
             );
+            // gCS grid-template-* subgrid 声明值 resolved 通道（刀 k380，同
+            // cache-hit 臂镜像）——先算后返：entry 在 map.insert 被 move，咨询
+            // 须在 move 前消费 &entry.0；咨询位在 used-px 通道前。
+            // https://drafts.csswg.org/css-grid-2/#grid-subgrid-children
+            let subgrid_echo = super::computed_style_cache::grid_subgrid_resolved_for_selector(
+                sel,
+                prop,
+                &entry.0,
+                snap.as_str(),
+                doc_drain_gen,
+                style_version,
+                || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            );
             // gCS grid-template-columns/rows resolved used-value echo（刀 A'，同
             // cache-hit 臂镜像）——先算后返：entry 在 map.insert 被 move，咨询须
             // 在 move 前消费 &entry.0；返回位在三咨询与 S1/S3/insets echo 后
@@ -3603,6 +3632,9 @@ pub fn register_dom_callbacks(
                 return v;
             }
             if let Some(v) = margin_echo {
+                return v;
+            }
+            if let Some(v) = subgrid_echo {
                 return v;
             }
             if let Some(v) = grid_echo {

@@ -352,10 +352,21 @@ pub fn compute_inherited_style_with_quirks(
     // （inherit/initial/unset/revert/revert-layer）与 Concrete 同构入队，消解面
     // 统一按 CascadeOrder 别名竞争裁决（见循环后延迟段注释）。
     let mut deferred_logical: Vec<(&str, KeywordResolution)> = Vec::new();
+    // k380：subgrid 侧槽伪键延迟——应用顺序必须在 typed 胜者与继承填充之后
+    // （胜者 map 迭代序不定，主循环内先应用会被 normal 胜者的清槽臂抹掉，
+    // R4448/k318 同族顺序硬币）。
+    let mut deferred_subgrid_slots: Vec<(&str, &str)> = Vec::new();
     for (property, value) in cascaded {
         // R4643：font-size 已由预应用 pass 全权处理（应用 + 归一化 Px），主循环跳过——
         // 主循环重应用 raw 值会把归一化结果覆盖回 Em/百分比（1.5em 覆写回 Em 实证）。
         if property == "font-size" {
+            continue;
+        }
+        if matches!(
+            property.as_str(),
+            "@subgrid-grid-template-columns" | "@subgrid-grid-template-rows"
+        ) {
+            deferred_subgrid_slots.push((property, value));
             continue;
         }
         let resolved = resolve_keyword(value, property, parent_style);
@@ -534,6 +545,19 @@ pub fn compute_inherited_style_with_quirks(
                 );
             }
         }
+    }
+
+    // k380：subgrid 侧槽伪键应用（最后写手——typed 胜者/继承填充/逻辑延迟之后；
+    // 伪键 apply 臂只写 raw-only 侧槽、typed 槽不触碰）。
+    for (key, value) in deferred_subgrid_slots {
+        apply_property_value_with_quirks(
+            &mut style,
+            key,
+            value,
+            quirks_mode == QuirksMode::Quirks,
+            prefers_dark,
+            sibling,
+        );
     }
 
     // R3771：`-webkit-line-clamp` legacy 溯源（css-overflow-3：legacy 别名仅在

@@ -7,6 +7,9 @@ pub mod apply;
 pub mod apply_advanced;
 mod computed_style;
 mod default_impl;
+/// `subgrid` 文法与 resolved 线名展开（刀 k380，css-grid-2 §subgrids）——
+/// parse/apply/supports/CSSOM 四消费点单源，engine gCS resolved 通道共享。
+pub mod grid_subgrid;
 /// ident() 函数文法与求值（css-values-5 §ident）——crate 内共享（apply 求值
 /// 臂＋validate 写面臂＋matcher supports 臂三消费点）。
 pub(crate) mod ident;

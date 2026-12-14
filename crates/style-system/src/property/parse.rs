@@ -169,6 +169,13 @@ pub fn parse_grid_template_track_list(value: &str) -> Option<Option<String>> {
     if value.eq_ignore_ascii_case("none") {
         return Some(None);
     }
+    // 刀 k380: css-grid-2 §subgrids —— `subgrid <line-name-list>?` 文法受理
+    // （文法与 canonical 形见 [`super::grid_subgrid`]；resolved 三臂语义见
+    // engine computed_style_cache::grid_subgrid_resolved_for_selector）。
+    // https://drafts.csswg.org/css-grid-2/#subgrids
+    if let Some(canonical) = super::grid_subgrid::parse_grid_subgrid_value(value) {
+        return Some(Some(canonical));
+    }
     parse_grid_track_list(value, true).map(Some)
 }
 
@@ -404,7 +411,7 @@ pub(super) fn grid_track_function_inner<'a>(token: &'a str, name: &str) -> Optio
     grid_parentheses_balanced(inner).then_some(inner)
 }
 
-fn tokenize_grid_track_list(value: &str) -> Option<Vec<String>> {
+pub(super) fn tokenize_grid_track_list(value: &str) -> Option<Vec<String>> {
     let mut tokens = Vec::new();
     let mut current = String::new();
     let mut depth = 0u32;
@@ -468,7 +475,7 @@ fn grid_parentheses_balanced(value: &str) -> bool {
     depth == 0
 }
 
-fn find_top_level_comma(value: &str) -> Option<usize> {
+pub(super) fn find_top_level_comma(value: &str) -> Option<usize> {
     let mut depth = 0u32;
     for (idx, ch) in value.char_indices() {
         match ch {

@@ -196,7 +196,9 @@ impl Default for ComputedStyle {
 
             // Grid
             grid_template_columns: None,
+            grid_template_columns_subgrid: None,
             grid_template_rows: None,
+            grid_template_rows_subgrid: None,
             grid_auto_flow: GridAutoFlowValue::Row,
             grid_column_start: GridLineValue::Auto,
             grid_column_end: GridLineValue::Auto,

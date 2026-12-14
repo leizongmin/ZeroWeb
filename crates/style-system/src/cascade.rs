@@ -813,7 +813,26 @@ fn cascade_impl<'a>(
         let mut best: Option<&CascadedDeclaration> = None;
         let mut saw_revert_layer = false;
         let mut saw_revert = false;
+        // k380：subgrid 侧槽旁表胜者（fast/slow 两路共用捕获，max-order 幂等）。
+        let mut subgrid_best: Option<&CascadedDeclaration> = None;
         for d in &decls {
+            // k380：subgrid 文法声明不入 typed 级联竞争——k380 前该文法在解析层
+            // 弃置、声明按未声明处理（下位合法声明照常胜出，subgrid-baseline-011
+            // 域 cascade-fallthrough 布局世界恒等）；此处旁表捕获最高优先级
+            // canonical subgrid 声明值，经 `@subgrid-` 伪键（inheritance 主循环后
+            // 延迟应用）写 raw-only 侧槽供 gCS resolved 通道消费。畸形 subgrid 形
+            // 旁表同样弃置（valid 探测不过）。
+            // <https://drafts.csswg.org/css-grid-2/#subgrids>
+            if matches!(property, "grid-template-columns" | "grid-template-rows")
+                && crate::property::grid_subgrid::is_grid_template_subgrid_value(d.value)
+            {
+                if is_cascade_value_valid(property, d.value, quirks, &mut dummy)
+                    && subgrid_best.is_none_or(|b| d.order > b.order)
+                {
+                    subgrid_best = Some(d);
+                }
+                continue;
+            }
             // CSS-wide 关键字（inherit/initial/unset/revert/revert-layer）对任何属性都合法，
             // 由 inheritance/compute pass 解析——须短路，否则会被 is_invalid_enum_value
             // 误判为非法（如 `display: initial` parse_display 返 None → 被丢，display 不重置）。
@@ -842,6 +861,11 @@ fn cascade_impl<'a>(
                 winner_orders.insert(property.to_string(), b.order.clone());
                 record_kw_subst_decls(&mut kw_subst_decls, revert_layer_active, property, &decls, b.value);
             }
+            // k380：旁表胜者入 `@subgrid-` 伪键（typed 竞争外；inheritance 主循环
+            // 后延迟应用 raw-only 侧槽，顺序硬币同 R4448 族规避）。
+            if let Some(sb) = subgrid_best {
+                result.insert(format!("@subgrid-{}", property), sb.value.to_string());
+            }
             continue;
         }
 
@@ -868,6 +892,18 @@ fn cascade_impl<'a>(
         // 用触发声明 order 而非截止产物 order，槽位级竞争比较需 author 段原始位次）。
         let mut revert_cutoff_decl_order: Option<CascadeOrder> = None;
         for d in &sorted {
+            // k380：同 fast path——subgrid 声明不入 typed 竞争（含 first_valid 面）、
+            // 旁表捕获（共用 subgrid_best，max-order 幂等）。
+            if matches!(property, "grid-template-columns" | "grid-template-rows")
+                && crate::property::grid_subgrid::is_grid_template_subgrid_value(d.value)
+            {
+                if is_cascade_value_valid(property, d.value, quirks, &mut dummy)
+                    && subgrid_best.is_none_or(|b| d.order > b.order)
+                {
+                    subgrid_best = Some(d);
+                }
+                continue;
+            }
             let valid = is_css_wide_keyword(d.value)
                 || (!is_invalid_negative_length(property, d.value)
                     && !is_invalid_enum_value(property, d.value)
@@ -944,6 +980,10 @@ fn cascade_impl<'a>(
                 result.insert(property.to_string(), w.value.to_string());
                 winner_orders.insert(property.to_string(), w.order.clone());
                 record_kw_subst_decls(&mut kw_subst_decls, revert_layer_active, property, &decls, w.value);
+            }
+            // k380：旁表胜者入 `@subgrid-` 伪键（slow path 结论；fast path 结论同构）。
+            if let Some(sb) = subgrid_best {
+                result.insert(format!("@subgrid-{}", property), sb.value.to_string());
             }
         }
     }
@@ -1292,6 +1332,13 @@ pub(crate) fn kw_subst_cutoff_select(
         excluded_rules.insert(winner_order.rule_seq);
     }
     for d in &sorted {
+        // k380：subgrid 文法声明不入 typed 截止重选——pass-1 级联已按弃置同构排除
+        // （旁表胜者另行应用），重选面保持 base 世界「未声明」语义。
+        if matches!(property, "grid-template-columns" | "grid-template-rows")
+            && crate::property::grid_subgrid::is_grid_template_subgrid_value(&d.value)
+        {
+            continue;
+        }
         let valid = is_css_wide_keyword(&d.value)
             || (!is_invalid_negative_length(property, &d.value)
                 && !is_invalid_enum_value(property, &d.value)
@@ -1597,6 +1644,62 @@ pub fn collect_declarations<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 刀 k380：subgrid 声明不入 typed 级联竞争、旁表捕获入 `@subgrid-` 伪键——
+    /// subgrid-baseline-011 域 cascade-fallthrough 模拟钉：高优先级 `subgrid`
+    /// 声明在场时，低优先级 track-list 声明照常胜出 typed 槽（base 世界级联回落
+    /// 同构），subgrid 值仅经伪键走 gCS resolved 侧槽通道。
+    #[test]
+    fn k380_subgrid_decl_excluded_from_typed_contest_side_slot_pseudo_key() {
+        // ① 高优先级 subgrid ＋ 低优先级 track-list：typed 胜者＝track-list、伪键＝subgrid。
+        let lower = CascadeOrder::new(Origin::Author, None, (0, 0, 1), 0, false);
+        let higher = CascadeOrder::new(Origin::Author, None, (0, 0, 2), 1, false);
+        let decls = vec![
+            CascadedDeclaration {
+                property: "grid-template-columns",
+                value: "repeat(2, auto)",
+                order: lower,
+            },
+            CascadedDeclaration {
+                property: "grid-template-columns",
+                value: "subgrid",
+                order: higher,
+            },
+        ];
+        let result = cascade(decls, false);
+        assert_eq!(
+            result.get("grid-template-columns"),
+            Some(&"repeat(2, auto)".to_string())
+        );
+        assert_eq!(
+            result.get("@subgrid-grid-template-columns"),
+            Some(&"subgrid".to_string())
+        );
+
+        // ② 仅 subgrid 声明：typed 槽无级联值（落 initial）、伪键在场。
+        let order = CascadeOrder::new(Origin::Author, None, (0, 0, 1), 0, false);
+        let decls2 = vec![CascadedDeclaration {
+            property: "grid-template-rows",
+            value: "subgrid [a]",
+            order,
+        }];
+        let result2 = cascade(decls2, false);
+        assert_eq!(result2.get("grid-template-rows"), None);
+        assert_eq!(
+            result2.get("@subgrid-grid-template-rows"),
+            Some(&"subgrid [a]".to_string())
+        );
+
+        // ③ 畸形 subgrid 形：旁表同样弃置（零伪键）。
+        let decls3 = vec![CascadedDeclaration {
+            property: "grid-template-columns",
+            value: "subgrid 100px",
+            order: CascadeOrder::new(Origin::Author, None, (0, 0, 1), 0, false),
+        }];
+        let result3 = cascade(decls3, false);
+        assert_eq!(result3.get("grid-template-columns"), None);
+        assert_eq!(result3.get("@subgrid-grid-template-columns"), None);
+    }
 
     /// R3791：legacy `-webkit-box` display 块化。legacy clamp 上下文（display:-webkit-box
     /// 加 -webkit-box-orient:vertical 加 -webkit-line-clamp）中 display 声明改写为真实值

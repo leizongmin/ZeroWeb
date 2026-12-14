@@ -337,8 +337,18 @@ pub struct ComputedStyle {
     /// grid-template-columns 属性。
     /// 存储 CSS 原始值字符串，在布局转换时解析。
     pub grid_template_columns: Option<String>,
+    /// grid-template-columns 的 `subgrid` 文法 raw-only 侧槽（刀 k380，
+    /// css-grid-2 §subgrids——k376 StretchSizeSlots 同型：subgrid 声明值只落
+    /// 本槽，typed 槽保持声明缺席态＝级联回落与布局世界同 k380 前逐字节恒等；
+    /// gCS resolved 通道消费本槽。与 typed 槽 last-wins 互斥翻转，写入点唯一
+    /// （apply.rs routing）。
+    /// <https://drafts.csswg.org/css-grid-2/#subgrids>
+    pub grid_template_columns_subgrid: Option<String>,
     /// grid-template-rows 属性。
     pub grid_template_rows: Option<String>,
+    /// grid-template-rows 的 `subgrid` 文法 raw-only 侧槽（同
+    /// [`ComputedStyle::grid_template_columns_subgrid`]）。
+    pub grid_template_rows_subgrid: Option<String>,
     /// grid-auto-flow 属性。
     pub grid_auto_flow: GridAutoFlowValue,
     /// grid-column-start 属性。
