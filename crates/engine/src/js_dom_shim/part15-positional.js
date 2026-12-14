@@ -728,6 +728,33 @@
     try {
       var ic = (node && typeof node.isConnected === 'boolean') ? node.isConnected : undefined;
       if (ic === true) return true;
+      // 刀k372b（wptfyi-dom，2026-12-14）：plain 子兜底——流物化 script（k369 kick
+      // 面 liveRun 等 _p15Materialize 产物）是 R368 盖章 plain 子（宿主身份只贴
+      // `__zwHandle`，无 get trap——part03 s111 同族注释），`isConnected` 属性读
+      // **undefined**（非 boolean）→ 下方恒 false。k369 勘形「facade 换绑」勘误：
+      // zz-k372b-arb10/14 仲裁实证 gate.orig 与 qSA 全列表同 handle（"__n6"）恒一、
+      // MO 账零移除、late 映射一致——无第二实例，是 plain 子无 isConnected 服务。
+      // 以盖章 handle 反查宿主持久 selector 映射＋qSA 集合扫描同 handle＋contains
+      // 双证判连接（querySelector 单匹配在 settle 窗 miss——arb10 qHandle:"null"
+      // 而 qsaSet:"__n6"——故核验走集合）。显式 remove 后 qSA 集合无同 handle →
+      // 不误 true；未盖章（真 detached createElement 产物）handle 缺 → miss false。
+      if (ic === undefined && node) {
+        try {
+          var _hK372b = node.__zwHandle;
+          if (_hK372b != null && typeof globalThis.__zw_selector_for_handle === 'function'
+              && typeof globalThis.__zw_contains === 'function') {
+            var _selK372b = globalThis.__zw_selector_for_handle(String(_hK372b));
+            if (_selK372b) {
+              var _hitK372b = false;
+              var _qaK372b = document.querySelectorAll(_selK372b);
+              for (var _iK372b = 0; _iK372b < _qaK372b.length; _iK372b++) {
+                if (String(_qaK372b[_iK372b].__zwHandle) === String(_hK372b)) { _hitK372b = true; break; }
+              }
+              if (_hitK372b && globalThis.__zw_contains('html', _selK372b) === '1') return true;
+            }
+          }
+        } catch (_eK372b) {}
+      }
       try {
         if (node && node.nodeType === 11 && node.host != null && node.host.isConnected === true) return true;
       } catch (_eShc) {}
