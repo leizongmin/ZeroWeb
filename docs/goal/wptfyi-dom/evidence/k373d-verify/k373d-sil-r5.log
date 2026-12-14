@@ -1,0 +1,158 @@
+ZWRT-PAGE domparsing/stream-insertion-logic.html
+Pass domparsing/stream-insertion-logic.html :: streamAppendHTML without a ref node
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTML without a ref node
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTML with a ref_node at end
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTML with a ref_node in the middle
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTML with a ref_node at end
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTML with a ref_node in the middle
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTML with a ref_node at end
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTML with a ref_node in the middle
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTML with a ref_node at start
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTML with a comment ref_node
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTML with a text ref_node
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTML in a ShadowRoot
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTML with a ref_node at start
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTML with a comment ref_node
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTML with a text ref_node
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTML in a ShadowRoot
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTML with a ref_node at start
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTML with a comment ref_node
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTML with a text ref_node
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTML in a ShadowRoot
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTML should reject if ref node is removed
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTML should reject if ref node is no longer child of the same parent
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTML in a ShadowRoot should reject if ref node is removed
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTML: chunk toString() removing ref_node rejects with HierarchyRequestError
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTML should reject if ref node is removed
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTML should reject if ref node is no longer child of the same parent
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTML in a ShadowRoot should reject if ref node is removed
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTML: chunk toString() removing ref_node rejects with HierarchyRequestError
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTML should reject if ref node is removed
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTML should reject if ref node is no longer child of the same parent
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTML in a ShadowRoot should reject if ref node is removed
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTML: chunk toString() removing ref_node rejects with HierarchyRequestError
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTML should reject if ref node is removed
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTML should reject if ref node is no longer child of the same parent
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTML in a ShadowRoot should reject if ref node is removed
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTML: chunk toString() removing ref_node rejects with HierarchyRequestError
+Pass domparsing/stream-insertion-logic.html :: streamAppendHTMLUnsafe without a ref node
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe without a ref node
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe with a ref_node at end
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe with a ref_node in the middle
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe with a ref_node at end
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe with a ref_node in the middle
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe with a ref_node at end
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe with a ref_node in the middle
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe with a ref_node at start
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe with a comment ref_node
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe with a text ref_node
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe in a ShadowRoot
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe with a ref_node at start
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe with a comment ref_node
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe with a text ref_node
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe in a ShadowRoot
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe with a ref_node at start
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe with a comment ref_node
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe with a text ref_node
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe in a ShadowRoot
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe should reject if ref node is removed
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe should reject if ref node is no longer child of the same parent
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe in a ShadowRoot should reject if ref node is removed
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe: chunk toString() removing ref_node rejects with HierarchyRequestError
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe should reject if ref node is removed
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe should reject if ref node is no longer child of the same parent
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe in a ShadowRoot should reject if ref node is removed
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe: chunk toString() removing ref_node rejects with HierarchyRequestError
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe should reject if ref node is removed
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe should reject if ref node is no longer child of the same parent
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe in a ShadowRoot should reject if ref node is removed
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: chunk toString() removing ref_node rejects with HierarchyRequestError
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe should reject if ref node is removed
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe should reject if ref node is no longer child of the same parent
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe in a ShadowRoot should reject if ref node is removed
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe: chunk toString() removing ref_node rejects with HierarchyRequestError
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe: displacing ref_node mid-chunk drops subsequent nodes/subtrees/text/comments and errors the stream
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe: displacing ref_node mid-chunk with sanitizer and replaceWithChildrenElements drops nodes and errors the stream
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe: displacing ref_node mid-chunk before a removeElements subtree errors the stream and suppresses custom element construction
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe: custom element as first token after ref_node displacement is created in an inert document with null custom element registry
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe: <img> as first token after ref_node displacement is created in an inert document
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe: child of replaceWithChildrenElements as first token after ref_node displacement is created in an inert document
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe: adoption agency at the root after ref_node displacement keeps existing nodes and errors the stream
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe: <template for> after ref_node displacement does not apply and errors the stream
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe: ref_node displacement during table-text foster parenting errors the stream without applying <template for>
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe: whitespace as the only token after mid-chunk displacement errors the stream and is dropped
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe: a comment as the only token after mid-chunk displacement errors the stream and is dropped
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe: close() after ref_node displacement with no further write resolves
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe: moving ref_node back into parent after mid-chunk displacement does not recover the errored stream
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe: moving ref_node back into parent before next write when no node was inserted after displacement allows stream to continue
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe: children of a replaceWithChildrenElements element are dropped, without erroring the stream, when the table it was foster parented before is moved
+Pass domparsing/stream-insertion-logic.html :: streamBeforeHTMLUnsafe: displaced foster-parenting table for a replaceWithChildrenElements element does not error the stream even while ref_node is temporarily displaced
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe: displacing ref_node mid-chunk drops subsequent nodes/subtrees/text/comments and errors the stream
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe: displacing ref_node mid-chunk with sanitizer and replaceWithChildrenElements drops nodes and errors the stream
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe: displacing ref_node mid-chunk before a removeElements subtree errors the stream and suppresses custom element construction
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe: custom element as first token after ref_node displacement is created in an inert document with null custom element registry
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe: <img> as first token after ref_node displacement is created in an inert document
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe: child of replaceWithChildrenElements as first token after ref_node displacement is created in an inert document
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe: adoption agency at the root after ref_node displacement keeps existing nodes and errors the stream
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe: <template for> after ref_node displacement does not apply and errors the stream
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe: ref_node displacement during table-text foster parenting errors the stream without applying <template for>
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe: whitespace as the only token after mid-chunk displacement errors the stream and is dropped
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe: a comment as the only token after mid-chunk displacement errors the stream and is dropped
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe: close() after ref_node displacement with no further write resolves
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe: moving ref_node back into parent after mid-chunk displacement does not recover the errored stream
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe: moving ref_node back into parent before next write when no node was inserted after displacement allows stream to continue
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe: children of a replaceWithChildrenElements element are dropped, without erroring the stream, when the table it was foster parented before is moved
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe: displaced foster-parenting table for a replaceWithChildrenElements element does not error the stream even while ref_node is temporarily displaced
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: displacing ref_node mid-chunk drops subsequent nodes/subtrees/text/comments and errors the stream
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: displacing ref_node mid-chunk with sanitizer and replaceWithChildrenElements drops nodes and errors the stream
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: displacing ref_node mid-chunk before a removeElements subtree errors the stream and suppresses custom element construction
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: custom element as first token after ref_node displacement is created in an inert document with null custom element registry
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: <img> as first token after ref_node displacement is created in an inert document
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: child of replaceWithChildrenElements as first token after ref_node displacement is created in an inert document
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: adoption agency at the root after ref_node displacement keeps existing nodes and errors the stream
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: <template for> after ref_node displacement does not apply and errors the stream
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: ref_node displacement during table-text foster parenting errors the stream without applying <template for>
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: whitespace as the only token after mid-chunk displacement errors the stream and is dropped
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: a comment as the only token after mid-chunk displacement errors the stream and is dropped
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: close() after ref_node displacement with no further write resolves
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: moving ref_node back into parent after mid-chunk displacement does not recover the errored stream
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: moving ref_node back into parent before next write when no node was inserted after displacement allows stream to continue
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: children of a replaceWithChildrenElements element are dropped, without erroring the stream, when the table it was foster parented before is moved
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: displaced foster-parenting table for a replaceWithChildrenElements element does not error the stream even while ref_node is temporarily displaced
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe: displacing ref_node mid-chunk drops subsequent nodes/subtrees/text/comments and errors the stream
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe: displacing ref_node mid-chunk with sanitizer and replaceWithChildrenElements drops nodes and errors the stream
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe: displacing ref_node mid-chunk before a removeElements subtree errors the stream and suppresses custom element construction
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe: custom element as first token after ref_node displacement is created in an inert document with null custom element registry
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe: <img> as first token after ref_node displacement is created in an inert document
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe: child of replaceWithChildrenElements as first token after ref_node displacement is created in an inert document
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe: adoption agency at the root after ref_node displacement keeps existing nodes and errors the stream
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe: <template for> after ref_node displacement does not apply and errors the stream
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe: ref_node displacement during table-text foster parenting errors the stream without applying <template for>
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe: whitespace as the only token after mid-chunk displacement errors the stream and is dropped
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe: a comment as the only token after mid-chunk displacement errors the stream and is dropped
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe: close() after ref_node displacement with no further write resolves
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe: moving ref_node back into parent after mid-chunk displacement does not recover the errored stream
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe: moving ref_node back into parent before next write when no node was inserted after displacement allows stream to continue
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe: children of a replaceWithChildrenElements element are dropped, without erroring the stream, when the table it was foster parented before is moved
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe: displaced foster-parenting table for a replaceWithChildrenElements element does not error the stream even while ref_node is temporarily displaced
+Pass domparsing/stream-insertion-logic.html :: streamAppendHTMLUnsafe: children of a replaceWithChildrenElements element are dropped, without erroring the stream, when the table it was foster parented before is moved
+Fail domparsing/stream-insertion-logic.html :: streamHTMLUnsafe: a replaceWithChildrenElements element foster parented before a table that became the document element is dropped with its children
+  assert_equals: expected (string) "<table id=\"t\"><script>document.replaceChild(document.getElementById('t'), document.documentElement);</script></table>" but got (undefined) undefined
+Pass domparsing/stream-insertion-logic.html :: streamHTMLUnsafe: disconnecting target mid-stream continues inserting nodes into target without running scripts
+Pass domparsing/stream-insertion-logic.html :: streamAppendHTMLUnsafe: disconnecting target mid-stream continues inserting nodes into target without running scripts
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: disconnecting target mid-stream continues inserting nodes into target without running scripts
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTML on an empty target appends after children added later by other means
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTML inserts before the first child at call time, not the current first child
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTML on a last child appends after children added later by other means
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTML on a last child appends after children added later by other means
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe on an empty target appends after children added later by other means
+Pass domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe inserts before the first child at call time, not the current first child
+Pass domparsing/stream-insertion-logic.html :: streamAfterHTMLUnsafe on a last child appends after children added later by other means
+Pass domparsing/stream-insertion-logic.html :: streamReplaceWithHTMLUnsafe on a last child appends after children added later by other means
+Fail domparsing/stream-insertion-logic.html :: streamHTMLUnsafe: adopting the target into another document mid-stream continues inserting nodes without running scripts
+  assert_equals: nodes are created in the target's new node document expected Document node with 2 children but got Document node with 2 children
+Fail domparsing/stream-insertion-logic.html :: streamAppendHTMLUnsafe: adopting the target into another document mid-stream continues inserting nodes without running scripts
+  assert_equals: nodes are created in the target's new node document expected Document node with 2 children but got Document node with 2 children
+Fail domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: adopting the target into another document mid-stream continues inserting nodes without running scripts
+  assert_false: streamed scripts must not run in the original document after the target was adopted expected false got true
+Pass domparsing/stream-insertion-logic.html :: Cross-realm streamBeforeHTMLUnsafe creates WritableStream and HierarchyRequestError in this's relevant realm

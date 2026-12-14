@@ -20586,6 +20586,38 @@
           // 不断链；detached/foreign 容器根无链 → false）。scoped 桶条目已在桶内（父匹配），
           // 跳过 in-doc 门以保 detached 作用域容器（R120 WPT 形态）可并入。
           if (!(_r333Cand !== _zwPendingAdded) && _pnd && _pnd.__zwHandle && !_zwMutationInDoc(null, _pnd.__zwHandle)) continue;
+          // 刀k373d（wptfyi-dom stream）：构建期并入补 R382 ghost 门。流物化 script
+          //（k377 章 handle）的桶条目在 wire 落宿主＋apply 换代后是幽灵：overlay
+          // merge（childNodes 路径）有 R382 跨代际＋host 真含摘位，本构建期并入无
+          // 同款门——identity 判重（桶条目＝kid proxy ≠ host 现算 wrapper）恒 miss，
+          // 幽灵并入 children 集合（bs 页「DOM mutations inside streamed
+          // parser-blocking script maintain correct insertion order」7 vs 5 根因；
+          // 探针 v6/v7 定谳：childNodes=2/qSA=1 干净 vs children=3 含 dead 快照
+          // 条目，slot2 dead＋原始属性快照＋同 handle＋removeChild 桶对冲行为）。
+          // 同代条目（pending 窗）不触发＝R333 pending 可见性语义保真；跨代际判据
+          // 与 `_zwHandleInHostSnapshot` 闭环复用 R382 原式（对账口径一致，非新
+          // 风险面）。章缺失降级臂：stream script 条目若未经 addFlat 盖章（记账
+          // 路径分叉），闭环通（handle→sel→contains→反查全链）即 host 快照真含
+          // ——桶条目 pending 前提（host 未含）已破，handle 域 R51「host 快照不
+          // 含 pending 节点」前提同破，剔不伤可见性（R318 现算 host 实读已可见）；
+          // sel 子（R182/R334 移动补偿域）不带 handle 不入此门。
+          // 双向死条目臂（v11 定谳补）：pending 桶跨子测滞留——前子测流物化元素
+          // （bs 页 s1 slow-2 script，handle __n12）被下轮 replaceChildren 摘出宿主
+          // 且反链清（`_zwNodeParent` 删），桶 added 无 identity 对冲（记账 wrapper
+          // 异），本子测首读 children 时构建期并入把死条目并进集合＝尾部多一空 id。
+          // 判据同维护器双刀：host 已无＋反链已无＝死条目不并入；真 pending
+          // （反链在）不触发＝R333 可见性语义保真。
+          // https://dom.spec.whatwg.org/#concept-node-children
+          if (_pnd && _pnd.__zwHandle && typeof _zwHandleInHostSnapshot === 'function') {
+            var _k373dAge = (_pnd._zwPaGen != null) ? _pnd._zwPaGen : _pnd._zwPaGen45;
+            var _k373dCross = _k373dAge != null
+              && _k373dAge !== (typeof _zwApplyGeneration === 'function' ? _zwApplyGeneration() : 0);
+            var _k373dInHost = _zwHandleInHostSnapshot(_pnd.__zwHandle);
+            var _k373dLink = (typeof _zwNodeParent !== 'undefined' && _zwNodeParent)
+              ? _zwNodeParent[_pnd.__zwHandle] : null;
+            if ((_k373dInHost && (_k373dCross || _k373dAge == null))
+                || (!_k373dInHost && !_k373dLink)) continue;
+          }
           var _pm = false;
           try { _pm = liveSpec.matches(_pnd); } catch (_e) { _pm = false; }
           if (_pm) {
@@ -22249,9 +22281,51 @@
         : (lc.scopeSel ? (lc.scopeSel === mutSel) : false);
       var _r333Gate = (lc.scopeHandle || lc.scopeSel) ? _r120Scoped : _r54InDoc;
       if (addFlat.length && _r333Gate) {
+        // 刀k373d（wptfyi-dom stream）：维护器 push 面的 ghost 双刀——① 既有成员
+        // 清扫：桶条目幽灵（k377 章 stream script 的 kid proxy）经 R333 构建期或
+        // 早批 push 滞留缓存集合，replaceChildren 的 removed 记账只含宿主子不含
+        // 桶条目——幽灵跨子测滞留（bs 页各子测复用 #placeholder，「DOM mutations
+        // inside streamed parser-blocking script maintain correct insertion order」
+        // 6 vs 5＝前子测残留＋本子测真成员）。逐成员过 R382 同款门（跨代际＋host
+        // 真含＝幽灵）剔出；② push 前同门拦截——addFlat 条目 identity 判重对
+        // 桶条目恒 miss（成员是 host wrapper/前批对象），不加门则本批幽灵再入。
+        // 同代条目（pending 窗）不触发＝live 维护语义保真。
+        // https://dom.spec.whatwg.org/#concept-node-children
+        var _k373dCur = lc.elements();
+        var _k373dKept = [];
+        for (var _k373dE = 0; _k373dE < _k373dCur.length; _k373dE++) {
+          var _k373dM = _k373dCur[_k373dE];
+          var _k373dGhost = false;
+          if (_k373dM && _k373dM.__zwHandle) {
+            var _k373dAgeM = (_k373dM._zwPaGen != null) ? _k373dM._zwPaGen : _k373dM._zwPaGen45;
+            var _k373dCrossM = _k373dAgeM != null
+              && _k373dAgeM !== (typeof _zwApplyGeneration === 'function' ? _zwApplyGeneration() : 0);
+            var _k373dInHostM = (typeof _zwHandleInHostSnapshot === 'function')
+              ? _zwHandleInHostSnapshot(_k373dM.__zwHandle) : false;
+            // 双向 ghost 判据：① host 真含（跨代际或无章）＝桶条目 pending 前提
+            // 已破的幽灵；② host 已无＋反链已清（replaceChildren/move 清
+            // `_zwNodeParent`，removed 记账的宿主 wrapper 与集合内桶条目 identity
+            // 异不被 remFlat 清）＝跨子测滞留的死条目。真 pending（反链在＋
+            // host 未含）双不命中＝可见性保真。
+            var _k373dLinkM = (typeof _zwNodeParent !== 'undefined' && _zwNodeParent)
+              ? _zwNodeParent[_k373dM.__zwHandle] : null;
+            _k373dGhost = (_k373dInHostM && (_k373dCrossM || _k373dAgeM == null))
+              || (!_k373dInHostM && !_k373dLinkM);
+          }
+          if (!_k373dGhost) _zwSafePush(_k373dKept, _k373dM);
+        }
+        if (_k373dKept.length !== _k373dCur.length) lc.replace(_k373dKept);
         for (var a = 0; a < addFlat.length; a++) {
           var nd = addFlat[a];
           if (!nd) continue;
+          if (nd.__zwHandle) {
+            var _k373dAgeA = (nd._zwPaGen != null) ? nd._zwPaGen : nd._zwPaGen45;
+            var _k373dCrossA = _k373dAgeA != null
+              && _k373dAgeA !== (typeof _zwApplyGeneration === 'function' ? _zwApplyGeneration() : 0);
+            if ((_k373dCrossA || _k373dAgeA == null)
+                && typeof _zwHandleInHostSnapshot === 'function'
+                && _zwHandleInHostSnapshot(nd.__zwHandle)) continue;
+          }
           var matched = false;
           try { matched = lc.matches(nd); } catch (_e) { matched = false; }
           if (matched) {
