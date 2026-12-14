@@ -1,0 +1,8 @@
+ZWRT-PAGE domparsing/zz-k384-uns-probe.html
+Pass domparsing/zz-k384-uns-probe.html :: v7 sel-parsed template content unaffected
+Pass domparsing/zz-k384-uns-probe.html :: v7 content.appendChild persistence
+Pass domparsing/zz-k384-uns-probe.html :: v7 createHTMLDocument template append
+Fail domparsing/zz-k384-uns-probe.html :: v7 lit-form content observation (sentinel)
+  assert_equals: lit-form content=empty (pre-knife: empty) expected "X" but got "SENTINEL"
+Pass domparsing/zz-k384-uns-probe.html :: v7 stream into template: host empty + content replaced
+Pass domparsing/zz-k384-uns-probe.html :: v7 abort-in-flight keeps written content
