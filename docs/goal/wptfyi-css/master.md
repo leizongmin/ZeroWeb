@@ -1,3 +1,12 @@
+**2026-12-14 23:1x · 刀 AUTOTRACK-CALCFOLD（k383 切⑧）grid-auto-columns/rows computed 接线＋无 % 平铺 calc 体折叠闭合＝commit **0a64936d7**（rebase 换父后 OID，码面 5 文件 +228−28＝computed_style_cache.rs fold_flat_calc_px 平铺求和折叠器＋format_track_px＋pass1 in_calc 标记先于运行段早退＋pass2 运行段原子三分支重构＋面指纹 ZW-K3838-AUTOTRACK-CALCFOLD-01＋computed_style.rs grid-auto-columns/rows 臂经 resolve_track_list_font_relative 接线＋part257 g2 契约随⑧更新＋part258 常驻钉测 10 断言）＝193 页双臂 recon 硬门全绿 +14P/−14F 恰 grid-auto 双页各 7F→0F 出清至 0（base 4528/341＝⑦ gen 4492/327＋双页 36P/14F 算术恒等，RESOLVED=2 REGRESSED=0）**
+
+- **勘形分域定谳**：withcontent 页 `calc(30% + 40px)`→`130px` 期望是 display:grid 容器 used 值域（② FIXME＝taffy calc_resolver 混型域，非 echo 通道）挂账切⑨（withcontent/lanes 族 3 页）；grid-auto-columns/rows-computed 双页目标为非 grid div＝computed 通用回显通道，期望折叠形（`calc(10px + 0.5em)`→`30px`、负和钳 `0px`、minmax/fit-content 包裹形逐字）＝本刀 14 键域。
+- **钉测两抓**：part258 首执连抓两真 bug——pass1 calc 体 em 被改写（in_calc 标记落在运行段早退之后）→ 标记先于早退；pass2 `calc` 前缀漏消费（逐字复制先于折叠 hook 产 `calc30px`）→ 运行段原子三分支重构。电池不可见（withcontent calc-em 键走 ⑥ used 通道非 echo），唯非 grid 钉测可抓＝钉测先行纪律兑现；part257 g2 `calc(1em + 2px)` 契约随⑧合法变更（`12px 20px`）。
+- **VOID 腿记档**：派生脚本 sed 漏换 BIN 后缀（base7/gen7 残留）→ RC=127 全 VOID（void1.log 入档）；修正后仅重发 legs+recon，bin/探针证据仍有效。
+- **归因**：base8 e471f748（HEAD e7474e1be 重建，⑦ 指纹 HIT＋⑧ ABSENT 双门）＋gen8 af62d16a（7 指纹全 HIT，GEN≠BASE）；F2P 14 键逐字恒等。
+- **门禁**：clippy RC=0／fmt 零 diff／make test 707P/1F（t84 既有基线红在册）／lei-pre-commit-guard PASS（快照 bef6b694）。
+- **挂账**：⑨ 候选＝taffy calc_resolver 混型 calc used 值（`calc(30% + 40px)`→`130px`，withcontent/lanes 3 页）；rem 不解析 R4643 记档口径维持；④ 遗留维持。
+
 **2026-12-14 22:4x · 刀 TRACKLIST-EMRESOLVE（k383 切⑦）engine gCS computed 轨道串 em 按元素字号解析闭合＝commit **8ca97a82d**（rebase 换父后 OID，码面 4 文件 +217−2＝computed_style_cache.rs resolve_track_list_font_relative 两遍扫描器＋面指纹 ZW-K3837-EMRESOLVE-01＋computed_style.rs grid-template-columns/rows 臂接线＋part257 常驻钉测 8 断言）＝191 页双臂 recon 硬门全绿 +6P/−6F 漂移恰 2 页＝columns/rows-computed-nogrid 两页各 3F→0F 出清至 0（nogrid 簇全清）**
 
 - **勘误（⑥ 挂账机理改判）**：⑥ 条挂账「control 页线名定值 repeat 串化 3F（adjacent-name merge 域）」机理写偏——3F 键实为 em 解析缺口（`[a] 1em repeat(1, 2em [b] 3em) 4em [d]` × repeat(1/auto-fill/auto-fit) 三形，线名 `[a]/[b]/[d]` 本就回显正确），域＝§7.2.5 computed track listing font 相对长度解析非线名串化；本刀兑现后 nogrid 簇（⑥ 24F＋⑦ 6F）全清。
