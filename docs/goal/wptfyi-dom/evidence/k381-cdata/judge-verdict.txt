@@ -1,0 +1,42 @@
+orphan[A]=0
+orphan[B]=0
+raw A: P=3246 F=221 T=2
+raw B: P=3261 F=206 T=2
+DELTA: dP=15 dF=-15 dT=0
+NEW-F=0  F2P(gone-F)=15
+NEW-PASS-in-B-only=15  P2F=15
+--- GONE from A (Fail/Timeout) (showing ≤40)
+  1x Fail domparsing/DOMParser-parseFromString-xml-CDATA.html :: Should parse HTML within a CDATA section in type application/xhtml+xml
+  1x Fail domparsing/DOMParser-parseFromString-xml-CDATA.html :: Should parse HTML within a CDATA section in type application/xml
+  1x Fail domparsing/DOMParser-parseFromString-xml-CDATA.html :: Should parse HTML within a CDATA section in type image/svg+xml
+  1x Fail domparsing/DOMParser-parseFromString-xml-CDATA.html :: Should parse HTML within a CDATA section in type text/xml
+  1x Fail domparsing/DOMParser-parseFromString-xml-CDATA.html :: Should parse reserved characters within a CDATA section in type application/xhtml+xml
+  1x Fail domparsing/DOMParser-parseFromString-xml-CDATA.html :: Should parse reserved characters within a CDATA section in type application/xml
+  1x Fail domparsing/DOMParser-parseFromString-xml-CDATA.html :: Should parse reserved characters within a CDATA section in type image/svg+xml
+  1x Fail domparsing/DOMParser-parseFromString-xml-CDATA.html :: Should parse reserved characters within a CDATA section in type text/xml
+  1x Fail domparsing/DOMParser-parseFromString-xml-empty-nodes.html :: Should generate an empty CDATA Section node in type application/xhtml+xml
+  1x Fail domparsing/DOMParser-parseFromString-xml-empty-nodes.html :: Should generate an empty CDATA Section node in type application/xml
+  1x Fail domparsing/DOMParser-parseFromString-xml-empty-nodes.html :: Should generate an empty CDATA Section node in type image/svg+xml
+  1x Fail domparsing/DOMParser-parseFromString-xml-empty-nodes.html :: Should generate an empty CDATA Section node in type text/xml
+  1x Fail domparsing/stream-html-parser-blocking-script.html :: document.write() from external streamed script is ignored; from inline streamed script imp
+  1x Fail domparsing/xml-parse-serialize-roundtrip.html :: DOMParser and XMLSerializer should round trip with CDATA sections: large CDATA
+  1x Fail domparsing/xml-parse-serialize-roundtrip.html :: DOMParser and XMLSerializer should round trip with CDATA sections: multiple CDATAs
+--- NEW Pass in B (showing ≤40)
+  1x Pass domparsing/DOMParser-parseFromString-xml-CDATA.html :: Should parse HTML within a CDATA section in type application/xhtml+xml
+  1x Pass domparsing/DOMParser-parseFromString-xml-CDATA.html :: Should parse HTML within a CDATA section in type application/xml
+  1x Pass domparsing/DOMParser-parseFromString-xml-CDATA.html :: Should parse HTML within a CDATA section in type image/svg+xml
+  1x Pass domparsing/DOMParser-parseFromString-xml-CDATA.html :: Should parse HTML within a CDATA section in type text/xml
+  1x Pass domparsing/DOMParser-parseFromString-xml-CDATA.html :: Should parse reserved characters within a CDATA section in type application/xhtml+xml
+  1x Pass domparsing/DOMParser-parseFromString-xml-CDATA.html :: Should parse reserved characters within a CDATA section in type application/xml
+  1x Pass domparsing/DOMParser-parseFromString-xml-CDATA.html :: Should parse reserved characters within a CDATA section in type image/svg+xml
+  1x Pass domparsing/DOMParser-parseFromString-xml-CDATA.html :: Should parse reserved characters within a CDATA section in type text/xml
+  1x Pass domparsing/DOMParser-parseFromString-xml-empty-nodes.html :: Should generate an empty CDATA Section node in type application/xhtml+xml
+  1x Pass domparsing/DOMParser-parseFromString-xml-empty-nodes.html :: Should generate an empty CDATA Section node in type application/xml
+  1x Pass domparsing/DOMParser-parseFromString-xml-empty-nodes.html :: Should generate an empty CDATA Section node in type image/svg+xml
+  1x Pass domparsing/DOMParser-parseFromString-xml-empty-nodes.html :: Should generate an empty CDATA Section node in type text/xml
+  1x Pass domparsing/stream-html-parser-blocking-script.html :: document.write() from external streamed script is ignored; from inline streamed script imp
+  1x Pass domparsing/xml-parse-serialize-roundtrip.html :: DOMParser and XMLSerializer should round trip with CDATA sections: large CDATA
+  1x Pass domparsing/xml-parse-serialize-roundtrip.html :: DOMParser and XMLSerializer should round trip with CDATA sections: multiple CDATAs
+Timeout-multiset-identical=True
+pages A=88 B=88 onlyA=[] onlyB=[]
+GATE FAIL (NEW-F=0, P2F=0, orphan=0)
