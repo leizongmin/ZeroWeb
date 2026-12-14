@@ -205,10 +205,33 @@ pub fn parse_grid_template_areas_value(value: &str) -> Option<Option<String>> {
     ))
 }
 
+// k383 刀面指纹（template 通道空线名组受理）：bin 内 grep -a 可验。
+#[used]
+#[allow(dead_code)]
+static K383_EMPTYLINEGROUP_FACE: [u8; 29] = *b"ZW-K383-EMPTYLINEGROUP-ARM-01";
+
 fn parse_grid_track_list(value: &str, allow_repeat: bool) -> Option<String> {
-    let tokens = tokenize_grid_track_list(value)?;
+    let mut tokens = tokenize_grid_track_list(value)?;
     if tokens.is_empty() {
         return None;
+    }
+    // 刀 k383: css-grid-2 §line-name —— 空线名组（`[]`/`[ ]`）合法但零名线，
+    // template 通道受理并自 AST 丢弃（canonical 串化不含空组，computed 形
+    // `[] 150px [] 1fr []` → `150px 150px`，WPT grid-lanes withcontent 页）。
+    // 非空组保留原样（`[none] 1fr`）。grid-lanes 通道仍拒
+    // （validate_grid_lanes_track_tokens），subgrid `[]` 臂不经此径；auto 族
+    // 通道 allow_repeat=false 不入此臂，空组仍落 grid_single_track_supported 拒。
+    // https://drafts.csswg.org/css-grid-2/#typedef-line-names
+    if allow_repeat {
+        tokens.retain(|token| {
+            !token
+                .strip_prefix('[')
+                .and_then(|inner| inner.strip_suffix(']'))
+                .is_some_and(|inner| inner.trim().is_empty())
+        });
+        if tokens.is_empty() {
+            return None;
+        }
     }
 
     let mut explicit_track_count = 0usize;
@@ -2205,5 +2228,39 @@ mod tests {
         // 空串（含纯空白）echo 空串＝remove 语义（setProp 空串臂），非拒。
         assert_eq!(container_shorthand_canonical(""), Some(String::new()));
         assert_eq!(container_shorthand_canonical("   "), Some(String::new()));
+    }
+
+    /// 刀 k383（css-grid-2 §line-name）：template 通道空线名组（`[]`/`[ ]`）
+    /// 受理并自 AST 丢弃——`[] 150px [] 1fr []` → `150px 1fr`（WPT grid-lanes
+    /// withcontent 页 used 串化前段文法门）；非空组保留原样；纯空组零轨恒拒；
+    /// repeat 体空组仍拒（track-size+ 文法）；auto 族通道空组恒拒。
+    #[test]
+    fn parse_grid_track_list_drops_empty_line_name_groups() {
+        // 空组丢弃：canonical 无 `[]`（Chromium computed 形 `150px 150px` 前段）。
+        assert_eq!(
+            parse_grid_template_track_list("[] 150px [] 1fr []"),
+            Some(Some("150px 1fr".to_string()))
+        );
+        // 混排：非空组保留、空组丢弃。
+        assert_eq!(
+            parse_grid_template_track_list("[one] 20px [] 30px"),
+            Some(Some("[one] 20px 30px".to_string()))
+        );
+        // `[ ]` 内空白同为空组。
+        assert_eq!(
+            parse_grid_template_track_list("[ ] 10px"),
+            Some(Some("10px".to_string()))
+        );
+        // 纯空组零轨恒拒（<track-list> 需 ≥1 track-size）。
+        assert_eq!(parse_grid_template_track_list("[]"), None);
+        assert_eq!(parse_grid_template_track_list("[] []"), None);
+        // 保留字 / 非 ident 组仍拒（与 `[none]` 合法面对照）。
+        assert_eq!(parse_grid_template_track_list("[auto] 20px"), None);
+        assert_eq!(parse_grid_template_track_list("[5] 20px"), None);
+        // repeat 体空组恒拒（repeat 需 ≥1 track-size）。
+        assert_eq!(parse_grid_template_track_list("repeat(2, [])"), None);
+        // auto 族通道空组恒拒（allow_repeat=false 不入丢弃臂）。
+        assert_eq!(parse_grid_auto_track_list("[] 150px"), None);
+        assert_eq!(parse_grid_auto_track_list("[ ] 150px"), None);
     }
 }
