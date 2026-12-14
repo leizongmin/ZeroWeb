@@ -36,7 +36,9 @@ pub fn parse_display_canonical(value: &str) -> Option<(String, DisplayValue)> {
     // 槽位收集；独占类（box/internal/legacy）出现即须整值单词（css-display-3 §2：
     // 该三类不在 `||` 组合文法内）。
     let mut outside: Option<u8> = None; // 0=block 1=inline 2=run-in
-    let mut inside: Option<u8> = None; // 0=flow 1=flow-root 2=table 3=flex 4=grid 5=ruby
+    // 6=grid-lanes（css-grid-3 lanes 容器 inside 型；枚举近似 Grid，见
+    // canonical_serialize 刀k379 注）。
+    let mut inside: Option<u8> = None; // 0=flow 1=flow-root 2=table 3=flex 4=grid 5=ruby 6=grid-lanes
     let mut list_item = false;
     for t in &toks {
         let o = match *t {
@@ -58,6 +60,7 @@ pub fn parse_display_canonical(value: &str) -> Option<(String, DisplayValue)> {
             "flex" => Some(3u8),
             "grid" => Some(4u8),
             "ruby" => Some(5u8),
+            "grid-lanes" => Some(6u8),
             _ => None,
         };
         if let Some(v) = i {
@@ -80,9 +83,9 @@ pub fn parse_display_canonical(value: &str) -> Option<(String, DisplayValue)> {
         return exclusive_display_word(t);
     }
     // <display-listitem> 域门：list-item 只配 outside∈{block,inline,run-in}+缺省、
-    // inside∈{flow,flow-root}+缺省；table/flex/grid/ruby 同现非法（invalid 表锚：
-    // list-item table / flex list-item / list-item ruby）。
-    if list_item && matches!(inside, Some(2..=5)) {
+    // inside∈{flow,flow-root}+缺省；table/flex/grid/ruby/grid-lanes 同现非法
+    //（invalid 表锚：list-item table / flex list-item / list-item ruby）。
+    if list_item && matches!(inside, Some(2..=6)) {
         return None;
     }
     // 单值 `flow`：串折叠 `block`（css-display-3 单 inside 值等价形），枚举保留
@@ -112,6 +115,9 @@ fn exclusive_display_word(t: &str) -> Option<(String, DisplayValue)> {
         "inline-table" => DisplayValue::InlineTable,
         "inline-flex" => DisplayValue::InlineFlex,
         "inline-grid" => DisplayValue::InlineGrid,
+        // 刀k379：lanes 容器 inline 单词形（css-grid-3 §grid-lanes-containers；
+        // 枚举近似 Grid，canonical_serialize (1,6) 臂 FIXME 同源）。
+        "inline-grid-lanes" => DisplayValue::Grid,
         "table-row" => DisplayValue::TableRow,
         "table-cell" => DisplayValue::TableCell,
         "table-caption" => DisplayValue::TableCaption,
@@ -162,6 +168,15 @@ fn canonical_serialize(outside: Option<u8>, inside: Option<u8>, li: bool) -> (St
         (0, 3) => ("flex".to_string(), DisplayValue::Flex),
         (0, 4) => ("grid".to_string(), DisplayValue::Grid),
         (0, 5) => ("block ruby".to_string(), DisplayValue::Block),
+        // 刀k379（wptfyi-css，2026-12-14）：inside=6 grid-lanes（css-grid-3
+        // lanes 容器 display 值）。枚举近似 Grid——taffy 无 masonry/lane 打包
+        // 布局，lane 轴计算轨按既有 grid 轨道算法近似（单轨列表/单项页两语义
+        // 等价）；布局分派复用 Display::Grid 全链（converter/树构建/gCS resolved
+        // track 通道均以枚举 Grid 为门，零新改动）。FIXME: masonry 打包布局实现
+        // 后换专用枚举变体并保 gCS display 串回读原词（现 gCS display 枚举读出
+        // "grid"，串保真仅 decl 归一出口）。
+        // https://drafts.csswg.org/css-grid-3/#grid-lanes-containers
+        (0, 6) => ("grid-lanes".to_string(), DisplayValue::Grid),
         // outside=inline：inside∈{flow-root,table,flex,grid} 折叠 legacy 短形
         (1, 1) => ("inline-block".to_string(), DisplayValue::InlineBlock),
         (1, 2) => ("inline-table".to_string(), DisplayValue::InlineTable),
@@ -169,14 +184,18 @@ fn canonical_serialize(outside: Option<u8>, inside: Option<u8>, li: bool) -> (St
         (1, 4) => ("inline-grid".to_string(), DisplayValue::InlineGrid),
         // (1,5)：`inline ruby` 折叠 `ruby`；枚举 Canonical 保串（同 exclusive ruby 臂）
         (1, 5) => ("ruby".to_string(), DisplayValue::Canonical("ruby".into())),
+        // (1,6)：`inline grid-lanes` 折叠 `inline-grid-lanes`（css-display-3
+        // legacy 短形同表；枚举近似 Grid，同 (0,6) FIXME）。
+        (1, 6) => ("inline-grid-lanes".to_string(), DisplayValue::Grid),
         // run-in 组合：`run-in flow` 短形即 `run-in`（(2,0) 已收）；其余两词全保
         _ => {
-            let word = ["flow", "flow-root", "table", "flex", "grid", "ruby"][i as usize];
+            let word = ["flow", "flow-root", "table", "flex", "grid", "ruby", "grid-lanes"][i as usize];
             let v = match i {
                 1 => DisplayValue::FlowRoot,
                 2 => DisplayValue::Table,
                 3 => DisplayValue::Flex,
                 4 => DisplayValue::Grid,
+                6 => DisplayValue::Grid,
                 _ => DisplayValue::RunIn,
             };
             (format!("run-in {word}"), v)
@@ -1288,5 +1307,73 @@ mod k238_display_canonical_tests {
         assert_eq!(v.layout_fallback(), DisplayValue::Block);
         // CSS-wide keyword 归调用方（回调/shim 层收口，此处不受理）
         assert_eq!(parse_display_canonical("inherit"), None);
+    }
+}
+
+/// 刀k379 display grid-lanes 钉测（wptfyi-css，2026-12-14）：css-grid-3 lanes
+/// 容器 display 值进入 `||` 组合文法（inside 槽 6），枚举近似 Grid（taffy 无
+/// masonry/lane 打包布局，轨道计算复用既有 Display::Grid 全链——converter/
+/// 树构建/gCS resolved track 通道；串层保 grid-lanes/inline-grid-lanes 原词）。
+/// https://drafts.csswg.org/css-grid-3/#grid-lanes-containers
+#[cfg(test)]
+mod k379_display_grid_lanes_tests {
+    use super::super::{DisplayValue, parse_display_canonical};
+
+    #[test]
+    fn single_word_forms_map_grid_with_string_fidelity() {
+        // 单词形：枚举直映 Grid（非 Canonical 捕获——布局门以枚举 Grid 判定），
+        // canonical 串保原词。
+        assert_eq!(
+            parse_display_canonical("grid-lanes"),
+            Some(("grid-lanes".to_string(), DisplayValue::Grid))
+        );
+        assert_eq!(
+            parse_display_canonical("inline-grid-lanes"),
+            Some(("inline-grid-lanes".to_string(), DisplayValue::Grid))
+        );
+    }
+
+    #[test]
+    fn combo_forms_fold_canonical_short_form() {
+        // `||` 组合：outside 缺省 block 折叠（`block grid-lanes`→`grid-lanes`）、
+        // inline 折叠 legacy 短形（`inline grid-lanes`→`inline-grid-lanes`）、
+        // 顺序无关（css-display-3 `||` 组合文法）。
+        assert_eq!(
+            parse_display_canonical("block grid-lanes"),
+            Some(("grid-lanes".to_string(), DisplayValue::Grid))
+        );
+        assert_eq!(
+            parse_display_canonical("grid-lanes block"),
+            Some(("grid-lanes".to_string(), DisplayValue::Grid))
+        );
+        assert_eq!(
+            parse_display_canonical("inline grid-lanes"),
+            Some(("inline-grid-lanes".to_string(), DisplayValue::Grid))
+        );
+        assert_eq!(
+            parse_display_canonical("grid-lanes inline"),
+            Some(("inline-grid-lanes".to_string(), DisplayValue::Grid))
+        );
+    }
+
+    #[test]
+    fn run_in_combo_no_array_bound_panic() {
+        // run-in 组合 wildcard 臂词表扩 inside=6：防数组越界 panic（不扩表
+        // `run-in grid-lanes` 直接 index out of bounds）；两词形照既有组合捕获
+        // 约定收 Canonical（`run-in flex` 同款），layout_fallback 沿 run-in 降级。
+        let (s, v) = parse_display_canonical("run-in grid-lanes").expect("ri lanes");
+        assert_eq!(s, "run-in grid-lanes");
+        assert_eq!(v, DisplayValue::Canonical("run-in grid-lanes".into()));
+        assert_eq!(v.layout_fallback(), DisplayValue::RunIn);
+    }
+
+    #[test]
+    fn slot_duplicate_and_listitem_domain_rejected() {
+        // inside 槽位重复恒拒（css-display-3 槽位文法）；list-item 域门扩
+        // grid-lanes（css-grid-3 lanes 容器非 list-item 可配 inside 型）。
+        assert_eq!(parse_display_canonical("grid grid-lanes"), None);
+        assert_eq!(parse_display_canonical("grid-lanes flex"), None);
+        assert_eq!(parse_display_canonical("list-item grid-lanes"), None);
+        assert_eq!(parse_display_canonical("grid-lanes list-item"), None);
     }
 }
