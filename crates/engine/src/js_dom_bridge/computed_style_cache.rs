@@ -2444,12 +2444,12 @@ pub(crate) fn resolve_track_list_font_relative(value: &str, font_size_px: f64) -
                         _ => {}
                     }
                 }
-                if let Some(close) = close {
-                    if let Some(px) = fold_flat_calc_px(&value[j + 1..close], font_size_px) {
-                        out.push_str(&px);
-                        i = close + 1;
-                        continue;
-                    }
+                if let Some(close) = close
+                    && let Some(px) = fold_flat_calc_px(&value[j + 1..close], font_size_px)
+                {
+                    out.push_str(&px);
+                    i = close + 1;
+                    continue;
                 }
             }
             out.push_str(run_text);
