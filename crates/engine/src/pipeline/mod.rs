@@ -2635,7 +2635,7 @@ impl RenderPipeline {
                 }
             }
         }
-        let (handle_selectors, html_snapshot) = {
+        let (mut handle_selectors, html_snapshot) = {
             let mut doc = doc_rc.borrow_mut();
             let hs = match crate::js_dom_bridge::apply_dom_mutations_full(
                 &mut doc,
@@ -2752,21 +2752,86 @@ impl RenderPipeline {
                 self.reanchor_pending_event_selectors(&doc);
                 self.rescue_animations_before_reparse(&doc)
             };
-            let result = self.render_html(&snapshot, css);
-            if let Some(doc) = self.cached_doc.as_ref() {
-                let doc = doc.borrow();
-                let mut reanchored: Vec<(String, String, Option<zero_dom::NodeId>)> = Vec::with_capacity(rescued.len());
-                for (h, s) in rescued.iter() {
-                    let hit = doc.query_selector(doc.root(), s.trim());
-                    if let Some(id) = hit {
-                        self.persistent_handle_nodes.insert(h.clone(), id);
+            // 刀k314：重解析前 marker 注入——树构建规则可搬移嵌套元素（html5ever
+            // button scope：#visible 内嵌套 button 重解析后搬到 body），pre-reparse
+            // 结构选择器在新 doc 恒 miss → handle 剔除 → 正置表残留 stale 选择器，
+            // 后续 testdriver click 解析「target not found」。给 rescued 元素注入临时
+            // `data-zw-reanchor` 标记（引擎内部 attr，先例 data-zw-empty-ns R174），
+            // 重锚后按标记位置无关寻址并剥除。标记只进本次 reparse 输入 snapshot，
+            // live doc（本 apply 后即弃）与返回 snapshot 均不含。
+            const REANCHOR_MARKER: &str = "data-zw-reanchor";
+            let mut marked = false;
+            if !rescued.is_empty() {
+                let mut doc = doc_rc.borrow_mut();
+                for (h, _) in rescued.iter() {
+                    if let Some(&id) = self.persistent_handle_nodes.get(h)
+                        && matches!(&doc.get(id).map(|n| &n.kind), Some(zero_dom::NodeKind::Element(_)))
+                    {
+                        doc.set_attribute(id, REANCHOR_MARKER, h);
+                        marked = true;
                     }
-                    reanchored.push((h.clone(), s.clone(), hit));
                 }
-                // 刀k233：收养表随 slotmap 换代重锚（adopt_after_apply 产出的反查表
-                // 键是旧代 NodeId，换代后全灭）；消费上方已解析命中，零额外走查。
-                crate::js_dom_bridge::adopt_reanchor_after_reparse(&reanchored);
-                Self::restore_animations_after_reparse(&mut self.animation_clock, &doc, rescued_anims);
+            }
+            let marked_snapshot = if marked {
+                let doc = doc_rc.borrow();
+                doc.outer_html(doc.root())
+            } else {
+                snapshot
+            };
+            let result = self.render_html(&marked_snapshot, css);
+            if let Some(doc_rc2) = self.cached_doc.as_ref() {
+                let mut marker_hits: Vec<(String, zero_dom::NodeId)> = Vec::new();
+                {
+                    let doc = doc_rc2.borrow();
+                    let mut reanchored: Vec<(String, String, Option<zero_dom::NodeId>)> =
+                        Vec::with_capacity(rescued.len());
+                    for (h, s) in rescued.iter() {
+                        // 刀k314：marker 优先重锚（树构建搬移不破锚），miss 回落既有
+                        // 结构选择器（无标记 handle 行为不变）。命中即以新 doc 现算
+                        // fresh 唯一选择器刷新正置表（merge_handle_selectors 消费——
+                        // `__zw_selector_for_handle` 返回可匹配选择器，click 解析链
+                        // 宿主 cached_doc 与 shim R145 反查双端可达）。
+                        let mut hit = None;
+                        let mut fresh_sel: Option<String> = None;
+                        let mut via_marker = false;
+                        if marked {
+                            let marker_sel = format!("[{REANCHOR_MARKER}=\"{h}\"]");
+                            if let Some(id) = doc.query_selector(doc.root(), &marker_sel) {
+                                via_marker = true;
+                                fresh_sel = crate::js_dom_bridge::unique_selector_for_node(&doc, id);
+                                hit = Some(id);
+                            }
+                        }
+                        if hit.is_none() {
+                            hit = doc.query_selector(doc.root(), s.trim());
+                        }
+                        if let Some(id) = hit {
+                            self.persistent_handle_nodes.insert(h.clone(), id);
+                            if let Some(fresh) = fresh_sel {
+                                handle_selectors.insert(h.clone(), fresh.clone());
+                                reanchored.push((h.clone(), fresh, hit));
+                            } else {
+                                reanchored.push((h.clone(), s.clone(), hit));
+                            }
+                            if via_marker {
+                                marker_hits.push((h.clone(), id));
+                            }
+                        } else {
+                            reanchored.push((h.clone(), s.clone(), hit));
+                        }
+                    }
+                    // 刀k233：收养表随 slotmap 换代重锚（adopt_after_apply 产出的反查表
+                    // 键是旧代 NodeId，换代后全灭）；消费上方已解析命中，零额外走查。
+                    crate::js_dom_bridge::adopt_reanchor_after_reparse(&reanchored);
+                    Self::restore_animations_after_reparse(&mut self.animation_clock, &doc, rescued_anims);
+                }
+                // 刀k314：剥除 reparse 输入标记——渲染 doc 不携带引擎内部 attr。
+                if !marker_hits.is_empty() {
+                    let mut doc = doc_rc2.borrow_mut();
+                    for (_, id) in &marker_hits {
+                        doc.remove_attribute(*id, REANCHOR_MARKER);
+                    }
+                }
             }
             if let Some(values) = retained_form_values {
                 self.restore_form_control_values(values);

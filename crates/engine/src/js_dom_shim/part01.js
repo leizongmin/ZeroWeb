@@ -1400,9 +1400,9 @@
   //——非 showing popover 的绘制面仍出盒（FIXME(spec)：UA 级联规则＋宿主
   // :popover-open 匹配通道，跨 style-system 域独立刀）。showing 态早退零 wire
   //（最常见读形）；非 popover 元素多付一次 has-attr 查（O(1) 属性表查，量级
-  // 同臂内既有 gCS 通道 wire 调用）。dialog[open] 特例不入册：spec 规则本体
-  // 豁免 dialog[open]，ZW dialog UA 面独立（showing dialog popover 仍布局
-  // 真值 0 盒＝basic 2F show-vis 残面，需 UA 规则域承接）。
+  // 同臂内既有 gCS 通道 wire 调用）。dialog[open] 特例已入册（刀k314——spec
+  // 规则本体第三否定件）；showing dialog popover 布局真值盒面随 UA 级联规则域
+  // 承接（FIXME(spec) 上行仍在册）。
   // 作者覆写近似臂：spec UA 规则位 UA origin，作者 display/position 声明可覆盖
   //（级联序 author > UA normal）——popover-anchor-multicol-display `.target`
   // 作者 `display:block; position:absolute` 隐含形在真浏览器恒渲染（height 30
@@ -1428,6 +1428,19 @@
       try { if (typeof _zwPvStableKey === 'function') _pvKeyS = _zwPvStableKey(_pvKey, handle, sel); } catch (_ePvHbs) {}
       if (_pvKeyS !== _pvKey && _zwTopLayer[_pvKeyS]) return false;
       if (_zwReadPopover(sel, handle) === null) return false; // 非 popover 元素
+      // 刀k314：dialog[open] 豁免——spec UA 规则本体第三否定件（刀168 落地时挂账
+      // 残面，见上函数注记）。`<dialog popover open>` 静态 open 形（未 showPopover、
+      // 非 showing）不落隐藏态探针：open 属性在场 → R3290 dialog[open] display:block
+      // 布局真值盒即探针真值。popover-top-layer-combinations 首断言
+      // 「Open dialog should be visible by default」假阴性根因（w/h/rects 三通道全 0）。
+      // https://html.spec.whatwg.org/multipage/rendering.html#is-rendered-with-popover-hiding-style
+      if (_zwTagFast(sel, handle) === 'DIALOG'
+          && (handle ? (typeof __zw_has_attr_handle === 'function' && __zw_has_attr_handle(handle, 'open') === '1')
+                     : (typeof __zw_has_attr_lw === 'function'
+                        ? __zw_has_attr_lw(sel, 'open') === '1'
+                        : (typeof __zw_has_attr === 'function' && __zw_has_attr(sel, 'open') === '1')))) {
+        return false;
+      }
       // 作者定位覆写近似臂（直调宿主回调——不经 query() 免重入门；'' ＝通道 miss
       // 维持门 on，UA 默认 'fixed' 维持门 on）。快照缓存见 _zwPvPosCache 注。
       var _pvPos = _zwPvPosCache[_pvKey];

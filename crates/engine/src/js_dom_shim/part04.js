@@ -15229,13 +15229,35 @@
                 if (_r5356Base) {
                   var _r5356Tag = '';
                   try { _r5356Tag = String(ceSelf.tagName || ceSelf.nodeName || '').toLowerCase(); } catch (_e5356Tg) {}
+                  // 刀k314（wptfyi-html，2026-12-14）：首见 tag 匹配在同标签兄弟下命中
+                  // 无辜元素——popover-top-layer-combinations 并发流 invoker button
+                  // 清理扫中 body 首个 button（#visible）→ 宿主基座误删 → host doc
+                  // 失全部 button → 后续 testdriver click 恒 not-found（该页 4F 级联
+                  // 根因）。定位改三臂：① selector/handle 恒等命中唯一即用（
+                  // _wrapNodeEntry E 臂经 _zwQueryWrapIdentity 保真，同标签兄弟不扰）；
+                  // ② 恒等零中且 tag 唯一 → 旧行为（R5356 原案 corpus 面，tag 恰为
+                  // 唯一定位键）；③ tag 多候选 → 索引不可判，弃索引 wire 回落
+                  // RemoveHandle（目标由 handle 通道承担，兄弟免误伤）。
+                  var _r5356IdIdx = -1, _r5356IdHits = 0, _r5356TagIdx = -1, _r5356TagHits = 0;
                   for (var _r5356Bj = 0; _r5356Bj < _r5356Base.length; _r5356Bj++) {
                     var _r5356Bn = _r5356Base[_r5356Bj];
-                    if (_r5356Bn && _r5356Bn.nodeType === 1
-                        && String(_r5356Bn.tagName || _r5356Bn.nodeName || '').toLowerCase() === _r5356Tag) {
-                      _r5356ElIdx = _r5356Bj;
-                      break;
+                    if (!_r5356Bn || _r5356Bn.nodeType !== 1) continue;
+                    if (String(_r5356Bn.tagName || _r5356Bn.nodeName || '').toLowerCase() !== _r5356Tag) continue;
+                    _r5356TagHits++;
+                    if (_r5356TagIdx < 0) _r5356TagIdx = _r5356Bj;
+                    if (_r5356IdIdx < 0
+                        && ((sel && String(_r5356Bn.__zwSelector || '') === String(sel))
+                            || (handle && String(_r5356Bn.__zwHandle || '') === String(handle)))) {
+                      _r5356IdIdx = _r5356Bj;
+                      _r5356IdHits++;
                     }
+                  }
+                  if (_r5356IdHits === 1) {
+                    _r5356ElIdx = _r5356IdIdx;
+                  } else if (_r5356TagHits !== 1) {
+                    _r5356ElIdx = -1;
+                  } else {
+                    _r5356ElIdx = _r5356TagIdx;
                   }
                 }
               }
