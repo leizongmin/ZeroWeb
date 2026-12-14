@@ -7845,6 +7845,20 @@
           } catch (_eGq369) {}
           if (_gHit369) _gLive369 = true;
         }
+        // 刀k380b（wptfyi-dom，2026-12-14）：跨文档 gate 的宿主 iframe 活性复验
+        // ——k371 子树复验对 iframe 文档不构成活证据（宿主移除后文档树存活，
+        // 复验恒命中＝移除后照常执行，F12 案假红根因；zz-k380b-f7e J 臂定谳
+        // doc 侧无死信号）。kick 时捕获的宿主元素（part15 gateK.hostEl——主文
+        // 档 qSA('iframe') contentDocument 同一性锚定）isConnected === false
+        // ＝ browsing context 已弃 → 弃执行与 load，只回 cb（resume 链照常收
+        // 口）。hostEl 缺席（k380b 前发射的在飞 gate／非 iframe 形）维持 k371
+        // 原判域零变化。
+        if (_gLive369 && _g369.doc && _g369.doc !== globalThis.document
+            && _g369.hostEl != null) {
+          try {
+            if (_g369.hostEl.isConnected === false) _gLive369 = false;
+          } catch (_eHostK380b) {}
+        }
       } catch (_eG369l) { _gLive369 = true; }
       if (_g369.off || !_gLive369) {
         if (typeof _cb === 'function') { try { _cb(); } catch (_eG369c) {} }
@@ -7919,7 +7933,17 @@
     // 页级 Timeout 根因②）。per-document 栈挂当前连接文档，嵌套取回窗（体内
     // appendChild 外链）栈序幂等。
     // https://html.spec.whatwg.org/multipage/webappapis.html#dom-document-currentscript
-    var _zwCsDoc341f = globalThis.document;
+    // 刀k380b（wptfyi-dom，2026-12-14）：跨文档取回体——iframe 内容文档流式
+    // 外链（F7 arm-1 形）owner doc 的 defaultView 在场且非主 window 时按 R206
+    // 合并作用域求值（window/self/document 形参绑定 facade，见下方执行体），
+    // currentScript 栈同挂 owner 文档（s341 per-document 栈序）；主文档体零
+    // 路径变化。
+    var _zwOdK380b = null;
+    try { _zwOdK380b = (_elx && _elx.ownerDocument) || null; } catch (_eOdK380b) { _zwOdK380b = null; }
+    var _zwWinK380b = null;
+    try { _zwWinK380b = (_zwOdK380b && _zwOdK380b.defaultView) || null; } catch (_eDvK380b) { _zwWinK380b = null; }
+    var _zwXdocK380b = !!(_zwOdK380b && _zwWinK380b && _zwWinK380b !== globalThis);
+    var _zwCsDoc341f = _zwXdocK380b ? _zwOdK380b : globalThis.document;
     var _zwCsSt341f = null;
     try {
       _zwCsSt341f = _zwCsDoc341f.__zwScriptElStack
@@ -7931,8 +7955,18 @@
     var _gIdw369 = !!_g369;
     if (_gIdw369) globalThis.__zwP15IgnoreDestructive = (globalThis.__zwP15IgnoreDestructive | 0) + 1;
     try {
-      // 执行体免门遮蔽（刀㉙返修三g，part15 同类收口）。
-      if (_code) (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _code);
+      // 执行体免门遮蔽（刀㉙返修三g，part15 同类收口）。刀k380b：跨文档体走
+      // R206 合并作用域同形（主域 native eval 会让体内 window/document 落主
+      // 全局——F7 arm-1 的 document.write 目标反了；new Function 编译面免
+      // eval 门遮蔽，zz-k380b-f7d 探针 R206 通道实证）。顶层 var/函数声明
+      // 局部域＝既有 R206 合并作用域语义，非本刀新增面。
+      if (_code) {
+        if (_zwXdocK380b) {
+          new Function('window', 'self', 'document', _code).call(_zwWinK380b, _zwWinK380b, _zwWinK380b, _zwOdK380b);
+        } else {
+          (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _code);
+        }
+      }
     } catch (_eS96Ev) {
       // k270：外链 classic 体求值抛错走 report the exception（spec fetch a
       // classic script 末步 evaluation abrupt completion → report the exception，
@@ -42501,6 +42535,19 @@ return e;
           throw new (globalThis.DOMException || Error)(
             "Failed to execute 'write' on 'Document': A custom element is being synchronously constructed or its custom element reactions are being processed.", 'InvalidStateError');
         }
+        // 刀k380b（wptfyi-dom，2026-12-14）：ignore-destructive-writes 计数静默
+        // 返回（spec #document-write-steps 步骤 3——XML/throw-counter 抛错门后、
+        // 解析前）。iframe 浏览上下文文档的 write 分发＝本工厂函数（zz-k380b-f7f
+        // 探针定谳：绑定求值的 document.write 属性解析命中此处，page patch 可
+        // 拦截；主文档 part06 write 的同名计数检查不覆盖本面）——stream 外链
+        // 阻塞脚本求值窗（_zwExecFetchedImpl k369 窗置 globalThis
+        // __zwP15IgnoreDestructive）内 F7 案 write 整体忽略；内联流脚本无计数
+        // → k212 隐式 open 照常。writeln 委托本函数同覆盖。k380b r2 实证：
+        // 计数缺席时 F7 arm-1 `<p id=destroyed>` 落树（assert_equals null 假红）。
+        // FIXME: 计数是 globalThis 全局窗（主文档 arm 既有同形近似）——spec 为
+        // per-document counter，窗内他文档 write 亦被误伤，语料无嵌套写他文档面。
+        // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-write-steps
+        if ((globalThis.__zwP15IgnoreDestructive | 0) > 0) return;
         // 刀k212（wptfyi-dom reactions Document 12F）：iframe 浏览上下文文档的
         // **隐式 open**——spec write 步骤「insertion point undefined → document open
         // steps」：未显式 open（`_zwWriteOpenK212` 旗标缺席，open face 置位）时先清空

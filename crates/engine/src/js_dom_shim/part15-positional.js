@@ -758,6 +758,30 @@
       try {
         if (node && node.nodeType === 11 && node.host != null && node.host.isConnected === true) return true;
       } catch (_eShc) {}
+      // 刀k380b（wptfyi-dom，2026-12-14）：跨文档臂——engine isConnected 按
+      // 「可达主文档根」计算，iframe 内容文档整树（含流容器 target）恒 false，
+      // 脚本门（flushStashS SCRIPT 臂 kick/内联总闸、_posHtml 步骤 7、foster
+      // 重放臂）对 iframe target 恒关 → F7 案 iframe realm 流式脚本零执行
+      //（zz-k380b-f7 四臂探针定谳：主文档 inline/data: 双臂执行、iframe 双臂
+      // 全零）。spec「connected」＝shadow-including root 是 Document（iframe
+      // 文档即满足）——parentNode 走链到任意 Document（nodeType 9）判连接；
+      // 真 detached（走到 null）保持 false（stream-html-unsafe disconnected 案
+      // 保真）。仅 engine proxy boolean false 形进入本臂（ic===undefined 的
+      // plain 子域走 k372b 兜底维持原判）；F12 iframe 移除＝引擎随 iframe 移除
+      // 断树查无，且执行点 k369 gate/复验独立兜底。深度帽 64 防代理环。
+      // https://dom.spec.whatwg.org/#concept-shadow-including-root
+      if (ic === false && node) {
+        var _nK380b = node;
+        for (var _dK380b = 0; _nK380b != null && _dK380b < 64; _dK380b++) {
+          if (_nK380b.nodeType === 9) return true;
+          var _pK380b = null;
+          try { _pK380b = _nK380b.parentNode; } catch (_ePpK380b) { _pK380b = null; }
+          if (_pK380b == null && _nK380b.nodeType === 11 && _nK380b.host != null) {
+            try { _pK380b = _nK380b.host; } catch (_eHsK380b) { _pK380b = null; }
+          }
+          _nK380b = _pK380b;
+        }
+      }
       return false;
     } catch (_eCn) {}
     return false;
@@ -794,7 +818,22 @@
         // 吞点，「streamHTMLUnsafe continues parsing after runtime script error」
         // window.onerror 判据恒假红）。
         // https://html.spec.whatwg.org/multipage/webappapis.html#dom-document-currentscript
-        var _csDocK = globalThis.document;
+        // 刀k380b（wptfyi-dom，2026-12-14）：跨文档绑定求值——引擎单一 JS realm，
+        // iframe 内容文档的流式 inline 体落主域 eval 时 window/document 全落主
+        // 全局（zz-k380b-f7b/f7c 定谳：contentWindow 是 facade 属性存储，其 eval
+        // 写入落主 window）。ownerDocument.defaultView 在场且非主 window 时走
+        // R206 合并作用域同形（part01 _zwLoadIframeEntry srcdoc 臂：window/self/
+        // document 形参绑定 iframe facade——zz-k380b-f7d 探针证原生 inline/data:
+        // 体经此通道完整可执行、new Function 编译面免 eval 门遮蔽）。顶层 var/
+        // 函数声明局部域＝既有 R206 合并作用域语义，非本刀新增面。主文档体
+        // defaultView === 主 window → 原生 eval 路径零变化。currentScript 栈同
+        // 挂 owner 文档（s341 per-document 栈序）。
+        var _odK380b = null;
+        try { _odK380b = sc.ownerDocument || null; } catch (_eOdK380b) { _odK380b = null; }
+        var _winK380b = null;
+        try { _winK380b = (_odK380b && _odK380b.defaultView) || null; } catch (_eDvK380b) { _winK380b = null; }
+        var _xdocK380b = !!(_odK380b && _winK380b && _winK380b !== globalThis);
+        var _csDocK = _xdocK380b ? _odK380b : globalThis.document;
         var _csStK = null;
         if (!noCs && _csDocK) {
           try {
@@ -804,7 +843,11 @@
           } catch (_eCsK) { _csStK = null; }
         }
         try {
-          (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, code);
+          if (_xdocK380b) {
+            new Function('window', 'self', 'document', code).call(_winK380b, _winK380b, _winK380b, _odK380b);
+          } else {
+            (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, code);
+          }
         } catch (_eEv) {
           if (typeof globalThis._zwReportListenerError === 'function') {
             try { globalThis._zwReportListenerError(_eEv, null); } catch (_eEvR) {}
@@ -1773,6 +1816,33 @@
           if (!noExecRun && scriptsOnS) {
             try { liveRun.__zwP15ScriptRan = true; } catch (_eRrRun) {}
             if (_p15Connected(st.container)) {
+              // 刀k380b（wptfyi-dom，2026-12-14）：跨文档容器的宿主 iframe 活性
+              // 门——k380b 连通臂（_p15Connected 跨文档走链）放行的 iframe 文档
+              // 容器，宿主 iframe 已移除（browsing context 已弃）时不得执行本臂
+              //（F12 案：外链被 exec 点 gate 弃执行后 resume 臂物化尾随 inline
+              // `notifyParent` 脚本，物化点无 k369 gate 无宿主查＝照常执行假红，
+              // k380b r3 bs solo 实证）。宿主元素惰性锚定缓存 st.hostElK380b
+              //（主文档 qSA('iframe') contentDocument 同一性扫描，首脚本一次）；
+              // isConnected === false → 跳过本 stash flush（后续脚本同查同跳，
+              // spec 已弃文档无脚本执行点；zz-k380b-f7e J 臂：doc 侧无死信号，
+              // 宿主元素是唯一活信号载体）。主文档容器零扫描零路径变化。
+              if (st.container && st.container.ownerDocument
+                  && st.container.ownerDocument !== globalThis.document) {
+                if (st.hostElK380b === undefined) {
+                  st.hostElK380b = null;
+                  try {
+                    var _ifsK380b = document.querySelectorAll('iframe');
+                    for (var _ifI380b = 0; _ifI380b < _ifsK380b.length; _ifI380b++) {
+                      var _ifDocK380b = null;
+                      try { _ifDocK380b = _ifsK380b[_ifI380b].contentDocument || null; } catch (_eIfD380b) { _ifDocK380b = null; }
+                      if (_ifDocK380b === st.container.ownerDocument) { st.hostElK380b = _ifsK380b[_ifI380b]; break; }
+                    }
+                  } catch (_eIfK380b) {}
+                }
+                try {
+                  if (st.hostElK380b && st.hostElK380b.isConnected === false) return;
+                } catch (_eHostK380b2) {}
+              }
               // 刀k369（wptfyi-dom）：parser-blocking 外链臂——非空 src 且非 defer
               // 走 s96 取回链（_zwPrepareSrcScript 直呼**已落位原体**——物化产物
               // 恒 handle 域成员过身份门；s341 求值窗推原体身份，体内
@@ -1814,6 +1884,29 @@
                 // 兜底面——facade 换绑后 kick 面 isConnected 假阴，见彼处注）。
                 var gateK = { off: false, orig: liveRun, doc: null };
                 try { gateK.doc = liveRun.ownerDocument || null; } catch (_eGkD) { gateK.doc = null; }
+                // 刀k380b（wptfyi-dom，2026-12-14）：跨文档 gate 捕获宿主 iframe
+                // 元素——k371 复验「文档随死查无」前提对 iframe 文档不成立
+                //（zz-k380b-f7e J 臂实证：宿主移除后 doc.defaultView /
+                // contentWindow / qSA 树全存活，doc 侧无死信号），唯一活信号在
+                // 宿主元素本体（主文档树内 engine isConnected boolean 可靠）。
+                // kick 时主文档 qSA('iframe') 扫 contentDocument 同一性锚定宿主
+                //（低频事件单次扫描）；exec 点 _zwExecFetchedImpl 查
+                // hostEl.isConnected === false 即弃执行与 load（F12 案「Removing
+                // iframe while stream is blocked on external script does not
+                // crash or execute scripts」——k380b r2 实证：无此捕获时 k371
+                // 复验在存活树查到脚本 → 移除后照常执行假红）。移除后重插回主
+                // 文档的宿主（browsing context 已弃）仍会放行——spec 面另案，语
+                // 料无此形。主文档 gate（doc === 主文档）零扫描零路径变化。
+                if (gateK.doc && gateK.doc !== globalThis.document) {
+                  try {
+                    var _ifsK380b = document.querySelectorAll('iframe');
+                    for (var _ifI380b = 0; _ifI380b < _ifsK380b.length; _ifI380b++) {
+                      var _ifDocK380b = null;
+                      try { _ifDocK380b = _ifsK380b[_ifI380b].contentDocument || null; } catch (_eIfD380b) { _ifDocK380b = null; }
+                      if (_ifDocK380b === gateK.doc) { gateK.hostEl = _ifsK380b[_ifI380b]; break; }
+                    }
+                  } catch (_eIfK380b) {}
+                }
                 try { liveRun.__zwStreamAbortGate = gateK; } catch (_eGk) {}
                 var blockedK = { gate: gateK };
                 st.blocked = blockedK;
