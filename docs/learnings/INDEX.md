@@ -5,8 +5,11 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（372）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（375）
 
+- 2026-12-14 [无身份流物化节点的同步真源＝容器 childNodes 视图成员基线门](bugs/2026-12/2026-12-14-view-membership-sync-truth-for-identity-less-stream-nodes.md) — engine
+- 2026-12-14 [plain 子属性读 undefined 的观测陷阱与 getter 埋点定谳法](bugs/2026-12/2026-12-14-plain-sub-isconnected-undefined-observation-trap.md) — engine, js-dom-shim
+- 2026-12-14 [recon 脚本 awk 门两重空洞：未赋值变量＋P=/F= 前缀数值强转全 0＝假绿](bugs/2026-12/2026-12-14-awk-recon-gate-prefix-coercion-vacuous-pass.md) — tests/wpt-runner, tooling
 - 2026-12-11 [shim 字节偏移翻转 plain-mock append 臂——对账修复须用偏移鲁棒的章门](bugs/2026-12/2026-12-11-shim-line-offset-append-flip.md) — engine
 - 2026-12-11 [冻结 bin 漏补 hunk：include_str! 内嵌字节提取 diff 捕获法](bugs/2026-12/2026-12-11-frozen-bin-partial-hunk-drift-extraction.md) — zero-engine, wpt-runner
 - 2026-12-10 [状态机键改型必须同步对齐全部注册表键域——popover 槽键两族查表 miss](bugs/2026-12/2026-12-10-popover-slot-key-dispatch-rekey.md) — engine
@@ -498,8 +501,9 @@
 - 2026-08-07 [WPT reftest @font-face loader 缓存：键必须等于构造函数输入（+Arc 共享解析结果）](performance/2026-08/2026-08-07-wpt-reftest-font-face-cache.md) — tests/wpt-runner/src/reftest.rs（FRESH_LOADER_CACHE）, crates/render-foundation/src/font/loader.rs（FontLoader::duplicate, fonts: HashMap<u32, Arc<fontdue::Font>>）
 - 2026-08-07 [CJK 字形栅格化重尾优化：FreeType face 缓存 + 采样哈希](performance/2026-08/2026-08-07-cjk-raster-face-cache.md)
 
-## Platform — 平台与环境相关经验（63）
+## Platform — 平台与环境相关经验（64）
 
+- 2026-12-14 [跨流 rebase 后本地 clone 收敛：mixed reset 的假删除形与显式路径恢复](platform/2026-12/2026-12-14-cross-stream-rebase-convergence-worktree-restore.md) — tooling
 - 2026-12-08 [worktree 构建 rusty_v8 需环境变量指向 archive 文件绝对路径](platform/2026-12/2026-12-08-worktree-rusty-v8-archive-env.md) — zero-engine
 - 2026-12-05 [spec 文本与 WPT 测试期望矛盾时按 WPT 契约落 Chrome 形——wptfyi-cache 快照是浏览器实测权威记录](platform/2026-12/2026-12-05-wpt-expectation-vs-spec-text-adjudication.md) — tests/wpt-runner, wptfyi-html
 - 2026-12-04 [test-guard --compile-first 是二进制级 fail-fast：cargo --no-fail-fast 不生效，历史门禁腿均为前缀覆盖](platform/2026-12/2026-12-04-test-guard-compile-first-binary-fail-fast.md) — scripts/test-guard.rs, Makefile（make test）, 质量门禁
