@@ -25034,9 +25034,18 @@
         _zwEngUnd = {};
         for (var _zp2 in _zwPropOps) {
           try {
-            _zwEngUnd[_zp2] = (sel ? __zw_get_computed_style(String(sel), _zp2)
+            // k377：sizing 六属性 und 预读走 'cascade' 口径（gCS 第三参）——
+            // used echo 折叠把 `height:10%` 折成布局 px、auto/min-content 折成
+            // 0px，WAAPI 端点预合成（引擎 compose LP 臂逐 term 相加）据此做
+            // 代数会静默丢 % 项/把 neutral 底值折 0px。cascade 口径直读
+            // computed 串（保 %/auto/min-content）。其余属性族 und 维持 gCS
+            // 默认口径（影串/origin 等读面形由既有刀面验证）。
+            var _zwUndCascade = (_zp2 === 'width' || _zp2 === 'height' ||
+              _zp2 === 'max-width' || _zp2 === 'max-height' ||
+              _zp2 === 'min-width' || _zp2 === 'min-height') ? 'cascade' : null;
+            _zwEngUnd[_zp2] = (sel ? __zw_get_computed_style(String(sel), _zp2, _zwUndCascade)
               : (typeof __zw_get_computed_style_by_handle === 'function'
-                ? __zw_get_computed_style_by_handle(String(handle), _zp2) : '')) || '';
+                ? __zw_get_computed_style_by_handle(String(handle), _zp2, _zwUndCascade) : '')) || '';
           } catch (_eEU) { _zwEngUnd[_zp2] = ''; }
         }
       } else {
@@ -25460,9 +25469,18 @@
               var _zmVal = '';
               for (var _zmProp in _zwPs) {
                 try {
-                  _zmVal = (sel ? __zw_get_computed_style(String(sel), _zmProp)
+                  // k377：sizing 六属性中性端点按级联口径读取（css-sizing-3
+                  // 各 propdef；web-animations-1 §5.4.15 缺失端点帧＝underlying
+                  // computed value——used 折叠把 auto 塌 px 使 neutral↔X 伪可
+                  // 插值（height-interpolation `.target{height:auto}` 块 WA
+                  // 翻转臂 3F）；显式 px 级联（`.target{height:10px}` 块）级联
+                  // ＝used 同形零漂移）。
+                  var _zmCascade = (_zmProp === 'width' || _zmProp === 'height' ||
+                    _zmProp === 'max-width' || _zmProp === 'max-height' ||
+                    _zmProp === 'min-width' || _zmProp === 'min-height') ? 'cascade' : null;
+                  _zmVal = (sel ? __zw_get_computed_style(String(sel), _zmProp, _zmCascade)
                     : (typeof __zw_get_computed_style_by_handle === 'function'
-                      ? __zw_get_computed_style_by_handle(String(handle), _zmProp) : '')) || '';
+                      ? __zw_get_computed_style_by_handle(String(handle), _zmProp, _zmCascade) : '')) || '';
                 } catch (_zmE) { _zmVal = ''; }
                 if (_zmVal) _zmFrame.p[_zmProp] = _zmVal;
               }

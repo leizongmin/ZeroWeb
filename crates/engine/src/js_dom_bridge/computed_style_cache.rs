@@ -1221,6 +1221,10 @@ pub(super) fn computed_style_by_handle(
     shadow_addr: Option<&str>,
     forward: Option<&Mutex<HashMap<String, String>>>,
     pending: impl FnOnce() -> Vec<DomMutation>,
+    // k377：cascade 口径（WAAPI und 预读专用，shim part03 sizing 六属性第三参
+    // 'cascade' 透传）——置空 consult/echo_style，后续 used-value echo 与动画
+    // consult/fold 链全跳，落 computed 直读串（保 %/auto/min-content 形）。
+    cascade: bool,
 ) -> String {
     // G1b（handle 通道 gCS used-value echo，2026-11-21）：pending 闭包在函数体
     // 开头物化一次——视图槽 ensure 与尾部 echo 臂（[`used_size_for_handle`]→
@@ -1477,8 +1481,10 @@ pub(super) fn computed_style_by_handle(
                     None
                 };
                 (
-                    consult,
-                    echo_style,
+                    // k377：cascade 口径置空 consult/echo_style——串化保持
+                    // computed 直读（见函数签名注）。
+                    if cascade { None } else { consult },
+                    if cascade { None } else { echo_style },
                     // k239：gCS 读面分通道（transform matrix face；内部通道仍
                     // 走共享串化器函数列表 canonical）。
                     super::computed_style::serialize_gcs_property_with_sibling(s, prop, sibling),
@@ -4947,6 +4953,7 @@ mod k75_post_drain_handle_seed_tests {
             None,
             Some(&fwd),
             || m.clone(),
+            false,
         );
         publish_forward_handle_map(None);
         assert_eq!(out, "rgb(255, 0, 0)", "窗口 OnHandle 写 latest-wins 落烘焙节点");
@@ -4969,6 +4976,7 @@ mod k75_post_drain_handle_seed_tests {
             None,
             Some(&fwd),
             || m.clone(),
+            false,
         );
         publish_forward_handle_map(None);
         assert_eq!(out, "", "forward 未发布 → '' 回落 shim inline 链（行为同旧）");

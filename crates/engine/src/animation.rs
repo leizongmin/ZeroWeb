@@ -1387,7 +1387,11 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
             match (parse_lp_terms(from), parse_lp_terms(to)) {
                 (Some((fpx, fpc)), Some((tpx, tpc))) => {
                     if fpc == 0.0 && tpc == 0.0 {
-                        format!("{:.2}px", lerp(fpx, tpx, t))
+                        // k377：负外推钳 0——css-sizing-3 六属性计算值域 [0,∞]
+                        //（width-interpolation `1em→10vw` at(-0.3) 期望 0.00px，
+                        // font-size 臂同款 max(0.0) 先例）；used 面布局负值
+                        // 折 0 既有口径一致，此为插值串显式化。
+                        format!("{:.2}px", lerp(fpx, tpx, t).max(0.0))
                     } else {
                         render_lp_terms(lerp(fpx, tpx, t), lerp(fpc, tpc, t))
                     }
@@ -4548,6 +4552,22 @@ pub(crate) fn parse_lp_terms(s: &str) -> Option<(f64, f64)> {
         let v: f64 = p.trim().parse().ok()?;
         return Some((v * 16.0, 0.0));
     }
+    // k377：vw/vh 视口单位近似——插值通道无 viewport 注入，取 gCS 当前视口
+    //（runner 800×600 接线 webview config；未接线回落 1280×800 同
+    // gcs_viewport_dims 兜底）。语料锚 width-interpolation `1em→10vw` @800 宽
+    // at(0.3) = 35.20px（10vw = 80px）。
+    // FIXME(anim-unit-ctx): 相对单位（vw/vh/em）解析均按全局基准近似——语料
+    // 端点全无字号/视口局部上下文页面，带上下文页接入时需改传元素样式。
+    if let Some(p) = t.strip_suffix("vw") {
+        let v: f64 = p.trim().parse().ok()?;
+        let (vw, _) = crate::gcs_viewport_dims();
+        return Some((v * vw / 100.0, 0.0));
+    }
+    if let Some(p) = t.strip_suffix("vh") {
+        let v: f64 = p.trim().parse().ok()?;
+        let (_, vh) = crate::gcs_viewport_dims();
+        return Some((v * vh / 100.0, 0.0));
+    }
     let inner = t.strip_prefix("calc(")?.strip_suffix(')')?.trim();
     // 顶层恰两 term `A <op> B`（op ∈ {+,-,*}；语料形无嵌套/min/max）。
     let mut terms = inner.split_whitespace();
@@ -7482,6 +7502,17 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         "display" => {
             if let Some(v) = zero_css_parser::values::parse_display(value) {
                 style.display = v;
+            }
+        }
+        // k377：box-sizing 动画值写面（css-sizing-3 #box-sizing-prop 动画类型
+        // discrete——allow-discrete 过渡与 CSSA/WAAPI 离散翻转产端点串
+        // content-box/border-box）。复用静态声明同款解析器（style-system
+        // apply.rs:1294 同文法）。此前无臂 → 动画值写面恒拒 → 槽位不动静态值
+        // 显出（box-sizing-no-interpolation 14F 根因：CT t<0.5 应显 from
+        // content-box、CSSA/WA t≥0.5 应翻 to border-box，两向都因拒收显静态值）。
+        "box-sizing" => {
+            if let Some(v) = zero_css_parser::values::parse_box_sizing(value) {
+                style.box_sizing = v;
             }
         }
         // wptfyi-css mask-border 刀：动画插值串写回五槽（css-masking-1 §3.4–3.9）。
@@ -13852,6 +13883,26 @@ mod tests {
         assert_eq!(parse_lp_terms("calc(1px * -infinity)"), Some((f64::NEG_INFINITY, 0.0)));
         assert_eq!(parse_lp_terms("calc(50% * 2)"), None);
         assert_eq!(parse_lp_terms("calc(2px * 3px)"), None);
+    }
+
+    /// 刀 k377 钉（wptfyi-css）：sizing 六属性纯 px 对负外推钳 0
+    /// （css-sizing-3 各 propdef 计算值域 [0,∞]；font-size 臂 max(0.0) 同款，
+    /// width-interpolation `1em→10vw` at(-0.3) 期望 0.00px 形）＋ vw/vh 视口
+    /// 单位受理（[`crate::gcs_viewport_dims`] 全局基准近似，
+    /// FIXME(anim-unit-ctx) 锚——比例形断言双环境恒等）。
+    #[test]
+    fn test_k377_sizing_px_clamp_and_viewport_units() {
+        // 负外推钳 0：100px→-50px 越端 t=2 线性 -200px 折 0（下界单侧钳）
+        assert_eq!(interpolate_property_value("width", "100px", "-50px", 2.0), "0.00px");
+        // 正向越端不钳（域只有下界）
+        assert_eq!(interpolate_property_value("height", "0px", "100px", 2.0), "200.00px");
+        // 域内中值既有串形零漂移（k377 前通道形）
+        assert_eq!(interpolate_property_value("min-width", "0px", "20px", 0.5), "10.00px");
+        // vw/vh 受理：10vw = 视口宽 1/10、10vh = 视口高 1/10（runner 接线或
+        // 1280×800 兜底，比例断言与接线无关）
+        let (vw, vh) = crate::gcs_viewport_dims();
+        assert_eq!(parse_lp_terms("10vw"), Some((vw * 10.0 / 100.0, 0.0)));
+        assert_eq!(parse_lp_terms("10vh"), Some((vh * 10.0 / 100.0, 0.0)));
     }
 
     /// calc 二项 token 对受理（split_top_ws 括深感知保形，F3 left calc 对

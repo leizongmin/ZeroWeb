@@ -3051,6 +3051,15 @@ pub fn register_dom_callbacks(
             // computedStyleMap width/height 面直呼；gCS 串通道两参恒 half-down 形，
             // 双通道双形语义见 computed_style_cache::used_size_from_border_box 尾注）。
             let floor_form = args.get(2).map(|s| s == "floor").unwrap_or(false);
+            // k377：第三参 `'cascade'`＝WAAPI underlying 预读专用口径（shim
+            // part03 und 构造对 sizing 六属性透传）——跳过动画三 consult、
+            // pair/单值 fold、width/height/margin/inset/grid used-value echo
+            // 全链，直读 computed 串化（保 %/auto/min-content 形；gCS 默认
+            // 口径的 used 折叠把 `height:10%` 折成布局 px、auto 折成 0px，
+            // WAAPI 预合成域据此做端点代数会静默丢 % 项/把 neutral 底值
+            // 折 0px——height-composition 16F、height-interpolation neutral
+            // 3F 根因）。与 'floor'（CSM 截断形）、伪元素形互斥同参位。
+            let cascade_form = args.get(2).map(|s| s == "cascade").unwrap_or(false);
             // k133（CSSOM-1 §dom-window-getcomputedstyle 第二参透传）：第三参伪元素形
             // 与 kc5r105 'floor' 形互斥双语义分派。命中名单 → 读取 originating
             // element 伪元素存储槽投影（serialize_pseudo_element_property），其余伪
@@ -3134,6 +3143,10 @@ pub fn register_dom_callbacks(
                 // https://drafts.csswg.org/cssom-1/#dom-window-getcomputedstyle
                 if let Some(pseudo) = &pseudo_elt {
                     return serialize_pseudo_element_property(style, pseudo, prop, *sibling).unwrap_or_default();
+                }
+                // k377：cascade 口径早退——computed 直读（见上方第三参注）。
+                if cascade_form {
+                    return super::computed_style::serialize_computed_property_with_sibling(style, prop, *sibling);
                 }
                 // WAAPI JS 动画注册表咨询（wptfyi-css 动画值进 gCS 刀，2026-11-15）
                 // ——命中返回插值覆盖值（缓存基样式零污染）；表空 O(1) None 落
@@ -3410,6 +3423,12 @@ pub fn register_dom_callbacks(
             let Some((value, entry, parent_style)) = hit else {
                 return String::new();
             };
+            // k377：cascade 口径早退——填充串即 computed 口径
+            //（serialize_gcs_property_with_sibling＝transform face + computed
+            // 直读），下方 consult/fold/echo 链全部跳过（同命中臂早退语义）。
+            if cascade_form {
+                return value;
+            }
             // WAAPI JS 动画注册表咨询（同 cache-hit 臂）——以新算基样式查覆盖值，
             // 条目照常入缓存（基样式缓存零污染）。
             let anim_override = super::js_anim_registry::query_override_for_sel(sel, prop, &entry.0, entry.1);
@@ -3889,6 +3908,10 @@ pub fn register_dom_callbacks(
                 .get(2)
                 .map(|s| s.as_str())
                 .and_then(super::computed_style::normalize_pseudo_element_arg);
+            // k377：第三参 'cascade' 形（selector 通道同款语义，WAAPI und 预读
+            // sizing 六属性）——normalize_pseudo_element_arg 名单制不收该串，
+            // 与伪元素形天然互斥。
+            let cascade_form = args.get(2).map(|s| s == "cascade").unwrap_or(false);
             // k135（css-shadow innerHTML 物化子元素 gCS 读形）：第四参 shadow 地址
             //（`"<rootHandle>:<childOrdinal>"` 单跳，shim handle 臂随读上传；伪元素
             // 无参读形以空串占位第三参）——shim innerHTML 物化产物是 detached 双子
@@ -3918,6 +3941,7 @@ pub fn register_dom_callbacks(
                 shadow_addr,
                 Some(&*forward),
                 || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                cascade_form,
             )
         }),
     );

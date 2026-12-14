@@ -507,7 +507,13 @@ const TRANSITIONABLE_PROPERTIES: [&str; 111] = [
 /// mask-image 此前 A/B 定谳不入 [`TRANSITIONABLE_PROPERTIES`]（plain 面端点跨块
 /// 陈旧），allow-discrete 面按本表显式接入——plain 面清单不变。
 /// <https://drafts.fxtf.org/css-masking-1/#the-mask-image>
-const DISCRETE_TRANSITIONABLE: [&str; 32] = [
+const DISCRETE_TRANSITIONABLE: [&str; 33] = [
+    // 刀 k377（wptfyi-css，2026-12-14）：css-sizing-3 #box-sizing-prop
+    // animation type: discrete——仅 allow-discrete 可过渡（css-transitions-2
+    // §transition-behavior-property）。显式名单位本就照常登记（清单门豁免），
+    // 本表入列补 `all` 通配 allow-discrete 位管辖。驱动：
+    // box-sizing-no-interpolation transition-property:all 通道 3F。
+    "box-sizing",
     "mask",
     "mask-image",
     "font-size-adjust",
@@ -2042,6 +2048,62 @@ mod tests {
             let v = query_override_for_sel("#t", "column-count", &base, None)
                 .unwrap_or_else(|| serialize_computed_property_with_sibling(&base, "column-count", None));
             assert_eq!(v, "20", "progress=0.75 翻转 to（不得落 lenient lerp 伪中值），got {v}");
+        }
+        clear_all();
+    }
+
+    /// 刀 k377 钉（wptfyi-css）：box-sizing `all` 通配 allow-discrete 位管辖
+    /// （css-sizing-3 #box-sizing-prop animation type: discrete，
+    /// css-transitions-2 §transition-behavior-property；[`DISCRETE_TRANSITIONABLE`]
+    /// 入列）——显式名通道既有登记零改动，本钉守 `all` 通配位：plain 位不启动
+    /// （无条目），allow-discrete 位登记，eased 0.25 落 from、0.75 翻 to。
+    #[test]
+    fn test_k377_box_sizing_all_wildcard_allow_discrete() {
+        clear_all();
+        let html = r#"<html><body><div id="t"></div></body></html>"#;
+        let doc = parse_html(html);
+        let nid = crate::find_by_selector(&doc, "#t").expect("target");
+        let mk = |delay: f64, behavior: &str| -> (ComputedStyle, ComputedStyle) {
+            let mut prev = ComputedStyle::default();
+            let mut new = ComputedStyle::default();
+            prev.box_sizing = zero_css_parser::values::BoxSizingValue::ContentBox;
+            new.box_sizing = zero_css_parser::values::BoxSizingValue::BorderBox;
+            new.transition_property = vec!["all".to_string()];
+            new.transition_duration = vec![100.0];
+            new.transition_delay = vec![delay];
+            new.transition_timing_function = vec![TimingFunctionValue::Linear];
+            if !behavior.is_empty() {
+                new.transition_behavior = vec![behavior.to_string()];
+            }
+            (prev, new)
+        };
+        // plain 位（无 behavior）：离散对不启动＝无条目。
+        {
+            let (prev, new) = mk(-25.0, "");
+            register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+            let base = new.clone();
+            assert!(
+                query_override_for_sel("#t", "box-sizing", &base, None).is_none(),
+                "plain 位 box-sizing 离散对不启动"
+            );
+        }
+        // allow-discrete 位：登记生效，eased<0.5 落 from。
+        {
+            let (prev, new) = mk(-25.0, "allow-discrete");
+            register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+            let base = new.clone();
+            let v = query_override_for_sel("#t", "box-sizing", &base, None).expect("allow-discrete 登记");
+            assert_eq!(v, "content-box", "progress=0.25 box-sizing 离散对落 from，got {v}");
+        }
+        // eased≥0.5 翻转到 to（to 位与级联基值同形——canonicalize 往返契约性
+        // 返 None 回落级联序列化，同 display/column-count 位注记口径）。
+        {
+            let (prev, new) = mk(-75.0, "allow-discrete");
+            register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+            let base = new.clone();
+            let v = query_override_for_sel("#t", "box-sizing", &base, None)
+                .unwrap_or_else(|| serialize_computed_property_with_sibling(&base, "box-sizing", None));
+            assert_eq!(v, "border-box", "progress=0.75 box-sizing 翻转到 to，got {v}");
         }
         clear_all();
     }
