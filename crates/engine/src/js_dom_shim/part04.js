@@ -7336,13 +7336,38 @@
                 _zwTransientActive = false; // transient activation 消费（spec one-time）
               }
               // ④ 同元素重复请求 → no-op resolve，不派事件（spec「already the fullscreen element」）。
-              if (_fsKey === key) { resolve(undefined); return; }
+              // 刀k313：栈内任一成员重复请求 → no-op（防重复入栈；语料面=栈顶，语义保持）。
+              for (var _fsI304 = 0; _fsI304 < _fsStack.length; _fsI304++) {
+                if (_fsStack[_fsI304].k === key) { resolve(undefined); return; }
+              }
               // ⑤ enter step：重校验 connected（调用后移除）→ 设状态 + 派 change + resolve。
               _fsQueueStep(function () {
                 if (!_fsReadyOk()) { _fsFail(resolve, reject); return; }
+                // 刀k313：入栈不退既有全屏元素（spec fullscreen element stack——新全屏元素
+                // 与既有元素同在 top layer，栈顶 = document.fullscreenElement）。
+                _fsStack.push({ k: key, sel: sel, hnd: handle });
                 _fsKey = key;
                 _fsSel = sel;
                 _fsHandle = handle;
+                // 刀k313：spec fullscreen steps 隐 popover（hide-popovers-until(document,
+                // fullscreen 元素的 nearest inclusive open popover, false, true)——endpoint
+                // 非 null 时 endpoint 及其祖先保持打开（fullscreen 元素嵌在 showing popover
+                // 内面，popover-top-layer-nesting data-stay-open 钉面）；endpoint null =
+                // 全屏元素在一切 popover 之外 → 全隐（top-layer-interactions「A Fullscreen
+                // Element should close a Popover」面）。endpoint 为 hint → auto 走 hint
+                // stack parent（hide-popovers-until 双栈步）。与 showModal 刀171 同 helper
+                // 同形（_zwPvLdEndpoint combined 栈反走 + _zwPvHideStackUntil 双栈步）。
+                // https://fullscreen.spec.whatwg.org/#fullscreen-steps
+                // https://html.spec.whatwg.org/multipage/popover.html#hide-popovers-until
+                // https://html.spec.whatwg.org/multipage/popover.html#nearest-inclusive-open-popover
+                try {
+                  var _fsPvEp = null;
+                  try { _fsPvEp = _zwPvLdEndpoint(_makeProxy(sel, handle)); } catch (_eFsPvEp) {}
+                  var _fsEpK = _fsPvEp ? _fsPvEp.k : null;
+                  var _fsEpHint = !!_fsPvEp && _zwPvMode[_fsEpK] === 'hint';
+                  _zwPvHideStackUntil(_fsEpK, 'Hint', true, false);
+                  _zwPvHideStackUntil(_fsEpHint ? _zwPvHintStackParent : _fsEpK, 'Auto', true, false);
+                } catch (_eFsPv) {}
                 _fireFsElementEvent('fullscreenchange', sel, handle);
                 resolve(undefined);
               });
@@ -8456,7 +8481,14 @@
             // 入 top-layer 但 popover 显隐态未 open——近似差（本集群无交集面）。
             // https://html.spec.whatwg.org/multipage/popover.html#the-popover-open-pseudo-class
             if (q === ':popover-open') {
-              return !!_zwTopLayer[_zwPvStableKey(key, handle, _zwSelFrozen)] && _zwPopoverTypeOrImplicit(sel, handle) !== null && _zwIsConnected(sel, handle); // 刀k209：menulist 隐式 popover 同门；刀k265：槽键稳定化
+              // 刀k313：showing modal dialog 排除——showModal 亦入 _zwTopLayer（共享
+              // top-layer 集）但其 popover visibility state 为 hidden（R5233 注记的近似差
+              // 在 combinations「Popover Dialog」line 146 实证交集）：modal 注册键
+              // _zwDialogModal 排除（与 popover-showing 经刀173 A/B 门互斥）。spec
+              // :popover-open＝popover visibility state showing。
+              // https://html.spec.whatwg.org/multipage/popover.html#the-popover-open-pseudo-class
+              var _r5233K = _zwPvStableKey(key, handle, _zwSelFrozen);
+              return !!_zwTopLayer[_r5233K] && !_zwDialogModal[_r5233K] && _zwPopoverTypeOrImplicit(sel, handle) !== null && _zwIsConnected(sel, handle); // 刀k209：menulist 隐式 popover 同门；刀k265：槽键稳定化
             }
             // 刀180（wptfyi-html）：`:popover-closed` 同轴补臂——popover 元素（带 popover
             // 属性）非 showing 即命中（spec 同页 :popover-closed 定义；showing = top-layer
@@ -8475,7 +8507,16 @@
             // 复合形（`div:fullscreen`）落宿主静态面（既有缺口不变）。
             // FIXME(composite): `:fullscreen` 复合/否定形运行时臂未接。
             // https://fullscreen.spec.whatwg.org/#the-:fullscreen-pseudo-class
-            if (q === ':fullscreen') return _fsKey === key;
+            if (q === ':fullscreen') {
+              // 刀k313：栈成员判定（fullscreen element stack——非栈顶的既有全屏元素仍
+              // 匹配 :fullscreen，「A Fullscreen Element should *not* close a Fullscreen
+              // Element」面）。
+              if (_fsKey === key) return true;
+              for (var _fsI305 = 0; _fsI305 < _fsStack.length; _fsI305++) {
+                if (_fsStack[_fsI305].k === key) return true;
+              }
+              return false;
+            }
             // 刀k208（wptfyi-html）：`:interest-source` / `:interest-target` 裸伪类——
             // interest 活动态判定（open-ui interest-invokers explainer；tentative 语料
             // event-timing / basic-behavior / invoker-descendants / delay-start 等 ~14 页

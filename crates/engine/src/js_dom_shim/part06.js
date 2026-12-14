@@ -666,6 +666,12 @@
   var _fsSel = null;
   var _fsHandle = null;
   var _fsKey = null; // _elKey(sel,handle) of 全屏元素；「相同元素重复请求 no-op」判定 + null 表示非全屏
+  // 刀k313（wptfyi-html）：fullscreen element **栈**（spec fullscreen element stack——
+  // 多元素可同在 top layer，栈顶 = document.fullscreenElement；新 requestFullscreen 入栈
+  // 不退出既有全屏元素——「A Fullscreen Element should *not* close a Fullscreen Element」
+  // 钉面）。_fsKey/_fsSel/_fsHandle 保持为栈顶镜像（既有单槽读点零改动语义）。
+  // https://fullscreen.spec.whatwg.org/#fullscreen-element-stack
+  var _fsStack = []; // [{k, sel, hnd}] 栈底→栈顶；栈顶与 _fsKey 镜像同生灭
   var _plSel = null;
   var _plHandle = null;
   var _plKey = null; // _elKey(sel,handle) of 指针锁元素；同 _fsKey 语义
@@ -843,30 +849,46 @@
   // 仅 el.remove() 路径挂钩（corpus 三案施除面；removeChild/replaceWith 移除语义同但
   // 未被 corpus 触达，按精准修改不扩）。
   function _fsOnNodeRemoved(removedSel, removedHandle) {
-    if (!_fsKey) return;
+    if (!_fsStack.length) return;
     var removedKey = _elKey(removedSel, removedHandle);
-    var inSubtree = (_fsKey === removedKey);
-    if (!inSubtree) {
-      try {
-        var walker = _makeProxy(_fsSel, _fsHandle);
-        var hops = 0;
-        while (walker && hops++ < 64) {
-          if (_elKey(walker.__zwSelector, walker.__zwHandle) === removedKey) {
-            inSubtree = true;
-            break;
-          }
-          walker = walker.parentNode;
-        }
-      } catch (_eFsr) {}
+    // 刀k313：栈成员命中（exact 优先栈顶走查，子树包含面按成员走查——原单槽顶面保持）。
+    var _fsHitIdx = -1, _fsHit = null, _fsI;
+    for (_fsI = _fsStack.length - 1; _fsI >= 0; _fsI--) {
+      if (_fsStack[_fsI].k === removedKey) { _fsHitIdx = _fsI; _fsHit = _fsStack[_fsI]; break; }
     }
-    if (!inSubtree) return;
-    var exSel = _fsSel, exHandle = _fsHandle;
-    _fsKey = null; _fsSel = null; _fsHandle = null;
+    if (_fsHitIdx < 0) {
+      for (_fsI = _fsStack.length - 1; _fsI >= 0 && _fsHitIdx < 0; _fsI--) {
+        try {
+          var walker = _makeProxy(_fsStack[_fsI].sel, _fsStack[_fsI].hnd);
+          var hops = 0;
+          while (walker && hops++ < 64) {
+            if (_elKey(walker.__zwSelector, walker.__zwHandle) === removedKey) {
+              _fsHitIdx = _fsI; _fsHit = _fsStack[_fsI];
+              break;
+            }
+            walker = walker.parentNode;
+          }
+        } catch (_eFsr) {}
+      }
+    }
+    if (_fsHitIdx < 0) return;
+    _fsStack.splice(_fsHitIdx, 1);
+    var exSel = _fsHit.sel, exHandle = _fsHit.hnd;
+    _fsSyncTopMirror();
     _fsQueueStep(function () {
       // forceDoc：移除子树按定义 detached——不查 isConnected（handle 元素的 gBCR 探针
       // 对已移除节点可能残留 stale rect → 误判 connected）。
       _fireFsElementEvent('fullscreenchange', exSel, exHandle, true);
     });
+  }
+  // 刀k313：栈顶镜像同步（_fsKey/_fsSel/_fsHandle = 栈顶或 null；既有单槽读点语义保持）。
+  function _fsSyncTopMirror() {
+    if (_fsStack.length) {
+      var top = _fsStack[_fsStack.length - 1];
+      _fsKey = top.k; _fsSel = top.sel; _fsHandle = top.hnd;
+    } else {
+      _fsKey = null; _fsSel = null; _fsHandle = null;
+    }
   }
 
   // M2 RFC s1（FR-2 修 N1 事件面）：pointerlockchange/pointerlockerror 文档级派发。
@@ -14242,14 +14264,17 @@
       // 此前 resolve 与上游案冲突）。
       // https://fullscreen.spec.whatwg.org/#dom-document-exitfullscreen
       return new Promise(function (resolve, reject) {
-        if (!_fsKey) {
+        if (!_fsStack.length) {
           reject(new TypeError('document.exitFullscreen(): The document is not fullscreen.'));
           return;
         }
         _fsQueueStep(function () {
-          if (!_fsKey) { resolve(undefined); return; } // 双 exit 的第二个 → 已被前一 step 清除
-          var exSel = _fsSel, exHandle = _fsHandle;
-          _fsKey = null; _fsSel = null; _fsHandle = null;
+          if (!_fsStack.length) { resolve(undefined); return; } // 双 exit 的第二个 → 已被前一 step 清除
+          // 刀k313：栈化——exit 退栈顶（spec exit steps 退 document.fullscreenElement），
+          // 既有全屏元素（栈底层）保持 top layer 不退。
+          var top = _fsStack.pop();
+          var exSel = top.sel, exHandle = top.hnd;
+          _fsSyncTopMirror();
           _fireFsElementEvent('fullscreenchange', exSel, exHandle);
           resolve(undefined);
         });

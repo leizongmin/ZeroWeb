@@ -1569,7 +1569,10 @@
     var _p110Type = _zwPopoverTypeOrImplicit(sel, handle); // 刀k209：menulist 隐式 popover 资格
     if (_p110Type === null) throw new (globalThis.DOMException || DOMException)('showPopover: not a popover element', 'NotSupportedError');
     if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('showPopover: element is not connected', 'InvalidStateError');
-    if (_zwTopLayer[key]) return; // spec validity 布尔 false → 静默 no-op（非 DOMException 不抛）
+    if (_zwTopLayer[key]) {
+      if (_zwDialogModal[key]) throw new (globalThis.DOMException || DOMException)('showPopover: element is already a showing modal dialog', 'InvalidStateError');
+      return;
+    }
     _zwPvShowBusy = true;
     try {
       // 刀k235：cap 印记挂载（composed 构造期传参——accessor readonly 不可事后写）。
@@ -2016,6 +2019,13 @@
     if (focusRestore === undefined) focusRestore = true;
     if (_zwPopoverTypeOrImplicit(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
     if (!_zwTopLayer[key]) return;
+    // 刀k313：showing modal dialog 的 hidePopover → InvalidStateError（spec check
+    // popover validity given canShow=false——top layer contains 且非 popover-showing
+    // 形 → false → 抛；invoker toggle 臂吞 exception no-op，combinations
+    // 「The invoker click should have failed on the already-open dialog」断言面）。
+    // _zwDialogModal 与 popover-showing（mode 落位）经 showModal/showPopover 两门互斥。
+    // https://html.spec.whatwg.org/multipage/popover.html#dom-hidepopover
+    if (_zwDialogModal[key] && !_zwPvMode[key]) throw new (globalThis.DOMException || DOMException)('hidePopover: element is a showing modal dialog', 'InvalidStateError');
     if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
     var _p117Nested = !!_zwPvHiding[key];
     _zwPvHiding[key] = true;
@@ -3542,6 +3552,15 @@
     }
     // 目标：编程式 popoverTargetElement 优先于 popovertarget 内容属性（spec）。
     var popoverEl = _popoverTargetEl[triggerKey];
+    // 刀k313：runtime invoker property store 面——setter trap 键为收养稳定形
+    // '@'+handle（k5 trace 定谳），sel 反解路径 triggerKey 只有裸 sel 形，且 setter
+    // 写的 popovertarget=''（刀111 反射形）令 `!id` 早退短路 property 面 → runtime
+    // 按钮编程式目标 click 整体 no-op（combinations「Popover Dialog」invoker face
+    // 根因）。dispatch 自身 store 项以 '@'+handle 形回落（explicit reference 优先，
+    // spec 一致；无 property 项 → null → 既有 id 解析不变）。
+    if (!popoverEl && handle) {
+      try { popoverEl = _popoverTargetEl['@' + String(handle)] || null; } catch (_eK313p) { popoverEl = null; }
+    }
     if (!popoverEl) {
       var id = '';
       try {
@@ -4174,14 +4193,16 @@
         // 语料不在本套件，无断言冲突面）。
         // https://html.spec.whatwg.org/multipage/interactive-elements.html#invoker-commands
         if (cmd === 'exit-fullscreen') {
-          if (!_fsKey) return;
-          var _k288ExSel = _fsSel, _k288ExHnd = _fsHandle;
-          _fsKey = null; _fsSel = null; _fsHandle = null;
+          if (!_fsStack.length) return;
+          var _k288Top = _fsStack.pop();
+          var _k288ExSel = _k288Top.sel, _k288ExHnd = _k288Top.hnd;
+          _fsSyncTopMirror();
           _fireFsElementEvent('fullscreenchange', _k288ExSel, _k288ExHnd);
         } else if (_fsKey === tKey) {
           if (cmd === 'toggle-fullscreen') {
-            var _k288ExSel2 = _fsSel, _k288ExHnd2 = _fsHandle;
-            _fsKey = null; _fsSel = null; _fsHandle = null;
+            var _k288Top2 = _fsStack.pop();
+            var _k288ExSel2 = _k288Top2.sel, _k288ExHnd2 = _k288Top2.hnd;
+            _fsSyncTopMirror();
             _fireFsElementEvent('fullscreenchange', _k288ExSel2, _k288ExHnd2);
           }
           // request-fullscreen：已全屏目标 → no-op（事件不重派）。
@@ -4190,7 +4211,19 @@
           // 「(without user activation) is a no-op」钉面）。
         } else {
           _zwTransientActive = false; // 消费瞬态激活（spec fullscreen 同 requestFullscreen API 同步消费——不消费则 clickOn 注入残留放行后案合成 click，「without user activation」案 P→F 实证）
+          // 刀k313：入栈不退既有全屏元素（spec fullscreen element stack——与 requestFullscreen
+          // API 臂同形）＋命令面 enter 同跑隐 popover walk（invoker fullscreen 命令即
+          // requestFullscreen 算法；语料无 popover 并存面，无 popover 文档 walk no-op）。
+          _fsStack.push({ k: tKey, sel: tSel, hnd: tHnd });
           _fsKey = tKey; _fsSel = tSel; _fsHandle = tHnd;
+          try {
+            var _k288PvEp = null;
+            try { _k288PvEp = _zwPvLdEndpoint(_makeProxy(tSel, tHnd)); } catch (_eK288Ep) {}
+            var _k288EpK = _k288PvEp ? _k288PvEp.k : null;
+            var _k288EpHint = !!_k288PvEp && _zwPvMode[_k288EpK] === 'hint';
+            _zwPvHideStackUntil(_k288EpK, 'Hint', true, false);
+            _zwPvHideStackUntil(_k288EpHint ? _zwPvHintStackParent : _k288EpK, 'Auto', true, false);
+          } catch (_eK288Pv) {}
           _fireFsElementEvent('fullscreenchange', tSel, tHnd);
         }
       }
@@ -21154,7 +21187,7 @@
   // M2 RFC s1（FR-10）：锁态/激活 per-page 清理——_pl*（含 _plUnadjusted）+ _fs*（fullscreen
   // 同族跨导航泄漏，用户 2026-10-19 确认随修）+ 瞬态激活双旗。导航后新文档无锁、无激活；
   // 清零不派事件（文档已替换，无监听面意义）。
-  globalThis.__zw_reset_form_state = function() { _inputValues = {}; globalThis.__zwTdVisibleTargets = {}; _inputValuesSet = {}; _inputDefault = {}; _inputDefaultDirty = {}; _boolDefault = {}; _boolDefaultDirty = {}; _checkedDirtyState = {}; _optSelectedDirty = {}; _optSelectedClean = {}; _optSelAttrDefault = {}; _inputFiles = {}; _classCache = {}; _customValidity = {}; _userEdited = {}; _s128ChgBase = {}; _indeterminate = {}; _textSelection = {}; _numberEditor = {}; _outputDefault = {}; _outputValue = {}; _resourceStates = {}; _shadowRoots = {}; _shadowHandles = {}; _shadowHandleMeta = {}; _handleChildren = {}; _expando = {}; _scrollOffsets = {}; _winScroll = { top: 0, left: 0 }; _elementAnimations = {}; _pointerCapture = {}; _zwTopLayer = {}; _zwPvMode = {}; _zwPvHintStackParent = null; _zwPvHiding = {}; _zwPopoverLdDown = undefined; _popoverTargetEl = {}; _zwInvokerTargetEl = {}; _zwCanvasCtx = {}; _zwDialogModal = {}; _zwDialogModalStack = []; if (typeof __zw_set_modal_state === 'function') { try { __zw_set_modal_state(''); } catch (_eMsR) {} } if (typeof _zwK215PushShowing === 'function') { try { _zwK215PushShowing(); } catch (_eK215R) {} } _zwDialogInvokerSourceR4400 = {}; if (typeof _zwDetailsToggleQ4009 !== 'undefined') _zwDetailsToggleQ4009 = {}; if (typeof _zwDetailsToggleSourceR4400 !== 'undefined') _zwDetailsToggleSourceR4400 = {}; _zwPopoverInvokerSourceR4400 = {}; _plKey = null; _plSel = null; _plHandle = null; _plTarget = null; _plUnadjusted = false; _fsKey = null; _fsSel = null; _fsHandle = null; _zwTransientActive = false; _zwActiveEver = false; if (typeof globalThis.__zwDetailsInitOpen5254 !== 'undefined') globalThis.__zwDetailsInitOpen5254 = {}; if (typeof globalThis.__zwDetailsInitOpenMark5254 === 'function') globalThis.__zwDetailsInitOpenMark5254(); if (typeof globalThis.__zw_pointer_reset === 'function') globalThis.__zw_pointer_reset(); };
+  globalThis.__zw_reset_form_state = function() { _inputValues = {}; globalThis.__zwTdVisibleTargets = {}; _inputValuesSet = {}; _inputDefault = {}; _inputDefaultDirty = {}; _boolDefault = {}; _boolDefaultDirty = {}; _checkedDirtyState = {}; _optSelectedDirty = {}; _optSelectedClean = {}; _optSelAttrDefault = {}; _inputFiles = {}; _classCache = {}; _customValidity = {}; _userEdited = {}; _s128ChgBase = {}; _indeterminate = {}; _textSelection = {}; _numberEditor = {}; _outputDefault = {}; _outputValue = {}; _resourceStates = {}; _shadowRoots = {}; _shadowHandles = {}; _shadowHandleMeta = {}; _handleChildren = {}; _expando = {}; _scrollOffsets = {}; _winScroll = { top: 0, left: 0 }; _elementAnimations = {}; _pointerCapture = {}; _zwTopLayer = {}; _zwPvMode = {}; _zwPvHintStackParent = null; _zwPvHiding = {}; _zwPopoverLdDown = undefined; _popoverTargetEl = {}; _zwInvokerTargetEl = {}; _zwCanvasCtx = {}; _zwDialogModal = {}; _zwDialogModalStack = []; if (typeof __zw_set_modal_state === 'function') { try { __zw_set_modal_state(''); } catch (_eMsR) {} } if (typeof _zwK215PushShowing === 'function') { try { _zwK215PushShowing(); } catch (_eK215R) {} } _zwDialogInvokerSourceR4400 = {}; if (typeof _zwDetailsToggleQ4009 !== 'undefined') _zwDetailsToggleQ4009 = {}; if (typeof _zwDetailsToggleSourceR4400 !== 'undefined') _zwDetailsToggleSourceR4400 = {}; _zwPopoverInvokerSourceR4400 = {}; _plKey = null; _plSel = null; _plHandle = null; _plTarget = null; _plUnadjusted = false; _fsStack = []; _fsKey = null; _fsSel = null; _fsHandle = null; _zwTransientActive = false; _zwActiveEver = false; if (typeof globalThis.__zwDetailsInitOpen5254 !== 'undefined') globalThis.__zwDetailsInitOpen5254 = {}; if (typeof globalThis.__zwDetailsInitOpenMark5254 === 'function') globalThis.__zwDetailsInitOpenMark5254(); if (typeof globalThis.__zw_pointer_reset === 'function') globalThis.__zw_pointer_reset(); };
 
   // 现代动态 reftest 常用模式：`requestAnimationFrame(() => requestAnimationFrame(() => { …setup…; takeScreenshot(); }))`
   // 把 DOM setup 延迟到「布局/绘制后」。harness 在脚本+load 派发后才截图，故 rAF

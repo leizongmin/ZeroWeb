@@ -1905,7 +1905,7 @@ fn test_fullscreen_api_r2938() {
 }
 
 /// WAB2-M3-s1（web-api-batch2 goal M3 切片 1，2026-09-24）：fullscreen 激活消费 / 权限豁免 /
-/// ready check / 双 exit 单事件 / fullscreenOptions 成员读取 / PermissionStatus + userActivation 面。
+/// ready check / 双 exit 弹栈 / fullscreenOptions 成员读取 / PermissionStatus + userActivation 面。
 /// 镜像 WPT consume-user-activation、without-user-activation、promises-reject、
 /// exit-fullscreen-twice、permission.tentative、fullscreen-options 案核心断言。
 #[test]
@@ -1987,8 +1987,10 @@ fn test_fullscreen_activation_and_steps_wab2m3s1() {
         "detached 元素 requestFullscreen 拒绝 TypeError（镜像 promises-reject）"
     );
 
-    // 双 exit 单事件（exit-fullscreen-twice 案）：切回 a（真 enter）→ enter 后注册单槽计数器 →
-    // 两次 exitFullscreen → 各自 resolve、change 仅一次、同步态在 step 前保持、终态 null。
+    // 双 exit 弹栈（exit-fullscreen-twice 案）：切回 a（真 enter）→ enter 后注册计数器 →
+    // 两次 exitFullscreen → 各自 resolve、各退栈顶各派一次 change（刀k313 fullscreen
+    // element stack 语义：兄弟 enter push 不替换，双 exit 依栈深各派一次）、
+    // 同步态在 step 前保持、终态 null。
     sandbox
         .execute(
             "globalThis.__d = []; globalThis.__dc = 0;\
@@ -2012,8 +2014,8 @@ fn test_fullscreen_activation_and_steps_wab2m3s1() {
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__d.join('|')").unwrap().value,
-        "sync-keep:true|sync-after-exit1:true|e1:resolved|e2:resolved|events:1:final:null",
-        "双 exit 均 resolve + 单 fullscreenchange + 同步态保持（镜像 exit-fullscreen-twice）"
+        "sync-keep:true|sync-after-exit1:true|e1:resolved|e2:resolved|events:2:final:null",
+        "双 exit 均 resolve + 各弹栈顶各一次 fullscreenchange + 同步态保持（镜像 exit-fullscreen-twice，刀k313 栈语义）"
     );
 
     // fullscreenOptions 成员读取（options 案）：screen/navigationUI getter 触发即记录。
