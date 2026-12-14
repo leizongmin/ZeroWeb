@@ -8493,7 +8493,14 @@ mod foreign_integration_point_context_tests {
     #[test]
     fn mathml_text_integration_point_context_yields_html_figure() {
         for tag_form in ["MS", "MATH:MS"] {
-            let out = parse_html_subtree_deep_json("<figure></figure>", "body", Some(MATHML_NS), true, Some(tag_form));
+            let out = parse_html_subtree_deep_json(
+                "<figure></figure>",
+                "body",
+                Some(MATHML_NS),
+                true,
+                Some(tag_form),
+                false,
+            );
             let v: serde_json::Value = serde_json::from_str(&out).expect("合法 JSON");
             assert_eq!(v[0]["tag"], "figure", "tag 形 {tag_form}");
             assert!(
@@ -8514,6 +8521,7 @@ mod foreign_integration_point_context_tests {
             Some(MATHML_NS),
             true,
             Some("MS"),
+            false,
         );
         let v: serde_json::Value = serde_json::from_str(&out).expect("合法 JSON");
         let tags: Vec<(&str, bool)> = v
@@ -8541,7 +8549,14 @@ mod foreign_integration_point_context_tests {
     /// ctxTag 大写形归一回 camelCase（小写形不命中 html5ever 精确匹配）。
     #[test]
     fn svg_foreign_object_context_yields_html_figure() {
-        let out = parse_html_subtree_deep_json("<figure></figure>", "body", Some(SVG_NS), true, Some("FOREIGNOBJECT"));
+        let out = parse_html_subtree_deep_json(
+            "<figure></figure>",
+            "body",
+            Some(SVG_NS),
+            true,
+            Some("FOREIGNOBJECT"),
+            false,
+        );
         let v: serde_json::Value = serde_json::from_str(&out).expect("合法 JSON");
         assert_eq!(v[0]["tag"], "figure");
         assert!(v[0].get("ns").is_none(), "foreignObject 集成点解析产 HTML ns");
@@ -8551,7 +8566,7 @@ mod foreign_integration_point_context_tests {
     /// 与既有行为逐位一致（<figure> 落 context ns）。
     #[test]
     fn foreign_context_without_ctx_tag_keeps_body_fallback() {
-        let out = parse_html_subtree_deep_json("<figure></figure>", "body", Some(MATHML_NS), true, None);
+        let out = parse_html_subtree_deep_json("<figure></figure>", "body", Some(MATHML_NS), true, None, false);
         let v: serde_json::Value = serde_json::from_str(&out).expect("合法 JSON");
         assert_eq!(v[0]["tag"], "figure");
         assert_eq!(v[0]["ns"], MATHML_NS, "body 回落 = foreign content 模式（MathML ns）");
