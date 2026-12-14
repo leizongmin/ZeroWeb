@@ -72,3 +72,21 @@ R333 构建期并入门改双向判据（与刀②④同式）：
 - v10 双子测缓存形态新发现（s2 close 后只剩 p2+inline script、p1/外链 script
   消失）＝缓存复用路径的独立缺陷嫌疑，非 bs 页形态（bs 页不读缓存），挂账另勘。
 - #8 displacing ref_node＝跨判读域 wobble 挂账（k373c bs7 Pass 实证非恒红）。
+
+## dp 电池对账（bin c91a56ac，2026-12-14 11:03 完跑收口）
+
+单跑定谳：91 ZWRT-PAGE 全 distinct（88 正式＋zz-k373b/c/d 三页留置双侧剔除）
+无 2× 碰撞形；10:56:59 setsid detached 中性名发射→11:03:40 完跑；孪生席 k379
+电池账（2026-12-14-bat379-k379-unclosed-script-abort-materialize.md 判读节）
+同记本次发射＝双席共认 bin 单跑。bin 副本 md5 c91a56ac 恒等（净树重建）。
+
+- 净剔 zz：**3231P/236F/2T** vs k372b 锚 3224P/243F/2T＝**+7P/−7F**
+- 门：NEW-F=0（P2F）、Timeout 多重集逐字恒等（2=2）、正式页集 88=88 comm 空
+- GONE-F 7 案（k373d-bat-gone-f.txt）＝k378 已计 5 案（tt override ×2＋
+  stylesheet prepend＋bs prepend close-waits＋bs before close-reject）＋
+  本轮 2 案：bs #1 mutations insertion order 归 k373d（本刀死条目臂）、
+  bs #3 abort unclosed already-started 归 k379（part15 abort 冲刷）
+- 对 k378 基线 3229P/238F/2T 算术闭合 +2P/−2F＝**计分 domparsing +2**
+  （k373d entry 计分口径「bs #1 翻绿待下次 dp 电池对账吸收」兑现）
+- bs 页电池 F=4 与 solo 判读 26P/4F 一致；证据：k373d-bat-dp-full.log.gz
+  （531KB 原始 log）＋k373d-bat-gone-f.txt。
