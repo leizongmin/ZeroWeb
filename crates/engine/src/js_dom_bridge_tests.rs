@@ -728,3 +728,6 @@ include!("js_dom_bridge_tests/part249_r6920_offset_bodyicb_pin.rs");
 // 刀k362（wptfyi-dom，2026-12-13）：innerHTML=/setHTMLUnsafe 对 template 的 replace
 // 对象路由钉测——contents redirect 三方同 target（面注释见文件头）。
 include!("js_dom_bridge_tests/part250_k362_template_replace_contents_pins.rs");
+// 刀k378（wptfyi-css，2026-12-14）：width/height 动画 echo 纯 px 中间值静态
+// used 口径 half-down 整数化钉测——亚位恒差根因修后面（面注释见文件头）。
+include!("js_dom_bridge_tests/part251_k378_used_px_echo_integerize_pins.rs");

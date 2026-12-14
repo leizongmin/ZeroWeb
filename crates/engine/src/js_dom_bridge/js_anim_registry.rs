@@ -692,6 +692,24 @@ pub(crate) fn canonicalize(prop: &str, raw: &str, base: &ComputedStyle, sibling:
             return None;
         }
     }
+    // 刀 k378（wptfyi-css，2026-12-14）：width/height 纯 px 中间值按静态 used
+    // 口径 half-down 整数化——CSSOM-1 §resolved value 特例 gCS width/height 返
+    // used（静态侧 [`super::computed_style_cache::format_used_px_half_down`]
+    // 整数化），期望元素 setProperty 后静态读回整数 px；动画 echo 走 format_num
+    // 保小数（width-interpolation `1em→10vw` at(0.3) expected "35px" got
+    // "35.2px" 亚位恒差 8F 根因）。三通道（CT/CSSA/WAAPI）echo 共享本
+    // canonicalize（transition_registry/cssa_registry 均 use 本函数），单点修
+    // 全生效。min/max 不入门（resolved value = computed 字面保小数，插值页
+    // 366P/0F）；% / calc / 关键字形不匹配纯 px 门原路不变；负值回落 apply+
+    // 串化既有臂（静态 used 侧钳 0、动画插值负外推钳 0，达负域即布局伪值）。
+    // at(0)/整数格点 raw 整数化恒等零漂移。
+    // https://drafts.csswg.org/cssom-1/#resolved-value-special-case-property-width-height
+    if matches!(prop, "width" | "height")
+        && let Some(v) = raw.trim().strip_suffix("px").and_then(|n| n.trim().parse::<f64>().ok())
+        && v >= 0.0
+    {
+        return Some(super::computed_style_cache::format_used_px_half_down(v));
+    }
     let mut tmp = base.clone();
     // 刀 k307（wptfyi-css，2026-12-06）：font-weight 数值形直通——动画插值中间
     // 值小数形（format_interp_num 3 位去尾零）在 apply+串化往返被 u16 槽

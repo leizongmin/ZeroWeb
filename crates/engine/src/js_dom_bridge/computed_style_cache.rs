@@ -3943,7 +3943,7 @@ fn fold_sizing_keyword_core(
 
 /// used px gCS 串通道整数化（half-down：x.5 下取整，frac>0.5 上取整——钉形
 /// 依据见 [`used_size_from_border_box`] 尾注）。
-fn format_used_px_half_down(v: f64) -> String {
+pub(crate) fn format_used_px_half_down(v: f64) -> String {
     let fl = v.floor();
     let q = if v - fl > 0.5 { fl + 1.0 } else { fl };
     format!("{}px", q as i64)
