@@ -3582,6 +3582,11 @@ fn corner_prop_validate_grammar(prop: &str, v: &str) -> Option<bool> {
     Some(verdict)
 }
 
+// k382 刀面指纹（all 简写写面文法门）：bin 内 grep -a 可验。
+#[used]
+#[allow(dead_code)]
+static K382_ALL_WRITEGATE_FACE: [u8; 28] = *b"ZW-K382-ALL-WRITEGATE-ARM-01";
+
 /// inline style 写面值文法校验（cssom-1 §CSSStyleDeclaration 属性写 + css-values-4
 /// 文法）——`el.style.rotate = 'asin()'` 等非法形须整体拒绝（赋值忽略保留原值，
 /// WPT invalid 面 `acos-asin-atan-atan2-invalid.html` 63 子测试驱动）。
@@ -3590,9 +3595,10 @@ fn corner_prop_validate_grammar(prop: &str, v: &str) -> Option<bool> {
 /// 表外属性一律放行——registry 认但 parser 有假阴性缺口的属性（grid 子格形、
 /// 未接线的函数形等）全量收紧会把合法值误拒（活站 inline style 兼容面回退）。
 /// shorthand 属性（apply 链无展开臂，展开在 cascade 层）与 css-wide keyword
-/// （Cascading 4 §7.3 上下文无关）同样放行。空值 = 声明移除，恒真。
+/// （Cascading 4 §7.3 上下文无关）同样放行——例外：`all` 简写文法单关键字独占
+///（css-cascade-4 §all），白名单内单源裁决。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 129] = [
+    const VALIDATED_PROPERTIES: [&str; 130] = [
         "transform",
         "rotate",
         "scale",
@@ -3968,6 +3974,16 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         "place-items",
         "place-content",
         "place-self",
+        // k382 all 简写写面文法门（css-cascade-4 §all：`<css-wide-keywords>`
+        // 单关键字独占——initial | inherit | unset | revert | revert-layer，
+        // 级联 5 §7.3.6 revert-rule 同域；双关键字/任意普通值整拒）。整值
+        // css-wide 形上方通用臂先行放行。driving: css-cascade/parsing/
+        // all-invalid 7 形（'auto'/'none'/'filter'/'unset inherit'/
+        // 'inherit initial'/'initial unset'/'opacity transform'）此前白名单
+        // 外放行 store 原文回显即 Fail。分派臂见 [`validate_decl_value`] 中段
+        //（css-wide 通用臂后、random 臂前）。
+        // https://drafts.csswg.org/css-cascade-4/#all
+        "all",
     ];
     let prop = property.trim().to_ascii_lowercase();
     // sibling-index()/sibling-count() 写面门（CSS Values 5 §tree-counting，
@@ -4218,6 +4234,21 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
     match v.to_ascii_lowercase().as_str() {
         "inherit" | "initial" | "unset" | "revert" | "revert-layer" => return true,
         _ => {}
+    }
+    // k382 all 简写写面文法门（css-cascade-4 §all）：`all` 值域＝单个 CSS-wide
+    // 关键字，其余整拒——整值 css-wide 形上方通用臂已放行（revert-rule 由
+    // [`crate::cascade::is_css_wide_keyword`] 同域收，级联 5 §7.3.6）；
+    // 替换函数形（var()/env()/attr()/random() 族）放行 store 原文（computed
+    // 期替换重裁——place 臂同型豁免：替换产物非关键字时按 §all 文法 IACVT）。
+    // 双关键字（'unset inherit'）/普通值（'auto'/'none'/'filter'/'opacity
+    // transform'）拒。driving: css-cascade/parsing/all-invalid 7 形此前白名单
+    // 外放行 store 原文回显即 Fail。
+    // https://drafts.csswg.org/css-cascade-4/#all
+    if prop == "all" {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return crate::cascade::is_css_wide_keyword(v);
     }
     // random() 文法门（CSS Values 5 §random，tentative）：值含 `random(` 即走
     // SENTINEL 预替换判决——替换 None（文法/节数/族不合 fail-closed，invalid
@@ -8008,5 +8039,59 @@ mod k380_grid_subgrid_slot_routing_tests {
         assert_eq!(s.grid_template_columns.as_deref(), Some("100px auto"));
         assert!(!apply_property_value(&mut s, "@subgrid-grid-template-rows", "100px"));
         assert_eq!(s.grid_template_rows_subgrid, None);
+    }
+}
+
+/// k382 all 简写写面文法门钉测（css-cascade-4 §all）。
+#[cfg(test)]
+mod all_shorthand_writegate_tests {
+    use super::*;
+
+    /// all-invalid 语料 7 拒形：普通值（auto/none/filter/opacity transform）与
+    /// 双关键字形（unset inherit/inherit initial/initial unset）整拒。
+    /// <https://drafts.csswg.org/css-cascade-4/#all>
+    #[test]
+    fn k382_all_writegate_invalid_forms_rejected() {
+        for v in [
+            "auto",
+            "none",
+            "filter",
+            "opacity transform",
+            "unset inherit",
+            "inherit initial",
+            "initial unset",
+        ] {
+            assert!(!validate_decl_value("all", v), "{v} 应拒");
+        }
+    }
+
+    /// all-valid 语料 3 形（initial/inherit/unset）+ 级联 4/5 关键字域
+    ///（revert/revert-layer/revert-rule）+ 大小写/尾空白；替换函数形放行
+    /// store（computed 期替换重裁——place 臂同型豁免）。
+    #[test]
+    fn k382_all_writegate_valid_and_substitution_forms() {
+        for v in [
+            "initial",
+            "inherit",
+            "unset",
+            "revert",
+            "revert-layer",
+            "revert-rule",
+            "INHERIT",
+            " unset ",
+        ] {
+            assert!(validate_decl_value("all", v), "{v} 应收");
+        }
+        for v in ["var(--x)", "env(x)", "attr(data-x)", "random(1px, 2px)"] {
+            assert!(validate_decl_value("all", v), "{v} 替换形应收 store");
+        }
+    }
+
+    /// 臂域局部性：all 白名单化不外溢——其他白名单属性 invalid 形仍由各自
+    /// 文法裁决（margin-left 双关键字拒、关键字收）。
+    #[test]
+    fn k382_all_writegate_arm_locality() {
+        assert!(!validate_decl_value("margin-left", "unset inherit"));
+        assert!(validate_decl_value("margin-left", "unset"));
     }
 }
