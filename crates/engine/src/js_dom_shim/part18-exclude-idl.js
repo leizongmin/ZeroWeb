@@ -903,7 +903,19 @@ var _k123IdlTargets = [
     // 不变。
     // https://github.com/whatwg/html/pull/12495
     if (mName === 'setHTMLUnsafe' && typeof globalThis.__zwSanSetHtml === 'function') {
-      return globalThis.__zwSanSetHtml(null, null, thisArg, args[0], args[1], false);
+      // 刀k385b：审门前置（XML/SVG 元素 setHTMLUnsafe 与 HTML 元素同一审语义
+      //——语料 with-trustedhtml-createParserOptions「setHTMLUnsafe on XML
+      // document calls createParserOptions and applies sanitizer」脸；旧直通形
+      // 零咨询＝脸红）。processed options 透传 impl（branded 经审门转普通视图）；
+      // TT 字符串转换不在本臂（XML 元素 impl 直落，TrustedHTML toString 串化在
+      // impl 解析面）。
+      // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
+      var _k385bPo18 = args.length > 1 ? args[1] : undefined;
+      if (typeof globalThis.__zwPosVetParserOptions === 'function') {
+        var _k385bPr18 = globalThis.__zwPosVetParserOptions(_k385bPo18, 'Element setHTMLUnsafe', false);
+        _k385bPo18 = _k385bPr18.options;
+      }
+      return globalThis.__zwSanSetHtml(null, null, thisArg, args[0], _k385bPo18, false);
     }
     // 刀k281（autofocus 域）：companion dialog show 路由——window.open 伴生文档
     // 的 innerHTML 系 dialog 无 R5256 own 钩，show() 此前落本 stub 静默 no-op

@@ -152,10 +152,20 @@
     var _vetRs = vetRunScripts !== false;
     var enforced = typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced();
     if (!enforced || safe !== false) return { options: options, viaPolicy: false };
+    // 刀k385b：管线内部写旁路（part13 旧钩同旗语义——part15 stream 物化重建
+    // bracket 置 `__zwSanPoChainBypass` 的 innerHTML 重灌是非观察面 sink；本审门
+    // 接管 legacy sink 后旗必须同效，否则重灌触发 default 二次回调＝recorded
+    // type/sink 漂移）。同步窗置位恢复，无并发重入。
+    if (globalThis.__zwSanPoChainBypass === true) return { options: options, viaPolicy: false };
     var tt = globalThis.trustedTypes;
     var def = (tt && tt.defaultPolicy) || null;
+    // 刀k385b：品牌对象直通转普通视图（immutable 页 `"sanitizer" in options ===
+    // false` 面——品牌实例零公开成员，载荷 WeakMap 私槽 `__zwTtPoSnaps`；消费端
+    // 统一读普通键，本门是唯一转换点）。
     if (options && options.__zwTtParserOptions === true) {
-      return { options: options, viaPolicy: true };
+      var _poVw385b = (typeof globalThis.__zwTtPoView === 'function')
+        ? globalThis.__zwTtPoView(options) : {};
+      return { options: _poVw385b, viaPolicy: true };
     }
     var _hasCPO = !!(def && typeof def.createParserOptions === 'function');
     var _given = options !== undefined && options !== null;
@@ -218,6 +228,12 @@
     var out = def.createParserOptions(_given ? options : {}, 'TrustedHTMLParserOptions', sinkName);
     if (out === null || typeof out !== 'object') {
       throw new TypeError("The default policy's createParserOptions must return an object.");
+    }
+    // 刀k385b：咨询产物恒品牌（part12 wrapper 对 default 政策一切产物品牌化）
+    // ——转普通视图下发（消费端 sanitizer/runScripts 普通键读面不变；品牌实例
+    // 只在政策直调返回值面暴露）。非品牌产物（异常形态）原样透传零漂移。
+    if (out.__zwTtParserOptions === true && typeof globalThis.__zwTtPoView === 'function') {
+      return { options: globalThis.__zwTtPoView(out), viaPolicy: true };
     }
     return { options: out, viaPolicy: true };
   };

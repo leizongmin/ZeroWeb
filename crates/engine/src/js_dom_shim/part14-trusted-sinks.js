@@ -1639,6 +1639,21 @@
           }
           if (typeof globalThis.__zwTtBypassNextSink === 'function') globalThis.__zwTtBypassNextSink();
           this.innerHTML = sv;
+          // 刀k385b：政策通道 runScripts 执行臂——innerHTML 写链产物已盖 s118
+          // already-started 章，审门产物 `runScripts === true` 时经收集器解章执行
+          //（严格 === true 门：runScripts 缺席/false 不跑——s5「applies runScripts
+          // option」default/false/true 三连断言面）。roots＝写后 childNodes 快照
+          //（双域：trap 世界本地视图 / mock 世界 own 数组，收集器 childNodes 下降）。
+          // https://github.com/WICG/declarative-partial-updates
+          var _k385bRsOpt = (options && typeof options === 'object') ? options.runScripts : undefined;
+          if (_k385bRsOpt === true && globalThis.__zwSanBridge
+              && typeof globalThis.__zwSanBridge.unsafePostWrite === 'function') {
+            try {
+              var _k385bKids = this.childNodes;
+              var _k385bRoots = _k385bKids ? Array.prototype.slice.call(_k385bKids) : [];
+              globalThis.__zwSanBridge.unsafePostWrite(null, _k385bRoots, true, null, null);
+            } catch (_eK385bRs) {}
+          }
         },
       });
     } catch (_eK22sh) {}

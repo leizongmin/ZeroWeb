@@ -3457,15 +3457,29 @@
           // trap innerHTML 臂（sink 名分型已接）。非 enforcement 页零变化。
           // https://wicg.github.io/sanitizer-api/#integrate-with-trusted-types
           if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()) {
-            if (typeof globalThis.__zwTtSinkValue === 'function') {
+            // 刀k385b：审门前置（exception faces「rethrown and prevents
+            // createHTML」）＋ initial `{runScripts: false}`（assert_false 拒
+            // undefined）＋ viaPolicy 跳过 createHTML（#615，part04 innerHTML
+            // trap 臂同形）。净化仍后于 createHTML（既有观察序零漂移）。
+            // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
+            var _r366ViaK385b = false;
+            var _r366Rsk385b = false;
+            var _r366PoOptK385b = null;
+            if (typeof globalThis.__zwPosVetParserOptions === 'function') {
+              var _r366PrK385b = globalThis.__zwPosVetParserOptions({ runScripts: false }, 'ShadowRoot innerHTML', false);
+              _r366PoOptK385b = _r366PrK385b.options;
+              _r366ViaK385b = _r366PrK385b.viaPolicy === true;
+              _r366Rsk385b = !!(_r366PoOptK385b && _r366PoOptK385b.runScripts === true);
+            }
+            if (!_r366ViaK385b && typeof globalThis.__zwTtSinkValue === 'function') {
               v = String(globalThis.__zwTtSinkValue('TrustedHTML', v == null ? '' : v, 'ShadowRoot innerHTML'));
             }
-            if (typeof globalThis.__zwSanProcessParserOptions === 'function') {
-              var _r366PO10 = globalThis.__zwSanProcessParserOptions(undefined);
-              var _r366San10 = (_r366PO10 && typeof _r366PO10 === 'object') ? _r366PO10.sanitizer : undefined;
-              if (_r366San10 != null && typeof globalThis.__zwSanSanitizeString === 'function') {
-                v = globalThis.__zwSanSanitizeString(String(v == null ? '' : v), _r366PO10, false);
-              }
+            // 刀⑩：default policy createParserOptions 产物 sanitizer 注入串级净化
+            //（processed.sanitizer 缺席 → 原串零变化）。
+            // https://wicg.github.io/sanitizer-api/#integrate-with-trusted-types
+            var _r366San10 = (_r366PoOptK385b && typeof _r366PoOptK385b === 'object') ? _r366PoOptK385b.sanitizer : undefined;
+            if (_r366San10 != null && typeof globalThis.__zwSanSanitizeString === 'function') {
+              v = globalThis.__zwSanSanitizeString(String(v == null ? '' : v), _r366PoOptK385b, false);
             }
           }
           if (typeof globalThis.__zwTtCspDirty === 'function') globalThis.__zwTtCspDirty(); // 返修②：HTML sink 写面后置 enforcement 脏位（注入 meta 同块内生效，013 face）
@@ -3548,6 +3562,15 @@
                 _ceApplyConn(_r366kids[_r366j], true, _r366EffDoc);
               }
             } catch (_eK217cc) {}
+          }
+          // 刀k385b：政策通道 runScripts 执行臂——审门产物 `runScripts === true`
+          // → 产物 script 解章执行（收集器解 `__zwFragNoExec` 章；roots＝新树
+          // `_r366kids`，SR childNodes 下降收集；无政策通道零变化）。
+          if (_r366Rsk385b === true && globalThis.__zwSanBridge
+              && typeof globalThis.__zwSanBridge.unsafePostWrite === 'function') {
+            try {
+              globalThis.__zwSanBridge.unsafePostWrite(null, _r366kids || [], true, null, null);
+            } catch (_eSr385bRs) {}
           }
         },
       });
@@ -15935,14 +15958,33 @@
       throw new TypeError("Failed to execute 'insertAdjacentHTML' on 'Element': 2 arguments required, but only 0 present.");
     }
     var node = this;
-    if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
+    // 刀k385b（M3 XML gate）：XML 文档 legacy sink 零审门/CPO 咨询——判据
+    // createDocument 印 `__zwContentType === 'application/xml'`（part06）；
+    // HTML 文档 undefined 零涉。电池 A/B 定谳（xml-document-sanitizer 抛出脸
+    // A 绿→M3 整段跳过翻红）：文档型门只豁免审门/刀⑩ CPO 链，**字符串入参
+    // 保留 sinkValue 转换**（缺 createHTML/回调 null → TypeError＝抛出脸域；
+    // 「provides both」脸 createHTML 已调＋CPO 未调同绿）；**TrustedHTML 品牌
+    // 入参直落零回调**（with-trustedhtml XML 脸 createHTML 投雷
+    // 「should not be called for TrustedHTML in XML document」＋CPO spy 钉死）。
+    // 品牌判别＝`__zwTtData` 非枚举 own 槽（part12 工厂挂，forge 不可及）。
+    var _iaXmlK385b = false;
+    var _iaBrandK385b = false;
+    try {
+      var _iaOdK385b = node && node.ownerDocument;
+      _iaXmlK385b = !!(_iaOdK385b && _iaOdK385b.__zwContentType === 'application/xml');
+      _iaBrandK385b = _iaXmlK385b && text !== null && text !== undefined
+        && typeof text === 'object' && text.__zwTtData !== undefined;
+    } catch (_eIaXml385b) {}
+    if ((!_iaXmlK385b || !_iaBrandK385b)
+        && typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
         && typeof globalThis.__zwTtSinkValue === 'function'
         && globalThis.__zwDocWriteReplay !== true) {
       text = String(globalThis.__zwTtSinkValue('TrustedHTML', text, 'Element insertAdjacentHTML'));
       // 刀⑩同款：createHTML 之后 default policy createParserOptions 链＋串级
-      // 净化（与 part04 代理臂同一集成面）。
+      // 净化（与 part04 代理臂同一集成面；XML 文档零咨询——corpus 抛出脸
+      // 「without calling createParserOptions」钉死）。
       // https://wicg.github.io/sanitizer-api/#integrate-with-trusted-types
-      if (typeof globalThis.__zwSanProcessParserOptions === 'function') {
+      if (!_iaXmlK385b && typeof globalThis.__zwSanProcessParserOptions === 'function') {
         var _iaPO22 = globalThis.__zwSanProcessParserOptions(undefined);
         var _iaSan22 = (_iaPO22 && typeof _iaPO22 === 'object') ? _iaPO22.sanitizer : undefined;
         if (_iaSan22 != null && typeof globalThis.__zwSanSanitizeString === 'function') {
@@ -15950,6 +15992,7 @@
         }
       }
     }
+    if (_iaXmlK385b) text = String(text == null ? '' : text); // XML 直落仍需串化（TrustedHTML toString）
     var _iah22 = String(position == null ? '' : position).toLowerCase();
     if (_iah22 !== 'beforebegin' && _iah22 !== 'afterbegin'
         && _iah22 !== 'beforeend' && _iah22 !== 'afterend') {

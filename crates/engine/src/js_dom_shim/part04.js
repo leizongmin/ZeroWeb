@@ -11096,6 +11096,25 @@
                 // 原样保留，JS toLowerCase 会展开为多码点致印章与 host 存档分叉。
                 (globalThis._zwHandleCreateTag = globalThis._zwHandleCreateTag || {})[child.__zwHandle] = _r368Tag;
               } catch (_e368st) {}
+              // 刀k385b：R368 盖章的 registry 手递手收口——盖章把顶层 plain 子升为
+              // host 身份（`__zwHandle`），其 plain 后代仍只活在镜像 childNodes 上
+              //（`_handleChildren[childHandle]` 空）→ `_handleSubtreeNodes` 的
+              // visit() 对已章节点走 registry 递归（R92 childNodes 展开仅服务无章
+              // 节点）→ 元素域 querySelector/getElementsByTagName 对盖章子后代恒
+              // miss（sanitizer-api sethtml-with-trustedhtml-createParserOptions
+              // 「sending TrustedHTML does not call default policy createHTML」
+              // Element.beforeend 脸 `#forbidden` null 钉面；document 级查询经
+              // R51c `_zwHCCollectSubtree` 同树可见＝两查询面分叉）。此处把镜像
+              // childNodes **活引用** 登入新柄 registry（innerHTML 物化岛
+              // `_handleChildren[handle] = _ihMat` 同款先例），单层登记即可——更深
+              // 后代由 visit() 的 R92/expandDeep 分支展开；镜像侧后续变异与
+              // registry 同数组自然同步。
+              try {
+                if (child.__zwHandle && !_handleChildren[child.__zwHandle]
+                    && child.childNodes && child.childNodes.length) {
+                  _handleChildren[child.__zwHandle] = child.childNodes;
+                }
+              } catch (_e368reg) {}
               // s118（html-semantics M2 切片 118）：innerHTML 产物（fragment 解析
               // already-started 章在身，`__zwFragNoExec`，setter 侧打点）经 R368 盖
               // handle 章时同步落 run-once 表——移动换代后插入臂/属性臂拿到的是
@@ -16065,18 +16084,39 @@
             if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
                 && typeof globalThis.__zwTtSinkValue === 'function'
                 && globalThis.__zwDocWriteReplay !== true) {
-              text = String(globalThis.__zwTtSinkValue('TrustedHTML', text, 'Element insertAdjacentHTML'));
-              // 刀⑩：createHTML 之后 default policy createParserOptions 链＋
-              // sanitizer 注入串级净化（净串继续走下方既有解析/插入链；校验序——
-              // parser options 处理先于 position 校验臂同 spec 步序，无既有语料
-              // 脸锚定该相对序，取 spec 步 1 管道内聚形）。
+              // 刀k385b：审门前置（exception faces「rethrown and prevents
+              // createHTML」）＋ initial `{runScripts: false}`（assert_false 拒
+              // undefined）＋ viaPolicy 跳过 createHTML（#615，setHTMLUnsafe 臂
+              // 同形）。净化仍后于 createHTML（既有观察序零漂移）。
+              // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
+              var _iaViaK385b = false;
+              var _iaRsk385b = false;
+              var _iaPoOptK385b = null;
+              if (typeof globalThis.__zwPosVetParserOptions === 'function') {
+                var _iaPrK385b = globalThis.__zwPosVetParserOptions({ runScripts: false }, 'Element insertAdjacentHTML', false);
+                _iaPoOptK385b = _iaPrK385b.options;
+                _iaViaK385b = _iaPrK385b.viaPolicy === true;
+                _iaRsk385b = !!(_iaPoOptK385b && _iaPoOptK385b.runScripts === true);
+              }
+              if (!_iaViaK385b) {
+                text = String(globalThis.__zwTtSinkValue('TrustedHTML', text, 'Element insertAdjacentHTML'));
+              } else {
+                // 刀k385b：viaPolicy 臂输入统一切串——sel 臂宿主调用原带 String()，
+                // handle 臂镜像解析（`_zwFragmentAdded`）吃原值：TrustedHTML 对象
+                // 漏入镜像 parse＝空镜像（s2 sending-TrustedHTML beforeend 脸
+                // 「#forbidden got null」钉面；同输入 sel 面同脸绿＝coercion 缺口
+                // 唯一差异）。vetted-options 消费串值同 #615。
+                // https://wicg.github.io/sanitizer-api/#integrate-with-trusted-types
+                text = String(text == null ? '' : text);
+              }
+              // 刀⑩：default policy createParserOptions 产物 sanitizer 注入串级净化
+              //（净串继续走下方既有解析/插入链；校验序——parser options 处理先于
+              // position 校验臂同 spec 步序，无既有语料脸锚定该相对序，取 spec 步 1
+              // 管道内聚形）。
               // https://wicg.github.io/sanitizer-api/#integrate-with-trusted-types
-              if (typeof globalThis.__zwSanProcessParserOptions === 'function') {
-                var _iaPO10 = globalThis.__zwSanProcessParserOptions(undefined);
-                var _iaSan10 = (_iaPO10 && typeof _iaPO10 === 'object') ? _iaPO10.sanitizer : undefined;
-                if (_iaSan10 != null && typeof globalThis.__zwSanSanitizeString === 'function') {
-                  text = globalThis.__zwSanSanitizeString(text, _iaPO10, false);
-                }
+              var _iaSan10 = (_iaPoOptK385b && typeof _iaPoOptK385b === 'object') ? _iaPoOptK385b.sanitizer : undefined;
+              if (_iaSan10 != null && typeof globalThis.__zwSanSanitizeString === 'function') {
+                text = globalThis.__zwSanSanitizeString(text, _iaPoOptK385b, false);
               }
             }
             if (typeof globalThis.__zwTtCspDirty === 'function') globalThis.__zwTtCspDirty(); // 返修②：HTML sink 写面后置 enforcement 脏位（注入 meta 同块内生效，013 face）
@@ -16297,6 +16337,14 @@
                     globalThis.__zwCeAttachForAdded(_iahAdded, _ceParentConnected(_iahParentSel, _iahParentHandle));
                   } catch (_eCeIah) {}
                 }
+                // 刀k385b：政策通道 runScripts 执行臂（innerHTML 臂同形——收集器
+                // 解章 `__zwFragNoExec`；无政策通道零变化）。
+                if (_iaRsk385b === true && globalThis.__zwSanBridge
+                    && typeof globalThis.__zwSanBridge.unsafePostWrite === 'function') {
+                  try {
+                    globalThis.__zwSanBridge.unsafePostWrite(null, _iahAdded || [], true, sel, handle);
+                  } catch (_eIa385bRs) {}
+                }
                 // 刀k224：引擎孪生 hydration——镜像升级态移植到宿主 apply 产物（wrapper
                 // 视图 FACE 身份分裂收口，form-disabled-callback submit 面根因）。
                 // 见 part03 _zwCeHydrateEngineTwins117 注。
@@ -16413,6 +16461,15 @@
                 try {
                   globalThis.__zwCeAttachForAdded(_iahHAdded, _ceParentConnected(null, handle));
                 } catch (_eCeIah2) {}
+              }
+              // 刀k385b：政策通道 runScripts 执行臂（handle-only 容器——createElement
+              // 靶 sanitizer-api sethtml-with-trustedtypes runScripts 脸域；sel 臂
+              // 同形——收集器解章 `__zwFragNoExec`；无政策通道零变化）。
+              if (_iaRsk385b === true && globalThis.__zwSanBridge
+                  && typeof globalThis.__zwSanBridge.unsafePostWrite === 'function') {
+                try {
+                  globalThis.__zwSanBridge.unsafePostWrite(null, _iahHAdded || [], true, sel, handle);
+                } catch (_eIa385bH) {}
               }
               return undefined;
             }
@@ -20602,21 +20659,38 @@
                 && typeof globalThis.__zwTtSinkValue === 'function'
                 && globalThis.__zwDocWriteReplay !== true) {
               var _ihShadowRoot = handle && _shadowHandles[handle];
-              // 管道收 **raw** 值（null 已归一 ''；TT 实例保品牌——先 String 化会毁
-              // isHTML 判定，探针 zz-knife3b2-probe p03 实证），管道内做 String 化。
-              _ihVal = String(globalThis.__zwTtSinkValue('TrustedHTML', value === null ? '' : value,
-                _ihShadowRoot ? 'ShadowRoot innerHTML' : 'Element innerHTML'));
-              // 刀⑩：createHTML 之后 default policy createParserOptions 链＋
-              // sanitizer 注入串级净化（caller 无 options——语料 innerHTML 脸全
-              // 无第二参；processed.sanitizer 缺席 → 原串零变化）。净化只改串，
-              // 下方常规解析链（章/MO/引擎写）零动。
+              // 刀k385b：审门前置（exception faces「rethrown and prevents
+              // createHTML」——createParserOptions 异常须先于 createHTML 传播，
+              // 旧 createHTML 先行序把前置 createHTML 调用记进 stub＝脸红）；
+              // initial `{runScripts: false}`（runScripts faces assert_false 拒
+              // undefined——「Initial runScripts option should be false」）；
+              // viaPolicy 政策通道跳过 createHTML（#615 vetted-options-satisfies
+              // 语义，part14 setHTMLUnsafe 臂同形）。净化仍后于 createHTML
+              //（既有观察序零漂移——先审记回调、后转换串、末净化）。
+              // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
+              var _ihSinkK385b = _ihShadowRoot ? 'ShadowRoot innerHTML' : 'Element innerHTML';
+              var _ihViaK385b = false;
+              var _ihRsk385b = false;
+              var _ihPoOptK385b = null;
+              if (typeof globalThis.__zwPosVetParserOptions === 'function') {
+                var _ihPrK385b = globalThis.__zwPosVetParserOptions({ runScripts: false }, _ihSinkK385b, false);
+                _ihPoOptK385b = _ihPrK385b.options;
+                _ihViaK385b = _ihPrK385b.viaPolicy === true;
+                _ihRsk385b = !!(_ihPoOptK385b && _ihPoOptK385b.runScripts === true);
+              }
+              if (!_ihViaK385b) {
+                // 管道收 **raw** 值（null 已归一 ''；TT 实例保品牌——先 String 化会毁
+                // isHTML 判定，探针 zz-knife3b2-probe p03 实证），管道内做 String 化。
+                _ihVal = String(globalThis.__zwTtSinkValue('TrustedHTML', value === null ? '' : value,
+                  _ihSinkK385b));
+              }
+              // 刀⑩：default policy createParserOptions 产物 sanitizer 注入串级净化
+              //（caller 无 options——语料 innerHTML 脸全无第二参；processed.sanitizer
+              // 缺席 → 原串零变化）。净化只改串，下方常规解析链（章/MO/引擎写）零动。
               // https://wicg.github.io/sanitizer-api/#integrate-with-trusted-types
-              if (typeof globalThis.__zwSanProcessParserOptions === 'function') {
-                var _ihPO10 = globalThis.__zwSanProcessParserOptions(undefined);
-                var _ihSan10 = (_ihPO10 && typeof _ihPO10 === 'object') ? _ihPO10.sanitizer : undefined;
-                if (_ihSan10 != null && typeof globalThis.__zwSanSanitizeString === 'function') {
-                  _ihVal = globalThis.__zwSanSanitizeString(_ihVal, _ihPO10, false);
-                }
+              var _ihSan10 = (_ihPoOptK385b && typeof _ihPoOptK385b === 'object') ? _ihPoOptK385b.sanitizer : undefined;
+              if (_ihSan10 != null && typeof globalThis.__zwSanSanitizeString === 'function') {
+                _ihVal = globalThis.__zwSanSanitizeString(_ihVal, _ihPoOptK385b, false);
               }
             }
             if (typeof globalThis.__zwTtCspDirty === 'function') globalThis.__zwTtCspDirty(); // 返修②：HTML sink 写面后置 enforcement 脏位（注入 meta 同块内生效，013 face）
@@ -20858,6 +20932,16 @@
               } catch (_e131ih) {}
             }
             else if (handle && _ihVal.indexOf('<') < 0) _handleChildren[handle] = [];
+            // 刀k385b：政策通道 runScripts 执行臂——审门产物 `runScripts === true`
+            // → 产物 script 解章执行（`__zwFragNoExec` 章由收集器解章；s118 既有
+            // already-started 语义在无政策通道时零变化）。roots：sel 域＝`_ihAdded`
+            // 种子；handle 域＝物化岛 `_ihMat`（var 提升可见，无 markup 臂为空数组）。
+            if (_ihRsk385b === true && globalThis.__zwSanBridge
+                && typeof globalThis.__zwSanBridge.unsafePostWrite === 'function') {
+              try {
+                globalThis.__zwSanBridge.unsafePostWrite(null, handle ? (_ihMat || []) : (_ihAdded || []), true, sel, handle);
+              } catch (_eIh385bRs) {}
+            }
             // WC-M3 切片 8 第九增量：slotchange 队列钩子**下移**到本地文本视图重注册
             // （下方 _zwRegisterTextEl/_zwUnregisterTextEl）之后——queue 时 diff 读的
             // assignedNodes 经 _zwLocalChildNodes 回落文本注册表；钩子在注册前跑会把
@@ -21464,22 +21548,34 @@
           // Element-outerHTML 页双臂实证）。LegacyNullToEmptyString null → '' 仍进
           // 管道（default-policy null 臂读回 ""）。非 enforcement 页零变化。
           // https://w3c.github.io/webappsec-trusted-types/dist/spec/#the-outerhtml-property
+          var _ohM2Roots = null; // 刀k385b：政策通道 runScripts roots（三写路径各自落值）
           if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
               && typeof globalThis.__zwTtSinkValue === 'function') {
-            // 管道收 **raw** 值（null 已归一 ''；TT 实例保品牌——探针 p09 实证先
-            // String 化毁 isHTML 判定），管道内做 String 化。
-            _ohVal = String(globalThis.__zwTtSinkValue('TrustedHTML', value === null ? '' : value,
-              'Element outerHTML'));
-            // 刀⑩：createHTML 之后 default policy createParserOptions 链＋
-            // sanitizer 注入串级净化（同 innerHTML 臂形——净串继续走下方既有
-            // SetOuterHtml/插入链）。
+            // 刀k385b：审门前置＋ initial `{runScripts: false}`＋ viaPolicy 跳过
+            // createHTML（#615；exception faces 钉 createHTML 不触）。净化仍后于
+            // createHTML（既有观察序零漂移）。
+            // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
+            var _ohViaK385b = false;
+            var _ohRsk385b = false;
+            var _ohPoOptK385b = null;
+            if (typeof globalThis.__zwPosVetParserOptions === 'function') {
+              var _ohPrK385b = globalThis.__zwPosVetParserOptions({ runScripts: false }, 'Element outerHTML', false);
+              _ohPoOptK385b = _ohPrK385b.options;
+              _ohViaK385b = _ohPrK385b.viaPolicy === true;
+              _ohRsk385b = !!(_ohPoOptK385b && _ohPoOptK385b.runScripts === true);
+            }
+            if (!_ohViaK385b) {
+              // 管道收 **raw** 值（null 已归一 ''；TT 实例保品牌——探针 p09 实证先
+              // String 化毁 isHTML 判定），管道内做 String 化。
+              _ohVal = String(globalThis.__zwTtSinkValue('TrustedHTML', value === null ? '' : value,
+                'Element outerHTML'));
+            }
+            // 刀⑩：default policy createParserOptions 产物 sanitizer 注入串级净化
+            //（同 innerHTML 臂形——净串继续走下方既有 SetOuterHtml/插入链）。
             // https://wicg.github.io/sanitizer-api/#integrate-with-trusted-types
-            if (typeof globalThis.__zwSanProcessParserOptions === 'function') {
-              var _ohPO10 = globalThis.__zwSanProcessParserOptions(undefined);
-              var _ohSan10 = (_ohPO10 && typeof _ohPO10 === 'object') ? _ohPO10.sanitizer : undefined;
-              if (_ohSan10 != null && typeof globalThis.__zwSanSanitizeString === 'function') {
-                _ohVal = globalThis.__zwSanSanitizeString(_ohVal, _ohPO10, false);
-              }
+            var _ohSan10 = (_ohPoOptK385b && typeof _ohPoOptK385b === 'object') ? _ohPoOptK385b.sanitizer : undefined;
+            if (_ohSan10 != null && typeof globalThis.__zwSanSanitizeString === 'function') {
+              _ohVal = globalThis.__zwSanSanitizeString(_ohVal, _ohPoOptK385b, false);
             }
           }
           if (typeof globalThis.__zwTtCspDirty === 'function') globalThis.__zwTtCspDirty(); // 返修②：HTML sink 写面后置 enforcement 脏位（注入 meta 同块内生效，013 face）
@@ -21543,6 +21639,7 @@
                   globalThis.__zwCeAttachForAdded(_ohAdded, _ceParentConnected(sel, handle));
                 } catch (_eCeOh) {}
               }
+              _ohM2Roots = _ohAdded; // 刀k385b：政策通道 runScripts roots
             } catch (_e) {}
           } else if (handle) {
             var _ohParentSel = null;
@@ -21590,6 +21687,7 @@
                     globalThis.__zwCeAttachForAdded(_ohRAdded, _ceParentConnected(null, _ohParentHandle));
                   } catch (_eCeOh3) {}
                 }
+                _ohM2Roots = _ohRAdded; // 刀k385b：政策通道 runScripts roots
               }
             }
             if (_ohParentSel && typeof globalThis.__zw_insert_adjacent_html_on_handle === 'function'
@@ -21636,7 +21734,16 @@
                 var _ohN2 = _ohHAdded[_ohJ];
                 if (_ohN2 && _ohN2.id && typeof _zwPAIdAdd === 'function') _zwPAIdAdd(_ohN2);
               }
+              _ohM2Roots = _ohHAdded; // 刀k385b：政策通道 runScripts roots
             }
+          }
+          // 刀k385b：政策通道 runScripts 执行臂（innerHTML/iAH 臂同形——收集器
+          // 解章 `__zwFragNoExec`；三写路径 roots 择一，无政策通道零变化）。
+          if (_ohRsk385b === true && _ohM2Roots && globalThis.__zwSanBridge
+              && typeof globalThis.__zwSanBridge.unsafePostWrite === 'function') {
+            try {
+              globalThis.__zwSanBridge.unsafePostWrite(null, _ohM2Roots, true, sel, handle);
+            } catch (_eOh385bRs) {}
           }
           return true;
         } else if (p === 'classList') {

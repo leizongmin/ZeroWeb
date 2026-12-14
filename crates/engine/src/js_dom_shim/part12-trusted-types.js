@@ -40,6 +40,11 @@
   var _zwTtHtmlSet = new WeakSet();
   var _zwTtScriptSet = new WeakSet();
   var _zwTtScriptUrlSet = new WeakSet();
+  // 刀k385b（sanitizer-api）：TrustedHTMLParserOptions 品牌实例载荷快照仓——
+  // 实例本体零公开成员（immutable 语料 `"sanitizer" in options === false` /
+  // `"runScripts" in options === false` 面钉死实例不可见槽），数据经 WeakMap
+  // 私槽携带，消费面经 `__zwTtPoView` 取普通视图（part15 审门单点转换）。
+  var _zwTtPoSnaps = new WeakMap();
 
   // ===== 2. 接口对象（WebIDL interface object 形态：函数 + prototype；
   // 非构造——调用抛 TypeError Illegal constructor）=====
@@ -48,22 +53,28 @@
       throw new TypeError('Illegal constructor: ' + name);
     };
   };
-  var _zwTtMakeInterface = function (name) {
+  var _zwTtMakeInterface = function (name, bareProto) {
     var f = _zwTtIllegalCtor(name);
     // 原型挂 stringifier 基座（数据槽由工厂实例以不可枚举自有属性携带）。
+    // 刀k385b：bareProto——TrustedHTMLParserOptions 专用（sethtml-with-trustedtypes-
+    // immutable 页 `Object.getOwnPropertyNames(TrustedHTMLParserOptions.prototype)`
+    // assert_array_equals ["constructor"] 面钉死原型无公开成员——stringifier 基座
+    // （toString/valueOf）对该数据载荷接口非 spec 形，其余 Trusted 接口不动）。
     var proto = {};
-    Object.defineProperty(proto, 'toString', {
-      value: function () {
-        return this.__zwTtData;
-      },
-      writable: true, enumerable: false, configurable: true
-    });
-    Object.defineProperty(proto, 'valueOf', {
-      value: function () {
-        return this.__zwTtData;
-      },
-      writable: true, enumerable: false, configurable: true
-    });
+    if (bareProto !== true) {
+      Object.defineProperty(proto, 'toString', {
+        value: function () {
+          return this.__zwTtData;
+        },
+        writable: true, enumerable: false, configurable: true
+      });
+      Object.defineProperty(proto, 'valueOf', {
+        value: function () {
+          return this.__zwTtData;
+        },
+        writable: true, enumerable: false, configurable: true
+      });
+    }
     Object.defineProperty(f, 'prototype', { value: proto });
     // 刀㉑（wptfyi-dom s10k21）：WebIDL interface prototype object 强制自有
     // `constructor`（writable/non-enum/configurable，值＝接口对象）——缺位时
@@ -91,7 +102,10 @@
   // instanceof 新名）。旧名不注册——sethtml-with-trustedtypes-immutable 页
   // `assert_false("TrustedParserOptions" in window)` 钉旧名非暴露面；品牌实例
   // prototype 挂新名，印键 `__zwTtParserOptions` 不变（part13/15 消费零扰）。
-  var TrustedHTMLParserOptions = _zwTtMakeInterface('TrustedHTMLParserOptions');
+  // 刀k385b：bareProto=true——原型 own 名单恒 ["constructor"]（immutable 页
+  // no-public-members 面；载荷改走 _zwTtPoSnaps 私槽，见 createParserOptions
+  // 包装层）。
+  var TrustedHTMLParserOptions = _zwTtMakeInterface('TrustedHTMLParserOptions', true);
   var TrustedTypePolicy = _zwTtMakeInterface('TrustedTypePolicy');
   var TrustedTypePolicyFactory = _zwTtMakeInterface('TrustedTypePolicyFactory');
   // 刀㊺（wptfyi-dom s10k45）：serializable toJSON 槽——spec TrustedHTML/
@@ -335,6 +349,22 @@
       return _zwTtNullBorn !== null && _zwTtNullBorn.has(o);
     }, writable: true, configurable: true
   });
+  // 刀k385b：品牌 TrustedHTMLParserOptions → 普通视图（WeakMap 快照浅拷贝）。
+  // 消费面仅 part15 审门单点（branded 直通臂＋default createParserOptions 咨询
+  // 产物臂——wrapper 对一切产物品牌化，两臂同转换）；非品牌输入回空对象
+  //（sanitizer/runScripts 双缺席＝零消毒＋runScripts 缺省，消费端 safe 门兜底）。
+  Object.defineProperty(globalThis, '__zwTtPoView', {
+    value: function (po) {
+      var snap = (po && typeof po === 'object') ? _zwTtPoSnaps.get(po) : undefined;
+      if (!snap) return {};
+      var view = {};
+      var vk = Object.keys(snap);
+      for (var vi = 0; vi < vk.length; vi++) {
+        try { view[vk[vi]] = snap[vk[vi]]; } catch (_ePoVw) {}
+      }
+      return view;
+    }, writable: true, configurable: true
+  });
 
   var trustedTypesInstance = {};
   trustedTypesInstance.__proto__ = TrustedTypePolicyFactory.prototype;
@@ -505,30 +535,18 @@
             throw new globalThis.TypeError(
               "The default policy's createParserOptions must return an object.");
           }
+          // 刀k385b：品牌实例零公开成员（immutable 页三面——instanceof 断言 +
+          // `"sanitizer"/"runScripts" in options === false`——回调产物键平铺自有
+          // 属性旧形使 in 判定恒真，废止）。载荷快照入 WeakMap 私槽
+          //（`__zwTtPoSnaps`），值保持回调原形（Sanitizer 实例/配置 dict/
+          // 函数形——sink 消费端 `_zwSanResolveOptions` 三形归一读不变）。
           var branded = Object.create(TrustedHTMLParserOptions.prototype);
-          var keysT = Object.keys(out);
-          for (var kt = 0; kt < keysT.length; kt++) {
-            try { branded[keysT[kt]] = out[keysT[kt]]; } catch (_eTpoCp) {}
+          var _poKeys385b = Object.keys(out);
+          var _poSnap385b = {};
+          for (var _pkt385b = 0; _pkt385b < _poKeys385b.length; _pkt385b++) {
+            try { _poSnap385b[_poKeys385b[_pkt385b]] = out[_poKeys385b[_pkt385b]]; } catch (_eTpoCp) {}
           }
-          // 刀⑩：sanitizer 方法形（spec TrustedParserOptions.sanitizer()——每调
-          // 返回新 Sanitizer clone；clone testing 断言两次调用不同对象、变异
-          // clone 不影响消毒）。方法覆盖平铺数据属性（原始值存 __zwSanRaw10；
-          // sink 消费端 `_zwSanResolveOptions` 函数形归一读）。
-          if (out.sanitizer !== undefined && typeof globalThis.Sanitizer === 'function') {
-            try {
-              var _raw10 = out.sanitizer;
-              try { branded.__zwSanRaw10 = _raw10; } catch (_eP10Raw) {}
-              delete branded.sanitizer;
-              Object.defineProperty(branded, 'sanitizer', {
-                value: function () {
-                  if (_raw10 instanceof globalThis.Sanitizer) return new globalThis.Sanitizer(_raw10.get());
-                  if (_raw10 && typeof _raw10 === 'object') return new globalThis.Sanitizer(JSON.parse(JSON.stringify(_raw10)));
-                  return _raw10;
-                },
-                writable: true, enumerable: true, configurable: true,
-              });
-            } catch (_eP10M) {}
-          }
+          try { _zwTtPoSnaps.set(branded, _poSnap385b); } catch (_eTpoWm) {}
           try { branded.__zwTtParserOptions = true; } catch (_eTpoSt) {}
           return branded;
         },

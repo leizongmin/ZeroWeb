@@ -16785,16 +16785,53 @@
         // （runScripts 缺席/true）保持刀⑨ 执行语义零变化）。
         // https://wicg.github.io/sanitizer-api/#integrate-with-trusted-types
         var _ccfPO10 = null;
-        if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()) {
-          if (typeof globalThis.__zwTtSinkValue === 'function') {
+        // 刀k385b（M3 XML gate）：XML 文档 ccf 零审门/CPO 咨询。判据
+        // createDocument 印 `__zwContentType === 'application/xml'`（part03 iAH
+        // plain 臂同门）；HTML 文档 undefined 零涉。电池 A/B 定谳（同 iAH 门）：
+        // 文档型门只豁免审门/刀⑩ CPO 链——**字符串入参保留 sinkValue 转换**
+        //（缺 createHTML/回调 null → TypeError＝xml-document-sanitizer 抛出脸域；
+        // 「provides both」脸 createHTML 已调＋CPO 未调同绿）；**TrustedHTML 品牌
+        // 入参直落零回调**（with-trustedhtml XML 脸 createHTML 投雷＋CPO spy）。
+        // 品牌判别＝`__zwTtData` 非枚举 own 槽（part12 工厂挂，forge 不可及）。
+        var _ccfXmlK385b = false;
+        var _ccfBrandK385b = false;
+        try {
+          var _ccfNodeG = this.startContainer;
+          var _ccfDocG = _ccfNodeG
+            ? (_ccfNodeG.nodeType === 9 ? _ccfNodeG : (_ccfNodeG.ownerDocument || globalThis.document))
+            : globalThis.document;
+          _ccfXmlK385b = !!(_ccfDocG && _ccfDocG.__zwContentType === 'application/xml');
+          _ccfBrandK385b = _ccfXmlK385b && fragment !== null && fragment !== undefined
+            && typeof fragment === 'object' && fragment.__zwTtData !== undefined;
+        } catch (_eCcfXml385b) {}
+        if (_ccfXmlK385b) {
+          if (!_ccfBrandK385b
+              && typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
+              && typeof globalThis.__zwTtSinkValue === 'function') {
             fragment = String(globalThis.__zwTtSinkValue('TrustedHTML', fragment, 'Range createContextualFragment'));
           }
-          if (typeof globalThis.__zwSanProcessParserOptions === 'function') {
-            _ccfPO10 = globalThis.__zwSanProcessParserOptions(options);
-            var _ccfSan10 = (_ccfPO10 && typeof _ccfPO10 === 'object') ? _ccfPO10.sanitizer : undefined;
-            if (_ccfSan10 != null && typeof globalThis.__zwSanSanitizeString === 'function') {
-              fragment = globalThis.__zwSanSanitizeString(String(fragment), _ccfPO10, false);
-            }
+          fragment = String(fragment == null ? '' : fragment); // XML 直落仍需串化（TrustedHTML toString）
+        } else if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()) {
+          // 刀k385b：审门前置（exception faces「rethrown and prevents createHTML」）
+          // ＋ viaPolicy 跳过 createHTML（#615）。initial 原样透传（undefined → 审门
+          // 内 `{}`——「runs scripts by default」脸钉 ccf 缺席 runScripts 保持刀⑨
+          // 执行语义，与 legacy 其余 sink 的 `{runScripts: false}` 初值分型）。
+          // 净化仍后于 createHTML（既有观察序零漂移）。
+          // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
+          var _ccfViaK385b = false;
+          if (typeof globalThis.__zwPosVetParserOptions === 'function') {
+            var _ccfPrK385b = globalThis.__zwPosVetParserOptions(options, 'Range createContextualFragment', false);
+            _ccfPO10 = _ccfPrK385b.options;
+            _ccfViaK385b = _ccfPrK385b.viaPolicy === true;
+          }
+          if (!_ccfViaK385b && typeof globalThis.__zwTtSinkValue === 'function') {
+            fragment = String(globalThis.__zwTtSinkValue('TrustedHTML', fragment, 'Range createContextualFragment'));
+          }
+          // 刀⑩：sanitizer 串级净化（processed.runScripts === false → 下方既有盖章
+          // 臂语义不变）。
+          var _ccfSan10 = (_ccfPO10 && typeof _ccfPO10 === 'object') ? _ccfPO10.sanitizer : undefined;
+          if (_ccfSan10 != null && typeof globalThis.__zwSanSanitizeString === 'function') {
+            fragment = globalThis.__zwSanSanitizeString(String(fragment), _ccfPO10, false);
           }
         }
         if (typeof globalThis.__zwTtCspDirty === 'function') globalThis.__zwTtCspDirty(); // 返修②：HTML sink 写面后置 enforcement 脏位（注入 meta 同块内生效，013 face）
