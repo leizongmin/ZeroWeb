@@ -734,3 +734,7 @@ include!("js_dom_bridge_tests/part251_k378_used_px_echo_integerize_pins.rs");
 // 刀k383（wptfyi-dom，2026-12-14）：DOMParser 产物 thin doc styleSheets 装配
 // 钉测——CSSOM 读面六判据＋style-eligible 门＋sheet 身份稳定（面注释见文件头）。
 include!("js_dom_bridge_tests/part252_k383_thindoc_stylesheets_pins.rs");
+// 刀k382（wptfyi-dom，2026-12-14）：DOMParser 产物文档 inert script 出生章
+// 钉测——五形转移 inert＋动态 script 负控＋rootElement 访问器＋R186 前缀回落
+//（面注释见文件头）。
+include!("js_dom_bridge_tests/part253_k382_inert_script_seal_pins.rs");

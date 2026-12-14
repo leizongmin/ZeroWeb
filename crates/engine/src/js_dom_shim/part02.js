@@ -6094,6 +6094,22 @@
   // el.querySelectorAll(x)[0]` 的 identity 断言（WPT runFinderTest 的
   // assert_equals(found, foundall[0])；旧版每次 new 全新对象全 fail）。缓存挂
   // 元素自身（_zwQWrapMap），键含 outer（子树变更自然 miss），上限 512 防爆。
+  // 刀k382（wptfyi-dom，scripting-support-disabled 钉测 m6 形）：查询产物 scripting
+  // 章补盖——parse/快照查询经 outerHTML 重解析（`__zw_parse_html_query`）产全新
+  // 节点，parse-time seal（`_zwParseElAdoptMTree` 臂）的 `__zwFragNoExec` 是对象
+  // own-field，不可跨串传播；inert 文档（`__zwScriptingEnabled === false`）的
+  // script 在 spec prepare 步骤即 already-started，查询产物按同判据补章（前缀
+  // 限定 tagName 剥 local-name 比对，与 parse-time 臂同形）。负控不受扰：活文档
+  // 无旗标零变化。k361 `_zwOwnerDoc` 域章同模式。
+  // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+  function _zwK382SealQ(e, doc) {
+    try {
+      if (e && doc && doc.__zwScriptingEnabled === false && e.nodeType === 1
+          && String(e.tagName || '').toUpperCase().split(':').pop() === 'SCRIPT') {
+        e.__zwFragNoExec = true;
+      }
+    } catch (_e382sq) {}
+  }
   _zwParseEl.prototype._zwWrapQ = function (info) {
     if (!this._zwQWrapMap || !(this._zwQWrapMap instanceof Map)) {
       try { this._zwQWrapMap = new Map(); } catch (_e158w) {
@@ -6115,6 +6131,8 @@
     // 主文档域根无章 → 产物 R156 缺省回落，逐字零变化。
     // https://dom.spec.whatwg.org/#dom-parentnode-queryselectorall
     if (this._zwOwnerDoc) { try { e._zwOwnerDoc = this._zwOwnerDoc; } catch (_eK361wp) {} }
+    // 刀k382：查询产物 scripting 章补盖（同注 _zwK382SealQ）。
+    if (this._zwOwnerDoc) _zwK382SealQ(e, this._zwOwnerDoc);
     map.set(key, e);
     return e;
   };
@@ -6253,8 +6271,11 @@
       var _k382Seal = function (n382) {
         if (!n382 || typeof n382 !== 'object') return;
         try {
+          // local-name 剥前缀比对：前缀限定形（`<xx:script xmlns:xx=…>`）tagName 携
+          // 前缀（'XX:SCRIPT'），script 性由 local name 决定（钉测 m6 形实证缺剥前缀
+          // ＝前缀 script 无章、直插转移即执行）。
           if (n382.nodeType === 1
-              && String(n382.tagName || '').toUpperCase() === 'SCRIPT') {
+              && String(n382.tagName || '').toUpperCase().split(':').pop() === 'SCRIPT') {
             n382.__zwFragNoExec = true;
           }
         } catch (_e382tg) {}
@@ -6911,6 +6932,8 @@
     // 恒主文档、产物域错。getElementById/getElementsByTagName 委托本面同获章。
     // https://dom.spec.whatwg.org/#dom-parentnode-queryselector
     try { _e._zwOwnerDoc = this; } catch (_eK361od) {}
+    // 刀k382：doc 级查询产物 scripting 章补盖（同注 _zwK382SealQ）。
+    _zwK382SealQ(_e, this);
     // 刀k381：CDATA 标记快照即席物化——快照 textContent 自有字段承载 host 树的
     // 标记原文（host 重解析不识 tok），不触 childNodes 的直读面
     // （`qS('title').textContent`）不经 _ensureMutTree rewire；标记在场即物化，
@@ -6929,6 +6952,8 @@
       try { e._zwRootHtml = this._html; } catch (_eS244rh2) {}
       // 刀k361：doc 级产物域章（querySelector 同注）。
       try { e._zwOwnerDoc = this; } catch (_eK361od2) {}
+      // 刀k382：doc 级查询产物 scripting 章补盖（同注 _zwK382SealQ）。
+      _zwK382SealQ(e, this);
       // 刀k381：CDATA 标记快照即席物化（querySelector 同注）。
       try {
         if (this.__zwCdTok114 && String(e.textContent || '').indexOf('ZWC4:') !== -1) e._ensureMutTree();
@@ -8293,6 +8318,24 @@
       var _r186m = /^[\s]*(?:<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>)*[\s]*<([A-Za-z_:][-A-Za-z0-9_:.]*)/.exec(html);
       if (_r186m) {
         var _r186root = d.querySelector(_r186m[1]);
+        if (!_r186root && _r186m[1].indexOf(':') > 0) {
+          // 刀k382（wptfyi-dom，scripting-support-disabled 7F「namespace prefix」案）：
+          // 前缀限定根（`<xx:svg xmlns:xx=…>`）querySelector 直查 miss（CSS 前缀类型
+          // 选择器需 @namespace 语境，桥接查询面不展开）→ getElementsByTagName('*')
+          // 全树遍历回落，tagName 大小写不敏感比对定位真根（探针 d 定谳：'xx:svg'/
+          // 'XX:SVG' 直查双 0、'*' 遍历命中）。
+          try {
+            var _r186all = d.getElementsByTagName('*') || [];
+            for (var _r186i = 0; _r186i < _r186all.length; _r186i++) {
+              var _r186c = _r186all[_r186i];
+              if (_r186c && String(_r186c.tagName || '').toLowerCase()
+                  === String(_r186m[1]).toLowerCase()) {
+                _r186root = _r186c;
+                break;
+              }
+            }
+          } catch (_e382rf) {}
+        }
         if (_r186root) {
           // tagName/nodeName 保源大小写：_zwParseEl 构造恒 toUpperCase（HTML 语义），
           // XML 文档元素大小写敏感（spec dom-element-tagname 只对 HTML 文档大写）。
