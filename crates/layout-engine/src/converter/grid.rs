@@ -470,6 +470,11 @@ pub(super) fn parse_single_track_with_context(
     TrackSizingFunction::AUTO.into()
 }
 
+/// k383② bin 指纹（DCE 防剥课：#[used] static，strings 可验）。
+#[used]
+#[allow(dead_code)]
+static K3832_CALC_TRACK_ARM_FACE: [u8; 25] = *b"ZW-K3832-CALCTRACK-ARM-01";
+
 /// 解析并解析 CSS Grid 轨道的 length-percentage，返回 (值, 是否百分比)。
 ///
 /// em/rem 与 viewport 单位按现有样式系统计算值转换，再交给 Taffy。
@@ -483,11 +488,55 @@ pub(super) fn parse_length_percentage(s: &str, font_size: f32, vw: f32, vh: f32)
     if matches!(s.trim().to_ascii_lowercase().as_str(), "thin" | "medium" | "thick") {
         return None;
     }
-    let Some(value) = zero_css_parser::values::parse_length(s.trim()) else {
+    // 刀 k383②（css-values-4 §10.8）：calc() 在 <track-breadth> 槽位等价可用
+    // ——parse_length 顶层 math 臂最小面只收 min/max（clamp 专臂），此处补
+    // calc() 回退（型别门 LengthPercentage 族，calc_expr_is_length_percentage
+    // 同 computed 页口径；flex-basis length 臂同形先例），LengthValue::Calc
+    // 承载走下方维度分型三臂。round()/random() 等其余数学函数维持拒面
+    //（random 逐元素求值无按声明缓存，types.rs MATHFN 臂拒口径同源）。
+    let Some(value) = zero_css_parser::values::parse_length(s.trim()).or_else(|| {
+        zero_css_parser::values::parse_calc(s.trim())
+            .filter(zero_css_parser::values::calc_expr_is_length_percentage)
+            .map(|expr| LengthValue::Calc(Box::new(expr)))
+    }) else {
         return Some((parse_non_negative_number(s)?, false));
     };
     if let LengthValue::Percentage(percent) = value {
         return (percent.is_finite() && percent >= 0.0).then_some((percent as f32 / 100.0, true));
+    }
+    // 刀 k383②（css-values-4 §10.5 型别分型＋§10.1 calc 解析期不做范围门）：
+    // calc() 轨道尺寸此前一律 None → 整轨回退 auto（withcontent 页 calc 5 形
+    // 全塌 300px 单轨）。维度分型三臂：
+    // - 纯长度型：复用 [`resolve_length`] 全叶求值，负 used 值钳 0（css-grid-2
+    //   §12.1 used 期非负钳制——oracle calc(-0.5em + 10px) → 0px 驱动；裸负
+    //   长度维持下方 `<length-percentage [0,∞]>` 文法拒口径，两臂语义不同源，
+    //   统一另刀挂账）。
+    // - 纯百分比型：parent_length=1 归一求值（% 和＝分数，与裸 % 通道同型）。
+    // - 混型（%＋px 双叶并存）：% 基＝轨道轴 content box，转换期未知 → 维持
+    //   auto 回退。
+    // FIXME(calc-track-mixed): taffy CompactLength::calc + calc_resolver 休眠
+    // 基建接线后解混型红。
+    // https://drafts.csswg.org/css-values-4/#calc-values
+    if let LengthValue::Calc(expr) = &value {
+        use zero_css_parser::values::CalcDimensionClass;
+        return match zero_css_parser::values::classify_calc_dimension(expr) {
+            CalcDimensionClass::PureLength => {
+                let resolved =
+                    zero_style_system::resolve_length(&value, font_size as f64, Some(vw as f64), Some(vh as f64))
+                        as f32;
+                (resolved.is_finite()).then_some((resolved.max(0.0), false))
+            }
+            CalcDimensionClass::PurePercentage => {
+                let ctx = zero_css_parser::values::CalcContext {
+                    parent_length: Some(1.0),
+                    ..Default::default()
+                };
+                zero_css_parser::values::eval_calc_with_context(expr, &ctx)
+                    .filter(|v| v.is_finite())
+                    .map(|fraction| (fraction as f32, true))
+            }
+            CalcDimensionClass::Mixed => None,
+        };
     }
     // R5588（css-values-4 #lengths + css-grid-2 §7.2 <track-breadth>）：`<length>`
     // 全族（字体相对 ex/ch/cap/ic/lh/rlh＋r* 根变体、viewport sv*/lv*/dv*/vi/vb、
@@ -502,7 +551,6 @@ pub(super) fn parse_length_percentage(s: &str, font_size: f32, vw: f32, vh: f32)
             | LengthValue::MinContent
             | LengthValue::MaxContent
             | LengthValue::Stretch
-            | LengthValue::Calc(_)
             | LengthValue::FitContent(_)
     ) {
         return None;
@@ -808,5 +856,54 @@ mod grid_resolved_tests {
             serialize_grid_resolved_axis(&[90.5, 90.6], 0, 2, &[]).unwrap(),
             "90px 91px"
         );
+    }
+}
+
+#[cfg(test)]
+mod track_calc_dimension_tests {
+    use super::parse_length_percentage;
+
+    /// 刀 k383②（css-values-4 §10.5 型别分型＋css-grid-2 §12.1 used 期非负
+    /// 钳制）：calc() 轨道尺寸三臂——纯长度求值、负 used 钳 0、纯百分比归一、
+    /// 混型维持 auto 回退（withcontent 页 oracle 5 形驱动；此前 calc 一律
+    /// 回退 auto 全塌）。
+    #[test]
+    fn calc_track_dimension_classification() {
+        // 纯长度型：em 叶随字号求值（oracle calc(0.5em + 10px) @40px → 30px）。
+        assert_eq!(
+            parse_length_percentage("calc(0.5em + 10px)", 40.0, 0.0, 0.0),
+            Some((30.0, false))
+        );
+        assert_eq!(
+            parse_length_percentage("calc(10px + 20px)", 16.0, 0.0, 0.0),
+            Some((30.0, false))
+        );
+        // 负 used 值钳 0（oracle calc(-0.5em + 10px) @40px → 0px）。
+        assert_eq!(
+            parse_length_percentage("calc(-0.5em + 10px)", 40.0, 0.0, 0.0),
+            Some((0.0, false))
+        );
+        // 裸负长度维持文法 [0,∞] 拒口径（与 calc used 钳制两臂语义不同源）。
+        assert_eq!(parse_length_percentage("-10px", 16.0, 0.0, 0.0), None);
+        // 纯百分比型：parent_length=1 归一（% 和＝分数，与裸 % 通道同型）。
+        assert_eq!(
+            parse_length_percentage("calc(20% + 10%)", 16.0, 0.0, 0.0),
+            Some((0.3, true))
+        );
+        // 混型恒拒（% 基转换期未知，auto 回退挂账 FIXME(calc-track-mixed)）。
+        assert_eq!(parse_length_percentage("calc(30% + 40px)", 16.0, 0.0, 0.0), None);
+        assert_eq!(parse_length_percentage("calc(20% + 1em)", 16.0, 0.0, 0.0), None);
+    }
+
+    /// 轨道级恒等：calc 纯长度轨道与同值裸长度轨道同构；混型轨道维持 auto。
+    #[test]
+    fn calc_track_matches_bare_length_track() {
+        let calc_track = super::parse_single_track_with_context("calc(20px + 10px)", 16.0, 0.0, 0.0);
+        let ref_track = super::parse_single_track_with_context("30px", 16.0, 0.0, 0.0);
+        assert_eq!(calc_track, ref_track);
+
+        let mixed_track = super::parse_single_track_with_context("calc(30% + 40px)", 16.0, 0.0, 0.0);
+        let auto_track = super::parse_single_track_with_context("auto", 16.0, 0.0, 0.0);
+        assert_eq!(mixed_track, auto_track);
     }
 }

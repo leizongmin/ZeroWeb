@@ -44,7 +44,7 @@ pub use attr::{
     substitute_attr_values_fallback_forced, substitute_attr_values_fn_domain, substitute_attr_values_mixin,
     substitute_attr_values_readjudicate,
 };
-pub use calc_mix::{CalcMixItem, CalcMixWeight};
+pub use calc_mix::{CalcDimensionClass, CalcMixItem, CalcMixWeight, classify_calc_dimension};
 pub use color::*;
 pub use color_math::*;
 pub use dashed_function::dashed_function_value_valid;

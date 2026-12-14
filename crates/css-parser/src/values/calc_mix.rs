@@ -141,6 +141,69 @@ pub(crate) fn expr_has_percentage_leaf_outside_progress(expr: &CalcExpr) -> bool
     }
 }
 
+/// calc 表达式维度分型（css-values-4 §10.5 混合型别；k383② 轨道尺寸消费面）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CalcDimensionClass {
+    /// 无百分比叶：纯 `<length>`（px/em/rem/视口等）或纯 number——长度消费方
+    /// 可静态求值。
+    PureLength,
+    /// 有百分比叶且无非百分比长度叶：% 和可在归一基准下静态求值
+    /// （parent_length=1 消去基准后值为分数）。
+    PurePercentage,
+    /// 百分比叶与非百分比长度叶并存：%＋px 混合，需消费方提供容器基方可
+    /// 求值（轨道尺寸消费面转换期无容器基 → 拒）。
+    Mixed,
+}
+
+/// calc 表达式维度分型（分类语义见 [`CalcDimensionClass`]）——k383② 轨道
+/// 尺寸臂三臂分派用（纯长度求值钳 0／纯百分比归一求值／混型拒）。
+///
+/// 非 `<length>` 维度叶（Number/Time/Resolution/tree-counting）不计入分型；
+/// anchor()/anchor-size() 叶锚几何在函数内消解（fallback 槽）不外泄维度；
+/// progress() 实参（含 % 叶）在函数内比值消解为 number 不外泄维度——
+/// [`expr_has_percentage_leaf_outside_progress`] 同口径。
+pub fn classify_calc_dimension(expr: &CalcExpr) -> CalcDimensionClass {
+    fn scan(expr: &CalcExpr, has_pct: &mut bool, has_len: &mut bool) {
+        match expr {
+            CalcExpr::Length(LengthValue::Percentage(_)) => *has_pct = true,
+            CalcExpr::Length(_) => *has_len = true,
+            CalcExpr::Number(_) | CalcExpr::Time(_) | CalcExpr::Resolution(_) | CalcExpr::TreeCounting(_) => {}
+            CalcExpr::BinaryOp(a, _, b) | CalcExpr::BinaryMathOp(_, a, b) => {
+                scan(a, has_pct, has_len);
+                scan(b, has_pct, has_len);
+            }
+            CalcExpr::Min(args) | CalcExpr::Max(args) => {
+                for a in args {
+                    scan(a, has_pct, has_len);
+                }
+            }
+            CalcExpr::Clamp { min, val, max } => {
+                scan(min, has_pct, has_len);
+                scan(val, has_pct, has_len);
+                scan(max, has_pct, has_len);
+            }
+            CalcExpr::UnaryOp(_, inner) => scan(inner, has_pct, has_len),
+            CalcExpr::Mix(items) => {
+                for it in items {
+                    scan(&it.value, has_pct, has_len);
+                    if let Some(CalcMixWeight::Expr(w)) = &it.weight {
+                        scan(w, has_pct, has_len);
+                    }
+                }
+            }
+            CalcExpr::Anchor { .. } | CalcExpr::Progress { .. } => {}
+        }
+    }
+    let mut has_pct = false;
+    let mut has_len = false;
+    scan(expr, &mut has_pct, &mut has_len);
+    match (has_pct, has_len) {
+        (false, _) => CalcDimensionClass::PureLength,
+        (true, false) => CalcDimensionClass::PurePercentage,
+        (true, true) => CalcDimensionClass::Mixed,
+    }
+}
+
 /// 树内是否含 calc-mix 节点（嵌套和串折叠路由——顶层非 Mix 但树内嵌
 /// calc-mix() 时 serialize_math 走 canonical 和串臂）。
 pub(crate) fn expr_contains_mix(expr: &CalcExpr) -> bool {
