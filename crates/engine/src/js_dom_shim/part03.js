@@ -35422,6 +35422,36 @@
   }
   function _zwOuterHTMLSet(markup) {
     var node = this;
+    // 刀k388（M3 XML gate plain 臂首装 TT 管道）：XML 文档 outerHTML compliant
+    // string 管道——**仅 XML 文档启用**（非 XML plain 面保持无管道既有行为零
+    // 漂移；trap 世界 outerHTML 走 part04 代理臂不经此处）。字符串入参 sinkValue
+    // 转换（缺 createHTML/回调 null → TypeError＝xml-document-sanitizer outerHTML
+    // 抛出脸域；「provides both」脸 createHTML 已调同绿）；TrustedHTML 品牌直落
+    // 零回调（下方 `_zwFragmentAdded` 既有 String 化收品牌 toString——data）；
+    // 零审门/CPO/净化（TT spec compliant input 对 XML 文档落回 compliant string，
+    // parser-options 整段不咨询——「without calling createParserOptions」脸钉死）。
+    // 判据＝文档 contentType 含 'xml'：createDocument/new Document 印
+    // `__zwContentType` 槽（part06/part03），DOMParser/responseXML 产物 plain own
+    // `contentType`（part02）——slot 缺席回落 plain（XMLSerializer xmlMime 探测
+    // 同形）；text/html 不含 'xml' 零涉。
+    // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-input-algorithm
+    var _pohXmlK388 = false;
+    var _pohBrandK388 = false;
+    try {
+      var _pohOdK388 = node && node.ownerDocument;
+      var _pohCtK388 = _pohOdK388 ? String(
+        (_pohOdK388.__zwContentType !== undefined ? _pohOdK388.__zwContentType
+          : _pohOdK388.contentType) || '') : '';
+      _pohXmlK388 = _pohCtK388.indexOf('xml') !== -1;
+      _pohBrandK388 = _pohXmlK388 && markup !== null && markup !== undefined
+        && typeof markup === 'object' && markup.__zwTtData !== undefined;
+    } catch (_ePohXml388) {}
+    if (_pohXmlK388 && !_pohBrandK388
+        && typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
+        && typeof globalThis.__zwTtSinkValue === 'function') {
+      markup = String(globalThis.__zwTtSinkValue('TrustedHTML', markup == null ? '' : markup,
+        'Element outerHTML'));
+    }
     var parent = null;
     try { parent = node.parentNode; } catch (_eOhP) { parent = null; }
     if (!parent || typeof parent !== 'object') return;
@@ -40901,6 +40931,48 @@ return e;
             }
           })(headEl);
           if (_k212found) return _k212found;
+        }
+        // 刀k388（M3 XML 下钻）：XML 型 detached 文档 queryOne 根子树扫——
+        // createDocument 印 `__zwContentType` 含 'xml'（createHTMLDocument
+        // 'text/html' 零涉），其 documentElement 由 createElement(NS)+appendChild
+        // 建、不入 R159 detHtml 结构树（body/head/html + body 内容树），queryBody
+        // 恒 miss；queryAll 既有全 doc 树走查零变化（探针 DIAG3 docQSA=4 实证），
+        // 仅补 queryOne miss 后的 documentElement 子树扫。tag/#id 两形（#id 走
+        // getAttribute；tag XML 大小写敏感恒等），复杂选择器集成挂账 FIXME 同
+        // k212 headEl 形。xml-document-sanitizer outerHTML 脸
+        // `doc.querySelector('#xml-span')` 钉面。
+        // https://dom.spec.whatwg.org/#dom-parentnode-queryselector
+        var _k388ct = '';
+        try {
+          _k388ct = String((doc && doc.__zwContentType !== undefined
+            ? doc.__zwContentType : (doc && doc.contentType)) || '');
+        } catch (_eK388ct) {}
+        if (_k388ct.indexOf('xml') !== -1) {
+          var _k388sel = String(sel == null ? '' : sel).trim();
+          var _k388root = null;
+          try { _k388root = doc.documentElement; } catch (_eK388re) { _k388root = null; }
+          var _k388found = null;
+          (function _k388w(nd) {
+            if (_k388found || !nd || nd.nodeType !== 1) return;
+            var _k388hit = false;
+            if (_k388sel.charAt(0) === '#') {
+              try {
+                _k388hit = typeof nd.getAttribute === 'function'
+                  && nd.getAttribute('id') === _k388sel.slice(1);
+              } catch (_eK388id) {}
+            } else if (/^[a-zA-Z][\w-]*$/.test(_k388sel)) {
+              var _k388ln = '';
+              try { _k388ln = String(nd.localName != null ? nd.localName : (nd.tagName || '')); } catch (_eK388ln) {}
+              _k388hit = _k388ln === _k388sel; // XML 大小写敏感恒等
+            }
+            if (_k388hit) { _k388found = nd; return; }
+            var _k388kc = nd.childNodes || [];
+            for (var _k388i = 0; _k388i < _k388kc.length; _k388i++) {
+              _k388w(_k388kc[_k388i]);
+              if (_k388found) return;
+            }
+          })(_k388root);
+          if (_k388found) return _k388found;
         }
         return null;
       }

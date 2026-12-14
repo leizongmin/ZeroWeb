@@ -20669,16 +20669,48 @@
               //（既有观察序零漂移——先审记回调、后转换串、末净化）。
               // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
               var _ihSinkK385b = _ihShadowRoot ? 'ShadowRoot innerHTML' : 'Element innerHTML';
+              // 刀k388（M3 XML gate 外推 setter 臂，part03 iAH plain 臂同形）：XML 文档
+              // innerHTML 零审门/CPO 咨询——TT spec compliant input 对 XML 文档落回
+              // compliant string（parser-options 审门整段不咨询）。判据＝文档
+              // contentType 含 'xml'：createDocument/new Document 印 `__zwContentType`
+              // 槽（part06/part03），DOMParser.parseFromString/responseXML 产物为
+              // plain own `contentType`（part02）——slot 缺席回落 plain
+              //（XMLSerializer xmlMime 探测同形）；text/html 不含 'xml' 零涉。
+              // 文档型门只豁免审门/刀⑩ CPO 链——**字符串入参保留 sinkValue 转换**
+              //（缺 createHTML/回调 null → TypeError＝xml-document-sanitizer
+              // DOMParser/XHR 抛出脸域；「provides both」脸 createHTML 已调＋CPO
+              // 未调＋sanitizer 不串级同绿）；**TrustedHTML 品牌入参直落零回调**
+              //（_ihVal 已是本臂首行 String(value)——TrustedHTML toString 即 data）。
+              // 品牌判别＝`__zwTtData` 非枚举 own 槽（part12 工厂挂，forge 不可及）。
+              // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-input-algorithm
+              var _ihXmlK388 = false;
+              var _ihBrandK388 = false;
+              try {
+                var _ihOdK388 = _ihShadowRoot ? null : _makeProxy(sel, handle).ownerDocument;
+                var _ihCtK388 = _ihOdK388 ? String(
+                  (_ihOdK388.__zwContentType !== undefined ? _ihOdK388.__zwContentType
+                    : _ihOdK388.contentType) || '') : '';
+                _ihXmlK388 = _ihCtK388.indexOf('xml') !== -1;
+                _ihBrandK388 = _ihXmlK388 && value !== null && value !== undefined
+                  && typeof value === 'object' && value.__zwTtData !== undefined;
+              } catch (_eIhXml388) {}
               var _ihViaK385b = false;
               var _ihRsk385b = false;
               var _ihPoOptK385b = null;
-              if (typeof globalThis.__zwPosVetParserOptions === 'function') {
+              if (!_ihXmlK388 && typeof globalThis.__zwPosVetParserOptions === 'function') {
                 var _ihPrK385b = globalThis.__zwPosVetParserOptions({ runScripts: false }, _ihSinkK385b, false);
                 _ihPoOptK385b = _ihPrK385b.options;
                 _ihViaK385b = _ihPrK385b.viaPolicy === true;
                 _ihRsk385b = !!(_ihPoOptK385b && _ihPoOptK385b.runScripts === true);
               }
-              if (!_ihViaK385b) {
+              if (_ihXmlK388) {
+                // XML 字符串路径：sinkValue only（零审门/零净化——_ihPoOptK385b 恒
+                // null 串级臂自然跳过）；品牌直落＝_ihVal 保持首行 String(value)。
+                if (!_ihBrandK388) {
+                  _ihVal = String(globalThis.__zwTtSinkValue('TrustedHTML', value === null ? '' : value,
+                    _ihSinkK385b));
+                }
+              } else if (!_ihViaK385b) {
                 // 管道收 **raw** 值（null 已归一 ''；TT 实例保品牌——先 String 化会毁
                 // isHTML 判定，探针 zz-knife3b2-probe p03 实证），管道内做 String 化。
                 _ihVal = String(globalThis.__zwTtSinkValue('TrustedHTML', value === null ? '' : value,
@@ -21549,6 +21581,25 @@
           // 管道（default-policy null 臂读回 ""）。非 enforcement 页零变化。
           // https://w3c.github.io/webappsec-trusted-types/dist/spec/#the-outerhtml-property
           var _ohM2Roots = null; // 刀k385b：政策通道 runScripts roots（三写路径各自落值）
+          // 刀k388（M3 XML gate 外推 setter 臂，innerHTML 臂同形）：XML 文档 outerHTML
+          // 零审门/CPO 咨询——TT spec compliant input 对 XML 文档落回 compliant
+          // string（parser-options 审门整段不咨询）。判据＝文档 contentType 含 'xml'
+          //（`__zwContentType` 槽缺席回落 plain own `contentType`——DOMParser/XHR
+          // 产物形；text/html 不含 'xml' 零涉）。字符串入参保留 sinkValue 转换
+          //（缺 createHTML → TypeError）；TrustedHTML 品牌入参直落零回调（品牌判别
+          // ＝`__zwTtData` 非枚举 own 槽）。
+          // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-input-algorithm
+          var _ohXmlK388 = false;
+          var _ohBrandK388 = false;
+          try {
+            var _ohOdK388 = _makeProxy(sel, handle).ownerDocument;
+            var _ohCtK388 = _ohOdK388 ? String(
+              (_ohOdK388.__zwContentType !== undefined ? _ohOdK388.__zwContentType
+                : _ohOdK388.contentType) || '') : '';
+            _ohXmlK388 = _ohCtK388.indexOf('xml') !== -1;
+            _ohBrandK388 = _ohXmlK388 && value !== null && value !== undefined
+              && typeof value === 'object' && value.__zwTtData !== undefined;
+          } catch (_eOhXml388) {}
           if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
               && typeof globalThis.__zwTtSinkValue === 'function') {
             // 刀k385b：审门前置＋ initial `{runScripts: false}`＋ viaPolicy 跳过
@@ -21558,13 +21609,23 @@
             var _ohViaK385b = false;
             var _ohRsk385b = false;
             var _ohPoOptK385b = null;
-            if (typeof globalThis.__zwPosVetParserOptions === 'function') {
+            if (!_ohXmlK388 && typeof globalThis.__zwPosVetParserOptions === 'function') {
               var _ohPrK385b = globalThis.__zwPosVetParserOptions({ runScripts: false }, 'Element outerHTML', false);
               _ohPoOptK385b = _ohPrK385b.options;
               _ohViaK385b = _ohPrK385b.viaPolicy === true;
               _ohRsk385b = !!(_ohPoOptK385b && _ohPoOptK385b.runScripts === true);
             }
-            if (!_ohViaK385b) {
+            if (_ohXmlK388) {
+              // XML 字符串路径：sinkValue only（零审门/零净化——_ohPoOptK385b 恒
+              // null 串级臂自然跳过）；品牌直落＝管道整体跳过，_ohVal 落入下方
+              // XML 直落串化臂（21544 预 String 化毁品牌判定，此处以 raw 重算）。
+              if (!_ohBrandK388) {
+                _ohVal = String(globalThis.__zwTtSinkValue('TrustedHTML', value === null ? '' : value,
+                  'Element outerHTML'));
+              } else {
+                _ohVal = String(value == null ? '' : value);
+              }
+            } else if (!_ohViaK385b) {
               // 管道收 **raw** 值（null 已归一 ''；TT 实例保品牌——探针 p09 实证先
               // String 化毁 isHTML 判定），管道内做 String 化。
               _ohVal = String(globalThis.__zwTtSinkValue('TrustedHTML', value === null ? '' : value,

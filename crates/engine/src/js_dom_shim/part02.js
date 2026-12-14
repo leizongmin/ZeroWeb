@@ -7199,6 +7199,131 @@
     this.nodeValue = type === 3 ? '' : null;
     this._attrs = {};
   }
+  // 刀k388（M3 XML setter 面收残）：XML 域 createElement 产物 innerHTML/查询面
+  // 共享嫁接（双工厂消费：DOMParser 轻量产物 + k200 XHR `_zwXmlNode` 产物——
+  // 两产物旧形态各自缺面：轻量无 innerHTML 描述符（赋值静默落 own 属性 no-op：
+  // enforced 页不抛、createHTML 不触＝xml-document-sanitizer DOMParser 双脸钉面）
+  // ＋无 querySelector（探针 P2「elem.querySelector is not a function」定谳）；
+  // k200 产物经 E2 k176 登记后赋值落 k123 `_k123Slot` own data 槽同形静默——
+  // 「did not throw」＋createHTMLCalled false 双脸同根因）。本嫁接仅 XML 域可达
+  // （HTML 分流 `__zwDocCreateElementFor` 先行返回），set 臂即 XML 文档 TT 管道：
+  // **字符串入参保留 sinkValue 转换**（缺 createHTML/回调 null → TypeError＝抛出
+  // 脸域；「provides both」脸 createHTML 已调同绿），**TrustedHTML 品牌入参
+  // `__zwTtData` 直落零回调**（判别＝非枚举 own 槽），零审门/CPO（TT spec
+  // compliant input 对 XML 文档落回 compliant string，parser-options 整段不咨询）。
+  // 解析插复用 plain 世界 `_zwFragmentAdded`（part03 函数声明——外层单 IIFE 提升
+  // 跨 part 裸名可达，part05 R181 先例），替换语义同步维护 children/parentNode
+  //（k344 replaceChildren 同形；`children` 缺席时按需建——_zwXmlNode 产物无此槽）。
+  // get 臂序列化（Text/CDATA/Comment + 元素 outerHTML——part05 R181 getter 形；
+  // data 缺席回落 nodeValue——_zwXmlNode 文本节点只置 nodeValue）。
+  // 查询面单选择器 tag/#id 两形（Element 语境 descendants-only 不含自身——spec
+  // #dom-parentnode-queryselector；XML 大小写敏感恒等）。
+  // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-input-algorithm
+  function _zwXmlElemGraftK388(n) {
+    Object.defineProperty(n, 'innerHTML', {
+      configurable: true,
+      get: function () {
+        var _k388s = '';
+        var _k388k = n.childNodes || [];
+        for (var _k388gi = 0; _k388gi < _k388k.length; _k388gi++) {
+          var _k388c = _k388k[_k388gi];
+          if (!_k388c) continue;
+          if (_k388c.nodeType === 3 || _k388c.nodeType === 4) {
+            var _k388d = _k388c.data != null ? _k388c.data : _k388c.nodeValue;
+            _k388s += String(_k388d != null ? _k388d : '');
+          } else if (_k388c.nodeType === 8) {
+            var _k388cd = _k388c.data != null ? _k388c.data : _k388c.nodeValue;
+            _k388s += '<!--' + String(_k388cd != null ? _k388cd : '') + '-->';
+          } else if (_k388c.nodeType === 1 && typeof _k388c.outerHTML === 'string') {
+            _k388s += _k388c.outerHTML;
+          }
+        }
+        return _k388s;
+      },
+      set: function (v) {
+        var _lcBrandK388 = v !== null && v !== undefined
+          && typeof v === 'object' && v.__zwTtData !== undefined;
+        if (!_lcBrandK388
+            && typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
+            && typeof globalThis.__zwTtSinkValue === 'function') {
+          v = String(globalThis.__zwTtSinkValue('TrustedHTML', v == null ? '' : v,
+            'Element innerHTML'));
+        }
+        var _k388kids = [];
+        try { _k388kids = _zwFragmentAdded(String(v == null ? '' : v)); } catch (_e388p) { _k388kids = []; }
+        var _k388old = (n.childNodes || []).slice();
+        n.childNodes.length = 0;
+        if (!n.children) _zwK91Set(n, 'children', []);
+        n.children.length = 0;
+        for (var _k388o = 0; _k388o < _k388old.length; _k388o++) {
+          try { _zwK91Set(_k388old[_k388o], 'parentNode', null); } catch (_e388un) {}
+        }
+        for (var _k388a = 0; _k388a < _k388kids.length; _k388a++) {
+          var _k388c2 = _k388kids[_k388a];
+          if (!_k388c2) continue;
+          n.childNodes.push(_k388c2);
+          if (_k388c2.nodeType === 1) n.children.push(_k388c2);
+          try { _zwK91Set(_k388c2, 'parentNode', n); } catch (_e388pl) {}
+        }
+      },
+    });
+    n.querySelector = function (sel) {
+      var _k388want = String(sel == null ? '' : sel).trim();
+      var _k388out = null;
+      var _k388w = function (nd) {
+        if (_k388out || !nd || nd.nodeType !== 1) return;
+        var _k388hit = false;
+        if (_k388want.charAt(0) === '#') {
+          try {
+            _k388hit = typeof nd.getAttribute === 'function'
+              && nd.getAttribute('id') === _k388want.slice(1);
+          } catch (_e388q) {}
+        } else {
+          var _k388ln = '';
+          try { _k388ln = String(nd.localName != null ? nd.localName : (nd.tagName || '')); } catch (_e388l) {}
+          _k388hit = _k388ln === _k388want; // XML 大小写敏感恒等
+        }
+        if (_k388hit) { _k388out = nd; return; }
+        var _k388kc = nd.childNodes || [];
+        for (var _k388i = 0; _k388i < _k388kc.length; _k388i++) {
+          _k388w(_k388kc[_k388i]);
+          if (_k388out) return;
+        }
+      };
+      var _k388kc0 = n.childNodes || [];
+      for (var _k388si = 0; _k388si < _k388kc0.length; _k388si++) {
+        _k388w(_k388kc0[_k388si]);
+        if (_k388out) break;
+      }
+      return _k388out;
+    };
+    n.querySelectorAll = function (sel) {
+      var _k388want = String(sel == null ? '' : sel).trim();
+      var _k388hits = [];
+      var _k388match = function (nd) {
+        if (!nd || nd.nodeType !== 1) return false;
+        if (_k388want.charAt(0) === '#') {
+          try {
+            return typeof nd.getAttribute === 'function'
+              && nd.getAttribute('id') === _k388want.slice(1);
+          } catch (_e388q) { return false; }
+        }
+        var _k388ln = '';
+        try { _k388ln = String(nd.localName != null ? nd.localName : (nd.tagName || '')); } catch (_e388l) {}
+        return _k388ln === _k388want; // XML 大小写敏感恒等
+      };
+      (function _k388w(nd) {
+        if (!nd) return;
+        var _k388kc = nd.childNodes || [];
+        for (var _k388i = 0; _k388i < _k388kc.length; _k388i++) {
+          var _k388c = _k388kc[_k388i];
+          if (_k388match(_k388c)) _k388hits.push(_k388c);
+          _k388w(_k388c);
+        }
+      })(n);
+      return _k388hits;
+    };
+  }
   _zwXmlNode.prototype.appendChild = function (c) {
     // s10k30 刀㉚（wptfyi-dom）：fragment/ShadowRoot 展平臂（spec pre-insert：fragment
     // 逐子移入原容器——WPT adopted-callback Moving template content / Moving the
@@ -7574,6 +7699,15 @@
           Object.setPrototypeOf(el, globalThis.Element.prototype);
         }
       } catch (_eK200Ce) {}
+      // 刀k388：k176 身份登记——Element.prototype 链尾接后
+      // Node.prototype.isPrototypeOf(el) 恒真，未登记即 k123 `_k123Accessor` 品牌门
+      // `Illegal invocation`（throw 脸旧形以该 TypeError 假绿）；登记后赋值改落
+      // k123 `_k123Slot` own data 槽——同样静默（「did not throw」＋createHTML
+      // 不触＝provides-both 脸钉面）。真管道＝下方 innerHTML/查询面共享嫁接
+      //（own accessor 遮蔽 k123 原型 stub，XML setter 域见 helper 注记）。
+      try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(el); } catch (_eK388reg) {}
+      // 刀k388：innerHTML/querySelector 面共享嫁接（DOMParser 轻量产物同款）。
+      try { _zwXmlElemGraftK388(el); } catch (_eK388gr2) {}
       return el;
     };
     // k199（s10k199）：adoptNode 面（spec
@@ -8698,6 +8832,9 @@
           }
         },
       });
+      // 刀k388（M3 XML setter 面收残）：innerHTML/查询面共享嫁接——形与 k200
+      // XHR 产物同款（_zwXmlElemGraftK388，本文件 _zwXmlNode 域共享 helper）。
+      try { _zwXmlElemGraftK388(n); } catch (_eK388gr) {}
       // 刀176：真平台对象身份登记（k176 注册表——createElementNS 同源复用本对象）。
       try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(n); } catch (_eK176xn) {}
       return n;
