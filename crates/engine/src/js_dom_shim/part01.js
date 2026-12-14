@@ -1582,6 +1582,23 @@
     var _p110Type = _zwPopoverTypeOrImplicit(sel, handle); // 刀k209：menulist 隐式 popover 资格
     if (_p110Type === null) throw new (globalThis.DOMException || DOMException)('showPopover: not a popover element', 'NotSupportedError');
     if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('showPopover: element is not connected', 'InvalidStateError');
+    // 刀k315：check popover validity fullscreen 臂——元素为当前 fullscreen element
+    //（刀k313 栈成员判定，栈顶 = document.fullscreenElement）→ InvalidStateError。
+    // 现行 `_zwTopLayer[key]` 分支只覆盖 popover/dialog 入册（requestFullscreen 不入
+    // _zwTopLayer——part04 enter step 仅 _fsStack.push），fullscreen 包含态 showPopover
+    // 误走下方静默 return；组合页 L116「already-fullscreen should throw
+    // InvalidStateError」钉面（fullscreen 占用 top layer 不可再入 popover showing 态）。
+    // 栈存 raw 键（part04 push 用闭包 key），本函数入参经刀k265 stable 化（adopt 域
+    // '@h'——组合页探针实证 'div.fullscreen'→'@__n12'）；双向域各比一次：raw==raw
+    //（raw 调用方）∪ stable(栈员)==stable（k265 stable 调用方，与 k313
+    // _fsInShowingPopover 同款换域查询）。
+    // https://html.spec.whatwg.org/multipage/popover.html#check-popover-validity
+    for (var _k315Fsi = 0; _k315Fsi < _fsStack.length; _k315Fsi++) {
+      if (_fsStack[_k315Fsi].k === key ||
+          _zwPvStableKey(_fsStack[_k315Fsi].k, _fsStack[_k315Fsi].hnd, undefined) === key) {
+        throw new (globalThis.DOMException || DOMException)('showPopover: element is a fullscreen element', 'InvalidStateError');
+      }
+    }
     if (_zwTopLayer[key]) {
       if (_zwDialogModal[key]) throw new (globalThis.DOMException || DOMException)('showPopover: element is already a showing modal dialog', 'InvalidStateError');
       return;
