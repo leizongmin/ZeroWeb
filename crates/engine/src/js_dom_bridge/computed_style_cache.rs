@@ -2333,6 +2333,120 @@ fn grid_track_list_has_intrinsic_auto_repeat(value: &str) -> bool {
     false
 }
 
+/// ZW-K3837 刀面指纹（track list computed font 相对长度解析）：bin 内
+/// grep -a 可验。`#[used]` 防 DCE 剥除（k267/k268 constants 不物化课）。
+#[used]
+#[allow(dead_code)]
+static K3837_TRACKLIST_EMRESOLVE_FACE: [u8; 21] = *b"ZW-K3837-EMRESOLVE-01";
+
+/// k383⑦（css-grid-1 §7.2.5 computed value of a track listing）串级解析：
+/// computed track list 中每个 <length-percentage> 以 computed 形参列——font
+/// 相对长度按所属元素字号绝对化为 px（R5193/own_font_size_px 同口径，字号
+/// 由调用方 [`super::computed_style::serialize_computed_property_impl`] 的
+/// font_size_px 传入）；%（相对轨道参考尺寸）、fr、关键词、线名不属长度解
+/// 析，原样保留。分词按运行段（[0-9A-Za-z.+-] 连续段）扫：段尾 ci "em" 且
+/// 数字前缀可完整解析 → 以 px 改写；其余段逐字原样（specified 串化空白形
+/// 态零漂移）。calc() 体内跳过改写：FIXME computed calc 折叠通道未建（含
+/// %，withcontent 页 `calc(30% + 40px)` 挂账），半改写只会产出
+/// "calc(10px + 20px)" 类非规范中间形，calc 域整族维持挂账。rem 根依赖面
+/// 维持记档候选（R4643 口径）。
+/// https://drafts.csswg.org/css-grid-1/#grid-template-columns
+pub(crate) fn resolve_track_list_font_relative(value: &str, font_size_px: f64) -> String {
+    // 快路径：串内无 e/E 即不可能有 em 段，恒等返回（绝大多数键零开销）。
+    if !value.as_bytes().iter().any(|&b| b == b'e' || b == b'E') {
+        return value.to_string();
+    }
+    // 第一遍：标记 calc( … ) 体内字节（栈记每层 '(' 是否处于 calc 体，含嵌套）。
+    let bytes = value.as_bytes();
+    let mut in_calc = vec![false; bytes.len()];
+    let mut stack: Vec<bool> = Vec::new();
+    let mut calc_depth = 0usize;
+    let mut run: Option<usize> = None;
+    for (i, &b) in bytes.iter().enumerate() {
+        // 先于运行段早退标记：calc 体内的运行段字节（数字/字母）也必须入标记，
+        // 否则体内 em 数字段漏标被改写（k383⑦ 钉测 g2 实证）。
+        if calc_depth > 0 {
+            in_calc[i] = true;
+        }
+        if is_track_list_run_byte(b) {
+            if run.is_none() {
+                run = Some(i);
+            }
+            continue;
+        }
+        if b == b'(' {
+            let is_calc_fn = run.is_some_and(|s| bytes[s..i].eq_ignore_ascii_case(b"calc"));
+            let inside = calc_depth > 0;
+            stack.push(inside || is_calc_fn);
+            if inside || is_calc_fn {
+                calc_depth += 1;
+            }
+        } else if b == b')' && stack.pop() == Some(true) {
+            calc_depth -= 1;
+        }
+        run = None;
+        if calc_depth > 0 {
+            in_calc[i] = true;
+        }
+    }
+    // 第二遍：运行段逐段判读改写，段外字节按字符原样复制（UTF-8 安全）。
+    let mut out = String::with_capacity(value.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        let starts_number = (b.is_ascii_digit()
+            || (matches!(b, b'+' | b'-' | b'.') && bytes.get(i + 1).is_some_and(|c| c.is_ascii_digit())))
+            && (i == 0 || !is_track_list_run_byte(bytes[i - 1]));
+        if !starts_number {
+            // i 恒在字符边界（运行段字节集全 ASCII，非运行段按整字推进）。
+            let ch = value[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+            continue;
+        }
+        let mut j = i;
+        while j < bytes.len() && is_track_list_run_byte(bytes[j]) {
+            j += 1;
+        }
+        let run_text = &value[i..j];
+        match em_run_as_px(run_text, font_size_px).filter(|_| !in_calc[i]) {
+            Some(px) => out.push_str(&px),
+            None => out.push_str(run_text),
+        }
+        i = j;
+    }
+    out
+}
+
+/// 运行段字节判据：CSS 数字/单位/ident 连续段字符（ASCII）。
+fn is_track_list_run_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-')
+}
+
+/// 运行段 → px 串：尾缀 ci "em" 且去尾缀后可完整解析为 f64 的段改写为
+/// `<数值×字号>px`（整数形态免小数尾巴，其余走 f64 最短往返）；其余段
+/// None 原样。`2rem` 尾缀 "em" 但前缀 "2r" 解析失败→None（rem 不动）；
+/// 线名 `item` 尾缀 "em" 但前缀非数→None。
+fn em_run_as_px(run: &str, font_size_px: f64) -> Option<String> {
+    let b = run.as_bytes();
+    if b.len() < 3
+        || !(b[b.len() - 1] == b'm' || b[b.len() - 1] == b'M')
+        || !(b[b.len() - 2] == b'e' || b[b.len() - 2] == b'E')
+    {
+        return None;
+    }
+    let n: f64 = run[..run.len() - 2].parse().ok()?;
+    if !n.is_finite() {
+        return None;
+    }
+    let px = n * font_size_px;
+    if px == px.trunc() && px.abs() < 1e15 {
+        Some(format!("{}px", px as i64))
+    } else {
+        Some(format!("{}px", px))
+    }
+}
+
 pub(crate) fn grid_resolved_for_selector(
     sel: &str,
     prop: &str,

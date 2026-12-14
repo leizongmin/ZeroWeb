@@ -1912,8 +1912,20 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         // ── Grid 轨道簇（R2740）── Option<String> 存原始 specified 值（apply.rs 未展开 repeat()，
         // 故 repeat() diverge Chromium 展开，pre-existing 解析限制；非 repeat 的固定/fr/minmax 一致）。
         // grid-template-* 初始 none；grid-auto-* 初始 auto（CSS Grid §6.1/§6.4）。
-        "grid-template-columns" => opt_css_string(&style.grid_template_columns, "none"),
-        "grid-template-rows" => opt_css_string(&style.grid_template_rows, "none"),
+        // k383⑦（css-grid-1 §7.2.5 computed track list）：resolved 值特例通道
+        // （grid_resolved_for_selector used/⑥ 塌缩臂）之外的 computed 回落臂，
+        // 轨道串按元素字号解析 font 相对长度（em→px；%/fr/线名原样；calc 体
+        // 跳过挂账）。
+        "grid-template-columns" => style
+            .grid_template_columns
+            .as_deref()
+            .map(|v| super::computed_style_cache::resolve_track_list_font_relative(v, font_size_px))
+            .unwrap_or_else(|| "none".to_string()),
+        "grid-template-rows" => style
+            .grid_template_rows
+            .as_deref()
+            .map(|v| super::computed_style_cache::resolve_track_list_font_relative(v, font_size_px))
+            .unwrap_or_else(|| "none".to_string()),
         "grid-template-areas" => opt_css_string(&style.grid_template_areas, "none"),
         // ── grid-template 简写（R2766）── rows/columns/areas 三 longhand（Option<String> 原始串）重组。
         // Chromium 150 oracle：全 none→"none"；areas==none→"<rows> / <cols>"；areas!=none→引号区域与行尺寸

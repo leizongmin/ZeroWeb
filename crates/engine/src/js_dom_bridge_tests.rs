@@ -753,3 +753,7 @@ include!("js_dom_bridge_tests/part255_k385_tt_parser_options_pins.rs");
 // resolved 非 grid 容器内在 auto-repeat 整列塌缩 "none"（tentative 臂）＋定值/
 // 固定次数/无 repeat 回显零漂移控制臂（面注释见文件头）。
 include!("js_dom_bridge_tests/part256_k3836_nongrid_resolved_pins.rs");
+// 刀k383⑦（wptfyi-css，2026-12-14）：getComputedStyle grid-template-columns/rows
+// computed 轨道串 font 相对长度解析（em→px；%/fr/线名/rem 原样、calc 体跳过）
+// ＋px 现值恒等控制臂（面注释见文件头）。
+include!("js_dom_bridge_tests/part257_k3837_tracklist_emresolve_pins.rs");
