@@ -210,6 +210,11 @@ pub fn parse_grid_template_areas_value(value: &str) -> Option<Option<String>> {
 #[allow(dead_code)]
 static K383_EMPTYLINEGROUP_FACE: [u8; 29] = *b"ZW-K383-EMPTYLINEGROUP-ARM-01";
 
+// k383⑩ 刀面指纹（template 通道连续线名组拒收）：bin 内 grep -a 可验。
+#[used]
+#[allow(dead_code)]
+static K38310_NAMESEQ_FACE: [u8; 24] = *b"ZW-K38310-NAMESEQ-ARM-01";
+
 fn parse_grid_track_list(value: &str, allow_repeat: bool) -> Option<String> {
     let mut tokens = tokenize_grid_track_list(value)?;
     if tokens.is_empty() {
@@ -235,19 +240,35 @@ fn parse_grid_track_list(value: &str, allow_repeat: bool) -> Option<String> {
     }
 
     let mut explicit_track_count = 0usize;
+    // 刀 k383⑩（css-grid-1 §7.1.3 <track-list> 文法）：相邻词元是否线名组——
+    // 文法 `[ <line-names>? [ <track-size> | <track-repeat> ]+ <line-names>? ]+`
+    // 要求两线名组间必有 ≥1 轨尺寸词元（组仅可贴轨尺寸或居列首尾），连续组
+    // 病形 `[a] [b] auto [c d] [e]` 恒拒。空组已在上文丢弃（①透明口径），
+    // 本判读只见非空组。此前宽容受理后经 used 轨道串化泄漏（WPT
+    // grid-support-named-grid-lines-001 双页 24F：首形受理泄漏 `[a b] 0px
+    // [c d e]`，后续 11 病形写面正确拒收但真页不重置——粘滞传导同一串）。
+    // https://drafts.csswg.org/css-grid-1/#typedef-track-list
+    let mut prev_was_names = false;
     for token in &tokens {
         let count = if allow_repeat && grid_line_names_supported(token) {
+            if prev_was_names {
+                return None;
+            }
+            prev_was_names = true;
             0
-        } else if allow_repeat && grid_track_function_inner(token, "repeat").is_some() {
-            parse_grid_repeat_track_count(token)?
-        // fit-content(<length-percentage>) 于 template 与 auto 两族 track-size
-        // 文法均合法（css-grid-2 §track-sizing：fit-content() 属 track-size，
-        // repeat() 才是 template 专属——原参复用把 auto 族 fit-content 误拒，
-        // WPT css-typed-om grid-auto-columns-rows 页 fit-content(400px) 形）。
-        } else if grid_single_track_supported(token, true) {
-            1
         } else {
-            return None;
+            prev_was_names = false;
+            if allow_repeat && grid_track_function_inner(token, "repeat").is_some() {
+                parse_grid_repeat_track_count(token)?
+            // fit-content(<length-percentage>) 于 template 与 auto 两族 track-size
+            // 文法均合法（css-grid-2 §track-sizing：fit-content() 属 track-size，
+            // repeat() 才是 template 专属——原参复用把 auto 族 fit-content 误拒，
+            // WPT css-typed-om grid-auto-columns-rows 页 fit-content(400px) 形）。
+            } else if grid_single_track_supported(token, true) {
+                1
+            } else {
+                return None;
+            }
         };
         explicit_track_count = explicit_track_count.saturating_add(count);
         if explicit_track_count > i16::MAX as usize {
@@ -257,6 +278,8 @@ fn parse_grid_track_list(value: &str, allow_repeat: bool) -> Option<String> {
     (explicit_track_count > 0).then(|| tokens.join(" "))
 }
 
+// FIXME(k38310): repeat 体连续线名组未拒——<track-list> 文法同适用于 repeat
+// 体（`repeat(2, [a] [b] 10px)` 应拒），语料无锚未测，此轮不动既有受理面。
 pub(super) fn parse_grid_repeat_track_count(token: &str) -> Option<usize> {
     let inner = grid_track_function_inner(token, "repeat")?;
     let comma = find_top_level_comma(inner)?;
@@ -2262,5 +2285,44 @@ mod tests {
         // auto 族通道空组恒拒（allow_repeat=false 不入丢弃臂）。
         assert_eq!(parse_grid_auto_track_list("[] 150px"), None);
         assert_eq!(parse_grid_auto_track_list("[ ] 150px"), None);
+    }
+
+    /// 刀 k383⑩（css-grid-1 §7.1.3 <track-list>）：连续线名组恒拒（组间必有
+    /// ≥1 轨尺寸词元）——WPT grid-support-named-grid-lines-001 双页 wrong-values
+    /// 首形病形（受理泄漏 `[a b] 0px [c d e]` 后粘滞传导 24F）。
+    #[test]
+    fn parse_grid_track_list_rejects_consecutive_line_name_groups() {
+        // 双连续组（页 wrong-values 首形）。
+        assert_eq!(parse_grid_template_track_list("[a] [b] auto [c d] [e]"), None);
+        // 尾双组。
+        assert_eq!(parse_grid_template_track_list("auto [a] [b]"), None);
+        // 起双组。
+        assert_eq!(parse_grid_template_track_list("[a] [b] auto"), None);
+        // 既有病形恒拒口径不回潮（保留字组 / 非 ident 组零轨落轨检查拒）。
+        assert_eq!(parse_grid_template_track_list("[initial] auto"), None);
+    }
+
+    /// 刀 k383⑩ 控制臂：合法组-尺寸交替恒收（①空组透明口径不变）。
+    #[test]
+    fn parse_grid_track_list_accepts_separated_line_name_groups() {
+        // 组-尺寸交替（WPT valid 全谱形）。
+        assert_eq!(
+            parse_grid_template_track_list("[a] auto [b] auto [c]"),
+            Some(Some("[a] auto [b] auto [c]".to_string()))
+        );
+        assert_eq!(
+            parse_grid_template_track_list("[a] 10px [b c] 20%"),
+            Some(Some("[a] 10px [b c] 20%".to_string()))
+        );
+        // 尾组贴尺寸合法。
+        assert_eq!(
+            parse_grid_template_track_list("auto [b]"),
+            Some(Some("auto [b]".to_string()))
+        );
+        // 空组丢弃后不判相邻（①透明口径：`[] [] auto` 折 `auto`）。
+        assert_eq!(
+            parse_grid_template_track_list("[] [] auto"),
+            Some(Some("auto".to_string()))
+        );
     }
 }

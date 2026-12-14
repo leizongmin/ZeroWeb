@@ -762,3 +762,6 @@ include!("js_dom_bridge_tests/part257_k3837_tracklist_emresolve_pins.rs");
 // ＋恒等控制臂（面注释见文件头）。
 include!("js_dom_bridge_tests/part258_k3838_autotrack_calcfold_pins.rs");
 include!("js_dom_bridge_tests/part259_k3839_calctrack_mixed_basis_pins.rs");
+// k383⑩ 连续线名组 CSSOM 写面拒收（组间必有轨尺寸；拒收不入存储 + 合法
+// 交替形 raw echo 不回潮）。
+include!("js_dom_bridge_tests/part260_k38310_nameseq_pins.rs");
