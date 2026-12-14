@@ -806,14 +806,16 @@ fn test_style_priority_important_cssom_production_r3193() {
         .value;
     assert_eq!(nopri, "", "解析期无 !important → getPropertyPriority=''");
 
-    // 含 ':' 的值（url()）完整读回——旧 split(':') 致 'url(http' 截断，现按首 ':' 切分。
+    // 含 ':' 的值（url()）完整读回——旧 split(':') 致 'url(http' 截断，现按首 ':' 切分；
+    // 读回走 cssom 串化 canonical：url 补双引号（刀 STR-SER，cssom-1 §serializing URLs，
+    // Blink 活体 oracle file 探针 face = gCS 引号形/attr 原文保形）。
     let url = sandbox
         .execute("document.querySelector('#url').style.getPropertyValue('background')")
         .unwrap()
         .value;
     assert_eq!(
-        url, "url(http://x.png)",
-        "含 ':' 的值（url()）完整读回（旧 split(':') 截断）"
+        url, "url(\"http://x.png\")",
+        "含 ':' 的值（url()）完整读回 + 串化补引号（旧 split(':') 截断）"
     );
 
     // 写侧（apply 后验证）：setProperty 第三参 priority='important' → style 属性含 'color: red !important'；

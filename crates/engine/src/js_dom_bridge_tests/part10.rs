@@ -1282,9 +1282,10 @@ fn test_fetch_appends_cross_origin_request_origin() {
         "跨域 cors fetch 须追加 Origin：{:?}",
         wires[0]
     );
-    // 头名大小写不敏感（Fetch §5.1 sort-and-combine）——实现以 title-case 追加，字面量对齐 wire。
+    // 头名大小写不敏感（Fetch §5.1 sort-and-combine）——实现线缆名小写追加（刀 fsmall，
+    // wptserve JSON 回显按 wire 逐字；服务端 Rust 臂大小写不敏感零影响），字面量对齐 wire。
     assert!(
-        wires[0].contains("Origin\x1ehttps://www.example.test"),
+        wires[0].contains("origin\x1ehttps://www.example.test"),
         "Origin 值 = 文档 origin：{:?}",
         wires[0]
     );
@@ -1295,7 +1296,7 @@ fn test_fetch_appends_cross_origin_request_origin() {
     );
     assert!(
         has_origin_header(&wires[2])
-            && wires[2].contains("Origin\x1ehttps://www.example.test")
+            && wires[2].contains("origin\x1ehttps://www.example.test")
             && !wires[2].to_ascii_lowercase().contains("evil.example"),
         "页面伪造 Origin 被 guard 剥离，实现补文档 origin：{:?}",
         wires[2]
