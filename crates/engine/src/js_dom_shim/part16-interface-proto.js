@@ -1353,6 +1353,14 @@
             return old.apply(this, arguments);
           };
           fn._zwK93Arity = req;
+          // 防环（刀k392 勘验，2026-12-15）：old 为 _defOp 路由 fn 时（原型无
+          // 真实现、路由沿 this[name] 动态转发），壳体 old.apply=路由 → 路由重
+          // 解析 this[name] 撞回壳＝互调死环（parseHTML docEl 站 own 属性族缺席
+          // 元素栈溢出实证：sanitizer-custom-elements-is parseHTML html 臂 6 脸
+          // Maximum call stack size exceeded）。壳继承路由标记（90-D 先例同形
+          // part18:1032）——转发器撞壳即判 route 短路 throw，不再 apply 成环；
+          // 真实现落地（own/更近原型）时壳照常包真实现零影响。
+          if (old.__zwK80Route === true) fn.__zwK80Route = true;
           try { Object.defineProperty(fn, 'name', { value: nm, configurable: true }); } catch (_e93n) {}
           try { Object.defineProperty(fn, 'length', { value: req, configurable: true }); } catch (_e93l) {}
           try {

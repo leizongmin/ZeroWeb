@@ -44658,6 +44658,28 @@ return e;
             } catch (_eK389ic) {}
           }
         }
+        // 刀k392：docEl own 属性访问族——hasAttribute/getAttribute 直读真 html
+        // mock 属性表（sanitize 后）。docEl 站 own 缺席时调用沿原型链落入
+        // _defOp 路由/k93 壳转发域（无真实现，配合 part16 壳继承路由标记防环
+        // 后为 Illegal invocation throw）；own 直答语义＝detHtml R292 站同构
+        //（docEl.getAttribute own 形先例）。消费面＝CE-is parseHTML 臂
+        // assert_false(parsed.hasAttribute("is")) 与 getElementsByTagName[0]
+        // 属性读断言族。序列化/查询机器走 attributes getter 视图（44647）不受
+        // 此 own 覆盖影响。
+        try {
+          docEl.getAttribute = function (n) {
+            var _k = String(n == null ? '' : n).toLowerCase();
+            var _ka = _k389Attrs || [];
+            for (var _i392 = 0; _i392 < _ka.length; _i392++) {
+              var _a392 = _ka[_i392];
+              if (_a392 && String(_a392.name || '').toLowerCase() === _k) {
+                return String(_a392.value == null ? '' : _a392.value);
+              }
+            }
+            return null;
+          };
+          docEl.hasAttribute = function (n) { return docEl.getAttribute(n) !== null; };
+        } catch (_eK392da) {}
         if (g && g.htmlEl) {
           try { g.htmlEl.parentNode = docEl; } catch (_eK389hp) {}
         }
