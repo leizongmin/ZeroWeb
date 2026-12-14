@@ -100,6 +100,18 @@ k371 挂账首项「流物化元素 JS facade 引擎换绑根因」（k371 只�
 - 本刀 `_p15Connected` plain 子兜底对 dom 语料零扰动直证
   （F/T 集恒等即零回归信号；+89 纯抖动族）。
 
+## dom 保险腿判读
+
+（见上「### dom 保险腿判读（r2 权威腿）」——双席独立判读数字一致收口：
+60690P/130F/6T、F/T cmp IDENTICAL、P +89 全落 Range-mutations 在案族。）
+
+## 验证序列全收口
+
+拼接体 node --check PASS → bs solo 22P/8F/0T 保持 → pt solo 26P/0F 保持 →
+arb15 探针回归（events 恒 `["slow","inline"]`）→ dp 电池对 k371 bin 判读
+数字完全恒等＋对锚 P2F=0 → dom 保险腿 F/T cmp IDENTICAL → zz 探针页
+sweep 零残留 → fmt CLEAN（.rs 零改动）→ guard/commit/push（收尾链）。
+
 ## 挂账
 
 - plain 子 `isConnected` 属性服务缺失（引擎侧统一修——R368 盖章面补 trap
