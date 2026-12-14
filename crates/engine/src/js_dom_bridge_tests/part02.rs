@@ -3613,3 +3613,86 @@ fn test_apply_insert_adjacent_html_and_outer_html_ws_preserved_r5294() {
         "IAH/outerHTML 片段端侧空白应保留，got: {out}"
     );
 }
+
+#[test]
+fn test_origin_agent_cluster_getter_k323() {
+    // 刀k323：originAgentCluster 主窗 meta 面——`.headers` sidecar
+    // `Origin-Agent-Cluster: ?1` 头转注入 `<meta http-equiv>`（runner
+    // inject_origin_agent_cluster_sidecar_meta 同形）后 getter 翻 true
+    //（getter-special-cases data-url-yes/javascript-url-yes 父窗钉定——javascript:
+    // 子文档经 about:blank 继承父值）；?0/缺省 site-keyed false；k295 CSP
+    // sandbox opaque 面承持（blocked 判定先于 OAC 值——opaque origin 恒
+    // origin-keyed）。
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+
+    // 夹具＝扫描消费面手工对象（head.getElementsByTagName('meta') + getAttribute）——
+    // 裸沙箱无宿主解析回调，DOMParser thin doc querySelector 恒 null（探针实证
+    // head=false）；真文档 head/meta 全 surface 由语料家族 A/B 实测钉定
+    //（getter-special-cases 四页 F2P＋csp-sandbox 双页承持）。document 换装走
+    // __zwSwapDocumentRef（k139 readonly accessor，plain 赋值静默失效——part06
+    // 工厂注记同款），shim 换装路由 part03 同形。
+    sandbox
+        .execute(
+            "globalThis.__k323Doc = function (metas) { \
+               return { head: { getElementsByTagName: function (tag) { \
+                 return tag === 'meta' ? metas : []; } } }; }; \
+             globalThis.__k323Meta = function (he, ct) { \
+               return { getAttribute: function (n) { \
+                 if (n === 'http-equiv') return he; \
+                 if (n === 'content') return ct; \
+                 return null; } }; }; \
+             globalThis.__k323SetDoc = function (metas) { \
+               globalThis.__zwSwapDocumentRef(__k323Doc(metas)); };",
+        )
+        .unwrap();
+
+    // ?1 meta → origin-keyed true。
+    assert_eq!(
+        sandbox
+            .execute(
+                "__k323SetDoc([__k323Meta('Origin-Agent-Cluster', '?1')]); \
+                 String(originAgentCluster)"
+            )
+            .unwrap()
+            .value,
+        "true"
+    );
+    // ?0 meta → site-keyed false。
+    assert_eq!(
+        sandbox
+            .execute(
+                "__k323SetDoc([__k323Meta('Origin-Agent-Cluster', '?0')]); \
+                 String(originAgentCluster)"
+            )
+            .unwrap()
+            .value,
+        "false"
+    );
+    // 缺省（无 OAC meta）→ false。
+    assert_eq!(
+        sandbox
+            .execute("__k323SetDoc([]); String(originAgentCluster)")
+            .unwrap()
+            .value,
+        "false"
+    );
+    // k295 面承持：CSP sandbox（缺 allow-same-origin → opaque）+ OAC ?0 并存
+    // → 恒 origin-keyed true（blocked 先于 OAC 值，spec opaque 恒 origin-keyed）。
+    assert_eq!(
+        sandbox
+            .execute(
+                "__k323SetDoc([\
+                 __k323Meta('Content-Security-Policy', 'sandbox allow-scripts'), \
+                 __k323Meta('Origin-Agent-Cluster', '?0')]); String(originAgentCluster)"
+            )
+            .unwrap()
+            .value,
+        "true"
+    );
+}

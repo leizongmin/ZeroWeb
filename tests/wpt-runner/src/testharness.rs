@@ -3910,6 +3910,14 @@ fn inject_csp_sidecar_meta(root: &Path, page_relative: &str, source: &str) -> St
     }
     // head 开标签后插入（extract 管道面仅 head 内 meta 生效；语料页全有
     // head，无 head 兜底文档首前插——meta 前置不影响 shim 侧惰性扫描）。
+    insert_after_head_open(source, &metas)
+}
+
+/// head 开标签后插入共用尾（inject_csp_sidecar_meta / inject_origin_agent_
+/// cluster_sidecar_meta 两用户）。词边界防 `<header` 误匹配；head 必先于
+/// 任何 body 内 header 出现；无 head 兜底文档首前插——meta 前置不影响
+/// shim 侧惰性扫描。
+fn insert_after_head_open(source: &str, metas: &str) -> String {
     let lower = source.to_lowercase();
     if let Some(head_pos) = lower.find("<head") {
         let after_tag = &lower[head_pos + 5..];
@@ -3922,12 +3930,48 @@ fn inject_csp_sidecar_meta(root: &Path, page_relative: &str, source: &str) -> St
             let insert_at = head_pos + gt_off + 1;
             let mut out = String::with_capacity(source.len() + metas.len());
             out.push_str(&source[..insert_at]);
-            out.push_str(&metas);
+            out.push_str(metas);
             out.push_str(&source[insert_at..]);
             return out;
         }
     }
     format!("{metas}{source}")
+}
+
+/// `<page>.headers` sidecar 的 `Origin-Agent-Cluster:` → head 内 `<meta
+/// http-equiv>` 注入（刀k323 wptfyi-html）：runner 无响应头投递，上游 wptserve
+/// 按 sidecar 下发 HTTP 头——以 meta 等价转注入（inject_csp_sidecar_meta 同款
+/// 头转注入面；spec OAC meta http-equiv 面，shim originAgentCluster getter
+/// `_zwCspSandboxScan` 同扫此面）。getter-special-cases data-url-yes/
+/// javascript-url-yes 父窗钉面（data: 子文档恒 origin-keyed 与父值无关；
+/// javascript: 子文档经 about:blank 继承父值——?1 父窗面必需本通道）。
+/// structured-header boolean 值仅认 ?0/?1；键精确全键匹配（大小写不敏感）；
+/// 无 sidecar / 无 OAC 键 → 原文零变化。
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#origin-agent-cluster
+fn inject_origin_agent_cluster_sidecar_meta(root: &Path, page_relative: &str, source: &str) -> String {
+    let sidecar = match read_corpus_to_string(root.join(format!("{page_relative}.headers"))) {
+        Ok(text) => text,
+        Err(_) => return source.to_string(),
+    };
+    let mut value = None;
+    for line in sidecar.lines() {
+        let Some((key, v)) = line.split_once(':') else {
+            continue;
+        };
+        if !key.trim().eq_ignore_ascii_case("origin-agent-cluster") {
+            continue;
+        }
+        let trimmed = v.trim();
+        if trimmed == "?0" || trimmed == "?1" {
+            value = Some(trimmed.to_string());
+            break;
+        }
+    }
+    let Some(value) = value else {
+        return source.to_string();
+    };
+    let meta = format!("<meta http-equiv=\"Origin-Agent-Cluster\" content=\"{value}\">\n");
+    insert_after_head_open(source, &meta)
 }
 
 /// server-timing 静态表 bootstrap 注入（刀st-entries，wptfyi-network den 540 腿）。
@@ -4186,12 +4230,17 @@ fn apply_sidecar_content_length_truncation(root: &Path, page_relative: &str, sou
 /// origin opaque → origin-keyed，shim originAgentCluster getter 消费面，
 /// csp-sandbox-yes/no 双页钉面）；② `Last-Modified:` → `<meta
 /// name="zw-last-modified">`（shim document.lastModified getter 消费面，
-/// document-lastModified.html 钉面）。仅 html 形态调用（调用点 is_html 门）。
+/// document-lastModified.html 钉面）；③ `Origin-Agent-Cluster:` → `<meta
+/// http-equiv>`（刀k323，[`inject_origin_agent_cluster_sidecar_meta`]——
+/// getter-special-cases data-url-yes/javascript-url-yes 父窗 ?1 钉面）。仅
+/// html 形态调用（调用点 is_html 门）。
 /// https://www.w3.org/TR/CSP3/#framework-directive-sandbox
 /// https://html.spec.whatwg.org/multipage/dom.html#document.lastmodified
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#origin-agent-cluster
 fn inject_html_syntax_sidecar_meta(root: &Path, page_relative: &str, source: &str) -> String {
     let csp = inject_csp_sidecar_meta(root, page_relative, source);
-    inject_last_modified_sidecar_meta(root, page_relative, &csp)
+    let oac = inject_origin_agent_cluster_sidecar_meta(root, page_relative, &csp);
+    inject_last_modified_sidecar_meta(root, page_relative, &oac)
 }
 
 /// [`run_corpus_subdirs`] 的扩展名变体（gap-batch1 cors 面：上游 topdir 主面
@@ -7526,6 +7575,12 @@ fn wpt_data_image_fetcher(
             let query = path_part.split_once('?').map(|(_, q)| q).unwrap_or("");
             let (_, body) = serve_interactions_stylesheet(query);
             return Some(body.into_bytes());
+        }
+        // 刀k323：refresh-with-svg.py SVG 体臂——subresource.any.js img 车道
+        //（load 事件 + img.src 不变判据，头无消费仅取体解码；fetch/XHR 车道头面
+        // 走 py 臂 route_refresh_subresource_py，体常量同源 REFRESH_WITH_SVG_BODY）。
+        if clean == "html/browsers/browsing-the-web/navigating-across-documents/refresh/resources/refresh-with-svg.py" {
+            return Some(crate::testharness_py_routes::REFRESH_WITH_SVG_BODY.as_bytes().to_vec());
         }
         std::fs::read(root.join(clean)).ok()
     }))

@@ -741,3 +741,43 @@ pub(crate) fn route_fetch_with_body_worker(
         body_bytes: Some(body.as_bytes().to_vec()),
     }))
 }
+
+/// `html/browsers/browsing-the-web/navigating-across-documents/refresh/resources/`
+/// `refresh.py` + `refresh-with-svg.py` 臂（刀k323 wptfyi-html）——subresource.any.js
+/// 「Refresh 头不导航子资源加载」判据面（fetch/XHR/Image 三车道；fetch/XHR 经本
+/// py 臂，img 车道走 image_source_fetcher 无头消费——SVG 体臂在
+/// [`crate::testharness::wpt_data_image_fetcher`]，体常量共用
+/// [`REFRESH_WITH_SVG_BODY`]）。上游 wptserve 端点 1:1：refresh.py＝CT text/plain
+/// ＋Refresh 头携原始字节 0x80 0xFF（判据「bytes got mapped to code points of
+/// the same value」——UA 网络层 byte→码点直映，runner 头通道按映后码点直存，
+/// Rust 串 U+0080/U+00FF 同形）＋体 "Not refreshed.\n"；refresh-with-svg.py＝CT
+/// image/svg+xml＋Refresh 纯 ASCII＋SVG 体。
+/// https://github.com/web-platform-tests/wpt/blob/315976933870/html/browsers/browsing-the-web/navigating-across-documents/refresh/resources/refresh.py
+/// https://github.com/web-platform-tests/wpt/blob/315976933870/html/browsers/browsing-the-web/navigating-across-documents/refresh/resources/refresh-with-svg.py
+pub(crate) const REFRESH_WITH_SVG_BODY: &str = "<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\"><text y=\"14\" text-anchor=\"left\" >Not refreshed.</text></svg>\n";
+
+pub(crate) fn route_refresh_subresource_py(
+    _ctx: &PyEndpointCtx,
+    clean: &str,
+    _path_part: &str,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
+    let mut headers: Vec<(String, String)> = Vec::new();
+    let body: String = if clean.ends_with("refresh-with-svg.py") {
+        headers.push(("Content-Type".into(), "image/svg+xml".into()));
+        headers.push(("Refresh".into(), "0;./refreshed.txt".into()));
+        REFRESH_WITH_SVG_BODY.to_string()
+    } else {
+        headers.push(("Content-Type".into(), "text/plain".into()));
+        headers.push(("Refresh".into(), "0;./refreshed.txt?\u{0080}\u{00FF}".into()));
+        "Not refreshed.\n".into()
+    };
+    wpt_add_fetch_metadata(&mut headers, req, 200);
+    Some(Ok(zero_engine::fetch_bridge::FetchResponse {
+        status: 200,
+        status_text: wpt_status_text(200).to_string(),
+        headers,
+        body: body.clone(),
+        body_bytes: Some(body.into_bytes()),
+    }))
+}

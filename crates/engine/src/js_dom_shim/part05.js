@@ -7351,6 +7351,23 @@
         }
         try { if (globalThis.__zwNPO && globalThis.__zwNPO.bump) globalThis.__zwNPO.bump(); } catch (_e68bp) {}
       },
+      // 刀k323（wptfyi-html）：originAgentCluster 子文档面——getter-special-cases
+      // data-url-* 双页钉面。spec「opaque origin 文档恒 origin-keyed」：data: URL
+      // 子文档 origin opaque → true。about:blank/javascript: 文档继承（initial
+      // about:blank 继承父；javascript: 文档继承前一占有者——单 realm 近似下父
+      // = 主窗 getter，嵌套 iframe 链未建模 FIXME(oac-inherit-chain)）。
+      // http(s) 子文档 OAC 响应头通道未建模（runner 无响应头投递；主文档 face
+      // 走 sidecar meta 转注入，子文档 meta 面挂账 FIXME(oac-subframe-header)）。
+      // https://html.spec.whatwg.org/multipage/dom.html#dom-window-originagentcluster
+      get originAgentCluster() {
+        var _oacU = doc && doc._zwURL ? String(doc._zwURL) : 'about:blank';
+        var _oacS = _oacU.split(':')[0].toLowerCase();
+        if (_oacS === 'data') return true;
+        if (_oacS === 'about' || _oacS === 'javascript') {
+          try { return !!globalThis.originAgentCluster; } catch (_eOacInh) { return false; }
+        }
+        return false;
+      },
       parent: globalThis,
       top: globalThis.top || globalThis,
       // 刀83（wptfyi-dom）：per-frame `frames`——帧域枚举自身 document 的 iframe

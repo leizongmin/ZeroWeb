@@ -22530,7 +22530,7 @@
   // https://www.w3.org/TR/CSP3/#framework-directive-sandbox
   // https://html.spec.whatwg.org/multipage/dom.html#dom-document-domain
   var _zwCspSandboxScan = function () {
-    var r = { present: false, blocked: false };
+    var r = { present: false, blocked: false, oac: null };
     try {
       var _k295Head = globalThis.document && globalThis.document.head;
       var _k295Metas = _k295Head ? _k295Head.getElementsByTagName('meta') : null;
@@ -22538,6 +22538,16 @@
         for (var i295 = 0; i295 < _k295Metas.length; i295++) {
           var he295 = '', ct295 = '';
           try { he295 = String(_k295Metas[i295].getAttribute('http-equiv') || '').toLowerCase(); } catch (_eK295he) {}
+          // 刀k323（wptfyi-html）：OAC meta 通道——runner 自 `.headers` sidecar
+          // `Origin-Agent-Cluster: ?1` 转注入 `<meta http-equiv>`（inject_csp_
+          // sidecar_meta 同款头转注入面），originAgentCluster getter（k295 面承）
+          // 消费：?1 → origin-keyed。structured-header boolean 值仅认 ?0/?1。
+          // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#origin-agent-cluster
+          if (he295 === 'origin-agent-cluster') {
+            try { ct295 = String(_k295Metas[i295].getAttribute('content') || '').trim(); } catch (_eK323ct) {}
+            if ((ct295 === '?1' || ct295 === '?0') && r.oac === null) r.oac = ct295;
+            continue;
+          }
           if (he295 !== 'content-security-policy') continue;
           try { ct295 = String(_k295Metas[i295].getAttribute('content') || ''); } catch (_eK295ct) {}
           var dirs295 = ct295.split(';');
@@ -22577,16 +22587,21 @@
       // `sandbox` 指令（runner 自 `.headers` sidecar 转注入 `<meta http-equiv>`）
       // 且缺 allow-same-origin token → 文档 origin opaque → origin-keyed（spec
       // 「opaque origin documents must be origin-keyed」），getter 翻 true。
-      // csp-sandbox-yes/no.https.html 双页钉面（expected true）。header OAC 面
-      //（Origin-Agent-Cluster: ?1/?0 响应头）runner 无响应头投递不建模（语料
-      // OAC-header 页全 NotRun/Timeout/Fail 账面不动）。
+      // csp-sandbox-yes/no.https.html 双页钉面（expected true）。
       // https://html.spec.whatwg.org/multipage/dom.html#dom-document-originagentcluster
       // https://www.w3.org/TR/CSP3/#framework-directive-sandbox
       // 刀k300：扫描体提取 __zwCspSandboxNoSameOrigin 共用 helper——getter 与
       // document.domain setter（part06 主文档 / part17 detached 原型）的 opaque
       // 判定同一份（spec setter「effective domain null → SecurityError」，opaque
       // 即 effective domain null），逻辑逐字节同前搬家。
-      return globalThis.__zwCspSandboxNoSameOrigin();
+      // 刀k323：OAC meta 通道（`.headers` sidecar `Origin-Agent-Cluster: ?1` 头
+      // 转注入）——getter-special-cases data-url-yes/javascript-url-yes 父窗面
+      // 钉定（javascript: 文档经 about:blank 继承父值）。opaque 判定先于 OAC
+      // 值（opaque origin 恒 origin-keyed，与 header ?0 并存时 spec 同序）；
+      // ?0/缺省 → site-keyed。
+      var _k323Scan = _zwCspSandboxScan();
+      if (_k323Scan.blocked) return true;
+      return _k323Scan.oac === '?1';
     },
   });
   try {

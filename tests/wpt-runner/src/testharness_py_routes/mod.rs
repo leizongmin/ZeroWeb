@@ -56,6 +56,9 @@ use xhr_endpoints::*;
 // 刀nosniff-corp：script 分表 js.py/worker.py 臂共用的 body 派生与图片解码
 // 通道臂回供（testharness.rs script 臂区 / wpt_data_image_fetcher 消费）。
 pub(crate) use fetch_security::{fetchsec_image_arm, fetchsec_js_body};
+// 刀k323：refresh-with-svg.py SVG 体常量回供（testharness.rs img 通道臂消费，
+// py 臂 route_refresh_subresource_py 同源）。
+pub(crate) use site::REFRESH_WITH_SVG_BODY;
 // wptfyi-network DC-2 分片一：gen 端点族 stash 类型与 script fetcher 臂回供
 //（testharness.rs PyEndpointCtx/ScriptRouteCtx 构建点与字段共用）；刀mixed-3
 // 回供进程级单例与 ws fixture `/stash_responder` 臂（testharness.rs 案 runner
@@ -1037,6 +1040,17 @@ fn py_routes() -> &'static [PyRoute] {
                 "html/webappapis/scripting/processing-model-2/unhandled-promise-rejections/support/promise-access-control.py",
             ),
             handle: route_promise_access_control,
+        },
+        // 刀k323：refresh subresource 端点族（refresh.py/refresh-with-svg.py——
+        // subresource.any.js「Refresh 头不导航」判据；语义注记见 site.rs
+        // route_refresh_subresource_py，SVG 体常量 REFRESH_WITH_SVG_BODY 回供
+        // testharness.rs img 通道臂）。
+        PyRoute {
+            matches: PyRouteMatch::Exacts(&[
+                "html/browsers/browsing-the-web/navigating-across-documents/refresh/resources/refresh.py",
+                "html/browsers/browsing-the-web/navigating-across-documents/refresh/resources/refresh-with-svg.py",
+            ]),
+            handle: route_refresh_subresource_py,
         },
     ]
 }
