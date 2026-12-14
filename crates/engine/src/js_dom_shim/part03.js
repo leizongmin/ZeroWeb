@@ -22024,6 +22024,10 @@
     if (xn.nodeType === 8) {
       return _zwMComment(xn.nodeValue != null ? xn.nodeValue : '', parent);
     }
+    // 刀k381：seed 树 CDATASection → 视图节点（_zwXmlParseDoc 标记解码臂产物）。
+    if (xn.nodeType === 4) {
+      return _zwMCData(xn.nodeValue != null ? xn.nodeValue : '', parent);
+    }
     if (xn.nodeType === 7) {
       // k304（wptfyi-html）：PI 转换臂——旧 `nodeType!==1 return null` 假设
       // documentElement 子域无 PI，`<root><?target data?></root>` 的 firstChild
@@ -22054,14 +22058,14 @@
     }
     return node;
   }
-  globalThis._zwK363XmlSeedMutTree = function (parseEl, src) {
+  globalThis._zwK363XmlSeedMutTree = function (parseEl, src, cdTok) {
     try {
       if (parseEl == null || typeof _zwXmlParseDoc !== 'function'
           || typeof _zwMEl !== 'function') return;
       // k304（wptfyi-html）：includePi=true——seed 树带 PI（tokenizer `<?` 臂；
       // documentElement 子域 PI 经 `_zwK363XmlToMEl` nodeType 7 臂转 PI 视图节点，
       // serializing-html-fragments processing-instructions firstChild 断言链依赖）。
-      var xd = _zwXmlParseDoc(src, true);
+      var xd = _zwXmlParseDoc(src, true, cdTok);
       var xe = xd && xd.documentElement;
       if (xe == null) return;
       var root = _zwK363XmlToMEl(xe, null);
@@ -35377,7 +35381,10 @@
       globalThis.__zwCeAttachForAdded(added, pcOh);
     }
   }
-  function _zwTextContentGet() { var t = ''; for (var i = 0; i < this.childNodes.length; i++) { var c = this.childNodes[i]; if (c.nodeType === 3) t += c.nodeValue; else if (c.nodeType === 1) t += c.textContent; } return t; }
+  // 刀k381：type 4（CDATASection）并入文本聚合（spec textContent 遍历含 CDATA
+  // 节点；既有树无 type-4 节点，追加零变化）。
+  // https://dom.spec.whatwg.org/#dom-node-textcontent
+  function _zwTextContentGet() { var t = ''; for (var i = 0; i < this.childNodes.length; i++) { var c = this.childNodes[i]; if (c.nodeType === 3) t += c.nodeValue; else if (c.nodeType === 4) t += c.nodeValue; else if (c.nodeType === 1) t += c.textContent; } return t; }
   function _zwTextContentSet(v) {
     var node = this;
     // 刀㉒（wptfyi-dom s10k22）：MEl script textContent sink 门——own accessor
@@ -38999,6 +39006,12 @@
   // 转换为 PI 视图节点（nodeType 7）——Chrome「Parse processing instructions in HTML」后
   // innerHTML 派生 PI 为真 PI 节点（WPT processing-instruction-attributes html-parser source
   // 断言 nodeType 7 + 属性面）。属性面经 _piAttrsView（data 即属性序列化源，同 handle-based PI）。
+  // 刀k381：CDATASection 视图节点厂（同 _zwMComment 家族形——nodeType 4、
+  // nodeName '#cdata-section'、data/nodeValue/textContent 原文、CharacterData
+  // 方法族、CDATASection.prototype 原型链缺席回落 Node）。仅 seed 臂
+  // （_zwK363XmlToMEl）与 lazy 臂（_zwMBuildNode 标记解码）两个入口消费。
+  // https://dom.spec.whatwg.org/#interface-cdatasection
+  function _zwMCData(v, parent) { var t = String(v); var n = { nodeType: 4, nodeName: '#cdata-section', nodeValue: t, textContent: t, data: t, childNodes: [], children: [], hasChildNodes: function () { return false; }, contains: function (other) { return _zwNodeContains(n, other); }, compareDocumentPosition: function (other) { return _zwCompareDocumentPosition(n, other); }, parentNode: parent || null }; _zwMDefineSiblings(n); Object.defineProperty(n, 'firstChild', { get: function () { return null; }, configurable: true }); Object.defineProperty(n, 'lastChild', { get: function () { return null; }, configurable: true }); Object.defineProperty(n, 'parentElement', { get: function () { var p = n.parentNode; return p && p.nodeType === 1 ? p : null; }, configurable: true }); Object.defineProperty(n, 'length', { get: function () { return n.data.length; }, configurable: true }); try { if (globalThis.CDATASection && globalThis.CDATASection.prototype) Object.setPrototypeOf(n, globalThis.CDATASection.prototype); else if (globalThis.Node && globalThis.Node.prototype) Object.setPrototypeOf(n, globalThis.Node.prototype); } catch (_ek381p) {} try { Object.defineProperty(n, '__zwIsMEl', { value: true, enumerable: false }); } catch (_eMElTagCd) {} try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(n); } catch (_eK176mcd) {} _zwAttachCharacterDataMethods(n); return n; }
   function _zwMPiFromBogus(v, parent) {
     var t = String(v);
     var inner = t.charAt(0) === '?' ? t.slice(1) : t;
@@ -39115,7 +39128,27 @@
     return node ? (node.childNodes || []) : [];
   }
   function _zwMBuildNode(html, entry, parent, scripting) {
-    if (entry.k === 'T') return _zwMText(entry.v, parent);
+    if (entry.k === 'T') {
+      // 刀k381：裸文本 CDATA 标记 → 段序解码（rev2 载体在 RCDATA/RAWTEXT
+      // 父元素——`<title>` 等——以 #text 存活；主文档/HTML doc 无 tok 章＝
+      // 惰性零变化）。分裂序：除末段外即席入 parent.childNodes，末段由
+      // 调用方 push 收尾（两调用点均「先 return 后 push」）。
+      // https://dom.spec.whatwg.org/#interface-cdatasection
+      var _k381tv = String(entry.v == null ? '' : entry.v);
+      var _k381tt = parent && parent.childNodes ? parent.__zwCdTok114 : undefined;
+      if (_k381tt) {
+        var _k381segs = _zwCdSplitText114(_k381tv, _k381tt);
+        if (_k381segs) {
+          for (var _k381si = 0; _k381si < _k381segs.length; _k381si++) {
+            var _k381sg = _k381segs[_k381si];
+            var _k381n = _k381sg.t === 4 ? _zwMCData(_k381sg.v, parent) : _zwMText(_k381sg.v, parent);
+            if (_k381si === _k381segs.length - 1) return _k381n;
+            parent.childNodes.push(_k381n);
+          }
+        }
+      }
+      return _zwMText(entry.v, parent);
+    }
     if (entry.k === 'C') {
       // R123：bogus comment '?…?' 形态 → PI 视图（html-parser source 的 PI 语义）。
       var cv = String(entry.v == null ? '' : entry.v);
@@ -39138,6 +39171,8 @@
       try { var a = JSON.parse(__zw_parse_html_query(html, entry.s, '0')); if (a.length) snap = a[0]; } catch (_e) {}
     }
     var node = _zwMEl(snap, parent);
+    // 刀k381：CDATA tok 沿 MEl 构建链继承（子元素注释体解码用）。
+    try { if (parent && parent.__zwCdTok114) node.__zwCdTok114 = parent.__zwCdTok114; } catch (_eCdtokI) {}
     // WC-M2：`<template>` 的内容在 contents fragment（host parser 真实化）——读参数化
     // html 的**深 JSON**（contents 子非文档树节点，selector 二次定位不可达），本地构建
     // 子树（旧读路径——iframe 树 content 视图/序列化——经 `_zwTplKidsOf` 槽感知读面
@@ -39405,7 +39440,27 @@
   }
   function _zwMBuildDeepEntry(entry, parent) {
     if (!entry) return null;
-    if (entry.k === 'T') return _zwMText(String(entry.v == null ? '' : entry.v), parent);
+    if (entry.k === 'T') {
+      // 刀k381：裸文本 CDATA 标记段序解码（与 _zwMBuildNode 'T' 臂同款分裂序）；
+      // 模板槽语境不分裂——caller push 落 `_zwTplContentKids`，向 childNodes
+      // 外溢即错域。主文档/HTML doc 无 tok 章＝惰性零变化。
+      // https://dom.spec.whatwg.org/#interface-cdatasection
+      var _k381dv = String(entry.v == null ? '' : entry.v);
+      var _k381dt = parent && parent.childNodes && !parent._zwTplContentKids
+        ? parent.__zwCdTok114 : undefined;
+      if (_k381dt) {
+        var _k381dsegs = _zwCdSplitText114(_k381dv, _k381dt);
+        if (_k381dsegs) {
+          for (var _k381di = 0; _k381di < _k381dsegs.length; _k381di++) {
+            var _k381dsg = _k381dsegs[_k381di];
+            var _k381dn = _k381dsg.t === 4 ? _zwMCData(_k381dsg.v, parent) : _zwMText(_k381dsg.v, parent);
+            if (_k381di === _k381dsegs.length - 1) return _k381dn;
+            parent.childNodes.push(_k381dn);
+          }
+        }
+      }
+      return _zwMText(_k381dv, parent);
+    }
     if (entry.k === 'C') return _zwMComment(String(entry.v == null ? '' : entry.v), parent);
     // 属性经工厂 attrs 映射直灌（镜像 `_zwMBuildDeepTreeNode` 深臂同款消费形态，
     // id/cls 同浅快照喂 IDL 反射字段）——解析产物不走 setAttribute 语义：attribute
@@ -39424,6 +39479,8 @@
       // `ns` 字段——SVG/MathML 条目真实 ns；HTML ns 缺省，`_zwMEl` 兜底 XHTML）。
       ns: entry.ns }, parent);
     _zwMApplyAttrNsMeta(node, ats);
+    // 刀k381：CDATA tok 沿深臂继承（子文本标记解码用；主文档/HTML doc 无章零变化）。
+    try { if (parent && parent.__zwCdTok114) node.__zwCdTok114 = parent.__zwCdTok114; } catch (_eCdtokDE) {}
     // 刀②续（s10-registries DC-2，2026-11-24）：主文档 contents 深条目的 `sr` 字段
     //（template_contents_json_doc 的 shadow_root_entry_json 下发，doc parse 物化面）——
     // 挂声明式 shadow root 视图（_zwAttachDeclarativeSRView，part05 同一工厂域）。
@@ -39473,6 +39530,26 @@
     // k356（wptfyi-dom）：文本/注释条目同形携带 token 序元数据（fostered 文本
     // 「text」/「 x」/「after」的重放依赖 `to`/`f`——表族 foster 簇勘根）。
     if (entry.k === 'T') {
+      // 刀k381：裸文本 CDATA 标记段序解码（分裂序同 `_zwMBuildNode` 'T' 臂；
+      // 模板槽语境与 k356 携带 to/f 元数据条目不分裂——槽 push 落
+      // `_zwTplContentKids`、段序 stamps 语义未定，均保原样）。
+      // https://dom.spec.whatwg.org/#interface-cdatasection
+      if (entry.to == null && entry.f == null) {
+        var _k381tv2 = String(entry.v == null ? '' : entry.v);
+        var _k381tt2 = parent && parent.childNodes && !parent._zwTplContentKids
+          ? parent.__zwCdTok114 : undefined;
+        if (_k381tt2) {
+          var _k381segs2 = _zwCdSplitText114(_k381tv2, _k381tt2);
+          if (_k381segs2) {
+            for (var _k381si2 = 0; _k381si2 < _k381segs2.length; _k381si2++) {
+              var _k381sg2 = _k381segs2[_k381si2];
+              var _k381n2 = _k381sg2.t === 4 ? _zwMCData(_k381sg2.v, parent) : _zwMText(_k381sg2.v, parent);
+              if (_k381si2 === _k381segs2.length - 1) return _k381n2;
+              parent.childNodes.push(_k381n2);
+            }
+          }
+        }
+      }
       var _tK356 = _zwMText(String(entry.v == null ? '' : entry.v), parent);
       if (entry.to != null) { try { _tK356.__zwTo = entry.to; } catch (_eK356tt) {} }
       if (entry.f != null) { try { _tK356.__zwF = entry.f; } catch (_eK356tf) {} }
@@ -39512,6 +39589,8 @@
       // `ns` 字段——SVG/MathML 条目真实 ns；HTML ns 缺省，`_zwMEl` 兜底 XHTML）。
       ns: entry.ns }, parent);
     _zwMApplyAttrNsMeta(node, ats);
+    // 刀k381：CDATA tok 沿深树臂继承（子文本标记解码用；主文档/HTML doc 无章零变化）。
+    try { if (parent && parent.__zwCdTok114) node.__zwCdTok114 = parent.__zwCdTok114; } catch (_eCdtokDT) {}
     // k356（wptfyi-dom）：流式 token 序元数据随 mock 节点携带（`to`＝token 发序、
     // `f`＝foster 落位目标 fid、`fid`＝自身 fid——Rust 侧 DomBuilder 逐 token 记账
     // 经 deep_entry_json_unsafe_m 发射，仅 fragmentAddedUnsafeInert 流式底座条目

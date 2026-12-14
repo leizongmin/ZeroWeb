@@ -6167,6 +6167,13 @@
     var tag = this.localName || 'div';
     var snap = { tag: tag, id: this.id, cls: this.className, attrs: this._attrs };
     var node = _zwMEl(snap, null);
+    // 刀k381：XML doc CDATA tok 落 mut 根（_zwMBuildNode 文本臂解码用；主文档/
+    // text/html 产物无 __zwCdTok114，章缺席＝解码臂惰性零变化）。
+    try {
+      if (this._zwOwnerDoc && this._zwOwnerDoc.__zwCdTok114) {
+        node.__zwCdTok114 = this._zwOwnerDoc.__zwCdTok114;
+      }
+    } catch (_eCdtokR) {}
     // WC-M2：template 根的 contents 在独立 inert DocumentFragment（host 解析器真实化
     //——`<template>` 内容子不进常规 childNodes，`__zw_parse_html_child_nodes` 对
     // template 定位恒返空数组，`.content` 视图（plain 工厂惰性 fragment，k298 起经
@@ -6836,6 +6843,13 @@
     // 恒主文档、产物域错。getElementById/getElementsByTagName 委托本面同获章。
     // https://dom.spec.whatwg.org/#dom-parentnode-queryselector
     try { _e._zwOwnerDoc = this; } catch (_eK361od) {}
+    // 刀k381：CDATA 标记快照即席物化——快照 textContent 自有字段承载 host 树的
+    // 标记原文（host 重解析不识 tok），不触 childNodes 的直读面
+    // （`qS('title').textContent`）不经 _ensureMutTree rewire；标记在场即物化，
+    // rewire 后 textContent 为 live 解码树视图（tok 由根章自 _zwOwnerDoc 下发）。
+    try {
+      if (this.__zwCdTok114 && String(_e.textContent || '').indexOf('ZWC4:') !== -1) _e._ensureMutTree();
+    } catch (_eK381cd) {}
     return _e;
   };
   _zwParsedDoc.prototype.querySelectorAll = function (sel) {
@@ -6847,6 +6861,10 @@
       try { e._zwRootHtml = this._html; } catch (_eS244rh2) {}
       // 刀k361：doc 级产物域章（querySelector 同注）。
       try { e._zwOwnerDoc = this; } catch (_eK361od2) {}
+      // 刀k381：CDATA 标记快照即席物化（querySelector 同注）。
+      try {
+        if (this.__zwCdTok114 && String(e.textContent || '').indexOf('ZWC4:') !== -1) e._ensureMutTree();
+      } catch (_eK381cd2) {}
       out.push(e);
     }
     return out;
@@ -7228,7 +7246,10 @@
     get: function () {
       var out = '';
       var walk = function (n) {
-        if (n.nodeType === 3) { out += n.nodeValue; return; }
+        // 刀k381：CDATASection 数据并入文本聚合（spec textContent 含 CDATA 节点；
+        // 既有树无 nodeType 4 节点，本臂追加零变化）。
+        // https://dom.spec.whatwg.org/#dom-node-textcontent
+        if (n.nodeType === 3 || n.nodeType === 4) { out += n.nodeValue; return; }
         for (var i = 0; i < n.childNodes.length; i++) walk(n.childNodes[i]);
       };
       walk(this);
@@ -7286,7 +7307,7 @@
     get: function () { return this._content || null; },
     configurable: true,
   });
-  globalThis._zwXmlParseDoc = function (src, includePi) {
+  globalThis._zwXmlParseDoc = function (src, includePi, cdTok) {
     src = String(src == null ? '' : src);
     var n = src.length;
     var doc = new _zwXmlNode(9, '#document');
@@ -7298,8 +7319,29 @@
     }
     function addText(raw, decodeEntities) {
       if (!raw) return;
+      var _k381txt = decodeEntities ? _zwXmlDecodeEntities(raw) : raw;
+      // 刀k381：裸文本 CDATA 标记 → 段序解码（RCDATA/RAWTEXT 父元素下标记
+      // 以 #text 存活；前缀/后缀文本保序分裂）。
+      if (cdTok) {
+        var _k381segs = _zwCdSplitText114(_k381txt, cdTok);
+        if (_k381segs) {
+          for (var _k381si = 0; _k381si < _k381segs.length; _k381si++) {
+            var _k381sg = _k381segs[_k381si];
+            if (_k381sg.t === 4) {
+              var _k381cdn = new _zwXmlNode(4, '#cdata-section');
+              _k381cdn.nodeValue = _k381sg.v;
+              insertTarget().appendChild(_k381cdn);
+            } else {
+              var _k381tx = new _zwXmlNode(3, '#text');
+              _k381tx.nodeValue = _k381sg.v;
+              insertTarget().appendChild(_k381tx);
+            }
+          }
+          return;
+        }
+      }
       var t = new _zwXmlNode(3, '#text');
-      t.nodeValue = decodeEntities ? _zwXmlDecodeEntities(raw) : raw;
+      t.nodeValue = _k381txt;
       insertTarget().appendChild(t);
     }
     while (i < n) {
@@ -7644,6 +7686,86 @@
   function _zwXmlEsc114(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
+  // 刀k381（wptfyi-dom，DOMParser-parseFromString-xml-CDATA 8F＋
+  // xml-parse-serialize-roundtrip CDATA 2F）：CDATA 段节点保真——旧 norm 把
+  // CDATA 内容实体化并入文本流（HTML 管线无法表达 nodeType 4），测试断言
+  // childNodes[0].nodeName === '#cdata-section' 全落空。rev2 以裸文本标记
+  // `ZWC4:<tok>:<hex>:;` 承载（rev1 注释载体 `<!--…-->` 在 RCDATA/RAWTEXT
+  // 父元素——`<title>`/`<textarea>`/`<style>`/`<script>`——被 HTML tokenizer
+  // 读成纯文本致标记漏成 #text；裸文本在全部 tokenizer 态逐字存活，解码臂
+  // 随之下沉到双臂 TEXT 路径。hex＝UTF-8 字节序（`[0-9a-f]` 无 `:`/`;`，
+  // `:;` 终界无歧义）；tok＝逐 parse 随机印，防用户文本撞形），seed 臂
+  // （_zwXmlParseDoc addText）与 lazy 臂（_zwMBuildNode 'T' 分支）双端解码为
+  // CDATASection 视图节点（前缀/后缀文本分裂保序）；XMLSerializer 既有
+  // nodeType 4 发射臂直通（part02 _zwSer116Node），合法 XML CDATA 数据不含
+  // `]]>`（XML 1.0 §2.5 禁止），`<![CDATA[data]]>` 原样发射即 round-trip
+  // 无损。
+  // https://dom.spec.whatwg.org/#interface-cdatasection
+  // https://www.w3.org/TR/xml/#sec-cdsect
+  function _zwCdEnc114(s) {
+    var out = String(s == null ? '' : s);
+    // 孤立代理 → U+FFFD（XML 1.0 char 范围不含代理；crbug.com/40814739 Chrome
+    // 宽容替换形——与 _zwXmlNorm114 尾部孤立代理替换臂同语义；encodeURIComponent
+    // 对孤立代理抛 URIError，预替换后不再触雷）。
+    if (/[\uD800-\uDFFF]/.test(out)) {
+      var cs = out.split(''), oc = [];
+      for (var j = 0; j < cs.length; j++) {
+        var cu = cs[j];
+        if (cu >= '\uD800' && cu <= '\uDBFF') {
+          var nx = cs[j + 1];
+          if (nx >= '\uDC00' && nx <= '\uDFFF') { oc.push(cu, nx); j++; }
+          else oc.push('�');
+        } else if (cu >= '\uDC00' && cu <= '\uDFFF') {
+          oc.push('�');
+        } else oc.push(cu);
+      }
+      out = oc.join('');
+    }
+    try { out = unescape(encodeURIComponent(out)); } catch (_eCde) { out = '�'; }
+    var h = '';
+    for (var i = 0; i < out.length; i++) {
+      var b = out.charCodeAt(i) & 0xff;
+      h += (b < 16 ? '0' : '') + b.toString(16);
+    }
+    return h;
+  }
+  function _zwCdDec114(hex) {
+    var out = '';
+    var s = String(hex == null ? '' : hex);
+    for (var i = 0; i + 1 < s.length; i += 2) {
+      out += String.fromCharCode(parseInt(s.substr(i, 2), 16));
+    }
+    try { return decodeURIComponent(escape(out)); } catch (_eCdd) { return out; }
+  }
+  // 标记体（整值恰配）→ CDATA 数据；tok 不匹配或形不符返回 null（用户文本零误伤）。
+  function _zwCdMarkerParse114(data, tok) {
+    var m = /^ZWC4:([A-Za-z0-9]{4,16}):([0-9a-f]*):;$/.exec(String(data == null ? '' : data));
+    if (!m || m[1] !== String(tok || '')) return null;
+    return _zwCdDec114(m[2]);
+  }
+  // 文本值内标记扫描分裂：无本 parse tok 的标记返回 null（调用方零变化）；
+  // 命中返回段序数组 [{t:3|4, v}]（3＝普通文本段，4＝CDATA 解码段），
+  // 相邻段按原序保真（`a<![CDATA[b]]>c` → [3:"a",4:"b",3:"c"]）。
+  function _zwCdSplitText114(s, tok) {
+    var src = String(s == null ? '' : s);
+    var tk = String(tok || '');
+    if (!tk || src.indexOf('ZWC4:') === -1) return null;
+    var segs = [], i = 0, plain = '', found = false;
+    while (true) {
+      var p = src.indexOf('ZWC4:', i);
+      if (p < 0) { plain += src.slice(i); break; }
+      if (p > i) plain += src.slice(i, p);
+      var m = /^ZWC4:([A-Za-z0-9]{4,16}):([0-9a-f]*):;/.exec(src.slice(p));
+      if (!m || m[1] !== tk) { plain += src.slice(p, p + 5); i = p + 5; continue; }
+      if (plain !== '') { segs.push({ t: 3, v: plain }); plain = ''; }
+      found = true;
+      segs.push({ t: 4, v: _zwCdDec114(m[2]) });
+      i = p + m[0].length;
+    }
+    if (!found) return null;
+    if (plain !== '') segs.push({ t: 3, v: plain });
+    return segs;
+  }
   function _zwXmlWf114(src) {
     var res = { err: null, prolog: '', entities: {}, subsetSpan: null, doctype: null };
     var n = src.length, i = 0;
@@ -7945,6 +8067,13 @@
     var out = src;
     if (scan.subsetSpan) out = out.slice(0, scan.subsetSpan[0]) + out.slice(scan.subsetSpan[1]);
     if (out.indexOf('<![CDATA[') !== -1) {
+      // 刀k381：CDATA 段改标记注释承载（tok 落 scan 供 parseFromString 装到
+      // 产物 doc 供 seed/lazy 双臂解码；unterminated 形由 _zwXmlWf114 判废，
+      // 不进本臂）。
+      if (!scan.cdTok) {
+        scan.cdTok = Math.random().toString(36).slice(2, 12);
+        if (scan.cdTok.length < 4) scan.cdTok = (scan.cdTok + '0000').slice(0, 4);
+      }
       var parts = [], k = 0;
       while (true) {
         var s2 = out.indexOf('<![CDATA[', k);
@@ -7952,7 +8081,7 @@
         parts.push(out.slice(k, s2));
         var e2 = out.indexOf(']]>', s2 + 9);
         if (e2 === -1) { parts.push(out.slice(s2)); break; }
-        parts.push(_zwXmlEsc114(out.slice(s2 + 9, e2)));
+        parts.push('ZWC4:' + scan.cdTok + ':' + _zwCdEnc114(out.slice(s2 + 9, e2)) + ':;');
         k = e2 + 3;
       }
       out = parts.join('');
@@ -8048,6 +8177,11 @@
       }
     }
     var d = new _zwParsedDoc(html);
+    // 刀k381：CDATA 标记 tok 装到产物 doc（text/html 无 scan.cdTok 零变化）——
+    // lazy 臂 _ensureMutTree root 章与 seed 臂签名扩参都读这里。
+    if (_wf114 && _wf114.cdTok) {
+      try { d.__zwCdTok114 = _wf114.cdTok; } catch (_eCdtok) {}
+    }
     // 刀110'：instanceof Document 外科面（原型桥撤桥教训在案——原型链接管
     // 破 getter-only accessor 遮断面，solo2 九红实证）。静态 [[HasInstance]]
     // 扩展：薄产物（nodeType 9 + __zwThinDoc110 own 印）判 true；其余对象走
@@ -8117,7 +8251,7 @@
           // 注见 part03 `_zwK363XmlSeedMutTree`（xhtml+xml 不进——HTML5 实体全表域）。
           if (d.mimeType !== 'application/xhtml+xml'
               && typeof globalThis._zwK363XmlSeedMutTree === 'function') {
-            try { globalThis._zwK363XmlSeedMutTree(_r186root, html); } catch (_eK363seed) {}
+            try { globalThis._zwK363XmlSeedMutTree(_r186root, html, (_wf114 && _wf114.cdTok) || undefined); } catch (_eK363seed) {}
           }
         }
       } else {
