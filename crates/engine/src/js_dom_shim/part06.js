@@ -3325,20 +3325,24 @@
   }
   // 刀 NUM-SER：数字词元 canonical 单源（cssom-1 §serializing CSS values——
   // <number> 串化前导零补齐 `.5`→`0.5`、`-.5%`→`-0.5%`；负零折叠 `-0px`→`0px`、
-  // `-00px`→`0px`）。写臂（_zwNormalizeDeclValue 通用臂尾）与读臂（part03
+  // `-00px`→`0px` 仅 paren-free 值）。写臂（_zwNormalizeDeclValue 通用臂尾）与读臂（part03
   // readProp IDL getter 串化点）共用本函数，双面幂等（canonical 输入零漂移）。
+  // 负零折叠不含括号域（函数实参面解析树保真，串化面折叠对齐 Blink 分层）：
+  // sign(-0px) = -0 → 1/-0 = -∞ → clamp(-1,-∞,1) = -1，折叠 0 翻转 +∞/1
+  //（k371 mathfn 钉判例）；前导零补齐数值恒等，不受限。
   // 引号段与 url() 参数值整值跳过（字符串/URI 内容非数字词元域——保守保形，
   // url 引号补齐 / '…'→"…" 串化挂账另刀）。快路径：值无 '.' 且无 '-0' 词元
   // 原文零开销返回。词元起点 `(^|[^\w.])` 含行首/空白/逗号/括号/斜杠/加减号，
   // `1.5e2`/`e-.5` 科学计数字形由 \w 前界保护不误补；`$10.` 替换回拼字面 '.'
   //（模式侧 `\.(?=\d)` 消费点号、`\d` 仅 lookahead 不消费——组 1 后补 '0.'）。
   // https://drafts.csswg.org/cssom/#serializing-css-values
+  // https://drafts.csswg.org/css-values-4/#sign-function
   function _zwNumCanon(value) {
     var v = String(value == null ? '' : value);
     if (/['"]|url\(/i.test(v)) return v;
-    if (!/[.]/.test(v) && !/(^|[^\w.])-0+(?![.\d])/.test(v)) return v;
-    var out = v
-      .replace(/(^|[^\w.])-0+(?![.\d])/g, '$10')
+    var foldZero = !/[()]/.test(v);
+    if (!/[.]/.test(v) && !(foldZero && /(^|[^\w.])-0+(?![.\d])/.test(v))) return v;
+    var out = (foldZero ? v.replace(/(^|[^\w.])-0+(?![.\d])/g, '$10') : v)
       .replace(/(^|[^\w.])-\.(\d)/g, '$1-0.$2')
       .replace(/(^|[^\w.])\.(?=\d)/g, '$10.');
     return out !== v ? out : v;
