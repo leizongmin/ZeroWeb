@@ -1,0 +1,7 @@
+ZWRT-PAGE sanitizer-api/zz-k391-probe2.html
+Fail sanitizer-api/zz-k391-probe2.html :: P7 unsafe ns dump math a+mo
+  assert_equals: expected "SENTINEL-P7" but got "<a> ns=http://www.w3.org/1998/Math/MathML tag=a |   <undefined> ns=undefined tag=undefined | <mo> ns=http://www.w3.org/1998/Math/MathML tag=mo |   <undefined> ns=undefined tag=undefined"
+Fail sanitizer-api/zz-k391-probe2.html :: P8 unsafe ns dump mtext integration a
+  assert_equals: expected "SENTINEL-P8" but got "<mtext> ns=http://www.w3.org/1998/Math/MathML tag=mtext |   <a> ns=http://www.w3.org/1999/xhtml tag=A |     <undefined> ns=undefined tag=undefined"
+Fail sanitizer-api/zz-k391-probe2.html :: P9 default setHTML mo control ns dump
+  assert_equals: expected "SENTINEL-P9" but got "<mo> ns=http://www.w3.org/1998/Math/MathML tag=mo |   <undefined> ns=undefined tag=undefined"

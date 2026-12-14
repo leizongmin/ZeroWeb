@@ -136,6 +136,13 @@
     ["munder",1,["accentunder"]],
     ["munderover",1,["accent","accentunder"]],
     ["semantics",1],
+    // 刀k391（wptfyi-dom）：MathML 域 a 条目——默认配置 a 三域齐备（XHTML/
+    // MathML/SVG 各 [href,hreflang,type]；语料 sanitizer-default-config 期望
+    // config 与 sanitizer-mathml-elements [all]/[safe] 案：math a 保留、
+    // xlink:href/download/ping/target 剥除）。缺条目时 math a 整元素被删
+    // （probe1 实证 `<math></math>`）。
+    // https://wicg.github.io/sanitizer-api/#get-default-configuration
+    ["a",1,["href","hreflang","type"]],
     ["a",0,["href","hreflang","type"]],
     ["abbr",0],["address",0],["article",0],["aside",0],["b",0],["bdi",0],["bdo",0],
     ["blockquote",0,["cite"]],

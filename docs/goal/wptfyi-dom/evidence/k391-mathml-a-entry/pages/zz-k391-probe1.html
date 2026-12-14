@@ -1,0 +1,52 @@
+<!doctype html>
+<html>
+  <head>
+    <script src="/resources/testharness.js"></script>
+    <script src="/resources/testharnessreport.js"></script>
+  </head>
+  <body>
+    <script>
+      // k391 probe: MathML <a> sanitizer behavior under default config.
+      // Each assert_equals uses a sentinel expected value so the runner's
+      // Fail line records the ACTUAL serialized tree / JSON.
+      test(() => {
+        const div = document.createElement("div");
+        div.setHTML('<math><a href="https://example.com" hreflang="en" type="text/html">x</a></math>');
+        assert_equals(div.innerHTML, "SENTINEL-P1");
+      }, "P1 setHTML default math-a href+hreflang+type");
+
+      test(() => {
+        const div = document.createElement("div");
+        div.setHTML('<math><a xlink:href="https://example.com">x</a></math>');
+        assert_equals(div.innerHTML, "SENTINEL-P2");
+      }, "P2 setHTML default math-a xlink:href");
+
+      test(() => {
+        const div = document.createElement("div");
+        div.setHTML('<math><a href="https://example.com" download="file" ping="https://track.com" target="_blank">x</a></math>');
+        assert_equals(div.innerHTML, "SENTINEL-P3");
+      }, "P3 setHTML default math-a href+download+ping+target");
+
+      test(() => {
+        const s = new Sanitizer();
+        const els = s.get().elements.filter(e => e.name === "a");
+        assert_equals(JSON.stringify(els), "SENTINEL-P4");
+      }, "P4 default get() a entries");
+
+      test(() => {
+        const div = document.createElement("div");
+        div.setHTML('<math><a href="https://example.com">x</a></math>', {
+          elements: [{ name: "a", namespace: "http://www.w3.org/1998/Math/MathML",
+                       attributes: [{ name: "href", namespace: null }] }]
+        });
+        assert_equals(div.innerHTML, "SENTINEL-P5");
+      }, "P5 custom config mathml-a entry explicit");
+
+      test(() => {
+        const div = document.createElement("div");
+        div.setHTMLUnsafe('<math><a href="https://example.com" hreflang="en">x</a></math>');
+        assert_equals(div.innerHTML, "SENTINEL-P6");
+      }, "P6 unsafe math-a baseline parse form");
+    </script>
+  </body>
+</html>

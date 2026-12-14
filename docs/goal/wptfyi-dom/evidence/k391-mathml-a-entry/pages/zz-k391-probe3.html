@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+  <head>
+    <script src="/resources/testharness.js"></script>
+    <script src="/resources/testharnessreport.js"></script>
+  </head>
+  <body>
+    <script>
+      test(() => {
+        const doc = Document.parseHTML('<body><math><a href="https://example.com" hreflang="en" type="text/html">x</a></math></body>');
+        assert_equals(doc.body.innerHTML, "SENTINEL-P10");
+      }, "P10 parseHTML default math-a href+hreflang+type");
+      test(() => {
+        const doc = Document.parseHTML('<body><math><a xlink:href="https://example.com">x</a></math></body>');
+        assert_equals(doc.body.innerHTML, "SENTINEL-P11");
+      }, "P11 parseHTML default math-a xlink:href");
+      test(() => {
+        const div = document.createElement("div");
+        div.setHTML('<math><a href="https://example.com">x</a></math>', { sanitizer: { elements: [{ name: "a", namespace: "http://www.w3.org/1998/Math/MathML", attributes: [{ name: "href", namespace: null }] }] } });
+        assert_equals(div.innerHTML, "SENTINEL-P12");
+      }, "P12 setHTML options.sanitizer mathml-a explicit entry");
+    </script>
+  </body>
+</html>
