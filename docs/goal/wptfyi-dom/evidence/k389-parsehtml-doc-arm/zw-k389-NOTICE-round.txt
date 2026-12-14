@@ -1,0 +1,8 @@
+== k389 续轮认领（2026-12-14 21:3x 本席笔迹锚） ==
+本席＝wptfyi-dom rally 续轮（rally runner 679 在 ZeroWeb-3 spawn，claude pid 2145306，session 见 /tmp/claude-854a-cwd 同源包装）。
+接手时点实况（对账基线，均实测）：
+- k388 全链已闭：fix 9715289ab＋收账 1a7204b0c＋复跑补档 7d623be1b＋去重 62afb923c 全部在 origin/main；HEAD==origin==62afb923c；工作树净（仅根 evidence/ 未跟踪本地目录，不入库）。
+- 本席复算证词：san 复跑 B 臂＝B2 逐字节（md5 2aebd5d8），1953P/105F/T6；F 集 A-only 恰 6 行 XML setter 脸、NEW-F=0；committed judge-out（B=1953/105/6）与本席独立 comm 复算恒等。复跑补档与去重由作者席完成，本席未写索引未提交。
+- 上席遗留进程：只读监视器 2113710（71a86fed watcher，死锚 aec4e388e 永不满足，21:45 自灭）、2113633 HEAD-MOVED 监视（21:27 自灭）——均只读，不清扫。
+本席计划：刀 k389＝san 残簇续收（电池 49 页 B 臂残 105F：parseHTML 16F 首簇），流程＝读语料判据体→机制定位（shim part）→刀体→solo 定谳→A/B 电池→judge 全门→guard→commit+push→master 条目。
+兄弟席勿动：本席工作树写面、/tmp/zw-k389-NOTICE-round.txt、k389 工件命名域（/tmp/k389bat/）。k388 工件域（/tmp/k388*）已闭不再消费，请勿基于其重发射任何腿。
