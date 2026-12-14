@@ -1,6 +1,6 @@
 {
  "meta": {
-  "generated_at": "2026-12-14T04:19:48+00:00",
+  "generated_at": "2026-12-14T04:28:47+00:00",
   "runs": [
    {
     "browser": "chrome",
@@ -41,13 +41,13 @@
  },
  "totals": {
   "den_files": 129404,
-  "covered_files": 75674,
-  "uncovered_files": 53730,
-  "zw_full_pass_files": 65499,
-  "den_subtests": 2287849,
-  "zw_passes": 1969984,
+  "covered_files": 75700,
+  "uncovered_files": 53704,
+  "zw_full_pass_files": 65507,
+  "den_subtests": 2287850,
+  "zw_passes": 1970126,
   "pass_rate": 0.8611,
-  "coverage_file_rate": 0.5848
+  "coverage_file_rate": 0.585
  },
  "browsers": {
   "chrome": {
@@ -1894,6 +1894,14 @@
    "full_pass_files": 0,
    "den_subtests": 86,
    "zw_passes": 1,
+   "zw_env_fails": 0
+  },
+  "editing/whitespaces": {
+   "den_files": 26,
+   "covered_files": 26,
+   "full_pass_files": 8,
+   "den_subtests": 1656,
+   "zw_passes": 142,
    "zw_env_fails": 0
   },
   "selection": {
@@ -3885,14 +3893,6 @@
    "covered_files": 0,
    "full_pass_files": 0,
    "den_subtests": 3,
-   "zw_passes": 0,
-   "zw_env_fails": 0
-  },
-  "editing/whitespaces": {
-   "den_files": 26,
-   "covered_files": 0,
-   "full_pass_files": 0,
-   "den_subtests": 1655,
    "zw_passes": 0,
    "zw_env_fails": 0
   },
