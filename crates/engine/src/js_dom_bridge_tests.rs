@@ -731,3 +731,6 @@ include!("js_dom_bridge_tests/part250_k362_template_replace_contents_pins.rs");
 // 刀k378（wptfyi-css，2026-12-14）：width/height 动画 echo 纯 px 中间值静态
 // used 口径 half-down 整数化钉测——亚位恒差根因修后面（面注释见文件头）。
 include!("js_dom_bridge_tests/part251_k378_used_px_echo_integerize_pins.rs");
+// 刀k383（wptfyi-dom，2026-12-14）：DOMParser 产物 thin doc styleSheets 装配
+// 钉测——CSSOM 读面六判据＋style-eligible 门＋sheet 身份稳定（面注释见文件头）。
+include!("js_dom_bridge_tests/part252_k383_thindoc_stylesheets_pins.rs");

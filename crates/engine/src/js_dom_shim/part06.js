@@ -5688,6 +5688,98 @@
     return ss;
   }
 
+  // 刀k383（wptfyi-dom，domparsing stylesheets 6F）：thin doc（DOMParser.parseFromString
+  // 产物 _zwParsedDoc）的 styleSheets 装配——薄产物无引擎级联管线（collect_stylesheets
+  // 只跑活动文档），R2808 主文档 getter 的桥查询通道（__zw_query_all）不适用。本 helper
+  // 在薄 doc 树上 document 序 DFS walk `<style>` 元素（深度/总量帽），经
+  // `_makeSheetBuild` plain owner 面建表（ownerNode/CSSStyleSheet 原型品牌链继承；
+  // **不经 `_makeStyleSheet`**——其 s408 连通门 walk parentNode 找 nodeType 9，薄树
+  // 根 parentNode null（装配面只设 ownerDocument）→ LinkStyle 判「不在文档树」恒
+  // null，而 document.styleSheets 语义是「在文档树内即有表」，thin doc 本身就是
+  // 文档树——cssom document-stylesheets 不设 LinkStyle.sheet 的连通门）。身份稳定
+  // 走 per-doc WeakMap（doc.__zwThinDocSs383 缓存 owner→sheet，主面 _zwSheetSameObj
+  // 全局表不接薄树 owner 免跨文档串表）。cssRules 填充＝`_ruleFromText` 本地解析
+  // style 文本（replaceSync 同款 brace 深度切分；逐条 try 包裹——单条解析异常跳过
+  // 不炸 getter）。style-eligible 门与 R2808 同口径（type 存在且非空且非
+  // ASCII `text/css` → 不入列，cssom style_type_html）。消费面＝part02
+  // `_zwParsedDoc.prototype` getter（typeof 守卫，helper 缺席回落空数组零变化）。
+  // https://drafts.csswg.org/cssom/#dom-document-stylesheets
+  // https://html.spec.whatwg.org/multipage/semantics.html#update-a-style-block
+  globalThis._zwThinDocStyleSheets = function (doc) {
+    var out = [];
+    var _rootTd = null;
+    try { _rootTd = doc.documentElement || null; } catch (_eTdRoot) { return out; }
+    if (!_rootTd) return out;
+    var _cacheTd = null;
+    try {
+      _cacheTd = doc.__zwThinDocSs383
+        || (doc.__zwThinDocSs383 = (typeof WeakMap === 'function' ? new WeakMap() : null));
+    } catch (_eTdCache) { _cacheTd = null; }
+    var _stackTd = [_rootTd];
+    var _nTd = 0;
+    while (_stackTd.length && _nTd++ < 4096) {
+      var _curTd = _stackTd.pop();
+      if (!_curTd || _curTd.nodeType !== 1) continue;
+      var _kidsTd = null;
+      try { _kidsTd = _curTd.childNodes; } catch (_eTdKids) { _kidsTd = null; }
+      if (_kidsTd && _kidsTd.length) {
+        for (var _kiTd = _kidsTd.length - 1; _kiTd >= 0; _kiTd--) _stackTd.push(_kidsTd[_kiTd]);
+      }
+      var _lnTd = String(_curTd.localName || _curTd.tagName || '').toLowerCase();
+      if (_lnTd !== 'style') continue;
+      var _tyTd = '';
+      try {
+        _tyTd = (typeof _curTd.getAttribute === 'function')
+          ? String(_curTd.getAttribute('type') || '')
+          : ((_curTd._attrs && _curTd._attrs.type != null) ? String(_curTd._attrs.type) : '');
+      } catch (_eTdTy) { _tyTd = ''; }
+      if (_tyTd !== '' && _tyTd.toLowerCase() !== 'text/css') continue;
+      var _ssTd = null;
+      try {
+        _ssTd = _cacheTd ? _cacheTd.get(_curTd) : null;
+        if (!_ssTd) {
+          _ssTd = _makeSheetBuild(_curTd);
+          if (_cacheTd) { try { _cacheTd.set(_curTd, _ssTd); } catch (_eTdCset) {} }
+        }
+      } catch (_eTdSs) { continue; }
+      // plain owner（薄树产物无 sel/handle）→ _makeSheetBuild wire 恒空：cssRules
+      // 为空且 style 文本非空时经 insertRule 逐条本地填充（inert 文档无级联/渲染
+      // 消费，纯 CSSOM 读面；已有规则面不重复填充）。
+      try {
+        if (_ssTd.cssRules.length === 0) {
+          var _txtTd = String(_curTd.textContent == null ? '' : _curTd.textContent);
+          if (_txtTd.trim()) {
+            var _segsTd = [];
+            var _depthTd = 0, _startTd = 0;
+            for (var _siTd = 0; _siTd < _txtTd.length; _siTd++) {
+              var _chTd = _txtTd.charAt(_siTd);
+              if (_chTd === '{') { _depthTd++; }
+              else if (_chTd === '}') {
+                if (_depthTd > 0) _depthTd--;
+                if (_depthTd === 0) {
+                  _segsTd.push(_txtTd.slice(_startTd, _siTd + 1));
+                  _startTd = _siTd + 1;
+                }
+              }
+            }
+            if (_startTd < _txtTd.length) _segsTd.push(_txtTd.slice(_startTd));
+            for (var _giTd = 0; _giTd < _segsTd.length; _giTd++) {
+              var _segTd = _segsTd[_giTd];
+              var _braceTd = _segTd.indexOf('{');
+              if (_braceTd < 0) continue;
+              var _preTd = _segTd.slice(0, _braceTd).trim();
+              var _bodyTd = _segTd.slice(_braceTd + 1).trim().replace(/}\s*$/, '').trim();
+              if (!_preTd || !_bodyTd) continue;
+              try { _ssTd.insertRule(_preTd + ' { ' + _bodyTd + ' }'); } catch (_eTdRule) {}
+            }
+          }
+        }
+      } catch (_eTdFill) {}
+      out.push(_ssTd);
+    }
+    return out;
+  };
+
   // ── Constructable CSSStyleSheet + adoptedStyleSheets（CSSOM）──
   // spec：https://drafts.csswg.org/cssom/#dom-cssstylesheet-cssstylesheet（constructable
   // sheet 构造器）、https://drafts.csswg.org/cssom/#dom-documentorshadowroot-adoptedstylesheets

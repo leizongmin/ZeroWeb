@@ -6239,6 +6239,31 @@
   // 记录序列化不可见（dp 腿 XMLSerializer parse→setAttributeNS→serialize 5×P→F 实证）。
   function _zwParseElAdoptMTree(self, node) {
     self._mtree = node;
+    // 刀k382（wptfyi-dom，DOMParser-parseFromString-xml-scripting-support-disabled 6F
+    // 「expected 0 but got 1」执行簇）：inert 文档 script 树节点出生盖 already-started
+    // 章——spec prepare 步骤「scripting is disabled for el → already started 置 true、
+    // 返回不执行」：DOMParser/createHTMLDocument 产物文档带 `__zwScriptingEnabled ===
+    // false` 旗（R5001 同域判据），章沿既有物化链自动传递——_wcRebuildAsHandle s120
+    // 逐节点臂（import/adopt/append 重建面）＋克隆传播臂＋插入臂 `_zwScriptMaybeStart
+    // Dynamic` 章门消费＝transfer 入活树不执行。主文档域（无旗标）逐字零变化。
+    // FIXME(spec-gap): iframe contentDocument 域查询产物（R292 doc 工厂无旗标）不在
+    // 本盖章域——其 script 本可执行，语料无钉面暂不扩。
+    // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+    if (self._zwOwnerDoc && self._zwOwnerDoc.__zwScriptingEnabled === false) {
+      var _k382Seal = function (n382) {
+        if (!n382 || typeof n382 !== 'object') return;
+        try {
+          if (n382.nodeType === 1
+              && String(n382.tagName || '').toUpperCase() === 'SCRIPT') {
+            n382.__zwFragNoExec = true;
+          }
+        } catch (_e382tg) {}
+        var k382 = null;
+        try { k382 = n382.childNodes; } catch (_e382kc) {}
+        if (k382) for (var i382 = 0; i382 < k382.length; i382++) _k382Seal(k382[i382]);
+      };
+      _k382Seal(node);
+    }
     // 刀k361（wptfyi-dom）：mut 树 ownerDocument 域章——查询根带 `_zwOwnerDoc`（B2：
     // DOMParser 文档流式写入后 `b.firstChild.ownerDocument` 断言）时，树内文本/注释
     // 子（_zwMText/_zwMComment 轻量产物，ownerDocument 走 Text/Comment prototype
@@ -6786,6 +6811,49 @@
     configurable: true,
     enumerable: true,
     get: function () { return null; }
+  });
+  // 刀k383（wptfyi-dom，domparsing stylesheets 6F）：thin doc styleSheets 装配
+  //（CSSOM document-stylesheets——薄产物无引擎级联管线，装配 helper 在 part06
+  // `_zwThinDocStyleSheets`：薄树 walk `<style>`＋_makeStyleSheet plain owner 面
+  // ＋_ruleFromText 本地规则解析）。helper 缺席（裁剪/旧拼接面）回落空数组零变化。
+  // https://drafts.csswg.org/cssom/#dom-document-stylesheets
+  Object.defineProperty(_zwParsedDoc.prototype, 'styleSheets', {
+    configurable: true,
+    enumerable: true,
+    get: function () {
+      if (typeof globalThis._zwThinDocStyleSheets === 'function') {
+        try { return globalThis._zwThinDocStyleSheets(this); } catch (_eTdSsP) { return []; }
+      }
+      return [];
+    }
+  });
+  // 刀k382（wptfyi-dom，DOMParser-parseFromString-xml-scripting-support-disabled 5F
+  // 「parameter 1 is not of type 'Node'」/「reading 'cloneNode'」簇）：rootElement
+  // SVG 兼容面——XML 产物文档根为 svg 元素（SVG ns）时返回 documentElement 同一产物
+  //（探针 p6 实证其 appendChild/cloneNode Node 形完整，仅本访问器缺席），否则 null。
+  // text/html 产物根恒 html 非 SVG ns → null；前缀形（`<xx:svg xmlns:xx=…>`）经
+  // `_zwK363AttrNsOf` 解析前缀绑定（R186 ns 印只读默认 xmlns——solo 12P/1F 残案
+  // 定谳：前缀根 namespaceURI 缺席须从根属性 xmlns:xx 解析）。
+  // https://www.w3.org/TR/SVG11/struct.html#InterfaceSVGDocument
+  Object.defineProperty(_zwParsedDoc.prototype, 'rootElement', {
+    configurable: true,
+    enumerable: true,
+    get: function () {
+      var root = this.documentElement;
+      try {
+        if (!root) return null;
+        var tag382 = String(root.tagName || root.localName || '');
+        if (!/(?:^|:)svg$/i.test(tag382)) return null;
+        var ns382 = '';
+        try { ns382 = String(root.namespaceURI || ''); } catch (_e382ns) {}
+        if (ns382 === 'http://www.w3.org/2000/svg') return root;
+        if (typeof _zwK363AttrNsOf === 'function'
+            && _zwK363AttrNsOf(tag382, root) === 'http://www.w3.org/2000/svg') {
+          return root;
+        }
+      } catch (_e382re) {}
+      return null;
+    }
   });
   // 刀k290（wptfyi-html）：windowless 文档 3+ 参 open 抛 InvalidAccessError（spec
   // #dom-document-open「window open steps」步骤 1——document's relevant global
