@@ -765,3 +765,8 @@ include!("js_dom_bridge_tests/part259_k3839_calctrack_mixed_basis_pins.rs");
 // k383⑩ 连续线名组 CSSOM 写面拒收（组间必有轨尺寸；拒收不入存储 + 合法
 // 交替形 raw echo 不回潮）。
 include!("js_dom_bridge_tests/part260_k38310_nameseq_pins.rs");
+// 刀k383⑪（wptfyi-css，2026-12-15）：grid 轨道定寸双缺陷——裸 min-content max
+// 侧＝MIN_CONTENT（§7.2.1/§11.2）＋distribute 分轮分配扣已累积 increase
+// （§11.5.1；上游 taffy 同缺陷本地修复）；无文本 minmax 形判别臂零字体依赖
+// （面注释见文件头）。
+include!("js_dom_bridge_tests/part261_k38311_track_sizing_pins.rs");

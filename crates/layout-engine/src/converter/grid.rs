@@ -260,12 +260,16 @@ pub(super) fn parse_single_track_as_non_repeated(
     if s.eq_ignore_ascii_case("auto") {
         return TrackSizingFunction::AUTO;
     }
-    // R5038：内容关键字轨道（同 parse_single_track——min-content ≡ minmax(min-content,
-    // max-content)、max-content ≡ minmax(max-content, max-content)）。
+    // k383⑪：内容关键字轨道（同 parse_single_track——css-grid-1 §7.2.1/§11.2：裸
+    // `min-content` 的 min/max 轨道 sizing function 均为 min-content，即
+    // `min-content` ≡ minmax(min-content, min-content)、`max-content` ≡
+    // minmax(max-content, max-content)）。曾误配 max 侧 MAX_CONTENT，使
+    // growth_limit 抬到 max-content 贡献。
+    // https://www.w3.org/TR/css-grid-1/#track-sizes
     if s.eq_ignore_ascii_case("min-content") {
         return taffy::geometry::MinMax {
             min: taffy::style::MinTrackSizingFunction::MIN_CONTENT,
-            max: taffy::style::MaxTrackSizingFunction::MAX_CONTENT,
+            max: taffy::style::MaxTrackSizingFunction::MIN_CONTENT,
         };
     }
     if s.eq_ignore_ascii_case("max-content") {
@@ -432,12 +436,16 @@ pub(super) fn parse_single_track_with_context(
     if s.eq_ignore_ascii_case("auto") {
         return TrackSizingFunction::AUTO.into();
     }
-    // R5038（css-grid-2 §7.2.3）：内容关键字轨道——`min-content` ≡ minmax(min-content,
-    // max-content)、`max-content` ≡ minmax(max-content, max-content)。
+    // k383⑪（css-grid-1 §7.2.1/§11.2）：内容关键字轨道——裸 `min-content` 的 min/max
+    // 轨道 sizing function 均为 min-content，即 `min-content` ≡
+    // minmax(min-content, min-content)、`max-content` ≡ minmax(max-content,
+    // max-content)。曾误配 max 侧 MAX_CONTENT，使 growth_limit 抬到
+    // max-content 贡献。
+    // https://www.w3.org/TR/css-grid-1/#track-sizes
     if s.eq_ignore_ascii_case("min-content") {
         return taffy::geometry::MinMax {
             min: taffy::style::MinTrackSizingFunction::MIN_CONTENT,
-            max: taffy::style::MaxTrackSizingFunction::MAX_CONTENT,
+            max: taffy::style::MaxTrackSizingFunction::MIN_CONTENT,
         }
         .into();
     }
@@ -492,6 +500,11 @@ static K3832_CALC_TRACK_ARM_FACE: [u8; 25] = *b"ZW-K3832-CALCTRACK-ARM-01";
 #[used]
 #[allow(dead_code)]
 static K3839_CALCTRACK_MIXED_BASIS_FACE: [u8; 27] = *b"ZW-K3839-CALCTRACK-BASIS-01";
+
+/// k383⑪ bin 指纹（裸 min-content max 侧＝MIN_CONTENT；#[used] 防 DCE）。
+#[used]
+#[allow(dead_code)]
+static K38311_MINCONTMAX_FACE: [u8; 27] = *b"ZW-K38311-MINCONTMAX-ARM-01";
 
 /// 解析并解析 CSS Grid 轨道的 length-percentage，返回 (值, 是否百分比)。
 ///

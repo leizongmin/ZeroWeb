@@ -1435,6 +1435,11 @@ fn stretch_auto_tracks(
     }
 }
 
+/// k383⑪ bin 指纹（distribute 剩余额度扣已累积 increase；#[used] 防 DCE）。
+#[used]
+#[allow(dead_code)]
+static K38311_INCRLIMIT_FACE: [u8; 26] = *b"ZW-K38311-INCRLIMIT-ARM-01";
+
 /// Helper function for distributing space to tracks evenly
 /// Used by both distribute_item_space_to_base_size and maximise_tracks steps
 #[inline(always)]
@@ -1464,11 +1469,20 @@ fn distribute_space_up_to_limits(
         }
 
         // Compute item-incurred increase for this iteration
+        // k383⑪：本轮剩余额度须扣除各轨已累积的 item_incurred_increase（css-grid-1
+        // §11.5.1 "Distribute space up to limits"：冻结条件为 affected size +
+        // item-incurred increase 达限）。上游 taffy 0.12.2 同样缺失该扣除项
+        // （继承缺陷），此处本地修复：否则多轮分配下越限轨反复重收全额房间，
+        // 累积越过 growth limit。
+        // https://www.w3.org/TR/css-grid-1/#algo-track-sizing
         let min_increase_limit = tracks
             .iter()
             .filter(|track| track_affected_property(track) + track.item_incurred_increase < track_limit(track))
             .filter(|track| track_is_affected(track))
-            .map(|track| (track_limit(track) - track_affected_property(track)) / track_distribution_proportion(track))
+            .map(|track| {
+                (track_limit(track) - track_affected_property(track) - track.item_incurred_increase)
+                    / track_distribution_proportion(track)
+            })
             .min_by(|a, b| a.total_cmp(b))
             .unwrap(); // We will never pass an empty track list to this function
         let iteration_item_incurred_increase =
@@ -1476,7 +1490,10 @@ fn distribute_space_up_to_limits(
 
         for track in tracks.iter_mut().filter(|track| track_is_affected(track)) {
             let increase = iteration_item_incurred_increase * track_distribution_proportion(track);
-            if increase > 0.0 && track_affected_property(track) + increase <= track_limit(track) + THRESHOLD {
+            if increase > 0.0
+                && track_affected_property(track) + track.item_incurred_increase + increase
+                    <= track_limit(track) + THRESHOLD
+            {
                 track.item_incurred_increase += increase;
                 space_to_distribute -= increase;
             }
