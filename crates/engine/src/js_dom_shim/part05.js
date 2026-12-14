@@ -2482,13 +2482,22 @@
     // 使 held proxy 挪位跟随（rot 主路修复，knife228 案卷定谳——位置章冻结 sel 在
     // fixture remove+appendChild 永久挪尾后 live 解析命中位次占位元素）。域不变式：
     // proxy 键域保持 sel（零键域迁移，knife228 design leg 2 否案——
-    // __zw_get_attr_handle 期刊回放-only 无 doc 回落）；`#`/zwsh/复合章排除（id
-    // 章 k226 alias 机械、铸造地址域既有机械覆盖，canonical 形不含逗号）；页面零
+    // __zw_get_attr_handle 期刊回放-only 无 doc 回落）；zwsh/复合章排除（铸造
+    // 地址域既有机械覆盖，canonical 形不含逗号）；`#` 排除刀k316 收窄到纯
+    // `#id` 身份章（k226 alias 机械域），id 锚结构路径放行见下；页面零
     // 收养（__zwAdoptKeys null）单比较快路径；宿主回调未装（旧 host）静默零变化。
     // 状态登记走 globalThis（part03 trap wrapper 跨段消费，k226 _zwIdAliasKeyFor
     // 同款发布模式）。
+    // 刀k316（wptfyi-html）：id 锚结构路径收养——`#anchor > tag:nth-child(pos)`
+    // 形（锚祖持有 id、目标元素无 id）此前被 `charAt(0) !== '#'` 整体挡在收养外，
+    // 前序兄弟移除应用后冻结位次漂移＝held proxy 整身份丢失（zz-k316-drift 探针
+    // 定谳：ex4 proxy textContent 读到后位兄弟、showPopover/hidePopover
+    // NotSupportedError——popover-top-layer-combinations ex4/ex5 子测失败根因；
+    // 对照组 div.fullscreen 类锚同页收养生效恒正确）。canonical 结构路径恒含
+    // `" > "` 分隔空白、纯 `#id` 无空白（HTML id 不含 whitespace），谓词二分干净。
     if (sel && typeof __zw_adopt_sel_identity === 'function'
-        && sel.charAt(0) !== '#' && sel.indexOf('zwsh') !== 0 && sel.indexOf(',') === -1
+        && !(sel.charAt(0) === '#' && sel.indexOf(' ') === -1)
+        && sel.indexOf('zwsh') !== 0 && sel.indexOf(',') === -1
         && (!globalThis.__zwAdoptKeys || !globalThis.__zwAdoptKeys[sel])) {
       try {
         var _k233h = __zw_adopt_sel_identity(sel);

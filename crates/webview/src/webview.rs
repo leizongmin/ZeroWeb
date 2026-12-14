@@ -1473,16 +1473,47 @@ impl WebView {
         if self.applied_mutations >= self.shared_mutations.lock().unwrap_or_else(|e| e.into_inner()).len() {
             self.sync_dom_html_bridge();
         }
-        self.render();
+        // 刀k316（wptfyi-html）：探针刷新换代走共享重锚方法——裸 render() 清
+        // persistent_handle_nodes 后仅按选择器重绑，frozen/fresh 位置漂移即失绑
+        // （收养 handle 无回入路径＝身份丢失，popover-top-layer-combinations ex4/ex5
+        // NotSupportedError 定谳链）。k314 marker 机制按 NodeId 身份寻址，漂移免疫；
+        // pn 重绑与 adopt 表随换代重锚在方法内完成。状态重放与渲染吸收沿用
+        // render() 纪律（T61 媒体设置重放/s168c 同点吸收）。
+        {
+            self.sync_pipeline_page_state();
+            self.pipeline.set_prefers_color_scheme(self.prefers_color_scheme);
+            self.pipeline.set_media_type(self.media_type);
+            self.pipeline.set_print_page_setup(self.print_page_setup);
+            let rescued = self.pipeline.handle_reanchor_pairs();
+            if let Some(old_doc) = self.pipeline.take_cached_doc() {
+                let (result, _fresh_pairs) =
+                    self.pipeline
+                        .render_html_with_handle_reanchor(old_doc, html, &self.cached_css, &rescued);
+                let render_result = self.absorb_render_result(&result);
+                self.last_render = Some(render_result);
+            } else {
+                self.render();
+            }
+        }
         // R100：全量重建清 persistent_handle_nodes——按 shim 侧正置表（selector→handle）
         // 重绑，页内 createElement 产物的后续 handle 型 mutation 不失配（keyboard
-        // keydown-input-events 的「unknown handle __n0」回归面）。
+        // keydown-input-events 的「unknown handle __n0」回归面）。重锚方法已按
+        // NodeId 重绑 pn 内 handle，此处覆盖倒置表里的 shim 注册柄（未入 pn 类）。
         let pairs: Vec<(String, String)> = {
             let sel_map = self.selector_handle_map.lock().unwrap_or_else(|e| e.into_inner());
             sel_map.iter().map(|(s, h)| (h.clone(), s.clone())).collect()
         };
         for (handle, selector) in &pairs {
             self.pipeline.rebind_handle_node(handle, selector);
+        }
+        // 刀k316：收养绑定补重绑——k233 出版过滤把收养 handle 挡在倒置表
+        // `selector_handle_map` 外（r145 键域劫持防护，维持不变），上方 pairs 不含
+        // 它们。重锚方法后收养 handle 已随 pn 重绑；此循环兜底未 drain 进 pn 的
+        // 注册章（fresh 优先、冻结章回落供 drain 前窗口）；rebind_handle_node 自带
+        // 唯一命中＋所有权检查（ClaimedByOtherHandle lenient skip——同节点
+        // runtime/sel 双身份宁漏勿错）。
+        for (handle, selector) in zero_engine::js_dom_bridge::adopt_forward_pairs() {
+            self.pipeline.rebind_handle_node(&handle, &selector);
         }
         self.refresh_layout_rect_snapshot();
         true
@@ -1671,7 +1702,18 @@ impl WebView {
     pub fn end_script_batch(&mut self) -> Result<bool, String> {
         self.script_batch_active = false;
         self.pipeline.set_defer_render(false);
-        let reanchor: Vec<(String, String)> = self.batch_handle_selectors.drain().collect();
+        let mut reanchor: Vec<(String, String)> = self.batch_handle_selectors.drain().collect();
+        // 刀k316：收养绑定补入批量边界 reanchor 集（engine adopt_forward_pairs 文档
+        // ——batch_handle_selectors 只含 apply 返出条目，收养 handle 仅被本批触碰
+        // 才在册；缺席＝render_after_deferred_batch slotmap 换代后收养表不回填、
+        // 坐标注入熄火，popover-top-layer-combinations ex4/ex5 定谳）。fresh 优先
+        // （reparse 快照保位次，current canonical 重解析命中；冻结章回落供 drain
+        // 前窗口）。
+        for pair in zero_engine::js_dom_bridge::adopt_forward_pairs() {
+            if !reanchor.iter().any(|(h, _)| h == &pair.0) {
+                reanchor.push(pair);
+            }
+        }
         // T71 返修（R2/DF-2）：取走本批合法移除豁免集（无论后续是否渲染都消费，
         // 防残留跨批）。
         let batch_removed = std::mem::take(&mut self.batch_removed_handles);
@@ -3340,7 +3382,14 @@ impl WebView {
         let html_snapshot = {
             let forward: std::collections::HashMap<String, String> = {
                 let sel_map = self.selector_handle_map.lock().unwrap_or_else(|e| e.into_inner());
-                sel_map.iter().map(|(s, h)| (h.clone(), s.clone())).collect()
+                let mut forward: std::collections::HashMap<String, String> =
+                    sel_map.iter().map(|(s, h)| (h.clone(), s.clone())).collect();
+                // 刀k316：收养绑定补入 pipeline forward（engine adopt_forward_pairs
+                // 文档——倒置表 k233 出版过滤维持，r145 键域保护不受扰）。
+                for (handle, sel) in zero_engine::js_dom_bridge::adopt_forward_pairs() {
+                    forward.entry(handle).or_insert(sel);
+                }
+                forward
             };
             // R344：失败不再静默——单条坏 mutation（如跨重建失配的 handle）中止整批
             // apply 会让后续 Create/Append 全部丢失（元素凭空消失），warn 留痕供归因。
@@ -7133,7 +7182,14 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
         }
         let forward: std::collections::HashMap<String, String> = {
             let sel_map = self.selector_handle_map.lock().unwrap_or_else(|e| e.into_inner());
-            sel_map.iter().map(|(s, h)| (h.clone(), s.clone())).collect()
+            let mut forward: std::collections::HashMap<String, String> =
+                sel_map.iter().map(|(s, h)| (h.clone(), s.clone())).collect();
+            // 刀k316：收养绑定补入 pipeline forward（engine adopt_forward_pairs
+            // 文档——倒置表 k233 出版过滤维持，r145 键域保护不受扰）。
+            for (handle, sel) in zero_engine::js_dom_bridge::adopt_forward_pairs() {
+                forward.entry(handle).or_insert(sel);
+            }
+            forward
         };
         let applied = match self
             .pipeline

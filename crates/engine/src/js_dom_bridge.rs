@@ -3403,14 +3403,23 @@ pub fn adopt_reset_for_new_page() {
     ADOPT_FROZEN_BY_NODE.with(|m| m.borrow_mut().clear());
 }
 
-/// 刀k233：注册面（`__zw_adopt_sel_identity` 消费）。gate：空串/`#`（id 章——
-/// k226 alias 机械同域天然挪位稳定）/`zwsh` 前缀（shadow 铸造地址域）/逗号复合
+/// 刀k233：注册面（`__zw_adopt_sel_identity` 消费）。gate：空串/纯 `#id` 身份章
+///（无空白——k226 alias 机械同域天然挪位稳定；刀k316 起 id 锚结构路径放行，
+/// shim 侧 part05 收养注册臂同款收窄）/`zwsh` 前缀（shadow 铸造地址域）/逗号复合
 /// 选择器（canonical 形不含；防列表串误注册）/重复注册（去重返既有 handle）/
 /// cap。登记即时（两表），绑定经 `BindHandleToSel` 期刊排队 drain 生效。
 /// 返回 handle；拒绝返空串。
 #[cfg(feature = "script-runtime")]
 pub(crate) fn adopt_register_sel(m: &Mutex<Vec<DomMutation>>, sel: &str) -> String {
-    if sel.is_empty() || sel.starts_with('#') || sel.starts_with("zwsh") || sel.contains(',') {
+    if sel.is_empty() || sel.starts_with("zwsh") || sel.contains(',') {
+        return String::new();
+    }
+    // 刀k316（wptfyi-html）：`#` 形排除收窄——id 锚结构路径
+    //（`#anchor > tag:nth-child(pos)`）此前整体被拒，前序兄弟移除后冻结位次漂移
+    //＝held proxy 整身份丢失（zz-k316-drift 探针定谳，popover-top-layer-combinations
+    // ex4/ex5 失败根因）。canonical 结构路径恒含 `" > "` 分隔空白、纯 `#id`
+    // 无空白（HTML id 不含 whitespace），谓词二分干净。
+    if sel.starts_with('#') && !sel.contains(' ') {
         return String::new();
     }
     // 结构根不收养——html/head/body 永不挪位（收养零收益），而 document.body/head
@@ -3452,15 +3461,23 @@ pub(crate) fn adopt_after_apply(
         return;
     }
     ADOPT_FROZEN_BY_NODE.with(|t| t.borrow_mut().clear());
-    ADOPT_FRESH_BY_HANDLE.with(|t| t.borrow_mut().clear());
+    // 刀k316（wptfyi-html）：fresh 表不再随拍整表清空——条目是 handle→canonical
+    // 串（无 NodeId 引用），跨拍存续；此前清空后仅回填本批 `handles` 命中者，
+    // pn 预植间隙拍（裸 render_html 清 pn 后未及回绑）整表 missing＝注入熄火
+    // （popover-top-layer-combinations ex4/ex5 翻覆定谳）。本批命中者覆写刷新，
+    // 缺席者保留上一拍值（stale 至该 handle 下一批命中，与 shim 侧
+    // `__zwAdoptFreshCache` 跨拍留存语义对齐）；死绑定在下方 dead 臂连同 fresh
+    // 条目一并摘除。
     let mut dead: Vec<String> = Vec::new();
     ADOPT_FROZEN_BY_HANDLE.with(|t| {
         for (handle, frozen) in t.borrow().iter() {
             let Some(&node) = handles.get(handle) else {
-                // 未绑定（注册后一直未 drain 成功）：保留注册，跳过反查面。
+                // 未绑定（注册后一直未 drain 成功）：保留注册与既有 fresh 值，
+                // 跳过反查面。
                 continue;
             };
             if doc.get(node).is_none() {
+                tracing::debug!(handle = %handle, frozen = %frozen, "adopt binding pruned (node id dead)");
                 dead.push(handle.clone());
                 continue;
             }
@@ -3470,6 +3487,10 @@ pub(crate) fn adopt_after_apply(
             });
             if let Some(fresh) = handle_selectors.get(handle) {
                 ADOPT_FRESH_BY_HANDLE.with(|f| f.borrow_mut().insert(handle.clone(), fresh.clone()));
+            } else {
+                // 节点在册但本批未产出 selector（游离节点/无唯一选择器）：fresh 保
+                // 留上一拍值（stale 至该 handle 下一批命中），与 k233 stale 窗口径。
+                tracing::debug!(handle = %handle, frozen = %frozen, "adopt fresh miss (handle_selectors lacks handle)");
             }
         }
     });
@@ -3481,6 +3502,12 @@ pub(crate) fn adopt_after_apply(
             }
         });
         ADOPT_FROZEN_BY_HANDLE.with(|t| {
+            let mut map = t.borrow_mut();
+            for h in &dead {
+                map.remove(h);
+            }
+        });
+        ADOPT_FRESH_BY_HANDLE.with(|t| {
             let mut map = t.borrow_mut();
             for h in &dead {
                 map.remove(h);
@@ -3502,7 +3529,11 @@ pub(crate) fn adopt_reanchor_after_reparse(reanchored: &[(String, String, Option
         return;
     }
     ADOPT_FROZEN_BY_NODE.with(|t| t.borrow_mut().clear());
-    ADOPT_FRESH_BY_HANDLE.with(|t| t.borrow_mut().clear());
+    // 刀k316（wptfyi-html）：fresh 表不再整表清空——reanchored 命中者覆写刷新；
+    // 显式 `None`（新 doc 确认无命中，节点移除）摘除条目，维持 k233「未绑定＝
+    // 注入不触发」；未入 reanchored 集的注册章保留旧值（抢救集可能不含它们，
+    // stale 至下一拍刷新），避免 reparse 拍整表 missing（同 adopt_after_apply
+    // k316 口径）。
     for (handle, sel, id) in reanchored {
         let Some(frozen) = ADOPT_FROZEN_BY_HANDLE.with(|t| t.borrow().get(handle).cloned()) else {
             continue;
@@ -3510,6 +3541,9 @@ pub(crate) fn adopt_reanchor_after_reparse(reanchored: &[(String, String, Option
         if let Some(id) = id {
             ADOPT_FROZEN_BY_NODE.with(|t| t.borrow_mut().insert(crate::hit_test::node_id_to_u64(*id), frozen));
             ADOPT_FRESH_BY_HANDLE.with(|t| t.borrow_mut().insert(handle.clone(), sel.clone()));
+        } else {
+            ADOPT_FRESH_BY_HANDLE.with(|t| t.borrow_mut().remove(handle));
+            tracing::debug!(handle = %handle, sel = %sel, "adopt reanchor miss (frozen sel unresolved after reparse)");
         }
     }
 }
@@ -3528,6 +3562,32 @@ pub fn adopt_fresh_sel_for(frozen: &str) -> String {
 /// 刀k233：查询上报归一反查（NodeId → 冻结章）；None = 未收养（上报 raw canonical）。
 pub fn adopt_frozen_sel_for_node(node_u64: u64) -> Option<String> {
     ADOPT_FROZEN_BY_NODE.with(|t| t.borrow().get(&node_u64).cloned())
+}
+
+/// 刀k316：收养绑定 pipeline forward 补入集——(handle, 当前 fresh 优先、注册冻结章
+/// 回落) 对。k233 出版过滤（webview `merge_handle_selectors`）把收养 handle 挡在
+/// 倒置表 `selector_handle_map` 外（r145 键域劫持防护，维持不变），但 webview 传
+/// 给 pipeline 的 forward 表正是该倒置表的投影——收养 handle 缺席使 reparse 抢救
+/// 集（`rescued`＝reanchor 表）不含收养 handle：k314 marker 不注入、frozen sel 漂
+/// 移后 frozen/fresh 重解析 miss、`adopt_reanchor_after_reparse` 整表重建不回填＝
+/// 坐标注入熄火（popover-top-layer-combinations ex4/ex5 NotSupportedError 定谳；
+/// zz-k316-combo 面包屑全程 fresh=''、adopt reanchor drop 日志每 reparse 全量命中）。
+/// 补入仅扩 pipeline 消费面（rescue/marker/批尾 fresh 重算），倒置表出版过滤不受扰。
+/// 同线程 thread-local（`adopt_is_registered_sel` merge 消费同款前提）。
+pub fn adopt_forward_pairs() -> Vec<(String, String)> {
+    if !adopt_active() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    ADOPT_FROZEN_BY_HANDLE.with(|t| {
+        for (handle, frozen) in t.borrow().iter() {
+            let fresh = ADOPT_FRESH_BY_HANDLE
+                .with(|f| f.borrow().get(handle).cloned())
+                .filter(|s| !s.is_empty());
+            out.push((handle.clone(), fresh.unwrap_or_else(|| frozen.clone())));
+        }
+    });
+    out
 }
 
 /// 刀k233：快路径门（页面零收养时查询上报零开销直通）。

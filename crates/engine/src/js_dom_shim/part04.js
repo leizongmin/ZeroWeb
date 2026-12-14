@@ -6779,8 +6779,24 @@
                 }
               }
             } catch (_e117fgt) {}
+            // 刀k316（wptfyi-html）：焦点簿记键冻结章归一——k233 坐标注入使 trap 体
+            // `key` 随 apply 代际旋到 fresh canonical（part03 get trap 注入第 3 参），
+            // 而 wrapper 缓存/身份域恒冻结章（`_proxyCache`/`__zwSelector` 第 7 参）。
+            // fresh 漂移窗（interestfor-keyboard-behavior 定谳：classList 变更使
+            // canonical 再成形，清理 mutation 应用滞后期内 fresh 仍类基形）下
+            // `_activeElKey` 落 fresh 键＝缓存 miss，activeElement getter 重物化第二
+            // proxy → `document.activeElement === el` 身份断言恒红（12F 主簇）。
+            // 簿记域（no-op 守卫/落键/change 基线）归冻结章，与 `__zwSelector` 冻结
+            // 章不变式同域；坐标域（sel 第 1 参）不受扰。未收养元素 `_zwSelFrozen`
+            // 与 sel 同值 → 恒等零变化。
+            var _aeBkKey = key;
+            try {
+              if (!handle && _zwSelFrozen != null && _zwSelFrozen !== sel && typeof _elKey === 'function') {
+                _aeBkKey = _elKey(_zwSelFrozen, handle);
+              }
+            } catch (_eK316bk) {}
             var oldKey = _activeElKey;
-            if (oldKey === key) return; // 已聚焦 → no-op（spec：不重派 focus）
+            if (oldKey === _aeBkKey) return; // 已聚焦 → no-op（spec：不重派 focus）
             // R4003b（html-semantics M2 切片 15）：label.focus() 前递（HTML §4.10.4
             // the label element——label 非可聚焦时把聚焦转发给 labeled control；WPT
             // forward-focus-to-associated-element 六向：for/无 for/tabindex=""/
@@ -7030,7 +7046,7 @@
                 }
               } catch (_eS128oc) {}
             }
-            _activeElKey = key; // 获焦相位落新（focus handler 内 activeElement 已是新元素）
+            _activeElKey = _aeBkKey; // 获焦相位落新（k316 冻结章簿记键——activeElement getter 缓存同域）
             // M2-S196（html-semantics focus 时序域，2026-11-01）：焦点迁移终结按压态
             //（:active 单槽——Space 按住/pointer 按住时 Tab 离开的清除面：blur 无
             // keyup/pointerup 到达即终结；已聚焦 no-op 守卫在上方早返，不误清）。
@@ -7038,8 +7054,8 @@
             // ZRG-2026-10-31：获焦相位落定即清失焦去重闩（同 part06 __zw_host_focus——
             // 新 transition 前清陈旧闩，防压掉后续宿主账兜底补派）。
             globalThis._zwBlurChangeFiredSel = null;
-            // s128：text control change 基线捕获（blur 提交时净值比较用）。
-            if (globalThis.__zw_text_change_baseline) globalThis.__zw_text_change_baseline(key, sel, handle);
+            // s128：text control change 基线捕获（blur 提交时净值比较用；k316 冻结章键同域）。
+            if (globalThis.__zw_text_change_baseline) globalThis.__zw_text_change_baseline(_aeBkKey, sel, handle);
             // R3902 + 刀k308：:focus-visible 模态落定（Selectors L4 §14——脚本聚焦按
             // UA 启发式判定可见焦点；headless 近似 text-entry 面：input/textarea/
             // contenteditable 匹配、其余不匹配——focusVisible.html {} 断言面
@@ -7076,13 +7092,19 @@
               // focus/blur composed 断言面＋focus-events trusted 断言面）。
               var r148FE = _makeEvent('focus', { bubbles: false, cancelable: false, composed: true, __zwTrusted: true });
               if (rtForNew) { try { r148FE.relatedTarget = rtForNew; } catch (_e148r) {} }
-              _dispatchWithBubble(key, sel, handle, r148FE);
+              // 刀k316：receiver identity 保持（第 6 参 receiverProxy）——k233 注入键使
+              // `_makeProxy(targetSel)` 物化 fresh 域 proxy 作 event.target（fresh 漂移窗
+              // 与失焦侧 oldEl 对象派发的冻结章域分裂：interest 机器 enter/leave 以
+              // event.target 对象为 rec 锚，同节点双 proxy 使 leave 子树匹配 miss＝
+              // loseinterest 不武装）。receiver 语义＝WC-M3 切片 8 同款（页面视角
+              // identity ＝ 调用方持有 proxy）。
+              _dispatchWithBubble(key, sel, handle, r148FE, undefined, proxy);
               // UI Events：focusin composed:true（同上 _zwFO 面注——interest 机器
               // document 级 focusin capture enter 监听依赖跨界传播）。
               // https://w3c.github.io/uievents/#events-focus-types
               var r148FI = _makeEvent('focusin', { bubbles: true, cancelable: false, composed: true });
               if (rtForNew) { try { r148FI.relatedTarget = rtForNew; } catch (_e148r2) {} }
-              _dispatchWithBubble(key, sel, handle, r148FI);
+              _dispatchWithBubble(key, sel, handle, r148FI, undefined, proxy);
             } catch (_e) {}
             // R3254-M7'：通知宿主同步 retained 焦点状态（键盘路由 + 滚动守卫）。空串 → host 不采纳
             //（selector 缺失的 focus 无稳定目标）；宿主侧另有 is_focusable_selector 校验兜底。
@@ -7168,6 +7190,14 @@
         }
         if (prop === 'blur') {
           return function() {
+            // 刀k316：簿记键冻结章归一（focus 臂同款 `_aeBkKey`——no-op 守卫与
+            // `_activeElKey` 落键同域；坐标/派发锚域不受扰，未收养零变化）。
+            var _aeBkKey = key;
+            try {
+              if (!handle && _zwSelFrozen != null && _zwSelFrozen !== sel && typeof _elKey === 'function') {
+                _aeBkKey = _elKey(_zwSelFrozen, handle);
+              }
+            } catch (_eK316bb) {}
             // T55：解析节点所有权的失焦（与 focus 的 detached 臂配对；MEl blur 同款
             // part03「_zwMElFocused === node 清空」）——须先于 _activeElKey 守卫，
             // detached 臂聚焦时 _activeElKey 已让位为 null。
@@ -7245,7 +7275,7 @@
                 }
               }
             } catch (_eK227bc) {}
-            if (_activeElKey !== key) return; // 非当前焦点元素 → no-op
+            if (_activeElKey !== _aeBkKey) return; // 非当前焦点元素 → no-op（k316 冻结章簿记键）
             _activeElKey = null;
             _zwFocusVisibleMod = false; // R3902：失焦即不可见焦点
             // M2-S4E：导航期间焦点变更标记（同 focus 面——WPT change-focus-again-in-blur）。
@@ -7254,8 +7284,9 @@
               // 尾簇 6b：blur 先于 focusout（WPT focus-events 断言序，同 focus 迁移序）。
               // 刀k297：blur() 臂同 focus() 迁移臂——composed:true＋__zwTrusted
               //（composed.window.js el.blur() blur 断言面；spec 同表）。
-              _dispatchWithBubble(key, sel, handle, _makeEvent('blur', { bubbles: false, cancelable: false, composed: true, __zwTrusted: true }));
-              _dispatchWithBubble(key, sel, handle, _makeEvent('focusout', { bubbles: true, cancelable: false }));
+              // 刀k316：receiver identity 保持（focus 臂同款——event.target 冻结章域）。
+              _dispatchWithBubble(key, sel, handle, _makeEvent('blur', { bubbles: false, cancelable: false, composed: true, __zwTrusted: true }), undefined, proxy);
+              _dispatchWithBubble(key, sel, handle, _makeEvent('focusout', { bubbles: true, cancelable: false }), undefined, proxy);
             } catch (_e) {}
             // s128（html-semantics M2）：text control change-on-blur——用户编辑置脏
             //（`_userEdited`：__zw_text_input/__zw_text_delete/计划管道 mark_user_edited
@@ -7263,8 +7294,8 @@
             // blur → focusout → change，Chromium/Firefox 互操作序）。净值比较使
             // change-set-value 的 restore-then-set 负案不误触。
             // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-text/input/changed
-            if (globalThis.__zw_text_change_due && globalThis.__zw_text_change_due(key, sel, handle)) {
-              _dispatchWithBubble(key, sel, handle, _makeEvent('change', { bubbles: true, cancelable: false }));
+            if (globalThis.__zw_text_change_due && globalThis.__zw_text_change_due(_aeBkKey, sel, handle)) {
+              _dispatchWithBubble(key, sel, handle, _makeEvent('change', { bubbles: true, cancelable: false }), undefined, proxy);
               // ZRG-2026-10-31 双账去重闩（同 part06 __zw_host_blur 臂）：sync_js_blur 宿主账查闩跳过。
               globalThis._zwBlurChangeFiredSel = sel;
             }
@@ -8491,9 +8522,18 @@
             // 恒 null，不能用 sel 判 attached——spec `:focus` 须在文档树内）；失连焦点
             // 回落 body 同 activeElement getter 的惰性校验。复合选择器（`input:focus`）
             // 与 closest/query 路径仍走 host（不命中，既有缺口不变）。
-            if (q === ':focus') return _activeElKey === key && proxy.isConnected !== false;
+            // 刀k316：`:focus` 判定同冻结章簿记键（focus/blur 臂 `_aeBkKey` 同款）——
+            // k233 注入键在 fresh 漂移窗与 `_activeElKey` 域分裂＝已聚焦元素
+            // `matches(':focus')` 假阴性。
+            var _aeBkKeyF = key;
+            try {
+              if (!handle && _zwSelFrozen != null && _zwSelFrozen !== sel && typeof _elKey === 'function') {
+                _aeBkKeyF = _elKey(_zwSelFrozen, handle);
+              }
+            } catch (_eK316bf) {}
+            if (q === ':focus') return _activeElKey === _aeBkKeyF && proxy.isConnected !== false;
             if (q === ':focus-visible') {
-              return _activeElKey === key && _zwFocusVisibleMod === true && proxy.isConnected !== false;
+              return _activeElKey === _aeBkKeyF && _zwFocusVisibleMod === true && proxy.isConnected !== false;
             }
             // R4200（html-semantics M2 切片 22）：`:modal` 伪类——modal 态 dialog
             //（showModal 打开、top-layer 成员；close/requestClose 后模态态清除不再
@@ -8561,7 +8601,16 @@
               if (typeof globalThis.__zwK208InterestEnsure === 'function') { try { globalThis.__zwK208InterestEnsure(); } catch (_eK208mi) {} }
               var _st208 = globalThis.__zwK208IntState;
               if (!_st208) return false;
+              // 刀k316：登记键冻结章归一——行为机登记键＝`_intKeyOf`（读 `__zwSelector`
+              // 冻结章），k233 注入 sel 在 fresh 漂移窗与本键分裂＝matches
+              // (`:interest-source`) 假阴性（interestfor-keyboard-behavior subtest5
+              // verifyInterest 断言面）。handle 域与未收养（两参同值）零变化。
               var _ik208 = handle ? '@' + handle : sel;
+              try {
+                if (!handle && _zwSelFrozen != null && _zwSelFrozen !== sel && typeof _elKey === 'function') {
+                  _ik208 = _elKey(_zwSelFrozen, handle);
+                }
+              } catch (_eK316is) {}
               var _reg208 = q === ':interest-source' ? _st208.src : _st208.tgt;
               return !!_reg208[_ik208];
             }
