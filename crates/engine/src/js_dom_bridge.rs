@@ -2413,8 +2413,26 @@ pub fn apply_dom_mutations_full(
                 // 之后每 apply 尾随全部持久柄重算 fresh 坐标）。命中失败 lenient 跳过：
                 // 注册与 drain 之间元素被移除/文档换代时正常形态（该收养回落 head 行
                 // 为——fresh 反查恒空，shim 坐标注入不触发）。
-                match find_by_selector(doc, &selector) {
+                // 刀k320：注册点直绑优先——注册时刻（活 doc 命中现场）解析的 NodeId
+                // 免疫 drain 窗兄弟结构变更（位次章按挪位后树解析＝占位元素错绑，
+                // 沿 persistent/fresh 全链继承）。直绑缺失/已死回落 drain 时解析旧形。
+                let bound = ADOPT_NODE_BY_HANDLE
+                    .with(|t| t.borrow().get(&handle).copied())
+                    .map(crate::hit_test::node_id_from_u64)
+                    .filter(|id| doc.get(*id).is_some());
+                match bound.or_else(|| find_by_selector(doc, &selector)) {
                     Some(node) => {
+                        // 刀k320：drain 兜底直绑回填——注册点 LIVE_QUERY_DOC 未发布
+                        //（parse 期 inline script 查询，setup 注册全数 node=None）时
+                        // 首拍 drain 即正确绑定源（setup turn 末 doc pristine）。
+                        // 只补缺，不覆写注册直绑（drain 解析可能已入漂移窗）。
+                        if bound.is_none() {
+                            let nid = crate::hit_test::node_id_to_u64(node);
+                            ADOPT_NODE_BY_HANDLE.with(|t| {
+                                let mut map = t.borrow_mut();
+                                map.entry(handle.clone()).or_insert(nid);
+                            });
+                        }
                         handles.insert(handle, node);
                     }
                     None => {
@@ -3390,6 +3408,13 @@ thread_local! {
     /// NodeId(u64) → 冻结章（查询上报归一反查表；apply 尾按存活绑定重建——
     /// 结构性 apply 走 render_html 全量重解析换代 NodeId 全灭，旧键随重建丢弃）。
     static ADOPT_FROZEN_BY_NODE: RefCell<HashMap<u64, String>> = RefCell::new(HashMap::new());
+    /// 刀k320：handle → 注册点 NodeId（`__zw_adopt_sel_identity` 查询返回时刻经
+    /// LIVE_QUERY_DOC 直绑——该时刻冻结章刚在活 doc 命中，`find_by_selector` 命中
+    /// 正确性由构造保证；替代 drain 时解析的「首拍漂移即永久错绑」形态：注册与
+    /// drain 之间兄弟结构变更后 `find_by_selector(冻结章)` 按位次命中挪位占位元素，
+    /// 错 NodeId 沿 persistent/fresh/reanchor 全链继承）。reanchor（reparse 换代）
+    /// 按新代 NodeId 重建，dead 摘除与 ADOPT_FROZEN_BY_NODE 同臂。
+    static ADOPT_NODE_BY_HANDLE: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
 }
 
 /// 刀k233：注册 cap（单页收养元素上限；超出后新注册拒绝、既有收养不受影响）。
@@ -3403,6 +3428,7 @@ pub fn adopt_reset_for_new_page() {
     ADOPT_FROZEN_BY_HANDLE.with(|m| m.borrow_mut().clear());
     ADOPT_FRESH_BY_HANDLE.with(|m| m.borrow_mut().clear());
     ADOPT_FROZEN_BY_NODE.with(|m| m.borrow_mut().clear());
+    ADOPT_NODE_BY_HANDLE.with(|m| m.borrow_mut().clear());
 }
 
 /// 刀k233：注册面（`__zw_adopt_sel_identity` 消费）。gate：空串/纯 `#id` 身份章
@@ -3410,9 +3436,12 @@ pub fn adopt_reset_for_new_page() {
 /// shim 侧 part05 收养注册臂同款收窄）/`zwsh` 前缀（shadow 铸造地址域）/逗号复合
 /// 选择器（canonical 形不含；防列表串误注册）/重复注册（去重返既有 handle）/
 /// cap。登记即时（两表），绑定经 `BindHandleToSel` 期刊排队 drain 生效。
+/// 刀k320：`node`＝注册点直绑 NodeId（调用方经 LIVE_QUERY_DOC 现解析——查询返回
+/// 时刻冻结章刚命中，绑定正确性由构造保证；None＝live doc 未发布/解析 miss，回落
+/// drain 时解析旧形）。
 /// 返回 handle；拒绝返空串。
 #[cfg(feature = "script-runtime")]
-pub(crate) fn adopt_register_sel(m: &Mutex<Vec<DomMutation>>, sel: &str) -> String {
+pub(crate) fn adopt_register_sel(m: &Mutex<Vec<DomMutation>>, sel: &str, node: Option<zero_dom::NodeId>) -> String {
     if sel.is_empty() || sel.starts_with("zwsh") || sel.contains(',') {
         return String::new();
     }
@@ -3440,6 +3469,13 @@ pub(crate) fn adopt_register_sel(m: &Mutex<Vec<DomMutation>>, sel: &str) -> Stri
     let handle = crate::js_dom_bridge::callbacks::next_bridge_handle();
     ADOPT_HANDLE_BY_SEL.with(|t| t.borrow_mut().insert(sel.to_string(), handle.clone()));
     ADOPT_FROZEN_BY_HANDLE.with(|t| t.borrow_mut().insert(handle.clone(), sel.to_string()));
+    // 刀k320：注册点直绑（见函数头注）。只记新注册（重复注册上方早退）。
+    if let Some(node) = node {
+        ADOPT_NODE_BY_HANDLE.with(|t| {
+            t.borrow_mut()
+                .insert(handle.clone(), crate::hit_test::node_id_to_u64(node))
+        });
+    }
     if let Ok(mut q) = m.lock() {
         q.push(DomMutation::BindHandleToSel {
             selector: sel.to_string(),
@@ -3473,7 +3509,15 @@ pub(crate) fn adopt_after_apply(
     let mut dead: Vec<String> = Vec::new();
     ADOPT_FROZEN_BY_HANDLE.with(|t| {
         for (handle, frozen) in t.borrow().iter() {
-            let Some(&node) = handles.get(handle) else {
+            // 刀k320：注册直绑优先——drain 时 ephemeral NodeId 在首拍漂移窗（注册与
+            // drain 之间兄弟结构变更）解析到挪位占位元素，handle_selectors 亦由该错
+            // 节点产出；reg 节点是查询返回时刻构造正确的身份锚。直绑缺失/已死回落
+            // drain 节点（旧形）。
+            let reg = ADOPT_NODE_BY_HANDLE
+                .with(|n| n.borrow().get(handle).copied())
+                .map(crate::hit_test::node_id_from_u64)
+                .filter(|id| doc.get(*id).is_some());
+            let Some(node) = reg.or_else(|| handles.get(handle).copied()) else {
                 // 未绑定（注册后一直未 drain 成功）：保留注册与既有 fresh 值，
                 // 跳过反查面。
                 continue;
@@ -3487,8 +3531,14 @@ pub(crate) fn adopt_after_apply(
                 n.borrow_mut()
                     .insert(crate::hit_test::node_id_to_u64(node), frozen.clone())
             });
-            if let Some(fresh) = handle_selectors.get(handle) {
+            // fresh 源：reg 与 drain 同节点（或无直绑）时 handle_selectors 即该节点
+            // canonical，直接取表；不同节点（drain 错绑）时表值是错位产物，按 reg
+            // 节点现算（同 [`unique_selector_for_node`] 批尾口径）。
+            let drain_matches = reg.is_none() || handles.get(handle) == reg.as_ref();
+            if let Some(fresh) = handle_selectors.get(handle).filter(|_| drain_matches) {
                 ADOPT_FRESH_BY_HANDLE.with(|f| f.borrow_mut().insert(handle.clone(), fresh.clone()));
+            } else if let Some(sel) = unique_selector_for_node(doc, node) {
+                ADOPT_FRESH_BY_HANDLE.with(|f| f.borrow_mut().insert(handle.clone(), sel));
             } else {
                 // 节点在册但本批未产出 selector（游离节点/无唯一选择器）：fresh 保
                 // 留上一拍值（stale 至该 handle 下一批命中），与 k233 stale 窗口径。
@@ -3515,6 +3565,13 @@ pub(crate) fn adopt_after_apply(
                 map.remove(h);
             }
         });
+        // 刀k320：死绑定连同直绑条目摘除（NodeId 换代复用后不复活错锚）。
+        ADOPT_NODE_BY_HANDLE.with(|t| {
+            let mut map = t.borrow_mut();
+            for h in &dead {
+                map.remove(h);
+            }
+        });
     }
 }
 
@@ -3531,6 +3588,10 @@ pub(crate) fn adopt_reanchor_after_reparse(reanchored: &[(String, String, Option
         return;
     }
     ADOPT_FROZEN_BY_NODE.with(|t| t.borrow_mut().clear());
+    // 刀k320：直绑表换代重建——旧代 NodeId 全灭（同上方反查表口径），整表清空后
+    // 仅按 reanchored 新代 NodeId 回填；未入抢救集的注册章失去直绑，回落 drain/
+    // handles 流（与 FROZEN_BY_NODE 同 stale 语义，避免旧代 u64 复用错锚）。
+    ADOPT_NODE_BY_HANDLE.with(|t| t.borrow_mut().clear());
     // 刀k316（wptfyi-html）：fresh 表不再整表清空——reanchored 命中者覆写刷新；
     // 显式 `None`（新 doc 确认无命中，节点移除）摘除条目，维持 k233「未绑定＝
     // 注入不触发」；未入 reanchored 集的注册章保留旧值（抢救集可能不含它们，
@@ -3542,6 +3603,10 @@ pub(crate) fn adopt_reanchor_after_reparse(reanchored: &[(String, String, Option
         };
         if let Some(id) = id {
             ADOPT_FROZEN_BY_NODE.with(|t| t.borrow_mut().insert(crate::hit_test::node_id_to_u64(*id), frozen));
+            ADOPT_NODE_BY_HANDLE.with(|t| {
+                t.borrow_mut()
+                    .insert(handle.clone(), crate::hit_test::node_id_to_u64(*id))
+            });
             ADOPT_FRESH_BY_HANDLE.with(|t| t.borrow_mut().insert(handle.clone(), sel.clone()));
         } else {
             ADOPT_FRESH_BY_HANDLE.with(|t| t.borrow_mut().remove(handle));
@@ -3564,6 +3629,32 @@ pub fn adopt_fresh_sel_for(frozen: &str) -> String {
 /// 刀k233：查询上报归一反查（NodeId → 冻结章）；None = 未收养（上报 raw canonical）。
 pub fn adopt_frozen_sel_for_node(node_u64: u64) -> Option<String> {
     ADOPT_FROZEN_BY_NODE.with(|t| t.borrow().get(&node_u64).cloned())
+}
+
+/// 刀k320：handle → 现算 live canonical（`__zw_adopt_live_sel_for_handle` 消费）。
+/// 注册直绑 NodeId 存活即按该节点现算唯一选择器——身份锚是节点而非任何字符串域
+/// （proxy 捕获 sel＝setup 冻结、fresh 表＝apply 尾快照、attr 读＝pending 重放视图，
+/// 三时域在排队结构变更窗内各答各异＝popover-focus 族 9F 根因）；空串 = 无直绑/
+/// 节点已死/无唯一选择器（调用方回落 fresh 表/冻结章旧形）。与调用方紧邻的查询
+/// 同 doc 代（runner 每脚本/dispatch 入口发布 LIVE_QUERY_DOC），窗内一致性由
+/// 「同代快照内生产＋消费」保持。
+pub fn adopt_live_sel_for_handle(handle: &str) -> String {
+    let node = ADOPT_NODE_BY_HANDLE
+        .with(|t| t.borrow().get(handle).copied())
+        .map(crate::hit_test::node_id_from_u64);
+    let Some(node) = node else {
+        return String::new();
+    };
+    // 刀k320：live doc 经 callbacks 模块既有 LIVE_QUERY_DOC 槽快照（每脚本/
+    // dispatch 入口发布，单通道无同步面）。
+    let Some(doc_rc) = crate::js_dom_bridge::callbacks::live_query_doc_snapshot() else {
+        return String::new();
+    };
+    let doc = doc_rc.borrow();
+    if doc.get(node).is_none() {
+        return String::new();
+    }
+    unique_selector_for_node(&doc, node).unwrap_or_default()
 }
 
 /// 刀k316：收养绑定 pipeline forward 补入集——(handle, 当前 fresh 优先、注册冻结章

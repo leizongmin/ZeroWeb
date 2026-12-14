@@ -1911,6 +1911,16 @@
   function _zwPvAdoptLiveSel(key) {
     try {
       if (!key || key.charAt(0) !== '@') return null;
+      // 刀k320：NodeId 锚定现算优先——注册直绑节点在 live doc（与紧邻查询同代）
+      // 现算 canonical。proxy 捕获 sel（setup 冻结）/fresh 表（apply 尾快照）/
+      // pending-attr 视图三时域在排队结构变更窗内各答各异（popover-focus 族
+      // focusing-steps 读 ghost 身份/trap key-el 分裂根因）；节点锚定单一时域。
+      // 空串回落 fresh 表/冻结章旧形（未直绑/节点死/无唯一选择器）。
+      var _k320h = key.slice(1);
+      if (_k320h && typeof __zw_adopt_live_sel_for_handle === 'function') {
+        var _k320lv = String(__zw_adopt_live_sel_for_handle(_k320h) || '');
+        if (_k320lv) return _k320lv;
+      }
       var _k265f = _zwPvAdoptFrozen[key];
       if (_k265f === undefined || !globalThis.__zwAdoptFreshFor || !globalThis.__zwAdoptGen) return null;
       var _k265r = globalThis.__zwAdoptFreshFor(_k265f, globalThis.__zwAdoptGen());

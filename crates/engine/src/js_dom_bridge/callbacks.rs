@@ -1280,7 +1280,16 @@ pub fn register_dom_callbacks(
         "__zw_adopt_sel_identity",
         Box::new(move |args| {
             let sel = args.first().map(String::from).unwrap_or_default();
-            crate::js_dom_bridge::adopt_register_sel(&m, &sel)
+            // 刀k320：注册点直绑——查询返回时刻冻结章刚在活 doc 命中，此刻经
+            // LIVE_QUERY_DOC 现解析的 NodeId 构造正确（免疫注册→drain 窗兄弟结构
+            // 变更后的位次错绑：find_by_selector 按挪位后树解析＝占位元素）。live
+            // doc 未发布 / 选择器在活 doc miss（pending 结构变更未落盘的动态元素）
+            // → None 回落 drain 时解析旧形，lenient 零回归。
+            let node = LIVE_QUERY_DOC.with(|slot| slot.borrow().clone()).and_then(|doc| {
+                let doc = doc.borrow();
+                crate::js_dom_bridge::find_by_selector(&doc, &sel)
+            });
+            crate::js_dom_bridge::adopt_register_sel(&m, &sel, node)
         }),
     );
     sandbox.register_callback(
@@ -1288,6 +1297,15 @@ pub fn register_dom_callbacks(
         Box::new(move |args| {
             let sel = args.first().map(String::from).unwrap_or_default();
             crate::js_dom_bridge::adopt_fresh_sel_for(&sel)
+        }),
+    );
+    // 刀k320：NodeId 锚定现算（shim `_zwPvAdoptLiveSel` 咽喉消费）——注册直绑节点
+    // 在 live doc 现算 canonical，单一时域替代捕获 sel/fresh 表/pending-attr 三域分歧。
+    sandbox.register_callback(
+        "__zw_adopt_live_sel_for_handle",
+        Box::new(move |args| {
+            let handle = args.first().map(String::from).unwrap_or_default();
+            crate::js_dom_bridge::adopt_live_sel_for_handle(&handle)
         }),
     );
 
@@ -6763,6 +6781,14 @@ pub fn publish_forward_handle_map(map: Option<Arc<Mutex<HashMap<String, String>>
 /// structural mutation 的查询读 live（消 re-parse），未发布/有 pending 走原快照路径。
 pub fn publish_live_query_doc(doc: Option<Rc<RefCell<zero_dom::Document>>>) {
     LIVE_QUERY_DOC.with(|slot| *slot.borrow_mut() = doc);
+}
+
+/// 刀k320：live doc 槽快照（[`publish_live_query_doc`] 发布的同一 Rc 句柄；None =
+/// 未发布/文档换代清空）。收养 NodeId 锚定现算（`adopt_live_sel_for_handle`）与
+/// 注册点直绑（`__zw_adopt_sel_identity` 臂）消费——与查询回调同源单通道，发布
+/// 生命周期天然一致。
+pub(crate) fn live_query_doc_snapshot() -> Option<Rc<RefCell<zero_dom::Document>>> {
+    LIVE_QUERY_DOC.with(|slot| slot.borrow().clone())
 }
 
 /// js-dom M3 R100：把一批已应用的 mutations append 进线程本地历史（webview apply 前调用）。
