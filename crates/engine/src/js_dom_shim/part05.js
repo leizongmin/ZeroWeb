@@ -2532,6 +2532,18 @@
     globalThis.__zwAdoptFreshCache[sel] = { g: gen, f: _k233f };
     return _k233f;
   };
+  globalThis.__zwAdoptFrozenCache = null;
+  globalThis.__zwAdoptFrozenFor = function (sel, gen) {
+    var _k233c = globalThis.__zwAdoptFrozenCache ? globalThis.__zwAdoptFrozenCache[sel] : undefined;
+    if (_k233c && _k233c.g === gen) return _k233c.f;
+    var _k233f = '';
+    try {
+      _k233f = (typeof __zw_adopt_frozen_sel === 'function') ? String(__zw_adopt_frozen_sel(sel) || '') : '';
+    } catch (_eK233fr) { _k233f = ''; }
+    if (!globalThis.__zwAdoptFrozenCache) globalThis.__zwAdoptFrozenCache = {};
+    globalThis.__zwAdoptFrozenCache[sel] = { g: gen, f: _k233f };
+    return _k233f;
+  };
 
   // js-dom M4 R331：全局发布（execute 路径的调试/工具消费面；shim 闭包外的
   // script 读不到闭包内函数——发布幂等无副作用）。

@@ -770,3 +770,4 @@ include!("js_dom_bridge_tests/part260_k38310_nameseq_pins.rs");
 // （§11.5.1；上游 taffy 同缺陷本地修复）；无文本 minmax 形判别臂零字体依赖
 // （面注释见文件头）。
 include!("js_dom_bridge_tests/part261_k38311_track_sizing_pins.rs");
+include!("js_dom_bridge_tests/part260_editing_adopt_identity_and_attr_cache_pins.rs");

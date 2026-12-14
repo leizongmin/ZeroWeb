@@ -10700,6 +10700,10 @@
                         // 目标补写 value 属性（该族 getter 读属性、存储即内容属性——spec
                         // 同义），value 族只写脏缓存（不反射属性）。
                         try {
+                          // OPTIMIZATION：_s125Walk 只传播 INPUT/TEXTAREA 的 dirty value/checkedness；
+                          // 序列化串 ih 不含 <input 或 <textarea 时跳过全树双侧递归（editing/run 等
+                          // 高频 documentElement.cloneNode(true) 路径零表单控件）。
+                          if (/<(?:input|textarea)\b/i.test(ih)) {
                           var _s125Src = (handle && _handleChildren[handle] && _handleChildren[handle].length)
                             ? _handleChildren[handle] : _childNodeList(sel, handle);
                           var _s125Walk = function (_s125S, _s125D) {
@@ -10761,6 +10765,7 @@
                             }
                           };
                           _s125Walk({ childNodes: _s125Src }, { childNodes: _s125Mat });
+                          }
                         } catch (_eS125pw) {}
                       } else {
                         _handleChildren[nh] = _s125Views;
@@ -21053,6 +21058,41 @@
             // spec innerHTML 同步替换子节点、后续查询立即可见。
             // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-innerhtml
             if (!handle && typeof _zwChildBaseCache !== 'undefined') _zwChildBaseCache.set(sel, []);
+            // innerHTML 整体替换子树（concept-node-replace-all）：清掉 sel 及其后代前缀在
+            // _zwPendingByParent 与 _zwChildBaseCache 中的陈旧桶（含收养冻结章 _k233oSel），
+            // 防止上一轮编辑追加到子节点的 handle（如 join 产出的 <span>）在跨测试重设
+            // innerHTML 后作为幽灵子残留在同名选择器后代桶中（editing/other join-* 回归根因）。
+            // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-innerhtml
+            if (!handle && sel && typeof _zwPendingByParent === 'object' && _zwPendingByParent) {
+              try {
+                var _ihPfx1 = sel + ' > ';
+                var _ihOrigSel = (typeof _k233oSel === 'string' && _k233oSel && _k233oSel !== sel) ? _k233oSel : '';
+                var _ihPfx2 = _ihOrigSel ? (_ihOrigSel + ' > ') : '';
+                var _ihDelKeys = [];
+                _zwPendingByParent.forEach(function (_b, _k) {
+                  if (typeof _k !== 'string') return;
+                  if (_k === sel || _k.indexOf(_ihPfx1) === 0
+                      || (_ihOrigSel && (_k === _ihOrigSel || _k.indexOf(_ihPfx2) === 0))
+                      || (_k !== 'html' && _k !== 'body' && _k !== 'head'
+                          && typeof __zw_contains === 'function' && __zw_contains(sel, _k) === '1')) {
+                    _ihDelKeys.push(_k);
+                  }
+                });
+                for (var _ihDi = 0; _ihDi < _ihDelKeys.length; _ihDi++) {
+                  var _ihDk = _ihDelKeys[_ihDi];
+                  var _ihDb = _zwPendingByParent.get(_ihDk);
+                  if (_ihDb) {
+                    _ihDb.added.length = 0;
+                    if (_ihDb.addedSet) _ihDb.addedSet.clear();
+                    _ihDb._oc = null;
+                  }
+                  _zwPendingByParent.delete(_ihDk);
+                  if (typeof _zwChildBaseCache !== 'undefined' && _zwChildBaseCache && _ihDk !== sel) {
+                    _zwChildBaseCache.delete(_ihDk);
+                  }
+                }
+              } catch (_eIhPurge) {}
+            }
             // R34xx：纯文本 innerHTML → 本地文本节点注册（selection-rects 的
             // el.childNodes[0] 文本节点——created handle 元素无 sel，host 不可查）。
             // _makeProxy 经 _proxyCache 返同一 proxy 对象（parentNode===el 成立）。

@@ -3415,6 +3415,10 @@ thread_local! {
     /// 错 NodeId 沿 persistent/fresh/reanchor 全链继承）。reanchor（reparse 换代）
     /// 按新代 NodeId 重建，dead 摘除与 ADOPT_FROZEN_BY_NODE 同臂。
     static ADOPT_NODE_BY_HANDLE: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
+    /// 当前 fresh canonical → 冻结章（反查归一表；当 `__zw_parent` 或 set trap 注入的
+    /// fresh 坐标回流到 `_makeProxy` / `_wrapSelector` 时，归一到原冻结 proxy 维持
+    /// `===` / `parentElement === host` 身份不变式）。
+    static ADOPT_FROZEN_BY_FRESH: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
 }
 
 /// 刀k233：注册 cap（单页收养元素上限；超出后新注册拒绝、既有收养不受影响）。
@@ -3429,6 +3433,29 @@ pub fn adopt_reset_for_new_page() {
     ADOPT_FRESH_BY_HANDLE.with(|m| m.borrow_mut().clear());
     ADOPT_FROZEN_BY_NODE.with(|m| m.borrow_mut().clear());
     ADOPT_NODE_BY_HANDLE.with(|m| m.borrow_mut().clear());
+    ADOPT_FROZEN_BY_FRESH.with(|m| m.borrow_mut().clear());
+}
+
+fn adopt_rebuild_frozen_by_fresh() {
+    ADOPT_FROZEN_BY_FRESH.with(|rev| {
+        let mut rev = rev.borrow_mut();
+        rev.clear();
+        ADOPT_FRESH_BY_HANDLE.with(|fresh_map| {
+            ADOPT_FROZEN_BY_HANDLE.with(|frozen_map| {
+                let frozen_map = frozen_map.borrow();
+                for (handle, fresh) in fresh_map.borrow().iter() {
+                    if fresh.is_empty() {
+                        continue;
+                    }
+                    if let Some(frozen) = frozen_map.get(handle)
+                        && frozen != fresh
+                    {
+                        rev.insert(fresh.clone(), frozen.clone());
+                    }
+                }
+            });
+        });
+    });
 }
 
 /// 刀k233：注册面（`__zw_adopt_sel_identity` 消费）。gate：空串/纯 `#id` 身份章
@@ -3485,6 +3512,22 @@ pub(crate) fn adopt_register_sel(m: &Mutex<Vec<DomMutation>>, sel: &str, node: O
     handle
 }
 
+fn adopt_node_connected(doc: &Document, mut node: NodeId) -> bool {
+    let root = doc.root();
+    let mut hops = 0usize;
+    while hops < 512 {
+        if node == root {
+            return true;
+        }
+        let Some(parent) = doc.get(node).and_then(|n| n.parent) else {
+            return false;
+        };
+        node = parent;
+        hops += 1;
+    }
+    false
+}
+
 /// 刀k233：apply 尾刷新（`apply_dom_mutations_full` 批尾 handle_selectors 集齐后
 /// 调用）。按本批 ephemeral handles（含预植持久柄）＋批尾 selector 重算结果重建
 /// NodeId 反查表与 fresh 表；绑定已死（节点被移除）的收养全表修剪（handle 直达
@@ -3522,8 +3565,8 @@ pub(crate) fn adopt_after_apply(
                 // 跳过反查面。
                 continue;
             };
-            if doc.get(node).is_none() {
-                tracing::debug!(handle = %handle, frozen = %frozen, "adopt binding pruned (node id dead)");
+            if doc.get(node).is_none() || !adopt_node_connected(doc, node) {
+                tracing::debug!(handle = %handle, frozen = %frozen, "adopt binding pruned (node dead or detached)");
                 dead.push(handle.clone());
                 continue;
             }
@@ -3573,6 +3616,7 @@ pub(crate) fn adopt_after_apply(
             }
         });
     }
+    adopt_rebuild_frozen_by_fresh();
 }
 
 /// 刀k233：结构性 apply 尾（pipeline `render_html` 重解析 slotmap 换代）后的收养表
@@ -3597,6 +3641,7 @@ pub(crate) fn adopt_reanchor_after_reparse(reanchored: &[(String, String, Option
     // 注入不触发」；未入 reanchored 集的注册章保留旧值（抢救集可能不含它们，
     // stale 至下一拍刷新），避免 reparse 拍整表 missing（同 adopt_after_apply
     // k316 口径）。
+    let mut dead: Vec<String> = Vec::new();
     for (handle, sel, id) in reanchored {
         let Some(frozen) = ADOPT_FROZEN_BY_HANDLE.with(|t| t.borrow().get(handle).cloned()) else {
             continue;
@@ -3609,10 +3654,37 @@ pub(crate) fn adopt_reanchor_after_reparse(reanchored: &[(String, String, Option
             });
             ADOPT_FRESH_BY_HANDLE.with(|t| t.borrow_mut().insert(handle.clone(), sel.clone()));
         } else {
-            ADOPT_FRESH_BY_HANDLE.with(|t| t.borrow_mut().remove(handle));
-            tracing::debug!(handle = %handle, sel = %sel, "adopt reanchor miss (frozen sel unresolved after reparse)");
+            dead.push(handle.clone());
+            tracing::debug!(handle = %handle, sel = %sel, "adopt reanchor miss (node removed after reparse); pruning");
         }
     }
+    if !dead.is_empty() {
+        ADOPT_HANDLE_BY_SEL.with(|t| {
+            let mut map = t.borrow_mut();
+            for h in &dead {
+                map.retain(|_, v| v != h);
+            }
+        });
+        ADOPT_FROZEN_BY_HANDLE.with(|t| {
+            let mut map = t.borrow_mut();
+            for h in &dead {
+                map.remove(h);
+            }
+        });
+        ADOPT_FRESH_BY_HANDLE.with(|t| {
+            let mut map = t.borrow_mut();
+            for h in &dead {
+                map.remove(h);
+            }
+        });
+        ADOPT_NODE_BY_HANDLE.with(|t| {
+            let mut map = t.borrow_mut();
+            for h in &dead {
+                map.remove(h);
+            }
+        });
+    }
+    adopt_rebuild_frozen_by_fresh();
 }
 
 /// 刀k233：shim 反查（`__zw_adopt_fresh_sel` 消费）——冻结章 → 当前 fresh
@@ -3624,6 +3696,12 @@ pub fn adopt_fresh_sel_for(frozen: &str) -> String {
         return String::new();
     };
     ADOPT_FRESH_BY_HANDLE.with(|f| f.borrow().get(&handle).cloned().unwrap_or_default())
+}
+
+/// shim 反向身份归一（`__zw_adopt_frozen_sel` 消费）——当前 fresh canonical → 冻结章；
+/// 空串 = 非收养节点的 fresh 别名（无需归一）。
+pub fn adopt_frozen_sel_for_fresh(fresh: &str) -> String {
+    ADOPT_FROZEN_BY_FRESH.with(|t| t.borrow().get(fresh).cloned().unwrap_or_default())
 }
 
 /// 刀k233：查询上报归一反查（NodeId → 冻结章）；None = 未收养（上报 raw canonical）。
@@ -6382,11 +6460,11 @@ fn is_control_disabled(doc: &Document, ctrl: NodeId) -> bool {
     zero_dom::is_effectively_disabled(doc, ctrl)
 }
 
-/// 元素的全部属性本地名（`|` 分隔，文档顺序）；无属性或元素不解析返空串。供 `__zw_attr_names`
-/// 回调 → shim `el.dataset` 枚举（ownKeys）等需要遍历属性名的场景。
-pub fn element_attribute_names(html: &str, selector: &str) -> String {
-    let doc = parse_html(html);
-    let Some(node) = find_by_selector(&doc, selector) else {
+/// 元素的全部属性本地名（`|` 分隔，文档顺序）；无属性或元素不解析返空串（预解析 [`Document`] 视图版，
+/// 供 `callbacks.rs` `__zw_attr_names` 经 `with_query_doc_live_aware` 复用缓存/活文档，避免每次调用
+/// 全量 `parse_html`）。
+pub fn element_attribute_names_doc(doc: &Document, selector: &str) -> String {
+    let Some(node) = find_by_selector(doc, selector) else {
         return String::new();
     };
     doc.get(node)
@@ -6397,12 +6475,16 @@ pub fn element_attribute_names(html: &str, selector: &str) -> String {
         .unwrap_or_default()
 }
 
-/// 元素的全部属性本地名（`|` 分隔，文档序），**latest-wins**——在快照基底上正序应用 pending
-/// `SetAttr`/`RemoveAttr` mutation（同 `selector`）：SetAttr 加名（去重保序）、RemoveAttr 删名。
-/// 供 `__zw_attr_names` 回调 → shim `getAttributeNames`/`hasAttributes`/`dataset` 枚举反映同批
-/// setAttribute/removeAttribute / dataset 设删（R3002，闭合 R2995 限制 ③ stale）。
-pub fn element_attribute_names_lw(html: &str, mutations: &[DomMutation], selector: &str) -> String {
-    let mut names: Vec<String> = element_attribute_names(html, selector)
+/// 元素的全部属性本地名（`|` 分隔，文档顺序）；无属性或元素不解析返空串。供 `__zw_attr_names`
+/// 回调 → shim `el.dataset` 枚举（ownKeys）等需要遍历属性名的场景。
+pub fn element_attribute_names(html: &str, selector: &str) -> String {
+    let doc = parse_html(html);
+    element_attribute_names_doc(&doc, selector)
+}
+
+/// 元素的全部属性本地名（`|` 分隔，文档序），**latest-wins**（预解析 [`Document`] 视图版）。
+pub fn element_attribute_names_lw_doc(doc: &Document, mutations: &[DomMutation], selector: &str) -> String {
+    let mut names: Vec<String> = element_attribute_names_doc(doc, selector)
         .split('|')
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
@@ -6419,6 +6501,15 @@ pub fn element_attribute_names_lw(html: &str, mutations: &[DomMutation], selecto
         }
     }
     names.join("|")
+}
+
+/// 元素的全部属性本地名（`|` 分隔，文档序），**latest-wins**——在快照基底上正序应用 pending
+/// `SetAttr`/`RemoveAttr` mutation（同 `selector`）：SetAttr 加名（去重保序）、RemoveAttr 删名。
+/// 供 `__zw_attr_names` 回调 → shim `getAttributeNames`/`hasAttributes`/`dataset` 枚举反映同批
+/// setAttribute/removeAttribute / dataset 设删（R3002，闭合 R2995 限制 ③ stale）。
+pub fn element_attribute_names_lw(html: &str, mutations: &[DomMutation], selector: &str) -> String {
+    let doc = parse_html(html);
+    element_attribute_names_lw_doc(&doc, mutations, selector)
 }
 
 /// sel 元素属性基底名值对（文档序，纯快照无 pending）——

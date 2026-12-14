@@ -48382,6 +48382,26 @@ return e;
       var _k226Alias = globalThis._zwIdAliasKeyFor(sel.slice(1));
       if (_k226Alias && _k226Alias !== key && _proxyCache[_k226Alias]) return _proxyCache[_k226Alias];
     }
+    // k233 反向身份归一：收养元素的当前 fresh 坐标（如 __zw_parent 返回或 set trap
+    // fresh 注入后传给 _wrapSelector/_makeProxy）必须映射回原冻结 proxy，维持
+    // `child.parentElement === host` 等对象恒等不变式（修复 editing/other 大面积
+    // editor-test-utils getNextLeafNode 越过 editingHost 误扫 script 的回归）。
+    // https://dom.spec.whatwg.org/#interface-node
+    if (!handle && sel && globalThis.__zwAdoptKeys && !globalThis.__zwAdoptKeys[key]
+        && typeof globalThis.__zwAdoptFrozenFor === 'function') {
+      var _k233Frz = globalThis.__zwAdoptFrozenFor(key, globalThis.__zwAdoptGen());
+      if (_k233Frz && _k233Frz !== key) {
+        if (_proxyCache[_k233Frz]) return _proxyCache[_k233Frz];
+        if (_zwProxyWeakResurrect && typeof _zwProxyWeakResurrect.get === 'function') {
+          var _k233Wr = _zwProxyWeakResurrect.get(_k233Frz);
+          var _k233Wp = _k233Wr && typeof _k233Wr.deref === 'function' ? _k233Wr.deref() : null;
+          if (_k233Wp) {
+            _proxyCache[_k233Frz] = _k233Wp;
+            return _k233Wp;
+          }
+        }
+      }
+    }
     if (_proxyCache[key]) return _proxyCache[key];
     // R4005：消零 purge 复活——R52 清掉的强条目若页面仍持有原 proxy（WeakRef 活），
     // 恢复强缓存并返回原对象（跨 purge 身份稳定）；已弃持（deref undefined）则自清。

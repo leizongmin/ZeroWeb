@@ -1308,6 +1308,13 @@ pub fn register_dom_callbacks(
             crate::js_dom_bridge::adopt_live_sel_for_handle(&handle)
         }),
     );
+    sandbox.register_callback(
+        "__zw_adopt_frozen_sel",
+        Box::new(move |args| {
+            let sel = args.first().map(String::from).unwrap_or_default();
+            crate::js_dom_bridge::adopt_frozen_sel_for_fresh(&sel)
+        }),
+    );
 
     // 刀121b：同 [`__zw_query_match_sih`] 的 qSA 过滤变体（消「新旧双计」形态；
     // 分派门同 part06 注记）。
@@ -4081,7 +4088,7 @@ pub fn register_dom_callbacks(
             let sel = args.first().map(String::from).unwrap_or_default();
             let snap = html.lock().unwrap_or_else(|e| e.into_inner());
             let mlock = m.lock().unwrap_or_else(|e| e.into_inner());
-            element_attribute_names_lw(&snap, &mlock, &sel)
+            with_query_doc_live_aware(&snap, true, |doc| element_attribute_names_lw_doc(doc, &mlock, &sel))
         }),
     );
 
