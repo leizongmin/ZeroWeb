@@ -1,0 +1,3 @@
+ZWRT-PAGE sanitizer-api/zz-k385b-iah-diag3.html
+Fail sanitizer-api/zz-k385b-iah-diag3.html :: zz-k385b-iah-diag3
+  assert_true: DIAG3 dr3=false dr4=false s3=frag:true s4=null t4html=<div id="allowed"><script>window.dr4 = true;</script></div> enforcedEnd=true k197={} seq=["vet:Element insertAdjacentHTML:rs=true:via=true","dirty","ceAttach","vet:Element insertAdjacentHTML:rs=true:via=true","dirty","ceAttach"] expected true got false

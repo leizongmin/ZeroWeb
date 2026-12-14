@@ -1,0 +1,17 @@
+ZWRT-PAGE sanitizer-api/sethtml-with-trustedtypes-immutable.html
+Pass sanitizer-api/sethtml-with-trustedtypes-immutable.html :: setHTMLUnsafe: createParserOptions doesn't mutate original object
+Pass sanitizer-api/sethtml-with-trustedtypes-immutable.html :: setHTMLUnsafe: createParserOptions doesn't mutate sanitizer object
+Pass sanitizer-api/sethtml-with-trustedtypes-immutable.html :: appendHTMLUnsafe: createParserOptions doesn't mutate original object
+Pass sanitizer-api/sethtml-with-trustedtypes-immutable.html :: appendHTMLUnsafe: createParserOptions doesn't mutate sanitizer object
+Pass sanitizer-api/sethtml-with-trustedtypes-immutable.html :: prependHTMLUnsafe: createParserOptions doesn't mutate original object
+Pass sanitizer-api/sethtml-with-trustedtypes-immutable.html :: prependHTMLUnsafe: createParserOptions doesn't mutate sanitizer object
+Pass sanitizer-api/sethtml-with-trustedtypes-immutable.html :: beforeHTMLUnsafe: createParserOptions doesn't mutate original object
+Pass sanitizer-api/sethtml-with-trustedtypes-immutable.html :: beforeHTMLUnsafe: createParserOptions doesn't mutate sanitizer object
+Pass sanitizer-api/sethtml-with-trustedtypes-immutable.html :: afterHTMLUnsafe: createParserOptions doesn't mutate original object
+Pass sanitizer-api/sethtml-with-trustedtypes-immutable.html :: afterHTMLUnsafe: createParserOptions doesn't mutate sanitizer object
+Pass sanitizer-api/sethtml-with-trustedtypes-immutable.html :: replaceWithHTMLUnsafe: createParserOptions doesn't mutate original object
+Pass sanitizer-api/sethtml-with-trustedtypes-immutable.html :: replaceWithHTMLUnsafe: createParserOptions doesn't mutate sanitizer object
+Pass sanitizer-api/sethtml-with-trustedtypes-immutable.html :: TrustedHTMLParserOptions interface has no public members
+Pass sanitizer-api/sethtml-with-trustedtypes-immutable.html :: TrustedHTMLParserOptions with config input applies sanitization without public members
+Pass sanitizer-api/sethtml-with-trustedtypes-immutable.html :: TrustedHTMLParserOptions clone testing with Sanitizer object input
+Pass sanitizer-api/sethtml-with-trustedtypes-immutable.html :: TrustedHTMLParserOptions with Preset string input
