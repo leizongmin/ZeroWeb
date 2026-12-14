@@ -1,0 +1,18 @@
+ZWRT-PAGE sanitizer-api/sethtml-with-declarative-shadow-root.html
+Pass sanitizer-api/sethtml-with-declarative-shadow-root.html :: template with shadowrootmode should be removed by safe default
+Pass sanitizer-api/sethtml-with-declarative-shadow-root.html :: template with shadowrootmode should not be removed in unsafe mode
+Fail sanitizer-api/sethtml-with-declarative-shadow-root.html :: template with shadowrootmode should create a shadow root in unsafe mode with an empty sanitizer config
+  assert_not_equals: got disallowed value null
+Pass sanitizer-api/sethtml-with-declarative-shadow-root.html :: template with shadowrootmode should not be processed when <template> is forbidden
+Pass sanitizer-api/sethtml-with-declarative-shadow-root.html :: template with shadowrootmode should be processed as a normal template when the shadowRootMode attribute is forbidden
+Pass sanitizer-api/sethtml-with-declarative-shadow-root.html :: template with shadowrootmode replaced with its children has no children in the tree
+Fail sanitizer-api/sethtml-with-declarative-shadow-root.html :: declarative shadow root on a host replaced with its children is not attached to the parent; the template is kept as a regular template
+  assert_equals: expected 2 but got 1
+Pass sanitizer-api/sethtml-with-declarative-shadow-root.html :: declarative shadow root on a removed host is dropped with it
+Pass sanitizer-api/sethtml-with-declarative-shadow-root.html :: template with shadowrootmode in removeElements does not attach a shadow root (setHTMLUnsafe)
+Pass sanitizer-api/sethtml-with-declarative-shadow-root.html :: shadowRoot.delegatesFocus does not propagate to the shadow root when shadowrootdelegatesfocus is removed by sanitizer
+Pass sanitizer-api/sethtml-with-declarative-shadow-root.html :: shadowRoot.serializable does not propagate to the shadow root when shadowrootserializable is removed by sanitizer
+Pass sanitizer-api/sethtml-with-declarative-shadow-root.html :: shadowRoot.clonable does not propagate to the shadow root when shadowrootclonable is removed by sanitizer
+Pass sanitizer-api/sethtml-with-declarative-shadow-root.html :: shadowRoot.referenceTarget does not propagate to the shadow root when shadowrootreferencetarget is removed by sanitizer
+Pass sanitizer-api/sethtml-with-declarative-shadow-root.html :: shadowRoot.customElementRegistry does not propagate to the shadow root when shadowrootcustomelementregistry is removed by sanitizer
+Pass sanitizer-api/sethtml-with-declarative-shadow-root.html :: shadowRoot.adoptedStyleSheets does not propagate to the shadow root when shadowrootadoptedstylesheets is removed by sanitizer
