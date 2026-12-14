@@ -741,4 +741,4 @@ include!("js_dom_bridge_tests/part253_k382_inert_script_seal_pins.rs");
 // 刀k315（wptfyi-html，2026-12-14）：check popover validity fullscreen 臂钉测——
 // fullscreen 元素 showPopover 抛 InvalidStateError＋非栈员不牵连＋出栈恢复
 //（面注释见文件头）。
-include!("js_dom_bridge_tests/part253_k315_fullscreen_showpopover_invalid_state_pins.rs");
+include!("js_dom_bridge_tests/part254_k315_fullscreen_showpopover_invalid_state_pins.rs");
