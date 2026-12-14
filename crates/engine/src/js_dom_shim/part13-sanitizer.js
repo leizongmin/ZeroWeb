@@ -394,6 +394,12 @@
     // 缺省剥取 raw 显式真值豁免（缺省 true 是 get()/直通面钉不可动；覆写面见
     // _zwSanParseHtmlImpl）。
     cfg.__zwDataAttrExplicitTrue = raw.dataAttributes === true;
+    // 刀k392（wptfyi-dom）：javascriptURLs canon——dict 提供时缺省 true（WebIDL
+    // dictionary 缺省；语料 boolean-defaults/config.html `new Sanitizer({}).
+    // get().javascriptURLs===true` 实证），显式值 ToBoolean（null→false、
+    // undefined 视缺席）。default（safe）配置在 _zwSanBuildDefaultCfg 置 false。
+    // https://wicg.github.io/sanitizer-api/#sanitizerconfig-dictionary
+    cfg.javascriptURLs = raw.javascriptURLs !== undefined ? !!raw.javascriptURLs : true;
     // 切片 8（wptfyi-dom，2026-11-24）：replaceWithChildrenElements 规范化入
     // canon（条目同 removeElements 形——string/{name,namespace}）。旧版 canon
     // 全缺该键 → verdict rWC 匹配恒落空（stream-html-sanitizer 模板解包族
@@ -552,6 +558,11 @@
   var _zwSanDefaultInstance = null;
   function _zwSanBuildDefaultCfg() {
     var cfg = { comments: false, dataAttributes: false };
+    // 刀k392（wptfyi-dom）：默认（safe）配置 javascriptURLs=false——标量键
+    // 齐备（语料 sanitizer-default-config 标量臂 + removeUnsafe with default
+    // config `assert_false(before.javascriptURLs)` 实证）。
+    // https://wicg.github.io/sanitizer-api/#get-default-configuration
+    cfg.javascriptURLs = false;
     cfg.processingInstructions = [];
     cfg.elements = [];
     for (var i = 0; i < _zwSanDefaultElementsRaw.length; i++) {
@@ -633,6 +644,10 @@
     }
     out.comments = cfg.comments;
     if (cfg.dataAttributes !== undefined) out.dataAttributes = cfg.dataAttributes;
+    // 刀k392（wptfyi-dom）：javascriptURLs 恒在席（default false／dict 缺省
+    // true——语料 boolean-defaults dataAttributes 注释明示两标量键 get() 形
+    // 不对称：dataAttributes 缺席省键、javascriptURLs 键恒真值发射）。
+    out.javascriptURLs = cfg.javascriptURLs;
     return out;
   };
 
@@ -992,19 +1007,48 @@
     if (arguments.length < 1) {
       throw new TypeError("Failed to execute 'setComments' on 'Sanitizer': 1 argument required, but only 0 present.");
     }
-    this.__zwSanCfg.comments = v ? true : false;
+    // 刀k392（wptfyi-dom）：返回值＝有变化（modifiers 语义；语料 modifiers
+    // setComments 矩阵 assert_false/true 返回值断言实证）。
+    var nv = v ? true : false;
+    var changed = this.__zwSanCfg.comments !== nv;
+    this.__zwSanCfg.comments = nv;
+    return changed;
   };
   Sanitizer.prototype.setDataAttributes = function (v) {
     if (arguments.length < 1) {
       throw new TypeError("Failed to execute 'setDataAttributes' on 'Sanitizer': 1 argument required, but only 0 present.");
     }
-    this.__zwSanCfg.dataAttributes = v ? true : false;
+    // 刀k392：canon 缺席（{} 形移除方向）时有效 prev 取 dictionary 缺省
+    // true（语料 modifiers setDataAttributes 矩阵首步 {attributes:[]} 补写
+    // true 形 assert_false 实证）。
+    var nv = v ? true : false;
+    var prev = this.__zwSanCfg.dataAttributes === undefined ? true : this.__zwSanCfg.dataAttributes;
+    var changed = prev !== nv;
+    this.__zwSanCfg.dataAttributes = nv;
+    return changed;
+  };
+  Sanitizer.prototype.setJavascriptURLs = function (v) {
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'setJavascriptURLs' on 'Sanitizer': 1 argument required, but only 0 present.");
+    }
+    // 刀k392：同 setComments 形——返回值＝有变化（语料 modifiers/
+    // config.html javascriptURLs 矩阵返回值断言实证）。
+    var nv = v ? true : false;
+    var changed = this.__zwSanCfg.javascriptURLs !== nv;
+    this.__zwSanCfg.javascriptURLs = nv;
+    return changed;
   };
   // removeUnsafe（#dom-sanitizer-removeunsafe）：allow 方向干净面零变化（默认
   // 配置两案实证——elements/attributes 存在时仅剥基线命中条目，键保持）；
-  // 无 allow 方向时补基线 removeElements/removeAttributes。
+  // 无 allow 方向时补基线 removeElements/removeAttributes。刀k392：javascriptURLs
+  // 强制 false（语料 removeUnsafe「sets javascriptURLs to false」+ javascript-url
+  // 段 2 `{}` after removeUnsafe() unsafe 剥除实证）；返回值＝有变化
+  // （modifiers 同族语义——语料 subtest `let changed = s.removeUnsafe();
+  // assert_true(changed)` 实证）。
+  // https://wicg.github.io/sanitizer-api/#dom-sanitizer-removeunsafe
   Sanitizer.prototype.removeUnsafe = function () {
     var cfg = this.__zwSanCfg;
+    var changed = false;
     if (cfg.elements !== undefined) {
       var filtered = [];
       for (var i = 0; i < cfg.elements.length; i++) {
@@ -1015,6 +1059,7 @@
         }
         if (!unsafe) filtered.push(e);
       }
+      if (filtered.length !== cfg.elements.length) changed = true;
       cfg.elements = filtered;
     } else {
       if (cfg.removeElements === undefined) cfg.removeElements = [];
@@ -1022,6 +1067,7 @@
         var b = _zwSanBaselineRemoveEls[k];
         if (!_zwSanListHas(cfg.removeElements, b, _zwSanSameEl)) {
           cfg.removeElements.push({ name: b.name, namespace: b.namespace });
+          changed = true;
         }
       }
     }
@@ -1030,12 +1076,16 @@
       for (var m = 0; m < cfg.attributes.length; m++) {
         if (!_zwSanEventHandlers[_zwSanAsciiLower(cfg.attributes[m].name)]) fAttrs.push(cfg.attributes[m]);
       }
+      if (fAttrs.length !== cfg.attributes.length) changed = true;
       cfg.attributes = fAttrs;
     } else {
       if (cfg.removeAttributes === undefined) cfg.removeAttributes = [];
       for (var hn in _zwSanEventHandlers) {
         var ha = { name: hn, namespace: null };
-        if (!_zwSanListHas(cfg.removeAttributes, ha, _zwSanSameAttr)) cfg.removeAttributes.push(ha);
+        if (!_zwSanListHas(cfg.removeAttributes, ha, _zwSanSameAttr)) {
+          cfg.removeAttributes.push(ha);
+          changed = true;
+        }
       }
     }
     if (cfg.replaceWithChildrenElements) {
@@ -1044,8 +1094,14 @@
         if (!_zwSanIsNonReplaceable(cfg.replaceWithChildrenElements[r].name,
             cfg.replaceWithChildrenElements[r].namespace)) fRwc.push(cfg.replaceWithChildrenElements[r]);
       }
+      if (fRwc.length !== cfg.replaceWithChildrenElements.length) changed = true;
       cfg.replaceWithChildrenElements = fRwc;
     }
+    if (cfg.javascriptURLs !== false) {
+      cfg.javascriptURLs = false;
+      changed = true;
+    }
+    return changed;
   };
 
   // ===== 过滤引擎（materialize-then-filter 的 filter 臂）=====
@@ -1256,7 +1312,14 @@
       // 2. safe 基线：事件处理器（ns null、真实清单——on* 非前缀匹配）。
       if (safe && ans === null && _zwSanEventHandlers[local]) { _zwSanDropAttr(n, qname); continue; }
       // 3. 内建 javascript: 值剥离（navigating 面：href/action/formaction 任意元素）。
-      if ((local === 'href' || local === 'action' || local === 'formaction') &&
+      //    刀k392（wptfyi-dom）：safe 方法恒剥（语料 javascript-url 段 1 注释
+      //    「Safe methods: javascript URLs must always be removed regardless of
+      //    config」）；unsafe 方法按 canon javascriptURLs 旗——false 才剥
+      //    （dict 缺省 true、default 配置 false；boolean-defaults/javascript-url
+      //    段 2-4 矩阵实证）。
+      //    https://wicg.github.io/sanitizer-api/#sanitizer-api
+      if ((safe || cfg.javascriptURLs === false) &&
+          (local === 'href' || local === 'action' || local === 'formaction') &&
           _zwSanIsJsUrl(attr.value)) { _zwSanDropAttr(n, qname); continue; }
       // 4. animating URL 属性面（safe 方法）：SVG animate/animateTransform/set
       // 的 attributeName 指向 URL 属性（href 或 *:href 后缀——xlink:href 及
@@ -1266,7 +1329,13 @@
       // xref/双冒号（xlink:href:x）非 URL 目标不剥（inert 档）。刀㊻b（s10k59）：
       // 名单 animateMotion→animate/set 换员 + safe 门 + *:href 后缀泛化。
       // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#built-in-animating-url-attributes-list
-      if (safe && local === 'attributename' && _zwSanElNs(n) === _zwSanNsSvg) {
+      //    刀k392：animating 臂同旗门——unsafe + javascriptURLs:false 与 safe
+      //    结果同形（语料 javascript-url 段 2 animating 组 36 脸「same as safe
+      //    result」实证；svg-animate unsafe 档 {attributes:[…]} 缺省旗 true
+      //    恒保留零漂移）。animateMotion 不入名单（k392 probe 定谳——语料
+      //    javascript-url built-in-animating 组 animateMotion 两案期望树
+      //    **恒带** attributeName 行、全 config/方法档保留；k390 换员形维持）。
+      if ((safe || cfg.javascriptURLs === false) && local === 'attributename' && _zwSanElNs(n) === _zwSanNsSvg) {
         var tg = _zwSanAsciiLower(_zwSanElName(n));
         // 值比对 exact（ASCII case 不敏感）**不 trim**——语料 javascript-url
         // allowed/2 " href "（带空格）期望保留＝非 URL 目标对照面。
