@@ -4298,6 +4298,111 @@
   // 跨 part 导出（part13 漏斗消费——part 间非同闭包，函数声明不互见；同
   // `__zwSanProcessParserOptions` 导出契约）。
   globalThis.__zwK14ExtractDoctype = _zwK14ExtractDoctype;
+  // 刀k389（sanitizer parseHTML 文档级挂载，2026-12-14）：全文档深解析 kids 构建
+  // 底座——s180 mount 臂与 part13 `_zwSanParseHtmlImpl` 过滤臂共享。host
+  // `__zw_parse_html_document_deep`（k120 回调，scripting '0'＝spec
+  // parseHTMLUnsafe「scripting disabled 全文档解析」——head 内容归位/文档级注释/
+  // html·body 属性/noscript 分流/script rawtext 保真全部真解析形态）→ k120 同款
+  // `_zwMBuildDeepTreeNode` 建树。DOCTYPE 条目（k:"D"）不入 kids——铸件统一走
+  // `_zwK14ExtractDoctype`（R128 原型接线件）。
+  // frameset 特判：spec in-body frameset 规则把 body 连同子树整体丢弃
+  //（"pop body"），而 sanitizer 语料模型＝body 保留＋frameset 作 html 后继子
+  //（sanitizer-parseHTML tc23/24 期望树 html[head,body[div],frameset]）。输入含
+  // `<frameset` 且宿主树 html 有 frameset 子、无 body 子时，把 frameset 前缀片段
+  // 按 body 语境整文档解析回插 body（真 body mock，属性/子树保真）。
+  // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inbody
+  // `shadowrootmode` 输入回落既有 write 物化臂——文档级深 JSON 无 `sr` 字段
+  //（声明式根物化只属 `__zw_parse_html_subtree_unsafe` 数据源），本臂不覆盖。
+  // OPTIMIZATION：整文档一次 host 解析（k120 同款 O(n) 建树），替代 write 机器
+  // body 域解析＋骨架补挂两跳。
+  function _zwK389BuildDocKids(s) {
+    if (typeof __zw_parse_html_document_deep !== 'function'
+        || typeof _zwMBuildDeepTreeNode !== 'function') return null;
+    var src = String(s == null ? '' : s);
+    if (/shadowrootmode/i.test(src)) return null;
+    var raw;
+    try { raw = JSON.parse(__zw_parse_html_document_deep(src, '0')); } catch (_eK389p) { return null; }
+    if (!Array.isArray(raw)) return null;
+    var kids = [];
+    for (var i = 0; i < raw.length; i++) {
+      var e = raw[i];
+      if (!e || e.k === 'D') continue;
+      var n = _zwMBuildDeepTreeNode(e, null, false);
+      if (n) kids.push(n);
+    }
+    // frameset 特判回插（分歧面见上注）。pre 段含注释/引号内伪 frameset 形态按
+    // 前缀切片近似——语料无钉，FIXME(帧内伪 frameset 精确切位)。
+    var fsIdx = src.toLowerCase().indexOf('<frameset');
+    if (fsIdx >= 0) {
+      var html = null;
+      for (var k = 0; k < kids.length; k++) {
+        if (kids[k] && kids[k].nodeType === 1
+            && String(kids[k].localName || '').toLowerCase() === 'html') { html = kids[k]; break; }
+      }
+      if (html) {
+        var hk = html.childNodes || [];
+        var fsPos = -1, hasBody = false;
+        for (var m = 0; m < hk.length; m++) {
+          var hc = hk[m];
+          if (!hc || hc.nodeType !== 1) continue;
+          var hl = String(hc.localName || '').toLowerCase();
+          if (hl === 'frameset' && fsPos < 0) fsPos = m;
+          else if (hl === 'body') hasBody = true;
+        }
+        if (fsPos >= 0 && !hasBody) {
+          var bodyWrap = null;
+          try {
+            var wrapRaw = JSON.parse(__zw_parse_html_document_deep(
+              '<html><head></head><body>' + src.slice(0, fsIdx) + '</body></html>', '0'));
+            for (var w = 0; w < wrapRaw.length; w++) {
+              var we = wrapRaw[w];
+              if (!we || we.k === 'D') continue;
+              var wn = _zwMBuildDeepTreeNode(we, null, false);
+              if (wn && wn.nodeType === 1
+                  && String(wn.localName || '').toLowerCase() === 'html') {
+                var wk = wn.childNodes || [];
+                for (var x = 0; x < wk.length; x++) {
+                  if (wk[x] && wk[x].nodeType === 1
+                      && String(wk[x].localName || '').toLowerCase() === 'body') { bodyWrap = wk[x]; break; }
+                }
+                break;
+              }
+            }
+          } catch (_eK389fm) {}
+          if (bodyWrap) {
+            try { bodyWrap.parentNode = html; } catch (_eK389bp) {}
+            hk.splice(fsPos, 0, bodyWrap);
+          }
+        }
+      }
+    }
+    return { kids: kids };
+  }
+  // k389 s180 mount 臂：kids 构建＋骨架嫁接一次完成（只供 part03 s180 裸名消费；
+  // part13 过滤臂用 `__zwK389BuildDocKids` 导出面在过滤后自行嫁接）。
+  function _zwK389FullMountDoc(d, s) {
+    var parts = _zwK389BuildDocKids(s);
+    if (!parts || !d || typeof d.__zwK389Graft !== 'function') return false;
+    var htmlEl = null;
+    var ks = parts.kids;
+    for (var i = 0; i < ks.length; i++) {
+      var n = ks[i];
+      if (!htmlEl && n && n.nodeType === 1
+          && String(n.localName || '').toLowerCase() === 'html') { htmlEl = n; break; }
+    }
+    d.__zwK389Graft({
+      doctype: _zwK14ExtractDoctype(s),
+      htmlEl: htmlEl,
+      // docKids＝doc 级有序全表（html kid 在位，注释/PI 保持解析序）。
+      docKids: ks,
+      htmlKids: htmlEl ? (htmlEl.childNodes || []) : [],
+      htmlAttrs: htmlEl ? (htmlEl.attributes || null) : null,
+    });
+    return true;
+  }
+  // 跨 part 导出（part13 漏斗消费——part 间非同闭包，函数声明不互见；同
+  // `__zwK14ExtractDoctype` 导出契约）。
+  globalThis.__zwK389BuildDocKids = _zwK389BuildDocKids;
   globalThis.Document.parseHTMLUnsafe = function (html) {
     // 刀③b②（trusted-types）：Document.parseHTMLUnsafe sink（spec
     // #dom-document-parsehtmlunsafe 步骤 1，sink "Document parseHTMLUnsafe"；
@@ -4315,7 +4420,16 @@
     var s = html == null ? '' : String(html);
     var d = _makeDetachedDocument('');
     d.__zwUnsafeMaterialize = true;
-    if (s) d.write(s);
+    // 刀k389：全文档深解析臂——host `__zw_parse_html_document_deep`（scripting
+    // '0'）一次解析出 spec 全文档形态（head 内容归位/文档级注释/html·body 属性/
+    // noscript 分流/script rawtext 保真），经 `__zwK389Graft` 装进骨架站。回调
+    // 缺席／shadowrootmode 物化域／解析异常回落既有 write+k14 臂零行为变化。
+    // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-parsehtmlunsafe
+    var _k389Mounted = false;
+    try {
+      _k389Mounted = (typeof _zwK389FullMountDoc === 'function') && _zwK389FullMountDoc(d, s);
+    } catch (_eK389mt) { _k389Mounted = false; }
+    if (!_k389Mounted && s) d.write(s);
     // 刀k289（wptfyi-html）：parseHTMLUnsafe 产物 SCRIPT 盖 already-started 章
     //（s118/part15 `_zwParseInert` 同章机制——写流产物 plain mock 无稳定 sel/handle，
     // 章落对象属性，移动换代后身份断链不影响章读）。spec：parser 创建的 script
@@ -4342,7 +4456,7 @@
     // head 无子；工厂无条件建 title 元素）。createHTMLDocument/DOMParser/
     // clone 流不经此路径零扰。
     // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-parsehtmlunsafe
-    try {
+    if (!_k389Mounted) try {
       var _k14dt = _zwK14ExtractDoctype(s);
       if (_k14dt) {
         // 刀89-B：doctype 产物 R128 已接线 DocumentType.prototype（→Node 链），
@@ -44424,6 +44538,144 @@ return e;
     // 刀176：detached 文档真平台对象身份登记（k176 注册表——frame 文档/new
     // Document()/createHTMLDocument 产物全经本工厂；invalid-this-value 门用）。
     try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(doc); } catch (_eK176dd) {}
+    // 刀k389（sanitizer parseHTML 文档级挂载，2026-12-14）：全文档深解析臂的
+    // **嫁接漏斗**——s180 mount 臂与 part13 `_zwSanParseHtmlImpl` 过滤臂把 host
+    // `__zw_parse_html_document_deep`（k120 回调）产物（`_zwMBuildDeepTreeNode`
+    // mock 树）经此装进骨架站。骨架站恒等面全保留：docEl/headEl/body 站身份
+    //（doc.documentElement/head/body getter、R132 属性面、R167 桥、查询机器）
+    // 不替换，只换血内容——head 子进 headEl.childNodes；body 真 mock 直指
+    // `_tree`（站读写与真节点同一对象，innerHTML/textContent/appendChild/
+    // setAttribute/序列化全一致）；frameset/文档级注释/PI 真节点挂
+    // docEl.childNodes/doc.childNodes；docEl 补 attributes 视图（isEqualNode
+    // `_zwEqualAttrsOf` 与 dump 读形）＋id/cls own 反射。回调只被 k389 臂消费
+    //（createHTMLDocument/DOMParser/clone 流不经此路径零行为变化）。
+    // FIXME：嫁接树不走 CE 反应 walk（detached 惰性树同口径——CE registry 在
+    // 座的 parseHTML 场景无钉，后随需求补 `_ceApplyConn` 面）。
+    // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-parsehtmlunsafe
+    doc.__zwK389Graft = function (g) {
+      try {
+        var i, c;
+        // 幂等换血：清站内容（工厂 title/预挂 [headEl,body] 骨架、二次嫁接残形
+        // ——impl 臂 legacy('') 已跑过一次 s180 mount 空嫁接）后按序重建。
+        doc.childNodes.length = 0;
+        docEl.childNodes.length = 0;
+        headEl.childNodes.length = 0;
+        // 1. doc 级：DOCTYPE 前置（k14 铸件，R128 原型接线件——k14 同序）。
+        if (g && g.doctype) {
+          try { if (!g.doctype.parentNode) g.doctype.parentNode = doc; } catch (_eK389dp) {}
+          doc.childNodes.push(g.doctype);
+        }
+        // 2. doc 级 kids 有序走查（注释/PI 保持解析序——tc17 文档级注释三位置）；
+        //    html kid 位挂 docEl 站并映射其子，其余 doc 级节点按位直挂。
+        var _k389DocKids = (g && g.docKids) || [];
+        var _k389HtmlSeen = false;
+        var _k389HtmlEl = (g && g.htmlEl) || null;
+        for (i = 0; i < _k389DocKids.length; i++) {
+          c = _k389DocKids[i];
+          if (!c) continue;
+          if (!_k389HtmlSeen && c === _k389HtmlEl) {
+            _k389HtmlSeen = true;
+            doc.appendChild(docEl);
+            var _k389Kids = (g && g.htmlKids) || [];
+            var _k389HeadDone = false, _k389BodyDone = false;
+            for (var _k389hi = 0; _k389hi < _k389Kids.length; _k389hi++) {
+              var hc = _k389Kids[_k389hi];
+              if (!hc) continue;
+              var _k389ln = '';
+              try { _k389ln = String(hc.localName || '').toLowerCase(); } catch (_eK389ln) { _k389ln = ''; }
+              if (_k389ln === 'head' && hc.nodeType === 1 && !_k389HeadDone) {
+                _k389HeadDone = true;
+                var _k389hk = hc.childNodes || [];
+                for (var _k389j = 0; _k389j < _k389hk.length; _k389j++) {
+                  if (!_k389hk[_k389j]) continue;
+                  _r223SetParent(_k389hk[_k389j], headEl);
+                  headEl.childNodes.push(_k389hk[_k389j]);
+                }
+                _r130WireSiblings(headEl.childNodes);
+                // head 站入位（工厂预挂 [headEl,body] 已在换血时清，这里按
+                // 解析序重挂；head kid 被过滤移除时本分支不走＝站不出树）。
+                docEl.childNodes.push(headEl);
+                if (hc.attributes && hc.attributes.length) {
+                  var _k389SrcHead = hc; // 每迭代捕获（getter 闭包锚真头）
+                  try {
+                    Object.defineProperty(headEl, 'attributes', {
+                      get: function () { return _k389SrcHead.attributes; }, configurable: true, enumerable: true,
+                    });
+                  } catch (_eK389ha) {}
+                }
+                continue;
+              }
+              if (_k389ln === 'body' && hc.nodeType === 1 && !_k389BodyDone) {
+                _k389BodyDone = true;
+                // body 站内容树＝真 body mock（同一对象：站读写/查询/序列化一致）。
+                // bodyHtml 清空防后续惰性重建吃掉真树（innerHTML setter 语义不变）。
+                _tree = hc;
+                bodyHtml = '';
+                try { hc._zwOwnerDetDoc = doc; } catch (_eK389od) {}
+                try {
+                  Object.defineProperty(hc, '__zwK212DocStruct', { value: true, enumerable: false, configurable: true });
+                } catch (_eK389ks) {}
+                _r223SetParent(hc, docEl);
+                try {
+                  Object.defineProperty(body, 'attributes', {
+                    get: function () { var t = _tree; return t && t.attributes ? t.attributes : undefined; },
+                    configurable: true, enumerable: true,
+                  });
+                } catch (_eK389ba) {}
+                docEl.childNodes.push(body);
+                continue;
+              }
+              // 其余（frameset/文档级形状元素等）真节点直挂 docEl 站。
+              _r223SetParent(hc, docEl);
+              docEl.childNodes.push(hc);
+            }
+            _r130WireSiblings(docEl.childNodes);
+            continue;
+          }
+          try { if (!c.parentNode) c.parentNode = doc; } catch (_eK389ep) {}
+          doc.childNodes.push(c);
+        }
+        // html 全缺席（elements 方向移除 html——tc2/3 空文档形）：docEl 不挂，
+        // doc.childNodes 仅存 doc 级节点（k14 「html remove→整文档清空」语义由
+        // 过滤步已清空 kids 承接）。
+        _r130WireSiblings(doc.childNodes);
+        // 3. docEl 属性面：attributes 视图（真 html mock 属性数组——html 站不换
+        //    血，属性面走视图）＋ id/cls own 反射（k290 regex 同形，值源真解析）。
+        var _k389Attrs = (g && g.htmlAttrs) || null;
+        if (_k389Attrs && _k389Attrs.length) {
+          try {
+            Object.defineProperty(docEl, 'attributes', {
+              get: function () { return _k389Attrs; }, configurable: true, enumerable: true,
+            });
+          } catch (_eK389da) {}
+          for (i = 0; i < _k389Attrs.length; i++) {
+            var _k389a = _k389Attrs[i];
+            if (!_k389a) continue;
+            var _k389an = String(_k389a.name || '');
+            try {
+              if (_k389an === 'id') docEl.id = String(_k389a.value || '');
+              else if (_k389an === 'class') docEl.className = String(_k389a.value || '');
+            } catch (_eK389ic) {}
+          }
+        }
+        if (g && g.htmlEl) {
+          try { g.htmlEl.parentNode = docEl; } catch (_eK389hp) {}
+        }
+        // 4. k289 同款 SCRIPT 盖章（parseHTMLUnsafe/parseHTML 产物 script 永不
+        //    执行——spec prepare-the-script-element 首门早退形；graft 树在
+        //    legacy('') 返回后装配，s180 的 k289 块（impl 臂路径）扫不到，此处
+        //    补齐。s180 mount 臂的 k289 块随后幂等重盖，零漂移）。
+        // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+        try {
+          var _k389scs = doc.querySelectorAll('script');
+          if (_k389scs) {
+            for (var _k389si = 0; _k389si < _k389scs.length; _k389si++) {
+              try { if (_k389scs[_k389si]) _k389scs[_k389si].__zwFragNoExec = true; } catch (_eK389st) {}
+            }
+          }
+        } catch (_eK389sq) {}
+      } catch (_eK389g) {}
+    };
     return doc;
   }
 

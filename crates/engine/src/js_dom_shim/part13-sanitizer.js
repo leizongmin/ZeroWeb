@@ -1060,6 +1060,30 @@
     table: 1, thead: 1, tbody: 1, tfoot: 1, tr: 1,
     td: 1, th: 1, caption: 1, colgroup: 1, col: 1
   };
+  // k389：过滤移除后相邻 text 节点合并。旧管线（buildBodyTree→filter→
+  // serialize→legacy re-parse）经序列化回环免费获得合并（tc14「ab」/tc18
+  // rWC template「ab」期望单 text）；嫁接臂跳过序列化，需显式补齐。递归下钻
+  // 元素子树；template content（_zwTplContentKids 域）不在 childNodes，无移
+  // 除即无邻接，不进入。
+  function _zwSanCoalesceTexts(kids) {
+    for (var i = 0; i < kids.length; i++) {
+      var n = kids[i];
+      if (!n) continue;
+      if (n.nodeType === 3 && i > 0 && kids[i - 1] && kids[i - 1].nodeType === 3) {
+        var prev = kids[i - 1];
+        try {
+          prev.data = String(prev.data == null ? '' : prev.data)
+            + String(n.data == null ? '' : n.data);
+        } catch (_eK389cd) {}
+        kids.splice(i, 1);
+        i--;
+        continue;
+      }
+      if (n.nodeType === 1 && n.childNodes && n.childNodes.length) {
+        _zwSanCoalesceTexts(n.childNodes);
+      }
+    }
+  }
   function _zwSanFilterList(kids, san, safe, deferRwc) {
     var cfg = san.__zwSanCfg;
     for (var i = kids.length - 1; i >= 0; i--) {
@@ -1595,6 +1619,59 @@
     if (typeof legacy !== 'function' || !san) {
       // 无消毒面（unsafe 无 options）或机器缺失：直通既有实现。
       return typeof legacy === 'function' ? legacy(html) : null;
+    }
+    // 刀k389：文档级解析＋全树过滤臂。既有管线 = body 域片段解析
+    //（buildBodyTree `<body>` 包裹）——head 内容/文档级注释/html·body 属性/
+    // frameset 骨架对过滤域不可见（骨架管控只能靠 k14 写后骨架步，26 案
+    // "Additional nodes" 域根因，s180 FIXME 记档）。本臂：host
+    // `__zw_parse_html_document_deep`（scripting '0'）全文档建树（k120 底座）
+    // → 过滤域升格为文档级 kids（html/head/body 进 verdict 域——rWC head/body
+    // 就地换子成期望树、elements/removeElements 方向在真树上裁决，同 k14 骨架
+    // 语义）→ 空骨架 `legacy('')` 上 `__zwK389Graft` 嫁接（站恒等面＋真实属性）。
+    // host 回调缺席／shadowrootmode 物化域／嫁接钩子缺失回落既有管线零变化。
+    // serialize→legacy(clean) 串回环在这里不可用：rWC head/body 解包后子挂在
+    // html 级，body 域重组会重新吞进 body（tc8/20/21/22 期望树形状）。
+    // https://wicg.github.io/sanitizer-api/#parse-html
+    if (typeof globalThis.__zwK389BuildDocKids === 'function' && typeof legacy === 'function') {
+      var _k389doc = null;
+      try {
+        var _k389parts = globalThis.__zwK389BuildDocKids(String(html));
+        if (_k389parts) {
+          var _k389kids = _k389parts.kids;
+          if (_k389kids.length) {
+            _zwSanFilterList(_k389kids, san, safe);
+            _zwSanCoalesceTexts(_k389kids);
+          }
+          var _k389Html = null;
+          for (var _k389i = 0; _k389i < _k389kids.length; _k389i++) {
+            var _k389n = _k389kids[_k389i];
+            if (_k389n && _k389n.nodeType === 1
+                && String(_k389n.localName || '').toLowerCase() === 'html') { _k389Html = _k389n; break; }
+          }
+          // 空骨架复用 s180（k389 mount 臂对 '' 输入＝空嫁接，骨架站原样）。
+          try { globalThis.__zwTtSinkGateBypass = true; } catch (_eK385c1) {}
+          try {
+            _k389doc = legacy('');
+          } finally {
+            try { globalThis.__zwTtSinkGateBypass = false; } catch (_eK385c2) {}
+          }
+          if (_k389doc && typeof _k389doc.__zwK389Graft === 'function') {
+            // 有序嫁接：docKids＝过滤后全表（html kid 在位或被移除——移除时
+            // docEl 不挂，doc 级仅存 extras＝k14 「html remove→空文档」语义）。
+            _k389doc.__zwK389Graft({
+              doctype: (typeof globalThis.__zwK14ExtractDoctype === 'function')
+                ? globalThis.__zwK14ExtractDoctype(String(html)) : null,
+              htmlEl: _k389Html,
+              docKids: _k389kids,
+              htmlKids: _k389Html ? (_k389Html.childNodes || []) : [],
+              htmlAttrs: _k389Html ? (_k389Html.attributes || null) : null,
+            });
+          } else {
+            _k389doc = null; // 嫁接钩子缺失（装配序异常）→ 落既有管线。
+          }
+        }
+      } catch (_eK389any) { _k389doc = null; }
+      if (_k389doc) return _k389doc;
     }
     var added = (_zwSanBridge && _zwSanBridge.buildBodyTree)
       ? _zwSanBridge.buildBodyTree(String(html), '', undefined, true).childNodes : [];
