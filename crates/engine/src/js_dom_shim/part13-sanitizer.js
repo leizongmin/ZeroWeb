@@ -1288,11 +1288,14 @@
       // https://html.spec.whatwg.org/multipage/parsing.html#adjust-foreign-attributes
       var ansDir = ans;
       var elNsDir = _zwSanElNs(n);
-      var localDir = lower;
-      if (ans != null || elNsDir === _zwSanNsSvg || elNsDir === _zwSanNsMathml) {
-        if (ci >= 0) localDir = lower.slice(ci + 1);
-        if (ans == null && ci >= 0) {
-          var pfxDir = lower.slice(0, ci);
+      // 刀k390：外来域（SVG/MathML）名字侧保留真实大小写（解析产物带 adjust
+      // 形——probe2 实证；exact 比对需原形）；HTML 域维持 lower 形（ci 兜底）。
+      var _k390Foreign = (elNsDir === _zwSanNsSvg || elNsDir === _zwSanNsMathml);
+      var localDir = _k390Foreign ? qname : lower;
+      if (ans != null || _k390Foreign) {
+        if (localDir.indexOf(':') >= 0) localDir = localDir.slice(localDir.indexOf(':') + 1);
+        if (ans == null && qname.indexOf(':') >= 0) {
+          var pfxDir = (_k390Foreign ? qname : lower).slice(0, qname.indexOf(':'));
           if (pfxDir === 'xlink') ansDir = 'http://www.w3.org/1999/xlink';
           else if (pfxDir === 'xml') ansDir = 'http://www.w3.org/XML/1998/namespace';
           else if (pfxDir === 'xmlns') ansDir = 'http://www.w3.org/2000/xmlns/';
@@ -1305,12 +1308,20 @@
         _zwSanListHas(elEntry.removeAttributes, { name: localDir, namespace: ansDir }, _zwSanSameAttr);
       var hasAllow = cfg.attributes !== undefined ||
         (elEntry != null && elEntry.attributes !== undefined);
+      // 刀k390（wptfyi-dom）：allow 方向名字比对按元素 namespace 分流——SVG/
+      // MathML exact（spec canonicalize 不改大小写、匹配恒精确；解析产物已带
+      // adjust 形真实大小写——probe2 实证 marker{viewBox,refX,markerWidth}／
+      // animate{attributeName}，语料 adjusted-svg-attribute-names /1 config
+      // "viewbox"、/2 "VIEWBOX" 期望剥除＝ci 兜底误 keep）；HTML 域保留 ci 兜底
+      // （刀㊻b 面：HTML 产物小写、svg-animate 等既有钉面零扰）。
+      var attrAllowCmp = (elNsDir === _zwSanNsSvg || elNsDir === _zwSanNsMathml)
+        ? _zwSanSameAttr : _zwSanSameAttrCi;
       var hitAllow = false;
       if (hasAllow) {
         hitAllow = (cfg.attributes !== undefined &&
-            _zwSanListHas(cfg.attributes, { name: localDir, namespace: ansDir }, _zwSanSameAttrCi)) ||
+            _zwSanListHas(cfg.attributes, { name: localDir, namespace: ansDir }, attrAllowCmp)) ||
           (elEntry != null && elEntry.attributes !== undefined &&
-            _zwSanListHas(elEntry.attributes, { name: localDir, namespace: ansDir }, _zwSanSameAttrCi));
+            _zwSanListHas(elEntry.attributes, { name: localDir, namespace: ansDir }, attrAllowCmp));
       }
       if (hitGRem || hitERem || (hasAllow && !hitAllow)) { _zwSanDropAttr(n, qname); }
     }

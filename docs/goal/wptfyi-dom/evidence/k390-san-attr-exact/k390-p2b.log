@@ -1,0 +1,4 @@
+ZWRT-PAGE sanitizer-api/zz-k390-probe2.html
+Pass sanitizer-api/zz-k390-probe2.html :: zz-k390-svg-tc0 RES=svgns=http://www.w3.org/2000/svg | marker{viewBox|ns=null|ln=viewBox ; refX|ns=null|ln=refX ; markerWidth|ns=null|ln=markerWidth}
+Pass sanitizer-api/zz-k390-probe2.html :: zz-k390-svg-tc1 RES=svgns=http://www.w3.org/2000/svg | animate{attributeName|ns=null|ln=attributeName}
+Pass sanitizer-api/zz-k390-probe2.html :: zz-k390-svg-tc2 RES=svgns=http://www.w3.org/2000/svg | a{xlink:href|ns=http://www.w3.org/1999/xlink|ln=href}
