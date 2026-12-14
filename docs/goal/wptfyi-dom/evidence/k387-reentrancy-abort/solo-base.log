@@ -1,0 +1,63 @@
+ZWRT-PAGE domparsing/stream-html-reentrancy.html
+Pass domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: abort() from a streamed inline script is deferred until the current chunk is parsed
+Pass domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: abort() from a custom element reaction is deferred until the current chunk is parsed
+Pass domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: write() and close() from a streamed inline script are processed after the current chunk
+Pass domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: write() from a custom element reaction is processed after the current chunk
+Fail domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: abort() from a streamed inline script after a parser-blocking script stops parsing after the current token
+  assert_array_equals: parsing stops after the current token when abort() is called from a task lengths differ, expected array ["a"] length 1, got ["a", "b"] length 2
+Fail domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: abort() from a microtask before a streamed script is prepared prevents that script from running
+  assert_false: the script whose end tag was being processed does not run expected false got true
+Fail domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: abort() from a custom element reaction drops text that the current token would insert
+  assert_equals: the text after the abort is not inserted expected "<p><b is=\"x-abort-b-streamhtmlunsafe\">1</b></p><b is=\"x-abort-b-streamhtmlunsafe\"></b>" but got "<p><b is=\"x-abort-b-streamhtmlunsafe\">1</b></p><b is=\"x-abort-b-streamhtmlunsafe\">2</b>"
+Fail domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: abort() from a custom element reaction drops elements that the current token would insert
+  assert_equals: the reconstructed <i> is not constructed expected 1 but got 2
+Fail domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: customized built-in <template shadowrootmode> upgrades at microtask checkpoint after attaching shadow root
+  assert_not_equals: customized built-in template constructor ran at microtask checkpoint got disallowed value null
+Fail domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: customized built-in <template for> upgrades at microtask checkpoint after patching
+  assert_not_equals: customized built-in template constructor ran at microtask checkpoint got disallowed value null
+Fail domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: abort() from a foster-parented custom element reaction in table text keeps patch markers at </template>
+  assert_equals: foster-parented formatting element connectedCallback ran expected 2 but got 0
+Pass domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: write() from a streamed inline script after a parser-blocking script is parsed after the current chunk
+Pass domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: close() from a streamed inline script after a parser-blocking script closes the stream after the current chunk
+Pass domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: abort() from a streamed inline script is deferred until the current chunk is parsed
+Pass domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: abort() from a custom element reaction is deferred until the current chunk is parsed
+Pass domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: write() and close() from a streamed inline script are processed after the current chunk
+Pass domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: write() from a custom element reaction is processed after the current chunk
+Fail domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: abort() from a streamed inline script after a parser-blocking script stops parsing after the current token
+  assert_array_equals: parsing stops after the current token when abort() is called from a task lengths differ, expected array ["a"] length 1, got ["a", "b"] length 2
+Fail domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: abort() from a microtask before a streamed script is prepared prevents that script from running
+  assert_false: the script whose end tag was being processed does not run expected false got true
+Fail domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: abort() from a custom element reaction drops text that the current token would insert
+  assert_equals: the text after the abort is not inserted expected "<p><b is=\"x-abort-b-streamappendhtmlunsafe\">1</b></p><b is=\"x-abort-b-streamappendhtmlunsafe\"></b>" but got "<p><b is=\"x-abort-b-streamappendhtmlunsafe\">1</b></p><b is=\"x-abort-b-streamappendhtmlunsafe\">2</b>"
+Fail domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: abort() from a custom element reaction drops elements that the current token would insert
+  assert_equals: the reconstructed <i> is not constructed expected 1 but got 2
+Fail domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: customized built-in <template shadowrootmode> upgrades at microtask checkpoint after attaching shadow root
+  assert_not_equals: customized built-in template constructor ran at microtask checkpoint got disallowed value null
+Fail domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: customized built-in <template for> upgrades at microtask checkpoint after patching
+  assert_not_equals: customized built-in template constructor ran at microtask checkpoint got disallowed value null
+Fail domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: abort() from a foster-parented custom element reaction in table text keeps patch markers at </template>
+  assert_equals: foster-parented formatting element connectedCallback ran expected 2 but got 0
+Pass domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: write() from a streamed inline script after a parser-blocking script is parsed after the current chunk
+Pass domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: close() from a streamed inline script after a parser-blocking script closes the stream after the current chunk
+Pass domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: abort() from a streamed inline script is deferred until the current chunk is parsed
+Pass domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: abort() from a custom element reaction is deferred until the current chunk is parsed
+Pass domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: write() and close() from a streamed inline script are processed after the current chunk
+Pass domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: write() from a custom element reaction is processed after the current chunk
+Fail domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: abort() from a streamed inline script after a parser-blocking script stops parsing after the current token
+  assert_array_equals: parsing stops after the current token when abort() is called from a task lengths differ, expected array ["a"] length 1, got ["a", "b"] length 2
+Fail domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: abort() from a microtask before a streamed script is prepared prevents that script from running
+  assert_false: the script whose end tag was being processed does not run expected false got true
+Fail domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: abort() from a custom element reaction drops text that the current token would insert
+  assert_equals: the text after the abort is not inserted expected "<p><b is=\"x-abort-b-streamprependhtmlunsafe\">1</b></p><b is=\"x-abort-b-streamprependhtmlunsafe\"></b>" but got "<p><b is=\"x-abort-b-streamprependhtmlunsafe\">1</b></p><b is=\"x-abort-b-streamprependhtmlunsafe\">2</b>"
+Fail domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: abort() from a custom element reaction drops elements that the current token would insert
+  assert_equals: the reconstructed <i> is not constructed expected 1 but got 2
+Fail domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: customized built-in <template shadowrootmode> upgrades at microtask checkpoint after attaching shadow root
+  assert_not_equals: customized built-in template constructor ran at microtask checkpoint got disallowed value null
+Fail domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: customized built-in <template for> upgrades at microtask checkpoint after patching
+  assert_not_equals: customized built-in template constructor ran at microtask checkpoint got disallowed value null
+Fail domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: abort() from a foster-parented custom element reaction in table text keeps patch markers at </template>
+  assert_equals: foster-parented formatting element connectedCallback ran expected 2 but got 0
+Pass domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: write() from a streamed inline script after a parser-blocking script is parsed after the current chunk
+Pass domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: close() from a streamed inline script after a parser-blocking script closes the stream after the current chunk
+Fail domparsing/stream-html-reentrancy.html :: documentElement.streamHTMLUnsafe: abort() from a foster-parented custom element reaction in table text does not merge <body> attributes
+  promise_test: Unhandled rejection with value: object "HierarchyRequestError: Failed to execute 'streamHTMLUnsafe' on 'ChildNode': The node to be inserted is not valid for insertion into a Document."
