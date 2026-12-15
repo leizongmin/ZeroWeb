@@ -17304,7 +17304,17 @@
           } else {
             var shell = n.cloneNode(false);
             var r2 = _zwCeTakeLineFrom(n, n.firstChild);
-            for (var k = 0; k < r2.nodes.length; k++) shell.appendChild(r2.nodes[k]);
+            for (var k = 0; k < r2.nodes.length; k++) {
+              // sel 域裸文本节点（无 __zwHandle）挂入 handle 克隆壳时，appendChild 只做
+              // 本地 _handleChildren 记账而不发引擎 wire，导致引擎侧克隆壳为空壳（join-*
+              // `<b>[]def<br>ghi</b>` 产出 `<b></b>` 根因）；改经 createTextNode 建 handle
+              // 文本子，与上方换行切分臂（line 17252）保持一致。
+              var _rkNode = r2.nodes[k];
+              if (shell && shell.__zwHandle && _rkNode && _rkNode.nodeType === 3 && !_rkNode.__zwHandle) {
+                _rkNode = document.createTextNode(String(_rkNode.nodeValue != null ? _rkNode.nodeValue : ''));
+              }
+              shell.appendChild(_rkNode);
+            }
             if (!srcEl) { srcWs = _zwCeWsOf(n); srcEl = n; }
             out.push(shell);
             if (r2.ended) {

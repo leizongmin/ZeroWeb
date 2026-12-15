@@ -20948,6 +20948,28 @@
               };
               for (var _kiM = 0; _kiM < _ihAdded.length; _kiM++) _fs118(_ihAdded[_kiM]);
             }
+            // 在 __zw_set_inner_html 推入队列前先收集 sel 现有后代在 _zwPendingByParent 中的键：
+            // __zw_contains 走 live-aware 视图文档，若等到 SetInnerHtml 入队后再查，旧后代
+            // （如非前缀选择器 div.preWrap / span.preLine / b）已从子树消失导致漏清。
+            var _ihPreDelKeys = null;
+            if (!handle && sel && typeof _zwPendingByParent === 'object' && _zwPendingByParent
+                && _zwPendingByParent.size > 0) {
+              try {
+                var _ihPrePfx1 = sel + ' > ';
+                var _ihPreOrigSel = (typeof _k233oSel === 'string' && _k233oSel && _k233oSel !== sel) ? _k233oSel : '';
+                var _ihPrePfx2 = _ihPreOrigSel ? (_ihPreOrigSel + ' > ') : '';
+                _ihPreDelKeys = [];
+                _zwPendingByParent.forEach(function (_b, _k) {
+                  if (typeof _k !== 'string') return;
+                  if (_k === sel || _k.indexOf(_ihPrePfx1) === 0
+                      || (_ihPreOrigSel && (_k === _ihPreOrigSel || _k.indexOf(_ihPrePfx2) === 0))
+                      || (_k !== 'html' && _k !== 'body' && _k !== 'head'
+                          && typeof __zw_contains === 'function' && __zw_contains(sel, _k) === '1')) {
+                    _ihPreDelKeys.push(_k);
+                  }
+                });
+              } catch (_eIhPrePurge) { _ihPreDelKeys = null; }
+            }
             if (handle) __zw_set_inner_html_handle(handle, _ihVal);
             else {
               // 刀121b：setter 管道旗标（part06 document.querySelector 分派门
@@ -21205,13 +21227,16 @@
                 var _ihPfx1 = sel + ' > ';
                 var _ihOrigSel = (typeof _k233oSel === 'string' && _k233oSel && _k233oSel !== sel) ? _k233oSel : '';
                 var _ihPfx2 = _ihOrigSel ? (_ihOrigSel + ' > ') : '';
-                var _ihDelKeys = [];
+                var _ihDelKeys = _ihPreDelKeys ? _ihPreDelKeys.slice() : [];
+                var _ihDelSeen = Object.create(null);
+                for (var _ihSi = 0; _ihSi < _ihDelKeys.length; _ihSi++) _ihDelSeen[_ihDelKeys[_ihSi]] = true;
                 _zwPendingByParent.forEach(function (_b, _k) {
-                  if (typeof _k !== 'string') return;
+                  if (typeof _k !== 'string' || _ihDelSeen[_k]) return;
                   if (_k === sel || _k.indexOf(_ihPfx1) === 0
                       || (_ihOrigSel && (_k === _ihOrigSel || _k.indexOf(_ihPfx2) === 0))
                       || (_k !== 'html' && _k !== 'body' && _k !== 'head'
                           && typeof __zw_contains === 'function' && __zw_contains(sel, _k) === '1')) {
+                    _ihDelSeen[_k] = true;
                     _ihDelKeys.push(_k);
                   }
                 });
@@ -21219,8 +21244,19 @@
                   var _ihDk = _ihDelKeys[_ihDi];
                   var _ihDb = _zwPendingByParent.get(_ihDk);
                   if (_ihDb) {
+                    // 同步清除被移入后代桶元素的 _zwSelPendingParent 槽（如上一轮 join 将
+                    // <b> 移入 <pre>/<div.preWrap> 留下的槽位），避免下一轮 innerHTML 重建
+                    // 同选择器元素（复用 _proxyCache 代理）时 parentNode 仍指向旧父容器。
+                    for (var _ihAj = 0; _ihAj < _ihDb.added.length; _ihAj++) {
+                      var _ihAn = _ihDb.added[_ihAj];
+                      if (_ihAn && _ihAn._zwSelPendingParent) {
+                        try { delete _ihAn._zwSelPendingParent; } catch (_eIhSp) {}
+                      }
+                    }
                     _ihDb.added.length = 0;
                     if (_ihDb.addedSet) _ihDb.addedSet.clear();
+                    if (_ihDb.removed) _ihDb.removed.length = 0;
+                    if (_ihDb.removedSet) _ihDb.removedSet.clear();
                     _ihDb._oc = null;
                   }
                   _zwPendingByParent.delete(_ihDk);

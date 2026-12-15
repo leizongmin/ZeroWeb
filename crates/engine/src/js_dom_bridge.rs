@@ -2063,7 +2063,15 @@ pub fn apply_dom_mutations_full(
                 // / R100 SetTextOnHandle 同一不变式的推广）。悬垂 handle（unknown
                 // handle）与 doc 结构性错误仍硬错（暴露真 bug，T7 口径不变）。
                 // https://github.com/whatwg/dom/issues/1017
-                let Some(node) = find_by_selector(doc, &selector)
+                // 同批前序 Remove 已摘离到 detached_stash 的节点优先命中（例如编辑 join
+                // 先 removeChild 再 setAttribute('style', ...) 再 appendChild 迁入左块）：
+                // 避免 find_by_selector 失配丢属性或误中前移占位兄弟。
+                // https://dom.spec.whatwg.org/#dom-element-setattribute
+                let Some(node) = detached_stash
+                    .get(&selector)
+                    .copied()
+                    .filter(|&n| doc.get(n).and_then(|nd| nd.parent).is_none())
+                    .or_else(|| find_by_selector(doc, &selector))
                     .or_else(|| journal_find_sel_rename(doc, sel_renames.as_deref(), &selector))
                 else {
                     // 刀k233f：detach 态（同批清空臂已记账）属性写补达，裸 tag/`#id`
@@ -2092,7 +2100,13 @@ pub fn apply_dom_mutations_full(
             }
             DomMutation::RemoveAttr { selector, name } => {
                 // siteopt t4 P19：失配 lenient warn+跳过（不变式见 SetAttr arm）。
-                let Some(node) = find_by_selector(doc, &selector)
+                // 同 SetAttr：同批已摘离到 detached_stash 的节点优先命中。
+                // https://dom.spec.whatwg.org/#dom-element-removeattribute
+                let Some(node) = detached_stash
+                    .get(&selector)
+                    .copied()
+                    .filter(|&n| doc.get(n).and_then(|nd| nd.parent).is_none())
+                    .or_else(|| find_by_selector(doc, &selector))
                     .or_else(|| journal_find_sel_rename(doc, sel_renames.as_deref(), &selector))
                 else {
                     // 刀k233f：detach 态属性移除补达（口径见 [`apply_attr_to_detached`]）
@@ -2194,6 +2208,8 @@ pub fn apply_dom_mutations_full(
                     // shim R125 移除发射线章（`父sel > tag:nth-child(k)`，IP-M3 刀）作批内
                     // stash 键，回插（R334b）child_selector 传身份章原串（`a`）键必 miss，
                     // 裸 tag FIFO 兜底消费（zz-probe-b1s3 S2 实证 a 丢失宿主）。
+                    let uniq_before = unique_selector_for_node(doc, node);
+                    let path_before = structural_path_selector(doc, node);
                     let tag_before = match doc.get(node).map(|n| &n.kind) {
                         Some(NodeKind::Element(e)) => Some(e.local_name().to_ascii_lowercase()),
                         _ => None,
@@ -2201,7 +2217,16 @@ pub fn apply_dom_mutations_full(
                     doc.remove_child(parent, node).map_err(|e| e.to_string())?;
                     // R361：detached-stash 记账（selector → NodeId，本批内 insert 类
                     // 变体 child 失配时复用——同批 detach→insert = 同一节点移动）。
+                    // 同步记入 unique/structural 选择器键，确保 remove 线章（如
+                    // `div > span:nth-child(2)`）与随后 setAttribute 身份章（如 `span.nowrap`）
+                    // 在同批都能命中 detached_stash。
                     detached_stash.insert(selector.clone(), node);
+                    if let Some(u) = uniq_before {
+                        detached_stash.entry(u).or_insert(node);
+                    }
+                    if let Some(p) = path_before {
+                        detached_stash.entry(p).or_insert(node);
+                    }
                     // 尾簇 4：跨批片段记账（序列化片段跨宿主管线全量重建有效——
                     // runner shim html 刷新触发的 render_html 间隔面）。
                     if let Some(stash) = detached.as_mut() {
@@ -2669,6 +2694,7 @@ pub fn apply_dom_mutations_full(
                         // stash（尾簇 4）+ tag 兜底清单（shim 身份章 `a` 与 engine
                         // unique 串形态不同、键必 miss 的最终兜底）。
                         let uniq_before = unique_selector_for_node(doc, child);
+                        let path_before = structural_path_selector(doc, child);
                         let tag_before = match doc.get(child).map(|n| &n.kind) {
                             Some(NodeKind::Element(e)) => Some(e.local_name().to_ascii_lowercase()),
                             _ => None,
@@ -2683,6 +2709,9 @@ pub fn apply_dom_mutations_full(
                             if let Some(stash) = detached.as_mut() {
                                 stash.insert(child_sel, doc.outer_html(child));
                             }
+                        }
+                        if let Some(p) = path_before {
+                            detached_stash.entry(p).or_insert(child);
                         }
                         if let Some(tag) = tag_before {
                             detached_by_tag.entry(tag).or_default().push(child);

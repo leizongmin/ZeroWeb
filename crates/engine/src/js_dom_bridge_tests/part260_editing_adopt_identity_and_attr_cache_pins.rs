@@ -155,3 +155,91 @@ fn editing_make_proxy_reverse_adopt_identity_preserves_parent_equality() {
     assert_eq!(out.value, "true|div");
     adopt_reset_for_new_page();
 }
+
+#[test]
+fn editing_set_attr_and_remove_attr_on_same_batch_detached_stash_node() {
+    let html = r#"<!doctype html><html><body><div id="host"><div id="left">abc</div><span class="preLine" data-old="1">def</span></div></body></html>"#;
+    let mut doc = zero_dom::parse_html(html);
+    let muts = vec![
+        // Remove uses the structural wire selector while SetAttr/RemoveAttr use the
+        // element's canonical class selector (`span.preLine`).
+        DomMutation::Remove {
+            selector: "#host > span:nth-child(2)".to_string(),
+        },
+        DomMutation::SetAttr {
+            selector: "span.preLine".to_string(),
+            name: "style".to_string(),
+            value: "white-space:pre-line".to_string(),
+        },
+        DomMutation::RemoveAttr {
+            selector: "span.preLine".to_string(),
+            name: "data-old".to_string(),
+        },
+        DomMutation::InsertAdjacentSelElement {
+            selector: "#left".to_string(),
+            position: "beforeend".to_string(),
+            child_selector: "span.preLine".to_string(),
+        },
+    ];
+    apply_dom_mutations(&mut doc, &muts).expect("same-batch detach+attr+reattach must succeed");
+    let left_id = find_by_selector(&doc, "#left").expect("#left exists");
+    let left_html = doc.outer_html(left_id);
+    assert!(
+        left_html.contains(r#"style="white-space:pre-line""#),
+        "style attribute set while node was in detached_stash must survive reattach: {left_html}"
+    );
+    assert!(
+        !left_html.contains("data-old"),
+        "attribute removed while node was in detached_stash must stay removed: {left_html}"
+    );
+}
+
+#[cfg(feature = "script-runtime")]
+#[test]
+fn editing_inner_html_purges_non_prefix_descendant_pending_bucket_before_queue() {
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+
+    adopt_reset_for_new_page();
+    let html_str = r#"<!doctype html><html><body><div contenteditable><span class="preLine">abc</span><div><b>def</b></div></div></body></html>"#;
+    let dom_html = Arc::new(Mutex::new(html_str.to_string()));
+    let mutations = Arc::new(Mutex::new(Vec::<DomMutation>::new()));
+    let page_url = Arc::new(Mutex::new("https://example.test/".to_string()));
+    let canvas_reg = Arc::new(Mutex::new(CanvasRegistry::default()));
+
+    let mut sandbox = V8Sandbox::with_config(zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    })
+    .unwrap();
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_reg, None);
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+
+    let out = sandbox
+        .execute(
+            r#"
+            (function() {
+              var host = document.querySelector("div[contenteditable]");
+              var sp = document.querySelector("span.preLine");
+              var b = document.querySelector("b");
+              sp.appendChild(b);
+              var beforeCount = sp.childNodes.length;
+              var beforeHasSlot = Boolean(b._zwSelPendingParent);
+              // Replace host.innerHTML with markup that no longer contains span.preLine;
+              // descendant purge must collect span.preLine BEFORE SetInnerHtml enters the queue
+              // and clear _zwSelPendingParent on moved sel-domain children.
+              host.innerHTML = "<p>clean</p>";
+              var afterCount = sp.childNodes.length;
+              var afterHasSlot = Boolean(b._zwSelPendingParent);
+              return beforeCount + "|" + beforeHasSlot + "|" + afterCount + "|" + afterHasSlot;
+            })()
+            "#,
+        )
+        .unwrap();
+    // Before innerHTML: sp has [text("abc"), b] (2) and b._zwSelPendingParent is set.
+    // After innerHTML: sp's pending bucket is purged (back to snapshot-only 1, no ghost b)
+    // and b._zwSelPendingParent is cleared so subsequent tests reusing _proxyCache["b"] do not
+    // resolve parentNode to the stale container.
+    assert_eq!(out.value, "2|true|1|false");
+    adopt_reset_for_new_page();
+}
