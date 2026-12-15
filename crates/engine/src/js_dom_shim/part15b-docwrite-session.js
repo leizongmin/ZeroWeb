@@ -16,8 +16,18 @@
 //      经 face 水位线/阻塞链/嵌套链记账执行（引擎 scripting=false inert 物化，
 //      执行单门在 face，零双执行）。face 收集分支走 `__zwDocWriteProductRoots`
 //      产物根（part06 收集处按 `__zwDwSActive` 分流）。
-// staging（本刀界）：body 写流（写脚本父为 body，049/051 形）与显式 open/close
-// 周期（PW setContent R5001 契约）不走会话臂——资格门只在流起点判一次。
+// 刀k325（wptfyi-html，2026-12-15）：body 写流入会话臂（049/050/051 plaintext·
+// \r\n 写流族勘根三段形——旧臂 insertAdjacentHTML 走 `_zwMBuildBodyTree` 的
+// `'<body>'+inner+'</body>'` 包裹全文档解析，PLAINTEXT 态吞包裹尾 `</body>` 进
+// 文本；close 旧臂 `innerHTML = 缓冲` 替换 body 清掉 div#log/writer/源尾；拍间
+// 探测环 PAGE_SOURCE 被序列化串覆盖后二级切片把 `<plaintext>…` 起点段重解析
+// 灌回——`</plaintext></body></html>` 进文本）。body 写流与 head 写流的本质差
+// =「流起点扣留界」：writer 之前的兄弟已入树（保留），writer 之后的静态尾
+// （真实语义在写流后解析）建仓期摘除（withheld 同制——tailMerge 页由源尾重解
+// 析产物取代，非 tailMerge 页交付毕 appendChild 回挂＝writer 后源序），streaming
+// 期 body 尾＝产物流尾，产物 appendChild 即 token 序（foster/父解析位不受影响）。
+// 显式 open/close 周期（PW setContent R5001 契约）仍不走会话臂——资格门在途
+// 会话判先于 body 分流。
 // FIXME(k301): head 写流中 head 目的地写（title/base/meta）落 body（语料 0 形）；
 // 流内 foster 产物根物化序=token 序非文档序（face 槽位序随，语料 0 形）；pop
 // 整装在 payload 全量处理后（spec 执行点=闭标签 token 处理点——s353 停车把
@@ -90,8 +100,9 @@
     for (var i = 0; i < subs.length; i++) delete st.stash[subs[i]];
   };
 
-  // 根位落置（流容器尾插——静态尾扣留后 body 只剩产物，appendChild 即 token
-  // 序；foster/父解析位优先）。
+  // 根位落置（流容器尾插——head 写流静态尾全扣留、k325 body 写流 writer 后静
+  // 态尾全扣留，两形 streaming 期 body 尾＝产物流尾，appendChild 即 token 序；
+  // foster/父解析位优先）。
   var place = function (st, body, live, foster, parent) {
     try {
       if (foster) {
@@ -513,7 +524,7 @@
     if (!body) return false;
     if (!st) {
       // 流起点资格：写脚本父为 head（隐式头写流——真实解析位置在 head，产物
-      // 先于静态 body 内容）。body 写流维持 R5001 追加臂（staging 刀界）。
+      // 先于静态 body 内容）或 body（k325——写流位=writer 紧后，产物锚定插入）。
       var writer = null;
       try { writer = globalThis.document.currentScript || null; } catch (_eSessCs) { writer = null; }
       var ptag = '';
@@ -521,11 +532,18 @@
         ptag = String((writer && writer.parentNode
           && (writer.parentNode.localName || writer.parentNode.tagName)) || '').toLowerCase();
       } catch (_eSessPt) { ptag = ''; }
-      if (ptag !== 'head') return false;
+      if (ptag !== 'head' && ptag !== 'body') return false;
+      var isBody = ptag === 'body';
+      var ctxQ = '0';
+      try {
+        ctxQ = (isBody && globalThis.document
+          && globalThis.document.compatMode === 'BackCompat') ? '1' : '0';
+      } catch (_eSessQk) { ctxQ = '0'; }
       var sid = 0;
       try {
         sid = (typeof globalThis.__zw_html_stream_create === 'function')
-          ? globalThis.__zw_html_stream_create('http://www.w3.org/1999/xhtml', 'head', '0', '0') : 0;
+          ? globalThis.__zw_html_stream_create('http://www.w3.org/1999/xhtml',
+              isBody ? 'body' : 'head', '0', ctxQ) : 0;
       } catch (_eSessCr) { sid = 0; }
       if (!sid) return false;
       st = globalThis.__zwDwS = {
@@ -537,14 +555,31 @@
         done: false,
         popEof: {},
       };
-      // 静态尾扣留（真实解析写脚本执行期源解析器停在脚本位——其后静态内容未
-      // 解析不入树，断言期 body 只见产物；交付毕 settle 回挂）。head 写流起点
-      // 先于全部静态 body 内容（源序），扣留全体即扣留静态尾。
-      try {
-        while (body.firstChild) {
-          st.withheld.push(body.removeChild(body.firstChild));
-        }
-      } catch (_eSessWh) {}
+      if (isBody) {
+        // k325 body 写流：writer 之前的兄弟已入树（真实解析序在写流前，保留）；
+        // writer 之后的静态尾在真实解析中位于写流之后（源序）——建仓期摘除，
+        // 断言期 body 只见 [既有前缀…writer…产物]；交付毕 settle 回挂（非
+        // tailMerge 形＝源序尾 appendChild 恰 writer 后序；tailMerge 形由源尾
+        // 重解析产物取代，withheld 丢弃）。摘除循 writer 视图链（body 尾全出
+        // ＝streaming 期 appendChild 即 token 序，place 无需另设锚）。
+        try {
+          var wn = writer.nextSibling;
+          while (wn) {
+            var wnx = wn.nextSibling;
+            try { st.withheld.push(body.removeChild(wn)); } catch (_eSessWhB) { break; }
+            wn = wnx;
+          }
+        } catch (_eSessWhB2) {}
+      } else {
+        // 静态尾扣留（真实解析写脚本执行期源解析器停在脚本位——其后静态内容未
+        // 解析不入树，断言期 body 只见产物；交付毕 settle 回挂）。head 写流起点
+        // 先于全部静态 body 内容（源序），扣留全体即扣留静态尾。
+        try {
+          while (body.firstChild) {
+            st.withheld.push(body.removeChild(body.firstChild));
+          }
+        } catch (_eSessWh) {}
+      }
       globalThis.__zwDwSActive = true;
       globalThis.__zwDocWriteProductRoots = [];
       // 基线台账置串——write() 侧 _dwbFirst init 块每写重跑（水位线清零＝产物
