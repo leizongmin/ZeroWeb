@@ -11,10 +11,11 @@
 ///    （刀⑨ 执行语义零变化）；
 /// ④ createParserOptions 返回非 object（123/null）→ TypeError 且零落盘；
 /// ⑤ 回调异常原样 rethrow（Error 身份保持）；
-/// ⑥ createHTML 先于 createParserOptions（序断言——createHTML 抛则回调零调用）；
+/// ⑥ options 审门先于 createHTML（刀k385 #615 序——政策通道接管后 createHTML
+///    整体跳过，throw stub 不可达，raw 串直落）；
 /// ⑦ immutable：回调变异不回写 caller（dict 深拷贝＋Sanitizer 实例 clone 隔离）；
-/// ⑧ TrustedParserOptions 品牌直通：sanitizer() 方法形（每调新 clone）＋
-///    parseHTMLUnsafe 第二参直通消费；
+/// ⑧ TrustedHTMLParserOptions 品牌直通：零公开成员（刀k385b 载荷 WeakMap 私槽）
+///    ＋parseHTMLUnsafe 第二参直通消费；
 /// ⑨ parseHTMLUnsafe 无 caller options 走 default policy 回调（inject＋returning 校验）。
 /// 根因链与 140F 簇见 evidence `dc2-s10k10-parseroptions-knife10-verdict.md`。
 const S10K10_PARSEROPTIONS_KNIFE10_PINS_JS: &str = r#"
@@ -91,15 +92,19 @@ globalThis.__k10 = (function () {
   if (threw5 !== _err5) bad.push('p5-rethrow:' + (threw5 && threw5.message));
   cleanup();
 
-  // ⑥ createHTML 先于 createParserOptions。
+  // ⑥ options 审门先于 createHTML（刀k385：get-trusted-type-compliant-parser-
+  // options 先于 TT 字符串转换；default 政策通道接管＝createHTML 跳过，throw
+  // stub 不可达零抛，raw 串直落；审门咨询 CPO 恒发生）。
+  // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
+  // https://github.com/w3c/trusted-types/issues/615
   var d6 = mk();
   _k10html = function (h) { throw new Error('k10 html oops'); };
   _k10po = function (o) { _poCalled = _poCalled + 100; return o; };
   var threw6 = null;
   try { d6.setHTMLUnsafe('x'); } catch (e) { threw6 = e; }
-  if (!threw6) bad.push('p6-nothrow');
-  if (threw6 && threw6.name !== 'Error') bad.push('p6-wrapped:' + threw6.name);
-  if (_poCalled !== 0) bad.push('p6-po-called:' + _poCalled);
+  if (threw6) bad.push('p6-throw:' + threw6.message);
+  if (_poCalled < 100) bad.push('p6-po-not-called:' + _poCalled);
+  if (d6.textContent !== 'x') bad.push('p6-landed:' + JSON.stringify(d6.textContent));
   cleanup();
 
   // ⑦ immutable：dict 变异隔离＋Sanitizer 实例隔离。part12 归一层把 caller 的
@@ -132,15 +137,15 @@ globalThis.__k10 = (function () {
   if (d7b.querySelector('#k10f7b') !== null) bad.push('p7b-span');
   cleanup();
 
-  // ⑧ TrustedParserOptions 品牌直通＋方法形。
+  // ⑧ TrustedHTMLParserOptions 品牌直通（刀k385b：品牌实例零公开成员——载荷
+  // 快照入 WeakMap 私槽，immutable 页 `"sanitizer" in options === false` 面；
+  // 旧方法形 sanitizer() 每调新 clone 废止，clone 隔离由 part12 刀⑩归一层
+  // 承接）＋parseHTMLUnsafe 第二参直通消费（净化生效恒验）。
   var pol8 = tt.createPolicy('k10p8', { createParserOptions: function (o) { return o; } });
   var opt8 = pol8.createParserOptions({ sanitizer: { removeElements: ['span'] } });
-  if (typeof opt8.sanitizer !== 'function') bad.push('p8-sannotfn:' + typeof opt8.sanitizer);
-  else {
-    var s8a = opt8.sanitizer(); var s8b = opt8.sanitizer();
-    if (!(s8a instanceof globalThis.Sanitizer)) bad.push('p8-notinst');
-    if (s8a === s8b) bad.push('p8-sameclone');
-  }
+  if (!(opt8 instanceof globalThis.TrustedHTMLParserOptions)) bad.push('p8-notbranded');
+  if ('sanitizer' in opt8) bad.push('p8-public-member');
+  if (opt8.sanitizer !== undefined) bad.push('p8-public-read:' + typeof opt8.sanitizer);
   var doc8 = globalThis.Document.parseHTMLUnsafe("<div id='k10i'><span id='k10f8'></span></div>", opt8);
   if (doc8.querySelector('#k10f8') !== null) bad.push('p8-span');
   if (doc8.querySelector('#k10i') === null) bad.push('p8-div');
