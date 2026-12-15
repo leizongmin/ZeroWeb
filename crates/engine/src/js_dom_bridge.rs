@@ -5350,6 +5350,65 @@ pub fn html_stream_drop(sid: u64) {
         reg.borrow_mut().remove(&sid);
     });
 }
+
+// ── 刀k324（wptfyi-html）document.write 源码尾合并桥 ────────────────────
+// 真实浏览器写流在 tokenizer 级与后续源合并（`<i`＋源尾 `\n>Filler Text</i>`
+// 拼成完整标签）；本引擎静态解析已完整消费文档源，会话臂以「写脚本后的源尾
+// 切片重喂」补齐合并语义。本区只供投递文档源与序号对齐的切片验证。
+
+thread_local! {
+    /// k324：投递文档源（run_page_scripts_impl 发布的 cached_html 原文——与
+    /// 静态解析/extract 序号同一字节流）。归属同 [`HTML_STREAM_SESSIONS`]：
+    /// 交付窗与 shim 求值同线程，thread_local 即正确归属；跨文档残留由每文档
+    /// 投递起点 publish 复位。
+    static PAGE_SOURCE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    /// k324：交付抑制界（≥ 此文档序的解析脚本跳过投递——尾合并重解析替代执行；
+    /// u32::MAX = 无抑制哨兵）。
+    static DOCWRITE_SUPPRESS_FROM: std::cell::Cell<u32> = const { std::cell::Cell::new(u32::MAX) };
+}
+
+/// k324：发布投递文档源＋复位抑制界（每文档投递起点一次，跨文档残留清零）。
+pub fn publish_page_source(src: &str) {
+    DOCWRITE_SUPPRESS_FROM.with(|t| t.set(u32::MAX));
+    PAGE_SOURCE.with(|p| *p.borrow_mut() = Some(src.to_string()));
+}
+
+/// k324：写脚本 probe（脚本 RAWTEXT）在投递源中的块定位＋其后源尾切片。
+/// **probe 全文匹配而非序号**——交付期 cached_html 是 mutation 快照再序列化形
+///（`</head><body>` 边界插入＋实体转义毁 token 流），序号空间与源块序不保证
+/// 对齐；原文本体逐块 first-match 全等（CRLF 归一后）才回尾切片。未命中/
+/// 尾空一概 None（fail-closed，调用方退现行扣留回挂臂零变化）。
+pub fn page_source_tail_after_probe(probe: &str) -> Option<String> {
+    let src = PAGE_SOURCE.with(|p| p.borrow().clone())?;
+    let blocks = crate::script_source_blocks(&src);
+    let want = normalize_source_text(probe);
+    for blk in &blocks {
+        let Some(inner) = src.get(blk.text_start..blk.text_end) else {
+            continue;
+        };
+        if normalize_source_text(inner) == want {
+            let tail = src.get(blk.after_close..)?;
+            return if tail.is_empty() { None } else { Some(tail.to_string()) };
+        }
+    }
+    None
+}
+
+/// 源文本归一（trim＋CRLF/CR→LF——html5ever 输入流规范化，DOM textContent 与
+/// 源字节仅在换行形上有差）。
+fn normalize_source_text(s: &str) -> String {
+    s.trim().replace("\r\n", "\n").replace('\r', "\n")
+}
+
+/// k324：置交付抑制界（≥ ord 的解析脚本不投递）。
+pub fn docwrite_session_suppress_from(ord: u32) {
+    DOCWRITE_SUPPRESS_FROM.with(|t| t.set(ord));
+}
+
+/// k324：当前交付抑制界（u32::MAX = 无抑制）。
+pub fn docwrite_session_suppress_threshold() -> u32 {
+    DOCWRITE_SUPPRESS_FROM.with(|t| t.get())
+}
 /// `Range.createContextualFragment` 的 context 元素面（spec §8.5.7：startContainer
 /// Element 或 Text/CDATASection 的 parentElement，`<html>` 容器与 null 回落 body）。
 /// 经 [`parse_html_fragment_with_scripting`] 以 (HTML ns, context_tag) 解析，顶层子

@@ -72,7 +72,15 @@
     return '';
   };
 
-  // stash 清仓（根记录＋子记录——rf 回指根）。
+  // stash 清仓（根记录＋子记录——rf 回指根）＋占位撤除（k324：popEof/豁免
+  // 路径不留孤儿占位注释）。
+  var stashDropPh = function (rec) {
+    try {
+      if (rec && rec.ph && rec.ph.parentNode) {
+        rec.ph.parentNode.removeChild(rec.ph);
+      }
+    } catch (_eSessPh2) {}
+  };
   var stashClear = function (st, fid) {
     var subs = [];
     for (var k in st.stash) {
@@ -98,6 +106,20 @@
     } catch (_eSessPi) { return false; }
   };
 
+  // k324 stash 根原位落位（pop 物化）：建仓期占位注释在树即走 insertBefore
+  // 原位替换；无占位（place 失败/历史形）回落尾插。返同 place 布尔。
+  var placeStash = function (st, body, live, rec, plc) {
+    try {
+      if (rec.ph && rec.ph.parentNode) {
+        rec.ph.parentNode.insertBefore(live, rec.ph);
+        rec.ph.parentNode.removeChild(rec.ph);
+        rec.ph = null;
+        return true;
+      }
+    } catch (_eSessPsPh) {}
+    return place(st, body, live, plc.foster || null, plc.parent || null);
+  };
+
   // stash 整装物化（pop 点＝闭标签观测点＝spec 执行点）：DSR 形嵌套豁免同
   // part15 flushStashesS（SR 观测面经宿主 sr 字段/SR op 下发）；popEof 册成员
   // 永不物化（词法未闭 script 停滞不入执行点——close payload pop 清单恒空，
@@ -119,10 +141,14 @@
   var flushStash = function (st, body, roots, fid) {
     var rec = st.stash[fid] || null;
     if (!rec || rec.root !== true) return;
-    if (st.popEof && st.popEof[fid]) { stashClear(st, fid); return; }
+    if (st.popEof && st.popEof[fid]) { stashDropPh(rec); stashClear(st, fid); return; }
     var plc = rec.plc || {};
-    if (mockHasDsr(rec.mock) && (plc.parent || plc.foster)) { stashClear(st, fid); return; }
-    if (st.liveMap[fid]) { stashClear(st, fid); return; }
+    if (mockHasDsr(rec.mock) && (plc.parent || plc.foster)) {
+      stashDropPh(rec);
+      stashClear(st, fid);
+      return;
+    }
+    if (st.liveMap[fid]) { stashDropPh(rec); stashClear(st, fid); return; }
     var mock = rec.mock;
     // src 读面走 mock 属性表（物化产物属性 place 接线后才可见——face 门读面同
     // 证；_zwMEl.attributes = [{name, value}] 直读免物化时序依赖）。
@@ -151,6 +177,33 @@
     var tagFs = '';
     try { tagFs = String(live.tagName || '').toUpperCase(); } catch (_eSessFsTg) { tagFs = ''; }
     if (tagFs === 'SCRIPT') {
+      // 刀k324（037 断言脚本游离直证）：豁免①产物为无柄 mock（k342 r3 重建豁
+      // 免形——innerHTML/textContent 读面在，引擎插入 wire 全键 __zwHandle，无
+      // 柄 insertBefore 静默失位＝落位不达、face 仍执行）。script 产物统一重建
+      // 为引擎注册形：createElement＋属性照抄＋非空源文本照抄（k301 返修③空体
+      // 形并入——空体零文本照抄即原语义，s117 后设 .src 触发链不变；非空体补
+      // 文本＝落位面修复）。src 分支 BuildCopy 以重建后 live 为源（属性/文本同
+      // 面等价），落位/章门/face 读面三收于此。
+      // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+      try {
+        if (live.__zwHandle == null && typeof globalThis.document !== 'undefined'
+            && globalThis.document.createElement) {
+          var rebK = globalThis.document.createElement('script');
+          var _maR = (mock && mock.attributes) || [];
+          for (var _miR = 0; _miR < _maR.length; _miR++) {
+            var _atR = _maR[_miR];
+            if (_atR && _atR.name != null) {
+              try { rebK.setAttribute(String(_atR.name), String(_atR.value == null ? '' : _atR.value)); } catch (_eSessSaR) {}
+            }
+          }
+          var _txR = '';
+          try { _txR = String(live.textContent || ''); } catch (_eSessTxR) { _txR = ''; }
+          if (_txR.length > 0) {
+            try { rebK.textContent = _txR; } catch (_eSessTx2R) {}
+          }
+          live = rebK;
+        }
+      } catch (_eSessRebK) {}
       // 刀k301 返修（script_005-013 外链形）：src 载荷原体盖章落位后，R368 盖
       // handle 章点把章转移 run-once 表（already-started 语义）且 R387b 被 frag
       // 门短路——face 走查 PREP already-started 让位＝零取回零阻塞链（p9 双二
@@ -182,7 +235,7 @@
             ? globalThis.__zwDocWriteBuildCopy(live, sessSrcK) : null;
         } catch (_eSessBcK) { copyK = null; }
         try { live.__zwFragNoExec = true; } catch (_eSessFsSt2) {}
-        if (!place(st, body, live, plc.foster || null, plc.parent || null)) return;
+        if (!placeStash(st, body, live, rec, plc)) return;
         st.liveMap[fid] = live;
         if (copyK) {
           if (!st.srcQueue) { st.srcQueue = []; st.srcBusy = false; }
@@ -194,35 +247,16 @@
       // inline 臂章门只对非空体 script（s354 语义：无 src＋空体走空性早退不置
       // already-started——后设 .src/追加文本仍可触发，runner 单测 s117
       // script_src_set_after_docwrite_empty 判据；空体无执行点，章门无意义）。
+      // k301 返修③空体真元素重建并入上方统一重建（createElement 新柄＋属性照
+      // 抄；插入期空性早退零自动执行同语义）。
       // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
       var sessBodyK = '';
       try { sessBodyK = String(live.textContent || ''); } catch (_eSessBdK) { sessBodyK = ''; }
       if (sessBodyK.length > 0) {
         try { live.__zwFragNoExec = true; } catch (_eSessFsSt) {}
-      } else {
-        // 刀k301 返修③（s117 runner 单测判读）：空体 inline script 无执行点——豁免①
-        // raw mock（无柄）令页内后设 .src 落 plain 属性零 prepare（s109 属性臂路由
-        // 需 handle 域成员）。重建真元素（createElement 新柄＋属性照抄）：插入期
-        // 空性早退零自动执行（s354 同语义），后设 .src/追加文本经既有属性臂触发
-        // 外链执行（base 重放臂同形——fragment 解析产物真元素）。
-        // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
-        try {
-          var realK = (typeof globalThis.document !== 'undefined'
-            && globalThis.document.createElement) ? globalThis.document.createElement('script') : null;
-          if (realK) {
-            var _maE = (mock && mock.attributes) || [];
-            for (var _miE = 0; _miE < _maE.length; _miE++) {
-              var _atE = _maE[_miE];
-              if (_atE && _atE.name != null) {
-                try { realK.setAttribute(String(_atE.name), String(_atE.value == null ? '' : _atE.value)); } catch (_eSessSaE) {}
-              }
-            }
-            live = realK;
-          }
-        } catch (_eSessReb) {}
       }
     }
-    if (!place(st, body, live, plc.foster || null, plc.parent || null)) return;
+    if (!placeStash(st, body, live, rec, plc)) return;
     st.liveMap[fid] = live;
     if (!plc.foster && !plc.parent) roots.push(live);
   };
@@ -363,6 +397,16 @@
     // 引擎 scripting=false inert 物化零双执行）。
     if (fidS != null && (tagM === 'SCRIPT' || tagM === 'TEMPLATE')) {
       st.stash[fidS] = { mock: mock, root: true, rf: null, plc: { foster: foster, parent: parent } };
+      // 刀k324 token 序占位：同 payload 普通兄弟 op 即时尾插，stash 根推迟到
+      // pop 物化＝尾插次序颠倒（037 断言脚本须居 body[0]）。占位注释建仓期按
+      // 解析位即时落位，pop 物化原位替换（popEof/豁免路径 stashDropPh 撤）。
+      try {
+        var phK = (globalThis.document && globalThis.document.createComment)
+          ? globalThis.document.createComment('') : null;
+        if (phK && place(st, body, phK, foster, parent)) {
+          st.stash[fidS].ph = phK;
+        }
+      } catch (_eSessPh) {}
       return true;
     }
     var live = null;
@@ -506,6 +550,37 @@
       // 基线台账置串——write() 侧 _dwbFirst init 块每写重跑（水位线清零＝产物
       // 脚本重执行）防挂；旧臂重放块经本臂接管短路永不触。
       globalThis.__zwDocWriteBase = '';
+      // 刀k324 源码尾合并（tokenizer 级）：真实浏览器写流 markup 半截（`<i`/
+      // `&not`）与写脚本后源尾在解析流内拼成完整标记——静态解析已完整消费源，
+      // 会话臂以「写脚本后源尾切片重喂」补齐。定位走 probe 全文匹配（宿主侧
+      // 装载原文块扫描 first-match——交付形 cached_html 是再序列化快照，序号
+      // 空间不可靠）；抑制界序号 = s365 解析期序表（sel→文档序，与宿主 extract
+      // script_index 同空间）。任一环节失配 fail-closed 回空＝现行扣留回挂臂
+      // 零变化。
+      st.tailMerge = null;
+      try {
+        var writerSel = (writer && writer.__zwSelector != null) ? String(writer.__zwSelector) : '';
+        var selMap = globalThis.__zwParseScriptSelMap;
+        var writerOrd = (writerSel !== '' && selMap && typeof selMap[writerSel] === 'number')
+          ? selMap[writerSel] : -1;
+        var probe = '';
+        try { probe = String(writer.textContent || ''); } catch (_eSessTp) { probe = ''; }
+        if (writerOrd >= 0 && probe.length > 0 && probe.length < 131072
+            && typeof globalThis.__zw_page_source_tail_after_probe === 'function') {
+          var tailSrc = globalThis.__zw_page_source_tail_after_probe(probe);
+          if (typeof tailSrc === 'string' && tailSrc.length > 0) {
+            st.tailMerge = { src: tailSrc, writerOrd: writerOrd };
+            // 尾脚本交付抑制（spec：解析位执行后 tokenizer 停驻，其后源随解析流
+            // 继续——独立交付即断言脚本双执行 async_test done() ×2 FAIL；尾合并
+            // 重解析替代执行）。
+            try {
+              if (typeof globalThis.__zw_docwrite_suppress_from === 'function') {
+                globalThis.__zw_docwrite_suppress_from(String(writerOrd + 1));
+              }
+            } catch (_eSessSup) { st.tailMerge = null; }
+          }
+        }
+      } catch (_eSessTail) { st.tailMerge = null; }
     }
     if (st.done) return false;
     // 可见前缀喂入（part06 s353 停车账沿用——本臂消费 [fed, visLen)）。
@@ -541,12 +616,52 @@
     if (vis > st.fed) feedRange(st, st.fed, vis);
   };
 
+  // 刀k324 尾合并 settle（交付毕无显式 close 流终）：源尾续流→EOF 弹栈→face
+  // 执行尾脚本→流终记账。withheld 不回挂——静态尾已被重解析产物取代（原体
+  // 扣留节点丢弃，重解析 fresh 元素免双执行）。
+  var sessTailMergeSettle = function (st) {
+    if (st.done) return;
+    st.done = true;
+    try {
+      if (st.tailMerge && st.tailMerge.src && st.tailMerge.src.length > 0) {
+        procPayload(st, feedPay(st, st.tailMerge.src));
+      }
+    } catch (_eSessTmF) {}
+    var fin = '';
+    try {
+      fin = (typeof globalThis.__zw_html_stream_close === 'function')
+        ? globalThis.__zw_html_stream_close(st.sid) : '';
+    } catch (_eSessTmC) { fin = ''; }
+    procPayload(st, fin);
+    if (typeof globalThis.__zw_html_stream_drop === 'function') {
+      try { globalThis.__zw_html_stream_drop(st.sid); } catch (_eSessTmD) {}
+    }
+    try {
+      if (typeof globalThis.__zwDocWriteRunFace === 'function') globalThis.__zwDocWriteRunFace();
+    } catch (_eSessTmF2) {}
+    st.withheld = null;
+    // 流终记账（SessClose 同款 teardown——tailMerge 页 settle 即流终）。
+    globalThis.__zwDwS = null;
+    globalThis.__zwDwSActive = false;
+    globalThis.__zwDocWriteProductRoots = null;
+    try {
+      globalThis.__zwDocWriteBuffer = null;
+      globalThis.__zwDocWriteOpen = false;
+      globalThis.__zwDocWriteBase = null;
+      globalThis.__zwDocWriteVisLen = 0;
+    } catch (_eSessTmTe) {}
+  };
+
   // 交付毕静态尾回挂（part03 __zwFlushDrainPendingSrc 宿主页脚本交付循环毕
   // 调用——源解析复行序：产物先、静态尾按源序回挂其后；幂等）。load 事件前
   // 生效——testharness completion/getOutput 经 div#log 取结果面不受扣留影响。
   globalThis.__zwDocWriteSessSettle = function () {
     var st = stGet();
-    if (!st || !st.withheld) return;
+    if (!st) return;
+    // 刀k324 尾合并臂：交付毕源尾续流替代扣留回挂（close() 显式流终路径由
+    // SessClose 先喂尾再 EOF，本臂 st.done 早退不双走）。
+    if (st.tailMerge) { sessTailMergeSettle(st); return; }
+    if (!st.withheld) return;
     var wl = st.withheld;
     st.withheld = null;
     var body = null;
@@ -567,6 +682,12 @@
     var buf = globalThis.__zwDocWriteBuffer;
     if (typeof buf === 'string' && buf.length > st.fed) {
       feedRange(st, st.fed, buf.length);
+    }
+    // 刀k324 尾合并：源尾属流内前缀——EOF 前续喂（spec 流序：写脚本后源先于
+    // parser EOF；喂毕清 src，settle 的 st.done 早退防双走）。
+    if (st.tailMerge && st.tailMerge.src && st.tailMerge.src.length > 0) {
+      try { procPayload(st, feedPay(st, st.tailMerge.src)); } catch (_eSessClT) {}
+      st.tailMerge.src = '';
     }
     var fin = '';
     try {

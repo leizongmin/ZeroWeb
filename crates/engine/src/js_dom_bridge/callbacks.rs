@@ -1625,6 +1625,29 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // 刀k324（wptfyi-html）：document.write 源码尾合并双回调——会话臂以「写脚本
+    // 后源尾切片重喂」补 tokenizer 级合并语义（静态解析已完整消费源，扣留回挂
+    // 拼不出半截标记）。tail：args[probe（写脚本体）] → 原文块扫描 probe 全文
+    // first-match 后的源尾切片（未命中回空串 fail-closed——序号空间与再序列化
+    // 交付形不保证对齐，probe 匹配免序）；suppress：args[ord] → 交付抑制界
+    //（≥ ord 的解析脚本跳过投递，防断言脚本双执行 async_test done() ×2）。
+    sandbox.register_callback(
+        "__zw_page_source_tail_after_probe",
+        Box::new(|args: &[String]| -> String {
+            let probe = args.first().map(String::as_str).unwrap_or("");
+            crate::js_dom_bridge::page_source_tail_after_probe(probe).unwrap_or_default()
+        }),
+    );
+    sandbox.register_callback(
+        "__zw_docwrite_suppress_from",
+        Box::new(|args: &[String]| -> String {
+            if let Some(ord) = args.first().and_then(|s| s.parse::<u32>().ok()) {
+                crate::js_dom_bridge::docwrite_session_suppress_from(ord);
+            }
+            String::new()
+        }),
+    );
+
     // k120（wptfyi-html，2026-12-02）：文档级深 JSON——iframe text/html 载荷的
     // 文档级树构建（DOCTYPE + 文档层子；html5lib url-flavor serializeTree 数据源，
     // body 寻址的 `__zw_parse_html_subtree` 不含 DOCTYPE/文档层形态）。条目形态 =

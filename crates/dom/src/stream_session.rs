@@ -388,3 +388,64 @@ pub(crate) fn attr_json(a: &markup5ever::Attribute) -> String {
     out.push('}');
     out
 }
+
+#[cfg(test)]
+mod k324_stream_ops_tests {
+    use super::HtmlStreamSession;
+
+    // 刀k324 契约 pin（wptfyi-html）：document.write 源码尾合并消费的 feed→ops
+    // 合并语义（21F 家族翻绿的解析底座面——shim procPayload 按此 op 形落位）。
+    // fid 基 4294967296（u32::MAX+1 起的 mock 序号，会话内确定递增）。
+
+    /// 019 流：head 上下文写流半截 `<i` 跨 feed 与源尾 `>Filler Text</i>` 拼合
+    /// 出完整元素；写流内 script stash 整装（E＋T 子文＋pop）；EOF 只弹容器。
+    #[test]
+    fn k324_head_ctx_merge_ops() {
+        let mut s = HtmlStreamSession::create("http://www.w3.org/1999/xhtml", "head", false, false);
+        let o1 = s.feed("<i");
+        assert!(o1.contains("\"ops\":[]"), "半截开标签不产 op：{o1}");
+        let o2 = s.feed(">Filler Text</i><script>t.done()</script>\n<div id=\"log\"></div>");
+        assert!(o2.contains("\"k\":\"E\",\"tag\":\"i\""), "跨 feed 拼合出 i 元素：{o2}");
+        assert!(o2.contains("\"k\":\"T\",\"v\":\"Filler Text\""), "文本兄弟 op：{o2}");
+        assert!(o2.contains("\"k\":\"E\",\"tag\":\"script\""), "script 整装入册：{o2}");
+        assert!(
+            o2.contains("\"pop\":[4294967302]"),
+            "script fid pop（＝闭标签观测点）：{o2}"
+        );
+        let o3 = s.close();
+        assert!(o3.contains("\"popEof\":[4294967299]"), "EOF 只弹流容器：{o3}");
+        assert!(!o3.contains("\"ops\":[{"), "EOF 无残余 op：{o3}");
+    }
+
+    /// 020 流：`<body><` ＋源尾 `!--comment-->` 拼合出注释 op；comment/text/
+    /// script 即时序（020 断言 body 首子＝comment）。
+    #[test]
+    fn k324_body_open_ops() {
+        let mut s = HtmlStreamSession::create("http://www.w3.org/1999/xhtml", "head", false, false);
+        let o1 = s.feed("<body><");
+        assert!(o1.contains("\"ops\":[]"), "半截注释不产 op：{o1}");
+        let o2 = s.feed("!--comment-->\n<script>x()</script>");
+        assert!(o2.contains("\"k\":\"C\",\"v\":\"comment\""), "跨 feed 拼合出注释：{o2}");
+        assert!(o2.contains("\"k\":\"E\",\"tag\":\"script\""), "script 整装入册：{o2}");
+        assert!(o2.contains("\"pop\":[4294967302]"), "script fid pop：{o2}");
+    }
+
+    /// 037 流：`<body><!DOCTYPE html>` 写入在 head 上下文会话中零 op（DOCTYPE
+    /// 忽略、body 吞并）；尾脚本照常 E＋T＋pop——落位修复面在 shim（stash 占位
+    /// ＋重建），解析层只保证 op 序。
+    #[test]
+    fn k324_doctype_body_ops() {
+        let mut s = HtmlStreamSession::create("http://www.w3.org/1999/xhtml", "head", false, false);
+        let o1 = s.feed("<body><!DOCTYPE html>");
+        assert!(o1.contains("\"ops\":[]"), "DOCTYPE 写入零 op：{o1}");
+        let o2 = s.feed("<script>t.step()</script>");
+        assert!(
+            o2.contains("\"k\":\"E\",\"tag\":\"script\""),
+            "尾脚本 E op（p=0 流容器）：{o2}"
+        );
+        assert!(o2.contains("\"k\":\"T\",\"v\":\"t.step()\""), "脚本子文 T op：{o2}");
+        assert!(o2.contains("\"pop\":[4294967300]"), "script fid pop：{o2}");
+        let o3 = s.close();
+        assert!(o3.contains("\"popEof\":[4294967299]"), "EOF 只弹流容器：{o3}");
+    }
+}

@@ -522,6 +522,134 @@ fn is_ancestor(doc: &zero_dom::Document, anc: zero_dom::NodeId, desc: zero_dom::
     false
 }
 
+/// 源码级 `<script>` 文本块（刀k324 document.write 尾合并——写脚本后的源尾切片
+/// 数据面）。`text_start..text_end` 为脚本 RAWTEXT 区间，`after_close` 为闭合
+/// 标签 `>` 之后的字节偏移（源尾切片起点）。
+pub struct ScriptSourceBlock {
+    /// 脚本 RAWTEXT 起始偏移（开标签 `>` 后）。
+    pub text_start: usize,
+    /// 脚本 RAWTEXT 结束偏移（`</script` 的 `<` 处；未闭合至文档尾）。
+    pub text_end: usize,
+    /// 闭合标签 `>` 后偏移。
+    pub after_close: usize,
+}
+
+/// 源码级 `<script>` 文本块扫描——逐字节模拟 tokenizer 的 tag/comment 迁移，在
+/// 静态解析所消费的同一字节流上定位每个 `<script>` 开标签的 RAWTEXT 区间与
+/// `</script>` 后位置。序与静态 DOM 的 `getElementsByTagName('script')` 文档序
+/// 对齐（注释内标签跳过；`<template>` 子树照常计数——get_elements_by_tag_name
+/// 全树 DFS 同面）。
+///
+/// 已知不精确面（消费侧 probe 全等验证兜底，不匹配回 None 退现行臂）：RCDATA
+///（title/textarea）与 noscript RAWTEXT 内的 `<script>` 字面量入 DOM 前已吞为
+/// 文本（幻影块致序漂移）；外来内容 CDATA 段含 `>` 时 bogus-comment 跳读失准；
+/// 脚本 RAWTEXT 内 `<!--`＋`<script` 双逃逸态的 `</script>` 语义未建模。
+/// https://html.spec.whatwg.org/multipage/parsing.html#script-data-double-escaped-state
+pub fn script_source_blocks(html: &str) -> Vec<ScriptSourceBlock> {
+    let b = html.as_bytes();
+    let len = b.len();
+    let mut blocks = Vec::new();
+    // quote-aware 属性区跳读：引号内 `>` 不闭合标签；无 `>` 至文档尾。
+    let skip_to_gt = |mut k: usize| -> usize {
+        let mut quote = 0u8;
+        while k < len {
+            let c = b[k];
+            if quote != 0 {
+                if c == quote {
+                    quote = 0;
+                }
+            } else if c == b'"' || c == b'\'' {
+                quote = c;
+            } else if c == b'>' {
+                return k + 1;
+            }
+            k += 1;
+        }
+        len
+    };
+    let mut i = 0usize;
+    while i < len {
+        if b[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        let rest = &html[i..];
+        // 注释（`<!--`…`-->`；未闭合至尾）。
+        if rest.starts_with("<!--") {
+            i = match html[i + 4..].find("-->") {
+                Some(p) => i + 4 + p + 3,
+                None => len,
+            };
+            continue;
+        }
+        // doctype/`<!` bogus comment/`<?` PI-bogus：首个 `>` 终（tokenizer 同形；
+        // 引号无关——bogus comment 态引号是普通字符）。
+        if rest.starts_with("<!") || rest.starts_with("<?") {
+            i = match b[i + 2..].iter().position(|&c| c == b'>') {
+                Some(p) => i + 2 + p + 1,
+                None => len,
+            };
+            continue;
+        }
+        let nb1 = b.get(i + 1).copied();
+        let is_letter = nb1.is_some_and(|c| c.is_ascii_alphabetic());
+        // RAWTEXT 扫描（script data 态：只认 `</script`＋空白/`/`/`>`/EOF 边界；
+        // 大小写不敏感；`</scriptX` 字母后续仍是 RAWTEXT）。标签名比较走字节面
+        //（str 切 i+7/i+8 在多字节字符半截处越界 panic——k324 家族腿实证）。
+        if is_letter && len - i >= 7 && b[i..i + 7].eq_ignore_ascii_case(b"<script") {
+            let nb7 = b.get(i + 7).copied();
+            let open_boundary = match nb7 {
+                None => false,
+                Some(c) => matches!(c, b' ' | b'\t' | b'\n' | b'\r' | b'\x0C' | b'/' | b'>'),
+            };
+            if open_boundary {
+                let text_start = skip_to_gt(i);
+                let mut text_end = len;
+                let mut e = text_start;
+                while let Some(rel) = html[e..].find('<') {
+                    let p = e + rel;
+                    if len - p >= 8 && b[p..p + 8].eq_ignore_ascii_case(b"</script") {
+                        let nb15 = b.get(p + 8).copied();
+                        let close_boundary = match nb15 {
+                            None => true,
+                            Some(c) => {
+                                matches!(c, b' ' | b'\t' | b'\n' | b'\r' | b'\x0C' | b'/' | b'>')
+                            }
+                        };
+                        if close_boundary {
+                            text_end = p;
+                            break;
+                        }
+                    }
+                    e = p + 1;
+                }
+                i = skip_to_gt(text_end);
+                blocks.push(ScriptSourceBlock {
+                    text_start,
+                    text_end,
+                    after_close: i,
+                });
+                continue;
+            }
+        }
+        if is_letter {
+            // 普通 start/end tag：quote-aware 跳到 `>`（属性值可含 `>`）。
+            i = skip_to_gt(i);
+            continue;
+        }
+        // `</` 非字母（bogus comment）或裸 `<`（文本）：前者跳 `>`，后者单字节。
+        if nb1 == Some(b'/') {
+            i = match b[i + 2..].iter().position(|&c| c == b'>') {
+                Some(p) => i + 2 + p + 1,
+                None => len,
+            };
+            continue;
+        }
+        i += 1;
+    }
+    blocks
+}
+
 /// 按文档顺序提取 `<script type="importmap">` 的内联 JSON 文本。
 ///
 /// <https://html.spec.whatwg.org/multipage/webappapis.html#import-maps> —— import map
@@ -3027,5 +3155,124 @@ mod tests {
                 ScriptSched::Blocking,    // plain classic parse 位
             ]
         );
+    }
+
+    #[test]
+    fn script_source_blocks_basic_offsets_and_tail() {
+        use super::script_source_blocks;
+        let html = "<html><head><script>write('<i');</script>\n>Filler</i>";
+        let blocks = script_source_blocks(html);
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(&html[blocks[0].text_start..blocks[0].text_end], "write('<i');");
+        assert_eq!(&html[blocks[0].after_close..], "\n>Filler</i>");
+    }
+
+    #[test]
+    fn script_source_blocks_quote_attr_comment_bogus_skip() {
+        use super::script_source_blocks;
+        let html = concat!(
+            "<!DOCTYPE html>\n",
+            "<!-- <script>fake()</script> -->\n",
+            "<?php echo 1; ?>\n",
+            "<script data-x=\"a>b\">one();</script>\n",
+            "<p>tail</p>"
+        );
+        let blocks = script_source_blocks(html);
+        assert_eq!(blocks.len(), 1, "注释/doctype/PI 内标签不入块");
+        assert_eq!(&html[blocks[0].text_start..blocks[0].text_end], "one();");
+        assert_eq!(&html[blocks[0].after_close..], "\n<p>tail</p>");
+    }
+
+    #[test]
+    fn script_source_blocks_close_case_boundary_unterminated() {
+        use super::script_source_blocks;
+        // 大写闭合＋`</scriptx` 仍 RAWTEXT＋未闭合至尾。
+        let html = "<SCRIPT>a();</scriptX>b();</SCRIPT>tail";
+        let blocks = script_source_blocks(html);
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(&html[blocks[0].text_start..blocks[0].text_end], "a();</scriptX>b();");
+        assert_eq!(&html[blocks[0].after_close..], "tail");
+        let html2 = "<script>never_closed()";
+        let blocks2 = script_source_blocks(html2);
+        assert_eq!(blocks2.len(), 1);
+        assert_eq!(blocks2[0].text_end, html2.len(), "未闭合 RAWTEXT 至文档尾");
+        assert_eq!(blocks2[0].after_close, html2.len());
+    }
+
+    #[test]
+    fn script_source_blocks_aligns_with_dom_ordinals() {
+        // 刀k324 对齐不变量：源码块序 = getElementsByTagName('script') 文档序，
+        // RAWTEXT 内容 = child text content（s365 序表/extraction script_index 同
+        // 空间——尾合并切片与抑制界的序号基座）。
+        use super::script_source_blocks;
+        let html = concat!(
+            "<html><head>\n",
+            "<script>var a = 1;</script>\n",
+            "<!-- <script>fake()</script> -->\n",
+            "<script data-x=\"a>b\">var b = 2;</script>\n",
+            "<SCRIPT>var c = 3;</SCRIPT>\n",
+            "</head><body><script>var d = 4;</script></body></html>"
+        );
+        let blocks = script_source_blocks(html);
+        let doc = zero_dom::parse_html(html);
+        let dom_texts: Vec<String> = doc
+            .get_elements_by_tag_name("script")
+            .into_iter()
+            .filter_map(|id| doc.child_text_content(id))
+            .collect();
+        assert_eq!(blocks.len(), dom_texts.len());
+        for (blk, dom_text) in blocks.iter().zip(dom_texts.iter()) {
+            assert_eq!(html[blk.text_start..blk.text_end].trim(), dom_text.trim());
+        }
+    }
+
+    #[test]
+    fn script_source_blocks_multibyte_no_panic_k324() {
+        // k324 家族腿实证：str 切 i+7/i+8 在多字节字符半截处 panic（`</scrip挂`
+        // 的 p+8 落 CJK 首字节后）——标签名比较走字节面，比较失败按 RAWTEXT
+        // 文本继续（真 `</script` 处闭合）。
+        use super::script_source_blocks;
+        let html = "<script>var s = \"</scrip挂\";</script>\n<p>尾</p>";
+        let blocks = script_source_blocks(html);
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(
+            &html[blocks[0].text_start..blocks[0].text_end],
+            "var s = \"</scrip挂\";"
+        );
+        assert_eq!(&html[blocks[0].after_close..], "\n<p>尾</p>");
+    }
+
+    #[test]
+    fn page_source_tail_contract_fail_closed_k324() {
+        // 刀k324 桥契约：publish→probe first-match 切片 Some；未命中/尾空一概
+        // None（fail-closed——尾合并资格外页退现行扣留回挂臂零变化）。
+        let html = "<html><head><script>W();</script>\n<i>x</i><script>tail();</script>";
+        crate::js_dom_bridge::publish_page_source(html);
+        // 命中：writer probe → writer 闭合标签后至文档尾。
+        assert_eq!(
+            crate::js_dom_bridge::page_source_tail_after_probe("W();"),
+            Some("\n<i>x</i><script>tail();</script>".to_string())
+        );
+        // CRLF 归一（html5ever 输入流规范化同形）。
+        assert_eq!(
+            crate::js_dom_bridge::page_source_tail_after_probe("W();\r\n"),
+            Some("\n<i>x</i><script>tail();</script>".to_string())
+        );
+        // probe 不合（无任何块匹配）。
+        assert_eq!(crate::js_dom_bridge::page_source_tail_after_probe("W2();"), None);
+        // 重复体 first-match：同体两块 → 首块后尾。
+        let dup = "<script>D();</script><b>mid</b><script>D();</script>end";
+        crate::js_dom_bridge::publish_page_source(dup);
+        assert_eq!(
+            crate::js_dom_bridge::page_source_tail_after_probe("D();"),
+            Some("<b>mid</b><script>D();</script>end".to_string())
+        );
+        // 文档尾 script（尾空 → None）。
+        crate::js_dom_bridge::publish_page_source("<script>only();");
+        assert_eq!(crate::js_dom_bridge::page_source_tail_after_probe("only();"), None);
+        // 发布复位抑制界（跨文档残留清零）。
+        crate::js_dom_bridge::docwrite_session_suppress_from(3);
+        crate::js_dom_bridge::publish_page_source("");
+        assert_eq!(crate::js_dom_bridge::docwrite_session_suppress_threshold(), u32::MAX);
     }
 }

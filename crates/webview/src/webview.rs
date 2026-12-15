@@ -782,6 +782,11 @@ pub struct WebView {
     canvas_fingerprints: HashMap<u64, u64>,
     /// 缓存的 HTML（用于 inject_css 重新渲染）。
     cached_html: String,
+    /// 刀k324（wptfyi-html）：装载原文（load_html 入参——run_page_scripts 发布给
+    /// head 写流源码尾合并的 token 流基面）。cached_html 会被 mutation 快照
+    /// apply_mutations 的再序列化形覆盖（`</head><body>` 边界插入＋实体转义毁
+    /// 写流合并所需的原始 token 序），本字段不复位＝原文面；每文档装载点重置。
+    page_source_original: String,
     /// 缓存的 CSS（用于 render 重新渲染）。
     cached_css: String,
     /// s174：子资源抓取期暂存的外链 CSS 结构化条目（`(位次结构路径, 表文本)`，文档
@@ -1025,6 +1030,7 @@ impl WebView {
             pending_canvas_images: Vec::new(),
             canvas_fingerprints: HashMap::new(),
             cached_html: String::new(),
+            page_source_original: String::new(),
             cached_css: String::new(),
             pending_external_css_entries: None,
             published_external_css_entries: Vec::new(),
@@ -1400,6 +1406,7 @@ impl WebView {
         // s80：跨批 id 改名 journal 同批清空（旧文档 selector 迁移史不跨页）。
         self.pipeline.clear_sel_renames();
         self.cached_html = html.to_string();
+        self.page_source_original = html.to_string();
         let css_str = css.unwrap_or("");
         self.cached_css = css_str.to_string();
         // s89（execution-timing 106-*）：getComputedStyle 级联与布局级联同源——管线
@@ -1467,6 +1474,7 @@ impl WebView {
             return false;
         }
         self.cached_html = html.to_string();
+        self.page_source_original = html.to_string();
         // s168c：shim 真相同步进桥 Arc——仅队列无 pending 时安全：shim 序列化已含
         // `[applied..count)` 的效果，重放会双计（take_probe 在 flush 后调用本函数，
         // 恒满足；pending 非空的宿主维持既有滞后基座行为）。
@@ -1577,6 +1585,7 @@ impl WebView {
         self.document_generation = self.document_generation.wrapping_add(1);
         self.focus_owner = None;
         self.cached_html = html.to_string();
+        self.page_source_original = html.to_string();
         if let Some(page_url) = self.current_url.clone() {
             // R1794：脚本改 DOM 后刷新图片子资源，CSS url() 引用随 cached_css + inline <style> 一起重抓。
             let mut combined_css = self.cached_css.clone();
@@ -2947,6 +2956,7 @@ impl WebView {
     /// 设置缓存 HTML/CSS（异步管线渲染前调用）。
     pub fn set_cached_content(&mut self, html: &str, css: &str) {
         self.cached_html = html.to_string();
+        self.page_source_original = html.to_string();
         self.cached_css = css.to_string();
         // uievents-compat M3 尾簇 4：新页面内容到达 = 导航边界——跨批 detached 片段
         // stash 清空（同 load 路径；防跨页 stale 片段复活）。
@@ -4327,6 +4337,12 @@ impl WebView {
             return Ok(self.cached_html.clone());
         }
         let html = self.cached_html.clone();
+        // 刀k324（wptfyi-html）：投递文档源发布——head 写流会话臂的源码尾合并
+        // 数据面。**装载原文优先**：cached_html 在交付前会被 mutation 快照
+        // apply_mutations 的再序列化形覆盖（写流合并所需原始 token 流被毁）；
+        // 抑制界同口复位（跨文档残留清零）。
+        let page_source = std::mem::take(&mut self.page_source_original);
+        zero_engine::js_dom_bridge::publish_page_source(if page_source.is_empty() { &html } else { &page_source });
         // security-hardening M2-s1：文档 CSP 装配（kill-switch `csp_enforcement`，
         // default off → 生产零变更）。装配按文档执行序派生（cached_html 纯函数），
         // 与下方逐脚本 nonce 取值同源同序（extract 家族同一枚举口径）。
@@ -5458,6 +5474,14 @@ impl WebView {
             .map(|sb| sb.execute("globalThis.__zwDeliveryDrainActive = true;"));
         let mut deferred_phase_cleared = blocking_count == 0;
         for (script_pos, (script, script_index)) in scripts.into_iter().enumerate() {
+            // 刀k324（wptfyi-html）：head 写流源码尾合并抑制——会话臂接管页（writer
+            // 后源尾切片已发布）把 writer 之后的解析脚本裁出投递循环（spec 解析位
+            // 执行后 tokenizer 停驻，其后源随解析流继续——尾合并重解析替代执行，
+            // 不裁则断言脚本双执行 async_test done() ×2 FAIL）。u32::MAX = 无抑制
+            //（写流非接管页零变化）；抑制界在 writer 执行期由会话臂置放。
+            if script_index >= zero_engine::js_dom_bridge::docwrite_session_suppress_threshold() as usize {
+                continue;
+            }
             // s365：阻塞交付窗逐脚本前推水位线（shim 侧单调取 max——s106 end-tag 序
             // 执行时祖先脚本文档序小于已执行的子脚本，ceiling 不回退）；进入 deferred
             // 尾（the-end 相位，全文档已解析）清 -1。非阻塞探测/事件枚举在门内取
