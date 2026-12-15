@@ -27086,6 +27086,15 @@
     // 刀k220：focusin 独立入口——interest 无 hover 门（焦点恒开；explainer 键盘
     // 模型，focus-enters-menulist 断言面）。
     var _onFocusOver = function (e) {
+      // 刀k335：hidePopover focusRestore 的机器聚焦不触发 interest show——spec
+      // focusing steps（part01 _zwDialogRunFocusingStepsR4600，__zwFocusStepsBypass
+      // 旗窗包 target.focus() 同步栈）是 UA 合成聚焦，非用户显式聚焦；ESC 关闭后
+      // 焦点还原到 invoker 不得重开已关闭的 interest target（retrigger-on-esc
+      // 「Focusing invoker after closing popover with ESC should not re-trigger
+      // interest」钉面）。旗为调用栈瞬态无残留；页脚本 element.focus()（focusOn
+      // helper、autofocus 无执行器路径）无旗不挡。v1 ESC latch 表全量腿负收益
+      //（P2F ×5 keyboard-behavior，清臂依赖 focusout 时序）已回滚。
+      try { if (globalThis.__zwFocusStepsBypass) return; } catch (_eF335) {}
       try { _enterCandidate(e.target, false); } catch (_eF220) {}
     };
     var _onOut = function (e) {
