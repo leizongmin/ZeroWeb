@@ -5,10 +5,13 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（375）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（378）
 
+- 2026-12-16 [等值门必须锚定懒物化后的形态，不能对物化前原串](bugs/2026-12/2026-12-16-lazy-materialized-dual-form-equality-gate.md) — engine/js_dom_shim
+- 2026-12-15 [querySelector 三实现臂拓扑——selector 缺口须按 face 归因后三臂齐修](bugs/2026-12/2026-12-15-queryselector-three-impl-topology.md) — engine,dom
 - 2026-12-14 [无身份流物化节点的同步真源＝容器 childNodes 视图成员基线门](bugs/2026-12/2026-12-14-view-membership-sync-truth-for-identity-less-stream-nodes.md) — engine
 - 2026-12-14 [plain 子属性读 undefined 的观测陷阱与 getter 埋点定谳法](bugs/2026-12/2026-12-14-plain-sub-isconnected-undefined-observation-trap.md) — engine, js-dom-shim
+- 2026-12-14 [md5 锚被协作者更新后 `md5sum -c` 全 OK ≠ 字节未变——HEAD＋patch 干净重建三重闭环定谳](bugs/2026-12/2026-12-14-md5-anchor-sibling-rewrite-clean-rebuild-closure.md) — engine, tooling
 - 2026-12-14 [recon 脚本 awk 门两重空洞：未赋值变量＋P=/F= 前缀数值强转全 0＝假绿](bugs/2026-12/2026-12-14-awk-recon-gate-prefix-coercion-vacuous-pass.md) — tests/wpt-runner, tooling
 - 2026-12-11 [shim 字节偏移翻转 plain-mock append 臂——对账修复须用偏移鲁棒的章门](bugs/2026-12/2026-12-11-shim-line-offset-append-flip.md) — engine
 - 2026-12-11 [冻结 bin 漏补 hunk：include_str! 内嵌字节提取 diff 捕获法](bugs/2026-12/2026-12-11-frozen-bin-partial-hunk-drift-extraction.md) — zero-engine, wpt-runner
