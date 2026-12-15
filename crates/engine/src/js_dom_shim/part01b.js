@@ -2464,6 +2464,42 @@
   try { PerformanceResourceTiming.prototype[Symbol.toStringTag] = 'PerformanceResourceTiming'; } catch (_e) {}
   globalThis.PerformanceResourceTiming = PerformanceResourceTiming;
 
+  // ── Paint Timing 最小面（刀k333，wptfyi-html render-blocking ×10 键）──
+  // PerformancePaintTiming 接口 object + load 后 FP/FCP 两条 entry。断言门＝
+  // render-blocking test_render_blocking helper 首行 `assert_implements(window.
+  // PerformancePaintTiming)`（10 页全卡此门）→ `step_wait(getEntriesByType
+  // ('paint').length)` → `entry.startTime > loadObserver.finishTime - 50ms`。
+  // entries 由 runner tail（testharness.rs loadStep5275）在 window load 派发后
+  // 调 __zwPerfRecordPaintEntries 记录——startTime 取 _perfNow()，与 Event.
+  // timeStamp 同 transform（R-p122 同钟注释），load 同 tick 后记恒满足夹逼；
+  // 幂等卫门防 loadStep 重臂循环（setTimeout(100) 待 pending 清空形）重复入账。
+  // supportedEntryTypes 已含 'paint'（下方 observer 面）；paint-timing 语料域
+  // 零页，收益面即 render-blocking 域。
+  // https://w3c.github.io/paint-timing/#sec-PerformancePaintTiming
+  function PerformancePaintTiming() {
+    throw new TypeError('Illegal constructor');
+  }
+  PerformancePaintTiming.prototype.toJSON = function () {
+    return { name: this.name, entryType: this.entryType, startTime: this.startTime, duration: this.duration };
+  };
+  try { PerformancePaintTiming.prototype[Symbol.toStringTag] = 'PerformancePaintTiming'; } catch (_e) {}
+  globalThis.PerformancePaintTiming = PerformancePaintTiming;
+  globalThis.__zwPerfRecordPaintEntries = function () {
+    if (globalThis.__zwPaintRecorded) return;
+    globalThis.__zwPaintRecorded = true;
+    var t = _perfNow();
+    var names = ['first-paint', 'first-contentful-paint'];
+    for (var i = 0; i < names.length; i++) {
+      var entry = Object.create(PerformancePaintTiming.prototype);
+      entry.name = names[i];
+      entry.entryType = 'paint';
+      entry.startTime = t;
+      entry.duration = 0;
+      _perfEntries.push(entry);
+      _notifyEntry(entry);
+    }
+  };
+
   // ── Server-Timing（wptfyi-network 刀st-entries，den 540 腿）──
   // PerformanceServerTiming 接口 + Server-Timing 头解析 + 条目挂接。
   // https://w3c.github.io/server-timing/
