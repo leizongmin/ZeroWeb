@@ -14460,11 +14460,73 @@
                 // 仍样式旧首字母）。文本子不可寻址，wire 只有整节点粒度：ref ===
                 // firstChild → afterbegin 精确；否则 beforeend 兜底（旧行为整条丢弃，
                 // 文本缺失比错位更劣）。JS 视图由尾部 R140 live sync 刷新。
+                // k331：位置忠实门——ref 居中（非首子且非尾位）时 beforeend 兜底失真
+                //（live 落位＝ref 前，wire 记成尾插；同批后续 index 变异按 live 坐标
+                // 自计、replay 按失真坐标展开 → 坐标漂移错删同批子——partial-updates
+                // template-for DPU 移植页 gCS 全量重放错删 #tE5 div 实证）。居中 ref
+                // 且 newNode 带 handle 时改发 InsertChildAt（apply 时 host 坐标：融合序
+                // identity 主、data 回退、基底缓存缺失回落、先行移除左移/插入右移，
+                // 同下方 bare-ref 臂机械）；无 handle 或索引全 miss 维持 beforeend
+                // 兜底。首子（afterbegin 精确）与尾位（nextSibling 缺＝恰为尾插）原路
+                // 不变。
                 var _r5058t = String(newNode.data != null ? newNode.data : (newNode.__nv || ''));
                 var _r5058fc = null;
                 try { _r5058fc = _makeProxy(sel, handle).firstChild; } catch (_e5058f) {}
                 var _r5058pos = (refNode === _r5058fc) ? 'afterbegin' : 'beforeend';
-                try { __zw_insert_adjacent_text(sel, _r5058pos, _r5058t); } catch (_e5058w) {}
+                var _r5058mid = refNode !== _r5058fc;
+                try { _r5058mid = _r5058mid && refNode.nextSibling !== null; } catch (_e5058nx) {}
+                var _r5058done = false;
+                if (_r5058mid && newNode.__zwHandle && typeof __zw_insert_child_at === 'function') {
+                  var _r5058kids = null;
+                  try { _r5058kids = _childNodeList(sel, null); } catch (_e5058kl) {}
+                  var _r5058at = (_r5058kids && _r5058kids.length) ? _r5058kids.indexOf(refNode) : -1;
+                  if (_r5058at < 0 && _r5058kids) {
+                    for (var _r5058q = 0; _r5058q < _r5058kids.length; _r5058q++) {
+                      var _r5058w = _r5058kids[_r5058q];
+                      if (_r5058w && _r5058w.nodeType === refNode.nodeType && String(_r5058w.data) === String(refNode.data)) { _r5058at = _r5058q; break; }
+                    }
+                  }
+                  var _r5058idx = -1;
+                  var _r5058base = (typeof _zwChildBaseCache !== 'undefined' && _zwChildBaseCache)
+                    ? _zwChildBaseCache.get(sel) : null;
+                  if (_r5058base && _r5058base.length) {
+                    for (var _r5058bi = 0; _r5058bi < _r5058base.length; _r5058bi++) {
+                      if (_r5058base[_r5058bi] === refNode) { _r5058idx = _r5058bi; break; }
+                    }
+                    if (_r5058idx < 0) {
+                      for (var _r5058bq = 0; _r5058bq < _r5058base.length; _r5058bq++) {
+                        var _r5058bw = _r5058base[_r5058bq];
+                        if (_r5058bw && _r5058bw.nodeType === refNode.nodeType && String(_r5058bw.data) === String(refNode.data)) { _r5058idx = _r5058bq; break; }
+                      }
+                    }
+                    if (_r5058idx >= 0) {
+                      var _r5058b = (typeof _zwPendingByParent === 'object' && _zwPendingByParent)
+                        ? _zwPendingByParent.get(sel) : null;
+                      if (_r5058b && _r5058b.removed.length) {
+                        for (var _r5058br = 0; _r5058br < _r5058b.removed.length; _r5058br++) {
+                          var _r5058bre = _r5058b.removed[_r5058br];
+                          if (!_r5058bre || _r5058bre === refNode) continue;
+                          var _r5058brei = -1;
+                          for (var _r5058bre2 = 0; _r5058bre2 < _r5058base.length; _r5058bre2++) {
+                            if (_r5058base[_r5058bre2] === _r5058bre) { _r5058brei = _r5058bre2; break; }
+                          }
+                          if (_r5058brei >= 0 && _r5058brei < _r5058idx) _r5058idx--;
+                        }
+                      }
+                      if (_r5058b && _r5058b.added.length && typeof _zwBaseIdxShiftForAdded === 'function') {
+                        _r5058idx = _zwBaseIdxShiftForAdded(_r5058b.added, _r5058base, sel, _r5058idx);
+                      }
+                    }
+                  }
+                  if (_r5058idx < 0) _r5058idx = _r5058at; // 基底缺缓存回落融合序
+                  if (_r5058idx >= 0) {
+                    try { __zw_insert_child_at(sel, String(_r5058idx), newNode.__zwHandle); } catch (_e5058ica) {}
+                    _r5058done = true;
+                  }
+                }
+                if (!_r5058done) {
+                  try { __zw_insert_adjacent_text(sel, _r5058pos, _r5058t); } catch (_e5058w) {}
+                }
               } else if (sel && refNode && newNode.__zwHandle && refNode.nodeType === 1
                   && typeof _zwPosSelOf === 'function') {
                 // D3 世界同步面（2026-10-30）：**plain 元素 ref 的位置串插入**——ref 为
