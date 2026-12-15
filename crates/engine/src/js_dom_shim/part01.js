@@ -14291,8 +14291,20 @@
               if (_npLn.nextSibling && _npRset.has(_npLn.nextSibling)
                   && baseRecord.nextSibling !== undefined && !_npRset.has(baseRecord.nextSibling)) {
                 var _t84rn = baseRecord.nextSibling || null;
+                // 刀k328：环护栏——新锚自身仍是 pending 条目且其 next 锚也指向本批
+                // removed 集时跳过改写（move-marker corpus：PI 移除时 #b 自身
+                // next=PI∈removed，A/#b/#c/#d 四条目集体改锚 #b → #b 自环 → k9
+                // 拓扑坍缩桶序 → 视图 b/c 前移 'Acdb'）。此形塌缩交 prev 回落链
+                //（prev 锚不经本臂重定向，逐级 prev 精确重建原相对序）；既有重定
+                // 向面（R5450 wrap 流——新锚是基底成员或无环 pending 链）不受影响。
+                var _k328Cyc = false;
+                if (_t84rn && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+                  var _k328ln = (_t84rn.__zwHandle && _zwNodeParent[_t84rn.__zwHandle])
+                    || (_t84rn._zwSelPendingParent || null);
+                  if (_k328ln && _k328ln.nextSibling && _npRset.has(_k328ln.nextSibling)) _k328Cyc = true;
+                }
                 // T84：锚重定向写出新值 → 桶增量缓存作废（同 `added` 臂锚改写检出）。
-                if (_npLn.nextSibling !== _t84rn) {
+                if (!_k328Cyc && _npLn.nextSibling !== _t84rn) {
                   _zwK91Set(_npLn, 'nextSibling',  _t84rn);
                   if (typeof _zwOcInvalidateAnchorKey === 'function') {
                     _zwOcInvalidateAnchorKey(sel != null ? sel : (handle != null ? '_h:' + handle : null), _npE);

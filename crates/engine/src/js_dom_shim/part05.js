@@ -23440,6 +23440,45 @@
     }
   }
 
+  // ── k328：解析源 PI 视图搬移 ─────────────────────────────────────────────
+  // 页源解析产出的 DPU marker PI（nodeType 7 视图包装：无 __zwHandle、无
+  // __zwSelector）在 move 族操作（before/append/prepend/insertBefore）里既不能
+  // 走 handle wire（无 handle）也不能走文本 coerce（String(PI)＝空串——before/
+  // append/prepend 全静默丢失；insertBefore 走 R87 文本种子会毒染 textContent）。
+  // 本 helper 做纯 JS 视图 move：旧父 overlay 隐藏 + 新父 slot/record 记账，零
+  // host wire（PI 不入宿主文本管道，textContent 恒不含其 data；宿主基底副本
+  // 原位不动，由 pending-removed 桶遮蔽）。断链（旧父非 sel 形）只隐藏可解析侧。
+  // DPU 流式游标（part15c _dpuCursorInsert）以 marker.parentNode identity 为
+  // 游标判据，本搬移即重定向后续模板段落点。
+  // https://wicg.github.io/declarative-partial-updates/
+  function _zwMoveParsedPiView(nd, newParentSel, refNode) {
+    var oldP = null;
+    try { oldP = nd.parentNode; } catch (_eMvP) { oldP = null; }
+    var oldSel = (oldP && typeof oldP === 'object' && oldP.__zwSelector != null)
+      ? oldP.__zwSelector : null;
+    if (oldSel != null && typeof _mo_notify === 'function') {
+      try { _mo_notify(oldSel, null, { type: 'childList', addedNodes: [], removedNodes: [nd] }); } catch (_eMvR) {}
+    }
+    var prev = null;
+    if (refNode) {
+      try { prev = refNode.previousSibling || null; } catch (_eMvPs) { prev = null; }
+    }
+    try {
+      if (typeof _zwForceParentLink === 'function' && typeof _makeProxy === 'function') {
+        _zwForceParentLink(nd, _makeProxy(newParentSel, null));
+      }
+    } catch (_eMvFp) {}
+    try {
+      nd._zwSelPendingParent = { parentSel: newParentSel, nextSibling: refNode || null, prevSibling: prev || null, noWire: true };
+    } catch (_eMvSp) {}
+    if (typeof _mo_notify === 'function') {
+      try { _mo_notify(newParentSel, null, { type: 'childList', addedNodes: [nd], removedNodes: [], previousSibling: prev || null, nextSibling: refNode || null }); } catch (_eMvA) {}
+    }
+    try {
+      if (typeof _zwSiblingBaseInvalidateAll === 'function') _zwSiblingBaseInvalidateAll();
+    } catch (_eMvSb) {}
+  }
+
   // `prepend`/`before`/`after` 共用：variadic 节点/字符串按 position 经 insertAdjacent*
   // 回调插入。仅 sel-based（已挂载）目标；handle-only（detached）无操作（同 insertAdjacent 家族）。
   // `reverseOrder`：afterbegin（prepend）/afterend（after）需反序插入以保持「参数序 == DOM 序」
@@ -23754,6 +23793,27 @@
           } catch (_e4200sv) {}
           if (position === 'afterbegin') _r5277abPrev = item;
           ceInserted.push(item);
+        } else if (item && typeof item === 'object' && item.nodeType === 7
+            && !item.__zwHandle && !item.__zwSelector
+            && typeof _zwMoveParsedPiView === 'function'
+            && (position === 'beforeend' || position === 'afterbegin'
+              || ((position === 'beforebegin' || position === 'afterend') && _k240ParentSel))) {
+          // k328：页源解析 PI 项（DPU marker）改视图搬移——旧尾支 coerce
+          // `String(item)`＝空串文本，before/append/prepend 对其全静默丢失
+          //（move-marker corpus s3 `#b.before(marker)` 无效实证）。位型映射：
+          // beforeend/afterbegin＝sel 子位（尾/首）；beforebegin/afterend＝
+          // 真插入父（k240 解析在位时随 `_k240ParentSel`）＋上下文/后继 viable
+          // 兄弟锚——真父未解析保持 coerce no-op（无锚可落）。
+          var _piP = (position === 'beforebegin' || position === 'afterend') ? _k240ParentSel : sel;
+          var _piRef = null;
+          if (position === 'beforebegin') {
+            _piRef = _makeProxy(sel, null);
+          } else if (position === 'afterend') {
+            _piRef = (_r4600nxtFor && _r4600nxtFor[k]) || null;
+          } else if (position === 'afterbegin') {
+            try { _piRef = _makeProxy(sel, null).firstChild; } catch (_ePiFc) { _piRef = null; }
+          }
+          _zwMoveParsedPiView(item, _piP, _piRef);
         } else {
           // R117：null/undefined → WebIDL DOMString（'null'/'undefined' 文本节点）。
           __zw_insert_adjacent_text(sel, position, String(item));

@@ -12883,7 +12883,14 @@
               // 溶壳后 'bar' 戳 0 → RemoveChildAt(#ce,0) 打到 'fo'（host 文本丢失、
               // JS/host 双视图分裂）；'b' 基路径 idx1 打到 b2 壳。校验=计算位在融合
               // 视图仍是本子，失配且线性可定位才改写（旁路视图融合 miss 保旧行为）。
-              if (_rdIdx >= 0 && _rdFused && _rdFused[_rdIdx] !== child) {
+              // 刀k328 豁免：view-only 搬移子（`_zwSelPendingParent.noWire` 槽——
+              // `_zwMoveParsedPiView` 产物）不参与改写——其融合位是 overlay 锚序非
+              // apply 时 host 坐标，而基底 identity + 同批 handle 插入平移恰是权威
+              // host 坐标（move-marker corpus 实证：PI 搬移后 remove，平移结果 4 正
+              // 确、终验改写融合位 3 → host 误删 #d；既有过期序改写面的子无 noWire
+              // 槽，不受影响）。
+              if (_rdIdx >= 0 && _rdFused && _rdFused[_rdIdx] !== child
+                  && !(_rdBi >= 0 && child._zwSelPendingParent && child._zwSelPendingParent.noWire)) {
                 var _rdVi = -1;
                 for (var _rdV = 0; _rdV < _rdFused.length; _rdV++) {
                   if (_rdFused[_rdV] === child) { _rdVi = _rdV; break; }
@@ -13710,6 +13717,21 @@
               } catch (_eTxtMvN) {}
               return newNode;
             }
+            // k328：解析源 PI 新节点臂——页源 DPU marker PI（nodeType 7 视图包装：
+            // 无 handle、无 sel）作 newNode 时，旧 R87 臂会按 `__zwIsText`（PI 视图
+            // 包装属 CharacterData 快照形）把其 data（`name="results"`）注册为整内
+            // 容种子遮蔽 base（move-marker corpus s5 got `name="results"AbcdE` 毒染
+            // 实证）；本臂在其前拦截，改纯视图搬移（`_zwMoveParsedPiView`，part05
+            // 提供）：旧父 overlay-hide + 新父 slot/record 记账，零 host wire。ref
+            // null＝尾附。DPU 流式游标（part15c _dpuCursorInsert）以 marker.parentNode
+            // identity 判游标，搬移即重定向后续模板段落点。
+            // https://wicg.github.io/declarative-partial-updates/
+            if (newNode && !newNode.__zwHandle && !newNode.__zwSelector
+                && newNode.nodeType === 7 && sel && !handle
+                && typeof _zwMoveParsedPiView === 'function') {
+              _zwMoveParsedPiView(newNode, sel, refNode || null);
+              return newNode;
+            }
             // R87：注册文本子恢复（removeChild 注销后 oldParent.insertBefore(node,
             // oldSibling) 重新入树——WPT NodeIterator-removal 恢复段；旧无 handle
             // 直接静默 no-op → firstChild 恒 null、后续子测试 setup 全断）。重注册
@@ -14458,13 +14480,21 @@
                   try { __zw_insert_before(sel, newNode.__zwHandle, _posRef); } catch (_ePosIns) {}
                 }
               } else if (sel && !handle && newNode.__zwHandle && newNode.nodeType === 1
-                  && refNode && refNode.nodeType === 3 && !refNode.__zwHandle && !refNode.__zwSelector
+                  && refNode && (refNode.nodeType === 3
+                    || ((refNode.nodeType === 7 || refNode.nodeType === 8)
+                      && !refNode.__zwHandle && !refNode.__zwSelector))
+                  && !refNode.__zwHandle && !refNode.__zwSelector
                   && typeof __zw_insert_child_at === 'function') {
                 // 嵌套簇 B1（2026-11-12）：sel 父 + handle 元素子 + **bare 文本 ref**——上方
                 // 全部分支 miss（s165/R265 需 handle 父或 handle ref；R5058 限文本子；
                 // D3 限元素 ref）→ 旧形态静默穿透（host 无 mutation + tail record 锚陈旧
                 // 家族对象 → overlay pending 落尾）。_zwVaWrap 壳插（嵌套 wrap 语料
                 // nested_cross_b / italic_after_prior_cmd 序错根因）即此形态。
+                // 刀k328 放宽 ref 门：解析源 PI/注释 ref（nodeType 7/8、无 handle/sel）
+                // 同落本臂——move-marker corpus seg d（handle span）插于已搬移 marker
+                // 之前，旧门只认文本 ref → 静默穿透落尾（"0 Abcd 1" d 失位实证）。
+                // 索引机械不变（base-cache identity 主、data 回退、removed 左移/added
+                // 右移），data 回退 nodeType 同步匹配防注释/PI data 撞文本。
                 // 发射索引 = **apply 时 host 坐标**（RemoveChildAt 同契约）：基底缓存
                 // identity 优先、data 回退（文本 wrapper 每次访问新建，跨代际 identity 恒
                 // miss），再计同批先行同父移除（左移）/插入（右移，`_zwBaseIdxShiftForAdded`）
@@ -14480,7 +14510,7 @@
                 if (_nbAt < 0 && _nbKids) {
                   for (var _nbQ = 0; _nbQ < _nbKids.length; _nbQ++) {
                     var _nbW = _nbKids[_nbQ];
-                    if (_nbW && _nbW.nodeType === 3 && String(_nbW.data) === String(refNode.data)) { _nbAt = _nbQ; break; }
+                    if (_nbW && _nbW.nodeType === refNode.nodeType && String(_nbW.data) === String(refNode.data)) { _nbAt = _nbQ; break; }
                   }
                 }
                 var _nbIdx = -1;
@@ -14493,7 +14523,7 @@
                   if (_nbIdx < 0) {
                     for (var _nbBq = 0; _nbBq < _nbBase.length; _nbBq++) {
                       var _nbBw = _nbBase[_nbBq];
-                      if (_nbBw && _nbBw.nodeType === 3 && String(_nbBw.data) === String(refNode.data)) { _nbIdx = _nbBq; break; }
+                      if (_nbBw && _nbBw.nodeType === refNode.nodeType && String(_nbBw.data) === String(refNode.data)) { _nbIdx = _nbBq; break; }
                     }
                   }
                   if (_nbIdx >= 0) {
@@ -16092,6 +16122,37 @@
                     try { _ceApplyConn(_baAdded[_bceA], _baPc); } catch (_bceAe) {}
                   }
                   return undefined;
+                }
+              }
+            }
+            // k328：handle 上下文 + sel 父的解析 PI 参数——两既有道都不承接（R83 臂需
+            // handle 父；尾漏斗仅 sel-based 上下文，head `!sel` 早退）→ 参数静默丢弃
+            //（move-marker corpus s3 `#b.before(marker)` no-op、marker 滞原位实证）。
+            // PI（nodeType 7、无 handle/sel）参数改视图搬移（`_zwMoveParsedPiView`，
+            // part05 提供）：before ref＝上下文自身、after ref＝ viable 后继（跳 handle
+            // 兄弟，同 R83 viable-sibling 口径）；其余参数型保持旧 no-op（本刀不扩）。
+            if (!sel && handle && typeof _zwMoveParsedPiView === 'function') {
+              var _baPSel = null;
+              try {
+                var _baPn = this.parentNode;
+                if (_baPn && _baPn.__zwSelector != null) _baPSel = _baPn.__zwSelector;
+              } catch (_eBaps) {}
+              if (_baPSel != null) {
+                var _baPiRef = this;
+                if (prop === 'after') {
+                  _baPiRef = null;
+                  try {
+                    var _baNs = this.nextSibling;
+                    while (_baNs && typeof _baNs === 'object' && _baNs.__zwHandle) _baNs = _baNs.nextSibling;
+                    _baPiRef = _baNs || null;
+                  } catch (_eBans) { _baPiRef = null; }
+                }
+                for (var _baPi = 0; _baPi < arguments.length; _baPi++) {
+                  var _baParg = arguments[_baPi];
+                  if (_baParg && typeof _baParg === 'object' && _baParg.nodeType === 7
+                      && !_baParg.__zwHandle && !_baParg.__zwSelector) {
+                    _zwMoveParsedPiView(_baParg, _baPSel, _baPiRef);
+                  }
                 }
               }
             }
