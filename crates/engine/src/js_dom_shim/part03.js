@@ -39177,6 +39177,20 @@
       p.insertBefore(node, viable || null);
       return undefined;
     };
+    // 刀k332（wptfyi-html）：ChildNode.remove——k218 三件补装时缺席，mock
+    // plain object 沿 R179 原型链（Comment.prototype）命中原生绑定 Node.remove
+    // → receiver 校验抛 TypeError Illegal invocation（partial-updates move-end
+    // 语料 DPU 段 `end_marker.remove()` 实抛；异常经 listener 报告通道触发
+    // reporter done() 零注册提前 complete → 后续 test() 全弃 → 页级 TO 全链
+    // 勘形见 evidence/2026-12-15-k332-moveend-pi-remove.md）。摘除走 _k218Detach
+    // 同域（removeChild 失败回落 childNodes splice + parentNode 清空 + doc 级
+    // disconnected 补派——spec remove 无异常路径，摘除失败静默为视图 no-op）。
+    // PI 视图（nodeType 7 章叠加同装配器）同获此臂。
+    // https://dom.spec.whatwg.org/#dom-childnode-remove
+    n.remove = function () {
+      _k218Detach(n);
+      return undefined;
+    };
     // data/nodeValue/textContent 可写（CharacterData data IDL + Node
     // nodeValue/textContent 的 CharacterData 分支，R353 三 setter 统一
     // replace(0, len, value)）——旧普通字段赋值只改自身槽（length getter 读
@@ -39409,7 +39423,14 @@
       if (cv.charAt(0) === '?') {
         var _piInner = cv.slice(1, cv.length >= 1 && cv.charAt(cv.length - 1) === '?' ? -1 : undefined);
         var _piSp = _piInner.indexOf(' ');
-        if (_piSp > 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_piInner.slice(0, _piSp))) {
+        // 刀k332：bare PI（target 无属性——`<?end>`，data 空）同转 PI 视图。
+        // Chrome「Parse processing instructions in HTML」对 bare 形产 PI(target,
+        // '')；旧守卫要求空格分隔的属性形，bare 全漏（partial-updates move-end
+        // 语料 `<?end>` 恒 comment 形——nodeType 8 穿透 k328 搬移臂门走文本
+        // coerce/种子，游标失位＋textContent 毒染链见 evidence/）。'?'/裸 '?'
+        // 壳（target 空，lit 占位）仍保回 comment；sp===0（以空白开头）同保。
+        if ((_piSp > 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_piInner.slice(0, _piSp)))
+            || (_piSp < 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_piInner))) {
           return _zwMPiFromBogus(cv, parent);
         }
       }
@@ -39809,7 +39830,10 @@
       if (cv.charAt(0) === '?') {
         var _piInner = cv.slice(1, cv.length >= 1 && cv.charAt(cv.length - 1) === '?' ? -1 : undefined);
         var _piSp = _piInner.indexOf(' ');
-        if (_piSp > 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_piInner.slice(0, _piSp))) {
+        // 刀k332：bare PI 同转（与 _zwMBuildNode 同款——k356 浅快照面亦消费
+        // DPU 主文档段 `<?end>` 形；'?'/裸 '?' 壳与空白开头形仍保 comment）。
+        if ((_piSp > 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_piInner.slice(0, _piSp)))
+            || (_piSp < 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_piInner))) {
           var _piK356 = _zwMPiFromBogus(cv, parent);
           if (entry.to != null) { try { _piK356.__zwTo = entry.to; } catch (_eK356pt) {} }
           if (entry.f != null) { try { _piK356.__zwF = entry.f; } catch (_eK356pf) {} }

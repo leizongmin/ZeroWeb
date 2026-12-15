@@ -19914,9 +19914,14 @@
     // _zwMPiFromBogus 的属性五件套（data 即属性序列化源）。
     if (isComment && text.charAt(0) === '?') {
       // R123 lit 同款守卫（见 part03 _zwMBuildNode）：'?target …?' 形态才转 PI 视图。
+      // 刀k332：bare PI（`<?end>`——target 后无属性、data 空）同转。主文档 parse 的
+      // partial-updates 语料 end 标记即此形，漏转恒 comment（nodeType 8）——下游
+      // DPU 段搬移臂门全以 nodeType 7 判，8 形穿透走文本 coerce/文本种子链。
+      // '?'/裸 '?' 壳（target 空，lit 占位）与空白开头形仍保 comment。
       var _wpiInner = text.slice(1, text.charAt(text.length - 1) === '?' ? -1 : undefined);
       var _wpiSp = _wpiInner.indexOf(' ');
-      if (!(_wpiSp > 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_wpiInner.slice(0, _wpiSp)))) {
+      if (!((_wpiSp > 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_wpiInner.slice(0, _wpiSp)))
+          || (_wpiSp < 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_wpiInner)))) {
         return node;
       }
       var piView = _zwMPiFromBogus(text, parentProxy);
