@@ -74,6 +74,7 @@
   };
 
   var feedPay = function (st, chunk) {
+    sessBodyizeScan(st, chunk);
     try {
       if (typeof globalThis.__zw_html_stream_feed === 'function') {
         return globalThis.__zw_html_stream_feed(st.sid, chunk) || '';
@@ -100,6 +101,91 @@
     for (var i = 0; i < subs.length; i++) delete st.stash[subs[i]];
   };
 
+  // k326：head 会话根产物分容器集——spec「in head」处理集元素落真 head；
+  // 其余（in-head anything-else＝body 化元素）维持 body 尾插。
+  // https://html.spec.whatwg.org/multipage/parsing.html#the-in-head-insertion-mode
+  var HEAD_SESS_TAGS = {
+    BASE: true, BASEFONT: true, BGSOUND: true, LINK: true, META: true,
+    NOFRAMES: true, NOSCRIPT: true, SCRIPT: true, STYLE: true,
+    TEMPLATE: true, TITLE: true,
+  };
+  // k326：RAWTEXT 体集（体内容不作标记扫描——script 源码内 `<body` 字面等）。
+  var SESS_RAWTEXT_TAGS = {
+    SCRIPT: true, STYLE: true, TEXTAREA: true, TITLE: true, XMP: true,
+    IFRAME: true, NOEMBED: true, NOFRAMES: true, NOSCRIPT: true,
+  };
+  // k326：head 会话 body 化转换哨——写流串内首个非 in-head 处理集 start tag
+  //（spec in-head anything-else → pop head → after head → body）起真 body 相
+  // 位，转换后 head 法定元素产物亦归真 body（037/018：`<body>` 写入后源尾重
+  // 解析 script/comment 落 body；script_013：svg 前写流 script 归 head）。逐
+  // 写累积串全量重扫（037 逐字符写流跨 chunk 拼标签；触发须完整尾界字——部分
+  // 标签等待）；注释区/doctype/RAWTEXT 体/属性引号域跳过（s353 扫描器同款卫
+  // 生规则）。FIXME(spec-gap)：属性值内 `<body` 字面、`</head>` 后仅文本续接、
+  // plaintext 未闭等病态形状不作 token 级识别（语料 0 形）。
+  // https://html.spec.whatwg.org/multipage/parsing.html#the-in-head-insertion-mode
+  var sessBodyizeScan = function (st, chunk) {
+    if (!st || !st.headSess) return;
+    st.scanBuf = String(st.scanBuf || '') + String(chunk || '');
+    var low = st.scanBuf.toLowerCase();
+    var len = low.length;
+    var i = 0;
+    var guard = 0;
+    while (i < len && guard++ < 8192) {
+      var lt = low.indexOf('<', i);
+      if (lt < 0) break;
+      if (low.charAt(lt + 1) === '!') {
+        if (low.slice(lt, lt + 4) === '<!--') {
+          var ce = low.indexOf('-->', lt + 4);
+          if (ce < 0) break;
+          i = ce + 3;
+        } else {
+          var ge = low.indexOf('>', lt);
+          if (ge < 0) break;
+          i = ge + 1;
+        }
+        continue;
+      }
+      var isEnd = low.charAt(lt + 1) === '/';
+      var ns = lt + (isEnd ? 2 : 1);
+      var ne = ns;
+      while (ne < len && /[a-z0-9]/.test(low.charAt(ne))) ne++;
+      var name = low.slice(ns, ne).toUpperCase();
+      var bc = ne < len ? low.charAt(ne) : '';
+      var complete = bc === '>' || bc === '/' || (bc !== '' && /\s/.test(bc));
+      if (!name || !complete) break;
+      if (!isEnd && SESS_RAWTEXT_TAGS[name]) {
+        var re = low.indexOf('</' + name.toLowerCase(), ne);
+        while (re >= 0) {
+          var nc = low.charAt(re + 2 + name.length);
+          if (nc === '>' || nc === '/' || /\s/.test(nc)) break;
+          re = low.indexOf('</' + name.toLowerCase(), re + 2 + name.length);
+        }
+        if (re < 0) break;
+        i = re + 2 + name.length;
+        continue;
+      }
+      if (!isEnd && !HEAD_SESS_TAGS[name]) {
+        st.headSess = false;
+        st.scanBuf = '';
+        return;
+      }
+      var q = '';
+      var j = ne;
+      while (j < len) {
+        var ch = low.charAt(j);
+        if (q !== '') {
+          if (ch === q) q = '';
+        } else if (ch === '"' || ch === "'") {
+          q = ch;
+        } else if (ch === '>') {
+          break;
+        }
+        j++;
+      }
+      if (j >= len) break;
+      i = j + 1;
+    }
+  };
   // 根位落置（流容器尾插——head 写流静态尾全扣留、k325 body 写流 writer 后静
   // 态尾全扣留，两形 streaming 期 body 尾＝产物流尾，appendChild 即 token 序；
   // foster/父解析位优先）。
@@ -112,6 +198,19 @@
         return true;
       }
       if (parent) { parent.appendChild(live); return true; }
+      // k326：head 会话根产物分容器——fragment ctx='head' 会话树不表达
+      // head→body 转换，根产物按元素类分置：in-head 法定元素归真 head
+      //（script_013：写流 script 归 head，svg 起 body 化产物归 body 首子）；
+      // 注释（k324 script/template stash 占位，in-head comment token 本位
+      // 即 head）随分容器占位，pop 物化原位替换即落 head。
+      if (st && st.headSess && live
+        && (live.nodeType === 8
+          || (live.nodeType === 1
+            && HEAD_SESS_TAGS[String(live.tagName || '').toUpperCase()]))) {
+        var hdK = null;
+        try { hdK = globalThis.document.head || null; } catch (_eSessHdK) { hdK = null; }
+        if (hdK) { hdK.appendChild(live); return true; }
+      }
       body.appendChild(live);
       return true;
     } catch (_eSessPi) { return false; }
@@ -294,10 +393,18 @@
         globalThis._zwPrepareSrcScript(nx, function () {
           st.srcBusy = false;
           if (mineK && globalThis.__zwDocWritePendingSlot === 0) globalThis.__zwDocWritePendingSlot = -1;
+          // k326：先泵下一外链再续 face——队列非空时哨兵随泵重新驻留
+          //（pend=0），face 排水续流见 pend≥0 让位（spec：pending
+          // parsing-blocking script 在途时 parser 不越过其 start tag，其后
+          // 停车段待本外链求值毕由其 cb 续放——script_011/012 多外链链内
+          // 写入形：前置外链 cb 先排水会把后链外链闭合后的标记提前物化）。
+          // 队列空时泵为 no-op，face 排水按既有口径立即续流（script_005-010
+          // 单外链形不变）。
+          // https://html.spec.whatwg.org/multipage/parsing.html#pending-parsing-blocking-script
+          pumpSrc(st);
           try {
             if (typeof globalThis.__zwDocWriteRunFace === 'function') globalThis.__zwDocWriteRunFace();
           } catch (_eSessKc) {}
-          pumpSrc(st);
         });
       } else {
         st.srcBusy = false;
@@ -548,6 +655,7 @@
       if (!sid) return false;
       st = globalThis.__zwDwS = {
         sid: sid,
+        headSess: !isBody,
         withheld: [],
         liveMap: {},
         stash: {},

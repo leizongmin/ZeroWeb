@@ -13451,14 +13451,30 @@
           if (_fbJ >= _fbLen) return -1;
           var _fbTag = _fbLow.slice(_fbS, _fbJ + 1);
           var _fbEnd = -1;
+          // k326：闭合候选须过 tag 名尾界字检查（script-data end-tag-open 态：
+          // `</script` 后跟空白/`/`/`>` 才成 end tag）——inline 源码内字面
+          // `</script' + '><meta>'`（script_012 写串惯例）不作闭合，源码边界
+          // 不得内切。
+          // https://html.spec.whatwg.org/multipage/parsing.html#script-data-end-tag-open-state
           var _fbK = _fbLow.indexOf('</script', _fbJ);
+          while (_fbK >= 0) {
+            var _fbNc2 = _fbLow.charAt(_fbK + 8);
+            if (_fbNc2 === '/' || _fbNc2 === '>' || /\s/.test(_fbNc2)) break;
+            _fbK = _fbLow.indexOf('</script', _fbK + 8);
+          }
           if (_fbK < 0) {
             _fbEnd = _fbLen;
           } else {
             var _fbGt = _fbLow.indexOf('>', _fbK);
             _fbEnd = (_fbGt >= 0) ? _fbGt + 1 : _fbLen;
           }
-          if (/\ssrc\s*=/.test(_fbTag) && !/\sasync\b/.test(_fbTag) && !/\sdefer\b/.test(_fbTag)) {
+          // k326：解析位边界 = 任意 parser 阻塞 script 的闭合后——src 且非
+          // async/defer 的外链（取回+求值期 parser 等待）与 inline（求值期
+          // parser 等待，script_012：写串 inline 闭合后的尾随标记不得先于求值
+          // 物化）皆阻塞；async/defer 外链不阻塞（parser 继续走查）。inline
+          // 闭合停车后由 face 求值毕排水续放（VisExtend），同步写面净时序不变。
+          // https://html.spec.whatwg.org/multipage/parsing.html#the-rules-for-parsing-tokens-in-body
+          if (!/\ssrc\s*=/.test(_fbTag) || (!/\sasync\b/.test(_fbTag) && !/\sdefer\b/.test(_fbTag))) {
             return _fbEnd;
           }
           _fbI = _fbEnd;
@@ -13709,7 +13725,14 @@
         var _dwpTail = globalThis.__zwDocWriteBuffer.slice(_dwpPreLen);
         var _dwpParked = globalThis.__zwDocWriteBuffer.slice(_dwpVis, _dwpPreLen);
         globalThis.__zwDocWriteBuffer = globalThis.__zwDocWriteBuffer.slice(0, _dwpVis) + _dwpTail + _dwpParked;
-        globalThis.__zwDocWriteVisLen = _dwpVis + _dwpTail.length;
+        // s353/k326：尾段自身含 src 阻塞外链 → 可见界停在尾内首个阻塞闭合处，
+        // 其闭合后段连同既有停车段一并停车（求值毕/主链排水续流）——插入点重排
+        // 只改段序，不放行尾段阻塞闭合之后的内容（script_011/012/013：求值窗
+        // 写入的 `<script src>` 闭合后标记不得随重排提前物化）。
+        var _dwpTailStop = (typeof globalThis.__zwDocWriteFindBlockingClose === 'function')
+          ? globalThis.__zwDocWriteFindBlockingClose(_dwpTail, 0) : -1;
+        globalThis.__zwDocWriteVisLen = (_dwpTailStop >= 0 && _dwpTailStop < _dwpTail.length)
+          ? _dwpVis + _dwpTailStop : _dwpVis + _dwpTail.length;
       } else {
         // 空闲 / 求值窗内嵌套写入且停车段空（写入落当前插入点立即物化，嵌套
         // write 面依赖即时物化入嵌套链 s352 口径）：本次写入含 src 阻塞外链 →
