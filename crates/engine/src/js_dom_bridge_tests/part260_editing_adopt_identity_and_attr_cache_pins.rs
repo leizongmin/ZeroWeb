@@ -23,8 +23,8 @@ fn editing_adopt_reverse_identity_and_detached_pruning() {
     let host_sel = "div";
     let child_sel = "html:nth-child(1) > body:nth-child(2) > div:nth-child(1) > div:nth-child(1)";
     let q = Mutex::new(Vec::<DomMutation>::new());
-    let host_h = adopt_register_sel(&q, host_sel);
-    let child_h = adopt_register_sel(&q, child_sel);
+    let host_h = adopt_register_sel(&q, host_sel, None);
+    let child_h = adopt_register_sel(&q, child_sel, None);
     assert!(!host_h.is_empty());
     assert!(!child_h.is_empty());
 
@@ -130,7 +130,7 @@ fn editing_make_proxy_reverse_adopt_identity_preserves_parent_equality() {
     let host_node = find_by_selector(&doc, "html:nth-child(1) > body:nth-child(2) > div:nth-child(1)")
         .expect("host node");
     let q = Mutex::new(Vec::<DomMutation>::new());
-    let host_h = adopt_register_sel(&q, "div");
+    let host_h = adopt_register_sel(&q, "div", None);
     let mut handles = HashMap::new();
     handles.insert(host_h.clone(), host_node);
     let mut hs = HashMap::new();
