@@ -32268,6 +32268,36 @@
     } catch (_eCtx) {}
     return t;
   }
+  // 刀k336：foreign context 判定——宿主非 HTML ns 且非 HTML integration point
+  // 时透传宿主 ns＋真名（_zwMBuildBodyTree ctxNs/ctxTag 双参→rust k278 foreign
+  // 臂 html5ever in-foreign-content 解析）。integration point 判定按 spec：
+  // MathML text（mi/mo/mn/ms/mtext）与 SVG（foreignObject/desc/title）恒
+  // integration point（HTML rules 照旧）；MathML annotation-xml 仅 encoding ∈
+  // {text/html, application/xhtml+xml} 才是——无/其他 encoding 按 foreign
+  // content 解析（`<style>` 为 MathML 元素非 raw text，`<img>` 为 HTML breakout
+  // tag；annotation-xml-fragment-parsing 钉面：无 encoding 臂 expected 2 children
+  // got 1——HTML 路径把 `<img>` 吞进 style raw text）。HTML ns 宿主零变化。
+  // https://html.spec.whatwg.org/multipage/parsing.html#html-integration-point
+  function _zwMForeignCtx(host) {
+    var ns = '', tag = '';
+    try {
+      ns = String((host && host.namespaceURI) || '');
+      tag = String((host && (host.localName || host.tagName)) || '').toLowerCase();
+    } catch (_eFc) { return { ns: '', tag: '' }; }
+    if (!ns || ns === 'http://www.w3.org/1999/xhtml') return { ns: '', tag: _zwMElCtxTag(host) };
+    if (tag === 'mi' || tag === 'mo' || tag === 'mn' || tag === 'ms' || tag === 'mtext' ||
+        tag === 'foreignobject' || tag === 'desc' || tag === 'title') {
+      return { ns: '', tag: _zwMElCtxTag(host) }; // integration point：HTML rules
+    }
+    if (ns === 'http://www.w3.org/1998/Math/MathML' && tag === 'annotation-xml') {
+      var enc = '';
+      try { enc = String(host.getAttribute('encoding') || '').trim().toLowerCase(); } catch (_eEnc) {}
+      if (enc === 'text/html' || enc === 'application/xhtml+xml') {
+        return { ns: '', tag: _zwMElCtxTag(host) }; // integration point：HTML rules
+      }
+    }
+    return { ns: ns, tag: tag }; // 非 integration point foreign：in-foreign-content
+  }
 
   // R5265：HTMLTableElement create/delete 派生族共用的**首个匹配直接子元素**索引
   //（无 → -1）。仅直接子（嵌套不算——delete-caption descendant 案 + createTBody
@@ -35733,7 +35763,11 @@
     try {
       var _qk395 = '0';
       try { _qk395 = (node && node.ownerDocument && node.ownerDocument.compatMode === 'BackCompat') ? '1' : '0'; } catch (_eQk395) {}
-      kids = _zwMBuildBodyTree(String(v == null ? '' : v), '', undefined, undefined, _zwMElCtxTag(node), _qk395).childNodes;
+      // 刀k336：foreign context 透传（_zwMForeignCtx——非 integration point
+      // foreign 宿主走 ctxNs+真名 in-foreign-content 解析；HTML/integration
+      // point 宿主 ns 传 '' 零变化）。
+      var _k336f = _zwMForeignCtx(node);
+      kids = _zwMBuildBodyTree(String(v == null ? '' : v), _k336f.ns, undefined, undefined, _k336f.tag, _qk395).childNodes;
     } catch (_e181p) { kids = []; }
     // 刀k362（wptfyi-dom）：TEMPLATE contents 槽路由——spec innerHTML setter 步骤 2
     //（replace 对象＝template contents fragment；the-template-element 内容子不入元素
@@ -40001,6 +40035,41 @@
       try {
         if (hostHandle != null && typeof _nsHandles !== 'undefined' && _nsHandles[hostHandle]) {
           _r5000ctxNs = String(_nsHandles[hostHandle].namespace || '');
+        }
+        // 刀k336：宿主真 ns 判定（integration point 门）——_nsHandles 缺记录（页面
+        // 解析域 MathML/SVG 元素 proxy 持真 ns、无 handle 域记录）时读 proxy
+        // namespaceURI；非 HTML ns 且**非 HTML integration point**（MathML text
+        // mi/mo/mn/ms/mtext、SVG foreignObject/desc/title 恒 integration point；
+        // MathML annotation-xml 仅 encoding ∈ {text/html, application/xhtml+xml}）
+        // → foreign context 解析（ctxTag 宿主真名同传，rust k278 foreign 臂
+        // html5ever in-foreign-content——`<style>` 为 MathML 元素非 raw text、
+        // `<img>` 为 HTML breakout tag；annotation-xml-fragment-parsing 无
+        // encoding 臂钉面 expected 2 children got 1）。integration point/HTML
+        // ns 宿主零变化（引擎写链 replace_inner_html R3182 已传真 ns，本臂为其
+        // 本地视图对偶）。
+        // https://html.spec.whatwg.org/multipage/parsing.html#html-integration-point
+        var _k336Tag = '', _k336Px = null;
+        try {
+          _k336Px = (typeof _makeProxy === 'function')
+            ? ((hostHandle != null) ? _makeProxy(null, hostHandle)
+               : ((hostSel != null) ? _makeProxy(hostSel, null) : null)) : null;
+        } catch (_e336p) { _k336Px = null; }
+        if (_k336Px) {
+          try { _k336Tag = String(_k336Px.localName || _k336Px.tagName || '').toLowerCase(); } catch (_e336t) { _k336Tag = ''; }
+          if (!_r5000ctxNs) {
+            try { _r5000ctxNsRaw = String(_k336Px.namespaceURI || ''); } catch (_e336n) { _r5000ctxNsRaw = ''; }
+            if (_r5000ctxNsRaw && _r5000ctxNsRaw !== 'http://www.w3.org/1999/xhtml') {
+              var _k336Ip = (_k336Tag === 'mi' || _k336Tag === 'mo' || _k336Tag === 'mn' ||
+                             _k336Tag === 'ms' || _k336Tag === 'mtext' ||
+                             _k336Tag === 'foreignobject' || _k336Tag === 'desc' || _k336Tag === 'title');
+              if (!_k336Ip && _k336Tag === 'annotation-xml') {
+                var _k336Enc = '';
+                try { _k336Enc = String(_k336Px.getAttribute('encoding') || '').trim().toLowerCase(); } catch (_e336e) {}
+                _k336Ip = (_k336Enc === 'text/html' || _k336Enc === 'application/xhtml+xml');
+              }
+              if (!_k336Ip) _r5000ctxNs = _r5000ctxNsRaw;
+            }
+          }
         }
       } catch (_e5000cn) {}
       // R5001 M3 片 a 收口：TEMPLATE 容器（template.innerHTML / insertAdjacentHTML）——
