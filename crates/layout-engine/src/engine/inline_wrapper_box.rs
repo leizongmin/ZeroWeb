@@ -242,7 +242,12 @@ fn build_nested(
 ) -> LayoutBox {
     let mut boxed = children;
     for id in chain.iter().rev() {
-        boxed = vec![wrap_one(*id, styles.get(id), frag_bboxes.and_then(|m| m.get(id)).copied(), boxed)];
+        boxed = vec![wrap_one(
+            *id,
+            styles.get(id),
+            frag_bboxes.and_then(|m| m.get(id)).copied(),
+            boxed,
+        )];
     }
     boxed.pop().expect("链非空，循环至少包裹一层")
 }
@@ -264,7 +269,10 @@ pub(crate) fn synthesize_inline_wrapper_boxes_final(
     // 记账多数盒为 None（堆侧化零分配）——借用期用栈上空表兜（NodeIdMap::new
     // 不分配，热路径无额外开销）。
     let empty_frag_bboxes = crate::NodeIdMap::default();
-    let frag_bboxes = root.virtual_wrapper_frag_bboxes.as_deref().unwrap_or(&empty_frag_bboxes);
+    let frag_bboxes = root
+        .virtual_wrapper_frag_bboxes
+        .as_deref()
+        .unwrap_or(&empty_frag_bboxes);
     synthesize_inline_wrapper_boxes(&mut root.children, root.node_id, htb, doc, styles, frag_bboxes);
 }
 

@@ -1772,7 +1772,13 @@ fn slice16_va_length_percentage_resolved_and_lifted() {
             }],
             ..LayoutBox::default()
         };
-        sync_inline_child_boxes_from_ifc_with_ancestors(&mut ctrl_root, &ctrl_context, &ctrl_styles, &HashMap::new(), &doc);
+        sync_inline_child_boxes_from_ifc_with_ancestors(
+            &mut ctrl_root,
+            &ctrl_context,
+            &ctrl_styles,
+            &HashMap::new(),
+            &doc,
+        );
         let baseline_reported = ctrl_root.children[0]
             .inline_reported_rect
             .expect("单行 inline 应记录上报矩形");
