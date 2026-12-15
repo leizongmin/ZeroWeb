@@ -42825,6 +42825,40 @@ return e;
         // per-document counter，窗内他文档 write 亦被误伤，语料无嵌套写他文档面。
         // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-write-steps
         if ((globalThis.__zwP15IgnoreDestructive | 0) > 0) return;
+        // k329（wptfyi-html）：detached doc 写流 DPU 面——写入流含 template[for]
+        // 时整流重解析＋scoped bulk 应用（template-for-replace chunked/sliced
+        // 钉面：模板开启即清区、逐写内容入区、`</template>` 收口摘 PI——逐 call
+        // 独立解析承载不了切片元素续行（`<div id=main>Hello ` ＋ `main</div>`），
+        // 整流重解析按「至今全量源」一次成形，中间态断言随全量重排逐写成立）。
+        // 累积自流首写起步（zz-k329 t9 C/D 定谳：命中写才起步会丢前段——区域
+        // 宿主在 write-1，重解析源缺它＝宿主整丢）；regex 只门重解析入口，流无
+        // template[for] 的既有逐 call 消费者（escaping/sanitizer 族）零触碰。
+        // 仅 detached 文档（无 `__r115SetWin` 印）——iframe 写流已有 close 收口
+        // 全量重建（刀k121）不在本面。
+        // spec: https://github.com/WICG/declarative-partial-updates
+        if (!doc.__r115SetWin && s
+            && typeof globalThis.__zwDpuApplyScoped === 'function') {
+          var _k329Raw = String(doc._zwDpuStreamRaw || '') + s;
+          doc._zwDpuStreamRaw = _k329Raw;
+          if (/<template[^>]*\sfor\s*=/i.test(_k329Raw)) {
+            ensureTree();
+            try {
+              try { if (typeof _ceApplyConn === 'function') _ceApplyConn(_tree, false, doc); } catch (_eK329Cn) {}
+              var _k329Roots = _zwMBuildBodyTree(_k329Raw, '', false, doc.__zwUnsafeMaterialize === true).childNodes;
+              var _k329Snap = _k329Roots.slice();
+              try { _tree.childNodes.length = 0; } catch (_eK329W0) {}
+              // 查询 wrapper 缓存换代（旧树身份全体作废——k212 隐式 open 清空臂同款）。
+              _zwQWrapGen++;
+              if (_zwQWrapCache && _zwQWrapCache.clear) _zwQWrapCache.clear();
+              if (_zwNodeBridgeMap && _zwNodeBridgeMap.clear) _zwNodeBridgeMap.clear();
+              for (var _k329i = 0; _k329i < _k329Snap.length; _k329i++) {
+                if (_k329Snap[_k329i]) _tree.appendChild(_k329Snap[_k329i]);
+              }
+              globalThis.__zwDpuApplyScoped(_tree, doc);
+            } catch (_eK329Dw) {}
+            return;
+          }
+        }
         // 刀k212（wptfyi-dom reactions Document 12F）：iframe 浏览上下文文档的
         // **隐式 open**——spec write 步骤「insertion point undefined → document open
         // steps」：未显式 open（`_zwWriteOpenK212` 旗标缺席，open face 置位）时先清空
@@ -42988,6 +43022,9 @@ return e;
         // 刀121：iframe 浏览上下文文档 open 即新流起点（清空累积槽，close 收口
         // 只重建本次 open 后写入的内容）。
         try { if (doc.__r115SetWin) doc._zwWriteStreamAll = ''; } catch (_eK121Os) {}
+        // k329：detached 文档 open 即新流起点（DPU 整流源同步清空——open 后写入
+        // 的 template[for] 重解析不得回灌 open 前内容）。
+        try { if (!doc.__r115SetWin) doc._zwDpuStreamRaw = ''; } catch (_eK329Os) {}
       },
       close: function () {
         // k118：counter 置位窗内 close 抛 InvalidStateError（spec close 步骤）。

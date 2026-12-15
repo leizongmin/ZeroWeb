@@ -20850,6 +20850,20 @@
             // s325：第三参传 sel——页面解析域目标（handle=null）的 context 判定来源
             //（SELECT 容器臂见 part03 `_zwFragmentAdded`）。
             var _ihAdded = _zwFragmentAdded(_ihVal, handle, sel);
+            // k329（wptfyi-html）：declarative partial updates innerHTML 面——
+            // fragment 内 template[for] 即席应用（scoped bulk：收集/目标搜索/
+            // 清扫域 = 本 fragment 解析树；light-DOM 同名 marker 不入搜索域＝
+            // innerHTML-ambiguous 钉面）。桶注册（R304 挂父槽/R5356 种子）前
+            // 改写解析树——后续读面经唯一通道见已补丁态。regex 预门零成本快
+            // 路径（非 DPU 页主面；`[^>]*` 起手——`[\s>]` 前缀会把 `<template
+            // for=` 的唯一空白吃进前缀令 `\sfor` 永不命中）。
+            // spec: https://github.com/WICG/declarative-partial-updates
+            if (_ihVal && /<template[^>]*\sfor\s*=/i.test(_ihVal)
+                && typeof globalThis.__zwDpuApplyScoped === 'function') {
+              try {
+                globalThis.__zwDpuApplyScoped({ nodeType: 11, childNodes: _ihAdded });
+              } catch (_eK329Ih) {}
+            }
             // s118（html-semantics M2 切片 118）：innerHTML 产物 SCRIPT 盖
             // already-started 章（对象属性 `__zwFragNoExec`）——spec prepare the
             // script element「element created by the HTML fragment parsing algorithm

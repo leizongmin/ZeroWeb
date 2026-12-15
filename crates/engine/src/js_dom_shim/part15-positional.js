@@ -2290,6 +2290,17 @@
           return true;
         }
         if (stashS) {
+          // k329b（wptfyi-html）：根 stash fid 链式解析——k365 原码此变量从未
+          // 定义，子记录登记行恒抛 ReferenceError 被吞＝pendStash[子 fid] 永缺：
+          // stash 子的**孙辈** op（模板 content 元素的文本/子树、script 开元素
+          // 期文本的 ap 续段）p 指子 fid 查表 MISS→defer 两轮后按无进展轮 drop
+          // 记账弃（zz-k329b 探针轨迹定谳：span 入槽成功、text 双 MISS 弃）。
+          // script 单文本掩蔽（push 已成功、物化照常）；template 两层形暴露
+          // （stream-append-positional-pseudo-class-invalidation 语料 Item 文本
+          // 丢＝:empty 误命中蓝期望位）。rf 语义＝根 stash fid：父为根 stash
+          // 直取其 fid（pEffS 即查表键），父为子记录链其 rf，兜底 pEffS。
+          var rootFidS = (stashS.root === true) ? pEffS
+            : ((stashS.rf != null) ? stashS.rf : pEffS);
           // 开元素期子级入 stash mock（整装面——part03 深树构建同款直推；子
           // 记录 rf＝根 stash fid，供 ap op 后续增量段寻址＋pop 边界子树
           // defer 探测；根记录 fids 集合同步登记）。
@@ -2549,6 +2560,11 @@
         return globalThis.Promise.reject(dead2S);
       }
       st.buffer += convS;
+      // k329（wptfyi-html）：DPU stream 面旗——写入流含 template[for] 时 close
+      // 终局 scoped 应用（stream-append-with-template-for 钉面；regex 预门，
+      // 无 template 流零开销）。
+      // spec: https://github.com/WICG/declarative-partial-updates
+      if (!st.dpuTplFor && /<template[^>]*\sfor\s*=/i.test(convS)) st.dpuTplFor = true;
       // 刀k369：blocked 期写只累积（D2 案——resume 后按 buffer 序续解析）；
       // flush 重入窗内写只累积＋置 drainPend（D3 案——内联脚本求值中嵌套 write
       // 落在余下 chunk 之后）。
@@ -2793,6 +2809,15 @@
       // 刀k352 体迁 _p15UnwrapReplaceWith 共享（轻中止同用，行为逐字不变）。
       if (st.replaceWrap) {
         _p15UnwrapReplaceWith(st);
+      }
+      // k329（wptfyi-html）：DPU stream 面 close 终局——落位树内 template[for]
+      // scoped bulk 应用（收集/搜索/清扫域 = 流容器；目标 first-by-tree-order
+      // ＝流容器内 marker 先于尾附模板常态）。spec 应用时机 = parser 逢
+      // `</template>` 即席；本引擎会话面 close 收口为近语义（语料断言位在
+      // close 后——stream-append-with-template-for 钉面）。
+      // spec: https://github.com/WICG/declarative-partial-updates
+      if (st.dpuTplFor && typeof globalThis.__zwDpuApplyScoped === 'function') {
+        try { globalThis.__zwDpuApplyScoped(st.container); } catch (_eK329St) {}
       }
       try {
         if (pos === 'html' && typeof globalThis.WeakMap === 'function' && globalThis.__zwPosStreamCount) {
