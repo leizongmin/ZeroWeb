@@ -4380,6 +4380,11 @@
     // https://html.spec.whatwg.org/multipage/parsing.html#tree-construction
     if (fullDoc && kind === 'html' && typeof __zw_parse_html_document_deep === 'function') {
       try {
+        // k337（wptfyi-html，2026-12-16）：树 A 视图引用捕获——工厂 body 视图
+        //（part03 bodyView，innerHTML getter＝_tree live 序列化/未建时原串）。
+        // 本块尾部 doc.body 重定义后原视图仅此引用可达，__zwK120Resync 消费。
+        var _k120OldBody = null;
+        try { _k120OldBody = doc.body; } catch (_eK120ob) {}
         var _k120deep = JSON.parse(__zw_parse_html_document_deep(String(markup || ''), '1'));
         if (Array.isArray(_k120deep)) {
           var _k120DocKids = [];
@@ -4601,6 +4606,116 @@
           if (_k120Dt) {
             Object.defineProperty(doc, 'doctype', { configurable: true, get: function () { return _k120Dt; } });
           }
+          // k337（wptfyi-html，2026-12-16）：脚本变异序列化面 resync。本印章臂
+          // 双树分裂——查询/变异面走 body 视图（树 A：工厂 `doc.body.innerHTML =
+          // bodyInner` 建立点，脚本经 getElementById/querySelector 产物落变异），
+          // 本 k120 深树（树 B）自原始 markup 一次建且 serializeTree 消费面只读
+          // 它——脚本变异对序列化面不可见（scripted adoption01/ark 全 runner 臂
+          // 恒 id="A"/size="4"，k337 inspect 探针双视图定谳）。resync 由脚本执行
+          // 面完成后调用（part01 _zwRunIframeScripts 尾）：树 A live 序列化 ≠ 工
+          // 厂期物化快照（变异门——快照经 textContent 触发 ensureTree 后取
+          // innerHTML，与 live 同 getter 同形式；未触碰文档零重建，非 scripted
+          // 语料零回归）时，以 live 内容经宿主重解析重建 html 子树并重绑本块 var（既有 getter
+          // 闭包读同名 var，重绑即换消费面）；doctype 与 html 外顶层节点保留原
+          // 身份。html/head 属性与 head 段取工厂原始槽——脚本对 doc 级结构的变异
+          //（doc.documentElement.setAttribute / doc.head.appendChild /
+          // `document.body.innerHTML=`）不入本面，corpus scripted 三档无此形。
+          // FIXME: doc 级结构变异面出现时按槽 live 读形接入。
+          // https://html.spec.whatwg.org/multipage/parsing.html#tree-construction
+          doc.__zwK120Resync = function () {
+            try {
+              if (!_k120OldBody || !_k120Body || _k120PreLive === null) return;
+              var _k120Live = '';
+              try { _k120Live = String(_k120OldBody.innerHTML || ''); } catch (_eK120lv) { return; }
+              // k337：变异门对工厂期物化快照（同 getter 同形式）。原 bodyInner
+              // 等值门失准——树 A 懒物化（ensureTree→_zwMBuildBodyTree 包装层
+              // `<body>…</body>` 全文档解析）把包装层 `</body>` 吞进
+              // script-data-escaped/未闭合 script 的 text，物化序列化恒含伪形尾，
+              // 门对未触碰文档恒误触发，resync 把伪形喂回 recon 再解析 →
+              // scriptdata01/tests16 族 24 案翻红（k337 五钉时序定谳）。快照与
+              // live 同形式后，未触碰文档零重建；脚本变异才过门。
+              if (_k120Live === _k120PreLive) return;
+              var _k120ha = '', _k120ba = '', _k120hh = '';
+              try { _k120ha = String(doc._r159HtmlAttrs || ''); } catch (_eK120ha) {}
+              try { _k120ba = String(doc._r159BodyAttrs || ''); } catch (_eK120ba) {}
+              try { _k120hh = String(doc._r159HeadHtml || ''); } catch (_eK120hh) {}
+              // recon 形与 part03 detHtml R159 包装层同构（html/head/body 属性原样
+              // 回填；body 内容换 live 序列化）。
+              var _k120recon = '<html' + (_k120ha && _k120ha.charAt(0) !== ' ' ? ' ' + _k120ha : _k120ha)
+                + '>' + _k120hh
+                + '<body' + (_k120ba && _k120ba.charAt(0) !== ' ' ? ' ' + _k120ba : _k120ba)
+                + '>' + _k120Live + '</body></html>';
+              var _k120deep2 = JSON.parse(__zw_parse_html_document_deep(_k120recon, '1'));
+              if (!Array.isArray(_k120deep2)) return;
+              var _k120kids2 = _k120Dt ? [_k120Dt] : [];
+              var _k120html2 = null, _k120head2 = null, _k120body2 = null;
+              for (var _k120i2 = 0; _k120i2 < _k120deep2.length; _k120i2++) {
+                var _k120e2 = _k120deep2[_k120i2];
+                if (!_k120e2 || _k120e2.k === 'D') continue;
+                var _k120n2 = _zwMBuildDeepTreeNode(_k120e2, doc, true);
+                if (!_k120n2) continue;
+                if (!_k120html2 && _k120n2.nodeType === 1
+                    && String(_k120n2.localName || '').toLowerCase() === 'html') {
+                  _k120html2 = _k120n2;
+                  var _k120hk2 = _k120n2.childNodes || [];
+                  for (var _k120j2 = 0; _k120j2 < _k120hk2.length; _k120j2++) {
+                    var _k120hc2 = _k120hk2[_k120j2];
+                    if (_k120hc2 && _k120hc2.nodeType === 1) {
+                      var _k120hl2 = String(_k120hc2.localName || '').toLowerCase();
+                      if (_k120hl2 === 'head' && !_k120head2) _k120head2 = _k120hc2;
+                      else if (_k120hl2 === 'body' && !_k120body2) _k120body2 = _k120hc2;
+                    }
+                  }
+                }
+                _k120kids2.push(_k120n2);
+              }
+              if (!_k120html2 || !_k120body2) return;
+              // 原顶层杂项（html 外非 doctype 节点——顶层注释族）保留原身份缀尾
+              //（身份保持即树上既有变异不丢）。
+              for (var _k120x2 = 0; _k120x2 < _k120DocKids.length; _k120x2++) {
+                var _k120xo = _k120DocKids[_k120x2];
+                if (_k120xo && _k120xo !== _k120Dt && _k120xo !== _k120Html) _k120kids2.push(_k120xo);
+              }
+              // 后处理同首建（attr ns 元数据/bogus→PI 判别/template contents 搬移）。
+              for (var _k120ei2 = 0; _k120ei2 < _k120kids2.length; _k120ei2++) _k120EnrichAttrs(_k120kids2[_k120ei2]);
+              _k120PiSwap(_k120kids2);
+              _k120TplMove(_k120kids2);
+              _k120DocKids = _k120kids2;
+              _k120Html = _k120html2;
+              _k120Head = _k120head2;
+              _k120Body = _k120body2;
+              // R206b 动态脚本通道随 body 换树重挂（同首建）。
+              try {
+                var _k120BA2 = _k120Body.appendChild;
+                _k120Body.appendChild = function (c) {
+                  var _k120r2 = _k120BA2.apply(this, arguments);
+                  try {
+                    if (c && c.nodeType === 1 && String(c.tagName || '').toUpperCase() === 'SCRIPT'
+                        && typeof _zwRunIframeDynamicScript === 'function') {
+                      _zwRunIframeDynamicScript(doc, c);
+                    }
+                  } catch (_eK120ds2) {}
+                  return _k120r2;
+                };
+              } catch (_eK120ba2) {}
+            } catch (_eK120rs) {}
+          };
+          // k337（wptfyi-html，2026-12-16）：工厂期树 A 物化快照——resync 变异门
+          // 基准。树 A（body 视图）懒物化：ensureTree→_zwMBuildBodyTree 以
+          // `<body>…</body>` 包装层全文档解析，script-data-escaped/未闭合 script
+          // 把包装层 `</body>` 吞进 script text——物化前后 innerHTML getter 形态
+          // 不同（原串 vs 序列化伪形）。快照先经 textContent 触发 ensureTree
+          //（同惰性查询路径，零外部行为），再取 innerHTML 序列化——与 resync 时
+          // live 同 getter 同形式，未触碰文档 live===快照零重建；脚本变异（脚本
+          // 经查询产物落 append/move/属性面）才过门。仅 script 语料快照（resync
+          // 仅脚本面调用，无脚本文档零成本零物化）。
+          var _k120PreLive = null;
+          try {
+            if (_k120OldBody && /<script/i.test(String(markup || ''))) {
+              void _k120OldBody.textContent;
+              _k120PreLive = String(_k120OldBody.innerHTML || '');
+            }
+          } catch (_eK120pl) { _k120PreLive = null; }
         }
       } catch (_eK120doc) {}
     }

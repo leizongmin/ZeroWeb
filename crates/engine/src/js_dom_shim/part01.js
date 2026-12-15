@@ -7272,6 +7272,14 @@
         try { win.unexpectedException = _eR206o; } catch (_eR206ow) {}
       }
     }
+    // k337（wptfyi-html，2026-12-16）：k120 印章臂序列化面 resync——脚本变异经
+    // 查询产物落 body 视图（树 A），k120 深树（树 B）自原始 markup 一次建，
+    // serializeTree 消费面读不到脚本变异（scripted adoption01/ark 恒 id="A"/
+    // size="4"）。脚本体与注册 onload 处理器执行完调 k120 块定义的
+    // doc.__zwK120Resync()——无印章臂文档无此方法零变化；无脚本段早退同零变化。
+    try {
+      if (doc && typeof doc.__zwK120Resync === 'function') doc.__zwK120Resync();
+    } catch (_eK120rsc) {}
   }
   // 刀㊹b（wptfyi-dom s10k44b）face W 导出桥——document.write 落帧执行链
   //（part03 write 钩消费；跨 IIFE 用 globalThis 桥，__zwApplyIframeHashEntry
