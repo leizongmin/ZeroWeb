@@ -1182,6 +1182,7 @@ pub(crate) fn sync_inline_child_boxes_from_ifc_with_ancestors(
     inline_ctx: &InlineFormattingContext,
     styles: &HashMap<NodeId, ComputedStyle>,
     owner_ancestors: &HashMap<NodeId, Vec<NodeId>>,
+    doc: &Document,
 ) {
     static FRAG_POS_ON: std::sync::LazyLock<bool> =
         std::sync::LazyLock::new(|| std::env::var("ZW_INLINE_FRAG_POS").as_deref() != Ok("0"));
@@ -1230,6 +1231,39 @@ pub(crate) fn sync_inline_child_boxes_from_ifc_with_ancestors(
     for (line_idx, line) in inline_ctx.lines.iter().enumerate() {
         for run in &line.runs {
             let y = if vertical { run.y } else { run.y + line.y };
+            // R-s1027a：R2156 虚拟包装自身文本 fragment bbox 记账（容器坐标，盒缘
+            // 口径同 R5295 = x − 自身 pl；fragment 带参与终末合成回填的包装并集）。
+            // run 归因两形：元素扁平 run 归元素 id（collect_flat_inline_children），
+            // 容器直接文本子 run 归**文本节点 id**（NodeKind::Text 臂）——归一键 =
+            // 元素 run 自身、文本 run 取父（最近 inline 元素，即归账目标）。vertical
+            // 域不记（合成回填仅水平域，记账口径轴语义不同）；空白 run 不记（无
+            // 几何贡献）。is_r2156_virtual_inline 含 BFS 下探——非 inline display
+            // 先廉价预筛挡掉绝大多数 run。
+            // OPTIMIZATION: skip 形态稀少，预筛后 BFS 只落在真实候选上。
+            let frag_owner = match doc.get(run.node_id) {
+                Some(n) if matches!(n.kind, NodeKind::Element(_)) => Some(run.node_id),
+                _ => doc.parent_node(run.node_id),
+            };
+            if !vertical
+                && !run.text.is_empty()
+                && frag_owner
+                    .and_then(|oid| styles.get(&oid))
+                    .is_some_and(|s| matches!(s.display, DisplayValue::Inline))
+                && frag_owner
+                    .is_some_and(|oid| crate::engine::inline_wrapper_box::is_r2156_virtual_inline(oid, doc, styles))
+                && let Some(oid) = frag_owner
+            {
+                let bx = run.x - run.padding_left;
+                let entry = box_node
+                    .virtual_wrapper_frag_bboxes
+                    .get_or_insert_with(Default::default)
+                    .entry(oid)
+                    .or_insert((bx, y, bx + run.width, y + run.height));
+                entry.0 = entry.0.min(bx);
+                entry.1 = entry.1.min(y);
+                entry.2 = entry.2.max(bx + run.width);
+                entry.3 = entry.3.max(y + run.height);
+            }
             // R5295：盒缘口径首建换算——非空首片段 x − 自身 pl，空片段 x 即盒缘。
             let first_box_x = if run.text.is_empty() {
                 run.x
@@ -1771,6 +1805,46 @@ fn sync_inline_block_positions_from_ifc(
     }
 
     matched_any
+}
+
+/// R4941/R-s1027a：提升原子行内级盒（R2156 skip 提升为容器 taffy Absolute 直子，
+/// DOM 父 ≠ 本容器）的 IFC 行位同步——tree.rs 提升点注释承诺的
+/// `sync_hoisted_atomic_positions_from_ifc` 补实现。IFC 对包装内原子与容器直子
+/// 同构发原子 run（font_size=0 标记），片段即行位真值源；缺省 taffy static 位是
+/// 块堆叠形（label 内 checkbox 探针停在 (4,42) 第二行行首实证），包装文本在首行
+/// 时包装合成并集被假原子位拉出跨行大盒（gBCR 154x58 应 50x23）。
+/// 逐盒独立匹配（缺片段不动该盒），不并入直子 R4234 all-or-nothing——提升盒缺
+/// 片段不得殃及同容器直子行位（直子 bail 语义原样保留）。仅水平域（R2156 skip
+/// 同域；vertical 的 run.x 是列坐标，轴语义不同不消费）。
+fn sync_hoisted_atomic_positions_from_ifc(
+    box_node: &mut LayoutBox,
+    inline_ctx: &InlineFormattingContext,
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+) {
+    if inline_ctx.vertical {
+        return;
+    }
+    let fragments = inline_ctx.all_fragments_with_line_y();
+    for child in &mut box_node.children {
+        if child.is_absolute || child.is_fixed {
+            continue;
+        }
+        let Some(child_id) = child.node_id else {
+            continue;
+        };
+        if !is_hoisted_atomic_child(doc, box_node.node_id, child_id, styles) {
+            continue;
+        }
+        let Some(fragment) = fragments
+            .iter()
+            .find(|fragment| fragment.node_id == child_id && fragment.font_size == 0.0 && fragment.width > 0.0)
+        else {
+            continue;
+        };
+        child.x = fragment.x;
+        child.y = fragment.y;
+    }
 }
 
 /// R4043：节点（不含自身）的后代树中是否存在**块级元素**（display 非 inline 家族）。
@@ -4298,12 +4372,14 @@ fn remeasure_text_with_float_exclusions_inner(
             if !r5215_mixed_container {
                 // R5232：归因节点祖先链映射供盒 x 收紧到子孙内容首缘。
                 let owner_ancestors = build_inline_owner_ancestor_map(doc, box_node.node_id.unwrap_or(dom_id), styles);
-                sync_inline_child_boxes_from_ifc_with_ancestors(box_node, &inline_ctx, styles, &owner_ancestors);
+                sync_inline_child_boxes_from_ifc_with_ancestors(box_node, &inline_ctx, styles, &owner_ancestors, doc);
                 // R4234：atomic inline（img / inline-block）子盒位置同步——排除感知 IFC 把
                 // 行首原子盒下推/缩排后，其 LayoutBox 若停在 taffy 块堆叠位（float-unaware）
                 // 会与 float 重叠（c414-flt-fit-001 的 br img 落在首行起点）。all-or-nothing
                 // 语义（任一 atomic 子缺 fragment 即整体不动）防半同步撕裂。
                 sync_inline_block_positions_from_ifc(box_node, &inline_ctx, doc, styles);
+                // R4941：提升原子行内级盒行位同步（承诺函数补实现，见 fn 文档）。
+                sync_hoisted_atomic_positions_from_ifc(box_node, &inline_ctx, doc, styles);
                 // R5446：嵌套 float 目标位回写（sync 已定 wrapper 盒几何，父链偏移取现值）。
                 if !nested.is_empty() {
                     let targets: Vec<(NodeId, f32, f32)> = nested
@@ -5782,7 +5858,7 @@ pub(crate) fn remeasure_inline_only_containers(
         mirror_run_fonts_to_inline_child_boxes(&inline_ctx, box_node, doc, styles);
         // R5232：归因节点祖先链映射供盒 x 收紧到子孙内容首缘。
         let owner_ancestors = build_inline_owner_ancestor_map(doc, box_node.node_id.unwrap_or(dom_id), styles);
-        sync_inline_child_boxes_from_ifc_with_ancestors(box_node, &inline_ctx, styles, &owner_ancestors);
+        sync_inline_child_boxes_from_ifc_with_ancestors(box_node, &inline_ctx, styles, &owner_ancestors, doc);
 
         // R4428 viv：vertical 的物理高（行内轴 extent）= **最深列深**（max run.y+run.height）；
         // total_height()（Σ line.height = Σ 列宽）是**块轴**跨度，属物理宽。
@@ -6121,6 +6197,8 @@ pub(crate) fn remeasure_inline_only_containers(
         let via_fallback =
             !via_refresh && pure_inline_container && inline_ctx.reuse_positions_valid_without_refresh(&final_sizes);
         if (via_refresh || via_fallback) && sync_inline_block_positions_from_ifc(box_node, &inline_ctx, doc, styles) {
+            // R4941：提升原子行内级盒行位同步（同主路径，见 fn 文档）。
+            sync_hoisted_atomic_positions_from_ifc(box_node, &inline_ctx, doc, styles);
             store_font_sizes_from_ifc(&inline_ctx, box_node, doc, styles);
             if via_refresh {
                 positioned_inline_blocks.insert(dom_id);

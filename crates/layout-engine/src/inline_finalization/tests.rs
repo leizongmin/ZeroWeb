@@ -555,7 +555,7 @@ fn r4297_wrapped_inline_child_anchors_to_first_fragment_line() {
         }],
         ..LayoutBox::default()
     };
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new());
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new(), &doc);
     let child = &root.children[0];
     let span_line_y = context
         .lines
@@ -612,7 +612,7 @@ fn r4297_preceded_by_text_sibling_takes_fragment_x() {
         }],
         ..LayoutBox::default()
     };
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new());
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new(), &doc);
     assert!(
         (root.children[0].x - frag_x).abs() < 0.5,
         "span 盒 x 应取 fragment 位 {}（taffy 块堆叠位 = 行首 0 会覆盖前驱「AB」），实际 {}",
@@ -656,7 +656,7 @@ fn r4297_vertical_padding_baked_into_height_and_replaced_skipped() {
         }],
         ..LayoutBox::default()
     };
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new());
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new(), &doc);
     assert_eq!(root.children[0].y, 7.0, "替换元素不走文本路径：y 不动");
     assert_eq!(root.children[0].width, 30.0, "替换元素：宽不动");
 
@@ -673,7 +673,7 @@ fn r4297_vertical_padding_baked_into_height_and_replaced_skipped() {
         }],
         ..LayoutBox::default()
     };
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root2, &context, &styles, &HashMap::new());
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root2, &context, &styles, &HashMap::new(), &doc);
     let child = &root2.children[0];
     let line_y = context.lines[0].y;
     let frag_h = context.all_fragments_with_line_y()[0].height;
@@ -734,7 +734,7 @@ fn slice13_inline_rect_is_content_area_not_line_box() {
         }],
         ..LayoutBox::default()
     };
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new());
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new(), &doc);
     let child = &root.children[0];
     let (line_y, baseline_y) = (context.lines[0].y, context.lines[0].baseline_y);
     // 树回归守卫：布局树保持行盒几何（流 bookkeeping 不变——pivot 语义核心）。
@@ -795,7 +795,7 @@ fn slice13_inline_rect_normal_line_height_height_preserved() {
         }],
         ..LayoutBox::default()
     };
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new());
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new(), &doc);
     let child = &root.children[0];
     let (line_y, baseline_y) = (context.lines[0].y, context.lines[0].baseline_y);
     let reported = child
@@ -849,7 +849,7 @@ fn slice13_inline_rect_ahem_uses_ahem_ratios() {
         }],
         ..LayoutBox::default()
     };
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new());
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new(), &doc);
     let child = &root.children[0];
     let (line_y, baseline_y) = (context.lines[0].y, context.lines[0].baseline_y);
     let reported = child.inline_reported_rect.expect("Ahem 单行 inline 应记录上报矩形");
@@ -923,7 +923,7 @@ fn slice13_same_line_nested_font_sizes_anchor_content_area() {
         ],
         ..LayoutBox::default()
     };
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new());
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new(), &doc);
     let (line_y, baseline_y) = (context.lines[0].y, context.lines[0].baseline_y);
     let span_child = &root.children[0];
     let span_reported = span_child.inline_reported_rect.expect("同线嵌套 span 应记录上报矩形");
@@ -960,7 +960,7 @@ fn slice13_same_line_nested_font_sizes_anchor_content_area() {
         }],
         ..LayoutBox::default()
     };
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut span_root, &span_ctx, &styles, &HashMap::new());
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut span_root, &span_ctx, &styles, &HashMap::new(), &doc);
     let b_reported = span_root.children[0].inline_reported_rect.expect("b 应记录上报矩形");
     let b_line = &span_ctx.lines[0];
     assert!(
@@ -1013,7 +1013,7 @@ fn slice13_multiline_wrapped_inline_keeps_union_path() {
         }],
         ..LayoutBox::default()
     };
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new());
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new(), &doc);
     let child = &root.children[0];
     assert!(
         child.inline_reported_rect.is_none(),
@@ -1104,7 +1104,7 @@ fn slice13rw_provider_single_line_multi_run_keeps_union_tree() {
         }],
         ..LayoutBox::default()
     };
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new());
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new(), &doc);
     let child = &root.children[0];
     let (line_y, baseline_y) = (context.lines[0].y, context.lines[0].baseline_y);
     // 树 = union 行盒几何（provider 度量 0.6/−0.1 的锚定 y = baseline−0.6fs、
@@ -1175,7 +1175,7 @@ fn slice13rw_provider_count1_anchor_in_tree_preserved() {
         }],
         ..LayoutBox::default()
     };
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new());
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new(), &doc);
     let child = &root.children[0];
     let (line_y, baseline_y) = (context.lines[0].y, context.lines[0].baseline_y);
     // count==1 + provider：锚定**入树**（y = baseline − 0.6fs，h = 0.7fs = 9.1，
@@ -1240,7 +1240,7 @@ fn slice13rw_reported_rect_is_border_box_with_padding_border() {
         }],
         ..LayoutBox::default()
     };
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new());
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new(), &doc);
     let child = &root.children[0];
     let (line_y, baseline_y) = (context.lines[0].y, context.lines[0].baseline_y);
     let reported = child
@@ -1312,7 +1312,7 @@ fn slice13rw_excluded_inline_reports_none_and_keeps_geometry() {
     // relative 臂：child.is_relative = true → 分支跳过。
     let mut root_rel = make_root();
     root_rel.children[0].is_relative = true;
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root_rel, &context, &styles, &HashMap::new());
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root_rel, &context, &styles, &HashMap::new(), &doc);
     let child = &root_rel.children[0];
     assert!(child.inline_reported_rect.is_none(), "relative inline 不记录上报矩形");
     assert_eq!(
@@ -1326,7 +1326,7 @@ fn slice13rw_excluded_inline_reports_none_and_keeps_geometry() {
     context_v.layout(&doc, container, &styles);
     context_v.vertical = true;
     let mut root_v = make_root();
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root_v, &context_v, &styles, &HashMap::new());
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root_v, &context_v, &styles, &HashMap::new(), &doc);
     let child = &root_v.children[0];
     assert!(child.inline_reported_rect.is_none(), "vertical inline 不记录上报矩形");
     assert_eq!(
@@ -1375,7 +1375,7 @@ fn slice16_va_middle_pins_own_baseline_anchor() {
         }],
         ..LayoutBox::default()
     };
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new());
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new(), &doc);
     let child = &root.children[0];
     let line_y = context.lines[0].y;
     let reported = child
@@ -1448,7 +1448,7 @@ fn slice16_provider_arm_va_middle_pins_own_baseline_anchor() {
         }],
         ..LayoutBox::default()
     };
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new());
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new(), &doc);
     let child = &root.children[0];
     let line_y = context.lines[0].y;
     let frag = &context.lines[0].runs[0];
@@ -1529,7 +1529,7 @@ fn slice16_va_sub_super_shift_own_baseline_by_03em() {
                 }],
                 ..LayoutBox::default()
             };
-            sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new());
+            sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new(), &doc);
             root.children[0]
                 .inline_reported_rect
                 .expect("单行 inline 应记录上报矩形")
@@ -1592,7 +1592,7 @@ fn slice16_va_top_bottom_texttop_textbottom_anchor_own_baseline() {
             }],
             ..LayoutBox::default()
         };
-        sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new());
+        sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new(), &doc);
         let child = &root.children[0];
         let line_y = context.lines[0].y;
         let frag = &context.lines[0].runs[0];
@@ -1647,7 +1647,7 @@ fn slice16_va_baseline_arm_pins_line_baseline_anchor_unchanged() {
         }],
         ..LayoutBox::default()
     };
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new());
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new(), &doc);
     let child = &root.children[0];
     let (line_y, baseline_y) = (context.lines[0].y, context.lines[0].baseline_y);
     let reported = child.inline_reported_rect.expect("单行 inline 应记录上报矩形");
@@ -1756,7 +1756,7 @@ fn slice16_va_length_percentage_resolved_and_lifted() {
             }],
             ..LayoutBox::default()
         };
-        sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new());
+        sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new(), &doc);
         let reported = root.children[0]
             .inline_reported_rect
             .expect("单行 inline 应记录上报矩形");
@@ -1772,7 +1772,7 @@ fn slice16_va_length_percentage_resolved_and_lifted() {
             }],
             ..LayoutBox::default()
         };
-        sync_inline_child_boxes_from_ifc_with_ancestors(&mut ctrl_root, &ctrl_context, &ctrl_styles, &HashMap::new());
+        sync_inline_child_boxes_from_ifc_with_ancestors(&mut ctrl_root, &ctrl_context, &ctrl_styles, &HashMap::new(), &doc);
         let baseline_reported = ctrl_root.children[0]
             .inline_reported_rect
             .expect("单行 inline 应记录上报矩形");
@@ -1910,7 +1910,7 @@ fn test_sync_inline_box_x_tightens_to_descendant_first_edge() {
     // spacer（element-first 折入落流，x = cursor 0 + bl 2 = 2），min_x 收到内容
     // 前缘 → 旧式 −bl 双扣后恰得 0（R4297-F 式在 fold 落流 + raw ml 0 时代退化
     // 为正确值）；折回段独占 min_x 的旧前提随 spacer 落槽退役。
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new());
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &HashMap::new(), &doc);
     let x_legacy = root.children[0].x;
     assert!(
         x_legacy.abs() < 0.01,
@@ -1923,7 +1923,7 @@ fn test_sync_inline_box_x_tightens_to_descendant_first_edge() {
     // border 盒 = cursor 0 + ml 0 = 0，border 在盒内消费；R5232 初版 −2 系
     // 「box = 内容首缘 − bl」margin 盒语义误设，随 R5248 退役）。
     let map = super::build_inline_owner_ancestor_map(&doc, container, &styles);
-    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &map);
+    sync_inline_child_boxes_from_ifc_with_ancestors(&mut root, &context, &styles, &map, &doc);
     let x_tightened = root.children[0].x;
     assert!(
         x_tightened.abs() < 0.01,

@@ -41,7 +41,8 @@ fn synthesis_on() -> bool {
 
 /// 与 tree.rs R2156 skip 判据同源（同条件才可能有被跳过的包装）：
 /// inline + 非 abspos/fixed + 含嵌套原子后代 + 子树无 ooflow + 无 in-flow 块级子（R57）。
-fn is_r2156_virtual_inline(id: NodeId, doc: &Document, styles: &HashMap<NodeId, ComputedStyle>) -> bool {
+/// R-s1027a：`inline_finalization` sync 记账同判据复用（文本 fragment 归账消费）。
+pub(crate) fn is_r2156_virtual_inline(id: NodeId, doc: &Document, styles: &HashMap<NodeId, ComputedStyle>) -> bool {
     let Some(s) = styles.get(&id) else {
         return false;
     };
@@ -85,6 +86,7 @@ fn virtual_chain(
     owner: NodeId,
     doc: &Document,
     styles: &HashMap<NodeId, ComputedStyle>,
+    frag_bboxes: Option<&crate::NodeIdMap<(f32, f32, f32, f32)>>,
 ) -> Vec<NodeId> {
     let Some(mut cur) = start else {
         return Vec::new();
@@ -97,7 +99,9 @@ fn virtual_chain(
         if !is_r2156_virtual_inline(parent, doc, styles) {
             break;
         }
-        if !subtree_has_no_text(doc, parent) {
+        // R-s1027a：含文本包装放行入链——几何须并集自身文本 fragment 带（p109
+        // 挂账展开）；无记账（vertical / R5215 混排跳过面）维持不入链（豁免）。
+        if !subtree_has_no_text(doc, parent) && !frag_bboxes.is_some_and(|m| m.contains_key(&parent)) {
             break;
         }
         chain.push(parent);
@@ -166,18 +170,36 @@ impl Frame {
     }
 }
 
-/// 单层包装盒：几何 = 分组子盒并集 ± 自身 frame；子坐标换基到包装内容盒。
-fn wrap_one(id: NodeId, style: Option<&ComputedStyle>, mut children: Vec<LayoutBox>) -> LayoutBox {
+/// 单层包装盒：几何 = 分组子盒并集 ∪ 自身文本 fragment 带（R-s1027a，CSSOM View
+/// gBCR = 元素与全部子孙 border box 并集；文本带属包装自身内容）± 自身 frame；
+/// 子坐标换基到包装内容盒。文本带不入 children（文本由 paint 按 IFC run 绘制，
+/// 不进盒树）。
+fn wrap_one(
+    id: NodeId,
+    style: Option<&ComputedStyle>,
+    own_frag: Option<(f32, f32, f32, f32)>,
+    mut children: Vec<LayoutBox>,
+) -> LayoutBox {
     let f = Frame::of(style);
-    let min_x = children.iter().map(|c| c.x - f.left()).fold(f32::INFINITY, f32::min);
-    let min_y = children.iter().map(|c| c.y - f.top()).fold(f32::INFINITY, f32::min);
+    let min_x = children
+        .iter()
+        .map(|c| c.x - f.left())
+        .chain(own_frag.iter().map(|b| b.0 - f.left()))
+        .fold(f32::INFINITY, f32::min);
+    let min_y = children
+        .iter()
+        .map(|c| c.y - f.top())
+        .chain(own_frag.iter().map(|b| b.1 - f.top()))
+        .fold(f32::INFINITY, f32::min);
     let max_x = children
         .iter()
         .map(|c| c.x + c.width + f.right())
+        .chain(own_frag.iter().map(|b| b.2 + f.right()))
         .fold(f32::NEG_INFINITY, f32::max);
     let max_y = children
         .iter()
         .map(|c| c.y + c.height + f.bottom())
+        .chain(own_frag.iter().map(|b| b.3 + f.bottom()))
         .fold(f32::NEG_INFINITY, f32::max);
     let (x, y) = (min_x, min_y);
     let width = (max_x - min_x).max(0.0);
@@ -210,11 +232,17 @@ fn wrap_one(id: NodeId, style: Option<&ComputedStyle>, mut children: Vec<LayoutB
 }
 
 /// 链按 DOM 由外到内存储（chain[0]=最外层）；自链尾（最内层）向链首逐层包裹：
-/// [a, span] → a-box(span-box(child))，与 DOM 嵌套一致。
-fn build_nested(chain: &[NodeId], styles: &HashMap<NodeId, ComputedStyle>, children: Vec<LayoutBox>) -> LayoutBox {
+/// [a, span] → a-box(span-box(child))，与 DOM 嵌套一致。各层文本带以容器坐标
+/// 参与该层并集（同提升原子盒基）。
+fn build_nested(
+    chain: &[NodeId],
+    styles: &HashMap<NodeId, ComputedStyle>,
+    frag_bboxes: Option<&crate::NodeIdMap<(f32, f32, f32, f32)>>,
+    children: Vec<LayoutBox>,
+) -> LayoutBox {
     let mut boxed = children;
     for id in chain.iter().rev() {
-        boxed = vec![wrap_one(*id, styles.get(id), boxed)];
+        boxed = vec![wrap_one(*id, styles.get(id), frag_bboxes.and_then(|m| m.get(id)).copied(), boxed)];
     }
     boxed.pop().expect("链非空，循环至少包裹一层")
 }
@@ -233,7 +261,11 @@ pub(crate) fn synthesize_inline_wrapper_boxes_final(
         synthesize_inline_wrapper_boxes_final(child, doc, styles);
     }
     let htb = matches!(root.writing_mode, WritingModeValue::HorizontalTb);
-    synthesize_inline_wrapper_boxes(&mut root.children, root.node_id, htb, doc, styles);
+    // 记账多数盒为 None（堆侧化零分配）——借用期用栈上空表兜（NodeIdMap::new
+    // 不分配，热路径无额外开销）。
+    let empty_frag_bboxes = crate::NodeIdMap::default();
+    let frag_bboxes = root.virtual_wrapper_frag_bboxes.as_deref().unwrap_or(&empty_frag_bboxes);
+    synthesize_inline_wrapper_boxes(&mut root.children, root.node_id, htb, doc, styles, frag_bboxes);
 }
 
 /// 单层容器回填：把被提升为容器 taffy 直子的原子盒按 DOM 祖先链嵌回虚拟
@@ -244,6 +276,7 @@ fn synthesize_inline_wrapper_boxes(
     htb: bool,
     doc: &Document,
     styles: &HashMap<NodeId, ComputedStyle>,
+    frag_bboxes: &crate::NodeIdMap<(f32, f32, f32, f32)>,
 ) {
     if !synthesis_on() || !htb {
         return;
@@ -253,7 +286,7 @@ fn synthesize_inline_wrapper_boxes(
     };
     let chains: Vec<Vec<NodeId>> = children_boxes
         .iter()
-        .map(|c| virtual_chain(c.node_id, owner, doc, styles))
+        .map(|c| virtual_chain(c.node_id, owner, doc, styles, Some(frag_bboxes)))
         .collect();
     if chains.iter().all(|c| c.is_empty()) {
         return;
@@ -288,7 +321,8 @@ fn synthesize_inline_wrapper_boxes(
             .iter()
             .map(|&i| original[i].take().expect("未消费子盒"))
             .collect();
-        wrapped.push(build_nested(chain, styles, grouped));
+        let out = build_nested(chain, styles, Some(frag_bboxes), grouped);
+        wrapped.push(out);
     }
     *children_boxes = wrapped;
 }

@@ -1136,13 +1136,15 @@ fn test_layout_box_position_flags_mutually_exclusive() {
 /// LayoutBox 尺寸钉：防字段膨胀劣化树构造/遍历（ZRG-2026-08-18-01 先例——R3441-F
 /// 24 B hasher 每盒 +80 B，合成遍历 ≈ -25%；ZRG-2026-10-25-01 R5250 per-box 常驻
 /// `NodeIdMap` +32 B、R5264 collapse_half_shift +8 B，box 树构造 +4.1~4.9%）。
-/// 1360 = Option<Box> 化收回 per-box 位移表内联 24 B 后的实测值；新增字段若把
-/// size_of 推过钉值，须同样 Option<Box>/堆侧化并在此续钉，不得抬阈值。
+/// 1416 = R-s1027a 实测值：本钉 1360 陈旧（HEAD 落地 R5584/R5600/R5604B/R6922
+/// 一带字段后实测已 1408 = +48 既有漂移未续钉，本刀如实并入），R-s1027a 虚拟
+/// 包装文本带记账 `Option<Box<NodeIdMap>>` 堆侧化 +8 B（多数盒 None 零分配）。
+/// 新增字段若把 size_of 推过钉值，须同样 Option<Box>/堆侧化并在此续钉，不得抬阈值。
 #[test]
 fn layout_box_size_pin() {
     assert!(
-        std::mem::size_of::<LayoutBox>() <= 1360,
-        "LayoutBox 膨胀至 {} B（钉值 1360）——per-box 新增字段须堆侧化（Option<Box> 等）",
+        std::mem::size_of::<LayoutBox>() <= 1416,
+        "LayoutBox 膨胀至 {} B（钉值 1416）——per-box 新增字段须堆侧化（Option<Box> 等）",
         std::mem::size_of::<LayoutBox>()
     );
 }

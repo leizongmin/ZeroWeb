@@ -854,6 +854,16 @@ pub struct LayoutBox {
     /// content 口径当场生效，此字段供 paint 文本原点（text-only cell 的 IFC 走
     /// border+padding 推导，无子盒可平移）同源消费，语义同 `valign_offset`。
     pub collapse_half_shift: (f32, f32),
+    /// R-s1027a：R2156 虚拟 inline 包装**自身名下**文本 fragment 的容器坐标 bbox
+    /// 并集（key = 包装元素 NodeId，value = (min_x, min_y, max_x, max_y)；盒缘
+    /// 口径同 [`LayoutBox`] R5295 = 首片段 x − 自身 padding_left，y = fragment
+    /// y + line.y 绝对位）。sync 期记账（[`crate::inline_finalization`]）、终末
+    /// 合成回填消费（[`crate::engine::inline_wrapper_box`]）——含文本虚拟包装的
+    /// 合成盒 = 提升原子子盒并集 ∪ 自身文本 fragment 带（模块文档 p109 挂账
+    /// 展开：此前仅合成子树无文本包装，含文本包装 gBCR 恒 0×0）。vertical /
+    /// R5215 混排跳过面不记账 = 回填端维持无盒豁免。堆侧化（`Option<Box>` 8 B，
+    /// 多数盒无虚拟包装 = None 零分配，`layout_box_size_pin` 钉约束）。
+    pub virtual_wrapper_frag_bboxes: Option<Box<NodeIdMap<(f32, f32, f32, f32)>>>,
 }
 
 impl LayoutBox {
@@ -992,6 +1002,7 @@ impl Default for LayoutBox {
             text_node_ws_overrides: NodeIdMap::default(),
             text_node_glyph_verticals: NodeIdMap::default(),
             inline_relpos_shifts: None,
+            virtual_wrapper_frag_bboxes: None,
             text_node_letter_spacing: NodeIdMap::default(),
             text_node_word_spacing: NodeIdMap::default(),
             text_node_line_heights: NodeIdMap::default(),
