@@ -13393,7 +13393,7 @@
                 _zwK263SnapshotContentBeforeDetach(child);
               }
               try { if (typeof __zw_remove === 'function') __zw_remove(_r125Wire); } catch (_eR125r) {}
-              _zwMarkRemoved(_r125Sel, child && child.__zwHandle);
+              _zwMarkRemoved(_r125Sel, child && child.__zwHandle, _zwK411SigOf(child));
               // d61（wptfyi-editing T1 dead-anchor，2026-11-19）：摘挂 wire 章 stamp——
               // CE 域线章重算后摘挂键（`父 > tag:nth-child(k)`）与身份章分叉；同批
               // 摘→重插（join 移动面）的回插 child_selector 若仍用身份章，引擎 R361
@@ -15153,7 +15153,7 @@
               } catch (_e38pp) {}
               _zwRemoveIframeWindowClientForNode(oldChild);
               __zw_remove(oldChild.__zwSelector);
-              _zwMarkRemoved(oldChild.__zwSelector, oldChild && oldChild.__zwHandle);
+              _zwMarkRemoved(oldChild.__zwSelector, oldChild && oldChild.__zwHandle, _zwK411SigOf(oldChild));
               // R140：live childNodes 同步（replaceChild 的 remove 段）。
               try {
                 if (globalThis._zwLiveNLSync && sel && globalThis._zwLiveNLSync[sel]) {
@@ -15519,7 +15519,7 @@
               _zwK260SnapshotAttrsBeforeRemove(ceSelf, sel);
               _zwK263SnapshotContentBeforeDetach(ceSelf);
               __zw_remove(_k261Wire);
-              _zwMarkRemoved(sel, handle);
+              _zwMarkRemoved(sel, handle, _zwK411SigOf(ceSelf));
               try { ceSelf.__zwLastRemoveWireSel = _k261Wire; } catch (_eK261s) {}
             }
             // WAB2-M3-s2：移除子树含全屏元素 → fullscreenElement 同步置 null + 异步 change
@@ -15665,7 +15665,7 @@
               _insertAdjacentVariadic(sel, 'beforebegin', arguments, false);
               _zwRemoveIframeWindowClientForNode(_makeProxy(sel, handle));
               if (handle) { __zw_remove_handle(handle); if (typeof _zwMarkRemovedHandle === 'function') _zwMarkRemovedHandle(handle); }
-              else { __zw_remove(sel); if (typeof _zwMarkRemoved === 'function') _zwMarkRemoved(sel, handle); }
+              else { __zw_remove(sel); if (typeof _zwMarkRemoved === 'function') _zwMarkRemoved(sel, handle, _zwK411SigOf(this)); }
               // R5246（html-semantics M2 切片 43）：self-removal 的**父桶记账**——上方两路只
               // 覆盖 apply 面（Remove/RemoveHandle mutation）与 sel/handle 字符串标记表
               //（parentNode/isConnected 读），合并视图子读（childNodes overlay

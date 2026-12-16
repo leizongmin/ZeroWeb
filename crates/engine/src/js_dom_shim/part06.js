@@ -14200,7 +14200,7 @@
         }
         _zwRemoveIframeWindowClientForNode(c);
         try { __zw_remove(c.__zwSelector); } catch (_e2) {}
-        if (typeof _zwMarkRemoved === 'function') _zwMarkRemoved(c.__zwSelector, c && c.__zwHandle);
+        if (typeof _zwMarkRemoved === 'function') _zwMarkRemoved(c.__zwSelector, c && c.__zwHandle, _zwK411SigOf(c));
       }
       return c;
     },

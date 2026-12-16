@@ -1462,7 +1462,31 @@
     // 尚未应用、快照仍含该元素）连接性立即为否（R34xx parentNode 同款语义；touch 抬起
     // 悬停拆除对已移除 hover 目标不再派 out/leave@已移除元素——WPT after_target_removed
     // ?touch「pointerleave@parent 无 out@child」断言面）。
-    if (_zwIsRemoved(sel)) return false;
+    // 刀k412（wptfyi-html，2026-12-17）：地址键控墓碑的易主驱逐——「remove→尾部重插
+    // 改址」（popover-utils assertIsFunctionalPopover 形，k403 键域错位残留域：sel 形
+    // proxy 身份章不在 __zwSelector 属性面，k403 节点锚定 unmark 键域不可达）后，旧
+    // 地址宿主侧由后继元素占用（contains 真值在档）而墓碑残键仍指旧元素 → 同址异元素
+    // 假阴（k411 判定面 tomb=true ct=1 直证）。mark 时随存元素身份签名（_zwMarkRemoved
+    // 第三参，tag#id|dt:data-test|cl:class，_zwK411SigOf）；此处宿主侧 occupant 签名异
+    // 于被标签名 → 地址已易主 → 清残墓碑、落下方常规连接判（宿主真值）。同签两窗保持
+    // 同步移除语义不动（uievents after_target_removed 钉面）：宿主未 apply 窗
+    // occupant=被移除元素自身（签名同）；shim 融合视图已反映移除窗 qSA miss（null →
+    // false）。签名缺省（调用点未传/无 tag）→ true → 不可证易主 → 原语义。
+    if (_zwIsRemoved(sel)) {
+      var _mkSig = _zwRemovedSels[sel];
+      if (typeof _mkSig === 'string' && _mkSig) {
+        var _occ = null;
+        try { _occ = globalThis.document.querySelector(sel); } catch (_eK412q) {}
+        var _occSig = _occ ? _zwK411SigOf(_occ) : '';
+        if (_occSig && _occSig !== _mkSig) {
+          _zwUnmarkRemoved(sel);
+        } else {
+          return false;
+        }
+      } else {
+        return false;
+      }
+    }
     if (handle && _zwRemovedHandles[handle]) return false;
     if (sel) {
       if (typeof __zw_contains === 'function') {

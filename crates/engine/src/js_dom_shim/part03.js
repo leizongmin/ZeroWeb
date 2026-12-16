@@ -31870,12 +31870,30 @@
   // '#popover-id' ↔ unmark 'body > div:nth-child(2)'，残留键致后续 showPopover
   // InvalidStateError）。mark 时把 sel 键挂到节点 handle 名下，重插 unmark 全数清除。
   var _zwRemovedKeysByHandle = {};
-  function _zwMarkRemoved(sel, h) {
+  // 刀k412（wptfyi-html，2026-12-17）：元素身份签名（tag#id|dt:data-test|cl:class）
+  //——地址键控墓碑的易主判据载荷：conn 墓碑检查处对宿主侧同址 occupant 取同款签名，
+  // 异签即地址已易主（remove→尾部重插改址残留，见 part01 `_zwIsConnected` 刀k412 注）。
+  function _zwK411SigOf(node) {
+    try {
+      if (!node || !node.tagName) return '';
+      var _s = String(node.tagName).toLowerCase();
+      var _v = node.getAttribute ? node.getAttribute('id') : null;
+      if (_v) _s += '#' + _v;
+      _v = node.getAttribute ? node.getAttribute('data-test') : null;
+      if (_v) _s += '|dt:' + _v;
+      _v = node.getAttribute ? node.getAttribute('class') : null;
+      if (_v) _s += '|cl:' + _v;
+      return _s;
+    } catch (_eK411s) { return ''; }
+  }
+  function _zwMarkRemoved(sel, h, sig) {
     // 刀k409：concept-node-remove 隐 popover 收口（`_zwMarkRemovedHandle` 同款——
     // sel 形 remove 臂经由本站，eject 按条目 proxy 章匹配 sel）。
     if (typeof _zwPvEjectRemovedShowing === 'function') _zwPvEjectRemovedShowing(sel, h);
     if (sel) {
-      _zwRemovedSels[sel] = true;
+      // 刀k412：签名缺省退 true（不可证易主 → 原语义）；真值消费点（_zwIsRemoved/
+      // _zwIsRemovedNode）按 truthiness 读，字符串载荷兼容。
+      _zwRemovedSels[sel] = (sig && typeof sig === 'string' && sig) ? sig : true;
       try { if (h) { var _mkH = String(h); (_zwRemovedKeysByHandle[_mkH] = _zwRemovedKeysByHandle[_mkH] || []).push(sel); } } catch (_eMkReg) {}
       // uievents-compat M3 尾簇 5：hover 元素被移除（后续可能原位重插入）→ 记重入
       // 旗标——下一指针事件对回连的 hover 元素补派 over/enter（insert-under-cursor
