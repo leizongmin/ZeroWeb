@@ -1689,6 +1689,14 @@
       // https://html.spec.whatwg.org/multipage/popover.html#showing-a-popover
       // https://html.spec.whatwg.org/multipage/popover.html#popover-focusing-steps
       delete _expando[key + '::pvPrevFocusedR5400'];
+      // 刀k416：popover trigger 持久化——spec show popover 算法以 invoker source
+      // （options.source / invoker command 激活源，本函数入口 take 同一 `_pivSrc`）
+      // 设 popover trigger；hide 算法步移除。runner 顺序焦点导航 flat splice 模型
+      // 消费（focus navigation scope owner：showing popover 有 trigger 则内容归属
+      // trigger 的 scope）。无 source 的 showPopover() 不落槽（内容留自身文档位）。
+      // https://html.spec.whatwg.org/multipage/interaction.html#focus-navigation-scope-owner
+      delete _expando[key + '::pvTriggerR5400'];
+      try { if (_pivSrc && _pivSrc.nodeType === 1) _expando[key + '::pvTriggerR5400'] = _pivSrc; } catch (_ePtW) {}
       var _pv5400Orig = null;
       try { _pv5400Orig = _zwDialogFocusedElR4600(); } catch (_ePv5400O) {}
       try { _zwPvFocusingStepsR5400(sel, handle, key, srcProxy); } catch (_ePv5400F) {}
@@ -2198,6 +2206,7 @@
       // https://html.spec.whatwg.org/multipage/popover.html#hiding-a-popover
       var _pv5400Pf = _expando[key + '::pvPrevFocusedR5400'];
       delete _expando[key + '::pvPrevFocusedR5400'];
+      delete _expando[key + '::pvTriggerR5400']; // 刀k416：hide 移除 popover trigger（spec hide popover 算法）
       if (_pv5400Pf && focusRestore) {
         var _pv5400Ok = false;
         try {
@@ -2282,7 +2291,7 @@
         // 刀k265：'@h' 收养槽解析回 live sel 域（同 LD walk）。
         try { p = _zwPvAdoptLiveProxy(k); } catch (_ePvDhWf) { p = null; } // 刀k265：'@h' 槽回 live sel 域
       }
-      if (!p) { delete _zwTopLayer[k]; _zwPvCleanupMode(k); if (k in _zwPvPosCache) delete _zwPvPosCache[k]; delete _expando[k + '::pvPrevFocusedR5400']; continue; }
+      if (!p) { delete _zwTopLayer[k]; _zwPvCleanupMode(k); if (k in _zwPvPosCache) delete _zwPvPosCache[k]; delete _expando[k + '::pvPrevFocusedR5400']; delete _expando[k + '::pvTriggerR5400']; continue; } // 刀k416：trigger 槽同清
       var contained = false;
       try { contained = (p === removedRoot) || !!(removedRoot.contains && removedRoot.contains(p)); } catch (_ePv167c) {}
       try { if (!p.isConnected) contained = true; } catch (_ePvDhic) {}
@@ -2293,6 +2302,7 @@
       _zwPvCleanupMode(k);
       if (k in _zwPvPosCache) delete _zwPvPosCache[k]; // 刀168：position 快照失效
       delete _expando[k + '::pvPrevFocusedR5400']; // 刀171：disconnect 隐不还原焦点（spec hide popover(element, false, …)），簿记同清
+      delete _expando[k + '::pvTriggerR5400']; // 刀k416：trigger 槽同清
     }
     _zwK215PushShowing(); // 刀k215：disconnect 清态同步推 gCS 通道（循环尾单次全量推送，幂等）
   }
@@ -3173,22 +3183,24 @@
     return '';
   }
   globalThis._zwPopShowingAllSels = _zwPopShowingAllSelsRaw;
-  // 刀k276：popover 导航锚只读投影（runner 顺序焦点导航出组锚点用——spec
-  // sequential focus navigation 中 top layer 组的导航序位置锚定 invoker 文档位；
-  // _zwPopoverInvokerSourceR4400 是瞬态事件 source 通道（beforetoggle take 读删），
-  // showing 期已空——改读 R5400 previously focused 捕获（invoker.click 激活流下
-  // 焦点锚即 invoker，spec 语义等价面；focus 迁移无关显式调用 focus≠invoker 时
-  // 退化锚，无语料钉面 FIXME 挂账）。key=canonical 键（R5400 写入同形）。
-  // https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation
-  globalThis._zwPopoverNavAnchorOf = function (proxyEl) {
+  // 刀k416：popover trigger 只读投影——spec focus navigation scope owner「an
+  // element which is the popover trigger of an element in the popover showing
+  // state」：showing popover 有 trigger 则其内容归属 trigger 的 focus navigation
+  // scope（flatten 时 splice 于 trigger 文档位），无 trigger 留自身文档位。runner
+  // 顺序焦点导航 flat splice 模型消费。替代刀k276 `_zwPopoverNavAnchorOf`
+  // （pvPrevFocused 退化锚——非 trigger 语义，popover-focus-2 3F 根因，随组模型
+  // 一并退役）。槽写入见 `_zwShowPopover`（hide/disconnect 三清理点同 lifecycle）。
+  // key=canonical 键（R5400 写入同形）。
+  // https://html.spec.whatwg.org/multipage/interaction.html#focus-navigation-scope-owner
+  globalThis._zwPopoverTriggerOf = function (proxyEl) {
     try {
-      var _piKey = '';
+      var _ptKey = '';
       try {
-        _piKey = _zwPvStableKey(_elKey(proxyEl.__zwSelector, proxyEl.__zwHandle) || '', proxyEl.__zwHandle, proxyEl.__zwSelector) || '';
-      } catch (_ePi2) { _piKey = ''; }
-      if (!_piKey) return null;
-      return _expando[_piKey + '::pvPrevFocusedR5400'] || null;
-    } catch (_ePi0) { return null; }
+        _ptKey = _zwPvStableKey(_elKey(proxyEl.__zwSelector, proxyEl.__zwHandle) || '', proxyEl.__zwHandle, proxyEl.__zwSelector) || '';
+      } catch (_ePt1) { _ptKey = ''; }
+      if (!_ptKey) return null;
+      return _expando[_ptKey + '::pvTriggerR5400'] || null;
+    } catch (_ePt0) { return null; }
   };
   // 刀k215：showing 态变化同步推 gCS 通道（镜像 s373 modal 推送点——WPT test()
   // 同 turn 内 gCS 断言在下一拍前执行）。全量推送现值幂等，嵌套 show/hide 多次
