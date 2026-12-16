@@ -1,0 +1,3 @@
+ZWRT-PAGE sanitizer-api/zz-k401-mock-probe.html
+Fail sanitizer-api/zz-k401-mock-probe.html :: zz-k401-mock structure
+  assert_true: K401MOCK bridge=yes || n=2 || b=b || b.kidsIsAdded=false || b.kidsLen=0 || div=undefined || bPar=body || bParKidsIsAdded=true expected true got false

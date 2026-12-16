@@ -1,0 +1,3 @@
+ZWRT-PAGE sanitizer-api/zz-k401-mock-probe.html
+Fail sanitizer-api/zz-k401-mock-probe.html :: zz-k401 builder trees
+  assert_true: K401TREES T0=[<b> , <div> [.<b> [..."Text"]]] ~|~ T1=[<b> [.<em>] , <em> [.<div> [..<b> [...."Text"] , ..."after"]]] ~|~ T2=[<b> , <div> [.<b> , .<section> [..<b> [...."Text"] , ..."after"]]] ~|~ T3=[<b> , <div> [.<b> [..."x"] , .."y"] , <table>] ~|~ T4=[<b> [.."1"] , <p> [.<b> [..."foo"] , .."bar"]] expected true got false

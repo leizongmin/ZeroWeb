@@ -1,0 +1,33 @@
+ZWRT-PAGE sanitizer-api/zz-k401-aaa-probe.html
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #0 "<b><i onclick="alert(1)"><div></b>x"
+  assert_true: K399A#0 UNSAFE=[<b> ~   <i> ~     onclick="alert(1)" ~ <i> ~   onclick="alert(1)" ~   <div> ~     <b> ~     "x"] SET=[<b> ~   <i> ~ <i> ~   <div> ~     <b> ~     "x"] EXP=[<b> ~   <i> ~ <i> ~   <div> ~     <b> ~     "x"] expected true got false
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #1 "<b><div>Text</b></div>"
+  assert_true: K399A#1 UNSAFE=[<b> ~ <div> ~   <b> ~     "Text"] SET=[<div> ~   "Text"] EXP=[<div> ~   "Text"] expected true got false
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #2 "<b><i><div>Text</b></div>"
+  assert_true: K399A#2 UNSAFE=[<b> ~   <i> ~ <i> ~   <div> ~     <b> ~       "Text"] SET=[<b> ~ <div> ~   <b> ~     "Text"] EXP=[<b> ~ <div> ~   <b> ~     "Text"] expected true got false
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #5 "<b>1<p>foo</b>bar"
+  assert_true: K399A#5 UNSAFE=[<b> ~   "1" ~ <p> ~   <b> ~     "foo" ~   "bar"] SET=["1" ~ <p> ~   "foobar"] EXP=["1" ~ <p> ~   "foobar"] expected true got false
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #6 "<b><div>Text</b>"
+  assert_true: K399A#6 UNSAFE=[<b> ~ <div> ~   <b> ~     "Text"] SET=[<b> ~ <b> ~   "Text"] EXP=[<b> ~ "Text" ~ <b>] expected true got false
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #12 "<b><em><div>Text</b>after"
+  assert_true: K399A#12 UNSAFE=[<b> ~   <em> ~ <em> ~   <div> ~     <b> ~       "Text" ~     "after"] SET=[<b> ~   <em> ~ <em> ~   <b> ~     "Text" ~   "after"] EXP=[<b> ~ <em> ~   "Text" ~ <em> ~   <b> ~   "after"] expected true got false
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #13 "<b><em><s><div>Text</b>after</div>more"
+  assert_true: K399A#13 UNSAFE=[<b> ~   <em> ~     <s> ~ <em> ~   <s> ~     <div> ~       <b> ~         "Text" ~       "after" ~     "more"] SET=[<b> ~   <em> ~ <em> ~   <b> ~     "Text" ~   "aftermore"] EXP=[<b> ~ <em> ~   "Text" ~ <em> ~   <b> ~   "aftermore"] expected true got false
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #14 "<b><em><u><div>Text</b>after"
+  assert_true: K399A#14 UNSAFE=[<b> ~   <em> ~     <u> ~ <em> ~   <u> ~     <div> ~       <b> ~         "Text" ~       "after"] SET=[<b> ~   <em> ~     <u> ~ <em> ~   <u> ~     <b> ~       "Text" ~     "after"] EXP=[<b> ~ <em> ~   <u> ~     "Text" ~ <em> ~   <u> ~     <b> ~   "after"] expected true got false
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #15 "<b><u><em><div>Text</b>after"
+  assert_true: K399A#15 UNSAFE=[<b> ~   <u> ~     <em> ~ <u> ~   <em> ~     <div> ~       <b> ~         "Text" ~       "after"] SET=[<b> ~   <u> ~ <u> ~   <b> ~     "Text" ~   "after"] EXP=[<b> ~ <u> ~   "Text" ~ <u> ~   <b> ~   "after"] expected true got false
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #18 "<b><div><section>Text</b>after"
+  assert_true: K399A#18 UNSAFE=[<b> ~ <div> ~   <b> ~   <section> ~     <b> ~       "Text" ~     "after"] SET=[<b> ~ <b> ~ <b> ~   "Text" ~ "after"] EXP=[<b> ~   "Text" ~ <b> ~ <b> ~ "after"] expected true got false
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #20 "<b><em><div>Text</b>after</div>more"
+  assert_true: K399A#20 UNSAFE=[<b> ~   <em> ~ <em> ~   <div> ~     <b> ~       "Text" ~     "after" ~   "more"] SET=[<b> ~   <em> ~ <em> ~   <b> ~     "Text" ~   "aftermore"] EXP=[<b> ~ <em> ~   "Text" ~ <em> ~   <b> ~   "aftermore"] expected true got false
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #29 "<table><b><div>x</b>y"
+  assert_true: K399A#29 UNSAFE=[<b> ~ <div> ~   <b> ~     "x" ~   "y" ~ <table>] SET=[<b> ~ <b> ~   "x" ~ "y" ~ <table>] EXP=[<b> ~   "x" ~ <b> ~ "y" ~ <table>] expected true got false
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #43 "<b><i><div>Text</b>after"
+  assert_true: K399A#43 UNSAFE=[<b> ~   <i> ~ <i> ~   <div> ~     <b> ~       "Text" ~     "after"] SET=[<b> ~ <b> ~   "Text" ~ "after"] EXP=[<b> ~   "Text" ~ <b> ~ "after"] expected true got false
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #46 "<b><u><em><div>Text</b>after</div>more"
+  assert_true: K399A#46 UNSAFE=[<b> ~   <u> ~     <em> ~ <u> ~   <em> ~     <div> ~       <b> ~         "Text" ~       "after" ~     "more"] SET=[<b> ~   <u> ~ <u> ~   <b> ~     "Text" ~   "aftermore"] EXP=[<b> ~ <u> ~   "Text" ~ <u> ~   <b> ~   "aftermore"] expected true got false
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #48 "<table><b><div>x</b><input type="hidden">"
+  assert_true: K399A#48 UNSAFE=[<b> ~ <div> ~   <b> ~     "x" ~   <input> ~     type="hidden" ~ <table>] SET=[<b> ~ <b> ~   "x" ~ <input> ~   type="hidden" ~ <table>] EXP=[<b> ~   "x" ~ <b> ~ <input> ~   type="hidden" ~ <table>] expected true got false
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #55 "<table><b><i><div>x</b>y</div><span>z</span>"
+  assert_true: K399A#55 UNSAFE=[<b> ~   <i> ~ <i> ~   <div> ~     <b> ~       "x" ~     "y" ~   <span> ~     "z" ~ <table>] SET=[<b> ~ <b> ~   "x" ~ "y" ~ <span> ~   "z" ~ <table>] EXP=[<b> ~   "x" ~ <b> ~ "y" ~ <span> ~   "z" ~ <table>] expected true got false
