@@ -6411,46 +6411,49 @@
   // plain 容器版合并（与 part04 R184 的 _r184NormArr plain 分支同款）：exclusive-Text
   // 兜接 + 空 Text 移除 + 递归子树；CDATA（4）与 PI（7）非 Text 不动（R184 的
   // textContent exclusive-Text 同口径）。
-  _zwParseEl.prototype.normalize = function () {
-    var tree = this._ensureMutTree();
-    var _r189Norm = function (kids, recurse) {
-      if (!kids || !kids.length) return;
-      if (recurse) {
-        for (var i = 0; i < kids.length; i++) {
-          var k = kids[i];
-          if (k && k.nodeType === 1 && k.childNodes && !k.__zwSelector && !k.__zwHandle) {
-            _r189Norm(k.childNodes, true);
-          }
+  // 刀k339（wptfyi-html）：合并核提为顶层共享函数——DocumentFragment.prototype
+  // normalize（part03，k80 路由回环 throw 修复）同语义复用；kids 为活数组（mutTree
+  // childNodes / trap 视图槽 / handle 注册表），原位重写对活读面可见。
+  function _zwPlainNormalizeKids(kids, recurse) {
+    if (!kids || !kids.length) return;
+    if (recurse) {
+      for (var i = 0; i < kids.length; i++) {
+        var k = kids[i];
+        if (k && k.nodeType === 1 && k.childNodes && !k.__zwSelector && !k.__zwHandle) {
+          _zwPlainNormalizeKids(k.childNodes, true);
         }
       }
-      var out = [];
-      var lastText = null;
-      for (var j = 0; j < kids.length; j++) {
-        var n = kids[j];
-        var isText = n && (n.nodeType === 3 || (n.__zwIsText && n.nodeType !== 7)) && n.nodeType !== 4;
-        if (isText) {
-          var dv = String(n.data != null ? n.data : (n.nodeValue != null ? n.nodeValue : ''));
-          if (lastText != null) {
-            try {
-              lastText.data = String(lastText.data != null ? lastText.data : '') + dv;
-              lastText.nodeValue = lastText.data;
-            } catch (_e189m) {}
-            continue;
-          }
-          if (dv === '') continue;
-          lastText = n;
-          out.push(n);
+    }
+    var out = [];
+    var lastText = null;
+    for (var j = 0; j < kids.length; j++) {
+      var n = kids[j];
+      var isText = n && (n.nodeType === 3 || (n.__zwIsText && n.nodeType !== 7)) && n.nodeType !== 4;
+      if (isText) {
+        var dv = String(n.data != null ? n.data : (n.nodeValue != null ? n.nodeValue : ''));
+        if (lastText != null) {
+          try {
+            lastText.data = String(lastText.data != null ? lastText.data : '') + dv;
+            lastText.nodeValue = lastText.data;
+          } catch (_e189m) {}
           continue;
         }
-        lastText = null;
+        if (dv === '') continue;
+        lastText = n;
         out.push(n);
+        continue;
       }
-      try {
-        kids.length = 0;
-        for (var w = 0; w < out.length; w++) kids.push(out[w]);
-      } catch (_e189w) {}
-    };
-    _r189Norm(tree.childNodes, true);
+      lastText = null;
+      out.push(n);
+    }
+    try {
+      kids.length = 0;
+      for (var w = 0; w < out.length; w++) kids.push(out[w]);
+    } catch (_e189w) {}
+  }
+  _zwParseEl.prototype.normalize = function () {
+    var tree = this._ensureMutTree();
+    _zwPlainNormalizeKids(tree.childNodes, true);
     return undefined;
   };
   // R156（js-dom M4）：cloneNode（WPT Element-matches init 的 `element.cloneNode(true)`

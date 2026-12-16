@@ -20987,7 +20987,17 @@
             if (_zwTagFast(sel, handle) === 'TEMPLATE') {
               try {
                 var _ihTplPx = _makeProxy(sel, handle);
-                if (_ihTplPx) _ihTplPx._zwTplContentKids = null;
+                if (_ihTplPx) {
+                  // 刀k339（wptfyi-html html5lib template 臂）：handle 域 contents 直
+                  // 喂——detached handle 无引擎树，R5241 旧形只失效不重建，k384 读链
+                  // 缺槽独立建册（空册）吞掉 setter 解析种子（serializeTree 读 content
+                  // 空）。整体替换语义＝槽全量更替为 `_ihAdded` 种子（k298 深臂已把
+                  // 嵌套模板 contents 分流进各自槽）；sel 域引擎树可重解析，保留失效
+                  // 重建原语义。
+                  // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+                  if (handle) _ihTplPx._zwTplContentKids = (_ihAdded || []).slice();
+                  else _ihTplPx._zwTplContentKids = null;
+                }
               } catch (_e5241iv) {}
             }
             if (_zwTagFast(sel, handle) === 'OUTPUT') {
@@ -21003,7 +21013,15 @@
             // R100：纯文本 innerHTML 且 handle 容器——下方 _zwRegisterTextEl 已建本地文本
             // 视图，此处不再同时入 registry（R81 textContent getter 融合两源会双计文本，
             // e2e 'Hello WorldHello World' 实证）。含 markup 时保持 registry（结构子树）。
-            if (handle && !(_ihVal.indexOf('<') < 0)) {
+            // 刀k339（wptfyi-html）：html 容器旁路纯文本快速路径——spec fragment 解析
+            // 对 html context 建 head/body 骨架（tests4/tests_innerHTML_1 html 案：纯
+            // 文本/空串期望 `| <head> | <body>`），快速路径直接清容器丢骨架。旁路后走
+            // 下方 markup 物化臂（s10k60 ctx 透传 'HTML' → 引擎 fragment 解析骨架，
+            // `__zw_parse_html_subtree` 直测 `[head, body{text}]` 实证）。非 html 容器
+            // 快速路径语义不变。
+            // https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
+            var _ihK339FastText = _ihVal.indexOf('<') < 0 && _zwTagFast(sel, handle) !== 'HTML';
+            if (handle && !_ihK339FastText) {
               // t8r：注入产物物化为真 handle 树——_zwMEl 解析代理无 .style/classList
               // 等元素接口，相对查询（_handleChildren 扫描）返回代理后站点脚本读 .style
               // 抛 TypeError（bilibili nano 播放器 volume/progress 两簇：area.innerHTML
@@ -21176,7 +21194,7 @@
                 }
               } catch (_e131ih) {}
             }
-            else if (handle && _ihVal.indexOf('<') < 0) _handleChildren[handle] = [];
+            else if (handle && _ihK339FastText) _handleChildren[handle] = [];
             // 刀k385b：政策通道 runScripts 执行臂——审门产物 `runScripts === true`
             // → 产物 script 解章执行（`__zwFragNoExec` 章由收集器解章；s118 既有
             // already-started 语义在无政策通道时零变化）。roots：sel 域＝`_ihAdded`
@@ -21269,7 +21287,7 @@
             // R34xx：纯文本 innerHTML → 本地文本节点注册（selection-rects 的
             // el.childNodes[0] 文本节点——created handle 元素无 sel，host 不可查）。
             // _makeProxy 经 _proxyCache 返同一 proxy 对象（parentNode===el 成立）。
-            if (typeof _zwRegisterTextEl === 'function' && _ihVal.indexOf('<') < 0) {
+            if (typeof _zwRegisterTextEl === 'function' && _ihK339FastText) {
               // R5000 M2 首簇（html-syntax-compat）：本地文本视图与宿主 apply 同语义——
               // host replace_inner_html 对纯文本也过 fragment 解析展开 character reference
               //（&AElig → Æ，WPT html/syntax/parsing/named-character-references 0/2231

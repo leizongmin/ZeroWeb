@@ -139,12 +139,42 @@ pub fn parse_html_fragment_with_scripting(
     } else {
         QuirksMode::NoQuirks
     });
+    if namespace == HTML_NAMESPACE && local_name == "select" {
+        drop_fragment_select_input(&mut doc);
+    }
     doc
 }
 
-/// k356（wptfyi-dom）：[`parse_html_fragment_with_scripting`] 的 token 序记账变体
-/// （流式 inert 底座 opt-in——DomBuilder 逐 token 记 [`TokenMeta`] 侧表，随
-/// Document 携带；其余行为逐字节同源）。消费端见 [`TokenMeta`] 注。
+/// 刀k339（wptfyi-html html5lib select-fragment 案钉面）：fragment ctx = select 时
+/// 滤除 `input` 元素。spec select 插入模式：`input` start tag 解析错误——「act as
+/// if ... had been seen → ignore the token」（select 在 select scope 内不建元素，
+/// 与文档全路径 InSelect 同语义）。html5ever 0.38 `parse_fragment` 的初始插入模式
+/// 派发无 InSelect，ctx=select 落 InBody → input 照常插入（本仓直测
+/// `__zw_parse_fragment_children('<input><option>', 'select')` 返 [input, option]
+/// 实证）。keygen/textarea 在 select 模式按 spec 建 generic RCDATA/普通元素，不滤。
+/// 已知边界：`</select>` 之后 input 应恢复插入（spec `</select>` 弹出 select
+/// scope）；html5ever 片段产物不带位置状态，此处全树滤除——语料钉面仅顶层形，
+/// `</select><input>` 形语料出现时再按位置收敛。
+/// FIXME(html5ever): 0.39+ 核对 fragment InSelect 初始模式派发，可移除本后置滤波。
+/// https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-in-select
+fn drop_fragment_select_input(doc: &mut Document) {
+    let mut stack = vec![doc.root()];
+    let mut doomed = Vec::new();
+    while let Some(id) = stack.pop() {
+        let Some(nd) = doc.get(id) else { continue };
+        if let NodeKind::Element(el) = &nd.kind {
+            if el.name.local == *"input" && el.name.ns == *HTML_NAMESPACE {
+                doomed.push(id);
+            }
+        }
+        stack.extend(nd.children.iter().copied());
+    }
+    for id in doomed {
+        if let Some(parent) = doc.get(id).and_then(|nd| nd.parent) {
+            let _ = doc.remove_child(parent, id);
+        }
+    }
+}
 pub fn parse_html_fragment_with_scripting_meta(
     html: &str,
     namespace: &str,
@@ -183,6 +213,9 @@ pub fn parse_html_fragment_with_scripting_meta(
     } else {
         QuirksMode::NoQuirks
     });
+    if namespace == HTML_NAMESPACE && local_name == "select" {
+        drop_fragment_select_input(&mut doc);
+    }
     doc
 }
 

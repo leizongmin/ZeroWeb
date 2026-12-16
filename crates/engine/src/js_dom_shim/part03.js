@@ -4065,6 +4065,24 @@
     }
   };
   globalThis.DocumentFragment.prototype = Object.create(globalThis.Node.prototype);
+  // 刀k339（wptfyi-html html5lib template innerHTML 臂）：DocumentFragment.prototype
+  // normalize 真实现——k80（part16 `_k80DefOp`）对裸域操作在 `_o[name]` 回环命中
+  // route 标记即抛 Illegal invocation；fragment 视图（template content trap 视图 /
+  // plain content 视图 / createDocumentFragment 容器）原型链至 Node.prototype 无
+  // 真实现 → html5lib serializeTree 首行 `root.normalize()` throw 整页中断。spec
+  // Node.normalize 合并语义与 part02 R189 plain 容器版同款——复用
+  // `_zwPlainNormalizeKids` 共享核（kids 活数组原位重写——trap 视图 childNodes
+  // getter 读 `_zwTplContentKids` 槽、handle 容器读 `_handleChildren` 注册表，皆
+  // 活数组）。receiver 守卫与 R193 getElementById 同口径（WebIDL 原型操作错误
+  // receiver TypeError——idlharness this=null/{} throwOrReject）。
+  // https://dom.spec.whatwg.org/#dom-node-normalize
+  globalThis.DocumentFragment.prototype.normalize = function normalize() {
+    if (!this || this.nodeType !== 11) throw new TypeError('Illegal invocation');
+    var _k339kids = null;
+    try { _k339kids = this.childNodes; } catch (_eK339cn) { _k339kids = null; }
+    _zwPlainNormalizeKids(_k339kids, true);
+    return undefined;
+  };
   // R193（js-dom M4）：DocumentFragment.prototype.getElementById（spec
   // `dom-nonelementparentnode-getelementbyid`——fragment 是 NonElementParentNode；
   // WPT DocumentFragment-getElementById "The method must exist"——原型方法 + 空串 id
