@@ -48,6 +48,12 @@ pub enum AlignItemsKeyword {
     Center,
     /// Items are aligned such as their baselines align.
     Baseline,
+    /// Items are aligned such that their **last** baselines align
+    /// (css-align-3 §4.2 `last baseline`). Flexbox compute groups these
+    /// participants separately from [`AlignItemsKeyword::Baseline`] and uses
+    /// the item's last-baseline depth; the baseline sharing/positioning math
+    /// is otherwise identical.
+    LastBaseline,
     /// Stretch to fill the container.
     Stretch,
 }
@@ -193,6 +199,12 @@ impl AlignItems {
     /// Items are aligned such as their baselines align.
     pub const BASELINE: Self = Self {
         keyword: AlignItemsKeyword::Baseline,
+        safety: AlignmentSafety::Unsafe,
+    };
+    /// Items are aligned such that their **last** baselines align
+    /// (css-align-3 §4.2 `last baseline`).
+    pub const LAST_BASELINE: Self = Self {
+        keyword: AlignItemsKeyword::LastBaseline,
         safety: AlignmentSafety::Unsafe,
     };
     /// Stretch to fill the container.
@@ -495,6 +507,7 @@ const ALIGN_ITEMS_NAMES: &[&str] = &[
     "FlexEnd",
     "Center",
     "Baseline",
+    "LastBaseline",
     "Stretch",
     "SafeStart",
     "SafeEnd",
@@ -515,6 +528,7 @@ impl serde::Serialize for AlignItems {
             (AlignItemsKeyword::FlexEnd, AlignmentSafety::Unsafe) => "FlexEnd",
             (AlignItemsKeyword::Center, AlignmentSafety::Unsafe) => "Center",
             (AlignItemsKeyword::Baseline, _) => "Baseline",
+            (AlignItemsKeyword::LastBaseline, _) => "LastBaseline",
             (AlignItemsKeyword::Stretch, _) => "Stretch",
             (AlignItemsKeyword::Start, AlignmentSafety::Safe) => "SafeStart",
             (AlignItemsKeyword::End, AlignmentSafety::Safe) => "SafeEnd",
@@ -545,6 +559,7 @@ impl<'de> serde::Deserialize<'de> for AlignItems {
                     "FlexEnd" => AlignItems::FLEX_END,
                     "Center" => AlignItems::CENTER,
                     "Baseline" => AlignItems::BASELINE,
+                    "LastBaseline" => AlignItems::LAST_BASELINE,
                     "Stretch" => AlignItems::STRETCH,
                     "SafeStart" => AlignItems::SAFE_START,
                     "SafeEnd" => AlignItems::SAFE_END,

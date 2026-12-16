@@ -4815,12 +4815,12 @@ fn build_subtree(
         }
         // R6922G5（css-flexbox-1 §9.4 + css-align-3 §9.2）：zone row 族根 baseline
         // 容器的参与项 content-sized——基线参与项免 cross stretch（§9.4 假想/内容
-        // 尺寸口径），R5154 容器级 LastBaseline→STRETCH 代理值在 zone 内会把 last
-        // 组整体拉伸满行（flex-align-baseline-003 div2/3/5/6 拉伸 200 宽实证），
-        // 归一映射 taffy BASELINE（taffy 对 Column 的 baseline = start 回退且免
-        // stretch），组内基线共享定位由 extract 侧 R6922G5 组臂按 GEN5 模型（chrome
-        // 四探针勘形）重排。域外维持 R5154 代理值不动
-        //（r5154_flex_last_baseline_stays_auto_semantics pin 守护）。
+        // 尺寸口径），容器级 last baseline 在 zone 内归一映射 taffy BASELINE（刀
+        // k383⑱ 起 converter 直接映射 LAST_BASELINE 参与；taffy 对 Column 的
+        // baseline = start 回退且免 stretch，LAST_BASELINE 同参与形态，此处保 zone
+        // extract 组臂 GEN5 模型（chrome 四探针勘形）消费的 BASELINE 关键字形态）。
+        // 域外 last baseline 参与通道＝刀 k383⑱ converter LAST_BASELINE 直映
+        //（r5154_flex_last_baseline_joins_share_group pin 守护参与形态）。
         if matches!(
             computed.align_items,
             zero_css_parser::values::AlignmentValue::Baseline | zero_css_parser::values::AlignmentValue::LastBaseline

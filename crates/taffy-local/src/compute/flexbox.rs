@@ -33,6 +33,12 @@ static FLEX_INTRINSIC_MAIN_PROBE: std::sync::LazyLock<bool> =
 #[allow(dead_code)]
 static K38317_FLEXBASELINE_FACE: [u8; 29] = *b"ZW-K38317-FLEXBASELINE-ARM-01";
 
+// k383⑱ 刀面指纹（flex last 基线通道：css-align-3 §4.2 last-baseline 共享参
+// 与＋§8.5 last 导出＋wrap-reverse 视觉序行选择）：bin 内 grep -a 可验。
+#[used]
+#[allow(dead_code)]
+static K38318_LASTBASELINE_FACE: [u8; 29] = *b"ZW-K38318-LASTBASELINE-ARM-01";
+
 /// The intermediate results of a flexbox calculation for a single item
 struct FlexItem {
     /// The identifier for the associated node
@@ -98,6 +104,12 @@ struct FlexItem {
 
     /// The position of the bottom edge of this item
     baseline: f32,
+
+    /// The position of this item's **last** baseline (css-align-3 §4.2),
+    /// in the same cross-start-relative coordinates as [`FlexItem::baseline`].
+    /// Populated for every item in the final pass so the §8.5 container
+    /// last-baseline export can use the visual-end fallback item's value.
+    last_baseline: f32,
 
     /// A temporary value for the main offset
     ///
@@ -485,31 +497,61 @@ fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inp
     // 刀 k383⑰（去双计）：child.baseline 在 final pass 已合成 border-box 绝对
     // 基线（含 inset/offset/margin，见 calculate_flex_item），旧 offset_vertical
     // 再叠加＝offset 双计（多共享项线实证 65 vs 55）。
-    let first_vertical_baseline = if flex_lines.is_empty() {
-        None
+    // 刀 k383⑱（css-align-3 §4.2）：①行选择按视觉序——wrap-reverse 交叉序翻转，
+    // 视觉首行＝末索引行、视觉末行＝首索引行（flex-align-baseline-flex-001
+    // s17/s21 期望值勘形：旧码恒取索引 0 行在 wrap-reverse 下取到视觉底行）；
+    // ②新增 last 基线导出＝视觉末行 last 共享项，无共享项回退视觉轴终点侧项
+    // （row/column＝末项、row-reverse/column-reverse＝首项，同页 12 形期望值
+    // 勘形），值取该项 final pass 绝对 last 基线（child.last_baseline）。
+    let (first_vertical_baseline, last_vertical_baseline) = if flex_lines.is_empty() {
+        (None, None)
     } else {
-        let items = &*flex_lines[0].items;
-        let baseline_item = items
+        let (first_idx, last_idx) = if constants.is_wrap_reverse {
+            (flex_lines.len() - 1, 0)
+        } else {
+            (0, flex_lines.len() - 1)
+        };
+        let first_items = &*flex_lines[first_idx].items;
+        let last_items = &*flex_lines[last_idx].items;
+        let first_baseline_item = first_items
             .iter()
-            .find(|item| item.align_self == AlignSelf::BASELINE)
+            .find(|item| item.align_self.keyword == AlignItemsKeyword::Baseline)
             .or_else(|| {
                 if constants.dir.is_reverse() {
-                    items.last()
+                    first_items.last()
                 } else {
-                    items.first()
+                    first_items.first()
                 }
             });
-        baseline_item.map(|child| child.baseline)
+        let last_baseline_item = last_items
+            .iter()
+            .find(|item| item.align_self.keyword == AlignItemsKeyword::LastBaseline)
+            .or_else(|| {
+                if constants.dir.is_reverse() {
+                    last_items.first()
+                } else {
+                    last_items.last()
+                }
+            });
+        (
+            first_baseline_item.map(|child| child.baseline),
+            last_baseline_item.map(|child| child.last_baseline),
+        )
     };
 
-    LayoutOutput::from_sizes_and_baselines(
+    let mut layout_output = LayoutOutput::from_sizes_and_baselines(
         constants.container_size,
         inflow_content_size.f32_max(absolute_content_size),
         Point {
             x: None,
             y: first_vertical_baseline,
         },
-    )
+    );
+    layout_output.last_baselines = Point {
+        x: None,
+        y: last_vertical_baseline,
+    };
+    layout_output
 }
 
 /// Compute constants that can be reused during the flexbox algorithm.
@@ -668,7 +710,19 @@ fn generate_anonymous_flex_items(
                 border: child_style
                     .border()
                     .resolve_or_zero(constants.node_inner_size.width, |val, basis| tree.calc(val, basis)),
-                align_self: child_style.align_self().unwrap_or(constants.align_items),
+                align_self: {
+                    // 刀 k383⑱（css-align-3 §4.2 参与域界定）：last baseline 共享
+                    // 仅行向容器参与——列向容器 vertical 写模式基线通道未实现
+                    //（FIXME，⑰ 挂账），回 R5154 时代 stretch 代理语义（列域
+                    // flex-align-baseline-004 等 gen17 恒等；行向容器不受影响，
+                    // 走独立 baseline-sharing groups 全组模型）。
+                    let align_self = child_style.align_self().unwrap_or(constants.align_items);
+                    if !constants.is_row && align_self.keyword == AlignItemsKeyword::LastBaseline {
+                        AlignSelf::STRETCH
+                    } else {
+                        align_self
+                    }
+                },
                 overflow: child_style.overflow(),
                 scrollbar_width: child_style.scrollbar_width(),
                 flex_grow: child_style.flex_grow(),
@@ -686,6 +740,7 @@ fn generate_anonymous_flex_items(
                 content_flex_fraction: 0.0,
 
                 baseline: 0.0,
+                last_baseline: 0.0,
 
                 offset_main: 0.0,
                 offset_cross: 0.0,
@@ -1697,6 +1752,15 @@ fn determine_hypothetical_cross_size(
 }
 
 /// Calculate the base lines of the children.
+/// 刀 k383⑱（css-align-3 §4.2）：first 与 last baseline 同为基线共享参与形态。
+#[inline]
+fn child_is_baseline_participant(child: &FlexItem) -> bool {
+    matches!(
+        child.align_self.keyword,
+        AlignItemsKeyword::Baseline | AlignItemsKeyword::LastBaseline
+    )
+}
+
 #[inline]
 fn calculate_children_base_lines(
     tree: &mut impl LayoutFlexboxContainer,
@@ -1714,18 +1778,17 @@ fn calculate_children_base_lines(
 
     for line in flex_lines {
         // If a flex line has one or zero items participating in baseline alignment then baseline alignment is a no-op so we skip
-        let line_baseline_child_count = line
-            .items
-            .iter()
-            .filter(|child| child.align_self == AlignSelf::BASELINE)
-            .count();
+        // 刀 k383⑱（css-align-3 §4.2/§9.2）：last baseline 参与项与 first baseline
+        // 同为基线共享参与者，各自成组（first/last baseline-sharing groups 组内
+        // 共享、组间独立——行高与定位两端均按组求 max）。
+        let line_baseline_child_count = line.items.iter().filter(|child| child_is_baseline_participant(child)).count();
         if line_baseline_child_count <= 1 {
             continue;
         }
 
         for child in line.items.iter_mut() {
             // Only calculate baselines for children participating in baseline alignment
-            if child.align_self != AlignSelf::BASELINE {
+            if !child_is_baseline_participant(child) {
                 continue;
             }
 
@@ -1760,9 +1823,20 @@ fn calculate_children_base_lines(
                 Line::FALSE,
             );
 
-            let baseline = measured_size_and_baselines.first_baselines.y;
             let height = measured_size_and_baselines.size.height;
-            child.baseline = baseline.unwrap_or(height) + child.margin.top;
+            // 刀 k383⑱（css-align-3 §4.2）：last baseline 参与项取项的 **last** 基线
+            // 深度（嵌套 flex 容器走其 §8.5 last 导出通道；无导出回退 first——单行
+            // 叶 first≡last——再回退盒底）。first 参与项通道不变。
+            child.baseline = if child.align_self.keyword == AlignItemsKeyword::LastBaseline {
+                measured_size_and_baselines
+                    .last_baselines
+                    .y
+                    .or(measured_size_and_baselines.first_baselines.y)
+            } else {
+                measured_size_and_baselines.first_baselines.y
+            }
+            .unwrap_or(height)
+                + child.margin.top;
             // ZW R6922G5（csswg-drafts#7660 chrome 判读 + css-align-3 §4.2 fallback）：
             // 基线落自身 margin box 交叉起点外侧（基线相对 margin box 顶为负）的项
             // 不具基线共享资格，回退 self-start（翻 FLEX_START：content-sized + 行
@@ -1827,25 +1901,47 @@ fn calculate_cross_size(flex_lines: &mut [FlexLine], node_size: Size<Option<f32>
         //    3. The used cross-size of the flex line is the largest of the numbers found in the
         //       previous two steps and zero.
         for line in flex_lines.iter_mut() {
-            let max_baseline: f32 = line
-                .items
-                .iter()
-                .map(|child| child.baseline)
-                .fold(0.0, |acc, x| acc.max(x));
-            line.cross_size = line
-                .items
-                .iter()
-                .map(|child| {
-                    if child.align_self == AlignSelf::BASELINE
-                        && !child.margin_is_auto.cross_start(constants.dir)
-                        && !child.margin_is_auto.cross_end(constants.dir)
+            // 刀 k383⑱（css-flexbox-1 #algo-cross-line 步 1 × css-align-3 §9.2
+            // baseline-sharing groups）：first/last 组各自求「最大基线深度（距外
+            // 交叉起点）＋最大基线到外交叉端缘距」之和——组内共享、组间独立。
+            // 行内混组共享单一 max 会把深 ascent 组的深度错配给浅基线项的
+            // descent（flexbox-baseline-and-last-baseline-groups-line-size 行高
+            // got 140/want 80 实证）；单组行数学恒等旧式（组内 max extent ≡
+            // max ascent＋max descent）。
+            let mut baseline_extent = 0.0_f32;
+            for want_last in [false, true] {
+                let mut max_ascent: Option<f32> = None;
+                let mut max_descent: Option<f32> = None;
+                for child in line.items.iter() {
+                    if !child_is_baseline_participant(child)
+                        || (child.align_self.keyword == AlignItemsKeyword::LastBaseline) != want_last
+                        || child.margin_is_auto.cross_start(constants.dir)
+                        || child.margin_is_auto.cross_end(constants.dir)
                     {
-                        max_baseline - child.baseline + child.hypothetical_outer_size.cross(constants.dir)
-                    } else {
-                        child.hypothetical_outer_size.cross(constants.dir)
+                        continue;
                     }
+                    let outer = child.hypothetical_outer_size.cross(constants.dir);
+                    max_ascent = Some(max_ascent.map_or(child.baseline, |a: f32| a.max(child.baseline)));
+                    max_descent =
+                        Some(max_descent.map_or(outer - child.baseline, |d: f32| d.max(outer - child.baseline)));
+                }
+                if let (Some(ascent), Some(descent)) = (max_ascent, max_descent) {
+                    baseline_extent = baseline_extent.max(ascent + descent);
+                }
+            }
+            // 步 2：非收集项（非参与项与双 auto margin 参与项）取最大外尺寸。
+            let non_participant_max = line
+                .items
+                .iter()
+                .filter(|child| {
+                    !child_is_baseline_participant(child)
+                        || child.margin_is_auto.cross_start(constants.dir)
+                        || child.margin_is_auto.cross_end(constants.dir)
                 })
-                .fold(0.0, |acc, x| acc.max(x));
+                .map(|child| child.hypothetical_outer_size.cross(constants.dir))
+                .fold(0.0_f32, f32::max);
+            // 步 3：两者与零取最大。
+            line.cross_size = baseline_extent.max(non_participant_max);
         }
 
         // If the flex container is single-line, then clamp the line’s cross-size to be within the container’s computed min and max cross sizes.
@@ -2033,6 +2129,21 @@ fn distribute_remaining_free_space(flex_lines: &mut [FlexLine], constants: &Algo
     }
 }
 
+/// 刀 k383⑱（css-align-3 §9.2 baseline-sharing groups）：行内指定组参与项的
+/// 最大共享基线深度——`want_last==false` 取 first 组、`true` 取 last 组；
+/// 组内无参与项＝None（定位端按本项所属组取用，本项即参与项故 Some 必达）。
+#[inline]
+fn group_baseline_max(line: &FlexLine, want_last: bool) -> Option<f32> {
+    line.items
+        .iter()
+        .filter(|child| {
+            child_is_baseline_participant(child)
+                && (child.align_self.keyword == AlignItemsKeyword::LastBaseline) == want_last
+        })
+        .map(|child| child.baseline)
+        .fold(None, |acc: Option<f32>, x| Some(acc.map_or(x, |a| a.max(x))))
+}
+
 /// Resolve cross-axis `auto` margins.
 ///
 /// # [9.6. Cross-Axis Alignment](https://www.w3.org/TR/css-flexbox-1/#cross-alignment)
@@ -2049,11 +2160,11 @@ fn distribute_remaining_free_space(flex_lines: &mut [FlexLine], constants: &Algo
 fn resolve_cross_axis_auto_margins(flex_lines: &mut [FlexLine], constants: &AlgoConstants) {
     for line in flex_lines {
         let line_cross_size = line.cross_size;
-        let max_baseline: f32 = line
-            .items
-            .iter_mut()
-            .map(|child| child.baseline)
-            .fold(0.0, |acc, x| acc.max(x));
+        // 刀 k383⑱（css-align-3 §9.2）：组专属共享基线深度——first/last 组各自
+        // 取参与项最大深度；行内混组共享单一 max 会把 last 组成员压到 first 组
+        // 深基线下（flex-align-baseline-004 offset 0→119 同源缺陷）。
+        let max_first_baseline = group_baseline_max(line, false);
+        let max_last_baseline = group_baseline_max(line, true);
 
         for child in line.items.iter_mut() {
             let free_space = line_cross_size - child.outer_target_size.cross(constants.dir);
@@ -2080,7 +2191,13 @@ fn resolve_cross_axis_auto_margins(flex_lines: &mut [FlexLine], constants: &Algo
                 }
             } else {
                 // 14. Align all flex items along the cross-axis.
-                child.offset_cross = align_flex_items_along_cross_axis(child, free_space, max_baseline, constants);
+                child.offset_cross = align_flex_items_along_cross_axis(
+                    child,
+                    free_space,
+                    max_first_baseline,
+                    max_last_baseline,
+                    constants,
+                );
             }
         }
     }
@@ -2096,7 +2213,8 @@ fn resolve_cross_axis_auto_margins(flex_lines: &mut [FlexLine], constants: &Algo
 fn align_flex_items_along_cross_axis(
     child: &FlexItem,
     free_space: f32,
-    max_baseline: f32,
+    max_first_baseline: Option<f32>,
+    max_last_baseline: Option<f32>,
     constants: &AlgoConstants,
 ) -> f32 {
     let cross_axis_should_reverse = constants.is_column && matches!(constants.layout_direction, Direction::Rtl);
@@ -2158,9 +2276,17 @@ fn align_flex_items_along_cross_axis(
             }
         }
         AlignItemsKeyword::Center => free_space / 2.0,
-        AlignItemsKeyword::Baseline => {
+        // 刀 k383⑱（css-align-3 §4.2/§9.2）：共享定位同式，按本项所属组取组
+        // 专属共享基线深度（组内共享、组间独立）；child.baseline 在预演已按
+        // 参与形态取 first/last 基线深度。
+        AlignItemsKeyword::Baseline | AlignItemsKeyword::LastBaseline => {
             if constants.is_row {
-                max_baseline - child.baseline
+                let group_max = if child.align_self.keyword == AlignItemsKeyword::LastBaseline {
+                    max_last_baseline
+                } else {
+                    max_first_baseline
+                };
+                group_max.unwrap_or(child.baseline) - child.baseline
             } else {
                 // Until we support vertical writing modes, baseline alignment only makes sense if
                 // the constants.direction is row, so we treat it as flex-start alignment in columns.
@@ -2336,15 +2462,25 @@ fn calculate_flex_item(
         + item.margin.cross_start(direction)
         + cross_relative_inset;
 
+    // 刀 k383⑱（css-align-3 §4.2）：并行为每项合成绝对 last 基线（同 first 通道
+    // 坐标系；子项 last 导出优先，缺导出回退 first——单行叶 first≡last——再回退
+    // 内容底合成）。§8.5 last 导出与视觉末行回退项消费该值。
+    let inner_last_baseline = layout_output
+        .last_baselines
+        .y
+        .or(layout_output.first_baselines.y)
+        .unwrap_or_else(|| synthesized_baseline(item));
     if direction.is_row() {
         let baseline_offset_cross =
             total_offset_cross + item.offset_cross + effective_line_offset_cross + item.margin.cross_start(direction);
         let inner_baseline = layout_output.first_baselines.y.unwrap_or_else(|| synthesized_baseline(item));
         item.baseline = baseline_offset_cross + inner_baseline;
+        item.last_baseline = baseline_offset_cross + inner_last_baseline;
     } else {
         let baseline_offset_main = *total_offset_main + item.offset_main + item.margin.main_start(direction);
         let inner_baseline = layout_output.first_baselines.y.unwrap_or_else(|| synthesized_baseline(item));
         item.baseline = baseline_offset_main + inner_baseline;
+        item.last_baseline = baseline_offset_main + inner_last_baseline;
     }
 
     let location = if direction.is_row() {
@@ -2561,7 +2697,17 @@ fn perform_absolute_layout_on_absolute_children(
         let overflow = child_style.overflow();
         let scrollbar_width = child_style.scrollbar_width();
         let aspect_ratio = child_style.aspect_ratio();
-        let align_self = child_style.align_self().unwrap_or(constants.align_items);
+        // 刀 k383⑱：abspos 静态位臂同 items 臂归一——列向容器 last baseline
+        // 自动继承回 stretch 代理（gen17 恒等；行向容器 abspos 显式值由
+        // converter 直映 END，不经 baseline 形态）。
+        let align_self = {
+            let align_self = child_style.align_self().unwrap_or(constants.align_items);
+            if !constants.is_row && align_self.keyword == AlignItemsKeyword::LastBaseline {
+                AlignSelf::STRETCH
+            } else {
+                align_self
+            }
+        };
         let margin = child_style
             .margin()
             .map(|margin| margin.resolve_to_option(inset_relative_size.width, |val, basis| tree.calc(val, basis)));
@@ -2957,14 +3103,16 @@ fn perform_absolute_layout_on_absolute_children(
                         - final_size.cross(constants.dir)
                         - resolved_margin.cross_end(constants.dir)
                 }
-                // baseline 静态位回退 start（flow-relative，同 start 分流）。
-                (AlignItemsKeyword::Baseline, _) if cross_is_rtl => {
+                // baseline 静态位回退 start（flow-relative，同 start 分流）；
+                // last baseline 同通道回退（css-align-3 §4.2；abspos 域 last 基线
+                // 共享不可行，converter 已按 R6918 映射 END，此臂穷尽性兜底）。
+                (AlignItemsKeyword::Baseline | AlignItemsKeyword::LastBaseline, _) if cross_is_rtl => {
                     constants.container_size.cross(constants.dir)
                         - constants.content_box_inset.cross_end(constants.dir)
                         - final_size.cross(constants.dir)
                         - resolved_margin.cross_end(constants.dir)
                 }
-                (AlignItemsKeyword::Baseline, _) => {
+                (AlignItemsKeyword::Baseline | AlignItemsKeyword::LastBaseline, _) => {
                     constants.content_box_inset.cross_start(constants.dir) + resolved_margin.cross_start(constants.dir)
                 }
                 (AlignItemsKeyword::Stretch | AlignItemsKeyword::FlexStart, false)
@@ -3257,5 +3405,120 @@ mod k38317_baseline_pins {
 
         assert_eq!(taffy.layout(inner).unwrap().location.y, 0.0);
         assert_eq!(taffy.layout(leaf).unwrap().location.y, 35.0);
+    }
+}
+
+// ZW-K38318 钉测：flex last 基线通道（css-align-3 §4.2 last-baseline 共享参
+// 与＋css-flexbox-1 §8.5 last 导出／wrap-reverse 视觉序行选择）。断言真值＝
+// 布局几何手工推导；公开 Layout 不暴露基线，断言走基线对齐子项 location
+// （WPT offset-y 同构语义）；每钉至少一断言区分旧实现（旧码对应位置见各钉
+// 注释：last 参与项按 first 深度共享＝L.y 0；wrap-reverse 首行按索引序＝探针
+// y 30）。
+#[cfg(test)]
+mod k38318_last_baseline_pins {
+    use crate::geometry::{Rect, Size};
+    use crate::style::{AlignItems, AvailableSpace, Display, FlexDirection, FlexWrap, LengthPercentage, Style};
+    use crate::style_helpers::{auto, length};
+    use crate::TaffyTree;
+
+    fn all_sides(v: f32) -> Rect<LengthPercentage> {
+        Rect { left: length(v), right: length(v), top: length(v), bottom: length(v) }
+    }
+
+    fn fixed_leaf(width: f32, height: f32) -> Style {
+        Style {
+            display: Display::Flex,
+            size: Size { width: length(width), height: length(height) },
+            ..Default::default()
+        }
+    }
+
+    /// last 基线共享 flex 行容器（css-align-3 §4.2 `last baseline`）。
+    fn last_baseline_row(width: f32, height: f32) -> Style {
+        Style {
+            display: Display::Flex,
+            size: Size { width: length(width), height: length(height) },
+            align_items: Some(AlignItems::LAST_BASELINE),
+            ..Default::default()
+        }
+    }
+
+    /// 刀 k383⑱（last 深度）：last 基线共享项取项 **last** 基线深度定位。
+    /// 嵌套列容器 N（n1 10 高＋n2 30 高，无内缩）first 导出＝n1 内容底 10、
+    /// last 导出＝视觉末项 n2 绝对基线 10+30＝40（§8.5 last 臂）。last 行共
+    /// 享行基线＝max(10, 40)＝40：探针叶 L（自身叶级 last≡first≡10）被压到
+    /// 40−10＝30（旧形——last 参与按 first 深度共享——两基线同 10，L.y＝0）。
+    #[test]
+    fn k38318_last_baseline_sharing_uses_last_depth() {
+        let mut taffy: TaffyTree<()> = TaffyTree::new();
+        let n1 = taffy.new_leaf(fixed_leaf(20.0, 10.0)).unwrap();
+        let n2 = taffy.new_leaf(fixed_leaf(20.0, 30.0)).unwrap();
+        let nested = taffy
+            .new_with_children(
+                Style {
+                    display: Display::Flex,
+                    flex_direction: FlexDirection::Column,
+                    size: Size { width: auto(), height: auto() },
+                    ..Default::default()
+                },
+                &[n1, n2],
+            )
+            .unwrap();
+        let probe = taffy.new_leaf(fixed_leaf(20.0, 10.0)).unwrap();
+        let root = taffy.new_with_children(last_baseline_row(200.0, 100.0), &[probe, nested]).unwrap();
+
+        taffy
+            .compute_layout(
+                root,
+                Size {
+                    width: AvailableSpace::Definite(200.0),
+                    height: AvailableSpace::Definite(100.0),
+                },
+            )
+            .unwrap();
+
+        assert_eq!(taffy.layout(nested).unwrap().location.y, 0.0);
+        assert_eq!(taffy.layout(probe).unwrap().location.y, 30.0);
+    }
+
+    /// 刀 k383⑱（§8.5 视觉序）：wrap-reverse 行选择按视觉序——交叉序翻转后
+    /// 视觉首行＝末索引行。W（宽 50 wrap-reverse，a 10 高/b 30 高两行）：b 行
+    /// （索引 1）视觉在顶、a 行视觉在底（行偏移 30）。容器首基线导出＝视觉
+    /// 首行（索引 1）唯一项 b＝30（旧形——恒取索引 0 行——＝a＝30+10＝40）。
+    /// 外层基线行（探针基线 10）max(30,10)＝30：探针 y＝30−10＝20（旧形 40−10
+    /// ＝30）。
+    #[test]
+    fn k38318_wrap_reverse_first_baseline_takes_visual_first_line() {
+        let mut taffy: TaffyTree<()> = TaffyTree::new();
+        let a = taffy.new_leaf(fixed_leaf(20.0, 10.0)).unwrap();
+        let b = taffy.new_leaf(fixed_leaf(20.0, 30.0)).unwrap();
+        let wrapped = taffy
+            .new_with_children(
+                Style {
+                    display: Display::Flex,
+                    flex_direction: FlexDirection::Row,
+                    flex_wrap: FlexWrap::WrapReverse,
+                    size: Size { width: length(50.0_f32), height: auto() },
+                    padding: all_sides(0.0),
+                    ..Default::default()
+                },
+                &[a, b],
+            )
+            .unwrap();
+        let probe = taffy.new_leaf(fixed_leaf(20.0, 10.0)).unwrap();
+        let root = taffy.new_with_children(last_baseline_row(200.0, 100.0), &[probe, wrapped]).unwrap();
+
+        taffy
+            .compute_layout(
+                root,
+                Size {
+                    width: AvailableSpace::Definite(200.0),
+                    height: AvailableSpace::Definite(100.0),
+                },
+            )
+            .unwrap();
+
+        assert_eq!(taffy.layout(wrapped).unwrap().location.y, 0.0);
+        assert_eq!(taffy.layout(probe).unwrap().location.y, 20.0);
     }
 }

@@ -88,18 +88,21 @@ fn r5154_abspos_sibling_unchanged() {
     );
 }
 
-/// flex 上下文零行为变化：`align-self: last baseline` 维持 Auto 语义（未实现
-/// flex last-baseline 共享）——无定高 item 随 align-items 初始 stretch 拉满行高。
+/// flex 上下文（刀 k383⑱ 语义变更，css-align-3 §4.2）：in-flow `align-self:
+/// last baseline` 参与 last 基线共享（旧 R5154 Auto/stretch 代理语义出清）——
+/// sole participant 基线共享 no-op 回退行首定位，无内容 item 免 stretch 保持
+/// 内容高（旧版拉满容器 100）。grid 域 fallback safe self-end 仍由前两钉守护
+///（tree.rs R5154 改写臂在 converter 之后，域限定不受本刀影响）。
 #[test]
-fn r5154_flex_last_baseline_stays_auto_semantics() {
-    let (_x, _y, _w, h) = layout_box_by_id(
+fn r5154_flex_last_baseline_joins_share_group() {
+    let (x, y, _w, h) = layout_box_by_id(
         r#"<html><body style="margin:0"><div id="row" style="display:flex; height:100px"><div id="bl"></div></div></body></html>"#,
         r#"div { margin: 0; }
 #bl { align-self: last baseline; }"#,
         "bl",
     );
     assert!(
-        (h - 100.0).abs() < 0.5,
-        "flex item last baseline 应维持 stretch（Auto 语义）高 100，实际 {h}"
+        (x - 0.0).abs() < 0.5 && (y - 0.0).abs() < 0.5 && (h - 0.0).abs() < 0.5,
+        "flex item last baseline 应参与共享（sole no-op 回退行首 (0,0)、内容高 0），实际 ({x},{y}) 高 {h}"
     );
 }

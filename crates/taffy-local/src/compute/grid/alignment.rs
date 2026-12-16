@@ -328,9 +328,12 @@ pub(super) fn align_item_within_area(
         AlignItemsKeyword::Start
         // FIXME(css-align-3 §3.4)：grid in-flow self-start/self-end 按 item 自身
         // 书写模式求轴未建模，降级同 Start/End（abspos 静态位臂精确解析）。
+        // 刀 k383⑱：last baseline 同 start 降级（grid 基线共享通道未建；
+        // FIXME(css-align-3 §4.2) grid last-baseline 参与通道）。
         | AlignItemsKeyword::SelfStart
         | AlignItemsKeyword::FlexStart
         | AlignItemsKeyword::Baseline
+        | AlignItemsKeyword::LastBaseline
         | AlignItemsKeyword::Stretch => {
             if direction.is_rtl() {
                 grid_area_size - resolved_size - resolved_margin.end

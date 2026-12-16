@@ -1320,11 +1320,12 @@ fn convert_alignment_to_align_items(value: &AlignmentValue) -> Option<taffy::sty
         // left/right 仅 justify-* 受理（css-align-3 §5.3），align-items 语境
         // parser 已拒收，此臂仅为穷尽性。
         AlignmentValue::Left | AlignmentValue::Right => None,
-        // R5154：容器级 last baseline 未实现基线共享，维持解析失败时代理值
-        // stretch（default_impl 初始值）；item 级 fallback-end 见 tree.rs build_subtree。
-        // FIXME(css-align-3 §4.2): 容器级 last baseline 应使 item 参与 last-baseline
-        // 组并按 safe self-end 回退。
-        AlignmentValue::LastBaseline => Some(taffy::style::AlignItems::STRETCH),
+        // 刀 k383⑱（css-align-3 §4.2）：容器级 last baseline 使 item 参与
+        // last-baseline 共享组（taffy LAST_BASELINE：flex 用项 last 基线深度共享
+        // 定位；grid 域暂按 start/Baseline 近似，FIXME）。旧 R5154 STRETCH 代理
+        // 值出清（flex-align-baseline-flex-001 12 形 last 基线族实证）；abspos
+        // 域限定回退仍见 align-self 臂（R6918）。
+        AlignmentValue::LastBaseline => Some(taffy::style::AlignItems::LAST_BASELINE),
         // R5401（css-align-3 §overflow-values）：safe 修饰传入 taffy，溢出时由
         // resolve_self_alignment_safety 回退 start 边（flexbox-safe-overflow-position-001）。
         AlignmentValue::SafeStart => Some(taffy::style::AlignItems::SAFE_START),
@@ -1379,15 +1380,16 @@ fn convert_alignment_to_align_self(
         // `End` 而非 `FlexEnd`：taffy End 臂按容器 direction 分流（rtl 列容器
         // 行内终点=左，rtl-003/004 语料）且不随 wrap-reverse 翻边（002/004
         // wrap-reverse 行语料 last baseline→交叉 flow 终点=底，FlexEnd 会翻转
-        // 落顶）。仅 abspos 域改写——in-flow flex last baseline 维持 R5154 Auto
-        // 语义（基线共享近似，钉测 r5154_flex_last_baseline_stays_auto_semantics
-        // 守护）；grid item 的 safe self-end 仍在 tree.rs build_subtree 父上下文
+        // 落顶）。刀 k383⑱（css-align-3 §4.2）：in-flow last baseline 改映射
+        // LAST_BASELINE 参与 last-baseline 共享（旧 R5154 Auto 语义出清，钉测
+        // r5154_flex_last_baseline_stays_auto_semantics 随语义变更更新为参与
+        // 形态）；grid item 的 safe self-end 仍在 tree.rs build_subtree 父上下文
         // 改写。
         AlignmentValue::LastBaseline => {
             if matches!(position, PositionValue::Absolute) {
                 Some(taffy::style::AlignSelf::END)
             } else {
-                None
+                Some(taffy::style::AlignSelf::LAST_BASELINE)
             }
         }
         // R5401：safe 修饰同 align-items（AlignSelf 是 AlignItems 的 type alias）。
