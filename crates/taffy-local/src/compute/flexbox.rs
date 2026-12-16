@@ -27,6 +27,12 @@ use super::common::content_size::compute_content_size_contribution;
 static FLEX_INTRINSIC_MAIN_PROBE: std::sync::LazyLock<bool> =
     std::sync::LazyLock::new(|| std::env::var("ZW_FLEX_INTRINSIC_MAIN_PROBE").as_deref() != Ok("0"));
 
+// k383⑰ 刀面指纹（flex 容器首基线：§8.5 反向视觉首选择＋内容合成＋去双计）：
+// bin 内 grep -a 可验。
+#[used]
+#[allow(dead_code)]
+static K38317_FLEXBASELINE_FACE: [u8; 29] = *b"ZW-K38317-FLEXBASELINE-ARM-01";
+
 /// The intermediate results of a flexbox calculation for a single item
 struct FlexItem {
     /// The identifier for the associated node
@@ -472,22 +478,28 @@ fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inp
 
     // 8.5. Flex Container Baselines: calculate the flex container's first baseline
     // See https://www.w3.org/TR/css-flexbox-1/#flex-baselines
+    // 刀 k383⑰（选择）：§8.5 有基线共享项时取首个共享项（closest-to-main-start，
+    // column 不再恒短路取 items[0]）；无共享项回退视觉轴起点侧——row/column＝
+    // 首项、row-reverse/column-reverse＝末项（flex-align-baseline-flex-001 s3/s7
+    // 浏览器实证：row-reverse 取左端末 DOM 项、column-reverse 取顶端末 DOM 项）。
+    // 刀 k383⑰（去双计）：child.baseline 在 final pass 已合成 border-box 绝对
+    // 基线（含 inset/offset/margin，见 calculate_flex_item），旧 offset_vertical
+    // 再叠加＝offset 双计（多共享项线实证 65 vs 55）。
     let first_vertical_baseline = if flex_lines.is_empty() {
         None
     } else {
-        flex_lines[0]
-            .items
+        let items = &*flex_lines[0].items;
+        let baseline_item = items
             .iter()
-            .find(|item| constants.is_column || item.align_self == AlignSelf::BASELINE)
-            .or_else(|| flex_lines[0].items.iter().next())
-            .map(|child| {
-                let offset_vertical = if constants.is_row {
-                    child.offset_cross
+            .find(|item| item.align_self == AlignSelf::BASELINE)
+            .or_else(|| {
+                if constants.dir.is_reverse() {
+                    items.last()
                 } else {
-                    child.offset_main
-                };
-                offset_vertical + child.baseline
-            })
+                    items.first()
+                }
+            });
+        baseline_item.map(|child| child.baseline)
     };
 
     LayoutOutput::from_sizes_and_baselines(
@@ -2240,6 +2252,22 @@ fn align_flex_lines_per_align_content(flex_lines: &mut [FlexLine], constants: &A
     }
 }
 
+/// 刀 k383⑰：flow/block 子布局不产出文本基线（[`LayoutOutput::first_baselines`]
+/// 为 `None`）时的合成基线。基线恒为纵轴位置（本引擎只产出 y 基线）：行向项
+/// 纵轴＝交叉轴、列向项纵轴＝主轴，两臂同为假想盒高的 `.height` 分量，扣底缘
+/// padding/border 得内容底（起点侧 pb 由 baseline_offset 的 inset 项承担）。
+/// 旧回退＝当前盒高——stretch 后＝行高，嵌套容器首基线被抬到行底
+/// （flex-align-baseline-flex-001 s1 实证：stretch 10px 项 got 45＝15+30
+/// 盒底，浏览器 25＝15+10 内容底）。注意假想交叉分量带 `.max(pb 和)` 地板，
+/// pb 重且内容高的 auto 项合成值偏保守（近似域，见 FIXME）。
+// https://www.w3.org/TR/css-flexbox-1/#flex-baselines
+// FIXME(css-flexbox-1 §8.5): flow 布局无行盒模型，文本行真实基线（strut
+// ascent）仍缺；空 inline-block 内容形（WPT 基线族主流形态）由本合成覆盖。
+#[inline]
+fn synthesized_baseline(item: &FlexItem) -> f32 {
+    item.hypothetical_inner_size.height - item.padding.bottom - item.border.bottom
+}
+
 /// Calculates the layout for a flex-item
 #[allow(clippy::too_many_arguments)]
 fn calculate_flex_item(
@@ -2311,11 +2339,11 @@ fn calculate_flex_item(
     if direction.is_row() {
         let baseline_offset_cross =
             total_offset_cross + item.offset_cross + effective_line_offset_cross + item.margin.cross_start(direction);
-        let inner_baseline = layout_output.first_baselines.y.unwrap_or(size.height);
+        let inner_baseline = layout_output.first_baselines.y.unwrap_or_else(|| synthesized_baseline(item));
         item.baseline = baseline_offset_cross + inner_baseline;
     } else {
         let baseline_offset_main = *total_offset_main + item.offset_main + item.margin.main_start(direction);
-        let inner_baseline = layout_output.first_baselines.y.unwrap_or(size.height);
+        let inner_baseline = layout_output.first_baselines.y.unwrap_or_else(|| synthesized_baseline(item));
         item.baseline = baseline_offset_main + inner_baseline;
     }
 
@@ -3055,5 +3083,179 @@ fn sum_axis_gaps(gap: f32, num_items: usize) -> f32 {
     } else {
         // ...otherwise there are (num_items - 1) gaps
         gap * (num_items - 1) as f32
+    }
+}
+
+// ZW-K38317 钉测：flex 容器首基线三面（css-flexbox-1 §8.5：反向视觉首选择＋
+// 无行盒项基线内容合成＋容器基线去双计）。断言真值＝§8.5 布局几何手工推导，
+// 与 flex-align-baseline-flex-001 s1/s7 浏览器实证同形（探针页
+// zz-k38317-probe-*.html 双臂 14/14＋8/8 已验）。公开 Layout 不暴露基线，
+// 断言走基线对齐子项 location（WPT offset-y 同构语义）；每钉至少一断言
+// 区分旧实现（旧码对应位置 35/55/55，见各钉注释）。
+#[cfg(test)]
+mod k38317_baseline_pins {
+    use crate::geometry::{Rect, Size};
+    use crate::style::{AlignItems, AvailableSpace, Display, FlexDirection, LengthPercentage, Style};
+    use crate::style_helpers::{auto, length};
+    use crate::TaffyTree;
+
+    fn all_sides(v: f32) -> Rect<LengthPercentage> {
+        Rect { left: length(v), right: length(v), top: length(v), bottom: length(v) }
+    }
+
+    fn fixed_leaf(width: f32, height: f32) -> Style {
+        Style {
+            display: Display::Flex,
+            size: Size { width: length(width), height: length(height) },
+            ..Default::default()
+        }
+    }
+
+    /// 基线对齐 flex 行容器（§8.5 容器首基线的激发上下文）。
+    fn baseline_row(width: f32, height: f32) -> Style {
+        Style {
+            display: Display::Flex,
+            size: Size { width: length(width), height: length(height) },
+            align_items: Some(AlignItems::BASELINE),
+            ..Default::default()
+        }
+    }
+
+    /// 刀 k383⑰（合成）：无行盒项基线取内容底而非 stretch 后盒高。内层行两
+    /// auto 高叶被 30px 项撑起行高、10px 项 stretch 到 30：内层首基线＝首项
+    /// 内容底 10＋pb 起点内缩 15＝25（flex-001 s1 形；旧码取 stretch 后盒高
+    /// ＝45）。外层行叶被对齐到 25−10＝15（旧码 45−10＝35）。
+    #[test]
+    fn k38317_stretch_item_container_baseline_uses_content_height() {
+        let mut taffy: TaffyTree<()> = TaffyTree::new();
+        let a1 = taffy
+            .new_leaf(Style {
+                display: Display::Flex,
+                size: Size { width: length(20.0_f32), height: auto() },
+                ..Default::default()
+            })
+            .unwrap();
+        let a2 = taffy
+            .new_leaf(Style {
+                display: Display::Flex,
+                size: Size { width: length(20.0_f32), height: auto() },
+                ..Default::default()
+            })
+            .unwrap();
+        let inner = taffy
+            .new_with_children(
+                Style {
+                    display: Display::Flex,
+                    size: Size { width: auto(), height: auto() },
+                    padding: all_sides(10.0),
+                    border: all_sides(5.0),
+                    ..Default::default()
+                },
+                &[a1, a2],
+            )
+            .unwrap();
+        let leaf = taffy.new_leaf(fixed_leaf(20.0, 10.0)).unwrap();
+        let root = taffy.new_with_children(baseline_row(200.0, 100.0), &[leaf, inner]).unwrap();
+
+        taffy
+            .compute_layout_with_measure(
+                root,
+                Size {
+                    width: AvailableSpace::Definite(200.0),
+                    height: AvailableSpace::Definite(100.0),
+                },
+                move |_, _, node, _, _| {
+                    if node == a1 {
+                        (Size { width: 20.0, height: 10.0 }, None)
+                    } else if node == a2 {
+                        (Size { width: 20.0, height: 30.0 }, None)
+                    } else {
+                        (Size::ZERO, None)
+                    }
+                },
+            )
+            .unwrap();
+
+        assert_eq!(taffy.layout(inner).unwrap().location.y, 0.0);
+        assert_eq!(taffy.layout(leaf).unwrap().location.y, 15.0);
+    }
+
+    /// 刀 k383⑰（选择）：column-reverse 无基线共享项时回退视觉轴起点侧＝末
+    /// DOM 项（顶端 C2，基线＝free space 10 沉底后 25＋30＝55；flex-001 s7
+    /// 形）。旧码 column 恒短路取 items[0]＝底部 C1（55+10＝65）。外层行叶
+    /// 被对齐到 55−10＝45（旧码 65−10＝55）。
+    #[test]
+    fn k38317_column_reverse_baseline_takes_visual_start_item() {
+        let mut taffy: TaffyTree<()> = TaffyTree::new();
+        let c1 = taffy.new_leaf(fixed_leaf(10.0, 10.0)).unwrap();
+        let c2 = taffy.new_leaf(fixed_leaf(10.0, 30.0)).unwrap();
+        let inner = taffy
+            .new_with_children(
+                Style {
+                    display: Display::Flex,
+                    flex_direction: FlexDirection::ColumnReverse,
+                    size: Size { width: length(40.0_f32), height: length(80.0_f32) },
+                    padding: all_sides(10.0),
+                    border: all_sides(5.0),
+                    ..Default::default()
+                },
+                &[c1, c2],
+            )
+            .unwrap();
+        let leaf = taffy.new_leaf(fixed_leaf(20.0, 10.0)).unwrap();
+        let root = taffy.new_with_children(baseline_row(200.0, 100.0), &[leaf, inner]).unwrap();
+
+        taffy
+            .compute_layout(
+                root,
+                Size {
+                    width: AvailableSpace::Definite(200.0),
+                    height: AvailableSpace::Definite(100.0),
+                },
+            )
+            .unwrap();
+
+        assert_eq!(taffy.layout(inner).unwrap().location.y, 0.0);
+        assert_eq!(taffy.layout(leaf).unwrap().location.y, 45.0);
+    }
+
+    /// 刀 k383⑰（去双计）：child.baseline 已含对齐偏移 offset_cross（基线
+    /// 对齐行中＝max_baseline−自身），容器基线直接采用；旧码再叠一次
+    /// offset_cross（内层 e1：20+45＝65）。内层行 e1/e2 基线共享（10/30，
+    /// 行基线 45）：新码内层首基线＝e1 对齐后基线 45；外层行叶被对齐到
+    /// 45−10＝35（旧码 65−10＝55）。flex-001 s1 两项形。
+    #[test]
+    fn k38317_container_baseline_no_offset_double_count() {
+        let mut taffy: TaffyTree<()> = TaffyTree::new();
+        let e1 = taffy.new_leaf(fixed_leaf(20.0, 10.0)).unwrap();
+        let e2 = taffy.new_leaf(fixed_leaf(20.0, 30.0)).unwrap();
+        let inner = taffy
+            .new_with_children(
+                Style {
+                    display: Display::Flex,
+                    size: Size { width: auto(), height: auto() },
+                    align_items: Some(AlignItems::BASELINE),
+                    padding: all_sides(10.0),
+                    border: all_sides(5.0),
+                    ..Default::default()
+                },
+                &[e1, e2],
+            )
+            .unwrap();
+        let leaf = taffy.new_leaf(fixed_leaf(20.0, 10.0)).unwrap();
+        let root = taffy.new_with_children(baseline_row(200.0, 100.0), &[leaf, inner]).unwrap();
+
+        taffy
+            .compute_layout(
+                root,
+                Size {
+                    width: AvailableSpace::Definite(200.0),
+                    height: AvailableSpace::Definite(100.0),
+                },
+            )
+            .unwrap();
+
+        assert_eq!(taffy.layout(inner).unwrap().location.y, 0.0);
+        assert_eq!(taffy.layout(leaf).unwrap().location.y, 35.0);
     }
 }
