@@ -7556,7 +7556,7 @@
               }
               explicitSrc = _r109V;
             }
-            _zwShowPopover(_zwPvStableKey(key, handle, _zwSelFrozen), sel, handle, explicitSrc); // 刀k265：槽键稳定化（k233 注入坐标随代际旋转 → 收养句柄域）
+            _zwShowPopover(_zwPvStableKey(key, handle, _zwSelFrozen), sel, handle, explicitSrc, proxy); // 刀k265：槽键稳定化；刀k340：调用方 proxy 直通（focusing steps 身份免重解析）
           };
         }
         if (prop === 'hidePopover') {

@@ -1562,7 +1562,7 @@
   // 且 effectiveType=auto → 降级 hint；Hint 栈 walk 恒跑、Auto 栈 walk 仅 effectiveType=auto
   //（Hint 先于 Auto——types-with-hints ordering 钉面）；mode/hint stack parent 落位。
   // https://html.spec.whatwg.org/multipage/popover.html#dom-showpopover
-  function _zwShowPopover(key, sel, handle, explicitSource) {
+  function _zwShowPopover(key, sel, handle, explicitSource, srcProxy) {
     var _pivSrcStore = _zwPopoverTakeInvokerSourceR4400(key); // 刀107：invoker 命令源 take-at-entry（dialog R4400 同形）
     var _pivSrc = (explicitSource != null) ? explicitSource : _pivSrcStore;
     // 刀k235：invoker cap 印记预演——beforetoggle/toggle 由本函数派发（G1/G2/H 判据面），
@@ -1662,7 +1662,7 @@
       delete _expando[key + '::pvPrevFocusedR5400'];
       var _pv5400Orig = null;
       try { _pv5400Orig = _zwDialogFocusedElR4600(); } catch (_ePv5400O) {}
-      try { _zwPvFocusingStepsR5400(sel, handle); } catch (_ePv5400F) {}
+      try { _zwPvFocusingStepsR5400(sel, handle, key, srcProxy); } catch (_ePv5400F) {}
       if (_pv5400Cap && _pv5400Orig) {
         try { if (_zwPopoverTypeOrImplicit(sel, handle) !== null) _expando[key + '::pvPrevFocusedR5400'] = _pv5400Orig; } catch (_ePv5400S) {}
       }
@@ -1762,11 +1762,26 @@
   // spec「allow focus steps」门 defer（单文档 runner 恒 active，dialog 面同款省略）。
   // https://html.spec.whatwg.org/multipage/popover.html#popover-focusing-steps
   // https://html.spec.whatwg.org/multipage/interaction.html#autofocus-delegate
-  function _zwPvFocusingStepsR5400(sel, handle) {
+  function _zwPvFocusingStepsR5400(sel, handle, key, srcProxy) {
     var p = null;
-    try { p = _makeProxy(sel, handle); } catch (_ePv5400P) { return; }
+    try {
+      // 刀k340（wptfyi-html）：调用方 proxy 直通——trap 内现成 proxy 即页面 identity，
+      // 属性读走其自身章（插桩实证页侧 hasAttribute 正确而 _makeProxy/adopt/缓存
+      // 三路重解析在排队结构变更窗内全漂移：fresh sel 串正确但路径键缓存返回旧占位
+      // 元素）。priorFocus append/remove、popover remove→re-append 位移即触发窗。
+      // 缺席（直接绑定臂）回落簿记章解析，再落 fresh 解析。
+      if (srcProxy) p = srcProxy;
+      if (!p && key) {
+        if (key.charAt(0) === '@' && typeof _zwPvAdoptLiveProxy === 'function') {
+          p = _zwPvAdoptLiveProxy(key);
+        } else if (_proxyCache && _proxyCache[key]) {
+          p = _proxyCache[key];
+        }
+      }
+      if (!p) p = _makeProxy(sel, handle);
+    } catch (_ePv5400P) { return; }
     if (!p) return;
-    try { if (_zwDialogTagR4600(p) === 'dialog') { _zwDialogFocusingStepsR4600(sel, handle, false); return; } } catch (_ePv5400D) {}
+    try { if (_zwDialogTagR4600(p) === 'dialog') { _zwDialogFocusingStepsR4600(sel, handle, false, key, p); return; } } catch (_ePv5400D) {}
     var control = null;
     try { if (p.hasAttribute('autofocus')) control = p; } catch (_ePv5400A) {}
     if (!control) control = _zwDialogAutofocusDelegateR4600(p);
@@ -2130,7 +2145,22 @@
             try { _pv5400P = _zwPvAdoptLiveProxy(key) || _pv5400P; } catch (_ePv5400Lv) {}
           }
           var _pv5400Cur = _zwDialogFocusedElR4600();
-          _pv5400Ok = !!(_pv5400P && _pv5400Cur && (_pv5400Cur === _pv5400P || (_pv5400P.contains && _pv5400P.contains(_pv5400Cur)) || _zwLdFlatContains(_pv5400P, _pv5400Cur) || _zwDialogShadowInclContains(_pv5400P, _pv5400Cur)));
+          // 刀k340（wptfyi-html）：冻结章恒等臂——anchor 即调用方 popover 自身时，
+          // _pv5400P 的路径缓存解析在排队结构变更窗内返回旧占位元素（k320 同款
+          // 三时域分裂），四通道 contains 全 false → 还原恒跳过（popover-focus
+          // hide-restore 链 5F）。anchor 的 `__zwSelector` 与 '@h' 槽注册 sel
+          //（_zwPvAdoptFrozen 稳定化时写入，k265 同源）恒等比较绕开重解析；
+          // 结构 key 直接对 key。containment 四通道保留（shadow/后代锚）。
+          var _pv5400CurFs = null, _pv5400SelfFs = null;
+          try { _pv5400CurFs = (_pv5400Cur && _pv5400Cur.__zwSelector) || null; } catch (_ePv5400Fs) { _pv5400CurFs = null; }
+          try { _pv5400SelfFs = (key && key.charAt(0) === '@' && _zwPvAdoptFrozen && _zwPvAdoptFrozen[key]) || null; } catch (_ePv5400Sf) { _pv5400SelfFs = null; }
+          _pv5400Ok = !!(_pv5400P && _pv5400Cur && (
+            (_pv5400CurFs && _pv5400SelfFs && _pv5400CurFs === _pv5400SelfFs) ||
+            (_pv5400CurFs && _pv5400CurFs === key) ||
+            _pv5400Cur === _pv5400P ||
+            (_pv5400P.contains && _pv5400P.contains(_pv5400Cur)) ||
+            _zwLdFlatContains(_pv5400P, _pv5400Cur) ||
+            _zwDialogShadowInclContains(_pv5400P, _pv5400Cur)));
         } catch (_ePv5400R) { _pv5400Ok = false; }
         if (_pv5400Ok) {
           // 刀k265：还原目标仍含于正在关闭的 popover（hide 后 UA display:none 域）→
@@ -2804,9 +2834,21 @@
     try { globalThis.__zwFocusNoScroll = false; globalThis.__zwFocusStepsBypass = false; } catch (_eNs2) {}
   }
   // dialog focusing steps 本体。
-  function _zwDialogFocusingStepsR4600(sel, handle, modal) {
+  function _zwDialogFocusingStepsR4600(sel, handle, modal, key, dlgProxy) {
     var dlg = null;
-    try { dlg = _makeProxy(sel, handle); } catch (_eMp) { return; }
+    try {
+      // 刀k340：调用方 proxy 直通（同 _zwPvFocusingStepsR5400——dialog-as-popover
+      // 面同漂移窗）；缺席回落簿记章解析；showModal 调用方不传走 fresh 解析零变化。
+      if (dlgProxy) dlg = dlgProxy;
+      if (!dlg && key) {
+        if (key.charAt(0) === '@' && typeof _zwPvAdoptLiveProxy === 'function') {
+          dlg = _zwPvAdoptLiveProxy(key);
+        } else if (_proxyCache && _proxyCache[key]) {
+          dlg = _proxyCache[key];
+        }
+      }
+      if (!dlg) dlg = _makeProxy(sel, handle);
+    } catch (_eMp) { return; }
     // R4600a：subject 未连接 → 跳过（spec「If subject is not connected, then return」
     // ——dialog-focusing-steps-disconnected show() 臂焦点不变断言面；showModal 未连接
     // 已在 _zwDialogShowModal 入口抛 InvalidStateError）。
