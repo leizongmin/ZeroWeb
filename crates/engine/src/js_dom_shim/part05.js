@@ -11166,7 +11166,11 @@
   // `_zwFragmentAdded` 的物化对偶——视图深臂切 `__zw_parse_html_subtree_unsafe`
   //（_zwMBuildBodyTree 第 4 参），sr 字段经 _zwAttachDeclarativeSRView 挂声明式根。
   // 宿主印章/parentNode 重指（R123/R136）同款。
-  function _zwFragmentAddedUnsafe(html, hostHandle, forceInert) {
+  // 刀k400：第 4 参 rwcJson——rwc 路由面（part13 资格门通过）视图深解析带目标表
+  //（`_zwMBuildBodyTree` 第 7 参透传 host `__zw_parse_html_subtree_unsafe`）——
+  // 视图与写链同源解析（路由＋splice 形一致）；缺省 undefined＝既有调用面字节
+  // 不变。
+  function _zwFragmentAddedUnsafe(html, hostHandle, forceInert, rwcJson) {
     if (typeof _zwMBuildBodyTree !== 'function') return [];
     try {
       var _uCtxNs = '';
@@ -11210,7 +11214,7 @@
         if (_qk395od == null) { try { _qk395od = globalThis.document; } catch (_eQk395b) {} }
         _qk395 = (_qk395od && _qk395od.compatMode === 'BackCompat') ? '1' : '0';
       } catch (_eQk395) {}
-      var kids = _zwMBuildBodyTree(String(html == null ? '' : html), _uCtxNs, _uScr, true, _uCtxTag, _qk395).childNodes;
+      var kids = _zwMBuildBodyTree(String(html == null ? '' : html), _uCtxNs, _uScr, true, _uCtxTag, _qk395, rwcJson).childNodes;
       if (hostHandle != null) {
         var _uHostProxy = null;
         try { _uHostProxy = (typeof _wrapHandle === 'function') ? _wrapHandle(hostHandle) : null; } catch (_eUhp) {}
@@ -11235,7 +11239,12 @@
   // 漏斗传 caller options 读取结果；part04 兜底直调缺参 undefined＝不执行，既有
   // face 零变化）。
   // https://github.com/whatwg/html/pull/12495
-  function _zwSetHtmlUnsafeImpl(sel, handle, value, runScripts) {
+  // 刀k400：第 5 参 rwcTargets＝sanitizer parse-time rwc 路由面目标表 JSON
+  //（part13 `_zwSanRwcTargetsJson` 线格式）——资格门（`_zwSanRwcEligible`）通过
+  // 才传；引擎写臂改走 `__zw_set_inner_html*_unsafe` 第 3 参变体（树构建期路由
+  // ＋pop 提升），CE 种子/升级、named access、k280 runScripts 窗等其余语义零
+  // 漂移。undefined（既有调用面）＝常规解析，字节不变。
+  function _zwSetHtmlUnsafeImpl(sel, handle, value, runScripts, rwcTargets) {
     // R522（刀⑳，trusted-types 002/004）：撤刀⑫ 的 script 容器 `__zwFragNoExec`
     // 硬阻断章。HTML sink 设的脚本源丢 trustworthiness 的执行判定统一归 k19
     // `_zwTtScriptExecGate`（provenance 快照等值模型）：prepare 时快照 miss/失配
@@ -11275,7 +11284,10 @@
     var _uAdded;
     try {
       _uVal = value === null ? '' : String(value);
-      _uAdded = _zwFragmentAddedUnsafe(_uVal, handle);
+      // 刀k400：rwc 路由面视图同源——目标表随行（`_zwFragmentAddedUnsafe` 第 4 参
+      // →深臂 host 解析带 rwc），handle 视图（`_uMat`→`_handleChildren`）与引擎
+      // 树形一致；undefined（既有面）零漂移。
+      _uAdded = _zwFragmentAddedUnsafe(_uVal, handle, undefined, rwcTargets);
       // s118 同章：fragment 产物 SCRIPT 盖 already-started（innerHTML setter 同款递归）。
       if (_uAdded.length) {
         var _uS118 = function (_ndU) {
@@ -11311,10 +11323,14 @@
     // 引擎写（物化面 `__zw_native_ce_lookup` 同门）——窗合流后直落大 try 体内，
     // 除旗移尾 finally。
     if (handle) {
-      if (_uRoutePlain280 && typeof __zw_set_inner_html_handle === 'function') __zw_set_inner_html_handle(handle, _uVal);
+      // 刀k400：rwc 路由面（资格门在 part13）——目标表随第三参进引擎解析链；
+      // template/外来文档容器仍走 plain 写变体（路由面无语料钉面，保旧路径）。
+      if (rwcTargets && !_uRoutePlain280) __zw_set_inner_html_handle_unsafe(handle, _uVal, rwcTargets);
+      else if (_uRoutePlain280 && typeof __zw_set_inner_html_handle === 'function') __zw_set_inner_html_handle(handle, _uVal);
       else __zw_set_inner_html_handle_unsafe(handle, _uVal);
     } else {
-      if (_uRoutePlain280 && typeof __zw_set_inner_html === 'function') __zw_set_inner_html(sel, _uVal);
+      if (rwcTargets && !_uRoutePlain280) __zw_set_inner_html_unsafe(sel, _uVal, rwcTargets);
+      else if (_uRoutePlain280 && typeof __zw_set_inner_html === 'function') __zw_set_inner_html(sel, _uVal);
       else __zw_set_inner_html_unsafe(sel, _uVal);
     }
     // A-DC2（RT 首切片）：sel 域臂同 turn 可观测性——解析顶层代理注册**元素种子**

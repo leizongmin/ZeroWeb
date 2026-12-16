@@ -14,6 +14,10 @@ use std::sync::{Arc, Mutex};
 #[cfg(feature = "script-runtime")]
 use zero_style_system::ComputedStyle;
 
+// 刀k400：rwc 路由面目标表反序列化（[`parse_san_unwrap_targets`]）。
+use html5ever::tree_builder::{SanUnwrapCfg, SanUnwrapTarget};
+use markup5ever::{LocalName, Namespace};
+
 use zero_dom::{
     Document, FocusManager, NodeId, NodeKind, parse_html, parse_html_fragment_with_scripting, parse_html_with_scripting,
 };
@@ -512,6 +516,9 @@ pub enum DomMutation {
         selector: String,
         /// HTML 片段。
         html: String,
+        /// 刀k400：rwc 路由面目标表 JSON（`[[ns|null,"local"],…]`，part13
+        /// `_zwSanRwcTargetsJson` 线格式）——`None`＝常规解析（零漂移）。
+        rwc_targets: Option<String>,
     },
     /// [`Self::SetInnerHtmlUnsafe`] 的 create 句柄对偶（宿主可为 ShadowRoot 容器
     /// 句柄——runGetHTMLOnShadowRoot 场景 wrapper.setHTMLUnsafe）。
@@ -520,6 +527,8 @@ pub enum DomMutation {
         handle: String,
         /// HTML 片段。
         html: String,
+        /// 刀k400：同 [`Self::SetInnerHtmlUnsafe::rwc_targets`]。
+        rwc_targets: Option<String>,
     },
     /// 对 create 句柄设置 style 属性。
     SetStyleOnHandle {
@@ -2907,16 +2916,25 @@ pub fn apply_dom_mutations_full(
                 };
                 replace_inner_html(doc, node, &html)?;
             }
-            DomMutation::SetInnerHtmlUnsafe { selector, html } => {
+            DomMutation::SetInnerHtmlUnsafe {
+                selector,
+                html,
+                rwc_targets,
+            } => {
                 // s180/gethtml：失配 lenient warn+跳过（同 SetInnerHtml 臂口径），
                 // 物化解析走 [`replace_inner_html_unsafe`]。
                 let Some(node) = find_by_selector(doc, &selector) else {
                     tracing::warn!("apply DOM mutations: set_inner_html_unsafe selector no match, skipped: {selector}");
                     continue;
                 };
-                replace_inner_html_unsafe(doc, node, &html)?;
+                let san = rwc_targets.as_deref().and_then(parse_san_unwrap_targets);
+                replace_inner_html_unsafe(doc, node, &html, san.as_ref())?;
             }
-            DomMutation::SetInnerHtmlOnHandleUnsafe { handle, html } => {
+            DomMutation::SetInnerHtmlOnHandleUnsafe {
+                handle,
+                html,
+                rwc_targets,
+            } => {
                 // T68 第六面：同 [`DomMutation::SetAttrOnHandle`] lenient 口径。
                 let Some(node) = handles.get(&handle).copied() else {
                     tracing::warn!(
@@ -2924,7 +2942,10 @@ pub fn apply_dom_mutations_full(
                     );
                     continue;
                 };
-                replace_inner_html_unsafe(doc, node, &html)?;
+                // 刀k400：rwc 路由面——目标表 JSON 反序列化失败回落 None（常规
+                // 解析，字节安全——part13 资格门已收敛该面输入）。
+                let san = rwc_targets.as_deref().and_then(parse_san_unwrap_targets);
+                replace_inner_html_unsafe(doc, node, &html, san.as_ref())?;
             }
             DomMutation::SetStyleOnHandle {
                 handle,
@@ -4095,7 +4116,7 @@ pub(crate) fn replace_inner_html(doc: &mut Document, parent: NodeId, html: &str)
     // quirks 下 in-body `<table>` 不闭 p，sanitizer-api sethtml-quirks-mode 五脸根因）。
     // https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-parsing-algorithm
     let quirks = doc.quirks_mode() == zero_dom::QuirksMode::Quirks;
-    let frag_doc = parse_html_fragment_with_scripting(html, &context_ns, &context_local, scripting, quirks);
+    let frag_doc = parse_html_fragment_with_scripting(html, &context_ns, &context_local, scripting, quirks, None);
     let frag_children = fragment_top_level_children(&frag_doc);
     for frag_child in frag_children {
         let copied = copy_subtree_from(doc, &frag_doc, frag_child);
@@ -4113,7 +4134,12 @@ pub(crate) fn replace_inner_html(doc: &mut Document, parent: NodeId, html: &str)
 /// context 的默认面）。引擎树为物化真态（shim 视图经 unsafe 深 JSON 对齐——
 /// Batch 1 教训：两端必须同态，防快照回环分叉）。
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtmlunsafe
-pub(crate) fn replace_inner_html_unsafe(doc: &mut Document, parent: NodeId, html: &str) -> Result<(), String> {
+pub(crate) fn replace_inner_html_unsafe(
+    doc: &mut Document,
+    parent: NodeId,
+    html: &str,
+    san_unwrap: Option<&SanUnwrapCfg>,
+) -> Result<(), String> {
     // 刀k362：同 [`replace_inner_html`]——template 目标 replace 对象为 contents
     // fragment（spec parse and replace 步骤 2「target = template contents if this
     // is a template element」）。contents 缺席保持元素本位。
@@ -4137,12 +4163,15 @@ pub(crate) fn replace_inner_html_unsafe(doc: &mut Document, parent: NodeId, html
         doc.scripting_enabled()
     };
     // 刀k395：fragment quirks 继承目标文档（replace_inner_html 同口径）。
+    // 刀k400：san_unwrap 透传（rwc 路由面——目标正常打开＋foster 插入路由＋
+    // pop 提升，树构建期 sanitizer 语义）。
     let frag_doc = zero_dom::parse_html_fragment_with_scripting_materialized(
         html,
         &context_ns,
         &context_local,
         scripting,
         doc.quirks_mode() == zero_dom::QuirksMode::Quirks,
+        san_unwrap.cloned(),
     );
     let frag_children = fragment_top_level_children(&frag_doc);
     for frag_child in frag_children {
@@ -4173,6 +4202,21 @@ fn fragment_top_level_children(frag_doc: &Document) -> Vec<NodeId> {
         .get(html_wrapper)
         .map(|n| n.children.clone())
         .unwrap_or_default()
+}
+
+/// 刀k400：rwc 路由面目标表 JSON 反序列化（part13 `_zwSanRwcTargetsJson` 线格式
+/// `[[ns|null,"local"],…]`）。解析失败返 `None`＝回落无目标常规解析（part13 资格
+/// 门已收敛该面输入，反序列化仅防御畸形）。
+fn parse_san_unwrap_targets(json: &str) -> Option<SanUnwrapCfg> {
+    let raw = serde_json::from_str::<Vec<(Option<String>, String)>>(json).ok()?;
+    let targets = raw
+        .into_iter()
+        .map(|(ns, local)| SanUnwrapTarget {
+            ns: ns.map(Namespace::from),
+            local: LocalName::from(local.as_str()),
+        })
+        .collect();
+    Some(SanUnwrapCfg { targets })
 }
 
 /// html context 片段产物的 head/body 壳剥除（dc2-s10k9 刀⑨）：把顶层子中 HTML ns 的
@@ -4445,6 +4489,7 @@ fn insert_adjacent_html(doc: &mut Document, node: NodeId, position: &str, html: 
         &context_local,
         scripting,
         doc.quirks_mode() == zero_dom::QuirksMode::Quirks,
+        None,
     );
     let kids = fragment_top_level_children(&frag_doc);
     // dc2-s10k9（刀⑨）：html context 面（beforebegin/afterend 于 head/body 元素＝context
@@ -4521,6 +4566,7 @@ pub(crate) fn replace_outer_html_node(doc: &mut Document, node: NodeId, html: &s
             &context_local,
             scripting,
             doc.quirks_mode() == zero_dom::QuirksMode::Quirks,
+            None,
         );
         let kids = fragment_top_level_children(&frag_doc);
         for k in kids {
@@ -5022,7 +5068,7 @@ pub fn child_nodes_json_full(html: &str, elem_sel: &str, context_ns: Option<&str
             // FIXME(k395): 回调域无目标文档句柄，quirks 传播挂账（foreign context 的
             // in-body table close-p 差异消费面语料未现；此臂走 foreign content 规则
             // 不入 in-body，行为等价）。
-            let frag = parse_html_fragment_with_scripting(html, ns, "body", scripting, false);
+            let frag = parse_html_fragment_with_scripting(html, ns, "body", scripting, false, None);
             let entries: Vec<String> = fragment_top_level_children(&frag)
                 .into_iter()
                 .filter_map(|c| node_entry_json(&frag, c))
@@ -5097,6 +5143,7 @@ pub fn parse_html_subtree_deep_json(
                     &ctx_lc,
                     scripting,
                     quirks_quirks,
+                    None,
                 );
                 let entries: Vec<String> = fragment_top_level_children(&frag)
                     .into_iter()
@@ -5130,7 +5177,7 @@ pub fn parse_html_subtree_deep_json(
             // 只参与集成点判定，tokenizer/插入模式不 consult 非 HTML ns 名）。
             let ctx = foreign_context_local_name(context_local);
             // FIXME(k395): 回调域 quirks 传播挂账（同 child_nodes_json_full foreign 臂注）。
-            let frag = parse_html_fragment_with_scripting(html, ns, &ctx, scripting, false);
+            let frag = parse_html_fragment_with_scripting(html, ns, &ctx, scripting, false, None);
             let entries: Vec<String> = fragment_top_level_children(&frag)
                 .into_iter()
                 .filter_map(|c| deep_entry_json(&frag, c))
@@ -5194,6 +5241,7 @@ pub fn parse_html_subtree_deep_json_unsafe(
     context_local: Option<&str>,
     scripting: bool,
     quirks_quirks: bool,
+    san_unwrap: Option<SanUnwrapCfg>,
 ) -> String {
     match context_ns {
         None | Some("http://www.w3.org/1999/xhtml") => {
@@ -5208,13 +5256,27 @@ pub fn parse_html_subtree_deep_json_unsafe(
                 let ctx_lc = ctx.to_ascii_lowercase();
                 // k356（wptfyi-dom）：流式 token 序记账——物化孪生（NodeIds 稳定，
                 // 物化移模板不失效侧表），meta 随条目发射（无条目路径零字节）。
-                let frag = zero_dom::parse_html_fragment_with_scripting_materialized_meta(
-                    html,
-                    "http://www.w3.org/1999/xhtml",
-                    &ctx_lc,
-                    scripting,
-                    quirks_quirks,
-                );
+                // 刀k400：san_unwrap 在场（part13 rwc 路由面）改走 san 携带变体
+                //——视图与写链（`replace_inner_html_unsafe`）同源解析，路由＋splice
+                // 形一致；缺省（既有调用面）物化记账孪生字节不变。
+                let frag = if san_unwrap.is_some() {
+                    zero_dom::parse_html_fragment_with_scripting_materialized(
+                        html,
+                        "http://www.w3.org/1999/xhtml",
+                        &ctx_lc,
+                        scripting,
+                        quirks_quirks,
+                        san_unwrap,
+                    )
+                } else {
+                    zero_dom::parse_html_fragment_with_scripting_materialized_meta(
+                        html,
+                        "http://www.w3.org/1999/xhtml",
+                        &ctx_lc,
+                        scripting,
+                        quirks_quirks,
+                    )
+                };
                 let meta = frag.token_meta();
                 let entries: Vec<String> = fragment_top_level_children(&frag)
                     .into_iter()
@@ -5570,6 +5632,7 @@ pub fn fragment_children_json(html: &str, context_tag: &str, scripting: bool) ->
         context_tag,
         scripting,
         false,
+        None,
     );
     let entries: Vec<String> = fragment_top_level_children(&frag)
         .into_iter()

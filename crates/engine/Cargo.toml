@@ -25,6 +25,11 @@ zero-render-foundation = { workspace = true }
 zero-canvas = { workspace = true }
 zero-net = { workspace = true }
 zero-script-sandbox = { workspace = true, optional = true }
+# 刀k400（sanitizer-api sethtml-tree-construction）：rwc 路由面目标表类型
+#（SanUnwrapCfg/SanUnwrapTarget——html5ever-local 树构建器 opts 面，经
+# zero-dom 解析链透传；与 dom crate 同版本对齐）。
+html5ever = { workspace = true }
+markup5ever = "0.38"
 # wptfyi-css 动画值进 gCS 刀（js_anim_registry）：WAAPI 注册 spec JSON 解析。
 # 原 dev-dependencies 条目保留（测试面独立引用）。
 serde_json = { workspace = true }

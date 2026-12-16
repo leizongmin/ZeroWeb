@@ -77,6 +77,7 @@ fn test_k362_template_replace_targets_contents() {
     let batch = vec![DomMutation::SetInnerHtmlUnsafe {
         selector: "#t".to_string(),
         html: "<p id=\"unsafe-p\">unsafe internals</p>".to_string(),
+        rwc_targets: None,
     }];
     crate::js_dom_bridge::apply_dom_mutations(&mut doc, &batch).expect("unsafe apply");
     let contents_kids = doc.template_contents_children(tpl);

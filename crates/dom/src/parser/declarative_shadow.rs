@@ -286,6 +286,7 @@ mod tests {
             "body",
             true,
             false,
+            None,
         );
         let tmpl = doc
             .query_selector(doc.root(), "template[shadowrootmode]")
@@ -335,6 +336,7 @@ mod tests {
             "body",
             true,
             false,
+            None,
         );
         // template 消费、真根建立。
         assert!(
@@ -444,6 +446,7 @@ mod tests {
             "body",
             true,
             false,
+            None,
         );
         let host = doc.query_selector(doc.root(), "div.host").expect("host present");
         let sr = doc.shadow_root(host).expect("declarative root attached");
@@ -471,6 +474,7 @@ mod tests {
             "body",
             true,
             false,
+            None,
         );
         let host2 = doc2.query_selector(doc2.root(), "div.host").expect("host present");
         let sr2 = doc2.shadow_root(host2).expect("declarative root attached");
@@ -492,6 +496,7 @@ mod tests {
             "body",
             true,
             false,
+            None,
         );
         let host3 = doc3.query_selector(doc3.root(), "div.host").expect("host present");
         let sr3 = doc3.shadow_root(host3).expect("declarative root attached");
@@ -522,6 +527,7 @@ mod tests {
             "body",
             true,
             false,
+            None,
         );
         let tmpl = doc
             .query_selector(doc.root(), "template[shadowrootmode]")
@@ -541,6 +547,7 @@ mod tests {
             "body",
             true,
             false,
+            None,
         );
         let div = doc2.query_selector(doc2.root(), "div#theelement").expect("div present");
         assert!(doc2.shadow_root(div).is_some(), "safelist host materializes");
@@ -558,6 +565,7 @@ mod tests {
             "body",
             true,
             false,
+            None,
         );
         let br = doc3.query_selector(doc3.root(), "br#theelement").expect("br present");
         assert!(doc3.shadow_root(br).is_none(), "void host gets no root");

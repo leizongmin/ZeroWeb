@@ -1705,6 +1705,9 @@ pub fn register_dom_callbacks(
     // arg[4] ctx_tag（宿主元素 local name，M3 清单 1）——HTML ns 有值时走真实
     // context 片段解析，避免全文档路径丢弃宿主祖先的误物化。arg[5] quirks
     //（刀k395，同 `__zw_parse_html_subtree`——setHTMLUnsafe 物化臂同 quirks 继承面）。
+    // 刀k400：arg[6] rwc 目标表 JSON（part13 `_zwSanRwcTargetsJson` 线格式，资格
+    // 门通过才传；缺席/空＝常规解析）——视图深解析与写链同源带 rwc（路由＋splice
+    // 形一致；raw 视图＝视图/引擎分裂，探针 P2 实证形）。
     sandbox.register_callback(
         "__zw_parse_html_subtree_unsafe",
         Box::new(|args: &[String]| -> String {
@@ -1714,7 +1717,11 @@ pub fn register_dom_callbacks(
             let scripting = args.get(3).map(|s| s != "0").unwrap_or(true);
             let ctx_tag = args.get(4).map(String::as_str).filter(|s| !s.is_empty());
             let quirks = args.get(5).map(|s| s == "1").unwrap_or(false);
-            parse_html_subtree_deep_json_unsafe(html, sel, ctx_ns, ctx_tag, scripting, quirks)
+            let san_unwrap = args
+                .get(6)
+                .filter(|s| !s.is_empty())
+                .and_then(|s| super::parse_san_unwrap_targets(s));
+            parse_html_subtree_deep_json_unsafe(html, sel, ctx_ns, ctx_tag, scripting, quirks, san_unwrap)
         }),
     );
 
@@ -5848,6 +5855,7 @@ pub fn register_dom_callbacks(
 
     // s180/gethtml（M3 Batch 2）：setHTMLUnsafe 物化通道（sel / handle 对偶，镜像
     // __zw_set_inner_html 注册面）。物化语义在 apply 侧 replace_inner_html_unsafe。
+    // 刀k400：第 3 参＝rwc 路由面目标表 JSON（part13 资格门通过才传；缺席 None）。
     let m = Arc::clone(mutations);
     sandbox.register_callback(
         "__zw_set_inner_html_unsafe",
@@ -5858,6 +5866,7 @@ pub fn register_dom_callbacks(
                     .push(DomMutation::SetInnerHtmlUnsafe {
                         selector: args[0].clone(),
                         html: args[1].clone(),
+                        rwc_targets: args.get(2).cloned(),
                     });
             }
             "ok".into()
@@ -5874,6 +5883,7 @@ pub fn register_dom_callbacks(
                     .push(DomMutation::SetInnerHtmlOnHandleUnsafe {
                         handle: args[0].clone(),
                         html: args[1].clone(),
+                        rwc_targets: args.get(2).cloned(),
                     });
             }
             "ok".into()
@@ -8684,6 +8694,7 @@ mod subtree_deep_json_unsafe_tests {
             None,
             true,
             false,
+            None,
         );
         let v: serde_json::Value = serde_json::from_str(&out).expect("元素条目 + sr 字段 = 合法 JSON");
         let div = v.as_array().expect("顶层数组").first().expect("div 条目");
@@ -8702,7 +8713,7 @@ mod subtree_deep_json_unsafe_tests {
     /// 无声明式根时无 `sr` 键、输出整体合法。
     #[test]
     fn no_sr_key_without_declarative_root() {
-        let out = parse_html_subtree_deep_json_unsafe("<p>plain</p>", "body", None, None, true, false);
+        let out = parse_html_subtree_deep_json_unsafe("<p>plain</p>", "body", None, None, true, false, None);
         let v: serde_json::Value = serde_json::from_str(&out).expect("无 sr 输出 = 合法 JSON");
         assert_eq!(v[0]["tag"], "p");
         assert!(v[0].get("sr").is_none());
@@ -8720,6 +8731,7 @@ mod subtree_deep_json_unsafe_tests {
             Some("td"),
             true,
             false,
+            None,
         );
         let v: serde_json::Value = serde_json::from_str(&out).expect("context 路径输出 = 合法 JSON");
         let arr = v.as_array().expect("顶层数组");

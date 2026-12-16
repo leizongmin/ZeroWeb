@@ -1603,6 +1603,97 @@
   // 域（childNodes 数组就地过滤替换，无引擎写）；否则 sel/handle 域：物化视图
   // 过滤 → `serialize` 净串 → 既有写链（双端同态保持——引擎侧收到的已是净化后
   // 字符串）。
+  // ===== 刀k400：parse-time rwc 路由面（sethtml-tree-construction tc87-91/104/
+  // 105/115/116/118/119）===== sanitizer 规范树构建期语义：unwrap 目标正常打开、
+  // 插入路由到目标子树外、pop 时剩余子就地提升（html5ever-local opts 面＋
+  // DomBuilder pop splice）——post-parse splice＋serialize→reparse 回环无法表达
+  // 路由形（tc88 期望 `[tbody[tr[td]], "x"]` 源序，回环产物恒 foster 形
+  // `[x, tbody…]`；tc119 svg>div-html 经外来内容 breakout 弹出）。上游
+  // chrome/firefox/safari 语料全绿（wptfyi-cache 2026-12-10 s=O）＝规范行为。
+  //
+  // 资格门（保守——任一不确定即回落既有 mock 管线，字节安全）：
+  //   1. config 仅 replaceWithChildrenElements(+comments) 有操作面（elements/
+  //      removeElements/attributes/removeAttributes 任一在场即回落——引擎路径
+  //      不做清单/属性剥除）；
+  //   2. 目标全为表族（HTML ns bare）或 svg/mathml ns 限定条目（template 目标
+  //      不可路由——contents 域 splice 面缺失，xhtml 限定天然排除）；
+  //   3. 输入清单干净：tag 名全在默认 allowlist、attr 名全在默认 allowlist 并集、
+  //      无注释/PI/CDATA/字符引用/javascript: URL（正则保守近似——误命中只回落
+  //      mock 不放大资格；实体引用回落封「解码后出现基线面」的旁路面）。
+  // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitize-the-filtered-string
+  var _zwSanTableFamilyK400 = {
+    table: 1, tbody: 1, thead: 1, tfoot: 1, tr: 1, td: 1, th: 1,
+    caption: 1, colgroup: 1, col: 1,
+  };
+  var _zwSanRwcEligAllowTags = null;
+  var _zwSanRwcEligAllowAttrs = null;
+
+  function _zwSanRwcEligibleBuild() {
+    _zwSanRwcEligAllowTags = {};
+    _zwSanRwcEligAllowAttrs = {};
+    for (var i = 0; i < _zwSanDefaultElementsRaw.length; i++) {
+      var e = _zwSanDefaultElementsRaw[i];
+      _zwSanRwcEligAllowTags[String(e[0]).toLowerCase()] = 1;
+      var attrs = e[2];
+      if (attrs) {
+        for (var j = 0; j < attrs.length; j++) _zwSanRwcEligAllowAttrs[String(attrs[j]).toLowerCase()] = 1;
+      }
+    }
+    for (var k = 0; k < _zwSanDefaultAttributesRaw.length; k++) {
+      _zwSanRwcEligAllowAttrs[String(_zwSanDefaultAttributesRaw[k]).toLowerCase()] = 1;
+    }
+  }
+
+  function _zwSanRwcEligible(san, str) {
+    var cfg = san && san.__zwSanCfg;
+    var rwc = cfg && cfg.replaceWithChildrenElements;
+    if (!rwc || !rwc.length) return false;
+    // 操作面判据按方向分型（canon 缺省形实测）：allow 方向（elements/
+    // attributes/processingInstructions）canon 只在 raw 显式提供时落字段——
+    // presence 即操作面（elements:[]＝全剥语义）；remove 方向 canon 对缺席 raw
+    // 恒写空数组缺省（removeElements=[] 等）——空数组＝no-op 缺省，非空才操作面。
+    // （rwc-only 配置 canon 实测 = removeElements/removeAttributes/
+    // removeProcessingInstructions 三空缺省 + comments/javascriptURLs 缺省 true
+    // + __zwNoAttrDirection 印记——undefined 判据会把全部 rwc-only 配置误杀回
+    // mock，首版 gate 零生效根因。）
+    if (cfg.elements !== undefined || cfg.attributes !== undefined ||
+        cfg.processingInstructions !== undefined ||
+        (Array.isArray(cfg.removeElements) && cfg.removeElements.length > 0) ||
+        (Array.isArray(cfg.removeAttributes) && cfg.removeAttributes.length > 0) ||
+        (Array.isArray(cfg.removeProcessingInstructions) && cfg.removeProcessingInstructions.length > 0)) return false;
+    for (var i = 0; i < rwc.length; i++) {
+      var t = rwc[i];
+      if (t.namespace === _zwSanNsXhtml) {
+        if (!_zwSanTableFamilyK400[String(t.name).toLowerCase()]) return false;
+      } else if (t.namespace !== _zwSanNsSvg && t.namespace !== _zwSanNsMathml) {
+        return false;
+      }
+    }
+    if (cfg.comments !== true) {
+      if (str.indexOf('<!--') >= 0 || str.indexOf('<?') >= 0 || str.indexOf('<![') >= 0) return false;
+    }
+    if (!_zwSanRwcEligAllowTags) _zwSanRwcEligibleBuild();
+    var tagRe = /<([a-zA-Z][a-zA-Z0-9-]*)/g;
+    var m;
+    while ((m = tagRe.exec(str)) !== null) {
+      if (!_zwSanRwcEligAllowTags[m[1].toLowerCase()]) return false;
+    }
+    var attrRe = /[<\s"']([a-zA-Z][a-zA-Z0-9_:.-]*)\s*=/g;
+    while ((m = attrRe.exec(str)) !== null) {
+      if (!_zwSanRwcEligAllowAttrs[m[1].toLowerCase()]) return false;
+    }
+    if (/(&[a-zA-Z0-9#]+;)|javascript:/i.test(str)) return false;
+    return true;
+  }
+
+  function _zwSanRwcTargetsJson(rwc) {
+    var out = [];
+    for (var i = 0; i < rwc.length; i++) {
+      out.push([rwc[i].namespace === _zwSanNsXhtml ? null : rwc[i].namespace, String(rwc[i].name)]);
+    }
+    return JSON.stringify(out);
+  }
+
   function _zwSanSetHtmlImpl(sel, handle, target, value, options, safe) {
     // 刀k342 script-safe 门（whatwg/html#12753——positional-html-into-script-safe
     // 页 direct_methods 矩阵，仅 safe 面）：setHTML 接收者是 script 元素
@@ -1731,6 +1822,16 @@
       return;
     }
     var str = String(value);
+    // 刀k400：树构建期 rwc 路由分派——资格门全中才走引擎 parse-time 面
+    //（SanUnwrapCfg 经 DomMutation rwc_targets 线入 html5ever-local/DomBuilder
+    // pop splice）；任一不确定回落既有 mock 管线（filter 标记＋serialize 回环），
+    // 字节安全。script-safe 早退、target mock 域均在本分派上游不受扰动。
+    // https://wicg.github.io/sanitizer-api/#dom-element-sethtmlunsafe
+    if (san && _zwSanRwcEligible(san, str)) {
+      _zwSanBridge.setHtmlUnsafeImpl(sel, handle, str, _rs280,
+        _zwSanRwcTargetsJson(san.__zwSanCfg.replaceWithChildrenElements));
+      return;
+    }
     // 无消毒面（safe=false 且 options 无 sanitizer → san=null）：过滤恒等，直通
     // 既有 unsafe 写链。serialize+reparse 中转对声明式 shadow root 视图**有损**——
     // mock 影子字段（__zwDeclarativeSR）不进 light 序列化，template 在中转消失

@@ -41,8 +41,44 @@ mod data;
 mod rules;
 mod types;
 
+/// 刀k400（sanitizer-api sethtml-tree-construction）：sanitizer parse-time unwrap
+/// 配置（[`TreeBuilderOpts::san_unwrap`]）。sanitizer 规范在树构建期生效——
+/// replaceWithChildren 目标元素**正常打开**（插入模式机器完好），插入路由到栈上
+/// 最深目标的父（目标子树外），pop 时剩余子就地提升（sink 侧 splice，
+/// [`DomBuilder`](crate_dom) 域实现）。上游 chrome/firefox/safari 语料全绿。
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitize-the-filtered-string
+#[derive(Clone, Debug)]
+pub struct SanUnwrapCfg {
+    /// unwrap 目标表。`ns: None`＝bare 名（HTML ns 精确匹配，sanitizer 规范 bare
+    /// 条目语义）；`Some(ns)`＝ns 限定条目（如 svg foreignObject）。
+    pub targets: Vec<SanUnwrapTarget>,
+}
+
+/// 刀k400：单个 unwrap 目标（见 [`SanUnwrapCfg`]）。
+#[derive(Clone, Debug)]
+pub struct SanUnwrapTarget {
+    /// 命名空间；`None`＝HTML ns。
+    pub ns: Option<Namespace>,
+    /// 局部名（tokenizer 已按 HTML 规则小写化/保留外来大小写）。
+    pub local: LocalName,
+}
+
+impl SanUnwrapCfg {
+    /// bare 条目按 HTML ns 精确匹配；qualified 条目按 ns+local 精确匹配
+    /// （SVG 名大小写敏感，tokenizer 在外来内容中保留源大小写）。
+    pub fn matches(&self, ns: &Namespace, local: &LocalName) -> bool {
+        self.targets.iter().any(|t| {
+            t.local == *local
+                && match &t.ns {
+                    Some(n) => *n == *ns,
+                    None => *ns == ns!(html),
+                }
+        })
+    }
+}
+
 /// Tree builder options, with an impl for Default.
-#[derive(Copy, Clone)]
+#[derive(Clone)]
 pub struct TreeBuilderOpts {
     /// Report all parse errors described in the spec, at some
     /// performance penalty? Default: false
@@ -65,6 +101,12 @@ pub struct TreeBuilderOpts {
 
     /// Initial TreeBuilder quirks mode. Default: NoQuirks
     pub quirks_mode: QuirksMode,
+
+    /// 刀k400：sanitizer replaceWithChildren 解析期 unwrap 目标（`None`＝常规
+    /// 解析，零开销路径）。`Some` 时树构建器按「目标正常打开＋foster 插入路由
+    /// ＋pop 提升」实现 sanitizer parse-time 语义
+    ///（见 [`Self::appropriate_place_for_insertion`] 注；提升在 sink.pop 侧）。
+    pub san_unwrap: Option<SanUnwrapCfg>,
 }
 
 impl Default for TreeBuilderOpts {
@@ -75,6 +117,7 @@ impl Default for TreeBuilderOpts {
             iframe_srcdoc: false,
             drop_doctype: false,
             quirks_mode: NoQuirks,
+            san_unwrap: None,
         }
     }
 }
@@ -128,6 +171,11 @@ pub struct TreeBuilder<Handle, Sink> {
     /// Is foster parenting enabled?
     foster_parenting: Cell<bool>,
 
+    /// 刀k400：已收到内容的 rwc unwrap 目标（R1 非空判据记账——见
+    /// [`Self::appropriate_place_for_insertion`] 与 [`Self::san_rwc_mark_inside`]）。
+    /// san 路径专用（opts.san_unwrap 为 None 时不增长）。
+    san_rwc_nonempty: RefCell<Vec<Handle>>,
+
     /// The context element for the fragment parsing algorithm.
     context_elem: RefCell<Option<Handle>>,
 
@@ -150,6 +198,8 @@ where
     /// The tree builder is also a `TokenSink`.
     pub fn new(sink: Sink, opts: TreeBuilderOpts) -> TreeBuilder<Handle, Sink> {
         let doc_handle = sink.get_document();
+        // 刀k400：TreeBuilderOpts 去掉 Copy（san_unwrap 非 Copy）后需先取字段再移动。
+        let quirks_mode = opts.quirks_mode;
         TreeBuilder {
             opts,
             sink,
@@ -157,7 +207,7 @@ where
             orig_mode: Cell::new(None),
             template_modes: Default::default(),
             pending_table_text: Default::default(),
-            quirks_mode: Cell::new(opts.quirks_mode),
+            quirks_mode: Cell::new(quirks_mode),
             doc_handle,
             open_elems: Default::default(),
             active_formatting: Default::default(),
@@ -166,6 +216,7 @@ where
             frameset_ok: Cell::new(true),
             ignore_lf: Default::default(),
             foster_parenting: Default::default(),
+            san_rwc_nonempty: Default::default(),
             context_elem: Default::default(),
             current_line: Cell::new(1),
         }
@@ -189,6 +240,7 @@ where
         } else {
             RefCell::new(vec![])
         };
+        let quirks_mode = opts.quirks_mode;
 
         let tb = TreeBuilder {
             opts,
@@ -197,7 +249,7 @@ where
             orig_mode: Cell::new(None),
             template_modes,
             pending_table_text: Default::default(),
-            quirks_mode: Cell::new(opts.quirks_mode),
+            quirks_mode: Cell::new(quirks_mode),
             doc_handle,
             open_elems: Default::default(),
             active_formatting: Default::default(),
@@ -206,6 +258,7 @@ where
             frameset_ok: Cell::new(true),
             ignore_lf: Default::default(),
             foster_parenting: Default::default(),
+            san_rwc_nonempty: Default::default(),
             context_elem: RefCell::new(Some(context_elem)),
             current_line: Cell::new(1),
         };
@@ -283,6 +336,11 @@ where
 
         if let Some(form_elem) = self.form_elem.borrow().as_ref() {
             tracer.trace_handle(form_elem);
+        }
+
+        // 刀k400：san_rwc_nonempty 含 Handle，同上方 WARNING 须入 trace。
+        for e in &*self.san_rwc_nonempty.borrow() {
+            tracer.trace_handle(e);
         }
 
         if let Some(context_elem) = self.context_elem.borrow().as_ref() {
@@ -433,6 +491,46 @@ where
         }
 
         // Foster parenting
+        //
+        // 刀k400（sanitizer parse-time rwc 路由）：栈上存在**非空** unwrap 目标时，
+        // foster 类插入改道到「栈上最深目标的父」（目标子树外最近可落位祖先）。
+        // 语义依据：sanitizer 在树构建期生效（filter-and-set-HTML → fragment
+        // parsing algorithm 携 sanitizerConfig），目标元素正常打开、插入绕过目标
+        // 子树；pop 时剩余子就地提升（sink.pop splice 侧）合流成源序（tc88 期望
+        // `[tbody[tr[td]], "x"]` 而非 foster 形 `[x, tbody…]`）。空目标保持既有
+        // foster 形（tc87 `[x, tbody…]`——目标无子可提升，路由与保 foster 终树
+        // 等价，保 foster 兼得开元素栈↔树一致性）。非目标配置（opts 为 None）此臂
+        // 零开销跳过，既有 foster 行为字节不变。
+        // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitize-the-filtered-string
+        if self.opts.san_unwrap.is_some() {
+            let open_elems = self.open_elems.borrow();
+            let mut deepest: Option<usize> = None;
+            for (idx, elem) in open_elems.iter().enumerate() {
+                if self.san_target_elem(elem) {
+                    deepest = Some(idx);
+                }
+            }
+            // idx==0＝合成 html 根（非目标——JS 资格门排除 html 条目，此处双保险）。
+            //（html5ever-local 保持 edition 2021——上游 fork 锁定，let-chains 不可用。）
+            if let Some(idx) = deepest {
+                if idx > 0 && self.san_rwc_nonempty_has(&open_elems[idx]) {
+                    // 路由滞留守卫：路由落位 open_elems[idx-1] 仅当该元素会被 splice
+                    // 面提升（自身为目标）或非表族（容器级——路由产物天然位于目标域
+                    // 外）。idx-1 为**幸存**表族（config 不含之）时保 foster——foster
+                    // 锚点 table 幸存则 foster 位仍有效，路由反把内容滞留幸存表内
+                    //（tc#28 rwc[tbody]：div 被路由进 table 后 table 不被 splice＝
+                    // `[b, table[div…]]` 误形，探针 P4 实证；EXP＝foster 外抛形）。
+                    let route_parent_stranded = self.san_table_family_elem(&open_elems[idx - 1])
+                        && !self.san_target_elem(&open_elems[idx - 1]);
+                    if !route_parent_stranded {
+                        let route = open_elems[idx - 1].clone();
+                        drop(open_elems);
+                        return InsertionPoint::LastChild(route);
+                    }
+                }
+            }
+        }
+
         let open_elems = self.open_elems.borrow();
         let mut iter = open_elems.iter().rev().peekable();
         while let Some(elem) = iter.next() {
@@ -452,7 +550,12 @@ where
 
     fn insert_at(&self, insertion_point: InsertionPoint<Handle>, child: NodeOrText<Handle>) {
         match insertion_point {
-            InsertionPoint::LastChild(parent) => self.sink.append(&parent, child),
+            InsertionPoint::LastChild(parent) => {
+                // 刀k400：LastChild 落位即「目标子树内收到内容」——记账 R1 非空判据
+                // （BeforeSibling/TableFosterParenting 臂落位在目标子树外，不记账）。
+                self.san_rwc_mark_inside(&parent);
+                self.sink.append(&parent, child)
+            },
             InsertionPoint::BeforeSibling(sibling) => {
                 self.sink.append_before_sibling(&sibling, child)
             },
@@ -462,6 +565,68 @@ where
             } => self
                 .sink
                 .append_based_on_parent_node(&element, &prev_element, child),
+        }
+    }
+
+    /// 刀k400：元素是否命中 [`TreeBuilderOpts::san_unwrap`] 目标表（非 san 路径恒 false）。
+    fn san_target_elem(&self, elem: &Handle) -> bool {
+        let Some(cfg) = self.opts.san_unwrap.as_ref() else {
+            return false;
+        };
+        let name = self.sink.elem_name(elem);
+        cfg.matches(name.ns(), name.local_name())
+    }
+
+    /// 刀k400：html ns 表族判定（foster 锚点域——路由滞留守卫用，与 JS 资格门
+    /// `_zwSanTableFamilyK400` 同集）。
+    fn san_table_family_elem(&self, elem: &Handle) -> bool {
+        const FAMILY: &[LocalName] = &[
+            local_name!("table"),
+            local_name!("tbody"),
+            local_name!("thead"),
+            local_name!("tfoot"),
+            local_name!("tr"),
+            local_name!("td"),
+            local_name!("th"),
+            local_name!("caption"),
+            local_name!("colgroup"),
+            local_name!("col"),
+        ];
+        FAMILY.iter().any(|n| self.html_elem_named(elem, n.clone()))
+    }
+
+    /// 刀k400：目标是否已收到内容（R1 非空判据）。
+    fn san_rwc_nonempty_has(&self, elem: &Handle) -> bool {
+        self.san_rwc_nonempty
+            .borrow()
+            .iter()
+            .any(|h| self.sink.same_node(h, elem))
+    }
+
+    /// 刀k400：LastChild(parent) 落位记账——把栈上 parent 位置（含自身）之前的全部
+    /// 目标标为非空（栈序＝祖先链）。template contents 不在栈上，按最深处理
+    /// 保守记账（contents 内插入只会让目标更非空，不产生误判空）。
+    fn san_rwc_mark_inside(&self, parent: &Handle) {
+        if self.opts.san_unwrap.is_none() {
+            return;
+        }
+        let open_elems = self.open_elems.borrow();
+        let pos = open_elems
+            .iter()
+            .position(|e| self.sink.same_node(e, parent))
+            .unwrap_or_else(|| open_elems.len().saturating_sub(1));
+        let mut nonempty = self.san_rwc_nonempty.borrow_mut();
+        for (idx, elem) in open_elems.iter().enumerate() {
+            if idx > pos {
+                break;
+            }
+            if !self.san_target_elem(elem) {
+                continue;
+            }
+            if nonempty.iter().any(|h| self.sink.same_node(h, elem)) {
+                continue;
+            }
+            nonempty.push(elem.clone());
         }
     }
 }

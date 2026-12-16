@@ -10,6 +10,7 @@ use crate::node::{
     TextData,
 };
 use hashbrown::HashMap;
+use html5ever::tree_builder::SanUnwrapCfg;
 use markup5ever::interface::{ElemName, ElementFlags, NodeOrText, TreeSink};
 use markup5ever::{Attribute, QualName};
 use std::borrow::Cow;
@@ -64,7 +65,7 @@ pub fn parse_html_with_scripting_unmaterialized(html: &str, scripting_enabled: b
 ///
 /// spec：https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-parsing-algorithm
 pub fn parse_html_fragment(html: &str, namespace: &str, local_name: &str, quirks_quirks: bool) -> Document {
-    parse_html_fragment_with_scripting(html, namespace, local_name, true, quirks_quirks)
+    parse_html_fragment_with_scripting(html, namespace, local_name, true, quirks_quirks, None)
 }
 
 /// [`parse_html_fragment`] 的 scripting 变体——fragment 目标为 inert 文档
@@ -84,6 +85,7 @@ pub fn parse_html_fragment_with_scripting(
     local_name: &str,
     scripting_enabled: bool,
     quirks_quirks: bool,
+    san_unwrap: Option<SanUnwrapCfg>,
 ) -> Document {
     use html5ever::driver::ParseOpts;
     use markup5ever::{LocalName, Namespace, QualName};
@@ -109,7 +111,12 @@ pub fn parse_html_fragment_with_scripting(
     };
 
     let context_qname = QualName::new(None, Namespace::from(namespace), LocalName::from(local_name));
-    let builder = DomBuilder::new();
+    // 刀k400：san rwc 路由面——构建器与 opts 双面同配置（构建器持 R2 pop splice
+    // 判据，opts 持 R1 插入路由/非空记账判据）。
+    let builder = match &san_unwrap {
+        Some(cfg) => DomBuilder::with_san_unwrap(cfg.clone()),
+        None => DomBuilder::new(),
+    };
     let mut opts = ParseOpts::default();
     opts.tree_builder.scripting_enabled = scripting_enabled;
     // 刀k395：quirks 种子（C5 同口径——[`parse_html_fragment_with_scripting`] 文档注）。
@@ -118,6 +125,7 @@ pub fn parse_html_fragment_with_scripting(
     } else {
         QuirksMode::NoQuirks
     };
+    opts.tree_builder.san_unwrap = san_unwrap;
     // html5ever 0.38 起 parse_fragment 增第 5 参 `context_element_allows_scripting`
     //（spec fragment parsing 的 scripting 旗标，影响 context 元素 tokenizer 初始态
     // 甄别）——与文档级 scripting 旗标同值传入。
@@ -235,8 +243,16 @@ pub fn parse_html_fragment_with_scripting_materialized(
     local_name: &str,
     scripting_enabled: bool,
     quirks_quirks: bool,
+    san_unwrap: Option<SanUnwrapCfg>,
 ) -> Document {
-    let mut doc = parse_html_fragment_with_scripting(html, namespace, local_name, scripting_enabled, quirks_quirks);
+    let mut doc = parse_html_fragment_with_scripting(
+        html,
+        namespace,
+        local_name,
+        scripting_enabled,
+        quirks_quirks,
+        san_unwrap,
+    );
     doc.materialize_declarative_shadow_roots();
     // s10k62（sanitizer-api sethtml-with-declarative-shadow-root，2026-11-28）：空
     // contents 声明式根**非消费**挂载——与文档路径（[`parse_html_with_builder`]）同
@@ -347,6 +363,56 @@ pub struct DomBuilder {
     inner: std::cell::RefCell<DomBuilderInner>,
 }
 
+/// 刀k400：post-parse rwc 目标 splice（见 [`DomBuilder::into_document`] 注）。
+/// 深先序——先解 kid 子树内嵌套目标（tc91 table>tbody 双目标逐级提升）与
+/// template 内容域，再把 kid 原位换为其子（父 children 内 split_off/truncate/
+/// extend 保源序——父可能已有路由期落位的后续子，尾插会翻转序）。提升子
+/// parent 指针同步改指接位父（reparent_children 同口径——序列化/遍历走 parent
+/// 链，滞留目标指针＝悬空父）。目标节点出树留 arena 随文档释放（与摘除路径
+/// 同形）。
+fn san_splice_unwrap_targets(
+    nodes: &mut slotmap::SlotMap<NodeId, NodeData>,
+    parent: NodeId,
+    cfg: &SanUnwrapCfg,
+    template_contents: &HashMap<NodeId, NodeId>,
+) {
+    let kids = nodes.get(parent).map(|n| n.children.clone()).unwrap_or_default();
+    for kid in kids {
+        // template 内容域递归（内容子驻 contents fragment，不在 childNodes）。
+        if let Some(&contents) = template_contents.get(&kid) {
+            san_splice_unwrap_targets(nodes, contents, cfg, template_contents);
+        }
+        let is_target = matches!(
+            nodes.get(kid).map(|n| &n.kind),
+            Some(NodeKind::Element(el)) if cfg.matches(&el.name.ns, &el.name.local)
+        );
+        if is_target {
+            // 先解子树内嵌套目标（深先——tc91 双目标）。
+            san_splice_unwrap_targets(nodes, kid, cfg, template_contents);
+            let grandkids = nodes.get(kid).map(|n| n.children.clone()).unwrap_or_default();
+            if let Some(pd) = nodes.get_mut(parent)
+                && let Some(idx) = pd.children.iter().position(|&c| c == kid)
+            {
+                let tail = pd.children.split_off(idx + 1);
+                pd.children.truncate(idx);
+                pd.children.extend_from_slice(&grandkids);
+                pd.children.extend(tail);
+            }
+            for &g in &grandkids {
+                if let Some(gd) = nodes.get_mut(g) {
+                    gd.parent = Some(parent);
+                }
+            }
+            if let Some(nd) = nodes.get_mut(kid) {
+                nd.children.clear();
+                nd.parent = None;
+            }
+        } else {
+            san_splice_unwrap_targets(nodes, kid, cfg, template_contents);
+        }
+    }
+}
+
 struct DomBuilderInner {
     nodes: slotmap::SlotMap<NodeId, NodeData>,
     root: NodeId,
@@ -398,6 +464,10 @@ struct DomBuilderInner {
     /// 父**而非走查时父（终树位）：被移动节点须先落原位派发首轮连接反应，再经
     /// M op 重放移动。未移动节点两值恒等零变化。
     stream_move_first_parent: HashMap<NodeId, NodeId>,
+    /// 刀k400：sanitizer parse-time unwrap 目标（opt-in——仅 setHTML rwc 路由面
+    /// 经 [`DomBuilder::with_san_unwrap`] 注入；常规解析 None 零成本）。pop 时命中
+    /// 目标执行「子就地提升＋目标摘除」splice（R2），与流式移动账互斥 opt-in。
+    san_unwrap: Option<SanUnwrapCfg>,
 }
 
 /// k360：移动账条目（`to`＝事件时 token 序锚——创建 op 以 `ord` 计数，M op 取
@@ -433,8 +503,19 @@ impl DomBuilder {
                 stream_move_placed: HashMap::new(),
                 stream_move_pending_remove: HashMap::new(),
                 stream_move_first_parent: HashMap::new(),
+                san_unwrap: None,
             }),
         }
+    }
+
+    /// 刀k400：注入 sanitizer parse-time unwrap 目标（setHTML rwc 路由面专用）——
+    /// pop 时命中目标的节点执行「子就地提升＋目标摘除」；R1 插入路由/非空记账在
+    /// html5ever 树构建器 opts 面（[`TreeBuilderOpts::san_unwrap`]）。常规解析走
+    /// [`Self::new`]（None 零成本）。
+    pub fn with_san_unwrap(san_unwrap: SanUnwrapCfg) -> Self {
+        let b = Self::new();
+        b.inner.borrow_mut().san_unwrap = Some(san_unwrap);
+        b
     }
 
     /// k356（wptfyi-dom）：创建携带 token 序记账的构建器（流式 inert 底座 opt-in——
@@ -598,7 +679,21 @@ impl DomBuilder {
 
     /// 消费构建器，返回 Document。
     pub fn into_document(self) -> Document {
-        let inner = self.inner.into_inner();
+        let mut inner = self.inner.into_inner();
+        // 刀k400：post-parse rwc 目标 splice（sanitizer parse-time 收尾——R1 路由
+        // 面已在树构建期把路由子落位目标子树外（appropriate_place_for_insertion
+        // foster 分支改道），此处把终树上残留的目标元素按源序原位换为其子并出树。
+        // 挂解析完成点而非 sink.pop：html5ever 的 sink.pop 通知仅窄路径（显式
+        // end tag 单臂＋EOF drain＋remove_from_stack），pop_until 族裸弹栈不通知
+        // ——EOF 未闭合目标（tc87）与 pop_until 摘除路径（tc104 td 经
+        // close_the_cell）pop 挂点结构性漏盖，终树 splice 全路径闭合。
+        // template 目标走 contents 域（k362 同口径——内容子驻 contents，元素
+        // childNodes 恒空）。
+        // 上游 chrome/firefox/safari 该语料全绿（wptfyi-cache s=O）。
+        // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitize-the-filtered-string
+        if let Some(cfg) = inner.san_unwrap.as_ref() {
+            san_splice_unwrap_targets(&mut inner.nodes, inner.root, cfg, &inner.template_contents_map);
+        }
         // 直接搬移节点表与树结构（NodeId 一致，parent/children 保持有效）——
         // 旧实现逐节点 clone 重建双树（10k 节点 ≈ 峰值内存翻倍 + 每节点
         // QualName/attrs/文本 2 次深拷贝），是 parse_html 30-40% 的开销。

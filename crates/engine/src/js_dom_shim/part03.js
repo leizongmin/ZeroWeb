@@ -40019,7 +40019,7 @@
   // no-quirks 与旧行为零变化。消费面＝_zwInnerHTMLSet/part13 sanitizer 物化臂/
   // part05 R181 工厂 setter/ShadowRoot 降级臂。
   // https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-parsing-algorithm
-  function _zwMBuildBodyTree(innerHtml, ctxNs, scripting, materialize, ctxTag, quirks) {
+  function _zwMBuildBodyTree(innerHtml, ctxNs, scripting, materialize, ctxTag, quirks, rwcJson) {
     var html = '<body>' + innerHtml + '</body>';
     var body = _zwMEl({ tag: 'body' }, null);
     // OPTIMIZATION（encoding-legacy-mb DC-2，2026-10-28）：单次解析深树臂——host 一
@@ -40030,6 +40030,10 @@
     // 等价：`_zwMEl` 只消费 tag/attrs/id/cls/ns——浅快照亦不发 ns（回退 HTML ns
     // 同款），深臂 setAttribute 经 `_zwMReflectIdl` 同步 id/cls 反射。解析失败
     // 落旧臂（浅条目二次定位），零行为面收敛。
+    // 刀k400：rwcJson（part13 rwc 路由面目标表 JSON）第 7 参仅深臂透传——host 深
+    // 解析带 rwc（路由＋splice），视图与写链同源形一致（raw 视图＝视图/引擎分裂
+    // 探针 P2 实证形）；undefined＝既有调用面字节不变。深解析失败落浅臂时 rwc
+    // 不随行（浅臂无 rwc 面——资格门已收敛输入，FIXME 按 fallback 实证簇钉面）。
     var _p5SubtreeFn = materialize ? __zw_parse_html_subtree_unsafe : __zw_parse_html_subtree;
     if (typeof _p5SubtreeFn === 'function') {
       try {
@@ -40039,7 +40043,7 @@
         // 下 '<body>' 包裹会原样进 text 产物；包裹仅 body 寻址的全文档路径需要。
         // https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-parsing-algorithm
         var _p5deep = JSON.parse(
-          _p5SubtreeFn(ctxTag ? innerHtml : html, 'body', ctxNs ? String(ctxNs) : '', (scripting === false) ? '0' : '1', ctxTag ? String(ctxTag) : '', quirks === '1' ? '1' : '0'));
+          _p5SubtreeFn(ctxTag ? innerHtml : html, 'body', ctxNs ? String(ctxNs) : '', (scripting === false) ? '0' : '1', ctxTag ? String(ctxTag) : '', quirks === '1' ? '1' : '0', rwcJson));
         if (Array.isArray(_p5deep)) {
           for (var di5 = 0; di5 < _p5deep.length; di5++) {
             if (_p5deep[di5]) body.childNodes.push(_zwMBuildDeepTreeNode(_p5deep[di5], body, scripting));
