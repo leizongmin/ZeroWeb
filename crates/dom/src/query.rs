@@ -437,7 +437,7 @@ impl SimpleSelector {
             // 守卫缺席逐点恒等（含 HTML `<a:b>` 形——全名比对不受扰）。
             let ln = elem.local_name();
             let hit = if qualified_split_active() && ln.contains(':') {
-                qualified_local_part(&ln).eq_ignore_ascii_case(tag)
+                qualified_local_part(ln).eq_ignore_ascii_case(tag)
             } else {
                 ln.eq_ignore_ascii_case(tag)
             };
