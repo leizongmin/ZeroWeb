@@ -1,0 +1,23 @@
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #12, "<b><em><div>Text</b>after", config: "{ "replaceWithChildrenElements": ["div"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #13, "<b><em><s><div>Text</b>after</div>more", config: "{ "replaceWithChildrenElements": ["div", "s"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #14, "<b><em><u><div>Text</b>after", config: "{ "replaceWithChildrenElements": ["div"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #15, "<b><u><em><div>Text</b>after", config: "{ "replaceWithChildrenElements": ["div", "em"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #18, "<b><div><section>Text</b>after", config: "{ "replaceWithChildrenElements": ["div", "section"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #20, "<b><em><div>Text</b>after</div>more", config: "{ "replaceWithChildrenElements": ["div"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #29, "<table><b><div>x</b>y", config: "{ "replaceWithChildrenElements": ["div"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #43, "<b><i><div>Text</b>after", config: "{ "replaceWithChildrenElements": ["i", "div"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #46, "<b><u><em><div>Text</b>after</div>more", config: "{ "replaceWithChildrenElements": ["div", "em"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #48, "<table><b><div>x</b><input type="hidden">", config: "{ "replaceWithChildrenElements": ["div"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #55, "<table><b><i><div>x</b>y</div><span>z</span>", config: "{ "replaceWithChildrenElements": ["i", "div"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #6, "<b><div>Text</b>", config: "{ "replaceWithChildrenElements": ["div"] }".
+Fail sanitizer-api/sanitizer-svg-animate.html :: setHTMLUnsafe testcase should retain attributeName and should animate: "<svg><a href="about:blank"><set attributeName="href" to="https://example.org/" begin="0s">".
+Fail sanitizer-api/sethtml-form-owner.html :: parseHTMLUnsafe(): with the form replaced with its children, the input has no form owner
+Fail sanitizer-api/sethtml-replace-with-children.html :: setHTMLUnsafe: a declarative shadow root inside a replaced element is not attached
+Fail sanitizer-api/sethtml-tree-construction.html :: Testcase #119, "<svg><foreignObject><div>x</div></foreignObject></svg>", config: "{ "replaceWithChildrenElements": [{ "name": "foreignObject", "namespace": "http://www.w3.org/2000/svg" }] }".
+Fail sanitizer-api/sethtml-tree-construction.html :: Testcase #88, "<table><tr><td>y</td></tr>x</table>", config: "{ "replaceWithChildrenElements": ["table"] }".
+Fail sanitizer-api/sethtml-tree-construction.html :: Testcase #89, "<table><tr><td>y</td></tr><div>x</div></table>", config: "{ "replaceWithChildrenElements": ["table"] }".
+Fail sanitizer-api/sethtml-tree-construction.html :: Testcase #90, "a<table><tr><td>y</td></tr>b</table>c", config: "{ "replaceWithChildrenElements": ["table"] }".
+Fail sanitizer-api/sethtml-tree-construction.html :: Testcase #91, "<table><tbody><tr><td>y</td></tr>x</table>", config: "{ "replaceWithChildrenElements": ["table", "tbody"] }".
+Fail sanitizer-api/sethtml-with-declarative-shadow-root.html :: declarative shadow root on a host replaced with its children is not attached to the parent; the template is kept as a regular template
+Fail sanitizer-api/sethtml-with-declarative-shadow-root.html :: template with shadowrootmode should create a shadow root in unsafe mode with an empty sanitizer config
+Fail sanitizer-api/sethtml-with-trustedtypes-createParserOptions.html :: Element.setHTMLUnsafe: default policy without createParserOptions falls back to createHTML

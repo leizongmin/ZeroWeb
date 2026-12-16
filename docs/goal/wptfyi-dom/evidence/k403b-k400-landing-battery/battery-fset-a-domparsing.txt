@@ -1,0 +1,163 @@
+Fail domparsing/unsafe-and-trusted-types-external-scripts-async.html :: appendHTMLUnsafe with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Fail domparsing/unsafe-and-trusted-types-external-scripts-async.html :: prependHTMLUnsafe with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Fail domparsing/unsafe-and-trusted-types-external-scripts-async.html :: beforeHTMLUnsafe with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Fail domparsing/unsafe-and-trusted-types-external-scripts-async.html :: afterHTMLUnsafe with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Fail domparsing/unsafe-and-trusted-types-external-scripts-async.html :: replaceWithHTMLUnsafe with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Fail domparsing/unsafe-and-trusted-types-external-scripts-async.html :: outerHTML with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Fail domparsing/unsafe-and-trusted-types-external-scripts-async.html :: beforebegin with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Fail domparsing/unsafe-and-trusted-types-external-scripts-async.html :: afterbegin with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Fail domparsing/unsafe-and-trusted-types-external-scripts-async.html :: beforeend with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Fail domparsing/unsafe-and-trusted-types-external-scripts-async.html :: afterend with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Fail domparsing/DOMParser-xml-character-entities.html :: Should return an error document for undefined (HTML) character entities in type text/xml
+Fail domparsing/DOMParser-xml-character-entities.html :: Should return an error document for undefined (HTML) character entities in type application/xml
+Fail domparsing/DOMParser-xml-character-entities.html :: Should return an error document for undefined (HTML) character entities in type application/xhtml+xml
+Fail domparsing/DOMParser-xml-character-entities.html :: Should return an error document for undefined (HTML) character entities in type image/svg+xml
+Fail domparsing/stream-html-run-scripts-option.html :: element.streamAppendHTMLUnsafe does not run SVG scripts with runScripts: false
+Fail domparsing/stream-html-run-scripts-option.html :: element.streamHTMLUnsafe does not run SVG scripts with runScripts: false
+Fail domparsing/stream-html-run-scripts-option.html :: element.streamHTMLUnsafe: a streamed <script> moved to another document before its end tag does not execute
+Fail domparsing/stream-html-run-scripts-option.html :: element.streamHTMLUnsafe: a streamed SVG <script> does not execute after the target moves to another document
+Fail domparsing/stream-html-run-scripts-option.html :: element.streamHTMLUnsafe: a streamed <script> moved within the same document before its end tag still executes
+Fail domparsing/stream-html-run-scripts-option.html :: element.streamAppendHTMLUnsafe: a streamed <script> moved to another document before its end tag does not execute
+Fail domparsing/stream-html-run-scripts-option.html :: element.streamAppendHTMLUnsafe: a streamed SVG <script> does not execute after the target moves to another document
+Fail domparsing/stream-html-run-scripts-option.html :: element.streamAppendHTMLUnsafe: a streamed <script> moved within the same document before its end tag still executes
+Fail domparsing/stream-html-disconnected-target-scripts.html :: streamHTMLUnsafe with runScripts: true into a disconnected element: external scripts run async once connected
+Fail domparsing/stream-html-disconnected-target-scripts.html :: streamAppendHTMLUnsafe with runScripts: true into a disconnected element: external scripts run async once connected
+Fail domparsing/stream-html-with-trusted-types-adopt.tentative.html :: streamHTML on an element adopted from a non-TT document into a TT document returns a WritableStream.
+Fail domparsing/stream-html-with-trusted-types-adopt.tentative.html :: streamHTMLUnsafe on an element adopted from a non-TT document into a TT document throws TypeError.
+Fail domparsing/stream-html-with-trusted-types-adopt.tentative.html :: streamAppendHTML on an element adopted from a non-TT document into a TT document returns a WritableStream.
+Fail domparsing/stream-html-with-trusted-types-adopt.tentative.html :: streamAppendHTMLUnsafe on an element adopted from a non-TT document into a TT document throws TypeError.
+Fail domparsing/stream-html-with-trusted-types-adopt.tentative.html :: streamPrependHTML on an element adopted from a non-TT document into a TT document returns a WritableStream.
+Fail domparsing/stream-html-with-trusted-types-adopt.tentative.html :: streamPrependHTMLUnsafe on an element adopted from a non-TT document into a TT document throws TypeError.
+Fail domparsing/stream-html-with-trusted-types-adopt.tentative.html :: streamBeforeHTML on an element adopted from a non-TT document into a TT document returns a WritableStream.
+Fail domparsing/stream-html-with-trusted-types-adopt.tentative.html :: streamBeforeHTMLUnsafe on an element adopted from a non-TT document into a TT document throws TypeError.
+Fail domparsing/stream-html-with-trusted-types-adopt.tentative.html :: streamAfterHTML on an element adopted from a non-TT document into a TT document returns a WritableStream.
+Fail domparsing/stream-html-with-trusted-types-adopt.tentative.html :: streamAfterHTMLUnsafe on an element adopted from a non-TT document into a TT document throws TypeError.
+Fail domparsing/stream-html-with-trusted-types-adopt.tentative.html :: streamReplaceWithHTML on an element adopted from a non-TT document into a TT document returns a WritableStream.
+Fail domparsing/stream-html-with-trusted-types-adopt.tentative.html :: streamReplaceWithHTMLUnsafe on an element adopted from a non-TT document into a TT document throws TypeError.
+Fail domparsing/stream-html-with-trusted-types-adopt.tentative.html :: streamHTMLUnsafe on an element adopted from a TT document into a non-TT document returns a WritableStream.
+Fail domparsing/stream-html-with-trusted-types-adopt.tentative.html :: streamAppendHTMLUnsafe on an element adopted from a TT document into a non-TT document returns a WritableStream.
+Fail domparsing/stream-html-with-trusted-types-adopt.tentative.html :: streamPrependHTMLUnsafe on an element adopted from a TT document into a non-TT document returns a WritableStream.
+Fail domparsing/stream-html-with-trusted-types-adopt.tentative.html :: streamBeforeHTMLUnsafe on an element adopted from a TT document into a non-TT document returns a WritableStream.
+Fail domparsing/stream-html-with-trusted-types-adopt.tentative.html :: streamAfterHTMLUnsafe on an element adopted from a TT document into a non-TT document returns a WritableStream.
+Fail domparsing/stream-html-with-trusted-types-adopt.tentative.html :: streamReplaceWithHTMLUnsafe on an element adopted from a TT document into a non-TT document returns a WritableStream.
+Fail domparsing/stream-html-with-trusted-types-from-non-tt.tentative.html :: streamHTMLUnsafe called from non-TT document on an element adopted into a TT document throws TypeError.
+Fail domparsing/stream-html-with-trusted-types-from-non-tt.tentative.html :: streamAppendHTMLUnsafe called from non-TT document on an element adopted into a TT document throws TypeError.
+Fail domparsing/stream-html-with-trusted-types-from-non-tt.tentative.html :: streamPrependHTMLUnsafe called from non-TT document on an element adopted into a TT document throws TypeError.
+Fail domparsing/stream-html-with-trusted-types-from-non-tt.tentative.html :: streamBeforeHTMLUnsafe called from non-TT document on an element adopted into a TT document throws TypeError.
+Fail domparsing/stream-html-with-trusted-types-from-non-tt.tentative.html :: streamAfterHTMLUnsafe called from non-TT document on an element adopted into a TT document throws TypeError.
+Fail domparsing/stream-html-with-trusted-types-from-non-tt.tentative.html :: streamReplaceWithHTMLUnsafe called from non-TT document on an element adopted into a TT document throws TypeError.
+Fail domparsing/stream-insertion-logic.html :: streamHTMLUnsafe: a replaceWithChildrenElements element foster parented before a table that became the document element is dropped with its children
+Fail domparsing/stream-insertion-logic.html :: streamHTMLUnsafe: adopting the target into another document mid-stream continues inserting nodes without running scripts
+Fail domparsing/stream-insertion-logic.html :: streamAppendHTMLUnsafe: adopting the target into another document mid-stream continues inserting nodes without running scripts
+Fail domparsing/stream-insertion-logic.html :: streamPrependHTMLUnsafe: adopting the target into another document mid-stream continues inserting nodes without running scripts
+Fail domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: abort() from a microtask before a streamed script is prepared prevents that script from running
+Fail domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: customized built-in <template shadowrootmode> upgrades at microtask checkpoint after attaching shadow root
+Fail domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: customized built-in <template for> upgrades at microtask checkpoint after patching
+Fail domparsing/stream-html-reentrancy.html :: streamHTMLUnsafe: abort() from a foster-parented custom element reaction in table text keeps patch markers at </template>
+Fail domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: abort() from a microtask before a streamed script is prepared prevents that script from running
+Fail domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: customized built-in <template shadowrootmode> upgrades at microtask checkpoint after attaching shadow root
+Fail domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: customized built-in <template for> upgrades at microtask checkpoint after patching
+Fail domparsing/stream-html-reentrancy.html :: streamAppendHTMLUnsafe: abort() from a foster-parented custom element reaction in table text keeps patch markers at </template>
+Fail domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: abort() from a microtask before a streamed script is prepared prevents that script from running
+Fail domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: customized built-in <template shadowrootmode> upgrades at microtask checkpoint after attaching shadow root
+Fail domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: customized built-in <template for> upgrades at microtask checkpoint after patching
+Fail domparsing/stream-html-reentrancy.html :: streamPrependHTMLUnsafe: abort() from a foster-parented custom element reaction in table text keeps patch markers at </template>
+Fail domparsing/stream-html-reentrancy.html :: documentElement.streamHTMLUnsafe: abort() from a foster-parented custom element reaction in table text does not merge <body> attributes
+Fail domparsing/stream-html-abort-unblocks-rendering-defer.html :: domparsing/stream-html-abort-unblocks-rendering-defer.html
+Fail domparsing/unclosed-script-already-started.html :: Unclosed <script> from createContextualFragment() never runs
+Fail domparsing/XMLSerializer-serializeToString.html :: Check if attribute serialization takes into account of following xmlns:* attributes
+Fail domparsing/XMLSerializer-serializeToString.html :: Check if start tag serialization takes into account of its xmlns:* attributes
+Fail domparsing/XMLSerializer-serializeToString.html :: Check if start tag serialization applied the original prefix even if it is declared in an ancestor element.
+Fail domparsing/XMLSerializer-serializeToString.html :: Check if no special handling for XLink namespace unlike HTML serializer.
+Fail domparsing/stream-html-live-document.html :: document.write() from a script streamed by streamHTMLUnsafe writes to the live document
+Fail domparsing/stream-html-live-document.html :: document.close() on the live document does not close the parser of streamHTMLUnsafe
+Fail domparsing/stream-html-live-document.html :: document.write() from a script streamed by streamAppendHTMLUnsafe writes to the live document
+Fail domparsing/stream-html-live-document.html :: document.close() on the live document does not close the parser of streamAppendHTMLUnsafe
+Fail domparsing/stream-html-live-document.html :: document.write() from a script streamed by streamPrependHTMLUnsafe writes to the live document
+Fail domparsing/stream-html-live-document.html :: document.close() on the live document does not close the parser of streamPrependHTMLUnsafe
+Fail domparsing/stream-html-abort-unblocks-rendering.html :: domparsing/stream-html-abort-unblocks-rendering.html
+Fail domparsing/html-unsafe-external-scripts-async.html :: appendHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as async
+Fail domparsing/html-unsafe-external-scripts-async.html :: appendHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async=true and execute as async once connected
+Fail domparsing/html-unsafe-external-scripts-async.html :: prependHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as async
+Fail domparsing/html-unsafe-external-scripts-async.html :: prependHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async=true and execute as async once connected
+Fail domparsing/html-unsafe-external-scripts-async.html :: beforeHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as async
+Fail domparsing/html-unsafe-external-scripts-async.html :: beforeHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async=true and execute as async once connected
+Fail domparsing/html-unsafe-external-scripts-async.html :: afterHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as async
+Fail domparsing/html-unsafe-external-scripts-async.html :: afterHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async=true and execute as async once connected
+Fail domparsing/html-unsafe-external-scripts-async.html :: replaceWithHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as async
+Fail domparsing/html-unsafe-external-scripts-async.html :: replaceWithHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async=true and execute as async once connected
+Fail domparsing/html-unsafe-external-scripts-async.html :: ShadowRoot.appendHTMLUnsafe with { runScripts: true }: external scripts execute as async
+Fail domparsing/html-unsafe-external-scripts-async.html :: ShadowRoot.prependHTMLUnsafe with { runScripts: true }: external scripts execute as async
+Fail domparsing/createContextualFragment-xhtml.xhtml :: <html>, <head> and <body> in a different namespace must not be special
+Fail domparsing/positional-methods.html :: setHTML on an html element succeeds
+Fail domparsing/stream-html-with-trusted-types-runScripts-can-be-turned-on.html :: The default TT policy can turn runScripts on if they are off in the options for streamHTMLUnsafe
+Fail domparsing/stream-html-with-trusted-types-runScripts-can-be-turned-on.html :: The default TT policy can turn runScripts on if they are off in the options for streamAppendHTMLUnsafe
+Fail domparsing/stream-html-with-trusted-types-runScripts-can-be-turned-on.html :: The default TT policy can turn runScripts on if they are off in the options for streamPrependHTMLUnsafe
+Fail domparsing/stream-html-with-trusted-types-runScripts-can-be-turned-on.html :: The default TT policy can turn runScripts on if they are off in the options for streamBeforeHTMLUnsafe
+Fail domparsing/stream-html-with-trusted-types-runScripts-can-be-turned-on.html :: The default TT policy can turn runScripts on if they are off in the options for streamAfterHTMLUnsafe
+Fail domparsing/stream-html-with-trusted-types-runScripts-can-be-turned-on.html :: The default TT policy can turn runScripts on if they are off in the options for streamReplaceWithHTMLUnsafe
+Fail domparsing/stream-html-defer-async-script.html :: element.streamAppendHTMLUnsafe with defer/async scripts
+Fail domparsing/stream-html-defer-async-script.html :: element.streamAppendHTMLUnsafe: defer and module scripts run after close() resolves, one per task
+Fail domparsing/stream-html-defer-async-script.html :: element.streamAppendHTMLUnsafe: streamed importmap registers and resolves specifiers for streamed module scripts
+Fail domparsing/stream-html-defer-async-script.html :: element.streamAppendHTMLUnsafe: async scripts do not block parsing and run in load order
+Fail domparsing/stream-html-defer-async-script.html :: element.streamAppendHTMLUnsafe with defer/module scripts should not execute on abort
+Fail domparsing/stream-html-defer-async-script.html :: element.streamHTMLUnsafe with defer/async scripts
+Fail domparsing/stream-html-defer-async-script.html :: element.streamHTMLUnsafe: defer and module scripts run after close() resolves, one per task
+Fail domparsing/stream-html-defer-async-script.html :: element.streamHTMLUnsafe: streamed importmap registers and resolves specifiers for streamed module scripts
+Fail domparsing/stream-html-defer-async-script.html :: element.streamHTMLUnsafe: async scripts do not block parsing and run in load order
+Fail domparsing/stream-html-defer-async-script.html :: element.streamHTMLUnsafe with defer/module scripts should not execute on abort
+Fail domparsing/stream-html-defer-async-script.html :: element.streamPrependHTMLUnsafe: defer scripts do not run if the reference child is removed before a trailing '<' is flushed by close()
+Fail domparsing/stream-fragment-context.html :: streamAfterHTML: streamed text merges into preceding Text node
+Fail domparsing/stream-fragment-context.html :: streamAfterHTMLUnsafe: streamed text merges into preceding Text node
+Fail domparsing/stream-fragment-context.html :: streamHTMLUnsafe respects quirks mode vs no-quirks mode of context document
+Fail domparsing/stream-fragment-context.html :: streamHTML into an element in an XML document uses the HTML parser
+Fail domparsing/stream-fragment-context.html :: streamAppendHTML into an element in an XML document uses the HTML parser
+Fail domparsing/stream-fragment-context.html :: streamPrependHTML into an element in an XML document uses the HTML parser
+Fail domparsing/stream-fragment-context.html :: streamHTMLUnsafe into an element in an XML document uses the HTML parser
+Fail domparsing/stream-fragment-context.html :: streamAppendHTMLUnsafe into an element in an XML document uses the HTML parser
+Fail domparsing/stream-fragment-context.html :: streamPrependHTMLUnsafe into an element in an XML document uses the HTML parser
+Fail domparsing/createContextualFragment-external-scripts-async.html :: External scripts from createContextualFragment() have async=true and execute as async once connected
+Fail domparsing/stream-html-element.html :: streamAppendHTML on the html element throws HierarchyRequestError
+Fail domparsing/stream-html-element.html :: streamPrependHTML on the html element throws HierarchyRequestError
+Fail domparsing/stream-html-element.html :: streamBeforeHTML on head/body (parent is the html element) throws HierarchyRequestError
+Fail domparsing/stream-html-element.html :: streamAfterHTML on head/body (parent is the html element) throws HierarchyRequestError
+Fail domparsing/stream-html-element.html :: streamReplaceWithHTML on head/body (parent is the html element) throws HierarchyRequestError
+Fail domparsing/stream-html-element.html :: streamHTML on the html element replaces head and body
+Fail domparsing/stream-html-element.html :: streamHTML on the html element implies head and body
+Fail domparsing/stream-html-element.html :: streamAppendHTMLUnsafe on the html element throws HierarchyRequestError
+Fail domparsing/stream-html-element.html :: streamPrependHTMLUnsafe on the html element throws HierarchyRequestError
+Fail domparsing/stream-html-element.html :: streamBeforeHTMLUnsafe on head/body (parent is the html element) throws HierarchyRequestError
+Fail domparsing/stream-html-element.html :: streamAfterHTMLUnsafe on head/body (parent is the html element) throws HierarchyRequestError
+Fail domparsing/stream-html-element.html :: streamReplaceWithHTMLUnsafe on head/body (parent is the html element) throws HierarchyRequestError
+Fail domparsing/stream-html-element.html :: streamHTMLUnsafe on the html element replaces head and body
+Fail domparsing/stream-html-element.html :: streamHTMLUnsafe on the html element implies head and body
+Fail domparsing/svg-template.html :: document
+Fail domparsing/svg-template.html :: fragment
+Fail domparsing/innerhtml-03.xhtml :: innerHTML in XHTML
+Fail domparsing/innerhtml-03.xhtml :: innerHTML in XHTML 1
+Fail domparsing/innerhtml-03.xhtml :: innerHTML in XHTML 3
+Fail domparsing/innerhtml-03.xhtml :: innerHTML in XHTML 4
+Fail domparsing/innerhtml-03.xhtml :: innerHTML in XHTML 7
+Fail domparsing/stream-positional.html :: streamPrependHTML on HTMLTemplateElement prepends to content
+Fail domparsing/stream-positional.html :: streamBeforeHTML on child of HTMLTemplateElement content streams before child
+Fail domparsing/stream-positional.html :: streamAfterHTML on child of HTMLTemplateElement content streams after child
+Fail domparsing/stream-positional.html :: streamReplaceWithHTML on child of HTMLTemplateElement content replaces child
+Fail domparsing/stream-positional.html :: streamPrependHTMLUnsafe on HTMLTemplateElement prepends to content
+Fail domparsing/stream-positional.html :: streamBeforeHTMLUnsafe on child of HTMLTemplateElement content streams before child
+Fail domparsing/stream-positional.html :: streamAfterHTMLUnsafe on child of HTMLTemplateElement content streams after child
+Fail domparsing/stream-positional.html :: streamReplaceWithHTMLUnsafe on child of HTMLTemplateElement content replaces child
+Fail domparsing/html-insertion-methods-html-element.html :: appendHTML on the html element throws HierarchyRequestError
+Fail domparsing/html-insertion-methods-html-element.html :: prependHTML on the html element throws HierarchyRequestError
+Fail domparsing/html-insertion-methods-html-element.html :: beforeHTML on head/body (parent is the html element) throws HierarchyRequestError
+Fail domparsing/html-insertion-methods-html-element.html :: afterHTML on head/body (parent is the html element) throws HierarchyRequestError
+Fail domparsing/html-insertion-methods-html-element.html :: replaceWithHTML on head/body (parent is the html element) throws HierarchyRequestError
+Fail domparsing/html-insertion-methods-html-element.html :: setHTML on the html element replaces head and body
+Fail domparsing/html-insertion-methods-html-element.html :: appendHTMLUnsafe on the html element throws HierarchyRequestError
+Fail domparsing/html-insertion-methods-html-element.html :: prependHTMLUnsafe on the html element throws HierarchyRequestError
+Fail domparsing/html-insertion-methods-html-element.html :: beforeHTMLUnsafe on head/body (parent is the html element) throws HierarchyRequestError
+Fail domparsing/html-insertion-methods-html-element.html :: afterHTMLUnsafe on head/body (parent is the html element) throws HierarchyRequestError
+Fail domparsing/html-insertion-methods-html-element.html :: replaceWithHTMLUnsafe on head/body (parent is the html element) throws HierarchyRequestError
+Fail domparsing/html-insertion-methods-html-element.html :: setHTMLUnsafe on the html element replaces head and body
+Fail domparsing/insert_adjacent_html-xhtml.xhtml :: insertAdjacentHTML in HTML
+Fail domparsing/innerhtml-01.xhtml :: innerHTML in XHTML: getting while the document is in an invalid state
+Fail domparsing/innerhtml-01.xhtml :: innerHTML in XHTML: getting while the document is in an invalid state 1
