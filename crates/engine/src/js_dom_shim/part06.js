@@ -12536,6 +12536,12 @@
             "Failed to execute 'createDocument' on 'DOMImplementation': parameter 3 is not of type 'DocumentType'.");
         }
         var d = _makeDetachedDocument('');
+        // 刀k403b 回归（trusted-types no-policy 页 5F）：noBC 文档**继承创建侧
+        // settings object**（policy container 同源——TT enforcement 随 global）。
+        // 盖章创建侧 global 供 `__zwTtEnforcedFor` 判域（恒等比对跨 realm 天然
+        // 失配＝帧文档零误判）。
+        // https://dom.spec.whatwg.org/#dom-domimplementation-createdocument
+        d._zwDocSameRealm = globalThis;
         // js-dom M4 R81：spec DOMImplementation.createDocument —— 返回 XML Document（contentType
         // 'application/xml'，createElement 的 ns 恒 null——除非 XHTML/SVG ns 调用）。ns 参数为
         // 文档的默认 ns，但 spec createElement 的元素 ns 由 **document 类型**派生（XML → null，
@@ -12687,6 +12693,10 @@
       },
       createHTMLDocument: function(title) {
         var d = _makeDetachedDocument(title);
+        // 刀k403b 回归：noBC 文档继承创建侧 settings object（同 `createDocument`
+        // 臂注——TT enforcement 随 global；恒等比对跨 realm 天然失配）。
+        // https://dom.spec.whatwg.org/#dom-domimplementation-createhtmldocument
+        d._zwDocSameRealm = globalThis;
         d.appendChild(d.implementation.createDocumentType('html', '', ''));
         // R81：spec —— HTML Document：contentType 'text/html'，createElement ns = HTML ns。
         // R130：contentType **先于** documentElement append 设置（documentElement getter 的

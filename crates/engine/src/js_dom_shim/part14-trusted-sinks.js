@@ -119,6 +119,13 @@
       } catch (_e40bG) { }
     }
     try { if (doc === globalThis.document) return _zwTtEnforced(); } catch (_e40Main) { }
+    // 刀k403b 回归（trusted-types all-stream-methods-with-trusted-types-no-policy
+    // 5F）：implementation 工厂 noBC 文档**继承创建侧 settings object**——policy
+    // container 同源＝enforcement 随创建 global（语料契约「Trusted Types
+    // enforcement still applies since it's the same global」）。盖章恒等比对跨
+    // realm 天然失配＝帧文档不受扰（仍走 head meta 轻扫）。
+    // https://dom.spec.whatwg.org/#dom-domimplementation-createhtmldocument
+    try { if (doc._zwDocSameRealm === globalThis) return _zwTtEnforced(); } catch (_e40SameRealm) { }
     var pairs40 = [];
     try {
       var root40 = doc.head || doc;
