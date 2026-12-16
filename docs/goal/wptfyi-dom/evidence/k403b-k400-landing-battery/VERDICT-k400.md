@@ -97,6 +97,17 @@ B' 终态判读（回归修复 `part06` 两工厂盖 `_zwDocSameRealm` 章＋par
 修复后 solo（fix bin 1d7380cb）：no-policy 页 38P/0F（原 33P/5F）、
 stream-TT-adopt 24P/0F 保持、zz-k403-probe 7/7P 保持。
 
+补遗（收账 commit 后追加）：
+
+- wobble 页 solo 复跑实锤：fix bin 单独跑
+  `trustedhtml-unvetted-parser-options-default-createHTML`＝**180P/0F/0TO**
+  （`solo-fix-wobble-page-180P.log`）——电池 b2 臂该页 Timeout 确证为争抢窗
+  伪影（A/B 臂同页均 180P），非 bin 行为差异。
+- 笔误记档：回归修复 commit `c639e948b` message 验证段「san/tt 与 B 臂逐字节
+  恒等」表述不精确——san 腿实为 **F 集与 B 逐字节恒等**（T+1/P−8 见上节
+  wobble 定性），tt 腿才是全行逐字节恒等；精确数字以本 VERDICT 与 master.md
+  为权威（已推送，不强推改写）。
+
 bin↔source 绑定：A=3d4562ced、B=1436bd70d 组合态、B'=f47f97143 内容（B＋
 part06/part14 修复；bin 构建时该内容尚在工作树未提交，落库后 tree diff 15da5ba12
 vs f47f97143 为空＝内容恒等）。
