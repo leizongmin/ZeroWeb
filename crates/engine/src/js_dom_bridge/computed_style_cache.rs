@@ -2679,6 +2679,11 @@ pub(crate) fn grid_resolved_for_selector(
     result
 }
 
+// k383⑮ bin 指纹（gCS subgrid 正交物理轴映射臂；#[used] 防 DCE）。
+#[used]
+#[allow(dead_code)]
+static K38315_ORTHOSUBGRID_FACE: [u8; 29] = *b"ZW-K38315-ORTHOSUBGRID-ARM-01";
+
 // ── gCS grid-template-* subgrid 声明值 resolved 通道（刀 k380）──
 
 /// CSSOM resolved value + css-grid-2 §grid-subgrid-children：grid-template-
@@ -2688,8 +2693,9 @@ pub(crate) fn grid_resolved_for_selector(
 /// 1) 元素非 grid 容器：resolved = computed = specified 原文（侧槽直读回显，
 ///    不触 doc）；
 /// 2) grid 容器且父元素非 grid 容器（或无父）：subgrid 无效 → "none"（initial）；
-/// 3) grid 容器且父 grid 容器：lanes 轴（父元素该轴有显式 template）→ 声明
-///    线名按本轴 span 展开（[`zero_style_system::property::grid_subgrid::
+/// 3) grid 容器且父 grid 容器：本轴经物理轴映射（⑮ 正交书写模式本/父轴互换，
+///    见臂 3 注）后判 lanes 轴——父元素映射轴有显式 template → 声明线名按
+///    映射轴 span 展开（[`zero_style_system::property::grid_subgrid::
 ///    expand_grid_subgrid_line_names`]）；standalone 轴 → "none"。
 ///
 /// lanes 轴判据勘形（css-grid-3 tentative 两页 oracle，两页父元素均未声明
@@ -2742,9 +2748,15 @@ pub(crate) fn grid_subgrid_resolved_for_selector(
             result = Some("none".to_string());
             return;
         }
-        // 臂 3：父 grid 容器——lanes 轴（父该轴显式 template）→ span 展开；
-        // standalone 轴 → none。
-        let parent_axis_template = if rows_axis {
+        // 臂 3：父 grid 容器——物理轴映射（css-grid-2 §grid-lines：列沿块轴、
+        // 行沿行内轴，均随书写模式；css-writing-modes-3 §orthogonal-flows
+        // 双方块流方向不同 ⇒ 本/父轴互换；css-grid-2 #subgrids 线号与放置规则
+        // 按 subgrid 自身书写模式）后判 lanes 轴（父映射轴显式 template）→
+        // span 展开；standalone 轴 → none。
+        let orthogonal = style.writing_mode.is_vertical_block_flow() != parent.writing_mode.is_vertical_block_flow();
+        // 正交互换：本轴 rows↔父轴 columns、columns↔rows（轨道物理堆叠轴对齐）。
+        let effective_rows_axis = if orthogonal { !rows_axis } else { rows_axis };
+        let parent_axis_template = if effective_rows_axis {
             parent.grid_template_rows.as_ref()
         } else {
             parent.grid_template_columns.as_ref()
@@ -2753,14 +2765,17 @@ pub(crate) fn grid_subgrid_resolved_for_selector(
             result = Some("none".to_string());
             return;
         }
-        let span = subgrid_axis_span(style, rows_axis);
+        // span 同步取映射轴放置项（grid-row/column 放置恒指父网格轴，
+        // css-grid-1 §grid-item-placement，不受本元素书写模式旋转）。
+        let span = subgrid_axis_span(style, effective_rows_axis);
         result = Some(zero_style_system::property::grid_subgrid::expand_grid_subgrid_line_names(declared, span));
     });
     result
 }
 
-/// 本轴 span（css-grid-2 §grid-item-placement：span 组取显式 count；起止线
-/// 均定数取差；缺省 1）。
+/// 映射父网格轴 span（css-grid-2 §grid-item-placement：span 组取显式 count；
+/// 起止线均定数取差；缺省 1）。`rows_axis`＝物理轴映射后的父轴（放置恒指
+/// 父网格轴）。
 fn subgrid_axis_span(style: &ComputedStyle, rows_axis: bool) -> u32 {
     use zero_style_system::property::GridLineValue;
     let (start, end) = if rows_axis {
