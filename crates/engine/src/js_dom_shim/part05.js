@@ -13290,7 +13290,22 @@
           var _k257cur = _k257px.getAttribute('id');
           if (_k257cur !== undefined) {
             var _k257norm = _k257cur == null ? null : String(_k257cur);
-            if (cur === undefined || _k257norm !== cur) cur = _k257norm;
+            // 刀k406：journal 显式意见门——cur 空值是二义态（`resolved_attr_lw`
+            // tri-state None 三源同归：变更列表显式 RemoveAttr / 视图 absent / 元素
+            // 不存在，`__zw_get_attr_lw` 全打平为 ''）。仅 `__zw_attr_lw_op` ===
+            // 'removed'（变更列表显式 remove 登记、不回落视图——同 turn 窗 host
+            // byId 索引 stale ghost 的过滤证据，K406V 实测 8 形全中）才落 lw 权威
+            // 拒绝 px 覆写（host 快照 removeAttribute 未同步的 stale id——C 病
+            // 根）；'none' 维持 px 覆写原案（静态 id 元素不受收窄误剔——k405
+            // corner 3F 根因防御）。仅 contested 形（px 非空且异于空 cur）才探测，
+            // 热路径零增。
+            var _k406op = 'none';
+            var _k406Gated = false;
+            if (_k257norm != null && _k257norm !== '' && (cur === null || cur === '')) {
+              try { if (typeof __zw_attr_lw_op === 'function') _k406op = __zw_attr_lw_op(selStr, 'id'); } catch (_eK406op) { _k406op = 'none'; }
+              if (_k406op === 'removed') _k406Gated = true;
+            }
+            if (!_k406Gated && (cur === undefined || _k257norm !== cur)) cur = _k257norm;
           }
         }
       } catch (_eK257cc) {}

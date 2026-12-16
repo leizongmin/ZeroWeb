@@ -6226,6 +6226,23 @@
             if (n === 'id' && !handle && typeof _ce_attrValue === 'function') {
               try { _k405RmId = _ce_attrValue(sel, handle, 'id'); } catch (_e405pr) { _k405RmId = null; }
             }
+            // 刀k406：pending-by-id 按值对账——k226 rekey 登记路径以 rekey 后 proxy
+            // 注册 _zwPendingAddedById 条目，removeAttribute 经原 proxy 调
+            // _zwPAIdRemove 摘不到 rekey 条目 → stale 候选复活（qSA('#id') 枚举源，
+            // K406Q 探针 pbyId=true 定谳）。id 注销时按值全清该 id 的 pending 条目
+            //（k405 overrides co-entry 同款语义；pending 面静态 id 不入表，corner
+            // 组零触碰；gEBI 快径 miss 落 live doc 回落，双 id 同值页仅快径失效
+            // 不改变结果）。
+            if (n === 'id' && typeof _zwPendingAddedById !== 'undefined' && _zwPendingAddedById
+                && typeof _zwPendingAddedById.delete === 'function') {
+              var _k406PendId = _k405RmId;
+              if (_k406PendId == null && typeof _ce_attrValue === 'function') {
+                try { _k406PendId = _ce_attrValue(sel, handle, 'id'); } catch (_e406pd) { _k406PendId = null; }
+              }
+              if (_k406PendId != null && String(_k406PendId) !== '') {
+                try { _zwPendingAddedById.delete(String(_k406PendId)); } catch (_e406pbd) {}
+              }
+            }
             // s70：移除前旧值捕获（crossorigin/referrerpolicy 状态比对消费）。
             var _zw5277RmPre;
             if (n === 'src' || n === 'srcset' || n === 'sizes' || n === 'crossorigin'

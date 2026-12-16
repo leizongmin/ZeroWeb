@@ -4109,6 +4109,51 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // 刀k406（wptfyi-html）：journal 显式意见三态探测——`resolved_attr_lw` 的
+    // tri-state 把「override RemoveAttr 命中」与「无条目＋视图 absent / 元素不存在」
+    // 同打平为 None（`__zw_get_attr_lw`→""、`__zw_has_attr_lw`→"0" 二义）。本回调
+    // 只读变更列表、不回落视图：SetAttr/RemoveAttr（sel 键）与 SetAttrOnHandle/
+    // RemoveAttrOnHandle（handle 键）latest-wins 命中→"set"/"removed"、无条目→
+    // "none"。双域同扫因同一元素 set/remove 可经不同域 proxy 落 journal（跨域
+    // remove 对另一域回放不可见——k405 C 病 px stale 根）。消费面＝s81 id 约束
+    // 复验 k257 覆盖臂（part05）：cur 空值时仅 "removed" 才落 lw 权威拒绝 px 覆
+    // 写，"none" 维持快照覆写原案（k405 corner 3F 根因防御）。仅 contested 形消
+    // 费，不走 ATTR_LW_MEMO（热路径零增）。
+    let m = Arc::clone(mutations);
+    sandbox.register_callback(
+        "__zw_attr_lw_op",
+        Box::new(move |args| {
+            if args.len() < 2 {
+                return "none".to_string();
+            }
+            let list = m.lock().unwrap_or_else(|e| e.into_inner());
+            for mt in list.iter().rev() {
+                match mt {
+                    DomMutation::SetAttr {
+                        selector: s, name: n, ..
+                    } if s == &args[0] && n.eq_ignore_ascii_case(&args[1]) => return "set".into(),
+                    DomMutation::RemoveAttr { selector: s, name: n }
+                        if s == &args[0] && n.eq_ignore_ascii_case(&args[1]) =>
+                    {
+                        return "removed".into();
+                    }
+                    DomMutation::SetAttrOnHandle { handle: h, name: n, .. }
+                        if h == &args[0] && n.eq_ignore_ascii_case(&args[1]) =>
+                    {
+                        return "set".into();
+                    }
+                    DomMutation::RemoveAttrOnHandle { handle: h, name: n }
+                        if h == &args[0] && n.eq_ignore_ascii_case(&args[1]) =>
+                    {
+                        return "removed".into();
+                    }
+                    _ => {}
+                }
+            }
+            "none".into()
+        }),
+    );
+
     // t-g2b impl-008：sel 元素全属性映射一次往返——页面 JS 全文档审计/水合逐条
     // `__zw_get_attr_lw`/`__zw_has_attr_lw` 探测洪峰（g26：link 臂窗 265,903 次
     // ×~24µs≈2.5-6.5s/臂）的快照取数底座。wire = JSON `[["name","value"],…]`
