@@ -1647,7 +1647,12 @@
       if (_p110Type2 === 'auto' || _p110Type2 === 'hint') {
         if (_zwPvStackList('auto').length === 0 && _zwPvStackList('hint').length === 0) _pv5400Cap = true;
       }
-      _zwTopLayer[key] = true;
+      // 刀k342（wptfyi-html）：capture-at-show——top-layer 注册表值形 true→show 时
+      // 锚定 proxy（k340 直通同源：调用方传入的页面自己的对象，身份不随 fresh 表
+      // 代际漂移）。全消费面 truthiness 核查过（值形变更兼容）；showModal 与缺省
+      // 调用方保持 true。ESC scan / hide 还原臂经此直取，替代窗内 _proxyCache/
+      // adopt 重解析（k341 定谳①漂移面）。
+      _zwTopLayer[key] = (srcProxy && typeof srcProxy === 'object') ? srcProxy : true;
       _zwK215PushShowing(); // 刀k215：showing 集合同步推 gCS 通道（关态 display:none 退场）
       // spec：effectiveType=Hint 且 ancestor mode=auto → document's hint stack parent = ancestor
       //（top layer 入册后落位——hint stack parent 恒为 auto 项，hint-hierarchy weirdness 1/4/5 栈形钉面）。

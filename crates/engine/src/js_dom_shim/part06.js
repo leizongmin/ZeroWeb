@@ -7838,7 +7838,12 @@
       for (var _escI = _escKeys.length - 1; _escI >= 0; _escI--) {
         var _escK = _escKeys[_escI];
         if (!_zwTopLayer[_escK]) continue; // stale 键
-        var _escP = _proxyCache ? _proxyCache[_escK] : null;
+        // 刀k342（wptfyi-html）：capture-at-show 消费——注册表直取 show 时锚定
+        // proxy（k340 直通同源），替代 _proxyCache/adopt 窗内重解析（k341 定谳①
+        // 漂移面：__zwSelector/__zwHandle stale → _zwReadPopover null → ESC 不
+        // hide 不还原）。showModal 条目（true 值）与孤儿槽走原解析零变化。
+        var _escP = (_zwTopLayer[_escK] && typeof _zwTopLayer[_escK] === 'object') ? _zwTopLayer[_escK] : null;
+        if (!_escP) _escP = _proxyCache ? _proxyCache[_escK] : null;
         if (!_escP && _escK.charAt(0) === '@') {
           // 刀k265：'@h' 收养槽解析回 live sel 域（handle 域代理 host 通道不解析——j5 实证）。
           try { _escP = _zwPvAdoptLiveProxy(_escK); } catch (_eEscWf) { _escP = null; } // 刀k265：'@h' 槽回 live sel 域
@@ -9692,6 +9697,21 @@
           }
           _s44sels = _s44kept;
         } catch (_e44qsa) {}
+      }
+      // 刀k342（wptfyi-html）：qSA 主路 id 约束复验——s81 专面在 querySelector 单
+      // 点/列表、matches/closest 已接，qSA 通道漏配（host byId 索引对同 turn
+      // removeAttribute/改名不失效 → stale ghost 放行——popover-focus cleanup
+      // removeAttribute 后 `qSA('#popover-id')` 断言族根因，R125 读侧双向补偿
+      // 此前只接 getElementById）。复验走 `_zwIdConViolated` lw＋k257 proxy 交叉
+      // 核对（同 matches 面）；解析 null（选择器列表等）＝host 行为保持。
+      // https://dom.spec.whatwg.org/#concept-elements-by-id
+      var _k342s81 = (typeof _zwSelIdConstraint === 'function') ? _zwSelIdConstraint(q) : null;
+      if (_k342s81 && _s44sels.length && typeof _zwIdConViolated === 'function') {
+        var _k342kept = [];
+        for (var _k342i = 0; _k342i < _s44sels.length; _k342i++) {
+          if (!_zwIdConViolated(_s44sels[_k342i], _k342s81)) _zwSafePush(_k342kept, _s44sels[_k342i]);
+        }
+        _s44sels = _k342kept;
       }
       var out161 = _s44sels.map(_zwQueryWrapIdentity);
       // 刀㊴：宿主命中末位复合段 `[attr]` 谓词 lw 复验——host dom_html 对 Remove

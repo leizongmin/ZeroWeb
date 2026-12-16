@@ -7595,7 +7595,7 @@
             if (_p110Showing && (force === null || force === false)) {
               _zwHidePopover(_k258pv, sel, handle);
             } else if (force === null || force === true) {
-              _zwShowPopover(_k258pv, sel, handle, srcDefined ? explicitSrc : undefined);
+              _zwShowPopover(_k258pv, sel, handle, srcDefined ? explicitSrc : undefined, proxy); // 刀k342：capture-at-show 锚定 proxy 透传
             } else {
               // no-op 臂仍走 validity 抛出面（spec case 5 check popover validity）
               if (_zwReadPopover(sel, handle) === null) throw new (globalThis.DOMException || DOMException)('togglePopover: not a popover element', 'NotSupportedError');
