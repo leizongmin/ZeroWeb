@@ -771,3 +771,7 @@ include!("js_dom_bridge_tests/part260_k38310_nameseq_pins.rs");
 // （面注释见文件头）。
 include!("js_dom_bridge_tests/part261_k38311_track_sizing_pins.rs");
 include!("js_dom_bridge_tests/part260_editing_adopt_identity_and_attr_cache_pins.rs");
+// 刀k383⑫（wptfyi-css，2026-12-15）：grid-auto-* 裸内容关键字臂——min-content/
+// max-content 不再 AUTO 回退（§7.2.1/§11.2 同关键字映射，⑪ 刀 grid-template-*
+// 通道先例）；同文本双容器隐式列判别臂（面注释见文件头）。
+include!("js_dom_bridge_tests/part262_k38312_autocontent_pins.rs");

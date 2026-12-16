@@ -370,6 +370,24 @@ pub(super) fn parse_single_auto_track_with_context(
     if s.eq_ignore_ascii_case("auto") {
         return TrackSizingFunction::AUTO;
     }
+    // k383⑫（css-grid-1 §7.2.1/§11.2）：内容关键字轨道——裸 `min-content`/
+    // `max-content` 与 grid-template-* 通道同映射（⑪ 刀先例）：min/max 轨道
+    // sizing function 均为该关键字，即 `min-content` ≡ minmax(min-content,
+    // min-content)。曾无内容关键字臂落 AUTO 回退，隐式轨按 §12.8 stretch 吸收
+    // 剩余空间（implicit-grids resolution 双页隐式列 990px vs 期望 120px）。
+    // https://www.w3.org/TR/css-grid-1/#track-sizes
+    if s.eq_ignore_ascii_case("min-content") {
+        return taffy::geometry::MinMax {
+            min: taffy::style::MinTrackSizingFunction::MIN_CONTENT,
+            max: taffy::style::MaxTrackSizingFunction::MIN_CONTENT,
+        };
+    }
+    if s.eq_ignore_ascii_case("max-content") {
+        return taffy::geometry::MinMax {
+            min: taffy::style::MinTrackSizingFunction::MAX_CONTENT,
+            max: taffy::style::MaxTrackSizingFunction::MAX_CONTENT,
+        };
+    }
     if let Some(flex) = parse_non_negative_number_with_suffix(s, "fr") {
         return TrackSizingFunction::from_fr(flex);
     }
@@ -505,6 +523,11 @@ static K3839_CALCTRACK_MIXED_BASIS_FACE: [u8; 27] = *b"ZW-K3839-CALCTRACK-BASIS-
 #[used]
 #[allow(dead_code)]
 static K38311_MINCONTMAX_FACE: [u8; 27] = *b"ZW-K38311-MINCONTMAX-ARM-01";
+
+/// k383⑫ bin 指纹（grid-auto-* 裸内容关键字臂＝MinMax 同关键字；#[used] 防 DCE）。
+#[used]
+#[allow(dead_code)]
+static K38312_AUTOCONTENT_FACE: [u8; 28] = *b"ZW-K38312-AUTOCONTENT-ARM-01";
 
 /// 解析并解析 CSS Grid 轨道的 length-percentage，返回 (值, 是否百分比)。
 ///

@@ -954,11 +954,10 @@ fn test_parse_grid_tracks_content_keywords() {
 
 /// k383⑪（css-grid-1 §7.2.1/§11.2）：裸 `min-content` 的 max 侧轨道函数＝MIN_CONTENT
 /// （≡ minmax(min-content, min-content)）。曾误配 MAX_CONTENT，使 growth_limit 抬到
-/// max-content 贡献（named-grid-lines sizing 双页残 F 根因）。两已修入口钉死：
+/// max-content 贡献（named-grid-lines sizing 双页残 F 根因）。三入口同映射钉死：
 /// grid-template-* 顶层（parse_single_track_with_context）、repeat() 项
-/// （parse_single_track_as_non_repeated）。grid-auto-* 入口
-/// （parse_single_auto_track_with_context）无内容关键字臂、bare min-content 落
-/// AUTO 回退＝既有缺口（⑪ 电池 193 页零位移佐证未触），挂账后续刀候选。
+/// （parse_single_track_as_non_repeated）、grid-auto-* 入口
+/// （parse_single_auto_track_with_context，⑫ 刀补内容关键字臂）。
 /// https://www.w3.org/TR/css-grid-1/#track-sizes
 #[test]
 fn test_parse_grid_tracks_min_content_max_side_is_min_content() {
@@ -989,6 +988,27 @@ fn test_parse_grid_tracks_min_content_max_side_is_min_content() {
             panic!("repeat(min-content) 每项应为单条 MinMax 轨道");
         }
     }
+}
+
+/// k383⑫（css-grid-1 §7.2.1/§11.2）：grid-auto-* 裸内容关键字臂——`min-content`
+/// ≡ minmax(min-content, min-content)、`max-content` ≡ minmax(max-content,
+/// max-content)，与 grid-template-* 通道同映射。曾无臂落 AUTO 回退，隐式轨按
+/// §12.8 stretch 吸收剩余空间（implicit-grids resolution 双页隐式列 990px vs
+/// 期望 120px）。
+/// https://www.w3.org/TR/css-grid-1/#track-sizes
+#[test]
+fn test_parse_grid_auto_tracks_content_keywords() {
+    let tracks = parse_grid_auto_tracks(&Some("min-content max-content".to_string()));
+    assert_eq!(tracks.len(), 2);
+    assert_eq!(tracks[0].min, taffy::style::MinTrackSizingFunction::MIN_CONTENT);
+    assert_eq!(tracks[0].max, taffy::style::MaxTrackSizingFunction::MIN_CONTENT);
+    assert_eq!(tracks[1].min, taffy::style::MinTrackSizingFunction::MAX_CONTENT);
+    assert_eq!(tracks[1].max, taffy::style::MaxTrackSizingFunction::MAX_CONTENT);
+    // 大小写不敏感与既有 auto/fr 臂同口径
+    let tracks = parse_grid_auto_tracks(&Some("MIN-CONTENT".to_string()));
+    assert_eq!(tracks.len(), 1);
+    assert_eq!(tracks[0].min, taffy::style::MinTrackSizingFunction::MIN_CONTENT);
+    assert_eq!(tracks[0].max, taffy::style::MaxTrackSizingFunction::MIN_CONTENT);
 }
 
 /// border-width 关键字不是 <track-breadth>（css-grid-2 §7.2）：共享 parse_length 把
