@@ -162,10 +162,11 @@ fn drop_fragment_select_input(doc: &mut Document) {
     let mut doomed = Vec::new();
     while let Some(id) = stack.pop() {
         let Some(nd) = doc.get(id) else { continue };
-        if let NodeKind::Element(el) = &nd.kind {
-            if el.name.local == *"input" && el.name.ns == *HTML_NAMESPACE {
-                doomed.push(id);
-            }
+        if let NodeKind::Element(el) = &nd.kind
+            && el.name.local == *"input"
+            && el.name.ns == *HTML_NAMESPACE
+        {
+            doomed.push(id);
         }
         stack.extend(nd.children.iter().copied());
     }
@@ -175,6 +176,9 @@ fn drop_fragment_select_input(doc: &mut Document) {
         }
     }
 }
+
+/// html5ever 片段解析＋脚本/quirks 元信息显式传入（`parse_html_fragment` 的
+/// 全参形——fragment ctx 命名空间与 scripting/quirks 标志由调用方定谳）。
 pub fn parse_html_fragment_with_scripting_meta(
     html: &str,
     namespace: &str,
