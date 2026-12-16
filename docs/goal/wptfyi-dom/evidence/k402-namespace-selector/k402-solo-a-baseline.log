@@ -1,0 +1,13 @@
+Fail dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html :: match selector without prefix
+  assert_equals: expected Element node <cp:coreproperties xmlns:cp="http://schemas.openxmlformat... but got null
+Fail dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html :: match namespace selector with universal prefix
+  assert_equals: expected Element node <cp:coreproperties xmlns:cp="http://schemas.openxmlformat... but got null
+Fail dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html :: throws on specified namespace selector
+  assert_throws_dom: function "() => doc.querySelector("cp|coreProperties")" did not throw
+Pass dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html :: does not throw on specified namespace selector if forgiven
+Pass dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html :: does not match attriubte selector without prefix
+Fail dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html :: match namespace attriubte selector with universal prefix
+  assert_equals: expected Element node <cp:coreproperties xmlns:cp="http://schemas.openxmlformat... but got null
+Fail dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html :: throws on specified namespace attriubte selector
+  assert_throws_dom: function "() => doc.querySelector("[xml|lang]")" did not throw
+Pass dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html :: does not throw on specified namespace attriubte selector if forgiven
