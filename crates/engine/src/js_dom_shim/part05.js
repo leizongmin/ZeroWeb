@@ -4385,6 +4385,13 @@
         // 本块尾部 doc.body 重定义后原视图仅此引用可达，__zwK120Resync 消费。
         var _k120OldBody = null;
         try { _k120OldBody = doc.body; } catch (_eK120ob) {}
+        // k338（wptfyi-html，2026-12-16）：源串 stash——write 臂嵌套 write 的
+        // 源级重放源（part03 臂 1 按 needle 位插入 `_zwK120Src`），resync 源级
+        // 重放支消费（`_zwK120SrcMod` 置位 → 整源宿主重解析换树 B，scripted
+        // webkit01 write 落位面）。k121 close 重建文档同走本块（stream 即其
+        // 源），重建窗 write 幂等跳过（写内容已在源位——write flavor 初始窗
+        // 已按位入流），SrcMod 不置位 → resync live 门承既有变异 recon 面。
+        try { doc._zwK120Src = String(markup || ''); doc._zwK120SrcMod = false; } catch (_eK338ss) {}
         var _k120deep = JSON.parse(__zw_parse_html_document_deep(String(markup || ''), '1'));
         if (Array.isArray(_k120deep)) {
           var _k120DocKids = [];
@@ -4625,6 +4632,19 @@
           doc.__zwK120Resync = function () {
             try {
               if (!_k120OldBody || !_k120Body || _k120PreLive === null) return;
+              // k338：源级重放支——write 臂嵌套 write 已按调用 script 闭合位把
+              // 内容插入 `_zwK120Src`（part03 臂 1），此处整源宿主重解析换树 B
+              //（recon 形=工厂同一通道，rebind/后处理全同）。源支优先于 live
+              // 门：write 窗树 A 零触碰（branch 1 早退），live===快照恒等，
+              // live 门零重建会吞掉写入位序。树 A 直变异（查询产物 append/
+              // 属性面）与源支并存时源支优先——scripted webkit01 write 语料
+              // 纯 write 形，混合形（write+查询变异同 script）挂账 FIXME。
+              var _k120recon = null;
+              var _k120SrcReplay338 = false;
+              if (doc._zwK120SrcMod === true && doc._zwK120Src != null) {
+                _k120recon = String(doc._zwK120Src);
+                _k120SrcReplay338 = true;
+              } else {
               var _k120Live = '';
               try { _k120Live = String(_k120OldBody.innerHTML || ''); } catch (_eK120lv) { return; }
               // k337：变异门对工厂期物化快照（同 getter 同形式）。原 bodyInner
@@ -4641,10 +4661,11 @@
               try { _k120hh = String(doc._r159HeadHtml || ''); } catch (_eK120hh) {}
               // recon 形与 part03 detHtml R159 包装层同构（html/head/body 属性原样
               // 回填；body 内容换 live 序列化）。
-              var _k120recon = '<html' + (_k120ha && _k120ha.charAt(0) !== ' ' ? ' ' + _k120ha : _k120ha)
+              _k120recon = '<html' + (_k120ha && _k120ha.charAt(0) !== ' ' ? ' ' + _k120ha : _k120ha)
                 + '>' + _k120hh
                 + '<body' + (_k120ba && _k120ba.charAt(0) !== ' ' ? ' ' + _k120ba : _k120ba)
                 + '>' + _k120Live + '</body></html>';
+              }
               var _k120deep2 = JSON.parse(__zw_parse_html_document_deep(_k120recon, '1'));
               if (!Array.isArray(_k120deep2)) return;
               var _k120kids2 = _k120Dt ? [_k120Dt] : [];
@@ -4671,10 +4692,13 @@
               }
               if (!_k120html2 || !_k120body2) return;
               // 原顶层杂项（html 外非 doctype 节点——顶层注释族）保留原身份缀尾
-              //（身份保持即树上既有变异不丢）。
-              for (var _k120x2 = 0; _k120x2 < _k120DocKids.length; _k120x2++) {
-                var _k120xo = _k120DocKids[_k120x2];
-                if (_k120xo && _k120xo !== _k120Dt && _k120xo !== _k120Html) _k120kids2.push(_k120xo);
+              //（身份保持即树上既有变异不丢）。k338 源级重放支跳过：整源 recon
+              // 已含顶层杂项（再缀即双份）。
+              if (!_k120SrcReplay338) {
+                for (var _k120x2 = 0; _k120x2 < _k120DocKids.length; _k120x2++) {
+                  var _k120xo = _k120DocKids[_k120x2];
+                  if (_k120xo && _k120xo !== _k120Dt && _k120xo !== _k120Html) _k120kids2.push(_k120xo);
+                }
               }
               // 后处理同首建（attr ns 元数据/bogus→PI 判别/template contents 搬移）。
               for (var _k120ei2 = 0; _k120ei2 < _k120kids2.length; _k120ei2++) _k120EnrichAttrs(_k120kids2[_k120ei2]);
@@ -4758,8 +4782,20 @@
       var loc = null;
       try { loc = (win && win.location) ? win.location : doc.location; } catch (_e206blc) { loc = null; }
       try {
+        // k338：动态 script 求值窗清 needle 槽——动态插入脚本的 write 是
+        // finished-doc 语义（spec #document-write-steps 插入点 undefined → 追加），
+        // 不得继承外层段 needle 位（append-child 触发的同步执行窗在外层合并体
+        // 求值窗内，槽仍持外层段 raw——继承会把写入体插到外层调用 script 位）。
+        // finally 恢复外层值（嵌套安全）。
+        var _zwNdlDyn338 = '__zwActiveWriteNeedle' in globalThis ? globalThis.__zwActiveWriteNeedle : undefined;
+        try { delete globalThis.__zwActiveWriteNeedle; } catch (_eK338dn) {}
         var fn206b = new __zwNativeFunction('window', 'self', 'parent', 'top', 'document', 'location', String(text));
-        fn206b.call(self, self, self, globalThis, globalThis, doc, loc);
+        try {
+          fn206b.call(self, self, self, globalThis, globalThis, doc, loc);
+        } finally {
+          if (_zwNdlDyn338 === undefined) { try { delete globalThis.__zwActiveWriteNeedle; } catch (_eK338dn2) {} }
+          else { try { globalThis.__zwActiveWriteNeedle = _zwNdlDyn338; } catch (_eK338dn3) {} }
+        }
       } catch (_e206bex) {
         if (typeof globalThis._zwReportListenerError === 'function') {
           try { globalThis._zwReportListenerError(_e206bex, null); } catch (_e206bre) {}

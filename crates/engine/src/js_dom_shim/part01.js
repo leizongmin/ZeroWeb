@@ -6916,6 +6916,14 @@
     // spec：动态 import 的请求 credentials 取调用点 script 元素 fetch options
     //（crossorigin 属性推导；invalid value default = anonymous → same-origin）。
     var partCreds = [];
+    // k338（wptfyi-html，2026-12-16）：每段 script 元素的**源级 raw**（完整
+    // `<script…>…</script>` 匹配串，与 parts 同索引对齐）——合并体求值窗逐段
+    // 前置换位 `__zwActiveWriteNeedle`，嵌套 `document.write` 按调用 script 的
+    // 源位插入（源级重放：spec #document-write-steps 插入点＝调用 script 元素
+    // 之后）。外链 src 段 raw 同样在源（元素自身标签串可定位）；s339 注入段
+    // （合成包装体）raw=null → needle=null → write 落既有臂原语义。
+    // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-write-steps
+    var partRaws = [];
     // crossorigin 属性 → credentials mode（'include' 仅 use-credentials，ASCII
     // 大小写不敏感——与 extract.rs extract_script_credentials 同映射；缺属性/
     // anonymous/非法值 → '' = same-origin 缺省）。bare `crossorigin`（无 = 值）
@@ -6942,7 +6950,7 @@
         if (src && typeof __zw_fetch_script === 'function') {
           try {
             var ext = String(__zw_fetch_script(pageUrl, src) || '');
-            if (ext) { parts.push(ext); partSrcs.push(src); partCreds.push(_zwCredFromAttrs206(attrs)); }
+            if (ext) { parts.push(ext); partSrcs.push(src); partCreds.push(_zwCredFromAttrs206(attrs)); partRaws.push(String(m[0])); }
           } catch (_eR206f) {}
         }
       } else if (code.trim()) {
@@ -6952,7 +6960,7 @@
         // testharness 段。
         var inlM = /\bdata-inline\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
         var isrc = inlM ? (inlM[2] != null ? inlM[2] : (inlM[3] != null ? inlM[3] : (inlM[4] || ''))) : '';
-        parts.push(code); partSrcs.push(isrc); partCreds.push(_zwCredFromAttrs206(attrs));
+        parts.push(code); partSrcs.push(isrc); partCreds.push(_zwCredFromAttrs206(attrs)); partRaws.push(String(m[0]));
       }
     }
     // s339（iframe 域动态 import 模块体 window 身份桥）——子文档 harness 段后注入
@@ -7001,6 +7009,7 @@
         '})();');
       partSrcs.splice(_zwHarnessIdx339 + 1, 0, '');
       partCreds.splice(_zwHarnessIdx339 + 1, 0, '');
+      partRaws.splice(_zwHarnessIdx339 + 1, 0, null);
     }
     if (!parts.length) return;
     try { if (win) win._zwScriptsRan = true; } catch (_eR206mark) {}
@@ -7020,7 +7029,16 @@
       var _zwCredPre206 = _zwHarnessIdx339 !== -1
         ? 'globalThis.__zwActiveScriptCred=' + JSON.stringify(partCreds[pi206] || '') + ';'
         : '';
-      partsWrapped206.push(_zwCredPre206 + 'try{' + parts[pi206] + '\n}catch(_zwE206p){window.unexpectedException=window.unexpectedException||_zwE206p;}');
+      // k338：段前 needle 置位——嵌套 document.write 读此槽定位调用 script 的
+      // 源级 raw（partRaws 同索引）。JSON 字面量嵌入（ES2019 JSON superset，
+      // U+2028/2029 合法）；null 段（外链 fetch 失败/s339 合成段）置 null，
+      // write 臂判型落既有臂。
+      var _zwNdlPre206 = '';
+      try {
+        _zwNdlPre206 = 'globalThis.__zwActiveWriteNeedle='
+          + (partRaws[pi206] == null ? 'null' : JSON.stringify(String(partRaws[pi206]))) + ';';
+      } catch (_eK338np) {}
+      partsWrapped206.push(_zwCredPre206 + _zwNdlPre206 + 'try{' + parts[pi206] + '\n}catch(_zwE206p){window.unexpectedException=window.unexpectedException||_zwE206p;}');
     }
     var combined206 = partsWrapped206.join('\n;\n');
     var names206 = {};
@@ -7191,6 +7209,11 @@
       // 解析宿主（探针 A/B 实证 face）。恢复随 finally 窗（与 s339 同形）。
       var _zwSlotW382 = '__zwActiveIframeWin' in globalThis ? globalThis.__zwActiveIframeWin : undefined;
       var _zwSlotD382 = '__zwActiveIframeDoc' in globalThis ? globalThis.__zwActiveIframeDoc : undefined;
+      // k338：needle 窗 save/restore——槽只覆盖合并体同步求值窗（段前缀逐段
+      // 置位），finally 恢复求值前值。求值窗外的 write（onload 处理器/timer
+      // 续延/主文档脚本跨文档写）槽空 → write 臂判型落既有臂原语义；
+      // 嵌套 _zwRunIframeScripts（face W 递归）内层 finally 恢复外层段值。
+      var _zwNdlPrev338 = '__zwActiveWriteNeedle' in globalThis ? globalThis.__zwActiveWriteNeedle : undefined;
       globalThis.__zwActiveIframeWin = win;
       globalThis.__zwActiveIframeDoc = doc;
       // 刀107'v（wptfyi-dom s10k118，TreeWalker-acceptNode-filter-cross-realm-null-browsing-context）：
@@ -7213,6 +7236,9 @@
         else globalThis.__zwActiveIframeWin = _zwSlotW382;
         if (_zwSlotD382 === undefined) delete globalThis.__zwActiveIframeDoc;
         else globalThis.__zwActiveIframeDoc = _zwSlotD382;
+        // k338：needle 槽复位（求值前值；undefined = 未设过 → delete）。
+        if (_zwNdlPrev338 === undefined) { try { delete globalThis.__zwActiveWriteNeedle; } catch (_eK338nr) {} }
+        else { try { globalThis.__zwActiveWriteNeedle = _zwNdlPrev338; } catch (_eK338nr2) {} }
         try {
           if (_zwReg339Pre) {
             for (var _ri339 = 0; _ri339 < _zwReg339Pre.length; _ri339++) {

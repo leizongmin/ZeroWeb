@@ -42918,6 +42918,61 @@ return e;
         // per-document counter，窗内他文档 write 亦被误伤，语料无嵌套写他文档面。
         // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-write-steps
         if ((globalThis.__zwP15IgnoreDestructive | 0) > 0) return;
+        // 刀k338（wptfyi-html scripted webkit01，2026-12-16）：_zwRunIframeScripts
+        // 求值窗内嵌套 write 的**源级重放**——needle 槽（part01 段前缀置位）持
+        // 调用 script 的源级 raw，k120 fullDoc 文档（url flavor 原文档＋k121 close
+        // 重建文档）把写入内容按其闭合位插入 `_zwK120Src`（工厂 stash），树 A 零
+        // 触碰（k212 清空/append 吞掉写入位序——serializeTree 读树 B，resync
+        // live recon 只见尾插伪序，scripted_webkit01 双案 6F 根因）；resync 源级
+        // 重放支（part05 k338）按改后整源重解析换树 B。幂等跳过：write flavor
+        // 初始窗已按位入流（下方 k121 累积臂 k338 分支），close 重建体重执行
+        // script 的同文 write 按 per-win (needle, 内容) 已应用登记表零重插
+        // （登记表挂 doc.defaultView，跨 close 重建体翻转存活；write_single
+        // 初始窗脚本未跑登记表空、重建窗正常插入。SrcMod 不置位，重建体
+        // resync live 门承既有变异 recon 面——Bucket A adoption01/ark write 臂
+        // 机制保持）。插入体内 script 立即按序执行（face W 通道，force 直穿
+        // once 门；内层求值窗 finally 恢复外层 needle）。needle 未命中（位置
+        // 漂移/重复体）落既有臂原语义。
+        // FIXME: 同 script 重复 write 同文（幂等跳过误吞第二份）、同 win 二轮
+        // open/write 周期（登记表不随 open() 重置）与 write+查询变异混合形
+        // （resync 源支优先，查询变异丢）语料无钉，出现时按执行流记账接入。
+        // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-write-steps
+        var _zwNdl338 = null;
+        try { _zwNdl338 = globalThis.__zwActiveWriteNeedle; } catch (_eK338g) {}
+        var _zwK338Win = null;
+        try { _zwK338Win = doc.defaultView || null; } catch (_eK338w) {}
+        var _zwK338Key = _zwNdl338 ? (_zwNdl338 + '\u0000' + s) : null;
+        var _zwK338Seen = null;
+        try { _zwK338Seen = (_zwK338Win && _zwK338Win.__zwK338Applied) || null; } catch (_eK338sn) {}
+        if (s && _zwNdl338 && typeof _zwNdl338 === 'string'
+            && typeof doc.__zwK120Resync === 'function' && doc._zwK120Src != null) {
+          if (_zwK338Seen && _zwK338Seen[_zwK338Key]) {
+            return; // k338 幂等：同 (needle, 内容) 写入初始窗已按位入源（close
+                    // 重建窗重执行同文 write 零重插——win 共享登记表跨翻转存活）
+          }
+          var _zwK338Src = String(doc._zwK120Src);
+          var _zwK338Cur = Number(doc._zwK120SrcCur) || 0;
+          var _zwK338Pos = _zwK338Src.indexOf(_zwNdl338, _zwK338Cur);
+          if (_zwK338Pos >= 0) {
+            var _zwK338At = _zwK338Pos + _zwNdl338.length;
+            doc._zwK120Src = _zwK338Src.slice(0, _zwK338At) + s + _zwK338Src.slice(_zwK338At);
+            doc._zwK120SrcMod = true;
+            doc._zwK120SrcCur = _zwK338At;
+            try { if (_zwK338Win) (_zwK338Win.__zwK338Applied = _zwK338Win.__zwK338Applied || {})[_zwK338Key] = true; } catch (_eK338rg) {}
+            try {
+              var _zwWv338 = doc.__r115SetWin ? (doc.defaultView || null) : null;
+              var _zwFl338 = doc._zwFrameFlags44b;
+              if (_zwWv338 && typeof globalThis.__zwRunFrameWriteScripts44b === 'function'
+                  && !(_zwFl338 && _zwFl338.sandboxed && !_zwFl338.allowScripts)) {
+                globalThis.__zwRunFrameWriteScripts44b(
+                  _zwWv338, doc, s,
+                  String((doc && doc._zwURL) || 'about:blank'),
+                  _zwFl338 || null);
+              }
+            } catch (_eK338fw) {}
+            return;
+          }
+        }
         // k329（wptfyi-html）：detached doc 写流 DPU 面——写入流含 template[for]
         // 时整流重解析＋scoped bulk 应用（template-for-replace chunked/sliced
         // 钉面：模板开启即清区、逐写内容入区、`</template>` 收口摘 PI——逐 call
@@ -42972,7 +43027,32 @@ return e;
         // write_single 的半截 token（`<div` 等前缀）在逐 call 解析面丢失，close
         // 单次完整解析天然修复。detached 文档（R5001 既有消费者逐 call 解析
         // 语义）零触碰。
-        try { if (doc.__r115SetWin) doc._zwWriteStreamAll = String(doc._zwWriteStreamAll || '') + s; } catch (_eK121Ws) {}
+        // k338：needle 求值窗内按调用 script 闭合位插入流（close 重建按最终流
+        // 一次成形——尾插伪序是 write flavor scripted webkit01 根因）；非窗/
+        // 未命中保持尾追加原语义。光标 per-doc 单调（写入体按执行序级联：script1
+        // 写 script2 标记 → 递归窗 script2 写 "2" 依序落位）。
+        try {
+          if (doc.__r115SetWin) {
+            var _zwK338Stm = String(doc._zwWriteStreamAll || '');
+            var _zwK338Ins = false;
+            if (_zwK338Seen && _zwK338Seen[_zwK338Key]) {
+              // k338 幂等：初始窗同 (needle, 内容) 已按位入流（登记表 win 共享，
+              // 跨 close 翻转存活）——流零重插；树 A 追加与递归执行不受影响。
+              _zwK338Ins = true;
+            } else if (_zwNdl338 && typeof _zwNdl338 === 'string') {
+              var _zwK338Cur2 = Number(doc._zwWriteInsCur) || 0;
+              var _zwK338Pos2 = _zwK338Stm.indexOf(_zwNdl338, _zwK338Cur2);
+              if (_zwK338Pos2 >= 0) {
+                var _zwK338At2 = _zwK338Pos2 + _zwNdl338.length;
+                doc._zwWriteStreamAll = _zwK338Stm.slice(0, _zwK338At2) + s + _zwK338Stm.slice(_zwK338At2);
+                doc._zwWriteInsCur = _zwK338At2;
+                _zwK338Ins = true;
+                try { if (_zwK338Win) (_zwK338Win.__zwK338Applied = _zwK338Win.__zwK338Applied || {})[_zwK338Key] = true; } catch (_eK338rg2) {}
+              }
+            }
+            if (!_zwK338Ins) doc._zwWriteStreamAll = _zwK338Stm + s;
+          }
+        } catch (_eK121Ws) {}
         ensureTree();
         // s180/gethtml（M3 Batch 2，whatwg/dom#831）：parseHTMLUnsafe 产物文档的
         // write 走**物化**深臂（第 4 参）——`<template shadowrootmode>` 建真
