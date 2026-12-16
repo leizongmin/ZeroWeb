@@ -863,6 +863,7 @@ pub struct LayoutBox {
     /// 展开：此前仅合成子树无文本包装，含文本包装 gBCR 恒 0×0）。vertical /
     /// R5215 混排跳过面不记账 = 回填端维持无盒豁免。堆侧化（`Option<Box>` 8 B，
     /// 多数盒无虚拟包装 = None 零分配，`layout_box_size_pin` 钉约束）。
+    #[allow(clippy::type_complexity)] // R-s1027a：NodeId→四元 bbox 堆侧化映射形态
     pub virtual_wrapper_frag_bboxes: Option<Box<NodeIdMap<(f32, f32, f32, f32)>>>,
 }
 
