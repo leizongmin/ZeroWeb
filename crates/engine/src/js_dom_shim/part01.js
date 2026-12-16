@@ -2822,6 +2822,21 @@
   // candidate 过滤已挡，DOM anchor 复核 defer rendering 域）。
   function _zwDialogRunFocusingStepsR4600(target) {
     if (!target) return;
+    // 刀k341（wptfyi-html）：focusing steps 步 1——断连目标非 focusable area，经
+    // get-the-focusable-area 恒 null → return false 焦点不变（k254 旗放行的是非固有
+    // 可聚焦**已连接**落点，不豁免已移除元素）；hide/dialog 还原臂目标已移除时
+    // focus() 不得迁移 activeElement（popover-focus corner『focused element has been
+    // removed』断言面）。用同步移除标记窄门（trap isConnected 的 handle 形臂有
+    // layout 依赖假阴性已知限制——dialog-fallback 落点被误拦，不可用全路径）；
+    // 标记缺失保持旧行为零变化。
+    // https://html.spec.whatwg.org/multipage/interaction.html#focusing-steps
+    try {
+      var _k341s = (target && target.__zwSelector) || null;
+      var _k341h = (target && target.__zwHandle) || null;
+      if (_k341s && typeof _zwIsRemoved === 'function' && _zwIsRemoved(_k341s)) return;
+      if (_k341h && typeof _zwRemovedHandles !== 'undefined' && _zwRemovedHandles
+          && _zwRemovedHandles[_k341h]) return;
+    } catch (_eK341cn) {}
     // R5257：dialog 内部 focusing steps 不滚动视口（no-scroll 变体——show/showModal
     // 聚焦与 close-the-dialog 焦点恢复共用本执行器；close 恢复不滚是 Chromium 可观察
     // 行为，focus-after-close「close 后 scrollTop==0」断言面）。part04 focus 尾滚动步
