@@ -5,3 +5,5 @@ sanitizer-api rc=1 2026-12-16T10:51:59+08:00 P=3368 F=53 T=9
 == domparsing leg ==
 domparsing rc=1 2026-12-16T10:53:27+08:00 P=3304 F=163 T=2
 == trusted-types leg ==
+trusted-types rc=1 2026-12-16T11:04:12+08:00 P=2946 F=26 T=74
+K397 CHAIN [b] DONE 2026-12-16T11:04:12+08:00
