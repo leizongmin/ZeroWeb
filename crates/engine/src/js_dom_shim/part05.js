@@ -11248,6 +11248,8 @@
     // numDisconnectedCallback expected 1 got 0 实证形）。spec replace all 先断开
     // removed 子树再插入；`_ceApplyConn` 对无连接标记/非 CE 零派发，递归安全。
     // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtmlunsafe
+    // 刀k397：CEReactions 延迟窗开（flush 在写链尾——[constr, conn, disc] 序）。
+    try { globalThis.__zwCerDiscArm(); } catch (_e397a) {}
     try { _zwUnsafeRemovedDisconnect(_uRemoved); } catch (_e280rd) {}
     // spec LegacyNullToEmptyString（innerHTML setter 同款）。
     // 刀k280 r2（order 案窗合流）：单一旗窗覆盖种子解析→s118 章→路由计算→引擎
@@ -11608,6 +11610,10 @@
         }
       }
     }
+    // 刀k397：CEReactions 延迟窗关（正常路径）——即时 reactions（物化 ctor/挂接
+    // conn/runScripts 面补跑）全部落定后派发移除侧 disc（flush 幂等：pend 已空
+    // no-op）。异常路径不经此点＝残留由下次 arm 重置丢弃（刀注差异面记档）。
+    try { globalThis.__zwCerDiscFlush(); } catch (_e397fl) {}
   }
   // 刀k280：setHTMLUnsafe 族写链后处理 helper（sel/handle 域 impl 内直跑；mock 域
   // 经 `__zwSanBridge.unsafePostWrite` 桥——part13 链尾件只走 globalThis 契约）。
@@ -11615,8 +11621,50 @@
   // numDisconnectedCallback expected 1 got 0 实证形）。`_ceApplyConn` 对无连接标记/
   // 非 CE 元素零派发（part03 同口径注释），递归安全。
   // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtmlunsafe
+  // 刀k397（wptfyi-dom）：CEReactions disconnectedCallback 延迟队列——setHTML/
+  // setHTMLUnsafe（Element/ShadowRoot 四入口）是 [CEReactions]，reactions 在方法
+  // 返回前按序 invoke（语料断言序 [constructed, connected, disconnected]——解析
+  // 物化/挂接先于移除断开）。k280 移除侧派发在写前即时 invoke＝disc 前置
+  //（[disc, constr, conn] 实证形）；本队列把移除侧派发改为写前**收集**元素引用、
+  // 写链出口 flush 派发（序自然归位）。收集在写前＝树视图完整（引擎 bulk 替换后
+  // 视图不可靠）；flush 逐元素 `_ceApplyConn(el, false)` 与原 walk 逐点调用同语义
+  //（连接态记账去重，后代经祖先 walk 派发后自身调用零重放）。异常路径残留由
+  // arm 重置兜底（写前解析抛＝旧 disc 丢失，k280 原行为写前已派——差异面记档）。
+  // https://html.spec.whatwg.org/multipage/custom-elements.html#cereactions
+  globalThis.__zwCerDiscArm = function () {
+    // arm 恒重置：上次写链异常悬挂的残留 pend 丢弃（防跨写链堆积错派）。
+    globalThis.__zwCerDiscPend = [];
+  };
+  globalThis.__zwCerDiscFlush = function () {
+    var pend397 = globalThis.__zwCerDiscPend;
+    globalThis.__zwCerDiscPend = null;
+    if (!pend397 || !pend397.length) return;
+    for (var i397 = 0; i397 < pend397.length; i397++) {
+      var el397 = pend397[i397];
+      if (!el397 || el397.nodeType !== 1) continue;
+      // 刀k397 r3：flush 逐元素 `_ceApplyConn(el, false)`＝k280 原 walk 逐点调用
+      // 同语义（连接态记账去重——祖先 walk 派发后代后，自身调用经 was 门零重放）。
+      // r2 误判 was 门阻断已证伪：r1「flush 零派发」实为收集 walk 自引用笔误
+      // （`_rdWalkQ` 未定义被外层 catch 吞），`_ceApplyConn` 路由本身未经证伪。
+      // https://html.spec.whatwg.org/multipage/custom-elements.html#cereactions
+      try { if (typeof _ceApplyConn === 'function') _ceApplyConn(el397, false); } catch (_e397f) {}
+    }
+  };
   function _zwUnsafeRemovedDisconnect(removed) {
     if (!removed || !removed.length) return;
+    // 刀k397：CEReactions 延迟门——arm 窗内只收集元素引用不派发（写链出口
+    // `__zwCerDiscFlush` 派发）。walk 同原递归（写前视图完整）。
+    if (globalThis.__zwCerDiscPend) {
+      var _rdWalkQ397 = function (_nd) {
+        if (!_nd || _nd.nodeType !== 1) return;
+        globalThis.__zwCerDiscPend.push(_nd);
+        var _kdQ = null;
+        try { _kdQ = _nd.childNodes; } catch (_e397q) { return; }
+        if (_kdQ) for (var _iq = 0; _iq < _kdQ.length; _iq++) _rdWalkQ397(_kdQ[_iq]);
+      };
+      for (var _i397 = 0; _i397 < removed.length; _i397++) _rdWalkQ397(removed[_i397]);
+      return;
+    }
     var _rdWalk = function (_nd) {
       if (!_nd || _nd.nodeType !== 1) return;
       try { if (typeof _ceApplyConn === 'function') _ceApplyConn(_nd, false); } catch (_e280rd2) {}
@@ -11747,21 +11795,29 @@
       // ——mock 域 CE 反应随旗抑制移至本臂，序即 [run-scripts, e1-ctor, e1-conn,
       // e2-ctor, e2-conn]（#12495 order 案判据形）。
       unsafePostWrite: function (removed, added, runScripts, hostSel, hostHdl) {
-        _zwUnsafeRemovedDisconnect(removed);
-        if (runScripts === true) {
-          try { _zwUnsafeRunScripts(added); } catch (_e280uw) {}
-          if (typeof globalThis.__zwCeAttachForAdded === 'function') {
-            var _pc280m = true;
-            try {
-              if ((hostSel != null || hostHdl != null) && typeof _ceParentConnected === 'function') {
-                _pc280m = _ceParentConnected(hostSel != null ? hostSel : null, hostHdl != null ? hostHdl : null);
+        // 刀k397：CEReactions 延迟窗（mock 域）——窗开在移除侧收集前、窗关在本臂
+        // 尾（conn 补跑后）；整包 try/finally 罩异常路径（与 impl 域函数尾 flush
+        // 同语义，mock 域函数体短可全包）。序＝[即时 reactions, disc]。
+        try {
+          try { globalThis.__zwCerDiscArm(); } catch (_e397am) {}
+          _zwUnsafeRemovedDisconnect(removed);
+          if (runScripts === true) {
+            try { _zwUnsafeRunScripts(added); } catch (_e280uw) {}
+            if (typeof globalThis.__zwCeAttachForAdded === 'function') {
+              var _pc280m = true;
+              try {
+                if ((hostSel != null || hostHdl != null) && typeof _ceParentConnected === 'function') {
+                  _pc280m = _ceParentConnected(hostSel != null ? hostSel : null, hostHdl != null ? hostHdl : null);
+                }
+              } catch (_e280pc) {}
+              for (var _cei280m = 0; _cei280m < added.length; _cei280m++) {
+                if (!added[_cei280m]) continue;
+                try { globalThis.__zwCeAttachForAdded([added[_cei280m]], _pc280m); } catch (_e280cem) {}
               }
-            } catch (_e280pc) {}
-            for (var _cei280m = 0; _cei280m < added.length; _cei280m++) {
-              if (!added[_cei280m]) continue;
-              try { globalThis.__zwCeAttachForAdded([added[_cei280m]], _pc280m); } catch (_e280cem) {}
             }
           }
+        } finally {
+          try { globalThis.__zwCerDiscFlush(); } catch (_e397fm) {}
         }
       },
       fragmentAddedUnsafe: _zwFragmentAddedUnsafe,
