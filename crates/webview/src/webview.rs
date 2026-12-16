@@ -7270,7 +7270,9 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
     /// 与 `execute_script_with_dom` 共用；`apply_pending_shared_mutations`——
     /// pending 共享变更臂）统一走此 helper，保证任一路径建立的 handle 后续
     /// 可锚定。R145：正置镜像（`handle_selector_forward`）同批 merge——
-    /// `__zw_selector_for_handle` 回调的读取源。
+    /// `__zw_selector_for_handle` 回调的读取源。刀k409：出版 forward 与 `fwd`
+    /// 另补收养 fresh 对（`adopt_forward_pairs`）——收养 handle 不进倒置表
+    /// （k233 过滤），宿主读回调的正置地址源由此保持 fresh。
     fn merge_handle_selectors(&mut self, handles: &std::collections::HashMap<String, String>) {
         if handles.is_empty() {
             return;
@@ -7301,10 +7303,28 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                 sel_map.insert(sel.clone(), handle.clone());
                 fwd.insert(handle.clone(), sel.clone());
             }
-            sel_map
+            // 刀k409（wptfyi-html）：出版 forward 补入收养 fresh 对——出版表此前仅由
+            // sel_map 倒置投影派生，收养 handle 被 k233 过滤挡在 sel_map 外＝宿主读
+            // 回调（`__zw_get_attr_handle`/`__zw_has_attr_handle`/text/tag 的 doc 回
+            // 落层与 `__zw_resolve_handle_selector`）对收养元素恒 miss／stale：注册
+            // 冻结章是注册时刻位次 canonical，fixture remove+re-append 后位次漂移，
+            // 冻结章解析落空或落错元素（popover-focus 隐 popover walk 三层假阴定谳，
+            // evidence/2026-12-16-k408-popover-focus-cascade-diagnosis.md——K408D
+            // adoptLv 持 fresh 而 r5247/宿主通道全空）。`adopt_forward_pairs`（k316）
+            // 产 fresh 优先、注册冻结章回落对；ADOPT_FRESH_BY_HANDLE 由
+            // adopt_after_apply／reanchor 随 NodeId 换代维护、死绑定批尾修剪（生命
+            // 周期属主，已移除节点不入出版表）。`fwd` 同步覆写刷新——`fwd` 跨批累计
+            // 不重建，stale 冻结章会在 `__zw_selector_for_handle`（R5247）面滞留。
+            // 仅扩正置视图；倒置表过滤（r145 键域劫持防护）不受扰。
+            let mut forward = sel_map
                 .iter()
                 .map(|(s, h)| (h.clone(), s.clone()))
-                .collect::<std::collections::HashMap<String, String>>()
+                .collect::<std::collections::HashMap<String, String>>();
+            for (handle, sel) in zero_engine::js_dom_bridge::adopt_forward_pairs() {
+                forward.insert(handle.clone(), sel.clone());
+                fwd.insert(handle, sel);
+            }
+            forward
         };
         zero_engine::js_dom_bridge::publish_forward_handle_map(Some(std::sync::Arc::new(std::sync::Mutex::new(
             forward,

@@ -2071,14 +2071,45 @@
   // validity 对 expectedToBeShowing=true 的缺属性返回 true 而非 NotSupportedError——
   // 属性变更步先移属性后隐，beforetoggle 处理器内补设新值/再移除均容忍）。
   // method 直调面（缺省 false）维持既有 NotSupportedError 钉面零变化。
-  function _zwHidePopover(key, sel, handle, fireEvents, attrChangeHide, focusRestore) {
+  // 刀k409（wptfyi-html）：concept-node-remove 隐 popover 收口（DOM §4.2.2 remove
+  // 步——被移除 showing popover 元素退出 top-layer 栈）。此前 remove 臂只打墓碑
+  //（`_zwMarkRemoved*`）不出册：栈条目滞留使 showModal 隐 popover walk 对真断连条目
+  // hide throw（入口 isConnected 门）→ per-entry 吞错 → `:popover-open` 恒 true →
+  // 'Opening a modal dialog should hide the popover' 断言死 → dialog 泄漏级联
+  //（popover-focus 9 形定谳，evidence/2026-12-16-k408-popover-focus-cascade-diagnosis.md
+  // ——K409 探针 r5247-noel：fresh 反查命中而 querySelector 解析空＝元素真移除、条目
+  // 纯 stale）。eject 走 hide 静默变体（skipValidity 跳 type/modal/isConnected 资格
+  // 门），fireEvents=false（removal 收口不派 beforetoggle/toggle）；focusRestore=false
+  // （还原目标在移除子树内 focus() no-op 面）。幂等：条目已出册（`!_zwTopLayer[key]`）
+  // hide 早退零副作用——显式 hidePopover/attr-change 收口路径重叠无害。
+  // https://dom.spec.whatwg.org/#concept-node-remove
+  function _zwPvEjectRemovedShowing(sel, h) {
+    try {
+      if (!_zwTopLayer) return;
+      for (var k in _zwTopLayer) {
+        if (!Object.prototype.hasOwnProperty.call(_zwTopLayer, k)) continue;
+        var p = _proxyCache && _proxyCache[k] ? _proxyCache[k] : null;
+        var pH = p && p.__zwHandle != null ? String(p.__zwHandle) : null;
+        var pS = p && p.__zwSelector != null ? String(p.__zwSelector) : null;
+        var hit = (h != null && (pH === String(h) || k === '@' + String(h)))
+          || (sel != null && pS === String(sel));
+        if (!hit) continue;
+        _zwHidePopover(k, pS, pH, false, undefined, false, true);
+      }
+    } catch (_eK409ej) {}
+  }
+  function _zwHidePopover(key, sel, handle, fireEvents, attrChangeHide, focusRestore, skipValidity) {
     var _pivSrc = _zwPopoverTakeInvokerSourceR4400(key); // 刀107：invoker 命令源 take-at-entry（dialog R4400 同形）
     if (fireEvents === undefined) fireEvents = true;
     // 刀171：spec focusPreviousElement 缺省 true（hidePopover/togglePopover/invoker
     // hide/close request 面）；light dismiss、show walk、showModal 显式 false。
     if (focusRestore === undefined) focusRestore = true;
     var _pv5400reg = _zwTopLayer[key]; // 刀k403：hide 入口先捕注册表锚定 proxy（delete 先于还原臂）——还原臂 proxyCache 键在 hide 收尾 delete 后失效，错失锚定 proxy 使 autofocus 还原落空（popover-focus corner-cases autofocus child/multiple children 实测翻绿面）
-    if (_zwPopoverTypeOrImplicit(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
+    // 刀k409：removal eject 静默变体（第 7 参 skipValidity）——spec concept-node-remove
+    // 对被移除 showing popover 元素跑隐 popover 收口（DOM §4.2.2 remove 步），不按
+    // 显式 hidePopover 资格面裁决（元素已断连，type/modal/isConnected 三门必炸＝
+    // walk 端 stale 条目根因）。仅 eject 调用方传 true。
+    if (!skipValidity && _zwPopoverTypeOrImplicit(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
     if (!_zwTopLayer[key]) return;
     // 刀k313：showing modal dialog 的 hidePopover → InvalidStateError（spec check
     // popover validity given canShow=false——top layer contains 且非 popover-showing
@@ -2086,8 +2117,8 @@
     // 「The invoker click should have failed on the already-open dialog」断言面）。
     // _zwDialogModal 与 popover-showing（mode 落位）经 showModal/showPopover 两门互斥。
     // https://html.spec.whatwg.org/multipage/popover.html#dom-hidepopover
-    if (_zwDialogModal[key] && !_zwPvMode[key]) throw new (globalThis.DOMException || DOMException)('hidePopover: element is a showing modal dialog', 'InvalidStateError');
-    if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
+    if (!skipValidity && _zwDialogModal[key] && !_zwPvMode[key]) throw new (globalThis.DOMException || DOMException)('hidePopover: element is a showing modal dialog', 'InvalidStateError');
+    if (!skipValidity && !_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
     var _p117Nested = !!_zwPvHiding[key];
     _zwPvHiding[key] = true;
     if (_p117Nested) fireEvents = false;
@@ -2102,8 +2133,8 @@
         if (_p117Mode === 'auto') _zwPvHideStackUntil(key, 'Auto', fireEvents, focusRestore);
         // walk 内 beforetoggle 可断连/摘属性 → 重校验（spec step 4 尾；method 面抛、walk 面吞）。
         // 刀167：attrChangeHide 形缺属性容忍（处理器内移属性 → hide 仍走完，见入口注）。
-        if (_zwPopoverTypeOrImplicit(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
-        if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
+        if (!skipValidity && _zwPopoverTypeOrImplicit(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
+        if (!skipValidity && !_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
       }
       if (fireEvents) {
         // 刀k307：beforetoggle 只有 closed→open（show）转换可取消（spec hide popover
@@ -2111,8 +2142,8 @@
         // only for the show transition」探针 P3/P6 钉面）。preventDefault 随之无中止
         // 效果，dispatch 恒 true 正常走完。
         if (!_dispatchWithBubble(key, sel, handle, _makeToggleEvent('beforetoggle', 'open', 'closed', false, _pivSrc))) return;
-        if (_zwPopoverTypeOrImplicit(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
-        if (!_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
+        if (!skipValidity && _zwPopoverTypeOrImplicit(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
+        if (!skipValidity && !_zwIsConnected(sel, handle)) throw new (globalThis.DOMException || DOMException)('hidePopover: element is not connected', 'InvalidStateError');
       }
       // 刀k307：show 算法内的 attribute-change hide 重入（focusing steps blur 移属性
       // 钉面）top-layer 保留——show 主体后续 queue 的 toggle task 触发时实时读态仍

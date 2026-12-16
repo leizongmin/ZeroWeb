@@ -31871,6 +31871,9 @@
   // InvalidStateError）。mark 时把 sel 键挂到节点 handle 名下，重插 unmark 全数清除。
   var _zwRemovedKeysByHandle = {};
   function _zwMarkRemoved(sel, h) {
+    // 刀k409：concept-node-remove 隐 popover 收口（`_zwMarkRemovedHandle` 同款——
+    // sel 形 remove 臂经由本站，eject 按条目 proxy 章匹配 sel）。
+    if (typeof _zwPvEjectRemovedShowing === 'function') _zwPvEjectRemovedShowing(sel, h);
     if (sel) {
       _zwRemovedSels[sel] = true;
       try { if (h) { var _mkH = String(h); (_zwRemovedKeysByHandle[_mkH] = _zwRemovedKeysByHandle[_mkH] || []).push(sel); } } catch (_eMkReg) {}
@@ -31931,6 +31934,10 @@
   var _zwRemovedHandles = {};
   function _zwMarkRemovedHandle(h) {
     if (h) _zwRemovedHandles[h] = true;
+    // 刀k409：concept-node-remove 隐 popover 收口——被移除 showing popover 元素
+    // 退出 top-layer 栈（静默变体，spec remove 步）。stale 条目滞留是 showModal 隐
+    // popover walk 级联根（K409 探针 r5247-noel 定谳）。
+    if (typeof _zwPvEjectRemovedShowing === 'function') _zwPvEjectRemovedShowing(null, h);
   }
   function _zwUnmarkRemovedHandle(h) {
     if (h) delete _zwRemovedHandles[h];
