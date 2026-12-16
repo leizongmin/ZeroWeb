@@ -6220,6 +6220,12 @@
             // R125：id 移除先摘 pending-ID 索引旧键（写后再摘同样摘到 post-state——
             // remove 后 proxy.id 读 ''/null，_zwPAIdRemove 摘空键 no-op，旧条目残留）。
             if (n === 'id' && handle && typeof _zwPAIdRemove === 'function') _zwPAIdRemove(proxy);
+            // 刀k405：id 移除前 host 值预读（removedId 传 _zwIdOverrideSet 第三参——
+            // 双键形卫门失配修复的按值对账输入；移除后 _ce_attrValue 读不到旧值）。
+            var _k405RmId = null;
+            if (n === 'id' && !handle && typeof _ce_attrValue === 'function') {
+              try { _k405RmId = _ce_attrValue(sel, handle, 'id'); } catch (_e405pr) { _k405RmId = null; }
+            }
             // s70：移除前旧值捕获（crossorigin/referrerpolicy 状态比对消费）。
             var _zw5277RmPre;
             if (n === 'src' || n === 'srcset' || n === 'sizes' || n === 'crossorigin'
@@ -6298,8 +6304,9 @@
                 && typeof globalThis.__zwMediaLoadingMutated5281 === 'function') {
               try { globalThis.__zwMediaLoadingMutated5281(sel, handle); } catch (_e5281ra) {}
             }
-            // R125：id 移除登记覆盖表（null = absent——sel-based 元素旧 id 查询剔除）。
-            if (n === 'id' && !handle && globalThis._zwIdOverrideSet) globalThis._zwIdOverrideSet(key, null);
+            // R125：id 移除登记覆盖表（null = absent——sel-based 元素旧 id 查询剔除）；
+            // 第三参 removedId＝k405 双键形按值对账输入。
+            if (n === 'id' && !handle && globalThis._zwIdOverrideSet) globalThis._zwIdOverrideSet(key, null, _k405RmId);
             // R297：id 移除清 JS 原值缓存（回落 host 读——attr 已 absent）。
             if (n === 'id') { try { delete _zwRawIds[key]; } catch (_e297m) {} }
             // M3 扩批 XXVIII：track 的 src 移除 → 重调度（spec「src attribute removed

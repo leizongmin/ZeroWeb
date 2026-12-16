@@ -21669,8 +21669,25 @@
   // 各 bump gen；消费方（gEBI R125 ①/②臂、s81 pull-in）原语义不变（数组快照）。
   var _zwIdOverrideGen = 0;
   var _zwIdOverrideEnts = null;
-  globalThis._zwIdOverrideSet = function (key, id) {
+  globalThis._zwIdOverrideSet = function (key, id, removedId) {
     var _k226Nid = id == null ? null : String(id);
+    // 刀k405：双键形卫门失配修复——set 落结构键、remove 经 canonical '#id' 键时
+    // k226 alias 卫门（alias.get(prevId)===key）失配 → alias『#id→结构键』存活 →
+    // 树位漂移后 '#id' 解析易主 → id 地址纠缠（k404 round-3 六信号定谳）。remove 侧
+    // 传 removedId（part04 移除前 host 值预读）：按值对账扫 stale co-entry（同 id 值
+    // 登记在别 key）删之，其 alias 一并清（别名归属 stale key 才清，防误删新主）。
+    var _k405Rid = removedId == null ? null : String(removedId);
+    if (_k405Rid != null && _k226Nid == null) {
+      var _k405Stale = [];
+      _zwIdOverrides.forEach(function (v, k) { if (v === _k405Rid && k !== key) _k405Stale.push(k); });
+      if (_k405Stale.length) {
+        for (var _k405Si = 0; _k405Si < _k405Stale.length; _k405Si++) {
+          _zwIdOverrides.delete(_k405Stale[_k405Si]);
+          if (_zwIdAliasMap.get(_k405Rid) === _k405Stale[_k405Si]) _zwIdAliasMap.delete(_k405Rid);
+        }
+        _zwIdOverrideGen++;
+      }
+    }
     // 刀k226（wptfyi-html）：id→key 别名表同点维护——runtime `.id=` 注册后宿主快照
     // canonical selector 升级 `#id` 形，树亲链（_parentNodeFor → __zw_parent）等 key
     // 重解路径经 `_wrapSelector('#id')` 物化**第二个 proxy**：同元素双 JS 对象，
