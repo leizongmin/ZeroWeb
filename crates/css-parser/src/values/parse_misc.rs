@@ -5,6 +5,11 @@
 
 use super::*;
 
+/// k383⑭ bin 指纹（blockification 表单源＋(1,6) 两词修正＝串棱通道；#[used] 防 DCE）。
+#[used]
+#[allow(dead_code)]
+static K38314_BLOCKIFY_FACE: [u8; 25] = *b"ZW-K38314-BLOCKIFY-ARM-01";
+
 /// 解析 CSS display 属性值。
 ///
 /// 委托 [`parse_display_canonical`] 取布局近似枚举（`parse_basic` 侧旧 fast-path
@@ -97,7 +102,11 @@ pub fn parse_display_canonical(value: &str) -> Option<(String, DisplayValue)> {
     let (s, v) = canonical_serialize(outside, inside, list_item);
     // 组合形串捕获进 Canonical 变体（串保真随值走；布局侧 layout_fallback 降级）。
     // 单词 canonical（组合缺省折叠后单词：`block flow`→`block`）保留原变体直映。
-    let v = if s.contains(' ') {
+    // k383⑭ lanes 豁免：`inline grid-lanes` 精确形不翻 Canonical——枚举保持 Grid
+    // 直映（布局分派 15 站点全链不动，k379 (1,6) FIXME 前半兑现），串保真走
+    // apply.rs 串棱字段承载。其余组合（`run-in grid-lanes` 等）照旧 Canonical
+    // 捕获，layout_fallback 沿 outside/inside 既有优先级降级。
+    let v = if s.contains(' ') && s != "inline grid-lanes" {
         DisplayValue::Canonical(s.clone().into_boxed_str())
     } else {
         v
@@ -184,9 +193,11 @@ fn canonical_serialize(outside: Option<u8>, inside: Option<u8>, li: bool) -> (St
         (1, 4) => ("inline-grid".to_string(), DisplayValue::InlineGrid),
         // (1,5)：`inline ruby` 折叠 `ruby`；枚举 Canonical 保串（同 exclusive ruby 臂）
         (1, 5) => ("ruby".to_string(), DisplayValue::Canonical("ruby".into())),
-        // (1,6)：`inline grid-lanes` 折叠 `inline-grid-lanes`（css-display-3
-        // legacy 短形同表；枚举近似 Grid，同 (0,6) FIXME）。
-        (1, 6) => ("inline-grid-lanes".to_string(), DisplayValue::Grid),
+        // (1,6)：`inline grid-lanes` 两词不折叠（css-grid-3 grid-lanes 值无
+        // css-display-3 legacy 短形注册——WPT tentative display-computed/
+        // display-valid 期望回读两词原形；k383⑭ 由 "inline-grid-lanes" 折叠形
+        // 修正。枚举近似 Grid，同 (0,6) FIXME）。
+        (1, 6) => ("inline grid-lanes".to_string(), DisplayValue::Grid),
         // run-in 组合：`run-in flow` 短形即 `run-in`（(2,0) 已收）；其余两词全保
         _ => {
             let word = ["flow", "flow-root", "table", "flex", "grid", "ruby", "grid-lanes"][i as usize];
@@ -1336,7 +1347,8 @@ mod k379_display_grid_lanes_tests {
     #[test]
     fn combo_forms_fold_canonical_short_form() {
         // `||` 组合：outside 缺省 block 折叠（`block grid-lanes`→`grid-lanes`）、
-        // inline 折叠 legacy 短形（`inline grid-lanes`→`inline-grid-lanes`）、
+        // inline 组合两词保留（`inline grid-lanes` 无 legacy 短形注册，k383⑭
+        // 修正——WPT tentative display-computed/display-valid 期望回读两词原形）、
         // 顺序无关（css-display-3 `||` 组合文法）。
         assert_eq!(
             parse_display_canonical("block grid-lanes"),
@@ -1348,11 +1360,11 @@ mod k379_display_grid_lanes_tests {
         );
         assert_eq!(
             parse_display_canonical("inline grid-lanes"),
-            Some(("inline-grid-lanes".to_string(), DisplayValue::Grid))
+            Some(("inline grid-lanes".to_string(), DisplayValue::Grid))
         );
         assert_eq!(
             parse_display_canonical("grid-lanes inline"),
-            Some(("inline-grid-lanes".to_string(), DisplayValue::Grid))
+            Some(("inline grid-lanes".to_string(), DisplayValue::Grid))
         );
     }
 
@@ -1375,5 +1387,66 @@ mod k379_display_grid_lanes_tests {
         assert_eq!(parse_display_canonical("grid-lanes flex"), None);
         assert_eq!(parse_display_canonical("list-item grid-lanes"), None);
         assert_eq!(parse_display_canonical("grid-lanes list-item"), None);
+    }
+}
+
+/// 刀k383⑭ blockification 等价表钉测（wptfyi-css，2026-12-16）：css-display-3
+/// §2.7 / CSS2 §9.7 单源表 `DisplayValue::blockified`。表域以 WPT
+/// css-display/parsing/display-computed `test_display_affected` displayValues
+/// 列表为锚（internal 7 型＋caption、ruby-base/ruby-text → block；inline 系按
+/// legacy 短形；list-item/contents 不变）。
+#[cfg(test)]
+mod k38314_blockified_tests {
+    use super::super::DisplayValue;
+
+    #[test]
+    fn internal_and_inline_forms_blockify() {
+        // CSS2 §9.7 internal 表（WPT 列表：table-internal×7＋caption→block）。
+        for v in [
+            DisplayValue::TableRowGroup,
+            DisplayValue::TableHeaderGroup,
+            DisplayValue::TableFooterGroup,
+            DisplayValue::TableRow,
+            DisplayValue::TableColumn,
+            DisplayValue::TableColumnGroup,
+            DisplayValue::TableCell,
+            DisplayValue::TableCaption,
+            DisplayValue::Inline,
+            DisplayValue::InlineBlock,
+        ] {
+            assert_eq!(v.blockified(), DisplayValue::Block, "{v:?} 应块化为 block");
+        }
+        // legacy 短形块化：inline-table→table、inline-flex→flex、inline-grid→grid。
+        assert_eq!(DisplayValue::InlineTable.blockified(), DisplayValue::Table);
+        assert_eq!(DisplayValue::InlineFlex.blockified(), DisplayValue::Flex);
+        assert_eq!(DisplayValue::InlineGrid.blockified(), DisplayValue::Grid);
+    }
+
+    #[test]
+    fn ruby_internal_and_invariants() {
+        // ruby 系 internal（canonical 捕获形）→ block；ruby 本体、组合形不变。
+        assert_eq!(
+            DisplayValue::Canonical("ruby-base".into()).blockified(),
+            DisplayValue::Block
+        );
+        assert_eq!(
+            DisplayValue::Canonical("ruby-text".into()).blockified(),
+            DisplayValue::Block
+        );
+        assert_eq!(
+            DisplayValue::Canonical("ruby".into()).blockified(),
+            DisplayValue::Canonical("ruby".into())
+        );
+        assert_eq!(
+            DisplayValue::Canonical("block ruby".into()).blockified(),
+            DisplayValue::Canonical("block ruby".into())
+        );
+        // 不变域：list-item / contents / none / 块级原样。
+        assert_eq!(DisplayValue::ListItem.blockified(), DisplayValue::ListItem);
+        assert_eq!(DisplayValue::Contents.blockified(), DisplayValue::Contents);
+        assert_eq!(DisplayValue::None.blockified(), DisplayValue::None);
+        assert_eq!(DisplayValue::Block.blockified(), DisplayValue::Block);
+        assert_eq!(DisplayValue::Table.blockified(), DisplayValue::Table);
+        assert_eq!(DisplayValue::Grid.blockified(), DisplayValue::Grid);
     }
 }

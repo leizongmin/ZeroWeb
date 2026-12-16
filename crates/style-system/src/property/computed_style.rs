@@ -14,6 +14,13 @@ pub struct ComputedStyle {
     // ── 盒模型 ──
     /// display 属性。
     pub display: DisplayValue,
+    /// display 的 grid-lanes 域 canonical 串（k383⑭，css-grid-3 §grid-lanes-
+    /// containers）：仅值形 `grid-lanes`/`inline-grid-lanes`/`inline grid-lanes`
+    /// 时为 Some（apply.rs display 臂写入）——display 枚举层 grid-lanes 以 Grid
+    /// 近似（k379 布局分派直配全链不动），串保真由本字段承载，gCS display 串化
+    /// 消费回读原词。非继承属性，随 display 同生同改；cascade 期块化（lib.rs §9.7
+    /// 臂）同步块化为 `grid-lanes`。
+    pub display_lanes_canonical: Option<Box<str>>,
     /// position 属性。
     pub position: PositionValue,
     /// float 属性。

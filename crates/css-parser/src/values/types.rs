@@ -406,6 +406,35 @@ impl DisplayValue {
             DisplayValue::Canonical(s) => s.clone(),
         }
     }
+
+    /// css-display-3 §2.7 blockification / CSS2 §9.7 块化等价表（单源）：inline-level
+    /// 外轴值与 table-internal 值在浮动或 absolute/fixed 定位语境的 computed 等价形。
+    /// 表域（WPT css-display/parsing/display-computed `test_display_affected` 锚）：
+    /// internal 7 型＋caption→block、inline/inline-block→block、inline-table→table、
+    /// inline-flex→flex、inline-grid→grid、ruby-base/ruby-text（canonical 捕获形）
+    /// →block；list-item/contents/none/块级与组合形不变（run-in 块化 spec 有文而
+    /// 语料无锚，不扩）。cascade 期（style-system §9.7 臂）与 gCS 串化同消费本表。
+    /// https://drafts.csswg.org/css-display-3/#blockification
+    /// https://www.w3.org/TR/CSS2/visuren.html#dis-pos-flo
+    pub fn blockified(&self) -> DisplayValue {
+        match self {
+            DisplayValue::TableRowGroup
+            | DisplayValue::TableHeaderGroup
+            | DisplayValue::TableFooterGroup
+            | DisplayValue::TableRow
+            | DisplayValue::TableColumn
+            | DisplayValue::TableColumnGroup
+            | DisplayValue::TableCell
+            | DisplayValue::TableCaption
+            | DisplayValue::Inline
+            | DisplayValue::InlineBlock => DisplayValue::Block,
+            DisplayValue::InlineTable => DisplayValue::Table,
+            DisplayValue::InlineFlex => DisplayValue::Flex,
+            DisplayValue::InlineGrid => DisplayValue::Grid,
+            DisplayValue::Canonical(s) if &**s == "ruby-base" || &**s == "ruby-text" => DisplayValue::Block,
+            _ => self.clone(),
+        }
+    }
 }
 
 /// CSS float 值。

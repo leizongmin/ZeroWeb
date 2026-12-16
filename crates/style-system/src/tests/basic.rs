@@ -1685,3 +1685,111 @@ fn test_mask_shorthand_reset_cascade_wins() {
     // mask-image 同胜（简写自身展开值保形）
     assert_eq!(result.get("mask-image").map(String::as_str), Some("url(\"#mask\")"));
 }
+
+// ── 刀k383⑭（wptfyi-css，2026-12-16）：grid-lanes 串棱＋blockification 通道 ──
+// (a) 串棱存取：display grid-lanes 域值形串保真入 display_lanes_canonical（css-grid-3
+//     §grid-lanes-containers），非 lanes 域恒 None；(b) cascade 期块化（CSS2 §9.7 /
+//     css-display-3 §2.7）：float≠none 或 position absolute/fixed 触发，枚举与串棱
+//     同步块化。表域以 WPT css-display/parsing/display-computed displayValues 锚。
+
+/// k383⑭ helper：tag 选择器单规则样式表（声明按序展开）。
+fn k38314_sheet(decls: &[(&str, &str)]) -> Vec<Stylesheet> {
+    vec![Stylesheet {
+        rules: vec![Rule::Style(StyleRule {
+            selectors: vec![make_tag_selector("div")],
+            declarations: decls
+                .iter()
+                .map(|(p, v)| Declaration {
+                    property: p.to_string(),
+                    value: v.to_string(),
+                    important: false,
+                })
+                .collect(),
+            apply_expanded: false,
+        })],
+    }]
+}
+
+#[test]
+fn k38314_lanes_string_fidelity_applies() {
+    // grid-lanes 域三形串棱 Some、枚举 Grid 直映（布局分派不动）；串形保真：
+    // 单词/组合两词/单词 legacy 各回原词。
+    for (value, expected) in [
+        ("grid-lanes", "grid-lanes"),
+        ("inline-grid-lanes", "inline-grid-lanes"),
+        ("inline grid-lanes", "inline grid-lanes"),
+        ("block grid-lanes", "grid-lanes"),
+    ] {
+        let (doc, _html, _body, div, _p) = make_test_dom();
+        let mut sys = StyleSystem::new();
+        let styles = sys.compute_styles(&doc, &k38314_sheet(&[("display", value)]));
+        let st = styles.get(&div).expect("div 应有样式");
+        assert_eq!(st.display, DisplayValue::Grid, "display: {value} 枚举应近似 Grid");
+        assert_eq!(
+            st.display_lanes_canonical.as_deref(),
+            Some(expected),
+            "display: {value} 串棱应保 {expected}"
+        );
+    }
+}
+
+#[test]
+fn k38314_non_lanes_display_keeps_slot_none() {
+    // 非 lanes 域恒 None（串棱只为 grid-lanes 串保真而生，不承载全值串）。
+    let (doc, _html, _body, div, _p) = make_test_dom();
+    let mut sys = StyleSystem::new();
+    let styles = sys.compute_styles(&doc, &k38314_sheet(&[("display", "block")]));
+    let st = styles.get(&div).expect("div 应有样式");
+    assert_eq!(st.display, DisplayValue::Block);
+    assert_eq!(st.display_lanes_canonical, None);
+}
+
+#[test]
+fn k38314_float_blockifies_lanes_string_and_position_triggers_table() {
+    // float 触发：inline 形串棱块化 `grid-lanes`（css-grid-3：无 inline lanes
+    // 语义，浮动语境块化）；block 形原样。position absolute 触发：inline-table
+    // → table（§2.7 position 半区，此前 cascade 表只查 float）。
+    let (doc, _html, _body, div, _p) = make_test_dom();
+    let mut sys = StyleSystem::new();
+    let styles = sys.compute_styles(
+        &doc,
+        &k38314_sheet(&[("float", "left"), ("display", "inline-grid-lanes")]),
+    );
+    let st = styles.get(&div).expect("div 应有样式");
+    assert_eq!(st.display, DisplayValue::Grid);
+    assert_eq!(st.display_lanes_canonical.as_deref(), Some("grid-lanes"));
+
+    let (doc, _html, _body, div, _p) = make_test_dom();
+    let mut sys = StyleSystem::new();
+    let styles = sys.compute_styles(
+        &doc,
+        &k38314_sheet(&[("position", "absolute"), ("display", "inline-table")]),
+    );
+    let st = styles.get(&div).expect("div 应有样式");
+    assert_eq!(st.display, DisplayValue::Table);
+    assert_eq!(st.display_lanes_canonical, None);
+}
+
+#[test]
+fn k38314_blockify_table_invariants() {
+    // 不变域钉面：list-item 浮动保持（CSS2 §9.7 无 list-item 臂）；float 的
+    // block 形 lanes 串棱原样；position static 无触发（inline-table 保持）。
+    let (doc, _html, _body, div, _p) = make_test_dom();
+    let mut sys = StyleSystem::new();
+    let styles = sys.compute_styles(&doc, &k38314_sheet(&[("float", "right"), ("display", "list-item")]));
+    let st = styles.get(&div).expect("div 应有样式");
+    assert_eq!(st.display, DisplayValue::ListItem);
+
+    let (doc, _html, _body, div, _p) = make_test_dom();
+    let mut sys = StyleSystem::new();
+    let styles = sys.compute_styles(&doc, &k38314_sheet(&[("float", "right"), ("display", "grid-lanes")]));
+    let st = styles.get(&div).expect("div 应有样式");
+    assert_eq!(st.display, DisplayValue::Grid);
+    assert_eq!(st.display_lanes_canonical.as_deref(), Some("grid-lanes"));
+
+    let (doc, _html, _body, div, _p) = make_test_dom();
+    let mut sys = StyleSystem::new();
+    let styles = sys.compute_styles(&doc, &k38314_sheet(&[("display", "inline-table")]));
+    let st = styles.get(&div).expect("div 应有样式");
+    assert_eq!(st.display, DisplayValue::InlineTable);
+}

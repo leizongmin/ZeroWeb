@@ -5990,28 +5990,25 @@ impl StyleSystem {
             apply_quirks_mode_adjustments(&mut resolved, parent_style, tag_name.as_deref());
         }
 
-        // 8. CSS 2.1 §9.7：float 不为 none 时的计算 display 调整。
-        //    (a) table-internal（table-row-group / header-group / footer-group / row /
-        //        column / column-group / cell）→ block：元素脱离表格结构成为浮动块。
-        //    (b) inline-level（inline / inline-block / inline-table / inline-flex /
-        //        inline-grid）→ 对应 block-level（block / table / flex / grid），即「块化」
-        //        （§9.7 row 2-3：浮动元素必须是 block-level）。修复 float-applies-to-012
-        //        （inline-block + float:right 应块化为 block 后右侧浮动）等。
-        if !matches!(resolved.float, zero_css_parser::values::FloatValue::None) {
-            use zero_css_parser::values::DisplayValue as Dv;
-            match resolved.display {
-                Dv::TableRowGroup
-                | Dv::TableHeaderGroup
-                | Dv::TableFooterGroup
-                | Dv::TableRow
-                | Dv::TableColumn
-                | Dv::TableColumnGroup
-                | Dv::TableCell => resolved.display = Dv::Block,
-                Dv::Inline | Dv::InlineBlock => resolved.display = Dv::Block,
-                Dv::InlineTable => resolved.display = Dv::Table,
-                Dv::InlineFlex => resolved.display = Dv::Flex,
-                Dv::InlineGrid => resolved.display = Dv::Grid,
-                _ => {}
+        // 8. CSS 2.1 §9.7 / css-display-3 §2.7：float ≠ none 或 position absolute/
+        //    fixed 时的计算 display 块化。表单源 [`DisplayValue::blockified`]——
+        //    table-internal（含 caption）→ block、inline-level → 对应 block-level
+        //    （§9.7 row 2-3：浮动元素必须是 block-level；float-applies-to-012 先例），
+        //    ruby-base/ruby-text → block。k383⑭ 扩：触发半区补 position absolute/
+        //    fixed（§2.7 同规——修复 display-computed 双页 position 4 键）、表补
+        //    table-caption/ruby-base/ruby-text 三缺臂（WPT displayValues 列表锚）。
+        //    lanes 域串棱同步块化（css-grid-3：inline 形 → grid-lanes，block 形原样）。
+        if !matches!(resolved.float, zero_css_parser::values::FloatValue::None)
+            || matches!(
+                resolved.position,
+                zero_css_parser::values::PositionValue::Absolute | zero_css_parser::values::PositionValue::Fixed
+            )
+        {
+            resolved.display = resolved.display.blockified();
+            if let Some(s) = resolved.display_lanes_canonical.as_ref() {
+                if &**s != "grid-lanes" {
+                    resolved.display_lanes_canonical = Some("grid-lanes".into());
+                }
             }
         }
 

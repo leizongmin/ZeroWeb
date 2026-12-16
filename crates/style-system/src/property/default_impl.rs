@@ -27,6 +27,9 @@ impl Default for ComputedStyle {
             ua_revert_values: Default::default(),
             // 盒模型
             display: DisplayValue::Inline,
+            // k383⑭：display 的 grid-lanes 域 canonical 串（display 缺省 Inline，
+            // 非 lanes 域恒 None）。
+            display_lanes_canonical: None,
             position: PositionValue::Static,
             float: zero_css_parser::values::FloatValue::None,
             clear: zero_css_parser::values::ClearValue::None,

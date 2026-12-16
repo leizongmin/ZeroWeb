@@ -848,8 +848,17 @@ pub fn apply_property_value_with_quirks(
 
     match property {
         "display" => {
-            if let Some(v) = values::parse_display(value) {
+            // k383⑭ 双出口：canonical 串 + 枚举。串保真仅 grid-lanes 域（css-grid-3
+            // 值 gCS 回读原词——display-computed 6 键），枚举布局分派不动（k379
+            // Grid 直配站点全链）；串域封闭三形，见 parse_misc canonical_serialize。
+            if let Some((s, v)) = values::parse_display_canonical(value) {
                 style.display = v;
+                style.display_lanes_canonical =
+                    if matches!(&*s, "grid-lanes" | "inline-grid-lanes" | "inline grid-lanes") {
+                        Some(s.into_boxed_str())
+                    } else {
+                        None
+                    };
                 return true;
             }
         }

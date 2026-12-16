@@ -549,6 +549,11 @@ pub fn lookup_computed_property(
     serialize_computed_property_with_sibling(style, prop, Some(zero_style_system::sibling_position(doc, node)))
 }
 
+// k383⑭ bin 指纹（gCS display 串棱消费＝grid-lanes 域回读原词；#[used] 防 DCE）。
+#[used]
+#[allow(dead_code)]
+static K38314_GCS_LANES_FACE: [u8; 26] = *b"ZW-K38314-GCS-LANES-ARM-01";
+
 /// 把 [`ComputedStyle`] 的单个属性序列化为 CSS 字符串（kebab-case 属性名）。覆盖：
 /// display/position/visibility/opacity + 颜色族（color/background-color/border-*-color/outline-color）
 /// + 长度族（width/height/min-max/margin/padding/border-*-width/border-*-radius/outline-width/
@@ -860,8 +865,15 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
     match p.as_str() {
         // css-display-3 §serialization canonical 串（k238）：单词变体直映＋组合
         // Canonical 捕获原串；单值 flow 折叠 `block`（display 值无继承、无布局期
-        // 折叠——计算值串即声明 canonical 形）。
-        "display" => style.display.canonical_str().to_string(),
+        // 折叠——计算值串即声明 canonical 形）。k383⑭：grid-lanes 域串棱优先
+        // （css-grid-3 值 gCS 回读原词 `grid-lanes`/`inline-grid-lanes`/
+        // `inline grid-lanes`——枚举层以 Grid 近似，串保真走串棱字段；块化已
+        // 在 cascade 期完成，此处纯消费）。
+        "display" => style
+            .display_lanes_canonical
+            .as_deref()
+            .map(str::to_string)
+            .unwrap_or_else(|| style.display.canonical_str().to_string()),
         "position" => position_value_str(&style.position),
         "visibility" => visibility_value_str(&style.visibility),
         "opacity" => {
@@ -8387,5 +8399,48 @@ mod k376_stretch_computed_serialize_tests {
     #[test]
     fn defensive_echo_on_parse_failure() {
         assert_eq!(stretch_computed_to_css("nonsense", 16.0), "stretch(nonsense)");
+    }
+}
+
+/// 刀k383⑭（wptfyi-css，2026-12-16）：gCS display 串棱消费钉测——grid-lanes 域
+/// 值 gCS 回读原词（css-grid-3 §grid-lanes-containers，WPT tentative
+/// display-computed 6 canon 键锚），非 lanes 域走枚举 canonical 视图不变。
+/// 块化（float/position 触发）已在 style-system cascade 期完成，此处纯消费。
+#[cfg(test)]
+mod k38314_display_lanes_gcs_tests {
+    use super::serialize_computed_property;
+    use zero_css_parser::values::DisplayValue;
+    use zero_style_system::ComputedStyle;
+
+    #[test]
+    fn lanes_string_takes_precedence_over_enum_view() {
+        let mut st = ComputedStyle::default();
+        st.display = DisplayValue::Grid;
+        st.display_lanes_canonical = Some("grid-lanes".into());
+        assert_eq!(serialize_computed_property(&st, "display"), "grid-lanes");
+
+        st.display_lanes_canonical = Some("inline-grid-lanes".into());
+        assert_eq!(serialize_computed_property(&st, "display"), "inline-grid-lanes");
+
+        st.display_lanes_canonical = Some("inline grid-lanes".into());
+        assert_eq!(serialize_computed_property(&st, "display"), "inline grid-lanes");
+
+        // 块化后的串棱形态（cascade 期同步块化产物）。
+        st.display_lanes_canonical = Some("grid-lanes".into());
+        assert_eq!(serialize_computed_property(&st, "display"), "grid-lanes");
+    }
+
+    #[test]
+    fn non_lanes_falls_back_to_enum_canonical() {
+        // 串棱 None（非 lanes 域）：既有枚举视图零漂移。
+        let mut st = ComputedStyle::default();
+        st.display = DisplayValue::InlineTable;
+        assert_eq!(serialize_computed_property(&st, "display"), "inline-table");
+
+        st.display = DisplayValue::Canonical("block ruby".into());
+        assert_eq!(serialize_computed_property(&st, "display"), "block ruby");
+
+        st.display = DisplayValue::Grid;
+        assert_eq!(serialize_computed_property(&st, "display"), "grid");
     }
 }
