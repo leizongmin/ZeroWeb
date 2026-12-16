@@ -344,10 +344,14 @@ pub(super) fn parse_grid_auto_tracks_with_context(
         return vec![];
     };
 
-    value
-        .split_whitespace()
-        .filter(|s| !s.is_empty())
-        .map(|token| parse_single_auto_track_with_context(token, font_size, vw, vh))
+    // k383⑬：auto 通道换用 tokenize_track_list 切分（css-grid-1 §7.2.1 track
+    // 列表切分同 template 通道）——裸 split_whitespace 会把 `minmax(30%, 100px)`
+    // 按内部空格劈成两个 token，min/max 两侧双双落 AUTO 回退（implicit-grids
+    // resolution/auto-flow-resolution 双页 gridAutoMinMax 形 5F 症状）。
+    // https://www.w3.org/TR/css-grid-1/#auto-tracks
+    tokenize_track_list(value)
+        .into_iter()
+        .map(|token| parse_single_auto_track_with_context(&token, font_size, vw, vh))
         .collect()
 }
 
@@ -528,6 +532,11 @@ static K38311_MINCONTMAX_FACE: [u8; 27] = *b"ZW-K38311-MINCONTMAX-ARM-01";
 #[used]
 #[allow(dead_code)]
 static K38312_AUTOCONTENT_FACE: [u8; 28] = *b"ZW-K38312-AUTOCONTENT-ARM-01";
+
+/// k383⑬ bin 指纹（grid-auto-* 通道 tokenize_track_list 换臂＝minmax 内空格不劈；#[used] 防 DCE）。
+#[used]
+#[allow(dead_code)]
+static K38313_AUTOTOKENIZE_FACE: [u8; 29] = *b"ZW-K38313-AUTOTOKENIZE-ARM-01";
 
 /// 解析并解析 CSS Grid 轨道的 length-percentage，返回 (值, 是否百分比)。
 ///

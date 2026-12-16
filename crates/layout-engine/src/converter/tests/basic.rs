@@ -1011,6 +1011,43 @@ fn test_parse_grid_auto_tracks_content_keywords() {
     assert_eq!(tracks[0].max, taffy::style::MaxTrackSizingFunction::MIN_CONTENT);
 }
 
+/// k383⑬（css-grid-1 §7.2.1 track 列表切分）：grid-auto-* 通道换用
+/// tokenize_track_list——`minmax(30%, 100px)` 函数括号内空格不再被
+/// split_whitespace 劈成两个 token 双落 AUTO 回退（implicit-grids
+/// resolution / auto-flow-resolution 双页 gridAutoMinMax 形 5F 症状）。
+/// https://www.w3.org/TR/css-grid-1/#auto-tracks
+#[test]
+fn test_parse_grid_auto_tracks_minmax_with_inner_space() {
+    use taffy::style::{MaxTrackSizingFunction, MinTrackSizingFunction};
+
+    // 曾劈成 ["minmax(30%,", "100px)"] 两 token：min/max 两侧均 AUTO 回退
+    let tracks = parse_grid_auto_tracks(&Some("minmax(30%, 100px)".to_string()));
+    assert_eq!(tracks.len(), 1);
+    assert_eq!(tracks[0].min, MinTrackSizingFunction::percent(0.3));
+    assert_eq!(tracks[0].max, MaxTrackSizingFunction::length(100.0));
+
+    // minmax 与裸关键字共存（implicit-grids resolution 行形）
+    let tracks = parse_grid_auto_tracks(&Some("minmax(10em, 15px) auto".to_string()));
+    assert_eq!(tracks.len(), 2);
+    assert_eq!(tracks[0].min, MinTrackSizingFunction::length(160.0));
+    assert_eq!(tracks[0].max, MaxTrackSizingFunction::length(15.0));
+    assert_eq!(tracks[1], taffy::style::TrackSizingFunction::AUTO);
+
+    // 两个 minmax 连排（auto-flow-resolution 列形）
+    let tracks = parse_grid_auto_tracks(&Some("minmax(30%, 100px) minmax(10em, 15px)".to_string()));
+    assert_eq!(tracks.len(), 2);
+    assert_eq!(tracks[0].min, MinTrackSizingFunction::percent(0.3));
+    assert_eq!(tracks[1].max, MaxTrackSizingFunction::length(15.0));
+
+    // 无函数括号的裸 token 不回退：既有 auto/length/fr/percent 臂原形解析
+    let tracks = parse_grid_auto_tracks(&Some("auto 100px 1fr 50%".to_string()));
+    assert_eq!(tracks.len(), 4);
+    assert_eq!(tracks[0], taffy::style::TrackSizingFunction::AUTO);
+    assert_eq!(tracks[1].min, MinTrackSizingFunction::length(100.0));
+    assert_eq!(tracks[2].max, MaxTrackSizingFunction::fr(1.0));
+    assert_eq!(tracks[3].min, MinTrackSizingFunction::percent(0.5));
+}
+
 /// border-width 关键字不是 <track-breadth>（css-grid-2 §7.2）：共享 parse_length 把
 /// thin/medium/thick 映射为 Px(1/3/5)，converter 的 length-percentage 入口须按消费方
 /// grammar 拒绝，非法值与其它非法轨道值一致回退 auto（不得静默变成 1/3/5px 长度轨道）；
