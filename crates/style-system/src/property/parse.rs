@@ -215,6 +215,11 @@ static K383_EMPTYLINEGROUP_FACE: [u8; 29] = *b"ZW-K383-EMPTYLINEGROUP-ARM-01";
 #[allow(dead_code)]
 static K38310_NAMESEQ_FACE: [u8; 24] = *b"ZW-K38310-NAMESEQ-ARM-01";
 
+// k383⑯ 刀面指纹（repeat 体文法透明＋连续组拒）：bin 内 grep -a 可验。
+#[used]
+#[allow(dead_code)]
+static K38316_REPEATBODY_FACE: [u8; 27] = *b"ZW-K38316-REPEATBODY-ARM-01";
+
 fn parse_grid_track_list(value: &str, allow_repeat: bool) -> Option<String> {
     let mut tokens = tokenize_grid_track_list(value)?;
     if tokens.is_empty() {
@@ -249,7 +254,9 @@ fn parse_grid_track_list(value: &str, allow_repeat: bool) -> Option<String> {
     // [c d e]`，后续 11 病形写面正确拒收但真页不重置——粘滞传导同一串）。
     // https://drafts.csswg.org/css-grid-1/#typedef-track-list
     let mut prev_was_names = false;
-    for token in &tokens {
+    // ⑯ repeat 词元体规整化：计数照旧累加，canonical 体串（空组丢弃后）
+    // 原位回写（尾端 join 串化即 canonical 形）。
+    for token in tokens.iter_mut() {
         let count = if allow_repeat && grid_line_names_supported(token) {
             if prev_was_names {
                 return None;
@@ -259,7 +266,9 @@ fn parse_grid_track_list(value: &str, allow_repeat: bool) -> Option<String> {
         } else {
             prev_was_names = false;
             if allow_repeat && grid_track_function_inner(token, "repeat").is_some() {
-                parse_grid_repeat_track_count(token)?
+                let (count, normalized) = parse_grid_repeat_track_normalized(token)?;
+                *token = normalized;
+                count
             // fit-content(<length-percentage>) 于 template 与 auto 两族 track-size
             // 文法均合法（css-grid-2 §track-sizing：fit-content() 属 track-size，
             // repeat() 才是 template 专属——原参复用把 auto 族 fit-content 误拒，
@@ -278,18 +287,66 @@ fn parse_grid_track_list(value: &str, allow_repeat: bool) -> Option<String> {
     (explicit_track_count > 0).then(|| tokens.join(" "))
 }
 
-// FIXME(k38310): repeat 体连续线名组未拒——<track-list> 文法同适用于 repeat
-// 体（`repeat(2, [a] [b] 10px)` 应拒），语料无锚未测，此轮不动既有受理面。
+/// repeat() 词元受理与计数（lanes 通道调用方：体逐词元白名单口径不变——
+/// `[]` 落白名单拒，lanes 通道空组拒语义不外溢）。
 pub(super) fn parse_grid_repeat_track_count(token: &str) -> Option<usize> {
+    parse_grid_repeat_track_inner(token, false).map(|(count, _)| count)
+}
+
+/// repeat() 词元 template 通道规整化受理：计数＋体 canonical 串（空组丢弃
+/// 后）。`repeat(1, [] 10px [])` → 计数 1 ＋ `repeat(1, 10px)`（WPT
+/// grid-template-*-valid 双页锚形）。
+fn parse_grid_repeat_track_normalized(token: &str) -> Option<(usize, String)> {
+    let (total, tracks) = parse_grid_repeat_track_inner(token, true)?;
+    let inner = grid_track_function_inner(token, "repeat")?;
+    let comma = find_top_level_comma(inner)?;
+    Some((
+        total,
+        format!("repeat({}, {})", inner[..comma].trim(), tracks.join(" ")),
+    ))
+}
+
+// 刀 k383⑯（css-grid-1 §7.1.2 repeat 文法）：repeat 体 = `[ <line-names>?
+// <track-size>+ <line-names>? ]+`——体与体表 <track-list> 同款文法约束：
+// 体空组透明丢弃（体表 k383 ① 口径体内同构）、连续非空组恒拒（⑩ 体表
+// 判读体内同构，FIXME(k38310) 兑现）、纯空体零轨恒拒口径不回潮。lanes
+// 通道（template_mode=false）保既有受理面。
+// https://drafts.csswg.org/css-grid-1/#funcdef-grid-repeat
+fn parse_grid_repeat_track_inner(token: &str, template_mode: bool) -> Option<(usize, Vec<String>)> {
     let inner = grid_track_function_inner(token, "repeat")?;
     let comma = find_top_level_comma(inner)?;
     let count = inner[..comma].trim();
     let track_list = inner[comma + 1..].trim();
-    let tracks = tokenize_grid_track_list(track_list)?;
-    if tracks.is_empty()
-        || tracks
-            .iter()
-            .any(|track| !grid_line_names_supported(track) && !grid_single_track_supported(track, true))
+    let mut tracks = tokenize_grid_track_list(track_list)?;
+    if tracks.is_empty() {
+        return None;
+    }
+    if template_mode {
+        // 体空组透明丢弃（`[]`/`[ ]` 零名线，canonical 串化不含）。
+        tracks.retain(|track| {
+            !track
+                .strip_prefix('[')
+                .and_then(|inner| inner.strip_suffix(']'))
+                .is_some_and(|inner| inner.trim().is_empty())
+        });
+        // 连续线名组恒拒（组间必有 ≥1 轨尺寸词元；FIXME(k38310) 兑现）。
+        let mut prev_was_names = false;
+        for track in &tracks {
+            if grid_line_names_supported(track) {
+                if prev_was_names {
+                    return None;
+                }
+                prev_was_names = true;
+            } else {
+                if !grid_single_track_supported(track, true) {
+                    return None;
+                }
+                prev_was_names = false;
+            }
+        }
+    } else if tracks
+        .iter()
+        .any(|track| !grid_line_names_supported(track) && !grid_single_track_supported(track, true))
     {
         return None;
     }
@@ -298,15 +355,16 @@ pub(super) fn parse_grid_repeat_track_count(token: &str) -> Option<usize> {
         return None;
     }
     if count.eq_ignore_ascii_case("auto-fill") || count.eq_ignore_ascii_case("auto-fit") {
-        return Some(track_count);
+        return Some((track_count, tracks));
     }
     let count = count.parse::<usize>().ok()?;
     if count == 0 {
         return None;
     }
-    count
+    let total = count
         .checked_mul(track_count)
-        .filter(|total| *total <= i16::MAX as usize)
+        .filter(|total| *total <= i16::MAX as usize)?;
+    Some((total, tracks))
 }
 
 pub(super) fn grid_single_track_supported(token: &str, allow_fit_content: bool) -> bool {
@@ -2324,5 +2382,35 @@ mod tests {
             parse_grid_template_track_list("[] [] auto"),
             Some(Some("auto".to_string()))
         );
+    }
+
+    /// 刀 k383⑯（css-grid-1 §7.1.2 repeat 文法）：repeat 体与体表 <track-list>
+    /// 同款文法——体空组透明丢弃＋canonical 串化（WPT grid-template-*-valid
+    /// 双页锚形 `repeat(1, [] 10px [])` → `repeat(1, 10px)`）、连续组恒拒
+    /// （FIXME(k38310) 兑现）、纯空体零轨恒拒口径不回潮、lanes 通道白名单
+    /// 保态（体空组仍拒）。
+    #[test]
+    fn parse_grid_track_list_repeat_body_transparency_and_adjacency() {
+        // WPT valid 页锚形：受理且串化不含空组。
+        assert_eq!(
+            parse_grid_template_track_list("repeat(1, [] 10px [])"),
+            Some(Some("repeat(1, 10px)".to_string()))
+        );
+        // 体非空组保留原样（valid 页第二锚形回潮守）。
+        assert_eq!(
+            parse_grid_template_track_list("repeat(1, [one two] 20%)"),
+            Some(Some("repeat(1, [one two] 20%)".to_string()))
+        );
+        // FIXME(k38310) 兑现：体内连续组恒拒。
+        assert_eq!(parse_grid_template_track_list("repeat(2, [a] [b] 10px)"), None);
+        assert_eq!(parse_grid_template_track_list("repeat(2, [a] 10px [b] [c])"), None);
+        // 体空组透明后连续判读（`[a] [] [b]` 折 `[a] [b]` 拒）。
+        assert_eq!(parse_grid_template_track_list("repeat(2, [a] [] [b] 10px)"), None);
+        // 纯空体零轨恒拒口径不回潮。
+        assert_eq!(parse_grid_template_track_list("repeat(2, [])"), None);
+        // lanes 通道白名单保态：体空组仍拒（受理面不外溢）。
+        assert_eq!(parse_grid_repeat_track_count("repeat(1, [] 10px [])"), None);
+        // lanes 通道合法体计数不受影响（体 1 轨 × 2 次）。
+        assert_eq!(parse_grid_repeat_track_count("repeat(2, [a] 10px)"), Some(2));
     }
 }

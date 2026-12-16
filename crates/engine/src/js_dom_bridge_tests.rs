@@ -778,3 +778,6 @@ include!("js_dom_bridge_tests/part262_k38312_autocontent_pins.rs");
 // 刀k383⑮（wptfyi-css，2026-12-16）：gCS grid-template-* subgrid resolved 通道
 // 正交书写模式物理轴映射——本/父轴互换＋span 同步换父网格放置轴（面注释见文件头）。
 include!("js_dom_bridge_tests/part263_k38315_orthosubgrid_pins.rs");
+// 刀k383⑯（wptfyi-css，2026-12-16）：grid-template-* repeat 体文法——体空组
+// 透明丢弃＋canonical 串化＋体内连续线名组拒（FIXME(k38310) 兑现；面注释见文件头）。
+include!("js_dom_bridge_tests/part264_k38316_repeatbody_pins.rs");
