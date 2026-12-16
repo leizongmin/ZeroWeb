@@ -5,9 +5,12 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（379）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（382）
 
+- 2026-12-17 [workspace 门禁形对 standalone `-p --lib` 红集合不透明——k383② 2 红→⑰-base 15 红静默积累](bugs/2026-12/2026-12-17-workspace-gate-blind-to-standalone-lib-reds.md) — zero-layout-engine, zero-web, build-gates
+- 2026-12-16 [wpt 面板化石段——标签级联 +1/轮滚装冻结事实段造成代际分歧](bugs/2026-12/2026-12-16-wpt-panel-fossil-segment-label-cascade.md) — wpt-runner,tools
 - 2026-12-16 [splice 提升子节点的陈旧 parentNode 在 serialize→reparse 回环中重 tokenize](bugs/2026-12/2026-12-16-splice-promoted-stale-parentnode-serialize-loopback.md) — engine
+- 2026-12-16 [钉测用非对称尺寸破探针内容巧合——1em 方块掩蔽轴向混淆](bugs/2026-12/2026-12-16-pin-test-asymmetric-dimensions-break-probe-coincidence.md) — layout,taffy-local
 - 2026-12-16 [等值门必须锚定懒物化后的形态，不能对物化前原串](bugs/2026-12/2026-12-16-lazy-materialized-dual-form-equality-gate.md) — engine/js_dom_shim
 - 2026-12-15 [querySelector 三实现臂拓扑——selector 缺口须按 face 归因后三臂齐修](bugs/2026-12/2026-12-15-queryselector-three-impl-topology.md) — engine,dom
 - 2026-12-14 [无身份流物化节点的同步真源＝容器 childNodes 视图成员基线门](bugs/2026-12/2026-12-14-view-membership-sync-truth-for-identity-less-stream-nodes.md) — engine
