@@ -781,3 +781,7 @@ include!("js_dom_bridge_tests/part263_k38315_orthosubgrid_pins.rs");
 // 刀k383⑯（wptfyi-css，2026-12-16）：grid-template-* repeat 体文法——体空组
 // 透明丢弃＋canonical 串化＋体内连续线名组拒（FIXME(k38310) 兑现；面注释见文件头）。
 include!("js_dom_bridge_tests/part264_k38316_repeatbody_pins.rs");
+// 刀k407（wptfyi-html，2026-12-16）：sel 域 id 注销值域对账 sweep——寻址破损面
+//（位置键 miss/误中无旧值节点/detach 尸体补写）排空同批 pending 注销值集 sweep
+// 全部 carrier，重放上下文不消费（面注释见文件头）。
+include!("js_dom_bridge_tests/part265_k407_removed_id_hint_value_sweep.rs");

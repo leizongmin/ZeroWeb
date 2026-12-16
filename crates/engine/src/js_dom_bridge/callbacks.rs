@@ -803,6 +803,110 @@ fn uniq_sel_ctx(
     }
 }
 
+thread_local! {
+    /// 刀k407（wptfyi-html）：sel 域 `removeAttribute('id')` 的**旧 id 值**提示表
+    /// （selector → 移除前值；shim `_k405RmId` 捕获，`__zw_note_id_removal` 同步
+    /// 登记）。消费点＝[`apply_dom_mutations_full`] 的 `RemoveAttr{id}` 臂——journal
+    /// 以**位置 selector**（apply-ack 时点冻结键，如 `html:1>body:2>div:13`）寻址，
+    /// 同 turn 结构性移动（popover.remove+appendChild）使 apply 时刻解析 miss 或
+    /// 误中无 id 占位节点 → `doc.remove_attribute` 未达 → id_map 条目永生（host
+    /// byId 索引 stale，qSA('#id') ghost——C 病根链第 4 层）。提示值让 apply 侧在
+    /// 寻址破损时**按值** sweep id_map 残余 carrier，与 part05/overrides/pending
+    /// 三层同语义（值域对账不受位置漂移影响）。
+    ///
+    /// **thread_local 归属**：shim 回调与 journal apply 在同一 `&mut self` 调用栈
+    /// （`execute_script_with_dom` / `apply_pending_shared_mutations` 同线程顺序执
+    /// 行；`Document` 非 Send 边界同 VIEW_DOC_CACHE），登记与消费天然同线程。
+    /// **apply 尾清残留**（[`clear_removed_id_hints`]，两步路径 structure/styles
+    /// 分批各自收尾）：attr op 恒落 structure 子批、先于 styles 子批消费——残留
+    /// 只可能是「journal 条目被门禁丢弃」的孤儿，跨批滞留会误伤后续同 selector
+    /// 的 miss sweep，批尾清空即边界。
+    static REMOVED_ID_HINTS: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+}
+
+thread_local! {
+    /// 刀k407：快照/重放深度门——[`apply_dom_mutations`] 包装器（throwaway doc
+    /// 重放：视图重建 callbacks:439、pending 查询 helpers、`apply_mutations_to_html*`
+    /// 镜像 apply、测试）内的 `apply_dom_mutations_full` 不得消费/批尾清 hint 表：
+    /// 这类 apply 可发生在脚本执行中途（qSA → 视图重建），中途消费会把 live journal
+    /// apply 的对账输入偷走（live 臂 miss → sweep 缺席 → ghost 残留）。live 路径
+    ///（pipeline `render_with_dom_mutations{,_persistent}` 直驱 full）不经包装器，
+    /// 深度恒 0。嵌套安全（深度计数）。
+    static REMOVED_ID_REPLAY_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// 重放深度 +1（[`apply_dom_mutations`] 包装器进入时；调用方负责配对退出）。
+pub(crate) fn removed_id_replay_enter() {
+    REMOVED_ID_REPLAY_DEPTH.with(|d| d.set(d.get().saturating_add(1)));
+}
+
+/// 重放深度 −1（配对 [`removed_id_replay_enter`]；下溢饱和为 0 防御）。
+pub(crate) fn removed_id_replay_exit() {
+    REMOVED_ID_REPLAY_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+}
+
+/// 是否处于快照/重放 apply 上下文（live apply 臂批尾清口的门）。
+pub(crate) fn removed_id_replay_in_flight() -> bool {
+    REMOVED_ID_REPLAY_DEPTH.with(|d| d.get() > 0)
+}
+
+/// 取走（pop）某 selector 的旧 id 值提示——**定位成功**（命中节点携带旧值）时的
+/// 精确消费；寻址破损面不走本函数（先 peek 判向，破损即 drain 全域——pop 在前
+/// 会把值从表里吃掉使后续 drain 排空，K407 钉测实证）。
+/// 重放上下文恒 None（重放不得偷走 live 对账输入，见 [`REMOVED_ID_REPLAY_DEPTH`]）。
+pub(crate) fn pop_removed_id_hint(selector: &str) -> Option<String> {
+    if removed_id_replay_in_flight() {
+        return None;
+    }
+    REMOVED_ID_HINTS.with(|t| t.borrow_mut().remove(selector))
+}
+
+/// 非消费读取某 selector 的旧 id 值提示（`RemoveAttr{id}` 臂判向用：命中节点携带
+/// 该值＝定位成功走 pop 直摘；不携带＝寻址破损走 drain 全域）。重放上下文恒 None。
+pub(crate) fn peek_removed_id_hint(selector: &str) -> Option<String> {
+    if removed_id_replay_in_flight() {
+        return None;
+    }
+    REMOVED_ID_HINTS.with(|t| t.borrow().get(selector).cloned())
+}
+
+/// 排空提示表并返回**去重值集**——`RemoveAttr{id}` 寻址破损（miss/误中他节点）
+/// 或 live apply 批尾的全域对账输入。值域而非 selector 键配对是刻意的：戳记
+/// SetAttr 与清理 RemoveAttr 可经不同 proxy 落 journal（冻结 selector 互异——
+/// K407 fix2 实测 div:13 miss 条目零同键 hint，值域 'popover-id' 恒同），同批
+/// pending 提示值集＝页面正在拆除的 id 全集，carrier 即 ghost 域。
+/// 重放上下文恒空（同 [`pop_removed_id_hint`]）。
+pub(crate) fn drain_removed_id_hints() -> Vec<String> {
+    if removed_id_replay_in_flight() {
+        return Vec::new();
+    }
+    REMOVED_ID_HINTS.with(|t| {
+        let mut map = t.borrow_mut();
+        let mut values: Vec<String> = Vec::with_capacity(map.len());
+        for v in map.values() {
+            if !values.contains(v) {
+                values.push(v.clone());
+            }
+        }
+        map.clear();
+        values
+    })
+}
+
+/// 清空提示表残留（镜像 drain 收口——throwaway doc 不 sweep，只防跨页滞留）。
+pub(crate) fn clear_removed_id_hints() {
+    REMOVED_ID_HINTS.with(|t| t.borrow_mut().clear());
+}
+
+/// 测试播种（k407 值域对账钉专用）：直填 [`REMOVED_ID_HINTS`]，绕过 sandbox 回调
+/// 注册（apply 层单测无 V8 面）。仅测试构建可见。
+#[cfg(test)]
+pub(crate) fn note_removed_id_hint_for_test(selector: &str, value: &str) {
+    REMOVED_ID_HINTS.with(|t| {
+        t.borrow_mut().insert(selector.to_string(), value.to_string());
+    });
+}
+
 /// 向 V8 sandbox 注册全部 `__zw_*` DOM 桥接回调。
 ///
 /// 将 [`generate_js_dom_shim`] 产生的 JS shim 与宿主侧 [`DomMutation`] 收集器连接：
@@ -4151,6 +4255,23 @@ pub fn register_dom_callbacks(
                 }
             }
             "none".into()
+        }),
+    );
+
+    // 刀k407（wptfyi-html）：sel 域 id 注销旧值登记——shim removeAttribute 在推
+    // journal `RemoveAttr{selector, "id"}` 的同一时点调用（`_k405RmId` 值已有现成
+    // 捕获，k405 A 刀同源）。消费点与 sweep 语义见 [`REMOVED_ID_HINTS`]。仅 sel 域
+    //（handle 域寻址不走位置 selector，无漂移面）；空值不入表（空串本就不注册
+    // id_map，无 ghost 面）。
+    sandbox.register_callback(
+        "__zw_note_id_removal",
+        Box::new(|args| {
+            if args.len() >= 2 && !args[1].is_empty() {
+                REMOVED_ID_HINTS.with(|t| {
+                    t.borrow_mut().insert(args[0].clone(), args[1].clone());
+                });
+            }
+            String::new()
         }),
     );
 

@@ -6254,7 +6254,19 @@
             }
             if (handle && typeof __zw_remove_attr_handle === 'function') __zw_remove_attr_handle(handle, n);
             else if (handle) __zw_set_attr_handle(handle, n, '');
-            else if (typeof __zw_remove_attr === 'function') __zw_remove_attr(sel, n);
+            else if (typeof __zw_remove_attr === 'function') {
+              __zw_remove_attr(sel, n);
+              // 刀k407：sel 域 id 注销旧值登记——journal RemoveAttr 以位置 selector
+              //（上次 apply-ack 冻结键）寻址，同 turn 结构性移动使 apply 时刻解析
+              // miss/误中无 id 占位节点 → doc.remove_attribute 未达 → host byId
+              // 索引条目永生（qSA('#id') ghost，C 病根链第 4 层）。apply 侧经 hint
+              // 值域对账补达（消费点＝RemoveAttr 臂，批尾清残留）。值复用 _k405RmId
+              //（k405 预读，移除后读不到旧值）；空值不入表（空串本就不注册 id_map）。
+              if (n === 'id' && _k405RmId != null && String(_k405RmId) !== ''
+                  && typeof __zw_note_id_removal === 'function') {
+                try { __zw_note_id_removal(sel, String(_k405RmId)); } catch (_e407nr) {}
+              }
+            }
             else __zw_set_attr(sel, n, '');
             if (_pv167RmOld !== undefined) _zwPvAttrChangeSteps(_k265ra, sel, handle, _pv167RmOld); // 刀167：attr change steps（移除 → 事件化 hide）；刀k265：槽键稳定化
             // 刀k223：FACE disabled 派发尾（removeAttribute 孪生，写后重观察——seen 门

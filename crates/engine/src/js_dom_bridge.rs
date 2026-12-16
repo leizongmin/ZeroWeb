@@ -1688,12 +1688,42 @@ fn apply_attr_to_detached(
     true
 }
 
+/// 刀k407（wptfyi-html）：按 id 值 sweep 全部残余 carrier（`RemoveAttr{id}` 寻址
+/// 破损时的值域对账补达，hint 来源见 [`crate::js_dom_bridge::callbacks::REMOVED_ID_HINTS`]）。
+/// 逐个 `get_element_by_id` ＋ `remove_attribute`：每次摘除都经 zero-dom 精确清
+/// id_map 条目（k191），map 收缩驱动循环收敛——不新增 Document API、不直掏私有
+/// id_map。`get_element_by_id` 返回首条目（保序 Vec），重复 id 逐轮清空。
+///
+/// FIXME(k407)：hint 值在「失效寻址态下同值 id 挂在多个他节点」场景会过度移除
+///（真实浏览器 removeAttribute 只摘寻址元素自身）——该态下 carrier 尽为位置漂移
+/// ghost（C 病形），按值清空是恢复索引一致性的最小动作；合法重复 id＋精准寻址
+/// 场景不走本函数（命中节点携带旧值时原路直摘）。
+fn sweep_id_carriers(doc: &mut Document, value: &str) {
+    let mut swept = 0usize;
+    while let Some(node) = doc.get_element_by_id(value) {
+        doc.remove_attribute(node, "id");
+        swept += 1;
+        if swept >= 64 {
+            // 防御上限：正常 ghost 面 ≤ 重复 id 页面量级；超限说明索引收敛失败，
+            // 中断避免病态页死循环（残余条目留待下次值域对账）。
+            tracing::warn!("sweep_id_carriers: cap reached for id={value:?}, remaining carriers left");
+            break;
+        }
+    }
+}
+
 /// 应用一批 [`DomMutation`] 到 `doc`（解析 HTML 后调用；生产路径 renderer/browser 经
 /// `apply_mutations_to_html*` 包装）。CreateElement/Text/Comment/PI 建立的 ephemeral
 /// handle→NodeId 映射仅在本函数调用作用域内有效（返回 handle→selector 供 RectBridge）。
 /// R45：同批 id 重命名经 [`rewrite_pending_id_selectors`] 追链（见该函数文档）。
 pub fn apply_dom_mutations(doc: &mut Document, mutations: &[DomMutation]) -> Result<HashMap<String, String>, String> {
-    apply_dom_mutations_full(doc, mutations, None, None, None, None)
+    // 刀k407：throwaway doc 重放上下文标记——视图重建/pending 查询/镜像 apply 中途
+    // （脚本执行中）跑进 RemoveAttr{id} 臂时 hint 消费与批尾清口一律禁用（否则会
+    // 偷走 live apply 的对账输入，见 callbacks::REMOVED_ID_REPLAY_DEPTH）。
+    callbacks::removed_id_replay_enter();
+    let result = apply_dom_mutations_full(doc, mutations, None, None, None, None);
+    callbacks::removed_id_replay_exit();
+    result
 }
 
 /// uievents-compat M3 尾簇 4：detach→re-insert 移动语义的**跨批** detached-stash——
@@ -2109,15 +2139,57 @@ pub fn apply_dom_mutations_full(
                     .or_else(|| find_by_selector(doc, &selector))
                     .or_else(|| journal_find_sel_rename(doc, sel_renames.as_deref(), &selector))
                 else {
+                    // 刀k407：id 注销全通道 miss——先排空同批 pending 提示值集（＝
+                    // 页面正在拆除的 id 全集——戳记与清理可经不同 proxy 落 journal，
+                    // 冻结 selector 互异但值恒同），无论 detach 补写成败都 sweep 全部
+                    // 残余 carrier：k233f 补写只达 detach 尸体节点（id_map 已随树摘
+                    // 清理），live 树 ghost（host byId 索引 stale，qSA '#id' 枚举源，
+                    // wptfyi C 病根链第 4 层）不经值域对账永生。FIXME(k407)：过度移
+                    // 除面见 [`sweep_id_carriers`] 文档。
+                    let pending = if name.eq_ignore_ascii_case("id") {
+                        callbacks::drain_removed_id_hints()
+                    } else {
+                        Vec::new()
+                    };
                     // 刀k233f：detach 态属性移除补达（口径见 [`apply_attr_to_detached`]）
                     //——spec 属性随节点存活，removeAttribute 于 detach 元素有效。
-                    if apply_attr_to_detached(&detached_by_tag, doc, &selector, &name, None) {
+                    let detached_hit = apply_attr_to_detached(&detached_by_tag, doc, &selector, &name, None);
+                    for value in &pending {
+                        sweep_id_carriers(doc, value);
+                    }
+                    if detached_hit || !pending.is_empty() {
                         continue;
                     }
                     tracing::warn!("apply DOM mutations: remove_attr selector no match, skipped: {selector}");
                     continue;
                 };
-                doc.remove_attribute(node, &name);
+                // 刀k407：id 注销 hint 消费——命中节点携带旧值＝定位成功，pop 精确
+                // 消费后原路直摘；不携带旧值（占位节点误中/同位置键换主）＝寻址破损，
+                // 直摘在错节点上空转而真 carrier 残留（同 miss 面）——先全域排空
+                // sweep（peek 判向而非 pop：pop 在前会把值从表里吃掉使 drain 排空，
+                // K407 钉测实证）。无 hint（空值不入表/handle 域/已被同批先到 miss
+                // 排空）走原路直摘。
+                if name.eq_ignore_ascii_case("id") {
+                    match callbacks::peek_removed_id_hint(&selector) {
+                        // 定位成功：pop 精确消费 + 直摘。
+                        Some(old_id) if doc.get_attribute(node, "id").as_deref() == Some(old_id.as_str()) => {
+                            callbacks::pop_removed_id_hint(&selector);
+                            doc.remove_attribute(node, &name);
+                        }
+                        // 误中：真 carrier 按值域全域对账补达。
+                        Some(_) => {
+                            for value in &callbacks::drain_removed_id_hints() {
+                                sweep_id_carriers(doc, value);
+                            }
+                        }
+                        // 无 hint：原路直摘。
+                        None => {
+                            doc.remove_attribute(node, &name);
+                        }
+                    }
+                } else {
+                    doc.remove_attribute(node, &name);
+                }
             }
             DomMutation::SetText { selector, text } => {
                 // R3076：lenient no-op when selector 不匹配（如 `document.title=` 在无 `<title>` 页——R2815/R3035
@@ -3407,6 +3479,16 @@ pub fn apply_dom_mutations_full(
         MUTATION_VERSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
+    // 刀k407：id 注销 hint 批尾收口——排空残留值集并 sweep。残留＝条目被上游门
+    // 禁丢弃或从未落 journal 的注销面，其 carrier 同属 ghost 域（值集＝页面本批
+    // 显式 removeAttribute 过的 id）。FIXME(k407)：同批内「注销 hint 残留＋同值
+    // 再戳」形（vanishingly rare）会在尾扫误杀新戳——接受。重放上下文 drain 恒空
+    //（见 REMOVED_ID_REPLAY_DEPTH），其中途清口会抹掉 live apply 尚未消费的提示。
+    // 错误早退路径不收口，残留由下次成功 apply 终局消费或排空。
+    for value in &callbacks::drain_removed_id_hints() {
+        sweep_id_carriers(doc, value);
+    }
+
     Ok(handle_selectors)
 }
 
@@ -4488,6 +4570,9 @@ fn move_fragment_children(
 pub fn apply_mutations_to_html(html: &str, mutations: &[DomMutation]) -> Result<String, String> {
     let mut doc = parse_html(html);
     let _handle_selectors = apply_dom_mutations(&mut doc, mutations)?;
+    // 刀k407：镜像 drain 收口——重放门内 hint 不消费（见 apply_dom_mutations），
+    // 本线程孤儿提示批尾清空防跨页滞留。
+    callbacks::clear_removed_id_hints();
     Ok(doc.outer_html(doc.root()))
 }
 
@@ -4502,6 +4587,8 @@ pub fn apply_mutations_to_html_with_handles(
 ) -> Result<(String, HashMap<String, String>), String> {
     let mut doc = parse_html(html);
     let handle_selectors = apply_dom_mutations(&mut doc, mutations)?;
+    // 刀k407：镜像 drain 收口（同 apply_mutations_to_html）。
+    callbacks::clear_removed_id_hints();
     Ok((doc.outer_html(doc.root()), handle_selectors))
 }
 
