@@ -1,0 +1,3 @@
+ZWRT-PAGE sanitizer-api/zz-k398-pi-probe.html
+Fail sanitizer-api/zz-k398-pi-probe.html :: zz-k398-pi-probe
+  assert_true: K398PROBE setHTML-san-key=[<div><?target data?></div>] || setHTML-bare=[<div></div>] || setHTMLUnsafe-san-key=[<div><?target data?></div>] || SR.setHTML-san-key=[<div><?target data?></div>] || SR.setHTMLUnsafe-san-key=[<div><?target data?></div>] || parseHTML-san-key=[body.firstChild=DIV html=<div><div><?target data?></div></div>] || get: pi=undefined rpi=[] els=undef expected true got false

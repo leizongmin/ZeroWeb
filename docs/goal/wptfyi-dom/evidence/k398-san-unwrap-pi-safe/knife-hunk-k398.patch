@@ -1,0 +1,161 @@
+diff --git a/crates/engine/src/js_dom_shim/part13-sanitizer.js b/crates/engine/src/js_dom_shim/part13-sanitizer.js
+index 400838e87..90c5860ca 100644
+--- a/crates/engine/src/js_dom_shim/part13-sanitizer.js
++++ b/crates/engine/src/js_dom_shim/part13-sanitizer.js
+@@ -1147,21 +1147,25 @@
+       }
+     }
+   }
+-  function _zwSanFilterList(kids, san, safe, deferRwc) {
++  // owner=k398：kids 数组的属主节点（递归臂＝当前元素；顶层臂由调用方传
++  // builder 容器/body mock）——unwrap 提升子 reparent 到它，防序列化文本臂
++  // 按已移除 rawtext 元素的陈旧 parentNode 直出字面（重解析重 tokenize 成真
++  // 元素——script-tokenizer 语料 got B/IMG expected Text 实证形）。
++  function _zwSanFilterList(kids, san, safe, deferRwc, owner) {
+     var cfg = san.__zwSanCfg;
+     for (var i = kids.length - 1; i >= 0; i--) {
+       var n = kids[i];
+       if (!n || typeof n.nodeType !== 'number') continue;
+       if (n.nodeType === 1) {
+         var g = n.childNodes;
+-        if (g && g.length) _zwSanFilterList(g, san, safe, deferRwc);
++        if (g && g.length) _zwSanFilterList(g, san, safe, deferRwc, n);
+         // template contents 子树同域消毒（spec contents 属节点树；mock 面
+         // template 子在 content fragment 不在 childNodes——旧版整跳 content，
+         // per-element 属性方向在模板内不生效 12 案）。
+         // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+         try {
+           var gT = n.content && n.content.childNodes;
+-          if (gT && gT.length) _zwSanFilterList(gT, san, safe);
++          if (gT && gT.length) _zwSanFilterList(gT, san, safe, undefined, n.content || n);
+         } catch (_eTplF) {}
+         var vd = _zwSanElementVerdict(n, cfg, safe);
+         if (vd.v === 'remove') {
+@@ -1189,6 +1193,18 @@
+               if (_k356uwF != null && _k356uwC) {
+                 try { if (_k356uwC.__zwF == null) _k356uwC.__zwF = _k356uwF; } catch (_eK356uwF) {}
+               }
++              // k398：提升子 reparent 新属主——旧父（被解包元素）已出树，
++              // 陈旧 parentNode 使 `_zwMSerialize` 文本臂按 rawtext 族直出
++              // 字面（script/style/xmp…），重解析回环重 tokenize 成真元素
++              //（`got B expected Text` 实证形）。owner 缺席（调用方未传）
++              // 保持旧行为零扰。globalThis 跨单元供给（part03 _zwK91Set）。
++              if (owner != null && _k356uwC) {
++                try {
++                  if (typeof globalThis._zwK91Set === 'function') {
++                    globalThis._zwK91Set(_k356uwC, 'parentNode', owner);
++                  }
++                } catch (_eK398rp) {}
++              }
+               args.push(_k356uwC);
+             }
+             Array.prototype.splice.apply(kids, args);
+@@ -1203,7 +1219,7 @@
+         // `{}` 期望保留、显式 false 剥除）。k⑭ parseHTML 预剥离同语义零扰。
+         if (safe ? !cfg.__zwCommentsExplicitTrue : !cfg.comments) kids.splice(i, 1);
+       } else if (n.nodeType === 7) {
+-        if (!_zwSanPiAllowed(n, cfg)) kids.splice(i, 1);
++        if (!_zwSanPiAllowed(n, cfg, safe)) kids.splice(i, 1);
+       }
+     }
+   }
+@@ -1257,17 +1273,24 @@
+     // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#built-in-animating-url-attributes-list
+     return { v: 'keep', entry: entry };
+   }
+-  // PI 允许判定（#processing-instructions 面）。
+-  function _zwSanPiAllowed(n, cfg) {
++  // PI 允许判定（#processing-instructions 面）。k398：safe 面默认丢弃——内置
++  // safe 默认配置 processingInstructions=[] 空允许清单语义，未列名 PI 不保留；
++  // unsafe 面「无删除指令＝保留」既有语义不动（corpus unsafe-only/3 `{}` 期望
++  // 保留）。注意 canon `{}` 形把 runtime cfg 物化 removeProcessingInstructions=[]
++  // 空表 marker（sethtml `{sanitizer:{}}` san-key 面实证）——空表臂须 safe 感知，
++  // 非空表命中照删。zz-k398-pi-probe 双形（bare/san-key）dump 定谳。
++  // https://wicg.github.io/sanitizer-api/#get-default-configuration
++  function _zwSanPiAllowed(n, cfg, safe) {
+     var target = null;
+     try { target = String(n.target != null ? n.target : n.nodeName); } catch (e) { target = ''; }
+     if (cfg.processingInstructions !== undefined) {
+       return _zwSanListHas(cfg.processingInstructions, { target: target }, _zwSanSamePi);
+     }
+     if (cfg.removeProcessingInstructions !== undefined) {
+-      return !_zwSanListHas(cfg.removeProcessingInstructions, { target: target }, _zwSanSamePi);
++      if (_zwSanListHas(cfg.removeProcessingInstructions, { target: target }, _zwSanSamePi)) return false;
++      return !(safe && !(cfg.removeProcessingInstructions && cfg.removeProcessingInstructions.length));
+     }
+-    return true;
++    return !safe;
+   }
+   // 元素属性面过滤：快照 NamedNodeMap 后逐 attr 判定（判定序：data-* → safe
+   // 基线 on* → javascript: 值面 → animating attributeName → 用户配置方向）。
+@@ -1537,7 +1560,10 @@
+     if (!san) return str;
+     var added = (_zwSanBridge && _zwSanBridge.fragmentAddedUnsafe)
+       ? _zwSanBridge.fragmentAddedUnsafe(String(str), null) : [];
+-    if (san && added.length) _zwSanFilterList(added, san, safe);
++    // k398：顶层 owner＝builder 容器 mock（过滤前读首子既有 parentNode）——
++    // unwrap 提升子 reparent 见 _zwSanFilterList 注。
++    var _k398ow = (added.length && added[0]) ? added[0].parentNode : null;
++    if (san && added.length) _zwSanFilterList(added, san, safe, undefined, _k398ow);
+     var clean = '';
+     for (var _sk = 0; _sk < added.length; _sk++) {
+       if (added[_sk]) clean += _zwSanBridge.serialize(added[_sk]);
+@@ -1649,9 +1675,12 @@
+         try {
+           _qk395 = (target && target.ownerDocument && target.ownerDocument.compatMode === 'BackCompat') ? '1' : '0';
+         } catch (_eQk395) {}
+-        addedS = (_zwSanBridge && _zwSanBridge.buildBodyTree)
+-          ? _zwSanBridge.buildBodyTree(strS, '', undefined, true, _tgtTagK366b, _qk395).childNodes : [];
+-        if (san && addedS.length) _zwSanFilterList(addedS, san, safe);
++        var _k398tree = (_zwSanBridge && _zwSanBridge.buildBodyTree)
++          ? _zwSanBridge.buildBodyTree(strS, '', undefined, true, _tgtTagK366b, _qk395) : null;
++        addedS = _k398tree ? _k398tree.childNodes : [];
++        // k398：顶层 owner＝builder body mock（直装面无 serialize 回环，但
++        // 后续 innerHTML 读面序列化同判 parentNode——reparent 同口径）。
++        if (san && addedS.length) _zwSanFilterList(addedS, san, safe, undefined, _k398tree);
+         // 刀k280：移除侧 CE 断开＋runScripts 执行臂（#12495）——mock 域经
+         // `__zwSanBridge.unsafePostWrite` 桥（sel/handle 域同语义在 impl 内直跑）。
+         // host sel/handle 透传（连接态派发判据——SR 域连接沿 host 判）。
+@@ -1715,7 +1744,10 @@
+       ? _zwSanBridge.fragmentAddedUnsafe(str, handle) : [];
+     // s10k66（刀54）：string-face 传 deferRwc——unwrap 标记保形序列化，写后真树
+     // 移位 pass 收口（`_zwSanRwcPostPass` 桥导出，sel/handle 双域）。
+-    if (san && added.length) _zwSanFilterList(added, san, safe, true);
++    // k398：顶层 owner＝过滤前首子 parentNode（builder body mock；handle 域
++    // fragmentAddedUnsafe 已重挂宿主容器 proxy——非 rawtext 名，同安全）。
++    var _k398ow = (added.length && added[0]) ? added[0].parentNode : null;
++    if (san && added.length) _zwSanFilterList(added, san, safe, true, _k398ow);
+     var clean = '';
+     for (var j = 0; j < added.length; j++) {
+       if (added[j]) clean += _zwSanBridge.serialize(added[j]);
+@@ -1767,7 +1799,9 @@
+         if (_k389parts) {
+           var _k389kids = _k389parts.kids;
+           if (_k389kids.length) {
+-            _zwSanFilterList(_k389kids, san, safe);
++            // k398：顶层 owner＝builder 文档容器（过滤前首子 parentNode）。
++            var _k398ow = _k389kids[0] ? _k389kids[0].parentNode : null;
++            _zwSanFilterList(_k389kids, san, safe, undefined, _k398ow);
+             _zwSanCoalesceTexts(_k389kids);
+           }
+           var _k389Html = null;
+@@ -1809,7 +1843,9 @@
+     // _zwK14StripComments 预剥离与局部 dataAttributes 覆写失去消费臂，删除
+     //（parseHTML tc3 注释剥除/tc2 {attributes:['id']} data-xyz 同剥语义由共享
+     // 臂承接；unsafe 路径配置面走 canon 布尔保留不变）。
+-    if (added.length) _zwSanFilterList(added, san, safe);
++    // k398：顶层 owner＝builder 容器 mock（过滤前首子 parentNode）。
++    var _k398ow = (added.length && added[0]) ? added[0].parentNode : null;
++    if (added.length) _zwSanFilterList(added, san, safe, undefined, _k398ow);
+     var clean = '';
+     for (var i = 0; i < added.length; i++) {
+       if (added[i]) clean += _zwSanBridge.serialize(added[i]);
+@@ -1980,7 +2016,7 @@
+         return (safe ? !cfgO.__zwCommentsExplicitTrue : !cfgO.comments) ? 'remove' : 'keep';
+       }
+       if (mock.nodeType === 7) {
+-        return _zwSanPiAllowed(mock, cfgO) ? 'keep' : 'remove';
++        return _zwSanPiAllowed(mock, cfgO, safe) ? 'keep' : 'remove';
+       }
+       return 'keep';
+     };
