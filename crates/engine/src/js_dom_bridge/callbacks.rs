@@ -1450,6 +1450,22 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // 刀k402：XML mime face qS/qSA 查询通道——qualified 拆分变体
+    //（[`parse_html_element_json_qualified`]：url 恒 None 走 unmaterialized parse
+    // 与既有 XML face 逐点恒等；限定名 tag/attr local 拆分匹配）。独立注册而非
+    // `__zw_parse_html_query` 加旗参：该桥 url 槽在 arg[3]、旗参须排 arg[5]，
+    // 而 JS 侧跳槽位无缺省参形态（宿主桥 filter_map 序列化）——显式传 `''` 会把
+    // url 翻成 Some("") 改 parse 分支，违反 XML face 逐点恒等。
+    sandbox.register_callback(
+        "__zw_parse_html_query_xml",
+        Box::new(|args: &[String]| -> String {
+            let html = args.first().map(String::as_str).unwrap_or("");
+            let sel = args.get(1).map(String::as_str).unwrap_or("");
+            let all = args.get(2).map(|s| s == "1").unwrap_or(false);
+            parse_html_element_json_qualified(html, sel, all, None, false)
+        }),
+    );
+
     // R156（js-dom M4）：选择器有效性判定——`element.matches(selector)` /
     // `querySelector` 的 spec 语义是非法选择器抛 SyntaxError DOMException（WPT
     // Element-matches invalidSelectors 簇：Unknown pseudo-class / Undeclared
@@ -1460,6 +1476,24 @@ pub fn register_dom_callbacks(
         Box::new(|args: &[String]| -> String {
             let sel = args.first().map(String::as_str).unwrap_or("");
             if zero_dom::selector_is_valid(sel) {
+                "1".into()
+            } else {
+                "0".into()
+            }
+        }),
+    );
+
+    // 刀k402：XML mime face 严格有效性门——querySelector 的 spec 语义按
+    // forgiving `:is()`/`:where()` 实参语义判非法（selectors-4 §4.5：非法条目
+    // 丢弃、全非法也合法零匹配），而主 face `__zw_selector_valid` 的词法层对
+    // 实参域内 `ns|` 前缀无括号感知（`:is(cp|tag)` 误判非法）。返 "1"/"0"，
+    // 仅供 XML mime `_zwParsedDoc` qS/qSA 先验后抛消费；主 face 既有 6 处
+    // throw 面零变化。
+    sandbox.register_callback(
+        "__zw_selector_valid_strict",
+        Box::new(|args: &[String]| -> String {
+            let sel = args.first().map(String::as_str).unwrap_or("");
+            if zero_dom::selector_is_valid_dom_strict(sel) {
                 "1".into()
             } else {
                 "0".into()

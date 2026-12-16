@@ -4685,6 +4685,33 @@ pub fn parse_html_element_json_full(
     url: Option<&str>,
     filter_synthetic: bool,
 ) -> String {
+    parse_html_element_json_impl(html, selector, all, url, filter_synthetic, false)
+}
+
+/// 刀k402（wptfyi-dom XML mime face）：qualified-name 拆分变体——查询匹配期间
+/// 开启 zero-dom `with_qualified_name_split` 守卫（限定名 tag/attr local 拆分），
+/// 其余（parse/sync/序列化）与 [`parse_html_element_json_full`] 逐点恒等。仅
+/// `__zw_parse_html_query` arg[5] 旗路由消费（XML mime `_zwParsedDoc` qS/qSA）；
+/// HTML mime face（`_htmlDoc` 在席）不走此路径。
+pub fn parse_html_element_json_qualified(
+    html: &str,
+    selector: &str,
+    all: bool,
+    url: Option<&str>,
+    filter_synthetic: bool,
+) -> String {
+    parse_html_element_json_impl(html, selector, all, url, filter_synthetic, true)
+}
+
+/// [`parse_html_element_json_full`]／[`parse_html_element_json_qualified`] 共同体。
+fn parse_html_element_json_impl(
+    html: &str,
+    selector: &str,
+    all: bool,
+    url: Option<&str>,
+    filter_synthetic: bool,
+    qualified_split: bool,
+) -> String {
     // R5001 M3 片 a：DOMParser 产物为 inert 文档（scripting disabled——noscript 按
     // markup 解析、序列化走转义分支，html-syntax-compat escaping 面）。
     // M3 Batch 2（whatwg/dom#831 opt-in 收敛）：无 URL 的查询视图（DOMParser/XHR
@@ -4711,13 +4738,15 @@ pub fn parse_html_element_json_full(
     // 同批注入；`:active` 在本路径维持原状不补注入——匹配行为面变更超本切片范围）。
     sync_filtered_state(&mut doc);
     let root = doc.root();
-    let ids: Vec<NodeId> = if all {
-        doc.query_selector_all(root, zero_dom::trim_ascii_ws(selector))
-    } else {
-        doc.query_selector(root, zero_dom::trim_ascii_ws(selector))
-            .into_iter()
-            .collect()
-    };
+    let ids: Vec<NodeId> = zero_dom::with_qualified_name_split_if(qualified_split, || {
+        if all {
+            doc.query_selector_all(root, zero_dom::trim_ascii_ws(selector))
+        } else {
+            doc.query_selector(root, zero_dom::trim_ascii_ws(selector))
+                .into_iter()
+                .collect()
+        }
+    });
     let mut items: Vec<String> = Vec::new();
     // R161（js-dom M4）：合成容器过滤——html5ever 解析任意片段都会补 html/body
     // 容器；元素子树查询（`_zwParseEl`/`_zwMEl` 的 outerHTML 序列化）中这些

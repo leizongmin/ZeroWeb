@@ -20,6 +20,48 @@ pub enum NsKind {
     EmptyNs,
 }
 
+// 刀k402（wptfyi-dom）：XML qualified-name 拆分守卫——DOMParser XML mime 文档经
+// `__zw_parse_html_query` 以 HTML 解析器重解析，`cp:coreProperties` 元素与
+// `xml:lang` 属性的前缀不拆（HTML tokenizer 视 `:` 为名字字符，local 即限定名）。
+// 守卫开启时 tag 与 any-ns 属性匹配按最后一个 `:` 后的 local 部分命中
+//（CSS Selectors §type selector / CSS Namespaces §attribute selector 的 local
+// name 语义）。仅查询匹配消费（thread-local，query 面进出），产品树/序列化零变化；
+// 守卫缺席（HTML 面全部调用点）逐点恒等。
+// https://www.w3.org/TR/selectors-4/#type-selectors
+thread_local! {
+    static QUALIFIED_SPLIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// 在 `f` 执行期间开启 qualified-name 拆分匹配（XML mime 重解析查询面专用，
+/// 见 [`QUALIFIED_SPLIT`]）。嵌套安全（恢复先前值）。
+pub fn with_qualified_name_split<T>(f: impl FnOnce() -> T) -> T {
+    QUALIFIED_SPLIT.with(|c| {
+        let prev = c.replace(true);
+        let out = f();
+        c.set(prev);
+        out
+    })
+}
+
+/// 守卫现值（node.rs any-ns 属性臂读取）。
+pub fn qualified_split_active() -> bool {
+    QUALIFIED_SPLIT.with(std::cell::Cell::get)
+}
+
+/// [`with_qualified_name_split`] 的条件形——`on=false` 直调（守卫缺席路径，
+/// 不进 thread-local）。
+pub fn with_qualified_name_split_if<T>(on: bool, f: impl FnOnce() -> T) -> T {
+    if on { with_qualified_name_split(f) } else { f() }
+}
+
+/// 限定名的 local 部分（最后一个 `:` 之后；无 `:` 原样返回）。
+pub(crate) fn qualified_local_part(name: &str) -> &str {
+    match name.rfind(':') {
+        Some(i) => &name[i + 1..],
+        None => name,
+    }
+}
+
 /// 简单选择器（仅支持单层选择器，不支持组合器）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SimpleSelector {
@@ -389,9 +431,19 @@ impl SimpleSelector {
         // querySelectorAll("*") 全空——WPT Universal selector 簇根源）。
         if let Some(tag) = &self.tag
             && tag != "*"
-            && !elem.local_name().eq_ignore_ascii_case(tag)
         {
-            return false;
+            // 刀k402：qualified-split 守卫（XML mime 重解析面）——元素 local 为
+            // 前缀限定形（`cp:coreproperties`）时按 `:` 后 local 部分比对；
+            // 守卫缺席逐点恒等（含 HTML `<a:b>` 形——全名比对不受扰）。
+            let ln = elem.local_name();
+            let hit = if qualified_split_active() && ln.contains(':') {
+                qualified_local_part(&ln).eq_ignore_ascii_case(tag)
+            } else {
+                ln.eq_ignore_ascii_case(tag)
+            };
+            if !hit {
+                return false;
+            }
         }
         // R159：`|div` 显式空 ns——元素 namespace 须为空串（WPT `#no-namespace |div`
         // expect 仅 createElementNS("", div) 产物；HTML 解析产物 namespace 是
@@ -776,6 +828,53 @@ fn parse_selector_chain_mode(selector: &str, mode: ValidMode) -> Option<Selector
 /// parse 拒组合器/伪类结构错误。
 pub fn selector_is_valid(selector: &str) -> bool {
     selector_is_valid_mode(selector, ValidMode::Query)
+}
+
+/// 刀k402（wptfyi-dom XML mime face）：querySelector 严格有效性门。与
+/// [`selector_is_valid`]（主 face）的差异：主 face 词法层对元素段 `ns|` 前缀
+/// 不看括号域（`selector_lexically_valid` 简单 `|` 臂），`:is(cp|tag)` 这种
+/// **实参域**内的前缀被误判非法——而 forgiving list 语义（selectors-4 §4.5）
+/// 下实参内容本就不校验（非法条目丢弃、全非法也合法零匹配）。本函数把
+/// `:is(`/`:where(` 实参整体中性化为 `*` 后走既有全链：实参内容不校验
+/// （forgiving 语义），其余成分严格（含 attr 命名 ns 前缀拒）。仅供 XML mime
+/// face 门（`__zw_selector_valid_strict`）消费；主 face 既有 6 处 throw 面
+/// （Element.matches 等）零变化。已知简化：引号内字面 `:is(` 也会被中性化
+/// （语料无此形态，有效性判定结果不受影响）。
+/// https://www.w3.org/TR/selectors-4/#forgiving-selector-list
+pub fn selector_is_valid_dom_strict(selector: &str) -> bool {
+    match neutralize_forgiving_args(selector) {
+        Some(s) => selector_is_valid(&s),
+        None => false,
+    }
+}
+
+/// [`selector_is_valid_dom_strict`] 辅助：把每个 `:is(`／`:where(` 实参段整体
+/// 替换为 `*` 占位。括号深度感知配对（[`find_matching_paren`]）；伪类名按
+/// CSS ASCII case-insensitive 匹配。未配对 `(` 返 `None`（非法，直传）。
+fn neutralize_forgiving_args(s: &str) -> Option<String> {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    loop {
+        let lower = rest.to_ascii_lowercase();
+        let is_pos = lower.find(":is(");
+        let where_pos = lower.find(":where(");
+        let Some(pos) = [is_pos, where_pos].into_iter().flatten().min() else {
+            out.push_str(rest);
+            return Some(out);
+        };
+        // `paren_at` 必须指向 `(` 本身（[`find_matching_paren`] 契约：
+        // `s.starts_with('(')`——实参首字节可自成 `:is(` 内嵌形）。
+        let paren_at = pos
+            + if lower[pos..].starts_with(":is(") {
+                ":is".len()
+            } else {
+                ":where".len()
+            };
+        let close = find_matching_paren(&rest[paren_at..])?;
+        out.push_str(&rest[..pos]);
+        out.push('*');
+        rest = &rest[paren_at + close + 1..];
+    }
 }
 
 /// k132 selector-validity 刀：`CSS.supports('selector(…)')` 语义通道（css-conditional-3
@@ -1780,6 +1879,28 @@ enum AttrOp {
 /// 两字符运算符（`~=` `^=` `$=` `*=` `|=`）先于单字符 `=` 检测——属性名不含这些字符，
 /// 且 CSS 语法恒为 `name op value`，故 `find` 命中的首个运算符即真运算符（值内相同字符
 /// 序列位于运算符之后，不会被先命中）。值内引号由 [`strip_attr_quotes`] 处理。
+/// 刀k402（wptfyi-dom）：attr 名段命名 ns 前缀判定——首个非运算符 `|`（其后非
+/// `=`）之前有非 `*` 非空前缀即未声明前缀（spec selectors-4 §attribute
+/// selectors：前缀须 @namespace 声明，本引擎无声明机制 → `[xml|lang]` /
+/// `[cp|href]` 非法；`*|name` 任意 ns 与 `|name` 显式空 ns 保留，`[a|=v]`
+/// DashMatch 运算符不受扰）。parse 层拒（返 None）使 match 面结果不变（仍零
+/// 命中）而 validity 面变 invalid——XML face gate 抛 SyntaxError，主 face R156
+/// 门同 spec 语义；`:is()` forgiving list 自然丢弃非法条目（WPT
+/// "does not throw on specified namespace attribute selector if forgiven"）。
+/// https://www.w3.org/TR/selectors-4/#attr-ns-prefix
+fn attr_name_has_named_prefix(seg: &str) -> bool {
+    let b = seg.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'|' && b.get(i + 1) != Some(&b'=') {
+            let pre = seg[..i].trim();
+            return !pre.is_empty() && pre != "*";
+        }
+        i += 1;
+    }
+    false
+}
+
 fn parse_attr_operator(content: &str) -> Option<(AttrOp, &str, &str)> {
     for (token, op) in [
         ("~=", AttrOp::Includes),
@@ -2621,6 +2742,10 @@ fn parse_simple_selector_ctx(
             // 否则 `[attr^=v]` 的 `=` 会先命中单字符分支。值去引号（`[a="v"]`→`v`）。
             // 返回 (运算符, name, value)——运算符为 None 表示 `[attr]` 仅存在。
             let attr_sel = if let Some((op, name, value)) = parse_attr_operator(attr_content) {
+                // 刀k402：命名 ns 前缀拒（见 attr_name_has_named_prefix 注）。
+                if attr_name_has_named_prefix(name.trim()) {
+                    return None;
+                }
                 // R157：`*|` any-ns 前缀剥离（WPT `[TiTlE]` case-insensitive / `[*|TiTlE]`
                 // 形态——本引擎属性无 ns 域，`*|name` 等价 name；ns|name 前缀已在
                 // 词法层拒）。
@@ -2652,6 +2777,11 @@ fn parse_simple_selector_ctx(
                     any_ns: attr_content.trim().starts_with("*|"),
                 }
             } else {
+                // 刀k402：裸 `[attr]` 形同款命名 ns 前缀拒（无运算符时竖线只能
+                // 是前缀分隔）。
+                if attr_name_has_named_prefix(attr_content.trim()) {
+                    return None;
+                }
                 AttributeSelector {
                     name: unescape_css_string(attr_content.trim().strip_prefix("*|").unwrap_or(attr_content.trim())),
                     matcher: AttributeMatcher::Exists,
@@ -3900,5 +4030,85 @@ mod zz_r156_tests {
         }
         // k132 翻转钉：裸 ::slotted 由 lax 合法改为非法（判据页 slotted-parsing）。
         assert!(!selector_is_valid("::slotted"));
+    }
+
+    // 刀k402（wptfyi-dom）：XML mime face 限定名选择器——tag/attr local 拆分
+    // （thread-local 守卫域内）+ attr 命名 ns 前缀 parse 层拒 + `:is()`/`:where()`
+    // forgiving 实参中性化严格门。语料 dom/nodes/ParentNode-querySelector-
+    // namespace-tagname-attribute.html 的 8 selector 形（k394 parked 5F）。
+    #[test]
+    fn zz_k402_qualified_name_selector() {
+        // —— validity：strict 门 8 语料形（selector, 期望）——
+        let validity = [
+            ("coreProperties", true),         // 无前缀 type selector
+            ("*|coreProperties", true),       // any-ns type selector
+            ("cp|coreProperties", false),     // 未绑定命名前缀 → SyntaxError
+            (":is(cp|coreProperties)", true), // forgiving 实参丢弃 → 合法
+            ("[lang]", true),                 // 合法（仅无命中）
+            ("[*|lang]", true),               // any-ns attr
+            ("[xml|lang]", false),            // 命名 ns 前缀 attr → SyntaxError
+            (":is([xml|lang])", true),        // forgiving 实参丢弃 → 合法
+        ];
+        for (sel, want) in validity {
+            assert_eq!(crate::query::selector_is_valid_dom_strict(sel), want, "strict {sel}");
+        }
+        // 中性化只放行实参域——顶层命名前缀仍拒
+        assert!(!crate::query::selector_is_valid_dom_strict("cp|coreProperties:is(x)"));
+        // 伪类名 CSS ASCII case-insensitive
+        assert!(crate::query::selector_is_valid_dom_strict(":IS(cp|coreProperties)"));
+        // 未配对 `(` 仍非法
+        assert!(!crate::query::selector_is_valid_dom_strict(":is(cp|coreProperties"));
+
+        // —— 匹配：语料 XML 源 + 守卫开（production XML mime face 组合）——
+        let xml = "<cp:coreProperties xmlns:cp=\"urn:x\" xml:lang=\"en\" id=\"target\">\
+                   <dc:title></dc:title></cp:coreProperties>";
+        let mut doc = crate::parse_html_with_scripting_unmaterialized(xml, false);
+        doc.apply_empty_ns_markers();
+        let root = doc.root();
+        crate::query::with_qualified_name_split(|| {
+            let hits = doc.query_selector_all(root, "coreProperties");
+            assert_eq!(hits.len(), 1, "qualified tag local split");
+            let got = doc.get(hits[0]).unwrap();
+            let crate::NodeKind::Element(e) = &got.kind else {
+                panic!("not an element");
+            };
+            assert_eq!(e.id.as_deref(), Some("target"), "hit = cp:coreProperties root");
+            assert_eq!(doc.query_selector_all(root, "*|coreProperties").len(), 1);
+            assert_eq!(
+                doc.query_selector_all(root, "COREPROPERTIES").len(),
+                1,
+                "ascii-case-insensitive local"
+            );
+            // 无前缀 type selector 按 localName any-ns 语义：dc:title 也命中 title
+            assert_eq!(doc.query_selector_all(root, "title").len(), 1);
+            assert_eq!(
+                doc.query_selector_all(root, "[*|lang]").len(),
+                1,
+                "any-ns attr local split"
+            );
+            assert!(
+                doc.query_selector_all(root, "[lang]").is_empty(),
+                "bare lang must not hit xml:lang"
+            );
+            // universal 不受扰：html/head/body 解析壳 + cp:coreProperties + dc:title
+            assert_eq!(doc.query_selector_all(root, "*").len(), 5, "universal unaffected");
+        });
+        // —— 守卫缺席负控（guard-off 逐点恒等）：限定名整体比对不拆 ——
+        assert!(
+            doc.query_selector_all(root, "coreProperties").is_empty(),
+            "guard-off: full qualified name miss"
+        );
+        assert!(
+            doc.query_selector_all(root, "[*|lang]").is_empty(),
+            "guard-off: xml:lang local miss"
+        );
+
+        // —— HTML `<a:b>`（guard-off 面恒等）：全名不拆 ——
+        let hdoc = crate::parse_html_with_scripting_unmaterialized("<body><a:b id=\"x\"></a:b></body>", false);
+        let hroot = hdoc.root();
+        assert!(
+            hdoc.query_selector_all(hroot, "b").is_empty(),
+            "HTML face keeps qualified name whole"
+        );
     }
 }

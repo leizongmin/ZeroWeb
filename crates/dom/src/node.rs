@@ -116,6 +116,19 @@ fn attr_full_name_eq(attr: &markup5ever::Attribute, s: &str) -> bool {
     &*attr.name.local == s
 }
 
+/// 刀k402（wptfyi-dom XML mime face）：any-ns local 比对。守卫在席且存储 local
+/// 含 `:` 时按限定名 **local 部**拆分比对（HTML tokenizer 视 `:` 为名字字符，
+/// `xml:lang` 的 local=`xml:lang` 整名存储——CSS Namespaces `[*|attr]` 按
+/// localName 语义须拆）；守卫缺席（HTML face / 既有路径）逐点恒等（整名比对）。
+/// 拆分规则单一来源 = [`crate::query::qualified_local_part`]。
+fn any_ns_local_eq(stored: &str, name: &str) -> bool {
+    if crate::query::qualified_split_active() && stored.contains(':') {
+        crate::query::qualified_local_part(stored) == name
+    } else {
+        stored == name
+    }
+}
+
 /// js-dom M4 R124：HTML class 属性分词——分隔符仅 **ASCII whitespace**（space / `\t` /
 /// `\n` / `\f` / `\r`，spec html-infrastructure「ascii whitespace」）。Rust
 /// [`str::split_whitespace`] 是 Unicode 空白集（U+00A0 / U+2000-200A / U+3000 等），
@@ -261,7 +274,9 @@ impl ElementData {
     /// name** 对任意命名空间命中（CSS Namespaces §attribute selectors `[*|attr]`
     /// 语义；限定名 `xlink:href` 的 local=href 命中），`false` 走既有限定名
     /// [`Self::get_attribute`]。local 比对沿用 [`Self::attr_name_effective`]（HTML
-    /// 元素查询名 ASCII 小写；SVG/MathML 原样大小写敏感）。
+    /// 元素查询名 ASCII 小写；SVG/MathML 原样大小写敏感）。刀k402：守卫域内
+    /// 存储 local 含 `:` 时按 local 部拆分（[`any_ns_local_eq`]——HTML tokenizer
+    /// 视 `:` 为名字字符不拆前缀）。
     /// https://www.w3.org/TR/css-namespaces/#css-attr-selectors
     pub fn get_attribute_any_ns(&self, name: &str, any_ns: bool) -> Option<String> {
         if !any_ns {
@@ -270,7 +285,7 @@ impl ElementData {
         let name = self.attr_name_effective(name);
         self.attributes
             .iter()
-            .find(|a| a.name.local.as_ref() == &*name)
+            .find(|a| any_ns_local_eq(a.name.local.as_ref(), &name))
             .map(|a| a.value.to_string())
     }
 
@@ -280,7 +295,9 @@ impl ElementData {
             return self.has_attribute(name);
         }
         let name = self.attr_name_effective(name);
-        self.attributes.iter().any(|a| a.name.local.as_ref() == &*name)
+        self.attributes
+            .iter()
+            .any(|a| any_ns_local_eq(a.name.local.as_ref(), &name))
     }
 
     /// 获取所有属性名。

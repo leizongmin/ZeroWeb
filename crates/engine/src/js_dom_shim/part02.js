@@ -6919,10 +6919,56 @@
     configurable: true,
     get: function () { return this._zwEncoding || 'UTF-8'; }
   });
-  _zwParsedDoc.prototype.querySelector = function (sel) {
-    if (typeof __zw_parse_html_query !== 'function') return null;
-    var arr = JSON.parse(__zw_parse_html_query(this._html, String(sel), '0'));
+  // 刀k402（wptfyi-dom）：XML mime face qS/qSA 共享查询通道。严格有效性门
+  //（先验后抛 SyntaxError——`__zw_selector_valid_strict`：forgiving `:is()`/
+  // `:where()` 实参语义 selectors-4 §4.5 ＋ attr 命名 ns 前缀拒）＋ qualified
+  // 拆分回调（`__zw_parse_html_query_xml`：限定名 tag/attr local 拆分匹配）。
+  // HTML mime（`_htmlDoc` 在席）与 raw 面（getElementById/getElementsByTagName
+  // 委托——id/tag 非选择器文法不得抛；gETN 按 spec 匹配 qualified name 全名）
+  // 恒走旧 `__zw_parse_html_query` 逐点恒等。
+  // https://dom.spec.whatwg.org/#dom-parentnode-queryselector
+  _zwParsedDoc.prototype._zwQueryK402 = function (sel, all, raw) {
+    var q = String(sel);
+    var xmlFace = !this._htmlDoc;
+    if (raw || !xmlFace) {
+      return JSON.parse(__zw_parse_html_query(this._html, q, all ? '1' : '0'));
+    }
+    if (typeof __zw_selector_valid_strict === 'function' &&
+        __zw_selector_valid_strict(q) !== '1') {
+      throw new (globalThis.DOMException || Error)(
+        "'" + q + "' is not a valid selector.", 'SyntaxError');
+    }
+    var probe = typeof __zw_parse_html_query_xml === 'function' ? __zw_parse_html_query_xml : __zw_parse_html_query;
+    return JSON.parse(probe(this._html, q, all ? '1' : '0'));
+  };
+  // 刀k402：doc 级 wrapper 缓存（XML mime face）——R158 per-element 缓存同构，
+  // 同节点同对象 spec 语义：本页 `doc.getElementById(id) === doc.querySelector(sel)`
+  // identity 断言（namespace-selector 簇 3 match 子测）。键 = tag\x1fid\x1fouter
+  //（子树变更自然 miss）；gEBI/gETN 委托 qS/qSA 同池归一。HTML mime 不缓存
+  //（既有行为逐点恒等不变）。上限 512 防爆（R158 同形）。
+  _zwParsedDoc.prototype._zwDocWrapKey = function (info) {
+    return String(info && info.tag || '') + '\x1f' + String(info && info.id || '') + '\x1f' + String(info && info.outer || '');
+  };
+  _zwParsedDoc.prototype._zwDocWrapGet = function (info) {
+    if (this._htmlDoc) return null;
+    try {
+      if (!this._zwQWrapMap || !(this._zwQWrapMap instanceof Map)) this._zwQWrapMap = new Map();
+      return this._zwQWrapMap.get(this._zwDocWrapKey(info)) || null;
+    } catch (_eK402wg) { return null; }
+  };
+  _zwParsedDoc.prototype._zwDocWrapSet = function (info, e) {
+    if (this._htmlDoc || !e) return;
+    try {
+      if (!this._zwQWrapMap || !(this._zwQWrapMap instanceof Map)) this._zwQWrapMap = new Map();
+      if (this._zwQWrapMap.size > 512) this._zwQWrapMap.clear();
+      this._zwQWrapMap.set(this._zwDocWrapKey(info), e);
+    } catch (_eK402ws) {}
+  };
+  _zwParsedDoc.prototype.querySelector = function (sel, _k402raw) {
+    var arr = this._zwQueryK402(sel, false, !!_k402raw) || [];
     if (!arr.length) return null;
+    var _k402c = this._zwDocWrapGet(arr[0]);
+    if (_k402c) return _k402c;
     // s244（html-semantics M2）：doc 级查询产物挂根上下文（元素级 `_zwWrapQ`
     // 同口径——快照 OPTION 邻接面 index/form 经根 html 行前缀解析祖先链，
     // matches 亦获文档上下文组合器面；此前产物无 `_zwRootHtml`，ownerDocument
@@ -6944,14 +6990,16 @@
     try {
       if (this.__zwCdTok114 && String(_e.textContent || '').indexOf('ZWC4:') !== -1) _e._ensureMutTree();
     } catch (_eK381cd) {}
+    this._zwDocWrapSet(arr[0], _e);
     return _e;
   };
-  _zwParsedDoc.prototype.querySelectorAll = function (sel) {
-    if (typeof __zw_parse_html_query !== 'function') return [];
-    var arr = JSON.parse(__zw_parse_html_query(this._html, String(sel), '1'));
+  _zwParsedDoc.prototype.querySelectorAll = function (sel, _k402raw) {
+    var arr = this._zwQueryK402(sel, true, !!_k402raw) || [];
     var out = [];
     for (var i = 0; i < arr.length; i++) {
-      var e = _zwParseElIfaceChain(new _zwParseEl(arr[i]));
+      var e = this._zwDocWrapGet(arr[i]);
+      if (e) { out.push(e); continue; }
+      e = _zwParseElIfaceChain(new _zwParseEl(arr[i]));
       try { e._zwRootHtml = this._html; } catch (_eS244rh2) {}
       // 刀k361：doc 级产物域章（querySelector 同注）。
       try { e._zwOwnerDoc = this; } catch (_eK361od2) {}
@@ -6961,15 +7009,18 @@
       try {
         if (this.__zwCdTok114 && String(e.textContent || '').indexOf('ZWC4:') !== -1) e._ensureMutTree();
       } catch (_eK381cd2) {}
+      this._zwDocWrapSet(arr[i], e);
       out.push(e);
     }
     return out;
   };
   _zwParsedDoc.prototype.getElementById = function (id) {
-    return this.querySelector('#' + String(id));
+    // 刀k402：raw 旗绕严格门（id 非选择器文法——XML face exotic id 不抛）。
+    return this.querySelector('#' + String(id), true);
   };
   _zwParsedDoc.prototype.getElementsByTagName = function (tag) {
-    return this.querySelectorAll(String(tag));
+    // 刀k402：raw 旗绕门＋守旧回调（qualified name 全名匹配不拆，gETN spec 形）。
+    return this.querySelectorAll(String(tag), true);
   };
   // 刀㊺d Face A（wptfyi-dom，trusted-types getAttributeType-namespace 21 子测，
   // F 根因 `doc.getElementsByTagNameNS is not a function`——forEach 首轮即抛、
@@ -8483,7 +8534,10 @@
     if (d.mimeType !== 'text/html') {
       var _r186m = /^[\s]*(?:<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>)*[\s]*<([A-Za-z_:][-A-Za-z0-9_:.]*)/.exec(html);
       if (_r186m) {
-        var _r186root = d.querySelector(_r186m[1]);
+        // 刀k402：raw 旗（tag 名非选择器文法——前缀限定根 `cp:coreProperties` 走
+        // strict 门会抛 SyntaxError；raw 通道守旧回调＝A 臂行为逐点恒等：直查
+        // miss → 冒号回退 walk 定位真根；非前缀根直查命中同旧）。
+        var _r186root = d.querySelector(_r186m[1], true);
         if (!_r186root && _r186m[1].indexOf(':') > 0) {
           // 刀k382（wptfyi-dom，scripting-support-disabled 7F「namespace prefix」案）：
           // 前缀限定根（`<xx:svg xmlns:xx=…>`）querySelector 直查 miss（CSS 前缀类型
