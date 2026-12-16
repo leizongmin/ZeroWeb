@@ -8913,7 +8913,15 @@
       Function: (function () {
         function BoundFunction() {
           var args302 = Array.prototype.slice.call(arguments);
-          var fn302 = Function.apply(null, args302);
+          // 刀k403：跨 realm Function 编译的 TT 态按构造器 realm 的 document
+          // 判（frame win 字面量闭包持有本帧 doc；R302 绑定构造器形态下宿主
+          // 跳板 this 恒 orig，无法经 this 传域——编译调用外围置 override 窗，
+          // part14 _zwTtCompileGate 优先读之。无 TT 帧文档不再吃主文档
+          // enforcement 外溢；默认政策回调重入由 save/restore 隔离）。
+          // https://w3c.github.io/trusted-types/dist/spec/#ensure-csp-does-not-block-string-compilation
+          var fn302 = (typeof globalThis.__zwTtWithDocEnforcement === 'function')
+            ? globalThis.__zwTtWithDocEnforcement(doc, function () { return Function.apply(null, args302); })
+            : Function.apply(null, args302);
           try {
             fn302._zwRealmWin = win;
             if (!globalThis.__zwRealmOf) globalThis.__zwRealmOf = new globalThis.Map();

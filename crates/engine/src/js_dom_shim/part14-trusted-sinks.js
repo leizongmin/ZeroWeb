@@ -99,6 +99,77 @@
     if (!ad || typeof ad !== 'object') return null;
     try { return _zwTtPerDocCsp44b.get(ad) || null; } catch (_e44bG) { return null; }
   };
+  // 刀k403（wptfyi-dom stream-html-with-trusted-types-adopt 族）：**按文档**
+  // 的 TT enforcement 判定——TT 门域是接收者/编译构造器 realm 的 node document
+  //（编译域见 spec EnsureCSPDoesNotBlockStringCompilation 按 constructor realm
+  // 的 CSP container），主文档全局态不再外溢到无 TT 的帧文档。判定序：
+  // 44b 帧自有交付记录优先（记录存在直返 .enforced）→ 主文档走既有全局路径
+  //（指纹缓存/闩锁/RO 名单全语义恒等）→ 其余文档 head meta 轻扫
+  // require-trusted-types-for 'script'（per-doc 指纹缓存；单次枚举同采指纹与
+  // 扫描对——返修② workers OOM 教训：热路径禁止重复 gETN 全量重建）。
+  // doc 缺席（null/非对象）回落全局判＝旧行为恒等。
+  // https://w3c.github.io/trusted-types/dist/spec/#ensure-csp-does-not-block-string-compilation
+  var _zwTtEnforcedForDocFp403 = typeof WeakMap === 'function' ? new WeakMap() : null;
+  var _zwTtEnforcedForDoc403 = function (doc) {
+    if (!doc || typeof doc !== 'object') return _zwTtEnforced();
+    if (_zwTtPerDocCsp44b) {
+      try {
+        var rec40b = _zwTtPerDocCsp44b.get(doc);
+        if (rec40b) return !!rec40b.enforced;
+      } catch (_e40bG) { }
+    }
+    try { if (doc === globalThis.document) return _zwTtEnforced(); } catch (_e40Main) { }
+    var pairs40 = [];
+    try {
+      var root40 = doc.head || doc;
+      var metas40 = root40.getElementsByTagName('meta');
+      for (var i40 = 0; i40 < metas40.length; i40++) {
+        var he40 = '', co40 = '';
+        try { he40 = String(metas40[i40].getAttribute('http-equiv') || ''); } catch (_e40q1) { }
+        try { co40 = String(metas40[i40].getAttribute('content') || ''); } catch (_e40q2) { }
+        pairs40.push([he40, co40]);
+      }
+    } catch (_e40q3) { pairs40 = []; }
+    var fp40 = '';
+    for (var f40 = 0; f40 < pairs40.length; f40++) {
+      fp40 += (f40 ? '\u0002' : '') + pairs40[f40][0] + '\u0001' + pairs40[f40][1];
+    }
+    if (_zwTtEnforcedForDocFp403) {
+      try {
+        var cached40 = _zwTtEnforcedForDocFp403.get(doc);
+        if (cached40 && cached40.fp === fp40) return cached40.val;
+      } catch (_e40c) { }
+    }
+    var val40 = false;
+    for (var s40 = 0; s40 < pairs40.length; s40++) {
+      if (String(pairs40[s40][0] || '').toLowerCase() !== 'content-security-policy') continue;
+      var directives40 = String(pairs40[s40][1] || '').split(';');
+      for (var d40 = 0; d40 < directives40.length; d40++) {
+        var dir40 = directives40[d40].trim();
+        if (dir40 === '') continue;
+        var sp40 = dir40.indexOf(' ');
+        var dn40 = (sp40 < 0 ? dir40 : dir40.slice(0, sp40)).toLowerCase();
+        if (dn40 === 'require-trusted-types-for') {
+          var dv40 = sp40 < 0 ? '' : dir40.slice(sp40 + 1).trim();
+          if (dv40.toLowerCase().indexOf("'script'") >= 0) { val40 = true; break; }
+        }
+      }
+      if (val40) break;
+    }
+    if (_zwTtEnforcedForDocFp403) {
+      try { _zwTtEnforcedForDocFp403.set(doc, { fp: fp40, val: val40 }); } catch (_e40s) { }
+    }
+    return val40;
+  };
+  // 刀k403：编译窗 frame TT 态 override（__zwTtWithDocEnforcement 置位、
+  // finally 复位；null＝无 override＝主文档全局判）。save/restore 形制抗默认
+  // 政策回调重入（政策内再触发 frame Function 编译时嵌套窗各归各 realm）。
+  var _zwTtDocEnfOverride403 = null;
+  var _zwTtWithDocEnforcement403 = function (doc, fn) {
+    var prev40 = _zwTtDocEnfOverride403;
+    _zwTtDocEnfOverride403 = _zwTtEnforcedForDoc403(doc);
+    try { return fn(); } finally { _zwTtDocEnfOverride403 = prev40; }
+  };
   var _zwTtParseCsp = function () {
     // 刀㊹b face P：帧自有交付记录优先——记录存在即整状态直返（帧 CSP 静态、
     // 生命周期随文档），不走主文档 meta 指纹缓存。
@@ -570,7 +641,10 @@
   // eval）由 §5.5 通用 eval 门接管（刀㉙——globalThis.eval 替换后直接 eval
   // 同样进门，见该节注记）。
   var _zwTtCompileGate = function (orig, args, sinkName) {
-    var enforced = _zwTtEnforced();
+    // 刀k403：enforced 判定优先读编译窗 override（__zwTtWithDocEnforcement 按
+    // 构造器 realm 的 document 判——主文档 enforcement 不外溢无 TT 帧文档；
+    // 无 override＝主文档全局判恒等）。
+    var enforced = _zwTtDocEnfOverride403 !== null ? _zwTtDocEnfOverride403 : _zwTtEnforced();
     var n = args.length;
     // 非 enforced：原参透传（TT 实例走原生 ToString 链、空参恒真，零变化）。
     if (!enforced) return orig.apply(globalThis, args);
@@ -1662,6 +1736,10 @@
 
   // ===== 7. 导出（globalThis 契约——part04 trap / part05 core / part03 Attr setter 消费）=====
   Object.defineProperty(globalThis, '__zwTtEnforced', { value: _zwTtEnforced, writable: true, configurable: true });
+  // 刀k403：按文档 TT 判定＋编译窗 override（part05 R302 绑定构造器编译窗 /
+  // part15 stream 接收者门消费——同上方导出契约形）。
+  Object.defineProperty(globalThis, '__zwTtEnforcedFor', { value: _zwTtEnforcedForDoc403, writable: true, configurable: true });
+  Object.defineProperty(globalThis, '__zwTtWithDocEnforcement', { value: _zwTtWithDocEnforcement403, writable: true, configurable: true });
   // 刀㉖：RO monitoring 活性查询导出（part04/05 等 IDL sink 前守卫扩臂消费——
   // 同 _zwTtEnforced 的导出契约形）。
   Object.defineProperty(globalThis, '__zwTtRoActive', { value: _zwRoActive, writable: true, configurable: true });

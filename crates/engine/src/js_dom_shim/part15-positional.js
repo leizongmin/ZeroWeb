@@ -1152,7 +1152,19 @@
     // 2. TT 门（仅 Unsafe；stream 无 html 实参——只验 default policy 存在性与
     // createParserOptions 能力）
     if (safe === false) {
-      var enforcedS = typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced();
+      // 刀k403：TT 态按**接收者 node document** 判（TT 门域＝receiver 的 node
+      // document——adoptNode 后随接收文档走，主文档 enforcement 不外溢无 TT
+      // 帧文档＝目标页循环 2 根因）。ShadowRoot（nodeType 11）ownerDocument
+      // 引擎形态恒空 → host 反查；其余走 self.ownerDocument；doc 缺席回落
+      // 全局判＝旧行为恒等（__zwTtEnforcedFor(null) 内部同回落）。
+      var _docR403 = null;
+      try {
+        if (self != null && self.nodeType === 11 && self.host != null) _docR403 = self.host.ownerDocument || null;
+        else if (self != null) _docR403 = self.ownerDocument || null;
+      } catch (_eDocR403) { _docR403 = null; }
+      var enforcedS = (typeof globalThis.__zwTtEnforcedFor === 'function')
+        ? globalThis.__zwTtEnforcedFor(_docR403)
+        : (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced());
       if (enforcedS) {
         var ttS = globalThis.trustedTypes;
         var defS = (ttS && ttS.defaultPolicy) || null;
