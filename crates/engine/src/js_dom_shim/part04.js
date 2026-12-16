@@ -11563,7 +11563,7 @@
               // appendChild 重插后 removed 标记残留使 parentNode getter（_zwIsRemoved
               // 短路返 null）恒 null、removal-pause tick 误判（track-remove-insert-
               // ready-state 的 host 通道缺口根因之一）。
-              try { if (typeof _zwUnmarkRemoved === 'function') _zwUnmarkRemoved(_r334ChildSel); } catch (_e334um) {}
+              try { if (typeof _zwUnmarkRemoved === 'function') _zwUnmarkRemoved(_r334ChildSel); if (child) _zwUnmarkRemovedNode(child); } catch (_e334um) {}
               // R5250：sel 子重插清除收养章（XLV 同款对称面——showModal fully-active 门）。
               // k199：handle 子同款（Leg C detached 收养回流面；主树重挂路径收养章门）。
               try { if (typeof _zwUnmarkAdoptDocSel === 'function') _zwUnmarkAdoptDocSel(_r334ChildSel); } catch (_e5250um2) {}
@@ -11627,7 +11627,7 @@
             // 直 eval）并抢置 run-once 章 → append 时点 prepare 被跳过（执行丢失，
             // 语料 [SET,APPEND] 静默形）。父的真重连由它作为 child 被 append 时的
             // 下方 child 分支清除——墓碑消费点唯一化。child 的墓碑清除不受影响。
-            if (child && child.__zwSelector) _zwUnmarkRemoved(child.__zwSelector);
+            if (child) _zwUnmarkRemovedNode(child); // 刀k403：节点锚定全键域墓碑清除（sel 注入形＋mark 登记键＋#id 形＋handle 表）
             // R5250：重插主文档树清除 sel 收养章（showModal fully-active 门对称面——
             // 回插后 node document 恢复 active document）。k199：handle 键控同款
             //（__zwAdoptDocByHandle 表——Leg C detached 收养回流面，DOMPurify
@@ -12171,8 +12171,7 @@
               if (typeof _zwUnmarkRemovedHandle === 'function') {
                 for (var ci86 = 0; ci86 < ceAdded.length; ci86++) {
                   var ca86 = ceAdded[ci86];
-                  if (ca86 && ca86.__zwHandle) _zwUnmarkRemovedHandle(ca86.__zwHandle);
-                  if (ca86 && ca86.__zwSelector && typeof _zwUnmarkRemoved === 'function') _zwUnmarkRemoved(ca86.__zwSelector);
+                  if (ca86) _zwUnmarkRemovedNode(ca86); // 刀k403：节点锚定全键域墓碑清除（原 handle＋sel 注入形两清的并集超集）
                   // R5250：append 重插清除 sel 收养章（fully-active 门对称面）。
                   // k199：handle 键控同款（主树接收者门）。
                   if (ca86 && ca86.__zwSelector && typeof _zwUnmarkAdoptDocSel === 'function') _zwUnmarkAdoptDocSel(ca86.__zwSelector);
@@ -13358,7 +13357,7 @@
                 _zwK263SnapshotContentBeforeDetach(child);
               }
               try { if (typeof __zw_remove === 'function') __zw_remove(_r125Wire); } catch (_eR125r) {}
-              _zwMarkRemoved(_r125Sel);
+              _zwMarkRemoved(_r125Sel, child && child.__zwHandle);
               // d61（wptfyi-editing T1 dead-anchor，2026-11-19）：摘挂 wire 章 stamp——
               // CE 域线章重算后摘挂键（`父 > tag:nth-child(k)`）与身份章分叉；同批
               // 摘→重插（join 移动面）的回插 child_selector 若仍用身份章，引擎 R361
@@ -13794,7 +13793,7 @@
               // removed 标记残留使 _zwIsConnected 恒 false，closedby/getAttribute 活读
               // 随连接视图丢失（corner-cases focusin removes-and-reinserts 臂：R4600
               // focusing steps 让 focusin 真实触发后暴露的面）。
-              try { if (typeof _zwUnmarkRemoved === 'function') _zwUnmarkRemoved(_r334bChildSel); } catch (_e334bum) {}
+              try { if (typeof _zwUnmarkRemoved === 'function') _zwUnmarkRemoved(_r334bChildSel); if (newNode) _zwUnmarkRemovedNode(newNode); } catch (_e334bum) {}
               // R5250：带位变体重插清除 sel 收养章（R334 appendChild 同款对称面）。
               // k199：handle 键控同款（主树接收者门）。
               try { if (typeof _zwUnmarkAdoptDocSel === 'function') _zwUnmarkAdoptDocSel(_r334bChildSel); } catch (_e5250um) {}
@@ -14669,8 +14668,7 @@
                 var _ibAdd = ceAdded || [newNode];
                 for (var ci87 = 0; ci87 < _ibAdd.length; ci87++) {
                   var ia87 = _ibAdd[ci87];
-                  if (ia87 && ia87.__zwHandle) _zwUnmarkRemovedHandle(ia87.__zwHandle);
-                  if (ia87 && ia87.__zwSelector && typeof _zwUnmarkRemoved === 'function') _zwUnmarkRemoved(ia87.__zwSelector);
+                  if (ia87) _zwUnmarkRemovedNode(ia87); // 刀k403：节点锚定全键域墓碑清除（原 handle＋sel 注入形两清的并集超集）
                   // R5250：insertBefore 重插清除 sel 收养章（R87 恢复段对称面）。
                   if (ia87 && ia87.__zwSelector && typeof _zwUnmarkAdoptDocSel === 'function') _zwUnmarkAdoptDocSel(ia87.__zwSelector);
                 }
@@ -15119,7 +15117,7 @@
               } catch (_e38pp) {}
               _zwRemoveIframeWindowClientForNode(oldChild);
               __zw_remove(oldChild.__zwSelector);
-              _zwMarkRemoved(oldChild.__zwSelector);
+              _zwMarkRemoved(oldChild.__zwSelector, oldChild && oldChild.__zwHandle);
               // R140：live childNodes 同步（replaceChild 的 remove 段）。
               try {
                 if (globalThis._zwLiveNLSync && sel && globalThis._zwLiveNLSync[sel]) {
@@ -15485,7 +15483,7 @@
               _zwK260SnapshotAttrsBeforeRemove(ceSelf, sel);
               _zwK263SnapshotContentBeforeDetach(ceSelf);
               __zw_remove(_k261Wire);
-              _zwMarkRemoved(sel);
+              _zwMarkRemoved(sel, handle);
               try { ceSelf.__zwLastRemoveWireSel = _k261Wire; } catch (_eK261s) {}
             }
             // WAB2-M3-s2：移除子树含全屏元素 → fullscreenElement 同步置 null + 异步 change
@@ -15631,7 +15629,7 @@
               _insertAdjacentVariadic(sel, 'beforebegin', arguments, false);
               _zwRemoveIframeWindowClientForNode(_makeProxy(sel, handle));
               if (handle) { __zw_remove_handle(handle); if (typeof _zwMarkRemovedHandle === 'function') _zwMarkRemovedHandle(handle); }
-              else { __zw_remove(sel); if (typeof _zwMarkRemoved === 'function') _zwMarkRemoved(sel); }
+              else { __zw_remove(sel); if (typeof _zwMarkRemoved === 'function') _zwMarkRemoved(sel, handle); }
               // R5246（html-semantics M2 切片 43）：self-removal 的**父桶记账**——上方两路只
               // 覆盖 apply 面（Remove/RemoveHandle mutation）与 sel/handle 字符串标记表
               //（parentNode/isConnected 读），合并视图子读（childNodes overlay
@@ -15752,7 +15750,7 @@
                 if (!_rkN || !_rkN.__zwHandle) continue;
                 try { __zw_insert_before(_rkPSel, _rkN.__zwHandle, handle); } catch (_eRkIb) {}
                 try {
-                  if (typeof _zwUnmarkRemovedHandle === 'function') _zwUnmarkRemovedHandle(_rkN.__zwHandle);
+                  if (_rkN) _zwUnmarkRemovedNode(_rkN); // 刀k403：节点锚定全键域墓碑清除（原 handle 单清的超集）
                 } catch (_eRkUm) {}
                 // 反链直写（_insertAdjacentVariadic handle 直项 k241 同形）——s165 臂无
                 // 本地记账，overlay 同 turn 可见性由本直写保证（R51 汇流点重复记账有
@@ -21968,7 +21966,7 @@
               // 查询门须立即反映，host 快照未换代仍含旧元素——WPT "remove id attribute via
               // outerHTML"）② 新 id 元素进 pending 查询面（WPT "add id attribute via
               // outerHTML"——querySelector 读 stale 快照 miss，新元素无回落可见性）。
-              _zwMarkRemoved(sel);
+              _zwMarkRemoved(sel, handle);
               for (var _ohI = 0; _ohI < _ohAdded.length; _ohI++) {
                 var _ohN = _ohAdded[_ohI];
                 if (_ohN && _ohN.id && typeof _zwPAIdAdd === 'function') _zwPAIdAdd(_ohN);

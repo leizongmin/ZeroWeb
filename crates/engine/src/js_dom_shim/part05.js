@@ -5824,7 +5824,7 @@
         }
         if (c && c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_e174r) {} }
         _zwSafePush(el.childNodes, c); _zwK91Set(c, 'parentNode',  el);
-        if (c && c.__zwHandle && typeof _zwUnmarkRemovedHandle === 'function') _zwUnmarkRemovedHandle(c.__zwHandle);
+        if (c) _zwUnmarkRemovedNode(c); // 刀k403：节点锚定全键域墓碑清除（原 handle 单清的超集）
         _r308Invalidate(el);
         // WC-M1 切片 3：工厂元素的 CE 连接态派发（part03 _ceApplyConn 消费——
         // WPT reactions testNodeConnector 的 `newDoc.documentElement.appendChild`
@@ -23907,8 +23907,7 @@
               // dialog show/showModal 全族「not connected」误抛；toggle-events cleanup
               // prepend 链断言面）。
               try {
-                if (typeof _zwUnmarkRemovedHandle === 'function') _zwUnmarkRemovedHandle(_r321c.__zwHandle);
-                if (_r321c.__zwSelector && typeof _zwUnmarkRemoved === 'function') _zwUnmarkRemoved(_r321c.__zwSelector);
+                if (_r321c) _zwUnmarkRemovedNode(_r321c); // 刀k403：节点锚定全键域墓碑清除（原 handle＋sel 注入形两清的并集超集）
               } catch (_e4200um) {}
               // R321：JS 侧反链记账（appendChild 的 R51 同款——host wire 不写 JS 注册表，
               // 不记则 childNodes 融合视图的 overlay / live collection 并入的 _zwMutationInDoc
@@ -23940,8 +23939,7 @@
           // R4200：重插清同步移除标记（fragment 展开路径同款——prepend/append/before/
           // after 共用本函数，标记残留使后续 show/showModal「not connected」误抛）。
           try {
-            if (typeof _zwUnmarkRemovedHandle === 'function') _zwUnmarkRemovedHandle(item.__zwHandle);
-            if (item.__zwSelector && typeof _zwUnmarkRemoved === 'function') _zwUnmarkRemoved(item.__zwSelector);
+            if (item) _zwUnmarkRemovedNode(item); // 刀k403：节点锚定全键域墓碑清除（原 handle＋sel 注入形两清的并集超集）
           } catch (_e4200um2) {}
           // R4600（html-semantics s26）：JS 侧反链记账（fragment 展开分支 R321 同款）
           // ——直接 handle 项（createElement 节点）经 before/after/replaceWith 入 sel
@@ -23976,7 +23974,7 @@
           // R4200：清同步移除标记（handle 项同款——remove() 后 prepend 重插，标记
           // 残留使 isConnected/parentNode getter 恒 disconnected/null）。
           try {
-            if (typeof _zwUnmarkRemoved === 'function') _zwUnmarkRemoved(item.__zwSelector);
+            if (item) _zwUnmarkRemovedNode(item); // 刀k403：节点锚定全键域墓碑清除（原 sel 注入形单清的超集）
           } catch (_e4200um3) {}
           // R334 同款同步可见性：pending 父槽（parentNode getter 在 host 异步 apply
           // 前即返新父）+ 重解析索引（getElementById 同 turn 可见）+ 兄弟基缓存失效。
@@ -24315,7 +24313,7 @@
         __zw_insert_adjacent_sel_element(sel, 'beforeend', item.__zwSelector);
         // R4200：清同步移除标记（remove→append 重插面，标记残留 isConnected 恒 false）。
         try {
-          if (typeof _zwUnmarkRemoved === 'function') _zwUnmarkRemoved(item.__zwSelector);
+          if (item) _zwUnmarkRemovedNode(item); // 刀k403：节点锚定全键域墓碑清除（原 sel 注入形单清的超集）
         } catch (_e4200umA) {}
         // R4200：同步可见性——pending 父槽（parentNode getter 在 host 异步 apply
         // 前即返新父）+ 重解析索引（同 turn getElementById 可见）+ 兄弟基缓存失效。

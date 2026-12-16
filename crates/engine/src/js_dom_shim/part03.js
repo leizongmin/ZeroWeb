@@ -31864,9 +31864,16 @@
   // 须立即返 null（host mutation 异步应用，快照仍含该元素；2d.shadow.attributes.
   // shadowColor.current.removed：remove 后 currentColor 解析为黑）。
   var _zwRemovedSels = {};
-  function _zwMarkRemoved(sel) {
+  // 刀k403：mark 键登记（handle 锚定）——移除 proxy 的绑定 sel 键域随查询路径而异
+  //（id 形/结构形，同节点跨测试多 proxy 并存），重插 unmark 侧仅知 child.__zwSelector
+  //（注入形）——跨 proxy 键域错位使墓碑残留（popover-focus.html 实测：mark
+  // '#popover-id' ↔ unmark 'body > div:nth-child(2)'，残留键致后续 showPopover
+  // InvalidStateError）。mark 时把 sel 键挂到节点 handle 名下，重插 unmark 全数清除。
+  var _zwRemovedKeysByHandle = {};
+  function _zwMarkRemoved(sel, h) {
     if (sel) {
       _zwRemovedSels[sel] = true;
+      try { if (h) { var _mkH = String(h); (_zwRemovedKeysByHandle[_mkH] = _zwRemovedKeysByHandle[_mkH] || []).push(sel); } } catch (_eMkReg) {}
       // uievents-compat M3 尾簇 5：hover 元素被移除（后续可能原位重插入）→ 记重入
       // 旗标——下一指针事件对回连的 hover 元素补派 over/enter（insert-under-cursor
       // 语义；WPT after_target_appended moved variant 断言面）。
@@ -31928,6 +31935,24 @@
   function _zwUnmarkRemovedHandle(h) {
     if (h) delete _zwRemovedHandles[h];
   }
+  // 刀k403：重插墓碑清除（节点锚定全键域）——mark 侧键＝移除 proxy 的绑定 sel（id 形
+  // 或结构形，proxy 依查询路径而异）＋handle 表双写（part04 remove 臂）；unmark 侧
+  // 旧形只清 child.__zwSelector（注入结构形）——键域错位残留见 _zwRemovedKeysByHandle
+  // 注。本 helper 从节点派生全部可清域一并清：mark 登记键＋当前注入形＋`#id` 形
+  //（单段章无漂移面，k261 注）＋handle 表。part04/05/06 重插臂单点换用。
+  function _zwUnmarkRemovedNode(node) {
+    var _uH = node && node.__zwHandle ? String(node.__zwHandle) : null;
+    try {
+      if (_uH && _zwRemovedKeysByHandle[_uH]) {
+        var _uKeys = _zwRemovedKeysByHandle[_uH];
+        for (var _uI = 0; _uI < _uKeys.length; _uI++) _zwUnmarkRemoved(_uKeys[_uI]);
+        delete _zwRemovedKeysByHandle[_uH];
+      }
+    } catch (_eUk0) {}
+    try { if (node && node.__zwSelector) _zwUnmarkRemoved(node.__zwSelector); } catch (_eUk1) {}
+    try { var _uKId = node && node.id; if (_uKId) _zwUnmarkRemoved('#' + _uKId); } catch (_eUk2) {}
+    try { if (_uH) _zwUnmarkRemovedHandle(_uH); } catch (_eUk3) {}
+  }
   // R379/pa2a（js-dom M4）：**apply 代际令牌**（pending-apply RFC §2 pa2 的 shim 侧
   // 半边）——host apply 完成（`apply_pending_shared_mutations` 落活 DOM + 快照换代）
   // 后调用 `__zw_apply_generation_bump`：host 真相已更新，本 turn 内的同步补偿状态
@@ -31946,6 +31971,7 @@
     globalThis.__zwPa2ClearRemovedTables = function () {
       for (var k1 in _zwRemovedSels) { if (Object.prototype.hasOwnProperty.call(_zwRemovedSels, k1)) delete _zwRemovedSels[k1]; }
       for (var k2 in _zwRemovedHandles) { if (Object.prototype.hasOwnProperty.call(_zwRemovedHandles, k2)) delete _zwRemovedHandles[k2]; }
+      for (var k3 in _zwRemovedKeysByHandle) { if (Object.prototype.hasOwnProperty.call(_zwRemovedKeysByHandle, k3)) delete _zwRemovedKeysByHandle[k3]; }
     };
   } catch (_ePa2clr) {}
   function _zwIsRemovedNode(node) {
@@ -34013,7 +34039,7 @@
     // WC-M3 切片 3：plain 世界 slotchange 微任务（host light 子增删改变分配）。
     if (typeof globalThis.__zwQueuePlainSlotchange === 'function') globalThis.__zwQueuePlainSlotchange(node);
     // R87：入树清移除标记（恢复段 insertBefore 后迭代器重新命中）。
-    if (c && c.__zwHandle && typeof _zwUnmarkRemovedHandle === 'function') _zwUnmarkRemovedHandle(c.__zwHandle);
+    if (c) _zwUnmarkRemovedNode(c); // 刀k403：节点锚定全键域墓碑清除（原 handle 单清的超集）
     // s10k30 刀㉚（wptfyi-dom）：plain 树 insertBefore 的 CE 连接派发——环 A
     //（_zwMElAppendChild 尾部）对偶面缺失：`newDoc.documentElement.prepend(inst)`
     // 与 Range.insertNode 等经 R117 mixin → insertBefore → R219 own 委派直达本
@@ -41645,6 +41671,7 @@ return e;
         try {
           if (c && c.__zwSelector && !c.__zwHandle && typeof _zwUnmarkRemoved === 'function') {
             _zwUnmarkRemoved(c.__zwSelector);
+            _zwUnmarkRemovedNode(c); // 刀k403：补 mark 登记键＋#id 形全清（handle 分支由 part04 appendChild 承载）
           }
         } catch (_eXliiiUnmark) {}
         // R370（js-dom M4）：detached/iframe 子文档 body 的 childList **独立派发**——

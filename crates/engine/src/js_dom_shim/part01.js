@@ -2077,6 +2077,7 @@
     // 刀171：spec focusPreviousElement 缺省 true（hidePopover/togglePopover/invoker
     // hide/close request 面）；light dismiss、show walk、showModal 显式 false。
     if (focusRestore === undefined) focusRestore = true;
+    var _pv5400reg = _zwTopLayer[key]; // 刀k403：hide 入口先捕注册表锚定 proxy（delete 先于还原臂）——还原臂 proxyCache 键在 hide 收尾 delete 后失效，错失锚定 proxy 使 autofocus 还原落空（popover-focus corner-cases autofocus child/multiple children 实测翻绿面）
     if (_zwPopoverTypeOrImplicit(sel, handle) === null && !attrChangeHide) throw new (globalThis.DOMException || DOMException)('hidePopover: not a popover element', 'NotSupportedError');
     if (!_zwTopLayer[key]) return;
     // 刀k313：showing modal dialog 的 hidePopover → InvalidStateError（spec check
@@ -2145,7 +2146,7 @@
       if (_pv5400Pf && focusRestore) {
         var _pv5400Ok = false;
         try {
-          var _pv5400P = _proxyCache ? _proxyCache[key] : null;
+          var _pv5400P = (_pv5400reg && typeof _pv5400reg === 'object') ? _pv5400reg : (_proxyCache ? _proxyCache[key] : null); // 刀k403：注册表锚定优先（hide 入口快照）
           if (!_pv5400P && key && key.charAt(0) === '@') {
             try { _pv5400P = _zwPvAdoptLiveProxy(key) || _pv5400P; } catch (_ePv5400Lv) {}
           }
