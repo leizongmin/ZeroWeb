@@ -9410,10 +9410,14 @@
             if (_r313Tag === 'BUTTON' || _r313Tag === 'INPUT' || _r313Tag === 'SELECT'
                 || _r313Tag === 'TEXTAREA' || _r313Tag === 'FIELDSET'
                 || _r313Tag === 'OPTGROUP' || _r313Tag === 'OPTION') {
+              // s211：disabled 判定收编共享帮手 `_zwFeDisabled`（concept-fe-disabled
+              // 单源）——补 disabled fieldset 祖先传染（legend 首子豁免同源；R313 旧
+              // 自连属性读对 click-bail-on-disabled 语料 fieldset 直下 input .click()
+              // 两案恒派发＝F 面；own-attr 直连面行为不变）。select/optgroup 传播臂
+              // 同源收编。
+              // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-disabled
               try {
-                var _r313Dis = handle ? __zw_has_attr_handle(handle, 'disabled')
-                  : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'disabled') : __zw_has_attr(sel, 'disabled'));
-                if (_r313Dis === '1') return;
+                if (_zwFeDisabled(sel, handle)) return;
               } catch (_e313d) {}
             }
             // s186（HTML user activation）：INPUT 拾取器类型 click() 消费瞬态激活
@@ -12970,6 +12974,15 @@
                 "Failed to execute 'removeChild' on 'Node': The node to be removed is not a child of this node.",
                 'NotFoundError');
             }
+            // M2-S4E：removeChild unfocus（spec unfocusing steps——被移节点即焦点元素时
+            // blur/focusout 落旧焦点、activeElement 回落 body）。el.remove() 臂与
+            // _zwMElRemoveChild plain 臂已有，本 trap 入口旧缺——「连接后聚焦再
+            // remove」此前全靠 activeElement getter 的 isConnected 惰性校验在**读时**
+            // 回落（无 blur/focusout 派发），removeChild+appendChild 背靠背回插窗内
+            // 锚未清＝active-element 语料「re-adding … does not make it active again」
+            // 脸根因。子树含焦点的移除面仍 defer（helper 限定被移节点即焦点元素）。
+            // https://html.spec.whatwg.org/multipage/interaction.html#unfocusing-steps
+            try { if (typeof _zwUnfocusIfFocused === 'function') _zwUnfocusIfFocused(child); } catch (_eUfRc4) {}
             // R87：注册文本子（textContent= 建的静态包装节点，无 __zwHandle）——旧直接
             // 静默 no-op（WPT NodeIterator-removal 的 `paras[0].parentNode.removeChild(
             // paras[0].firstChild)`：移除不生效 + 迭代器不 retarget）。经注册表注销
@@ -21199,6 +21212,31 @@
                 } catch (_eIhAttrPurge) {}
               }
             }
+            // M2-S4E：bulk 替换 unfocus（spec unfocusing steps——被整替子树含焦点元素
+            // 时同步 unfocus：blur/focusout 落旧焦点、activeElement 回落 body）。
+            // `_zwMElRemoveChild` 单子臂／`_zwInnerHTMLSet` plain bulk 臂同语义对偶；
+            // sel 臂旧缺 → `parent.innerHTML=''` 后焦点锚滞留被移子（getter isConnected
+            // 惰性校验等引擎 apply，同步断言窗不触发）＝active-element 语料
+            // 「focused element disappears」脸，且毒化后续 removeChild unfocus 键比对
+            // （focus-fixup 键域漂移窗）。handle 域只查目标自身，子树含焦点 defer（既有口径）。
+            // https://html.spec.whatwg.org/multipage/interaction.html#unfocusing-steps
+            try {
+              var _ihAe = (typeof document !== 'undefined') ? document.activeElement : null;
+              if (_ihAe && typeof _zwUnfocusIfFocused === 'function'
+                  && _ihAe !== document.body) {
+                var _ihAeSel = null, _ihAeHnd = null;
+                try { _ihAeSel = _ihAe.__zwSelector || null; } catch (_eIhAeS) {}
+                try { _ihAeHnd = _ihAe.__zwHandle; } catch (_eIhAeH) {}
+                var _ihAeIn = false;
+                if (handle) {
+                  _ihAeIn = (_ihAeHnd != null && _ihAeHnd === handle);
+                } else if (_ihAeSel) {
+                  _ihAeIn = (_ihAeSel === sel
+                    || (typeof __zw_contains === 'function' && __zw_contains(sel, _ihAeSel) === '1'));
+                }
+                if (_ihAeIn) _zwUnfocusIfFocused(_ihAe);
+              }
+            } catch (_eIhAeUf) {}
             if (handle) __zw_set_inner_html_handle(handle, _ihVal);
             else {
               // 刀121b：setter 管道旗标（part06 document.querySelector 分派门

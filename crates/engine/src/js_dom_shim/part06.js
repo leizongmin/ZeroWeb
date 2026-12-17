@@ -21221,6 +21221,30 @@
       try { a = sel._anchorNode; f = sel._focusNode; } catch (_eSa) {}
       if (a && _inside(a)) return;
       if (f && _inside(f)) return;
+      // 刀k433：focusing steps 文本类输入聚焦落位——document selection 收拢到
+      // 焦点元素在其 parentNode childNodes 中的位置（focus-selection.html 断言
+      // 面：text/number 输入 focus 后 getRangeAt(0) = (parentNode, indexOf)，
+      // 含元素间空白文本节点的子索引；button/submit 两案本臂不命中＝选区不动）。
+      // text-like 类型集按 spec input type attr 枚举；缺值/非法值默认 text
+      // （invalid value default）故按排除法判定。refocus 保持门同上文先跑。
+      // https://html.spec.whatwg.org/multipage/interaction.html#focusing-steps
+      var _tlTag = '';
+      try { _tlTag = String(hostProxy.tagName || '').toUpperCase(); } catch (_eTlTg) {}
+      if (_tlTag === 'INPUT') {
+        var _tlType = '';
+        try { _tlType = String(hostProxy.getAttribute('type') || '').toLowerCase(); } catch (_eTlTy) {}
+        if (['button','submit','reset','checkbox','radio','file','image','range','color','hidden'].indexOf(_tlType) < 0) {
+          var _tlParent = null;
+          try { _tlParent = hostProxy.parentNode; } catch (_eTlP) {}
+          if (_tlParent && _tlParent.childNodes) {
+            var _tlIdx = -1;
+            for (var _tlI = 0; _tlI < _tlParent.childNodes.length; _tlI++) {
+              if (_tlParent.childNodes[_tlI] === hostProxy) { _tlIdx = _tlI; break; }
+            }
+            if (_tlIdx >= 0) { sel.collapse(_tlParent, _tlIdx); return; }
+          }
+        }
+      }
       // richly editable 门：**焦点目标自身**是 editing host（自身 contenteditable
       // 显式 true 态——'' 属性或 true；IDL contentEditable 继承态返 'inherit' 不
       // 计）。不沿祖先链放宽：Chromium SetSelectionFromNone 只挂宿主本体聚焦，
