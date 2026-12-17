@@ -789,3 +789,7 @@ include!("js_dom_bridge_tests/part265_k407_removed_id_hint_value_sweep.rs");
 // getter（invalid 即停＋缺省 true）＋原样反射 setter＋DOMParser 继承走查
 //（spellcheck 同族三分歧，面注释见文件头）。
 include!("js_dom_bridge_tests/part266_k421_writingsuggestions_pins.rs");
+// 刀k422（wptfyi-html，2026-12-17）：编辑域反射簇常驻钉——contentEditable 枚举
+// setter 规范化＋isContentEditable 继承/designMode＋autocapitalize/autocorrect
+// form-owner 继承＋spellcheck 默认语义＋hidden until-found 字符串态（面注释见文件头）。
+include!("js_dom_bridge_tests/part267_k422_editing_reflection_pins.rs");

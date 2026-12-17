@@ -49789,6 +49789,22 @@ return e;
               && _checkedDirtyState[key] !== undefined) {
             return _checkedDirtyState[key] === true;
           }
+          // 刀k422（wptfyi-html）：hidden until-found 字符串态（spec HTML `hidden`
+          // enumerated——hidden-idl.html 22 案 chrome 对账定谳）：缺属性 → false
+          //（boolean）；ASCII-CI "until-found" → **字符串** "until-found"（'UNTIL-F
+          // OUND' 归一小写；"untıl-found" U+0131 / "untİl-found" U+0130 非命中 →
+          // true）；余（'' / "true" / "foo" 等任意在场值）→ true。旧实现恒 boolean
+          // 存在性（until-found 三案误 boolean true）。
+          // https://html.spec.whatwg.org/multipage/interaction.html#dom-hidden
+          if (prop === 'hidden') {
+            var hfRaw = handle ? __zw_get_attr_handle(handle, 'hidden')
+              : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'hidden') : __zw_get_attr(sel, 'hidden'));
+            var hfPresent = (handle ? __zw_has_attr_handle(handle, 'hidden')
+              : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'hidden') : __zw_has_attr(sel, 'hidden'))) === '1';
+            if (!hfPresent) return false;
+            if (_zwAsciiLower(hfRaw) === 'until-found') return 'until-found';
+            return true;
+          }
           // boolean reflected property（checked/hidden/disabled）——属性存在性。R2997：sel-based 改 latest-wins
           // （`__zw_has_attr_lw`）反映同批 SetAttr/RemoveAttr / `.checked=` setter 推的 mutation（旧读纯快照
           // `__zw_has_attr` → removeAttribute / .checked=false / .hidden=true 后 stale）。typeof guard 回落纯快照。
@@ -51505,11 +51521,31 @@ return e;
         if (prop === 'contentEditable') {
           return _contentEditableState(key, sel, handle);
         }
-        // `el.isContentEditable`——计算 bool：contentEditable 处 true 状态（空串 / case-insensitive "true"）→
-        // true，余（含 false / inherit / 缺省）→ false。**简化**：不沿祖先链解析 'inherit'（spec：inherit 时看
-        // 最近可编辑祖先）——本沙箱无渲染期可编辑态，元素自身 true 状态即 true。经 [`_contentEditableState`]。
+        // `el.isContentEditable`——计算 bool（刀k422 全语义，wptfyi-html
+        // user-interaction-editing-* 对账）：designMode 'on' → 全文档可编辑；own
+        // true/plaintext-only 态 → true（editing host）；own false → false；inherit 态
+        //（缺省/非法）→ 最近祖先有效关键字上行（invalid 跳过，`_parentNodeFor` +
+        // parentElement 64 步界，k421 writingSuggestions 祖先步同形）。旧实现仅
+        // own === 'true'（plaintext-only 误 false、无继承无 designMode）。
+        // https://html.spec.whatwg.org/multipage/interaction.html#dom-iscontenteditable
         if (prop === 'isContentEditable') {
-          return _contentEditableState(key, sel, handle) === 'true';
+          if (typeof _zwDesignMode !== 'undefined' && _zwDesignMode === 'on') return true;
+          var icSt = _contentEditableState(key, sel, handle);
+          if (icSt === 'true' || icSt === 'plaintext-only') return true;
+          if (icSt === 'false') return false;
+          var icAnc = null;
+          try { icAnc = _parentNodeFor(sel, handle, true); } catch (_eK422ic) { icAnc = null; }
+          var icWalk = 0;
+          while (icAnc && icWalk++ < 64) {
+            var icAt = null;
+            try { icAt = icAnc.getAttribute('contenteditable'); } catch (_eK422ia) { icAt = null; }
+            if (icAt != null) {
+              var icASt = _zwCeAttrState(icAt, true);
+              if (icASt !== 'inherit') return icASt !== 'false';
+            }
+            try { icAnc = icAnc.parentElement; } catch (_eK422pe) { icAnc = null; }
+          }
+          return false;
         }
         // `el.accessKey`——反射 accesskey 属性（无 → ''）；同步 set→get 优先读缓存。
         if (prop === 'accessKey') {

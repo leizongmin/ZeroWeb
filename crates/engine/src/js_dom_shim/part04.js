@@ -602,9 +602,24 @@
             }
             return 'true'; // 全链无属性：根缺省 true 态（spec missing value default）
           }
-          var rfRaw = handle ? __zw_get_attr_handle(handle, prop) : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, prop) : __zw_get_attr(sel, prop));
-          rfRaw = (rfRaw == null) ? '' : String(rfRaw).toLowerCase();
-          if (prop === 'spellcheck') return rfRaw !== 'false'; // "false"→false，余（含缺省）→true（spec 默认 true）
+          // 刀k422（wptfyi-html）：spellcheck 全语义（spec concept-spellcheck-default
+          // ——spellcheck-default-behavior.html 5 案对账定谳）：own 属性 ASCII-CI
+          // "false"→false、true/''→true、invalid → inherit（走默认/上行，与 k421
+          // writingSuggestions「invalid 即停」相反——spellcheck garbage 不停）；缺省
+          // 走 [`_zwSpellcheckDefault`]（password false-by-default / textarea 与
+          // text 类 input true-by-default / editing-host true-by-default / 祖先链）。
+          // 旧实现 `!== 'false'`（无 presence 区分、无默认、无继承）。
+          if (prop === 'spellcheck') {
+            var scRaw = handle ? __zw_get_attr_handle(handle, 'spellcheck') : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'spellcheck') : __zw_get_attr(sel, 'spellcheck'));
+            var scPresent = (handle ? __zw_has_attr_handle(handle, 'spellcheck') : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'spellcheck') : __zw_has_attr(sel, 'spellcheck'))) === '1';
+            if (scPresent) {
+              var scLo = _zwAsciiLower(scRaw);
+              if (scLo === 'false') return false;
+              if (scLo === 'true' || scRaw === '') return true;
+              // invalid → inherit（默认/上行）
+            }
+            return _zwSpellcheckDefault(sel, handle);
+          }
           // 刀k292（wptfyi-html）：translate 枚举 ASCII 大小写不敏感（"YeS"→yes；
           // "yeſ" 非法——ASCII-CI 不折叠 U+017F）；spec 三态 default——missing/
           // invalid → Inherit（祖先链上行），**empty → Yes**（translate="" 恒
@@ -654,6 +669,60 @@
             }
             return true; // 全链无关键字：根（html 元素 Inherit 态）默认 translate-enabled
           }
+        }
+        // 刀k422（wptfyi-html）：autocapitalize / autocorrect 反射（spec HTML
+        // autocapitalization / autocorrection——autocapitalize.html 8 断言 +
+        // autocorrection.html 9 断言 chrome 对账定谳）。两属性此前无专臂落通用
+        // 反射（getter 缺属性返 null 非 ''、setter 部分面 no-op）。
+        // autocapitalize：getter 返**状态关键字**（deprecated 'on'→'sentences'、
+        // 'off'→'none' 归一，[`_zwAutocapitalizeKeyword`]）；缺省：form-associated
+        // 六标签（button/fieldset/input/output/select/textarea）继承 form owner
+        // 映射值（form 缺属性 → ''），余（div/img 等）→ ''。setter 原样反射
+        // （'WORDS' 存 'WORDS'，见 set trap 专臂）。
+        // autocorrect：getter 返 **boolean**；INPUT type password/email/url 恒
+        // false（优先于一切）；own 属性 ASCII-CI "off"→false、余（含 ''/非法）→
+        // true；缺省：form-associated 六标签继承 form owner（form 缺属性 → 根缺省
+        // true），余 → true。setter ToBoolean → 'on'/'off'（set trap 专臂）。
+        // https://html.spec.whatwg.org/multipage/interaction.html#dom-autocapitalize
+        // https://html.spec.whatwg.org/multipage/interaction.html#dom-autocorrect
+        if (prop === 'autocapitalize') {
+          var apPresent = (handle ? __zw_has_attr_handle(handle, 'autocapitalize') : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'autocapitalize') : __zw_has_attr(sel, 'autocapitalize'))) === '1';
+          if (apPresent) {
+            var apRaw = handle ? __zw_get_attr_handle(handle, 'autocapitalize') : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'autocapitalize') : __zw_get_attr(sel, 'autocapitalize'));
+            return _zwAutocapitalizeKeyword(apRaw);
+          }
+          var apTag = _zwTagFast(sel, handle);
+          if (apTag === 'INPUT' || apTag === 'TEXTAREA' || apTag === 'SELECT' || apTag === 'BUTTON' || apTag === 'OUTPUT' || apTag === 'FIELDSET') {
+            var apForm = _zwFormOwnerForAutofill(sel, handle);
+            if (apForm) {
+              var apFv = null;
+              try { apFv = apForm.getAttribute('autocapitalize'); } catch (_eK422ag) { apFv = null; }
+              if (apFv != null) return _zwAutocapitalizeKeyword(apFv);
+            }
+          }
+          return ''; // 缺省：非继承元素 / form 亦无属性 → ''
+        }
+        if (prop === 'autocorrect') {
+          var acrTag = _zwTagFast(sel, handle);
+          if (acrTag === 'INPUT') {
+            var acrTyRaw = handle ? __zw_get_attr_handle(handle, 'type') : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'type') : __zw_get_attr(sel, 'type'));
+            var acrTy = _zwAsciiLower(acrTyRaw);
+            if (acrTy === 'password' || acrTy === 'email' || acrTy === 'url') return false;
+          }
+          var acrPresent = (handle ? __zw_has_attr_handle(handle, 'autocorrect') : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'autocorrect') : __zw_has_attr(sel, 'autocorrect'))) === '1';
+          if (acrPresent) {
+            var acrRaw = handle ? __zw_get_attr_handle(handle, 'autocorrect') : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'autocorrect') : __zw_get_attr(sel, 'autocorrect'));
+            return _zwAsciiLower(acrRaw) !== 'off';
+          }
+          if (acrTag === 'INPUT' || acrTag === 'TEXTAREA' || acrTag === 'SELECT' || acrTag === 'BUTTON' || acrTag === 'OUTPUT' || acrTag === 'FIELDSET') {
+            var acrForm = _zwFormOwnerForAutofill(sel, handle);
+            if (acrForm) {
+              var acrFv = null;
+              try { acrFv = acrForm.getAttribute('autocorrect'); } catch (_eK422ag2) { acrFv = null; }
+              if (acrFv != null) return _zwAsciiLower(acrFv) !== 'off';
+            }
+          }
+          return true; // 缺省：非继承元素 / form 亦无属性 → 根缺省 true
         }
         // FR-009：资源获取 settle 后的 IMG / media / track IDL 状态。
         // https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-naturalwidth
@@ -22301,13 +22370,53 @@
             moAttr = 'tabindex';
           }
         } else if (p === 'contentEditable') {
-          // contentEditable set——反射 contenteditable 属性（lenient：spec 仅接受 true/false/plaintext-only
-          // 否则抛 SyntaxError，本沙箱不抛直接设串避免中断脚本）。同步缓存。
-          var cec2 = _reflectedAttrs[key] || (_reflectedAttrs[key] = {});
-          cec2['contenteditable'] = String(value);
-          if (handle) __zw_set_attr_handle(handle, 'contenteditable', String(value));
-          else __zw_set_attr(sel, 'contenteditable', String(value));
-          moAttr = 'contenteditable';
+          // 刀k422（wptfyi-html）：spec setter（contenteditable-enumerated-ascii-case-
+          // insensitive.html 24 断言 chrome 对账定谳）——ASCII-CI 关键字归一存小写
+          //（'TRUE'→'true'、'INHERIT' → 移除属性、'PLAINTEXT-ONLY'→'plaintext-only'），
+          // 非法（'foobar'/'falſe' U+017F/'plaıntext-only' U+0131 等 ASCII-CI 不命中）
+          // → SyntaxError DOMException（assert_throws_dom 面；旧 lenient 直设串不抛）。
+          // 缓存同步写归一值；remove 面清缓存＋实例层（R5006 同款）。
+          // https://html.spec.whatwg.org/multipage/interaction.html#attr-contenteditable
+          var ceLo = _zwAsciiLower(value);
+          if (ceLo === 'inherit') {
+            if (handle && typeof __zw_remove_attr_handle === 'function') {
+              __zw_remove_attr_handle(handle, 'contenteditable');
+              if (typeof _zwAttrInstanceRemoveKey === 'function') _zwAttrInstanceRemoveKey(key, 'contenteditable');
+            } else if (typeof __zw_remove_attr === 'function') {
+              __zw_remove_attr(sel, 'contenteditable');
+            }
+            moAttr = 'contenteditable';
+          } else if (ceLo === 'true' || ceLo === 'false' || ceLo === 'plaintext-only') {
+            if (handle) __zw_set_attr_handle(handle, 'contenteditable', ceLo);
+            else __zw_set_attr(sel, 'contenteditable', ceLo);
+            moAttr = 'contenteditable';
+          } else if (ceLo === '') {
+            // 空串 = contenteditable 属性合法关键字（#attr-contenteditable keywords
+            // 含空串，true 状态）——setter 收（WPT invalid 列表不含 ''）。
+            if (handle) __zw_set_attr_handle(handle, 'contenteditable', '');
+            else __zw_set_attr(sel, 'contenteditable', '');
+            moAttr = 'contenteditable';
+          } else {
+            throw new (globalThis.DOMException || DOMException)("Failed to set the 'contentEditable' property on 'HTMLElement': the value provided is not one of 'true', 'false', 'plaintext-only', or 'inherit'.", 'SyntaxError');
+          }
+        } else if (p === 'autocapitalize') {
+          // 刀k422：autocapitalize IDL setter——原样反射 DOMString（'WORDS' 存
+          // 'WORDS'、'' 存 ''、null → "null"；getter 恒按现值状态映射，不归一）。
+          var apv = String(value);
+          var apc = _reflectedAttrs[key] || (_reflectedAttrs[key] = {});
+          apc['autocapitalize'] = apv;
+          if (handle) __zw_set_attr_handle(handle, 'autocapitalize', apv);
+          else __zw_set_attr(sel, 'autocapitalize', apv);
+          moAttr = 'autocapitalize';
+        } else if (p === 'autocorrect') {
+          // 刀k422：autocorrect IDL setter——ToBoolean → 'on'/'off'（boolean
+          // reflected-with-keyword：'hello' truthy → 'on'、0/NaN/null → 'off'）。
+          var acrV = value ? 'on' : 'off';
+          var acrC = _reflectedAttrs[key] || (_reflectedAttrs[key] = {});
+          acrC['autocorrect'] = acrV;
+          if (handle) __zw_set_attr_handle(handle, 'autocorrect', acrV);
+          else __zw_set_attr(sel, 'autocorrect', acrV);
+          moAttr = 'autocorrect';
         } else if (p === 'accessKey') {
           // accessKey set——反射 accesskey 属性（串）。R5006 M3 片 c：普通 DOMString
           //（HTMLFileSystemElement? 无——HTMLElement accessKey 无 LegacyNullToEmptyString）

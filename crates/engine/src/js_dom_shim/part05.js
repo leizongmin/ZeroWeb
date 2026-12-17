@@ -583,6 +583,14 @@
               __zw_remove_attr(sel, 'defaultchecked'); moAttr = 'defaultchecked';
             }
           }
+        } else if (p === 'hidden' && _zwAsciiLower(String(value == null ? '' : value)) === 'until-found') {
+          // 刀k422（wptfyi-html）：hidden until-found 字符串态 setter——ASCII-CI 命中
+          // 存小写 'until-found'（'UNTIL-FOUND'/'UnTiL-FoUnD' 归一；U+0131/U+0130 非
+          // 命中落下方 boolean 臂 truthy 路径）。getter 字符串态在 part03 同名分支。
+          // https://html.spec.whatwg.org/multipage/interaction.html#dom-hidden
+          if (handle) __zw_set_attr_handle(handle, 'hidden', 'until-found');
+          else __zw_set_attr(sel, 'hidden', 'until-found');
+          moAttr = 'hidden';
         } else if (p === 'hidden' || p === 'checked' || p === 'disabled' || p === 'selected') {
           // boolean reflected property：truthy → 设存在（空值，has_attr=true）；falsy → 真移除
           // （has_attr=false）。修正旧 fallthrough 写空串致 falsy 仍 present 的 bug。

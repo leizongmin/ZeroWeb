@@ -275,7 +275,9 @@ fn test_dir_enumerated_getter_production_r3186() {
 // contenteditable 为枚举属性（关键字：空串、true、false）。spec：空串与 "true" 同映射 true 状态。
 // 生产 shim getter 旧实现直读缓存/host 原值（返 "foo"/"TRUE"/""），现规范化——空串/case-insensitive
 // "true"→"true"、"false"→"false"、余（incl invalid/inherit/missing）→"inherit"。isContentEditable 旧仅
-// `=== 'true'`，现空串/"true"（case-insensitive）→ true。
+// `=== 'true'`，现空串/"true"（case-insensitive）→ true。刀k422：setter 升级 spec 语义
+//（contenteditable-enumerated-ascii-case-insensitive.html chrome 对账）——ASCII-CI 关键字归一
+// 存小写、'inherit' → 移除属性、非法值抛 SyntaxError DOMException（limited to known values）。
 
 #[test]
 fn test_content_editable_enumerated_production_r3187() {
@@ -312,38 +314,42 @@ fn test_content_editable_enumerated_production_r3187() {
         "解析期：present-空串 keyword→'true'，case-insensitive→'true'，missing→'inherit'"
     );
 
-    // setter→getter 缓存往返：''→'true'（空串 keyword = true 状态）；'TRUE'→'true'（case 规范化）；
-    // 'foo'→'inherit'（invalid）；'false'→'false'；'inherit'→'inherit'。旧实现返 "true|TRUE|foo|false|inherit"。
+    // setter→getter 往返：''→'true'（空串 keyword = true 状态）；'TRUE'→'true'（case 规范化）；
+    // 'foo'→抛 SyntaxError（刀k422 spec 升级：contenteditable-enumerated-ascii-case-
+    // insensitive.html chrome 对账——setter limited to known values，非法值抛且属性
+    // 保持原值，getter 读回仍 'true'）；'false'→'false'；'inherit'→'inherit'（移除属性）。
+    // 旧 lenient 实现返 "true|TRUE|inherit|false|inherit"（invalid 静默设串）。
     let ce = sandbox
         .execute(
             "var e=document.querySelector('#t');\
              e.contentEditable=''; var a=e.contentEditable;\
              e.contentEditable='TRUE'; var b=e.contentEditable;\
-             e.contentEditable='foo'; var c=e.contentEditable;\
+             var t=''; try { e.contentEditable='foo'; } catch (ex) { t=ex.name; } var c=e.contentEditable;\
              e.contentEditable='false'; var d=e.contentEditable;\
              e.contentEditable='inherit'; var g=e.contentEditable;\
-             a+'|'+b+'|'+c+'|'+d+'|'+g",
+             a+'|'+b+'|'+t+'|'+c+'|'+d+'|'+g",
         )
         .unwrap()
         .value;
     assert_eq!(
-        ce, "true|true|inherit|false|inherit",
-        "contentEditable 枚举 getter：空串/true→'true'，false→'false'，invalid/inherit→'inherit'"
+        ce, "true|true|SyntaxError|true|false|inherit",
+        "contentEditable 枚举 getter：空串/true→'true'，invalid setter 抛 SyntaxError 且属性保持，false→'false'，inherit→'inherit'"
     );
 
-    // isContentEditable：空串 keyword → true（旧实现仅 'true'→true，空串→false）；invalid → false。
+    // isContentEditable：空串 keyword → true（旧实现仅 'true'→true，空串→false）；invalid
+    // setter 抛（刀k422）后属性保持空串 keyword 态 → 仍 true。
     let ice = sandbox
         .execute(
             "var e=document.querySelector('#t');\
              e.contentEditable=''; var a=e.isContentEditable;\
-             e.contentEditable='foo'; var b=e.isContentEditable;\
-             a+'/'+b",
+             var t=''; try { e.contentEditable='foo'; } catch (ex) { t=ex.name; } var b=e.isContentEditable;\
+             a+'/'+t+'/'+b",
         )
         .unwrap()
         .value;
     assert_eq!(
-        ice, "true/false",
-        "isContentEditable：空串 keyword = true 状态 → true；invalid → false"
+        ice, "true/SyntaxError/true",
+        "isContentEditable：空串 keyword = true 状态 → true；invalid setter 抛且态保持 true"
     );
 }
 
