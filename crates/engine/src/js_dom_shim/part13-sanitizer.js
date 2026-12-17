@@ -1629,6 +1629,14 @@
   //      输入误杀回 mock 串回环管线（回环无法表达表族重定向形＝AAA 语料 2F 根
   //      因面），故改按「sanitizer 会剥什么」负判据：引擎路径保留面＝上游保留面。
   // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitize-the-filtered-string
+  // 刀k404 面分域：影子面（ShadowRoot handle 域）parse-time rwc 管线缺失（k400
+  // 只铺 Element 写臂 rwc_targets 第 5 参），影子面 XHTML 目标回退 k400 表族窄域
+  // （＝A 臂既有字节行为；影子语料零表族命中＝全回落 mock，k401 电池 8 脸
+  // NEW-F 根因面）；Element 面保持 k401 blocklist 宽门（AAA 非表族 rWC 案靠它翻转）。
+  var _zwSanTableFamilyK400 = {
+    table: 1, tbody: 1, thead: 1, tfoot: 1, tr: 1, td: 1, th: 1,
+    caption: 1, colgroup: 1, col: 1,
+  };
   var _zwSanRwcXhtmlBlocklistK401 = {
     template: 1, html: 1, body: 1, head: 1, frameset: 1,
   };
@@ -1637,7 +1645,7 @@
   var _zwSanRwcHazardTagReK401 = /<(script|base|embed|frame|iframe|object|use)\b/i;
   var _zwSanRwcHazardAttrReK401 = /\son[a-zA-Z]+\s*=/i;
 
-  function _zwSanRwcEligible(san, str) {
+  function _zwSanRwcEligible(san, str, isShadow) {
     var cfg = san && san.__zwSanCfg;
     var rwc = cfg && cfg.replaceWithChildrenElements;
     if (!rwc || !rwc.length) return false;
@@ -1657,7 +1665,13 @@
     for (var i = 0; i < rwc.length; i++) {
       var t = rwc[i];
       if (t.namespace === _zwSanNsXhtml) {
-        if (_zwSanRwcXhtmlBlocklistK401[String(t.name).toLowerCase()]) return false;
+        // 刀k404：影子面 parse-time rwc 管线缺失＝表族窄域（k400 既有门）；
+        // Element 面走 k401 blocklist 宽门。
+        if (isShadow) {
+          if (!_zwSanTableFamilyK400[String(t.name).toLowerCase()]) return false;
+        } else if (_zwSanRwcXhtmlBlocklistK401[String(t.name).toLowerCase()]) {
+          return false;
+        }
       } else if (t.namespace !== _zwSanNsSvg && t.namespace !== _zwSanNsMathml) {
         return false;
       }
@@ -1679,7 +1693,7 @@
     return JSON.stringify(out);
   }
 
-  function _zwSanSetHtmlImpl(sel, handle, target, value, options, safe) {
+  function _zwSanSetHtmlImpl(sel, handle, target, value, options, safe, isShadow) {
     // 刀k342 script-safe 门（whatwg/html#12753——positional-html-into-script-safe
     // 页 direct_methods 矩阵，仅 safe 面）：setHTML 接收者是 script 元素
     //（localName 'script'——任意 ns/前缀含 x:script、SVG script）→ 静默 no-op
@@ -1811,8 +1825,10 @@
     //（SanUnwrapCfg 经 DomMutation rwc_targets 线入 html5ever-local/DomBuilder
     // pop splice）；任一不确定回落既有 mock 管线（filter 标记＋serialize 回环），
     // 字节安全。script-safe 早退、target mock 域均在本分派上游不受扰动。
+    // 刀k404：isShadow 由写臂按 `_shadowHandles[handle]` 透传（影子面 parse-time
+    // 管线缺失＝门内表族窄域回 mock）。
     // https://wicg.github.io/sanitizer-api/#dom-element-sethtmlunsafe
-    if (san && _zwSanRwcEligible(san, str)) {
+    if (san && _zwSanRwcEligible(san, str, isShadow)) {
       _zwSanBridge.setHtmlUnsafeImpl(sel, handle, str, _rs280,
         _zwSanRwcTargetsJson(san.__zwSanCfg.replaceWithChildrenElements));
       return;

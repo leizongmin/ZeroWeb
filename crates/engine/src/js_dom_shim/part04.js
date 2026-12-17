@@ -2367,7 +2367,9 @@
             }
             if (typeof globalThis.__zwTtCspDirty === 'function') globalThis.__zwTtCspDirty(); // 返修②：HTML sink 写面后置 enforcement 脏位（注入 meta 同块内生效，013 face）
             if (typeof globalThis.__zwSanSetHtml === 'function') {
-              globalThis.__zwSanSetHtml(sel, handle, null, value, options, false);
+              // 刀k404：影子 handle 面判别透传（part13 门表族窄域分域判据——
+              // 同 `_k385SinkTr` 判别式）。
+              globalThis.__zwSanSetHtml(sel, handle, null, value, options, false, !!(handle && _shadowHandles[handle]));
               return;
             }
             _zwSetHtmlUnsafeImpl(sel, handle, value);
@@ -2400,7 +2402,8 @@
                 }
               }
             } catch (_eK342r) {}
-            globalThis.__zwSanSetHtml(sel, handle, null, value, options, true);
+            // 刀k404：影子 handle 面判别透传（同 setHTMLUnsafe 臂）。
+            globalThis.__zwSanSetHtml(sel, handle, null, value, options, true, !!(handle && _shadowHandles[handle]));
           };
         }
         if (prop === 'textContent' || prop === 'innerText' || prop === 'outerText') {
