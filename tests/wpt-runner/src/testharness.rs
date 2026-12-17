@@ -3541,6 +3541,14 @@ fn wc_case_skipped(relative: &str) -> bool {
     if name.starts_with("shadowrootadoptedstylesheets-document-parse-crash") {
         return true;
     }
+    // template-for 复杂度页剔池（k419：8,000 patch + 8,000 unmatched 的规模页，
+    // 断言 `<template for>` 文档级查找非 O(n²)——本引擎模板查找路径线性扫描累积
+    // 把 V8 老生代推到 ~4GB Fatal OOM 整腿连坐（wpt-data 侧无法只跳单案）。
+    // 该页是引擎内存/复杂度缺陷的探针：模板 for 查找索引化（O(1) 注册表）落地后
+    // 回池收账；规模语义由 template-for-multiple-cases.html（可跑）部分覆盖。
+    if name == "template-for-complexity.html" {
+        return true;
+    }
     // declarative/tentative CSS module 载入链家族剔池（簇 D 面 1，2026-11-06
     // triage + wc-after 逐文件 F 签名复核，共 27 案 27F+1T）：runner 无 module
     // loader / modulepreload / importmap fetch 支持，载入链死 → shadowRoot

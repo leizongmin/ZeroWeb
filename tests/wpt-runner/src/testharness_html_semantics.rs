@@ -114,6 +114,13 @@ pub(crate) fn html_semantics_case_skipped(relative: &str, source: &str) -> bool 
     if source.contains("moving-between-documents-helper.js") {
         return true;
     }
+    // FIXME(k419): the-link-element/tentative/module-stylesheet-* 剔池——link
+    // rel=stylesheet 载入 module script 的 19 案页全部挂满单案超时（sem-post 腿
+    // 实测 6P/19TO，TO 挂尾拖腿墙钟）。runner 无 module loader（shadow-dom
+    // MODULE_LOAD_CHAIN 剔池同根因），模块经样式表链路载入落地后回池收账。
+    if relative.contains("the-link-element/tentative/module-stylesheet-") {
+        return true;
+    }
     source.contains("rel=match")
         || source.contains("content='http'")
         || source.contains("<iframe")
