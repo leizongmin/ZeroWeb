@@ -1121,6 +1121,9 @@ mod k236_ar_transfer_frame_tests;
 /// k267：直挂 abspos 含 % calc inset 定位重解析（css-values-4 §8.1.2 px±% 四形定位
 /// ＋CB padding 项扣减＋右/下缘锚＋域门零漂移）。
 mod k267_direct_calc_inset_tests;
+/// k383⑲：hoisted atomic item 定宽原子声明贡献钉（定宽空 inline-block 折行＋em
+/// 解析＋border-box 换算＋无声明宽 measure 回退绿守卫）。
+mod k38319_definite_atomic_contrib_tests;
 /// R5514（CSS2 §9.2.1.1 + §10.1）：inline 壳 CB 透明锚——R695 % 高 walk 不在
 /// display:inline 中间层 reset definite，链经壳时代写 px（004 案形 canvas 100×100）；
 /// plain 无壳形与 inline-block 块容器语义回归守卫。

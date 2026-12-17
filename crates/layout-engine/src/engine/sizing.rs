@@ -14,6 +14,12 @@ use super::*;
 #[allow(dead_code)]
 static K315_VACUUM_MINCONTENT_FACE: [u8; 30] = *b"ZW-K315-VACUUM-MINCONTENT-FACE";
 
+// k383⑲ 刀面指纹（hoisted atomic item 定宽原子声明贡献——empty inline-block
+// width:1em 测 0 毒化 Length(0) 防回归）：bin 内 grep -a 可验。
+#[used]
+#[allow(dead_code)]
+static K38319_DEFINITE_ATOMIC_FACE: [u8; 30] = *b"ZW-K38319-DEFINITE-ATOM-ARM-01";
+
 /// R4149：content-based 尺寸关键字判定（css-sizing-3 §5.2）——min/max-width 的
 /// min-content/max-content 以 intrinsic 尺寸参与钳制。**不含 FitContent(arg)**：
 /// `min/max-width: fit-content(L)` 是 min(max-content, max(min-content, L)) 的
@@ -950,6 +956,25 @@ impl LayoutEngine {
             // 故排除在 walker 口径外、一律重测）；非提升直属 atomic inline 在原形态
             //（item taffy 路径正常不塌缩）读已布局 outer，直属形态族（t-zchip，item
             // 第一趟已塌缩）同款重测防污染。
+            // k383⑲（css-sizing-3 §5.2 intrinsic contribution）：definite inline size
+            // 的原子盒其 max-content contribution = 声明尺寸 + 外距——measure 闭包契约
+            // 只报纯内容宽（R4008：MaxContent/min-content 测量不回填显式 width，
+            // flex-shrink-001 族 min-size:auto 守卫），定宽空 inline-block（WPT baseline
+            // 页 span width:1em）测 0 → content_width=0 → Length(0) 毒化写回 taffy
+            // style，后续 compute flex basis 走 definite 0 单行不断行
+            //（flex-align-baseline-flex-001 残 6F 根因）。声明宽按 box_sizing 换算
+            // outer 口径（与 measure 臂 content+frame+margins 同构）。
+            let definite_atomic_outer = |cid: NodeId, c: &LayoutBox| -> Option<f32> {
+                let s = styles.get(&cid)?;
+                let dw = crate::inline_finalization::resolve_definite_real_length(&s.width, s)?;
+                let frame = c.padding_left + c.padding_right + c.border_left + c.border_right;
+                let content = if matches!(s.box_sizing, BoxSizingValue::BorderBox) {
+                    (dw - frame).max(0.0)
+                } else {
+                    dw
+                };
+                Some((content + frame).max(0.0) + c.margin_left + c.margin_right)
+            };
             let mut atomic_widths: HashMap<NodeId, f32> = HashMap::default();
             for c in &b.children {
                 let Some(cid) = c.node_id else { continue };
@@ -964,26 +989,7 @@ impl LayoutEngine {
                     continue;
                 }
                 if crate::inline_finalization::is_hoisted_atomic_child(doc, Some(container), cid, styles) {
-                    let mc_content = measure_text(
-                        cid,
-                        taffy::geometry::Size {
-                            width: None,
-                            height: None,
-                        },
-                        taffy::geometry::Size {
-                            width: AvailableSpace::MaxContent,
-                            height: AvailableSpace::MaxContent,
-                        },
-                    )
-                    .width;
-                    let frame = c.padding_left + c.padding_right + c.border_left + c.border_right;
-                    atomic_widths.insert(cid, (mc_content + frame).max(0.0) + c.margin_left + c.margin_right);
-                } else if crate::inline_finalization::atomic_inline_child_style(doc, cid, styles) {
-                    if direct_atomic_only {
-                        // t-zchip：直属形态下 item 第一趟已按块序 max 塌缩（CB 宽错），
-                        // 多词原子的已布局宽是折行 min-content 形（first-pass 污染）——
-                        // 同上方提升原子臂 MaxContent 重测取真值；单词原子重测值与
-                        // 已布局一致，行为不变。
+                    let outer = definite_atomic_outer(cid, c).unwrap_or_else(|| {
                         let mc_content = measure_text(
                             cid,
                             taffy::geometry::Size {
@@ -997,7 +1003,32 @@ impl LayoutEngine {
                         )
                         .width;
                         let frame = c.padding_left + c.padding_right + c.border_left + c.border_right;
-                        atomic_widths.insert(cid, (mc_content + frame).max(0.0) + c.margin_left + c.margin_right);
+                        (mc_content + frame).max(0.0) + c.margin_left + c.margin_right
+                    });
+                    atomic_widths.insert(cid, outer);
+                } else if crate::inline_finalization::atomic_inline_child_style(doc, cid, styles) {
+                    if direct_atomic_only {
+                        // t-zchip：直属形态下 item 第一趟已按块序 max 塌缩（CB 宽错），
+                        // 多词原子的已布局宽是折行 min-content 形（first-pass 污染）——
+                        // 同上方提升原子臂 MaxContent 重测取真值；单词原子重测值与
+                        // 已布局一致，行为不变。定宽原子（k383⑲）优先声明贡献。
+                        let outer = definite_atomic_outer(cid, c).unwrap_or_else(|| {
+                            let mc_content = measure_text(
+                                cid,
+                                taffy::geometry::Size {
+                                    width: None,
+                                    height: None,
+                                },
+                                taffy::geometry::Size {
+                                    width: AvailableSpace::MaxContent,
+                                    height: AvailableSpace::MaxContent,
+                                },
+                            )
+                            .width;
+                            let frame = c.padding_left + c.padding_right + c.border_left + c.border_right;
+                            (mc_content + frame).max(0.0) + c.margin_left + c.margin_right
+                        });
+                        atomic_widths.insert(cid, outer);
                     } else {
                         // 原 p114 形态（提升原子为主）的非提升直属原子：item taffy 路径
                         // 正常（不塌缩），已布局 outer 可信——维持原读数不变。
