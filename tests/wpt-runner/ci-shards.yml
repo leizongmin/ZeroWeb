@@ -14,7 +14,7 @@ shards:
   # aggregate 连带 skip）→ 拆 sec/render 两分片（run 40505731836）。
   - name: syntax-dom
     suites: "html-syntax dom"
-    fetch: "fetch-wpt-html-syntax fetch-wpt-html-webappapis fetch-wpt-html-browsers-window fetch-wpt-html-semantics-complement fetch-wpt-html-semantics-root fetch-wpt-html-deep-leaves fetch-wpt-html-focus fetch-wpt-html-syntax-dat fetch-wpt-dom"
+    fetch: "fetch-wpt-html-syntax fetch-wpt-html-webappapis fetch-wpt-html-browsers-window fetch-wpt-html-semantics-complement fetch-wpt-html-semantics-root fetch-wpt-html-deep-leaves fetch-wpt-html-focus fetch-wpt-html-syntax-dat fetch-wpt-dom fetch-wpt-html-postpin"
     fetch_scripts: ""
     # 2026-11-22：html5lib dat（批八）与 template 子树（批十一）入语料后本地
     # 实测 93 min（批十 preflight syntax 腿，1,049 键），3600 截断在 CI 实证
@@ -47,7 +47,10 @@ shards:
     suites: "html-semantics web-components"
     # 2026-12-08 批三十五：九根冻结缺口解冻语料入列（fetch 步只拉本清单、runner
     # 直跑不经过 Makefile 套件依赖——批十五同款纪律；67 脚本摘标记深挖缺啥补啥）。
-    fetch: "fetch-wpt-html-semantics fetch-wpt-web-components fetch-wpt-html-semantics-thaw"
+    # 2026-12-17 批三十六：post-pin 语料波（69 脚本，weekly aligned rev c154e12b61）
+    # 入列——k419 semantics 355 文件波的 CI 复现通道（此前经临时脚本落盘无 goal
+    # 通道，fresh checkout 零入账）＋ browsers/webappapis/editing/infra claimed 缺口。
+    fetch: "fetch-wpt-html-semantics fetch-wpt-web-components fetch-wpt-html-semantics-thaw fetch-wpt-html-postpin"
     fetch_scripts: ""
     time_limit: 10800
   # 2026-11-11 wptfyi-editing DC-2 扩面：selection 移出 ui-edit 独立成片——
