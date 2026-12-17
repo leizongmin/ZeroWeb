@@ -647,6 +647,11 @@
             moAttr = p;
           } else if (!handle && typeof __zw_remove_attr === 'function') {
             __zw_remove_attr(sel, p);
+            // 刀k423：sel-face falsy 同步实例层清理（R5006/R122 同款）——setAttribute
+            // upsert 残留使 getAttribute 回退/hasAttribute 短路恒真（hidden-idl
+            // 'div.hidden = null/undefined/0/NaN' 期望 null 得残留值簇）。handle 路径
+            // 已有（上方 R5006 M3 片 c），此为对称补。
+            if (typeof _zwAttrInstanceRemoveKey === 'function') _zwAttrInstanceRemoveKey(key, p);
             moAttr = p;
           }
           // 刀k223：FACE disabled 派发尾（IDL boolean 臂真/假两路共用——本臂

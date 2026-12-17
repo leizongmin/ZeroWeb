@@ -17,7 +17,9 @@
 //    default、textarea/text-input true-by-default、editing-host true-by-default、
 //    祖先链 inherit（invalid 续走不即停）。
 // ⑥ hidden until-found 字符串态（hidden-idl.html 形）：'UNTIL-FOUND' 归一存
-//    'until-found' 且 getter 返字符串；U+0131 非命中 → boolean true；falsy → 移除。
+//    'until-found' 且 getter 返字符串；U+0131 非命中 → boolean true；falsy → 移除
+//    （刀k423 补 sel/handle 双 face setAttribute 残留毒序 falsy 清理＝getAttribute
+//    null）。
 // https://html.spec.whatwg.org/multipage/interaction.html#attr-contenteditable
 
 #[cfg(feature = "script-runtime")]
@@ -28,7 +30,7 @@ fn k422_editing_reflection_pins() {
 
     adopt_reset_for_new_page();
     let dom_html = Arc::new(Mutex::new(
-        "<!doctype html><html><body><div id=rp422 contenteditable=true accesskey=w>x</div><div id=rq422>y</div></body></html>".to_string(),
+        "<!doctype html><html><body><div id=rp422 contenteditable=true accesskey=w>x</div><div id=rq422>y</div><div id=hd423>z</div></body></html>".to_string(),
     ));
     let mutations = Arc::new(Mutex::new(Vec::<DomMutation>::new()));
     let page_url = Arc::new(Mutex::new("https://example.test/k422".to_string()));
@@ -233,6 +235,15 @@ fn k422_editing_reflection_pins() {
               var r2t = rq.getAttribute('contenteditable');
               var r2i = rq.isContentEditable;
               out.push('r2806:' + r1a + ':' + rqa + ':' + rqi + ':' + r2a + ':' + r2t + ':' + r2i);
+              // 刀k423：hidden falsy sel-face 实例层清理（setAttribute 残留毒序）
+              var hz = doc.getElementById('hd423');
+              hz.setAttribute('hidden', 'foo');
+              hz.hidden = null;
+              out.push('h-falsy:' + JSON.stringify(hz.getAttribute('hidden')) + ':' + hz.hasAttribute('hidden'));
+              var hc = doc.createElement('div');
+              hc.setAttribute('hidden', 'foo');
+              hc.hidden = 0;
+              out.push('h-falsy-h:' + JSON.stringify(hc.getAttribute('hidden')));
               return out.join('|');
             })()
             "#,
@@ -252,7 +263,8 @@ fn k422_editing_reflection_pins() {
          |acr-form:false:false:false:true:false:true\
          |sc:false:true:true:false:true:false:false\
          |h-uf:until-found:until-found|h-ci:until-found:true:null:false\
-         |r2806:true:true:true:false:false:false"
+         |r2806:true:true:true:false:false:false\
+         |h-falsy:null:false|h-falsy-h:null"
     );
     adopt_reset_for_new_page();
 }
