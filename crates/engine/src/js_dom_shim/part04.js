@@ -21091,27 +21091,55 @@
               };
               for (var _kiM = 0; _kiM < _ihAdded.length; _kiM++) _fs118(_ihAdded[_kiM]);
             }
-            // 在 __zw_set_inner_html 推入队列前先收集 sel 现有后代在 _zwPendingByParent 中的键：
-            // __zw_contains 走 live-aware 视图文档，若等到 SetInnerHtml 入队后再查，旧后代
-            // （如非前缀选择器 div.preWrap / span.preLine / b）已从子树消失导致漏清。
+            // 在 __zw_set_inner_html 推入队列前先收集 sel 现有后代在 _zwPendingByParent 与
+            // _zwAttrInstances 中的键：__zw_contains 走 live-aware 视图文档，若等到
+            // SetInnerHtml 入队后再查，旧后代（如非前缀选择器 div.preWrap / span.preLine / b）
+            // 已从子树消失导致漏清；跳过 `_h:`/`@` 句柄键避免对非 CSS 选择器做无效 FFI 调用
+            //（editing/run 高频 innerHTML 循环 300s 超时回归根因）。
+            // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-innerhtml
             var _ihPreDelKeys = null;
-            if (!handle && sel && typeof _zwPendingByParent === 'object' && _zwPendingByParent
-                && _zwPendingByParent.size > 0) {
-              try {
-                var _ihPrePfx1 = sel + ' > ';
-                var _ihPreOrigSel = (typeof _k233oSel === 'string' && _k233oSel && _k233oSel !== sel) ? _k233oSel : '';
-                var _ihPrePfx2 = _ihPreOrigSel ? (_ihPreOrigSel + ' > ') : '';
-                _ihPreDelKeys = [];
-                _zwPendingByParent.forEach(function (_b, _k) {
-                  if (typeof _k !== 'string') return;
-                  if (_k === sel || _k.indexOf(_ihPrePfx1) === 0
-                      || (_ihPreOrigSel && (_k === _ihPreOrigSel || _k.indexOf(_ihPrePfx2) === 0))
-                      || (_k !== 'html' && _k !== 'body' && _k !== 'head'
-                          && typeof __zw_contains === 'function' && __zw_contains(sel, _k) === '1')) {
-                    _ihPreDelKeys.push(_k);
+            if (!handle && sel) {
+              var _ihPrePfx1 = sel + ' > ';
+              var _ihPreOrigSel = (typeof _k233oSel === 'string' && _k233oSel && _k233oSel !== sel) ? _k233oSel : '';
+              var _ihPrePfx2 = _ihPreOrigSel ? (_ihPreOrigSel + ' > ') : '';
+              if (typeof _zwPendingByParent === 'object' && _zwPendingByParent && _zwPendingByParent.size > 0) {
+                try {
+                  _ihPreDelKeys = [];
+                  _zwPendingByParent.forEach(function (_b, _k) {
+                    if (typeof _k !== 'string' || _k.indexOf('_h:') === 0 || _k.charAt(0) === '@') return;
+                    if (_k === sel || _k.indexOf(_ihPrePfx1) === 0
+                        || (_ihPreOrigSel && (_k === _ihPreOrigSel || _k.indexOf(_ihPrePfx2) === 0))
+                        || (_k !== 'html' && _k !== 'body' && _k !== 'head'
+                            && typeof __zw_contains === 'function' && __zw_contains(sel, _k) === '1')) {
+                      _ihPreDelKeys.push(_k);
+                    }
+                  });
+                } catch (_eIhPrePurge) { _ihPreDelKeys = null; }
+              }
+              // 同步清理被替换后代在 _zwAttrInstances / _zwAttrBindings 中的属性实例缓存：
+              // 上一轮对 `<b>` 调用 setAttribute('style', ...) 写入 _zwAttrInstances['b'] 后，
+              // 下一轮 innerHTML 重建无 style 的 `<b>` 时 getAttribute('style') 在 host miss
+              // 后会回落命中旧实例，导致 editing/other join-* 跳过 _stampWs（642F+414F 根因）。
+              if (typeof _zwAttrInstances === 'object' && _zwAttrInstances && _zwAttrInstances.size > 0) {
+                try {
+                  var _ihAttrDel = [];
+                  _zwAttrInstances.forEach(function (_v, _ak) {
+                    if (typeof _ak !== 'string' || _ak.charAt(0) === '@' || _ak.indexOf('_h:') === 0) return;
+                    if (_ak === sel || _ak === _ihPreOrigSel || _ak === 'html' || _ak === 'body' || _ak === 'head') return;
+                    if (_ak.indexOf(_ihPrePfx1) === 0
+                        || (_ihPreOrigSel && _ak.indexOf(_ihPrePfx2) === 0)
+                        || (typeof __zw_contains === 'function' && __zw_contains(sel, _ak) === '1')) {
+                      _ihAttrDel.push(_ak);
+                    }
+                  });
+                  for (var _ihAi = 0; _ihAi < _ihAttrDel.length; _ihAi++) {
+                    _zwAttrInstances.delete(_ihAttrDel[_ihAi]);
+                    if (typeof _zwAttrBindings === 'object' && _zwAttrBindings) {
+                      _zwAttrBindings.delete(_ihAttrDel[_ihAi]);
+                    }
                   }
-                });
-              } catch (_eIhPrePurge) { _ihPreDelKeys = null; }
+                } catch (_eIhAttrPurge) {}
+              }
             }
             if (handle) __zw_set_inner_html_handle(handle, _ihVal);
             else {
@@ -21392,11 +21420,9 @@
                 var _ihDelSeen = Object.create(null);
                 for (var _ihSi = 0; _ihSi < _ihDelKeys.length; _ihSi++) _ihDelSeen[_ihDelKeys[_ihSi]] = true;
                 _zwPendingByParent.forEach(function (_b, _k) {
-                  if (typeof _k !== 'string' || _ihDelSeen[_k]) return;
+                  if (typeof _k !== 'string' || _ihDelSeen[_k] || _k.indexOf('_h:') === 0 || _k.charAt(0) === '@') return;
                   if (_k === sel || _k.indexOf(_ihPfx1) === 0
-                      || (_ihOrigSel && (_k === _ihOrigSel || _k.indexOf(_ihPfx2) === 0))
-                      || (_k !== 'html' && _k !== 'body' && _k !== 'head'
-                          && typeof __zw_contains === 'function' && __zw_contains(sel, _k) === '1')) {
+                      || (_ihOrigSel && (_k === _ihOrigSel || _k.indexOf(_ihPfx2) === 0))) {
                     _ihDelSeen[_k] = true;
                     _ihDelKeys.push(_k);
                   }

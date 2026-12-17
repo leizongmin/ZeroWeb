@@ -243,3 +243,68 @@ fn editing_inner_html_purges_non_prefix_descendant_pending_bucket_before_queue()
     assert_eq!(out.value, "2|true|1|false");
     adopt_reset_for_new_page();
 }
+
+#[cfg(feature = "script-runtime")]
+#[test]
+fn editing_inner_html_clears_descendant_attr_instances_cache() {
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+
+    adopt_reset_for_new_page();
+    let html_str = r#"<!doctype html><html><body><div contenteditable><div><b>def</b></div></div></body></html>"#;
+    let dom_html = Arc::new(Mutex::new(html_str.to_string()));
+    let mutations = Arc::new(Mutex::new(Vec::<DomMutation>::new()));
+    let page_url = Arc::new(Mutex::new("https://example.test/".to_string()));
+    let canvas_reg = Arc::new(Mutex::new(CanvasRegistry::default()));
+
+    let mut sandbox = V8Sandbox::with_config(zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    })
+    .unwrap();
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_reg, None);
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+
+    // Round 1: set style on <b> (populates _zwAttrInstances['b']).
+    let round1 = sandbox
+        .execute(
+            r#"
+            (function() {
+              var host = document.querySelector("div[contenteditable]");
+              var b = document.querySelector("b");
+              b.setAttribute("style", "white-space:pre");
+              var before = b.getAttribute("style");
+              // Round 2: replace host.innerHTML with a fresh <b> that has NO style attribute.
+              host.innerHTML = "<div><b>fresh</b></div>";
+              return String(before);
+            })()
+            "#,
+        )
+        .unwrap();
+    assert_eq!(round1.value, "white-space:pre");
+
+    // Flush recorded mutations into dom_html (simulating await sendBackspaceKey() host flush).
+    {
+        let mut muts = mutations.lock().unwrap();
+        let mut doc = zero_dom::parse_html(&dom_html.lock().unwrap());
+        apply_dom_mutations(&mut doc, &muts).unwrap();
+        muts.clear();
+        *dom_html.lock().unwrap() = doc.outer_html(doc.root());
+    }
+    let round2 = sandbox
+        .execute(
+            r#"
+            (function() {
+              if (typeof __zw_apply_generation_bump === "function") __zw_apply_generation_bump();
+              var b2 = document.querySelector("b");
+              return String(b2.getAttribute("style"));
+            })()
+            "#,
+        )
+        .unwrap();
+    assert_eq!(
+        round2.value, "null",
+        "fresh <b> after innerHTML replacement must not inherit stale _zwAttrInstances['b']"
+    );
+    adopt_reset_for_new_page();
+}
