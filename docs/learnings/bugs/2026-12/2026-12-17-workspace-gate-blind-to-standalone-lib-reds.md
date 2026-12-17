@@ -20,3 +20,4 @@ zero-layout-engine 库测试在两种构建形下红集合不同：workspace 形
 - 刀面触碰 flexbox、writing-mode、abspos 静态位域时，门禁链追加 standalone census：`cargo test -p zero-layout-engine --no-run` 后直接跑 lib bin（`--skip gpu::`，test-guard 包裹，全程 <1s），与在册红集做集合差分。当前在册（k383⑱ HEAD 定谳）：11 红＝r5166×3＋r5315×2＋r5379×2＋r5507×1＋writing_mode abspos×3。
 - 出现计划外 census 时按三步定谳，勿直接归因 face：①env 矩阵（同 bin 换 env 复跑，排除 ZERO_NOPROXY/RUST_MIN_STACK 类环境形）；②base 臂（`git worktree add` 到父提交＋独立 disk `CARGO_TARGET_DIR`，增量重建约 2 分钟，零本树源触——本树有他化身在飞时唯一安全路径）；③红名集合差分（`comm` 定翻面对）。
 - k383⑱ 实证：⑱ face standalone 形 P2F=0 且 P2G=4（净修 r5215/r5216 四红）——workspace 形 recon 全绿与 standalone 形净改善可并存，两形需分开记账。
+- 2026-12-18 后记（k383⑲）：上述根因 1「workspace 形不运行该 lib bin」的机制应为「test-guard compile-first 产物循环在更早序位的在册红（r5396＝产物序 #22）处 fail-fast 截断，`zero_layout_engine` lib（序 #92）从未轮到」——普查配方与共享门禁影响见 [2026-12-18 test-guard 产物循环盲区](2026-12-18-testguard-compile-first-artifact-loop-failfast-blind.md)。
