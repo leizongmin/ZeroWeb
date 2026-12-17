@@ -1161,3 +1161,4 @@ mod r6922g15_wrap_reverse_multiline_skip_pin;
 /// R6922G16 竖排嵌套 wrap 容器基线链行界锚定钉测（first/last 基线按 taffy
 /// 几何行界选行选项：flex-002 八变体 t9-t22 联立锚）。
 mod r6922g16_wrap_line_baseline_chain_pin;
+mod r6923_strut_baseline_chain_pin;

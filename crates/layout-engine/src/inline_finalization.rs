@@ -3403,6 +3403,19 @@ fn measure_text_content_with_baseline_inner(
             && explicit_h.is_some_and(|h| h.is_finite() && h > 0.0)
         {
             Some(explicit_h.unwrap() / 2.0)
+        } else if !style.is_some_and(|s| s.writing_mode.is_vertical_block_flow())
+            && explicit_h.is_some_and(|h| h.is_finite() && h > 0.0)
+        {
+            // R6923（css-align-3 §8.5 基线合成 + CSS2 §10.8.1）：htb 空叶（无行盒
+            // inline-block 族，显式高 > 0）基线 = 内容底缘——调用方叠加 pt+bt 后为
+            // 底 border-box 缘 ≡「无行盒原子基线 = 底 margin 缘」减 margin（flex 层
+            // margin 独立参与）。激活 block 链 first_inflow 基线传播（此前恒 None
+            // 链断：flex-align-baseline-overflow-001/grid-001/table-001 族空 span
+            // 叶实证——链断 → 容器与全组基线皆 None → 整组跌 cross-start，各项
+            // 「过」均为 start+margin 巧合）。竖排域外叶不导出（竖排基线轴为横向，
+            // y 基线语义不同，⑰ strut/列域面另刀）；auto 高空叶维持 None（h>0 门
+            // 控，0 高盒底缘=顶缘的 Some(0) 激活面无 corpus 驱动不扩）。
+            Some(explicit_h.unwrap())
         } else {
             None
         };

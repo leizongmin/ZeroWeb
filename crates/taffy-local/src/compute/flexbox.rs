@@ -560,6 +560,20 @@ fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inp
         (first_export, last_export)
     };
 
+    // 刀 k383㉒ R6923 修订（css-flexbox-1 §8.5 flex container baselines 出口钳制）：
+    // 容器导出基线超出自身 border box 即钳到 border 底缘。R6923 空叶底缘基线
+    // 贯通 block 链后，overflow 容器内空叶块子（flex-baseline-overflow-hidden
+    // 判例：40px 盒内 100px 空叶块子，导出基线=100 穿出盒外）从 None（下游
+    // 合成 border 底缘=恰同钳制值，gen21 6P/0F）变 Some(超界)（gen22 未钳
+    // 3P/3F recon 实证）；盒内真基线（overflow-001 inner 45/盒深 110）不触
+    // 钳，csswg-drafts#7660 真基线参与保留。仅钳底缘方向；负基线下缘钳制无
+    // corpus 驱动不扩（FIXME: css-flexbox-1 §8.5 双缘钳制）。
+    let clamp_export_baseline = |b: Option<f32>| -> Option<f32> {
+        b.map(|v| v.min(constants.container_size.height))
+    };
+    let first_vertical_baseline = clamp_export_baseline(first_vertical_baseline);
+    let last_vertical_baseline = clamp_export_baseline(last_vertical_baseline);
+
     let mut layout_output = LayoutOutput::from_sizes_and_baselines(
         constants.container_size,
         inflow_content_size.f32_max(absolute_content_size),
@@ -1871,15 +1885,18 @@ fn calculate_children_base_lines(
                 child.baseline = 0.0;
             }
             // ZW R6922G11（css-align-3 §9.5 基线导出 / css-overflow-3 scroll
-            // container）：滚动容器（overflow 任一轴非 visible/clip）不导出内容
-            // 基线——可滚动内容的首行位置不稳定，基线共享资格与负基线臂同源
-            // 剔除（回退 self-start：css-flexbox-1 §8.5 baseline 无基线回退
-            // start；置零 baseline 防 calculate_cross_size max 毒化）。
-            // flex-align-baseline-overflow-001/003 inner（overflow:hidden）实证：
-            // 合成基线 120 把同线项错推（001 target3 A got 90/want 10），剔除后
-            // 该项按 start 位、同线项按组余量回自然位。
-            if !matches!(child.overflow.x, Overflow::Visible | Overflow::Clip)
-                || !matches!(child.overflow.y, Overflow::Visible | Overflow::Clip)
+            // container）：滚动容器（overflow 任一轴非 visible/clip）**无真基线导出
+            // 时**不参与基线共享（回退 self-start：css-flexbox-1 §8.5 baseline 无
+            // 基线回退 start；置零 baseline 防 calculate_cross_size max 毒化）。
+            // 刀 k383㉒ R6923 修订（csswg-drafts#7660）：原无条件降级针对合成盒底
+            // 基线毒化（001 target3 A got 90 实证）；R6923 空叶底缘基线贯通 block
+            // 链后 scroll 容器有真 first_baselines 导出——按 #7660 chrome 判读
+            // （flex-align-baseline-overflow-001 全 target expected）真基线 scroll
+            // 项参与共享（inner margin-box 基线 45 使 plain want 45 精确成立），
+            // 仅无导出（None）时维持降级防合成毒化复活。
+            if (!matches!(child.overflow.x, Overflow::Visible | Overflow::Clip)
+                || !matches!(child.overflow.y, Overflow::Visible | Overflow::Clip))
+                && measured_size_and_baselines.first_baselines.y.is_none()
             {
                 child.align_self = AlignSelf::FLEX_START;
                 child.baseline = 0.0;

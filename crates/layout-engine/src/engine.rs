@@ -468,6 +468,18 @@ fn leaf_first_baseline_border_relative(
         _ => 0.0,
     };
     let style = styles.get(&dom_id)?;
+    // R6923：border 宽按 tree.rs border_px 同口径闸 style——border-style none/hidden
+    // 时 used 宽 = 0（CSS2 §8.5.4），computed 宽保持名义 medium。未闸则 outline:3px
+    // 页（flex-align-baseline-overflow-001 span 族：outline 置宽、style 仍 none）
+    // 基线被幽灵 +3 抬错（对齐恒差 3px 全族不翻）。
+    use zero_style_system::property::types::BorderStyleValue;
+    let border_px = |w: &LengthValue, st: &BorderStyleValue| -> f32 {
+        if matches!(st, BorderStyleValue::None | BorderStyleValue::Hidden) {
+            0.0
+        } else {
+            px(w)
+        }
+    };
     // css-contain-1 §3.1：layout containment（layout/content/strict）元素视作
     // 无基线，flex 对齐走 border-box 合成（contain-layout-baseline-002 族）。
     use zero_style_system::property::types::ContainComputedValue;
@@ -486,7 +498,7 @@ fn leaf_first_baseline_border_relative(
     {
         return None;
     }
-    Some(content_baseline? + px(&style.padding_top) + px(&style.border_top_width))
+    Some(content_baseline? + px(&style.padding_top) + border_px(&style.border_top_width, &style.border_top_style))
 }
 impl LayoutEngine {
     /// 创建新的布局引擎实例。
@@ -837,7 +849,8 @@ impl LayoutEngine {
                     // R4332：并入 run-in 前缀参与测量（后继块内容高含前缀首行）。
                     r109.run_in_prepended.get(&dom_id).copied(),
                 );
-                (size, leaf_first_baseline_border_relative(styles, dom_id, baseline))
+                let leaf_base = leaf_first_baseline_border_relative(styles, dom_id, baseline);
+                (size, leaf_base)
             },
         );
         layout_probe::stage_end(layout_probe::StageId::ComputeFirst, __probe_c1);
