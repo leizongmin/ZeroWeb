@@ -1,4 +1,4 @@
-**2026-12-18 02:0x · 刀 DEFINITE-ATOM（k383 切⑲）hoisted atomic item 定宽原子声明贡献＝commit **36c6e535b**（前会话 03:02 断点续收——recon/双腿/solo 已完，钉测执行与门禁链、双臂普查归因、收账笔本会话补齐；rebase 吃进対端 k429 id 突变幽灵双层修复 c2bedfdfc 零交叠 clean replay）**
+**2026-12-18 02:0x · 刀 DEFINITE-ATOM（k383 切⑲）hoisted atomic item 定宽原子声明贡献＝commit **5246a4307**（初笔 36c6e535b・push 窗 pull --rebase 吃进対端 kb568 装配笔 972d9229c 后换写；前会话 03:02 断点续收——recon/双腿/solo 已完，钉测执行与门禁链、双臂普查归因、收账笔本会话补齐；另吃进 k429 id 突变幽灵双层修复 c2bedfdfc 零交叠 clean replay）**
 
 - **面与机制**：sizing.rs 提升原子臂＋非提升直属原子臂（direct_atomic_only 形）定宽原子优先声明贡献＝`resolve_definite_real_length(width)` 按 box_sizing 换算 outer 口径（content+frame+margins，与 measure 臂同构）；无声明宽原子维持 MaxContent measure 回退（t-zchip 文本贡献家族行为不变）。根因＝measure 闭包契约只报纯内容宽（R4008 MaxContent 不回填显式 width），定宽空 inline-block 测 0 → Length(0) 毒化写回 taffy style → flex basis 走 definite 0 单行不断行。FACE-MARKER ZW-K38319-DEFINITE-ATOM-ARM-01。
 - **实证**：195 页双臂 recon ALL-GREEN 五硬门（MISSING/EXTRA=0・CASEDIFF=0・REGRESSED=0・RESOLVED=2）net 4490→4508 +18 算术闭合＝flex-align-baseline-flex-001 42→48P（6F→0＝⑱ 挂账残 6F 全清）＋flex-003 9→12P（7F→4 残 4F）；新钉测 4 针（50px 容器两项 30px 折两行／1em 随自身 font-size 解析／border-box 24px 换算／无声明宽 Ahem XXX 60 回退绿守卫）＝census 证 +4P 恒等入账。
