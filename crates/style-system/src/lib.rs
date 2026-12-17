@@ -2812,6 +2812,25 @@ impl StyleSystem {
         {
             ua_decl_inputs.push(("display".to_string(), "none".to_string(), true, (0, 0, 0), None));
         }
+        // hidden=until-found 态不隐藏元素本体（display 保持默认），UA 规则改投
+        // content-visibility:hidden；属性值 ASCII 大小写不敏感（选择器 i 限定符），
+        // embed 由规则选择器 `:not(embed)` 排除。UA 普通声明（非 !important），
+        // 作者样式可覆盖。
+        // https://html.spec.whatwg.org/multipage/rendering.html#hiddenCSS
+        if pseudo.is_none()
+            && tag_name.as_deref() != Some("embed")
+            && doc
+                .get_attribute(element, "hidden")
+                .is_some_and(|value| value.eq_ignore_ascii_case("until-found"))
+        {
+            ua_decl_inputs.push((
+                "content-visibility".to_string(),
+                "hidden".to_string(),
+                false,
+                (0, 0, 0),
+                None,
+            ));
+        }
         // r2s1：`<input type=hidden>` 不渲染且作者样式不可覆盖。HTML 规范 Hidden state
         // 硬性要求「The element is not rendered」（渲染规范 UA 样式表同列
         // `input[type=hidden i] { display: none }`）。Chrome 154 实测：作者
