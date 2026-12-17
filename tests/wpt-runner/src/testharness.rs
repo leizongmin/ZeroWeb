@@ -15969,6 +15969,16 @@ fn dispatch_tab_focus(webview: &mut WebView, forward: bool) -> Option<String> {
     // 的 trigger 等于 origin 才属本 scope 原位展开，否则留待其 trigger 文档位
     // （嵌套 popover 链逐级 splice 收敛）；trigger 链环回退（A↔B 互 target）锚不
     // 可达时原位兜底（k276 组重排/jump/锚回退三块删除——popover-focus-2 3F 根因）。
+    // ⑤刀k426（wptfyi-html）：hidden=until-found 子树非揭示态不入序（_t21Emit
+    // 祖先链排）——spec focusable area「being rendered」条款经 UA
+    // 'content-visibility: hidden' 语义衔接：until-found 元素生成自身盒但内容不
+    // 渲染，后代非 focusable area；揭示（ancestor revealing 移除 hidden）后属性
+    // 面自然恢复入序（walk 每次 Tab 现跑）。裸 hidden 不在此排——author CSS
+    // 'display:block' 可取消隐藏态（spec #attr-hidden-until-found note），script
+    // walk 无 computed display 查询，author-override 误杀面挂账（真 Tab 通道
+    // FocusManager Rust 链按属性存在性排除，本臂与其分歧同挂账）。
+    // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+    // https://html.spec.whatwg.org/multipage/interaction.html#attr-hidden-until-found
     // https://html.spec.whatwg.org/multipage/interaction.html#focus-navigation-scope-owner
     // https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation
     let script = "(function(){\
@@ -16045,6 +16055,12 @@ fn dispatch_tab_focus(webview: &mut WebView, forward: bool) -> Option<String> {
             if(tpx&&tpx!==n)_t21Splice(tpx,n);\
         }\
         function _t21Emit(el){\
+            var _k426n=el,_k426g=0;\
+            while(_k426n&&_k426g++<64){\
+            if(_k426n.nodeType===1){var _k426h=null;try{_k426h=_k426n.getAttribute('hidden');}catch(_eK426h){_k426h=null;}\
+            if(_k426h!==null&&String(_k426h).toLowerCase()==='until-found')return;}\
+            try{_k426n=_k426n.parentElement;}catch(_eK426p){return;}\
+            }\
             if(_t21InListSubtree(el))return;\
             if(_t21ClosedPop(el))return;\
             if(_t21Tag(el)==='DETAILS'){var sm=null;var ck7=null;try{ck7=el.childNodes;}catch(_eEc7){}if(ck7){for(var c7=0;c7<ck7.length;c7++){if(ck7[c7]&&ck7[c7].nodeType===1&&ck7[c7].nodeName==='SUMMARY'){sm=ck7[c7];break;}}}if(sm)return;}\
