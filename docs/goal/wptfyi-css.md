@@ -4,7 +4,7 @@
 **立项** 2026-11-09，按用户要求拆分高贡献 WPT 缺口，支持 Rally 无人值守推进。\
 **父目标** [ZeroWeb](zero-web.md)\
 **控制面** [master.md](wptfyi-css/master.md)\
-**共同计分与运行规则** [五目标计划](../compat/wptfyi-90-plan.md)
+**共同计分与运行规则** [五目标计划](../../compat/wptfyi-90-plan.md)
 
 ## 基线与目标
 

@@ -51,6 +51,9 @@ lcov.info
 .acceptance/
 .claude/worktrees/
 
+# 本机 session 数据（memory/ transcript 等，canonical 副本在 $HOME/.claude/projects/）
+.claude/projects/
+
 # Local rusty_v8 cache entrypoint populated by .cargo/config.toml.
 .cargo/rusty_v8/
 
