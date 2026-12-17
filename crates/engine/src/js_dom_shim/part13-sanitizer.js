@@ -1603,46 +1603,39 @@
   // 域（childNodes 数组就地过滤替换，无引擎写）；否则 sel/handle 域：物化视图
   // 过滤 → `serialize` 净串 → 既有写链（双端同态保持——引擎侧收到的已是净化后
   // 字符串）。
-  // ===== 刀k400：parse-time rwc 路由面（sethtml-tree-construction tc87-91/104/
-  // 105/115/116/118/119）===== sanitizer 规范树构建期语义：unwrap 目标正常打开、
-  // 插入路由到目标子树外、pop 时剩余子就地提升（html5ever-local opts 面＋
-  // DomBuilder pop splice）——post-parse splice＋serialize→reparse 回环无法表达
-  // 路由形（tc88 期望 `[tbody[tr[td]], "x"]` 源序，回环产物恒 foster 形
-  // `[x, tbody…]`；tc119 svg>div-html 经外来内容 breakout 弹出）。上游
-  // chrome/firefox/safari 语料全绿（wptfyi-cache 2026-12-10 s=O）＝规范行为。
+  // ===== 刀k401：parse-time rwc 幻影/重定向表面（sethtml-tree-construction 全域
+  // ——k400 表族路由面扩宽至 AAA 形）===== sanitizer 规范树构建期语义：unwrap
+  // 目标正常打开但**不插入树**（phantom），插入位置重定向表把目标域插入改道到
+  // 目标本应插入的位置整点（html5ever-local adjusted insertion location＋AA
+  // sanitizer 钩子；k400 表族路由/pop splice 面已被该模型整体取代）——post-parse
+  // splice＋serialize→reparse 回环无法表达重定向形（tc88 期望
+  // `[tbody[tr[td]], "x"]` 源序；sanitizer-in-adoption-agency 块 30/48/55 期望
+  // b2/y 落 table 前 foster 位）。上游 chrome/firefox/safari 语料全绿
+  //（wptfyi-cache）＝规范行为。
   //
   // 资格门（保守——任一不确定即回落既有 mock 管线，字节安全）：
   //   1. config 仅 replaceWithChildrenElements(+comments) 有操作面（elements/
   //      removeElements/attributes/removeAttributes 任一在场即回落——引擎路径
   //      不做清单/属性剥除）；
-  //   2. 目标全为表族（HTML ns bare）或 svg/mathml ns 限定条目（template 目标
-  //      不可路由——contents 域 splice 面缺失，xhtml 限定天然排除）；
-  //   3. 输入清单干净：tag 名全在默认 allowlist、attr 名全在默认 allowlist 并集、
-  //      无注释/PI/CDATA/字符引用/javascript: URL（正则保守近似——误命中只回落
-  //      mock 不放大资格；实体引用回落封「解码后出现基线面」的旁路面）。
+  //   2. 目标全为 HTML ns bare 名（骨架/宿主元素 template/html/body/head/
+  //      frameset 排除——不可幻影化）或 svg/mathml ns 限定条目；
+  //   3. 输入无 safe 基线危险面：基线剥除元素（_zwSanBaselineRemoveEls——script/
+  //      iframe/object 等）、事件处理器属性、注释/PI/CDATA（comments!==true 时）、
+  //      字符引用/javascript: URL（正则保守近似——误命中只回落 mock 不放大资格；
+  //      实体引用回落封「解码后出现基线面」的旁路面）。刀k401 改判据：rwc-only
+  //      配置无 allow 方向（canon 缺省形——elements/attributes 缺席＝不设
+  //      allowlist），上游对基线外 tag/attr 恒保留（语料 48 案 `<input
+  //      type="hidden">` 期望树保留实证）——「默认 allowlist 白名单」判据把此类
+  //      输入误杀回 mock 串回环管线（回环无法表达表族重定向形＝AAA 语料 2F 根
+  //      因面），故改按「sanitizer 会剥什么」负判据：引擎路径保留面＝上游保留面。
   // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitize-the-filtered-string
-  var _zwSanTableFamilyK400 = {
-    table: 1, tbody: 1, thead: 1, tfoot: 1, tr: 1, td: 1, th: 1,
-    caption: 1, colgroup: 1, col: 1,
+  var _zwSanRwcXhtmlBlocklistK401 = {
+    template: 1, html: 1, body: 1, head: 1, frameset: 1,
   };
-  var _zwSanRwcEligAllowTags = null;
-  var _zwSanRwcEligAllowAttrs = null;
-
-  function _zwSanRwcEligibleBuild() {
-    _zwSanRwcEligAllowTags = {};
-    _zwSanRwcEligAllowAttrs = {};
-    for (var i = 0; i < _zwSanDefaultElementsRaw.length; i++) {
-      var e = _zwSanDefaultElementsRaw[i];
-      _zwSanRwcEligAllowTags[String(e[0]).toLowerCase()] = 1;
-      var attrs = e[2];
-      if (attrs) {
-        for (var j = 0; j < attrs.length; j++) _zwSanRwcEligAllowAttrs[String(attrs[j]).toLowerCase()] = 1;
-      }
-    }
-    for (var k = 0; k < _zwSanDefaultAttributesRaw.length; k++) {
-      _zwSanRwcEligAllowAttrs[String(_zwSanDefaultAttributesRaw[k]).toLowerCase()] = 1;
-    }
-  }
+  // 基线剥除元素名（_zwSanBaselineRemoveEls 的串近似——html ns 七名＋svg use/script；
+  // `<use`/`<script` 串级不辨 ns 一并回落，误命中只回落不放大）。
+  var _zwSanRwcHazardTagReK401 = /<(script|base|embed|frame|iframe|object|use)\b/i;
+  var _zwSanRwcHazardAttrReK401 = /\son[a-zA-Z]+\s*=/i;
 
   function _zwSanRwcEligible(san, str) {
     var cfg = san && san.__zwSanCfg;
@@ -1664,7 +1657,7 @@
     for (var i = 0; i < rwc.length; i++) {
       var t = rwc[i];
       if (t.namespace === _zwSanNsXhtml) {
-        if (!_zwSanTableFamilyK400[String(t.name).toLowerCase()]) return false;
+        if (_zwSanRwcXhtmlBlocklistK401[String(t.name).toLowerCase()]) return false;
       } else if (t.namespace !== _zwSanNsSvg && t.namespace !== _zwSanNsMathml) {
         return false;
       }
@@ -1672,16 +1665,8 @@
     if (cfg.comments !== true) {
       if (str.indexOf('<!--') >= 0 || str.indexOf('<?') >= 0 || str.indexOf('<![') >= 0) return false;
     }
-    if (!_zwSanRwcEligAllowTags) _zwSanRwcEligibleBuild();
-    var tagRe = /<([a-zA-Z][a-zA-Z0-9-]*)/g;
-    var m;
-    while ((m = tagRe.exec(str)) !== null) {
-      if (!_zwSanRwcEligAllowTags[m[1].toLowerCase()]) return false;
-    }
-    var attrRe = /[<\s"']([a-zA-Z][a-zA-Z0-9_:.-]*)\s*=/g;
-    while ((m = attrRe.exec(str)) !== null) {
-      if (!_zwSanRwcEligAllowAttrs[m[1].toLowerCase()]) return false;
-    }
+    // 刀k401：负判据（见上注）——基线剥除元素/事件处理器属性在席即回落。
+    if (_zwSanRwcHazardTagReK401.test(str) || _zwSanRwcHazardAttrReK401.test(str)) return false;
     if (/(&[a-zA-Z0-9#]+;)|javascript:/i.test(str)) return false;
     return true;
   }

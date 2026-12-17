@@ -97,6 +97,8 @@ pub(crate) enum FormatEntry<Handle> {
     Marker,
 }
 
+/// 刀k401：插入位置整点入重定向表——值需 Clone（表项复记/查表改道均克隆透传）。
+#[derive(Clone)]
 pub(crate) enum InsertionPoint<Handle> {
     /// Insert as last child in this parent.
     LastChild(Handle),

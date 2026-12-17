@@ -171,10 +171,18 @@ pub struct TreeBuilder<Handle, Sink> {
     /// Is foster parenting enabled?
     foster_parenting: Cell<bool>,
 
-    /// 刀k400：已收到内容的 rwc unwrap 目标（R1 非空判据记账——见
-    /// [`Self::appropriate_place_for_insertion`] 与 [`Self::san_rwc_mark_inside`]）。
-    /// san 路径专用（opts.san_unwrap 为 None 时不增长）。
-    san_rwc_nonempty: RefCell<Vec<Handle>>,
+    /// 刀k401（sanitizer-in-adoption-agency）：插入目标重定向表（spec parser's
+    /// insertion target redirection map）。rwc 目标元素按「insert an element at
+    /// the adjusted insertion location」switch rWC 处置：创建＋压栈但**不插入树**
+    /// （phantom），本表记录 key＝幻影元素、value＝其本应插入的完整插入位置
+    ///（adjusted insertion location——LastChild(父) 形为主，foster 锚点位记
+    /// TableFosterParenting 整点透传）。之后一切 LastChild(幻影) 插入在
+    /// [`Self::insert_at`] 改道到表项插入位置整点分派（不递归再查表，spec 单次
+    /// 查找）；AA 算法内 pendingRedirects 收集的幻影在步 14/15 重定谳（见
+    /// [`Self::adoption_agency`]）。san 路径专用（opts.san_unwrap 为 None 时
+    /// 不增长）。
+    /// https://html.spec.whatwg.org/multipage/parsing.html#adjusted-insertion-location
+    san_redirect_map: RefCell<Vec<(Handle, InsertionPoint<Handle>)>>,
 
     /// The context element for the fragment parsing algorithm.
     context_elem: RefCell<Option<Handle>>,
@@ -216,7 +224,7 @@ where
             frameset_ok: Cell::new(true),
             ignore_lf: Default::default(),
             foster_parenting: Default::default(),
-            san_rwc_nonempty: Default::default(),
+            san_redirect_map: Default::default(),
             context_elem: Default::default(),
             current_line: Cell::new(1),
         }
@@ -258,7 +266,7 @@ where
             frameset_ok: Cell::new(true),
             ignore_lf: Default::default(),
             foster_parenting: Default::default(),
-            san_rwc_nonempty: Default::default(),
+            san_redirect_map: Default::default(),
             context_elem: RefCell::new(Some(context_elem)),
             current_line: Cell::new(1),
         };
@@ -338,9 +346,22 @@ where
             tracer.trace_handle(form_elem);
         }
 
-        // 刀k400：san_rwc_nonempty 含 Handle，同上方 WARNING 须入 trace。
-        for e in &*self.san_rwc_nonempty.borrow() {
-            tracer.trace_handle(e);
+        // 刀k401：san_redirect_map 含 Handle（key＋value 插入位置内 Handle 两侧），
+        // 同上方 WARNING 须入 trace。
+        for (k, v) in &*self.san_redirect_map.borrow() {
+            tracer.trace_handle(k);
+            match v {
+                InsertionPoint::LastChild(h) | InsertionPoint::BeforeSibling(h) => {
+                    tracer.trace_handle(h);
+                },
+                InsertionPoint::TableFosterParenting {
+                    element,
+                    prev_element,
+                } => {
+                    tracer.trace_handle(element);
+                    tracer.trace_handle(prev_element);
+                },
+            }
         }
 
         if let Some(context_elem) = self.context_elem.borrow().as_ref() {
@@ -492,44 +513,13 @@ where
 
         // Foster parenting
         //
-        // 刀k400（sanitizer parse-time rwc 路由）：栈上存在**非空** unwrap 目标时，
-        // foster 类插入改道到「栈上最深目标的父」（目标子树外最近可落位祖先）。
-        // 语义依据：sanitizer 在树构建期生效（filter-and-set-HTML → fragment
-        // parsing algorithm 携 sanitizerConfig），目标元素正常打开、插入绕过目标
-        // 子树；pop 时剩余子就地提升（sink.pop splice 侧）合流成源序（tc88 期望
-        // `[tbody[tr[td]], "x"]` 而非 foster 形 `[x, tbody…]`）。空目标保持既有
-        // foster 形（tc87 `[x, tbody…]`——目标无子可提升，路由与保 foster 终树
-        // 等价，保 foster 兼得开元素栈↔树一致性）。非目标配置（opts 为 None）此臂
-        // 零开销跳过，既有 foster 行为字节不变。
-        // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitize-the-filtered-string
-        if self.opts.san_unwrap.is_some() {
-            let open_elems = self.open_elems.borrow();
-            let mut deepest: Option<usize> = None;
-            for (idx, elem) in open_elems.iter().enumerate() {
-                if self.san_target_elem(elem) {
-                    deepest = Some(idx);
-                }
-            }
-            // idx==0＝合成 html 根（非目标——JS 资格门排除 html 条目，此处双保险）。
-            //（html5ever-local 保持 edition 2021——上游 fork 锁定，let-chains 不可用。）
-            if let Some(idx) = deepest {
-                if idx > 0 && self.san_rwc_nonempty_has(&open_elems[idx]) {
-                    // 路由滞留守卫：路由落位 open_elems[idx-1] 仅当该元素会被 splice
-                    // 面提升（自身为目标）或非表族（容器级——路由产物天然位于目标域
-                    // 外）。idx-1 为**幸存**表族（config 不含之）时保 foster——foster
-                    // 锚点 table 幸存则 foster 位仍有效，路由反把内容滞留幸存表内
-                    //（tc#28 rwc[tbody]：div 被路由进 table 后 table 不被 splice＝
-                    // `[b, table[div…]]` 误形，探针 P4 实证；EXP＝foster 外抛形）。
-                    let route_parent_stranded = self.san_table_family_elem(&open_elems[idx - 1])
-                        && !self.san_target_elem(&open_elems[idx - 1]);
-                    if !route_parent_stranded {
-                        let route = open_elems[idx - 1].clone();
-                        drop(open_elems);
-                        return InsertionPoint::LastChild(route);
-                    }
-                }
-            }
-        }
+        // 刀k401：k400 时代的「栈上最深非空目标父」路由在此臂已整体退役——幻影
+        // 模型下 spec foster 位即「栈上最后一个 table 元素之前」（父元素内 table
+        // 锚点前），目标域绕行由重定向表整点分派表达（tc88 `x` 经幻影锚点无父
+        // 回退落 prev_element 终树与路由形等价）；路由把 AA 步 14/15 的落位改指
+        // 目标栈父，与 spec foster 位分歧＝dat 块 30/48/55 误形实证。非 san 配置
+        // 此臂行为与 k400 前逐字节一致。
+        // https://html.spec.whatwg.org/multipage/parsing.html#appropriate-place-for-inserting-a-node
 
         let open_elems = self.open_elems.borrow();
         let mut iter = open_elems.iter().rev().peekable();
@@ -549,13 +539,20 @@ where
     }
 
     fn insert_at(&self, insertion_point: InsertionPoint<Handle>, child: NodeOrText<Handle>) {
-        match insertion_point {
-            InsertionPoint::LastChild(parent) => {
-                // 刀k400：LastChild 落位即「目标子树内收到内容」——记账 R1 非空判据
-                // （BeforeSibling/TableFosterParenting 臂落位在目标子树外，不记账）。
-                self.san_rwc_mark_inside(&parent);
-                self.sink.append(&parent, child)
+        // 刀k401：目标落位重定向（spec adjusted insertion location——LastChild(表内
+        // 元素) 单次查表，插入点整体替换为表项记录的插入位置整点——含 refChild/
+        // foster 形——再按点分派；表项点不再二次查表，spec 单次查找语义）。
+        // https://html.spec.whatwg.org/multipage/parsing.html#adjusted-insertion-location
+        let insertion_point = match insertion_point {
+            InsertionPoint::LastChild(parent)
+                if self.opts.san_unwrap.is_some() && self.san_redirect_map_has(&parent) =>
+            {
+                self.san_redirect_map_point(&parent)
             },
+            other => other,
+        };
+        match insertion_point {
+            InsertionPoint::LastChild(parent) => self.sink.append(&parent, child),
             InsertionPoint::BeforeSibling(sibling) => {
                 self.sink.append_before_sibling(&sibling, child)
             },
@@ -577,57 +574,62 @@ where
         cfg.matches(name.ns(), name.local_name())
     }
 
-    /// 刀k400：html ns 表族判定（foster 锚点域——路由滞留守卫用，与 JS 资格门
-    /// `_zwSanTableFamilyK400` 同集）。
-    fn san_table_family_elem(&self, elem: &Handle) -> bool {
-        const FAMILY: &[LocalName] = &[
-            local_name!("table"),
-            local_name!("tbody"),
-            local_name!("thead"),
-            local_name!("tfoot"),
-            local_name!("tr"),
-            local_name!("td"),
-            local_name!("th"),
-            local_name!("caption"),
-            local_name!("colgroup"),
-            local_name!("col"),
-        ];
-        FAMILY.iter().any(|n| self.html_elem_named(elem, n.clone()))
-    }
-
-    /// 刀k400：目标是否已收到内容（R1 非空判据）。
-    fn san_rwc_nonempty_has(&self, elem: &Handle) -> bool {
-        self.san_rwc_nonempty
+    /// 刀k401：重定向表是否含 key（幻影元素）。
+    fn san_redirect_map_has(&self, elem: &Handle) -> bool {
+        self.san_redirect_map
             .borrow()
             .iter()
-            .any(|h| self.sink.same_node(h, elem))
+            .any(|(k, _)| self.sink.same_node(k, elem))
     }
 
-    /// 刀k400：LastChild(parent) 落位记账——把栈上 parent 位置（含自身）之前的全部
-    /// 目标标为非空（栈序＝祖先链）。template contents 不在栈上，按最深处理
-    /// 保守记账（contents 内插入只会让目标更非空，不产生误判空）。
-    fn san_rwc_mark_inside(&self, parent: &Handle) {
-        if self.opts.san_unwrap.is_none() {
-            return;
-        }
-        let open_elems = self.open_elems.borrow();
-        let pos = open_elems
+    /// 刀k401：取 key（幻影元素）的记录插入位置整点。调用方须先
+    /// [`Self::san_redirect_map_has`]。
+    fn san_redirect_map_point(&self, elem: &Handle) -> InsertionPoint<Handle> {
+        self.san_redirect_map
+            .borrow()
             .iter()
-            .position(|e| self.sink.same_node(e, parent))
-            .unwrap_or_else(|| open_elems.len().saturating_sub(1));
-        let mut nonempty = self.san_rwc_nonempty.borrow_mut();
-        for (idx, elem) in open_elems.iter().enumerate() {
-            if idx > pos {
-                break;
-            }
-            if !self.san_target_elem(elem) {
-                continue;
-            }
-            if nonempty.iter().any(|h| self.sink.same_node(h, elem)) {
-                continue;
-            }
-            nonempty.push(elem.clone());
+            .find(|(k, _)| self.sink.same_node(k, elem))
+            .map(|(_, v)| v.clone())
+            .expect("san redirect map entry missing")
+    }
+
+    /// 刀k401：记/改 key 的重定向插入位置（同 key 复记＝AA 步 14/15 重定谳语义）。
+    fn san_redirect_map_set(&self, key: Handle, point: InsertionPoint<Handle>) {
+        let mut map = self.san_redirect_map.borrow_mut();
+        if let Some(entry) = map.iter_mut().find(|(k, _)| self.sink.same_node(k, &key)) {
+            entry.1 = point;
+        } else {
+            map.push((key, point));
         }
+    }
+
+    /// 刀k401：adjusted insertion location（spec 单次查表）——LastChild(表内元素)
+    /// 形改指表项记录的插入位置整点，其余形（表外父／refChild 形）原样返回。
+    /// https://html.spec.whatwg.org/multipage/parsing.html#adjusted-insertion-location
+    fn san_adjusted_point(&self, point: &InsertionPoint<Handle>) -> InsertionPoint<Handle> {
+        match point {
+            InsertionPoint::LastChild(p) if self.san_redirect_map_has(p) => {
+                self.san_redirect_map_point(p)
+            },
+            _ => point.clone(),
+        }
+    }
+
+    /// 刀k401：元素是否命中重定向表记法（insert_element/insert_foreign_element 的
+    /// rWC switch 入口）——命中则记表不插入（phantom）。返回记录插入位置
+    ///（adjusted 形；BeforeSibling/TableFosterParenting 原样透传，
+    /// FIXME(k401): 带 refChild 的记录位置未实现）。
+    fn san_element_redirect_point(
+        &self,
+        elem: &Handle,
+        insertion_point: &InsertionPoint<Handle>,
+    ) -> Option<InsertionPoint<Handle>> {
+        let cfg = self.opts.san_unwrap.as_ref()?;
+        let name = self.sink.elem_name(elem);
+        if !cfg.matches(name.ns(), name.local_name()) {
+            return None;
+        }
+        Some(self.san_adjusted_point(insertion_point))
     }
 }
 
@@ -955,7 +957,29 @@ where
             // 13.
             let mut node;
             let mut node_index = furthest_block_index;
-            let mut last_node = furthest_block.clone();
+            // 刀k401：lastNode 收 Option 形（spec AA sanitizer 分支——rWC 件置 null，
+            // 步 13.9 append 与步 14 摘除/落位全部分流）。非 san 路径恒 Some（语义
+            // 与原实现逐字节等价）。
+            let mut last_node: Option<Handle> = Some(furthest_block.clone());
+
+            // 刀k401：spec AA sanitizer 钩子（sanitizer config 非 null 时）。
+            // - pendingRedirects：rWC 件收集，待首个非 rWC 克隆重定谳（rWC 件不在
+            //   树上，其「原插入位」随算法推进变化，见步 14/15 flush）。
+            // - lastNodeParented：lastNode 是否在树上（furthestBlock 恒有父；Keep
+            //   链 append 后为真；克隆在落位前恒无父——步 14 依此分流）。
+            // - initialRefNode 父校验省略（语料域 refNode 恒 null——LastChild 形），
+            //   FIXME(k401): refNode 非空形未实现。
+            // https://html.spec.whatwg.org/multipage/parsing.html#adoptionAgency
+            let san_active = self.opts.san_unwrap.is_some();
+            let mut pending_redirects: Vec<Handle> = Vec::new();
+            let mut last_node_parented = true;
+            let mut bookmark_moved = false;
+            if san_active && self.san_target_elem(&furthest_block) {
+                // spec：furthestBlock 动作非 Keep——lastNode 置 null；rWC 则收进
+                // pendingRedirects（Remove 动作不可达：SanUnwrapCfg 无 remove 列表）。
+                last_node = None;
+                pending_redirects.push(furthest_block.clone());
+            }
 
             // 13.1.
             let mut inner_counter = 0;
@@ -1007,23 +1031,82 @@ where
                 node = new_element;
 
                 // 13.8.
-                if self.sink.same_node(&last_node, &furthest_block) {
+                if san_active {
+                    // 刀k401：spec AA 步 18.7（parsing.html#adoptionAgency）——
+                    // bookmark 首克隆后无条件移一次，仅受 bookmarkMoved 单守卫，与
+                    // lastNode 无关；furthestBlock 为 rWC 件时 lastNode=null，旧
+                    // `lastNode==furthestBlock` 判据永不触发→bookmark 停留
+                    // formattingElement 原位→表序不翻转＝sanitizer-in-adoption-agency
+                    // 块 50 尾形错位根因。非 san 路径保留旧判据（该路径 lastNode 恒
+                    // 更新，首克隆时必为 furthestBlock，两判据可证等价，语义不变）。
+                    if !bookmark_moved {
+                        bookmark = Bookmark::InsertAfter(node.clone());
+                        bookmark_moved = true;
+                    }
+                } else if last_node
+                    .as_ref()
+                    .map_or(false, |ln| self.sink.same_node(ln, &furthest_block))
+                {
                     bookmark = Bookmark::InsertAfter(node.clone());
                 }
 
-                // 13.9.
-                self.sink.remove_from_parent(&last_node);
-                self.sink.append(&node, AppendNode(last_node.clone()));
-
-                // 13.10.
-                last_node = node.clone();
+                // 13.9.／13.10. 刀k401 分流（spec AA nodeAction switch）：
+                if san_active {
+                    if self.san_target_elem(&node) {
+                        // rWC 克隆：收进 pendingRedirects，lastNode 不动（克隆不落
+                        // 树，落位随首个非 rWC 克隆重定谳）。
+                        pending_redirects.push(node.clone());
+                    } else {
+                        // 非 rWC（Keep）：先 flush pendingRedirects →
+                        // map[x]=LastChild(node)（node 落位后 rWC 件原插入位改指本
+                        // 克隆的子内容域）；再按 Keep 处置。
+                        for r in pending_redirects.drain(..) {
+                            self.san_redirect_map_set(
+                                r,
+                                InsertionPoint::LastChild(node.clone()),
+                            );
+                        }
+                        if let Some(ref ln) = last_node {
+                            self.sink.remove_from_parent(ln);
+                            self.sink.append(&node, AppendNode(ln.clone()));
+                            last_node_parented = true;
+                        }
+                        last_node = Some(node.clone());
+                    }
+                } else if let Some(ref ln) = last_node {
+                    self.sink.remove_from_parent(ln);
+                    self.sink.append(&node, AppendNode(ln.clone()));
+                    last_node = Some(node.clone());
+                }
 
                 // 13.11.
             }
 
             // 14.
-            self.sink.remove_from_parent(&last_node);
-            self.insert_appropriately(AppendNode(last_node.clone()), Some(common_ancestor));
+            if san_active {
+                // 刀k401：spec AA 步 15——(target, refNode) = adjusted(appropriate
+                // place given commonAncestor)；先 flush pendingRedirects →
+                // map[x]=插入位置整点（foster 锚点位记 TableFosterParenting 整点，
+                // 后续改道经 sink 落锚点前）；lastNode 有父＝摘除后按既有
+                // insert_appropriately 落位，无父（克隆未落位形）＝按整点直插。
+                let insertion_point =
+                    self.appropriate_place_for_insertion(Some(common_ancestor.clone()));
+                let target_point = self.san_adjusted_point(&insertion_point);
+                for r in pending_redirects.drain(..) {
+                    self.san_redirect_map_set(r, target_point.clone());
+                }
+                if let Some(ref ln) = last_node {
+                    if last_node_parented {
+                        self.sink.remove_from_parent(ln);
+                        self.insert_appropriately(AppendNode(ln.clone()), Some(common_ancestor));
+                    } else {
+                        self.insert_at(target_point, AppendNode(ln.clone()));
+                    }
+                }
+            } else if let Some(ref ln) = last_node {
+                self.sink.remove_from_parent(ln);
+                self.insert_appropriately(AppendNode(ln.clone()), Some(common_ancestor));
+            }
 
             // 15.
             // FIXME: Is there a way to avoid cloning the attributes twice here (once on their own,
@@ -1035,12 +1118,39 @@ where
             );
             let new_entry = FormatEntry::Element(new_element.clone(), fmt_elem_tag);
 
-            // 16.
-            self.sink.reparent_children(&furthest_block, &new_element);
+            // 16.／17. 刀k401 分流（spec AA 步 18 sanitizerAction switch）：
+            if san_active {
+                let adjusted_point =
+                    self.san_adjusted_point(&InsertionPoint::LastChild(furthest_block.clone()));
+                if self.san_target_elem(&new_element) {
+                    // rWC：newElement 为幻影——记重定向（furthestBlock 子**不搬移**
+                    // ——此前已落在其原插入位，spec「Because children of a replaced
+                    // furthestBlock were already inserted where furthestBlock would
+                    // have been inserted before this algorithm ran」）。
+                    self.san_redirect_map_set(new_element.clone(), adjusted_point);
+                } else {
+                    // Keep：搬移子＋落位 adjusted 位（furthestBlock 为幻影时落位改指
+                    // 其记录插入位置——spec newElementParent differs from
+                    // furthestBlock only if furthestBlock was replaced with its
+                    // children）。
+                    self.sink.reparent_children(&furthest_block, &new_element);
+                    match &adjusted_point {
+                        InsertionPoint::LastChild(ref p)
+                            if self.sink.same_node(p, &furthest_block) =>
+                        {
+                            self.sink.append(&furthest_block, AppendNode(new_element.clone()));
+                        },
+                        _ => self.insert_at(adjusted_point, AppendNode(new_element.clone())),
+                    }
+                }
+            } else {
+                // 16.
+                self.sink.reparent_children(&furthest_block, &new_element);
 
-            // 17.
-            self.sink
-                .append(&furthest_block, AppendNode(new_element.clone()));
+                // 17.
+                self.sink
+                    .append(&furthest_block, AppendNode(new_element.clone()));
+            }
 
             // 18.
             // FIXME: We could probably get rid of the position_in_active_formatting() calls here
@@ -1075,7 +1185,39 @@ where
                 .expect("furthest block missing from open element stack");
             self.open_elems
                 .borrow_mut()
-                .insert(new_furthest_block_index + 1, new_element);
+                .insert(new_furthest_block_index + 1, new_element.clone());
+
+            // 刀k401：spec AA 步 19 尾 belowNode 循环——newElement 与 furthestBlock
+            // 之间（栈位更高侧）的幻影目标重定向改指 newElement（外循环达 8 次上限
+            // 时它们滞留栈上，表项须更新；常规序它们先 pop，无后续插入则不触表）。
+            if san_active {
+                let mut below_index = {
+                    let open = self.open_elems.borrow();
+                    open.iter()
+                        .position(|n| self.sink.same_node(n, &new_element))
+                        .map(|i| i + 1)
+                };
+                while let Some(i) = below_index {
+                    let below = {
+                        let open = self.open_elems.borrow();
+                        if i < open.len() {
+                            Some(open[i].clone())
+                        } else {
+                            None
+                        }
+                    };
+                    let Some(below) = below else {
+                        break;
+                    };
+                    if !self.san_redirect_map_has(&below) {
+                        break;
+                    }
+                    let below_point = self
+                        .san_adjusted_point(&InsertionPoint::LastChild(new_element.clone()));
+                    self.san_redirect_map_set(below, below_point);
+                    below_index = Some(i + 1);
+                }
+            }
 
             // 20.
         }
@@ -1559,7 +1701,14 @@ where
                 .associate_with_form(&elem, &form, (&node1, node2.as_ref()));
         }
 
-        self.insert_at(insertion_point, AppendNode(elem.clone()));
+        // 刀k401：rwc 目标＝spec「insert an element at the adjusted insertion
+        // location」switch「Replace with children」——记重定向表（phantom，不插入
+        // 树）；其余元素照常落位（LastChild(幻影父) 在 insert_at 内改道）。压栈在
+        // 两分支共同进行（目标元素正常打开，插入模式机器完好）。
+        match self.san_element_redirect_point(&elem, &insertion_point) {
+            Some(point) => self.san_redirect_map_set(elem.clone(), point),
+            None => self.insert_at(insertion_point, AppendNode(elem.clone())),
+        }
 
         match push {
             PushFlag::Push => self.push(&elem),
@@ -1593,7 +1742,12 @@ where
         let elem = create_element(&self.sink, qname.clone(), tag.attrs.clone());
 
         if !only_add_to_element_stack {
-            self.insert_at(adjusted_insertion_location, AppendNode(elem.clone()));
+            // 刀k401：外来内容同 insert_element 面（svg/mathml qualified rwc 目标
+            // ＝phantom 记表不插入）。
+            match self.san_element_redirect_point(&elem, &adjusted_insertion_location) {
+                Some(point) => self.san_redirect_map_set(elem.clone(), point),
+                None => self.insert_at(adjusted_insertion_location, AppendNode(elem.clone())),
+            }
         }
 
         self.push(&elem);
