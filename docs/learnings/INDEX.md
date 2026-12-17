@@ -5,9 +5,13 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（382）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（386）
 
+- 2026-12-18 [wptfyi solo 复跑对质 CI 快照必须用单进程整套件通道](bugs/2026-12/2026-12-18-wptfyi-solo-channel-single-process-vs-perfile.md) — wpt-runner
+- 2026-12-18 [test-guard compile-first 产物循环首败即返——workspace 腿 287 产物只跑 22，下游腿全盲](bugs/2026-12/2026-12-18-testguard-compile-first-artifact-loop-failfast-blind.md) — test-guard, build-gates, zero-engine, zero-layout-engine
+- 2026-12-18 [live 查询通道会把 pipeline 内部标记泄漏进页面可见面](bugs/2026-12/2026-12-18-live-query-channel-internal-marker-leak.md) — engine
 - 2026-12-17 [workspace 门禁形对 standalone `-p --lib` 红集合不透明——k383② 2 红→⑰-base 15 红静默积累](bugs/2026-12/2026-12-17-workspace-gate-blind-to-standalone-lib-reds.md) — zero-layout-engine, zero-web, build-gates
+- 2026-12-17 [target-disk-guard 只量默认 target 且只在入口前置：自定义 target 与 .acceptance 静默堆积](bugs/2026-12/2026-12-17-target-disk-guard-scope-blind-spots.md) — scripts/target-disk-guard.sh, .acceptance, build-gates
 - 2026-12-16 [wpt 面板化石段——标签级联 +1/轮滚装冻结事实段造成代际分歧](bugs/2026-12/2026-12-16-wpt-panel-fossil-segment-label-cascade.md) — wpt-runner,tools
 - 2026-12-16 [splice 提升子节点的陈旧 parentNode 在 serialize→reparse 回环中重 tokenize](bugs/2026-12/2026-12-16-splice-promoted-stale-parentnode-serialize-loopback.md) — engine
 - 2026-12-16 [钉测用非对称尺寸破探针内容巧合——1em 方块掩蔽轴向混淆](bugs/2026-12/2026-12-16-pin-test-asymmetric-dimensions-break-probe-coincidence.md) — layout,taffy-local
@@ -390,8 +394,10 @@
 - 2026-07-29 [reftest-upstream 大目录触发 test-guard OOM 杀进程（fail-list 捕获空致误判）](bugs/2026-07/2026-07-29-reftest-upstream-large-dir-testguard-oom.md) — tests/wpt-runner（cmd_reftest_upstream）, scripts/test-guard.rs（OOM 包裹器）
 - 2026-07-25 [product-smoke 输出 PNG 路径陷阱（stale 文件致假 bug 误判）](bugs/2026-07/2026-07-25-product-smoke-png-stale-trap.md) — tests/wpt-runner（cmd_product_smoke）, legacy/product smoke 诊断流程
 
-## Patterns — 可复用代码模式与最佳实践（62）
+## Patterns — 可复用代码模式与最佳实践（64）
 
+- 2026-12-18 [WPT 回归探针页默认「实页 verbatim + 最小追探」，合成缩样页保真度不足会假阴](patterns/2026-12/2026-12-18-wpt-probe-verbatim-page-first.md) — engine, wpt-runner
+- 2026-12-17 [WPT 语料缺口勘形的三重 artifact 陷阱与对账配方](patterns/2026-12/2026-12-17-wpt-corpus-gap-survey-artifacts.md) — wpt-runner
 - 2026-12-10 [WPT 安全 gen 生成簇的两种伪过形态与接线前置核查](patterns/2026-12/2026-12-10-wpt-security-gen-fake-pass-shapes.md) — wpt-runner, zero-engine
 - 2026-12-10 [zero-wpt-runner `--json` 只在结束时整段输出——截断即零数据](patterns/2026-12/2026-12-10-wpt-runner-json-output-at-end.md) — wpt-runner, test-guard
 - 2026-12-08 [单点禁用二分法判别波及面回归](patterns/2026-12/2026-12-08-single-point-disable-bisection.md) — zero-engine, zero-webview
@@ -508,8 +514,9 @@
 - 2026-08-07 [WPT reftest @font-face loader 缓存：键必须等于构造函数输入（+Arc 共享解析结果）](performance/2026-08/2026-08-07-wpt-reftest-font-face-cache.md) — tests/wpt-runner/src/reftest.rs（FRESH_LOADER_CACHE）, crates/render-foundation/src/font/loader.rs（FontLoader::duplicate, fonts: HashMap<u32, Arc<fontdue::Font>>）
 - 2026-08-07 [CJK 字形栅格化重尾优化：FreeType face 缓存 + 采样哈希](performance/2026-08/2026-08-07-cjk-raster-face-cache.md)
 
-## Platform — 平台与环境相关经验（64）
+## Platform — 平台与环境相关经验（65）
 
+- 2026-12-18 [新建 git worktree 跑 wpt-runner 必须整树同步 gitignored 支撑件](platform/2026-12/2026-12-18-worktree-gitignored-support-tree-full-sync.md) — wpt-runner, testing
 - 2026-12-14 [跨流 rebase 后本地 clone 收敛：mixed reset 的假删除形与显式路径恢复](platform/2026-12/2026-12-14-cross-stream-rebase-convergence-worktree-restore.md) — tooling
 - 2026-12-08 [worktree 构建 rusty_v8 需环境变量指向 archive 文件绝对路径](platform/2026-12/2026-12-08-worktree-rusty-v8-archive-env.md) — zero-engine
 - 2026-12-05 [spec 文本与 WPT 测试期望矛盾时按 WPT 契约落 Chrome 形——wptfyi-cache 快照是浏览器实测权威记录](platform/2026-12/2026-12-05-wpt-expectation-vs-spec-text-adjudication.md) — tests/wpt-runner, wptfyi-html
