@@ -8813,6 +8813,10 @@
           for (var _r51ci = arr.length - 1; _r51ci >= 0; _r51ci--) {
             var _r51cn = arr[_r51ci];
             if (!_r51cn) continue;
+            // 刀k429（wptfyi-html）：removed 门（gEBI pending 臂同款——R51c 原缺）。
+            // 摘除窗候选经 by-id 兜底环复活＝`querySelector('#新id')` 返回已摘元素
+            //（k257 注记真实页 popover-focus addInvoker 断言族同链）。
+            if (typeof _zwIsRemovedNode === 'function' && _zwIsRemovedNode(_r51cn)) continue;
             var _r51cov;
             try {
               _r51cov = (globalThis._zwIdOverrideGet && typeof _elKey === 'function')
@@ -9869,6 +9873,12 @@
           for (var _s81j = 0; _s81j < _s81cands.length; _s81j++) {
             var _s81pr = _s81cands[_s81j];
             if (!_s81pr) continue;
+            // 刀k429（wptfyi-html）：removed 门——候选已摘（_zwRemovedSels 键控标记）
+            // 不得 pull-in（gEBI pending 臂同款语义）。候选门原只有 `_zwMutationInDoc`
+            //（沿内部父链反链——摘挂不清反链，摘除窗恒真）→ 已摘候选恒并回＝
+            // engine 树已净而 `qSA('#新id')` 计数 1（zz-k429-diag D2/D6 定谳：
+            // structuralDivs=4 证 engine 已删、qNewAfter=1 证查询面伪象）。
+            if (typeof _zwIsRemovedNode === 'function' && _zwIsRemovedNode(_s81pr)) continue;
             try {
               if (typeof _zwMutationInDoc === 'function'
                   && !_zwMutationInDoc(_s81pr.__zwSelector, _s81pr.__zwHandle)) continue;

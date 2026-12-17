@@ -11901,6 +11901,10 @@
                           && globalThis.__zw_is_ce_host(child))) {
                         _mvWire = _zwK261FreshSelWire(_mvOldSel, child, _mvWire) || _mvWire;
                       }
+                      // 刀k429：`#id` 形缓章 id 突变兜底（helper 头注全案）。
+                      if (_mvWire === String(child.__zwSelector)) {
+                        _mvWire = _zwK429FreshIdWire(child, _mvWire) || _mvWire;
+                      }
                       _mvWireSel = _mvWire;
                       try { __zw_remove(_mvWire); } catch (_eMvR) {}
                     } else {
@@ -12905,6 +12909,39 @@
           if (!tag) return null;
           return ps + ' > ' + tag + ':nth-child(' + ei + ')';
         }
+        // 刀k429（wptfyi-html，2026-12-17）：`#id` 形身份缓章的 id 突变兜底——
+        // 摘挂发射站点（R125 removeChild sel 子臂、元素自摘 remove sel 分支、
+        // move-in 摘挂臂）在分支重算 miss 时回落身份缓章；缓章为 `#旧id` 形且
+        // id 此后经 IDL/attr 突变时，engine apply 序中本子更早入队的 SetAttr(id)
+        // 先行落盘，Remove apply 时节点 canonical sel 已换新键
+        //（`unique_selector_for_node` 优先 `#id` 形）→ 旧键解析落空 →
+        // DomMutation::Remove 静默跳过 → 引擎树节点残留（幽灵；qsa 枚举双现、
+        // matches/qsa 状态通道分歧——k428 cutd-diag 直证）。自摘站点 k261 注
+        // 「`#id` 形单段章无漂移面」在 id 突变域不成立（探针 zz-k428-reapp R2 /
+        // zz-k428-attr A3 / zz-k429-diag D2·D5 钉死）。兜底：latest-wins 新 id
+        // 章替换发射 wire。约束：① 只纠 `#单段` 形缓章且当前 id ≠ 章 id（章未
+        // 漂移零改动）；② 验证用 shim 查询计数（R125 pending-ID overlay 补偿新
+        // id 可见；querySelectorAll 不做 removed 视图过滤亦不需代理 wrap 身份
+        // ——D2 事后 count=1 实证）：计数恰 1 才采纳（重复 id 误删面）；③ 计数
+        // ≠1/id 空/CSS.escape 缺/异常一律 null＝维持缓章（既有行为逐位一致，
+        // 零新增回归面）。身份章本身不改写（ipm3 定谳——代理构造键/removed
+        // 标记键不动，仅 engine Remove wire 键）。apply 序保证（同脚本同步段
+        // SetAttr 先于 Remove 入队、drain 按序）成立时新章必解析回本子。
+        function _zwK429FreshIdWire(childNode, stampWire) {
+          if (!childNode || childNode.nodeType !== 1 || childNode.__zwHandle) return null;
+          var sw = String(stampWire || '');
+          if (sw.length < 2 || sw.charCodeAt(0) !== 35) return null;
+          if (sw.indexOf('|') >= 0 || sw.indexOf(' > ') >= 0) return null;
+          var nid = '';
+          try { nid = childNode.id == null ? '' : String(childNode.id); } catch (_eK429id) { return null; }
+          if (!nid || typeof globalThis.CSS === 'undefined' || !globalThis.CSS.escape) return null;
+          var wire = '#' + globalThis.CSS.escape(nid);
+          if (wire === sw) return null;
+          var cnt = 0;
+          try { cnt = globalThis.document.querySelectorAll(wire).length; } catch (_eK429q) { return null; }
+          if (cnt !== 1) return null;
+          return wire;
+        }
         if (prop === 'removeChild') {
           return function(child) {
             // R5340-glue：入口清同调用复用 memo——同一闭包被页面留存复用时
@@ -13503,6 +13540,11 @@
               else if (!(typeof globalThis.__zw_is_ce_host === 'function'
                   && globalThis.__zw_is_ce_host(child))) {
                 _r125Wire = _zwK261FreshSelWire(sel, child, _r125Sel) || _r125Sel;
+              }
+              // 刀k429：`#id` 形缓章 id 突变兜底（helper 头注全案）——两分支重算
+              // 均缺席（CE 域门/k261 门不依）回落缓章时纠偏。
+              if (_r125Wire === _r125Sel) {
+                _r125Wire = _zwK429FreshIdWire(child, _r125Wire) || _r125Wire;
               }
               if (sel && child.__zwSelector && !child.__zwHandle) {
                 _zwK260SnapshotAttrsBeforeRemove(child, _r125Sel);
@@ -15631,6 +15673,12 @@
                   && !(typeof globalThis.__zw_is_ce_host === 'function'
                       && globalThis.__zw_is_ce_host(ceSelf))) {
                 _k261Wire = _zwK261FreshSelWire(String(sel).slice(0, _k261Sep), ceSelf, sel) || sel;
+              }
+              // 刀k429：`#id` 形缓章 id 突变兜底（helper 头注全案）——自摘站点
+              // k261 门对单段章直接短路（`_k261Sep < 0`），重算缺席时旧 id 章
+              // apply 必落空（reapp R2 形），此处纠偏。
+              if (_k261Wire === sel) {
+                _k261Wire = _zwK429FreshIdWire(ceSelf, _k261Wire) || _k261Wire;
               }
               _zwK260SnapshotAttrsBeforeRemove(ceSelf, sel);
               _zwK263SnapshotContentBeforeDetach(ceSelf);

@@ -2237,3 +2237,74 @@ fn animation_pump_tick_invalidates_hit_test_cache() {
     );
     assert!(!pipeline.hit_test_last_reuse(), "pump 置脏后的构建应走重建臂");
 }
+
+/// 刀k429（wptfyi-html 2026-12-17）：id 突变后摘挂的 apply 序解析——SetAttr 换 id
+/// 先于 Remove 落盘时，Remove 的 `#新id` 章必须解析命中（shim 端 k429 兜底发射
+/// latest-wins 新 id 章的前提＝engine apply 序解析正确）。同批旧形（发射 `#旧id`
+/// 章且 SetAttr 在同批）经 R45 `rewrite_pending_id_selectors` 批内重写也删净；
+/// **跨批**旧形（SetAttr 已在先前 drain 落盘、Remove 携 `#旧id` 章晚到）无重写
+/// 窗口，且 Remove 臂无 sel_renames journal 回退（SetAttr 臂 js_dom_bridge.rs
+/// `journal_find_sel_rename` 有）→ 解析落空 → 节点残留＝幽灵钉证
+///（zz-k428-reapp R2 / zz-k428-attr A3 的跨批窗病灶）。
+#[test]
+fn test_apply_setattr_then_remove_id_mutation_k429() {
+    use crate::js_dom_bridge::{DomMutation, apply_dom_mutations_full, find_by_selector};
+    let html = "<html><body><div id='ra2'></div></body></html>";
+    // 新 id 章形（k429 shim 兜底发射形）：SetAttr 换 id 后 Remove 按 `#新id` 解析。
+    let mutations = vec![
+        DomMutation::SetAttr {
+            selector: "#ra2".to_string(),
+            name: "id".to_string(),
+            value: "ra-id-2a".to_string(),
+        },
+        DomMutation::Remove {
+            selector: "#ra-id-2a".to_string(),
+        },
+    ];
+    let mut doc = zero_dom::parse_html(html);
+    apply_dom_mutations_full(&mut doc, &mutations, None, None, None, None).expect("k429 SetAttr+Remove 批应成功");
+    assert!(
+        find_by_selector(&doc, "#ra-id-2a").is_none(),
+        "k429 `#新id` 章 Remove 应删掉节点（幽灵即此断言红）"
+    );
+    // 同批旧形（k261 前发射形、SetAttr 同批）：R45 批内重写把 pending `#旧id`
+    // 选择器重写为 `#新id` → 也删净（重写窗存在的钉面）。
+    let mutations_old = vec![
+        DomMutation::SetAttr {
+            selector: "#ra2".to_string(),
+            name: "id".to_string(),
+            value: "ra-id-2b".to_string(),
+        },
+        DomMutation::Remove {
+            selector: "#ra2".to_string(),
+        },
+    ];
+    let mut doc2 = zero_dom::parse_html(html);
+    apply_dom_mutations_full(&mut doc2, &mutations_old, None, None, None, None).expect("k429 同批旧形批应成功");
+    assert!(
+        find_by_selector(&doc2, "#ra-id-2b").is_none(),
+        "k429 同批旧形经 R45 批内重写应删净"
+    );
+    // 跨批旧形：SetAttr 先行落盘（drain 完成），Remove 携 `#旧id` 章晚到——
+    // 无重写窗、无 journal 回退 → 解析落空 → 节点残留（幽灵）。
+    let mut doc3 = zero_dom::parse_html(html);
+    let batch1 = vec![DomMutation::SetAttr {
+        selector: "#ra2".to_string(),
+        name: "id".to_string(),
+        value: "ra-id-2c".to_string(),
+    }];
+    apply_dom_mutations_full(&mut doc3, &batch1, None, None, None, None).expect("k429 跨批 SetAttr 批应成功");
+    assert!(
+        find_by_selector(&doc3, "#ra-id-2c").is_some(),
+        "k429 跨批 SetAttr 应落盘（前置自检）"
+    );
+    let batch2 = vec![DomMutation::Remove {
+        selector: "#ra2".to_string(),
+    }];
+    apply_dom_mutations_full(&mut doc3, &batch2, None, None, None, None)
+        .expect("k429 跨批旧形 Remove 批应成功（miss 不硬错）");
+    assert!(
+        find_by_selector(&doc3, "#ra-id-2c").is_some(),
+        "k429 跨批旧形 `#旧id` 章 Remove 解析落空 → 节点残留（幽灵钉证；engine 侧 journal 回退落地后此断言转 None 并须同步改写注释）"
+    );
+}
