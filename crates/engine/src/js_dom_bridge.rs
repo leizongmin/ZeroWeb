@@ -143,6 +143,40 @@ mod callbacks;
 #[cfg(feature = "script-runtime")]
 pub use callbacks::*;
 
+/// 刀k404 收口附属：script-runtime 关闭时的 callbacks 兜底面。workspace 对
+/// zero-engine 设 `default-features = false`（root Cargo.toml），apps/browser
+/// 缺省特征仅 `windows-console` ⇒ `-p zero-browser` 产品图 engine 编译时
+/// `mod callbacks` 被 configure out，而 k320/k407 引入的 removed-id hint 消费面
+/// 与 live query 快照调用方留在主文件 ⇒ E0433 ×10（make browser-build 自 k320
+/// 起被 cargo 缓存遮蔽，仅冷编译暴露）。scriptless 构建无脚本执行面，hint 恒
+/// 不产出（生产点全在 script 门内）、live query doc 恒未发布，no-op/None 即
+/// 与真实模块「无提示未注册」态逐点一致的语义。
+#[cfg(not(feature = "script-runtime"))]
+pub(crate) mod callbacks {
+    /// 重放上下文进栈（scriptless 无重放，恒空 ⇒ no-op）。
+    pub(crate) fn removed_id_replay_enter() {}
+    /// 重放上下文出栈（同上）。
+    pub(crate) fn removed_id_replay_exit() {}
+    /// 排空 removed-id 提示（scriptless 恒无提示 ⇒ 恒空）。
+    pub(crate) fn drain_removed_id_hints() -> Vec<String> {
+        Vec::new()
+    }
+    /// 窥视提示（恒 None）。
+    pub(crate) fn peek_removed_id_hint(_selector: &str) -> Option<String> {
+        None
+    }
+    /// 精确消费提示（恒 None）。
+    pub(crate) fn pop_removed_id_hint(_selector: &str) -> Option<String> {
+        None
+    }
+    /// 清口（恒空 ⇒ no-op）。
+    pub(crate) fn clear_removed_id_hints() {}
+    /// live query 文档快照（scriptless 恒未发布 ⇒ None，查询面回落 fresh parse）。
+    pub(crate) fn live_query_doc_snapshot() -> Option<std::rc::Rc<std::cell::RefCell<zero_dom::Document>>> {
+        None
+    }
+}
+
 // V8 shim 调用串 / 页面脚本包装生成（R3001 从本文件拆出，控制主文件行数）。纯字符串构造，无 DOM/CSS 依赖。
 mod script_gen;
 pub use script_gen::*;
