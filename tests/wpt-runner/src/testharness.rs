@@ -6708,6 +6708,30 @@ pub const HTML_SYNTAX_CORPUS_SUBDIRS: &[&str] = &[
     "html/interaction/focus/processing-model",
     "html/interaction/focus/focus-management",
     "html/interaction/focus/document-level-focus-apis",
+    // wptfyi-html DC-2 批三十七（docs/goal/wptfyi-html.md，刀k421）：html/editing
+    // UNCLAIMED 面通道扩张——k420 缺口勘形（survey1.json by_claim UNCLAIMED 37F/
+    // 217S，chromepass 212）四域十根落地。域分母（summary-chrome 5897dd7e32）：
+    // activation 3F/6S＋editing-0 六叶 47F/200S（autocapitalization 8＋
+    // autocorrection 9＋contenteditable 36＋designmode 11＋spelling 9＋
+    // writing-suggestions 80）＋focus 两叶 7F/10S＋the-hidden-attribute 25F/48S
+    // （零子测试 reftest 形态 spelling-markers-*/hidden-1a..1g 等按无 testharness.js
+    // 门整案跳过诚实记账）。writing-suggestions 80S 面引擎侧同提交配套
+    // writingSuggestions 反射刀（js_dom_shim part04 getter 专臂＋part05 set trap
+    // 专臂/has 白名单＋part266 常驻钉）。防跨套件重复计账（learnings 2026-11-29
+    // 全源码根集前缀匹配）：html/editing/dnd 归 DND_CORPUS_SUBDIRS 既有账不列；
+    // html/interaction/focus（批三十四）与 html/editing/focus 异树零重叠；
+    // editing-0/the-hidden-attribute 全源码根集零命中＝零 claim 冲突。fetch 通道
+    // goals/70-wptfyi-html-editing-channel.sh（pin rev，域内文件全 @pin 在树）。
+    "html/editing/activation",
+    "html/editing/editing-0/autocapitalization",
+    "html/editing/editing-0/autocorrection",
+    "html/editing/editing-0/contenteditable",
+    "html/editing/editing-0/making-entire-documents-editable-the-designmode-idl-attribute",
+    "html/editing/editing-0/spelling-and-grammar-checking",
+    "html/editing/editing-0/writing-suggestions",
+    "html/editing/focus/focus-management",
+    "html/editing/focus/sequential-focus-navigation-and-the-tabindex-attribute",
+    "html/editing/the-hidden-attribute",
 ];
 
 /// html-syntax corpus 共用运行面筛减规则（fetch 脚本头注释同域，双保险）：
@@ -7093,6 +7117,12 @@ pub fn run_navigation_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(Strin
         NAVIGATION_ABSOLUTE_HELPERS,
         CorpusRunOptions {
             expand_variants: true,
+            // wptfyi-html 刀k421（docs/goal/wptfyi-html.md）：nav 通道 `.window.js`
+            // 窗体接入——k420 波次批（69 脚本）已把 wave 目录 VAR 源（.window.js/
+            // .any.js 7 源 19S：scroll-to-fragid、navigating-across-documents 等域）
+            // 落盘，本通道此前 CorpusRunOptions::default() 无 window_forms 车道
+            // 恒零执行。批三 html/dom 7 键 window 变体面通道先例（run_any_js_window_case）。
+            window_forms: true,
             ..CorpusRunOptions::default()
         },
     )

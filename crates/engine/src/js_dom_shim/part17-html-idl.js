@@ -316,6 +316,105 @@ HTMLVideoElement:"HTMLMediaElement",
   //（part04 刀117e 段）对 CE 元素让位给反射臂（真写属性＋moAttr＋attributeChanged），
   // 补装门（part05 `!el.X || el.X.__zwK80Route === true`）可覆盖安装真实现。
   function _k122Accessor(mName, ctor, writable, lenient, promise, extra) {
+    // 刀k421（wptfyi-html）：writingSuggestions 专用反射 accessor（k122 fallback
+    // route 面，早退于品牌检查）。主文档元素由 part04 get/set trap 专臂先拦
+    //（不到此）；本臂服务无 trap 路由元素——DOMParser 只读文档元素（thin 仿造，
+    // k176 身份登记外→通用臂品牌败抛 Illegal invocation）与子文档 createElement
+    // 产物（品牌过但通用臂返 bit8 缺省 ''，均非 spec）。纯 JS 走查与 trap 臂同
+    // 语义：getter 返字符串 "true"/"false"、invalid 即停（属性在→ASCII-CI 映射，
+    // 不上溯）、missing 全链→"true"（根缺省）；setter 原样反射 String(v) 直写
+    // content 属性（非 ToBoolean 归一、非 own 槽）。WPT writingsuggestions.html
+    // DOMParser 继承走查 ~39 断言主形。
+    // https://html.spec.whatwg.org/multipage/interaction.html#dom-writingsuggestions
+    if (mName === 'writingSuggestions') {
+      var ws = {
+        enumerable: true,
+        configurable: true,
+        get: function () {
+          // WebIDL this 检查（idlharness「getter.call(prototype) 必抛 TypeError」
+          // 面刀k421 返修）：own nodeType 槽判元素——thin/mut/子文档产物元素有
+          // own 槽（值 1）放行反射；原型对象无槽（nodeType 经 Node.prototype
+          // accessor 弱品牌即抛）→ Illegal invocation。不用 getAttribute 函数
+          // 存在性——HTMLElement.prototype 经原型链命中 Element.prototype 的
+          // 函数，弱检对 prototype 误放行（钉测 proto-thrw 实证）。
+          var wsIsEl = false;
+          try { wsIsEl = this != null && this.nodeType === 1; } catch (_eK421wsB) { wsIsEl = false; }
+          if (!wsIsEl) {
+            throw new TypeError('Illegal invocation');
+          }
+          var wsAt = null;
+          try { wsAt = this.getAttribute('writingsuggestions'); } catch (_eK421ws0) { wsAt = null; }
+          if (wsAt != null) {
+            return (String(wsAt).toLowerCase() === 'false') ? 'false' : 'true';
+          }
+          var wsAnc = null;
+          try { wsAnc = this.parentElement; } catch (_eK421ws1) { wsAnc = null; }
+          var wsWalk = 0;
+          while (wsAnc && wsWalk++ < 64) {
+            try { wsAt = wsAnc.getAttribute('writingsuggestions'); } catch (_eK421ws2) { wsAt = null; }
+            if (wsAt != null) {
+              return (String(wsAt).toLowerCase() === 'false') ? 'false' : 'true';
+            }
+            try { wsAnc = wsAnc.parentElement; } catch (_eK421ws3) { wsAnc = null; }
+          }
+          // 快照面祖先回退（_zwParseEl 查询产物无 parentNode 链——R112 path 是
+          // 祖先唯一来源）：根串重解析最近含入祖先。self.outer 与根串产自同一
+          // parse 链（_zwWrapQ：_zwRootHtml＝父查询根串或父 outer，self.outer
+          // 为该串 parse 序列化；同解析器+序列化器确定 ⇒ 子串包含＝祖先关系）；
+          // `[writingsuggestions]` 匹配集按 outer 最短取最近祖先（attrs map 直
+          // 读值）。DOMParser 文档 documentElement/body 直读（快照面，constructor
+          // querySelector 产物）与 querySelector(All) 产物两形都落此臂。
+          // FIXME: 同形重复嵌套祖先（A 外层含同序列化 A 内层）含入判据取最短
+          // 命中——语料无此形，启发边界在案。
+          var wsRoot = '';
+          try {
+            wsRoot = String(this._zwRootHtml
+              || (this.ownerDocument && this.ownerDocument.documentElement
+                  && this.ownerDocument.documentElement.outerHTML) || '');
+          } catch (_eK421ws4) { wsRoot = ''; }
+          var wsSelf = '';
+          try { wsSelf = String(this.outerHTML || ''); } catch (_eK421ws5) { wsSelf = ''; }
+          if (wsRoot && wsSelf && typeof __zw_parse_html_query === 'function') {
+            var wsMatches = null;
+            try {
+              wsMatches = JSON.parse(__zw_parse_html_query(wsRoot, '[writingsuggestions]', '1', '', '1'));
+            } catch (_eK421ws6) { wsMatches = null; }
+            if (wsMatches && wsMatches.length) {
+              var wsBest = null;
+              for (var wsI = 0; wsI < wsMatches.length; wsI++) {
+                var wsM = wsMatches[wsI];
+                var wsMOuter = String(wsM && wsM.outer || '');
+                if (!wsMOuter || wsMOuter.indexOf(wsSelf) === -1) continue;
+                if (wsBest === null || wsMOuter.length < String(wsBest.outer).length) wsBest = wsM;
+              }
+              if (wsBest && wsBest.attrs) {
+                var wsV = wsBest.attrs['writingsuggestions'];
+                if (wsV != null) {
+                  return (String(wsV).toLowerCase() === 'false') ? 'false' : 'true';
+                }
+              }
+            }
+          }
+          return 'true';
+        }
+      };
+      ws.get.__zwK80Route = true;
+      try { Object.defineProperty(ws.get, 'name', { value: 'get writingSuggestions', configurable: true }); } catch (_eK421wsN) {}
+      if (writable) {
+        ws.set = function (v) {
+          // this 检查同 getter 侧（attribute-setter step 4.5 形，own nodeType 槽判）。
+          var wsIsEl2 = false;
+          try { wsIsEl2 = this != null && this.nodeType === 1; } catch (_eK421wsC) { wsIsEl2 = false; }
+          if (!wsIsEl2) {
+            throw new TypeError('Illegal invocation');
+          }
+          this.setAttribute('writingsuggestions', String(v));
+        };
+        ws.set.__zwK80Route = true;
+        try { Object.defineProperty(ws.set, 'name', { value: 'set writingSuggestions', configurable: true }); } catch (_eK421wsM) {}
+      }
+      return ws;
+    }
     var acc = {
       enumerable: true,
       configurable: true,

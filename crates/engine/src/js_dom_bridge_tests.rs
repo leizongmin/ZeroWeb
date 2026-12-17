@@ -785,3 +785,7 @@ include!("js_dom_bridge_tests/part264_k38316_repeatbody_pins.rs");
 //（位置键 miss/误中无旧值节点/detach 尸体补写）排空同批 pending 注销值集 sweep
 // 全部 carrier，重放上下文不消费（面注释见文件头）。
 include!("js_dom_bridge_tests/part265_k407_removed_id_hint_value_sweep.rs");
+// 刀k421（wptfyi-html，2026-12-17）：writingSuggestions 反射常驻钉——字符串态
+// getter（invalid 即停＋缺省 true）＋原样反射 setter＋DOMParser 继承走查
+//（spellcheck 同族三分歧，面注释见文件头）。
+include!("js_dom_bridge_tests/part266_k421_writingsuggestions_pins.rs");

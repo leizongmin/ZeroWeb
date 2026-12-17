@@ -722,7 +722,7 @@
             __zw_remove_attr(sel, _bAttrName);
             moAttr = _bAttrName;
           }
-        } else if (p === 'autofocus' || p === 'draggable' || p === 'spellcheck' || p === 'translate' || p === 'inert' || p === 'autocomplete' || p === 'dropzone') {
+        } else if (p === 'autofocus' || p === 'draggable' || p === 'spellcheck' || p === 'translate' || p === 'inert' || p === 'autocomplete' || p === 'dropzone' || p === 'writingSuggestions') {
           // reflected 布尔/枚举全局属性（R2848/R2850）：autofocus/draggable/spellcheck/translate（R2848）
           // + inert/autocomplete（R2850）。autofocus/inert=boolean presence（truthy 设空值 / falsy 真移除）；
           // autocomplete=enumerated 串（任意值写 attr）；draggable/spellcheck="true"/"false"；translate="yes"/"no"。
@@ -772,6 +772,17 @@
             rc4[p] = String(value);
             if (handle) __zw_set_attr_handle(handle, 'dropzone', rc4[p]);
             else { __zw_set_attr(sel, 'dropzone', rc4[p]); moAttr = 'dropzone'; }
+          } else if (p === 'writingSuggestions') {
+            // 刀k421（wptfyi-html）：writingSuggestions IDL set **原样反射**——
+            // String(value) 直写 content 属性（'FaLsE'/'' 存原串非归一；writingsuggestions.html
+            // IDL set 'TrUe'→attr 'TrUe' 期望实证），getter（part04 专臂）按状态映射返
+            // "true"/"false"。缓存不入（part04 恒按现值重算——R4001 FORM/INPUT
+            // autocomplete 不入缓存同形）。k117e：handle 路径补 moAttr（CE
+            // attributeChanged/MO 反应不断）。
+            // https://html.spec.whatwg.org/multipage/interaction.html#dom-writingsuggestions
+            var wsv = String(value);
+            if (handle) { __zw_set_attr_handle(handle, 'writingsuggestions', wsv); moAttr = 'writingsuggestions'; }
+            else { __zw_set_attr(sel, 'writingsuggestions', wsv); moAttr = 'writingsuggestions'; }
           } else {
             var sv = !!value;
             rc4[p] = sv;
@@ -1697,6 +1708,10 @@
             // 同款根因）；specials.html `'ondrag*' in div` 七名逐一断言。on* 列已知
             // 事件类型清单式（窗口 R143 先例，不认任意 on* 串）。
             || prop === 'draggable' || prop === 'dropzone'
+            // 刀k421（wptfyi-html）：writingSuggestions `in` 可见性（writingsuggestions.html
+            // 首七断言 `'writingSuggestions' in el`——input/textarea/div/span/CE 元素；
+            // 值面 = part04 getter 专臂 + part05 set trap 专臂）。
+            || prop === 'writingSuggestions'
             || prop === 'ondragstart' || prop === 'ondrag' || prop === 'ondragover'
             || prop === 'ondragenter' || prop === 'ondragleave' || prop === 'ondrop'
             || prop === 'ondragend'

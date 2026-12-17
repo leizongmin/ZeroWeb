@@ -516,7 +516,7 @@
         // R3204：sel 读源改 latest-wins（`__zw_get_attr_lw`/`__zw_has_attr_lw`）反映同批 `setAttribute`/`.attr()`
         //（缓存仅覆盖 IDL setter→getter；setAttribute→IDL read 旧读纯快照 stale，如 `setAttribute('autocomplete','off')
         // ; el.autocomplete` 返 'on'）。handle 路径不动（本就 latest-wins）。
-        if (prop === 'autofocus' || prop === 'draggable' || prop === 'spellcheck' || prop === 'translate' || prop === 'inert' || prop === 'autocomplete' || prop === 'dropzone') {
+        if (prop === 'autofocus' || prop === 'draggable' || prop === 'spellcheck' || prop === 'translate' || prop === 'inert' || prop === 'autocomplete' || prop === 'dropzone' || prop === 'writingSuggestions') {
           var rfc = _reflectedAttrs[key];
           if (rfc && Object.prototype.hasOwnProperty.call(rfc, prop)) return rfc[prop];
           if (prop === 'autofocus' || prop === 'inert') {
@@ -561,6 +561,46 @@
           if (prop === 'dropzone') {
             var dzRaw = handle ? __zw_get_attr_handle(handle, 'dropzone') : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'dropzone') : __zw_get_attr(sel, 'dropzone'));
             return (dzRaw == null) ? '' : String(dzRaw);
+          }
+          // 刀k421（wptfyi-html）：writingSuggestions 反射（spec HTML `writingsuggestions`
+          // enumerated + inherit）。与 spellcheck 同族三分歧（writingsuggestions.html
+          // 80 断言 chrome 80/80 对账定谳）：getter 返**字符串** "true"/"false"
+          //（assert_equals 与 'true' 严格相等——boolean 不等）；**invalid 即停**
+          //（属性在即按状态映射返 "true"/"false"，不上溯——spellcheck garbage 走
+          // inherit 续走）；setter 原样反射（part05 set trap 专臂——'FaLsE' 存
+          // 'FaLsE' 非 ToBoolean 归一）。missing（全链无属性）→ "true"。缓存不入
+          //（_reflectedAttrs 不写——getter 恒按现值重算，缓存原串会使 IDL set
+          // 'FaLsE'→get 绕过状态映射，FORM/INPUT autocomplete R4001 不入缓存同形）。
+          // 祖先走 `_parentNodeFor` + parentElement 64 步界（translate k292 同形；
+          // 祖先步 getAttribute absent→null/有值→原串，presence 天然区分）。
+          // https://html.spec.whatwg.org/multipage/interaction.html#dom-writingsuggestions
+          if (prop === 'writingSuggestions') {
+            var wsRaw, wsPresent;
+            if (handle) {
+              wsPresent = (typeof __zw_has_attr_handle === 'function') && __zw_has_attr_handle(handle, 'writingsuggestions') === '1';
+              wsRaw = __zw_get_attr_handle(handle, 'writingsuggestions');
+            } else if (typeof __zw_has_attr_lw === 'function') {
+              wsPresent = __zw_has_attr_lw(sel, 'writingsuggestions') === '1';
+              wsRaw = __zw_get_attr_lw(sel, 'writingsuggestions');
+            } else {
+              wsPresent = (typeof __zw_has_attr === 'function') && __zw_has_attr(sel, 'writingsuggestions') === '1';
+              wsRaw = __zw_get_attr(sel, 'writingsuggestions');
+            }
+            if (wsPresent) {
+              return ((wsRaw == null ? '' : String(wsRaw)).toLowerCase() === 'false') ? 'false' : 'true';
+            }
+            var wsAnc = null;
+            try { wsAnc = _parentNodeFor(sel, handle, true); } catch (_eK421ws) { wsAnc = null; }
+            var wsWalk = 0;
+            while (wsAnc && wsWalk++ < 64) {
+              var wsAt = null;
+              try { wsAt = wsAnc.getAttribute('writingsuggestions'); } catch (_eK421ga) { wsAt = null; }
+              if (wsAt != null) {
+                return (String(wsAt).toLowerCase() === 'false') ? 'false' : 'true';
+              }
+              try { wsAnc = wsAnc.parentElement; } catch (_eK421pe) { wsAnc = null; }
+            }
+            return 'true'; // 全链无属性：根缺省 true 态（spec missing value default）
           }
           var rfRaw = handle ? __zw_get_attr_handle(handle, prop) : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, prop) : __zw_get_attr(sel, prop));
           rfRaw = (rfRaw == null) ? '' : String(rfRaw).toLowerCase();

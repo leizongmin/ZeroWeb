@@ -14,8 +14,14 @@ shards:
   # aggregate 连带 skip）→ 拆 sec/render 两分片（run 40505731836）。
   - name: syntax-dom
     suites: "html-syntax dom"
-    fetch: "fetch-wpt-html-syntax fetch-wpt-html-webappapis fetch-wpt-html-browsers-window fetch-wpt-html-semantics-complement fetch-wpt-html-semantics-root fetch-wpt-html-deep-leaves fetch-wpt-html-focus fetch-wpt-html-syntax-dat fetch-wpt-dom fetch-wpt-html-postpin"
+    fetch: "fetch-wpt-html-syntax fetch-wpt-html-webappapis fetch-wpt-html-browsers-window fetch-wpt-html-semantics-complement fetch-wpt-html-semantics-root fetch-wpt-html-deep-leaves fetch-wpt-html-focus fetch-wpt-html-syntax-dat fetch-wpt-dom fetch-wpt-html-postpin fetch-wpt-html-editing"
     fetch_scripts: ""
+    # 2026-12-17 刀k421（批三十七）：补 fetch-wpt-html-editing（70 脚本）——
+    # html/editing UNCLAIMED 面通道扩张（十根：activation/editing-0 六叶/focus
+    # 两叶/the-hidden-attribute，~217S 分母）入语料；分片语料隔离律第 6 例
+    #（目标仅在 testharness-html-syntax 依赖链，本分片 fetch 清单恒缺则 CI
+    # fresh checkout 零入账）。writing-suggestions 80S 面配套引擎 writingSuggestions
+    # 反射刀（同提交 js_dom_shim part04/part05 + part266 钉）。
     # 2026-11-22：html5lib dat（批八）与 template 子树（批十一）入语料后本地
     # 实测 93 min（批十 preflight syntax 腿，1,049 键），3600 截断在 CI 实证
     # （coverage-2026-11-20 快照 html/syntax 仅 40/439 文件、2,715/9,013 子测试
