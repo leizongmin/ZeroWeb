@@ -513,30 +513,51 @@ fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inp
         };
         let first_items = &*flex_lines[first_idx].items;
         let last_items = &*flex_lines[last_idx].items;
-        let first_baseline_item = first_items
+        // 刀 k383⑳b（§8.5 步骤 2）：首基线导出在无 first 共享项时取
+        // startmost 行 **last 共享组**的共享基线（同组各项基线对齐后绝对位置
+        // 相同，取任一成员 final pass 绝对 last 基线）；last 导出对称——无
+        // last 共享项时取 endmost 行 **first 共享组**的共享基线
+        // （css-flexbox-1 §8.5 first/last main-axis baseline set 步骤 1/2，
+        // flex-align-baseline-flex-003 t2/t4/t5/t7：旧码跳过步骤 2 直落步骤
+        // 3/4 回退，读到非参与项基线＝10/60/80/120 vs 期望 40/50/110/110）。
+        // 步骤 3/4 回退不变：轴起点/终点侧项的 final pass 绝对基线。
+        let first_export = first_items
             .iter()
             .find(|item| item.align_self.keyword == AlignItemsKeyword::Baseline)
+            .map(|child| child.baseline)
             .or_else(|| {
-                if constants.dir.is_reverse() {
+                first_items
+                    .iter()
+                    .find(|item| item.align_self.keyword == AlignItemsKeyword::LastBaseline)
+                    .map(|child| child.last_baseline)
+            })
+            .or_else(|| {
+                let item = if constants.dir.is_reverse() {
                     first_items.last()
                 } else {
                     first_items.first()
-                }
+                };
+                item.map(|child| child.baseline)
             });
-        let last_baseline_item = last_items
+        let last_export = last_items
             .iter()
             .find(|item| item.align_self.keyword == AlignItemsKeyword::LastBaseline)
+            .map(|child| child.last_baseline)
             .or_else(|| {
-                if constants.dir.is_reverse() {
+                last_items
+                    .iter()
+                    .find(|item| item.align_self.keyword == AlignItemsKeyword::Baseline)
+                    .map(|child| child.baseline)
+            })
+            .or_else(|| {
+                let item = if constants.dir.is_reverse() {
                     last_items.first()
                 } else {
                     last_items.last()
-                }
+                };
+                item.map(|child| child.last_baseline)
             });
-        (
-            first_baseline_item.map(|child| child.baseline),
-            last_baseline_item.map(|child| child.last_baseline),
-        )
+        (first_export, last_export)
     };
 
     let mut layout_output = LayoutOutput::from_sizes_and_baselines(
@@ -3520,5 +3541,118 @@ mod k38318_last_baseline_pins {
 
         assert_eq!(taffy.layout(wrapped).unwrap().location.y, 0.0);
         assert_eq!(taffy.layout(probe).unwrap().location.y, 20.0);
+    }
+}
+
+// ZW-K38320 钉测：§8.5 步骤 2 导出（css-flexbox-1 §8.5 first/last main-axis
+// baseline set 步骤 2——startmost 行无 first 共享项时取 last 共享组共享基线、
+// endmost 行无 last 共享项时取 first 共享组共享基线）。断言真值＝WPT
+// flex-align-baseline-flex-003 浏览器期望值算术复刻（2 行 wrap：L0 [10,30,50]
+// 高 50、L1 [60,40,20] 高 60，行距 gap 10）；公开 Layout 不暴露基线，断言走
+// 基线对齐子项 location（WPT offset-y 同构语义）；每钉至少一断言区分旧实现
+// （旧码跳过步骤 2 直落步骤 3/4 回退，读非参与项基线：探针 y 18/88）。
+#[cfg(test)]
+mod k38320_step2_baseline_export_pins {
+    use crate::geometry::{Rect, Size};
+    use crate::style::{AlignItems, AvailableSpace, Display, FlexWrap, LengthPercentage, LengthPercentageAuto, Style};
+    use crate::style_helpers::{auto, length};
+    use crate::TaffyTree;
+
+    fn all_sides(v: f32) -> Rect<LengthPercentage> {
+        Rect { left: length(v), right: length(v), top: length(v), bottom: length(v) }
+    }
+
+    fn margin_block(v: f32) -> Rect<LengthPercentageAuto> {
+        Rect { left: length(0.0_f32), right: length(0.0_f32), top: length(v), bottom: length(v) }
+    }
+
+    fn fixed_leaf(taffy: &mut TaffyTree<()>, size: f32) -> crate::tree::NodeId {
+        taffy.new_leaf(Style { size: Size { width: length(size), height: length(size) }, ..Default::default() }).unwrap()
+    }
+
+    /// flex-003 形内层：宽 170（内容 140）wrap、padding 10 border 5 gap 10、
+    /// 六项 10/30/50/60/40/20（30/40 带 margin-block 10px 显式 self_kw）。
+    fn inner_wrap(taffy: &mut TaffyTree<()>, wrap: FlexWrap, self_kw: AlignItems) -> crate::tree::NodeId {
+        let mut items = Vec::new();
+        for (fs, explicit) in [(10.0_f32, false), (30.0, true), (50.0, false), (60.0, false), (40.0, true), (20.0, false)] {
+            let child = fixed_leaf(taffy, fs);
+            let style = if explicit {
+                Style { margin: margin_block(10.0), align_self: Some(self_kw), ..Default::default() }
+            } else {
+                Style::default()
+            };
+            items.push(taffy.new_with_children(style, &[child]).unwrap());
+        }
+        taffy
+            .new_with_children(
+                Style {
+                    display: Display::Flex,
+                    flex_wrap: wrap,
+                    size: Size { width: length(170.0_f32), height: auto() },
+                    padding: all_sides(10.0),
+                    border: all_sides(5.0),
+                    gap: length(10.0),
+                    ..Default::default()
+                },
+                &items,
+            )
+            .unwrap()
+    }
+
+    /// §8.5 形外层：first/last 基线行（内容 200，padding 10 border 3），探针
+    /// 叶 20×20 + inner。
+    fn baseline_row(taffy: &mut TaffyTree<()>, kw: AlignItems, inner: crate::tree::NodeId) -> (crate::tree::NodeId, crate::tree::NodeId) {
+        let probe = fixed_leaf(taffy, 20.0);
+        let root = taffy
+            .new_with_children(
+                Style {
+                    display: Display::Flex,
+                    align_items: Some(kw),
+                    size: Size { width: length(230.0_f32), height: auto() },
+                    padding: all_sides(10.0),
+                    border: all_sides(3.0),
+                    ..Default::default()
+                },
+                &[probe, inner],
+            )
+            .unwrap();
+        (root, probe)
+    }
+
+    /// 刀 k383⑳b（首导出步骤 2）：外层 first 基线、inner L0 仅含 **last** 共
+    /// 享项（30px 项 last 基线深度 10+30＝40）——容器首基线＝该组共享基线 40
+    /// （css-flexbox-1 §8.5 步骤 2）。外层行基线＝max(20, 15+40)＝68：探针
+    /// y＝68−20＝48（旧形——回退读 10px 非参与项基线 10——＝18）。
+    #[test]
+    fn k38320_first_export_from_last_baseline_group() {
+        let mut taffy: TaffyTree<()> = TaffyTree::new();
+        let inner = inner_wrap(&mut taffy, FlexWrap::Wrap, AlignItems::LAST_BASELINE);
+        let (root, probe) = baseline_row(&mut taffy, AlignItems::BASELINE, inner);
+
+        taffy
+            .compute_layout(root, Size { width: AvailableSpace::Definite(230.0), height: AvailableSpace::Definite(800.0) })
+            .unwrap();
+
+        assert_eq!(taffy.layout(inner).unwrap().location.y, 13.0);
+        assert_eq!(taffy.layout(probe).unwrap().location.y, 48.0);
+    }
+
+    /// 刀 k383⑳b（last 导出步骤 2 对称）：外层 last 基线、inner endmost 行
+    /// L1（top 60）仅含 **first** 共享项（40px 项 first 基线深度 10+40＝50，
+    /// 绝对 60+50＝110）——容器末基线＝该组共享基线 110（css-flexbox-1 §8.5
+    /// last 步骤 2）。外层行基线＝max(20, 15+110)＝138：探针 y＝118（旧形——
+    /// 回退读 20px 非参与项绝对 last 基线 80——＝88）。
+    #[test]
+    fn k38320_last_export_from_first_baseline_group() {
+        let mut taffy: TaffyTree<()> = TaffyTree::new();
+        let inner = inner_wrap(&mut taffy, FlexWrap::Wrap, AlignItems::BASELINE);
+        let (root, probe) = baseline_row(&mut taffy, AlignItems::LAST_BASELINE, inner);
+
+        taffy
+            .compute_layout(root, Size { width: AvailableSpace::Definite(230.0), height: AvailableSpace::Definite(800.0) })
+            .unwrap();
+
+        assert_eq!(taffy.layout(inner).unwrap().location.y, 13.0);
+        assert_eq!(taffy.layout(probe).unwrap().location.y, 118.0);
     }
 }
