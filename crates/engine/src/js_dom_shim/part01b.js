@@ -1476,7 +1476,21 @@
       var _zwPopup;
       var _zwFeatCount = 0;
       for (var _zwFk in _zwFeat) { if (Object.prototype.hasOwnProperty.call(_zwFeat, _zwFk)) _zwFeatCount++; }
+      // k427（wptfyi-html）：split 特征（split-tabs 提案，open-features-split.tentative
+      // rel=help）——split 请求态（legacy 布尔真）时 legacy「任何其他特征即弹窗」
+      // 启发式不适用：fallback 是新标签页（非 popup），BarProp 面经 auxPopup=false
+      // 落 visible=true（part01 finish aux 块）。显式 popup 键仍最优先（popup 键在
+      // 场即按值——split,popup → popup、popup=0,split → 非 popup）；split=0/no
+      //（legacy 假）非 split 请求 → 落回启发式（split=0 → popup）；splitposition/
+      // splitsize 是 hint 名非请求（无 split 键照走启发式 → popup）。特征名经
+      // tokenize 步 ASCII 小写化（part01b 分词器 _zwLow），'SPLIT' 同命中。
+      // https://github.com/mfreed7/split-tabs
+      function _zwSplitReq427() {
+        return Object.prototype.hasOwnProperty.call(_zwFeat, 'split')
+          && _zwLegacyBool(_zwFeat.split);
+      }
       if (Object.prototype.hasOwnProperty.call(_zwFeat, 'popup')) _zwPopup = _zwLegacyBool(_zwFeat.popup);
+      else if (_zwSplitReq427()) _zwPopup = false;
       // check if a popup window is requested（spec 六特征链；popup 键已短路）：
       // location/toolbar 双 false → popup；menubar false → popup；resizable
       // default true、false → popup；scrollbars/status default false、false →
