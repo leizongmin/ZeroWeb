@@ -4726,6 +4726,48 @@ fn build_subtree(
         // 再镜像——通用交换的槽位与 un-transpose 位置通道自洽（五探针 px/% ml/mr/
         // 多列全 chrome 精确），rl 向镜像反而把 kid x 全翻（mlpx 40→0）。病灶仅在
         // 塌穿通道（件 A：容器块轴 margin 不与子代折叠）。
+    } else if is_vertical {
+        // R6922G16B（css-flexbox-1 §8.5 + css-writing-modes-3 §7.1）：zone 内
+        // **嵌套**竖排 flex 容器的 item（父亦竖排 flex、且父非已翻译的正交根）
+        // taffy 帧是转置帧——CSS row 主轴 = 行内轴落在 taffy X、交叉轴 = 块轴
+        // 落在 taffy Y（engine.rs 链公式 parenth−(y+h) 镜像同约定）。item 物理
+        // margin 槽按自身写向映射：块轴 margin（vrl: right=block-start /
+        // left=block-end；vlr 反之）→ taffy 交叉槽（top/bottom，镜像下 top =
+        // 物理 block-start），行内轴 margin（物理 top/bottom）→ taffy 主槽
+        //（left/right）。根 item 帧已随 R6922 根翻译（X=cross=物理水平），块
+        // 容器子（链 G12/KV3 旧口径）帧同物理槽位——两者不动：taffy 在这两帧
+        // 不落块轴 margin 位移，由链 −mbs 项按样式回补（r6922g12kv4/g13 mbs、
+        // g14/g15 根 item 钉测守护）。flex-004 wrap 分区实证：margin-block 留
+        // 主槽时 item 占主轴外延（fs30 主轴外延 30+20 → 3 行分区），移交叉槽
+        // 后 §8.5 两行分区闭合 8/8 want。padding/border 不对称变体无失败键
+        // 驱动 FIXME(R6922)。
+        let parent_style = doc.parent_node(dom_id).and_then(|p| styles.get(&p));
+        let parent_is_flex =
+            parent_style.is_some_and(|ps| matches!(ps.display, DisplayValue::Flex | DisplayValue::InlineFlex));
+        // 父是否已翻译正交根：父竖排 flex 且祖代 htb（或无祖代，body 直下）。
+        let parent_gp_htb = doc
+            .parent_node(dom_id)
+            .and_then(|p| doc.parent_node(p))
+            .map(|gp| {
+                styles
+                    .get(&gp)
+                    .map(|gs| !gs.writing_mode.is_vertical_block_flow())
+                    .unwrap_or(true)
+            })
+            .unwrap_or(true);
+        let parent_is_translated_root = parent_is_flex && parent_writing_mode.is_vertical_block_flow() && parent_gp_htb;
+        if parent_is_flex && !parent_is_translated_root {
+            let old = taffy_style.margin;
+            let (block_start, block_end) = if matches!(computed.writing_mode, WritingModeValue::VerticalRl) {
+                (old.right, old.left)
+            } else {
+                (old.left, old.right)
+            };
+            taffy_style.margin.top = block_start;
+            taffy_style.margin.bottom = block_end;
+            taffy_style.margin.left = old.top;
+            taffy_style.margin.right = old.bottom;
+        }
     }
     // R6922（css-flexbox-1 §5.1/§9 + css-writing-modes-3 §7.1）：正交 flex 根方向
     // 翻译臂。vertical 写向 flex 容器（父 htb）的 row 主轴 = 行内轴 = 物理竖直 =

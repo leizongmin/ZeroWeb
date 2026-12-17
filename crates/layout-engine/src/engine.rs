@@ -2647,10 +2647,13 @@ impl LayoutEngine {
                     )
                 })
                 .unwrap_or(false);
-        let kid = if pref_last != g13_reversed {
-            kids.last().copied()
-        } else {
-            kids.first().copied()
+        // R6922G16（css-flexbox-1 §8.5 首/末 flex 行）：wrap 容器 ≥2 行时按
+        // taffy 几何行界选行选项；单行/非 wrap 容器维持既有 DOM 序 + G13 选子
+        //（单行语义已 r6922g13/r6922g16_nowrap 守护）。
+        let kid = match Self::r6922_wrap_line_pick(taffy, taffy_to_dom, styles, node, &kids, pref_last) {
+            Some(k) => Some(k),
+            None if pref_last != g13_reversed => kids.last().copied(),
+            None => kids.first().copied(),
         };
         let Some(kid) = kid else {
             // 无流内子：空叶/原子叶 → border-box 中央合成（css-align-3 §9.1）。
@@ -2679,26 +2682,36 @@ impl LayoutEngine {
             )
         });
         let advance_h = if vrl {
-            // R6922G13：vrl 前进量 = 块轴镜像位——嵌套 vrl 节点 taffy 未翻译帧
-            // X=inline/Y=block（extract 3046 swap 输入侧约定），物理水平 = 块轴
-            // 逆向：kid 物理左缘 = 父块幅 −(kid block 位 + kid block 幅)，
-            // 再减 kid 自身 margin-block-start（vrl = CSS margin-right：taffy
-            // 未翻译帧不落 margin 位移——overflow-002 ±200 dump kid loc 恒
-            // (15,15)，引擎把 mbs 塌进 taffy 宽，故按样式显式回加）。flex-002
+            // R6922G13：vrl 前进量 = 块轴镜像位——嵌套竖排节点 taffy 转置帧
+            // X=main(行内)/Y=cross(块轴)（tree.rs G16B 嵌套 flex margin 槽位映
+            // 射同约定），物理水平 = 块轴逆向：kid 物理左缘 = 父块幅 −(kid
+            // block 位 + kid block 幅)。kid 为嵌套 flex 容器的 item 时
+            // margin-block 已落 taffy 交叉槽，位移体现在 kid y（cross 位）内，
+            // 不再回减（flex-004 wrap 分区实证：减项与交叉 margin 双计）；块
+            // 容器子保持物理槽位（taffy block 布局不落 X 向 margin 位移——
+            // overflow-002 ±200 dump kid loc 恒 (15,15)），链按样式回减
+            // margin-block-start（vrl = CSS margin-right）。负 margin 合法
+            //（css-flexbox-1 §8.4 链上观测 csswg#7660 ±200）：resolve_definite_
+            // real_length 会 max(0.0) 吞负值，此处直读 Px 保留符号；非 Px
+            //（em/%/auto）回 0（同 vlr FIXME 链上 margin 未计账）。flex-002
             // 8 方向 + overflow-002 6 变体 14 目标联立实证（与 KV3 上界钳位
             // 110/下界 0 闭合）。
-            let kid_mbs = taffy_to_dom
-                .get(&kid)
-                .and_then(|d| styles.get(d))
-                .map(|cs2| match &cs2.margin_right {
-                    // 负 margin 合法（css-flexbox-1 §8.4 链上观测 csswg#7660
-                    // ±200）：resolve_definite_real_length 会 max(0.0) 吞负值，
-                    // 此处直读 Px 保留符号；非 Px（em/%/auto）回 0（同 vlr
-                    // FIXME 链上 margin 未计账）。
-                    zero_css_parser::values::LengthValue::Px(v) => *v as f32,
-                    _ => 0.0,
-                })
-                .unwrap_or(0.0);
+            let node_is_flex = taffy
+                .style(node)
+                .map(|s| matches!(s.display, taffy::style::Display::Flex))
+                .unwrap_or(false);
+            let kid_mbs = if node_is_flex {
+                0.0
+            } else {
+                taffy_to_dom
+                    .get(&kid)
+                    .and_then(|d| styles.get(d))
+                    .map(|cs2| match &cs2.margin_right {
+                        zero_css_parser::values::LengthValue::Px(v) => *v as f32,
+                        _ => 0.0,
+                    })
+                    .unwrap_or(0.0)
+            };
             layout.size.height - (advance.location.y + advance.size.height) - kid_mbs
         } else if kid_inline {
             advance.location.x + advance.location.y
@@ -2710,6 +2723,122 @@ impl LayoutEngine {
         // entered_block = 链上出现过块级子（嵌套容器合成链）；纯行内叶链
         // （span 基线）为 false。调用侧据此分流钳位。
         Some((advance_h + bx, entered_block || !kid_inline))
+    }
+
+    /// R6922G16（css-flexbox-1 §8.5 首/末 flex 行锚定）：嵌套 wrap 容器 ≥2 行
+    /// 时按 taffy 未翻译帧几何行界选行选项。嵌套竖排容器不进 R6922 翻译臂
+    ///（is_r6922_flex_root 要求父 htb），taffy 帧 X=inline/Y=block（extract
+    /// swap 输入侧约定）——taffy 自身语义在此帧直映 CSS：Row 族主轴 = X、
+    /// Column 族主轴 = Y；taffy 交叉轴原点 = CSS cross-start（wrap 首行贴
+    /// cross-start、wrap-reverse 首行落 cross-end、vrl 块流镜像全部编码在坐
+    /// 标里，选行无需 WM/方向分支）。行 = 交叉轴区间重叠分组（baseline 对齐
+    /// 项挂同一基线列，区间必交；0.5 容差同 G15 行划分口径）；first 基线链取
+    /// cross-start 侧行（min 交叉位）、last 取 cross-end 侧行；行内选项按
+    /// §8.5 基线参与项优先（R6922G16B：first 集取行内 align-self first
+    /// baseline 参与项、无则 last baseline 参与项；last 集反转；参与判定同
+    /// G5 口径——显式 Baseline/LastBaseline，Auto 继承容器 baseline 族，其余
+    /// 非参与），无参与项回退 min/max 主轴位项（≈ §8.5 步骤 3/4 合成路径，
+    /// reverse 容器坐标序 = DOM 反序，min 主轴位 ≡ G13 的 DOM 尾子语义，
+    /// r6922g13 T3 同一锚）。返回 None = 非 flex/非 wrap/不足两行 →
+    /// 调用侧走既有 DOM 序选子。
+    /// FIXME(vlr): vlr 列向 wrap 容器的链前进量读 location.x（行带位）而非
+    /// 行内主轴位——既有 G12 vlr 直读口径在多行列向容器下不精确（现无失败
+    /// 键驱动，vrl 列向走 Y 镜像臂不受此账）。
+    fn r6922_wrap_line_pick(
+        taffy: &TaffyTree<NodeId>,
+        taffy_to_dom: &HashMap<taffy::NodeId, NodeId>,
+        styles: &HashMap<NodeId, ComputedStyle>,
+        node: taffy::NodeId,
+        kids: &[taffy::NodeId],
+        pref_last: bool,
+    ) -> Option<taffy::NodeId> {
+        let st = taffy.style(node).ok()?;
+        if !matches!(st.display, taffy::style::Display::Flex)
+            || !matches!(
+                st.flex_wrap,
+                taffy::style::FlexWrap::Wrap | taffy::style::FlexWrap::WrapReverse
+            )
+        {
+            return None;
+        }
+        let row_family = matches!(
+            st.flex_direction,
+            taffy::style::FlexDirection::Row | taffy::style::FlexDirection::RowReverse
+        );
+        let mut items: Vec<(taffy::NodeId, f32, f32, f32)> = kids
+            .iter()
+            .filter_map(|k| {
+                let l = taffy.layout(*k).ok()?;
+                let (cross_pos, cross_ext, main_pos) = if row_family {
+                    (l.location.y, l.size.height, l.location.x)
+                } else {
+                    (l.location.x, l.size.width, l.location.y)
+                };
+                Some((*k, cross_pos, cross_ext, main_pos))
+            })
+            .collect();
+        items.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.3.total_cmp(&b.3)));
+        // 行分组：按交叉位排序扫荡，项与当前行累计区间重叠（起点先行末 −0.5
+        // 容差）才并行，否则开新行。
+        let mut lines: Vec<(f32, Vec<(taffy::NodeId, f32)>)> = Vec::new();
+        for (k, cpos, cext, mpos) in items {
+            let hi = cpos + cext;
+            match lines.last_mut() {
+                Some((line_hi, members)) if cpos < *line_hi - 0.5 => {
+                    *line_hi = (*line_hi).max(hi);
+                    members.push((k, mpos));
+                }
+                _ => lines.push((hi, vec![(k, mpos)])),
+            }
+        }
+        if lines.len() < 2 {
+            return None;
+        }
+        // §8.5：first 基线 = 首 flex 行（cross-start 侧）链、last = 末行；行内
+        // 选取 = 基线参与项优先（§8.5 步骤 1/2，R6922G16B）→ 主轴极值项回退
+        //（步骤 3/4 合成路径）。
+        let li = if pref_last { lines.len() - 1 } else { 0 };
+        let mut members = std::mem::take(&mut lines[li].1);
+        members.sort_by(|a, b| a.1.total_cmp(&b.1));
+        // 基线参与判定（css-align-3 §5.2，G5 同口径）：显式 first/last
+        // baseline；Auto 继承容器 align-items 的 baseline 族；其余（normal/
+        // stretch 等）非参与。返回 Some(true) = last baseline 参与。
+        let baseline_pref = |k: &taffy::NodeId| -> Option<bool> {
+            let d = taffy_to_dom.get(k)?;
+            let cs = styles.get(d)?;
+            match &cs.align_self {
+                zero_css_parser::values::AlignmentValue::Baseline => Some(false),
+                zero_css_parser::values::AlignmentValue::LastBaseline => Some(true),
+                zero_css_parser::values::AlignmentValue::Auto => {
+                    let cd = taffy_to_dom.get(&node)?;
+                    let ccs = styles.get(cd)?;
+                    match &ccs.align_items {
+                        zero_css_parser::values::AlignmentValue::Baseline => Some(false),
+                        zero_css_parser::values::AlignmentValue::LastBaseline => Some(true),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            }
+        };
+        // 同风味参与项共享同一对齐基线（css-flexbox-1 §8.5），行内取主轴极值
+        // 项维持 G13 reverse 语义（first 取 min 主轴、last 取 max 主轴）。
+        let pick_flavor = |flavor_last: bool| -> Option<taffy::NodeId> {
+            let cands: Vec<_> = members
+                .iter()
+                .filter(|(k, _)| baseline_pref(k) == Some(flavor_last))
+                .collect();
+            let m = if pref_last {
+                cands.iter().max_by(|a, b| a.1.total_cmp(&b.1))
+            } else {
+                cands.iter().min_by(|a, b| a.1.total_cmp(&b.1))
+            };
+            m.map(|c| c.0)
+        };
+        let member = pick_flavor(pref_last)
+            .or_else(|| pick_flavor(!pref_last))
+            .or_else(|| if pref_last { members.last() } else { members.first() }.map(|m| m.0))?;
+        Some(member)
     }
 
     /// 当父元素具有垂直书写模式时，taffy 的布局结果是轴交换后的，
