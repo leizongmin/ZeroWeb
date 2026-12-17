@@ -1,3 +1,11 @@
+**2026-12-18 05:4x · DC-3 邻域回退勘形② css-values −170 证伪撤销＝三树臂同语料逐字节恒等引擎零位移＋CI 通道/语料代差双假象定谳（Closed）**
+
+- **勘形链（证据 .acceptance/wptfyi-css/css-values-recon/）**：挂账 css-values zw_passes 9,383→9,156→9,213（12-08→12-14 −227、12-14→12-15 +57、两窗净 −170）→同语料纯引擎 A/B（本地 k335 5-pin 语料与树 checkout 解耦，双臂只变树）三臂 detached 复跑：12-08 CI 树 5e86081825／12-15 CI 树 118958046／HEAD 8ce2b3d7b，per-file 模式全部 **8,378 pass/411 fail/2 timeout 逐字节恒等**（covered 283 文件＝CI 12-14/15 同数；回铸 bin md5 af04cd2e… 恒等核）＝12-08→HEAD 全窗 css-values 引擎零位移，−170 无引擎成分。
+- **通道定谳**：本地 8,378 vs CI 12-15 9,213 的 −835 缺口＝**跑法通道宇宙差**——CI weekly wptfyi-coverage 单进程整套件一条命令跑完（`testharness-css-values --json`）vs 本地 corpus 脚本每案独立进程；复刻 CI 跑法（cimode.sh，ZW_SCRIPT_TIMEOUT_MS/CORPUS_CASE_TIMEOUT_SECS 同款）本地 HEAD＝**9,806 子测试/9,333 pass**（vs per-file 8,791/8,378），与 CI 9,213 差 +120＝1.3% 环境噪声带闭合。通道差 100% 收敛单页 `calc-size/animation/calc-size-height-interpolation.html`（per-file 塌 0/1、ci-mode 955/1,016，时序敏感动画采样页占套件 ~10% 价值；其余 282 文件双模式逐字节恒等）。
+- **−227 分解**：12-08 快照＝pre-k335 4-pin 旧语料 covered 256 文件，12-14 起＝5-pin 新语料 covered 283 文件，跨代语料不可直减（新语料净增的全失败子测试面即压 zw_passes）；残余 ±57＝CI 环境噪声。**证伪撤销：css-values −170 挂账移除，无引擎回归、无修复义务**。
+- **方法论沉淀**：新 learning `docs/learnings/bugs/2026-12/2026-12-18-wptfyi-solo-channel-single-process-vs-perfile.md`——solo 对质 CI 快照必须复刻 ci-mode 单进程通道（`ZW_SCRIPT_TIMEOUT_MS=90000 ZW_CORPUS_CASE_TIMEOUT_SECS=30`＋无 rel 参数整套件跑）；corpus 脚本 per-file 绝对值不可直减 CI 数字；covered_files 跨代变化即语料代差。css-align 勘形① solo 与 CI 恒等（2,858 vs 2,860）是该套件恰好无模式敏感页的巧合，不是通道保真的通例。
+- **挂账更新**：同窗同形嫌疑 properties-values-api −49／mixins −24／variables −1 降级为低优先可选勘形（预期同＝语料代差＋通道假象；如需定谳直接 ci-mode 双臂一次闭合）；css-align −226 対端移交不变（勘形①）；k383⑳ 候选不变（本流域 zero_style_system 3F＋zero_wpt_runner 4F 盲区红，或 flex-003 残 4F）。
+
 **2026-12-18 04:5x · DC-3 邻域回退勘形① css-align −226 归因定谳＝对端域（zero-web 流 engine shim）a030ddf0f 回归移交挂账＝63 页 justify-self/align-self 静态位域塌方 232→4（Active）**
 
 - **勘形链（证据 .acceptance/wptfyi-css/css-align-recon/）**：12-14→12-15 快照 css-align 3,086→2,860（den 恒 5,476）→ HEAD 本地全量复跑 2,858/5,476（pass+fail 与分母恒等）＝回落活在当前 HEAD 非 CI 跑波动；双臂定谳＝base 臂（detached checkout c01d7eee＝12-14 CI 树）本地 3,086 **与 CI 恒等**、HEAD 臂 2,858（bin md5 双向核 b80cb3d7…复原恒等）＝确定性树态回归；63 页 per-file diff＝P2F gross −228、**F2P 零回补**（纯回归无对冲），翻转页全为 justify-self/align-self × abspos＋blocks × writing-mode 矩阵（htb/vlr/vrl × ltr/rtl）静态位域族、近全塌（该 63 页 Pass 232→4）。
