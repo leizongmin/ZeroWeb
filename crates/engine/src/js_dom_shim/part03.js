@@ -31016,6 +31016,111 @@
   //（写罕见，读侧仅失配一次重建）。解析期 attr 与 pending 面（append/remove）
   // 走既有三元组，不经本纪元。
   var _zwFormAttrEpoch = 0;
+  // 刀k424：任一 ⓪ 缓存已建的页级旗（_mo_notify 钩子 O(1) 早退门——无 form 读的
+  // 页面 childList 汇流点零钩子成本）。
+  var _zwFormNamedHasCached = false;
+  // 刀k424（wptfyi-html）：FORM 具名集合结构钩子——_mo_notify childList 汇流点调
+  // 用，per-form 增量维护替代 ⓪ gate 全局 pending 长度印章。全局印章被 form 填充
+  // 循环自 bump（每次 append 必失效）→ 每插一次 gate 重建 `_formControls`（宿主
+  // 往返 + 全子树 walk，O(children) 大常数）→ O(n²)（k423 探针 form bulk256 14s
+  // vs div 容器 110ms 实证；WPT autocapitalize.html「Test inheriting values from
+  // a form」全矩阵 1,152 append 页级 Timeout 根因）。契约：
+  // ① 纯插入（addedNodes 非空、removedNodes 空）：沿**裸身份链**上溯（sel 走
+  //   `__zw_parent`、handle 走 `_zwNodeParent`，零 proxy trap 读）找**第一个 FORM
+  //   祖先**（含 target 自身）；该 FORM 有 ⓪ 缓存且非 stale/s 非 null 时按
+  //   `_formControls` walk 同判据**增量补名**（listed 标签 + form= 缺席 +
+  //   input[type=image] 排除 + CE face/upgraded/owner + 嵌套 FORM 整枝）。补名漏
+  //   ＝③ 假 miss（新名缺集合 → named 查找被跳过），故判据与 walk 逐条同源；补名
+  //   多＝假 hit，无害（③ fresh `_formControls` 复核）。首个 FORM 祖先未缓存/无
+  //   FORM 祖先：零操作——祖先链即受影响面的全集（外层 FORM 对嵌套 FORM 子树整
+  //   枝不收；form= 关联面 apply 代际统一重建，same-turn 与旧印章同 stale 窗）。
+  // ② 移除/混合（removedNodes 非空）：首个 FORM 祖先缓存 stale 置位，下次 gate 读
+  //   全量重建（同名多控件删除面不增量摘名——重建精确重算）。s === null（重建在
+  //   飞）跳过：重建本就读变更后树。
+  // CE upgrade / form= / type= 写非 childList 不 bump（旧印章同不 bump，奇偶）。
+  // https://html.spec.whatwg.org/multipage/forms.html#dom-form-nameditem
+  function _zwFormNamedStructHook(tSel, tHandle, addedNodes, removedNodes) {
+    var s = tSel || null;
+    var h = (tHandle != null) ? tHandle : null;
+    if (!s && !h) return;
+    var fA = null;
+    for (var gi = 0; gi < 64 && (s || h); gi++) {
+      var tag = '';
+      try { tag = String(_zwTagFast(s, h) || ''); } catch (_eK424t) { tag = ''; }
+      if (tag === 'FORM') {
+        var entry = _zwFormNamedSet[_elKey(s, h)];
+        if (entry) fA = { sel: s, handle: h, set: entry };
+        break;
+      }
+      if (h) {
+        var np = _zwNodeParent ? _zwNodeParent[h] : null;
+        if (!np) break;
+        s = np.parentSel || null;
+        h = np.parentHandle || null;
+        continue;
+      }
+      if (typeof __zw_parent === 'function') {
+        var ps = null;
+        try { ps = __zw_parent(s); } catch (_eK424p) { ps = null; }
+        if (ps) { s = ps; h = null; continue; }
+      }
+      break;
+    }
+    if (!fA) return;
+    if (removedNodes && removedNodes.length) {
+      if (fA.set.s && fA.set.stale !== true) fA.set.stale = true;
+      return;
+    }
+    if (!addedNodes || !addedNodes.length) return;
+    if (!fA.set.s || fA.set.stale === true) return;
+    var formProxyK424 = fA.sel ? _wrapSelector(fA.sel) : _makeProxy(null, fA.handle);
+    for (var ai = 0; ai < addedNodes.length; ai++) {
+      _zwFormHookAddNames(fA.set.s, addedNodes[ai], formProxyK424, 0);
+    }
+  }
+  // 增量补名 walk（`_formControls` walk 臂同判据镜像——listed 标签/form= 缺席/
+  // image 排除/CE face owner/FORM 整枝；depth 界防病态深树）。
+  function _zwFormHookAddNames(setObj, node, formProxy, depth) {
+    if (!node || depth > 24) return;
+    var nt = 0;
+    try { nt = node.nodeType | 0; } catch (_eK424n) { return; }
+    if (nt !== 1) return;
+    var tag = '';
+    try { tag = String(node.tagName || ''); } catch (_eK424g) { return; }
+    if (tag === 'FORM') return;
+    if (tag.indexOf('-') >= 0) {
+      try {
+        if (typeof _zwCeIsFace117 === 'function' && _zwCeIsFace117(node) && _ceUpgraded
+            && _ceUpgraded.get(node) && _zwCeFormOwner117(node) === formProxy) {
+          _zwFormHookAddNodeNames(setObj, node);
+        }
+      } catch (_eK424c) {}
+    } else if (_formControlTags[tag]) {
+      var fa = null;
+      try { fa = node.getAttribute('form'); } catch (_eK424f) { fa = null; }
+      if (fa === null) {
+        var isImg = false;
+        if (tag === 'INPUT') {
+          try { isImg = String(node.getAttribute('type') || '').toLowerCase() === 'image'; } catch (_eK424i) {}
+        }
+        if (!isImg) _zwFormHookAddNodeNames(setObj, node);
+      }
+    }
+    var kids = null;
+    try { kids = node.childNodes || null; } catch (_eK424k) { kids = null; }
+    if (kids) {
+      for (var ki = 0; ki < kids.length; ki++) {
+        _zwFormHookAddNames(setObj, kids[ki], formProxy, depth + 1);
+      }
+    }
+  }
+  function _zwFormHookAddNodeNames(setObj, node) {
+    try { var nid = node.id; if (nid) setObj[nid] = 1; } catch (_eK424id) {}
+    try {
+      var nnm = node.getAttribute ? node.getAttribute('name') : null;
+      if (nnm) setObj[nnm] = 1;
+    } catch (_eK424nm) {}
+  }
   // SVG ns 判定：createElementNS 产物（handle 型）经 _nsHandles（R18/R80 登记的 ns）；
   // sel-based 解析元素经 _zwSelNs（R5000 foreign content 探测）。
   // 已知限制（PR #80 缺陷审查记档）：sel 型元素 detach 后 host query miss → 归一 ''，
@@ -51295,15 +51400,19 @@ return e;
             // id 等）全部进入，③⑤ 臂的 _formControls（host 视图往返 + 全子树 walk，
             // walk 内子读又经本 gate）会变成每读成本 + walk×gate 互递归放大。故以
             // per-form **具名集合缓存**门控：prop ∉ 集合 → 跳过 ③（⑤ 由 parseInt
-            // canonical 快筛自守）。章 = apply 代际 + pending 记账长度（_realTag 同款
-            // 三元组）——同 turn 增删控件（t8f hydration 面）即失效重收，live 语义
-            // 保留；收集期间 s === null 哨兵让递归重入（walk 内子读）落穿 miss，
-            // 不再放大。
+            // canonical 快筛自守）。章 = apply 代际 + attr 写纪元 + **stale 旗**
+            //（刀k424：childList 变更不再走全局 pending 长度章——该章被 form 填充
+            // 循环自 bump 每插必失效 → 每插一次 `_formControls` 全量重建 O(n²)）。
+            // 插入由 `_zwFormNamedStructHook`（_mo_notify 汇流点）按 `_formControls`
+            // walk 同判据增量补名；移除/混合置 stale 下次读全量重建（精确重算）；
+            // apply 代际/attr 纪元照旧全量重建。live 语义保留；收集期间 s === null
+            // 哨兵让递归重入（walk 内子读）落穿 miss，不再放大。
             var _fnSet = _zwFormNamedSet[key];
             if (_fnSet === undefined || _fnSet.g !== _fnfGen
-                || _fnSet.a !== _zwPendingAdded.length || _fnSet.r !== _zwPendingRemoved.length
+                || _fnSet.stale === true
                 || _fnSet.e !== _zwFormAttrEpoch) {
-              _fnSet = { g: _fnfGen, a: _zwPendingAdded.length, r: _zwPendingRemoved.length,
+              _zwFormNamedHasCached = true;
+              _fnSet = { g: _fnfGen, stale: false,
                          e: _zwFormAttrEpoch, s: null, l: false };
               _zwFormNamedSet[key] = _fnSet;
               // s433：**重建 collection 同置重入哨兵**（`l`）——嵌套收集（_zwLiveFormAncestor

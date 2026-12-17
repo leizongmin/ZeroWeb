@@ -14302,7 +14302,15 @@
     globalThis.__zwXPathDocRev = (globalThis.__zwXPathDocRev | 0) + 1;
     // t8：childList mutation 先行作废 parent 关系缓存——本 mutation 自身的 subtree
     // 冒泡（下方）必须按**变更后**的树爬链；attr/characterData 不改树不 bump。
-    if (baseRecord && baseRecord.type === 'childList') _zwParentLinkBump();
+    if (baseRecord && baseRecord.type === 'childList') {
+      _zwParentLinkBump();
+      // 刀k424：FORM 具名集合结构钩子（part03 `_zwFormNamedStructHook`）——纯插入
+      // 按 `_formControls` walk 同判据对首个 FORM 祖先缓存增量补名，移除/混合置
+      // stale 下次 gate 读全量重建；无任何 FORM 缓存的页面 O(1) 早退。
+      if (_zwFormNamedHasCached && typeof _zwFormNamedStructHook === 'function') {
+        try { _zwFormNamedStructHook(sel, handle, baseRecord.addedNodes, baseRecord.removedNodes); } catch (_eK424fh) {}
+      }
+    }
     // 刀107'：运行时插入盖章（见 `_zwRuntimeInserted` 注记）——addedNodes 经本汇流点
     // 即「JS 运行时已可见」；解析积压节点只走 R387 回放直达 deliver，不经 notify 不盖章。
     if (baseRecord && baseRecord.type === 'childList' && baseRecord.addedNodes) {

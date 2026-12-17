@@ -687,20 +687,27 @@
         // https://html.spec.whatwg.org/multipage/interaction.html#dom-autocorrect
         if (prop === 'autocapitalize') {
           var apPresent = (handle ? __zw_has_attr_handle(handle, 'autocapitalize') : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'autocapitalize') : __zw_has_attr(sel, 'autocapitalize'))) === '1';
+          var apTag = _zwTagFast(sel, handle);
+          var apInh = apTag === 'INPUT' || apTag === 'TEXTAREA' || apTag === 'SELECT' || apTag === 'BUTTON' || apTag === 'OUTPUT' || apTag === 'FIELDSET';
           if (apPresent) {
             var apRaw = handle ? __zw_get_attr_handle(handle, 'autocapitalize') : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'autocapitalize') : __zw_get_attr(sel, 'autocapitalize'));
-            return _zwAutocapitalizeKeyword(apRaw);
+            // 刀k424（k423 回滚重落，勘形与钉测复用）：继承型六标签 own '' 视同缺失
+            // 续走继承链（Chrome 对账矩阵：form on/input ''→'sentences'、form words
+            // →'words'、form invalid→'sentences' 停继承、无 form owner→''；非继承型
+            // img/object own ''→''；非空 invalid 本臂 keyword 归一 'sentences' 停继
+            // 承）。WPT autocapitalize.html「Test inheriting values from a form」
+            // 全矩阵 72 行×8 元素×2 形状钉面。
+            if (!apInh || apRaw !== '') return _zwAutocapitalizeKeyword(apRaw);
+          } else if (!apInh) {
+            return ''; // 缺省：非继承元素 → ''
           }
-          var apTag = _zwTagFast(sel, handle);
-          if (apTag === 'INPUT' || apTag === 'TEXTAREA' || apTag === 'SELECT' || apTag === 'BUTTON' || apTag === 'OUTPUT' || apTag === 'FIELDSET') {
-            var apForm = _zwFormOwnerForAutofill(sel, handle);
-            if (apForm) {
-              var apFv = null;
-              try { apFv = apForm.getAttribute('autocapitalize'); } catch (_eK422ag) { apFv = null; }
-              if (apFv != null) return _zwAutocapitalizeKeyword(apFv);
-            }
+          var apForm = _zwFormOwnerForAutofill(sel, handle);
+          if (apForm) {
+            var apFv = null;
+            try { apFv = apForm.getAttribute('autocapitalize'); } catch (_eK422ag) { apFv = null; }
+            if (apFv != null) return _zwAutocapitalizeKeyword(apFv);
           }
-          return ''; // 缺省：非继承元素 / form 亦无属性 → ''
+          return ''; // 缺省：form 亦无属性 / 无 form owner → ''
         }
         if (prop === 'autocorrect') {
           var acrTag = _zwTagFast(sel, handle);

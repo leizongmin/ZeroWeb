@@ -9,7 +9,8 @@
 //    父 contenteditable=true → 子 true；移除属性 → false；designMode 'on' → true。
 // ③ autocapitalize（autocapitalize.html 形）：getter 返状态关键字（'on'→'sentences'、
 //    'off'→'none'、invalid→'sentences'、''→''、缺省→''）；form-associated 六标签
-//    缺省继承 form owner（parent 与 form= 属性两路）；img 非继承 → ''。
+//    缺省继承 form owner（parent 与 form= 属性两路）；img 非继承 → ''；刀k424
+//    补 own-'' 继承矩阵（继承型 own '' 视同缺失续链）。
 // ④ autocorrect（autocorrection.html 形）：setter ToBoolean → 'on'/'off'；getter
 //    boolean（ASCII-CI 'off'→false、''/非法→true、缺省→true）；input
 //    password/email/url 恒 false；form 'off' 继承 → false；img 非继承 → true。
@@ -129,6 +130,27 @@ fn k422_editing_reflection_pins() {
               out.push('ac-form:' + acInh1 + ':' + acInh2 + ':' + acImg + ':' + acInhNone);
               af.parentNode.removeChild(af);
               ai2.parentNode.removeChild(ai2);
+              // 刀k424：autocapitalize own-'' 继承矩阵（k423 回滚重落）——继承型
+              // own '' 视同缺失续走链：form on→'sentences'、words→'words'、invalid
+              // →'sentences' 停继承、form 缺属性→''；非继承 img own ''→''。
+              var af24 = doc.createElement('form');
+              af24.id = 'af424';
+              af24.setAttribute('autocapitalize', 'on');
+              doc.body.appendChild(af24);
+              var ai24 = doc.createElement('input');
+              ai24.setAttribute('autocapitalize', '');
+              af24.appendChild(ai24);
+              var ac24a = ai24.autocapitalize;
+              af24.setAttribute('autocapitalize', 'words');
+              var ac24b = ai24.autocapitalize;
+              af24.setAttribute('autocapitalize', 'foo');
+              var ac24c = ai24.autocapitalize;
+              af24.removeAttribute('autocapitalize');
+              var ac24d = ai24.autocapitalize;
+              af24.parentNode.removeChild(af24);
+              var aimg24 = doc.createElement('img');
+              aimg24.setAttribute('autocapitalize', '');
+              out.push('ac-inh-empty:' + ac24a + ':' + ac24b + ':' + ac24c + ':' + ac24d + ':' + aimg24.autocapitalize);
               // ④ autocorrect
               var r1 = doc.createElement('div');
               r1.autocorrect = true;
@@ -258,6 +280,7 @@ fn k422_editing_reflection_pins() {
          |ice-pto:true|ice-walk:true:false:false|ice-false:false|ice-dm:false:true\
          |ac-on:sentences:on|ac-off:none|ac-missing:|ac-empty:\"\":\"\"|ac-invalid:sentences:foo\
          |ac-ci:words:NoNe:WORDS|ac-form:sentences:sentences::\
+         |ac-inh-empty:sentences:words:sentences::\
          |acr-true:true:on|acr-str:true:on|acr-false:false:off|acr-zero:false:off\
          |acr-attr:false:true:true|acr-missing:true\
          |acr-form:false:false:false:true:false:true\
