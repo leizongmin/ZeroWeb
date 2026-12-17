@@ -793,3 +793,4 @@ include!("js_dom_bridge_tests/part266_k421_writingsuggestions_pins.rs");
 // setter 规范化＋isContentEditable 继承/designMode＋autocapitalize/autocorrect
 // form-owner 继承＋spellcheck 默认语义＋hidden until-found 字符串态（面注释见文件头）。
 include!("js_dom_bridge_tests/part267_k422_editing_reflection_pins.rs");
+include!("js_dom_bridge_tests/part268_k425_beforematch_reveal_pins.rs");

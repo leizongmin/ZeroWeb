@@ -11958,6 +11958,95 @@
     }
   }
 
+  // 刀k425（wptfyi-html，2026-12-17）：ancestor revealing algorithm——fragment 导航目标
+  // 落于 hidden=until-found 子树或 closed details 子树时先揭示再滚（spec scroll to the
+  // fragment 委托本算法；hidden until-found 反射 k422 已落、onbeforematch IDL 反射既有，
+  // 本刀补导航侧同步派发）。收集先行：快照 target 含祖先链（handler 内移动元素不改待
+  // 处理集——beforematch-infinite-loop「h1 handler 移入 h2、h2 不触发」断言面）；逐项
+  // 深→浅处理：不 connected → 中止整链；until-found 型事件前后复核 hidden 态（handler
+  // 内改 hidden＝中止——beforematch-attribute-removal-001 unreached abort 面）→ 同步派
+  // beforematch（bubbles，e.target=本元素，冒泡祖先可达）→ 移除 hidden（handler 内仍
+  // 真值＝事后移除，fragment-navigation test10 断言面）；details 型经 setAttribute('open',
+  // '') 走既有属性通道（toggle task R4009 / name 互斥组自动）。details 收集先于同元素
+  // until-found（walk 每级先查 slot 再查 hidden——a1 先展开后 beforematch，
+  // attribute-removal-001 a1open:true 断言面）。返回执行改变数（0 = 无变更 revealed、
+  // >0 = revealed）；-1 = aborted（调用方不得滚动——detach 后 scrollIntoView 无位，
+  // fragment-navigation test6 pageYOffset===0 面）。connected 判定走 shim 侧 parentNode
+  // 裸链（isConnected 经 native __zw_contains 有 JS 树变更滞后窗，part01b R11201 注记
+  // ——handler 内 remove/append 当 turn 须即时可观测）。
+  // https://html.spec.whatwg.org/multipage/interaction.html#ancestor-revealing-algorithm
+  function _zwAncestorReveal(target) {
+    var _k425List = [];
+    try {
+      var anc = target;
+      var guard = 0;
+      while (anc && anc.nodeType === 1 && guard < 256) {
+        var hv = null;
+        try { hv = anc.getAttribute('hidden'); } catch (_eKr1) {}
+        if (hv != null && _zwAsciiLower(String(hv)) === 'until-found') _k425List.push([anc, 1]);
+        try {
+          var par = anc.parentNode;
+          if (par && par.nodeType === 1 && par.setAttribute
+              && String(par.tagName || '').toLowerCase() === 'details'
+              && !par.hasAttribute('open')) {
+            // 第二槽排除：details 首个 summary 子归第一槽（不触发展开）
+            var inFirstSlot = false;
+            try {
+              inFirstSlot = _zwAsciiLower(String(anc.localName || '')) === 'summary'
+                && par.children && par.children.length > 0 && par.children[0] === anc;
+            } catch (_eKr2) {}
+            if (!inFirstSlot) _k425List.push([par, 2]);
+          }
+          anc = (par && par.nodeType === 1) ? par : null;
+        } catch (_eKr3) { anc = null; }
+        guard++;
+      }
+    } catch (_eKr0) { return -1; }
+    var _k425Done = 0;
+    for (var i = 0; i < _k425List.length; i++) {
+      var el = _k425List[i][0];
+      var kind = _k425List[i][1];
+      var conn = false;
+      try {
+        var w = el;
+        while (w && w.nodeType === 1) w = w.parentNode;
+        conn = !!(w && w.nodeType === 9);
+      } catch (_eKr4) {}
+      if (!conn) return -1;
+      if (kind === 1) {
+        var hv1 = null;
+        try { hv1 = el.getAttribute('hidden'); } catch (_eKr5) {}
+        if (hv1 == null || _zwAsciiLower(String(hv1)) !== 'until-found') return -1;
+        try {
+          var ev = _makeEvent('beforematch', { bubbles: true, cancelable: false });
+          try {
+            ev._zwTrustedV = true;
+            Object.defineProperty(ev, 'isTrusted', { value: true, writable: true, configurable: true, enumerable: true });
+            ev._zwUaDispatch = true;
+          } catch (_eKr6) {}
+          el.dispatchEvent(ev);
+        } catch (_eKr7) { return -1; }
+        var hv2 = null;
+        var conn2 = false;
+        try {
+          hv2 = el.getAttribute('hidden');
+          var w2 = el;
+          while (w2 && w2.nodeType === 1) w2 = w2.parentNode;
+          conn2 = !!(w2 && w2.nodeType === 9);
+        } catch (_eKr8) { return -1; }
+        if (!conn2) return -1;
+        if (hv2 == null || _zwAsciiLower(String(hv2)) !== 'until-found') return -1;
+        try { el.removeAttribute('hidden'); _k425Done++; } catch (_eKr9) { return -1; }
+      } else {
+        try {
+          if (el.hasAttribute('open')) return -1;
+          el.setAttribute('open', '');
+          _k425Done++;
+        } catch (_eKr10) { return -1; }
+      }
+    }
+    return _k425Done;
+  }
   // R3065：滚到锚元素（id 或 name = frag）共享 helper。R3061 _setLocationHash 内联滚锚提取——
   // 供 _setLocationHash（location.hash= setter）+ _hist_dispatchPopState（back/forward/go 到 hash entry，
   // 闭合 R3061 限制②）复用。real browser 同文档片段导航滚锚（<a href="#sec"> / location.hash= / history.back()
@@ -12001,27 +12090,35 @@
       }
       return false;
     }
-    // R5253（M2 切片 49，2026-10-24）：spec scroll to the fragment 的 details 展开步——
-    // target 自身是 details → 开它；否则逐个开 target 链上未 open 的 details 祖先
-    //（target 落于 closed details 内时 fragment 导航自动展开，展开后才有几何可量）。
-    // 经 setAttribute 走既有属性通道（toggle 事件 / name 排他组链自动）。
-    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#scroll-to-the-fragment-spec
-    var _r253Expanded = false;
+    // 刀k425：ancestor revealing 先行（祖先 closed details 展开＋until-found 揭示并入，
+    // 见 _zwAncestorReveal 注记）；aborted → 不展开不滚（attribute-removal-001
+    //「handler 改 hidden 后 a3 不得开」与 fragment-navigation test6 detach 面同理）。
+    var _k425Reveal = _zwAncestorReveal(anchor);
+    // 刀k425b：scrollIntoView reveal 重入。对账 Chrome 156 实测双段（仪器页事件序）：
+    // fragment 导航段 reveal 在 handler 改 hidden 后 abort（前段语义即上）；随后滚动段
+    // （Blink ElementFragmentAnchor::Invoke 时序，interactive 与 complete 之间）对残余
+    // hidden=until-found/closed details **重收集重跑**——前段 abort 不阻断后段，
+    // element-removal-002 期望 (a2,until-found) 在 (a1,until-found) 的 handler 摘除
+    // a1.hidden 后仍可达，Chrome/Firefox/Safari 三引擎一致（wpt.fyi 2026-12-17 全 P）。
+    // rAF 延后两由：与 hash 设置同步段断言错开（infinite-loop 同步 test 的
+    //「fired2 不触发」门——同步补发即翻红），且让前段展开的属性 mutation 先 apply。
+    // 后段返回值不门控滚动（detach 目标空集 no-op——element-removal-001）。
+    // https://html.spec.whatwg.org/multipage/interaction.html#ancestor-revealing-algorithm
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(function () { _zwAncestorReveal(anchor); });
+    }
+    if (_k425Reveal < 0) {
+      return true; // aborted：锚已命中（traverse 门语义不变），余步全跳
+    }
+    // R5253（M2 切片 49，2026-10-24）：target 自身是 details → 开它（祖先展开已并入
+    // reveal——abort 后不得再走祖先链展开，旧全祖先臂移除防 a3 误开）。
+    var _r253Expanded = _k425Reveal > 0;
     try {
       var _r253N = anchor;
       if (_r253N && _r253N.setAttribute) {
         if (String(_r253N.tagName || '').toLowerCase() === 'details' && !_r253N.hasAttribute('open')) {
           _r253N.setAttribute('open', '');
           _r253Expanded = true;
-        }
-        var _r253P = _r253N.parentNode;
-        while (_r253P) {
-          if (_r253P.tagName && String(_r253P.tagName).toLowerCase() === 'details'
-              && _r253P.setAttribute && !_r253P.hasAttribute('open')) {
-            _r253P.setAttribute('open', '');
-            _r253Expanded = true;
-          }
-          _r253P = _r253P.parentNode;
         }
       }
     } catch (_eR253) {}
