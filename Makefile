@@ -32,7 +32,7 @@ guarded-test:
 		-p MemoryMax=$(ZW_DEV_MEMORY_MAX) -p MemorySwapMax=$(ZW_DEV_SWAP_MAX) \
 		make test
 
-guarded-clippy:
+guarded-clippy: target-disk-guard
 	$(SYSTEMD_RUN) --user --scope --unit=$(ZW_DEV_GUARD_UNIT)-clippy \
 		-p MemoryMax=$(ZW_DEV_MEMORY_MAX) -p MemorySwapMax=$(ZW_DEV_SWAP_MAX) \
 		cargo clippy --workspace --all-targets -- -D warnings
@@ -43,11 +43,13 @@ guarded-browser:
 		make browser
 endif
 
-# target/ 磁盘占用守卫（2026-08-18：长时间 rally 循环曾把整块磁盘跑满——target/
+# 磁盘占用守卫（2026-08-18：长时间 rally 循环曾把整块磁盘跑满——target/
 # 多 feature 组合产物 + incremental 缓存只增不减，且仓库根 core.* OOM 转储无人清）。
 # 重型入口（build/test/browser/reftest/product-smoke/bench/Android 构建家族）前置执行：
-# 每次清仓库根 core.* 转储，target/ 超 50GB 自动分级清理并继续，阈值内零开销放行。阈值可调：
-# make test ZW_TARGET_DISK_LIMIT_GB=80；跳过：ZW_TARGET_DISK_GUARD=0。
+# 每次清仓库根 core.* 转储；target/（含 CARGO_TARGET_DIR）超 50GB 分级清理；
+# .acceptance/ 超 20GB 先删嵌套构建缓存、再按保留期清理旧任务目录；阈值内零开销放行。
+# 阈值可调：make test ZW_TARGET_DISK_LIMIT_GB=80 ZW_ACCEPTANCE_DISK_LIMIT_GB=30；
+# 跳过：ZW_TARGET_DISK_GUARD=0。
 # 详见 scripts/target-disk-guard.sh 与 docs/rally/oom-guard.md。
 target-disk-guard:
 	@$(WPT_BASH) scripts/target-disk-guard.sh

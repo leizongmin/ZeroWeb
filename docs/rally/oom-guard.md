@@ -76,18 +76,29 @@ cat /proc/$(pgrep -f 'rally run')/cgroup   # 应含 rally-oom-guard.scope
 ./target/test-guard --compile-first --per-proc-mem 2 --total-mem 4 -- cargo test --workspace
 ```
 
-## L3：target/ 磁盘占用守卫（2026-08-18）
+## L3：磁盘占用守卫（target / CARGO_TARGET_DIR / .acceptance）
 
-内存之外的姊妹问题：长时间 rally 循环中 `target/` 只增不减（多 feature 组合产物 +
-incremental 缓存），曾把整块磁盘跑满。`scripts/target-disk-guard.sh` 作为重型
-make 入口（build / test / browser / reftest / product-smoke / bench / Android 构建家族）的前置 prerequisite：
+内存之外的姊妹问题：长时间 rally 循环中 `target/` 与 `.acceptance/` 只增不减，
+曾把整块磁盘跑满。`scripts/target-disk-guard.sh` 作为重型 make 入口（build / test /
+browser / reftest / product-smoke / bench / Android 构建家族，以及 `guarded-clippy`）
+的前置 prerequisite：
 
 - **每次执行**都清仓库根 `core.*` OOM 转储（git 不追踪，堆积无上限；2026-08-18
   实测积了 23 个 / 973MB）。
-- `target/` 占用超过 **50GB**（`ZW_TARGET_DISK_LIMIT_GB` 可调）时先删除 incremental 缓存；
-  仍超阈值再全量清空后继续。选全量清而非按 mtime 部分清：partial 清理破坏 cargo
-  增量一致性，下次构建反而产出更多中间产物。
+- `target/` 与 `CARGO_TARGET_DIR` 指向的自定义 target 目录同一策略：占用超过
+  **50GB**（`ZW_TARGET_DISK_LIMIT_GB` 可调）时先删除 incremental 缓存；仍超阈值
+  再全量清空后继续。选全量清而非按 mtime 部分清：partial 清理破坏 cargo 增量
+  一致性，下次构建反而产出更多中间产物。
+- `.acceptance/`（本地证据目录）超过 **20GB**（`ZW_ACCEPTANCE_DISK_LIMIT_GB`，0
+  禁用）时先删其中嵌套的 Cargo target 缓存（`CACHEDIR.TAG` 标记），仍超则从旧到新
+  删除 `.acceptance/<area>/<task>` 任务目录，保留最近 **7 天**（`ZW_ACCEPTANCE_KEEP_DAYS`）
+  内有改动的目录；清到阈值内或无可清目录为止，清不动只提示不阻塞。
+- 磁盘剩余空间低于 **10GB**（`ZW_TARGET_DISK_FREE_MIN_GB`，0 禁用）时即使 target
+  未超阈值也强制清理。
 - 阈值内零开销放行（一次 `du`）；守卫自身故障（权限等）放行不阻塞。
+- **仅入口前置检查一次**：不在命令结束后复查大产物（如冷编译 `make test` 本身可
+  产出 >100GB 测试二进制），在下一次重型 make 入口才会清；直接调用 cargo 的脚本/
+  手工命令不经过 Makefile 前置，需要时手动执行 `scripts/target-disk-guard.sh`。
 - 跳过：`ZW_TARGET_DISK_GUARD=0`；调阈值：`make test ZW_TARGET_DISK_LIMIT_GB=80`。
 - 跨平台：Linux/macOS 原生 bash；Windows 经 Git Bash（Makefile `$(WPT_BASH)`，
   与 fetch-wpt-data 同款入口，见 Makefile 顶部注释）。
