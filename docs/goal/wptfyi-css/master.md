@@ -6,6 +6,14 @@
 - **杂项清障**：repo 根杂散空文件 .flock-css-build（flock 遗产，fuser/lsof 零 holder）删除；repo 内误置 `.claude/projects/-home-lei-work-ZeroWeb-2/memory/`（12-12 某 session 记忆路径错配产物，HOME canonical 侧 MEMORY.md 有索引但文件缺位）已迁移补位（md5 a035c914 恒等）＋.gitignore 加 `.claude/projects/` 防再误置；wptfyi-css.md 五目标计划死链勘正（../compat→../../compat，对照 master.md:4955 正确形；wptfyi-html.md 同形死链在対端域不代改，提请其流自修）。
 - **挂账更新**：⑳ 候选「zero_style_system 3F＋zero_wpt_runner 4F」两项均收口（3F 修复＋4F 溶解）；k383 切⑳b/㉑ 候选＝flex-003 残 4F 勘形（vertical 写模式基线通道域，⑲ recon 7F→4 残）或対端 r5396 自愈后逐产物普查补账；低优先勘形池不变（properties-values-api −49／mixins −24／variables −1 ci-mode 双臂可选）。
 
+**2026-12-18 04:0x · css-align −228 修复撞面处置＝対端接收（3bdd7bb55）在先、本方死轮 k431 草案（+9 synthetic attr-names gate）停刀移交＋双臂验证数据供数（Active・対端主刀）**
+
+- **撞面定谳**：対端 dom 流 3bdd7bb55（03:34）已明记接收勘形①移交且列「下刀主候选」；本方死轮 429（03:37）前自起草修复（02:48 移交提交之后新写 +9，双方互不知情）。按并行纪律本方停刀，工作树 checkout 清零码面，草案全文存 evidence/2026-12-18-k431-css-align-collision-and-attr-gate-draft.md（本地）移交対端参考。
+- **草案要点（対端修刀可直接复用）**：`crates/engine/src/js_dom_bridge.rs` `element_attribute_names_doc`（`__zw_attr_names` live-aware 通道）在 `find_by_selector` 命中后加替身拦门：`if doc.get(node).is_some_and(|n| n.synthetic) { return String::new(); }`——synthetic 替身按快照 miss 口径返空（快照文档序列化不含替身，live 文档含渲染期注入替身，仅本通道拦、几何/指针替身流不拦）。
+- **机制方向修正（対 3bdd7bb55 假说的符号纠正）**：対端记「attr 通道对注入 data-zw-pseudo **不可见**」；死轮 k431 归因相反＝注入属性**漏进枚举**（live 文档替身携带 data-zw-pseudo 入 `getAttributeNames`/`dataset` 枚举 → checkDataKeys「valid data attribute」恒假），修复方向是**拦**非补可见性。対端修刀前建议 marker 页 solo 双向核（修错方向会加重 −228）。
+- **本方双臂验证供数（只读勘形，非本方落刀）**：双臂 touch 强制 engine 重编重建（base `2a76727d8a…`＝HEAD 无 diff／gate `4fa0f6f96…`＝HEAD＋草案，cmp DIFFER 确定性直证），css/css-align 367 案 corpus 脚本（test-guard 4/8 包裹）双臂串行复跑：**base 臂 2,858/5,476＝勘形① HEAD 数逐位复现；gate 臂 3,084/5,476＝+226P／62 案回收／0 案回退（塌方页族 abspos/blocks justify-self/align-self 全矩阵回收＋stretch-intrinsic-size ×4），与 pre-regression 已知好值 3,086 差 −2（散布带）；popover-focus.html solo 双臂各 ×2 恒 11P/19F 零扰动**。判读＝草案实证完全治愈候选（offsetLeft 断言随枚举污染清除复跑通过＝同根两症一并治愈、対端嫌疑面 A「陈旧盒映射」实测降权），落刀义务（全量腿 P2F 电池）归対端门禁流程；数字与六桶明细落 evidence 同文件。
+- **死轮 route① 负结果存证**：k340 孤儿 wrapper JS 变体三连全劣（真页 v3/armD 6P/24F vs base 11P/19F ×3 稳、cutd2 v3b 3P/9F，/tmp/k431 real-*/cutd2-* 在案）＝popovers A 脸 JS 侧已尽，与 k430「1 行 part03 翻双态」雷区一致。
+
 **2026-12-18 05:4x · DC-3 邻域回退勘形② css-values −170 证伪撤销＝三树臂同语料逐字节恒等引擎零位移＋CI 通道/语料代差双假象定谳（Closed）**
 
 - **勘形链（证据 .acceptance/wptfyi-css/css-values-recon/）**：挂账 css-values zw_passes 9,383→9,156→9,213（12-08→12-14 −227、12-14→12-15 +57、两窗净 −170）→同语料纯引擎 A/B（本地 k335 5-pin 语料与树 checkout 解耦，双臂只变树）三臂 detached 复跑：12-08 CI 树 5e86081825／12-15 CI 树 118958046／HEAD 8ce2b3d7b，per-file 模式全部 **8,378 pass/411 fail/2 timeout 逐字节恒等**（covered 283 文件＝CI 12-14/15 同数；回铸 bin md5 af04cd2e… 恒等核）＝12-08→HEAD 全窗 css-values 引擎零位移，−170 无引擎成分。
