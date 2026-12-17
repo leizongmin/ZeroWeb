@@ -4318,7 +4318,20 @@ pub fn register_dom_callbacks(
             let sel = args.first().map(String::from).unwrap_or_default();
             let snap = html.lock().unwrap_or_else(|e| e.into_inner());
             let mlock = m.lock().unwrap_or_else(|e| e.into_inner());
-            with_query_doc_live_aware(&snap, true, |doc| element_attribute_names_lw_doc(doc, &mlock, &sel))
+            // k405：本回调禁走 live 直读（a030ddf0f 曾改 with_query_doc_live_aware）
+            // ——attr 读语义 = 快照基底 + pending override 叠加（R3002 latest-wins）。
+            // 回归机制（定谳）：live doc 含 pipeline 运行期直注的 ZW-PSEUDO wrapper
+            // 及其 data-zw-pseudo 内部标记（绕过 journal 与 cached_html 同步，快照域
+            // 恒不可见），live 直读把该内部标记泄漏进页面可见 getAttributeNames；
+            // check-layout-th.js checkDataKeys 按固定白名单校验全部枚举出的 data-* 名
+            // → 每伪元素标记位翻出「data-zw-pseudo is a valid data attribute」失败，
+            // css-align abspos 翻转页塌方（対端 232→4；机制单页 16 子测恒等、仅
+            // .item 8/16 两笔白名单断言翻转，修复臂同页复原 2 pass；probe62
+            // 226/228/父锚 228 双环境复现，见 evidence/k405-attr-channel/）。
+            // https://dom.spec.whatwg.org/#dom-element-getattributenames
+            // with_query_doc 键 = html 文本、未变复用解析，保留 a030 的 editing/run
+            // 去逐次 parse_html 收益。
+            with_query_doc(&snap, |doc| element_attribute_names_lw_doc(doc, &mlock, &sel))
         }),
     );
 
