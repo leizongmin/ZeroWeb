@@ -2020,6 +2020,19 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
             style.rule_overlap = default_style.rule_overlap;
             true
         }
+        // rule-break / rule-visibility-items 简写复位（css-gaps-1 §rule-
+        // shorthand-properties）：column/row 双槽一起回落（rule-color 简写
+        // 复位臂同款先例；R5600 入册时遗漏，initial_value 完整性测试钉面）。
+        "rule-break" => {
+            style.column_rule_break = default_style.column_rule_break;
+            style.row_rule_break = default_style.row_rule_break;
+            true
+        }
+        "rule-visibility-items" => {
+            style.column_rule_visibility_items = default_style.column_rule_visibility_items;
+            style.row_rule_visibility_items = default_style.row_rule_visibility_items;
+            true
+        }
         // shape-margin / shape-image-threshold（css-shapes-1）：白名单串复位
         // 臂补齐（二十三轮刀白名单接入时遗漏，initial_value 完整性测试钉面）。
         "shape-margin" => {

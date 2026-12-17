@@ -300,9 +300,19 @@ fn parse_grid_repeat_track_normalized(token: &str) -> Option<(usize, String)> {
     let (total, tracks) = parse_grid_repeat_track_inner(token, true)?;
     let inner = grid_track_function_inner(token, "repeat")?;
     let comma = find_top_level_comma(inner)?;
+    // 函数名逐字保留（test_apply_property_grid_track_units_are_case_insensitive
+    // 契约：词元原大小写存储；k383⑯ canonical 化只重写计数与体段，不得把
+    // `REPEAT(` 改写小写）。函数名恒在首 `(` 之前（grid_track_function_inner
+    // 前缀匹配），体段 track 词元原样 join。
+    let name_len = token.find('(')?;
     Some((
         total,
-        format!("repeat({}, {})", inner[..comma].trim(), tracks.join(" ")),
+        format!(
+            "{}({}, {})",
+            &token[..name_len],
+            inner[..comma].trim(),
+            tracks.join(" ")
+        ),
     ))
 }
 

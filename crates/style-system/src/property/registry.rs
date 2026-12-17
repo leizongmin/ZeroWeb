@@ -482,6 +482,15 @@ impl PropertyRegistry {
             "rule-overlap" => Some(PropertyValue::RuleOverlap(
                 zero_css_parser::values::RuleOverlapValue::RowOverColumn,
             )),
+            // rule-break / rule-visibility-items 简写臂：返回首子属性初始形
+            // （rule-inset 简写臂同款先例；R5600 入册时遗漏，initial_value
+            // 完整性测试钉面）。
+            "rule-break" => Some(PropertyValue::ColumnRuleBreak(
+                zero_css_parser::values::RuleBreakValue::Normal,
+            )),
+            "rule-visibility-items" => Some(PropertyValue::ColumnRuleVisibilityItems(
+                zero_css_parser::values::RuleVisibilityItemsValue::Normal,
+            )),
             // 简写 initial_value 臂：返回首子属性初始形（rule-color 臂同款先例）。
             "rule-inset"
             | "column-rule-inset"
