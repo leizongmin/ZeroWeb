@@ -3673,6 +3673,10 @@
             var between = '';
             for (var x = 0; x < extras.length; x++) {
               var ex = extras[x];
+              // k406：head/body 已物化入 docEl.childNodes（结构面）——本循环只管
+              // 附加 extras（before-head/before-body/after 槽），head/body 本体经
+              // headElOut/bodyOut 段发射，skip 防双发。
+              if (ex === doc.head || ex === doc.body) continue;
               var slot = ex && ex.__zwB1Slot;
               if (slot === 'before-head') pre += _b1Ser(ex);
               else if (slot === 'before-body') between += _b1Ser(ex);
@@ -3705,15 +3709,12 @@
         var slot = 'after';
         var idx = docEl.childNodes.length;
         if (ref && ref.nodeType === 1 && (ref === doc.head || ref === doc.body)) {
+          // k406：head/body 已物化入 childNodes——按实位 splice（indexOf）；
+          // before-head→head 前位、before-body→body 前位（既有 before-body
+          // extras 已在 body 前位，实位天然在其后，旧扫描臂由实位覆盖）。
           slot = ref === doc.head ? 'before-head' : 'before-body';
-          idx = slot === 'before-head' ? 0 : docEl.childNodes.length;
-          // before-body 按插入序排在既有 before-body 之后
-          if (slot === 'before-body') {
-            idx = 0;
-            for (var i = 0; i < docEl.childNodes.length; i++) {
-              if (docEl.childNodes[i] && docEl.childNodes[i].__zwB1Slot === 'before-body') idx = i + 1;
-            }
-          }
+          idx = docEl.childNodes.indexOf(ref);
+          if (idx < 0) idx = docEl.childNodes.length;
         } else if (ref == null) {
           idx = docEl.childNodes.length;
         } else {
@@ -3769,27 +3770,170 @@
     // 刀122a（wptfyi-dom）：docEl setHTMLUnsafe（spec dom-element-sethtmlunsafe——
     // Sanitizer 默认策略 + parse + replace-all；本工厂 docEl 无 HTMLElement 原型链
     //（plain Element 形，probe4a de-setHTMLUnsafe=undefined），part14 sink 安装面
-    // 不可达）。双树形（B1）replace-all：head 树清空 + 解析产物落 **body 视图**
-    //（innerHTML setter ⇒ bodyHtml/_tree 闭包）——querySelector 族走 body 视图
-    //（probe9 A1-q=null 实证 docEl.childNodes 附加臂对查询不可达）。解析经
-    // _zwMBuildBodyTree ⇒ _zwMEl 工厂 ⇒ 刀122a 构造点印章覆盖（customelementregistry
-    // parse 面）。
+    // 不可达）。k406 升级为 **html 上下文 replace-children 语义**（下
+    // __zwFacadeReplaceAll）——旧刀122a 形（head 清空＋产物落 body 视图）只对
+    // body-fragment 输入成立；html-insertion-methods 页
+    // `setHTML("<head>…</head><body>…</body>")` 要求 doc.head/doc.body 换新对象
+    //（oldHead/oldBody.parentNode === null ＋ doc.head === html.firstChild 恒等
+    // 断言）。解析仍经 _zwMBuildBodyTree ⇒ _zwMEl 工厂 ⇒ 刀122a 构造点印章覆盖
+    //（customelementregistry parse 面）。
     // https://w3c.github.io/webappsec-trusted-types/dist/spec/#dom-element-sethtmlunsafe
+    // k406（wptfyi-dom，2026-12-18）：facade **html 上下文 replace-children**——
+    // spec dom-element-sethtml：context = 本元素（html 元素），html 上下文起
+    // before head 插入模式 → head/body implied。段提取：显式 <head>/<body> 段；
+    // 缺失段 implied（head 空、body 收残段——去 doctype/html 包装与已提取 head
+    // 段）。产物：新 _zwMEl head/body 子树（appendChild 面经 _mProto 原型链；
+    // R255 cloneNode 同源）＋ R173 owner 溯源盖（_zwOwnerTree=doc——stream 页
+    // body.firstChild.ownerDocument===doc 断言面，T切片 stamp 同款）；doc.head/
+    // doc.body getter rebind（configurable 覆写 factory getter）；旧工厂
+    // headEl/body 视图按新段重灌（doc 级查询通道保鲜——detHtml 走 bodyHtml、
+    // head 查询走 headEl/_r179HeadHtml，k299 setter 同款 rebuild 面；旧对象
+    // content 与真浏览器「detach 保内容」有偏差，语料无断言面，记档）。
+    // body.innerHTML 回读面显式 getter（insertion 页 `doc.body.innerHTML ===
+    // "<p>new</p>"` 断言；_zwMEl 原型 innerHTML 面未证可达，不赌）。
+    // sanitizer：实参配置面未接（默认配置语义走原型 face，语料 inert/detached
+    // 案不经本 override）——FIXME(sanitizer-options)。
+    doc.__zwFacadeReplaceAll = function (htmlText, unsafeFlag) {
+      var src406 = String(htmlText == null ? '' : htmlText);
+      var oldH406 = null, oldB406 = null;
+      try { oldH406 = doc.head; } catch (_e406oh) {}
+      try { oldB406 = doc.body; } catch (_e406ob) {}
+      var headInner406 = '';
+      var hm406 = /<head\b[^>]*>([\s\S]*?)<\/head\s*>/i.exec(src406);
+      if (hm406) headInner406 = hm406[1] || '';
+      var rest406 = hm406
+        ? src406.slice(0, hm406.index) + src406.slice(hm406.index + hm406[0].length)
+        : src406;
+      var bodyInner406;
+      var bm406 = /<body\b[^>]*>([\s\S]*?)<\/body\s*>/i.exec(rest406);
+      if (bm406) {
+        bodyInner406 = bm406[1] || '';
+      } else {
+        bodyInner406 = rest406
+          .replace(/<!doctype[^>]*>/ig, '')
+          .replace(/<\/?html\b[^>]*>/ig, '');
+      }
+      var newH406 = _zwMEl({ tag: 'head' }, null);
+      var newB406 = _zwMEl({ tag: 'body' }, null);
+      var _k406Stamp = function (n406) {
+        if (!n406 || n406.nodeType !== 1) return;
+        try { n406._zwOwnerTree = doc; } catch (_e406st) {}
+        var cs406 = n406.childNodes || [];
+        for (var ci406 = 0; ci406 < cs406.length; ci406++) _k406Stamp(cs406[ci406]);
+      };
+      var _k406Fill = function (view406, seg406, mate406) {
+        var root406 = _zwMBuildBodyTree(seg406, '', false, mate406 === true);
+        // 快照后迭代——appendChild reparent 会从源父 childNodes splice（T切片
+        // 同款纪律：活数组正序迭代隔一跳一）。
+        var kk406 = ((root406 && root406.childNodes) || []).slice();
+        for (var ki406 = 0; ki406 < kk406.length; ki406++) {
+          var kc406 = kk406[ki406];
+          if (!kc406) continue;
+          try { view406.appendChild(kc406); } catch (_e406fa) {}
+          _k406Stamp(kc406);
+        }
+      };
+      _k406Fill(newH406, headInner406, false);
+      // 刀123（wptfyi-dom s10k148）：setHTMLUnsafe 物化门——declarative shadow
+      // root 随解析物化（flag 模式与 s180 document.write 同款）。
+      // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+      try { if (unsafeFlag === true) doc.__zwUnsafeMaterialize = true; } catch (_e406um) {}
+      _k406Fill(newB406, bodyInner406, unsafeFlag === true);
+      try {
+        Object.defineProperty(newB406, 'innerHTML', { configurable: true, get: function () {
+          var out406 = '';
+          var bk406 = newB406.childNodes || [];
+          for (var bi406 = 0; bi406 < bk406.length; bi406++) {
+            try { out406 += _zwMSerialize(bk406[bi406]); } catch (_e406sb) {}
+          }
+          return out406;
+        } });
+      } catch (_e406dbi) {}
+      try { if (oldB406 && oldB406 !== newB406) oldB406.innerHTML = bodyInner406; } catch (_e406mb) {}
+      try {
+        if (oldH406 && oldH406 !== newH406 && typeof oldH406.removeChild === 'function') {
+          var ohk406 = (oldH406.childNodes || []).slice();
+          for (var oi406 = 0; oi406 < ohk406.length; oi406++) {
+            try { oldH406.removeChild(ohk406[oi406]); } catch (_e406rh) {}
+          }
+          _k406Fill(oldH406, headInner406, false);
+        }
+      } catch (_e406mh) {}
+      try { Object.defineProperty(doc, 'head', { configurable: true, get: function () { return newH406; } }); } catch (_e406dh) {}
+      try { Object.defineProperty(doc, 'body', { configurable: true, get: function () { return newB406; } }); } catch (_e406db) {}
+      try { if (oldH406) _zwK91Set(oldH406, 'parentNode', null); } catch (_e406dh2) {}
+      try { if (oldB406) _zwK91Set(oldB406, 'parentNode', null); } catch (_e406db2) {}
+      _zwK91Set(docEl, 'childNodes', [newH406, newB406]);
+      try { _zwK91Set(newH406, 'parentNode', docEl); } catch (_e406nh) {}
+      try { _zwK91Set(newB406, 'parentNode', docEl); } catch (_e406nb) {}
+    };
     docEl.setHTMLUnsafe = function (html) {
       if (typeof globalThis.__zwTtSinkValue === 'function') {
         html = String(globalThis.__zwTtSinkValue('TrustedHTML', html == null ? '' : html, 'Element setHTMLUnsafe'));
       }
-      try { if (doc.head && doc.head.childNodes) doc.head.childNodes.length = 0; } catch (_e122h) {}
-      try { docEl.childNodes.length = 0; } catch (_e122d) {}
-      // 刀123（wptfyi-dom s10k148）：setHTMLUnsafe 物化门——declarative shadow root
-      // 随解析物化（spec HTML parsing §declarative shadow roots；scoped-registry-append
-      // F1-F4 共享根因：mock doc setHTMLUnsafe 不物化 DSR ＝ host.shadowRoot null，
-      // probe1 P3b/P4 `sr=false` 实证）。flag 模式与 s180 document.write 同款
-      //（`_makeDetachedDocument` ensureTree 消费 `doc.__zwUnsafeMaterialize`）。
-      // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
-      try { doc.__zwUnsafeMaterialize = true; } catch (_eK123m) {}
-      try { if (doc.body) doc.body.innerHTML = String(html == null ? '' : html); } catch (_e122b2) {}
+      doc.__zwFacadeReplaceAll(html, true);
     };
+    docEl.setHTML = function (html) {
+      doc.__zwFacadeReplaceAll(html, false);
+    };
+    // k406（wptfyi-dom，2026-12-18）：facade **streamHTML/streamHTMLUnsafe**——
+    // spec html-streaming-methods：html 元素接收者（父为 Document）允许，立即
+    // 替换全部子（旧 head/body detach——stream 页「existing children are removed
+    // immediately」＋「oldHead.parentNode === null」call-time 断言），解析上下文
+    // = html（before head 插入模式 → head/body implied）。缓冲全量写入，close
+    // 一次替换（复用 __zwFacadeReplaceAll——chunked `<bo`+`dy>` 跨写拆标签由
+    // 缓冲拼接吸收）。TT 门（Unsafe，part15 步骤 2 同制）：缺省政策缺席/
+    // createParserOptions 缺能 → TypeError，序在立即摘除前（TT TypeError 先于
+    // 状态变化）。abort：内容清空（旧子已 detach、缓冲弃置——不重建）。
+    // 非 html 接收者的 stream* 族不经本 override（原型 face part15 门域不变）。
+    // https://html.spec.whatwg.org/#html-streaming-methods
+    var _k406MakeStream = function (safeFlag) {
+      var _mBase406 = safeFlag ? 'streamHTML' : 'streamHTMLUnsafe';
+      if (safeFlag === false) {
+        var enforced406 = (typeof globalThis.__zwTtEnforcedFor === 'function')
+          ? globalThis.__zwTtEnforcedFor(doc)
+          : (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced());
+        if (enforced406) {
+          var tt406 = globalThis.trustedTypes;
+          var def406 = (tt406 && tt406.defaultPolicy) || null;
+          if (!def406) {
+            throw new TypeError("Failed to execute '" + _mBase406 + "' on 'Element': This document requires 'TrustedHTML' assignment.");
+          }
+          if (typeof def406.createParserOptions !== 'function') {
+            throw new TypeError("Failed to execute '" + _mBase406 + "' on 'Element': The default policy does not define createParserOptions.");
+          }
+        }
+      }
+      var buf406 = '';
+      var oldH406 = null, oldB406 = null;
+      try { oldH406 = doc.head; } catch (_e406sh) {}
+      try { oldB406 = doc.body; } catch (_e406sb) {}
+      try { if (oldH406) _zwK91Set(oldH406, 'parentNode', null); } catch (_e406sph) {}
+      try { if (oldB406) _zwK91Set(oldB406, 'parentNode', null); } catch (_e406spb) {}
+      try { _zwK91Set(docEl, 'childNodes', []); } catch (_e406ssc) {}
+      var closed406 = false;
+      var writer406 = {
+        write: function (chunk) {
+          buf406 += String(chunk == null ? '' : chunk);
+          return Promise.resolve(undefined);
+        },
+        close: function () {
+          if (!closed406) {
+            closed406 = true;
+            doc.__zwFacadeReplaceAll(buf406, safeFlag === false);
+          }
+          return Promise.resolve(undefined);
+        },
+        abort: function () {
+          closed406 = true;
+          buf406 = '';
+          return Promise.resolve(undefined);
+        },
+      };
+      return { getWriter: function () { return writer406; } };
+    };
+    docEl.streamHTML = function () { return _k406MakeStream(true); };
+    docEl.streamHTMLUnsafe = function () { return _k406MakeStream(false); };
     try { doc.body.innerHTML = bodyInner; } catch (_eB) {}
     // 刀122a（wptfyi-dom）：srcdoc body registry 印章——iframe doc 的 JS body 视图是
     // R132 合成 wrapper（plain 对象，无 __zwSelector/attrs 数组；属性域在懒解析
@@ -3865,6 +4009,35 @@
         }
       }
     } catch (_eB1rk) {}
+    // k406（wptfyi-dom，2026-12-18）：facade docEl/head/body **结构物化**（R220
+    // re-land＋R221 靶点成对）。iframe 子文档运行时是双树（body 视图 _tree +
+    // headEl 独立视图——B1 切片 2 同款），docEl.childNodes 恒空工厂数组使
+    // domparsing html-insertion-methods/stream-html-element 活体组的身份面断裂：
+    // html.childNodes.length 期望 2、doc.head.parentNode === documentElement
+    // strict 同一（探针 v16 实证 headPN/bodyPN strict=false——head/body
+    // parentNode 指 factory docEl，localName 同 'html' 而对象异体）、
+    // firstChild=null。物化＝docEl.childNodes 换 live [doc.head, doc.body]（
+    // factory 视图对象稳定）＋双向 parentNode rewire 到 facade docEl。
+    // R220 旧败因（Range 语料 -158P）＝sim myInsertNode 对 [docEl, off] 解析出
+    // kids[off]=head 而 host Range.insertNode docEl 分支未随动；现 host 分支按
+    // startContainer.childNodes 动态读 kids[off]（part06 R209/R225 后字节），
+    // 两侧同源成对——本块重落，A/B 电池 dom 腿对 Range 簇逐字节对账。
+    // 只物化结构链接，不移动节点（body 视图顶层 head 专属元素原地保留——B1
+    // innerHTML 的 promoted 序列化面与 doc.title 回落链不受扰动；Range 语料
+    // body 视图偏移不变纪律）。消费面配对修补：B1 innerHTML extras 循环 skip
+    // head/body、B1 insertBefore head/body 参照 idx 改 indexOf 实位（下方覆写）。
+    // https://dom.spec.whatwg.org/#concept-tree-child
+    try {
+      var _k406H = null, _k406B = null;
+      try { _k406H = doc.head; } catch (_e406gh) {}
+      try { _k406B = doc.body; } catch (_e406gb) {}
+      if (kind === 'html' && docEl && docEl.nodeType === 1 && _k406H && _k406B
+          && _k406H !== _k406B) {
+        _zwK91Set(docEl, 'childNodes', [_k406H, _k406B]);
+        try { _zwK91Set(_k406H, 'parentNode', docEl); } catch (_e406hp) {}
+        try { _zwK91Set(_k406B, 'parentNode', docEl); } catch (_e406bp) {}
+      }
+    } catch (_e406wire) {}
     try {
       // R234（js-dom M4）：**动态 documentElement getter**——首个元素子优先，回落
       // 工厂 docEl。旧固定闭包返工厂 docEl：restoreIframe 清理循环摘除工厂 docEl

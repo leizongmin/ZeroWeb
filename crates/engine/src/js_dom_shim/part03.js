@@ -41406,7 +41406,38 @@ return e;
       if (_r292sn) {
         out.push(_r292sn);
       } else {
-        for (var i = 0; i < a.length; i++) out.push(_zwWrapCached(a[i]));
+        // R188 doc 级扩接（wptfyi-dom k406 结构物化深走树暴露）：doc 级 JSON 往返
+        // 同键重复——同构重复元素（同 tag+id+outer，本页 id-li-duplicate 族四枚）
+        // 在 R167 桥/`_zwQWrapCache` 同键空间塌缩为首元素（doc 级路径从不设
+        // `_zwDupSeq`——R355 注释自证；旧 traverse 只访 docEl 恒不至此深度故未
+        // 显形）。镜像 element 级 QSA R188 同形：仅 JSON info（`.tag` 字段）参与，
+        // 首个不标（既有消费面零变化），第 2+ 个带序号——`_zwQueryKey` '#N' 后缀
+        // 入缓存键、`_zwMFindRealNode` R188 查找臂归一 idx 数组第 N 项真节点
+        //（NodeList 每匹配一节点、树序——元素身份各异）。单键出现一次零行为变化。
+        // https://dom.spec.whatwg.org/#dom-parentnode-queryselectorall
+        var _r188dSeen = null;
+        for (var i = 0; i < a.length; i++) {
+          var _r188dInfo = a[i];
+          var _r188dKey = null;
+          if (_r188dInfo && _r188dInfo.tag !== undefined) {
+            try { _r188dKey = _zwQueryKey(_r188dInfo); } catch (_e188dk) { _r188dKey = null; }
+          }
+          if (_r188dKey != null) {
+            if (!_r188dSeen) _r188dSeen = {};
+            _r188dSeen[_r188dKey] = (_r188dSeen[_r188dKey] || 0) + 1;
+            if (_r188dSeen[_r188dKey] > 1) {
+              try {
+                var _r188dClone = {};
+                for (var _r188dP in _r188dInfo) {
+                  if (Object.prototype.hasOwnProperty.call(_r188dInfo, _r188dP)) _r188dClone[_r188dP] = _r188dInfo[_r188dP];
+                }
+                _r188dClone._zwDupSeq = _r188dSeen[_r188dKey];
+                _r188dInfo = _r188dClone;
+              } catch (_e188dc) {}
+            }
+          }
+          out.push(_zwWrapCached(_r188dInfo));
+        }
       }
       // M3 扩批 XV：track 元素查询（querySelectorAll('track') / getElement*s 同经此口）
       // 触发父 media 元素的 track 检索补跑（静态 HTML `<track src>` 形态——无
