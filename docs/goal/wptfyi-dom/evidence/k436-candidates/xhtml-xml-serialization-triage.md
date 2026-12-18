@@ -77,6 +77,14 @@
 - 机制：insertAdjacentHTML 无 XML 文档分叉——shim 全走 HTML 片解析管道（part06/part14 面）。
 - spec 锚：https://w3c.github.io/DOM-Parsing/#dom-element-insertadjacenthtml（fragment parsing algorithm step：XML 文档走 XML fragment 解析，WF error → SyntaxError）。
 - 修复形状：与 X1/X5 共用「XML 文档片段管道」判定门（ownerDocument contentType 判 XML mime → XML 片解析臂）；X1/X5/X6 三案可同刀（一个门＋三个消费臂），注意 X1 是序列化读面、X5/X6 是解析写面，门同但臂异。
+- **X6 预研补笔（2026-12-18 12:5x，电池窗内只读）**：锚点实锤——part03:16123
+  plain 世界 `Element.prototype.insertAdjacentHTML`（_zwDefProtoMethod），解析面
+  16186 无条件 `_zwMBuildBodyTree(String(text))`（无 contentType 分叉、无 WF error
+  抛错路径、catch 吞 `_e22parse` 恒降级空树）→ 未闭合 `<p>` 依 HTML 语义解析成功
+  不抛，与残 F 形态吻合。X5+X6 同刀时 mime 判定 helper 建议抽共享（`_zwDocIsXmlMime`
+  型，`__zwContentType` ∈ {application/xhtml+xml, text/xml, application/xml,
+  image/svg+xml}）——X1（verifier 席）序列化面同域，先落库者出 helper 后者消费，
+  避免三臂各写一份判定。
 
 ## X7 createContextualFragment 未闭合 script 插入即执行（1F，k433b 交互面）
 
