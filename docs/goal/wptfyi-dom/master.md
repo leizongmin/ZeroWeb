@@ -1,5 +1,9 @@
 # DOM 与 Shadow DOM控制面
 
+**2026-12-18 · 刀k439 在飞（16:23 快照）——dom/events not-fully-active 族 20F（triage ①），刀面 part01/03/05 三文件已 solo 探针 7/7 门面绿，首发电池 ABORT（兄弟席 part15 在飞）后守望器 v2 静默窗守卫在飞，待自动重发双臂电池＋judge；下轮读 judge-k439-verdict.txt 按 NEW-F=0 硬门落库。**
+
+刀字节＝events 内层 invoke fully-active gate（Face D path 虚位＋`__zwNotFullyActive` lazy 谓词，recon evidence/k439-candidates/）。冻结补丁 59f45b7559c9d35fbbf2dff01a8c1426 经核 knife-files-only（仅 part01/03/05，无 part15 hunk；兄弟席「patch 含 part15 陈旧态」警告证伪回写 /tmp/k438-INTENT-NOTICE.txt 16:2x 块），刀面字节与补丁恒等（16:2x 复核）。链卫：发射门槛 part15 quiet-age≥1200s＋B'' apply 前中窗 mtime 漂移 ABORT 自愈（重试帽 3）＋腿级 bin md5 锚；zz-k439-gate 探针页双臂同滤 /zz-。首发 16:07 ABORT 实录（A'' bin 88543cdc 弃用、补丁完好可复挂）在 evidence/k439-landing-battery/battery-k439-summary.txt。电池窗内兄弟席收账提交须显式路径 stage（B'' 腿窗刀字节未暂存在树，防 add -A 吞入）。
+
 **2026-12-18 · 刀k437 落库（k437=92dc8522e，origin tip；rebase 前锚 083e18e21 已改写）——流式 importmap 静态决议面 2F 收编（双臂电池硬门 NEW-F=0・dp GONE=2 恰目标页 test4 双变体・电池窗内 pull 臂基座不对称记档）。**
 
 刀字节＝3 文件 +106/−6 三面（勘形＋实施全档 evidence/k437-candidates/importmap-static-resolution-triage.md）：①part15 drain module eval 跨文档窗绑定求值（刀k380b classic 臂同形 new Function 形参绑定＋s339 `__zwActiveIframeWin/Doc` 双槽＋finally 槽缺席恢复——iframe 靶流式 module 体落主域 eval 时 `window`/`self`/`document` 绑 ownerDocument.defaultView，旧形落主窗致 done 桥落空 Timeout）；②webview.rs `__zw_compile_inline_module` registry 快照（runtime_import_map Arc clone＋`ImportMap::is_empty` 新门——空槽不入册，无动态 importmap 页 registry.import_map()==None 既有解析形态零漂移）；③collect_module_deps_recursive 裸 specifier 先过 resolve_mapped map 阶段（s87 旧形裸名在依赖收集即 DepResolution、map 永不被咨询；resolve_mapped 非 resolve——'#' 裸名 fragment join 伪命中豁免，Blocked/Miss 维持既有 DepResolution；spec：resolve a module specifier 规范序 map 先于 URL 回退）。solo（×3 乘数）：stream-html-defer-async-script test4 双子测 2F→0F；挂账 M1 动态 import 挂死＋M3 import.meta.resolve（probe-only 另刀不扩面）。
