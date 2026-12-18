@@ -35,9 +35,13 @@ proxy 世界；4 红案全部走 `new Document()`。四案调用面互异（含 
    若 `new Document()` 产物的原型接线失效/被置换，四案在 serialize 尾同一行齐炸——
    与「调用面互异仍同形抛错」完全吻合。
 3. **`new Document()` 构造器**（part03:4255）＝`_makeDetachedDocument('')`（40984）
-   ＋`__zwContentType='application/xml'`＋`_docNS=null`。注释声称工厂尾已接线
-   Document.prototype（R2815，两处注释佐证），但 40984-45200 区间 grep 未定位到
-   实际接线行（工厂体 ~4200 行，结构嵌套深）——接线存在性待探针定谳。
+   ＋`__zwContentType='application/xml'`＋`_docNS=null`。**接线行已定位**（后补考古）：
+   part03:45008-45013 R128 `Object.setPrototypeOf(doc, globalThis.Document.prototype)`
+   （工厂尾，条件 `globalThis.Document && .prototype`——页期恒真）。即 instanceof
+   Document 静态应过 ⇒ S2（contentType getter 抛错）主嫌疑**降级**：除非构造后有
+   后置置换（消费方 setPrototypeOf）或运行时 `globalThis.Document` 在工厂尾时点
+   异常。主嫌疑重排到共享尾 S6（序列化器 element/document 分派内部成员触达）与
+   元素级门（S4/S5/S7）。探针 S1-S8 不变（全谱判别）。
 4. **k176 注册表缺口**：注册点分布（grep 全 shim）＝MEl 工厂尾 part03:38301（元素
    已登记）、DOMParser 文档 part02:9156、doctype part03:4321、MText/MComment/MCData
    39511/39514/39525——**detached 文档本体零注册**。k176 设计注释宣称「登记点＝…
@@ -67,8 +71,11 @@ proxy 世界；4 红案全部走 `new Document()`。四案调用面互异（含 
   同步补 detached 文档 k176 注册（补齐设计契约缺失腿，防后续同域案）。
 - **S4/S5 红（元素级）**：定位换链后解析到带门原型的具体成员，按 own 直落或工厂
   注册收窄。
-- 预期收益：X2 4F 全收；同工厂消费面（`implementation.createDocument/createHTMLDocument`
-  族）跨页 halo 需修复后全量 dom+dp 腿判读对账。
+- 预期收益：X2 4F 全收；**跨页 halo 已考古否证**——k433b r3-b dom 腿 129F 中
+  Illegal invocation 零命中（签名独占本页），dom 语料无 `_makeDetachedDocument`
+  文档级门的其它消费案；修复面收益按 4F 记。
+- 同工厂消费面（`implementation.createDocument/createHTMLDocument` 族）跨页 halo
+  需修复后全量 dom+dp 腿判读对账。
 - 关联：X1（innerHTML XML 序列化臂，verifier 席已认领）与本案同属 XML 文档序列化
   族但机制不相交（X1＝序列化分支缺失，X2＝脱离文档对象身份门）；刀序无依赖，可
   独立小刀（预期单点接线＋注册，shim 1-2 处）。
