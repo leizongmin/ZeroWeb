@@ -61,6 +61,12 @@ pub(in super::super) struct GridItem {
     /// Shim for baseline alignment that acts like an extra top margin
     /// TODO: Support last baseline and vertical text baselines
     pub baseline_shim: f32,
+    /// 刀 k383㉟：本项 last-baseline 风味参与且所在行 ≥2 参与项已完成基线
+    /// 测量（css-align-3 §4.2）——placement 期据此改用 flush-end 线公式。
+    pub baseline_last_flavor: bool,
+    /// 刀 k383㉟：基线测量时的项高（§11.5.1 同次测量），flush-end 线距
+    /// max(h − d_last) 计算输入。
+    pub baseline_measured_height: f32,
 
     /// The item's definite row-start and row-end (same as `row` field, except in a different coordinate system)
     /// (as indexes into the Vec<GridTrack> stored in a grid's AbstractAxisTracks)
@@ -125,6 +131,8 @@ impl GridItem {
             baseline: None,
             last_baseline: None,
             baseline_shim: 0.0,
+            baseline_last_flavor: false,
+            baseline_measured_height: 0.0,
             row_indexes: Line { start: 0, end: 0 }, // Properly initialised later
             column_indexes: Line { start: 0, end: 0 }, // Properly initialised later
             crosses_flexible_row: false,            // Properly initialised later

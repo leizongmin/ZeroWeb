@@ -578,6 +578,11 @@ fn resolve_item_baselines(
                 baseline.unwrap_or(height)
                     + item.margin.top.resolve_or_zero(inner_node_size.width, |val, basis| tree.calc(val, basis)),
             );
+            // 刀 k383㉟：存测量高与 last 风味旗（placement 期 flush-end 线公式
+            // 输入；FIXME(css-align-3 §4.2): 混合风味行首/末两组各成线未建模，
+            // 定高行下首组线仍走 flush-start 旧 shim）。
+            item.baseline_measured_height = height;
+            item.baseline_last_flavor = matches!(item.align_self.keyword, AlignItemsKeyword::LastBaseline);
         }
 
         // Compute the max baseline of all items in the row

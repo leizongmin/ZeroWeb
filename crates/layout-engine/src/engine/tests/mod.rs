@@ -1198,3 +1198,7 @@ mod r6932_vm_table_flex_baseline_pin;
 /// 全量锚（first 15／last 95／2 行 last 55 守卫；003 页
 /// flex-align-baseline-line-clamp-003 逐字同源）。
 mod r6933_vertical_clamp_vlr_pin;
+/// R6935 grid 容器基线导出钉测（k383㉟）：last-baseline 行 flush-end 线 +
+/// 无参与 last 侧行尾项合成（taffy-local 臂；逐字同源；预修复
+/// 35/100/35/100/25/115 形）。
+mod r6935_grid_container_baseline_pin;

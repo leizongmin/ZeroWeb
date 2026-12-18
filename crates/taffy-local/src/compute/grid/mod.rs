@@ -616,6 +616,27 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
 
     let container_alignment_styles = InBothAbsAxis { horizontal: justify_items, vertical: align_items };
 
+    // 刀 k383㉟（css-align-3 §4.2 + css-grid-1 §9.2）：last-baseline 参与行的
+    // 共享线 flush 到行块轴 END 缘——线 = row_size − max_j(h_j − d_last_j)
+    //（基线到行末缘距离最大的项贴行末，css-flexbox-1 §8.3 同则），项 y = 线
+    // − d_last。k383⑱ 旧模型 last 同 first 近似（flush-start 线 = max d），
+    // 定高行下组被钉行顶（flex-align-baseline-grid-001 T3/T4 want 65/125
+    // got 45/110 实证）。内容行行高恰容组（intrinsic shim 公式与风味无关），
+    // 覆写恒等旧 shim；仅定高/超额行产生位移。行内 align-self start/end 项
+    // 不参与（chrome 行为，探针 T5/T6 行项位不变实证）。
+    let mut last_line_inset_by_row: Vec<f32> = Vec::with_capacity(rows.len());
+    last_line_inset_by_row.resize(rows.len(), 0.0);
+    for item in items.iter() {
+        if item.baseline_last_flavor {
+            let d_last = item.last_baseline.or(item.baseline).unwrap_or(0.0);
+            let inset = (item.baseline_measured_height - d_last).max(0.0);
+            let idx = item.row_indexes.start as usize;
+            if idx < last_line_inset_by_row.len() && inset > last_line_inset_by_row[idx] {
+                last_line_inset_by_row[idx] = inset;
+            }
+        }
+    }
+
     // Position in-flow children (stored in items vector)
     for (index, item) in items.iter_mut().enumerate() {
         let grid_area = Rect {
@@ -624,6 +645,18 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
             left: columns[item.column_indexes.start as usize + 1].offset,
             right: columns[item.column_indexes.end as usize].offset,
         };
+        let baseline_shim = if item.baseline_last_flavor {
+            // 刀 k383㉟：flush-end 线（见上方预表注）——shim 仍作顶 margin 进
+            // placement，y = row_top + margin_top + shim ≡ 线 − d_last。
+            let row_idx = item.row_indexes.start as usize;
+            let row_size = grid_area.bottom - grid_area.top;
+            let inset =
+                if row_idx < last_line_inset_by_row.len() { last_line_inset_by_row[row_idx] } else { 0.0 };
+            let d_last = item.last_baseline.or(item.baseline).unwrap_or(0.0);
+            row_size - inset - d_last
+        } else {
+            item.baseline_shim
+        };
         #[cfg_attr(not(feature = "content_size"), allow(unused_variables))]
         let (content_size_contribution, y_position, height) = align_and_position_item(
             tree,
@@ -631,7 +664,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
             index as u32,
             grid_area,
             container_alignment_styles,
-            item.baseline_shim,
+            baseline_shim,
             direction,
         );
         item.y_position = y_position;
@@ -776,7 +809,14 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     let first_item = first_row_items.iter().find(|item| is_baseline_participant(item)).unwrap_or(&first_row_items[0]);
     let grid_container_first_baseline = first_item.y_position + first_item.baseline.unwrap_or(first_item.height);
 
-    let last_item = last_row_items.iter().rev().find(|item| is_baseline_participant(item)).unwrap_or(&last_row_items[0]);
+    // 刀 k383㉟：无参与回退取行尾项（视觉末项）——first 臂对称取行首项；
+    // 旧 [0] 取序首项在 end 对齐行下 y 落行底缘（T6 item4 y=110 → 125 形），
+    // chrome 取末项自身基线（T6 item6 → 100）。
+    let last_item = last_row_items
+        .iter()
+        .rev()
+        .find(|item| is_baseline_participant(item))
+        .unwrap_or_else(|| last_row_items.last().expect("last_row_items non-empty"));
     let grid_container_last_baseline =
         last_item.y_position + last_item.last_baseline.or(last_item.baseline).unwrap_or(last_item.height);
 
