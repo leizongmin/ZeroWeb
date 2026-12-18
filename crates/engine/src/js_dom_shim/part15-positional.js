@@ -1896,6 +1896,231 @@
         } catch (_eDsrD) {}
         return false;
       };
+      // 刀k438（wptfyi-dom）：mock 属性值读取（mirror mockHasDsrS 数组双形消费
+      // {name}/{n}＋{value}/{v}——stream stash mock 经工厂件 name/value 形，Rust
+      // 裸条目 n/v 形）。返回字符串值或 null（缺席）。attrName 传小写字面量。
+      var mockAttrS = function (mkD, attrName) {
+        try {
+          var atsD = mkD && mkD.attributes;
+          if (atsD && atsD.length) {
+            for (var diD = 0; diD < atsD.length; diD++) {
+              var adD = atsD[diD];
+              var nmD = adD ? (adD.name != null ? adD.name : adD.n) : null;
+              if (nmD != null && String(nmD).toLowerCase() === attrName) {
+                var vD = adD.value != null ? adD.value : adD.v;
+                return vD == null ? '' : String(vD);
+              }
+            }
+          }
+        } catch (_eMaD) {}
+        return null;
+      };
+      // 刀k438：PI data 的 name 文法（part15c _dpuPiName 同式——大小写敏感键名、
+      // 双/单引号/裸值三形；本单元不可跨引 _dpu* 私名，逐字镜像）。
+      var k438PiNameS = function (dataD) {
+        var sD = String(dataD == null ? '' : dataD);
+        var mD = /(?:^|\s)name\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s?]+))/.exec(sD);
+        if (!mD) return undefined;
+        return mD[1] !== undefined ? mD[1] : (mD[2] !== undefined ? mD[2] : mD[3]);
+      };
+      // 刀k438：活树 marker 走查器（scoped 域＝st.container，mirror part15c
+      // _dpuFindTarget 活 PI 路径减 tplSeen——模板未入树＝全容器树序首个同名
+      // marker 即目标，k329 target-first 同名首中同口径）。region＝start 后同父
+      // 首个 end 界（无则 -1＝延至父尾）；point＝marker PI。降级 comment 通道不
+      // 收（流容器 PI 恒解析期活形——降级 regime 是 shadow 根序列化回环域）。
+      // 返回 {kind, pi, parent, idx, endIdx, endRef} | null。
+      var k438FindMarkerS = function (rootF, nameF) {
+        var stackF = [{ nd: rootF, par: null }];
+        var guardF = 0;
+        while (stackF.length && guardF++ < 100000) {
+          var curF = stackF.pop();
+          if (!curF || !curF.nd) continue;
+          var kidsF = null;
+          try { kidsF = curF.nd.childNodes; } catch (_eFmK) { kidsF = null; }
+          if (!kidsF || !kidsF.length) continue;
+          var kiF = 0;
+          // 正序扫本层（同名首中优先——pre-order 位次语义）。
+          for (kiF = 0; kiF < kidsF.length; kiF++) {
+            var knF = kidsF[kiF];
+            if (!knF) continue;
+            var ntF = 0;
+            try { ntF = knF.nodeType; } catch (_eFmN) { ntF = 0; }
+            if (ntF !== 7) continue;
+            var tF = '';
+            try { tF = String(knF.target || ''); } catch (_eFmT) { tF = ''; }
+            if (tF !== 'start' && tF !== 'marker') continue;
+            if (k438PiNameS(knF.data) !== nameF) continue;
+            var endIF = -1;
+            var endRF = null;
+            if (tF === 'start') {
+              for (var siF = kiF + 1; siF < kidsF.length; siF++) {
+                var snF = kidsF[siF];
+                if (!snF) continue;
+                var stF = '';
+                try { stF = String(snF.target || ''); } catch (_eFmE) { stF = ''; }
+                if (snF.nodeType === 7 && stF === 'end') { endIF = siF; endRF = snF; break; }
+              }
+            }
+            return { kind: (tF === 'marker') ? 'point' : 'region', pi: knF, parent: curF.nd,
+              idx: kiF, endIdx: endIF, endRef: endRF };
+          }
+          // 元素子逆序入栈（保 pre-order 弹出序）。
+          for (kiF = kidsF.length - 1; kiF >= 0; kiF--) {
+            var keF = kidsF[kiF];
+            if (!keF) continue;
+            var neF = 0;
+            try { neF = keF.nodeType; } catch (_eFmNe) { neF = 0; }
+            if (neF === 1) stackF.push({ nd: keF, par: curF.nd });
+          }
+        }
+        return null;
+      };
+      // 刀k438：升级入队（spec backup element queue 的 microtask checkpoint 近形
+      // ——任务栈空时点自然排水，先于测试 after_task 宏任务；与 B 族检查点桥时点
+      // 同窗）。宿主桥缺席静默跳过＝既有行为；微任务内 abortSeen/closed 守卫——
+      // abort 后不再升级。
+      var k438QueueUpgradeS = function (rootsQ) {
+        var fireQ = function () {
+          try {
+            if (st.abortSeen === true || st.closed === true) return;
+            if (typeof globalThis.__zwCeAttachForAdded === 'function') {
+              globalThis.__zwCeAttachForAdded(rootsQ, false);
+            }
+          } catch (_eQ4u) {}
+        };
+        if (typeof queueMicrotask === 'function') {
+          try { queueMicrotask(fireQ); return; } catch (_eQ4q) {}
+        }
+        fireQ();
+      };
+      // 刀k438 C-M5（wptfyi-dom）：is= 模板 shadowrootmode parse 期 attach（流面
+      // 客制化 template 臂——spec DSR 随 parse 附着＋customized built-in 升级在随
+      // 后 checkpoint；旧形＝close 终轮 Rust 物化/SR op 下发，assert 前从不 close
+      // 的 reentrancy 面 attach 永不发生——zz-k438-c 定谳 shadowHtml=NO-SR）。plain
+      // 形（无 is=）不走本臂——保持 close 既有路径（stream-html-with-declarative-
+      // shadow-root／stream-html-sanitizer 绿页零漂移）；mode 非法值同旧形（spec
+      // 视同 plain template）。内容走既有工厂 mock 直推视图（close 路径
+      // _zwMBuildDeepTreeNode 同种）；safe/消毒门经 dsrGateS（k358 三门同制）。
+      // 返回真＝stash 已消费。
+      // https://html.spec.whatwg.org/multipage/scripting.html#attr-template-shadowrootmode
+      var k438IsDsrAttachS = function (fidA, recA) {
+        var mkA = recA.mock;
+        var isA = mockAttrS(mkA, 'is');
+        if (isA == null || isA === '') return false;
+        if (!mockHasDsrS(mkA)) return false;
+        if (!recA.plc || !(recA.plc.parent || recA.plc.foster)) return false;
+        var hostA = recA.plc.parent || recA.plc.foster;
+        try { if (hostA && hostA.__zwDeclarativeSR != null) { delete st.pendStash[fidA]; return true; } } catch (_eA4g) {}
+        var modeA = mockAttrS(mkA, 'shadowrootmode');
+        var srA = { m: (modeA == null ? '' : String(modeA).toLowerCase()), nodes: [] };
+        if (!srA.m || (srA.m !== 'open' && srA.m !== 'closed')) return false;
+        if (!dsrGateS(srA)) {
+          return false;
+        }
+        try {
+          if (mockAttrS(mkA, 'shadowrootdelegatesfocus') != null) srA.d = true;
+          if (mockAttrS(mkA, 'shadowrootclonable') != null) srA.c = true;
+          if (mockAttrS(mkA, 'shadowrootserializable') != null) srA.s = true;
+          var saA = mockAttrS(mkA, 'shadowrootslotassignment');
+          if (saA != null) srA.sa = String(saA).toLowerCase();
+          var rtA = mockAttrS(mkA, 'shadowrootreferencetarget');
+          if (rtA != null) srA.rt = String(rtA);
+          var asasA = mockAttrS(mkA, 'shadowrootadoptedstylesheets');
+          if (asasA != null) srA.asas = String(asasA);
+        } catch (_eA4ex) {}
+        if (sanVerdictS && sanOptsS) { try { sanMockTreeS(mkA); } catch (_eA4s) {} }
+        var kidsA = (Array.isArray(mkA._zwTplContentKids) && mkA._zwTplContentKids.length)
+          ? mkA._zwTplContentKids.slice() : ((mkA.childNodes && mkA.childNodes.length) ? mkA.childNodes.slice() : []);
+        var attachedA = false;
+        try {
+          if (globalThis.__zwSanBridge && typeof globalThis.__zwSanBridge.attachSrView === 'function') {
+            globalThis.__zwSanBridge.attachSrView(hostA, srA, false);
+            if (typeof globalThis.__zwSanBridge.transferDeclarativeSR === 'function') {
+              globalThis.__zwSanBridge.transferDeclarativeSR(hostA, hostA);
+            }
+            attachedA = true;
+          }
+        } catch (_eA4at) { attachedA = false; }
+        if (attachedA) {
+          var viewA = null;
+          try { viewA = hostA.__zwDeclarativeSR || null; } catch (_eA4v) { viewA = null; }
+          if (viewA) {
+            for (var kiA = 0; kiA < kidsA.length; kiA++) {
+              try {
+                if (typeof viewA.appendChild === 'function') viewA.appendChild(kidsA[kiA]);
+                else if (Array.isArray(viewA.childNodes)) viewA.childNodes.push(kidsA[kiA]);
+              } catch (_eA4p) {}
+            }
+          }
+        }
+        k438QueueUpgradeS([mkA]);
+        delete st.pendStash[fidA];
+        return true;
+      };
+      // 刀k438 C-M4/A-M2（wptfyi-dom）：template[for] parse 期区域应用（流面——
+      // spec template for start tag 处理点：find markers→清 marker 区旧内容→内容
+      // 随流进区。旧形＝close 终局 bulk apply（dpuTplFor 旗＋__zwDpuApplyScoped）
+      // ——assert 前从不 close 的 reentrancy 面 patch 永不发生＝a2-v3 树形定谳）。
+      // 内容走正常物化/插入路径＝CE 构造＋连接反应免费获得（k329 close 通道
+      // innerHTML 重建臂 ctor=NOT-RAN——probe-solo-findings 定谳）。marker 未命中
+      // ＝不消费不中止（模板落惰性原形＋close bulk apply 无匹配 no-op——
+      // stream-insertion-logic displaced 两案保形；其写拒来自锚死，不经本臂）。
+      // sanitize 属性面（declarative fragment API 域）不走本臂——静态臂既有语义。
+      // 返回真＝stash 已消费。
+      // https://github.com/WICG/declarative-partial-updates
+      var k438TplForPatchS = function (fidB, recB) {
+        var mkB = recB.mock;
+        var forB = mockAttrS(mkB, 'for');
+        if (forB == null || forB === '') return false;
+        if (mockAttrS(mkB, 'sanitize') != null) return false;
+        if (sanVerdictS && sanOptsS) { try { sanMockTreeS(mkB); } catch (_eB4s) {} }
+        var tgtB = k438FindMarkerS(st.container, forB);
+        if (!tgtB) return false;
+        if (tgtB.kind === 'region') {
+          // 区域初清（start 后至 end 界既有子摘除——marker 本体不动；part15c
+          // _dpuClearRegion 同语义，idx/endIdx 同 tick 内无漂移）。
+          try {
+            var kidsCB = tgtB.parent.childNodes;
+            if (kidsCB && kidsCB.length) {
+              var killToB = tgtB.endIdx >= 0 ? tgtB.endIdx : kidsCB.length;
+              var doomedB = [];
+              for (var jb = tgtB.idx + 1; jb < killToB && jb < kidsCB.length; jb++) doomedB.push(kidsCB[jb]);
+              for (var rb = 0; rb < doomedB.length; rb++) {
+                try { tgtB.parent.removeChild(doomedB[rb]); } catch (_eB4cr) {}
+              }
+            }
+          } catch (_eB4clr) {}
+        }
+        var srcB = (Array.isArray(mkB._zwTplContentKids) && mkB._zwTplContentKids.length)
+          ? mkB._zwTplContentKids : ((mkB.childNodes && mkB.childNodes.length) ? mkB.childNodes : null);
+        // 刀k438：升级队列＝模板 mock＋落位实节点（spec backup element queue 面
+        // ——内容 CE 升级对象是插入产物节点；仅 mock 队列时 rebuild 壳未按 is=
+        // 定制构造、自主 CE 不构造＝a2 探针 ctor=NOT-RAN 定谳）。
+        var upB = [mkB];
+        if (srcB && srcB.length) {
+          var refB = (tgtB.kind === 'region') ? (tgtB.endRef || tgtB.pi) : tgtB.pi;
+          for (var ib = 0; ib < srcB.length; ib++) {
+            // 刀k387：子间 abortReq/abortSeen 检查——CE 反应中 abort 在飞即停
+            //（「drops text/elements that the current token would insert」同口径；
+            // 已落位内容存活＝LightAbortState 保内容臂语义）。
+            if (st.k387AbortReq === true || st.abortSeen === true) break;
+            var liveB = null;
+            try { liveB = _p15Materialize(srcB[ib], st.container, st.safe); } catch (_eB4m) { liveB = null; }
+            if (!liveB) continue;
+            try {
+              var useRefB = false;
+              if (refB) { var rpB = null; try { rpB = refB.parentNode; } catch (_eB4rp) { rpB = null; } useRefB = rpB === tgtB.parent; }
+              if (useRefB) tgtB.parent.insertBefore(liveB, refB);
+              else tgtB.parent.appendChild(liveB);
+            } catch (_eB4ins) { continue; }
+            st.inserted.push(liveB);
+            upB.push(liveB);
+          }
+        }
+        k438QueueUpgradeS(upB);
+        delete st.pendStash[fidB];
+        return true;
+      };
       // k354 第二判定位（v4 会话形）：逐 script 执行位不复校（旧 v3 形「后续
       // op 在队即 abort」过射——临时位移容忍面：恢复脚本复位锚后流须继续，
       // foster 解位丢弃面不产创建无判定点）。判收拢到冲刷尾（本函数尾）：
@@ -2259,10 +2484,16 @@
           // 片段解析器根 html 元素为 would-be host，无 shadow root 附着面——
           // 「a top-level <template shadowrootmode> is inserted as a plain
           // template」钉面）。
-          if (mockHasDsrS(fsRec.mock) && fsRec.plc && (fsRec.plc.parent || fsRec.plc.foster)) continue;
+          // 刀k438：pend 检查前置重排（DSR 形 stash 的 deferFl 记账经 filter
+          // mockHasDsrS 条款恒保留＝行为零漂移），is= 客制化 template parse 期
+          // 消费双臂插在其后、豁免门前——C 族臂消费即 continue（stash 出清），
+          // 非 is= 形落豁免门/整装臂原序不动。
           var pendAS = stashSubtreePendS(fsRec, scanA, fromA);
           var pendBS = scanB ? stashSubtreePendS(fsRec, scanB, 0) : false;
           if (pendAS || pendBS) { deferFl[fsFid] = true; continue; }
+          if (k438TplForPatchS(fsFid, fsRec)) continue;
+          if (k438IsDsrAttachS(fsFid, fsRec)) continue;
+          if (mockHasDsrS(fsRec.mock) && fsRec.plc && (fsRec.plc.parent || fsRec.plc.foster)) continue;
           flushStashS(fsFid, fromA);
         }
         st.pendOrder = st.pendOrder.filter(function (fidFl) {
@@ -2306,7 +2537,12 @@
         if (opS.k === 'SR') {
           var hostSR = st.liveMap[opS.host] || null;
           try {
-            if (hostSR && opS.sr && dsrGateS(opS.sr) && globalThis.__zwSanBridge && typeof globalThis.__zwSanBridge.attachSrView === 'function') {
+            // 刀k438：已挂 skip——is= 模板 parse 期 attach 臂（k438IsDsrAttachS）
+            // 先至＝close SR op 不重挂（视图重建丢连接记账；payload 内容同源无
+            // 观察差）。
+            var _srDoneK438 = false;
+            try { _srDoneK438 = hostSR != null && hostSR.__zwDeclarativeSR != null; } catch (_eSgK438) { _srDoneK438 = false; }
+            if (!_srDoneK438 && hostSR && opS.sr && dsrGateS(opS.sr) && globalThis.__zwSanBridge && typeof globalThis.__zwSanBridge.attachSrView === 'function') {
               globalThis.__zwSanBridge.attachSrView(hostSR, opS.sr, false);
               // k358：handle 域注册补章（`_shadowRoots` 注册表——shadowRoot
               // getter part04 trap 读面；工厂域 own 印记对 trap 域读不可见，
@@ -2596,8 +2832,11 @@
         if (fidS != null) st.liveMap[fidS] = liveS;
         // E op 内联 sr 字段消费（close 终轮补物化宿主的声明式根观测面——独立
         // SR op 同制：视图挂载＋handle 域注册补章；物化时点 mock 无印＝重建臂
-        // 正常走引擎注册形，挂载后 __zwHandle 在册）。
-        if (opS.sr && dsrGateS(opS.sr) && globalThis.__zwSanBridge && typeof globalThis.__zwSanBridge.attachSrView === 'function') {
+        // 正常走引擎注册形，挂载后 __zwHandle 在册）。刀k438：已挂 skip 同 SR
+        // op——is= parse 期臂先至不重挂。
+        var _srDoneK438b = false;
+        try { _srDoneK438b = liveS != null && liveS.__zwDeclarativeSR != null; } catch (_eSgK438b) { _srDoneK438b = false; }
+        if (!_srDoneK438b && opS.sr && dsrGateS(opS.sr) && globalThis.__zwSanBridge && typeof globalThis.__zwSanBridge.attachSrView === 'function') {
           try {
             globalThis.__zwSanBridge.attachSrView(liveS, opS.sr, false);
             if (typeof globalThis.__zwSanBridge.transferDeclarativeSR === 'function') {
