@@ -265,3 +265,20 @@ node --check 双过（head/knife 各 14.0MB），冻结补丁 /tmp/k442-knife.pa
 k442-battery.sh 门 0c 前提＝发射时 `git diff -- <4文件>` 与冻结补丁逐字节恒等，
 故补丁必须由主树形态生成（落库程序 cp scratch 四文件入主树 → diff 复核恒等 →
 发射）。
+
+## 基底漂移勘误（2026-12-18 20:45，k441 在飞期预核）
+
+冻结 kit `/tmp/k442-scratch`（18:55-57）早于 k439 落库（19:40:51）——实测
+sandbox（HEAD 40f6d350e + k442 patch 零 fuzz apply）对比：part03 缺 k439 字节
+52 行、part05 缺 133 行、part06 缺 k441 字节（scratch part06 == HEAD + k442
+p06 hunk，不含 k441）。直接 cp 会静默回退 k439/k441 两刀面。
+
+修正 kit `/tmp/k442-kit-r2/`（PROVENANCE.txt 记档）：
+part03/05 = HEAD(含 k439) + k442 patch；part06 = HEAD + k441 patch + k442 p06
+hunk（两段零 fuzz，hunk 域不相交）；part04 沿用。k441 落库后 cp kit-r2 四件
+入主树 → `git diff -- 4文件` 即 k442-only delta → 冻结为 patch r2 → 门 0c →
+solo 探针 → 发射。原 /tmp/k442-knife.patch 退役（其 part06 hunk 基底为净
+HEAD，落库后门 0c 必失配）。
+
+另：k441 电池链起跑时会 checkout 恢复净树（A''=净 HEAD bin 前提）——树上
+未提交的 k441 字节在窗开前必须以 HEAD+patch 重推导，不能依赖工作树残留。
