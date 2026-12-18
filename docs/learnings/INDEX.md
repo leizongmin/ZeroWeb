@@ -5,9 +5,11 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（388）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（390）
 
 - 2026-12-19 [shim 拼接语法门必须按 generate_js_dom_shim 装配序拼接，glob 字母序出假 SyntaxError](bugs/2026-12/2026-12-19-shim-concat-syntax-gate-needs-assembly-order.md) — engine
+- 2026-12-19 [collect_items 发射端锚会被 remeasure_inline_only_containers 局部 IFC 丢弃](bugs/2026-12/2026-12-19-remeasure-channel-drops-inline-anchors.md) — layout-engine
+- 2026-12-19 [popover 稳定键路径表碰撞不可 shim 局部修复——巧合稳态下触发点修复必须全页验证](bugs/2026-12/2026-12-19-popover-stable-key-collision-coincidental-stability.md) — engine
 - 2026-12-18 [wptfyi solo 复跑对质 CI 快照必须用单进程整套件通道](bugs/2026-12/2026-12-18-wptfyi-solo-channel-single-process-vs-perfile.md) — wpt-runner
 - 2026-12-18 [test-guard compile-first 产物循环首败即返——workspace 腿 287 产物只跑 22，下游腿全盲](bugs/2026-12/2026-12-18-testguard-compile-first-artifact-loop-failfast-blind.md) — test-guard, build-gates, zero-engine, zero-layout-engine
 - 2026-12-18 [rust-lld 损坏 rlib 惰性加载潜伏——collect2 空消息折叠真诊断，build-out 产物 cargo clean -p 定向修复](bugs/2026-12/2026-12-18-lld-corrupt-rlib-lazy-load-latent.md) — build-gates, zero-wpt-runner, zero-render-foundation
@@ -396,8 +398,9 @@
 - 2026-07-29 [reftest-upstream 大目录触发 test-guard OOM 杀进程（fail-list 捕获空致误判）](bugs/2026-07/2026-07-29-reftest-upstream-large-dir-testguard-oom.md) — tests/wpt-runner（cmd_reftest_upstream）, scripts/test-guard.rs（OOM 包裹器）
 - 2026-07-25 [product-smoke 输出 PNG 路径陷阱（stale 文件致假 bug 误判）](bugs/2026-07/2026-07-25-product-smoke-png-stale-trap.md) — tests/wpt-runner（cmd_product_smoke）, legacy/product smoke 诊断流程
 
-## Patterns — 可复用代码模式与最佳实践（64）
+## Patterns — 可复用代码模式与最佳实践（65）
 
+- 2026-12-19 [display 块化翻面后必须同步清扫 OOF 通道门](patterns/2026-12/2026-12-19-display-blockification-oof-channel-sweep.md) — layout-engine
 - 2026-12-18 [WPT 回归探针页默认「实页 verbatim + 最小追探」，合成缩样页保真度不足会假阴](patterns/2026-12/2026-12-18-wpt-probe-verbatim-page-first.md) — engine, wpt-runner
 - 2026-12-17 [WPT 语料缺口勘形的三重 artifact 陷阱与对账配方](patterns/2026-12/2026-12-17-wpt-corpus-gap-survey-artifacts.md) — wpt-runner
 - 2026-12-10 [WPT 安全 gen 生成簇的两种伪过形态与接线前置核查](patterns/2026-12/2026-12-10-wpt-security-gen-fake-pass-shapes.md) — wpt-runner, zero-engine
