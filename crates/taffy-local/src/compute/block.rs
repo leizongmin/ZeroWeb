@@ -444,6 +444,7 @@ fn compute_inner(
         available_space,
         run_mode,
         vertical_margins_are_collapsible,
+        line_clamp_budget: inherited_line_clamp_budget,
         ..
     } = inputs;
 
@@ -459,8 +460,12 @@ fn compute_inner(
     // perform_final——style 代理借用 tree，不能活到 &mut tree 调用点）。
     let container_vertical = style.container_vertical_writing_mode();
     // 刀 k383㉘ R6928：clamp 行预算同样提前捕捉（同款 style 代理存活约束，:6xx
-    // 传入 perform_final 切片基线链）。
-    let line_clamp_budget = style.line_clamp_max_lines();
+    // 传入 perform_final 切片基线链）。刀 k383㉙ R6929：嵌套链经 inputs 继承父
+    // 链剩余预算，与自身 clamp 取 min（内层钳制为准；只有继承时照用继承值）。
+    let line_clamp_budget = match (style.line_clamp_max_lines(), inherited_line_clamp_budget) {
+        (Some(own), Some(inherited)) => Some(own.min(inherited)),
+        (own, inherited) => own.or(inherited),
+    };
     let pct_side_basis = if pct_base_is_height {
         parent_size.height
     } else {
@@ -669,7 +674,7 @@ fn compute_inner(
     let resolved_content_box_inset = resolved_padding + resolved_border + scrollbar_gutter;
     #[cfg_attr(not(feature = "content_size"), allow(unused_mut))]
     #[cfg_attr(not(feature = "content_size"), allow(unused_mut))]
-    let (mut inflow_content_size, mut intrinsic_outer_height, first_child_top_margin_set, last_child_bottom_margin_set, first_inflow_baseline, last_inflow_baseline) =
+    let (mut inflow_content_size, mut intrinsic_outer_height, first_child_top_margin_set, last_child_bottom_margin_set, first_inflow_baseline, last_inflow_baseline, clamp_lines_consumed) =
         perform_final_layout_on_in_flow_children(
             tree,
             run_mode,
@@ -860,6 +865,9 @@ fn compute_inner(
             None => Point::NONE,
         },
         column_cross_size: None,
+        // 刀 k383㉙ R6929：切片链可见行数回报（min(自见行, 预算)）——父 clamp
+        // 链按此递减剩余预算（非切片链 None，父按盒计数）。
+        lines_consumed: clamp_lines_consumed,
         top_margin: if own_margins_collapse_with_children.start {
             first_child_top_margin_set
         } else {
@@ -1067,6 +1075,9 @@ fn perform_final_layout_on_in_flow_children(
     CollapsibleMarginSet,
     Option<f32>,
     Option<f32>,
+    // 刀 k383㉙ R6929：本容器回报的可见行数（切片链 min(自见行, 预算)；非切片
+    // 链 None）——父 clamp 链递减预算用（LayoutOutput.lines_consumed）。
+    Option<u32>,
 ) {
     // Resolve container_inner_width for sizing child nodes using initial content_box_inset
     let container_inner_width = container_outer_width - resolved_content_box_inset.horizontal_axis_sum();
@@ -1115,8 +1126,12 @@ fn perform_final_layout_on_in_flow_children(
     // 可见内容深锚错推同组项，line-clamp-001 判例 want 130 got 210 形）。
     // first 链恒在预算内不动。FIXME: 行消耗计数是原子单行子近似——嵌套块内容
     // 的逐行预算切片（子内部分可见行）需行模型下传，见 k38329 NOTES 预算通
-    // 道设计（line-clamp-001 item 15/19/23/25 形）。
+    // 道设计（line-clamp-001 item 15/19/23/25 形）。刀 k383㉙ R6929 已接块链
+    // 下传（inputs.line_clamp_budget）＋行数回报（LayoutOutput.lines_consumed）。
     let mut clamp_lines_seen = 0u32;
+    // 刀 k383㉙ R6929：切片链判定提升循环外（子 inputs 预算下传与行主门共用）
+    //——有预算且非竖排转置帧。
+    let slice_clamp_chain = line_clamp_budget.is_some() && !chain_frame_transposed;
 
     #[cfg(feature = "float_layout")]
     let mut has_active_floats = block_ctx.has_active_floats(committed_y_offset);
@@ -1350,6 +1365,15 @@ fn perform_final_layout_on_in_flow_children(
 
             //
 
+            // 刀 k383㉙ R6929：切片链给流内子下传剩余预算 R = 预算 − 已见行数
+            //（派发前快照；本子消耗行数经 LayoutOutput.lines_consumed 回报后由
+            // 下方行主门递减）。非切片链传 None（无预算）。
+            let child_line_clamp_budget = if slice_clamp_chain {
+                Some(line_clamp_budget.unwrap_or(0).saturating_sub(clamp_lines_seen))
+            } else {
+                None
+            };
+
             let inputs = LayoutInput {
                 run_mode,
                 sizing_mode: SizingMode::InherentSize,
@@ -1357,6 +1381,7 @@ fn perform_final_layout_on_in_flow_children(
                 known_dimensions,
                 parent_size,
                 available_space: available_space.map_width(|_| AvailableSpace::Definite(stretch_width)),
+                line_clamp_budget: child_line_clamp_budget,
                 // R5281：margins_isolated 盒（table-cell）摆放走同 BFC 路径
                 //（is_in_same_bfc 不动，表几何由 ZW 表算法接管），但 margin 折叠
                 // 须与子代隔离——Line::FALSE 使子首/末 margin 留在盒内（§8.3.1）。
@@ -1603,11 +1628,15 @@ fn perform_final_layout_on_in_flow_children(
             // 记账；预算耗尽后不再覆盖。零高子（br 类同线终结子）既不耗预算也
             // 不覆盖——其自身无基线，覆盖会把已记账的末可见行基线清回 None。
             // 非切片链（无钳制/竖排帧）维持 k383㉕ 逐流内子覆盖写语义恒等。
-            let slice_clamp_chain = line_clamp_budget.is_some() && !chain_frame_transposed;
             if slice_clamp_chain {
                 if item_layout.size.height > 0.0 {
-                    clamp_lines_seen += 1;
-                    if clamp_lines_seen <= line_clamp_budget.unwrap_or(0) {
+                    // 刀 k383㉙ R6929：嵌套块容器回报其切片后可见行数（内见行数
+                    // 钳到生效预算），叶子原子回报 None → 盒计数 1 行；消耗 0
+                    // 行（预算耗尽后的嵌套容器）不覆盖 last 记账——否则其切片
+                    // 后无基线导出会经 or(first) 把已记账末行清回首行锚。
+                    let consumed_lines = item_layout.lines_consumed.unwrap_or(1);
+                    clamp_lines_seen += consumed_lines;
+                    if consumed_lines > 0 && clamp_lines_seen <= line_clamp_budget.unwrap_or(0) {
                         last_inflow_baseline = item_layout
                             .last_baselines
                             .y
@@ -1735,6 +1764,13 @@ fn perform_final_layout_on_in_flow_children(
         last_child_bottom_margin_set,
         first_inflow_baseline,
         last_inflow_baseline,
+        // 刀 k383㉙ R6929：可见行数回报——自见行数钳到生效预算（父链只可能
+        // 再消耗这么多）；非切片链 None。
+        if slice_clamp_chain {
+            Some(clamp_lines_seen.min(line_clamp_budget.unwrap_or(0)))
+        } else {
+            None
+        },
     )
 }
 

@@ -149,6 +149,12 @@ pub struct LayoutInput {
     /// item，auto 高容器应 100 实渲 500）。cross 轴照常注入（wrap 分栏宽度解析依赖）；
     /// 后代节点不受影响。
     pub flex_intrinsic_main_probe: bool,
+    /// ZW 刀 k383㉙ R6929（css-overflow-4 §line-clamp 嵌套块逐行预算）：父链下传
+    /// 的剩余 clamp 行预算——`Some(R)` = 本子树只可见 R 个行盒（R 随子派发递减）；
+    /// `None` = 无预算。block compute 入口与自身 clamp 取 min 后生效（内层钳制为
+    /// 准）；叶测量忽略。flex/grid 子派发恒 `None`（保守盒计数，flexbox/grid 内
+    /// 不逐行切片）。
+    pub line_clamp_budget: Option<u32>,
 }
 
 impl LayoutInput {
@@ -165,6 +171,7 @@ impl LayoutInput {
         vertical_margins_are_collapsible: Line::FALSE,
         flex_base_probe: false,
         flex_intrinsic_main_probe: false,
+        line_clamp_budget: None,
     };
 }
 
@@ -202,6 +209,10 @@ pub struct LayoutOutput {
     /// Whether margins can be collapsed through this node. This is used for CSS block layout and can
     /// be set to `false` for other layout modes that don't support margin collapsing
     pub margins_can_collapse_through: bool,
+    /// ZW 刀 k383㉙ R6929（css-overflow-4 §line-clamp 嵌套块逐行预算）：本容器在
+    /// 预算通道下回报的可见行数 min(自见行, 生效预算)——父 clamp 链按它递减剩余
+    /// 预算（叶子原子/其他算法 `None`，父按盒计数 +1）。
+    pub lines_consumed: Option<u32>,
 }
 
 impl LayoutOutput {
@@ -216,6 +227,7 @@ impl LayoutOutput {
         top_margin: CollapsibleMarginSet::ZERO,
         bottom_margin: CollapsibleMarginSet::ZERO,
         margins_can_collapse_through: false,
+        lines_consumed: None,
     };
 
     /// A blank layout output
@@ -237,6 +249,7 @@ impl LayoutOutput {
             top_margin: CollapsibleMarginSet::ZERO,
             bottom_margin: CollapsibleMarginSet::ZERO,
             margins_can_collapse_through: false,
+            lines_consumed: None,
         }
     }
 

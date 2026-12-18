@@ -1177,3 +1177,7 @@ mod r6927_zone_baseline_flavor_pin;
 /// 量末基线取预算内末可见行盒——flex-align-baseline-line-clamp-001 三判例
 /// 30/110/70（110 判别域 vs 未裁 190 形）。
 mod r6928_line_clamp_last_baseline_pin;
+/// R6929 line-clamp 嵌套块逐行预算下传钉测（k383㉙）：块链经 inputs 下传剩余
+/// 预算、子容器经 lines_consumed 回报——嵌套三形（wrapping div/span+div/
+/// block-in-inline）110（100 树内系；descent 缺失 190 形）＋first/≤cap 守卫。
+mod r6929_line_clamp_nested_budget_pin;

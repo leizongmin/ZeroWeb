@@ -89,6 +89,9 @@ struct CacheKey {
     kd_available_space: u64,
     /// The initial cached size of the parent's node
     parent_size: u64,
+    /// ZW 刀 k383㉙ R6929：下传 clamp 行预算参与缓存判等——同一节点带预算
+    ///（切片 last 基线/可见行数）与不带预算（全量）的测量结果不同，键必须区分。
+    line_clamp_budget: Option<u32>,
 }
 
 impl CacheKey {
@@ -118,6 +121,7 @@ impl From<&LayoutInput> for CacheKey {
         Self {
             kd_available_space: size_mixed_cache_key(input.known_dimensions, input.available_space),
             parent_size: (size_option_cache_key(input.parent_size) & NON_SIGN_BITS_MASK) | extra_bits,
+            line_clamp_budget: input.line_clamp_budget,
         }
     }
 }

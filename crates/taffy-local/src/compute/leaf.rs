@@ -107,6 +107,7 @@ where
                 top_margin: CollapsibleMarginSet::ZERO,
                 bottom_margin: CollapsibleMarginSet::ZERO,
                 margins_can_collapse_through: false,
+                lines_consumed: None,
             };
         };
     }
@@ -167,5 +168,7 @@ where
         margins_can_collapse_through: !has_styles_preventing_being_collapsed_through
             && size.height == 0.0
             && measured_size.height == 0.0,
+        // R6929：叶原子不回报行数（父 clamp 链按盒计数 +1）。
+        lines_consumed: None,
     }
 }

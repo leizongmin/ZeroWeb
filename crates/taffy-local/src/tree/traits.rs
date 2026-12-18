@@ -344,6 +344,7 @@ pub(crate) trait LayoutPartialTreeExt: LayoutPartialTree {
                 vertical_margins_are_collapsible,
                 flex_base_probe: false,
                 flex_intrinsic_main_probe: false,
+                line_clamp_budget: None,
             },
         )
         .size
@@ -382,6 +383,7 @@ pub(crate) trait LayoutPartialTreeExt: LayoutPartialTree {
                 vertical_margins_are_collapsible,
                 flex_base_probe: false,
                 flex_intrinsic_main_probe: true,
+                line_clamp_budget: None,
             },
         )
         .size
@@ -416,6 +418,7 @@ pub(crate) trait LayoutPartialTreeExt: LayoutPartialTree {
                 vertical_margins_are_collapsible,
                 flex_base_probe: true,
                 flex_intrinsic_main_probe: false,
+                line_clamp_budget: None,
             },
         )
         .size
@@ -446,6 +449,7 @@ pub(crate) trait LayoutPartialTreeExt: LayoutPartialTree {
                 vertical_margins_are_collapsible,
                 flex_base_probe: false,
                 flex_intrinsic_main_probe: false,
+                line_clamp_budget: None,
             },
         )
         .size
@@ -474,6 +478,7 @@ pub(crate) trait LayoutPartialTreeExt: LayoutPartialTree {
                 vertical_margins_are_collapsible,
                 flex_base_probe: false,
                 flex_intrinsic_main_probe: false,
+                line_clamp_budget: None,
             },
         )
     }
