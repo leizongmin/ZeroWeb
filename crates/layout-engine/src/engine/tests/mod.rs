@@ -1185,3 +1185,8 @@ mod r6929_line_clamp_nested_budget_pin;
 /// 驻留、extent 收缩 220→140——002 判例 first 95（175 形）＋last/≤cap/恰 cap
 /// 守卫（002 页 flex-align-baseline-line-clamp-002 逐字同源）。
 mod r6931_vertical_clamp_shrink_pin;
+/// R6933 v-lr 转置 clamp 切片链钉测（k383㉜）：前进量 = 帧 y + kid
+/// margin-block-start、park/extent/预算切片链门放行 v-lr——003 判例 12 组
+/// 全量锚（first 15／last 95／2 行 last 55 守卫；003 页
+/// flex-align-baseline-line-clamp-003 逐字同源）。
+mod r6933_vertical_clamp_vlr_pin;

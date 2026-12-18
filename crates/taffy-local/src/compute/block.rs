@@ -459,12 +459,13 @@ fn compute_inner(
     // 刀 k383㉕ R6925：交换帧容器旗同样提前捕捉（基线链落位换算轴，:6xx 传入
     // perform_final——style 代理借用 tree，不能活到 &mut tree 调用点）。
     let container_vertical = style.container_vertical_writing_mode();
-    // 刀 k383㉛ R6931：v-rl 方向旗（clamp 切片链转置帧放行的方向门，:6xx 传入
-    // perform_final——同款 style 代理存活约束）。
-    let container_vertical_rl = style.vertical_writing_mode_rl();
     // 刀 k383㉘ R6928：clamp 行预算同样提前捕捉（同款 style 代理存活约束，:6xx
     // 传入 perform_final 切片基线链）。刀 k383㉙ R6929：嵌套链经 inputs 继承父
     // 链剩余预算，与自身 clamp 取 min（内层钳制为准；只有继承时照用继承值）。
+    // 刀 k383㉜ R6933：切片链门放行 v-lr 转置帧——dump 实证 vlr/vrl 转置帧坐
+    // 标同构（行柱均沿帧 y 自起点正向推进，line-clamp-003 lc spans y=10,50,90
+    // 与 002 驻留形一致），镜像只在 engine 物理提取层；行主门/驻留边界/预算
+    // 下传全帧级通用（门化简为有预算即切片）。
     let line_clamp_budget = match (style.line_clamp_max_lines(), inherited_line_clamp_budget) {
         (Some(own), Some(inherited)) => Some(own.min(inherited)),
         (own, inherited) => own.or(inherited),
@@ -691,7 +692,6 @@ fn compute_inner(
             own_margins_collapse_with_children,
             block_ctx,
             container_vertical,
-            container_vertical_rl,
             line_clamp_budget,
         );
 
@@ -1069,10 +1069,6 @@ fn perform_final_layout_on_in_flow_children(
     // 转置（帧 y = 物理 x），基线链落位换算取子的帧 x（= 物理 y）而非帧 y
     //（= 物理 x，混轴毒化：flex-align-baseline-005 div3 实证 li=20 应 10）。
     chain_frame_transposed: bool,
-    // 刀 k383㉛ R6931（css-overflow-4 §line-clamp × css-writing-modes-3 §2）：
-    // 转置帧的方向门——v-rl 行柱自帧 y 起点向帧 y 正向推进（物理右→左），与
-    // htb 块流推进同向同序；v-lr 行柱镜像，行主锚/驻留边界公式不通用不接。
-    chain_container_vertical_rl: bool,
     // 刀 k383㉘ R6928（css-overflow-4 §line-clamp × css-align-3 §4.2）：clamp
     // 容器行预算——None = 无钳制（链全量记账）。
     line_clamp_budget: Option<u32>,
@@ -1138,10 +1134,11 @@ fn perform_final_layout_on_in_flow_children(
     // 下传（inputs.line_clamp_budget）＋行数回报（LayoutOutput.lines_consumed）。
     let mut clamp_lines_seen = 0u32;
     // 刀 k383㉙ R6929：切片链判定提升循环外（子 inputs 预算下传与行主门共用）
-    //——有预算且横排帧；刀 k383㉛ R6931 放行 v-rl 转置帧（行柱与 htb 块流同
-    // 向同序，行主门/驻留边界公式通用；v-lr 转置帧行柱镜像不接）。
-    let slice_clamp_chain = line_clamp_budget.is_some()
-        && (!chain_frame_transposed || chain_container_vertical_rl);
+    //——有预算即切片；刀 k383㉛ R6931 放行 v-rl 转置帧，刀 k383㉜ R6933 放行
+    // v-lr 转置帧（dump 实证两向转置帧行柱同构沿帧 y 正向推进，镜像只在
+    // engine 物理提取层；行主门/驻留边界/预算下传帧级通用，门化简），htb
+    // 切片链同门（驻留臂仍以 chain_frame_transposed 限定不进 htb）。
+    let slice_clamp_chain = line_clamp_budget.is_some();
 
     #[cfg(feature = "float_layout")]
     let mut has_active_floats = block_ctx.has_active_floats(committed_y_offset);
@@ -1374,8 +1371,10 @@ fn perform_final_layout_on_in_flow_children(
             }
 
             // 刀 k383㉛ R6931（css-overflow-4 §line-clamp × css-writing-modes-3
-            // §2）：v-rl 转置切片链预算耗尽后的流内子不再推进链——自然布局
+            // §2）：转置切片链预算耗尽后的流内子不再推进链——自然布局
             //（内部不切片）后 border-box end 对齐钳制边界驻留（尺寸保留）。
+            // 刀 k383㉜ R6933 放行 v-lr（dump 实证 vlr/vrl 转置帧行柱同构，
+            // 镜像只在物理提取层，驻留边界帧级通用）。
             // 驻留几何两重消费：(1) 容器 extent 随游标收缩到预算内行（chrome
             // 盒模型：clamp 盒块轴 extent = 边框 + cap 行；taffy 帧高 = 物理
             // 宽，flex-align-baseline-line-clamp-002 first 组 want 105 got 185

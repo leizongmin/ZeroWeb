@@ -2618,12 +2618,13 @@ impl LayoutEngine {
     /// border-box 中央，与 G5 外层空叶臂同口径）。返回基线距该节点 border-box
     /// 左缘的 x；链断（文本载体/子项全 OOF/超深）返回 None，调用侧维持 taffy
     /// start 回退位不参与组。
-    /// `vrl`：false = vlr 帧直读物理水平（`location.x`，G12KV3 gen12 锚定）；
-    /// true = vrl 嵌套未翻译帧 X=inline/Y=block，前进量 = 块轴镜像位（含
-    /// margin-block-start 样式回加），选子按 flex-direction 翻转（reverse
-    /// 容器主轴起点在序尾）。FIXME(vlr): 链上 margin 非 0 的前进量未计
-    /// （G5 外层 margin 域 FIXME(R6922) 同账）；多行盒容器的 last 链取尾
-    /// 流内子近似。
+    /// `vrl`：false = vlr 嵌套转置帧（X=inline/Y=block）直读块轴物理水平
+    /// （帧 y 单轴，刀 k383㉜ R6933 dump 勘形修正；旧 `location.x` 读为上代
+    /// x=0/x==y 巧合校准）；true = vrl 嵌套未翻译帧 X=inline/Y=block，前进
+    /// 量 = 块轴镜像位（含 margin-block-start 样式回加），选子按 flex-direction
+    /// 翻转（reverse 容器主轴起点在序尾）。FIXME(vlr): 链上 margin 非 0 的
+    /// 前进量未计（G5 外层 margin 域 FIXME(R6922) 同账）；多行盒容器的 last
+    /// 链取尾流内子近似。
     fn r6922_nested_baseline_x(
         taffy: &TaffyTree<NodeId>,
         taffy_to_dom: &HashMap<taffy::NodeId, NodeId>,
@@ -2696,23 +2697,25 @@ impl LayoutEngine {
         let Some(kid) = kid else {
             // 无流内子：空叶/原子叶 → border-box 中央合成（css-align-3 §9.1）。
             // R6922G13：vrl 物理水平中央 = 块幅（taffy h）中央——嵌套 vrl 帧
-            // X=inline/Y=block，物理水平 = 块轴。
-            return Some((
-                if vrl {
-                    layout.size.height / 2.0
-                } else {
-                    layout.size.width / 2.0
-                },
-                false,
-            ));
+            // X=inline/Y=block，物理水平 = 块轴。刀 k383㉜ R6933：vlr 同读
+            // h/2（转置帧块幅 = 帧 h = 物理宽，dump 实证；旧 vlr w/2 = 物理
+            // 高半＝方形 1em 叶巧合掩盖）。
+            return Some((layout.size.height / 2.0, false));
         };
         let advance = taffy.layout(kid).ok()?;
-        // R6922G12KV3：前进量取物理水平分量——行内叶（span，引擎 inline 侧
-        // 排布）taffy 帧 x 退化（cross 位 0），物理水平位在 y；块级子 x 载
-        // 物理水平、y 是 cross 位（overflow-003 G12ADV 探针：V1 div x=15/y=15
-        // 实证——x+y 对块级子双计 cross 位 +15，span x=0/y=0·20 则两轴和
-        // 恰物理位）。判别用引擎 computed display（taffy 包装后 span 的
-        // style.display 恒 Block，不可用）。
+        // R6922G12KV3：前进量取物理水平分量。刀 k383㉜ R6933 勘形修正：嵌套
+        // 竖排节点 taffy 转置帧（X=行内轴、Y=块轴=物理水平，ZW_TAFFY_TREE_DUMP
+        // line-clamp-003 lc spans (10,10/50/90) 实证——行块位在 y、行内位在
+        // x）。vlr 前进量 = 帧 y + kid margin-block-start（父非 flex）：taffy
+        // 块布局把 kid mbs（taffy margin.left）落帧 X 起点侧（overflow-003
+        // ±200 dump kid loc (−185,15)/(215,15) 实证），帧 y 为 margin 前块流
+        // 位，y+mbs 复原真块位——对称盒下 ≡ 旧块级子 x 读（overflow 三页
+        // 校准恒等）；行内叶同式去 x 行内位/上边框伪影（lc 带 border 行内叶
+        // x=10 多计 +10，line-clamp-003 first 组 got 35 形 8 键；校准页 span
+        // x=0·mbs=0 恒等）。判别用引擎 computed display（taffy 包装后 span
+        // 的 style.display 恒 Block，不可用）；FIXME(vlr): 正交 htb 子帧未
+        // 转置（X=物理水平）时 y 读失准、非对称盒 x≡y+mbs 恒等未独立验证，
+        // battery recon 未现此形红，见 k38332 NOTES。
         let kid_inline = taffy_to_dom.get(&kid).and_then(|d| styles.get(d)).is_some_and(|cs| {
             matches!(
                 cs.display,
@@ -2751,10 +2754,31 @@ impl LayoutEngine {
                     .unwrap_or(0.0)
             };
             layout.size.height - (advance.location.y + advance.size.height) - kid_mbs
-        } else if kid_inline {
-            advance.location.x + advance.location.y
         } else {
-            advance.location.x
+            // 刀 k383㉜ R6933：vlr 前进量 = 帧 y + kid margin-block-start
+            //（CSS margin-left，父非 flex）。taffy 块布局把 kid mbs 落帧 X
+            // 起点侧（overflow-003 ±200 dump kid loc (−185,15)/(215,15)），
+            // 帧 y 为 margin 前块流位，y+mbs 复原真块位（对称盒下 ≡ 旧块级
+            // 子 x 读，overflow 三页校准恒等）；行内叶同式去 x 行内位伪影
+            //（校准页 span x=0·mbs=0 恒等）。父 flex 时 mbs 已落 y（cross
+            // 槽），不再加——vrl 臂 cross 槽对称约定。
+            let node_is_flex_vlr = taffy
+                .style(node)
+                .map(|s| matches!(s.display, taffy::style::Display::Flex))
+                .unwrap_or(false);
+            let kid_mbs_vlr = if node_is_flex_vlr {
+                0.0
+            } else {
+                taffy_to_dom
+                    .get(&kid)
+                    .and_then(|d| styles.get(d))
+                    .map(|cs2| match &cs2.margin_left {
+                        zero_css_parser::values::LengthValue::Px(v) => *v as f32,
+                        _ => 0.0,
+                    })
+                    .unwrap_or(0.0)
+            };
+            advance.location.y + kid_mbs_vlr
         };
         let (bx, entered_block) =
             Self::r6922_nested_baseline_descend(taffy, taffy_to_dom, doc, styles, kid, pref_last, vrl, depth + 1)?;
@@ -3664,8 +3688,9 @@ impl LayoutEngine {
                             // §8.5 容器基线 = 首/尾 flex item 基线链；链结果钳位
                             // [0, w−ml−mr]（csswg-drafts#7660 overflow 页 ±200
                             // margin 观测：合成基线不出 margin box）。vlr 语义 =
-                            // gen12 原样（chain 上 §8.5 无行内内容限制）；vrl 由 G13
-                            // 镜像几何入链（flex-002 8 方向 + overflow-002 6 变体
+                            // 转置帧块轴 y 单轴直读（刀 k383㉜ R6933 dump 勘形
+                            // 修正，gen12 x 读为巧合校准）；vrl 由 G13 镜像几何
+                            // 入链（flex-002 8 方向 + overflow-002 6 变体
                             // 联立实证）。fieldset 排除（限 vrl）：G13 电池
                             // fieldset-002 key2 P2F 实证——legend 特形渲染与链参与
                             // 交互致渲染 offset 漂移（x=0 仍 got 15，探针 bisect：
