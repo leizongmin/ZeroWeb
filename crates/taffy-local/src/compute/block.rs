@@ -459,6 +459,9 @@ fn compute_inner(
     // 刀 k383㉕ R6925：交换帧容器旗同样提前捕捉（基线链落位换算轴，:6xx 传入
     // perform_final——style 代理借用 tree，不能活到 &mut tree 调用点）。
     let container_vertical = style.container_vertical_writing_mode();
+    // 刀 k383㉛ R6931：v-rl 方向旗（clamp 切片链转置帧放行的方向门，:6xx 传入
+    // perform_final——同款 style 代理存活约束）。
+    let container_vertical_rl = style.vertical_writing_mode_rl();
     // 刀 k383㉘ R6928：clamp 行预算同样提前捕捉（同款 style 代理存活约束，:6xx
     // 传入 perform_final 切片基线链）。刀 k383㉙ R6929：嵌套链经 inputs 继承父
     // 链剩余预算，与自身 clamp 取 min（内层钳制为准；只有继承时照用继承值）。
@@ -688,6 +691,7 @@ fn compute_inner(
             own_margins_collapse_with_children,
             block_ctx,
             container_vertical,
+            container_vertical_rl,
             line_clamp_budget,
         );
 
@@ -1065,6 +1069,10 @@ fn perform_final_layout_on_in_flow_children(
     // 转置（帧 y = 物理 x），基线链落位换算取子的帧 x（= 物理 y）而非帧 y
     //（= 物理 x，混轴毒化：flex-align-baseline-005 div3 实证 li=20 应 10）。
     chain_frame_transposed: bool,
+    // 刀 k383㉛ R6931（css-overflow-4 §line-clamp × css-writing-modes-3 §2）：
+    // 转置帧的方向门——v-rl 行柱自帧 y 起点向帧 y 正向推进（物理右→左），与
+    // htb 块流推进同向同序；v-lr 行柱镜像，行主锚/驻留边界公式不通用不接。
+    chain_container_vertical_rl: bool,
     // 刀 k383㉘ R6928（css-overflow-4 §line-clamp × css-align-3 §4.2）：clamp
     // 容器行预算——None = 无钳制（链全量记账）。
     line_clamp_budget: Option<u32>,
@@ -1130,8 +1138,10 @@ fn perform_final_layout_on_in_flow_children(
     // 下传（inputs.line_clamp_budget）＋行数回报（LayoutOutput.lines_consumed）。
     let mut clamp_lines_seen = 0u32;
     // 刀 k383㉙ R6929：切片链判定提升循环外（子 inputs 预算下传与行主门共用）
-    //——有预算且非竖排转置帧。
-    let slice_clamp_chain = line_clamp_budget.is_some() && !chain_frame_transposed;
+    //——有预算且横排帧；刀 k383㉛ R6931 放行 v-rl 转置帧（行柱与 htb 块流同
+    // 向同序，行主门/驻留边界公式通用；v-lr 转置帧行柱镜像不接）。
+    let slice_clamp_chain = line_clamp_budget.is_some()
+        && (!chain_frame_transposed || chain_container_vertical_rl);
 
     #[cfg(feature = "float_layout")]
     let mut has_active_floats = block_ctx.has_active_floats(committed_y_offset);
@@ -1361,6 +1371,65 @@ fn perform_final_layout_on_in_flow_children(
             // flex-one-sets-flex-basis-to-zero-px want 14 got 0 实证）。
             if item.is_orthogonal_flex_grid {
                 known_dimensions.width = None;
+            }
+
+            // 刀 k383㉛ R6931（css-overflow-4 §line-clamp × css-writing-modes-3
+            // §2）：v-rl 转置切片链预算耗尽后的流内子不再推进链——自然布局
+            //（内部不切片）后 border-box end 对齐钳制边界驻留（尺寸保留）。
+            // 驻留几何两重消费：(1) 容器 extent 随游标收缩到预算内行（chrome
+            // 盒模型：clamp 盒块轴 extent = 边框 + cap 行；taffy 帧高 = 物理
+            // 宽，flex-align-baseline-line-clamp-002 first 组 want 105 got 185
+            // ＝ G5 嵌套基线 descend 消费 taffy extent 钳前 220 需 140）；
+            // (2) descend last 选 kids.last 读 end=边界＋leaf-half（140−130+20
+            // = 30，与行 min(N,cap) 锚恒等；零尺寸驻留丢 leaf-half 破 last 组）。
+            // 基线记账/游标/塌穿集/内容尺寸贡献全跳过（`continue`）。htb 切片
+            // 链不驻留（line-clamp-001 恒等守卫）。
+            // FIXME: 驻留子 paint 位＝末可见行槽位（002 同形 span 重叠不可见；
+            // 异形内容的 vrl clamp paint 轴向隐藏待另刀）。float 子不驻留
+            //（block_ctx float 记账不可跳，002 域无 float）。
+            if slice_clamp_chain
+                && chain_frame_transposed
+                && clamp_lines_seen >= line_clamp_budget.unwrap_or(0)
+            {
+                #[cfg(feature = "float_layout")]
+                let park_blocked = item.float.float_direction().is_some();
+                #[cfg(not(feature = "float_layout"))]
+                let park_blocked = false;
+                if !park_blocked {
+                    let inputs = LayoutInput {
+                        run_mode,
+                        sizing_mode: SizingMode::InherentSize,
+                        axis: RequestedAxis::Both,
+                        known_dimensions,
+                        parent_size,
+                        available_space: available_space
+                            .map_width(|_| AvailableSpace::Definite(stretch_width)),
+                        line_clamp_budget: None,
+                        vertical_margins_are_collapsible: Line::FALSE,
+                        flex_base_probe: false,
+                        flex_intrinsic_main_probe: false,
+                    };
+                    let item_layout = if item.is_in_same_bfc {
+                        tree.compute_block_child_layout(item.node_id, inputs, None)
+                    } else {
+                        tree.compute_child_layout(item.node_id, inputs)
+                    };
+                    item.final_layout = Some(Layout {
+                        order: item.order,
+                        size: item_layout.size,
+                        #[cfg(feature = "content_size")]
+                        content_size: item_layout.content_size,
+                        scrollbar_size,
+                        location: Point {
+                            x: resolved_content_box_inset.left,
+                            y: committed_y_offset - item_layout.size.height,
+                        },
+                        padding: item.padding,
+                        border: item.border,
+                        margin: Rect::ZERO,
+                    });
+                    continue;
+                }
             }
 
             //

@@ -923,6 +923,12 @@ impl<S: CheapCloneStr> BlockContainerStyle for Style<S> {
     fn line_clamp_max_lines(&self) -> Option<u32> {
         self.line_clamp_max_lines
     }
+
+    /// 刀 k383㉛ R6931：v-rl 转置帧容器（见 [`Style::vertical_writing_mode_rl`] 字段）。
+    #[inline(always)]
+    fn vertical_writing_mode_rl(&self) -> bool {
+        self.vertical_writing_mode_rl
+    }
 }
 
 #[cfg(feature = "block_layout")]
@@ -955,6 +961,11 @@ impl<T: BlockContainerStyle> BlockContainerStyle for &'_ T {
     #[inline(always)]
     fn line_clamp_max_lines(&self) -> Option<u32> {
         (*self).line_clamp_max_lines()
+    }
+
+    #[inline(always)]
+    fn vertical_writing_mode_rl(&self) -> bool {
+        (**self).vertical_writing_mode_rl()
     }
 }
 

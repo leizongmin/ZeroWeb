@@ -1181,3 +1181,7 @@ mod r6928_line_clamp_last_baseline_pin;
 /// 预算、子容器经 lines_consumed 回报——嵌套三形（wrapping div/span+div/
 /// block-in-inline）110（100 树内系；descent 缺失 190 形）＋first/≤cap 守卫。
 mod r6929_line_clamp_nested_budget_pin;
+/// R6931 v-rl 转置 clamp 切片驻留钉测（k383㉛）：预算耗尽流内子 end 对齐边界
+/// 驻留、extent 收缩 220→140——002 判例 first 95（175 形）＋last/≤cap/恰 cap
+/// 守卫（002 页 flex-align-baseline-line-clamp-002 逐字同源）。
+mod r6931_vertical_clamp_shrink_pin;

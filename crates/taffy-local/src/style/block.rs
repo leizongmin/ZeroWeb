@@ -50,6 +50,17 @@ pub trait BlockContainerStyle: CoreStyle {
     fn line_clamp_max_lines(&self) -> Option<u32> {
         None
     }
+
+    /// 刀 k383㉛ R6931（css-overflow-4 §line-clamp × css-writing-modes-3 §2）：
+    /// 本容器为竖排 vertical-rl 交换帧——clamp 切片链对转置帧放行的方向门
+    /// （v-rl 行柱自帧 y 起点向帧 y 正向推进＝物理右→左，与 htb 块流同向同
+    /// 序；v-lr 行柱镜像，行主锚/驻留边界公式不通用，本刀不接）。默认 false。
+    /// engine converter 按自身 writing-mode 置位（同 [`Style::vertical_writing_mode_rl`]
+    /// 字段，经本 trait 暴露给 block compute）。
+    #[inline(always)]
+    fn vertical_writing_mode_rl(&self) -> bool {
+        false
+    }
 }
 
 /// The set of styles required for a Block layout item (child of a Block container)

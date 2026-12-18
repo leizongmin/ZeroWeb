@@ -3690,7 +3690,28 @@ impl LayoutEngine {
                             // 纯行内叶链（span 基线）不钳——chrome V4/V6 plain
                             // bx=30 > w=20 照用（行盒基线可出 border box）。
                             if g5_entered_block {
-                                g5_nested.clamp(0.0, (child.width - g5_ml - g5_mr).max(0.0))
+                                // 刀 k383㉛ R6931：上界块轴 extent 取 taffy 交换帧高
+                                //（本分支仅竖排项进入，帧转置 frame h = 物理宽，css-
+                                // writing-modes-3 §2）——仅限 clamp 容器：R6931 taffy
+                                // 侧 park 收缩后 extent 层分叉（002 target7 实证 LB 宽
+                                // 60＝帧 w 泄漏形、taffy 帧 h=140＝边框+cap 行物理宽，
+                                // 合成链基线 110 被旧值 60 钳断 got 55 形）。非 clamp
+                                // 项维持 child.width（overflow-002 校准上界
+                                // 130−10−10=110 形 12/0 实证；帧 h 与 LB 宽 −20 分叉
+                                // 不换源）。
+                                let g5_bound_w = if taffy
+                                    .style(children_taffy[idx])
+                                    .map(|s| taffy::style::BlockContainerStyle::line_clamp_max_lines(s).is_some())
+                                    .unwrap_or(false)
+                                {
+                                    taffy
+                                        .layout(children_taffy[idx])
+                                        .map(|l| l.size.height)
+                                        .unwrap_or(child.width)
+                                } else {
+                                    child.width
+                                };
+                                g5_nested.clamp(0.0, (g5_bound_w - g5_ml - g5_mr).max(0.0))
                             } else {
                                 g5_nested
                             }
