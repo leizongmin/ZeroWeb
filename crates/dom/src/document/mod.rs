@@ -148,6 +148,16 @@ pub struct Document {
     /// 动态创建（createElement 无 options.is）无条目。
     /// https://html.spec.whatwg.org/multipage/custom-elements.html#customized-built-in-element
     is_value_map: HashMap<NodeId, String>,
+    /// k434（wptfyi-html）：SVG 命名空间 script「已按 appropriate `</script>` end
+    /// tag 闭合（或 self-closing 起始标签创建）」标记侧表（HTML §13.2.6.5 foreign
+    /// content——SVG script 仅在 end tag 弹栈时点执行，EOF/父级 end tag/HTML
+    /// breakout 中途出栈的 script 元素不执行）。html5ever-local 树构建器在两闭合
+    /// 时点经 `TreeSink::add_attrs_if_missing` 上报哨兵属性（`data-zw-svg-script-closed`，
+    /// DomBuilder 拦截落本表、不入内容属性），仅 unclosed-svg-script 语料族页面有
+    /// 条目。同 template_contents_map 侧表理由（NodeData 尺寸敏感）；动态创建
+    /// （createElement('script')）不经解析器无条目＝JS 动态 svg script 照常执行。
+    /// https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inforeign
+    svg_script_closed: std::collections::HashSet<NodeId>,
     /// k356（wptfyi-dom）：流式 token 序侧表（[crate::parser::TokenMeta] 侧表注）——
     /// 仅 opt-in fragment 解析（parse_html_fragment_with_scripting_meta）携带 Some；
     /// 常规解析/DOM API 创建恒 None（Option 包裹＝NodeData 尺寸零负担）。消费端：
@@ -258,6 +268,7 @@ impl Document {
             slot_assignments: HashMap::new(),
             manual_slot_assignments: HashMap::new(),
             is_value_map: HashMap::new(),
+            svg_script_closed: std::collections::HashSet::new(),
             token_meta: None,
             focus_element: None,
             modal_dialogs: Vec::new(),
@@ -282,6 +293,7 @@ impl Document {
         template_contents_map: HashMap<NodeId, NodeId>,
         form_owner_map: HashMap<NodeId, NodeId>,
         is_value_map: HashMap<NodeId, String>,
+        svg_script_closed: std::collections::HashSet<NodeId>,
     ) -> Self {
         let mut doc = Self {
             nodes,
@@ -289,6 +301,7 @@ impl Document {
             template_contents_map,
             form_owner_map,
             is_value_map,
+            svg_script_closed,
             token_meta: None,
             id_map: HashMap::new(),
             url: None,
@@ -2281,6 +2294,13 @@ impl Document {
     ///（`from_builder_parts` 搬移），不经本 setter。
     pub fn set_is_value(&mut self, id: NodeId, value: String) {
         self.is_value_map.insert(id, value);
+    }
+
+    /// k434：SVG script 是否按 appropriate `</script>` end tag 闭合（或 self-closing
+    /// 创建）——foreign content 脚本执行门（字段注见 [`Self::svg_script_closed`])。
+    /// 解析面由 DomBuilder `add_attrs_if_missing` 哨兵拦截直落本表。
+    pub fn svg_script_closed(&self, id: NodeId) -> bool {
+        self.svg_script_closed.contains(&id)
     }
 
     /// WC-M2：template contents 的子节点列表（无 contents/无 template → 空）。

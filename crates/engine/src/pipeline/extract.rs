@@ -348,6 +348,28 @@ pub fn extract_page_scripts_sched(html: &str) -> Vec<(PageScript, usize, ScriptS
         if is_inside_template(&doc, script_id) {
             continue;
         }
+        // k434：SVG script 执行纪律——SVG script 仅在 appropriate `</script>` end
+        // tag / self-closing 闭合时执行；HTML breakout、父级 end tag 跨层闭合与 EOF
+        // 不闭合三面同为「树上存在 script 元素」，DOM 同形树形不可辨——树构建器
+        // （html5ever-local）按规范闭合时点经哨兵属性落 zero-dom 侧表
+        // （svg_script_closed），未闭合标记面不投递执行（序号计数不受影响，
+        // this_idx 过滤前已递增，与 shim getElementsByTagName('script') 对齐不变）。
+        // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inforeign
+        // https://html.spec.whatwg.org/multipage/webappapis.html#execute-the-script-element
+        if doc
+            .get(script_id)
+            .map(|n| match n {
+                zero_dom::NodeData {
+                    kind: zero_dom::NodeKind::Element(e),
+                    ..
+                } => e.namespace() == "http://www.w3.org/2000/svg",
+                _ => false,
+            })
+            .unwrap_or(false)
+            && !doc.svg_script_closed(script_id)
+        {
+            continue;
+        }
         let is_module = script_is_module(type_attr.as_deref());
         // s94（nomodule / for-event 双门）：HTML prepare 步骤——nomodule 压制 classic
         //（module 不受影响）；for/event 双属性在场的 window/onload 门（classic 限定）。

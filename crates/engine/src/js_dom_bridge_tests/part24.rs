@@ -2201,10 +2201,14 @@ globalThis.__r337e = results.join(',');
         )
         .unwrap();
     let out = sandbox.execute("globalThis.__r337e").unwrap().value;
+    // 刀k434：fieldset 出列——disabled fieldset 自身 click() 照派发（fieldset 禁用
+    // 只传染子树控件，不覆盖元素自身激活行为，whatwg/html#5886；WPT
+    // fieldset-event-propagation.tentative 判据面）。dFAIL＝disabled 臂 onclick
+    // 已触发（派发发生）＝#5886 语义正确侧。其余六类 form 控件维持 R313 bail。
     assert_eq!(
         out,
-        "button:dOK/eOK,input:dOK/eOK,select:dOK/eOK,textarea:dOK/eOK,optgroup:dOK/eOK,option:dOK/eOK,fieldset:dOK/eOK",
-        "R337: disabled form elements do not dispatch click(); enabled ones do (all 7 types)"
+        "button:dOK/eOK,input:dOK/eOK,select:dOK/eOK,textarea:dOK/eOK,optgroup:dOK/eOK,option:dOK/eOK,fieldset:dFAIL/eOK",
+        "R337: disabled form controls do not dispatch click(); disabled fieldset's own click() does dispatch (whatwg/html#5886); enabled ones all dispatch"
     );
 }
 

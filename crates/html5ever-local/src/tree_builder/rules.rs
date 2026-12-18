@@ -20,7 +20,7 @@ use crate::tree_builder::{
     TreeSink,
 };
 use crate::QualName;
-use markup5ever::{expanded_name, local_name, ns};
+use markup5ever::{expanded_name, local_name, ns, Attribute};
 use std::borrow::Cow::Borrowed;
 
 use crate::tendril::SliceExt;
@@ -1664,6 +1664,36 @@ where
                     }
 
                     if eq {
+                        // k434：SVG script 闭合哨兵——appropriate `</script>` end tag
+                        // 弹栈＝SVG script 规范执行时点（first-iteration eq＝end tag
+                        // 即命中 current node）。跨层 eq / HTML breakout / 父级 end
+                        // tag / EOF 出栈不发哨兵＝不执行——四面 DOM 同形树形不可辨，
+                        // 信号经 zero-dom `add_attrs_if_missing` 哨兵拦截落侧表
+                        // （不入内容属性），执行面由 engine extract 过滤。
+                        // FIXME(#118) 半收口（script 闭合纪律面）。
+                        // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inforeign
+                        // https://html.spec.whatwg.org/multipage/webappapis.html#execute-the-script-element
+                        if first {
+                            let is_script = {
+                                let open_elems = self.open_elems.borrow();
+                                let node_name = self.sink.elem_name(&open_elems[stack_idx]);
+                                // SVG 元素名经 adjust SVG tag names 小写化（恒 "script"）；
+                                // end tag 大小写差异已由上方 eq（eq_ignore_ascii_case）
+                                // 与 node 名对齐，此处小写直比即可。
+                                *node_name.ns() == ns!(svg) && &*node_name.local_name() == "script"
+                            };
+                            if is_script {
+                                let node = self.open_elems.borrow()[stack_idx].clone();
+                                self.sink.add_attrs_if_missing(&node, vec![Attribute {
+                                    name: QualName::new(
+                                        None,
+                                        ns!(),
+                                        crate::LocalName::from("data-zw-svg-script-closed"),
+                                    ),
+                                    value: "".to_tendril(),
+                                }]);
+                            }
+                        }
                         self.open_elems.borrow_mut().truncate(stack_idx);
                         return ProcessResult::Done;
                     }

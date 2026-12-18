@@ -4336,20 +4336,33 @@ impl WebView {
         if self.page_scripts_initialized {
             return Ok(self.cached_html.clone());
         }
-        let html = self.cached_html.clone();
+        let cached_html = self.cached_html.clone();
         // 刀k324（wptfyi-html）：投递文档源发布——head 写流会话臂的源码尾合并
         // 数据面。**装载原文优先**：cached_html 在交付前会被 mutation 快照
         // apply_mutations 的再序列化形覆盖（写流合并所需原始 token 流被毁）；
         // 抑制界同口复位（跨文档残留清零）。
+        // 刀k434（wptfyi-html）：脚本投递/sidecar 提取源同切**装载原文**——
+        // native 写与快照臂（`sync_render_after_native_dom`/apply_mutations）会把
+        // cached_html 覆写为 live DOM 再序列化形，序列化补 `</script>` 使 SVG
+        // script 未闭合面（EOF/父级 end tag/HTML breakout 闭合——DOM 同形，仅
+        // 解析期哨兵可辨）在投递期再解析落 appropriate end tag 闭合＝惰性面被
+        // 复活执行（unclosed-svg-script 2F 实证）。投递一次性发生于脚本执行前，
+        // 装载原文是唯一保真源；CSP/positions/referrer/credentials/bases sidecar
+        // 同源切，保序号对齐。无装载记录时（旧路径）回落 cached_html。
         let page_source = std::mem::take(&mut self.page_source_original);
-        zero_engine::js_dom_bridge::publish_page_source(if page_source.is_empty() { &html } else { &page_source });
+        let delivery_html = if page_source.is_empty() {
+            cached_html.clone()
+        } else {
+            page_source
+        };
+        zero_engine::js_dom_bridge::publish_page_source(&delivery_html);
         // security-hardening M2-s1：文档 CSP 装配（kill-switch `csp_enforcement`，
         // default off → 生产零变更）。装配按文档执行序派生（cached_html 纯函数），
         // 与下方逐脚本 nonce 取值同源同序（extract 家族同一枚举口径）。
         // FIXME(M2-s2): meta 政策的 spec「插入点」语义（meta 前的脚本不受约束）在
         // 「全解析后统一执行脚本」的管线形态下不可分——全文档生效近似。
         let (script_csp_info, script_positions, script_first_code_lines) = if self.config.csp_enforcement {
-            let policies = extract_meta_csp_policies(&html);
+            let policies = extract_meta_csp_policies(&delivery_html);
             self.security_context.set_document_csp(&policies);
             // 位置表：runner 覆盖面优先（harness 内联扭曲行号——见 config 字段注记），
             // 否则从 cached_html 自算（装配后文档即投递文档）。
@@ -4357,7 +4370,7 @@ impl WebView {
                 .config
                 .csp_script_positions
                 .clone()
-                .unwrap_or_else(|| extract_script_source_positions(&html));
+                .unwrap_or_else(|| extract_script_source_positions(&delivery_html));
             // k270（s336 报告位置保真）：内容首非空白字符文档行表——catch 片行号
             // 偏移基（内联脚本 V8 message 行 = trim 后内容坐标，加本表值 − 1 =
             // 文档行）。runner 覆盖面优先（原始 case 源坐标——harness 内联扭曲装配
@@ -4366,8 +4379,8 @@ impl WebView {
                 .config
                 .csp_script_first_code_lines
                 .clone()
-                .unwrap_or_else(|| extract_script_first_code_lines(&html));
-            (extract_script_csp_info(&html), positions, first_code_lines)
+                .unwrap_or_else(|| extract_script_first_code_lines(&delivery_html));
+            (extract_script_csp_info(&delivery_html), positions, first_code_lines)
         } else {
             (Vec::new(), Vec::new(), Vec::new())
         };
@@ -4375,11 +4388,11 @@ impl WebView {
         // 的取回 Referer 策略通道——fetcher 契约无策略形参，s124 `__zw_lp` 同法以内部
         // 标记查询参数穿入）。与 CSP info 同为序号对齐 sidecar（全 script 元素文档序
         // ），无条件提取（referrer 族页面无 CSP 配置）。
-        let script_referrer_policies = extract_script_referrer_policies(&html);
+        let script_referrer_policies = extract_script_referrer_policies(&delivery_html);
         // s338（html-semantics）：script 元素级 credentials mode（`crossorigin` 属性——
         // 内联模块元素动态 import() 的取回 credentials；序号对齐 sidecar 同上两表）。
         // 无条件提取（credentials 族页面无 CSP/referrer 配置）。
-        let script_credentials = extract_script_credentials(&html);
+        let script_credentials = extract_script_credentials(&delivery_html);
         let csp_active = self.config.csp_enforcement && self.security_context.has_document_csp();
         // security-hardening M2-s6：eval 门禁快照（v8 crate 无 codegen 写入面——shim 层
         // eval/Function 包装抛 EvalError + violation 入 connect 共享队列）。
@@ -4400,7 +4413,7 @@ impl WebView {
             // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
             let mut blocking: Vec<_> = Vec::new();
             let mut deferred: Vec<_> = Vec::new();
-            for (script, idx, sched) in extract_page_scripts_sched(&html) {
+            for (script, idx, sched) in extract_page_scripts_sched(&delivery_html) {
                 if matches!(sched, zero_engine::pipeline::ScriptSched::Deferred) {
                     deferred.push((script, idx));
                 } else {
@@ -4419,13 +4432,15 @@ impl WebView {
         // s90（string-compilation base URL 面）：每脚本 parse 时刻的文档基 URL 捕获
         // 表（DOM 文档序，与 script_index 同序号空间；纯函数于原文，动态 `<base>`
         // 变更天然不回溯）。外链脚本不经此表（referrer 用自身 src，见循环内）。
-        let script_bases =
-            zero_engine::script_effective_base_urls(&html, self.current_url.as_deref().unwrap_or("about:blank"));
+        let script_bases = zero_engine::script_effective_base_urls(
+            &delivery_html,
+            self.current_url.as_deref().unwrap_or("about:blank"),
+        );
         // M2-s2：无脚页面若仍有被 CSP 阻止的 img 待派发 error，不早退（下方派发点
         // 需 sandbox/shim 就绪；有脚页面照常走全量装配）。
         if scripts.is_empty() && !(self.config.csp_enforcement && !self.pending_csp_img_blocks.is_empty()) {
             self.page_scripts_initialized = true;
-            return Ok(html);
+            return Ok(delivery_html.clone());
         }
         self.ensure_sandbox()?;
         // P1b L1b（R3108）：原生 DOM 绑定安装抽到 `install_native_dom_bindings`（与
@@ -4453,7 +4468,7 @@ impl WebView {
         // identity 反查回调。
         let mutations = self.shared_mutations.clone();
         let dom_html: std::sync::Arc<std::sync::Mutex<String>> =
-            std::sync::Arc::new(std::sync::Mutex::new(html.clone()));
+            std::sync::Arc::new(std::sync::Mutex::new(cached_html.clone()));
         self.dom_html_bridge = Some(std::sync::Arc::clone(&dom_html));
         let page_url = self.page_url_wire.clone();
         // js-dom M1 L2 R102：发布 live 查询源（pipeline cached_doc 共享句柄——查询回调
@@ -5086,7 +5101,7 @@ impl WebView {
         // s413：声明式 CSS module map 同点位取用（静态图收集 + shim/native 动态
         // import 回调闭包捕获——load_html parse 期注册的只读快照）。
         let decl_css_modules = std::sync::Arc::clone(&self.declarative_css_modules);
-        let page_import_map = zero_engine::extract_import_map_json(&html)
+        let page_import_map = zero_engine::extract_import_map_json(&delivery_html)
             .into_iter()
             .find_map(|json| {
                 match zero_script_sandbox::ImportMap::parse_from_page(

@@ -2136,8 +2136,25 @@ where
         }
         self.adjust_foreign_attributes(&mut tag);
         if tag.self_closing {
-            // FIXME(#118): <script /> in SVG
-            self.insert_element(PushFlag::NoPush, current_ns, tag.name, tag.attrs);
+            // FIXME(#118): <script /> in SVG —— k434：self-closing SVG script＝创建
+            // 即闭合（规范执行时点；NoPush 不入栈、无对应 end tag 弹栈可挂），此处
+            // 直接发哨兵——与 `</script>` end tag 臂同通道（zero-dom
+            // add_attrs_if_missing 拦截落侧表，不入内容属性）。
+            // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inforeign
+            // https://html.spec.whatwg.org/multipage/webappapis.html#execute-the-script-element
+            // start tag 名经 adjust SVG tag names 小写化，svg script 恒小写 "script"。
+            let is_svg_script = current_ns == ns!(svg) && &*tag.name == "script";
+            let elem = self.insert_element(PushFlag::NoPush, current_ns, tag.name, tag.attrs);
+            if is_svg_script {
+                self.sink.add_attrs_if_missing(&elem, vec![Attribute {
+                    name: QualName::new(
+                        None,
+                        ns!(),
+                        LocalName::from("data-zw-svg-script-closed"),
+                    ),
+                    value: StrTendril::from(""),
+                }]);
+            }
             ProcessResult::DoneAckSelfClosing
         } else {
             self.insert_element(PushFlag::Push, current_ns, tag.name, tag.attrs);

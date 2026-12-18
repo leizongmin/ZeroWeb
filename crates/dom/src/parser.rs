@@ -290,6 +290,16 @@ pub fn parse_html_fragment_with_scripting_materialized_meta(
 /// HTML 命名空间常量（`parse_html_fragment` 的 CDATA 门判定 + DomBuilder 侧同值）。
 pub(crate) const HTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
 
+/// SVG script 闭合哨兵属性名（k434）：html5ever-local 树构建器经
+/// `add_attrs_if_missing` 上报「SVG namespace script 元素已按规范语义闭合」——
+/// 值恒空，本通道只作信号；树构建器落侧表（[`DomBuilderInner::svg_script_closed`]），
+/// 不入内容属性（JS 属性面/序列化零暴露）。
+///
+/// 执行面（engine `extract_page_scripts_sched`）以此区分规范闭合的 SVG script
+///（应执行）与中途出栈/EOF 不闭合面（不执行）——树形无法区分（DOM 同形），
+/// 故须构建器发信号。https://html.spec.whatwg.org/multipage/scripting-2.html
+pub(crate) const SVG_SCRIPT_CLOSED_SENTINEL: &str = "data-zw-svg-script-closed";
+
 /// foreign context 的 CDATA 段 → 转义文本预变换：`<![CDATA[` 与终止 `]]>`（首个，
 /// spec cdata-section-state）之间的内容按文本转义（`&`→`&amp;`、`<`→`&lt;`、`>`→`&gt;`），
 /// 解析产物即原内容 character data。未终止的 CDATA 段（EOF）内容同样转义（spec
@@ -430,6 +440,12 @@ struct DomBuilderInner {
     /// ElementData 字段同 [`DomBuilderInner::template_contents_map`] 尺寸敏感理由）。
     /// finish 后经 `into_document` → `Document::from_builder_parts` 搬移。
     is_value_map: HashMap<NodeId, String>,
+    /// k434（wptfyi-html）：SVG script「appropriate `</script>` 闭合 / self-closing
+    /// 创建」标记侧表（同 [`Document::svg_script_closed`] 字段注；html5ever-local
+    /// 树构建器经 [`TreeSink::add_attrs_if_missing`] 哨兵属性上报，拦截于
+    /// [`DomBuilder::add_attrs_if_missing`]）。finish 后经 `into_document` →
+    /// `Document::from_builder_parts` 搬移。
+    svg_script_closed: Vec<NodeId>,
     /// k356（wptfyi-dom）：流式 token 序侧表（同 [`TokenMeta`] 注）——仅 opt-in
     /// 构建器（[`DomBuilder::with_token_tracking`]）为 Some；counter＝已发 token 数。
     /// finish 后经 `into_document` → `Document::set_token_meta` 搬移。
@@ -495,6 +511,7 @@ impl DomBuilder {
                 template_contents_map: HashMap::new(),
                 form_owner_map: HashMap::new(),
                 is_value_map: HashMap::new(),
+                svg_script_closed: Vec::new(),
                 token_meta: None,
                 token_ord: 0,
                 stream_pop_log: None,
@@ -703,6 +720,8 @@ impl DomBuilder {
             inner.template_contents_map,
             inner.form_owner_map,
             inner.is_value_map,
+            // k434：SVG script 闭合标记侧表随树搬移（HashSet 去重收拢）。
+            inner.svg_script_closed.into_iter().collect(),
         );
 
         doc.set_quirks_mode(inner.quirks_mode);
@@ -1340,6 +1359,19 @@ impl TreeSink for DomBuilder {
     }
 
     fn add_attrs_if_missing(&self, target: &Self::Handle, attrs: Vec<Attribute>) {
+        // k434：SVG script 闭合哨兵拦截（`data-zw-svg-script-closed`，空 ns——
+        // html5ever-local 树构建器两闭合时点上报）。落侧表不入内容属性＝JS 属性面/
+        // 序列化零暴露。与下方 Element 分支互斥（哨兵不落 attributes）。
+        if attrs
+            .iter()
+            .any(|a| a.name.ns == markup5ever::Namespace::from("") && &*a.name.local == SVG_SCRIPT_CLOSED_SENTINEL)
+        {
+            let mut inner = self.inner.borrow_mut();
+            if !inner.svg_script_closed.contains(target) {
+                inner.svg_script_closed.push(*target);
+            }
+            return;
+        }
         let mut inner = self.inner.borrow_mut();
         if let Some(NodeKind::Element(elem)) = inner.nodes.get_mut(*target).map(|n| &mut n.kind) {
             for attr in attrs {

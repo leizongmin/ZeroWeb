@@ -9402,13 +9402,18 @@
             // R313（js-dom M4）：**disabled 表单元素不派发**（spec HTML §activation
             // 「form-associated element 是 disabled 的 → 返 undefined 跳过激活行为」；
             // WPT Event-dispatch-on-disabled-elements `.click() must not dispatch on
-            // disabled HTMLButtonElement`）。可禁用族 = button/fieldset/input/select/
-            // textarea/optgroup/option（spec §form-attr-associated-elements）。属性存在
+            // disabled HTMLButtonElement`）。可禁用族 = button/input/select/textarea/
+            // optgroup/option（spec §form-attr-associated-elements）。属性存在
             // 即禁用（boolean attribute 语义——handle latest-wins / sel 快照同 disabled
             // getter 口径）。
+            // k434：FIELDSET 出列——disabled fieldset 自身 click() 照派发（fieldset
+            // 禁用只传染子树控件，不豁免自身激活派发；native click 臂同语义已过）。
+            // WPT fieldset-event-propagation「Disabled fieldset elements should not
+            // block click events from click()」+ whatwg/html#5886 定谳。子树控件
+            // （含 legend 外的 input）仍经 _zwFeDisabled 传染臂照常 bail。
             var _r313Tag = _zwTagFast(sel, handle);
             if (_r313Tag === 'BUTTON' || _r313Tag === 'INPUT' || _r313Tag === 'SELECT'
-                || _r313Tag === 'TEXTAREA' || _r313Tag === 'FIELDSET'
+                || _r313Tag === 'TEXTAREA'
                 || _r313Tag === 'OPTGROUP' || _r313Tag === 'OPTION') {
               // s211：disabled 判定收编共享帮手 `_zwFeDisabled`（concept-fe-disabled
               // 单源）——补 disabled fieldset 祖先传染（legend 首子豁免同源；R313 旧
