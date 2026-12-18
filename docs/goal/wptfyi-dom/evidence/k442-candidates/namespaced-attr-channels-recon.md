@@ -218,3 +218,50 @@ qname 删（现行为已 qname 面）零变化。**序面窄门负空间核毕**
 tagName 页同核无 plain ga 序敏感断言（adoptNode L84 getAttributeNode('y')＝qname 面
 不受序面影响）；attributes.html「First set attribute」簇 setAttribute 已 qname 原位
 （R122 注记 5746+）序面无差。battery NEW-F=0 门为终裁。
+
+## 实施轮勘误（2026-12-18 晚四，scratch 20 hunk 落盘＋冻结后）
+
+scratch /tmp/k442-scratch/{part03,04,05,06}.js 全 hunk 落盘（25 diff hunk，marker
+计数 part03=5/part04=10/part05=9/part06=2，HEAD 基线全 0），37-part 拼接体
+node --check 双过（head/knife 各 14.0MB），冻结补丁 /tmp/k442-knife.patch
+（md5 c6a9ef5439c951918cd7ff2c83eefd1f，主仓 git apply --check PASS）。实施中五处
+设计修订，逐条记档：
+
+1. **M 世界 Attr 身份缓存**（part03:33423/33455/33673）：test5 `getAttributeNode
+   ('data-a')===attr` 身份断言要求 getAttributeNode/getAttributeNodeNS 缓存化——
+   attrs 条目挂 `entry._zwAttrObj` 非枚举槽，命中直返；`_zwMElSetAttribute` 原位
+   臂同步 `._zwAttrObj._r122V`。原设计只盖 `_zwOdOwn`（ownerDocument 跟随）不够
+   ——无缓存每次新建 Attr，身份断言翻红。ownerDocument 翻转链＝Attr R327 动态
+   getter（47210 沿 ownerElement 读）× adopt 恒等路径 `_zwOdOwn` 盖章，零额外
+   Attr 侧代码。
+2. **探针 P1 ga 期望勘误**：探针页重建（/tmp/zz-k442-ns-attr-probe.html，P1-P8
+   全档 spec 正确期望）——change 形 `ga('style')` 期望改 'after'（spec「get an
+   attribute given qualifiedName」qname 全等序首中 @0 EX 占位；原探针 host-first
+   期望 'color: green' 误）。P5 镜像 corpus namespacedFirst=true 臂七断言、P6
+   镜像第三测（count===1＋身份＋邻接 q:id 隔离）。CSSOM 门澄清：`_k442csNull`
+   是 null-ns 实例对象非哨兵串——change 形非首落 else 臂 `return String(实例.value)`
+   ＝'color: green'，cssom 期望全 shape 'green' 成立。
+3. **序面窄门收窄**：plain getAttribute qname 全等序首中门仅在
+   `_s26QNameEffNs(n) !== null`（该 qname 有 NS 写史）时启用——classList/style
+   直写不经实例同步面会产生 stale 实例（实例层值落后），纯 null-ns 形态必须保持
+   host-first 零漂移（k437 已绿面禁扰动）；'style' 豁免保留（k198 CSSOM pending
+   窗）。
+4. **helper 三态化**：`_zwAttrInstNullNsRead` 原二态（undefined/string）无法区分
+   present-empty（'' 值实例）与 NS-only 缺席——details open（present-empty=true vs
+   缺席=false）、iframe src（present-empty 走 k295 解析 vs 缺席=''）语义分叉必翻红。
+   改三态：undefined=无该 local 条目（回落 host 路径零漂移）／string=null-ns 命中
+   值／null=有条目无 null-ns（NS-only 缺席哨兵）。slot 分配引擎四点（part05
+   12756/12836/12855/13025）同三态：null→''（default 分配）、undefined→原读。
+5. **site 6 core 卸载新语义**：旧代码 replace 不卸旧 host 值（host qname 残留旧值
+   ＝plain 读面假绿/假红源）——新 core 按 `_k442OldQ` 卸载（bind old 用 oldQ、
+   instance-only hit 用旧实例 qname）＝spec 替换步删旧；bind 命中路径补实例层同步
+   （按 qname===oldQ 定位重写）防 (ns,local) 双实例 stale（getAttributeNS 吃首个
+   stale 实例）；显式索引重写保位（`_k442RewL[_k442OldIdx]===_k442OldInst` 恒等
+   守卫，else upsert 回退）。
+
+**冻结补丁形态教训**：/tmp/k442-scratch 平铺文件 `git diff --no-index` 头路径非
+仓库相对——改临时 worktree（`git worktree add --detach /tmp/k442-wt HEAD`＋cp＋
+`git -C diff`）产标准 a/ b/ 头补丁，主仓 apply --check PASS 后 worktree remove。
+k442-battery.sh 门 0c 前提＝发射时 `git diff -- <4文件>` 与冻结补丁逐字节恒等，
+故补丁必须由主树形态生成（落库程序 cp scratch 四文件入主树 → diff 复核恒等 →
+发射）。
