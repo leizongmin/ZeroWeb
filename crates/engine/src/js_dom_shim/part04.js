@@ -6993,28 +6993,6 @@
               }
             } catch (_eRN122) {}
             _zwAttrInstRemoveNS(key, ns === '' ? null : ns, local);
-            // k442b（_k442bGate）：镜像章卸载——被删实例持章且 host 该 qname 在场
-            // → 卸 host 裸槽（qname 取自实例自身，不依赖 meta 反查）。置于此处
-            // （刀69 effNs 早退 return 之前）保证 meta 清理后反查失配的 early-return
-            // 形同样完成 host 卸载；章缺失（null-ns markup 源 / 第二实例 / occW 门）
-            // 零变化。卸载不发 MO record——与既有早退形的 record 缺席一致。
-            try {
-              if (_k442bRmMirror && _k442bRmQn != null) {
-                var _k442bUHas = false;
-                if (handle && typeof __zw_has_attr_handle === 'function') {
-                  _k442bUHas = __zw_has_attr_handle(handle, _k442bRmQn) === '1';
-                } else if (typeof __zw_has_attr_lw === 'function') {
-                  _k442bUHas = __zw_has_attr_lw(sel, _k442bRmQn) === '1';
-                } else if (typeof __zw_has_attr === 'function') {
-                  _k442bUHas = __zw_has_attr(sel, _k442bRmQn) === '1';
-                }
-                if (_k442bUHas) {
-                  if (handle && typeof __zw_remove_attr_handle === 'function') __zw_remove_attr_handle(handle, _k442bRmQn);
-                  else if (typeof __zw_remove_attr === 'function') __zw_remove_attr(sel, _k442bRmQn);
-                  else proxy.removeAttribute(_k442bRmQn);
-                }
-              }
-            } catch (_eK442bU) {}
             var qname = _r116NsQName(_ns, localName) || _nsQualName(ns, local);
             // slice26（D2 同族守卫）：兜底限定名有效 ns 与查询失配 → 该 ns 下属性不存在，
             // 不删 host 条目、不发 record/CE 回调（spec
@@ -7023,7 +7001,35 @@
             // 归 null（dom-element-removeattributens），未归一使 (null,FOO) 实例已剔而
             // eff-ns null !== "" 提前 return 跳过 host 删除（attributes.html
             // getAttributeNames tests 断言 710 expected 3 got 4 根因）。
-            if (_s26QNameEffNs(qname) !== (ns == null || ns === '' ? null : String(ns))) return undefined;
+            if (_s26QNameEffNs(qname) !== (ns == null || ns === '' ? null : String(ns))) {
+              // k442c（_k442cMove）：镜像章卸载移入 effNs 失配分支——k442b r4 版置于
+              // `_nsExisted` 捕获之前，正常路径（meta 反查可过门＝n90 形）host 槽被
+              // 预卸载 → R46 presence 守卫吞 _mo_notify → MO 移除 record 缺席
+              //（MutationObserver-attributes n90 async_test 永不 done＝r4 电池
+              // TO-new=1 定谳，四份 solo 同缺恒证）。early-return 形（meta 清理后
+              // 反查失配）本就不发 record，卸载在此完成与 r4 逐字节同效；正常路径
+              // 不预卸载，`_nsExisted` 真值恢复 notify。章缺失（null-ns markup 源 /
+              // 第二实例 / occW 门）零变化。
+              // https://dom.spec.whatwg.org/#dom-element-removeattributens
+              try {
+                if (_k442bRmMirror && _k442bRmQn != null) {
+                  var _k442bUHas = false;
+                  if (handle && typeof __zw_has_attr_handle === 'function') {
+                    _k442bUHas = __zw_has_attr_handle(handle, _k442bRmQn) === '1';
+                  } else if (typeof __zw_has_attr_lw === 'function') {
+                    _k442bUHas = __zw_has_attr_lw(sel, _k442bRmQn) === '1';
+                  } else if (typeof __zw_has_attr === 'function') {
+                    _k442bUHas = __zw_has_attr(sel, _k442bRmQn) === '1';
+                  }
+                  if (_k442bUHas) {
+                    if (handle && typeof __zw_remove_attr_handle === 'function') __zw_remove_attr_handle(handle, _k442bRmQn);
+                    else if (typeof __zw_remove_attr === 'function') __zw_remove_attr(sel, _k442bRmQn);
+                    else proxy.removeAttribute(_k442bRmQn);
+                  }
+                }
+              } catch (_eK442bU) {}
+              return undefined;
+            }
             var _nsMoId2 = _mo_id(handle, sel);
             var _nsExisted = false;
             try {
