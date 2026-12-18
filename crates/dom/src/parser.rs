@@ -1364,7 +1364,7 @@ impl TreeSink for DomBuilder {
         // 序列化零暴露。与下方 Element 分支互斥（哨兵不落 attributes）。
         if attrs
             .iter()
-            .any(|a| a.name.ns == markup5ever::Namespace::from("") && &*a.name.local == SVG_SCRIPT_CLOSED_SENTINEL)
+            .any(|a| a.name.ns.is_empty() && &*a.name.local == SVG_SCRIPT_CLOSED_SENTINEL)
         {
             let mut inner = self.inner.borrow_mut();
             if !inner.svg_script_closed.contains(target) {
