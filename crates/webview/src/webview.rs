@@ -5367,6 +5367,15 @@ impl WebView {
             // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
             // s413：声明式 CSS module map 捕获（Arc clone——move 闭包 'static）。
             let decl_inline = std::sync::Arc::clone(&decl_css_modules);
+            // 刀k437：运行时 import map 共享槽第四消费方——流式/动态插入的
+            // importmap 型脚本先经 __zwRegisterImportmap 入槽，其后 drain 的
+            // inline module 编译（依赖收集 resolve_registered_specifier 与入口
+            // transform 同一 registry）按调用时点快照读槽，同任务后续 import
+            // 即可见（刀㊽ 三 resolver 同形）。旧形全新 registry 无 map：`#` 裸
+            // 说明符 map 阶段 Miss 落 parent join 取回失败 → 元素 fire error、
+            // 模块体不执行（stream-html-defer-async test4 双子测 Timeout 形）。
+            // https://html.spec.whatwg.org/multipage/webappapis.html#resolve-a-module-specifier
+            let map_inline = std::sync::Arc::clone(&runtime_import_map);
             sandbox.register_callback(
                 "__zw_compile_inline_module",
                 Box::new(move |args| {
@@ -5380,6 +5389,12 @@ impl WebView {
                     }
                     let specs = zero_script_sandbox::extract_static_module_imports_with_attributes(body);
                     let mut registry = zero_script_sandbox::ModuleRegistry::new();
+                    // 刀k437：空槽不入册（is_empty 门）——无动态 importmap 页面
+                    // 保持 registry 无 map 的既有解析形态零漂移。
+                    let map_snapshot = map_inline.lock().map(|g| g.clone()).unwrap_or_default();
+                    if !map_snapshot.is_empty() {
+                        registry.set_import_map(map_snapshot);
+                    }
                     let mut visited = std::collections::HashSet::new();
                     for (spec, type_attr) in &specs {
                         match collect_module_deps_recursive(
@@ -9984,11 +9999,32 @@ fn collect_module_deps_recursive(
     // s87：裸 specifier（无 `./` `../` `/` 前缀、非绝对 URL）无 import map 即解析失败
     // （依赖面归属 DepResolution——parse 期失败随顶层记账；顶层裸 specifier 由 JS 侧
     // 按取回失败逐次新对象处理，对齐 WPT bad-module-specifier 行判据）。
+    // 刀k437：裸 specifier 先过 import map 的 map 阶段（resolve a module specifier
+    // 规范序——map 查找先于「不可按 URL 解析即失败」；s87 时代 registry 无 map 面，
+    // 命中按映射 URL 继续共享流程、Blocked/Miss 维持既有 DepResolution。
+    // resolve_mapped 而非 resolve：Miss 不得落 asURL 回退（'#' 裸名会被 fragment
+    // join 伪命中为自 URL），且 Blocked 终止全部回退。流式 importmap（
+    // stream-html-defer-async test4 双子测）的 `#streamed-dep` 静态 import 即栽在
+    // 此门——依赖收集先于 transform/链接的 resolve_registered_specifier map 阶段，
+    // 旧形裸名在此即 DepResolution，map 永不被咨询）。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#resolve-a-module-specifier
     let is_bare =
         !spec.starts_with("./") && !spec.starts_with("../") && !spec.starts_with('/') && !spec.contains("://");
-    if is_dep && is_bare {
-        return Err(ModuleGraphFailure::DepResolution);
-    }
+    let bare_mapped: Option<String> = if is_dep && is_bare {
+        let mapped = registry
+            .import_map()
+            .map(|map| map.resolve_mapped(spec, parent_url))
+            .unwrap_or(zero_script_sandbox::ImportMapResolution::Miss);
+        match mapped {
+            zero_script_sandbox::ImportMapResolution::Resolved(mapped_url) => Some(mapped_url),
+            zero_script_sandbox::ImportMapResolution::Blocked | zero_script_sandbox::ImportMapResolution::Miss => {
+                return Err(ModuleGraphFailure::DepResolution);
+            }
+        }
+    } else {
+        None
+    };
+    let spec: &str = bare_mapped.as_deref().unwrap_or(spec);
     let url = resolve_document_url(parent_url, spec);
     if visited.contains(&url) {
         // 循环防护（解析后 URL）；s101 钻石依赖/自导入：同 URL 异拼写引用到此即止，

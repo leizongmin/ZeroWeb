@@ -3037,13 +3037,68 @@
                 } else if (miTagC435 === '1' && miCodeC435 === '') {
                   try { elC.dispatchEvent(new Event('load')); } catch (_eMiLb435) {}
                 } else {
+                  // 刀k437（wptfyi-dom，2026-12-18）：跨文档窗绑定求值——刀k380b
+                  // classic 臂同形（本文件 973 行先例）：iframe 靶流式 module 体
+                  // 落主域 eval 时裸 `window`/`self`/`document` 形参绑定
+                  // ownerDocument.defaultView（spec：模块 settings object/realm
+                  // 归属 importing document；stream-html-defer-async-script
+                  // test4 的 done/mapped 桥与断言面挂 contentWindow——旧形落主
+                  // 窗，`window.done.resolve()` 落空 → done 永不决 → Timeout）。
+                  // s339 双槽求值窗同步置位（体内嵌套动态 import 的 IIFE 包裹在
+                  // 求值时读 `__zwActiveIframeWin`，es_module s339 桥——嵌套模块
+                  // 体同落子窗），finally 换回含槽缺席恢复，求值窗零外溢
+                  //（_zwCallHandlerSwapBase 同款纪律；刀139 访问器槽 helper 路由
+                  // 同形，helper 缺席回落 plain 赋值保 shim 半装态零扰）。
+                  // 主文档体 defaultView === 主 window → 既有 native eval 路径
+                  // 逐字节零变化。
+                  var _odK437 = null;
+                  try { _odK437 = elC.ownerDocument || null; } catch (_eOdK437) { _odK437 = null; }
+                  var _winK437 = null;
+                  try { _winK437 = (_odK437 && _odK437.defaultView) || null; } catch (_eDvK437) { _winK437 = null; }
+                  var _xdocK437 = !!(_odK437 && _winK437 && _winK437 !== globalThis);
+                  var _pwK437, _psK437, _pdK437, _pwsK437, _pdsK437;
+                  if (_xdocK437) {
+                    _pwK437 = globalThis.window;
+                    _psK437 = globalThis.self;
+                    _pdK437 = globalThis.document;
+                    _pwsK437 = '__zwActiveIframeWin' in globalThis ? globalThis.__zwActiveIframeWin : undefined;
+                    _pdsK437 = '__zwActiveIframeDoc' in globalThis ? globalThis.__zwActiveIframeDoc : undefined;
+                    if (typeof globalThis.__zwSwapWindowRef === 'function') globalThis.__zwSwapWindowRef(_winK437);
+                    else globalThis.window = _winK437;
+                    if (typeof globalThis.__zwSwapSelfRef === 'function') globalThis.__zwSwapSelfRef(_winK437);
+                    else globalThis.self = _winK437;
+                    if (typeof globalThis.__zwSwapDocumentRef === 'function') globalThis.__zwSwapDocumentRef(_odK437);
+                    else globalThis.document = _odK437;
+                    globalThis.__zwActiveIframeWin = _winK437;
+                    globalThis.__zwActiveIframeDoc = _odK437;
+                  }
                   try {
-                    // 本区拼接体 strict 面（part03 同款 var eval 遮蔽在 strict
-                    // SyntaxError）——走本文件 973 行先例间接 native eval 形。
-                    (0, globalThis.__zwNativeEval).call(globalThis, '(' + miCodeC435 + ')');
+                    if (_xdocK437) {
+                      // 本区拼接体 strict 面（part03 同款 var eval 遮蔽在 strict
+                      // SyntaxError）——间接 native eval 形与 k380b new Function
+                      // 形均免遮蔽（k380b 探针 f7d 实证 Function 编译面免 eval
+                      // 门遮蔽）。
+                      new Function('window', 'self', 'document', '(' + miCodeC435 + ')')
+                        .call(_winK437, _winK437, _winK437, _odK437);
+                    } else {
+                      (0, globalThis.__zwNativeEval).call(globalThis, '(' + miCodeC435 + ')');
+                    }
                   } catch (_miEvC435) {
                     if (typeof globalThis._zwReportListenerError === 'function') {
                       try { globalThis._zwReportListenerError(_miEvC435, null); } catch (_eMiR435) {}
+                    }
+                  } finally {
+                    if (_xdocK437) {
+                      if (typeof globalThis.__zwSwapWindowRef === 'function') globalThis.__zwSwapWindowRef(_pwK437);
+                      else globalThis.window = _pwK437;
+                      if (typeof globalThis.__zwSwapSelfRef === 'function') globalThis.__zwSwapSelfRef(_psK437);
+                      else globalThis.self = _psK437;
+                      if (typeof globalThis.__zwSwapDocumentRef === 'function') globalThis.__zwSwapDocumentRef(_pdK437);
+                      else globalThis.document = _pdK437;
+                      if (_pwsK437 === undefined) delete globalThis.__zwActiveIframeWin;
+                      else globalThis.__zwActiveIframeWin = _pwsK437;
+                      if (_pdsK437 === undefined) delete globalThis.__zwActiveIframeDoc;
+                      else globalThis.__zwActiveIframeDoc = _pdsK437;
                     }
                   }
                 }

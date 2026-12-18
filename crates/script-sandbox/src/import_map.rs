@@ -138,6 +138,15 @@ impl ImportMap {
         self.match_map_tables(&base, &normalized, as_url.as_ref())
     }
 
+    /// 是否无任何条目（imports 与 scopes 均空）。调用方（刀k437 内联 module
+    /// 编译臂）借此在运行时共享槽为空时跳过 `set_import_map`，保持无动态
+    /// importmap 页面既有 `registry.import_map() == None` 路径的解析形态
+    /// 零漂移（`resolve` 的 asURL 回返保留 fragment，与 join＋剥 fragment
+    /// 产物不同形）。
+    pub fn is_empty(&self) -> bool {
+        self.imports.is_empty() && self.scopes.is_empty()
+    }
+
     /// 合并另一张 import map（刀㊽ s10k49：importmap 型脚本动态依序注册——
     /// 多张 import map 的 merge 语义）：imports 按归一化键、scopes 按归一化
     /// 前缀去重合并，同键后注册覆盖先注册；imports/scopes 收尾各自重排代码
