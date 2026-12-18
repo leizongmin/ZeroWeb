@@ -12275,10 +12275,17 @@
       // 四处 `template.info/online` null 崩。spec concept-node-adopt 要求完整搬入
       // 本文档——快照 Text/Comment（_zwMText/_zwMComment 印章识别）同走物化。
       // https://dom.spec.whatwg.org/#concept-node-adopt
+      // _k442NSGate（site 7）：纯 MEl 本地树产物（__zwIsMEl，非查询快照）跳物化
+      // ——spec concept-node-adopt 返回同一节点（物化产副本＝身份断裂：
+      // adoptNode 返回值 ≠ 入参、Attr/attributes 身份消费面全断）。查询快照
+      //（_zwParseEl instanceof/_zwIsParseEl 印）保留物化（npd.314 host 桥按 ref
+      // handle 定位消费面不可回退）。恒等路径走下方 _r192adopt 重章（plain 分支
+      // __zwAdoptDoc191 + defineProperty ownerDocument 覆盖）+ M 世界 _zwOdOwn
+      // 补章（_zwMElOwnerDocumentGet 第一优先读）。
+      // https://dom.spec.whatwg.org/#concept-node-adopt
       if ((node.nodeType === 1 || node.nodeType === 3 || node.nodeType === 8)
           && !node.__zwHandle && !node.__zwSelector
           && ((typeof _zwParseEl === 'function' && node instanceof _zwParseEl)
-              || node.__zwIsMEl === true
               // 刀114：快照产物接口链嫁接后 instanceof 失真，印章旁路（bridge 挂章）。
               || node.__zwIsParseEl === true)) {
         try {
@@ -12355,6 +12362,10 @@
             globalThis.__zwAdoptDocBySel[String(n2.__zwSelector)] = globalThis.document;
           } else if (n2.nodeType === 1 || n2.nodeType === 3 || n2.nodeType === 8 || n2.nodeType === 10) {
             try { n2.__zwAdoptDoc191 = globalThis.document; } catch (_e192a1) {}
+            // _k442NSGate（site 7）：M 世界 ownerDocument 槽同步重章
+            //（_zwMElOwnerDocumentGet 第一优先读 _zwOdOwn——内部函数直调面不经
+            // defineProperty own 覆盖）。
+            try { n2._zwOdOwn = globalThis.document; } catch (_eK442od) {}
             try {
               Object.defineProperty(n2, 'ownerDocument', {
                 get: function () { return n2.__zwAdoptDoc191 || undefined; },

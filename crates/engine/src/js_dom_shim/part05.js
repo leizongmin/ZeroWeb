@@ -2810,19 +2810,66 @@
     var ns = attr.namespaceURI != null ? String(attr.namespaceURI) : null;
     var qname = prefix ? prefix + ':' + local : local;
     var bind = _zwAttrBindMap(key);
-    // 按 (ns, local) 找现有绑定（spec：同 ns+local 替换，非同限定名）。
+    // _k442NSGate（site 6）：查找域按 isNS 分流——isNS 臂 (ns, local)（spec
+    // dom-element-setattributenodens「get an attribute given namespace and local
+    // name」）；isNS=false 臂 qname 全等（spec dom-element-setattributenode
+    // 「get an attribute given qualifiedName」按序首中且 ns 无关——跨 ns 同限定名
+    // 替换语义）。绑定表 miss 时实例层补扫（trap 写路径只记实例不建绑定——
+    // setAttributeNodeNS 前缀替换靶面）。
+    // https://dom.spec.whatwg.org/#dom-element-setattributenode
     var old = null; var oldQ = null;
+    var _k442OldInst = null; var _k442OldIdx = -1;
     bind.forEach(function (bAttr, bQ) {
       if (old) return;
       var bNs = bAttr.namespaceURI != null ? String(bAttr.namespaceURI) : null;
       var bLocal = bAttr.localName != null ? String(bAttr.localName) : String(bAttr.name);
-      if (bNs === ns && bLocal === local) { old = bAttr; oldQ = bQ; }
+      var bQn = bAttr.name != null ? String(bAttr.name) : bQ;
+      if (isNS ? (bNs === ns && bLocal === local) : (bQn === qname)) { old = bAttr; oldQ = bQ; }
     });
-    if (old) { old.ownerElement = null; bind.delete(oldQ); }
+    if (!old) {
+      try {
+        var _k442Scan = _zwAttrInstances.get(key);
+        if (_k442Scan) {
+          for (var _k442si = 0; _k442si < _k442Scan.length; _k442si++) {
+            var _k442it = _k442Scan[_k442si];
+            var _k442itNs = _k442it.ns != null ? String(_k442it.ns) : null;
+            var _k442hit = isNS
+              ? (_k442itNs === (ns == null ? null : String(ns)) && _k442it.local === local)
+              : (_k442it.qname === qname);
+            if (_k442hit) { _k442OldInst = _k442it; _k442OldIdx = _k442si; break; }
+          }
+        }
+      } catch (_eK442scan) {}
+    }
+    // _k442NSGate（site 6 自替换提前返回门）：spec setAttributeNode 第 3 步
+    // 「If oldAttr is attr, then return attr」——同 attr 自替换无任何卸载/重写/
+    // host 写（attributes[i] 恒等与属性序零扰动，CEReactions/MO 不触发；
+    // attributes.html "Replacing an attr by itself" REG 实证）。
+    // https://dom.spec.whatwg.org/#dom-element-setattributenode
+    if (old === attr) { return attr; }
+    if (old) {
+      old.ownerElement = null; bind.delete(oldQ);
+      // _k442NSGate（site 6）：绑定命中路径同步实例层（同 qname 实例定位重写——
+      // 防 (ns,local) 双实例 stale：绑定 Attr 与实例层同指一属性，替换后实例视图
+      // 须随行；spec 替换步删旧增新、序位由同槽重写保留）。
+      try {
+        var _k442SyncL = _zwAttrInstances.get(key);
+        if (_k442SyncL) {
+          for (var _k442syi = 0; _k442syi < _k442SyncL.length; _k442syi++) {
+            if (String(_k442SyncL[_k442syi].qname) === String(oldQ)) {
+              _k442OldInst = _k442SyncL[_k442syi]; _k442OldIdx = _k442syi;
+              break;
+            }
+          }
+        }
+      } catch (_eK442sy) {}
+    }
     // R122：绑定 miss 但 host 已有该属性（parser 快照属性未被读过——无绑定）→ 经
     // _zwAttrObjFor 建/登记绑定 Attr 作返值（spec `dom-element-setattributenode` 返
-    // 「替换的旧 Attr」；值取写入前 host latest-wins）。
-    if (!old) {
+    // 「替换的旧 Attr」；值取写入前 host latest-wins）。_k442NSGate：实例层补扫已
+    // 命中时跳过 prebind（实例是替换靶面真身——host qname 兜底会误绑 null-ns
+    // 镜像/裸槽残留，越过 (ns,local)/qname 语义）。
+    if (!old && _k442OldIdx < 0) {
       try {
         var _r122PreBind = _zwAttrBindings.get(key);
         if (!_r122PreBind || !_r122PreBind.get(qname)) {
@@ -2848,12 +2895,69 @@
     }
     // 写 host（限定名 + NS meta）+ **实例层 upsert**（R122：多实例 NS 视图权威——
     // setAttributeNode(attrNS) 经实例层供 getAttributeNS/attributes[i] 读）。
+    // _k442NSGate（site 6 写/卸门）：①旧属性占用权卸载——裸槽 id/class 仅
+    // null-ns 可卸（NS-set 裸槽卸载会释放 gEBI 消费的 null-ns 槽位）；②实例层
+    // 显式索引重写（保位——spec setAttributeNodeNS 替换步不改变属性序；miss 走
+    // upsert-push）；③新写占用权门——裸槽 id/class 且 ns 非 null 跳过 host 写；
+    // ④re-mirror——门跳写后扫描幸存 null-ns 同 local 实例回填 host qname/值
+    //（element.id 反射/序列化/表单关联消费 null-ns 视图）。
+    // https://dom.spec.whatwg.org/#concept-id
     var _r122Val = _ttNodeVal;
-    if (handle && typeof __zw_set_attr_handle === 'function') __zw_set_attr_handle(handle, qname, _r122Val);
-    else if (typeof __zw_set_attr === 'function') __zw_set_attr(sel, qname, _r122Val);
+    var _k442OldQ = old ? String(oldQ) : (_k442OldInst ? String(_k442OldInst.qname) : null);
+    var _k442OldNs = _k442OldInst ? (_k442OldInst.ns != null ? String(_k442OldInst.ns) : null)
+      : (old ? (old.namespaceURI != null ? String(old.namespaceURI) : null) : null);
+    var _k442OldLoc = _k442OldInst ? String(_k442OldInst.local)
+      : (old ? (old.localName != null ? String(old.localName) : String(old.name)) : '');
+    var _k442UnloadSkip = _k442OldQ != null && _k442OldQ === _k442OldLoc
+      && (_k442OldLoc === 'id' || _k442OldLoc === 'class') && _k442OldNs !== null;
+    // _k442NSGate（site 6 同 qname 保位门）：spec 替换步按原序位换入（不改变属性
+    // 序）——同 qname 替换跳过 host remove，靠 __zw_set_attr 既有名原位 upsert
+    // 保位改值（remove+set 把该属性挪到 host 尾部＝attributes.html 同名替换序
+    // REG 实证 ["a","c"]→["c","a"]）；异 qname（NS 前缀替换）保留 remove+set
+    //（host 序 best-effort，NS 读面由实例层原位重写承担）。
+    // https://dom.spec.whatwg.org/#dom-element-setattributenode
+    if (_k442OldQ != null && !_k442UnloadSkip && _k442OldQ !== qname) {
+      if (handle && typeof __zw_remove_attr_handle === 'function') __zw_remove_attr_handle(handle, _k442OldQ);
+      else if (typeof __zw_remove_attr === 'function') __zw_remove_attr(sel, _k442OldQ);
+    }
+    if (_k442OldIdx >= 0) {
+      try {
+        var _k442RewL = _zwAttrInstances.get(key);
+        if (_k442RewL && _k442RewL[_k442OldIdx] === _k442OldInst) {
+          _k442RewL[_k442OldIdx] = { qname: qname, ns: ns != null ? String(ns) : null, prefix: prefix, local: local, value: _r122Val };
+        } else {
+          _zwAttrInstUpsert(key, qname, ns, prefix, local, _r122Val);
+        }
+      } catch (_eK442rw) {
+        try { _zwAttrInstUpsert(key, qname, ns, prefix, local, _r122Val); } catch (_eK442rw2) {}
+      }
+    } else {
+      _zwAttrInstUpsert(key, qname, ns, prefix, local, _r122Val);
+    }
+    var _k442NewGate = (local === 'id' || local === 'class') && qname === local
+      && (ns == null ? null : String(ns)) !== null;
+    if (_k442NewGate) {
+      // re-mirror：门跳写后幸存 null-ns 同 local 实例回填 host（占用权让位）。
+      try {
+        var _k442MirL = _zwAttrInstances.get(key);
+        if (_k442MirL) {
+          for (var _k442mi = 0; _k442mi < _k442MirL.length; _k442mi++) {
+            var _k442mit = _k442MirL[_k442mi];
+            if (_k442mit.ns == null && _k442mit.local === local) {
+              var _k442rmQ = String(_k442mit.qname);
+              if (handle && typeof __zw_set_attr_handle === 'function') __zw_set_attr_handle(handle, _k442rmQ, String(_k442mit.value));
+              else if (typeof __zw_set_attr === 'function') __zw_set_attr(sel, _k442rmQ, String(_k442mit.value));
+              break;
+            }
+          }
+        }
+      } catch (_eK442rm) {}
+    } else {
+      if (handle && typeof __zw_set_attr_handle === 'function') __zw_set_attr_handle(handle, qname, _r122Val);
+      else if (typeof __zw_set_attr === 'function') __zw_set_attr(sel, qname, _r122Val);
+    }
     var meta = _attrNSMeta[key] || (_attrNSMeta[key] = {});
     meta[qname] = { ns: ns, prefix: prefix, local: local };
-    _zwAttrInstUpsert(key, qname, ns, prefix, local, _r122Val);
     // T84（R2 F1）：setAttributeNode/setNamedItem 族授名补登 named 候选集——本
     // 核心直写 host/绑定表不经 setAttribute 尾钩，pending 元素同 turn 经游离
     // Attr（createAttribute → value= → setAttributeNode）授 id/name 后
@@ -3028,6 +3132,26 @@
       if (list[i].qname === qname) { list.splice(i, 1); removed = true; }
     }
     return removed;
+  }
+  // _k442NSGate（site 2/3/4 共用）：null-ns 属性视图读——实例层按 local 扫描：
+  // 无该 local 条目 → undefined（调用方回落 host 既有读路径零漂移）；有条目且
+  // null-ns 命中 → String(value)（present-empty 返 ''）；有条目无 null-ns →
+  // null（NS-set 属性不构成 null-ns 名——分配引擎/反射读按缺席消费）。
+  // https://dom.spec.whatwg.org/#concept-attribute
+  function _zwAttrInstNullNsRead(elKey, local) {
+    try {
+      var list = _zwAttrInstances.get(elKey);
+      if (!list) return undefined;
+      var has = false;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].local === local) {
+          has = true;
+          if (list[i].ns == null) return String(list[i].value);
+        }
+      }
+      if (has) return null;
+      return undefined;
+    } catch (_eK442nnr) { return undefined; }
   }
   // R122：剥合成后缀（'\x00#k' 是多实例内部索引键，非 spec qualified name）。
   function _zwAttrStripSyn(name) {
@@ -12815,7 +12939,10 @@
       if (proxy && proxy.parentNode) {
         var parentEl = proxy.parentNode;
         var slotNameP = '';
-        try { slotNameP = (proxy.getAttribute ? proxy.getAttribute('slot') : '') || ''; } catch (_eSnP2) { slotNameP = ''; }
+        // _k442NSGate（site 2 分配引擎）：slot 分配按 null-ns 视图（spec find-a-slot
+        // 按 name 内容属性 null-ns 匹配——NS-set slot 不参与分配；序面 getAttribute
+        // qname 语义会把 NS 值喂给引擎＝误分配）。
+        try { var _k442snP = (typeof _zwAttrInstNullNsRead === 'function') ? _zwAttrInstNullNsRead(_elKey(ss, sh), 'slot') : undefined; slotNameP = (_k442snP === null) ? '' : (_k442snP !== undefined ? _k442snP : ((proxy.getAttribute ? proxy.getAttribute('slot') : '') || '')); } catch (_eSnP2) { slotNameP = ''; }
         // ① plain 轻量 shadow（part03:466 attachShadow 产物——own 槽 host.shadowRoot）。
         // WC-M3 切片 4：manual 树 find-a-slot = shadow 树 DFS 树序首个 manual 列表含
         // 本 slottable 的 slot（spec find-a-slot manual 分支；name 匹配不参与）。
@@ -12895,7 +13022,9 @@
         var rootInfoA = _shadowRoots[ancSel];
         if (rootInfoA && rootInfoA.handle) {
           var slotNameA = '';
-          try { slotNameA = proxy.getAttribute ? (proxy.getAttribute('slot') || '') : ''; } catch (_eSnA) { slotNameA = ''; }
+          // _k442NSGate（site 2 分配引擎）：同上——null-ns 视图（_k442snA null =
+          // NS-only 缺席 → ''）。
+          try { var _k442snA = (typeof _zwAttrInstNullNsRead === 'function') ? _zwAttrInstNullNsRead(_elKey(ss, sh), 'slot') : undefined; slotNameA = (_k442snA === null) ? '' : (_k442snA !== undefined ? _k442snA : (proxy.getAttribute ? (proxy.getAttribute('slot') || '') : '')); } catch (_eSnA) { slotNameA = ''; }
           var stackA = (_handleChildren[rootInfoA.handle] ? _handleChildren[rootInfoA.handle].slice() : []);
           while (stackA.length) {
             var ndA = stackA.shift();
@@ -12914,7 +13043,9 @@
       // ② sel-based 节点：从 host 反查——遍历已 attachShadow 的 host，查其 shadow 树。
       // （_shadowRoots 键 = elKey(sel,handle)；值 = { handle, mode }。）
       var slotName = '';
-      try { slotName = proxy.getAttribute ? (proxy.getAttribute('slot') || '') : ''; } catch (_eSn2) { slotName = ''; }
+      // _k442NSGate（site 2 分配引擎）：同上——null-ns 视图（_k442sn2 null =
+      // NS-only 缺席 → ''）。
+      try { var _k442sn2 = (typeof _zwAttrInstNullNsRead === 'function') ? _zwAttrInstNullNsRead(_elKey(ss, sh), 'slot') : undefined; slotName = (_k442sn2 === null) ? '' : (_k442sn2 !== undefined ? _k442sn2 : (proxy.getAttribute ? (proxy.getAttribute('slot') || '') : '')); } catch (_eSn2) { slotName = ''; }
       var keys = Object.keys(_shadowRoots);
       for (var ki = 0; ki < keys.length; ki++) {
         var rootInfo = _shadowRoots[keys[ki]];
@@ -13084,7 +13215,9 @@
         if (n.nodeType !== 1 && n.nodeType !== 3) continue;
         var nSlot = '';
         if (n.nodeType === 1) {
-          try { nSlot = n.getAttribute('slot') || ''; } catch (_eNs) { nSlot = ''; }
+          // _k442NSGate（site 2 分配引擎）：assignedNodes 面同 null-ns 视图（n 为
+          // handle proxy 时序面 qname 语义会喂 NS 值）。
+          try { var _k442nsN = (typeof _zwAttrInstNullNsRead === 'function' && (n.__zwHandle || n.__zwSelector)) ? _zwAttrInstNullNsRead(_elKey(n.__zwSelector, n.__zwHandle), 'slot') : undefined; nSlot = (_k442nsN === null) ? '' : (_k442nsN !== undefined ? _k442nsN : (n.getAttribute('slot') || '')); } catch (_eNs) { nSlot = ''; }
           if (nSlot !== slotName) continue;
         } else if (slotName) {
           continue; // 文本节点只进默认 slot

@@ -4671,6 +4671,26 @@
             try { _r5000t = String(__zw_get_tag(sel) || ''); } catch (_e5000t) {}
             if (_r5000t) return _r5000t;
           }
+          // _k442NSGate（site 8）：当前文档 contentType 非 html 时 tagName 返
+          // qualifiedName 小写形（spec tagName getter——HTML 文档 ASCII 大写、否则
+          // 原样；HTML createElement/解析产物 localName 恒小写，k199 插入收养章
+          // 落表后按当前文档重算；xhtml/foreign ns 元素走上方 R5000 原值臂）。
+          // https://dom.spec.whatwg.org/#dom-element-tagname
+          try {
+            var _k442tnDoc = null;
+            if (handle && globalThis.__zwAdoptDocByHandle
+                && Object.prototype.hasOwnProperty.call(globalThis.__zwAdoptDocByHandle, String(handle))) {
+              _k442tnDoc = globalThis.__zwAdoptDocByHandle[String(handle)];
+            } else if (!handle && sel && globalThis.__zwAdoptDocBySel
+                && Object.prototype.hasOwnProperty.call(globalThis.__zwAdoptDocBySel, String(sel))) {
+              _k442tnDoc = globalThis.__zwAdoptDocBySel[String(sel)];
+            }
+            if (_k442tnDoc && typeof _k442tnDoc.contentType === 'string'
+                && _k442tnDoc.contentType.indexOf('html') < 0) {
+              var _k442tnFast = String(_zwTagFast(sel, handle) || '');
+              if (_k442tnFast) return _k442tnFast.toLowerCase();
+            }
+          } catch (_eK442tn) {}
           return _zwTagFast(sel, handle);
         }
         // `element.localName`（spec `dom-element-localname`，R11）：HTML 元素 = tagName 小写；
@@ -5460,6 +5480,20 @@
           } catch (_eK174hr) { return false; }
         }
         if (prop === 'slot') {
+          // _k442NSGate（site 2）：slot IDL 反射读 null-ns 视图——实例层有 'slot'
+          // 条目时 (null,'slot') 命中返实例值（present-empty 返 ''）、有条目无
+          // null-ns → ''（NS-set slot 不构成 null-ns 名）；无实例条目且 meta 反查
+          // eff-ns 非 null（NS 写残影）亦视缺席。缺省回落 host 既有读（markup
+          // slot 零漂移）。分配引擎（part05 find-a-slot）同视图——spec 分配按
+          // null-ns name 匹配。
+          // https://dom.spec.whatwg.org/#dom-element-slot
+          try {
+            var _k442slotV = (typeof _zwAttrInstNullNsRead === 'function')
+              ? _zwAttrInstNullNsRead(key, 'slot') : undefined;
+            if (_k442slotV === null) return '';
+            if (_k442slotV !== undefined) return _k442slotV;
+            if (typeof _s26QNameEffNs === 'function' && _s26QNameEffNs('slot') !== null) return '';
+          } catch (_eK442slot) {}
           var _wcSlotV = '';
           try {
             _wcSlotV = (handle && typeof __zw_get_attr_handle === 'function')
@@ -5593,6 +5627,24 @@
         if (prop === 'getAttribute') {
           return function(name) {
             var n = _r116AttrName(name); // R116：HTML 文档小写（非 NS 读；非 HTML ns 元素原样）
+            // _k442NSGate（site 6 序面）：实例层 qname 全等条目按属性序首中直返
+            //（spec「get an attribute given qualifiedName」按序首中且 ns 无关——
+            // setAttributeNodeNS 前缀替换后旧 qname 消失/新序保位两臂依赖此面）。
+            // 门仅在 meta 反查 eff-ns 非 null（该 qname 有 NS 写史）时启用——纯
+            // null-ns 形态保持 host-first 原路径零漂移（classList/style 直写不经
+            // 实例同步面的读一致保证）。'style' 豁免走 k198 host live 读（CSSOM
+            // pending 窗/序列化同读路径，实例快照恒 stale）。
+            // https://dom.spec.whatwg.org/#dom-element-getattribute
+            if (n !== 'style' && _s26QNameEffNs(n) !== null) {
+              try {
+                var _k442seqL = _zwAttrInstances.get(key);
+                if (_k442seqL) {
+                  for (var _k442seqI = 0; _k442seqI < _k442seqL.length; _k442seqI++) {
+                    if (_k442seqL[_k442seqI].qname === n) return String(_k442seqL[_k442seqI].value);
+                  }
+                }
+              } catch (_eK442seq) {}
+            }
             // R122：**host 优先、实例层 local 兜底**——host 扁平限定名是渲染权威（classList/
             // style/className 等直写路径不经过实例同步面，host-first 保证读一致）；实例层
             // 兜底覆盖 host 无第二个同 local ns 实例的读（"First set attribute" 簇——host
@@ -6693,7 +6745,16 @@
             // F2：原位更新且既有 qname ≠ incoming qn 时 host 写指向既有 qname
             //（`_r122HostQn`）——见上方 F2 注记（attributes.html REG 实证）。
             // https://dom.spec.whatwg.org/#dom-element-setattributens
-            if (_r122IsFirst) {
+            // _k442NSGate（site 5）：host 镜像占用权门——裸槽（qname===local）的
+            // 'id'/'class' 仅 null-ns 实例可写 host（spec concept-id：id 反射/
+            // getElementById/表单关联消费 null-ns 视图；NS-set 无前缀 id 实例与
+            // host 裸槽同名会劫持 ID 表）。带前缀形自占专属槽不受门影响。
+            // FIXME(spec)：非 id/class 裸槽 NS 镜像的读面分歧由 site 1/2/3/6 读面
+            // 门承担（site 5 只守 ID 表消费面）。
+            // https://dom.spec.whatwg.org/#concept-id
+            var _k442occW = (local === 'id' || local === 'class')
+              && _r122HostQn === local && (ns === '' ? null : ns) !== null;
+            if (_r122IsFirst && !_k442occW) {
               if (handle && typeof __zw_set_attr_handle === 'function') __zw_set_attr_handle(handle, _r122HostQn, String(value));
               else if (typeof __zw_set_attr === 'function') __zw_set_attr(sel, _r122HostQn, _r122Val);
               else proxy.setAttribute(_r122HostQn, value);
@@ -6751,9 +6812,21 @@
                     // 回调内现读取 stale＝CSSStyleDeclaration.html removeProperty/
                     // important 面根因）。host live 读（R3199 lw 融合）是权威，同
                     // getAttribute「host 优先」语义。
+                    // _k442NSGate（site 1）：k198 host live 读收窄——命中实例为该
+                    // local 首实例且 host 'style' 在场才走 live 读（append 形 null-ns
+                    // 首镜像保留 k198 CSSOM pending 窗语义）；非首（NS 先写占位）或
+                    // host 缺席（remove 形）直返实例值。spec gaNS 按 (ns,local) 匹配
+                    // ——host 扁平首实例镜像不构成其他 ns 实例的读权威。
+                    // https://dom.spec.whatwg.org/#dom-element-getattributens
                     if (_r122Ns === null && String(localName) === 'style'
                         && handle && typeof __zw_get_style_lw_handle === 'function') {
-                      return __zw_get_style_lw_handle(handle) || '';
+                      var _k442sf = null;
+                      try { _k442sf = _zwAttrInstFirstByLocal(key, 'style'); } catch (_eK442sf) {}
+                      var _k442sh1 = false;
+                      try { _k442sh1 = __zw_has_attr_handle(handle, 'style') === '1'; } catch (_eK442sh1) {}
+                      if (_gi === _k442sf && _k442sh1) {
+                        return __zw_get_style_lw_handle(handle) || '';
+                      }
                     }
                     return _gi.value;
                   }
@@ -6824,6 +6897,7 @@
             var local = String(localName);
             // R122：实例层剔除（JS 视图权威）+ 限定名反查（_r116NsQName 的 meta 段优先）
             // + 绑定解绑（ownerElement=null，与 removeAttribute 对称）。
+            var _k442delSkip = false;
             try {
               var _r122RNList = _zwAttrInstances.get(key);
               if (_r122RNList) {
@@ -6833,6 +6907,13 @@
                   var _r122RNitNs = _r122RNit.ns != null ? String(_r122RNit.ns) : null;
                   if (_r122RNitNs === _r122RNNs && _r122RNit.local === local) {
                     var _r122RNq = _r122RNit.qname;
+                    // _k442NSGate（site 5 删门）：裸槽 id/class 仅 null-ns 实例可删
+                    // host（NS 删不卸 null-ns markup/IDL 视图——getElementById/
+                    // 表单关联消费面保位）。
+                    if (_r122RNitNs !== null && _r122RNq === local
+                        && (local === 'id' || local === 'class')) {
+                      _k442delSkip = true;
+                    }
                     _r122RNList.splice(_r122RNi, 1);
                     var _r122RNBind = _zwAttrBindings.get(key);
                     if (_r122RNBind) {
@@ -6867,9 +6948,12 @@
             var _ceNsRmEntry = _ceEntryFor(key, sel, handle);
             var _ceNsRmOld = _ceNsRmEntry ? _ce_attrValue(sel, handle, local) : null;
             // 直删 host 回调（不经 proxy.removeAttribute——那条路径自带无 namespace 的 notify，会双发）。
-            if (handle && typeof __zw_remove_attr_handle === 'function') __zw_remove_attr_handle(handle, qname);
-            else if (typeof __zw_remove_attr === 'function') __zw_remove_attr(sel, qname);
-            else proxy.removeAttribute(qname);
+            // _k442NSGate（site 5 删门）：占用权门命中时跳过 host 删（保 null-ns 视图）。
+            if (!_k442delSkip) {
+              if (handle && typeof __zw_remove_attr_handle === 'function') __zw_remove_attr_handle(handle, qname);
+              else if (typeof __zw_remove_attr === 'function') __zw_remove_attr(sel, qname);
+              else proxy.removeAttribute(qname);
+            }
             // R46：缺失属性的 NS 移除不发 record（同 removeAttribute presence guard）。
             if (_nsExisted) _mo_notify(sel, handle, {
               type: 'attributes', attributeName: local,
@@ -7824,7 +7908,22 @@
         // __zw_set_attr/__zw_remove_attr 异步入队，纯快照读 stale）。
         // https://html.spec.whatwg.org/multipage/interactive-elements.html#dom-dialog-open
         // https://html.spec.whatwg.org/multipage/interactive-elements.html#dom-details-open
-        if (prop === 'open') return _zwDialogHasOpen(sel, handle);
+        if (prop === 'open') {
+          // _k442NSGate（site 4）：open 反射 presence 读 null-ns 视图——实例层有
+          // 'open' 条目时 (null,'open') 命中 → true（presence 语义，present-empty
+          // 同真）、有条目无 null-ns → false（NS-set open 不计 presence）；无实例
+          // 条目且 meta eff-ns 非 null 亦视缺席。缺省回落 _zwDialogHasOpen（host
+          // presence 既有语义零漂移）。toggleCount 不变（NS 写臂无 R4009 钩）。
+          // https://html.spec.whatwg.org/multipage/interactive-elements.html#dom-details-open
+          try {
+            var _k442openV = (typeof _zwAttrInstNullNsRead === 'function')
+              ? _zwAttrInstNullNsRead(key, 'open') : undefined;
+            if (_k442openV === null) return false;
+            if (_k442openV !== undefined) return true;
+            if (typeof _s26QNameEffNs === 'function' && _s26QNameEffNs('open') !== null) return false;
+          } catch (_eK442open) {}
+          return _zwDialogHasOpen(sel, handle);
+        }
         // R4300（M2 切片 23，2026-10-22）：HTMLDialogElement.closedBy——closedby 内容属性
         // 反射。枚举关键字 any/closerequest/none 小写返回（大小写不敏感）；缺失/非法 →
         // auto 派生（模态开 'closerequest'，否则 'none'——dialog-closedby getDefaultExpectations
@@ -19819,6 +19918,18 @@
         if (prop === 'src' && _zwTagFast(sel, handle) === 'IFRAME') {
           // 刀k295（wptfyi-html）F2 翻面：空串在场 → 解析（parse('') = 文档地址）；
           // 缺失 → ''（has 门判——lw 对缺失返 ''，真值判分不开两态）。
+          // _k442NSGate（site 3）：src 反射读 null-ns 视图——实例层有 'src' 条目时
+          // (null,'src') 命中返解析值（present-empty '' 仍走 k295 解析）、无 null-ns
+          // 条目 → ''（NS-set src 不构成 null-ns 反射源）；无实例条目时 meta 反查
+          // eff-ns 非 null（NS 写残影）亦视缺席。
+          // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-src
+          try {
+            var _k442ifrV = (typeof _zwAttrInstNullNsRead === 'function')
+              ? _zwAttrInstNullNsRead(key, 'src') : undefined;
+            if (_k442ifrV === null) return '';
+            if (_k442ifrV !== undefined) return _zwResolveFetchUrl(_k442ifrV);
+            if (typeof _s26QNameEffNs === 'function' && _s26QNameEffNs('src') !== null) return '';
+          } catch (_eK442ifr) {}
           var _iframeHas = (handle ? __zw_has_attr_handle(handle, 'src') : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'src') : __zw_has_attr(sel, 'src'))) === '1';
           var _iframeSrc = handle ? __zw_get_attr_handle(handle, 'src') : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'src') : __zw_get_attr(sel, 'src'));
           if (!_iframeHas || _iframeSrc == null) return '';
@@ -19920,6 +20031,29 @@
           // 恒 ''）。
           // https://html.spec.whatwg.org/multipage/form-elements.html#dom-fieldset-type
           if (_zwTagFast(sel, handle) === 'FIELDSET') return 'fieldset';
+          // _k442NSGate（site 3）：type 枚举反射读 null-ns 视图——实例层有 'type'
+          // 条目时按 null-ns 命中值走枚举归一（INPUT 非法/缺省 → 'text'；BUTTON
+          // 关键字/缺省 → 'submit'）；有条目无 null-ns → 视缺席（同缺省归一）；
+          // 无实例条目且 meta eff-ns 非 null 亦视缺席。门仅 INPUT/BUTTON 生效
+          //（_reflectedTypeEnum 同域）。写面 NS-set type 不落 host（site 5 门外
+          // 非 id/class 形仍镜像，读面在此归一 null-ns 视图）。
+          // https://html.spec.whatwg.org/multipage/form-elements.html#dom-input-type
+          try {
+            var _k442typV = (typeof _zwAttrInstNullNsRead === 'function')
+              ? _zwAttrInstNullNsRead(key, 'type') : undefined;
+            if (_k442typV === null) _k442typV = ''; // NS-only → 缺席 → 走缺省归一
+            if (_k442typV !== undefined) {
+              var _k442typTag = _zwTagFast(sel, handle);
+              if (_k442typTag === 'INPUT') {
+                return (typeof _zwNormalizeInputType === 'function')
+                  ? _zwNormalizeInputType(_k442typV) : String(_k442typV).toLowerCase();
+              }
+              if (_k442typTag === 'BUTTON') {
+                var _k442typB = String(_k442typV).toLowerCase();
+                return (_k442typB === 'submit' || _k442typB === 'reset' || _k442typB === 'button') ? _k442typB : 'submit';
+              }
+            }
+          } catch (_eK442typ) {}
           var _et = _reflectedTypeEnum(sel, handle);
           if (_et !== null) return _et;
         }

@@ -33471,7 +33471,18 @@
     var attrs = this[_zwAttrsSlotKey];
     var _gnP = String(n == null ? '' : n).toLowerCase(); // R116：非 NS 小写语义
     for (var i = 0; i < attrs.length; i++) {
-      if (String(attrs[i].name).toLowerCase() === _gnP) return _zwMakeAttr(attrs[i].name, attrs[i].value, this);
+      if (String(attrs[i].name).toLowerCase() === _gnP) {
+        // _k442NSGate（site 7 M 世界 Attr 身份缓存）：getAttributeNode 跨调用返
+        // 同一 Attr（spec concept-attribute——属性对象随 entry 存续；WPT
+        // Document-adoptNode test5 `getAttributeNode('data-a')===attr` 身份保持）。
+        // 缓存挂 attrs entry（value 原位更新由 _zwMElSetAttribute 同步 _r122V；
+        // entry 删除/替换随槽消亡）。ownerDocument 动态沿 ownerElement（R327）
+        // ——adopt 重章后自动跟随。
+        if (attrs[i]._zwAttrObj) return attrs[i]._zwAttrObj;
+        var _k442ga = _zwMakeAttr(attrs[i].name, attrs[i].value, this);
+        try { attrs[i]._zwAttrObj = _k442ga; } catch (_eK442gc) {}
+        return _k442ga;
+      }
     }
     return null;
   }
@@ -33500,11 +33511,15 @@
         loc = attrs[i].local != null ? String(attrs[i].local) : nm;
       }
       if (String(loc).toLowerCase() === _gnL && ans === _gnNs) {
+        // _k442NSGate（site 7 M 世界 Attr 身份缓存）：同 _zwMElGetAttributeNode
+        // ——缓存挂 entry，跨调用同对象（test7 attributes[0] ownerDocument 消费面）。
+        if (attrs[i]._zwAttrObj) return attrs[i]._zwAttrObj;
         var _ga = _zwMakeAttr(nm, attrs[i].value, node);
         // spec dom-attr：localName 是冒号后的 local 部分、prefix 是冒号前段
         //（_zwMakeAttr 缺省整名入 localName——印记条目在此补齐；无印记字面产物
         // localName=整串与 Chrome 一致）。
         if (pre != null) { _ga.prefix = pre; _ga.localName = loc; _ga.namespaceURI = ans; }
+        try { attrs[i]._zwAttrObj = _ga; } catch (_eK442gn) {}
         return _ga;
       }
     }
@@ -33717,7 +33732,15 @@
         try { _zwCeSweepFormDisabled117(); } catch (_e223sw) {}
       }
     };
-    for (var i = 0; i < attrs.length; i++) { if (attrs[i].name === n) { attrs[i].value = sv; _fsTail(); _scTail(); _naTail(); _faTail117(); return; } }
+    // _k442NSGate（site 7）：原位更新同步缓存 Attr 的 _r122V（identity 缓存视图
+    // 一致——spec set an attribute value 原位改值不换对象）。
+    for (var i = 0; i < attrs.length; i++) {
+      if (attrs[i].name === n) {
+        attrs[i].value = sv;
+        if (attrs[i]._zwAttrObj) { try { attrs[i]._zwAttrObj._r122V = sv; } catch (_eK442vs) {} }
+        _fsTail(); _scTail(); _naTail(); _faTail117(); return;
+      }
+    }
     attrs.push({ name: n, value: sv });
     _fsTail(); _scTail(); _naTail(); _faTail117();
   }
@@ -33847,7 +33870,12 @@
     if (!isDet || typeof globalThis.__zwDetailsExclusivityNode4100 !== 'function') return;
     if (ln === 'name') { globalThis.__zwDetailsExclusivityNode4100(node, 'given'); return; }
     var nowOpen = false;
-    try { nowOpen = node.hasAttribute('open'); } catch (_e4no4100) {}
+    // _k442NSGate（site 4 M 世界同修）：open presence 读 null-ns 视图
+    //（hasAttributeNS(null,'open')——NS-set open 不计 presence，handle 世界
+    // part04 site 4 门同语义）。
+    try { nowOpen = node.hasAttributeNS(null, 'open'); } catch (_e4no4100) {
+      try { nowOpen = node.hasAttribute('open'); } catch (_e4no4100b) {}
+    }
     if (typeof _zwToggleQueueNotify4009 === 'function'
         && node.__zwClickToggleSkip4100 !== true) {
       // R519b（刀⑱）：`__zwClickToggleSkip4100` = true 即本节点正处于 _zwMElClick
@@ -47999,6 +48027,43 @@ return e;
     var _pfKey = _elKey(sel, handle);
     if (_styleProxyCache[_pfKey]) return _styleProxyCache[_pfKey];
     var readRaw = function() {
+      // _k442NSGate（site 1 CSSOM 读源同门）：实例层有 'style' 条目时——null-ns
+      // 实例为该 local 首实例且 host 'style' 在场 → host live 读（append 形 k198
+      // pending 窗保留）；null-ns 实例非首或 host 缺席 → 直读 null-ns 实例值
+      //（NS-set 先写占位＝host 存 NS 镜像，CSSOM 不应用；remove/replace 形＝host
+      // 缺席或非 null-ns 视图）；NS-only → ''（CSSOM 不应用 namespaced 声明）。
+      // 无实例条目保持原路径零漂移（纯 markup/CSSOM 直写形态）。R3194/R3199
+      // replay 语义不变。
+      // https://drafts.csswg.org/cssom-1/#update-style-attribute
+      try {
+        if (handle && typeof _zwAttrInstances === 'object' && _zwAttrInstances
+            && typeof _zwAttrInstFirstByLocal === 'function') {
+          var _k442csL = _zwAttrInstances.get(_pfKey);
+          if (_k442csL) {
+            var _k442csHas = false; var _k442csNull = null;
+            for (var _k442csi = 0; _k442csi < _k442csL.length; _k442csi++) {
+              if (_k442csL[_k442csi].local === 'style') {
+                _k442csHas = true;
+                if (_k442csL[_k442csi].ns == null) { _k442csNull = _k442csL[_k442csi]; break; }
+              }
+            }
+            if (_k442csHas) {
+              if (_k442csNull) {
+                var _k442csFirst = _zwAttrInstFirstByLocal(_pfKey, 'style');
+                var _k442csHost = false;
+                try { _k442csHost = __zw_has_attr_handle(handle, 'style') === '1'; } catch (_eK442csh) {}
+                if (_k442csNull === _k442csFirst && _k442csHost) {
+                  // append 形：落入下方 host live 读（k198 保留）
+                } else {
+                  return String(_k442csNull.value);
+                }
+              } else {
+                return ''; // NS-set style only：CSSOM 不应用 namespaced 声明
+              }
+            }
+          }
+        }
+      } catch (_eK442css) {}
       // R3194：sel 走 latest-wins（`__zw_get_style_lw` replay pending style mutation），闭合 sync set→read
       // stale（R3193 已知限制①）。R3199：handle 走 `__zw_get_style_lw_handle`（正序 replay SetStyleOnHandle/
       // RemoveStyleOnHandle/SetAttrOnHandle(style)/RemoveAttrOnHandle(style)，无快照基底），闭合 R3194 已知
