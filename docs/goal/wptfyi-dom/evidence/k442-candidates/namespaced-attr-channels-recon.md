@@ -122,3 +122,64 @@ k442 battery GONE-F 预期＝namespaced-attribute-mutations 10F＋getElementById
 - 「实现时先 3 行探针核断点形态」前提消解：断点已静态定谳＝t8q 早退（accessor
   configurable，非 defineProperty 失败、非仅落表路径）。part06 hunk 域移至
   ~12025-12095，与 k441（2789）仍不相交。
+
+## 站点 5/6/8 机制精读修订（2026-12-18 晚二，k437 逐断言＋核心通读）
+
+**语料语义定谳（Element-setAttributeNodeNS.html 全文重核）**：plain `getAttribute`
+＝**限定名按属性序首中**，非 ns 过滤（namespacedFirst=true 臂 ga('id') 期望
+'replacement'＝替换者占 pos0、null-ns 'plain' 在 pos1；false 臂期望 'plain'＝序反转）。
+gaNS 族才 ns 过滤（L27/28）。「旧限定名消失」（ga('p:id')===null＋hasAttribute false）
+＝替换后旧 qname 不得残留。
+
+**站点 5（ID 表 4F）——机制重锚＋修形改形（node.rs 剔除）**：k437 逐断言实证
+getElementById 页 append/change/replace 失败值＝`getElementById('unrelated')` 返回
+`<form id="unrelated">`（host 视图序列化 id 已被 NS 写占据）＝**NS-set 无前缀 'id'
+实例共享 host qname 'id' 槽**（纯 `.id=` IDL setter 不登记实例层 → EX 实例是
+`_r122IsFirst` 首实例 → host 写覆盖 'owner'）；remove 臂失败＝`form.elements` 空
+（removeAttributeNS 的 `_s26QNameEffNs` 守卫（part04:6849）跨 ns 校验通过 → host
+'id' 被删 → #owner 关联断）。主文档 getElementById 并非 native id 表——是 shim
+`[id="…"]` 选择器读 host 属性视图（part06:9189，刀127 base-only）；node.rs:149/244/258
+id 缓存为次要消费面。**bridge 丢 ns**：`__zw_set_attr_handle`（callbacks.rs:5595）只带
+(handle,name,value) 字符串，ns 到不了 native——「node.rs 三臂加 ns 门」前提不成立
+（ns 信息在 native 侧已不存在）。修形改形＝**shim host 镜像占用权门**：裸槽
+（qname===local 的 'id'/'class'）仅 null-ns 实例可写/删——①写门 part04:6699
+（`_r122IsFirst` 臂加 `ns===null || qname!==local`）；②删门 part04:6868
+（被删实例非 null-ns 且 qname===local 裸形时跳过 `__zw_remove_attr_handle`）；③site-6
+替换重写门同规则（见下）。gEBI/选择器/native id 缓存经 host 净化自动修复；
+get_by_id shim 形不动。带前缀形（'p:id'）自占专属槽不受门影响（负空间零触及）。
+「First set attribute」簇（ga('foo') 找 ns-set foo）现状绿经 host 或实例兜底均返同值
+——门只限 id/class 裸槽，其余 local 不动。
+
+**站点 6（setAttributeNodeNS 前缀替换 2F）——核心在 part05 非 part04**：
+`_zwSetAttributeNodeCore`（part05:2783-2876）。失配＝替换臂（2829-2830）只删绑定表
+（`bind.delete(oldQ)`），**旧 host qname 从不卸载**（ga('p:id') host-first 返 stale
+'namespaced'＝首断言失败）；新 attr 写 host 用自身 qname（2849）。修形三件：
+①卸旧：`old` 命中后 `__zw_remove_attr_handle(handle, oldQ)`（sel 变体同形）——裸槽
+受限占用权门；②新写门：qname===local 裸形且 ns≠null 时跳过 host 写（true 臂 host
+'id' 保持 'plain'）；③**ga 序面**：两臂 ga('id') 分叉只有实例层有序首中能同时满足
+（host 扁平无序）——plain getAttribute（part04 getAttribute 臂）加窄门：实例层存在
+qname 全等条目时按实例层序首中，否则现 host-first 不变；`local==='style'` 豁免走
+刀198 host live 读（防 CSSOM stale NEW-F）。实例层 upsert 须**原位替换**保位（核
+`_zwAttrInstUpsert` 是否 (ns,local) 命中原 index 替换——实现窗首验，push 形则补
+splice 原位）。第三测（L36-53 setAttributeNode plain＋q:id 换）现状绿＝序面窄门
+不得触碰其路径（instance qname 'p:id' 存在时序首中 'plain' 与现 host 值同）。
+removeAttributeNS(urn:test,'id') 后 ga('id')==='plain'（L31）＝删门②作用域核点。
+
+**站点 8（tagName 1F）——文档面标记已存在，修形纯 shim**：P8 元素＝主文档
+createElement handle（isNs false）→ part04:4650 tagName getter 走 `_zwTagFast`
+（native node.rs:184 仅判元素 ns＝恒 upper）。文档 HTML-ness 标记既有：
+`contentType`（part06:10440 documentElement getter 同形谓词
+`!(typeof od.contentType==='string' && od.contentType.indexOf('html')<0)`；
+createDocument XML 产 contentType 非 html（part06:12555）；adopt 后 handle 元素
+ownerDocument 经 _r192adopt 已正确翻转（test1/2 绿）。修形＝part04:4650 非 isNs 臂
+`__zw_get_tag` 返回臂门从「foreign ns」扩展为「foreign ns **或** ownerDocument
+contentType 非 html」——原样大小写返回（同 `_r5000` 臂调用形）。isNs 臂
+（`_nsh.htmlUpper` create 时戳）不动（语料未覆盖 isNS 跨文档翻转，负空间不扩）。
+node.rs:184 不动。**与 site-7 零耦合**（P8 元素带 `__zwHandle` → t8q 跳过走
+_r192adopt，test2 现状绿证该路翻转已对）。
+
+**刀面修订（k442 终形）**：crates/dom/node.rs 全线剔除（site 5 shim 门／site 8 shim
+门；parse 期 ns id 构造臂无语料覆盖不动）——k442 收敛为**纯 JS shim 刀**：
+part04（sites 1/2/3/4/5 写删门＋6 序面＋8 getter）＋part05（site 6 替换核心）＋
+part06（site 7 t8q 恒等重章）＋part03（site 4 M 世界 open 同修）。无 Rust 重编译
+（B'' 臂构建仅重拼 shim 拼接体），fmt 门禁无涉。
