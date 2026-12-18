@@ -79,3 +79,24 @@ proxy 世界；4 红案全部走 `new Document()`。四案调用面互异（含 
 - 关联：X1（innerHTML XML 序列化臂，verifier 席已认领）与本案同属 XML 文档序列化
   族但机制不相交（X1＝序列化分支缺失，X2＝脱离文档对象身份门）；刀序无依赖，可
   独立小刀（预期单点接线＋注册，shim 1-2 处）。
+
+## 勘形补笔（2026-12-18 · 电池窗内只读复核，k435 a/dom 腿在飞期）
+
+1. **第 4 条「detached 文档本体零注册」作废**：part03:45039 存在
+   `try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(doc); }`，注释明言
+   「frame 文档/new Document()/createHTMLDocument 产物全经本工厂」。此前 grep 用
+   `head` 截断漏检（截断教训再犯，引以为戒）。
+2. **「懒接线」假说证伪**：ensureTree 括号计数闭合于 41055（仅深树嫁接惰性件）；
+   骨架 docEl 是外层急切 plain object（41986）；R128 doc 接线（45013）、constructor
+   getter（45019）、k176 登记（45039）全在 `_makeDetachedDocument` 外层函数体
+   **急切执行** ⇒ `new Document()` 产物出厂即接线＋注册＋印章（4255 构造器随后
+   own 补 `__zwContentType/__zwCtorDocument/_docNS/location`，无剥离）。
+3. **元素面静态排除收齐**：setAttributeNS 为 MEl own 直挂（37935，R96），body
+   （33710）TT 门非 TT 页短路、无 Illegal-invocation 抛点；刀80 stub 脸经查为
+   AbortSignal.any 专属（part02:1459），part16:1286/1296 NS 条目是 arity 表非 stub。
+4. **静态结论**：文档级与元素级身份门全部应过 ⇒ 剩余抛点高度收敛于序列化器内部分派
+   （S6）——绿红差分因子收窄为「元素工厂不同」（DOMParser 解析工厂 vs `_zwMEl`），
+   某序列化器可达成员的门验章在解析工厂产物上满足、`_zwMEl` 产物上缺失。
+5. **探针升级**：/tmp 暂存件补 S9（parser vs MEl own 键集对称差——缺章直接显影）＋
+   S10（双产物原型链顶构造名）。判读预期改写：S1-S5/S8 全绿为基线预期，红步即抛点；
+   S9 对称差清单即修复面缺章清单（若 S6 红而 S9 非空）。
