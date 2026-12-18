@@ -5608,7 +5608,23 @@ pub(super) fn apply_block_relative_percent_insets(
                 _ => false,
             })
         };
-        let my_content_h = if b.is_block_level {
+        // css-position-3 §relpos-insets / CSS2 §10.1（containing-block-details）：
+        // out-of-flow（abspos/fixed）盒本身是 positioned CB——descendant 的 top/bottom
+        // % 对其 **used** height 解析，但 used height 须**非 auto 依内容**（out-of-flow
+        // CB 有 non-auto height——percent/stretch/calc/top+bottom 双 inset 拉伸——时恒有
+        // computed used 尺寸；纯 auto 依内容 → indefinite → % 不解析，
+        // position-relative-016 13/14/15 chrome 锚 offset 0）。style height 为
+        // Percentage/Calc 时 used 值已由 taffy 基/abspos pass 对其自身 CB 解析完毕
+        //（zwprobe-k38340 A 形探针 dump 实证盒 used 200 已在而本通道 cb_h=None 致
+        // top:50% 不解析；k383⑭ display 块化把 inline abspos 落回本通道后 016 6/7
+        // 形翻面暴露）。R711/R1293 的 in-flow definite 门（style 形 gate）不适用于
+        // 本臂，不受 kill-switch 影响。
+        let my_content_h = if b.is_absolute || b.is_fixed {
+            let inset_stretched =
+                style.is_some_and(|s| !matches!(s.top, LengthValue::Auto) && !matches!(s.bottom, LengthValue::Auto));
+            let oof_h_definite = style.is_some_and(|s| !matches!(s.height, LengthValue::Auto)) || inset_stretched;
+            oof_h_definite.then_some(b.content_height)
+        } else if b.is_block_level {
             height_definite.then_some(b.content_height)
         } else {
             cb_h

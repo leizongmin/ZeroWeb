@@ -1206,3 +1206,8 @@ mod r6935_grid_container_baseline_pin;
 /// 导出（vrl 镜像/vlr 直读）+ 无参与行合成按容器写向分支（htb 底缘/vm
 /// 中央；002/003 逐字同源；预修复 vrl 110/48/110/48/115/53 复制形）。
 mod r6936_grid_baseline_vm_pin;
+
+/// R6940 out-of-flow CB used-height descendant inset % 钉测（k383㊲）：
+/// abspos 盒 descendant top:50% 对 used height 解析（css-position-3
+/// §relpos-insets；A/B/C/D 四锚，B＝k383⑭ 翻面页逐字形）。
+mod r6940_abspos_cb_used_height_pin;
