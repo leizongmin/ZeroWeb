@@ -1,0 +1,74 @@
+# X2 triage：XMLSerializer-serializeToString 4F「Illegal invocation」
+
+2026-12-18 · 席 r1493367（k436 候选 B 预研，k435 作者席在飞期只读静态考古；零树改动零 solo）
+上游：xhtml-xml-serialization-triage.md X2 段（21F 八簇之一，4F）。
+判据源：k433b-landing-battery/battery-k433-r3-b-domparsing.log L1320-1335（96F 池权威）。
+
+## 案情
+
+`domparsing/XMLSerializer-serializeToString.html` 30 子测 26P/4F。四案失败形态统一：
+裸 `Illegal invocation`（TypeError，无断言上下文＝测试体未捕获异常），非断言红。
+
+| 失败子测 | 测试体关键调用 |
+|---|---|
+| attribute serialization takes into account of following xmlns:* | `(new Document()).createElement('root')` + `setAttributeNS(uri1,'p:foobar',…)` + `setAttributeNS(XMLNS,'xmlns:p',…)` + serialize |
+| start tag serialization takes into account of its xmlns:* attributes | `(new Document()).createElementNS('uri1','p:root')` + `setAttributeNS(XMLNS,'xmlns:p','uri2')` + serialize |
+| start tag serialization applied the original prefix … ancestor element | `(new Document()).createElement('root')` + `setAttributeNS(XMLNS,'xmlns:p','uri2')` + `ownerDocument.createElementNS` + serialize |
+| no special handling for XLink namespace | `(new Document()).createElement('root')` + `setAttributeNS(xlink,'href','v')` + serialize |
+
+**语料内差分定谳（无需探针已证）**：全页唯一共同因子＝`(new Document())` 构造的
+脱离文档元素。25 个绿案全部走 DOMParser text/xml 文档（`parse()`）或主文档
+proxy 世界；4 红案全部走 `new Document()`。四案调用面互异（含 F4 无 xmlns:*、
+无前缀生成需求的 xlink href 案）仍同形抛错 ⇒ 抛点在四案共享的最小公调用链上，
+与 xmlns/前缀逻辑无关。
+
+## 机制图（静态取证）
+
+调用链与抛点候选（按证据强度排序）：
+
+1. **序列化器无条件读文档级 contentType**（part02 k116' serializeToString 尾，
+   `var od = node.nodeType === 9 ? node : node.ownerDocument; var ct = od && od.contentType ? …`）——
+   四案全部必经（serialize 是共享尾调用）。
+2. **contentType getter 带品牌门**（part16-interface-proto.js:1481）：
+   `if (!(this instanceof globalThis.Document)) throw new TypeError('Illegal invocation')`。
+   同形门还有 Document.prototype 的 firstElementChild/lastElementChild（1487/1495+）。
+   若 `new Document()` 产物的原型接线失效/被置换，四案在 serialize 尾同一行齐炸——
+   与「调用面互异仍同形抛错」完全吻合。
+3. **`new Document()` 构造器**（part03:4255）＝`_makeDetachedDocument('')`（40984）
+   ＋`__zwContentType='application/xml'`＋`_docNS=null`。注释声称工厂尾已接线
+   Document.prototype（R2815，两处注释佐证），但 40984-45200 区间 grep 未定位到
+   实际接线行（工厂体 ~4200 行，结构嵌套深）——接线存在性待探针定谳。
+4. **k176 注册表缺口**：注册点分布（grep 全 shim）＝MEl 工厂尾 part03:38301（元素
+   已登记）、DOMParser 文档 part02:9156、doctype part03:4321、MText/MComment/MCData
+   39511/39514/39525——**detached 文档本体零注册**。k176 设计注释宣称「登记点＝…
+   detached/parser/主文档字面量」三件，detached 腿实际缺失。contentType getter 走
+   instanceof 不走注册表，故注册缺口不直接产生本案抛错，但属同域欠账（备修复项）。
+5. 已排除的候选（各有一票否决证据）：
+   - `setAttributeNS` 缺方法/门——MEl own 直挂（part03:37899 附近 R96），own 属性
+     在 R290 `setPrototypeOf(e, Element.prototype)` 换链后幸存；
+   - TT 门——`_zwTtAttrSinkData` 首行 `!enforced && !roActive → return null`，非
+     TT 页短路；
+   - 序列化器属性读取——`_zwSer116Attrs` 世界①短路读 own `_zwAttrsRaw()`
+     （part03 defineProperty own），不触原型门；
+   - serializer 接收方——prototype 直挂（part02:9505），无品牌检查。
+
+## 探针计划（zz-k436-x2-probe.html，per-step 三值记录）
+
+- S1 `new Document()` 构造；S2 直接读 `doc.contentType`（决定性步——S1 过 S2 炸
+  ＝原型接线失效实证）；S3 `Object.getPrototypeOf(doc) === Document.prototype` 布尔
+  ＋`doc instanceof Document`（禁布尔压塑，记三值）；S4 createElement；
+  S5 setAttributeNS×2（F1 原序）；S6 serializeToString；S7 createElementNS（F2 面）。
+- 旁证步：`Object.getPrototypeOf(doc).__proto__` 链名打印（接线被置换到哪一环）。
+
+## 修复形状草案（按探针结果分叉）
+
+- **S2 红（文档级，主嫌疑）**：补 `_makeDetachedDocument` 尾（或 4255 构造器尾）的
+  Document.prototype 无条件接线；若接线已存在但被后置置换（R290 族），按置换点收窄。
+  同步补 detached 文档 k176 注册（补齐设计契约缺失腿，防后续同域案）。
+- **S4/S5 红（元素级）**：定位换链后解析到带门原型的具体成员，按 own 直落或工厂
+  注册收窄。
+- 预期收益：X2 4F 全收；同工厂消费面（`implementation.createDocument/createHTMLDocument`
+  族）跨页 halo 需修复后全量 dom+dp 腿判读对账。
+- 关联：X1（innerHTML XML 序列化臂，verifier 席已认领）与本案同属 XML 文档序列化
+  族但机制不相交（X1＝序列化分支缺失，X2＝脱离文档对象身份门）；刀序无依赖，可
+  独立小刀（预期单点接线＋注册，shim 1-2 处）。
