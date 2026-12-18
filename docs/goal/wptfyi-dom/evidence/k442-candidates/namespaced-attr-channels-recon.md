@@ -97,3 +97,28 @@ getAttributeNS（part04:6735）实例层先 (ns,local) 双匹配——ns-aware�
 
 k442 battery GONE-F 预期＝namespaced-attribute-mutations 10F＋getElementById 4F
 ＋setAttributeNodeNS 2F＋adoptNode 2F＋tagName 1F＝19F，NEW-F=0 硬门不变。
+
+## 站点 7 静态消歧修订（2026-12-18 晚，P7 断点定谳）
+
+上节失配面 7 的「_r192adopt 兜底直写」修形判定**作废**，依据 k437 a-dom log 逐断言
+取证＋testharness 源码通读：
+
+- 两 F 元素均产自 `implementation.createHTMLDocument`（M 世界，`__zwIsMEl` 章
+  part03:37021/39521）→ adoptNode 命中 t8q 物化臂（part06:12025），`_wcRebuildAsHandle`
+  重建副本 early-return（part06:12077），原对象零处理且**返回≠原节点**——_r192adopt
+  （part06:12094）根本不可达。_r192adopt 对 handle 元素重章本就正确（test1/2 现状绿
+  实证），无需改动。
+- test5 首断言即身份：`adoptNode(div)===div` 失败，log 实录 "expected Element node
+  `<div data-a="1"></div>` but got Element node `<div data-a="1"></div>`"（同形异体），
+  attr/od 断言不可达。
+- test7 首断言 `el.ownerDocument!==document`（Document-vs-Document 比较）：M 世界
+  `_zwDescOwnerDocument` accessor（part03:33408，configurable:true）仍读
+  `_zwOwnerDetDoc`＝detached 文档，未随 adopt 翻转。
+- 修形点移至 t8q 臂：纯 MEl（createElement 直产，非 `_zwParseEl`/`__zwIsParseEl`
+  快照来源）跳过物化——原位重章（ownerDocument accessor 重定义为 newDoc＋子树逐节点
+  同章）＋恒等 return；快照域（`_ensureMutTree` 转换来源）保持现物化行为不动
+  （bilibili npd.314 回归面）。Attr 翻转经 R327 动态 getter 随元素自动完成，零逐
+  Attr 处理（原结论保留）。
+- 「实现时先 3 行探针核断点形态」前提消解：断点已静态定谳＝t8q 早退（accessor
+  configurable，非 defineProperty 失败、非仅落表路径）。part06 hunk 域移至
+  ~12025-12095，与 k441（2789）仍不相交。
