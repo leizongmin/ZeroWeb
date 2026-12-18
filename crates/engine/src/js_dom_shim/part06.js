@@ -2910,8 +2910,13 @@
         if (v0.t === 'ns') {
           for (var ii = 0; ii < v0.v.length; ii++) ids = ids.concat(_zxStrVal(v0.v[ii]).split(/[\x20\x09\x0D\x0A]+/));
         } else ids = _zxToStr(v0, ctx).split(/[\x20\x09\x0D\x0A]+/);
-        // HTML 语境实现定义：按 id 属性查（spec 无 DTD 面）。
-        var rootDoc = _zxRootOf(ctx.node);
+        // HTML 语境实现定义：按 id 属性查（spec 无 DTD 面）。id() 语义＝context
+        // node 所在文档（XPath 1.0 §4.1 id()：same document as the context node）——
+        // ownerDocument 直取：detached/disconnected 上下文 parent 链断，_zxRootOf
+        // 返回节点自身 → getElementById 扫自身子树＝id() 空集（k441 根因，探针
+        // zz-k441-union-probe 定谳）；ownerDocument 缺席（document 上下文）回退
+        // 旧形树根。
+        var rootDoc = (ctx.node && ctx.node.ownerDocument) || _zxRootOf(ctx.node);
         var hits = [];
         var seenId = {};
         for (var jj = 0; jj < ids.length; jj++) {
