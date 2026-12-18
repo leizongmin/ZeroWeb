@@ -4006,6 +4006,20 @@ fn measure_text_content_with_baseline_inner(
     //（不含帧堆叠 y；005 div3 判例 10，帧堆叠形 20 错值）。转置宿主域
     //（ifc_vertical）坐标轴随宿主交换，last 通道未接维持 None（FIXME ⑰ 列域
     // 切片另勘）。
+    // 刀 k383㉘ R6928（css-overflow-4 §line-clamp × css-align-3 §4.2 last
+    // baseline）：line-clamp Count(n) 盒的「last baseline」取预算内末个可见
+    // 行盒——可见集 = 前 min(n, 行数) 行（与 R2431 `apply_line_clamp_cap` 截
+    // 断语义同源）。预算外行在 postprocess 期收缩隐藏（R2467 `apply_cross_
+    // block_line_clamp`），基线组若消费未裁末行会按不可见内容深锚错推同组项
+    //（line-clamp-001 判例：5 行内容 cap 3，末可见行基线 120 vs 未裁 200 →
+    // div got 190 want 110）。first 基线恒在预算内不动；Auto 钳制由块尺寸约
+    // 束驱动（布局期才可知），此处不预演。竖排叶早退臂维持 None（FIXME ⑰
+    // 列域切片）。FIXME: 嵌套块内容的逐行预算切片（line-clamp-001 item
+    // 15/19/23/25 形，行预算需经块链下传到子叶测量）未接。
+    let clamp_visible_budget = measure_style.and_then(|s| match s.line_clamp {
+        zero_style_system::property::types::LineClampComputedValue::Count(n) => Some(n as usize),
+        _ => None,
+    });
     let last_baseline = if ifc_vertical {
         None
     } else {
@@ -4014,8 +4028,11 @@ fn measure_text_content_with_baseline_inner(
                 f.text.chars().any(|c| !c.is_whitespace()) || (f.font_size == 0.0 && (f.width > 0.0 || f.height > 0.0))
             })
         };
-        inline_ctx
-            .lines
+        let visible_lines = match clamp_visible_budget {
+            Some(n) => &inline_ctx.lines[..n.min(inline_ctx.lines.len())],
+            None => &inline_ctx.lines[..],
+        };
+        visible_lines
             .iter()
             .rev()
             .find(|line| has_content(line))

@@ -4551,6 +4551,15 @@ fn build_subtree(
         }
     }
 
+    // 刀 k383㉘ R6928（css-overflow-4 §line-clamp × css-align-3 §4.2 last
+    // baseline）：line-clamp Count(n) 行预算入 taffy 样式——块基线链 last 记账
+    // 切片到预算内行（预算外行 postprocess 期收缩隐藏；flex-align-baseline-
+    // line-clamp-001 判例）。Auto 由块尺寸约束驱动（布局期才可知），converter
+    // 不预演。
+    if let zero_style_system::property::types::LineClampComputedValue::Count(n) = computed.line_clamp {
+        taffy_style.line_clamp_max_lines = Some(n);
+    }
+
     // R5158（CSS Overflow 3 §3.3 body→viewport 传播的 taffy 半边）：html 两轴 visible
     // 且 body 非 visible 时，body 的 used overflow = visible（R3923 已在 engine.rs 落实
     // LayoutBox 层——裁剪与 postprocess BFC 判定归位），但 taffy 样式仍按 computed

@@ -1173,3 +1173,7 @@ mod r6925_strut_last_baseline_pin;
 /// `align-items: last baseline` 归一 BASELINE 后容器 flavor 旗保真——行向基线
 /// 消费/组拆分按旗取 last 通道——flex-align-baseline-006/007 三项 20/0/55。
 mod r6927_zone_baseline_flavor_pin;
+/// R6928 line-clamp last 基线预算切片钉测（k383㉘）：line-clamp Count(n) 叶测
+/// 量末基线取预算内末可见行盒——flex-align-baseline-line-clamp-001 三判例
+/// 30/110/70（110 判别域 vs 未裁 190 形）。
+mod r6928_line_clamp_last_baseline_pin;

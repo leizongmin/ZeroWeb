@@ -482,6 +482,13 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// 项 = last 组」取 last 基线通道（flex-align-baseline-006/007 判例）。仅
     /// zone 根置位；域外容器走 converter LAST_BASELINE 直映不经此旗。
     pub zone_align_baseline_last: bool,
+    /// 刀 k383㉘ R6928（css-overflow-4 §line-clamp × css-align-3 §4.2 last
+    /// baseline）：line-clamp Count(n) 容器的行预算——块布局基线链据此切片，
+    /// last 流内基线只取预算内子（预算外行 postprocess 期收缩隐藏，基线组若
+    /// 消费未裁末行会按不可见内容深锚错推同组项；line-clamp-001 判例）。
+    /// None = 无钳制或 Auto（Auto 由块尺寸约束驱动，布局期才可知，converter
+    /// 不预演）；engine converter 从 computed.line_clamp 置位。
+    pub line_clamp_max_lines: Option<u32>,
 
     // Overflow properties
     /// How children overflowing their container should affect layout
@@ -656,6 +663,7 @@ impl<S: CheapCloneStr> Style<S> {
         vertical_writing_mode_rl: false,
         orthogonal_flex_root: false,
         zone_align_baseline_last: false,
+        line_clamp_max_lines: None,
         overflow: Point {
             x: Overflow::Visible,
             y: Overflow::Visible,
@@ -909,6 +917,12 @@ impl<S: CheapCloneStr> BlockContainerStyle for Style<S> {
     fn container_vertical_writing_mode(&self) -> bool {
         self.vertical_writing_mode
     }
+
+    /// 刀 k383㉘ R6928：line-clamp 行预算（见 [`Style::line_clamp_max_lines`]）。
+    #[inline(always)]
+    fn line_clamp_max_lines(&self) -> Option<u32> {
+        self.line_clamp_max_lines
+    }
 }
 
 #[cfg(feature = "block_layout")]
@@ -936,6 +950,11 @@ impl<T: BlockContainerStyle> BlockContainerStyle for &'_ T {
     #[inline(always)]
     fn container_vertical_writing_mode(&self) -> bool {
         (*self).container_vertical_writing_mode()
+    }
+
+    #[inline(always)]
+    fn line_clamp_max_lines(&self) -> Option<u32> {
+        (*self).line_clamp_max_lines()
     }
 }
 
@@ -1424,6 +1443,7 @@ mod tests {
             vertical_writing_mode_rl: false,
             orthogonal_flex_root: false,
             zone_align_baseline_last: false,
+            line_clamp_max_lines: None,
             overflow: Default::default(),
             scrollbar_width: 0.0,
             position: Default::default(),

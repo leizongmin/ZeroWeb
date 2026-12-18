@@ -458,6 +458,9 @@ fn compute_inner(
     // 刀 k383㉕ R6925：交换帧容器旗同样提前捕捉（基线链落位换算轴，:6xx 传入
     // perform_final——style 代理借用 tree，不能活到 &mut tree 调用点）。
     let container_vertical = style.container_vertical_writing_mode();
+    // 刀 k383㉘ R6928：clamp 行预算同样提前捕捉（同款 style 代理存活约束，:6xx
+    // 传入 perform_final 切片基线链）。
+    let line_clamp_budget = style.line_clamp_max_lines();
     let pct_side_basis = if pct_base_is_height {
         parent_size.height
     } else {
@@ -680,6 +683,7 @@ fn compute_inner(
             own_margins_collapse_with_children,
             block_ctx,
             container_vertical,
+            line_clamp_budget,
         );
 
     // Root BFCs contain floats
@@ -1053,6 +1057,9 @@ fn perform_final_layout_on_in_flow_children(
     // 转置（帧 y = 物理 x），基线链落位换算取子的帧 x（= 物理 y）而非帧 y
     //（= 物理 x，混轴毒化：flex-align-baseline-005 div3 实证 li=20 应 10）。
     chain_frame_transposed: bool,
+    // 刀 k383㉘ R6928（css-overflow-4 §line-clamp × css-align-3 §4.2）：clamp
+    // 容器行预算——None = 无钳制（链全量记账）。
+    line_clamp_budget: Option<u32>,
 ) -> (
     Size<f32>,
     f32,
@@ -1101,6 +1108,15 @@ fn perform_final_layout_on_in_flow_children(
     // 刀 k383㉕ R6925（css-align-3 §4.2 last baseline 链）：末流内子的 last 基线
     // 记账——逐流内子覆盖写，循环结束即末流内子值（无流内子维持 None）。
     let mut last_inflow_baseline = Option::<f32>::None;
+    // 刀 k383㉘ R6928（css-overflow-4 §line-clamp × css-align-3 §4.2 last
+    // baseline）：clamp 容器 last 链只记账预算内行——行消耗按流内子盒高近似
+    //（高 > 0 的子耗一行，零高 br 类同线终结子不耗），预算耗尽后的子不再覆盖
+    // last 记账（预算外行 postprocess 期收缩隐藏，消费未裁末行会让基线组按不
+    // 可见内容深锚错推同组项，line-clamp-001 判例 want 130 got 210 形）。
+    // first 链恒在预算内不动。FIXME: 行消耗计数是原子单行子近似——嵌套块内容
+    // 的逐行预算切片（子内部分可见行）需行模型下传，见 k38329 NOTES 预算通
+    // 道设计（line-clamp-001 item 15/19/23/25 形）。
+    let mut clamp_lines_seen = 0u32;
 
     #[cfg(feature = "float_layout")]
     let mut has_active_floats = block_ctx.has_active_floats(committed_y_offset);
@@ -1583,11 +1599,29 @@ fn perform_final_layout_on_in_flow_children(
             // 基线 60 ＋ content inset 10 ＝ 70，flex 层 margin＋border 叠加后 85
             //（want plain offset 55 的组锚真值；旧口径跌回首行 45 使组锚 −20 整组
             // 错抬）。
-            last_inflow_baseline = item_layout
-                .last_baselines
-                .y
-                .or(item_layout.first_baselines.y)
-                .map(|b| chain_baseline_y + b);
+            // R6928 切片：预算内「行主」子（高 > 0，一行一个原子子）照常覆盖 last
+            // 记账；预算耗尽后不再覆盖。零高子（br 类同线终结子）既不耗预算也
+            // 不覆盖——其自身无基线，覆盖会把已记账的末可见行基线清回 None。
+            // 非切片链（无钳制/竖排帧）维持 k383㉕ 逐流内子覆盖写语义恒等。
+            let slice_clamp_chain = line_clamp_budget.is_some() && !chain_frame_transposed;
+            if slice_clamp_chain {
+                if item_layout.size.height > 0.0 {
+                    clamp_lines_seen += 1;
+                    if clamp_lines_seen <= line_clamp_budget.unwrap_or(0) {
+                        last_inflow_baseline = item_layout
+                            .last_baselines
+                            .y
+                            .or(item_layout.first_baselines.y)
+                            .map(|b| chain_baseline_y + b);
+                    }
+                }
+            } else {
+                last_inflow_baseline = item_layout
+                    .last_baselines
+                    .y
+                    .or(item_layout.first_baselines.y)
+                    .map(|b| chain_baseline_y + b);
+            }
 
             // Defer `set_unrounded_layout` to the post-loop pass in `compute_inner` so that
             // `align-content` can shift `location.y` before the layout is committed to the tree.

@@ -41,6 +41,15 @@ pub trait BlockContainerStyle: CoreStyle {
     fn container_vertical_writing_mode(&self) -> bool {
         false
     }
+
+    /// 刀 k383㉘ R6928（css-overflow-4 §line-clamp × css-align-3 §4.2 last
+    /// baseline）：line-clamp Count(n) 容器的行预算——块基线链的 last 流内
+    /// 记账只取预算内子。默认 None（无钳制，链全量记账）。engine converter
+    /// 从 computed.line_clamp 置位。
+    #[inline(always)]
+    fn line_clamp_max_lines(&self) -> Option<u32> {
+        None
+    }
 }
 
 /// The set of styles required for a Block layout item (child of a Block container)
