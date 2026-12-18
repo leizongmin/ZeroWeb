@@ -27,6 +27,13 @@ pub trait FlexboxContainerStyle: CoreStyle {
     fn vertical_writing_mode(&self) -> bool {
         Style::<Self::CustomIdent>::DEFAULT.vertical_writing_mode
     }
+    /// 刀 k383㉗（css-align-3 §4.2 baseline-position flavor）：R6922 zone 根容器
+    /// 级 `last baseline` flavor（关键字已被 tree.rs GEN5 归一映射 BASELINE，
+    /// 本旗保真）；仅 zone 根置位，默认 false。
+    #[inline(always)]
+    fn zone_align_baseline_last(&self) -> bool {
+        Style::<Self::CustomIdent>::DEFAULT.zone_align_baseline_last
+    }
 
     // Alignment properties
 

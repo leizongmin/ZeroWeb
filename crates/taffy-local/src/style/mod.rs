@@ -476,6 +476,12 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// = 0，flex-one-sets-flex-basis-to-zero-px want 14 got 0 实证）。vrl+rtl 等域内
     /// flex 容器（交换帧通道）与 htb flex 不置位。
     pub orthogonal_flex_root: bool,
+    /// 刀 k383㉗（css-align-3 §4.2 baseline-position flavor）：R6922 zone 免交换
+    /// 臂把容器级 `last baseline` 归一映射 taffy BASELINE（tree.rs GEN5 组臂消费
+    /// 的关键字形态），本旗保留 flavor——flex 行向基线消费/组拆分按「inherited
+    /// 项 = last 组」取 last 基线通道（flex-align-baseline-006/007 判例）。仅
+    /// zone 根置位；域外容器走 converter LAST_BASELINE 直映不经此旗。
+    pub zone_align_baseline_last: bool,
 
     // Overflow properties
     /// How children overflowing their container should affect layout
@@ -649,6 +655,7 @@ impl<S: CheapCloneStr> Style<S> {
         vertical_writing_mode: false,
         vertical_writing_mode_rl: false,
         orthogonal_flex_root: false,
+        zone_align_baseline_last: false,
         overflow: Point {
             x: Overflow::Visible,
             y: Overflow::Visible,
@@ -1046,6 +1053,10 @@ impl<S: CheapCloneStr> FlexboxContainerStyle for Style<S> {
         self.vertical_writing_mode
     }
     #[inline(always)]
+    fn zone_align_baseline_last(&self) -> bool {
+        self.zone_align_baseline_last
+    }
+    #[inline(always)]
     fn flex_direction(&self) -> FlexDirection {
         self.flex_direction
     }
@@ -1076,6 +1087,10 @@ impl<T: FlexboxContainerStyle> FlexboxContainerStyle for &'_ T {
     #[inline(always)]
     fn vertical_writing_mode(&self) -> bool {
         (**self).vertical_writing_mode()
+    }
+    #[inline(always)]
+    fn zone_align_baseline_last(&self) -> bool {
+        (**self).zone_align_baseline_last()
     }
     #[inline(always)]
     fn flex_direction(&self) -> FlexDirection {
@@ -1406,8 +1421,9 @@ mod tests {
             clear: Default::default(),
             direction: Default::default(),
             vertical_writing_mode: false,
-        vertical_writing_mode_rl: false,
+            vertical_writing_mode_rl: false,
             orthogonal_flex_root: false,
+            zone_align_baseline_last: false,
             overflow: Default::default(),
             scrollbar_width: 0.0,
             position: Default::default(),

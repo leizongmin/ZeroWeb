@@ -4868,6 +4868,14 @@ fn build_subtree(
             zero_css_parser::values::AlignmentValue::Baseline | zero_css_parser::values::AlignmentValue::LastBaseline
         ) {
             taffy_style.align_items = Some(taffy::style::AlignItems::BASELINE);
+            // 刀 k383㉗（css-align-3 §4.2 baseline-position flavor）：归一吞掉了
+            // first/last flavor，并行旗保真——flex 基线消费/组拆分按此把继承项
+            // 归入 last 组（flex-align-baseline-006/007 判例：zone 根
+            // align-items: last baseline 的项须消费 last 基线通道）。
+            taffy_style.zone_align_baseline_last = matches!(
+                computed.align_items,
+                zero_css_parser::values::AlignmentValue::LastBaseline
+            );
         }
         // 正交根标记（css-writing-modes-3 §5.2）：taffy 块布局不把父 stretch 宽当
         // known 传下——正交子盒块轴 extent = fit-content，column 族翻译后主轴

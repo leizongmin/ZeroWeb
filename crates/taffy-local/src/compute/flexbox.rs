@@ -132,6 +132,11 @@ struct FlexItem {
     /// outer_target_size）。
     column_measured_cross: f32,
 
+    /// 刀 k383㉗（css-align-3 §4.2 baseline-position flavor）：本项的基线消费
+    /// flavor 是否 last——显式 `align-self` 取自身关键字，否则继承容器 flavor
+    /// 旗（R6922 zone 归一后关键字恒 Baseline，flavor 由容器旗承载）。
+    baseline_last_flavor: bool,
+
     /// A temporary value for the main offset
     ///
     /// Offset is the relative position from the item's natural flow position based on
@@ -196,6 +201,10 @@ struct AlgoConstants {
     gap: Size<f32>,
     /// The align_items property of this node
     align_items: AlignItems,
+    /// 刀 k383㉗（css-align-3 §4.2 baseline-position flavor）：容器级
+    /// `last baseline` flavor（R6922 zone 归一后关键字形态不变，本旗保真）；
+    /// 未显式设 align-self 的项按此入 last 基线组。
+    align_items_baseline_last: bool,
     /// The align_content property of this node
     align_content: AlignContent,
     /// The justify_content property of this node
@@ -589,9 +598,7 @@ fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inp
     // 3P/3F recon 实证）；盒内真基线（overflow-001 inner 45/盒深 110）不触
     // 钳，csswg-drafts#7660 真基线参与保留。仅钳底缘方向；负基线下缘钳制无
     // corpus 驱动不扩（FIXME: css-flexbox-1 §8.5 双缘钳制）。
-    let clamp_export_baseline = |b: Option<f32>| -> Option<f32> {
-        b.map(|v| v.min(constants.container_size.height))
-    };
+    let clamp_export_baseline = |b: Option<f32>| -> Option<f32> { b.map(|v| v.min(constants.container_size.height)) };
     let first_vertical_baseline = clamp_export_baseline(first_vertical_baseline);
     let last_vertical_baseline = clamp_export_baseline(last_vertical_baseline);
 
@@ -642,6 +649,7 @@ fn compute_constants(
     };
 
     let align_items = style.align_items().unwrap_or(AlignItems::STRETCH);
+    let align_items_baseline_last = style.zone_align_baseline_last();
     let align_content = style.align_content().unwrap_or(AlignContent::STRETCH);
     let justify_content = style.justify_content();
     let layout_direction = style.direction();
@@ -695,6 +703,7 @@ fn compute_constants(
         content_box_inset,
         scrollbar_gutter,
         align_items,
+        align_items_baseline_last,
         align_content,
         justify_content,
         node_outer_size,
@@ -745,10 +754,7 @@ fn generate_anonymous_flex_items(
                 // 支全组模型（facing 锚，见 column_face_eligible）。
                 let align_self = child_style.align_self().unwrap_or(constants.align_items);
                 let eligible = column_face_eligible(constants, &child_style);
-                if !constants.is_row
-                    && align_self.keyword == AlignItemsKeyword::LastBaseline
-                    && !eligible
-                {
+                if !constants.is_row && align_self.keyword == AlignItemsKeyword::LastBaseline && !eligible {
                     AlignSelf::STRETCH
                 } else {
                     align_self
@@ -802,6 +808,13 @@ fn generate_anonymous_flex_items(
                     }
                 },
                 column_measured_cross: 0.0,
+                // 刀 k383㉗：基线消费 flavor 旗——显式 align-self 取自身关键字
+                //（LastBaseline = true），否则继承容器 flavor 旗（R6922 zone 归一
+                // 后继承关键字恒 Baseline，last flavor 由容器旗承载）。
+                baseline_last_flavor: match child_style.align_self() {
+                    Some(align) => align.keyword == AlignItemsKeyword::LastBaseline,
+                    None => constants.align_items_baseline_last,
+                },
                 overflow: child_style.overflow(),
                 scrollbar_width: child_style.scrollbar_width(),
                 flex_grow: child_style.flex_grow(),
@@ -1886,6 +1899,16 @@ fn demote_column_baseline_child(child: &mut FlexItem) {
     child.column_baseline_face = None;
 }
 
+/// 刀 k383㉗（css-align-3 §4.2 baseline-position flavor）：本项基线消费是否取
+/// **last** 通道——显式 LAST_BASELINE 关键字（k383⑱ converter 直映臂），或
+/// R6922 zone 归一 BASELINE 关键字 + 容器 last flavor 旗（未显式 align-self
+/// 的继承项；flex-align-baseline-006/007 判例）。显式 Baseline 关键字恒 first。
+#[inline]
+fn item_baseline_wants_last(child: &FlexItem) -> bool {
+    child.align_self.keyword == AlignItemsKeyword::LastBaseline
+        || (child.align_self.keyword == AlignItemsKeyword::Baseline && child.baseline_last_flavor)
+}
+
 #[inline]
 fn calculate_children_base_lines(
     tree: &mut impl LayoutFlexboxContainer,
@@ -1910,9 +1933,17 @@ fn calculate_children_base_lines(
             // 基线共享要求 ≥2 参与项（css-flexbox-1 §8.3：单参与者 no-op）——
             // 回退臂按关键字还原 ⑱ 时代位形（last→STRETCH 代理 / first→
             // FLEX_START 路由），置零 baseline 防 extent 毒化。
-            let line_baseline_child_count = line.items.iter().filter(|child| child_is_baseline_participant(child)).count();
+            let line_baseline_child_count = line
+                .items
+                .iter()
+                .filter(|child| child_is_baseline_participant(child))
+                .count();
             if line_baseline_child_count <= 1 {
-                for child in line.items.iter_mut().filter(|child| child_is_baseline_participant(child)) {
+                for child in line
+                    .items
+                    .iter_mut()
+                    .filter(|child| child_is_baseline_participant(child))
+                {
                     demote_column_baseline_child(child);
                 }
                 continue;
@@ -1949,16 +1980,17 @@ fn calculate_children_base_lines(
                 // 关键字回退臂；深度非有限/负（基线落 margin box 交叉起点外侧，
                 // §4.2 无基线共享资格）→ 同臂。
                 let x = if child.align_self.keyword == AlignItemsKeyword::LastBaseline {
-                    measured_size_and_baselines.last_baselines.x.or(measured_size_and_baselines.first_baselines.x)
+                    measured_size_and_baselines
+                        .last_baselines
+                        .x
+                        .or(measured_size_and_baselines.first_baselines.x)
                 } else {
                     measured_size_and_baselines.first_baselines.x
                 };
                 let depth = x.map(|x| child.margin.left + x);
                 // 结构物理交叉宽（border-box）优先取测量导出通道（x 钩同源
                 // n×lh 真值）；size.height 槽是转置帧行进残值，不可作 outer。
-                child.column_measured_cross = measured_size_and_baselines
-                    .column_cross_size
-                    .unwrap_or(0.0);
+                child.column_measured_cross = measured_size_and_baselines.column_cross_size.unwrap_or(0.0);
                 match depth {
                     Some(d) if d.is_finite() && d >= 0.0 => child.baseline = d,
                     _ => demote_column_baseline_child(child),
@@ -1973,7 +2005,11 @@ fn calculate_children_base_lines(
         // 刀 k383⑱（css-align-3 §4.2/§9.2）：last baseline 参与项与 first baseline
         // 同为基线共享参与者，各自成组（first/last baseline-sharing groups 组内
         // 共享、组间独立——行高与定位两端均按组求 max）。
-        let line_baseline_child_count = line.items.iter().filter(|child| child_is_baseline_participant(child)).count();
+        let line_baseline_child_count = line
+            .items
+            .iter()
+            .filter(|child| child_is_baseline_participant(child))
+            .count();
         if line_baseline_child_count <= 1 {
             continue;
         }
@@ -2019,7 +2055,7 @@ fn calculate_children_base_lines(
             // 刀 k383⑱（css-align-3 §4.2）：last baseline 参与项取项的 **last** 基线
             // 深度（嵌套 flex 容器走其 §8.5 last 导出通道；无导出回退 first——单行
             // 叶 first≡last——再回退盒底）。first 参与项通道不变。
-            child.baseline = if child.align_self.keyword == AlignItemsKeyword::LastBaseline {
+            child.baseline = if item_baseline_wants_last(child) {
                 measured_size_and_baselines
                     .last_baselines
                     .y
@@ -2109,7 +2145,7 @@ fn calculate_cross_size(flex_lines: &mut [FlexLine], node_size: Size<Option<f32>
                 let mut max_descent: Option<f32> = None;
                 for child in line.items.iter() {
                     if !child_is_baseline_participant(child)
-                        || (child.align_self.keyword == AlignItemsKeyword::LastBaseline) != want_last
+                        || item_baseline_wants_last(child) != want_last
                         || child.margin_is_auto.cross_start(constants.dir)
                         || child.margin_is_auto.cross_end(constants.dir)
                     {
@@ -2331,10 +2367,7 @@ fn distribute_remaining_free_space(flex_lines: &mut [FlexLine], constants: &Algo
 fn group_baseline_max(line: &FlexLine, want_last: bool) -> Option<f32> {
     line.items
         .iter()
-        .filter(|child| {
-            child_is_baseline_participant(child)
-                && (child.align_self.keyword == AlignItemsKeyword::LastBaseline) == want_last
-        })
+        .filter(|child| child_is_baseline_participant(child) && item_baseline_wants_last(child) == want_last)
         .map(|child| child.baseline)
         .fold(None, |acc: Option<f32>, x| Some(acc.map_or(x, |a| a.max(x))))
 }
@@ -2396,15 +2429,11 @@ fn resolve_cross_axis_auto_margins(flex_lines: &mut [FlexLine], constants: &Algo
                 };
                 let contribution = outer - child.baseline;
                 if column_baseline_faces_end(child) {
-                    end_depth_max =
-                        Some(end_depth_max.map_or(child.baseline, |m: f32| m.max(child.baseline)));
-                    end_contrib_max =
-                        Some(end_contrib_max.map_or(contribution, |m: f32| m.max(contribution)));
+                    end_depth_max = Some(end_depth_max.map_or(child.baseline, |m: f32| m.max(child.baseline)));
+                    end_contrib_max = Some(end_contrib_max.map_or(contribution, |m: f32| m.max(contribution)));
                 } else {
-                    start_depth_max =
-                        Some(start_depth_max.map_or(child.baseline, |m: f32| m.max(child.baseline)));
-                    start_contrib_max =
-                        Some(start_contrib_max.map_or(contribution, |m: f32| m.max(contribution)));
+                    start_depth_max = Some(start_depth_max.map_or(child.baseline, |m: f32| m.max(child.baseline)));
+                    start_contrib_max = Some(start_contrib_max.map_or(contribution, |m: f32| m.max(contribution)));
                 }
             }
             // wrap-reverse 交叉轴反向（css-flexbox-1 §5.3）：组锚**公式形式**互
@@ -2539,7 +2568,7 @@ fn align_flex_items_along_cross_axis(
         // 参与形态取 first/last 基线深度。
         AlignItemsKeyword::Baseline | AlignItemsKeyword::LastBaseline => {
             if constants.is_row {
-                let group_max = if child.align_self.keyword == AlignItemsKeyword::LastBaseline {
+                let group_max = if item_baseline_wants_last(child) {
                     max_last_baseline
                 } else {
                     max_first_baseline
@@ -2739,12 +2768,18 @@ fn calculate_flex_item(
     if direction.is_row() {
         let baseline_offset_cross =
             total_offset_cross + item.offset_cross + effective_line_offset_cross + item.margin.cross_start(direction);
-        let inner_baseline = layout_output.first_baselines.y.unwrap_or_else(|| synthesized_baseline(item));
+        let inner_baseline = layout_output
+            .first_baselines
+            .y
+            .unwrap_or_else(|| synthesized_baseline(item));
         item.baseline = baseline_offset_cross + inner_baseline;
         item.last_baseline = baseline_offset_cross + inner_last_baseline;
     } else {
         let baseline_offset_main = *total_offset_main + item.offset_main + item.margin.main_start(direction);
-        let inner_baseline = layout_output.first_baselines.y.unwrap_or_else(|| synthesized_baseline(item));
+        let inner_baseline = layout_output
+            .first_baselines
+            .y
+            .unwrap_or_else(|| synthesized_baseline(item));
         item.baseline = baseline_offset_main + inner_baseline;
         item.last_baseline = baseline_offset_main + inner_last_baseline;
     }
@@ -3508,20 +3543,28 @@ fn sum_axis_gaps(gap: f32, num_items: usize) -> f32 {
 // 区分旧实现（旧码对应位置 35/55/55，见各钉注释）。
 #[cfg(test)]
 mod k38317_baseline_pins {
+    use crate::TaffyTree;
     use crate::geometry::{Rect, Size};
     use crate::style::{AlignItems, AvailableSpace, Display, FlexDirection, LengthPercentage, Style};
-    use crate::tree::MeasureBaselines;
     use crate::style_helpers::{auto, length};
-    use crate::TaffyTree;
+    use crate::tree::MeasureBaselines;
 
     fn all_sides(v: f32) -> Rect<LengthPercentage> {
-        Rect { left: length(v), right: length(v), top: length(v), bottom: length(v) }
+        Rect {
+            left: length(v),
+            right: length(v),
+            top: length(v),
+            bottom: length(v),
+        }
     }
 
     fn fixed_leaf(width: f32, height: f32) -> Style {
         Style {
             display: Display::Flex,
-            size: Size { width: length(width), height: length(height) },
+            size: Size {
+                width: length(width),
+                height: length(height),
+            },
             ..Default::default()
         }
     }
@@ -3530,7 +3573,10 @@ mod k38317_baseline_pins {
     fn baseline_row(width: f32, height: f32) -> Style {
         Style {
             display: Display::Flex,
-            size: Size { width: length(width), height: length(height) },
+            size: Size {
+                width: length(width),
+                height: length(height),
+            },
             align_items: Some(AlignItems::BASELINE),
             ..Default::default()
         }
@@ -3546,14 +3592,20 @@ mod k38317_baseline_pins {
         let a1 = taffy
             .new_leaf(Style {
                 display: Display::Flex,
-                size: Size { width: length(20.0_f32), height: auto() },
+                size: Size {
+                    width: length(20.0_f32),
+                    height: auto(),
+                },
                 ..Default::default()
             })
             .unwrap();
         let a2 = taffy
             .new_leaf(Style {
                 display: Display::Flex,
-                size: Size { width: length(20.0_f32), height: auto() },
+                size: Size {
+                    width: length(20.0_f32),
+                    height: auto(),
+                },
                 ..Default::default()
             })
             .unwrap();
@@ -3561,7 +3613,10 @@ mod k38317_baseline_pins {
             .new_with_children(
                 Style {
                     display: Display::Flex,
-                    size: Size { width: auto(), height: auto() },
+                    size: Size {
+                        width: auto(),
+                        height: auto(),
+                    },
                     padding: all_sides(10.0),
                     border: all_sides(5.0),
                     ..Default::default()
@@ -3570,7 +3625,9 @@ mod k38317_baseline_pins {
             )
             .unwrap();
         let leaf = taffy.new_leaf(fixed_leaf(20.0, 10.0)).unwrap();
-        let root = taffy.new_with_children(baseline_row(200.0, 100.0), &[leaf, inner]).unwrap();
+        let root = taffy
+            .new_with_children(baseline_row(200.0, 100.0), &[leaf, inner])
+            .unwrap();
 
         taffy
             .compute_layout_with_measure(
@@ -3581,9 +3638,21 @@ mod k38317_baseline_pins {
                 },
                 move |_, _, node, _, _| {
                     if node == a1 {
-                        (Size { width: 20.0, height: 10.0 }, MeasureBaselines::NONE)
+                        (
+                            Size {
+                                width: 20.0,
+                                height: 10.0,
+                            },
+                            MeasureBaselines::NONE,
+                        )
                     } else if node == a2 {
-                        (Size { width: 20.0, height: 30.0 }, MeasureBaselines::NONE)
+                        (
+                            Size {
+                                width: 20.0,
+                                height: 30.0,
+                            },
+                            MeasureBaselines::NONE,
+                        )
                     } else {
                         (Size::ZERO, MeasureBaselines::NONE)
                     }
@@ -3609,7 +3678,10 @@ mod k38317_baseline_pins {
                 Style {
                     display: Display::Flex,
                     flex_direction: FlexDirection::ColumnReverse,
-                    size: Size { width: length(40.0_f32), height: length(80.0_f32) },
+                    size: Size {
+                        width: length(40.0_f32),
+                        height: length(80.0_f32),
+                    },
                     padding: all_sides(10.0),
                     border: all_sides(5.0),
                     ..Default::default()
@@ -3618,7 +3690,9 @@ mod k38317_baseline_pins {
             )
             .unwrap();
         let leaf = taffy.new_leaf(fixed_leaf(20.0, 10.0)).unwrap();
-        let root = taffy.new_with_children(baseline_row(200.0, 100.0), &[leaf, inner]).unwrap();
+        let root = taffy
+            .new_with_children(baseline_row(200.0, 100.0), &[leaf, inner])
+            .unwrap();
 
         taffy
             .compute_layout(
@@ -3648,7 +3722,10 @@ mod k38317_baseline_pins {
             .new_with_children(
                 Style {
                     display: Display::Flex,
-                    size: Size { width: auto(), height: auto() },
+                    size: Size {
+                        width: auto(),
+                        height: auto(),
+                    },
                     align_items: Some(AlignItems::BASELINE),
                     padding: all_sides(10.0),
                     border: all_sides(5.0),
@@ -3658,7 +3735,9 @@ mod k38317_baseline_pins {
             )
             .unwrap();
         let leaf = taffy.new_leaf(fixed_leaf(20.0, 10.0)).unwrap();
-        let root = taffy.new_with_children(baseline_row(200.0, 100.0), &[leaf, inner]).unwrap();
+        let root = taffy
+            .new_with_children(baseline_row(200.0, 100.0), &[leaf, inner])
+            .unwrap();
 
         taffy
             .compute_layout(
@@ -3683,19 +3762,27 @@ mod k38317_baseline_pins {
 // y 30）。
 #[cfg(test)]
 mod k38318_last_baseline_pins {
+    use crate::TaffyTree;
     use crate::geometry::{Rect, Size};
     use crate::style::{AlignItems, AvailableSpace, Display, FlexDirection, FlexWrap, LengthPercentage, Style};
     use crate::style_helpers::{auto, length};
-    use crate::TaffyTree;
 
     fn all_sides(v: f32) -> Rect<LengthPercentage> {
-        Rect { left: length(v), right: length(v), top: length(v), bottom: length(v) }
+        Rect {
+            left: length(v),
+            right: length(v),
+            top: length(v),
+            bottom: length(v),
+        }
     }
 
     fn fixed_leaf(width: f32, height: f32) -> Style {
         Style {
             display: Display::Flex,
-            size: Size { width: length(width), height: length(height) },
+            size: Size {
+                width: length(width),
+                height: length(height),
+            },
             ..Default::default()
         }
     }
@@ -3704,7 +3791,10 @@ mod k38318_last_baseline_pins {
     fn last_baseline_row(width: f32, height: f32) -> Style {
         Style {
             display: Display::Flex,
-            size: Size { width: length(width), height: length(height) },
+            size: Size {
+                width: length(width),
+                height: length(height),
+            },
             align_items: Some(AlignItems::LAST_BASELINE),
             ..Default::default()
         }
@@ -3725,14 +3815,19 @@ mod k38318_last_baseline_pins {
                 Style {
                     display: Display::Flex,
                     flex_direction: FlexDirection::Column,
-                    size: Size { width: auto(), height: auto() },
+                    size: Size {
+                        width: auto(),
+                        height: auto(),
+                    },
                     ..Default::default()
                 },
                 &[n1, n2],
             )
             .unwrap();
         let probe = taffy.new_leaf(fixed_leaf(20.0, 10.0)).unwrap();
-        let root = taffy.new_with_children(last_baseline_row(200.0, 100.0), &[probe, nested]).unwrap();
+        let root = taffy
+            .new_with_children(last_baseline_row(200.0, 100.0), &[probe, nested])
+            .unwrap();
 
         taffy
             .compute_layout(
@@ -3765,7 +3860,10 @@ mod k38318_last_baseline_pins {
                     display: Display::Flex,
                     flex_direction: FlexDirection::Row,
                     flex_wrap: FlexWrap::WrapReverse,
-                    size: Size { width: length(50.0_f32), height: auto() },
+                    size: Size {
+                        width: length(50.0_f32),
+                        height: auto(),
+                    },
                     padding: all_sides(0.0),
                     ..Default::default()
                 },
@@ -3773,7 +3871,9 @@ mod k38318_last_baseline_pins {
             )
             .unwrap();
         let probe = taffy.new_leaf(fixed_leaf(20.0, 10.0)).unwrap();
-        let root = taffy.new_with_children(last_baseline_row(200.0, 100.0), &[probe, wrapped]).unwrap();
+        let root = taffy
+            .new_with_children(last_baseline_row(200.0, 100.0), &[probe, wrapped])
+            .unwrap();
 
         taffy
             .compute_layout(
@@ -3799,31 +3899,60 @@ mod k38318_last_baseline_pins {
 // （旧码跳过步骤 2 直落步骤 3/4 回退，读非参与项基线：探针 y 18/88）。
 #[cfg(test)]
 mod k38320_step2_baseline_export_pins {
+    use crate::TaffyTree;
     use crate::geometry::{Rect, Size};
     use crate::style::{AlignItems, AvailableSpace, Display, FlexWrap, LengthPercentage, LengthPercentageAuto, Style};
     use crate::style_helpers::{auto, length};
-    use crate::TaffyTree;
 
     fn all_sides(v: f32) -> Rect<LengthPercentage> {
-        Rect { left: length(v), right: length(v), top: length(v), bottom: length(v) }
+        Rect {
+            left: length(v),
+            right: length(v),
+            top: length(v),
+            bottom: length(v),
+        }
     }
 
     fn margin_block(v: f32) -> Rect<LengthPercentageAuto> {
-        Rect { left: length(0.0_f32), right: length(0.0_f32), top: length(v), bottom: length(v) }
+        Rect {
+            left: length(0.0_f32),
+            right: length(0.0_f32),
+            top: length(v),
+            bottom: length(v),
+        }
     }
 
     fn fixed_leaf(taffy: &mut TaffyTree<()>, size: f32) -> crate::tree::NodeId {
-        taffy.new_leaf(Style { size: Size { width: length(size), height: length(size) }, ..Default::default() }).unwrap()
+        taffy
+            .new_leaf(Style {
+                size: Size {
+                    width: length(size),
+                    height: length(size),
+                },
+                ..Default::default()
+            })
+            .unwrap()
     }
 
     /// flex-003 形内层：宽 170（内容 140）wrap、padding 10 border 5 gap 10、
     /// 六项 10/30/50/60/40/20（30/40 带 margin-block 10px 显式 self_kw）。
     fn inner_wrap(taffy: &mut TaffyTree<()>, wrap: FlexWrap, self_kw: AlignItems) -> crate::tree::NodeId {
         let mut items = Vec::new();
-        for (fs, explicit) in [(10.0_f32, false), (30.0, true), (50.0, false), (60.0, false), (40.0, true), (20.0, false)] {
+        for (fs, explicit) in [
+            (10.0_f32, false),
+            (30.0, true),
+            (50.0, false),
+            (60.0, false),
+            (40.0, true),
+            (20.0, false),
+        ] {
             let child = fixed_leaf(taffy, fs);
             let style = if explicit {
-                Style { margin: margin_block(10.0), align_self: Some(self_kw), ..Default::default() }
+                Style {
+                    margin: margin_block(10.0),
+                    align_self: Some(self_kw),
+                    ..Default::default()
+                }
             } else {
                 Style::default()
             };
@@ -3834,7 +3963,10 @@ mod k38320_step2_baseline_export_pins {
                 Style {
                     display: Display::Flex,
                     flex_wrap: wrap,
-                    size: Size { width: length(170.0_f32), height: auto() },
+                    size: Size {
+                        width: length(170.0_f32),
+                        height: auto(),
+                    },
                     padding: all_sides(10.0),
                     border: all_sides(5.0),
                     gap: length(10.0),
@@ -3847,14 +3979,21 @@ mod k38320_step2_baseline_export_pins {
 
     /// §8.5 形外层：first/last 基线行（内容 200，padding 10 border 3），探针
     /// 叶 20×20 + inner。
-    fn baseline_row(taffy: &mut TaffyTree<()>, kw: AlignItems, inner: crate::tree::NodeId) -> (crate::tree::NodeId, crate::tree::NodeId) {
+    fn baseline_row(
+        taffy: &mut TaffyTree<()>,
+        kw: AlignItems,
+        inner: crate::tree::NodeId,
+    ) -> (crate::tree::NodeId, crate::tree::NodeId) {
         let probe = fixed_leaf(taffy, 20.0);
         let root = taffy
             .new_with_children(
                 Style {
                     display: Display::Flex,
                     align_items: Some(kw),
-                    size: Size { width: length(230.0_f32), height: auto() },
+                    size: Size {
+                        width: length(230.0_f32),
+                        height: auto(),
+                    },
                     padding: all_sides(10.0),
                     border: all_sides(3.0),
                     ..Default::default()
@@ -3876,7 +4015,13 @@ mod k38320_step2_baseline_export_pins {
         let (root, probe) = baseline_row(&mut taffy, AlignItems::BASELINE, inner);
 
         taffy
-            .compute_layout(root, Size { width: AvailableSpace::Definite(230.0), height: AvailableSpace::Definite(800.0) })
+            .compute_layout(
+                root,
+                Size {
+                    width: AvailableSpace::Definite(230.0),
+                    height: AvailableSpace::Definite(800.0),
+                },
+            )
             .unwrap();
 
         assert_eq!(taffy.layout(inner).unwrap().location.y, 13.0);
@@ -3895,7 +4040,13 @@ mod k38320_step2_baseline_export_pins {
         let (root, probe) = baseline_row(&mut taffy, AlignItems::LAST_BASELINE, inner);
 
         taffy
-            .compute_layout(root, Size { width: AvailableSpace::Definite(230.0), height: AvailableSpace::Definite(800.0) })
+            .compute_layout(
+                root,
+                Size {
+                    width: AvailableSpace::Definite(230.0),
+                    height: AvailableSpace::Definite(800.0),
+                },
+            )
             .unwrap();
 
         assert_eq!(taffy.layout(inner).unwrap().location.y, 13.0);
