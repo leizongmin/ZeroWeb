@@ -61,6 +61,15 @@
 - spec 锚：https://w3c.github.io/DOM-Parsing/#dom-range-createcontextualfragment（XML documents：pop html/head/body —— HTML 命名域限定；非 HTML 域同名元素不特殊）。
 - 代码锚：shim part06.js:16831 `createContextualFragment`（context 解析仅读 localName，part06.js:16915 附近 `ln !== 'html'`）＋其下游 XML 片解析剥落臂（定位：`__zw_parse_fragment_children` foreign 分支 callbacks.rs 侧或 dpu 面——刀内探针定位）。修复＝剥落判据加 `namespaceURI === HTML_NS` 前置。
 - 注：本页其余 4 案（HTML 域剥落/保子/嵌套 html 剥 head-body）已绿＝剥落主体语义已对，单点小刀。
+- **X5 预研补笔（2026-12-18 12:5x，k435 电池窗内只读）**：shim 侧机制实锤——part06:16915-16921
+  上下文判定读 `ln` 后 `ns` **已读未用**（16920 捕获、下游零消费），判据
+  `if (ln && ln !== 'html') ctxTag = ln` 对非 HTML 域 `html` 上下文误落 body context
+  （ctxTag 喂 part06:17022 `__zw_parse_fragment_children(markup, ctxTag, scr)`）→
+  body context 剥外域 html/head 连坐。shim 侧修复形状＝判据加域前置：
+  `ln !== 'html' || ns !== 'http://www.w3.org/1999/xhtml'` 亦立 ctxTag。剥落臂本体在
+  Rust 侧（callbacks.rs `__zw_parse_fragment_children`），刀内须核其 html/head/body
+  剥落判据是否同样缺域前置（两平行臂齐改——style-attr 双臂先例）；X7（ccf script
+  解章漏章）同函数域，与 X5 可并刀但 X7 有 k433b/k435 交互面须先对表。
 
 ## X6 XHTML 文档 insertAdjacentHTML 不抛（1F 单机制）
 
