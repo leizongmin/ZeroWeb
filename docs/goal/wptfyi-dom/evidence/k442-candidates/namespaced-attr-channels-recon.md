@@ -187,3 +187,28 @@ _r192adopt，test2 现状绿证该路翻转已对）。
 part04（sites 1/2/3/4/5 写删门＋6 序面＋8 getter）＋part05（site 6 替换核心）＋
 part06（site 7 t8q 恒等重章）＋part03（site 4 M 世界 open 同修）。无 Rust 重编译
 （B'' 臂构建仅重拼 shim 拼接体），fmt 门禁无涉。
+
+## 站点 6 序面第三测互锁修正（2026-12-18 晚三）
+
+**矛盾**：ga 序面窄门（实例序首中）会翻红第三测 L47 `ga('p:id')==='plain'`（现状绿：
+引擎 plain setAttributeNode 走 (ns,local) miss→append@1＋host qname latest-wins 覆盖
+→host-first 读 'plain'；P6 探针实测 count=2）。改序面后实例 @0 的 ns-set
+'namespaced' 会先中。
+
+**定谳（corpus-as-contract）**：L48 `getAttributeNode('p:id')===attribute`（plain attr
+身份断言）本身要求 plain setAttributeNode **按限定名（ns 无关）替换**——append 语义
+下 getAttributeNode 首中是 ns-set attr，身份断言即翻红；此即 DOM spec「get an
+attribute given qualifiedName」（qname 首中，getAttribute/getAttributeNode/hasAttribute/
+setAttributeNode/removeAttributeNode 共用）语义。上节勘误「P6 探针期望编码错误」的
+spec 依据（qname+null-ns 查找跨 ns 不命中）作废——**P6 原期望（count===1＋
+pid==='plain'）即目标模型**，探针文件从未改，修形后自然转绿。
+
+**修形补件（并入 site 6 hunk，part05 核心）**：isNS=false 臂查找从 (ns,local) 改
+qname（attr.name 全等）；old 命中→同 site-6 替换处理（unbind＋host 旧 qname 卸载
+＝同 qname 即覆盖写＋实例层原位重写 {qname, ns:null, value}）。Qname 等而 ns 异时
+现行为 append——改后 replace，第三测语义即目标。L50 removeAttribute('q:id')→plain
+qname 删（现行为已 qname 面）零变化。**序面窄门负空间核毕**：mutations 页 16 断言
+无 plain getAttribute（L43/44 仅 gaNS＋el.style）；getElementById 页/adoptNode 页/
+tagName 页同核无 plain ga 序敏感断言（adoptNode L84 getAttributeNode('y')＝qname 面
+不受序面影响）；attributes.html「First set attribute」簇 setAttribute 已 qname 原位
+（R122 注记 5746+）序面无差。battery NEW-F=0 门为终裁。
