@@ -282,3 +282,44 @@ HEAD，落库后门 0c 必失配）。
 
 另：k441 电池链起跑时会 checkout 恢复净树（A''=净 HEAD bin 前提）——树上
 未提交的 k441 字节在窗开前必须以 HEAD+patch 重推导，不能依赖工作树残留。
+
+## 发射前 solo 双臂证据与门 19→11 勘误（2026-12-18 23:0x，本席）
+
+**solo 实测（ZW_TIMEOUT_MULTIPLIER=3，同语境 A/B 双 bin）**：
+A bin b81cbdd970b425a74843d6bb15723f1e（净 HEAD b332052fd，markers=0）：
+mutations 10F / gEBI 4F / setAttributeNodeNS 2F / adoptNode 2F / tagName 1F
+＝电池 A 基线 19F 逐线恒等（k441 r3 a-dom fset 对账）。
+B bin b73b87c2a40f0279bea141c20cef5211（树+冻结补丁 19038b4c，markers=26）：
+mutations 3F / gEBI 4F / setAttributeNodeNS 0F / adoptNode 0F / tagName 1F。
+**GONE-F＝11，残 8F，B-solo F 集 ⊆ A-solo F 集（零 NEW-F，负空间零触碰）。**
+
+原门 19 假设「五页全绿」不成立——残 8F 定谳为四个先在/潜伏缺陷点（k442b 候选，
+逐点 corpus 断言级取证）：
+
+1. **getById 页 4F（assert 断言推进暴露）**：门修后 assert1（gEBI('owner')）/assert2
+  （gEBI('unrelated')===null）双绿；test 死于 assert4 `form.elements` []（remove 形
+  A-solo 同线＝先在缺陷，先前被 gEBI 断言 assert2 早退遮蔽）。机制＝t8f 同 turn
+  createElement 控件对 host 列表（__zw_form_controls）失明＋walk 臂显式跳过
+  form=-attr 控件（formAttr!==null 不收）→ 无任何路径收集；assert5 checkValidity
+  （_collectControls 同盲）/assert6 FormData 未达。修形方向＝_formControls walk 臂
+  增 form=-attr 控件 owner 解析臂（复用 input.form 已通的解析路径——assert3
+  input.form===form 现状绿即解析器存在），_collectControls/FormData 同构。
+2. **tagName 1F**：site 8 门（part04:4674）依赖 globalThis.__zwAdoptDocByHandle
+  收养章——corpus 用 `xmlEl.appendChild(el)`（k199 插入收养章路径）实测未盖章
+  → 门 miss 返 'T'。修形方向＝门文档源换 ownerDocument accessor 桥（append 翻转
+  已对——test1/2 现状绿实证）或 insert 路径补章。
+3. **remove-style 2F（got "before"）**：EX 首写 'style' 占 host 镜像；null-ns 写
+  （isFirst=false）不落 host；removeAttributeNS(EX) 经刀69 effNs 早退（qname 裸形
+  effNs null≠EX）**不卸 host** → site 1 门 `_k442sh1` 判 host 在场 → host live 读
+  返 stale 'before'。修形方向＝host 镜像身份追踪（写臂盖 `_zwHostMirror` 章＋门
+  改验章非验 first-by-local），或 remove 臂裸形镜像卸载＋k198 CSSOM 语义保留
+  （CSSStyleDeclaration.html 13F 史＝负空间高危，需 solo 对账）。
+4. **type 1F（assert2 got ""）**：assert1（input.type='text'）已绿＝site 3 读门有效；
+  NS type 写（非 id/class 裸形）照旧镜像 host='file' → input.value getter 模式
+  解析读反射 type（ns-blind）→ filename 模式返 ''（_zwApplyInputTypeChange 未
+  参与——NS 臂无调用点，非 reset）。修形方向＝value getter 模式源加 site 3 同款
+  null-ns 门（_zwAttrInstNullNsRead(key,'type')）。
+
+**judge 门改**：scripts/k442-judge.sh GONE-F 恰 11＋off-target=0＋NEW-F=0＋TO
+恒等＋markers（19 门的三处硬编码全改，头注记勘误因由）。k442b 候选清单＝本节
+四点，发射窗关闭后另刀。
