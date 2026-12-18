@@ -31820,11 +31820,25 @@
         }
         return;
       }
+      // 刀k443：same-realm worker 执行窗旗标——`__zwWorkerExecDepth` 计数 +1，
+      // setTimeout(0) task 级到期 -1。native dynamic_import 回调（v8_runtime 刀k443
+      // 臂）读深度 >0 且 type=css 时同步 TypeError 快拒（worker module map 不支持
+      // css——window-only 面）。task 级到期选型：body 同步回合窗盖不住 testharness
+      // promise_tests 微任务链（tests.promise_tests.then 首链回调即 import() 调用
+      // 位），微任务级摘旗 FIFO 位次又先于 await 续体——摘旗排 task 队列，body
+      // 回合＋其后整段微任务 drain（promise_tests 链/await/ticker 全在单次排空内）
+      // 期间旗标恒在，事件循环回到 task 级即摘旗；worker 自己排的定时器回调
+      // （body 期入队，先于摘旗 task）仍算 worker 码、旗标覆盖。真线程 worker 分支
+      // （spawn 宿主臂）不走此处——独立 isolate 无此全局，行为零变化。
+      // https://html.spec.whatwg.org/multipage/webappapis.html#module-type-map
+      globalThis.__zwWorkerExecDepth = (globalThis.__zwWorkerExecDepth | 0) + 1;
       try {
         // spec：worker 顶层级 this === self（run-a-worker/001「postMessage(this===self)」面）。
         workerFn.call(wctx, wctx);
       } catch (e) {
         main._reportError(e);
+      } finally {
+        setTimeout(function () { globalThis.__zwWorkerExecDepth = (globalThis.__zwWorkerExecDepth | 0) - 1; }, 0);
       }
     } else if (typeof __zw_fetch_script === 'function') {
       // M2（workers-compat DC-2）：worker 脚本 fetch 失败（网络/非 scripty MIME——

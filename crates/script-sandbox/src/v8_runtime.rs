@@ -203,6 +203,28 @@ fn dynamic_import_callback<'s, 'i>(
     if !type_attr.is_empty() && type_attr != "json" && type_attr != "css" && type_attr != "text" {
         attr_invalid = Some(format!("Unsupported module type \"{type_attr}\""));
     }
+    // 刀k443（worker 上下文 css modules 快拒）：module type map 的 css 条目仅
+    // window 上下文支持（worker settings 无 Document/css-stylesheet 面——worker
+    // module map 不支持 css，取回即失败）。same-realm 模拟 worker（ZW_THREADED_
+    // WORKERS 关闭臂）与页面共享 V8 context，native 回调无原生旗标可辨——shim
+    // Worker 构造器（part05）于 body 执行窗前置 `__zwWorkerExecDepth` 计数 +1、
+    // setTimeout(0) task 级到期 -1：盖 body 同步回合＋其后整段微任务排空
+    //（testharness promise_tests 链/await/ticker 全在单次 drain 内；摘旗 task
+    // FIFO 位次恒晚于 drain——事件循环回到 task 级即摘旗，页面 task 级 css
+    // import 不误标）。深度 >0 且 type=css → 同步 TypeError 快拒（不排空微任务
+    // ——ticker assert_less_than 判据）。真线程 worker（独立 isolate）不经 part05
+    // same-realm 分支，本旗标缺席、css 维持既有放行语义 FIXME(k443+)。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#module-type-map
+    // https://github.com/web-platform-tests/wpt/blob/master/html/semantics/scripting-1/the-script-element/module/dynamic-import/microtasks/css-import-in-worker.any.js
+    if type_attr == "css" {
+        let worker_depth = v8::String::new(scope, "__zwWorkerExecDepth")
+            .and_then(|key| scope.get_current_context().global(scope).get(scope, key.into()))
+            .and_then(|v| v.number_value(scope))
+            .unwrap_or(0.0);
+        if worker_depth > 0.0 {
+            attr_invalid = Some(format!("Unsupported module type \"{type_attr}\""));
+        }
+    }
     let state = scope.get_slot::<Arc<std::sync::Mutex<DynamicImportState>>>().cloned()?;
     let promise_resolver = v8::PromiseResolver::new(scope)?;
     if let Some(message) = attr_invalid {
@@ -5255,6 +5277,123 @@ mod tests {
             settled.lock().unwrap().as_slice(),
             ["join:5:true:true", "fresh:true:true:true"],
             "交付后新 import 得新错误对象（失败不缓存语义）"
+        );
+    }
+
+    /// 刀k443（worker 上下文 css modules 快拒）：`__zwWorkerExecDepth` >0 且
+    /// `type: css` → 同步 TypeError（resolver 零调用——快拒不取回，ticker
+    /// assert_less_than 判据）；window 面（深度 0）css 放行、worker json/text 面
+    /// 不受旗标影响、非法 type 门优先级不变；深度到期（模拟 setTimeout 摘旗）后
+    /// css 恢复放行。旗标由 shim part05 Worker 构造器维护（测试直写 global 模拟）。
+    #[test]
+    fn test_native_dynamic_import_worker_css_reject_k443() {
+        let mut sandbox = V8Sandbox::with_config(crate::SandboxConfig {
+            persistent_context: true,
+            ..Default::default()
+        })
+        .unwrap();
+        // 按计数报契约：恒成功（resolved\u{1f}iife），调用计数钉「快拒零取回」面。
+        let fetch_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let fetch_cb = fetch_count.clone();
+        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(
+            move |spec, _referrer, _nonce, _type_attr, _cred, _rp| {
+                fetch_cb.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                format!(
+                    "https://zero.test/{}\u{1f}(function() {{ return (function() {{ return {{ ok: 1 }}; }})(); }})()",
+                    spec.trim_start_matches("./")
+                )
+            },
+        ));
+        let settled: std::sync::Arc<std::sync::Mutex<Vec<String>>> =
+            std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let settled_cb = settled.clone();
+        sandbox.register_callback(
+            "__zw_report",
+            Box::new(move |args| {
+                if let Some(first) = args.first() {
+                    settled_cb.lock().unwrap().push(first.clone());
+                }
+                String::new()
+            }),
+        );
+        sandbox
+            .execute(
+                "// window 面（深度缺席 = 0）：css 放行、json 放行。\n\
+                 var results = [];\n\
+                 import('./m.css', { with: { type: 'css' } }).then(\n\
+                   function () { results.push('css-window:fulfilled'); },\n\
+                   function (e) { results.push('css-window:' + (e instanceof TypeError)); });\n\
+                 import('./m.json', { with: { type: 'json' } }).then(\n\
+                   function () { results.push('json-window:fulfilled'); },\n\
+                   function (e) { results.push('json-window:' + (e instanceof TypeError)); });\n\
+                 Promise.resolve().then(function () { __zw_report(results.join('|')); });\n",
+            )
+            .expect("window 面 import() 不得同步 throw");
+        assert_eq!(
+            settled.lock().unwrap().as_slice(),
+            ["css-window:fulfilled|json-window:fulfilled"],
+            "深度 0（window）css/json 均放行——既有行为 pin"
+        );
+        sandbox
+            .execute(
+                "// worker 面（深度 1，模拟 shim 执行窗）：css 快拒 TypeError、json\n\
+                 // 不受旗标影响、非法 type 门维持；同一 checkpoint 内 collect\n\
+                 //（快拒 promise 同步 settled——ticker assert_less_than 同构判据）。\n\
+                 globalThis.__zwWorkerExecDepth = 1;\n\
+                 var results = [];\n\
+                 import('./w.css', { with: { type: 'css' } }).then(\n\
+                   function () { results.push('css-worker:fulfilled'); },\n\
+                   function (e) { results.push('css-worker:' + (e instanceof TypeError) + ':' +\n\
+                     (e.message === 'Unsupported module type \"css\"')); });\n\
+                 import('./w.json', { with: { type: 'json' } }).then(\n\
+                   function () { results.push('json-worker:fulfilled'); },\n\
+                   function (e) { results.push('json-worker:' + (e instanceof TypeError)); });\n\
+                 import('./w.txt', { with: { type: 'text' } }).then(\n\
+                   function () { results.push('text-worker:fulfilled'); },\n\
+                   function (e) { results.push('text-worker:' + (e instanceof TypeError)); });\n\
+                 import('./w.bad', { with: { type: 'yaml' } }).then(\n\
+                   function () { results.push('yaml-worker:fulfilled'); },\n\
+                   function (e) { results.push('yaml-worker:' + (e instanceof TypeError)); });\n\
+                 Promise.resolve().then(function () { __zw_report(results.join('|')); });\n",
+            )
+            .expect("worker 面 import() 不得同步 throw");
+        assert_eq!(
+            settled.lock().unwrap().as_slice(),
+            [
+                "css-window:fulfilled|json-window:fulfilled",
+                "css-worker:true:true|json-worker:fulfilled|text-worker:fulfilled|yaml-worker:true",
+            ],
+            "worker 面 css 快拒 TypeError（消息同 attr 门形）、json/text 放行、非法 type 门不变"
+        );
+        assert_eq!(
+            fetch_count.load(std::sync::atomic::Ordering::SeqCst),
+            4,
+            "worker css 快拒零取回（window css/json + worker json/text/yaml 各 1）"
+        );
+        sandbox
+            .execute(
+                "// 摘旗后（模拟 setTimeout 到期）：css 恢复放行。\n\
+                 globalThis.__zwWorkerExecDepth = 0;\n\
+                 var results = [];\n\
+                 import('./late.css', { with: { type: 'css' } }).then(\n\
+                   function () { results.push('css-late:fulfilled'); },\n\
+                   function (e) { results.push('css-late:' + (e instanceof TypeError)); });\n\
+                 Promise.resolve().then(function () { __zw_report(results.join('|')); });\n",
+            )
+            .expect("摘旗后 import() 不得同步 throw");
+        assert_eq!(
+            settled.lock().unwrap().as_slice(),
+            [
+                "css-window:fulfilled|json-window:fulfilled",
+                "css-worker:true:true|json-worker:fulfilled|text-worker:fulfilled|yaml-worker:true",
+                "css-late:fulfilled",
+            ],
+            "深度到期（task 级摘旗模拟）后 css 恢复放行"
+        );
+        assert_eq!(
+            fetch_count.load(std::sync::atomic::Ordering::SeqCst),
+            5,
+            "摘旗后 css 走正常取回"
         );
     }
 
