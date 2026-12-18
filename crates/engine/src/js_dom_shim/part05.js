@@ -3519,7 +3519,47 @@
         // Type selector html/body 簇——expected id "html"/"body"）。bodyInner 仍是
         // html 内部全文（含 head）。
         bodyInner = mEl[3];
-        try { doc._r159HtmlAttrs = String(mEl[2] || '').trim() || null; } catch (_eA3) {}
+        // k449（wptfyi-html）：in-body html 合并——spec 树构建 in body「A start tag
+        // whose tag name is html」：template 在开元素栈时整 token 忽略；否则逐属性
+        // add-if-missing 合并到 html 根（DomBuilder add_attrs_if_missing 同向）。
+        // R207 旧实现只取首个 <html> 开标签属性串（mEl[2]）——in-body 第二 html
+        // token 的属性丢失（start-tag-html.html id 断言面）。合并序＝token 序：先见
+        // 名占位，后续同名不覆盖；**template 深度 0** 的 html 开标签才参与（template
+        // 内 html token 按 spec 整体忽略——DomBuilder in_html_elem_named(template)
+        // 门同形）；script/comment 段剔除防字符串字面量伪命中。
+        // https://html.spec.whatwg.org/multipage/parsing.html#the-rules-for-parsing-tokens-in-in-body-insertion-mode
+        try {
+          var _k449mk = String(markup || '')
+            .replace(/<script[\s>][\s\S]*?<\/script\s*>/gi, '')
+            .replace(/<!--[\s\S]*?-->/g, '');
+          var _k449dep = 0;
+          var _k449seen = Object.create(null);
+          var _k449parts = [];
+          var _k449re = /<(\/?)(template|html)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+          var _k449m;
+          while ((_k449m = _k449re.exec(_k449mk)) !== null) {
+            var _k449tag = String(_k449m[2]).toLowerCase();
+            if (_k449m[1]) {
+              if (_k449tag === 'template' && _k449dep > 0) _k449dep--;
+              continue;
+            }
+            if (_k449tag === 'template') { _k449dep++; continue; }
+            if (_k449dep > 0) continue;
+            var _k449as = String(_k449m[3] || '');
+            var _k449are = /([^\s=/"'>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*)))?/g;
+            var _k449a;
+            while ((_k449a = _k449are.exec(_k449as)) !== null) {
+              var _k449n = String(_k449a[1]).toLowerCase();
+              if (Object.prototype.hasOwnProperty.call(_k449seen, _k449n)) continue;
+              _k449seen[_k449n] = true;
+              var _k449v = _k449a[2] != null ? _k449a[2] : (_k449a[3] != null ? _k449a[3] : (_k449a[4] != null ? _k449a[4] : ''));
+              _k449parts.push(_k449n + '="' + String(_k449v).replace(/"/g, '&quot;') + '"');
+            }
+          }
+          doc._r159HtmlAttrs = _k449parts.length ? _k449parts.join(' ') : null;
+        } catch (_eK449hm) {
+          doc._r159HtmlAttrs = String(mEl[2] || '').trim() || null;
+        }
         try {
           var _r159Bm = /<body\b([^>]*)>/i.exec(String(mEl[3] || ''));
           doc._r159BodyAttrs = _r159Bm ? String(_r159Bm[1] || '').trim() || null : null;
@@ -4703,7 +4743,34 @@
     // 教训：docEl.childNodes 链 head/body 曾致 Range 语料 -158P；本臂语料近乎
     // 全红＝零既有绿面）。回调缺席/解析异常回落既有路径零行为变化。
     // https://html.spec.whatwg.org/multipage/parsing.html#tree-construction
-    if (fullDoc && kind === 'html' && typeof __zw_parse_html_document_deep === 'function') {
+    // k449（wptfyi-html）：frameset 子文档臂门——regex docEl 路径对 frameset 语料
+    // 三缺：① in-body frameset 起始标签按 spec 忽略 → frameset 元素整体丢失
+    //（probe5/6 docKids=[HEAD,BODY]）；② 合成 body 违 spec（frameset 文档的
+    // body element = frameset）；③ 查询面 detHtml 包装（body 视图树）永不命中
+    // frameset。门 = markup 有 **template 深度 0** 的 frameset 起始标签（template
+    // 内 frameset 走 in-template 忽略面——body 文档语料 template-contents-frameset
+    // 不入本臂零变化）；script/comment 段剔除防字符串字面量伪命中。
+    // https://html.spec.whatwg.org/multipage/parsing.html#the-rules-for-parsing-tokens-in-in-frameset-insertion-mode
+    var _k449FsGate = kind === 'html' && (function () {
+      var mk449 = String(markup || '')
+        .replace(/<script[\s>][\s\S]*?<\/script\s*>/gi, '')
+        .replace(/<!--[\s\S]*?-->/g, '');
+      var dep449 = 0;
+      var re449 = /<(\/?)(template|frameset)\b[^>]*>/gi;
+      var m449;
+      while ((m449 = re449.exec(mk449)) !== null) {
+        var tg449 = String(m449[2]).toLowerCase();
+        if (m449[1]) {
+          if (tg449 === 'template' && dep449 > 0) dep449--;
+        } else if (tg449 === 'frameset') {
+          if (dep449 === 0) return true;
+        } else {
+          dep449++;
+        }
+      }
+      return false;
+    })();
+    if ((fullDoc || _k449FsGate) && kind === 'html' && typeof __zw_parse_html_document_deep === 'function') {
       try {
         // k337（wptfyi-html，2026-12-16）：树 A 视图引用捕获——工厂 body 视图
         //（part03 bodyView，innerHTML getter＝_tree live 序列化/未建时原串）。
@@ -4938,6 +5005,78 @@
           if (_k120Dt) {
             Object.defineProperty(doc, 'doctype', { configurable: true, get: function () { return _k120Dt; } });
           }
+          // k449（wptfyi-html）：frameset 子文档面——无 body 元素时 body element =
+          // html 的首个 frameset 元素子（spec document.body：root element 的 body
+          // **或 frameset** 元素子首个；工厂合成 body 视图弃用）。查询面走深树真
+          // 节点（工厂 body 视图树对 frameset 语料恒空——in-body frameset 起始标签
+          // spec 忽略，detHtml 包装查询永不命中；本面 DFS 与 part03 plain content
+          // 视图同款：_zwParseCompoundSel compound，template contents 不下钻）。
+          // 只动 frameset 门臂（fullDoc 臂查询面维持既有，零变化）。
+          // https://html.spec.whatwg.org/multipage/dom.html#the-body-element
+          if (_k449FsGate) {
+            var _k120Frameset = null;
+            if (_k120Html) {
+              for (var _k449fk = 0; _k449fk < (_k120Html.childNodes || []).length; _k449fk++) {
+                var _k449fc = _k120Html.childNodes[_k449fk];
+                if (_k449fc && _k449fc.nodeType === 1
+                    && String(_k449fc.localName || '').toLowerCase() === 'frameset') {
+                  _k120Frameset = _k449fc;
+                  break;
+                }
+              }
+            }
+            if (_k120Frameset) {
+              Object.defineProperty(doc, 'body', { configurable: true, get: function () { return _k120Frameset; } });
+            }
+            var _k449FsQsa = function (sel449) {
+              var out449 = [];
+              var comp449 = null;
+              try { comp449 = _zwParseCompoundSel(String(sel449 == null ? '' : sel449).trim()); } catch (_e449p) { comp449 = null; }
+              if (!comp449) return out449;
+              var want449 = comp449.tag ? String(comp449.tag).toUpperCase() : '*';
+              (function walk449(n) {
+                var cs449 = n && n.childNodes ? n.childNodes : [];
+                for (var i449 = 0; i449 < cs449.length; i449++) {
+                  var c449 = cs449[i449];
+                  if (!c449 || c449.nodeType !== 1) continue;
+                  var ok449 = want449 === '*' || String(c449.nodeName || '').toUpperCase() === want449;
+                  if (ok449 && comp449.id) {
+                    try { ok449 = String(c449.id != null ? c449.id : (c449.getAttribute ? c449.getAttribute('id') : '')) === comp449.id; } catch (_e449i) { ok449 = false; }
+                  }
+                  if (ok449 && comp449.classes && comp449.classes.length) {
+                    var cls449 = '';
+                    try { cls449 = String((c449.getAttribute && (c449.getAttribute('class') != null ? c449.getAttribute('class') : c449.className)) || ''); } catch (_e449c) {}
+                    var have449 = ' ' + cls449.replace(/\s+/g, ' ').trim() + ' ';
+                    for (var ci449 = 0; ci449 < comp449.classes.length; ci449++) {
+                      if (have449.indexOf(' ' + comp449.classes[ci449] + ' ') < 0) { ok449 = false; break; }
+                    }
+                  }
+                  if (ok449 && comp449.attrs && comp449.attrs.length) {
+                    for (var ai449 = 0; ai449 < comp449.attrs.length && ok449; ai449++) {
+                      var a449 = comp449.attrs[ai449];
+                      var v449 = null;
+                      try { v449 = c449.getAttribute ? c449.getAttribute(a449.name) : null; } catch (_e449ga) { v449 = null; }
+                      if (v449 == null) { ok449 = false; break; }
+                      if (a449.op === null) continue;
+                      if (a449.op === '=') { if (String(v449) !== a449.value) ok449 = false; }
+                      else { ok449 = false; }
+                    }
+                  }
+                  if (ok449) out449.push(c449);
+                  if (String(c449.localName || '').toLowerCase() !== 'template') walk449(c449);
+                }
+              })({ childNodes: _k120DocKids });
+              return out449;
+            };
+            doc.querySelectorAll = function (s449) { try { return _k449FsQsa(s449); } catch (_e449qa) { return []; } };
+            doc.querySelector = function (s449) { var a449 = doc.querySelectorAll(s449); return a449.length ? a449[0] : null; };
+            doc.getElementById = function (i449) {
+              try {
+                var a449g = doc.querySelectorAll('#' + String(i449 == null ? '' : i449).replace(/([\\"])/g, '\\$1'));
+                return a449g.length ? a449g[0] : null;
+              } catch (_e449gi) { return null; }
+            };
+          }
           // k337（wptfyi-html，2026-12-16）：脚本变异序列化面 resync。本印章臂
           // 双树分裂——查询/变异面走 body 视图（树 A：工厂 `doc.body.innerHTML =
           // bodyInner` 建立点，脚本经 getElementById/querySelector 产物落变异），
@@ -4956,6 +5095,10 @@
           // https://html.spec.whatwg.org/multipage/parsing.html#tree-construction
           doc.__zwK120Resync = function () {
             try {
+              // k449：frameset 门臂禁 resync——树 A（body 视图）对 frameset 语料恒空
+              //（in-body frameset 忽略），live recon 会把深树 B 重建成丢 frameset 的
+              // 空 body 形。corpus frameset fixture 无脚本（防御门）。
+              if (_k449FsGate) return;
               if (!_k120OldBody || !_k120Body || _k120PreLive === null) return;
               // k338：源级重放支——write 臂嵌套 write 已按调用 script 闭合位把
               // 内容插入 `_zwK120Src`（part03 臂 1），此处整源宿主重解析换树 B

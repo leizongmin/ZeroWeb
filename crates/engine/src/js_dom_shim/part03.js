@@ -37765,7 +37765,11 @@
               }
               if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_wcRm) {} }
               _zwTplKidsOf(node).push(c);
-              _zwK91Set(c, 'parentNode',  node);
+              // k449（wptfyi-html）：contents 子父指针 = 视图本体（spec
+              // the-template-element：contents 是 DocumentFragment，子 parentNode 读
+              // 视图——WPT foster-parent「Wrong foster parent element」断言面）。
+              // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+              _zwK91Set(c, 'parentNode',  frag);
               // 刀102：append 进 contents 即入 contents owner 域（spec pre-insert
               // adopt 步——frag.ownerDocument 读数即 contents owner）。
               _zwK102AdoptInto(frag, c);
@@ -37784,7 +37788,8 @@
               }
               if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_wcRm2) {} }
               _wcKidsIns.splice(_wcIdx, 0, c);
-              _zwK91Set(c, 'parentNode',  node);
+              // k449（wptfyi-html）：同 appendChild——父指针 = 视图本体。
+              _zwK91Set(c, 'parentNode',  frag);
               // 刀102：同 appendChild——contents owner 域对齐。
               _zwK102AdoptInto(frag, c);
               return c;
@@ -37857,6 +37862,22 @@
           try { Object.setPrototypeOf(frag, globalThis.DocumentFragment.prototype); } catch (_wcVp) {}
           // 刀176：真平台对象身份登记（k176 注册表）。
           try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(frag); } catch (_eK176tf) {}
+          // k449（wptfyi-html）：视图首建面 stamps——build 期灌槽的子
+          //（_zwMBuildDeepEntry/_zwMBuildDeepTreeNode 以模板元素为 parent 构建，
+          // 主文档物化链 parent=null）parentNode 统一翻转到视图本体（spec
+          // the-template-element：contents 子的父是 content DocumentFragment——
+          // probe2 实证 foster 断言面 TEMPLATE#tmpl1 ≠ content）。视图 appendChild
+          // 后续产物经 mutation 面同规；视图已缓存后的二次 build 灌槽不重盖（FIXME：
+          // 语料出现再按 feed 点补盖）。
+          // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+          try {
+            var _k449fk = _zwTplKidsOf(node);
+            for (var _k449fi = 0; _k449fi < _k449fk.length; _k449fi++) {
+              if (_k449fk[_k449fi] && _k449fk[_k449fi].parentNode !== frag) {
+                _zwK91Set(_k449fk[_k449fi], 'parentNode', frag);
+              }
+            }
+          } catch (_eK449fs) {}
           node._zwContentView = frag;
           return frag;
         },

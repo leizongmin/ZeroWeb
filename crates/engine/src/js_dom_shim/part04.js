@@ -3163,6 +3163,20 @@
           // 补齐 sel 视图同语义。own 成员优先面零变化。
           // https://webidl.spec.whatwg.org/#dfn-attribute-getter（this 品牌步）
           try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(_tplContent); } catch (_eK176tplv) {}
+          // k449（wptfyi-html）：视图首建面 stamps——槽内既有子（build 期灌入，
+          // parent 指模板元素或 null——主文档 innerHTML 物化链）parentNode 统一
+          // 翻转到视图本体（spec the-template-element：contents 子的父是 content
+          // DocumentFragment）。R5241 built 臂（_zwMBuildDeepEntry(e, _tcParent)）
+          // 已指视图；mutation 面 appendChild/insertBefore/removeChild 同规既有。
+          // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+          try {
+            var _k449sk = _r145SelKids();
+            for (var _k449si = 0; _k449si < _k449sk.length; _k449si++) {
+              if (_k449sk[_k449si] && _k449sk[_k449si].parentNode !== _tplContent) {
+                _zwK91Set(_k449sk[_k449si], 'parentNode', _tplContent);
+              }
+            }
+          } catch (_eK449ps) {}
           proxy._zwTplContentView = _tplContent;
           // t8i：handle 形态视图带自导入标记——importNode 对其保持修复前「返回视图
           // 本体」行为（lit 的 importNode(content) 消费面；克隆子树的 text-ref 插入
