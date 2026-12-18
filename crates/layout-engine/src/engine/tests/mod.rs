@@ -1169,6 +1169,10 @@ mod r6924_column_baseline_face_pin;
 /// 换算＋htb flex 域竖排空叶底缘合成——flex-align-baseline-005 三项 20/0/50、
 /// overflow-001 t2 plain−inner Δ=35。
 mod r6925_strut_last_baseline_pin;
+/// R6926 table flex 基线真深度重对齐钉测（k383㉝）：table-001 判例 4 组全量
+/// 锚——div y 45/95/20/70（重对齐后恰中 chrome 判例）＋table y 恒 0 守卫
+///（flex-align-baseline-table-001 逐字同源；预修复 got 6/206/210/210）。
+mod r6926_table_flex_baseline_pin;
 /// R6927 zone last baseline flavor 钉测（k383㉗）：R6922 zone 根
 /// `align-items: last baseline` 归一 BASELINE 后容器 flavor 旗保真——行向基线
 /// 消费/组拆分按旗取 last 通道——flex-align-baseline-006/007 三项 20/0/55。

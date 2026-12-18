@@ -1694,6 +1694,9 @@ impl LayoutEngine {
         let __probe_wt = layout_probe::stage_start();
         let inline_fonts = self.inline_font_context(&font_overrides);
         crate::table::adjust_table_layout_with_fonts(&mut root_box, doc, styles, inline_fonts);
+        // R6926（k383㉝）：flex 基线组内 table 根项真基线重对齐——taffy 布局期
+        // 基线消费用的伪深度（垃圾高度）在此按已调整表几何修正。
+        crate::flex_table_baseline::adjust_flex_table_baseline_groups(&mut root_box, doc, styles);
 
         // 8.5 后处理（R1518d V2）：table-among-floats scoped iterative fix。
         // step5 float 定位早于 step8 table layout，table shrink-to-fit 后不重跑 §9.5，
@@ -2503,6 +2506,8 @@ impl LayoutEngine {
         adjust_fixed_to_viewport(&mut root_box, 0.0, 0.0, styles, root_under_containment);
         // margin 折叠由 taffy 0.7 内置处理
         crate::table::adjust_table_layout_with_fonts(&mut root_box, doc, styles, inline_fonts);
+        // R6926（k383㉝）：同全量路径——增量布局后的 flex 基线组重对齐。
+        crate::flex_table_baseline::adjust_flex_table_baseline_groups(&mut root_box, doc, styles);
         crate::multicol::adjust_multicol_layout(&mut root_box, styles, doc, inline_fonts);
         crate::multicol::restack_siblings_after_multicol_shrink(&mut root_box, styles);
         sort_children_by_css_order(&mut root_box, styles);
