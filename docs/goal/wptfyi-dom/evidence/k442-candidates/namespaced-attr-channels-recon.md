@@ -186,7 +186,13 @@ _r192adopt，test2 现状绿证该路翻转已对）。
 门；parse 期 ns id 构造臂无语料覆盖不动）——k442 收敛为**纯 JS shim 刀**：
 part04（sites 1/2/3/4/5 写删门＋6 序面＋8 getter）＋part05（site 6 替换核心）＋
 part06（site 7 t8q 恒等重章）＋part03（site 4 M 世界 open 同修）。无 Rust 重编译
-（B'' 臂构建仅重拼 shim 拼接体），fmt 门禁无涉。
+（B'' 臂构建仅重拼 shim 拼接体），fmt 门禁无涉。**实施契约（18:4x 三件套预武装）**：
+scripts/k442-battery.sh＋k442-judge.sh 已备（模板 k441 同款，dom 单腿双臂）；实现
+hunk 必须内嵌 marker 字节串 `_k442NSGate`（当前树零命中＝A 臂 0/B 臂 ≥1 门成立；
+judge GONE-F 恰 19 恰五页硬门）；冻结程序＝`git diff -- <四文件> > /tmp/k442-knife.patch`
+＋md5 写 /tmp/k442-patch-md5.txt（脚本启动时对 worktree diff 逐字节绑定校验）；发射
+窗前置＝k439/k441 已落库（脚本机械代理门＝part01 净树）＋兄弟字节静默 ≥1200s。
+探针页 P7 已补身份断言（镜像 test5 首断形）。
 
 ## 站点 6 序面第三测互锁修正（2026-12-18 晚三）
 
