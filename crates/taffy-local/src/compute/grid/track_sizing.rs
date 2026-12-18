@@ -568,6 +568,12 @@ fn resolve_item_baselines(
             let baseline = measured_size_and_baselines.first_baselines.y;
             let height = measured_size_and_baselines.size.height;
 
+            // 刀 k383㋕：last 基线同次测量存真值（margin 系与 first 同构），无导出
+            // 保持 None——导出臂据此回退，不在收集期近似。
+            item.last_baseline = measured_size_and_baselines.last_baselines.y.map(|y| {
+                y + item.margin.top.resolve_or_zero(inner_node_size.width, |val, basis| tree.calc(val, basis))
+            });
+
             item.baseline = Some(
                 baseline.unwrap_or(height)
                     + item.margin.top.resolve_or_zero(inner_node_size.width, |val, basis| tree.calc(val, basis)),

@@ -55,6 +55,9 @@ pub(in super::super) struct GridItem {
     pub justify_self: AlignSelf,
     /// The items first baseline (horizontal)
     pub baseline: Option<f32>,
+    /// 刀 k383㋕：项的 last baseline（水平；margin 系，与 [`GridItem::baseline`] 同
+    /// 系）——容器 last baseline 导出消费；行内参与测量未覆盖时 `None`。
+    pub last_baseline: Option<f32>,
     /// Shim for baseline alignment that acts like an extra top margin
     /// TODO: Support last baseline and vertical text baselines
     pub baseline_shim: f32,
@@ -120,6 +123,7 @@ impl GridItem {
             align_self: style.align_self().unwrap_or(parent_align_items),
             justify_self: style.justify_self().unwrap_or(parent_justify_items),
             baseline: None,
+            last_baseline: None,
             baseline_shim: 0.0,
             row_indexes: Line { start: 0, end: 0 }, // Properly initialised later
             column_indexes: Line { start: 0, end: 0 }, // Properly initialised later

@@ -751,40 +751,42 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         return LayoutOutput::from_outer_size(container_border_box);
     }
 
-    // Determine the grid container baseline(s) (currently we only compute the first baseline)
-    let grid_container_baseline: f32 = {
-        // Sort items by row start position so that we can iterate items in groups which are in the same row
-        items.sort_by_key(|item| item.row_indexes.start);
+    // Determine the grid container baseline(s) (css-grid-1 §9.2 Baseline Export).
+    // 刀 k383㋕：first 臂保持既有参与判定（Baseline|LastBaseline 首参与项，k383⑱
+    // 计入形）；新增 last 导出臂——尾行参与项的 last 基线（margin 系，track_sizing
+    // 同次测量存真值），行内测量未覆盖（行内参与 ≤1 skip）时跌 first 通道、再跌盒高
+    // （与 first 臂合成形同构）。此前 last 槽恒 None＝消费侧 .or(first) 近似回退
+    // （flex-align-baseline-grid-001 4F 实证）。
+    items.sort_by_key(|item| item.row_indexes.start);
 
-        // Get the row index of the first row containing items
-        let first_row = items[0].row_indexes.start;
+    // Get the row index of the first row containing items
+    let first_row = items[0].row_indexes.start;
 
-        // Create a slice of all of the items start in this row (taking advantage of the fact that we have just sorted the array)
-        let first_row_items = &items[0..].split(|item| item.row_indexes.start != first_row).next().unwrap();
+    // Create a slice of all of the items start in this row (taking advantage of the fact that we have just sorted the array)
+    let first_row_items = &items[0..].split(|item| item.row_indexes.start != first_row).next().unwrap();
 
-        // Check if any items in *this row* are baseline aligned
-        // 刀 k383⑱：last baseline 同计入（first 通道近似，FIXME css-align-3 §4.2）。
-        let row_has_baseline_item = first_row_items
-            .iter()
-            .any(|item| matches!(item.align_self.keyword, AlignItemsKeyword::Baseline | AlignItemsKeyword::LastBaseline));
+    // 尾行组（row_indexes.start 最大行）——last 基线集的导出行。
+    let last_row = items[items.len() - 1].row_indexes.start;
+    let last_row_items = items.split(|item| item.row_indexes.start != last_row).next_back().unwrap();
 
-        let item = if row_has_baseline_item {
-            first_row_items
-                .iter()
-                .find(|item| matches!(item.align_self.keyword, AlignItemsKeyword::Baseline | AlignItemsKeyword::LastBaseline))
-                .unwrap()
-        } else {
-            &first_row_items[0]
-        };
-
-        item.y_position + item.baseline.unwrap_or(item.height)
+    let is_baseline_participant = |item: &GridItem| {
+        matches!(item.align_self.keyword, AlignItemsKeyword::Baseline | AlignItemsKeyword::LastBaseline)
     };
 
-    LayoutOutput::from_sizes_and_baselines(
+    let first_item = first_row_items.iter().find(|item| is_baseline_participant(item)).unwrap_or(&first_row_items[0]);
+    let grid_container_first_baseline = first_item.y_position + first_item.baseline.unwrap_or(first_item.height);
+
+    let last_item = last_row_items.iter().rev().find(|item| is_baseline_participant(item)).unwrap_or(&last_row_items[0]);
+    let grid_container_last_baseline =
+        last_item.y_position + last_item.last_baseline.or(last_item.baseline).unwrap_or(last_item.height);
+
+    let mut layout_output = LayoutOutput::from_sizes_and_baselines(
         container_border_box,
         item_content_size_contribution,
-        Point { x: None, y: Some(grid_container_baseline) },
-    )
+        Point { x: None, y: Some(grid_container_first_baseline) },
+    );
+    layout_output.last_baselines = Point { x: None, y: Some(grid_container_last_baseline) };
+    layout_output
 }
 
 /// Reverses only non-gutter column tracks in-place while preserving line/gutter slots.
