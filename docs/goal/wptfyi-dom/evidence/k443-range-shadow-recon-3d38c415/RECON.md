@@ -46,6 +46,6 @@
 ## 下一步（无冲突队列）
 
 1. 等 k443（作者席 6ef94dc4）落库后，B1（小、独立、低风险）可先行成刀：改 setBaseAndExtent in-doc 门＋探针页（shadow 内 setBaseAndExtent × {open,closed} × 三 op 空转断言 ＋ detachedPara 回归锚）。
-2. 簇 A expand 实现需先钉规范锚（fetch DOM/Chromium 文档，走代理）再写。
+2. 簇 A 规范锚已钉定（2026-12-19，见同目录 [SPEC-ANCHOR.md](SPEC-ANCHOR.md)：DOM Standard 无 `dom-range-expand` 锚实证＋`.tentative` 官方标记＋Chromium issue 唯一 help 锚 → 契约＝Chromium 行为，无外部依赖，实现时按该档最小契约直行）。
 3. B2 需独立刀窗＋主语料 A/B；探针矩阵先行。
 4. event-listener-not-fully-active 6F 按 k439b 既有锚另立 recon。
