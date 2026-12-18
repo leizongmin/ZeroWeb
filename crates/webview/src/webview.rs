@@ -5173,6 +5173,21 @@ impl WebView {
                 }
             }),
         );
+        // 刀k438（wptfyi-dom）：__zwPerformMicrotaskCheckpoint——流链 script end
+        // tag 处理点的微任务检查点桥（spec scriptEndTagT1Body：end tag → perform
+        // a microtask checkpoint → prepare the script element）。shim 无自排水
+        // 面（V8 微任务队列只在宿主 execute 边界逐跳排空），MO/queueMicrotask
+        // 在该窗发起的 writer.abort() 须先到位，prepare 分类链与执行点 gate 才
+        // 能拦住本 script。Scoped 形取调用窗 HandleScope 排水；宿主桥缺席（非
+        // V8 通道）时 shim 臂静默跳过＝既有行为。
+        // https://html.spec.whatwg.org/multipage/parsing.html#scriptEndTagT1Body
+        sandbox.register_scoped_callback(
+            "__zwPerformMicrotaskCheckpoint",
+            Box::new(|scope, _args| {
+                scope.perform_microtask_checkpoint();
+                "1".to_string()
+            }),
+        );
         // R3091：__zw_fetch_script（进程内路径，backed by ScriptSourceFetcher）—— 供 shim Worker 构造器
         //（外链 URL）/ 动态 import() fetch 外链脚本源。fetcher 未配 → 不注册（shim typeof-check no-op）。
         if let Some(fetcher) = self.script_source_fetcher.clone() {

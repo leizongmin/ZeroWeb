@@ -2055,6 +2055,21 @@
                   if (st.hostElK380b && st.hostElK380b.isConnected === false) return;
                 } catch (_eHostK380b2) {}
               }
+              // 刀k438（wptfyi-dom）：script end tag 处理点微任务检查点——spec
+              // scriptEndTagT1Body 序（end tag → perform a microtask checkpoint
+              // → prepare the script element）。MO/queueMicrotask 在该窗发起的
+              // writer.abort() 到位后，下方 prepare 分类链与执行点 gate 才能拦
+              // 住本 script（zz-k438-b 定谳：缺检查点＝script 先跑）。宿主桥缺
+              // 席（非 V8 通道）静默跳过＝既有行为。
+              // https://html.spec.whatwg.org/multipage/parsing.html#scriptEndTagT1Body
+              if (typeof globalThis.__zwPerformMicrotaskCheckpoint === 'function') {
+                try { globalThis.__zwPerformMicrotaskCheckpoint(); } catch (_eK438Cp) {}
+              }
+              // 检查点窗内 abort 已请求（k387 drain 语境延迟收口旗／会话 abort
+              // 已判）→spec tokenizer 停于当前 token（script end tag）＝元素已
+              // 入树、prepare 不发生（script 不执行）。k387 收口臂（flush 尾）
+              // 照常拆除会话；本分支后无尾置语句，提前返回只跳过分类链。
+              if (st.k387AbortReq === true || st.abortSeen === true) return;
               // 刀k369（wptfyi-dom）：parser-blocking 外链臂——非空 src 且非 defer
               // 走 s96 取回链（_zwPrepareSrcScript 直呼**已落位原体**——物化产物
               // 恒 handle 域成员过身份门；s341 求值窗推原体身份，体内
