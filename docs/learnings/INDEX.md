@@ -5,10 +5,12 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（386）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（388）
 
+- 2026-12-19 [shim 拼接语法门必须按 generate_js_dom_shim 装配序拼接，glob 字母序出假 SyntaxError](bugs/2026-12/2026-12-19-shim-concat-syntax-gate-needs-assembly-order.md) — engine
 - 2026-12-18 [wptfyi solo 复跑对质 CI 快照必须用单进程整套件通道](bugs/2026-12/2026-12-18-wptfyi-solo-channel-single-process-vs-perfile.md) — wpt-runner
 - 2026-12-18 [test-guard compile-first 产物循环首败即返——workspace 腿 287 产物只跑 22，下游腿全盲](bugs/2026-12/2026-12-18-testguard-compile-first-artifact-loop-failfast-blind.md) — test-guard, build-gates, zero-engine, zero-layout-engine
+- 2026-12-18 [rust-lld 损坏 rlib 惰性加载潜伏——collect2 空消息折叠真诊断，build-out 产物 cargo clean -p 定向修复](bugs/2026-12/2026-12-18-lld-corrupt-rlib-lazy-load-latent.md) — build-gates, zero-wpt-runner, zero-render-foundation
 - 2026-12-18 [live 查询通道会把 pipeline 内部标记泄漏进页面可见面](bugs/2026-12/2026-12-18-live-query-channel-internal-marker-leak.md) — engine
 - 2026-12-17 [workspace 门禁形对 standalone `-p --lib` 红集合不透明——k383② 2 红→⑰-base 15 红静默积累](bugs/2026-12/2026-12-17-workspace-gate-blind-to-standalone-lib-reds.md) — zero-layout-engine, zero-web, build-gates
 - 2026-12-17 [target-disk-guard 只量默认 target 且只在入口前置：自定义 target 与 .acceptance 静默堆积](bugs/2026-12/2026-12-17-target-disk-guard-scope-blind-spots.md) — scripts/target-disk-guard.sh, .acceptance, build-gates
@@ -514,8 +516,9 @@
 - 2026-08-07 [WPT reftest @font-face loader 缓存：键必须等于构造函数输入（+Arc 共享解析结果）](performance/2026-08/2026-08-07-wpt-reftest-font-face-cache.md) — tests/wpt-runner/src/reftest.rs（FRESH_LOADER_CACHE）, crates/render-foundation/src/font/loader.rs（FontLoader::duplicate, fonts: HashMap<u32, Arc<fontdue::Font>>）
 - 2026-08-07 [CJK 字形栅格化重尾优化：FreeType face 缓存 + 采样哈希](performance/2026-08/2026-08-07-cjk-raster-face-cache.md)
 
-## Platform — 平台与环境相关经验（65）
+## Platform — 平台与环境相关经验（66）
 
+- 2026-12-19 [/proc/PID/exe stat 在 overlay 上是视图伪象——运行中进程谱系核对用内容哈希](platform/2026-12/2026-12-19-proc-pid-exe-overlay-stat-artifact.md) — tests/wpt-runner
 - 2026-12-18 [新建 git worktree 跑 wpt-runner 必须整树同步 gitignored 支撑件](platform/2026-12/2026-12-18-worktree-gitignored-support-tree-full-sync.md) — wpt-runner, testing
 - 2026-12-14 [跨流 rebase 后本地 clone 收敛：mixed reset 的假删除形与显式路径恢复](platform/2026-12/2026-12-14-cross-stream-rebase-convergence-worktree-restore.md) — tooling
 - 2026-12-08 [worktree 构建 rusty_v8 需环境变量指向 archive 文件绝对路径](platform/2026-12/2026-12-08-worktree-rusty-v8-archive-env.md) — zero-engine
