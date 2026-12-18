@@ -2060,7 +2060,18 @@ pub(crate) fn compute_final_inline_layouts(
         if enabled && store_inline_multicol_columns(root, doc, styles, context.inline_fonts) {
             return;
         }
-        return;
+        // R6942（css-position-3 §static-position）：multicol 宿主的 R109 匿名片段盒
+        // 豁免本早退——片段盒借宿主 node_id（is_multicol 随宿主判同一并落旗），其
+        // 行内 IFC 此前只在 measure/paint 通道运行，oof_static_positions 锚位从未
+        // 并入 final context，region 内容嵌套块级化 OOF（⑭ 后 span>img abs/fixed）
+        // 的行内静态位全域留白
+        //（css-multicol abspos-in-inline-containing-block-after-spanner 勘形）。
+        // 本 IFC 仅为锚采集：merge 在下方 store-gate return 之前（R5166 同款时序）；
+        // 存储面由 store-gate 追加压制（fragment-in-multicol 不落 inline_layout），
+        // paint use_stored 面零变化。
+        if root.fragment_node_ids.is_none() {
+            return;
+        }
     }
 
     // CSS Flexbox §4 / Grid §4：flex/grid 容器的 in-flow 子元素会 blockify 为
@@ -2625,6 +2636,10 @@ pub(crate) fn compute_final_inline_layouts(
             && crate::inline::float_multiline_store_enabled());
     if (!is_pure_ahem && !allow_non_ahem_store)
         || (is_floated && inline_ctx.lines.len() > 1 && !crate::inline::float_multiline_store_enabled())
+        // R6942：multicol 宿主片段盒的 IFC 仅为锚采集（见上方 multicol 早退豁免）——
+        // 存储会翻转 region 内容的 paint use_stored 面（列分配与存储行盒冲突域），
+        // 一律不落。
+        || (root.is_multicol && root.fragment_node_ids.is_some())
     {
         return;
     }

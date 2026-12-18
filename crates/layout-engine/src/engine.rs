@@ -324,6 +324,7 @@ use crate::inline_finalization::*;
 // aspect-ratio 三臂/垂直 margin:auto 居中 + 既有单测）分出 abspos_sizing.rs。
 pub(crate) mod abspos;
 use abspos::*;
+mod abspos_fragment_backfill;
 mod abspos_sizing;
 mod anchor_pos;
 pub(crate) mod inline_wrapper_box;
@@ -2062,6 +2063,14 @@ impl LayoutEngine {
         // 其余 abspos 后处理之前（静态位域 auto/auto 与本 pass definite-bottom 域不相
         // 交，序无感）。kill-switch `ZW_CLAMP_GEOMETRY_SYNC=0`。
         abspos::sync_clamped_abspos_geometry(&mut root_box, styles);
+
+        // R6942（css-position-3 §static-position × CSS2 §9.2.1.1）：R109 匿名片段内
+        // 嵌套 OOF 后代盒回填——⑭ display 块化使嵌套 OOF（relative span > img）既无
+        // taffy 盒也无 LayoutBox（R4944 提升谓词只收 inline-level 原子），getClientRects
+        // 0 rects。须在 compute_final 之后（片段盒/成员表已落树）、R5166 锚消费之前
+        //（回填盒在场才被锚 walk 覆盖静态位）。kill-switch
+        // `ZW_R6942_FRAGMENT_OOF_BACKFILL=0` 回退。
+        abspos_fragment_backfill::backfill_inline_fragment_oof_boxes(&mut root_box, doc, styles);
 
         // R5166（css-position-3 §static-position）：行内流 OOF 静态位锚定——须在
         // compute_final 之后（锚位由 stored IFC 断行记录）、其余 abspos 后处理链之外

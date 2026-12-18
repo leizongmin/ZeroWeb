@@ -1217,3 +1217,9 @@ mod r6940_abspos_cb_used_height_pin;
 /// 双文档等值契约五形状（static-position-through-absolute-in-inline-
 /// containing-block.html 逐字形）。
 mod r6941_abspos_fixed_static_position_pin;
+
+/// R6942 R109 匿名片段内嵌套块级化 OOF 锚＋盒回填钉测（k383㊴）：⑭ 块化后
+/// 行内 wrapper 内嵌套 abs img 无盒（R109 block_mixed 匿名叶无子树）＋
+/// multicol 宿主片段盒 compute_final 早退吞锚 merge；双文档等值契约
+/// （abspos-in-inline-containing-block-after-spanner.html 无 insets 形）。
+mod r6942_fragment_oof_backfill_pin;

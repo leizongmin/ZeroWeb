@@ -756,7 +756,20 @@ is_isolated_bidi: style.is_some_and(|s| {
                                     DisplayValue::Inline | DisplayValue::InlineBlock
                                 )
                             });
-                            if is_inline_level_oof && runtime_flags::oof_inline_anchor() {
+                            // R6942（css-position-3 §static-position）：IFC 容器自身为
+                            // inline 元素（R1576 行内递归语境）时块级 OOF 子也发锚——
+                            // ⑭ display 块化（k383⑭）把行内 wrapper 内 abspos/fixed 后代
+                            // 的 display 落块级，其静态位仍是行内流假想位（锚随嵌套项
+                            // 并回父 IFC 流，断行层按父光标记录）。块容器（R1576 递归
+                            // 之外）直级块级 OOF 维持旧门：其静态位属块流域
+                            //（R3930/R4017/R5139/R6941），行内锚会打掉既有后处理
+                            //（line-height-applies-to-008 提升语义）。
+                            let container_is_inline_flow = styles
+                                .get(&container)
+                                .is_some_and(|s| matches!(s.display, DisplayValue::Inline));
+                            if (is_inline_level_oof || container_is_inline_flow)
+                                && runtime_flags::oof_inline_anchor()
+                            {
                                 items.push(InlineItem::OofAnchor(child_id));
                             }
                             continue;
@@ -2328,10 +2341,7 @@ is_isolated_bidi: style.is_some_and(|s| {
                         flush_pending(&mut text_pending, items, !emitted_text_run, false);
                         // R5166：同主路径门——仅 inline-level OOF 发锚（block-level 的
                         // 块流静态位有专属后处理域，行内锚会打掉）。
-                        if !self.vertical
-                            && runtime_flags::oof_inline_anchor()
-                            && styles.get(&gc).is_some_and(|s| matches!(s.display, DisplayValue::Inline))
-                        {
+                        if !self.vertical && runtime_flags::oof_inline_anchor() {
                             items.push(InlineItem::OofAnchor(gc));
                         }
                         continue;
