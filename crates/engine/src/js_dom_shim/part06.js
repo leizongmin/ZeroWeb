@@ -199,6 +199,131 @@
     }
     return outD;
   }
+  // 刀k446（wptfyi-html）：组合器链保守解析（document qSA pending 归并臂专用）。
+  // 顶层（[]/()/引号外）空格＝Descendant、`>`＝Child 切分为段序列；`+`/`~`/
+  // 顶层逗号、::伪元素、:not/:has/:is/:where 嵌套域任一出现即 null（调用方
+  // 回落宿主行为——over-match 防线同 R3902b 预门口径）。段内容不再静态校验
+  //（匹配委托 Element.prototype.matches，非法段抛错被调用方 catch 判 false）。
+  // 返形 [{comb:'desc'|'child', part:string}]，comb 为该段**前**连接器（首段
+  // 占位恒 'desc'，匹配器只消费 [1..]）。
+  function _zwK446ParseChain(q) {
+    var s = String(q || '');
+    if (!s) return null;
+    var parts = [];
+    var buf = '';
+    var pendingComb = 'desc';
+    var depth = 0, pdepth = 0, inStr = null;
+    var i = 0;
+    var flush446 = function () {
+      var t = buf; buf = '';
+      if (!t) return true;
+      if (t.indexOf('::') >= 0) return false;
+      if (/:not\(|:has\(|:is\(|:where\(/i.test(t)) return false;
+      parts.push({ comb: pendingComb, part: t });
+      return true;
+    };
+    while (i < s.length) {
+      var ch = s.charAt(i);
+      if (inStr) {
+        buf += ch;
+        if (ch === inStr) inStr = null;
+        i++; continue;
+      }
+      if (ch === '"' || ch === "'") { inStr = ch; buf += ch; i++; continue; }
+      if (ch === '\\') { buf += ch + (s.charAt(i + 1) || ''); i += 2; continue; }
+      if (ch === '[') { depth++; buf += ch; i++; continue; }
+      if (ch === ']') { if (depth === 0) return null; depth--; buf += ch; i++; continue; }
+      if (ch === '(') { pdepth++; buf += ch; i++; continue; }
+      if (ch === ')') { if (pdepth === 0) return null; pdepth--; buf += ch; i++; continue; }
+      if (depth === 0 && pdepth === 0) {
+        if (/\s/.test(ch)) {
+          if (!flush446()) return null;
+          var j = i;
+          while (j < s.length && /\s/.test(s.charAt(j))) j++;
+          if (s.charAt(j) === '>') {
+            j++;
+            while (j < s.length && /\s/.test(s.charAt(j))) j++;
+            pendingComb = 'child';
+          } else {
+            pendingComb = 'desc';
+          }
+          i = j; continue;
+        }
+        if (ch === '>') {
+          if (!flush446()) return null;
+          var j2 = i + 1;
+          while (j2 < s.length && /\s/.test(s.charAt(j2))) j2++;
+          pendingComb = 'child';
+          i = j2; continue;
+        }
+        if (ch === '+' || ch === '~' || ch === ',') return null;
+      }
+      buf += ch; i++;
+    }
+    if (!flush446()) return null;
+    // 单段＝R161 tag/R3902b compound 两臂既有域，不接管。
+    if (parts.length < 2) return null;
+    return parts;
+  }
+  // 刀k446：活 proxy 链匹配——末段 el.matches 复合命中后按段前连接器回溯：
+  // Child 取 parentElement 单跳；Descendant 沿 parentElement 链找任一祖先命中
+  //（段恒 compound，逐祖先 matches 即 closest 语义）。活链求值与宿主查询视图
+  //（handle 链 mutation 恒 raw——R51c 口径）分叉无关，同步 append 即见
+  //（zz-k446-probe2 实证：handle proxy matches(':disabled') true・
+  // matches('#fieldset2') 祖先走查 true・全链 matches false＝Rust compound-only）。
+  function _zwK446ChainMatch(el, chain) {
+    if (!el || el.nodeType !== 1) return false;
+    var cur = el;
+    try { if (!cur.matches(chain[chain.length - 1].part)) return false; } catch (_e446ml) { return false; }
+    for (var m = chain.length - 1; m > 0; m--) {
+      if (chain[m].comb === 'child') {
+        cur = cur.parentElement;
+        if (!cur || cur.nodeType !== 1) return false;
+        try { if (!cur.matches(chain[m - 1].part)) return false; } catch (_e446mc) { return false; }
+      } else {
+        var anc = cur.parentElement;
+        var found = false;
+        while (anc && anc.nodeType === 1) {
+          try { if (anc.matches(chain[m - 1].part)) { found = true; break; } } catch (_e446ma) {}
+          anc = anc.parentElement;
+        }
+        if (!found) return false;
+        cur = anc;
+      }
+    }
+    return true;
+  }
+  // 刀k446：活树文档位次比较（pending 归并臂 tops 排序专用）——parentElement
+  // 链上行至公共祖先（活树同对象身份，zz-k446-probe5 实证 parentElement ↔
+  // childNodes 恒同对象、childNodes 序＝解析树序），再公共祖先 childNodes 位次
+  // 定序；无公共祖先/位次缺失（跨树、64 步防环截断）返 0＝保收集序（宿主
+  // _zwDocPosCmp 对 handle 项恒 0——k242 注记，本比较器为活链专用补位）。
+  function _zwK446PosCmp(a, b) {
+    if (a === b) return 0;
+    if (!a || !b || a.nodeType !== 1 || b.nodeType !== 1) return 0;
+    var ac = [], bc = [], n;
+    try {
+      n = a;
+      while (n && n.nodeType === 1 && ac.length < 64) { ac.unshift(n); n = n.parentElement; }
+      n = b;
+      while (n && n.nodeType === 1 && bc.length < 64) { bc.unshift(n); n = n.parentElement; }
+    } catch (_e446pc) { return 0; }
+    var ci = 0;
+    while (ci < ac.length && ci < bc.length && ac[ci] === bc[ci]) ci++;
+    if (ci === 0) return 0;
+    if (ci === ac.length) return -1;
+    if (ci === bc.length) return 1;
+    var pa = ac[ci - 1];
+    var kids = null;
+    try { kids = pa.childNodes || []; } catch (_e446pk) { return 0; }
+    var ia = -1, ib = -1;
+    for (var k = 0; k < kids.length; k++) {
+      if (kids[k] === ac[ci]) ia = k;
+      if (kids[k] === bc[ci]) ib = k;
+    }
+    if (ia < 0 || ib < 0) return 0;
+    return ia - ib;
+  }
   function _zwRandomPlaceholderForm(s) {
     var v = String(s);
     for (var round = 0; round < 8; round++) {
@@ -9853,6 +9978,129 @@
               seen3902b[k3902b || ('p' + pj3902b)] = 1;
               _zwSafePush(out161, pn3902b);
             } catch (_e3902bmq) {}
+          }
+        }
+      }
+      // 刀k446（wptfyi-html）：组合器链形态的 pending 归并——R161 tag/R3902b
+      // compound 两臂的链镜像。动态 handle 子树（同步 appendChild/innerHTML 后）
+      // 不在宿主查询视图（with_query_view_doc 只重放结构级队列 op，handle 链由
+      // shim registry 回落——R51c 口径），host `__zw_query_all` 对含组合器/伪类
+      // 查询恒 miss（semantics/selectors/pseudo-classes/disabled.html 动态
+      // fieldset 六案 qSA('#fieldset2 :disabled') got=2 静态集、matches() 活链
+      // 祖先求值 true 的分叉实证）。收集 = pending 根沿 parentElement 上行收拢
+      // 至最外 pending 祖先（镜像 innerHTML 对同一逻辑元素多副本注册——probe4
+      // childDesc input_nested2 ×3 实证——统一收拢后活树单副本）＋活 childNodes
+      // DFS 前序收集（zz-k446-probe3/5 实证 childNodes 序＝树序、parentElement
+      // ↔ childNodes 同对象身份；_zwPendingDeepFind 登记序非树序＝首版 got 序
+      // 乱根因）；判定 = _zwK446ChainMatch 活链匹配（末段 matches 复合＋
+      // Descendant/Child 逐段回溯——zz-k446-probe2 实证全链 matches false＝
+      // Rust 侧 compound-only，分段匹配为唯一通路）。保守门：`+`/`~` 兄弟轴、
+      // 列表、::伪元素、:not/:has/:is/:where 解析 null＝宿主行为保持。
+      // https://dom.spec.whatwg.org/#concept-node-list-alive
+      var _k446q = String(q || '');
+      if (_k446q && typeof _zwPendingAdded !== 'undefined' && _zwPendingAdded.length
+          && typeof _zwK446ParseChain === 'function'
+          && typeof _zwK446ChainMatch === 'function'
+          && typeof _zwPendingNodeInDoc === 'function') {
+        var _k446chain = _zwK446ParseChain(_k446q);
+        if (_k446chain) {
+          var _k446pset = null;
+          try {
+            _k446pset = new Set();
+            for (var pi446 = 0; pi446 < _zwPendingAdded.length; pi446++) {
+              if (_zwPendingAdded[pi446]) _k446pset.add(_zwPendingAdded[pi446]);
+            }
+          } catch (_e446ps) { _k446pset = null; }
+          var _k446tops = [];
+          for (var ri446 = 0; ri446 < _zwPendingAdded.length; ri446++) {
+            var r446 = _zwPendingAdded[ri446];
+            if (!r446 || r446.nodeType !== 1) continue;
+            if (_zwHCDeadSet && _zwHCDeadSet.has(r446)) continue;
+            try { if (!_zwPendingNodeInDoc(r446)) continue; } catch (_e446pid) { continue; }
+            // 上行收拢至最外 pending 祖先（64 步防环）。
+            var top446 = r446;
+            var g446 = 0;
+            while (top446 && g446++ < 64) {
+              var pp446 = null;
+              try { pp446 = top446.parentElement; } catch (_e446pp) { pp446 = null; }
+              if (pp446 && pp446.nodeType === 1 && _k446pset && _k446pset.has(pp446)) { top446 = pp446; continue; }
+              break;
+            }
+            // 已被既有 top 覆盖（同对象或其后代）→ 跳过。
+            var covered446 = false;
+            for (var ti446 = 0; ti446 < _k446tops.length; ti446++) {
+              if (_k446tops[ti446] === top446) { covered446 = true; break; }
+              var anc446 = top446;
+              var g2446 = 0;
+              while (anc446 && g2446++ < 64) {
+                try { anc446 = anc446.parentElement; } catch (_e446aw) { anc446 = null; }
+                if (anc446 === _k446tops[ti446]) { covered446 = true; break; }
+              }
+              if (covered446) break;
+            }
+            if (covered446) continue;
+            _k446tops.push(top446);
+          }
+          // tops 活树位次排序（插入排序——顶数小；比较器 0 保稳定）。
+          if (_k446tops.length > 1 && typeof _zwK446PosCmp === 'function') {
+            for (var ii446 = 1; ii446 < _k446tops.length; ii446++) {
+              var cur446 = _k446tops[ii446];
+              var jj446 = ii446 - 1;
+              while (jj446 >= 0 && _zwK446PosCmp(_k446tops[jj446], cur446) > 0) {
+                _k446tops[jj446 + 1] = _k446tops[jj446];
+                jj446--;
+              }
+              _k446tops[jj446 + 1] = cur446;
+            }
+          }
+          if (_k446tops.length) {
+            var seen446 = {};
+            for (var sk446 = 0; sk446 < out161.length; sk446++) {
+              try { seen446[_elKeyOf(out161[sk446]) || ('s' + sk446)] = 1; } catch (_e446sk) {}
+            }
+            var _r446obj = null;
+            try {
+              _r446obj = new Set();
+              for (var so446 = 0; so446 < out161.length; so446++) _r446obj.add(out161[so446]);
+            } catch (_e446os) { _r446obj = null; }
+            for (var di446 = 0; di446 < _k446tops.length; di446++) {
+              // 活 childNodes 栈 DFS（逆序压栈＝前序树序；身份 Set 免重复注册
+              // 与交叉引用重访——k192 洞位守卫同款）。
+              var stk446 = [_k446tops[di446]];
+              var objSet446 = null;
+              try { objSet446 = new Set(); } catch (_e446os2) { objSet446 = null; }
+              while (stk446.length) {
+                var nd446 = stk446.pop();
+                if (!nd446 || nd446.nodeType !== 1) continue;
+                if (objSet446 && objSet446.has(nd446)) continue;
+                if (objSet446) objSet446.add(nd446);
+                var removed446 = false;
+                try { if (typeof _zwPRSet === 'function' && _zwPRSet().has(nd446)) removed446 = true; } catch (_e446pr) {}
+                if (!removed446) {
+                  try { if (_zwK446ChainMatch(nd446, _k446chain)) {
+                    var dup446 = false;
+                    if (_r446obj) {
+                      if (_r446obj.has(nd446)) dup446 = true;
+                      else _r446obj.add(nd446);
+                    }
+                    if (!dup446) {
+                      var kd446 = null;
+                      try { kd446 = nd446.__zwHandle ? ('@' + nd446.__zwHandle) : (nd446.id ? ('id:' + nd446.id) : null); } catch (_e446kd) {}
+                      if (kd446 && seen446[kd446]) dup446 = true;
+                    }
+                    if (!dup446) {
+                      var kd2446 = null;
+                      try { kd2446 = nd446.__zwHandle ? ('@' + nd446.__zwHandle) : (nd446.id ? ('id:' + nd446.id) : null); } catch (_e446kd2) {}
+                      if (kd2446) seen446[kd2446] = 1;
+                      _zwSafePush(out161, nd446);
+                    }
+                  } } catch (_e446mf) {}
+                }
+                var cs446 = null;
+                try { cs446 = nd446.childNodes; } catch (_e446cs) { cs446 = null; }
+                if (cs446 && cs446.length) for (var ci446 = cs446.length - 1; ci446 >= 0; ci446--) _zwSafePush(stk446, cs446[ci446]);
+              }
+            }
           }
         }
       }
