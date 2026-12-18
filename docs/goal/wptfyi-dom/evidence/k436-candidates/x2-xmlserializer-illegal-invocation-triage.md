@@ -100,3 +100,15 @@ proxy 世界；4 红案全部走 `new Document()`。四案调用面互异（含 
 5. **探针升级**：/tmp 暂存件补 S9（parser vs MEl own 键集对称差——缺章直接显影）＋
    S10（双产物原型链顶构造名）。判读预期改写：S1-S5/S8 全绿为基线预期，红步即抛点；
    S9 对称差清单即修复面缺章清单（若 S6 红而 S9 非空）。
+6. **contentType 读面不对称对（补笔三，2026-12-18 12:5x）**：
+   - `_zwDocCreateElementFor` part03:40765 **裸读** `doc.contentType`（R130 HTML-ness
+     判，无 try 包裹）——若 getter 门在运行时抛，createElement 即裸抛 Illegal
+     invocation，四案全灭于 S4，与语料形态吻合；createElementNS（32073 族）同面。
+   - serializeToString mime 探测 part02:9509 **try 吞**（`_eK116mime`）——文档级
+     contentType 门即使抛也被吞、xmlMime 静默降级 false，不可能成为语料裸抛源。
+   - 该不对称对使抛点先验重排：S4（经 40765 contentType 裸读）≥ S6 > S5。
+   - getter 门成立前提＝R128 接线失败（instanceof 假）——工厂域无 freeze/seal
+     （grep 40984-45200 零命中），setPrototypeOf 静态应不抛；若探针 S2 红且 S3a
+     false，即接线运行时失效实证，修复形状＝工厂尾接线健壮化（改 defineProperty
+     __proto__ 或序前置）＋ 9509/40765 读面统一化评估。
+   - 若 S2 绿（getter 过）则 40765 不可能抛，抛点回落 S5/S6，探针照常判别。
