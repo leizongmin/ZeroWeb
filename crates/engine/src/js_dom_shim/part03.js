@@ -28266,13 +28266,22 @@
   // div 不在）编译词法作用域插 form owner 层：[element, form owner, document, window]
   //（compile-event-handler-lexical-scopes form-owner 臂＋lexical-scopes-form-owner
   // 四面）。form owner 按编译时点祖先链最近 form 解析（closest），经 _makeProxy 缓存
-  // 取 proxy——form.elements 恒等断言依赖同一 proxy。formAssociated 自定义元素
-  //（formAssociated=true）无 faced 面，不在名单（挂账）。
+  // 取 proxy——form.elements 恒等断言依赖同一 proxy。
+  // 刀k445：form-associated custom element（definition formAssociated = true）入列
+  //（spec §form-associated-element——FCC 属 form-associated 元素，词法层同插；
+  // compile-event-handler-lexical-scopes-form-owner x-foo onclick elements=form.elements
+  // 钉面。编译 lazy 于调用时点——define 后注册表已就绪，customElements.get 反查）。
   // https://html.spec.whatwg.org/multipage/forms.html#form-associated-element
   var _zwK267FormAssocTags = { INPUT: 1, BUTTON: 1, SELECT: 1, TEXTAREA: 1, OBJECT: 1, OUTPUT: 1, FIELDSET: 1, IMG: 1 };
   function _zwK267FormOwnerOf(sel, handle) {
     try {
-      if (!_zwK267FormAssocTags[_zwTagFast(sel, handle)]) return null;
+      var _k445Tag = _zwTagFast(sel, handle);
+      if (!_zwK267FormAssocTags[_k445Tag]) {
+        if (String(_k445Tag || '').indexOf('-') < 0) return null;
+        var _k445Ctor = (globalThis.customElements && typeof globalThis.customElements.get === 'function')
+          ? globalThis.customElements.get(String(_k445Tag).toLowerCase()) : null;
+        if (!_k445Ctor || _k445Ctor.formAssociated !== true) return null;
+      }
       var el = _makeProxy(sel, handle);
       return (el && typeof el.closest === 'function') ? (el.closest('form') || null) : null;
     } catch (_eK267fo) { return null; }
