@@ -4465,14 +4465,26 @@
     // ——zz-probe 定谳）；prepare 门章读在对象本体（part03 `__zwFragNoExec` 首门）。
     // WPT setHTMLUnsafe-runScripts「runScripts is ignored for parseHTMLUnsafe」
     // Element/ShadowRoot 双案（append 产物 script 期望 did_run=false）。
+    // 刀k435（wptfyi-html）：打章通道 qsa → 递归 raw walk。zz-k435 探针定谳——
+    // head 悬挂 script（`parseHTMLUnsafe('<script>…')` 首个 script 归 HEAD）时
+    // detached 文档 `querySelectorAll('script')` 空集（选择面 blind spot，qsa 走
+    // 的视图不含 head 子树——qs 单查臂反而命中，两视图分歧），打章循环空转＝章
+    // 从未落点，adopt 后 `_zwScriptMaybeStartDynamic` 首门读空章 → did_run=true
+    // （2F 根因）。raw childNodes walk 遍历全树（head/body 全达），章落对象本体
+    // ——探针双证：qs 单查视图同对象可读章（viaQs=true）＋adopt 后门禁成立
+    // （didAfter=false）。walk 是旧 qsa 通道的覆盖超集（qsa 命中形 raw 亦达，
+    // 已盖章面零回退）。qs/qsa 视图分歧根因独立挂账（本刀不扩）。
     // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
     try {
-      var _k289Scs = d.querySelectorAll('script');
-      if (_k289Scs) {
-        for (var _k289si = 0; _k289si < _k289Scs.length; _k289si++) {
-          try { if (_k289Scs[_k289si]) _k289Scs[_k289si].__zwFragNoExec = true; } catch (_eK289st) {}
-        }
-      }
+      (function _k435Stamp(node) {
+        if (!node) return;
+        try {
+          if (String(node.nodeName || node.tagName || '').toUpperCase() === 'SCRIPT') node.__zwFragNoExec = true;
+        } catch (_eK435st) {}
+        var _k435Kids = null;
+        try { _k435Kids = node.childNodes; } catch (_eK435kc) { return; }
+        if (_k435Kids) for (var _k435si = 0; _k435si < _k435Kids.length; _k435si++) _k435Stamp(_k435Kids[_k435si]);
+      })(d);
     } catch (_eK289q) {}
     // 刀⑭（s10k14）：parseHTML 文档骨架保真——write() 产物落 body 活树
     // （_tree 活视图），文档级 childNodes 从不挂载骨架＝主文档迭代器以返回文
