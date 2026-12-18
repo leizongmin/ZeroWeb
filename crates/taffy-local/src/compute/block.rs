@@ -455,6 +455,9 @@ fn compute_inner(
     // ZW R4465：vm 包含块的子，padding/margin 百分比基 = 父 CB 物理高（§7.2）。
     // flag 提前捕捉（style 代理在 drop(style) 后不可用，:5xx inset 分支复用）。
     let pct_base_is_height = style.pct_base_inline_is_height();
+    // 刀 k383㉕ R6925：交换帧容器旗同样提前捕捉（基线链落位换算轴，:6xx 传入
+    // perform_final——style 代理借用 tree，不能活到 &mut tree 调用点）。
+    let container_vertical = style.container_vertical_writing_mode();
     let pct_side_basis = if pct_base_is_height {
         parent_size.height
     } else {
@@ -663,7 +666,7 @@ fn compute_inner(
     let resolved_content_box_inset = resolved_padding + resolved_border + scrollbar_gutter;
     #[cfg_attr(not(feature = "content_size"), allow(unused_mut))]
     #[cfg_attr(not(feature = "content_size"), allow(unused_mut))]
-    let (mut inflow_content_size, mut intrinsic_outer_height, first_child_top_margin_set, last_child_bottom_margin_set, first_inflow_baseline) =
+    let (mut inflow_content_size, mut intrinsic_outer_height, first_child_top_margin_set, last_child_bottom_margin_set, first_inflow_baseline, last_inflow_baseline) =
         perform_final_layout_on_in_flow_children(
             tree,
             run_mode,
@@ -676,6 +679,7 @@ fn compute_inner(
             direction,
             own_margins_collapse_with_children,
             block_ctx,
+            container_vertical,
         );
 
     // Root BFCs contain floats
@@ -834,8 +838,23 @@ fn compute_inner(
             }
             None => Point::NONE,
         },
-        // 块布局 last 基线通道未建（消费方回退 first_baselines，FIXME css-align-3 §4.2）。
-        last_baselines: Point::NONE,
+        // 刀 k383㉕ R6925：块布局 last 基线链导出（css-align-3 §4.2）——末流内子
+        // last 基线按最终落位换算（:1538 首链同构）；scroll 容器钳制与 first 链
+        // 同源（§8.5 导出基线不外泄 border box）。无流内子/子无基线维持 None，
+        // 消费方回退 first_baselines（单行形态 first≡last 恒等）。
+        last_baselines: match last_inflow_baseline {
+            Some(y) => {
+                if is_scroll_container {
+                    Point {
+                        x: None,
+                        y: Some(y.clamp(0.0, final_outer_size.height)),
+                    }
+                } else {
+                    Point { x: None, y: Some(y) }
+                }
+            }
+            None => Point::NONE,
+        },
         column_cross_size: None,
         top_margin: if own_margins_collapse_with_children.start {
             first_child_top_margin_set
@@ -1030,7 +1049,18 @@ fn perform_final_layout_on_in_flow_children(
     direction: Direction,
     own_margins_collapse_with_children: Line<bool>,
     block_ctx: &mut BlockContext<'_>,
-) -> (Size<f32>, f32, CollapsibleMarginSet, CollapsibleMarginSet, Option<f32>) {
+    // 刀 k383㉕ R6925（css-writing-modes-3 §2 交换帧）：容器自身竖排时 taffy 帧
+    // 转置（帧 y = 物理 x），基线链落位换算取子的帧 x（= 物理 y）而非帧 y
+    //（= 物理 x，混轴毒化：flex-align-baseline-005 div3 实证 li=20 应 10）。
+    chain_frame_transposed: bool,
+) -> (
+    Size<f32>,
+    f32,
+    CollapsibleMarginSet,
+    CollapsibleMarginSet,
+    Option<f32>,
+    Option<f32>,
+) {
     // Resolve container_inner_width for sizing child nodes using initial content_box_inset
     let container_inner_width = container_outer_width - resolved_content_box_inset.horizontal_axis_sum();
     let container_percentage_resolution_height =
@@ -1068,6 +1098,9 @@ fn perform_final_layout_on_in_flow_children(
     // ZW R6922G5：首流内子的基线记账（见循环内记录点与 LayoutOutput 构造处门）。
     let mut first_inflow_child_seen = false;
     let mut first_inflow_baseline = Option::<f32>::None;
+    // 刀 k383㉕ R6925（css-align-3 §4.2 last baseline 链）：末流内子的 last 基线
+    // 记账——逐流内子覆盖写，循环结束即末流内子值（无流内子维持 None）。
+    let mut last_inflow_baseline = Option::<f32>::None;
 
     #[cfg(feature = "float_layout")]
     let mut has_active_floats = block_ctx.has_active_floats(committed_y_offset);
@@ -1535,10 +1568,26 @@ fn perform_final_layout_on_in_flow_children(
             //（子容器自导链基线，本层 map 叠加落位即完整递归；LayoutOutput
             // 构造处全量导出见 :8xx）；余 gap = 非 block 布局型首子（flex/grid
             // 容器子）链基线未核。
+            // 刀 k383㉕ R6925：链落位换算轴——转置容器（自身竖排，帧 y = 物理 x）
+            // 取子的帧 x（= 物理 y）叠加，横排容器取帧 y（CSS2 §10.8.1 链基线 =
+            // 子物理落位＋子基线，交换帧语义 css-writing-modes-3 §2）。
+            let chain_baseline_y = if chain_frame_transposed { location.x } else { location.y };
             if !first_inflow_child_seen {
                 first_inflow_child_seen = true;
-                first_inflow_baseline = item_layout.first_baselines.y.map(|b| location.y + b);
+                first_inflow_baseline = item_layout.first_baselines.y.map(|b| chain_baseline_y + b);
             }
+            // 刀 k383㉕ R6925：末流内子 last 基线——子 last 导出优先（叶多行 strut
+            // 末行、嵌套容器 last 链），无 last 导出回退子 first（单行叶 first≡last；
+            // flex-002 嵌套 flex 子走其 §8.5 last 导出通道）。chrome 判例
+            // flex-align-baseline-overflow-001 target2 inner：末流内子 strut div 末行
+            // 基线 60 ＋ content inset 10 ＝ 70，flex 层 margin＋border 叠加后 85
+            //（want plain offset 55 的组锚真值；旧口径跌回首行 45 使组锚 −20 整组
+            // 错抬）。
+            last_inflow_baseline = item_layout
+                .last_baselines
+                .y
+                .or(item_layout.first_baselines.y)
+                .map(|b| chain_baseline_y + b);
 
             // Defer `set_unrounded_layout` to the post-loop pass in `compute_inner` so that
             // `align-content` can shift `location.y` before the layout is committed to the tree.
@@ -1651,6 +1700,7 @@ fn perform_final_layout_on_in_flow_children(
         first_child_top_margin_set,
         last_child_bottom_margin_set,
         first_inflow_baseline,
+        last_inflow_baseline,
     )
 }
 

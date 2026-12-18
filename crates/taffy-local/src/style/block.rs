@@ -32,6 +32,15 @@ pub trait BlockContainerStyle: CoreStyle {
     fn block_margins_stay_inside(&self) -> bool {
         false
     }
+
+    /// 刀 k383㉕ R6925：本容器为竖排书写模式交换帧（taffy 帧 y = 物理 x）——
+    /// 基线链落位换算取子的帧 x（= 物理 y）。默认 false（htb 直取帧 y）。
+    /// engine converter 按自身 writing-mode 置位（同 [`Style::vertical_writing_mode`]
+    /// 槽位，经本 trait 暴露给 block compute）。
+    #[inline(always)]
+    fn container_vertical_writing_mode(&self) -> bool {
+        false
+    }
 }
 
 /// The set of styles required for a Block layout item (child of a Block container)

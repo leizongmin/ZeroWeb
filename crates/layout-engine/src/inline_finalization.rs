@@ -3399,13 +3399,39 @@ fn measure_text_content_with_baseline_inner(
         //（16+5+24 = 24+5+16 = 20+5+20 = 45）→ 合成基线 = h/2。taffy 对 None 合成
         // height+margin.top（flexbox.rs），空盒底边毒化组锚（div1 want 16 got 29
         // 同源）。仅 zone 竖排叶门控——域外空叶合成语义无 corpus 驱动不动。
+        // 刀 k383㉕ R6925：htb flex 祖先域（strut 面，005 同族）竖排空叶同按底缘
+        // 合成（下方 arm），域判定谓词与 in_r6922_zone 同构（is_r6922_flex_root
+        // tree.rs 同源 walk）。
+        let in_htb_flex_subtree = {
+            let mut hit = false;
+            let mut cursor = doc.parent_node(dom_id);
+            while let Some(ancestor) = cursor {
+                if let Some(s) = styles.get(&ancestor)
+                    && !s.writing_mode.is_vertical_block_flow()
+                    && matches!(s.display, DisplayValue::Flex | DisplayValue::InlineFlex)
+                {
+                    hit = true;
+                    break;
+                }
+                cursor = doc.parent_node(ancestor);
+            }
+            hit
+        };
         let baseline = if in_r6922_zone
             && style.is_some_and(|s| s.writing_mode.is_vertical_block_flow())
             && explicit_h.is_some_and(|h| h.is_finite() && h > 0.0)
         {
             Some(explicit_h.unwrap() / 2.0)
-        } else if !style.is_some_and(|s| s.writing_mode.is_vertical_block_flow())
-            && explicit_h.is_some_and(|h| h.is_finite() && h > 0.0)
+        } else if explicit_h.is_some_and(|h| h.is_finite() && h > 0.0)
+            && (!style.is_some_and(|s| s.writing_mode.is_vertical_block_flow())
+                // 刀 k383㉕ R6925（css-align-3 §8.5/§9.5 空原子盒基线合成）：htb
+                // flex 域内竖排空叶基线同 = 内容底缘——chrome flex-align-baseline-
+                // 005 div3 判例（10×10 竖排空 span 组 want offset-y 50 ⇒ 末行基线
+                // 10 = 底缘，与 htb 空叶同式；此前竖排域外叶不导出 → 块容器链断 →
+                // flex 层以预演高 20 合成，item3 y=40 want 50）。竖排 flex 容器域
+                //（zone 臂 h/2 中央）与竖排块流页（无 flex 祖先）语义不同不动；
+                // 列域 x 通道见 ⑰ 切片另勘。
+                || (in_htb_flex_subtree && !in_r6922_zone))
         {
             // R6923（css-align-3 §8.5 基线合成 + CSS2 §10.8.1）：htb 空叶（无行盒
             // inline-block 族，显式高 > 0）基线 = 内容底缘——调用方叠加 pt+bt 后为
@@ -3968,6 +3994,40 @@ fn measure_text_content_with_baseline_inner(
         // 可折叠纯空白行同此臂（chrome 折叠后无行盒 → 底 margin 边缘）。竖排
         // 叶基线轴为横向，合成不走此处（早退臂维持 None）。
         .or_else(|| (!ifc_vertical).then_some(height_out));
+    // 刀 k383㉕ R6925（css-align-3 §4.2 last baseline × CSS2 §10.8.1 行盒序）：
+    // 叶 last 基线 = 末个含内容行盒的行顶 + 行内基线偏移——单行叶 first≡last
+    //（末行即首行）；多行 strut（空 span+`<br>` 族）取末行，chrome 判例
+    // flex-align-baseline-005 item1 want offset-y 20 ⇔ 末行基线 40（此前恒
+    // None → flex 层 last.or(first) 跌回首行 20，组锚 −20 整组错抬）。行过滤
+    // 谓词与 first 同源（原子盒 run 约定同 R6922G10 注）。
+    // 自身竖排叶（R6924 x 基线同域 own_vertical && !ifc_vertical：IFC 为水平
+    // 帧柱堆叠形态，行 y 是帧内堆叠残值）——竖排行内轴起点各柱共享（v-lr/v-rl
+    // 每柱内容同贴 inline-start），物理 last 基线 = 末柱行内基线偏移＋首柱行顶
+    //（不含帧堆叠 y；005 div3 判例 10，帧堆叠形 20 错值）。转置宿主域
+    //（ifc_vertical）坐标轴随宿主交换，last 通道未接维持 None（FIXME ⑰ 列域
+    // 切片另勘）。
+    let last_baseline = if ifc_vertical {
+        None
+    } else {
+        let has_content = |line: &crate::inline::LineBox| {
+            line.runs.iter().any(|f| {
+                f.text.chars().any(|c| !c.is_whitespace()) || (f.font_size == 0.0 && (f.width > 0.0 || f.height > 0.0))
+            })
+        };
+        inline_ctx
+            .lines
+            .iter()
+            .rev()
+            .find(|line| has_content(line))
+            .map(|last_line| {
+                if own_vertical && !ifc_vertical {
+                    let first_y = inline_ctx.lines.first().map(|l| l.y).unwrap_or(0.0);
+                    first_y + last_line.baseline_y
+                } else {
+                    last_line.y + last_line.baseline_y
+                }
+            })
+    };
     // 刀 k383㉔ R6924（css-align-3 §9.2 列域交叉轴基线 × css-writing-modes-3 §2
     // 行柱几何）：未交换 htb 帧中的自身竖排叶（父非竖排 → ifc_vertical=false；
     // R6922 正交域竖排叶走上方列流臂早退不达此处）导出 x 基线。行柱宽 =
@@ -4039,7 +4099,7 @@ fn measure_text_content_with_baseline_inner(
             },
             last: Point {
                 x: vertical_x_baselines.map(|(_, last, _)| last),
-                y: None,
+                y: last_baseline,
             },
             column_cross_size: vertical_x_baselines.and_then(|(_, _, cross)| cross),
         },

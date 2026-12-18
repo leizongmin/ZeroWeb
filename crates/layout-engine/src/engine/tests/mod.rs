@@ -1165,3 +1165,7 @@ mod r6923_strut_baseline_chain_pin;
 /// R6924 列域 x 基线通道钉测（k383㉔）：htb 容器 column flex 竖排项交叉轴
 /// 基线共享——flex-align-baseline-001/004 全 12 项 x 期望。
 mod r6924_column_baseline_face_pin;
+/// R6925 last 基线链钉测（k383㉕）：叶末行导出＋块容器 last 链＋交换帧落位
+/// 换算＋htb flex 域竖排空叶底缘合成——flex-align-baseline-005 三项 20/0/50、
+/// overflow-001 t2 plain−inner Δ=35。
+mod r6925_strut_last_baseline_pin;

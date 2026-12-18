@@ -896,6 +896,12 @@ impl<S: CheapCloneStr> BlockContainerStyle for Style<S> {
     fn block_margins_stay_inside(&self) -> bool {
         self.block_margins_stay_inside
     }
+
+    /// 刀 k383㉕ R6925：竖排交换帧容器（见 [`Style::container_vertical_writing_mode`]）。
+    #[inline(always)]
+    fn container_vertical_writing_mode(&self) -> bool {
+        self.vertical_writing_mode
+    }
 }
 
 #[cfg(feature = "block_layout")]
@@ -918,6 +924,11 @@ impl<T: BlockContainerStyle> BlockContainerStyle for &'_ T {
     #[inline(always)]
     fn block_margins_stay_inside(&self) -> bool {
         (*self).block_margins_stay_inside()
+    }
+
+    #[inline(always)]
+    fn container_vertical_writing_mode(&self) -> bool {
+        (*self).container_vertical_writing_mode()
     }
 }
 
