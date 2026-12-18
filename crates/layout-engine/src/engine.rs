@@ -1519,7 +1519,7 @@ impl LayoutEngine {
         // 3.5 从 taffy 缓存中提取 flex/grid 容器的基线信息
         // taffy 内部计算了 first_baselines 但未通过公开 API 暴露，
         // 通过 cached_baselines() 补丁访问。
-        LayoutEngine::extract_baselines_recursive(&taffy_tree, root_id, &taffy_to_dom, &mut root_box, 0);
+        LayoutEngine::extract_baselines_recursive(&taffy_tree, root_id, &taffy_to_dom, styles, &mut root_box, 0);
 
         // 4. 后处理：将 fixed 元素的坐标调整为视口相对
         // R4122：kill-switch `ZW_CONTAIN_FIXED_CB=0` 回退 containment-CB 门控（csswg #10544）。
@@ -2588,13 +2588,28 @@ impl LayoutEngine {
         taffy: &TaffyTree<NodeId>,
         taffy_id: taffy::NodeId,
         taffy_to_dom: &HashMap<taffy::NodeId, NodeId>,
+        styles: &HashMap<NodeId, ComputedStyle>,
         box_node: &mut LayoutBox,
         depth: usize,
     ) {
         // 尝试从 taffy 缓存提取基线
-        if let Some(baselines) = taffy.cached_baselines(taffy_id) {
-            if let Some(y_baseline) = baselines.y {
-                box_node.taffy_baseline = Some(y_baseline);
+        // 刀 k383㊱：缓存写入口修复（TaffyView 转发，taffy_tree.rs）后本读数在生产
+        // 路径首次产出值。inline-flex/inline-grid 消费臂（postprocess 基线覆盖，
+        // 0 < bl < content_height 门）自迁移起缓存恒 None、一直走「子元素布局位置
+        // 近似」回退通道；突然激活会广域翻面。此处维持该通道现状——inline 容器
+        // 跳过写入，taffy_baseline 保持 None（FIXME(taffy-migration): 导出值本应
+        // 为此臂优先源（css-flexbox-1 §8.5），激活需独立刀全量 recon 定谳）。
+        let skip_inline_channel = box_node.node_id.and_then(|id| styles.get(&id)).is_some_and(|cs| {
+            matches!(
+                cs.display,
+                zero_css_parser::values::DisplayValue::InlineFlex | zero_css_parser::values::DisplayValue::InlineGrid
+            )
+        });
+        if !skip_inline_channel {
+            if let Some(baselines) = taffy.cached_baselines(taffy_id) {
+                if let Some(y_baseline) = baselines.y {
+                    box_node.taffy_baseline = Some(y_baseline);
+                }
             }
         }
 
@@ -2606,6 +2621,7 @@ impl LayoutEngine {
                     taffy,
                     *child_taffy,
                     taffy_to_dom,
+                    styles,
                     &mut box_node.children[i],
                     depth + 1,
                 );
@@ -2664,6 +2680,36 @@ impl LayoutEngine {
             return None;
         }
         let layout = taffy.layout(node).ok()?;
+        // 刀 k383㊱（R6936，css-grid-1 §9.2 + css-align-3 §9.1）：嵌套 grid 容器
+        // 叶直接读 taffy 导出臂（k383㋕/㉟ grid/mod.rs chrome 行线模型）的容器
+        // 行线，不走 flex §8.5 DOM 极值选子——grid-002 targets 3/4 根因：极值项
+        // （align-self:start）风味免疫 → descend 值与容器内部对齐风味无关 →
+        // t3 got 复制 t1、t4 got 复制 t2。first 容器取首行参与项行线、last 取
+        // 尾行（容器内部 align-items 风味已编码在行线位置里，css-align-3 §9.1
+        // 基线集 = 相应行参与项共享线）。缓存断链（旧 bin/导出臂未覆盖）回退
+        // 旧链臂不参与。
+        let r6936_is_grid = taffy
+            .style(node)
+            .map(|s| matches!(s.display, taffy::style::Display::Grid))
+            .unwrap_or(false);
+        if r6936_is_grid {
+            let r6936_by = if pref_last {
+                taffy.cached_last_baselines(node).and_then(|p| p.y)
+            } else {
+                taffy.cached_baselines(node).and_then(|p| p.y)
+            };
+            if let Some(by) = r6936_by {
+                // 帧约定（k38338 探针六目标算术闭合实证）：grid 节点 taffy 帧
+                // X = 列（行内轴）、Y = 行（块轴）；竖排下 Y = 物理水平。导出
+                // 值 by 以节点 border-box 帧顶为参考。vrl 帧顶 = 块流起点 =
+                // 物理右缘 → 物理 x（距 border-box 左缘）= frame_h − by（与
+                // vrl flex 镜像臂同构）；vlr 帧顶 = 物理左缘 → 直读。002/003
+                // 六目标 110/47.5/90/32.5/105→115/40→53 逐值闭合（无补偿项，
+                // 0.5 容差内）。
+                let bx = if vrl { layout.size.height - by } else { by };
+                return Some((bx, true));
+            }
+        }
         let kids: Vec<taffy::NodeId> = taffy
             .children(node)
             .unwrap_or_default()

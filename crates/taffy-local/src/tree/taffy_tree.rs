@@ -113,6 +113,10 @@ struct NodeData {
     /// ZW patch: 缓存 first_baselines（cache_store(PerformLayout) 时存）
     pub(crate) cached_first_baselines: Option<crate::geometry::Point<Option<f32>>>,
 
+    /// ZW patch 刀 k383㊱：缓存 last_baselines（cache_store(PerformLayout) 时存，
+    /// 与 first 同生命周期；消费侧 r6922 链 grid 分支 last 风味臂，css-align-3 §4.2）
+    pub(crate) cached_last_baselines: Option<crate::geometry::Point<Option<f32>>>,
+
     /// The computation result from layout algorithm
     #[cfg(feature = "detailed_layout_info")]
     pub(crate) detailed_layout_info: DetailedLayoutInfo,
@@ -129,6 +133,7 @@ impl NodeData {
             final_layout: Layout::new(),
             has_context: false,
             cached_first_baselines: None,
+            cached_last_baselines: None,
             #[cfg(feature = "detailed_layout_info")]
             detailed_layout_info: DetailedLayoutInfo::None,
         }
@@ -221,6 +226,8 @@ impl<NodeContext> CacheTree for TaffyTree<NodeContext> {
     fn cache_store(&mut self, node_id: NodeId, input: &LayoutInput, layout_output: LayoutOutput) {
         if input.run_mode == RunMode::PerformLayout {
             self.nodes[node_id.into()].cached_first_baselines = Some(layout_output.first_baselines);
+            // 刀 k383㊱：last 通道同批入缓存（flex §8.5 last 导出消费臂，css-align-3 §4.2）
+            self.nodes[node_id.into()].cached_last_baselines = Some(layout_output.last_baselines);
         }
         self.nodes[node_id.into()].cache.store(input, layout_output)
     }
@@ -424,7 +431,12 @@ where
     }
 
     fn cache_store(&mut self, node_id: NodeId, input: &LayoutInput, layout_output: LayoutOutput) {
-        self.taffy.nodes[node_id.into()].cache.store(input, layout_output)
+        // 刀 k383㊱：转发 TaffyTree 的 CacheTree impl——其 cache_store 除 cache.store
+        // 外还在 RunMode::PerformLayout 时写 ZW 基线导出缓存（cached_first/last_
+        // baselines）。with_measure 路径此前经本 impl 直接落 cache.store，ZW 基线
+        // 字段在生产路径永不写入（dump fb=nocache 全节点实证），消费臂（引擎 G5 链
+        // grid 分支）拿不到导出值。转发后两入口单写路径一致。
+        self.taffy.cache_store(node_id, input, layout_output)
     }
 
     fn cache_clear(&mut self, node_id: NodeId) {
@@ -876,6 +888,13 @@ impl<NodeContext> TaffyTree<NodeContext> {
     #[must_use]
     pub fn cached_baselines(&self, node: NodeId) -> Option<crate::geometry::Point<Option<f32>>> {
         self.nodes.get(node.into()).and_then(|nd| nd.cached_first_baselines)
+    }
+
+    /// ZW patch 刀 k383㊱: 从缓存提取 last_baselines（css-align-3 §4.2 last 风味
+    /// 消费臂；None = 节点未执行过 PerformLayout 布局或算法未产出 last 导出）。
+    #[must_use]
+    pub fn cached_last_baselines(&self, node: NodeId) -> Option<crate::geometry::Point<Option<f32>>> {
+        self.nodes.get(node.into()).and_then(|nd| nd.cached_last_baselines)
     }
 
     /// Returns this node layout with unrounded values relative to its parent.

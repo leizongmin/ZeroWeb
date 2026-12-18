@@ -1277,6 +1277,11 @@ impl<S: CheapCloneStr> GridContainerStyle for Style<S> {
     }
 
     #[inline(always)]
+    fn grid_vertical_writing_mode(&self) -> bool {
+        self.vertical_writing_mode
+    }
+
+    #[inline(always)]
     #[cfg(feature = "grid")]
     fn grid_template_areas(&self) -> Option<Self::GridTemplateAreas<'_>> {
         Some(self.grid_template_areas.iter().cloned())
@@ -1378,6 +1383,10 @@ impl<T: GridContainerStyle> GridContainerStyle for &'_ T {
     #[inline(always)]
     fn justify_items(&self) -> Option<AlignItems> {
         (*self).justify_items()
+    }
+    #[inline(always)]
+    fn grid_vertical_writing_mode(&self) -> bool {
+        (*self).grid_vertical_writing_mode()
     }
 }
 

@@ -1202,3 +1202,7 @@ mod r6933_vertical_clamp_vlr_pin;
 /// 无参与 last 侧行尾项合成（taffy-local 臂；逐字同源；预修复
 /// 35/100/35/100/25/115 形）。
 mod r6935_grid_container_baseline_pin;
+/// R6936 grid 容器基线 vm 域消费钉测（k383㊱）：G5 链 grid 分支读 taffy
+/// 导出（vrl 镜像/vlr 直读）+ 无参与行合成按容器写向分支（htb 底缘/vm
+/// 中央；002/003 逐字同源；预修复 vrl 110/48/110/48/115/53 复制形）。
+mod r6936_grid_baseline_vm_pin;

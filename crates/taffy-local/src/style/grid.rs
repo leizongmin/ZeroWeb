@@ -216,6 +216,16 @@ pub trait GridContainerStyle: CoreStyle {
         Style::<Self::CustomIdent>::DEFAULT.justify_items
     }
 
+    /// 刀 k383㊱ R6936：本容器为竖排书写模式（css-writing-modes-3）——无参与行
+    /// 合成基线分支（竖排盒取 margin-box 中央、横排盒取末行盒底缘，css-align-3
+    /// §5.2 + §9.1；flex-align-baseline-grid-001 htb 与 002/003 vm chrome 行线
+    /// 联立实证）。默认 false（横排）。engine converter 按自身 writing-mode
+    /// 置位（同 [`crate::style::Style::vertical_writing_mode`] 槽位）。
+    #[inline(always)]
+    fn grid_vertical_writing_mode(&self) -> bool {
+        false
+    }
+
     /// Get a grid item's row or column placement depending on the axis passed
     #[inline(always)]
     fn grid_template_tracks(&self, axis: AbsoluteAxis) -> Option<Self::TemplateTrackList<'_>> {

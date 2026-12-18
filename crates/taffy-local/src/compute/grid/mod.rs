@@ -48,6 +48,9 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     let LayoutInput { known_dimensions, parent_size, available_space, run_mode, .. } = inputs;
 
     let style = tree.get_grid_container_style(node);
+    // 刀 k383㊱ R6936：容器写向旗提前快照（style 借 tree 不可变引用，导出臂
+    // 处 tree 已被 DetailedGridInfo 可变借用，原地读会 E0502）。
+    let grid_vertical_wm = style.grid_vertical_writing_mode();
     let direction = style.direction();
 
     // 1. Compute "available grid space"
@@ -807,7 +810,13 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     };
 
     let first_item = first_row_items.iter().find(|item| is_baseline_participant(item)).unwrap_or(&first_row_items[0]);
-    let grid_container_first_baseline = first_item.y_position + first_item.baseline.unwrap_or(first_item.height);
+    // 刀 k383㊱：无参与回退合成基线按容器写向分支（css-align-3 §5.2 +
+    // css-writing-modes-3 §5.2——横排盒合成基线取末行盒底缘（盒高），竖排
+    // 盒取中央（盒高半）。空 span 行内块载体无文本行盒基线。001 htb T5/T6
+    // chrome 行线 35/100 = y+h 底缘、002/003 vm T5/T6 行线 25/87.5 = y+h/2
+    // 中央联立实证；k383㉟ 定值的 htb 底缘形由本分支保留）。
+    let first_fallback_d = if grid_vertical_wm { first_item.height / 2.0 } else { first_item.height };
+    let grid_container_first_baseline = first_item.y_position + first_item.baseline.unwrap_or(first_fallback_d);
 
     // 刀 k383㉟：无参与回退取行尾项（视觉末项）——first 臂对称取行首项；
     // 旧 [0] 取序首项在 end 对齐行下 y 落行底缘（T6 item4 y=110 → 125 形），
@@ -817,8 +826,9 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         .rev()
         .find(|item| is_baseline_participant(item))
         .unwrap_or_else(|| last_row_items.last().expect("last_row_items non-empty"));
+    let last_fallback_d = if grid_vertical_wm { last_item.height / 2.0 } else { last_item.height };
     let grid_container_last_baseline =
-        last_item.y_position + last_item.last_baseline.or(last_item.baseline).unwrap_or(last_item.height);
+        last_item.y_position + last_item.last_baseline.or(last_item.baseline).unwrap_or(last_fallback_d);
 
     let mut layout_output = LayoutOutput::from_sizes_and_baselines(
         container_border_box,
