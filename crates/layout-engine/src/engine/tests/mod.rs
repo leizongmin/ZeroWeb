@@ -1223,3 +1223,9 @@ mod r6941_abspos_fixed_static_position_pin;
 /// multicol 宿主片段盒 compute_final 早退吞锚 merge；双文档等值契约
 /// （abspos-in-inline-containing-block-after-spanner.html 无 insets 形）。
 mod r6942_fragment_oof_backfill_pin;
+
+/// R6943 multicol 域行内 CB absolute 盒落位＋内容块级行跨列碎片化钉测
+///（k383㊵）：全 auto 静态位＝末行底（90）、top:0 inset＝锚行 content area
+/// 顶（65）、内容行越列贪心断到列 2 顶（x＋pitch、y 列顶推进）；
+/// abspos-in-inline-containing-block-fragmentation.html 双形逐值。
+mod r6943_multicol_abs_content_fragment_pin;

@@ -325,6 +325,7 @@ use crate::inline_finalization::*;
 pub(crate) mod abspos;
 use abspos::*;
 mod abspos_fragment_backfill;
+mod abspos_multicol_fragment;
 mod abspos_sizing;
 mod anchor_pos;
 pub(crate) mod inline_wrapper_box;
@@ -2103,6 +2104,14 @@ impl LayoutEngine {
         if std::env::var("R109_BACKFILL").as_deref() != Ok("0") {
             backfill_r109_anon_block_heights(&mut root_box, styles);
         }
+
+        // R6943（css-multicol-1 §abspos-position × css-break-3）：multicol 域行内 CB
+        // absolute 盒静态位/inset 落位＋内容块级行跨列碎片化——须在 R109_BACKFILL
+        // 之后（行内片段盒高度＝行盒和，落位/分片的推导基）且在 adjust_multicol_
+        // layout 之后（列几何终局；ZW_IFC_GROW_SHIFT 对 multicol 子树禁用，后序
+        // 无重排）。主位直写：rect/hit-test 与 positioned flush（R5151）按主位消费。
+        // kill-switch `ZW_R6943_ABS_FRAG=0` 回退。
+        abspos_multicol_fragment::fragment_multicol_abs_content(&mut root_box, doc, styles, inline_fonts);
 
         // R1492/R1495：plain block + inline 子 → compute_final/remeasure 长高 box height 后，
         // 后续 in-flow 兄弟仍定位在旧 taffy 高处致重叠（wintertc `<p>` vs `<div>`）。须在
