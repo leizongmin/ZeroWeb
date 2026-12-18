@@ -49510,9 +49510,16 @@ return e;
           if (_zwTagFast(sel, handle) === 'INPUT') {
             // type 读走 latest-wins（detached 元素 pending SetAttr 只在 lw 变体可见——
             // 快照读恒 miss，同 `_reflectedTypeEnum` 的理由）。
-            var _rvTyG = _zwNormalizeInputType(
-              handle ? __zw_get_attr_handle(handle, 'type')
-              : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'type') : __zw_get_attr(sel, 'type')));
+            // k442b（_k442bGate）：site 3 同款 null-ns 门——实例层有 'type' 条目时
+            // 模式源按 null-ns 视图读（NS-only → 缺席 → 缺省 'text' → value 模式）；
+            // NS-set type 不构成 host type 反射源，旧 host 读 'file' 误入 filename
+            // 模式使 value getter 恒返 ''（namespaced-attribute-mutations 钉面）。
+            var _k442bRvTy = (typeof _zwAttrInstNullNsRead === 'function')
+              ? _zwAttrInstNullNsRead(key, 'type') : undefined;
+            var _rvTyG = _zwNormalizeInputType(_k442bRvTy === null ? ''
+              : (_k442bRvTy !== undefined ? _k442bRvTy
+                : (handle ? __zw_get_attr_handle(handle, 'type')
+                  : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'type') : __zw_get_attr(sel, 'type')))));
             var _rvMdG = _zwInputValueMode(_rvTyG);
             // filename（file）：getter 返 fakepath 形，**与 value 内容属性无关**（attr
             // 存在也返 ''——valueMode 'file with value attribute' 断言面）。本引擎无文件

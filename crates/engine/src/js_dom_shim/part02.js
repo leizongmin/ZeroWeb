@@ -4335,9 +4335,11 @@
               (form.__zwHandle != null) ? form.__zwHandle : null);
             for (var _fdq2 = 0; _fdFc && _fdq2 < _fdFc.length; _fdq2++) {
               var _fdCe = _fdFc[_fdq2];
-              try {
-                if (_zwCeIsFace117(_fdCe)) _fdPush(_fdCe, true);
-              } catch (_eFdce) {}
+              // k442b（_k442bGate）：内建控件同臂入列——same-turn form= 兄弟控件对
+              // ①文档级逗号列表/②form 子树双源查询恒失明（s123 列表查询 face），
+              // _formControls owner 门已过滤归属；键去重 + 顶替约定对静态页双源
+              // 重合条目零位移（同元素顶替保序）。FACE 值臂按 tag 分派不受影响。
+              _fdPush(_fdCe, true);
             }
           }
         } catch (_eFdc) {}

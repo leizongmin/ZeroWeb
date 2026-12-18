@@ -25447,7 +25447,20 @@
           if (k.tagName === 'INPUT') {
             try { _kImg = String(k.getAttribute('type') || '').toLowerCase() === 'image'; } catch (_eTi) {}
           }
-          if (!_kImg && formAttr === null) push(k);
+          if (!_kImg) {
+            if (formAttr === null) {
+              push(k);
+            } else {
+              // k442b（_k442bGate）：带 form= 的子树控件按 owner 解析归属——spec
+              // form owner 步 1 form= 优先于树位置（form="" 解析失败无 owner 不入
+              // 集）。_zwCeFormOwner117 attr 路径（k221 在树门 + 树序首个 FORM 语义）
+              // 与 .form IDL 面同源解析。
+              // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-owner
+              var _k442bOwn = null;
+              try { _k442bOwn = _zwCeFormOwner117(k); } catch (_eK442bO) { _k442bOwn = null; }
+              if (_k442bOwn === formProxy117) push(k);
+            }
+          }
         }
         walk(k);
       }
@@ -25516,6 +25529,23 @@
             if (_zwCeIsFace117(e117) && _ceUpgraded.get(e117)
                 && _zwCeFormOwner117(e117) === formProxy117) push(e117);
           } catch (_e117ex) {}
+          // k442b（_k442bGate）：[form] 内建 listed 控件补集——walk 子树只收无
+          // form= 控件、host 列表解析期侧表对 same-turn createElement 失明（t8f）、
+          // FACE 臂仅自定义元素；兄弟/树外 form= 内建控件按 owner 解析归属本 form
+          // 入集（getElementById-namespaced-id form.elements 钉面）。INPUT[type=image]
+          // 排除与 host 列表同款；owner 恒等锚 = formProxy117（canonical wrap）。
+          // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-owner
+          try {
+            if (_formControlTags[String(e117.tagName || '')]) {
+              var _k442bImg2 = String(e117.tagName || '') === 'INPUT'
+                && String(e117.getAttribute('type') || '').toLowerCase() === 'image';
+              if (!_k442bImg2) {
+                var _k442bOwn2 = null;
+                try { _k442bOwn2 = _zwCeFormOwner117(e117); } catch (_eK442bO2) { _k442bOwn2 = null; }
+                if (_k442bOwn2 === formProxy117) push(e117);
+              }
+            }
+          } catch (_eK442bex) {}
         }
       }
     } catch (_e117ext) {}

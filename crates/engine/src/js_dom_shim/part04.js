@@ -4699,8 +4699,39 @@
                 && Object.prototype.hasOwnProperty.call(globalThis.__zwAdoptDocBySel, String(sel))) {
               _k442tnDoc = globalThis.__zwAdoptDocBySel[String(sel)];
             }
+            // k442b（_k442bGate）：章 miss 回落臂——plain 树收养（_zwMEl appendChild
+            // 面：R180 反链 plainParent 无 sel/handle 锚，收养章与宿主链双盲）沿
+            // plain parentNode 链或 ownerDocument 槽解析本文档（_zwK102AdoptInto
+            // 同源读形）；外域解析结果写回收养章（后续读 O(1)；主文档解析不落表
+            // 零污染——写回即 spec concept-node-adopt 的 node document 重指）。
+            // https://dom.spec.whatwg.org/#concept-node-adopt
+            if (!_k442tnDoc && handle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+              var _k442tnLink = _zwNodeParent[String(handle)];
+              if (_k442tnLink && _k442tnLink.plainParent
+                  && !_k442tnLink.parentSel && !_k442tnLink.parentHandle) {
+                var _k442tnCur = _k442tnLink.plainParent, _k442tnG = 0;
+                while (_k442tnCur && _k442tnG++ < 64) {
+                  if (_k442tnCur.nodeType === 9) { _k442tnDoc = _k442tnCur; break; }
+                  try {
+                    var _k442tnOd = _k442tnCur.ownerDocument;
+                    if (_k442tnOd && _k442tnOd.nodeType === 9) { _k442tnDoc = _k442tnOd; break; }
+                  } catch (_eK442tnOd) {}
+                  try { _k442tnCur = _k442tnCur.parentNode; } catch (_eK442tnUp) { break; }
+                }
+                if (_k442tnDoc && _k442tnDoc !== globalThis.document) {
+                  try {
+                    if (!globalThis.__zwAdoptDocByHandle) globalThis.__zwAdoptDocByHandle = {};
+                    globalThis.__zwAdoptDocByHandle[String(handle)] = _k442tnDoc;
+                  } catch (_eK442tnWt) {}
+                }
+              }
+            }
+            // k442b（_k442bGate）：HTML 文档判据收窄——tagName 大写仅限 contentType
+            // 'text/html'（spec tagName getter「If document is an HTML document」）；
+            // 旧 indexOf('html') < 0 把 'application/xhtml+xml' 误判 HTML 形（xhtml
+            // 是 XML 语义文档，R130 createElement 产物 localName 大小写保持同口径）。
             if (_k442tnDoc && typeof _k442tnDoc.contentType === 'string'
-                && _k442tnDoc.contentType.indexOf('html') < 0) {
+                && _k442tnDoc.contentType !== 'text/html') {
               var _k442tnFast = String(_zwTagFast(sel, handle) || '');
               if (_k442tnFast) return _k442tnFast.toLowerCase();
             }
@@ -6773,6 +6804,24 @@
               else if (typeof __zw_set_attr === 'function') __zw_set_attr(sel, _r122HostQn, _r122Val);
               else proxy.setAttribute(_r122HostQn, value);
             }
+            // k442b（_k442bGate）：host 镜像身份追踪——host 写发生时给拥有该镜像
+            // 槽的实例条目盖 `_zwHostMirror` 章（= _r122HostQn）；写未发生
+            //（isFirst=false / occW 占用权门）清章。removeAttributeNS 据章卸载
+            // host 裸槽——刀69 effNs 早退在 meta 清理后反查失配时跳过 host 删，
+            // stale 镜像滞留使 gaNS k198 门与 CSSOM 门双读面回读 NS 旧值
+            //（namespaced-attribute-mutations remove-style 钉面）。
+            try {
+              var _k442bMiList = _zwAttrInstances.get(key) || [];
+              for (var _k442bMi = 0; _k442bMi < _k442bMiList.length; _k442bMi++) {
+                var _k442bMiIt = _k442bMiList[_k442bMi];
+                if (_k442bMiIt.local === local
+                    && (_k442bMiIt.ns != null ? String(_k442bMiIt.ns) : null) === (ns === '' ? null : String(ns))) {
+                  if (_r122IsFirst && !_k442occW) _k442bMiIt._zwHostMirror = _r122HostQn;
+                  else delete _k442bMiIt._zwHostMirror;
+                  break;
+                }
+              }
+            } catch (_eK442bMi) {}
             // svg-compat M3 S3：setAttributeNS 写 href/type 到 SVG script 同触发
             // （xlink:href 即 local 'href'；门与语义见 _zwSvgScriptMaybeStart 注记）。
             if ((local === 'href' || local === 'type')
@@ -6921,6 +6970,10 @@
                   var _r122RNitNs = _r122RNit.ns != null ? String(_r122RNit.ns) : null;
                   if (_r122RNitNs === _r122RNNs && _r122RNit.local === local) {
                     var _r122RNq = _r122RNit.qname;
+                    // k442b（_k442bGate）：镜像章捕获（var 提升到函数域——卸载臂在
+                    // splice/try 外消费；章 = host 镜像槽由本实例写入的凭据）。
+                    var _k442bRmQn = _r122RNq;
+                    var _k442bRmMirror = _r122RNit._zwHostMirror;
                     // _k442NSGate（site 5 删门）：裸槽 id/class 仅 null-ns 实例可删
                     // host（NS 删不卸 null-ns markup/IDL 视图——getElementById/
                     // 表单关联消费面保位）。
@@ -6940,6 +6993,28 @@
               }
             } catch (_eRN122) {}
             _zwAttrInstRemoveNS(key, ns === '' ? null : ns, local);
+            // k442b（_k442bGate）：镜像章卸载——被删实例持章且 host 该 qname 在场
+            // → 卸 host 裸槽（qname 取自实例自身，不依赖 meta 反查）。置于此处
+            // （刀69 effNs 早退 return 之前）保证 meta 清理后反查失配的 early-return
+            // 形同样完成 host 卸载；章缺失（null-ns markup 源 / 第二实例 / occW 门）
+            // 零变化。卸载不发 MO record——与既有早退形的 record 缺席一致。
+            try {
+              if (_k442bRmMirror && _k442bRmQn != null) {
+                var _k442bUHas = false;
+                if (handle && typeof __zw_has_attr_handle === 'function') {
+                  _k442bUHas = __zw_has_attr_handle(handle, _k442bRmQn) === '1';
+                } else if (typeof __zw_has_attr_lw === 'function') {
+                  _k442bUHas = __zw_has_attr_lw(sel, _k442bRmQn) === '1';
+                } else if (typeof __zw_has_attr === 'function') {
+                  _k442bUHas = __zw_has_attr(sel, _k442bRmQn) === '1';
+                }
+                if (_k442bUHas) {
+                  if (handle && typeof __zw_remove_attr_handle === 'function') __zw_remove_attr_handle(handle, _k442bRmQn);
+                  else if (typeof __zw_remove_attr === 'function') __zw_remove_attr(sel, _k442bRmQn);
+                  else proxy.removeAttribute(_k442bRmQn);
+                }
+              }
+            } catch (_eK442bU) {}
             var qname = _r116NsQName(_ns, localName) || _nsQualName(ns, local);
             // slice26（D2 同族守卫）：兜底限定名有效 ns 与查询失配 → 该 ns 下属性不存在，
             // 不删 host 条目、不发 record/CE 回调（spec
@@ -9838,10 +9913,41 @@
               // __zw_query_all_sub / _handleQueryAll）；本地 _zwMEl 树（未 host
               // 注册）走 node.checkValidity 的 _collectControls。
               var ctrls = [];
+              var _k442bCvSeen = Object.create(null);
+              var _k442bCvPush = function (p) {
+                if (!p) return;
+                var ck = null;
+                try { if (p.__zwSelector) ck = 's:' + p.__zwSelector; } catch (_eCk1) {}
+                if (!ck) { try { if (p.__zwHandle != null) ck = 'h:' + p.__zwHandle; } catch (_eCk2) {} }
+                if (ck != null) {
+                  if (_k442bCvSeen[ck]) return;
+                  _k442bCvSeen[ck] = 1;
+                } else {
+                  for (var cki = 0; cki < ctrls.length; cki++) {
+                    try { if (ctrls[cki] === p) return; } catch (_eCk3) {}
+                  }
+                }
+                ctrls.push(p);
+              };
               try {
                 var all = _makeProxy(sel, handle).querySelectorAll('input,select,textarea,button');
-                for (var ci = 0; ci < all.length; ci++) ctrls.push(all.item ? all.item(ci) : all[ci]);
+                for (var ci = 0; ci < all.length; ci++) _k442bCvPush(all.item ? all.item(ci) : all[ci]);
               } catch (_e) {}
+              // k442b（_k442bGate）：listed elements 并集臂——form= 跨树关联的
+              // same-turn 内建控件对 form 子树 qSA 恒失明（getElementById-namespaced-id
+              // checkValidity 钉面）；身份键去重防同控件双 invalid 派发；FACE 跳过
+              //（下方 k226 臂独占派发，并入即双发）。
+              // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constraints
+              try {
+                if (typeof _formControls === 'function') {
+                  var _k442bCvFc = _formControls(sel, handle);
+                  for (var _k442bCvI = 0; _k442bCvFc && _k442bCvI < _k442bCvFc.length; _k442bCvI++) {
+                    var _k442bCvE = _k442bCvFc[_k442bCvI];
+                    try { if (typeof _zwCeIsFace117 === 'function' && _zwCeIsFace117(_k442bCvE)) continue; } catch (_eK442bCf) {}
+                    _k442bCvPush(_k442bCvE);
+                  }
+                }
+              } catch (_eK442bCv) {}
               // spec §4.10.21.2 #dom-cva-checkvalidity → #interactively-validate-
               // the-constraints：对本 form 每个 invalid 且未 barred 控件派发
               // invalid 事件（cancelable 非冒泡）——**全遍历不短路**（旧首个
@@ -23283,8 +23389,16 @@
             // 清类型变更默认值标记（此后 setAttribute('value') 脏守卫正常拒绝）。
             delete _typeChangeTainted[key];
             // type 读走 latest-wins（detached 元素 pending SetAttr 只在 lw 变体可见）。
-            var _ivTy = _zwNormalizeInputType(handle ? __zw_get_attr_handle(handle, 'type')
-              : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'type') : __zw_get_attr(sel, 'type')));
+            // k442b（_k442bGate）：site 3 同款 null-ns 门——实例层有 'type' 条目时
+            // 模式源按 null-ns 视图读（NS-only → 缺席 → 缺省归一）；NS-set type 不
+            // 构成 host type 反射源，旧 host 读 'file' 误入 filename 模式（setter
+            // 抛 InvalidStateError，namespaced-attribute-mutations type 钉面）。
+            var _k442bIvTy = (typeof _zwAttrInstNullNsRead === 'function')
+              ? _zwAttrInstNullNsRead(key, 'type') : undefined;
+            var _ivTy = _zwNormalizeInputType(_k442bIvTy === null ? ''
+              : (_k442bIvTy !== undefined ? _k442bIvTy
+                : (handle ? __zw_get_attr_handle(handle, 'type')
+                  : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'type') : __zw_get_attr(sel, 'type')))));
             var _ivMd = _zwInputValueMode(_ivTy);
             // R3906：写前选区校准基准（value setter 步 5 折叠判定的旧值侧；仅 value 模式用）。
             var _r3906OldV = _ivMd === 'value' ? _zwSelNormValue(sel, handle, key) : null;
