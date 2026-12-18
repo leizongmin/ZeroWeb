@@ -21583,8 +21583,14 @@
     }
     return _k295TurnTs;
   }
+  // 刀k453（wptfyi-html）：rAF 回调标识符独立序列——spec animation frame callback
+  // identifier 从 1 起、每次调用 +1 递增（imagebitmap-and-animations#animation-frames），
+  // 不与 timer id 共享空间（no-interference-timers 断言面：排 4 个 step_timeout 后
+  // 首个 rAF id 须为 1 而非共享计数器的 5）。timer/rAF 各自表隔离（clearTimeout
+  // 只删 timer 表、cancelAnimationFrame 只删 rAF 表）使跨空间传 id 无效但无害。
+  var _rafIdSeq = 0;
   globalThis.requestAnimationFrame = function(fn) {
-    var id = _timerId++;
+    var id = ++_rafIdSeq;
     if (globalThis.__ZW_RAF_FRAME_DRIVEN) {
       // 帧驱动（R2713a）：延后到 host render 后的 __zw_raf_tick 派发（spec rAF 语义）。
       if (typeof fn === 'function') _rafPending[id] = fn;
@@ -21629,7 +21635,17 @@
         // 钟＝值裂；改派发点懒取钟（本 turn 首个派发读钟缓存，失效微任务置位下
         // turn 重取——loop 回调重注册落失效位之后＝逐帧仍见推进，R3254 收敛循环
         // 语义不变）。
-        try { fn(_k295RafTurnTs()); } catch (_e) {}
+        try { fn(_k295RafTurnTs()); } catch (_eK453raf) {
+          // 刀k453（wptfyi-html）：rAF 回调异常上报——spec run the animation frame
+          // callbacks 对每回调「if this throws an exception, catch it and report the
+          // exception」（k452 R113/R372 listener 上报同链：window error 事件 + onerror
+          // 属性直调 + 防递归）。旧 `catch (_e) {}` 静默吞掉，callback-exception.html
+          // error 事件计数 0（async_test 永不 done → Timeout）。
+          // https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#run-the-animation-frame-callbacks
+          if (typeof _zwReportListenerError === 'function') {
+            try { _zwReportListenerError(_eK453raf, null); } catch (_eK453r1) {}
+          }
+        }
         // 刀k296：focus fixup rule 派发点扩展（RO-less 页面）——spec fixup 在 update
         // the rendering 尾跑（rAF 回调与 RO 派发之后；whatwg/html#8321）；k279 刀只在
         // RO `_schedule` 派发尾挂了 `_zwFocusFixupRun`（本文件 RO 派发块），无 RO 页面
@@ -21664,7 +21680,14 @@
     // 尾簇 8：帧驱动的渲染边界同步结算（同 requestAnimationFrame OFF 路径注记）。
     if (typeof __zw_mut_hover_sync_settle === 'function') { try { __zw_mut_hover_sync_settle(); } catch (_eMhs8b) {} }
     var cbs = _rafPending; _rafPending = {}; // 本帧快照、清空（rAF 内重注册入下一帧队列）
-    for (var id in cbs) { try { cbs[id](ts); } catch (_e) {} }
+    for (var id in cbs) {
+      try { cbs[id](ts); } catch (_eK453raf2) {
+        // 刀k453：帧驱动路径同 OFF 路径——回调异常 report the exception（上方注记）。
+        if (typeof _zwReportListenerError === 'function') {
+          try { _zwReportListenerError(_eK453raf2, null); } catch (_eK453r3) {}
+        }
+      }
+    }
     // 刀k296：focus fixup rule 派发点扩展（帧驱动同 OFF 路径注记——回调后下一微任务
     // 位，RO 派发 FIFO 先行时本处 no-op）。
     Promise.resolve().then(function () {

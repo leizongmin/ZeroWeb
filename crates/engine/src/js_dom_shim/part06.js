@@ -9752,6 +9752,24 @@
         } catch (_e184q) {}
         return _zwMakeCollection(_k184out, false);
       }
+      // 刀k453（wptfyi-html）：`:focus` 裸伪类查询特判——host 选择器引擎静态面无
+      // JS 焦点态（part04 R3902 臂注记：焦点只存 `_activeElKey`/渲染管线
+      // focused_selector 两处，都不进 host matcher），document qSA(':focus') 恒空集
+      //（focus-autofocus 断言面）。:focus 全文档至多一命中（spec focused area 即
+      // document.activeElement），直取免超集枚举；命中判定复用元素自身 matches
+      // 通道（part04 R3902 `:focus` 臂——含 isConnected 门与 k316 冻结章簿记键）。
+      // 复合/组合器形不特判落 host（matches 独立臂既有缺口注记维持）。
+      // https://html.spec.whatwg.org/multipage/interaction.html#selector-focus
+      // https://drafts.csswg.org/selectors-4/#the-focus-pseudo
+      if (q === ':focus') {
+        var _k453fOut = [];
+        try {
+          var _k453ae = globalThis.document.activeElement;
+          if (_k453ae && _k453ae.nodeType === 1 && typeof _k453ae.matches === 'function'
+              && _k453ae.matches(':focus') === true) _k453fOut.push(_k453ae);
+        } catch (_eK453f) {}
+        return _zwMakeCollection(_k453fOut, false);
+      }
       // k185（wptfyi-html）：`:dir(ltr)`/`:dir(rtl)` 裸伪类查询特判——宿主静态面
       //（dom lang_dir.rs）不含运行时源（input/textarea 脏 value、同 turn SetText），
       // 直查漏动态写后的方向性（dir.html ta3 断言源）。超集枚举全元素＋元素自身
