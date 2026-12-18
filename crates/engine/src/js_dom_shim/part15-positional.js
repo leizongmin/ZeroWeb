@@ -1619,9 +1619,13 @@
     // script 执行时序（`<script` 未闭滞留 buffer，整 span 同 feed 才 pop）。
     // spec: https://html.spec.whatwg.org/multipage/parsing.html（chunk 边界非 EOF）
     // 刀k369（wptfyi-dom）：外链 parser-blocking script 截断扫描——buffer 内首个
-    // 「完整开闭且带非空 src 且无 defer」的 script 元素，返回其 `</script>` 闭标签
-    // `>` 后索引（无则 -1）。defer/空 src/内联不阻塞（spec defer 非 parser-blocking
-    // ——D4 案 defer 先于 blocking script 同 chunk，截断须跳过 defer 元素）。
+    // 「完整开闭且带非空 src 且无 defer 且无 async 且 type essence 非 module」
+    // 的 script 元素，返回其 `</script>` 闭标签 `>` 后索引（无则 -1）。
+    // defer/async/空 src/内联/module 不阻塞（spec defer 非 parser-blocking——D4
+    // 案 defer 先于 blocking script 同 chunk，截断须跳过 defer 元素；刀k435：
+    // async 不阻塞解析、module src/inline 均 defer 语义入 defer 队——截断扫描
+    // 同步豁免，probe zz-k435-realasync 定谳：不豁免时 async src 后同 write 全
+    // 部滞留 buffer 至 resume 窗）。
     // 属性域扫描与既有 k358 持留逻辑同原始级（indexOf 朴素扫描——语料属性值无
     // '>' 案面，FIXME: 引号内 '>' 随 tokenizer 深项刀位）。
     // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inhead
@@ -1638,7 +1642,14 @@
         var mS = openS.match(/src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
         var srcS = mS ? (mS[1] != null ? mS[1] : (mS[2] != null ? mS[2] : mS[3])) : '';
         var deferS = /\sdefer[\s=/>]/i.test(openS);
-        if (srcS !== '' && !deferS) {
+        // 刀k435：async 属性豁免＋type essence module 豁免（去首尾 ASCII 空白
+        // 小写——与分类臂 essence 同口径）。
+        // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+        var asyncS = /\sasync[\s=/>]/i.test(openS);
+        var tmS = openS.match(/\stype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+        var essS = tmS ? ((tmS[1] != null ? tmS[1] : (tmS[2] != null ? tmS[2] : tmS[3])) || '')
+          .replace(/^[\t\n\x0C\r ]+|[\t\n\x0C\r ]+$/g, '').toLowerCase() : '';
+        if (srcS !== '' && !deferS && !asyncS && essS !== 'module') {
           var clS = low.indexOf('</script', gtS);
           if (clS < 0) return -1;
           var cgtS = low.indexOf('>', clS);
@@ -2064,6 +2075,18 @@
               var deferK = false;
               try { deferK = !!(liveRun.hasAttribute && liveRun.hasAttribute('defer')); } catch (_eDk) {}
               var trimK = srcK.replace(/^[\t\n\x0C\r ]+|[\t\n\x0C\r ]+$/g, '');
+              // 刀k435（wptfyi-dom）：type essence／async 读——module src/inline
+              // 均 defer 语义（close 后每 task 一个）、importmap 走注册面、async
+              // 走不阻塞面。essence 按 spec 去首尾 ASCII 空白并小写（type 匹配
+              // 大小写不敏感）。
+              // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+              var typeK435 = '';
+              try { typeK435 = String((liveRun.getAttribute && liveRun.getAttribute('type')) || ''); } catch (_eTk435) { typeK435 = ''; }
+              var essK435 = typeK435.replace(/^[\t\n\x0C\r ]+|[\t\n\x0C\r ]+$/g, '').toLowerCase();
+              var isModK435 = essK435 === 'module';
+              var isImpK435 = essK435 === 'importmap';
+              var asyncK435 = false;
+              try { asyncK435 = !!(liveRun.hasAttribute && liveRun.hasAttribute('async')); } catch (_eAk435) {}
               // 刀k369 修正（probe 定谳 trace `kick -> gate-async=false -> cb` 无
               // fetch）：_p15Stamp 已盖 __zwFragNoExec（s118 fragment already-started
               // 章），物化入位时 R368 盖 handle 章点把章转移进 run-once 表——k369
@@ -2080,7 +2103,46 @@
                   delete globalThis._zwRanScripts[_lrH369];
                 }
               } catch (_e369ro) {}
-              if (trimK !== '' && !deferK && typeof globalThis._zwPrepareSrcScript === 'function') {
+              // 刀k435：分类链扩为五臂——importmap 注册臂（inline 体文本交宿主
+              // __zwRegisterImportmap 入册，不执行不落尾，part03 刀㊽同语义；
+              // 流物化是 parser 首插不走动态插入 prepare，注册面分类臂直挂）；
+              // module 臂（src/inline 均入 defer 队——close resolve 后每 task
+              // 一个；inline 形带 __zwP15DeferInlineModule 章供 drain 编译求值，
+              // 旧形 inline module 走 classic 求值、import 声明静默 SyntaxError）；
+              // async 臂（async 覆盖 defer——kick 取回链但不置 st.blocked 不计数，
+              // 解析不阻塞，后续 chunk/inline 照常落位；取回完成即执行，load
+              // order＝插入序近似——data: URL 近同步取回完成序＝kick 序；abort
+              // 面仍挂元素 gate，exec 点 part03 k369 头判 __zwStreamAbortGate）。
+              // 旧 parser-blocking 臂/defer 队臂/inline 求值臂行为逐字保持。
+              // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+              if (trimK === '' && isImpK435) {
+                var imTextK435 = '';
+                try { imTextK435 = String(liveRun.textContent || ''); } catch (_eImTxK435) { imTextK435 = ''; }
+                if (typeof globalThis.__zwRegisterImportmap === 'function') {
+                  try { globalThis.__zwRegisterImportmap(imTextK435); } catch (_eImRK435) {}
+                }
+              } else if (isModK435) {
+                if (trimK === '') {
+                  try { liveRun.__zwP15DeferInlineModule = true; } catch (_eMimK435) {}
+                  try {
+                    var _mhK435 = liveRun.__zwHandle;
+                    if (_mhK435 != null) {
+                      (globalThis._zwRanScripts = globalThis._zwRanScripts || {})[_mhK435] = true;
+                    }
+                  } catch (_eMroK435) {}
+                }
+                (st.deferQueue = st.deferQueue || []).push(liveRun);
+              } else if (trimK !== '' && asyncK435 && typeof globalThis._zwPrepareSrcScript === 'function') {
+                var gateA435 = { off: false, orig: liveRun, doc: null };
+                try { gateA435.doc = liveRun.ownerDocument || null; } catch (_eGaD435) { gateA435.doc = null; }
+                try { liveRun.__zwStreamAbortGate = gateA435; } catch (_eGa435) {}
+                try {
+                  globalThis._zwPrepareSrcScript(liveRun, function () {
+                    // async 不阻塞：无 blocked resume 面（fetch 完成即执行）
+                    if (st.abortSeen) return;
+                  });
+                } catch (_eKickA435) {}
+              } else if (trimK !== '' && !deferK && typeof globalThis._zwPrepareSrcScript === 'function') {
                 // 刀k371：gate 捕获元素所属文档（part03 执行点 handle 子树复验
                 // 兜底面——facade 换绑后 kick 面 isConnected 假阴，见彼处注）。
                 var gateK = { off: false, orig: liveRun, doc: null };
@@ -2936,19 +2998,65 @@
       var dqC = st.deferQueue;
       st.deferQueue = [];
       if (dqC && dqC.length) {
+        // 刀k435（wptfyi-dom）：close 终局 drain 每 task 一个——spec streaming
+        // methods「resolve 后每 task 一个、按流序」。旧 cb 链把下一脚本串在
+        // 上一脚本取回链尾（probe 实证 d2 落后整 test tick、与 d1-mt 微任务
+        // 排水窗错序）；改形每脚本一层 setTimeout（task 边界），脚本间
+        // microtask 自然排水（d1 → d1-mt → d2 → d2-mt 序）。inline module
+        // 体（__zwP15DeferInlineModule 章）经 s250 __zw_compile_inline_module
+        // 五态契约编译＋求值（part03 动态插入臂同款分支：''→error、'2'/'3'
+        // →SyntaxError 报告+load、'1' 空→load、余→native eval 体）。
+        // https://html.spec.whatwg.org/multipage/scripting.html#html-streaming-methods
         var runDeferC = function (ixC) {
           if (ixC >= dqC.length) return;
           var elC = dqC[ixC];
           var srcC = '';
           try { srcC = String((elC.getAttribute && elC.getAttribute('src')) || ''); } catch (_eSc) { srcC = ''; }
           var trimC = srcC.replace(/^[\t\n\x0C\r ]+|[\t\n\x0C\r ]+$/g, '');
-          if (trimC !== '' && typeof globalThis._zwPrepareSrcScript === 'function') {
+          var nextC = function () { setTimeout(function () { runDeferC(ixC + 1); }, 0); };
+          if (elC.__zwP15DeferInlineModule === true) {
+            if (typeof globalThis.__zw_compile_inline_module === 'function') {
+              var miTextC435 = '';
+              try { miTextC435 = String(elC.textContent || ''); } catch (_eMiTx435) { miTextC435 = ''; }
+              var miBaseC435 = (typeof globalThis._zwDocBaseURL === 'function')
+                ? globalThis._zwDocBaseURL()
+                : ((globalThis.location && globalThis.location.href) || 'about:blank');
+              var miRanC435 = '';
+              try { miRanC435 = String(globalThis.__zw_compile_inline_module(miTextC435, miBaseC435) || ''); } catch (_eMiC435) {}
+              if (miRanC435 === '') {
+                try { elC.dispatchEvent(new Event('error')); } catch (_eMiE435) {}
+              } else {
+                var miSepC435 = miRanC435.indexOf('\u001f');
+                var miTagC435 = miSepC435 >= 0 ? miRanC435.slice(0, miSepC435) : '';
+                var miCodeC435 = miSepC435 >= 0 ? miRanC435.slice(miSepC435 + 1) : miRanC435;
+                if (miTagC435 === '2' || miTagC435 === '3') {
+                  if (typeof globalThis._zwReportListenerError === 'function') {
+                    try { globalThis._zwReportListenerError(new SyntaxError(miCodeC435), null); } catch (_eMiA435) {}
+                  }
+                  try { elC.dispatchEvent(new Event('load')); } catch (_eMiL435) {}
+                } else if (miTagC435 === '1' && miCodeC435 === '') {
+                  try { elC.dispatchEvent(new Event('load')); } catch (_eMiLb435) {}
+                } else {
+                  try {
+                    // 本区拼接体 strict 面（part03 同款 var eval 遮蔽在 strict
+                    // SyntaxError）——走本文件 973 行先例间接 native eval 形。
+                    (0, globalThis.__zwNativeEval).call(globalThis, '(' + miCodeC435 + ')');
+                  } catch (_miEvC435) {
+                    if (typeof globalThis._zwReportListenerError === 'function') {
+                      try { globalThis._zwReportListenerError(_miEvC435, null); } catch (_eMiR435) {}
+                    }
+                  }
+                }
+              }
+            }
+            nextC();
+          } else if (trimC !== '' && typeof globalThis._zwPrepareSrcScript === 'function') {
             try {
-              globalThis._zwPrepareSrcScript(elC, function () { runDeferC(ixC + 1); });
-            } catch (_eDqC) { runDeferC(ixC + 1); }
+              globalThis._zwPrepareSrcScript(elC, nextC);
+            } catch (_eDqC) { nextC(); }
           } else {
             try { _p15EvalScripts([elC], inShadowS); } catch (_eDqI) {}
-            runDeferC(ixC + 1);
+            nextC();
           }
         };
         setTimeout(function () { runDeferC(0); }, 0);
