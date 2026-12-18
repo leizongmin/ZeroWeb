@@ -1,3 +1,9 @@
+**2026-12-18 12:4x · 刀 k383㉖ 勘形笔＝R6926 flex 内 table 子项基线通道定形（table-001..003 共 8F・假基线回退链实证・div 深度 0 代数）（Active）**
+
+- **形门（gen26 bin f641ccaa solo，证据 .acceptance/wptfyi-css/k38327/）**：table-001 4P/4F（四个 table 全 y=0 过；四个 div want offset-y 45/95/20/70 got 6/206/210/210）；table-002/003 列向镜像各 2P/2F（div offsetLeft want 115/65・45/95 got 16/2・2/16）＝行向/列向同根锚塌。
+- **定形**：div 深度=0（`line-height:0` 使 inline-block span 悬于基线上方）⇒ got 即组锚 B 直读；chrome want 反推 **table 基线＝首/末行基线深度**（T1=45=caption margin10+box20+td 基线~15；T3 无 caption=td border10+padding5+strut~5=20；last 判例用末行深度）。引擎现状＝`DisplayValue::Table` 走 taffy block 分支子→block.rs `first_inflow_baseline` 回退链（T1/T2 取 caption 文本行线；T3/T4 空 td 走 `unwrap_or(height)` 深锚＝got 206/210）＝假基线。table 布局系 engine post-pass（`adjust_table_layout_with_fonts`，幂等 DOM 度量无盒宽反馈回路，`pre_size_float_tables` 注释实证）——flex compute 期无真基线可用。
+- **修复候选**：A＝converter 层 flex 子 table 树转 leaf＋measure 期跑 table 布局产首/末行基线（MeasureBaselines 通道，R6924 column_cross_size/R6925 stash 先例，对齐语义单点）；B＝step 8 后 engine 基线组修位（复用幂等但复制 flex 对齐语义）。候选 A，实施刀下轮开工；R6926 全仓 grep FREE 已核。
+
 **2026-12-18 12:2x · 刀 k383㉕ 实施收账＝R6925 strut last 基线链导出臂＝commit **9ed9555db**（接管孤儿化身 8dd49520 半成品收尾）（Partial・legs 账 netΔ+14）**
 
 - **码面（6 文件 +263−8）**：①inline_finalization.rs 叶 last 基线＝末个含内容行盒行顶＋行内基线偏移（单行叶 first≡last；多行 strut 取末行，005 item1 want offset-y 20 ⇔ 末行基线 40，此前恒 None 跌回首行整组错抬）＋htb flex 祖先域竖排空叶底缘合成（005 div3 判例，R6922 zone 臂同构谓词）。②taffy-local/compute/block.rs 块容器 last 链导出（css-align-3 §4.2）——末流内子 last 优先回退子 first，落位换算轴：容器自身竖排（交换帧）取子帧 x=物理 y 防混轴（css-writing-modes-3 §2）。③style/block.rs＋mod.rs `container_vertical_writing_mode()` trait 槽位。④pin 测 r6925_strut_last_baseline_pin.rs（mod.rs 注册）。
