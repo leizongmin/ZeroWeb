@@ -1211,3 +1211,9 @@ mod r6936_grid_baseline_vm_pin;
 /// abspos 盒 descendant top:50% 对 used height 解析（css-position-3
 /// §relpos-insets；A/B/C/D 四锚，B＝k383⑭ 翻面页逐字形）。
 mod r6940_abspos_cb_used_height_pin;
+
+/// R6941 fixed 块级 OOF static position 钉测（k383㊳）：⑭ 块化后 fixed 与 abs
+/// 同域但三通道 abs-only 门留白——R4017/R5227 门扩展＋10.5 垂直块流臂收编；
+/// 双文档等值契约五形状（static-position-through-absolute-in-inline-
+/// containing-block.html 逐字形）。
+mod r6941_abspos_fixed_static_position_pin;

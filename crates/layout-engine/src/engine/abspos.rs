@@ -1071,7 +1071,10 @@ pub(super) fn resolve_abspos_against_nested_cb(
 /// block-level 兄弟**的 `y + height + max(mb, mt)` 重算 y（兄弟坐标即本容器 content 坐标，
 /// abspos 子 taffy 输出同基）。等价时与 taffy 值一致（幂等），仅修正过期场景。
 /// gate 保守：无前 in-flow block 兄弟（首子/行内语境）不碰（行盒内静态位是另一域）；
-/// fixed 不在此域（CB=视口，adjust_fixed_to_viewport 处理）。
+/// fixed 原不在此域（CB=视口，adjust_fixed_to_viewport 处理）——R6941 起水平块流
+/// 容器内纳入（top/bottom 均 auto 的静态位域与 abs 同式；explicit inset 维仍由
+/// R1874 per-dim 扣除通道接管，本公式 per-child top/bottom Auto 门天然不重叠）；
+/// 垂直容器 fixed 由 10.5 垂直块流臂接管（块轴=物理 x，本 y 公式错轴）。
 pub(super) fn fix_abspos_static_position_y(box_node: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
     use zero_css_parser::values::LengthValue;
 
@@ -1090,7 +1093,14 @@ pub(super) fn fix_abspos_static_position_y(box_node: &mut LayoutBox, styles: &Ha
         )
     });
     for (idx, child) in box_node.children.iter().enumerate() {
-        if !child.is_absolute || box_is_flex {
+        // R6941：fixed 纳入（⑭ 前两 pass 的 abs-only 门在块化域把 fixed 静态位
+        // 全域留白——探针实证 fixed inner 恒 taffy 原点 (0,0)，同结构 abs inner
+        // (0,20)）。垂直容器不适用本 y 公式（块轴=物理 x，由 10.5 垂直块流臂
+        // 接管），fixed 加 horizontal-tb 容器门；abs 维持既有全域行为不动。
+        if !(child.is_absolute || child.is_fixed) || box_is_flex {
+            continue;
+        }
+        if child.is_fixed && !matches!(box_node.writing_mode, zero_style_system::WritingModeValue::HorizontalTb) {
             continue;
         }
         let Some(style) = child.node_id.and_then(|id| styles.get(&id)) else {
@@ -2222,7 +2232,12 @@ fn fix_abspos_static_after_inline_content_walk(
         // 两阶段收集/写回（同 R4017：避免 children 借用冲突）。
         let mut fixes: Vec<(usize, f32)> = Vec::new();
         for (idx, child) in box_node.children.iter().enumerate() {
-            if !child.is_absolute || child.is_fixed || child.oof_static_mapped {
+            // R6941：fixed 纳入——⑭ 块化后 fixed 块级 OOF 的「行内内容后继」静态位
+            // 域与本 pass 完全同形（同门链 top/bottom auto＋margin＋无前驱块级盒＋
+            // DOM 在流前驱），此前 abs-only 门把该域留白（探针 fixed inner 恒
+            // taffy 原点，同形 abs inner y=20）。R4017/R5166/本 pass 三重排除中
+            // 本 pass 是该形唯一正确 owner（须 stored 行盒/compute_final 后）。
+            if !(child.is_absolute || child.is_fixed) || child.oof_static_mapped {
                 continue;
             }
             // 仅 block-level abspos（§10.3.7 假想块盒域）。inline-level abspos 的行内

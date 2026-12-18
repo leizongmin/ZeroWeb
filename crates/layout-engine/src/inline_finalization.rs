@@ -2465,7 +2465,7 @@ pub(crate) fn compute_final_inline_layouts(
         && root
             .children
             .iter()
-            .any(|c| c.is_absolute && c.is_block_level && !c.is_fixed && !c.oof_static_mapped)
+            .any(|c| (c.is_absolute || c.is_fixed) && c.is_block_level && !c.oof_static_mapped)
     {
         root.oof_static_line_bottom = inline_ctx
             .lines

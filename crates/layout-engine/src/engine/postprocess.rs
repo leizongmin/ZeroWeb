@@ -825,9 +825,10 @@ pub(super) fn fix_vertical_mode_abs_pos(root: &mut LayoutBox, doc: &Document, st
         return;
     }
 
-    // 查找有 abs-pos 子元素的容器
-    let has_abs_children = root.children.iter().any(|c| c.is_absolute);
-    if !has_abs_children {
+    // 查找有 OOF 子元素的容器（R6941：fixed 纳入——fixed-only 容器的块级 OOF
+    // 静态位臂在下方；abs-only 门会把该域整体拦在 IFC 之前）。
+    let has_oof_children = root.children.iter().any(|c| c.is_absolute || c.is_fixed);
+    if !has_oof_children {
         return;
     }
 
@@ -1098,6 +1099,118 @@ pub(super) fn fix_vertical_mode_abs_pos(root: &mut LayoutBox, doc: &Document, st
                     child.x = sx;
                 }
             }
+        }
+    }
+
+    // R6941（CSS2 §10.3.7 × css-display-3 §2.7 块化）：**块级 OOF fixed 子**的垂直
+    // 静态位＝块流假想位。上方 abs 臂（R4430 尾游标合成）是「行内假想盒续排」语义
+    //（y=末片段 inline 终点、x=同列）——对块化后的块级子是错轴混用（探针：v-lr
+    // outer 内 YY 列宽 20，块级 fixed 子静态位应 (20,0)=参照臂流位，尾游标给
+    // (0,40)、taffy 原点给 (0,0)）。k383⑭ 后 fixed 块级 OOF 的静态位全域留白
+    //（本 pass 门 is_absolute-only、R4017 abs-only、R5166 锚 inline-level-only 三重
+    // 排除），static-position 域 −5 回归根因。公式镜像 R4017（轴换，引擎竖排块推进
+    // =+x 与参照臂同帧）：块轴（物理 x）＝前驱 in-flow 块级兄弟 margin-box 边
+    //（max(前驱 margin 端, 自 margin 起) 折叠同 R4017），无前驱块级兄弟时＝容器
+    // IFC 块游标（片段块边最大值，found-fragment 臂同帧）；inline 轴（物理 y）＝
+    // inline 起点（首片段 y，参照臂实证）。abs 维持既有行内语义臂不动（R4430 簇在册）。
+    // margin 非零不介入（R4017 同门轴换：taffy absolute 对 static margin 另有
+    // 处理链）；direction:rtl CB 的 inline 镜像域不触（FIXME 有驱动案再收）。
+    // kill-switch `ZW_VM_FIXED_STF=0`。
+    if std::env::var("ZW_VM_FIXED_STF").as_deref() == Ok("0") {
+        return;
+    }
+    use zero_css_parser::values::LengthValue as Lv;
+    let mut fixes: Vec<(usize, f32, f32)> = Vec::new();
+    for (idx, child) in root.children.iter().enumerate() {
+        if !child.is_fixed || child.oof_static_mapped {
+            continue;
+        }
+        let Some(style) = child.node_id.and_then(|id| styles.get(&id)) else {
+            continue;
+        };
+        // 全 4 inset auto＝双轴静态位域（任一 explicit inset 交 taffy/viewport 通道，
+        // R4425 轴分工同口径）。仅块级（§10.3.7 假想块盒域，⑭ 块化后 fixed 恒块级，
+        // 显式判同 R5227）。
+        if !child.is_block_level {
+            continue;
+        }
+        if !matches!(style.top, Lv::Auto)
+            || !matches!(style.bottom, Lv::Auto)
+            || !matches!(style.left, Lv::Auto)
+            || !matches!(style.right, Lv::Auto)
+        {
+            continue;
+        }
+        // margin 门（R4017 同门轴换）：x 写块轴（margin_left 起）、y 写 inline 轴
+        //（margin_top 起），任一非零不介入。
+        let my_ml = resolve_postprocess_real_length(&style.margin_left, style).unwrap_or(0.0);
+        let my_mt = resolve_postprocess_real_length(&style.margin_top, style).unwrap_or(0.0);
+        if my_ml.abs() > 0.5 || my_mt.abs() > 0.5 {
+            continue;
+        }
+        // direction:rtl CB 域不触（行内镜像语义属上方臂，块流镜像 FIXME）。
+        let cb_direction_rtl = styles
+            .get(&container_node_id)
+            .is_some_and(|s| matches!(s.direction, zero_style_system::property::types::DirectionValue::Rtl));
+        if cb_direction_rtl {
+            continue;
+        }
+        // 容器无任何 inline 片段时维持 no-op（taffy 原点即空容器静态位，R4430 同门）。
+        let Some(first) = fragments.first() else {
+            continue;
+        };
+        // DOM 序在流前驱门（R5227 同款）：无在流前驱的 fixed 子静态位＝块流原点
+        //（taffy 已是），IFC 块游标会把它误推到前驱文本之后。
+        let Some(container_id) = root.node_id else {
+            continue;
+        };
+        let Some(fixed_id) = child.node_id else {
+            continue;
+        };
+        let has_in_flow_pred = doc
+            .child_nodes(container_id)
+            .iter()
+            .take_while(|&&sib| sib != fixed_id)
+            .any(|&sib| match doc.get(sib).map(|n| &n.kind) {
+                Some(zero_dom::NodeKind::Text(t)) => crate::inline::has_preserved_content(&t.content),
+                Some(zero_dom::NodeKind::Element(_)) => styles.get(&sib).is_some_and(|s| {
+                    !matches!(
+                        s.display,
+                        zero_css_parser::values::DisplayValue::None | zero_css_parser::values::DisplayValue::Contents
+                    ) && !crate::inline_block_split::is_out_of_flow(s)
+                }),
+                _ => false,
+            });
+        if !has_in_flow_pred {
+            continue;
+        }
+        // 块轴 x：前驱 in-flow 块级兄弟 margin-box 边（本容器坐标帧，与 R4017 同基）；
+        // 无前驱块级兄弟 → IFC 块游标（片段块边最大值——与 found-fragment 臂同帧，
+        // 免 padding 帧推猜；YY 单列 20 实证）。
+        let x = root
+            .children
+            .iter()
+            .take(idx)
+            .rev()
+            .find(|c| c.is_block_level && !c.is_absolute && !c.is_fixed)
+            .map(|prev| {
+                let prev_mr = prev
+                    .node_id
+                    .and_then(|id| styles.get(&id))
+                    .and_then(|s| resolve_postprocess_real_length(&s.margin_right, s))
+                    .unwrap_or(0.0);
+                prev.x + prev.width + prev_mr.max(my_ml)
+            })
+            .unwrap_or_else(|| fragments.iter().map(|f| f.x + f.width).fold(f32::MIN, f32::max));
+        fixes.push((idx, x, first.y));
+    }
+    for (idx, x, y) in fixes {
+        let child = &mut root.children[idx];
+        if (child.x - x).abs() > 0.01 {
+            child.x = x;
+        }
+        if (child.y - y).abs() > 0.01 {
+            child.y = y;
         }
     }
 }
