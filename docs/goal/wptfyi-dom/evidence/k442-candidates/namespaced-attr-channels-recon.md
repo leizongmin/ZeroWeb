@@ -51,8 +51,16 @@ getAttributeNS（part04:6735）实例层先 (ns,local) 双匹配——ns-aware�
   `_s26QNameEffNs('slot')===null` 门＋实例层 null-ns 查询。
 3. **iframe src（1F）**＝part04:19819 臂同 2 形；**input type（1F）**＝part04:19911 臂
    同 2 形（IDL 缺省语义各自保留：src 缺→''、type 缺→'text'）。
-4. **details open/toggle（1F）**＝open 属性消费面 ns-blind（M 世界尾钩 part03:33795
-   hasAttribute('open') 同病；handle 世界 toggle 触发点待实现时定位——solo 探针二分）。
+4. **details open/toggle（1F）**＝open IDL getter ns-blind（17:3x 收窄）：`prop === 'open'`
+  （part04:7827）→ `_zwDialogHasOpen`（part01:3218）＝host 扁平
+  `__zw_has_attr_handle(handle,'open')` presence 读——setAttributeNS(EX,'open','') 首实例
+  落 host 后 details.open 判 true（语料 assert_false 失败面）。toggle 面：handle 世界
+  setAttribute 尾钩（part04:6180 toggle/exclusivity）只在非 NS 臂；NS 臂（part04:6557
+  尾）无 open 钩＝JS 侧不派 toggle，native 侧 host 写触发待实现时 solo 核（预期
+  toggleCount===0 已绿）。修形＝part04:7827 调用点加 ns 门（实例层任意 'open' 条目在场
+  则走 null-ns 实例查询，否则 `_s26QNameEffNs('open')===null` 才信 host 读）——不在
+  part01 共享 helper 内改（IIFE 单元边界拿不到 part04 闭包态；dialog 其余消费点不动，
+  防 NEW-F）。M 世界尾钩 part03:33795 hasAttribute('open') 同病同步修（共享路径）。
 5. **ID 表（4F）**＝native id 缓存 ns-blind（crates/dom/src/node.rs:149 构造/244 set/258
    remove）——ns-set id 注册进表（P3 getElementById('unrelated') 非 null 实证）。修形
    ＝注册/摘除/构造三臂加 ns==null 门。表单关联（input.form/elements/FormData）经同表
