@@ -50,7 +50,10 @@ use zero_style_system::{
     WordBreakValue, WritingModeValue, ZIndexValue,
 };
 
-use super::{DomMutation, apply_remove_style, apply_style_property, find_by_selector};
+use super::{
+    DomMutation, apply_remove_style, apply_style_property, computed_style_cache::chase_gcs_id_rename,
+    computed_style_cache::record_gcs_id_rename, find_by_selector,
+};
 
 /// `getComputedStyle(el).getPropertyValue(prop)` 的 host 实现：解析 html → 收集 `<style>`（+
 /// color-scheme meta）→ 计算样式（UA 默认 builtin via `ua_default_display`，故 `<div>` 等的
@@ -367,6 +370,14 @@ pub(super) fn innertext_bulk_styles_doc(
 /// 返回本次实际 apply 到的 `NodeId` 列表（含重复；调用方去重后作增量 cascade 的
 /// 变更集）。四类 apply 均幂等（同 prop/attr 重复 apply 结果不变）——对已 apply 过
 /// 旧批次的 doc 重放累积队列安全，latest-wins 由顺序 apply 保持。
+///
+/// 刀k436：id 改名追链——章键（`__zwSelector` 冻结形）在本代际内恒定，同批前序或
+/// 跨调用前序的 SetAttr(id) 落盘后元素 canonical sel 已换 `#新id`，后续同章键
+/// attr/style 突变直查落空 → 静默 skip（authoritative applier 的 R45 批内追链 +
+/// s80 跨批 journal 在本增量通道的对偶缺口；id-attribute「CSS association is via
+/// the new ID」第二案 second-rename suffix 丢失根因）。直查 miss 时沿
+/// [`super::computed_style_cache::chase_gcs_id_rename`] 追链；SetAttr(id) 落盘即
+/// 记账（推导与 authoritative 侧一致：新键 = `#新值`）。
 pub(super) fn apply_inline_style_overrides(doc: &mut Document, mutations: &[DomMutation]) -> Vec<NodeId> {
     let mut changed = Vec::new();
     for m in mutations {
@@ -376,13 +387,13 @@ pub(super) fn apply_inline_style_overrides(doc: &mut Document, mutations: &[DomM
                 property,
                 value,
             } => {
-                if let Some(node) = find_by_selector(doc, selector) {
+                if let Some(node) = find_by_selector(doc, selector).or_else(|| chase_gcs_id_rename(doc, selector)) {
                     apply_style_property(doc, node, property, value);
                     changed.push(node);
                 }
             }
             DomMutation::RemoveStyle { selector, property } => {
-                if let Some(node) = find_by_selector(doc, selector) {
+                if let Some(node) = find_by_selector(doc, selector).or_else(|| chase_gcs_id_rename(doc, selector)) {
                     apply_remove_style(doc, node, property);
                     changed.push(node);
                 }
@@ -391,13 +402,17 @@ pub(super) fn apply_inline_style_overrides(doc: &mut Document, mutations: &[DomM
             // '100.999') 后 getComputedStyle 须读到新属性：2d.canvas.host.size.attributes.
             // setAttribute.*；旧仅 style 属性应用，canvas 固有尺寸读 stale 快照 50px）。
             DomMutation::SetAttr { selector, name, value } => {
-                if let Some(node) = find_by_selector(doc, selector) {
+                if let Some(node) = find_by_selector(doc, selector).or_else(|| chase_gcs_id_rename(doc, selector)) {
                     doc.set_attribute(node, name, value);
+                    // 刀k436：id 落盘记账（空值=注销不记；新键同旧键不记——直查已命中）。
+                    if name.eq_ignore_ascii_case("id") && !value.is_empty() {
+                        record_gcs_id_rename(selector, &format!("#{value}"));
+                    }
                     changed.push(node);
                 }
             }
             DomMutation::RemoveAttr { selector, name } => {
-                if let Some(node) = find_by_selector(doc, selector) {
+                if let Some(node) = find_by_selector(doc, selector).or_else(|| chase_gcs_id_rename(doc, selector)) {
                     doc.remove_attribute(node, name);
                     changed.push(node);
                 }
@@ -448,7 +463,19 @@ pub(super) fn compute_document_styles_with_inline_overrides_css(
     // 重放无重复插入；handle 链批内自洽，跨批引用同 handle 视图边界（miss 跳过）。
     // Err = 批内失配（已 apply 前缀保留），视图近似不掩盖真 bug。
     let mut nodes: HashMap<String, NodeId> = HashMap::new();
-    let _ = super::apply_dom_mutations_full(&mut doc, mutations, None, Some(&mut nodes), None, None);
+    // 刀k436：全量重放批内 id 改名 journal 并入槽 journal——R45 批内追链保本批
+    // 可解析，批内 s80 记账（链键 = R45 改写后键，追链逐跳重验）供后续增量 suffix
+    // 同章键突变追链（重建后 suffix 落空面）。
+    let mut k436_renames: HashMap<String, String> = HashMap::new();
+    let _ = super::apply_dom_mutations_full(
+        &mut doc,
+        mutations,
+        None,
+        Some(&mut nodes),
+        None,
+        Some(&mut k436_renames),
+    );
+    super::computed_style_cache::merge_gcs_id_renames(k436_renames);
     let t_apply = t_all.elapsed() - t_parse;
     let t0 = std::time::Instant::now();
     let (mut styles, sheets) = compute_styles_for_doc(&doc, css);

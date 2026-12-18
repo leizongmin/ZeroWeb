@@ -1130,12 +1130,67 @@ thread_local! {
         const { std::cell::Cell::new(0) };
 }
 
+// 刀k436（wptfyi-html）：gCS 槽 id 改名 journal（旧章 selector → `#新id`）。章键
+// （`__zwSelector`，代理建立时点冻结形）在本代际内恒定，而槽 doc 元素 canonical
+// sel 随 SetAttr(id) 重放换键——同批/后续 suffix 同章键 attr/style 突变直查落空
+// 静默丢弃（k429「Remove apply 旧键解析落空」家族的增量重放半边；authoritative
+// applier 有 R45 批内追链 + s80 跨批 journal，本通道原两边都缺）。跨 gCS 调用
+// 存续（同代际 suffix 逐次重放依赖前序改名记账）；`clear_generation_cache` 页面
+// 边界清空（跨页残留 selector 追链同 id 误命中——同 `journal_find_sel_rename`
+// 导航边界契约）。条目按旧章键覆写（章恒定 → 同元素多次改名单条目latest-wins），
+// 追链查表时逐跳以 [`find_by_selector`] 对当前槽 doc 重验——旧条目指向的 id 已被
+// 其他元素占用时解析落到错误节点的理论面以「章键 id 突变后另一元素抢注中间 id 再
+// 突变」三重巧合为前提，退化语义同 lenient miss（FIXME(k436+)：如需闭环可改记
+// NodeId 快照并随槽换代失效）。
+thread_local! {
+    static GCS_ID_RENAMES: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+}
+
+/// 刀k436：记一条 id 改名（旧章键 → 新 `#id` 键）。同键覆写（latest-wins）；
+/// 新旧同键（改回章名）不记。
+pub(crate) fn record_gcs_id_rename(old_sel: &str, new_sel: &str) {
+    if old_sel == new_sel {
+        return;
+    }
+    GCS_ID_RENAMES.with(|t| {
+        t.borrow_mut().insert(old_sel.to_string(), new_sel.to_string());
+    });
+}
+
+/// 刀k436：把全量/drain 重放批内 R45/s80 journal 并入本槽 journal（批内链键保持
+/// 原形——重放每次从零重演队列，条目集为队列的确定函数）。
+pub(crate) fn merge_gcs_id_renames(batch: HashMap<String, String>) {
+    if batch.is_empty() {
+        return;
+    }
+    GCS_ID_RENAMES.with(|t| {
+        t.borrow_mut().extend(batch);
+    });
+}
+
+/// 刀k436：沿改名 journal 追链定位（直查 miss 时；封顶 4 跳防环，
+/// `journal_find_sel_rename` 同口径）。每跳结果对当前槽 doc 重验。
+pub(crate) fn chase_gcs_id_rename(doc: &Document, selector: &str) -> Option<NodeId> {
+    let mut cur = selector.to_string();
+    for _ in 0..4 {
+        let next = GCS_ID_RENAMES.with(|t| t.borrow().get(&cur).cloned())?;
+        if let Some(node) = super::find_by_selector(doc, &next) {
+            return Some(node);
+        }
+        cur = next;
+    }
+    None
+}
+
 /// 清空本线程的代际槽（换代即 drop 旧代际的 `Document` 与 styles）+ 全局 drain 记录
 /// （跨文档残留记录不可能衔接新槽，清掉防误消费）。
 /// `register_dom_callbacks` 注册时调用：新注册装新快照，旧代际一律不复用
 ///（覆盖 webview 就地 clear 不 bump drain_gen 的例外与同线程多沙箱隔离）。
 pub fn clear_generation_cache() {
     GENERATION_CACHE.with(|cell| *cell.borrow_mut() = None);
+    // 刀k436：id 改名 journal 同点清空——旧页 selector 迁移史对新页无意义
+    //（pipeline `clear_sel_renames` 同契约）。
+    GCS_ID_RENAMES.with(|cell| cell.borrow_mut().clear());
     HANDLE_VIEW_CACHE.with(|cell| *cell.borrow_mut() = None);
     HANDLE_RECT_CACHE.with(|cell| *cell.borrow_mut() = None);
     GEN_RECT_CACHE.with(|cell| *cell.borrow_mut() = None);

@@ -3244,6 +3244,18 @@ pub fn register_dom_callbacks(
             }
             let sel = &args[0];
             let prop = &args[1];
+            // 刀k436（wptfyi-html）：第四参 = id 重锚 lookup 键（可缺省）。shim 侧
+            // gCS 入口在章键（`__zwSelector` 冻结形）与元素现 id 漂移且 overlay
+            // qSA 唯一时传 `#新id`——consult/echo/动画三表全通道保持章键（注册键
+            // 未随改名迁移，换键会丢 consult 命中），仅 per-selector 值缓存与
+            // cascade find 走新键（槽 doc 重放后 canonical sel 已换 `#新id`，章键
+            // 恒 miss → 回落 inline/UA 链——id-attribute「CSS association is via
+            // the new ID」双案根因）。缺省/空串 = 未重锚，逐位旧行为。
+            let lookup_sel = args
+                .get(3)
+                .map(|s| s.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(sel.as_str());
             // kc5r105 刀 ε gen2：第三参 `'floor'`＝CSM 通道 floor 截断形（part10
             // computedStyleMap width/height 面直呼；gCS 串通道两参恒 half-down 形，
             // 双通道双形语义见 computed_style_cache::used_size_from_border_box 尾注）。
@@ -3327,7 +3339,7 @@ pub fn register_dom_callbacks(
             let (_, _, _, _, _, _, _, map) = cache.as_mut().expect("cs cache populated");
             // 同 selector 命中 → 直接 serialize（O(1)）——g19：带 populate 时缓存的
             // sibling 位（同元素多次查询逐次带 ctx，tree-counting 叶不 fail-soft）。
-            if let Some((style, sibling)) = map.get(sel) {
+            if let Some((style, sibling)) = map.get(lookup_sel) {
                 // k178（CSSOM-1 §dom-window-getcomputedstyle 第二参）：伪元素读形
                 // 先于动画/echo 元素级通道投影——伪样式不参与 WAAPI/transition/
                 // CSSA 咨询、used-value echo、min-auto、insets、grid resolved 等
@@ -3569,7 +3581,9 @@ pub fn register_dom_callbacks(
                 style_version,
                 || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
                 |doc, styles| {
-                    find_by_selector(doc, sel).and_then(|node| {
+                    // 刀k436：cascade find 走重锚键（同第四参注——章键在改名后恒
+                    // miss，槽 doc 重放已把 id 落盘到新键）。
+                    find_by_selector(doc, lookup_sel).and_then(|node| {
                         styles.get(&node).map(|style| {
                             let sibling = Some(zero_style_system::sibling_position(doc, node));
                             // CSS Transition 登记（wptfyi-css Transition 通道刀，
@@ -3809,7 +3823,10 @@ pub fn register_dom_callbacks(
                 style_version,
                 || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
             );
-            map.insert((*sel).clone(), entry);
+            // 刀k436：entry 按重锚键入缓存（同代际后续属性读短路线命中；章键旧条
+            // 目随 need_reset 换代清空，无串档面——重锚验证 qSA count===1 保证
+            // 同代际同键唯一归属）。
+            map.insert(lookup_sel.to_string(), entry);
             // k178（同 cache-hit 臂口径）：伪元素读形闭包内已投影终值，宿主级
             // consult/echo 通道（动画/transition/CSSA/used/min-auto/insets/grid）
             // 全部以宿主 style/rect 为源——不消费，防宿主 used 值截胡投影。

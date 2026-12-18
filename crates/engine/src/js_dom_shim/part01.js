@@ -21666,6 +21666,29 @@
   // 不抛，同旧 stub 行为）；handle-only（无 sel）→ ''。
   globalThis.getComputedStyle = function(elt, _pseudo) {
     var sel = elt && elt.__zwSelector;
+    // 刀k436（wptfyi-html，2026-12-18）：id 突变 fresh-id 重锚（k429 同药换应用点）
+    // ——章为 `#单段` 形且元素现 id ≠ 章值时，槽 doc canonical sel 已随 SetAttr(id)
+    // 重放换 `#新id`（unique_selector 优先 #id 形），章键查槽 doc 落空 → 主线 host
+    // consult miss 回落 inline/UA 链（id-attribute「CSS association is via the new
+    // ID」双案 expected 4/5 got '' 根因）。以 overlay 现值重锚：CSS.escape 现值后
+    // qSA 唯一性验证（count===1 防重复 id 劫持——k429 同约束）才采纳；现值空/非
+    // `#` 章/escape 缺/异常一律维持旧章（既有行为逐位一致）。章本体不改写（ipm3
+    // 同界——代理构造键不动）；重锚键只走第四参 lookup 通道（宿主 consult/echo/
+    // 动画三表保持章键——注册键未随改名迁移），k206/k211 等章键消费臂不动。
+    var selK436 = sel;
+    try {
+      if (selK436 && selK436.charCodeAt(0) === 35 && elt && typeof elt.id === 'string' && elt.id
+          && selK436.slice(1) !== elt.id) {
+        var _k436esc = (globalThis.CSS && globalThis.CSS.escape) ? globalThis.CSS.escape(elt.id) : '';
+        if (_k436esc) {
+          var _k436wire = '#' + _k436esc;
+          if (_k436wire !== selK436) {
+            var _k436cnt = globalThis.document.querySelectorAll(_k436wire).length;
+            if (_k436cnt === 1) selK436 = _k436wire;
+          }
+        }
+      }
+    } catch (_eK436ra) {}
     // s377（CSS Position 4 §overlay）：`::backdrop` 第二参通道——此前 `_pseudo` 被忽略，
     // `getComputedStyle(dialog, '::backdrop')` 返回 dialog 本体面板。dialog-overlay 钉面
     // 分流：::backdrop 的 overlay 恒 'none'（UA 不授予 backdrop top layer 资格——
@@ -21906,7 +21929,14 @@
       }
       if (hasHost) {
         // k133：名单内伪元素透传第三参（宿主侧伪元素存储槽投影）；其余两参回落。
+        // 刀k436：重锚时第四参传 lookup 覆盖键（宿主 consult/echo 通道保持章键，
+        // 仅 per-selector 缓存与 cascade find 走 fresh 键——回调侧同名注）；未重锚
+        // 保持既有两/三参调用逐位一致。
         try {
+          if (selK436 !== sel) {
+            return pseudoElt ? __zw_get_computed_style(sel, prop, pseudoElt, selK436)
+                             : __zw_get_computed_style(sel, prop, '', selK436);
+          }
           return pseudoElt ? __zw_get_computed_style(sel, prop, pseudoElt) : __zw_get_computed_style(sel, prop);
         } catch (_e) {
           return '';
