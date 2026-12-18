@@ -7,6 +7,13 @@
           var _r3901TyOld = _reflectedTypeEnum(sel, handle);
           if (handle) __zw_set_attr_handle(handle, 'type', String(value));
           else __zw_set_attr(sel, 'type', String(value));
+          // 刀k452b（wptfyi-html）：s241 同款实例层同步——R3901 直写臂不经
+          // setAttribute，`_zwAttrInstances` 'type' 种子记录不刷新；k442 site-3
+          // null-ns 读门（part04 getter，`_zwAttrInstNullNsRead`）实例优先命中
+          // 陈旧记录：setAttribute 段遗留 'BUTTON' 使 `input.type=''` IDL get
+          // 返 "button"（getAttribute 读宿主 '' 正确，reflection-forms IDL set
+          // 段 117F）。与 R3069 臂（本文件 1422）/R5009 value 族同口径。
+          _zwAttrInstSyncNoNs(key, 'type', String(value));
           moAttr = 'type';
           _zwApplyInputTypeChange(key, sel, handle, _r3901TyOld, String(value));
         } else if (p === 'currentTime' || p === 'playbackRate' || p === 'defaultPlaybackRate' || p === 'volume' || p === 'preservesPitch') {
