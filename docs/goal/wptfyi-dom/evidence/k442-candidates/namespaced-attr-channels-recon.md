@@ -161,7 +161,11 @@ get_by_id shim 形不动。带前缀形（'p:id'）自占专属槽不受门影�
 qname 全等条目时按实例层序首中，否则现 host-first 不变；`local==='style'` 豁免走
 刀198 host live 读（防 CSSOM stale NEW-F）。实例层 upsert 须**原位替换**保位（核
 `_zwAttrInstUpsert` 是否 (ns,local) 命中原 index 替换——实现窗首验，push 形则补
-splice 原位）。第三测（L36-53 setAttributeNode plain＋q:id 换）现状绿＝序面窄门
+splice 原位）。**upsert 语义已核（part05:2967-2980）**：(ns,local) 命中原位改值但
+**qname/prefix 保持不变**（setAttributeNS spec 步骤 9「不改 prefix」语义，注记在
+2973）——替换核心不能复用 upsert 换名，须核心内显式索引替换（命中 (ns,local) 索引
+处改写 qname/prefix/value，位置自动保留，false 返回值语义不影响调用方）；「实现窗
+首验」前提消解。第三测（L36-53 setAttributeNode plain＋q:id 换）现状绿＝序面窄门
 不得触碰其路径（instance qname 'p:id' 存在时序首中 'plain' 与现 host 值同）。
 removeAttributeNS(urn:test,'id') 后 ga('id')==='plain'（L31）＝删门②作用域核点。
 
