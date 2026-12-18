@@ -465,6 +465,10 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// writing_mode 槽位，垂直域块方向（rl/lr）未编码，方向敏感的 abspos
     /// 静态位主轴反转分支（space-between 门）须退回中性分支。
     pub vertical_writing_mode: bool,
+    /// 刀 k383㉔（css-writing-modes-3 §2）：垂直写向细分——true = vertical-rl
+    ///（块流右→左），false = vertical-lr 或横排。与 [`Style::vertical_writing_mode`]
+    /// 联合读，仅在后者为真时有意义。
+    pub vertical_writing_mode_rl: bool,
     /// ZW R6922（css-writing-modes-3 §5.2 + §7.1）：正交 flex/grid 根（htb 父块 +
     /// vertical 写向 flex 容器，taffy 物理帧翻译臂置位）。块布局不得把父 stretch
     /// 宽当 known 传下——正交子盒块轴 extent = fit-content，column 族翻译后主轴
@@ -643,6 +647,7 @@ impl<S: CheapCloneStr> Style<S> {
         box_sizing: BoxSizing::BorderBox,
         direction: Direction::Ltr,
         vertical_writing_mode: false,
+        vertical_writing_mode_rl: false,
         orthogonal_flex_root: false,
         overflow: Point {
             x: Overflow::Visible,
@@ -1090,6 +1095,14 @@ impl<T: FlexboxContainerStyle> FlexboxContainerStyle for &'_ T {
 #[cfg(feature = "flexbox")]
 impl<S: CheapCloneStr> FlexboxItemStyle for Style<S> {
     #[inline(always)]
+    fn vertical_writing_mode(&self) -> bool {
+        self.vertical_writing_mode
+    }
+    #[inline(always)]
+    fn vertical_writing_mode_rl(&self) -> bool {
+        self.vertical_writing_mode_rl
+    }
+    #[inline(always)]
     fn flex_basis(&self) -> Dimension {
         self.flex_basis
     }
@@ -1109,6 +1122,14 @@ impl<S: CheapCloneStr> FlexboxItemStyle for Style<S> {
 
 #[cfg(feature = "flexbox")]
 impl<T: FlexboxItemStyle> FlexboxItemStyle for &'_ T {
+    #[inline(always)]
+    fn vertical_writing_mode(&self) -> bool {
+        (**self).vertical_writing_mode()
+    }
+    #[inline(always)]
+    fn vertical_writing_mode_rl(&self) -> bool {
+        (**self).vertical_writing_mode_rl()
+    }
     #[inline(always)]
     fn flex_basis(&self) -> Dimension {
         (*self).flex_basis()
@@ -1374,6 +1395,7 @@ mod tests {
             clear: Default::default(),
             direction: Default::default(),
             vertical_writing_mode: false,
+        vertical_writing_mode_rl: false,
             orthogonal_flex_root: false,
             overflow: Default::default(),
             scrollbar_width: 0.0,

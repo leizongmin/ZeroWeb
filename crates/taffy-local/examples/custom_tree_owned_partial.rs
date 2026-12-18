@@ -15,6 +15,7 @@ use taffy::{
     compute_cached_layout, compute_flexbox_layout, compute_grid_layout, compute_leaf_layout, compute_root_layout,
     prelude::*, Cache, CacheTree, Layout, Style,
 };
+use taffy::tree::MeasureBaselines;
 
 #[derive(Debug, Copy, Clone)]
 #[allow(dead_code)]
@@ -171,7 +172,7 @@ impl taffy::LayoutPartialTree for Node {
                             node.text_data.as_ref().unwrap(),
                             &font_metrics,
                         );
-                        (size, None)
+                        (size, MeasureBaselines::NONE)
                     },
                 ),
                 NodeKind::Image => compute_leaf_layout(
@@ -181,7 +182,7 @@ impl taffy::LayoutPartialTree for Node {
                     |known_dimensions, _available_space| {
                         (
                             image_measure_function(known_dimensions, node.image_data.as_ref().unwrap()),
-                            None,
+                            MeasureBaselines::NONE,
                         )
                     },
                 ),

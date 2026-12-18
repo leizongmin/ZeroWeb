@@ -189,6 +189,10 @@ pub struct LayoutOutput {
     /// (mirror of its §8.5 first-baseline export); other layout modes leave
     /// `Point::NONE`, and consumers fall back to `first_baselines`.
     pub last_baselines: Point<Option<f32>>,
+    /// 刀 k383㉔：竖排叶物理交叉宽（border-box，＝Σ列宽 n×lh＋x 向 inset）。
+    /// 转置帧 size 槽携带行进残值口径，列域锚 outer 需结构真值时消费；
+    /// 非竖排叶 `None`。
+    pub column_cross_size: Option<f32>,
     /// Top margin that can be collapsed with. This is used for CSS block layout and can be set to
     /// `CollapsibleMarginSet::ZERO` for other layout modes that don't support margin collapsing
     pub top_margin: CollapsibleMarginSet,
@@ -208,6 +212,7 @@ impl LayoutOutput {
         content_size: Size::ZERO,
         first_baselines: Point::NONE,
         last_baselines: Point::NONE,
+        column_cross_size: None,
         top_margin: CollapsibleMarginSet::ZERO,
         bottom_margin: CollapsibleMarginSet::ZERO,
         margins_can_collapse_through: false,
@@ -228,6 +233,7 @@ impl LayoutOutput {
             content_size,
             first_baselines,
             last_baselines: Point::NONE,
+        column_cross_size: None,
             top_margin: CollapsibleMarginSet::ZERO,
             bottom_margin: CollapsibleMarginSet::ZERO,
             margins_can_collapse_through: false,
@@ -243,6 +249,27 @@ impl LayoutOutput {
     pub fn from_outer_size(size: Size<f32>) -> Self {
         Self::from_sizes(size, Size::zero())
     }
+}
+
+/// ZW 刀 k383㉔（css-align-3 §4.2 first/last × css-writing-modes-3 基线轴随书写
+/// 模式）：测量通道基线对——各轴 first/last 基线（border-box 系），叶测量方
+/// 产出、flex 算法消费。无导出轴置 `None`，消费方按 css-align 回退（组 max /
+/// 盒缘合成）。
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct MeasureBaselines {
+    /// first（最近）基线，各轴独立导出
+    pub first: Point<Option<f32>>,
+    /// last（最远）基线，各轴独立导出（css-align-3 §4.2）
+    pub last: Point<Option<f32>>,
+    /// 刀 k383㉔：竖排叶物理交叉宽（border-box，＝Σ列宽 n×lh＋x 向 inset）。
+    /// 转置帧的 size 槽携带行进残值口径，列域锚 outer 需结构真值时消费；
+    /// 非竖排叶 `None`。
+    pub column_cross_size: Option<f32>,
+}
+
+impl MeasureBaselines {
+    /// 无任何基线导出（消费方全轴回退合成）
+    pub const NONE: Self = Self { first: Point::NONE, last: Point::NONE, column_cross_size: None };
 }
 
 /// The final result of a layout algorithm for a single node.

@@ -1162,3 +1162,6 @@ mod r6922g15_wrap_reverse_multiline_skip_pin;
 /// 几何行界选行选项：flex-002 八变体 t9-t22 联立锚）。
 mod r6922g16_wrap_line_baseline_chain_pin;
 mod r6923_strut_baseline_chain_pin;
+/// R6924 列域 x 基线通道钉测（k383㉔）：htb 容器 column flex 竖排项交叉轴
+/// 基线共享——flex-align-baseline-001/004 全 12 项 x 期望。
+mod r6924_column_baseline_face_pin;

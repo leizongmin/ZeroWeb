@@ -3,7 +3,7 @@
 use crate::geometry::{Point, Size};
 use crate::style::{AvailableSpace, Overflow, Position};
 use crate::tree::{CollapsibleMarginSet, RunMode};
-use crate::tree::{LayoutInput, LayoutOutput, SizingMode};
+use crate::tree::{LayoutInput, LayoutOutput, MeasureBaselines, SizingMode};
 use crate::util::debug::debug_log;
 use crate::util::sys::f32_max;
 use crate::util::MaybeMath;
@@ -19,9 +19,9 @@ pub fn compute_leaf_layout<MeasureFunction>(
     measure_function: MeasureFunction,
 ) -> LayoutOutput
 where
-    // R5338（css-flexbox-1 §4.2）：测量附带首行基线（内容系），供 flex 基线对齐消费；
-    // None = 无基线（taffy 回退 border-box 底边合成，行为同前）。
-    MeasureFunction: FnOnce(Size<Option<f32>>, Size<AvailableSpace>) -> (Size<f32>, Option<f32>),
+    // R5338（css-flexbox-1 §4.2）：测量附带基线对（border 系），供 flex 基线对齐
+    // 消费；NONE = 无导出（taffy 回退 border-box 缘合成，行为同前）。
+    MeasureFunction: FnOnce(Size<Option<f32>>, Size<AvailableSpace>) -> (Size<f32>, MeasureBaselines),
 {
     let LayoutInput { known_dimensions, parent_size, available_space, sizing_mode, run_mode, .. } = inputs;
 
@@ -103,6 +103,7 @@ where
                 content_size: Size::ZERO,
                 first_baselines: Point::NONE,
                 last_baselines: Point::NONE,
+                column_cross_size: None,
                 top_margin: CollapsibleMarginSet::ZERO,
                 bottom_margin: CollapsibleMarginSet::ZERO,
                 margins_can_collapse_through: false,
@@ -135,7 +136,7 @@ where
     };
 
     // Measure node
-    let (measured_size, first_baseline) = measure_function(
+    let (measured_size, baselines) = measure_function(
         match run_mode {
             RunMode::ComputeSize => known_dimensions,
             RunMode::PerformLayout => Size::NONE,
@@ -157,10 +158,10 @@ where
         size,
         #[cfg(feature = "content_size")]
         content_size: measured_size + padding.sum_axes(),
-        // R5338：叶首行基线（border-box 系，测量方换算）；None 回退合成基线。
-        first_baselines: Point { x: None, y: first_baseline },
-        // 叶级 last 基线通道未建（单行叶 first≡last，消费方回退 first_baselines）。
-        last_baselines: Point::NONE,
+        // R5338：叶基线对（border-box 系，测量方换算）；None 轴回退合成基线。
+        first_baselines: baselines.first,
+        last_baselines: baselines.last,
+        column_cross_size: baselines.column_cross_size,
         top_margin: CollapsibleMarginSet::ZERO,
         bottom_margin: CollapsibleMarginSet::ZERO,
         margins_can_collapse_through: !has_styles_preventing_being_collapsed_through

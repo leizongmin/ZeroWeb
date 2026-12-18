@@ -6015,9 +6015,12 @@ fn build_subtree(
         };
     }
     let taffy_id = if child_taffy_ids.is_empty() {
-        ctx.taffy.new_leaf_with_context(taffy_style, dom_id).unwrap()
+        ctx.taffy.new_leaf_with_context(taffy_style.clone(), dom_id).unwrap()
     } else {
-        let id = ctx.taffy.new_with_children(taffy_style, &child_taffy_ids).unwrap();
+        let id = ctx
+            .taffy
+            .new_with_children(taffy_style.clone(), &child_taffy_ids)
+            .unwrap();
         ctx.taffy.set_node_context(id, Some(dom_id)).unwrap();
         id
     };

@@ -39,6 +39,12 @@ static K38317_FLEXBASELINE_FACE: [u8; 29] = *b"ZW-K38317-FLEXBASELINE-ARM-01";
 #[allow(dead_code)]
 static K38318_LASTBASELINE_FACE: [u8; 29] = *b"ZW-K38318-LASTBASELINE-ARM-01";
 
+// k383㉔ 刀面指纹（R6924 列域 x 基线通道：css-align-3 §9.2 竖排项列域基线共享
+// ＋facing 锚＋engine x 导出）：bin 内 grep -a 可验。
+#[used]
+#[allow(dead_code)]
+static K38324_COLBASELINE_FACE: [u8; 29] = *b"ZW-K38324-COLBASELINE-FACE-01";
+
 /// The intermediate results of a flexbox calculation for a single item
 struct FlexItem {
     /// The identifier for the associated node
@@ -110,6 +116,21 @@ struct FlexItem {
     /// Populated for every item in the final pass so the §8.5 container
     /// last-baseline export can use the visual-end fallback item's value.
     last_baseline: f32,
+
+    /// 刀 k383㉔（css-writing-modes-3 §2 基线轴随书写模式 × css-align-3 §9.2）：
+    /// 列域交叉轴（x）基线参与项的物理朝向——`Some(true)` = facing end（物理右），
+    /// `Some(false)` = facing start（物理左），`None` = 非列域参与项（回退路由）。
+    /// 朝向 = 书写模式 × first/last 关键字（v-rl first→end、v-rl last→start、
+    /// v-lr first→start、v-lr last→end），相位无关；收集期降级时清回 `None`。
+    column_baseline_face: Option<bool>,
+
+    /// 刀 k383㉔：基线收集期预演实测的 **物理**交叉宽（border-box）——竖排叶
+    /// 测量通道返回转置尺寸（size.height 槽 = Σ列宽 n×lh＝物理内容宽真值，
+    /// size.width 槽 = 行进残值），收集期加物理 x 向 inset 合成。锚相位 outer
+    /// 据此取——target/假想尺寸在非 stretch 项上仍携带收集期前的行进残值口径
+    ///（001 END 锚 94−30=64 → B=136 应 150 实证）。0 = 未预演（回退
+    /// outer_target_size）。
+    column_measured_cross: f32,
 
     /// A temporary value for the main offset
     ///
@@ -713,6 +734,26 @@ fn generate_anonymous_flex_items(
             } else {
                 Size::ZERO
             };
+            let item_align_self = {
+                // 刀 k383⑱（css-align-3 §4.2 参与域界定）：last baseline 共享
+                // 仅行向容器参与；列域非适用面（⑰ 转置容器/交叉轴 indefinite/
+                // RTL/横排项）回 R5154 时代 stretch 代理语义（列域
+                // flex-align-baseline-004 等 gen17 恒等；行向容器不受影响，
+                // 走独立 baseline-sharing groups 全组模型）。
+                // 刀 k383㉔（css-align-3 §9.2 列域交叉轴基线）：htb 列容器 +
+                // 竖排项适用面解除代理，交 calculate_children_base_lines 列分
+                // 支全组模型（facing 锚，见 column_face_eligible）。
+                let align_self = child_style.align_self().unwrap_or(constants.align_items);
+                let eligible = column_face_eligible(constants, &child_style);
+                if !constants.is_row
+                    && align_self.keyword == AlignItemsKeyword::LastBaseline
+                    && !eligible
+                {
+                    AlignSelf::STRETCH
+                } else {
+                    align_self
+                }
+            };
             FlexItem {
                 node: child,
                 order: index as u32,
@@ -745,19 +786,22 @@ fn generate_anonymous_flex_items(
                 border: child_style
                     .border()
                     .resolve_or_zero(constants.node_inner_size.width, |val, basis| tree.calc(val, basis)),
-                align_self: {
-                    // 刀 k383⑱（css-align-3 §4.2 参与域界定）：last baseline 共享
-                    // 仅行向容器参与——列向容器 vertical 写模式基线通道未实现
-                    //（FIXME，⑰ 挂账），回 R5154 时代 stretch 代理语义（列域
-                    // flex-align-baseline-004 等 gen17 恒等；行向容器不受影响，
-                    // 走独立 baseline-sharing groups 全组模型）。
-                    let align_self = child_style.align_self().unwrap_or(constants.align_items);
-                    if !constants.is_row && align_self.keyword == AlignItemsKeyword::LastBaseline {
-                        AlignSelf::STRETCH
+                align_self: item_align_self,
+                // 刀 k383㉔：列域朝向旗——书写模式 × first/last 关键字在构造期
+                // 定死（css-writing-modes-3 §2 基线轴随书写模式；v-rl first→end、
+                // v-rl last→start、v-lr first→start、v-lr last→end）。横排项/
+                // 非基线对齐项 `None`（锚分组与 align 臂各自 gate）。
+                column_baseline_face: {
+                    let keyword = item_align_self.keyword;
+                    if child_style.vertical_writing_mode()
+                        && matches!(keyword, AlignItemsKeyword::Baseline | AlignItemsKeyword::LastBaseline)
+                    {
+                        Some(child_style.vertical_writing_mode_rl() == (keyword == AlignItemsKeyword::Baseline))
                     } else {
-                        align_self
+                        None
                     }
                 },
+                column_measured_cross: 0.0,
                 overflow: child_style.overflow(),
                 scrollbar_width: child_style.scrollbar_width(),
                 flex_grow: child_style.flex_grow(),
@@ -1796,6 +1840,52 @@ fn child_is_baseline_participant(child: &FlexItem) -> bool {
     )
 }
 
+/// 刀 k383㉔（css-align-3 §9.2 列域基线共享适用域·容器级）：htb 列容器（容器
+/// 非竖排转置帧）＋ 交叉轴 definite（共享锚 S = node_inner_size.width 可用）＋
+/// 非 RTL（cross 起点物理左）。域外维持 ⑱ 代理/§9.6 回退路由（位恒等）。
+#[inline]
+fn column_face_container_eligible(constants: &AlgoConstants) -> bool {
+    !constants.is_row
+        && !constants.vertical_writing_mode
+        && constants.node_inner_size.width.is_some()
+        && !matches!(constants.layout_direction, Direction::Rtl)
+}
+
+/// 刀 k383㉔：项级适用域＝容器级 ＋ 竖排项（基线在 x 轴；横排项基线在 y 轴，
+/// 列域 x 通道不适用，维持 ⑱ 代理）。
+#[inline]
+fn column_face_eligible<FlexboxItemStyleT: FlexboxItemStyle>(
+    constants: &AlgoConstants,
+    child_style: &FlexboxItemStyleT,
+) -> bool {
+    column_face_container_eligible(constants) && child_style.vertical_writing_mode()
+}
+
+/// 刀 k383㉔（css-writing-modes-3 §2 行柱几何 × css-align-3 §9.2）：竖排项基线
+/// 朝向物理侧——首/末行柱基线随书写模式定位（v-rl 首柱贴右＝facing end、v-lr
+/// 首柱贴左＝facing start；last 关键字取对侧末柱，朝向随之翻转）。朝向在项
+/// 构造期由书写模式 × 关键字判定（相位无关，不依赖 target/假想尺寸时相），
+/// 存于 [`FlexItem::column_baseline_face`]；非参与项 `None` 按 start 处理
+///（调用方各自 gate is_some）。
+#[inline]
+fn column_baseline_faces_end(child: &FlexItem) -> bool {
+    child.column_baseline_face.unwrap_or(false)
+}
+
+/// 刀 k383㉔：列域无共享对象/无基线导出回退——last 关键字回 ⑱ 代理 STRETCH
+///（gen17 拉伸＋起点位恒等语义），first 关键字回 §9.6 路由 FLEX_START（回退
+/// 位形与旧 align 臂恒等）。置零 baseline 防 calculate_cross_size extent 毒化。
+#[inline]
+fn demote_column_baseline_child(child: &mut FlexItem) {
+    child.align_self = if child.align_self.keyword == AlignItemsKeyword::LastBaseline {
+        AlignSelf::STRETCH
+    } else {
+        AlignSelf::FLEX_START
+    };
+    child.baseline = 0.0;
+    child.column_baseline_face = None;
+}
+
 #[inline]
 fn calculate_children_base_lines(
     tree: &mut impl LayoutFlexboxContainer,
@@ -1808,6 +1898,73 @@ fn calculate_children_base_lines(
     // where that axis is also the inline axis
     // TODO: this may need revisiting if/when we support vertical writing modes
     if !constants.is_row {
+        // 刀 k383㉔（css-align-3 §9.2 列域基线共享 × css-writing-modes-3 基线轴
+        // 随书写模式）：htb 列容器 + 竖排项的交叉轴（x）基线共享全组模型。叶 x
+        // 基线（border 系、自物理左缘）由 R6924 测量通道导出（inline_finalization
+        // 尾段）；所选行 first 关键字取首列、last 取末列。适用域外（转置容器/
+        // indefinite 交叉轴/RTL）维持 ⑱ 代理语义位恒等。
+        if !column_face_container_eligible(constants) {
+            return;
+        }
+        for line in flex_lines {
+            // 基线共享要求 ≥2 参与项（css-flexbox-1 §8.3：单参与者 no-op）——
+            // 回退臂按关键字还原 ⑱ 时代位形（last→STRETCH 代理 / first→
+            // FLEX_START 路由），置零 baseline 防 extent 毒化。
+            let line_baseline_child_count = line.items.iter().filter(|child| child_is_baseline_participant(child)).count();
+            if line_baseline_child_count <= 1 {
+                for child in line.items.iter_mut().filter(|child| child_is_baseline_participant(child)) {
+                    demote_column_baseline_child(child);
+                }
+                continue;
+            }
+
+            for child in line.items.iter_mut() {
+                if !child_is_baseline_participant(child) {
+                    continue;
+                }
+
+                let measured_size_and_baselines = tree.perform_child_layout(
+                    child.node,
+                    Size {
+                        // 列域：交叉轴（x）不设 known——假想交叉尺寸在非 stretch
+                        // 项上仍携带主轴残值口径（taffy known=border-box 约定再减
+                        // inset 双重污染）；主轴（y）用已定 target（known=None 会
+                        // 把叶测量 available.height 推向内容查询形态，R4437 结构臂
+                        // 早退吞 x 基线导出）。结构交叉宽经 MeasureBaselines::
+                        // column_cross_size 通道取（x 钩同源 n×lh 真值）。
+                        width: None,
+                        height: child.target_size.height.into(),
+                    },
+                    constants.node_inner_size,
+                    Size {
+                        width: available_space.width.maybe_set(node_size.width),
+                        height: constants.container_size.height.into(),
+                    },
+                    SizingMode::ContentSize,
+                    Line::FALSE,
+                );
+
+                // 所选行柱基线（border 系 x）：first 取首列、last 取末列（无导出
+                // 回退 first——单列叶 first≡last）。无导出（空内容/通道旁路）→
+                // 关键字回退臂；深度非有限/负（基线落 margin box 交叉起点外侧，
+                // §4.2 无基线共享资格）→ 同臂。
+                let x = if child.align_self.keyword == AlignItemsKeyword::LastBaseline {
+                    measured_size_and_baselines.last_baselines.x.or(measured_size_and_baselines.first_baselines.x)
+                } else {
+                    measured_size_and_baselines.first_baselines.x
+                };
+                let depth = x.map(|x| child.margin.left + x);
+                // 结构物理交叉宽（border-box）优先取测量导出通道（x 钩同源
+                // n×lh 真值）；size.height 槽是转置帧行进残值，不可作 outer。
+                child.column_measured_cross = measured_size_and_baselines
+                    .column_cross_size
+                    .unwrap_or(0.0);
+                match depth {
+                    Some(d) if d.is_finite() && d >= 0.0 => child.baseline = d,
+                    _ => demote_column_baseline_child(child),
+                }
+            }
+        }
         return;
     }
 
@@ -2203,6 +2360,67 @@ fn resolve_cross_axis_auto_margins(flex_lines: &mut [FlexLine], constants: &Algo
         // 深基线下（flex-align-baseline-004 offset 0→119 同源缺陷）。
         let max_first_baseline = group_baseline_max(line, false);
         let max_last_baseline = group_baseline_max(line, true);
+        // 刀 k383㉔（css-align-3 §9.2 列域 facing 锚）：竖排项按基线朝向物理侧
+        // 分 facing 组（组内共享、跨组不共享——§9.2 兼容规则）。END 组锚 =
+        // S − max(outer−depth)（贴右组基线右缘对齐）；START 组锚 = max(depth)
+        //（贴左组基线左缘对齐）；wrap-reverse 两组公式互换（锚侧 = facing XOR
+        // wrap_reverse，flex-align-baseline-004 12/12 勘形闭合）。auto cross
+        // margin 项定位由 margin 分配决定，不进组 max（与 extent 同口径）。
+        // 元组位 = (end 朝向项锚, start 朝向项锚)；空组侧 0 仅在无该朝向项时
+        // 出现，对齐项必属非空组，所取位结构上恒有效。
+        let column_anchors = if column_face_container_eligible(constants) {
+            let s = constants.node_inner_size.width.unwrap_or(0.0);
+            // 槽存组内 max 原始量（contrib 形先 max 再 S−——max(S−cᵢ)=S−min(c)
+            // 语义不同不可先折算），组锚 = 公式(wrap_rev) 后处理、组员只按朝向
+            // 分组不随 wrap_rev 换槽。
+            let mut end_depth_max: Option<f32> = None; // END 组 max(depth)
+            let mut end_contrib_max: Option<f32> = None; // END 组 max(outer − depth)
+            let mut start_depth_max: Option<f32> = None; // START 组 max(depth)
+            let mut start_contrib_max: Option<f32> = None; // START 组 max(outer − depth)
+            for child in line.items.iter() {
+                if !child_is_baseline_participant(child)
+                    || child.column_baseline_face.is_none()
+                    || child.margin_is_auto.cross_start(constants.dir)
+                    || child.margin_is_auto.cross_end(constants.dir)
+                {
+                    continue;
+                }
+                // 刀 k383㉔：锚几何 outer 用收集期实测 border-box 交叉宽＋margin
+                //（margin-box，§9.4/9.6 定位真值）；outer_target_size 在非 stretch
+                // 项上继承假想口径（主轴残值，001 div1 94−30=64 → B=136 应 150
+                // 实证），仅在未预演项回退。
+                let outer = if child.column_measured_cross > 0.0 {
+                    child.column_measured_cross + child.margin.cross_axis_sum(constants.dir)
+                } else {
+                    child.outer_target_size.cross(constants.dir)
+                };
+                let contribution = outer - child.baseline;
+                if column_baseline_faces_end(child) {
+                    end_depth_max =
+                        Some(end_depth_max.map_or(child.baseline, |m: f32| m.max(child.baseline)));
+                    end_contrib_max =
+                        Some(end_contrib_max.map_or(contribution, |m: f32| m.max(contribution)));
+                } else {
+                    start_depth_max =
+                        Some(start_depth_max.map_or(child.baseline, |m: f32| m.max(child.baseline)));
+                    start_contrib_max =
+                        Some(start_contrib_max.map_or(contribution, |m: f32| m.max(contribution)));
+                }
+            }
+            // wrap-reverse 交叉轴反向（css-flexbox-1 §5.3）：组锚**公式形式**互
+            // 换（END 组改 max(depth)、START 组改 S−max(contrib)），组员集不变
+            //（朝向由 keyword×writing-mode 规格定死）——此前按元组整体互换把
+            // 对侧组公式结果发给本组（004 END 项得 START 组 max(depth)=50，
+            // 组员未换实证 got=want+5 恒差）。
+            let (end_anchor, start_anchor) = if constants.is_wrap_reverse {
+                (end_depth_max, start_contrib_max.map(|m| s - m))
+            } else {
+                (end_contrib_max.map(|m| s - m), start_depth_max)
+            };
+            Some((end_anchor.unwrap_or(0.0), start_anchor.unwrap_or(0.0)))
+        } else {
+            None
+        };
 
         for child in line.items.iter_mut() {
             let free_space = line_cross_size - child.outer_target_size.cross(constants.dir);
@@ -2234,6 +2452,7 @@ fn resolve_cross_axis_auto_margins(flex_lines: &mut [FlexLine], constants: &Algo
                     free_space,
                     max_first_baseline,
                     max_last_baseline,
+                    column_anchors,
                     constants,
                 );
             }
@@ -2253,6 +2472,7 @@ fn align_flex_items_along_cross_axis(
     free_space: f32,
     max_first_baseline: Option<f32>,
     max_last_baseline: Option<f32>,
+    column_anchors: Option<(f32, f32)>,
     constants: &AlgoConstants,
 ) -> f32 {
     let cross_axis_should_reverse = constants.is_column && matches!(constants.layout_direction, Direction::Rtl);
@@ -2325,6 +2545,14 @@ fn align_flex_items_along_cross_axis(
                     max_first_baseline
                 };
                 group_max.unwrap_or(child.baseline) - child.baseline
+            } else if let (Some(column_anchors), Some(face_end)) = (column_anchors, child.column_baseline_face) {
+                // 刀 k383㉔（css-align-3 §9.2 列域基线共享）：同 facing 组内基线
+                // x 坐标共享——组锚公式形式在 column_anchors 构造期按 wrap_reverse
+                // 互换（组员不随换）；delta = 锚 − 深度（margin-box 左缘口径，
+                // 与行向 group_max − baseline 同构）。无导出项已在基线收集期
+                // 降级（face 清 None），不会进入本臂。
+                let anchor = if face_end { column_anchors.0 } else { column_anchors.1 };
+                anchor - child.baseline
             } else {
                 // Until we support vertical writing modes, baseline alignment only makes sense if
                 // the constants.direction is row, so we treat it as flex-start alignment in columns.
@@ -3282,6 +3510,7 @@ fn sum_axis_gaps(gap: f32, num_items: usize) -> f32 {
 mod k38317_baseline_pins {
     use crate::geometry::{Rect, Size};
     use crate::style::{AlignItems, AvailableSpace, Display, FlexDirection, LengthPercentage, Style};
+    use crate::tree::MeasureBaselines;
     use crate::style_helpers::{auto, length};
     use crate::TaffyTree;
 
@@ -3352,11 +3581,11 @@ mod k38317_baseline_pins {
                 },
                 move |_, _, node, _, _| {
                     if node == a1 {
-                        (Size { width: 20.0, height: 10.0 }, None)
+                        (Size { width: 20.0, height: 10.0 }, MeasureBaselines::NONE)
                     } else if node == a2 {
-                        (Size { width: 20.0, height: 30.0 }, None)
+                        (Size { width: 20.0, height: 30.0 }, MeasureBaselines::NONE)
                     } else {
-                        (Size::ZERO, None)
+                        (Size::ZERO, MeasureBaselines::NONE)
                     }
                 },
             )

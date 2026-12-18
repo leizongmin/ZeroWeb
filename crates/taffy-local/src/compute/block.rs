@@ -836,6 +836,7 @@ fn compute_inner(
         },
         // 块布局 last 基线通道未建（消费方回退 first_baselines，FIXME css-align-3 §4.2）。
         last_baselines: Point::NONE,
+        column_cross_size: None,
         top_margin: if own_margins_collapse_with_children.start {
             first_child_top_margin_set
         } else {

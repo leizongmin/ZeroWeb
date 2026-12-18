@@ -11,7 +11,9 @@ pub use crate::{
         auto, fit_content, length, max_content, min_content, percent, zero, FromFr, FromLength, FromPercent, TaffyAuto,
         TaffyFitContent, TaffyMaxContent, TaffyMinContent, TaffyZero,
     },
-    tree::{Layout, LayoutPartialTree, NodeId, PrintTree, RoundTree, TraversePartialTree, TraverseTree},
+    tree::{
+        Layout, LayoutPartialTree, MeasureBaselines, NodeId, PrintTree, RoundTree, TraversePartialTree, TraverseTree,
+    },
 };
 
 #[cfg(feature = "flexbox")]

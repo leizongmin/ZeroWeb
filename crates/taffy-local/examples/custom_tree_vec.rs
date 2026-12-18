@@ -5,6 +5,7 @@ mod common {
 use common::image::{image_measure_function, ImageContext};
 use common::text::{text_measure_function, FontMetrics, TextContext, WritingMode, LOREM_IPSUM};
 use taffy::util::print_tree;
+use taffy::tree::MeasureBaselines;
 use taffy::{
     compute_cached_layout, compute_flexbox_layout, compute_grid_layout, compute_leaf_layout, compute_root_layout,
     prelude::*, round_layout, Cache, CacheTree,
@@ -177,7 +178,7 @@ impl taffy::LayoutPartialTree for Tree {
                             node.text_data.as_ref().unwrap(),
                             &font_metrics,
                         );
-                        (size, None)
+                        (size, MeasureBaselines::NONE)
                     },
                 ),
                 NodeKind::Image => compute_leaf_layout(
@@ -187,7 +188,7 @@ impl taffy::LayoutPartialTree for Tree {
                     |known_dimensions, _available_space| {
                         (
                             image_measure_function(known_dimensions, node.image_data.as_ref().unwrap()),
-                            None,
+                            MeasureBaselines::NONE,
                         )
                     },
                 ),

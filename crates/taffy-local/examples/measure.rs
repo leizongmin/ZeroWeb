@@ -61,7 +61,7 @@ fn main() -> Result<(), taffy::TaffyError> {
         // For example, you may wish to borrow a global font registry and pass it into your text measuring function
         |known_dimensions, available_space, _node_id, node_context, _style| {
             let size = measure_function(known_dimensions, available_space, node_context, &font_metrics);
-            (size, None)
+            (size, MeasureBaselines::NONE)
         },
     )?;
     taffy.print_tree(root);

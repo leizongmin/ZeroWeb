@@ -270,6 +270,7 @@ pub fn computed_style_to_taffy(
         // space-between 反转分支（taffy flexbox R6913 门）据此退回中性分支；
         // 块方向接线属垂直域独立刀面。
         vertical_writing_mode: style.writing_mode.is_vertical_block_flow(),
+        vertical_writing_mode_rl: style.writing_mode.is_block_flow_rl(),
         overflow: taffy::geometry::Point {
             x: convert_overflow_computed(&overflow_x_computed, &style.overflow_x),
             y: convert_overflow_computed(&overflow_y_computed, &style.overflow_y),

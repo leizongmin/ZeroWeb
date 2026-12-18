@@ -9,6 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use taffy::geometry::Point;
 use taffy::prelude::*;
 
 use zero_css_parser::values::{
@@ -448,26 +449,30 @@ pub struct LayoutEngine {
     font_resolver: Option<std::rc::Rc<HashMap<String, u32>>>,
 }
 
-/// R5338（css-flexbox-1 §4.2）：叶首行基线换算 border 系——taffy `first_baselines.y`
-/// 自 border-box 顶起算，`measure_text_content_with_baseline` 产出为内容系，补
-/// border/padding 顶距。Px 顶距直取；Em/Percent/其他保守 0（基线略偏，不劣于
-/// 既有合成基线；测试族用 Px/无框盒，主面无影响）。
+/// R5338（css-flexbox-1 §4.2）：叶基线对换算 border 系——taffy `first_baselines.y`
+/// 自 border-box 顶起算，`measure_text_content_with_baseline` 的 y 产出为内容系，
+/// 补 border/padding 顶距（x 通道见 k383㉔：导出侧已 border 系，透传）。Px 顶距
+/// 直取；Em/Percent/其他保守 0（基线略偏，不劣于既有合成基线；测试族用 Px/无框
+/// 盒，主面无影响）。任一基线资格门未过（contain/multicol/kill-switch）→ 全轴
+/// NONE（列域 x 参与同门，css-align-3 §3.1 layout containment 无基线）。
 fn leaf_first_baseline_border_relative(
     styles: &HashMap<NodeId, ComputedStyle>,
     dom_id: NodeId,
-    content_baseline: Option<f32>,
-) -> Option<f32> {
+    baselines: MeasureBaselines,
+) -> MeasureBaselines {
     // kill-switch `ZW_FLEX_LEAF_BASELINE`（R5338，default-on）：=0 回退 taffy
     // 合成基线（border-box 底边），基线通道整体旁路（双向可判）。
     if std::env::var("ZW_FLEX_LEAF_BASELINE").as_deref() == Ok("0") {
-        return None;
+        return MeasureBaselines::NONE;
     }
     use zero_css_parser::values::LengthValue;
     let px = |v: &LengthValue| match v {
         LengthValue::Px(p) if p.is_finite() => *p as f32,
         _ => 0.0,
     };
-    let style = styles.get(&dom_id)?;
+    let Some(style) = styles.get(&dom_id) else {
+        return MeasureBaselines::NONE;
+    };
     // R6923：border 宽按 tree.rs border_px 同口径闸 style——border-style none/hidden
     // 时 used 宽 = 0（CSS2 §8.5.4），computed 宽保持名义 medium。未闸则 outline:3px
     // 页（flex-align-baseline-overflow-001 span 族：outline 置宽、style 仍 none）
@@ -487,7 +492,7 @@ fn leaf_first_baseline_border_relative(
         style.contain,
         ContainComputedValue::Strict | ContainComputedValue::Content | ContainComputedValue::Layout
     ) {
-        return None;
+        return MeasureBaselines::NONE;
     }
     // css-align-3 baseline-export：multicol 容器基线 = 首列首行基线；ZW 列片断
     // 感知基线未实现，保守回退合成（multicol/baseline-001 族，main 隐式现状）。
@@ -496,9 +501,22 @@ fn leaf_first_baseline_border_relative(
     if !matches!(style.column_count, ColumnCountComputedValue::Auto)
         || !matches!(style.column_width, ColumnWidthComputedValue::Auto)
     {
-        return None;
+        return MeasureBaselines::NONE;
     }
-    Some(content_baseline? + px(&style.padding_top) + border_px(&style.border_top_width, &style.border_top_style))
+    // y 通道：内容系 → border 系（叠加 padding/border 顶距）。x 通道（刀 k383㉔
+    // 列域竖排叶）导出侧已 border 系，原样透传。
+    let offset = px(&style.padding_top) + border_px(&style.border_top_width, &style.border_top_style);
+    MeasureBaselines {
+        first: Point {
+            x: baselines.first.x,
+            y: baselines.first.y.map(|b| b + offset),
+        },
+        last: Point {
+            x: baselines.last.x,
+            y: baselines.last.y.map(|b| b + offset),
+        },
+        column_cross_size: baselines.column_cross_size,
+    }
 }
 impl LayoutEngine {
     /// 创建新的布局引擎实例。
@@ -798,7 +816,7 @@ impl LayoutEngine {
             |known_dimensions, available_space, node_id, context, _style| {
                 let dom_id = match context {
                     Some(id) => *id,
-                    None => return (Size::ZERO, None),
+                    None => return (Size::ZERO, MeasureBaselines::NONE),
                 };
                 // R4489：R109 匿名块片段叶按**片段级 IFC**测量（与 compute_final R3770
                 // 重测/paint 同源，消除 Text-arm line_height 常数比与真实行盒的亚像素
@@ -835,10 +853,17 @@ impl LayoutEngine {
                         } else {
                             None
                         };
-                        return (size, baseline);
+                        return (
+                            size,
+                            MeasureBaselines {
+                                first: Point { x: None, y: baseline },
+                                last: Point::NONE,
+                                column_cross_size: None,
+                            },
+                        );
                     }
                 }
-                let (size, baseline) = measure_text_content_with_baseline(
+                let (size, baselines) = measure_text_content_with_baseline(
                     doc,
                     styles,
                     dom_id,
@@ -849,7 +874,7 @@ impl LayoutEngine {
                     // R4332：并入 run-in 前缀参与测量（后继块内容高含前缀首行）。
                     r109.run_in_prepended.get(&dom_id).copied(),
                 );
-                let leaf_base = leaf_first_baseline_border_relative(styles, dom_id, baseline);
+                let leaf_base = leaf_first_baseline_border_relative(styles, dom_id, baselines);
                 (size, leaf_base)
             },
         );
@@ -1294,9 +1319,9 @@ impl LayoutEngine {
                 |known_dimensions, available_space, _node_id, context, _style| {
                     let dom_id = match context {
                         Some(id) => *id,
-                        None => return (Size::ZERO, None),
+                        None => return (Size::ZERO, MeasureBaselines::NONE),
                     };
-                    let (size, baseline) = measure_text_content_with_baseline(
+                    let (size, baselines) = measure_text_content_with_baseline(
                         doc,
                         styles,
                         dom_id,
@@ -1306,7 +1331,7 @@ impl LayoutEngine {
                         inline_fonts,
                         r109.run_in_prepended.get(&dom_id).copied(),
                     );
-                    (size, leaf_first_baseline_border_relative(styles, dom_id, baseline))
+                    (size, leaf_first_baseline_border_relative(styles, dom_id, baselines))
                 },
             );
             layout_probe::stage_end(layout_probe::StageId::ComputeAuthority, __probe_ca);
@@ -1372,9 +1397,9 @@ impl LayoutEngine {
                 |known_dimensions, available_space, _node_id, context, _style| {
                     let dom_id = match context {
                         Some(id) => *id,
-                        None => return (Size::ZERO, None),
+                        None => return (Size::ZERO, MeasureBaselines::NONE),
                     };
-                    let (size, baseline) = measure_text_content_with_baseline(
+                    let (size, baselines) = measure_text_content_with_baseline(
                         doc,
                         styles,
                         dom_id,
@@ -1385,7 +1410,7 @@ impl LayoutEngine {
                         // R4332：并入 run-in 前缀参与测量（后继块内容高含前缀首行）。
                         r109.run_in_prepended.get(&dom_id).copied(),
                     );
-                    (size, leaf_first_baseline_border_relative(styles, dom_id, baseline))
+                    (size, leaf_first_baseline_border_relative(styles, dom_id, baselines))
                 },
             );
             layout_probe::stage_end(layout_probe::StageId::ComputeMerge, __probe_cm);
@@ -2440,9 +2465,9 @@ impl LayoutEngine {
             |known_dimensions, available_space, _node_id, context, _style| {
                 let dom_id = match context {
                     Some(id) => *id,
-                    None => return (Size::ZERO, None),
+                    None => return (Size::ZERO, MeasureBaselines::NONE),
                 };
-                let (size, baseline) = measure_text_content_with_baseline(
+                let (size, baselines) = measure_text_content_with_baseline(
                     doc,
                     styles,
                     dom_id,
@@ -2453,7 +2478,7 @@ impl LayoutEngine {
                     // R4332：并入 run-in 前缀参与测量（后继块内容高含前缀首行）。
                     cached.r109.run_in_prepended.get(&dom_id).copied(),
                 );
-                (size, leaf_first_baseline_border_relative(styles, dom_id, baseline))
+                (size, leaf_first_baseline_border_relative(styles, dom_id, baselines))
             },
         );
 

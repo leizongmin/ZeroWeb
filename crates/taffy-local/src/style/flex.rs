@@ -49,6 +49,19 @@ pub trait FlexboxContainerStyle: CoreStyle {
 
 /// The set of styles required for a Flexbox item (child of a Flexbox container)
 pub trait FlexboxItemStyle: CoreStyle {
+    /// 刀 k383㉔（css-writing-modes-3 基线轴随书写模式）：项自身是否竖排——
+    /// 列域交叉轴（x）基线共享适用域判据之一；横排项基线在 y 轴不适用（默认
+    /// false = 旧 ⑱ 代理语义域）。
+    #[inline(always)]
+    fn vertical_writing_mode(&self) -> bool {
+        false
+    }
+    /// 刀 k383㉔（css-writing-modes-3 §2）：垂直写向细分（true = vertical-rl，
+    /// 块流右→左）。仅 [`FlexboxItemStyle::vertical_writing_mode`] 为真时有意义。
+    #[inline(always)]
+    fn vertical_writing_mode_rl(&self) -> bool {
+        false
+    }
     /// Sets the initial main axis size of the item
     #[inline(always)]
     fn flex_basis(&self) -> Dimension {

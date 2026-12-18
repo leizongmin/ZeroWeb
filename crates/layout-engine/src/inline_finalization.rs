@@ -5,6 +5,7 @@
 //! 文本测量（measure_text_content）、float 排斥下的重新测量。Phase A 的目标代码集中于此模块。
 
 use std::collections::HashMap;
+use taffy::geometry::Point;
 use taffy::prelude::*;
 use zero_css_parser::values::{ClearValue, DisplayValue, FloatValue, LengthValue, PositionValue, VerticalAlignValue};
 use zero_dom::{Document, NodeId, NodeKind};
@@ -3050,7 +3051,7 @@ pub(crate) fn measure_text_content_with_baseline(
     // R4332：本容器首行并入的 run-in 元素（r109.run_in_prepended 注册表查询结果）——
     // 测量 IFC 须前置收集其 inline 内容（否则后继块少算一行，见 IFC 构造处注释）。
     run_in_prepended: Option<NodeId>,
-) -> (Size<f32>, Option<f32>) {
+) -> (Size<f32>, MeasureBaselines) {
     let __probe_t = crate::layout_probe::stage_start();
     let __probe_r = measure_text_content_with_baseline_inner(
         doc,
@@ -3079,7 +3080,7 @@ fn measure_text_content_with_baseline_inner(
     // R4332：本容器首行并入的 run-in 元素（r109.run_in_prepended 注册表查询结果）——
     // 测量 IFC 须前置收集其 inline 内容（否则后继块少算一行，见 IFC 构造处注释）。
     run_in_prepended: Option<NodeId>,
-) -> (Size<f32>, Option<f32>) {
+) -> (Size<f32>, MeasureBaselines) {
     let font_metric_provider = inline_fonts.metric_provider;
     let advance_source = inline_fonts.advance_source;
     let font_resolver = inline_fonts.resolver;
@@ -3092,7 +3093,7 @@ fn measure_text_content_with_baseline_inner(
             .get(&dom_id)
             .is_some_and(|s| s.content_visibility_hidden_effective())
     {
-        return (Size::ZERO, None);
+        return (Size::ZERO, MeasureBaselines::NONE);
     }
 
     // R3992（CSS Display 3 §2.3）：并入态 run-in 的 leaf 盒内容为 0——其 inline 内容已
@@ -3105,7 +3106,7 @@ fn measure_text_content_with_baseline_inner(
             .is_some_and(|s| matches!(s.display, zero_css_parser::values::DisplayValue::RunIn))
         && crate::tree::run_in_following_block_sibling(doc, styles, dom_id).is_some()
     {
-        return (Size::ZERO, None);
+        return (Size::ZERO, MeasureBaselines::NONE);
     }
 
     // R4034b（CSS Containment 1 §3）：contain:size → 元素按「无内容」sized——本回调是
@@ -3138,7 +3139,7 @@ fn measure_text_content_with_baseline_inner(
                 width: cis(&s.contain_intrinsic_width),
                 height: cis(&s.contain_intrinsic_height),
             },
-            None,
+            MeasureBaselines::NONE,
         );
     }
 
@@ -3149,7 +3150,7 @@ fn measure_text_content_with_baseline_inner(
     {
         let text = text_data.content.trim().to_string();
         if text.is_empty() {
-            return (Size::ZERO, None);
+            return (Size::ZERO, MeasureBaselines::NONE);
         }
         // CSS Pseudo 4: generated-content text uses the computed style of its
         // pseudo element. Normal DOM text nodes still inherit from their parent.
@@ -3273,7 +3274,7 @@ fn measure_text_content_with_baseline_inner(
                 width: known_dimensions.width.unwrap_or(measured_width),
                 height: known_dimensions.height.unwrap_or(line_height),
             },
-            None,
+            MeasureBaselines::NONE,
         );
     }
 
@@ -3424,7 +3425,11 @@ fn measure_text_content_with_baseline_inner(
                 width: explicit_w.unwrap_or(0.0),
                 height: explicit_h.unwrap_or(0.0),
             },
-            baseline,
+            MeasureBaselines {
+                first: Point { x: None, y: baseline },
+                last: Point::NONE,
+                column_cross_size: None,
+            },
         );
     }
 
@@ -3715,7 +3720,7 @@ fn measure_text_content_with_baseline_inner(
                     balanced_height
                 }),
             },
-            None,
+            MeasureBaselines::NONE,
         );
     }
     if std::env::var("ZW_VIV_MEASURE").as_deref() == Ok("1") && is_vertical && own_vertical {
@@ -3729,7 +3734,7 @@ fn measure_text_content_with_baseline_inner(
                 width: known_dimensions.width.unwrap_or(inline_extent),
                 height: known_dimensions.height.unwrap_or_else(|| inline_ctx.total_height()),
             },
-            None,
+            MeasureBaselines::NONE,
         );
     }
     // R5467 缺陷 2⁸（css-writing-modes-4 §7.1 交换帧，2026-12-05 探针定谳，run.md
@@ -3763,7 +3768,7 @@ fn measure_text_content_with_baseline_inner(
                 width: inline_extent,
                 height: block_extent,
             },
-            None,
+            MeasureBaselines::NONE,
         );
     }
     // R4437：orthogonal 自身竖排固有块轴臂——自身 vertical 而父 horizontal（正交；
@@ -3843,7 +3848,7 @@ fn measure_text_content_with_baseline_inner(
                     balanced_height
                 }),
             },
-            None,
+            MeasureBaselines::NONE,
         );
     }
     // R5456（CSS Writing Modes §7.1 交换帧；#33 orthogonal float h=NaN 根因）：
@@ -3894,7 +3899,7 @@ fn measure_text_content_with_baseline_inner(
                 width: known_dimensions.width.unwrap_or(ortho_block),
                 height: known_dimensions.height.unwrap_or(ortho_inline),
             },
-            None,
+            MeasureBaselines::NONE,
         );
     }
     // R5104（CSS2 §10.3.7 shrink-to-fit）：auto 宽 abspos/fixed 叶的 taffy absolute
@@ -3925,7 +3930,7 @@ fn measure_text_content_with_baseline_inner(
                 width: measured_width.ceil(),
                 height: height_out,
             },
-            None,
+            MeasureBaselines::NONE,
         );
     }
     // R5338（css-flexbox-1 §8.5/§4.2 first baseline）：首行基线随测量一并产出，
@@ -3963,12 +3968,81 @@ fn measure_text_content_with_baseline_inner(
         // 可折叠纯空白行同此臂（chrome 折叠后无行盒 → 底 margin 边缘）。竖排
         // 叶基线轴为横向，合成不走此处（早退臂维持 None）。
         .or_else(|| (!ifc_vertical).then_some(height_out));
+    // 刀 k383㉔ R6924（css-align-3 §9.2 列域交叉轴基线 × css-writing-modes-3 §2
+    // 行柱几何）：未交换 htb 帧中的自身竖排叶（父非竖排 → ifc_vertical=false；
+    // R6922 正交域竖排叶走上方列流臂早退不达此处）导出 x 基线。行柱宽 =
+    // line-height，文本按 <br>/列断分 n 柱（本臂 IFC 为水平帧，行数 = 列数）：
+    // v-rl 列自右向左流——first 列贴右（x = bl+pl+content_w−lh/2）、last 列贴
+    // 左（bl+pl+lh/2）；v-lr 镜像；单列叶 first≡last（同柱，§9.2 facing 判据
+    // 对称成立）。border 系（自物理左缘）；content_w 取 content-box Definite
+    // 可用宽（taffy leaf 层已按 known−inset 换算；intrinsic 通道走 R4437 臂
+    // 早退不达此处）。kill-switch 同 R5338 链（ZW_FLEX_LEAF_BASELINE=0 全通
+    // 道旁路）。FIXME: 列域垂直 writing-mode 容器（转置帧）x 基线通道未接。
+    let vertical_x_baselines =
+        if own_vertical && !ifc_vertical && std::env::var("ZW_FLEX_LEAF_BASELINE").as_deref() != Ok("0") {
+            let n = inline_ctx.lines.len();
+            if n > 0
+                && let Some(s) = measure_style
+            {
+                use zero_css_parser::values::LengthValue;
+                let px = |v: &LengthValue| match v {
+                    LengthValue::Px(p) if p.is_finite() => *p as f32,
+                    _ => 0.0,
+                };
+                use zero_style_system::property::types::BorderStyleValue;
+                let bl = if matches!(s.border_left_style, BorderStyleValue::None | BorderStyleValue::Hidden) {
+                    0.0
+                } else {
+                    px(&s.border_left_width)
+                };
+                let start_inset = bl + px(&s.padding_left);
+                let br = if matches!(s.border_right_style, BorderStyleValue::None | BorderStyleValue::Hidden) {
+                    0.0
+                } else {
+                    px(&s.border_right_width)
+                };
+                let lh = crate::inline::resolve_font_metrics(Some(s)).1;
+                // OPTIMIZATION(k383㉔)：行柱宽度 = 行高（css-writing-modes-3 §2 行柱几何
+                // 结构真值，n 柱宽 = n×lh），不取 available_space.width——flex 收集期
+                // 预演 known 携带主轴残值口径，按 taffy border-box 约定回退 inset 后
+                // 污染行柱宽（flex-align-baseline-001 div1 54 应 40 实证）。
+                // FIXME(k383㉔)：行内轴含 inline-block 子块且超行高时柱宽 > lh，此处
+                // 低估；出现失败页再挂子块 extent 通道。
+                let content_w = n as f32 * lh;
+                let half = lh / 2.0;
+                let is_rl = matches!(s.writing_mode, WritingModeValue::VerticalRl);
+                let first = start_inset + if is_rl { content_w - half } else { half };
+                let last = if n > 1 {
+                    start_inset + if is_rl { half } else { content_w - half }
+                } else {
+                    first
+                };
+                // 刀 k383㉔：物理交叉宽（border-box）随基线对同通道导出——列域锚
+                // outer 需结构真值（转置帧 size 槽是行进残值口径，不可用）。
+                let column_cross = Some(content_w + start_inset + px(&s.padding_right) + br);
+                Some((first, last, column_cross))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
     (
         Size {
             width: width_out,
             height: height_out,
         },
-        first_baseline,
+        MeasureBaselines {
+            first: Point {
+                x: vertical_x_baselines.map(|(first, _, _)| first),
+                y: first_baseline,
+            },
+            last: Point {
+                x: vertical_x_baselines.map(|(_, last, _)| last),
+                y: None,
+            },
+            column_cross_size: vertical_x_baselines.and_then(|(_, _, cross)| cross),
+        },
     )
 }
 
