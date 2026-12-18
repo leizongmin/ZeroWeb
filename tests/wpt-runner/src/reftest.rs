@@ -159,6 +159,11 @@ pub struct ReftestConfig {
     pub viewport_height: u32,
     /// 缩放因子。
     pub scale_factor: f32,
+    /// XML 文档形态旗标（刀k448）：被渲染页以 XML 文档形态载入（`.xht`/`.xhtml`
+    /// 语料页，MIME `*/*+xml` 等价面）。经 `render_with_layout_inner` 下推
+    /// `RenderPipeline::set_xml_form`，语言解析按形态分流。默认 false（HTML 形态），
+    /// 既有渲染路径零变化。
+    pub xml_form: bool,
     /// 最大允许差异率（0.0 ~ 1.0），默认 0.01（1%）。
     pub max_diff_ratio: f64,
     /// 最大允许单通道色差（0 ~ 255），默认 5。
@@ -198,6 +203,7 @@ impl Default for ReftestConfig {
             viewport_width: 800,
             viewport_height: 600,
             scale_factor: 1.0,
+            xml_form: false,
             max_diff_ratio: 0.01,
             max_channel_diff: 5,
             category: ReftestCategory::Unknown,
@@ -295,6 +301,11 @@ pub struct ReftestCase {
     /// 自身目录解析，而非测试文件目录——否则参考文件位于不同目录（如 `reference/` 子目录）
     /// 时图片加载失败。内联 reftest 无文件基，保持 `None`（回落到 base_dir）。
     pub ref_base_dir: Option<std::path::PathBuf>,
+    /// 测试页 XML 文档形态（刀k448，`.xht` 语料页 true）：渲染时置
+    /// [`ReftestConfig::xml_form`]，语言解析按形态分流。HTML 语料/内联案 false。
+    pub test_xml_form: bool,
+    /// 参考页 XML 文档形态（刀k448，语义同 [`ReftestCase::test_xml_form`]）。
+    pub ref_xml_form: bool,
 }
 
 /// 运行单个 reftest 用例。
@@ -305,12 +316,18 @@ pub fn run_reftest(case: &ReftestCase, config: &ReftestConfig) -> ReftestResult 
 /// 运行单个 reftest 用例（支持基于 base_dir 的图片加载）。
 pub fn run_reftest_with_base(case: &ReftestCase, config: &ReftestConfig, base_dir: Option<&Path>) -> ReftestResult {
     let _case_t0 = std::time::Instant::now();
+    // 刀k448：测试/参考页各自按文件形态置 xml_form（.xht 页 XML 文档形态——语言
+    // 解析分流消费；HTML 页/内联案 false 默认）。config 为 case 级共享，逐页克隆覆写。
+    let mut test_config = config.clone();
+    test_config.xml_form = case.test_xml_form;
     // 渲染测试页面
-    let test_fb = render_to_framebuffer_with_base(&case.test_html, &case.css, config, base_dir);
+    let test_fb = render_to_framebuffer_with_base(&case.test_html, &case.css, &test_config, base_dir);
     let _case_t1 = std::time::Instant::now();
     // 渲染参考页面（图片相对参考文件目录解析，缺失时回落到测试目录）
     let ref_base = case.ref_base_dir.as_deref().or(base_dir);
-    let ref_fb = render_to_framebuffer_with_base(&case.ref_html, &case.css, config, ref_base);
+    let mut ref_config = config.clone();
+    ref_config.xml_form = case.ref_xml_form;
+    let ref_fb = render_to_framebuffer_with_base(&case.ref_html, &case.css, &ref_config, ref_base);
     let _case_t2 = std::time::Instant::now();
     if std::env::var("ZW_CASE_STAGES").is_ok() {
         eprintln!(
@@ -413,9 +430,14 @@ pub fn run_reftest_gpu(case: &ReftestCase, config: &ReftestConfig) -> ReftestRes
 /// 使用 GPU 无头渲染运行 reftest（支持基于 base_dir 的图片加载）。
 pub fn run_reftest_gpu_with_base(case: &ReftestCase, config: &ReftestConfig, base_dir: Option<&Path>) -> ReftestResult {
     // 渲染测试页面和参考页面（参考页图片相对参考文件目录解析，缺失时回落到测试目录）
-    let test_fb = render_to_framebuffer_gpu_with_base(&case.test_html, &case.css, config, base_dir);
+    // 刀k448：测试/参考页各自按文件形态置 xml_form（同 run_reftest_with_base）。
+    let mut test_config = config.clone();
+    test_config.xml_form = case.test_xml_form;
+    let test_fb = render_to_framebuffer_gpu_with_base(&case.test_html, &case.css, &test_config, base_dir);
     let ref_base = case.ref_base_dir.as_deref().or(base_dir);
-    let ref_fb = render_to_framebuffer_gpu_with_base(&case.ref_html, &case.css, config, ref_base);
+    let mut ref_config = config.clone();
+    ref_config.xml_form = case.ref_xml_form;
+    let ref_fb = render_to_framebuffer_gpu_with_base(&case.ref_html, &case.css, &ref_config, ref_base);
 
     // 尺寸必须一致
     if test_fb.width != ref_fb.width || test_fb.height != ref_fb.height {
@@ -679,6 +701,9 @@ fn render_with_layout_inner(
     pipeline.set_canvas_registry(Some(canvas_registry.clone()));
     let _zw_t4a = std::time::Instant::now();
     pipeline.set_skip_indicators(true);
+    // 刀k448：XML 文档形态旗标下推（`.xht` 语料页按页置位——run_reftest_with_base
+    // 逐页克隆 config；HTML 页/内联案默认 false 零变化）。
+    pipeline.set_xml_form(config.xml_form);
     // R4241：页面脚本 focus()/blur() 的最终焦点注入样式判定（:focus/:focus-within）。
     pipeline.set_focused_selector(focus_selector.as_deref());
     // R4353：脚本化滚动偏移回流（scrollTop/scrollLeft → paint 期内容平移 + local 背景相位）。

@@ -71,6 +71,9 @@ fn test_reftest_relative_top_offset() {
             css: String::new(),
             is_match: true,
             ref_base_dir: None,
+            // 内联案恒 HTML 文档形态（刀k448 xml_form 默认 false）。
+            test_xml_form: false,
+            ref_xml_form: false,
         };
     let config = ReftestConfig::default();
     let result = run_reftest(&test_only, &config);
@@ -84,6 +87,9 @@ fn test_reftest_relative_top_offset() {
             css: String::new(),
             is_match: true,
             ref_base_dir: None,
+            // 内联案恒 HTML 文档形态（刀k448 xml_form 默认 false）。
+            test_xml_form: false,
+            ref_xml_form: false,
         };
     let result = run_reftest(&case, &config);
     assert!(
@@ -102,6 +108,9 @@ fn test_reftest_identical_pages() {
         css: String::new(),
         is_match: true,
         ref_base_dir: None,
+        // 内联案恒 HTML 文档形态（刀k448 xml_form 默认 false）。
+        test_xml_form: false,
+        ref_xml_form: false,
     };
     let config = ReftestConfig::default();
     let result = run_reftest(&case, &config);
@@ -117,6 +126,9 @@ fn test_reftest_different_pages() {
         css: String::new(),
         is_match: true,
         ref_base_dir: None,
+        // 内联案恒 HTML 文档形态（刀k448 xml_form 默认 false）。
+        test_xml_form: false,
+        ref_xml_form: false,
     };
     let config = ReftestConfig::default();
     let result = run_reftest(&case, &config);
@@ -132,6 +144,9 @@ fn test_reftest_mismatch_mode() {
             css: String::new(),
             is_match: false,
             ref_base_dir: None,
+            // 内联案恒 HTML 文档形态（刀k448 xml_form 默认 false）。
+            test_xml_form: false,
+            ref_xml_form: false,
         };
     let config = ReftestConfig::default();
     let result = run_reftest(&case, &config);
@@ -155,6 +170,9 @@ fn test_mismatch_small_structural_diff_boundary() {
             css: String::new(),
             is_match: false,
             ref_base_dir: None,
+            // 内联案恒 HTML 文档形态（刀k448 xml_form 默认 false）。
+            test_xml_form: false,
+            ref_xml_form: false,
         };
     let result = run_reftest(&small_diff, &ReftestConfig::default());
     assert!(
@@ -171,6 +189,9 @@ fn test_mismatch_small_structural_diff_boundary() {
             css: String::new(),
             is_match: false,
             ref_base_dir: None,
+            // 内联案恒 HTML 文档形态（刀k448 xml_form 默认 false）。
+            test_xml_form: false,
+            ref_xml_form: false,
         };
     let result = run_reftest(&tiny_diff, &ReftestConfig::default());
     assert!(
@@ -831,6 +852,9 @@ fn test_reftest_fuzzy_threshold() {
         css: String::new(),
         is_match: true,
         ref_base_dir: None,
+        // 内联案恒 HTML 文档形态（刀k448 xml_form 默认 false）。
+        test_xml_form: false,
+        ref_xml_form: false,
     };
     let config = ReftestConfig {
         max_diff_ratio: 0.1,
@@ -1374,6 +1398,9 @@ fn assert_match(id: &str, test_html: &str, ref_html: &str) {
         css: String::new(),
         is_match: true,
         ref_base_dir: None,
+        // 内联案恒 HTML 文档形态（刀k448 xml_form 默认 false）。
+        test_xml_form: false,
+        ref_xml_form: false,
     };
     let config = ReftestConfig {
         viewport_width: 200,
@@ -1393,6 +1420,9 @@ fn assert_mismatch(id: &str, test_html: &str, ref_html: &str) {
         css: String::new(),
         is_match: false,
         ref_base_dir: None,
+        // 内联案恒 HTML 文档形态（刀k448 xml_form 默认 false）。
+        test_xml_form: false,
+        ref_xml_form: false,
     };
     let config = ReftestConfig {
         viewport_width: 200,

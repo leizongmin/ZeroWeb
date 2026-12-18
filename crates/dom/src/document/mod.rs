@@ -119,6 +119,12 @@ pub struct Document {
     /// 形态（enabled → raw text；disabled → markup）与序列化转义分流（enabled → literal）。
     /// 页面文档 true；DOMParser / createHTMLDocument / template content 等 inert 文档 false。
     scripting_enabled: bool,
+    /// XML 文档形态旗标（刀k448）：语料以 XML 文档形态载入（.xht/.xhtml 页，MIME
+    /// `*/*+xml` 等价面）。语言解析消费（[`Document::element_language`]）——XML 形态
+    /// `xml:lang` 全 ns 生效（XML 规范；lang-pseudoclass-002.xht 钉面），HTML 形态走
+    /// per-node ns 规则。解析入口默认 false（快照恒 html5ever HTML 文档）；真 XML
+    /// 解析器（ns/DTD 语义）仍缺——FIXME 旗标是 MIME 形态信号非解析器形态。
+    xml_form: bool,
     /// 已注册的 MutationObserver 列表。
     observers: Vec<MutationObserver>,
     /// 待处理的 mutation 记录。
@@ -260,6 +266,7 @@ impl Document {
             referrer: None,
             encoding_label: None,
             scripting_enabled: true,
+            xml_form: false,
             observers: Vec::new(),
             pending_mutations: Vec::new(),
             event_listeners: HashMap::new(),
@@ -308,6 +315,7 @@ impl Document {
             referrer: None,
             encoding_label: None,
             scripting_enabled: true,
+            xml_form: false,
             observers: Vec::new(),
             pending_mutations: Vec::new(),
             event_listeners: HashMap::new(),
@@ -1634,6 +1642,16 @@ impl Document {
     /// 注入文档 URL（engine 在页面加载后调，来自导航层）。
     pub fn set_url(&mut self, url: Option<String>) {
         self.url = url;
+    }
+
+    /// XML 文档形态旗标读（语言解析消费面，见字段注）。
+    pub fn xml_form(&self) -> bool {
+        self.xml_form
+    }
+
+    /// 注入 XML 文档形态旗标（runner 语料载入按页面 MIME 形态调）。
+    pub fn set_xml_form(&mut self, on: bool) {
+        self.xml_form = on;
     }
 
     /// 文档编码标签（`document.characterSet` 消费；spec meta prescan 产物——label 原值，

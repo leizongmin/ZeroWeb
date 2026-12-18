@@ -59,6 +59,17 @@ pub fn read_corpus_to_string(path: impl AsRef<Path>) -> std::io::Result<String> 
     })
 }
 
+/// 页面路径是否 XML 文档形态（刀k448）：`.xht`/`.xhtml` 语料页按 MIME `*/*+xml`
+/// 等价面载入，渲染时置 [`reftest::ReftestConfig::xml_form`]——语言解析按文档
+/// 形态分流（XML 形态 `xml:lang` 全 ns 生效，lang-pseudoclass-002.xht 钉面；
+/// HTML 形态 per-node ns 规则，the-lang-attribute-002 钉面）。`.html`/`.htm` false。
+pub fn is_xml_form_path(path: &impl AsRef<std::path::Path>) -> bool {
+    path.as_ref()
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "xht" | "xhtml"))
+}
+
 /// 从指定目录加载所有上游 WPT reftest。
 ///
 /// 目录结构应为 wpt-data/css/...，其中每个 .html/.xht 文件
@@ -123,16 +134,18 @@ pub fn load_file_reftests(wpt_data_dir: &Path) -> Vec<FileReftestCase> {
                 // about:blank 是 WPT reftest 的特殊参考（空白文档，常用于 match「应渲染为空白」
                 // 的用例）。它不是文件路径，不读磁盘——直接当空 HTML。否则 read_to_string 会
                 // 报 No such file 并把测试误排除出分母（DC-14 分母真实性，R551/R552 谱系）。
-                let (ref_html, ref_base_dir) = if raw_ref == "about:blank" {
+                let (ref_html, ref_base_dir, ref_xml_form) = if raw_ref == "about:blank" {
                     (
                         String::from("<!DOCTYPE html><html><head></head><body></body></html>"),
                         test_base.clone(),
+                        false,
                     )
                 } else {
                     let ref_path = resolve_ref_path(wpt_data_dir, &test_path, raw_ref);
                     let ref_base = ref_path.parent().map(|p| p.to_path_buf());
+                    let form = is_xml_form_path(&ref_path);
                     match read_corpus_to_string(&ref_path) {
-                        Ok(html) => (html, ref_base),
+                        Ok(html) => (html, ref_base, form),
                         Err(e) => {
                             errors.push(format!("{} ref {}: {}", relative_str, reference.ref_path, e));
                             continue;
@@ -142,6 +155,7 @@ pub fn load_file_reftests(wpt_data_dir: &Path) -> Vec<FileReftestCase> {
                 refs.push(FileRef {
                     ref_html,
                     ref_base_dir,
+                    xml_form: ref_xml_form,
                     is_match: reference.is_match(),
                 });
             }
@@ -157,6 +171,7 @@ pub fn load_file_reftests(wpt_data_dir: &Path) -> Vec<FileReftestCase> {
                 base_dir: test_base,
                 fuzzy: parse_fuzzy_meta(&test_html),
                 is_print: is_print_reftest(&relative_str),
+                test_xml_form: is_xml_form_path(&test_path),
             });
         }
     }
@@ -186,6 +201,9 @@ pub struct FileRef {
     /// 参考文件常位于 `reference/` 子目录，其相对图片 URL（如 `../support/x.png`）
     /// 必须相对参考文件自身目录解析。about:blank 参考无文件，回落到测试目录。
     pub ref_base_dir: Option<PathBuf>,
+    /// 参考页 XML 文档形态（刀k448，`.xht`/`.xhtml` true）：渲染时置
+    /// [`reftest::ReftestConfig::xml_form`]，语言解析按形态分流。
+    pub xml_form: bool,
     /// 比较模式：true=match，false=mismatch。
     pub is_match: bool,
 }
@@ -243,6 +261,9 @@ pub struct FileReftestCase {
     pub fuzzy: Option<FuzzyMeta>,
     /// 上游 print-reftest 分类（[`is_print_reftest`]）——print 媒体仿真渲染。
     pub is_print: bool,
+    /// 测试页 XML 文档形态（刀k448，`.xht`/`.xhtml` true）：渲染时置
+    /// [`reftest::ReftestConfig::xml_form`]，语言解析按形态分流。
+    pub test_xml_form: bool,
 }
 
 impl FileReftestCase {
@@ -261,6 +282,8 @@ impl FileReftestCase {
             css: String::new(),
             is_match: r.is_match,
             ref_base_dir: r.ref_base_dir.clone(),
+            test_xml_form: self.test_xml_form,
+            ref_xml_form: r.xml_form,
         }
     }
 

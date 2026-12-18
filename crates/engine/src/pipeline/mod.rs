@@ -251,6 +251,11 @@ pub struct RenderPipeline {
     /// 是否跳过属性指示器（默认跳过：指示器是调试标记，不属于网页内容；
     /// reftest 像素对比与生产渲染均保持关闭，仅指示器专项测试显式开启）。
     pub(crate) skip_indicators: bool,
+    /// XML 文档形态旗标（刀k448）：render_html 解析出的 Document 打 `set_xml_form`，
+    /// 语言解析（dom `element_language`）按形态分流（XML 形态 `xml:lang` 全 ns 生效；
+    /// HTML 形态 per-node ns 规则）。默认 false＝HTML 形态，既有渲染路径零变化；
+    /// runner reftest 语料按页面扩展名（.xht）置位。
+    pub(crate) xml_form: bool,
     /// M2-S1b（compositor-animation-continuity）：合成动画采样 flag——开启时 render_html
     /// 在 R3882 静态求值前导出可合成声明（`compositor_export`）、paint 发射动画作用域、
     /// 静态路径跳写已导出属性（renderer 按 `ZW_COMPOSITOR_ANIMATIONS` × FramePublishMode
@@ -760,6 +765,7 @@ impl RenderPipeline {
             cached_css_text: None,
             cached_stylesheets: Vec::new(),
             skip_indicators: true,
+            xml_form: false,
             compositor_animations: false,
             compositor_export_cache: None,
             image_sizes: HashMap::new(),
@@ -812,6 +818,12 @@ impl RenderPipeline {
     /// 调试可视化或指示器专项测试可调 `set_skip_indicators(false)` 显式开启。
     pub fn set_skip_indicators(&mut self, skip: bool) {
         self.skip_indicators = skip;
+    }
+
+    /// 设置 XML 文档形态旗标（刀k448）：开启时 render_html 解析出的 Document 带
+    /// XML 形态标记（语言解析分流消费面）。默认关，flag 关零行为变化。
+    pub fn set_xml_form(&mut self, on: bool) {
+        self.xml_form = on;
     }
 
     /// M2-S1b：设置合成动画采样 flag（renderer 由 `compositor_animations_enabled()`
@@ -1478,6 +1490,11 @@ impl RenderPipeline {
         // 1. 解析 HTML → DOM
         let parse_start = Instant::now();
         let mut doc = zero_dom::parse_html(html);
+        // 刀k448：XML 文档形态旗标下推（语言解析 `element_language` 分流消费——
+        // XML 形态 `xml:lang` 全 ns 生效；HTML 形态 per-node ns 规则）。默认关零变化。
+        if self.xml_form {
+            doc.set_xml_form(true);
+        }
         // R5382 补 R3169 同款页面 URL 注入（render_html_in_rect / budget 恢复路径
         // 均已有，本入口此前漏注入——文档 URL 感知特性如 :visited 同文档臂、
         // document.URL native 读在本管线恒 None）。优先 selector_document_url
@@ -2076,6 +2093,11 @@ impl RenderPipeline {
         // 1. 解析 HTML → DOM
         let parse_start = Instant::now();
         let mut doc = zero_dom::parse_html(html);
+        // 刀k448：XML 文档形态旗标下推（语言解析 `element_language` 分流消费——
+        // XML 形态 `xml:lang` 全 ns 生效；HTML 形态 per-node ns 规则）。默认关零变化。
+        if self.xml_form {
+            doc.set_xml_form(true);
+        }
         // R5382 补 R3169 同款页面 URL 注入（render_html_in_rect / budget 恢复路径
         // 均已有，本入口此前漏注入——文档 URL 感知特性如 :visited 同文档臂、
         // document.URL native 读在本管线恒 None）。优先 selector_document_url

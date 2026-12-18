@@ -3982,6 +3982,51 @@ fn inject_origin_agent_cluster_sidecar_meta(root: &Path, page_relative: &str, so
     insert_after_head_open(source, &meta)
 }
 
+/// `<page>.headers` sidecar 的 `Content-Language:` → head 内 `<meta
+/// http-equiv="content-language">` 注入（刀k448 wptfyi-html）：runner 无响应头
+/// 投递，上游 wptserve 按 sidecar 下发 HTTP 头——以 pragma 等价转注入
+///（inject_origin_agent_cluster_sidecar_meta 同款头转注入面）。spec 头回落链
+///「HTTP Content-Language 头仅在无 pragma-set default language 时生效」由 head
+/// 开标签后注入＋pragma 文档序 last-wins（页内自有 meta 后到胜出）同形达成；
+/// 消费面＝dom `lang_dir.rs` `pragma_set_default_language`（meta pragma 通道），
+/// 真 HTTP 头域快照通道仍 FIXME（dom lang_dir.rs 注记）。值仅取单语言标签形
+///（含逗号多标签形注入即 pragma 失效，跳过——spec 头回落仅单标签；`"`
+///  转 `&quot;`）；键精确全键匹配（大小写不敏感）；无 sidecar / 无合格键 →
+/// 原文零变化。
+/// 仅 `html/dom/elements/global-attributes/` 前缀页生效（全 wpt-data CL sidecar
+/// 5 个全在此目录、011 无页身——前缀门防其他套件账面放大，server-timing 前缀
+/// 门先例）。
+/// https://html.spec.whatwg.org/multipage/dom.html#language
+fn inject_content_language_sidecar_meta(root: &Path, page_relative: &str, source: &str) -> String {
+    if !page_relative.starts_with("html/dom/elements/global-attributes/") {
+        return source.to_string();
+    }
+    let sidecar = match read_corpus_to_string(root.join(format!("{page_relative}.headers"))) {
+        Ok(text) => text,
+        Err(_) => return source.to_string(),
+    };
+    let mut value = None;
+    for line in sidecar.lines() {
+        let Some((key, v)) = line.split_once(':') else {
+            continue;
+        };
+        if !key.trim().eq_ignore_ascii_case("content-language") {
+            continue;
+        }
+        let trimmed = v.trim();
+        if !trimmed.is_empty() && !trimmed.contains(',') {
+            value = Some(trimmed.to_string());
+            break;
+        }
+    }
+    let Some(value) = value else {
+        return source.to_string();
+    };
+    let escaped = value.replace('"', "&quot;");
+    let meta = format!("<meta http-equiv=\"Content-Language\" content=\"{escaped}\">\n");
+    insert_after_head_open(source, &meta)
+}
+
 /// server-timing 静态表 bootstrap 注入（刀st-entries，wptfyi-network den 540 腿）。
 /// runner 无响应头投递——语料 sidecar（`{path}.headers`/`{path}.sub.headers`，
 /// 前者优先，同名双形以 `.headers` 为准）的 `Server-Timing:` /
@@ -4240,15 +4285,22 @@ fn apply_sidecar_content_length_truncation(root: &Path, page_relative: &str, sou
 /// name="zw-last-modified">`（shim document.lastModified getter 消费面，
 /// document-lastModified.html 钉面）；③ `Origin-Agent-Cluster:` → `<meta
 /// http-equiv>`（刀k323，[`inject_origin_agent_cluster_sidecar_meta`]——
-/// getter-special-cases data-url-yes/javascript-url-yes 父窗 ?1 钉面）。仅
+/// getter-special-cases data-url-yes/javascript-url-yes 父窗 ?1 钉面）；④
+/// `Content-Language:` → `<meta http-equiv="content-language">`（刀k448，
+/// [`inject_content_language_sidecar_meta`]——`:lang` 头回落 pragma 面，
+/// global-attributes 前缀门）。仅
 /// html 形态调用（调用点 is_html 门）。
 /// https://www.w3.org/TR/CSP3/#framework-directive-sandbox
 /// https://html.spec.whatwg.org/multipage/dom.html#document.lastmodified
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#origin-agent-cluster
+/// https://html.spec.whatwg.org/multipage/dom.html#language
 fn inject_html_syntax_sidecar_meta(root: &Path, page_relative: &str, source: &str) -> String {
     let csp = inject_csp_sidecar_meta(root, page_relative, source);
     let oac = inject_origin_agent_cluster_sidecar_meta(root, page_relative, &csp);
-    inject_last_modified_sidecar_meta(root, page_relative, &oac)
+    let lm = inject_last_modified_sidecar_meta(root, page_relative, &oac);
+    // 刀k448（wptfyi-html）：Content-Language → meta pragma（`:lang` 头回落面，
+    // 注入器自带 global-attributes 前缀门，其余语料原文零变化）。
+    inject_content_language_sidecar_meta(root, page_relative, &lm)
 }
 
 /// [`run_corpus_subdirs`] 的扩展名变体（gap-batch1 cors 面：上游 topdir 主面

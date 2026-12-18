@@ -5941,25 +5941,25 @@
     }
     return true;
   }
-  // shadow-including 祖先链语言解析：自身 xml:lang 优先（XML 规范，任意 ns）；
-  // 裸 `lang` 属性仅 HTML ns（HTML #the-lang-and-xml:lang-attributes——非 HTML ns
-  // 元素的 un-namespaced lang 不参与语言判定，lang-attribute.window.js
-  // 「unnamespaced lang attribute only works on elements in the HTML namespace」
-  // createElementNS("div",...) child 期望父 lang 钉面）；空 lang＝explicitly
-  // unknown 终局 ''（不再向上走查、无 pragma 回落——pragma 面仅宿主静态权威）；
-  // parentNode 走查，nodeType 11（shadow root/DocumentFragment）→ .host 跨界续走；
-  // depth 守卫防环。getAttribute/namespaceURI 对 handle 通道 proxy 可用（探针 P0
-  // 定谳：own/ancestor 双面＋ns 双面）。
+  // shadow-including 祖先链语言解析：per-node ns 规则（刀k448 镜像 dom lang_dir.rs
+  // element_language——HTML ns 元素仅读裸 `lang`，xml:lang 于 HTML 文档 HTML ns
+  // 元素无效果（#the-lang-and-xml:lang-attributes，the-lang-attribute-002 钉面）；
+  // 非 HTML ns 外来元素仅读 `xml:lang`，un-namespaced lang 不参与语言判定，
+  // lang-attribute.window.js「unnamespaced lang attribute only works on elements
+  // in the HTML namespace」createElementNS("div",...) child 期望父 lang 钉面）；
+  // 空 lang＝explicitly unknown 终局 ''（不再向上走查、无 pragma 回落——pragma
+  // 面仅宿主静态权威）；parentNode 走查，nodeType 11（shadow root/DocumentFragment）
+  // → .host 跨界续走；depth 守卫防环。getAttribute/namespaceURI 对 handle 通道
+  // proxy 可用（探针 P0 定谳：own/ancestor 双面＋ns 双面）。
   function _zwK309ResolvedLang(proxy, depth) {
     if (depth > 64 || !proxy) return null;
     var _k309lang = null;
-    try { _k309lang = proxy.getAttribute ? proxy.getAttribute('xml:lang') : null; } catch (_eK309xl) { _k309lang = null; }
-    if (_k309lang == null) {
-      var _k309ns = '';
-      try { _k309ns = String(proxy.namespaceURI || ''); } catch (_eK309ns) { _k309ns = ''; }
-      if (_k309ns === 'http://www.w3.org/1999/xhtml') {
-        try { _k309lang = proxy.getAttribute ? proxy.getAttribute('lang') : null; } catch (_eK309l) { _k309lang = null; }
-      }
+    var _k309ns = '';
+    try { _k309ns = String(proxy.namespaceURI || ''); } catch (_eK309ns) { _k309ns = ''; }
+    if (_k309ns === 'http://www.w3.org/1999/xhtml') {
+      try { _k309lang = proxy.getAttribute ? proxy.getAttribute('lang') : null; } catch (_eK309l) { _k309lang = null; }
+    } else {
+      try { _k309lang = proxy.getAttribute ? proxy.getAttribute('xml:lang') : null; } catch (_eK309xl) { _k309lang = null; }
     }
     if (_k309lang != null) return String(_k309lang);
     var _k309parent = null;

@@ -40,6 +40,9 @@ impl Document {
             referrer: None,
             encoding_label: self.encoding_label.clone(),
             scripting_enabled: self.scripting_enabled,
+            // k448：文档形态属解析/载入态（同 encoding_label 面随快照一致——契约
+            // 「快照 = 同 HTML 同形态 fresh parse」）。
+            xml_form: self.xml_form,
             observers: Vec::new(),
             pending_mutations: Vec::new(),
             event_listeners: Default::default(),

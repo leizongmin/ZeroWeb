@@ -33,7 +33,10 @@ impl Document {
 
     /// `:lang(ranges)` 的权威匹配（CSS Selectors L4 §14）。
     ///
-    /// 元素语言 = 自身或最近祖先的 `xml:lang`/`lang` 属性（向上查找首个）；元素语言匹配
+    /// 元素语言 = 自身或最近祖先的语言属性（向上查找首个，属性读取规则见
+    /// [`Self::element_language`]——刀k448 按文档形态分流：HTML 形态 per-node ns
+    /// 规则 HTML ns 元素仅 `lang`、外来元素仅 `xml:lang`；XML 形态 `xml:lang`
+    /// 优先全 ns）；元素语言匹配
     /// **任一**语言范围即命中（逗号列表 OR）。范围大小写不敏感；`*` 为 BCP 47 通配符。
     /// 须祖先链求值（故 [`crate::query`] `matches_full` 延后返 true，由本方法复评）。
     ///
@@ -41,18 +44,17 @@ impl Document {
     /// pragma-set default language（`<meta http-equiv=content-language>`，见
     /// [`Self::pragma_set_default_language`]；https://html.spec.whatwg.org/multipage/dom.html#language）。
     /// 空 `lang=""` = explicitly unknown，立即 false 不再回落（spec 同段）。HTTP
-    /// Content-Language 头回落本层不可达（快照无网络头域）——FIXME 暂缺。
+    /// Content-Language 头回落本层不可达（快照无网络头域）——harness 层等价面由
+    /// runner `.headers` sidecar → meta pragma 转注入承担（刀k448
+    /// `inject_content_language_sidecar_meta`，pragma 通道本层已实现）；真响应头
+    /// 域快照通道仍 FIXME 暂缺。
     ///
     /// 供 DOM `:lang()` 选择器（`element_matches_selector`）与 style-system `:lang()` CSS 匹配共享，
     /// 保证选择器与样式一致。
     pub fn matches_lang(&self, node: NodeId, ranges: &[String]) -> bool {
         let mut current = Some(node);
         while let Some(n) = current {
-            // xml:lang 优先于 lang（XML 规范），HTML 仅 lang。
-            if let Some(lang) = self
-                .get_attribute(n, "xml:lang")
-                .or_else(|| self.get_attribute(n, "lang"))
-            {
+            if let Some(lang) = self.element_language(n) {
                 if lang.is_empty() {
                     return false;
                 }
@@ -62,6 +64,40 @@ impl Document {
         }
         self.pragma_set_default_language()
             .is_some_and(|lang| ranges.iter().any(|r| lang_range_matches(r, &lang)))
+    }
+
+    /// 单元素语言属性判定（刀k448），按文档形态分流：
+    /// - **HTML 文档形态**（默认）：per-node ns 规则——HTML 命名空间元素仅读
+    ///   no-namespace `lang`，HTML 文档中 HTML ns 元素的 `xml:lang` 无效果
+    ///   （the-lang-attribute-002 钉面：`<html xml:lang=ko>` 不参与 `:lang`）；
+    ///   非 HTML 命名空间（SVG/MathML 外来元素）仅读 `xml:lang`（unnamespaced
+    ///   `lang` 不参与——lang-attribute.window.js unnamespaced 案钉面）。
+    /// - **XML 文档形态**（[`Self::xml_form`]，.xht/.xhtml 语料页）：`xml:lang`
+    ///   全 ns 优先、`lang` 回落（XML 规范语言声明面；XHTML reftest
+    ///   lang-pseudoclass-002.xht 钉面——XML 文档 HTML ns 元素经 `xml:lang` 参与语言判定）。
+    ///
+    /// 存储形态双兼容：HTML tokenizer 整名 `xml:lang` local（k402 注记）与真 ns
+    /// 解析 prefix+local 皆经 `attr_full_name_eq` 命中。
+    /// https://html.spec.whatwg.org/multipage/dom.html#the-lang-and-xml:lang-attributes
+    /// FIXME: XML 形态仍经 html5ever HTML tokenizer 解析（ns/DTD 语义缺位），
+    /// 旗标是 MIME 形态信号非解析器形态；style-system `effective_lang`（R2856
+    /// quotes 面）仍 xml:lang 优先不分流，渲染流领域移交同步。
+    fn element_language(&self, id: NodeId) -> Option<String> {
+        const HTML_NS: &str = "http://www.w3.org/1999/xhtml";
+        let node = self.get(id)?;
+        let NodeKind::Element(el) = &node.kind else {
+            return None;
+        };
+        if self.xml_form {
+            return self
+                .get_attribute(id, "xml:lang")
+                .or_else(|| self.get_attribute(id, "lang"));
+        }
+        if el.namespace() == HTML_NS {
+            self.get_attribute(id, "lang")
+        } else {
+            self.get_attribute(id, "xml:lang")
+        }
     }
 
     /// pragma-set default language（HTML meta「Content language state」pragma，
