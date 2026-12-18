@@ -853,6 +853,25 @@
     return false;
   };
 
+  // 刀k433（wptfyi-dom）：授权写产物解章＋TT 信任章（_posHtml step 5.5 调用——
+  // 解析时点、先于 step 6 插入/物化：R368 handle 盖章把 __zwFragNoExec 章转移
+  // run-once already-started，解章必须早于该点）。授权域（runScripts 过审门/
+  // viaPolicy）内产物不再 inert：解章＋TT 信任章后不执行，连接容器由 step 7
+  // _p15EvalScripts 求值/启动，断连容器待连接时点由 s111 插入臂经
+  // _zwScriptMaybeStartDynamic 启动（inline 与外链同面；run-once 表互斥防重
+  // 触发）。TT 信任章同 part05 _zwUnsafeRunScripts 刀k385 章（授权写产物体
+  // 文本非 author sink 赋值，prepare consult 免转换）。
+  // https://github.com/whatwg/html/pull/12495
+  // https://w3c.github.io/webappsec-trusted-types/dist/spec/#enforcement-in-scripts
+  var _p15ReleaseFragScripts = function (scripts) {
+    for (var s433 = 0; s433 < scripts.length; s433++) {
+      var sc433 = scripts[s433];
+      if (!sc433) continue;
+      try { if (sc433.__zwFragNoExec) sc433.__zwFragNoExec = false; } catch (_eK433rs) {}
+      try { if (typeof globalThis.__zwTtScriptTrustStamp === 'function') globalThis.__zwTtScriptTrustStamp(sc433); } catch (_eK433rt) {}
+    }
+  };
+
   // 内联 script 求值（src/type 面挂账 FIXME；调用方持三门）。
   // noCs：跳过 currentScript 栈窗（shadow 容器流——spec 脚本元素栈不收录
   // shadow 树内脚本，currentScript 恒 null；stream-html-parser-blocking-script
@@ -866,7 +885,46 @@
       try { ty = String((sc.getAttribute && sc.getAttribute('type')) || ''); } catch (_eTy) { ty = ''; }
       // FIXME(spec-gap): type 分类（module/classic 求值域）随脚本通道深项刀位
       // ——src 外链臂已入 k369（flushStashS SCRIPT 物化臂 blocked 链）。
-      if (src || ty) continue;
+      // 刀k433（wptfyi-dom）：外链臂——授权面 src 产物解章＋TT 信任章＋prepare
+      // 单门直呼（part05 _zwUnsafeRunScripts 同面：connected/already-started/
+      // type/nomodule/for-event 门全套在 MaybeStartDynamic；fetch/exec/run-once
+      // 记账在 _zwPrepareSrcScript 门内）。async 语义：取回异步任务不 parser
+      // block（whatwg/html#13079 判据面——external scripts execute as async）。
+      // 印只挡引擎插入臂不挡本显式发起（k369 同判读）。type-only 内联（无 src）
+      // 维持下方 continue（module 内联求值域 FIXME 挂账不变）。
+      // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+      if (src) {
+        // 刀k433 v3：解章/TT 章已前移到 step 5.5（解析时点，先于 step 6 插入——
+        // R368 handle 盖章把 FragNoExec 章转移 run-once already-started，晚于此
+        // 的解章被 already-started 门永久拦截；探针 p7/p8 定谳 run-once 已置位
+        // 而 fetch 未发起）。本臂只补 prepare 单门直呼。
+        try { if (typeof globalThis._zwScriptMaybeStartDynamic === 'function') globalThis._zwScriptMaybeStartDynamic(sc); } catch (_eK433ms) {}
+        continue;
+      }
+      if (ty) continue;
+      // 刀k433 v3：step 6 插入时点 s111 钩（授权面产物章已解）先于 step 7
+      // 求值同一 inline 件——msd inline 臂求值尾置 run-once 表，此处按同表
+      // 消费防双呼（探针 p6-T1 inlineRan=2 定谳双呼）。src 臂由 msd
+      // already-started 门自防，本查只护 inline 直评面；带章产物（safe/模板
+      // 域）插入钩早退无表项，step 7 求值不变。表读与 msd _started109 同构。
+      // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+      var _k433Started = false;
+      try {
+        var _k433Sel = sc.__zwSelector;
+        var _k433Hdl = sc.__zwHandle;
+        _k433Started = (_k433Sel != null && !!(globalThis._zwScriptStarted
+                            && globalThis._zwScriptStarted[_k433Sel]))
+          || (_k433Sel != null && !!(globalThis._zwParserDelivered
+                            && globalThis._zwParserDelivered[_k433Sel]))
+          || (_k433Hdl != null && !!(globalThis._zwRanScripts
+                            && globalThis._zwRanScripts[_k433Hdl]))
+          // 刀k433b：key-less 域 WeakSet 消费（与 msd 顶 consult 注册点成对，
+          // probe14 T2 shadow 双呼定谳——两执行点表基防线罩不住无键产物）。
+          || ((_k433Sel == null && _k433Hdl == null)
+              && !!(globalThis._zwK433KeylessRan
+                    && globalThis._zwK433KeylessRan.has(sc)));
+      } catch (_eK433st) { _k433Started = false; }
+      if (_k433Started) continue;
       var code = _scriptText(sc);
       if (code) {
         // 刀㉙返修三g（k29 配置 F dp 电池 20F 判读）：位置式内联体免门遮蔽——
@@ -921,6 +979,22 @@
         } finally {
           if (_csStK) { try { _csStK.pop(); } catch (_eCsP) {} }
         }
+        // 刀k433 v4：直评尾置 run-once（msd inline 臂 part03:7825 同构——
+        // sel → _zwScriptStarted、else handle → _zwRanScripts）。消费门与
+        // 登记尾成对，插入钩（msd）与 step 7 直评两路执行互斥且与次序无关
+        //（探针 p5-A prepend 形 v4 定谳：step 7 先评无表项放行 → 后到 msd
+        // 再评＝双呼；append 形次序相反则无感）。
+        try {
+          if (_k433Sel != null) {
+            (globalThis._zwScriptStarted = globalThis._zwScriptStarted || {})[_k433Sel] = true;
+          } else if (_k433Hdl != null) {
+            (globalThis._zwRanScripts = globalThis._zwRanScripts || {})[_k433Hdl] = true;
+          } else {
+            // 刀k433b：key-less 预评登记尾（与 msd inline 臂预评成对，次序无关
+            // 互斥——消费点＝msd 顶 consult＋本门）。
+            (globalThis._zwK433KeylessRan = globalThis._zwK433KeylessRan || new WeakSet()).add(sc);
+          }
+        } catch (_eK433sr) {}
       }
     }
   };
@@ -1059,6 +1133,23 @@
     var kids = _p15ParseInert(text, hostHandle, isTplContents, _isShadowFace);
     // 5. 消毒
     _p15Sanitize(kids, processed, safe);
+    // 5.5 刀k433（wptfyi-dom）：授权写产物解析时点解章＋TT 信任章——须先于
+    // step 6 插入：script raw 件入容器时 part04 R368 盖 handle 章把
+    // __zwFragNoExec 章同步转移 run-once 表 already-started（s118 移动换代
+    // 转移章），解章晚于该点＝外链臂/断连连接臂启动被 already-started 门
+    // 永久拦截（solo 探针 p7/p8 定谳：run-once 已置位而 fetch 未发起、fresh
+    // createElement 对照全通）。safe===true / 模板 contents 产物保章（inert
+    // 永久——k342 safe 门与 target_type !== template.content 门同域）。
+    // k406 facade 同判读（解章在方法调用起点，先于一切插入机械）。断连容器
+    // 解章后不执行：连接时点插入臂经 _zwScriptMaybeStartDynamic 启动（TT
+    // 信任章同 part05 _zwUnsafeRunScripts 刀k385 章——授权写产物体文本非
+    // author sink 赋值，prepare consult 免转换）。
+    // https://github.com/whatwg/html/pull/12495
+    // https://w3c.github.io/webappsec-trusted-types/dist/spec/#enforcement-in-scripts
+    if (!isTplContents && safe === false
+        && _p15RunScriptsOn(options, processed, safe, _pr.viaPolicy)) {
+      _p15ReleaseFragScripts(_collectScripts(kids));
+    }
     // 6. 插入（prepend 参考子在 TT 后读——trusted-types 页 prepend mutation 案；
     // after 参考子 = self 后继快照，null = 尾插；replaceWith 前插全批后移除自身）
     var insertRef = refNode;
@@ -1091,6 +1182,11 @@
     // 刀k342：safe===false 前置门（positional safe 变体永不执行——parser-options
     // 页 did_run === policy && !safe 因子）＋ viaPolicy 旗标（政策单门，见
     // _p15RunScriptsOn 刀k342 分支注释）。
+    // 刀k433（wptfyi-dom）：连接门维持单臂——解章/TT 章已前移 step 5.5；断连
+    // 容器此处不执行，连接时点插入臂经 _zwScriptMaybeStartDynamic 启动
+    // （inline 与外链同面；run-once 表互斥防重复触发——step 6 插入时点
+    // s111 钩与 step 7 双呼由 already-started 置位序收敛）。
+    // https://github.com/whatwg/html/pull/12495
     if (!isTplContents && safe === false
         && _p15RunScriptsOn(options, processed, safe, _pr.viaPolicy)
         && _p15Connected(container)) {

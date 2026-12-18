@@ -7425,6 +7425,13 @@
                           && globalThis._zwParserDelivered[_sel109]))
         || (_hdl109 != null && !!(globalThis._zwRanScripts && globalThis._zwRanScripts[_hdl109]));
       if (_started109) return;
+      // 刀k433b：key-less inline 单呼互斥（对象键 WeakSet）——shadow 容器产物
+      // R368 盖章门跳过（_isContainerHandle）＝全程无键：part15 step 7 直评与
+      // 本臂两执行点的表基防线罩不住（probe14 T2 定谳 sameAsPrev=true 双呼）。
+      // 注册点两处（本 inline 臂预评＋part15 step 7 尾），消费点两处（此处＋
+      // part15 step 7 门），次序无关成对互斥。
+      if (_sel109 == null && _hdl109 == null && globalThis._zwK433KeylessRan
+          && globalThis._zwK433KeylessRan.has(el)) return;
       // connected 门（spec children changed 步骤 1 未连接返回；attribute change
       // 面与 s96 set trap 同门）：detached 元素属性写入不 prepare。s111：判定走
       // 统一 helper（plain/盖章 plain 子属性读 undefined，按身份反链回落）。
@@ -7808,6 +7815,11 @@
       // eval 半边），页面 eval 面由 SHIMW universal eval 门（part14）接管；体内
       // 嵌套 eval() 仍走页面门（运行时查 globalThis.eval）。
       // https://html.spec.whatwg.org/multipage/webappapis.html#run-a-classic-script
+      // 刀k433b：key-less 预评登记（spec already-started 先于求值；与 part15
+      // step 7 尾登记成对——两执行点次序无关互斥，见本函数顶部 consult 注）。
+      if (_sel109 == null && _hdl109 == null) {
+        try { (globalThis._zwK433KeylessRan = globalThis._zwK433KeylessRan || new WeakSet()).add(el); } catch (_eK433kl) {}
+      }
       try {
         (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, String(text));
       } catch (_eI109) {
@@ -8297,9 +8309,22 @@
       // __zwHandle，旧 handle 恒 bail 使重触发面死路。run-once 记账按身份形态
       // 分表（handle → _zwRanScripts，sel → _zwScriptStarted，与 s95/s109 双表
       // 语义同源）。
-      if (!child || (child.__zwHandle == null && child.__zwSelector == null)) return false;
+      if (!child) return false;
+      // 刀k433b（wptfyi-dom）：key-less 外链放行——CCF（runScripts:true）产物是
+      // 解析期无章 plain wrapper：msd inline 臂天然放行（probe T3 栈定谳
+      // _walk111→msd eval、cs h=undef ro=no），src 臂旧身份门恒 bail 使外链件
+      // 永不取回（slow/fast 悬 → Promise.all 悬 → 整页 wholesale Timeout）。
+      // 记账走对象键 WeakSet（part14 §6.0b _zwTtScriptTrustPlain 先例）——不在
+      // 产物上盖章：sel 章被 R387/s110 trap 臂按「解析期已跑」静态语义消费
+      //（part04 R387 臂注记），handle 章牵动 engine wire 展平面（Edit4 两版
+      // probe 定谳均破面），双试皆废。
+      var _gwKeyless = false;
+      if (child.__zwHandle == null && child.__zwSelector == null) {
+        _gwKeyless = true;
+        if (globalThis._zwK433KeylessRan && globalThis._zwK433KeylessRan.has(child)) return false;
+      }
       var _gwHdl = (child.__zwHandle != null) ? child.__zwHandle : null;
-      var _gwSel = (_gwHdl == null) ? child.__zwSelector : null;
+      var _gwSel = (_gwHdl == null && !_gwKeyless) ? child.__zwSelector : null;
       if (_gwHdl != null && globalThis._zwRanScripts && globalThis._zwRanScripts[_gwHdl]) return false;
       if (_gwSel != null && globalThis._zwScriptStarted && globalThis._zwScriptStarted[_gwSel]) return false;
       var nomod = false;
@@ -8340,7 +8365,10 @@
       var _hasSrcAttr356 = false;
       try { _hasSrcAttr356 = !!(child.hasAttribute && child.hasAttribute('src')); } catch (_eS356h) {}
       if (!url && _hasSrcAttr356) {
-        if (_gwHdl != null) {
+        if (_gwKeyless) {
+          // 刀k433b：key-less 记账（对象键 WeakSet，门读同表）
+          (globalThis._zwK433KeylessRan = globalThis._zwK433KeylessRan || new WeakSet()).add(child);
+        } else if (_gwHdl != null) {
           globalThis._zwRanScripts = globalThis._zwRanScripts || {};
           globalThis._zwRanScripts[_gwHdl] = true;
         } else {
@@ -8378,7 +8406,10 @@
       if (_tyCls250 === 'module') {
         if (globalThis.__zwHostDynamicScripts
             || typeof globalThis.__zw_compile_module !== 'function' || !url) return false;
-        if (_gwHdl != null) {
+        if (_gwKeyless) {
+          // 刀k433b：key-less 记账（对象键 WeakSet，门读同表）
+          (globalThis._zwK433KeylessRan = globalThis._zwK433KeylessRan || new WeakSet()).add(child);
+        } else if (_gwHdl != null) {
           globalThis._zwRanScripts = globalThis._zwRanScripts || {};
           globalThis._zwRanScripts[_gwHdl] = true;
         } else {
@@ -8494,7 +8525,10 @@
       // s110：run-once 记账按身份形态分表（上方门读同口径）——handle 形走
       // _zwRanScripts，sel 形走 _zwScriptStarted（spec already-started 置位时机
       // = fetch 发起；重触发臂 s109 双表互斥同读）。
-      if (_gwHdl != null) {
+      if (_gwKeyless) {
+        // 刀k433b：key-less 记账（对象键 WeakSet，门读同表）
+        (globalThis._zwK433KeylessRan = globalThis._zwK433KeylessRan || new WeakSet()).add(child);
+      } else if (_gwHdl != null) {
         if (!globalThis._zwRanScripts) globalThis._zwRanScripts = {};
         globalThis._zwRanScripts[_gwHdl] = true;
       } else {

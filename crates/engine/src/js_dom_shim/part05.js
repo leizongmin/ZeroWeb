@@ -11933,7 +11933,20 @@
     for (var _i = 0; _i < roots.length; _i++) _rsWalk(roots[_i]);
     for (var _j = 0; _j < _rsList.length; _j++) {
       var _sc = _rsList[_j];
-      try { if (_sc.__zwFragNoExec) _sc.__zwFragNoExec = false; } catch (_e280us) {}
+      try {
+        if (_sc.__zwFragNoExec) {
+          _sc.__zwFragNoExec = false;
+          // 刀k433b（wptfyi-dom）：插入时点 R368 章转移先于本解章——授权写产物在
+          // 盖章插入臂已把 already-started 转落 run-once 表（part04 R368/R368-Ib
+          // s118 转移），仅清对象属性不撤表项＝msd already-started 门恒 bail、
+          // 政策面 IAH/outerHTML 五脸静默死（probe13 T4/T5 定谳：插入即登记
+          // __n21/__n22、evEnd 恒空；表键 handle 为本次解析新产物独占，删除无
+          // 误伤域）。非授权写不经本臂，innerHTML 产物移动不执行语义不变。
+          if (_sc.__zwHandle != null && globalThis._zwRanScripts) {
+            try { delete globalThis._zwRanScripts[_sc.__zwHandle]; } catch (_eK433uw) {}
+          }
+        }
+      } catch (_e280us) {}
       // 刀k385：runScripts 授权写产物脚本体信任盖章——TT spec
       // #enforcement-in-scripts parser 投递产物文本可信；授权写（runScripts:true
       // 过审门/viaPolicy）物化的 script 体文本非 author sink 赋值，prepare

@@ -20414,7 +20414,17 @@
               _faTy = _faTy.replace(/^[\t\n\x0C\r ]+|[\t\n\x0C\r ]+$/g, '').toLowerCase();
               var _faTyJs = _faTy === '' || _faTy.indexOf('javascript') >= 0
                 || _faTy.indexOf('ecmascript') >= 0 || _faTy.indexOf('module') >= 0;
-              if (_faTyJs) return false;
+              // 刀k433（wptfyi-dom）：本分支残余 population＝非投递 sel 形产物
+              //（fragment 解析 proxy 域产物——insertAdjacentHTML/outerHTML deep
+              // 重解析臂 sel 形源等；投递单元的 false 面由上方 entry===false
+              // 早退承担——part06 s95 投递臂写表）。prepare 未达＝force async
+              // 保缺省 true（spec concept-script-force-async）；仅对 parser
+              // 投递集成员保留 typeJs false 兜底（表缺写防）。
+              // https://html.spec.whatwg.org/multipage/scripting.html#concept-script-force-async
+              if (_faTyJs) {
+                if (!(globalThis._zwParserDelivered && globalThis._zwParserDelivered[sel])) return true;
+                return false;
+              }
             }
             return true;
           }

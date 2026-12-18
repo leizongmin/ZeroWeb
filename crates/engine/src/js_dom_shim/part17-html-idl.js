@@ -420,6 +420,20 @@ HTMLVideoElement:"HTMLMediaElement",
       configurable: true,
       get: function () {
         if (_k122BrandOk(this, ctor)) {
+          // 刀k433（wptfyi-dom）：script.async plain-face 反射臂——fragment 解析
+          // 产物（positional/CCF/stream plain mock 域）读 async 的唯一通道（proxy
+          // 域读被 part04 get trap s110 链拦截不到此）。spec force async 缺省
+          // true，仅 parser 投递（prepare 步）置 false（引擎写表点 part06 s95
+          // 投递臂）；fragment 产物 prepare 未达（s118 already-started 章语义）
+          // → 保缺省 true。async=false 写回经下方 set 臂 _k122Slot 落 own 槽，
+          // lvl0 数据属性遮蔽本 getter＝写回读语义保持。
+          // https://html.spec.whatwg.org/multipage/scripting.html#concept-script-force-async
+          // https://github.com/whatwg/html/issues/13079
+          if (mName === 'async') {
+            var _k433Tg = '';
+            try { _k433Tg = String(this.tagName || '').toUpperCase(); } catch (_eK433Tg) { _k433Tg = ''; }
+            if (_k433Tg === 'SCRIPT') return true;
+          }
           // k194（wptfyi-dom）：contentWindow 缺省 null 前咨询孙代 no-src 帧惰性
           // 物化钩（part05 __zwK194MaterializeFrame 经 globalThis 跨单元供给）。
           // 仅子文档 createElement 产物等无 trap 路由元素会到达本臂——主文档
