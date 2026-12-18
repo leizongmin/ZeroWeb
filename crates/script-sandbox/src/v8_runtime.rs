@@ -156,7 +156,9 @@ struct DynamicImportState {
 
 /// 动态 import() V8 isolate 回调。失败四态与 es_module `__zw_load_module` 对齐：
 /// 取回失败 → 新 TypeError（classic 上下无语料身份断言，`__moduleFailures` 记账
-/// 不接线——FIXME: 与模块面共享 module map 失败记账）；链接失败 tag 3 → 新
+/// 不接线——FIXME: 与模块面共享 module map 失败记账）＋刀k440 并发 join（同回合
+/// 同 URL 合流单次 fetch、共享错误对象；交付标记 sweep 清表后新 import 即新
+/// fetch——whatwg/html#10327）；链接失败 tag 3 → 新
 /// SyntaxError（s252，不入缓存）；IIFE parse/求值异常 →
 /// 原异常对象 reject。嵌套动态 import()（IIFE 内重写体）依赖 `__zw_dynamic_import`
 /// 全局 helper——classic 上下文缺席时按需装模块 prelude（空 registry，无急切求值），
@@ -207,6 +209,23 @@ fn dynamic_import_callback<'s, 'i>(
         if let Some(m) = v8::String::new(scope, &message) {
             promise_resolver.reject(scope, v8::Exception::type_error(scope, m));
         }
+        return Some(promise_resolver.get_promise(scope));
+    }
+    // 刀k440（whatwg/html#10327 don't-cache-HTTP-errors 并发失败导入 join 面）：
+    // 取回 join 查访置 resolver 调用**之前**——fk = spec\u{1f}referrer\u{1f}type_attr
+    // （raw spec 键，与 prelude `__zwDeferFetchKeys` 同口径；blob: 失败面亦同键）。
+    // 表有在途失败条目 → 以存表错误对象 reject（保身份）即刻返回，零额外 fetch
+    // （module map「fetching」态 callbacks 列表 join 语义——同回合并发导入合流单次
+    // 取回）。服务端请求计数判据：5 并发恒 1。
+    // https://github.com/whatwg/html/pull/10327
+    // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
+    let join_referrer = match state.lock() {
+        Ok(st) => st.referrer.clone(),
+        Err(_) => return None, // 毒化锁（前置 panic）——V8 按 promise 创建失败抛出。
+    };
+    let inflight_fk = format!("{spec}\u{1f}{join_referrer}\u{1f}{type_attr}");
+    if let Some(joined) = dynamic_import_inflight_lookup(scope, &inflight_fk) {
+        promise_resolver.reject(scope, joined);
         return Some(promise_resolver.get_promise(scope));
     }
     // k274（blob: URL 动态 import 取回面——classic/native 回调通道）：import()
@@ -321,6 +340,23 @@ fn dynamic_import_callback<'s, 'i>(
         });
         return Some(promise_resolver.get_promise(scope));
     }
+    // 刀k440 失败态①（取回失败 = 契约空）内联臂：错误对象入 join 表 ＋ sweep
+    // 交付标记微任务（`Promise.resolve().then`——回调内入队位次先于同回合任何
+    // user reaction，FIFO 保证 joiner 全数在清表前合流、交付后 rejection handler
+    // 内再 import 即新 fetch），再 reject。joiner 复用同一错误对象（spec：合流
+    // 导入以同一取回结果通知——`promise_rejects_js` 只判 TypeError 型，身份无
+    // 钉面）。s256 延迟臂内层契约空（poll 路径）不经此处——保持逐次新错误语义
+    //（语料无并发钉面 FIXME）。其余三失败态（链接失败 tag 3／split 失败／图断）
+    // 落 settle 原臂不入表。
+    if contract.is_empty() {
+        let msg = format!("Failed to fetch module: '{spec}'");
+        if let Some(m) = v8::String::new(scope, &msg) {
+            let err = v8::Exception::type_error(scope, m);
+            dynamic_import_inflight_store(scope, &inflight_fk, err);
+            promise_resolver.reject(scope, err);
+        }
+        return Some(promise_resolver.get_promise(scope));
+    }
     settle_dynamic_import(
         scope,
         promise_resolver,
@@ -330,6 +366,72 @@ fn dynamic_import_callback<'s, 'i>(
         &type_attr,
     );
     Some(promise_resolver.get_promise(scope))
+}
+
+/// 刀k440（whatwg/html#10327）：动态 import 失败 join 表——`globalThis.__zwInflightFetches`
+///（fk → TypeError 错误对象，保身份）。表挂当前 context global（每 case 独立
+/// sandbox 随 context 死亡；classic 上下文无 prelude 面惰性建表——bare execute
+/// 单测同盖）。`create` = false 只读不建（join 查访臂）。
+fn dynamic_import_inflight_table<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    create: bool,
+) -> Option<v8::Local<'s, v8::Object>> {
+    let global = scope.get_current_context().global(scope);
+    let key = v8::String::new(scope, "__zwInflightFetches")?;
+    if let Some(v) = global.get(scope, key.into()).filter(|v| v.is_object())
+        && let Some(obj) = v.to_object(scope)
+    {
+        return Some(obj);
+    }
+    if !create {
+        return None;
+    }
+    let table = v8::Object::new(scope);
+    let _ = global.set(scope, key.into(), table.into());
+    Some(table)
+}
+
+/// 刀k440 join 查访：表有 fk 条目 → 存表错误对象（本实现保同一对象身份）。
+fn dynamic_import_inflight_lookup<'s>(scope: &mut v8::PinScope<'s, '_>, fk: &str) -> Option<v8::Local<'s, v8::Value>> {
+    let table = dynamic_import_inflight_table(scope, false)?;
+    let key = v8::String::new(scope, fk)?;
+    let hit = table.get(scope, key.into())?;
+    if hit.is_undefined() { None } else { Some(hit) }
+}
+
+/// 刀k440 join 建目 ＋ sweep 交付标记：错误对象入表后以
+/// `Promise.resolve().then(function(){delete t[k];})` 入队清表微任务——入队位次
+/// 在同回合任何 user reaction 之前（回调先于调用方 `.then` attach），FIFO 保证
+/// 合流窗口闭合于交付前；交付后（rejection handler 内）再 import 表已空 →
+/// 新 fetch（HTTP 失败不缓存语义，spec 步骤「fetch 失败不入 module map」）。
+/// sweep 只按键删除：同回合同 fk 仅首失败者建目（joiner 不建目不清表），交付后
+/// 新失败必然发生于下一回合（sweep 已跑）——无错删面。
+fn dynamic_import_inflight_store(scope: &mut v8::PinScope<'_, '_>, fk: &str, err: v8::Local<v8::Value>) {
+    let Some(table) = dynamic_import_inflight_table(scope, true) else {
+        return;
+    };
+    let Some(key) = v8::String::new(scope, fk) else {
+        return;
+    };
+    if table.set(scope, key.into(), err).is_none() {
+        return;
+    }
+    // sweep 臂脚本（无捕获——table/fk 以参数穿入，免 fk 字符串拼接转义面）。
+    const SWEEP_SRC: &str = "(function(t,k){Promise.resolve().then(function(){delete t[k];});})";
+    let Some(src) = v8::String::new(scope, SWEEP_SRC) else {
+        return;
+    };
+    let Some(arm) = v8::Script::compile(scope, src, None) else {
+        return;
+    };
+    let Some(fn_val) = arm.run(scope) else {
+        return;
+    };
+    let Ok(fn_obj) = v8::Local::<v8::Function>::try_from(fn_val) else {
+        return;
+    };
+    let undef = v8::undefined(scope);
+    let _ = fn_obj.call(scope, undef.into(), &[table.into(), key.into()]);
 }
 
 /// k274：blob: spec → data: 合成 spec（classic/native 通道同步快照，与 es_module
@@ -4667,19 +4769,31 @@ mod tests {
             Some("r3:a:1"),
             "二次 import() 命中缓存，__evals 仍为 1（恰好一次求值）"
         );
-        // ④ 失败三态不入缓存：同 spec 两次取回失败各自 reject 新 TypeError，表无条目。
+        // ④ 失败三态不入缓存：两次取回失败各自 reject 新 TypeError，表无条目。
+        // 两段 execute（刀k440 join 面：同回合双 import 属并发已合流单次取回——
+        // join 语义钉 test_native_dynamic_import_concurrent_failure_join_k440），
+        // 跨回合二调新 fetch = 失败不缓存原口径。
         sandbox
             .execute(
                 "import('./fail.js').then(function () { __zw_report('r4-fulfilled'); },\n\
-                   function (e) { __zw_report('r4:' + (e && e.constructor.name)); });\n\
-                 import('./fail.js').then(function () { __zw_report('r5-fulfilled'); },\n\
+                   function (e) { __zw_report('r4:' + (e && e.constructor.name)); });\n",
+            )
+            .unwrap();
+        assert_eq!(
+            settled.lock().unwrap().as_deref(),
+            Some("r4:TypeError"),
+            "取回失败 reject TypeError（不落缓存）"
+        );
+        sandbox
+            .execute(
+                "import('./fail.js').then(function () { __zw_report('r5-fulfilled'); },\n\
                    function (e) { __zw_report('r5:' + (e && e.constructor.name)); });\n",
             )
             .unwrap();
         assert_eq!(
             settled.lock().unwrap().as_deref(),
             Some("r5:TypeError"),
-            "取回失败逐次 reject TypeError（不落缓存）"
+            "跨回合二次失败 import 仍 reject TypeError（失败臂不缓存短路）"
         );
         assert_eq!(
             calls.lock().unwrap().as_slice(),
@@ -4690,7 +4804,7 @@ mod tests {
                 "./fail.js".to_string(),
                 "./fail.js".to_string(),
             ],
-            "resolver 逐调用取键（取回去重在宿主面），失败臂不缓存短路"
+            "resolver 逐回合取键（取回去重在宿主面），跨回合失败臂不缓存短路"
         );
         assert_eq!(
             sandbox
@@ -5056,6 +5170,91 @@ mod tests {
             settled.lock().unwrap().as_deref(),
             Some("rejected:TypeError:Failed to fetch module: './missing.js'"),
             "取回失败以携带 spec 的 TypeError rejection 呈现"
+        );
+    }
+
+    /// 刀k440（whatwg/html#10327 并发失败导入 join）：同回合 5 并发 `import()` 失败
+    /// 模块——合流单次取回（resolver 计数 = 1）、全数 reject 且共享同一错误对象
+    ///（module map「fetching」态 callbacks 列表 join 语义）；sweep 交付标记清表后
+    ///（下一回合）再 import 即新 fetch（HTTP 失败不缓存）且错误对象身份不同。
+    /// 红态（修复前）：5 并发各自 resolver 取回（计数 = 5）逐次新 TypeError。
+    #[test]
+    fn test_native_dynamic_import_concurrent_failure_join_k440() {
+        // persistent_context——两段 execute 跨段核 global 表（join 表随 context，
+        // sweep 后清空面同 realm 核对）。
+        let mut sandbox = V8Sandbox::with_config(crate::SandboxConfig {
+            persistent_context: true,
+            ..Default::default()
+        })
+        .unwrap();
+        let fetch_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let fetch_cb = fetch_count.clone();
+        sandbox.set_dynamic_import_resolver(std::sync::Arc::new(
+            move |_spec, _referrer, _nonce, _type_attr, _cred, _rp| {
+                fetch_cb.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                String::new() // 恒失败（取回失败态①）
+            },
+        ));
+        let settled: std::sync::Arc<std::sync::Mutex<Vec<String>>> =
+            std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let settled_cb = settled.clone();
+        sandbox.register_callback(
+            "__zw_report",
+            Box::new(move |args| {
+                if let Some(first) = args.first() {
+                    settled_cb.lock().unwrap().push(first.clone());
+                }
+                String::new()
+            }),
+        );
+        sandbox
+            .execute(
+                "globalThis.__zwErrs = [];\n\
+                 var ps = [];\n\
+                 for (var i = 0; i < 5; i++) ps.push(import('./fail.js'));\n\
+                 for (var j = 0; j < 5; j++) ps[j].then(\n\
+                   function () { __zw_report('fulfilled'); },\n\
+                   function (e) { globalThis.__zwErrs.push(e); });\n\
+                 Promise.resolve().then(function () {\n\
+                   __zw_report('join:' + globalThis.__zwErrs.length + ':' +\n\
+                     (globalThis.__zwErrs[0] === globalThis.__zwErrs[4]) + ':' +\n\
+                     (globalThis.__zwErrs[0] instanceof TypeError));\n\
+                 });\n",
+            )
+            .expect("并发失败 import() 不得同步 throw");
+        assert_eq!(
+            fetch_count.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "5 并发合流单次取回"
+        );
+        assert_eq!(
+            settled.lock().unwrap().as_slice(),
+            ["join:5:true:true"],
+            "joiner 全数 reject 且共享同一 TypeError（sweep 先于 user reaction 清表）"
+        );
+        sandbox
+            .execute(
+                "var firstErr = globalThis.__zwErrs[0];\n\
+                 globalThis.__zwErrs2 = [];\n\
+                 import('./fail.js').then(\n\
+                   function () { __zw_report('fulfilled2'); },\n\
+                   function (e) { globalThis.__zwErrs2.push(e); });\n\
+                 Promise.resolve().then(function () {\n\
+                   __zw_report('fresh:' + (globalThis.__zwErrs2.length === 1) + ':' +\n\
+                     (globalThis.__zwErrs2[0] !== firstErr) + ':' +\n\
+                     (globalThis.__zwErrs2[0] instanceof TypeError));\n\
+                 });\n",
+            )
+            .expect("交付后再 import 不得同步 throw");
+        assert_eq!(
+            fetch_count.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "交付后再 import 走新 fetch"
+        );
+        assert_eq!(
+            settled.lock().unwrap().as_slice(),
+            ["join:5:true:true", "fresh:true:true:true"],
+            "交付后新 import 得新错误对象（失败不缓存语义）"
         );
     }
 
