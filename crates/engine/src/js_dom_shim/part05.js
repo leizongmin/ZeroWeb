@@ -29685,6 +29685,45 @@
   if (_zwV8Semantics37) {
     Object.setPrototypeOf = _k187SetPrototypeOf.setPrototypeOf;
   }
+  // 刀k447（wptfyi-html）：不可变原型三面收口续刀——k187 只包 Object.setPrototypeOf
+  //（Object.setPrototypeOf 异值抛＝[[SetPrototypeOf]] false 的宿主函数转换），
+  // `__proto__` 与 Reflect.setPrototypeOf 两面仍走原生 MOP 可实改 globalThis
+  // 原型（k446 全量腿 idlharness.https.html?include=(Document|Window) 2F：
+  // __proto__ should throw 未抛・Reflect should return false 返 true）。
+  // `__proto__`＝globalThis own accessor：getter 镜像原生读（getPrototypeOf），
+  // setter 同值 no-op／非 object·null no-op（B.2.2.2 步 2 镜像）／异值 TypeError
+  //（原生 setter 步 5 false→TypeError 同形）。idlharness __proto__ 子测试沿链
+  // 取 desc——own 槽首环命中即取本 setter，realm 同主世界 TypeError 一致。
+  // Reflect.setPrototypeOf＝globalThis 异值返 false（Reflect 原样透传
+  // [[SetPrototypeOf]] 结果——不抛）、同值返 true；其余 target 原生透传
+  //（shim 内零 Reflect.setPrototypeOf 调用点——k447 落刀前审计）。
+  // FIXME(webidl): k187 三面真不可变（globalThis 代理＝V8
+  // ObjectTemplate::SetImmutableProto 模板臂）仍另案——本臂收口 JS 可达两面。
+  // https://webidl.spec.whatwg.org/#platform-object-setprototypeof
+  // https://tc39.es/ecma262/#sec-object.prototype.__proto__（B.2.2.2 步 5）
+  if (_zwV8Semantics37) {
+    var _k447NativeReflectSetProto = Reflect.setPrototypeOf;
+    Object.defineProperty(Reflect, 'setPrototypeOf', {
+      value: function (target447, proto447) {
+        if (target447 === globalThis) {
+          if (proto447 === Object.getPrototypeOf(globalThis)) return true;
+          return false;
+        }
+        return _k447NativeReflectSetProto(target447, proto447);
+      },
+      writable: true, enumerable: false, configurable: true,
+    });
+    Object.defineProperty(globalThis, '__proto__', {
+      get: function () { return Object.getPrototypeOf(globalThis); },
+      set: function (v447p) {
+        if (v447p !== null && typeof v447p !== 'object') return;
+        if (v447p === Object.getPrototypeOf(globalThis)) return;
+        throw new TypeError(
+          'Immutable prototype object cannot have their prototype set');
+      },
+      enumerable: false, configurable: true,
+    });
+  }
   // renderer 换代回收/登记面助手（js_worker 快照臂 JS；NPO 化后 own 不存在，
   // globalThis 读删须走 backing）。非可枚举（for-in 守恒）。
   // renderer 换代回收/登记面助手（js_worker 快照臂 JS）。引擎分叉（接线处申报）：
@@ -31948,6 +31987,27 @@
       // https://html.spec.whatwg.org/multipage/webappapis.html#module-type-map
       globalThis.__zwWorkerExecDepth = (globalThis.__zwWorkerExecDepth | 0) + 1;
       try {
+        // 刀k447（wptfyi-html）：wctx [[SetPrototypeOf]] 不可变收口——worker 世界
+        // self＝本 wctx plain object（k133 同 realm 近似），WebIDL [Global]
+        // DedicatedWorkerGlobalScope 的 [[SetPrototypeOf]] 异值须返 false
+        //（三变体齐门：Object.setPrototypeOf 异值抛＝宿主 false 转换、__proto__
+        // 原生 setter 步 5 抛、Reflect 返 false——k446 全量腿
+        // idlharness.any.worker.js 3F＝plain object 三面全放行实证）。Proxy 单
+        // trap 收口＝其余 MOP 全走 forwarding（身份/this 绑定/链查询无漂——
+        // 30878 接线链 DWGS.prototype 经 getPrototypeOf 转发恒可见，idlharness
+        // is_global 的 self instanceof 判定不变），仅 setPrototypeOf 同值 true／
+        // 异值 false。接线块先行（Object.setPrototypeOf(wctx, DWGS.prototype)
+        // 走 raw），本臂后真值 proto 不再变；wrap 在 workerFn 构造后执行前——
+        // importScripts/k134 嵌套臂闭包共享本绑定，后续 .call(wctx) 全见 proxy。
+        // https://webidl.spec.whatwg.org/#platform-object-setprototypeof
+        try {
+          wctx = new Proxy(wctx, {
+            setPrototypeOf: function (t447w, v447w) {
+              if (v447w === Object.getPrototypeOf(t447w)) return true;
+              return false;
+            },
+          });
+        } catch (_e447wx) {}
         // spec：worker 顶层级 this === self（run-a-worker/001「postMessage(this===self)」面）。
         workerFn.call(wctx, wctx);
       } catch (e) {
