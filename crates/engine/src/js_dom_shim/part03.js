@@ -27792,6 +27792,21 @@
     // is dispatched"）。旧实现恒 `entry.fn.call(...)`，对象 listener 抛（对象无 call）→ WPT
     // EventListener-handleEvent fail。
     var fire = function(entry) {
+      // 刀k439 二轮：inner invoke target global 门（元素树域）——event.target 的
+      // node document（doc 本体 nodeType 9 取自身，元素取 ownerDocument）带帧域印
+      //（`__zwFrameWin439`，part05 帧工厂簿记）且指向失活帧（__zwFrameInactive：
+      // superseded / removeChild destroyed / entry win 换装）→ 本 listener 不
+      // invoke。**逐 listener 重评**：capture 段中途 removeChild 帧（target 页
+      // "Removing the iframe during the capture phase"——余站 capture 主体＋target
+      // ＋bubble 全跳）与 adopted #4 派发中途 adopt 入失活帧文档（node document
+      // 变更随读随判）均在余下 listener 跳过（spec：inner invoke 每 callback 检查
+      // target 的 relevant global 的 associated Document）。门先于 once 移除
+      //（spec inner invoke 步 1 先于步 4 remove-then-call）。主文档元素/文档无印
+      // → 零扰动。共享派生原语＝part01 `__zwFrameInactiveTarget`。
+      // https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke
+      try {
+        if (globalThis.__zwFrameInactiveTarget && globalThis.__zwFrameInactiveTarget(event.target)) return;
+      } catch (_eK439t3) {}
       // d56r：跨族合并的 per-dispatch 去重——同一逻辑节点可经 wrapper 家族复制出现为
       // 多个派发站点（target 原始串站 + walk canonical 站，多族 wrapper 结构属性，
       // match-only 方针不统一 wrapper），nid 合并后同一 record 会在两站各点火一次。
@@ -27826,6 +27841,16 @@
       // 产物是函数，`typeof === 'object'` 把函数 listener 的 realm 印记排除在外）。
       try { _r187Stamp = fn ? ((typeof fn === 'object' || typeof fn === 'function') ? fn._zwRealmWin : null) : null; } catch (_e187s) {}
       var _r187Realm = _r187Stamp;
+      // 刀k439：inner invoke callback global 门——listener 印记（帧页函数 k117h
+      // 包裹 `_zwRealmWin=window` 印，part05 帧 win EventTarget wrapper 实例印）
+      // 指向失活帧（导航换 document／iframe removeChild destroyed／entry win 换装）
+      // → 本站点不 invoke（spec：callback 关联文档非 fully active 即跳；主 realm
+      // listener 无印零扰动）。target global 门（元素树域失活）待帧树根→win 派生
+      // 探针定谳后补（k439 recon Face C-3 余项）。
+      // https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke
+      try {
+        if (_r187Stamp && globalThis.__zwFrameInactive && globalThis.__zwFrameInactive(_r187Stamp)) return;
+      } catch (_eK439f3) {}
       if (typeof fn !== 'function') {
         // 对象 listener：Get handleEvent（每次派发都 Get，spec invoke 步骤）。非对象/null handleEvent → 跳过
         //（spec：callback 为 null/undefined 则不抛不调——WebIDL nullable callback 语义）。
@@ -28179,6 +28204,19 @@
   function _zwK266SlotSet(key, type, raw) {
     var fn = typeof raw === 'function' ? _zwK266HandlerWrap(raw)
       : (raw && typeof raw === 'object' ? _zwK266Inert : null);
+    // 刀k439：raw handler 创建域印记透传 k266 wrapper——槽 record.fn 是 wrapper
+    //（本函数闭包产物，无印），fire() callback 门读 record.fn 印记；不透传则帧域
+    // IDL handler（`el.onclick = 帧函数`）的 callback global 门永不可达（probe
+    // zz-k439diag onclick 实证：raw 印在、wrapper 调用照跑）。__zwRealmOf 反查
+    // 同补（R187 revoked 形态同款勘误；inert 哑元不透传——非 callable handler
+    // 不 invoke，印记无消费方）。
+    if (fn && fn !== _zwK266Inert && raw) {
+      try {
+        var _k439rw = raw._zwRealmWin
+          || (globalThis.__zwRealmOf && globalThis.__zwRealmOf.get(raw)) || null;
+        if (_k439rw) fn._zwRealmWin = _k439rw;
+      } catch (_eK439hw) {}
+    }
     if (!fn && (!_listenerStore[key] || !_listenerStore[key][type])) return; // 清槽路径无表即无槽，不建空结构
     if (!_listenerStore[key]) _listenerStore[key] = {};
     if (!_listenerStore[key][type]) _listenerStore[key][type] = [];
@@ -40419,6 +40457,16 @@
     var ls = (doc._zwLocalListeners || {})[String(event.type)] || [];
     var snap = ls.slice();
     var fire = function (entry, cur, phase) {
+      // 刀k439：inner invoke target global 门（doc 工厂本地派发面——帧 contentDocument
+      // 的 _zwLocalListeners 世界不经 part03 _dispatchToListeners fire()）。event.target
+      // 函数头已钉（doc/docEl/body）；逐 entry 重评——capture 段中途 removeChild 帧
+      // 即余站（target 段/冒泡段）全跳（spec：inner invoke 每 callback 检查 target
+      // 的 relevant global 的 associated Document）。主文档/主域 target 无帧印
+      // → __zwFrameInactiveTarget 返 null 零扰动。
+      // https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke
+      try {
+        if (globalThis.__zwFrameInactiveTarget && globalThis.__zwFrameInactiveTarget(event.target)) return;
+      } catch (_eK439ld) {}
       if (ls.indexOf(entry) < 0) return; // 派发中被移除（R111 语义）
       if (entry.once) {
         doc._zwLocalListeners[String(event.type)] = ls.filter(function (e) { return e !== entry; });
@@ -40435,6 +40483,10 @@
     // R112：view 形态存储（docEl/body 的 _zwEvLs）派发——captureOnly 过滤（phase 2 双 pass
     // 由调用侧控制：先 capture 后非 capture）。
     var fireView = function (view, phase, captureOnly) {
+      // 刀k439：同 fire()——docEl/body 站（view 形态存储）同门同逐 entry 重评。
+      try {
+        if (globalThis.__zwFrameInactiveTarget && globalThis.__zwFrameInactiveTarget(event.target)) return;
+      } catch (_eK439lv) {}
       if (!view || !view._zwEvLs) return;
       var t = String(event.type);
       var vls = view._zwEvLs[t];

@@ -6938,6 +6938,19 @@
     // allow-scripts 的 sandboxed 帧不得经 write 执行脚本）。win 工厂是全部物化
     // 路径（finish／no-src k3／contentWindow fallback）的单一咽喉。
     try { doc._zwFrameFlags44b = flags; } catch (_e44bFl) {}
+    // 刀k439（wptfyi-dom，events not-fully-active 族）：帧活跃簿记（doc 侧）——
+    // doc↔win/key 印 + 前代 win superseded 印（导航换 document 即失活）。win 侧
+    // key 印在下方 win 字面量创建后补（k439 转发块）。谓词消费方＝part01
+    // `__zwFrameInactive`（_iframeDocCache 闭包域）＋派发点双门（part05
+    // generic/frame-win、part03 fire）。spec「fully active」：iframe 移除＝
+    // browsing context 丢弃（_zwSwDestroyed 印已有 removeChild 挂钩）、导航＝
+    // 活动文档更换（previousWin 盖印＋entry.win 换装）。主窗/无印 win 恒
+    // active（零扰动）。
+    // https://html.spec.whatwg.org/multipage/browsers.html#fully-active
+    try {
+      if (previousWin) previousWin.__zwSuperseded439 = true;
+      doc.__zwFrameKey439 = String(frameKey || '');
+    } catch (_eK439bk) {}
     var registrationWrappers = [];
     function wrapRegistration(registration) {
       if (!registration) return registration;
@@ -9311,6 +9324,28 @@
           win[_k361Sn] = globalThis[_k361Sn];
         }
       }
+      // 刀k439：帧 win 侧簿记＋EventTarget 创建域盖章。裸 `new EventTarget()` 在帧
+      // 页经作用域链解析到本 own 属性（with-scope own 属性先于 globalThis 落空回
+      // 退）——wrapper 产物盖 `_zwRealmWin = win`（创建域印记，派发点 inner
+      // invoke 门消费）；跨 `frameAPI.createEventTarget` 闭包自主文档调用仍按
+      // **创建作用域**解析（闭包捕获帧页 scope chain）＝navigated 页靶面。
+      // Reflect.construct 保 new.target 语义（帧内 subclass extends EventTarget
+      // 原型链不破——k117h 转发单 realm 近似的 instanceof 对齐面不受影响：
+      // wrapper.prototype 指真原型）。主窗 EventTarget 不包（零扰动）。
+      // https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke
+      try {
+        win.__zwFrameKey439 = String(frameKey || '');
+        doc.__zwFrameWin439 = win;
+      } catch (_eK439wk) {}
+      var _k439RealET = globalThis.EventTarget;
+      if (typeof _k439RealET === 'function' && win.EventTarget === _k439RealET) {
+        win.EventTarget = function () {
+          var _k439e = Reflect.construct(_k439RealET, arguments, new.target || _k439RealET);
+          try { _k439e._zwRealmWin = win; } catch (_eK439st) {}
+          return _k439e;
+        };
+        try { win.EventTarget.prototype = _k439RealET.prototype; } catch (_eK439pt) {}
+      }
       // k117i：iframe realm getComputedStyle——cbie/pseudo-class-defined 的
       // `w.getComputedStyle(el).color` 颜色断言此前炸 "view.getComputedStyle is not
       // a function"（R181 iface 转发表只覆盖构造器，CSSOM 方法面缺失）。
@@ -9762,14 +9797,41 @@
         _r70HasW = false;
       };
       try {
+        // 刀k439：帧 win dispatchEvent self 门——win 失活（superseded/destroyed/
+        // entry 换装）即 listener 与 on* handler 全跳（WPT not-fully-active
+        // 「Window of a removed iframe」count 0 面；dispatch 返回值维持 true）。
+        // https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke
+        if (globalThis.__zwFrameInactive) {
+          try { if (globalThis.__zwFrameInactive(win)) return true; } catch (_eK439fw) {}
+        }
         var list = (win._et_listeners[String(event.type)] || []).slice();
         for (var i = 0; i < list.length; i++) {
+          // 刀k439：callback global 门（listener 函数印记帧失活 → 跳过；主 realm
+          // listener 无印不受扰——帧 win 挂失活 listener 注册面语料）。
+          if (globalThis.__zwFrameInactive) {
+            var _k439fs = null;
+            try { _k439fs = list[i] ? (list[i]._zwRealmWin || null) : null; } catch (_eK439fs) {}
+            if (!_k439fs && globalThis.__zwRealmOf) {
+              try { _k439fs = globalThis.__zwRealmOf.get(list[i]) || null; } catch (_eK439fm) {}
+            }
+            try { if (_k439fs && globalThis.__zwFrameInactive(_k439fs)) continue; } catch (_eK439fg) {}
+          }
           var _r70On = _r70Arm(list[i]);
           try { list[i].call(win, event); } catch (_eIframeListener) {}
           if (_r70On) _r70Dis();
         }
         var handler = win['on' + event.type];
-        if (typeof handler === 'function' && list.indexOf(handler) === -1) {
+        if (typeof handler === 'function' && list.indexOf(handler) === -1
+            && !(function () {
+              // 刀k439：on* handler callback 门（同 listener 面）。
+              if (!globalThis.__zwFrameInactive) return false;
+              var _k439hs = null;
+              try { _k439hs = handler._zwRealmWin || null; } catch (_eK439hs) {}
+              if (!_k439hs && globalThis.__zwRealmOf) {
+                try { _k439hs = globalThis.__zwRealmOf.get(handler) || null; } catch (_eK439hm) {}
+              }
+              try { return _k439hs ? globalThis.__zwFrameInactive(_k439hs) : false; } catch (_eK439hg) { return false; }
+            })()) {
           var _r70OnH = _r70Arm(handler);
           try {
             var _r70Ret = handler.call(win, event);
@@ -28905,6 +28967,35 @@
       arr = arr.slice();
       for (var i = 0; i < arr.length; i++) {
         if (event._immediateStopped) break;
+        // 刀k439：inner invoke fully-active 双门（DOM §inner invoke）——per-listener
+        // 重评（listener 内移除 iframe／mid-dispatch 失活即后续 listener 全跳，WPT
+        // not-fully-active「Removing the iframe from within a listener」形）。①target
+        // global 门：盖章 EventTarget（帧域创建，k439 帧转Forgery wrapper 印）的
+        // 关联文档失活 → 本 listener 跳过（handleEvent Get 也不做——「handleEvent is
+        // not looked up」断言面）。②callback global 门：listener 函数印记（帧页
+        // 函数 k117h 包裹 `_zwRealmWin=window` 印，R187 先读）指向失活帧 → 跳过
+        //（callback 页「Function callback from a removed iframe, with a fully
+        // active target」形；addEventListener 调用所在 realm spec 不查）。
+        // https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke
+        if (globalThis.__zwFrameInactive) {
+          try {
+            // 刀k439 二轮：target 门换共享派生 helper——除 ET 创建域印外补 node
+            // document 印派生（doc 本体/元素 ownerDocument → `__zwFrameWin439`），
+            // 帧内 doc/元素 target 经本派发路径同样受门（与 part03 fire() 同原语）。
+            var _k439Tw = globalThis.__zwFrameInactiveTarget
+              ? globalThis.__zwFrameInactiveTarget(target)
+              : (target._zwRealmWin || null);
+            if (_k439Tw && globalThis.__zwFrameInactive(_k439Tw)) continue;
+          } catch (_eK439tg) {}
+          var _k439Cs = null;
+          try { _k439Cs = arr[i] ? (arr[i]._zwRealmWin || null) : null; } catch (_eK439cs) {}
+          if (!_k439Cs && globalThis.__zwRealmOf) {
+            try { _k439Cs = globalThis.__zwRealmOf.get(arr[i]) || null; } catch (_eK439cm) {}
+          }
+          try {
+            if (_k439Cs && globalThis.__zwFrameInactive(_k439Cs)) continue;
+          } catch (_eK439cg) {}
+        }
         // R139（js-dom M4）：对象 listener 的 handleEvent 分派 + 非 callable TypeError
         // 上报（spec `inner invoke` 步骤 1-2——与 part03 `_dispatchToListeners` 的
         // R113 语义对齐；WPT EventListener-handleEvent-cross-realm 全簇：对象
@@ -29031,7 +29122,26 @@
     var _r114Reserved = globalThis._ZW_SMIL_BASE_TO_TYPE && globalThis._ZW_SMIL_BASE_TO_TYPE[event.type];
     var _r114Prop = _r114Reserved ? null : 'on' + (_r114SmilBase || event.type);
     var _r114On = _r114Prop === null ? undefined : target[_r114Prop];
-    if (typeof _r114On === 'function') {
+    // 刀k439：on* handler 同面双门（inner invoke——IDL event handler 的处理算法
+    // 也查 target global 与 handler 函数 global 两处 fully active；WPT not-fully-
+    // active「Event handler IDL attribute on an element in a removed iframe」＋
+    // callback 页「Event handler attribute set to a function from a removed
+    // iframe」两面）。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#the-event-handler-processing-algorithm
+    var _k439Hs = null;
+    try { _k439Hs = _r114On ? (_r114On._zwRealmWin || null) : null; } catch (_eK439hs) {}
+    if (!_k439Hs && _r114On && globalThis.__zwRealmOf) {
+      try { _k439Hs = globalThis.__zwRealmOf.get(_r114On) || null; } catch (_eK439hm) {}
+    }
+    var _k439Hskip = false;
+    if (globalThis.__zwFrameInactive) {
+      try {
+        var _k439TwH = target._zwRealmWin || null;
+        if (_k439TwH && globalThis.__zwFrameInactive(_k439TwH)) _k439Hskip = true;
+        if (!_k439Hskip && _k439Hs && globalThis.__zwFrameInactive(_k439Hs)) _k439Hskip = true;
+      } catch (_eK439hg) {}
+    }
+    if (typeof _r114On === 'function' && !_k439Hskip) {
       var _r114Already = false;
       var _r114Arrs = target._et_listeners;
       if (_r114Arrs) {
@@ -29093,6 +29203,11 @@
     // 刀70：清除事件本体的外层 in-flight 挂载（part03 21460 同款对称——事件对象
     // 页面可见，dispatch 结束不留私有属性）。
     try { delete event._zwOuterEvent; } catch (_e372d70) {}
+    // 刀k439：spec dispatch 尾步 currentTarget 复位 null（派发结束不留站点引用；
+    // WPT not-fully-active「Dispatch still happens … only the listeners are
+    // skipped」的 currentTarget===null 断言面——旧形恒留 target）。
+    // https://dom.spec.whatwg.org/#concept-event-dispatch
+    try { _zwEvSetM(event, 'currentTarget', null); } catch (_eK439ct) {}
     globalThis.event = _r114Prev;
     return !event._defaultPrevented;
   };

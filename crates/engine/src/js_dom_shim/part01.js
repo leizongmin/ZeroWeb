@@ -6979,6 +6979,45 @@
     }
     entry._zwSwDestroyed = true;
   }
+  // 刀k439（wptfyi-dom，events not-fully-active 族）：帧失活谓词（惰性计算零 hook
+  // 增补）——三源：①superseded 印（导航，_zwMakeIframeWin previousWin 盖）；②
+  // _zwSwDestroyed 印（iframe removeChild 挂钩既有，media-audio M3 同源）；③entry
+  // win 换装（同 key 重建 win＝旧 win 失活的传递面）。无印 win（主窗/bare）恒
+  // active＝零扰动。消费方＝part05 generic/frame-win 派发双门＋part03 fire。
+  // 谓词仅判 win 本层级；祖先帧失活递归（嵌套帧语料现被整页 Timeout 截断）挂账
+  // FIXME(k439+): 待嵌套帧物化管线可判后再补。
+  // https://html.spec.whatwg.org/multipage/browsers.html#fully-active
+  globalThis.__zwFrameInactive = function (win) {
+    if (!win || win === globalThis) return false;
+    try {
+      if (win.__zwSuperseded439 === true) return true;
+      var _k439key = win.__zwFrameKey439;
+      if (!_k439key) return false;
+      var _k439entry = _iframeDocCache[_k439key];
+      if (!_k439entry) return false;
+      if (_k439entry._zwSwDestroyed === true) return true;
+      if (_k439entry.win && _k439entry.win !== win) return true;
+      return false;
+    } catch (_eK439fi) { return false; }
+  };
+  // 刀k439：事件 target 的失活域派生——元素树域门共享原语（part03 fire() 与
+  // part05 通用派发两消费方）。派生序：①node document 印（frame doc 工厂盖
+  // `__zwFrameWin439`；doc 本体 nodeType 9 取自身，元素取 ownerDocument——
+  // adopted-node #2/#4 adopt 换 node document 后门随新文档）；②EventTarget
+  // 创建域印（`_zwRealmWin`，k117h/k206/k439 wrapper 家族）。返回失活帧 win
+  // （门应跳）或 null（不设门——主文档元素/文档与主 realm ET 均无印零扰动）。
+  // https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke
+  globalThis.__zwFrameInactiveTarget = function (t) {
+    try {
+      if (!t || typeof t !== 'object') return null;
+      var _k439td = (t.nodeType === 9) ? t : (t.ownerDocument || null);
+      var _k439tw = _k439td ? (_k439td.__zwFrameWin439 || null) : null;
+      if (_k439tw && globalThis.__zwFrameInactive && globalThis.__zwFrameInactive(_k439tw)) return _k439tw;
+      var _k439ts = t._zwRealmWin || null;
+      if (_k439ts && globalThis.__zwFrameInactive && globalThis.__zwFrameInactive(_k439ts)) return _k439ts;
+      return null;
+    } catch (_eK439it) { return null; }
+  };
   function _zwRemoveIframeWindowClientForNode(node) {
     if (!node || node.__zwIsText || typeof _realTag !== 'function') return;
     var seen = {};
@@ -7297,27 +7336,36 @@
           // === w 断言落空）。本臂只提取名字供**印记后缀**（属性写入由脚本体
           // 自带）；bare 臂语义不变。
           if (!_k70Imp) {
-            var _k117hMem = /^(?:self|window)\.([A-Za-z_$][\w$]*)\s*=(?![=>])/.exec(rest206);
-            if (_k117hMem) nm206 = 'self.' + _k117hMem[1];
+            // 刀k439：成员赋值臂扩 `parent.`/`top.` 前缀——WPT not-fully-active 族
+            // srcdoc 跨域出口形态（`parent.target = new EventTarget()`、
+            // `parent.callback = () => {...}`、`parent.callbackObject = {...}`）：
+            // 值在帧域创建、落主窗属性，无印则 callback/target 域门（part03 fire/
+            // part05 通用派发）永不可达。印记语义同 self/window 臂：值创建域＝
+            // 帧 win（形参 window），目标对象前缀只决定读取表达式。
+            var _k117hMem = /^((?:self|window|parent|top))\.([A-Za-z_$][\w$]*)\s*=(?![=>])/.exec(rest206);
+            if (_k117hMem) nm206 = _k117hMem[1] + '.' + _k117hMem[2];
           }
         }
       }
       if (nm206 && /^[A-Za-z_$][\w$]*$/.test(nm206)) names206[nm206] = 1;
-      else if (nm206 && /^self\.[A-Za-z_$][\w$]*$/.test(nm206)) names206[nm206] = 1;
+      else if (nm206 && /^(?:self|window|parent|top)\.[A-Za-z_$][\w$]*$/.test(nm206)) names206[nm206] = 1;
     }
     var exportSuffix206 = '';
     for (var k206 in names206) {
       if (Object.prototype.hasOwnProperty.call(names206, k206)) {
-        // 刀117h：成员赋值形态（`self.X = ...`）——属性已由脚本体落 win（self=win
-        // 形参），此处只补 realm 印记（裸名臂的 window["X"]= 导出会重复写同一值，
-        // 等价但冗余；且 bare 形态的 typeof 守卫在 X 未定义时静默跳过，成员形态
-        // 须读 self["X"]）。印记对象与 bare 臂同形：_zwRealmWin + __zwRealmOf。
-        if (/^self\./.test(k206)) {
-          var _k117hName = k206.slice(5);
-          exportSuffix206 += ';try{if(self["' + _k117hName + '"]!==undefined&&self["' + _k117hName + '"]!==null){' +
-            'self["' + _k117hName + '"]._zwRealmWin=window;' +
+        // 刀117h：成员赋值形态（`self.X = ...`）——属性已由脚本体落目标对象
+        //（self=win 形参；k439 扩 parent/top 前缀后读表达式随前缀），此处只补
+        // realm 印记（裸名臂的 window["X"]= 导出会重复写同一值，等价但冗余；且
+        // bare 形态的 typeof 守卫在 X 未定义时静默跳过，成员形态须读 obj["X"]）。
+        // 印记对象与 bare 臂同形：_zwRealmWin + __zwRealmOf。
+        if (/^(?:self|window|parent|top)\./.test(k206)) {
+          var _k117hDot = k206.indexOf('.');
+          var _k117hObj = k206.slice(0, _k117hDot);
+          var _k117hName = k206.slice(_k117hDot + 1);
+          exportSuffix206 += ';try{if(' + _k117hObj + '["' + _k117hName + '"]!==undefined&&' + _k117hObj + '["' + _k117hName + '"]!==null){' +
+            _k117hObj + '["' + _k117hName + '"]._zwRealmWin=window;' +
             'if(!globalThis.__zwRealmOf)globalThis.__zwRealmOf=new globalThis.Map();' +
-            'globalThis.__zwRealmOf.set(self["' + _k117hName + '"],window);}}catch(_zwE206m){}';
+            'globalThis.__zwRealmOf.set(' + _k117hObj + '["' + _k117hName + '"],window);}}catch(_zwE206m){}';
           continue;
         }
         // 刀70：导出值 realm 印记——srcdoc 顶层 function/隐式赋值产物的 callback
