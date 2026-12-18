@@ -27900,7 +27900,10 @@
             } catch (_e372w) { _r372hasW = false; }
             try { globalThis.event = event._zwOuterEvent; } catch (_e372g) {}
           }
-          var _r372pend = null;
+          // 刀k452（wptfyi-html）：throw 哨兵旗——null 值哨兵把 listener `throw null`
+          // 当「无异常」跳过上报（window-onerror-event-throw-null errorEvents 期望 1
+          // 实得 0；throw undefined 形态因 `undefined !== null` 侥幸通过，仅 null 破）。
+          var _r372pend = null, _r372threw = false;
           try {
             // 函数 listener: this=currentTarget；对象 listener: this=对象本身（spec EventListener invoke）。
             callable.call(typeof fn !== 'function' ? fn : ctx, event);
@@ -27912,6 +27915,7 @@
             if (_r187Realm && _r187Realm !== globalThis) {
               _zwReportListenerError(globalThis._zwWrapCallError(_e372ex, _r187Realm), _r187Realm);
             } else {
+              _r372threw = true;
               _r372pend = _e372ex;
             }
           } finally {
@@ -27920,7 +27924,7 @@
               if (_r372hasW) { try { _r187Realm.event = _r372wPrev; } catch (_e372wr) {} }
             }
           }
-          if (_r372pend !== null) {
+          if (_r372threw) {
           // js-dom M4 R113：spec inner invoke 步骤 11「report the exception」——spec
           // `report the exception` 的标准形态是 **fire an error event at window**（HTML
           // 「reporting exceptions」/runtime-script-error：ErrorEvent，message + error 字段），
