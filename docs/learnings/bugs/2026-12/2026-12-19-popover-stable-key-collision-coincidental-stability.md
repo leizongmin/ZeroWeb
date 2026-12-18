@@ -35,16 +35,22 @@ modules: engine
 
 ## 解决方案
 
-- 本面 parked：不做 shim 局部修复，四变体负结果与机制链存档
-  （`evidence/2026-12-19-k450-popover-focus-stable-key-collision.md`，本地不入库，
-  结论已同步控制面）。后续方向＝宿主侧 adopt 表移动失效（独立刀轮）。
+- 本面 parked：shim 四变体（k450）＋宿主侧去重臂占用者校验 v5（k451）全负结果
+  存档（`evidence/2026-12-19-k450-popover-focus-stable-key-collision.md` 与
+  `evidence/2026-12-19-k451-adopt-dedup-occupant-check-negative.md`，本地不入库，
+  结论已同步控制面）。v5 定谳＝查询时点占用者比对在 pre-drain 视图 stale 窗
+  双向不可靠（触发点 false-keep 与 corner cases false-reject 同窗并存），碰撞
+  继承不经 dedup 臂；确定性修复＝handle 键域迁移，k233 勘面已显式否决
+  （爆炸半径不可控）——面转永久挂账，不再作刀面候选。
 - **方法论**：①失败波勘根先用插桩拿机制铁证再动手（`__zwK450Trace` 门控插桩，
   页尾 collector 断言输出——runner 不回传 console/title，失败断言 message 是唯一
   可靠通道）；②双 div 复刻探针绿 ≠ 真页绿——真页共享槽动力学必须在全页验证，
   每个修复变体重建 runner 后先跑目标页全量 tests 再下结论；③撤销 shim 改动后必须
   重建 runner 再跑基线验证（二进制里嵌的还是旧 shim，见
-  [[2026-12-01-wpt-runner-stale-binary-probe-mismatch]] 同源教训）；④四变体全负
-  结果本身是产出——阻止后续轮次重走死路。
+  [[2026-12-01-wpt-runner-stale-binary-probe-mismatch]] 同源教训）；④五变体全负
+  结果本身是产出——阻止后续轮次重走死路；⑤位置键身份模型上，查询时点的
+  「占用者校验」类信号不可用：注册时点视图滞后使 keep/reject 双向皆错，
+  唯一可靠站位是 journal apply 尾（节点移动事实落定处）。
 
 ## 要点
 
