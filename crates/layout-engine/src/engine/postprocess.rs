@@ -3632,10 +3632,26 @@ pub(super) fn fix_rtl_abspos_static_position(root: &mut LayoutBox, styles: &Hash
 /// 终绘多加一份父 border——WPT abspos-non-replaced-width-margin-000 all-auto 组 +29 =
 /// 静态中间层 border-left）。本 pass 先于 root/nested abspos pass（engine.rs 11.4），
 /// 被覆写臂的写值不受影响。env `ZW_ABSPOS_CB_BORDER=0` 关闭（kill-switch，default-on）。
-pub(super) fn fix_abspos_cb_border(root: &mut LayoutBox) {
+pub(super) fn fix_abspos_cb_border(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
     // OPTIMIZATION：kill-switch 进程级单读（R5108 教训：per-node env::var 热点）。
     static ON: OnceLock<bool> = OnceLock::new();
-    if *ON.get_or_init(|| std::env::var("ZW_ABSPOS_CB_BORDER").as_deref() != Ok("0")) {
+    // rk503c4b 刀④（css-writing-modes-3 §7.1 交换帧 + css-grid-1 §9.2）：竖排
+    // grid 容器跳过物理 border 剥除——其 abspos 子由 taffy grid abspos 分支放置，
+    // taffy 交换帧把 CSS 竖排 inset 映射进 taffy 纵轴，extract 交换回物理后
+    // taffy 计入的 border 已随轴转置，物理 (border_left, border_top) 剥除剥错
+    // 轴分量；常规臂（taffy 交换帧直出）不剥 border，两臂须同帧同约定
+    // （sizing-001 竖排四变体 abspos vs 常规恒 Δ(border-left, border-top) 实证
+    // ——taffy 帧两臂 grid_area 全等、分歧纯在本 pass，ZW_TAFFY_ABSPOS_DEBUG
+    // 插桩直读）。竖排 flex 等非 grid 容器维持剥除：其 abspos 子走 R6915
+    // postprocess 通道（物理 content-frame 约定，R6917/R6918 vertWM 钉测＝上游
+    // testharness 期望换算背书，刀面 A/B +29 钉回归实证不可外溢）。htb 域不动
+    // （R1398/R5378 零扰动）。匿名盒（无 node_id/无 style）按非 grid 剥旧约定。
+    let vertical_grid = root.writing_mode.is_vertical_block_flow()
+        && root
+            .node_id
+            .and_then(|id| styles.get(&id))
+            .is_some_and(|s| matches!(s.display, DisplayValue::Grid | DisplayValue::InlineGrid));
+    if *ON.get_or_init(|| std::env::var("ZW_ABSPOS_CB_BORDER").as_deref() != Ok("0")) && !vertical_grid {
         let bl = root.border_left;
         let bt = root.border_top;
         if bl > 0.0 || bt > 0.0 {
@@ -3649,7 +3665,7 @@ pub(super) fn fix_abspos_cb_border(root: &mut LayoutBox) {
     }
     // 递归（深层 positioned/static 祖先各自处理其直接 abspos/fixed 子）
     for child in &mut root.children {
-        fix_abspos_cb_border(child);
+        fix_abspos_cb_border(child, styles);
     }
 }
 

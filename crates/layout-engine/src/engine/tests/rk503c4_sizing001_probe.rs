@@ -10,7 +10,9 @@
 //!    由 grid area 决定（§9.2/§10.2），§10.3.7 纯流右缘镜像不适用（col2 子 140 应 40）。
 //! Chromium oracle（R-k503 探针法）两臂逐项相等；ZW fit-content 语义差（wrapped
 //! longest-line 80 vs Chromium min(max-content, available) 100）两臂共享，不进契约。
-//! 竖排四变体（vlr/vrl ± rtl）两臂仍分歧——taffy 竖排 grid banding 未建模 FIXME 挂账。
+//! 竖排四变体（vlr/vrl ± rtl）两臂经刀③（grid 容器 restack 排除）/刀④
+//! （fix_abspos_cb_border 竖排门控）后自洽；对 Chromium 仍分歧（banding、区钳制、
+//! 逻辑尺寸映射）两臂共享，FIXME 挂账不进契约。
 
 use crate::engine::LayoutEngine;
 use crate::types::LayoutBox;
@@ -121,6 +123,85 @@ fn rk503c4_sizing001_htb_rtl_arm_parity() {
             (40.0, 0.0, 60.0, 30.0),
             (120.0, 25.0, 80.0, 20.0),
             (40.0, 25.0, 60.0, 30.0),
+        ],
+    );
+}
+
+/// 竖排变体两臂奇偶断言（content 相对系，±0.5）：x/y/width 逐项钉值，height 仅断
+/// 两臂相等——rtl 变体两臂高 1000000＝竖排+rtl 文本测量 NaN→钳制伪影（rk503c4b
+/// 归因 (A) inline 测量独立簇挂账），不冻结钳制常数。
+fn assert_vertical_arm_parity(grid_extra: &str, expected: &[(f32, f32, f32)]) {
+    let abs_arm = layout_items(true, grid_extra);
+    let reg_arm = layout_items(false, grid_extra);
+    assert_eq!(abs_arm.len(), 4, "abspos 臂应得 4 item 盒，实际 {abs_arm:?}");
+    assert_eq!(reg_arm.len(), 4, "常规臂应得 4 item 盒，实际 {reg_arm:?}");
+    for (i, ((ax, ay, aw, ah), (rx, ry, rw, rh))) in abs_arm.iter().zip(reg_arm.iter()).enumerate() {
+        assert!(
+            (ax - rx).abs() < 0.5 && (ay - ry).abs() < 0.5 && (aw - rw).abs() < 0.5 && (ah - rh).abs() < 0.5,
+            "变体 [{grid_extra}] item{i} 两臂分歧：abspos ({ax},{ay},{aw},{ah}) vs 常规 ({rx},{ry},{rw},{rh})"
+        );
+    }
+    for (i, ((ex, ey, ew), (ax, ay, aw, _ah))) in expected.iter().zip(abs_arm.iter()).enumerate() {
+        assert!(
+            (ex - ax).abs() < 0.5 && (ey - ay).abs() < 0.5 && (ew - aw).abs() < 0.5,
+            "变体 [{grid_extra}] item{i} 期望 ({ex},{ey},{ew})，实测 ({ax},{ay},{aw})"
+        );
+    }
+}
+
+/// 竖排两臂自洽基带（rk503c4b 刀③/刀④ 钉测）：四变体 item x/y/width 两臂同值。
+/// 当前共享 quirk 值（对 Chromium 分歧挂账）：inline 带 x 14/39（区带未建模、
+/// border 转置 inset 直出），块带 y 随 writing-mode/direction 变体位移；
+/// width 10＝max-content 未按区钳（归因 (B)）。仅守两臂自洽（reftest 契约），
+/// Chromium 契约值不进断言。
+#[test]
+fn rk503c4_sizing001_vlr_ltr_arm_parity() {
+    assert_vertical_arm_parity(
+        "writing-mode: vertical-lr;",
+        &[
+            (14.0, 18.0, 10.0),
+            (14.0, 118.0, 10.0),
+            (39.0, 18.0, 10.0),
+            (39.0, 118.0, 10.0),
+        ],
+    );
+}
+
+#[test]
+fn rk503c4_sizing001_vlr_rtl_arm_parity() {
+    assert_vertical_arm_parity(
+        "writing-mode: vertical-lr; direction: rtl;",
+        &[
+            (14.0, 198.0, 10.0),
+            (14.0, 88.0, 10.0),
+            (39.0, 198.0, 10.0),
+            (39.0, 88.0, 10.0),
+        ],
+    );
+}
+
+#[test]
+fn rk503c4_sizing001_vrl_ltr_arm_parity() {
+    assert_vertical_arm_parity(
+        "writing-mode: vertical-rl;",
+        &[
+            (14.0, 18.0, 10.0),
+            (14.0, 118.0, 10.0),
+            (39.0, 18.0, 10.0),
+            (39.0, 118.0, 10.0),
+        ],
+    );
+}
+
+#[test]
+fn rk503c4_sizing001_vrl_rtl_arm_parity() {
+    assert_vertical_arm_parity(
+        "writing-mode: vertical-rl; direction: rtl;",
+        &[
+            (14.0, 118.0, 10.0),
+            (14.0, 58.0, 10.0),
+            (39.0, 118.0, 10.0),
+            (39.0, 58.0, 10.0),
         ],
     );
 }

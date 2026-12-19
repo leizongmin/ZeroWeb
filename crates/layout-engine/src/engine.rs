@@ -1762,8 +1762,9 @@ impl LayoutEngine {
         // 仅对 inline-level relative 元素应用偏移，避免 block-level 元素双重偏移。
         apply_relative_offsets_inline(&mut root_box, styles);
 
-        // R1398：修正 abspos CB-border 偏移（taffy 把 positioned 祖先 border 计入 abspos loc）。
-        fix_abspos_cb_border(&mut root_box);
+        // R1398：修正 abspos CB-border 偏移（taffy 把 positioned 祖先 border 计入 abspos loc；
+        // rk503c4b 刀④ 竖排 grid 容器例外——taffy grid abspos 分支交换帧 border 已转置）。
+        fix_abspos_cb_border(&mut root_box, styles);
         // R3905（CSS2 §10.3.7）：rtl CB 中全-auto inset abspos 静态位置镜像（左缘贴 CB 右缘）。
         fix_rtl_abspos_static_position(&mut root_box, styles);
 
