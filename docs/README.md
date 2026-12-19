@@ -30,6 +30,7 @@
 | [goal/zero-web/master.md](goal/zero-web/master.md) | 当前实现状态与里程碑控制面 |
 | [goal/rendering-compat.md](goal/rendering-compat.md) | 渲染兼容性（reftest / WPT 兼容性）执行控制面与进展记录 |
 | [goal/README.md](goal/README.md) | 各专项 goal 入口 |
+| [Range 增量端点索引预研](research/research-zeroweb-range-incremental-endpoint-index-2026-12-20.md) | 节点/祖先索引、Selection/GC 契约与回归验收；尚未实施 |
 | [research/rust-cross-platform-browser-research.md](research/rust-cross-platform-browser-research.md) | 早期技术路线与许可证调研 |
 
 ## 治理与发布
