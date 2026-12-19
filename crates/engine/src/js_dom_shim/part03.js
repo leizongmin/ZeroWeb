@@ -8751,6 +8751,17 @@
               // MIME 真实端点面 spec 无 MIME 检查步 → 放行。
               _zwMimeOk = !(_doc96 && _srcAbs96 === _doc96);
             }
+            // 刀block-mime：blocked script MIME essence 名单（Blink/Gecko 脚本
+            // 媒体 MIME 阻断集——无 nosniff 亦拦；block-mime-as-script 判据面：
+            // text/csv、audio/*、video/*、image/* → 元素 error；text/html、
+            // text/plain 与 JS MIME 放行）。essence 归一 parse-a-MIME-type 形
+            //（`;` 前剥离、trim、ASCII 小写——大小写/参数变体同拦）。后置——
+            // 不被上方 src==doc 拒绝臂赋值覆写回 true。
+            //   https://mimesniff.spec.whatwg.org/#parse-a-mime-type
+            var _ess96a = String(_ct96).split(';')[0].trim().toLowerCase();
+            if (_ess96a === 'text/csv' || /^(audio|video|image)\//.test(_ess96a)) {
+              _zwMimeOk = false;
+            }
           }
           // legacy extract an encoding：extract 成功且有 charset 参数时有效 label 胜
           // charset 属性（fetch-a-classic-script「intentionally ignores the MIME type

@@ -265,6 +265,38 @@ pub(crate) fn route_fetch_method(
     }))
 }
 
+/// fetch/api/resources/script-with-header.py 臂——上游 7 行 handler 1:1
+///（CT = `?mime=` 原样；body = `?content=empty` → '' 否则
+/// `console.log('Script loaded')`；无其他头注入）。block-mime-as-script 动态
+/// classic 臂端点（此前语料缺席——fetch 404 使 20「fail」腿误绿、2「load」腿
+/// 翻红）；blocked script MIME essence 的阻断裁决在 shim 动态 classic 门
+///（part03 _zwPrepareSrcScriptGate MIME 门名单臂），本臂仅供给端点头体。
+///   https://github.com/web-platform-tests/wpt/blob/master/fetch/api/resources/script-with-header.py
+pub(crate) fn route_script_with_header(
+    _ctx: &PyEndpointCtx,
+    _clean: &str,
+    path_part: &str,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
+    let query = path_part.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let mime = wpt_query_value(query, "mime").unwrap_or_else(|| "text/plain".into());
+    let body = if wpt_query_value(query, "content").as_deref() == Some("empty") {
+        ""
+    } else {
+        "console.log('Script loaded')"
+    };
+    let mut headers: Vec<(String, String)> = Vec::new();
+    headers.push(("content-type".into(), mime));
+    wpt_add_fetch_metadata(&mut headers, req, 200);
+    Some(Ok(zero_engine::fetch_bridge::FetchResponse {
+        status: 200,
+        status_text: "OK".to_string(),
+        headers,
+        body: body.to_string(),
+        body_bytes: Some(body.as_bytes().to_vec()),
+    }))
+}
+
 /// echo-headers.py（Suffix 谓词引入） 臂——注册表切片四迁入，体逐字节保持。
 pub(crate) fn route_echo_headers(
     _ctx: &PyEndpointCtx,

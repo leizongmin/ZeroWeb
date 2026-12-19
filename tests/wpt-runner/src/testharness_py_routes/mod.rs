@@ -420,6 +420,12 @@ fn py_routes() -> &'static [PyRoute] {
             matches: PyRouteMatch::Exact("fetch/api/resources/method.py"),
             handle: route_fetch_method,
         },
+        // 刀block-mime：fetch/api/resources/script-with-header.py 端点臂（上游 7 行
+        // handler 1:1——block-mime-as-script 动态 classic 臂取回面，fetch 通道）。
+        PyRoute {
+            matches: PyRouteMatch::Exact("fetch/api/resources/script-with-header.py"),
+            handle: route_script_with_header,
+        },
         PyRoute {
             matches: PyRouteMatch::Custom(pred_xhr_authentication),
             handle: route_xhr_authentication,
