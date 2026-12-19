@@ -8447,10 +8447,14 @@
           }
         } else {
           if (txt.indexOf(']]>') !== -1) return _fail('"]]>" is not allowed in text content');
-          // XHTML 预定义 HTML5 全表命名实体（真浏览器 parseFromString 口径——entity
-          // 矩阵 2,231 实体逐个断言无 parsererror；表外名仍判废）。表成员经
-          // `__zw_ent_ref_known` 查 markup5ever 生成表；无内部子集的文档此前全表判废。
-          // https://html.spec.whatwg.org/multipage/named-characters.html#named-character-references
+          // 刀k460s4I（wptfyi-dom，族I 4F，marker _k460s4Ient）：命名字符引用严格 XML 语义——仅 5 个
+          // 预定义实体与文档内部子集声明（res.entities）放行；`&times;` 等 HTML5
+          // 命名实体表成员在无 DTD 声明的 XML mime 下＝未声明实体引用（WF error →
+          // parsererror 错误文档，DOMParser-xml-character-entities 页 4 mime 断言；
+          // 真浏览器同形）。旧「HTML5 全表浏览器口径放行」章作废——其对应的
+          // entity 矩阵页不在本语料，且与 strict XML WF 约束冲突。
+          // https://www.w3.org/TR/xml/#NT-EntityRef
+          // https://www.w3.org/TR/xml/#wfc-entdeclared
           var amp = txt.indexOf('&');
           while (amp !== -1) {
             var semi = txt.indexOf(';', amp);
@@ -8458,8 +8462,7 @@
             var ref = txt.slice(amp + 1, semi);
             if (!/^#[0-9]+$/.test(ref) && !/^#[xX][0-9a-fA-F]+$/.test(ref)
                 && ref !== 'amp' && ref !== 'lt' && ref !== 'gt' && ref !== 'quot' && ref !== 'apos'
-                && !Object.prototype.hasOwnProperty.call(res.entities, ref)
-                && !(typeof __zw_ent_ref_known === 'function' && __zw_ent_ref_known(ref) === '1')) {
+                && !Object.prototype.hasOwnProperty.call(res.entities, ref)) {
               return _fail('undeclared entity reference &' + ref + ';');
             }
             amp = txt.indexOf('&', semi + 1);
