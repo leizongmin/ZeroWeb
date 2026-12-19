@@ -2758,11 +2758,86 @@ pub(crate) fn orthog_reverse_block_extent(
     doc: &zero_dom::Document,
     styles: &HashMap<NodeId, ComputedStyle>,
     inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
+    icb_inline: f32,
+    unconstrained: &mut HashSet<NodeId>,
 ) {
     if std::env::var("ZW_ORTHO_REVERSE_EXTENT").as_deref() == Ok("0") {
         return;
     }
-    orthog_reverse_extent_walk(root, doc, styles, inline_fonts, false);
+    orthog_reverse_extent_walk(root, doc, styles, inline_fonts, None, icb_inline, unconstrained);
+}
+
+/// 刀⑨：正交子行内轴可用空间（css-writing-modes-3 §7.3.1/§7.3.2 orthogonal-auto）。
+/// CB（父）块尺寸 definite 即其值本体（stretch-fit 用 CB 值，**无 ICB 钳**——
+/// 021 large-parent 720 → 630 直通）；indefinite 走 fallback 三取最小：① CB
+/// inner max（fixed）被 inner min（fixed）地板、② 最近祖先 scrollport 内高
+///（fixed）或其 min/max 钳 ICB 基（capped/floored 子句，022 article 形）、
+/// ③ ICB 行内尺寸。
+#[derive(Clone, Copy)]
+enum OrthoInlineAvail {
+    /// CB 块尺寸 definite（style height 定值 → used content 高，已含 min/max 钳）。
+    Definite(f32),
+    /// CB indefinite → fallback 候选集。
+    Fallback {
+        cb_min: Option<f32>,
+        cb_max: Option<f32>,
+        scroll: Option<OrthoScrollAvail>,
+    },
+}
+
+/// 刀⑨：祖先 scrollport 行内轴约束（css-overflow-3 §2.1 非 visible 即 scroll
+/// 容器；最近祖先胜——外层 scrollport 被内层覆盖）。
+#[derive(Clone, Copy)]
+enum OrthoScrollAvail {
+    /// scrollport 内高 fixed（style height 定值 → used content 高）。
+    Fixed(f32),
+    /// scrollport 内高 indefinite——其 inner max/min（fixed）钳 ICB 基
+    ///（§7.3.1 capped/floored 子句）。
+    Clamped { min: Option<f32>, max: Option<f32> },
+}
+
+fn ortho_px_len(v: &LengthValue) -> Option<f32> {
+    match v {
+        LengthValue::Px(x) if x.is_finite() => Some(*x as f32),
+        _ => None,
+    }
+}
+
+/// fallback 三取最小（Definite 直通）。None 候选不计入；③ ICB 恒在。
+fn ortho_inline_avail_value(avail: OrthoInlineAvail, icb_inline: f32) -> Option<f32> {
+    match avail {
+        OrthoInlineAvail::Definite(v) => Some(v),
+        OrthoInlineAvail::Fallback { cb_min, cb_max, scroll } => {
+            let mut best = icb_inline;
+            // ① CB inner max 被 inner min 地板（§7.3.1 floored-by；min 胜 max 同
+            // CSS2 §10.7 用值律）。
+            match (cb_max, cb_min) {
+                (Some(mx), mn) => best = best.min(mx.max(mn.unwrap_or(0.0))),
+                (None, Some(mn)) => best = best.min(mn),
+                (None, None) => {}
+            }
+            // ② 最近祖先 scrollport：fixed 即其值；indefinite 用 min/max 钳 ICB 基。
+            match scroll {
+                Some(OrthoScrollAvail::Fixed(v)) => best = best.min(v),
+                Some(OrthoScrollAvail::Clamped { min, max }) => {
+                    let base = match max {
+                        Some(mx) => icb_inline.min(mx).max(min.unwrap_or(0.0)),
+                        None => icb_inline.max(min.unwrap_or(0.0)),
+                    };
+                    best = best.min(base);
+                }
+                None => {}
+            }
+            Some(best)
+        }
+    }
+}
+
+/// 刀⑨ kill-switch（`ZW_ORTHO_INLINE_CLAMP=0` 关闭）。OnceLock 纪律同
+/// [`ortho_vfix_enabled`]。
+fn ortho_inline_clamp_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("ZW_ORTHO_INLINE_CLAMP").as_deref() != Ok("0"))
 }
 
 /// R5467 缺陷 2¹⁶（css-writing-modes-3 §7.1 viv × CSS2 §10.6.2，2026-12-05
@@ -3389,14 +3464,22 @@ fn orthog_mixed_vrl_container_extent(c: &mut LayoutBox, styles: &HashMap<NodeId,
     }
 }
 
+#[allow(clippy::too_many_arguments)] // 刀⑨ 约束/ICB/paint 集下穿（R4453 同例）
 fn orthog_reverse_extent_walk(
     b: &mut LayoutBox,
     doc: &zero_dom::Document,
     styles: &HashMap<NodeId, ComputedStyle>,
     inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
-    ancestor_vertical: bool,
+    scroll_in: Option<OrthoScrollAvail>,
+    icb_inline: f32,
+    unconstrained: &mut HashSet<NodeId>,
 ) {
-    let in_vertical = ancestor_vertical || b.writing_mode.is_vertical_block_flow();
+    use zero_css_parser::values::LengthValue;
+    // 刀⑨：竖排上下文逐盒判定（正交是局部父子关系，css-writing-modes-3 §7）——
+    // 旧 R5471 粘性 `ancestor_vertical ||` 让 v-lr 根（available-size-021 html）
+    // 把整棵 htb 中继链标成竖排域，extent_child 全程跳过、钳臂与 R5471 臂双失
+    //（实测 021 行 2-6/9 aside 塌 5940 intrinsic）；htb 中继后上下文回到水平。
+    let in_vertical = b.writing_mode.is_vertical_block_flow();
     // R5471：父（CB）display——行内轴 fit-content 约束只属普通块流 CB（§7.3
     // orthogonal-auto 的 available = containing block 物理向尺寸）；grid/flex/
     // table 等格式化上下文的 item extent = 轨道基/测量闭包输入（css-grid-1
@@ -3406,6 +3489,31 @@ fn orthog_reverse_extent_walk(
         .node_id
         .and_then(|pid| styles.get(&pid))
         .is_some_and(|ps| matches!(ps.display, DisplayValue::Block | DisplayValue::ListItem));
+    // 刀⑨：本盒作 CB 的行内轴可用（§7.3.1/§7.3.2）＋ scrollport 分类（最近
+    // 祖先胜，css-overflow-3 §2.1 非 visible 即 scroll 容器）。
+    let cb_style = b.node_id.and_then(|pid| styles.get(&pid));
+    let scroll_for_children = match cb_style {
+        Some(ps)
+            if !matches!(ps.overflow_x, OverflowValue::Visible) || !matches!(ps.overflow_y, OverflowValue::Visible) =>
+        {
+            match &ps.height {
+                LengthValue::Px(_) => Some(OrthoScrollAvail::Fixed(b.content_height)),
+                _ => Some(OrthoScrollAvail::Clamped {
+                    min: ortho_px_len(&ps.min_height),
+                    max: ortho_px_len(&ps.max_height),
+                }),
+            }
+        }
+        _ => scroll_in,
+    };
+    let inline_avail = match cb_style.map(|ps| &ps.height) {
+        Some(LengthValue::Px(_)) => OrthoInlineAvail::Definite(b.content_height),
+        _ => OrthoInlineAvail::Fallback {
+            cb_min: cb_style.and_then(|ps| ortho_px_len(&ps.min_height)),
+            cb_max: cb_style.and_then(|ps| ortho_px_len(&ps.max_height)),
+            scroll: scroll_for_children,
+        },
+    };
     for child in &mut b.children {
         if !in_vertical {
             // R5471：父（CB）物理 content (宽, 高) 下传——行内轴约束（§7.3）与
@@ -3417,9 +3525,20 @@ fn orthog_reverse_extent_walk(
                 inline_fonts,
                 (b.content_width, b.content_height),
                 parent_display_block,
+                inline_avail,
+                icb_inline,
+                unconstrained,
             );
         }
-        orthog_reverse_extent_walk(child, doc, styles, inline_fonts, in_vertical);
+        orthog_reverse_extent_walk(
+            child,
+            doc,
+            styles,
+            inline_fonts,
+            scroll_for_children,
+            icb_inline,
+            unconstrained,
+        );
     }
 }
 
@@ -3519,6 +3638,7 @@ fn vrl_through_collapse_parts(ch: &LayoutBox, styles: &HashMap<NodeId, ComputedS
     Some((extent, eff_mr, eff_ml))
 }
 
+#[allow(clippy::too_many_arguments)] // 刀⑨ CB 约束/ICB/paint 集入参（R4453 同例）
 fn orthog_reverse_extent_child(
     c: &mut LayoutBox,
     doc: &zero_dom::Document,
@@ -3526,6 +3646,9 @@ fn orthog_reverse_extent_child(
     inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
     parent_content: (f32, f32),
     parent_display_block: bool,
+    inline_avail: OrthoInlineAvail,
+    icb_inline: f32,
+    unconstrained: &mut HashSet<NodeId>,
 ) {
     use zero_css_parser::values::LengthValue;
     if !c.writing_mode.is_vertical_block_flow() {
@@ -3542,22 +3665,6 @@ fn orthog_reverse_extent_child(
     };
     if !matches!(s.display, DisplayValue::Block | DisplayValue::ListItem) {
         return;
-    }
-    // 物理宽 auto/块轴关键字限定（物理属性不换轴存储，style.width = 物理宽）。
-    // R5467 挂账⑤（css-sizing-3 §5.2）：竖排反向域 width:min-content/max-content/
-    // fit-content(L) 的块轴值 = 内容块轴 extent——正交交换帧对该反向边无测量臂，
-    // 关键字域旧门 bail 保留 taffy 塌值 0 直通终局（kill-switch 探针实得 0；Auto
-    // 域由本臂 only-grow 回真值）。oracle 2026-12-04：块轴关键字 = 内容 extent、
-    // fit-content arg 无钳语义（fit-content(10px)/fit-content(50px) 终局 = extent
-    // 20/60，min-content≡max-content≡auto）。关键字域双向写（塌 0 撤回真值，撤
-    // only-grow）；Auto 域维持 only-grow（R5467 缺陷 2 口径，语义已对域不收缩）。
-    // 显式 Px/%/stretch 维持不触。
-    let is_width_keyword = matches!(
-        s.width,
-        LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
-    );
-    if !matches!(s.width, LengthValue::Auto) && !is_width_keyword {
-        return; // 显式宽/stretch 域 FIXME
     }
     // 流内块级子 bail（块子嵌套 extent 递归域 FIXME）；inline 元素子放行——collect
     // 竖排不走 FLAT_CHILD_WALK（collect_items :1555），span 等经 build_flatten_run_
@@ -3582,6 +3689,96 @@ fn orthog_reverse_extent_child(
             None => true,
         }
     });
+    // 刀⑨（css-writing-modes-3 §7.3.1/§7.3.2 orthogonal-auto，available-size-021/
+    // 022 + rk520 矩阵）：htb 链内 vrl aside height:auto 的行内轴（物理高）自约束
+    // ——R5471 臂纯文本叶门（无元素子）与下方显式宽早退双门不触，盒行内尺寸塌
+    // taffy 交换帧值（rk520 实测 junk 86/18 与 intrinsic 5347/5415 两族）。盒
+    // border-box = 可用 − 行内轴 margin；content = IFC INFINITY 单列真值与可用
+    //（−frame_v）取 min——junk 值不可信，恒重测；定宽 + overflow:hidden 下「单列
+    // 纵溢 + 盒裁」与 ref「约束断列 + 盒裁」像素等价。paint 入 2¹⁹ 无约束列断集
+    //（stored 深度同 junk 不可信；通道按 node id 域不相交：本臂反向域，2¹⁹ viv 域）。
+    // gate：父普通块流 CB（Block/ListItem，R5471 同门）＋height Auto＋无流内块级子
+    //（2¹⁰ extent fold 域不相交）。kill-switch `ZW_ORTHO_INLINE_CLAMP=0`。
+    let clamp_avail = if ortho_inline_clamp_enabled()
+        && parent_display_block
+        && matches!(s.height, LengthValue::Auto)
+        && !has_in_flow_block_child
+    {
+        ortho_inline_avail_value(inline_avail, icb_inline).filter(|v| v.is_finite() && *v > 0.5)
+    } else {
+        None
+    };
+    if let Some(avail) = clamp_avail {
+        let pct_base = parent_content.0;
+        let resolve_m = |value: &LengthValue| -> f32 {
+            match value {
+                LengthValue::Px(v) => *v as f32,
+                LengthValue::Percentage(f) => (f / 100.0 * pct_base as f64) as f32,
+                _ => 0.0,
+            }
+        };
+        let avail_border = avail - resolve_m(&s.margin_top) - resolve_m(&s.margin_bottom);
+        let frame_v = c.border_top + c.border_bottom + c.padding_top + c.padding_bottom;
+        if avail_border > 0.5 {
+            // 真值单列量测（INFINITY = max-content 列深，2¹⁸ heal 同口径）：
+            // 盒行内尺寸 = min(内容 extent, 可用)（§7.3.2 fit-content ≤ stretch-fit）。
+            let own_wm_rtl = matches!(c.writing_mode, WritingModeValue::VerticalRl);
+            let mut ctx = crate::inline::InlineFormattingContext::new(f32::INFINITY)
+                .with_vertical(true)
+                .with_vertical_rtl(own_wm_rtl)
+                .with_preserve_whitespace(crate::inline_finalization::resolve_preserve_for_ifc_measure(Some(s)))
+                .with_break_at_newline(crate::inline_finalization::resolve_break_at_newline_for_ifc_measure(
+                    Some(s),
+                ))
+                .with_vertical_central_baselines(crate::inline_finalization::collect_vertical_central_baselines(
+                    c, styles,
+                ));
+            ctx = crate::inline_finalization::configure_inline_fonts(ctx, inline_fonts, false);
+            ctx.layout(doc, id, styles);
+            if !ctx.lines.is_empty() {
+                let extent = ctx
+                    .all_fragments()
+                    .iter()
+                    .map(|f| f.y + f.height)
+                    .fold(0.0_f32, f32::max);
+                if extent.is_finite() && extent > 0.5 {
+                    let new_content = extent.min((avail_border - frame_v).max(0.0));
+                    if (new_content + frame_v - c.height).abs() > 0.5 {
+                        c.height = new_content + frame_v;
+                        c.content_height = new_content;
+                    }
+                    // 2¹⁹ paint 通道标记仅定宽（Px）域：折列域（width Auto/关键字，
+                    // R5471/宽度臂写 Σ 列宽）ref 画的就是多列，标记单列反而毁 002。
+                    if matches!(s.width, LengthValue::Px(_)) {
+                        unconstrained.insert(id);
+                    }
+                }
+            }
+        }
+    }
+    // 物理宽 auto/块轴关键字限定（物理属性不换轴存储，style.width = 物理宽）。
+    // R5467 挂账⑤（css-sizing-3 §5.2）：竖排反向域 width:min-content/max-content/
+    // fit-content(L) 的块轴值 = 内容块轴 extent——正交交换帧对该反向边无测量臂，
+    // 关键字域旧门 bail 保留 taffy 塌值 0 直通终局（kill-switch 探针实得 0；Auto
+    // 域由本臂 only-grow 回真值）。oracle 2026-12-04：块轴关键字 = 内容 extent、
+    // fit-content arg 无钳语义（fit-content(10px)/fit-content(50px) 终局 = extent
+    // 20/60，min-content≡max-content≡auto）。关键字域双向写（塌 0 撤回真值，撤
+    // only-grow）；Auto 域维持 only-grow（R5467 缺陷 2 口径，语义已对域不收缩）。
+    // 显式 Px/%/stretch 维持不触。
+    let is_width_keyword = matches!(
+        s.width,
+        LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+    );
+    if !matches!(s.width, LengthValue::Auto) && !is_width_keyword {
+        return; // 显式宽/stretch 域 FIXME
+    }
+    // 流内块级子 bail（块子嵌套 extent 递归域 FIXME）；inline 元素子放行——collect
+    // 竖排不走 FLAT_CHILD_WALK（collect_items :1555），span 等经 build_flatten_run_
+    // for_element 整子树扁平化成 run，与本臂 IFC 折列同源（词边界断行；D 域探针
+    // 2026-12-04：span 包裹长文本终局趟 depth=20 单 run 正常折 4 列，旧门 bail 致
+    // extent 停留 taffy 交换帧塌缩值 20、子内容 80 溢出裁切 = R5467 缺陷 2⁵）。
+    // float/abs/fixed 子照旧不计数（float 文本脱流不入容器列宽度量，CSS2 §9.5）。
+    // 匿名载体（无 node_id）保守 bail。
     if has_in_flow_block_child {
         // R5467 缺陷 2¹⁰（css-writing-modes-4 §7.1 交换帧轴约定错位，2026-12-04
         // block-child-div oracle 定谳，run.md 20:23 侦察段）：含**流内块级子**的

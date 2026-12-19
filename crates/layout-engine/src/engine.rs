@@ -2070,12 +2070,17 @@ impl LayoutEngine {
         // 块级竖排子 auto 物理宽 = 自身 IFC Σ 列宽（行数 × 行高，oracle 单行 20/三行
         // 60）——正交交换帧对该边无测量臂，竖排 p 物理宽塌 taffy 值 0。须在
         // compute_final 之后（列断深度 = content_height 终局可信）。kill-switch
-        // `ZW_ORTHO_REVERSE_EXTENT=0`。
+        // `ZW_ORTHO_REVERSE_EXTENT=0`。刀⑨（css-writing-modes-3 §7.3.1/§7.3.2
+        // orthogonal-auto，available-size-021/022）：行内轴自约束（CB definite 无
+        // ICB 钳 / fallback 三取最小，kill-switch `ZW_ORTHO_INLINE_CLAMP=0`）——
+        // `icb_inline` = 视口高（竖排子行内轴），标记集复用 2¹⁹ paint 无约束通道。
         crate::vertical_block_flow::orthog_reverse_block_extent(
             &mut root_box,
             doc,
             styles,
             self.inline_font_context(&font_overrides),
+            self.viewport_height,
+            &mut viv_leaf_ifc_set,
         );
 
         // R5432（css-overflow-4 §block-ellipsis × CSS2 §10.3.8）：clamp 容器几何同步
