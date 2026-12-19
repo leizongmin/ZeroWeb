@@ -1589,7 +1589,22 @@
       abortSeen: false,  // 中止/写拒已判（resume cb no-op 防 buffer 复活）
       drainPend: false,  // 重入窗内嵌套 write 待 drain 标
       deferQueue: [],    // defer 外链元素（close 终局 task 串行执行域）
+      // 刀k461b（wptfyi-dom）：流开启时容器所属文档（下方赋值）——parser
+      // document／intended document 固定于流开启时点（flushStashS 执行门消费，
+      // marker _k461b）。
+      docAtOpen: null,
     };
+    // 刀k461b（wptfyi-dom）_k461b：intended document 捕获——流式方法 parser
+    // document 固定于流开启时点（方法调用时容器所属文档）。parser-inserted
+    // script 的 intended document 随 parser 不随元素移动；目标中途移入他文档后
+    // 物化产物 node document（随插入容器文档）与 intended 分叉，
+    // prepare-the-script-element 于 intended ≠ node document 早退＝不执行
+    //（flushStashS 执行门消费）。
+    // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+    try {
+      stateS.docAtOpen = (containerS && containerS.ownerDocument)
+        ? containerS.ownerDocument : null;
+    } catch (_eDocOpen461b) { stateS.docAtOpen = null; }
     // k369：shadow 容器判定（shadow 容器流内联臂跳 currentScript 栈窗——F6 案
     // shadow 内 currentScript 恒 null）。
     var inShadowS = false;
@@ -2263,6 +2278,22 @@
           // started」钉面＝入树＋already-started 印＋零执行）。
           // https://html.spec.whatwg.org/multipage/parsing.html#prepare-the-script-element
           if (!noExecRun && scriptsOnS) {
+            // 刀k461b（wptfyi-dom）_k461b：intended document 门——容器现属文档
+            // 已离开流开启文档（target 中途移入他文档）＝物化产物 node document
+            // （随插入容器文档）与 parser-inserted intended document（流开启
+            // 文档，stateS.docAtOpen 固定捕获）分叉，prepare-the-script-element
+            // 「intended document ≠ node document → return」＝**任一** window
+            // 都不执行（原 window 与新文档 window 双 false——真案 SVG-moved
+            // 195/196 双 assert_false 面）。已落位元素保留（parsing continues
+            // 断言面），仅跳过下方执行链；同文档移动不触发（零变化）；pre-move
+            // 冲刷脚本已按当时点执行（时点语义保持）。
+            // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+            try {
+              if (st.docAtOpen && st.container && st.container.ownerDocument
+                  && st.container.ownerDocument !== st.docAtOpen) {
+                return;
+              }
+            } catch (_eK461bGate) {}
             try { liveRun.__zwP15ScriptRan = true; } catch (_eRrRun) {}
             if (_p15Connected(st.container)) {
               // 刀k380b（wptfyi-dom，2026-12-14）：跨文档容器的宿主 iframe 活性
