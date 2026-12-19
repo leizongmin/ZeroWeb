@@ -5941,6 +5941,19 @@
         _zwParseIfaceBridges[tif] = br;
       }
       Object.setPrototypeOf(el, br);
+      // 刀k454（wptfyi-html，event-handler-no-browsing-context 6F）：k176 平台对象
+      // 身份登记补遗——薄文档（DOMParser parseFromString inert 文档）查询产物经
+      // 本咽喉嫁接接口原型链，但未入 k176 注册表：k123 品牌门 `_k123BrandOk`
+      //（Node.prototype.isPrototypeOf(o) + __zwK176StrictOk）对未登记产物恒
+      // false，on* IDL 访问器 lenient 读返 undefined（onclick 赋值被吞，回读
+      // 断言失败＋dispatch `self['on'+type]` 读不到 handler）。对照：
+      // createHTMLDocument/template contents 产物工厂已登记（k176 咽喉清单
+      // 「parser」指可变树 builders，薄快照查询产物漏网）。spec：解析文档产物是
+      // 平台对象，IDL 属性 receiver 合法。登记后 on* 走刀115 own 槽
+      // `_zwOnH_<type>` 语义（getter null 缺省＝inert 文档内容属性不编译、
+      // setAttribute('onclick') 后回读 null 面）。
+      // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes
+      try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(el); } catch (_eK176pe) {}
     } catch (_e114ch) {}
     return el;
   }
@@ -6380,6 +6393,107 @@
     return globalThis.Node.prototype.replaceChild.call(mt, n, o);
   };
   _zwParseEl.prototype.appendChild = function (n) { return this._ensureMutTree().appendChild(n); };
+  // 刀k454（wptfyi-html，document-without-browsing-context 1F「Mutation observer
+  // watching a DOMParser document」）：ParentNode 混入 own 面。解析元素包装器链上
+  // append/prepend/replaceChildren 旧解析到 Element.prototype 的 k80 路由占位
+  //（__zwK80Route——真实现只供 proxy trap 世界 per-instance 供给，_r117Install 只
+  // 补装 detached doc/docEl/body 三实例）——路由体读 this[name] 自命中 → TypeError
+  // Illegal invocation（probe zz-k454 chain walk 实证 Element.proto append=ROUTE、
+  // appendChild 正常）。own 面复用 this.appendChild/insertBefore/removeChild 基座
+  //（→ mut 树接线）；字符串参经 ownerDocument.createTextNode 铸 Text（spec
+  // ParentNode append 步骤 2-3 convert）；pre-insert 步 1 先摘旧父（appendChild
+  // 基座 _zwXmlNode.appendChild 已含摘除臂，此处防御重复）。MO：observe() 经 R189
+  // 分支对本形态（无 sel/handle）注册 `__r189:TAG:<seq>` 键——独立派发（R370/R189
+  // 同款 inline 扫描入列＋flush），仅命中该键的观察者受影响，既有 sel/handle/doc
+  // 站零变化。Element.prototype 路由占位不动——「非平台对象 Illegal invocation」
+  // 钉面保持。
+  // https://dom.spec.whatwg.org/#dom-parentnode-append
+  // https://dom.spec.whatwg.org/#concept-node-pre-insert
+  function _zwPeMoNotifyChildList(self, added, removed) {
+    try {
+      if (!globalThis.__zw_mo_observers || !globalThis.__zw_mo_observers.length) return;
+      if (self._zwSeq === undefined) return;
+      var _k454key = '__r189:' + String(self.tagName) + ':' + String(self._zwSeq);
+      for (var oi = 0; oi < globalThis.__zw_mo_observers.length; oi++) {
+        var ob = globalThis.__zw_mo_observers[oi];
+        if (!ob._targets || !(ob._targets['h:' + _k454key] || ob._targets[_k454key])) continue;
+        var rec = Object.create(globalThis.MutationRecord.prototype);
+        // 刀89-A：IDL 成员字段 defineProperty own 直落（原型 accessor readonly
+        // set undefined＝赋值静默丢）。
+        Object.defineProperty(rec, 'type', { value: 'childList', writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(rec, 'target', { value: self, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(rec, 'addedNodes', { value: added, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(rec, 'removedNodes', { value: removed, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(rec, 'previousSibling', { value: null, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(rec, 'nextSibling', { value: null, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(rec, 'attributeName', { value: null, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(rec, 'attributeNamespace', { value: null, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(rec, 'oldValue', { value: null, writable: true, enumerable: true, configurable: true });
+        ob._records.push(rec);
+      }
+      if (typeof globalThis.__zw_mo_flush_lite === 'function') globalThis.__zw_mo_flush_lite();
+    } catch (_eK454mo) {}
+  }
+  _zwParseEl.prototype.append = function () {
+    var added = [];
+    for (var i = 0; i < arguments.length; i++) {
+      var c = arguments[i];
+      if (!c || typeof c !== 'object') {
+        var od = this._zwOwnerDoc;
+        c = (od && typeof od.createTextNode === 'function')
+          ? od.createTextNode(c == null ? 'null' : String(c))
+          : globalThis.document.createTextNode(c == null ? 'null' : String(c));
+      }
+      if (c && c.parentNode && c.parentNode.removeChild) {
+        try { c.parentNode.removeChild(c); } catch (_eK454rp) {}
+      }
+      this.appendChild(c);
+      added.push(c);
+    }
+    if (added.length) _zwPeMoNotifyChildList(this, added, []);
+  };
+  _zwParseEl.prototype.prepend = function () {
+    // spec prepend：逆序逐子 insertBefore 首子（前插后次子落其后＝原序保持）。
+    var added = [];
+    for (var i = arguments.length - 1; i >= 0; i--) {
+      var c = arguments[i];
+      if (!c || typeof c !== 'object') {
+        var od = this._zwOwnerDoc;
+        c = (od && typeof od.createTextNode === 'function')
+          ? od.createTextNode(c == null ? 'null' : String(c))
+          : globalThis.document.createTextNode(c == null ? 'null' : String(c));
+      }
+      if (c && c.parentNode && c.parentNode.removeChild) {
+        try { c.parentNode.removeChild(c); } catch (_eK454rp2) {}
+      }
+      this.insertBefore(c, this.firstChild || null);
+      added.push(c);
+    }
+    if (added.length) _zwPeMoNotifyChildList(this, added, []);
+  };
+  _zwParseEl.prototype.replaceChildren = function () {
+    // spec replace-all：先移除现有子再做插入（whatwg/dom#1045——校验在空 doc 上跑）。
+    var old = this.childNodes.slice();
+    for (var i = 0; i < old.length; i++) {
+      try { this.removeChild(old[i]); } catch (_eK454rc) {}
+    }
+    var added = [];
+    for (var j = 0; j < arguments.length; j++) {
+      var c = arguments[j];
+      if (!c || typeof c !== 'object') {
+        var od = this._zwOwnerDoc;
+        c = (od && typeof od.createTextNode === 'function')
+          ? od.createTextNode(c == null ? 'null' : String(c))
+          : globalThis.document.createTextNode(c == null ? 'null' : String(c));
+      }
+      if (c && c.parentNode && c.parentNode.removeChild) {
+        try { c.parentNode.removeChild(c); } catch (_eK454rp3) {}
+      }
+      this.appendChild(c);
+      added.push(c);
+    }
+    if (added.length || old.length) _zwPeMoNotifyChildList(this, added, old);
+  };
   _zwParseEl.prototype.removeChild = function (n) { return this._ensureMutTree().removeChild(n); };
   _zwParseEl.prototype.setAttribute = function (n, v) {
     var _k116nm = String(n);
@@ -6790,6 +6904,21 @@
     // target：AT_TARGET——capture listener 先。
     fireView(self, 2, true);
     fireView(self, 2, false);
+    // 刀k454（wptfyi-html，event-handler-no-browsing-context 1F）：on* 事件处理器
+    // target 期调用——旧只派 addEventListener listener（`view._zwEvLs`），IDL
+    // handler 不读（赋值/回读经刀115 own 槽 accessor 已通，dispatch 缺调用臂＝
+    // count 0）。经原型链 accessor 回读 own 槽 `_zwOnH_<type>`（function 才调用；
+    // inert 文档内容属性不编译 → getter null 缺省不调用＝「content attribute is
+    // not compiled」既有 P 面语义保持）。this/currentTarget = target（spec invoke
+    // at-target 步 currentTarget 语义）。异常吞（同 fireView listener 派既有口径）。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#the-event-handler-processing-algorithm
+    // https://dom.spec.whatwg.org/#concept-event-dispatch
+    var _k454h = self['on' + String(event.type)];
+    if (typeof _k454h === 'function') {
+      _zwEvSetM(event, 'currentTarget', self);
+      _zwEvSetM(event, 'eventPhase', 2);
+      try { _k454h.call(self, event); } catch (_eK454h) {}
+    }
     // bubble：近→远（path 逆序——最近父级先），仅 event.bubbles。doc 站最后。
     if (event.bubbles) {
       for (var bi = path.length - 1; bi >= 0; bi--) {

@@ -15380,6 +15380,14 @@
         var c = cs[_qj];
         if (!c) continue;
         if (c.nodeType === 3) h += String(c.nodeValue == null ? '' : c.nodeValue).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); // R308：与 _zwMEscapeText/host 序列化的 > 转义对齐（键一致性）
+        // 刀k454（wptfyi-html，serializing-cdata-in-html-document 1F）：CDATASection
+        // 视图节点（k381 `_ensureMutTree` 解码产物）按 Text 同款转义直出——DOM
+        // spec CDATASection 继承 Text，HTML fragment serialization「If current
+        // node is a Text node」臂（无 `<![CDATA[` 包裹）。旧缺臂＝adopt 进 HTML
+        // 文档后 outerHTML 整子丢失（adopt 路由经本函数非 `_zwMSerialize`）。
+        // https://dom.spec.whatwg.org/#interface-cdatasection
+        // https://html.spec.whatwg.org/multipage/parsing.html#serialising-html-fragments
+        else if (c.nodeType === 4) h += String(c.nodeValue != null ? c.nodeValue : (c.data != null ? c.data : '')).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         else if (c.nodeType === 8) h += '<!--' + c.nodeValue + '-->';
         else if (c.nodeType === 1) {
           // WC-M3 切片 3（web-components goal，spec the-template-element）：template
@@ -32978,6 +32986,21 @@
       return '<?' + (node.target != null ? node.target : (node.nodeName != null ? node.nodeName : ''))
         + ' ' + (node.data != null ? node.data : (node.nodeValue != null ? node.nodeValue : '')) + '?>';
     }
+    if (node.nodeType === 4) {
+      // 刀k454（wptfyi-html，serializing-cdata-in-html-document 1F）：CDATASection
+      // 视图节点 HTML 片序列化——DOM spec CDATASection 继承 Text，fragment
+      // serialization「If current node is a Text node」臂按转义文本直出（无
+      // `<![CDATA[` 包裹；XML 域元素仍走上方 R5004 `_zwXMLSerialize` nt===4 臂，
+      // 本臂只接 HTML 域递归）。病灶＝k381 `_ensureMutTree` 解码产物
+      //（`_zwXmlNode(4)`）此前落 nodeType!==1 早退臂整子丢失——XML DOMParser
+      // 产物 adopt 进 HTML 文档后 outerHTML 断言 `&lt;img&gt;` 实得空。
+      // k381 解码臂只置 nodeValue；createCDATASection 臂 data 带 nodeValue
+      // getter 回读——双源同覆。
+      // https://dom.spec.whatwg.org/#interface-cdatasection
+      // https://html.spec.whatwg.org/multipage/parsing.html#serialising-html-fragments
+      return _zwMEscapeText(node.nodeValue != null ? node.nodeValue
+        : (node.data != null ? node.data : ''));
+    }
     if (node.nodeType !== 1) return '';
     var tag = node.localName || (node.tagName || '').toLowerCase();
     var attrStr = '';
@@ -39876,6 +39899,20 @@
         return _r5197tn;
       }
       if (node.nodeType === 8) return globalThis.document.createComment(String(node.data == null ? '' : node.data));
+      if (node.nodeType === 4) {
+        // 刀k454（wptfyi-html，serializing-cdata-in-html-document 1F）：CDATA 视图
+        // 节点重建为 Text handle——引擎 handle 世界无 CDATA 节点型，旧 `nodeType
+        // !== 1` 早退臂把原 plain 对象直通后续 appendChild，宿主序列化不可见＝整子
+        // 丢失（adopt 进主文档后 outerHTML `<svg></svg>` 空形）。HTML 域序列化语义
+        // ＝CDATASection 继承 Text → 转义文本直出，Text handle 即等价承载体。raw
+        // 保真形在 XML 文档域（createCDATASection/解析视图 nodeType 4）不受影响
+        // ——本函数只服务物化/收养传递进 handle 世界的通道。k381 解码臂只置
+        // nodeValue；createCDATASection 臂 data 带 nodeValue getter——双源同覆。
+        // https://dom.spec.whatwg.org/#interface-cdatasection
+        // https://html.spec.whatwg.org/multipage/parsing.html#serialising-html-fragments
+        return globalThis.document.createTextNode(String(
+          node.nodeValue != null ? node.nodeValue : (node.data != null ? node.data : '')));
+      }
       if (node.nodeType !== 1) return node;
       var tag = String(node.tagName || 'DIV').toLowerCase();
       // 刀⑬（dc2-s10k13，2026-11-25）：foreign ns 元素保真重建——源解析代理带真实
