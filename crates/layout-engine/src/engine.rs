@@ -1699,6 +1699,9 @@ impl LayoutEngine {
         // R6926（k383㉝）：flex 基线组内 table 根项真基线重对齐——taffy 布局期
         // 基线消费用的伪深度（垃圾高度）在此按已调整表几何修正。
         crate::flex_table_baseline::adjust_flex_table_baseline_groups(&mut root_box, doc, styles);
+        // R6944（k383㊶）：flex 基线组内 fieldset 项真基线重对齐——fieldset
+        // taffy 伪基线（提取垃圾）按 HTML §15.3.12 chrome 渲染模型修正。
+        crate::flex_table_baseline::adjust_flex_fieldset_baseline_groups(&mut root_box, doc, styles);
 
         // 8.5 后处理（R1518d V2）：table-among-floats scoped iterative fix。
         // step5 float 定位早于 step8 table layout，table shrink-to-fit 后不重跑 §9.5，
@@ -2526,6 +2529,8 @@ impl LayoutEngine {
         crate::table::adjust_table_layout_with_fonts(&mut root_box, doc, styles, inline_fonts);
         // R6926（k383㉝）：同全量路径——增量布局后的 flex 基线组重对齐。
         crate::flex_table_baseline::adjust_flex_table_baseline_groups(&mut root_box, doc, styles);
+        // R6944（k383㊶）：同全量路径——增量布局后的 flex fieldset 基线组重对齐。
+        crate::flex_table_baseline::adjust_flex_fieldset_baseline_groups(&mut root_box, doc, styles);
         crate::multicol::adjust_multicol_layout(&mut root_box, styles, doc, inline_fonts);
         crate::multicol::restack_siblings_after_multicol_shrink(&mut root_box, styles);
         sort_children_by_css_order(&mut root_box, styles);

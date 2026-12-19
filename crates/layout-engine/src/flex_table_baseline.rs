@@ -47,10 +47,25 @@
 //! 40+40 + 行跨 50×2；B_first/B_last = 40+0+25 / 40+50+25 = 65/115，
 //! div d=20；v-lr 直式 x = x_ref+(B−d)，v-rl 镜式 x = x_ref+w_ref−(B−d)
 //! −w_own，w_ref/w_own 取 chrome 表跨/盒宽）。
+//!
+//! k383㊶ R6944 fieldset 伴生（css-flexbox `flex-align-baseline-fieldset-
+//! 001/002/003`，勘形 scratch dump + probe 2026-12-19）：fieldset 项
+//! taffy 伪基线（提取 content_x + 首子 tbl，htb 40/vm 32）且 fieldset
+//! 内部几何垃圾（vm 内容溢出、legend 与内容重叠、块向 padding 缺席），
+//! 组内 div 错位（001 div got y=10/50，want 20/40）。HTML §15.3.12
+//! fieldset 渲染模型 + csswg-drafts#7656 决议：fieldset 基线 = 匿名
+//! content box 基线（legend 不参与基线候选），used padding 转嫁匿名
+//! content box、块向 border space ≥ rendered legend 的 margin box。
+//! B_true 不读引擎行位（step-8 时刻 vm fs 内容行未施块轴堆叠、htb 行位随
+//! legend DOM 位漂移），按 br 分行结构合成 chrome 行位（R6932 表行累积
+//! 同型）；成员深度/域守卫见 `adjust_flex_fieldset_baseline_groups`；勘形
+//! 12 值（3 页 × first/last × div 位 + fs 驻留）全 reproduction。
 
 use std::collections::HashMap;
 
-use zero_css_parser::values::{AlignmentValue, DisplayValue, FlexDirectionValue, LengthValue};
+use zero_css_parser::values::{
+    AlignmentValue, DisplayValue, FlexDirectionValue, FloatValue, LengthValue, PositionValue,
+};
 use zero_dom::{Document, NodeId, NodeKind};
 use zero_style_system::{CaptionSideValue, ComputedStyle, WritingModeValue};
 
@@ -539,4 +554,336 @@ fn tag_is(b: &LayoutBox, doc: &Document, tag: &str) -> bool {
     b.node_id
         .and_then(|id| doc.get(id))
         .is_some_and(|n| matches!(&n.kind, NodeKind::Element(e) if e.local_name() == tag))
+}
+
+// ═══ R6944（k383㊶）：fieldset flex 基线组真基线重对齐 ═══
+
+/// 递归入口：先修子树内层组，再处理本层 flex 容器组。
+///
+/// 域守卫：htb 或 vm（Row/RowReverse）flex 容器、组内 ≥2 项、组内恰一个
+/// 带 rendered legend 的 fieldset 项且其为组内 min-y/min-x 项（taffy 伪
+/// 深度最大者驻留行顶/行首前提，勘形 6 行实证）、组内无 table 根（R6926
+/// 域让位）。无 legend fieldset 组跳过维持现行为（真页无 legend rowC 不
+/// 在断言域）。
+///
+/// 写位公式与 R6926/R6932 同形：htb y_new = y_ref + B_true − d；v-lr 直式
+/// x_new = x_ref + (B_true − d)；v-rl 镜式 x_new = x_ref + w_ref −
+/// (B_true − d) − w_own，w_ref = fs chrome 块轴跨（勘形 = 90，非 fs 引擎
+/// 垃圾宽 64）、w_own = 成员盒宽。fs 锚显式跳过不写位（其通用路径深度
+/// ≠ chrome B_true，R6926 锚恒等自消前提不成立）。
+///
+/// kill-switch（叠加态归因，zeroweb-guidelines #29）：
+/// `ZW_R6944_FIELDSET_BASELINE=0` 关闭本刀。
+pub fn adjust_flex_fieldset_baseline_groups(
+    b: &mut LayoutBox,
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+) {
+    if std::env::var("ZW_R6944_FIELDSET_BASELINE").as_deref() == Ok("0") {
+        return;
+    }
+    for child in b.children.iter_mut() {
+        adjust_flex_fieldset_baseline_groups(child, doc, styles);
+    }
+    let Some(style) = b.node_id.and_then(|id| styles.get(&id)) else {
+        return;
+    };
+    if !matches!(style.display, DisplayValue::Flex | DisplayValue::InlineFlex) {
+        return;
+    }
+    let vm = match style.writing_mode {
+        WritingModeValue::HorizontalTb => false,
+        WritingModeValue::VerticalRl | WritingModeValue::VerticalLr => true,
+    };
+    // vm+column 主轴仍在 x（基线组沿 y 对齐），非本刀覆盖（FIXME(k383㊶)）。
+    if vm
+        && !matches!(
+            style.flex_direction,
+            FlexDirectionValue::Row | FlexDirectionValue::RowReverse
+        )
+    {
+        return;
+    }
+    // 风味判定与 R6926/引擎 R6922G16B 同口径：显式 align-self；Auto 继承
+    // 容器 align-items 的 baseline 族；其余非参与。
+    let align_items = style.align_items.clone();
+    let flavor = |child: &LayoutBox| -> Option<bool> {
+        let cs = child.node_id.and_then(|id| styles.get(&id))?;
+        match &cs.align_self {
+            AlignmentValue::Baseline => Some(false),
+            AlignmentValue::LastBaseline => Some(true),
+            AlignmentValue::Auto => match &align_items {
+                AlignmentValue::Baseline => Some(false),
+                AlignmentValue::LastBaseline => Some(true),
+                _ => None,
+            },
+            _ => None,
+        }
+    };
+    for want_last in [false, true] {
+        let members: Vec<usize> = b
+            .children
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| flavor(c) == Some(want_last))
+            .map(|(i, _)| i)
+            .collect();
+        if members.len() < 2 {
+            continue;
+        }
+        // 域前提：组内无 table 根（R6926 域）；至多一个 fieldset 项作锚
+        // 候选（多 fs 组形态覆盖外）。
+        let mut fs_k = None;
+        let mut in_domain = true;
+        for (k, &i) in members.iter().enumerate() {
+            if is_table_root(&b.children[i], doc) {
+                in_domain = false;
+                break;
+            }
+            if tag_is(&b.children[i], doc, "fieldset") {
+                if fs_k.is_some() {
+                    in_domain = false;
+                    break;
+                }
+                fs_k = Some(k);
+            }
+        }
+        let fs_k = match fs_k {
+            Some(k) if in_domain => k,
+            _ => continue,
+        };
+        // 锚定前提：fs 伪深度最大驻留行顶/行首——组内 min-y/min-x 项必须
+        // fs，否则组定位不可恢复，跳过。
+        let mut min_k = 0usize;
+        let mut min_v = f32::INFINITY;
+        for (k, &i) in members.iter().enumerate() {
+            let v = if vm { b.children[i].x } else { b.children[i].y };
+            if v < min_v {
+                min_v = v;
+                min_k = k;
+            }
+        }
+        if min_k != fs_k {
+            continue;
+        }
+        let anchor_idx = members[fs_k];
+        // fs 真基线（无 rendered legend / 内容不可导 → None 跳组）+ vm
+        // chrome 块轴跨（htb 写位不用，占位同值）。
+        let Some((b_first, b_last, w_ref)) =
+            fieldset_true_baselines(&b.children[anchor_idx], doc, styles, &style.writing_mode)
+        else {
+            continue;
+        };
+        let b_true = if want_last { b_last } else { b_first };
+        // 深度全员可导才动组（不可导＝walker 覆盖外形态，维持现行为）。
+        let mut depths = Vec::with_capacity(members.len());
+        let mut all_derived = true;
+        for &i in &members {
+            let derived = if vm {
+                vm_member_baseline_depth(
+                    &b.children[i],
+                    doc,
+                    styles,
+                    want_last,
+                    style.writing_mode == WritingModeValue::VerticalRl,
+                )
+            } else {
+                item_true_baseline_depth(&b.children[i], doc, styles, want_last)
+            };
+            match derived {
+                Some(d) => depths.push(d),
+                None => {
+                    all_derived = false;
+                    break;
+                }
+            }
+        }
+        if !all_derived {
+            continue;
+        }
+        // 写位（同 R6926/R6932 公式；锚 = fs 驻留位——锚自身通用路径深度
+        // ≠ chrome B_true（勘形 htb 60 vs 50），显式跳过不重对齐，R6926 的
+        // 锚 d=B_true 恒等自消前提在此不成立）。
+        if vm {
+            let x_ref = b.children[anchor_idx].x;
+            let mirror = style.writing_mode == WritingModeValue::VerticalRl;
+            for (&i, d) in members.iter().zip(&depths) {
+                if i == anchor_idx {
+                    continue;
+                }
+                let frame = b_true - d;
+                let x_new = if mirror {
+                    x_ref + w_ref - frame - b.children[i].width
+                } else {
+                    x_ref + frame
+                };
+                if (b.children[i].x - x_new).abs() > 0.5 {
+                    b.children[i].x = x_new;
+                }
+            }
+        } else {
+            let y_ref = b.children[anchor_idx].y;
+            for (&i, d) in members.iter().zip(&depths) {
+                if i == anchor_idx {
+                    continue;
+                }
+                let y_new = y_ref + b_true - d;
+                if (b.children[i].y - y_new).abs() > 0.5 {
+                    b.children[i].y = y_new;
+                }
+            }
+        }
+    }
+}
+
+/// fs 的 rendered legend box（HTML §15.3.12：首个 float:none 且 position
+/// 非 absolute/fixed 的 legend 子元素；DOM 位置无关）。无样式或无合格
+/// legend → None。
+fn fieldset_rendered_legend<'a>(
+    fs: &'a LayoutBox,
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+) -> Option<&'a LayoutBox> {
+    fs.children.iter().find(|c| {
+        tag_is(c, doc, "legend")
+            && c.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+                matches!(s.float, FloatValue::None)
+                    && !matches!(s.position, PositionValue::Absolute | PositionValue::Fixed)
+            })
+    })
+}
+
+/// fieldset 真基线（HTML §15.3.12 + csswg-drafts#7656 口径，相对 fs
+/// border-box 块向始缘）：返回 (first 深度, last 深度, chrome 块轴跨)。
+/// band = max(块向 border, legend 内容盒块向跨 + legend 块向 margin)
+/// ——legend 内容跨（非 margin box）规避引擎 legend padding-inline 物理
+/// 映射 quirk（引擎 legend w=24 vs chrome 20）；content_start = band +
+/// 块向 padding（fieldset used padding 转嫁匿名 content box）。行位不读
+/// 引擎树——step-8 时刻 vm fs 内容行未施块轴堆叠（全行同位，R6944 勘形
+/// 实证）、htb 行位随 legend DOM 位漂移——按 br 分行结构合成 chrome 行位
+///（R6932 表行树序累积同型）：行 k 块向起点 = content_start + Σ_{j<k}
+/// 行跨；行基线 = 行内子基线值 max（htb = 子高+mb 底缘、vm = 子宽/2
+/// 引擎中央合成口径）；行跨 = 行内子块向跨 max。legend 剔除不参与
+///（§15.3.12 legend 覆 border 带不入基线候选），行结构 legend 位置无关。
+/// chrome 跨 = content_start + Σ行跨 + 块末 padding + 块末 border（band ≥
+/// border 时块向始 border 被 legend 带覆盖）。无 rendered legend、内容子
+/// 含非行内级（br 除外）或无内容行 → None（调用方跳组）。
+/// FIXME(k383㊶): 行内子块向 margin（vm）/行距未计，battery recon 守护。
+fn fieldset_true_baselines(
+    fs: &LayoutBox,
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    mode: &WritingModeValue,
+) -> Option<(f32, f32, f32)> {
+    let legend = fieldset_rendered_legend(fs, doc, styles)?;
+    // 块轴向分量（css-writing-modes-3 §2：htb 块轴 = y 始于顶；v-lr = x
+    // 始于左；v-rl = x 始于右）。
+    let (border_bs, border_be, pad_bs, pad_be, legend_ext, legend_ms) = match mode {
+        WritingModeValue::HorizontalTb => (
+            fs.border_top,
+            fs.border_bottom,
+            fs.padding_top,
+            fs.padding_bottom,
+            legend.content_height,
+            legend.margin_top + legend.margin_bottom,
+        ),
+        WritingModeValue::VerticalLr => (
+            fs.border_left,
+            fs.border_right,
+            fs.padding_left,
+            fs.padding_right,
+            legend.content_width,
+            legend.margin_left + legend.margin_right,
+        ),
+        WritingModeValue::VerticalRl => (
+            fs.border_right,
+            fs.border_left,
+            fs.padding_right,
+            fs.padding_left,
+            legend.content_width,
+            legend.margin_left + legend.margin_right,
+        ),
+    };
+    let band = border_bs.max(legend_ext + legend_ms);
+    let content_start = band + pad_bs;
+    // 内容行：非 legend 子按 br 分行；行内子必须行内级（br 除外）。
+    let mut lines: Vec<Vec<&LayoutBox>> = vec![Vec::new()];
+    for c in &fs.children {
+        if tag_is(c, doc, "legend") {
+            continue;
+        }
+        if tag_is(c, doc, "br") {
+            lines.push(Vec::new());
+            continue;
+        }
+        if !is_inline_level(c, doc, styles) {
+            return None;
+        }
+        lines.last_mut()?.push(c);
+    }
+    let baseline_value = |c: &LayoutBox| -> f32 {
+        match mode {
+            WritingModeValue::HorizontalTb => c.height + c.margin_bottom,
+            _ => c.width / 2.0,
+        }
+    };
+    let child_ext = |c: &LayoutBox| -> f32 {
+        match mode {
+            WritingModeValue::HorizontalTb => c.height,
+            _ => c.width,
+        }
+    };
+    let mut first_base: Option<f32> = None;
+    let mut last_base = 0.0f32;
+    let mut offset = content_start;
+    let mut total_ext = 0.0f32;
+    for line in &lines {
+        if line.is_empty() {
+            continue;
+        }
+        let base = line.iter().map(|c| baseline_value(c)).fold(f32::NEG_INFINITY, f32::max);
+        let ext = line.iter().map(|c| child_ext(c)).fold(0.0f32, f32::max);
+        if first_base.is_none() {
+            first_base = Some(offset + base);
+        }
+        last_base = offset + base;
+        offset += ext;
+        total_ext += ext;
+    }
+    Some((first_base?, last_base, content_start + total_ext + pad_be + border_be))
+}
+
+/// vm flex 项基线深度（中央口径，相对自身 border-box 块向始缘）：行内子
+/// （br 除外）值 = 子块向始边距（相对成员块向 border 缘；v-rl 镜式距右
+/// 缘、v-lr 直式距左缘）+ 子宽/2（引擎 vm 叶基线中央合成口径，dump 实证
+/// div 15/span 10）；first/last = min/max。无行内子 → None（调用方跳
+/// 组）。FIXME(k383㊶): 块向 margin/块 descend/多级行内未计，battery
+/// recon 守护；成员多行时引擎行位同 fs 未施堆叠（单行成员域内稳定）；
+/// R6932 `block_baseline_depth` vm 分支返回块末口径（勘形 div 30），本域
+/// 消费中央（15），不复用。
+fn vm_member_baseline_depth(
+    b: &LayoutBox,
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    want_last: bool,
+    mirror: bool,
+) -> Option<f32> {
+    let mut best: Option<f32> = None;
+    for c in &b.children {
+        if tag_is(c, doc, "br") || !is_inline_level(c, doc, styles) {
+            continue;
+        }
+        let pos = if mirror {
+            b.width - (b.content_x + c.x + c.width)
+        } else {
+            b.content_x + c.x
+        };
+        let v = pos + c.width / 2.0;
+        best = Some(match best {
+            Some(a) if want_last => a.max(v),
+            Some(a) => a.min(v),
+            None => v,
+        });
+    }
+    best
 }

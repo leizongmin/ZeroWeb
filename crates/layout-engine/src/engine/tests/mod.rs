@@ -1229,3 +1229,9 @@ mod r6942_fragment_oof_backfill_pin;
 /// 顶（65）、内容行越列贪心断到列 2 顶（x＋pitch、y 列顶推进）；
 /// abspos-in-inline-containing-block-fragmentation.html 双形逐值。
 mod r6943_multicol_abs_content_fragment_pin;
+
+/// R6944 fieldset flex 基线真深度重对齐钉测（k383㊶）：fieldset-001/002/003
+/// 判例 2 组全量 × 3 页锚——div y 20/40（htb）/ x 35/15（v-rl 镜式）/ 25/45
+///（v-lr 直式）＋fieldset offset 恒 0 守卫（逐字同源；预修复 got 001 y
+/// 10/50、002 x 29/5、003 x 15/49）。
+mod r6944_fieldset_flex_baseline_pin;
