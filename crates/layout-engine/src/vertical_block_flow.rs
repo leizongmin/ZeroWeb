@@ -3529,6 +3529,9 @@ fn orthog_reverse_extent_walk(
                 icb_inline,
                 unconstrained,
             );
+        } else if !child.writing_mode.is_vertical_block_flow() {
+            // 刀⑨b 正向面：竖排父下 htb 块级子 width:auto 的行内轴（物理宽）。
+            orthog_forward_inline_fit_child(child, styles);
         }
         orthog_reverse_extent_walk(
             child,
@@ -4135,6 +4138,71 @@ fn orthog_reverse_extent_child(
         c.content_height = inline_extent;
     }
     // x 不锚整：htb 父块流起始贴左（oracle dx=0），盒右缘自由伸展。
+}
+
+// ─── 刀⑨b：orthogonal forward 行内轴 fit-content（available-size-022 article 面）──────
+
+/// 刀⑨b（css-writing-modes-3 §7.3.2 orthogonal-auto 正向面）：竖排父下块级
+/// htb 子 width:auto 的行内轴（物理宽）fit-content——正交交换帧对该边无测量
+/// 臂，物理宽塌 taffy 转置 junk（available-size-022 实测 article w＝内容块
+/// extent 转置 0，overflow:hidden 0 宽裁剪整页空白；021 junk 300 因 overflow
+/// visible 不裁不暴）。全 definite（Px）宽元素子域内 min-content ≡ max-content
+/// → fit-content 恒＝max(子 outer margin-box)（§7.3.2 fit-content 定义下
+/// min-content 地板使可用参数退场，故无需 §7.3.1 fallback/ICB 链）。子不定宽
+/// 或纯文本叶（inline 度量域）不在本臂，保留 junk 直通挂 FIXME 泛化 intrinsic。
+/// 脱流盒（abs/fixed/multicol/float）与显式宽维持旧径。kill-switch
+/// `ZW_ORTHO_MIRROR_INLINE=0`。
+fn orthog_forward_inline_fit_child(c: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+    use zero_css_parser::values::LengthValue;
+    if std::env::var("ZW_ORTHO_MIRROR_INLINE").as_deref() == Ok("0") {
+        return;
+    }
+    if c.is_absolute || c.is_fixed || c.is_multicol || !matches!(c.float, FloatValue::None) {
+        return; // 脱流盒自身 shrink-to-fit，不补偿。
+    }
+    let Some(id) = c.node_id else {
+        return; // 匿名载体保守 bail。
+    };
+    let Some(s) = styles.get(&id) else {
+        return;
+    };
+    if !matches!(s.display, DisplayValue::Block | DisplayValue::ListItem) {
+        return;
+    }
+    if !matches!(s.width, LengthValue::Auto) {
+        return; // 显式宽/stretch/关键字域旧径（物理属性不换轴存储）。
+    }
+    // 最小 max-content：全部流内元素子 width definite（Px）→ max(outer)；任一
+    // 不定宽子或无元素子（文本叶）→ bail（FIXME 泛化 intrinsic/inline 度量）。
+    let mut max_content: Option<f32> = None;
+    for ch in &c.children {
+        if ch.is_absolute || ch.is_fixed || !matches!(ch.float, FloatValue::None) {
+            continue; // 脱流子不入容器宽度量（CSS2 §9.5）。
+        }
+        let Some(ch_id) = ch.node_id else {
+            return;
+        };
+        let Some(st) = styles.get(&ch_id) else {
+            return;
+        };
+        if !matches!(st.width, LengthValue::Px(_)) {
+            return;
+        }
+        let outer =
+            ch.width + ortho_px_len(&st.margin_left).unwrap_or(0.0) + ortho_px_len(&st.margin_right).unwrap_or(0.0);
+        max_content = Some(max_content.map_or(outer, |m| m.max(outer)));
+    }
+    let Some(max_content) = max_content.filter(|v| v.is_finite() && *v > 0.5) else {
+        return;
+    };
+    if (max_content - c.width).abs() <= 0.5 {
+        return; // 恒等写视同无变化，语义已对域零扰动。
+    }
+    c.width = max_content;
+    let frame_h = c.border_left + c.border_right + c.padding_left + c.padding_right;
+    c.content_width = (max_content - frame_h).max(0.0);
+    // x 不锚整：块流堆列既有 x 序保持（junk 转置序与真值序同构——两臂同码路径
+    // 像素等价，022 ref 臂 div 高同 0 同 junk 序直证）。
 }
 
 // ─── R5475：orthogonal forward 行内轴 stretch 伪影修正（postprocess 修正型）────────────

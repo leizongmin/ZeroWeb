@@ -1256,3 +1256,6 @@ mod rk510_pct_padding_axis_pin;
 /// rk520 刀⑨ 正交子行内轴自约束钉测（css-writing-modes-3 §7.3.1/§7.3.2，
 /// available-size-021/022 缩形矩阵）。
 mod rk520_ortho_inline_clamp_pin;
+
+/// rk520b 刀⑨b 正交正向面镜像钉测。
+mod rk520b_ortho_mirror_inline_pin;
