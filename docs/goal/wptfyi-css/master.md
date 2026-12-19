@@ -1,3 +1,10 @@
+> [!IMPORTANT]
+> **方向纠偏（2026-12-19，P0 — 立即生效）**
+> - 近期 `k383` 长尾刀（`k383㊵ +2P`、`k383㊶ +6P`）单刀收益过低，而 `2026-12-15 → 2026-12-18` WPT 周报中 `css/css-color (-448)`、`css/css-flexbox (-341)`、`css/css-fonts (-249)` 合计回退 `-1,038`。**暂停 `<20P` 的单页长尾精修**。
+> - **优先事项（按 ROI 排序）**：
+>   1. **回退止血**：定位并修复 `css/css-color (-448)`、`css/css-flexbox (-341)`、`css/css-fonts (-249)` 的 12-15 → 12-18 回归。
+>   2. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（覆盖 777/2,693，缺口 **6,267**）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
+
 **2026-12-19 09:1x · 刀 k383㊶ 实施收账＝R6944 flex 基线组内 fieldset 项真基线重对齐＝commit **b14bac1aa**（Closed・fieldset-001/002/003 各 2P/2F→4P/0F・legs 账 ΔP+6 ΔF−6・R6944 新钉）**
 
 - **机制定谳（勘形 scratch dump＋R6944-DBG 四象＋合成模型验算，.acceptance/wptfyi-css/k38340/fieldset-kanban.md）**：fieldset taffy 伪基线＝提取垃圾（content_x+首子 tbl：htb 40、vm 32/30）→ taffy 共享基线定位错位（001 div y 10/50、002 x 29/5、003 x 15/49 预修复形）。HTML §15.3.12 + csswg-drafts#7656：fieldset 基线取匿名 content box 基线、legend 覆 border 带不入基线候选——band = max(border 10, legend 内容跨 20+margin) = 20、content_start = 30。**勘形二次修正**：初版 rel 集模型（读引擎树行位）被 R6944-DBG 证伪——vm 两 want 臂 fs d=34/b_true=40 双臂同值＝step-8 时刻 vm fs 内容行**未施块轴堆叠**（全行同位，final dump 的 x=4/−16 是 step 10/12 后才有）；htb 行位随 legend DOM 位漂移（rowB y=0/20 vs rowA 20/40）——改**行位不读引擎树、按 br 分行结构合成** chrome 行位（R6932 表行树序累积同型）：行 k 块向起点 = content_start+Σ_{j<k} 行跨、行基线 = 行内子基线值 max（htb＝子高+mb 底缘、vm＝子宽/2 引擎中央口径）、行跨 = 行内子块向跨 max。B_true htb 50/70、vm 40/60（v-rl/v-lr 同值、legend 位置无关），w_ref = fs chrome 块轴跨 90（引擎垃圾宽 64 不消费）。成员深度 htb = content_y+y+h+mb min/max、vm = pos+width/2 min/max（pos 镜式＝w−(content_x+x+w)）；写位 R6926 同形（htb y=y_ref+B−d、v-rl 镜式 x=x_ref+w_ref−frame−w_own、v-lr 直式 x=x_ref+frame）；**锚 fs 显式跳过**——R6926 锚 d=B_true 恒等自消前提在此不成立（锚通用路径深度 htb 60≠chrome B_true 50），预修复首轮 fs 被挪 −10/+10 形即此。

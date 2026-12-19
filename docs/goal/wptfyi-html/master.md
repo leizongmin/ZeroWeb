@@ -1,5 +1,13 @@
 # HTML、XHTML 与 DOM 接口控制面
 
+> [!IMPORTANT]
+> **方向纠偏（2026-12-19，P0 — 立即生效）**
+> - 当前 WPT 全量分母 228.9 万条（每 +0.10% 需 +2,289 条），近期单刀 `+1` ~ `+5` 条（`k452`/`k453`/`k454`）对全量通过率推进过慢。**暂停 `<20P` 的零散小簇精修**（包括 `the-window-object` / `document.open` 等小池）。
+> - **优先事项（按 ROI 排序）**：
+>   1. **止血 `html/semantics` 12-15 → 12-18 的 `-808` 回归**：`k444` 已定谳 `popover-invoking-attribute` 在 CI 撞 90s 超时单页丢 1,400 条，优先优化该页性能或在 `ci-shards.yml` 单独分片/提预算稳住 `+1,400`。
+>   2. **高分母语料扩面**（把未进 CI 的测试拉入并跑通）：`html/dom`（200 文件未覆盖，缺口 **6,156**）、`html/rendering`（396 文件未覆盖，缺口 **8,872**）、`html/semantics`（1,302 文件未覆盖，缺口 **8,765**）。
+> - **收账精简**：仅保留结论、净增与验证结果，避免额外 hash 勘误 commit。
+
 **上一轮（2026-12-19，刀k453 收账——focus/rAF 小簇四面刀：Face B `:focus` qSA 裸伪类特判＋Face C rAF id 独立序列＋Face D rAF 回调异常上报；Face A（focusing-disconnected-noop）spec 与 R114/T55 CDP 契约矛盾记案不落。全量腿六桶净 +3P，在账 86,754P。插曲：首跑腿 popover-invoking 页崩重跑裁决＋menuitem-activate 意外 P2F 经三面回退二分＋base 臂 5 连红＋负载源实证定谳负载散布不入账（k449 先例同形）。提交 5be609ad7（rebase 重写后）。证据：evidence/2026-12-19-k453-focus-raf-small-cluster-blade.md＋/tmp/k453/。）**
 
 **当前状态（2026-12-19，刀k454 收账——no-browsing-context 四面刀：Face A serializing-cdata 1F→1P（三站接力：_zwMSerialize nodeType 4 臂＋_zwMOuterHtml nodeType 4 臂＋_wcRebuildAsHandle CDATA→Text handle 重建臂——逐站探针实证薄视图/adopt 路由/收养重建三序列化器分层）＋Face B event-handler-no-browsing-context 2F→2P（_zwParseElIfaceChain 尾补 k176 平台对象登记——薄文档查询产物漏网致 k123 品牌门恒 false 吞 on* 赋值；+dispatchEvent 补 on* handler target 期调用臂）＋Face C document-without-browsing-context DOMParser 案 1F→1P（_zwParseEl 补 ParentNode own 面 append/prepend/replaceChildren——旧解析到 Element.prototype k80 路由占位自命中抛 Illegal invocation（chain walk 探针定谳 Element.proto append=ROUTE）；+__r189 键 MO childList 独立派发）。全量腿六桶（08:57:17→09:31:25 wall ~34min）＝恒等 87,143＋F2P=4 恰四面零 P2F/GONE/NEWSUB，净 +4P，通过数 **86,758P**。三案 parked 记案：new Document() 构造 Illegal invocation／XHR response 文档 MO 投递时序／template contents defaultView。对端 k383⑥ 收账（aa4c8556f）本轮腿中在飞，push 前 rebase 携入干净。卡点不变（document.all DDA 簇/Worker ctor 残面/popover 碰撞面永久挂账/interestfor 渲染流 parked 域维持）。下一步（k455 裁量）：①the-window-object 23F 分域定刀（k453 候选①承继）；②scripting 残余（promise-rejection 簇＋本轮 parked 三案中 new Document() ctor 世界勘根）；③dynamic-markup-insertion 4F（document.open 族，k453 候选③承继）；④parked 复勘裁量。）**
