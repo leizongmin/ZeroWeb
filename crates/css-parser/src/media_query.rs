@@ -22,8 +22,23 @@ pub struct MediaQuery {
     pub media_type: Option<MediaType>,
     /// 是否取反（`not`）。
     pub negated: bool,
-    /// 媒体特性条件列表（用 `and` 连接）。
+    /// 媒体特性条件列表（用 `combinator` 指定的连接词相连）。
     pub conditions: Vec<MediaCondition>,
+    /// 条件连接词（MQ4 §media conditions：`<media-condition> =
+    /// <media-in-parens> [ <media-and>* | <media-or>* ]`——and/or 可用但不混用，
+    /// 混用整条 query 解析失败。k462：sizes-2d 刀面
+    /// `(max-width: 0px) or (min-height: 0px)` 原恒 false）。
+    pub combinator: MediaCombinator,
+}
+
+/// 媒体条件连接词。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MediaCombinator {
+    /// `and`（全真）。
+    #[default]
+    And,
+    /// `or`（任一真）。
+    Or,
 }
 
 /// 媒体类型。
@@ -191,7 +206,7 @@ impl MediaContext {
 /// - `"screen, print"` — 逗号分隔 OR 查询
 pub fn parse_media_query(input: &str) -> Option<Vec<MediaQuery>> {
     // R4246（CSS Syntax L3 §4.4）：媒体查询内 block comment 等价 whitespace——`@import "x.css"
-    // (w) and /* c */ (h), t` 的注释使 strip_and_prefix 见 `/` 而非 `(`，整条 query 解析失败
+    // (w) and /* c */ (h), t` 的注释使 strip_joiner_prefix 见 `/` 而非 `(`，整条 query 解析失败
     // 按 no-match 丢弃（driving: import-conditional-001 的 `and /* assuming screen < 1km */`）。
     // 串感知剥离（media query 无合法字符串 token，保守仍跳过引号内容）。
     let input = strip_block_comments(input);
@@ -205,6 +220,7 @@ pub fn parse_media_query(input: &str) -> Option<Vec<MediaQuery>> {
             media_type: None,
             negated: false,
             conditions: Vec::new(),
+            combinator: MediaCombinator::And,
         }]);
     }
 
@@ -313,20 +329,39 @@ fn parse_single_media_query(input: &str) -> Option<MediaQuery> {
     // 尝试提取媒体类型（CSS 关键字不区分大小写）
     let after_prefix = remaining; // not/only 剥离后、media-type 提取前的剩余（R2426 未知 type 检测）
     let lower_remaining = remaining.to_ascii_lowercase();
+    let mut combinator: Option<MediaCombinator> = None;
     if let Some(after) = strip_media_type_prefix(remaining, &lower_remaining, "screen") {
-        if after.is_empty() || strip_and_prefix(after).is_some() {
+        let joiner = strip_joiner_prefix(after);
+        if after.is_empty() || joiner.is_some() {
             media_type = Some(MediaType::Screen);
-            remaining = strip_and_prefix(after).unwrap_or(after);
+            if let Some((cj, rest)) = joiner {
+                combinator = Some(cj);
+                remaining = rest;
+            } else {
+                remaining = after;
+            }
         }
     } else if let Some(after) = strip_media_type_prefix(remaining, &lower_remaining, "print") {
-        if after.is_empty() || strip_and_prefix(after).is_some() {
+        let joiner = strip_joiner_prefix(after);
+        if after.is_empty() || joiner.is_some() {
             media_type = Some(MediaType::Print);
-            remaining = strip_and_prefix(after).unwrap_or(after);
+            if let Some((cj, rest)) = joiner {
+                combinator = Some(cj);
+                remaining = rest;
+            } else {
+                remaining = after;
+            }
         }
     } else if let Some(after) = strip_media_type_prefix(remaining, &lower_remaining, "all") {
-        if after.is_empty() || strip_and_prefix(after).is_some() {
+        let joiner = strip_joiner_prefix(after);
+        if after.is_empty() || joiner.is_some() {
             media_type = Some(MediaType::All);
-            remaining = strip_and_prefix(after).unwrap_or(after);
+            if let Some((cj, rest)) = joiner {
+                combinator = Some(cj);
+                remaining = rest;
+            } else {
+                remaining = after;
+            }
         }
     }
 
@@ -371,11 +406,18 @@ fn parse_single_media_query(input: &str) -> Option<MediaQuery> {
 
         remaining = remaining[end + 1..].trim_start();
 
-        // 跳过 "and" 连接词
+        // 连接词（k462 扩 and→and/or：MQ4 §media conditions 条件表不混用，
+        // 混用 → 解析失败）
         if remaining.is_empty() {
             break;
         }
-        remaining = strip_and_prefix(remaining)?;
+        let (cj, rest) = strip_joiner_prefix(remaining)?;
+        match combinator {
+            None => combinator = Some(cj),
+            Some(prev) if prev == cj => {}
+            Some(_) => return None,
+        }
+        remaining = rest;
     }
     if !remaining.is_empty() {
         return None;
@@ -385,6 +427,7 @@ fn parse_single_media_query(input: &str) -> Option<MediaQuery> {
         media_type,
         negated,
         conditions,
+        combinator: combinator.unwrap_or(MediaCombinator::And),
     })
 }
 
@@ -396,13 +439,17 @@ fn strip_media_type_prefix<'a>(remaining: &'a str, lower_remaining: &str, media_
     (after.is_empty() || after.starts_with(char::is_whitespace)).then(|| after.trim_start())
 }
 
-fn strip_and_prefix(input: &str) -> Option<&str> {
+fn strip_joiner_prefix(input: &str) -> Option<(MediaCombinator, &str)> {
     let lower = input.to_ascii_lowercase();
-    if !lower.starts_with("and") {
-        return None;
+    for (kw, cj) in [("and", MediaCombinator::And), ("or", MediaCombinator::Or)] {
+        if lower.starts_with(kw) {
+            let after = &input[3..];
+            if after.starts_with(char::is_whitespace) || after.starts_with('(') {
+                return Some((cj, after.trim_start()));
+            }
+        }
     }
-    let after = &input[3..];
-    (after.starts_with(char::is_whitespace) || after.starts_with('(')).then(|| after.trim_start())
+    None
 }
 
 /// 评估媒体查询在给定上下文中是否为真。
@@ -418,14 +465,12 @@ pub fn evaluate_media_query(query: &MediaQuery, ctx: &MediaContext) -> bool {
         };
     }
 
-    // 检查所有条件
+    // 检查所有条件（k462：and 全真 / or 任一真——连接词不混用见 MediaQuery.combinator）
     if result {
-        for cond in &query.conditions {
-            if !evaluate_condition(cond, ctx) {
-                result = false;
-                break;
-            }
-        }
+        result = match query.combinator {
+            MediaCombinator::And => query.conditions.iter().all(|c| evaluate_condition(c, ctx)),
+            MediaCombinator::Or => query.conditions.iter().any(|c| evaluate_condition(c, ctx)),
+        };
     }
 
     // 应用取反
@@ -871,6 +916,35 @@ mod tests {
         assert_eq!(q2.media_type, Some(MediaType::Screen));
     }
 
+    /// k462：`or` 连接词（MQ4 §media conditions 条件表；sizes-2d 刀面判别形）。
+    #[test]
+    fn test_or_combinator_parse_and_evaluate() {
+        let q = first_query("(max-width: 0px) or (min-height: 0px)");
+        assert_eq!(q.combinator, MediaCombinator::Or);
+        assert_eq!(q.conditions.len(), 2);
+        // 800×600：max-width: 0px 假、min-height: 0px 真 → or 表真
+        assert!(evaluate_media_query(&q, &MediaContext::new(800.0, 600.0)));
+        let q_false = first_query("(max-width: 0px) or (max-height: 0px)");
+        assert!(!evaluate_media_query(&q_false, &MediaContext::new(800.0, 600.0)));
+        // and 语义不变
+        let q_and = first_query("(min-width: 0px) and (min-height: 0px)");
+        assert_eq!(q_and.combinator, MediaCombinator::And);
+        assert!(evaluate_media_query(&q_and, &MediaContext::new(800.0, 600.0)));
+    }
+
+    /// k462：and/or 混用违反 MQ4 条件表文法 → 整条解析失败（no-match）。
+    #[test]
+    fn test_mixed_combinators_rejected() {
+        assert!(parse_media_query("(min-width: 0px) and (min-height: 0px) or (max-width: 0px)").is_none());
+        assert!(parse_media_query("(min-width: 0px) or (min-height: 0px) and (max-width: 0px)").is_none());
+        // type 连接词与条件表连接词混用同样拒绝
+        assert!(parse_media_query("screen and (min-width: 0px) or (max-width: 0px)").is_none());
+        // `screen or (...)` 合法（MQ4：<media-type> <media-or>* <media-condition>）
+        let q = first_query("screen or (max-width: 0px)");
+        assert_eq!(q.combinator, MediaCombinator::Or);
+        assert!(!evaluate_media_query(&q, &MediaContext::new(800.0, 600.0)));
+    }
+
     #[test]
     fn test_parse_simple_min_width() {
         let q = first_query("(min-width: 600px)");
@@ -1257,6 +1331,7 @@ mod tests {
             media_type: None,
             negated: false,
             conditions: vec![],
+            combinator: MediaCombinator::And,
         };
         let ctx = MediaContext::new(100.0, 100.0);
         assert!(evaluate_media_query(&q, &ctx));

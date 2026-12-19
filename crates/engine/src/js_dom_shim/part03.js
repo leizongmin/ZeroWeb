@@ -4828,7 +4828,8 @@
   };
   // §4.8.4.3.10 parse a srcset attribute。描述符文法：w = 纯数字+'w'（0 → error）、
   // x = HTML 浮点解析（`.5`/`1e0`/`-.5` 合法，`+1`/`1.`/`Infinity` 字面量非法；
-  // <0 → error，0 合法）、h = 兼容描述符（parse error 但继续；width 缺席 → error）。
+  // <0 → error，0 合法）、h = height 描述符（k462/PR #13053：与 w 联用给候选
+  // 纵横比；0 → error、与 density 并存 → error、width 缺席 → error）。
   // 括号分组：in-parens 状态吞并逗号/空白（`( , b 1x, )` 成单描述符后整体 error，
   // 候选丢弃、后续候选继续）。
   globalThis.__zwParseSrcsetAttr5277 = function (input) {
@@ -4907,6 +4908,7 @@
       if (!error) {
         var cand = { url: url };
         if (width !== undefined) cand.width = width;
+        if (fch !== undefined) cand.height = fch; // k462：height 描述符→候选纵横比
         if (density !== undefined) cand.density = density;
         candidates.push(cand);
       }
@@ -4937,6 +4939,34 @@
       case 'pc': return num * 16;
       default: return null;
     }
+  };
+  // k462（PR #13053）：dimension attribute aspect ratio——width/height 属性俱在
+  // → 各按 dimension values 规则解析（近似：前导非负整数；百分比/0/非法 → null）
+  // → w/h；任一缺席 → null。
+  // https://github.com/whatwg/html/pull/13053
+  globalThis._zw5277DimVal5277 = function (v) {
+    var m = /^([0-9]+)(%)?/.exec(String(v == null ? '' : v).trim());
+    if (!m || m[2]) return null;
+    var n = parseInt(m[1], 10);
+    return n > 0 ? n : null;
+  };
+  globalThis.__zwImgDimAspect5277 = function (sel, handle) {
+    try {
+      var wv = _zw5277Attr(sel, handle, 'width'), hv = _zw5277Attr(sel, handle, 'height');
+      if (wv == null || hv == null) return null;
+      var dw = globalThis._zw5277DimVal5277(wv), dh = globalThis._zw5277DimVal5277(hv);
+      return (dw !== null && dh !== null) ? dw / dh : null;
+    } catch (_e5277da) { return null; }
+  };
+  // k462（PR #13053）：source concrete width——1D（height null 或 fit 'fill'）或
+  // aspect null → 宽；contain → min(w, h×aspect)、cover → max（密度归一时
+  // density = width descriptor / concrete width）。
+  globalThis.__zwSourceConcreteWidth5277 = function (size, aspect) {
+    var w = (size && size.w != null && isFinite(size.w)) ? Math.max(0, size.w) : 0;
+    if (!size || size.h == null || size.fit === 'fill') return w;
+    if (aspect == null || !isFinite(aspect)) return w;
+    var scaled = Math.max(0, size.h) * aspect;
+    return size.fit === 'contain' ? Math.min(w, scaled) : Math.max(w, scaled);
   };
   // s284（html-semantics M2）：auto-sizes 门（spec §4.8.3 allows auto-sizes
   // letter-exact：loading 属性 Lazy 态 **且** sizes 属性值为 "auto"（ASCII
@@ -4983,13 +5013,20 @@
       return !(r.left === 0 && r.top === 0 && r.width === 0 && r.height === 0);
     } catch (_e5277br5277) { return false; }
   };
-  // §4.8.4.3.11 parse a sizes attribute → px 数值。逗号顶层切分（括号深度感知），
-  // 每项末 component = source-size-value，余下为 media-condition（matchMedia
-  // host 桥求值——逗号列表 OR、malformed → false，spec-correct）。s284 起 auto
-  // 关键字按 spec 解析（F5 简化挂起项解除）：img 非 null 且 allows auto-sizes
-  // 时——being rendered → auto = concrete object size width（gBCR 宽，CSS px）
-  // 并记 img 的 last auto-sizes width；未 rendered 但 last width 非 null → 用
-  // last width；否则 auto 项忽略继续（fallback 下一项/100vw）。
+  // §4.8.4.3.11 parse a sizes attribute → source size 结构 {w, h, fit}（k462/
+  // PR #13053 起 2D 形 [contain|cover] <len> <len>，ASCII 大小写不敏感；1D 形
+  // h=null/fit='fill'）。逗号顶层切分（括号深度感知），每项从右向左按括号深度
+  // 感知空白 token 消耗：末两 token 皆 <length> 且再前为 contain/cover → 2D 形
+  // （其余整体作 media-condition）；否则末 token = 1D <length>（其余作
+  // media-condition）；两形皆败 → 项跳过（spec：component value 匹配失败 →
+  // parse error → continue——'contain 1000px' 的 1000px 被取走后余 'contain'
+  // 作 malformed media → false）。media-condition 经 matchMedia host 桥求值
+  // （逗号列表 OR、malformed → false）。s284 起 auto 关键字按 spec 解析：img
+  // 非 null 且 allows auto-sizes 时——being rendered → auto = gBCR 宽（CSS px）
+  // 并记 last auto-sizes width；未 rendered 但 last width 非 null → 用 last
+  // width；否则 auto 项忽略继续（fallback 下一项/100vw）。
+  // FIXME: auto 2D 形（content box + computed object-fit → fit；spec PR #13053
+  // auto 臂）与 math functions（calc()）——corpus 本片判别面无观测，暂 1D 回落。
   // https://html.spec.whatwg.org/multipage/images.html#parse-a-sizes-attribute
   globalThis.__zwParseSizesAttr5277 = function (value, imgSel, imgHandle) {
     var vw = globalThis.innerWidth || 0, vh = globalThis.innerHeight || 0;
@@ -5005,15 +5042,34 @@
     for (var pi = 0; pi < parts.length; pi++) {
       var entry = parts[pi].replace(/\s+$/, '');
       if (!entry) continue;
-      var cut = -1;
-      for (var j = entry.length - 1; j >= 0; j--) {
-        if (_zw5277IsWs(entry.charAt(j))) { cut = j; break; }
+      var toks = [], cur = '', dep = 0;
+      for (var ti = 0; ti < entry.length; ti++) {
+        var tch = entry.charAt(ti);
+        if (tch === '(') { dep++; cur += tch; }
+        else if (tch === ')') { if (dep > 0) dep--; cur += tch; }
+        else if (dep === 0 && _zw5277IsWs(tch)) { if (cur) { toks.push(cur); cur = ''; } }
+        else cur += tch;
       }
-      var condStr = '', valStr = entry;
-      if (cut >= 0) { condStr = entry.slice(0, cut).trim(); valStr = entry.slice(cut + 1); }
-      var size = globalThis.__zwSourceSizeValue5277(valStr, vw, vh);
-      var isAuto = size === null && /^\s*auto\s*$/i.test(valStr);
-      if (size === null && !isAuto) continue;
+      if (cur) toks.push(cur);
+      var size = null, condStr = '', isAuto = false;
+      var t1 = toks.length ? toks[toks.length - 1] : '';
+      var v1 = globalThis.__zwSourceSizeValue5277(t1, vw, vh);
+      if (v1 !== null) {
+        var v0 = toks.length > 1 ? globalThis.__zwSourceSizeValue5277(toks[toks.length - 2], vw, vh) : null;
+        var fitTok = toks.length > 2 ? toks[toks.length - 3] : '';
+        var fitLow = String(fitTok).toLowerCase(); // ASCII 大小写不敏感（语料面 CONTAIN/COVER）
+        if (v0 !== null && (fitLow === 'contain' || fitLow === 'cover')) {
+          size = { w: v0, h: v1, fit: fitLow };
+          condStr = toks.slice(0, toks.length - 3).join(' ');
+        } else {
+          size = { w: v1, h: null, fit: 'fill' };
+          condStr = toks.slice(0, toks.length - 1).join(' ');
+        }
+      } else if (toks.length === 1 && /^auto$/i.test(t1)) {
+        isAuto = true;
+      } else {
+        continue;
+      }
       if (condStr !== '' && !globalThis.__zwMediaMatches5277(condStr)) continue;
       if (!isAuto) return size;
       // s284：auto 解析臂（spec letter-exact；img 语境缺省 = link/旧行为忽略——
@@ -5039,10 +5095,10 @@
             ? globalThis._zwLastAutoSizesWidth5277[_elKey(imgSel, imgHandle)] : null;
           if (_asW != null && !isFinite(_asW)) _asW = null;
         }
-        if (_asW != null) return _asW;
+        if (_asW != null) return { w: _asW, h: null, fit: 'fill' };
       }
     }
-    return vw;
+    return { w: vw, h: null, fit: 'fill' };
   };
   // media-condition 求值（window.matchMedia host 桥复用——zero_css_parser
   // media_query：空串隐含 all → true、malformed → false、逗号列表 OR）。
@@ -5102,6 +5158,10 @@
     // s284：sizes 解析带 img 语境（auto 解析按 img 的 allows/being-rendered
     // 态——spec create a source set 第 4 元 img）。
     var size = globalThis.__zwParseSizesAttr5277(sizes, imgSel, imgHandle);
+    // k462（PR #13053 create a source set）：defaultAspectRatio = img 的
+    // dimension attribute aspect ratio（source set 无 source 子元素语境）。
+    var dAspect = (imgSel != null || imgHandle != null)
+      ? globalThis.__zwImgDimAspect5277(imgSel, imgHandle) : null;
     var hasD1 = false, hasW = false;
     for (var i = 0; i < sources.length; i++) {
       if (sources[i].density === 1) hasD1 = true;
@@ -5111,7 +5171,11 @@
     if (def !== '' && !hasD1 && !hasW) sources.push({ url: def, density: 1 });
     for (var k = 0; k < sources.length; k++) {
       if (sources[k].density === undefined) {
-        sources[k].density = sources[k].width !== undefined ? sources[k].width / size : 1;
+        sources[k].density = sources[k].width !== undefined
+          ? sources[k].width / globalThis.__zwSourceConcreteWidth5277(size,
+              sources[k].height !== undefined
+                ? sources[k].width / sources[k].height : dAspect)
+          : 1;
       }
       if (sources[k].url && typeof globalThis.__zwAbsolutizeSourceUrl5277 === 'function') {
         var _zwAbs = globalThis.__zwAbsolutizeSourceUrl5277(sources[k].url);
@@ -5123,7 +5187,6 @@
   // §4.8.4.3.9 update the source set：父为 picture 时按 picture 子元素序走
   // source（srcset 缺席/零候选/media 不匹配/type 不支持 → continue），
   // 命中 el 即从 el 自身属性创建并返回。SVG ns 的 source 不参与（HTML 元素门）。
-  // FIXME: source width/height dimension attribute source（corpus 本片无观测面）。
   globalThis.__zwUpdateSourceSet5277 = function (sel, handle) {
     var el = _makeProxy(sel, handle);
     var parent = null;
@@ -5172,14 +5235,26 @@
         _cSizesAttr = 'auto';
       }
       var setSize = globalThis.__zwParseSizesAttr5277(_cSizesAttr || '', sel, handle);
+      // k462（PR #13053 update the source set 步 12）：source 带 width/height
+      // 任一属性 → dimension attribute source = 该 source（ratio 需两者齐备，
+      // 仅其一不回落 img——source-width-only 判别面）；两缺 → img 属性。
+      var _cWAttr = _zw5277Attr(cSel, cHandle, 'width');
+      var _cHAttr = _zw5277Attr(cSel, cHandle, 'height');
+      var dAspect = (_cWAttr != null || _cHAttr != null)
+        ? globalThis.__zwImgDimAspect5277(cSel, cHandle)
+        : globalThis.__zwImgDimAspect5277(sel, handle);
       for (var k2 = 0; k2 < cSources.length; k2++) {
         if (cSources[k2].density === undefined) {
-          cSources[k2].density = cSources[k2].width !== undefined ? cSources[k2].width / setSize : 1;
+          cSources[k2].density = cSources[k2].width !== undefined
+            ? cSources[k2].width / globalThis.__zwSourceConcreteWidth5277(setSize,
+                cSources[k2].height !== undefined
+                  ? cSources[k2].width / cSources[k2].height : dAspect)
+            : 1;
         }
       }
       return { sources: cSources, size: setSize };
     }
-    return { sources: [], size: 0 };
+    return { sources: [], size: null };
   };
   // §4.8.4.3.7 select an image source：去重（同密度保首）+ 实现
   // 定义选择（取 ≤ DPR 的最大密度，无则最小密度——Chromium「最接近且不超」

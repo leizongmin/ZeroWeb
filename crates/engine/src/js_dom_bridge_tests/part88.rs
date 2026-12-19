@@ -19,10 +19,11 @@
 /// 钉①：srcset/sizes 解析核真值点（parse-a-srcset-attribute / parse-a-sizes-
 /// attribute 对位）——(a) 基础密度/宽度描述符；(b) 尾逗号裸 URL 剥除；(c) 空组
 /// 跳过；(d) `.5x`/`1e0x`/`-0x` 宽松浮点合法；(e) `+1x`/`1X`/`Infinityx`/`0w`
-/// 非法（候选丢弃、后续继续）；(f) `1w 1h` w+h 对合法、`1h` 无 width 丢弃；
-/// (g) sizes 逐项 last-value 语义 + media 条件 + auto 忽略 + 全不命中回落视口宽；
+/// 非法（候选丢弃、后续继续）；(f) `1w 1h` w+h 对合法（h 描述符 k462/PR #13053
+/// 起保留为候选纵横比）、`1h` 无 width 丢弃；(g) sizes 逐项 last-value 语义 +
+/// media 条件 + auto 忽略 + 全不命中回落视口宽（k462 起返回结构 {w,h,fit}）；
 /// (h) source-size-value 单位表（裸数字仅 0）；(i) MIME 支持判定（空放行、
-/// 白名单外拒）。
+/// 白名单外拒）；(j) sizes 结构 1D/2D 形 + or 连接词条件表（k462/PR #13053）。
 /// 断言翻转：解析核撤（全部子断言红）。
 #[test]
 fn srcset_sizes_parser_r5277() {
@@ -67,7 +68,8 @@ fn srcset_sizes_parser_r5277() {
              __r.push(P('a.png 1w 1h'));\
              __r.push(P('a.png 1h'));\
              // sizes
-             var S = function (s) { return String(globalThis.__zwParseSizesAttr5277(s)); };\
+             var S = function (s) { return String(globalThis.__zwParseSizesAttr5277(s).w); };\
+             var S2 = function (s) { return JSON.stringify(globalThis.__zwParseSizesAttr5277(s)); };\
              __r.push(S('50vw'));\
              __r.push(S('(min-width: 99999px) 300px, 60vw'));\
              __r.push(S('(min-width: 0px) 300px, 60vw'));\
@@ -76,7 +78,11 @@ fn srcset_sizes_parser_r5277() {
              __r.push(String(globalThis.__zwSourceSizeValue5277('100px', 800, 600)));\
              __r.push(String(globalThis.__zwSourceSizeValue5277('0', 800, 600)));\
              __r.push(String(globalThis.__zwSourceSizeValue5277('50', 800, 600)));\
-             __r.push(String(globalThis.__zwSourceSupportedType5277('image/png')) + '/' + String(globalThis.__zwSourceSupportedType5277('')) + '/' + String(globalThis.__zwSourceSupportedType5277('text/plain')) + '/' + String(globalThis.__zwSourceSupportedType5277('image/unknown')));",
+             __r.push(String(globalThis.__zwSourceSupportedType5277('image/png')) + '/' + String(globalThis.__zwSourceSupportedType5277('')) + '/' + String(globalThis.__zwSourceSupportedType5277('text/plain')) + '/' + String(globalThis.__zwSourceSupportedType5277('image/unknown')));\
+             // (j) k462：sizes 结构返回 + 2D 形 + or 连接词
+             __r.push(S2('50vw'));\
+             __r.push(S2('(min-width: 0px) cover 300px 200px, 60vw'));\
+             __r.push(S('(max-width: 0px) or (min-height: 0px) 300px'));",
         )
         .unwrap();
     let get = |sandbox: &mut V8Sandbox, i: usize| -> String {
@@ -109,7 +115,11 @@ fn srcset_sizes_parser_r5277() {
         assert_eq!(get(&mut sandbox, i), "[]", "{}", msg.as_str());
     }
     // (f)
-    assert_eq!(get(&mut sandbox, 11), r#"[{"url":"a.png","width":1}]"#, "(f1) w+h 对合法（h 兼容描述符）");
+    assert_eq!(
+        get(&mut sandbox, 11),
+        r#"[{"url":"a.png","width":1,"height":1}]"#,
+        "(f1) w+h 对合法（h 描述符保留为候选纵横比——k462/PR #13053）"
+    );
     assert_eq!(get(&mut sandbox, 12), "[]", "(f2) h 无 width → 候选丢弃");
     // (g) sizes
     assert_eq!(get(&mut sandbox, 13), "400", "(g1) 50vw = 400（视口 800）");
@@ -122,6 +132,18 @@ fn srcset_sizes_parser_r5277() {
     assert_eq!(get(&mut sandbox, 19), "0", "(h2) 裸数字仅 0 合法");
     assert_eq!(get(&mut sandbox, 20), "null", "(h3) 裸非零数字非法");
     assert_eq!(get(&mut sandbox, 21), "true/true/false/false", "(i) MIME 支持判定（空放行/白名单外拒）");
+    // (j) k462：sizes 返回结构 {w,h,fit}（1D 形 h=null/fit='fill'）
+    assert_eq!(
+        get(&mut sandbox, 22),
+        r#"{"w":400,"h":null,"fit":"fill"}"#,
+        "(j1) sizes 结构 1D 形"
+    );
+    assert_eq!(
+        get(&mut sandbox, 23),
+        r#"{"w":300,"h":200,"fit":"cover"}"#,
+        "(j2) 2D 形 cover + 余 media-condition"
+    );
+    assert_eq!(get(&mut sandbox, 24), "300", "(j3) or 连接词条件表（MQ4，css-parser 侧）");
 }
 
 /// 钉②：select-an-image-source 选择面——(a) picture source media 不匹配跳过

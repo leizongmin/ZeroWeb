@@ -214,6 +214,7 @@ fn test_evaluate_error_conditions() {
         media_type: None,
         negated: false,
         conditions: vec![],
+        combinator: MediaCombinator::And,
     };
     let ctx = MediaContext::new(800.0, 600.0);
     assert!(evaluate_media_query(&invalid_q, &ctx));
@@ -463,6 +464,7 @@ fn test_media_query_with_empty_conditions() {
         media_type: Some(MediaType::Screen),
         negated: false,
         conditions: vec![],
+        combinator: MediaCombinator::And,
     };
     let ctx = MediaContext::new(800.0, 600.0);
     assert!(evaluate_media_query(&q, &ctx));
@@ -471,6 +473,7 @@ fn test_media_query_with_empty_conditions() {
         media_type: Some(MediaType::Print),
         negated: true,
         conditions: vec![],
+        combinator: MediaCombinator::And,
     };
     let ctx_screen = MediaContext::with_type(800.0, 600.0, MediaType::Screen);
     assert!(!evaluate_media_query(&q, &ctx_screen));
