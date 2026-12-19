@@ -1,0 +1,106 @@
+ZWRT-PAGE xml/xml-bom.html
+ZWRT-PAGE xml/retain_undeclared_xmlns.html
+ZWRT-PAGE xml/zz-k468-surrogate-probe.html
+ZWRT-PAGE xml/xml-prolog-accepted-versions.html
+ZWRT-PAGE xml/attlist-defaults.html
+ZWRT-PAGE xml/retain_redundant_xmlns.html
+ZWRT-PAGE xml/xml-innerHTML-unpaired-surrogate.html
+ZWRT-PAGE xml/eol-normalization.html
+Pass xml/xml-bom.html :: DOMParser parses application/xml with BOM before XML declaration
+Pass xml/xml-bom.html :: DOMParser parses application/xml with BOM without XML declaration
+Pass xml/xml-bom.html :: DOMParser parses text/xml with BOM before XML declaration
+Pass xml/xml-bom.html :: DOMParser parses text/xml with BOM without XML declaration
+Pass xml/xml-bom.html :: DOMParser parses image/svg+xml with BOM
+Pass xml/retain_undeclared_xmlns.html :: xmlns="" attribute is retained when only prefixed namespaces are in scope
+Pass xml/retain_undeclared_xmlns.html :: xmlns="" attribute is retained on root element
+Pass xml/retain_undeclared_xmlns.html :: xmlns="" attribute is retained when no namespaces are in scope
+Pass xml/retain_undeclared_xmlns.html :: xmlns="" attribute is retained when undeclaring a default namespace
+Fail xml/zz-k468-surrogate-probe.html :: zz-k468 v2 src literal emoji codes
+  assert_true: DIAG src.literal = "d83d,dd25" expected true got false
+Fail xml/zz-k468-surrogate-probe.html :: zz-k468 v2 src escape codes
+  assert_true: DIAG src.escape = "d83d,dd25" expected true got false
+Fail xml/zz-k468-surrogate-probe.html :: zz-k468 v2 xhtml escape bare-text innerHTML set
+  assert_true: DIAG xhtml.textSet = {"kids":2,"kidTypes":[1,1],"textCodes":""} expected true got false
+Fail xml/zz-k468-surrogate-probe.html :: zz-k468 v2 xhtml escape markup innerHTML set
+  assert_true: DIAG xhtml.markupSet = {"kids":2,"kidTypes":[1,1],"t0tag":"HEAD","t0kids":0,"t0textCodes":"","deCodes":""} expected true got false
+Fail xml/zz-k468-surrogate-probe.html :: zz-k468 v2 html escape bare-text innerHTML set
+  assert_true: DIAG html.textSet = {"kids":0,"kidTypes":[],"textCodes":""} expected true got false
+Fail xml/zz-k468-surrogate-probe.html :: zz-k468 v2 xhtml ascii control set
+  assert_true: DIAG xhtml.asciiControl = {"kids":2,"textCodes":""} expected true got false
+Fail xml/zz-k468-surrogate-probe.html :: zz-k468 v2 xhtml textContent direct set control
+  assert_true: DIAG xhtml.tcSetDirect = {"textCodes":"d83d,dd25"} expected true got false
+Pass xml/xml-prolog-accepted-versions.html :: XML 1.0 is accepted
+Pass xml/xml-prolog-accepted-versions.html :: XML 1.1 is accepted
+Pass xml/xml-prolog-accepted-versions.html :: XML 1.2 is accepted
+Pass xml/xml-prolog-accepted-versions.html :: XML 1.7 is accepted
+Pass xml/xml-prolog-accepted-versions.html :: XML 1.1075 is accepted
+Pass xml/xml-prolog-accepted-versions.html :: XML 1.000 is accepted
+Pass xml/xml-prolog-accepted-versions.html :: XML 10.0 is NOT accepted
+Pass xml/xml-prolog-accepted-versions.html :: XML 100 is NOT accepted
+Pass xml/xml-prolog-accepted-versions.html :: XML 2.0 is NOT accepted
+Pass xml/xml-prolog-accepted-versions.html :: XML 17.0 is NOT accepted
+Pass xml/attlist-defaults.html :: ATTLIST CDATA default value is applied when attribute is omitted
+Pass xml/attlist-defaults.html :: ATTLIST CDATA with #FIXED default value is applied
+Pass xml/attlist-defaults.html :: Explicit attribute value overrides ATTLIST CDATA default value
+Pass xml/attlist-defaults.html :: ATTLIST CDATA default value expands general and character entity references
+Pass xml/attlist-defaults.html :: ATTLIST Enumeration (foo | bar) default value is applied when omitted
+Pass xml/attlist-defaults.html :: ATTLIST multi-choice Enumeration default value is applied
+Pass xml/attlist-defaults.html :: ATTLIST Enumeration with #FIXED default value is applied
+Pass xml/attlist-defaults.html :: Explicit attribute value overrides ATTLIST Enumeration default value
+Pass xml/attlist-defaults.html :: ATTLIST Enumeration containing numeric/Nmtoken values applies default value
+Pass xml/attlist-defaults.html :: ATTLIST Enumeration with whitespace in parentheses applies default value
+Pass xml/attlist-defaults.html :: ATTLIST NOTATION enumeration with declared notations applies default value
+Pass xml/attlist-defaults.html :: ATTLIST NOTATION enumeration with #FIXED default value is applied
+Pass xml/attlist-defaults.html :: ATTLIST NOTATION single-choice enumeration with PUBLIC notation applies default value
+Pass xml/attlist-defaults.html :: Explicit attribute value overrides ATTLIST NOTATION default value
+Pass xml/attlist-defaults.html :: ATTLIST NOTATION enumeration applies default value in non-validating processor without explicit NOTATION declarations
+Pass xml/attlist-defaults.html :: ATTLIST NMTOKEN default value is applied
+Pass xml/attlist-defaults.html :: ATTLIST NMTOKEN with #FIXED default value is applied
+Pass xml/attlist-defaults.html :: ATTLIST NMTOKENS list default value is applied
+Pass xml/attlist-defaults.html :: ATTLIST IDREF default value is applied
+Pass xml/attlist-defaults.html :: ATTLIST IDREF with #FIXED default value is applied
+Pass xml/attlist-defaults.html :: ATTLIST IDREFS list default value is applied
+Fail xml/attlist-defaults.html :: ATTLIST ENTITY default value is applied
+  assert_equals: XML document must parse without parser error: malformed ENTITY declaration
+<!DOCTYPE r [
+    <!NOTATION txt SYSTEM "text/plain">
+    <!ENTITY extDoc SYSTEM "doc.txt" NDATA txt>
+    <!ATTLIST v file ENTITY "extDoc">
+  ]><r><v/></r> expected null but got Element node <parsererror xmlns="http://www.mozilla.org/newlayout/xml/...
+Fail xml/attlist-defaults.html :: ATTLIST ENTITY with #FIXED default value is applied
+  assert_equals: XML document must parse without parser error: malformed ENTITY declaration
+<!DOCTYPE r [
+    <!NOTATION txt SYSTEM "text/plain">
+    <!ENTITY fixedDoc SYSTEM "fix.txt" NDATA txt>
+    <!ATTLIST v file ENTITY #FIXED "fixedDoc">
+  ]><r><v/></r> expected null but got Element node <parsererror xmlns="http://www.mozilla.org/newlayout/xml/...
+Fail xml/attlist-defaults.html :: ATTLIST ENTITIES list default value is applied
+  assert_equals: XML document must parse without parser error: malformed ENTITY declaration
+<!DOCTYPE r [
+    <!NOTATION txt SYSTEM "text/plain">
+    <!ENTITY doc1 SYSTEM "1.txt" NDATA txt>
+    <!ENTITY doc2 SYSTEM "2.txt" NDATA txt>
+    <!ATTLIST v files ENTITIES "doc1 doc2">
+  ]><r><v/></r> expected null but got Element node <parsererror xmlns="http://www.mozilla.org/newlayout/xml/...
+Pass xml/attlist-defaults.html :: Single ATTLIST declaration with mixed attribute types applies all defaults
+Pass xml/attlist-defaults.html :: First attribute declaration takes precedence for duplicate attribute declarations
+Pass xml/attlist-defaults.html :: Multiple elements with distinct default attribute types in the same DTD internal subset
+Pass xml/retain_redundant_xmlns.html :: Non-prefixed: xmlns attribute is retained when same default namespace is already in scope on parent
+Pass xml/retain_redundant_xmlns.html :: Non-prefixed: xmlns attribute is retained when intermediate element has no explicit namespace declaration
+Pass xml/retain_redundant_xmlns.html :: Prefixed: xmlns:p attribute is retained when same prefix namespace is already in scope on parent
+Fail xml/xml-innerHTML-unpaired-surrogate.html :: Lone high surrogate in XML innerHTML throws a SyntaxError
+  assert_throws_dom: function "() => {
+      doc.documentElement.innerHTML = "\uFFFD";
+    }" did not throw
+Fail xml/xml-innerHTML-unpaired-surrogate.html :: Valid surrogate pair in XML innerHTML is preserved
+  assert_equals: expected "🔥" but got ""
+Pass xml/eol-normalization.html :: CRLF should be normalized to LF in XML
+Pass xml/eol-normalization.html :: CR should be normalized to LF in XML
+Fail xml/eol-normalization.html :: Complex EOL sequences should be normalized correctly (
+
+ -> 
+
+
+)
+  assert_equals: expected (object) null but got (undefined) undefined
+EXIT=1

@@ -1,0 +1,12 @@
+Pass custom-elements/htmlconstructor/newtarget-customized-builtins.html :: If prototype is not object (null), derives the fallback from NewTarget's realm (customized built-in elements)
+Pass custom-elements/htmlconstructor/newtarget-customized-builtins.html :: If prototype is not object (null), derives the fallback from NewTarget's GetFunctionRealm (customized built-in elements)
+Pass custom-elements/htmlconstructor/newtarget-customized-builtins.html :: If prototype is not object (undefined), derives the fallback from NewTarget's realm (customized built-in elements)
+Pass custom-elements/htmlconstructor/newtarget-customized-builtins.html :: If prototype is not object (undefined), derives the fallback from NewTarget's GetFunctionRealm (customized built-in elements)
+Pass custom-elements/htmlconstructor/newtarget-customized-builtins.html :: If prototype is not object (5), derives the fallback from NewTarget's realm (customized built-in elements)
+Pass custom-elements/htmlconstructor/newtarget-customized-builtins.html :: If prototype is not object (5), derives the fallback from NewTarget's GetFunctionRealm (customized built-in elements)
+Pass custom-elements/htmlconstructor/newtarget-customized-builtins.html :: If prototype is not object (string), derives the fallback from NewTarget's realm (customized built-in elements)
+Pass custom-elements/htmlconstructor/newtarget-customized-builtins.html :: If prototype is not object (string), derives the fallback from NewTarget's GetFunctionRealm (customized built-in elements)
+Fail custom-elements/htmlconstructor/newtarget-customized-builtins.html :: HTMLParagraphElement constructor must not get .prototype until it finishes its extends sanity checks, calling proxy constructor directly
+  assert_equals: Should never have gotten .prototype expected 0 but got 2
+Fail custom-elements/htmlconstructor/newtarget-customized-builtins.html :: HTMLParagraphElement constructor must not get .prototype until it finishes its extends sanity checks, calling via Reflect
+  assert_equals: Should never have gotten .prototype expected 0 but got 2

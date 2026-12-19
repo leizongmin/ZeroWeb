@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<title>zz-k467: per-window iface family DIAG probe</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<script src="../resources/custom-elements-helpers.js"></script>
+<body>
+<script>
+"use strict";
+// zz-k467 探针（判读后移 probes-hold，不入电池）：per-window 接口原型分裂刀面取证。
+// 强制 Fail 载荷带 DIAG（Pass 断言不印状态——k462 探针纪律）。
+function diag(name, obj) {
+  test(function () {
+    assert_true(false, "DIAG " + name + " = " + JSON.stringify(obj));
+  }, "probe " + name);
+}
+
+test_with_window(w => {
+  const info = {};
+  info.sameHED = (w.HTMLElement === window.HTMLElement);
+  info.wHEProtoIsMain = (w.HTMLElement.prototype === window.HTMLElement.prototype);
+  info.sameHPD = (w.HTMLParagraphElement === window.HTMLParagraphElement);
+  info.wHPProtoIsMain = (w.HTMLParagraphElement.prototype === window.HTMLParagraphElement.prototype);
+  info.wHasProxyOwn = (typeof w.Proxy === 'function');
+  diag("win-identity", info);
+}, "zz-k467 window identity");
+
+test_with_window(w => {
+  const info = {};
+  const p = w.document.createElement("p");
+  info.pProtoIsMainP = (Object.getPrototypeOf(p) === window.HTMLParagraphElement.prototype);
+  info.pProtoIsWP = (w.HTMLParagraphElement && Object.getPrototypeOf(p) === w.HTMLParagraphElement.prototype);
+  info.pInstanceOfInner = (p instanceof w.HTMLParagraphElement);
+  info.pInstanceOfMain = (p instanceof window.HTMLParagraphElement);
+  info.pOwnProps = Object.getOwnPropertyNames(p).slice(0, 10);
+  info.pCreatorDoc = (p._zwCreatorDoc !== undefined);
+  info.pOwnerDocIsFacade = (p.ownerDocument === w.document);
+  const pChain = [];
+  let cur = p;
+  for (let i = 0; i < 4; i++) {
+    cur = Object.getPrototypeOf(cur);
+    if (!cur) break;
+    pChain.push(Object.prototype.toString.call(cur) + ":" + (cur === window.HTMLParagraphElement.prototype ? "mainP" : (w.HTMLParagraphElement && cur === w.HTMLParagraphElement.prototype ? "wP" : (cur === window.HTMLElement.prototype ? "mainHE" : "obj"))));
+  }
+  info.pChain = pChain;
+  diag("inner-created-p", info);
+}, "zz-k467 inner-created element family");
+
+test_with_window(w => {
+  let inDefine = true;
+  function TestElement() {
+    const o = Reflect.construct(w.HTMLElement, [], new.target);
+    const info = {};
+    info.oProtoIsMainHE = (Object.getPrototypeOf(o) === window.HTMLElement.prototype);
+    info.oProtoIsWHE = (Object.getPrototypeOf(o) === w.HTMLElement.prototype);
+    info.oProtoToString = Object.prototype.toString.call(Object.getPrototypeOf(o));
+    info.oOwnProps = Object.getOwnPropertyNames(o).slice(0, 10);
+    info.oCreatorDoc = (o._zwCreatorDoc !== undefined);
+    info.oOwnerDocIsFacade = (o.ownerDocument === w.document);
+    info.oTag = (function () { try { return o.tagName; } catch (e) { return "ERR:" + String(e).slice(0, 40); } })();
+    diag("fallback-element", info);
+    return o;
+  }
+  const P = new Proxy(TestElement, { get(t, n) { if (n === "prototype") return inDefine ? {} : null; return t[n]; } });
+  w.customElements.define("test-element", P);
+  inDefine = false;
+  new P();
+}, "zz-k467 fallback element family");
+</script>
+</body>
