@@ -32,6 +32,7 @@
 | [goal/README.md](goal/README.md) | 各专项 goal 入口 |
 | [Range 增量端点索引预研](research/research-zeroweb-range-incremental-endpoint-index-2026-12-20.md) | 节点/祖先索引、Selection/GC 契约与回归验收；尚未实施 |
 | [research/rust-cross-platform-browser-research.md](research/rust-cross-platform-browser-research.md) | 早期技术路线与许可证调研 |
+| [research/research-zeroweb-dom-read-view-2026-12-20.md](research/research-zeroweb-dom-read-view-2026-12-20.md) | DOM 同步读取、语义版本、稳定身份与分阶段验收；关联 pending-apply RFC v0.5，设计待实施 |
 
 ## 治理与发布
 
