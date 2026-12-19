@@ -1280,9 +1280,29 @@ fn tokenize_combinators(s: &str) -> Vec<(&str, Combinator)> {
                 // ——querySelector 元素定位空壳（attributes.html Entities 案 class 值
                 // "a>b" 形元素 getElementsByTagName 产物丢属性）。`\x` 两字节均段内
                 // 普通字符；悬挂 `\`（串尾）只计自身，段尾成分解析 None 拒语义不变。
+                // k443r2：hex 升级——`\` + hex(1-6) 后的可选单个尾随空白属转义序列
+                // 本体（css-syntax §4.3.7 consume escaped code point），不作组合器
+                // 空白边界。旧简形只跳 1 字节，`#sp\61\tc\65\fs` 的 `\61` 尾随 TAB
+                // 被当后代边界劈分——单 compound 错拆两段、段2 落 tag 校验拒 0x0C
+                // → SyntaxError 误抛（escapes 页 TAB 形）。CRLF 形零扰动：`\65` 吞
+                // CR 后 LF 仍是边界，段界与旧简形恒等（消费语义与 unescape_css_string
+                // 一致——单码点）。
                 last_was_segment_char = true;
                 if i + 1 < len {
                     i += 1;
+                    if bytes[i].is_ascii_hexdigit() {
+                        let mut n = 1;
+                        while i + 1 < len && n < 6 && bytes[i + 1].is_ascii_hexdigit() {
+                            i += 1;
+                            n += 1;
+                        }
+                        if matches!(
+                            bytes.get(i + 1),
+                            Some(b' ') | Some(b'\t') | Some(b'\r') | Some(b'\n') | Some(0x0C)
+                        ) {
+                            i += 1;
+                        }
+                    }
                 }
             }
             b'>' | b'+' | b'~' if depth == 0 => {
@@ -2575,6 +2595,73 @@ pub fn parse_simple_selector(selector: &str) -> Option<SimpleSelector> {
     parse_simple_selector_ctx(selector, ValidMode::Query, ShadowSuffix::Free).map(|(s, _)| s)
 }
 
+/// k443（wptfyi-dom 簇③）：类型选择器组件 ident 文法校验（css-syntax-3 §4.3.3
+/// ident-token）。旧实现把复合段「首个 `#.[:` 之前的全部字符」直接当 tag 名不
+/// 校验——注释形选择器（前导 `//`、裸 `(...)`、孤立 `//` 段）整段解析成垃圾 tag
+/// 全部放行，WPT ParentNode-querySelector-invalid-comment-like（jsdom#1214 回归
+/// 页，querySelector/querySelectorAll/matches 三面对
+/// `" //MAIN MENU - (used …) // #id"` 应抛 SyntaxError）恒不抛。universal `*`
+/// （`*`／`*|*` 经 ns 前缀剥离后的形态）非 ident 但合法，显式放行；`\` 转义面
+/// 按 escape 序列消费（k443r2 订正——见函数体内注）。
+fn selector_tag_ident_ok(raw: &str) -> bool {
+    if raw == "*" {
+        return true;
+    }
+    let ident_start = |c: u8| c.is_ascii_alphabetic() || c == b'_' || c == b'\\' || c >= 0x80;
+    let ident_char = |c: u8| ident_start(c) || c.is_ascii_digit() || c == b'-';
+    let b = raw.as_bytes();
+    let mut i = 0;
+    if b[i] == b'-' {
+        i += 1;
+        // `-` 后须 ident-start 或第二个 `-`（`--…` 双连字符前缀形；`-0a` 单 `-`
+        // 后数字非法）。
+        if i >= b.len() || (b[i] != b'-' && !ident_start(b[i])) {
+            return false;
+        }
+    } else if !ident_start(b[i]) {
+        return false;
+    }
+    // k443r2：escape 序列消费扫描——`\` + hex(1-6)＋可选单个尾随空白，或 `\` +
+    // 非 hex 单字符（css-syntax-3 §4.3.7）。旧版逐字节白名单把合法 escape 序列
+    //（如 qSA-escapes 的 `c\65<FF>s`——hex 尾随 FF 是合法终结空白）与铸造端
+    // escape_css_ident 产物 `x\<` 逐字节落非 ident_char 误拒——前者 SyntaxError
+    // 误抛、后者 adoptNode `x<` 元素唯一选择器（unique_selector→find_by_selector
+    // 反查链）断链。串尾悬挂 `\` 按 EOF→U+FFFD 仍合法（css-syntax §4.3.7）。
+    while i < b.len() {
+        let c = b[i];
+        if c == b'\\' {
+            i += 1;
+            if i >= b.len() {
+                break;
+            }
+            if b[i].is_ascii_hexdigit() {
+                let mut n = 0;
+                while i < b.len() && n < 6 && b[i].is_ascii_hexdigit() {
+                    i += 1;
+                    n += 1;
+                }
+                // 尾随空白集与 unescape_css_string 消费臂一致（space/TAB/LF/CR/FF）。
+                if i < b.len() && matches!(b[i], b' ' | b'\t' | b'\r' | b'\n' | 0x0C) {
+                    i += 1;
+                }
+            } else {
+                // 非 hex 简形：`\ ` 解码出空白字面——tag 组件含空白非 ident（k443
+                // 既钉口径 `\ A` 拒，css ident-token 的字面空白解码值不作组成）。
+                if matches!(b[i], b' ' | b'\t' | b'\r' | b'\n' | 0x0C) {
+                    return false;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if !ident_char(c) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
 /// [`parse_simple_selector`] 的状态机版本——k132 selector-validity 刀：`mode`
 /// 定伪类实参判定模式、`entry` 定复合选择器内影子伪元素后缀状态（复合选择器
 /// 起点恒 [`ShadowSuffix::Free`]；`::slotted()` 实参递归同起点）。返回
@@ -2619,7 +2706,16 @@ fn parse_simple_selector_ctx(
             let (raw, kind) = strip_ns(&rest[..pos]);
             result.ns_kind = kind;
             if !raw.is_empty() {
-                result.tag = Some(raw.to_string());
+                // k443：tag 组件按 ident 文法拒（[`selector_tag_ident_ok`]——垃圾
+                // tag 形注释选择器在此判非法）。
+                if !selector_tag_ident_ok(raw) {
+                    return None;
+                }
+                // k443r2：tag 匹配端 unescape——ID/class 臂（2693/2705 同款）已按
+                // css 语义反解，tag 臂原存 raw 使铸造端 `escape_css_ident` 产物
+                //（`x\<`）与 local_name `x<` 比较恒 miss。常规 ident tag unescape
+                // 恒等，零行为变化。
+                result.tag = Some(unescape_css_ident(raw));
             }
         } else {
             // 段首即特殊字符——ns 前缀可能在 `*|` 后（`*|div` 的 find 命中 0 因 `*` 非
@@ -2631,7 +2727,12 @@ fn parse_simple_selector_ctx(
         let (raw, kind) = strip_ns(rest);
         result.ns_kind = kind;
         if !raw.is_empty() {
-            result.tag = Some(raw.to_string());
+            // k443：同上——tag 组件 ident 文法拒。
+            if !selector_tag_ident_ok(raw) {
+                return None;
+            }
+            // k443r2：同上——匹配端 unescape。
+            result.tag = Some(unescape_css_ident(raw));
         }
         return Some((result, entry));
     }
@@ -2859,6 +2960,69 @@ mod tests {
         }
         for bad in ["ns|div", "a b|c", "||div"] {
             assert!(!selector_is_valid(bad), "should be invalid: {bad}");
+        }
+    }
+
+    // k443（wptfyi-dom 簇③）：类型选择器组件 ident 文法——注释形选择器判非法
+    //（jsdom#1214 回归页 ParentNode-querySelector-invalid-comment-like 的
+    // querySelector/querySelectorAll/matches 三面）；既有合法 tag/universal/
+    // ns 剥离形零回归。
+    #[test]
+    fn zz_k443_tag_ident_validity() {
+        assert!(!selector_is_valid(
+            " //MAIN MENU - (used to keep mobile menu options hidden) // \
+             #tncms-region-nav-main-nav-right-nav"
+        ));
+        for bad in ["//MAIN", "(used)", "hidden)", "//", "-", "-0a", "0a", "\\ A"] {
+            assert!(!selector_is_valid(bad), "should be invalid: {bad:?}");
+        }
+        for ok in [
+            "div",
+            "h1",
+            "custom-el",
+            "_x",
+            "--x",
+            "---",
+            "a-b.c",
+            "*",
+            "*|*",
+            "|*",
+            "|div",
+            "*|div",
+            "linearGradient",
+            "日本語",
+            "a\\.b",
+            "#i div",
+            "div:hover",
+        ] {
+            assert!(selector_is_valid(ok), "should be valid: {ok:?}");
+        }
+    }
+
+    // k443r2：escape 序列消费——tag 组件与 tokenize 组合链切分的 hex 转义感知。
+    // WPT ParentNode-querySelector-escapes 的 `#sp\61\tc\65\fs`（TAB/FF 是 `\61`/
+    // `\65` hex escape 的尾随终结空白，非组合器边界——单 compound `#spaces`）旧版
+    // 被 tokenize 劈分＋tag 逐字节校验拒 0x0C 误抛 SyntaxError；铸造端 escape_css_ident
+    // 产物（异名元素唯一选择器 `x\<`）同族拒——adoptNode 'x<' 反查链断（NEW-F r1
+    // 双 REG）。`\<`/`\6` 拒面保持 k443 既钉口径（解码空白非 ident 组成）。
+    #[test]
+    fn zz_k443r2_escape_sequence_validity() {
+        for ok in [
+            "#sp\\61\tc\\65\u{c}s",
+            "#spac\\65\r\ns",
+            "x\\<",
+            "x\\3c",
+            "body > x\\<:nth-child(3)",
+            "a\\.b",
+            "\\g",
+            "\\-minus",
+            "#\\30 nextIsWhiteSpace",
+        ] {
+            assert!(selector_is_valid(ok), "should be valid: {ok:?}");
+            assert!(parse_selector_chain(ok).is_some(), "should parse: {ok:?}");
+        }
+        for bad in ["\\ A", "\\ b", "//MAIN"] {
+            assert!(!selector_is_valid(bad), "should be invalid: {bad:?}");
         }
     }
 

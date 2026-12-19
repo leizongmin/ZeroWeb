@@ -3921,15 +3921,53 @@
             } else if (_plink && _plink.parentHandle) {
               _pk = _makeProxy(null, _plink.parentHandle).childNodes;
             }
+            // k443：反链缺席回落 proxy.parentNode——`_zwNodeParent` 记账不覆盖
+            // sel 父挂 handle 文本/注释子的流（R180 反链只记 plain 父；
+            // createTextNode+insertBefore 进 pending overlay，无反链写点）→
+            // 旧形 _pk 恒 null、prev/next 恒 null（WPT
+            // NonDocumentTypeChildNode-sibling-element Text/Comment 4F）。
+            // get trap `this` = handler 对象非 proxy（k48 注记）——须经
+            // _makeProxy 幂等取回 proxy 再读 parentNode（zz-k443-probe
+            // parentOk＋childNodes selfAt 实证该二读可用）。
+            if (!_pk) {
+              try {
+                var _pkFb = _makeProxy(sel, handle).parentNode;
+                if (_pkFb && _pkFb.childNodes) _pk = _pkFb.childNodes;
+              } catch (_e443pk) {}
+            }
             if (_pk) {
-              var _pkEls = [];
-              for (var _pki = 0; _pki < _pk.length; _pki++) {
-                if (_pk[_pki] && _pk[_pki].nodeType === 1) _pkEls.push(_pk[_pki]);
-              }
+              // k443：全量子列表定位——旧形在 nodeType===1 过滤列表 `_pkEls` 内找
+              // 自身，而文本/注释子（NonDocumentTypeChildNode 语义主体）永不入列 →
+              // 自身 index 恒 -1、prev/next 恒 null（WPT
+              // NonDocumentTypeChildNode-sibling-element Text/Comment 4F）。改在
+              // 全量 `_pk` 定自身 index（_makeProxy 按 (sel,handle) 键记忆化，插入
+              // 返回的包装体与子列表条目同对象），向左/右扫最近元素子——元素自身
+              // 现行为等价（过滤列表序＝全量列表元素子序）。
+              // https://dom.spec.whatwg.org/#dom-nondocumenttypechildnode-previouselementsibling
               var _pidx = -1;
-              for (var _pj = 0; _pj < _pkEls.length; _pj++) { if (_pkEls[_pj] === _makeProxy(sel, handle)) { _pidx = _pj; break; } }
-              if (prop === 'previousElementSibling') return _pidx > 0 ? _pkEls[_pidx - 1] : null;
-              return _pidx >= 0 && _pidx < _pkEls.length - 1 ? _pkEls[_pidx + 1] : null;
+              for (var _pj = 0; _pj < _pk.length; _pj++) {
+                var _ck443 = _pk[_pj];
+                if (_ck443 === _makeProxy(sel, handle)) { _pidx = _pj; break; }
+                // k443：handle 键恒等回落——宿主快照回环（apply 后）按位置重物化
+                // 文本/注释包装体，同 __zwHandle 不同对象（zz-k443dbg dump
+                // 「1:3/x/__n5 selfH=__n5」实证）；对象恒等仅在 pending overlay
+                // 直返页包装体时成立。双键并取覆盖两域。
+                try {
+                  if (_ck443 && handle != null && _ck443.__zwHandle === handle) { _pidx = _pj; break; }
+                } catch (_e443id) {}
+              }
+              if (_pidx !== -1) {
+                if (prop === 'previousElementSibling') {
+                  for (var _pk2 = _pidx - 1; _pk2 >= 0; _pk2--) {
+                    if (_pk[_pk2] && _pk[_pk2].nodeType === 1) return _pk[_pk2];
+                  }
+                  return null;
+                }
+                for (var _pk3 = _pidx + 1; _pk3 < _pk.length; _pk3++) {
+                  if (_pk[_pk3] && _pk[_pk3].nodeType === 1) return _pk[_pk3];
+                }
+                return null;
+              }
             }
             return null;
           }

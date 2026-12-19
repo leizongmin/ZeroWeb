@@ -1058,11 +1058,20 @@ enum StableSelParts {
 
 impl StableSelParts {
     /// 原格式选择器串（`escape_css_ident` 回环节点）。
+    ///
+    /// k443r2：tag 组件同走转义——旧版仅 Id/TagClass 的 id/class 转义、tag 臂裸拼，
+    /// 非合法 ident 的 tag（HTML 解析容忍的 `x<`、`:good:times:` 等异名元素）铸出
+    /// 裸串不可 parse，k443 tag 校验收紧后 unique_selector→find_by_selector 反查
+    /// 链断链（GEBT 产物回落 plain，parentNode 读 null——Document-adoptNode 'x<'
+    /// REG）。`escape_css_ident` 对常规 ident tag 恒等，常规面零串形变化；转义形
+    /// 经 query 端 escape 感知校验＋tag 匹配端 unescape 回环节点解码。
     fn selector_string(&self) -> String {
         match self {
             Self::Id(id) => format!("#{}", escape_css_ident(id)),
-            Self::TagClass(tag, class) => format!("{}.{}", tag, escape_css_ident(class)),
-            Self::Tag(tag) => tag.clone(),
+            Self::TagClass(tag, class) => {
+                format!("{}.{}", escape_css_ident(tag), escape_css_ident(class))
+            }
+            Self::Tag(tag) => escape_css_ident(tag),
         }
     }
 }
@@ -1567,7 +1576,9 @@ fn structural_path_selector_ctx(doc: &Document, ctx: Option<UniqSelCtx>, node: N
         match element_parent(doc, cur) {
             Some(parent) => {
                 let pos = element_child_index(doc, parent, cur)?;
-                segments.push(format!("{tag}:nth-child({pos})"));
+                // k443r2：tag 同走转义（selector_string 同注）——结构路径段
+                // `x<:nth-child(N)` 旧裸拼串在 k443 tag 校验下不可 parse。
+                segments.push(format!("{}:nth-child({pos})", escape_css_ident(&tag)));
                 if let Some(anchor) = ancestor_anchor_selector_ctx(doc, ctx, parent) {
                     segments.reverse();
                     return Some(format!("{anchor} > {}", segments.join(" > ")));
@@ -1576,7 +1587,7 @@ fn structural_path_selector_ctx(doc: &Document, ctx: Option<UniqSelCtx>, node: N
             }
             None => {
                 // 根元素（无元素父 = <html>）。
-                segments.push(format!("{tag}:nth-child(1)"));
+                segments.push(format!("{}:nth-child(1)", escape_css_ident(&tag)));
                 break;
             }
         }
