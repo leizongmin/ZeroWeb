@@ -1554,6 +1554,30 @@ impl LayoutEngine {
         // 保持旧基（包含块为 positioned 祖先，本 walk 不可见）。
         apply_calc_size_adjustments(&mut root_box, styles);
 
+        // 5a.1.5b（刀⑩，CSS 2.1 §10.1 + css-values-4 §8.5）：无 positioned 祖先的
+        // absolute/fixed 子 `width/height: calc(<含 %>)` 视口-CB（ICB）全式求值——
+        // converter 对嵌套 calc 塌 Dimension 0，5a.1.5 对 abspos 子无 CB 基回退自宽
+        // （junk %×0+px）；扁平形 taffy 父基在父≠CB 时同错。须先于表布局（step 8）
+        // 消费 table content_width。详见 abspos::resolve_abspos_calc_pct_size_against_viewport。
+        // OPTIMIZATION：预扫描（R3858 同款 contiguous styles 扫描）——无 abspos/fixed
+        // 元素持含 % calc 尺寸则跳过整树 walk。
+        let has_abs_calc_pct_size = styles.values().any(|s| {
+            matches!(s.position, PositionValue::Absolute | PositionValue::Fixed)
+                && [&s.width, &s.height]
+                    .iter()
+                    .any(|v| matches!(v, LengthValue::Calc(e) if crate::converter::calc_expr_contains_percentage(e)))
+        });
+        if has_abs_calc_pct_size {
+            abspos::resolve_abspos_calc_pct_size_against_viewport(
+                &mut root_box,
+                styles,
+                self.viewport_width,
+                self.viewport_height,
+                false,
+                root_under_containment,
+            );
+        }
+
         // 5a.1.6（R4224/R4237 返修，css-sizing-4 §7 stretch-fit）：min/max 槽与 float
         // `stretch` 的 clamp/fill 值按 CB content − 自身 margin 补差——须先于 float
         // 定位（float 摆位按修正后宽度；与上方 calc 修正同序理由）。k218：携带

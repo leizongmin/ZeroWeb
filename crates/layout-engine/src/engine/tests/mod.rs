@@ -1259,3 +1259,6 @@ mod rk520_ortho_inline_clamp_pin;
 
 /// rk520b 刀⑨b 正交正向面镜像钉测。
 mod rk520b_ortho_mirror_inline_pin;
+
+/// rk520c 刀⑩ abspos calc-% 宽高视口 CB 求值钉测。
+mod rk520c_ortho_abspos_calc_pct_pin;

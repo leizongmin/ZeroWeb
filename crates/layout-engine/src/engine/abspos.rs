@@ -681,6 +681,107 @@ pub(super) fn adjust_absolute_pct_to_viewport(
     }
 }
 
+/// 刀⑩（CSS 2.1 §10.1 + css-values-4 §8.5，R5465 姊妹臂）：无 positioned 祖先的
+/// absolute/fixed 子 `width/height: calc(<含 %>)` 的视口-CB（ICB）全式求值。
+///
+/// 病理：converter 对含 % calc 只认扁平 `P%±Npx`（[`crate::converter::
+/// extract_calc_percentage`]），嵌套形塌 taffy `Dimension` 0；随后 5a.1.5
+/// apply_calc_size_adjustments 对 abspos 子无 CB 基（该 walk 不可见 positioned
+/// 祖先）回退自宽基 → `%×0 + px 偏移` junk（sizing-orthog-htb-in-vlr-013 ref 臂
+/// `table{position:absolute; width:calc(52px + 100% + 52px)}` 塌 104，应 904）。
+/// 扁平形 taffy 按**静态父**基解析百分比（taffy 无 CB 链概念），父 ≠ CB（body
+/// 宽 904 ≠ ICB 800）时 % 部分同错。本臂按 §10.1 视口 CB 以 R5465 同款
+/// `parent_length` 基全式求值覆写（box-sizing 感知，R1227 同式）；须先于 step 8
+/// 表布局消费 `table_box.content_width`。裸 Percentage 保持 11.5 既有臂（零行为
+/// 变化）；replaced 子域维持 abspos_sizing 终局 CB 臂；nested-CB 域的尺寸基须
+/// 布局后方知，此处不触（FIXME 案驱动另切片）。
+///
+/// 调用时机：5a.1.5 calc 修正之后、float 定位与表布局之前。kill-switch
+/// `ZW_ABSPOS_CALC_PCT_SIZE=0`；fixed 臂随 `ZW_FIXED_INSET` 门（11.5 同口径）。
+pub(super) fn resolve_abspos_calc_pct_size_against_viewport(
+    box_node: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    viewport_width: f32,
+    viewport_height: f32,
+    has_positioned_ancestor: bool,
+    under_containment_cb: bool,
+) {
+    static CALC_PCT_SIZE_ON: LazyLock<bool> =
+        LazyLock::new(|| std::env::var("ZW_ABSPOS_CALC_PCT_SIZE").as_deref() != Ok("0"));
+    if !*CALC_PCT_SIZE_ON {
+        return;
+    }
+    let fixed_inset_on = std::env::var("ZW_FIXED_INSET").as_deref() != Ok("0");
+    let child_has_positioned_ancestor = has_positioned_ancestor || box_node.is_abspos_cb;
+    let child_under_containment = under_containment_cb
+        || box_node
+            .node_id
+            .and_then(|id| styles.get(&id))
+            .is_some_and(is_fixed_cb_ancestor);
+    for child in &mut box_node.children {
+        let is_viewport_cb = (child.is_absolute && !child_has_positioned_ancestor)
+            || (child.is_fixed && fixed_inset_on && !child_under_containment);
+        if is_viewport_cb
+            && !child.is_replaced
+            && let Some(style) = child.node_id.and_then(|node_id| styles.get(&node_id))
+        {
+            // width：Calc 含 % → 视口宽基全式求值（R1227：content-box 声明值为
+            // content 宽，border-box 加框；resolve_abspos_pct 同式）。
+            if let LengthValue::Calc(expr) = &style.width
+                && crate::converter::calc_expr_contains_percentage(expr)
+                && let Some(px) = resolve_abspos_calc_inset(
+                    &style.width,
+                    &style.font_size,
+                    viewport_width,
+                    viewport_width,
+                    viewport_height,
+                )
+            {
+                let is_bb = matches!(
+                    style.box_sizing,
+                    zero_style_system::property::types::BoxSizingValue::BorderBox
+                );
+                let borders = child.border_left + child.border_right;
+                let border_box = if is_bb { px } else { px + borders };
+                child.width = border_box;
+                child.content_width = (border_box - borders - child.padding_left - child.padding_right).max(0.0);
+            }
+            // height：对称臂（视口高基）。
+            if let LengthValue::Calc(expr) = &style.height
+                && crate::converter::calc_expr_contains_percentage(expr)
+                && let Some(px) = resolve_abspos_calc_inset(
+                    &style.height,
+                    &style.font_size,
+                    viewport_height,
+                    viewport_width,
+                    viewport_height,
+                )
+            {
+                let is_bb = matches!(
+                    style.box_sizing,
+                    zero_style_system::property::types::BoxSizingValue::BorderBox
+                );
+                let borders = child.border_top + child.border_bottom;
+                let border_box = if is_bb { px } else { px + borders };
+                child.height = border_box;
+                child.content_height = (border_box - borders - child.padding_top - child.padding_bottom).max(0.0);
+            }
+        }
+        resolve_abspos_calc_pct_size_against_viewport(
+            child,
+            styles,
+            viewport_width,
+            viewport_height,
+            child_has_positioned_ancestor || child.is_absolute,
+            child_under_containment
+                || child
+                    .node_id
+                    .and_then(|id| styles.get(&id))
+                    .is_some_and(is_fixed_cb_ancestor),
+        );
+    }
+}
+
 /// 对 position:fixed 元素的全-inset stretch 尺寸后处理（CSS §10.3.18 / §10.6.4）。
 ///
 /// fixed 元素的 containing block 是视口。当 top+bottom 均为长度且 height:auto 时，
