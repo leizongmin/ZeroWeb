@@ -1646,7 +1646,13 @@ impl LayoutEngine {
         // 5.5 后处理：垂直书写模式下 width:auto 块级元素收缩到内容块轴跨度
         //（R5498 根帧转置：根父帧取 root_cb_wm——根 vertical 时根 taffy 交换帧
         // 原生 content sizing，本臂对根不再以 htb 父帧误触发）
-        shrink_vertical_blocks_to_content(&mut root_box, styles, &root_cb_wm);
+        shrink_vertical_blocks_to_content(
+            &mut root_box,
+            styles,
+            &root_cb_wm,
+            false,
+            zero_style_system::property::types::JustifyItemsValue::Normal,
+        );
 
         // 5.6 后处理：width:auto 的 inline-block 收缩到内容宽度（shrink-to-fit，§10.3.9）
         shrink_inline_blocks_to_content(

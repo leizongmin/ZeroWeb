@@ -323,7 +323,13 @@ fn test_shrink_vertical_block_width_auto_to_content() {
     let mut styles: HashMap<NodeId, ComputedStyle> = HashMap::new();
     styles.insert(parent_id, style);
 
-    shrink_vertical_blocks_to_content(&mut root, &styles, &WritingModeValue::HorizontalTb);
+    shrink_vertical_blocks_to_content(
+        &mut root,
+        &styles,
+        &WritingModeValue::HorizontalTb,
+        false,
+        zero_style_system::property::types::JustifyItemsValue::Normal,
+    );
 
     let parent = &root.children[0];
     // 内容跨度 = 8 + 20 + 0 = 28；min-width=120 → 收缩到 120，而非保持 784。
@@ -369,7 +375,13 @@ fn test_shrink_vertical_block_no_op_for_horizontal() {
     let mut styles: HashMap<NodeId, ComputedStyle> = HashMap::new();
     styles.insert(parent_id, style);
 
-    shrink_vertical_blocks_to_content(&mut root, &styles, &WritingModeValue::HorizontalTb);
+    shrink_vertical_blocks_to_content(
+        &mut root,
+        &styles,
+        &WritingModeValue::HorizontalTb,
+        false,
+        zero_style_system::property::types::JustifyItemsValue::Normal,
+    );
 
     assert_eq!(root.children[0].width, 784.0, "水平块不应被 shrink 影响");
 }

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 use zero_css_parser::values::{ColorValue, DisplayValue, FlexDirectionValue, FloatValue, LengthValue};
 use zero_dom::{Document, NodeId};
-use zero_style_system::property::types::BorderStyleValue;
+use zero_style_system::property::types::{BorderStyleValue, JustifyItemsValue, JustifySelfValue};
 use zero_style_system::{ComputedStyle, WritingModeValue};
 
 use crate::types::LayoutBox;
@@ -726,13 +726,34 @@ fn adjusted_text_max_width(
 /// 此后处理在 float 定位之后遍历布局树，对这类块按内容块轴跨度（最右侧流内子元素
 /// margin-box 右缘）收缩 width，并尊重 min-width/max-width。
 ///
+/// R-k503 豁免域：正交 grid item（父为 grid 容器）不适用本收缩——其 auto 行内尺寸
+/// 由 grid item sizing 解析（css-grid-1 §6.6 + css-align-3 §5.2/§6.1），justify-self
+/// 有效值解析为 stretch（normal ≡ stretch，非 replaced 块级盒）时＝grid area fill，
+/// taffy grid 对齐臂已落 fill 宽。本臂 content_extent 采集无 IFC 深度感知（文本-only
+/// 叶无 LayoutBox 子 → 塌 0），收缩会抹掉 fill 形；reverse（12.0b）只能 heal 到
+/// Σ列宽。start/end/center 等 fit-content 语义仍走本收缩。父侧上下文（是否 grid
+/// 容器、其 justify-items）由调用方沿递归传入。
+///
 /// **自限性**：仅当内容右缘窄于当前 width 时才收缩，对子元素已正确铺满到内容右缘的
 /// 垂直块为 no-op，从而对正确布局的用例零回归。
 pub(crate) fn shrink_vertical_blocks_to_content(
     box_node: &mut LayoutBox,
     styles: &HashMap<NodeId, ComputedStyle>,
     parent_writing_mode: &WritingModeValue,
+    parent_is_grid: bool,
+    parent_justify_items: JustifyItemsValue,
 ) {
+    // 递归子上下文：本盒是否 grid 容器 + 本盒 justify-items（子 item 的
+    // justify-self:auto 时按父 justify-items 解析，css-align-3 §6.1）。
+    let child_ctx = |b: &LayoutBox| -> (bool, JustifyItemsValue) {
+        let style = b.node_id.and_then(|id| styles.get(&id));
+        (
+            style.is_some_and(|s| matches!(s.display, DisplayValue::Grid | DisplayValue::InlineGrid)),
+            style
+                .map(|s| s.justify_items.clone())
+                .unwrap_or(JustifyItemsValue::Normal),
+        )
+    };
     let own_vertical = matches!(
         box_node.writing_mode,
         WritingModeValue::VerticalRl | WritingModeValue::VerticalLr
@@ -747,8 +768,15 @@ pub(crate) fn shrink_vertical_blocks_to_content(
         let is_float = !matches!(box_node.float, FloatValue::None);
         let has_in_flow_children = box_node.children.iter().any(|c| !c.is_absolute && !c.is_fixed);
         if is_float && !has_in_flow_children {
+            let (child_is_grid, child_justify_items) = child_ctx(box_node);
             for child in &mut box_node.children {
-                shrink_vertical_blocks_to_content(child, styles, &box_node.writing_mode);
+                shrink_vertical_blocks_to_content(
+                    child,
+                    styles,
+                    &box_node.writing_mode,
+                    child_is_grid,
+                    child_justify_items.clone(),
+                );
             }
             return;
         }
@@ -772,7 +800,34 @@ pub(crate) fn shrink_vertical_blocks_to_content(
             .node_id
             .and_then(|id| styles.get(&id))
             .is_some_and(|s| matches!(s.aspect_ratio, Some(r) if r > 0.0));
-        if width_auto {
+        // R-k503 簇①残量（css-grid-1 §6.6 + css-align-3 §5.2/§6.1）：justify-self
+        // 有效值解析为 stretch 的正交 grid item＝grid area fill 域，不收缩
+        //（taffy grid 对齐臂已落 fill 宽）。item justify-self:auto 时按父
+        // justify-items 解析（normal ≡ stretch，非 replaced 块级盒）。
+        let stretched_grid_item = parent_is_grid
+            && box_node.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+                let stretch_resolving = |v: JustifySelfValue| {
+                    matches!(
+                        v,
+                        JustifySelfValue::Stretch
+                            | JustifySelfValue::Normal
+                            | JustifySelfValue::SafeNormal
+                            | JustifySelfValue::UnsafeNormal
+                    )
+                };
+                if s.justify_self != JustifySelfValue::Auto {
+                    stretch_resolving(s.justify_self.clone())
+                } else {
+                    matches!(
+                        parent_justify_items,
+                        JustifyItemsValue::Stretch
+                            | JustifyItemsValue::Normal
+                            | JustifyItemsValue::SafeNormal
+                            | JustifyItemsValue::UnsafeNormal
+                    )
+                }
+            });
+        if width_auto && !stretched_grid_item {
             // 内容块轴跨度 = 最右侧流内子元素 margin-box 右缘（相对父 border-box）。
             // R4194 注：勿改回 max(子自身宽)——多列 block 子（block-flow-direction-vrl-005
             // 等 S 形多列）的块轴跨度 = Σ 列宽，max 会过收缩（vrl-005/006 +7pp 回归实证）。
@@ -886,8 +941,9 @@ pub(crate) fn shrink_vertical_blocks_to_content(
     }
 
     let pw = box_node.writing_mode.clone();
+    let (child_is_grid, child_justify_items) = child_ctx(box_node);
     for child in &mut box_node.children {
-        shrink_vertical_blocks_to_content(child, styles, &pw);
+        shrink_vertical_blocks_to_content(child, styles, &pw, child_is_grid, child_justify_items.clone());
     }
 }
 

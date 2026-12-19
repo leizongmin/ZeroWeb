@@ -4601,21 +4601,22 @@ AAAA</div></body></html>"#,
         );
     }
 
-    /// R-k503 域门②：拉伸对齐（默认 justify stretch）域几何新旧逐位一致（A/B
-    /// ZW_ORTHO_GRID_ITEM_MEASURE=0 取证）——新域不扰动 stretch case。纵轴 150 =
-    /// taffy 纵轴 stretch known 直传；宽 18 = Σ列宽 honest 口径。
-    /// FIXME(css-grid-1 §6.6)：宽 fill 缺口系上游既有（taffy grid alignment
-    /// margin gate 未给正交 item 横轴 stretch known，Chromium 应 200×150），
-    /// 非本刀引入，待 taffy 对齐面后续刀。
+    /// R-k503 簇①残量刀：拉伸对齐（默认 justify stretch）域＝grid area fill
+    /// （css-grid-1 §6.6 + css-align-3 §5.2 normal ≡ stretch，非 replaced 块级盒）
+    /// ——200×150（列 1 area fill × 纵轴 stretch known）。根因＝shrink pass
+    /// （float_positioning `shrink_vertical_blocks_to_content`）content_extent 采集
+    /// 无 IFC 深度感知，文本-only 叶无 LayoutBox 子塌 0，双向回写抹掉 taffy fill
+    /// 宽、reverse 只能 heal 到 Σ列宽 18——本刀豁免 stretch 域不收缩，fill 形直读。
+    /// 度量臂 kill-switch（ZW_ORTHO_GRID_ITEM_MEASURE）不触本域（shrink 面修正）。
     #[test]
-    fn rk503_orthog_grid_item_stretch_domain_unchanged() {
+    fn rk503_orthog_grid_item_stretch_domain_grid_area_fill() {
         let (_, _, b) = layout_case(
             r#"<html><body style="margin:0"><div id="t" style="display:grid; width:550px; height:400px; grid-template-rows:150px 100px; grid-template-columns:200px 300px"><div style="writing-mode:vertical-lr">First item</div></div></body></html>"#,
         );
         let kid = b.children.first().expect("grid item 应存在");
         assert!(
-            (kid.width - 18.0).abs() < 1.0 && (kid.height - 150.0).abs() < 1.0,
-            "stretch 域几何应维持 18×150（Σ列宽 × area known），实际 {}×{}",
+            (kid.width - 200.0).abs() < 1.0 && (kid.height - 150.0).abs() < 1.0,
+            "stretch 域应为 grid area fill 200×150，实际 {}×{}",
             kid.width,
             kid.height
         );
