@@ -2502,7 +2502,7 @@
     _dispatchWithBubble(key, sel, handle, _makeToggleEvent('beforetoggle', 'open', 'closed', false, invokerSrc));
     if (!_zwDialogHasOpen(sel, handle) && !_zwDialogModal[key]) return; // 嵌套 close 已关
     _zwRemoveAttr(key, sel, handle, 'open');
-    // k463：close-the-dialog 实例层显式同步——R5009 片 d 同口径（IDL open falsy 臂
+    // k465：close-the-dialog 实例层显式同步——R5009 片 d 同口径（IDL open falsy 臂
     // 先例：open 实例记录残留使 IDL open/hasAttribute 短路恒 true）。元素 remove+
     // reinsert 后 host apply 与实例层键域失联（dialog-closedby-corner-cases click
     // modeless remove/reinsert 根因面：close 事件已派、host open 属性已移（outerHTML
@@ -2604,7 +2604,7 @@
   // 函数（dialog-open「IDL false 不派 close」断言面）。
   // https://html.spec.whatwg.org/multipage/interactive-elements.html#the-dialog-element
   function _zwDialogAttrClosedR5256(key, sel, handle) {
-    // k463：属性直写关闭面的实例层同步（close-the-dialog 核心 k463 注同因——
+    // k465：属性直写关闭面的实例层同步（close-the-dialog 核心 k465 注同因——
     // removeAttribute('open') 调用点（part04 属性变更步臂）无 R5009 片 d 同步，
     // IDL falsy 臂调用点自带（双删幂等）；统一收口于此覆盖两臂）。
     if (typeof _zwAttrInstanceRemoveKey === 'function') _zwAttrInstanceRemoveKey(key, 'open');
