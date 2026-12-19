@@ -12910,20 +12910,36 @@
     r._zwStatus = 0;
     r._zwStatusText = '';
     r._zwType = 'error';
+    // net-api M2-S3：error() 走 fetch spec「creating a Response object」→ headers
+    // guard immutable（response-static-error「the 'guard' of the Headers instance
+    // should be immutable」面——append/set/delete 必 TypeError）。
+    r.headers._guard = 'immutable';
     return r;
   };
   globalThis.Response.redirect = function redirect(url, status) {
-    // https://fetch.spec.whatwg.org/#dom-response-redirect
+    // https://fetch.spec.whatwg.org/#dom-response-redirect —— 步骤序：先 parse url
+    //（settingsObject API base URL = document base，同 _zwResolveFetchUrl 取基），
+    // 失败 TypeError（response-static-redirect「Check error returned when giving
+    // invalid url to redirect()」面）；再 status 越界 RangeError；Location =
+    // parsedURL 序列化形。
     if (arguments.length < 1) throw new TypeError('1 argument required, but only 0 present');
+    var base = (typeof globalThis._zwDocBaseURL === 'function')
+      ? globalThis._zwDocBaseURL()
+      : _zwCurrentHref();
+    var parsedURL = new URL(String(url), base);
     var normalizedStatus = status == null ? 302 : (status | 0);
     if (normalizedStatus !== 301 && normalizedStatus !== 302 && normalizedStatus !== 303 && normalizedStatus !== 307 && normalizedStatus !== 308) {
       throw new RangeError('Invalid redirect status');
     }
-    return new Response(null, {
+    var r = new Response(null, {
       status: normalizedStatus,
       statusText: '',
-      headers: { Location: String(url) }
+      headers: { Location: parsedURL.href }
     });
+    // net-api M2-S3：redirect() 亦走「creating a Response object」→ guard immutable
+    //（chrome oracle 定谳：redirect 响应 headers.set 抛 TypeError，get 可读）。
+    r.headers._guard = 'immutable';
+    return r;
   };
   // net-api 二期 M2-S3：https://fetch.spec.whatwg.org/#dom-response-json —— data 经
   // serialize a JavaScript value to JSON bytes（Symbol/循环引用/getter 异常原样传播，
