@@ -1113,9 +1113,20 @@ pub fn vertical_block_child_indices_ex(
     // 既有臂（上方 R4439 子流放通道 + R6915-R6918 abspos flex 静态位域），不在本排除。
     if !b.is_absolute
         && matches!(parent_wm, WritingModeValue::HorizontalTb)
-        && b.node_id
-            .and_then(|id| styles.get(&id))
-            .is_some_and(|s| matches!(s.display, DisplayValue::Flex | DisplayValue::InlineFlex))
+        && b.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+            matches!(
+                s.display,
+                DisplayValue::Flex
+                        | DisplayValue::InlineFlex
+                        // rk503c4b（css-grid-1 §3.2/§8）：grid 容器同律——item 由 taffy
+                        // grid 区域放置（taffy 轨道偏移经竖排适配帧映射，abspos 臂
+                        // columns[2l] 直读同源），块流 restack 会把区放置覆盖成块轴
+                        // 顺序堆叠（sizing-001 竖排常规臂 x=0/10/20/30 逐 item 递进
+                        // 实证；R6922 flex 行打包同签名）。abspos grid 容器维持既有臂。
+                        | DisplayValue::Grid
+                        | DisplayValue::InlineGrid
+            )
+        })
     {
         return None;
     }
