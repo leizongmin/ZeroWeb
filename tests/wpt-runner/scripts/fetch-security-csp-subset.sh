@@ -93,7 +93,8 @@ git -C "${TMP}/wpt" sparse-checkout set --no-cone \
   "mixed-content/resources/**" \
   "secure-contexts/**" \
   "resources/testharness.js" \
-  "resources/testharnessreport.js"
+  "resources/testharnessreport.js" \
+  "common/security-features/**"
 git -C "${TMP}/wpt" fetch --filter=blob:none --depth 1 --no-tags origin "${WPT_REV}" 2>&1 | tail -1
 # checkout 触发懒 blob 补取（promisor 批量）：代理抖动会单批失败中断——已落 blob 留在
 # 本地，重试只补缺，不重头下载。
@@ -118,5 +119,11 @@ cp -R "${TMP}/wpt/secure-contexts" "${WPT_DATA}/"
 mkdir -p "${WPT_DATA}/resources"
 cp "${TMP}/wpt/resources/testharness.js" "${TMP}/wpt/resources/testharnessreport.js" \
   "${WPT_DATA}/resources/"
+# common/security-features 判据链（2026-12-19）：csp/gen 十目录 gen 页 release
+# 模板调 new SanityChecker()，定义内置在 pin 形 common.sub.js no-op stub；
+# 缺失＝gen 面整面 ReferenceError。CI sec 分片 fetch 链不含 gap-batch1
+# （本地真修复来源），自带拉取不依赖偶然邻居。
+mkdir -p "${WPT_DATA}/common/security-features"
+cp -R "${TMP}/wpt/common/security-features/." "${WPT_DATA}/common/security-features/"
 
 echo "Security corpora subset ready (WPT ${WPT_REV})"

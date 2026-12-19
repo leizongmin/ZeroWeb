@@ -1350,9 +1350,10 @@ testharness-csp: target-disk-guard fetch-wpt-security-csp target/test-guard zero
 # 接线——fetch-security-mixed-content-gen.sh 已入库但从未接 Makefile/CI（12-18
 # 周账 mixed den 2,284 仅 2 文件 covered＝fetch-security-csp-subset.sh 只拉 2 个
 # 单文件页，gen 面零语料）。generic/**＝gen 页 ../../../generic/test-case.sub.js
-# 判据链＋sanity-checker.js（缺失实证页全抛 TestCase/SanityChecker 未定义）。
-# 本地实测 runner 接线全脸 48 页 253P/9F（5400s 复现同数＝全量非截断）——本地
-# 与 sec-mixed CI 分片同源。
+# 判据链（TestCase）；SanityChecker 定义内置在 pin 形 common.sub.js（release
+# no-op stub，页不引 sanity-checker.js）——脚本同拉 common/security-features，
+# CI 干净 runner 缺它＝gen 面整面 ReferenceError。本地实测 runner 接线全脸
+# 48 页 253P/9F（5400s 复现同数＝全量非截断）——本地与 sec-mixed CI 分片同源。
 fetch-wpt-security-mixed-gen:
 	bash tests/wpt-runner/scripts/fetch-security-mixed-content-gen.sh
 

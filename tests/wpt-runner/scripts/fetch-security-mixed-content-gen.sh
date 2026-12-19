@@ -31,7 +31,8 @@ git init -q "${TMP}/wpt"
 git -C "${TMP}/wpt" remote add origin https://github.com/web-platform-tests/wpt.git
 git -C "${TMP}/wpt" sparse-checkout set --no-cone \
   "mixed-content/gen/**" \
-  "mixed-content/generic/**"
+  "mixed-content/generic/**" \
+  "common/security-features/**"
 git -C "${TMP}/wpt" fetch --filter=blob:none --depth 1 --no-tags origin "${WPT_REV}" 2>&1 | tail -1
 # checkout 触发懒 blob 补取（promisor 批量）：代理抖动会单批失败中断——已落 blob
 # 留在本地，重试只补缺，不重头下载。
@@ -52,8 +53,12 @@ fi
 mkdir -p "${WPT_DATA}/mixed-content/gen"
 cp -R "${TMP}/wpt/mixed-content/gen/." "${WPT_DATA}/mixed-content/gen/"
 # generic/ 判据链 helper（gen 页 ../../../generic/test-case.sub.js 引 TestCase；
-# sanity-checker.js 同目录——runner release 语义 stub 刀前置语料）。
+# sanity-checker.js 为 debug helper 页不加载）＋ common/security-features 判据链
+# （gen 页调 new SanityChecker()，定义内置在 pin 形 common.sub.js no-op stub；
+# CI sec-mixed 分片 fetch 链不含 gap-batch1，缺失＝gen 面整面 ReferenceError）。
 mkdir -p "${WPT_DATA}/mixed-content/generic"
 cp -R "${TMP}/wpt/mixed-content/generic/." "${WPT_DATA}/mixed-content/generic/"
+mkdir -p "${WPT_DATA}/common/security-features"
+cp -R "${TMP}/wpt/common/security-features/." "${WPT_DATA}/common/security-features/"
 
 echo "mixed-content/gen subset ready (WPT ${WPT_REV})"
