@@ -10840,6 +10840,12 @@
       var blob = (om && om[1] === origin && Object.prototype.hasOwnProperty.call(_zwBlobStore, url))
         ? _zwBlobStore[url] : null;
       if (!blob) return { reject: true };
+      // blob-url-scheme step 5：MediaSource 对象 → network error（fetch spec——
+      // mediasource.window「Cannot fetch blob: URL from a MediaSource」面：
+      // URL.createObjectURL(mediaSource) 注册表命中仍须拒——fetch resolve
+      // TypeError 期望面）。
+      //   https://fetch.spec.whatwg.org/#blob-url-scheme-fetch
+      if (typeof MediaSource === 'function' && blob instanceof MediaSource) return { reject: true };
       var bytes = _zw_blobBytes(blob);
       // blob-url-scheme step 11-13：Range 头——**头存在**而提取 failure（malformed/
       // 多区间/起点缺失）→ network error（xhr blob-range unsupported 族；无 200 回落——
