@@ -30,6 +30,8 @@ impl Default for ComputedStyle {
             // k383⑭：display 的 grid-lanes 域 canonical 串（display 缺省 Inline，
             // 非 lanes 域恒 None）。
             display_lanes_canonical: None,
+            // s426：缺省 display 未块化（无 float/abspos 触发），标记恒 false。
+            display_blockified_from_inline_level: false,
             position: PositionValue::Static,
             float: zero_css_parser::values::FloatValue::None,
             clear: zero_css_parser::values::ClearValue::None,

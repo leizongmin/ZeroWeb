@@ -754,7 +754,9 @@ is_isolated_bidi: style.is_some_and(|s| {
                                 matches!(
                                     s.display,
                                     DisplayValue::Inline | DisplayValue::InlineBlock
-                                )
+                                ) || (matches!(s.position, PositionValue::Absolute)
+                                    && s.display_blockified_from_inline_level
+                                    && runtime_flags::oof_anchor_declared_inline())
                             });
                             // R6942（css-position-3 §static-position）：IFC 容器自身为
                             // inline 元素（R1576 行内递归语境）时块级 OOF 子也发锚——

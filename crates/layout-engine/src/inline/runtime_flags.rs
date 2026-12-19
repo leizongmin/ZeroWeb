@@ -314,6 +314,17 @@ pub(super) fn oof_inline_anchor() -> bool {
     selected(*VALUE, || default_on("ZW_OOF_INLINE_ANCHOR"))
 }
 
+/// s426（css-position-3 §4.1.1 × CSS2 §10.3.7「假想 position:static」）：display
+/// 声明为 inline-level 的 abspos 经 §9.7 块化（float≠none / position absolute/fixed）
+/// 后 computed display 已落块级，但假想盒（position:static 时 display 不块化）仍在
+/// 行内流，静态位 = 行内光标位——collect OOF 臂按 `display_blockified_from_inline_level`
+/// 补发锚（chromium positioned-grid-descendants 族 expected offsetX/offsetY 实证）。
+/// default-on；`ZW_OOF_ANCHOR_DECLARED_INLINE=0` 回退 computed display 门（旧行为）。
+pub(super) fn oof_anchor_declared_inline() -> bool {
+    static VALUE: LazyLock<bool> = LazyLock::new(|| default_on("ZW_OOF_ANCHOR_DECLARED_INLINE"));
+    selected(*VALUE, || default_on("ZW_OOF_ANCHOR_DECLARED_INLINE"))
+}
+
 /// R5415（css-inline-3 §5.2.2 OOF 不参与线盒高 / CSS2 §10.8.1 strut）：**OOF 锚空行**
 /// （行盒唯一流内容是 OofAnchor + Br）br 空行 strut 取容器 used line-height
 ///（R5298 捕获）而非 20px legacy——OOF 锚零宽不占行高域，行高 = strut。

@@ -2252,6 +2252,18 @@ fn fix_abspos_static_after_inline_content_walk(
             let Some(style) = child.node_id.and_then(|id| styles.get(&id)) else {
                 continue;
             };
+            // s426：display 声明 inline-level 的 abs（§9.7 块化标记）静态位 =
+            // 行内光标锚（R5166 域，css-position-3 §4.1.1 × CSS2 §10.3.7「假想
+            // position:static」：position:static 时 display 不块化，假想盒仍在行内
+            // 流），块流行底锚不得越界覆写 R5166 落位。fixed 不入本排除（R5166
+            // 不消费 fixed 锚，其视口包含块域仍归 R6941/R5227）。回退门与 collect
+            // 发锚臂同一 kill-switch（`ZW_OOF_ANCHOR_DECLARED_INLINE=0`）。
+            if child.is_absolute
+                && style.display_blockified_from_inline_level
+                && crate::inline::oof_anchor_declared_inline_enabled()
+            {
+                continue;
+            }
             if !matches!(style.top, LengthValue::Auto) || !matches!(style.bottom, LengthValue::Auto) {
                 continue;
             }

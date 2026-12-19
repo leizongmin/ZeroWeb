@@ -6023,7 +6023,12 @@ impl StyleSystem {
                 zero_css_parser::values::PositionValue::Absolute | zero_css_parser::values::PositionValue::Fixed
             )
         {
+            // s426：块化前保留原 inline 性——abspos 静态位锚发射门需要原始声明
+            // （css-position-3 §4.1.1 × CSS2 §10.3.7「假想 position:static」语义，
+            // 见 `ComputedStyle::display_blockified_from_inline_level` 文档）。
+            let declared_inline_level = matches!(resolved.display, DisplayValue::Inline | DisplayValue::InlineBlock);
             resolved.display = resolved.display.blockified();
+            resolved.display_blockified_from_inline_level = declared_inline_level;
             if let Some(s) = resolved.display_lanes_canonical.as_ref() {
                 if &**s != "grid-lanes" {
                     resolved.display_lanes_canonical = Some("grid-lanes".into());

@@ -42,6 +42,12 @@ pub(crate) fn inline_zerobox_strut_enabled() -> bool {
     runtime_flags::inline_zerobox_strut()
 }
 
+/// s426：声明 inline display 的 abspos 块化后补发 OOF 静态位锚（ZW_OOF_ANCHOR_DECLARED_INLINE）——
+/// 转发 runtime_flags 供 inline 模块外（engine/abspos R5227 排除臂同步门）消费。
+pub(crate) fn oof_anchor_declared_inline_enabled() -> bool {
+    runtime_flags::oof_anchor_declared_inline()
+}
+
 // R830：行内布局核心数据类型抽出，glob 再导出保持公开路径。
 mod inline_types;
 pub use inline_types::*;

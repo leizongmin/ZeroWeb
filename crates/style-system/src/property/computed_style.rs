@@ -21,6 +21,14 @@ pub struct ComputedStyle {
     /// 消费回读原词。非继承属性，随 display 同生同改；cascade 期块化（lib.rs §9.7
     /// 臂）同步块化为 `grid-lanes`。
     pub display_lanes_canonical: Option<Box<str>>,
+    /// s426：`display` 在 cascade §9.7 臂（lib.rs float≠none 或 position absolute/fixed
+    /// 块化）**之前**是否为 inline-level（Inline/InlineBlock）——块化后本标记保留原
+    /// inline 性。消费面＝行内流 OOF 静态位锚发射门（css-position-3 §4.1.1 × CSS2
+    /// §10.3.7「假想 position:static」语义：display:inline 声明的 abspos 静态位 =
+    /// 行内光标点而非块流位——position:static 时 display 不块化，假想盒仍在行内流；
+    /// chromium positioned-grid-descendants 族 expected offsetX/offsetY 实证），
+    /// collect_items OOF 臂按 computed display（已块化为 Block）判定会漏发。
+    pub display_blockified_from_inline_level: bool,
     /// position 属性。
     pub position: PositionValue,
     /// float 属性。
