@@ -4662,7 +4662,9 @@
     'HTMLMicrophoneElement',
     'HTMLModElement','HTMLOListElement','HTMLObjectElement','HTMLOptGroupElement','HTMLOptionElement',
     'HTMLOutputElement','HTMLParagraphElement','HTMLParamElement','HTMLPictureElement','HTMLPreElement',
-    'HTMLProgressElement','HTMLQuoteElement','HTMLScriptElement','HTMLSelectElement','HTMLSlotElement',
+    'HTMLProgressElement','HTMLQuoteElement',
+    // 刀k469：HTMLRangeGroupElement（rangegroup 元素接口，同上 tag 表注）。
+    'HTMLRangeGroupElement','HTMLScriptElement','HTMLSelectElement','HTMLSlotElement',
     'HTMLSourceElement','HTMLSpanElement','HTMLStyleElement','HTMLTableCaptionElement','HTMLTableCellElement',
     'HTMLTableColElement','HTMLTableElement','HTMLTableRowElement','HTMLTableSectionElement','HTMLTemplateElement',
     // 刀k285：HTMLUserMediaElement（usermedia 元素——标准模式双 track stream＋legacy
@@ -14856,6 +14858,13 @@
     // 词表 ['rb','']/['rtc',''] 期望 HTMLElement——表外时走 HTMLElement 回落面恰过，
     // PCEN 回落收紧后（刀113 合成臂）须行钉防 P2F ×3 变体）。
     pre: 'HTMLPreElement', progress: 'HTMLProgressElement', q: 'HTMLQuoteElement',
+    // 刀k469（wptfyi-html）：rangegroup → HTMLRangeGroupElement（open-ui enhanced
+    // range explainer tentative 语料 html/semantics/forms/the-rangegroup-element/
+    // 钉面：element 接口 instanceof/type、disabled 聚合与 fieldset 同构传染、
+    // form listed 关联）。getPrototypeOf（part05）同表路由，行加即 tag/instanceof
+    // 两面同修；构造器经 _zwHtmlElementIfaces 列表追加自动建（链 HTMLElement）。
+    // https://open-ui.org/components/enhanced-range-input.explainer/
+    rangegroup: 'HTMLRangeGroupElement',
     rb: 'HTMLElement', rp: 'HTMLElement',
     rt: 'HTMLElement', rtc: 'HTMLElement', ruby: 'HTMLElement', s: 'HTMLElement', samp: 'HTMLElement', script: 'HTMLScriptElement',
     section: 'HTMLElement', select: 'HTMLSelectElement', slot: 'HTMLSlotElement', small: 'HTMLElement',
@@ -18890,7 +18899,10 @@
       while (p223 && g223++ < 64) {
         var tg223 = '';
         try { tg223 = String(p223.tagName || '').toUpperCase(); } catch (_eK223t) { break; }
-        if (tg223 === 'FIELDSET') {
+        // 刀k469（wptfyi-html）：RANGEGROUP 入 FACE 禁用走查——form-controls 页
+        // formDisabledCallback 面钉态（组显式 disabled → 后代 FACE 控件派
+        // formDisabledCallback；fieldset 同构传染；legend 豁免同判据）。
+        if (tg223 === 'FIELDSET' || tg223 === 'RANGEGROUP') {
           var dis223 = false;
           try { dis223 = p223.getAttribute('disabled') != null; } catch (_eK223d) { dis223 = false; }
           if (dis223) {
@@ -19472,7 +19484,9 @@
           var tag = '';
           try { tag = String(anc.tagName).toUpperCase(); } catch (_eWvT) {}
           if (tag === 'DATALIST') return false;
-          if (tag === 'FIELDSET') {
+          // 刀k469（wptfyi-html）：RANGEGROUP 入 FACE willValidate 走查（form-controls
+          // 页组 disabled → 后代 FACE willValidate=false；legend 豁免同判据）。
+          if (tag === 'FIELDSET' || tag === 'RANGEGROUP') {
             var fsDis = false;
             try { fsDis = !!anc.disabled; } catch (_eWvFs) {}
             if (fsDis) {
@@ -23659,6 +23673,13 @@
   // 可命中）。返回 true = 存在未豁免的 disabled fieldset 祖先（disabled/
   // barred）。guard 64。
   // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-disabled
+  // 刀k469（wptfyi-html）：RANGEGROUP 入同一走查——rangegroup 的显式 disabled
+  // 对后代表单控件传染语义与 fieldset 同构（open-ui enhanced-range explainer
+  // Disabled state 面：每层首个 legend 元素子豁免、隔层 legend（div>legend）
+  // 不豁免、嵌套 rangegroup 各层独立 legend；rangegroup-legend-disabled 语料
+  // 5 案钉态）。**传染只读显式属性**（`.disabled` IDL 反射内容属性）——聚合态
+  //（`:disabled` 见 `_zwRgAggregateDisabled`）不参与传染（form-controls 页
+  // 「aggregate does not propagate」钉面）。
   function _zwDisabledFieldsetAncestor(sel, handle) {
     try {
       var _dfN = _makeProxy(sel, handle);
@@ -23668,7 +23689,7 @@
       while (_dfP && _dfG < 64) {
         var _dfTag = '';
         try { _dfTag = String(_dfP.tagName).toUpperCase(); } catch (_eDfT) {}
-        if (_dfTag === 'FIELDSET') {
+        if (_dfTag === 'FIELDSET' || _dfTag === 'RANGEGROUP') {
           var _dfDis = false;
           try { _dfDis = !!_dfP.disabled; } catch (_eDfD) {}
           if (_dfDis) {
@@ -23689,6 +23710,84 @@
       }
     } catch (_eDf) {}
     return false;
+  }
+  // 刀k469（wptfyi-html）：rangegroup 自身 `:disabled` 聚合态——explainer
+  // Disabled state 面（rangegroup-disabled-state 语料钉态）：①显式 disabled
+  // 属性；②fieldset/外层 rangegroup 显式传染链（s215 走查——组自身作为
+  // 「后代」过同一判据）；③聚合臂 = 组内全部 range 参与者 computed-disabled
+  //（**ALL 语义**：[disabled, enabled] → enabled，disabled-state 页 test3
+  // 钉面；空参与者集恒 enabled——test2 fresh 组 enabled 钉面）。参与者 =
+  // 最近祖先 rangegroup 为本组的 `input[type=range i]`（嵌套 rangegroup 子树
+  // 整枝——form-controls 页「nested participants do not affect outer」钉面；
+  // fieldset 子树内参与者照收——disabled-state 页 fieldset boundary 案）。
+  // 参与者 computed-disabled = 自身属性 + s215 走查（对本组只读显式、外层组
+  // 同）——聚合不含聚合，无递归。
+  function _zwRgAggregateDisabled(sel, handle) {
+    try {
+      var _rgHas = handle ? __zw_has_attr_handle(handle, 'disabled')
+        : ((typeof __zw_has_attr_lw === 'function') ? __zw_has_attr_lw(sel, 'disabled') : __zw_has_attr(sel, 'disabled'));
+      if (_rgHas === '1') return true;
+    } catch (_eRgH) {}
+    try { if (_zwDisabledFieldsetAncestor(sel, handle)) return true; } catch (_eRgW) {}
+    try {
+      var _rgNode = _makeProxy(sel, handle);
+      var _rgRanges = [];
+      var _rgSweep = function (_rgEl, _rgD) {
+        if (_rgD > 64 || _rgRanges.length > 512) return;
+        var _rgKids = null;
+        try { _rgKids = _rgEl.children; } catch (_eRgK) { return; }
+        if (!_rgKids) return;
+        for (var _rgI = 0; _rgI < _rgKids.length; _rgI++) {
+          var _rgC = _rgKids[_rgI], _rgCTag = '';
+          try { _rgCTag = String(_rgC.tagName).toUpperCase(); } catch (_eRgT) { continue; }
+          if (_rgCTag === 'RANGEGROUP') continue; // 嵌套组子树整枝（最近组规则）
+          if (_rgCTag === 'INPUT') {
+            // type 读走槽位→lw 链（R2995/R3205：IDL `.type=` 写只落 lw 层——
+            // disabled-state 页 test3 同 turn type 翻转钉面，快照通道恒 miss）。
+            var _rgTy = '';
+            var _rgCS = null, _rgCH = null;
+            try { _rgCS = _rgC.__zwSelector || null; } catch (_eRgCS) { _rgCS = null; }
+            try { _rgCH = _rgC.__zwHandle || null; } catch (_eRgCH) { _rgCH = null; }
+            try {
+              if (_rgCH && typeof __zw_get_attr_handle === 'function') {
+                _rgTy = String(__zw_get_attr_handle(_rgCH, 'type') || '');
+              } else if (_rgCS && typeof __zw_get_attr_lw === 'function') {
+                _rgTy = String(__zw_get_attr_lw(_rgCS, 'type') || '');
+              } else {
+                _rgTy = String(_rgC.getAttribute('type') || '');
+              }
+            } catch (_eRgTy) { _rgTy = ''; }
+            if (_rgTy.toLowerCase() === 'range') _rgRanges.push(_rgC);
+          }
+          _rgSweep(_rgC, _rgD + 1);
+        }
+      };
+      _rgSweep(_rgNode, 0);
+      if (_rgRanges.length === 0) return false;
+      for (var _rgJ = 0; _rgJ < _rgRanges.length; _rgJ++) {
+        var _rgR = _rgRanges[_rgJ];
+        // 参与者坐标提取（__zwSelector/__zwHandle 槽位；plain 产物无槽位时
+        // 落 .hasAttribute——_elKey 对 plain 对象同串碰撞，禁走 _makeProxy 面）。
+        var _rgPS = null, _rgPH = null;
+        try { _rgPS = _rgR.__zwSelector || null; } catch (_eRgPS) {}
+        try { _rgPH = _rgR.__zwHandle || null; } catch (_eRgPH) {}
+        var _rgRDis = false;
+        try {
+          if (_rgPH && typeof __zw_has_attr_handle === 'function') {
+            _rgRDis = __zw_has_attr_handle(_rgPH, 'disabled') === '1';
+          } else if (_rgPS && typeof __zw_has_attr_lw === 'function') {
+            _rgRDis = __zw_has_attr_lw(_rgPS, 'disabled') === '1';
+          } else {
+            _rgRDis = !!(_rgR.hasAttribute && _rgR.hasAttribute('disabled'));
+          }
+        } catch (_eRgRD) {}
+        if (!_rgRDis) {
+          try { _rgRDis = _zwDisabledFieldsetAncestor(_rgPS || _rgR, _rgPH); } catch (_eRgRW) {}
+        }
+        if (!_rgRDis) return false; // ALL 语义：一枚 enabled 即组 enabled
+      }
+      return true;
+    } catch (_eRgA) { return false; }
   }
   // s211：button 有效 type（激活门共享）——显式 type 属性读（lw 融合读，s136
   // 同源）优先；BUTTON 无显式 type 且 command/commandfor 属性任一存在 →
@@ -49535,8 +49634,12 @@ return e;
     try {
       if (_loTag === 'LEGEND') {
         var _lgP = lpx.parentNode;
+        // 刀k469（wptfyi-html）：RANGEGROUP 直父同臂——explainer「A direct legend
+        // exposes its parent rangegroup form」（rangegroup-form-semantics 页
+        // legend-form 钉面；fieldset 同构）。
         if (_lgP && _lgP.nodeType === 1
-            && String(_lgP.tagName || '').toUpperCase() === 'FIELDSET') {
+            && (String(_lgP.tagName || '').toUpperCase() === 'FIELDSET'
+                || String(_lgP.tagName || '').toUpperCase() === 'RANGEGROUP')) {
           return _lgP.form;
         }
         return null;
@@ -49663,8 +49766,10 @@ return e;
     else if (_inTag === 'TEMPLATE') { _inNames.push('htmlFor'); }
     else if (_inTag === 'OUTPUT') { _inNames.push('htmlFor', 'form'); }
     else if (_inTag === 'LEGEND' || _inTag === 'OPTION') { _inNames.push('form'); }
+    // 刀k469（wptfyi-html）：RANGEGROUP 入 form 反射 `in` 门（listed form-associated；
+    // rangegroup-element 语料 `'form' in group` 钉面，FIELDSET 同款）。
     else if (_inTag === 'BUTTON' || _inTag === 'FIELDSET' || _inTag === 'INPUT' || _inTag === 'OBJECT'
-          || _inTag === 'SELECT' || _inTag === 'TEXTAREA') { _inNames.push('form'); }
+          || _inTag === 'SELECT' || _inTag === 'TEXTAREA' || _inTag === 'RANGEGROUP') { _inNames.push('form'); }
     if (_inTag === 'INPUT') { _inNames.push('list'); }
     for (var _ini = 0; _ini < _inNames.length; _ini++) {
       try { Object.defineProperty(_fvTarget, _inNames[_ini], { configurable: true, value: undefined }); } catch (_e) {}
@@ -51527,7 +51632,10 @@ return e;
           if (fcTag === 'LEGEND' || fcTag === 'OPTION') {
             return _zwLegendOptionForm(sel, handle, proxy);
           }
-          if (fcTag === 'INPUT' || fcTag === 'SELECT' || fcTag === 'TEXTAREA' || fcTag === 'BUTTON' || fcTag === 'OUTPUT' || fcTag === 'FIELDSET' || fcTag === 'OBJECT') {
+          // 刀k469（wptfyi-html）：RANGEGROUP 入 form-associated 名单——
+          // rangegroup-form-semantics 语料 form owner 钉面（explainer form
+          // association 面；FIELDSET R4001 同构）。
+          if (fcTag === 'INPUT' || fcTag === 'SELECT' || fcTag === 'TEXTAREA' || fcTag === 'BUTTON' || fcTag === 'OUTPUT' || fcTag === 'FIELDSET' || fcTag === 'OBJECT' || fcTag === 'RANGEGROUP') {
             try {
               var hasFormAttr = false;
               if (handle && typeof __zw_has_attr_handle === 'function') {

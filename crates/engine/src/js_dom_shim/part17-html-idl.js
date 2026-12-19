@@ -70,6 +70,12 @@ HTMLPictureElement:[],
 HTMLPreElement:[["width",1,0,32]],
 HTMLProgressElement:[["value",1,0,32],["max",1,0,32],["position",2,0,32],["labels",2,0,0]],
 HTMLQuoteElement:[["cite",1,0,8]],
+// 刀k469（wptfyi-html）：HTMLRangeGroupElement（tentative，open-ui enhanced-range
+// explainer；rangegroup-element 语料 IDL 钉面——disabled/name/min/max/stepBetween
+// 反射（HTML 文档 getAttribute 大小写不敏感，camelCase 命中 stepbetween 内容属性）
+// ＋form/type/willValidate 只读；fieldset 同构约束面 checkValidity 等成员最小集）。
+// https://open-ui.org/components/enhanced-range-input.explainer/
+HTMLRangeGroupElement:[["disabled",1,0,16],["form",2,0,64],["name",1,0,8],["min",1,0,8],["max",1,0,8],["stepBetween",1,0,8],["type",2,0,8],["willValidate",2,0,16],["validity",2,0,0],["validationMessage",2,0,8],["checkValidity",0,0,0],["reportValidity",0,0,0],["setCustomValidity",0,1,0]],
 HTMLScriptElement:[["type",1,0,8],["src",1,0,8],["noModule",1,0,16],["async",1,0,16],["defer",1,0,16],["blocking",2,0,0],["crossOrigin",1,0,64],["referrerPolicy",1,0,8],["integrity",1,0,8],["fetchPriority",1,0,8],["text",1,0,8],["supports",0,1,4],["charset",1,0,8],["event",1,0,8],["htmlFor",1,0,8]],
 HTMLSelectElement:[["autocomplete",1,0,8],["disabled",1,0,16],["form",2,0,64],["multiple",1,0,16],["name",1,0,8],["required",1,0,16],["size",1,0,32],["type",2,0,8],["options",2,0,0],["length",1,0,32],["item",0,1,0],["namedItem",0,1,0],["add",0,1,0],["remove",0,0,0],["selectedOptions",2,0,0],["selectedIndex",1,0,32],["value",1,0,8],["willValidate",2,0,16],["validity",2,0,0],["validationMessage",2,0,8],["checkValidity",0,0,0],["reportValidity",0,0,0],["setCustomValidity",0,1,0],["showPicker",0,0,0],["labels",2,0,0]],
 HTMLSelectedContentElement:[],
@@ -151,6 +157,7 @@ HTMLPictureElement:"HTMLElement",
 HTMLPreElement:"HTMLElement",
 HTMLProgressElement:"HTMLElement",
 HTMLQuoteElement:"HTMLElement",
+HTMLRangeGroupElement:"HTMLElement",
 HTMLScriptElement:"HTMLElement",
 HTMLSelectElement:"HTMLElement",
 HTMLSelectedContentElement:"HTMLElement",

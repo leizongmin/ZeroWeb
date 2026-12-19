@@ -25556,7 +25556,10 @@
   // form.elements 表单控件集合（R2829）：优先由 host 按 form owner 收集 listed controls，覆盖外部
   // `form=id` 与后代显式改归属；无 host 时回退子树遍历。
   // https://html.spec.whatwg.org/multipage/forms.html#category-listed
-  var _formControlTags = { INPUT: 1, BUTTON: 1, FIELDSET: 1, OBJECT: 1, OUTPUT: 1, SELECT: 1, TEXTAREA: 1 };
+  // 刀k469（wptfyi-html）：RANGEGROUP 入 listed 集——rangegroup-element 语料
+  // 「Rangegroup is listed but not submittable」钉面（form.elements 含组、
+  // FormData 排除；open-ui enhanced-range explainer form association 面）。
+  var _formControlTags = { INPUT: 1, BUTTON: 1, FIELDSET: 1, OBJECT: 1, OUTPUT: 1, SELECT: 1, TEXTAREA: 1, RANGEGROUP: 1 };
   // R57（FV M3）：form 提交重入守卫（IIFE 作用域——初始化一次；part04 的 _zwRunFormSubmit
   // 引用。不能放 part04 顶部——那在 get trap 内，每属性访问会重置）。
   var _zwSubmitBusy = false;

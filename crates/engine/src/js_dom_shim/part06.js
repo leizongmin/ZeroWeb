@@ -30297,6 +30297,18 @@
       // popover-focus-5 candidate 3/6 期望 details 收焦点（无 disabled 语义同
       // IFRAME/SUMMARY 面）。
       if (tag === 'IFRAME' || tag === 'SUMMARY' || tag === 'DETAILS') return true;
+      // 刀k469（wptfyi-html）：RANGEGROUP 焦点性——explainer 键盘模型（组本身
+      // 含 tabindex 面可聚焦；聚合禁用组不可聚焦，disabled-state 页 focus 面）。
+      // https://open-ui.org/components/enhanced-range-input.explainer/
+      if (tag === 'RANGEGROUP') {
+        var _rgFS = null, _rgFH = null;
+        try { _rgFS = el.__zwSelector || null; } catch (_eRgFS) { _rgFS = null; }
+        try { _rgFH = el.__zwHandle || null; } catch (_eRgFH) { _rgFH = null; }
+        var _rgFocDis = false;
+        try { _rgFocDis = _zwRgAggregateDisabled(_rgFS, _rgFH); } catch (_eRgFD) { _rgFocDis = false; }
+        if (_rgFocDis) return false;
+        return el.hasAttribute('tabindex');
+      }
       // 刀k218（wptfyi-html）：menuitem 焦点性——open-ui menu explainer 键盘模型
       // （click 聚焦 invoker 项：arrowoperations「clicking btn should not move focus」
       // 断言 activeElement===btn；R142/R4600 click focus 步与 mousedown 默认动作共用

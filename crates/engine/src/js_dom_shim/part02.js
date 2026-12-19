@@ -4425,9 +4425,25 @@
             } catch (_eOwn2) {}
           }
           if (owner !== form) continue;
+          // 刀k469（wptfyi-html）：entry list 全态 disabled 门（spec construct-entry-list
+          // 「actually disabled」排除——rangegroup-form-controls-disabled 页 FormData
+          // keys 断言钉面：组显式 disabled 下非 legend 控件零条目；fieldset 传染同
+          // `_zwFeDisabled` 单源；无槽位 plain 产物跳过门，语料面为文档树 trap 世界）。
+          // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-entry-list
+          try {
+            if (typeof _zwFeDisabled === 'function'
+                && (f.__zwSelector != null || f.__zwHandle != null)
+                && _zwFeDisabled(f.__zwSelector || null, f.__zwHandle || null)) continue;
+          } catch (_eFddis) {}
           var name = f.getAttribute ? f.getAttribute('name') : f.name;
           var type = ((f.getAttribute ? f.getAttribute('type') : f.type) || '').toLowerCase();
           var tag = String(f._realTag || f.tagName || '').toLowerCase();
+          // 刀k469（wptfyi-html）：RANGEGROUP listed-but-not-submittable——组经
+          // ③ _formControls 臂入 fields（listed 集含组，form.elements 同源），
+          // 但 entry list 只枚举 submittable 控件：组不贡献条目（rangegroup-element
+          // 语料「FormData excludes」钉面；tag 无值臂可达，终臂 type='' 直落）。
+          // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-entry-list
+          if (tag === 'rangegroup') continue;
           // 刀k225：FACE 值臂（ctor 面同构 part04 submit funnel k223 臂）——
           // form-associated custom element 的 entry 值 = ElementInternals
           // setFormValue 状态（_ceFormStateVals），非 .value 属性（内建 tag 分支

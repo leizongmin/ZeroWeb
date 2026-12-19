@@ -7292,6 +7292,14 @@
               try { _focDis = _zwFeDisabled(sel, handle); } catch (_eFocD) { _focDis = false; }
               if (_focDis) return;
             }
+            // 刀k469（wptfyi-html）：RANGEGROUP 聚合禁用门（组态 = 聚合判据，
+            // disabled-state 页 focus/unfocus deferred 钉面；后代控件 focus() 门
+            // 由 `_zwFeDisabled` s215 显式传染臂承担）。
+            if (_focDisTag === 'RANGEGROUP') {
+              var _focRgDis = false;
+              try { _focRgDis = _zwRgAggregateDisabled(sel, handle); } catch (_eFocRg) { _focRgDis = false; }
+              if (_focRgDis) return;
+            }
             // T55（R114/R148 失连面）：未连接元素（createElement 未挂载等）的 focus()
             // 归解析节点所有权（_zwMElFocused，activeElement getter 直读）——M2-S4E
             //（b5e0b5874，2026-10-08）给 getter 加的惰性 isConnected 校验会把
@@ -9223,7 +9231,7 @@
               try { _rdTag = _zwTagFast(sel, handle); } catch (_eRdT) { _rdTag = ''; }
               var _rdAble = _rdTag === 'BUTTON' || _rdTag === 'INPUT' || _rdTag === 'SELECT'
                 || _rdTag === 'TEXTAREA' || _rdTag === 'OPTGROUP' || _rdTag === 'OPTION'
-                || _rdTag === 'FIELDSET';
+                || _rdTag === 'FIELDSET' || _rdTag === 'RANGEGROUP';
               // 刀k223：FACE 裸形臂——form-associated custom element 与七内建同属
               // :enabled/:disabled 匹配集（实际禁用态 = FACE disabled 状态机，
               // part03 `_zwCeFaceDisabledState117` 元素对象域）。非内建 tag 且
@@ -9239,8 +9247,13 @@
                   }
                 } catch (_eRdF223) {}
               }
+              // 刀k469（wptfyi-html）：RANGEGROUP 组自身伪类态走聚合判据（显式
+              // 属性 | fieldset/外层组传染 | 全体 range 参与者 disabled，ALL
+              // 语义）；`_zwFeDisabled` 对组只读显式（后代控件传染按显式属性，
+              // 聚合不传播——form-controls 页钉面）。
               var _rdDis = false;
-              try { _rdDis = _rdAble && _zwFeDisabled(sel, handle); } catch (_eRdD) { _rdDis = false; }
+              try { _rdDis = _rdAble && (_rdTag === 'RANGEGROUP'
+                ? _zwRgAggregateDisabled(sel, handle) : _zwFeDisabled(sel, handle)); } catch (_eRdD) { _rdDis = false; }
               if (q === ':disabled') return _rdDis;
               if (q === ':enabled') return _rdAble && !_rdDis;
               var _rdRw = false;
@@ -10231,8 +10244,10 @@
           }
           // R57（FV M1）：非 submittable 元素（fieldset/output/object 等）——
           // willValidate 恒 false（spec §4.10.5.2.2）。
+          // 刀k469（wptfyi-html）：RANGEGROUP 恒 false（listed-but-not-submittable；
+          // rangegroup-element 语料 willValidate=false 钉面）。
           if (wvTag === 'FIELDSET' || wvTag === 'OUTPUT' || wvTag === 'OBJECT'
-              || wvTag === 'LEGEND' || wvTag === 'FIELDSET') {
+              || wvTag === 'LEGEND' || wvTag === 'FIELDSET' || wvTag === 'RANGEGROUP') {
             return false;
           }
           if (wvTy === 'hidden' || wvTy === 'button' || wvTy === 'reset') return false;
@@ -20335,6 +20350,9 @@
           // 恒 ''）。
           // https://html.spec.whatwg.org/multipage/form-elements.html#dom-fieldset-type
           if (_zwTagFast(sel, handle) === 'FIELDSET') return 'fieldset';
+          // 刀k469（wptfyi-html）：RANGEGROUP type 恒 'rangegroup'（IDL 常量同构——
+          // rangegroup-element 语料 type 断言面；open-ui enhanced-range explainer）。
+          if (_zwTagFast(sel, handle) === 'RANGEGROUP') return 'rangegroup';
           // _k442NSGate（site 3）：type 枚举反射读 null-ns 视图——实例层有 'type'
           // 条目时按 null-ns 命中值走枚举归一（INPUT 非法/缺省 → 'text'；BUTTON
           // 关键字/缺省 → 'submit'）；有条目无 null-ns → 视缺席（同缺省归一）；

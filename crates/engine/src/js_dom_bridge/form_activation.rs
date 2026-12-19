@@ -42,6 +42,10 @@ pub fn summary_activation_snapshot(html: &str, selector: &str) -> Option<Summary
 ///
 /// FV M3：`input[type=image]` 排除（WPT form-requestsubmit 的 oracle——
 /// "<input type=image> is not in form.elements"，与 Chromium 一致）。
+///
+/// 刀k469：`rangegroup` 入 listed 集（OpenUI enhanced-range tentative 语料——
+/// 外部 `form=` 关联组入 form.elements；listed-but-not-submittable，FormData
+/// 成功控件列表不含本 tag，shim `_formControlTags` part05 同步）。
 pub fn form_control_selectors(html: &str, form_selector: &str) -> Vec<String> {
     let doc = parse_html(html);
     form_control_selectors_doc(&doc, form_selector)
@@ -62,7 +66,7 @@ pub fn form_control_selectors_doc(doc: &Document, form_selector: &str) -> Vec<St
             let tag = element_local_name(doc, *node);
             matches!(
                 tag,
-                "button" | "fieldset" | "input" | "object" | "output" | "select" | "textarea"
+                "button" | "fieldset" | "input" | "object" | "output" | "rangegroup" | "select" | "textarea"
             ) && form_owner_node(doc, *node) == Some(form)
                 && !(tag == "input"
                     && doc
