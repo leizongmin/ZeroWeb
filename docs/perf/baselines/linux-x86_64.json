@@ -2,16 +2,16 @@
   "schema_version": 1,
   "kind": "perf-baseline",
   "platform_class": "linux-x86_64",
-  "cpu_model": "13th Gen Intel(R) Core(TM) i5-13500H",
+  "cpu_model": "AMD Ryzen 7 9700X 8-Core Processor",
   "cpu_cores": 16,
   "os": "linux",
-  "recorded_at": "2026-11-11",
-  "git_sha": "718e0f0e6",
+  "recorded_at": "2026-12-19",
+  "git_sha": "bd49bfa66",
   "run_config": {
     "config_hash": "a3bd66703cd27bd2752673846b8199c4465a732a1b98816b4284499baf79ff1f",
     "profile": "release"
   },
-  "justification": "R5500 静窗全量基线刷新：r5494 基线已因机器微基准噪声态漂移失真（旧码 e38e0c77e 同窗 A/B：cascade 微基准 +14~32% 而 page 管线指标反快于基线，非代码回归；详见 rendering-compat.md R5500 段）",
+  "justification": "本机基线置换（AMD 9700X/WSL2）——原 linux-x86_64 基线 i5-13500H（11-11）硬件错配致相对门未启用；r3 为 22:29 负载 1.0 干净窗采集，一致性门通过（medium total 334.3ms vs 同码 20:55 gate 332.4ms +0.6%）；r1/r2 争抢弃用已记 wptfyi-dom 控制面",
   "budgets": {
     "microbench_factor": 1.35,
     "microbench_floor_ns": 1.0,
@@ -24,570 +24,570 @@
   "metrics": [
     {
       "id": "mb/zero-browser-shell/autocomplete_suggest_500history",
-      "p95": 100757.99876593995,
+      "p95": 90394.19388214125,
       "tier": "budget"
     },
     {
       "id": "mb/zero-browser-shell/bookmark_add_1000",
-      "p95": 95650.42523809524,
+      "p95": 83973.79276895944,
       "tier": "budget"
     },
     {
       "id": "mb/zero-browser-shell/download_manager_100",
-      "p95": 14790.32032091965,
+      "p95": 9476.890414940775,
       "tier": "budget"
     },
     {
       "id": "mb/zero-browser-shell/history_search_1k",
-      "p95": 11.87988119139616,
+      "p95": 8.623130993448745,
       "tier": "budget"
     },
     {
       "id": "mb/zero-browser-shell/tab_creation_100",
-      "p95": 4776.136582064298,
+      "p95": 4736.6988356739885,
       "tier": "budget"
     },
     {
       "id": "mb/zero-canvas/fill_rect_1000",
-      "p95": 5024262.833333333,
+      "p95": 3949941.4375,
       "tier": "budget"
     },
     {
       "id": "mb/zero-canvas/path_ops_1000_segments",
-      "p95": 7270.133299949925,
+      "p95": 5594.081191499156,
       "tier": "budget"
     },
     {
       "id": "mb/zero-canvas/save_restore_100_deep",
-      "p95": 53165.22509225092,
+      "p95": 24846.311774795682,
       "tier": "budget"
     },
     {
       "id": "mb/zero-canvas/stroke_rect_1000",
-      "p95": 3739320.125,
+      "p95": 3094552.5833333335,
       "tier": "budget"
     },
     {
       "id": "mb/zero-canvas/transform_chain_100",
-      "p95": 38175.23872679045,
+      "p95": 14505.914318624846,
       "tier": "budget"
     },
     {
       "id": "mb/zero-css-parser/complex_selector_parse_100",
-      "p95": 249879.66666666666,
+      "p95": 209579.9649122807,
       "tier": "budget"
     },
     {
       "id": "mb/zero-css-parser/css_parse_100kb",
-      "p95": 1538796.461111111,
-      "tier": "budget"
-    },
-    {
-      "id": "mb/zero-css-parser/css_parse_by_size/rules/1000",
-      "p95": 2227213.8571428573,
+      "p95": 1551443.6363636365,
       "tier": "budget"
     },
     {
       "id": "mb/zero-css-parser/css_parse_by_size/rules/100",
-      "p95": 220469.86153846153,
+      "p95": 227908.92727272728,
       "tier": "budget"
     },
     {
-      "id": "mb/zero-css-parser/css_parse_by_size/rules/5000",
-      "p95": 11360150.555555556,
+      "id": "mb/zero-css-parser/css_parse_by_size/rules/1000",
+      "p95": 2423478.961038961,
       "tier": "budget"
     },
     {
       "id": "mb/zero-css-parser/css_parse_by_size/rules/500",
-      "p95": 1114861.036437247,
+      "p95": 1331063.7403846155,
+      "tier": "budget"
+    },
+    {
+      "id": "mb/zero-css-parser/css_parse_by_size/rules/5000",
+      "p95": 11578053.75,
       "tier": "budget"
     },
     {
       "id": "mb/zero-css-parser/tokenizer_1000_rules",
-      "p95": 1008381.2888888889,
+      "p95": 791436.6637426901,
       "tier": "budget"
     },
     {
       "id": "mb/zero-dom/dom/batch_append_child_1000",
-      "p95": 224472.5846153846,
+      "p95": 184399.23237179487,
       "tier": "budget"
     },
     {
       "id": "mb/zero-dom/dom/get_element_by_id_indexed",
-      "p95": 4.028575613495769,
+      "p95": 3.0552809174850224,
       "tier": "budget"
     },
     {
       "id": "mb/zero-dom/dom/get_elements_by_tag_name_1000",
-      "p95": 6909.889024390244,
+      "p95": 5172.0044942016775,
       "tier": "budget"
     },
     {
       "id": "mb/zero-dom/dom/parse_html_nested_50",
-      "p95": 30708.420634920636,
+      "p95": 23599.9920661157,
       "tier": "budget"
     },
     {
       "id": "mb/zero-dom/dom/parse_html_wide_5000",
-      "p95": 5100364.684210527,
+      "p95": 4039209.9078947366,
       "tier": "budget"
     },
     {
       "id": "mb/zero-dom/dom/query_selector_1000_elements_by_class",
-      "p95": 250.60374569739386,
+      "p95": 27.719549099175286,
       "tier": "budget"
     },
     {
       "id": "mb/zero-dom/dom/query_selector_1000_elements_by_id",
-      "p95": 9159.69165601023,
+      "p95": 3196.26215431552,
       "tier": "budget"
     },
     {
       "id": "mb/zero-dom/dom/query_selector_1000_elements_by_tag",
-      "p95": 223.01960403965762,
+      "p95": 27.765419074614005,
       "tier": "budget"
     },
     {
       "id": "mb/zero-dom/dom/tree_construction_10k_nodes",
-      "p95": 11604247.666666666,
+      "p95": 9023159.25,
       "tier": "budget"
     },
     {
       "id": "mb/zero-engine/compositing_layer_analysis_200",
-      "p95": 51734.30793060719,
+      "p95": 49705.0200913242,
       "tier": "budget"
     },
     {
       "id": "mb/zero-engine/dirty_tracking/mark_100_nodes_and_merge",
-      "p95": 1758.1542218407717,
+      "p95": 1372.7595955813517,
       "tier": "budget"
     },
     {
       "id": "mb/zero-engine/end_to_end_pipeline",
-      "p95": 390462.93625,
+      "p95": 399123.62393162394,
       "tier": "budget"
     },
     {
       "id": "mb/zero-engine/medium_complexity_page/first_paint",
-      "p95": 1598935.9,
+      "p95": 1567858.6615384615,
       "tier": "budget"
     },
     {
       "id": "mb/zero-engine/medium_complexity_page/incremental_vs_full",
-      "p95": 3142725.8545454545,
+      "p95": 3148252.6,
       "tier": "budget"
     },
     {
       "id": "mb/zero-engine/paint_complex_page_500_elements",
-      "p95": 558160.3557692308,
+      "p95": 412917.9008403361,
       "tier": "budget"
     },
     {
       "id": "mb/zero-engine/paint_simple_page_100_elements",
-      "p95": 109824.66581849025,
+      "p95": 82233.2816091954,
       "tier": "budget"
     },
     {
       "id": "mb/zero-host-runtime/create_100_window_configs",
-      "p95": 4065.0118099032443,
+      "p95": 3100.438810062602,
       "tier": "budget"
     },
     {
       "id": "mb/zero-host-runtime/host_runtime_new",
-      "p95": 9.437111826413679,
+      "p95": 6.453674927254115,
       "tier": "budget"
     },
     {
       "id": "mb/zero-host-runtime/window_config_builder_chain",
-      "p95": 8.63608066753786,
+      "p95": 4.660006893865301,
       "tier": "budget"
     },
     {
       "id": "mb/zero-host-runtime/window_config_default",
-      "p95": 1.0774077348843707,
+      "p95": 3.3932144690125496,
       "tier": "budget"
     },
     {
       "id": "mb/zero-layout-engine/block_layout_1000_elements",
-      "p95": 3820072.6,
+      "p95": 9654618.58888889,
       "tier": "budget"
     },
     {
       "id": "mb/zero-layout-engine/deep_nesting_50_levels",
-      "p95": 305349,
+      "p95": 452905.9301619433,
       "tier": "budget"
     },
     {
       "id": "mb/zero-layout-engine/flex_layout_1000_elements",
-      "p95": 3492082.1263157893,
+      "p95": 12497884.647058824,
       "tier": "budget"
     },
     {
       "id": "mb/zero-layout-engine/grid_layout_100_elements",
-      "p95": 323553.35777777777,
+      "p95": 355671.70634920633,
       "tier": "budget"
     },
     {
       "id": "mb/zero-layout-engine/incremental_layout",
-      "p95": 3576319,
+      "p95": 3500785.75,
       "tier": "budget"
     },
     {
       "id": "mb/zero-layout-engine/wide_tree_500_children",
-      "p95": 207058.96323529413,
+      "p95": 358831.9893617021,
       "tier": "budget"
     },
     {
       "id": "mb/zero-net/cookie_parse",
-      "p95": 305.6996754904106,
+      "p95": 180.87335396454205,
       "tier": "budget"
     },
     {
       "id": "mb/zero-net/navigation_navigate",
-      "p95": 67.98564981221342,
+      "p95": 48.06479597986064,
       "tier": "budget"
     },
     {
       "id": "mb/zero-net/parse_url",
-      "p95": 274.09641431790357,
+      "p95": 186.55832381714796,
       "tier": "budget"
     },
     {
       "id": "mb/zero-protocol/ipc_deserialize_10000",
-      "p95": 593031.1730769231,
+      "p95": 453485.0625,
       "tier": "budget"
     },
     {
       "id": "mb/zero-protocol/ipc_large_message_serialize_1000",
-      "p95": 490956.8965517241,
+      "p95": 338605.8072463768,
       "tier": "budget"
     },
     {
       "id": "mb/zero-protocol/ipc_roundtrip_10000",
-      "p95": 411716.91764705884,
+      "p95": 383377.1991341991,
       "tier": "budget"
     },
     {
       "id": "mb/zero-protocol/ipc_serialize_10000",
-      "p95": 202352.92520775623,
-      "tier": "budget"
-    },
-    {
-      "id": "mb/zero-render-foundation/damage_tracker/add_damage/1000",
-      "p95": 13833.745401742497,
+      "p95": 125227.99889807163,
       "tier": "budget"
     },
     {
       "id": "mb/zero-render-foundation/damage_tracker/add_damage/100",
-      "p95": 916.0812185229754,
+      "p95": 768.0497577027821,
+      "tier": "budget"
+    },
+    {
+      "id": "mb/zero-render-foundation/damage_tracker/add_damage/1000",
+      "p95": 12333.96928051738,
       "tier": "budget"
     },
     {
       "id": "mb/zero-render-foundation/damage_tracker/add_damage/500",
-      "p95": 5655.522068693249,
+      "p95": 4928.672969374168,
       "tier": "budget"
     },
     {
       "id": "mb/zero-render-foundation/damage_tracker/damage_all",
-      "p95": 1.288370067268636,
+      "p95": 1.0695529707297944,
       "tier": "budget"
     },
     {
       "id": "mb/zero-render-foundation/frame_buffer/clear_1080p",
-      "p95": 1062404.6,
+      "p95": 786880.2514619883,
       "tier": "budget"
     },
     {
       "id": "mb/zero-render-foundation/full_scene/raster_1500_fills_1080p",
-      "p95": 4631130.027777778,
+      "p95": 3638076.0153846154,
       "tier": "budget"
     },
     {
       "id": "mb/zero-render-foundation/glyph_cache/insert",
-      "p95": 28013.012015503875,
+      "p95": 24220.54324734446,
       "tier": "budget"
     },
     {
       "id": "mb/zero-render-foundation/primitives/build_1000_fills",
-      "p95": 3785.7811018473108,
+      "p95": 2389.7949781330117,
       "tier": "budget"
     },
     {
       "id": "mb/zero-script-sandbox/es_module_simple_export",
-      "p95": 196003.25974025973,
+      "p95": 144367.105,
       "tier": "budget"
     },
     {
       "id": "mb/zero-script-sandbox/es_module_with_import",
-      "p95": 201848.35185185185,
+      "p95": 154456.6595744681,
       "tier": "budget"
     },
     {
       "id": "mb/zero-script-sandbox/execute_json_object",
-      "p95": 185076.87115384615,
+      "p95": 148224.18686868687,
       "tier": "budget"
     },
     {
       "id": "mb/zero-script-sandbox/execute_loop_1k",
-      "p95": 213589.44852941178,
+      "p95": 256857.3198275862,
       "tier": "budget"
     },
     {
       "id": "mb/zero-script-sandbox/execute_simple_expression",
-      "p95": 182845.40106595602,
+      "p95": 147381.8806451613,
       "tier": "budget"
     },
     {
       "id": "mb/zero-script-sandbox/execute_string_ops",
-      "p95": 184162.575,
+      "p95": 150838.21726190476,
       "tier": "budget"
     },
     {
       "id": "mb/zero-script-sandbox/sandbox_creation",
-      "p95": 1068087.3979591837,
+      "p95": 911701.73125,
       "tier": "budget"
     },
     {
       "id": "mb/zero-script-sandbox/sandbox_with_config",
-      "p95": 826635.3263157895,
+      "p95": 908954.3,
       "tier": "budget"
     },
     {
       "id": "mb/zero-script-sandbox/worker_create_terminate",
-      "p95": 3070226.8,
+      "p95": 2622420.703703704,
       "tier": "budget"
     },
     {
       "id": "mb/zero-security/cors_check_1000",
-      "p95": 53773.82406015038,
+      "p95": 32620.72203196347,
       "tier": "budget"
     },
     {
       "id": "mb/zero-security/csp_parse_1000",
-      "p95": 512841.5459770115,
+      "p95": 296953.4586056645,
       "tier": "budget"
     },
     {
       "id": "mb/zero-security/csp_resource_check_1000",
-      "p95": 146721.41545454547,
+      "p95": 124082.46833333334,
       "tier": "budget"
     },
     {
       "id": "mb/zero-security/origin_parse_1000",
-      "p95": 235928.37704918033,
+      "p95": 147239.65067340067,
       "tier": "budget"
     },
     {
       "id": "mb/zero-security/same_origin_check_1000",
-      "p95": 1728.146985580592,
+      "p95": 988.6715319192193,
       "tier": "budget"
     },
     {
       "id": "mb/zero-storage/indexeddb_write_100",
-      "p95": 35848.71518759019,
+      "p95": 26056.69478644171,
       "tier": "budget"
     },
     {
       "id": "mb/zero-storage/local_storage_read_1000",
-      "p95": 36845.99865591398,
+      "p95": 30520.581970330924,
       "tier": "budget"
     },
     {
       "id": "mb/zero-storage/local_storage_write_1000",
-      "p95": 126888.27857142857,
-      "tier": "budget"
-    },
-    {
-      "id": "mb/zero-style-system/cascade/declarations/100",
-      "p95": 10948.489623000762,
+      "p95": 93275.23816568048,
       "tier": "budget"
     },
     {
       "id": "mb/zero-style-system/cascade/declarations/10",
-      "p95": 1986.3522043532512,
+      "p95": 2950.2022400103983,
       "tier": "budget"
     },
     {
-      "id": "mb/zero-style-system/cascade/declarations/500",
-      "p95": 47577.046056592415,
+      "id": "mb/zero-style-system/cascade/declarations/100",
+      "p95": 16391.307037457434,
       "tier": "budget"
     },
     {
       "id": "mb/zero-style-system/cascade/declarations/50",
-      "p95": 6134.752292730966,
+      "p95": 9196.262742561448,
       "tier": "budget"
     },
     {
-      "id": "mb/zero-style-system/computed_style_default",
-      "p95": 203.02734841166108,
+      "id": "mb/zero-style-system/cascade/declarations/500",
+      "p95": 71830.39236453202,
       "tier": "budget"
     },
     {
       "id": "mb/zero-style-system/compute_styles_200_elements",
-      "p95": 4420096.711538462,
+      "p95": 8950629.862745099,
       "tier": "budget"
     },
     {
       "id": "mb/zero-style-system/compute_styles_50_elements",
-      "p95": 1163829.7633136094,
+      "p95": 1659387.911111111,
+      "tier": "budget"
+    },
+    {
+      "id": "mb/zero-style-system/computed_style_default",
+      "p95": 268.1190391182029,
       "tier": "budget"
     },
     {
       "id": "mb/zero-style-system/selector_matching_100_elements",
-      "p95": 6963.927906516142,
+      "p95": 4546.153521516535,
       "tier": "budget"
     },
     {
       "id": "mb/zero-wasm-sandbox/wasm_call_add_i32_1000",
-      "p95": 92996.41538461538,
+      "p95": 71828.84602368866,
       "tier": "budget"
     },
     {
       "id": "mb/zero-wasm-sandbox/wasm_factorial_100_calls",
-      "p95": 35349.063027295284,
+      "p95": 32388.137575757577,
       "tier": "budget"
     },
     {
       "id": "mb/zero-wasm-sandbox/wasm_module_compile",
-      "p95": 1757.4956922703554,
+      "p95": 1388.120634920635,
       "tier": "budget"
     },
     {
       "id": "mb/zero-wasm-sandbox/wasm_module_instantiate",
-      "p95": 199.3900593163962,
+      "p95": 146.57379710223893,
       "tier": "budget"
     },
     {
       "id": "mb/zero-webview/webview_builder_create",
-      "p95": 5384.358298833271,
+      "p95": 5103.081152680899,
       "tier": "budget"
     },
     {
       "id": "mb/zero-webview/webview_complex_page",
-      "p95": 701547.3863636364,
+      "p95": 686198.6126984127,
       "tier": "budget"
     },
     {
       "id": "mb/zero-webview/webview_inject_css",
-      "p95": 262365.91964285716,
+      "p95": 427813.44886363635,
       "tier": "budget"
     },
     {
       "id": "mb/zero-webview/webview_load_html_simple",
-      "p95": 129522.7625,
+      "p95": 180782.6716507177,
       "tier": "budget"
     },
     {
       "id": "mb/zero-webview/webview_load_html_with_css",
-      "p95": 175610.102811245,
+      "p95": 225383.23752012884,
       "tier": "budget"
     },
     {
       "id": "mb/zero-webview/webview_render",
-      "p95": 247424.8498705781,
+      "p95": 300580.6977777778,
       "tier": "budget"
     },
     {
       "id": "mb/zero-webview/webview_resize_and_render",
-      "p95": 737129.4595238095,
+      "p95": 289506.1212121212,
       "tier": "budget"
     },
     {
       "id": "page/welcome/parse_ms",
-      "p95": 0.14033900000000002,
+      "p95": 0.12186100000000001,
       "tier": "budget"
     },
     {
       "id": "page/welcome/style_ms",
-      "p95": 1.795548,
+      "p95": 2.616411,
       "tier": "budget"
     },
     {
       "id": "page/welcome/layout_ms",
-      "p95": 3.355216,
+      "p95": 2.852109,
       "tier": "budget"
     },
     {
       "id": "page/welcome/paint_ms",
-      "p95": 4.417247,
+      "p95": 3.7651719999999997,
       "tier": "budget"
     },
     {
       "id": "page/welcome/total_ms",
-      "p95": 9.850261000000001,
+      "p95": 9.299847999999999,
       "tier": "hard",
       "absolute_budget_ms": 2000.0
     },
     {
       "id": "page/medium/parse_ms",
-      "p95": 6.352549,
+      "p95": 4.951478,
       "tier": "budget"
     },
     {
       "id": "page/medium/style_ms",
-      "p95": 24.280396,
+      "p95": 43.949387,
       "tier": "budget"
     },
     {
       "id": "page/medium/layout_ms",
-      "p95": 164.051476,
+      "p95": 189.87183199999998,
       "tier": "budget"
     },
     {
       "id": "page/medium/paint_ms",
-      "p95": 89.60503899999999,
+      "p95": 96.275527,
       "tier": "budget"
     },
     {
       "id": "page/medium/total_ms",
-      "p95": 291.228437,
+      "p95": 334.33484400000003,
       "tier": "hard",
       "absolute_budget_ms": 2000.0
     },
     {
       "id": "page/morning/parse_ms",
-      "p95": 0.316469,
+      "p95": 0.289591,
       "tier": "budget"
     },
     {
       "id": "page/morning/style_ms",
-      "p95": 6.310016,
+      "p95": 9.418853,
       "tier": "budget"
     },
     {
       "id": "page/morning/layout_ms",
-      "p95": 28.419522,
+      "p95": 26.274997000000003,
       "tier": "budget"
     },
     {
       "id": "page/morning/paint_ms",
-      "p95": 19.306396,
+      "p95": 16.860664,
       "tier": "budget"
     },
     {
       "id": "page/morning/total_ms",
-      "p95": 54.352643,
+      "p95": 52.863682000000004,
       "tier": "hard",
       "absolute_budget_ms": 2000.0
     },
     {
       "id": "page/welcome/first_paint_wall_ms",
-      "p95": 16.499971,
+      "p95": 14.85382,
       "tier": "budget"
     },
     {
       "id": "page/medium/first_paint_wall_ms",
-      "p95": 374.85934399999996,
+      "p95": 420.896517,
       "tier": "budget"
     },
     {
       "id": "page/morning/first_paint_wall_ms",
-      "p95": 165.708122,
+      "p95": 314.554856,
       "tier": "budget"
     },
     {
       "id": "resource/peak_rss_mb",
-      "p95": 193.58984375,
+      "p95": 227.08984375,
       "tier": "budget"
     }
   ]
