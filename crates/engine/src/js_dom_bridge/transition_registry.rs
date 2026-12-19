@@ -328,7 +328,7 @@ fn cancel_disqualified_entries(
 /// [`register_property_if_changed`] strict 门，清单内属性若 strict 臂缺席恒
 /// REG-STRICT 拒（不启动），但显式声明位仍会进管辖（无害冗余）；新增名须与
 /// animation.rs strict 臂同批核对（r80 刀 R2 八名同批）。
-const TRANSITIONABLE_PROPERTIES: [&str; 111] = [
+const TRANSITIONABLE_PROPERTIES: [&str; 115] = [
     // 刀 k175（wptfyi-css，2026-11-29）：grid-template-columns/rows plain 面
     // 登记——css-grid-1 §7.4 by computed value（同构轨列表真插值 strict 臂
     // [`crate::animation::interpolate_track_lists_strict`]；异构对 strict None
@@ -388,6 +388,16 @@ const TRANSITIONABLE_PROPERTIES: [&str; 111] = [
     "border-image-slice",
     "border-image-width",
     "border-color",
+    // k38350：border-*-width 四长手入管辖（css-backgrounds-3 §4.3 `<line-width>`
+    // animatable as length）——此前 gate skip＝CT named/all 车道边宽过渡永不登记
+    //（0px→10px 纯 px 对恒 got=to 实证；`all` 通配 governing 同表缺名＝简写
+    // 4 值形批量臂空转）。值臂＝strict/lenient LP 通道（k38349 刀）＋关键字
+    // 端点折叠（[`crate::animation::fold_border_width_keyword`] k38350 刀）。
+    // <https://drafts.csswg.org/css-backgrounds-3/#border-width-properties>
+    "border-top-width",
+    "border-right-width",
+    "border-bottom-width",
+    "border-left-width",
     "bottom",
     "clip-path",
     "color",
@@ -1581,6 +1591,33 @@ mod tests {
         let base = new.clone();
         let v = query_override_for_sel("#t", "border-width", &base, None).expect("border-width mid override");
         assert_eq!(v, "25px", "border-width dead shorthand CT midpoint, got {v}");
+        clear_all();
+    }
+
+    /// k38350 端到端钉：border-*-width 四长手入 CT 管辖（css-backgrounds-3 §4.3
+    /// animatable as length）——0px→10px 纯 px 对 linear 中点 "5px"（gate skip
+    /// 时代恒 got=to 值实证）。
+    #[test]
+    fn test_ct_border_width_longhand_gate_midpoint() {
+        clear_all();
+        let html = r#"<html><body><div id="t"></div></body></html>"#;
+        let doc = parse_html(html);
+        let nid = crate::find_by_selector(&doc, "#t").expect("target");
+        let mut prev = ComputedStyle::default();
+        let mut new = ComputedStyle::default();
+        prev.border_left_width = LengthValue::Px(0.0);
+        new.border_left_width = LengthValue::Px(10.0);
+        for st in [&mut prev, &mut new] {
+            st.border_left_style = zero_style_system::property::types::BorderStyleValue::Solid;
+        }
+        new.transition_property = vec!["border-left-width".to_string()];
+        new.transition_duration = vec![100.0];
+        new.transition_delay = vec![-50.0];
+        new.transition_timing_function = vec![TimingFunctionValue::Linear];
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "border-left-width", &base, None).expect("bw longhand CT override");
+        assert_eq!(v, "5px", "border-left-width CT gate midpoint, got {v}");
         clear_all();
     }
 

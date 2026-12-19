@@ -453,13 +453,52 @@ fn resolve_keyframe_keywords(
             // 属性端点解析错基值）。is_inherited 表与 cascade 继承管线同源。
             let inherited = zero_style_system::PropertyRegistry::is_inherited(name);
             if v.eq_ignore_ascii_case("initial") || (v.eq_ignore_ascii_case("unset") && !inherited) {
-                let init = crate::js_dom_bridge::computed_style::serialize_computed_property_with_sibling(
-                    &ComputedStyle::default(),
-                    name,
-                    None,
-                );
-                if !init.is_empty() {
-                    *value = init;
+                // k38350：border-*-width 端点元素感知（css-backgrounds-3 §4.3）——
+                // initial = medium = 3px，computed 0 仅当**本元素** border-style
+                // none/hidden；default() 盲串化在 solid 元素产伪 0px
+                //（border-width-interpolation unset/initial 块 at(0) expect 3px
+                // 实证）。underlying 缺席（WAAPI 父链 FIXME(kf-inherit-waapi)
+                // 同域）按 default 元素形＝style none → 0px 同旧径零漂移。
+                if matches!(
+                    name.as_str(),
+                    "border-top-width" | "border-right-width" | "border-bottom-width" | "border-left-width"
+                ) {
+                    let style_none = underlying.is_none_or(|st| match name.as_str() {
+                        "border-top-width" => matches!(
+                            st.border_top_style,
+                            zero_style_system::property::types::BorderStyleValue::None
+                                | zero_style_system::property::types::BorderStyleValue::Hidden
+                        ),
+                        "border-right-width" => matches!(
+                            st.border_right_style,
+                            zero_style_system::property::types::BorderStyleValue::None
+                                | zero_style_system::property::types::BorderStyleValue::Hidden
+                        ),
+                        "border-bottom-width" => matches!(
+                            st.border_bottom_style,
+                            zero_style_system::property::types::BorderStyleValue::None
+                                | zero_style_system::property::types::BorderStyleValue::Hidden
+                        ),
+                        _ => matches!(
+                            st.border_left_style,
+                            zero_style_system::property::types::BorderStyleValue::None
+                                | zero_style_system::property::types::BorderStyleValue::Hidden
+                        ),
+                    });
+                    *value = if style_none {
+                        "0px".to_string()
+                    } else {
+                        "3px".to_string()
+                    };
+                } else {
+                    let init = crate::js_dom_bridge::computed_style::serialize_computed_property_with_sibling(
+                        &ComputedStyle::default(),
+                        name,
+                        None,
+                    );
+                    if !init.is_empty() {
+                        *value = init;
+                    }
                 }
             } else if v.eq_ignore_ascii_case("inherit") || (v.eq_ignore_ascii_case("unset") && inherited) {
                 let fallback = ComputedStyle::default();
@@ -1254,6 +1293,27 @@ pub fn content_visibility_interp_value(from: &str, to: &str, t: f64) -> String {
     if t >= 0.5 { to.to_string() } else { from.to_string() }
 }
 
+/// k38350：border-*-width 关键字端点折叠（css-backgrounds-3 §4.3 `<line-width>`
+/// 关键字表——thin/medium/thick = 1/3/5px；[`interpolate_property_value`]
+/// outline-width 分支 ep() 同源表）。动画关键帧端点持声明原文关键字（ingest
+/// 展开不改值），LP 臂文法域外恒 fallback→apply 0 化。仅关键字字面命中折叠，
+/// px/em/rem 端点零扰动；CT 通道端点为 computed 形不经此处。
+/// <https://drafts.csswg.org/css-backgrounds-3/#border-width-properties>
+fn fold_border_width_keyword(property: &str, value: &str) -> Option<String> {
+    if !matches!(
+        property,
+        "border-top-width" | "border-right-width" | "border-bottom-width" | "border-left-width"
+    ) {
+        return None;
+    }
+    match value.trim().to_ascii_lowercase().as_str() {
+        "thin" => Some("1px".to_string()),
+        "medium" => Some("3px".to_string()),
+        "thick" => Some("5px".to_string()),
+        _ => None,
+    }
+}
+
 /// 插值单个属性值。
 pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) -> String {
     // wptfyi-css css-properties-values-api-1 刀（2026-11-17）：注册自定义属性按
@@ -1280,6 +1340,12 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
     if let Some(v) = calc_size_interp::interpolate_pair(from, to, t) {
         return v;
     }
+    // k38350：border-*-width 关键字端点折叠（[`fold_border_width_keyword`]）——
+    // 仅关键字字面命中重写端点，其余值形/属性零扰动。
+    let fw = fold_border_width_keyword(property, from);
+    let tw = fold_border_width_keyword(property, to);
+    let from: &str = fw.as_deref().unwrap_or(from);
+    let to: &str = tw.as_deref().unwrap_or(to);
     match property {
         // 刀 FI 三属性宽松臂：委托严格臂（font-stretch 关键字↔%、font-style
         // normal≡oblique 0deg/italic 离散、line-height px 域）；严格 None
@@ -12905,6 +12971,83 @@ mod tests {
             .find(|p| p.name == "column-rule-inset-cap-start")
             .expect("cap-start update");
         assert_eq!(got2.value, "5.00px");
+    }
+
+    /// k38350 钉：border-*-width 关键字端点折叠（css-backgrounds-3 §4.3）——
+    /// thin→11px at .3 = 4px、thick→15px at .3 = 8px、15px→thick at .3 = 12px
+    ///（border-width-interpolation ANIM/WAI 块同构）；纯 px 端点零扰动。
+    #[test]
+    fn test_border_width_keyword_endpoint_interp() {
+        assert_eq!(
+            interpolate_property_value("border-right-width", "thin", "11px", 0.3),
+            "4.00px"
+        );
+        assert_eq!(
+            interpolate_property_value("border-bottom-width", "thick", "15px", 0.3),
+            "8.00px"
+        );
+        assert_eq!(
+            interpolate_property_value("border-top-width", "15px", "thick", 0.3),
+            "12.00px"
+        );
+        assert_eq!(
+            interpolate_property_value("border-left-width", "0px", "10px", 0.3),
+            "3.00px"
+        );
+    }
+
+    /// k38350 钉：border-*-width 关键帧 initial/unset 端点元素感知
+    ///（css-backgrounds-3 §4.3——solid 元素 initial = medium = 3px；
+    /// default() 盲串化在 style none 形产 0px）。underlying 缺席回落
+    /// default 形 0px 同旧径零漂移。
+    #[test]
+    fn test_kf_border_width_initial_element_aware() {
+        let mut clock = AnimationClock::new();
+        clock.register_keyframes(&make_keyframes(
+            "bw",
+            vec![
+                (0.0, vec![("border-left-width", "unset")]),
+                (100.0, vec![("border-left-width", "23px")]),
+            ],
+        ));
+        let config = AnimationConfig {
+            iteration_composite: false,
+            name: "bw".into(),
+            duration: 1.0,
+            delay: 0.0,
+            timing_function: TimingFunctionValue::Linear,
+            iteration_count: Some(1.0),
+            direction: AnimationDirectionValue::Normal,
+            fill_mode: AnimationFillModeValue::None,
+            current_time: 0.0,
+            composition: AnimationCompositionValue::Replace,
+            underlying_values: HashMap::new(),
+        };
+        let mut solid = ComputedStyle::default();
+        solid.border_left_style = zero_style_system::property::types::BorderStyleValue::Solid;
+        assert!(clock.start_animation_with_underlying(1, &config, Some(&solid), None));
+        let props = clock.tick(1, 0.0);
+        let got = props.iter().find(|p| p.name == "border-left-width").expect("bw tick");
+        assert_eq!(got.value, "3.00px", "solid 元素 initial=medium=3px, got {}", got.value);
+
+        // style none 元素形（underlying=None → default 形）→ 0px 同旧径。
+        let mut clock2 = AnimationClock::new();
+        clock2.register_keyframes(&make_keyframes(
+            "bw2",
+            vec![
+                (0.0, vec![("border-left-width", "initial")]),
+                (100.0, vec![("border-left-width", "23px")]),
+            ],
+        ));
+        let config2 = AnimationConfig {
+            iteration_composite: false,
+            name: "bw2".into(),
+            ..config
+        };
+        assert!(clock2.start_animation_with_underlying(1, &config2, None, None));
+        let props2 = clock2.tick(1, 0.0);
+        let got2 = props2.iter().find(|p| p.name == "border-left-width").expect("bw2 tick");
+        assert_eq!(got2.value, "0.00px", "style-none 元素 computed 0, got {}", got2.value);
     }
 
     /// 刀 K1 钉：关键帧 'inherit' 端点 start 时解析为父元素 computed value
