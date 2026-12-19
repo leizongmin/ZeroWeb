@@ -5,6 +5,13 @@
 >   1. **回退止血**：定位并修复 `css/css-color (-448)`、`css/css-flexbox (-341)`、`css/css-fonts (-249)` 的 12-15 → 12-18 回归。
 >   2. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（覆盖 777/2,693，缺口 **6,267**）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 
+**2026-12-19 11:2x · 优先事项 1 回退止血落库＝CI 预算截断修刀＝commit **e3f1ca2ae**（已推・三分片提额・12-26 周报回补验证位）**
+
+- **改动**：`tests/wpt-runner/ci-shards.yml` 三分片（css-face-a/css-face-b/css-v2-face-c）各新增 `script_timeout: 600000`——12-18 周报三目录回退（css-color −448/css-fonts −249/css-flexbox −341）即 DC-3 定谳的 90s 缺省页预算截断，color-computed-hsl/test_font_family_parsing/position-absolute-013 三页所在分片原无该字段走 90000 缺省；weekly.yml 既有 `matrix.shard.script_timeout || 90000` 通道直接生效，未动 workflow。
+- **实测**：color-computed-hsl 本地 HEAD（zero-wpt-runner release）全页 **3,753P/0F/0TO、~190s 墙钟**——90s 恒截断（−448 即两周都在截非单周翻转），CI 慢机（face 时长 +17~53%）投影 222~291s，300s 余量不足故取 600s（mb-decode/form-encode 同款；预算按实际页耗时消费无空转成本）。
+- **验证**：ci_discover_shards.py 本地实跑 matrix JSON 三分片 `script_timeout=600000` 透传确认（56 分片无套件集变化）；lei-pre-commit-guard 委派只读扫描 PASS；rebase 携入対端 a748fcd81（wasm/proposals 扩面＋editing-run 提额，同文件零冲突）。
+- **净增预期与挂账**：12-26 周报核对三页 n 恢复满额（color-hsl 3,753 满额位＝预算翻转 −732 与 flexbox −432 位回补）；font-weight-interpolation n=2 早杀同通道自愈 watch；下一步转优先事项 2 高分母扩面（css-grid 6,267/css-text 3,660/selectors 3,318/css-transforms 3,115 缺口）。
+
 **2026-12-19 09:1x · 刀 k383㊶ 实施收账＝R6944 flex 基线组内 fieldset 项真基线重对齐＝commit **b14bac1aa**（Closed・fieldset-001/002/003 各 2P/2F→4P/0F・legs 账 ΔP+6 ΔF−6・R6944 新钉）**
 
 - **机制定谳（勘形 scratch dump＋R6944-DBG 四象＋合成模型验算，.acceptance/wptfyi-css/k38340/fieldset-kanban.md）**：fieldset taffy 伪基线＝提取垃圾（content_x+首子 tbl：htb 40、vm 32/30）→ taffy 共享基线定位错位（001 div y 10/50、002 x 29/5、003 x 15/49 预修复形）。HTML §15.3.12 + csswg-drafts#7656：fieldset 基线取匿名 content box 基线、legend 覆 border 带不入基线候选——band = max(border 10, legend 内容跨 20+margin) = 20、content_start = 30。**勘形二次修正**：初版 rel 集模型（读引擎树行位）被 R6944-DBG 证伪——vm 两 want 臂 fs d=34/b_true=40 双臂同值＝step-8 时刻 vm fs 内容行**未施块轴堆叠**（全行同位，final dump 的 x=4/−16 是 step 10/12 后才有）；htb 行位随 legend DOM 位漂移（rowB y=0/20 vs rowA 20/40）——改**行位不读引擎树、按 br 分行结构合成** chrome 行位（R6932 表行树序累积同型）：行 k 块向起点 = content_start+Σ_{j<k} 行跨、行基线 = 行内子基线值 max（htb＝子高+mb 底缘、vm＝子宽/2 引擎中央口径）、行跨 = 行内子块向跨 max。B_true htb 50/70、vm 40/60（v-rl/v-lr 同值、legend 位置无关），w_ref = fs chrome 块轴跨 90（引擎垃圾宽 64 不消费）。成员深度 htb = content_y+y+h+mb min/max、vm = pos+width/2 min/max（pos 镜式＝w−(content_x+x+w)）；写位 R6926 同形（htb y=y_ref+B−d、v-rl 镜式 x=x_ref+w_ref−frame−w_own、v-lr 直式 x=x_ref+frame）；**锚 fs 显式跳过**——R6926 锚 d=B_true 恒等自消前提在此不成立（锚通用路径深度 htb 60≠chrome B_true 50），预修复首轮 fs 被挪 −10/+10 形即此。
