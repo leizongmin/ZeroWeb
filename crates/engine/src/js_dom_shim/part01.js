@@ -12631,10 +12631,18 @@
       }
       if (part.indexOf('\r\n') === 0) part = part.slice(2);
       var headerEnd = part.indexOf('\r\n\r\n');
-      if (headerEnd < 0) continue;
+      // net-api M2-S3：part 缺头/体分隔 → TypeError（RFC 7578 part = 头区 + CRLF +
+      // 体；response-form-data「Validate buggy form data」面）。fetch spec formData()
+      // 解析引用 RFC 7578 且"parse 失败 → TypeError"
+      // （https://fetch.spec.whatwg.org/#dom-body-formdata）。
+      if (headerEnd < 0) throw new TypeError('Invalid multipart/form-data part');
       var headerText = part.slice(0, headerEnd);
       var content = part.slice(headerEnd + 4);
       if (content.slice(-2) === '\r\n') content = content.slice(0, -2);
+      // net-api M2-S3：RFC 7578 §4.1 每个 part MUST 含 Content-Disposition——空头块
+      // → TypeError（response-form-data cr3：`--B\r\n\r\n\r\n--B--\r\n` 空 part 原被
+      // 静默跳过误 resolve 空 FormData）。CD 存在但 name 非引号形仍静默跳过。
+      if (!/content-disposition/i.test(headerText)) throw new TypeError('Invalid multipart/form-data part');
       var nameMatch = headerText.match(/(?:^|\r\n)content-disposition:[^\r\n]*\bname="([^"]*)"/i);
       if (nameMatch) {
         // net-api M5-S8：part 头 filename + Content-Type 大小写不敏感（spec multipart
