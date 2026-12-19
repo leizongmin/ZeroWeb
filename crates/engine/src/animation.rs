@@ -7365,6 +7365,22 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         "padding-right" => {
             style.padding_right = LengthValue::Px(parse_px(value));
         }
+        // 刀 k38349（wptfyi-css，2026-12-19）：border-width 四长手动画写达臂——
+        // css-backgrounds-3 §4.3 `<line-width> = <length [0,∞]>`：负外推产物
+        // 钳 0 落槽（可见样式下 (0,1)px 域由 gCS 串化 floor 取整门统一）。
+        // 此前落 `_` 默认臂静默丢弃 → canonicalize apply+串化往返恒等返 None →
+        // ANIM/WAI/CT 死简写合成 None（border-width 页三通道恒 to 值根因，
+        // gCS 串化臂＋strict/lenient LP 臂同刀补齐）。
+        // https://drafts.csswg.org/css-backgrounds-3/#border-width
+        "border-top-width" | "border-right-width" | "border-bottom-width" | "border-left-width" => {
+            let v = LengthValue::Px(parse_px(value).max(0.0));
+            match name {
+                "border-top-width" => style.border_top_width = v,
+                "border-right-width" => style.border_right_width = v,
+                "border-bottom-width" => style.border_bottom_width = v,
+                _ => style.border_left_width = v,
+            }
+        }
         // k233c：inset 四臂动画值回写（css-position-3 §inset-properties）。插值
         // 侧 strict LP 臂单（:950 区/:2490 区）已含 top/right/bottom/left——apply
         // 写臂缺席 → canonicalize ser1==ser0 → underlying 回显（calc-interpolation
