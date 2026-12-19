@@ -17741,7 +17741,27 @@
                           _r322ihQ = true; break;
                         }
                       }
-                      if (_r322ihQ) {
+                      // 刀k461（wptfyi-dom 族D-2 移交）：链臂扩 handle 子域——流物化
+                      //（streamAppendHTMLUnsafe）产物是 sel 域父下挂的 handle 子（svg
+                      // h=Y,s=Y / 内层 script h=Y,s=n 探针实证），close resolve 同步窗
+                      // 内 host 快照未换代、compound-only 门把组合器挡到 host 恒 miss
+                      //（真案 stream-html-run-scripts-option SVG×false 2F 死点：
+                      // placeholder.querySelector("svg > script") null → namespaceURI
+                      // TypeError）。主路 host 命中先 return（R331 identity 反查同源）
+                      // 不进归并，apply 完成后本臂不再被走到＝无双源窗；命中返回活
+                      // handle wrapper（R322 compound handle 分支同款语义，elSvg=1 现行
+                      // 返回路径同源）。
+                      var _r322hdQ = false;
+                      if (!_r322ihQ) {
+                        for (var _r322cj = 0; _r322cj < _r322bqC.added.length; _r322cj++) {
+                          var _r322dn = _r322bqC.added[_r322cj];
+                          if (_r322dn && _r322dn.__zwHandle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+                            var _r322dl = _zwNodeParent[_r322dn.__zwHandle];
+                            if (_r322dl && _r322dl.parentSel === sel) { _r322hdQ = true; break; }
+                          }
+                        }
+                      }
+                      if (_r322ihQ || _r322hdQ) {
                         var _r322chits = _zwOverlayChainAll(_childNodeList(sel, null), _r322chainQ);
                         if (_r322chits.length) return _r322chits[0];
                       }
@@ -18188,6 +18208,40 @@
                           var _r322el = _r322flat[_r322f2];
                           if (!_r322el || _r322el.nodeType !== 1) continue;
                           try { if (_matchCompoundOf(_r322el, _r322comp)) _r322mg++; } catch (_e322m) {}
+                        }
+                      }
+                    }
+                  }
+                  // 刀k461：链形（complex）qSA 镜像兜底（qS 链臂同源齐改——平行臂
+                  // 纪律）——host 空集＋compound 计数零＝apply 窗前，流物化 handle
+                  // 子的组合器查询穿落空集（SVG-moved 2F：target 移 otherDocument
+                  // 后 target.querySelector("svg > script") 恒 null，"parsing
+                  // continues after the move"）。门与 k237 种子臂同口径
+                  //（`_r310list.length === 0`＝host 子树查询 0 命中合法空）；链形门
+                  //（compounds > 1）防纯 compound 0 命中重复扫描。命中收集走
+                  // `_zwOverlayChainAll` 活融合视图（`_childNodeList` 含 pending
+                  // added handle 子——R51/R322 补偿链），返活 handle wrapper 树序。
+                  if (_r310list.length === 0 && _r322mg === 0 && typeof _parseComplexOf === 'function') {
+                    var _r461chainQ = null;
+                    try { _r461chainQ = _parseComplexOf(String(q)); } catch (_e461p) { _r461chainQ = null; }
+                    if (_r461chainQ && _r461chainQ.compounds && _r461chainQ.compounds.length > 1) {
+                      var _r461bq = _zwPendingByParent.get(sel);
+                      if (_r461bq && _r461bq.added.length) {
+                        var _r461hd = false;
+                        for (var _r461i = 0; _r461i < _r461bq.added.length; _r461i++) {
+                          var _r461n = _r461bq.added[_r461i];
+                          if (_r461n && _r461n.__zwHandle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+                            var _r461l = _zwNodeParent[_r461n.__zwHandle];
+                            if (_r461l && _r461l.parentSel === sel) { _r461hd = true; break; }
+                          }
+                          if (_r461n && !_r461n.__zwHandle && !_r461n.__zwSelector
+                              && _r461n._zwSelPendingParent && _r461n._zwSelPendingParent.parentSel === sel) {
+                            _r461hd = true; break;
+                          }
+                        }
+                        if (_r461hd && typeof _zwOverlayChainAll === 'function') {
+                          var _r461hits = _zwOverlayChainAll(_childNodeList(sel, null), _r461chainQ);
+                          if (_r461hits.length) return _zwMakeCollection(_r461hits, false);
                         }
                       }
                     }
