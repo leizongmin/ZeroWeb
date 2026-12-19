@@ -6510,6 +6510,7 @@ fn collect_presentational_hints(doc: &Document, element: NodeId) -> Vec<(String,
             if bw > 0 {
                 hints.push(("border".to_string(), format!("{bw}px solid")));
             }
+            push_hvspace_hints(elem, &mut hints);
         }
         // s396（HTML rendering #attr-dimensions）：object/embed 的 width/height 内容属性
         // 与 img 同面映射 dimension 属性（rules for parsing dimension attribute values，
@@ -6520,6 +6521,55 @@ fn collect_presentational_hints(doc: &Document, element: NodeId) -> Vec<(String,
                 if let Some(v) = elem_attr(elem, attr).and_then(|v| html_length_attr(&v)) {
                     hints.push((attr.to_string(), v));
                 }
+            }
+            push_hvspace_hints(elem, &mut hints);
+        }
+        // 刀k456（wptfyi-html rendering 计分面）：iframe/video 的 width/height 属性
+        // dimension 提示（keep-zero）。此前无 CSS 提示，computed 恒 auto；video 另有
+        // layout 固有尺寸旁路（js_dom_bridge/computed_style.rs，digits 前缀整数解析）
+        // 只补小数/%/非法形态缺口——hint 为 author origin，valid 形态压旁路；invalid
+        // 形态由该旁路 dimension 化回落 300×150 缺省（同提交）。
+        // https://html.spec.whatwg.org/multipage/rendering.html#maps-to-the-dimension-property
+        "video" => {
+            for attr in ["width", "height"] {
+                if let Some(v) = elem_attr(elem, attr).and_then(|v| html_length_attr(&v)) {
+                    hints.push((attr.to_string(), v));
+                }
+            }
+        }
+        // iframe 只发 px 形 hint——% 形留给 R115 iframe 占位管道直读（svg-in-iframe-
+        // percentage placeholder 期望宽 300，% hint 介入后占位宽算到 800＝全腿 P2F
+        // 实证，% 形净负不收）。
+        "iframe" => {
+            for attr in ["width", "height"] {
+                if let Some((v, false)) = elem_attr(elem, attr).and_then(|s| parse_html_dimension(&s)) {
+                    hints.push((attr.to_string(), format_dimension_attr(v, false)));
+                }
+            }
+        }
+        // input[type=image]：image button 的 width/height/hspace/vspace（与 img 同面）。
+        "input" if elem_attr(elem, "type").is_some_and(|t| t.trim().eq_ignore_ascii_case("image")) => {
+            for attr in ["width", "height"] {
+                if let Some(v) = elem_attr(elem, attr).and_then(|v| html_length_attr(&v)) {
+                    hints.push((attr.to_string(), v));
+                }
+            }
+            push_hvspace_hints(elem, &mut hints);
+        }
+        // marquee（legacy 非标元素）：width/height/hspace/vspace 同面（Chromium UA
+        // 同映射；dimension-attributes 页 4 行 152 子测计分面）。
+        "marquee" => {
+            for attr in ["width", "height"] {
+                if let Some(v) = elem_attr(elem, attr).and_then(|v| html_length_attr(&v)) {
+                    hints.push((attr.to_string(), v));
+                }
+            }
+            push_hvspace_hints(elem, &mut hints);
+        }
+        // col：width 属性 dimension 提示（keep-zero）。
+        "col" => {
+            if let Some(v) = elem_attr(elem, "width").and_then(|v| html_length_attr(&v)) {
+                hints.push(("width".to_string(), v));
             }
         }
         "table" => {
@@ -6537,7 +6587,13 @@ fn collect_presentational_hints(doc: &Document, element: NodeId) -> Vec<(String,
                 hints.push(("border-spacing".to_string(), format!("{cs}px")));
             }
             for attr in ["width", "height"] {
-                if let Some(v) = elem_attr(elem, attr).and_then(|v| html_length_attr(&v)) {
+                // width 是「ignoring zero」面（0 值回落缺省）；height keep-zero。
+                let mapped = if attr == "width" {
+                    elem_attr(elem, attr).and_then(|v| html_length_attr_ignoring_zero(&v))
+                } else {
+                    elem_attr(elem, attr).and_then(|v| html_length_attr(&v))
+                };
+                if let Some(v) = mapped {
                     hints.push((attr.to_string(), v));
                 }
             }
@@ -6596,7 +6652,8 @@ fn collect_presentational_hints(doc: &Document, element: NodeId) -> Vec<(String,
                 hints.push(("vertical-align".to_string(), va));
             }
             for attr in ["width", "height"] {
-                if let Some(v) = elem_attr(elem, attr).and_then(|v| html_length_attr(&v)) {
+                // td width/height 都是「ignoring zero」面（0 值回落缺省）。
+                if let Some(v) = elem_attr(elem, attr).and_then(|v| html_length_attr_ignoring_zero(&v)) {
                     hints.push((attr.to_string(), v));
                 }
             }
@@ -6606,6 +6663,10 @@ fn collect_presentational_hints(doc: &Document, element: NodeId) -> Vec<(String,
                 if table_border_width_attr_from_doc(doc, table_id) > 0 {
                     hints.push(("border".to_string(), "1px solid".to_string()));
                 }
+            }
+            // 刀k456：tr height 属性 dimension 提示（keep-zero）。
+            if let Some(v) = elem_attr(elem, "height").and_then(|v| html_length_attr(&v)) {
+                hints.push(("height".to_string(), v));
             }
         }
         // R5284：`table[rules=groups] > 行/列组` 的组边框提示（WHATWG §15.3.3；逻辑
@@ -6817,17 +6878,65 @@ fn parse_html_px(value: &str) -> Option<f32> {
         .filter(|n| n.is_finite())
 }
 
-fn html_length_attr(value: &str) -> Option<String> {
-    let v = value.trim();
-    if v.is_empty() {
+/// WHATWG HTML rendering §「maps to the dimension property」维值解析：左裁 ASCII
+/// 空白 → 前导 ASCII 数字段（必非空——`.`/`-`/`+` 起始一律非法）→ 可选 `.` 小数段
+///（`.` 后无数字也消费：`200.` 与 `200.%` 同落 200）→ 紧贴 `%` 即百分比（空格相隔
+/// 算 px 尾缀：`200 %` → 200px）→ 其余尾缀一律丢弃（`200in` → 200px、`20.25e2` →
+/// 20.25px——指数形不是数字语法）。
+/// https://html.spec.whatwg.org/multipage/rendering.html#maps-to-the-dimension-property
+pub fn parse_html_dimension(value: &str) -> Option<(f64, bool)> {
+    let b = value.as_bytes();
+    let mut i = 0;
+    while i < b.len() && b[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    let start = i;
+    while i < b.len() && b[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i == start {
         return None;
     }
-    let is_bare_number = v.chars().all(|c| c.is_ascii_digit() || c == '.');
-    Some(if is_bare_number {
-        format!("{v}px")
-    } else {
-        v.to_string()
-    })
+    if i < b.len() && b[i] == b'.' {
+        i += 1;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+    }
+    let num = std::str::from_utf8(&b[start..i]).ok()?.parse::<f64>().ok()?;
+    Some((num, i < b.len() && b[i] == b'%'))
+}
+
+fn format_dimension_attr(v: f64, pct: bool) -> String {
+    format!("{}{}", v, if pct { "%" } else { "px" })
+}
+
+/// HTML width/height 类属性 → CSS 长度声明（keep-zero 面：0 值合法——img/embed/
+/// video/iframe/col/tr/hr 等）。
+fn html_length_attr(value: &str) -> Option<String> {
+    let (v, pct) = parse_html_dimension(value)?;
+    Some(format_dimension_attr(v, pct))
+}
+
+/// 同 [`html_length_attr`]，0 值（px/%）非法——table width、td/th width/height 的
+///「ignoring zero」映射面（zero 值回落元素默认，零值形态期望为缺省值非 0px/0%）。
+fn html_length_attr_ignoring_zero(value: &str) -> Option<String> {
+    let (v, pct) = parse_html_dimension(value)?;
+    (v != 0.0).then(|| format_dimension_attr(v, pct))
+}
+
+/// hspace/vspace → margin 提示（dimension 语义 keep-zero；R1710 defer 解除——
+/// wpt dimension-attributes 页 10 行 340 子测计分面，layout 影响经全量腿 A/B 复核）。
+fn push_hvspace_hints(elem: &zero_dom::ElementData, hints: &mut Vec<(String, String)>) {
+    for (attr, p1, p2) in [
+        ("hspace", "margin-left", "margin-right"),
+        ("vspace", "margin-top", "margin-bottom"),
+    ] {
+        if let Some(v) = elem_attr(elem, attr).and_then(|v| html_length_attr(&v)) {
+            hints.push((p1.to_string(), v.clone()));
+            hints.push((p2.to_string(), v));
+        }
+    }
 }
 
 fn table_border_width_attr(elem: &zero_dom::ElementData) -> u32 {

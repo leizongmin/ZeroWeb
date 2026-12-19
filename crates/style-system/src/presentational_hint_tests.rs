@@ -1488,3 +1488,165 @@ fn chmetric_probe_metric_map_drives_ch_width() {
         s.width
     );
 }
+
+// 刀k456（wptfyi-html rendering 计分面）：dimension 属性解析 spec 钉面——
+// dimension-attributes.html 16 valid + 21 invalid 值形逐形对齐（`200in` → 200px、
+// `200 %` → 200px、`200%abc` → 200%、`.5`/`+200` 非法）与「ignoring zero」面
+// （table width、td width/height 的 0 值回落缺省）。
+// https://html.spec.whatwg.org/multipage/rendering.html#maps-to-the-dimension-property
+#[test]
+fn dimension_attr_valid_forms() {
+    let cases = [
+        ("200", Some((200.0, false))),
+        ("   00523   ", Some((523.0, false))),
+        ("200.25", Some((200.25, false))),
+        ("200.", Some((200.0, false))),
+        ("200in", Some((200.0, false))),
+        ("200.25in", Some((200.25, false))),
+        ("200 %", Some((200.0, false))),
+        ("200 abc", Some((200.0, false))),
+        ("200%", Some((200.0, true))),
+        ("200%abc", Some((200.0, true))),
+        ("200.25%", Some((200.25, true))),
+        ("200.%", Some((200.0, true))),
+        ("20.25e2", Some((20.25, false))),
+        ("20.25E2", Some((20.25, false))),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(parse_html_dimension(input), expected, "input {input:?}");
+    }
+}
+
+#[test]
+fn dimension_attr_invalid_forms_rejected() {
+    for input in [
+        "-0",
+        "-0%",
+        "-200",
+        "-200px",
+        "   -200",
+        "+-200",
+        "-+200",
+        "-200%",
+        "+200",
+        "   +200in    ",
+        "+200%",
+        "+0",
+        "+0%",
+        ".",
+        ".%",
+        ".x",
+        ".5",
+        ".5%",
+        "",
+    ] {
+        assert_eq!(parse_html_dimension(input), None, "input {input:?}");
+    }
+}
+
+#[test]
+fn dimension_attr_ignoring_zero_drops_zero_values() {
+    assert_eq!(html_length_attr("0"), Some("0px".to_string()));
+    assert_eq!(html_length_attr("0%"), Some("0%".to_string()));
+    assert_eq!(html_length_attr("0px"), Some("0px".to_string()));
+    assert_eq!(html_length_attr_ignoring_zero("0"), None);
+    assert_eq!(html_length_attr_ignoring_zero("0%"), None);
+    assert_eq!(html_length_attr_ignoring_zero("0px"), None);
+    assert_eq!(html_length_attr_ignoring_zero("200%"), Some("200%".to_string()));
+}
+
+#[test]
+fn iframe_video_input_marquee_get_dimension_hints() {
+    let doc = parse_html(
+        "<div style=\"display:none\"><iframe width=\"200in\"></iframe><video height=\"200%\"></video>\
+         <input type=\"image\" width=\"200\" hspace=\"5\"><marquee width=\"20.25e2\"></marquee></div>",
+    );
+    let iframe = doc.get_elements_by_tag_name("iframe")[0];
+    let hints = collect_presentational_hints(&doc, iframe);
+    assert!(
+        hints.iter().any(|(p, v)| p == "width" && v == "200px"),
+        "iframe hints: {hints:?}"
+    );
+    // % 形不发 hint（R115 iframe 占位管道直读 % 属性——svg-in-iframe-percentage
+    // placeholder 净负实证）。
+    let doc_pct = parse_html("<div style=\"display:none\"><iframe height=\"100%\"></iframe></div>");
+    let iframe_pct = doc_pct.get_elements_by_tag_name("iframe")[0];
+    let hints_pct = collect_presentational_hints(&doc_pct, iframe_pct);
+    assert!(
+        !hints_pct.iter().any(|(p, _)| p == "height"),
+        "iframe % height must not hint: {hints_pct:?}"
+    );
+    let video = doc.get_elements_by_tag_name("video")[0];
+    let hints = collect_presentational_hints(&doc, video);
+    assert!(
+        hints.iter().any(|(p, v)| p == "height" && v == "200%"),
+        "video hints: {hints:?}"
+    );
+    let input = doc.get_elements_by_tag_name("input")[0];
+    let hints = collect_presentational_hints(&doc, input);
+    assert!(
+        hints.iter().any(|(p, v)| p == "width" && v == "200px"),
+        "input width hint: {hints:?}"
+    );
+    assert!(
+        hints.iter().any(|(p, v)| p == "margin-left" && v == "5px"),
+        "input hspace hint: {hints:?}"
+    );
+    let marquee = doc.get_elements_by_tag_name("marquee")[0];
+    let hints = collect_presentational_hints(&doc, marquee);
+    assert!(
+        hints.iter().any(|(p, v)| p == "width" && v == "20.25px"),
+        "marquee hints: {hints:?}"
+    );
+}
+
+#[test]
+fn plain_input_keeps_no_dimension_hints() {
+    // 非 image 型 input 不吃 width/height/hspace dimension 面。
+    let doc = parse_html("<div style=\"display:none\"><input type=\"text\" width=\"200\"></div>");
+    let input = doc.get_elements_by_tag_name("input")[0];
+    let hints = collect_presentational_hints(&doc, input);
+    assert!(!hints.iter().any(|(p, _)| p == "width"), "hints: {hints:?}");
+}
+
+#[test]
+fn table_and_td_ignore_zero_dimension_values() {
+    let doc = parse_html(
+        "<div style=\"display:none\"><table width=\"0\" height=\"0\"><tr><td width=\"0\">x</td></tr></table></div>",
+    );
+    let table = doc.get_elements_by_tag_name("table")[0];
+    let hints = collect_presentational_hints(&doc, table);
+    assert!(
+        !hints.iter().any(|(p, _)| p == "width"),
+        "table width=0 must be ignored: {hints:?}"
+    );
+    assert!(
+        hints.iter().any(|(p, v)| p == "height" && v == "0px"),
+        "table height keep-zero: {hints:?}"
+    );
+    let td = doc.get_elements_by_tag_name("td")[0];
+    let hints = collect_presentational_hints(&doc, td);
+    assert!(
+        !hints.iter().any(|(p, _)| p == "width"),
+        "td width=0 must be ignored: {hints:?}"
+    );
+}
+
+#[test]
+fn col_and_tr_get_dimension_hints() {
+    let doc = parse_html(
+        "<div style=\"display:none\"><table><col width=\"1007\"><tr height=\"200\"><td>x</td></tr></table></div>",
+    );
+    let col = doc.get_elements_by_tag_name("col")[0];
+    let hints = collect_presentational_hints(&doc, col);
+    assert!(
+        hints.iter().any(|(p, v)| p == "width" && v == "1007px"),
+        "col hints: {hints:?}"
+    );
+    let tr = doc.get_elements_by_tag_name("tr")[0];
+    let hints = collect_presentational_hints(&doc, tr);
+    assert!(
+        hints.iter().any(|(p, v)| p == "height" && v == "200px"),
+        "tr hints: {hints:?}"
+    );
+}

@@ -523,21 +523,40 @@ pub(super) fn apply_intrinsic_size_overrides(doc: &Document, styles: &mut HashMa
     // width 落 default 300；显式 CSS 尺寸不覆盖）。与 canvas 分支同形——静态属性面；
     // 解码后真值（loadedmetadata 后的 320×240 等）不走此路径（computed-style 路径无
     // img_intrinsic 解码尺寸源）。
+    // 刀k456：属性解析换 dimension 语义（rendering.html#maps-to-the-dimension-property
+    // 计分面——`200.25` → 200.25px、`200%` → 200%、`+200`/`-0` 等非法形态回落缺省
+    // 300×150）。valid 形态下 presentational hint（author origin）先压本旁路，此臂
+    // 只补 hint 未覆盖面。canvas 分支不动（2d.host.size.attributes.parse 钉面 =
+    // rules for parsing non-negative integers 语义）。
     for video_id in doc.get_elements_by_tag_name("video") {
         if let Some(style) = styles.get_mut(&video_id) {
             let w_attr = matches!(style.width, LengthValue::Auto)
-                .then(|| parse_nonnegative_int_attr(doc.get_attribute(video_id, "width")))
+                .then(|| {
+                    doc.get_attribute(video_id, "width")
+                        .and_then(|v| zero_style_system::parse_html_dimension(&v))
+                })
                 .flatten();
             let h_attr = matches!(style.height, LengthValue::Auto)
-                .then(|| parse_nonnegative_int_attr(doc.get_attribute(video_id, "height")))
+                .then(|| {
+                    doc.get_attribute(video_id, "height")
+                        .and_then(|v| zero_style_system::parse_html_dimension(&v))
+                })
                 .flatten();
-            if let Some(w) = w_attr {
-                style.width = LengthValue::Px(w.into());
+            if let Some((w, pct)) = w_attr {
+                style.width = if pct {
+                    LengthValue::Percentage(w)
+                } else {
+                    LengthValue::Px(w)
+                };
             }
-            if let Some(h) = h_attr {
-                style.height = LengthValue::Px(h.into());
+            if let Some((h, pct)) = h_attr {
+                style.height = if pct {
+                    LengthValue::Percentage(h)
+                } else {
+                    LengthValue::Px(h)
+                };
             }
-            // default object size：仅补仍为 auto 的维（任一属性缺席 → 该维落 300/150）。
+            // default object size：仅补仍为 auto 的维（任一属性缺席/非法 → 该维落 300/150）。
             if matches!(style.width, LengthValue::Auto) {
                 style.width = LengthValue::Px(300.0);
             }
