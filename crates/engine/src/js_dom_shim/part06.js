@@ -18594,6 +18594,19 @@
                 // 形态 B（53,x）：ec 的父 === sc 的父（sibling 方向——sc 尾段 +
                 // cac 级 (sIdx,eIdx) 中段 + ec 头段，全部既有段可表达）。
                 if (ep && ep === sc.parentNode) return true;
+                // 形态 C（刀k472）：cac 级不相交兄弟子树——sc 挂 cac 直接子、
+                // ec 挂另一直接子子树内（around-shadow case4 host∥p）。sc 侧
+                // 由 R285/③ 组树（门：sc.parentNode === cac，顺带排除
+                // cac===sc 的 R236/R242 让位面），ec 侧 ④' 全深覆盖。深位
+                // element sc 无 ①'-analog 仍让位。
+                // FIXME: element sc 深于 cac 的不相交形态仍空转（语料未覆盖）。
+                if (cac && sc.parentNode === cac) {
+                  var epK472 = ec, hK472 = 0;
+                  while (epK472 && epK472.parentNode !== cac && hK472++ < 128) {
+                    epK472 = epK472.parentNode;
+                  }
+                  if (epK472 && epK472.parentNode === cac && epK472 !== sc) return true;
+                }
                 return false;
               })();
             if (!r283elSc) return;
@@ -18604,11 +18617,17 @@
           // R241 同款 wrapper 域 move 兜底：proxy fragment 的 appendChild 对 plain
           // 子只登记/改 parentNode 不摘原件（探针实证 pd 同时在 tree 与 frag 的
           // childNodes）——先记原父与原列表，append 后仍残留则强制 removeChild。
-          var moveIn = function (kid, into) {
+          var moveIn = function (kid, into, refK472) {
             if (!kid) return;
             var origPar280 = kid.parentNode;
             var origKids280 = origPar280 && origPar280.childNodes ? origPar280.childNodes : null;
-            try { into.appendChild(kid); } catch (_e280a) {}
+            try {
+              if (refK472 && typeof into.insertBefore === 'function') {
+                into.insertBefore(kid, refK472);
+              } else {
+                into.appendChild(kid);
+              }
+            } catch (_e280a) {}
             try {
               if (origKids280 && origKids280.indexOf(kid) >= 0
                 && origPar280 !== into
@@ -18775,17 +18794,33 @@
             try { self.setStart(sc, so); self.setEnd(sc, so); } catch (_e280g) {}
             return;
           }
-          var elvl = ec, epar = ec.parentNode, hp2 = 0;
-          while (epar && elvl !== cac && hp2++ < 128) {
-            if (epar === cac) break;
-            var ekp = epar.childNodes || [];
-            var ei = -1;
-            for (var ej = 0; ej < ekp.length; ej++) if (ekp[ej] === elvl) { ei = ej; break; }
-            if (ei < 0) break;
-            var lsnap = ekp.slice(0, ei);
-            for (var q3 = lsnap.length - 1; q3 >= 0; q3--) moveIn(lsnap[q3], f);
-            elvl = epar;
-            epar = epar.parentNode;
+          // 刀k472：ec 路径/lastPartial 预定位（组树判定前置——平铺爬升门）。
+          // https://dom.spec.whatwg.org/#dom-range-extractcontents
+          var ePath = [];
+          var ewalk = ec;
+          while (ewalk && ewalk.parentNode !== cac && ePath.length < 128) {
+            ePath.unshift(ewalk);
+            ewalk = ewalk.parentNode;
+          }
+          var lastPartial = (ewalk && ewalk.parentNode === cac) ? ewalk : null;
+          // 刀k472：组树形态（lastPartial 为元素）的中间层左兄弟必须由 ④'
+          // 层内克隆承载——旧版平铺爬升先行搬空（move 入 frag 根），④' 组树
+          // eip=-1 跳层，named-slot case 签名（兄弟平挂 frag 根非 div clone
+          // 内）。仅未组树形态保留平铺爬升。
+          // https://dom.spec.whatwg.org/#dom-range-extractcontents
+          if (!(lastPartial && lastPartial.nodeType === 1)) {
+            var elvl = ec, epar = ec.parentNode, hp2 = 0;
+            while (epar && elvl !== cac && hp2++ < 128) {
+              if (epar === cac) break;
+              var ekp = epar.childNodes || [];
+              var ei = -1;
+              for (var ej = 0; ej < ekp.length; ej++) if (ekp[ej] === elvl) { ei = ej; break; }
+              if (ei < 0) break;
+              var lsnap = ekp.slice(0, ei);
+              for (var q3 = lsnap.length - 1; q3 >= 0; q3--) moveIn(lsnap[q3], f);
+              elvl = epar;
+              epar = epar.parentNode;
+            }
           }
           var ck = cac.childNodes || [];
           var sRef = sc;
@@ -18807,13 +18842,8 @@
           try {
             var eData = String(ec.data != null ? ec.data : '');
             if (ecCd && eo > 0) { try { ec.deleteData(0, eo); } catch (_e280hd) {} }
-            var ePath = [];
-            var ewalk = ec;
-            while (ewalk && ewalk.parentNode !== cac && ePath.length < 128) {
-              ePath.unshift(ewalk);
-              ewalk = ewalk.parentNode;
-            }
-            var lastPartial = (ewalk && ewalk.parentNode === cac) ? ewalk : null;
+            // 刀k472：ePath/lastPartial 消费上方预定位值（数据面 deleteData
+            // 不改父链，判定等价）。
             if (lastPartial && lastPartial.nodeType === 1) {
               var eStack = [];
               var eTop = lastPartial.cloneNode(false);
@@ -18846,10 +18876,15 @@
                 var eip = -1;
                 for (var epj = 0; epj < ekp.length; epj++) if (ekp[epj] === eLvlNode) { eip = epj; break; }
                 if (eip < 0) continue;
-                var eHost = eStack[Math.min(elv + 1, eStack.length - 1)];
+                // 刀k472：左兄弟归**父层 clone**（eStack[elv]——旧式 elv+1 深
+                // 一层错挂路径子 clone 内）且**排路径子 clone 之前**（文档序，
+                // eRefK472 锚 insertBefore；锚缺位（最深 CD 层）退化 append）。
+                // FIXME: 最深 CD 层左兄弟排 headTxt 之后（语料未覆盖此形）。
+                var eHost = eStack[Math.min(elv, eStack.length - 1)];
+                var eRefK472 = eStack[elv + 1] || null;
                 var lsnap = ekp.slice(0, eip);
                 for (var eq3 = 0; eq3 < lsnap.length; eq3++) {
-                  moveIn(lsnap[eq3], eHost);
+                  moveIn(lsnap[eq3], eHost, eRefK472);
                 }
               }
             } else if (ecCd) {
@@ -19332,9 +19367,22 @@
                   var eip = -1;
                   for (var epj = 0; epj < ekp.length; epj++) if (ekp[epj] === eLvlNode) { eip = epj; break; }
                   if (eip < 0) continue;
-                  var eHost = eStack[Math.min(elv + 1, eStack.length - 1)];
+                  // 刀k472：左兄弟 clone 归**父层 clone**（eStack[elv]——旧式
+                  // elv+1 深一层错挂路径子 clone 内）且**排路径子 clone 之前**
+                  //（文档序 insertBefore 锚；锚缺位退化 append）。
+                  // FIXME: 最深 CD 层左兄弟排 headTxt 之后（语料未覆盖此形）。
+                  var eHost = eStack[Math.min(elv, eStack.length - 1)];
+                  var eRefK472c = eStack[elv + 1] || null;
                   for (var eq3 = 0; eq3 < eip; eq3++) {
-                    try { eHost.appendChild(ekp[eq3].cloneNode(true)); } catch (_e281i) {}
+                    if (!ekp[eq3]) continue;
+                    try {
+                      var eCbK472 = ekp[eq3].cloneNode(true);
+                      if (eRefK472c && typeof eHost.insertBefore === 'function') {
+                        eHost.insertBefore(eCbK472, eRefK472c);
+                      } else {
+                        eHost.appendChild(eCbK472);
+                      }
+                    } catch (_e281i) {}
                   }
                 }
               }
