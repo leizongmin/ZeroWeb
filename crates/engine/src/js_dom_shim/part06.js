@@ -21342,18 +21342,27 @@
         throw new (globalThis.TypeError || TypeError)("Failed to execute 'setBaseAndExtent' on 'Selection': parameter is not of type 'Node'.");
       }
       var _inDocA = false, _inDocF = false;
-      try {
-        // Document 节点：仅本文档自身算 in-doc（foreignDoc/xmlDoc 是独立 node tree，
-        // WPT Range 40/43 「rangeCount must equal 0」断言族）。
-        if (typeof _zwNodeContains === 'function') {
-          _inDocA = _zwNodeContains(globalThis.document, anchorNode) || anchorNode === globalThis.document;
-          _inDocF = _zwNodeContains(globalThis.document, focusNode) || focusNode === globalThis.document;
-        } else {
-          var _g = 0, _c = anchorNode;
-          while (_c && _g++ < 4096) { if (_c === globalThis.document) { _inDocA = true; break; } _c = _c.parentNode; }
-          _g = 0; _c = focusNode;
-          while (_c && _g++ < 4096) { if (_c === globalThis.document) { _inDocF = true; break; } _c = _c.parentNode; }
+      // k443b1（wptfyi-dom 簇B1）：in-doc 判定改 shadow-including root 同树上行——
+      // 端点上行遇 ShadowRoot（nodeType 11 且 host != null）跳 host 继续（spec
+      // Selection 端点须属 document 的 node tree，shadow tree 属之；旧 pure
+      // parentNode 上行止于 ShadowRoot→parentNode=null 恒误判 detached →
+      // _ranges 静默清空 → getRangeAt 抛＝三 tentative 页 6F 根因）。上行命中
+      // 本文档 → true；链断（真 detached）或根为外文档（foreignDoc/xmlDoc 独立
+      // node tree，WPT Range 40/43 「rangeCount must equal 0」断言族）→ false，
+      // 拒绝面保留。上行惯例同 part04.js:27／part03.js:15660；
+      // spec: https://dom.spec.whatwg.org/#dom-selection-setbaseandextent
+      function _zwSelInDocSh(node) {
+        var cur = node, g = 0;
+        while (cur && g++ < 4096) {
+          if (cur === globalThis.document) return true;
+          if (cur.nodeType === 11 && cur.host != null) { cur = cur.host; continue; }
+          cur = cur.parentNode;
         }
+        return false;
+      }
+      try {
+        _inDocA = _zwSelInDocSh(anchorNode);
+        _inDocF = _zwSelInDocSh(focusNode);
       } catch (_eSbD) {}
       if (!_inDocA || !_inDocF) { this._ranges = []; this._zwSync(null, 0, null, 0); return; }
       var aOff = anchorOffset | 0, fOff = focusOffset | 0;
