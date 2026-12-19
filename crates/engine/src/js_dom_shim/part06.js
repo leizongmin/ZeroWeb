@@ -24213,6 +24213,22 @@
       }
       self._zwSampleRate = _sr;
     }
+    // https://webaudio.github.io/web-audio-api/#dom-audiocontextoptions-rendersizehint
+    self._zwRenderQuantumSize = 128;
+    if (o.renderSizeHint !== undefined) {
+      if (typeof o.renderSizeHint === 'string') {
+        if (o.renderSizeHint !== 'default' && o.renderSizeHint !== 'hardware') {
+          throw new TypeError("Failed to construct 'AudioContext': invalid renderSizeHint '" + o.renderSizeHint + "'.");
+        }
+        self._zwRenderQuantumSize = 128;
+      } else {
+        var _rq = Number(o.renderSizeHint);
+        if (!isFinite(_rq) || _rq <= 0) {
+          throw new TypeError("Failed to construct 'AudioContext': renderSizeHint must be positive.");
+        }
+        self._zwRenderQuantumSize = Math.max(1, Math.min(16384, Math.floor(_rq)));
+      }
+    }
     self._zwDestination = _zwWANode('destination', ctxId, 0);
     self._zwOscs = {};
     // close()（spec BaseAudioContext.close——state → 'closed' + settled Promise；
@@ -24346,15 +24362,34 @@
       throw new (globalThis.DOMException || Error)(
         "Failed to construct 'OfflineAudioContext': length must be positive.", 'NotSupportedError');
     }
-    if (isNaN(rate) || rate < 8000 || rate > 96000) {
+    // https://webaudio.github.io/web-audio-api/#dom-offlineaudiocontext-offlineaudiocontext
+    if (isNaN(rate) || rate < 3000 || rate > 768000) {
       throw new (globalThis.DOMException || Error)(
-        "Failed to construct 'OfflineAudioContext': sampleRate " + _rate + " is not in range [8000, 96000].", 'NotSupportedError');
+        "Failed to construct 'OfflineAudioContext': sampleRate " + _rate + " is not in range [3000, 768000].", 'NotSupportedError');
+    }
+    self._zwRenderQuantumSize = 128;
+    if (arguments.length === 1 && numberOfChannels && numberOfChannels.renderSizeHint !== undefined) {
+      var _orq = numberOfChannels.renderSizeHint;
+      if (typeof _orq === 'string') {
+        if (_orq !== 'default' && _orq !== 'hardware') {
+          throw new TypeError("Failed to construct 'OfflineAudioContext': invalid renderSizeHint '" + _orq + "'.");
+        }
+        self._zwRenderQuantumSize = 128;
+      } else {
+        var _orqn = Number(_orq);
+        if (!isFinite(_orqn) || _orqn <= 0) {
+          throw new TypeError("Failed to construct 'OfflineAudioContext': renderSizeHint must be positive.");
+        }
+        self._zwRenderQuantumSize = Math.max(1, Math.min(16384, Math.floor(_orqn)));
+      }
     }
     self._zwCtxId = ++_zwWASeq;
     self._zwState = 'suspended';
     self._zwChannels = ch;
     self._zwLength = len;
     self._zwSampleRate = rate;
+    self._zwCurrentTime = 0;
+    self._zwSuspends = [];
     self._zwDestination = _zwWANode('destination', self._zwCtxId, 0);
     // 离线 destination 通道面（spec AudioDestinationNode offline——channelCount =
     // numberOfChannels + mode 'explicit'，interpretation 缺省 speakers——
@@ -24423,9 +24458,53 @@
     configurable: true,
   });
   Object.defineProperty(OfflineAudioContext.prototype, 'currentTime', {
-    get: function () { return 0; },
+    get: function () { return this._zwCurrentTime || 0; },
     configurable: true,
   });
+  Object.defineProperty(OfflineAudioContext.prototype, 'renderQuantumSize', {
+    get: function () { return this._zwRenderQuantumSize || 128; },
+    configurable: true,
+  });
+  // https://webaudio.github.io/web-audio-api/#dom-offlineaudiocontext-suspend
+  OfflineAudioContext.prototype.suspend = function (suspendTime) {
+    var self = this;
+    var t = Number(suspendTime);
+    if (!isFinite(t) || t < 0 || t >= (self._zwLength / self._zwSampleRate)) {
+      return Promise.reject(new (globalThis.DOMException || Error)(
+        "Failed to execute 'suspend' on 'OfflineAudioContext': suspendTime out of range.", 'InvalidStateError'));
+    }
+    var q = self._zwRenderQuantumSize || 128;
+    var qFrame = Math.floor(Math.floor(t * self._zwSampleRate) / q) * q;
+    self._zwSuspends = self._zwSuspends || [];
+    for (var si = 0; si < self._zwSuspends.length; si++) {
+      if (self._zwSuspends[si].qFrame === qFrame) {
+        return Promise.reject(new (globalThis.DOMException || Error)(
+          "Failed to execute 'suspend' on 'OfflineAudioContext': duplicate suspend time.", 'InvalidStateError'));
+      }
+    }
+    var rec = { time: qFrame / self._zwSampleRate, qFrame: qFrame, resolve: null };
+    var p = new Promise(function (res) { rec.resolve = res; });
+    self._zwSuspends.push(rec);
+    self._zwSuspends.sort(function (a, b) { return a.qFrame - b.qFrame; });
+    return p;
+  };
+  // https://webaudio.github.io/web-audio-api/#dom-offlineaudiocontext-resume
+  OfflineAudioContext.prototype.resume = function () {
+    var self = this;
+    if (self._zwState === 'closed') {
+      return Promise.reject(new (globalThis.DOMException || Error)(
+        "Failed to execute 'resume' on 'OfflineAudioContext': cannot resume a closed OfflineAudioContext.", 'InvalidStateError'));
+    }
+    if (!self._zwRendering && self._zwState === 'suspended' && !self._zwResumeWaiter) {
+      return Promise.reject(new (globalThis.DOMException || Error)(
+        "Failed to execute 'resume' on 'OfflineAudioContext': cannot resume before startRendering.", 'InvalidStateError'));
+    }
+    self._zwState = 'running';
+    var waiter = self._zwResumeWaiter;
+    self._zwResumeWaiter = null;
+    if (typeof waiter === 'function') waiter();
+    return Promise.resolve();
+  };
   // 节点工厂共享（Online/Offline 同面——最小面节点对象与上下文类型无关）。
   // 注：createOscillator/createGain 的 AudioContext.prototype 赋值在本块**之后**
   //（7214 行附近）——此处仅引用函数对象会在赋值前拿到 undefined，工厂共享段
@@ -24712,22 +24791,82 @@
       var srcC = mixedChans[ci];
       for (var sj = 0; sj < len; sj++) chan[sj] = srcC[sj];
     }
+    self._zwCurrentTime = len / rate;
     self._zwState = 'closed';
     self._zwRendering = false;
+    // Dispatch 'ended' event on scheduled source nodes that finished within the
+    // rendered duration (https://webaudio.github.io/web-audio-api/#AudioScheduledSourceNode).
+    for (var ei = 0; ei < nodes.length; ei++) {
+      var en = nodes[ei];
+      if (!en || (en._zwKind !== 'oscillator' && en._zwKind !== 'buffersource' && en._zwKind !== 'constantsource')) continue;
+      if (!en._zwStarted) continue;
+      var stopAt = en._zwStopTime;
+      var ended = (stopAt != null && stopAt <= len / rate);
+      if (!ended && en._zwKind === 'buffersource' && en.buffer && !en.loop) {
+        var bDur = (en._zwStartDuration != null) ? en._zwStartDuration : (en.buffer.duration || (en.buffer.length / (en.buffer.sampleRate || rate)));
+        var startAt = en._zwStartTime || 0;
+        if (startAt + bDur <= len / rate + 1e-6) ended = true;
+      }
+      if (ended && !en._zwEndedFired) {
+        en._zwEndedFired = true;
+        try {
+          var endEv = (typeof globalThis.Event === 'function') ? new globalThis.Event('ended') : { type: 'ended' };
+          if (typeof en.onended === 'function') en.onended(endEv);
+          if (typeof en.dispatchEvent === 'function') en.dispatchEvent(endEv);
+        } catch (_eEnd) {}
+      }
+    }
     // media-audio D3 第十一增量：OfflineAudioContext oncomplete（spec OfflineAudioCompletionEvent
     // ——event.renderedBuffer 承载渲染产物；audioparam-testing.js createAudioGraphAndTest
     // 框架的断言入口面）。渲染同步完成后派发（与 promise resolve 同 turn）。
     // https://webaudio.github.io/web-audio-api/#OfflineAudioCompletionEvent
-    if (typeof self.oncomplete === 'function') {
-      try {
-        var _ocEvent = { renderedBuffer: buffer, type: 'complete' };
-        self.oncomplete(_ocEvent);
-      } catch (_eOc) {}
+    var _finishRender = function () {
+      if (typeof self.oncomplete === 'function') {
+        try {
+          var _ocEvent = { renderedBuffer: buffer, type: 'complete' };
+          self.oncomplete(_ocEvent);
+        } catch (_eOc) {}
+      }
+      return buffer;
+    };
+    var _suspends = (self._zwSuspends && self._zwSuspends.length) ? self._zwSuspends.splice(0) : null;
+    if (_suspends) {
+      self._zwState = 'running';
+      self._zwRendering = true;
+      var chain = Promise.resolve();
+      for (var sIdx = 0; sIdx < _suspends.length; sIdx++) {
+        (function (rec) {
+          chain = chain.then(function () {
+            self._zwCurrentTime = rec.time;
+            self._zwState = 'suspended';
+            if (typeof rec.resolve === 'function') rec.resolve();
+            return new Promise(function (res) {
+              self._zwResumeWaiter = res;
+              Promise.resolve().then(function () {
+                Promise.resolve().then(function () {
+                  if (self._zwResumeWaiter === res) {
+                    self._zwResumeWaiter = null;
+                    res();
+                  }
+                });
+              });
+            });
+          });
+        })(_suspends[sIdx]);
+      }
+      return chain.then(function () {
+        self._zwCurrentTime = len / rate;
+        self._zwState = 'closed';
+        self._zwRendering = false;
+        return _finishRender();
+      });
     }
-    // spec：渲染为异步任务——resolve 经 microtask（当前 turn 后；WPT 断言在
-    // .then 内读 buffer，同步 compute + microtask resolve 时序等价）。
-    return Promise.resolve(buffer);
+    return Promise.resolve(_finishRender());
   };
+  Object.defineProperty(AudioContext.prototype, 'renderQuantumSize', {
+    get: function () { return this._zwRenderQuantumSize || 128; },
+    configurable: true,
+  });
   Object.defineProperty(AudioContext.prototype, 'state', {
     get: function () { return this._zwState; },
     configurable: true,
@@ -25339,6 +25478,88 @@
       if (options.frequency != null) node.frequency.value = Number(options.frequency);
       if (options.gain != null) node.gain.value = Number(options.gain);
     }
+    // https://webaudio.github.io/web-audio-api/#dom-biquadfilternode-getfrequencyresponse
+    node.getFrequencyResponse = function (frequencyHz, magResponse, phaseResponse) {
+      if (!(frequencyHz instanceof Float32Array) || !(magResponse instanceof Float32Array) || !(phaseResponse instanceof Float32Array)) {
+        throw new TypeError("Failed to execute 'getFrequencyResponse' on 'BiquadFilterNode': arguments must be Float32Array.");
+      }
+      if (magResponse.length < frequencyHz.length || phaseResponse.length < frequencyHz.length) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to execute 'getFrequencyResponse' on 'BiquadFilterNode': response arrays must be at least as long as frequencyHz.", 'InvalidAccessError');
+      }
+      var sr = (ctx._zwSampleRate != null) ? ctx._zwSampleRate : 48000;
+      var nyquist = sr / 2;
+      var f0 = Math.max(0, Math.min(nyquist, _freq.value * Math.pow(2, _detune.value / 1200)));
+      var w0 = 2 * Math.PI * f0 / sr;
+      var cosW0 = Math.cos(w0), sinW0 = Math.sin(w0);
+      var q = _q.value;
+      var gainDb = _gain.value;
+      var A = Math.pow(10, gainDb / 40);
+      var b0 = 1, b1 = 0, b2 = 0, a0 = 1, a1 = 0, a2 = 0;
+      var alpha;
+      if (_type === 'lowpass') {
+        var alphaLp = sinW0 / (2 * Math.pow(10, q / 20));
+        b0 = (1 - cosW0) / 2; b1 = 1 - cosW0; b2 = (1 - cosW0) / 2;
+        a0 = 1 + alphaLp; a1 = -2 * cosW0; a2 = 1 - alphaLp;
+      } else if (_type === 'highpass') {
+        var alphaHp = sinW0 / (2 * Math.pow(10, q / 20));
+        b0 = (1 + cosW0) / 2; b1 = -(1 + cosW0); b2 = (1 + cosW0) / 2;
+        a0 = 1 + alphaHp; a1 = -2 * cosW0; a2 = 1 - alphaHp;
+      } else if (_type === 'bandpass') {
+        alpha = sinW0 / (2 * q);
+        b0 = alpha; b1 = 0; b2 = -alpha;
+        a0 = 1 + alpha; a1 = -2 * cosW0; a2 = 1 - alpha;
+      } else if (_type === 'notch') {
+        alpha = sinW0 / (2 * q);
+        b0 = 1; b1 = -2 * cosW0; b2 = 1;
+        a0 = 1 + alpha; a1 = -2 * cosW0; a2 = 1 - alpha;
+      } else if (_type === 'allpass') {
+        alpha = sinW0 / (2 * q);
+        b0 = 1 - alpha; b1 = -2 * cosW0; b2 = 1 + alpha;
+        a0 = 1 + alpha; a1 = -2 * cosW0; a2 = 1 - alpha;
+      } else if (_type === 'peaking') {
+        alpha = sinW0 / (2 * q);
+        b0 = 1 + alpha * A; b1 = -2 * cosW0; b2 = 1 - alpha * A;
+        a0 = 1 + alpha / A; a1 = -2 * cosW0; a2 = 1 - alpha / A;
+      } else if (_type === 'lowshelf') {
+        alpha = sinW0 / 2 * Math.sqrt(2);
+        var sqA = Math.sqrt(A);
+        b0 = A * ((A + 1) - (A - 1) * cosW0 + 2 * sqA * alpha);
+        b1 = 2 * A * ((A - 1) - (A + 1) * cosW0);
+        b2 = A * ((A + 1) - (A - 1) * cosW0 - 2 * sqA * alpha);
+        a0 = (A + 1) + (A - 1) * cosW0 + 2 * sqA * alpha;
+        a1 = -2 * ((A - 1) + (A + 1) * cosW0);
+        a2 = (A + 1) + (A - 1) * cosW0 - 2 * sqA * alpha;
+      } else if (_type === 'highshelf') {
+        alpha = sinW0 / 2 * Math.sqrt(2);
+        var sqA2 = Math.sqrt(A);
+        b0 = A * ((A + 1) + (A - 1) * cosW0 + 2 * sqA2 * alpha);
+        b1 = -2 * A * ((A - 1) + (A + 1) * cosW0);
+        b2 = A * ((A + 1) + (A - 1) * cosW0 - 2 * sqA2 * alpha);
+        a0 = (A + 1) - (A - 1) * cosW0 + 2 * sqA2 * alpha;
+        a1 = 2 * ((A - 1) - (A + 1) * cosW0);
+        a2 = (A + 1) - (A - 1) * cosW0 - 2 * sqA2 * alpha;
+      }
+      for (var fi = 0; fi < frequencyHz.length; fi++) {
+        var f = frequencyHz[fi];
+        if (f < 0 || f > nyquist || isNaN(f)) {
+          magResponse[fi] = NaN; phaseResponse[fi] = NaN;
+          continue;
+        }
+        var omega = -2 * Math.PI * f / sr;
+        var c1 = Math.cos(omega), s1 = Math.sin(omega);
+        var c2 = Math.cos(2 * omega), s2 = Math.sin(2 * omega);
+        var nr = b0 + b1 * c1 + b2 * c2;
+        var ni = b1 * s1 + b2 * s2;
+        var dr = a0 + a1 * c1 + a2 * c2;
+        var di = a1 * s1 + a2 * s2;
+        var d2 = dr * dr + di * di;
+        var hr = (nr * dr + ni * di) / d2;
+        var hi = (ni * dr - nr * di) / d2;
+        magResponse[fi] = Math.sqrt(hr * hr + hi * hi);
+        phaseResponse[fi] = Math.atan2(hi, hr);
+      }
+    };
     return node;
   }
   function BiquadFilterNode(ctx, options) { return _zwWANodeCtor('BiquadFilterNode', ctx, options); }
@@ -26022,6 +26243,17 @@
         Object.defineProperty(node, name, { get: function () { return p; }, configurable: true });
       })(pdefs[_pi][0], pdefs[_pi][1]);
     }
+    // https://webaudio.github.io/web-audio-api/#dom-pannernode-setposition
+    node.setPosition = function (x, y, z) {
+      node.positionX.value = Number(x);
+      node.positionY.value = Number(y);
+      node.positionZ.value = Number(z);
+    };
+    node.setOrientation = function (x, y, z) {
+      node.orientationX.value = Number(x);
+      node.orientationY.value = Number(y);
+      node.orientationZ.value = Number(z);
+    };
     Object.defineProperty(node, 'panningModel', {
       get: function () { return _panningModel; },
       set: function (v) {
@@ -26272,9 +26504,34 @@
       if (phaseResponse == null || typeof phaseResponse.length !== 'number') {
         throw new TypeError("Failed to execute 'getFrequencyResponse' on 'IIRFilterNode': parameter 3 is not of type 'Float32Array'.");
       }
-      if (magResponse.length !== frequencyHz.length || phaseResponse.length !== frequencyHz.length) {
+      if (magResponse.length < frequencyHz.length || phaseResponse.length < frequencyHz.length) {
         throw new (globalThis.DOMException || Error)(
-          "Failed to execute 'getFrequencyResponse' on 'IIRFilterNode': response arrays must have the same length as frequencyHz.", 'InvalidAccessError');
+          "Failed to execute 'getFrequencyResponse' on 'IIRFilterNode': response arrays must be at least as long as frequencyHz.", 'InvalidAccessError');
+      }
+      var sr = (ctx._zwSampleRate != null) ? ctx._zwSampleRate : 48000;
+      var nyquist = sr / 2;
+      var ff = node._zwFF, fb = node._zwFB;
+      for (var fi = 0; fi < frequencyHz.length; fi++) {
+        var f = frequencyHz[fi];
+        if (f < 0 || f > nyquist || isNaN(f)) {
+          magResponse[fi] = NaN; phaseResponse[fi] = NaN;
+          continue;
+        }
+        var omega = -2 * Math.PI * f / sr;
+        var nr = 0, ni = 0, dr = 0, di = 0;
+        for (var k = 0; k < ff.length; k++) {
+          nr += ff[k] * Math.cos(k * omega);
+          ni += ff[k] * Math.sin(k * omega);
+        }
+        for (var m = 0; m < fb.length; m++) {
+          dr += fb[m] * Math.cos(m * omega);
+          di += fb[m] * Math.sin(m * omega);
+        }
+        var d2 = dr * dr + di * di;
+        var hr = (nr * dr + ni * di) / d2;
+        var hi = (ni * dr - nr * di) / d2;
+        magResponse[fi] = Math.sqrt(hr * hr + hi * hi);
+        phaseResponse[fi] = Math.atan2(hi, hr);
       }
     };
     return node;

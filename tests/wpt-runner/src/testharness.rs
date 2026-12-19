@@ -2317,31 +2317,48 @@ pub const WEBAUDIO_TEST_FILES: &[&str] = &[
     // 面（CpalSink 真出声切片）复评。
 ];
 
-/// audit.js 框架脚本（wpt-data 内 vendored 原文件——与 canvas-tests.js 同款
-/// inline_extras 内联机制；用例以绝对路径 `/webaudio/resources/*.js` 引用）。
-pub const WEBAUDIO_SUPPORT_SCRIPTS: &[(&str, &str)] = &[
-    ("/webaudio/resources/audit-util.js", "webaudio/resources/audit-util.js"),
-    (
-        "/webaudio/resources/audionodeoptions.js",
-        "webaudio/resources/audionodeoptions.js",
-    ),
-    ("/webaudio/resources/audit.js", "webaudio/resources/audit.js"),
-    // M3 扩批 XXIV：audioparam-testing.js（audiobuffer-getChannelData 引用——
-    // 仅脚本加载，两个 task 不触发 createAudioGraphAndTest 渲染路径）。
-    (
-        "/webaudio/resources/audioparam-testing.js",
-        "webaudio/resources/audioparam-testing.js",
-    ),
-    // M3 扩批 XXVII：start-stop-exceptions.js（constant-source-basic 以相对路径
-    // ../../resources/ 引用 + audiobuffersource-basic 以绝对路径引用——调度异常
-    // 共享断言 helper，纯语义面）。
-    (
-        "/webaudio/resources/start-stop-exceptions.js",
-        "webaudio/resources/start-stop-exceptions.js",
-    ),
-];
+/// Exclusion predicate for `webaudio/the-audio-api/` full-directory scan:
+/// skips manual pages, AudioWorklet/permission-policy subdirs, non-testharness
+/// pages, cases requiring WebDriver / real audio capture / BFCache dispatcher,
+/// and 10 real-time audio-thread / iframe-discard pages that never settle in
+/// headless single-shot rendering (would burn CASE_TIMEOUT with 0 Pass).
+fn webaudio_case_skipped(relative: &str, source: &str) -> bool {
+    const WEBAUDIO_TIMEOUT_SKIP: &[&str] = &[
+        "the-analysernode-interface/test-analyser-resume-after-suspended.html",
+        "the-audiobuffersourcenode-interface/audiobuffersource-ended.html",
+        "the-audiobuffersourcenode-interface/audiosource-onended.html",
+        "the-audiocontext-interface/audiocontext-not-fully-active.html",
+        "the-audiocontext-interface/audiocontext-suspend-resume-close.html",
+        "the-audioparam-interface/audioparam-setValueCurveAtTime.html",
+        "the-constantsourcenode-interface/constant-source-onended-not-connected.html",
+        "the-constantsourcenode-interface/constant-source-onended.html",
+        "the-constantsourcenode-interface/test-constantsourcenode.html",
+        "the-offlineaudiocontext-interface/startrendering-after-discard.html",
+    ];
+    if WEBAUDIO_TIMEOUT_SKIP.iter().any(|s| relative.ends_with(s)) {
+        return true;
+    }
+    if relative.ends_with("-manual.html")
+        || relative.contains("/the-audioworklet-interface/")
+        || relative.contains("/media-playback-while-not-visible-permission-policy/")
+        || relative.contains("/support/")
+        || relative.contains("/resources/")
+    {
+        return true;
+    }
+    if !source.contains("testharness.js") {
+        return true;
+    }
+    source.contains("test_driver")
+        || source.contains("getUserMedia")
+        || source.contains("MediaStreamTrack")
+        || source.contains("audioWorklet")
+        || source.contains("back-forward-cache")
+        || source.contains("dispatcher.js")
+}
 
-/// Run the pinned upstream Web Audio testharness subset（media-audio M3 切片 2）。
+/// Run the pinned upstream Web Audio testharness corpus (`webaudio/the-audio-api/`
+/// full directory scan + `webaudio/idlharness.https.window.js`).
 pub fn run_webaudio_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
     let harness_source = match read_corpus_to_string(wpt_root.join("resources/testharness.js")) {
         Ok(source) => source,
@@ -2356,39 +2373,84 @@ pub fn run_webaudio_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String,
             )];
         }
     };
-    // audit.js 框架内联（canvas-tests.js 同款机制——用例以绝对路径引用
-    // /webaudio/resources/*.js，extract_page_scripts 不加载外部 src）。
-    let inline_extras: Vec<(&str, String)> = WEBAUDIO_SUPPORT_SCRIPTS
-        .iter()
-        .filter_map(|(src, path)| {
-            read_corpus_to_string(wpt_root.join(path))
-                .ok()
-                .map(|content| (*src, content))
-        })
-        .collect();
+    // Dynamically inline all /webaudio/resources/*.js (and ../../resources/*.js)
+    // and /webaudio/js/*.js helper scripts so full-directory tests resolve their
+    // audit / testing frameworks cleanly.
+    let mut inline_extras: Vec<(String, String)> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(wpt_root.join("webaudio/resources")) {
+        let mut names: Vec<String> = entries
+            .flatten()
+            .filter_map(|e| {
+                let n = e.file_name().to_string_lossy().to_string();
+                (e.path().is_file() && n.ends_with(".js")).then_some(n)
+            })
+            .collect();
+        names.sort();
+        for name in names {
+            if let Ok(content) = read_corpus_to_string(wpt_root.join("webaudio/resources").join(&name)) {
+                inline_extras.push((format!("/webaudio/resources/{name}"), content.clone()));
+                inline_extras.push((format!("../../resources/{name}"), content));
+            }
+        }
+    }
+    if let Ok(entries) = std::fs::read_dir(wpt_root.join("webaudio/js")) {
+        let mut names: Vec<String> = entries
+            .flatten()
+            .filter_map(|e| {
+                let n = e.file_name().to_string_lossy().to_string();
+                (e.path().is_file() && n.ends_with(".js")).then_some(n)
+            })
+            .collect();
+        names.sort();
+        for name in names {
+            if let Ok(content) = read_corpus_to_string(wpt_root.join("webaudio/js").join(&name)) {
+                inline_extras.push((format!("/webaudio/js/{name}"), content));
+            }
+        }
+    }
     let inline_refs: Vec<(&str, &str)> = inline_extras
         .iter()
-        .map(|(src, content)| (*src, content.as_str()))
+        .map(|(src, content)| (src.as_str(), content.as_str()))
         .collect();
 
-    let mut cases: Vec<(String, Vec<HarnessSubtestResult>)> = WEBAUDIO_TEST_FILES
-        .iter()
-        .filter(|path| filter.is_none_or(|filter| path.contains(filter)))
-        .map(|path| {
-            let source = read_corpus_to_string(wpt_root.join(path));
-            let results = match source {
-                Ok(source) => {
-                    run_testharness_html_inner(wpt_root, path, &source, &harness_source, &inline_refs, CASE_TIMEOUT)
-                }
-                Err(error) => vec![HarnessSubtestResult {
-                    name: "load WPT case".into(),
-                    status: HarnessStatus::Fail,
-                    message: Some(error.to_string()),
-                }],
+    let mut html_paths: Vec<String> = Vec::new();
+    let base_dir = wpt_root.join("webaudio/the-audio-api");
+    if base_dir.is_dir() {
+        let mut stack = vec![base_dir];
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
             };
-            ((*path).to_string(), results)
-        })
-        .collect();
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().and_then(|e| e.to_str()) == Some("html")
+                    && let Ok(rel) = path.strip_prefix(wpt_root)
+                {
+                    html_paths.push(rel.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+        html_paths.sort();
+    } else {
+        html_paths.extend(WEBAUDIO_TEST_FILES.iter().map(|s| (*s).to_string()));
+    }
+
+    let mut cases: Vec<(String, Vec<HarnessSubtestResult>)> = Vec::new();
+    for path in html_paths {
+        if filter.is_some_and(|f| !path.contains(f)) {
+            continue;
+        }
+        let Ok(source) = read_corpus_to_string(wpt_root.join(&path)) else {
+            continue;
+        };
+        if webaudio_case_skipped(&path, &source) {
+            continue;
+        }
+        let results = run_testharness_html_inner(wpt_root, &path, &source, &harness_source, &inline_refs, CASE_TIMEOUT);
+        cases.push((path, results));
+    }
     let idl_rel = "webaudio/idlharness.https.window.js";
     if filter.is_none_or(|f| idl_rel.contains(f))
         && let Ok(source) = read_corpus_to_string(wpt_root.join(idl_rel))

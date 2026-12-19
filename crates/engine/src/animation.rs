@@ -7271,15 +7271,7 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
                 _ => style.border_left_color = c,
             }
         }
-        "border-top-width"
-        | "border-right-width"
-        | "border-bottom-width"
-        | "border-left-width"
-        | "caret-color"
-        | "text-emphasis-color"
-        | "fill"
-        | "stroke"
-        | "stop-color" => {
+        "caret-color" | "text-emphasis-color" | "fill" | "stroke" | "stop-color" => {
             if !zero_style_system::property::apply::apply_property_value(style, name, value) {
                 let _ = zero_style_system::property::apply_advanced::apply_advanced_property_value(
                     style, name, value, None,
