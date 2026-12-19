@@ -1073,6 +1073,10 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
             border_width_to_css(&style.border_bottom_width, &style.border_bottom_style, font_size_px)
         }
         "border-left-width" => border_width_to_css(&style.border_left_width, &style.border_left_style, font_size_px),
+        // 刀 k38349（wptfyi-css，2026-12-19）：border-width 简写 gCS 读出臂
+        // k166 已在（下方 border 簇区，四边聚合＋CSSOM 最短形）——本刀补齐的是
+        // strict/lenient 插值臂＋apply 写臂（k166 读臂缺席论勘形有误，重复臂已
+        // 摘除；死简写三通道登记端点/合成读出同串化器，格式一致由构造保证）。
         "border-top-left-radius" => length(&style.border_top_left_radius),
         "border-top-right-radius" => length(&style.border_top_right_radius),
         "border-bottom-right-radius" => length(&style.border_bottom_right_radius),

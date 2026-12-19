@@ -1110,6 +1110,27 @@ fn pair_core(world: World, identity: &str, prop: &str) -> Option<(String, String
     None
 }
 
+/// 条目在 `now` 的墙钟 eased 进度——首帧量子守卫（bezier 形，r2 八腿账）→
+/// active/duration 钳制 → [`entry_eased`]。k38349 自 [`query_core`] 循环体
+/// 抽取供死简写批量合成共用（同式单源；循环体注记详守卫语义）。
+fn entry_eased_at(e: &TransitionEntry, now: f64) -> f64 {
+    let raw_elapsed = now - e.start_s;
+    let frame_elapsed = if raw_elapsed >= FIRST_FRAME_QUANTUM_S {
+        raw_elapsed
+    } else if matches!(e.timing, TimingFunctionValue::CubicBezier(_, _, _, _)) {
+        0.0
+    } else {
+        raw_elapsed
+    };
+    let active = frame_elapsed - e.delay_s;
+    let progress = if e.duration_s > 0.0 {
+        (active / e.duration_s).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    entry_eased(progress, &e.timing)
+}
+
 /// 条目 timing 本地求值——[`apply_timing_function`] 的 Steps 臂未吃 position
 /// 参数（恒 jump-end floor，`steps(1, start)` 在 t=0.5 误落 0）。本表咨询按
 /// css-easing-1 §step-easing-functions 规范本地求值；共享函数修正是全局行为
@@ -1231,6 +1252,48 @@ fn query_core(
     }
     let now = MONOTONIC_START.elapsed().as_secs_f64();
     let entries = ENTRIES.with(|cell| cell.borrow().clone());
+    // 刀 k38349（wptfyi-css，2026-12-19）：死简写查询名 × 长手名条目批量合成。
+    // CT-all 通道 `all` 通配按 [`TRANSITIONABLE_PROPERTIES`] 长手清单入
+    // ENTRIES（k38348 注：通配不入死简写豁免），简写查询名对长手条目按名
+    // miss → None 回落级联＝静态跳终值（探针 c 实证：CT-all margin 页 got
+    // 恒 to 值；margin-top 具名查询命中长手条目故 CT-all 单长手页过）。
+    // 批量收集长手条目逐项 eased 求值插值、逐长手施值进基样式 clone，gCS
+    // 简写臂（box_4_to_css/R2738 corner 臂）合成读出——镜像 cssa_registry
+    // `query_core` 同刀 ANIM/WAI 合成形。完结长手（eased==1.0）跳过施值＝
+    // 级联基值即 to（循环体 echo 同语义，端点串化形差规避）；全完结时
+    // 合成串恒等级联 → None 回落 echo（零扰动）。混合完结/活跃态仅起于
+    // duration 中途变更（语料外形态），条目同批登记同 timing 下 eased 恒同。
+    // 命中空集（无长手条目＝具名通道）→ 原循环原路（k38348 简写名条目臂
+    // 不受影响）。
+    // https://drafts.csswg.org/css-transitions-1/#starting-of-transitions
+    if crate::animation::is_animation_dead_shorthand(prop)
+        && let Some(longhands) = crate::animation::dead_shorthand_longhands(prop)
+    {
+        let matched: Vec<&TransitionEntry> = entries
+            .iter()
+            .filter(|e| e.world == world && e.identity == identity && longhands.contains(&e.property.as_str()))
+            .collect();
+        if !matched.is_empty() {
+            let mut tmp = base.clone();
+            let ser0 = serialize_computed_property_with_sibling(&tmp, prop, sibling);
+            for e in &matched {
+                let eased = entry_eased_at(e, now);
+                if eased == 1.0 {
+                    continue;
+                }
+                let value = interpolate_property_value(&e.property, &e.from, &e.to, eased);
+                AnimationClock::apply_to_computed_style(
+                    &[InterpolatedProperty {
+                        name: e.property.clone(),
+                        value,
+                    }],
+                    &mut tmp,
+                );
+            }
+            let ser1 = serialize_computed_property_with_sibling(&tmp, prop, sibling);
+            return (ser1 != ser0).then_some(ser1);
+        }
+    }
     for e in entries.iter() {
         if e.world != world || e.identity != identity || e.property != prop {
             continue;
@@ -1243,21 +1306,7 @@ fn query_core(
         // 电池实证：after-change 同帧 steps 读 3P→F + currentcolor linear
         // at(0.5) 半边界 2P→F（「delay≥0 首帧钳 0 零行为差」前提对非 bezier
         // 不成立，本守卫注记 R2 改判；负 delay bezier seek 帧界语义不变）。
-        let raw_elapsed = now - e.start_s;
-        let frame_elapsed = if raw_elapsed >= FIRST_FRAME_QUANTUM_S {
-            raw_elapsed
-        } else if matches!(e.timing, TimingFunctionValue::CubicBezier(_, _, _, _)) {
-            0.0
-        } else {
-            raw_elapsed
-        };
-        let active = frame_elapsed - e.delay_s;
-        let progress = if e.duration_s > 0.0 {
-            (active / e.duration_s).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-        let eased = entry_eased(progress, &e.timing);
+        let eased = entry_eased_at(e, now);
         // eased==1.0（step 越点 / 进度完结）：过渡值恒等 `to`，级联基值即 `to`
         // ——回落 echo 恒正确，且规避本地插值端点序列化形差（v3 A/B 定谳：
         // grad→deg、cm→mm 归一形不一致 hue-rotate 2 REG + offset-path 端点
@@ -1470,6 +1519,68 @@ mod tests {
         let base = new.clone();
         let v = query_override_for_sel("#t", "margin", &base, None).expect("mixed mid override");
         assert_eq!(v, "25px 45px", "dead shorthand CT mixed 2-value midpoint, got {v}");
+        clear_all();
+    }
+
+    /// 刀 k38349 端到端钉：CT-all 通道死简写查询名批量合成——`all` 通配按长手
+    /// 清单登记（governing 展开），'margin' 查询名对长手条目批量求值＋gCS 简写
+    /// 臂合成（css-transitions-1 §starting-of-transitions；CT-all margin 页
+    /// got 恒 to 值根因）。15px→30px linear progress=0.5 → "22.5px"。
+    #[test]
+    fn test_ct_all_shorthand_query_longhand_entries_midpoint() {
+        clear_all();
+        let html = r#"<html><body><div id="t"></div></body></html>"#;
+        let doc = parse_html(html);
+        let nid = crate::find_by_selector(&doc, "#t").expect("target");
+        let mut prev = ComputedStyle::default();
+        let mut new = ComputedStyle::default();
+        for (st, v) in [(&mut prev, 15.0f64), (&mut new, 30.0f64)] {
+            st.margin_top = LengthValue::Px(v);
+            st.margin_right = LengthValue::Px(v);
+            st.margin_bottom = LengthValue::Px(v);
+            st.margin_left = LengthValue::Px(v);
+        }
+        new.transition_property = vec!["all".to_string()];
+        new.transition_duration = vec![100.0];
+        new.transition_delay = vec![-50.0];
+        new.transition_timing_function = vec![TimingFunctionValue::Linear];
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "margin", &base, None).expect("ct-all margin mid override");
+        assert_eq!(v, "22.5px", "CT-all longhand entries shorthand query midpoint, got {v}");
+        clear_all();
+    }
+
+    /// 刀 k38349 端到端钉：border-width 死简写全链——登记期逐长手 strict 探针
+    ///（strict LP 臂同刀补齐）→ 求值端逐长手插值＋apply 写臂（钳 0 落槽）→
+    /// gCS 简写臂 box_4 串化读出（css-backgrounds-3 §4.3）。30px→20px linear
+    /// progress=0.5 → "25px"（全等折叠单值形）。
+    #[test]
+    fn test_ct_border_width_shorthand_midpoint() {
+        clear_all();
+        let html = r#"<html><body><div id="t"></div></body></html>"#;
+        let doc = parse_html(html);
+        let nid = crate::find_by_selector(&doc, "#t").expect("target");
+        let mut prev = ComputedStyle::default();
+        let mut new = ComputedStyle::default();
+        for (st, v) in [(&mut prev, 30.0f64), (&mut new, 20.0f64)] {
+            st.border_top_width = LengthValue::Px(v);
+            st.border_right_width = LengthValue::Px(v);
+            st.border_bottom_width = LengthValue::Px(v);
+            st.border_left_width = LengthValue::Px(v);
+            st.border_top_style = zero_style_system::property::types::BorderStyleValue::Solid;
+            st.border_right_style = zero_style_system::property::types::BorderStyleValue::Solid;
+            st.border_bottom_style = zero_style_system::property::types::BorderStyleValue::Solid;
+            st.border_left_style = zero_style_system::property::types::BorderStyleValue::Solid;
+        }
+        new.transition_property = vec!["border-width".to_string()];
+        new.transition_duration = vec![100.0];
+        new.transition_delay = vec![-50.0];
+        new.transition_timing_function = vec![TimingFunctionValue::Linear];
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "border-width", &base, None).expect("border-width mid override");
+        assert_eq!(v, "25px", "border-width dead shorthand CT midpoint, got {v}");
         clear_all();
     }
 

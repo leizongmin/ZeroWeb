@@ -493,6 +493,45 @@ fn pair_core(prop: &str, matching: impl Fn(&JsAnimEntry) -> bool) -> Option<(Str
 
 /// 求值核心：匹配条目按注册序逐个 tick（后值覆盖先值），命中 `prop` 经
 /// 规范化返回。表空快速路径 O(1)。
+/// 端点命中离散翻转/fallback 判定（k38349 自 [`query_core`] 循环体抽取——
+/// 死简写批量合成逐长手同门单源）。true＝fallback 回落：开区间进度内 raw
+/// 恒等端点原文且非翻转采纳＝引擎未真插值（关键字/calc-size/url 等离散
+/// fallback）——不采纳，回落既有 B0 通道，零回归方向；端点钳制（p≤0/p≥1）
+/// 保留采纳。
+fn point_fallback(e: &JsAnimEntry, name: &str, value: &str, prog: f64, open_interval: bool) -> bool {
+    let endpoint_hit = e
+        .endpoints
+        .get(name)
+        .is_some_and(|vals| vals.iter().any(|v| v == value));
+    let flip_adopted = endpoint_hit
+        && open_interval
+        && e.flip_ok
+        && e.flip_pairs
+            .get(name)
+            .is_some_and(|(f, tv)| flip_eased_adopts(f, tv, value, prog, &e.timing));
+    endpoint_hit && open_interval && !flip_adopted
+}
+
+/// 条目求值时间：hold（含 delay 的 local time）冻结；paused 冻结于 0；running
+/// 墙钟推进（start_anchor 在场先锚 start）。k38349 自 [`query_core`] 循环体
+/// 抽取供死简写批量合成共用（同式单源）。k320/R6910 revert 补解析在调用侧
+///（base 相关，仅咨询路径）。
+fn entry_eval_time(clock: &mut AnimationClock, e: &JsAnimEntry, now: f64) -> f64 {
+    if let Some(h) = e.hold_time {
+        clock.set_hold(e.clock_id, Some(h));
+        h
+    } else if e.paused {
+        clock.set_hold(e.clock_id, Some(0.0));
+        0.0
+    } else {
+        clock.set_hold(e.clock_id, None);
+        if let Some(a) = e.start_anchor {
+            clock.set_start_time(e.clock_id, a);
+        }
+        now
+    }
+}
+
 fn query_core(
     sel: Option<&str>,
     hnd: Option<&str>,
@@ -505,9 +544,66 @@ fn query_core(
     }
     let now = MONOTONIC_START.elapsed().as_secs_f64();
     let mut latest: Option<String> = None;
+    // 刀 k38349（wptfyi-css，2026-12-19）：死简写查询名逐长手批量合成（ANIM 姊妹臂
+    // 见 cssa_registry `query_core` 同刀注）。WAI keyframes 经注册端 ingest 展开
+    // 为长手 points，tick 产长手名流——简写查询名按名匹配恒 miss → 动画值不进
+    // 简写读出（margin 页 WAI 通道 33F 全死实证）。逐长手收集 tick 产出、沿用
+    // [`point_fallback`] 同门逐长手判定（fallback 长手不施值＝该长手落级联，与
+    // 单属性 fallback 回落同语义）、逐长手施值进基样式 clone，gCS 简写臂合成
+    // 读出。无采纳（全 fallback/零命中）→ 原循环原路（零扰动）。
+    // https://drafts.csswg.org/css-animations-1/#animations
+    let mut shorthand_ser: Option<String> = None;
     ENTRIES.with(|entries| {
         CLOCK.with(|clock_cell| {
             let mut clock = clock_cell.borrow_mut();
+            if crate::animation::is_animation_dead_shorthand(prop)
+                && let Some(longhands) = crate::animation::dead_shorthand_longhands(prop)
+            {
+                let mut tmp = base.clone();
+                let ser0 = super::computed_style::serialize_computed_property_with_sibling(&tmp, prop, sibling);
+                let mut any = false;
+                for e in entries.borrow().iter() {
+                    let matches = if let Some(s) = sel {
+                        e.sel.as_deref() == Some(s)
+                    } else {
+                        e.hnd.as_deref() == hnd
+                    };
+                    if !matches {
+                        continue;
+                    }
+                    if base.ua_revert_values.is_some() {
+                        clock.resolve_revert_keyframes(e.clock_id, base);
+                    }
+                    let t = entry_eval_time(&mut clock, e, now);
+                    let prog = if e.dur_s > 0.0 { (t - e.delay_s) / e.dur_s } else { 1.0 };
+                    let open_interval = prog > 0.0 && prog < 1.0;
+                    for p in clock.tick_ctx(e.clock_id, t, sibling) {
+                        if !longhands.contains(&p.name.as_str()) {
+                            continue;
+                        }
+                        if point_fallback(e, &p.name, &p.value, prog, open_interval) {
+                            continue;
+                        }
+                        AnimationClock::apply_to_computed_style(
+                            &[InterpolatedProperty {
+                                name: p.name.clone(),
+                                value: p.value.clone(),
+                            }],
+                            &mut tmp,
+                        );
+                        any = true;
+                    }
+                }
+                if any {
+                    let ser1 = super::computed_style::serialize_computed_property_with_sibling(&tmp, prop, sibling);
+                    if ser1 != ser0 {
+                        shorthand_ser = Some(ser1);
+                    }
+                }
+            }
+            if shorthand_ser.is_some() {
+                return;
+            }
             for e in entries.borrow().iter() {
                 let matches = if let Some(s) = sel {
                     e.sel.as_deref() == Some(s)
@@ -525,19 +621,7 @@ fn query_core(
                 if base.ua_revert_values.is_some() {
                     clock.resolve_revert_keyframes(e.clock_id, base);
                 }
-                let t = if let Some(h) = e.hold_time {
-                    clock.set_hold(e.clock_id, Some(h));
-                    h
-                } else if e.paused {
-                    clock.set_hold(e.clock_id, Some(0.0));
-                    0.0
-                } else {
-                    clock.set_hold(e.clock_id, None);
-                    if let Some(a) = e.start_anchor {
-                        clock.set_start_time(e.clock_id, a);
-                    }
-                    now
-                };
+                let t = entry_eval_time(&mut clock, e, now);
                 // fallback 检测（A/B 定谳 2026-11-15，REGRESSED=245 归因）：开区间
                 // 进度内 raw 恒等端点原文 = 引擎未真插值（关键字/calc-size/url 等
                 // 离散 fallback，canonicalize 序列化还会变异裸串）——不采纳，回落
@@ -549,10 +633,7 @@ fn query_core(
                     if p.name != prop {
                         continue;
                     }
-                    let endpoint_hit = e
-                        .endpoints
-                        .get(&p.name)
-                        .is_some_and(|vals| vals.iter().any(|v| v == &p.value));
+                    let endpoint_hit = e.endpoints.get(&p.name).is_some_and(|vals| vals.iter().any(|v| v == &p.value));
                     // easing 感知离散翻转采纳（wptfyi-css easing 刀 2026-11-15）：
                     // 2 端点 [0,1] 单向动画的开区间端点恒等输出是 spec 离散/步进
                     // 行为（css-values-4 §8.5.6：eased < 0.5 → from，≥ 0.5 → to；
@@ -561,12 +642,7 @@ fn query_core(
                     // eased 与引擎段内映射同源（全局 timing、span 1 归一化恒等），
                     // 不一致（spec 可插值而引擎退化为 flip 的 echo，如 calc/track
                     // 列表）维持回落。NaN eased 双臂皆 false → 保持回落零回归方向。
-                    let flip_adopted = endpoint_hit
-                        && open_interval
-                        && e.flip_ok
-                        && e.flip_pairs
-                            .get(&p.name)
-                            .is_some_and(|(f, tv)| flip_eased_adopts(f, tv, &p.value, prog, &e.timing));
+                    // k38349：判定式抽 [`point_fallback`]（死简写批量合成同门单源）。
                     // 单块精确终点落地采纳（kc5r86，css-animations-1 #keyframes
                     // 缺帧=underlying）：单块规则 eased==1.0 时 tick 输出＝末端帧
                     // 精确 to 值，对 interpolable（进度 1 恰 to）与 discrete
@@ -586,7 +662,7 @@ fn query_core(
                             apply_timing_function(prog, &e.timing),
                         );
                     }
-                    let fallback = endpoint_hit && open_interval && !flip_adopted;
+                    let fallback = point_fallback(e, &p.name, &p.value, prog, open_interval);
                     if !fallback {
                         latest = Some(p.value);
                     }
@@ -594,6 +670,9 @@ fn query_core(
             }
         });
     });
+    if let Some(v) = shorthand_ser {
+        return Some(v);
+    }
     latest.and_then(|raw| canonicalize(prop, &raw, base, sibling))
 }
 

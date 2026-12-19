@@ -1458,6 +1458,13 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         | "border-top-right-radius"
         | "border-bottom-left-radius"
         | "border-bottom-right-radius"
+        // 刀 k38349（wptfyi-css，2026-12-19）：border-width 四长手 LP 臂——
+        // strict 同批（consult/tick 委托本臂；负外推产物 apply 写臂钳 0）。
+        // https://drafts.csswg.org/css-backgrounds-3/#border-width
+        | "border-top-width"
+        | "border-right-width"
+        | "border-bottom-width"
+        | "border-left-width"
         // 刀 k177：flex-basis（css-flexbox-1 §flex-basis-property <length-percentage>
         // ——px/%/calc 混合臂同门，auto/content 关键字端点离散回落）。
         // 刀 K1：端点严格解析（parse_px_strict，composite-add 同法）——非
@@ -3031,6 +3038,16 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         | "border-top-right-radius"
         | "border-bottom-left-radius"
         | "border-bottom-right-radius"
+        // 刀 k38349（wptfyi-css，2026-12-19）：border-width 四长手 LP 臂——
+        // css-backgrounds-3 §4.3 `<line-width> = <length [0,∞]>`，px 端点对
+        // 线性插值（负外推产物由 apply 写臂钳 0，同刀）。此前 strict None
+        // ＝CT 登记拒（named/all 两通道）＋ANIM/WAI tick 离散回落——
+        // border-width 页全通道恒 to 值根因（gCS 串化臂/apply 写臂同刀）。
+        // https://drafts.csswg.org/css-backgrounds-3/#border-width
+        | "border-top-width"
+        | "border-right-width"
+        | "border-bottom-width"
+        | "border-left-width"
         // 刀 k177：flex-basis <length-percentage>（css-flexbox-1 §flex-basis-property
         // by computed value——auto/content/min-* /fit-content 关键字端点经
         // [`parse_lp_terms`] 拒 → None 不启动过渡，静态跳终值）。
@@ -6740,6 +6757,54 @@ pub(crate) fn is_animation_dead_shorthand(name: &str) -> bool {
         .any(|s| s.eq_ignore_ascii_case(name))
 }
 
+/// 刀 k38349（wptfyi-css，2026-12-19）：动画死简写名 → 长手名清单（标准展开
+/// 映射，css-animations-1 §keyframes 展开同 [`block_to_points`] ingest 单源
+/// `expand_shorthands` 产物名集）。gCS 动画覆盖咨询简写名展开（cssa_registry
+/// `query_core`）与 CT 求值端死简写批量合成（transition_registry `query_core`）
+/// 共用——钟内 points / ENTRIES 条目均为长手名，简写查询名按本清单匹配命中集。
+/// 逻辑简写（margin-block/inline、padding-block/inline）长手在 ComputedStyle
+/// 无独立槽位（apply/串化臂缺席，k38349 勘形）——清单仍按标准映射给出，消费端
+/// 施值 no-op / 串化恒空 → 合成 None 回落（零扰动方向，臂补齐属逻辑简写刀域）。
+pub(crate) fn dead_shorthand_longhands(name: &str) -> Option<&'static [&'static str]> {
+    const MARGIN: [&str; 4] = ["margin-top", "margin-right", "margin-bottom", "margin-left"];
+    const PADDING: [&str; 4] = ["padding-top", "padding-right", "padding-bottom", "padding-left"];
+    const BORDER_RADIUS: [&str; 4] = [
+        "border-top-left-radius",
+        "border-top-right-radius",
+        "border-bottom-right-radius",
+        "border-bottom-left-radius",
+    ];
+    const BORDER_WIDTH: [&str; 4] = [
+        "border-top-width",
+        "border-right-width",
+        "border-bottom-width",
+        "border-left-width",
+    ];
+    const MARGIN_BLOCK: [&str; 2] = ["margin-block-start", "margin-block-end"];
+    const MARGIN_INLINE: [&str; 2] = ["margin-inline-start", "margin-inline-end"];
+    const PADDING_BLOCK: [&str; 2] = ["padding-block-start", "padding-block-end"];
+    const PADDING_INLINE: [&str; 2] = ["padding-inline-start", "padding-inline-end"];
+    if name.eq_ignore_ascii_case("margin") {
+        Some(&MARGIN)
+    } else if name.eq_ignore_ascii_case("padding") {
+        Some(&PADDING)
+    } else if name.eq_ignore_ascii_case("border-radius") {
+        Some(&BORDER_RADIUS)
+    } else if name.eq_ignore_ascii_case("border-width") {
+        Some(&BORDER_WIDTH)
+    } else if name.eq_ignore_ascii_case("margin-block") {
+        Some(&MARGIN_BLOCK)
+    } else if name.eq_ignore_ascii_case("margin-inline") {
+        Some(&MARGIN_INLINE)
+    } else if name.eq_ignore_ascii_case("padding-block") {
+        Some(&PADDING_BLOCK)
+    } else if name.eq_ignore_ascii_case("padding-inline") {
+        Some(&PADDING_INLINE)
+    } else {
+        None
+    }
+}
+
 fn block_to_points(block: &KeyframeBlock) -> Vec<KeyframePoint> {
     let offset_for = |sel: &KeyframeSelector| match sel {
         KeyframeSelector::From => 0.0,
@@ -7171,6 +7236,22 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         }
         "padding-right" => {
             style.padding_right = LengthValue::Px(parse_px(value));
+        }
+        // 刀 k38349（wptfyi-css，2026-12-19）：border-width 四长手动画写达臂——
+        // css-backgrounds-3 §4.3 `<line-width> = <length [0,∞]>`：负外推产物
+        // 钳 0 落槽（可见样式下 (0,1)px 域由 gCS 串化 floor 取整门统一）。
+        // 此前落 `_` 默认臂静默丢弃 → canonicalize apply+串化往返恒等返 None →
+        // ANIM/WAI/CT 死简写合成 None（border-width 页三通道恒 to 值根因，
+        // gCS 串化臂＋strict/lenient LP 臂同刀补齐）。
+        // https://drafts.csswg.org/css-backgrounds-3/#border-width
+        "border-top-width" | "border-right-width" | "border-bottom-width" | "border-left-width" => {
+            let v = LengthValue::Px(parse_px(value).max(0.0));
+            match name {
+                "border-top-width" => style.border_top_width = v,
+                "border-right-width" => style.border_right_width = v,
+                "border-bottom-width" => style.border_bottom_width = v,
+                _ => style.border_left_width = v,
+            }
         }
         // k233c：inset 四臂动画值回写（css-position-3 §inset-properties）。插值
         // 侧 strict LP 臂单（:950 区/:2490 区）已含 top/right/bottom/left——apply

@@ -38,7 +38,7 @@ use zero_style_system::ComputedStyle;
 
 use super::js_anim_registry::canonicalize;
 use super::transition_registry::World;
-use crate::animation::{AnimationClock, AnimationConfig};
+use crate::animation::{AnimationClock, AnimationConfig, InterpolatedProperty};
 use zero_css_parser::values::{AnimationCompositionValue, AnimationDirectionValue, AnimationFillModeValue};
 
 /// 进程起点（单调墙钟锚——running 动画求值时基；corpus 同轮次 start→read elapsed≈0）。
@@ -257,7 +257,43 @@ fn query_core(
             // k240：sibling ctx 进 tick（关键帧端点 tree-counting 预折——
             // `scale: 0.7 calc(0.2 * sibling-index())` 端点先折 `0.7 0.6`
             // 再进 scale 双分量插值臂，截断面消除）。
-            for p in clock.tick_ctx(clock_id, now, sibling) {
+            let tick = clock.tick_ctx(clock_id, now, sibling);
+            // 刀 k38349（wptfyi-css，2026-12-19）：死简写查询名逐长手合成。
+            // keyframes 经 ingest 展开为长手 points（[`crate::animation::
+            // block_to_points`] 同名单刀），tick 产长手名流——简写查询名
+            // 按名匹配恒 miss（探针 d 实证：marginTop 读出动画值而
+            // getPropertyValue('margin') 恒级联基值）→ 动画值不进简写读出
+            // ＝ANIM/WAI 通道 interpolation 页全死根因。简写名展开逐长手
+            // 收集 tick 产出 → 逐长手施值进基样式 clone → gCS 简写臂
+            //（`box_4_to_css`/R2738 corner 臂）由长手槽合成读出——镜像
+            // transition_registry `query_core` 同刀 CT 求值端批量合成形。
+            // 命中空集（动画不含该简写任一长手）→ 原循环原路（零回归方向）。
+            // https://drafts.csswg.org/css-animations-1/#animations
+            if crate::animation::is_animation_dead_shorthand(prop)
+                && let Some(longhands) = crate::animation::dead_shorthand_longhands(prop)
+            {
+                let hits: Vec<InterpolatedProperty> = tick
+                    .iter()
+                    .filter(|p| longhands.contains(&p.name.as_str()))
+                    .cloned()
+                    .collect();
+                if !hits.is_empty() {
+                    let mut tmp = style.clone();
+                    let ser0 = super::computed_style::serialize_computed_property_with_sibling(&tmp, prop, sibling);
+                    let props = hits
+                        .into_iter()
+                        .map(|mut p| {
+                            p.value = super::tree_counting::resolve_tree_counting_str(&p.value, sibling)
+                                .unwrap_or_else(|| p.value.clone());
+                            p
+                        })
+                        .collect::<Vec<_>>();
+                    AnimationClock::apply_to_computed_style(&props, &mut tmp);
+                    let ser1 = super::computed_style::serialize_computed_property_with_sibling(&tmp, prop, sibling);
+                    return (ser1 != ser0).then_some(ser1);
+                }
+            }
+            for p in tick {
                 if p.name != prop {
                     continue;
                 }
