@@ -5,6 +5,14 @@
 >   1. **回退止血**：定位并修复 `css/css-color (-448)`、`css/css-flexbox (-341)`、`css/css-fonts (-249)` 的 12-15 → 12-18 回归。
 >   2. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（覆盖 777/2,693，缺口 **6,267**）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 
+**2026-12-20 05:2x · 刀 k38350 实施收账＝border-width 关键字全链（CT 管辖门+4 长手・lenient thin/medium/thick 折叠・KF initial 元素感知）＝legs 268 页双臂 net=+134（raw；剔除 corner-shape 摆动口径 +149）・三新钉承五钉＝commit **f616177b6**（已推）**
+
+- **勘形**：border-width 四长手三层全死延续 k38349 勘形——①CT 管辖门 `TRANSITIONABLE_PROPERTIES` 111 名缺 4 长手→具名通道登记拒（transition 类页 border-*-width transition 整条 no-op）②lenient LP 插值清单缺名 ③apply 槽写臂曾被跨 lane 删除笔 f25bb71f9 遮蔽删除（clippy unreachable 同题异修碰撞：他流 c2cf16a5e 走去遮蔽、我走删臂，rebase 叠加＝4 臂数归零静默丢值，恰回修前病）→ `git revert`＝6b9148ee6 回 upstream 去遮蔽意图态 ④`resolve_keyframe_keywords` initial 分支无 border-*-width 元素感知——underlying `border-*-style` None|Hidden 时 computed width 应 0px 否则 3px（css-backgrounds-3 §4.3）。
+- **刀**：animation.rs `fold_border_width_keyword`（thin=1px/medium=3px/thick=5px 前置折叠）＋lenient `interpolate_property_value` 前置 prefold＋KF initial 元素感知分支（style None|Hidden→"0px" 否则 "3px"）；transition_registry.rs 清单 111→115；钉测×3 新增（endpoint_interp 三形、kf_element_aware、ct_longhand_gate_midpoint）承 k38349 五钉成八钉。
+- **验证**：gen `87180191`/base `c38e1795`（本树 stash 现建，23355a57c..HEAD 四他流 engine commit 跨代毒化禁复用上代账，双 run md5 恒等）双臂；solo 双生页 +149P/−149F ×2（238P/18F）＋控制页 7 页全恒等；legs 268 页 recon：MISSING/EXTRA=0、**P2F=0**、F2P 1 页白名单内、**net=+134 raw**／corner-shape −15 摆动剔除口径真增益 **+149**；gates：fmt/clippy rc=0、make test rc=2 standing 红形、supp-lib 4730P/52F redset-base/gen 52 名逐名恒等 **REDSET-DIFF=0**、八钉 ok、smoke rc=0；push 落 92c4dd4d9（他流刀⑩ layout+runner 49 文件）之上，face 两文件零交叠 rebase 恒等成立。
+- **运维账**：①run1 fmt 门红＝bin md5 变（9ec3896f→87180191）legs 证据链断全电池重跑——fmt 归位必须在发射前 ②12 路 lld 链接风暴 3.4h 零完成（load 194、vmstat bo=0 页缓存打穿）→ 白名单核验杀树；gates-tail relaunch 尝试#1 再败：launcher 环境缺 `~/.cargo/bin` PATH（rustc-127）＋磁盘守卫全清 target/ 106GB→redset-gen 空集假 drift 53 行 RED-FLAG（防御线正常工作、环境形红）；尝试#2（PATH 自举＋CARGO_BUILD_JOBS=6＋同 target 双编译链 build-dir 锁串行）闭合 ③跨 lane 同题异修碰撞沉淀 memory [rebase-cross-lane-fix-collision-turns-dead-arm-live]：删死臂与他流去遮蔽叠加＝语义破坏，推删笔前对现基重证 unreachable。
+- **挂账**：①inherit 行 20F ②分数中点 0.5px ③WAI inherit FIXME ④stylesheet 声明关键字级联 apply 拒收（reftest 域）。
+
 **2026-12-20 00:0x · 刀 k38349 实施收账＝gCS 动画覆盖简写名咨询展开（ANIM/WAI）＋CT-all 长手条目批量合成＋border-width 插值/写臂＝legs 268 页双臂 net=+257（raw；剔除 corner-shape flake 口径 +255）・五钉测＝commit **23355a57c**（已推）**
 
 - **勘形**：k38348 遗留 margin 48P/96F 三机制分解——①ANIM/WAI 通道 gCS 咨询简写名 miss：ingest 展开后钟内 points 均为长手名，`p.name != prop` 名匹配恒 miss→动画值不进简写读出（cssa_registry 与 js_anim_registry 两条独立 query_core 同病，solo 页分解 ANIM33+WAI33+CTall30 逐臂收窄）②CT-all 通道 `all` 通配按 TRANSITIONABLE_PROPERTIES 长手登记、简写查询名 miss→回落级联=to 值（k38348 求值端逐长手臂只覆盖具名通道）③border-width 三层全死：apply_single_property 无臂静默丢＋strict/lenient LP 插值清单缺名（strict None→CT 登记拒）。
