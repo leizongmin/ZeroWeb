@@ -9816,6 +9816,10 @@
     response._bodyText = '';
     response._bodyBytes = null;
     response._bodyNull = true;
+    // opaque filtered response url ""（fetch spec filtered response opaque——url 为
+    // 空串，mode-no-cors.sub「Opaque filter: url is ""」面）。opaqueredirect 不清：
+    // redirect-mode.any「Response URL should be the original one」面钉原 URL。
+    if (type === 'opaque') response._zwUrl = '';
     return response;
   }
   // s153（html-semantics M2 切片 153）：**stylesheet 内部取回通道豁免 CORS 检查**——
@@ -11198,6 +11202,17 @@
           reject(new TypeError('Failed to fetch'));
           return;
         }
+        // net-api：main fetch 步骤 3 mode 臂（same-origin）——mode same-origin 且
+        // current URL 跨源 → network error（入口即拒，先于任何网络活动；
+        // mode-same-origin HTTPS_ORIGIN/HTTP_REMOTE_ORIGIN reject 臂）。比较基与
+        // redirect 跳 gate 同用宽化形（M4-S24 https 页锚归一——只抹 scheme，host/
+        // 端口仍在比较面）。
+        //   https://fetch.spec.whatwg.org/#concept-main-fetch
+        if (mode === 'same-origin' &&
+            _zwUrlOriginLenient(url) !== _zwUrlOriginLenient(_zwCurrentHref())) {
+          reject(new TypeError('Failed to fetch'));
+          return;
+        }
         // net-api M4-S22：CORS-preflight cache（fetch spec §cors-preflight-cache）——
         // (目标 origin, credentials) 键缓存 ACAM/ACAH + Max-Age 过期；命中（method ∈
         // ACAM 且自定义头 ⊆ ACAH——`*` 通配）则跳过 OPTIONS（preflight-cache「second
@@ -11622,7 +11637,12 @@
           // opaque 序列化（`null`）比对（见 #cors-check 步骤 4——authentication-
           // redirection 跨源腿面）。
           response = _zwFetchApplyFilteredResponse(response, hopUrl || url, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwHopOriginOpaque, _zwScriptChannel);
-          if (hopUrl) response._zwUrl = hopUrl;
+          // net-api：opaque filtered response url ""（fetch spec filtered response
+          // opaque——mode-no-cors.sub「Opaque filter: url is ""」面）。settleFetch
+          // 直连形把请求 URL 传作 hopUrl 实参，包裹后重设会盖掉清空——opaqueredirect
+          // 与重定向链 URL 语义（finishHop 无条件设）不受此门影响。
+          //   https://fetch.spec.whatwg.org/#concept-filtered-response-opaque
+          if (hopUrl && response.type !== 'opaque') response._zwUrl = hopUrl;
           // net-api-compat-v3 M3：response tainting 持久——链上曾跨源（initial 跨源
           // 或任一跳跨源）后 tainting 不随「终跳回到同源」回退（main fetch mode
           // switch 同源臂门在 response tainting "basic"；HTTP-redirect fetch 递归
