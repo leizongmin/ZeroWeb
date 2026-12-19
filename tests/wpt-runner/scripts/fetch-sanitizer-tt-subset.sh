@@ -33,7 +33,8 @@ WPT_REV="92cf24df3e2ae47139c3c9b94fc05fb6ba369225"
 # 幂等：两 corpus 首批标记（各取一个稳定文件）已就位且非空即跳过。
 S_SENTINEL="${WPT_DATA}/sanitizer-api/sanitizer-basic-filtering.html"
 T_SENTINEL="${WPT_DATA}/trusted-types/DOMParser-parseFromString.html"
-if [[ -f "${S_SENTINEL}" && -f "${T_SENTINEL}" && "${FORCE:-0}" != "1" ]]; then
+M_SENTINEL="${WPT_DATA}/mathml/support/mathml-fragments.js"
+if [[ -f "${S_SENTINEL}" && -f "${T_SENTINEL}" && -f "${M_SENTINEL}" && "${FORCE:-0}" != "1" ]]; then
   echo "sanitizer/tt corpus subset already present (WPT ${WPT_REV}); FORCE=1 to refetch"
   exit 0
 fi
@@ -49,6 +50,7 @@ git -C "${TMP}/wpt" sparse-checkout set --no-cone \
   "trusted-types/**" \
   "interfaces/encrypted-media.idl" \
   "interfaces/svg-animations.idl" \
+  "mathml/support/mathml-fragments.js" \
   "resources/testharness.js" \
   "resources/testharnessreport.js" \
   "common/dispatcher/**" \
@@ -81,7 +83,8 @@ for corpus in sanitizer-api trusted-types; do
 done
 # 共享资产补齐（已存在则等值覆盖，同 pin 无漂移）。
 for asset in resources/testharness.js resources/testharnessreport.js \
-  interfaces/encrypted-media.idl interfaces/svg-animations.idl; do
+  interfaces/encrypted-media.idl interfaces/svg-animations.idl \
+  mathml/support/mathml-fragments.js; do
   if [[ -f "${TMP}/wpt/${asset}" ]]; then
     mkdir -p "${WPT_DATA}/$(dirname "${asset}")"
     cp "${TMP}/wpt/${asset}" "${WPT_DATA}/${asset}"
