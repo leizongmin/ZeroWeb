@@ -348,16 +348,28 @@ fn parse_grid_area_cssom(value: &str) -> Option<(CssomGridLine, CssomGridLine, C
     Some((lines[0].clone(), lines[1].clone(), lines[2].clone(), lines[3].clone()))
 }
 
-/// grid-area canonical（rs / cs / re / ce 序，尾部最小化）：ce==cs|auto 可
-/// 弃，re==rs|auto 可弃，cs==auto|rs 可弃（语料锚 `1 / 2` → `1 / 2`、
-/// `a / b / c / d` 全保、`auto` → `auto`）。
+/// grid-area canonical（rs / cs / re / ce 序，尾部最小化）。端槽可弃当且仅当
+/// 弃后重解析同值：css-grid-1 §7.4 单值填充规则——缺省端填 auto、唯 Name 端
+/// 复制对应 start，故端==start 且为 Name 可弃；端为 auto 须对应 start 非 Name
+/// 才可弃（Name start 会把缺省端复制成 start，`a / b / auto` 弃尾成 `a / b`
+/// 重解析 re=a 漂移）；整数/span 等值端（`1 / 1`、`2 / 2 / 2 / 2`）不可塌缩为
+/// 裸 start（重解析 cs/re 落 auto 值变——曾按 cs==rs 无条件塌缩
+/// `1 / 1`→`1`，写面 normalize→expand 链非幂等：expand 按单值文法把
+/// column-start 折 auto，动态 `style.gridArea` 定位丢列（WPT
+/// positioned-grid-descendants 族 offsetX 全红根因））。
+/// https://drafts.csswg.org/css-grid-1/#placement-shorthands
 fn grid_area_canonical(rs: &CssomGridLine, cs: &CssomGridLine, re: &CssomGridLine, ce: &CssomGridLine) -> String {
-    let end_droppable = |end: &CssomGridLine, start: &CssomGridLine| end == start || matches!(end, CssomGridLine::Auto);
+    let end_droppable = |end: &CssomGridLine, start: &CssomGridLine| {
+        end == start && matches!(end, CssomGridLine::Name(_))
+            || (matches!(end, CssomGridLine::Auto) && !matches!(start, CssomGridLine::Name(_)))
+    };
+    let cs_droppable = matches!(cs, CssomGridLine::Auto) && !matches!(rs, CssomGridLine::Name(_))
+        || (matches!(cs, CssomGridLine::Name(_)) && cs == rs);
     let keep = if !end_droppable(ce, cs) {
         4
     } else if !end_droppable(re, rs) {
         3
-    } else if matches!(cs, CssomGridLine::Auto) || cs == rs {
+    } else if cs_droppable {
         1
     } else {
         2
@@ -1337,6 +1349,32 @@ mod tests {
         assert_eq!(
             canonicalize_grid_decl("grid-row-start", "span 1 two").as_deref(),
             Some("span two")
+        );
+        // 等值端塌缩界定（css-grid-1 §7.4 单值填充回环——整数/span 端不可弃，
+        // 重解析落 auto 值变；Name 端单值复制语义仍塌缩）。写面 normalize→expand
+        // 链幂等性前提（expand 值参恒 canonical）。
+        assert_eq!(canonicalize_grid_decl("grid-area", "1 / 1").as_deref(), Some("1 / 1"));
+        assert_eq!(
+            canonicalize_grid_decl("grid-area", "2 / 2 / 2 / 2").as_deref(),
+            Some("2 / 2 / 2 / 2")
+        );
+        assert_eq!(canonicalize_grid_decl("grid-area", "a / a").as_deref(), Some("a"));
+        assert_eq!(
+            reconstruct_placement_shorthand("grid-area", &[Some("1"), Some("1"), Some("auto"), Some("auto")])
+                .as_deref(),
+            Some("1 / 1")
+        );
+        // 端=auto 且对应 start 为 Name 不可弃（单值填充复制 Name——弃后重解析
+        // re 漂移 auto→start）。
+        assert_eq!(
+            reconstruct_placement_shorthand("grid-area", &[Some("a"), Some("b"), Some("auto"), Some("b")]).as_deref(),
+            Some("a / b / auto")
+        );
+        // cs=auto 且 rs 为 Name 同理不可弃（cs 槽镜像——`a / auto / a` 曾塌缩
+        // `a`，重解析 cs 被复制成 a 漂移；收紧后弃 re 落 `a / auto` 回环精确）。
+        assert_eq!(
+            canonicalize_grid_decl("grid-area", "a / auto / a").as_deref(),
+            Some("a / auto")
         );
     }
 
