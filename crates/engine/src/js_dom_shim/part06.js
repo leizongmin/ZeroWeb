@@ -17313,7 +17313,40 @@
             return _out;
           },
         };
-        if (typeof __zw_parse_fragment_children === 'function' && typeof _zwMBuildDeepEntry === 'function') {
+        // 刀k460s3Hb（族H 刀乙）：XML 文档域 createContextualFragment → XML fragment
+        // parsing（spec #dom-range-createcontextualfragment 步 6 XML 分支——parse
+        // error → SyntaxError；成功产物弹去 XHTML ns 顶层 html/head/body 保子递归，
+        // 异 ns 不弹＝语料 ccf-xhtml fake-ns html 脸——HTML 解析通道把 html/head/body
+        // 折叠为 special，异 ns html 也被吞＝「expected "html" but got "title"」根因）。
+        // mime 判据刀甲 slot-first 同形（runner .xhtml 主文档前导槽写；k385b TT 门
+        // 的 `=== 'application/xml'` 判据保持原域不动——createDocument 印章语义，
+        // 与本刀 parse 分流域独立）。
+        // FIXME: scr='0' inert 文档 __zwTreeScripting 印章在 XML 臂未镜像（语料无钉面）。
+        // https://w3c.github.io/DOM-Parsing/#the-fragment-parsing-algorithm
+        var _ccfXmlArmHb = false;
+        try {
+          var _ccfCtHb = doc ? String((doc.__zwContentType !== undefined ? doc.__zwContentType : doc.contentType) || '') : '';
+          if (_ccfCtHb.indexOf('xml') !== -1 && typeof _zwXmlFragTryParse116b === 'function') {
+            _ccfXmlArmHb = true;
+            var _ccfNsHb = 'http://www.w3.org/1999/xhtml';
+            if (element) {
+              try { if (element.namespaceURI) _ccfNsHb = String(element.namespaceURI); } catch (_eCcfNsHb) {}
+            }
+            var _ccfKidsHb = _zwXmlFragTryParse116b(markup, _ccfNsHb);
+            var _ccfPopHb = _zwXmlFragPopHtmlBody116b(_ccfKidsHb);
+            for (var _ciHb = 0; _ciHb < _ccfPopHb.length; _ciHb++) {
+              var _cnHb = _ccfPopHb[_ciHb];
+              if (!_cnHb) continue;
+              try { _zwK91Set(_cnHb, 'parentNode', frag); } catch (_eCcfPnHb) {}
+              try { if (!_cnHb.ownerDocument) _zwK91Set(_cnHb, 'ownerDocument', doc); } catch (_eCcfOdHb) {}
+              _zwSafePush(frag.childNodes, _cnHb);
+            }
+          }
+        } catch (_eCcfXmlHb) {
+          if (_eCcfXmlHb && _eCcfXmlHb.name === 'SyntaxError') throw _eCcfXmlHb;
+          _ccfXmlArmHb = false; // 判据面异常回落 HTML 链（刀甲 mime 判据容错同形）
+        }
+        if (!_ccfXmlArmHb && typeof __zw_parse_fragment_children === 'function' && typeof _zwMBuildDeepEntry === 'function') {
           try {
             // 深 JSON 条目（host `fragment_children_json` 全子树直发——浅 selector 条目的
             // shim 侧全文档 re-parse 定位在 fragment 树形下会错位，见彼处注释）。

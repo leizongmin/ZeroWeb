@@ -16877,6 +16877,29 @@
                   'NoModificationAllowedError');
               }
             }
+            // 刀k460s3Hb（族H 刀乙）：XML 文档域 insertAdjacentHTML → XML fragment
+            // parsing 预检（spec #dom-element-insertadjacenthtml 步 5——XML 文档走
+            // fragment parsing algorithm XML 臂，parse error → SyntaxError；语料
+            // insert_adjacent_html-xhtml「<p>」未闭合脸 assert_throws_dom SYNTAX_ERR）。
+            // 良构输入零扰动落下方既有插入链（同页 29 绿子测行为不变）。mime 判据刀甲
+            // slot-first 同形（runner .xhtml 主文档前导槽写）；门位在 sel/handle 双臂前
+            // ＝双臂同盖。上下文 ns 取元素 namespaceURI（包裹根默认 ns）。
+            // https://w3c.github.io/DOM-Parsing/#the-fragment-parsing-algorithm
+            try {
+              var _iahOdHb = _makeProxy(sel, handle).ownerDocument;
+              var _iahCtHb = _iahOdHb ? String((_iahOdHb.__zwContentType !== undefined ? _iahOdHb.__zwContentType : _iahOdHb.contentType) || '') : '';
+              if (_iahCtHb.indexOf('xml') !== -1 && typeof _zwXmlFragTryParse116b === 'function') {
+                var _iahNsHb = 'http://www.w3.org/1999/xhtml';
+                try {
+                  var _iahNsTmp = _makeProxy(sel, handle).namespaceURI;
+                  if (_iahNsTmp) _iahNsHb = String(_iahNsTmp);
+                } catch (_eIahNsHb) {}
+                _zwXmlFragTryParse116b(text, _iahNsHb);
+              }
+            } catch (_eIahXmlHb) {
+              if (_eIahXmlHb && _eIahXmlHb.name === 'SyntaxError') throw _eIahXmlHb;
+              // 判据面异常不阻 HTML 链（刀甲 getter mime 判据容错同形）
+            }
             if (sel && typeof __zw_insert_adjacent_html === 'function') {
               try {
                 // R3031：addedNodes 经 [`_zwFragmentAdded`] 回填解析片段的顶层节点。

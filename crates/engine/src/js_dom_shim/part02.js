@@ -9834,6 +9834,55 @@
     return out;
   }
 
+  // 刀k460s3Hb（wptfyi-dom 族H 刀乙，marker _k460s3Hbparse）：XML 文档域片段解析预检
+  //（DOM-Parsing #fragment-parsing-algorithm XML 臂——insertAdjacentHTML /
+  // createContextualFragment 在 XML 文档共享此解析算法）。以上下文元素 ns 为默认
+  // ns 包裹后复用 _zwXmlWf114 严格 WF 检查（s4I 实体章语义：仅 5 预定义实体＋
+  // 数字引用＋内部子集声明放行；未闭合标签/未声明实体＝parser error）→ SyntaxError
+  // DOMException（spec：parse error throw SyntaxError，语料 insert_adjacent_html-
+  // xhtml「<p>」脸 assert_throws_dom SYNTAX_ERR）。良构输入返回包裹根的子节点数组
+  //（_zwXmlParseDoc 产物，namespaceURI 已按 xmlns 解析）。
+  // https://w3c.github.io/DOM-Parsing/#the-fragment-parsing-algorithm
+  // https://dom.spec.whatwg.org/#concept-node-parse-algorithm（XML 文档分支）
+  function _zwXmlFragTryParse116b(markup, ctxNs) {
+    var wrap = '<zw__k460s3Hbroot xmlns="' + String(ctxNs == null ? '' : ctxNs)
+      + '">' + String(markup == null ? '' : markup) + '</zw__k460s3Hbroot>';
+    if (typeof _zwXmlWf114 === 'function') {
+      var _hbWf = _zwXmlWf114(wrap);
+      if (_hbWf && _hbWf.err) {
+        throw new (globalThis.DOMException || Error)(
+          'Failed to parse fragment in an XML document: ' + _hbWf.err, 'SyntaxError');
+      }
+    }
+    var _hbDoc = _zwXmlParseDoc(wrap);
+    var _hbDe = _hbDoc ? _hbDoc.documentElement : null;
+    return (_hbDe && _hbDe.childNodes) ? _hbDe.childNodes.slice() : [];
+  }
+
+  // 刀k460s3Hb：XML 域片段产物弹章——自顶弹去 XHTML ns 的 html/head/body 元素，
+  // 子节点原序并入父位（spec：pop wrapper elements off the returned fragment,
+  // relocating their children；递归处理嵌套 html＝语料 ccf-xhtml「Stripping must
+  // recurse」脸）。异 ns（fake namespace）不弹＝「must not be special」脸。
+  // https://w3c.github.io/DOM-Parsing/#the-fragment-parsing-algorithm（XML 步 3）
+  function _zwXmlFragPopHtmlBody116b(kids) {
+    var out = [];
+    for (var i = 0; i < kids.length; i++) {
+      var k = kids[i];
+      if (k && k.nodeType === 1) {
+        var ln = String(k.localName || '').toLowerCase();
+        var ns = '';
+        try { ns = String(k.namespaceURI || ''); } catch (_eHbNs) {}
+        if ((ln === 'html' || ln === 'head' || ln === 'body') && ns === _ZW_XML_XHTML_NS) {
+          var inner = _zwXmlFragPopHtmlBody116b(k.childNodes || []);
+          for (var j = 0; j < inner.length; j++) out.push(inner[j]);
+          continue;
+        }
+      }
+      out.push(k);
+    }
+    return out;
+  }
+
   // URL——WHATWG URL 解析 + 组件 setter（R2778 解析 + R2780 setter/双向 searchParams 同步）。委托 host
   // `__zw_parse_url`（解析）+ `__zw_set_url_part`（setter），均 spec-correct via `url` crate。组件存内部
   // `_`-prefixed 字段，accessor 暴露读 + 写（setter 经 `_setPart` 回调重解析）。searchParams 为稳定实例 +
