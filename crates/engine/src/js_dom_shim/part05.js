@@ -15040,13 +15040,117 @@
     function nodeInfoOf(px) { return infoByProxy.get(px) || null; }
     function visit(handle, parentInfo, ancestors) {
       var kids = _handleChildren[handle];
-      if (!kids) return;
+      // 刀k461（wptfyi-dom 族D 案B SVG-moved，stream-html-run-scripts-option
+      // SVG 双变体 `target.querySelector("svg > script")` 死点）：流物化 wire
+      // 只给顶层子建 registry 册——svg/script 内层 handle 元素有 `__zwHandle`
+      // 属性而 `_handleChildren` 册缺失（探针定谳 visit 序：P 层册=[内容 text]
+      // 正常形态，svg/script 层册=undef；script 本体只存在于 DOM 面 childNodes）。
+      // handle 域收集面（本 walk）因此看不见 script：qSA 靠 R517 MEl 区域并查
+      // 捡回单 compound（链形保守不并），qS 无并查恒 null；手动 appendChild 后
+      // 子册补挂自愈（v3/v4 探针 n=2 vs n=5 收集面对质）。回落沿本层 wrapper
+      // proxy 的 childNodes 展开（R140 handle-only 链——`_zwLocalChildNodes`/
+      // R5010 锚回；容器分支直读 registry 恒空自然空转，k131 绑定触发面不变），
+      // 元素子以现 wrapper 入收集面，有 handle 者续递归 visit——parentInfo/
+      // ancestors 直接沿用调用方传入（本层自身 info，主循环递归同形），组合器
+      // 链回溯成立。窄门＝registry 册缺失/空/过滤后无元素子（物化内层未注册
+      // 形态才回落，注册制正常树零变化；childNodes 亦空的回归自然空转零开销）。
+      function _hdExpandKids(hdProxy, hdParentInfo, hdAncestors) {
+        // 数据源用调用方传入的本层 wrapper proxy（主循环 push 的 p / rootInfo.proxy
+        // ——物化原 wrapper），不 `_wrapHandle(__zwHandle)` 重造：adopt/重挂后
+        // `__zwHandle` 属性换代而 wrapper 闭包持物化原 handle，重造 proxy 的
+        // childNodes 走换代 handle 数据源（分叉视图），原 proxy 走正确子视图
+        //（探针双源对质：['script'] vs [#text]）。
+        var _hdPx = hdProxy;
+        if (!_hdPx) return;
+        var _hdKids = null;
+        try { _hdKids = _hdPx.childNodes; } catch (_e461ck) { _hdKids = null; }
+        if (_hdKids && _hdKids.length) {
+          var _hdElem = [];
+          for (var _hdi = 0; _hdi < _hdKids.length; _hdi++) {
+            var _hdk = _hdKids[_hdi];
+            if (_hdk && _hSafe(function () { return _hdk.nodeType; }, 0) === 1) _zwSafePush(_hdElem, _hdk);
+          }
+          for (var _hdj = 0; _hdj < _hdElem.length; _hdj++) {
+            var _hdp = _hdElem[_hdj];
+            var _hdinfo = {
+              proxy: _hdp,
+              parent: hdParentInfo ? hdParentInfo.proxy : null,
+              parentInfo: hdParentInfo,
+              prevSibling: _hdj > 0 ? _hdElem[_hdj - 1] : null,
+              prevSiblingInfo: null,
+              prevSiblings: [],
+              ancestors: hdAncestors,
+            };
+            if (_hdinfo.prevSibling) _hdinfo.prevSiblingInfo = nodeInfoOf(_hdinfo.prevSibling);
+            for (var _hdpj = 0; _hdpj < _hdj; _hdpj++) {
+              var _hdni = nodeInfoOf(_hdElem[_hdpj]);
+              if (_hdni) _hdinfo.prevSiblings.push(_hdni);
+            }
+            infoByProxy.set(_hdp, _hdinfo);
+            result.push({ proxy: _hdp, nodeInfo: _hdinfo });
+            var _hdph = _hSafe(function () { return _hdp.__zwHandle; }, null);
+            var _hdTpl = false;
+            try { _hdTpl = String(_hdp.nodeName || _hdp.tagName || '').toLowerCase() === 'template'; } catch (_e461tp) { _hdTpl = false; }
+            if (_hdph && !_hdTpl) {
+              visit(_hdph, _hdinfo, hdAncestors.concat([_hdinfo]));
+            } else if (!_hdTpl) {
+              // 无 handle 子——R92 同款 childNodes 深层展开（嵌套 MEl 内部树）。
+              (function _hdExpand(dp, dparentInfo, danc) {
+                if (!dp) return;
+                try {
+                  if (String(dp.nodeName || dp.tagName || '').toLowerCase() === 'template') return;
+                } catch (_e461dt) {}
+                var dk = null;
+                try { dk = dp.childNodes; } catch (_e461dc) { dk = null; }
+                if (!dk || !dk.length) return;
+                var de = [];
+                for (var di = 0; di < dk.length; di++) {
+                  var ddk = dk[di];
+                  if (ddk && _hSafe(function () { return ddk.nodeType; }, 0) === 1) _zwSafePush(de, ddk);
+                }
+                for (var dj = 0; dj < de.length; dj++) {
+                  var dnode = de[dj];
+                  var dinfo = {
+                    proxy: dnode,
+                    parent: dp,
+                    parentInfo: dparentInfo,
+                    prevSibling: dj > 0 ? de[dj - 1] : null,
+                    prevSiblingInfo: null,
+                    prevSiblings: [],
+                    ancestors: danc,
+                  };
+                  if (dinfo.prevSibling) dinfo.prevSiblingInfo = nodeInfoOf(dinfo.prevSibling);
+                  for (var dpj = 0; dpj < dj; dpj++) {
+                    var dni = nodeInfoOf(de[dpj]);
+                    if (dni) dinfo.prevSiblings.push(dni);
+                  }
+                  infoByProxy.set(dnode, dinfo);
+                  result.push({ proxy: dnode, nodeInfo: dinfo });
+                  var dph = _hSafe(function () { return dnode.__zwHandle; }, null);
+                  if (dph) {
+                    visit(dph, dinfo, danc.concat([dinfo]));
+                  } else {
+                    _hdExpand(dnode, dinfo, danc.concat([dinfo]));
+                  }
+                }
+              })(_hdp, _hdinfo, hdAncestors.concat([_hdinfo]));
+            }
+          }
+        }
+      }
+      if (!kids || !kids.length) {
+        _hdExpandKids(parentInfo ? parentInfo.proxy : null, parentInfo, ancestors);
+        return;
+      }
       // 先过滤出本层**元素**子（跳过 text/comment），保文档序——供兄弟上下文。
       var elemKids = [];
       for (var i = 0; i < kids.length; i++) {
         var k = kids[i];
         if (k && _hSafe(function () { return k.nodeType; }, 0) === 1) _zwSafePush(elemKids, k);
       }
+      // 刀k461：册非空但过滤后零元素子（内容 text 独占册形态）——同走
+      // childNodes 回落展开，元素本体从 DOM 面收编。
+      if (!elemKids.length) _hdExpandKids(parentInfo ? parentInfo.proxy : null, parentInfo, ancestors);
       for (var j = 0; j < elemKids.length; j++) {
         var p = elemKids[j];
         // 紧邻前一元素兄弟 = elemKids[j-1]；在先元素兄弟 = elemKids[0..j-1]（文档序）。
