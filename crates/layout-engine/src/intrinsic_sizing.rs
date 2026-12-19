@@ -3997,6 +3997,15 @@ pub(crate) fn grid_intrinsic_width_ex(
         }
     }
     if count == 0 {
+        // 空容器（无 block 级 in-flow item——全 abs/fixed 或零子）：max/min-content 宽
+        // = 全 definite px 显式列 track 之和 + gaps（css-grid-1 §7.2.4 容器固有尺寸＝
+        // track 尺寸和，definite track 不因无 item 塌 0；abs item 不参与 track 尺寸
+        // §9）。auto/fr/非 definite track 无 item 贡献 0 → 整体回落 None（既有口径）。
+        // -023 蓝底根：唯一子 abs → 此前塌 None → 容器 0 宽。
+        if let Some((def_sum, def_n)) = style.and_then(sum_definite_grid_columns) {
+            let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
+            return Some(def_sum + gap * (def_n - 1) as f32 + frame);
+        }
         return None;
     }
     let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
@@ -4635,6 +4644,24 @@ AAAA</div></body></html>"#,
             "abs 竖排 item 应维持 R5994 单列 honest 形（≈18×83），实际 {}×{}",
             kid.width,
             kid.height
+        );
+    }
+
+    /// R-k503 簇②：空容器（唯一子 abs，无 in-flow item）inline-grid 固有宽不塌 0
+    /// ——全 definite px 显式 track 之和参与 max-content（css-grid-1 §7.2.4 容器固
+    /// 有尺寸＝track 尺寸和；abs item 不参与 track 尺寸 §9）。-023 蓝底根：容器
+    /// 0×0 → 100×100 蓝底（高＝taffy definite 行 track 和，宽＝本刀固有路径）。
+    /// 残余 625px＝marquee 孙 UA 显示面（inline-block 候选），非本刀域。
+    #[test]
+    fn rk503c2_empty_grid_definite_tracks_intrinsic_width() {
+        let (_, _, b) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="display:inline-grid; grid-template-columns:50px 50px; grid-template-rows:50px 50px; background-color:blue; position:relative"><div style="position:absolute; left:0; bottom:0; width:100%; height:100%; background-color:green"></div></div></body></html>"#,
+        );
+        assert!(
+            (b.width - 100.0).abs() < 1.0 && (b.height - 100.0).abs() < 1.0,
+            "全 abs 子 inline-grid 应按 definite track 和 100×100 尺寸化，实际 {}×{}",
+            b.width,
+            b.height
         );
     }
 
