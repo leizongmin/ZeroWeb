@@ -942,33 +942,35 @@ pub(super) fn fix_vertical_mode_abs_pos(root: &mut LayoutBox, doc: &Document, st
         let synth_pos = fragment_opt
             .map(|f| (f.x, f.y, f.y))
             .or_else(|| fragments.last().map(|last| (last.x, last.y + last.height, last.y)));
+        // R4430：vrl **over-constrained**（left/right/width 全非 auto/pct）——§7.1 交换
+        // 映射（right↔top、left↔bottom）下 §10.6.4 忽略 'bottom' = 忽略 **CSS left**
+        //（chromium 实测 vrl-218 x=CB_right−right−width；taffy 交换帧保留
+        // taffy.top=CSS left，方向反）。x := cb_w − right − width − margin_right
+        //（附加修正，不排斥下方 branch-1/R1550 的 y/height 逻辑）。
+        // vlr 映射（left↔top、right↔bottom）忽略 right = taffy 现行为，无需臂。
+        // rk503c7 刀⑦：臂提升出 found-fragment 门——OOF 子（span 带内容）不产父
+        // IFC fragment，走 synth 路径（vrl-214 实证 x 滞留静态列 160，正确解 80）。
+        if is_vertical_rtl
+            && child_style.is_some_and(|s| {
+                !matches!(s.left, zero_css_parser::values::LengthValue::Auto)
+                    && !matches!(s.right, zero_css_parser::values::LengthValue::Auto)
+                    && !matches!(s.width, zero_css_parser::values::LengthValue::Auto)
+                    && !matches!(s.width, zero_css_parser::values::LengthValue::Percentage(_))
+            })
+            && let Some(right_px) = child_style.and_then(|s| resolve_postprocess_real_length(&s.right, s))
+        {
+            let x = (container_width - right_px - child.width - child.margin_right).max(0.0);
+            if (child.x - x).abs() > 0.01 {
+                child.x = x;
+            }
+        }
+
         if let Some(fragment) = fragment_opt {
             let style = styles.get(&child_node_id);
             let all_inset_auto = style.is_some_and(|s| {
                 matches!(s.top, zero_css_parser::values::LengthValue::Auto)
                     && matches!(s.bottom, zero_css_parser::values::LengthValue::Auto)
             });
-
-            // R4430：vrl **over-constrained**（left/right/width 全非 auto/pct）——§7.1 交换
-            // 映射（right↔top、left↔bottom）下 §10.6.4 忽略 'bottom' = 忽略 **CSS left**
-            //（chromium 实测 vrl-218 x=CB_right−right−width；taffy 交换帧保留
-            // taffy.top=CSS left，方向反）。x := cb_w − right − width − margin_right
-            //（附加修正，不排斥下方 branch-1/R1550 的 y/height 逻辑）。
-            // vlr 映射（left↔top、right↔bottom）忽略 right = taffy 现行为，无需臂。
-            if is_vertical_rtl
-                && style.is_some_and(|s| {
-                    !matches!(s.left, zero_css_parser::values::LengthValue::Auto)
-                        && !matches!(s.right, zero_css_parser::values::LengthValue::Auto)
-                        && !matches!(s.width, zero_css_parser::values::LengthValue::Auto)
-                        && !matches!(s.width, zero_css_parser::values::LengthValue::Percentage(_))
-                })
-                && let Some(right_px) = style.and_then(|s| resolve_postprocess_real_length(&s.right, s))
-            {
-                let x = (container_width - right_px - child.width - child.margin_right).max(0.0);
-                if (child.x - x).abs() > 0.01 {
-                    child.x = x;
-                }
-            }
 
             if all_inset_auto {
                 // IFC 提供的静态位置比 taffy 的水平模型更准确。
@@ -1058,7 +1060,8 @@ pub(super) fn fix_vertical_mode_abs_pos(root: &mut LayoutBox, doc: &Document, st
             }
         } else if let Some((sx, sy, sy_start)) = synth_pos {
             // R4430 Fix C：合成静态位按 R4425 轴分工镜像应用（无 fragment → 无内容
-            // 测量：height shrink 与 font-metrics 存储均不适用，维持 taffy 解）。
+            // 测量源，height shrink 用下方刀⑦子树自建 IFC 补齐；font-metrics 存储
+            // 仍不适用，维持 taffy 解）。
             let style = styles.get(&child_node_id);
             let all_inset_auto = style.is_some_and(|s| {
                 matches!(s.top, zero_css_parser::values::LengthValue::Auto)
@@ -1073,6 +1076,12 @@ pub(super) fn fix_vertical_mode_abs_pos(root: &mut LayoutBox, doc: &Document, st
                 if (child.y - sy).abs() > 0.01 {
                     child.y = sy;
                 }
+                // rk503c7 刀⑦（CSS2 §10.3.7 + writing-modes-3 §7.1 交换帧）：OOF 子带
+                // inline 内容但父 IFC 无其 fragment → height:auto 时按内容 shrink。
+                // 收缩后下方 R5504 镜像式 sy_start − h 即正确视觉起点（vrl-008：
+                // 160−80=80；未收缩 h=满槽 320 → 镜像塌 0）；ltr 域 y=sy 与 h 无关
+                //（vrl-214 族由本收缩补 height based on content）。
+                shrink_synth_abspos_inline_extent(child, doc, styles, child_node_id, container_width);
                 // direction:rtl CB 的 inline 静态位镜像（与 found-fragment 路径同式：
                 // rtl 在 vertical 模式反转 inline 基方向 → y 取镜像）。
                 // R5504：para_base_rtl（R5503 尾镜像臂）激活时 fragment 坐标已是**视觉
@@ -1098,6 +1107,9 @@ pub(super) fn fix_vertical_mode_abs_pos(root: &mut LayoutBox, doc: &Document, st
                 if (child.x - sx).abs() > 0.01 {
                     child.x = sx;
                 }
+                // 刀⑦同款 shrink（found-fragment R1550 臂的 synth 孪生——vrl-044
+                // top:1em + height:auto 簇：taffy 解 y 正确，物理 h 滞留 taffy 满槽）。
+                shrink_synth_abspos_inline_extent(child, doc, styles, child_node_id, container_width);
             }
         }
     }
@@ -1565,6 +1577,44 @@ fn fix_horizontal_static_abspos_metrics_inner(
                 child.text_node_font_size_adjust.insert(tn, cs.font_size_adjust.clone());
             }
         }
+    }
+}
+
+/// rk503c7 刀⑦：synth 路径（父 IFC 无 OOF 子 fragment）的 height:auto 收缩——
+/// CSS2 §10.3.7 + writing-modes-3 §7.1 交换帧下 layout 'width' 承载于物理 height，
+/// 全/半 auto 域按内容 shrink-to-fit。对 OOF 子树自建竖排 IFC 测**行内 extent**：
+/// Σ fragment.height = 逐片段 inline advance 累计（rtl 镜像只动 y 不动 height，
+/// vrl-008 簇父 IFC 实证），cap 到可用 inline 尺寸（min(max-content, available)）。
+/// 空 IFC（R4430 066..194 空 span 簇）与 extent 0 不收缩，既有行为不变。
+/// 纯文本叶域（kids=0）；元素子 OOF 子树重排 FIXME 不触（R5456 同界）。
+fn shrink_synth_abspos_inline_extent(
+    child: &mut LayoutBox,
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    child_node_id: NodeId,
+    available_inline: f32,
+) {
+    if !child.children.is_empty() {
+        return;
+    }
+    let height_auto = styles
+        .get(&child_node_id)
+        .is_some_and(|s| matches!(s.height, zero_css_parser::values::LengthValue::Auto));
+    if !height_auto {
+        return;
+    }
+    let mut child_ctx = crate::inline::InlineFormattingContext::new(available_inline)
+        .with_vertical(true)
+        .with_vertical_rtl(child.writing_mode.is_block_flow_rl());
+    child_ctx.layout(doc, child_node_id, styles);
+    let child_frags = child_ctx.all_fragments();
+    if child_frags.is_empty() {
+        return;
+    }
+    let content_h = child_frags.iter().map(|f| f.height).sum::<f32>().min(available_inline);
+    if content_h > 0.0 && (child.height - content_h).abs() > 0.01 {
+        child.height = content_h;
+        child.content_height = child.content_height.min(content_h).max(0.0);
     }
 }
 

@@ -1248,3 +1248,6 @@ mod rk503c5_vert_rtl_nan_pin;
 
 /// rk503c6 竖排纯文本 float 盒高 = 行内 extent 钉测（R4428 viv 臂扩面，§7.1 交换帧）。
 mod rk503c6_vert_float_extent_pin;
+
+/// rk503c7 竖排 synth 路径 abspos shrink/over-constrained 钉测（R4430 刀⑦扩面）。
+mod rk503c7_vert_abspos_synth_pin;
