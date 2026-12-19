@@ -1262,3 +1262,5 @@ mod rk520b_ortho_mirror_inline_pin;
 
 /// rk520c 刀⑩ abspos calc-% 宽高视口 CB 求值钉测。
 mod rk520c_ortho_abspos_calc_pct_pin;
+/// rk520d 刀⑪a vertical 容器 float/正交子 % 物理高钉测。
+mod rk520d_vert_float_pct_height_pin;

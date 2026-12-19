@@ -1605,6 +1605,15 @@ impl LayoutEngine {
         let __probe_wf = layout_probe::stage_start();
         let page_has_float = styles.values().any(|s| !matches!(s.float, FloatValue::None));
         if page_has_float {
+            // 刀⑪a（css-writing-modes-3 §5 + CSS2 §10.5 转置）：vertical 容器内 float/正交
+            // 子的 % 物理高（容器行内轴）解析——taffy 各臂排除 float 子树，容器 style
+            // height auto 时行内基 indefinite → height:75% 塌 0
+            //（ortho-htb-alongside-vrl-floats 全族实证）。按容器已用行内尺寸解析。
+            // **default-off**（010 得高后 junk 位可见涂色 diff 破阈值，定位链刀⑪b 落地后
+            // 翻转）；opt-in `ZW_VERT_CHILD_PCT_HEIGHT=1`。预扫描：页内无 % 高样式整臂跳过。
+            if styles.values().any(|s| matches!(s.height, LengthValue::Percentage(_))) {
+                crate::vertical_block_flow::resolve_vertical_child_pct_heights(&mut root_box, styles);
+            }
             // 5a.2（R4226，css22 §17.5.2.2 + §9.5）：float 表格 sizing 预 pass——float 定位
             // （本步）早于全量表布局（step 8），float:table 的表盒此时仍是 specified 宽
             //（taffy 按 CSS width 分配），§17.5.2.2 used width = max(specified, min-content)

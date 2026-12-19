@@ -307,6 +307,68 @@ fn fix_vertical_inline_block_child_leak(root: &mut LayoutBox, styles: &HashMap<N
     walk(root, styles);
 }
 
+/// 刀⑪a（css-writing-modes-3 §5 definite inline sizes + CSS2 §10.5 块轴转置读法）：
+/// vertical 容器内 **float 子**与**正交流子**（子 wm ≠ 容器 wm）的 % 物理高（即容器
+/// 行内轴）解析。taffy 各 sizing/stretch 臂均排除 float 子树（R4428 打架实证），容器
+/// style height auto 时行内基 indefinite → `height:75%` 塌 0
+///（ortho-htb-alongside-vrl-floats 全族 float 不涂实证，006 破 5% 阈值）。
+/// 本 pass 在 taffy 终局后、float 定位前，按容器**已用**行内尺寸（content_height，
+/// fill 链终值）解析：float 75%×584=438、正交子 50%×584=292（Chromium 契约值）。
+///
+/// **default-off**（de-risking 基础设施，R885/R1350 先例）：仅解析尺寸不改定位，而
+/// 像素 gate 按 diff% 计——010 的 float 得高后于 junk 位可见涂色，diff 4.92%→5.26%
+/// 破阈值（family 子域 A/B 实证）；006/002/014 的 float 位 y≥584 出视口不涂色，
+/// diff 不动。刀⑪b 定位链（根/体 extent Σ 含 float + 混树列模型 + BFC fit）落地
+/// 后翻转 default-on，全族一并收敛。钉测经 [`resolve_vertical_child_pct_heights_inner`]
+/// 直调核心（env 无关，set_var 并行竞态前例同律）。
+///
+/// 限制：仅叶盒（子树已按 0 高布局，非叶需子树重测，FIXME 案驱动扩展）；
+/// box-sizing:border-box 域 FIXME（无 corpus 驱动，现按 content-box 语义）。
+/// 同 wm 流内非 float 子的 % 高不入臂（css-writing-modes 同 definite 读法，无语料
+/// 压力不动）；float-less 页不入臂（调用点 page_has_float 门）。
+/// opt-in 开关 `ZW_VERT_CHILD_PCT_HEIGHT=1`（default-off）。
+pub(crate) fn resolve_vertical_child_pct_heights(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+    if std::env::var("ZW_VERT_CHILD_PCT_HEIGHT").as_deref() != Ok("1") {
+        return;
+    }
+    resolve_vertical_child_pct_heights_inner(root, styles);
+}
+
+/// env-free 核心（供单测直接调用，避免 set_var 在并行测试中的竞态——R4428 前例）。
+pub(crate) fn resolve_vertical_child_pct_heights_inner(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+    fn walk(b: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+        if b.writing_mode.is_vertical_block_flow() && b.content_height.is_finite() && b.content_height > 0.5 {
+            let base = b.content_height;
+            for c in &mut b.children {
+                if c.is_absolute || c.is_fixed {
+                    continue;
+                }
+                let is_float = !matches!(c.float, FloatValue::None);
+                let is_orthogonal = !c.writing_mode.is_vertical_block_flow();
+                if !(is_float || is_orthogonal) || !c.children.is_empty() {
+                    continue;
+                }
+                let Some(id) = c.node_id else { continue };
+                let Some(s) = styles.get(&id) else { continue };
+                let LengthValue::Percentage(f) = s.height else {
+                    continue;
+                };
+                let content = (f / 100.0 * base as f64) as f32;
+                let frame_v = c.border_top + c.border_bottom + c.padding_top + c.padding_bottom;
+                let new_h = content + frame_v;
+                if new_h.is_finite() && (c.height - new_h).abs() > 0.5 {
+                    c.height = new_h;
+                    c.content_height = content.max(0.0);
+                }
+            }
+        }
+        for c in &mut b.children {
+            walk(c, styles);
+        }
+    }
+    walk(root, styles);
+}
+
 /// R4455：vrl **根盒**右缘就位。
 ///
 /// §7.1：vertical-rl 块流起于 block-start = **右缘**。根盒（html）auto 块轴尺寸
