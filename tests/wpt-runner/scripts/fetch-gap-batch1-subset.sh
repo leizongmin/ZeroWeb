@@ -40,15 +40,20 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 WPT_DATA="${REPO_ROOT}/tests/wpt-runner/wpt-data"
 WPT_REV="315976933870b34d6ea30e3f6643403edae678ba"
 
-# 幂等：首批标记目录已就位（非空）即跳过，FORCE=1 重拉。
+# 幂等：首批标记与 domparsing post-pin c154e12b61 标记均已就位即跳过，FORCE=1 重拉。
 SENTINEL="${WPT_DATA}/domparsing/DOMParser-parseFromString-html.html"
-if [[ -f "${SENTINEL}" && "${FORCE:-0}" != "1" ]]; then
-  echo "gap-batch1 corpus subset already present (WPT ${WPT_REV}); FORCE=1 to refetch"
+DP_POSTPIN_REV="c154e12b61df783fb65da501f1b414c4a35db3bb"
+DP_POSTPIN_SENTINEL="${WPT_DATA}/domparsing/stream-html.html"
+DP_TT_HELPER="${WPT_DATA}/trusted-types/support/csp-violations.js"
+if [[ -f "${SENTINEL}" && -f "${DP_POSTPIN_SENTINEL}" && -f "${DP_TT_HELPER}" && "${FORCE:-0}" != "1" ]]; then
+  echo "gap-batch1 corpus subset already present (WPT ${WPT_REV} + domparsing ${DP_POSTPIN_REV}); FORCE=1 to refetch"
   exit 0
 fi
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "${TMP}"' EXIT
+
+if [[ ! -f "${SENTINEL}" || "${FORCE:-0}" == "1" ]]; then
 
 # sparse blob:none 浅克隆：一次网络往返取十二 corpus + 共享 harness 资产
 # （init + fetch pin rev 单往返，security-csp 先例）。checkout 触发懒 blob 补取
@@ -121,5 +126,39 @@ cp -R "${TMP}/wpt/common/dispatcher/." "${WPT_DATA}/common/dispatcher/"
 # referrer-policy generic/css-integration 判据 helper（common.sub.js 42 引用）。
 mkdir -p "${WPT_DATA}/common/security-features"
 cp -R "${TMP}/wpt/common/security-features/." "${WPT_DATA}/common/security-features/"
+fi
 
-echo "gap-batch1 corpus subset ready (WPT ${WPT_REV})"
+# domparsing post-pin 同步（c154e12b61）：上游将 domparsing/tentative/ 流式解析与
+# 位置插入用例晋升至 domparsing/ 顶层（120 文件），与 wpt.fyi 覆盖率对账路径对齐，
+# 同时补拉 stream-html-with-trusted-types-report*.html 依赖的 csp-violations.js。
+if [[ ! -f "${DP_POSTPIN_SENTINEL}" || ! -f "${DP_TT_HELPER}" || "${FORCE:-0}" == "1" ]]; then
+  git init -q "${TMP}/wpt-dp"
+  git -C "${TMP}/wpt-dp" remote add origin https://github.com/web-platform-tests/wpt.git
+  git -C "${TMP}/wpt-dp" sparse-checkout set --no-cone \
+    "domparsing/**" \
+    "trusted-types/support/csp-violations.js"
+  git -C "${TMP}/wpt-dp" fetch --filter=blob:none --depth 1 --no-tags origin "${DP_POSTPIN_REV}" 2>&1 | tail -1
+  dp_ok=0
+  for attempt in 1 2 3 4 5; do
+    if git -C "${TMP}/wpt-dp" checkout --detach FETCH_HEAD 2>&1 | tail -1; then
+      dp_ok=1
+      break
+    fi
+    echo "domparsing post-pin checkout attempt ${attempt} failed; retrying" >&2
+    sleep 5
+  done
+  if [[ "${dp_ok}" != "1" ]]; then
+    echo "domparsing post-pin checkout failed after retries" >&2
+    exit 1
+  fi
+  if [[ -d "${TMP}/wpt-dp/domparsing" ]]; then
+    rm -rf "${WPT_DATA}/domparsing"
+    cp -R "${TMP}/wpt-dp/domparsing" "${WPT_DATA}/"
+  fi
+  if [[ -f "${TMP}/wpt-dp/trusted-types/support/csp-violations.js" ]]; then
+    mkdir -p "${WPT_DATA}/trusted-types/support"
+    cp "${TMP}/wpt-dp/trusted-types/support/csp-violations.js" "${DP_TT_HELPER}"
+  fi
+fi
+
+echo "gap-batch1 corpus subset ready (WPT ${WPT_REV} + domparsing ${DP_POSTPIN_REV})"

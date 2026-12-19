@@ -4367,14 +4367,39 @@ pub fn run_quirks_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, V
 // DP-①：扩展名清单加 xhtml——.xhtml 变体页（6 页）入扫，其余套件构造性
 // 零变化（各自清单不变）。
 pub fn run_domparsing_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
-    run_corpus_subdirs_ext(
+    let mut cases = run_corpus_subdirs_ext(
         wpt_root,
         DOMPARSING_SUBDIRS,
         &["html", "xhtml"],
         filter,
         gap_batch1_case_skipped,
         None,
-    )
+    );
+    if let Ok(harness_source) = read_corpus_to_string(wpt_root.join("resources/testharness.js")) {
+        for dir in DOMPARSING_SUBDIRS {
+            let Ok(entries) = std::fs::read_dir(wpt_root.join(dir)) else {
+                continue;
+            };
+            let mut win_js: Vec<String> = entries
+                .flatten()
+                .filter_map(|e| {
+                    let name = e.file_name().to_string_lossy().to_string();
+                    (e.path().is_file() && name.ends_with(".window.js")).then(|| format!("{dir}/{name}"))
+                })
+                .collect();
+            win_js.sort();
+            for rel in win_js {
+                if filter.is_some_and(|f| !rel.contains(f)) {
+                    continue;
+                }
+                if let Ok(source) = read_corpus_to_string(wpt_root.join(&rel)) {
+                    let results = run_any_js_window_case(wpt_root, &rel, &source, &harness_source);
+                    cases.push((rel, results));
+                }
+            }
+        }
+    }
+    cases
 }
 
 /// Run the pinned upstream domxpath window subset
