@@ -2056,10 +2056,13 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
             );
             if w == h { w } else { format!("{w} {h}") }
         }
-        // ── counter-increment / counter-reset（R2742）── Vec<CounterActionValue>，空→none；
-        // 否则空格分隔 `name integer` 列表（value=None 时取默认：increment=1 / reset=0）。
+        // ── counter-increment / counter-reset / counter-set（R2742）──
+        // Vec<CounterActionValue>，空→none；否则空格分隔 `name integer` 列表
+        //（value=None 时取默认：increment=1 / reset・set=0——css-lists-3
+        // counter-set `<integer>?` 省略按 0，对齐 Chromium gCS 序列化）。
         "counter-increment" => counter_action_to_css(&style.counter_increment, 1),
         "counter-reset" => counter_action_to_css(&style.counter_reset, 0),
+        "counter-set" => counter_action_to_css(&style.counter_set, 0),
         // ── transition/animation 簇（R2743）── 列表属性，逗号分隔；空→各 CSS 初值。
         // timing-function（含 steps() 位置歧义）defer 到后续轮核实，本轮不含。
         "transition-property" => string_list_to_css(&style.transition_property, "all"),
@@ -6094,13 +6097,20 @@ fn mask_mode_str(m: &MaskModeComputedValue) -> String {
 /// counter-increment / counter-reset：CSS Lists 计数器操作（`Vec<CounterActionValue>`）。
 /// 空列表→`none`；否则空格分隔 `name integer` 列表（对齐 Chromium；`value=None` 取 `default`
 /// —— increment 默认 1 / reset 默认 0）。多计数器空格连接（非逗号，同 CSS Lists §4.1）。
+/// `reversed` 位序列化 `reversed(name) integer` 形（css-lists-3 §counter-reset）。
 fn counter_action_to_css(actions: &[CounterActionValue], default: i64) -> String {
     if actions.is_empty() {
         return "none".to_string();
     }
     actions
         .iter()
-        .map(|a| format!("{} {}", a.name, a.value.unwrap_or(default)))
+        .map(|a| {
+            if a.reversed {
+                format!("reversed({}) {}", a.name, a.value.unwrap_or(default))
+            } else {
+                format!("{} {}", a.name, a.value.unwrap_or(default))
+            }
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }

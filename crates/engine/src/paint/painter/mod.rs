@@ -6397,13 +6397,13 @@ impl Painter {
         use zero_css_parser::values::CounterActionValue;
 
         // 1. counter-reset — 开启新作用域，压栈指定值（默认 0）。
-        for CounterActionValue { name, value } in &style.counter_reset {
+        for CounterActionValue { name, value, .. } in &style.counter_reset {
             let v = value.unwrap_or(0);
             self.counters.entry(name.clone()).or_default().push(v);
         }
 
         // 2. counter-set — 设置当前最内层作用域值（不创建新作用域；无作用域则建立）。
-        for CounterActionValue { name, value } in &style.counter_set {
+        for CounterActionValue { name, value, .. } in &style.counter_set {
             let v = value.unwrap_or(0);
             if let Some(stack) = self.counters.get_mut(name) {
                 if let Some(top) = stack.last_mut() {
@@ -6417,7 +6417,7 @@ impl Painter {
         }
 
         // 3. counter-increment — 递增当前最内层作用域（默认 +1；无作用域则建立）。
-        for CounterActionValue { name, value } in &style.counter_increment {
+        for CounterActionValue { name, value, .. } in &style.counter_increment {
             let v = value.unwrap_or(1);
             let stack = self.counters.entry(name.clone()).or_default();
             if let Some(top) = stack.last_mut() {

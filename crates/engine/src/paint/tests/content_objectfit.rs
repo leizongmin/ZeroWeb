@@ -355,6 +355,7 @@ fn test_paint_content_counter_after_update() {
     style_reset.counter_reset = vec![CounterActionValue {
         name: "step".to_string(),
         value: Some(5),
+        reversed: false,
     }];
     painter.update_counters(&style_reset);
 
@@ -362,6 +363,7 @@ fn test_paint_content_counter_after_update() {
     style_increment.counter_increment = vec![CounterActionValue {
         name: "step".to_string(),
         value: Some(3),
+        reversed: false,
     }];
     painter.update_counters(&style_increment);
 

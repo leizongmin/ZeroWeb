@@ -1650,3 +1650,130 @@ fn col_and_tr_get_dimension_hints() {
         "tr hints: {hints:?}"
     );
 }
+
+// ── 刀k457：lists 表现提示（type 分.tag 细分＋start/value/reversed 计数器）──
+
+#[test]
+fn list_type_attr_split_by_tag() {
+    // ol 仅序数类型（大小写敏感）；标记类型不映射（html.spec preshints 无 ol[type=disc]）。
+    let doc = parse_html(
+        "<div style=\"display:none\"><ol type=\"a\"></ol><ol type=\"A\"></ol><ol type=\"disc\"></ol>\
+         <ul type=\"NONE\"></ul><ul type=\"Disc\"></ul><ul type=\"1\"></ul>\
+         <li type=\"1\"></li><li type=\"SQUARE\"></li><li type=\"a\"></li></div>",
+    );
+    let ols = doc.get_elements_by_tag_name("ol");
+    let hints = collect_presentational_hints(&doc, ols[0]);
+    assert!(
+        hints.iter().any(|(p, v)| p == "list-style-type" && v == "lower-alpha"),
+        "ol a: {hints:?}"
+    );
+    let hints = collect_presentational_hints(&doc, ols[1]);
+    assert!(
+        hints.iter().any(|(p, v)| p == "list-style-type" && v == "upper-alpha"),
+        "ol A: {hints:?}"
+    );
+    let hints = collect_presentational_hints(&doc, ols[2]);
+    assert!(
+        !hints.iter().any(|(p, _)| p == "list-style-type"),
+        "ol disc must not hint: {hints:?}"
+    );
+    let uls = doc.get_elements_by_tag_name("ul");
+    let hints = collect_presentational_hints(&doc, uls[0]);
+    assert!(
+        hints.iter().any(|(p, v)| p == "list-style-type" && v == "none"),
+        "ul NONE: {hints:?}"
+    );
+    let hints = collect_presentational_hints(&doc, uls[1]);
+    assert!(
+        hints.iter().any(|(p, v)| p == "list-style-type" && v == "disc"),
+        "ul Disc: {hints:?}"
+    );
+    let hints = collect_presentational_hints(&doc, uls[2]);
+    assert!(
+        !hints.iter().any(|(p, _)| p == "list-style-type"),
+        "ul 1 must not hint: {hints:?}"
+    );
+    let lis = doc.get_elements_by_tag_name("li");
+    let hints = collect_presentational_hints(&doc, lis[0]);
+    assert!(
+        hints.iter().any(|(p, v)| p == "list-style-type" && v == "decimal"),
+        "li 1: {hints:?}"
+    );
+    let hints = collect_presentational_hints(&doc, lis[1]);
+    assert!(
+        hints.iter().any(|(p, v)| p == "list-style-type" && v == "square"),
+        "li SQUARE: {hints:?}"
+    );
+    let hints = collect_presentational_hints(&doc, lis[2]);
+    assert!(
+        hints.iter().any(|(p, v)| p == "list-style-type" && v == "lower-alpha"),
+        "li a: {hints:?}"
+    );
+}
+
+#[test]
+fn ol_start_value_reversed_counter_preshints() {
+    let doc = parse_html(
+        "<div style=\"display:none\"><ol start=\"10\"></ol><ol start=\"10xyz\"></ol><ol start=\"10e10\"></ol>\
+         <ol reversed></ol><ol reversed start=\"20\"></ol><ol reversed start=\"20xyz\"></ol>\
+         <li value=\"10\"></li><li value=\"10xyz\"></li></div>",
+    );
+    let ols = doc.get_elements_by_tag_name("ol");
+    for (i, expected) in ["list-item 9", "list-item 9", "list-item 9"].iter().enumerate() {
+        let hints = collect_presentational_hints(&doc, ols[i]);
+        assert!(
+            hints.iter().any(|(p, v)| p == "counter-reset" && v == expected),
+            "ol[{i}] start preshint: {hints:?}"
+        );
+    }
+    let hints = collect_presentational_hints(&doc, ols[3]);
+    assert!(
+        hints
+            .iter()
+            .any(|(p, v)| p == "counter-reset" && v == "reversed(list-item) 0"),
+        "ol reversed: {hints:?}"
+    );
+    let hints = collect_presentational_hints(&doc, ols[4]);
+    assert!(
+        hints
+            .iter()
+            .any(|(p, v)| p == "counter-reset" && v == "reversed(list-item) 21"),
+        "ol reversed start=20: {hints:?}"
+    );
+    let hints = collect_presentational_hints(&doc, ols[5]);
+    assert!(
+        hints
+            .iter()
+            .any(|(p, v)| p == "counter-reset" && v == "reversed(list-item) 21"),
+        "ol reversed start=20xyz: {hints:?}"
+    );
+    let lis = doc.get_elements_by_tag_name("li");
+    let hints = collect_presentational_hints(&doc, lis[0]);
+    assert!(
+        hints.iter().any(|(p, v)| p == "counter-set" && v == "list-item 10"),
+        "li value: {hints:?}"
+    );
+    let hints = collect_presentational_hints(&doc, lis[1]);
+    assert!(
+        hints.iter().any(|(p, v)| p == "counter-set" && v == "list-item 10"),
+        "li value xyz: {hints:?}"
+    );
+}
+
+#[test]
+fn html_signed_int_prefix_forms() {
+    let cases = [
+        ("10", Some(10)),
+        ("  10  ", Some(10)),
+        ("10xyz", Some(10)),
+        ("10e10", Some(10)),
+        ("-5", Some(-5)),
+        ("+7", Some(7)),
+        ("", None),
+        ("xyz", None),
+        ("-", None),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(html_signed_int_prefix(input), expected, "input {input:?}");
+    }
+}

@@ -5536,6 +5536,7 @@ mod pseudo_tests {
         body_style.counter_reset = vec![CounterActionValue {
             name: "c".to_string(),
             value: None,
+            reversed: false,
         }];
         styles.insert(body, body_style);
         // p: counter-increment: c（外层预增至 1，镜像驱动案 `p` 选择器）。
@@ -5544,6 +5545,7 @@ mod pseudo_tests {
         p_style.counter_increment = vec![CounterActionValue {
             name: "c".to_string(),
             value: None,
+            reversed: false,
         }];
         styles.insert(p, p_style);
         for (i, &sp) in spans.iter().enumerate() {
@@ -5551,6 +5553,7 @@ mod pseudo_tests {
             st.counter_increment = vec![CounterActionValue {
                 name: "c".to_string(),
                 value: None,
+                reversed: false,
             }];
             // span1：counter-reset: c（嵌套作用域源）；span3：counter-reset: c 9（替换腿）。
             match i {
@@ -5558,12 +5561,14 @@ mod pseudo_tests {
                     st.counter_reset = vec![CounterActionValue {
                         name: "c".to_string(),
                         value: None,
+                        reversed: false,
                     }]
                 }
                 2 => {
                     st.counter_reset = vec![CounterActionValue {
                         name: "c".to_string(),
                         value: Some(9),
+                        reversed: false,
                     }]
                 }
                 _ => {}

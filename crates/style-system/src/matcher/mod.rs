@@ -374,8 +374,6 @@ fn matches_attribute(doc: &Document, element: NodeId, attr: &AttributeSelector) 
     }
 
     // CSS Selectors §6.3「case-sensitivity depends on the document language」：
-    // - HTML 文档：属性名与属性值匹配 ASCII 大小写不敏感（WPT attribute-value-selector-007
-    //   assert `[lang="es"]` 应匹配 `lang="ES"`）。
     // - XML/XHTML 文档：大小写敏感（WPT attribute-value-selector-008/009 assert `[title="es"]`
     //   不应匹配 `title="ES"`；meta `nonHTML` flag）。
     // ZW 用 html5ever 统一按 HTML 解析，但 parser 检测 DOCTYPE public_id 含 "XHTML" 时置位
@@ -384,8 +382,94 @@ fn matches_attribute(doc: &Document, element: NodeId, attr: &AttributeSelector) 
         return match_attr_value_exact(&attr.matcher, value);
     }
 
-    // HTML：属性值匹配 ASCII 大小写不敏感。
-    match_attr_value_ascii_ci(&attr.matcher, value)
+    // 刀k457：HTML 文档属性**值**缺省大小写语义按宿主语言规定（HTML Standard
+    // §4.16.2「Case-sensitivity of selectors」）：
+    // - HTML 命名空间元素 + 属性名 ∈ legacy ASCII case-insensitive 清单
+    //   （lang/type/align/… 46 名）→ ASCII 大小写不敏感。driving：WPT
+    //   css3-selectors-lang-024 `[lang|='es']` 匹配 `lang="ES"`；
+    //   attribute-case value-case-sensitivity-svg HTML 子测 `[type="foo"]`
+    //   匹配 `type="FOO"`。
+    // - 其余一律大小写敏感：清单外属性（class/id/title，quirks 模式下也敏感——
+    //   同节明确 class/id 选择器 quirks CI 不外溢到属性选择器）、非 HTML
+    //   命名空间（SVG）与无命名空间元素上的任何属性。driving：rendering
+    //   lists-styles 页 `ol[class=type-a]`/`ol[class=type-A]` 大小写碰撞对
+    //   （ref 双规则误并 upper-alpha，4F/页实证）；value-case-sensitivity-svg
+    //   SVG/空命名空间子测 `[type="foo"]` 不匹配 `type="FOO"`。
+    // 属性**名**仍 ASCII 不敏感（get_attribute_str 查表折叠——HTML 词法面；
+    // 清单判定同用 ASCII-ci 比较，选择器名面大小写不致误判）。
+    // <https://html.spec.whatwg.org/multipage/semantics-other.html#case-sensitivity-of-selectors>
+    if is_legacy_ascii_ci_attr(&attr.name) && element_namespace_is_html(doc, element) {
+        return match_attr_value_ascii_ci(&attr.matcher, value);
+    }
+    match_attr_value_exact(&attr.matcher, value)
+}
+
+/// HTML Standard §4.16.2 legacy ASCII case-insensitive attribute 清单：HTML 命名
+/// 空间元素上这些属性的选择器**值**匹配 ASCII 大小写不敏感。
+/// <https://html.spec.whatwg.org/multipage/semantics-other.html#case-sensitivity-of-selectors>
+const HTML_LEGACY_ASCII_CI_ATTRS: [&str; 46] = [
+    "accept",
+    "accept-charset",
+    "align",
+    "alink",
+    "axis",
+    "bgcolor",
+    "charset",
+    "checked",
+    "clear",
+    "codetype",
+    "color",
+    "compact",
+    "declare",
+    "defer",
+    "dir",
+    "direction",
+    "disabled",
+    "enctype",
+    "face",
+    "frame",
+    "hreflang",
+    "http-equiv",
+    "lang",
+    "language",
+    "link",
+    "media",
+    "method",
+    "multiple",
+    "nohref",
+    "noresize",
+    "noshade",
+    "nowrap",
+    "readonly",
+    "rel",
+    "rev",
+    "rules",
+    "scope",
+    "scrolling",
+    "selected",
+    "shape",
+    "target",
+    "text",
+    "type",
+    "valign",
+    "valuetype",
+    "vlink",
+];
+
+/// 判定属性名是否在 legacy ASCII CI 清单内（ASCII-ci 比较，零分配——先名后树，
+/// 清单外属性选择器免 namespace 查询）。
+fn is_legacy_ascii_ci_attr(name: &str) -> bool {
+    HTML_LEGACY_ASCII_CI_ATTRS.iter().any(|n| n.eq_ignore_ascii_case(name))
+}
+
+/// 判定元素是否 HTML 命名空间（清单 CI 语义仅适用于 HTML 文档中的 HTML 命名
+/// 空间元素；SVG/无命名空间元素上的属性一律值敏感）。
+fn element_namespace_is_html(doc: &Document, element: NodeId) -> bool {
+    const HTML_NS: &str = "http://www.w3.org/1999/xhtml";
+    match doc.get(element) {
+        Some(node) => matches!(&node.kind, NodeKind::Element(e) if e.namespace() == HTML_NS),
+        None => false,
+    }
 }
 
 /// ASCII 大小写不敏感的属性值匹配（`to_ascii_lowercase` 后比较的零分配等价——
@@ -418,7 +502,7 @@ fn match_attr_value_ascii_ci(matcher: &AttributeMatcher, value: &str) -> bool {
     }
 }
 
-/// 大小写敏感地比较属性值（用于 XML/XHTML 默认 + `s` 修饰符强制敏感）。
+/// 大小写敏感地比较属性值（清单外属性缺省 + XML 文档 + `s` 修饰符强制敏感）。
 fn match_attr_value_exact(matcher: &AttributeMatcher, value: &str) -> bool {
     match matcher {
         AttributeMatcher::Exists => true,
@@ -2727,9 +2811,10 @@ fn is_property_supported(property: &str, value: &str) -> bool {
         // https://drafts.csswg.org/css-content-3/#content-property
         // Keep generated content support checks aligned with the direct declaration parsers.
         // sibling 哨兵 (1,1)：支持性判定与兄弟序无关（CSS Values 5 §tree-counting）。
-        "counter-reset" | "counter-increment" => {
-            zero_css_parser::values::parse_counter_list_with_sibling(trimmed, Some((1, 1))).is_some()
-        }
+        // counter-increment 走文法门（`reversed(` 形仅 counter-reset 文法合法
+        // ——css-lists-3；with_sibling 变体供 reset 臂含 reversed 解析）。
+        "counter-reset" => zero_css_parser::values::parse_counter_list_with_sibling(trimmed, Some((1, 1))).is_some(),
+        "counter-increment" => zero_css_parser::values::parse_counter_list_grammar(trimmed).is_some(),
         "counter-set" => parse_counter_set(trimmed).is_some(),
         "content" => parse_content(trimmed).is_some(),
         "quotes" => parse_quotes(trimmed).is_some(),

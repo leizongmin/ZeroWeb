@@ -849,6 +849,7 @@ fn test_parse_counter_action_and_list_edge_cases() {
         Some(CounterActionValue {
             name: "section".to_string(),
             value: None,
+            reversed: false,
         })
     );
     // parse_counter_action：带整数值
@@ -858,6 +859,7 @@ fn test_parse_counter_action_and_list_edge_cases() {
         Some(CounterActionValue {
             name: "section".to_string(),
             value: Some(5),
+            reversed: false,
         })
     );
     // parse_counter_action：负整数值
@@ -867,6 +869,7 @@ fn test_parse_counter_action_and_list_edge_cases() {
         Some(CounterActionValue {
             name: "chapter".to_string(),
             value: Some(-1),
+            reversed: false,
         })
     );
     // parse_counter_action："none" 应返回 None
@@ -902,6 +905,53 @@ fn test_parse_counter_action_and_list_edge_cases() {
     assert_eq!(parse_counter_list("   "), None);
     // parse_counter_list：中间出现 "none" 应返回 None
     assert_eq!(parse_counter_list("section none"), None);
+}
+
+#[test]
+/// 刀k457：`reversed(name)` 形解析（css-lists-3 §counter-reset 专属形）。
+/// with_sibling 变体放行（供 counter-reset apply 臂）；无值缺省 0、带整数消费、
+/// 嵌套括号/空名/none/default 拒；plain `parse_counter_list` 与文法门
+/// （counter-increment 写面）不含此形。
+fn test_parse_counter_list_reversed_form() {
+    use crate::values::{CounterActionValue, parse_counter_list, parse_counter_list_with_sibling};
+    // reversed(name) 无值 → value None（序列化站 default 0）
+    assert_eq!(
+        parse_counter_list_with_sibling("reversed(list-item)", None),
+        Some(vec![CounterActionValue {
+            name: "list-item".to_string(),
+            value: None,
+            reversed: true,
+        }])
+    );
+    // reversed(name) 21 → 带值
+    assert_eq!(
+        parse_counter_list_with_sibling("reversed(list-item) 21", None),
+        Some(vec![CounterActionValue {
+            name: "list-item".to_string(),
+            value: Some(21),
+            reversed: true,
+        }])
+    );
+    // 混形：普通名 + reversed 形
+    let r = parse_counter_list_with_sibling("section reversed(chapter) 3", None).unwrap();
+    assert_eq!(r.len(), 2);
+    assert_eq!((r[0].name.as_str(), r[0].reversed), ("section", false));
+    assert_eq!(
+        (r[1].name.as_str(), r[1].value, r[1].reversed),
+        ("chapter", Some(3), true)
+    );
+    // 关键字大小写不敏感（CSS 关键字词法）
+    assert!(parse_counter_list_with_sibling("REVERSED(item)", None).is_some());
+    // 拒形：空名／嵌套括号／none／default／css-wide 关键字
+    assert_eq!(parse_counter_list_with_sibling("reversed()", None), None);
+    assert_eq!(parse_counter_list_with_sibling("reversed(a(b))", None), None);
+    assert_eq!(parse_counter_list_with_sibling("reversed(none)", None), None);
+    assert_eq!(parse_counter_list_with_sibling("reversed(default)", None), None);
+    assert_eq!(parse_counter_list_with_sibling("reversed(inherit)", None), None);
+    // 非 reversed 括号形仍按 custom-ident 拒（既有口径）
+    assert_eq!(parse_counter_list_with_sibling("counter(section)", None), None);
+    // plain 变体不含 reversed 解析（counter-reset 专属——plain 供 content 等面）
+    assert_eq!(parse_counter_list("reversed(list-item)"), None);
 }
 
 // ═══════════════════════════════════════════════════════════════════════

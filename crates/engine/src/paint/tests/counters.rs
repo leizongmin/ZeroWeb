@@ -16,6 +16,7 @@ fn test_counter_reset_sets_value() {
     style.counter_reset = vec![CounterActionValue {
         name: "section".to_string(),
         value: Some(0),
+        reversed: false,
     }];
     painter.update_counters(&style);
     assert_eq!(painter.get_counter("section"), Some(0));
@@ -28,6 +29,7 @@ fn test_counter_reset_default_is_zero() {
     style.counter_reset = vec![CounterActionValue {
         name: "item".to_string(),
         value: None, // 默认 0
+        reversed: false,
     }];
     painter.update_counters(&style);
     assert_eq!(painter.get_counter("item"), Some(0));
@@ -40,6 +42,7 @@ fn test_counter_reset_to_custom_value() {
     style.counter_reset = vec![CounterActionValue {
         name: "chapter".to_string(),
         value: Some(5),
+        reversed: false,
     }];
     painter.update_counters(&style);
     assert_eq!(painter.get_counter("chapter"), Some(5));
@@ -52,6 +55,7 @@ fn test_counter_increment_adds_one() {
     style.counter_increment = vec![CounterActionValue {
         name: "item".to_string(),
         value: None, // 默认 +1
+        reversed: false,
     }];
     painter.update_counters(&style);
     assert_eq!(painter.get_counter("item"), Some(1));
@@ -64,6 +68,7 @@ fn test_counter_increment_custom_value() {
     style.counter_increment = vec![CounterActionValue {
         name: "step".to_string(),
         value: Some(5),
+        reversed: false,
     }];
     painter.update_counters(&style);
     assert_eq!(painter.get_counter("step"), Some(5));
@@ -78,6 +83,7 @@ fn test_counter_increment_accumulates() {
         style.counter_increment = vec![CounterActionValue {
             name: "item".to_string(),
             value: None,
+            reversed: false,
         }];
         painter.update_counters(&style);
     }
@@ -93,6 +99,7 @@ fn test_counter_set_overwrites() {
     style.counter_increment = vec![CounterActionValue {
         name: "item".to_string(),
         value: Some(3),
+        reversed: false,
     }];
     painter.update_counters(&style);
     assert_eq!(painter.get_counter("item"), Some(3));
@@ -102,6 +109,7 @@ fn test_counter_set_overwrites() {
     style2.counter_set = vec![CounterActionValue {
         name: "item".to_string(),
         value: Some(10),
+        reversed: false,
     }];
     painter.update_counters(&style2);
     assert_eq!(painter.get_counter("item"), Some(10));
@@ -114,10 +122,12 @@ fn test_counter_reset_then_increment() {
     style.counter_reset = vec![CounterActionValue {
         name: "item".to_string(),
         value: Some(0),
+        reversed: false,
     }];
     style.counter_increment = vec![CounterActionValue {
         name: "item".to_string(),
         value: None,
+        reversed: false,
     }];
     painter.update_counters(&style);
     assert_eq!(painter.get_counter("item"), Some(1));
@@ -131,6 +141,7 @@ fn test_counter_reset_clears_previous() {
     style.counter_increment = vec![CounterActionValue {
         name: "section".to_string(),
         value: Some(5),
+        reversed: false,
     }];
     painter.update_counters(&style);
     assert_eq!(painter.get_counter("section"), Some(5));
@@ -139,6 +150,7 @@ fn test_counter_reset_clears_previous() {
     style2.counter_reset = vec![CounterActionValue {
         name: "section".to_string(),
         value: Some(0),
+        reversed: false,
     }];
     painter.update_counters(&style2);
     assert_eq!(painter.get_counter("section"), Some(0));
@@ -152,10 +164,12 @@ fn test_multiple_counters_independent() {
         CounterActionValue {
             name: "section".to_string(),
             value: None,
+            reversed: false,
         },
         CounterActionValue {
             name: "figure".to_string(),
             value: Some(2),
+            reversed: false,
         },
     ];
     painter.update_counters(&style);
@@ -176,10 +190,12 @@ fn test_counter_negative_increment() {
     style.counter_reset = vec![CounterActionValue {
         name: "count".to_string(),
         value: Some(10),
+        reversed: false,
     }];
     style.counter_increment = vec![CounterActionValue {
         name: "count".to_string(),
         value: Some(-3),
+        reversed: false,
     }];
     painter.update_counters(&style);
     assert_eq!(painter.get_counter("count"), Some(7));
@@ -194,6 +210,7 @@ fn test_counter_processing_order_reset_set_increment() {
     style.counter_increment = vec![CounterActionValue {
         name: "x".to_string(),
         value: Some(5),
+        reversed: false,
     }];
     painter.update_counters(&style);
     assert_eq!(painter.get_counter("x"), Some(5));
@@ -203,14 +220,17 @@ fn test_counter_processing_order_reset_set_increment() {
     style2.counter_reset = vec![CounterActionValue {
         name: "x".to_string(),
         value: Some(0),
+        reversed: false,
     }];
     style2.counter_set = vec![CounterActionValue {
         name: "x".to_string(),
         value: Some(100),
+        reversed: false,
     }];
     style2.counter_increment = vec![CounterActionValue {
         name: "x".to_string(),
         value: Some(1),
+        reversed: false,
     }];
     painter.update_counters(&style2);
     // reset → 0, set → 100, increment → 101

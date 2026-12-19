@@ -228,6 +228,26 @@ fn menuitem_in_showing_menulist(doc: &Document, element: NodeId) -> bool {
     false
 }
 
+/// 刀k457（wptfyi-html rendering lists 簇）：`element` 祖先链上命中 `names`
+/// 集合的元素个数（不计自身）。UA lists 块嵌套语义用——margin-block 0 规则
+/// `:is(dir,dl,menu,ol,ul) :is(dir,dl,menu,ol,ul)` 与 list-style-type 嵌套层级
+/// `disc→circle→square` 的后代选择器按「任意祖先命中」计数（后代组合子不要求
+/// 邻接，两层规则 ＝ 深度 ≥1，三层规则 ＝ 深度 ≥2）。
+/// <https://html.spec.whatwg.org/multipage/rendering.html#lists>
+fn ancestor_tag_depth(doc: &Document, element: NodeId, names: &[&str]) -> usize {
+    let mut depth = 0;
+    let mut cur = doc.parent_node(element);
+    while let Some(pid) = cur {
+        if doc.get(pid).is_some_and(
+            |n| matches!(&n.kind, NodeKind::Element(e) if names.iter().any(|t| e.local_name().eq_ignore_ascii_case(t))),
+        ) {
+            depth += 1;
+        }
+        cur = doc.parent_node(pid);
+    }
+    depth
+}
+
 /// R2856：`<q>` 元素 `quotes: auto` 时按内容语言解析的默认引号对表（CSS Generated
 /// Content §4.2 + CLDR typographical 引号数据）。
 ///
@@ -3187,21 +3207,118 @@ impl StyleSystem {
                         None,
                     ));
                 }
-                "dl" => {
+                // 刀k457（wptfyi-html rendering lists 簇）：HTML 渲染规范 UA lists 块
+                //（html.spec rendering.html#lists，chromium UA 同构）。dir 并入 dl
+                // margin 臂（规范 `dir, dl, menu, ol, ul { margin-block: 1em }`）；
+                // 嵌套列表 margin-block 0（`:is(dir,dl,menu,ol,ul) :is(dir,dl,menu,ol,ul)`
+                // (0,0,2) 规则语义——祖先 M 集非空即 0px，1em 声明不再推，作者覆盖面
+                // 等价（UA origin 0,0,0 恒可覆盖）。
+                "dir" | "dl" | "menu" | "ol" | "ul" => {
+                    let nested = ancestor_tag_depth(doc, element, &["dir", "dl", "menu", "ol", "ul"]) > 0;
+                    let m = if nested { "0px" } else { "1em" };
+                    ua_decl_inputs.push(("margin-block-start".to_string(), m.to_string(), false, (0, 0, 0), None));
+                    ua_decl_inputs.push(("margin-block-end".to_string(), m.to_string(), false, (0, 0, 0), None));
+                    // padding-inline-start: 40px（`dir, menu, ol, ul`，全层级无条件；
+                    // dl 不在选择器内）。R4449 逻辑声明同口径。
+                    if tag != "dl" {
+                        ua_decl_inputs.push((
+                            "padding-inline-start".to_string(),
+                            "40px".to_string(),
+                            false,
+                            (0, 0, 0),
+                            None,
+                        ));
+                    }
+                    // counter-reset: list-item（`ol, ul, menu`——dir 不在规范选择器内；
+                    // 计数器功能在 paint 侧 update_counters，computed 序列化供 gCS 面）。
+                    if matches!(tag.as_str(), "ol" | "ul" | "menu") {
+                        ua_decl_inputs.push((
+                            "counter-reset".to_string(),
+                            "list-item".to_string(),
+                            false,
+                            (0, 0, 0),
+                            None,
+                        ));
+                    }
+                    // list-style-type 嵌套层级：`dir, menu, ul` disc → 一层 L 集祖先
+                    // circle → 两层以上 square（`:is(L) :is(LUL)` (0,0,2)／
+                    // `:is(L) :is(L) :is(LUL)` (0,0,3) 规则按深度条件化，等价级联）；
+                    // ol 恒 decimal（嵌套规则目标集不含 ol）。
+                    if tag == "ol" {
+                        ua_decl_inputs.push((
+                            "list-style-type".to_string(),
+                            "decimal".to_string(),
+                            false,
+                            (0, 0, 0),
+                            None,
+                        ));
+                    } else if tag != "dl" {
+                        let lst = match ancestor_tag_depth(doc, element, &["dir", "menu", "ol", "ul"]) {
+                            0 => "disc",
+                            1 => "circle",
+                            _ => "square",
+                        };
+                        ua_decl_inputs.push(("list-style-type".to_string(), lst.to_string(), false, (0, 0, 0), None));
+                    }
+                    // quirks 模式 list-style-position 三规则（html.spec rendering.html
+                    // #quirks-mode-lists；只在此处条件化，标准模式无 UA list-style-position
+                    // 声明）。rule2 `li :is(dir,menu,ol,ul)` outside (0,0,2) 先推、rule3
+                    // `:is(dir,menu,ol,ul) :is(dir,menu,ol,ul,li)` unset＝inherit
+                    // （继承属性等价）(0,0,2) 后推——同 specificity 后位者胜＝规范表内
+                    // 后规则胜。
+                    if quirks_mode == QuirksMode::Quirks {
+                        if ancestor_tag_depth(doc, element, &["li"]) > 0 {
+                            ua_decl_inputs.push((
+                                "list-style-position".to_string(),
+                                "outside".to_string(),
+                                false,
+                                (0, 0, 2),
+                                None,
+                            ));
+                        }
+                        if ancestor_tag_depth(doc, element, &["dir", "menu", "ol", "ul"]) > 0 {
+                            ua_decl_inputs.push((
+                                "list-style-position".to_string(),
+                                "inherit".to_string(),
+                                false,
+                                (0, 0, 2),
+                                None,
+                            ));
+                        }
+                    }
+                }
+                // 刀k457：`li { text-align: match-parent }`（html.spec rendering.html
+                // #lists；css-text-3 §6.1 computed 决算在 inheritance.rs
+                // resolve_match_parent——父值 start/end 按父 direction 定型 left/right）。
+                // quirks list-style-position rule1 `li { inside }` (0,0,1)＋rule3
+                // `:is(dir,menu,ol,ul) :is(...,li)` unset＝inherit (0,0,2) 后推同
+                // specificity 后位者胜。
+                "li" => {
                     ua_decl_inputs.push((
-                        "margin-block-start".to_string(),
-                        "1em".to_string(),
+                        "text-align".to_string(),
+                        "match-parent".to_string(),
                         false,
                         (0, 0, 0),
                         None,
                     ));
-                    ua_decl_inputs.push((
-                        "margin-block-end".to_string(),
-                        "1em".to_string(),
-                        false,
-                        (0, 0, 0),
-                        None,
-                    ));
+                    if quirks_mode == QuirksMode::Quirks {
+                        ua_decl_inputs.push((
+                            "list-style-position".to_string(),
+                            "inside".to_string(),
+                            false,
+                            (0, 0, 1),
+                            None,
+                        ));
+                        if ancestor_tag_depth(doc, element, &["dir", "menu", "ol", "ul"]) > 0 {
+                            ua_decl_inputs.push((
+                                "list-style-position".to_string(),
+                                "inherit".to_string(),
+                                false,
+                                (0, 0, 2),
+                                None,
+                            ));
+                        }
+                    }
                 }
                 "dd" => {
                     ua_decl_inputs.push((
@@ -3217,43 +3334,6 @@ impl StyleSystem {
                 // 仅 white-space:pre（monospace 字体属 font-wall 高方差，单独 A/B 切片）。
                 "pre" | "xmp" | "listing" | "plaintext" => {
                     ua_decl_inputs.push(("white-space".to_string(), "pre".to_string(), false, (0, 0, 0), None));
-                }
-                // ul/ol 默认 padding-left、margin 和 list-style-type（HTML 渲染规范 UA 样式表）。
-                // R1699：list-style-type 继承、CSS initial=Disc，故 <ul> 隐式得 Disc（正确），
-                // 但 <ol> 也继承 Disc → 渲染 disc 圆点而非 decimal 数字（BUG：ol 显示圆点而非序号）。
-                // 显式标 ul=disc / ol=decimal 同时修正 ol 默认 + ul 嵌套在 ol 内不误继承 decimal
-                //（chromium UA `ul,menu,dir{list-style-type:disc}` / `ol{list-style-type:decimal}`）。
-                "ul" | "ol" => {
-                    // R4451：margin 逻辑化（chromium UA `margin-block: 1em` 同构）。
-                    ua_decl_inputs.push((
-                        "margin-block-start".to_string(),
-                        "1em".to_string(),
-                        false,
-                        (0, 0, 0),
-                        None,
-                    ));
-                    ua_decl_inputs.push((
-                        "margin-block-end".to_string(),
-                        "1em".to_string(),
-                        false,
-                        (0, 0, 0),
-                        None,
-                    ));
-                    // R4449：logical `padding-inline-start: 40px`（chromium UA html.css 同款）——
-                    // R4448 后置逻辑解析 + slr 行内轴映射 + R4449 别名消解（按 CascadeOrder 与
-                    // author 物理别名择一，author `padding-bottom: 0` 胜 UA 时逻辑声明淘汰）
-                    // 三件齐备后落地。vlr/slr 流物理落 bottom/……随 wm 正确映射，line-box-
-                    // slr-060 系不再错位 40px（物理 padding-left 时代残差 7.82% 实证）。
-                    // htb/ltr 下 inline-start ≡ left 等价。
-                    ua_decl_inputs.push((
-                        "padding-inline-start".to_string(),
-                        "40px".to_string(),
-                        false,
-                        (0, 0, 0),
-                        None,
-                    ));
-                    let lst = if tag == "ul" { "disc" } else { "decimal" };
-                    ua_decl_inputs.push(("list-style-type".to_string(), lst.to_string(), false, (0, 0, 0), None));
                 }
                 "b" | "strong" => {
                     ua_decl_inputs.push(("font-weight".to_string(), "bold".to_string(), false, (0, 0, 0), None));
@@ -6745,11 +6825,41 @@ fn collect_presentational_hints(doc: &Document, element: NodeId) -> Vec<(String,
             }
         }
         // R1700：ol/ul/li 的 HTML4 `type` 属性 → list-style-type（CSS2 App D 表现提示）。
-        // ol type: 1/a/A/i/I；ul/li type: disc/circle/square（li 也可取 ol 的 1/a/A/i/I）。
-        // 仅 type 属性；start=/value= 计数器语义是独立切片（须 counter-reset 支持）。
+        // 刀k457 补规范细分（html.spec rendering.html#preshints）：ol 仅序数类型
+        // 1/a/A/i/I（大小写敏感）；ul 仅标记类型 none/disc/circle/square（`i` 标记
+        // ——ASCII 大小写不敏感）；li 两组皆收（序数优先）。start=/value=/reversed
+        // 计数器表现提示同区补齐（counter-reset/counter-set，值序列化
+        // reversed(list-item) 形供 paint/gCS 双消费）。
         "ol" | "ul" | "li" => {
-            if let Some(t) = elem_attr(elem, "type").and_then(|v| html_list_type_attr(&v)) {
+            let ty = elem_attr(elem, "type");
+            let lst = match tag.as_str() {
+                "ol" => ty.as_deref().and_then(html_ordinal_list_type),
+                "ul" => ty.as_deref().and_then(html_marker_list_type),
+                _ => ty
+                    .as_deref()
+                    .and_then(|v| html_ordinal_list_type(v).or_else(|| html_marker_list_type(v))),
+            };
+            if let Some(t) = lst {
                 hints.push(("list-style-type".to_string(), t.to_string()));
+            }
+            if tag == "ol" {
+                let start = elem_attr(elem, "start").and_then(|v| html_signed_int_prefix(&v));
+                // ol[reversed] → counter-reset: reversed(list-item)；reversed＋start
+                // → reversed(list-item) (start+1)（start=20 语料枚举 20xyz/20e10 同
+                // 前导整数解析）。非 reversed 的 ol[start] → counter-reset: list-item
+                // (start-1)。UA `ol,ul,menu{counter-reset:list-item}` 声明不重推
+                //（preshint 优先级高于 UA 声明，单条生效）。
+                if elem_attr(elem, "reversed").is_some() {
+                    let v = start.map_or(0, |s| s + 1);
+                    hints.push(("counter-reset".to_string(), format!("reversed(list-item) {v}")));
+                } else if let Some(s) = start {
+                    hints.push(("counter-reset".to_string(), format!("list-item {}", s - 1)));
+                }
+            }
+            if tag == "li"
+                && let Some(val) = elem_attr(elem, "value").and_then(|v| html_signed_int_prefix(&v))
+            {
+                hints.push(("counter-set".to_string(), format!("list-item {val}")));
             }
         }
         _ => {
@@ -7029,22 +7139,47 @@ fn html_valign_to_vertical_align(valign: &str) -> Option<String> {
     }
 }
 
-/// R1700：HTML4 `<ol/ul/li type>` 属性值 → CSS list-style-type 关键字（CSS2 App D）。
-/// ol type: 1/a/A/i/I → decimal/lower-alpha/upper-alpha/lower-roman/upper-roman；
-/// ul/li type: disc/circle/square（li 也可取 ol 的序数类型）。非法值返回 None（忽略）。
+/// R1700：HTML4 `<ol/li type>` 序数属性值 → CSS list-style-type 关键字（CSS2 App D）。
+/// 1/a/A/i/I → decimal/lower-alpha/upper-alpha/lower-roman/upper-roman。
 /// 注意：type 大小写敏感（`a` vs `A` 是不同 list-style-type），故不 to_lowercase。
-fn html_list_type_attr(attr: &str) -> Option<&'static str> {
+fn html_ordinal_list_type(attr: &str) -> Option<&'static str> {
     match attr.trim() {
         "1" => Some("decimal"),
         "a" => Some("lower-alpha"),
         "A" => Some("upper-alpha"),
         "i" => Some("lower-roman"),
         "I" => Some("upper-roman"),
+        _ => None,
+    }
+}
+
+/// 刀k457：HTML4 `<ul/li type>` 标记属性值 → CSS list-style-type 关键字。规范表现
+/// 提示选择器带 `i` 标记（html.spec rendering.html#preshints `ul[type=disc i]`）——
+/// ASCII 大小写不敏感；none 形补齐（R1700 旧函数缺）。非法值返回 None（忽略）。
+fn html_marker_list_type(attr: &str) -> Option<&'static str> {
+    match attr.trim().to_ascii_lowercase().as_str() {
+        "none" => Some("none"),
         "disc" => Some("disc"),
         "circle" => Some("circle"),
         "square" => Some("square"),
         _ => None,
     }
+}
+
+/// 刀k457：ol start/li value 属性前导有符号整数解析（html.spec 无符号/有符号整数
+/// 属性通用词法——左裁空白＋可选符号＋ASCII 数字段，尾缀丢弃；语料 `10xyz`/
+/// `10e10` 枚举形同前导整数）。无数字段返回 None（属性不映射）。
+fn html_signed_int_prefix(attr: &str) -> Option<i64> {
+    let s = attr.trim();
+    let (sign, digits) = match s.strip_prefix('-') {
+        Some(rest) => (-1i64, rest),
+        None => (1i64, s.strip_prefix('+').unwrap_or(s)),
+    };
+    let end = digits.find(|c: char| !c.is_ascii_digit()).unwrap_or(digits.len());
+    if end == 0 {
+        return None;
+    }
+    digits[..end].parse::<i64>().ok().map(|v| sign * v)
 }
 
 fn html_body_link_color(doc: &Document) -> Option<String> {

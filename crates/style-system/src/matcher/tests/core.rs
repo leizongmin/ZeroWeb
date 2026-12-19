@@ -257,23 +257,25 @@ fn attr_selector(name: &str, matcher: AttributeMatcher) -> Selector {
     }
 }
 
-/// CSS Selectors §6.3：属性值选择器大小写敏感性由文档语言决定。
-/// HTML 不敏感（`[title="es"]` 匹配 `title="ES"`），XML/XHTML 敏感（不匹配）。
-/// 验证 WPT attribute-value-selector-007（HTML 不敏感）与 008/009（XHTML 敏感）语义。
+/// HTML Standard §4.16.2：属性值缺省大小写语义——`title` ∉ legacy ASCII CI
+/// 清单（清单仅 lang/type/… 46 名），HTML 文档值敏感；XML/XHTML 文档一律敏感
+///（WPT lists-styles class 碰撞对为 driving；007 的 HTML 不敏感口径系 CSS2
+/// 时代，现代 Chrome 同判 FAIL）。
+/// <https://html.spec.whatwg.org/multipage/semantics-other.html#case-sensitivity-of-selectors>
 #[test]
 fn test_matches_attribute_case_sensitivity_html_vs_xml() {
     let (mut doc, _html, _body, div, _p) = make_test_dom();
     doc.set_attribute(div, "title", "ES");
 
-    // HTML 模式（content_is_xml = false，默认）：大小写不敏感
+    // HTML 模式（content_is_xml = false，默认）：值大小写敏感
     assert!(!doc.content_is_xml(), "默认 doc 应为 HTML 模式");
     assert!(
-        matches_selector(
+        !matches_selector(
             &doc,
             div,
             &attr_selector("title", AttributeMatcher::Exact("es".to_string()))
         ),
-        "HTML 模式：[title=\"es\"] 应匹配 title=\"ES\"（大小写不敏感）"
+        "HTML 模式：[title=\"es\"] 不应匹配 title=\"ES\"（值大小写敏感）"
     );
     assert!(
         matches_selector(
@@ -364,7 +366,8 @@ fn test_matches_attribute_case_insensitive_flag_i() {
 }
 
 /// Selectors Level 4 `[attr=val s]`：`s` 修饰符强制大小写敏感，覆盖文档语言默认。
-/// 在 HTML 模式（默认大小写不敏感）下，`s` 应让 `[title="es"]` 不匹配 `title="ES"`。
+/// HTML 模式缺省已值敏感（刀k457 翻面），`s` 仍钉规范强制敏感语义（含 XML 模式等
+/// 更宽缺省面）。
 fn attr_selector_cs(name: &str, matcher: AttributeMatcher) -> Selector {
     Selector {
         complex: ComplexSelector {
@@ -387,20 +390,20 @@ fn attr_selector_cs(name: &str, matcher: AttributeMatcher) -> Selector {
 fn test_matches_attribute_case_sensitive_flag_s() {
     let (mut doc, _html, _body, div, _p) = make_test_dom();
     doc.set_attribute(div, "title", "ES");
-    // HTML 模式（content_is_xml = false，默认大小写不敏感）。
+    // HTML 模式（content_is_xml = false，缺省已值敏感）。
     assert!(!doc.content_is_xml(), "默认 doc 应为 HTML 模式");
 
-    // HTML 基线：无修饰符大小写不敏感，[title="es"] 匹配 title="ES"。
+    // HTML 基线：title ∉ legacy CI 清单 → 缺省值敏感，[title="es"] 不匹配 title="ES"。
     assert!(
-        matches_selector(
+        !matches_selector(
             &doc,
             div,
             &attr_selector("title", AttributeMatcher::Exact("es".to_string()))
         ),
-        "HTML 基线：无修饰符 [title=\"es\"] 应匹配 title=\"ES\"（大小写不敏感）"
+        "HTML 基线：无修饰符 [title=\"es\"] 不应匹配 title=\"ES\"（值大小写敏感）"
     );
 
-    // `s` 修饰符：强制大小写敏感，覆盖 HTML 默认 → 不匹配。
+    // `s` 修饰符：强制大小写敏感，语义与缺省一致 → 仍不匹配。
     assert!(
         !matches_selector(
             &doc,
@@ -436,6 +439,69 @@ fn test_matches_attribute_case_sensitive_flag_s() {
             &attr_selector_cs("class", AttributeMatcher::Includes("Active".to_string()))
         ),
         "[class~=\"Active\" s] 应匹配 class=\"Btn Active\""
+    );
+}
+
+/// legacy CI 清单语义的命名空间维度：`type` ∈ HTML Standard §4.16.2 清单，HTML
+/// 命名空间元素上值匹配 ASCII 不敏感；SVG 命名空间元素上同属性一律值敏感
+///（driving：WPT attribute-case value-case-sensitivity-svg 三子测）。
+/// <https://html.spec.whatwg.org/multipage/semantics-other.html#case-sensitivity-of-selectors>
+#[test]
+fn test_matches_attribute_legacy_ci_html_namespace_only() {
+    let mut doc = Document::new();
+    let root = doc.root();
+    let html_el = doc.create_element("div");
+    doc.set_attribute(html_el, "type", "FOO");
+    doc.append_child(root, html_el).unwrap();
+    let svg_el = doc.create_element_ns("http://www.w3.org/2000/svg", "a");
+    doc.set_attribute(svg_el, "type", "FOO");
+    doc.append_child(root, svg_el).unwrap();
+
+    let sel = Selector {
+        complex: ComplexSelector {
+            parts: vec![(
+                CompoundSelector {
+                    type_selector: None,
+                    subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        name: "type".to_string(),
+                        matcher: AttributeMatcher::Exact("foo".to_string()),
+                        case: AttrCaseModifier::Default,
+                    })],
+                },
+                None,
+            )],
+        },
+    };
+
+    // HTML 命名空间元素：type 在清单内 → `[type="foo"]` 匹配 `type="FOO"`。
+    assert!(
+        matches_selector(&doc, html_el, &sel),
+        "[type=\"foo\"] 应匹配 HTML 元素的 type=\"FOO\"（legacy CI 清单）"
+    );
+    // SVG 命名空间元素：清单语义不适用 → 值敏感，不匹配。
+    assert!(
+        !matches_selector(&doc, svg_el, &sel),
+        "[type=\"foo\"] 不应匹配 SVG 元素的 type=\"FOO\"（非 HTML 命名空间一律敏感）"
+    );
+    // 大小写一致时 SVG 元素同样匹配（敏感语义不排斥精确相等）。
+    let sel_exact = Selector {
+        complex: ComplexSelector {
+            parts: vec![(
+                CompoundSelector {
+                    type_selector: None,
+                    subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        name: "type".to_string(),
+                        matcher: AttributeMatcher::Exact("FOO".to_string()),
+                        case: AttrCaseModifier::Default,
+                    })],
+                },
+                None,
+            )],
+        },
+    };
+    assert!(
+        matches_selector(&doc, svg_el, &sel_exact),
+        "[type=\"FOO\"] 应匹配 SVG 元素的 type=\"FOO\"（精确相等）"
     );
 }
 
@@ -1505,20 +1571,21 @@ fn test_matches_validation_pseudo_classes_r3284() {
     );
 }
 
-/// DashMatch (`|=`) 在 XML 模式下也应大小写敏感（WPT attribute-value-selector-009）。
+/// DashMatch (`|=`) 大小写敏感：title ∉ legacy CI 清单故 HTML 缺省敏感，XML
+/// 模式一律敏感（WPT attribute-value-selector-009 钉 XML 面）。
 #[test]
 fn test_matches_attribute_dashmatch_case_sensitivity_xml() {
     let (mut doc, _html, _body, div, _p) = make_test_dom();
     doc.set_attribute(div, "title", "ES");
 
-    // HTML 模式：[title|="es"] 匹配 "ES"（大小写不敏感，"ES" 整体匹配）
+    // HTML 模式：[title|="es"] 不匹配 "ES"（值大小写敏感）
     assert!(
-        matches_selector(
+        !matches_selector(
             &doc,
             div,
             &attr_selector("title", AttributeMatcher::DashMatch("es".to_string()))
         ),
-        "HTML 模式：[title|=\"es\"] 应匹配 title=\"ES\""
+        "HTML 模式：[title|=\"es\"] 不应匹配 title=\"ES\"（值大小写敏感）"
     );
 
     // XML 模式：[title|="es"] 不匹配 "ES"（大小写敏感）

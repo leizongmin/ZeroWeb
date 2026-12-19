@@ -409,6 +409,9 @@ pub struct CounterActionValue {
     /// R2473：i64（原 i32）—— CSS 计数器值在规范上无界，CJK counter 测试用 10^16 量级
     /// counter-reset（simp/trad-chinese 等），i32 会静默溢出丢弃声明。i64 覆盖到 ~9.2×10^18。
     pub value: Option<i64>,
+    /// `reversed(name)` 形（css-lists-3 §counter-reset：仅 counter-reset 文法
+    /// 合法——列表 reversed 序计数；counter-increment/counter-set 无此形）。
+    pub reversed: bool,
 }
 
 /// 解析单个计数器操作值。
@@ -435,7 +438,29 @@ pub fn parse_counter_action(input: &str) -> Option<CounterActionValue> {
     } else {
         None
     };
-    Some(CounterActionValue { name, value })
+    Some(CounterActionValue {
+        name,
+        value,
+        reversed: false,
+    })
+}
+
+/// `reversed(name)` 形拆解：关键字 ASCII 大小写不敏感（CSS 关键字词法），括号内
+/// <counter-style-name>（custom-ident 文法——css-wide 关键字/none/default 排除，
+/// 不含括号形）。css-lists-3 §counter-reset。
+/// <https://drafts.csswg.org/css-lists-3/#counter-reset>
+fn reversed_counter_name(token: &str) -> Option<&str> {
+    let open = token.find('(')?;
+    let inner = token.get(open + 1..token.len().checked_sub(1)?)?;
+    if !token[..open].eq_ignore_ascii_case("reversed")
+        || !token.ends_with(')')
+        || inner.contains('(')
+        || inner.contains(')')
+        || !is_counter_name(inner)
+    {
+        return None;
+    }
+    Some(inner)
 }
 
 fn is_counter_name(name: &str) -> bool {
@@ -481,6 +506,7 @@ pub fn parse_counter_list(input: &str) -> Option<Vec<CounterActionValue>> {
         result.push(CounterActionValue {
             name: name.to_string(),
             value,
+            reversed: false,
         });
     }
     if result.is_empty() {
@@ -504,6 +530,26 @@ pub fn parse_counter_list_with_sibling(input: &str, sibling: Option<(u64, u64)>)
     let mut result = Vec::new();
     let mut iter = tokens.iter().copied().peekable();
     while let Some(name) = iter.next() {
+        // `reversed(name)` 形（css-lists-3 §counter-reset 专属——reversed 序计数；
+        // counter-increment 文法无此形，apply 站 counter-increment 臂拒 reversed
+        // 位，本解析供 reset/increment 双属性共用）。整数位可省（缺省 0——
+        // 序列化站 default），后随整数 token 消费。
+        // <https://drafts.csswg.org/css-lists-3/#counter-reset>
+        if let Some(inner) = reversed_counter_name(name) {
+            let value = match iter.peek().copied() {
+                Some(t) if t.parse::<i64>().is_ok() => {
+                    iter.next();
+                    t.parse::<i64>().ok()
+                }
+                _ => None,
+            };
+            result.push(CounterActionValue {
+                name: inner.to_string(),
+                value,
+                reversed: true,
+            });
+            continue;
+        }
         if !is_counter_name(name) {
             return None;
         }
@@ -515,8 +561,9 @@ pub fn parse_counter_list_with_sibling(input: &str, sibling: Option<(u64, u64)>)
             }
             // math 形守卫：函数形必含 `(`，custom-ident 不含——名后跟名形
             // （counter-increment-computed `myCounter otherCounter -8`）此前
-            // 误吞名 token 送 parse_math_function 整拒。
-            Some(t) if t.contains('(') => {
+            // 误吞名 token 送 parse_math_function 整拒。`reversed(` 形同理留给
+            // 下一轮名 token 臂（混形 `section reversed(chapter) 3`）。
+            Some(t) if t.contains('(') && reversed_counter_name(t).is_none() => {
                 let expr = parse_math_function(t)?;
                 if !calc_expr_is_number(&expr) {
                     return None;
@@ -544,6 +591,7 @@ pub fn parse_counter_list_with_sibling(input: &str, sibling: Option<(u64, u64)>)
         result.push(CounterActionValue {
             name: name.to_string(),
             value,
+            reversed: false,
         });
     }
     if result.is_empty() {
@@ -596,6 +644,7 @@ pub fn parse_counter_list_grammar(input: &str) -> Option<Vec<CounterActionValue>
         result.push(CounterActionValue {
             name: name.to_string(),
             value: None,
+            reversed: false,
         });
     }
     if result.is_empty() {

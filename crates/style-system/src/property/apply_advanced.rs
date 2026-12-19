@@ -1790,6 +1790,11 @@ pub fn apply_advanced_property_value(
         }
         "counter-increment" => {
             if let Some(v) = values::parse_counter_list_with_sibling(value, sibling) {
+                // `reversed(` 形仅 counter-reset 文法合法（css-lists-3 §counter-reset
+                // / §counter-increment）——解析器供双属性共用，本臂拒 reversed 位。
+                if v.iter().any(|a| a.reversed) {
+                    return false;
+                }
                 style.counter_increment = v;
                 return true;
             }

@@ -857,9 +857,13 @@ fn test_attribute_dash_match() {
 }
 
 #[test]
-fn test_attribute_exact_match_case_insensitive_html() {
-    // CSS-Selectors §6.3：HTML 文档中属性值选择器对 ASCII 大小写不敏感。
-    // WPT attribute-value-selector-007 assert：`[lang="es"]` 应匹配 `lang="ES"`。
+fn test_attribute_value_html_legacy_ci_list() {
+    // HTML Standard §4.16.2「Case-sensitivity of selectors」：HTML 命名空间元素上
+    // legacy ASCII CI 清单内属性（lang/type/…）的**值**匹配大小写不敏感；清单外
+    // 属性（title/class/id，quirks 下也敏感）一律值敏感。driving：WPT
+    // css3-selectors-lang-024 `[lang|='es']` 匹配 `lang="ES"`；lists-styles
+    // class 大小写碰撞对（清单外）。
+    // <https://html.spec.whatwg.org/multipage/semantics-other.html#case-sensitivity-of-selectors>
     let (mut doc, nodes) = make_nested_dom();
     let child1 = nodes[2]; // span
     doc.set_attribute(child1, "lang", "ES");
@@ -879,19 +883,45 @@ fn test_attribute_exact_match_case_insensitive_html() {
             )],
         },
     };
+    // lang ∈ legacy CI 清单 → 值匹配 ASCII 不敏感。
     assert!(
         matches_selector(&doc, child1, &mk(AttributeMatcher::Exact("es".to_string()))),
-        "[lang=\"es\"] should match lang=\"ES\" (ASCII case-insensitive in HTML)"
+        "[lang=\"es\"] should match lang=\"ES\" (lang is a legacy ASCII CI attribute)"
     );
     assert!(
         matches_selector(&doc, child1, &mk(AttributeMatcher::DashMatch("es".to_string()))),
-        "[lang|=\"es\"] should match lang=\"ES\" (case-insensitive dash-match)"
+        "[lang|=\"es\"] should match lang=\"ES\" (CI dash-match)"
     );
-    // 大小写不敏感但仍要求精确匹配（不含前缀语义）：es-MX 不匹配 [lang=\"es\"] Exact
+    // CI 之外仍要求精确匹配（不含前缀语义）：es-MX 不匹配 [lang=\"es\"] Exact。
     doc.set_attribute(child1, "lang", "es-MX");
     assert!(
         !matches_selector(&doc, child1, &mk(AttributeMatcher::Exact("es".to_string()))),
         "[lang=\"es\"] Exact must not match lang=\"es-MX\" (exact, no prefix)"
+    );
+    // title ∉ legacy CI 清单 → 值匹配大小写敏感（对照面）。
+    doc.set_attribute(child1, "title", "ES");
+    let mk_title = |matcher: AttributeMatcher| Selector {
+        complex: ComplexSelector {
+            parts: vec![(
+                CompoundSelector {
+                    type_selector: None,
+                    subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        name: "title".to_string(),
+                        matcher,
+                        case: AttrCaseModifier::Default,
+                    })],
+                },
+                None,
+            )],
+        },
+    };
+    assert!(
+        !matches_selector(&doc, child1, &mk_title(AttributeMatcher::Exact("es".to_string()))),
+        "[title=\"es\"] must not match title=\"ES\" (title is not in the legacy CI list)"
+    );
+    assert!(
+        matches_selector(&doc, child1, &mk_title(AttributeMatcher::Exact("ES".to_string()))),
+        "[title=\"ES\"] should match title=\"ES\" (exact)"
     );
 }
 
