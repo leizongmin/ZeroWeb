@@ -38546,6 +38546,80 @@
     try { rg351[kKey351] = cont351; rg351[rKey351] = root351; } catch (_e351c) {}
     return root351;
   }
+  // 刀k445（wptfyi-dom ranges 止血，2026-12-19）：**条目级键缓存**——R260/R262/R263
+  // 三处 adjust 扫描的键域比对（handle/sel 字符串）此前对每个条目每次变异现读
+  // `cont.__zwHandle`/`cont.__zwSelector`/文本容器的 `parentNode.__zwSelector`
+  // （proxy get trap 全链，~0.5-2.5µs/读；k445 v8 探针实测 R262 removeDiv
+  // ~14µs/条目、R263 insertDiv ~7.5µs/条目 vs 刀后 R260 ~0.25µs/条目——
+  // Range-mutations dataChange/replaceData 每测 ~15 次结构 op × 注册表随测试数
+  // 线性涨＝页 270s 预算截断 1500/2808 的主体；dead=0 实证页窗内 GC 不回收，
+  // 刀127 WeakRef 压实不触发）。键串按 (条目, 容器版本) 缓存：`_rka<slot>` 锚容器
+  // identity、`_rkc<slot>` = {h, os, ph, ps}（h/os = 容器自身 handle/sel；ph/ps =
+  // 文本容器父 handle/sel——R260 sel 域消费 ps/ph，R262/R263 own-key 比对消费
+  // h/os；defineProperty 非枚举——#40 内部槽禁入页面 for-in 判官集）。容器被
+  // setStart/R262/R191 族重写 → identity 失配现算回填（R351 根缓存同款语义）。
+  // `__zwIsText`/`__zwChildIndex` **不缓存**——live-list shift 会原地重章（part05
+  // `_zwChildIndex = i`），命中后现读保新鲜。R352 判定表（_zwRemovedSels/
+  // _zwRemovedHandles）随摘除/回挂动态变化，**判定不过缓存**——只缓存键输入，
+  // 表查询每次现查（`_zwDeadContainer352k`）。
+  // 已知残差：迭代器根原地重 sel 章（part04 `_itRoot.__zwSelector = sel`）期间缓存
+  // sel 滞后至容器版本变化——dom/ranges+nodes+domparsing 电池 F 恒等为门。
+  function _zwKeysOfCached(rgK, contK, slotK) {
+    var aKeyK = slotK === 0 ? '_rka0' : '_rka1';
+    var cKeyK = slotK === 0 ? '_rkc0' : '_rkc1';
+    if (rgK[aKeyK] === contK) {
+      var cHitK = rgK[cKeyK];
+      if (cHitK != null) return cHitK;
+    }
+    var hK = null, osK = null, phK = null, psK = null, iTK = false;
+    try {
+      hK = (typeof contK.__zwHandle === 'string') ? contK.__zwHandle : null;
+      osK = (typeof contK.__zwSelector === 'string') ? contK.__zwSelector : null;
+      iTK = contK.__zwIsText === true;
+      if (iTK) {
+        var cpK = contK.parentNode;
+        if (cpK) {
+          if (typeof cpK.__zwSelector === 'string') psK = cpK.__zwSelector;
+          else if (typeof cpK.__zwHandle === 'string') phK = cpK.__zwHandle;
+        }
+      }
+    } catch (_eK445k) {}
+    var freshK = { h: hK, os: osK, ph: phK, ps: psK, iT: iTK };
+    try {
+      Object.defineProperty(rgK, aKeyK,
+        { value: contK, enumerable: false, configurable: true, writable: true });
+      Object.defineProperty(rgK, cKeyK,
+        { value: freshK, enumerable: false, configurable: true, writable: true });
+    } catch (_eK445kc) {}
+    return freshK;
+  }
+  // 刀k445：R352 键入缓存变体——判定语义逐字同 `_zwDeadContainer352`（标记表查询 +
+  // 祖先链上行均现查），仅容器自身 `__zwSelector`/`__zwHandle` 两次 trap 读换
+  // 条目级缓存键。rg 缺席 → 原函数兜底。
+  function _zwDeadContainer352k(rgK2, contK2, slotK2) {
+    if (!contK2) return false;
+    var kk2 = null;
+    try { kk2 = rgK2 ? _zwKeysOfCached(rgK2, contK2, slotK2) : null; } catch (_eK445d) {}
+    if (kk2 == null) return _zwDeadContainer352(contK2);
+    var sK2 = kk2.os, hK2 = kk2.h;
+    if (sK2 != null && _zwRemovedSels[sK2]) return true;
+    if (hK2 != null && _zwRemovedHandles[hK2]) return true;
+    // 祖先链（plain 表上行——同原函数；标记态动态，不走缓存）。
+    if (hK2 != null && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+      var hopsK2 = 0, linkK2 = _zwNodeParent[hK2];
+      while (linkK2 && hopsK2++ < 64) {
+        if (linkK2.parentSel != null && _zwRemovedSels[linkK2.parentSel]) return true;
+        var phK2 = linkK2.parentHandle;
+        if (phK2 != null) {
+          if (_zwRemovedHandles[phK2]) return true;
+          linkK2 = _zwNodeParent[phK2];
+          continue;
+        }
+        break;
+      }
+    }
+    return false;
+  }
   // R352（js-dom M4）：**removed 标记容器快道**——W6 探针实测 removeChild 对 60 条
   // stale 注册表仍 47.8ms（OFF 1.5ms）：被摘子树的旧 proxy `parentNode` 链在 host 快照
   // 侧**未断**（上行仍达 html），R351 根快道对「removed(新树节点) vs 旧条目容器」判
@@ -38622,7 +38696,11 @@
       // 仅 identity 可命中——O(1)/条目。键读只发生在「mutation 节点确有键」时
       //（handle/proxy 域，真实键比对才有语义）。
       var keyed260 = h260 != null || p260sel != null || p260ph != null;
-      var sameNode260 = function (cont) {
+      // 刀k445：条目级键缓存提升为模块级 `_zwKeysOfCached`（本函数 sel 域消费
+      // ps/ph；R262/R263 own-key 比对同消费，见该处注记）。spec 同 R260：
+      // concept-node-replace-data 末段。
+      // https://dom.spec.whatwg.org/#concept-node-replace-data
+      var sameNode260 = function (cont, rgK260, slotK260) {
         if (cont === node260) return true;
         // 刀94v5：mask 配对归一——range 端存页面传入的 masked proxy、数据变更闭包
         // 持 raw 工厂对象，identity 跨形失配致边界不调整（detachedTextNode.deleteData
@@ -38633,12 +38711,18 @@
         if (nr260v5 !== undefined && nr260v5 === cont) return true;
         if (!cont || !keyed260) return false;
         try {
-          if (h260 != null && typeof cont.__zwHandle === 'string' && cont.__zwHandle === h260) return true;
-          if ((p260sel != null || p260ph != null) && cont.__zwIsText
-            && cont.__zwChildIndex === p260idx && cont.parentNode) {
-            var cp260 = cont.parentNode;
-            if (p260sel != null && typeof cp260.__zwSelector === 'string') return cp260.__zwSelector === p260sel;
-            if (p260ph != null && typeof cp260.__zwHandle === 'string') return cp260.__zwHandle === p260ph;
+          var ck260 = rgK260 ? _zwKeysOfCached(rgK260, cont, slotK260) : null;
+          var ckH260 = ck260 ? ck260.h : ((typeof cont.__zwHandle === 'string') ? cont.__zwHandle : null);
+          if (h260 != null && ckH260 === h260) return true;
+          // sel 域：缓存父键先筛（命中前零条目 trap 读），命中后才现读
+          // isText/childIndex/父——谓词合取与旧序同值（isText/childIndex 不入
+          // 缓存，父键优先级 sel>ph 与旧 if/else 同形）。
+          if ((p260sel != null || p260ph != null)
+              && ((p260sel != null && ck260 != null && ck260.ps === p260sel)
+                  || (p260ph != null && p260sel == null && ck260 != null && ck260.ph === p260ph))
+              && cont.__zwIsText
+              && cont.__zwChildIndex === p260idx && cont.parentNode) {
+            return true;
           }
         } catch (_e260c) {}
         return false;
@@ -38657,10 +38741,11 @@
         if (cr260v6 !== undefined && cr260v6 === node260) return true;
         var nr260v6 = _zwMaskRawOf(node260);
         if (nr260v6 !== undefined && nr260v6 === cont) return true;
-        if (!sameNode260(cont)) return false;
+        if (!sameNode260(cont, rg351, slot351)) return false;
         // R352：removed 标记容器快道（键命中后的跨树防误判）；R351 根验证同此——
         // 身份族已在上方短路返回，见 _zwDeadContainer352 文档。
-        if (_zwDeadContainer352(cont)) return false;
+        // 刀k445：键入缓存变体（判定表/祖先链现查不变）。
+        if (_zwDeadContainer352k(rg351, cont, slot351)) return false;
         return _zwEntryRootOf(rg351, cont, slot351) === nodeRoot260;
       };
       // 刀127（wptfyi-dom s10k152，2026-12-02）：hedge 消零印记快筛——容器已被对冲
@@ -38672,6 +38757,14 @@
       // phase13 实证 adjust 逐条目 µs 级键读是第 1 鲸（E=224 窗 adjR+adjI ≈1.6s）。
       // 印记只在消零时打、re-register 时解除——活条目零影响；快照真移除条目
       //（slice45/46 门）不打印记，dead352/removed 表既有语义不变。
+      // 刀k445：adj 谓词提出循环——旧形态在循环体内逐条目新建 adj260 闭包
+      //（~8k 分配/变异 op，纯 GC 压力零语义差）。
+      var _adjOne260 = function (rgA260, cont, off, slotA260) {
+        if (!sameNode260Verified(cont, rgA260, slotA260)) return off;
+        if (off <= offset260) return off;
+        if (off <= offset260 + count260) return offset260;
+        return off + insertLen260 - count260;
+      };
       var _d127has = (typeof _zwHCDeadHas === 'function') ? _zwHCDeadHas : null;
       for (var i260 = 0; i260 < regs260.length; i260++) {
         var rg260 = regs260[i260];
@@ -38688,19 +38781,13 @@
         // ① off ≤ offset 不动；② offset < off ≤ offset+count → 收到 offset
         //（被替换区间内的边界点折叠到替换起点——非 offset+insertLen）；
         // ③ off > offset+count → + insertLen − count。
-        var adj260 = function (cont, off, slot351) {
-          if (!sameNode260Verified(cont, rg260, slot351)) return off;
-          if (off <= offset260) return off;
-          if (off <= offset260 + count260) return offset260;
-          return off + insertLen260 - count260;
-        };
         try {
           // offset accessor（part06 _makeRange R183）恒读 _base 槽——写 _base
           // 即生效；_mode.kind==='node'（selectNode 形态）的现算路径不受影响
-          //（其 _base 只是 fallback）。
-          rg260._startOffsetBase = adj260(rg260.startContainer,
+          //（其 _base 只是 fallback）。刀k445：谓词经循环外 `_adjOne260`。
+          rg260._startOffsetBase = _adjOne260(rg260, rg260.startContainer,
             rg260._startOffsetBase != null ? rg260._startOffsetBase : rg260.startOffset, 0);
-          rg260._endOffsetBase = adj260(rg260.endContainer,
+          rg260._endOffsetBase = _adjOne260(rg260, rg260.endContainer,
             rg260._endOffsetBase != null ? rg260._endOffsetBase : rg260.endOffset, 1);
         } catch (_e260r) {}
       }
@@ -38756,21 +38843,25 @@
         try { phPre262 = typeof oldParentPre262.__zwHandle === 'string' ? oldParentPre262.__zwHandle : null; } catch (_e262ph) {}
         try { psPre262 = typeof oldParentPre262.__zwSelector === 'string' ? oldParentPre262.__zwSelector : null; } catch (_e262ps) {}
       }
-      var preNode262 = function (cont) {
-        if (cont === removed262) return true;
-        if (!cont) return false;
+      // 刀k445：键读走条目级缓存 `_zwKeysOfCached`（rg/容器/slot 三参穿透）——
+      // 比对语义逐字保留（typeof 守卫 ⇔ 缓存值非 null；h/s 各自独立回退序同旧）。
+      var preNode262 = function (rgP, contP, slotP) {
+        if (contP === removed262) return true;
+        if (!contP) return false;
         try {
-          if (hPre262 != null && typeof cont.__zwHandle === 'string' && cont.__zwHandle === hPre262) return true;
-          if (sPre262 != null && typeof cont.__zwSelector === 'string' && cont.__zwSelector === sPre262) return true;
+          var ckP = _zwKeysOfCached(rgP, contP, slotP);
+          if (hPre262 != null && ckP.h === hPre262) return true;
+          if (sPre262 != null && ckP.os === sPre262) return true;
         } catch (_e262pc) {}
         return false;
       };
-      var preParent262 = function (cont) {
-        if (cont === oldParentPre262) return true;
-        if (!cont || !keyedPre262) return false;
+      var preParent262 = function (rgP, contP, slotP) {
+        if (contP === oldParentPre262) return true;
+        if (!contP || !keyedPre262) return false;
         try {
-          if (phPre262 != null && typeof cont.__zwHandle === 'string') return cont.__zwHandle === phPre262;
-          if (psPre262 != null && typeof cont.__zwSelector === 'string') return cont.__zwSelector === psPre262;
+          var ckP2 = _zwKeysOfCached(rgP, contP, slotP);
+          if (phPre262 != null && ckP2.h != null) return ckP2.h === phPre262;
+          if (psPre262 != null) return ckP2.os === psPre262;
         } catch (_e262pc) {}
         return false;
       };
@@ -38790,12 +38881,12 @@
         }
         try {
           var scPre262 = rgPre262.startContainer;
-          if (scPre262 && !_zwDeadContainer352(scPre262)
-              && (preNode262(scPre262) || preParent262(scPre262)
+          if (scPre262 && !_zwDeadContainer352k(rgPre262, scPre262, 0)
+              && (preNode262(rgPre262, scPre262, 0) || preParent262(rgPre262, scPre262, 0)
                   || _zwEntryRootOf(rgPre262, scPre262, 0) === ensureRmRoot262())) { preHit262 = true; break; }
           var ecPre262 = rgPre262.endContainer;
-          if (ecPre262 && !_zwDeadContainer352(ecPre262)
-              && (preNode262(ecPre262) || preParent262(ecPre262)
+          if (ecPre262 && !_zwDeadContainer352k(rgPre262, ecPre262, 1)
+              && (preNode262(rgPre262, ecPre262, 1) || preParent262(rgPre262, ecPre262, 1)
                   || _zwEntryRootOf(rgPre262, ecPre262, 1) === ensureRmRoot262())) { preHit262 = true; break; }
         } catch (_e262pre) {}
       }
@@ -38858,28 +38949,8 @@
       // OPTIMIZATION（editing-compat 簇 A，2026-10-30）：键命中分级根校验——identity
       // / handle 命中必为同一节点（handle 全局唯一不复用），跨树巧合不可能，免根校验；
       // 仅 sel 键（可跨文档同值）保留 `_zwRangeRootDiffers`（rmRoot 惰性）。R350 语义
-      // 保留。
-      var sameNode262Verified = function (cont) {
-        if (cont === removed262) return true;
-        // 刀94v5：mask 配对归一（同 sameNode260——childList 域双向保险，现状两侧
-        // 同形 masked 为主；数据域实证跨形失配机制，此处预防性对齐）。
-        var cr262v5 = _zwMaskRawOf(cont);
-        if (cr262v5 !== undefined && cr262v5 === removed262) return true;
-        var nr262v5 = _zwMaskRawOf(removed262);
-        if (nr262v5 !== undefined && nr262v5 === cont) return true;
-        if (!cont) return false;
-        var keyHit262n = false, viaSel262n = false;
-        try {
-          if (h262 != null && typeof cont.__zwHandle === 'string' && cont.__zwHandle === h262) {
-            keyHit262n = true;
-          } else if (s262 != null && typeof cont.__zwSelector === 'string' && cont.__zwSelector === s262) {
-            keyHit262n = true;
-            viaSel262n = true;
-          }
-        } catch (_e262c) { return false; }
-        if (!keyHit262n) return false;
-        return viaSel262n ? !_zwRangeRootDiffers(cont, ensureRmRoot262()) : true;
-      };
+      // 保留。（刀k445b：原 per-hop 谓词 `sameNode262Verified` 并入下方祖先链 memo
+      // 判定循环——谓词序逐字保留。）
       // spec「node is removed node or a descendant of it」——沿 parentNode 上行
       //（128 跳防环；proxy 域 parentNode 经 trap 返父 proxy，identity 由父级
       // sameNode262 判定）。
@@ -38892,34 +38963,78 @@
         if (!cont) return false;
         // R352：removed 标记容器快道（见 _zwDeadContainer352 文档）——容器在已摘
         // 子树 → 其祖先链不含本次 removed 的活树节点，直接 false。
-        if (_zwDeadContainer352(cont)) return false;
+        // 刀k445：键入缓存变体（判定表/祖先链仍现查）。
+        if (_zwDeadContainer352k(rg351, cont, slot351)) return false;
         // 根门改惰性（同上）——条目容器全 null/键 miss 形态不触发根游走。
         if (_zwEntryRootOf(rg351, cont, slot351) !== ensureRmRoot262()) return false;
-        var cur = cont, hops = 0;
-        while (cur && hops++ < 128) {
-          if (sameNode262Verified(cur)) return true;
-          try { cur = cur.parentNode; } catch (_e262u) { return false; }
+        // 刀k445b：**祖先链 memo**——上行 walk 每 hop 的 sameNode262Verified 含
+        // __zwHandle/__zwSelector trap 读（v8 探针 removeDiv 14µs/条目主体）。链按
+        // (条目, 容器版本) 缓存 `_rkh<slot>` = {a: 容器, n: [hop...], k: [{h,os}...]}；
+        // 容器被 R262 重写 → identity 失配现走回填。失效完备性与 R351 同构：任何
+        // 使祖先链变化的移除（含移动的 remove 段）都按 spec pre-remove 规则重写了
+        // 该子树内条目的容器 → identity 锚同步失效；链上兄弟增删不变祖先序。
+        // hop 键在回填时经 trap 现读一次，判定阶段纯 plain 比较（identity/mask/键
+        // 与 sameNode262Verified 同谓词序；sel 键命中保留根校验）。
+        var mKey262b = slot351 === 0 ? '_rkh0' : '_rkh1';
+        var memo262b = null;
+        try { memo262b = rg351[mKey262b]; } catch (_e262mr) {}
+        if (!(memo262b && memo262b.a === cont)) {
+          var n262b = [], k262b = [];
+          var cur262b = cont, g262b = 0;
+          while (cur262b && g262b++ < 128) {
+            n262b.push(cur262b);
+            var hB262 = null, osB262 = null;
+            try {
+              hB262 = (typeof cur262b.__zwHandle === 'string') ? cur262b.__zwHandle : null;
+              osB262 = (typeof cur262b.__zwSelector === 'string') ? cur262b.__zwSelector : null;
+            } catch (_e262bk) {}
+            k262b.push({ h: hB262, os: osB262 });
+            try { cur262b = cur262b.parentNode; } catch (_e262bu) { break; }
+          }
+          memo262b = { a: cont, n: n262b, k: k262b };
+          try { rg351[mKey262b] = memo262b; } catch (_e262bm) {}
+        }
+        for (var mi262 = 0; mi262 < memo262b.n.length; mi262++) {
+          var hop262 = memo262b.n[mi262];
+          if (hop262 === removed262) return true;
+          var crM262 = _zwMaskRawOf(hop262);
+          if (crM262 !== undefined && crM262 === removed262) return true;
+          var nrM262 = _zwMaskRawOf(removed262);
+          if (nrM262 !== undefined && nrM262 === hop262) return true;
+          var kkM262 = memo262b.k[mi262];
+          var keyHitM262 = false, viaSelM262 = false;
+          if (h262 != null && kkM262.h === h262) keyHitM262 = true;
+          else if (s262 != null && kkM262.os != null && kkM262.os === s262) {
+            keyHitM262 = true; viaSelM262 = true;
+          }
+          if (keyHitM262) {
+            if (viaSelM262 && _zwRangeRootDiffers(hop262, ensureRmRoot262())) continue;
+            return true;
+          }
         }
         return false;
       };
       // OPTIMIZATION（editing-compat 簇 A，2026-10-30）：同 insert 侧——identity
       // / handle 命中免根校验（handle 全局唯一），仅 sel 键保留（rmRoot 惰性）。
       // R350/R352 语义保留：dead 快道仍在键命中后、根校验前。
-      var sameParent262Verified = function (cont) {
+      // 刀k445：键读走条目级缓存（rg/slot 三参穿透）；比对与判定序逐字保留。
+      var sameParent262Verified = function (cont, rgS, slotS) {
         if (cont === oldParent262) return true;
         if (!cont || !keyed262) return false;
         var keyHit262p = false, viaSel262p = false;
         try {
-          if (ph262 != null && typeof cont.__zwHandle === 'string' && cont.__zwHandle === ph262) {
+          var ckS = _zwKeysOfCached(rgS, cont, slotS);
+          if (ph262 != null && ckS.h != null && ckS.h === ph262) {
             keyHit262p = true;
-          } else if (ps262 != null && typeof cont.__zwSelector === 'string' && cont.__zwSelector === ps262) {
+          } else if (ps262 != null && ckS.os != null && ckS.os === ps262) {
             keyHit262p = true;
             viaSel262p = true;
           }
         } catch (_e262pc) { return false; }
         if (!keyHit262p) return false;
         // R352：removed 标记容器快道（键命中后的跨树防误判——见 _zwDeadContainer352）。
-        if (_zwDeadContainer352(cont)) return false;
+        // 刀k445：键入缓存变体。
+        if (_zwDeadContainer352k(rgS, cont, slotS)) return false;
         return viaSel262p ? !_zwRangeRootDiffers(cont, ensureRmRoot262()) : true;
       };
       // 刀127：全路径循环同印记快筛（预筛首命中即进全路径，死条目在此二次跳过——
@@ -38944,7 +39059,7 @@
             rg262._startOffsetBase = oldIndex262;
             rg262._mode = null;
             rg262._rzk0 = oldParent262; rg262._rzr0 = ensureRmRoot262();
-          } else if (sameParent262Verified(rg262.startContainer)) {
+          } else if (sameParent262Verified(rg262.startContainer, rg262, 0)) {
             // ② 边界在 oldParent 且 offset > oldIndex → −1。
             var so262 = rg262._startOffsetBase != null ? rg262._startOffsetBase : rg262.startOffset;
             if (so262 > oldIndex262) rg262._startOffsetBase = so262 - 1;
@@ -38954,7 +39069,7 @@
             rg262._endOffsetBase = oldIndex262;
             rg262._mode = null;
             rg262._rzk1 = oldParent262; rg262._rzr1 = ensureRmRoot262();
-          } else if (sameParent262Verified(rg262.endContainer)) {
+          } else if (sameParent262Verified(rg262.endContainer, rg262, 1)) {
             var eo262 = rg262._endOffsetBase != null ? rg262._endOffsetBase : rg262.endOffset;
             if (eo262 > oldIndex262) rg262._endOffsetBase = eo262 - 1;
           }
@@ -39002,12 +39117,15 @@
       try { phPre263 = typeof newParentPre263.__zwHandle === 'string' ? newParentPre263.__zwHandle : null; } catch (_e263ph) {}
       try { psPre263 = typeof newParentPre263.__zwSelector === 'string' ? newParentPre263.__zwSelector : null; } catch (_e263ps) {}
       var keyedPre263 = phPre263 != null || psPre263 != null;
-      var preParent263 = function (cont) {
-        if (cont === newParentPre263) return true;
-        if (!cont || !keyedPre263) return false;
+      // 刀k445：键读走条目级缓存 `_zwKeysOfCached`（rg/容器/slot 三参穿透）——
+      // 比对语义逐字保留（typeof 守卫 ⇔ 缓存值非 null）。
+      var preParent263 = function (rgP3, contP3, slotP3) {
+        if (contP3 === newParentPre263) return true;
+        if (!contP3 || !keyedPre263) return false;
         try {
-          if (phPre263 != null && typeof cont.__zwHandle === 'string') return cont.__zwHandle === phPre263;
-          if (psPre263 != null && typeof cont.__zwSelector === 'string') return cont.__zwSelector === psPre263;
+          var ckP3 = _zwKeysOfCached(rgP3, contP3, slotP3);
+          if (phPre263 != null && ckP3.h != null) return ckP3.h === phPre263;
+          if (psPre263 != null) return ckP3.os === psPre263;
         } catch (_e263pc) {}
         return false;
       };
@@ -39027,9 +39145,9 @@
         }
         try {
           var scPre263 = rgPre263.startContainer;
-          if (scPre263 && !_zwDeadContainer352(scPre263) && preParent263(scPre263)) { preHit263 = true; break; }
+          if (scPre263 && !_zwDeadContainer352k(rgPre263, scPre263, 0) && preParent263(rgPre263, scPre263, 0)) { preHit263 = true; break; }
           var ecPre263 = rgPre263.endContainer;
-          if (ecPre263 && !_zwDeadContainer352(ecPre263) && preParent263(ecPre263)) { preHit263 = true; break; }
+          if (ecPre263 && !_zwDeadContainer352k(rgPre263, ecPre263, 1) && preParent263(rgPre263, ecPre263, 1)) { preHit263 = true; break; }
         } catch (_e263pre) {}
       }
       if (!preHit263) return;
@@ -39112,17 +39230,20 @@
       // link-miss 落 R155 全 registry 反查，物化热循环 O(n²) 主源，消融见上）；仅
       // sel 键（可跨文档同值）保留根校验且 insRoot 惰性计算。R350/R351/R352 语义
       // 保留：dead 快道仍最先、sel 键命中仍过缓存根比较。
+      // 刀k445：键读走条目级缓存 `_zwKeysOfCached`；R352 判定用键入缓存变体；
+      // 比对与判定序逐字保留。
       var sameParent263Verified = function (cont, rg351, slot351) {
         if (!cont) return false;
         // R352：removed 标记容器快道（先于键读——见 _zwDeadContainer352 文档）。
-        if (_zwDeadContainer352(cont)) return false;
+        if (_zwDeadContainer352k(rg351, cont, slot351)) return false;
         if (cont === newParent263) return true;
         if (!keyed263) return false;
         var viaHandle263 = false;
         try {
-          if (ph263 != null && typeof cont.__zwHandle === 'string' && cont.__zwHandle === ph263) {
+          var ckS3 = _zwKeysOfCached(rg351, cont, slot351);
+          if (ph263 != null && ckS3.h != null && ckS3.h === ph263) {
             viaHandle263 = true;
-          } else if (ps263 != null && typeof cont.__zwSelector === 'string' && cont.__zwSelector === ps263) {
+          } else if (ps263 != null && ckS3.os != null && ckS3.os === ps263) {
             if (_zwEntryRootOf(rg351, cont, slot351) !== ensureInsRoot263()) return false;
           } else {
             return false;
