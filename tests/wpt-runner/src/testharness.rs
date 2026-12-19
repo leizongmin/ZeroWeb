@@ -5598,6 +5598,13 @@ pub const NET_API_CORPUS_SUBDIRS: &[&str] = &[
     // 余面（dangling-markup / embedded-credentials / redirect-to-url-with-
     // credentials）深导航基建面不入本轮，余量挂账。
     "fetch/security",
+    // wptfyi-network fetch/api 残量刀（2026-12-19）：根级 idlharness.https.any.js
+    // ——fetch API 接口一致性面（WebIDLParser/idlharness 纯 JS 判据链＋
+    // /interfaces/{fetch,referrer-policy,html,dom}.idl fetch_spec 四件，无 py
+    // 端点依赖）。walker 非递归（fetch/metadata 先例）＝根级仅此一文件，九族
+    // 子目录由上方显式条目承接不重复；helper 与 idl 由 20-net-api-compat.sh
+    // fetch_raw 同 pin 拉取。
+    "fetch/api",
     // wptfyi-network fetch 小块七块导入预勘刀（刀fsmall，2026-12-13）：fetch/ 顶层
     // 余量小块五目录（语料 fetch-small-blocks-subset.sh，pin `315976933`；data-urls/
     // content-type/h1-parsing 既有导入）。CE 判据面＝gzip/br 静态资源 CE 透明解码
@@ -5833,7 +5840,15 @@ fn net_api_case_skipped(relative: &str, source: &str) -> bool {
     let name = relative.rsplit('/').next().unwrap_or(relative);
     // M1a：`.htm` 老式命名与 `.html` 同 skip 口径（manual 交互面既有口径的
     // 形态对齐——xhr send-authentication-*-manual.htm 等）。
-    if name.ends_with("-manual.html") || name.ends_with("-manual.htm") || name.starts_with("idlharness.") {
+    if name.ends_with("-manual.html") || name.ends_with("-manual.htm") {
+        return true;
+    }
+    // idlharness blanket skip（M0 期 WebIDLParser 语料缺失记账）收窄（2026-12-19
+    // fetch/api 残量刀）：仅放行 `fetch/api/` 前缀——parser 判据链已由
+    // 20-net-api-compat.sh 落盘（webidl2.js cp 成 WebIDLParser.js，dom-subset
+    // 先例）＋ /interfaces/{fetch,referrer-policy,html,dom}.idl 四件；其余域
+    // （websockets/xhr/dom 顶层 idlharness）维持挂账（idl_test deps 域 IDL 未拉）。
+    if name.starts_with("idlharness.") && !relative.starts_with("fetch/api/") {
         return true;
     }
     // net-api M5-S1：websockets `.https.*` 案需安全上下文 + TLS wss 端点（上游 ?wss
