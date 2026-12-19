@@ -876,6 +876,11 @@ pub(crate) fn route_fetch_trickle(
     let count = count.min(128);
     let body = "TEST_TRICKLE\n".repeat(count);
     let mut headers = wpt_pipe_headers(query);
+    // 逐块交付标记（与 xhr trickle 臂同形——finite 模型折叠逐块延迟，块数经
+    // `x-zero-body-chunks` 保真；fetch response.body 派生流按 N 块渐进读，
+    // stream-response「Retrieve body progressively」≥2 块断言面）。fetch 桥
+    // 消费剥离，JS 不可见。
+    headers.push(("x-zero-body-chunks".into(), count.to_string()));
     headers.push(("content-type".into(), "text/plain".into()));
     wpt_add_fetch_metadata(&mut headers, req, 200);
     Some(Ok(zero_engine::fetch_bridge::FetchResponse {

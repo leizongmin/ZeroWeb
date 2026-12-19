@@ -9341,7 +9341,29 @@
             };
             return bs;
           })()
-        : _bodyToStream(source));
+        // net-api M4-S21：wire 逐块交付标记（trickle.py `x-zero-body-chunks`——
+        // finite 模型，响应一次到位、块数保真）。response.body 派生流按 N 块
+        // 渐进读（stream-response「Retrieve body progressively」面——上游逐块
+        // 到达语义折叠为整段体均分：块尺寸 floor(len/N)，末块补足，与 XHR fill
+        // 侧 part03 rs(3) 臂同形）。未标记/单块走 _bodyToStream 单 chunk。
+        : (target._bodyChunks != null && target._bodyChunks > 1
+          ? (function () {
+              var bytes = source instanceof Uint8Array ? source : _zw_utf8_encode(source || '');
+              var n = target._bodyChunks;
+              var chunkSize = Math.floor(bytes.length / n) || 1;
+              return new ReadableStream({
+                start: function (controller) {
+                  for (var cI = 0; cI < n; cI++) {
+                    var from = cI * chunkSize;
+                    if (from >= bytes.length) break;
+                    var upto = (cI === n - 1) ? bytes.length : Math.min(from + chunkSize, bytes.length);
+                    controller.enqueue(bytes.slice(from, upto));
+                  }
+                  controller.close();
+                }
+              });
+            })()
+          : _bodyToStream(source)));
     var originalGetReader = stream.getReader;
     stream._zwIsByteStream = true; // net-api M4-S1：response body 为字节流（fetch spec——byob getReader 面）
     stream.getReader = function () {
