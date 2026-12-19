@@ -5,6 +5,14 @@
 >   1. **回退止血**：定位并修复 `css/css-color (-448)`、`css/css-flexbox (-341)`、`css/css-fonts (-249)` 的 12-15 → 12-18 回归。
 >   2. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（覆盖 777/2,693，缺口 **6,267**）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 
+**2026-12-19 12:1x · 优先事项 2 高分母扩面勘形定谳＋runner 通道修刀＝s419（es_module split_statements braceless 控制头续行）**
+
+- **勘形（四套件缺口分解，wptfyi 12-18 快照 × CI artifact 对账）**：grid 缺口 6,267 全在引擎/截断面——corpus 完整（CI 3,891 html 拉齐），未覆盖 1,916 文件仅持 3 子测（reftest 形 grid-lanes 1,791 不入 testharness 通道）；截断签名 33 文件缺 3,169 = abspos 两族 32 页 ×99（每页 rec=1/100）+1。css-transforms 未覆盖 827 文件持 0 子测＝纯引擎域零语料缺。css-text 真扩面唯 query-variant-ization（~1,042，text-spacing-trim-combinations 单页变体路径，runner 无变体管道）。selectors 真扩面 = attribute-case 两 iframe 页 1,483（semantics.html 955 + syntax.html 528，`<iframe` skip 规则拦——runner 无子文档管道，feature 级）。**结论：四套件「语料缺口」实为引擎缺 + runner 通道缺，指令前提修正。**
+- **根因（本地探针四级二分：链路探针→最小 import→原 dep inline 化→行号定位）**：页面 = inline `<script type="module">` import support js；fonts.ready/timer 均正常、模块体全不执行；`size is not defined` @行39 定谳——`crates/script-sandbox/src/es_module.rs split_statements` 深度 0 换行双切把 braceless `for (const size of colSizes)` 头/体切出，次遍发射逐句补 `;`＝头体空语句化、体句顶层化裸引用头内 const → ReferenceError，模块体整体夭折零注册（checkLayout 永不挂载）。同括号同行写形全库无恙＝唯 braceless 另起行书式触发。
+- **修刀（单件 +153−1，crates/script-sandbox/src/es_module.rs）**：s419 `statement_continues_across_newline`（控制头 `)` 收尾 for/for await/if/while/switch/catch 及 else 前缀头；`else`/`do`/`try`/`finally` 完整 token 收尾；表达式续位收尾 `,=( [.?:+-*%&|^<>!~` 与 `=>`；`do…while` ASI 完整形与 `perform(` 标识符前缀撞名不续）挂 newline 分支首条件，4 新钉（split 三态 + execute_module 端到端 total===570）。残余限制（深度 0 跨行表达式非续位中段收尾 → V8 parse 兜底）FIXME 同 file 既有口径。
+- **实测（本地 release runner @fix）**：positioned-grid-descendants 001-016 + orthogonal 001-016 全 32 页 **3,200 子测注册、0 Timeout**（CI 原态 = 32 recorded + 3,168 缺失假 Timeout）；Pass 0/Fail 3,200 全 `width expected X but got 0`＝abspos 静态位 shrink-to-fit 宽度引擎缺口暴露（下一刀，F→P 净增候选 ≥3,168）。sandbox es_module 149 测全绿、fmt OK、clippy 干净。
+- **挂账**：12-26 周报核两族 CI recorded 恢复 100/页（Timeout 面 32→0）；abspos static-position width=0 引擎刀（layout-engine 域，单刀净增候选全库最大）；selectors iframe 通道/css-text variant-ization 为 feature 级扩面非单刀，缓。
+
 **2026-12-19 11:2x · 优先事项 1 回退止血落库＝CI 预算截断修刀＝commit **e3f1ca2ae**（已推・三分片提额・12-26 周报回补验证位）**
 
 - **改动**：`tests/wpt-runner/ci-shards.yml` 三分片（css-face-a/css-face-b/css-v2-face-c）各新增 `script_timeout: 600000`——12-18 周报三目录回退（css-color −448/css-fonts −249/css-flexbox −341）即 DC-3 定谳的 90s 缺省页预算截断，color-computed-hsl/test_font_family_parsing/position-absolute-013 三页所在分片原无该字段走 90000 缺省；weekly.yml 既有 `matrix.shard.script_timeout || 90000` 通道直接生效，未动 workflow。

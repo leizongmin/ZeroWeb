@@ -3069,6 +3069,73 @@ fn statement_scan_has_top_level_await(statement: &str) -> bool {
     false
 }
 
+// s419：深度 0 换行位语句续行判定。扫描器按 `;`/换行双切（见 [`split_statements`]），
+// braceless 控制语句头行尾（上游 WPT 依赖 positioned-grid-descendants.js 实证书写形
+// `for (const size of colSizes)\n  colOffsets.push(size + …);`）在头/体行界被切出后，
+// 次遍发射逐句补 `;`——头独立成句的体被空语句 `;` 占位，体句顶层化后裸引用头内
+// `const` 绑定 → ReferenceError（模块体整体夭折、零测试注册）。行尾 token 依 JS 文法
+// 「头语法必带后随语句/块」判定续行：
+// - 控制头 `)` 收尾且语句以 for/for await/if/while/switch/catch 开头（或 else 前缀——
+//   `else if (…)` 头形）；
+// - `else`/`do`/`try`/`finally` 完整 token 收尾（块/语句必需位）；
+// - 表达式续位收尾（`,`/运算符/`(`/`[`/`.`/`=>`/`?`/`:`——标签/三元/箭头/成员链跨行）。
+// 排除 `do` 的 `)` 收尾形：`do {…} while (x)` 已完整（ASI 位），续行反破文法。
+// 残余限制：深度 0 跨行表达式的非续位中段收尾（`a = b ?\nc\n: d` 的 `c` 收尾形）不
+// 续行——emit `;` 后 V8 parse 兜底 SyntaxError（同 [`slash_starts_regex`] 既有「残余
+// 限制」口径），语料无钉面 FIXME。
+// https://tc39.es/ecma262/#sec-asi
+fn statement_continues_across_newline(statement: &str) -> bool {
+    let t = statement.trim_end();
+    if t.is_empty() {
+        return false;
+    }
+    let ident_tail = |rest: &str| {
+        rest.chars()
+            .next_back()
+            .is_none_or(|c| c.is_alphanumeric() || c == '_' || c == '$')
+    };
+    // 控制头形：`)` 收尾 + 控制关键字开头（词边界守卫排除 `perform(` 类标识符前缀撞名）。
+    if t.ends_with(')') {
+        let start = t.trim_start().to_ascii_lowercase();
+        let stripped = start
+            .strip_prefix("for await")
+            .map(|rest| rest.trim_start())
+            .unwrap_or(start.as_str());
+        let is_head = ["for", "if", "while", "switch", "catch"].iter().any(|k| {
+            stripped.strip_prefix(k).is_some_and(|rest| {
+                !rest
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$')
+            })
+        }) || stripped.starts_with("else");
+        if is_head {
+            return true;
+        }
+    }
+    // 块/语句必需关键字收尾：前缘非标识符组成（`xdo` 非关键字）且尾缘词界完整。
+    for kw in ["else", "do", "try", "finally"] {
+        if let Some(rest) = t.strip_suffix(kw) {
+            let head_ok = rest
+                .trim_end()
+                .chars()
+                .next_back()
+                .is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == '$'));
+            if head_ok && ident_tail(rest) {
+                return true;
+            }
+        }
+    }
+    // 表达式续位收尾（`=>` 先于 `=`/`>` 单字判定）。
+    if t.ends_with("=>") {
+        return true;
+    }
+    matches!(
+        t.chars().next_back(),
+        Some(',' | '=' | '(' | '[' | '.' | '?' | ':' | '+' | '-' | '*' | '%' | '&' | '|' | '^' | '<' | '>' | '!' | '~')
+    )
+}
+
 pub(crate) fn split_statements(source: &str) -> Vec<String> {
     let mut stmts = Vec::new();
     let mut current = String::new();
@@ -3302,7 +3369,8 @@ pub(crate) fn split_statements(source: &str) -> Vec<String> {
             // 守卫三条件与Gate：import/export 开头 + specifier 字面量收尾 + 前瞻
             // `with {`（`with (obj)` legacy 语句形不续行）。
             if ch == '\n'
-                && (statement_ends_with_from(statement)
+                && (statement_continues_across_newline(&current)
+                    || statement_ends_with_from(statement)
                     || statement_continues_with_attributes(statement, &chars[index..]))
             {
                 current.push(ch);
@@ -5996,6 +6064,90 @@ import('./dep.js').then(function () { __zw_report('dep-ok'); }, function (e) { _
         // `from` 前缀非标识符边界不误判（`platformfrom` 整词）。
         let glued = "var platformfrom = 1;\nvar x = 2;";
         assert_eq!(split_statements(glued).len(), 2, "glued={glued:?}");
+    }
+
+    // s419：braceless 控制语句头/体行界不得切分。上游 WPT 依赖
+    // positioned-grid-descendants.js 实证书写形（`for (const size of …)` 头行尾 +
+    // 体另起行）：旧实现按深度 0 换行双切，头独立成句后发射补 `;`——体空语句化、
+    // 体句顶层化裸引用头内 const → ReferenceError「size is not defined」，模块体
+    // 整体夭折零测试注册（css-grid abspos 两族 32 页 3,168 子测 CI 全部
+    // rec=1/100 Timeout 的根因）。控制头/块关键字/表达式续位收尾判续行，
+    // `do…while` ASI 完整形不续。
+    #[test]
+    fn test_split_statements_braceless_loop_body_continues() {
+        let src = concat!(
+            "for (const size of colSizes)\n",
+            "  colOffsets.push(size + colOffsets[colOffsets.length - 1]);\n",
+            "var done = 1;",
+        );
+        let stmts = split_statements(src);
+        assert_eq!(stmts.len(), 2, "stmts={stmts:?}");
+        assert!(stmts[0].starts_with("for (const size of colSizes)"), "stmts={stmts:?}");
+        assert!(stmts[0].contains("colOffsets.push"), "stmts={stmts:?}");
+        assert_eq!(stmts[1], "var done = 1", "stmts={stmts:?}");
+    }
+
+    #[test]
+    fn test_split_statements_else_if_head_and_arrow_block_continue() {
+        // else-if 链头与箭头体换行块（同族语法类）：头行收尾须与后随语句合并。
+        let src = "if (a)\n  b();\nelse if (c)\n  d();\nvar done = 1;";
+        let stmts = split_statements(src);
+        // if 头+体一句、else-if 头+体一句（`else if` 头续行）；发射序相邻，
+        // else 子句跨行绑定前 if——文法有效。
+        assert_eq!(stmts.len(), 3, "stmts={stmts:?}");
+        assert_eq!(stmts[0], "if (a)\n  b()", "stmts={stmts:?}");
+        assert_eq!(stmts[1], "else if (c)\n  d()", "stmts={stmts:?}");
+        assert_eq!(stmts[2], "var done = 1", "stmts={stmts:?}");
+        // 箭头函数体换行块：`=>` 收尾续行（旧形态 `const f = () =>;;` 函数值丢失）。
+        let arrow = "var f = () =>\n{ return 1; };\nvar done = 2;";
+        let stmts = split_statements(arrow);
+        assert_eq!(stmts.len(), 2, "stmts={stmts:?}");
+        assert!(stmts[0].contains("return 1;"), "stmts={stmts:?}");
+        assert_eq!(stmts[1], "var done = 2", "stmts={stmts:?}");
+    }
+
+    #[test]
+    fn test_split_statements_do_while_and_ident_prefix_dont_continue() {
+        // `do…while(x)` ASI 完整形（`)` 收尾但语句已完整）不续行——续行反破文法。
+        let dowhile = "do{x++}while(x<3)\nvar done = 1;";
+        let stmts = split_statements(dowhile);
+        assert_eq!(stmts.len(), 2, "stmts={stmts:?}");
+        assert_eq!(stmts[0], "do{x++}while(x<3)", "stmts={stmts:?}");
+        // `)` 收尾的普通表达式语句不续（标识符前缀撞名守卫：`perform(` 非 for 头）。
+        let call = "perform(1)\nvar done = 1;";
+        let stmts = split_statements(call);
+        assert_eq!(stmts.len(), 2, "stmts={stmts:?}");
+        assert_eq!(stmts[0], "perform(1)", "stmts={stmts:?}");
+    }
+
+    #[test]
+    fn test_module_braceless_for_loop_body_evaluates() {
+        // 端到端：braceless for-of 累加（上游 positioned-grid-descendants.js 的
+        // colOffsets/rowOffsets 构建形）——旧形态下体空语句化，total 恒 0 且
+        // 体句 ReferenceError 使模块求值整体失败。
+        let mut sb = EsModuleSandbox::new().unwrap();
+        sb.register_module(
+            "https://a.test/dep.js",
+            concat!(
+                "const colSizes = [5, 200, 300, 65];\n",
+                "const colOffsets = [0];\n",
+                "for (const size of colSizes)\n",
+                "  colOffsets.push(size + colOffsets[colOffsets.length - 1]);\n",
+                "export const total = colOffsets[colOffsets.length - 1];\n",
+                "export const ran = true;",
+            ),
+        );
+        let r = sb
+            .execute_module(
+                "import{total,ran}from\"./dep.js\";export const out=(total===570&&ran)?'ok':'broken';",
+                Some("https://a.test/entry.js"),
+            )
+            .unwrap();
+        assert!(
+            r.namespace_json.contains("\"out\":\"ok\""),
+            "namespace={}",
+            r.namespace_json
+        );
     }
 
     #[test]
