@@ -11629,7 +11629,11 @@
             response._bodyBytes = null;
             response._bodyText = null;
           }
-          _zwConsumeResponseSetCookie(response, hopUrl || url);
+          // credentials omit 不消费 Set-Cookie（fetch spec HTTP fetch——omit 模式
+          // 响应 Set-Cookie 被忽略不入 jar；cookies.any「Omit mode: no cookie is
+          // stored」面——omit 存 e=5 后 include 查 x-request-cookie 缺席）。
+          //   https://fetch.spec.whatwg.org/#http-fetch
+          if (credentials !== 'omit') _zwConsumeResponseSetCookie(response, hopUrl || url);
           if (typeof globalThis.__zwServiceWorkerFetchSettled === 'function') {
             try { globalThis.__zwServiceWorkerFetchSettled(); } catch (_eSwFetchSettled) {}
           }
@@ -11699,7 +11703,9 @@
             response._bodyBytes = null;
             response._bodyText = null;
           }
-          _zwConsumeResponseSetCookie(response, hopUrl);
+          // credentials omit 不消费 Set-Cookie（finishFetch 同门——跳链中跳
+          // Set-Cookie 同样被忽略；cookies.any omit 双腿面同形）。
+          if (credentials !== 'omit') _zwConsumeResponseSetCookie(response, hopUrl);
           if (typeof globalThis.__zwServiceWorkerFetchSettled === 'function') {
             try { globalThis.__zwServiceWorkerFetchSettled(); } catch (_eSwFetchSettled) {}
           }
