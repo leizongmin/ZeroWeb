@@ -2700,97 +2700,100 @@ pub fn run_fs_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<H
         .collect()
 }
 
-/// Run the pinned upstream WebAssembly jsapi window subset
-/// （page-wasm goal M1 / DC-1）。结构同 [`run_fs_cases`]：固定清单 + META script
-/// 自动解析 + [`any_js_window_wrapper`] window 变体执行。
-///
-/// wptfyi-runtime DC-2：无 META 缺省双变体源追加 dedicated worker 腿
-/// （`.any.worker.js` 键，encoding 通道同款分道）。
+/// Exclusion predicate for `wasm/jsapi/` full recursive scan: skips non-test
+/// helper/resource directories, ESM-integration module pages without bundle
+/// support, and multi-realm iframe/window.open harness pages.
+fn wasm_jsapi_case_skipped(relative: &str, source: &str) -> bool {
+    if relative.contains("/resources/")
+        || relative.contains("/esm-integration/")
+        || relative.contains("/functions/")
+        || relative.contains("/custom-descriptors/")
+        || relative.ends_with("-manual.html")
+        || relative.ends_with("-ref.html")
+    {
+        return true;
+    }
+    if relative.ends_with(".html") && !source.contains("testharness.js") {
+        return true;
+    }
+    source.contains("window.open(") || source.contains("SharedWorker(")
+}
+
+/// Run the full upstream `wasm/jsapi/` corpus (recursive directory scan of
+/// `.any.js` with window + dedicatedworker legs, `.window.js`, and `.html`).
+/// Falls back to `WASM_CASES` if `wpt-data/wasm/jsapi/` is absent.
 pub fn run_wasm_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
     let harness_source = match read_corpus_to_string(wpt_root.join("resources/testharness.js")) {
         Ok(source) => source,
         Err(error) => {
-            return WASM_CASES
-                .iter()
-                .filter(|path| filter.is_none_or(|filter| path.contains(filter)))
-                .map(|path| {
-                    (
-                        (*path).to_string(),
-                        vec![HarnessSubtestResult {
-                            name: "load testharness.js".into(),
-                            status: HarnessStatus::Fail,
-                            message: Some(error.to_string()),
-                        }],
-                    )
-                })
-                .collect();
+            return vec![(
+                "resources/testharness.js".to_string(),
+                vec![HarnessSubtestResult {
+                    name: "load testharness.js".into(),
+                    status: HarnessStatus::Fail,
+                    message: Some(error.to_string()),
+                }],
+            )];
         }
     };
 
-    WASM_CASES
-        .iter()
-        .filter(|path| filter.is_none_or(|filter| path.contains(filter)))
-        .map(|path| {
-            let case_source = match read_corpus_to_string(wpt_root.join(path)) {
-                Ok(source) => source,
-                Err(error) => {
-                    return vec![(
-                        (*path).to_string(),
-                        vec![HarnessSubtestResult {
-                            name: "load WebAssembly case".into(),
-                            status: HarnessStatus::Fail,
-                            message: Some(error.to_string()),
-                        }],
-                    )];
-                }
+    let mut discovered: Vec<String> = Vec::new();
+    let jsapi_dir = wpt_root.join("wasm/jsapi");
+    if jsapi_dir.is_dir() {
+        let mut stack = vec![jsapi_dir];
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
             };
-            let case_dir = Path::new(path).parent().unwrap_or_else(|| Path::new(""));
-            let mut support_sources = Vec::new();
-            for script in wpt_meta_scripts(path, &case_source) {
-                let support_path = if let Some(root_relative) = script.strip_prefix('/') {
-                    wpt_root.join(root_relative)
-                } else {
-                    wpt_root.join(case_dir).join(&script)
-                };
-                match read_corpus_to_string(support_path) {
-                    Ok(source) => support_sources.push((script, source)),
-                    Err(error) => {
-                        return vec![(
-                            (*path).to_string(),
-                            vec![HarnessSubtestResult {
-                                name: format!("load WebAssembly support {script}"),
-                                status: HarnessStatus::Fail,
-                                message: Some(error.to_string()),
-                            }],
-                        )];
-                    }
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy().to_string();
+                if (name.ends_with(".any.js") || name.ends_with(".window.js") || name.ends_with(".html"))
+                    && let Ok(rel) = path.strip_prefix(wpt_root)
+                {
+                    discovered.push(rel.to_string_lossy().replace('\\', "/"));
                 }
             }
-            let support_refs = support_sources
-                .iter()
-                .map(|(name, source)| (name.as_str(), source.as_str()))
-                .collect::<Vec<_>>();
-            let html = any_js_window_wrapper(path, &support_refs, &case_source);
-            let results = run_testharness_html(wpt_root, path, &html, &harness_source, CASE_TIMEOUT);
-            let mut cases = vec![((*path).to_string(), results)];
-            // wptfyi-runtime DC-2（wasm worker 变体面）：encoding 通道同款 dedicated
-            // 腿——上报 `.any.worker.js` 键（对账映射 `.any.worker.html` 分母变体；
-            // jsapi 32 源全为无 META 缺省双变体形态，分道判定见
-            // [`crate::testharness_workers::dedicated_worker_variant`]）。
-            if crate::testharness_workers::dedicated_worker_variant(&case_source) {
-                let worker_key = path.replacen(".any.js", ".any.worker.js", 1);
-                let worker_results = crate::testharness_workers::run_any_js_dedicated_case_as(
-                    wpt_root,
-                    &worker_key,
-                    &worker_key,
-                    &harness_source,
-                );
-                cases.push((worker_key, worker_results));
-            }
-            cases
-        })
-        .collect::<Vec<Vec<(String, Vec<HarnessSubtestResult>)>>>()
-        .concat()
+        }
+        discovered.sort();
+    } else {
+        discovered.extend(WASM_CASES.iter().map(|s| (*s).to_string()));
+    }
+
+    let mut cases = Vec::new();
+    for path in discovered {
+        if filter.is_some_and(|f| !path.contains(f)) {
+            continue;
+        }
+        let Ok(case_source) = read_corpus_to_string(wpt_root.join(&path)) else {
+            continue;
+        };
+        if wasm_jsapi_case_skipped(&path, &case_source) {
+            continue;
+        }
+        if path.ends_with(".html") {
+            let results = run_testharness_html(wpt_root, &path, &case_source, &harness_source, CASE_TIMEOUT);
+            cases.push((path, results));
+            continue;
+        }
+        let results = run_any_js_window_case(wpt_root, &path, &case_source, &harness_source);
+        cases.push((path.clone(), results));
+        if path.ends_with(".any.js") && crate::testharness_workers::dedicated_worker_variant(&case_source) {
+            let worker_key = path.replacen(".any.js", ".any.worker.js", 1);
+            let worker_results = crate::testharness_workers::run_any_js_dedicated_case_as(
+                wpt_root,
+                &worker_key,
+                &worker_key,
+                &harness_source,
+            );
+            cases.push((worker_key, worker_results));
+        }
+    }
+    cases
 }
 
 /// Run the pinned upstream WebStorage window subset
