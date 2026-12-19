@@ -1,5 +1,7 @@
 # DOM 与 Shadow DOM控制面
 
+**2026-12-19 · P0 转向侦察：domparsing 周报缺口 10× 记账漂移定谳＋三线探勘（续判读席）：** 本地实测（现树 bin、×3、test-guard 包裹，evidence/p0-domparsing-recon/baseline-domparsing.log）：`testharness-domparsing` **3400P/80F/2T、95 页到访、108 页有结果**——较 k364（12-13）3101P 又 +300P，本地面健康。对账 weekly coverage-2026-12-18（346P/3558F、55 文件）：**all-F 页集合两侧吻合（本地 20 非 zz 页 ≈ 周报 25 全败文件）→ 分歧在「有 Pass 页」数：本地 84 vs 周报 30**，即周报 ZeroWeb 侧 domparsing 语料陈旧/枚举缺页（约少 54 文件），**3558 缺口约 3000 为记账伪影**；真引擎残差＝80F（stream-* 族 ~11 页、xhtml 5 页全败〔innerhtml-01/03、createContextualFragment、insert_adjacent_html——xhtml 通道面缺口〕、XMLSerializer 4F、DOMParser-xml-entities 4F、positional-methods 全败）＋本地适配裁掉的 ~420 子测（3482 vs 上游 3904）。次要：corpus 内残留 4 个 zz-k438 诊断页把 F 计入周报缺口（应清）。**下一步（遵 P0 三线）**：①周报侧 domparsing 重锚——与 wptfyi-data/自动化流核对周跑 clone 语料 vintage（fetch 脚本 pin 重取）后重算 domparsing 行（预期 ~3400P 量级入账）；②dom/nodes 扩面同法先对账 fetch 层缺口（本地 371 vs 上游 482）；③dom/ranges 抖动止血＝CharacterData/Range 变异热路吞吐刀（Range-mutations-dataChange ×3 预算内仅 1683 子测、±150 双峰抖动；runner 已 honor content=long 60s×乘数，缺口在热路耗时非预算配置，perf knife 须走 bench-gate）。
+
 > [!IMPORTANT]
 > **方向纠偏（2026-12-19，P0 — 立即生效）**
 > - **立即停止将 `docs/goal/wptfyi-dom/evidence/` 下的日志、电池产物与补丁文件提交入库**（遵守 `AGENTS.md`：长日志与测量仅留本地未跟踪 `evidence/`，禁止 `git add -f`），并减少多席 verifier/re-freeze 纯记账 commit。
