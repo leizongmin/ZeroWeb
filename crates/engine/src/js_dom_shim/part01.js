@@ -9438,7 +9438,10 @@
   function _zwCloneStreamChunk(chunk) {
     try {
       if (typeof DataView === 'function' && chunk instanceof DataView) {
-        return new DataView(chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength), 0, chunk.byteLength);
+        // 结构化克隆保型：整底层 buffer 独立拷贝 + 原 byteOffset/byteLength（HTML
+        // structured clone serialized view 形——response-clone「Offsets equal」面钉
+        // 非 0 byteOffset；slice 区间重建形 byteOffset=0 误伤）。
+        return new DataView(chunk.buffer.slice(0), chunk.byteOffset, chunk.byteLength);
       }
       if (typeof chunk.slice === 'function') return chunk.slice();
     } catch (_e) {}
