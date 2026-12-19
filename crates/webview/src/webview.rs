@@ -1765,6 +1765,12 @@ impl WebView {
             self.pipeline.set_image_no_ratio(image_no_ratio);
         }
         self.last_render = Some(self.absorb_render_result(&result));
+        // s425：批量边界渲染承载页内脚本排队的结构变更（createElement/appendChild
+        // 经共享 mutation 队列）——渲染后刷新布局 rect 快照（gBCR/offset* 回调读取
+        // 源）。此前快照停留在导航时点，动态插入元素几何恒空（positioned-grid
+        // descendants 族 3,200 子测 width=0 根因之一；take_probe 的 html 差分门因
+        // apply 已同步 cached_html 恒 no-op，不会经 refresh_if_html_changed 补刷）。
+        self.refresh_layout_rect_snapshot();
         Ok(true)
     }
 
@@ -3427,6 +3433,12 @@ impl WebView {
             self.cached_html = mutated;
             // s168c：基座就地换代（游标发布配对——见 sync_dom_html_bridge 文档）。
             self.sync_dom_html_bridge();
+            // s425：非批量路径的 apply 已就地渲染（批量期间 defer 到
+            // `end_script_batch` 统一渲染并刷新）——同点刷新布局 rect 快照，动态
+            // 插入元素的 gBCR/offset* 读不再停在导航时点。
+            if !self.script_batch_active {
+                self.refresh_layout_rect_snapshot();
+            }
         }
         // R379/pa2b：与 apply_pending_shared_mutations 同款换代通知（两步 apply 的结构
         // 批/样式批各通知一次——第二次 no-op 幂等，标记表已空）。T26（DF1-F1）：通知
