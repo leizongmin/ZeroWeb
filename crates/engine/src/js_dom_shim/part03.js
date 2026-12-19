@@ -37430,6 +37430,15 @@
     try {
       var _mIfaceTag = String(tag || '').toLowerCase();
       var _mIface = globalThis.__zwHtmlTagIface && globalThis.__zwHtmlTagIface[_mIfaceTag];
+      // 刀k462（wptfyi-dom 族J）：foreign ns 模板不走 HTMLTemplateElement 接口链
+      //（spec the-template-element——SVG ns `template` 是普通元素，无 content 界面；
+      // svg-template「fragment」脸：`"content" in template` 经原型链恒 true）。只收
+      // template 一_tag；其余 foreign tag 派型现状不动（HTML fallback 为既有缺口）。
+      if (_mIface === 'HTMLTemplateElement'
+          && snap.ns !== undefined
+          && snap.ns !== 'http://www.w3.org/1999/xhtml') {
+        _mIface = null;
+      }
       var _mProto = (_mIface && globalThis[_mIface] && globalThis[_mIface].prototype)
         || (globalThis.HTMLElement && globalThis.HTMLElement.prototype) || null;
       if (_mProto) Object.setPrototypeOf(node, _mProto);
@@ -37950,7 +37959,13 @@
     // 装配形态）是本工厂的 plain 对象，读 `template.content` 得 undefined →
     // `importNode(undefined)` TypeError（slots 簇聚类 1 的第二根因）。惰性 fragment：
     // 子 = childNodes 的 deep 克隆（克隆语义——fragment 子与模板子独立），nodeType 11。
-    if (tag === 'template') {
+    // 刀k462（wptfyi-dom 族J）：content 视图仅 HTML ns 模板——foreign ns（SVG/
+    // MathML）`<template>` 是普通元素（spec the-template-element；k298 同款门，
+    // part02:6334 / 本文件 40618 同语义）。接口错配使 createHTMLDocument 写链
+    // 产物 `"content" in template` 恒 true（svg-template「fragment」脸）。
+    // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+    if (tag === 'template'
+        && String(node.namespaceURI || '') === 'http://www.w3.org/1999/xhtml') {
       Object.defineProperty(node, 'content', {
         configurable: true,
         get: function () {

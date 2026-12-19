@@ -7014,7 +7014,12 @@
       // template-contents-owner-test-002 的 `createElement('template').content` 断言链）。
       // 惰性 fragment：childNodes 别名（内容动态面——appendChild 直写 el.childNodes），
       // ownerDocument 为独立 inert 文档（per-template，_makeDetachedDocument）。
-      if (String(tag || '').toLowerCase() === 'template') {
+      // 刀k462（wptfyi-dom 族J）：仅 HTML ns 模板——foreign ns（SVG/MathML）
+      // `<template>` 是普通元素无 content 视图（k298 同款门；createHTMLDocument
+      // 写链 SVG 模板 `"content" in` 恒 true＝svg-template「fragment」脸）。
+      // https://html.spec.whatwg.org/multipage/scripting.html#the-template-element
+      if (String(tag || '').toLowerCase() === 'template'
+          && String(el.namespaceURI || '') === 'http://www.w3.org/1999/xhtml') {
         Object.defineProperty(el, 'content', {
           configurable: true,
           get: function () {

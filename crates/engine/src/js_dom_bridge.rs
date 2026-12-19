@@ -5001,14 +5001,25 @@ fn parse_html_element_json_impl(
             cur = doc.parent_node(pid);
         }
         path_parts.reverse(); // 根→父（documentElement 在前）
+        // 刀k462（wptfyi-dom 族J）：foreign ns 透传——SVG/MathML 元素快照携带真实 ns
+        //（shim `_zwParseEl` 构造落 `_zwNs114` 槽，namespaceURI 特例 accessor 有章返
+        // 真值；`deep_entry_json` 刀②同款「HTML ns 归缺省不发」零字节膨胀）。此前快
+        // 照无 ns 通道，DOMParser 文档内 `<svg><template>` 的 template.namespaceURI
+        // 恒缺省 XHTML ns（svg-template「document」脸根因之一）。
+        let ns_field = if e.namespace() == "http://www.w3.org/1999/xhtml" {
+            String::new()
+        } else {
+            format!(",\"ns\":{}", json_str(e.namespace()))
+        };
         items.push(format!(
-            "{{\"tag\":{},\"id\":{},\"cls\":{},\"text\":{},\"outer\":{},\"path\":{},\"attrs\":{{{}}}}}",
+            "{{\"tag\":{},\"id\":{},\"cls\":{},\"text\":{},\"outer\":{},\"path\":{}{},\"attrs\":{{{}}}}}",
             json_str(&tag),
             json_str(&doc.get_attribute(id, "id").unwrap_or_default()),
             json_str(&doc.get_attribute(id, "class").unwrap_or_default()),
             json_str(&text),
             json_str(&outer),
             json_str(&path_parts.join("\u{1f}")),
+            ns_field,
             attrs_json.join(",")
         ));
     }

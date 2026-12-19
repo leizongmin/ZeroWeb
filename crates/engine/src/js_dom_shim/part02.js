@@ -5790,6 +5790,13 @@
     this.outerHTML = info.outer || '';
     this.innerHTML = _zwInnerFromOuter(this.outerHTML, tag);
     this._attrs = info.attrs || {};
+    // 刀k462（wptfyi-dom 族J）：快照 foreign ns 印章——Rust 快照 ns 字段（bridge
+    // `parse_html_element_json_impl` 刀k462 发射，SVG/MathML 非 HTML ns 才发）落
+    // `_zwNs114` 槽，namespaceURI 特例 accessor（下方刀114 overlay）无章缺省
+    // XHTML、有章返真值。此前快照元素 namespaceURI 恒 HTML ns——DOMParser 文档内
+    // `<svg><template>` 的 template.namespaceURI 读 XHTML（svg-template
+    // 「document」脸根因之一）。HTML 快照无该字段零赋值零变化。
+    if (info.ns) { try { this._zwNs114 = String(info.ns); } catch (_eK462ns) {} }
     // R112：祖先链（host path 字段——身份键数组，根→父，\x1f 分隔）。事件派发沿此链
     // 反查注册视图（WPT Event-dispatch-bubbles）。
     this._zwPath = info.path ? String(info.path).split('\x1f') : [];
@@ -5975,6 +5982,15 @@
       var tag = String((el && el.localName) || '');
       if (!tag) return el;
       var tif = globalThis.__zwHtmlTagIface && globalThis.__zwHtmlTagIface[tag.toLowerCase()];
+      // 刀k462（wptfyi-dom 族J）：foreign ns 模板不走 HTMLTemplateElement 接口链
+      //（spec the-template-element——SVG-ns `<template>` 是普通 SVG 元素；接口错
+      // 配使快照世界 `"content" in template` 恒 true，svg-template「document」第三
+      // 断言脸）。ns 印章缺省（HTML 快照）零变化。
+      if (tif === 'HTMLTemplateElement') {
+        var _k462Ns = null;
+        try { _k462Ns = (el && el._zwNs114) || null; } catch (_eK462if) { _k462Ns = null; }
+        if (_k462Ns && _k462Ns !== 'http://www.w3.org/1999/xhtml') tif = null;
+      }
       if (!tif) {
         if (typeof globalThis.__zwCeValidName === 'function' && globalThis.__zwCeValidName(tag)) {
           tif = 'HTMLElement';
@@ -5994,6 +6010,11 @@
           _114dn = _114names[_114i];
           _114Have[_114dn] = true;
           if (_114dn === '__proto__') continue;
+          // 刀k462（wptfyi-dom 族J）：`content` accessor 只属 HTMLTemplateElement
+          // 接口链（spec the-template-element contents 界面；HTMLElement/
+          // HTMLUnknownElement 桥不带——快照世界 `"content" in el` 对非模板恒
+          // false，svg-template「document」脸。模板桥保留 s287 getter 既有语义）。
+          if (_114dn === 'content' && tif !== 'HTMLTemplateElement') continue;
           var _114d = Object.getOwnPropertyDescriptor(_zwParseEl.prototype, _114dn);
           if (_114d) { try { Object.defineProperty(br, _114dn, _114d); } catch (_e114cp) {} }
         }

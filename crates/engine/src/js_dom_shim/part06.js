@@ -17368,6 +17368,51 @@
               try { if (!built.ownerDocument) _zwK91Set(built, 'ownerDocument',  doc); } catch (_eCcfOd) {}
               _zwSafePush(frag.childNodes, built);
             }
+            // 刀k462（wptfyi-dom 族J）：unclosed script already-started 章——spec
+            // #parsing-main-incdata EOF token 步（current node 是 script → set
+            // already started true），HTML fragment parsing 继承（
+            // unclosed-script-already-started 语料 face：CCF 产物 unclosed
+            // `<script>` 连接/改文/克隆均不得执行；章语义＝抑制引擎插入臂自动执行，
+            // closed script 零变化——external-scripts-async 语料「CCF inline 连接
+            // 同步执行」保持）。判定形＝输入扫描「末态在 script data」（RAWTEXT
+            // 近似：script data 仅 `</script` 出口；`<!--` 双逃逸陷阱语料无钉面
+            // FIXME）＋产物末子链终端为 SCRIPT（open element 栈顶＝末子链终端；
+            // RAWTEXT 吞并后无后继元素）。克隆传播走 s120 既有章拷贝（part03
+            // cloneNode 面免费）。
+            // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-incdata
+            var _k462InS = (function (s462) {
+              var i462 = 0, n462 = s462.length, inS462 = false;
+              while (i462 < n462) {
+                var lt462 = s462.indexOf('<', i462);
+                if (lt462 === -1) break;
+                var seg462 = s462.slice(lt462).toLowerCase();
+                if (inS462) {
+                  if (/^<\/script(?=[\s/>]|$)/.test(seg462)) { inS462 = false; i462 = lt462 + 8; continue; }
+                  i462 = lt462 + 1; continue;
+                }
+                if (/^<script(?=[\s/>]|$)/.test(seg462)) { inS462 = true; i462 = lt462 + 7; continue; }
+                i462 = lt462 + 1;
+              }
+              return inS462;
+            })(String(markup == null ? '' : markup));
+            if (_k462InS) {
+              (function _k462Stamp(cur462) {
+                if (!cur462) return;
+                var ks462 = null;
+                try { ks462 = cur462.childNodes; } catch (_eK462ck) { return; }
+                if (ks462 && ks462.length) {
+                  for (var k462 = ks462.length - 1; k462 >= 0; k462--) {
+                    if (ks462[k462] && ks462[k462].nodeType === 1) { _k462Stamp(ks462[k462]); return; }
+                  }
+                }
+                try {
+                  if (cur462.nodeType === 1
+                      && String(cur462.tagName || '').toUpperCase() === 'SCRIPT') {
+                    cur462.__zwFragNoExec = true;
+                  }
+                } catch (_eK462st) {}
+              })(frag.childNodes[frag.childNodes.length - 1]);
+            }
           } catch (_eCcf) {}
         }
         // R4100（encoding-legacy-mb M3 甄别）：解析产物同面裁决——深条目物化改工厂
