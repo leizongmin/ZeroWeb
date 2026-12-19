@@ -1909,7 +1909,7 @@ impl LayoutEngine {
         // 用过期值（absolute-replaced-width-037 族：两行 p 兄弟按单行算，abspos 静态位
         // 偏上 18px）。本 pass 按兄弟 margin-box 底重算（幂等，等价场景零变化）。
         if !abspos::subtree_has_float(&root_box) {
-            fix_abspos_static_position_y(&mut root_box, styles);
+            fix_abspos_static_position(&mut root_box, styles);
         }
 
         // 11.7c wptfyi-css 组F 布局刀2+3：position-area 区域定位（css-anchor-

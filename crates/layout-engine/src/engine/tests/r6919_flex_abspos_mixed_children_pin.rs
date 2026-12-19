@@ -2,7 +2,7 @@
 //! 语料 css-flexbox-1/abspos/position-absolute-002.html（9 容器域，容器 2..9 全 8
 //! 失败形）。css-flexbox-1 §4.1 唯一 flex item 求位 × CSS2 §10.3.7 块流静态位分域：
 //! 1. flex 容器的 abspos 子静态位＝「唯一 flex item」位，不落「前 in-flow 兄弟
-//!    margin-box 底」块流槽位（R4017 `fix_abspos_static_position_y` 对 flex 容器
+//!    margin-box 底」块流槽位（R4017 `fix_abspos_static_position` 对 flex 容器
 //!    豁免——旧值实证：容器 2..9 offsetTop got 60/60/20/100/…＝前兄弟主轴末端）；
 //! 2. flex 容器 abspos 子 auto margin 按 0，不吸收剩余空间（CSS2 §10.3.7 inset
 //!    全 auto → auto margins 置 0；flex-abspos-staticpos-margin-001..003 语料

@@ -1235,3 +1235,6 @@ mod r6943_multicol_abs_content_fragment_pin;
 ///（v-lr 直式）＋fieldset offset 恒 0 守卫（逐字同源；预修复 got 001 y
 /// 10/50、002 x 29/5、003 x 15/49）。
 mod r6944_fieldset_flex_baseline_pin;
+
+/// rk503c3 grid 容器 abspos 静态位 content-edge 臂钉测（css-grid-2 §10.2）。
+mod rk503c3_grid_abspos_static_pin;

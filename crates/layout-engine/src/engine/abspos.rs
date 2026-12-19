@@ -9,8 +9,10 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+use zero_css_parser::values::{AlignmentValue, LengthValue};
 use zero_dom::NodeId;
 use zero_style_system::ComputedStyle;
+use zero_style_system::property::types::JustifySelfValue;
 
 use crate::types::{GridGapGeometry, LayoutBox};
 
@@ -1176,11 +1178,27 @@ pub(super) fn resolve_abspos_against_nested_cb(
 /// 容器内纳入（top/bottom 均 auto 的静态位域与 abs 同式；explicit inset 维仍由
 /// R1874 per-dim 扣除通道接管，本公式 per-child top/bottom Auto 门天然不重叠）；
 /// 垂直容器 fixed 由 10.5 垂直块流臂接管（块轴=物理 x，本 y 公式错轴）。
-pub(super) fn fix_abspos_static_position_y(box_node: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+///
+/// rk503c3（css-grid-2 §10.2 With a Grid Container as Parent）：grid 容器直接子的
+/// 静态位＝「唯一 grid item」位于 **content edges** 围合的 grid area——不是块流的
+/// 兄弟流组合值，也不含 taffy §11.2 auto margin 吸收（positioned-grid-items-024
+/// 实证：taffy (50,50) 吸收 + 块流臂 y=100，期望 (0,0)；探针 A 实证 padding 容器
+/// taffy 落 padding-box 原点 −pad）。域门：容器 Grid/InlineGrid + 水平 tb + ltr +
+/// 子 grid-placement 四 longhand 全 auto（definite 落位域由 taffy 落位区对齐承接，
+/// grid-abspos-staticpos-* 族 16 案全绿实证不动）+ self-alignment 落 start 组。
+/// 公式（content 原点系）：y = margin_top、x = margin_left——CSS2 §10.3.7：inset
+/// auto 域 auto margin 取 0 不吸收 free space；definite margin = margin-edge 静态位
+/// 再加偏移（探针 C 实证 taffy 同值幂等）；margin Percentage 域不介入（taffy %
+/// margin 解析语义不在此复刻）。钉测：rk503c3_grid_abspos_static_pin。
+pub(super) fn fix_abspos_static_position(box_node: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
+    use zero_css_parser::values::DisplayValue;
     use zero_css_parser::values::LengthValue;
+    use zero_style_system::property::types::DirectionValue;
 
     // 先收集（static-position, 目标 y），再统一写回——避免借用冲突。
     let mut fixes: Vec<(usize, f32)> = Vec::new();
+    // rk503c3 grid 臂 x 轴写回（content 原点系，与 fixes 同两阶段避免借用冲突）。
+    let mut fixes_x: Vec<(usize, f32)> = Vec::new();
     // R6919（css-flexbox-1 §4.1 #abspos-items × CSS2 §10.3.7）：flex 容器的 abspos
     // 子静态位＝「唯一 flex item」位（taffy abspos 域，R6913/R6918 链），不适用下方
     // 「前 in-flow block 兄弟 margin-box 底」块流公式——position-absolute-002 容器
@@ -1193,6 +1211,19 @@ pub(super) fn fix_abspos_static_position_y(box_node: &mut LayoutBox, styles: &Ha
             zero_css_parser::values::DisplayValue::Flex | zero_css_parser::values::DisplayValue::InlineFlex
         )
     });
+    // rk503c3 grid 臂域门：容器 Grid/InlineGrid + 水平 tb + ltr（竖排/rtl 静态位域
+    // 轴向镜像由 taffy/R3905 既有链承接，FIXME 挂账扩域）。
+    let (box_is_grid, box_is_htb, box_is_ltr) =
+        box_node
+            .node_id
+            .and_then(|id| styles.get(&id))
+            .map_or((false, false, false), |cs| {
+                (
+                    matches!(cs.display, DisplayValue::Grid | DisplayValue::InlineGrid),
+                    matches!(box_node.writing_mode, zero_style_system::WritingModeValue::HorizontalTb),
+                    matches!(cs.direction, DirectionValue::Ltr),
+                )
+            });
     for (idx, child) in box_node.children.iter().enumerate() {
         // R6941：fixed 纳入（⑭ 前两 pass 的 abs-only 门在块化域把 fixed 静态位
         // 全域留白——探针实证 fixed inner 恒 taffy 原点 (0,0)，同结构 abs inner
@@ -1207,13 +1238,40 @@ pub(super) fn fix_abspos_static_position_y(box_node: &mut LayoutBox, styles: &Ha
         let Some(style) = child.node_id.and_then(|id| styles.get(&id)) else {
             continue;
         };
-        if !matches!(style.top, LengthValue::Auto) || !matches!(style.bottom, LengthValue::Auto) {
-            continue;
-        }
         // R5139：列流映射 OOF（multicol/oof_static.rs）的垂直静态位已按列流改写为
         // 映射位，不再是「前 in-flow 兄弟 margin-box 底」流组合值——重算会回退映射
         //（abspos-autopos-contained-by-viewport-001 实证：y 70.6 被回写 170.6）。
+        // 前移至 grid 臂前——映射域对两臂同门。
         if child.oof_static_mapped {
+            continue;
+        }
+        // rk503c3（css-grid-2 §10.2）：grid 容器直接子静态位臂（含 x 轴——块流臂
+        // 只管 y，§10.2 是双轴 content-edge 位）。per-axis 双 auto inset 门 +
+        // start 组 self-alignment 门 + margin 偏移（auto→0）；两轴均不介入时维持
+        // 既有块流臂行为。
+        if box_is_grid && box_is_htb && box_is_ltr && grid_placement_all_auto(style) {
+            let mut handled = false;
+            if matches!(style.top, LengthValue::Auto)
+                && matches!(style.bottom, LengthValue::Auto)
+                && grid_static_start_group_align(&style.align_self)
+                && let Some(dy) = grid_static_margin_offset(&style.margin_top, &style.font_size)
+            {
+                fixes.push((idx, dy));
+                handled = true;
+            }
+            if matches!(style.left, LengthValue::Auto)
+                && matches!(style.right, LengthValue::Auto)
+                && grid_static_start_group_justify(&style.justify_self)
+                && let Some(dx) = grid_static_margin_offset(&style.margin_left, &style.font_size)
+            {
+                fixes_x.push((idx, dx));
+                handled = true;
+            }
+            if handled {
+                continue;
+            }
+        }
+        if !matches!(style.top, LengthValue::Auto) || !matches!(style.bottom, LengthValue::Auto) {
             continue;
         }
         // R4017 gate：abspos 自带 margin-top 非零时不介入——taffy absolute 布局对 static
@@ -1275,13 +1333,72 @@ pub(super) fn fix_abspos_static_position_y(box_node: &mut LayoutBox, styles: &Ha
     for (idx, y) in fixes {
         box_node.children[idx].y = y;
     }
+    for (idx, x) in fixes_x {
+        box_node.children[idx].x = x;
+    }
     for child in &mut box_node.children {
         // R4017 gate（A/B 实证）：容器子树含 float 时不介入——float 语境的 abspos 静态位
         // 由 float 避让参与（position-absolute-dynamic-static-position-floats-001/004、
         // multicol-spanner-007 翻红实证），简单「前 block 兄弟 margin-box 底」公式不适用。
         if !subtree_has_float(child) {
-            fix_abspos_static_position_y(child, styles);
+            fix_abspos_static_position(child, styles);
         }
+    }
+}
+
+/// rk503c3：子 grid-placement 四 longhand（row/col start/end）全 auto——全 auto
+/// 落位域才走 content-edge 静态位；definite 落位（grid-area 等）由 taffy 落位区
+/// 对齐承接（grid-abspos-staticpos-* 族 16 案全绿，不动）。
+fn grid_placement_all_auto(style: &ComputedStyle) -> bool {
+    use zero_style_system::property::types::GridLineValue;
+    matches!(style.grid_row_start, GridLineValue::Auto)
+        && matches!(style.grid_row_end, GridLineValue::Auto)
+        && matches!(style.grid_column_start, GridLineValue::Auto)
+        && matches!(style.grid_column_end, GridLineValue::Auto)
+}
+
+/// rk503c3：align-self start 组——§10.2 静态位按 start 组 self-alignment 落
+/// content edge；center/end/stretch 语义域 FIXME 挂账扩域。
+fn grid_static_start_group_align(v: &AlignmentValue) -> bool {
+    matches!(
+        v,
+        AlignmentValue::Auto
+            | AlignmentValue::Normal
+            | AlignmentValue::SafeNormal
+            | AlignmentValue::UnsafeNormal
+            | AlignmentValue::Stretch
+            | AlignmentValue::Start
+            | AlignmentValue::SafeStart
+            | AlignmentValue::FlexStart
+            | AlignmentValue::SafeFlexStart
+            | AlignmentValue::UnsafeFlexStart
+    )
+}
+
+/// rk503c3：justify-self start 组——同上，x 轴（Left 属 start 组；Right/Center
+/// 域 FIXME 挂账扩域）。
+fn grid_static_start_group_justify(v: &JustifySelfValue) -> bool {
+    matches!(
+        v,
+        JustifySelfValue::Auto
+            | JustifySelfValue::Normal
+            | JustifySelfValue::Stretch
+            | JustifySelfValue::Start
+            | JustifySelfValue::FlexStart
+            | JustifySelfValue::Left
+    )
+}
+
+/// rk503c3：margin 偏移（CSS2 §10.3.7 inset auto 域 auto margin 取 0）——
+/// Percentage/关键字 margin 不复刻 taffy % 解析，返回 None 该轴跳过；definite
+/// margin 用 abspos 既有长度解析（探针 C 实证与 taffy 现值幂等）。
+fn grid_static_margin_offset(value: &LengthValue, font_size: &LengthValue) -> Option<f32> {
+    match value {
+        LengthValue::Auto => Some(0.0),
+        LengthValue::Percentage(_) | LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_) => {
+            None
+        }
+        other => resolve_abspos_real_length(other, font_size, 0.0, 0.0),
     }
 }
 
@@ -1995,7 +2112,7 @@ fn resolve_abspos_against_nested_cb_inner_m(
 /// `oof_static_positions` → FinalInlineContext 汇聚）覆盖 x/y。
 ///
 /// 坐标系：锚位 = **记录容器内容盒坐标**（IFC 行内光标系）；absolute 盒 LayoutBox x/y
-/// = 盒树父内容盒坐标（`fix_abspos_static_position_y` / nested-CB pass 同款写入口径）。
+/// = 盒树父内容盒坐标（`fix_abspos_static_position` / nested-CB pass 同款写入口径）。
 /// OOF 盒树父常是 inline wrapper（019 的 `b>span.abs`），故沿盒树下行累计
 /// 「容器内容原点 → 当前盒内容原点」偏移，锚位按偏移折算回父内容坐标
 ///（child.x = 锚位 − 偏移 + margin）。纯树内几何换算，与 CB positioning 无关
@@ -2044,7 +2161,7 @@ fn sync_clamped_abspos_geometry_walk(box_node: &mut LayoutBox, styles: &HashMap<
             )
         });
     if is_cb {
-        // 两阶段收集/写回（同 fix_abspos_static_position_y：避免 children 借用冲突）。
+        // 两阶段收集/写回（同 fix_abspos_static_position：避免 children 借用冲突）。
         let mut fixes: Vec<(usize, f32, f32)> = Vec::new();
         for (idx, child) in box_node.children.iter().enumerate() {
             if !child.is_absolute
@@ -2315,7 +2432,7 @@ fn hybrid_block_stream_offset(
 /// 为行内内容时即容器 IFC 末行底（chromium 探针 between-float-and-text /
 /// divD 形态：nbsp/X 行高 20 → abspos rel_y=20）。
 ///
-/// R4017（`fix_abspos_static_position_y`）的块级前驱臂已覆盖「前驱为 in-flow
+/// R4017（`fix_abspos_static_position`）的块级前驱臂已覆盖「前驱为 in-flow
 /// block 兄弟盒」域；本 pass 只收其不碰的行内前驱域——无前 in-flow block 级
 /// 兄弟盒 + 容器记录了 IFC 末行底 + DOM 序存在在流前驱。须在 compute_final
 /// 之后跑（标量由 finalization 记录；不读 `inline_layout`——存储门会拒存非
