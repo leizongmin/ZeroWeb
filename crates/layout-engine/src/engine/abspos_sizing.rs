@@ -1557,6 +1557,108 @@ mod k191_nested_cb_stretch_gate_tests {
     }
 }
 
+/// R-k500 修正笔钉测（css-grid-1 §8.3 线语义 × §9.1 grid-area CB）：线 l（1-based）
+/// = 轨道 l 起点 starts[l−1]；末线 N+1 = 末轨终点 ends[N−1]。修正前 end 线错按
+/// ends[l−1] 直取（= 线 l+1，晚一轨）且末线漏判非存在——WPT pgd (1,2) 期望 140
+/// 实测 440、(3,auto) offsetLeft 期望 530 实测 25。
+#[cfg(test)]
+mod k500_grid_cb_area_line_tests {
+    use super::*;
+    use crate::GridGapGeometry;
+    use crate::engine::abspos::*;
+    use zero_css_parser::values::LengthValue;
+    use zero_style_system::property::types::{GridLineValue, PositionValue};
+
+    const LINE_1: GridLineValue = GridLineValue::Line { line: 1, name: None };
+    const LINE_2: GridLineValue = GridLineValue::Line { line: 2, name: None };
+    const LINE_3: GridLineValue = GridLineValue::Line { line: 3, name: None };
+
+    /// 根 → positioned grid 容器（570×430，2 轨列 [0,200]/[200,500]）→ abspos 子
+    /// （left 25 / right 35），走 `_inner` 全 descent。
+    fn run(cs: GridLineValue, ce: GridLineValue) -> (f32, f32) {
+        let mut doc = zero_dom::Document::new();
+        let grid = doc.create_element("div");
+        let abs = doc.create_element("div");
+        let mut styles = HashMap::new();
+        styles.insert(grid, ComputedStyle::default()); // Ltr + 水平块流默认 → 建 ctx
+        let mut sa = ComputedStyle::default();
+        sa.position = PositionValue::Absolute;
+        sa.grid_column_start = cs;
+        sa.grid_column_end = ce;
+        sa.left = LengthValue::Px(25.0);
+        sa.right = LengthValue::Px(35.0);
+        styles.insert(abs, sa);
+
+        let mut grid_cbs = HashMap::new();
+        grid_cbs.insert(
+            grid,
+            GridGapGeometry {
+                column_starts: vec![0.0, 200.0],
+                column_ends: vec![200.0, 500.0],
+                row_starts: vec![0.0, 150.0],
+                row_ends: vec![150.0, 250.0],
+                items: Vec::new(),
+            },
+        );
+
+        let mut root = LayoutBox {
+            children: vec![LayoutBox {
+                node_id: Some(grid),
+                is_abspos_cb: true,
+                x: 0.0,
+                width: 570.0,
+                height: 430.0,
+                children: vec![LayoutBox {
+                    node_id: Some(abs),
+                    is_absolute: true,
+                    x: 0.0,
+                    width: 30.0,
+                    height: 40.0,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        resolve_abspos_against_nested_cb_inner(
+            &mut root,
+            0.0,
+            0.0,
+            Some((0.0, 0.0, 570.0, 430.0, false, false)),
+            None,
+            Some(&grid_cbs),
+            &styles,
+            true,
+        );
+        let c = &root.children[0].children[0];
+        (c.x, c.width)
+    }
+
+    #[test]
+    fn k500_end_line_is_start_of_its_track() {
+        // (1,2)：线 1 = 轨 1 起点 0，线 2 = 轨 2 起点 200 → 宽 200−60 = 140
+        //（修正前线 2 错取轨 2 终点 500 → 440）。
+        let (x, w) = run(LINE_1, LINE_2);
+        assert_eq!(x, 25.0, "锚到线 1（0）+ left 25");
+        assert_eq!(w, 140.0, "area [0,200] − insets 60 = 140");
+    }
+
+    #[test]
+    fn k500_last_line_n_plus_one_is_end_of_final_track() {
+        // (3,auto)：线 3 = N+1 = 末轨终点 500 → x = 500+25 = 525（修正前漏判非存在
+        // → padding 缘 0 → 25）。
+        let (x, _) = run(LINE_3, GridLineValue::Auto);
+        assert_eq!(x, 525.0, "末线 = 末轨终点 500，非 padding 缘");
+    }
+
+    #[test]
+    fn k500_nonexistent_line_beyond_n_plus_one_falls_back_to_auto() {
+        // (4,auto)：线 4 > N+1 = 3 → 非存在作 auto（§9.1）→ x = padding 缘 0 + 25。
+        let (x, _) = run(GridLineValue::Line { line: 4, name: None }, GridLineValue::Auto);
+        assert_eq!(x, 25.0, "非存在线作 auto → padding 缘");
+    }
+}
+
 /// R-k192 peer 半面钉测（5.2c 端边保位 + 5a.1.7 终裁链）：right-definite abspos
 /// body:stretch 的端边保位回移（5.2c 前置序）与 5a.1.7 共享域 EPS 无双移不变式。
 #[cfg(test)]

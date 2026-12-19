@@ -1085,17 +1085,27 @@ fn grid_cb_area_rect(
         (Some(_), Some(_)) if rs == re => re = None,
         _ => {}
     }
-    // 单轴 CB 区间：起点 = definite 线轨道起点（非存在线作 auto → padding 缘 0），
-    // 终点 = definite 线轨道终点（auto → padding 盒宽/高）。
+    // 单轴 CB 区间（§8.3 线语义）：线 l（1-based）对 N 条轨道——l ≤ N 为轨道 l 起点
+    // starts[l−1]；l = N+1 为末线 = 轨道 N 终点 ends[N−1]；l > N+1 为非存在线作 auto
+    //（§9.1）→ padding 盒对应缘（0 / cb_span）。ends[k] 是轨道 k+1 的终点（= 线 k+2
+    // 位置），不得按线索引直取——曾致 end 线整体晚一轨（WPT pgd (1,2) 期望 140 实测 440）
+    // 且末线漏判非存在（(3,auto) 期望 530 实测 25）。
     let axis = |s: Option<u16>, e: Option<u16>, starts: &[f32], ends: &[f32], pad: f32, cb_span: f32| -> (f32, f32) {
-        let x0 = match s {
-            Some(l) if (l as usize) <= starts.len() => pad + starts[l as usize - 1],
-            _ => 0.0,
-        };
-        let x1 = match e {
-            Some(l) if (l as usize) <= ends.len() => pad + ends[l as usize - 1],
-            _ => cb_span,
-        };
+        fn line_pos(l: u16, starts: &[f32], ends: &[f32], pad: f32) -> Option<f32> {
+            let n = starts.len();
+            let l = l as usize;
+            if n == 0 {
+                None
+            } else if l <= n {
+                Some(pad + starts[l - 1])
+            } else if l == n + 1 {
+                Some(pad + ends[n - 1])
+            } else {
+                None
+            }
+        }
+        let x0 = s.map_or(0.0, |l| line_pos(l, starts, ends, pad).unwrap_or(0.0));
+        let x1 = e.map_or(cb_span, |l| line_pos(l, starts, ends, pad).unwrap_or(cb_span));
         (x0, (x1 - x0).max(0.0))
     };
     let (dx0, dw) = axis(
