@@ -5,6 +5,14 @@
 >   1. **回退止血**：定位并修复 `css/css-color (-448)`、`css/css-flexbox (-341)`、`css/css-fonts (-249)` 的 12-15 → 12-18 回归。
 >   2. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（覆盖 777/2,693，缺口 **6,267**）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 
+**2026-12-20 00:0x · 刀 k38349 实施收账＝gCS 动画覆盖简写名咨询展开（ANIM/WAI）＋CT-all 长手条目批量合成＋border-width 插值/写臂＝legs 268 页双臂 net=+257（raw；剔除 corner-shape flake 口径 +255）・五钉测＝commit **23355a57c**（已推）**
+
+- **勘形**：k38348 遗留 margin 48P/96F 三机制分解——①ANIM/WAI 通道 gCS 咨询简写名 miss：ingest 展开后钟内 points 均为长手名，`p.name != prop` 名匹配恒 miss→动画值不进简写读出（cssa_registry 与 js_anim_registry 两条独立 query_core 同病，solo 页分解 ANIM33+WAI33+CTall30 逐臂收窄）②CT-all 通道 `all` 通配按 TRANSITIONABLE_PROPERTIES 长手登记、简写查询名 miss→回落级联=to 值（k38348 求值端逐长手臂只覆盖具名通道）③border-width 三层全死：apply_single_property 无臂静默丢＋strict/lenient LP 插值清单缺名（strict None→CT 登记拒）。
+- **刀**：animation.rs `dead_shorthand_longhands()` per-name 长手表（8 简写）＋border-width 四长手 strict/lenient LP 清单＋apply 写臂（负值钳 0，css-backgrounds-3 §4.3）；cssa_registry query_core 死简写名集展开逐长手收集（tree-counting 解析）→`AnimationClock::apply_to_computed_style`→简写臂 ser1≠ser0 合成读出；js_anim_registry 同型镜像（entry_eval_time/point_fallback 抽取单源化）；transition_registry CT-all 批量合成臂（entry_eased_at 抽取）。五钉＝新增 CT-all 简写中点＋CT border-width 简写中点二钉，承 k38348 三钉。
+- **验证**：gen `2fa4fc19`/base 复用 k38348 gen48 `93e383ac`（HEAD 1f6100e8f 态 crates 零提交三凭据门）双臂；solo margin 144P/0F（k38348 遗留 96F 全收）、border-width 89P/167F（232F→167F）、css-logical 四页双臂恒等（C 刀域零扰动）；legs 268 页 recon：MISSING/EXTRA=0、**P2F=0**（corner-shape 页 VOID 豁免沿用 k38347 进程级非确定性定谳）、F2P 白名单外=0、**net=+257**（9613/9356；corner-shape 本轮 gen=137/341 base=135/343，剔除口径 +255；对上代账 gen=9364 真代际差 +249）；gates：fmt/clippy rc=0、make test rc=2 红集恰 standing 1 红（r5396 neighbor_forms_unaffected 既有红対号入座）、supp-lib 红集 50 名逐名恒等 REDSET-DIFF=0、五钉 ok、smoke rc=0。
+- **运维账**：①recover 红集提取 awk 区间读跨轮累积 GLOG＝上轮 FAILED 重复收入（每名×2）假 drift 83 行——提取域收窄最后 marker→EXIT 段修复后闭合（gen 文件 sort -u 与基线逐名恒等干跑验证）；②r3 新增红 test_response_body_used_redirect_and_blob_formdata_cache_put_support 经 face stash 态双臂 solo 同址同红＝HEAD 既有顺序依赖红（上代基线跑序漏采），redset 基线 amendment 50 名。
+- **挂账**：①padding 负进度钳制缺失＋"- 6px" 畸形串化（at(-0.3) 残余 12F，base 同形既有）②border-radius 斜杠椭圆形式（`/` 第二 radii 集，expand_shorthands 不支持，66F）③border-width 关键字端点（thick/medium/thin→px，167F 余）④transition.rs:360 串化器简写名恒空串 gap（上代 ① 延续）。
+
 **2026-12-19 21:5x · 刀 k38348 实施收账＝transition/animation 死简写关键帧 ingest 展开臂＋CT 通道逐长手登记/求值＝legs 268 页双臂 net=+77（raw；剔除 corner-shape flake 口径 +62）・三钉测**
 
 - **勘形**：margin-interpolation 18P/126F 定位——动画死简写集（margin/padding/border-radius/border-width/margin-block/margin-inline/padding-block/padding-inline 8 名）关键帧整条 no-op：管线通道 ingest 后无简写臂（apply_single_property 无简写路径）、CT 通道登记门 243 行清单缺名＋strict 探针 `get_property_value` 对简写名恒跳过——简写名关键帧两端点展开前无插值通道。neutral implicit endpoint（`from: neutral`＝空关键帧＝underlying）经展开由既有 R5018 长手 underlying fill 间接承接。FIXME 锚 css-transitions-1 §starting transition。
