@@ -5318,6 +5318,11 @@
     this._parts = mat;
     this.size = size;
     this.type = _zw_blob_type(typeStr);
+    // fetch Extract body 原样形（fetch/api contenttype 面）：Content-Type 提取用
+    // options.type 原样串（浏览器 Blob.type 不做 MIME parse/serialize——`a/b; c=d`
+    // 保值）；本 `.type` getter 照旧 serialize 形（mimesniff parsing 面已绿账不动）。
+    // _zwBodyBytesAndContentType（part01）取本槽。
+    this._zwRawType = typeStr === '' ? '' : (typeStr == null ? '' : String(typeStr));
   };
   // 接口对象保真：WebIDL length = 必参个数（Blob 无必参 → 0）。（toStringTag 在下方
   // prototype 字面量赋值**之后**挂——赋值会整体替换 prototype 对象。）

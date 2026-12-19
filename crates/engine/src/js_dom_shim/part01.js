@@ -9227,8 +9227,14 @@
   }
   function _zwBodyBytesAndContentType(body, headers) {
     if (typeof Blob === 'function' && body instanceof Blob) {
-      if (headers && typeof headers.has === 'function' && typeof headers.set === 'function' && !headers.has('content-type') && body.type) {
-        headers.set('content-type', body.type);
+      // Extract 形（fetch/api contenttype＋mime-type 双面调和，chrome oracle 定谳）：
+      // Content-Type 用 Blob options.type 原样结构小写化（`a/b; c=d` 保值空格、
+      // `Text/Plain` 小写化——浏览器真值＝全串小写＋原始分隔；`.type` getter 照旧
+      // MIME serialize 形，mimesniff parsing 面已绿账不动）。raw 槽缺（旧实例/引擎
+      // 内置 Blob）回落 serialize 形。
+      var rawType = (body._zwRawType != null && body._zwRawType !== '') ? String(body._zwRawType).toLowerCase() : body.type;
+      if (headers && typeof headers.has === 'function' && typeof headers.set === 'function' && !headers.has('content-type') && rawType) {
+        headers.set('content-type', rawType);
       }
       return _zwBytesFromBodyPart(body);
     }
@@ -11200,7 +11206,16 @@
           if (_refPolicy !== 'no-referrer') {
             var _refUrl = _zwCurrentHref();
             if (_refInit && typeof _refInit === 'string' && _refInit !== '') {
-              try { _refUrl = new URL(_refInit, _zwCurrentHref()).href; } catch (_eRefUrl) {}
+              try {
+                _refUrl = new URL(_refInit, _zwCurrentHref()).href;
+                // 线缆面净化（spec referrer 永不携带 credentials/fragment——basic/referrer
+                // 网络往返面：inspect-headers.py echo 断言 `http://wpt.test:8000/`）。
+                var _refParsed = new URL(_refUrl);
+                _refParsed.username = '';
+                _refParsed.password = '';
+                _refParsed.hash = '';
+                _refUrl = _refParsed.href;
+              } catch (_eRefUrl) {}
             }
             var _tgtCross = _zwUrlOrigin(url) !== _zwUrlOrigin(_zwCurrentHref());
             // origin-only 用真实 scheme origin（spec 序列化 referrerOrigin =
@@ -12698,6 +12713,12 @@
     // net-api M2-S3：ReadableStream body → 保留流对象（body getter 返回原流；消费经
     // _zwConsumeBodyBytes 流路径——error/chunk 类型传播，disturbed-2..6/error-from-stream 面）。
     if (typeof ReadableStream === 'function' && body instanceof ReadableStream) {
+      // spec Extract body（fetch §body init——response-from-stream 面）：流体 disturbed
+      // 或 locked → TypeError。三案全覆盖：getReader 后（locked）、read 后（locked+
+      // disturbed）、read 后 releaseLock（disturbed 已 unlock 仍拒）。
+      if (body._locked || body._disturbed) {
+        throw new TypeError('Response body stream is disturbed or locked');
+      }
       this._zwBodyStream = body;
       this._bodyBytes = null;
       this._bodyText = '';
@@ -12908,7 +12929,7 @@
     }
     var attrs = {
       status: '_zwStatus', statusText: '_zwStatusText', headers: '_zwHeaders',
-      type: '_zwType', url: '_zwUrl', redirected: '_zwRedirected'
+      type: '_zwType', redirected: '_zwRedirected'
     };
     // wptfyi-network idl 刀（2026-12-19）：getter 具名 "get <attr>"（WebIDL
     // SetFunctionName(F, "get " + id)——idlharness「getter must have the name」面）。
@@ -12924,6 +12945,19 @@
         });
       })(p, attrs[p]);
     }
+    // url（spec #dom-response url——response URL 不含 fragment，basic/response-url
+    // 面：http://wpt.test:8000/#ada → http://wpt.test:8000/）。getter 统一剥——wire
+    // 设置点多（redirect 链/location 头），单点收口。剥前 URL 解析规范化（`8000#ada`
+    // 形 path 空缺补 `/`），解析失败回落 indexOf 剥。getter 具名对齐 attrs 循环形。
+    Object.defineProperty(proto, 'url', {
+      get: _zwNamedGet('get url', function () {
+        var u = String(_zwRespBrand(this)._zwUrl);
+        try { u = new URL(u).href; } catch (_eUrlNorm) {}
+        var h = u.indexOf('#');
+        return h === -1 ? u : u.slice(0, h);
+      }),
+      enumerable: true, configurable: true
+    });
     // https://fetch.spec.whatwg.org/#dom-response-ok
     Object.defineProperty(proto, 'ok', {
       get: _zwNamedGet('get ok', function () { return _zwRespBrand(this)._zwStatus >= 200 && _zwRespBrand(this)._zwStatus < 300; }),
@@ -13025,6 +13059,12 @@
       ['default', 'no-store', 'reload', 'no-cache', 'force-cache', 'only-if-cached'], 'cache');
     var redirect = _zwRequestEnum(init.redirect != null ? init.redirect : (isRequestLike && input.redirect != null ? input.redirect : 'follow'),
       ['follow', 'error', 'manual'], 'redirect');
+    // priority（fetch spec RequestInit priority 枚举——request-init-priority 面）：
+    // 给定值须 ∈ high/low/auto 否则同步 throw TypeError（fetch 侧经 _zwFetchMain 同步
+    // throw → ctor reject 臂转已拒 Promise，对称主窗）；未给定（dictionary optional
+    // member）不校验。
+    var _zwPrio = init.priority != null ? init.priority : (isRequestLike && input.priority != null ? input.priority : undefined);
+    if (_zwPrio !== undefined) _zwRequestEnum(_zwPrio, ['high', 'low', 'auto'], 'priority');
     var referrerPolicy = _zwRequestEnum(init.referrerPolicy != null ? init.referrerPolicy : (isRequestLike && input.referrerPolicy != null ? input.referrerPolicy : ''),
       ['', 'no-referrer', 'no-referrer-when-downgrade', 'same-origin', 'origin', 'strict-origin',
        'origin-when-cross-origin', 'strict-origin-when-cross-origin', 'unsafe-url'], 'referrerPolicy');
@@ -13048,6 +13088,9 @@
       // ——s116「跨源判定按 host 段，端口值不消费」全 runner 惯例；真浏览器为 origin 全等）。
       var parsedBase = null;
       try { parsedBase = new URL(refBase); } catch (_eBase) {}
+      // getter 面保留 parsed href 原形（含 fragment/credentials——request-init-001
+      // 关联 getter 断言面）；credentials/fragment 剥离在 fetch 发送侧（HTTP-network-fetch
+      // 步，见 _zwFetchMain referrer 组装点）。
       referrer = (parsedBase && parsedRef.protocol === parsedBase.protocol &&
                   parsedRef.hostname === parsedBase.hostname) ? parsedRef.href : 'about:client';
     }
