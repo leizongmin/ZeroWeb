@@ -8417,6 +8417,22 @@ fn decl_supported(style: &mut zero_style_system::ComputedStyle, prop: &str, val:
         let inner = core["stretch(".len()..core.len() - 1].trim();
         return zero_style_system::stretch_func_inner_valid(inner);
     }
+    // 刀 k38347：通用简写臂——`@supports` 通道对表内简写走
+    // `expand_shorthands` 单源展开 oracle（matcher/supports.rs
+    // shorthand_supported），CSS.supports 通道尾门 known_properties() 只列
+    // 长手注册表、对表内简写名（margin/padding/border 族/逻辑 margin-block
+    // 等）恒 false → interpolation-testcommon
+    // `CSS.supports(property, to)`/`from` 前置门整页翻红（css-box
+    // margin/padding-interpolation 288F、css-logical 96F、css-borders 72F
+    // 等共 53 页 4,304F 的简写子域）。简写支持性＝展开非空（文法可展开出
+    // ≥1 条长手声明）；var()/random() 待代入值由展开器 pending 臂放行
+    // （与 at-supports-044「任意属性含 var() 恒真」同语义）；转义首尾空白
+    // 形由展开器守卫拒（与 chrome 一致）。双通道同 oracle 收敛。
+    // <https://drafts.csswg.org/css-conditional-3/#at-supports>
+    if zero_style_system::shorthand::is_shorthand_property(prop) {
+        let decl = vec![(prop.to_string(), val.to_string(), false, (0, 0, 0))];
+        return !zero_style_system::shorthand::expand_shorthands(&decl).is_empty();
+    }
     zero_style_system::PropertyRegistry::known_properties().contains(&prop)
         // sibling 哨兵 (1,1)：支持性判定与兄弟序无关（CSS Values 5 §tree-counting，
         // tree-counting 页 `CSS.supports('z-index', 'calc(2 * sibling-index())')`

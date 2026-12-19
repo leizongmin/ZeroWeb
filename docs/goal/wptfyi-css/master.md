@@ -5,6 +5,14 @@
 >   1. **回退止血**：定位并修复 `css/css-color (-448)`、`css/css-flexbox (-341)`、`css/css-fonts (-249)` 的 12-15 → 12-18 回归。
 >   2. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（覆盖 777/2,693，缺口 **6,267**）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 
+**2026-12-19 19:5x · 刀 k38347 实施收账＝CSS.supports 通道通用简写值文法臂（@supports 展开 oracle 接线）＝legs 268 页双臂 net=+136（VOID 剔除口径/raw +143）・新钉 part269 16 断言**
+
+- **勘形**：插值页族 448 页 14,804F 全谱 census 定位 CSS.supports 前置门簇 53 页 4,304F；简写子域 456F（margin/padding 288＋逻辑简写 96＋border 族 72）为本刀；注册表缺属性 ~1,700F、apply 拒值 ~1,300F 挂下轮。根因＝`decl_supported`（CSS.supports 通道）尾门 `known_properties()` 只列长手、表内简写名恒 false，`@supports` 通道同名词已走 `expand_shorthands` 展开 oracle——双通道不同源。
+- **刀**：js_dom_bridge.rs `decl_supported` 尾门前置通用简写臂（`is_shorthand_property`→`expand_shorthands` 非空判支持＝简写支持性即可展开出 ≥1 长手声明；var()/random() 由展开器 pending 臂放行＝at-supports-044 同语义；转义首尾空白同拒）。css-conditional-3 §at-supports。钉测 part269 16 断言（简写值形/逻辑简写/border 族/var() 恒真/非法拒/长手回归锚）。
+- **验证**：gen47 `9bd353e0`/base `9f4d4153` 双臂；solo 4 页 gen 门消息清零；legs 268 页 recon：MISSING/EXTRA=0、P2F=0（267 确定性页，corner-shape 页 VOID 豁免）、F2P 白名单外=0、**net=+136**（9057/8921；raw +143）＝真门开增益恰 136（css-logical 4×24＋css-box 18+16＋css-borders 3×2）；gates：fmt/clippy rc=0、make test rc=2 红集恰 standing 1 红（neighbor_forms_unaffected，k38345 代同红）、supp-lib 红集 49 名逐名恒等 REDSET-DIFF=0＋pin47 在场、smoke rc=0。
+- **翻面裁决（corner-shape-interpolation VOID，双源独立勘形收敛）**：recon 单样本 P2F=57/F2P=64＝引擎进程级翻面工件——同 bin 复跑 P 集 78 例翻转、两化身合计 22 采样带 124–164P、N=11/臂严格单侧集=0、3+3 稳定集残差 6≈噪声期望 7；got 形 `superellipse ( infinity )` vs `( - infinity )` 符号翻转疑 HashMap 迭代序（独立引擎缺陷挂后续）。因果隔离：该页 CSS.supports 全长手调用、简写臂表键直查不触。裁决工件 .acceptance/wptfyi-css/k38347/（flake-adjudication/＋rerun/＋battery.sh＋全链 log＋双 bin）。运维账：电池 net 公式 `P=` 前缀强制 0（两化身独立踩雷，recon-recover 修 substr）＋redset-base 首采 guard 拒绝对路径 cargo rc=2 未拦（recollect 补采 49 名）。
+- **挂账**：①transition 中立键 implicit-from（~550F，简写 456F 中仅 136 直接落袋余 ~320F 限流于此）②注册表缺属性刀 ~1,700F ③apply 拒值 ~1,300F（shape-outside 528）④corner-shape 页进程级非确定性勘形。
+
 **2026-12-19 12:1x · 优先事项 2 高分母扩面勘形定谳＋runner 通道修刀＝s419（es_module split_statements braceless 控制头续行）**
 
 - **勘形（四套件缺口分解，wptfyi 12-18 快照 × CI artifact 对账）**：grid 缺口 6,267 全在引擎/截断面——corpus 完整（CI 3,891 html 拉齐），未覆盖 1,916 文件仅持 3 子测（reftest 形 grid-lanes 1,791 不入 testharness 通道）；截断签名 33 文件缺 3,169 = abspos 两族 32 页 ×99（每页 rec=1/100）+1。css-transforms 未覆盖 827 文件持 0 子测＝纯引擎域零语料缺。css-text 真扩面唯 query-variant-ization（~1,042，text-spacing-trim-combinations 单页变体路径，runner 无变体管道）。selectors 真扩面 = attribute-case 两 iframe 页 1,483（semantics.html 955 + syntax.html 528，`<iframe` skip 规则拦——runner 无子文档管道，feature 级）。**结论：四套件「语料缺口」实为引擎缺 + runner 通道缺，指令前提修正。**
