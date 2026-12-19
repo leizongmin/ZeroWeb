@@ -4478,6 +4478,28 @@ pub fn run_trusted_types_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(St
     )
 }
 
+/// xml corpus pinned upstream subset（wptfyi-dom DC-2「xml 顶层 suite 注册」
+/// 簇；fetch 走 `fetch-xml-subset.sh` 同 pin sparse 克隆）：顶层 11 文件
+/// （`.html` 10 + `.xhtml` 1，XML 解析 BOM/prolog 版本/EOL 规范化/xmlns
+/// 保留/DOMParser crash 回归面）。`xslt/` 子树需 XSLTProcessor 引擎特性
+/// （缺位，语料边界单列），不扫。
+pub const XML_SUBDIRS: &[&str] = &["xml"];
+
+/// Run the pinned upstream xml window subset
+/// （wptfyi-dom DC-2）。filter 按路径子串过滤。
+pub fn run_xml_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
+    // 扩展名清单含 xhtml——onreadystatechange-crash-on-stop.xhtml 入扫
+    // （domparsing DP-① 先例）。
+    run_corpus_subdirs_ext(
+        wpt_root,
+        XML_SUBDIRS,
+        &["html", "xhtml"],
+        filter,
+        gap_batch1_case_skipped,
+        None,
+    )
+}
+
 /// webidl corpus pinned upstream subset（wptfyi-dom 池地图「webidl 语料导入」
 /// 簇；fetch 走 `fetch-webidl-subset.sh` 同 pin sparse 克隆）。平铺叶目录
 /// 显式列举（含 ecmascript-binding 三子叶）；support/ 资产不按案跑。

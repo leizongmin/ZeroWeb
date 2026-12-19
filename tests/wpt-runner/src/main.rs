@@ -302,6 +302,9 @@ Commands:
                        (wptfyi-dom goal DC-2)
   testharness-trusted-types  Run imported trusted-types testharness cases
                        (wptfyi-dom goal DC-2)
+  testharness-xml  Run imported xml testharness cases (top-level face;
+                       xslt/ needs XSLTProcessor, out of scope)
+                       (wptfyi-dom goal DC-2)
   testharness-referrer-policy  Run imported referrer-policy testharness cases
                        (gap-batch1 goal M3)
   testharness-input-events  Run imported input-events testharness cases
@@ -734,6 +737,7 @@ fn run_main() {
         "testharness-import-maps" => cmd_testharness_import_maps(&options, filter.as_deref()),
         "testharness-sanitizer-api" => cmd_testharness_sanitizer_api(&options, filter.as_deref()),
         "testharness-trusted-types" => cmd_testharness_trusted_types(&options, filter.as_deref()),
+        "testharness-xml" => cmd_testharness_xml(&options, filter.as_deref()),
         "testharness-webidl" => cmd_testharness_webidl(&options, filter.as_deref()),
         "testharness-urlpattern" => cmd_testharness_urlpattern(&options, filter.as_deref()),
         "testharness-referrer-policy" => cmd_testharness_referrer_policy(&options, filter.as_deref()),
@@ -2614,6 +2618,17 @@ fn cmd_testharness_sanitizer_api(options: &CliOptions, filter: Option<&str>) {
 fn cmd_testharness_trusted_types(options: &CliOptions, filter: Option<&str>) {
     run_observers_cmd(options, filter, |wpt_root, filter| {
         testharness::run_trusted_types_cases(wpt_root, filter)
+    });
+}
+
+/// `testharness-xml` 子命令 — 跑导入的上游 xml corpus 顶层子集（wptfyi-dom
+/// DC-2「xml 顶层 suite 注册」簇；fetch 走 `fetch-xml-subset.sh` 同 pin
+/// sparse 克隆）：XML 解析 BOM/prolog 版本/EOL 规范化/xmlns 保留与
+/// DOMParser crash 回归面。`xslt/` 需 XSLTProcessor（引擎缺位，语料边界
+/// 单列）不扫。filter 按路径子串透传。
+fn cmd_testharness_xml(options: &CliOptions, filter: Option<&str>) {
+    run_observers_cmd(options, filter, |wpt_root, filter| {
+        testharness::run_xml_cases(wpt_root, filter)
     });
 }
 
