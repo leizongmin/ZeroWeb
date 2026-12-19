@@ -296,6 +296,11 @@ shards:
       css-transforms
     fetch: "fetch-wpt-css-testharness-a"
     fetch_scripts: ""
+    # 2026-12-19 止血提额（DC-3 周账 12-15→12-18 预算翻转）：color-computed-hsl
+    # 单页本地 HEAD 实测 3,753P/~190s 墙钟（90s 缺省恒截断，周差 −448 即两周
+    # 都在截）——CI 机器 +17~53% 慢投影 222~291s，300s 余量不足，取 600s
+    # （mb-decode/form-encode 同款；预算只按实际页耗时消费，无空转成本）。
+    script_timeout: 600000
     time_limit: 3600
     job_timeout: 210
   - name: css-face-b
@@ -304,6 +309,9 @@ shards:
       css-masking css-backgrounds
     fetch: "fetch-wpt-css-testharness-b"
     fetch_scripts: ""
+    # 2026-12-19 止血提额（同 css-face-a）：test_font_family_parsing n=1653
+    # 90s 截断、font-weight-interpolation 早杀（face-b 时长 +17~26%）。
+    script_timeout: 600000
     time_limit: 3600
     job_timeout: 210
   - name: css-face-c
@@ -349,6 +357,9 @@ shards:
       css-writing-modes
     fetch: "fetch-wpt-css-testharness-v2-c"
     fetch_scripts: ""
+    # 2026-12-19 止血提额（同 css-face-a）：position-absolute-013 432P→Timeout
+    # 90s 页预算截断（run 49588409666 per-page artifact 单页定谳）。
+    script_timeout: 600000
     time_limit: 3600
     job_timeout: 210
   # wptfyi-css goal DC-2 语料扩面 13 套件（DC-1 缺语料桶接线）：体量以
