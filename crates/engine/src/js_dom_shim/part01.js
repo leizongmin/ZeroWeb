@@ -9178,8 +9178,9 @@
       };
     } catch (_eRtMeta) {}
     // https://fetch.spec.whatwg.org/#concept-response-url
-    response.url = finalUrl;
-    response.type = responseType;
+    // wptfyi-network idl 刀：readonly 访问器化后 wire 回填走 hidden 字段。
+    response._zwUrl = finalUrl;
+    response._zwType = responseType;
     response._bodyError = bodyError;
     response._bodyErrorAfter = (bodyErrorAfter != null && isFinite(parseInt(bodyErrorAfter, 10)))
       ? Math.max(0, parseInt(bodyErrorAfter, 10)) : null;
@@ -9761,11 +9762,12 @@
     response._zwOpaqueHeaders = response.headers;
     response._zwOpaqueBodyText = response._bodyText;
     response._zwOpaqueBodyBytes = response._bodyBytes;
-    response.type = type;
-    response.status = 0;
-    response.statusText = '';
-    response.ok = false;
-    response.headers = new Headers();
+    // wptfyi-network idl 刀：opaque 重包走 hidden 字段（ok 由 getter 派生——status 0
+    // 即 false）。
+    response._zwType = type;
+    response._zwStatus = 0;
+    response._zwStatusText = '';
+    response._zwHeaders = new Headers();
     response.headers._guard = 'response';
     response._bodyText = '';
     response._bodyBytes = null;
@@ -9990,10 +9992,10 @@
       for (var k = 0; k < kept.length; k++) {
         try { filteredHeaders.append(kept[k][0], kept[k][1]); } catch (_eFh) {}
       }
-      response.headers = filteredHeaders;
+      response._zwHeaders = filteredHeaders;
     }
     if (!response.type || response.type === 'default') {
-      response.type = responseOrigin !== requestOrigin ? 'cors' : 'basic';
+      response._zwType = responseOrigin !== requestOrigin ? 'cors' : 'basic';
     }
     return response;
   }
@@ -10768,8 +10770,9 @@
       // main fetch §4.1 step 22：HEAD/CONNECT → internal response body null。
       var dBody = (method === 'HEAD' || method === 'CONNECT') ? null : data.body;
       var dresp = new Response(dBody, { status: 200, statusText: 'OK', headers: { 'content-type': data.contentType } });
-      dresp.type = 'basic';
-      dresp.url = url;
+      // wptfyi-network idl 刀：readonly 访问器化后回填走 hidden 字段。
+      dresp._zwType = 'basic';
+      dresp._zwUrl = url;
       return { response: dresp };
     }
     if (scheme === 'blob') {
@@ -10808,14 +10811,14 @@
           'content-range': 'bytes ' + rStart + '-' + rEnd + '/' + total,
         };
         var rresp = new Response(slice, { status: 206, statusText: 'Partial Content', headers: rHeaders });
-        rresp.type = 'basic';
-        rresp.url = url;
+        rresp._zwType = 'basic';
+        rresp._zwUrl = url;
         return { response: rresp };
       }
       var headers = { 'content-length': String(bytes.length), 'content-type': blob.type || '' };
       var bresp = new Response(bytes, { status: 200, statusText: 'OK', headers: headers });
-      bresp.type = 'basic';
-      bresp.url = url;
+      bresp._zwType = 'basic';
+      bresp._zwUrl = url;
       return { response: bresp };
     }
     // about:（opaque origin 非同源）/ file:（scheme fetch 未定义）/其余 scheme → network error。
@@ -11546,7 +11549,7 @@
           // opaque 序列化（`null`）比对（见 #cors-check 步骤 4——authentication-
           // redirection 跨源腿面）。
           response = _zwFetchApplyFilteredResponse(response, hopUrl || url, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwHopOriginOpaque, _zwScriptChannel);
-          if (hopUrl) response.url = hopUrl;
+          if (hopUrl) response._zwUrl = hopUrl;
           // net-api-compat-v3 M3：response tainting 持久——链上曾跨源（initial 跨源
           // 或任一跳跨源）后 tainting 不随「终跳回到同源」回退（main fetch mode
           // switch 同源臂门在 response tainting "basic"；HTTP-redirect fetch 递归
@@ -11562,14 +11565,14 @@
             if (mode === 'no-cors') {
               if (response.type !== 'opaque') response = _zwFetchMakeOpaqueLike(response, 'opaque');
             } else if (mode === 'cors' && response.type !== 'cors') {
-              response.type = 'cors';
+              response._zwType = 'cors';
             }
           }
           // net-api-compat-v3 M1b：response.redirected spec 语义（URL list > 1——
           // 已跟 ≥1 跳即 true；manual 模式不进 hop 保持 false；new Response() ctor
           // 默认 false）——redirect-method「assert_true(resp.redirected)」面。
           //   https://fetch.spec.whatwg.org/#dom-response-redirected
-          response.redirected = hopCount > 0;
+          response._zwRedirected = hopCount > 0;
           if (response && response.__zwSwFetchId) {
             // https://fetch.spec.whatwg.org/#dom-body-cancel — 页面 cancel 流时
             // 浏览器取消响应体获取（SW 场景反传到 worker stream cancel 回调）。
@@ -11602,7 +11605,7 @@
             try { globalThis.__zwServiceWorkerFetchSettled(); } catch (_eSwFetchSettled) {}
           }
           response = _zwFetchApplyFilteredResponse(response, hopUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwScriptChannel);
-          response.url = hopUrl;
+          response._zwUrl = hopUrl;
           return response;
         };
         var hopHeaders = function(wire) {
@@ -12455,7 +12458,20 @@
     // 时刻（≈headers 到达；body 读取尾近似——slice 1 精度）。失败 fetch 同样产
     // 条目（spec：网络错误也入 buffer）。同步抛出（ctor 校验失败，未发起网络）
     // 不产条目。
-    globalThis.fetch = function (input, init) {
+    globalThis.fetch = function fetch(input, init) {
+      // wptfyi-network idl 刀（2026-12-19）：fetch 首参必选——promise 型操作少参调用
+      // 须返已拒 Promise（WebIDL promise-returning overload 判据；idlharness
+      //「calling fetch with too few arguments」面）。同步异常走下方 ctor reject 臂亦可，
+      // 此处显式直返避免 URL 序列化 'undefined' 假绿。
+      if (arguments.length === 0) {
+        return Promise.reject(new TypeError('Failed to parse URL from undefined'));
+      }
+      // wptfyi-network idl 刀：window 品牌门——wrong this（如 fetch.call({}, url)）直返
+      // 已拒 Promise（idlharness「calling operation with this = {}」面；裸调用 sloppy
+      // this=globalThis 恒过）。
+      if (this !== globalThis && this != null) {
+        return Promise.reject(new TypeError('Illegal invocation'));
+      }
       var _rtT0 = (typeof _perfNow === 'function') ? _perfNow() : 0;
       var _rtInitiator = _zwRtPendingInitiator || 'fetch';
       _zwRtPendingInitiator = null;
@@ -12499,6 +12515,9 @@
       }, function () { _rtEmitOnce(null); });
       return p;
     };
+    // wptfyi-network idl 刀（2026-12-19）：fetch length 1（input 必选、init 可选——
+    // idlharness「Window/WorkerGlobalScope interface: operation fetch」length 面）。
+    Object.defineProperty(globalThis.fetch, 'length', { value: 1, configurable: true });
   }
 
   // R2968：Response / Request 全局构造器（补全 fetch API 表面——此前仅 fetch()/Headers，缺 new Response/
@@ -12626,7 +12645,10 @@
     }
   }
   globalThis.Response = function Response(body, init) {
-    if (!(this instanceof Response)) return new Response(body, init);
+    // wptfyi-network idl 刀（2026-12-19）：裸调恒抛（WebIDL constructor [[Call]] 判臂
+    // ——idlharness「interface object didn't throw TypeError when called as a
+    // function」面）。
+    if (!(this instanceof Response)) throw new TypeError("Failed to construct 'Response': Please use the 'new' operator");
     init = init || {};
     var status = init.status != null ? (init.status | 0) : 200;
     // net-api 二期 M2-S3：https://fetch.spec.whatwg.org/#dom-response 构造校验——
@@ -12650,16 +12672,19 @@
     if (body != null && body !== '' && (status === 204 || status === 205 || status === 304)) {
       throw new TypeError('Response with null body status cannot have body');
     }
-    this.status = status;
-    this.ok = status >= 200 && status < 300;
-    this.statusText = statusText;
-    this.headers = new Headers(init.headers); // Headers 实例（spec，R2977）；fill guard none（Set-Cookie 存）
+    // wptfyi-network idl 刀（2026-12-19）：属性落 hidden `_zw*` 字段，只读访问器上
+    // 原型（见下方 accessor 块）——实例 own 值属性形＝idlharness「prototype object
+    // missing ...」/「must inherit」整面红（fetch/api idl 页 195F 主簇）。ok 为派生
+    // getter（status ∈ [200,299]），构造期不落字段。
+    this._zwStatus = status;
+    this._zwStatusText = statusText;
+    this._zwHeaders = new Headers(init.headers); // Headers 实例（spec，R2977）；fill guard none（Set-Cookie 存）
     // R3222/R3223：response guard（Fetch §6.2 step 13，fill 后设）——get/has/iterate 不暴露 Set-Cookie/Set-Cookie2，
     // append/set/delete 写侧阻断（§5.2），仅 getSetCookie 返数组（spec 特例）。
-    this.headers._guard = 'response';
-    this.type = 'default';
-    this.url = init.url != null ? String(init.url) : '';
-    this.redirected = false;
+    this._zwHeaders._guard = 'response';
+    this._zwType = 'default';
+    this._zwUrl = init.url != null ? String(init.url) : '';
+    this._zwRedirected = false;
     this._bodyUsed = false;
     this._bodyNull = body == null;
     // R3021/R35xx：BufferSource body（二进制 response）→ 存 _bodyBytes，_bodyText = TextDecoder 解码（供 text()）；
@@ -12677,7 +12702,7 @@
         this._bodyBytes = responseBodyBytes;
         this._bodyText = new TextDecoder().decode(responseBodyBytes);
       } else if ((typeof Blob === 'function' && body instanceof Blob) || (typeof FormData === 'function' && body instanceof FormData)) {
-        this._bodyBytes = _zwBodyBytesAndContentType(body, this.headers);
+        this._bodyBytes = _zwBodyBytesAndContentType(body, this._zwHeaders);
         this._bodyText = new TextDecoder().decode(this._bodyBytes);
       } else {
         this._bodyBytes = null;
@@ -12686,136 +12711,142 @@
         // with type 不在 header list 时 append）：URLSearchParams → urlencoded；字符串 →
         // text/plain;charset=UTF-8（response-consume「URLSearchParams to formData」面）。
         if (typeof URLSearchParams === 'function' && body instanceof URLSearchParams) {
-          if (!this.headers.has('content-type')) this.headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
+          if (!this._zwHeaders.has('content-type')) this._zwHeaders.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
         } else if (body != null) {
-          if (!this.headers.has('content-type')) this.headers.set('content-type', 'text/plain;charset=UTF-8');
+          if (!this._zwHeaders.has('content-type')) this._zwHeaders.set('content-type', 'text/plain;charset=UTF-8');
         }
       }
     }
-    var self = this;
-    // body 为 ReadableStream（lazy，单 chunk + close，复用 _bodyToStream）。二进制 body 时 chunk 为 _bodyBytes
-    // 字节；文本 body 同 R2967（UTF-8 文本 chunk）。M2-S3：用户流源直接返回原流对象。
-    Object.defineProperty(this, 'body', {
-      get: function () {
-        if (self._bodyNull) return null;
-        if (self._zwBodyStream) return self._zwBodyStream;
-        if (!self._bs) self._bs = _zwCreateBodyStream(self);
-        return self._bs;
-      },
-      configurable: true
-    });
-    Object.defineProperty(this, 'bodyUsed', {
-      // net-api M2-S3：bodyUsed = 已消费或 body stream disturbed（spec——body.cancel 直调
-      // 不落 _bodyUsed；response-clone「Cancelling stream should not affect cloned one」）。
-      get: function () {
-        var s = self._zwBodyStream || self._bs;
-        return !!self._bodyUsed || !!(s && s._disturbed);
-      },
-      configurable: true
-    });
-    // net-api M2-S3：consume 方法统一走 _zwConsumeBodyBytes（unusable 判定 / 用户流
-    // 源 error+chunk 类型传播 / 字节路径 + 消费后 stream 锁定扰动）。
-    // net-api M2-S9：text/json/blob/arrayBuffer/formData 经 _zwConsumeBodyChecked
-    // （abort 同步 gate——直返已拒 promise，排序面见该函数注）。
-    this.text = function () {
-      return _zwConsumeBodyChecked(self, function (b) { return new TextDecoder().decode(b); });
-    };
-    this.json = function () {
-      return _zwConsumeBodyChecked(self, function (b) { return JSON.parse(new TextDecoder().decode(b)); });
-    };
-    this.blob = function () {
-      return _zwConsumeBodyChecked(self, function (b) {
-        // net-api 二期 M2：https://fetch.spec.whatwg.org/#dom-body-blob —— Blob type =
-        // extract a MIME type 的 serialize 结果**直设**，不走 Blob 构造器 type 判据
-        // （FileAPI 范围判据+小写化只作用于构造器 type 选项；mimesniff parsing.any.js
-        // Request/Response 腿钉 parse-serialize 保参数大小写，extract 失败→null→''）。
-        var blob = new Blob([b]);
-        var mime = _zwBodyMimeType(self.headers);
-        if (mime !== null) blob.type = mime;
-        return blob;
-      });
-    };
-    this.arrayBuffer = function () {
-      return _zwConsumeBodyChecked(self, function (b) {
-        // spec ArrayBuffer（WebIDL Promise<ArrayBuffer>——R2978 旧形态返 Uint8Array，
-        // wasm_stream_*「ReadableStream with ArrayBuffer chunk」腿以 arrayBuffer() 结果
-        // 真 ArrayBuffer 身份入流钉 read-loop chunk 类型门，Uint8Array 假绿）。fresh
-        // cp 的 buffer 即精确尺寸 ArrayBuffer，零拷贝外露。
-        //   https://fetch.spec.whatwg.org/#dom-body-arraybuffer
-        var cp = new Uint8Array(b.length);
-        for (var j = 0; j < b.length; j++) cp[j] = b[j];
-        return _zwBytesThenableSafe(cp.buffer);
-      });
-    };
-    // net-api M2-S3：bytes()（Body mixin——response-error-from-stream/bad-chunk 族经
-    // response.bytes 消费）。
-    this.bytes = function () {
-      return _zwConsumeBodyBytes(self);
-    };
-    this.formData = function () {
-      return _zwConsumeBodyChecked(self, function (b) {
-        var contentType = _zwBodyMimeType(self.headers) || '';
-        var boundaryMatch = contentType.match(/multipart\/form-data\s*;\s*boundary=([^;]+)/i);
-        if (boundaryMatch) return _zwParseFormMultipart(new TextDecoder().decode(b), boundaryMatch[1].replace(/^"|"$/g, ''));
-        var essence = contentType.split(';')[0].trim().toLowerCase();
-        // spec formData：essence 非 multipart/urlencoded（含缺 Content-Type）→ TypeError
-        if (essence !== 'application/x-www-form-urlencoded') {
-          throw new TypeError('Body is not form data');
-        }
-        return _zwParseFormUrlencoded(b);
-      });
-    };
-    this.clone = function () {
-      // R3021：二进制 body（_bodyBytes）须克隆保真，否则 clone().arrayBuffer() 退化为文本 UTF-8 编码。
-      if (self.type === 'error') return globalThis.Response.error();
-      // net-api M2-S3：unusable（已消费 / body stream disturbed|locked）→ TypeError
-      //（spec clone——「Cannot clone a disturbed response」）。
-      var cloneBs = self._zwBodyStream || self._bs;
-      if (self._bodyUsed || (cloneBs && (cloneBs._disturbed || cloneBs._locked))) {
-        throw new TypeError('Cannot clone a disturbed response');
-      }
-      // net-api M2-S3：流源 clone → tee（双分支同字节 + cancel 隔离）——原响应/克隆各自
-      // 持一分支（read/cancel 反向标记各归其主）。
-      if (self._zwBodyStream) {
-        var teed = _zwTeeStreamEager(self._zwBodyStream);
-        self._zwBodyStream = teed[0];
-        _zwWireStreamToBody(self, teed[0]);
-        var streamCloned = new Response(teed[1], { status: self.status, statusText: self.statusText, headers: self.headers });
-        _zwCloneRawHeaders(self.headers, streamCloned.headers);
-        streamCloned.type = self.type;
-        streamCloned.url = self.url;
-        streamCloned._zwOpaqueStatus = self._zwOpaqueStatus;
-        streamCloned._zwOpaqueStatusText = self._zwOpaqueStatusText;
-        streamCloned._zwOpaqueHeaders = self._zwOpaqueHeaders;
-        streamCloned._zwOpaqueBodyText = self._zwOpaqueBodyText;
-        streamCloned._zwOpaqueBodyBytes = self._zwOpaqueBodyBytes;
-        return streamCloned;
-      }
-      var bodyArg = self._bodyBytes != null ? self._bodyBytes : self._bodyText;
-      var cloned = new Response(bodyArg, { status: self.status, statusText: self.statusText, headers: self.headers });
-      _zwCloneRawHeaders(self.headers, cloned.headers);
-      cloned.type = self.type;
-      cloned.url = self.url;
-      cloned._zwOpaqueStatus = self._zwOpaqueStatus;
-      cloned._zwOpaqueStatusText = self._zwOpaqueStatusText;
-      cloned._zwOpaqueHeaders = self._zwOpaqueHeaders;
-      cloned._zwOpaqueBodyText = self._zwOpaqueBodyText;
-      cloned._zwOpaqueBodyBytes = self._zwOpaqueBodyBytes;
-      cloned._bodyNull = self._bodyNull;
-      cloned._bodyError = self._bodyError;
-      return cloned;
-    };
+    // wptfyi-network idl 刀（2026-12-19）：body/bodyUsed 访问器与 body mixin 方法
+    // （text/json/blob/arrayBuffer/bytes/formData/clone）迁原型具名挂载（见下方原型
+    // 块）——实例 own 函数属性形＝idlharness「prototype object missing non-static
+    // operation」/「found on object expected in prototype chain」整面红。
   };
-  globalThis.Response.error = function() {
+  // wptfyi-network idl 刀（2026-12-19）：Body mixin 原型方法（spec #dom-body——具名
+  // 函数形满足 idlharness op name/length 断言）。unusable 判定 / 用户流源 error+chunk
+  // 类型传播 / 字节路径 + 消费后 stream 锁定扰动语义不变（原实例闭包形逐一 this 化）。
+  // net-api M2-S9：text/json/blob/arrayBuffer/formData 经 _zwConsumeBodyChecked（abort
+  // 同步 gate——直返已拒 promise，排序面见该函数注）。
+  // wptfyi-network idl 刀（2026-12-19）：promise 型操作 receiver 品牌门——wrong this
+  // 直返已拒 Promise（WebIDL create ready promise + brand throw；idlharness「calling
+  // operation with this = {} didn't throw TypeError」面）。
+  function _zwRespBodyBrand(t) {
+    if (!(t instanceof globalThis.Response)) return Promise.reject(new TypeError('Illegal invocation'));
+    return null;
+  }
+  globalThis.Response.prototype.text = function text() {
+    var bad = _zwRespBodyBrand(this); if (bad) return bad;
+    return _zwConsumeBodyChecked(this, function (b) { return new TextDecoder().decode(b); });
+  };
+  globalThis.Response.prototype.json = function json() {
+    var bad = _zwRespBodyBrand(this); if (bad) return bad;
+    return _zwConsumeBodyChecked(this, function (b) { return JSON.parse(new TextDecoder().decode(b)); });
+  };
+  globalThis.Response.prototype.blob = function blob() {
+    var bad = _zwRespBodyBrand(this); if (bad) return bad;
+    var self = this;
+    return _zwConsumeBodyChecked(self, function (b) {
+      // net-api 二期 M2：https://fetch.spec.whatwg.org/#dom-body-blob —— Blob type =
+      // extract a MIME type 的 serialize 结果**直设**，不走 Blob 构造器 type 判据
+      // （FileAPI 范围判据+小写化只作用于构造器 type 选项；mimesniff parsing.any.js
+      // Request/Response 腿钉 parse-serialize 保参数大小写，extract 失败→null→''）。
+      var blob = new Blob([b]);
+      var mime = _zwBodyMimeType(self.headers);
+      if (mime !== null) blob.type = mime;
+      return blob;
+    });
+  };
+  globalThis.Response.prototype.arrayBuffer = function arrayBuffer() {
+    var bad = _zwRespBodyBrand(this); if (bad) return bad;
+    return _zwConsumeBodyChecked(this, function (b) {
+      // spec ArrayBuffer（WebIDL Promise<ArrayBuffer>——R2978 旧形态返 Uint8Array，
+      // wasm_stream_*「ReadableStream with ArrayBuffer chunk」腿以 arrayBuffer() 结果
+      // 真 ArrayBuffer 身份入流钉 read-loop chunk 类型门，Uint8Array 假绿）。fresh
+      // cp 的 buffer 即精确尺寸 ArrayBuffer，零拷贝外露。
+      //   https://fetch.spec.whatwg.org/#dom-body-arraybuffer
+      var cp = new Uint8Array(b.length);
+      for (var j = 0; j < b.length; j++) cp[j] = b[j];
+      return _zwBytesThenableSafe(cp.buffer);
+    });
+  };
+  // net-api M2-S3：bytes()（Body mixin——response-error-from-stream/bad-chunk 族经
+  // response.bytes 消费）。
+  globalThis.Response.prototype.bytes = function bytes() {
+    var bad = _zwRespBodyBrand(this); if (bad) return bad;
+    return _zwConsumeBodyBytes(this);
+  };
+  globalThis.Response.prototype.formData = function formData() {
+    var bad = _zwRespBodyBrand(this); if (bad) return bad;
+    var self = this;
+    return _zwConsumeBodyChecked(self, function (b) {
+      var contentType = _zwBodyMimeType(self.headers) || '';
+      var boundaryMatch = contentType.match(/multipart\/form-data\s*;\s*boundary=([^;]+)/i);
+      if (boundaryMatch) return _zwParseFormMultipart(new TextDecoder().decode(b), boundaryMatch[1].replace(/^"|"$/g, ''));
+      var essence = contentType.split(';')[0].trim().toLowerCase();
+      // spec formData：essence 非 multipart/urlencoded（含缺 Content-Type）→ TypeError
+      if (essence !== 'application/x-www-form-urlencoded') {
+        throw new TypeError('Body is not form data');
+      }
+      return _zwParseFormUrlencoded(b);
+    });
+  };
+  globalThis.Response.prototype.clone = function clone() {
+    // wptfyi-network idl 刀：同步操作 receiver 品牌门（wrong this 同步 TypeError——
+    // WebIDL brand check；idlharness「calling operation with this = null」面）。
+    if (!(this instanceof globalThis.Response)) throw new TypeError('Illegal invocation');
+    // R3021：二进制 body（_bodyBytes）须克隆保真，否则 clone().arrayBuffer() 退化为文本 UTF-8 编码。
+    if (this.type === 'error') return globalThis.Response.error();
+    // net-api M2-S3：unusable（已消费 / body stream disturbed|locked）→ TypeError
+    //（spec clone——「Cannot clone a disturbed response」）。
+    var cloneBs = this._zwBodyStream || this._bs;
+    if (this._bodyUsed || (cloneBs && (cloneBs._disturbed || cloneBs._locked))) {
+      throw new TypeError('Cannot clone a disturbed response');
+    }
+    // net-api M2-S3：流源 clone → tee（双分支同字节 + cancel 隔离）——原响应/克隆各自
+    // 持一分支（read/cancel 反向标记各归其主）。
+    if (this._zwBodyStream) {
+      var teed = _zwTeeStreamEager(this._zwBodyStream);
+      this._zwBodyStream = teed[0];
+      _zwWireStreamToBody(this, teed[0]);
+      var streamCloned = new Response(teed[1], { status: this.status, statusText: this.statusText, headers: this.headers });
+      _zwCloneRawHeaders(this.headers, streamCloned.headers);
+      // wptfyi-network idl 刀：type/url readonly 访问器化后克隆回填走 hidden 字段。
+      streamCloned._zwType = this._zwType;
+      streamCloned._zwUrl = this._zwUrl;
+      streamCloned._zwOpaqueStatus = this._zwOpaqueStatus;
+      streamCloned._zwOpaqueStatusText = this._zwOpaqueStatusText;
+      streamCloned._zwOpaqueHeaders = this._zwOpaqueHeaders;
+      streamCloned._zwOpaqueBodyText = this._zwOpaqueBodyText;
+      streamCloned._zwOpaqueBodyBytes = this._zwOpaqueBodyBytes;
+      return streamCloned;
+    }
+    var bodyArg = this._bodyBytes != null ? this._bodyBytes : this._bodyText;
+    var cloned = new Response(bodyArg, { status: this.status, statusText: this.statusText, headers: this.headers });
+    _zwCloneRawHeaders(this.headers, cloned.headers);
+    cloned._zwType = this._zwType;
+    cloned._zwUrl = this._zwUrl;
+    cloned._zwOpaqueStatus = this._zwOpaqueStatus;
+    cloned._zwOpaqueStatusText = this._zwOpaqueStatusText;
+    cloned._zwOpaqueHeaders = this._zwOpaqueHeaders;
+    cloned._zwOpaqueBodyText = this._zwOpaqueBodyText;
+    cloned._zwOpaqueBodyBytes = this._zwOpaqueBodyBytes;
+    cloned._bodyNull = this._bodyNull;
+    cloned._bodyError = this._bodyError;
+    return cloned;
+  };
+  // wptfyi-network idl 刀（2026-12-19）：static error/redirect/json 具名函数形
+  //（idlharness op name/length 断言）；redirect 首参必选，少参同步 TypeError（WebIDL
+  // 非 promise 型 overload 判据）；error 内部回填走 hidden 字段（ok 由 getter 派生）。
+  globalThis.Response.error = function error() {
     var r = new Response(null);
-    r.status = 0;
-    r.statusText = '';
-    r.ok = false;
-    r.type = 'error';
+    r._zwStatus = 0;
+    r._zwStatusText = '';
+    r._zwType = 'error';
     return r;
   };
-  globalThis.Response.redirect = function(url, status) {
+  globalThis.Response.redirect = function redirect(url, status) {
     // https://fetch.spec.whatwg.org/#dom-response-redirect
+    if (arguments.length < 1) throw new TypeError('1 argument required, but only 0 present');
     var normalizedStatus = status == null ? 302 : (status | 0);
     if (normalizedStatus !== 301 && normalizedStatus !== 302 && normalizedStatus !== 303 && normalizedStatus !== 307 && normalizedStatus !== 308) {
       throw new RangeError('Invalid redirect status');
@@ -12830,7 +12861,7 @@
   // serialize a JavaScript value to JSON bytes（Symbol/循环引用/getter 异常原样传播，
   // response-static-json 面）；Content-Type = init 头已有则保留，缺省 append
   // application/json（extract body-with-type 语义）。null body status 校验由构造器承接。
-  globalThis.Response.json = function(data, init) {
+  globalThis.Response.json = function json(data, init) {
     var jsonText = JSON.stringify(data);
     // infra「serialize a JavaScript value to a JSON string」：JSON.stringify 返
     // undefined（Symbol/函数等不可序列化形态）→ TypeError（static-json not-encodable 面）。
@@ -12856,6 +12887,73 @@
       configurable: true
     });
   }
+  // wptfyi-network idl 刀（2026-12-19）：WebIDL 原型链形只读访问器——brand 门
+  //（原型对象直读须 TypeError，WebIDL get 步骤 receiver 品牌检查——idlharness
+  //「getting property on prototype object must throw TypeError」面）＋ readonly 无
+  // setter（idlharness「setter must be undefined for readonly attributes」；赋值 sloppy
+  // 静默 no-op，spec 面）。body/bodyUsed 派生语义同 R2967/R2978（body.cancel 直调
+  // 不落 _bodyUsed；response-clone「Cancelling stream should not affect cloned one」）。
+  //   https://fetch.spec.whatwg.org/#response-initialize
+  (function () {
+    var proto = globalThis.Response.prototype;
+    function _zwRespBrand(t) {
+      if (!(t instanceof globalThis.Response)) throw new TypeError('Illegal invocation');
+      return t;
+    }
+    var attrs = {
+      status: '_zwStatus', statusText: '_zwStatusText', headers: '_zwHeaders',
+      type: '_zwType', url: '_zwUrl', redirected: '_zwRedirected'
+    };
+    // wptfyi-network idl 刀（2026-12-19）：getter 具名 "get <attr>"（WebIDL
+    // SetFunctionName(F, "get " + id)——idlharness「getter must have the name」面）。
+    function _zwNamedGet(name, fn) {
+      Object.defineProperty(fn, 'name', { value: name, configurable: true });
+      return fn;
+    }
+    for (var p in attrs) {
+      (function (prop, field) {
+        Object.defineProperty(proto, prop, {
+          get: _zwNamedGet('get ' + prop, function () { return _zwRespBrand(this)[field]; }),
+          enumerable: true, configurable: true
+        });
+      })(p, attrs[p]);
+    }
+    // https://fetch.spec.whatwg.org/#dom-response-ok
+    Object.defineProperty(proto, 'ok', {
+      get: _zwNamedGet('get ok', function () { return _zwRespBrand(this)._zwStatus >= 200 && _zwRespBrand(this)._zwStatus < 300; }),
+      enumerable: true, configurable: true
+    });
+    // body：null 体 → null；用户流体原样；字节/文本体懒建派生流（单 chunk + close）。
+    Object.defineProperty(proto, 'body', {
+      get: _zwNamedGet('get body', function () {
+        _zwRespBrand(this);
+        if (this._bodyNull) return null;
+        if (this._zwBodyStream) return this._zwBodyStream;
+        if (!this._bs) this._bs = _zwCreateBodyStream(this);
+        return this._bs;
+      }),
+      enumerable: true, configurable: true
+    });
+    Object.defineProperty(proto, 'bodyUsed', {
+      get: _zwNamedGet('get bodyUsed', function () {
+        _zwRespBrand(this);
+        var s = this._zwBodyStream || this._bs;
+        return !!this._bodyUsed || !!(s && s._disturbed);
+      }),
+      enumerable: true, configurable: true
+    });
+    // interface object 形面：prototype 槽不可写（WebIDL {w:false,e:false,c:false}——
+    // 非 configurable 数据属性允许 writable true→false 单向收窄）＋ ctor length 0
+    //（双参全可选）＋ 全局属性不可枚举（idlharness「self's property should not be
+    // enumerable」）。
+    Object.defineProperty(globalThis.Response, 'prototype', { writable: false, enumerable: false, configurable: false });
+    Object.defineProperty(globalThis.Response, 'length', { value: 0, configurable: true });
+    Object.defineProperty(globalThis.Response.json, 'length', { value: 1, configurable: true });
+    // redirect(USVString, optional unsigned short) length 1——optional 参数不计入
+    // ctor/op length（WebIDL：length＝非 optional 前缀个数）。
+    Object.defineProperty(globalThis.Response.redirect, 'length', { value: 1, configurable: true });
+    Object.defineProperty(globalThis, 'Response', { writable: true, enumerable: false, configurable: true });
+  })();
   // R2968 Request：`new Request(url|request, init)`。fetch(input) 既接受 string 也接受 Request-like
   //（读 .url/.method/.headers/.body），故 Request 字段对齐 fetch 消费路径。clone() 复制自身。
   // R2982 补 body 消费表面（text/json/blob/arrayBuffer/formData，对称 Response R2978）。
@@ -13044,6 +13142,12 @@
     this._zwDestination = '';
     this._zwIntegrity = String(init.integrity != null ? init.integrity : (isRequestLike && input.integrity != null ? input.integrity : '') || '');
     this._zwDuplex = 'half'; // 校验后仅 half 可达（full/非法值已抛）
+    // wptfyi-network idl 刀（2026-12-19）：keepalive 落 hidden 字段（原型只读 getter
+    // 消费）——RequestInit 显式值优先，Request 载体回落 input.keepalive（spec #dom-request
+    // keepalive 继承步）。网络卸载后排程语义未实现（FIXME: fetch-later 面随二期评估）。
+    this._zwKeepalive = Boolean(init != null && init.keepalive != null
+      ? init.keepalive
+      : (isRequestLike ? input.keepalive : false));
     // R3223：request guard（Fetch §6.3 step 31-32）——guard 先于 fill 设，append 过滤禁止请求头
     //（Host/Content-Length/Cookie/Sec-*/Proxy-* 等不在 request.headers 暴露；闭合 R3222 已知限①）。
     // M2-S2：mode no-cors → request-no-cors guard（safelist 写侧判定 + Range privileged 清除）。
@@ -13133,83 +13237,16 @@
         _zwSigSrc = input.signal;
       }
       this._zwSignal = _zwAbortSignalFollow(_zwSigSrc);
-      // signal 访问器（spec getter/setter）——setter 忽略赋值恒置全新 AbortSignal
-      //（「signal = null 后源 abort 不再传播」语义面）。
-      //   https://fetch.spec.whatwg.org/#ref-for-dom-request-signal
-      var _zwReqSelf = this;
-      Object.defineProperty(this, 'signal', {
-        configurable: true, enumerable: true,
-        get: function () { return _zwReqSelf._zwSignal; },
-        set: function () { _zwReqSelf._zwSignal = new AbortSignal(); }
-      });
     } else {
       this._zwSignal = null;
-      this.signal = null;
     }
-    // R2982：body 消费表面（对称 Response R2978，spec text/json/blob/arrayBuffer/formData）。fetch 包装库 /
-    // service worker fetch handler / 请求拦截器 / 测试 mock 读请求体高频。body 为 string|null：null（GET 无体）
-    // → text() 返 ''、arrayBuffer() 长度 0；json() 解析空串抛 SyntaxError（spec，非合法 JSON）。
-    var self = this;
-    // net-api 二期 M2-S3：body/bodyUsed 只读访问器（spec Body mixin——request-structure 面）。
-    // body：null 体 → null；用户流体 → 原对象；否则懒建派生流（_zwCreateBodyStream）。
-    Object.defineProperty(this, 'body', {
-      get: function () {
-        if (self._bodyNull) return null;
-        if (self._zwBodyStream) return self._zwBodyStream;
-        if (!self._bs) self._bs = _zwCreateBodyStream(self);
-        return self._bs;
-      },
-      configurable: true
-    });
-    Object.defineProperty(this, 'bodyUsed', {
-      get: function () {
-        var s = self._zwBodyStream || self._bs;
-        return !!self._bodyUsed || !!(s && s._disturbed);
-      },
-      configurable: true
-    });
-    // net-api M2-S3：consume 方法统一走 _zwConsumeBodyBytes（对称 Response——unusable
-    // 判定 / _bodyBytes 保真 / 消费后 stream 锁定扰动）。
-    this.text = function () {
-      return _zwConsumeBodyBytes(self).then(function (b) { return new TextDecoder().decode(b); });
-    };
-    this.json = function () {
-      return _zwConsumeBodyBytes(self).then(function (b) { return JSON.parse(new TextDecoder().decode(b)); });
-    };
-    this.blob = function () {
-      return _zwConsumeBodyBytes(self).then(function (b) {
-        // net-api 二期 M2：https://fetch.spec.whatwg.org/#dom-body-blob —— Blob type =
-        // extract a MIME type 的 serialize 结果**直设**，不走 Blob 构造器 type 判据
-        // （FileAPI 范围判据+小写化只作用于构造器 type 选项；mimesniff parsing.any.js
-        // Request/Response 腿钉 parse-serialize 保参数大小写，extract 失败→null→''）。
-        var blob = new Blob([b]);
-        var mime = _zwBodyMimeType(self.headers);
-        if (mime !== null) blob.type = mime;
-        return blob;
-      });
-    };
-    this.arrayBuffer = function () {
-      return _zwConsumeBodyBytes(self).then(function (b) {
-        // spec ArrayBuffer（对称 Response.arrayBuffer——R2982 旧形态返 Uint8Array 已废）。
-        //   https://fetch.spec.whatwg.org/#dom-body-arraybuffer
-        var arr = new Uint8Array(b.length);
-        for (var k = 0; k < b.length; k++) arr[k] = b[k];
-        return _zwBytesThenableSafe(arr.buffer);
-      });
-    };
-    this.bytes = function () { return _zwConsumeBodyBytes(self); };
-    this.formData = function () {
-      return _zwConsumeBodyBytes(self).then(function (b) {
-        var contentType = _zwBodyMimeType(self.headers) || '';
-        var boundaryMatch = contentType.match(/multipart\/form-data\s*;\s*boundary=([^;]+)/i);
-        if (boundaryMatch) return _zwParseFormMultipart(new TextDecoder().decode(b), boundaryMatch[1].replace(/^"|"$/g, ''));
-        var essence = contentType.split(';')[0].trim().toLowerCase();
-        if (essence !== 'application/x-www-form-urlencoded') {
-          throw new TypeError('Body is not form data');
-        }
-        return _zwParseFormUrlencoded(b);
-      });
-    };
+    // wptfyi-network idl 刀（2026-12-19）：signal 访问器迁原型只读形（无 setter——
+    // idlharness「setter must be undefined for readonly attributes」；此前实例形
+    // setter 赋值恒置全新 AbortSignal 为非 spec 形，readonly 赋值 sloppy 静默 no-op、
+    // 源 abort 继续传播——与真实浏览器一致）。见下方原型访问器块。
+    //   https://fetch.spec.whatwg.org/#ref-for-dom-request-signal
+    // wptfyi-network idl 刀（2026-12-19）：body/bodyUsed 访问器与 body mixin 方法迁
+    // 原型具名挂载（见下方原型块）——R2982 消费语义不变（对称 Response R2978）。
     // spec #dom-request 尾步：全部校验通过后标 input used——仅限采纳 input 体形态
     //（initBody null + inputBody 非空，spec 只有该分支触碰 input 体并过 unusable
     // 检查）；init 给体时 input 体不被扰动（request-disturbed「with a new body is
@@ -13220,32 +13257,132 @@
   };
   // net-api 二期 M2-S3：只读原型访问器（spec #request-structure——sloppy 赋值静默
   // 无效、in 判定为真；own-property 赋值会破坏该面，故走 prototype getter + hidden 字段）。
+  // wptfyi-network idl 刀（2026-12-19）：getter 补 brand 门（原型对象直读须 TypeError——
+  // WebIDL get 步骤 receiver 品牌检查）＋ enumerable true（WebIDL 属性形）＋补
+  // keepalive/signal/body/bodyUsed 四访问器（readonly 无 setter）。
   (function () {
+    var proto = globalThis.Request.prototype;
+    function _zwReqBrand(t) {
+      if (!(t instanceof globalThis.Request)) throw new TypeError('Illegal invocation');
+      return t;
+    }
     var attrs = {
       method: '_zwMethod', url: '_zwUrl', headers: '_zwHeaders', destination: '_zwDestination',
       referrer: '_zwReferrer', referrerPolicy: '_zwReferrerPolicy', mode: '_zwMode',
       credentials: '_zwCredentials', cache: '_zwCache', redirect: '_zwRedirect',
-      integrity: '_zwIntegrity', duplex: '_zwDuplex'
+      integrity: '_zwIntegrity', duplex: '_zwDuplex', keepalive: '_zwKeepalive'
     };
+    // wptfyi-network idl 刀（2026-12-19）：getter 具名 "get <attr>"（对称 Response 块
+    // ——WebIDL SetFunctionName 面）。
+    function _zwNamedGet(name, fn) {
+      Object.defineProperty(fn, 'name', { value: name, configurable: true });
+      return fn;
+    }
     for (var p in attrs) {
       (function (prop, field) {
-        Object.defineProperty(globalThis.Request.prototype, prop, {
-          get: function () { return this[field]; },
-          configurable: true
+        Object.defineProperty(proto, prop, {
+          get: _zwNamedGet('get ' + prop, function () { return _zwReqBrand(this)[field]; }),
+          enumerable: true, configurable: true
         });
       })(p, attrs[p]);
     }
+    // R3045：signal——readonly 访问器（fetch(new Request(url,{signal})) 经此透传
+    // abort 源；赋值 sloppy 静默 no-op，源 abort 继续传播，与真实浏览器一致）。
+    //   https://fetch.spec.whatwg.org/#ref-for-dom-request-signal
+    Object.defineProperty(proto, 'signal', {
+      get: _zwNamedGet('get signal', function () { return _zwReqBrand(this)._zwSignal; }),
+      enumerable: true, configurable: true
+    });
+    // body：null 体 → null；用户流体 → 原对象；否则懒建派生流（_zwCreateBodyStream）。
+    Object.defineProperty(proto, 'body', {
+      get: _zwNamedGet('get body', function () {
+        _zwReqBrand(this);
+        if (this._bodyNull) return null;
+        if (this._zwBodyStream) return this._zwBodyStream;
+        if (!this._bs) this._bs = _zwCreateBodyStream(this);
+        return this._bs;
+      }),
+      enumerable: true, configurable: true
+    });
+    Object.defineProperty(proto, 'bodyUsed', {
+      get: _zwNamedGet('get bodyUsed', function () {
+        _zwReqBrand(this);
+        var s = this._zwBodyStream || this._bs;
+        return !!this._bodyUsed || !!(s && s._disturbed);
+      }),
+      enumerable: true, configurable: true
+    });
     // spec：window 环境恒 false（navigation 未实现）。
-    Object.defineProperty(globalThis.Request.prototype, 'isReloadNavigation', {
-      get: function () { return false; }, configurable: true
+    Object.defineProperty(proto, 'isReloadNavigation', {
+      get: _zwNamedGet('get isReloadNavigation', function () { _zwReqBrand(this); return false; }),
+      enumerable: true, configurable: true
     });
-    Object.defineProperty(globalThis.Request.prototype, 'isHistoryNavigation', {
-      get: function () { return false; }, configurable: true
+    Object.defineProperty(proto, 'isHistoryNavigation', {
+      get: _zwNamedGet('get isHistoryNavigation', function () { _zwReqBrand(this); return false; }),
+      enumerable: true, configurable: true
     });
+    // interface object 形面：prototype 槽不可写 + ctor length 1（input 必选、init
+    // 可选）+ 全局属性不可枚举（对称 Response 形面刀）。
+    Object.defineProperty(globalThis.Request, 'prototype', { writable: false, enumerable: false, configurable: false });
+    Object.defineProperty(globalThis.Request, 'length', { value: 1, configurable: true });
+    Object.defineProperty(globalThis, 'Request', { writable: true, enumerable: false, configurable: true });
   })();
+  // wptfyi-network idl 刀（2026-12-19）：Body mixin 原型方法（对称 Response 块）——
+  // 此前实例 own 闭包形随构造器迁出（R2982 语义不变），具名函数形满足 idlharness op
+  // name/length 断言；promise 型操作 receiver 品牌门直返已拒 Promise。
+  globalThis.Request.prototype.text = function text() {
+    if (!(this instanceof globalThis.Request)) return Promise.reject(new TypeError('Illegal invocation'));
+    return _zwConsumeBodyBytes(this).then(function (b) { return new TextDecoder().decode(b); });
+  };
+  globalThis.Request.prototype.json = function json() {
+    if (!(this instanceof globalThis.Request)) return Promise.reject(new TypeError('Illegal invocation'));
+    return _zwConsumeBodyBytes(this).then(function (b) { return JSON.parse(new TextDecoder().decode(b)); });
+  };
+  globalThis.Request.prototype.blob = function blob() {
+    if (!(this instanceof globalThis.Request)) return Promise.reject(new TypeError('Illegal invocation'));
+    var self = this;
+    return _zwConsumeBodyBytes(self).then(function (b) {
+      // net-api 二期 M2：https://fetch.spec.whatwg.org/#dom-body-blob（Blob type 直设，
+      // 对称 Response.blob 注）。
+      var blob = new Blob([b]);
+      var mime = _zwBodyMimeType(self.headers);
+      if (mime !== null) blob.type = mime;
+      return blob;
+    });
+  };
+  globalThis.Request.prototype.arrayBuffer = function arrayBuffer() {
+    if (!(this instanceof globalThis.Request)) return Promise.reject(new TypeError('Illegal invocation'));
+    return _zwConsumeBodyBytes(this).then(function (b) {
+      // spec ArrayBuffer（对称 Response.arrayBuffer——R2982 旧形态返 Uint8Array 已废）。
+      //   https://fetch.spec.whatwg.org/#dom-body-arraybuffer
+      var arr = new Uint8Array(b.length);
+      for (var k = 0; k < b.length; k++) arr[k] = b[k];
+      return _zwBytesThenableSafe(arr.buffer);
+    });
+  };
+  globalThis.Request.prototype.bytes = function bytes() {
+    if (!(this instanceof globalThis.Request)) return Promise.reject(new TypeError('Illegal invocation'));
+    return _zwConsumeBodyBytes(this);
+  };
+  globalThis.Request.prototype.formData = function formData() {
+    if (!(this instanceof globalThis.Request)) return Promise.reject(new TypeError('Illegal invocation'));
+    var self = this;
+    return _zwConsumeBodyBytes(self).then(function (b) {
+      var contentType = _zwBodyMimeType(self.headers) || '';
+      var boundaryMatch = contentType.match(/multipart\/form-data\s*;\s*boundary=([^;]+)/i);
+      if (boundaryMatch) return _zwParseFormMultipart(new TextDecoder().decode(b), boundaryMatch[1].replace(/^"|"$/g, ''));
+      var essence = contentType.split(';')[0].trim().toLowerCase();
+      if (essence !== 'application/x-www-form-urlencoded') {
+        throw new TypeError('Body is not form data');
+      }
+      return _zwParseFormUrlencoded(b);
+    });
+  };
   // spec #dom-request-clone：扰动/锁定 → TypeError；体分流（用户流 tee 分叉，字节
   // 体按字节克隆；headers._guard 随克隆传递——guard 不入 init 参数）。
-  globalThis.Request.prototype.clone = function () {
+  globalThis.Request.prototype.clone = function clone() {
+    // wptfyi-network idl 刀：同步操作 receiver 品牌门（对称 Response.clone）。
+    if (!(this instanceof globalThis.Request)) throw new TypeError('Illegal invocation');
     var cloneBs = this._zwBodyStream || this._bs;
     if (this._bodyUsed || (cloneBs && (cloneBs._disturbed || cloneBs._locked))) {
       throw new TypeError('Cannot clone a disturbed request');
@@ -13311,8 +13448,16 @@
       }
     });
   }
-  globalThis.Request.prototype.textStream = function () { return _zwBodyTextStream(this); };
-  globalThis.Response.prototype.textStream = function () { return _zwBodyTextStream(this); };
+  // wptfyi-network idl 刀：textStream 同步操作（返 ReadableStream 非 promise）——
+  // wrong this 同步 TypeError（WebIDL brand check）。
+  globalThis.Request.prototype.textStream = function textStream() {
+    if (!(this instanceof globalThis.Request)) throw new TypeError('Illegal invocation');
+    return _zwBodyTextStream(this);
+  };
+  globalThis.Response.prototype.textStream = function textStream() {
+    if (!(this instanceof globalThis.Response)) throw new TypeError('Illegal invocation');
+    return _zwBodyTextStream(this);
+  };
   if (typeof Symbol === 'function' && Symbol.toStringTag) {
     Object.defineProperty(globalThis.Request.prototype, Symbol.toStringTag, {
       value: 'Request',

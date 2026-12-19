@@ -31245,37 +31245,50 @@
     wctx.DOMException = globalThis.DOMException;
     wctx.Error = globalThis.Error;
     wctx.TypeError = globalThis.TypeError;
-    wctx.Request = function WorkerRequest(input, init) {
-      var requestInput = input;
-      if (!(input && typeof input === 'object' && input.url !== undefined)) {
-        try {
-          requestInput = new globalThis.URL(String(input), wctx.location && wctx.location.href ? wctx.location.href : 'about:blank').href;
-        } catch (_eWorkerRequestUrl) {
-          requestInput = input;
+    // wptfyi-network idl 刀（2026-12-19）：Request 直引共享构造器——wrapper 形
+    //（WorkerRequest 具名 + prototype 复用 + length/裸调面偏差）＝worker 腿
+    // idlharness「Request interface object name/length/prototype writable/
+    // constructor identity」四红根因；wrapper 的相对 URL 绝对化由下方
+    // WorkerGlobalScope.prototype.fetch 按 this.location 承接（worker 脚本裸调
+    // fetch/self.fetch 经原型链可达同函数）。
+    wctx.Request = globalThis.Request;
+    // wptfyi-network idl 刀：fetch 迁 WorkerGlobalScope.prototype（非 own 属性形
+    // ——pin 形 html.idl WorkerGlobalScope 无 [Global] 旗标，idlharness 走非全局
+    // 接口面：op 测试 assert_own_property(prototype, 'fetch') ＋ inherit 测试
+    // assert_inherits(self, 'fetch') 拒 own）。挂一次幂等守卫（本块 per-worker
+    // 执行）；wrong this（this={} / null）按 promise 型操作判据直返已拒 Promise；
+    // 少参调用同规。相对 URL 以 this.location 为 base（spec worker fetch——脚本
+    // URL base，非页面 base）。
+    if (typeof globalThis.WorkerGlobalScope === 'function' &&
+        typeof globalThis.WorkerGlobalScope.prototype.fetch !== 'function') {
+      globalThis.WorkerGlobalScope.prototype.fetch = function fetch(input, init) {
+        if (arguments.length === 0) {
+          return Promise.reject(new TypeError('Failed to parse URL from undefined'));
         }
-      }
-      return new globalThis.Request(requestInput, init);
-    };
-    try { wctx.Request.prototype = globalThis.Request.prototype; } catch (_eWorkerRequestProto) {}
-    wctx.fetch = function (input, init) {
-      var requestInput = input;
-      if (!(input && typeof input === 'object' && input.url !== undefined)) {
-        var _wBase = (wctx.location && wctx.location.href ? String(wctx.location.href) : '') || 'about:blank';
-        try {
-          requestInput = new globalThis.URL(String(input), _wBase).href;
-        } catch (_eWorkerFetchUrl) {
-          // workers-compat M2：相对解析失败（data:/about: 等非分层 base——data-url
-          // worker「cross-origin worker」面）→ fetch 以 TypeError 拒（spec：URL 解析
-          // 失败即 network error；不落 page 全局 base 重试）。
-          // https://fetch.spec.whatwg.org/#dom-global-fetch
-          if (typeof Promise === 'function') {
-            return Promise.reject(new TypeError("Failed to parse URL from " + String(input)));
+        if (!this || typeof this.location !== 'object') {
+          return Promise.reject(new TypeError('Illegal invocation'));
+        }
+        var requestInput = input;
+        if (!(input && typeof input === 'object' && input.url !== undefined)) {
+          var _wBase = (this.location && this.location.href ? String(this.location.href) : '') || 'about:blank';
+          try {
+            requestInput = new globalThis.URL(String(input), _wBase).href;
+          } catch (_eWorkerFetchUrl) {
+            // workers-compat M2：相对解析失败（data:/about: 等非分层 base——data-url
+            // worker「cross-origin worker」面）→ fetch 以 TypeError 拒（spec：URL 解析
+            // 失败即 network error；不落 page 全局 base 重试）。
+            // https://fetch.spec.whatwg.org/#dom-global-fetch
+            if (typeof Promise === 'function') {
+              return Promise.reject(new TypeError("Failed to parse URL from " + String(input)));
+            }
+            requestInput = input;
           }
-          requestInput = input;
         }
-      }
-      return globalThis.fetch(requestInput, init);
-    };
+        return globalThis.fetch(requestInput, init);
+      };
+      // WorkerGlobalScope.fetch length 1（input 必选——对称主窗）。
+      Object.defineProperty(globalThis.WorkerGlobalScope.prototype.fetch, 'length', { value: 1, configurable: true });
+    }
     wctx.CacheStorage = globalThis.CacheStorage;
     wctx.Cache = globalThis.Cache;
     wctx.caches = globalThis.caches;

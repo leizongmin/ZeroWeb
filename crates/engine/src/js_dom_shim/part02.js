@@ -4830,7 +4830,9 @@
     }
   }
   globalThis.Headers = globalThis.Headers || function Headers(init) {
-    if (!(this instanceof Headers)) return new Headers(init);
+    // wptfyi-network idl 刀（2026-12-19）：裸调恒抛（WebIDL constructor [[Call]] 判臂
+    // ——对称 Response 同刀）。
+    if (!(this instanceof Headers)) throw new TypeError("Failed to construct 'Headers': Please use the 'new' operator");
     // M2-S2：Web IDL 可选参数语义——undefined 即缺省（不填充）；null / 非对象（1、字符串
     // 等非 sequence/record）→ TypeError（headers-basic「with null/1 should throw」）。
     if (init === null || (init !== undefined && typeof init !== 'object')) {
@@ -4848,6 +4850,10 @@
     // M2-S2：append/set/get/has/delete 全走 name/value 校验（非法 → TypeError）；
     // value 先 Normalize（首尾 HTTP whitespace 剥除）再 validate；guard 阻断静默返回。
     append: function (name, value) {
+      // wptfyi-network idl 刀（2026-12-19）：WebIDL overload 少参判据——0/1 参同步
+      // TypeError（idlharness「calling append with too few arguments」面；get/has/
+      // set/delete 同规）。
+      if (arguments.length < 2) throw new TypeError('2 arguments required, but only ' + arguments.length + ' present');
       var origName = String(name);
       name = origName.toLowerCase();
       value = _zwNormalizeHeaderValue(value);
@@ -4864,6 +4870,7 @@
       _zwRemovePrivilegedNoCors(this);
     },
     delete: function (name) {
+      if (arguments.length < 1) throw new TypeError('1 argument required, but only 0 present');
       name = String(name).toLowerCase();
       if (!_zwIsValidHeaderName(name)) throw new TypeError('Invalid header name: ' + name);
       // R3223：禁止头经 guard 不可删（Fetch §5.4 delete step 3/5；request guard 下本就未存，response guard 护 Set-Cookie）。
@@ -4873,6 +4880,7 @@
       _zwRemovePrivilegedNoCors(this);
     },
     get: function (name) {
+      if (arguments.length < 1) throw new TypeError('1 argument required, but only 0 present');
       name = String(name).toLowerCase();
       if (!_zwIsValidHeaderName(name)) throw new TypeError('Invalid header name: ' + name);
       // R3222：response guard 不暴露 Set-Cookie/Set-Cookie2（Fetch §3.4.5）。
@@ -4887,12 +4895,14 @@
       return v ? v.slice() : [];
     },
     has: function (name) {
+      if (arguments.length < 1) throw new TypeError('1 argument required, but only 0 present');
       name = String(name).toLowerCase();
       if (!_zwIsValidHeaderName(name)) throw new TypeError('Invalid header name: ' + name);
       if (this._guard === 'response' && _hdrIsForbiddenResponse(name)) return false;
       return Object.prototype.hasOwnProperty.call(this._h, name);
     },
     set: function (name, value) {
+      if (arguments.length < 2) throw new TypeError('2 arguments required, but only ' + arguments.length + ' present');
       var origName = String(name);
       name = origName.toLowerCase();
       value = _zwNormalizeHeaderValue(value);
@@ -4923,7 +4933,10 @@
       out.sort(function (a, b) { return a[0] < b[0] ? -1 : (a[0] > b[0] ? 1 : 0); });
       return out;
     },
-    forEach: function (cb, thisArg) {
+    forEach: function (cb) {
+      // wptfyi-network idl 刀（2026-12-19）：forEach length 1（idlharness iterable
+      // 「forEach function object length should be 1」面）——thisArg 走 arguments[1]。
+      var thisArg = arguments[1];
       var pairs = this._zwPairs();
       for (var i = 0; i < pairs.length; i++) cb.call(thisArg, pairs[i][1], pairs[i][0], this);
     },
@@ -5002,7 +5015,12 @@
     return it;
   }
   if (typeof Symbol !== 'undefined') {
-    globalThis.Headers.prototype[Symbol.iterator] = globalThis.Headers.prototype.entries;
+    // wptfyi-network idl 刀（2026-12-19）：@@iterator 不可枚举（WebIDL iterable
+    // @@iterator 形 {w:true,e:false,c:true}——idlharness「@@iterator enumerable」面）。
+    Object.defineProperty(globalThis.Headers.prototype, Symbol.iterator, {
+      value: globalThis.Headers.prototype.entries,
+      writable: true, enumerable: false, configurable: true
+    });
     if (Symbol.toStringTag) {
       Object.defineProperty(globalThis.Headers.prototype, Symbol.toStringTag, {
         value: 'Headers',
@@ -5010,6 +5028,17 @@
       });
     }
   }
+  // wptfyi-network idl 刀（2026-12-19）：interface object/prototype object 形面——
+  // ① prototype.constructor 回填（对象字面量重赋形无 constructor，idlharness
+  //「prototype object's constructor property」缺位红）；② prototype 槽不可写
+  //（WebIDL {w:false,e:false,c:false}）；③ ctor length 0（init 全可选）；④ 全局属性
+  // 不可枚举（idlharness「self's property should not be enumerable」面）。
+  Object.defineProperty(globalThis.Headers.prototype, 'constructor', {
+    value: globalThis.Headers, writable: true, enumerable: false, configurable: true
+  });
+  Object.defineProperty(globalThis.Headers, 'prototype', { writable: false, enumerable: false, configurable: false });
+  Object.defineProperty(globalThis.Headers, 'length', { value: 0, configurable: true });
+  Object.defineProperty(globalThis, 'Headers', { writable: true, enumerable: false, configurable: true });
 
   // Blob——不可变二进制数据容器（文件上传 / 下载 / object URL 高频）。纯 JS：parts 为
   // [string|ArrayBuffer|TypedArray|DataView|Blob]；size = 各 part 字节长之和；type = options.type（小写）。

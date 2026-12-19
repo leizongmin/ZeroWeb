@@ -88,24 +88,25 @@
       ? new Response(bodyArg, { status: status, statusText: statusText, headers: headers })
       : (function () {
           var r = new Response(bodyArg, { headers: headers });
-          r.status = status;
-          r.statusText = statusText;
-          r.ok = false;
+          // wptfyi-network idl 刀：readonly 访问器化后回填走 hidden 字段（ok 由
+          // getter 派生——wire error 形 status ∉ [200,299] 即 false）。
+          r._zwStatus = status;
+          r._zwStatusText = statusText;
           return r;
         })();
-    response.type = String(responseType || 'default');
-    response.url = responseUrl;
+    // wptfyi-network idl 刀：readonly 访问器化后回填走 hidden 字段。
+    response._zwType = String(responseType || 'default');
+    response._zwUrl = responseUrl;
     if (_zwCacheIsOpaqueLikeType(response.type)) {
       response._zwOpaqueStatus = status;
       response._zwOpaqueStatusText = statusText;
       response._zwOpaqueHeaders = response.headers;
       response._zwOpaqueBodyText = response._bodyText;
       response._zwOpaqueBodyBytes = response._bodyBytes;
-      response.status = 0;
-      response.statusText = '';
-      response.ok = false;
-      response.headers = new Headers();
-      response.headers._guard = 'response';
+      response._zwStatus = 0;
+      response._zwStatusText = '';
+      response._zwHeaders = new Headers();
+      response._zwHeaders._guard = 'response';
       response._bodyText = '';
       response._bodyBytes = null;
       response._bodyNull = true;
