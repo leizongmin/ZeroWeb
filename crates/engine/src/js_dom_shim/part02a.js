@@ -61,6 +61,7 @@
       'ECDSA':  { ops: { sign: 1, verify: 1, generateKey: 1, importKey: 1, exportKey: 1 }, pub: 1 },
       'ECDH':   { ops: { deriveBits: 1, deriveKey: 1, generateKey: 1, importKey: 1, exportKey: 1 }, pub: 1 },
       'ED25519': { ops: { sign: 1, verify: 1, generateKey: 1, importKey: 1, exportKey: 1 }, pub: 1 },
+      'ED448':   { ops: { sign: 1, verify: 1, generateKey: 1, importKey: 1, exportKey: 1 }, pub: 1 },
       'X25519':  { ops: { deriveBits: 1, deriveKey: 1, generateKey: 1, importKey: 1, exportKey: 1 }, pub: 1 },
       // X448（webcrypto-compat-v3 D1 拍板 2026-11-02）：OKP 家族 derive 面，域宽
       // 448（validateDerive 步 X448 臂）。

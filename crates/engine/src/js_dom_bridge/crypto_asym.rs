@@ -394,6 +394,7 @@ pub fn crypto_subtle_ecdh(curve: &str, priv_csv: &str, pub_csv: &str) -> String 
 #[derive(Clone, Copy)]
 enum OkpKind {
     Ed25519,
+    Ed448,
     X25519,
     X448,
 }
@@ -401,6 +402,7 @@ enum OkpKind {
 fn parse_okp_kind(name: &str) -> Option<OkpKind> {
     match name {
         "Ed25519" => Some(OkpKind::Ed25519),
+        "Ed448" => Some(OkpKind::Ed448),
         "X25519" => Some(OkpKind::X25519),
         "X448" => Some(OkpKind::X448),
         _ => None,
@@ -409,12 +411,17 @@ fn parse_okp_kind(name: &str) -> Option<OkpKind> {
 
 // RFC 8410 定长 DER 前缀：SPKI 12 字节（BIT STRING 头 0x03 len 0x00 尾）+ 密钥；
 // PKCS#8 16 字节（0x04 len 0x04 len OCTET STRING 头）+ 私钥。X448 OID 1.3.101.111
-//（0x2b 0x65 0x6f），密钥/标量 56 字节。
+//（0x2b 0x65 0x6f），密钥/标量 56 字节；Ed448 OID 1.3.101.113（0x2b 0x65 0x71），
+// 密钥/seed 57 字节。
 const OKP_SPKI_ED: [u8; 12] = [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00];
+const OKP_SPKI_ED448: [u8; 12] = [0x30, 0x43, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x71, 0x03, 0x3a, 0x00];
 const OKP_SPKI_X: [u8; 12] = [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x03, 0x21, 0x00];
 const OKP_SPKI_X448: [u8; 12] = [0x30, 0x42, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6f, 0x03, 0x39, 0x00];
 const OKP_PKCS8_ED: [u8; 16] = [
     0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
+];
+const OKP_PKCS8_ED448: [u8; 16] = [
+    0x30, 0x47, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x71, 0x04, 0x3b, 0x04, 0x39,
 ];
 const OKP_PKCS8_X: [u8; 16] = [
     0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x04, 0x22, 0x04, 0x20,
@@ -424,10 +431,11 @@ const OKP_PKCS8_X448: [u8; 16] = [
 ];
 
 /// OKP 定长结构表（kind → SPKI 前缀、PKCS#8 前缀、密钥字节数；RFC 8410 各 curve
-/// 长度不同——Ed25519/X25519 32、X448 56；SPKI 总长 = 密钥 + 12，PKCS#8 = +16）。
+/// 长度不同——Ed25519/X25519 32、X448 56、Ed448 57；SPKI 总长 = 密钥 + 12，PKCS#8 = +16）。
 fn okp_spec(kind: OkpKind) -> (&'static [u8], &'static [u8], usize) {
     match kind {
         OkpKind::Ed25519 => (&OKP_SPKI_ED, &OKP_PKCS8_ED, 32),
+        OkpKind::Ed448 => (&OKP_SPKI_ED448, &OKP_PKCS8_ED448, 57),
         OkpKind::X25519 => (&OKP_SPKI_X, &OKP_PKCS8_X, 32),
         OkpKind::X448 => (&OKP_SPKI_X448, &OKP_PKCS8_X448, 56),
     }
@@ -492,6 +500,30 @@ fn okp_x_public_from_pkcs8(der: &[u8]) -> Option<[u8; 32]> {
     Some(*x25519_dalek::PublicKey::from(&ss).as_bytes())
 }
 
+/// OS 随机 57 字节（Ed448 seed）。失败 → None。
+fn okp_random_seed_ed448() -> Option<[u8; 57]> {
+    let mut seed = [0u8; 57];
+    getrandom::fill(&mut seed).ok()?;
+    Some(seed)
+}
+
+/// Ed448：seed → 规范 pkcs8 DER（16 字节前缀 || 57 字节 seed）。
+fn okp_ed448_pkcs8_from_seed(seed: &[u8; 57]) -> Vec<u8> {
+    let mut der = OKP_PKCS8_ED448.to_vec();
+    der.extend_from_slice(seed);
+    der
+}
+
+/// Ed448：pkcs8 seed → 公钥 57 字节（RFC 8032 §5.2.5）。
+fn okp_ed448_public_from_pkcs8(der: &[u8]) -> Option<[u8; 57]> {
+    if der.len() != 73 || der[..16] != OKP_PKCS8_ED448 {
+        return None;
+    }
+    let mut seed = [0u8; 57];
+    seed.copy_from_slice(&der[16..73]);
+    Some(super::crypto_ed448::ed448_public_from_seed(&seed))
+}
+
 /// X448：pkcs8 标量 → 公钥 56 字节（钳位后标量 × basepoint u 坐标）。
 fn okp_x448_public_from_pkcs8(der: &[u8]) -> Option<[u8; 56]> {
     if der.len() != 72 || der[..16] != OKP_PKCS8_X448 {
@@ -517,6 +549,17 @@ pub fn crypto_subtle_okp_generate(kind: &str) -> String {
             let mut out = bytes_to_csv(sk.verifying_key().as_bytes());
             out.push(';');
             out.push_str(&bytes_to_csv(&okp_ed_pkcs8_from_seed(&seed)));
+            out
+        }
+        OkpKind::Ed448 => {
+            let seed = match okp_random_seed_ed448() {
+                Some(s) => s,
+                None => return String::new(),
+            };
+            let pk = super::crypto_ed448::ed448_public_from_seed(&seed);
+            let mut out = bytes_to_csv(&pk);
+            out.push(';');
+            out.push_str(&bytes_to_csv(&okp_ed448_pkcs8_from_seed(&seed)));
             out
         }
         OkpKind::X25519 => {
@@ -582,6 +625,16 @@ pub fn crypto_subtle_okp_import(kind: &str, fmt: &str, der_csv: &str) -> String 
             };
             bytes_to_csv(&okp_ed_pkcs8_from_seed(&seed))
         }
+        (OkpKind::Ed448, "pkcs8") => {
+            if der.len() != klen + 16 || der[..16] != *pkcs8_prefix {
+                return String::new();
+            }
+            let seed: [u8; 57] = match der[16..].try_into() {
+                Ok(s) => s,
+                Err(_) => return String::new(),
+            };
+            bytes_to_csv(&okp_ed448_pkcs8_from_seed(&seed))
+        }
         (OkpKind::X25519, "pkcs8") => {
             if der.len() != klen + 16 || der[..16] != *pkcs8_prefix {
                 return String::new();
@@ -641,6 +694,15 @@ pub fn crypto_subtle_okp_jwk_import(kind: &str, x_csv: &str, d_csv: &str) -> Str
                 okp_ed_pkcs8_from_seed(&seed),
             )
         }
+        OkpKind::Ed448 => {
+            let Ok(seed) = <[u8; 57]>::try_from(&d[..]) else {
+                return String::new();
+            };
+            (
+                super::crypto_ed448::ed448_public_from_seed(&seed).to_vec(),
+                okp_ed448_pkcs8_from_seed(&seed),
+            )
+        }
         OkpKind::X25519 => {
             let Ok(scalar) = <[u8; 32]>::try_from(&d[..]) else {
                 return String::new();
@@ -683,6 +745,7 @@ pub fn crypto_subtle_okp_export_der(kind: &str, raw_csv: &str, fmt: &str) -> Str
         n if n == klen => Some(stored.clone()),
         n if n == klen + 16 => match k {
             OkpKind::Ed25519 => okp_ed_public_from_pkcs8(&stored).map(|r| r.to_vec()),
+            OkpKind::Ed448 => okp_ed448_public_from_pkcs8(&stored).map(|r| r.to_vec()),
             OkpKind::X25519 => okp_x_public_from_pkcs8(&stored).map(|r| r.to_vec()),
             OkpKind::X448 => okp_x448_public_from_pkcs8(&stored).map(|r| r.to_vec()),
         },
@@ -727,6 +790,7 @@ pub fn crypto_subtle_okp_export_jwk(kind: &str, raw_csv: &str, want_private: boo
         }
         let x = match k {
             OkpKind::Ed25519 => okp_ed_public_from_pkcs8(&stored).map(|r| r.to_vec()),
+            OkpKind::Ed448 => okp_ed448_public_from_pkcs8(&stored).map(|r| r.to_vec()),
             OkpKind::X25519 => okp_x_public_from_pkcs8(&stored).map(|r| r.to_vec()),
             OkpKind::X448 => okp_x448_public_from_pkcs8(&stored).map(|r| r.to_vec()),
         };
@@ -783,6 +847,45 @@ pub fn crypto_subtle_ed25519_verify(key_csv: &str, msg_csv: &str, sig_csv: &str)
     // eddsa_small_order_points 14 例全 expect false/唯一 mixed 例 true——非严格
     // verify 对小阶 A 误 true）+ 非 canonical S/R。
     if vk.verify_strict(&msg, &s).is_ok() {
+        "1".into()
+    } else {
+        "0".into()
+    }
+}
+
+/// Ed448 签名（RFC 8032 §5.2 纯 Ed448，支持可选 context <= 255 字节）：
+/// key_csv = pkcs8 DER csv（73 字节），msg_csv = 消息，ctx_csv = context。
+/// 签名 = R||S 114 字节定宽 csv。错误 → 空串。
+pub fn crypto_subtle_ed448_sign(key_csv: &str, msg_csv: &str, ctx_csv: &str) -> String {
+    let der = bytes_from_csv(key_csv);
+    if der.len() != 73 || der[..16] != OKP_PKCS8_ED448 {
+        return String::new();
+    }
+    let msg = bytes_from_csv(msg_csv);
+    let ctx = bytes_from_csv(ctx_csv);
+    let mut seed = [0u8; 57];
+    seed.copy_from_slice(&der[16..73]);
+    match super::crypto_ed448::ed448_sign(&seed, &msg, &ctx) {
+        Some(sig) => bytes_to_csv(&sig),
+        None => String::new(),
+    }
+}
+
+/// Ed448 验签（RFC 8032 §5.2.7 + 小阶点拒绝）：key_csv = 57 字节 raw 公钥 csv，
+/// msg_csv = 消息，sig_csv = 114 字节 R||S，ctx_csv = context。返 "1"/"0"。
+pub fn crypto_subtle_ed448_verify(key_csv: &str, msg_csv: &str, sig_csv: &str, ctx_csv: &str) -> String {
+    let key = bytes_from_csv(key_csv);
+    let msg = bytes_from_csv(msg_csv);
+    let sig = bytes_from_csv(sig_csv);
+    let ctx = bytes_from_csv(ctx_csv);
+    if key.len() != 57 || sig.len() != 114 || ctx.len() > 255 {
+        return "0".into();
+    }
+    let pk: [u8; 57] = match key.as_slice().try_into() {
+        Ok(k) => k,
+        Err(_) => return "0".into(),
+    };
+    if super::crypto_ed448::ed448_verify(&pk, &msg, &sig, &ctx) {
         "1".into()
     } else {
         "0".into()

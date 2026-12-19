@@ -90,6 +90,7 @@ pub use crypto::*;
 
 // WebCrypto 非对称家族（EC + OKP；webcrypto-compat-v3 D1 切片同轮行数治理拆出）。
 mod crypto_asym;
+mod crypto_ed448;
 mod crypto_hybrid;
 pub use crypto_asym::*;
 

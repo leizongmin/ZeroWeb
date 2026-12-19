@@ -2392,6 +2392,24 @@ pub fn register_dom_callbacks(
             crypto_subtle_ed25519_verify(get(0), get(1), get(2))
         }),
     );
+    // `crypto.subtle.sign({name:"Ed448", context?}, ...)`：arg[0]=私钥 pkcs8 csv，
+    // arg[1]=消息 csv，arg[2]=context csv（<=255 字节）。返 114 字节 R||S csv。
+    sandbox.register_callback(
+        "__zw_crypto_subtle_ed448_sign",
+        Box::new(|args: &[String]| -> String {
+            let get = |i: usize| args.get(i).map(String::as_str).unwrap_or("");
+            crypto_subtle_ed448_sign(get(0), get(1), get(2))
+        }),
+    );
+    // `crypto.subtle.verify({name:"Ed448", context?}, ...)`：arg[0]=raw 公钥 csv，
+    // arg[1]=消息 csv，arg[2]=签名 csv，arg[3]=context csv。返 "1"/"0"。
+    sandbox.register_callback(
+        "__zw_crypto_subtle_ed448_verify",
+        Box::new(|args: &[String]| -> String {
+            let get = |i: usize| args.get(i).map(String::as_str).unwrap_or("");
+            crypto_subtle_ed448_verify(get(0), get(1), get(2), get(3))
+        }),
+    );
     // `crypto.subtle.deriveBits({name:"X25519"}, ...)`：arg[0]=私钥 pkcs8 csv，
     // arg[1]=对方 raw 公钥 csv。返共享 u 坐标 32 字节 csv（全零结果/解析失败 → 空）。
     sandbox.register_callback(

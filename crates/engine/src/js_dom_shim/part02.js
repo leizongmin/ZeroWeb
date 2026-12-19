@@ -309,6 +309,34 @@
           resolve(_zw_rsaCsvBytes(edSig));
           return;
         }
+        if (name === 'ED448') {
+          // https://wicg.github.io/webcrypto-modern-algos/#ed448
+          if (!key || _zw_upperAscii(String(key.algorithm && key.algorithm.name)) !== 'ED448') {
+            reject(new _zw_subtleDE('Algorithm does not match key', 'InvalidAccessError')); return;
+          }
+          if (key.type !== 'private') {
+            reject(new _zw_subtleDE('Key is not a private key', 'InvalidAccessError')); return;
+          }
+          if (!key.usages || key.usages.indexOf('sign') < 0) {
+            reject(new _zw_subtleDE('Key usages do not include "sign"', 'InvalidAccessError')); return;
+          }
+          var ed448Ctx = [];
+          if (algorithm && algorithm.context != null) {
+            ed448Ctx = _zw_bufToBytes(algorithm.context);
+            if (ed448Ctx == null || ed448Ctx.length > 255) {
+              reject(new _zw_subtleDE('Ed448 context must be a BufferSource of at most 255 bytes', 'OperationError')); return;
+            }
+          }
+          if (typeof __zw_crypto_subtle_ed448_sign !== 'function') {
+            reject(_zw_subtleDE('crypto.subtle Ed448 sign requires host callback', 'NotSupportedError')); return;
+          }
+          var ed448Sig = __zw_crypto_subtle_ed448_sign((key._raw || []).join(','), _zw_bufToBytes(data).join(','), ed448Ctx.join(','));
+          if (!ed448Sig) {
+            reject(new _zw_subtleDE('Ed448 sign failed', 'OperationError')); return;
+          }
+          resolve(_zw_rsaCsvBytes(ed448Sig));
+          return;
+        }
         if (name === 'ML-DSA-44' || name === 'ML-DSA-65' || name === 'ML-DSA-87') {
           // ML-DSA（webcrypto-compat-v3 域切片，FIPS 204）：context 可选 BufferSource
           //（≤255 字节；非 BufferSource 或超限 → OperationError）。校验序同 Ed25519：
@@ -428,6 +456,31 @@
           }
           var edOk = __zw_crypto_subtle_ed25519_verify((key._raw || []).join(','), _zw_bufToBytes(data).join(','), _zw_bufToBytes(signature).join(','));
           resolve(edOk === '1');
+          return;
+        }
+        if (name === 'ED448') {
+          // https://wicg.github.io/webcrypto-modern-algos/#ed448
+          if (!key || _zw_upperAscii(String(key.algorithm && key.algorithm.name)) !== 'ED448') {
+            reject(new _zw_subtleDE('Algorithm does not match key', 'InvalidAccessError')); return;
+          }
+          if (key.type !== 'public') {
+            reject(new _zw_subtleDE('Key is not a public key', 'InvalidAccessError')); return;
+          }
+          if (!key.usages || key.usages.indexOf('verify') < 0) {
+            reject(new _zw_subtleDE('Key usages do not include "verify"', 'InvalidAccessError')); return;
+          }
+          var ed448VCtx = [];
+          if (algorithm && algorithm.context != null) {
+            ed448VCtx = _zw_bufToBytes(algorithm.context);
+            if (ed448VCtx == null || ed448VCtx.length > 255) {
+              reject(new _zw_subtleDE('Ed448 context must be a BufferSource of at most 255 bytes', 'OperationError')); return;
+            }
+          }
+          if (typeof __zw_crypto_subtle_ed448_verify !== 'function') {
+            reject(_zw_subtleDE('crypto.subtle Ed448 verify requires host callback', 'NotSupportedError')); return;
+          }
+          var ed448Ok = __zw_crypto_subtle_ed448_verify((key._raw || []).join(','), _zw_bufToBytes(data).join(','), _zw_bufToBytes(signature).join(','), ed448VCtx.join(','));
+          resolve(ed448Ok === '1');
           return;
         }
         if (name === 'ML-DSA-44' || name === 'ML-DSA-65' || name === 'ML-DSA-87') {

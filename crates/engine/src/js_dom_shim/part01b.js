@@ -3844,13 +3844,18 @@
       }
       return ecOut;
     }
-    if (name === 'ED25519' || name === 'X25519' || name === 'X448') {
-      // OKP 家族（M5 + X448 webcrypto-compat-v3 D1 拍板）：无参数算法（spec
-      // Ed25519/X25519/X448 参数字典为空），name 回写注册表规范拼写（含小写）。
-      return {
+    if (name === 'ED25519' || name === 'ED448' || name === 'X25519' || name === 'X448') {
+      // OKP 家族（Ed25519/Ed448/X25519/X448）：name 回写注册表规范拼写（含小写）；
+      // Ed448 sign/verify 支持可选 context（BufferSource），在此透传。
+      var okpOut = {
         name: name === 'ED25519' ? 'Ed25519'
+          : name === 'ED448' ? 'Ed448'
           : name === 'X25519' ? 'X25519' : 'X448'
       };
+      if (name === 'ED448' && typeof algo === 'object' && algo && algo.context !== undefined) {
+        okpOut.context = algo.context;
+      }
+      return okpOut;
     }
     if (name === 'KMAC128' || name === 'KMAC256') {
       // KMAC（webcrypto-compat-v3 D1 拍板，SP 800-185）：length 成员透传
@@ -5049,24 +5054,26 @@
   // 密钥材料不落 tracing（零日志纪律）。
   // https://w3c.github.io/webcrypto/#ed25519  https://w3c.github.io/webcrypto/#x25519  https://wicg.github.io/webcrypto-modern-algos/#x448
 
-  // OKP 家族判定（ASCII 折叠；key.algorithm.name 存规范拼写 "Ed25519"/"X25519"/"X448"）。
+  // OKP 家族判定（ASCII 折叠；key.algorithm.name 存规范拼写 "Ed25519"/"Ed448"/"X25519"/"X448"）。
   function _zw_okpIsFamily(name) {
     var u = _zw_upperAscii(String(name));
-    return u === 'ED25519' || u === 'X25519' || u === 'X448';
+    return u === 'ED25519' || u === 'ED448' || u === 'X25519' || u === 'X448';
   }
 
   // 家族全 usages（importKey/generateKey 步骤 2：非法项 → SyntaxError）。
   function _zw_okpAllowedUsages(name) {
-    return (_zw_upperAscii(String(name)) === 'ED25519')
+    var u = _zw_upperAscii(String(name));
+    return (u === 'ED25519' || u === 'ED448')
       ? ['sign', 'verify']
       : ['deriveKey', 'deriveBits'];
   }
 
   // 按密钥类型的 usages 子集（spec importKey 各格式分支 + generateKey 密钥对拆分：
-  // Ed25519 public ⊆ [verify] / private ⊆ [sign]；X25519/X448 public ⊆ [] / private ⊆
+  // Ed25519/Ed448 public ⊆ [verify] / private ⊆ [sign]；X25519/X448 public ⊆ [] / private ⊆
   // [deriveKey, deriveBits]）。
   function _zw_okpTypeUsages(name, isPublic) {
-    if (_zw_upperAscii(String(name)) === 'ED25519') {
+    var u = _zw_upperAscii(String(name));
+    if (u === 'ED25519' || u === 'ED448') {
       return isPublic ? ['verify'] : ['sign'];
     }
     return isPublic ? [] : ['deriveKey', 'deriveBits'];
@@ -5094,16 +5101,19 @@
     return true;
   }
 
-  // jwk use 取值（usages 非空时强制，RFC 7517 §4.2）：Ed25519 "sig" / X25519/X448 "enc"。
+  // jwk use 取值（usages 非空时强制，RFC 7517 §4.2）：Ed25519/Ed448 "sig" / X25519/X448 "enc"。
   function _zw_okpJwkUse(name) {
-    return (_zw_upperAscii(String(name)) === 'ED25519') ? 'sig' : 'enc';
+    var u = _zw_upperAscii(String(name));
+    return (u === 'ED25519' || u === 'ED448') ? 'sig' : 'enc';
   }
 
-  // jwk alg（RFC 8037 §A.2 无注册名——WPT okp_importKey testJwkAlgBehaviours：Ed25519
-  // 接受 "Ed25519"/"EdDSA" 且导出恒 "Ed25519"；X25519/X448 忽略 alg（导入任意值、
-  // 导出无成员——X448 语料 okp_importKey_X448 jwkAlgBehaviours 同断言）。
+  // jwk alg（RFC 8037 §A.2）：Ed25519/Ed448 接受算法名/"EdDSA" 且导出恒为算法名；
+  // X25519/X448 忽略 alg（导入任意值、导出无成员）。
   function _zw_okpJwkAlg(name) {
-    return (_zw_upperAscii(String(name)) === 'ED25519') ? 'Ed25519' : null;
+    var u = _zw_upperAscii(String(name));
+    if (u === 'ED25519') return 'Ed25519';
+    if (u === 'ED448') return 'Ed448';
+    return null;
   }
 
   // csv 字节 → ArrayBuffer（OKP exportKey 字节格式；同 EC 语义）。
