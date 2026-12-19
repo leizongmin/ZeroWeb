@@ -6434,6 +6434,10 @@
       if (typeof globalThis.__zw_mo_flush_lite === 'function') globalThis.__zw_mo_flush_lite();
     } catch (_eK454mo) {}
   }
+  // 刀k455（wptfyi-html，document-without-browsing-context 1F）：跨 part 导出——
+  // part03 R117 ParentNode graft（detached 文档目标 append/prepend/replaceChildren）
+  // 发射站复用本 helper（键推导同 k454 元素面：`__r189:<tagName|undefined>:<seq>`）。
+  globalThis._zwPeMoNotifyChildList = _zwPeMoNotifyChildList;
   _zwParseEl.prototype.append = function () {
     var added = [];
     for (var i = 0; i < arguments.length; i++) {
@@ -8648,7 +8652,21 @@
               if (this !== _Doc110) {
                 return Function.prototype[Symbol.hasInstance].call(this, inst);
               }
-              if (inst && inst.nodeType === 9 && inst.__zwThinDoc110 === true) return true;
+              // 刀k455（wptfyi-html，document-without-browsing-context 1F「Mutation
+              // observer watching a new Document()」）：nodeType 读容忍——k176 注册表
+              // 装机后（首个 DOMParser 产物经 _zwParseElIfaceChain 登记，k454 臂）k91
+              // 加固 getter 对未登记接收者抛 Illegal invocation；`new Document()` 门
+              // `this instanceof w` 经本 hasInstance 读 fresh 实例（ctor 体未跑、无 own
+              // nodeType 槽、未登记）→ 门内炸 TypeError「Illegal invocation」＝整 ctor
+              // 不可用。容忍：读失败回落原生 instanceof（fresh 实例链上已挂
+              // Document.prototype → 真——门过、ctor 体照常建产物）。
+              var _k455thin = false;
+              try {
+                _k455thin = !!(inst && inst.nodeType === 9 && inst.__zwThinDoc110 === true);
+              } catch (_eK455hi) {
+                _k455thin = false;
+              }
+              if (_k455thin) return true;
               return Function.prototype[Symbol.hasInstance].call(_Doc110, inst);
             }
           });

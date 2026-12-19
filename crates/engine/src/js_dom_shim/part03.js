@@ -4271,6 +4271,14 @@
     // underscore 槽同 `__zwContentType` 走 mask 快照排除（assert_inherits own 面）。
     d.__zwCtorDocument = true;
     d._docNS = null;
+    // 刀k455（wptfyi-html，document-without-browsing-context 1F「Mutation observer
+    // watching a new Document()」＋document_domain 1F「new Document()」）：ctor 产物
+    // k176 平台对象登记——k176 注册表装机后（首个 DOMParser 产物登记触发，k454 臂）
+    // k91 加固 nodeType getter 对未登记产物抛 Illegal invocation（下游 Document
+    // accessor `this instanceof Document` 门全走 hasInstance 读 nodeType＝连带炸面）；
+    // 既有 createHTMLDocument/template contents 产物工厂已登记（k176 咽喉清单），
+    // ctor 路径补齐同口径。
+    try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(d); } catch (_eK455reg) {}
     // M2-S1：共享身份的 location own accessor 覆盖 detached 模板的 per-instance 闭包 getter
     //（dedup 断言 desc1.get === desc2.get + typeof desc.set === 'function'——旧模板无 setter）。
     // 刀138：c:false（[LegacyUnforgeable] 不可配——idlharness 3059 assert_false）＋e:true
@@ -45014,7 +45022,14 @@ return e;
               var _r196nt = 0;
               try { _r196nt = _r196it.nodeType | 0; } catch (_e196n) {}
               if (_r196nt === 1) _r196Els++;
-              if (_r196nt === 3 || _r196nt === 7 || _r196nt === 8) _r196Text = true;
+              // 刀k455（wptfyi-html，document-without-browsing-context 1F「Mutation
+              // observer watching a new Document()」）：text-like 集收窄——spec insert
+              // 步骤 6 对 parent document 只禁 text node（Comment/ProcessingInstruction
+              // 是合法 Document 子；WPT pre-insertion-validation-hierarchy 只钉 text/
+              // doctype/fragment-多 element 面，无 comment HRE 钉面）。旧 7/8 并入＝
+              // doc.append(new Comment()) 恒 HierarchyRequestError。
+              // https://dom.spec.whatwg.org/#concept-node-insert
+              if (_r196nt === 3) _r196Text = true;
             }
             if (_r196Text) {
               throw _r117Hre('Nodes of type 3 cannot be inserted into a Document.');
@@ -45042,12 +45057,38 @@ return e;
               var n = _r515Args[b];
               try { node.insertBefore ? node.insertBefore(n, node.firstChild || null) : node.appendChild(n); } catch (_e) {}
             }
+            // 刀k455：detached 文档目标 childList 独立派发（append 臂同注，part03 本
+            // graft 不触主文档——主文档 ParentNode 面在 part06 R117）。
+            try {
+              var _k455emitP = false;
+              try { _k455emitP = node.nodeType === 9 && node !== globalThis.document; } catch (_eK455ep) {}
+              if (_k455emitP && typeof globalThis._zwPeMoNotifyChildList === 'function') {
+                globalThis._zwPeMoNotifyChildList(node, _r515Args, []);
+              }
+            } catch (_eK455mp) {}
             return;
           }
           for (var c = 0; c < _r515Args.length; c++) {
             // R515：转换已前置，统一 node.appendChild（字符串/TrustedScript 均已铸 Text）。
             try { node.appendChild(_r515Args[c]); } catch (_e2) {}
           }
+          // 刀k455（wptfyi-html，document-without-browsing-context 1F「Mutation observer
+          // watching a new Document()」）：detached 文档目标 childList 独立派发——
+          // observe() 对无 handle/sel 的 nodeType 9 产物落 per-instance
+          // `__r189:undefined:<seq>` 键（R188 refine，part01 observe），本站发射
+          // （k454 元素面 `_zwPeMoNotifyChildList` 同款 inline 扫描＋flush；键推导两侧
+          // 一致——tagName 缺席 → String() 折叠 'undefined'）。旧 detached 产物共占
+          // R188 'doc' 站＝与主文档观察者串记录，且 detached insert 无 'doc' 发射点＝
+          // 记录永不投递（assertObserverNotifiedBeforeNextMicrotask 断言
+          // ["observer","microtask"] 实得 ["microtask"]）。
+          // https://dom.spec.whatwg.org/#queue-a-mutation-observer-compound-microtask
+          try {
+            var _k455emit = false;
+            try { _k455emit = node.nodeType === 9 && node !== globalThis.document; } catch (_eK455ed) {}
+            if (_k455emit && typeof globalThis._zwPeMoNotifyChildList === 'function') {
+              globalThis._zwPeMoNotifyChildList(node, _r515Args, []);
+            }
+          } catch (_eK455mo) {}
         };
       };
       // 刀80c：routed 原型面（__zwK80Route 占位转发）对补装门透明——门读 truthy 占位会跳过
@@ -45087,6 +45128,13 @@ return e;
           }
         }
         var guard = 0;
+        // 刀k455：移除前快照旧子（detached 文档目标 childList 派发的 removedNodes 面）。
+        var _k455OldKids = [];
+        var _k455fc = node.firstChild;
+        while (_k455fc && _k455OldKids.length < 1024) {
+          _k455OldKids.push(_k455fc);
+          _k455fc = _k455fc.nextSibling;
+        }
         while (node.firstChild && guard++ < 1024) {
           try { node.removeChild(node.firstChild); } catch (_e3) { break; }
         }
@@ -45094,6 +45142,15 @@ return e;
           _r117Validate(node, _r515Args2[a2]);
           try { node.appendChild(_r515Args2[a2]); } catch (_e4) {}
         }
+        // 刀k455：detached 文档目标 childList 独立派发（append/prepend 臂同注）。
+        try {
+          var _k455emitR = false;
+          try { _k455emitR = node.nodeType === 9 && node !== globalThis.document; } catch (_eK455er) {}
+          if (_k455emitR && (typeof globalThis._zwPeMoNotifyChildList === 'function')
+            && (_r515Args2.length || _k455OldKids.length)) {
+            globalThis._zwPeMoNotifyChildList(node, _r515Args2, _k455OldKids);
+          }
+        } catch (_eK455mr) {}
       };
       if (isChildNode) {
         // R515（s10k15）：before/after 校验-only 桩升真插入（spec ChildNode mixin

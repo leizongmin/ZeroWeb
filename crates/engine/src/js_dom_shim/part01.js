@@ -14983,7 +14983,22 @@
     // "document observer did not trigger" 直接根因）。落专用 'doc' id；record.target
     // 语义经 _mo_deliverToId 的既有 subtree 投递路径保持（mutation 目标本体）。
     if (id == null && target.nodeType === 9) {
-      id = 'doc';
+      // 刀k455（wptfyi-html，document-without-browsing-context 1F「Mutation observer
+      // watching a new Document()」）：主文档保持 'doc' 站（R387 解析积压回放面
+      // 不变）；detached/薄文档产物（`new Document()`/createHTMLDocument 等
+      // _makeDetachedDocument 产物——无 handle/sel）落 per-instance 键——旧共占
+      // 'doc' 站＝与主文档观察者串记录（record.target 语义漂移），且 detached
+      // insert 无 'doc' 发射点＝记录永不投递。键形与 k454 元素 R189 臂同构
+      //（`__r189:<String(tagName)>:<seq>`——文档无 tagName，String(undefined) 折叠
+      // 'undefined'，与 part03 R117 发射站/part02 helper 推导一致）。
+      if (target === globalThis.document) {
+        id = 'doc';
+      } else {
+        if (target._zwSeq === undefined) {
+          try { target._zwSeq = String(Math.random()).slice(2); } catch (_eK455sq) {}
+        }
+        id = '__r189:' + String(target.tagName) + ':' + String(target._zwSeq);
+      }
     }
     // R189（js-dom M4）：DOMParser 文档的轻量元素（`_zwParsedDoc.createElement` 产物
     // ——无 sel/handle 的可变容器，R189 textContent setter 独立派发 record）——observe

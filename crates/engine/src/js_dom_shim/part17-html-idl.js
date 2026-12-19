@@ -786,8 +786,29 @@ HTMLVideoElement:"HTMLMediaElement",
         }
       };
       try { Object.defineProperty(_k300DomSet, 'name', { value: 'set domain', configurable: true }); } catch (_eK300dsn) {}
+      // 刀k455（wptfyi-html，document_domain 1F「new Document()」）：ctor 产物
+      //（__zwCtorDocument 印，part03 ctor）domain 读当前文档 domain——spec Document
+      // 构造器 origin 继承当前全局（https://html.spec.whatwg.org/multipage/
+      // dombinding.html#new-document——「set document's origin to the origin of the
+      // current global object」；domain getter 读 origin 的 domain 分量）。
+      // 旧 k122 generic get 缺省 ''（detached 产物无 origin 槽）＝断言
+      // expected "wpt.test" but got "" 根因。own defineProperty 撤（刀105' 同判——
+      // own 键 gOPD 直通可见破 assert_inherits hasOwnProperty 面），改原型 getter
+      // 印章分流；setter 沿 k300 sandboxed 语义不动。
+      // https://html.spec.whatwg.org/multipage/dom.html#dom-document-domain
+      var _k455BaseDomGet = _k300DomDesc.get;
+      // 具名面（idlharness「getter must have the name 'get domain'」钉测——包裹 getter
+      // 名牌须保 k300 原形，漏名＝P2F 本轮 solo 实证）。
+      var _k455DomGet = function () {
+        if (this && this.__zwCtorDocument === true) {
+          try { return String(globalThis.document.domain); } catch (_eK455dmG) { return ''; }
+        }
+        return _k455BaseDomGet.call(this);
+      };
+      try { Object.defineProperty(_k455DomGet, 'name', { value: 'get domain', configurable: true }); } catch (_eK455dmn) {}
       Object.defineProperty(_Doc.prototype, 'domain', {
-        get: _k300DomDesc.get, set: _k300DomSet, enumerable: true, configurable: true,
+        get: _k455DomGet,
+        set: _k300DomSet, enumerable: true, configurable: true,
       });
     }
     // 刀k-xhrfree-pp（wptfyi-network xhr sync-xhr-supported 1F）：Permissions Policy
