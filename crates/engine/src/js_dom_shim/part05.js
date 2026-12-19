@@ -31508,15 +31508,15 @@
         wctx.indexedDB = globalThis.indexedDB;
       }
     }
-    if (typeof globalThis.FormData === 'function') {
-      var WFormData = function () { this._zwFd = new globalThis.FormData(); };
-      WFormData.prototype.append = function () { return this._zwFd.append.apply(this._zwFd, arguments); };
-      WFormData.prototype.delete = function (k) { return this._zwFd.delete(k); };
-      WFormData.prototype.get = function (k) { return this._zwFd.get(k); };
-      WFormData.prototype.getAll = function (k) { return this._zwFd.getAll(k); };
-      WFormData.prototype.has = function (k) { return this._zwFd.has(k); };
-      WFormData.prototype.set = function () { return this._zwFd.set.apply(this._zwFd, arguments); };
-      wctx.FormData = WFormData;
+    // wptfyi-network 刀（2026-12-19）：WFormData 鸭子 wrapper 删除——wrapper 实例
+    // 与 shim 真 FormData（part02 全功能 _zwMultipart 链）身份分裂＝worker 腿
+    // `new FormData()` 经 instanceof 判定落 else 分支（FormData body Content-Type
+    // 退 text/plain＋formData() 消费「Body is not form data」5F 单根因）。镜像表
+    // 直引（上方 _zwWorkerInterfaces 'FormData' 列）已使 wctx.FormData＝真构造器，
+    // k131 翻面取现值不变。
+    //   https://w3c.github.io/FileAPI/#FormData
+    if (typeof globalThis.FormData === 'function' && wctx.FormData === undefined) {
+      wctx.FormData = globalThis.FormData;
     }
     // 刀131：worker 全局接口对象槽形翻面——WebIDL 全局接口对象槽为
     // {writable:true, enumerable:false, configurable:true}，上方镜像/自建槽直挂
