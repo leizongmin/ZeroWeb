@@ -9426,8 +9426,9 @@
   //＋属性循环（XMLNS 声明 skip 组/候选前缀检索/生成 ns${index} 全局计数器）＋document
   //（携 doctype 子节点）/fragment 全子序列化。自闭合判别按元素 ns：HTML ns 空 void → ` />`、
   // 非 HTML ns 空 → `/>`、HTML ns 非空 → 全尾标签。
-  // require well-formed 恒关不抛 InvalidStateError（#47 语料 setAttribute 字面 xmlns 期望
-  // 剥除非抛；FIXME: WF 抛错面未实现）。属性前缀信任形：attr 自带前缀非空且全 map 无非
+  // require well-formed：serializeToString 恒关不抛（#47 语料 setAttribute 字面 xmlns 期望
+  // 剥除非抛）；XML 文档域 innerHTML getter 臂（刀k460s3H，marker _k460s3Hwf）携 st.wf=true
+  // 走元素名/Text Char 两检查点（原语见 _zwXmlWfThrow116 区）。属性前缀信任形：attr 自带前缀非空且全 map 无非
   // XML 声明键时保留原前缀（WPT 'no special handling for XLink' xl 案 vs 'NOT preserved'
   // p 生成案——浏览器真值分岔以语料为准；FIXME: 与 2025-02-28 ED 步 5.3 文面不一致）。
   // **已知限制**：CDATASection 保留挂账（roundtrip ×2 恒红）；解析侧前缀元素 ns 未建
@@ -9456,6 +9457,33 @@
   // text 转义：仅 `&`/`<`/`>`（spec serialize a Text 节点最小集）。
   function _zwXmlEscText(v) {
     return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  // 刀k460s3H（wptfyi-dom 族H 甲，marker _k460s3Hwf）：require well-formed 抛错面原语——
+  // 仅 XML 文档域 innerHTML getter 臂携 st.wf=true（XMLSerializer.serializeToString 维持
+  // 恒关＝#47 语义零变化）。检查点①元素（spec §5.2.1.1 步 1）：local name 含 U+003A 冒号
+  // 或不匹配 XML Name production → 抛——innerHTML-01.xhtml t1「createElement("test:test")」
+  // 冒号名判据面（引擎 createElement 恒 XHTML ns＋冒号保留于 LocalName、prefix null——
+  // crates/dom/src/document/mod.rs create_element）。检查点②Text（spec §5.2.1.5）：data 含
+  // XML Char production 外字符 → 抛——t2「title="\f"」U+000C 判据面。外层 wrapper
+  //（#the-xml-serialization-algorithm）把子算法异常统一面为 InvalidStateError——本面直接抛
+  // DOMException('InvalidStateError')。Char 面带 UTF-16 代理对臂（配对＝合法 astral
+  // U+10000..U+10FFFF 文本；未配对代理与 C0 控制符（U+000B/U+000C 等）抛；C1 区间按
+  // XML10 [#x20-#xD7FF] 字面合法——与 _zwXmlEscAttr 的 C1→FFFD 置换臂（serialize with
+  // errors 语料面）分治，勿互相改写）。Name 面 BMP 区间（冒号经调用侧短路
+  // 前置排除）。FIXME: WF 其余检查点未实现——注释 `--`/尾 `-`（§5.2.1.3）、PI target
+  // 冒号/xml（§5.2.1.8）、DOCTYPE pubid/system id（§5.2.1.7）、属性重名 (ns,localName)/
+  // xmlns 边界/属性值 Char（§5.2.1.1.3）、astral Name 区间（#x10000-#xEFFFF，UTF-16
+  // 对形未展开）。
+  // https://w3c.github.io/DOM-Parsing/#xml-serializing-an-element-node
+  // https://www.w3.org/TR/xml/#NT-Char  https://www.w3.org/TR/xml/#NT-Name
+  function _zwXmlCharOk116(s) {
+    return /^(?:[\t\n\r\u0020-\uD7FF\uE000-\uFFFD]|[\uD800-\uDBFF][\uDC00-\uDFFF])*$/.test(String(s));
+  }
+  function _zwXmlNameOk116(s) {
+    return /^(?:[A-Z_a-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD]|[\uD800-\uDBFF][\uDC00-\uDFFF])(?:[\-\.0-9A-Z_a-z\u00B7\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0300-\u036F\u0370-\u037D\u037F-\u1FFF\u200C\u200D\u203F-\u2040\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD]|[\uD800-\uDBFF][\uDC00-\uDFFF])*$/.test(String(s));
+  }
+  function _zwXmlWfThrow116(what) {
+    throw new (globalThis.DOMException || DOMException)('The serialization of the ' + what + ' would not be well-formed.', 'InvalidStateError');
   }
   // prefix map 原语（spec §3.2.1.1.2）：preferred 检索（自带前缀优先，否则表尾 MRU）；
   // add 追加表尾；has 前缀已绑同 ns 判定；copy 全深拷。
@@ -9583,7 +9611,12 @@
       }
       return out;
     }
-    if (t === 3) return _zwXmlEscText(n.data != null ? n.data : (n.nodeValue != null ? n.nodeValue : '')); // Text
+    if (t === 3) { // Text
+      var _t116d = n.data != null ? n.data : (n.nodeValue != null ? n.nodeValue : '');
+      // 刀k460s3H WF（spec §5.2.1.5）：wf 臂 Text data XML Char 检查——外字符抛 InvalidStateError。
+      if (st.wf && !_zwXmlCharOk116(_t116d)) _zwXmlWfThrow116('Text node');
+      return _zwXmlEscText(_t116d);
+    }
     if (t === 4) return '<![CDATA[' + String(n.data != null ? n.data : '') + ']]>'; // CDATASection
     if (t === 7) return '<?' + n.target + ' ' + String(n.data != null ? n.data : '') + '?>'; // ProcessingInstruction
     if (t === 8) return '<!--' + String(n.data != null ? n.data : '') + '-->'; // Comment
@@ -9623,6 +9656,9 @@
     var elPrefix = null;
     try { elPrefix = (n.prefix != null && n.prefix !== '') ? String(n.prefix) : null; } catch (_eK116pf) {}
     var local = (n.localName != null && n.localName !== '') ? String(n.localName) : String(n.nodeName || '');
+    // 刀k460s3H WF（spec §5.2.1.1 步 1）：wf 臂元素名检查——local name 含 U+003A 冒号或
+    // 不匹配 XML Name production → InvalidStateError（innerHTML-01.xhtml t1 判据面）。
+    if (st.wf && (local.indexOf(':') !== -1 || !_zwXmlNameOk116(local))) _zwXmlWfThrow116('Element');
     var qname;
     var ignoreNsDef = false;
     var out = '<';
@@ -9782,6 +9818,21 @@
     } catch (_eK116mime) {}
     return _zwSer116Node(node, st, null);
   };
+  // 刀k460s3H（wptfyi-dom 族H 甲，marker _k460s3Hwf）：XML 文档域 innerHTML getter 的子
+  // 视图序列化援手——kid 数组逐子跑 XML serialization（spec fragment serializing 的 XML
+  // 模式：inherited ns null 起始、fresh prefix map、idx=1；wf 恒开）。xmlMime=true（null-ns
+  // 带前缀属性保源形，与 serializeToString mime 臂同源）。WF 检查点异常直接透传
+  //（getter 不吞——innerHTML-01.xhtml assert_throws_dom 判据面）。
+  // https://w3c.github.io/DOM-Parsing/#widl-Element-innerHTML
+  function _zwInnerHtmlXmlKids116(kids) {
+    var st = { pm: new Map(), idx: 1, xmlMime: true, wf: true };
+    st.pm.set(_ZW_XML_NS116, ['xml']); // spec 步 3：XML ns → ['xml']
+    var out = '';
+    for (var i = 0; i < kids.length; i++) {
+      if (kids[i] != null) out += _zwSer116Node(kids[i], st, null);
+    }
+    return out;
+  }
 
   // URL——WHATWG URL 解析 + 组件 setter（R2778 解析 + R2780 setter/双向 searchParams 同步）。委托 host
   // `__zw_parse_url`（解析）+ `__zw_set_url_part`（setter），均 spec-correct via `url` crate。组件存内部

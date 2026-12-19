@@ -3190,6 +3190,19 @@
           // SetInnerHtmlOnHandle，appendChild 建的子树不可见（WPT ChildNode-before/after：
           // `parent.innerHTML` 期望含子）。改 JS 侧融合 childNodes 视图序列化（同 R81
           // textContent 模式）；无子回落 host 值（textContent= 写入）。
+          // 刀k460s3H（wptfyi-dom 族H 甲，marker _k460s3Hih）：ownerDocument XML mime
+          // 判据（双分支共用；k116 contentType 先例——主文档 .xhtml 页 contentType
+          // application/xhtml+xml）。非 XML 文档零变化。
+          var _ihXmlMime = false;
+          try {
+            var _ihOd = _makeProxy(sel, handle).ownerDocument;
+            // 判据取 k388 slot-first 同形（`__zwContentType` 直读——主文档 proxy 世界
+            // accessor this 漂移使 contentType getter 恒缺省 'text/html'，probe3c 实证；
+            // slot 直读两世界皆通——DOMParser plain own / 主文档 runner 前导槽写）。
+            var _ihCt = _ihOd ? String((_ihOd.__zwContentType !== undefined ? _ihOd.__zwContentType
+              : _ihOd.contentType) || '') : '';
+            _ihXmlMime = _ihCt.indexOf('xml') !== -1;
+          } catch (_eIhMime) {}
           if (handle) {
             var _ihKids = (function () {
               // k298：TEMPLATE handle contents 驻 `_zwTplContentKids` 槽（_wcRebuildAsHandle
@@ -3218,6 +3231,21 @@
             var _ihHasSR180 = (typeof _zwHasRoot180 === 'function')
               ? (function () { try { return _zwHasRoot180(_makeProxy(sel, handle)); } catch (_eHsr180) { return false; } })()
               : false;
+            // 刀k460s3H（wptfyi-dom 族H 甲，marker _k460s3Hih）：XML 文档域分流——
+            // contentType 含 'xml' → 子视图 XML fragment 序列化（xmlns 注入/void 自闭合/
+            // nbsp 字面＝XML 序列化形；s180 shadow echo 剔除同款前置）。WF 检查点异常
+            // 透传（冒号名/非 Char text → InvalidStateError——innerHTML-01.xhtml 2F 判据
+            // 面；innerhtml-03.xhtml 5F 序列化形判据面）。
+            // https://w3c.github.io/DOM-Parsing/#widl-Element-innerHTML
+            if (_ihXmlMime && _ihKids.length) {
+              var _ihXmlKids = [];
+              for (var _ihxi = 0; _ihxi < _ihKids.length; _ihxi++) {
+                var _ihxn = _ihKids[_ihxi];
+                if (_ihHasSR180 && _ihxn && _ihxn.nodeType === 1 && typeof _zwIsShadowEcho180 === 'function' && _zwIsShadowEcho180(_ihxn)) continue;
+                _ihXmlKids.push(_ihxn);
+              }
+              return _zwInnerHtmlXmlKids116(_ihXmlKids);
+            }
             if (_ihKids.length) {
               var _ihOut = '';
               for (var _ihi = 0; _ihi < _ihKids.length; _ihi++) {
@@ -3286,6 +3314,13 @@
           // 恒 null → `.parentNode` TypeError 级联）。融合结果 null（门未激活/序列化
           // 失败）回落 host 直读；空串是合法融合结果（T68：桶门激活且唯一子移除后的
           // 空视图——`||` 折叠会把它交回 stale host 串，t67-minrepro caseC 根因）。
+          // 刀k460s3H：XML 文档域 sel 臂同源分流（innerHTML-01.xhtml 判据面——mounted
+          // documentElement/title 读在 WF 门内抛 InvalidStateError，不落 host HTML 串）。
+          // kid 源 = _childNodeList（R380 融合同源视图，含 pending 桶）；空树返 ''（合法）。
+          if (_ihXmlMime) {
+            var _ihSelKids = (typeof _childNodeList === 'function') ? (_childNodeList(sel, null) || []) : [];
+            return _zwInnerHtmlXmlKids116(_ihSelKids);
+          }
           var _t68FusedIh = _zwFusedInnerHtmlSel(sel);
           if (_t68FusedIh != null) return _t68FusedIh;
           // 刀k263：move-out 内容快照回落——活读空（章 miss）＋快照非空时返摘挂时点

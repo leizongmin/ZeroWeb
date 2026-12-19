@@ -12620,8 +12620,22 @@ fn prepare_harness_html(
             src
         )
     };
-    let harness_body_base =
-        format!("\n{timer_stub}{harness_source}\n{reporter}\n{cache_abort_fixture}{multiplier_setup}\n");
+    // 刀k460s3H（wptfyi-dom 族H 甲，marker k460s3Hmime）：.xhtml 变体页主文档 mime
+    // 真值装配——装载通道（load_html）对 .xhtml 页内容走 HTML 解析管线（DP-① 残 F
+    // 记对账），但文档 contentType 报告应随服务 mime（真浏览器口径 document.
+    // contentType = Content-Type）。此前主文档 `__zwContentType` 槽从不写（缺省
+    // 'text/html'——probe3 实证 docCt=text/html），XML 文档域序列化判据（innerHTML
+    // getter XML 分流 / XMLSerializer xmlMime 探针）无真值可用。.xhtml 案前导槽写
+    //（harness 注入位 = 页 testharness.js 标签原位替换，先于页脚本——cache-abort
+    // fixture 同址先例）。HTML 案零变化。
+    let xhtml_mime_preamble = if case_path.ends_with(".xhtml") {
+        "\ntry { document.__zwContentType = 'application/xhtml+xml'; } catch (_eXct) {}\n"
+    } else {
+        ""
+    };
+    let harness_body_base = format!(
+        "\n{xhtml_mime_preamble}{timer_stub}{harness_source}\n{reporter}\n{cache_abort_fixture}{multiplier_setup}\n"
+    );
     let harness_body = format!("{harness_body_base}{}", rt_emit_tail("/resources/testharness.js"));
     let harness_body_report = format!("{harness_body_base}{}", rt_emit_tail("/resources/testharnessreport.js"));
     let harness = format!("<script{harness_marker}>{harness_body}</script>");
