@@ -10350,7 +10350,7 @@
         //（playState 'running'→'finished' + finished Promise + onfinish）；R2965 起 finish 时按 fill 把末关键帧
         // 写入 inline style（终态经样式管线可见）。`sel/handle` 为闭包捕获的本元素身份，透传给 _makeAnimation。
         if (prop === 'animate') {
-          return function (keyframes, options) { return _makeAnimation(keyframes, options, sel, handle); };
+          return function (keyframes, options) { return _makeAnimation(keyframes, options, sel, handle, this); };
         }
         // R3067：`el.getAnimations()`（Web Animations API）——返本元素动画（cancelled/idle 排除；finished 含）。
         // 读注册表在调用时（非 get-trap 时）以反映 reset 后空态 + 后续新增动画。返副本数组（防调用方 mutate 注册表）。

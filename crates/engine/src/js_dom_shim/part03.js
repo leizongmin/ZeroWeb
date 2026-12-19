@@ -24598,6 +24598,7 @@
     var pendingError = null;
     if (keyframes == null) return out;
     if (Array.isArray(keyframes)) {
+      var _lastOff = -1;
       for (i = 0; i < keyframes.length; i++) {
         var src = (keyframes[i] && typeof keyframes[i] === 'object') ? keyframes[i] : {};
         var kf = { offsets: null };
@@ -24610,6 +24611,14 @@
         kf.offset = (src.offset == null) ? null : Number(src.offset);
         if (kf.offset != null && (isNaN(kf.offset) || kf.offset < 0 || kf.offset > 1)) {
           pendingError = pendingError || new TypeError('offset must be in the range [0, 1]');
+        } else if (kf.offset != null) {
+          // https://drafts.csswg.org/web-animations-1/#processing-a-keyframes-argument
+          // Non-null offsets must be loosely sorted in ascending order.
+          if (kf.offset < _lastOff) {
+            pendingError = pendingError || new TypeError('Keyframes are not loosely sorted by offset');
+          } else {
+            _lastOff = kf.offset;
+          }
         }
         kf.computedOffset = (kf.offset == null || isNaN(kf.offset)) ? null : kf.offset;
         kf.easing = (src.easing != null) ? String(src.easing) : 'linear';
@@ -25153,10 +25162,19 @@
 
   // el.animate 入口（R2965/R3067 消费签名不变）：真 Animation + KeyframeEffect，
   // 创建即 play（瞬间完成），注册表供 Element/Document.getAnimations()。
-  function _makeAnimation(keyframes, options, sel, handle) {
+  function _makeAnimation(keyframes, options, sel, handle, targetEl) {
     var effectOptions = (options != null && typeof options === 'object') ? options
       : (typeof options === 'number' ? { duration: options } : undefined);
-    var effect = new KeyframeEffect(null, keyframes, effectOptions);
+    // https://drafts.csswg.org/web-animations-1/#dom-animatable-animate
+    // Element.prototype.animate must bind KeyframeEffect.target to the target element.
+    var _targetObj = targetEl || null;
+    if (!_targetObj) {
+      try {
+        if (sel != null && sel !== '' && typeof _wrapSelector === 'function') _targetObj = _wrapSelector(String(sel));
+        else if (handle != null && handle !== '' && typeof _wrapHandle === 'function') _targetObj = _wrapHandle(String(handle));
+      } catch (_eTgA) {}
+    }
+    var effect = new KeyframeEffect(_targetObj, keyframes, effectOptions);
     var anim = new Animation(effect, _zwGetDocumentTimeline());
     if (effectOptions && effectOptions.id != null) anim.id = String(effectOptions.id);
     anim._sel = sel;
@@ -25198,52 +25216,41 @@
     // border-*-width 族 B0 伪通过池（双侧空串恒等）由此保位。逐动画
     // all-or-nothing：任一 add 帧任一属性不可预合成 → 整动画维持不登记（B0 回落）。
     var _zwOptComp = (effectOptions && effectOptions.composite != null) ? String(effectOptions.composite) : '';
-    var _zwKfArr = Array.isArray(keyframes) ? keyframes
-      : ((keyframes && typeof keyframes === 'object') ? [keyframes] : null);
-    var _zwHasAdd = false;
-    if (_zwKfArr) {
-      for (var _aci = 0; _aci < _zwKfArr.length; _aci++) {
-        var _acf = _zwKfArr[_aci] || {};
-        var _acc = (_acf.composite != null) ? String(_acf.composite) : _zwOptComp;
-        if (_acc === 'add' || _acc === 'accumulate') { _zwHasAdd = true; break; }
-      }
-    }
     var _zwKf = keyframes;
-    // 刀 k265a（wptfyi-css，2026-12-04）：属性索引形数组值展开（仅登记 spec 面）。
-    // 属性索引形（{ '--anim': ['100deg','200deg'] }）此前 _zwKf 原样进
-    // _zwWaapiSpecKeyframes——数组值逐属性跳过（该函数 Array 值 continue 臂）→
-    // 空帧 spec → 注册无输出、gCS 恒 underlying（pva custom-property-animation*
-    // 基础族 got=initial 法证；单值字符串形不经数组臂本就直通，零触及）。
-    // 形门收窄：对象形＋至少一属性值为 Array＋全部属性 `--` 前缀＋不带 meta 键
-    //（offset/easing/composite 的逐帧数组语义不展开——bail 维持原路径）才展开为
-    // keyframe 数组形（spans=最长属性数组、短数组末值补齐、offset 等分），仅改写
-    // 登记 spec；KeyframeEffect 仍持原始 keyframes（getKeyframes()/JS 对象面零
-    // 变化，composite-add 刀先例）。带命名属性的空数组形
-    //（discrete_animation_test）被 Array isinstance 门挡回，全绿页零漂移。
-    // 刀 k307（wptfyi-css，2026-12-06）扩域：标准属性索引形同展开（移除 `--`
-    // 前缀门）——真页手写测 { fontWeight: ['random(100, 200, 1)', '300'] }
-    // camelCase 属性此前 _zwPiOk 拒 → 对象形原样进下游 → Array.isArray 门跳过
-    // ③/④ 门循环 → build_keyframes_rule 收对象形 None → 整动画 inert
-    //（probe3 15 形全 inert 法证：LP 对读静态初始值 16px/normal、手写测形
-    // expected 350 got 400）。展开后 ③/④ 门照常守卫（normal 关键字端点仍拒＝
-    // font-stretch/palette/style 三页零漂），帧键保持 camelCase 经
-    // _zwWaapiPropKebab spec 层转换（R2965 数组形 camelCase 先例实证）。
     // https://drafts.csswg.org/web-animations-1/#processing-a-property-indexed-keyframes-argument
-    if (_zwKf && typeof _zwKf === 'object' && !Array.isArray(_zwKf)
-        && _zwKf.offset === undefined && _zwKf.easing === undefined && _zwKf.composite === undefined) {
+    // Expand property-indexed keyframes (including optional scalar/array offset,
+    // easing, composite) into an array of keyframes BEFORE composite/add analysis
+    // so both interpolation and add/accumulate registration paths consume array frames.
+    if (_zwKf && typeof _zwKf === 'object' && !Array.isArray(_zwKf)) {
       var _zwPiArr = false;
       for (var _zwPik in _zwKf) {
+        if (_zwPik === 'offset' || _zwPik === 'easing' || _zwPik === 'composite') continue;
         if (Array.isArray(_zwKf[_zwPik])) { _zwPiArr = true; break; }
       }
       if (_zwPiArr) {
         var _zwPiSpans = 1;
         for (var _zwPik2 in _zwKf) {
+          if (_zwPik2 === 'offset' || _zwPik2 === 'easing' || _zwPik2 === 'composite') continue;
           if (Array.isArray(_zwKf[_zwPik2]) && _zwKf[_zwPik2].length > _zwPiSpans) _zwPiSpans = _zwKf[_zwPik2].length;
         }
+        var _zwPiOffsets = Array.isArray(_zwKf.offset) ? _zwKf.offset : (_zwKf.offset != null ? [_zwKf.offset] : null);
+        var _zwPiEasings = Array.isArray(_zwKf.easing) ? _zwKf.easing : (_zwKf.easing != null ? [_zwKf.easing] : null);
+        var _zwPiComps = Array.isArray(_zwKf.composite) ? _zwKf.composite : (_zwKf.composite != null ? [_zwKf.composite] : null);
         var _zwPiKf = [];
         for (var _zwPii = 0; _zwPii < _zwPiSpans; _zwPii++) {
-          var _zwPiF = { offset: (_zwPiSpans > 1) ? _zwPii / (_zwPiSpans - 1) : 0 };
+          var _zwPiOff = (_zwPiOffsets && _zwPiOffsets[_zwPii] != null) ? Number(_zwPiOffsets[_zwPii])
+            : ((_zwPiSpans > 1) ? _zwPii / (_zwPiSpans - 1) : 1);
+          var _zwPiF = { offset: _zwPiOff };
+          if (_zwPiEasings && _zwPiEasings.length > 0) {
+            var _zwPiEa = _zwPiEasings[_zwPii % _zwPiEasings.length];
+            if (_zwPiEa != null) _zwPiF.easing = String(_zwPiEa);
+          }
+          if (_zwPiComps && _zwPiComps.length > 0) {
+            var _zwPiCp = _zwPiComps[_zwPii % _zwPiComps.length];
+            if (_zwPiCp != null) _zwPiF.composite = String(_zwPiCp);
+          }
           for (var _zwPik3 in _zwKf) {
+            if (_zwPik3 === 'offset' || _zwPik3 === 'easing' || _zwPik3 === 'composite') continue;
             var _zwPiv = _zwKf[_zwPik3];
             var _zwPis = Array.isArray(_zwPiv) ? _zwPiv[Math.min(_zwPii, _zwPiv.length - 1)] : _zwPiv;
             if (_zwPis === null || (typeof _zwPis !== 'string' && typeof _zwPis !== 'number')) continue;
@@ -25252,6 +25259,16 @@
           _zwPiKf.push(_zwPiF);
         }
         if (_zwPiKf.length > 0) _zwKf = _zwPiKf;
+      }
+    }
+    var _zwKfArr = Array.isArray(_zwKf) ? _zwKf
+      : ((_zwKf && typeof _zwKf === 'object') ? [_zwKf] : null);
+    var _zwHasAdd = false;
+    if (_zwKfArr) {
+      for (var _aci = 0; _aci < _zwKfArr.length; _aci++) {
+        var _acf = _zwKfArr[_aci] || {};
+        var _acc = (_acf.composite != null) ? String(_acf.composite) : _zwOptComp;
+        if (_acc === 'add' || _acc === 'accumulate') { _zwHasAdd = true; break; }
       }
     }
     // 刀 ANIMCOMP S2（2026-11-19，wptfyi-css）：均匀 add 影族引擎合成模式。逐属性
@@ -25781,6 +25798,31 @@
             }
           }
         } catch (_zwROuterE) { /* 父链不可达保持 'inherit' 原文（Rust initial 回落兜底） */ }
+        // Resolve plain `Nrem` length endpoints against the actual root font-size
+        // (https://drafts.csswg.org/css-values-4/#rem) so rem animations respect
+        // non-16px root font sizes (e.g. `html { font-size: 10px }`).
+        try {
+          var _zwRemRe = /^(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)rem$/i;
+          var _zwRootFs = null;
+          for (var _zri = 0; _zri < _zwSpec.kf.length; _zri++) {
+            var _zrp = _zwSpec.kf[_zri] && _zwSpec.kf[_zri].p;
+            if (!_zrp) continue;
+            for (var _zrProp in _zrp) {
+              if (_zrProp.indexOf('--') === 0 || _zrProp === 'font-size') continue;
+              var _zrVal = String(_zrp[_zrProp] || '').replace(/^\s+|\s+$/g, '');
+              var _zrM = _zrVal.match(_zwRemRe);
+              if (!_zrM) continue;
+              if (_zwRootFs === null) {
+                _zwRootFs = _zwFsPxContext(sel, handle).r;
+                if (_zwRootFs == null) _zwRootFs = 0;
+              }
+              if (_zwRootFs > 0) {
+                var _zrPx = _zwAnimFmtAddNum(parseFloat(_zrM[1]) * _zwRootFs);
+                if (_zrPx !== null) _zrp[_zrProp] = _zrPx + 'px';
+              }
+            }
+          }
+        } catch (_zwRemE) {}
         // 端点合成（v3，2026-11-15 A/B 定谳）：neutral 单帧臂——interpolation
         // harness（isNeutralKeyframe）跳过中性端点，spec kf 只剩 o=1 帧；时钟
         // missing-endpoint 填 initial 值而非 underlying，at(0)/at(-0.3) 臂返回
@@ -26914,12 +26956,97 @@
     if (r === Math.trunc(r)) return String(Math.trunc(r));
     return String(r);
   }
+  // Parse CSS color string into [r, g, b, a] for additive color composition
+  // (https://drafts.csswg.org/css-color-4/#interpolation-alpha).
+  function _zwAnimParseColor(s) {
+    var t = String(s).replace(/^\s+|\s+$/g, '').toLowerCase();
+    var m = t.match(/^rgba?\(\s*([^)]+)\s*\)$/);
+    if (m) {
+      var ps = m[1].split(',');
+      if (ps.length === 3 || ps.length === 4) {
+        var r = parseFloat(ps[0]), g = parseFloat(ps[1]), b = parseFloat(ps[2]);
+        var a = ps.length === 4 ? parseFloat(ps[3]) : 1;
+        if (isFinite(r) && isFinite(g) && isFinite(b) && isFinite(a)) {
+          return [Math.max(0, Math.min(255, r)), Math.max(0, Math.min(255, g)), Math.max(0, Math.min(255, b)), Math.max(0, Math.min(1, a))];
+        }
+      }
+      return null;
+    }
+    m = t.match(/^hsla?\(\s*([^)]+)\s*\)$/);
+    if (m) {
+      var hp = m[1].split(',');
+      if (hp.length === 3 || hp.length === 4) {
+        var h = ((parseFloat(hp[0]) % 360) + 360) % 360;
+        var sat = Math.max(0, Math.min(1, parseFloat(hp[1]) / 100));
+        var lig = Math.max(0, Math.min(1, parseFloat(hp[2]) / 100));
+        var ha = hp.length === 4 ? Math.max(0, Math.min(1, parseFloat(hp[3]))) : 1;
+        if (isFinite(h) && isFinite(sat) && isFinite(lig) && isFinite(ha)) {
+          var c = (1 - Math.abs(2 * lig - 1)) * sat;
+          var x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+          var m0 = lig - c / 2;
+          var r1 = 0, g1 = 0, b1 = 0;
+          if (h < 60) { r1 = c; g1 = x; }
+          else if (h < 120) { r1 = x; g1 = c; }
+          else if (h < 180) { g1 = c; b1 = x; }
+          else if (h < 240) { g1 = x; b1 = c; }
+          else if (h < 300) { r1 = x; b1 = c; }
+          else { r1 = c; b1 = x; }
+          return [(r1 + m0) * 255, (g1 + m0) * 255, (b1 + m0) * 255, ha];
+        }
+      }
+      return null;
+    }
+    if (t.charAt(0) === '#') {
+      var hx = t.slice(1);
+      if (/^[0-9a-f]+$/.test(hx)) {
+        if (hx.length === 3) return [parseInt(hx[0] + hx[0], 16), parseInt(hx[1] + hx[1], 16), parseInt(hx[2] + hx[2], 16), 1];
+        if (hx.length === 4) return [parseInt(hx[0] + hx[0], 16), parseInt(hx[1] + hx[1], 16), parseInt(hx[2] + hx[2], 16), parseInt(hx[3] + hx[3], 16) / 255];
+        if (hx.length === 6) return [parseInt(hx.slice(0, 2), 16), parseInt(hx.slice(2, 4), 16), parseInt(hx.slice(4, 6), 16), 1];
+        if (hx.length === 8) return [parseInt(hx.slice(0, 2), 16), parseInt(hx.slice(2, 4), 16), parseInt(hx.slice(4, 6), 16), parseInt(hx.slice(6, 8), 16) / 255];
+      }
+      return null;
+    }
+    var named = {
+      transparent: [0, 0, 0, 0], black: [0, 0, 0, 1], white: [255, 255, 255, 1],
+      red: [255, 0, 0, 1], green: [0, 128, 0, 1], blue: [0, 0, 255, 1],
+      yellow: [255, 255, 0, 1], orange: [255, 165, 0, 1], purple: [128, 0, 128, 1],
+      gray: [128, 128, 128, 1], grey: [128, 128, 128, 1],
+    };
+    return named[t] || null;
+  }
+  function _zwAnimAddColors(u, v) {
+    var c1 = _zwAnimParseColor(u), c2 = _zwAnimParseColor(v);
+    if (!c1 || !c2) return null;
+    var a = Math.min(1, c1[3] + c2[3]);
+    if (a <= 0) return 'rgba(0, 0, 0, 0)';
+    // Keep RGB unclamped during pre-composition so overflowed endpoints
+    // interpolate before final output clamping (Web Animations color addition).
+    var r = (c1[0] * c1[3] + c2[0] * c2[3]) / a;
+    var g = (c1[1] * c1[3] + c2[1] * c2[3]) / a;
+    var b = (c1[2] * c1[3] + c2[2] * c2[3]) / a;
+    var rs = _zwAnimFmtAddNum(r), gs = _zwAnimFmtAddNum(g), bs = _zwAnimFmtAddNum(b), as = _zwAnimFmtAddNum(a);
+    if (rs === null || gs === null || bs === null || as === null) return null;
+    return a >= 1 ? ('rgb(' + rs + ', ' + gs + ', ' + bs + ')') : ('rgba(' + rs + ', ' + gs + ', ' + bs + ', ' + as + ')');
+  }
   // underlying ⊕ endpoint：同单位相加；无单位 0 并入任意单位侧（css-values-4
   // `<length> 0` 等价）；metric 形恒等回 `metric + ' ' + num`（同名 metric 对，
   // 失配已在前置 mt 比较拒）；单位失配（px+deg 等）拒。
-  function _zwAnimAddValues(u, v) {
+  function _zwAnimAddValues(u, v, rootFs) {
     var a = _zwAnimParseAddVal(u), b = _zwAnimParseAddVal(v);
-    if (!a || !b || a.mt !== b.mt) return null;
+    if (!a || !b) {
+      if (rootFs > 0) {
+        var rmU = String(u).replace(/^\s+|\s+$/g, '').match(/^(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)rem$/i);
+        var rmV = String(v).replace(/^\s+|\s+$/g, '').match(/^(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)rem$/i);
+        if (rmU || rmV) {
+          var uPx = rmU ? (_zwAnimFmtAddNum(parseFloat(rmU[1]) * rootFs) + 'px') : u;
+          var vPx = rmV ? (_zwAnimFmtAddNum(parseFloat(rmV[1]) * rootFs) + 'px') : v;
+          a = _zwAnimParseAddVal(uPx);
+          b = _zwAnimParseAddVal(vPx);
+        }
+      }
+      if (!a || !b) return _zwAnimAddColors(u, v);
+    }
+    if (a.mt !== b.mt) return null;
     if (a.mt !== null) {
       var ms = _zwAnimFmtAddNum(a.n + b.n);
       return ms === null ? null : a.mt + ' ' + ms;
@@ -27103,7 +27230,8 @@
                   ? __zw_get_computed_style_by_handle(String(handle), pk) : '')) || '';
             } catch (_eUc) { _zwUc[pk] = ''; }
           }
-          var c = _zwAnimAddValues(_zwUc[pk], v);
+          if (/rem$/i.test(v) && !_zwFsCtxDone) { _zwFsCtxDone = true; _zwFsCtx = _zwFsPxContext(sel, handle); }
+          var c = _zwAnimAddValues(_zwUc[pk], v, (_zwFsCtx && _zwFsCtx.r) || 0);
           if (c === null) return null;
           dst[k] = c;
         } else {
@@ -27148,7 +27276,7 @@
         if (!_sel && _hnd && typeof __zw_selector_for_handle === 'function') {
           try { _sel = String(__zw_selector_for_handle(_hnd) || '') || null; } catch (_ePAnim) { _sel = null; }
         }
-        return _makeAnimation(keyframes, options, _sel, _hnd);
+        return _makeAnimation(keyframes, options, _sel, _hnd, this);
       },
       writable: true, enumerable: false, configurable: true,
     });

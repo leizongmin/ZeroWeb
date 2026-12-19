@@ -1359,16 +1359,29 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // 的颜色分量插值等价 background-color）。
         // r80 刀 R2：text-decoration-color 进色对臂（strict 同批，lenient 通道
         // 同域——WAAPI/CSSA 色对插值一致）。
-        "background-color" | "background" | "color" | "border-color" | "text-decoration-color" => {
+        "background-color"
+        | "background"
+        | "color"
+        | "border-color"
+        | "border-top-color"
+        | "border-right-color"
+        | "border-bottom-color"
+        | "border-left-color"
+        | "caret-color"
+        | "text-decoration-color"
+        | "text-emphasis-color"
+        | "fill"
+        | "stroke"
+        | "stop-color" => {
             let from_c = parse_color(from);
             let to_c = parse_color(to);
             let (r, g, b, a) = lerp_color(from_c, to_c, t);
             format!(
                 "rgba({}, {}, {}, {:.2})",
-                r.round() as u8,
-                g.round() as u8,
-                b.round() as u8,
-                a
+                r.clamp(0.0, 255.0).round() as u8,
+                g.clamp(0.0, 255.0).round() as u8,
+                b.clamp(0.0, 255.0).round() as u8,
+                a.clamp(0.0, 1.0)
             )
         }
         // fame2b：sizing 六长手 length-percentage 插值——px/% 双 term 独立 lerp
@@ -2111,21 +2124,29 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         "outline-color" | "accent-color" => {
             use zero_css_parser::values::ColorValue;
             let cv = |s: &str| -> Option<Rgba> {
-                if s.trim().eq_ignore_ascii_case("currentcolor") {
+                let t = s.trim();
+                if t.eq_ignore_ascii_case("currentcolor") {
                     let c = crate::resolve_color_current(&ColorValue::CurrentColor, &ColorValue::CurrentColor);
                     return Some((c.r as f64, c.g as f64, c.b as f64, c.a as f64 / 255.0));
                 }
-                parse_color_strict(s)
+                if let Some(rgba) = parse_color_strict(t) {
+                    return Some(rgba);
+                }
+                let low = t.to_ascii_lowercase();
+                if low.starts_with('#') || low.starts_with("hsl(") || low.starts_with("hsla(") {
+                    return Some(parse_color(&low));
+                }
+                None
             };
             match (cv(from), cv(to)) {
                 (Some(fc), Some(tc)) => {
                     let (r, g, b, a) = lerp_color(fc, tc, t);
                     format!(
                         "rgba({}, {}, {}, {:.2})",
-                        r.round() as u8,
-                        g.round() as u8,
-                        b.round() as u8,
-                        a
+                        r.clamp(0.0, 255.0).round() as u8,
+                        g.clamp(0.0, 255.0).round() as u8,
+                        b.clamp(0.0, 255.0).round() as u8,
+                        a.clamp(0.0, 1.0)
                     )
                 }
                 _ if t >= 0.5 => to.to_string(),
@@ -2994,16 +3015,29 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         // r80 刀 R2：text-decoration-color 进色对臂（css-text-decor-3
         // §text-decoration-color-property <color> 值域可插值；generator 端点
         // rgba 对同 parse_color_strict 域）。
-        "background-color" | "background" | "color" | "border-color" | "text-decoration-color" => {
+        "background-color"
+        | "background"
+        | "color"
+        | "border-color"
+        | "border-top-color"
+        | "border-right-color"
+        | "border-bottom-color"
+        | "border-left-color"
+        | "caret-color"
+        | "text-decoration-color"
+        | "text-emphasis-color"
+        | "fill"
+        | "stroke"
+        | "stop-color" => {
             let from_c = parse_color_strict(from)?;
             let to_c = parse_color_strict(to)?;
             let (r, g, b, a) = lerp_color(from_c, to_c, t);
             Some(format!(
                 "rgba({}, {}, {}, {:.2})",
-                r.round() as u8,
-                g.round() as u8,
-                b.round() as u8,
-                a
+                r.clamp(0.0, 255.0).round() as u8,
+                g.clamp(0.0, 255.0).round() as u8,
+                b.clamp(0.0, 255.0).round() as u8,
+                a.clamp(0.0, 1.0)
             ))
         }
         // wptfyi-css r80 刀 R2（properties-value 260F 分解）：px 白名单臂扩为
@@ -5522,7 +5556,55 @@ fn parse_color(s: &str) -> Rgba {
         }
     }
 
-    // hex: #RRGGBB / #RRGGBBAA
+    // hsl(h, s%, l%) / hsla(h, s%, l%, a) — https://drafts.csswg.org/css-color-4/#the-hsl-notation
+    if let Some(rest) = s
+        .strip_prefix("hsla(")
+        .or_else(|| s.strip_prefix("hsl("))
+        .and_then(|r| r.strip_suffix(')'))
+    {
+        let parts: Vec<&str> = rest.split(',').map(|p| p.trim()).collect();
+        if parts.len() == 3 || parts.len() == 4 {
+            let h_raw = parts[0]
+                .strip_suffix("deg")
+                .unwrap_or(parts[0])
+                .parse::<f64>()
+                .unwrap_or(0.0);
+            let h = ((h_raw % 360.0) + 360.0) % 360.0;
+            let sat = (parts[1]
+                .strip_suffix('%')
+                .unwrap_or(parts[1])
+                .parse::<f64>()
+                .unwrap_or(0.0)
+                / 100.0)
+                .clamp(0.0, 1.0);
+            let lig = (parts[2]
+                .strip_suffix('%')
+                .unwrap_or(parts[2])
+                .parse::<f64>()
+                .unwrap_or(0.0)
+                / 100.0)
+                .clamp(0.0, 1.0);
+            let a = if parts.len() == 4 {
+                parts[3].parse::<f64>().unwrap_or(1.0).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            let c = (1.0 - (2.0 * lig - 1.0).abs()) * sat;
+            let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
+            let m = lig - c / 2.0;
+            let (r1, g1, b1) = match h {
+                h if h < 60.0 => (c, x, 0.0),
+                h if h < 120.0 => (x, c, 0.0),
+                h if h < 180.0 => (0.0, c, x),
+                h if h < 240.0 => (0.0, x, c),
+                h if h < 300.0 => (x, 0.0, c),
+                _ => (c, 0.0, x),
+            };
+            return ((r1 + m) * 255.0, (g1 + m) * 255.0, (b1 + m) * 255.0, a);
+        }
+    }
+
+    // hex: #RRGGBB / #RRGGBBAA / #RGB / #RGBA
     if let Some(hex) = s.strip_prefix('#') {
         match hex.len() {
             6 => {
@@ -5536,6 +5618,13 @@ fn parse_color(s: &str) -> Rgba {
                 let g = u8::from_str_radix(&hex[2..4], 16).unwrap_or(0);
                 let b = u8::from_str_radix(&hex[4..6], 16).unwrap_or(0);
                 let a = u8::from_str_radix(&hex[6..8], 16).unwrap_or(255);
+                return (r as f64, g as f64, b as f64, a as f64 / 255.0);
+            }
+            4 => {
+                let r = u8::from_str_radix(&hex[0..1].repeat(2), 16).unwrap_or(0);
+                let g = u8::from_str_radix(&hex[1..2].repeat(2), 16).unwrap_or(0);
+                let b = u8::from_str_radix(&hex[2..3].repeat(2), 16).unwrap_or(0);
+                let a = u8::from_str_radix(&hex[3..4].repeat(2), 16).unwrap_or(255);
                 return (r as f64, g as f64, b as f64, a as f64 / 255.0);
             }
             3 => {
@@ -7132,11 +7221,21 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         // background_color，图片分量另行处理（与 background-image 独立属性一致）。
         "background-color" | "background" => {
             let (r, g, b, a) = parse_color(value);
-            style.background_color = ColorValue::Rgba(r as u8, g as u8, b as u8, (a * 255.0) as u8);
+            style.background_color = ColorValue::Rgba(
+                r.clamp(0.0, 255.0).round() as u8,
+                g.clamp(0.0, 255.0).round() as u8,
+                b.clamp(0.0, 255.0).round() as u8,
+                (a.clamp(0.0, 1.0) * 255.0).round() as u8,
+            );
         }
         "color" => {
             let (r, g, b, a) = parse_color(value);
-            style.color = ColorValue::Rgba(r as u8, g as u8, b as u8, (a * 255.0) as u8);
+            style.color = ColorValue::Rgba(
+                r.clamp(0.0, 255.0).round() as u8,
+                g.clamp(0.0, 255.0).round() as u8,
+                b.clamp(0.0, 255.0).round() as u8,
+                (a.clamp(0.0, 1.0) * 255.0).round() as u8,
+            );
         }
         // 刀 I D 臂（css-animations applier 补缺）：border-color 写达四边 color 槽
         // ——与静态声明 apply 同语义。此前无臂 → 动画 border-color 输出静默丢弃
@@ -7144,11 +7243,48 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         // solid red` 持位）。
         "border-color" => {
             let (r, g, b, a) = parse_color(value);
-            let c = ColorValue::Rgba(r as u8, g as u8, b as u8, (a * 255.0) as u8);
+            let c = ColorValue::Rgba(
+                r.clamp(0.0, 255.0).round() as u8,
+                g.clamp(0.0, 255.0).round() as u8,
+                b.clamp(0.0, 255.0).round() as u8,
+                (a.clamp(0.0, 1.0) * 255.0).round() as u8,
+            );
             style.border_top_color = c.clone();
             style.border_right_color = c.clone();
             style.border_bottom_color = c.clone();
             style.border_left_color = c;
+        }
+        // https://drafts.csswg.org/css-backgrounds-3/#the-border-color
+        // https://drafts.csswg.org/css-backgrounds-3/#the-border-width
+        "border-top-color" | "border-right-color" | "border-bottom-color" | "border-left-color" => {
+            let (r, g, b, a) = parse_color(value);
+            let c = ColorValue::Rgba(
+                r.clamp(0.0, 255.0).round() as u8,
+                g.clamp(0.0, 255.0).round() as u8,
+                b.clamp(0.0, 255.0).round() as u8,
+                (a.clamp(0.0, 1.0) * 255.0).round() as u8,
+            );
+            match name {
+                "border-top-color" => style.border_top_color = c,
+                "border-right-color" => style.border_right_color = c,
+                "border-bottom-color" => style.border_bottom_color = c,
+                _ => style.border_left_color = c,
+            }
+        }
+        "border-top-width"
+        | "border-right-width"
+        | "border-bottom-width"
+        | "border-left-width"
+        | "caret-color"
+        | "text-emphasis-color"
+        | "fill"
+        | "stroke"
+        | "stop-color" => {
+            if !zero_style_system::property::apply::apply_property_value(style, name, value) {
+                let _ = zero_style_system::property::apply_advanced::apply_advanced_property_value(
+                    style, name, value, None,
+                );
+            }
         }
         // ── r3 fame2b 委托臂·r69 R5 修复形（wptfyi-css，2026-11-23）：sizing 六长手
         // 动画回写委托 style-system apply_property_value（css-sizing-3 §width/height/

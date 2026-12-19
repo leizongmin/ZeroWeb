@@ -17,6 +17,10 @@ GOAL="timing-animation-compat"
 # lib.sh fetch_dir_html 只递归一层（防 API 限流），三级目录照 fetch-dom-subset.sh
 # SUBDIRS 先例显式追加；runner 侧 testharness.rs SUBDIRS 常量与此清单同域。
 DIRS=( "hr-time" "performance-timeline" "user-timing" "web-animations"
+  "web-animations/animation-model/animation-types"
+  "web-animations/animation-model/combining-effects"
+  "web-animations/animation-model/keyframe-effects"
+  "web-animations/animation-model/resources"
   "web-animations/interfaces/Animatable"
   "web-animations/interfaces/Animation"
   "web-animations/interfaces/AnimationEffect"

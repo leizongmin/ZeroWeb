@@ -4621,6 +4621,9 @@ pub const USER_TIMING_SUBDIRS: &[&str] = &["user-timing"];
 pub const WEB_ANIMATIONS_SUBDIRS: &[&str] = &[
     "web-animations",
     "web-animations/animation-model",
+    "web-animations/animation-model/animation-types",
+    "web-animations/animation-model/combining-effects",
+    "web-animations/animation-model/keyframe-effects",
     "web-animations/animation-trigger",
     "web-animations/interfaces/Animatable",
     "web-animations/interfaces/Animation",
@@ -4822,6 +4825,8 @@ fn web_animations_case_skipped(relative: &str, source: &str) -> bool {
         || timing_iframe_dependency(source)
         || timing_worker_dependency(source)
         || source.contains("reftest-wait")
+        || relative.ends_with("-crash.html")
+        || (relative.ends_with(".html") && !source.contains("testharness"))
 }
 
 /// Run the pinned upstream hr-time window subset
