@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 use zero_dom::NodeId;
 use zero_style_system::ComputedStyle;
 
-use crate::types::LayoutBox;
+use crate::types::{GridGapGeometry, LayoutBox};
 
 use super::postprocess::abspos_spec_cb_ctx;
 
@@ -1028,6 +1028,88 @@ pub(super) fn resolve_abspos_against_root_cb(
 /// `bottom:0` 落到 p 底而非 positioned 祖先底（driving：inline-replaced-width-015 的
 /// 绿色覆盖 span 落 y=166.6 而非 216.6，红 img 露出）。
 ///
+/// R-k500（css-grid-1 §9.1）：positioned grid 容器 CB 上下文——absolute 后代的 CB
+/// 按**自身** grid-placement 属性求 grid area rect（§9.1：CB 生成自 grid 容器时
+/// CB = 对应 grid area；auto 线 = padding 缘）。descent 进入 positioned grid 容器时
+/// 捕获，resolution 对每个 absolute 后代消费（placement 全 auto 时求出即原 CB，
+/// 恒等零变化）。轨道几何复用 R5600 [`GridGapGeometry`]（taffy DetailedGridInfo，
+/// content origin 系）。仅 direction Ltr 且水平块流容器建 ctx——rtl 线序镜像与
+/// 竖排轴交换未实现（FIXME 挂账，维持旧 padding-box 口径）。
+#[derive(Clone, Copy)]
+struct GridCbCtx<'a> {
+    /// grid 容器轨道几何（content origin 系：track 0 起点 = 0，含 gutter）。
+    geo: &'a GridGapGeometry,
+    /// 容器 padding-left/top：content origin → padding-box 坐标折算（CB 元组基准
+    /// 为 padding 盒）。
+    pad_left: f32,
+    pad_top: f32,
+}
+
+/// `<grid-line>` 的 definite 正数无名线（§8.3）：裸 `<integer>`（1-based）。命名线/
+/// span/负数线未实现——按 auto（§9.1：非存在线亦作 auto），FIXME 挂账。
+fn grid_cb_definite_line(v: &zero_style_system::property::types::GridLineValue) -> Option<u16> {
+    match v {
+        zero_style_system::property::types::GridLineValue::Line { line, name: None } if *line > 0 => Some(*line as u16),
+        _ => None,
+    }
+}
+
+/// §9.1 grid area CB rect：definite 正数线 → 容器轨道偏移（content origin + padding
+/// 折回 padding-box 系）；auto 线 → padding 盒对应缘（§9.1 注：auto 特殊线即 padding
+/// 缘，缺省 CB）。线冲突 §8.3.1：双 definite 且 start 在 end 之后则交换、相等去 end。
+/// 返回 (origin_x, origin_y, width, height)；placement 全 auto 时与原 CB 恒等。
+fn grid_cb_area_rect(
+    ctx: &GridCbCtx,
+    style: &ComputedStyle,
+    cb_origin_x: f32,
+    cb_origin_y: f32,
+    cb_width: f32,
+    cb_height: f32,
+) -> (f32, f32, f32, f32) {
+    // §8.3.1 Grid Placement Conflict Handling。
+    let mut cs = grid_cb_definite_line(&style.grid_column_start);
+    let mut ce = grid_cb_definite_line(&style.grid_column_end);
+    match (cs, ce) {
+        (Some(s), Some(e)) if s > e => {
+            std::mem::swap(&mut cs, &mut ce);
+        }
+        (Some(_), Some(_)) if cs == ce => ce = None,
+        _ => {}
+    }
+    let mut rs = grid_cb_definite_line(&style.grid_row_start);
+    let mut re = grid_cb_definite_line(&style.grid_row_end);
+    match (rs, re) {
+        (Some(s), Some(e)) if s > e => {
+            std::mem::swap(&mut rs, &mut re);
+        }
+        (Some(_), Some(_)) if rs == re => re = None,
+        _ => {}
+    }
+    // 单轴 CB 区间：起点 = definite 线轨道起点（非存在线作 auto → padding 缘 0），
+    // 终点 = definite 线轨道终点（auto → padding 盒宽/高）。
+    let axis = |s: Option<u16>, e: Option<u16>, starts: &[f32], ends: &[f32], pad: f32, cb_span: f32| -> (f32, f32) {
+        let x0 = match s {
+            Some(l) if (l as usize) <= starts.len() => pad + starts[l as usize - 1],
+            _ => 0.0,
+        };
+        let x1 = match e {
+            Some(l) if (l as usize) <= ends.len() => pad + ends[l as usize - 1],
+            _ => cb_span,
+        };
+        (x0, (x1 - x0).max(0.0))
+    };
+    let (dx0, dw) = axis(
+        cs,
+        ce,
+        &ctx.geo.column_starts,
+        &ctx.geo.column_ends,
+        ctx.pad_left,
+        cb_width,
+    );
+    let (dy0, dh) = axis(rs, re, &ctx.geo.row_starts, &ctx.geo.row_ends, ctx.pad_top, cb_height);
+    (cb_origin_x + dx0, cb_origin_y + dy0, dw, dh)
+}
+
 /// 机制与 `resolve_abspos_against_root_cb` 同谱系：递归携带最近 positioned 祖先的
 /// padding-box（origin + size + direction，R5377——§10.3.7 过约束按 CB direction 选
 /// 边）；对「直接父非 positioned」的 absolute 子重解析
@@ -1037,22 +1119,31 @@ pub(super) fn resolve_abspos_against_root_cb(
 /// 启用（engine.rs 调用点 gate），避免双应用。视口 CB（无 positioned 祖先）由 11.5
 /// `adjust_absolute_pct_to_viewport` 处理，cb=None 不触。
 ///
-/// kill-switch `ZW_ABSPOS_NESTED_CB=0` 回退（入口单次读取，避免逐节点 env 查询——
-/// bench-gate block_layout_1000_elements 曾因递归内每层 env::var 读取 ~40% 回归）。
+/// R-k500：`grid_cbs` 携带 positioned grid 容器的轨道几何（dom NodeId →
+/// [`GridGapGeometry`]，engine.rs 11.7a 调用点经 R5600 收集器预取）——CB 生成自
+/// grid 容器时 absolute 后代按 grid-placement 求 grid area rect；None 维持纯
+/// padding-box 口径（§9.1 全 auto/非 grid 域）。
+///
+/// kill-switch `ZW_ABSPOS_NESTED_CB=0` 回退整 pass、`ZW_ABSPOS_GRID_AREA_CB=0` 单独
+/// 回退 grid-area CB 臂（入口单次读取，避免逐节点 env 查询——bench-gate
+/// block_layout_1000_elements 曾因递归内每层 env::var 读取 ~40% 回归）。
 pub(super) fn resolve_abspos_against_nested_cb(
     box_node: &mut LayoutBox,
     current_box_origin_x: f32,
     current_box_origin_y: f32,
     cb: Option<(f32, f32, f32, f32, bool, bool)>,
     styles: &HashMap<NodeId, ComputedStyle>,
+    grid_cbs: Option<&HashMap<NodeId, GridGapGeometry>>,
 ) {
     let enabled = std::env::var("ZW_ABSPOS_NESTED_CB").as_deref() != Ok("0");
+    let grid_area_enabled = std::env::var("ZW_ABSPOS_GRID_AREA_CB").as_deref() != Ok("0");
     resolve_abspos_against_nested_cb_inner(
         box_node,
         current_box_origin_x,
         current_box_origin_y,
         cb,
         None,
+        if enabled && grid_area_enabled { grid_cbs } else { None },
         styles,
         enabled,
     );
@@ -1515,12 +1606,15 @@ pub(super) fn subtree_has_float(b: &LayoutBox) -> bool {
     b.children.iter().any(subtree_has_float)
 }
 
+// 参数为几何元组/映射束（_inner_m 同款 allow 先例），打包反失可读性。
+#[allow(clippy::too_many_arguments)]
 pub(super) fn resolve_abspos_against_nested_cb_inner(
     box_node: &mut LayoutBox,
     current_box_origin_x: f32,
     current_box_origin_y: f32,
     cb: Option<(f32, f32, f32, f32, bool, bool)>,
     fixed_cb: Option<(f32, f32, f32, f32, bool, bool)>,
+    grid_cbs: Option<&HashMap<NodeId, GridGapGeometry>>,
     styles: &HashMap<NodeId, ComputedStyle>,
     enabled: bool,
 ) {
@@ -1531,6 +1625,8 @@ pub(super) fn resolve_abspos_against_nested_cb_inner(
         (0.0, 0.0),
         cb,
         fixed_cb,
+        grid_cbs,
+        None,
         styles,
         enabled,
     )
@@ -1549,6 +1645,8 @@ fn resolve_abspos_against_nested_cb_inner_m(
     margin_chain: (f32, f32),
     cb: Option<(f32, f32, f32, f32, bool, bool)>,
     fixed_cb: Option<(f32, f32, f32, f32, bool, bool)>,
+    grid_cbs: Option<&HashMap<NodeId, GridGapGeometry>>,
+    grid_cb: Option<&GridCbCtx>,
     styles: &HashMap<NodeId, ComputedStyle>,
     enabled: bool,
 ) {
@@ -1604,6 +1702,18 @@ fn resolve_abspos_against_nested_cb_inner_m(
             && (child.is_absolute || child.is_fixed)
             && let Some(style) = child.node_id.and_then(|nid| styles.get(&nid))
         {
+            // R-k500（css-grid-1 §9.1）：CB 生成自 grid 容器时，absolute 后代 CB 按
+            // grid-placement 属性求 grid area rect（definite 正数线 → 轨道偏移，auto
+            // 线 → padding 缘；§8.3.1 冲突处理）。仅 absolute：fixed 走 fixed-CB 链
+            //（transform/filter/containment）域不同不触。placement 全 auto 时求出即
+            // 原 padding-box CB（恒等）。
+            let (cb_origin_x, cb_origin_y, cb_width, cb_height) = if child.is_absolute {
+                grid_cb
+                    .map(|g| grid_cb_area_rect(g, style, cb_origin_x, cb_origin_y, cb_width, cb_height))
+                    .unwrap_or((cb_origin_x, cb_origin_y, cb_width, cb_height))
+            } else {
+                (cb_origin_x, cb_origin_y, cb_width, cb_height)
+            };
             // 百分比尺寸：相对 CB（R1227 box-sizing 感知，同 root-CB pass）。
             if let LengthValue::Percentage(p) = &style.width {
                 let is_bb = matches!(style.box_sizing, zero_css_parser::values::BoxSizingValue::BorderBox);
@@ -1809,6 +1919,27 @@ fn resolve_abspos_against_nested_cb_inner_m(
         } else {
             cb
         };
+        // R-k500：本子为 positioned grid 容器 → 捕获 §9.1 grid-CB 上下文（轨道几何 +
+        // padding；direction Ltr 且水平块流才建，rtl 线序镜像/竖排轴 FIXME 维持旧
+        // 口径）。非 positioned 子继承当前 ctx（CB 盒未变）；positioned 非 grid 容器
+        // 查表落空 → None（其 padding 盒为子树 CB）。
+        let child_grid_cb = if child.is_abspos_cb {
+            grid_cbs
+                .and_then(|m| child.node_id.and_then(|nid| m.get(&nid)))
+                .and_then(|geo| {
+                    child.node_id.and_then(|nid| styles.get(&nid)).and_then(|s| {
+                        let native_axis = !s.writing_mode.is_vertical_block_flow()
+                            && matches!(s.direction, zero_style_system::property::types::DirectionValue::Ltr);
+                        native_axis.then_some(GridCbCtx {
+                            geo,
+                            pad_left: child.padding_left,
+                            pad_top: child.padding_top,
+                        })
+                    })
+                })
+        } else {
+            grid_cb.copied()
+        };
         // fixed-CB 链（census 根因④）：本盒为 fixed-CB → 其 padding 盒成为子树内
         // fixed 后代的 CB（origin=本盒 border-box 原点+border，尺寸=padding 盒，
         // direction 取本盒——R5377 同款 rtl 穿线）；否则继承传入 fixed_cb。域标记恒
@@ -1836,6 +1967,8 @@ fn resolve_abspos_against_nested_cb_inner_m(
             (margin_chain_x + child.margin_left, margin_chain_y + child.margin_top),
             child_cb,
             child_fixed_cb,
+            grid_cbs,
+            child_grid_cb.as_ref(),
             styles,
             enabled,
         );

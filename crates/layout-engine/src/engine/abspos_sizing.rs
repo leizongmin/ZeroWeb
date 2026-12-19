@@ -1419,6 +1419,7 @@ mod r2062_tests {
             //（R4155 静态臂保留）。
             Some((10.0, 10.0, 100.0, 100.0, false, false)),
             None,
+            None,
             &styles,
             true,
         );
@@ -1527,6 +1528,7 @@ mod k191_nested_cb_stretch_gate_tests {
             0.0,
             Some((0.0, 0.0, 100.0, 100.0, false, true)),
             None,
+            None,
             &styles,
             true,
         );
@@ -1546,6 +1548,7 @@ mod k191_nested_cb_stretch_gate_tests {
             0.0,
             0.0,
             Some((0.0, 0.0, 100.0, 100.0, false, false)),
+            None,
             None,
             &styles,
             true,

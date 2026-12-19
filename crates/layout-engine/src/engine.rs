@@ -1824,6 +1824,19 @@ impl LayoutEngine {
         // 仅根 positioned 时介入；非根 positioned 祖先 taffy 已正确（递归置 false 不触）。
         let root_is_positioned =
             root_box.is_absolute || root_box.is_fixed || root_box.is_relative || root_box.is_sticky;
+        // R-k500（css-grid-1 §9.1）：positioned grid 容器 CB 的 absolute 后代按
+        // grid-placement 求 grid area CB——轨道几何取 taffy DetailedGridInfo（R5600
+        // 收集器；taffy 树于函数尾才 move 进 cached_state，此处可用）。OPTIMIZATION：
+        // 仅根非 positioned 且页含 positioned 元素时收集（同 11.7a 预扫描动机）；
+        // paint 侧 resolved-track 收集点复用同一 map 免二次遍历。
+        let grid_gap_geometry_pre = if root_is_positioned {
+            None
+        } else {
+            let has_positioned = styles
+                .values()
+                .any(|s| !matches!(s.position, zero_css_parser::values::PositionValue::Static));
+            has_positioned.then(|| collect_grid_gap_geometry(&taffy_tree, &taffy_to_dom))
+        };
         if root_is_positioned {
             // 先拷贝根几何到局部（避免与下方 &mut root_box 借用冲突）
             let (root_x, root_y) = (root_box.x, root_box.y);
@@ -1856,11 +1869,9 @@ impl LayoutEngine {
             // OPTIMIZATION：预扫描 styles 是否含 positioned 元素——无则整棵树 CB 恒 None，
             // 走空转，直接跳过（bench-gate block_layout_1000_elements 实测无 positioned
             // 页面全树 LayoutBox 指针追踪 ~0.7ms 超预算；contiguous HashMap 扫描 ~20µs）。
-            let has_positioned = styles
-                .values()
-                .any(|s| !matches!(s.position, zero_css_parser::values::PositionValue::Static));
-            if has_positioned {
-                resolve_abspos_against_nested_cb(&mut root_box, 0.0, 0.0, None, styles);
+            // 预扫描与 R-k500 轨道几何收集同点（外层 grid_gap_geometry_pre 声明）。
+            if grid_gap_geometry_pre.is_some() {
+                resolve_abspos_against_nested_cb(&mut root_box, 0.0, 0.0, None, styles, grid_gap_geometry_pre.as_ref());
             }
         }
 
@@ -2347,7 +2358,10 @@ impl LayoutEngine {
         // resolved = computed」。
         // https://drafts.csswg.org/css-grid-1/#resolved-track-list
         let grid_resolved_tracks = collect_grid_resolved_tracks(&taffy_tree, &taffy_to_dom);
-        let grid_gap_geometry = collect_grid_gap_geometry(&taffy_tree, &taffy_to_dom);
+        // R-k500：positioned 页已在 11.7a 预收集，此处复用（taffy 树中间未被改动，
+        // detailed info 同源）。
+        let grid_gap_geometry =
+            grid_gap_geometry_pre.unwrap_or_else(|| collect_grid_gap_geometry(&taffy_tree, &taffy_to_dom));
 
         // 缓存 taffy 状态用于后续增量计算
         self.cached_state = Some(CachedLayoutState {
