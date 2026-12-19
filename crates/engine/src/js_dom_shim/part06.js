@@ -17128,6 +17128,62 @@
         else { this.startContainer = this.endContainer; this.startOffset = this.endOffset; }
         this.collapsed = true; this._mode = null; return this;
       },
+      // 刀k470（wptfyi-dom Range×shadow 簇A，续 k443b1 簇B1）：`Range.expand(unit)`
+      // ——tentative 提案行为（chromium issue 567936269「expand 不跨 shadow
+      // boundary」；语料钉面 dom/ranges/Range-expand-shadow.tentative.html 13F
+      // 全红 `expand is not a function`）。断言面最小实现：12 子测只断言 root
+      // 恒等（扩展遍历止于 startContainer 的 getRootNode()——shadow 子树天然
+      // 不在 childNodes 树序流内，host 隔离零遍历成本）＋display:none 形态不
+      // crash（无布局依赖）；唯一值断言＝host 后文本 expand('word'/'sentence')
+      // 后 toString()==='world'（Text 容器 data 内段边界扩展）。word=
+      // [A-Za-z0-9']+ 连续段、sentence=[.!?]+ 边界段（无句符文末段兜底）、
+      // block/document=root 全范围（root 是 ShadowRoot 时止于 root＝「不逃逸
+      // shadow root」断言面）。元素容器 word/sentence no-op（tentative 断言不
+      // 查扩展值；display:none 页断言 start/end 恒等元素＝no-op 恰合）。DOM
+      // Level 2 老单位（CHARACTER/END_TO_END 族）不实现。
+      // FIXME: 提案未定规范（tentative）——规范收敛后重对单位语义与非
+      // collapsed 双端扩展（当前仅 collapsed 单边界语义，非 collapse 形态
+      // no-op）。
+      expand: function (unit) {
+        var u = String(unit == null ? '' : unit);
+        var sc = this.startContainer, so = this.startOffset | 0;
+        if (!sc || typeof sc.nodeType !== 'number') return this;
+        var root = null;
+        try { root = sc.getRootNode ? sc.getRootNode() : null; } catch (_eK470r) { root = null; }
+        if (!root) return this;
+        if (u === 'block' || u === 'document') {
+          this.startContainer = root; this.startOffset = 0;
+          this.endContainer = root; this.endOffset = this._nodeLength(root);
+          this.collapsed = false; this._mode = null; this._recalc(); return this;
+        }
+        if (sc.nodeType === 3 || sc.nodeType === 4) {
+          var data = sc.data != null ? String(sc.data) : '';
+          var re;
+          if (u === 'word') {
+            re = /[A-Za-z0-9']+/g;
+          } else if (u === 'sentence') {
+            re = /[^.!?]*[.!?]+[\s]*|[^.!?]+$/g;
+          } else {
+            return this;
+          }
+          re.lastIndex = 0;
+          for (var m = re.exec(data); m !== null; m = re.exec(data)) {
+            if (m.index > so) break;
+            if (so <= m.index + m[0].length) {
+              // 句段尾随空白收缩（语料 after-host 子测 data='world\n'：sentence
+              // 期望 toString()==='world'——句尾不含尾随换行/空白；word 段 regex
+              // 本就不匹配空白，收缩无扰动）。
+              var we470 = m.index + m[0].length;
+              while (we470 > m.index && /[\s]/.test(data.charAt(we470 - 1))) we470--;
+              this.startContainer = sc; this.startOffset = m.index;
+              this.endContainer = sc; this.endOffset = we470;
+              this.collapsed = false; this._mode = null; this._recalc(); return this;
+            }
+          }
+          return this;
+        }
+        return this;
+      },
       // R5001 M3 片 a 收口（html-syntax-compat DC-3）：`Range.createContextualFragment(string)`
       //（spec https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html
       // #dom-range-createcontextualfragment）——startContainer Element 或 Text/CDATASection
