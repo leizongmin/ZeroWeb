@@ -1251,3 +1251,4 @@ mod rk503c6_vert_float_extent_pin;
 
 /// rk503c7 竖排 synth 路径 abspos shrink/over-constrained 钉测（R4430 刀⑦扩面）。
 mod rk503c7_vert_abspos_synth_pin;
+mod rk510_pct_padding_axis_pin;

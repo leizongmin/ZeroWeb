@@ -906,8 +906,12 @@ fn generate_item_list(
         .enumerate()
         .map(|(order, (child_node_id, child_style))| {
             let aspect_ratio = child_style.aspect_ratio();
-            // ZW R4465：vm 包含块的子，padding 百分比四侧全按基高（§7.2；Rect-vs-Size
-            // 默认按轴分——htb 口径不变）。vm 基 = 父 content box 物理高。
+            // ZW R4465：vm 包含块的子，padding 百分比四侧全按基高（§7.2）。
+            // vm 基 = 父 content box 物理高。htb 臂 R-k510 刀⑧（CSS2 §8.2 +
+            // css-writing-modes-3 §7.2）：padding % 四侧恒对包含块宽，物理
+            // top/bottom 亦然——Rect-vs-Size 按轴分把 top/bottom 对 CB 高解
+            //（auto 高 → None → 0，percent-padding-vlr-003/vrl-002 病灶，
+            // 纯 taffy 探针直证；布局值经 set_unrounded_layout 全量回写）。
             let child_pct_h = child_style.pct_base_inline_is_height();
             let child_pct_basis = if child_pct_h {
                 Size {
@@ -915,7 +919,10 @@ fn generate_item_list(
                     height: node_inner_size.height,
                 }
             } else {
-                node_inner_size
+                Size {
+                    width: node_inner_size.width,
+                    height: node_inner_size.width,
+                }
             };
             let padding = child_style
                 .padding()
