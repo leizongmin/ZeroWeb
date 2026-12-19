@@ -12393,14 +12393,21 @@
           // inspect-headers 回读面（request-headers「Request has header
           // user-agent」、accept-header「accept `*/*`」）。仅缺省补齐不覆盖显式
           // init；user-agent 在 _zwPreNamesOf 恒跳过、`*/*` 在 accept 值条件
-          // 安全名单内——预检名单零变化。accept-language 不补（按引擎 2024 名单
-          // 逻辑恒入预检名单，补齐会扰动 cors 族既有面）。
+          // 安全名单内——预检名单零变化。accept-language 补齐（M2-S3c 旧「不补」
+          // 理由已失效：M2-S11 值条件 safelist 后 `en-US,en;q=0.9` 全字节在
+          // 0-9 A-Z a-z SP * , - . ; = 集内不触发预检；且缺省补齐点在
+          // _issueFetch 内、预检名单/preHeaders 派生之后——双层零扰动）。
+          // accept-header「should have a 'accept-language' header」面。
+          //   https://fetch.spec.whatwg.org/#ref-for-ua-policy-headers
           if (!_zwHasHeader(headersWire, 'user-agent')) {
             headersWire = _zwAddHeader(headersWire, 'User-Agent',
               (typeof navigator !== 'undefined' && navigator.userAgent) || 'ZeroBrowser');
           }
           if (!_zwHasHeader(headersWire, 'accept')) {
             headersWire = _zwAddHeader(headersWire, 'Accept', '*/*');
+          }
+          if (!_zwHasHeader(headersWire, 'accept-language')) {
+            headersWire = _zwAddHeader(headersWire, 'Accept-Language', 'en-US,en;q=0.9');
           }
           // 刀range-shard：HTTP-network-or-cache fetch——header list 含 Range →
           // append Accept-Encoding: identity（作者已设 AE 不重复附加；spec 系
