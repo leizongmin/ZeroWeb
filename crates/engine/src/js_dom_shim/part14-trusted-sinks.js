@@ -128,9 +128,20 @@
     try { if (doc._zwDocSameRealm === globalThis) return _zwTtEnforced(); } catch (_e40SameRealm) { }
     var pairs40 = [];
     try {
-      var root40 = doc.head || doc;
-      var metas40 = root40.getElementsByTagName('meta');
-      for (var i40 = 0; i40 < metas40.length; i40++) {
+      // 刀k460s2（wptfyi-dom s2 B，_k460s2Bscan）：srcdoc 帧文档 head 面 gETN
+      // 跨 face 抛 Illegal invocation（探针 geHeadMeta 实证；doc 根 gETN 同批
+      // meta 可查 geDocMeta=1）→ 整扫描被外层 catch 吞成 pairs40=[]＝该文档
+      // enforcement 恒假（from-non-tt 页 Unsafe 六方法 did-not-throw 根因；
+      // 帧原生元素同病 nativeThrow=no 证收养无涉、sameRealm 印 false 证 realm
+      // 无涉）。修＝head 臂失败或空收获时回落 doc 根重扫（`doc.head || doc`
+      // 本意——head 不可用面取根；meta 递归发现不受层位限制）。
+      // https://w3c.github.io/trusted-types/dist/spec/#enforcement-or-report-only
+      var metas40 = null;
+      try { metas40 = (doc.head || doc).getElementsByTagName('meta'); } catch (_e40h) { metas40 = null; }
+      if ((!metas40 || metas40.length === 0) && doc.head) {
+        try { metas40 = doc.getElementsByTagName('meta'); } catch (_e40d) { metas40 = null; }
+      }
+      if (metas40) for (var i40 = 0; i40 < metas40.length; i40++) {
         var he40 = '', co40 = '';
         try { he40 = String(metas40[i40].getAttribute('http-equiv') || ''); } catch (_e40q1) { }
         try { co40 = String(metas40[i40].getAttribute('content') || ''); } catch (_e40q2) { }

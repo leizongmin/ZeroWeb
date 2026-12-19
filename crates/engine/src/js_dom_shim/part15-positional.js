@@ -738,7 +738,9 @@
   // `did_run === run_scripts_at_policy && !safe && 非模板 contents`——政策通道
   // 活跃时 **runScripts 单门由政策产物决定，caller 值不读**。positional 调用面
   // 另持 safe===false 前置门（positional safe 变体永不执行——同页 !safe 因子）；
-  // stream 面不传 viaPolicy 走 legacy 双门（stream 语料 caller 门语义在册）。
+  // stream 面刀k460s2 起同传 viaPolicy（会话 _prS 旗转存 st.viaPolicy——
+  // runScripts-can-be-turned-on 页政策产物可把 caller false 翻开＝与 positional
+  // 同语义；k342 时「caller 门语义在册」旧注作废）。
   var _p15RunScriptsOn = function (options, processed, safe, viaPolicy) {
     if (viaPolicy === true) {
       return !!(processed && typeof processed === 'object' && processed.runScripts === true);
@@ -1566,6 +1568,7 @@
       closed: false,
       self: self, container: containerS, safe: safe,
       options: options, processed: processed, isTplContents: isTplContentsS,
+      viaPolicy: _prS.viaPolicy, // _k460s2Avp：政策通道旗转存（执行门第 4 参消费）
       replaceWrap: replaceWrapS,
       wrap: rwWrapS,     // replaceWith 铸占位（Comment/Text 壳臂；null=元素
                          // 直落形——k355 统一模型无壳无拆壳）
@@ -1743,7 +1746,11 @@
         st.session = 0;
         parsePayS(payC);
       }
-      var scriptsOnS = !st.isTplContents && _p15RunScriptsOn(st.options, st.processed, st.safe);
+      // 刀k460s2（wptfyi-dom s2 A）：stream 会话转存 _prS.viaPolicy 后在此消费
+      //（k342 起政策通道产物即含 runScripts 权威判定；旧形漏传第 4 参＝legacy
+      // 双门把 caller {runScripts:false} 当否决权，runScripts-can-be-turned-on
+      // 页六方法 did_run=false 根因）。off 页政策产物 false 仍关＝零回归。
+      var scriptsOnS = !st.isTplContents && _p15RunScriptsOn(st.options, st.processed, st.safe, st.viaPolicy);
       var abortS = false;
       // 消毒判读底座（快照语义同旧 _p15Sanitize——st.san 在席用快照，缺席即时
       // 解析；per-op 判读直读＋keep 臂属性就地过滤，unwrap/remove 按判读分流）。
