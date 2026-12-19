@@ -3415,7 +3415,18 @@
         // 落位）。改返 gate promise，由 drain 终局 settle（成功 resolve／锚死
         // reject HierarchyRequestError）——「close promise has not settled
         // while the parser-blocking script is still pending」真实挂起面。
-        if (stateS.blocked) {
+        // 刀k460s3E1（wptfyi-dom）：延迟条件扩 blocked→blocked||parsing——
+        // parser-blocking 外链完成后 parser 从 task 恢复的 drain 窗内（parsing
+        // 真、blocked 假），流内 inline script 调 close() 旧形走立即臂＝尾冲刷
+        // 吃整余 chunk＋同步 settle，rest script 微任务先于 close settle 序破
+        //（reentrancy 页「close() from a streamed inline script after a
+        // parser-blocking script」3F：close_settled_at_rest got true）。spec：
+        // 流内发起的 close 按序排队于当前 chunk 解析完成后处理（页头注释锚）；
+        // closePend 消费链已在（drainS 尾 settle 3245／resume 2490／drain 门
+        // 3225），此处只扩入口。rest script 微任务 M 先入队 → drain 尾
+        // gate.resolve 的 settle 回调后于 M＝M 读 close_settled 仍假 ✓。
+        // https://html.spec.whatwg.org/#html-streaming-methods
+        if (stateS.blocked || stateS.parsing) {
           stateS.closePend = true;
           return new Promise(function (resG, rejG) {
             stateS.closeGate = { resolve: resG, reject: rejG };
