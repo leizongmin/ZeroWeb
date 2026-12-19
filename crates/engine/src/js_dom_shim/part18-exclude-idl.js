@@ -917,6 +917,19 @@ var _k123IdlTargets = [
       }
       return globalThis.__zwSanSetHtml(null, null, thisArg, args[0], _k385bPo18, false);
     }
+    // 刀k464（wptfyi-dom）：setHTML（safe）无身份 receiver 路由——同刀k280
+    // setHTMLUnsafe 形：createHTMLDocument 产物等 plain MEl（无 sel/handle）的
+    // setHTML 落本 IDL stub 静默 no-op（positional-methods「setHTML on an html
+    // element succeeds」1F 实证形；探针三域定谳：主文档 receiver 走 part04 trap
+    // 正常、无身份 MEl receiver 全灭＝唯一残域，Unsafe 臂经 k280 分支已通）。
+    // safe=true 恒消毒（spec #dom-element-sethtml 恒经 sanitizer——缺省默认配
+    // 置）；不带 TT options 审门（safe 面非 TT sink，消毒即保护——part04 setHTML
+    // trap 臂同语义），options 原样透传 mock 域 resolve。
+    // https://wicg.github.io/sanitizer-api/#dom-element-sethtml
+    if (mName === 'setHTML' && typeof globalThis.__zwSanSetHtml === 'function') {
+      return globalThis.__zwSanSetHtml(null, null, thisArg, args[0],
+        args.length > 1 ? args[1] : undefined, true);
+    }
     // 刀k281（autofocus 域）：companion dialog show 路由——window.open 伴生文档
     // 的 innerHTML 系 dialog 无 R5256 own 钩，show() 此前落本 stub 静默 no-op
     //（probe I2 实证 open=false/post 不迁）。伴生活跃印（`__zwCompanionActive281`）
