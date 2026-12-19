@@ -1349,7 +1349,7 @@ pub(super) fn fix_abspos_static_position(box_node: &mut LayoutBox, styles: &Hash
 /// rk503c3：子 grid-placement 四 longhand（row/col start/end）全 auto——全 auto
 /// 落位域才走 content-edge 静态位；definite 落位（grid-area 等）由 taffy 落位区
 /// 对齐承接（grid-abspos-staticpos-* 族 16 案全绿，不动）。
-fn grid_placement_all_auto(style: &ComputedStyle) -> bool {
+pub(super) fn grid_placement_all_auto(style: &ComputedStyle) -> bool {
     use zero_style_system::property::types::GridLineValue;
     matches!(style.grid_row_start, GridLineValue::Auto)
         && matches!(style.grid_row_end, GridLineValue::Auto)

@@ -1238,3 +1238,7 @@ mod r6944_fieldset_flex_baseline_pin;
 
 /// rk503c3 grid 容器 abspos 静态位 content-edge 臂钉测（css-grid-2 §10.2）。
 mod rk503c3_grid_abspos_static_pin;
+
+/// rk503c4 sizing-001 grid abspos definite-placement 双臂自洽钉测（css-grid-1
+/// §9.2 + css-grid-2 §10.2，htb 两变体）。
+mod rk503c4_sizing001_probe;

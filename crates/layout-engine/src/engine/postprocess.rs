@@ -3585,6 +3585,10 @@ pub(super) fn fix_rtl_abspos_static_position(root: &mut LayoutBox, styles: &Hash
             .node_id
             .and_then(|id| styles.get(&id))
             .is_some_and(|s| matches!(s.display, DisplayValue::Flex | DisplayValue::InlineFlex));
+        let self_is_grid_container = box_node
+            .node_id
+            .and_then(|id| styles.get(&id))
+            .is_some_and(|s| matches!(s.display, DisplayValue::Grid | DisplayValue::InlineGrid));
         for child in &mut box_node.children {
             if child.is_absolute
                 && child_cb_rtl
@@ -3595,6 +3599,16 @@ pub(super) fn fix_rtl_abspos_static_position(root: &mut LayoutBox, styles: &Hash
                         && matches!(s.top, LengthValue::Auto)
                         && matches!(s.bottom, LengthValue::Auto)
                 })
+                // rk503c4（css-grid-1 §9.2/§10.2 abspos static position）：grid 容器
+                // definite placement 子的静态位由 grid area 决定（taffy abspos 臂按区
+                // 计算），§10.3.7 纯流右缘镜像不适用——镜像会把 sizing-001 htb-rtl 臂
+                // col2 子塌向 content 右缘（实测 140，grid area 静态位 40）。flex 跳过
+                // 同判例（R6912 注）。全 auto placement 域维持流镜像（§10.2 rtl 臂 FIXME）。
+                && !(self_is_grid_container
+                    && child
+                        .node_id
+                        .and_then(|id| styles.get(&id))
+                        .is_some_and(|s| !super::abspos::grid_placement_all_auto(s)))
             {
                 // 静态位置镜像：左缘 = 参照宽右缘 − margin-box（margin_left + width +
                 // margin_right）。R5366：去除 .max(0.0)——参照流父 content 宽小于盒子时

@@ -42,27 +42,58 @@ pub(super) fn align_tracks(
     let track_alignment = if axis_is_reversed { track_alignment.reversed() } else { track_alignment };
 
     // Compute offsets
+    // FIXME(rk503c4) 修刀前置：行线哨兵（gutter entry）随其后第一条非 collapsed
+    // 轨道一起平移，偏移只落一次——alignment 偏移物理上移动整条轨道带，行线是带的
+    // 边缘；旧码把偏移记在轨道上，行线哨兵钉死在 origin。axis_is_reversed（rtl 列）
+    // 下轨道序物理翻转后首条迭代项恰是末线哨兵：轨道带右靠（自由空间 40 在带左侧）
+    // 时哨兵应落 origin+40（带缘），旧值 origin（content 左缘）——abspos definite
+    // 线经 columns[2l] 直读哨兵位，positioned-grid-items-sizing-001 htb-rtl 臂
+    // col2 区 [18..118] 实证（应 [58..118]）。ltr start 对齐偏移恒 0，行为不变。
+    // 偏移转移后轨道自身记 0，防 total_offset 累加双计（带整体 +free_space 过移）。
+    let mut alignment_offsets: Vec<f32> = Vec::with_capacity(num_tracks);
+    let mut seen_for_precompute = false;
+    for (i, track) in tracks.iter().enumerate() {
+        let is_gutter = i % 2 == 0;
+        let is_non_collapsed_track = !is_gutter && !track.is_collapsed;
+        let is_first = is_non_collapsed_track && !seen_for_precompute;
+        if is_non_collapsed_track {
+            alignment_offsets.push(compute_alignment_offset(
+                free_space,
+                num_tracks,
+                gap,
+                track_alignment,
+                layout_is_reversed,
+                is_first,
+            ));
+            seen_for_precompute = true;
+        }
+    }
     let mut total_offset = origin;
-    let mut seen_non_collapsed_track = false;
+    let mut next_aligned_track = 0usize;
     tracks.iter_mut().enumerate().for_each(|(i, track)| {
         // Odd tracks are gutters (but slices are zero-indexed, so odd tracks have even indices)
         let is_gutter = i % 2 == 0;
         let is_non_collapsed_track = !is_gutter && !track.is_collapsed;
 
-        // Alignment offsets should be applied only to non-collapsed tracks.
-        let is_first = is_non_collapsed_track && !seen_non_collapsed_track;
-
-        let offset = if is_non_collapsed_track {
-            compute_alignment_offset(free_space, num_tracks, gap, track_alignment, layout_is_reversed, is_first)
+        let offset = if is_gutter {
+            // 行线哨兵 = 其后第一条非 collapsed 轨道的对齐偏移（带缘随带平移）；
+            // 尾哨兵（其后无轨道）落带末缘，不再额外偏移。
+            alignment_offsets.get(next_aligned_track).copied().unwrap_or(0.0)
+        } else if is_non_collapsed_track && i % 2 == 1 {
+            // 常规交错布局：偏移已转移给前置哨兵，轨道自身记 0 防累加双计。
+            next_aligned_track += 1;
+            0.0
+        } else if is_non_collapsed_track {
+            // 防御分支：非常规非交错布局（前置非 gutter）保留本轨偏移。
+            let offset = alignment_offsets[next_aligned_track];
+            next_aligned_track += 1;
+            offset
         } else {
             0.0
         };
 
         track.offset = total_offset + offset;
         total_offset = total_offset + offset + track.base_size;
-        if is_non_collapsed_track {
-            seen_non_collapsed_track = true;
-        }
     });
 }
 
