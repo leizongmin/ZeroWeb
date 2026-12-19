@@ -41,7 +41,10 @@ use zero_style_system::ComputedStyle;
 
 use super::computed_style::serialize_computed_property_with_sibling;
 use super::js_anim_registry::canonicalize;
-use crate::animation::{apply_timing_function, interpolate_property_value, interpolate_property_value_strict};
+use crate::animation::{
+    AnimationClock, InterpolatedProperty, apply_timing_function, interpolate_property_value,
+    interpolate_property_value_strict,
+};
 
 /// kc5r84 face 指纹（wptfyi-css，2026-11-24）：`columns` 简写扇出 reset-only
 /// column-wrap 离散过渡登记（css-multicol-2 §4.5）。仅作 bin strings 指纹探针
@@ -240,7 +243,18 @@ pub(crate) fn register_from_style_change(
         // all 匹配 longhand 面；interpolation-testcommon CSS transition:all
         // 法对 `--` 自过滤 supportsProperty，双证）。
         // <https://drafts.css-houdini.org/css-properties-values-api-1/#animation-of-custom-properties>
-        if !allow_discrete && !TRANSITIONABLE_PROPERTIES.contains(&property.as_str()) && !property.starts_with("--") {
+        // 刀 k38348（wptfyi-css，2026-12-19）：动画死简写名（[`crate::animation::is_animation_dead_shorthand`]
+        // ——apply/插值层无简写臂的名集）显式名单位入管辖：登记期逐长手 strict
+        // 探针放行（[`register_property_if_changed`] 同名刀注），求值端逐长手
+        // 展开（[`query_core`] 同名刀注）。`all` 通配不入本豁免——通配走
+        // [`TRANSITIONABLE_PROPERTIES`] 长手清单，margin-*/padding-* 长手已在
+        // 管辖（简写变化经 gCS 合成串差分在长手位启动）。
+        // https://drafts.csswg.org/css-transitions-1/#starting-of-transitions
+        if !allow_discrete
+            && !TRANSITIONABLE_PROPERTIES.contains(&property.as_str())
+            && !property.starts_with("--")
+            && !crate::animation::is_animation_dead_shorthand(property)
+        {
             continue;
         }
         governing.insert(property.as_str(), (i, allow_discrete, dur, del, tf.clone()));
@@ -849,7 +863,24 @@ fn register_property_if_changed(
             || super::computed_style_cache::is_bare_sizing_keyword(&to)
             || super::computed_style_cache::is_calc_size_form(&from)
             || super::computed_style_cache::is_calc_size_form(&to));
-    let strict_ok = interpolate_property_value_strict(property, &from, &to, 0.5).is_some();
+    // 刀 k38348（wptfyi-css，2026-12-19）：死简写名 strict 探针逐长手——端点为
+    // gCS 简写合成串（"30px" / "30px 50px 70px 90px" 形），`interpolate_property_value_strict`
+    // 对简写名无臂恒 None＝拒登记＝静态跳终值（margin 页 CT 端点回显根因之一）。
+    // 两侧端点 expand_shorthands 展开按名对齐，每对长手 strict 可插值才放行
+    // （任一对 None → 拒登记）；entry 仍持简写声明名（css-transitions-1
+    // §starting-of-transitions 按 transition-property 声明名差分启动），求值端
+    // [`query_core`] 同名刀注逐长手承接。展开失败/长度不齐 → None 拒登记
+    // （静态跳终值，零回归方向）。
+    // https://drafts.csswg.org/css-transitions-1/#starting-of-transitions
+    let strict_ok = if crate::animation::is_animation_dead_shorthand(property) {
+        shorthand_longhand_pairs(property, &from, &to).is_some_and(|pairs| {
+            pairs
+                .iter()
+                .all(|(lh, f, t)| interpolate_property_value_strict(lh, f, t, 0.5).is_some())
+        })
+    } else {
+        interpolate_property_value_strict(property, &from, &to, 0.5).is_some()
+    };
     if !allow_discrete && !strict_ok && !fold_continuous && !symbolic_domain {
         return false;
     }
@@ -1168,6 +1199,26 @@ fn clamp_filter_unit_interval_amounts(raw: &str) -> String {
 /// delay 期（active<0）progress=0 → 值=from（start 值前填）；完成（progress≥1）
 /// eased=1 → 值=to——canonicalize 对 to 与级联基值恒等返 None → 回落 echo，终态
 /// 无须显式摘除条目（新过渡替换 / 换代清表负责生命周期）。
+/// 刀 k38348：死简写名端点对逐长手展开——两侧 gCS 合成串经 style-system
+/// `expand_shorthands` 单源展开，按属性名对齐为 (longhand, from, to) 三元组
+///（[`query_core`] 求值端与 [`register_property_if_changed`] strict 探针共享）。
+/// 任一侧解析失败展开空、两侧长度不齐或名不配对 → None（调用方拒登记/落
+/// 通用臂，零回归方向）。
+fn shorthand_longhand_pairs(property: &str, from: &str, to: &str) -> Option<Vec<(String, String, String)>> {
+    let f = zero_style_system::expand_shorthands(&[(property.to_string(), from.to_string(), false, (0, 0, 0))]);
+    let t = zero_style_system::expand_shorthands(&[(property.to_string(), to.to_string(), false, (0, 0, 0))]);
+    if f.is_empty() || f.len() != t.len() {
+        return None;
+    }
+    let mut t_by_name: HashMap<&str, &str> = t.iter().map(|(n, v, _, _)| (n.as_str(), v.as_str())).collect();
+    let mut pairs = Vec::with_capacity(f.len());
+    for (name, fv, _, _) in f {
+        let tv = t_by_name.remove(name.as_str())?;
+        pairs.push((name, fv, tv.to_string()));
+    }
+    Some(pairs)
+}
+
 fn query_core(
     world: World,
     identity: &str,
@@ -1265,6 +1316,32 @@ fn query_core(
         {
             return None;
         }
+        // 刀 k38348（wptfyi-css，2026-12-19）：死简写名 entry 求值端逐长手——
+        // 登记端点为 gCS 简写合成串（"30px" / "30px 50px 70px 90px" 形），
+        // [`interpolate_property_value`] 对多分量简写串无分量级臂，且 apply 端
+        // 无简写臂（canonicalize 施加恒 no-op → ser1==ser0 → None 回落 echo）。
+        // 逐长手 expand 两端点 → 逐长手插值（登记期 strict 探针已证可插值对）
+        // → 逐长手 apply 进基样式 clone → gCS 简写臂由长手槽合成读出
+        //（`box_4_to_css`，与期望元素同串化通道，格式一致由构造保证）。展开
+        // 失配 → 落通用臂（离散翻转/lenient）原路不变（零回归方向）。eased==1.0
+        // 已在前门回落 echo＝过渡完结值恒等 to，级联基值即 to。
+        // https://drafts.csswg.org/css-transitions-1/#starting-of-transitions
+        if crate::animation::is_animation_dead_shorthand(prop)
+            && let Some(pairs) = shorthand_longhand_pairs(e.property.as_str(), &e.from, &e.to)
+        {
+            let mut tmp = base.clone();
+            let ser0 = serialize_computed_property_with_sibling(&tmp, prop, sibling);
+            let props: Vec<InterpolatedProperty> = pairs
+                .into_iter()
+                .map(|(lh, f, t)| InterpolatedProperty {
+                    value: interpolate_property_value(&lh, &f, &t, eased),
+                    name: lh,
+                })
+                .collect();
+            AnimationClock::apply_to_computed_style(&props, &mut tmp);
+            let ser1 = serialize_computed_property_with_sibling(&tmp, prop, sibling);
+            return (ser1 != ser0).then_some(ser1);
+        }
         // 离散对（登记期 strict 探针 None，allow-discrete 豁免登记）求值端纯
         // 翻转：lenient 数值化臂对关键字端点 0 数值化会产伪中值（css-values-4
         // §8.5.6 离散语义 eased≥0.5 → to）。strict 探针 Some 对仍走 lenient
@@ -1335,6 +1412,64 @@ mod tests {
         let base = new.clone();
         let v = query_override_for_sel("#t", "width", &base, None).expect("mid override");
         assert_eq!(v, "100px", "linear progress=0.5 中点，got {v}");
+        clear_all();
+    }
+
+    /// 刀 k38348 端到端钉：transition-property: margin（死简写名）——登记期逐长手
+    /// strict 探针放行、求值端逐长手插值＋gCS 简写臂槽合成读出（css-transitions-1
+    /// §starting-of-transitions；margin 页 CT 端点回显根因）。30px→20px linear
+    /// progress=0.5 → "25px"（box_4_to_css 全等折叠单值形）。
+    #[test]
+    fn test_ct_dead_shorthand_margin_midpoint() {
+        clear_all();
+        let html = r#"<html><body><div id="t"></div></body></html>"#;
+        let doc = parse_html(html);
+        let nid = crate::find_by_selector(&doc, "#t").expect("target");
+        let mut prev = ComputedStyle::default();
+        let mut new = ComputedStyle::default();
+        for (st, v) in [(&mut prev, 30.0f64), (&mut new, 20.0f64)] {
+            st.margin_top = LengthValue::Px(v);
+            st.margin_right = LengthValue::Px(v);
+            st.margin_bottom = LengthValue::Px(v);
+            st.margin_left = LengthValue::Px(v);
+        }
+        new.transition_property = vec!["margin".to_string()];
+        new.transition_duration = vec![100.0];
+        new.transition_delay = vec![-50.0];
+        new.transition_timing_function = vec![TimingFunctionValue::Linear];
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "margin", &base, None).expect("margin mid override");
+        assert_eq!(v, "25px", "dead shorthand CT per-longhand midpoint, got {v}");
+        clear_all();
+    }
+
+    /// 刀 k38348：多分量简写端点对——"30px 50px"→"20px 40px" 中点 "25px 45px"
+    ///（box_4_to_css 对折 2 值形；勘形 4 值端点回显同源，逐长手独立插值）。
+    #[test]
+    fn test_ct_dead_shorthand_margin_mixed_midpoint() {
+        clear_all();
+        let html = r#"<html><body><div id="t"></div></body></html>"#;
+        let doc = parse_html(html);
+        let nid = crate::find_by_selector(&doc, "#t").expect("target");
+        let mut prev = ComputedStyle::default();
+        let mut new = ComputedStyle::default();
+        prev.margin_top = LengthValue::Px(30.0);
+        prev.margin_bottom = LengthValue::Px(30.0);
+        prev.margin_right = LengthValue::Px(50.0);
+        prev.margin_left = LengthValue::Px(50.0);
+        new.margin_top = LengthValue::Px(20.0);
+        new.margin_bottom = LengthValue::Px(20.0);
+        new.margin_right = LengthValue::Px(40.0);
+        new.margin_left = LengthValue::Px(40.0);
+        new.transition_property = vec!["margin".to_string()];
+        new.transition_duration = vec![100.0];
+        new.transition_delay = vec![-50.0];
+        new.transition_timing_function = vec![TimingFunctionValue::Linear];
+        register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+        let base = new.clone();
+        let v = query_override_for_sel("#t", "margin", &base, None).expect("mixed mid override");
+        assert_eq!(v, "25px 45px", "dead shorthand CT mixed 2-value midpoint, got {v}");
         clear_all();
     }
 

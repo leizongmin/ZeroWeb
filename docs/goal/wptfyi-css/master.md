@@ -5,6 +5,14 @@
 >   1. **回退止血**：定位并修复 `css/css-color (-448)`、`css/css-flexbox (-341)`、`css/css-fonts (-249)` 的 12-15 → 12-18 回归。
 >   2. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（覆盖 777/2,693，缺口 **6,267**）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 
+**2026-12-19 21:5x · 刀 k38348 实施收账＝transition/animation 死简写关键帧 ingest 展开臂＋CT 通道逐长手登记/求值＝legs 268 页双臂 net=+77・三钉测**
+
+- **勘形**：margin-interpolation 18P/126F 定位——动画死简写集（margin/padding/border-radius/border-width/margin-block/margin-inline/padding-block/padding-inline 8 名）关键帧整条 no-op：管线通道 ingest 后无简写臂（apply_single_property 无简写路径）、CT 通道登记门 243 行清单缺名＋strict 探针 `get_property_value` 对简写名恒跳过——简写名关键帧两端点展开前无插值通道。neutral implicit endpoint（`from: neutral`＝空关键帧＝underlying）经展开由既有 R5018 长手 underlying fill 间接承接。FIXME 锚 css-transitions-1 §starting transition。
+- **刀**：animation.rs `IS_ANIMATION_DEAD_SHORTHANDS`（8 名）＋`is_animation_dead_shorthand()`＋ingest 展开循环（死简写名关键帧→expand_shorthands 逐长手重路由，interpolate/apply/fill 三层零改动承接）；transition_registry.rs 登记门豁免死简写＋strict 探针死简写名走 `shorthand_longhand_pairs`（两端点 expand_shorthands 按名对齐）逐长手 `interpolate_property_value_strict`；query_core 求值端逐长手臂（interpolate→apply_to_computed_style→serialize，ser1≠ser0 门）。三钉测：block_to_points_expands（ingest）＋ct_dead_shorthand_margin_midpoint（30→20@0.5=25px）＋margin_mixed_midpoint（"25px 45px"）。
+- **验证**：gen48 `93e383ac`/base `0a63ea05` 双臂；solo 4 页 margin 18P/126F→48P/96F（+30）、padding +27、margin-block 恒等（控制页）、border-radius +5；legs 268 页 recon：MISSING/EXTRA=0、**P2F=0**、F2P 白名单外=0、**net=+77**（9364/9287）；gates：fmt/clippy rc=0、make test rc=2 红集恰 standing 1 红（r5396 neighbor_forms_unaffected peer 既有红账载対端流）、supp-lib 红集 49 名逐名恒等（三件 3156B）＋三钉 ok、smoke rc=0。
+- **运维账**：电池 margin 硬门 grep 缺连字符（`^K38348TGT` vs 实际 `K38348-TGT`）假 RED-FLAG 误杀 run 2（solo 数据本身真增益），修正重发 run 3 闭合；旧日志轮转 .run12 防旧 LEG 行污染 recon；[leg-writer-reader-tag-coupling] 同款发射前写读 tag 未逐字对质。
+- **挂账**：①②交叠面＝transition.rs:360 串化器简写名恒空串 gap（margin 页残余 96F）②注册表缺属性刀 ~1,700F ③apply 拒值 ~1,300F ④corner-shape 进程级非确定性（k38347 已移交）。
+
 **2026-12-19 19:5x · 刀 k38347 实施收账＝CSS.supports 通道通用简写值文法臂（@supports 展开 oracle 接线）＝legs 268 页双臂 net=+136（VOID 剔除口径/raw +143）・新钉 part269 16 断言**
 
 - **勘形**：插值页族 448 页 14,804F 全谱 census 定位 CSS.supports 前置门簇 53 页 4,304F；简写子域 456F（margin/padding 288＋逻辑简写 96＋border 族 72）为本刀；注册表缺属性 ~1,700F、apply 拒值 ~1,300F 挂下轮。根因＝`decl_supported`（CSS.supports 通道）尾门 `known_properties()` 只列长手、表内简写名恒 false，`@supports` 通道同名词已走 `expand_shorthands` 展开 oracle——双通道不同源。

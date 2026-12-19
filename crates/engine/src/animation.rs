@@ -6715,6 +6715,31 @@ pub(crate) static K306_RANDOM_ANIM_FACE: [u8; 24] = *b"ZW-K306-RANDOM-ANIM-FACE"
 #[allow(dead_code)]
 pub(crate) static K307_SHIM_WAAPI_GATE_FACE: [u8; 23] = *b"ZW-K307-SHIM-WAAPI-GATE";
 
+/// 刀 k38348（wptfyi-css，2026-12-19）：动画死简写集——`apply_single_property`
+/// 无简写应用臂、LP 严格插值臂名单即长手，简写名进动画机械（CSSA/WAAPI 关键帧、
+/// CT 登记名）整条 no-op。名单与 [`block_to_points`] ingest 展开、transition_registry
+/// 登记/求值端逐长手展开单源共享；不含 apply 端已有臂的简写（background/border-color/
+/// columns——ingest 展开会把「简写名进插值→简写臂」改成逐 longhand 插值，存量 P 面
+/// P2F 风险，刀 FI 边界）。
+/// https://drafts.csswg.org/css-animations-1/#keyframes
+pub(crate) const IS_ANIMATION_DEAD_SHORTHANDS: [&str; 8] = [
+    "margin",
+    "padding",
+    "border-radius",
+    "border-width",
+    "margin-block",
+    "margin-inline",
+    "padding-block",
+    "padding-inline",
+];
+
+/// 动画死简写集判定（[`IS_ANIMATION_DEAD_SHORTHANDS`]，ASCII 大小写不敏感）。
+pub(crate) fn is_animation_dead_shorthand(name: &str) -> bool {
+    IS_ANIMATION_DEAD_SHORTHANDS
+        .iter()
+        .any(|s| s.eq_ignore_ascii_case(name))
+}
+
 fn block_to_points(block: &KeyframeBlock) -> Vec<KeyframePoint> {
     let offset_for = |sel: &KeyframeSelector| match sel {
         KeyframeSelector::From => 0.0,
@@ -6766,17 +6791,27 @@ fn block_to_points(block: &KeyframeBlock) -> Vec<KeyframePoint> {
     // 无 `font` 简写臂，[`apply_single_property`] 只有 size/weight/adjust 长手臂）→
     // 长手全落 UA 默认（system-fonts 396F 根因）。ingest 侧经 style-system
     // `expand_shorthands` 单源展开（`expand_font` 16 槽，css-fonts-4 §font-prop
-    // 「先复位全部子属性再覆盖」语义）。只扩 `font`：apply 端已有臂的简写
-    // （background/border-color/columns 等）在 ingest 展开会把「简写名进插值→简写臂」
-    // 改成逐 longhand 插值，css-animations 存量 P 面有 P2F 风险；`font` 无插值/简写
-    // 应用臂 = 零扰动展开（battery A/B 验证）。解析失败展开空 → 声明按原语义丢弃。
+    // 「先复位全部子属性再覆盖」语义）。
     // https://drafts.csswg.org/css-fonts-4/#font-prop
-    let font_key = properties.keys().find(|k| k.eq_ignore_ascii_case("font")).cloned();
-    if let Some(font_key) = font_key
-        && let Some(font_value) = properties.remove(&font_key)
-    {
-        for (prop, val, _, _) in zero_style_system::expand_shorthands(&[(font_key, font_value, false, (0, 0, 0))]) {
-            properties.insert(prop, val);
+    // 刀 k38348（wptfyi-css，2026-12-19）：扩展到动画死简写集（[`is_animation_dead_shorthand`]
+    // 单源名单）——margin/padding/border-radius/border-width/逻辑 margin|padding
+    // -block|inline 简写名在插值（LP 严格臂名单即长手）、应用（[`apply_single_property`]
+    // 无简写臂）与 R5018 fill（underlying gCS 长手串化）三层均无臂，简写名关键帧
+    // 整条 no-op（margin 页 56F 勘形：CSSA/WAAPI got 恒 underlying，CT 端点回显）。
+    // ingest 展开后插值（margin-*/padding-*/border-*-radius 连续臂全在位）、应用
+    // （长手槽臂）、fill（gCS 长手串化）三条已证路径零改动承接；CT 通道登记/
+    // 求值端另见 transition_registry 同名刀注。仍不扩 apply 端已有臂的简写
+    // （background/border-color/columns——刀 FI 同款 P2F 边界）。解析失败展开空
+    // → 声明按原语义丢弃。
+    // https://drafts.csswg.org/css-animations-1/#keyframes
+    for name in ["font"].iter().chain(IS_ANIMATION_DEAD_SHORTHANDS.iter()) {
+        let key = properties.keys().find(|k| k.eq_ignore_ascii_case(name)).cloned();
+        if let Some(key) = key
+            && let Some(value) = properties.remove(&key)
+        {
+            for (prop, val, _, _) in zero_style_system::expand_shorthands(&[(key, value, false, (0, 0, 0))]) {
+                properties.insert(prop, val);
+            }
         }
     }
 
@@ -10485,6 +10520,40 @@ mod tests {
             !pts[0].properties.contains_key("color"),
             "fully-important property dropped"
         );
+    }
+
+    /// 刀 k38348：动画死简写集 ingest 展开——margin/padding 简写关键帧此前整条
+    /// no-op（apply/插值层无简写臂），ingest 侧 expand_shorthands 展开为长手
+    ///（css-animations-1 §keyframes；margin 页 56F 勘形根因）。展开后无简写键
+    /// 残留，分量序 top/right/bottom/left（css-box-4 §margin-shorthand）。
+    #[test]
+    fn test_block_to_points_expands_animation_dead_shorthands() {
+        let block = KeyframeBlock {
+            selectors: vec![KeyframeSelector::From],
+            declarations: vec![
+                Declaration {
+                    property: "margin".to_string(),
+                    value: "30px 50px".to_string(),
+                    important: false,
+                },
+                Declaration {
+                    property: "padding".to_string(),
+                    value: "10px".to_string(),
+                    important: false,
+                },
+            ],
+        };
+        let pts = block_to_points(&block);
+        assert_eq!(pts.len(), 1);
+        let p = &pts[0];
+        assert!(!p.properties.contains_key("margin"), "shorthand key must expand away");
+        assert!(!p.properties.contains_key("padding"), "shorthand key must expand away");
+        assert_eq!(p.properties.get("margin-top").map(String::as_str), Some("30px"));
+        assert_eq!(p.properties.get("margin-bottom").map(String::as_str), Some("30px"));
+        assert_eq!(p.properties.get("margin-right").map(String::as_str), Some("50px"));
+        assert_eq!(p.properties.get("margin-left").map(String::as_str), Some("50px"));
+        assert_eq!(p.properties.get("padding-top").map(String::as_str), Some("10px"));
+        assert_eq!(p.properties.get("padding-left").map(String::as_str), Some("10px"));
     }
 
     /// 刀 k216：css-syntax-3 §5.4.1 / css-cascade-4 §invalid——关键帧**空值声明**
