@@ -10934,24 +10934,26 @@ pub(crate) fn wpt_add_fetch_metadata(
     ));
 }
 
+/// pipe 串 `header(...)` 命令解析——上游 wptserve pipes.py `header(name, value,
+/// append=False)`（wpt pin 3159769 pipes.py:176）——实参按逗号切分，value 恒第二
+/// 实参，第三实参 append 旗标（True=同名头追加不替换），多余额忽略。此前
+/// split_once 形把 append 旗标并入 value（cors-cookies 语料 header(Set-Cookie,
+/// a=1,True) → Set-Cookie: "a=1,True"——cookie 值污染 + max-age 属性 "0,True"
+/// 解析失败 → 清理 cookie 永不过期 → 跨腿 jar 泄漏）。
 pub(crate) fn wpt_pipe_headers(query: &str) -> Vec<(String, String)> {
     let Some(pipe) = wpt_query_value(query, "pipe") else {
         return Vec::new();
     };
-    pipe.split('|')
-        .filter_map(|command| {
-            let args = command.strip_prefix("header(")?;
-            // 上游 wptserve pipes.py `header(name, value, append=False)`（wpt pin
-            // 3159769 pipes.py:176）——实参按逗号切分，value 恒第二实参，第三实参
-            // append 旗标（True=同名头追加不替换），多余额忽略。此前 split_once
-            // 形把 append 旗标并入 value（cors-cookies 语料 header(Set-Cookie,
-            // a=1,True) → Set-Cookie: "a=1,True"——cookie 值污染 + max-age 属性
-            // "0,True" 解析失败 → 清理 cookie 永不过期 → 跨腿 jar 泄漏）。
-            let parts = wpt_pipe_split_args(args);
-            let name = parts.first()?;
+    wpt_pipe_commands(&pipe)
+        .into_iter()
+        .filter_map(|(name, parts)| {
+            if name != "header" {
+                return None;
+            }
+            let header_name = parts.first()?;
             let value = parts.get(1)?;
             Some((
-                percent_encoding::percent_decode_str(name)
+                percent_encoding::percent_decode_str(header_name)
                     .decode_utf8_lossy()
                     .to_string(),
                 percent_encoding::percent_decode_str(value)
@@ -10962,22 +10964,35 @@ pub(crate) fn wpt_pipe_headers(query: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// 上游 wptserve `PipeTokenizer.argument_state`/`get_escape`（wpt pin 3159769
-/// pipes.py:85-111）的实参切分转写：`\` 为转义前缀（`n`→LF、`r`→CR、`t`→TAB，
-/// 其余取字面），未转义 `,` 终结当前实参、未转义 `)` 终结实参列表。cors-expose-star
-/// 语料 `header(Access-Control-Expose-Headers,set-cookie\,*)` 依赖 `\,`——朴素
+/// 上游 wptserve `PipeTokenizer`（wpt pin 3159769 pipes.py:85-111）init/argument
+/// 状态机的命令切分转写：init 态累命令名至 `(`，实参态内 `\` 为转义前缀
+/// （`n`→LF、`r`→CR、`t`→TAB，其余取字面），未转义 `,` 终结当前实参、未转义 `)`
+/// 终结实参并回 init 态开新命令——故相邻连排的 `name(...)name(...)`（无 `|`
+/// 分隔）同样切出独立命令（cors-filtering 语料 corsExposeFilter 四段 pipe 后三
+/// 段即此拼接形；此前 `split('|')`＋实参遇首 `)` 截断把三段并成一命令、仅首段
+/// 生效）。cors-expose-star 语料
+/// `header(Access-Control-Expose-Headers,set-cookie\,*)` 依赖 `\,`——朴素
 /// `split(',')` 会把 value 截成 `set-cookie\` 并丢弃 `*`（expose 通配丢失）；
 /// integrity-policy 语料 `header(Integrity-Policy,blocked-destinations=\(script\))`
-/// 依赖 `\(` `\)`——此前 `strip_suffix(')')` 会吞掉转义 `)` 截断 value。
-fn wpt_pipe_split_args(args: &str) -> Vec<String> {
+/// 依赖 `\(` `\)`。命令名与实参保留原样（含残余 percent 编码与空白），解码/
+/// 裁剪由调用方决定。
+fn wpt_pipe_commands(pipe: &str) -> Vec<(String, Vec<String>)> {
     let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut chars = args.chars();
+    let mut command = String::new();
+    let mut args: Vec<String> = Vec::new();
+    let mut arg = String::new();
+    let mut in_args = false;
+    let mut chars = pipe.chars();
     while let Some(c) = chars.next() {
-        match c {
-            '\\' => {
+        match (in_args, c) {
+            (false, '(') => in_args = true,
+            (false, '|') => {
+                out.push((std::mem::take(&mut command), std::mem::take(&mut args)));
+            }
+            (false, _) => command.push(c),
+            (true, '\\') => {
                 if let Some(esc) = chars.next() {
-                    cur.push(match esc {
+                    arg.push(match esc {
                         'n' => '\n',
                         'r' => '\r',
                         't' => '\t',
@@ -10985,19 +11000,27 @@ fn wpt_pipe_split_args(args: &str) -> Vec<String> {
                     });
                 }
             }
-            ',' => out.push(std::mem::take(&mut cur)),
-            ')' => break,
-            other => cur.push(other),
+            (true, ',') => args.push(std::mem::take(&mut arg)),
+            (true, ')') => {
+                args.push(std::mem::take(&mut arg));
+                out.push((std::mem::take(&mut command), std::mem::take(&mut args)));
+                in_args = false;
+            }
+            (true, _) => arg.push(c),
         }
     }
-    out.push(cur);
+    if !command.is_empty() || !args.is_empty() {
+        out.push((command, args));
+    }
     out
 }
 
 pub(crate) fn wpt_pipe_status(query: &str) -> Option<u16> {
     let pipe = wpt_query_value(query, "pipe")?;
-    pipe.split('|')
-        .find_map(|command| command.strip_prefix("status(")?.strip_suffix(')')?.parse::<u16>().ok())
+    wpt_pipe_commands(&pipe)
+        .into_iter()
+        .filter(|(name, _)| name == "status")
+        .find_map(|(_, args)| args.first()?.parse::<u16>().ok())
 }
 
 /// 上游 wptserve pipes.py `trickle(delay, chunk_size)`（wpt pin 31597693）的
@@ -11007,18 +11030,19 @@ pub(crate) fn wpt_pipe_status(query: &str) -> Option<u16> {
 /// body 延迟后整体到达，即满足 domparsing stream-html 外链族
 /// `slow.sub.js?pipe=trickle(d0.1–0.5)` 的「write 后未装载 / close 后装载」
 /// 窗口断言；分块逐字节投递非必需（FIXME: chunk_size 分块语义待流式响应
-/// 通道）。实参形 `d0.3` / `d=0.3` / 裸 `0.3` 均接受（实参按 `,` 切分，先例
-/// ＝wpt_pipe_split_args）；多 token（`|` 连接）与多实参取最大延迟。上限
+/// 通道）。实参形 `d0.3` / `d=0.3` / 裸 `0.3` 均接受（实参按 `,` 切分，切分器
+/// ＝wpt_pipe_commands）；多 token（`|` 连接）与多实参取最大延迟。上限
 /// 5s 护栏：语料最大 d0.5，防病态 query 吃满 guard 墙钟（本地 runner 非信
 /// 任面输入仅此一道，非安全边界）。
 pub(crate) fn wpt_pipe_trickle_delay(query: &str) -> std::time::Duration {
     let Some(pipe) = wpt_query_value(query, "pipe") else {
         return std::time::Duration::ZERO;
     };
-    pipe.split('|')
-        .filter_map(|command| {
-            let args = command.strip_prefix("trickle(")?.strip_suffix(')')?;
-            args.split(',')
+    wpt_pipe_commands(&pipe)
+        .into_iter()
+        .filter(|(name, _)| name == "trickle")
+        .filter_map(|(_, args)| {
+            args.iter()
                 .filter_map(|arg| {
                     let num = arg.trim().strip_prefix('d').unwrap_or(arg.trim());
                     let num = num.trim_start_matches('=');
