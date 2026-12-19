@@ -4578,6 +4578,65 @@ AAAA</div></body></html>"#,
         let _ = b.width;
     }
 
+    /// R-k503（css-writing-modes-3 §7.1 orthogonal flows × css-grid-1 §6.6）：definite
+    /// 轨道 htb grid 内常规 in-flow 竖排 item 的终局测量——place-items:start 非
+    /// 拉伸，item 盒应 honest 物理口径（宽 = Σ列宽单列、高 = 行内 extent），非主
+    /// 路径水平模型（宽 = 行内 advance、高 = strut 行高）。修复前 36×18（orthog
+    /// -pgi 族 ref 侧红根因，R-k503 Chromium oracle 双页定谳）。
+    #[test]
+    fn rk503_orthog_grid_item_definite_honest_measure() {
+        let (_, _, b) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="display:grid; width:550px; height:400px; grid-template-rows:150px 100px; grid-template-columns:200px 300px; place-items:start"><div style="writing-mode:vertical-lr">First item</div><div style="writing-mode:vertical-lr">Second item</div></div></body></html>"#,
+        );
+        let kids: Vec<(f32, f32)> = b.children.iter().map(|c| (c.width, c.height)).collect();
+        assert_eq!(kids.len(), 2);
+        // 单列宽 18（行高 strut）、行内 extent 长（字体度量 8.3px/glyph × 10 glyph ≈ 83）。
+        assert!(
+            (kids[0].0 - 18.0).abs() < 1.0 && kids[0].1 > 60.0,
+            "竖排 item 应单列 honest 形（≈18×83），实际 {kids:?}"
+        );
+        assert!(
+            (kids[1].0 - 18.0).abs() < 1.0 && kids[1].1 > 60.0,
+            "第二 item 应同形，实际 {kids:?}"
+        );
+    }
+
+    /// R-k503 域门②：拉伸对齐（默认 justify stretch）域几何新旧逐位一致（A/B
+    /// ZW_ORTHO_GRID_ITEM_MEASURE=0 取证）——新域不扰动 stretch case。纵轴 150 =
+    /// taffy 纵轴 stretch known 直传；宽 18 = Σ列宽 honest 口径。
+    /// FIXME(css-grid-1 §6.6)：宽 fill 缺口系上游既有（taffy grid alignment
+    /// margin gate 未给正交 item 横轴 stretch known，Chromium 应 200×150），
+    /// 非本刀引入，待 taffy 对齐面后续刀。
+    #[test]
+    fn rk503_orthog_grid_item_stretch_domain_unchanged() {
+        let (_, _, b) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="display:grid; width:550px; height:400px; grid-template-rows:150px 100px; grid-template-columns:200px 300px"><div style="writing-mode:vertical-lr">First item</div></div></body></html>"#,
+        );
+        let kid = b.children.first().expect("grid item 应存在");
+        assert!(
+            (kid.width - 18.0).abs() < 1.0 && (kid.height - 150.0).abs() < 1.0,
+            "stretch 域几何应维持 18×150（Σ列宽 × area known），实际 {}×{}",
+            kid.width,
+            kid.height
+        );
+    }
+
+    /// R-k503 域门③：abspos 竖排 grid item 不进新域（R5994 域，深度源 INFINITY
+    /// 单列），静态位 abs 叶维持 90f2288e5 行为（宽 18 单列）。
+    #[test]
+    fn rk503_orthog_grid_abs_item_stays_r5994_domain() {
+        let (_, _, b) = layout_case(
+            r#"<html><body style="margin:0"><div id="t" style="display:grid; position:relative; width:550px; height:400px; grid-template-rows:150px 100px; grid-template-columns:200px 300px"><div style="writing-mode:vertical-lr; position:absolute">First item</div></div></body></html>"#,
+        );
+        let kid = b.children.first().expect("abs grid item 应存在");
+        assert!(
+            (kid.width - 18.0).abs() < 1.0 && kid.height > 60.0,
+            "abs 竖排 item 应维持 R5994 单列 honest 形（≈18×83），实际 {}×{}",
+            kid.width,
+            kid.height
+        );
+    }
+
     /// 显式 track 串解析：definite px 计入和，auto/fr/minmax 各计 1 个贡献 0，line-name 不计。
     #[test]
     fn r5157_parse_grid_track_extent_definite_and_counts() {

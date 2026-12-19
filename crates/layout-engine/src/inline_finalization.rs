@@ -3841,19 +3841,60 @@ fn measure_text_content_with_baseline_inner(
             DisplayValue::Inline | DisplayValue::None | DisplayValue::InlineBlock
         )
     });
+    // R-k503（css-writing-modes-3 §7.1 orthogonal flows × css-grid-1 §6.6 grid item
+    // sizing）：htb grid 容器内**常规 in-flow 块级竖排 item** 的 Definite 终局测量
+    //（place-items 非拉伸、grid area 双 definite）——k172 只接轨道固有测量
+    //（available height Min/MaxContent），definite 轨道 grid 不产该测量，主路径
+    // 水平模型把行内 advance 写物理宽槽、strut 行高写物理高槽（orthogonal-
+    // positioned-grid-items 族 ref 侧 36×18，应 18×83：Chromium oracle 双页探测
+    // R-k503 定谳，abspos 臂 R5994 同形已证正确）。本域与 R5994 同形走列流 IFC
+    // honest 物理口径。域门四处收窄：available 双 Definite（轨道 Min/MaxContent
+    // 测量维持 k172 旧域，免 min>max 倒挂 R6922 FIXME 同形）；仅 in-flow（abs/
+    // fixed 归 R5994 域，深度源不同不得先触）；父 display grid 限定（flex/block
+    // 流域不触）；direction rtl 豁免（R5503 竖排 rtl 镜像 × 约束深度 inf 片段同
+    // 源，FIXME 挂账）。kill-switch `ZW_ORTHO_GRID_ITEM_MEASURE=0`。
+    let ortho_grid_item_definite_measure = matches!(available_space.height, AvailableSpace::Definite(_))
+        && matches!(available_space.width, AvailableSpace::Definite(_))
+        && doc
+            .parent_node(dom_id)
+            .and_then(|pid| styles.get(&pid))
+            .is_some_and(|s| matches!(s.display, DisplayValue::Grid | DisplayValue::InlineGrid))
+        && styles.get(&dom_id).is_some_and(|s| {
+            !matches!(
+                s.position,
+                zero_css_parser::values::PositionValue::Absolute | zero_css_parser::values::PositionValue::Fixed
+            ) && matches!(s.direction, zero_style_system::DirectionValue::Ltr)
+        });
     if own_vertical
         && !is_vertical
         && std::env::var("ZW_ORTHO_MEASURE").as_deref() != Ok("0")
         && (styles
             .get(&dom_id)
             .is_some_and(|s| matches!(s.display, DisplayValue::InlineBlock))
-            || (ortho_intrinsic_track_measure && own_display_block_level))
+            || (ortho_intrinsic_track_measure && own_display_block_level)
+            || (ortho_grid_item_definite_measure
+                && own_display_block_level
+                && std::env::var("ZW_ORTHO_GRID_ITEM_MEASURE").as_deref() != Ok("0")))
     {
         let css_height = styles.get(&dom_id).and_then(|s| match &s.height {
             zero_css_parser::values::LengthValue::Px(v) if v.is_finite() && *v > 0.0 => Some(*v as f32),
             _ => None,
         });
-        let depth = known_dimensions.height.or(css_height).unwrap_or(f32::INFINITY);
+        // R-k503 新域列断深度：grid area Definite 高入链（css-writing-modes-3 §7.1
+        // 正交可用行内空间 = CB 沿自身行内轴 extent，grid item 的 CB = grid area）；
+        // k172 旧域维持 known/CSS/INFINITY 口径不变。
+        let depth = known_dimensions
+            .height
+            .or(if ortho_grid_item_definite_measure {
+                match available_space.height {
+                    AvailableSpace::Definite(v) => Some(v),
+                    _ => None,
+                }
+            } else {
+                None
+            })
+            .or(css_height)
+            .unwrap_or(f32::INFINITY);
         let mut col_ctx = crate::inline::InlineFormattingContext::new(depth)
             .with_vertical(true)
             .with_vertical_rtl(
