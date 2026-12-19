@@ -4632,6 +4632,14 @@
           .replace(/"/g, '%22');
       };
       var boundary = '----ZeroWebForm' + (_zwFdCounter++) + (typeof Math.random === 'function' ? Math.floor(Math.random() * 1e9).toString(36) : '');
+      // encoding algorithm 首步：entry list 空 → 返回空字节序列（pin 语料 consume-empty
+      // 「Resolved value should be empty」0 长度断言；Chrome 不实现该步产 44 字节闭界
+      // 形——spec/impl 分歧，评分面按 spec）。Content-Type 照常 multipart 边界形（无
+      // pin 断言约束空表 CT 缺席，且与浏览器 CT 可观测形一致）。
+      //   https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#multipart-form-data-encoding-algorithm
+      if (this._p.length === 0) {
+        return { body: new Uint8Array(0), contentType: 'multipart/form-data; boundary=' + boundary };
+      }
       var parts = [];
       function pushStr(s) { var b = _zw_utf8_encode(s); for (var i = 0; i < b.length; i++) parts.push(b[i]); }
       for (var i = 0; i < this._p.length; i++) {
@@ -4805,6 +4813,11 @@
   // forbidden response-header；none 不阻。request-no-cors：append/set 非 CORS-safelisted
   // 阻断（append 按 combine 后整体判定——调用方传 combine 值）、delete 非 safelisted 且非
   // privileged 阻断。
+  // Set-Cookie/Set-Cookie2 读侧豁免适用 guard：response 与 immutable（fetch 通道响应
+  // 恒不暴露 Set-Cookie——R3222 判定原仅 response 形，guard 刀后 immutable 须同豁免）。
+  function _zwHidesForbiddenResponse(guard) {
+    return guard === 'response' || guard === 'immutable';
+  }
   function _hdrGuardBlocks(guard, ln, value) {
     if (guard === 'request') return _zwIsForbiddenReqHeader(ln, value);
     if (guard === 'request-no-cors') {
@@ -4819,12 +4832,13 @@
   function _zwRemovePrivilegedNoCors(h) {
     if (h._guard === 'request-no-cors') { delete h._h['range']; delete h._hCase['range']; }
   }
-  // validate a header（Fetch §5.1）：name/value 非法 → TypeError（guard immutable → false）。
+  // validate a header（Fetch §5.1）：name/value 非法 → TypeError。immutable 的 throw
+  // 不在此（写方法显式抛——spec append/set 步骤 3「guard is immutable → throw」独立于
+  // 静默 guard 阻断，此前误作 silent-false 形致 immutable 恒 no-op 不抛）。
   // 调用方在 normalize value 之后调用。
   function _zwValidateHeader(name, value, guard) {
     if (!_zwIsValidHeaderName(name)) throw new TypeError('Invalid header name: ' + name);
     if (!_zwIsValidHeaderValue(value)) throw new TypeError('Invalid header value');
-    if (guard === 'immutable') return false;
     return true;
   }
   // R3223：Headers fill——逐值 append（尊重目标 guard）。供 Headers ctor（guard none）与 Request ctor
@@ -4911,6 +4925,10 @@
       name = origName.toLowerCase();
       value = _zwNormalizeHeaderValue(value);
       if (!_zwValidateHeader(name, value, this._guard)) return;
+      // guard immutable → throw（Fetch §5.2 append 步骤 3——非静默；request/response
+      // guard 阻断走下方 _hdrGuardBlocks 静默形）。
+      //   https://fetch.spec.whatwg.org/#dom-headers-append
+      if (this._guard === 'immutable') throw new TypeError('Headers are immutable');
       // request-no-cors：combine 后整体 safelist 判定（spec append step 3）。
       var checkValue = value;
       if (this._guard === 'request-no-cors') {
@@ -4926,6 +4944,8 @@
       if (arguments.length < 1) throw new TypeError('1 argument required, but only 0 present');
       name = String(name).toLowerCase();
       if (!_zwIsValidHeaderName(name)) throw new TypeError('Invalid header name: ' + name);
+      // guard immutable → throw（Fetch §5.4 delete 步骤 2，同 append/set——非静默）。
+      if (this._guard === 'immutable') throw new TypeError('Headers are immutable');
       // R3223：禁止头经 guard 不可删（Fetch §5.4 delete step 3/5；request guard 下本就未存，response guard 护 Set-Cookie）。
       if (_hdrGuardBlocks(this._guard, name)) return;
       delete this._h[name];
@@ -4937,7 +4957,7 @@
       name = String(name).toLowerCase();
       if (!_zwIsValidHeaderName(name)) throw new TypeError('Invalid header name: ' + name);
       // R3222：response guard 不暴露 Set-Cookie/Set-Cookie2（Fetch §3.4.5）。
-      if (this._guard === 'response' && _hdrIsForbiddenResponse(name)) return null;
+      if (_zwHidesForbiddenResponse(this._guard) && _hdrIsForbiddenResponse(name)) return null;
       var v = this._h[name];
       return v && v.length ? v.join(', ') : null;
     },
@@ -4951,7 +4971,7 @@
       if (arguments.length < 1) throw new TypeError('1 argument required, but only 0 present');
       name = String(name).toLowerCase();
       if (!_zwIsValidHeaderName(name)) throw new TypeError('Invalid header name: ' + name);
-      if (this._guard === 'response' && _hdrIsForbiddenResponse(name)) return false;
+      if (_zwHidesForbiddenResponse(this._guard) && _hdrIsForbiddenResponse(name)) return false;
       return Object.prototype.hasOwnProperty.call(this._h, name);
     },
     set: function (name, value) {
@@ -4960,6 +4980,8 @@
       name = origName.toLowerCase();
       value = _zwNormalizeHeaderValue(value);
       if (!_zwValidateHeader(name, value, this._guard)) return;
+      // guard immutable → throw（Fetch §5.3 set 步骤 3，同 append——非静默）。
+      if (this._guard === 'immutable') throw new TypeError('Headers are immutable');
       // R3223：guard 写侧阻断（同 append；no-cors 按单值 safelist 判定——spec set step 3）。
       if (_hdrGuardBlocks(this._guard, name, value)) return;
       if (!Object.prototype.hasOwnProperty.call(this._h, name)) this._hCase[name] = origName; // M2-S10：新名记原始大小写（已有名 set 保首见 case——spec set 保 pair 名）
@@ -4973,7 +4995,7 @@
       var out = [];
       for (var k in this._h) {
         if (!Object.prototype.hasOwnProperty.call(this._h, k)) continue;
-        if (this._guard === 'response' && _hdrIsForbiddenResponse(k)) continue;
+        if (_zwHidesForbiddenResponse(this._guard) && _hdrIsForbiddenResponse(k)) continue;
         var vals = this._h[k];
         if (k === 'set-cookie') {
           for (var vi = 0; vi < vals.length; vi++) out.push([k, vals[vi]]);

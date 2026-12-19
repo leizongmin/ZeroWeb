@@ -9144,6 +9144,13 @@
     if (!_wireHasCT) {
       try { response.headers.delete('content-type'); } catch (_eCtWire) {}
     }
+    // fetch 通道响应 headers guard immutable（fetch spec main fetch 返回步——JS 侧
+    // append/set/delete 恒 throw，response-headers-guard「Ensure response headers are
+    // immutable」面；构造器 Response 保持 response guard safelist append 形不变）。
+    // cors 过滤头替换与 opaque 重包两分支在 _zwFetchApplyFilteredResponse /
+    // _zwFetchMakeOpaqueLike 内各自补挂。
+    //   https://fetch.spec.whatwg.org/#concept-main-fetch
+    response.headers._guard = 'immutable';
     if (swFetchId) response.__zwSwFetchId = swFetchId;
     // Resource Timing（performance-api-compat M3-S2）：net 元数据挂在响应对象上
     // （fetch 包裹/sync XHR 发射时读取）——encodedBodySize = content-length 优先，
@@ -9780,7 +9787,7 @@
     response._zwStatus = 0;
     response._zwStatusText = '';
     response._zwHeaders = new Headers();
-    response.headers._guard = 'response';
+    response.headers._guard = 'immutable'; // fetch 响应 guard spec 形（原 response 形——写侧应恒拒）
     response._bodyText = '';
     response._bodyBytes = null;
     response._bodyNull = true;
@@ -10004,6 +10011,7 @@
       for (var k = 0; k < kept.length; k++) {
         try { filteredHeaders.append(kept[k][0], kept[k][1]); } catch (_eFh) {}
       }
+      filteredHeaders._guard = 'immutable'; // 替换实例补挂——fetch 响应 guard 见 _makeResponseFromWire
       response._zwHeaders = filteredHeaders;
     }
     if (!response.type || response.type === 'default') {
@@ -11011,7 +11019,8 @@
         var _zwReqBodyNonEmpty = true;
         if (typeof rawBody === 'string') _zwReqBodyNonEmpty = rawBody.length > 0;
         else if (typeof Blob === 'function' && rawBody instanceof Blob) _zwReqBodyNonEmpty = rawBody.size > 0;
-        else if (rawBody instanceof Uint8Array) _zwReqBodyNonEmpty = rawBody.length > 0;
+        else if (rawBody instanceof Uint8Array) _zwReqBodyNonEmpty = (rawBody.length > 0) ||
+          (isRequestLike && input._zwBodyMultipart === true); // multipart 源（空表 FormData 序列化空字节，传输扰动与长度解耦——abort/request「aborted consumed nonempty request」面）
         if (_zwReqBodyNonEmpty) input._bodyUsed = true;
       }
       if (rawBody instanceof FormData) {
@@ -11562,6 +11571,17 @@
         };
         var finishFetch = function(raw, hopUrl) {
           var response = _makeResponseFromWire(raw);
+          // HEAD 响应剥体（fetch spec HTTP fetch：请求方法 HEAD/CONNECT 响应体 null——
+          // runner 端点对 HEAD 照常回 wire 体，须 shim 侧剥；null 形与 null-body status
+          // 同构：body getter null（_bodyNull）、text() 空串（_bodyText/_bodyBytes 清空）。
+          // CONNECT 在方法校验已被拒，仅 HEAD 可达）。redirect 链终态方法保持 HEAD
+          //（301/302 仅 POST→GET 转换），finishHop 同剥。
+          //   https://fetch.spec.whatwg.org/#http-fetch
+          if (String(method).toUpperCase() === 'HEAD' && !response._bodyNull) {
+            response._bodyNull = true;
+            response._bodyBytes = null;
+            response._bodyText = null;
+          }
           _zwConsumeResponseSetCookie(response, hopUrl || url);
           if (typeof globalThis.__zwServiceWorkerFetchSettled === 'function') {
             try { globalThis.__zwServiceWorkerFetchSettled(); } catch (_eSwFetchSettled) {}
@@ -11621,6 +11641,12 @@
         // 手动模式不跟随——redirect='manual' 落 opaqueredirect 既有面）。
         var finishHop = function(raw, hopUrl) {
           var response = _makeResponseFromWire(raw);
+          // HEAD 剥体同 finishFetch（中跳 Location 读不暴露体，剥体保终态一致性）。
+          if (String(method).toUpperCase() === 'HEAD' && !response._bodyNull) {
+            response._bodyNull = true;
+            response._bodyBytes = null;
+            response._bodyText = null;
+          }
           _zwConsumeResponseSetCookie(response, hopUrl);
           if (typeof globalThis.__zwServiceWorkerFetchSettled === 'function') {
             try { globalThis.__zwServiceWorkerFetchSettled(); } catch (_eSwFetchSettled) {}
@@ -12808,7 +12834,14 @@
     return _zwConsumeBodyChecked(self, function (b) {
       var contentType = _zwBodyMimeType(self.headers) || '';
       var boundaryMatch = contentType.match(/multipart\/form-data\s*;\s*boundary=([^;]+)/i);
-      if (boundaryMatch) return _zwParseFormMultipart(new TextDecoder().decode(b), boundaryMatch[1].replace(/^"|"$/g, ''));
+      if (boundaryMatch) {
+        // 空体（multipart encoding 空表早退产物）→ 空 FormData（pin 语料「Consume empty
+        // response.formData() as FormData」resolve 形；_zwParseFormMultipart 对空串恒
+        // throw Invalid body，须短路）。null body（_bodyNull——无体响应＋multipart CT
+        // error case）不短路，落解析恒 TypeError reject。
+        if (b && b.length === 0 && !self._bodyNull) return new FormData();
+        return _zwParseFormMultipart(new TextDecoder().decode(b), boundaryMatch[1].replace(/^"|"$/g, ''));
+      }
       var essence = contentType.split(';')[0].trim().toLowerCase();
       // spec formData：essence 非 multipart/urlencoded（含缺 Content-Type）→ TypeError
       if (essence !== 'application/x-www-form-urlencoded') {
@@ -13218,6 +13251,9 @@
     }
     this._bodyUsed = false;
     this._bodyNull = rawBody == null;
+    // multipart 体源旗标（fetch 传输 nonempty 判定消费——空表 FormData 序列化空字节
+    // 但 Chrome wire 形为闭界体非空，传输即扰动与字节长度解耦，见 _zwFetchMain 标记点）。
+    this._zwBodyMultipart = typeof FormData === 'function' && rawBody instanceof FormData;
     // net-api 二期 M2-S3：用户 ReadableStream 体 → 保 identity 存流（request.body === body 面）+
     // read/cancel 反向标记 bodyUsed（对称 Response _zwWireStreamToBody）。
     // 继承自 input（spec #dom-request）：用户流 tee 分叉（input 留支 0、this 取支 1，
@@ -13296,13 +13332,13 @@
     //   https://fetch.spec.whatwg.org/#ref-for-dom-request-signal
     // wptfyi-network idl 刀（2026-12-19）：body/bodyUsed 访问器与 body mixin 方法迁
     // 原型具名挂载（见下方原型块）——R2982 消费语义不变（对称 Response R2978）。
-    // spec #dom-request 尾步：全部校验通过后标 input used——仅限采纳 input 体形态
-    //（initBody null + inputBody 非空，spec 只有该分支触碰 input 体并过 unusable
-    // 检查）；init 给体时 input 体不被扰动（request-disturbed「with a new body is
-    // not disturbed」面，上游 2026-10-29 期望翻转）。构造中途抛错不标
+    // spec #dom-request 尾步：全部校验通过后标 input used——input 有体即标（含 init
+    // 给体形态：pin 语料「Input request used for creating new request became disturbed
+    // even if body is not used」断言 input.bodyUsed true；input 体流对象身份不变，
+    // body getter 同一引用面由不动 input._zwBodyStream/懒建流保证）。构造中途抛错不标
     //（「construction failure should not set bodyUsed」面）。
     //   https://fetch.spec.whatwg.org/#dom-request
-    if (isRequestLike && !this._bodyNull && !bodyGiven) input._bodyUsed = true;
+    if (isRequestLike && !this._bodyNull) input._bodyUsed = true;
   };
   // net-api 二期 M2-S3：只读原型访问器（spec #request-structure——sloppy 赋值静默
   // 无效、in 判定为真；own-property 赋值会破坏该面，故走 prototype getter + hidden 字段）。
@@ -13419,7 +13455,12 @@
     return _zwConsumeBodyBytes(self).then(function (b) {
       var contentType = _zwBodyMimeType(self.headers) || '';
       var boundaryMatch = contentType.match(/multipart\/form-data\s*;\s*boundary=([^;]+)/i);
-      if (boundaryMatch) return _zwParseFormMultipart(new TextDecoder().decode(b), boundaryMatch[1].replace(/^"|"$/g, ''));
+      if (boundaryMatch) {
+        // 空体短路同 Response.formData（multipart 空表早退 → 空 FormData resolve 形；
+        // _bodyNull 不短路——无体＋multipart CT error case 恒 reject）。
+        if (b && b.length === 0 && !self._bodyNull) return new FormData();
+        return _zwParseFormMultipart(new TextDecoder().decode(b), boundaryMatch[1].replace(/^"|"$/g, ''));
+      }
       var essence = contentType.split(';')[0].trim().toLowerCase();
       if (essence !== 'application/x-www-form-urlencoded') {
         throw new TypeError('Body is not form data');
