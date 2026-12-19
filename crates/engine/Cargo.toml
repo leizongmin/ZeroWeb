@@ -75,6 +75,7 @@ getrandom = { workspace = true }
 png = { workspace = true }
 jpeg-encoder = { workspace = true }
 flate2 = "1"
+brotli = "8"
 unicode-bidi = { workspace = true }
 # encoding-compat M2：TextDecoder legacy 解码 + labels 标签表（encoding 标准 tables——
 # encoding_rs 即 WHATWG 编码表生成实现，zero-net 同款工作区依赖）。

@@ -31427,6 +31427,30 @@
     wctx.CacheStorage = globalThis.CacheStorage;
     wctx.Cache = globalThis.Cache;
     wctx.caches = globalThis.caches;
+    // Compression Streams API [Exposed=*] (https://compression.spec.whatwg.org/)
+    Object.defineProperty(wctx, 'CompressionStream', { value: globalThis.CompressionStream, writable: true, enumerable: false, configurable: true });
+    Object.defineProperty(wctx, 'DecompressionStream', { value: globalThis.DecompressionStream, writable: true, enumerable: false, configurable: true });
+    // WebGL 1 & 2 interfaces [Exposed=(Window,Worker)]
+    // (https://registry.khronos.org/webgl/specs/latest/1.0/ & 2.0/)
+    var _zwGlWorkerIfaces = [
+      'WebGLObject', 'WebGLBuffer', 'WebGLFramebuffer', 'WebGLProgram',
+      'WebGLRenderbuffer', 'WebGLShader', 'WebGLTexture', 'WebGLUniformLocation',
+      'WebGLActiveInfo', 'WebGLShaderPrecisionFormat', 'WebGLQuery',
+      'WebGLSampler', 'WebGLSync', 'WebGLTransformFeedback',
+      'WebGLVertexArrayObject', 'WebGLContextEvent',
+      'WebGLRenderingContext', 'WebGL2RenderingContext'
+    ];
+    for (var _gli = 0; _gli < _zwGlWorkerIfaces.length; _gli++) {
+      var _glName = _zwGlWorkerIfaces[_gli];
+      if (globalThis[_glName] !== undefined) {
+        Object.defineProperty(wctx, _glName, {
+          value: globalThis[_glName],
+          writable: true,
+          enumerable: false,
+          configurable: true,
+        });
+      }
+    }
     // webcrypto-compat M2 worker 腿：crypto 全局面 worker 暴露（WebCrypto spec §9
     // Crypto 接口 [Exposed=(Window,DedicatedWorker,SharedWorker)]，crypto 属性挂
     // WorkerGlobalScope）。同一实例镜像——getRandomValues/randomUUID/subtle 全

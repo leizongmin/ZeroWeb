@@ -59,6 +59,7 @@ enum Fmt {
     Deflate,
     Gzip,
     DeflateRaw,
+    Brotli,
 }
 
 fn parse_format(format: &str) -> Option<Fmt> {
@@ -66,16 +67,18 @@ fn parse_format(format: &str) -> Option<Fmt> {
         "deflate" => Some(Fmt::Deflate),
         "gzip" => Some(Fmt::Gzip),
         "deflate-raw" => Some(Fmt::DeflateRaw),
+        "brotli" => Some(Fmt::Brotli),
         _ => None,
     }
 }
 
-// ── 压缩侧：flate2 write 编码器增量封装 ──────────────────────────────────────
+// ── 压缩侧：flate2 / brotli write 编码器增量封装 ─────────────────────────────
 
 enum Encoder {
     Gz(GzEncoder<Vec<u8>>),
     Zlib(ZlibEncoder<Vec<u8>>),
     Raw(DeflateEncoder<Vec<u8>>),
+    Brotli(Box<brotli::CompressorWriter<Vec<u8>>>),
 }
 
 struct CompressSlot {
@@ -106,6 +109,9 @@ pub fn compress_new(format: &str) -> String {
         Fmt::Deflate => Encoder::Zlib(ZlibEncoder::new(Vec::new(), Compression::default())),
         Fmt::Gzip => Encoder::Gz(GzEncoder::new(Vec::new(), Compression::default())),
         Fmt::DeflateRaw => Encoder::Raw(DeflateEncoder::new(Vec::new(), Compression::default())),
+        // https://compression.spec.whatwg.org/#compression-format
+        // RFC 7932 Brotli streaming encoder (quality 4, window 22).
+        Fmt::Brotli => Encoder::Brotli(Box::new(brotli::CompressorWriter::new(Vec::new(), 4096, 4, 22))),
     };
     let mut table = compress_table().lock().unwrap_or_else(|e| e.into_inner());
     table.next_id += 1;
@@ -133,6 +139,7 @@ pub fn compress_update(handle: u64, bytes_csv: &str) -> String {
         Encoder::Gz(enc) => enc.write_all(&data).err(),
         Encoder::Zlib(enc) => enc.write_all(&data).err(),
         Encoder::Raw(enc) => enc.write_all(&data).err(),
+        Encoder::Brotli(enc) => enc.write_all(&data).err(),
     };
     if let Some(err) = write_err {
         table.slots.remove(&handle);
@@ -142,6 +149,7 @@ pub fn compress_update(handle: u64, bytes_csv: &str) -> String {
         Encoder::Gz(enc) => (enc.get_ref().len(), enc.get_ref()[slot.emitted..].to_vec()),
         Encoder::Zlib(enc) => (enc.get_ref().len(), enc.get_ref()[slot.emitted..].to_vec()),
         Encoder::Raw(enc) => (enc.get_ref().len(), enc.get_ref()[slot.emitted..].to_vec()),
+        Encoder::Brotli(enc) => (enc.get_ref().len(), enc.get_ref()[slot.emitted..].to_vec()),
     };
     slot.emitted = total;
     wire(&tail, "")
@@ -159,6 +167,7 @@ pub fn compress_finish(handle: u64) -> String {
         Encoder::Gz(enc) => enc.finish(),
         Encoder::Zlib(enc) => enc.finish(),
         Encoder::Raw(enc) => enc.finish(),
+        Encoder::Brotli(mut enc) => enc.flush().map(|()| enc.into_inner()),
     };
     match finished {
         Ok(buf) => wire(&buf[emitted..], ""),
@@ -457,10 +466,122 @@ impl RawDec {
     }
 }
 
+/// Brotli streaming decompressor (RFC 7932) enforcing both truncation and
+/// trailing-junk errors while preserving enqueue-then-throw partial output.
+struct BrotliDec {
+    writer: Option<brotli::DecompressorWriter<Vec<u8>>>,
+    emitted: usize,
+    total_out: u64,
+    done: bool,
+    saw_input: bool,
+}
+
+impl BrotliDec {
+    fn new() -> Self {
+        Self {
+            writer: Some(brotli::DecompressorWriter::new(Vec::new(), 4096)),
+            emitted: 0,
+            total_out: 0,
+            done: false,
+            saw_input: false,
+        }
+    }
+
+    fn drain(&mut self, out: &mut Vec<u8>) -> Result<(), String> {
+        let Some(writer) = self.writer.as_ref() else {
+            return Ok(());
+        };
+        let buf = writer.get_ref();
+        if buf.len() > self.emitted {
+            let chunk = &buf[self.emitted..];
+            self.total_out = self.total_out.saturating_add(chunk.len() as u64);
+            if self.total_out > DECOMPRESS_OUTPUT_CAP {
+                return Err("compressed stream output exceeds limit".to_string());
+            }
+            out.extend_from_slice(chunk);
+            self.emitted = buf.len();
+        }
+        Ok(())
+    }
+
+    fn feed(&mut self, data: &[u8], out: &mut Vec<u8>) -> Result<(), String> {
+        if data.is_empty() {
+            return Ok(());
+        }
+        self.saw_input = true;
+        if self.done {
+            return Err("trailing junk after brotli stream".to_string());
+        }
+        let mut consumed = 0usize;
+        while consumed < data.len() {
+            let write_res = {
+                let Some(writer) = self.writer.as_mut() else {
+                    return Err("corrupt brotli stream: decoder closed".to_string());
+                };
+                writer.write(&data[consumed..])
+            };
+            self.drain(out)?;
+            match write_res {
+                Ok(0) => {
+                    self.done = true;
+                    if consumed < data.len() {
+                        return Err("trailing junk after brotli stream".to_string());
+                    }
+                    break;
+                }
+                Ok(n) => {
+                    consumed += n;
+                }
+                Err(err) => {
+                    return Err(format!("corrupt brotli stream: {err}"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self, out: &mut Vec<u8>) -> Result<(), String> {
+        if !self.saw_input {
+            return Err("unexpected end of brotli stream".to_string());
+        }
+        if let Some(mut writer) = self.writer.take() {
+            let flush_res = writer.flush();
+            let buf = writer.get_ref();
+            if buf.len() > self.emitted {
+                let chunk = &buf[self.emitted..];
+                self.total_out = self.total_out.saturating_add(chunk.len() as u64);
+                if self.total_out > DECOMPRESS_OUTPUT_CAP {
+                    return Err("compressed stream output exceeds limit".to_string());
+                }
+                out.extend_from_slice(chunk);
+                self.emitted = buf.len();
+            }
+            if let Err(err) = flush_res {
+                return Err(format!("corrupt brotli stream: {err}"));
+            }
+            match writer.into_inner() {
+                Ok(inner) => {
+                    if inner.len() > self.emitted {
+                        out.extend_from_slice(&inner[self.emitted..]);
+                        self.emitted = inner.len();
+                    }
+                    Ok(())
+                }
+                Err(_) => Err("unexpected end of brotli stream".to_string()),
+            }
+        } else if self.done {
+            Ok(())
+        } else {
+            Err("unexpected end of brotli stream".to_string())
+        }
+    }
+}
+
 enum Decompressor {
     Deflate(DeflateDec),
     Gzip(GzipDec),
     Raw(RawDec),
+    Brotli(Box<BrotliDec>),
 }
 
 impl Decompressor {
@@ -469,6 +590,7 @@ impl Decompressor {
             Fmt::Deflate => Decompressor::Deflate(DeflateDec::new()),
             Fmt::Gzip => Decompressor::Gzip(GzipDec::new()),
             Fmt::DeflateRaw => Decompressor::Raw(RawDec::new()),
+            Fmt::Brotli => Decompressor::Brotli(Box::new(BrotliDec::new())),
         }
     }
 
@@ -477,14 +599,16 @@ impl Decompressor {
             Decompressor::Deflate(d) => d.feed(data, out),
             Decompressor::Gzip(d) => d.feed(data, out),
             Decompressor::Raw(d) => d.feed(data, out),
+            Decompressor::Brotli(d) => d.feed(data, out),
         }
     }
 
-    fn finish(&mut self) -> Result<(), String> {
+    fn finish(&mut self, out: &mut Vec<u8>) -> Result<(), String> {
         match self {
             Decompressor::Deflate(d) => d.finish(),
             Decompressor::Gzip(d) => d.finish(),
             Decompressor::Raw(d) => d.finish(),
+            Decompressor::Brotli(d) => d.finish(out),
         }
     }
 }
@@ -554,11 +678,12 @@ pub fn decompress_finish(handle: u64) -> String {
     let Some(slot) = table.slots.get_mut(&handle) else {
         return wire(&[], "decompression state evicted");
     };
-    let result = slot.decomp.finish();
+    let mut out = Vec::new();
+    let result = slot.decomp.finish(&mut out);
     table.slots.remove(&handle);
     match result {
-        Ok(()) => wire(&[], ""),
-        Err(err) => wire(&[], &err),
+        Ok(()) => wire(&out, ""),
+        Err(err) => wire(&out, &err),
     }
 }
 
@@ -656,7 +781,7 @@ mod tests {
         for piece in input.chunks(chunk_size.max(1)) {
             decomp.feed(piece, &mut out)?;
         }
-        decomp.finish()?;
+        decomp.finish(&mut out)?;
         Ok(out)
     }
 
@@ -789,7 +914,7 @@ mod tests {
                 Ok(()) => {
                     // 部分格式在 feed 中即报错；未报的（gzip 成员完、垃圾未进）经
                     // finish 后下一字节才报——此处 finish 必须仍是未终态。
-                    assert!(d.finish().is_err(), "{fmt} trailing junk → 错误");
+                    assert!(d.finish(&mut out).is_err(), "{fmt} trailing junk → 错误");
                 }
                 Err(err) => {
                     assert!(!err.is_empty());
@@ -910,12 +1035,35 @@ mod tests {
     }
 
     #[test]
+    fn test_brotli_roundtrip_and_corrupt() {
+        let compressed = compress("brotli", PAYLOAD, 7);
+        assert!(!compressed.is_empty());
+        let mut d = Decompressor::new(Fmt::Brotli);
+        let out = drive(&mut d, &compressed, 3).unwrap();
+        assert_eq!(out, PAYLOAD);
+
+        let mut junk = compressed.clone();
+        junk.push(0x42);
+        let mut d_junk = Decompressor::new(Fmt::Brotli);
+        assert!(drive(&mut d_junk, &junk, 5).is_err(), "trailing junk must fail");
+
+        let truncated = &compressed[..compressed.len().saturating_sub(2)];
+        let mut d_trunc = Decompressor::new(Fmt::Brotli);
+        assert!(drive(&mut d_trunc, truncated, 5).is_err(), "truncated brotli must fail");
+
+        let mut d_empty = Decompressor::new(Fmt::Brotli);
+        assert!(drive(&mut d_empty, &[], 5).is_err(), "empty brotli must fail");
+    }
+
+    #[test]
     fn test_host_handle_api_surface() {
         // handle 化 API 面：支持格式返非空 handle；不支持返空串（shim 抛 TypeError）。
         assert!(!compress_new("gzip").is_empty());
-        assert!(compress_new("brotli").is_empty());
+        assert!(!compress_new("brotli").is_empty());
+        assert!(compress_new("zstd").is_empty());
         assert!(!decompress_new("deflate-raw").is_empty());
-        assert!(decompress_new("brotli").is_empty());
+        assert!(!decompress_new("brotli").is_empty());
+        assert!(decompress_new("zstd").is_empty());
         // 未知 handle → 错误 wire（slot 逐出后使用不静默续跑——防数据丢失）。
         assert!(
             !err_of(&decompress_update(u64::MAX, "")).is_empty(),

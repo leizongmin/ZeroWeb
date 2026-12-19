@@ -2922,8 +2922,19 @@ pub fn run_compression_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(Stri
             .collect::<Vec<_>>();
         let html = any_js_window_wrapper(&relative, &support_refs, &case_source);
         let results = run_testharness_html(wpt_root, &relative, &html, &harness_source, CASE_TIMEOUT);
-        cases.push((relative, results));
+        cases.push((relative.clone(), results));
+        if crate::testharness_workers::dedicated_worker_variant(&case_source) {
+            let worker_key = relative.replacen(".any.js", ".any.worker.js", 1);
+            let worker_results = crate::testharness_workers::run_any_js_dedicated_case_as(
+                wpt_root,
+                &worker_key,
+                &worker_key,
+                &harness_source,
+            );
+            cases.push((worker_key, worker_results));
+        }
     }
+    cases.sort_by(|a, b| a.0.cmp(&b.0));
     cases
 }
 
@@ -3027,8 +3038,19 @@ pub fn run_webgl_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Ve
             .collect::<Vec<_>>();
         let html = any_js_window_wrapper(&relative, &support_refs, &case_source);
         let results = run_testharness_html(wpt_root, &relative, &html, &harness_source, CASE_TIMEOUT);
-        cases.push((relative, results));
+        cases.push((relative.clone(), results));
+        if crate::testharness_workers::dedicated_worker_variant(&case_source) {
+            let worker_key = relative.replacen(".any.js", ".any.worker.js", 1);
+            let worker_results = crate::testharness_workers::run_any_js_dedicated_case_as(
+                wpt_root,
+                &worker_key,
+                &worker_key,
+                &harness_source,
+            );
+            cases.push((worker_key, worker_results));
+        }
     }
+    cases.sort_by(|a, b| a.0.cmp(&b.0));
     cases
 }
 

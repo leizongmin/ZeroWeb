@@ -3964,12 +3964,12 @@
   // host 未注册（engine polyfill/reftest 无 script-runtime）→ transform/flush no-op（零回归）。
   // **已知限制**：CSV byte wire ~4× 开销（V8 字符串往返，大流慢）；流表 64 条封顶
   //（超期逐出 → TypeError，见 STREAM_TABLE_CAP）。
-  var _CS_FORMATS = { gzip: 1, deflate: 1, 'deflate-raw': 1 };
+  var _CS_FORMATS = { gzip: 1, deflate: 1, 'deflate-raw': 1, brotli: 1 };
   // WebIDL enum 转换：ToString + 枚举精确匹配（大小写敏感），失败 → TypeError。
   function _csFormat(which, format) {
     var fmt = String(format); // toString 抛错原样传播（enum 转换第一步）
     if (!_CS_FORMATS[fmt]) {
-      throw new TypeError("Failed to construct '" + which + "': Unsupported compression format, '" + fmt + "'. Supported values are: 'gzip', 'deflate', 'deflate-raw'.");
+      throw new TypeError("Failed to construct '" + which + "': Unsupported compression format, '" + fmt + "'. Supported values are: 'gzip', 'deflate', 'deflate-raw', 'brotli'.");
     }
     return fmt;
   }
