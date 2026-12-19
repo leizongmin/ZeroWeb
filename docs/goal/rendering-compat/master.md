@@ -2,13 +2,14 @@
 
 ## 先看结论
 
-**当前（2026-12-19 更新，真实代码修复转向后第三刀落库；kb5xx 装配循环按 owner P0 保持停转）**
+**当前（2026-12-19 更新，真实代码修复转向后第四刀落库；kb5xx 装配循环按 owner P0 保持停转）**
 
 - **3fe567504** abspos 声明 inline 静态位锚（§9.7 块化标记保留原 inline 性，collect 补发锚 + R5227 让位；kill-switch `ZW_OOF_ANCHOR_DECLARED_INLINE=0`）：testharness css-grid 全套 **91P→380P**，positioned-grid-descendants-001 **0P→100P 全绿**。已知限：span 包装无直级文本容器跳终局 IFC（inline_finalization `has_text_children` 门）锚不聚合，FIXME 另刀。
 - **dadedb9a2** grid-area canonical 等值端塌缩回环修正（`1 / 1`→`1` 非回环，写面 normalize→expand 链丢 column-start）：动态 `style.gridArea` 定位丢列根因，pgd 族解锁关键。待决：`grid_line_pair_canonical`（grid-row/column）同族未动、`js_dom_bridge/computed_style.rs grid_area_to_css` 独立串化未审计。
 - **90f2288e5** R5994 自身竖排 abs 叶 honest 物理测量臂（inline_finalization，R5456 反向域镜像：vertical-in-htb 帧即物理帧，列流 IFC 重排返回 Σ 列宽×最深列深；kill-switch `ZW_ORTHO_VERT_MEASURE=0`）：orthogonal-positioned-grid-descendants 族 **15P→361P**，-001 全绿。域门三收窄：仅 absolute、R6922 zone 豁免、direction rtl 豁免（R5503 竖排 rtl 镜像 `y' = c − y − h` 的 c 含 container_width，INFINITY 深度产 inf 片段 → 曾致 vrl/vlr 18 案回归，A/B 已复原逐案一致；rtl 域 FIXME 挂账）。
 - A/B 零新红：3fe567504+dadedb9a2 首两刀 css-position reftest 75→77 可信通过（5 失败不变）；90f2288e5 三刀 writing reftest 失败集与基线逐案一致（26 wm 子集）、css-position 5F、css-grid 8F 基线不变；grid_cssom 单测 11 过。
-- **下一步**：css-grid abspos 族残量归因分刀——orthogonal writing-mode 域已接（R5994，族残 1,239F），转 inset-stretch/CB-area 域：orthogonal-002..016 与 pgd-002..016 同域，宽度对全 grid padding box 拉伸（510）而非 placement grid area；owner P0 优先事项 2＝高分母 testharness 扩面。
+- **a38771481** R-k500 positioned grid 容器 CB 细化为 grid area（嵌套 CB 通道新臂，css-grid-1 §9.1：含块矩形＝grid-placement 确定的 grid area，auto 线取对应 padding edge，不存在线按 auto，§8.3.1 起止冲突先交换后丢弃；kill-switch `ZW_ABSPOS_GRID_AREA_CB=0`）：orthogonal-pgd 族 **361P→676P（+315P）**、pgd 族 **676P**（同构域首记基线）。单点生效：CB 元组精化后尺寸/收缩/inset 四锚臂全消费同一几何。门限按容器（非 abs 后代）writing mode：Ltr＋水平块流才建 ctx——orthogonal abs 后代同享物理矩形（§9.1 不以 abs 自身 writing mode 为条件）；命名/span/负数线回退 auto。FIXME 挂账：rtl 线序镜像、竖排 grid 容器轴交换、root-CB 通道 §9.1 形、fixed 链 grid CB。验证：kill-switch A/B 单案复旧（-003 90P→40P）归因干净；cargo test --lib 2956 过（5 失败为基线已有红，stash A/B 逐案一致）；reftest 三域零漂移：css-position 5F、css-grid 8F、css-writing-modes 26F 失败集逐案一致；fmt 零 diff、clippy 0。
+- **下一步**：两族残量各 924F 归因分刀——definite placement 的尺寸与锚已接（R-k500），残量集中在 auto-inset 臂（-007 型 left/top definite＋right/bottom auto，收缩适配应在 grid area 内）与全 auto 静态位锚臂（-012 型，静态位＝grid item 内容位＋50/25）；FIXME 台账推进顺序建议竖排 grid 容器轴交换→rtl 线序镜像→命名/span/负数线；另挂账 `grid_line_pair_canonical` 与 `js_dom_bridge grid_area_to_css` 审计（dadedb9a2 遗留）；owner P0 优先事项 2＝高分母 testharness 扩面。
 
 **以下为 kb 装配循环冻结历史段（2026-12-08 及更早，owner P0 停转前），仅作历史证据保留——面板叙述与実况以本节上方为准：**
 
