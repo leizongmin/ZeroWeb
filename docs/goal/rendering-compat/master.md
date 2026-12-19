@@ -2,6 +2,14 @@
 
 ## 先看结论
 
+**当前（2026-12-19 更新，真实代码修复转向后首批两刀落库；kb5xx 装配循环按 owner P0 保持停转）**
+
+- **3fe567504** abspos 声明 inline 静态位锚（§9.7 块化标记保留原 inline 性，collect 补发锚 + R5227 让位；kill-switch `ZW_OOF_ANCHOR_DECLARED_INLINE=0`）：testharness css-grid 全套 **91P→380P**，positioned-grid-descendants-001 **0P→100P 全绿**。已知限：span 包装无直级文本容器跳终局 IFC（inline_finalization `has_text_children` 门）锚不聚合，FIXME 另刀。
+- **dadedb9a2** grid-area canonical 等值端塌缩回环修正（`1 / 1`→`1` 非回环，写面 normalize→expand 链丢 column-start）：动态 `style.gridArea` 定位丢列根因，pgd 族解锁关键。待决：`grid_line_pair_canonical`（grid-row/column）同族未动、`js_dom_bridge/computed_style.rs grid_area_to_css` 独立串化未审计。
+- A/B 零新红：css-position reftest 97 案 75→77 可信通过（5 失败不变，含 dynamic-static-position-inline 规范页 0.00%）；css-grid reftest 49 案零变化；grid_cssom 单测 11 过。
+- **下一步**：css-grid abspos 族残量 2,820F 归因分刀（orthogonal writing-mode 域 + 非 auto inset 变体域为主）；owner P0 优先事项 2＝高分母 testharness 扩面。
+
+**以下为 kb 装配循环冻结历史段（2026-12-08 及更早，owner P0 停转前），仅作历史证据保留——面板叙述与実况以本节上方为准：**
 
 **当前（2026-12-08 更新，R79000000-H 收账笔后＝kb463 批判读收账＝**主预判＝== 臂 NEW-GEN-387-2ND 二证窗 definite 1/3→2/3 进位窗主候选置前落空＝非主臂 != 臂 NEW-GEN-388 founding definite 翻臂窗主候选窗高命中兑现确立＝388代 binding 559258392ba3299e4aee49a508b40dda/136,267,648 首证入册 Δ+3,448 正值形十三连首演（vs 387代 b50a12126/136,264,200；kb412 +277,064 全谱正最大持不破＝刀k234 createImageBitmap 崩溃根修 canvas 域入二进制 rebuild 变值直证＝canvas 单域一刀窗〔net tree 形 9 files +126/−15〕）＝判代臂 pre.md5 权威自动判＝== 臂三前提全落（pre≠binding＋Δ≠0＋corpus 变值＝387代 二证链止于一演）＝装配即翻臂四十八演命中兑现确立＝corpus NEW=3 GONE=0＝SET-IDENTICAL 九十六演窗主候选窗高落空如实记＝变值二十连窗候窗高命中兑现确立首演＝stable3 = ccf8948aef5c8ee2b4d10930fd36a4f8/963/55,708B ≠ baseline1138 cmp DIFF 172,174d171 直证＝== baseline1137 byte-identical 直证＝baseline1139 = kb463.stable3 mint 窗命中兑现确立＝corpus round-trip 963→960→963 io↔cv 纯交换回摆二演直证＝transient 1 员收形（io-cross-origin r1&r2 三现＝三演窗布防命中兑现确立仍单发不入册＋ba-local ×2 归休承持双命中兑现确立；r3 == stable3 byte-identical）＝NEW 3 键 cv-049/055/063 全回潮恒F 转正回册＝GONE 回绿四十五演窗候窗低落空如实记＝runs Fresh 0/0/0 十一连＝sanity 17071×3＝deploy build 七面 rc=0 41.70s 面数回扩窗候命中兑现确立（kb462 六面→七面＝+canvas face 刀k234 触面直证）＝probe322 六臂全取数承持窗主候选落空如实记＝https 臂 124 断流单臂回摆首演命中＝五臂取数承持（四臂 9,864,762B 同值谱 + ssh 臂 9,864,571B 臂间差 Δ−191 首演如实记）＝Δ 基点 9,863,229→9,864,762 Δ+1,533 变值取数直证＝HEAD 0a667e57ae 换员 + tags 72,632 Δ+11 换员实列兑现确立＝weekly/daily max-tag 2026-12-07_02H 恒值承读＝换周窗 2026-12-14 08H+ watch 置前承续＝**join BASE 派生缺口修正笔**（首轮漏 BASE= 行 + live 续 BASE advance 6 对→NEW=0/GONE=0 伪影→基线 advance 规则确立→补对 era3 125 对→重演真值落地＝derive464 gate 预检承模板）＝发射窗零续增一致预列承（开工窗扩审计 87f3fa446 时点实列 0 笔恰 0 码刀 + 0 docs＝pull 无由零改树＝一致形五十一演窗主候选命中兑现确立＝改写形九十二演窗候置前落空如实记＝装配窗 vs kb462 build 树 324201e90 实列 3 笔恰 1 码刀 + 2 docs＝canvas 单刀窗 rebuild 变值 definite 预列承）＝launcher codedirty=0 直证**）
 
