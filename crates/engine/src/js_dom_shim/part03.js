@@ -37396,6 +37396,47 @@
         configurable: true
       });
     } catch (_eMElItem) {}
+    // 刀k463（wptfyi-dom）：M 家族 ParentNode 混入 own 供给——Element.prototype
+    // 的四 accessor 是 _defAcc 路由 getter（委托回环防重入早退 undefined＝缺席
+    // 语义；part16-idl-proto `_lg[name]` 臂），M 元素无 per-instance 供给面 →
+    // children/firstElementChild/lastElementChild/childElementCount 全 undefined
+    //（stream-html-live-document 家族2「#open childElementCount === 1」3F 根因；
+    // 探针 p5/p6 钉死链形：M 元素→HTMLElement.prototype→Element.prototype 描述符
+    // 在席但路由体对 plain 元素缺席）。own 直落遮蔽路由（刀89-A Wave2 升级档写点
+    // defineProperty own 直落同形）；childNodes 现算过滤 nodeType===1（spec
+    // ParentNode children 集合文档序）。
+    // https://dom.spec.whatwg.org/#interface-parentnode
+    try {
+      Object.defineProperty(node, 'children', {
+        get: function () {
+          var _k463c = node.childNodes || [];
+          var _k463o = [];
+          for (var _k463i = 0; _k463i < _k463c.length; _k463i++) {
+            if (_k463c[_k463i] && _k463c[_k463i].nodeType === 1) _k463o.push(_k463c[_k463i]);
+          }
+          return _k463o;
+        },
+        set: undefined, enumerable: true, configurable: true
+      });
+    } catch (_eK463ch) {}
+    try {
+      Object.defineProperty(node, 'firstElementChild', {
+        get: function () { var _k463c = node.children; return _k463c.length ? _k463c[0] : null; },
+        set: undefined, enumerable: true, configurable: true
+      });
+    } catch (_eK463fe) {}
+    try {
+      Object.defineProperty(node, 'lastElementChild', {
+        get: function () { var _k463c = node.children; return _k463c.length ? _k463c[_k463c.length - 1] : null; },
+        set: undefined, enumerable: true, configurable: true
+      });
+    } catch (_eK463le) {}
+    try {
+      Object.defineProperty(node, 'childElementCount', {
+        get: function () { return node.children.length; },
+        set: undefined, enumerable: true, configurable: true
+      });
+    } catch (_eK463ce) {}
     // OPTIMIZATION（wrapper 安装面）：attrs 数组挂非枚举槽——共享方法经 this 直读
     //（原为构造器级闭包捕获）。_zwAttrsRaw 共享访问口同源（R190 契约不变）。
     try { Object.defineProperty(node, '__zwAttrsArr', { value: attrs, enumerable: false, configurable: true, writable: true }); } catch (_eAttrsSlot) {}
@@ -43339,7 +43380,15 @@ return e;
       // M3 documents 簇：detached 文档三件套——readyState 恒 'complete'（无 browsing
       // context 文档脚本执行期已加载完，document-readyState.html 4F）；cookie-averse
       // 文档 cookie getter 恒 '' / setter no-op（document-cookie.html——旧 undefined）。
-      get readyState() { return 'complete'; },
+      // 刀k463（wptfyi-dom）：live 文档 readyState 相位槽（`__zwRsK463`——k212
+      // 隐式/显式 open 臂置 'loading'、close 臂回 'interactive'；spec document
+      // open steps「set readyState to loading」＋the-end 同步 interactive）。
+      // 无槽（detached/未 open 面）恒 'complete' 零变化（旧常量形全语料保留）。
+      // https://html.spec.whatwg.org/multipage/dom.html#dom-document-readystate
+      get readyState() {
+        var _rsK463 = this.__zwRsK463;
+        return (_rsK463 === 'loading' || _rsK463 === 'interactive') ? _rsK463 : 'complete';
+      },
       get cookie() { return ''; },
       set cookie(_v) { /* cookie-averse：setter 无效果 */ },
       // js-dom M4 R79：`doc.doctype`（WPT common.js `foreignDoctype = foreignDoc.doctype`——
@@ -43843,6 +43892,25 @@ return e;
           try { if (typeof _ceApplyConn === 'function' && _tree) _ceApplyConn(_tree, false, doc); } catch (_eK212iw) {}
           try { _tree.childNodes.length = 0; } catch (_eK212ic) {}
           bodyHtml = ''; _zwQWrapGen++; _zwQWrapCache.clear(); _zwNodeBridgeMap.clear();
+          // 刀k463（wptfyi-dom）：隐式 open 的 spec 残面两件——①body 元素替换
+          //（spec document open steps 擦除含「replace ... with a new body
+          // element」；清树只清 body 内容，旧 body 元素仍连——探针 p7 实证
+          // isConnected 走 engine 树而 shim 镜像清树不断连旧 body）。经 doc 面
+          // 口 removeChild+appendChild 换入新 body（探针 p8 实证 swap-ok／
+          // oldBody.isConnected 翻 false／written 仍可查／doc.body 返新 body）。
+          // ②readyState 相位（open steps「set readyState to loading」——槽位
+          // 消费见 readyState getter `__zwRsK463`）。
+          // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-open-steps
+          try {
+            var _deK463 = doc.documentElement;
+            var _obK463 = doc.body;
+            if (_deK463 && _obK463 && typeof _deK463.removeChild === 'function') {
+              var _nbK463 = doc.createElement('body');
+              _deK463.removeChild(_obK463);
+              _deK463.appendChild(_nbK463);
+            }
+          } catch (_eK463bs) {}
+          try { doc.__zwRsK463 = 'loading'; } catch (_eK463rs) {}
           try { doc._zwWriteOpenK212 = true; doc._zwWriteStreamAll = ''; } catch (_eK212if) {}
         }
         if (!s) return;
@@ -44016,6 +44084,21 @@ return e;
         // 未显式 open 的 write 由 write face 旗标判隐式 open）。
         try { doc._zwWriteOpenK212 = true; } catch (_eK212of) {}
         try { _tree.childNodes.length = 0; } catch (_eDocOpen) {}
+        // 刀k463：显式 open 同款 body 元素替换＋readyState 相位（spec document
+        // open steps——与 write 隐式 open 臂同一残面，p8 探针验证形；槽位消费
+        // 见 readyState getter）。旧 body 断连、doc.body getter 走 docEl 子
+        // 回落新 body、后续 write 物化仍走 _tree/bodyHtml 镜像不受影响。
+        // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-open-steps
+        try {
+          var _deK463o = doc.documentElement;
+          var _obK463o = doc.body;
+          if (_deK463o && _obK463o && typeof _deK463o.removeChild === 'function') {
+            var _nbK463o = doc.createElement('body');
+            _deK463o.removeChild(_obK463o);
+            _deK463o.appendChild(_nbK463o);
+          }
+        } catch (_eK463bso) {}
+        try { doc.__zwRsK463 = 'loading'; } catch (_eK463rso) {}
         // 刀121：iframe 浏览上下文文档 open 即新流起点（清空累积槽，close 收口
         // 只重建本次 open 后写入的内容）。
         try { if (doc.__r115SetWin) doc._zwWriteStreamAll = ''; } catch (_eK121Os) {}
@@ -44030,6 +44113,13 @@ return e;
           throw new (globalThis.DOMException || Error)(
             "Failed to execute 'close' on 'Document': A custom element is being synchronously constructed or its custom element reactions are being processed.", 'InvalidStateError');
         }
+        // 刀k463（wptfyi-dom）：the-end 同步 readyState 回位（spec document
+        // close steps → the-end「set readiness to interactive synchronously」）
+        // ——仅隐式/显式 open 后的 loading 相位回位；未 open 文档槽空恒
+        // 'complete' 零变化（detached no-op 面与「close 不关流 parser」家族
+        // 断言零触碰——流 parser 属 P15 域，本臂不触流槽）。
+        // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#the-end
+        try { if (doc.__zwRsK463 === 'loading') doc.__zwRsK463 = 'interactive'; } catch (_eK463cl) {}
         // 刀121（wptfyi-html write/write_single flavor，2026-12-02）：iframe
         // 浏览上下文文档的 close＝流收口全量重建。write runner
         //（html/syntax/parsing/html5lib_write*.html?file=*）依赖 close 完成解析

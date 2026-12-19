@@ -6909,6 +6909,48 @@
     // href 解析不在判据内）。
     // https://html.spec.whatwg.org/multipage/interaction.html#the-autofocus-attribute
     try { _zwMDefineBooleanReflected(el); } catch (_e283br) {}
+    // 刀k463（wptfyi-dom）：帧工厂元素 ParentNode 混入 own 供给——k283 同构第二面
+    //（布尔反射族当年只装 _zwMEl 工厂臂、帧工厂产物漏装；本族同病）。iframe 工厂
+    // 产物是 plain 字面量（setPrototypeOf 接口原型，探针 p6 链形 OWN 全 false →
+    // HTMLDivElement/HTMLElement 层全 false → Element.prototype 路由 getter 在席
+    // 钉死），Element.prototype 四 accessor 是 _defAcc 路由 getter（委托回环防重入
+    // 早退 undefined＝缺席语义）→ children/firstElementChild/lastElementChild/
+    // childElementCount 全 undefined（stream-html-live-document 家族2
+    //「#open childElementCount === 1」3F 根因）。own 直落遮蔽路由（刀89-A Wave2
+    // 升级档写点 defineProperty own 直落同形；part03 _zwMEl 刀k463 臂同款现算）；
+    // childNodes 现算过滤 nodeType===1（spec ParentNode children 集合文档序）。
+    // https://dom.spec.whatwg.org/#interface-parentnode
+    try {
+      Object.defineProperty(el, 'children', {
+        get: function () {
+          var _k463fc = el.childNodes || [];
+          var _k463fo = [];
+          for (var _k463fi = 0; _k463fi < _k463fc.length; _k463fi++) {
+            if (_k463fc[_k463fi] && _k463fc[_k463fi].nodeType === 1) _k463fo.push(_k463fc[_k463fi]);
+          }
+          return _k463fo;
+        },
+        set: undefined, enumerable: true, configurable: true
+      });
+    } catch (_eK463fch) {}
+    try {
+      Object.defineProperty(el, 'firstElementChild', {
+        get: function () { var _k463fk = el.children; return _k463fk.length ? _k463fk[0] : null; },
+        set: undefined, enumerable: true, configurable: true
+      });
+    } catch (_eK463ffe) {}
+    try {
+      Object.defineProperty(el, 'lastElementChild', {
+        get: function () { var _k463fk = el.children; return _k463fk.length ? _k463fk[_k463fk.length - 1] : null; },
+        set: undefined, enumerable: true, configurable: true
+      });
+    } catch (_eK463fle) {}
+    try {
+      Object.defineProperty(el, 'childElementCount', {
+        get: function () { return el.children.length; },
+        set: undefined, enumerable: true, configurable: true
+      });
+    } catch (_eK463fce) {}
     if (_r181FTag === 'a' || _r181FTag === 'area' || _r181FTag === 'link') {
       try {
         Object.defineProperty(el, 'href', {
