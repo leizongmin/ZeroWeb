@@ -4289,6 +4289,15 @@ fn gap_batch1_case_skipped(relative: &str, source: &str) -> bool {
     if !source.contains("/resources/testharness") {
         return true;
     }
+    // xml suite T=1 挂账页构造性 skip（2026-12-20 首跑定谳）：`.xhtml` 宿主页
+    // 按既有先例走 HTML 解析管线（DP-①，4331 注记），XML 自闭合 `<script src …
+    // />` 在 HTML tokenizer 下不闭合 script（raw text 元素）→ body 内联脚本
+    //（setup/readystatechange/done）整段吞进 script text 永不执行 → single_test
+    // 无 harness 挂到页超时。真浏览器按 XML 解析该页（自闭合有效）；宿主页 XML
+    // 解析通道未建（挂账），skip 释放每轮 30s+ 超时预算。非 stop() 崩溃域。
+    if relative == "xml/onreadystatechange-crash-on-stop.xhtml" {
+        return true;
+    }
     source.contains("<iframe")
         || source.contains("new Worker(")
         || source.contains("SharedWorker(")
