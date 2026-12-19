@@ -31407,7 +31407,13 @@
       // DataCloneError 面）、crossOriginIsolated（SAB catch 腿 assert_false——
       // part01 主全局 false，worker 世界 wctx 影子缺列致 undefined）。
       'String', 'Number', 'BigInt', 'SharedArrayBuffer', 'crossOriginIsolated',
-      'ReadableStream', 'WritableStream', 'ByteLengthQueuingStrategy', 'CountQueuingStrategy',
+      'ReadableStream', 'WritableStream', 'TransformStream', 'ByteLengthQueuingStrategy', 'CountQueuingStrategy',
+      'ReadableStreamDefaultReader', 'ReadableStreamBYOBReader',
+      'ReadableStreamDefaultController', 'ReadableByteStreamController',
+      'ReadableStreamBYOBRequest', 'WritableStreamDefaultWriter',
+      'WritableStreamDefaultController', 'TransformStreamDefaultController',
+      'CompressionStream', 'DecompressionStream',
+      'TextEncoderStream', 'TextDecoderStream', 'Crypto',
       'BroadcastChannel', 'ArrayBuffer', 'Int8Array', 'Uint8Array', 'Uint8ClampedArray',
       'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array', 'Float16Array', 'Float32Array',
       'Float64Array', 'DataView',
@@ -31420,7 +31426,13 @@
       // QuotaExceededError 别名接口（WebIDL DOMException 别名 Window+worker 双
       // 暴露面——assert_throws_quotaexceedederror 按 self.QuotaExceededError 取
       // 构造器比对 e.constructor，worker 面缺镜像 → wrong global 误判）。
-      'TextEncoder', 'TextDecoder', 'CryptoKey', 'SubtleCrypto', 'QuotaExceededError',
+      'TextEncoder', 'TextDecoder', 'TextEncoderStream', 'TextDecoderStream',
+      'Crypto', 'CryptoKey', 'SubtleCrypto', 'QuotaExceededError',
+      'CompressionStream', 'DecompressionStream',
+      'ReadableStreamDefaultReader', 'ReadableStreamBYOBReader',
+      'ReadableStreamDefaultController', 'ReadableByteStreamController',
+      'ReadableStreamBYOBRequest', 'WritableStreamDefaultWriter',
+      'WritableStreamDefaultController', 'TransformStreamDefaultController',
       // 刀131：window 世界 k123 stub 接口补镜像（worker idl 页「self does not have
       // own property」18F——DOMStringList/ImageBitmapRenderingContext 均为
       // [Exposed=(Window,DedicatedWorker)] 形）＋内建 Object（下方 k131 块同因）。
@@ -31570,13 +31582,25 @@
       'WorkerGlobalScope', 'DedicatedWorkerGlobalScope', 'WorkerLocation', 'WorkerNavigator',
       'Worker', 'Request', 'URL', 'Headers', 'Error', 'TypeError', 'FileReaderSync',
       'String', 'Number', 'BigInt', 'SharedArrayBuffer',
-      'ReadableStream', 'WritableStream', 'ByteLengthQueuingStrategy', 'CountQueuingStrategy',
+      'ReadableStream', 'WritableStream', 'TransformStream', 'ByteLengthQueuingStrategy', 'CountQueuingStrategy',
+      'ReadableStreamDefaultReader', 'ReadableStreamBYOBReader',
+      'ReadableStreamDefaultController', 'ReadableByteStreamController',
+      'ReadableStreamBYOBRequest', 'WritableStreamDefaultWriter',
+      'WritableStreamDefaultController', 'TransformStreamDefaultController',
+      'CompressionStream', 'DecompressionStream',
+      'TextEncoderStream', 'TextDecoderStream', 'Crypto',
       'BroadcastChannel', 'ArrayBuffer', 'Int8Array', 'Uint8Array', 'Uint8ClampedArray',
       'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array', 'Float16Array', 'Float32Array',
       'Float64Array', 'DataView',
       'IDBFactory', 'IDBDatabase', 'IDBRequest', 'IDBOpenDBRequest', 'IDBVersionChangeEvent',
       'IDBObjectStore', 'IDBIndex', 'IDBKeyRange', 'IDBCursor', 'IDBCursorWithValue', 'IDBTransaction', 'IDBRecord',
-      'TextEncoder', 'TextDecoder', 'CryptoKey', 'SubtleCrypto', 'QuotaExceededError',
+      'TextEncoder', 'TextDecoder', 'TextEncoderStream', 'TextDecoderStream',
+      'Crypto', 'CryptoKey', 'SubtleCrypto', 'QuotaExceededError',
+      'CompressionStream', 'DecompressionStream',
+      'ReadableStreamDefaultReader', 'ReadableStreamBYOBReader',
+      'ReadableStreamDefaultController', 'ReadableByteStreamController',
+      'ReadableStreamBYOBRequest', 'WritableStreamDefaultWriter',
+      'WritableStreamDefaultController', 'TransformStreamDefaultController',
       'Object'];
     for (var k131i = 0; k131i < _k131Ifaces.length; k131i++) {
       var k131name = _k131Ifaces[k131i];

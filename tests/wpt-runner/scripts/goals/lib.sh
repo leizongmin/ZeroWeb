@@ -294,6 +294,21 @@ goals_fetch_all() {
   fi
 }
 
+# 2026-12-19：idlharness 资产共享拉取助手——幂等拉取 idlharness.js、webidl2.js
+# （部署形态 cp 成 WebIDLParser.js）以及参数指定的 interfaces/<name>.idl 列表。
+goals_fetch_idlharness() {
+  fetch_raw "resources/idlharness.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+  fetch_raw "resources/webidl2/lib/webidl2.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+  mkdir -p "${WPT_DATA}/resources/webidl2/lib"
+  if [[ -s "${WPT_DATA}/resources/webidl2/lib/webidl2.js" && ( ! -s "${WPT_DATA}/resources/WebIDLParser.js" || "${FORCE:-0}" == "1" ) ]]; then
+    cp "${WPT_DATA}/resources/webidl2/lib/webidl2.js" "${WPT_DATA}/resources/WebIDLParser.js"
+  fi
+  local idl
+  for idl in "$@"; do
+    fetch_raw "interfaces/${idl}.idl" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+  done
+}
+
 goals_inventory() {
   echo "== 语料盘点（wpt-data 本地 .html，含子目录）=="
   local dir n

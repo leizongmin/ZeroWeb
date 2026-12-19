@@ -180,8 +180,20 @@ for f in audit.js audit-util.js audionodeoptions.js audioparam-testing.js; do
   fetch_raw "webaudio/resources/${f}"
 done
 
-for relative in "${WA_FILES[@]}"; do
+for relative in "${WA_FILES[@]}" \
+  "webaudio/idlharness.https.window.js" \
+  "resources/idlharness.js" \
+  "resources/webidl2/lib/webidl2.js" \
+  "interfaces/webaudio.idl" \
+  "interfaces/cssom.idl" \
+  "interfaces/uievents.idl" \
+  "interfaces/mediacapture-streams.idl" \
+  "interfaces/html.idl" \
+  "interfaces/dom.idl"; do
   fetch_raw "${relative}"
 done
+if [[ -s "${WPT_DATA}/resources/webidl2/lib/webidl2.js" && ( ! -s "${WPT_DATA}/resources/WebIDLParser.js" || "${FORCE:-0}" == "1" ) ]]; then
+  cp "${WPT_DATA}/resources/webidl2/lib/webidl2.js" "${WPT_DATA}/resources/WebIDLParser.js"
+fi
 
 echo "Web Audio testharness subset ready (${#WA_FILES[@]} files + audit framework, WPT ${WPT_REV})"

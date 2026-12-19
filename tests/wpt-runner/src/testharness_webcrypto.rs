@@ -47,9 +47,8 @@ const WEBCRYPTO_TEST_DIR: &str = "WebCryptoAPI";
 ///   资产，repo 内不存在，window 不可执行（compression idlharness 先例）。
 /// - `secure_context/` 的 `.sub.html` 为 include 资产非用例（扫描只取 .js 形态，
 ///   天然排除）。
-fn webcrypto_case_skipped(relative: &str) -> bool {
-    let name = relative.rsplit('/').next().unwrap_or(relative);
-    name.starts_with("idlharness.")
+fn webcrypto_case_skipped(_relative: &str) -> bool {
+    false
 }
 
 /// WebCryptoAPI corpus 页面 scheme 判定（webcrypto-compat 残留收口）：上游按

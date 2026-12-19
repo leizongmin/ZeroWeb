@@ -84,11 +84,16 @@ ANY_JS=(
   "user-timing/supported-usertiming-types.any.js"
   "user-timing/user_timing_exists.any.js"
   "common/performance-timeline-utils.js"
+  "hr-time/idlharness.any.js"
+  "performance-timeline/idlharness.any.js"
+  "user-timing/idlharness.any.js"
+  "web-animations/idlharness.window.js"
 )
 echo "== fetch .any.js window 变体 + /resources/ 依赖（${#ANY_JS[@]} 文件）=="
 for f in "${ANY_JS[@]}"; do
   fetch_raw "${f}" || echo "  fetch failed: ${f}（重跑脚本幂等续拉）" >&2
 done
+goals_fetch_idlharness hr-time performance-timeline user-timing web-animations web-animations-2 scroll-animations dom html
 
 goals_inventory
 goals_next_steps "${GOAL}"

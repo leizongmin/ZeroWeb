@@ -127,18 +127,11 @@ fetch_raw "xhr/resources/utf16.txt" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 # referrer-policy,html,dom}.idl——html/dom 为依赖闭包，缺成员仅单子测红非整页）。
 # 纯 JS 接口面无 py 端点依赖。
 fetch_raw "fetch/api/idlharness.https.any.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
-fetch_raw "resources/idlharness.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
-# WebIDLParser.js 为 wpt build 期生成物（repo 内不存在，css corpus 先例即跳过）
-# ——deploy 形 = resources/webidl2/lib/webidl2.js，cp 成 WebIDLParser.js
-# （fetch-dom-subset.sh 同款两行）。
-fetch_raw "resources/webidl2/lib/webidl2.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
-mkdir -p "${WPT_DATA}/resources/webidl2/lib"
-cp "${WPT_DATA}/resources/webidl2/lib/webidl2.js" "${WPT_DATA}/resources/WebIDLParser.js" \
-  || fetch_raw "resources/WebIDLParser.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
-fetch_raw "interfaces/fetch.idl" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
-fetch_raw "interfaces/referrer-policy.idl" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
-fetch_raw "interfaces/html.idl" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
-fetch_raw "interfaces/dom.idl" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+fetch_raw "url/idlharness.any.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+fetch_raw "streams/idlharness.any.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+fetch_raw "xhr/idlharness.any.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+fetch_raw "websockets/idlharness.any.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+goals_fetch_idlharness fetch referrer-policy html dom url streams xhr websockets
 
 goals_fetch_all
 goals_inventory

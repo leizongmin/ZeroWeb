@@ -2371,7 +2371,7 @@ pub fn run_webaudio_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String,
         .map(|(src, content)| (*src, content.as_str()))
         .collect();
 
-    WEBAUDIO_TEST_FILES
+    let mut cases: Vec<(String, Vec<HarnessSubtestResult>)> = WEBAUDIO_TEST_FILES
         .iter()
         .filter(|path| filter.is_none_or(|filter| path.contains(filter)))
         .map(|path| {
@@ -2388,7 +2388,15 @@ pub fn run_webaudio_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String,
             };
             ((*path).to_string(), results)
         })
-        .collect()
+        .collect();
+    let idl_rel = "webaudio/idlharness.https.window.js";
+    if filter.is_none_or(|f| idl_rel.contains(f))
+        && let Ok(source) = read_corpus_to_string(wpt_root.join(idl_rel))
+    {
+        let results = run_any_js_window_case(wpt_root, idl_rel, &source, &harness_source);
+        cases.push((idl_rel.to_string(), results));
+    }
+    cases
 }
 
 /// Run the pinned upstream media-elements testharness subset.
@@ -2779,12 +2787,8 @@ pub fn run_webstorage_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(Strin
 const COMPRESSION_TEST_DIR: &str = "compression";
 
 /// [`COMPRESSION_TEST_DIR`] 用例名排除规则（runner 侧记账排除，fetch 侧全量拉取）。
-fn compression_case_skipped(relative: &str) -> bool {
-    let name = relative.rsplit('/').next().unwrap_or(relative);
-    // idlharness.*：依赖 /resources/WebIDLParser.js 与 /interfaces/compression.idl
-    // build 期生成资产，repo 内不存在，window 不可执行（clipboard/timing/net-api
-    // idlharness 先例）。
-    name.starts_with("idlharness.")
+fn compression_case_skipped(_relative: &str) -> bool {
+    false
 }
 
 /// Run the pinned upstream compression window subset
@@ -3304,20 +3308,30 @@ fn run_observers_subdir(
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() || path.extension().is_none_or(|ext| ext != "html") {
+        if path.is_dir() {
             continue;
         }
-        let relative = format!("{subdir}/{}", entry.file_name().to_string_lossy());
+        let file_name = entry.file_name().to_string_lossy().to_string();
+        let is_html = file_name.ends_with(".html");
+        let is_idl_window_js = file_name == "idlharness.window.js";
+        if !is_html && !is_idl_window_js {
+            continue;
+        }
+        let relative = format!("{subdir}/{file_name}");
         if filter.is_some_and(|filter| !relative.contains(filter)) {
             continue;
         }
         let Ok(source) = read_corpus_to_string(&path) else {
             continue;
         };
-        if observers_case_skipped(&relative, &source) {
+        if !is_idl_window_js && observers_case_skipped(&relative, &source) {
             continue;
         }
-        let results = run_testharness_html(wpt_root, &relative, &source, &harness_source, CASE_TIMEOUT);
+        let results = if is_idl_window_js {
+            run_any_js_window_case(wpt_root, &relative, &source, &harness_source)
+        } else {
+            run_testharness_html(wpt_root, &relative, &source, &harness_source, CASE_TIMEOUT)
+        };
         cases.push((relative, results));
     }
     cases
@@ -3908,7 +3922,18 @@ pub fn run_clipboard_apis_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(S
 /// Run the pinned upstream Fullscreen window subset
 /// （web-api-batch2 goal M1 / DC-1）。filter 按路径子串过滤。
 pub fn run_fullscreen_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
-    run_corpus_subdirs(wpt_root, FULLSCREEN_SUBDIRS, filter, fullscreen_case_skipped)
+    let mut cases = run_corpus_subdirs(wpt_root, FULLSCREEN_SUBDIRS, filter, fullscreen_case_skipped);
+    let idl_rel = "fullscreen/idlharness.window.js";
+    if filter.is_none_or(|f| idl_rel.contains(f))
+        && let (Ok(harness_source), Ok(source)) = (
+            read_corpus_to_string(wpt_root.join("resources/testharness.js")),
+            read_corpus_to_string(wpt_root.join(idl_rel)),
+        )
+    {
+        let results = run_any_js_window_case(wpt_root, idl_rel, &source, &harness_source);
+        cases.push((idl_rel.to_string(), results));
+    }
+    cases
 }
 
 /// Clipboard API pinned subset 运行面筛减规则（fetch 脚本头注释同域，双保险）：
@@ -4594,6 +4619,7 @@ pub const USER_TIMING_SUBDIRS: &[&str] = &["user-timing"];
 /// 前者为 responsive reftest（动画渲染效果跨域记账 rendering-compat，fullscreen/
 /// rendering 先例），后者为崩溃面（web-components crashtests 先例）。
 pub const WEB_ANIMATIONS_SUBDIRS: &[&str] = &[
+    "web-animations",
     "web-animations/animation-model",
     "web-animations/animation-trigger",
     "web-animations/interfaces/Animatable",
@@ -4671,7 +4697,8 @@ fn run_timing_subdirs(
             let file_name = entry.file_name().to_string_lossy().to_string();
             let is_html = file_name.ends_with(".html");
             let is_any_js = file_name.ends_with(".any.js");
-            if !is_html && !is_any_js {
+            let is_idl_window_js = file_name == "idlharness.window.js";
+            if !is_html && !is_any_js && !is_idl_window_js {
                 continue;
             }
             let relative = format!("{subdir}/{file_name}");
@@ -4681,10 +4708,10 @@ fn run_timing_subdirs(
             let Ok(source) = read_corpus_to_string(&path) else {
                 continue;
             };
-            if case_skipped(&relative, &source) {
+            if !is_idl_window_js && case_skipped(&relative, &source) {
                 continue;
             }
-            let results = if is_any_js {
+            let results = if is_any_js || is_idl_window_js {
                 run_any_js_window_case(wpt_root, &relative, &source, &harness_source)
             } else {
                 let extras = timing_absolute_helper_extras(wpt_root, &source);
@@ -4748,10 +4775,7 @@ pub(crate) fn run_any_js_window_case(
 /// repo 内不存在，window 可执行面之外，clipboard idlharness 先例）。
 fn timing_base_case_skipped(relative: &str) -> bool {
     let name = relative.rsplit('/').next().unwrap_or(relative);
-    name.ends_with("-manual.html")
-        || name.ends_with("-ref.html")
-        || name.ends_with("-notref.html")
-        || name.starts_with("idlharness.")
+    name.ends_with("-manual.html") || name.ends_with("-ref.html") || name.ends_with("-notref.html")
 }
 
 /// iframe 依赖面：literal `<iframe`（observers/clipboard 先例）或
@@ -5354,12 +5378,15 @@ fn net_api_case_skipped(relative: &str, source: &str) -> bool {
     if name.ends_with("-manual.html") || name.ends_with("-manual.htm") {
         return true;
     }
-    // idlharness blanket skip（M0 期 WebIDLParser 语料缺失记账）收窄（2026-12-19
-    // fetch/api 残量刀）：仅放行 `fetch/api/` 前缀——parser 判据链已由
-    // 20-net-api-compat.sh 落盘（webidl2.js cp 成 WebIDLParser.js，dom-subset
-    // 先例）＋ /interfaces/{fetch,referrer-policy,html,dom}.idl 四件；其余域
-    // （websockets/xhr/dom 顶层 idlharness）维持挂账（idl_test deps 域 IDL 未拉）。
-    if name.starts_with("idlharness.") && !relative.starts_with("fetch/api/") {
+    // 2026-12-19：net-api 各域（fetch/api、url、streams、xhr、websockets）的
+    // idlharness.* 资产已由 20-net-api-compat.sh 补全，放开整类跳过。
+    if name.starts_with("idlharness.")
+        && !(relative.starts_with("fetch/api/")
+            || relative.starts_with("url/")
+            || relative.starts_with("streams/")
+            || relative.starts_with("xhr/")
+            || relative.starts_with("websockets/"))
+    {
         return true;
     }
     // net-api M5-S1：websockets `.https.*` 案需安全上下文 + TLS wss 端点（上游 ?wss
@@ -5587,7 +5614,6 @@ fn encoding_case_skipped(relative: &str, source: &str) -> bool {
         || name.ends_with("-ref.html")
         || name.ends_with("-notref.html")
         || name.ends_with(".https.html")
-        || name.starts_with("idlharness.")
     {
         return true;
     }
@@ -6658,7 +6684,6 @@ fn navigation_case_skipped(relative: &str, source: &str) -> bool {
         || name.ends_with("-ref.html")
         || name.ends_with("-notref.html")
         || name.ends_with(".https.html")
-        || name.starts_with("idlharness.")
     {
         return true;
     }

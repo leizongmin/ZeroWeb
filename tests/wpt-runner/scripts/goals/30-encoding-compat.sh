@@ -53,5 +53,7 @@ goals_fetch_all
 # load-support Fail——2026-10-19 复跑实测 3421 分母消失）。
 fetch_raw "common/sab.js"
 fetch_raw "common/subset-tests.js"
+fetch_raw "encoding/idlharness.any.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+goals_fetch_idlharness encoding streams
 goals_inventory
 goals_next_steps "${GOAL}"

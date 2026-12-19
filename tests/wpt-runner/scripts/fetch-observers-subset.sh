@@ -234,8 +234,19 @@ RO_RESOURCES=(
   "resize-observer/resources/resizeTestHelper.js"
 )
 
-for rel in "${SHARED[@]}" "${IO_CASES[@]}" "${IO_RESOURCES[@]}" "${RO_CASES[@]}" "${RO_RESOURCES[@]}"; do
+for rel in "${SHARED[@]}" "${IO_CASES[@]}" "${IO_RESOURCES[@]}" "${RO_CASES[@]}" "${RO_RESOURCES[@]}" \
+  "intersection-observer/idlharness.window.js" \
+  "resize-observer/idlharness.window.js" \
+  "resources/idlharness.js" \
+  "resources/webidl2/lib/webidl2.js" \
+  "interfaces/intersection-observer.idl" \
+  "interfaces/resize-observer.idl" \
+  "interfaces/dom.idl" \
+  "interfaces/geometry.idl"; do
   fetch_raw "$rel"
 done
+if [[ -s "${WPT_DATA}/resources/webidl2/lib/webidl2.js" && ( ! -s "${WPT_DATA}/resources/WebIDLParser.js" || "${FORCE:-0}" == "1" ) ]]; then
+  cp "${WPT_DATA}/resources/webidl2/lib/webidl2.js" "${WPT_DATA}/resources/WebIDLParser.js"
+fi
 
 echo "observers subset ready: ${#IO_CASES[@]} IO + ${#RO_CASES[@]} RO cases + ${#IO_RESOURCES[@]}+${#RO_RESOURCES[@]} resources @ ${WPT_REV:0:12}"

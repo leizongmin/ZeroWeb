@@ -22,7 +22,9 @@
 //! - SMIL（`animations/`）不设目录级排除：SVGAnimationElement 接口面属 DOM
 //!   类层级（M2 面），SMIL 时序面按 goal 契约评估后挂账（M4 定稿）。
 
-use crate::testharness::{HarnessStatus, HarnessSubtestResult, corpus_case_timeout, run_testharness_html_inner};
+use crate::testharness::{
+    HarnessStatus, HarnessSubtestResult, corpus_case_timeout, run_any_js_window_case, run_testharness_html_inner,
+};
 use crate::wpt_file_loader::read_corpus_to_string;
 use std::path::Path;
 
@@ -103,7 +105,8 @@ pub fn run_svg_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<
             // 只收 html/htm 页（testharness 管线按 HTML 解析；`.svg` 文档执行
             // 路径缺位——模块头注记记账，占比盘点入 evidence）。
             let is_html = file_name.ends_with(".html") || file_name.ends_with(".htm");
-            if !is_html {
+            let is_idl_window_js = file_name == "idlharness.window.js";
+            if !is_html && !is_idl_window_js {
                 continue;
             }
             let relative = format!("{subdir}/{file_name}");
@@ -113,17 +116,21 @@ pub fn run_svg_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<
             let Ok(source) = read_corpus_to_string(&path) else {
                 continue;
             };
-            if svg_case_skipped(&relative, &source) {
+            if !is_idl_window_js && svg_case_skipped(&relative, &source) {
                 continue;
             }
-            let results = run_testharness_html_inner(
-                wpt_root,
-                &relative,
-                &source,
-                &harness_source,
-                &[],
-                corpus_case_timeout(),
-            );
+            let results = if is_idl_window_js {
+                run_any_js_window_case(wpt_root, &relative, &source, &harness_source)
+            } else {
+                run_testharness_html_inner(
+                    wpt_root,
+                    &relative,
+                    &source,
+                    &harness_source,
+                    &[],
+                    corpus_case_timeout(),
+                )
+            };
             cases.push((relative, results));
         }
     }

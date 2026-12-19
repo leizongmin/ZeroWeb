@@ -34,6 +34,8 @@ GOAL_FETCH_DEEP=1
 # 与 reftest-wait.js（reftest 支撑，渲染面）、testdriver.js（runner 无 testdriver
 # 面，1 案）不拉，缺口在 M1 evidence 记账。
 fetch_raw "resources/SVGAnimationTestCase-testharness.js"
+fetch_raw "svg/idlharness.window.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+goals_fetch_idlharness SVG svg-animations cssom web-animations html dom
 
 goals_fetch_all
 

@@ -32574,3 +32574,202 @@ function _zwCaretFromSelText(sel, end) {
     _rtWrap('__zw_dispatch_link_event', 'link');
     _rtWrap('__zw_dispatch_script_event', 'script');
   })();
+
+  // ── WebIDL 接口原型与描述符统一规范化（https://webidl.spec.whatwg.org/#es-interfaces）──
+  (function () {
+    var _defIface = function (name, parentName, ctorFn) {
+      var existing = globalThis[name];
+      var ctor = typeof existing === 'function' ? existing
+        : (ctorFn || new Function('return function ' + name + '() { throw new TypeError("Illegal constructor"); }')());
+      var pCtor = parentName ? globalThis[parentName] : null;
+      if (typeof existing !== 'function') {
+        var proto = Object.create(pCtor && pCtor.prototype ? pCtor.prototype : Object.prototype);
+        Object.defineProperty(proto, 'constructor', { value: ctor, writable: true, enumerable: false, configurable: true });
+        try { Object.defineProperty(proto, Symbol.toStringTag, { value: name, writable: false, enumerable: false, configurable: true }); } catch (_e1) {}
+        Object.defineProperty(ctor, 'prototype', { value: proto, writable: false, enumerable: false, configurable: false });
+        if (typeof pCtor === 'function') {
+          try { Object.setPrototypeOf(ctor, pCtor); } catch (_e2) {}
+        }
+      }
+      try {
+        Object.defineProperty(globalThis, name, { value: ctor, writable: true, enumerable: false, configurable: true });
+      } catch (_e3) {}
+      return ctor;
+    };
+    var _polishIface = function (name) {
+      var ctor = globalThis[name];
+      if (typeof ctor !== 'function') return;
+      try {
+        var gd = Object.getOwnPropertyDescriptor(globalThis, name);
+        if (gd && gd.configurable && gd.enumerable) {
+          Object.defineProperty(globalThis, name, { value: ctor, writable: gd.writable, enumerable: false, configurable: true });
+        }
+      } catch (_e4) {}
+      if (ctor.prototype && typeof ctor.prototype === 'object') {
+        try {
+          var pd = Object.getOwnPropertyDescriptor(ctor, 'prototype');
+          if (pd && pd.writable) {
+            Object.defineProperty(ctor, 'prototype', { value: ctor.prototype, writable: false, enumerable: false, configurable: false });
+          }
+        } catch (_e5) {}
+        try {
+          if (!Object.prototype.hasOwnProperty.call(ctor.prototype, Symbol.toStringTag)) {
+            Object.defineProperty(ctor.prototype, Symbol.toStringTag, { value: name, writable: false, enumerable: false, configurable: true });
+          }
+        } catch (_e6) {}
+      }
+    };
+    var _lockConsts = function (name, consts) {
+      var ctor = globalThis[name];
+      if (typeof ctor !== 'function') return;
+      for (var k in consts) {
+        try { Object.defineProperty(ctor, k, { value: consts[k], writable: false, enumerable: true, configurable: false }); } catch (_e7) {}
+        if (ctor.prototype) {
+          try { Object.defineProperty(ctor.prototype, k, { value: consts[k], writable: false, enumerable: true, configurable: false }); } catch (_e8) {}
+        }
+      }
+    };
+
+    // WebCrypto: Crypto / SubtleCrypto 原型链与 CryptoKey.length
+    // 注意：SubtleCrypto 为 [SecureContext] 接口，仅在安全上下文暴露（保 historical.any.js 绿面）。
+    var CryptoCtor = _defIface('Crypto', null);
+    var SubtleCryptoCtor = (globalThis.isSecureContext !== false && globalThis.crypto && globalThis.crypto.subtle)
+      ? _defIface('SubtleCrypto', null) : null;
+    if (globalThis.crypto && typeof globalThis.crypto === 'object') {
+      try {
+        if (Object.getPrototypeOf(globalThis.crypto) === Object.prototype) {
+          var cKeys = Object.keys(globalThis.crypto);
+          for (var ci = 0; ci < cKeys.length; ci++) {
+            var ck = cKeys[ci];
+            if (typeof globalThis.crypto[ck] === 'function' && !Object.prototype.hasOwnProperty.call(CryptoCtor.prototype, ck)) {
+              CryptoCtor.prototype[ck] = globalThis.crypto[ck];
+              delete globalThis.crypto[ck];
+            }
+          }
+          if (SubtleCryptoCtor && !Object.prototype.hasOwnProperty.call(CryptoCtor.prototype, 'subtle')) {
+            var _subVal = globalThis.crypto.subtle;
+            delete globalThis.crypto.subtle;
+            Object.defineProperty(CryptoCtor.prototype, 'subtle', {
+              get: function () {
+                if (this !== globalThis.crypto) throw new TypeError('Illegal invocation');
+                return _subVal;
+              },
+              enumerable: true, configurable: true
+            });
+          }
+          Object.setPrototypeOf(globalThis.crypto, CryptoCtor.prototype);
+        }
+      } catch (_eCr) {}
+      try {
+        var sub = globalThis.crypto.subtle;
+        if (SubtleCryptoCtor && sub && typeof sub === 'object' && Object.getPrototypeOf(sub) === Object.prototype) {
+          var sKeys = Object.keys(sub);
+          for (var si = 0; si < sKeys.length; si++) {
+            var sk = sKeys[si];
+            if (typeof sub[sk] === 'function' && !Object.prototype.hasOwnProperty.call(SubtleCryptoCtor.prototype, sk)) {
+              SubtleCryptoCtor.prototype[sk] = sub[sk];
+              delete sub[sk];
+            }
+          }
+          Object.setPrototypeOf(sub, SubtleCryptoCtor.prototype);
+        }
+      } catch (_eSc) {}
+    }
+    if (typeof globalThis.CryptoKey === 'function') {
+      try { Object.defineProperty(globalThis.CryptoKey, 'length', { value: 0, writable: false, enumerable: false, configurable: true }); } catch (_eCk) {}
+    }
+
+    // WebAudio: BaseAudioContext 及缺失音频节点/事件接口层级
+    var BaseAudioCtor = _defIface('BaseAudioContext', 'EventTarget');
+    if (typeof globalThis.AudioContext === 'function' && globalThis.AudioContext.prototype) {
+      try {
+        Object.setPrototypeOf(globalThis.AudioContext.prototype, BaseAudioCtor.prototype);
+        Object.setPrototypeOf(globalThis.AudioContext, BaseAudioCtor);
+      } catch (_eWa1) {}
+    }
+    if (typeof globalThis.OfflineAudioContext === 'function' && globalThis.OfflineAudioContext.prototype) {
+      try {
+        Object.setPrototypeOf(globalThis.OfflineAudioContext.prototype, BaseAudioCtor.prototype);
+        Object.setPrototypeOf(globalThis.OfflineAudioContext, BaseAudioCtor);
+      } catch (_eWa2) {}
+    }
+    var _waBaseMethods = [
+      'createAnalyser', 'createBiquadFilter', 'createBuffer', 'createBufferSource',
+      'createChannelMerger', 'createChannelSplitter', 'createConstantSource', 'createConvolver',
+      'createDelay', 'createDynamicsCompressor', 'createGain', 'createIIRFilter',
+      'createOscillator', 'createPanner', 'createPeriodicWave', 'createScriptProcessor',
+      'createStereoPanner', 'createWaveShaper', 'decodeAudioData'
+    ];
+    for (var wi = 0; wi < _waBaseMethods.length; wi++) {
+      var wm = _waBaseMethods[wi];
+      if (!Object.prototype.hasOwnProperty.call(BaseAudioCtor.prototype, wm)) {
+        var impl = (globalThis.AudioContext && globalThis.AudioContext.prototype && globalThis.AudioContext.prototype[wm])
+          || (function (mn) { return function () { throw new TypeError("Illegal invocation"); }; })(wm);
+        BaseAudioCtor.prototype[wm] = impl;
+      }
+    }
+    var _waIfaces = [
+      ['AudioNode', 'EventTarget'],
+      ['AudioScheduledSourceNode', 'AudioNode'],
+      ['AudioDestinationNode', 'AudioNode'],
+      ['AudioListener', null],
+      ['AudioParam', null],
+      ['AudioParamMap', null],
+      ['AudioBuffer', null],
+      ['AudioWorklet', null],
+      ['AudioWorkletNode', 'AudioNode'],
+      ['AudioProcessingEvent', 'Event'],
+      ['OfflineAudioCompletionEvent', 'Event'],
+      ['MediaElementAudioSourceNode', 'AudioNode'],
+      ['MediaStreamAudioSourceNode', 'AudioNode'],
+      ['MediaStreamTrackAudioSourceNode', 'AudioNode'],
+      ['MediaStreamAudioDestinationNode', 'AudioNode'],
+      ['ScriptProcessorNode', 'AudioNode']
+    ];
+    for (var wj = 0; wj < _waIfaces.length; wj++) {
+      _defIface(_waIfaces[wj][0], _waIfaces[wj][1]);
+    }
+
+    // Streams: 暴露缺失控制器/读取器/写入器接口
+    var _stIfaces = [
+      'ReadableStreamDefaultReader', 'ReadableStreamBYOBReader',
+      'ReadableStreamDefaultController', 'ReadableByteStreamController',
+      'ReadableStreamBYOBRequest', 'WritableStreamDefaultWriter',
+      'WritableStreamDefaultController', 'TransformStreamDefaultController'
+    ];
+    for (var sti = 0; sti < _stIfaces.length; sti++) {
+      _defIface(_stIfaces[sti], null);
+    }
+
+    // 全局描述符规范化（non-enumerable + non-writable prototype + Symbol.toStringTag）
+    var _allPolish = [
+      'SVGLength', 'SVGAnimatedString', 'SVGAnimatedLength', 'SVGAnimatedNumber',
+      'SVGAngle', 'SVGAnimatedAngle', 'SVGAnimatedInteger', 'SVGAnimatedEnumeration',
+      'SVGAnimatedBoolean', 'SVGRect', 'SVGAnimatedRect', 'SVGPreserveAspectRatio',
+      'SVGAnimatedPreserveAspectRatio', 'SVGMatrix', 'SVGPoint', 'SVGNumber', 'SVGUnitTypes',
+      'SVGTransform', 'SVGTransformList', 'SVGAnimatedTransformList',
+      'SVGLengthList', 'SVGAnimatedLengthList', 'SVGNumberList', 'SVGAnimatedNumberList',
+      'SVGPointList', 'SVGStringList',
+      'URL', 'URLSearchParams', 'XMLHttpRequest', 'XMLHttpRequestEventTarget', 'XMLHttpRequestUpload',
+      'FormData', 'ProgressEvent', 'WebSocket', 'CompressionStream', 'DecompressionStream',
+      'TextEncoder', 'TextDecoder', 'TextEncoderStream', 'TextDecoderStream',
+      'Blob', 'File', 'FileReader', 'FileList',
+      'ReadableStream', 'WritableStream', 'TransformStream', 'ByteLengthQueuingStrategy', 'CountQueuingStrategy',
+      'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure',
+      'PerformanceObserver', 'PerformanceObserverEntryList',
+      'PerformanceNavigationTiming', 'PerformanceResourceTiming', 'PerformanceServerTiming',
+      'Animation', 'AnimationEffect', 'KeyframeEffect', 'AnimationTimeline', 'DocumentTimeline', 'AnimationPlaybackEvent',
+      'IntersectionObserver', 'IntersectionObserverEntry', 'ResizeObserver', 'ResizeObserverEntry',
+      'Crypto', 'SubtleCrypto', 'CryptoKey',
+      'BaseAudioContext', 'AudioContext', 'OfflineAudioContext', 'AudioNode', 'AudioParam', 'AudioBuffer',
+      'GainNode', 'OscillatorNode', 'BiquadFilterNode', 'AnalyserNode', 'DelayNode', 'ConvolverNode',
+      'DynamicsCompressorNode', 'PannerNode', 'StereoPannerNode', 'WaveShaperNode', 'IIRFilterNode',
+      'ConstantSourceNode', 'AudioBufferSourceNode', 'ChannelMergerNode', 'ChannelSplitterNode', 'PeriodicWave'
+    ];
+    for (var pi = 0; pi < _allPolish.length; pi++) {
+      _polishIface(_allPolish[pi]);
+    }
+    _lockConsts('XMLHttpRequest', { UNSENT: 0, OPENED: 1, HEADERS_RECEIVED: 2, LOADING: 3, DONE: 4 });
+    _lockConsts('WebSocket', { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
+    _lockConsts('FileReader', { EMPTY: 0, LOADING: 1, DONE: 2 });
+  })();

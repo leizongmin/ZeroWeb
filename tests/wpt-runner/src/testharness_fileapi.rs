@@ -59,7 +59,6 @@ pub(crate) fn fileapi_case_skipped(relative: &str, source: &str) -> bool {
     if name.ends_with("-manual.html")
         || name.ends_with("-ref.html")
         || name.ends_with("-notref.html")
-        || name.starts_with("idlharness")
         || relative.contains(".https.")
         || name.contains("-crash")
         || name == "Blob-methods-from-detached-frame.html"

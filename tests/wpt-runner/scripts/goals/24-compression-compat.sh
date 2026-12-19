@@ -25,5 +25,7 @@ goals_fetch_all
 fetch_raw "compression/third_party/pako/pako_inflate.min.js"
 fetch_raw "media/foo.vtt"
 fetch_raw "media/test-av-384k-44100Hz-1ch-320x240-30fps-10kfr.webm"
+fetch_raw "compression/idlharness.https.any.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+goals_fetch_idlharness compression streams
 goals_inventory
 goals_next_steps "${GOAL}"

@@ -4761,10 +4761,18 @@
   for (var _si = 0; _si < _zwSvgElementIfaces.length; _si++) {
     var _sn = _zwSvgElementIfaces[_si];
     if (!globalThis[_sn]) {
-      globalThis[_sn] = new Function('return function ' + _sn + '() {}')();
+      var _sCtor = new Function('return function ' + _sn + '() { throw new TypeError("Illegal constructor"); }')();
       var _sp = _zwSvgIfaceParents[_sn] || 'SVGElement';
-      var _spp = globalThis[_sp] && globalThis[_sp].prototype ? globalThis[_sp].prototype : globalThis.Object.prototype;
-      globalThis[_sn].prototype = Object.create(_spp);
+      var _spCtor = globalThis[_sp];
+      var _spp = _spCtor && _spCtor.prototype ? _spCtor.prototype : globalThis.Object.prototype;
+      var _sProto = Object.create(_spp);
+      Object.defineProperty(_sProto, 'constructor', { value: _sCtor, writable: true, enumerable: false, configurable: true });
+      try { Object.defineProperty(_sProto, Symbol.toStringTag, { value: _sn, writable: false, enumerable: false, configurable: true }); } catch (_eStg) {}
+      Object.defineProperty(_sCtor, 'prototype', { value: _sProto, writable: false, enumerable: false, configurable: false });
+      if (typeof _spCtor === 'function') {
+        try { Object.setPrototypeOf(_sCtor, _spCtor); } catch (_eSpo) {}
+      }
+      Object.defineProperty(globalThis, _sn, { value: _sCtor, writable: true, enumerable: false, configurable: true });
     }
   }
   // s70（html-semantics M2 切片 70，2026-10-25）：select-an-image-source 共享核——
@@ -10688,14 +10696,44 @@
     },
   };
   (function () {
-    for (var iname in _zwSvgEnumConsts) {
-      var iface = globalThis[iname];
-      if (!iface) continue;
-      var cs = _zwSvgEnumConsts[iname];
+    var _installConsts = function (iface, cs) {
+      if (!iface) return;
       for (var cn in cs) {
-        if (iface[cn] === undefined) iface[cn] = cs[cn];
+        try {
+          Object.defineProperty(iface, cn, { value: cs[cn], writable: false, enumerable: true, configurable: false });
+        } catch (_eSc1) {}
+        if (iface.prototype) {
+          try {
+            Object.defineProperty(iface.prototype, cn, { value: cs[cn], writable: false, enumerable: true, configurable: false });
+          } catch (_eSc2) {}
+        }
       }
+    };
+    for (var iname in _zwSvgEnumConsts) {
+      _installConsts(globalThis[iname], _zwSvgEnumConsts[iname]);
     }
+    _installConsts(globalThis.SVGLength, {
+      SVG_LENGTHTYPE_UNKNOWN: 0, SVG_LENGTHTYPE_NUMBER: 1, SVG_LENGTHTYPE_PERCENTAGE: 2,
+      SVG_LENGTHTYPE_EMS: 3, SVG_LENGTHTYPE_EXS: 4, SVG_LENGTHTYPE_PX: 5,
+      SVG_LENGTHTYPE_CM: 6, SVG_LENGTHTYPE_MM: 7, SVG_LENGTHTYPE_IN: 8,
+      SVG_LENGTHTYPE_PT: 9, SVG_LENGTHTYPE_PC: 10
+    });
+    _installConsts(globalThis.SVGAngle, {
+      SVG_ANGLETYPE_UNKNOWN: 0, SVG_ANGLETYPE_UNSPECIFIED: 1, SVG_ANGLETYPE_DEG: 2,
+      SVG_ANGLETYPE_RAD: 3, SVG_ANGLETYPE_GRAD: 4
+    });
+    _installConsts(globalThis.SVGPreserveAspectRatio, {
+      SVG_PRESERVEASPECTRATIO_UNKNOWN: 0, SVG_PRESERVEASPECTRATIO_NONE: 1,
+      SVG_PRESERVEASPECTRATIO_XMINYMIN: 2, SVG_PRESERVEASPECTRATIO_XMIDYMIN: 3,
+      SVG_PRESERVEASPECTRATIO_XMAXYMIN: 4, SVG_PRESERVEASPECTRATIO_XMINYMID: 5,
+      SVG_PRESERVEASPECTRATIO_XMIDYMID: 6, SVG_PRESERVEASPECTRATIO_XMAXYMID: 7,
+      SVG_PRESERVEASPECTRATIO_XMINYMAX: 8, SVG_PRESERVEASPECTRATIO_XMIDYMAX: 9,
+      SVG_PRESERVEASPECTRATIO_XMAXYMAX: 10, SVG_MEETORSLICE_UNKNOWN: 0,
+      SVG_MEETORSLICE_MEET: 1, SVG_MEETORSLICE_SLICE: 2
+    });
+    _installConsts(globalThis.SVGUnitTypes, {
+      SVG_UNIT_TYPE_UNKNOWN: 0, SVG_UNIT_TYPE_USERSPACEONUSE: 1, SVG_UNIT_TYPE_OBJECTBOUNDINGBOX: 2
+    });
   })();
   // SVGAngle：值 = 指定单位数值 × 单位因子（度数域）；'auto'/'auto-start-reverse'
   // 等非角度串回落 UNSPECIFIED 0（orient 属性语义——orientType 联动靠同一解析）。

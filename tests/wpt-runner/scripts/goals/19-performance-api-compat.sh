@@ -40,5 +40,9 @@ goals_fetch_all
 # 跨域 /common 依赖（cross_origin 等页 `<script src="/common/performance-timeline-utils.js">`
 # delayedLoadListener/test_entries helper——page-state 27 单文件补拉先例）。
 fetch_raw "common/performance-timeline-utils.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+fetch_raw "navigation-timing/idlharness.window.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+fetch_raw "resource-timing/idlharness.any.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+fetch_raw "server-timing/idlharness.https.any.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+goals_fetch_idlharness navigation-timing resource-timing server-timing performance-timeline hr-time dom html
 goals_inventory
 goals_next_steps "${GOAL}"

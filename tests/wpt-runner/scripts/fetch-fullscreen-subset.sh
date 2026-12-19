@@ -146,8 +146,17 @@ CRASH_CASES=(
   "fullscreen/crashtests/frameset-crash.html"
 )
 
-for rel in "${SHARED[@]}" "${HELPERS[@]}" "${API_CASES[@]}" "${MODEL_CASES[@]}" "${CRASH_CASES[@]}"; do
+for rel in "${SHARED[@]}" "${HELPERS[@]}" "${API_CASES[@]}" "${MODEL_CASES[@]}" "${CRASH_CASES[@]}" \
+  "fullscreen/idlharness.window.js" \
+  "resources/idlharness.js" \
+  "resources/webidl2/lib/webidl2.js" \
+  "interfaces/fullscreen.idl" \
+  "interfaces/dom.idl" \
+  "interfaces/html.idl"; do
   fetch_raw "$rel"
 done
+if [[ -s "${WPT_DATA}/resources/webidl2/lib/webidl2.js" && ( ! -s "${WPT_DATA}/resources/WebIDLParser.js" || "${FORCE:-0}" == "1" ) ]]; then
+  cp "${WPT_DATA}/resources/webidl2/lib/webidl2.js" "${WPT_DATA}/resources/WebIDLParser.js"
+fi
 
 echo "fullscreen subset ready: ${#API_CASES[@]} api + ${#MODEL_CASES[@]} model + ${#CRASH_CASES[@]} crashtests cases + ${#HELPERS[@]} helpers @ ${WPT_REV:0:12}"

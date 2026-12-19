@@ -117,6 +117,8 @@ fi
 # 跨域 /common 依赖照 26 号补拉（幂等：pin 轮已在库即跳过）。
 fetch_raw "common/subset-tests.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 fetch_raw "common/gc.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+fetch_raw "WebCryptoAPI/idlharness.https.any.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+goals_fetch_idlharness webcrypto html dom
 
 # 语料盘点（全子树 .js/.html 计数 + 新族/散新案在位核对——.any.js 是本域
 # 主形态，goals_inventory 的 .html 口径不适用，改定制盘点）。

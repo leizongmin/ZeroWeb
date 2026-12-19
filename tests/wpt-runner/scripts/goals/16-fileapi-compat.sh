@@ -33,5 +33,7 @@ DIRS=( "FileAPI" "FileAPI/url/resources" "FileAPI/BlobURL/resources" )
 
 GOAL_PULL_ANY_JS=1
 goals_fetch_all
+fetch_raw "FileAPI/idlharness.any.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+goals_fetch_idlharness FileAPI dom html url
 goals_inventory
 goals_next_steps "${GOAL}"
