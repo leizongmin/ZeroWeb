@@ -46,7 +46,8 @@ trap 'rm -rf "${TMP}"' EXIT
 git init -q "${TMP}/wpt"
 git -C "${TMP}/wpt" remote add origin https://github.com/web-platform-tests/wpt.git
 git -C "${TMP}/wpt" sparse-checkout set --no-cone \
-  "referrer-policy/gen/**"
+  "referrer-policy/gen/**" \
+  "referrer-policy/generic/**"
 git -C "${TMP}/wpt" fetch --filter=blob:none --depth 1 --no-tags origin "${WPT_REV}" 2>&1 | tail -1
 # checkout 触发懒 blob 补取（promisor 批量）：代理抖动会单批失败中断——已落 blob
 # 留在本地，重试只补缺，不重头下载。
@@ -66,5 +67,9 @@ fi
 
 mkdir -p "${WPT_DATA}/referrer-policy/gen"
 cp -R "${TMP}/wpt/referrer-policy/gen/." "${WPT_DATA}/referrer-policy/gen/"
+# generic/ 判据链 helper（gen 页 ../../../generic/test-case.sub.js 引 TestCase；
+# 缺失＝TestCase 未定义整面抛错，gap-batch1 只拉 generic 判据面不含 gen 页面）。
+mkdir -p "${WPT_DATA}/referrer-policy/generic"
+cp -R "${TMP}/wpt/referrer-policy/generic/." "${WPT_DATA}/referrer-policy/generic/"
 
 echo "referrer-policy/gen subset ready (WPT ${WPT_REV})"

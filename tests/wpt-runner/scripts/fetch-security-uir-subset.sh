@@ -33,7 +33,8 @@ trap 'rm -rf "${TMP}"' EXIT
 git init -q "${TMP}/wpt"
 git -C "${TMP}/wpt" remote add origin https://github.com/web-platform-tests/wpt.git
 git -C "${TMP}/wpt" sparse-checkout set --no-cone \
-  "upgrade-insecure-requests/**"
+  "upgrade-insecure-requests/**" \
+  "mixed-content/generic/sanity-checker.js"
 git -C "${TMP}/wpt" fetch --filter=blob:none --depth 1 --no-tags origin "${WPT_REV}" 2>&1 | tail -1
 # checkout 触发懒 blob 补取（promisor 批量）：代理抖动会单批失败中断——已落 blob
 # 留在本地，重试只补缺，不重头下载。
@@ -53,5 +54,13 @@ fi
 
 mkdir -p "${WPT_DATA}/upgrade-insecure-requests"
 cp -R "${TMP}/wpt/upgrade-insecure-requests/." "${WPT_DATA}/upgrade-insecure-requests/"
+# sanity-checker.js shim：上游在本 pin 已删除 uir/generic/sanity-checker.js（原始
+# clone 语料含它、重拉即 404），而 gen 页仍调 new SanityChecker()——缺失＝整面
+# ReferenceError（实证 15 页全抛、绿账 50P 归零）。mixed-content/generic 同目录
+# 同名 helper 仍在：自注释「In release mode it is mocked out to do nothing」，
+# cp 过来即恢复判据链（复跑实证 0 抛错、50P/10F 还原）。
+mkdir -p "${WPT_DATA}/upgrade-insecure-requests/generic"
+cp "${TMP}/wpt/mixed-content/generic/sanity-checker.js" \
+  "${WPT_DATA}/upgrade-insecure-requests/generic/sanity-checker.js"
 
 echo "upgrade-insecure-requests subset ready (WPT ${WPT_REV})"

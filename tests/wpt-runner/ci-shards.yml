@@ -123,9 +123,13 @@ shards:
   # 分母入账，本地 url/ 单域即 +1,991P）。将 net-api 从原 7 套件 net 分片拆出独立预算，
   # 避免原 net 分片（run 50240610440 已跑 89min）撞超时。
   - name: net-api
+    # 2026-12-19 CI 语料接线刀：NET_API_CORPUS_SUBDIRS 已扫描但 goals/20 显式
+    # 不拉的十目录（metadata/nosniff/corp/corb/orb/CE×3/origin/http-cache，
+    # 12-18 周账 3,486 den covered=0）补 fetch-wpt-net-api-extra；range 123 +
+    # security 92 两域语料走刀range-shard/刀security-1xx 已入库脚本。
     suites: "net-api"
-    fetch: "fetch-wpt-net-api"
-    fetch_scripts: ""
+    fetch: "fetch-wpt-net-api fetch-wpt-net-api-extra"
+    fetch_scripts: "fetch-range-subset.sh fetch-security-1xx-subset.sh"
     time_limit: 7200
     job_timeout: 180
   - name: net
@@ -274,9 +278,13 @@ shards:
     script_timeout: 600000
     case_timeout: 600
   - name: timing
+    # 2026-12-19 CI 语料接线刀：server-timing 从 catch-all 收编——同 goals/19
+    # 语料源（fetch-wpt-performance-api 已在本分片 fetch，零额外拉取）；此前
+    # catch-all 缺省名 fetch-wpt-server-timing 无对应 Makefile target，fetch
+    # 步骤红、套件零语料（12-18 周账 540 den covered_files=0）。
     suites: >-
       resource-timing navigation-timing event-timing longtask-timing
-      hr-time performance-timeline user-timing web-animations
+      hr-time performance-timeline user-timing web-animations server-timing
     fetch: "fetch-wpt-performance-api fetch-wpt-timing-animation"
     fetch_scripts: ""
     time_limit: 3600
@@ -387,10 +395,32 @@ shards:
     time_limit: 3600
     job_timeout: 210
   - name: sec
-    suites: "csp mixed-content secure-contexts"
+    # 2026-12-19 拆分：原 sec 三套件共片，csp 页大量 90s Timeout 吃满 7200s
+    # → mixed-content/secure-contexts 排队饿死（12-18 周账 mixed den 2,284 仅
+    # 2 文件 covered、sc 86 den 仅 2）。csp 独占 7200。
+    suites: "csp"
     fetch: "fetch-wpt-security-csp"
     fetch_scripts: ""
     time_limit: 7200
+  # mixed gen 语料同刀补（fetch-wpt-security-mixed-gen＝gen+generic 全子树，
+  # 此前脚本入库未接线——fetch-security-csp-subset.sh 只拉 2 个单文件页）；
+  # 本地 runner 接线全脸 48 页 253P/9F（5400s 复现同数＝全量非截断，磁盘 gen
+  # 380 页余为 runner 未接线变体），5400 留余量。
+  - name: sec-mixed
+    suites: "mixed-content secure-contexts"
+    fetch: "fetch-wpt-security-csp fetch-wpt-security-mixed-gen"
+    fetch_scripts: ""
+    time_limit: 5400
+  # 2026-12-19 CI 语料接线刀：rp 独立分片——catch-all 与 quirks 共片时预算互挤，
+  # 且语料只有 gap-batch1 的 generic+css-integration+4K generic（12-18 周账
+  # zw=7 vs 本地 DC-3 C 腿 R2 166 页 1529P/31F/3T）。补 referrer-policy/gen
+  # 变体语料（11 变体目录 1,001 页 + 184 sidecar，fetch-wpt-referrer-policy-gen
+  # ——脚本入库未接线）后与本地账面同源。
+  - name: rp
+    suites: "referrer-policy"
+    fetch: "fetch-wpt-referrer-policy fetch-wpt-referrer-policy-gen"
+    fetch_scripts: ""
+    time_limit: 5400
   - name: render
     suites: "svg webgl"
     fetch: "fetch-wpt-svg fetch-wpt-webgl"

@@ -7,3 +7,8 @@ intersection-observer	fetch-wpt-observers
 resize-observer	fetch-wpt-observers
 editing-run	fetch-wpt-editing
 editing-other	fetch-wpt-editing
+# 2026-12-19 CI 语料接线刀：12-18 周账两套件 fetch 缺省名无对应 Makefile
+# target → 零语料记 0（uir 992 den、shadow-dom 807 den 中 644 zw 为其余
+# 通道漏进），覆写为各自 Makefile 实际语料目标。
+upgrade-insecure-requests	fetch-wpt-uir
+shadow-dom	fetch-wpt-shadow-render-pool
