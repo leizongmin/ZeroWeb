@@ -3943,6 +3943,91 @@ fn measure_text_content_with_baseline_inner(
             MeasureBaselines::NONE,
         );
     }
+    // R5994（CSS Writing Modes §7.1 orthogonal flows 反向域）：**自身竖排** abs 叶
+    //（父 htb）honest 物理口径测量。R5456 治 htb-in-vertical 方向（taffy 帧经
+    // tree.rs/extract 两侧交换，转置返回复原）；本臂治反向（vertical-in-htb）：
+    // taffy 帧即物理帧（build/extract 均无交换），主路径水平模型 IFC 把行内
+    // advance 写物理宽槽、strut 行高写物理高槽（orthogonal-positioned-grid-
+    // descendants 族 50×25，应 25×50：物理宽 = 块轴 Σ 列宽、物理高 = 行内最深
+    // 列深）。列流 IFC（R6922 臂同形）按自身取向重排：深度 = known height /
+    // CSS height Px，无则 INFINITY 单列 max-content；返回物理宽 = Σ 列宽
+    //（total_height，vertical 下 line.height 即列宽）、物理高 = 最深列深。
+    // 域门镜像 R5456 收窄：仅 absolute（float 域 R4459/R5467 remeasure 链既有
+    // 语义不触，FIXME 挂账）；R6922 zone 域豁免（zone 臂 honest 口径已有）；
+    // viv（父亦竖排）不触（交换帧域 ZW_VIV_* 臂管辖）；direction rtl 豁免
+    //（R5503 竖排 rtl 镜像 `y' = c − y − h` 的 c 含 container_width，INFINITY
+    // 约束深度下产出 inf 片段 y → taffy 盒高 inf → 下游 NaN，vrl/vlr rtl 18 案
+    // 回归；rtl 域维持主路径旧链，FIXME 挂账）。
+    // FIXME: 约束 CB（definite 高 < 列深）多列断列语义未接（INFINITY 单列
+    // max-content），有驱动案再接；含 inline-block 子的列断深度 ib_sizes 同缺
+    //（R6922 臂 FIXME 同族）。
+    // kill-switch `ZW_ORTHO_VERT_MEASURE=0`。
+    if own_vertical
+        && !is_vertical
+        && !in_r6922_zone
+        && !matches!(available_space.width, AvailableSpace::MinContent)
+        && styles
+            .get(&dom_id)
+            .is_some_and(|s| matches!(s.position, zero_css_parser::values::PositionValue::Absolute))
+        // direction rtl 豁免（上文 FIXME）：R5503 镜像 × INFINITY 深度产 inf。
+        && styles
+            .get(&dom_id)
+            .is_some_and(|s| matches!(s.direction, zero_style_system::DirectionValue::Ltr))
+        && std::env::var("ZW_ORTHO_VERT_MEASURE").as_deref() != Ok("0")
+    {
+        let css_height = styles.get(&dom_id).and_then(|s| match &s.height {
+            zero_css_parser::values::LengthValue::Px(v) if v.is_finite() && *v > 0.0 => Some(*v as f32),
+            _ => None,
+        });
+        let depth = known_dimensions.height.or(css_height).unwrap_or(f32::INFINITY);
+        let mut col_ctx = InlineFormattingContext::new(depth)
+            .with_vertical(true)
+            .with_vertical_rtl(
+                styles
+                    .get(&dom_id)
+                    .is_some_and(|s| matches!(s.writing_mode, WritingModeValue::VerticalRl)),
+            )
+            .with_no_wrap(no_wrap)
+            .with_preserve_whitespace(preserve)
+            .with_break_at_newline(break_at_newline)
+            .with_break_word(break_word);
+        // R5311 同源 text-indent（列深基准；INFINITY 深度下百分比缩进按循环
+        // 百分比 = 0 惯例取 0，与主路径 3605 形一致）。
+        if let Some(s) = measure_style {
+            let indent = resolve_text_indent(
+                &s.text_indent,
+                &s.font_size,
+                if depth.is_finite() { depth } else { 0.0 },
+            );
+            if indent != 0.0 {
+                col_ctx = col_ctx.with_text_indent(indent);
+            }
+        }
+        col_ctx = configure_inline_fonts(col_ctx, inline_fonts, false);
+        col_ctx.layout(doc, dom_id, styles);
+        let vert_block_extent = if col_ctx.lines.is_empty() {
+            let (fs, lh) = crate::inline::resolve_font_metrics(styles.get(&dom_id));
+            lh.max(fs)
+        } else {
+            col_ctx.total_height()
+        };
+        let vert_inline_extent = col_ctx
+            .all_fragments()
+            .iter()
+            .map(|f| f.y + f.height)
+            .fold(0.0_f32, f32::max);
+        return (
+            Size {
+                width: known_dimensions.width.unwrap_or(vert_block_extent),
+                height: known_dimensions.height.unwrap_or(if vert_inline_extent > 0.0 {
+                    vert_inline_extent
+                } else {
+                    balanced_height
+                }),
+            },
+            MeasureBaselines::NONE,
+        );
+    }
     // R5104（CSS2 §10.3.7 shrink-to-fit）：auto 宽 abspos/fixed 叶的 taffy absolute
     // 测量臂以 Definite(CB 宽) 约束跑 ContentSize（max-content）测量——IFC 以该宽排出
     // 单行，measured_width = 文本真实 advance（如 247.4）；taffy 盒宽经 round_layout
