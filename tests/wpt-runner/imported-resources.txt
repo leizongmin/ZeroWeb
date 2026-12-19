@@ -90,3 +90,5 @@ selection/selection-range-painting-after-splitText-ref.html
 custom-elements/form-associated/ElementInternals-reportValidity-bubble-notref.html
 custom-elements/form-associated/ElementInternals-reportValidity-delegatesFocus-notref.html
 css/support/grid.css
+css/css-writing-modes/support/left-top-200x300.png
+css/css-writing-modes/support/swatch-fuchsia.png
