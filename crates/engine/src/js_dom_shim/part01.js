@@ -3366,7 +3366,28 @@
       var p176p = node.parentNode;
       if (node.nodeType !== 1) return p176p;
       var s176n = node.__zwSelector;
-      if (typeof s176n === 'string' && s176n.indexOf('zwsh') === 0) return p176p;
+      if (typeof s176n === 'string' && s176n.indexOf('zwsh') === 0) {
+        // 刀k467：shadow 顶层内容 flat 出口——zwsh 节点 parentNode 非 element
+        //（shadow root 容器边界＝shadow 树顶层元素）时按 s330 地址解码反查
+        // declarative 根换宿主继续（spec flat tree：shadow 树顶层元素 flat 父＝
+        // shadow host，https://dom.spec.whatwg.org/#flat-tree）。树内 hop
+        //（parentNode 是 element）保持 raw parentNode（s176 同树 closest 面不动）。
+        // popover 祖先链（popoverB→popoverA→host2、dialogB→host3→popoverA）依赖
+        // 此出口——旧形 zwsh 恒 raw parentNode、顶层止于 SR 容器 →
+        // _zwPvTopmostAncestor 判 popoverB 无 popoverA 祖先 → showPopover 误隐
+        // 已开祖先（dialog-popover-closedby-complex shadow-slots 20F 根因，
+        // setup assertStates 断言面；v2 探针 S4 定谳）。
+        if (!(p176p && p176p.nodeType === 1)) {
+          var _fp330H = _zwDsRootHandleForContentSel(s176n);
+          if (_fp330H != null) {
+            var _fp330M = _shadowHandleMeta[_fp330H];
+            if (_fp330M && _fp330M.hostSel) {
+              return _makeProxy(_fp330M.hostSel, _fp330M.hostHandle);
+            }
+          }
+        }
+        return p176p;
+      }
       if (p176p && p176p.nodeType === 1) {
         var slot176p = _zwLdSlotForHost(p176p);
         if (slot176p) return slot176p;
@@ -3521,6 +3542,25 @@
     // 保守跳过 light dismiss（shadow 内点击占比面大——complex 影域 testcase 全部
     // clickOn 落 shadow 元素；真空区点击 targetSel 为空照常 dismiss）。
     if (targetSel && !target) return;
+    // s372：backdrop-through——栈顶模态 ::backdrop 几何覆盖视口（s30 同源近似），
+    // 几何命中目标 T 位于 top-layer 序栈顶模态 M 之下（T 非 M flat 子树内）时
+    // 命中面是 M 的 backdrop：有效目标取 M，既有 backdropHit 盒内外分流随即生效
+    //（M 自身判 'out'、flat 含 M 的 popover 保持——closedby-complex modalB 组合
+    // clickOn(dialogA) 期望 dA open + pA open（pA flat 含 dB）+ dB 关）。T 在 M
+    // 子树内（M 自身或其后打开的 top-layer 元素）是 backdrop 之上真实元素，
+    // 不 retarget；既有 msel 通道（best-scan 全跳 → targetSel===bdTop）不变。
+    // 刀k467：retarget 上提到 popover pass 之前——popover endpoint 与 dialog
+    // 分类都需要「backdrop 覆盖点的有效目标」（旧序 popover 臂取 raw target，
+    // shadow 命中面交付 dialogA 时 endpoint 双 null 假同 → up 腿 hide-all 误隐
+    // flat 含 dB 的 popoverA，shadow-slots 余 2F 根因）。
+    var _bdTopS372 = _zwDialogModalTopSel();
+    if (_bdTopS372 && _bdTopS372 !== targetSel) {
+      var _bdTS372 = _zwLdResolveTarget(_bdTopS372);
+      if (_bdTS372 && !(target === _bdTS372 || _zwLdFlatContains(_bdTS372, target))) {
+        target = _bdTS372;
+        targetSel = _bdTopS372;
+      }
+    }
     // ① popover pass（R5234→刀117）：spec「light dismiss open popovers」两腿化——
     // pointerdown 只记 popover pointerdown target（＝endpoint：nearest inclusive open
     // popover 栈序近似，manual/dialog 无 mode 条目不作 endpoint），关判定在 up 腿
@@ -3550,21 +3590,6 @@
     // 分类，只记槽不关——关判定在 up 腿（__zw_dialog_light_dismiss_up）。
     var dialogs = _zwLdDialogList();
     if (!dialogs || !dialogs.length) return;
-    // s372：backdrop-through——栈顶模态 ::backdrop 几何覆盖视口（s30 同源近似），
-    // 几何命中目标 T 位于 top-layer 序栈顶模态 M 之下（T 非 M flat 子树内）时
-    // 命中面是 M 的 backdrop：有效目标取 M，既有 backdropHit 盒内外分流随即生效
-    //（M 自身判 'out'、flat 含 M 的 popover 保持——closedby-complex modalB 组合
-    // clickOn(dialogA) 期望 dA open + pA open（pA flat 含 dB）+ dB 关）。T 在 M
-    // 子树内（M 自身或其后打开的 top-layer 元素）是 backdrop 之上真实元素，
-    // 不 retarget；既有 msel 通道（best-scan 全跳 → targetSel===bdTop）不变。
-    var _bdTopS372 = _zwDialogModalTopSel();
-    if (_bdTopS372 && _bdTopS372 !== targetSel) {
-      var _bdTS372 = _zwLdResolveTarget(_bdTopS372);
-      if (_bdTS372 && !(target === _bdTS372 || _zwLdFlatContains(_bdTS372, target))) {
-        target = _bdTS372;
-        targetSel = _bdTopS372;
-      }
-    }
     var backdropHit = false;
     if (px != null && py != null && targetSel) {
       try {
@@ -3605,6 +3630,23 @@
   // https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-light-dismiss
   globalThis.__zw_dialog_light_dismiss_up = function (targetSel, px, py, button) {
     if (typeof document === 'undefined' || !document.querySelectorAll) return;
+    // 刀k467：s372 backdrop-through 上提——popover endpoint 与 dialog 分类共用
+    //「backdrop 覆盖点有效目标」，与 down 腿（check）同序。此前 up 腿 popover 臂
+    // 在 retarget 前取 raw target：clickOn(dialogA) 落 modal dB backdrop 时
+    //（shadow 命中面交付 dialogA）endpoint 双 null 假同 → hide-all 误隐 flat 含
+    // dB 的 popoverA（shadow-slots 余 2F 根因，探针栈证 _zwHidePopover←
+    // _zwPvHideStackUntil←本函数 popover 臂）。
+    var target = _zwLdResolveTarget(targetSel);
+    if (!(targetSel && !target)) {
+      var _bdTopK466 = _zwDialogModalTopSel();
+      if (_bdTopK466 && _bdTopK466 !== targetSel) {
+        var _bdTK466 = _zwLdResolveTarget(_bdTopK466);
+        if (_bdTK466 && !(target === _bdTK466 || _zwLdFlatContains(_bdTK466, target))) {
+          target = _bdTK466;
+          targetSel = _bdTopK466;
+        }
+      }
+    }
     // 刀117：popover up 腿——down 槽已记录（非 undefined）且 up 重解析 endpoint
     // sameTarget（键比对，双 null 视为同——down/up 都在一切 popover 之外 → 全隐）
     // 才跑「hide popovers until」。down 在 popover 内、up 在外（或 target 被移除
@@ -3621,9 +3663,8 @@
         var _luTgtOk = true;
         try { _luTgtOk = !popDown.t || !!popDown.t.isConnected; } catch (_eLdT117) { _luTgtOk = true; }
         if (_luBtnOk && _luTgtOk) {
-          var _luTarget = _zwLdResolveTarget(targetSel);
-          if (!(targetSel && !_luTarget)) {
-            var _luEnd = _zwPvLdEndpoint(_luTarget);
+          if (!(targetSel && !target)) {
+            var _luEnd = _zwPvLdEndpoint(target);
             var _luK = _luEnd ? _luEnd.k : null;
             if ((popDown.k || null) === (_luK || null)) {
               var _luIsHint = !!_luEnd && _zwPvMode[_luEnd.k] === 'hint';
@@ -3639,18 +3680,9 @@
     if (down == null) return;
     var dialogs = _zwLdDialogList();
     if (!dialogs || !dialogs.length) return;
-    var target = _zwLdResolveTarget(targetSel);
+    // s372：backdrop-through 已在函数头 retarget（k467 上提——两腿同 retarget
+    // 保证 sameTarget 同态比对一致），此处复用上提后的 target/targetSel。
     if (targetSel && !target) return;
-    // s372：backdrop-through（check 腿同款——两腿同 retarget 保证 sameTarget
-    // 同态比对一致，否则 down 腿 retarget 后 up 腿不复现 → 槽态错配不关）。
-    var _bdTopS372 = _zwDialogModalTopSel();
-    if (_bdTopS372 && _bdTopS372 !== targetSel) {
-      var _bdTS372 = _zwLdResolveTarget(_bdTopS372);
-      if (_bdTS372 && !(target === _bdTS372 || _zwLdFlatContains(_bdTS372, target))) {
-        target = _bdTS372;
-        targetSel = _bdTopS372;
-      }
-    }
     var backdropHit = false;
     if (px != null && py != null && targetSel) {
       try {
