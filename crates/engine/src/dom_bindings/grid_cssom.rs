@@ -314,11 +314,14 @@ fn parse_grid_line_pair_cssom(value: &str) -> Option<(CssomGridLine, CssomGridLi
 fn grid_line_pair_canonical(start: &CssomGridLine, end: &CssomGridLine) -> String {
     let s = grid_line_canonical(start);
     let e = grid_line_canonical(end);
-    if s == e || (matches!(end, CssomGridLine::Auto) && !matches!(start, CssomGridLine::Name(_))) {
-        s
-    } else {
-        format!("{s} / {e}")
-    }
+    // 端槽可弃判据与 [`grid_area_canonical`] 同源（弃后重解析同值，dadedb9a2
+    // 同族回环判据）：端==start 且为 Name 可弃（§7.4 单值填充复制 Name）；端为
+    // auto 仅 start 非 Name 可弃。整数/span 等值端不可按串值相等塌缩——
+    // `grid-row: 2 / 2` 曾塌缩 `2`，重解析端落 auto 值变且读面重组短于
+    // Chromium 简写序列化形（end≠auto 必保）。
+    let end_droppable = (end == start && matches!(end, CssomGridLine::Name(_)))
+        || (matches!(end, CssomGridLine::Auto) && !matches!(start, CssomGridLine::Name(_)));
+    if end_droppable { s } else { format!("{s} / {e}") }
 }
 
 /// grid-area 简写：1-4 个 `/` 分量，序 rs / cs / re / ce。缺省分量按
@@ -1375,6 +1378,29 @@ mod tests {
         assert_eq!(
             canonicalize_grid_decl("grid-area", "a / auto / a").as_deref(),
             Some("a / auto")
+        );
+        // grid-row/column pair 回环钉测（判据与 grid-area 同源）：整数/span 等值端
+        // 保双值（`2 / 2` 塌缩 `2` 重解析端落 auto 值变，且读面重组短于 Chromium
+        // end≠auto 必保形）；裸 Name 单值填充复制端仍塌缩；Name start + auto 端
+        // 不可弃（复制漂移）。
+        assert_eq!(canonicalize_grid_decl("grid-row", "2 / 2").as_deref(), Some("2 / 2"));
+        assert_eq!(canonicalize_grid_decl("grid-row", "2").as_deref(), Some("2"));
+        assert_eq!(canonicalize_grid_decl("grid-column", "a").as_deref(), Some("a"));
+        assert_eq!(
+            canonicalize_grid_decl("grid-column", "a / auto").as_deref(),
+            Some("a / auto")
+        );
+        assert_eq!(
+            canonicalize_grid_decl("grid-row", "span 1 / span 1").as_deref(),
+            Some("span 1 / span 1")
+        );
+        assert_eq!(
+            reconstruct_placement_shorthand("grid-row", &[Some("2"), Some("2")]).as_deref(),
+            Some("2 / 2")
+        );
+        assert_eq!(
+            reconstruct_placement_shorthand("grid-row", &[Some("2"), Some("auto")]).as_deref(),
+            Some("2")
         );
     }
 
