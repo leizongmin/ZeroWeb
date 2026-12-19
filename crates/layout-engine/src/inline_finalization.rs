@@ -6165,9 +6165,14 @@ pub(crate) fn remeasure_inline_only_containers(
         let owner_ancestors = build_inline_owner_ancestor_map(doc, box_node.node_id.unwrap_or(dom_id), styles);
         sync_inline_child_boxes_from_ifc_with_ancestors(box_node, &inline_ctx, styles, &owner_ancestors, doc);
 
-        // R4428 viv：vertical 的物理高（行内轴 extent）= **最深列深**（max run.y+run.height）；
-        // total_height()（Σ line.height = Σ 列宽）是**块轴**跨度，属物理宽。
-        let full_height = if viv {
+        // R4428 viv 臂扩面（rk503c6 刀⑥，css-writing-modes-3 §7.1 交换帧）：vertical
+        // 容器物理高 = 行内轴 extent = **最深列深**（max frag y+h）；total_height()
+        //（Σ line.height = Σ 列宽）是**块轴**跨度＝物理宽槽，非 viv 域写入 height 槽
+        // 即轴错置（竖排正交纯文本 float 30→10 实证：recompute_bfc_auto_height 无
+        // 元素子 fold 塌 0 后本臂按错轴值回填）。viv 域公式不变（R4428 原式）；扩面
+        // 仅覆盖 htb 父正交域——12.0a2 extent 修正刀的 reverse fold 不达 float 域
+        //（P5 相位探针实证 10 存活），float 子树深度门（5909）不受本臂影响。
+        let full_height = if is_vertical {
             inline_ctx
                 .all_fragments()
                 .iter()

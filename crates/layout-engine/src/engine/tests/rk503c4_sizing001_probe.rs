@@ -40,27 +40,27 @@ fn layout_items(abs: bool, grid_extra: &str) -> Vec<(f32, f32, f32, f32)> {
     } else {
         "justify-self: start; align-self: start; "
     };
+    let c1 = format!(
+        r#"<div id="c1" style="{pos}background-color: blue; grid-column: 1 / 2; grid-row: 1 / 2;">XXX XX X XX XXX</div>"#,
+        pos = pos
+    );
+    let c2 = format!(
+        r#"<div id="c2" style="{pos}background-color: lime; grid-column: 2 / 3; grid-row: 1 / 2;">XXX XX X XX XXX</div>"#,
+        pos = pos
+    );
+    let c3 = format!(
+        r#"<div id="c3" style="{pos}background-color: purple; grid-column: 1 / 2; grid-row: 2 / 3;">XXX XX X XX XXX</div>"#,
+        pos = pos
+    );
+    let c4 = format!(
+        r#"<div id="c4" style="{pos}background-color: orange; grid-column: 2 / 3; grid-row: 2 / 3;">XXX XX X XX XXX</div>"#,
+        pos = pos
+    );
     let html = format!(
         r#"<html><body style="margin:0"><div style="{grid_base} {grid_extra} {pos_attr}">{c1}{c2}{c3}{c4}</div></body></html>"#,
         grid_base = GRID_BASE,
         grid_extra = grid_extra,
         pos_attr = if abs { "position: relative;" } else { "" },
-        c1 = format!(
-            r#"<div id="c1" style="{pos}background-color: blue; grid-column: 1 / 2; grid-row: 1 / 2;">XXX XX X XX XXX</div>"#,
-            pos = pos
-        ),
-        c2 = format!(
-            r#"<div id="c2" style="{pos}background-color: lime; grid-column: 2 / 3; grid-row: 1 / 2;">XXX XX X XX XXX</div>"#,
-            pos = pos
-        ),
-        c3 = format!(
-            r#"<div id="c3" style="{pos}background-color: purple; grid-column: 1 / 2; grid-row: 2 / 3;">XXX XX X XX XXX</div>"#,
-            pos = pos
-        ),
-        c4 = format!(
-            r#"<div id="c4" style="{pos}background-color: orange; grid-column: 2 / 3; grid-row: 2 / 3;">XXX XX X XX XXX</div>"#,
-            pos = pos
-        ),
     );
     let doc = zero_dom::parse_html(&html);
     let mut sys = StyleSystem::new();

@@ -46,7 +46,7 @@ fn rk503c5_vlr_rtl_text_finite_height() {
         "竖排 rtl 文本 float 盒与 root 高应有限，实测 root={root_h} box={w}×{h}（修复前 NaN/inf 形）"
     );
     // 与 ltr 臂同形（共享约定）：同文本同列数，宽 10（单列 line-height）。
-    let (_lh, lx, lw, lh) = float_box("writing-mode: vertical-lr;", "XXX");
+    let (_lh, _lx, lw, lh) = float_box("writing-mode: vertical-lr;", "XXX");
     assert!(
         (w - lw).abs() < 0.5 && (h - lh).abs() < 0.5,
         "竖排 rtl 应与 ltr 臂同形（镜像 extent 保真）：rtl {w}×{h} vs ltr {lw}×{lh}"
