@@ -338,495 +338,6 @@ pub const KEYBOARD_TEST_SUBDIRS: &[&str] = &[
     "css/css-scroll-snap/input",
 ];
 
-/// IndexedDB goal pinned upstream `.any.js` subset.
-///
-/// Each case is run in its window variant with the META-declared support script.
-/// https://web-platform-tests.org/writing-tests/testharness.html#multi-global-tests
-pub const INDEXEDDB_CASES: &[(&str, &[&str])] = &[
-    ("IndexedDB/globalscope-indexedDB-SameObject.any.js", &[]),
-    ("IndexedDB/idbfactory_cmp.any.js", &["resources/support-promises.js"]),
-    ("IndexedDB/idbfactory_deleteDatabase.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbfactory-deleteDatabase-request-success.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbfactory_open.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbfactory-open-error-properties.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbfactory-open-request-error.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbfactory-open-request-success.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbversionchangeevent.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbdatabase_createObjectStore.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbdatabase-createObjectStore-exception-order.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbdatabase_deleteObjectStore.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbdatabase-deleteObjectStore-exception-order.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbobjectstore_keyPath.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbobjectstore-transaction-SameObject.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbtransaction_objectStoreNames.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbdatabase_transaction.any.js", &["resources/support.js"]),
-    ("IndexedDB/keypath.any.js", &["resources/support.js"]),
-    ("IndexedDB/keypath_invalid.any.js", &["resources/support.js"]),
-    ("IndexedDB/keypath-exceptions.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/keypath-special-identifiers.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/keypath_maxsize.any.js", &["resources/support.js"]),
-    ("IndexedDB/key_valid.any.js", &["resources/support.js"]),
-    ("IndexedDB/key_invalid.any.js", &["resources/support.js"]),
-    ("IndexedDB/keyorder.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbobjectstore_createIndex.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbobjectstore_deleteIndex.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbobjectstore-deleteIndex-exception-order.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbindex_indexNames.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbindex_keyPath.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbindex-objectStore-SameObject.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbindex-request-source.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbindex-query-exception-order.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbindex-rename.any.js", &["resources/support-promises.js"]),
-    (
-        "IndexedDB/idbindex-rename-errors.any.js",
-        &["resources/support-promises.js"],
-    ),
-    (
-        "IndexedDB/idbindex-rename-abort.any.js",
-        &["resources/support-promises.js"],
-    ),
-    (
-        "IndexedDB/idbobjectstore-rename-store.any.js",
-        &["resources/support-promises.js"],
-    ),
-    (
-        "IndexedDB/idbobjectstore-rename-errors.any.js",
-        &["resources/support-promises.js"],
-    ),
-    (
-        "IndexedDB/idbobjectstore-rename-abort.any.js",
-        &["resources/support-promises.js"],
-    ),
-    ("IndexedDB/name-scopes.any.js", &["resources/support-promises.js"]),
-    ("IndexedDB/list_ordering.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/transaction-abort-index-metadata-revert.any.js",
-        &["resources/support-promises.js", "resources/support.js"],
-    ),
-    (
-        "IndexedDB/transaction-abort-object-store-metadata-revert.any.js",
-        &["resources/support-promises.js", "resources/support.js"],
-    ),
-    (
-        "IndexedDB/transaction-abort-multiple-metadata-revert.any.js",
-        &["resources/support-promises.js", "resources/support.js"],
-    ),
-    (
-        "IndexedDB/transaction-abort-generator-revert.any.js",
-        &["resources/support-promises.js", "resources/support.js"],
-    ),
-    ("IndexedDB/idbobjectstore_index.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbobjectstore-index-finished.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbtransaction-db-SameObject.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbtransaction-objectStore-exception-order.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbkeyrange.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbkeyrange-includes.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbkeyrange_incorrect.any.js", &["resources/support.js"]),
-    ("IndexedDB/idb_binary_key_conversion.any.js", &[]),
-    ("IndexedDB/idb-binary-key-detached.any.js", &["resources/support.js"]),
-    ("IndexedDB/idb-binary-key-roundtrip.any.js", &["resources/support.js"]),
-    ("IndexedDB/key-conversion-exceptions.any.js", &["resources/support.js"]),
-    ("IndexedDB/objectstore_keyorder.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbdatabase-transaction-exception-order.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbobjectstore-add-put-exception-order.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbobjectstore-clear-exception-order.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbobjectstore-delete-exception-order.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbobjectstore-query-exception-order.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbobjectstore-request-source.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/delete-range.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idb-explicit-commit-throw.any.js",
-        &["resources/support-promises.js"],
-    ),
-    (
-        "IndexedDB/idb-explicit-commit.any.js",
-        &["resources/support-promises.js"],
-    ),
-    ("IndexedDB/idbtransaction.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/transaction-create_in_versionchange.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/transaction-relaxed-durability.any.js",
-        &["resources/support-promises.js"],
-    ),
-    (
-        "IndexedDB/upgrade-transaction-lifecycle-committed.any.js",
-        &["resources/support.js", "resources/support-promises.js"],
-    ),
-    (
-        "IndexedDB/upgrade-transaction-lifecycle-user-aborted.any.js",
-        &["resources/support.js", "resources/support-promises.js"],
-    ),
-    (
-        "IndexedDB/upgrade-transaction-lifecycle-backend-aborted.any.js",
-        &["resources/support.js", "resources/support-promises.js"],
-    ),
-    (
-        "IndexedDB/upgrade-transaction-deactivation-timing.any.js",
-        &["resources/support.js", "resources/support-promises.js"],
-    ),
-    (
-        "IndexedDB/idbobjectstore-getAll-enforcerange.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbobjectstore-getAllKeys-enforcerange.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbobjectstore_getAll-options.any.js",
-        &[
-            "resources/nested-cloning-common.js",
-            "resources/support.js",
-            "resources/support-get-all.js",
-            "resources/support-promises.js",
-        ],
-    ),
-    (
-        "IndexedDB/idbobjectstore_getAllKeys-options.any.js",
-        &[
-            "resources/nested-cloning-common.js",
-            "resources/support.js",
-            "resources/support-get-all.js",
-            "resources/support-promises.js",
-        ],
-    ),
-    (
-        "IndexedDB/idbobjectstore_getAllRecords.any.js",
-        &[
-            "resources/nested-cloning-common.js",
-            "resources/support.js",
-            "resources/support-get-all.js",
-            "resources/support-promises.js",
-        ],
-    ),
-    (
-        "IndexedDB/idbindex-getAll-enforcerange.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbindex-getAllKeys-enforcerange.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbindex_getAll-options.any.js",
-        &[
-            "resources/nested-cloning-common.js",
-            "resources/support.js",
-            "resources/support-get-all.js",
-            "resources/support-promises.js",
-        ],
-    ),
-    (
-        "IndexedDB/idbindex_getAllKeys-options.any.js",
-        &[
-            "resources/nested-cloning-common.js",
-            "resources/support.js",
-            "resources/support-get-all.js",
-            "resources/support-promises.js",
-        ],
-    ),
-    (
-        "IndexedDB/idbindex_getAllRecords.any.js",
-        &[
-            "resources/nested-cloning-common.js",
-            "resources/support.js",
-            "resources/support-get-all.js",
-            "resources/support-promises.js",
-        ],
-    ),
-    (
-        "IndexedDB/abort-in-initial-upgradeneeded.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/close-in-upgradeneeded.any.js", &["resources/support.js"]),
-    ("IndexedDB/delete-request-queue.any.js", &["resources/support.js"]),
-    ("IndexedDB/fire-error-event-exception.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/fire-success-event-exception.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/fire-upgradeneeded-event-exception.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbrequest-onupgradeneeded.any.js", &[]),
-    (
-        "IndexedDB/request-abort-ordering.any.js",
-        &["resources/support-promises.js", "resources/support.js"],
-    ),
-    (
-        "IndexedDB/transaction_bubble-and-capture.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/transaction-lifetime.any.js", &["resources/support.js"]),
-    ("IndexedDB/transaction-requestqueue.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbobjectstore_add.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbobjectstore_put.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbobjectstore_get.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbobjectstore_delete.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbobjectstore_clear.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbobjectstore_count.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbobjectstore_getAll.any.js",
-        &[
-            "resources/nested-cloning-common.js",
-            "resources/support.js",
-            "resources/support-get-all.js",
-            "resources/support-promises.js",
-        ],
-    ),
-    (
-        "IndexedDB/idbobjectstore_getAllKeys.any.js",
-        &[
-            "resources/nested-cloning-common.js",
-            "resources/support.js",
-            "resources/support-get-all.js",
-            "resources/support-promises.js",
-        ],
-    ),
-    ("IndexedDB/idbobjectstore_getKey.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbindex_get.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbindex_getKey.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbindex_count.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbindex_getAll.any.js",
-        &[
-            "resources/nested-cloning-common.js",
-            "resources/support.js",
-            "resources/support-get-all.js",
-            "resources/support-promises.js",
-        ],
-    ),
-    (
-        "IndexedDB/idbindex_getAllKeys.any.js",
-        &[
-            "resources/nested-cloning-common.js",
-            "resources/support.js",
-            "resources/support-get-all.js",
-            "resources/support-promises.js",
-        ],
-    ),
-    ("IndexedDB/idbobjectstore_openCursor.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbobjectstore_openCursor_invalid.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbobjectstore_openKeyCursor.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbindex_openCursor.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbindex_openKeyCursor.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbcursor-key.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbcursor-primarykey.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbcursor-source.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbcursor-request.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbcursor-request-source.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbcursor-direction.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbcursor-direction-index.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbcursor-direction-index-keyrange.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbcursor-direction-objectstore.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbcursor-direction-objectstore-keyrange.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbcursor_iterating.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbcursor-iterating-update.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbcursor-reused.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbcursor_continue_delete_objectstore.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbcursor-continue.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbcursor-advance.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbcursor-advance-invalid.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbcursor-advance-continue-async.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbcursor_advance_index.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbcursor_advance_objectstore.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbcursor-advance-exception-order.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbcursor_continue_index.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbcursor_continue_objectstore.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbcursor_continue_invalid.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbcursor-continue-exception-order.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/cursor-overloads.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbcursor-continuePrimaryKey.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbcursor-continuePrimaryKey-exceptions.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbcursor-continuePrimaryKey-exception-order.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbcursor-delete-exception-order.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbcursor_delete_index.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbcursor_delete_objectstore.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/idbcursor-update-exception-order.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbcursor_update_index.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbcursor_update_objectstore.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbrequest_result.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbrequest_error.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/idbtransaction-objectStore-finished.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbtransaction_abort.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/request_bubble-and-capture.any.js",
-        &["resources/support-promises.js", "resources/support.js"],
-    ),
-    (
-        "IndexedDB/transaction-abort-request-error.any.js",
-        &["resources/support-promises.js", "resources/support.js"],
-    ),
-    ("IndexedDB/error-attributes.any.js", &["resources/support.js"]),
-    ("IndexedDB/idbtransaction-oncomplete.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/transaction-deactivation-timing.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/event-dispatch-active-flag.any.js", &["resources/support.js"]),
-    ("IndexedDB/transaction-lifetime-empty.any.js", &["resources/support.js"]),
-    (
-        "IndexedDB/transaction-scheduling-across-connections.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/transaction-scheduling-across-databases.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/transaction-scheduling-mixed-scopes.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/transaction-scheduling-ordering.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/transaction-scheduling-ro-waits-for-rw.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/transaction-scheduling-rw-scopes.any.js",
-        &["resources/support.js"],
-    ),
-    (
-        "IndexedDB/transaction-scheduling-within-database.any.js",
-        &["resources/support.js"],
-    ),
-    ("IndexedDB/idbdatabase_close.any.js", &["resources/support.js"]),
-    ("IndexedDB/open-request-queue.any.js", &["resources/support.js"]),
-];
-
 /// CacheStorage goal pinned upstream window subset.
 ///
 /// Most cases have `// META: global=window,worker`; this runner only executes
@@ -2914,65 +2425,40 @@ pub fn run_media_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Ve
         .collect()
 }
 
-/// Run the pinned upstream IndexedDB `.any.js` subset.
+/// Run the full IndexedDB corpus (`IndexedDB/` directory scan + window &
+/// dedicated worker variants + `.any.js` META variant enumeration).
+///
+/// 2026-12-19：从 168 案手工白名单升级为全目录扫描，
+/// 覆盖 211+ `.any.js`（window + dedicated worker 双腿）、`.window.js`、`.html`/`.htm`
+/// 与 `structured-clone.any.js` 6 个 META variant。
 pub fn run_indexeddb_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
-    let harness_source = match read_corpus_to_string(wpt_root.join("resources/testharness.js")) {
-        Ok(source) => source,
-        Err(error) => {
-            return vec![(
-                "resources/testharness.js".to_string(),
-                vec![HarnessSubtestResult {
-                    name: "load testharness.js".into(),
-                    status: HarnessStatus::Fail,
-                    message: Some(error.to_string()),
-                }],
-            )];
-        }
-    };
+    run_any_js_corpus_subdirs_with_helpers_variants(
+        wpt_root,
+        &["IndexedDB"],
+        filter,
+        indexeddb_case_skipped,
+        &[],
+        CorpusRunOptions {
+            extra_forms: true,
+            worker_variants: true,
+            window_lane_by_meta: true,
+            any_js_variants: true,
+            ..CorpusRunOptions::default()
+        },
+    )
+}
 
-    INDEXEDDB_CASES
-        .iter()
-        .filter(|(path, _)| filter.is_none_or(|filter| path.contains(filter)))
-        .map(|(path, support)| {
-            let case_source = match read_corpus_to_string(wpt_root.join(path)) {
-                Ok(source) => source,
-                Err(error) => {
-                    return (
-                        (*path).to_string(),
-                        vec![HarnessSubtestResult {
-                            name: "load IndexedDB case".into(),
-                            status: HarnessStatus::Fail,
-                            message: Some(error.to_string()),
-                        }],
-                    );
-                }
-            };
-            let case_dir = Path::new(path).parent().unwrap_or_else(|| Path::new(""));
-            let mut support_sources = Vec::with_capacity(support.len());
-            for script in *support {
-                match read_corpus_to_string(wpt_root.join(case_dir).join(script)) {
-                    Ok(source) => support_sources.push((*script, source)),
-                    Err(error) => {
-                        return (
-                            (*path).to_string(),
-                            vec![HarnessSubtestResult {
-                                name: format!("load IndexedDB support {script}"),
-                                status: HarnessStatus::Fail,
-                                message: Some(error.to_string()),
-                            }],
-                        );
-                    }
-                }
-            }
-            let support_refs = support_sources
-                .iter()
-                .map(|(name, source)| (*name, source.as_str()))
-                .collect::<Vec<_>>();
-            let html = indexeddb_window_wrapper(path, &support_refs, &case_source);
-            let results = run_testharness_html(wpt_root, path, &html, &harness_source, CASE_TIMEOUT);
-            ((*path).to_string(), results)
-        })
-        .collect()
+fn indexeddb_case_skipped(relative: &str, source: &str) -> bool {
+    if relative.contains("crashtests/")
+        || relative.contains("back-forward-cache-")
+        || relative.contains("idb-partitioned-")
+        || relative.ends_with("/file_support.sub.html")
+        || source.contains("remote-context-helper.js")
+        || source.contains("/storage/buckets/")
+    {
+        return true;
+    }
+    (relative.ends_with(".html") || relative.ends_with(".htm")) && !source.contains("testharness")
 }
 
 /// Run the pinned upstream CacheStorage window subset.
@@ -6181,6 +5667,10 @@ struct CorpusRunOptions {
     /// runner-net-infra M2（D4）：websockets 子树 wss 变体枚举（追加键，
     /// 仅 net-api 通道——最小分母）。
     ws_wss_variants: bool,
+    /// `.any.js` 文件声明 `// META: variant=...` 时按变体逐个枚举（同时覆盖
+    /// window 与 dedicated worker 腿；如 `IndexedDB/structured-clone.any.js` 的
+    /// `?1-20`..`?101-last`）。默认关，不影响既有套件分母。
+    any_js_variants: bool,
     /// 刀k295（wptfyi-html）：`.headers` sidecar 注入挂点（None = 零注入）——
     /// html-syntax 通道挂 [`inject_html_syntax_sidecar_meta`]（CSP sandbox → meta
     /// http-equiv：originAgentCluster getter 消费面；Last-Modified → meta
@@ -6271,26 +5761,55 @@ fn run_any_js_corpus_subdirs_with_helpers_variants(
                 let window_lane = !options.window_lane_by_meta
                     || crate::testharness_workers::workers_any_js_lane(&source)
                         == crate::testharness_workers::AnyJsLane::Window;
-                if window_lane {
-                    let results = run_any_js_window_case(wpt_root, &relative, &source, &harness_source);
-                    cases.push((relative.clone(), results));
-                }
-                // wptfyi-runtime DC-2（encoding worker 变体面）：`.any.js` 源追加
-                // dedicated worker 腿，上报 `.any.worker.js` 键（对账映射
-                // `.any.worker.html` 分母变体）。分道判定（缺省双变体 /
-                // worker token 语义）见 [`crate::testharness_workers::dedicated_worker_variant`]。
-                if options.worker_variants
-                    && file_name.ends_with(".any.js")
-                    && crate::testharness_workers::dedicated_worker_variant(&source)
-                {
-                    let worker_key = relative.replacen(".any.js", ".any.worker.js", 1);
-                    let results = crate::testharness_workers::run_any_js_dedicated_case_as(
-                        wpt_root,
-                        &worker_key,
-                        &worker_key,
-                        &harness_source,
-                    );
-                    cases.push((worker_key, results));
+                let any_variants = if options.any_js_variants {
+                    case_meta_variants(&source)
+                } else {
+                    Vec::new()
+                };
+                if any_variants.is_empty() {
+                    if window_lane {
+                        let results = run_any_js_window_case(wpt_root, &relative, &source, &harness_source);
+                        cases.push((relative.clone(), results));
+                    }
+                    // wptfyi-runtime DC-2（encoding worker 变体面）：`.any.js` 源追加
+                    // dedicated worker 腿，上报 `.any.worker.js` 键（对账映射
+                    // `.any.worker.html` 分母变体）。分道判定（缺省双变体 /
+                    // worker token 语义）见 [`crate::testharness_workers::dedicated_worker_variant`]。
+                    if options.worker_variants
+                        && file_name.ends_with(".any.js")
+                        && crate::testharness_workers::dedicated_worker_variant(&source)
+                    {
+                        let worker_key = relative.replacen(".any.js", ".any.worker.js", 1);
+                        let results = crate::testharness_workers::run_any_js_dedicated_case_as(
+                            wpt_root,
+                            &worker_key,
+                            &worker_key,
+                            &harness_source,
+                        );
+                        cases.push((worker_key, results));
+                    }
+                } else {
+                    let worker_lane = options.worker_variants
+                        && file_name.ends_with(".any.js")
+                        && crate::testharness_workers::dedicated_worker_variant(&source);
+                    let worker_base = relative.replacen(".any.js", ".any.worker.js", 1);
+                    for variant in &any_variants {
+                        if window_lane {
+                            let case_v = format!("{relative}{variant}");
+                            let results_v = run_any_js_window_case(wpt_root, &case_v, &source, &harness_source);
+                            cases.push((case_v, results_v));
+                        }
+                        if worker_lane {
+                            let worker_v = format!("{worker_base}{variant}");
+                            let results_v = crate::testharness_workers::run_any_js_dedicated_case_as(
+                                wpt_root,
+                                &worker_v,
+                                &worker_v,
+                                &harness_source,
+                            );
+                            cases.push((worker_v, results_v));
+                        }
+                    }
                 }
                 if ws_wss_enumeration {
                     // any.js 形态 variant 键追加跑：case 名带 query → 包装页
@@ -7270,6 +6789,7 @@ fn run_service_worker_case_set(
         .collect()
 }
 
+#[cfg(test)]
 fn indexeddb_window_wrapper(path: &str, support: &[(&str, &str)], case_source: &str) -> String {
     any_js_window_wrapper(path, support, case_source)
 }

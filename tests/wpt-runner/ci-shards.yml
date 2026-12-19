@@ -111,10 +111,18 @@ shards:
     fetch: "fetch-wpt-clipboard-apis fetch-wpt-fullscreen"
     fetch_scripts: "fetch-constraints-subset.sh"
     time_limit: 1800
+  # 2026-12-19：indexeddb 升级为全目录扫描 + dedicated worker 变体 + structured-clone
+  # 6 变体（~450 用例条目，原白名单仅 168），从 storage 6 套件分片拆出独立预算。
+  - name: indexeddb
+    suites: "indexeddb"
+    fetch: "fetch-wpt-indexeddb"
+    fetch_scripts: ""
+    time_limit: 10800
+    job_timeout: 240
   - name: storage
-    suites: "webstorage cookies indexeddb cache-storage fs fileapi"
+    suites: "webstorage cookies cache-storage fs fileapi"
     fetch: >-
-      fetch-wpt-webstorage fetch-wpt-cookies fetch-wpt-indexeddb
+      fetch-wpt-webstorage fetch-wpt-cookies
       fetch-wpt-cache-storage fetch-wpt-fs fetch-wpt-fileapi
     fetch_scripts: ""
     time_limit: 3600

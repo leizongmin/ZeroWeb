@@ -29525,6 +29525,19 @@
     return !event._defaultPrevented;
   };
   globalThis.EventTarget = globalThis.EventTarget || EventTarget;
+  // https://w3c.github.io/IndexedDB/#idl-index
+  // EventTarget 定义晚于 part02.js，在此补接 IDBRequest/IDBDatabase/IDBTransaction 原型链。
+  (function _zwIDBLinkEventTarget() {
+    var ET = globalThis.EventTarget;
+    if (typeof ET !== 'function' || !ET.prototype) return;
+    ['IDBRequest', 'IDBDatabase', 'IDBTransaction'].forEach(function (name) {
+      var ctor = globalThis[name];
+      if (typeof ctor === 'function' && ctor.prototype) {
+        try { Object.setPrototypeOf(ctor.prototype, ET.prototype); } catch (_e) {}
+        try { Object.setPrototypeOf(ctor, ET); } catch (_e) {}
+      }
+    });
+  })();
 
   // slice37（RP-3 WebIDL named properties object，NPO 语义收口）。
   // https://webidl.spec.whatwg.org/#named-properties-object
@@ -31381,7 +31394,7 @@
       'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array', 'Float16Array', 'Float32Array',
       'Float64Array', 'DataView',
       'IDBFactory', 'IDBDatabase', 'IDBRequest', 'IDBOpenDBRequest', 'IDBVersionChangeEvent',
-      'IDBObjectStore', 'IDBIndex', 'IDBKeyRange', 'IDBCursor', 'IDBCursorWithValue', 'IDBTransaction',
+      'IDBObjectStore', 'IDBIndex', 'IDBKeyRange', 'IDBCursor', 'IDBCursorWithValue', 'IDBTransaction', 'IDBRecord',
       // webcrypto-compat M2 worker 腿：TextEncoder/TextDecoder（Encoding spec
       // worker 暴露面——getPublicKey/normalize-algorithm-name worker 腿用例面）+
       // CryptoKey/SubtleCrypto 接口对象（WebCrypto spec worker 暴露面；非安全页
@@ -31469,13 +31482,31 @@
       return wp;
     })();
     if (globalThis.indexedDB !== undefined) {
-      var _idbDE = globalThis.DOMException || DOMException;
-      wctx.indexedDB = {
-        open: function () { throw new _idbDE('Storage is not available in workers with an opaque origin.', 'SecurityError'); },
-        deleteDatabase: function () { throw new _idbDE('Storage is not available in workers with an opaque origin.', 'SecurityError'); },
-        cmp: globalThis.indexedDB.cmp ? globalThis.indexedDB.cmp.bind(globalThis.indexedDB) : function () { return 0; },
-        databases: function () { return Promise.reject(new _idbDE('Storage is not available in workers with an opaque origin.', 'SecurityError')); },
-      };
+      // https://w3c.github.io/IndexedDB/#dom-windoworworkerglobalscope-indexeddb
+      // 仅 opaque origin worker（data:/about: 或 URL.origin === 'null'）抛出
+      // SecurityError；同源 http(s)/blob worker 直接暴露真实 IDBFactory。
+      var _idbWorkerUrl = String(main._resolvedScriptUrl || '');
+      var _idbWorkerOpaque = /^data:/i.test(_idbWorkerUrl) || /^about:/i.test(_idbWorkerUrl);
+      if (!_idbWorkerOpaque && _idbWorkerUrl) {
+        try {
+          if (new globalThis.URL(_idbWorkerUrl).origin === 'null') _idbWorkerOpaque = true;
+        } catch (_eIdbOrg) {}
+      }
+      if (_idbWorkerOpaque) {
+        var _idbDE = globalThis.DOMException || DOMException;
+        var _idbOpaque = {
+          open: function () { throw new _idbDE('Storage is not available in workers with an opaque origin.', 'SecurityError'); },
+          deleteDatabase: function () { throw new _idbDE('Storage is not available in workers with an opaque origin.', 'SecurityError'); },
+          cmp: globalThis.indexedDB.cmp ? globalThis.indexedDB.cmp.bind(globalThis.indexedDB) : function () { return 0; },
+          databases: function () { return Promise.reject(new _idbDE('Storage is not available in workers with an opaque origin.', 'SecurityError')); },
+        };
+        if (globalThis.IDBFactory && globalThis.IDBFactory.prototype) {
+          try { Object.setPrototypeOf(_idbOpaque, globalThis.IDBFactory.prototype); } catch (_eIdbP) {}
+        }
+        wctx.indexedDB = _idbOpaque;
+      } else {
+        wctx.indexedDB = globalThis.indexedDB;
+      }
     }
     if (typeof globalThis.FormData === 'function') {
       var WFormData = function () { this._zwFd = new globalThis.FormData(); };
@@ -31526,7 +31557,7 @@
       'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array', 'Float16Array', 'Float32Array',
       'Float64Array', 'DataView',
       'IDBFactory', 'IDBDatabase', 'IDBRequest', 'IDBOpenDBRequest', 'IDBVersionChangeEvent',
-      'IDBObjectStore', 'IDBIndex', 'IDBKeyRange', 'IDBCursor', 'IDBCursorWithValue', 'IDBTransaction',
+      'IDBObjectStore', 'IDBIndex', 'IDBKeyRange', 'IDBCursor', 'IDBCursorWithValue', 'IDBTransaction', 'IDBRecord',
       'TextEncoder', 'TextDecoder', 'CryptoKey', 'SubtleCrypto', 'QuotaExceededError',
       'Object'];
     for (var k131i = 0; k131i < _k131Ifaces.length; k131i++) {

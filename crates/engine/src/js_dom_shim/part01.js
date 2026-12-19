@@ -8948,6 +8948,12 @@
   // 存活（resolve 可晚于注册），且 shim 重注入时不覆盖既有 pending 项。
   globalThis.__zw_pending = globalThis.__zw_pending || {};
   globalThis.__zwResolveCallback = function(id, result) {
+    // https://w3c.github.io/IndexedDB/#transaction-lifetime
+    // 每个新宏任务开始前失活上一任务中激活的 IDBTransaction，保证上一任务的完整
+    // microtask checkpoint（含多层 Promise.then / async-await）期间事务保持活跃。
+    if (typeof globalThis._zwIDBBeforeTaskHook === 'function') {
+      globalThis._zwIDBBeforeTaskHook();
+    }
     var r = globalThis.__zw_pending[id];
     if (typeof r === 'function') {
       delete globalThis.__zw_pending[id];

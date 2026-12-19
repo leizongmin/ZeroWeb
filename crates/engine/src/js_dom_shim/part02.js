@@ -15755,6 +15755,9 @@
       if (transaction !== except) transaction._active = false;
     });
   }
+  globalThis._zwIDBBeforeTaskHook = function () {
+    _zwIDBDeactivateTransactions(null);
+  };
   function _zwIDBUntrackTransaction(transaction) {
     var globalIndex = _zwIDBTransactions.indexOf(transaction);
     if (globalIndex !== -1) _zwIDBTransactions.splice(globalIndex, 1);
@@ -15947,10 +15950,23 @@
     if (value === null || typeof value !== 'object') return false;
     if (seen.has(value)) return true;
     seen.add(value);
-    if (value instanceof Date
-        || (typeof Blob !== 'undefined' && value instanceof Blob)
-        || (typeof ArrayBuffer !== 'undefined'
-            && (value instanceof ArrayBuffer || ArrayBuffer.isView(value)))) return false;
+    if (_zwIDBIsAtomicCloneable(value)) return false;
+    if (value instanceof Map) {
+      var foundMapCycle = false;
+      value.forEach(function (v, k) {
+        if (!foundMapCycle && (_zwIDBNeedsGraph(k, seen) || _zwIDBNeedsGraph(v, seen))) {
+          foundMapCycle = true;
+        }
+      });
+      return foundMapCycle;
+    }
+    if (value instanceof Set) {
+      var foundSetCycle = false;
+      value.forEach(function (v) {
+        if (!foundSetCycle && _zwIDBNeedsGraph(v, seen)) foundSetCycle = true;
+      });
+      return foundSetCycle;
+    }
     var keys = Object.keys(value);
     for (var i = 0; i < keys.length; i++) {
       if (_zwIDBNeedsGraph(value[keys[i]], seen)) return true;
@@ -15966,19 +15982,27 @@
         enumerable: true,
         value: Object.prototype.hasOwnProperty.call(value, i)
           ? mapper(value[i], i)
-          : { __zwIdbType: 'undefined' },
+          : { __zwIdbType: 'hole' },
         writable: true
       });
     }
     return result;
   }
 
+  function _zwIDBIsAtomicCloneable(value) {
+    if (value instanceof Date || value instanceof RegExp || value instanceof Error) return true;
+    if (typeof Blob !== 'undefined' && value instanceof Blob) return true;
+    if (typeof ArrayBuffer !== 'undefined'
+        && (value instanceof ArrayBuffer || ArrayBuffer.isView(value))) return true;
+    var tag = Object.prototype.toString.call(value);
+    if (tag === '[object Boolean]' || tag === '[object Number]'
+        || tag === '[object String]' || tag === '[object BigInt]') return true;
+    return false;
+  }
+
   function _zwIDBGraphProjection(value, stack) {
     if (value === null || typeof value !== 'object') return _zwIDBValueToWire(value, []);
-    if (value instanceof Date
-        || (typeof Blob !== 'undefined' && value instanceof Blob)
-        || (typeof ArrayBuffer !== 'undefined'
-            && (value instanceof ArrayBuffer || ArrayBuffer.isView(value)))) {
+    if (_zwIDBIsAtomicCloneable(value) || value instanceof Map || value instanceof Set) {
       return _zwIDBValueToWire(value, []);
     }
     if (stack.indexOf(value) !== -1) return { __zwIdbType: 'unindexable' };
@@ -16011,10 +16035,15 @@
       if (Array.isArray(entry)) {
         node.kind = 'array';
         node.value = _zwIDBMapOwnArray(entry, encode);
-      } else if (entry instanceof Date
-          || (typeof Blob !== 'undefined' && entry instanceof Blob)
-          || (typeof ArrayBuffer !== 'undefined'
-              && (entry instanceof ArrayBuffer || ArrayBuffer.isView(entry)))) {
+      } else if (entry instanceof Map) {
+        node.kind = 'map';
+        node.value = [];
+        entry.forEach(function (v, k) { node.value.push([encode(k), encode(v)]); });
+      } else if (entry instanceof Set) {
+        node.kind = 'set';
+        node.value = [];
+        entry.forEach(function (v) { node.value.push(encode(v)); });
+      } else if (_zwIDBIsAtomicCloneable(entry)) {
         node.kind = 'value';
         node.value = _zwIDBValueToWire(entry, []);
       } else {
@@ -16040,12 +16069,57 @@
     }
     if (value === undefined) return { __zwIdbType: 'undefined' };
     if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+    if (typeof value === 'bigint') {
+      return { __zwIdbType: 'bigint', value: value.toString() };
+    }
     if (typeof value === 'number') {
       if (isFinite(value) && !(value === 0 && 1 / value < 0)) return value;
-      return { __zwIdbType: 'number', value: String(value) };
+      return { __zwIdbType: 'number', value: (value === 0 && 1 / value < 0) ? '-0' : String(value) };
+    }
+    if (typeof SharedArrayBuffer !== 'undefined' && value instanceof SharedArrayBuffer) {
+      throw new globalThis.DOMException('SharedArrayBuffer cannot be serialized for storage.', 'DataCloneError');
     }
     if (value instanceof Date) {
       return { __zwIdbType: 'date', value: String(value.getTime()) };
+    }
+    if (value instanceof RegExp) {
+      return { __zwIdbType: 'regexp', source: value.source, flags: value.flags };
+    }
+    if (value instanceof Error) {
+      var errName = value.name || 'Error';
+      var errType = 'Error';
+      if (value instanceof EvalError) errType = 'EvalError';
+      else if (value instanceof RangeError) errType = 'RangeError';
+      else if (value instanceof ReferenceError) errType = 'ReferenceError';
+      else if (value instanceof SyntaxError) errType = 'SyntaxError';
+      else if (value instanceof TypeError) errType = 'TypeError';
+      else if (value instanceof URIError) errType = 'URIError';
+      else if (typeof globalThis.DOMException === 'function' && value instanceof globalThis.DOMException) errType = 'DOMException';
+      var hasMsg = Object.prototype.hasOwnProperty.call(value, 'message');
+      var hasCause = Object.prototype.hasOwnProperty.call(value, 'cause');
+      return {
+        __zwIdbType: 'error',
+        errType: errType,
+        name: String(errName),
+        hasMessage: hasMsg,
+        message: hasMsg ? String(value.message) : '',
+        hasCause: hasCause,
+        cause: hasCause ? _zwIDBValueToWire(value.cause, seen) : null
+      };
+    }
+    var objTag = Object.prototype.toString.call(value);
+    if (objTag === '[object Boolean]') {
+      return { __zwIdbType: 'boxed_boolean', value: Boolean.prototype.valueOf.call(value) };
+    }
+    if (objTag === '[object Number]') {
+      var nv = Number.prototype.valueOf.call(value);
+      return { __zwIdbType: 'boxed_number', value: (nv === 0 && 1 / nv < 0) ? '-0' : String(nv) };
+    }
+    if (objTag === '[object String]') {
+      return { __zwIdbType: 'boxed_string', value: String.prototype.valueOf.call(value) };
+    }
+    if (objTag === '[object BigInt]') {
+      return { __zwIdbType: 'boxed_bigint', value: BigInt.prototype.valueOf.call(value).toString() };
     }
     if (typeof File !== 'undefined' && value instanceof File) {
       return {
@@ -16072,6 +16146,9 @@
         };
       }
       if (ArrayBuffer.isView(value)) {
+        if (typeof SharedArrayBuffer !== 'undefined' && value.buffer instanceof SharedArrayBuffer) {
+          throw new globalThis.DOMException('SharedArrayBuffer view cannot be serialized for storage.', 'DataCloneError');
+        }
         if (value._detached || value.buffer._detached) {
           throw new globalThis.DOMException('Detached value.', 'DataCloneError');
         }
@@ -16092,7 +16169,19 @@
     }
     seen.push(value);
     var wire;
-    if (Array.isArray(value)) {
+    if (value instanceof Map) {
+      var mapEntries = [];
+      value.forEach(function (v, k) {
+        mapEntries.push([_zwIDBValueToWire(k, seen), _zwIDBValueToWire(v, seen)]);
+      });
+      wire = { __zwIdbType: 'map', value: mapEntries };
+    } else if (value instanceof Set) {
+      var setValues = [];
+      value.forEach(function (v) {
+        setValues.push(_zwIDBValueToWire(v, seen));
+      });
+      wire = { __zwIdbType: 'set', value: setValues };
+    } else if (Array.isArray(value)) {
       wire = _zwIDBMapOwnArray(value, function (entry) {
         return _zwIDBValueToWire(entry, seen);
       });
@@ -16113,11 +16202,23 @@
     return wire;
   }
 
+  function _zwIDBDecodeArray(entries, decodeFn) {
+    var out = new Array(entries.length);
+    for (var i = 0; i < entries.length; i++) {
+      var entry = entries[i];
+      if (entry && entry.__zwIdbType === 'hole') continue;
+      out[i] = decodeFn(entry);
+    }
+    return out;
+  }
+
   function _zwIDBValueFromGraphWire(wire) {
     var graphNodes = wire.nodes || [];
     var values = graphNodes.map(function (node) {
-      if (node.kind === 'array') return [];
+      if (node.kind === 'array') return new Array((node.value || []).length);
       if (node.kind === 'object') return {};
+      if (node.kind === 'map') return new Map();
+      if (node.kind === 'set') return new Set();
       if (node.kind === 'value') return _zwIDBValueFromWire(node.value);
       throw new globalThis.DOMException('Invalid IndexedDB graph node.', 'UnknownError');
     });
@@ -16133,7 +16234,19 @@
     }
     graphNodes.forEach(function (node, id) {
       if (node.kind === 'array') {
-        (node.value || []).forEach(function (entry) { values[id].push(decode(entry)); });
+        var entries = node.value || [];
+        for (var i = 0; i < entries.length; i++) {
+          if (entries[i] && entries[i].__zwIdbType === 'hole') continue;
+          values[id][i] = decode(entries[i]);
+        }
+      } else if (node.kind === 'map') {
+        (node.value || []).forEach(function (pair) {
+          values[id].set(decode(pair[0]), decode(pair[1]));
+        });
+      } else if (node.kind === 'set') {
+        (node.value || []).forEach(function (entry) {
+          values[id].add(decode(entry));
+        });
       } else if (node.kind === 'object') {
         (node.value || []).forEach(function (entry) {
           values[id][entry[0]] = decode(entry[1]);
@@ -16146,7 +16259,7 @@
   function _zwIDBValueFromWire(wire) {
     if (wire === null || typeof wire !== 'object') return wire;
     if (Array.isArray(wire)) {
-      return wire.map(function (entry) { return _zwIDBValueFromWire(entry); });
+      return _zwIDBDecodeArray(wire, _zwIDBValueFromWire);
     }
     if (!wire.__zwIdbType) {
       var plain = {};
@@ -16156,8 +16269,53 @@
       return plain;
     }
     if (wire.__zwIdbType === 'undefined') return undefined;
+    if (wire.__zwIdbType === 'hole') return undefined;
+    if (wire.__zwIdbType === 'bigint') return BigInt(wire.value);
     if (wire.__zwIdbType === 'number') return Number(wire.value);
+    if (wire.__zwIdbType === 'boxed_boolean') return new Boolean(wire.value);
+    if (wire.__zwIdbType === 'boxed_number') return new Number(Number(wire.value));
+    if (wire.__zwIdbType === 'boxed_string') return new String(wire.value);
+    if (wire.__zwIdbType === 'boxed_bigint') return Object(BigInt(wire.value));
     if (wire.__zwIdbType === 'date') return new Date(Number(wire.value));
+    if (wire.__zwIdbType === 'regexp') return new RegExp(wire.source, wire.flags);
+    if (wire.__zwIdbType === 'error') {
+      if (wire.errType === 'DOMException' && typeof globalThis.DOMException === 'function') {
+        return new globalThis.DOMException(wire.message || '', wire.name || 'Error');
+      }
+      var ErrCtor = {
+        Error: Error,
+        EvalError: EvalError,
+        RangeError: RangeError,
+        ReferenceError: ReferenceError,
+        SyntaxError: SyntaxError,
+        TypeError: TypeError,
+        URIError: URIError
+      }[wire.errType] || Error;
+      var errObj = wire.hasMessage ? new ErrCtor(wire.message) : new ErrCtor();
+      if (wire.hasCause) {
+        Object.defineProperty(errObj, 'cause', {
+          value: _zwIDBValueFromWire(wire.cause),
+          writable: true,
+          enumerable: false,
+          configurable: true
+        });
+      }
+      return errObj;
+    }
+    if (wire.__zwIdbType === 'map') {
+      var m = new Map();
+      (wire.value || []).forEach(function (pair) {
+        m.set(_zwIDBValueFromWire(pair[0]), _zwIDBValueFromWire(pair[1]));
+      });
+      return m;
+    }
+    if (wire.__zwIdbType === 'set') {
+      var s = new Set();
+      (wire.value || []).forEach(function (entry) {
+        s.add(_zwIDBValueFromWire(entry));
+      });
+      return s;
+    }
     if (wire.__zwIdbType === 'file') {
       return new File(
         [new Uint8Array(wire.value || [])],
@@ -16176,7 +16334,7 @@
     }
     if (wire.__zwIdbType === 'graph') return _zwIDBValueFromGraphWire(wire);
     if (wire.__zwIdbType === 'array') {
-      return (wire.value || []).map(function (entry) { return _zwIDBValueFromWire(entry); });
+      return _zwIDBDecodeArray(wire.value || [], _zwIDBValueFromWire);
     }
     if (wire.__zwIdbType === 'object') {
       var object = {};
@@ -16294,15 +16452,60 @@
   };
 
   function IDBVersionChangeEvent(type, init) {
+    if (!(this instanceof IDBVersionChangeEvent)) throw new TypeError("Failed to construct 'IDBVersionChangeEvent': Please use the 'new' operator.");
+    if (arguments.length < 1) throw new TypeError("Failed to construct 'IDBVersionChangeEvent': 1 argument required, but only 0 present.");
     init = init || {};
     _zwIDBEvent.call(this, String(type), null);
-    this.oldVersion = Number(init.oldVersion || 0);
-    this.newVersion = init.newVersion === null ? null
+    this._oldVersion = Number(init.oldVersion || 0);
+    this._newVersion = init.newVersion === null ? null
       : (init.newVersion === undefined ? null : Number(init.newVersion));
   }
-  IDBVersionChangeEvent.prototype = Object.create(_zwIDBEvent.prototype);
-  IDBVersionChangeEvent.prototype.constructor = IDBVersionChangeEvent;
-  globalThis.IDBVersionChangeEvent = IDBVersionChangeEvent;
+  IDBVersionChangeEvent.prototype = Object.create((globalThis.Event || _zwIDBEvent).prototype);
+  Object.defineProperty(IDBVersionChangeEvent.prototype, 'constructor', {
+    value: IDBVersionChangeEvent,
+    writable: true,
+    enumerable: false,
+    configurable: true
+  });
+  if (typeof globalThis.Event === 'function') {
+    try { Object.setPrototypeOf(IDBVersionChangeEvent, globalThis.Event); } catch (_eIdbVce) {}
+  }
+  IDBVersionChangeEvent.prototype.preventDefault = _zwIDBEvent.prototype.preventDefault;
+  IDBVersionChangeEvent.prototype.stopPropagation = _zwIDBEvent.prototype.stopPropagation;
+  IDBVersionChangeEvent.prototype.stopImmediatePropagation = _zwIDBEvent.prototype.stopImmediatePropagation;
+  var _zwIdbVceOldGet = function () {
+    if (!(this instanceof IDBVersionChangeEvent) || !Object.prototype.hasOwnProperty.call(this, '_oldVersion')) {
+      throw new TypeError('Illegal invocation');
+    }
+    return this._oldVersion;
+  };
+  var _zwIdbVceNewGet = function () {
+    if (!(this instanceof IDBVersionChangeEvent) || !Object.prototype.hasOwnProperty.call(this, '_newVersion')) {
+      throw new TypeError('Illegal invocation');
+    }
+    return this._newVersion;
+  };
+  try {
+    Object.defineProperty(_zwIdbVceOldGet, 'name', { value: 'get oldVersion', configurable: true });
+    Object.defineProperty(_zwIdbVceNewGet, 'name', { value: 'get newVersion', configurable: true });
+  } catch (_eIdbVceGn) {}
+  Object.defineProperties(IDBVersionChangeEvent.prototype, {
+    oldVersion: { enumerable: true, configurable: true, get: _zwIdbVceOldGet },
+    newVersion: { enumerable: true, configurable: true, get: _zwIdbVceNewGet }
+  });
+  try {
+    Object.defineProperty(IDBVersionChangeEvent, 'length', { value: 1, configurable: true });
+    Object.defineProperty(IDBVersionChangeEvent, 'prototype', { writable: false, enumerable: false, configurable: false });
+    if (typeof Symbol !== 'undefined' && Symbol.toStringTag) {
+      Object.defineProperty(IDBVersionChangeEvent.prototype, Symbol.toStringTag, { configurable: true, value: 'IDBVersionChangeEvent' });
+    }
+  } catch (_eIdbVceMeta) {}
+  Object.defineProperty(globalThis, 'IDBVersionChangeEvent', {
+    value: IDBVersionChangeEvent,
+    writable: true,
+    enumerable: false,
+    configurable: true
+  });
 
   function _zwIDBRequest(source) {
     this.readyState = 'pending';
@@ -16320,26 +16523,45 @@
     _zwIDBRequest.call(this, null);
   }
   _zwIDBOpenRequest.prototype = Object.create(_zwIDBRequest.prototype);
-  _zwIDBOpenRequest.prototype.constructor = _zwIDBOpenRequest;
+  Object.defineProperty(_zwIDBOpenRequest.prototype, 'constructor', {
+    value: _zwIDBOpenRequest,
+    writable: true,
+    enumerable: false,
+    configurable: true
+  });
+  var _zwIdbReqResGet = function () {
+    if (!this || !Object.prototype.hasOwnProperty.call(this, '_result')) {
+      throw new TypeError('Illegal invocation');
+    }
+    if (this.readyState === 'pending') {
+      throw new globalThis.DOMException('The request is still pending.', 'InvalidStateError');
+    }
+    return this._result;
+  };
+  var _zwIdbReqErrGet = function () {
+    if (!this || !Object.prototype.hasOwnProperty.call(this, '_error')) {
+      throw new TypeError('Illegal invocation');
+    }
+    if (this.readyState === 'pending') {
+      throw new globalThis.DOMException('The request is still pending.', 'InvalidStateError');
+    }
+    return this._error;
+  };
+  try {
+    Object.defineProperty(_zwIdbReqResGet, 'name', { value: 'get result', configurable: true });
+    Object.defineProperty(_zwIdbReqErrGet, 'name', { value: 'get error', configurable: true });
+  } catch (_eIdbReqGn) {}
   Object.defineProperties(_zwIDBRequest.prototype, {
     result: {
+      enumerable: true,
       configurable: true,
-      get: function () {
-        if (this.readyState === 'pending') {
-          throw new globalThis.DOMException('The request is still pending.', 'InvalidStateError');
-        }
-        return this._result;
-      },
+      get: _zwIdbReqResGet,
       set: function (value) { this._result = value; }
     },
     error: {
+      enumerable: true,
       configurable: true,
-      get: function () {
-        if (this.readyState === 'pending') {
-          throw new globalThis.DOMException('The request is still pending.', 'InvalidStateError');
-        }
-        return this._error;
-      },
+      get: _zwIdbReqErrGet,
       set: function (value) { this._error = value; }
     }
   });
@@ -16459,7 +16681,7 @@
     var exceptionThrown = false;
     _zwEvSetM(event, 'target', request);
     function next() {
-      if (invoked) _zwIDBDeactivateTransactions(transaction);
+      if (invoked && position < steps.length) _zwIDBDeactivateTransactions(transaction);
       while (position < steps.length) {
         var step = steps[position++];
         if (event._immediatePropagationStopped) break;
@@ -16540,7 +16762,10 @@
           transaction.abort();
         }
         if (transaction) {
-          transaction._active = false;
+          // https://w3c.github.io/IndexedDB/#fire-a-success-event
+          // 不在首个微任务同步失活：保持活跃直到本轮完整 microtask checkpoint 结束，
+          // 由下一宏任务入口（_zwIDBBeforeTaskHook）或 _zwIDBRunTransactionCompletion 失活，
+          // 使 `await promiseForRequest(...)` 多跳微任务链可继续向同一事务提交请求。
           transaction._pending--;
           var position = transaction._requestQueue.indexOf(dispatch);
           if (position !== -1) transaction._requestQueue.splice(position, 1);
@@ -18817,26 +19042,61 @@
   }
 
   function _zwIDBKeyRange(lower, upper, lowerOpen, upperOpen) {
-    this.lower = lower;
-    this.upper = upper;
-    this.lowerOpen = !!lowerOpen;
-    this.upperOpen = !!upperOpen;
+    this._lower = lower;
+    this._upper = upper;
+    this._lowerOpen = !!lowerOpen;
+    this._upperOpen = !!upperOpen;
     this._zwIDBKeyRange = true;
   }
-  _zwIDBKeyRange.prototype.includes = function (key) {
+  Object.defineProperties(_zwIDBKeyRange.prototype, {
+    lower: {
+      enumerable: true,
+      configurable: true,
+      get: function lower() {
+        if (!this || this._zwIDBKeyRange !== true) throw new TypeError('Illegal invocation');
+        return this._lower;
+      }
+    },
+    upper: {
+      enumerable: true,
+      configurable: true,
+      get: function upper() {
+        if (!this || this._zwIDBKeyRange !== true) throw new TypeError('Illegal invocation');
+        return this._upper;
+      }
+    },
+    lowerOpen: {
+      enumerable: true,
+      configurable: true,
+      get: function lowerOpen() {
+        if (!this || this._zwIDBKeyRange !== true) throw new TypeError('Illegal invocation');
+        return this._lowerOpen;
+      }
+    },
+    upperOpen: {
+      enumerable: true,
+      configurable: true,
+      get: function upperOpen() {
+        if (!this || this._zwIDBKeyRange !== true) throw new TypeError('Illegal invocation');
+        return this._upperOpen;
+      }
+    }
+  });
+  _zwIDBKeyRange.prototype.includes = function includes(key) {
+    if (!this || this._zwIDBKeyRange !== true) throw new TypeError('Illegal invocation');
     if (arguments.length < 1) throw new TypeError('IDBKeyRange.includes requires a key');
     key = _zwIDBConvertKey(key);
-    if (this.lower !== undefined) {
-      var lower = _zwIDBCompareValues(key, this.lower);
-      if (this.lowerOpen ? lower <= 0 : lower < 0) return false;
+    if (this._lower !== undefined) {
+      var lower = _zwIDBCompareValues(key, this._lower);
+      if (this._lowerOpen ? lower <= 0 : lower < 0) return false;
     }
-    if (this.upper !== undefined) {
-      var upper = _zwIDBCompareValues(key, this.upper);
-      if (this.upperOpen ? upper >= 0 : upper > 0) return false;
+    if (this._upper !== undefined) {
+      var upper = _zwIDBCompareValues(key, this._upper);
+      if (this._upperOpen ? upper >= 0 : upper > 0) return false;
     }
     return true;
   };
-  _zwIDBKeyRange.bound = function (lower, upper, lowerOpen, upperOpen) {
+  _zwIDBKeyRange.bound = function bound(lower, upper, lowerOpen, upperOpen) {
     if (arguments.length < 2) throw new TypeError('IDBKeyRange.bound requires two keys');
     lower = _zwIDBConvertKey(lower);
     upper = _zwIDBConvertKey(upper);
@@ -18846,19 +19106,24 @@
     }
     return new _zwIDBKeyRange(lower, upper, lowerOpen, upperOpen);
   };
-  _zwIDBKeyRange.only = function (value) {
+  _zwIDBKeyRange.only = function only(value) {
     if (arguments.length < 1) throw new TypeError('IDBKeyRange.only requires a key');
     value = _zwIDBConvertKey(value);
     return new _zwIDBKeyRange(value, value, false, false);
   };
-  _zwIDBKeyRange.lowerBound = function (lower, open) {
+  _zwIDBKeyRange.lowerBound = function lowerBound(lower, open) {
     if (arguments.length < 1) throw new TypeError('IDBKeyRange.lowerBound requires a key');
     return new _zwIDBKeyRange(_zwIDBConvertKey(lower), undefined, open, true);
   };
-  _zwIDBKeyRange.upperBound = function (upper, open) {
+  _zwIDBKeyRange.upperBound = function upperBound(upper, open) {
     if (arguments.length < 1) throw new TypeError('IDBKeyRange.upperBound requires a key');
     return new _zwIDBKeyRange(undefined, _zwIDBConvertKey(upper), true, open);
   };
+  try {
+    Object.defineProperty(_zwIDBKeyRange.bound, 'length', { value: 2, configurable: true });
+    Object.defineProperty(_zwIDBKeyRange.lowerBound, 'length', { value: 1, configurable: true });
+    Object.defineProperty(_zwIDBKeyRange.upperBound, 'length', { value: 1, configurable: true });
+  } catch (_eIdbKrLen) {}
 
   // https://w3c.github.io/IndexedDB/#dom-idbfactory-open
   // WebIDL [EnforceRange] unsigned long long, additionally restricted to JS safe integers.
@@ -18873,241 +19138,251 @@
     return number;
   }
 
-  globalThis.indexedDB = {
-    // open(name, version)：建/取 db，异步派发 onupgradeneeded（version change，建 store 窗口）→ onsuccess。
-    open: function (name, version) {
-      name = String(name);
-      version = _zwIDBOpenVersion(version, arguments.length >= 2);
-      var req = new _zwIDBOpenRequest();
-      _zwIDBEnqueueConnectionRequest(name, function (done, queue) {
-        var state = _idb_databases[name];
-        if (state
-            && !state.connections.some(function (connection) { return !connection._closed; })
-            && _zwIDBUsesHostConnections()
-            && typeof globalThis.__zw_idb === 'function') {
-          try {
-            var refreshed = _zwIDBHostCall({ op: 'inspect', name: name });
-            if (refreshed && refreshed.database) {
-              state = _zwIDBStateFromHost(refreshed.database);
-              _idb_databases[name] = state;
-            } else {
-              state = undefined;
-              delete _idb_databases[name];
-            }
-          } catch (refreshError) {
-            req.error = refreshError;
-            var refreshErrorEvent = new _zwIDBEvent('error', req);
-            _zwEvSetM(refreshErrorEvent, 'bubbles', true);
-            _zwEvSetM(refreshErrorEvent, 'cancelable', true);
-            _zwIDBDispatch(req, 'error', undefined, refreshErrorEvent);
-            _zwInternalTask(done);
-            return;
+  function IDBFactory() {
+    throw new TypeError('Illegal constructor');
+  }
+  IDBFactory.prototype.open = function open(name, version) {
+    if (arguments.length < 1) throw new TypeError("Failed to execute 'open' on 'IDBFactory': 1 argument required, but only 0 present.");
+    if (!(this instanceof IDBFactory)) throw new TypeError('Illegal invocation');
+    name = String(name);
+    version = _zwIDBOpenVersion(version, arguments.length >= 2);
+    var req = new _zwIDBOpenRequest();
+    _zwIDBEnqueueConnectionRequest(name, function (done, queue) {
+      var state = _idb_databases[name];
+      if (state
+          && !state.connections.some(function (connection) { return !connection._closed; })
+          && _zwIDBUsesHostConnections()
+          && typeof globalThis.__zw_idb === 'function') {
+        try {
+          var refreshed = _zwIDBHostCall({ op: 'inspect', name: name });
+          if (refreshed && refreshed.database) {
+            state = _zwIDBStateFromHost(refreshed.database);
+            _idb_databases[name] = state;
+          } else {
+            state = undefined;
+            delete _idb_databases[name];
           }
-        }
-        if (!state) {
-          try {
-            var inspected = _zwIDBHostCall({ op: 'inspect', name: name });
-            if (inspected !== undefined && inspected.database) {
-              state = _zwIDBStateFromHost(inspected.database);
-              _idb_databases[name] = state;
-            }
-          } catch (hostError) {
-            req.error = hostError;
-            var hostErrorEvent = new _zwIDBEvent('error', req);
-            _zwEvSetM(hostErrorEvent, 'bubbles', true);
-            _zwEvSetM(hostErrorEvent, 'cancelable', true);
-            _zwIDBDispatch(req, 'error', undefined, hostErrorEvent);
-            _zwInternalTask(done);
-            return;
-          }
-        }
-        var created = !state;
-        var oldVersion = state ? state.version : 0;
-        var requestedVersion = version === undefined ? (oldVersion || 1) : version;
-        if (oldVersion > 0 && requestedVersion < oldVersion) {
-          req.error = new globalThis.DOMException(
-            'The requested version is lower than the current version.',
-            'VersionError'
-          );
-          var errorEvent = new _zwIDBEvent('error', req);
-          _zwEvSetM(errorEvent, 'bubbles', true);
-          _zwEvSetM(errorEvent, 'cancelable', true);
-          _zwIDBDispatch(req, 'error', undefined, errorEvent);
+        } catch (refreshError) {
+          req.error = refreshError;
+          var refreshErrorEvent = new _zwIDBEvent('error', req);
+          _zwEvSetM(refreshErrorEvent, 'bubbles', true);
+          _zwEvSetM(refreshErrorEvent, 'cancelable', true);
+          _zwIDBDispatch(req, 'error', undefined, refreshErrorEvent);
           _zwInternalTask(done);
           return;
         }
-        if (!state) {
-          state = { version: 0, stores: {}, connections: [], transactions: [] };
-          _idb_databases[name] = state;
-        }
-        var needsUpgrade = requestedVersion > oldVersion;
-        var openConnection = function () {
-          var snapshot = needsUpgrade ? {
-            version: oldVersion,
-            stores: _zwIDBCloneStores(state.stores)
-          } : null;
-          if (needsUpgrade) state.version = requestedVersion;
-          var db = new _zwIDBDatabase(name, state);
-          state.connections.push(db);
-          if (needsUpgrade) {
-            var transaction = new _zwIDBTransaction(
-              db,
-              Object.keys(state.stores),
-              'versionchange',
-              true
-            );
-            transaction._snapshot = snapshot.stores;
-            db._upgradeTransaction = transaction;
-            req.transaction = transaction;
-            var upgrade = function () {
-              transaction._active = true;
-              req.readyState = 'done';
-              req.result = db;
-              var upgradeException = _zwIDBEmit(
-                req,
-                'upgradeneeded',
-                _zwIDBVersionEvent('upgradeneeded', req, oldVersion, requestedVersion)
-              );
-              if (upgradeException && !transaction._aborted) {
-                transaction._requestError = new globalThis.DOMException(
-                  'An upgradeneeded event listener threw.',
-                  'AbortError'
-                );
-                transaction.abort();
-              }
-              var finish = function () {
-                _zwIDBFinishUpgrade(
-                  req,
-                  db,
-                  transaction,
-                  state,
-                  snapshot,
-                  created,
-                  done
-                );
-              };
-              _zwInternalTask(finish);
-            };
-            if (typeof queueMicrotask === 'function') queueMicrotask(upgrade);
-            else upgrade();
-            return;
+      }
+      if (!state) {
+        try {
+          var inspected = _zwIDBHostCall({ op: 'inspect', name: name });
+          if (inspected !== undefined && inspected.database) {
+            state = _zwIDBStateFromHost(inspected.database);
+            _idb_databases[name] = state;
           }
-          var success = function () {
-            var ev = new _zwIDBEvent('success', req);
+        } catch (hostError) {
+          req.error = hostError;
+          var hostErrorEvent = new _zwIDBEvent('error', req);
+          _zwEvSetM(hostErrorEvent, 'bubbles', true);
+          _zwEvSetM(hostErrorEvent, 'cancelable', true);
+          _zwIDBDispatch(req, 'error', undefined, hostErrorEvent);
+          _zwInternalTask(done);
+          return;
+        }
+      }
+      var created = !state;
+      var oldVersion = state ? state.version : 0;
+      var requestedVersion = version === undefined ? (oldVersion || 1) : version;
+      if (oldVersion > 0 && requestedVersion < oldVersion) {
+        req.error = new globalThis.DOMException(
+          'The requested version is lower than the current version.',
+          'VersionError'
+        );
+        var errorEvent = new _zwIDBEvent('error', req);
+        _zwEvSetM(errorEvent, 'bubbles', true);
+        _zwEvSetM(errorEvent, 'cancelable', true);
+        _zwIDBDispatch(req, 'error', undefined, errorEvent);
+        _zwInternalTask(done);
+        return;
+      }
+      if (!state) {
+        state = { version: 0, stores: {}, connections: [], transactions: [] };
+        _idb_databases[name] = state;
+      }
+      var needsUpgrade = requestedVersion > oldVersion;
+      var openConnection = function () {
+        var snapshot = needsUpgrade ? {
+          version: oldVersion,
+          stores: _zwIDBCloneStores(state.stores)
+        } : null;
+        if (needsUpgrade) state.version = requestedVersion;
+        var db = new _zwIDBDatabase(name, state);
+        state.connections.push(db);
+        if (needsUpgrade) {
+          var transaction = new _zwIDBTransaction(
+            db,
+            Object.keys(state.stores),
+            'versionchange',
+            true
+          );
+          transaction._snapshot = snapshot.stores;
+          db._upgradeTransaction = transaction;
+          req.transaction = transaction;
+          var upgrade = function () {
+            transaction._active = true;
             req.readyState = 'done';
             req.result = db;
-            _zwIDBRegisterHostConnection(db);
-            _zwIDBEmit(req, 'success', ev);
-            done();
-          };
-          if (typeof queueMicrotask === 'function') queueMicrotask(success);
-          else success();
-        };
-        if (needsUpgrade && oldVersion > 0) {
-          if (_zwIDBUsesHostConnections()) {
-            _zwIDBWaitForHostConnections(req, name, requestedVersion, openConnection);
-          } else {
-            _zwIDBWaitForConnections(
+            var upgradeException = _zwIDBEmit(
               req,
-              state,
-              oldVersion,
-              requestedVersion,
-              queue,
-              openConnection
+              'upgradeneeded',
+              _zwIDBVersionEvent('upgradeneeded', req, oldVersion, requestedVersion)
             );
-          }
-        } else {
-          openConnection();
-        }
-      });
-      return req;
-    },
-    deleteDatabase: function (name) {
-      name = String(name);
-      var req = new _zwIDBOpenRequest();
-      _zwIDBEnqueueConnectionRequest(name, function (done, queue) {
-        var state = _idb_databases[name];
-        var oldVersion = state ? state.version : 0;
-        var performDeletion = function () {
-          try {
-            var hostDeletion = _zwIDBHostCall({ op: 'delete_database', name: name });
-            if (!state && hostDeletion) {
-              oldVersion = Number(hostDeletion.oldVersion || 0);
+            if (upgradeException && !transaction._aborted) {
+              transaction._requestError = new globalThis.DOMException(
+                'An upgradeneeded event listener threw.',
+                'AbortError'
+              );
+              transaction.abort();
             }
-          } catch (hostError) {
-            req.error = hostError;
-            var hostErrorEvent = new _zwIDBEvent('error', req);
-            _zwEvSetM(hostErrorEvent, 'bubbles', true);
-            _zwEvSetM(hostErrorEvent, 'cancelable', true);
-            _zwIDBDispatch(req, 'error', undefined, hostErrorEvent);
-            _zwInternalTask(done);
-            return;
-          }
-          delete _idb_databases[name];
-          _zwInternalTask(function () {
-            req.readyState = 'done';
-            req.result = undefined;
-            _zwIDBEmit(
-              req,
-              'success',
-              _zwIDBVersionEvent('success', req, oldVersion, null)
-            );
-            done();
-          });
-        };
-        // https://w3c.github.io/IndexedDB/#deleting-a-database——删除前置步骤失败（host 不可达时
-        // capabilities 探测同步抛 DOMException）→ error 事件送达 request，而非异常逃逸致请求无事件。
-        try {
-          if (_zwIDBUsesHostConnections()) {
-            _zwIDBWaitForHostConnections(req, name, null, function (hostOldVersion) {
-              oldVersion = hostOldVersion;
-              performDeletion();
-            });
-          } else if (state) {
-            _zwIDBWaitForConnections(
-              req,
-              state,
-              oldVersion,
-              null,
-              queue,
-              performDeletion
-            );
-          } else {
-            performDeletion();
-          }
-        } catch (setupError) {
-          req.error = setupError;
-          var setupErrorEvent = new _zwIDBEvent('error', req);
-          _zwEvSetM(setupErrorEvent, 'bubbles', true);
-          _zwEvSetM(setupErrorEvent, 'cancelable', true);
-          _zwIDBDispatch(req, 'error', undefined, setupErrorEvent);
-          _zwInternalTask(done);
+            var finish = function () {
+              _zwIDBFinishUpgrade(
+                req,
+                db,
+                transaction,
+                state,
+                snapshot,
+                created,
+                done
+              );
+            };
+            _zwInternalTask(finish);
+          };
+          if (typeof queueMicrotask === 'function') queueMicrotask(upgrade);
+          else upgrade();
+          return;
         }
-      });
-      return req;
-    },
-    databases: function () {
-      try {
-        var hosted = _zwIDBHostCall({ op: 'databases' });
-        if (hosted !== undefined) return Promise.resolve(hosted.databases || []);
-        return Promise.resolve(Object.keys(_idb_databases).map(function (n) {
-          return { name: n, version: _idb_databases[n].version };
-        }));
-      } catch (hostError) {
-        return Promise.reject(hostError);
+        var success = function () {
+          var ev = new _zwIDBEvent('success', req);
+          req.readyState = 'done';
+          req.result = db;
+          _zwIDBRegisterHostConnection(db);
+          _zwIDBEmit(req, 'success', ev);
+          done();
+        };
+        if (typeof queueMicrotask === 'function') queueMicrotask(success);
+        else success();
+      };
+      if (needsUpgrade && oldVersion > 0) {
+        if (_zwIDBUsesHostConnections()) {
+          _zwIDBWaitForHostConnections(req, name, requestedVersion, openConnection);
+        } else {
+          _zwIDBWaitForConnections(
+            req,
+            state,
+            oldVersion,
+            requestedVersion,
+            queue,
+            openConnection
+          );
+        }
+      } else {
+        openConnection();
       }
-    },
-    cmp: function (a, b) {
-      if (arguments.length < 2) throw new TypeError('IDBFactory.cmp requires two keys');
-      var first = _zwIDBKey(a, []);
-      if (!first) {
-        throw new globalThis.DOMException('The supplied value is not a valid key.', 'DataError');
-      }
-      var second = _zwIDBKey(b, []);
-      if (!second) throw new globalThis.DOMException('The supplied value is not a valid key.', 'DataError');
-      return _zwIDBCompareKeys(first, second);
-    },
+    });
+    return req;
   };
+  try { Object.defineProperty(IDBFactory.prototype.open, 'length', { value: 1, configurable: true }); } catch (_e) {}
+  IDBFactory.prototype.deleteDatabase = function deleteDatabase(name) {
+    if (arguments.length < 1) throw new TypeError("Failed to execute 'deleteDatabase' on 'IDBFactory': 1 argument required, but only 0 present.");
+    if (!(this instanceof IDBFactory)) throw new TypeError('Illegal invocation');
+    name = String(name);
+    var req = new _zwIDBOpenRequest();
+    _zwIDBEnqueueConnectionRequest(name, function (done, queue) {
+      var state = _idb_databases[name];
+      var oldVersion = state ? state.version : 0;
+      var performDeletion = function () {
+        try {
+          var hostDeletion = _zwIDBHostCall({ op: 'delete_database', name: name });
+          if (!state && hostDeletion) {
+            oldVersion = Number(hostDeletion.oldVersion || 0);
+          }
+        } catch (hostError) {
+          req.error = hostError;
+          var hostErrorEvent = new _zwIDBEvent('error', req);
+          _zwEvSetM(hostErrorEvent, 'bubbles', true);
+          _zwEvSetM(hostErrorEvent, 'cancelable', true);
+          _zwIDBDispatch(req, 'error', undefined, hostErrorEvent);
+          _zwInternalTask(done);
+          return;
+        }
+        delete _idb_databases[name];
+        _zwInternalTask(function () {
+          req.readyState = 'done';
+          req.result = undefined;
+          _zwIDBEmit(
+            req,
+            'success',
+            _zwIDBVersionEvent('success', req, oldVersion, null)
+          );
+          done();
+        });
+      };
+      try {
+        if (_zwIDBUsesHostConnections()) {
+          _zwIDBWaitForHostConnections(req, name, null, function (hostOldVersion) {
+            oldVersion = hostOldVersion;
+            performDeletion();
+          });
+        } else if (state) {
+          _zwIDBWaitForConnections(
+            req,
+            state,
+            oldVersion,
+            null,
+            queue,
+            performDeletion
+          );
+        } else {
+          performDeletion();
+        }
+      } catch (setupError) {
+        req.error = setupError;
+        var setupErrorEvent = new _zwIDBEvent('error', req);
+        _zwEvSetM(setupErrorEvent, 'bubbles', true);
+        _zwEvSetM(setupErrorEvent, 'cancelable', true);
+        _zwIDBDispatch(req, 'error', undefined, setupErrorEvent);
+        _zwInternalTask(done);
+      }
+    });
+    return req;
+  };
+  IDBFactory.prototype.databases = function databases() {
+    if (!(this instanceof IDBFactory)) return Promise.reject(new TypeError('Illegal invocation'));
+    try {
+      var hosted = _zwIDBHostCall({ op: 'databases' });
+      if (hosted !== undefined) return Promise.resolve(hosted.databases || []);
+      return Promise.resolve(Object.keys(_idb_databases).map(function (n) {
+        return { name: n, version: _idb_databases[n].version };
+      }));
+    } catch (hostError) {
+      return Promise.reject(hostError);
+    }
+  };
+  IDBFactory.prototype.cmp = function cmp(a, b) {
+    if (!(this instanceof IDBFactory)) throw new TypeError('Illegal invocation');
+    if (arguments.length < 2) throw new TypeError('IDBFactory.cmp requires two keys');
+    var first = _zwIDBKey(a, []);
+    if (!first) {
+      throw new globalThis.DOMException('The supplied value is not a valid key.', 'DataError');
+    }
+    var second = _zwIDBKey(b, []);
+    if (!second) throw new globalThis.DOMException('The supplied value is not a valid key.', 'DataError');
+    return _zwIDBCompareKeys(first, second);
+  };
+  if (typeof Symbol !== 'undefined' && Symbol.toStringTag) {
+    Object.defineProperty(IDBFactory.prototype, Symbol.toStringTag, { configurable: true, value: 'IDBFactory' });
+  }
+  globalThis.IDBFactory = IDBFactory;
+  globalThis.indexedDB = Object.create(IDBFactory.prototype);
   // IDB 构造器占位（feature-detection / instanceof 用，rare）。
   globalThis.IDBKeyRange = _zwIDBKeyRange;
   globalThis.IDBRequest = _zwIDBRequest;
@@ -19166,10 +19441,89 @@
   globalThis.IDBObjectStore = _zwIDBStore;
   globalThis.IDBTransaction = _zwIDBTransaction;
   globalThis.IDBIndex = _zwIDBIndex;
-  globalThis.IDBFactory = globalThis.IDBFactory || function IDBFactory() {};
-  if (Object.getPrototypeOf(globalThis.indexedDB) !== globalThis.IDBFactory.prototype) {
-    Object.setPrototypeOf(globalThis.indexedDB, globalThis.IDBFactory.prototype);
-  }
+  // https://w3c.github.io/IndexedDB/#idl-index
+  // 补齐 WebIDL 接口对象名称、length、原型继承与方法名/length 元数据（idlharness 面）。
+  (function _zwIDBPolishWebIDL() {
+    var ET = typeof globalThis.EventTarget === 'function' ? globalThis.EventTarget : null;
+    if (ET && ET.prototype) {
+      try { Object.setPrototypeOf(_zwIDBRequest.prototype, ET.prototype); } catch (_e) {}
+      try { Object.setPrototypeOf(_zwIDBRequest, ET); } catch (_e) {}
+      try { Object.setPrototypeOf(_zwIDBDatabase.prototype, ET.prototype); } catch (_e) {}
+      try { Object.setPrototypeOf(_zwIDBDatabase, ET); } catch (_e) {}
+      try { Object.setPrototypeOf(_zwIDBTransaction.prototype, ET.prototype); } catch (_e) {}
+      try { Object.setPrototypeOf(_zwIDBTransaction, ET); } catch (_e) {}
+    }
+    try { Object.setPrototypeOf(_zwIDBOpenRequest, _zwIDBRequest); } catch (_e) {}
+    try { Object.setPrototypeOf(_zwIDBCursorWithValue, _zwIDBCursor); } catch (_e) {}
+    if (typeof Symbol !== 'undefined' && Symbol.toStringTag) {
+      try { Object.defineProperty(_zwIDBKeyRange.prototype, Symbol.toStringTag, { configurable: true, value: 'IDBKeyRange' }); } catch (_e) {}
+    }
+    var ifaces = [
+      [_zwIDBRequest, 'IDBRequest', 0],
+      [_zwIDBOpenRequest, 'IDBOpenDBRequest', 0],
+      [_zwIDBDatabase, 'IDBDatabase', 0],
+      [_zwIDBStore, 'IDBObjectStore', 0],
+      [_zwIDBIndex, 'IDBIndex', 0],
+      [_zwIDBKeyRange, 'IDBKeyRange', 0],
+      [_zwIDBCursor, 'IDBCursor', 0],
+      [_zwIDBCursorWithValue, 'IDBCursorWithValue', 0],
+      [_zwIDBTransaction, 'IDBTransaction', 0],
+      [_zwIDBRecord, 'IDBRecord', 0],
+      [IDBFactory, 'IDBFactory', 0]
+    ];
+    for (var i = 0; i < ifaces.length; i++) {
+      try { Object.defineProperty(ifaces[i][0], 'name', { value: ifaces[i][1], configurable: true }); } catch (_e) {}
+      try { Object.defineProperty(ifaces[i][0], 'length', { value: ifaces[i][2], configurable: true }); } catch (_e) {}
+      try { Object.defineProperty(ifaces[i][0], 'prototype', { writable: false, enumerable: false, configurable: false }); } catch (_e) {}
+      try {
+        Object.defineProperty(ifaces[i][0].prototype, 'constructor', {
+          value: ifaces[i][0],
+          writable: true,
+          enumerable: false,
+          configurable: true
+        });
+      } catch (_e) {}
+      try {
+        Object.defineProperty(globalThis, ifaces[i][1], {
+          value: ifaces[i][0],
+          writable: true,
+          enumerable: false,
+          configurable: true
+        });
+      } catch (_e) {}
+    }
+    var methodSpecs = [
+      [_zwIDBDatabase.prototype, [
+        ['transaction', 1], ['close', 0], ['createObjectStore', 1], ['deleteObjectStore', 1]
+      ]],
+      [_zwIDBStore.prototype, [
+        ['put', 1], ['add', 1], ['delete', 1], ['clear', 0], ['get', 1], ['getKey', 1],
+        ['getAll', 0], ['getAllKeys', 0], ['getAllRecords', 0], ['count', 0],
+        ['openCursor', 0], ['openKeyCursor', 0], ['index', 1], ['createIndex', 2], ['deleteIndex', 1]
+      ]],
+      [_zwIDBIndex.prototype, [
+        ['get', 1], ['getKey', 1], ['getAll', 0], ['getAllKeys', 0], ['getAllRecords', 0],
+        ['count', 0], ['openCursor', 0], ['openKeyCursor', 0]
+      ]],
+      [_zwIDBCursor.prototype, [
+        ['advance', 1], ['continue', 0], ['continuePrimaryKey', 2], ['update', 1], ['delete', 0]
+      ]],
+      [_zwIDBTransaction.prototype, [
+        ['objectStore', 1], ['commit', 0], ['abort', 0]
+      ]]
+    ];
+    for (var m = 0; m < methodSpecs.length; m++) {
+      var proto = methodSpecs[m][0];
+      var list = methodSpecs[m][1];
+      for (var j = 0; j < list.length; j++) {
+        var fn = proto[list[j][0]];
+        if (typeof fn === 'function') {
+          try { Object.defineProperty(fn, 'name', { value: list[j][0], configurable: true }); } catch (_e) {}
+          try { Object.defineProperty(fn, 'length', { value: list[j][1], configurable: true }); } catch (_e) {}
+        }
+      }
+    }
+  })();
 
   // net-api M3：UA auth 会话缓存 + 401 Basic 挑战透明重试值（xhr.spec §send()
   // http-authorization 注记——UA 持凭据时 401 挑战透明认证，401 响应不透传
