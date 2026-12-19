@@ -10693,6 +10693,13 @@
     }
     return mimeType ? _zwSerializeMimeType(mimeType) : null;
   }
+  // infra byte-lowercase（https://infra.spec.whatwg.org/#byte-lowercase）：仅 A-Z 折叠。
+  // 全 Unicode toLowerCase 会把 mimesniff generated-mime-types 60 条值保真面（output 含
+  // À 等非 ASCII 大写）折叠成 à 回归，故此处不用 toLowerCase（881 条 compatible output
+  // 已现算无一含 A-Z，ASCII 小写化零冲突面）。
+  function _zwAsciiLower(s) {
+    return String(s).replace(/[A-Z]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 32); });
+  }
   // https://fetch.spec.whatwg.org/#data-urls §6 data: URL processor。输入为 fetch 已解析的
   // data: URL 串；失败返 null（scheme fetch → network error）。opaque path 序列化语义：
   // C0 控制与非 ASCII 字符 UTF-8 百分号编码（data-urls.json 基线：空格/引号不编码、
@@ -12598,6 +12605,30 @@
     }
     return fd;
   }
+  // net-api M2-S3：multipart 体经 latin1 桥进字符串解析——每字节 ↔ charCode 0..255
+  // 双射，头区/分隔符 ASCII 语义与现文本逻辑等价，part 体字节零损（UTF-8 TextDecoder
+  // 全体预解码会把 file part 的 0xFF 等非法序列替换成 U+FFFD，response-consume
+  // 「from multipart form data blob to formData」5th entry content 面）。
+  function _zwBytesToLatin1String(bytes) {
+    var s = '';
+    for (var li = 0; li < bytes.length; li++) s += String.fromCharCode(bytes[li]);
+    return s;
+  }
+  function _zwLatin1StringToBytes(s) {
+    var b = new Uint8Array(s.length);
+    for (var li2 = 0; li2 < s.length; li2++) b[li2] = s.charCodeAt(li2) & 0xFF;
+    return b;
+  }
+  // RFC 7578 §4.2：Content-Disposition name/filename 参数 quoted-string 与 token
+  // 双形（response-consume wire 形 `name=string`、`filename=file1` 非引号；值含
+  // 非 ASCII 字节时按 UTF-8 解码对齐旧全体解码行为）。
+  function _zwFormParam(headerText, paramName) {
+    var m = headerText.match(new RegExp('(?:^|\\r\\n)content-disposition:[^\\r\\n]*\\b' + paramName + '="([^"]*)"', 'i'));
+    if (m) return new TextDecoder('utf-8', { ignoreBOM: true }).decode(_zwLatin1StringToBytes(m[1]));
+    m = headerText.match(new RegExp('(?:^|\\r\\n)content-disposition:[^\\r\\n]*\\b' + paramName + '=([^;\\s]*)', 'i'));
+    if (m) return new TextDecoder('utf-8', { ignoreBOM: true }).decode(_zwLatin1StringToBytes(m[1]));
+    return null;
+  }
   function _zwParseFormMultipart(bodyText, boundary) {
     var fd = new FormData();
     if (!boundary) return fd;
@@ -12643,17 +12674,29 @@
       // → TypeError（response-form-data cr3：`--B\r\n\r\n\r\n--B--\r\n` 空 part 原被
       // 静默跳过误 resolve 空 FormData）。CD 存在但 name 非引号形仍静默跳过。
       if (!/content-disposition/i.test(headerText)) throw new TypeError('Invalid multipart/form-data part');
-      var nameMatch = headerText.match(/(?:^|\r\n)content-disposition:[^\r\n]*\bname="([^"]*)"/i);
-      if (nameMatch) {
+      var partName = _zwFormParam(headerText, 'name');
+      if (partName !== null) {
         // net-api M5-S8：part 头 filename + Content-Type 大小写不敏感（spec multipart
         // 解析规则；consume-multipart-headers-case-insensitively 面——body 全小写化后
-        // 仍须解析出 File.type）。带 filename → File（part CT，缺省 ''）；无 → 字符串。
-        var fnMatch = headerText.match(/\bfilename="([^"]*)"/i);
-        if (fnMatch && typeof File === 'function') {
+        // 仍须解析出 File.type）。带 filename → File（part CT，缺省 text/plain——
+        // RFC 7578 解析规则，response-consume file-without-type 面）；无 → 字符串
+        //（RFC 7578 §4.4：字符串 part 恒 UTF-8 解码，part charset 参数不改面）。
+        var partFilename = _zwFormParam(headerText, 'filename');
+        if (partFilename !== null && typeof File === 'function') {
           var ctMatch = headerText.match(/(?:^|\r\n)content-type:[ \t]*([^\r\n]*)/i);
-          fd.append(nameMatch[1], new File([content], fnMatch[1], { type: ctMatch ? ctMatch[1].trim() : '' }));
+          var partCt = ctMatch ? ctMatch[1].trim() : 'text/plain';
+          var partFile = new File([_zwLatin1StringToBytes(content)], partFilename, { type: partCt });
+          // fetch spec formData() multipart 解析规则：「File 的 type 必须是 part 的
+          // Content-Type 头值」——原样形（response-consume 5th entry type 钉
+          // 'application/octet-stream; x-param=x-value' 分号空格形）。构造器
+          // _zw_blob_type parse/serialize 形剥 `; `（mimesniff Blob/File 构造器面所需，
+          // 不动），此处覆写 own type 保值原形。
+          partFile.type = partCt;
+          fd.append(partName, partFile);
         } else {
-          fd.append(nameMatch[1], content);
+          // fetch spec：「UTF-8 decoded without BOM content of the part」——without BOM
+          // 即不剥 U+FEFF（response-consume BOM 面钉 part 值首尾 BOM 保值）。
+          fd.append(partName, new TextDecoder('utf-8', { ignoreBOM: true }).decode(_zwLatin1StringToBytes(content)));
         }
       }
     }
@@ -12763,7 +12806,11 @@
         this._bodyBytes = responseBodyBytes;
         this._bodyText = new TextDecoder().decode(responseBodyBytes);
       } else if ((typeof Blob === 'function' && body instanceof Blob) || (typeof FormData === 'function' && body instanceof FormData)) {
+        var hadCt = this._zwHeaders.has('content-type');
         this._bodyBytes = _zwBodyBytesAndContentType(body, this._zwHeaders);
+        // _zwAutoCt：CT 头由体提取派生（非作者显式设）——blob() 按 auto/显式分流
+        //（blob 注：auto 形 asciiLower 原形保 '; '/值小写、显式形 serialize 值保真）。
+        if (!hadCt && this._zwHeaders.has('content-type')) this._zwAutoCt = true;
         this._bodyText = new TextDecoder().decode(this._bodyBytes);
       } else {
         this._bodyBytes = null;
@@ -12772,9 +12819,9 @@
         // with type 不在 header list 时 append）：URLSearchParams → urlencoded；字符串 →
         // text/plain;charset=UTF-8（response-consume「URLSearchParams to formData」面）。
         if (typeof URLSearchParams === 'function' && body instanceof URLSearchParams) {
-          if (!this._zwHeaders.has('content-type')) this._zwHeaders.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
+          if (!this._zwHeaders.has('content-type')) { this._zwHeaders.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8'); this._zwAutoCt = true; }
         } else if (body != null) {
-          if (!this._zwHeaders.has('content-type')) this._zwHeaders.set('content-type', 'text/plain;charset=UTF-8');
+          if (!this._zwHeaders.has('content-type')) { this._zwHeaders.set('content-type', 'text/plain;charset=UTF-8'); this._zwAutoCt = true; }
         }
       }
     }
@@ -12808,12 +12855,24 @@
     var self = this;
     return _zwConsumeBodyChecked(self, function (b) {
       // net-api 二期 M2：https://fetch.spec.whatwg.org/#dom-body-blob —— Blob type =
-      // extract a MIME type 的 serialize 结果**直设**，不走 Blob 构造器 type 判据
-      // （FileAPI 范围判据+小写化只作用于构造器 type 选项；mimesniff parsing.any.js
-      // Request/Response 腿钉 parse-serialize 保参数大小写，extract 失败→null→''）。
+      // get the MIME type serialize 形（FileAPI「ASCII-encoded string in lower
+      // case」不走 Blob 构造器 type 判据）。体提取派生 CT（构造器 _zwAutoCt 标记
+      // 分流）与作者显式 CT 语义不同：auto 形 Blob type = 原头 ASCII 小写原形——
+      // FormData 体按 fetch §5.2 extract 带 `; `（spec 字面，response-consume
+      // 「FormData to blob」期望 headers.get('Content-Type').toLowerCase()，chrome
+      // oracle 判谳同面保值空格 ser-probe2 mp-manual）；USP 体值须小写（Face A 期望
+      // '...charset=utf-8' 字面）；显式形走 serialize(parse) 原样值保真（mimesniff
+      // parsing Request/Response 面 'CHARSET=GBK'→值 'GBK'、'; ' 分隔无空格，
+      // mime-type.any.js「Mytext/Plain」→'mytext/plain' 同面）；parse 失败
+      // mime=null → 构造器缺省 ''（mimesniff 失败面）。
       var blob = new Blob([b]);
-      var mime = _zwBodyMimeType(self.headers);
-      if (mime !== null) blob.type = mime;
+      var rawCt = self.headers.get('content-type');
+      if (self._zwAutoCt === true && rawCt != null) {
+        blob.type = _zwAsciiLower(String(rawCt));
+      } else {
+        var mime = _zwBodyMimeType(self.headers);
+        if (mime !== null) blob.type = mime;
+      }
       return blob;
     });
   };
@@ -12848,7 +12907,7 @@
         // throw Invalid body，须短路）。null body（_bodyNull——无体响应＋multipart CT
         // error case）不短路，落解析恒 TypeError reject。
         if (b && b.length === 0 && !self._bodyNull) return new FormData();
-        return _zwParseFormMultipart(new TextDecoder().decode(b), boundaryMatch[1].replace(/^"|"$/g, ''));
+        return _zwParseFormMultipart(_zwBytesToLatin1String(b), boundaryMatch[1].replace(/^"|"$/g, ''));
       }
       var essence = contentType.split(';')[0].trim().toLowerCase();
       // spec formData：essence 非 multipart/urlencoded（含缺 Content-Type）→ TypeError
@@ -12900,6 +12959,7 @@
     cloned._zwOpaqueBodyBytes = this._zwOpaqueBodyBytes;
     cloned._bodyNull = this._bodyNull;
     cloned._bodyError = this._bodyError;
+    cloned._zwAutoCt = this._zwAutoCt; // body MIME type 随体克隆（blob() 分流标记同态）
     return cloned;
   };
   // wptfyi-network idl 刀（2026-12-19）：static error/redirect/json 具名函数形
@@ -13310,8 +13370,12 @@
         // net-api M5-S8：FormData/Blob body 走共享序列化（multipart 编码 + CT 派生）——
         // 此前 FormData 被 String() 化为 '[object FormData]' 且无 Content-Type，
         // request.formData() 恒 TypeError（fetch consume-empty request.formData() 面）。
+        var hadCt = this.headers.has('content-type');
         this._bodyBytes = _zwBodyBytesAndContentType(rawBody, this.headers);
         if (this._bodyBytes != null) this._bodyText = new TextDecoder().decode(this._bodyBytes);
+        // _zwAutoCt：体提取派生 CT（Blob raw/FormData boundary）——blob() 分流标记
+        //（对称 Response 构造器注）。
+        if (!hadCt && this._bodyBytes != null && this.headers.has('content-type')) this._zwAutoCt = true;
       } else if (rawBody != null) {
         this._bodyText = String(rawBody); // string / URLSearchParams / toString 对象
       }
@@ -13321,8 +13385,10 @@
       if (this._bodyBytes == null && rawBody != null && !this.headers.has('content-type')) {
         if (typeof URLSearchParams === 'function' && rawBody instanceof URLSearchParams) {
           this.headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
+          this._zwAutoCt = true;
         } else {
           this.headers.set('content-type', 'text/plain;charset=UTF-8');
+          this._zwAutoCt = true;
         }
       }
     }
@@ -13451,11 +13517,16 @@
     if (!(this instanceof globalThis.Request)) return Promise.reject(new TypeError('Illegal invocation'));
     var self = this;
     return _zwConsumeBodyBytes(self).then(function (b) {
-      // net-api 二期 M2：https://fetch.spec.whatwg.org/#dom-body-blob（Blob type 直设，
-      // 对称 Response.blob 注）。
+      // net-api 二期 M2：https://fetch.spec.whatwg.org/#dom-body-blob（对称
+      // Response.blob 注：auto CT asciiLower 原形 / 显式 CT serialize(parse) 值保真）。
       var blob = new Blob([b]);
-      var mime = _zwBodyMimeType(self.headers);
-      if (mime !== null) blob.type = mime;
+      var rawCt = self.headers.get('content-type');
+      if (self._zwAutoCt === true && rawCt != null) {
+        blob.type = _zwAsciiLower(String(rawCt));
+      } else {
+        var mime = _zwBodyMimeType(self.headers);
+        if (mime !== null) blob.type = mime;
+      }
       return blob;
     });
   };
@@ -13483,7 +13554,7 @@
         // 空体短路同 Response.formData（multipart 空表早退 → 空 FormData resolve 形；
         // _bodyNull 不短路——无体＋multipart CT error case 恒 reject）。
         if (b && b.length === 0 && !self._bodyNull) return new FormData();
-        return _zwParseFormMultipart(new TextDecoder().decode(b), boundaryMatch[1].replace(/^"|"$/g, ''));
+        return _zwParseFormMultipart(_zwBytesToLatin1String(b), boundaryMatch[1].replace(/^"|"$/g, ''));
       }
       var essence = contentType.split(';')[0].trim().toLowerCase();
       if (essence !== 'application/x-www-form-urlencoded') {
@@ -13518,6 +13589,7 @@
     }
     var cloned = new Request(this._zwUrl, cloneInit);
     cloned.headers._guard = this.headers._guard;
+    cloned._zwAutoCt = this._zwAutoCt; // body MIME type 随体克隆（blob() 分流标记同态）
     return cloned;
   };
   // net-api 二期 M2-S3：Body.textStream()（spec #dom-body-textstream）——unusable
