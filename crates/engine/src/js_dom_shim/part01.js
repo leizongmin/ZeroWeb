@@ -14892,7 +14892,16 @@
     // insertAdjacent/textContent= 等 13 处均经此）。集合下次读取时 lazy 重查（_zwHCLiveInvalidate
     // 在 part05 定义，同一 IIFE 作用域；hoisting 使前向引用安全）。
     if (baseRecord && baseRecord.type === 'childList') {
-      var _na36flats = _zwHCLiveInvalidate(baseRecord.addedNodes, baseRecord.removedNodes, sel, handle);
+      // 刀k459（wptfyi-html form_attribute 77F，2026-12-19）：added 侧反链记账**先于**
+      // invalidate——invalidate 窗口内的视图消费方（CE form-owner 解析
+      // `_zwCeFormOwner117`→`_zwPlainWalkEls117` 全文档走查、live 集合 recollection）
+      // 会经 `_childNodeList` 触发 pending overlay merge；merge 的 `link` 判定读
+      // `_zwNodeParent` 反链，旧序（invalidate→记账）在该窗口恒 miss → 条目被
+      // `if (!link) continue` 丢弃且 T84 `_oc` 增量缓存把空结果按桶态固化 → 父
+      // childNodes/firstChild 永盲（WPT 清理循环 `while (parent.firstChild)` 不执行
+      // → 陈旧 form wrapper 宿主视图累加，form_attribute 11 动态子测 ×7 元素=77F）。
+      // 记账先行使窗口内视图与本 turn 树态一致；removed 侧清链保持在 invalidate 后
+      // （语义不变：同 record 移动形态 end state 仍以 delete 收尾）。
       // js-dom M4 R51：同汇流点维护 child→parent 反向链（_zwNodeParent registry 声明于 part01）。
       // added：记父（sel 或 handle，按 mutation 目标）；removed：清链（detached 后 parentNode=null）。
       // fragment flatten 的 addedNodes 已是子节点列表（R47 ceAdded 语义），逐个记录正确。
@@ -14953,6 +14962,7 @@
           }
         }
       }
+      var _na36flats = _zwHCLiveInvalidate(baseRecord.addedNodes, baseRecord.removedNodes, sel, handle);
       var _npR = baseRecord.removedNodes;
       if (_npR) {
         for (var _npJ = 0; _npJ < _npR.length; _npJ++) {
