@@ -31371,7 +31371,7 @@
     var _zwWorkerInterfaces = ['Event', 'EventTarget', 'CustomEvent', 'MessageChannel', 'MessagePort',
       'MessageEvent', 'PromiseRejectionEvent', 'ErrorEvent', 'CloseEvent', 'ProgressEvent',
       'EventSource', 'WebSocket', 'XMLHttpRequest', 'XMLHttpRequestUpload', 'XMLHttpRequestEventTarget',
-      'FormData', 'Blob', 'File', 'FileList', 'FileReader', 'URLSearchParams', 'Path2D', 'TextMetrics',
+      'FormData', 'Blob', 'File', 'FileList', 'FileReader', 'URLSearchParams', 'URLPattern', 'Path2D', 'TextMetrics',
       'DOMException', 'btoa', 'atob', 'Origin',
       // structuredClone（HTML spec StructuredSerialize 全局函数 exposed=(Window,Worker)——
       // structured-clone.any.worker 电池 152F 单根因 self.structuredClone 缺失；
@@ -31545,7 +31545,7 @@
     var _k131Ifaces = ['Event', 'EventTarget', 'CustomEvent', 'MessageChannel', 'MessagePort',
       'MessageEvent', 'PromiseRejectionEvent', 'ErrorEvent', 'CloseEvent', 'ProgressEvent',
       'EventSource', 'WebSocket', 'XMLHttpRequest', 'XMLHttpRequestUpload', 'XMLHttpRequestEventTarget',
-      'FormData', 'Blob', 'File', 'FileList', 'FileReader', 'URLSearchParams', 'Path2D', 'TextMetrics',
+      'FormData', 'Blob', 'File', 'FileList', 'FileReader', 'URLSearchParams', 'URLPattern', 'Path2D', 'TextMetrics',
       'DOMException', 'Origin', 'Response', 'OffscreenCanvas', 'OffscreenCanvasRenderingContext2D',
       'ImageBitmap', 'ImageBitmapRenderingContext', 'ImageData', 'DOMStringList',
       'CacheStorage', 'Cache', 'CanvasGradient', 'CanvasPattern', 'FontFace',

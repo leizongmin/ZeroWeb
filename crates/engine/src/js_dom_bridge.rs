@@ -8770,6 +8770,11 @@ pub fn generate_js_dom_shim() -> &'static str {
         //（part12-18 同制——外层 shim IIFE 锁顶层函数，链尾件只走 globalThis）。
         // spec：https://github.com/WICG/PEPC/blob/main/explainer.md#locking-the-pepc-style
         s.push_str(include_str!("js_dom_shim/part19-pepc.js"));
+        // part20（2026-12-19）：WHATWG URLPattern 标准实现（tokenizer / parser /
+        // component compiler / constructor string parser / test & exec），自包含
+        // IIFE，Window 与 DedicatedWorker 双暴露（part05.js 镜像）。
+        // https://urlpattern.spec.whatwg.org/
+        s.push_str(include_str!("js_dom_shim/part20-urlpattern.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

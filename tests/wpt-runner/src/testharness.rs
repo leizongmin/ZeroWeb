@@ -4354,6 +4354,31 @@ pub const WEBIDL_SUBDIRS: &[&str] = &[
     "webidl/ecmascript-binding/legacy-platform-object",
 ];
 
+/// Run the pinned upstream urlpattern corpus (`urlpattern/` — window +
+/// dedicated worker variants).
+pub fn run_urlpattern_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
+    run_any_js_corpus_subdirs_with_helpers_variants(
+        wpt_root,
+        &["urlpattern"],
+        filter,
+        urlpattern_case_skipped,
+        &[],
+        CorpusRunOptions {
+            extra_forms: true,
+            worker_variants: true,
+            window_lane_by_meta: true,
+            ..CorpusRunOptions::default()
+        },
+    )
+}
+
+fn urlpattern_case_skipped(relative: &str, source: &str) -> bool {
+    if relative.contains("urlpattern-detached-frame-regexp.html") {
+        return true;
+    }
+    (relative.ends_with(".html") || relative.ends_with(".htm")) && !source.contains("testharness")
+}
+
 /// Run the pinned upstream webidl window subset。`.any.js` window 腿经
 /// [`run_any_js_corpus_subdirs`] 包窗通道；`.window.js` 窗体（5 源，wpt.fyi
 /// 分母 `.window.html` 键）按 net-api `extra_forms` 先例开启。worker 腿

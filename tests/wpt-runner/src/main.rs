@@ -735,6 +735,7 @@ fn run_main() {
         "testharness-sanitizer-api" => cmd_testharness_sanitizer_api(&options, filter.as_deref()),
         "testharness-trusted-types" => cmd_testharness_trusted_types(&options, filter.as_deref()),
         "testharness-webidl" => cmd_testharness_webidl(&options, filter.as_deref()),
+        "testharness-urlpattern" => cmd_testharness_urlpattern(&options, filter.as_deref()),
         "testharness-referrer-policy" => cmd_testharness_referrer_policy(&options, filter.as_deref()),
         "testharness-input-events" => cmd_testharness_input_events(&options, filter.as_deref()),
         "testharness-preload" => cmd_testharness_preload(&options, filter.as_deref()),
@@ -2624,6 +2625,14 @@ fn cmd_testharness_trusted_types(options: &CliOptions, filter: Option<&str>) {
 fn cmd_testharness_webidl(options: &CliOptions, filter: Option<&str>) {
     run_observers_cmd(options, filter, |wpt_root, filter| {
         testharness::run_webidl_cases(wpt_root, filter)
+    });
+}
+
+/// `testharness-urlpattern` 子命令 — 跑导入的上游 WHATWG urlpattern corpus
+/// （window + dedicated worker 变体，fetch 走 `fetch-urlpattern-subset.sh`）。
+fn cmd_testharness_urlpattern(options: &CliOptions, filter: Option<&str>) {
+    run_observers_cmd(options, filter, |wpt_root, filter| {
+        testharness::run_urlpattern_cases(wpt_root, filter)
     });
 }
 
