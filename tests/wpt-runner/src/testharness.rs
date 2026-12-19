@@ -7214,7 +7214,7 @@ pub(crate) fn apply_wpt_substitutions_for_page(source: &str, scheme: &str, autho
 }
 
 pub(crate) fn apply_wpt_substitutions(source: &str) -> String {
-    source
+    let substituted = source
         .replace("{{host}}", "wpt.test")
         // s116：{{domains[www]}} = 同 {{host}}（wptserve domains 常量集——referrer
         // strict-policies 的 https 导入臂用；此前 token 字面残留令 URL 解析失效）。
@@ -7252,7 +7252,59 @@ pub(crate) fn apply_wpt_substitutions(source: &str) -> String {
         // WS 栈，`?wpt_flags=h2` 变体排除，token 只落排除分支）。
         .replace("{{ports[ws][0]}}", &crate::ws_fixture::fixture_ws_port().to_string())
         .replace("{{ports[wss][0]}}", &crate::ws_fixture::fixture_wss_port().to_string())
-        .replace("{{ports[h2][0]}}", &crate::ws_fixture::fixture_ws_port().to_string())
+        .replace("{{ports[h2][0]}}", &crate::ws_fixture::fixture_ws_port().to_string());
+    // 刀fetch-metadata-module：`{{uuid()}}` per-occurrence 替换——上游 wptserve
+    // Templater 每次出现独立 uuid4（str(uuid.uuid4())）。此前字面常量键令
+    // fetch/metadata generated module 簇同形 module src 跨脸全等：引擎 module
+    // map 按 URL 命中缓存（fetch a single module script 请求 URL 为 map 键）——
+    // 二次起不触 script fetcher，record-headers 记录不写、页面 retrieve 204 →
+    // 'Failed to query' 全脸红（probe 实证 element-script 两页 mode/dest/user
+    // module 腿、site section 首脸独绿）。普查语料 1840 处出现全部为 per-face
+    // `const key = '{{uuid()}}'` 绑定或独立 preload link 键（.js 语料零出现、
+    // image-and-stash 页 const 承载同值面不破），per-occurrence 替换与上游
+    // 语义一致。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
+    // https://github.com/web-platform-tests/wpt/blob/master/tools/wptserve/wptserve/templater.py
+    let mut out = String::with_capacity(substituted.len());
+    let mut rest: &str = &substituted;
+    while let Some(pos) = rest.find("{{uuid()}}") {
+        out.push_str(&rest[..pos]);
+        out.push_str(&next_wpt_uuid());
+        rest = &rest[pos + 10..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `{{uuid()}}` per-occurrence 生成器——uuid4 形（版本 nibble 4 + variant 10xx
+/// 位形；键为端点不透明串，唯一性为唯一语义面）。熵源 = 系统时钟纳秒 × 进程内
+/// 单调计数双轮 splitmix 混合（std 无随机源、workspace 无 uuid 依赖——最小
+/// 实现；同纳秒调用靠计数分化，无进程内碰撞面）。
+fn next_wpt_uuid() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let mix = |mut z: u64| {
+        z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    };
+    let hi = mix(nanos ^ seq.rotate_left(32));
+    let lo = mix(nanos.swap_bytes() ^ seq.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    let hi = (hi & 0xFFFF_FFFF_FFFF_0FFF) | 0x0000_0000_0000_4000;
+    let lo = (lo & 0x3FFF_FFFF_FFFF_FFFF) | 0x8000_0000_0000_0000;
+    format!(
+        "{:08x}-{:04x}-4{:03x}-{:04x}-{:012x}",
+        hi >> 32,
+        (hi >> 16) & 0xFFFF,
+        hi & 0x0FFF,
+        (lo >> 48) & 0xFFFF,
+        lo & 0x0000_FFFF_FFFF_FFFF
+    )
 }
 
 /// Run one canvas testharness case with `canvas-tests.js` inlined.
@@ -7836,7 +7888,7 @@ fn wpt_data_script_fetcher(
     wpt_root: &std::path::Path,
     doc_referrer_policy: Option<String>,
 ) -> Option<zero_webview::ScriptSourceFetcher> {
-    wpt_data_script_fetcher_with_stash(wpt_root, doc_referrer_policy, None, None, None, None)
+    wpt_data_script_fetcher_with_stash(wpt_root, doc_referrer_policy, None, None, None, None, None)
 }
 
 fn wpt_data_script_fetcher_with_stash(
@@ -7846,6 +7898,7 @@ fn wpt_data_script_fetcher_with_stash(
     cred_cookies: Option<CredentialCookieStash>,
     secfeat_stash: Option<crate::testharness_py_routes::SecurityFeaturesStash>,
     case_page_url: Option<String>,
+    metadata_stash: Option<crate::testharness_py_routes::MetadataStash>,
 ) -> Option<zero_webview::ScriptSourceFetcher> {
     let root = wpt_root.to_path_buf();
     let serve_custom_stash = serve_custom_stash.unwrap_or_else(|| std::sync::Arc::clone(&SERVE_CUSTOM_RESPONSE_STASH));
@@ -7853,6 +7906,10 @@ fn wpt_data_script_fetcher_with_stash(
     // wptfyi-network DC-2 分片一：gen 端点族 stash——与 fetch 桥臂同一调用方 Arc
     //（script.py purge 在 `<script src>`/模块通道发生；None 回落空表）。
     let secfeat_stash = secfeat_stash.unwrap_or_default();
+    // 刀fetch-metadata-module：metadata record-headers 端点族 stash——与 fetch 桥
+    // retrieve 臂同一调用方 Arc（script 车道 record-headers.py 臂记录、页面
+    // fetch retrieve 臂取走；None 回落空表——test 包装/单测零共享）。
+    let metadata_stash = metadata_stash.unwrap_or_default();
     // wptfyi-network DC-2 分片二刀⑤：案页 URL 回落源（data:-wrapper import 面；
     // 缺省 = per-call page_url，单测构造形零扰动）。
     let case_page_url = case_page_url.unwrap_or_default();
@@ -7924,6 +7981,44 @@ fn wpt_data_script_fetcher_with_stash(
                 None => "not found",
             };
             return Ok(format!("window.{id} = '{result}';"));
+        }
+        // 刀fetch-metadata-module：fetch/metadata generated module 簇端点早臂——
+        // record-headers.py 直入 + redirect.py 链入（链落点经
+        // [`metadata_record_chain`] 预解析判定，其余 redirect.py 链维持既有非
+        // scripty 语义零回归）。置于宿主前缀剥离**之前**：跨 host 入口
+        //（{{hosts[alt][]}}/{{hosts[][www]}} 替换值 alt./www. 不在
+        // strip_wpt_host_prefix 允许名单——通用门 Err 先于注册表分派，probe
+        // 实证 element-script.https cross-site/same-site module 腿恒
+        // "Failed to load script"）；同前置先例 check-cookie 臂自带 host 解析。
+        // 置于 `__zw_mtype` intent 臂**之前**：text/json 数据模块 import 的标记
+        // 请求须先记录后分派（import 请求先于 MIME 检查到达端点——intent 臂按
+        // 文件交付接管会断记录观察面，s267/k275 同口径）。语义注记见
+        // [`route_script_metadata_record_headers`]。
+        {
+            let clean = sf_clean_of(src);
+            if (clean == "fetch/metadata/resources/record-headers.py" || clean == "fetch/api/resources/redirect.py")
+                && metadata_record_chain(src).is_some()
+            {
+                let ctx = ScriptRouteCtx {
+                    root: &root,
+                    doc_referrer_policy: &doc_referrer_policy,
+                    serve_custom_stash: &serve_custom_stash,
+                    secfeat_stash: &secfeat_stash,
+                    metadata_stash: &metadata_stash,
+                    case_page_url: if case_page_url.is_empty() {
+                        page_url
+                    } else {
+                        &case_page_url
+                    },
+                };
+                // 刀fetch-metadata-module：本臂零 json intent 消费（handler 忽略
+                // env）——None 占位形同注册表尾通配臂占位（s267 同口径）。
+                let none_intent: Option<(String, String)> = None;
+                let env = ScriptFetchEnv {
+                    json_intent: &none_intent,
+                };
+                return route_script_metadata_record_headers(&ctx, &env, page_url, src, &clean);
+            }
         }
         let path_part = match strip_wpt_host_prefix(src) {
             Some(path) => path,
@@ -8080,6 +8175,7 @@ fn wpt_data_script_fetcher_with_stash(
             doc_referrer_policy: &doc_referrer_policy,
             serve_custom_stash: &serve_custom_stash,
             secfeat_stash: &secfeat_stash,
+            metadata_stash: &metadata_stash,
             case_page_url: if case_page_url.is_empty() {
                 page_url
             } else {
@@ -8178,19 +8274,22 @@ fn wpt_data_script_fetcher_with_stash(
                 // security-hardening M2-s4：`{{GET[name]}}` 模板替换（WPT .sub.js 服务端
                 // 模板面——上游由 .py handler 按请求查询串注入；stylenonce/logTest/
                 // alertAssert 族依赖）。查询参数取自 script src 的 query（`?logs=[]`），
-                // 值做最小百分号解码（[ ]）；无匹配占位符 → 空串（上游缺参语义）。
+                // 值完整百分号解码（upstream wptserve `GET.first` 语义——解码值注入）；
+                // 无匹配占位符 → 空串（上游缺参语义）。刀fetch-metadata-module：最小五项
+                // 解码表不够——es-module 族 `{{GET[moduleId]}}` 参数为
+                // `encodeURIComponent(record URL)` 双编码串（%3A/%2F/%26 残留 → import
+                // specifier 不可解析 → 静态图 DepResolution 失败）；现有 .sub.js 消费
+                // 面（css-module worker `key`、referrer-checker `name`）参数均为无编码
+                // 简单 token，完整解码零扰动。
                 let query = src.split('?').nth(1).unwrap_or("");
                 for pair in query.split('&') {
                     if pair.is_empty() {
                         continue;
                     }
                     let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-                    let decoded = value
-                        .replace("%5B", "[")
-                        .replace("%5D", "]")
-                        .replace("%20", " ")
-                        .replace("%22", "\"")
-                        .replace("%27", "'");
+                    let decoded = percent_encoding::percent_decode_str(value)
+                        .decode_utf8_lossy()
+                        .to_string();
                     out = out.replace(&format!("{{{{GET[{key}]}}}}"), &decoded);
                 }
                 // 残留 `{{GET[...]}}`（查询未提供）→ 空串。
@@ -8266,6 +8365,10 @@ struct ScriptRouteCtx<'a> {
     // 臂消费——与 fetch 桥 xhr.py announce/take 臂同一案级 Arc，见
     // testharness_py_routes::security_features）。
     secfeat_stash: &'a crate::testharness_py_routes::SecurityFeaturesStash,
+    // 刀fetch-metadata-module：metadata record-headers 端点族 stash（script 车道
+    // record-headers.py 臂记录消费——与 fetch 桥 retrieve 臂同一案级 Arc，见
+    // testharness_py_routes::metadata_net）。
+    metadata_stash: &'a crate::testharness_py_routes::MetadataStash,
     // wptfyi-network DC-2 分片二刀⑤：案页 URL（referrer 源回落——引擎 module
     // 装载对嵌套 import 传「导入方脚本 URL」为 page_url；`data:`-URL 脚本发起的
     // import() 按经典脚本 settings 归属文档，referrer 源 = 顶层文档页 URL 而非
@@ -8486,6 +8589,214 @@ fn route_fetchsec_script_worker(
         return Err(format!("non-scripty MIME for script: {clean}"));
     }
     Ok("// nothing to see here\nthis.postMessage('hi')".to_string())
+}
+
+/// URL origin 序列化形（`scheme://authority` 前缀，path/query 剥离）——
+/// [`sf_site_of`] 的比较基元。无 scheme/authority → 空串（不可信语义）。
+fn sf_origin_of(url: &str) -> String {
+    match url.split_once("://") {
+        Some((scheme, rest)) => {
+            let auth = rest.split(['/', '?', '#']).next().unwrap_or("");
+            if auth.is_empty() {
+                String::new()
+            } else {
+                format!("{scheme}://{auth}")
+            }
+        }
+        None => String::new(),
+    }
+}
+
+/// 链 URL 的 clean 路径（authority 剥离 + query/fragment 剥离 + 首 `/` 归一）——
+/// [`metadata_record_chain`] 落点判定用。
+fn sf_clean_of(url: &str) -> String {
+    let after_scheme = match url.split_once("://") {
+        Some((_, rest)) => match rest.find('/') {
+            Some(i) => &rest[i..],
+            None => "",
+        },
+        None => url,
+    };
+    after_scheme
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .trim_start_matches('/')
+        .to_string()
+}
+
+/// Fetch Metadata site 判定——shim `_zwSfSiteOf`（part01.js 刀fetch-metadata 臂）
+/// 的 script 车道 Rust 转写：reqOrigin 非 https → ''（信任门——不可信目的地不发
+/// 头，gen http 页 assert_not_own_property 断言面）；全等 → same-origin；可注册
+/// 域近似（runner 无 PSL——剥 www./www1./www2. 主机前缀）且 scheme 全等 →
+/// same-site；其余 cross-site。
+///   https://w3c.github.io/webappsec-fetch-metadata/#rules-to-set-fetch-metadata-request-headers
+fn sf_site_of(req_origin: &str, base_origin: &str) -> &'static str {
+    if !req_origin.starts_with("https://") {
+        return "";
+    }
+    if req_origin == base_origin {
+        return "same-origin";
+    }
+    let host_of = |origin: &str| -> String {
+        let host = origin.split("://").nth(1).unwrap_or("").split(':').next().unwrap_or("");
+        host.strip_prefix("www1.")
+            .or_else(|| host.strip_prefix("www2."))
+            .or_else(|| host.strip_prefix("www."))
+            .unwrap_or(host)
+            .to_string()
+    };
+    let scheme_eq = base_origin.starts_with("https://");
+    let (req_host, base_host) = (host_of(req_origin), host_of(base_origin));
+    if !req_host.is_empty() && req_host == base_host && scheme_eq {
+        "same-site"
+    } else {
+        "cross-site"
+    }
+}
+
+/// sticky site 下限合并（same-origin < same-site < cross-site，取更严者；空串 =
+/// 不可信跳，不参与合并不复活）——shim `_zwSfStickyMax` 同序。
+fn sf_sticky_max<'a>(a: &'a str, b: &'a str) -> &'a str {
+    if a.is_empty() {
+        return b;
+    }
+    if b.is_empty() {
+        return a;
+    }
+    let rank = |site: &str| match site {
+        "same-origin" => 0,
+        "same-site" => 1,
+        "cross-site" => 2,
+        _ => -1,
+    };
+    if rank(a) >= rank(b) { a } else { b }
+}
+
+/// metadata 记录端点重定向链预解析——`fetch/api/resources/redirect.py?location=`
+/// 逐跳 percent 解码（makeRequestURL 逐层 encodeURIComponent 面），返回请求 URL
+/// 序列（首元素 = 入口 src，尾元素 = 终跳）；落点非 record-headers.py → None
+/// （谓词不命中——其余 redirect.py 链维持既有非 scripty 语义零回归）。≤4 跳同
+/// `__zw_mtype` intent 臂界。
+fn metadata_record_chain(src: &str) -> Option<Vec<String>> {
+    let mut chain = vec![src.to_string()];
+    for _ in 0..4 {
+        let current = chain.last()?;
+        if sf_clean_of(current) != "fetch/api/resources/redirect.py" {
+            break;
+        }
+        let query = current.split('?').nth(1).unwrap_or("");
+        let loc = wpt_query_value(query, "location")?;
+        if !loc.starts_with("http://") && !loc.starts_with("https://") && !loc.starts_with('/') {
+            return None;
+        }
+        chain.push(loc);
+    }
+    let last = chain.last()?;
+    (sf_clean_of(last) == "fetch/metadata/resources/record-headers.py").then_some(chain)
+}
+
+/// 刀fetch-metadata-module：record-headers.py 端点臂（script 车道——module
+/// graph 取回面）。fetch/metadata/generated module 簇（script-module-import-*
+/// /element-script module 腿 ~177F）根因：module 车道经
+/// `__zw_compile_module`/静态图收集落 script fetcher，scripty 门忽略 `?mime=`
+/// → .py 恒非 scripty → Err "Failed to load script"，record 分支不可达 → 页面
+/// retrieve 抛 'Failed to query for recorded headers.' 全脸红。
+///
+/// 本臂三段：①redirect 链解析（[`metadata_record_chain`]）——sticky site 逐跳
+/// 合并（shim 刀fetch-metadata 重定向跳语义镜像：site 只升不降，[CS,*] 链终值
+/// cross-site、[SS,*] 链终值 same-site，element-script.https redirect 矩阵全臂
+/// 实证）；②记录——按 module 请求合成 sec-fetch 头 JSON（mode=cors、dest=script
+/// ——module 脚本 fetch 步骤；site=sticky 终值；storage-access 不入 module 车道
+/// 记录——corpus 断言面见记录段注；终跳非 https → 不发任何头——信任门 + shim
+/// 「不可信落地不受 sticky 复活」同面）写入 `ctx.metadata_stash`（与页面 fetch retrieve 臂同案级 Arc，
+/// key = 终跳 `?key=`，首写胜出）；③分派——`__zw_mtype` 标记（dep collector
+/// 追加在**入口 src** 上，redirect 链不透传）按数据模块语义交付：text → Ok
+///（s250 text 型无 MIME 校验）、json → Ok（body '{}' 合法 JSON，s107 收口形）；
+/// 无标记按 JS MIME 门：scripty essence → Ok（body 参数，缺省 `"\n"`——fetcher
+/// 契约空串承载 Err 不可区分，imported_script.py 同形）、其余 → Err（module
+/// MIME 门语义，无 type 引 JSON MIME URL 应拒判据同形）。
+/// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
+/// https://w3c.github.io/webappsec-fetch-metadata/#rules-to-set-fetch-metadata-request-headers
+fn route_script_metadata_record_headers(
+    ctx: &ScriptRouteCtx,
+    _env: &ScriptFetchEnv,
+    page_url: &str,
+    src: &str,
+    _clean: &str,
+) -> Result<String, String> {
+    let Some(chain) = metadata_record_chain(src) else {
+        // 不可达——表谓词已保证链落点（切片六 6b 迁入注记同形）。
+        return Err(format!("non-scripty MIME for script: {src}"));
+    };
+    let final_url: &str = chain.last().map(String::as_str).unwrap_or(src);
+    let final_query = final_url.split('?').nth(1).unwrap_or("");
+    // sticky site 逐跳合并——基 origin 首跳 = 页面 origin（request's origin 语义），
+    // 次跳起 = 上一跳 URL origin（shim 重定向跳臂同面）。
+    let mut sticky = "";
+    let mut base_origin = sf_origin_of(page_url);
+    for url in &chain {
+        sticky = sf_sticky_max(sticky, sf_site_of(&sf_origin_of(url), &base_origin));
+        base_origin = sf_origin_of(url);
+    }
+    // `__zw_mtype` 标记取入口 src（dep collector 追加位，redirect 链不透传）——
+    // 记录 dest 派生与分派共用（text/json 数据模块 sec-fetch-dest = 模块类型，
+    // script-text-module-import-static.https「sec-fetch-dest」腿期望 ["text"]、
+    // json 页 ["json"]——dest 随目标模块类型非恒 script）。
+    let src_query = src.split('?').nth(1).unwrap_or("");
+    let mtype = wpt_query_value(src_query, "__zw_mtype");
+    // 记录——信任门只决定 sec-fetch 键是否入 JSON（不可信落地不发头，gen http 页
+    // assert_not_own_property 断言面），记录本体恒写（retrieve 200 门——缺记录
+    // 204 → helper retrieve 抛错全脸红）。storage-access 不入 module 车道记录：
+    // script-module-import-*.https「Cross-site」腿 assert_not_own_property（module
+    // 脚本取回不发 storage-access——classic 脚本同面发 none，element-script.https
+    // 「Cross-site, no attributes」own_property 断言，fetch 车道记录臂同形）——
+    // 请求器语义差异随请求器，非 site 值派生面。
+    // https://w3c.github.io/webappsec-fetch-metadata/#rules-to-set-fetch-metadata-request-headers
+    if let Some(key) = wpt_query_value(final_query, "key").filter(|k| !k.is_empty()) {
+        let mut record = serde_json::Map::new();
+        if base_origin.starts_with("https://") {
+            let dest = match mtype.as_deref() {
+                Some("text") => "text",
+                Some("json") => "json",
+                _ => "script",
+            };
+            record.insert("sec-fetch-dest".to_string(), serde_json::json!([dest]));
+            record.insert("sec-fetch-mode".to_string(), serde_json::json!(["cors"]));
+            record.insert("sec-fetch-site".to_string(), serde_json::json!([sticky]));
+        }
+        let json = serde_json::Value::Object(record).to_string();
+        if let Ok(mut stash) = ctx.metadata_stash.lock() {
+            stash.entry(key).or_insert(json);
+        }
+    }
+    // 分派——mime/body 取终跳（makeRequestURL 参数位）。
+    let body_param = wpt_query_value(final_query, "body").unwrap_or_default();
+    if mtype.as_deref() == Some("text") {
+        // s250：text 数据模块无 MIME 校验，空体合法（collect_module_deps text 豁免
+        // 同面）——交付 body 参数原样。
+        return Ok(body_param);
+    }
+    if mtype.as_deref() == Some("json") {
+        // s107：json 数据模块——body 参数（corpus '{}'）即 JSON 体，由 dep
+        // collector 合法性校验 + default 导出合成收口。
+        return Ok(body_param);
+    }
+    let essence = wpt_query_value(final_query, "mime")
+        .unwrap_or_default()
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if mime_is_scripty(&essence) {
+        return Ok(if body_param.is_empty() {
+            "\n".to_string()
+        } else {
+            body_param
+        });
+    }
+    Err(format!("non-scripty MIME for script: {src}"))
 }
 
 fn route_script_module_fetch_tester(
@@ -10257,7 +10568,7 @@ fn run_canvas_worker_case(wpt_root: &Path, harness_source: &str, relative: &str)
 /// 既有单测签名面——回落进程级静态 stash（见 [`SERVE_CUSTOM_RESPONSE_STASH`]）。
 #[cfg(test)]
 fn wpt_data_fetch_handler(wpt_root: &std::path::Path) -> Option<zero_engine::fetch_bridge::FetchHandler> {
-    wpt_data_fetch_handler_with_stash(wpt_root, None, None, None)
+    wpt_data_fetch_handler_with_stash(wpt_root, None, None, None, None)
 }
 
 /// reftest 脚本沙箱 fetch 桥复用入口（s304）——无 stash 变体（进程级静态 stash 回落，
@@ -10265,7 +10576,7 @@ fn wpt_data_fetch_handler(wpt_root: &std::path::Path) -> Option<zero_engine::fet
 pub(crate) fn reftest_mutation_fetch_handler(
     wpt_root: &std::path::Path,
 ) -> Option<zero_engine::fetch_bridge::FetchHandler> {
-    wpt_data_fetch_handler_with_stash(wpt_root, None, None, None)
+    wpt_data_fetch_handler_with_stash(wpt_root, None, None, None, None)
 }
 
 fn wpt_data_fetch_handler_with_stash(
@@ -10273,6 +10584,7 @@ fn wpt_data_fetch_handler_with_stash(
     serve_custom_stash: Option<ServeCustomResponseStash>,
     cred_cookies: Option<CredentialCookieStash>,
     secfeat_stash: Option<crate::testharness_py_routes::SecurityFeaturesStash>,
+    metadata_stash: Option<crate::testharness_py_routes::MetadataStash>,
 ) -> Option<zero_engine::fetch_bridge::FetchHandler> {
     let root = wpt_root.to_path_buf();
     // s338：credentials 判据面 cookie 表——案级共享（set-cookie.py fetch 臂写入、
@@ -10339,8 +10651,11 @@ fn wpt_data_fetch_handler_with_stash(
     // 上游 wptserve server.stash 语义 1:1。record-headers.py 全头记录与
     // record-header.py 四字段记录共享同一表——键为 uuid 案内唯一。handler
     // per-case 构建，案内键自清、跨案零泄漏，同 beacon_stash 先例；端点臂语义
-    // 注记见 testharness_py_routes::metadata_net）。
-    let metadata_stash: crate::testharness_py_routes::MetadataStash = std::sync::Arc::default();
+    // 注记见 testharness_py_routes::metadata_net）。刀fetch-metadata-module：与
+    // script fetcher record-headers.py 臂共享调用方传入的同一案级 Arc（module
+    // graph 记录 + 页面 fetch retrieve 跨通道取值）；None 回落案内空表——test
+    // 包装/单测零共享。
+    let metadata_stash = metadata_stash.unwrap_or_default();
     // wptfyi-network DC-2 刀range-shard：fetch/range/resources/ 端点族的案级
     // stash（uuid 键 → 值；long-wav.py 记录 / stash-take.py 取走共享——上游
     // wptserve server.stash `/fetch/range/` path 域语义 1:1。键为 uuid 案内唯一，
@@ -11481,6 +11796,10 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
     // testharness_py_routes::security_features 全局单例注）。
     let secfeat_stash: crate::testharness_py_routes::SecurityFeaturesStash =
         crate::testharness_py_routes::global_stash().clone();
+    // 刀fetch-metadata-module：metadata record-headers 端点族案级 stash——fetch 桥
+    //（retrieve 臂）与 script fetcher（record-headers.py module graph 记录臂）两
+    // 通道同一 Arc，每案新建（跨案泄漏面自清，同 secfeat_stash 案级口径）。
+    let metadata_stash: crate::testharness_py_routes::MetadataStash = std::sync::Arc::default();
     // wptfyi-network DC-2 分片二刀⑤：页锚/文档政策前置算——图片源 fetcher
     //（config 段）与 script fetcher 双通道同源消费（页锚 = config 段后
     // prepare_document_state 同形；meta 政策 = [extract_meta_referrer_policy]
@@ -11538,6 +11857,7 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
             Some(std::sync::Arc::clone(&serve_custom_stash)),
             Some(std::sync::Arc::clone(&cred_cookies)),
             Some(std::sync::Arc::clone(&secfeat_stash)),
+            Some(std::sync::Arc::clone(&metadata_stash)),
         ),
         // R34xx（G6）：.worker.js 变体 + worker importScripts 的脚本源。
         script_source_fetcher: wpt_data_script_fetcher_with_stash(
@@ -11548,6 +11868,9 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
             Some(secfeat_stash),
             // 刀⑤ face A：案页 URL 回落源（data:-wrapper import 面）。
             Some(format!("{page_scheme}://{page_authority}/{case_name}")),
+            // 刀fetch-metadata-module：record-headers 臂案级共享（retrieve 通道
+            // 同一 Arc）。
+            Some(std::sync::Arc::clone(&metadata_stash)),
         ),
         // s256（动态 import 延迟决议）：native 通道外链 module 取回延迟——trickle
         // 管道（`?pipe=trickle(dN)`）建模为真实网络秒级延迟。runner 同步 fetcher
@@ -17562,11 +17885,19 @@ mod tests {
             None,
             Some(std::sync::Arc::clone(&stash)),
             None,
+            None,
         )
         .unwrap();
-        let fetcher =
-            wpt_data_script_fetcher_with_stash(Path::new("/nonexistent-wpt-root"), None, None, Some(stash), None, None)
-                .unwrap();
+        let fetcher = wpt_data_script_fetcher_with_stash(
+            Path::new("/nonexistent-wpt-root"),
+            None,
+            None,
+            Some(stash),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
         let make_req = |url: String| zero_engine::fetch_bridge::FetchRequest {
             url,
             method: "GET".to_string(),
