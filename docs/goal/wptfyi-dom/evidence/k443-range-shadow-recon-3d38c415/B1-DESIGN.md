@@ -1,7 +1,7 @@
 # B1 成刀设计：setBaseAndExtent in-doc 门 shadow-including root 放宽（seat 3d38c415，2026-12-19）
 
 - 前置：k443 落库后成刀（同触 part06.js，hunk 域不相交仍按窗序避让）；根因与修形见同目录 [RECON.md](RECON.md) 簇 B1。
-- 病灶（HEAD 行号实勘订正，2026-12-19）：`crates/engine/src/js_dom_shim/part06.js:21319/21321` setBaseAndExtent 的两条 inline 上行循环（`while (_c …) { if (_c === globalThis.document) … _c = _c.parentNode; }`）纯 parentNode 上行判 `_inDocA`/`_inDocF`，shadow 内节点上行止于 ShadowRoot（spec parentNode=null）永不上达 document → 21323 `if (!_inDocA || !_inDocF) { this._ranges = []; … }` 静默清空 → `getRangeAt(0)` 抛。（`_zwNodeContains` 同构 helper 在 part03.js:22655 供其他站点用，本站点未走它。）
+- **病灶（v2 订正 2026-12-19 06:3x，seat 3d38c415——v1「实勘订正」被作用域分析推翻）**：v1 称病灶＝else 分支两条 inline 上行循环（21319/21321）且「本站点未走 `_zwNodeContains`」——错误，系对 part06:21314 `typeof _zwNodeContains === 'function'` 守卫的静态误读。作用域证据链：①part01.js 首行 `(function() {` 开外层 IIFE、js_dom_bridge.rs（~8587）注释「part07 闭合外层 IIFE」⇒ part01–06 同一函数作用域；②part03:22654 `function _zwNodeContains` 2 空格缩进＝IIFE 顶层声明，提升后 part06 可见；③part05/part06 多处无守卫裸调用实际工作＝行为级证明。⇒ 守卫恒真，**活病灶＝helper 分支 21315–21316 两个 `_zwNodeContains(globalThis.document, …)` 调用**（helper 纯 parentNode 上行在 ShadowRoot 断链 → `_inDocF=false` → 21323 清 ranges）。按 v1 落点只改 else 分支＝改死代码＝刀静默无效。原 master.md 侦察条目「走 _zwNodeContains」正确；else 分支 21319/21321 是同缺陷死代码，同刀以同 helper 替换防复活。
 
 ## 修形（一门，三 op 免费成立）
 

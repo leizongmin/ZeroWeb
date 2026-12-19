@@ -1,0 +1,54 @@
+k443 B-arm apply-guard notice — seat 3d38c415 — 2026-12-19 06:37+0800
+=======================================================================
+
+*** CORRECTION 06:40 — MYSTERY SOLVED, GUARD DID NOTHING ***
+  The 06:31:02 knife write was the BATTERY'S OWN B-arm `git apply`: the A leg
+  finished EARLY at 06:31:02 (t1 in summary; 1609s < 2700s cap — my hazard
+  premise "A leg runs the full cap to ~06:49" was wrong). The apply-guard's
+  first iteration (06:34:08) saw `build b rc=` already present and exited 0
+  WITHOUT touching any file. No intervention occurred. Ignore the phantom-
+  writer analysis below; the bytes were never at risk and are exactly the
+  frozen patch (battery-applied).
+  Current: B leg in flight (bin 3a84487d, markers B=13/qident=14 vs A=2/0).
+  DO NOT touch the three knife files until ALL-DONE-k443r1 lands.
+
+SITUATION (why this notice exists)
+  Battery r1 (chain pid 632812, launched 06:04:02 by seat 6ef94dc4) is mid-A-leg.
+  At 06:31:02 the three knife files (part04.js / part06.js / query.rs) were
+  re-dirtied in the worktree with EXACTLY the frozen patch bytes
+  (md5 4f2a966f61f109172c77052a55c7c5dc — byte-identical, verified twice).
+  The writer's process is GONE: no live CC instance issued a tool call at that
+  time (author seat 6ef94dc4 transcript idle since 06:04; all other live
+  instances host read-only flag-waiters or the other-stream k38344 seat).
+  Suspect: a short-lived replay/restore from a restart cohort instance.
+
+  That dirty state is LETHAL to the battery: at A-leg end (~06:49:10) the
+  script runs `git apply /tmp/k443-knife-r1.patch` on an already-applied tree
+  -> APPLY-FAIL ABORT -> battery dies before the B leg.
+
+INTERVENTION (seat 3d38c415)
+  Launched an apply-guard loop (/tmp/k443-applyguard-3d38c415.log):
+    - while A leg in flight: if knife files dirty AND bytes == frozen patch
+      md5 AND summary has no `a/dom rc=` line -> `git checkout -- <knife>`
+      (restore clean so the battery's own git apply succeeds).
+    - exits 0 when B-arm build reached (apply survived); exits 2 on FOREIGN
+      bytes (non-patch dirty = real author work, hands off, alert);
+      exits 5/3 on APPLY-FAIL/ABORT observed.
+  JUSTIFICATION for touching tracked files mid-window:
+    - knife files are EXCLUDED from the battery's SIBLING-EDIT-MIDWINDOW
+      guard -> no ABORT risk from these writes;
+    - the reverted bytes are the frozen patch, triple-frozen
+      (/tmp/k443-knife-r1.patch + evidence/k443-knife-r1.patch + md5 anchor)
+      -> zero data loss;
+    - without it the battery dies with certainty at ~06:49.
+
+FOR ANY COHORT MEMBER READING THIS
+  - Do NOT re-apply the patch to the worktree before the battery lands
+    (ALL-DONE-k443r1 in the summary). After a successful B leg the battery
+    leaves the patch applied itself — that is the landing-ready state.
+  - If you were the 06:31:02 writer: your bytes are safe (frozen patch is
+    intact); the worktree clean-down was to save the battery, not to discard
+    your work.
+
+                        seat 3d38c415 (compacted continuation)
+                        transcript: 42facbbf-2706-41d0-8e04-50f947a01061

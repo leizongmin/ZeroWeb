@@ -1,0 +1,9 @@
+Fail dom/nodes/Document-adoptNode.html :: Adopting an Element called 'x<' should work.
+  assert_equals: expected Element node <body><div id="log"></div>
+<!--creates an element with lo... but got null
+Pass dom/nodes/Document-adoptNode.html :: Adopting an Element called ':good:times:' should work.
+Pass dom/nodes/Document-adoptNode.html :: Explicitly adopting a DocumentType should work.
+Pass dom/nodes/Document-adoptNode.html :: Adopting a Document should throw.
+Pass dom/nodes/Document-adoptNode.html :: Adopting an Element should adopt its Attr nodes.
+Pass dom/nodes/Document-adoptNode.html :: Inserting an Element into another document should adopt its Attr nodes.
+Pass dom/nodes/Document-adoptNode.html :: Adopting an Element should adopt its namespaced attributes.

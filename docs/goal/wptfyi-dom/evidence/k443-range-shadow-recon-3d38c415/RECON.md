@@ -18,7 +18,7 @@
 
 页：`Range-extractContents-around-shadow.tentative.html` 2F、`Range-deleteContents-around-shadow.tentative.html` 2F、`Range-cloneContents-around-shadow.tentative.html` 2F。四页同构：`getSelection().setBaseAndExtent(light 文本, offset, shadow 内文本, offset)` → `getRangeAt(0)` → extract/delete/clone 断言。
 
-- 根因（已证；行号与机制 2026-12-19 实勘订正）：`part06.js:21319/21321` setBaseAndExtent 的两条 inline parentNode 上行循环（`_inDocA`/`_inDocF` 判定，未走 part03.js:22655 的 `_zwNodeContains` helper）。shadow 内节点上行链止于 ShadowRoot（spec parentNode = null），永不到 document → `_inDocF=false` → 21323 `this._ranges = []` 静默清空 → `getRangeAt(0)` 抛 → 外层 test 全红（fset 无内层子行名，与外层失败形态吻合）。
+- 根因（已证；**v2 订正 2026-12-19：病灶＝helper 分支 21315–21316 的 `_zwNodeContains` 调用，非 else 分支 inline 循环**——21314 `typeof` 守卫恒真（part01–06 同 IIFE 作用域＋part03:22654 顶层声明提升＋他站点裸调用行为证明），v1「实勘订正」的「未走 helper」系静态误读；helper 纯 parentNode 上行在 ShadowRoot 断链 → `_inDocF=false` → 21323 `this._ranges = []` 静默清空 → `getRangeAt(0)` 抛 → 外层 test 全红。else 分支 21319/21321 为同缺陷死代码，同刀替换防复活）。
 - spec 语义：判定应为 **shadow-including root** 同树（shadow 内节点属于 document 的 node tree）；detached 拒绝面（WPT detachedPara 域）必须保留——只对「上行遇 ShadowRoot 跳 host」放宽，不能放开真 detached。
 - 修后语义自洽性：跨树 range 的 JS extract/delete/clone 走 cac（parentNode 链）找不到公共祖先 → covered 集空 → 空转返回空 frag 且不抛——**恰为 tentative 页期望**（shadow 不动、DOM 不动、frag 空）。故 B1 预期只改 in-doc 门一处（+ShadowRoot→host 跳），三条 op 语义免费成立。
 - 注意：`_zwRangeBpAfter` 跨树比较结果不影响空转结果；`_zwAttachCharacterDataMethods` 族不涉。

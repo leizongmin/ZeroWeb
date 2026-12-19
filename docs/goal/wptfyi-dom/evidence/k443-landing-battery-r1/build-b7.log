@@ -1,0 +1,6 @@
+Running as unit: run-p630947-i631571.scope; invocation ID: 2d701e26f9024df1ba06ad10add6e3dd
+   Compiling zero-engine v0.1.0 (/home/lei/work/ZeroWeb-3/crates/engine)
+   Compiling zero-page-runtime v0.1.0 (/home/lei/work/ZeroWeb-3/crates/page-runtime)
+   Compiling zero-webview v0.1.0 (/home/lei/work/ZeroWeb-3/crates/webview)
+   Compiling zero-wpt-runner v0.1.0 (/home/lei/work/ZeroWeb-3/tests/wpt-runner)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.37s
