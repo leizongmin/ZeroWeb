@@ -1810,7 +1810,12 @@
             } else if (refS) {
               try { mgPrev = refS.previousSibling || null; } catch (_eMgR) { mgPrev = null; }
             } else if (afterModeS) {
-              try { mgPrev = afterRefS.previousSibling || null; } catch (_eMgA) { mgPrev = null; }
+              // after 位锚为空（target 是末子）时插入臂 insertBefore(n, null)＝
+              // 尾插——合并锚镜像有效插入点前邻＝container.lastChild，与上方
+              // else 臂同形；照读 afterRefS.previousSibling 对 null 抛＝零合并
+              //（streamAfterHTML 文本分裂 expected 1 got 2 根因）。
+              // https://html.spec.whatwg.org/multipage/parsing.html#flush-pending-text
+              try { mgPrev = afterRefS ? (afterRefS.previousSibling || null) : (st.container.lastChild || null); } catch (_eMgA) { mgPrev = null; }
             } else if (pos !== 'prepend') {
               try { mgPrev = st.container.lastChild || null; } catch (_eMgC) { mgPrev = null; }
             }

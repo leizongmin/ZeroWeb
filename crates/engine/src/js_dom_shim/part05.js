@@ -3196,6 +3196,24 @@
     var doc = _makeDetachedDocument(undefined);
     var _r115WinRef = null; // defaultView 槽（_zwMakeIframeWin 建后回填）
     doc._zwMarkup = String(markup || '');
+    // 刀k460（wptfyi-dom s1 B）：iframe 文档 quirks 模式按源串 DOCTYPE 判——
+    // 与 part03 parseHTMLUnsafe k290 同判据（DOCTYPE name=='html' → CSS1Compat，
+    // 否则 BackCompat），读面即 detached 工厂 compatMode getter 的
+    // `__zwCompatK290` 槽。此前槽不置位＝缺省 CSS1Compat：about:blank（markup
+    // '' 无 DOCTYPE＝quirks）与无 DOCTYPE srcdoc/data: 交付的 compatMode 断言
+    // 失真，且 part15 quirksS 流会话解析旗（container.ownerDocument.compatMode
+    // 判 BackCompat）恒假＝quirks 文档内 stream 解析走 no-quirks（
+    // stream-fragment-context §9 expected "BackCompat" got "CSS1Compat" 根因；
+    // document.write close() k121 重建随流串同判据自动覆盖）。XML/SVG kind
+    // 无 quirks 模式（R81 恒 CSS1Compat）不盖。
+    // FIXME: legacy/limited-quirks DOCTYPE 形未实现（同 k290 FIXME 口径）。
+    // https://html.spec.whatwg.org/multipage/browsers.html#initialise-the-document-object
+    if (kind === 'html') {
+      try {
+        var _r115dtCm = _zwK14ExtractDoctype(String(markup || ''));
+        doc.__zwCompatK290 = (_r115dtCm && String(_r115dtCm.name || '').toLowerCase() === 'html') ? 'CSS1Compat' : 'BackCompat';
+      } catch (_eR115Cm) {}
+    }
     doc.__r115SetWin = function (w) { _r115WinRef = w; };
     // navigation-compat M3：iframe 子文档的 doc.location——browsing context 内文档
     // 的 location 非空（spec html.spec.whatwg.org/multipage/nav-history-apis.html
