@@ -27501,26 +27501,105 @@
     var n2 = v == null || v === '' ? NaN : Number(v);
     return isFinite(n2) ? n2 : dflt;
   };
-  // 继承属性最近值（pointer-events/visibility）——属性面就近祖先回溯。
-  var _zwSvgHitInherited = function (el, attr, dflt) {
-    var v = null, n2 = el;
+  var _zwSvgHitLenPx = function (raw, fontSize, dflt) {
+    if (raw == null) return dflt;
+    var s = String(raw).trim();
+    if (!s) return dflt;
+    // 取首长度（SVG text x/y/dx/dy 可为列表，首值对应起始字形）
+    var m = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(px|em|rem|pt|pc|in|cm|mm|%)?/i.exec(s);
+    if (!m) return dflt;
+    var n2 = Number(m[1]);
+    if (!isFinite(n2)) return dflt;
+    var u = (m[2] || '').toLowerCase();
+    if (u === 'em' || u === 'rem') return n2 * fontSize;
+    if (u === 'pt') return n2 * (96 / 72);
+    if (u === 'pc') return n2 * 16;
+    if (u === 'in') return n2 * 96;
+    if (u === 'cm') return n2 * (96 / 2.54);
+    if (u === 'mm') return n2 * (96 / 25.4);
+    return n2;
+  };
+  var _zwSvgHitInlineProp = function (el, prop) {
+    try {
+      var st = el.getAttribute('style');
+      if (!st) return '';
+      var parts = String(st).split(';');
+      var hit = '';
+      for (var i = 0; i < parts.length; i++) {
+        var idx = parts[i].indexOf(':');
+        if (idx < 0) continue;
+        if (parts[i].slice(0, idx).trim().toLowerCase() === prop) {
+          hit = parts[i].slice(idx + 1).replace(/!important/i, '').trim();
+        }
+      }
+      return hit;
+    } catch (_eHIp) { return ''; }
+  };
+  var _zwSvgHitGcs = function (el, gcsCache) {
+    if (!gcsCache || typeof getComputedStyle !== 'function') return null;
+    for (var i = 0; i < gcsCache.length; i += 2) {
+      if (gcsCache[i] === el) return gcsCache[i + 1];
+    }
+    var cs = null;
+    try { cs = getComputedStyle(el); } catch (_eHcs) { cs = null; }
+    gcsCache.push(el, cs);
+    return cs;
+  };
+  // 继承属性解析（SVG2 interact.html §PointerEventsProp + presentation attributes）：
+  // 优先内联 style →（含样式表时）computed style 非缺省值 → presentation attribute → 祖先链继承。
+  var _zwSvgHitInherited = function (el, attr, dflt, hasCss, gcsCache) {
+    var n2 = el;
+    var cssDflt = attr === 'pointer-events' ? 'auto'
+      : attr === 'visibility' ? 'visible'
+      : attr === 'fill' ? 'rgb(0, 0, 0)'
+      : attr === 'stroke' ? 'none'
+      : '';
     while (n2) {
       if (typeof n2.getAttribute === 'function') {
-        try { v = n2.getAttribute(attr); } catch (_eHI) { v = null; }
-        if (v != null && v !== '') return String(v);
+        var iv = _zwSvgHitInlineProp(n2, attr);
+        if (iv) return iv;
+        var av = null;
+        try { av = n2.getAttribute(attr); } catch (_eHI) { av = null; }
+        if (av != null && av !== '') return String(av).trim();
+        if (hasCss && n2 === el) {
+          var cs = _zwSvgHitGcs(el, gcsCache);
+          if (cs && typeof cs.getPropertyValue === 'function') {
+            var cv = '';
+            try { cv = String(cs.getPropertyValue(attr) || '').trim(); } catch (_eHCv) {}
+            if (cv && cv.toLowerCase() !== cssDflt && cv.toLowerCase() !== 'initial') return cv;
+          }
+        }
       }
       n2 = (n2.parentNode && typeof n2.parentNode.getAttribute === 'function') ? n2.parentNode : null;
     }
     return dflt;
   };
-  // transform 属性 → {a,b,c,d,e,f}（x' = a x + c y + e；y' = b x + d y + f）。
-  // 文法 per SVG2 §types：translate/rotate/scale/matrix/skewX/skewY，列表左到
-  // 右后乘；未知命令/括号失衡 → 已解析前缀截断（§PathData 错误处理同口径）。
-  var _zwSvgHitTransform = function (el) {
-    var s = '';
-    try { s = String(el.getAttribute('transform') || ''); } catch (_eHTa) { return null; }
-    if (!s) return null;
+  var _zwSvgHitDisplayNone = function (el, hasCss, gcsCache) {
+    var n2 = el;
+    while (n2 && typeof n2.getAttribute === 'function') {
+      try {
+        if (String(n2.getAttribute('display') || '').trim().toLowerCase() === 'none') return true;
+        if (_zwSvgHitInlineProp(n2, 'display').toLowerCase() === 'none') return true;
+        if (hasCss) {
+          var cs = _zwSvgHitGcs(n2, gcsCache);
+          if (cs && typeof cs.getPropertyValue === 'function') {
+            if (String(cs.getPropertyValue('display') || '').trim().toLowerCase() === 'none') return true;
+          }
+        }
+      } catch (_eHDn) {}
+      var tg = '';
+      try { tg = String(n2.tagName || '').toLowerCase(); } catch (_eHDt) {}
+      if (tg === 'svg') break;
+      n2 = (n2.parentNode && typeof n2.parentNode.getAttribute === 'function') ? n2.parentNode : null;
+    }
+    return false;
+  };
+  // transform 字符串 → {a,b,c,d,e,f}（x' = a x + c y + e；y' = b x + d y + f）。
+  // 文法 per SVG2 §types + CSS Transforms：translate/rotate/scale/matrix/skewX/skewY。
+  var _zwSvgHitParseTransformStr = function (s) {
+    if (!s || s === 'none') return null;
     var m = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+    var any = false;
     var i = 0, n2 = s.length;
     var _scan = function () {
       while (i < n2 && (s.charAt(i) === ' ' || s.charAt(i) === ',' || s.charAt(i) === '\t' || s.charAt(i) === '\n' || s.charAt(i) === '\r')) i++;
@@ -27535,7 +27614,14 @@
         else if ((ch2 === 'e' || ch2 === 'E') && i + 1 < n2 && (s.charAt(i + 1) === '-' || s.charAt(i + 1) === '+' || ((s.charAt(i + 1) >= '0' && s.charAt(i + 1) <= '9')))) i += 2;
         else break;
       }
-      return i === st ? NaN : Number(s.slice(st, i));
+      var num = i === st ? NaN : Number(s.slice(st, i));
+      // 跳过 CSS 单位后缀（如 px / deg / rad）
+      while (i < n2) {
+        var u = s.charAt(i);
+        if ((u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || u === '%') i++;
+        else break;
+      }
+      return num;
     };
     var _mul = function (m1, t) {
       return { a: m1.a * t.a + m1.c * t.b, b: m1.b * t.a + m1.d * t.b,
@@ -27547,7 +27633,7 @@
       if (i >= n2) break;
       var ch = s.charAt(i), name = '';
       if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'))) break;
-      while (i < n2) { ch = s.charAt(i); if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) { name += ch; i++; } else break; }
+      while (i < n2) { ch = s.charAt(i); if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')) { name += ch; i++; } else break; }
       _scan();
       if (s.charAt(i) !== '(') break;
       i++;
@@ -27573,15 +27659,55 @@
       else if (name === 'skewY') t = { a: 1, b: Math.tan((args[0] || 0) * D), c: 0, d: 1, e: 0, f: 0 };
       else break;
       m = _mul(m, t);
+      any = true;
     }
-    return m;
+    return any ? m : null;
+  };
+  var _zwSvgHitMul = function (m1, t) {
+    return { a: m1.a * t.a + m1.c * t.b, b: m1.b * t.a + m1.d * t.b,
+             c: m1.a * t.c + m1.c * t.d, d: m1.b * t.c + m1.d * t.d,
+             e: m1.a * t.e + m1.c * t.f + m1.e, f: m1.b * t.e + m1.d * t.f + m1.f };
+  };
+  var _zwSvgHitTransform = function (el, hasCss, gcsCache) {
+    var scaleM = null, tfM = null;
+    var hasInline = false;
+    try { hasInline = !!el.getAttribute('style'); } catch (_eHTi) {}
+    if (hasCss || hasInline) {
+      var cs = _zwSvgHitGcs(el, gcsCache);
+      var scStr = _zwSvgHitInlineProp(el, 'scale');
+      if (!scStr && cs && typeof cs.getPropertyValue === 'function') {
+        try { scStr = String(cs.getPropertyValue('scale') || '').trim(); } catch (_eHSc) {}
+      }
+      if (scStr && scStr !== 'none') {
+        var sp = scStr.split(/\s+/);
+        var sx = parseFloat(sp[0]), sy = sp.length > 1 ? parseFloat(sp[1]) : sx;
+        if (isFinite(sx) && isFinite(sy)) {
+          scaleM = { a: sx, b: 0, c: 0, d: sy, e: 0, f: 0 };
+        }
+      }
+      var tfStr = '';
+      if (cs && typeof cs.getPropertyValue === 'function') {
+        try { tfStr = String(cs.getPropertyValue('transform') || '').trim(); } catch (_eHTf) {}
+      }
+      if ((!tfStr || tfStr === 'none') && hasInline) {
+        tfStr = _zwSvgHitInlineProp(el, 'transform');
+      }
+      if (tfStr && tfStr !== 'none') {
+        tfM = _zwSvgHitParseTransformStr(tfStr);
+      }
+    }
+    if (!tfM) {
+      var s = '';
+      try { s = String(el.getAttribute('transform') || ''); } catch (_eHTa) { s = ''; }
+      if (s) tfM = _zwSvgHitParseTransformStr(s);
+    }
+    if (scaleM && tfM) return _zwSvgHitMul(scaleM, tfM);
+    return scaleM || tfM;
   };
   // 元素用户空间 ← 视口点：祖先链收集后自根向叶复合局部矩阵（M = L_外 · … · L_元
-  // 素，左乘）。最外层 svg（链中下标最小者）局部 = gBCR left/top 平移 ∘ transform
-  // 属性（runner 有 body 8px margin 偏移，gBCR 是唯一 client 基准源）；嵌套 svg
-  // 局部 = x/y 平移 ∘ transform 属性（shim gBCR 不含嵌套 x/y，不可用）；其余元素
-  // = transform 属性。返回逆映射参数或 null（奇异矩阵）。
-  var _zwSvgHitToUser = function (el) {
+  // 素，左乘）。rootRectCache 缓存每次 _zwSvgHitSel 调用内的最外层 svg gBCR，避免同一次
+  // 命中查询重复跨桥。返回逆映射参数及 CTM 轴向缩放 (sx, sy)（供 non-scaling-stroke）。
+  var _zwSvgHitToUser = function (el, hasCss, gcsCache, rootRectCache) {
     var chain = [], n2 = el;
     while (n2 && typeof n2.getAttribute === 'function') {
       var tg = '';
@@ -27594,30 +27720,40 @@
       if (chain[si].svg) { rootIdx = si; break; }
     }
     var m = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+    var rootW = 0, rootH = 0;
     for (var ci = 0; ci < chain.length; ci++) {
       var node = chain[ci].el, isSvg = chain[ci].svg, L = null;
       if (isSvg && ci === rootIdx) {
-        var gx = 0, gy = 0;
-        try {
-          var gr = node.getBoundingClientRect ? node.getBoundingClientRect() : null;
-          if (gr && isFinite(gr.left) && isFinite(gr.top)) { gx = gr.left; gy = gr.top; }
-        } catch (_eUTr) {}
+        var gx = 0, gy = 0, gr = null;
+        if (rootRectCache) {
+          for (var ri = 0; ri < rootRectCache.length; ri += 2) {
+            if (rootRectCache[ri] === node) { gr = rootRectCache[ri + 1]; break; }
+          }
+          if (!gr) {
+            try { gr = node.getBoundingClientRect ? node.getBoundingClientRect() : null; } catch (_eUTr) { gr = null; }
+            rootRectCache.push(node, gr || { left: 0, top: 0, width: 0, height: 0 });
+          }
+        } else {
+          try { gr = node.getBoundingClientRect ? node.getBoundingClientRect() : null; } catch (_eUTr2) { gr = null; }
+        }
+        if (gr && isFinite(gr.left) && isFinite(gr.top)) { gx = gr.left; gy = gr.top; rootW = gr.width || 0; rootH = gr.height || 0; }
         L = { a: 1, b: 0, c: 0, d: 1, e: gx, f: gy };
-      } else if (isSvg) {  // 嵌套 svg：x/y 平移（viewBox 比例 FIXME(svg-compat M3)）
+      } else if (isSvg) {
         L = { a: 1, b: 0, c: 0, d: 1, e: _zwSvgHitNum(node, 'x', 0), f: _zwSvgHitNum(node, 'y', 0) };
       }
-      var tr = _zwSvgHitTransform(node);
-      if (tr) L = L ? { a: L.a * tr.a + L.c * tr.b, b: L.b * tr.a + L.d * tr.b,
-                        c: L.a * tr.c + L.c * tr.d, d: L.b * tr.c + L.d * tr.d,
-                        e: L.a * tr.e + L.c * tr.f + L.e, f: L.b * tr.e + L.d * tr.f + L.f } : tr;
-      if (L) m = { a: m.a * L.a + m.c * L.b, b: m.b * L.a + m.d * L.b,
-                   c: m.a * L.c + m.c * L.d, d: m.b * L.c + m.d * L.d,
-                   e: m.a * L.e + m.c * L.f + m.e, f: m.b * L.e + m.d * L.f + m.f };
+      var tr = _zwSvgHitTransform(node, hasCss, gcsCache);
+      if (tr) L = L ? _zwSvgHitMul(L, tr) : tr;
+      if (L) m = _zwSvgHitMul(m, L);
     }
     var det = m.a * m.d - m.b * m.c;
     if (Math.abs(det) < 1e-12) return null;
-    return { ia: m.d / det, ic: -m.c / det, ib: -m.b / det, id: m.a / det,
-             ie: -(m.d * m.e - m.c * m.f) / det, if_: (m.b * m.e - m.a * m.f) / det };
+    return {
+      ia: m.d / det, ic: -m.c / det, ib: -m.b / det, id: m.a / det,
+      ie: -(m.d * m.e - m.c * m.f) / det, if_: (m.b * m.e - m.a * m.f) / det,
+      sx: Math.sqrt(m.a * m.a + m.b * m.b),
+      sy: Math.sqrt(m.c * m.c + m.d * m.d),
+      rw: rootW, rh: rootH
+    };
   };
   // 逆矩阵应用 + 几何判定核：fill nonzero 缠绕（逐 run，runStarts 分段）+ stroke
   // 轮廓采样距离（moveto 锚不连线）+ 数据顶点 join 圆盘（verts，round 近似）。
@@ -27629,9 +27765,6 @@
     var wind = 0;
     for (var ri = 0; ri < rs.length; ri++) {
       var st = rs[ri], en = ri + 1 < rs.length ? rs[ri + 1] : pts.length;
-      // fill 对未闭合子路径隐式闭合（spec SVG2 §Painting geometry：fill 视
-      // 子路径自动闭合并），尾段回连 run 起点；Z 已闭合时回连段退化零长度
-      //（y2 === y1 恒不贡献穿越）。
       for (var j = st; j < en; j++) {
         var p2 = j + 1 < en ? pts[j + 1] : pts[st];
         var x1 = pts[j][0], y1 = pts[j][1], x2 = p2[0], y2 = p2[1];
@@ -27657,96 +27790,292 @@
     }
     return best;
   };
-  // 单形状命中（用户空间点）：pointer-events 关键字表 + painted 门 + fill/stroke
-  // 区域（SVG2 interact.html §hit-testing 表；visible* 族要求 visibility:visible，
-  // 非 visible 族不要求）。返回 true/false。
-  var _zwSvgHitShape = function (el, tag, ux, uy) {
-    var pe = _zwSvgHitInherited(el, 'pointer-events', 'visiblePainted');
-    if (pe === 'none') return false;
-    try { var dsp = el.getAttribute('display'); if (dsp === 'none') return false; } catch (_eDS) {}
-    var vis = _zwSvgHitInherited(el, 'visibility', 'visible') !== 'hidden';
-    var needVis = pe === 'visiblePainted' || pe === 'visibleFill' || pe === 'visibleStroke' || pe === 'visible';
-    if (needVis && !vis) return false;
-    var fillV = null;
-    try { fillV = el.getAttribute('fill'); } catch (_eFV) {}
-    var fillPainted = fillV !== 'none';  // 缺省 black（painted）
-    var strokeV = null;
-    try { strokeV = el.getAttribute('stroke'); } catch (_eSV) {}
-    var strokePainted = strokeV != null && strokeV !== 'none';  // 缺省 none
+  // pointer-events 判定表（https://w3c.github.io/svgwg/svg2-draft/interact.html#PointerEventsProperty）
+  var _zwSvgEvalPointerEvents = function (pe, isVis, fillPainted, strokePainted, fillRegion, strokeRegion, bboxRegion) {
+    var k = String(pe || 'visiblePainted').trim().toLowerCase();
+    if (k === 'none') return false;
+    if (k === 'bounding-box') return !!bboxRegion;
+    var needVis = k === 'auto' || k === 'visiblepainted' || k === 'visiblefill' || k === 'visiblestroke' || k === 'visible';
+    if (needVis && !isVis) return false;
+    if (k === 'auto' || k === 'visiblepainted' || k === 'painted') {
+      return (fillPainted && fillRegion) || (strokePainted && strokeRegion);
+    }
+    if (k === 'visiblefill' || k === 'fill') return fillRegion;
+    if (k === 'visiblestroke' || k === 'stroke') return strokeRegion;
+    if (k === 'visible' || k === 'all') return fillRegion || strokeRegion;
+    return (fillPainted && fillRegion) || (strokePainted && strokeRegion);
+  };
+  var _zwSvgFontMetrics = function (el, hasCss, gcsCache) {
+    var fsRaw = _zwSvgHitInherited(el, 'font-size', '', hasCss, gcsCache);
+    var fs = 16;
+    if (fsRaw) {
+      var parsed = _zwSvgHitLenPx(fsRaw, 16, NaN);
+      if (isFinite(parsed) && parsed > 0) fs = parsed;
+    } else if (hasCss) {
+      var cs = _zwSvgHitGcs(el, gcsCache);
+      if (cs && typeof cs.getPropertyValue === 'function') {
+        var cfs = '';
+        try { cfs = String(cs.getPropertyValue('font-size') || ''); } catch (_eHfs) {}
+        var p2 = _zwSvgHitLenPx(cfs, 16, NaN);
+        if (isFinite(p2) && p2 > 0) fs = p2;
+      }
+    }
+    var ff = _zwSvgHitInherited(el, 'font-family', '', hasCss, gcsCache);
+    if (!ff && hasCss) {
+      var cs2 = _zwSvgHitGcs(el, gcsCache);
+      if (cs2 && typeof cs2.getPropertyValue === 'function') {
+        try { ff = String(cs2.getPropertyValue('font-family') || ''); } catch (_eHff) {}
+      }
+    }
+    var isAhem = /ahem/i.test(String(ff || ''));
+    return { size: fs, charW: isAhem ? fs : fs * 0.6, ascent: fs * 0.8, descent: fs * 0.2 };
+  };
+  // SVG <text>/<tspan> 字符单元布局与命中测试（SVG2 text.html + interact.html §PointerEventsProperty）：
+  // 按文档序累计 (curX, curY) 收集非空文本段，遵循 xml:space="default" 空白折叠与首尾修剪，
+  // 跳过 display:none 子树；逆序（后绘优先）检测单段字符单元（同时属 fill 与 stroke 区域），
+  // 若均未中且 <text> 为 pointer-events:bounding-box，回退检测可见段并集包围盒。
+  var _zwSvgHitTextElement = function (textEl, ux, uy, hasCss, gcsCache) {
+    if (_zwSvgHitDisplayNone(textEl, hasCss, gcsCache)) return null;
+    var rootFm = _zwSvgFontMetrics(textEl, hasCss, gcsCache);
+    var curX = _zwSvgHitLenPx(textEl.getAttribute('x'), rootFm.size, 0);
+    var curY = _zwSvgHitLenPx(textEl.getAttribute('y'), rootFm.size, 0);
+    var dxRoot = _zwSvgHitLenPx(textEl.getAttribute('dx'), rootFm.size, 0);
+    var dyRoot = _zwSvgHitLenPx(textEl.getAttribute('dy'), rootFm.size, 0);
+    curX += dxRoot; curY += dyRoot;
+    var rawSegs = [];
+    var _collect = function (node, ownerEl) {
+      var kids = null;
+      try { kids = node.childNodes; } catch (_eTc) { kids = null; }
+      if (!kids) return;
+      for (var i = 0; i < kids.length; i++) {
+        var ch = kids[i];
+        if (!ch) continue;
+        if (ch.nodeType === 3) {
+          var s = String(ch.nodeValue || '').replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ');
+          if (s) rawSegs.push({ owner: ownerEl, text: s, posEl: null });
+        } else if (ch.nodeType === 1) {
+          var t = '';
+          try { t = String(ch.tagName || '').toLowerCase(); } catch (_eTt) {}
+          if (t === 'tspan' || t === 'a') {
+            if (_zwSvgHitDisplayNone(ch, hasCss, gcsCache)) continue;
+            var startLen = rawSegs.length;
+            _collect(ch, ch);
+            if (rawSegs.length > startLen) rawSegs[startLen].posEl = ch;
+          }
+        }
+      }
+    };
+    _collect(textEl, textEl);
+    if (rawSegs.length === 0) return null;
+    // 修剪 <text> 整体首尾空白（SVG xml:space="default"）
+    rawSegs[0].text = rawSegs[0].text.replace(/^ +/, '');
+    rawSegs[rawSegs.length - 1].text = rawSegs[rawSegs.length - 1].text.replace(/ +$/, '');
+    var runs = [];
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (var si = 0; si < rawSegs.length; si++) {
+      var seg = rawSegs[si];
+      var fm = seg.owner === textEl ? rootFm : _zwSvgFontMetrics(seg.owner, hasCss, gcsCache);
+      if (seg.posEl) {
+        var pxAttr = seg.posEl.getAttribute('x');
+        var pyAttr = seg.posEl.getAttribute('y');
+        var pdxAttr = seg.posEl.getAttribute('dx');
+        var pdyAttr = seg.posEl.getAttribute('dy');
+        if (pxAttr != null && pxAttr !== '') curX = _zwSvgHitLenPx(pxAttr, fm.size, curX);
+        if (pyAttr != null && pyAttr !== '') curY = _zwSvgHitLenPx(pyAttr, fm.size, curY);
+        if (pdxAttr != null && pdxAttr !== '') curX += _zwSvgHitLenPx(pdxAttr, fm.size, 0);
+        if (pdyAttr != null && pdyAttr !== '') curY += _zwSvgHitLenPx(pdyAttr, fm.size, 0);
+      }
+      var txt = seg.text;
+      if (!txt) continue;
+      var rw = txt.length * fm.charW;
+      var rx0 = curX, ry0 = curY - fm.ascent, rx1 = curX + rw, ry1 = curY + fm.descent;
+      runs.push({ el: seg.owner, x0: rx0, y0: ry0, x1: rx1, y1: ry1 });
+      if (rx0 < minX) minX = rx0;
+      if (ry0 < minY) minY = ry0;
+      if (rx1 > maxX) maxX = rx1;
+      if (ry1 > maxY) maxY = ry1;
+      curX = rx1;
+    }
+    if (runs.length === 0) return null;
+    for (var ri = runs.length - 1; ri >= 0; ri--) {
+      var r = runs[ri];
+      if (ux >= r.x0 && ux <= r.x1 && uy >= r.y0 && uy <= r.y1) {
+        var rel = r.el;
+        var pe = _zwSvgHitInherited(rel, 'pointer-events', 'visiblePainted', hasCss, gcsCache);
+        var isVis = _zwSvgHitInherited(rel, 'visibility', 'visible', hasCss, gcsCache).toLowerCase() === 'visible';
+        var fillV = _zwSvgHitInherited(rel, 'fill', 'black', hasCss, gcsCache).toLowerCase();
+        var strokeV = _zwSvgHitInherited(rel, 'stroke', 'none', hasCss, gcsCache).toLowerCase();
+        var fillPainted = fillV !== 'none';
+        var strokePainted = strokeV !== 'none' && strokeV !== '';
+        // 字符单元同时落在 fill 与 stroke 区域（SVG2 interact.html）
+        if (_zwSvgEvalPointerEvents(pe, isVis, fillPainted, strokePainted, true, true, true)) {
+          return rel;
+        }
+      }
+    }
+    // <text> 整体 pointer-events:bounding-box（点击落在多行/tspan 间空白但位于整体 bbox 内）
+    var tpe = _zwSvgHitInherited(textEl, 'pointer-events', 'visiblePainted', hasCss, gcsCache).toLowerCase();
+    if (tpe === 'bounding-box' && ux >= minX && ux <= maxX && uy >= minY && uy <= maxY) {
+      return textEl;
+    }
+    return null;
+  };
+  // 单形状命中（用户空间点）：pointer-events 关键字表 + painted 门 + fill/stroke/bbox 区域
+  // （SVG2 interact.html §PointerEventsProperty）。返回 true/false。
+  var _zwSvgHitShape = function (el, tag, ux, uy, inv, hasCss, gcsCache) {
+    var pe = _zwSvgHitInherited(el, 'pointer-events', 'visiblePainted', hasCss, gcsCache);
+    var peLow = String(pe || 'visiblePainted').trim().toLowerCase();
+    if (peLow === 'none') return false;
+    if (_zwSvgHitDisplayNone(el, hasCss, gcsCache)) return false;
+    var isVis = _zwSvgHitInherited(el, 'visibility', 'visible', hasCss, gcsCache).toLowerCase() === 'visible';
+    var needVis = peLow === 'auto' || peLow === 'visiblepainted' || peLow === 'visiblefill' || peLow === 'visiblestroke' || peLow === 'visible';
+    if (needVis && !isVis) return false;
+    // 容器 <g> 仅在 pointer-events:bounding-box 时直接作为命中目标
+    if (tag === 'g') {
+      if (peLow !== 'bounding-box') return false;
+      try {
+        var gb = el.getBBox ? el.getBBox() : null;
+        if (!gb || !(gb.width > 0 || gb.height > 0)) return false;
+        return ux >= gb.x && ux <= gb.x + gb.width && uy >= gb.y && uy <= gb.y + gb.height;
+      } catch (_eGb) { return false; }
+    }
+    if (tag === 'image') {
+      var ix = _zwSvgHitNum(el, 'x', 0), iy = _zwSvgHitNum(el, 'y', 0);
+      var iw = _zwSvgHitNum(el, 'width', 0), ih = _zwSvgHitNum(el, 'height', 0);
+      var inImg = iw > 0 && ih > 0 && ux >= ix && ux <= ix + iw && uy >= iy && uy <= iy + ih;
+      return _zwSvgEvalPointerEvents(peLow, isVis, true, false, inImg, false, inImg);
+    }
+    var fillV = _zwSvgHitInherited(el, 'fill', 'black', hasCss, gcsCache).toLowerCase();
+    var fillPainted = fillV !== 'none';
+    var strokeV = _zwSvgHitInherited(el, 'stroke', 'none', hasCss, gcsCache).toLowerCase();
+    var strokePainted = strokeV !== 'none' && strokeV !== '';
     var sw = _zwSvgHitNum(el, 'stroke-width', 1);
     if (!(sw > 0)) sw = 1;
-    var half = sw / 2, EPS = 1e-6;
-    // fill/stroke 区域：rect 精确式（实心 + 环带含 90° miter 角）；其余轮廓采样。
-    var lens = (typeof _zwSvgGeomLens === 'function') ? _zwSvgGeomLens(el, tag) : null;
-    var fillHit = false, strokeHit = false;
+    var half = sw / 2, halfX = half, halfY = half, EPS = 1e-6;
+    var nonScaling = false;
+    try { nonScaling = String(el.getAttribute('vector-effect') || '').trim().toLowerCase() === 'non-scaling-stroke'; } catch (_eNs) {}
+    if (nonScaling && inv) {
+      if (inv.sx > 1e-9) halfX = half / inv.sx;
+      if (inv.sy > 1e-9) halfY = half / inv.sy;
+      half = Math.max(halfX, halfY);
+    }
+    var fillHit = false, strokeHit = false, bboxHit = false;
     if (tag === 'rect') {
       var x = _zwSvgHitNum(el, 'x', 0), y = _zwSvgHitNum(el, 'y', 0);
       var w = _zwSvgHitNum(el, 'width', 0), h = _zwSvgHitNum(el, 'height', 0);
       if (w > 0 && h > 0) {
         fillHit = ux >= x && ux <= x + w && uy >= y && uy <= y + h;
-        strokeHit = ux >= x - half && ux <= x + w + half && uy >= y - half && uy <= y + h + half &&
-          !(ux > x + half && ux < x + w - half && uy > y + half && uy < y + h - half);
+        bboxHit = fillHit;
+        strokeHit = ux >= x - halfX && ux <= x + w + halfX && uy >= y - halfY && uy <= y + h + halfY &&
+          !(ux > x + halfX && ux < x + w - halfX && uy > y + halfY && uy < y + h - halfY);
       }
     } else if (tag === 'circle' || tag === 'ellipse') {
       var rx = tag === 'circle' ? _zwSvgHitNum(el, 'r', 0) : _zwSvgHitNum(el, 'rx', 0);
       var ry = tag === 'circle' ? rx : _zwSvgHitNum(el, 'ry', 0);
       var cx = _zwSvgHitNum(el, 'cx', 0), cy = _zwSvgHitNum(el, 'cy', 0);
       if (rx > 0 && ry > 0) {
-        var nq = (ux - cx) * (ux - cx) / (rx * rx) + (uy - cy) * (uy - cy) / (ry * ry);
-        fillHit = nq <= 1 + EPS;
-        strokeHit = lens && _zwSvgHitStrokeDist(lens, ux, uy) <= half + 0.05;
+        bboxHit = ux >= cx - rx && ux <= cx + rx && uy >= cy - ry && uy <= cy + ry;
+        if (peLow !== 'bounding-box') {
+          var nq = (ux - cx) * (ux - cx) / (rx * rx) + (uy - cy) * (uy - cy) / (ry * ry);
+          fillHit = nq <= 1 + EPS;
+          var lensC = (typeof _zwSvgGeomLens === 'function') ? _zwSvgGeomLens(el, tag) : null;
+          strokeHit = lensC && _zwSvgHitStrokeDist(lensC, ux, uy) <= half + 0.05;
+        }
       }
-    } else if (lens) {
-      var sd = _zwSvgHitStrokeDist(lens, ux, uy);
-      if (tag !== 'line') {
-        // fill 闭域含边界——轮廓上点（winding 可能计 0）按 fill 命中（svg-
-        // small-big-path (5,110) 顶点定谳面）。隐式闭合边（未闭合子路径回连
-        // 段）不在 sd 内——FIXME(svg-compat M3)：corpus 暂无消费者。
-        fillHit = _zwSvgHitFillRuns(lens, ux, uy) || sd <= 1e-9;
-      }
-      strokeHit = sd <= half + EPS;
-      if (!strokeHit && lens.verts) {  // 数据顶点 join 圆盘（round 近似）
-        for (var vi = 0; vi < lens.verts.length; vi++) {
-          var dvx = ux - lens.verts[vi][0], dvy = uy - lens.verts[vi][1];
-          if (dvx * dvx + dvy * dvy <= half * half + EPS) { strokeHit = true; break; }
+    } else {
+      var lens = (typeof _zwSvgGeomLens === 'function') ? _zwSvgGeomLens(el, tag) : null;
+      if (lens) {
+        if (peLow === 'bounding-box') {
+          try {
+            var lb = el.getBBox ? el.getBBox() : null;
+            if (lb) bboxHit = ux >= lb.x && ux <= lb.x + lb.width && uy >= lb.y && uy <= lb.y + lb.height;
+          } catch (_eLb) {}
+        } else {
+          var sd = _zwSvgHitStrokeDist(lens, ux, uy);
+          if (tag !== 'line') {
+            fillHit = _zwSvgHitFillRuns(lens, ux, uy) || sd <= 1e-9;
+          }
+          strokeHit = sd <= half + EPS;
+          if (!strokeHit && lens.verts) {
+            for (var vi = 0; vi < lens.verts.length; vi++) {
+              var dvx = ux - lens.verts[vi][0], dvy = uy - lens.verts[vi][1];
+              if (dvx * dvx + dvy * dvy <= half * half + EPS) { strokeHit = true; break; }
+            }
+          }
         }
       }
     }
-    var fillRegion = fillHit, strokeRegion = strokeHit;
-    if (pe === 'visiblePainted' || pe === 'painted') return (fillPainted && fillRegion) || (strokePainted && strokeRegion);
-    if (pe === 'visibleFill' || pe === 'fill') return fillRegion;
-    if (pe === 'visibleStroke' || pe === 'stroke') return strokeRegion;
-    if (pe === 'visible' || pe === 'all') return fillRegion || strokeRegion;
-    if (pe === 'bounding-box') return false;  // FIXME(svg-compat M3)：bbox 关键字归 style-system 协同切片
-    return (fillPainted && fillRegion) || (strokePainted && strokeRegion);  // 未知值回落缺省
+    return _zwSvgEvalPointerEvents(peLow, isVis, fillPainted, strokePainted, fillHit, strokeHit, bboxHit);
   };
-  // SVG 命中入口：视口点 → 文档序逆序首中形状/svg 根的选择器（最顶层；svg 根
+  var _zwSvgRootBorderRadiusClip = function (el, px, py, w, h, hasCss, gcsCache) {
+    if (!hasCss && !_zwSvgHitInlineProp(el, 'border-radius')) return true;
+    var cs = _zwSvgHitGcs(el, gcsCache);
+    var br = _zwSvgHitInlineProp(el, 'border-radius');
+    if (!br && cs && typeof cs.getPropertyValue === 'function') {
+      try { br = String(cs.getPropertyValue('border-top-left-radius') || cs.getPropertyValue('border-radius') || '').trim(); } catch (_eBr) {}
+    }
+    if (!br || br === '0px' || br === '0') return true;
+    var rx = 0, ry = 0;
+    var tok = br.split(/\s+/)[0];
+    if (tok.slice(-1) === '%') {
+      var pct = parseFloat(tok) / 100;
+      if (isFinite(pct) && pct > 0) { rx = Math.min(w / 2, w * pct); ry = Math.min(h / 2, h * pct); }
+    } else {
+      var rpx = parseFloat(tok);
+      if (isFinite(rpx) && rpx > 0) { rx = Math.min(w / 2, rpx); ry = Math.min(h / 2, rpx); }
+    }
+    if (!(rx > 0 && ry > 0)) return true;
+    // 四个圆角象限椭圆裁切（CSS Backgrounds §5.1）
+    var dx = 0, dy = 0;
+    if (px < rx && py < ry) { dx = rx - px; dy = ry - py; }
+    else if (px > w - rx && py < ry) { dx = px - (w - rx); dy = ry - py; }
+    else if (px < rx && py > h - ry) { dx = rx - px; dy = py - (h - ry); }
+    else if (px > w - rx && py > h - ry) { dx = px - (w - rx); dy = py - (h - ry); }
+    else return true;
+    return (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1 + 1e-6;
+  };
+  // SVG 命中入口：视口点 → 文档序逆序首中形状/文本/容器/svg 根的选择器（最顶层；svg 根
   // 视口为背景面）。无 SVG 文档/无命中 → null。
   var _zwSvgHitSel = function (x, y) {
     var list;
     try {
       if (typeof document === 'undefined' || !document.querySelectorAll) return null;
-      list = document.querySelectorAll('svg, svg rect, svg circle, svg ellipse, svg line, svg polyline, svg polygon, svg path');
+      list = document.querySelectorAll('svg, svg *');
     } catch (_eHQ) { return null; }
+    if (!list || list.length === 0) return null;
+    var hasCss = false;
+    try { hasCss = !!document.querySelector('style'); } catch (_eHC) {}
+    var gcsCache = [];
+    var rootRectCache = [];
     for (var i = list.length - 1; i >= 0; i--) {
       var el = list[i];
       var tag = '';
       try { tag = String(el.tagName || '').toLowerCase(); } catch (_eTG) {}
-      var inv = _zwSvgHitToUser(el);
+      if (tag !== 'svg' && tag !== 'rect' && tag !== 'circle' && tag !== 'ellipse'
+          && tag !== 'line' && tag !== 'polyline' && tag !== 'polygon' && tag !== 'path'
+          && tag !== 'text' && tag !== 'image' && tag !== 'g') {
+        continue;
+      }
+      var inv = _zwSvgHitToUser(el, hasCss, gcsCache, rootRectCache);
       if (!inv) continue;
       var p = _zwSvgHitApply(inv, x, y);
+      if (tag === 'text') {
+        var textHit = _zwSvgHitTextElement(el, p.x, p.y, hasCss, gcsCache);
+        if (textHit) {
+          try { return textHit.__zwSelector || null; } catch (_eHTS) { return null; }
+        }
+        continue;
+      }
       var hit = false;
       if (tag === 'svg') {
-        // svg 视口命中面在**自身用户空间** 0 基（链已含根 gBCR 平移/嵌套 svg x/y
-        // 平移——逆映射后视口原点即坐标原点，spec SVG2 §Coordinates
-        // §EstablishingANewViewport）。
         var w = _zwSvgHitNum(el, 'width', NaN), h = _zwSvgHitNum(el, 'height', NaN);
-        if (!isFinite(w)) w = (typeof innerWidth === 'number') ? innerWidth : 0;
-        if (!isFinite(h)) h = (typeof innerHeight === 'number') ? innerHeight : 0;
-        hit = p.x >= 0 && p.x <= w && p.y >= 0 && p.y <= h &&
-          _zwSvgHitInherited(el, 'pointer-events', 'visiblePainted') !== 'none';
+        if (!isFinite(w)) w = inv.rw > 0 ? inv.rw : ((typeof innerWidth === 'number') ? innerWidth : 0);
+        if (!isFinite(h)) h = inv.rh > 0 ? inv.rh : ((typeof innerHeight === 'number') ? innerHeight : 0);
+        hit = p.x >= 0 && p.x <= w && p.y >= 0 && p.y <= h
+          && _zwSvgHitInherited(el, 'pointer-events', 'visiblePainted', hasCss, gcsCache).toLowerCase() !== 'none'
+          && _zwSvgRootBorderRadiusClip(el, p.x, p.y, w, h, hasCss, gcsCache);
       } else {
-        hit = _zwSvgHitShape(el, tag, p.x, p.y);
+        hit = _zwSvgHitShape(el, tag, p.x, p.y, inv, hasCss, gcsCache);
       }
       if (hit) {
         try { return el.__zwSelector || null; } catch (_eHS) { return null; }
@@ -27869,6 +28198,11 @@
         if (r && r.width > 0 && r.height > 0) {
           hasLayout = true;
           if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+            var _efpTag = '';
+            try { _efpTag = String(el.tagName || '').toLowerCase(); } catch (_eEfpT) {}
+            if (_efpTag === 'svg' && !_zwSvgRootBorderRadiusClip(el, x - r.left, y - r.top, r.width, r.height, true, [])) {
+              continue;
+            }
             var area = r.width * r.height;
             if (area < bestArea) {
               bestArea = area;

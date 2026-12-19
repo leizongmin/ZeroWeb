@@ -1221,6 +1221,7 @@ thread_local! {
             Arc<str>,
             Arc<Vec<(String, String)>>,
             Arc<Vec<(String, String, String)>>,
+            bool,
             Document,
             HashMap<String, NodeId>,
             HashMap<NodeId, ComputedStyle>,
@@ -1665,6 +1666,32 @@ fn ensure_handle_view_slot(
     applied: usize,
     pending: impl FnOnce() -> Vec<DomMutation>,
 ) {
+    let mut pending_opt = Some(pending);
+    ensure_handle_view_slot_from(html, drain_gen, style_version, view_gen, applied, |from| {
+        let full = pending_opt.take().map(|f| f()).unwrap_or_default();
+        if from == 0 {
+            full
+        } else {
+            full[from.min(full.len())..].to_vec()
+        }
+    });
+}
+
+/// [`ensure_handle_view_slot`] 的增量切片版本。
+///
+/// // OPTIMIZATION: 同代际（html/drain_gen/view_gen/applied/CSS 源未变且未注入伪元素节点）
+/// // 下队列只追加（`style_version > prev_v >= applied`）时，原地复用缓存 `(doc, nodes)`，
+/// // 仅克隆并重放新增区间 `[prev_v..style_version)`，消除单 turn 高频 `setAttribute` +
+/// // `getBoundingClientRect` 导致的 O(N²) 队列全量克隆与重解析（如 WPT
+/// // `svg/interact/scripted/pointer-events-fill-stroke-hittest.html` 8,910 子测）。
+fn ensure_handle_view_slot_from(
+    html: &str,
+    drain_gen: usize,
+    style_version: usize,
+    view_gen: usize,
+    applied: usize,
+    mut pending_from: impl FnMut(usize) -> Vec<DomMutation>,
+) {
     let css = active_external_css();
     let adopted = active_adopted_css();
     let entries = active_external_css_entries();
@@ -1687,107 +1714,174 @@ fn ensure_handle_view_slot(
         if same {
             return;
         }
-        {
-            let m = pending();
-            let start = applied.min(m.len());
-            let prefix_has_shadow = m[..start].iter().any(|mm| {
-                matches!(
-                    mm,
-                    DomMutation::AttachShadow { .. } | DomMutation::AttachShadowOnHandle { .. }
-                )
+        let chain_prev_v = slot
+            .as_ref()
+            .and_then(|(h, g, v, vg, ap, c, a, e, se, had_pseudo, ..)| {
+                (!had_pseudo
+                    && h == html
+                    && *g == drain_gen
+                    && *v < style_version
+                    && *v >= applied
+                    && *vg == view_gen
+                    && *ap == applied
+                    && **c == *css
+                    && **a == *adopted
+                    && **e == *entries
+                    && **se == *shadow_entries)
+                    .then_some(*v)
             });
-            let base_has_marker = html.contains("shadowrootmode");
+        {
             let mut doc;
-            let mut nodes: HashMap<String, NodeId> = HashMap::new();
-            if prefix_has_shadow && base_has_marker {
-                // s402（html-semantics M2）：基座携声明式标记（drain 重序列化回环
-                // 或探测环 dump——shim `_zwSrQualifies180` list 臂对命令式根恒收、
-                // serializer ShadowRoot 臂同形；典型触发形态 = 队列已 drain 尽、
-                // 窗口 [applied..count) 空）→ parse 物化的 shadow 树无 handle 身份
-                //（序列化不带 handle 标记），森林 handle 全部落空。重建 = 基座剥
-                // 声明式模板 span（parse 不物化，交给重放）+ 森林切片
-                //（[`super::shadow_forest_mutations`]——最终归属闭包过滤的
-                // [0..applied) 前缀）重放：Create*/attach/append 链在视图 doc
-                // 重注册全部森林 handle。切片就地对 (m, start) 计算，无跨发布
-                // 滞后；重放窗口 [applied..count) 照旧续放 pending 尾。
-                // https://dom.spec.whatwg.org/#dom-element-attachshadow
-                let forest = super::shadow_forest_mutations(&m, start);
-                doc = parse_html(&super::strip_declarative_shadow_templates(html));
-                // 权威全量 applier：Err = 批内失配（已 apply 前缀保留）——视图近似，
-                // 同批失配面与 drain 路径一致，不掩盖 applier 真 bug（warn 通道在
-                // applier 内部）。两段调用共用 nodes 持久表：切片注册的 handle 供
-                // 窗口段解析（applier 入口从 persistent_nodes 预植 ephemeral 表）。
-                let _ = super::apply_dom_mutations_full(&mut doc, &forest, None, Some(&mut nodes), None, None);
-                let _ = super::apply_dom_mutations_full(&mut doc, &m[start..], None, Some(&mut nodes), None, None);
-            } else {
-                doc = parse_html(html);
-                // s168（html-semantics M2）：attachShadow 已应用前缀 × 基座未携声明式
-                // shadow → 全量重放。游标发布与基座换代非配对的宿主形态（testharness
-                // runner 的 dom_html 注册期原文：游标已推进而基座不含 JS 落地效果）下，
-                // parse(基座) 缺 [0..applied) 的 shadow 树状态，[applied..] 重放永不及物
-                // ——shadow 树内 handle 全部落空。基座含声明式形态时（drain 重序列化
-                // 回环，serializer ShadowRoot 臂 → parse 侧 materialize），shadow 树已在
-                // 基座，维持 [applied..] 窗语义不变（生产 cached_html 形态，防双计）。
-                // https://dom.spec.whatwg.org/#dom-element-attachshadow
-                let start = if prefix_has_shadow && !base_has_marker {
-                    0
-                } else {
-                    start
-                };
-                // 刀75（css-animations dynamic-changes，2026-11-28）：post-drain 窗口 handle
-                // 身份回植。窗口 `[applied..)` 只含 pending 尾——跨批 handle 的 Create*/
-                // Append* 在 applied 前缀（drain 已消费），基座（drain 重序列化）又不携
-                // handle 标记 → 窗口段 `SetStyleOnHandle` 等批内失配**静默丢弃**，级联
-                // 落基座写前态＝gCS 读 stale（cssom-1 §dom-window-getcomputedstyle「强制
-                // 样式更新」缺口；zz-k75-probe1 帧驱动臂实证：swap 写后 animation-name
-                // 返 setup 值）。收集窗口内 OnHandle 单 handle 变体的 handle 引用，经宿主
-                // 正置表（[`super::callbacks::sel_handle_map_snapshot`]，drain merge 发布
-                // 的 handle→位置 selector）在基座 doc 上回定位预植 `nodes`——applier 入口
-                // 从 persistent_nodes 预植 ephemeral 表（js-dom M3 R100），窗口段 handle 链
-                // 续解析，pending 写落烘焙基座对应节点。**窗口范围收集**（非全表扫描）：
-                // subtree 类重页 forward 表大且视图重建频繁，全表×find_by_selector 的
-                // 每重建成本把 Element-getAnimations 推过 30s 页内限（真钟动画相伪影
-                // 二次态，2026-11-28 实测回退）；窗口通常 ≤ 数条，miss 才付 selector 匹配。
-                // 位次漂移暴露面与既有 miss 路径 forward 回锚同口径（见
-                // [`computed_style_by_handle`] 头注「跨批 handle」段，已接受近似）；
-                // forward 未发布（fw=0）时零种入，行为同旧（'' → shim inline 回落链）。
-                // s402 shadow 森林臂自携切片重放补面，不在本刀域。
-                // 无 script-runtime 构建（zero-browser single-package 特性组合）不编译
-                // callbacks 模块，且无 JS 桥即无 OnHandle 突变——整块跳过＝刀75 前行为。
-                #[cfg(feature = "script-runtime")]
-                {
-                    let mut need: Vec<&str> = Vec::new();
-                    for mm in &m[start.min(m.len())..] {
-                        let h = match mm {
-                            DomMutation::SetStyleOnHandle { handle, .. }
-                            | DomMutation::RemoveStyleOnHandle { handle, .. }
-                            | DomMutation::SetAttrOnHandle { handle, .. }
-                            | DomMutation::RemoveAttrOnHandle { handle, .. }
-                            | DomMutation::SetTextOnHandle { handle, .. }
-                            | DomMutation::SetInnerHtmlOnHandle { handle, .. }
-                            | DomMutation::SetInnerHtmlOnHandleUnsafe { handle, .. }
-                            | DomMutation::RemoveHandle { handle, .. } => Some(handle),
-                            _ => None,
+            let mut nodes: HashMap<String, NodeId>;
+            let mut chained = false;
+            if let Some(prev_v) = chain_prev_v {
+                let delta = pending_from(prev_v);
+                let expected = style_version - prev_v;
+                if delta.len() >= expected {
+                    let (_, _, _, _, _, _, _, _, _, _, prev_doc, prev_nodes, _) =
+                        slot.take().expect("chain_prev_v implies entry");
+                    doc = prev_doc;
+                    nodes = prev_nodes;
+                    let slice = &delta[..expected];
+                    #[cfg(feature = "script-runtime")]
+                    {
+                        let mut need: Vec<&str> = Vec::new();
+                        for mm in slice {
+                            let h = match mm {
+                                DomMutation::SetStyleOnHandle { handle, .. }
+                                | DomMutation::RemoveStyleOnHandle { handle, .. }
+                                | DomMutation::SetAttrOnHandle { handle, .. }
+                                | DomMutation::RemoveAttrOnHandle { handle, .. }
+                                | DomMutation::SetTextOnHandle { handle, .. }
+                                | DomMutation::SetInnerHtmlOnHandle { handle, .. }
+                                | DomMutation::SetInnerHtmlOnHandleUnsafe { handle, .. }
+                                | DomMutation::RemoveHandle { handle, .. } => Some(handle),
+                                _ => None,
+                            }
+                            .filter(|h| !nodes.contains_key(h.as_str()) && !need.contains(&h.as_str()));
+                            if let Some(h) = h {
+                                need.push(h);
+                            }
                         }
-                        .filter(|h| !nodes.contains_key(h.as_str()) && !need.contains(&h.as_str()));
-                        if let Some(h) = h {
-                            need.push(h);
-                        }
-                    }
-                    if !need.is_empty() {
-                        let fwd = super::callbacks::sel_handle_map_snapshot();
-                        let fmap = fwd.lock().unwrap_or_else(|e| e.into_inner());
-                        for h in need {
-                            if let Some(nid) = fmap.get(h).and_then(|sel| super::find_by_selector(&doc, sel)) {
-                                nodes.insert(h.to_string(), nid);
+                        if !need.is_empty() {
+                            let fwd = super::callbacks::sel_handle_map_snapshot();
+                            let fmap = fwd.lock().unwrap_or_else(|e| e.into_inner());
+                            for h in need {
+                                if let Some(nid) = fmap.get(h).and_then(|sel| super::find_by_selector(&doc, sel)) {
+                                    nodes.insert(h.to_string(), nid);
+                                }
                             }
                         }
                     }
+                    let _ = super::apply_dom_mutations_full(&mut doc, slice, None, Some(&mut nodes), None, None);
+                    chained = true;
+                } else {
+                    doc = parse_html(html);
+                    nodes = HashMap::new();
                 }
-                // 权威全量 applier：Err = 批内失配（已 apply 前缀保留）——视图近似，
-                // 同批失配面与 drain 路径一致，不掩盖 applier 真 bug（warn 通道在
-                // applier 内部）。
-                let _ = super::apply_dom_mutations_full(&mut doc, &m[start..], None, Some(&mut nodes), None, None);
+            } else {
+                doc = parse_html(html);
+                nodes = HashMap::new();
+            }
+            if !chained {
+                let m = pending_from(0);
+                let start = applied.min(m.len());
+                let prefix_has_shadow = m[..start].iter().any(|mm| {
+                    matches!(
+                        mm,
+                        DomMutation::AttachShadow { .. } | DomMutation::AttachShadowOnHandle { .. }
+                    )
+                });
+                let base_has_marker = html.contains("shadowrootmode");
+                if prefix_has_shadow && base_has_marker {
+                    // s402（html-semantics M2）：基座携声明式标记（drain 重序列化回环
+                    // 或探测环 dump——shim `_zwSrQualifies180` list 臂对命令式根恒收、
+                    // serializer ShadowRoot 臂同形；典型触发形态 = 队列已 drain 尽、
+                    // 窗口 [applied..count) 空）→ parse 物化的 shadow 树无 handle 身份
+                    //（序列化不带 handle 标记），森林 handle 全部落空。重建 = 基座剥
+                    // 声明式模板 span（parse 不物化，交给重放）+ 森林切片
+                    //（[`super::shadow_forest_mutations`]——最终归属闭包过滤的
+                    // [0..applied) 前缀）重放：Create*/attach/append 链在视图 doc
+                    // 重注册全部森林 handle。切片就地对 (m, start) 计算，无跨发布
+                    // 滞后；重放窗口 [applied..count) 照旧续放 pending 尾。
+                    // https://dom.spec.whatwg.org/#dom-element-attachshadow
+                    let forest = super::shadow_forest_mutations(&m, start);
+                    doc = parse_html(&super::strip_declarative_shadow_templates(html));
+                    // 权威全量 applier：Err = 批内失配（已 apply 前缀保留）——视图近似，
+                    // 同批失配面与 drain 路径一致，不掩盖 applier 真 bug（warn 通道在
+                    // applier 内部）。两段调用共用 nodes 持久表：切片注册的 handle 供
+                    // 窗口段解析（applier 入口从 persistent_nodes 预植 ephemeral 表）。
+                    let _ = super::apply_dom_mutations_full(&mut doc, &forest, None, Some(&mut nodes), None, None);
+                    let _ = super::apply_dom_mutations_full(&mut doc, &m[start..], None, Some(&mut nodes), None, None);
+                } else {
+                    // s168（html-semantics M2）：attachShadow 已应用前缀 × 基座未携声明式
+                    // shadow → 全量重放。游标发布与基座换代非配对的宿主形态（testharness
+                    // runner 的 dom_html 注册期原文：游标已推进而基座不含 JS 落地效果）下，
+                    // parse(基座) 缺 [0..applied) 的 shadow 树状态，[applied..] 重放永不及物
+                    // ——shadow 树内 handle 全部落空。基座含声明式形态时（drain 重序列化
+                    // 回环，serializer ShadowRoot 臂 → parse 侧 materialize），shadow 树已在
+                    // 基座，维持 [applied..] 窗语义不变（生产 cached_html 形态，防双计）。
+                    // https://dom.spec.whatwg.org/#dom-element-attachshadow
+                    let start = if prefix_has_shadow && !base_has_marker {
+                        0
+                    } else {
+                        start
+                    };
+                    // 刀75（css-animations dynamic-changes，2026-11-28）：post-drain 窗口 handle
+                    // 身份回植。窗口 `[applied..)` 只含 pending 尾——跨批 handle 的 Create*/
+                    // Append* 在 applied 前缀（drain 已消费），基座（drain 重序列化）又不携
+                    // handle 标记 → 窗口段 `SetStyleOnHandle` 等批内失配**静默丢弃**，级联
+                    // 落基座写前态＝gCS 读 stale（cssom-1 §dom-window-getcomputedstyle「强制
+                    // 样式更新」缺口；zz-k75-probe1 帧驱动臂实证：swap 写后 animation-name
+                    // 返 setup 值）。收集窗口内 OnHandle 单 handle 变体的 handle 引用，经宿主
+                    // 正置表（[`super::callbacks::sel_handle_map_snapshot`]，drain merge 发布
+                    // 的 handle→位置 selector）在基座 doc 上回定位预植 `nodes`——applier 入口
+                    // 从 persistent_nodes 预植 ephemeral 表（js-dom M3 R100），窗口段 handle 链
+                    // 续解析，pending 写落烘焙基座对应节点。**窗口范围收集**（非全表扫描）：
+                    // subtree 类重页 forward 表大且视图重建频繁，全表×find_by_selector 的
+                    // 每重建成本把 Element-getAnimations 推过 30s 页内限（真钟动画相伪影
+                    // 二次态，2026-11-28 实测回退）；窗口通常 ≤ 数条，miss 才付 selector 匹配。
+                    // 位次漂移暴露面与既有 miss 路径 forward 回锚同口径（见
+                    // [`computed_style_by_handle`] 头注「跨批 handle」段，已接受近似）；
+                    // forward 未发布（fw=0）时零种入，行为同旧（'' → shim inline 回落链）。
+                    // s402 shadow 森林臂自携切片重放补面，不在本刀域。
+                    // 无 script-runtime 构建（zero-browser single-package 特性组合）不编译
+                    // callbacks 模块，且无 JS 桥即无 OnHandle 突变——整块跳过＝刀75 前行为。
+                    #[cfg(feature = "script-runtime")]
+                    {
+                        let mut need: Vec<&str> = Vec::new();
+                        for mm in &m[start.min(m.len())..] {
+                            let h = match mm {
+                                DomMutation::SetStyleOnHandle { handle, .. }
+                                | DomMutation::RemoveStyleOnHandle { handle, .. }
+                                | DomMutation::SetAttrOnHandle { handle, .. }
+                                | DomMutation::RemoveAttrOnHandle { handle, .. }
+                                | DomMutation::SetTextOnHandle { handle, .. }
+                                | DomMutation::SetInnerHtmlOnHandle { handle, .. }
+                                | DomMutation::SetInnerHtmlOnHandleUnsafe { handle, .. }
+                                | DomMutation::RemoveHandle { handle, .. } => Some(handle),
+                                _ => None,
+                            }
+                            .filter(|h| !nodes.contains_key(h.as_str()) && !need.contains(&h.as_str()));
+                            if let Some(h) = h {
+                                need.push(h);
+                            }
+                        }
+                        if !need.is_empty() {
+                            let fwd = super::callbacks::sel_handle_map_snapshot();
+                            let fmap = fwd.lock().unwrap_or_else(|e| e.into_inner());
+                            for h in need {
+                                if let Some(nid) = fmap.get(h).and_then(|sel| super::find_by_selector(&doc, sel)) {
+                                    nodes.insert(h.to_string(), nid);
+                                }
+                            }
+                        }
+                    }
+                    // 权威全量 applier：Err = 批内失配（已 apply 前缀保留）——视图近似，
+                    // 同批失配面与 drain 路径一致，不掩盖 applier 真 bug（warn 通道在
+                    // applier 内部）。
+                    let _ = super::apply_dom_mutations_full(&mut doc, &m[start..], None, Some(&mut nodes), None, None);
+                }
             }
             // s168：compute_styles_for_doc 为三通道共汇点——shadow 条目融合在其内部。
             // 刀k215：runner showing 态注入视图 doc（gBCR 现算臂的 UA display:none
@@ -1813,8 +1907,9 @@ fn ensure_handle_view_slot(
             // k178-probe.html 静态臂 selector 通道已翻绿实证双槽分治）。styles 同步入
             // 槽（zw-pseudo 样式条目 = 伪元素槽 clone）；serializer/handle 面按
             // synthetic 标记排除（R1307 既有排除面，JS 零泄漏）。
-            let mut doc = doc;
+            let pre_pseudo_nodes = doc.node_count();
             crate::pipeline::inject_pseudo_text_nodes(&mut doc, &mut styles, &sheets);
+            let had_pseudo = doc.node_count() != pre_pseudo_nodes;
             apply_intrinsic_size_overrides(&doc, &mut styles);
             // CSSA 声明式 keyframes 喂入（wptfyi-css 刀 E，2026-11-17）——视图槽
             // 重建与代际槽同口径（handle 通道 createElement 动态元素 gCS 走本槽，
@@ -1833,6 +1928,7 @@ fn ensure_handle_view_slot(
                 adopted,
                 entries,
                 shadow_entries,
+                had_pseudo,
                 doc,
                 nodes,
                 styles,
@@ -4517,7 +4613,7 @@ pub(super) fn pending_view_handle_rect(
     ensure_handle_view_slot(html, drain_gen, style_version, view_gen, applied, pending);
     HANDLE_VIEW_CACHE.with(|view_cell| {
         let view = view_cell.borrow();
-        let (h, g, v, vg, ap, c, a, e, se, doc, nodes, styles) = view.as_ref()?;
+        let (h, g, v, vg, ap, c, a, e, se, _, doc, nodes, styles) = view.as_ref()?;
         // 防御键比对（视图槽换代竞态理论上同线程同步不可达；键漂移即弃读不误供给）。
         if h != html
             || *g != drain_gen
@@ -4613,7 +4709,7 @@ pub(super) fn pending_view_selector_rect(
     view_gen: usize,
     applied: usize,
     selector: &str,
-    pending: impl FnOnce() -> Vec<DomMutation>,
+    pending_from: impl FnMut(usize) -> Vec<DomMutation>,
 ) -> Option<(f32, f32, f32, f32)> {
     let css = active_external_css();
     let adopted = active_adopted_css();
@@ -4622,11 +4718,11 @@ pub(super) fn pending_view_selector_rect(
     let (vw_raw, vh_raw) = PENDING_VIEWPORT.with(|slot| *slot.borrow());
     let vw = if vw_raw == 0 { 1280.0 } else { vw_raw as f32 };
     let vh = if vh_raw == 0 { 800.0 } else { vh_raw as f32 };
-    // 视图槽填充（同键命中零成本；重放只发生在换代分支）。
-    ensure_handle_view_slot(html, drain_gen, style_version, view_gen, applied, pending);
+    // 视图槽填充（同键命中零成本；同代际追加走增量重放）。
+    ensure_handle_view_slot_from(html, drain_gen, style_version, view_gen, applied, pending_from);
     HANDLE_VIEW_CACHE.with(|view_cell| {
         let view = view_cell.borrow();
-        let (h, g, v, vg, ap, c, a, e, se, doc, _, styles) = view.as_ref()?;
+        let (h, g, v, vg, ap, c, a, e, se, _, doc, _, styles) = view.as_ref()?;
         // 防御键比对（视图槽换代竞态理论上同线程同步不可达；键漂移即弃读不误供给）。
         if h != html
             || *g != drain_gen
@@ -4761,7 +4857,7 @@ pub(crate) fn with_pending_view_rects_for_handle<T>(
     ensure_handle_view_slot(html, drain_gen, style_version, view_gen, applied, pending);
     HANDLE_VIEW_CACHE.with(|view_cell| {
         let view = view_cell.borrow();
-        let (h, g, v, vg, ap, c, a, e, se, doc, nodes, styles) = view.as_ref()?;
+        let (h, g, v, vg, ap, c, a, e, se, _, doc, nodes, styles) = view.as_ref()?;
         if h != html
             || *g != drain_gen
             || *v != style_version

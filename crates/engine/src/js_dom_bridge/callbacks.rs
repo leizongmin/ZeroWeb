@@ -1179,7 +1179,10 @@ pub fn register_dom_callbacks(
                     DOM_VIEW_GEN.load(Ordering::Relaxed),
                     applied_cursor,
                     sel,
-                    || rs_mut.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                    |from| {
+                        let g = rs_mut.lock().unwrap_or_else(|e| e.into_inner());
+                        g[from.min(g.len())..].to_vec()
+                    },
                 )
             {
                 return format!("{x},{y},{w},{h}");
@@ -1225,7 +1228,10 @@ pub fn register_dom_callbacks(
                                     DOM_VIEW_GEN.load(Ordering::Relaxed),
                                     applied_cursor,
                                     sel,
-                                    || rs_mut.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                                    |from| {
+                                        let g = rs_mut.lock().unwrap_or_else(|e| e.into_inner());
+                                        g[from.min(g.len())..].to_vec()
+                                    },
                                 )
                             {
                                 return format!("{x},{y},{w},{h}");
@@ -7704,13 +7710,75 @@ fn resolved_attr_lw(
     )| {
         Arc::ptr_eq(&k.0, html) && Arc::ptr_eq(&k.1, m) && k.2 == count && k.3 == drain_gen && k.4 == view_gen
     };
-    if let Some(v) = ATTR_LW_MEMO.with(|slot| {
-        slot.borrow()
-            .as_ref()
-            .filter(|(k, _)| key_fresh(k))
-            .and_then(|(_, map)| map.get(sel).and_then(|inner| inner.get(attr)).cloned())
-    }) {
-        return v;
+    // OPTIMIZATION: 同视图键（dom_arc/mut_arc/drain_gen/view_gen）下队列仅追加
+    // SetAttr/RemoveAttr 时，增量推进 ATTR_LW_MEMO 至当前 count，只扫新增区间
+    // `[prev_count..count)` 并更新对应 (selector, name) 项，消除单 turn 高频
+    // setAttribute + getAttribute/hasAttribute 的 O(N²) 逆序全表扫描（如 WPT
+    // svg/interact/scripted/pointer-events-fill-stroke-hittest.html 8,910 子测）。
+    // `resolved_attr_lw` 的文档回落走 `with_query_view_doc`（不重放 SetAttr/RemoveAttr），
+    // 故增量更新与全量重算对所有 selector/attr 严格逐值等价。
+    let mut advanced_hit: Option<Option<String>> = None;
+    let mut need_full_resolve = true;
+    ATTR_LW_MEMO.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        if let Some((k, map)) = guard.as_mut()
+            && Arc::ptr_eq(&k.0, html)
+            && Arc::ptr_eq(&k.1, m)
+            && k.3 == drain_gen
+            && k.4 == view_gen
+        {
+            if k.2 == count {
+                if let Some(v) = map.get(sel).and_then(|inner| inner.get(attr)).cloned() {
+                    advanced_hit = Some(v);
+                    need_full_resolve = false;
+                }
+            } else if k.2 < count {
+                let list = m.lock().unwrap_or_else(|e| e.into_inner());
+                if list.len() >= count {
+                    let delta = &list[k.2..count];
+                    let only_attr_ops = delta
+                        .iter()
+                        .all(|mt| matches!(mt, DomMutation::SetAttr { .. } | DomMutation::RemoveAttr { .. }));
+                    if only_attr_ops {
+                        for mt in delta {
+                            match mt {
+                                DomMutation::SetAttr { selector, name, value } => {
+                                    let entry = map.entry(selector.clone()).or_default();
+                                    if name.eq_ignore_ascii_case("style") {
+                                        entry.retain(|ek, _| !ek.eq_ignore_ascii_case("style"));
+                                        if name == "style" {
+                                            entry.insert(name.clone(), Some(value.clone()));
+                                        }
+                                    } else {
+                                        entry.insert(name.clone(), Some(value.clone()));
+                                    }
+                                }
+                                DomMutation::RemoveAttr { selector, name } => {
+                                    let entry = map.entry(selector.clone()).or_default();
+                                    if name.eq_ignore_ascii_case("style") {
+                                        entry.retain(|ek, _| !ek.eq_ignore_ascii_case("style"));
+                                        if name == "style" {
+                                            entry.insert(name.clone(), None);
+                                        }
+                                    } else {
+                                        entry.insert(name.clone(), None);
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        k.2 = count;
+                        if let Some(v) = map.get(sel).and_then(|inner| inner.get(attr)).cloned() {
+                            advanced_hit = Some(v);
+                            need_full_resolve = false;
+                        }
+                    }
+                }
+            }
+        }
+    });
+    if !need_full_resolve {
+        return advanced_hit.unwrap_or(None);
     }
     let resolved = {
         let list = m.lock().unwrap_or_else(|e| e.into_inner());

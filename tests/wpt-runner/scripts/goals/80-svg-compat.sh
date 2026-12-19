@@ -36,5 +36,18 @@ GOAL_FETCH_DEEP=1
 fetch_raw "resources/SVGAnimationTestCase-testharness.js"
 
 goals_fetch_all
+
+# 2026-12-19：svg/interact 在 pin 315976933 后新增 pointer-events-fill-stroke-hittest.html
+# （8,910 子测试）、pointer-events-getBoundingClientRect.html（72 子测试）、
+# non-scaling-stroke-ancestor-transform-change-hittest.html 与
+# focus-inside-hidden-svg-containers-01..04.html，按 weekly aligned rev
+# c154e12b61（32-wasm-compat.sh 同 rev）补拉 svg/interact（标记落于
+# svg/interact/.goal-fetched-c154e12b61，不覆盖 svg/ 的 pin 标记）。
+WPT_REV="c154e12b61df783fb65da501f1b414c4a35db3bb"
+RAW_ROOT="https://raw.githubusercontent.com/web-platform-tests/wpt/${WPT_REV}"
+DIRS=( "svg/interact" )
+goals_fetch_all
+DIRS=( "svg" )
+
 goals_inventory
 goals_next_steps "${GOAL}"

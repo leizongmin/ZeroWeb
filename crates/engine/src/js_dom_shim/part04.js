@@ -7151,6 +7151,34 @@
                 }
               }
             } catch (_e117fgt) {}
+            // SVG2 §interact.html#Focus：非渲染 SVG 容器/绘制服务/滤镜原语元素及其后代
+            // 以及 display:none 祖先子树内的 SVG 元素不可聚焦（focus-inside-hidden-svg-containers-04）。
+            // https://w3c.github.io/svgwg/svg2-draft/interact.html#Focus
+            try {
+              var _svgCur = _makeProxy(sel, handle);
+              if (_svgCur && _svgCur.namespaceURI === 'http://www.w3.org/2000/svg') {
+                var _svgNonRender = {
+                  defs: 1, symbol: 1, clippath: 1, mask: 1, marker: 1, pattern: 1,
+                  lineargradient: 1, radialgradient: 1, filter: 1, metadata: 1,
+                  desc: 1, title: 1, style: 1, script: 1, stop: 1, mpath: 1, view: 1
+                };
+                var _svgGuard = 0;
+                while (_svgCur && _svgGuard++ < 64) {
+                  var _svgLn = String(_svgCur.localName || _svgCur.tagName || '').toLowerCase();
+                  if (_svgNonRender[_svgLn] || (_svgLn.length > 2 && _svgLn.slice(0, 2) === 'fe')) {
+                    return;
+                  }
+                  var _svgDsp = '';
+                  try { _svgDsp = String(_svgCur.getAttribute('display') || '').trim().toLowerCase(); } catch (_eSfd) {}
+                  if (_svgDsp === 'none') return;
+                  var _svgSt = '';
+                  try { _svgSt = String(_svgCur.getAttribute('style') || ''); } catch (_eSfs) {}
+                  if (/display\s*:\s*none\b/i.test(_svgSt)) return;
+                  if (_svgLn === 'svg') break;
+                  _svgCur = _svgCur.parentNode;
+                }
+              }
+            } catch (_eSvgFoc) {}
             // 刀k316（wptfyi-html）：焦点簿记键冻结章归一——k233 坐标注入使 trap 体
             // `key` 随 apply 代际旋到 fresh canonical（part03 get trap 注入第 3 参），
             // 而 wrapper 缓存/身份域恒冻结章（`_proxyCache`/`__zwSelector` 第 7 参）。
