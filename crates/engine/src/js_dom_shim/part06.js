@@ -12850,6 +12850,11 @@
         // 失配＝帧文档零误判）。
         // https://dom.spec.whatwg.org/#dom-domimplementation-createdocument
         d._zwDocSameRealm = globalThis;
+        // 刀k466（wptfyi-dom 族J 尾面）：createDocument 产物 origin 继承章——
+        // domain getter（part17 k455 分流）按章读创建侧 domain（spec
+        // dom-domimplementation-createdocument：doc's origin set to the associated
+        // document's origin）。
+        try { d.__zwInertDocK466 = true; } catch (_eK466cd) {}
         // js-dom M4 R81：spec DOMImplementation.createDocument —— 返回 XML Document（contentType
         // 'application/xml'，createElement 的 ns 恒 null——除非 XHTML/SVG ns 调用）。ns 参数为
         // 文档的默认 ns，但 spec createElement 的元素 ns 由 **document 类型**派生（XML → null，
@@ -13005,6 +13010,10 @@
         // 臂注——TT enforcement 随 global；恒等比对跨 realm 天然失配）。
         // https://dom.spec.whatwg.org/#dom-domimplementation-createhtmldocument
         d._zwDocSameRealm = globalThis;
+        // 刀k466（wptfyi-dom 族J 尾面）：createHTMLDocument 产物 origin 继承章
+        //（同 createDocument 章注——spec dom-domimplementation-createhtmldocument
+        // origin 继承创建文档）。
+        try { d.__zwInertDocK466 = true; } catch (_eK466ch) {}
         d.appendChild(d.implementation.createDocumentType('html', '', ''));
         // R81：spec —— HTML Document：contentType 'text/html'，createElement ns = HTML ns。
         // R130：contentType **先于** documentElement append 设置（documentElement getter 的

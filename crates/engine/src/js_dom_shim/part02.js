@@ -7091,6 +7091,20 @@
     enumerable: true,
     get: function () { return null; }
   });
+  // 刀k466（wptfyi-dom 族J 尾面）：解析产物 origin 继承——doc.domain 读创建侧
+  // 捕获槽（spec parse-from-string「document's origin set to the origin of the
+  // associated document」；薄产物原型独立于 Document.prototype（刀110' 撤桥），
+  // 须自配 getter。槽值在 parseFromString 盖 `__zwOwnerDocDom466`（创建时点
+  // globalThis.document.domain 快照）；缺槽回落 ''（k122 口径）。
+  // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-domparser-parsefromstring
+  Object.defineProperty(_zwParsedDoc.prototype, 'domain', {
+    configurable: true,
+    enumerable: true,
+    get: function () {
+      if (this && this.__zwOwnerDocDom466 != null) return String(this.__zwOwnerDocDom466);
+      return '';
+    }
+  });
   // 刀k290（wptfyi-html）：inert 文档 defaultView 恒 null（spec parse-from-string
   // ——文档无浏览上下文，Window null；own undefined ≠ null 语义差，同上方 location
   // 刀110' 同形）。WPT Document-defaultView「Document created with XML/HTML
@@ -8755,6 +8769,11 @@
       }
     }
     var d = new _zwParsedDoc(html);
+    // 刀k466（wptfyi-dom 族J 尾面）：创建时点 domain 快照落槽（原型 getter 读
+    // 槽——underscore 键 mask 快照排除，同 k455 槽口径）。
+    try {
+      d.__zwOwnerDocDom466 = String((globalThis.document && globalThis.document.domain) || '');
+    } catch (_eK466dm) { d.__zwOwnerDocDom466 = ''; }
     // 刀k381：CDATA 标记 tok 装到产物 doc（text/html 无 scan.cdTok 零变化）——
     // lazy 臂 _ensureMutTree root 章与 seed 臂签名扩参都读这里。
     if (_wf114 && _wf114.cdTok) {

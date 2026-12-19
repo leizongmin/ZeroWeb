@@ -4454,6 +4454,10 @@
     var s = html == null ? '' : String(html);
     var d = _makeDetachedDocument('');
     d.__zwUnsafeMaterialize = true;
+    // 刀k466（wptfyi-dom 族J 尾面）：parseHTML* 产物 origin 继承章——domain
+    // getter（part17 k455 分流）按章读创建侧 domain（spec：解析产物 origin
+    // 继承创建文档；new Document() 同款 k455 __zwCtorDocument 先例）。
+    try { d.__zwInertDocK466 = true; } catch (_eK466ph) {}
     // 刀k389：全文档深解析臂——host `__zw_parse_html_document_deep`（scripting
     // '0'）一次解析出 spec 全文档形态（head 内容归位/文档级注释/html·body 属性/
     // noscript 分流/script rawtext 保真），经 `__zwK389Graft` 装进骨架站。回调

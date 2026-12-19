@@ -800,7 +800,10 @@ HTMLVideoElement:"HTMLMediaElement",
       // 具名面（idlharness「getter must have the name 'get domain'」钉测——包裹 getter
       // 名牌须保 k300 原形，漏名＝P2F 本轮 solo 实证）。
       var _k455DomGet = function () {
-        if (this && this.__zwCtorDocument === true) {
+        // 刀k466（wptfyi-dom 族J 尾面）：分流面扩 detached 产物章
+        // `__zwInertDocK466`（createDocument/createHTMLDocument/parseHTML* 四
+        // 调用点印章——iframe 帧文档不经调用点零变化，k122 '' 口径保持）。
+        if (this && (this.__zwCtorDocument === true || this.__zwInertDocK466 === true)) {
           try { return String(globalThis.document.domain); } catch (_eK455dmG) { return ''; }
         }
         return _k455BaseDomGet.call(this);
