@@ -41,6 +41,7 @@ use std::path::Path;
 /// wasm-compat 扩面 corpus 扫描根（wpt-data 相对）。
 const WASM_CORE_TEST_DIR: &str = "wasm/core";
 const WASM_WEBAPI_TEST_DIR: &str = "wasm/webapi";
+const WASM_PROPOSALS_TEST_DIR: &str = "wasm/proposals";
 
 /// [`WASM_CORE_TEST_DIR`]/[`WASM_WEBAPI_TEST_DIR`] 用例排除规则（goal 契约排除面
 /// 的 runner 侧镜像；fetch 侧全量拉取，两侧同源防漂移——workers 先例）。
@@ -115,7 +116,7 @@ pub fn run_wasm_core_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String
     // 递归收集用例路径（语料两层深：`wasm/core/simd/`、`wasm/core/js/`——js/ 是
     // wrapper 页的支撑产物目录，`.wast.js` 非 `.any.js` 形态天然不进扫描面）。
     let mut case_paths = Vec::new();
-    for root_dir in [WASM_CORE_TEST_DIR, WASM_WEBAPI_TEST_DIR] {
+    for root_dir in [WASM_CORE_TEST_DIR, WASM_WEBAPI_TEST_DIR, WASM_PROPOSALS_TEST_DIR] {
         let mut stack = vec![wpt_root.join(root_dir)];
         while let Some(dir) = stack.pop() {
             let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -201,6 +202,10 @@ mod tests {
                       <script src=\"./js/harness/async_index.js\"></script>\n\
                       <script src=\"./js/address.wast.js\"></script>";
         assert!(!wasm_core_case_skipped("wasm/core/address.wast.js.html", source));
+        assert!(!wasm_core_case_skipped(
+            "wasm/proposals/wide-arithmetic/core/wide-arithmetic.wast.js.tentative.html",
+            source
+        ));
     }
 
     /// 无 testharness 引用的 html（reftest 参照/manual 页）排除。

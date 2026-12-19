@@ -108,10 +108,20 @@ shards:
       fetch-wpt-cache-storage fetch-wpt-fs fetch-wpt-fileapi
     fetch_scripts: ""
     time_limit: 3600
+  # 2026-12-19：net-api 开启 .any.js dedicated worker 变体（run_net_api_cases
+  # worker_variants: true——url / fetch / streams / xhr / mimesniff 等 .any.worker.html
+  # 分母入账，本地 url/ 单域即 +1,991P）。将 net-api 从原 7 套件 net 分片拆出独立预算，
+  # 避免原 net 分片（run 50240610440 已跑 89min）撞超时。
+  - name: net-api
+    suites: "net-api"
+    fetch: "fetch-wpt-net-api"
+    fetch_scripts: ""
+    time_limit: 7200
+    job_timeout: 180
   - name: net
-    suites: "net-api encoding wasm workers webmessaging page-state navigation"
+    suites: "encoding wasm workers webmessaging page-state navigation"
     fetch: >-
-      fetch-wpt-net-api fetch-wpt-encoding fetch-wpt-wasm
+      fetch-wpt-encoding fetch-wpt-wasm
       fetch-wpt-workers fetch-wpt-webmessaging fetch-wpt-page-state
       fetch-wpt-navigation
     fetch_scripts: ""
@@ -389,13 +399,17 @@ shards:
   # 4 变体 ~60s 已超缺省，CI 分片 in-process 整面跑会被逐案掐死记 0（M1 全量面
   # 本地 ~30min 串行、slow 尾案 ~12min，3600 容 CI ~3× 减速仍有余）。editing-other
   # 面仍走 catch-all（快面，90s 看门狗足够——M2 后 other 全量 ~13k P 实证）。
+  # 2026-12-19：run 50240610440 实证 er0–er3 中 8 个大变体（multitest/forwarddelete/
+  # delete/insertparagraph）撞 script_timeout 300s 截断（editing/run 丢 2,411 子测试），
+  # 而 4 分片实际总耗时仅 53–90 min，远低于 time_limit 10800（180 min）。
+  # er0–er3 script_timeout 提额至 600000（form-encode-* 同款），容重变体完跑。
   - name: editing-run-0
     suites: "editing-run"
     fetch: "fetch-wpt-editing"
     fetch_scripts: ""
     filter: "editing/run/multitest.html"
     result_tag: er0
-    script_timeout: 300000
+    script_timeout: 600000
     case_timeout: 3600
     time_limit: 10800
   - name: editing-run-1
@@ -404,7 +418,7 @@ shards:
     fetch_scripts: ""
     filter: "editing/run/forwarddelete.html|editing/run/createlink.html|editing/run/createlink-with-selecting-img.html|editing/run/caret-navigation-around-line-break.html|editing/run/caret-navigation-after-removing-line-break.html|editing/run/caretnavigation.html"
     result_tag: er1
-    script_timeout: 300000
+    script_timeout: 600000
     case_timeout: 3600
     time_limit: 10800
   - name: editing-run-2
@@ -413,7 +427,7 @@ shards:
     fetch_scripts: ""
     filter: "editing/run/delete.html|editing/run/delete-list-items-in-table-cell.html|editing/run/delete-to-make-editing-host-empty.html|editing/run/misc.html|editing/run/unlink.html|editing/run/insert-list-items-in-table-cell.html|editing/run/undo-redo-after-mutation.html|editing/run/undo-redo.html|editing/run/typing-text-in-direct-child-of-editing-host.html"
     result_tag: er2
-    script_timeout: 300000
+    script_timeout: 600000
     case_timeout: 3600
     time_limit: 10800
   - name: editing-run-3
@@ -422,7 +436,7 @@ shards:
     fetch_scripts: ""
     filter: "editing/run/insertparagraph.html|editing/run/hilitecolor.html|editing/run/backcolor.html"
     result_tag: er3
-    script_timeout: 300000
+    script_timeout: 600000
     case_timeout: 3600
     time_limit: 10800
   - name: editing-run-4

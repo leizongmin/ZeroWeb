@@ -6398,6 +6398,11 @@ pub fn run_net_api_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, 
         ],
         CorpusRunOptions {
             extra_forms: true,
+            // 2026-12-19：net-api `.any.js` 开启 dedicated worker 变体（encoding /
+            // html-syntax / wasm-core 同款——url / fetch / streams / xhr / mimesniff
+            // 等 `.any.js` 源的 `.any.worker.html` 分母由此入账）。配套 ci-shards.yml
+            // 将 net-api 从 net 分片拆出独立预算，避免拉长 net 7 套件总墙钟。
+            worker_variants: true,
             // runner-net-infra M2（D4）：net-api 通道对 websockets 子树开 wss 变体
             // 枚举（最小分母——其余 corpus 分母不动，见 loop 内 ws_wss_enumeration）。
             ws_wss_variants: true,

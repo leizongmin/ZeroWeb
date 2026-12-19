@@ -31,5 +31,21 @@ goals_fetch_all
 # 与 '../incrementer.wasm' 都落 wasm/incrementer.wasm——DIRS 深挖不覆盖顶层散文件；
 # contenttype/historical/wasm_stream_* 依赖。fetch_raw 由 lib.sh 提供）。
 fetch_raw "wasm/incrementer.wasm" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+
+# 2026-12-19：wasm/proposals 在 pin 315976933 尚不存在，按 weekly aligned rev
+# c154e12b61（69-wptfyi-html-postpin-wave.sh 同 rev）独立补拉（标记后缀
+# .goal-fetched-c154e12b61，不覆盖 wasm/core 与 wasm/webapi 的 pin 标记）。
+WPT_REV="c154e12b61df783fb65da501f1b414c4a35db3bb"
+RAW_ROOT="https://raw.githubusercontent.com/web-platform-tests/wpt/${WPT_REV}"
+DIRS=(
+  "wasm/proposals"
+)
+goals_fetch_all
+
+DIRS=(
+  "wasm/core"
+  "wasm/webapi"
+  "wasm/proposals"
+)
 goals_inventory
 goals_next_steps "${GOAL}"
