@@ -1242,3 +1242,6 @@ mod rk503c3_grid_abspos_static_pin;
 /// rk503c4 sizing-001 grid abspos definite-placement 双臂自洽钉测（css-grid-1
 /// §9.2 + css-grid-2 §10.2，htb 两变体）。
 mod rk503c4_sizing001_probe;
+
+/// rk503c5 竖排 rtl 文本测量 NaN 收口钉测（R5503 镜像 INFINITY 域）。
+mod rk503c5_vert_rtl_nan_pin;

@@ -2650,7 +2650,17 @@ impl InlineFormattingContext {
                 .collect();
             for (col, hang_space) in self.lines.iter_mut().zip(hangs) {
                 let depth_end = col.runs.iter().map(|r| r.y + r.height).fold(0.0_f32, f32::max);
-                let c = (self.container_width + hang_space).max(depth_end);
+                // rk503c5 刀⑤（css-writing-modes-3 §7.1 + R5503 镜像 INFINITY 域收口）：
+                // 无约束测量 pass（shrink-to-fit/intrinsic，R5994 豁免注释同源——float
+                // 域 R4459/R5467 remeasure 链无 rtl 豁免）container_width = INFINITY，
+                // 镜像 y' = c − y − h 产 inf 片段 → 盒高 inf−inf = NaN（float 竖排
+                // rtl 任意非空文本高 NaN 实证；vrl/vlr rtl 双变体同染）。非有限深度
+                // 钳 c = depth_end（纯列内反转、extent 保真零漂移）；有限域公式不变。
+                let c = if self.container_width.is_finite() {
+                    (self.container_width + hang_space).max(depth_end)
+                } else {
+                    depth_end
+                };
                 for run in &mut col.runs {
                     run.y = c - run.y - run.height;
                 }
