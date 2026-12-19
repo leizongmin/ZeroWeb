@@ -37082,6 +37082,10 @@
     return _k182p;
   }
 
+  function _zwMChildNodesItem(i) {
+    i = Number(i) >>> 0;
+    return i < this.length ? this[i] : null;
+  }
   function _zwMEl(snap, parent) {
     snap = snap || {};
     var tag = snap.tag || '';
@@ -37129,6 +37133,17 @@
     // 文档 body.firstChild 经 _ensureMutTree 返回的就是本形态节点，adoptNode
     // 落地分支（part06）以 `__zwIsMEl === true` 识别物化对象。
     try { Object.defineProperty(node, '__zwIsMEl', _zwDescIsMEl); } catch (_eMElTag) {}
+    // https://dom.spec.whatwg.org/#dom-nodelist-item
+    // _zwMEl.childNodes 补非枚举 item(index) 方法（editing/whitespaces/chrome-compat
+    // delete/forwarddelete 1,164 案依赖 editor.childNodes.item(0)）。
+    try {
+      Object.defineProperty(node.childNodes, 'item', {
+        value: _zwMChildNodesItem,
+        writable: true,
+        enumerable: false,
+        configurable: true
+      });
+    } catch (_eMElItem) {}
     // OPTIMIZATION（wrapper 安装面）：attrs 数组挂非枚举槽——共享方法经 this 直读
     //（原为构造器级闭包捕获）。_zwAttrsRaw 共享访问口同源（R190 契约不变）。
     try { Object.defineProperty(node, '__zwAttrsArr', { value: attrs, enumerable: false, configurable: true, writable: true }); } catch (_eAttrsSlot) {}
