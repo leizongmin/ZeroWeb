@@ -139,12 +139,13 @@ pub struct TreeBuilder<Handle, Sink> {
     /// Stack of template insertion modes.
     template_modes: RefCell<Vec<InsertionMode>>,
 
-    /// 刀k438（wptfyi-dom）：is= 客制化 template 完成点 pop 补发登记——模板闭合
-    /// 走 expect_to_close/pop_until_named 静默弹出路径（sink.pop 不触发）＝流式
+    /// 刀k438（wptfyi-dom）：template 完成点 pop 补发登记——模板闭合走
+    /// expect_to_close/pop_until_named 静默弹出路径（sink.pop 不触发）＝流式
     /// 会话 pop 账缺模板项、shim stash 整装门恒闭（feed 期不物化，close 才补）。
-    /// 仅 is= 面（C 族刀域）入册：start-tag 处理点入册元素句柄，`</template>`
-    /// 闭合点补发 sink.pop；plain 模板不入册＝既有行为零漂移。
-    k438_is_tpl_pops: RefCell<Vec<Handle>>,
+    /// 刀k476 去 is= 门全模板入册：plain 模板流式臂（part15 k476 streamTgt）
+    /// 同样依赖 pop 送达 finalize。start-tag 处理点入册元素句柄，
+    /// `</template>` 闭合点补发 sink.pop。
+    k438_tpl_pops: RefCell<Vec<Handle>>,
 
     /// Pending table character tokens.
     pending_table_text: RefCell<Vec<(SplitStatus, StrTendril)>>,
@@ -221,7 +222,7 @@ where
             mode: Cell::new(InsertionMode::Initial),
             orig_mode: Cell::new(None),
             template_modes: Default::default(),
-            k438_is_tpl_pops: Default::default(),
+            k438_tpl_pops: Default::default(),
             pending_table_text: Default::default(),
             quirks_mode: Cell::new(quirks_mode),
             doc_handle,
@@ -264,7 +265,7 @@ where
             mode: Cell::new(InsertionMode::Initial),
             orig_mode: Cell::new(None),
             template_modes,
-            k438_is_tpl_pops: Default::default(),
+            k438_tpl_pops: Default::default(),
             pending_table_text: Default::default(),
             quirks_mode: Cell::new(quirks_mode),
             doc_handle,

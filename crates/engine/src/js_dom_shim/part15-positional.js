@@ -1825,6 +1825,9 @@
             var mgPrev = null;
             if (plcP.foster) {
               try { mgPrev = plcP.foster.previousSibling || null; } catch (_eMgF) { mgPrev = null; }
+            } else if (plcP.ref) {
+              // 刀k476：region 插入点驻留形合并锚镜像（插入位紧前＝ref 前邻）。
+              try { mgPrev = plcP.ref.previousSibling || null; } catch (_eMgRf) { mgPrev = null; }
             } else if (plcP.parent) {
               try { mgPrev = plcP.parent.lastChild || null; } catch (_eMgP) { mgPrev = null; }
             } else if (st.replaceWrap) {
@@ -1873,6 +1876,13 @@
             try { fpP = plcP.foster.parentNode || null; } catch (_eFpP) { fpP = null; }
             if (!fpP) return false;
             fpP.insertBefore(liveP, plcP.foster);
+          } else if (plcP.ref) {
+            // 刀k476：region 插入点驻留（ref 在父内＝前插保流序；ref 被流内
+            // script 摘除/移位＝批臂 useRefB 同款校验，回落尾插不弃内容）。
+            var rpK476 = null;
+            try { rpK476 = plcP.ref.parentNode || null; } catch (_eRpK476) { rpK476 = null; }
+            if (rpK476 === plcP.parent && rpK476) plcP.parent.insertBefore(liveP, plcP.ref);
+            else plcP.parent.appendChild(liveP);
           } else if (plcP.parent) {
             plcP.parent.appendChild(liveP);
           } else if (st.replaceWrap) st.container.appendChild(liveP);
@@ -2108,6 +2118,25 @@
       // https://github.com/WICG/declarative-partial-updates
       var k438TplForPatchS = function (fidB, recB) {
         var mkB = recB.mock;
+        // 刀k476 锚死守卫（k354 同源判）：刀前本函数仅 is= 面可达（plain 模板
+        // 无 pop 账＝popsS 恒假跳过）；刀k476 L1 全模板 pop 送达后 plain 模板
+        // pop 点直达本臂——ref_node 已被流内 script 移除（displaced 族）时不得
+        // 清扫/patch。判死返 false＝落 flushStashS k354 判死 abort（批臂同
+        // trace：不清扫不 patch、write 拒、已随流内容保留）。
+        // https://github.com/WICG/declarative-partial-updates
+        if (_p15AnchorDead && _p15AnchorDead()) return false;
+        // 刀k476（wptfyi-dom）：streamed 模板 finalize——内容已随流逐 op live 进区
+        // （E op 处理点 streamTgt 改道，见 procOpS 臂），pop 点跳批物化（mock 树
+        // 惰性空形批物化＝空壳覆盖流式产物破坏 token 级语义——M2 abort 面批物化
+        // 任何排序均不可达，recon-k476 定谳）；upgrade 队（plain 模板 mock no-op
+        // 近形，is= 面不经本臂维持批臂）＋stash 消费。region 清扫已在 start tag
+        // 处理点完成（spec「removed when the start tag was processed」，不复扫）。
+        // https://github.com/WICG/declarative-partial-updates
+        if (recB.streamTgt) {
+          k438QueueUpgradeS([mkB]);
+          delete st.pendStash[fidB];
+          return true;
+        }
         var forB = mockAttrS(mkB, 'for');
         if (forB == null || forB === '') return false;
         if (mockAttrS(mkB, 'sanitize') != null) return false;
@@ -2731,9 +2760,22 @@
         // 且未判死者 defer 次轮（F2 序修正——AAR 重建父先建面）；0＝根位次锚）。
         var parentS = null;
         var stashS = null;
+        var refS476 = null;
         if (!fosterS && pEffS !== 0) {
           stashS = st.pendStash[pEffS] || null;
-          if (!stashS) {
+          // 刀k476：streaming 模板内容 op 改道——直接内容子（p＝模板 fid）绕
+          // mock 子记录、走常规件 live 落位（parent＝region 父/插入点 ref；
+          // 嵌套内容子不经本臂——父内容元素已 live 走 liveMap 链自然解析；
+          // foster f 面在上方 fosterS 前置解析域已分流，不受本臂影响）。abort
+          // 门沿常规件生效（k387 逐 op 边界＋k354 检查点）＝foster 文本 T op
+          // 抛弃语义（「content streamed before the abort stays; the
+          // foster-parented text after it doesn't」——M2 定谳面）。
+          // https://github.com/WICG/declarative-partial-updates
+          if (stashS && stashS.streamTgt) {
+            parentS = stashS.streamTgt.parent;
+            refS476 = stashS.streamTgt.ref;
+            stashS = null;
+          } else if (!stashS) {
             parentS = st.liveMap[pEffS] || null;
             if (!parentS) {
               if (inPayS[pEffS] && !dropFidsS[pEffS]) return false;
@@ -2842,6 +2884,62 @@
         //（pop 边界 defer 探测键）。
         var tagMockS = '';
         try { tagMockS = String(mockS.tagName || mockS.localName || '').toUpperCase(); } catch (_eTgMS) { tagMockS = ''; }
+        // 刀k476（wptfyi-dom）：plain template[for] streaming arm——模板 E op
+        // 处理点即 region 解析＋旧内容清扫（spec 语义「The old content was
+        // removed when the <template for> start tag was processed」），内容 op
+        // 随流逐 op 经 streamTgt 改道进区（常规件 live 落位），pop 点 finalize
+        // （k438TplForPatchS streamed 分支）。批物化（k438 pop 点逐 kid
+        // materialize）不可达 token 级流语义：foster 重建克隆在 mock 树已粘
+        // " x" 文本，abort 抛弃面（A 空壳/TABLE 存活/textContent "1"）任何批序
+        // 均给不出＝M2×3 根因 L2。门＝HTML ns＋plain（无 is=——is= 批臂零漂移；
+        // is='' 同 k438IsDsrAttachS 视非 is）＋无 sanitize 属性＋无 DSR＋for
+        // 命中 marker；marker miss 回退 stash 批臂（mock 惰性形＋close bulk
+        // apply 兜底）。锚死守卫（k354 同源判）：streaming 门触碰活树（region
+        // 清扫），锚已死（ref_node 被流内 script 移除——displaced 族）时整段
+        // 门不生效——落回 stash 批臂，pop 点 flushStashS k354 判死 abort（批臂
+        // 同 trace：不清扫不 patch、write 拒；E op 点批臂本就不设 abort——stash
+        // 晚于 k354 检查点，判死发生在 pop）。锚活但中途死＝pop 点判死早于
+        // streamed finalize，已随流内容保留（spec abort 语义，M2 同制）。
+        // https://github.com/WICG/declarative-partial-updates
+        if (fidS != null && tagMockS === 'TEMPLATE'
+            && !(_p15AnchorDead && _p15AnchorDead())) {
+          var _k476HtmlNs = true;
+          try { _k476HtmlNs = String(mockS.namespaceURI || 'http://www.w3.org/1999/xhtml') === 'http://www.w3.org/1999/xhtml'; } catch (_eK476ns) { _k476HtmlNs = true; }
+          var isK476 = mockAttrS(mockS, 'is');
+          var _k476Plain = _k476HtmlNs
+            && (isK476 == null || isK476 === '')
+            && mockAttrS(mockS, 'sanitize') == null
+            && !mockHasDsrS(mockS);
+          if (_k476Plain) {
+            var forK476 = mockAttrS(mockS, 'for');
+            if (forK476 != null && forK476 !== '') {
+              var tgtK476 = k438FindMarkerS(st.container, forK476);
+              if (tgtK476) {
+                if (tgtK476.kind === 'region') {
+                  // 区域初清（start 处理点语义——批臂同形清扫，时点前移至
+                  // start tag；marker 本体不动，idx/endIdx 同 tick 内无漂移）。
+                  try {
+                    var kidsK476 = tgtK476.parent.childNodes;
+                    if (kidsK476 && kidsK476.length) {
+                      var killK476 = tgtK476.endIdx >= 0 ? tgtK476.endIdx : kidsK476.length;
+                      var doomK476 = [];
+                      for (var jk476 = tgtK476.idx + 1; jk476 < killK476 && jk476 < kidsK476.length; jk476++) doomK476.push(kidsK476[jk476]);
+                      for (var rk476 = 0; rk476 < doomK476.length; rk476++) {
+                        try { tgtK476.parent.removeChild(doomK476[rk476]); } catch (_eK476cr) {}
+                      }
+                    }
+                  } catch (_eK476clr) {}
+                }
+                var fidsK476 = {};
+                fidsK476[fidS] = true;
+                st.pendStash[fidS] = { mock: mockS, root: true, plc: { foster: fosterS, parent: parentS }, fids: fidsK476,
+                  streamTgt: { parent: tgtK476.parent, ref: (tgtK476.kind === 'region') ? (tgtK476.endRef || tgtK476.pi) : tgtK476.pi } };
+                st.pendOrder.push(fidS);
+                return true;
+              }
+            }
+          }
+        }
         if (fidS != null && (tagMockS === 'SCRIPT' || tagMockS === 'TEMPLATE')) {
           var fidsNewS = {};
           fidsNewS[fidS] = true;
@@ -2871,7 +2969,7 @@
           return true;
         }
         st.mergedInto = null;
-        if (!placeNodeS(liveS, { foster: fosterS, parent: parentS })) {
+        if (!placeNodeS(liveS, { foster: fosterS, parent: parentS, ref: refS476 })) {
           if (fidS != null) dropFidsS[fidS] = true;
           return true;
         }

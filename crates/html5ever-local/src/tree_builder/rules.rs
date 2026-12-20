@@ -263,13 +263,12 @@ where
                             .borrow_mut()
                             .push(InsertionMode::InTemplate);
 
-                        // 刀k438（wptfyi-dom）：is= 客制化 template 完成点 pop 补发
-                        // 登记（消费在 </template> 臂）。is= 面＝流式 shim stash
-                        // 整装门的 C 族消费域；plain 模板不入册零漂移。
-                        let k438_has_is = tag
-                            .attrs
-                            .iter()
-                            .any(|attr| &*attr.name.local == "is");
+                        // 刀k438（wptfyi-dom）：template 完成点 pop 补发登记（消费
+                        // 在 </template> 臂）。刀k476 去 is= 门全模板入册：html5ever
+                        // 模板闭合走 expect_to_close 静默弹出（sink.pop 不触发），
+                        // k438 补发是唯一 pop 账来源；plain 模板流式臂（part15
+                        // k476 streamTgt）依赖 pop 送达 finalize，is= 门漏登记＝
+                        // plain 模板 pop 永不送达。
 
                         if (self.should_attach_declarative_shadow(&tag)) {
                             // Attach shadow path
@@ -293,15 +292,11 @@ where
                                 // Pop the current template element created in step 2 first.
                                 self.pop();
                                 let tpl_re = self.insert_element_for(tag);
-                                if k438_has_is {
-                                    self.k438_is_tpl_pops.borrow_mut().push(tpl_re);
-                                }
+                                self.k438_tpl_pops.borrow_mut().push(tpl_re);
                             }
                         } else {
                             let tpl_p = self.insert_element_for(tag);
-                            if k438_has_is {
-                                self.k438_is_tpl_pops.borrow_mut().push(tpl_p);
-                            }
+                            self.k438_tpl_pops.borrow_mut().push(tpl_p);
                         }
 
                         ProcessResult::Done
@@ -319,7 +314,7 @@ where
                             // 取最内＝pop_until_named 弹出面一致）。
                             let mut k438_tpl: Option<Handle> = None;
                             {
-                                let k438_pops = self.k438_is_tpl_pops.borrow();
+                                let k438_pops = self.k438_tpl_pops.borrow();
                                 for k438_el in self.open_elems.borrow().iter().rev() {
                                     if k438_pops.iter().any(|h| self.sink.same_node(h, k438_el)) {
                                         k438_tpl = Some(k438_el.clone());
@@ -328,11 +323,11 @@ where
                                 }
                             }
                             self.expect_to_close(local_name!("template"));
-                            // 刀k438：is= 模板完成点 pop 补发（登记面见 start-tag 臂
-                            // ——流式会话 pop 账补模板项＝shim stash 整装门在 feed 期
-                            // 释放；plain 模板不入册＝close 终轮补发位零漂移）。
+                            // 刀k438：模板完成点 pop 补发（登记面见 start-tag 臂
+                            // ——流式会话 pop 账补模板项＝shim stash 整装门在 feed
+                            // 期释放；刀k476 全模板入册＝plain 流式臂 pop 送达）。
                             if let Some(k438_tpl) = k438_tpl {
-                                self.k438_is_tpl_pops
+                                self.k438_tpl_pops
                                     .borrow_mut()
                                     .retain(|h| !self.sink.same_node(h, &k438_tpl));
                                 self.sink.pop(&k438_tpl);
