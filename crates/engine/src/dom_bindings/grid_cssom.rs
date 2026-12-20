@@ -150,34 +150,50 @@ enum CssomGridLine {
     Line(i64),
     /// `<integer> <custom-ident>`（无 span），canonical "N name"。
     LineName(i64, String),
+    /// 整数槽函数形（calc/min/max/clamp，css-values-4；canonical 已按槽语义化
+    /// 简）＋可选 custom-ident（`calc(1.1) -a-` fn+ident 形）。
+    LineFn(String, Option<String>),
     /// `span` / `span <integer>` / `span <custom-ident>` /
     /// `span <integer> <custom-ident>`（canonical 保 span 前缀）。
     Span(Option<i64>, Option<String>),
+    /// `span` + 整数槽函数形（'span calc(-1)'／'span min(-1, 6)'）＋可选 ident。
+    SpanFn(String, Option<String>),
     Name(String),
 }
 
 fn grid_line_canonical(line: &CssomGridLine) -> String {
+    use zero_style_system::property::grid_line::grid_ident_escape;
     match line {
         CssomGridLine::Auto => "auto".to_string(),
         CssomGridLine::Line(n) => n.to_string(),
-        CssomGridLine::LineName(n, name) => format!("{n} {name}"),
+        CssomGridLine::LineName(n, name) => format!("{n} {}", grid_ident_escape(name)),
+        CssomGridLine::LineFn(c, name) => match name {
+            Some(n) => format!("{c} {}", grid_ident_escape(n)),
+            None => c.clone(),
+        },
         CssomGridLine::Span(count, name) => match (count, name) {
             (None, None) => "span".to_string(),
             (Some(c), None) => format!("span {c}"),
-            (None, Some(n)) => format!("span {n}"),
+            (None, Some(n)) => format!("span {}", grid_ident_escape(n)),
             // <integer> 1 携带 <custom-ident> 时冗余省略（'span 1 two' →
             // 'span two'——css-grid-2 <grid-line> 串化语料锚，WPT
             // grid-column/area-shorthand 期望形；无 name 时 'span 1' 保留）。
-            (Some(1), Some(n)) => format!("span {n}"),
-            (Some(c), Some(n)) => format!("span {c} {n}"),
+            (Some(1), Some(n)) => format!("span {}", grid_ident_escape(n)),
+            (Some(c), Some(n)) => format!("span {c} {}", grid_ident_escape(n)),
         },
-        CssomGridLine::Name(n) => n.clone(),
+        CssomGridLine::SpanFn(c, name) => match name {
+            None => format!("span {c}"),
+            Some(n) => format!("span {c} {}", grid_ident_escape(n)),
+        },
+        CssomGridLine::Name(n) => grid_ident_escape(n),
     }
 }
 
 /// `<custom-ident>` 校验（grid-line 语境：排除 auto/span 关键字、数字开头、
-/// 可解析为数值的 token 与 `/`）。
+/// 可解析为数值的 token、`/` 与函数 token）。返回解析值（转义已解码——
+/// `\31 st`/`\31st` → `"1st"`，css-syntax §consume-escaped-code-point）。
 fn grid_line_custom_ident(token: &str) -> Option<String> {
+    use zero_style_system::property::grid_line::grid_ident_unescape;
     if token.eq_ignore_ascii_case("auto")
         || token.eq_ignore_ascii_case("span")
         // CSS 全局关键字非 <custom-ident>（grid-area 'auto / initial' 等组合形
@@ -202,15 +218,19 @@ fn grid_line_custom_ident(token: &str) -> Option<String> {
         || token.parse::<f64>().is_ok()
         || token.starts_with(|c: char| c.is_ascii_digit())
         || token.contains('/')
+        // 函数 token（calc(...) 等）非 ident（刀 k38356r2：整数槽函数形
+        // 走专用槽位分支，不再落 ident 兜底）。
+        || token.contains('(')
     {
         return None;
     }
-    Some(token.to_string())
+    Some(grid_ident_unescape(token))
 }
 
 /// 单 `<grid-line>` 解析（CSS Grid §6.1）。
 fn parse_grid_line_token(value: &str) -> Option<CssomGridLine> {
-    let tokens: Vec<&str> = value.trim().split_ascii_whitespace().collect();
+    use zero_style_system::property::grid_line::{grid_integer_slot_fn, grid_line_raw_tokens};
+    let tokens = grid_line_raw_tokens(value);
     match tokens.as_slice() {
         [] => None,
         [t] => {
@@ -224,6 +244,10 @@ fn parse_grid_line_token(value: &str) -> Option<CssomGridLine> {
             }
             if let Ok(n) = t.parse::<i64>() {
                 return (n != 0).then_some(CssomGridLine::Line(n));
+            }
+            // 整数槽函数形单 token（'calc(1.1)'，canonical 按位置槽语义化简）。
+            if let Some(f) = grid_integer_slot_fn(t, false) {
+                return Some(CssomGridLine::LineFn(f.canonical, None));
             }
             grid_line_custom_ident(t).map(CssomGridLine::Name)
         }
@@ -248,33 +272,60 @@ fn parse_grid_line_token(value: &str) -> Option<CssomGridLine> {
                 return None;
             }
             // 去 span 位后的余 token 序（span-first 时去首 token，等价原 rest）。
-            let others: Vec<&str> = tokens
+            let others: Vec<&String> = tokens
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| *i != 0 || !span_first)
                 .filter(|(i, _)| Some(*i) != span_at)
-                .map(|(_, t)| *t)
+                .map(|(_, t)| t)
                 .collect();
             match others.as_slice() {
                 [t] if span => {
                     if let Ok(n) = t.parse::<i64>() {
                         return (n > 0).then_some(CssomGridLine::Span(Some(n), None));
                     }
+                    // span 整数槽函数形（'span calc(-1)'／'span min(-1, 6)'，
+                    // canonical 按 span 槽语义化简）。
+                    if let Some(f) = grid_integer_slot_fn(t, true) {
+                        return Some(CssomGridLine::SpanFn(f.canonical, None));
+                    }
                     grid_line_custom_ident(t).map(|n| CssomGridLine::Span(None, Some(n)))
                 }
-                // `[ <integer> || <custom-ident> ]`（任意序，canonical N name）。
+                // `[ <integer> || <custom-ident> ]`（任意序，canonical N name；
+                // 整数含函数形，css-values-4 calc in `<integer>`）。
                 [a, b] => {
                     let int_a = a.parse::<i64>().ok().filter(|&n| n != 0);
                     let int_b = b.parse::<i64>().ok().filter(|&n| n != 0);
-                    let (n, name) = match (int_a, int_b) {
-                        (Some(n), None) => (n, grid_line_custom_ident(b)?),
-                        (None, Some(n)) => (n, grid_line_custom_ident(a)?),
+                    let fn_a = grid_integer_slot_fn(a, span);
+                    let fn_b = grid_integer_slot_fn(b, span);
+                    // 统一（canonical 文本、裸写整数值、ident）三重；ident 必需。
+                    let (int_text, int_val, name) = match (int_a, int_b, fn_a, fn_b) {
+                        (Some(n), _, _, _) => (n.to_string(), Some(n), grid_line_custom_ident(b)?),
+                        (_, Some(n), _, _) => (n.to_string(), Some(n), grid_line_custom_ident(a)?),
+                        (None, None, Some(f), None) => {
+                            let v = f.canonical.parse::<i64>().ok();
+                            (f.canonical, v, grid_line_custom_ident(b)?)
+                        }
+                        (None, None, None, Some(f)) => {
+                            let v = f.canonical.parse::<i64>().ok();
+                            (f.canonical, v, grid_line_custom_ident(a)?)
+                        }
                         _ => return None,
                     };
                     if span {
-                        (n > 0).then_some(CssomGridLine::Span(Some(n), Some(name)))
+                        match int_val {
+                            // ≥1 落 Span；负 plain int 恒拒（span 整数为正）。
+                            Some(c) if c > 0 => Some(CssomGridLine::Span(Some(c), Some(name))),
+                            None => Some(CssomGridLine::SpanFn(int_text, Some(name))),
+                            _ => None,
+                        }
                     } else {
-                        Some(CssomGridLine::LineName(n, name))
+                        match int_val {
+                            // 位置槽整数非零（'calc(0) i' 恒拒）。
+                            Some(c) if c != 0 => Some(CssomGridLine::LineName(c, name)),
+                            None => Some(CssomGridLine::LineFn(int_text, Some(name))),
+                            _ => None,
+                        }
                     }
                 }
                 _ => None,

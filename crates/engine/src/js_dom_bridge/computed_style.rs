@@ -6889,12 +6889,16 @@ fn place_2value_min(align: &str, justify: &str) -> String {
 /// Auto→`auto`、Line(n)→`n`（负数 from-end）、Span(n)→`span n`、Name(s)→`s`。
 /// Chromium 150 oracle：`2`/`span 2`/`main`/`auto`。
 fn grid_line_to_css(line: &GridLineValue) -> String {
+    // custom-ident canonical 串化走 style-system 单源（数字首字符十六进制
+    // 转义＋空格，cssom-1 §serialize-an-identifier——WPT grid-area 页
+    // computed `\31 st` 严格锚）。
+    use zero_style_system::property::grid_line::grid_ident_escape;
     match line {
         GridLineValue::Auto => "auto".to_string(),
         GridLineValue::Line { line, name } => match name {
             // [<integer> && <custom-ident>?] canonical：整数在前（css-grid-2 §7.1，
             // 对齐 grid_cssom::grid_line_canonical 的 LineName 形）。
-            Some(name) => format!("{line} {name}"),
+            Some(name) => format!("{line} {}", grid_ident_escape(name)),
             None => line.to_string(),
         },
         // [ span && <integer>? && <custom-ident>? ] canonical：span 前缀 + 整数 + 命名线序。
@@ -6906,11 +6910,11 @@ fn grid_line_to_css(line: &GridLineValue) -> String {
             }
             if let Some(n) = name {
                 out.push(' ');
-                out.push_str(n);
+                out.push_str(&grid_ident_escape(n));
             }
             out
         }
-        GridLineValue::Name(s) => s.clone(),
+        GridLineValue::Name(s) => grid_ident_escape(s),
     }
 }
 
@@ -6929,7 +6933,9 @@ fn grid_line_pair_to_css(start: &GridLineValue, end: &GridLineValue) -> String {
 
 /// grid-area 简写（row-start / column-start / row-end / column-end 4 槽 trailing-drop 最小化）。
 /// Chromium 150 oracle 规则：① 四值全等→单值；② 否则从末尾 drop 可省槽——ce 可省 iff ce==auto 且
-/// cs 非 Name，re 可省 iff（ce 已省）且 re==auto 且 rs 非 Name；rs/cs 恒留（≥2 值）。
+/// cs 非 Name，re 可省 iff（ce 已省）且 re==auto 且 rs 非 Name，cs 可省 iff（re 已省）且
+/// cs==auto（单值形——WPT grid-area-computed `span 2 i / auto / auto / auto`→`span 2 i` 锚，
+/// 与 specified 面 grid_cssom::grid_area_canonical 的 cs_droppable 同规则）。
 /// `grid-area:1/1/3/3`→`"1 / 1 / 3 / 3"`、`grid-area:2/3`→`"2 / 3"`、`grid-area:header`→`"header"`、
 /// `grid-column-start:main`（cs=Name）→grid-area=`"auto / main / auto / auto"`（Name 阻止 ce 省）。
 fn grid_area_to_css(style: &ComputedStyle) -> String {
@@ -6949,6 +6955,10 @@ fn grid_area_to_css(style: &ComputedStyle) -> String {
         // re（现末尾）可省 iff re==auto 且 rs 非 Name。
         if slots[2] == "auto" && !rs_is_name {
             slots.truncate(2);
+            // cs（现末尾）可省 iff cs==auto（单值形；Name 已在上游阻断）。
+            if slots[1] == "auto" {
+                slots.truncate(1);
+            }
         }
     }
     slots.join(" / ")

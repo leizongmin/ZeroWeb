@@ -62,32 +62,45 @@ pub fn parse_grid_auto_flow(value: &str) -> Option<GridAutoFlowValue> {
 /// —— `auto`、`1`、`-1`、`a`、`1 a`、`a 3`、`span`、`span 2`、`span a`、`span 2 a`
 /// （`&&` 任意序，canonical 整数在前）。关键字 ASCII 大小写不敏感；行号非 0，
 /// span 整数为正；命名线按 grid-line 语境校验（拒绝 auto/span 关键字、数值字面量、
-/// 数字开头 token 与 `/`，对齐 grid_cssom::grid_line_custom_ident）。
+/// 数字开头 token 与 `/`，对齐 grid_cssom::grid_line_custom_ident）。整数槽受理
+/// calc/min/max/clamp 函数形（css-values-4 calc in `<integer>`——span 槽数值
+/// 钳制 [1,∞]、位置槽就近舍入，见 [`grid_line::grid_integer_slot_fn`]）；
+/// custom-ident 受理转义形（`\31 st`/`\31st` ＝值 "1st"，css-syntax
+/// §consume-escaped-code-point）。
 pub fn parse_grid_line(value: &str) -> Option<GridLineValue> {
+    use super::grid_line::{grid_ident_unescape, grid_integer_slot_fn, grid_line_raw_tokens, grid_span_count_clamp};
     let value = value.trim();
     if value.eq_ignore_ascii_case("auto") {
         return Some(GridLineValue::Auto);
     }
-    let tokens: Vec<&str> = value.split_ascii_whitespace().collect();
+    let tokens = grid_line_raw_tokens(value);
     if tokens.is_empty() || tokens.len() > 3 {
         return None;
     }
-    // 整数槽：行号非 0（0 是非法的 grid line 值）；i16 解析失败即按 ident 候选处理。
+    // 整数槽：行号非 0（0 是非法的 grid line 值）；i16 解析失败即按 ident/函数候选处理。
     let int_of = |t: &str| -> Option<i16> {
         let n: i16 = t.parse().ok()?;
         (n != 0).then_some(n)
     };
-    // <custom-ident> 校验（grid-line 语境，对齐 grid_cssom::grid_line_custom_ident）。
+    // 整数槽函数形：全数值项解析钳制；非数值残差（sibling-index() 等）span 槽
+    // 钳下限 1、位置槽拒收（computed 无树上下文求值，保留 specified 挂起态）。
+    let int_fn_of = |t: &str| -> Option<i16> {
+        let f = grid_integer_slot_fn(t, false)?;
+        f.numeric.map(super::grid_line::grid_line_int_round)
+    };
+    // <custom-ident> 校验（grid-line 语境，对齐 grid_cssom::grid_line_custom_ident；
+    // 函数 token〔含 `(`〕非 ident）。
     let ident_of = |t: &str| -> Option<String> {
         if t.eq_ignore_ascii_case("auto")
             || t.eq_ignore_ascii_case("span")
             || t.parse::<f64>().is_ok()
             || t.starts_with(|c: char| c.is_ascii_digit())
             || t.contains('/')
+            || t.contains('(')
         {
             return None;
         }
-        Some(t.to_string())
+        Some(grid_ident_unescape(t))
     };
     // [ span && <integer>? && <custom-ident>? ]：span 按 && 任意序可居任意位
     //（'span 2' / '2 span' / 'span a' / 'a span' / 'span 2 a' / '2 a span' 同形
@@ -105,6 +118,13 @@ pub fn parse_grid_line(value: &str) -> Option<GridLineValue> {
                     return None;
                 }
                 count = Some(u16::try_from(n).ok()?);
+            } else if grid_integer_slot_fn(token, true).is_some() {
+                // span 整数槽函数形（'span calc(-1)' 等）：钳制 [1,∞]。
+                if count.is_some() {
+                    return None;
+                }
+                let f = grid_integer_slot_fn(token, true)?;
+                count = Some(grid_span_count_clamp(f.numeric));
             } else {
                 let s = ident_of(token)?;
                 if name.is_some() {
@@ -115,17 +135,30 @@ pub fn parse_grid_line(value: &str) -> Option<GridLineValue> {
         }
         return Some(GridLineValue::Span { count, name });
     }
-    match (int_of(tokens[0]), tokens.len()) {
+    match (int_of(&tokens[0]), tokens.len()) {
         (Some(n), 1) => Some(GridLineValue::Line { line: n, name: None }),
-        (Some(n), 2) => ident_of(tokens[1]).map(|name| GridLineValue::Line {
+        (Some(n), 2) => ident_of(&tokens[1]).map(|name| GridLineValue::Line {
             line: n,
             name: Some(name),
         }),
-        (None, 1) => ident_of(tokens[0]).map(GridLineValue::Name),
-        // [<integer> && <custom-ident>?] 任意序：ident 在前整数在后。
+        (None, 1) => {
+            // 整数槽函数形单 token（'calc(1.1)'——css-values-4）。
+            if let Some(n) = int_fn_of(&tokens[0]) {
+                return Some(GridLineValue::Line { line: n, name: None });
+            }
+            ident_of(&tokens[0]).map(GridLineValue::Name)
+        }
+        // [<integer> && <custom-ident>?] 任意序：整数（含函数形）在前 ident 在后。
         (None, 2) => {
-            let name = ident_of(tokens[0])?;
-            let line = int_of(tokens[1])?;
+            if let Some(n) = int_fn_of(&tokens[0]) {
+                let name = ident_of(&tokens[1])?;
+                return Some(GridLineValue::Line {
+                    line: n,
+                    name: Some(name),
+                });
+            }
+            let name = ident_of(&tokens[0])?;
+            let line = int_of(&tokens[1]).or_else(|| int_fn_of(&tokens[1]))?;
             Some(GridLineValue::Line { line, name: Some(name) })
         }
         _ => None,
@@ -2323,6 +2356,68 @@ mod tests {
         assert!(parse_grid_auto_track_list("minmax(100px, auto)").is_some());
         assert!(parse_grid_auto_track_list("3fr").is_some());
         assert!(parse_grid_auto_track_list("fit-content(thin)").is_none());
+    }
+
+    /// 刀 k38356r2（css-grid-1 §grid-line／css-syntax §consume-escaped-code-point／
+    /// cssom-1 §serialize-an-identifier／css-values-4 calc in `<integer>`）：
+    /// 转义 ident 双形（`\31 st`/`\31st` ＝值 "1st"）、整数槽函数形（span 槽
+    /// 钳制 [1,∞]・非数值残差钳 1、位置槽就近舍入・非数值残差拒收）。
+    #[test]
+    fn parse_grid_line_escape_ident_and_int_fn_togrid() {
+        // 转义 ident 双形同值（十六进制转义＋空白终止符消费）。
+        assert_eq!(parse_grid_line("\\31 st"), Some(GridLineValue::Name("1st".to_string())));
+        assert_eq!(parse_grid_line("\\31st"), Some(GridLineValue::Name("1st".to_string())));
+        assert!(parse_grid_line_shorthand("\\31st / \\31 st").is_some());
+        // span 整数槽函数形：钳制 [1,∞]（css-grid-2 span 整数为正），
+        // 非数值残差（sibling-index()）钳下限 1（WPT grid-area-computed 锚）。
+        assert_eq!(
+            parse_grid_line("span calc(-1)"),
+            Some(GridLineValue::Span {
+                count: Some(1),
+                name: None
+            })
+        );
+        assert_eq!(
+            parse_grid_line("span min(-1, 6)"),
+            Some(GridLineValue::Span {
+                count: Some(1),
+                name: None
+            })
+        );
+        assert_eq!(
+            parse_grid_line("span calc(sibling-index() - 2)"),
+            Some(GridLineValue::Span {
+                count: Some(1),
+                name: None
+            })
+        );
+        assert_eq!(
+            parse_grid_line("span min(3, 6)"),
+            Some(GridLineValue::Span {
+                count: Some(3),
+                name: None
+            })
+        );
+        // 位置槽函数形：就近舍入（1.1→1）；非数值残差拒收
+        //（'calc(10 + (sign(2cqw - 10px) * 5)) -a-' 挂账面保持拒收）。
+        assert_eq!(
+            parse_grid_line("calc(1.1) -a-"),
+            Some(GridLineValue::Line {
+                line: 1,
+                name: Some("-a-".to_string())
+            })
+        );
+        assert_eq!(
+            parse_grid_line("calc(10) -a-"),
+            Some(GridLineValue::Line {
+                line: 10,
+                name: Some("-a-".to_string())
+            })
+        );
+        assert!(parse_grid_line("calc(10 + (sign(2cqw - 10px) * 5)) -a-").is_none());
+        // 维度/百分比实参拒收（integer 槽非法）。
+        assert!(parse_grid_line("calc(5px) -a-").is_none());
+        assert!(parse_grid_line("span calc(5%)").is_none());
     }
 
     /// 刀 TO-GRID（css-break-3 §break-between / §break-between-and-inside）：

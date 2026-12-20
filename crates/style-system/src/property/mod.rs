@@ -7,6 +7,9 @@ pub mod apply;
 pub mod apply_advanced;
 mod computed_style;
 mod default_impl;
+/// grid-line 词元/转义/整数槽公共机器（刀 k38356r2）——parse computed 面与
+/// engine grid_cssom specified 面共享。
+pub mod grid_line;
 /// `subgrid` 文法与 resolved 线名展开（刀 k380，css-grid-2 §subgrids）——
 /// parse/apply/supports/CSSOM 四消费点单源，engine gCS resolved 通道共享。
 pub mod grid_subgrid;
