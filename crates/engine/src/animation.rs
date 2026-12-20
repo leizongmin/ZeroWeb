@@ -43,7 +43,7 @@ pub static K283_ORIGIN_COMPOSITION_FACE_MARKER: &str = "zw-k283-origin-compositi
 pub(crate) mod transform_interp;
 // wptfyi-css 基本形状族刀（css-shapes-2 §interpolating-shape）：clip-path 同构
 // 逐分量插值（inset/circle/ellipse/polygon/shape/path/rect/xywh）。
-mod clip_interp;
+pub(crate) mod clip_interp;
 // 刀 K314：calc-size() 符号插值代数（css-sizing-4 §interpolate-calc-size）。
 pub(crate) mod calc_size_interp;
 // M2-S1b：可合成动画声明导出（compositor-animation-continuity，renderer → compositor 采样域）。
@@ -2427,7 +2427,16 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // 基线行为——B0 伪通过池（期望串含 calc 时本机 setProperty 拒收 →
         // expected 落回静态值、B0 无 applier 臂恒 echo 双巧合通过）不追真值
         // 保位（jsanim 十轮同款纪律）。
-        "clip-path" | "shape-outside" => match clip_interp::interpolate_clip_path(from, to, t) {
+        "clip-path" => match clip_interp::interpolate_clip_path(from, to, t) {
+            Some(v) => v,
+            None if clip_pair_echo_preserve(from, to) => String::new(),
+            None if t >= 0.5 => to.to_string(),
+            None => from.to_string(),
+        },
+        // k38355：shape-outside 三分叉语义（rect/xywh→inset 折算、盒槽离散 +
+        // 后缀恒保形、round 零填充）独立包裹层；None 离散回落门与 clip-path
+        // 同形（echo 保留门同通道）。
+        "shape-outside" => match clip_interp::interpolate_shape_outside(from, to, t) {
             Some(v) => v,
             None if clip_pair_echo_preserve(from, to) => String::new(),
             None if t >= 0.5 => to.to_string(),
@@ -3466,7 +3475,9 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         "clip-path" => clip_interp::interpolate_clip_path(from, to, t),
         // 同构 basic-shape 端点真插值；裸 <shape-box>/none 参与形 None（= 非
         // animatable 对不启动过渡，css-transitions §starting-of-transitions）。
-        "shape-outside" => clip_interp::interpolate_clip_path(from, to, t),
+        // k38355 起走 shape-outside 专属包裹（rect/xywh 折算 + 盒/round 语义
+        // 三分叉，见 clip_interp 模块节注释）。
+        "shape-outside" => clip_interp::interpolate_shape_outside(from, to, t),
         // wptfyi-css shape-margin 刀：px 端点严格插值，负外推钳 0（非负域）。
         "shape-margin" => {
             let fa = parse_px_strict(from)?;
@@ -7840,8 +7851,24 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
                             _ => None,
                         }
                     }
-                    // FIXME: <basic-shape> <shape-box> 组合形未建模——不动样式
-                    zero_css_parser::values::ClipPathValue::WithBox { .. } => None,
+                    // k38355：<basic-shape> <shape-box> 组合形受理（镜像
+                    // apply_advanced 静态臂：4 形 <shape-box> 盒后缀、masking
+                    // 扩形域外不动样式、inner url() <image> 形未建模不动样式）。
+                    // 存 verbatim WithBox，rect/xywh 折算等价 inset() 归 gCS
+                    // 串化单点。
+                    zero_css_parser::values::ClipPathValue::WithBox { shape: Some(shape), geometry } => {
+                        use zero_css_parser::values::MaskGeometryBoxValue as G;
+                        match geometry {
+                            G::ContentBox | G::PaddingBox | G::BorderBox | G::MarginBox
+                                if !matches!(*shape, zero_css_parser::values::ClipPathValue::Url(_)) =>
+                            {
+                                Some(ShapeOutsideComputedValue::Shape(
+                                    zero_css_parser::values::ClipPathValue::WithBox { shape: Some(shape), geometry },
+                                ))
+                            }
+                            _ => None,
+                        }
+                    }
                     // url() 变体（CLIP-URL 刀起 parse 受理 clip-path
                     // <clip-source>）域外拒收——shape-outside 文法 url()
                     // <image> 形未建模，不动样式回落。
@@ -10512,6 +10539,76 @@ mod tests {
         // gCS reparse 后两侧同 canonical）。
         let r = interpolate_property_value("clip-path", "inset(0px round 10px)", "inset(20px round 30px)", 0.5);
         assert_eq!(r, "inset(10px 10px 10px 10px round 20px 20px 20px 20px)");
+    }
+
+    #[test]
+    fn test_interpolate_shape_outside_rect_xywh_inset_folding() {
+        // 刀 k38355（css-shapes-1 §basic-shape-interpolation）：rect()/xywh()
+        // 折算等价 inset() 三形互通插值。端点折算形（右/下缘补差 100% − v、
+        // 纯 % 代数折叠裸百分比）+ 混合形中点（calc↔裸 % 提升逐系数线性 +
+        // round 槽存在性失配零填充，missing component = 0）。期望串与 WPT
+        // shape-outside-interpolation.html mixed 块 at(0)/at(0.5)/at(1) 一致。
+        // t=0：xywh 折算（x=0px、w=100px → 右缘 calc(100% - 100px)；y+h 纯 %
+        // 代数 → bottom 50%）
+        let r = interpolate_property_value("shape-outside", "xywh(0px 10% 100px 40%)", "inset(0px)", 0.0);
+        assert_eq!(r, "inset(10% calc(100% - 100px) 50% 0px)");
+        // t=1：rect 折算（右缘 100% − 50% 折裸 50%；下缘 calc(100% - 200px)）
+        let r = interpolate_property_value("shape-outside", "inset(0px)", "rect(20% 50% 200px 20px)", 1.0);
+        assert_eq!(r, "inset(20% 50% calc(100% - 200px) 20px)");
+        // t=0.5 混合形中点：round 20px ↔ 缺席零填充 → 10px（4 值全形发射，
+        // gCS 往返折叠 canonical；t==0/t==1 端点精确保端保证 t=1 不产端点
+        // 本无的 round 槽）
+        let r = interpolate_property_value(
+            "shape-outside",
+            "xywh(0px 10% 100px 40% round 20px)",
+            "rect(20% 50% 200px 20px)",
+            0.5,
+        );
+        assert_eq!(
+            r,
+            "inset(15% calc(75% - 50px) calc(75% - 100px) 10px round 10px 10px 10px 10px)"
+        );
+        // 外推区间不钳（blanket 端点短路回归钉）：t>1/t<0 照常线性外推。
+        // 断言原始发射形（同槽 4 值全形——canonical 折叠发生在 apply+gCS
+        // 往返，本测试钉插值器契约非 gCS 契约，同 box 钉 4 值形口径）。
+        let r = interpolate_property_value("shape-outside", "inset(100%)", "inset(120%)", 1.5);
+        assert_eq!(r, "inset(130% 130% 130% 130%)");
+        let r = interpolate_property_value("shape-outside", "inset(100%)", "inset(120%)", -0.3);
+        assert_eq!(r, "inset(94% 94% 94% 94%)");
+    }
+
+    #[test]
+    fn test_interpolate_shape_outside_box_discrete_and_suffix() {
+        // 刀 k38355（css-shapes-1 盒槽语义）：盒失配（含缺省↔在场）整对离散
+        //（t<0.5 → from、t≥0.5 → to）；同盒数值插值且盒后缀恒保形（border-box
+        // 也不省略，与 clip-path GBX 臂 default 省略语义分叉）。
+        let r = interpolate_property_value(
+            "shape-outside",
+            "inset(10px) border-box",
+            "inset(30px) content-box",
+            0.25,
+        );
+        assert_eq!(r, "inset(10px) border-box");
+        let r = interpolate_property_value(
+            "shape-outside",
+            "inset(10px) border-box",
+            "inset(30px) content-box",
+            0.75,
+        );
+        assert_eq!(r, "inset(30px) content-box");
+        let r = interpolate_property_value("shape-outside", "inset(10px)", "inset(30px) border-box", 0.25);
+        assert_eq!(r, "inset(10px)");
+        // 同盒数值插值：插值器原始发射 4 值全形（gCS apply+串化往返折叠
+        // canonical，got 通道见 box_4_to_css 折叠，同既有 inset 臂约定）
+        let r = interpolate_property_value("shape-outside", "inset(10px) border-box", "inset(30px) border-box", 0.5);
+        assert_eq!(r, "inset(20px 20px 20px 20px) border-box");
+        let r = interpolate_property_value(
+            "shape-outside",
+            "circle(20px) content-box",
+            "circle(40px) content-box",
+            0.5,
+        );
+        assert_eq!(r, "circle(30px) content-box");
     }
 
     #[test]

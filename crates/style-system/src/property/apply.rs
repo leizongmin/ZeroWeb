@@ -4675,8 +4675,8 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
     // 原文——oracle 对替换前文本恒拒（computed 期级联替换后重裁，counter
     // 臂同口径）。（driving: css-shapes 语料 shape-outside-circle/ellipse-003
     // 各 125F invalid 形此前原文透传 store 回显即 Fail。）
-    // FIXME: <basic-shape> <shape-box> 后缀组合形与 url() <image> 形未建模，
-    // 本门同拒（语料现值该两形均走样式表声明路径或已属 unsupported 域）。
+    // FIXME: url() <image> 形未建模，本门同拒（语料现值该形走样式表声明
+    // 路径或已属 unsupported 域）。
     // https://drafts.csswg.org/css-shapes/#shape-outside-property
     if prop == "shape-outside" {
         if value_has_substitution_function(v) {
@@ -4687,13 +4687,25 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
             return true;
         }
         // 刀 GBX 起 parse_clip_path 亦受理 masking 七盒裸形/组合形——按
-        // shape-outside 自有文法收窄回拒（4 形裸盒已上行放行；组合形与
-        // fill/stroke/view-box 扩形仍属 FIXME 未建模域，本门同拒）。
-        // url() 变体（CLIP-URL 刀起 parse 受理 clip-path <clip-source>）
-        // 同域外回拒——shape-outside 文法 url() <image> 形未建模（上行
-        // FIXME 同口径）。
-        return values::parse_clip_path(v)
-            .is_some_and(|p| !matches!(p, values::ClipPathValue::WithBox { .. } | values::ClipPathValue::Url(_)));
+        // shape-outside 自有文法收窄：组合形仅受理 <shape-box> 四关键字后缀
+        // （fill/stroke/view-box 属 masking 扩域，回拒），内层为非 Url 的
+        // 建模 basic-shape 核（k38355 起 computed/apply/插值三面已建模组合
+        // 形，写脸对齐；探针 A 实证本门原拒组合形致 setProperty 全落类规
+        // 则底值）。url() 变体（CLIP-URL 刀起 parse 受理 clip-path
+        // <clip-source>）同域外回拒——shape-outside 文法 url() <image> 形
+        // 未建模。
+        // https://drafts.csswg.org/css-shapes/#shape-outside-property
+        return values::parse_clip_path(v).is_some_and(|p| match p {
+            values::ClipPathValue::Url(_) => false,
+            values::ClipPathValue::WithBox { shape, geometry } => {
+                use values::parse_extended_visual::MaskGeometryBoxValue as G;
+                matches!(geometry, G::ContentBox | G::PaddingBox | G::BorderBox | G::MarginBox)
+                    && shape
+                        .as_ref()
+                        .is_some_and(|s| !matches!(**s, values::ClipPathValue::Url(_)))
+            }
+            _ => true,
+        });
     }
     // clip 写面文法门（css-masking-1 §clip-property：`auto | rect(<top>,
     // <right>, <bottom>, <left>)`——逗号分隔恰 4 项，每项 <length>（含负值）
@@ -6121,6 +6133,17 @@ mod t54_validate_decl_value_tests {
         assert!(!validate_decl_value("shape-outside", "circle(at top 50%)"));
         assert!(!validate_decl_value("shape-outside", "circle(at 50% left)"));
         assert!(!validate_decl_value("shape-outside", "circle(at top left 3px)"));
+        // k38355：组合形受理——`<basic-shape> || <shape-box>` 四关键字后缀；
+        // masking 扩盒（fill/stroke/view-box）与 url() 形仍域外拒（探针 A
+        // 实证原门拒组合形致 setProperty 落类规则底值）。
+        assert!(validate_decl_value(
+            "shape-outside",
+            "inset(30% 20% 30% 30%) border-box"
+        ));
+        assert!(validate_decl_value("shape-outside", "circle(50px) content-box"));
+        assert!(validate_decl_value("shape-outside", "ellipse(50px 30px) margin-box"));
+        assert!(!validate_decl_value("shape-outside", "circle(50px) fill-box"));
+        assert!(!validate_decl_value("shape-outside", "inset(10px) view-box"));
     }
 
     #[test]

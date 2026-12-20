@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use zero_css_parser::values::parse_basic_shape::{
-    BorderRadiusValue, path_to_css, rect_to_css, shape_to_css_computed, xywh_to_css,
+    BorderRadiusValue, geometry_box_keyword, path_to_css, rect_to_css, shape_to_css_computed, xywh_to_css,
 };
 use zero_css_parser::values::{
     AlignmentValue, AnimationCompositionValue, AnimationDirectionValue, AnimationFillModeValue,
@@ -5140,12 +5140,37 @@ pub(crate) fn clip_path_to_css(c: &ClipPathValue, font_size_px: f64) -> String {
     }
 }
 
+/// shape-outside `<basic-shape>` 计算值串化：rect()/xywh() 折算等价 inset()
+/// （css-shapes-1 §basic-shape-interpolation computed value 定义——右/下缘
+/// 自左上角起算补差 `100% − v`；折算 fail-soft 回落 verbatim，既有挂账形）；
+/// `<shape-box>` 后缀恒保形（border-box 也不省略——shape-outside-interpolation
+/// .html 期望钉面，与 [`clip_path_to_css`] WithBox 臂 default 省略语义分叉）。
+fn shape_outside_basic_shape_to_css(c: &ClipPathValue, font_size_px: f64) -> String {
+    match c {
+        ClipPathValue::Rect(_) | ClipPathValue::Xywh(_) => match crate::animation::clip_interp::rect_xywh_to_inset(c) {
+            Some(i) => clip_path_to_css(&i, font_size_px),
+            None => clip_path_to_css(c, font_size_px),
+        },
+        ClipPathValue::WithBox {
+            shape: Some(s),
+            geometry,
+        } => format!(
+            "{} {}",
+            shape_outside_basic_shape_to_css(s, font_size_px),
+            geometry_box_keyword(geometry)
+        ),
+        other => clip_path_to_css(other, font_size_px),
+    }
+}
+
 /// shape-outside 计算值串化（css-shapes-1 §shape-outside）：`<basic-shape>`
-/// 复用 [`clip_path_to_css`]；裸 `<shape-box>` 即关键字原文；none → `none`。
+/// 走 shape-outside 语义串化（rect/xywh 折算 + 盒后缀恒保形，见
+/// [`shape_outside_basic_shape_to_css`]）；裸 `<shape-box>` 即关键字原文；
+/// none → `none`。
 pub(crate) fn shape_outside_to_css(v: &ShapeOutsideComputedValue, font_size_px: f64) -> String {
     match v {
         ShapeOutsideComputedValue::None => "none".to_string(),
-        ShapeOutsideComputedValue::Shape(c) => clip_path_to_css(c, font_size_px),
+        ShapeOutsideComputedValue::Shape(c) => shape_outside_basic_shape_to_css(c, font_size_px),
         ShapeOutsideComputedValue::Box(k) => k.as_css_str().to_string(),
     }
 }

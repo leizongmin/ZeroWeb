@@ -214,6 +214,384 @@ fn strip_geometry_box_suffix(v: &str) -> Option<String> {
     None
 }
 
+// ── k38355 shape-outside 专属插值通道 ────────────────────────────────
+// css-shapes-1 §shape-outside 的 computed/插值语义与 clip-path（css-masking-1）
+// 三处分叉，独立包裹层实现、共享数值机器原样复用、clip-path 路径零接触：
+// ① rect()/xywh() computed 折算等价 inset()（css-masking-1 通道不折算，
+//   `rect_to_css`/`xywh_to_css` verbatim 面仍属 clip-path）；
+// ② <shape-box> 槽不参与插值：双端失配（含缺省↔在场）整对离散；同盒数值
+//   插值且盒后缀恒保形（border-box 也不省略——clip-path GBX 臂对 default
+//   border-box 省略后缀，shape-outside-interpolation.html ` border-box`
+//   期望钉面）；
+// ③ inset round 槽存在性失配按零填充插值（missing component = 0；mixed
+//   rect/xywh 块 `round 20px` ↔ 缺席 at(0.5) 期望 `round 10px` 钉面）；
+//   clip-path 通道 [`lerp_radius_tuple`] 同形失配离散，语义不同源勿合并。
+
+/// rect()/xywh() → 等价 inset() 计算值折算。纯 % 代数折叠裸百分比；混单位
+/// 出 `calc(100% - Npx)` 二元树（gCS calc 通道 canonical 串化）；calc 端点 /
+/// ≥2 互异非 % 单位 → None（fail-soft：串化回落 verbatim、插值回落离散，
+/// 即既有挂账行为）。双消费点：本模块插值端点/折算臂 +
+/// `js_dom_bridge::computed_style` shape-outside 串化。
+/// <https://drafts.csswg.org/css-shapes-1/#basic-shape-interpolation>
+pub(crate) fn rect_xywh_to_inset(v: &ClipPathValue) -> Option<ClipPathValue> {
+    /// `100% − v`：纯 % 折裸；其余单位挂 `calc(100% - v)` 二元树。
+    fn pct_complement(v: &LengthValue) -> Option<LengthValue> {
+        match v {
+            LengthValue::Percentage(p) => Some(LengthValue::Percentage(100.0 - p)),
+            // 0px 补差折裸 100%（纯 px 代数零项折叠，pct_base_minus_pair 同约定）
+            LengthValue::Px(n) if *n == 0.0 => Some(LengthValue::Percentage(100.0)),
+            // calc 端点树内折算挂账（语料未及，fail-soft 保 verbatim）
+            LengthValue::Calc(_) => None,
+            other => Some(LengthValue::Calc(Box::new(CalcExpr::BinaryOp(
+                Box::new(CalcExpr::Length(LengthValue::Percentage(100.0))),
+                zero_css_parser::values::CalcOp::Subtract,
+                Box::new(CalcExpr::Length(other.clone())),
+            )))),
+        }
+    }
+    /// `100% − a − b`（xywh 右/下缘折算）：% 项折入 100 基数；px 项求和出
+    /// `calc(100% - Npx)`（N=0 折裸 %）；其他单位至多一项直挂；互异多项 None。
+    fn pct_base_minus_pair(a: &LengthValue, b: &LengthValue) -> Option<LengthValue> {
+        let mut base = 100.0f64;
+        let mut px = 0.0f64;
+        let mut other: Option<&LengthValue> = None;
+        for v in [a, b] {
+            match v {
+                LengthValue::Percentage(p) => base -= p,
+                LengthValue::Px(n) => px += n,
+                _ if other.is_none() => other = Some(v),
+                _ => return None,
+            }
+        }
+        let pct = LengthValue::Percentage(base);
+        match (px != 0.0, other) {
+            (false, None) => Some(pct),
+            (true, None) => Some(LengthValue::Calc(Box::new(CalcExpr::BinaryOp(
+                Box::new(CalcExpr::Length(pct)),
+                zero_css_parser::values::CalcOp::Subtract,
+                Box::new(CalcExpr::Length(LengthValue::Px(px))),
+            )))),
+            (false, Some(o)) => Some(LengthValue::Calc(Box::new(CalcExpr::BinaryOp(
+                Box::new(CalcExpr::Length(pct)),
+                zero_css_parser::values::CalcOp::Subtract,
+                Box::new(CalcExpr::Length(o.clone())),
+            )))),
+            // px + 其他单位互异 → fail-soft
+            (true, Some(_)) => None,
+        }
+    }
+    match v {
+        ClipPathValue::Rect(r) => Some(ClipPathValue::Inset {
+            // rect(t r b l) ≡ inset(t calc(100% - r) calc(100% - b) l)——右/下
+            // 缘自左上角起算（parse_basic_shape 侧注释同口径）；auto = 贴对应
+            // 边 → top/left 折 0、right/bottom 补差后即 0
+            top: match &r.top {
+                RectCoord::Auto => LengthValue::Px(0.0),
+                RectCoord::Length(l) => l.clone(),
+            },
+            right: match &r.right {
+                RectCoord::Auto => LengthValue::Percentage(0.0),
+                RectCoord::Length(l) => pct_complement(l)?,
+            },
+            bottom: match &r.bottom {
+                RectCoord::Auto => LengthValue::Percentage(0.0),
+                RectCoord::Length(l) => pct_complement(l)?,
+            },
+            left: match &r.left {
+                RectCoord::Auto => LengthValue::Px(0.0),
+                RectCoord::Length(l) => l.clone(),
+            },
+            round: r.round.clone(),
+        }),
+        ClipPathValue::Xywh(x) => Some(ClipPathValue::Inset {
+            top: x.y.clone(),
+            right: pct_base_minus_pair(&x.x, &x.w)?,
+            bottom: pct_base_minus_pair(&x.y, &x.h)?,
+            left: x.x.clone(),
+            round: x.round.clone(),
+        }),
+        _ => None,
+    }
+}
+
+/// shape-outside inset 族计算形归一：Inset 原样、Rect/Xywh 折算
+/// （[`rect_xywh_to_inset`]）；其余形 None（调用侧分流共享通道/离散）。
+fn as_inset_computed(v: &ClipPathValue) -> Option<ClipPathValue> {
+    match v {
+        ClipPathValue::Inset { .. } => Some(v.clone()),
+        ClipPathValue::Rect(_) | ClipPathValue::Xywh(_) => rect_xywh_to_inset(v),
+        _ => None,
+    }
+}
+
+/// 插值 `shape-outside` 两个计算值字符串；`None` = 不可插值（调用方离散切换）。
+/// 三分叉语义见模块节注释。共享同构臂（circle/ellipse/polygon/shape()/path()）
+/// 剥盒后委托 [`interpolate_clip_path`]（端点 lerp 输出即端点形，既有 bare
+/// circle 端点面零漂移），盒后缀由本层恒保形补挂。端点短路（t≤0 / t≥1）仅
+/// 折算通道消费——round 零填充臂不得在端点造出端点本无的 round 槽（WPT
+/// at(1) 期望无 round 形钉面）；发射为中间文本，经 animation apply parse +
+/// gCS 串化往返 canonical（4 值 round 全形折叠、calc canonical，同既有通道）。
+pub(crate) fn interpolate_shape_outside(from: &str, to: &str, t: f64) -> Option<String> {
+    let f = parse_clip_path(from)?;
+    let v = parse_clip_path(to)?;
+    if matches!(f, ClipPathValue::None) && matches!(v, ClipPathValue::None) {
+        return Some("none".to_string());
+    }
+    // 盒分解 + 一致门（css-shapes-1：盒槽离散——失配/缺省↔在场不插值）
+    let (fi, fb) = match &f {
+        ClipPathValue::WithBox { shape, geometry } => (shape.as_deref(), Some(geometry.clone())),
+        other => (Some(other), None),
+    };
+    let (vi, vb) = match &v {
+        ClipPathValue::WithBox { shape, geometry } => (shape.as_deref(), Some(geometry.clone())),
+        other => (Some(other), None),
+    };
+    if fb != vb {
+        return None;
+    }
+    // 裸 <shape-box> 对（shape None）→ 无可插值分量，离散
+    let (Some(fi), Some(vi)) = (fi, vi) else {
+        return None;
+    };
+    // ① 折算通道：inset 族（inset/rect/xywh 三形互通）。t==0/t==1 端点精确保
+    // 端（so_core_text 直排端点形）；外推区间（t<0/t>1）照常线性外推——
+    // blanket 端点短路会钳掉外推（探针实证 inset(100%)→inset(120%) at 1.5
+    // 期望 inset(130%) 被钳 120%）。
+    let fc = as_inset_computed(fi);
+    let tc = as_inset_computed(vi);
+    if let (Some(fc), Some(tc)) = (&fc, &tc) {
+        let core = if t == 0.0 {
+            so_core_text(fc)?
+        } else if t == 1.0 {
+            so_core_text(tc)?
+        } else {
+            so_lerp_inset(fc, tc, t)?
+        };
+        return Some(match fb {
+            Some(g) => format!("{core} {}", geometry_box_keyword(&g)),
+            None => core,
+        });
+    }
+    // ② 共享同构通道：剥盒委托 clip-path 机器（盒已过一致门，双端同态）
+    let core = match (strip_geometry_box_suffix(from), strip_geometry_box_suffix(to)) {
+        (Some(fs), Some(ts)) => interpolate_clip_path(&fs, &ts, t)?,
+        _ => interpolate_clip_path(from, to, t)?,
+    };
+    Some(match fb {
+        Some(g) => format!("{core} {}", geometry_box_keyword(&g)),
+        None => core,
+    })
+}
+
+/// inset 计算形对插值：边槽 [`so_lerp_len`] + round 槽零填充 [`so_lerp_round`]，
+/// 发射 4 值全形（gCS 往返折叠 canonical，同既有 inset 臂约定）。
+fn so_lerp_inset(f: &ClipPathValue, v: &ClipPathValue, t: f64) -> Option<String> {
+    let (
+        ClipPathValue::Inset {
+            top: ft,
+            right: fr,
+            bottom: fb,
+            left: fl,
+            round: frr,
+        },
+        ClipPathValue::Inset {
+            top: tt,
+            right: tr,
+            bottom: tb,
+            left: tl,
+            round: trr,
+        },
+    ) = (f, v)
+    else {
+        return None;
+    };
+    let top = so_lerp_len(ft, tt, t)?;
+    let right = so_lerp_len(fr, tr, t)?;
+    let bottom = so_lerp_len(fb, tb, t)?;
+    let left = so_lerp_len(fl, tl, t)?;
+    let round = so_lerp_round(frr.as_ref(), trr.as_ref(), t)?;
+    Some(match round {
+        Some(r) => format!("inset({top} {right} {bottom} {left} round {r})"),
+        None => format!("inset({top} {right} {bottom} {left})"),
+    })
+}
+
+/// shape-outside 边槽插值：[`lerp_len`] 全臂原样 + Calc 参与对分流
+/// [`so_lerp_len_calc`]（裸 %/px 端提升同构拆解，css-values-4 §8.5.6）。
+fn so_lerp_len(f: &LengthValue, v: &LengthValue, t: f64) -> Option<String> {
+    match (f, v) {
+        (LengthValue::Calc(_), _) | (_, LengthValue::Calc(_)) => so_lerp_len_calc(f, v, t),
+        _ => lerp_len(f, v, t),
+    }
+}
+
+/// Calc 参与对插值：同构同 op 对先行 [`lerp_calc_same_shape`]（既有通过面
+/// 零漂移）；其余拆 (pct, signed_px)——`calc(P% ± N)` 树拆 % 系数与 px 符号
+/// 系数（% 偏移折入 % 项）、裸 %/px 端提升 (q,0)/(0,n)，逐系数线性；px 系数
+/// 零折叠裸 %、负系数翻转发射（[`lerp_calc_same_shape`] 同发射约定）。op
+/// 交叉（+↔−）不设门——符号拆解后天然线性。仅本通道消费。
+fn so_lerp_len_calc(f: &LengthValue, v: &LengthValue, t: f64) -> Option<String> {
+    use zero_css_parser::values::CalcOp;
+    if let (LengthValue::Calc(a), LengthValue::Calc(b)) = (f, v)
+        && let Some(s) = lerp_calc_same_shape(a, b, t)
+    {
+        return Some(s);
+    }
+    fn decompose(lv: &LengthValue) -> Option<(f64, f64)> {
+        match lv {
+            LengthValue::Percentage(p) => Some((*p, 0.0)),
+            LengthValue::Px(n) => Some((0.0, *n)),
+            LengthValue::Calc(e) => {
+                if let CalcExpr::BinaryOp(l, op, r) = &**e
+                    && let (CalcExpr::Length(LengthValue::Percentage(p)), CalcExpr::Length(off)) = (&**l, &**r)
+                {
+                    let sign = if matches!(op, CalcOp::Subtract) { -1.0 } else { 1.0 };
+                    return match off {
+                        LengthValue::Px(n) => Some((*p, sign * n)),
+                        LengthValue::Percentage(q) => Some((p + sign * q, 0.0)),
+                        _ => None,
+                    };
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+    let (fp, fx) = decompose(f)?;
+    let (tp, tx) = decompose(v)?;
+    let pct = lerp(fp, tp, t);
+    let px = lerp(fx, tx, t);
+    Some(if px.abs() < 1e-9 {
+        format!("{}%", fmt_num(pct))
+    } else {
+        let op = if px < 0.0 { " - " } else { " + " };
+        format!("calc({}%{op}{}px)", fmt_num(pct), fmt_num(px.abs()))
+    })
+}
+
+/// inset round 槽 shape-outside 语义插值：双端在场/双缺省走共享
+/// [`lerp_radius_tuple`]；存在性失配零填充（missing component = 0）——零形
+/// 按在场侧 v 组存在性对齐（`/` 形有无一随在场侧）。
+fn so_lerp_round(f: Option<&BorderRadiusValue>, v: Option<&BorderRadiusValue>, t: f64) -> Option<Option<String>> {
+    match (f, v) {
+        (Some(_), Some(_)) | (None, None) => lerp_radius_tuple(f, v, t),
+        _ => {
+            let present = f.or(v)?;
+            let zero = BorderRadiusValue {
+                h: [
+                    LengthValue::Px(0.0),
+                    LengthValue::Px(0.0),
+                    LengthValue::Px(0.0),
+                    LengthValue::Px(0.0),
+                ],
+                v: if present.v.is_some() {
+                    Some([
+                        LengthValue::Px(0.0),
+                        LengthValue::Px(0.0),
+                        LengthValue::Px(0.0),
+                        LengthValue::Px(0.0),
+                    ])
+                } else {
+                    None
+                },
+            };
+            let (fr, tr) = if f.is_some() {
+                (present, &zero)
+            } else {
+                (&zero, present)
+            };
+            lerp_radius_tuple(Some(fr), Some(tr), t)
+        }
+    }
+}
+
+/// 端点折算形发射（端点短路臂）：Px/% 直排，Calc 走本通道构造形窄串化
+/// （`calc(P% ± Npx)`/单叶/纯 % 折叠——parser 产树同形），其余单位 None
+/// （离散回落，同既有 em 侧离散形）。
+fn so_len_text(l: &LengthValue) -> Option<String> {
+    match l {
+        LengthValue::Px(n) => Some(format!("{}px", fmt_num(*n))),
+        LengthValue::Percentage(p) => Some(format!("{}%", fmt_num(*p))),
+        LengthValue::Calc(e) => so_calc_text(e),
+        _ => None,
+    }
+}
+
+fn so_calc_text(e: &CalcExpr) -> Option<String> {
+    use zero_css_parser::values::CalcOp;
+    match e {
+        CalcExpr::Length(LengthValue::Percentage(p)) => Some(format!("{}%", fmt_num(*p))),
+        CalcExpr::Length(LengthValue::Px(n)) => Some(format!("{}px", fmt_num(*n))),
+        CalcExpr::BinaryOp(l, op, r) => {
+            let CalcExpr::Length(LengthValue::Percentage(p)) = &**l else {
+                return None;
+            };
+            let CalcExpr::Length(off) = &**r else {
+                return None;
+            };
+            let neg = matches!(op, CalcOp::Subtract);
+            match off {
+                LengthValue::Px(n) => Some(format!(
+                    "calc({}% {} {}px)",
+                    fmt_num(*p),
+                    if neg { "-" } else { "+" },
+                    fmt_num(*n)
+                )),
+                // 纯 % 代数折叠裸 %（calc(100% - 30%) ≡ 70%）
+                LengthValue::Percentage(q) => {
+                    let v = if neg { p - q } else { p + q };
+                    Some(format!("{}%", fmt_num(v)))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+fn so_radius_text(r: &BorderRadiusValue) -> Option<String> {
+    let mut h = Vec::with_capacity(4);
+    for v in &r.h {
+        h.push(so_len_text(v)?);
+    }
+    let mut s = h.join(" ");
+    if let Some(vg) = &r.v {
+        let mut vs = Vec::with_capacity(4);
+        for v in vg {
+            vs.push(so_len_text(v)?);
+        }
+        s.push_str(&format!(" / {}", vs.join(" ")));
+    }
+    Some(s)
+}
+
+/// 端点折算形 core 发射：none / inset 计算形；其他形 None（调用侧已分流）。
+fn so_core_text(v: &ClipPathValue) -> Option<String> {
+    match v {
+        ClipPathValue::None => Some("none".to_string()),
+        ClipPathValue::Inset {
+            top,
+            right,
+            bottom,
+            left,
+            round,
+        } => {
+            let mut s = format!(
+                "inset({} {} {} {})",
+                so_len_text(top)?,
+                so_len_text(right)?,
+                so_len_text(bottom)?,
+                so_len_text(left)?
+            );
+            if let Some(r) = round {
+                s.push_str(&format!(" round {}", so_radius_text(r)?));
+            }
+            Some(s)
+        }
+        _ => None,
+    }
+}
+
 /// 长度/百分比插值：同单位线性发射 chrome-canonical 数字（CSSOM shortest
 /// 形——offset-path 通道 gCS verbatim 无再 parse，发射即终文）；px/% 以外
 /// 单位离散。跨单位（px↔%）calc 混合（css-values-4 §8.5.6 interpolation-calc，

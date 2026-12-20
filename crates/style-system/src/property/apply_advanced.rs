@@ -3690,7 +3690,29 @@ pub fn apply_advanced_property_value(
                             _ => return false,
                         }
                     }
-                    zero_css_parser::values::ClipPathValue::WithBox { .. } => return false,
+                    // k38355：<basic-shape> <shape-box> 组合形受理（css-shapes-1
+                    // §shape-outside-property 文法 [ <basic-shape> || <shape-box> ]
+                    // ——4 形 <shape-box> 盒后缀；masking 扩形 fill/stroke/
+                    // view-box 域外拒收；inner url() 为 <image> 形未建模拒收）。
+                    // 存 verbatim WithBox，rect/xywh 折算等价 inset() 归 gCS
+                    // 串化单点（CSS.supports 尾门经本臂自动翻真）。
+                    zero_css_parser::values::ClipPathValue::WithBox {
+                        shape: Some(shape),
+                        geometry,
+                    } => {
+                        use zero_css_parser::values::MaskGeometryBoxValue as G;
+                        match geometry {
+                            G::ContentBox | G::PaddingBox | G::BorderBox | G::MarginBox
+                                if !matches!(*shape, zero_css_parser::values::ClipPathValue::Url(_)) =>
+                            {
+                                ShapeOutsideComputedValue::Shape(zero_css_parser::values::ClipPathValue::WithBox {
+                                    shape: Some(shape),
+                                    geometry,
+                                })
+                            }
+                            _ => return false,
+                        }
+                    }
                     // url() 变体（CLIP-URL 刀起 parse 受理 clip-path
                     // <clip-source>）域外拒收——shape-outside 文法 url()
                     // <image> 形未建模（写面门同口径）。

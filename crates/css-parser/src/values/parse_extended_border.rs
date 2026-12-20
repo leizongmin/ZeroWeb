@@ -1241,14 +1241,13 @@ fn parse_clip_inset(rest: &str) -> Option<ClipPathValue> {
         (inner, None)
     };
 
-    // calc 化偏移形（`inset(0px calc(100% - 20px) 2% 3em)`）在此拒收——
-    // 朴素切分把 calc 内空格切断（4 值列表算成 6 值）。这是伪通过池保位
-    // 纪律的接受面边界（二十一轮定谳：期望串含 calc 时本机 setProperty 拒收
-    // → expected 落回静态值；b1v6/b1v7 两轮实证括号感知使该形可解析后动画
-    // 通道回落链断裂 −2 至 −6），非文法终态。
-    // FIXME(残面⑤ calc 代数插值刀)：落地后括号感知切分一并清 inset calc
-    // 偏移拒收面（语料 inset-function-valid/008/computed 四案 + 动画 t=1 对）。
-    let values: Vec<&str> = split_comma_or_space(inset_part);
+    // 括号感知切分（k38355 起共享插值机已 calc 代数化：blend_rule_inset_lp /
+    // lerp_calc_same_shape / so_lerp_len_calc 全链吃 calc——历史拒收语境失效）。
+    // 朴素切分把 `calc(100% - 20px)` 内空格切断（4 值列表算成 6 值）致
+    // `inset(10% calc(100% - 100px) ...)` 写脸拒收（shape-outside-interpolation
+    // Transitions 通道 expected-target 全落类规则底值，探针 B 实证）。
+    // https://drafts.csswg.org/css-shapes/#funcdef-basic-shape-inset
+    let values: Vec<&str> = super::parse_basic_shape::split_top_ws_depth(inset_part);
     if !(1..=4).contains(&values.len()) {
         return None;
     }
