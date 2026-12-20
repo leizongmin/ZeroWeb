@@ -5,9 +5,10 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（402）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（403）
 
 - 2026-12-21 [布局期槽写的两处轴陷阱：交换帧物理直写落错轴、% margin 基按自身书写模式定向](bugs/2026-12/2026-12-21-stretch-slot-transposed-frame-axis-traps.md) — layout-engine, css-writing-modes
+- 2026-12-21 [写面捕获槽后 computed 保留 fallback——布局侧既有臂读 computed 全盲](bugs/2026-12/2026-12-21-stretch-capture-fallback-computed-blindspot.md) — layout-engine, style-system, css-sizing
 - 2026-12-20 [Wasm 语料部分导入与静默枚举漏项不能由四哨兵证明完整](bugs/2026-12/2026-12-20-wasm-corpus-partial-import-silent-omission.md) — wpt-runner, wasm, corpus, testharness
 - 2026-12-20 [target/ 磁盘膨胀三联：build OUT_DIR 永不回收、guard 双级失灵、phantom compile error 判读](bugs/2026-12/2026-12-20-target-build-outdir-unbounded-growth.md) — infra, layout-engine
 - 2026-12-20 [pull 后 bindeps artifact rlib 指纹漏判——同源码同 flags 双树行为分叉](bugs/2026-12/2026-12-20-stale-bindeps-artifact-rlib.md) — engine,css-parser
