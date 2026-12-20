@@ -139,7 +139,14 @@ impl LayoutEngine {
             // taffy Block（converter/mod.rs convert_display），intrinsic_sizing/tree.rs 既有
             // 分组同样并列；缺位则 li width:min-content 不过 R1018 gate，flex item 定尺塌 0
             //（p114 flex_item_min_content_width_not_overwritten 实证）。
-            let is_block = matches!(s.display, DisplayValue::Block | DisplayValue::ListItem);
+            // 刀⑯（css-display-3 §flow-root：flow-root 生成块容器，intrinsic 语义同
+            // Block）：converter 同样映射 taffy Block，缺位则 width:max-content 容器
+            // 塌 0（converter MaxContent→length(0) 无人测量——rk516 e5 探针实证、
+            // stretch-function-replaced-contribution-001 驱动）。
+            let is_block = matches!(
+                s.display,
+                DisplayValue::Block | DisplayValue::FlowRoot | DisplayValue::ListItem
+            );
             // R4149：宽轴关键字（min/max-width content 关键字）是物理水平轴属性，vertical-rl
             // 的盒同样受钳（flex-item-min-width-min-content：vertical-rl item min-width:
             // min-content 应 floor 到子 100px 块宽）——kw 盒不限书写模式，其余保持 HorizontalTb。

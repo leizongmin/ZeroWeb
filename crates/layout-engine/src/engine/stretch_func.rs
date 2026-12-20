@@ -152,6 +152,10 @@ impl LayoutEngine {
                 0.0
             };
             let mut touched = false;
+            // 刀⑯：size 槽写定值旗（SizeW/SizeH 命中 Some(arg) 臂置位；下方
+            // aspect_ratio 清除门消费）。
+            let mut size_w_written = false;
+            let mut size_h_written = false;
             // 刀⑭：taffy 交换帧 gate（tree.rs build 同口径——父 wm vertical 时
             // converter::apply_vertical_writing_mode 把子尺寸/边距槽位轴交换，
             // CSS 块轴（宽）落 taffy height、行内轴（高）落 taffy width；提取层
@@ -182,6 +186,11 @@ impl LayoutEngine {
                         let dim = taffy::style::Dimension::length(v);
                         assign_stretch_slot(&mut st, slot, swapped, dim);
                         touched = true;
+                        match slot {
+                            StretchSlot::SizeW => size_w_written = true,
+                            StretchSlot::SizeH => size_h_written = true,
+                            _ => {}
+                        }
                     }
                     None => {
                         // 内参不定（% 遇 indefinite CB）：size 槽写 auto（css-sizing-4
@@ -209,6 +218,19 @@ impl LayoutEngine {
                         }
                     }
                 }
+            }
+            // 刀⑯（css-sizing-4 §aspect-ratio：transferred 只作用于 auto 尺寸）：
+            // size 槽写定值后对轴 CSS 声明亦 Px（specified）→ 比再无 auto 传入面，
+            // 而 taffy 叶 sizing height=max(clamped, width/ratio)（compute/leaf.rs）
+            // 会把声明高强制拉到 width×ratio（inline-size-001 四列 canvas 100×100
+            // 应 100×25 实证）。此形态清 taffy aspect_ratio；对轴 CSS auto（attr
+            // 固有写入面）保比——宽槽定值 → 高=width/ratio 传递语义仍在。
+            // % 声明定值对轴 FIXME（无在册案不扩）。
+            if st.aspect_ratio.is_some()
+                && ((size_w_written && matches!(s.height, LengthValue::Px(_)))
+                    || (size_h_written && matches!(s.width, LengthValue::Px(_))))
+            {
+                st.aspect_ratio = None;
             }
             if touched {
                 let _ = taffy_tree.set_style(tid, st);

@@ -1279,3 +1279,8 @@ mod rk514_stretch_block_size_chain_pin;
 /// rk515 刀⑮ stretch() abspos 槽父子代定值链＋min-height 槽 aspect-ratio 传递钉测
 ///（css-sizing-4 §funcdef-width-stretch + §aspect-ratio-size-transfers）。
 mod rk515_stretch_abspos_slot_pin;
+
+/// rk516 刀⑯ stretch() replaced 槽探针——inline-size 槽遮蔽面＋max-content 容器
+/// 固有贡献面＋min 槽 aspect-ratio 传导入贡献（css-sizing-4 §funcdef-width-stretch
+/// + css-sizing-3 §intrinsic-contribution）。
+mod rk516_stretch_replaced_pin;

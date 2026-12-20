@@ -522,6 +522,33 @@ fn replaced_attr_intrinsic_width(elem: &zero_dom::ElementData) -> Option<f32> {
         .filter(|w| *w > 0.0)
 }
 
+/// 刀⑯：循环 % 宽替换叶的 stretch() 高槽 → transferred inline 贡献（css-sizing-3
+/// §5.1 intrinsic contribution：% margin→0、px margin 真值＝margin_base 0；
+/// §5.2 transferred size）。height 尺寸槽优先，min-height 槽作贡献地板同式；
+/// 比源 CSS 声明有限正优先、HTML 尺寸属性回落（[`replaced_attr_ratio`]）。返回
+/// content 口径宽（调用侧 replaced_leaf_w 尾部随函数统一加 frame）。槽缺席本就
+/// None；kill-switch 同 `stretch_func_enabled`。
+fn slot_replaced_transferred_width(s: &ComputedStyle, b: &LayoutBox, doc: &Document) -> Option<f32> {
+    if !crate::engine::stretch_func::stretch_func_enabled() {
+        return None;
+    }
+    let frame_v = b.padding_top + b.padding_bottom + b.border_top + b.border_bottom;
+    let basis =
+        crate::engine::stretch_func::resolve_stretch_slot_height_content(s, None, frame_v, 0.0).or_else(|| {
+            crate::engine::stretch_func::resolve_stretch_slot_min_height_border_box(s, None, frame_v, 0.0)
+                .map(|bb| (bb - frame_v).max(0.0))
+        })?;
+    if basis <= 0.5 {
+        return None;
+    }
+    let ratio = s
+        .aspect_ratio
+        .filter(|&r| r.is_finite() && r > 0.0)
+        .or_else(|| replaced_attr_ratio(doc, b.node_id?))?;
+    let w = basis * ratio;
+    (w > 0.5).then_some(w)
+}
+
 /// R5407（css-sizing-3 §5.2 transferred size + §cyclic percentages）：inline 级替换子
 /// width 为循环 %（本函数仅 shrink-to-fit 链调用，CB 即被测盒，R5040 同口径）→ 按 auto
 /// 语义由 used height 经 aspect-ratio 传递固有宽贡献。intrinsic-percent-replaced-031
@@ -1281,19 +1308,52 @@ fn box_content_max_width_inner(
             && matches!(box_node.writing_mode, zero_style_system::WritingModeValue::HorizontalTb)
             && replaced_leaf_intrinsic_enabled()
         {
-            let cyclic_pct_attr_w = own_style
-                .filter(|s| matches!(s.width, LengthValue::Percentage(_)))
-                .and_then(|_| box_node.node_id.and_then(|nid| doc.get(nid)))
-                .and_then(|n| match &n.kind {
-                    zero_dom::NodeKind::Element(e) => replaced_attr_intrinsic_width(e),
-                    _ => None,
-                });
-            if let Some(w) = cyclic_pct_attr_w {
+            // 刀⑯（css-sizing-4 §funcdef-width-stretch + css-sizing-3 §5.1）：
+            // width 槽替换叶 max-content 贡献 = 槽 margin-box arg（槽即 specified
+            // 尺寸；inline margin 在 arg 内——% margin 贡献语境 →0、px 真值，与
+            // contribution-001「contributes its whole argument」一致）。首趟 laid
+            // 宽是伪影（槽 pass 未写 + taffy 比传 50×1:1 假象，probe d3 60 实证）。
+            let slot_w = own_style.and_then(|s| {
+                if !crate::engine::stretch_func::stretch_func_enabled() {
+                    return None;
+                }
+                let frame_w =
+                    box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
+                crate::engine::stretch_func::resolve_table_stretch_width(s, None, frame_w)
+                    .map(|bb| (bb - frame_w).max(0.0))
+                    .filter(|w| *w > 0.5)
+            });
+            if let Some(w) = slot_w {
                 w
             } else {
-                let frame =
-                    box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
-                (box_node.width - frame).max(0.0)
+                let cyclic_pct_attr_w = own_style
+                    .filter(|s| matches!(s.width, LengthValue::Percentage(_)))
+                    .and_then(|s| {
+                        // 刀⑯（css-sizing-3 §5.1 intrinsic contribution + §5.2
+                        // transferred）：循环 % 宽替换叶带 stretch() 高槽（写面捕获后
+                        // computed 高退 Auto，既有链读 computed 全盲）→ 贡献语境
+                        // % margin→0、px margin 真值（margin_base=0）→ 槽 margin-box
+                        // 折 content 高经比传送为 inline 贡献，先于 attr 固有
+                        //（contribution-001 2:1 attr 20 应 100、ar-contribution-001
+                        // min 150−50 传 100 实证）。% 内参贡献语境不定（cb None）→
+                        // None 落 attr。
+                        slot_replaced_transferred_width(s, box_node, doc).or_else(|| {
+                            box_node
+                                .node_id
+                                .and_then(|nid| doc.get(nid))
+                                .and_then(|n| match &n.kind {
+                                    zero_dom::NodeKind::Element(e) => replaced_attr_intrinsic_width(e),
+                                    _ => None,
+                                })
+                        })
+                    });
+                if let Some(w) = cyclic_pct_attr_w {
+                    w
+                } else {
+                    let frame =
+                        box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
+                    (box_node.width - frame).max(0.0)
+                }
             }
         } else {
             0.0
