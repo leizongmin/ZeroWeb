@@ -47155,6 +47155,17 @@ return e;
       for (i = 0; i < added.length; i++) {
         n = added[i];
         if (!n || n.nodeType !== 1) continue;
+        // 刀k477：plain 产物身份桥——handle 域 wrapper innerHTML 的记录 addedNodes 持
+        // plain 解析产物（R3031 MO 契约），option list 走查权威世界是岛物化 handle 树；
+        // plain 键 affKey 永不匹配 @handle 条目 → 绝对胜出臂死（option-selectedness-
+        // wrapper「setting innerHTML of a wrapper」钉面）。带 `__zwMatRef` 章（part04
+        // setter 臂盖，非枚举）的候选先换物化身份再甄别——批序 skipKeys 与列表条目
+        // 同域对齐。
+        // https://html.spec.whatwg.org/multipage/form-elements.html#ask-for-a-reset
+        if (!(n.__zwSelector || n.__zwHandle) && n.__zwMatRef
+            && (n.__zwMatRef.__zwSelector || n.__zwMatRef.__zwHandle)) {
+          n = n.__zwMatRef;
+        }
         t = null;
         try { t = _realTag(n.__zwSelector, n.__zwHandle); } catch (_eA) { t = null; }
         if (t === 'OPTION') { _batch.push(n); continue; }

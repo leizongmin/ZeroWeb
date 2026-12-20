@@ -22268,6 +22268,41 @@
               }
               _ihRemoved = _ihRKeep;
             }
+            // 刀k477（customizable-select wrapper innerHTML 面）：plain 产物 → 岛物化
+            // 身份桥。handle 域 setter 的 MO addedNodes 持 plain 解析产物（R3031
+            // introspection 契约，identity 双表示 documented），而 option list 走查权威
+            // 世界是 t8r 岛物化 `_ihMat`（真 handle）；s236 批候选以 plain 键作 affKey
+            // 永不匹配 @handle 列表条目 → 绝对胜出臂死，last-wins 反把物化 selected
+            // option 清掉（option-selectedness-wrapper「setting innerHTML of a wrapper
+            // to a selected option」期望 [Two] 得 [Three] 钉面）。物化成功对
+            // （`_ihAdded[i]` 与 `_ihMat[i]` 同循环 push 位置 1:1；文本/注释两侧同对象
+            // 无 __zwHandle 自然跳过）在 plain 产物上盖**非枚举** `__zwMatRef` 章
+            // （深层递归 k140Bind 同构 walk），s236 批 pre-pass 换用物化身份跑插入步。
+            // 非枚举不触 MO introspection 面；物化失败回退对不盖章＝行为零漂移；sel 域
+            // setter 不物化（t8r-4）＝`_ihMat` 空数组零盖章。
+            // https://html.spec.whatwg.org/multipage/form-elements.html#ask-for-a-reset
+            try {
+              if (handle && _ihMat && _ihMat.length) {
+                var _k477Stamp = function (_kpv, _kpw) {
+                  if (!_kpv || !_kpw || _kpw.nodeType !== 1) return;
+                  if (_kpw.__zwHandle || _kpw.__zwSelector) {
+                    try {
+                      Object.defineProperty(_kpv, '__zwMatRef',
+                        { value: _kpw, configurable: true });
+                    } catch (_eK477st) {}
+                  }
+                  var _kpc = null, _kwc = null;
+                  try { _kpc = _kpv.childNodes || []; } catch (_eK477pc) { _kpc = []; }
+                  try { _kwc = _kpw.childNodes || []; } catch (_eK477wc) { _kwc = []; }
+                  for (var _kci = 0; _kci < _kwc.length && _kci < _kpc.length; _kci++) {
+                    _k477Stamp(_kpc[_kci], _kwc[_kci]);
+                  }
+                };
+                for (var _k477i = 0; _k477i < _ihAdded.length && _k477i < _ihMat.length; _k477i++) {
+                  _k477Stamp(_ihAdded[_k477i], _ihMat[_k477i]);
+                }
+              }
+            } catch (_eK477stamp) {}
             _mo_notify(sel, handle, { type: 'childList', addedNodes: _ihAdded, removedNodes: _ihRemoved });
             // R125：innerHTML 替换后旧子的 pending-ID 索引同步剔除——host 快照未换代前
             // getElementById 的 pending 回落仍会命中已清除的旧子（WPT "remove id attribute
