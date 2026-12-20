@@ -20015,6 +20015,31 @@
     _ceRPrecustN++;
     // 原型先挂（ctor 体内 this.bump() 等方法访问经原型链可达——探针实证 chain-set-before-body）。
     try { Object.setPrototypeOf(el, ctor.prototype); } catch (_e) {}
+    // 刀k471（wptfyi-dom throw-on-dynamic cross-document 16F，2026-12-20）：写流构造
+    // 窗双文档计数——spec create-an-element-for-the-token 步骤 21-26：解析器建元素
+    // 时 willExecuteScript（definition 非空且 fragment context element 为 null）窗内
+    // 双 increment（node document + parser's Document），步 26 逆序 decrement；窗内
+    // 该双文档的 open/write/writeln/close 抛 InvalidStateError。ZeroWeb 写流构造为
+    // 推迟升级（写流物化后 face W 44b 脚本收养走查构造——zz-k471-probe-crossdoc 定谳：
+    // ctor 在 adoptIntoTarget 的 appendChild 窗同步触发，node doc 已重指收养文档），
+    // k118 写流走查只盖流文档自身（同文档案面）。本原语是全部构造的唯一咽喉——
+    // `__zwK471SCtx.stream`（写流文档，k471 三个发射窗置位：write 臂 44b / k338
+    // needle 44b / k121 close 重建）在位时抬升流文档＋元素 node document 双计数，
+    // 构造＋初始 attr 派发尾（_ceFireInitialAttrChanges）配对回收（下方 k471 回收位）。
+    // sctx 缺席（createElement/clone/innerHTML/同文档收养升级等非写流窗）零触碰；
+    // stream === node doc 时单抬升去重（k118 写流走查自管计数不重叠）。
+    // https://html.spec.whatwg.org/multipage/parsing.html#create-an-element-for-the-token
+    // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#throw-on-dynamic-markup-insertion-counter
+    var _k471Stm = null;
+    try { _k471Stm = (globalThis.__zwK471SCtx && globalThis.__zwK471SCtx.stream) || null; } catch (_eK471rs) { _k471Stm = null; }
+    var _k471StmLive = (_k471Stm && typeof _k471Stm === 'object' && _k471Stm.nodeType === 9) ? _k471Stm : null;
+    var _k471NdLive = null;
+    try {
+      var _k471Nd = (el && typeof el === 'object') ? el.ownerDocument : null;
+      if (_k471Nd && typeof _k471Nd === 'object' && _k471Nd.nodeType === 9 && _k471Nd !== _k471StmLive) _k471NdLive = _k471Nd;
+    } catch (_eK471rn) { _k471NdLive = null; }
+    if (_k471StmLive) _k471StmLive._zwThrowOnDynK118 = (Number(_k471StmLive._zwThrowOnDynK118) || 0) + 1;
+    if (_k471NdLive) _k471NdLive._zwThrowOnDynK118 = (Number(_k471NdLive._zwThrowOnDynK118) || 0) + 1;
     // class/function 判别：`class` 语法的 toString() 恒以 'class' 字面开头（语法关键字，minifier 不可
     // 改名）。class ctor 走 new + super() 返回值注入；function ctor 直接 .call(el)（this 注入，旧
     // `B.call(el)` 对 function 本就合法）。不以 .call 抛错作判别——function ctor 体自身抛错会误判
@@ -20176,6 +20201,10 @@
     // Empty element's custom element reaction queue）；成功 → 按窗前快照派发
     //（ctor 体内新增属性不入派发，T2 钉面）。
     if (_ceRCtorThrew !== el) _ceFireInitialAttrChanges(el, ctor, _k244Snap);
+    // 刀k471：构造＋初始 attr 派发窗配对回收（node doc 先于 stream 逆回收——spec
+    // 步 26 parserDocument 先 decrement 后 document；计数器语义下仅配对性有观察面）。
+    if (_k471NdLive) _k471NdLive._zwThrowOnDynK118 = (Number(_k471NdLive._zwThrowOnDynK118) || 0) - 1;
+    if (_k471StmLive) _k471StmLive._zwThrowOnDynK118 = (Number(_k471StmLive._zwThrowOnDynK118) || 0) - 1;
     // 刀117d：FACE 登记＋formAssociatedCallback 升级尾派发（owner 已就位——解析
     // 产物/innerHTML 树内升级宿主链可达；createElement 产物 owner=null 不派）。
     try {
@@ -43940,10 +43969,18 @@ return e;
               var _zwFl338 = doc._zwFrameFlags44b;
               if (_zwWv338 && typeof globalThis.__zwRunFrameWriteScripts44b === 'function'
                   && !(_zwFl338 && _zwFl338.sandboxed && !_zwFl338.allowScripts)) {
-                globalThis.__zwRunFrameWriteScripts44b(
-                  _zwWv338, doc, s,
-                  String((doc && doc._zwURL) || 'about:blank'),
-                  _zwFl338 || null);
+                // 刀k471：needle 求值窗＝写流构造窗（spec create-an-element-for-the-token
+                // 步骤 21-26）——窗内 CE 构造经 `_ceRunCtorInner` 抬升流文档＋node doc
+                // 双计数（构造/回调体内 open/write/writeln/close 抛 InvalidStateError）。
+                // save/restore 形嵌套安全（k338 窗可嵌于 write 臂 44b 窗内）。
+                var _k471Ps338 = globalThis.__zwK471SCtx;
+                globalThis.__zwK471SCtx = { stream: doc };
+                try {
+                  globalThis.__zwRunFrameWriteScripts44b(
+                    _zwWv338, doc, s,
+                    String((doc && doc._zwURL) || 'about:blank'),
+                    _zwFl338 || null);
+                } finally { globalThis.__zwK471SCtx = _k471Ps338; }
               }
             } catch (_eK338fw) {}
             return;
@@ -44124,10 +44161,19 @@ return e;
           var _zwWfl44b = doc._zwFrameFlags44b;
           if (_zwWv44b && typeof globalThis.__zwRunFrameWriteScripts44b === 'function'
               && !(_zwWfl44b && _zwWfl44b.sandboxed && !_zwWfl44b.allowScripts)) {
-            globalThis.__zwRunFrameWriteScripts44b(
-              _zwWv44b, doc, s,
-              String((doc && doc._zwURL) || 'about:blank'),
-              _zwWfl44b || null);
+            // 刀k471：写流脚本求值窗＝写流构造窗（spec create-an-element-for-the-token
+            // 步骤 21-26——写流收养走查的 CE 构造（zz-k471-probe-crossdoc 定谳：
+            // ctor 在流内 script 的跨文档 appendChild 窗触发）经 `_ceRunCtorInner`
+            // 抬升流文档＋node doc 双计数，构造/回调体内 open/write/writeln/close
+            // 双双抛 InvalidStateError）。save/restore 嵌套安全。
+            var _k471Ps44b = globalThis.__zwK471SCtx;
+            globalThis.__zwK471SCtx = { stream: doc };
+            try {
+              globalThis.__zwRunFrameWriteScripts44b(
+                _zwWv44b, doc, s,
+                String((doc && doc._zwURL) || 'about:blank'),
+                _zwWfl44b || null);
+            } finally { globalThis.__zwK471SCtx = _k471Ps44b; }
           }
         } catch (_e44bWex) {}
       },
@@ -44247,6 +44293,15 @@ return e;
             }
             if (_k121Entry) {
               var _k121Stream = String(doc._zwWriteStreamAll);
+              // 刀k471：close 重建窗＝写流构造窗延续（spec create-an-element-for-the-token
+              // 步骤 21-26）——重建解析与流内 script 重执行窗内 CE 构造抬升**旧流文档**
+              // （本 close 闭包 doc＝测试捕获的 parserDoc 身份）＋node doc 双计数。
+              //FIXME: 重建体 `_zwMakeIframeDoc` 抛错时本窗 ctx 经外层 `catch (_eK121Close)`
+              // 泄漏到后续构造（陈旧流文档计数误抬升）——重建体异常今日已破页，泄漏窗
+              // 不可达常态；load 派发前收口（load listener 非解析器上下文，spec 步骤窗
+              // 已闭）。
+              var _k471Ps121 = globalThis.__zwK471SCtx;
+              globalThis.__zwK471SCtx = { stream: doc };
               var _k121NewDoc = _zwMakeIframeDoc('html', _k121Stream, '', true);
               if (_k121NewDoc) {
                 // k3 fallback 臂（part04 R115）同款重章：win 链/URL/SW
@@ -44270,6 +44325,8 @@ return e;
                       _k121Fl || null);
                   }
                 } catch (_eK121Sc) {}
+                // 刀k471：构造窗收口（load listener 非解析器上下文——spec 步骤窗已闭）。
+                globalThis.__zwK471SCtx = _k471Ps121;
                 // load 派发：iframe 元素上 trusted load（part01 导航路径同款，
                 // `entry._zwFrameEl` 反查桩两处落章）。
                 var _k121El = _k121Entry._zwFrameEl;
