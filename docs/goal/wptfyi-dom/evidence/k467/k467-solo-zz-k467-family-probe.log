@@ -1,9 +1,0 @@
-Fail custom-elements/htmlconstructor/zz-k467-family-probe.html :: probe win-identity
-  assert_true: DIAG win-identity = {"sameHED":false,"wHEProtoIsMain":false,"sameHPD":false,"wHPProtoIsMain":false,"wHasProxyOwn":true} expected true got false
-Pass custom-elements/htmlconstructor/zz-k467-family-probe.html :: zz-k467 window identity
-Fail custom-elements/htmlconstructor/zz-k467-family-probe.html :: probe inner-created-p
-  assert_true: DIAG inner-created-p = {"pProtoIsMainP":false,"pProtoIsWP":true,"pInstanceOfInner":true,"pInstanceOfMain":true,"pOwnProps":["nodeType","tagName","nodeName","localName","prefix","namespaceURI","ownerDocument","_zwCreatorDoc","style","childNodes"],"pCreatorDoc":true,"pOwnerDocIsFacade":true,"pChain":["[object Element]:wP","[object Element]:mainP","[object Element]:mainHE","[object Element]:obj"]} expected true got false
-Pass custom-elements/htmlconstructor/zz-k467-family-probe.html :: zz-k467 inner-created element family
-Fail custom-elements/htmlconstructor/zz-k467-family-probe.html :: probe fallback-element
-  assert_true: DIAG fallback-element = {"oProtoIsMainHE":true,"oProtoIsWHE":false,"oProtoToString":"[object Element]","oOwnProps":["nodeType","tagName","nodeName","localName","prefix","namespaceURI","ownerDocument","_zwCreatorDoc","style","childNodes"],"oCreatorDoc":true,"oOwnerDocIsFacade":true,"oTag":"TEST-ELEMENT"} expected true got false
-Pass custom-elements/htmlconstructor/zz-k467-family-probe.html :: zz-k467 fallback element family

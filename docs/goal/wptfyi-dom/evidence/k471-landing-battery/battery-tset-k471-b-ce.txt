@@ -1,5 +1,0 @@
-Timeout custom-elements/custom-button-abort-insertion-crash.html :: custom-elements/custom-button-abort-insertion-crash.html
-Timeout custom-elements/custom-image-abort-insertion-crash.html :: custom-elements/custom-image-abort-insertion-crash.html
-Timeout custom-elements/form-associated/ElementInternals-submit-behavior.tentative.html :: custom-elements/form-associated/ElementInternals-submit-behavior.tentative.html
-Timeout custom-elements/parser/parser-sets-attributes-after-built-in-constructor.html :: custom-elements/parser/parser-sets-attributes-after-built-in-constructor.html
-Timeout custom-elements/upgrading/upgrade-custom-element-error-event.html :: custom-elements/upgrading/upgrade-custom-element-error-event.html
