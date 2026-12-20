@@ -1,3 +1,0 @@
-ZWRT-PAGE sanitizer-api/zz-k403-probe.html
-Fail sanitizer-api/zz-k403-probe.html :: zz-k403 probe bundle
-  assert_true: PROBE1 cross-realm plain Function(throw:Failed to compile a string: This document requires a Trusted) expected true got false

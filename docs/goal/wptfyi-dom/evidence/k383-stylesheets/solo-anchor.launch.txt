@@ -1,7 +1,0 @@
-launcher-pid=1203106
-tag=anchor
-bin-md5=266f5bd9cf72d457d807e055bf5c1bfd
-head=0ab0cbdc21a3eb8f0095844bb7d16b4207e02856
-filter=domparsing/DOMParser-parseFromString-stylesheets.html
-start=2026-12-14 13:25:16
-done rc=1 at 2026-12-14 13:25:16

@@ -1,9 +1,0 @@
-k403b-k400 CHAIN [b] START 2026-12-17T01:20:58+0800 pid=44200
-bin=9b8eb6105da0454f7fc4efd6f3dfa587 HEAD=b4d3cae5c
-== sanitizer-api leg ==
-sanitizer-api rc=1 2026-12-17T01:26:50+0800 P=3380 F=74 T=6
-== domparsing leg ==
-domparsing rc=1 2026-12-17T01:28:22+0800 P=3317 F=150 T=2
-== trusted-types leg ==
-trusted-types rc=1 2026-12-17T01:38:38+0800 P=2946 F=26 T=18
-k403b-k400 CHAIN [b] DONE 2026-12-17T01:38:38+0800

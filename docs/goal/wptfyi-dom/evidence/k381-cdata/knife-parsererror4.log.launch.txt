@@ -1,6 +1,0 @@
-launcher-pid=1112294
-bin-md5=91dff73ee42e9e2ea6fc590c877c6c6a
-head=2777540feecd7d52bfd55dc0690da99361f1b483
-filter=DOMParser-parseFromString-xml-parsererror
-start=2026-12-14 12:42:36
-done rc=0 at 2026-12-14 12:42:37

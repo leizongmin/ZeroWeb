@@ -1,4 +1,0 @@
-launcher-pid=2109639
-arm=B bin-md5=bf0d24094eca7337aa8464ac25e2142d
-window=quiet-post-battery
-start=2026-12-14 21:13:50

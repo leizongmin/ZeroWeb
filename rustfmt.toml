@@ -1,7 +1,0 @@
-style_edition = "2024"
-max_width = 120
-reorder_imports = true
-
-# Nightly-only, 待稳定后启用:
-# imports_granularity = "Crate"
-# group_imports = "StdExternalCrate"

@@ -1,7 +1,0 @@
-   Compiling zero-engine v0.1.0 (/home/lei/work/ZeroWeb-3/crates/engine)
-   Compiling zero-page-runtime v0.1.0 (/home/lei/work/ZeroWeb-3/crates/page-runtime)
-   Compiling zero-webview v0.1.0 (/home/lei/work/ZeroWeb-3/crates/webview)
-   Compiling zero-wpt-runner v0.1.0 (/home/lei/work/ZeroWeb-3/tests/wpt-runner)
-    Finished `release` profile [optimized] target(s) in 39.61s
-rc=0
-f9ae816c122cf089e5a25d98b7fdd1d4  target/release/zero-wpt-runner

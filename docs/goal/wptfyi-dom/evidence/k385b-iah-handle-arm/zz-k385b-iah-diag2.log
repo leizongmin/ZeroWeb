@@ -1,3 +1,0 @@
-ZWRT-PAGE sanitizer-api/zz-k385b-iah-diag2.html
-Fail sanitizer-api/zz-k385b-iah-diag2.html :: zz-k385b-iah-diag2
-  assert_true: DIAG2 dr1=true dr2=true dr3=false dr4=false s1={"sel":null,"hdl":"__n6","frag":false} s2={"sel":null,"hdl":null,"frag":false} s3={"sel":null,"hdl":null,"frag":true} s4=null started={"html:nth-child(1) > head:nth-child(1) > script:nth-child(1)":true,"html:nth-child(1) > body:nth-child(2) > script:nth-child(2)":true} ran={"__n6":true} delivered={"html:nth-child(1) > head:nth-child(1) > script:nth-child(1)":true,"html:nth-child(1) > body:nth-child(2) > script:nth-child(2)":true} expected true got false

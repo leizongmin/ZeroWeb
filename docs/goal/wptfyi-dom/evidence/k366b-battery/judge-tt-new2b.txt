@@ -1,4 +1,0 @@
-# judge tt-new2b: base=k366b-base-tt.log new=k366b-new2b-tt.log (writer seat)
-# counts: Pass base=2963 new=2963 Fail base=19 new=19 Timeout base=16 new=16
-## NEW-only rows
-## BASE-only rows

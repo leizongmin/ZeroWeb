@@ -1,6 +1,0 @@
-dom/events/event-disabled-dynamic.html
-dom/events/event-listener-not-fully-active-navigated.html
-dom/ranges/Range-mutations-dataChange.html
-dom/ranges/Range-mutations-replaceData.html
-dom/xpath-evaluation-detached-nodes.html
-html/browsers/the-window-object/named-access-on-the-window-object/cross-origin-named-access.sub.html

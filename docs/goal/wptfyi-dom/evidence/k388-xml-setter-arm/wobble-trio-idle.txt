@@ -1,6 +1,0 @@
-judge rc=0 at 21:11:23
-load-at-trio=2.36 3.18 12.52 3/657 2101482
-zwrt-k385b-knife-r2-bin rc=0 P=180 T=0
-zwrt-k388-knife-r4-bin rc=0 P=180 T=0
-zwrt-k388-knife-r3-bin rc=0 P=180 T=0
-TRIO-DONE 2026-12-14 21:11:44

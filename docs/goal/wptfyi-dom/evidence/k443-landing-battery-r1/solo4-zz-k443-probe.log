@@ -1,8 +1,0 @@
-Pass dom/nodes/zz-k443-probe.html :: TEXT-FACE nextElementSibling got=node1
-Pass dom/nodes/zz-k443-probe.html :: COMMENT-FACE nextElementSibling got=node1
-Pass dom/nodes/zz-k443-probe.html :: PROTO nextElementSibling commentProtoHasGetter=false textProtoHasGetter=false
-Pass dom/nodes/zz-k443-probe.html :: COMMENT-FACE identity face=handle/nosel ownNext=false
-Pass dom/nodes/zz-k443-probe.html :: PI valid-targets threwCount=0of5 invalidAnchorThrows=3of3
-Pass dom/nodes/zz-k443-probe.html :: QS comment-like q=SyntaxError qa=SyntaxError m=SyntaxError
-Pass dom/nodes/zz-k443-probe.html :: CHILDNODES-ENTRY selfAt=5identical
-Pass dom/nodes/zz-k443-probe.html :: QS baseline-controls ok=true

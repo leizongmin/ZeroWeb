@@ -1,2 +1,0 @@
-dc891f011ba6c1bbc10fcbfb1c54d778  /tmp/k398-bin-a
-802b3dd3203f0ed1cde7a022daa35657  /tmp/k398-bin-b

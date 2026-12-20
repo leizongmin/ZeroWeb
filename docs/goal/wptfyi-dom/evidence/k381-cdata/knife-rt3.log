@@ -1,3 +1,0 @@
-ZWRT-PAGE domparsing/xml-parse-serialize-roundtrip.html
-Pass domparsing/xml-parse-serialize-roundtrip.html :: DOMParser and XMLSerializer should round trip with CDATA sections: large CDATA
-Pass domparsing/xml-parse-serialize-roundtrip.html :: DOMParser and XMLSerializer should round trip with CDATA sections: multiple CDATAs

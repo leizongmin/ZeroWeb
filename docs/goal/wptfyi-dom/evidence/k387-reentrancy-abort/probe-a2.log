@@ -1,3 +1,0 @@
-ZWRT-PAGE domparsing/zz-k387-a1.html
-Fail domparsing/zz-k387-a1.html :: zz-k387-a1 abort-in-task minimal
-  assert_true: DUMP idsAfterWrite=["a"] ids_at_script=["a"] idsFinal=["a","b"] abortSettled=settled trace=["drain-enter","ab-defer-armed","flush-exit-teardown"] expected true got false

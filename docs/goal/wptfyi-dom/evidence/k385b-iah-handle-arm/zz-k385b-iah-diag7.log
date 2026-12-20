@@ -1,5 +1,0 @@
-ZWRT-PAGE sanitizer-api/zz-k385b-iah-diag7.html
-Fail sanitizer-api/zz-k385b-iah-diag7.html :: zz-k385b-iah-diag7
-  assert_true: DIAG7-beforeend {"pos":"beforeend","qF":0,"divQF":1,"divFECSpan":"SPAN#forbidden","divKids":"SPAN","divGEB":"E","nodeGEB":0,"spanInDiv":true,"spanParent":"ok","nodeMatchesSpan":true,"divHasAttr":"allowed|proto:HTMLDivElement"} expected true got false
-Fail sanitizer-api/zz-k385b-iah-diag7.html :: zz-k385b-iah-diag7 1
-  assert_true: DIAG7-afterbegin {"pos":"afterbegin","qF":1,"divQF":1,"divFECSpan":"SPAN#forbidden","divKids":"SPAN","divGEB":"E","nodeGEB":1,"spanInDiv":true,"spanParent":"ok","nodeMatchesSpan":true,"divHasAttr":"allowed|proto:HTMLDivElement"} expected true got false

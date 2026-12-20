@@ -1,9 +1,0 @@
-K397 CHAIN [a] START 2026-12-16T10:28:07+08:00 pid=239837
-bin=dc891f011ba6c1bbc10fcbfb1c54d778 HEAD=848a49bf2ef2c9ff170386d18b0861e796a7d36d dirty=2
-== sanitizer-api leg ==
-sanitizer-api rc=1 2026-12-16T10:33:56+08:00 P=3360 F=61 T=9
-== domparsing leg ==
-domparsing rc=1 2026-12-16T10:35:23+08:00 P=3304 F=163 T=2
-== trusted-types leg ==
-trusted-types rc=1 2026-12-16T10:44:03+08:00 P=2946 F=26 T=74
-K397 CHAIN [a] DONE 2026-12-16T10:44:03+08:00

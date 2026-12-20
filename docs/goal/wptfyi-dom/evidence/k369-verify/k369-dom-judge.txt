@@ -1,7 +1,0 @@
-NEW P=60488 F=130 T=6
-BASE P=60529 F=130 T=6
---- F2P (in BASE-F, not in NEW-F) ---
---- P2F (in NEW-F, not in BASE-F) = regression candidates ---
---- T diff (NEW not in BASE = new page-level timeouts) ---
---- T diff (BASE not in NEW = timeouts resolved) ---
---- P per-page delta, non-Range-mutations (|dP|>0) ---

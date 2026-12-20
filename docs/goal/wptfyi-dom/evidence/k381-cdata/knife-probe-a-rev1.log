@@ -1,7 +1,0 @@
-ZWRT-PAGE domparsing/zz-k381-probe-a.html
-Fail domparsing/zz-k381-probe-a.html :: zz-k381 shapeA <rss> valid-pair CDATA tree
-  assert_true: SHAPE-A 0:3:#text:"<!--ZWC4:uec43uyfnb:776f726b7320f09f94a5-->" expected true got false
-Fail domparsing/zz-k381-probe-a.html :: zz-k381 shapeB lone-surrogate CDATA tree
-  assert_true: SHAPE-B 0:3:#text:"<!--ZWC4:3gtecgw15x:62726f6b656e203c-->" expected true got false
-Fail domparsing/zz-k381-probe-a.html :: zz-k381 shapeC plain CDATA tree
-  assert_true: SHAPE-C 0:3:#text:"<!--ZWC4:th4q33l1un:706c61696e-->" expected true got false

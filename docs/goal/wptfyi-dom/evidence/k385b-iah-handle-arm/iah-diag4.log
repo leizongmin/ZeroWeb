@@ -1,5 +1,0 @@
-ZWRT-PAGE sanitizer-api/zz-k385b-iah-diag4.html
-Fail sanitizer-api/zz-k385b-iah-diag4.html :: zz-k385b-iah-diag4
-  assert_true: DIAG4 threw=null html=<div id="allowed"><span id="forbidden"></span></div> kids=1 cCalled=false thType=object thStr=<div id='allowed'><span id='forbidden'></span></div> vetLog=["sink=Element insertAdjacentHTML via=true san=false"] expected true got false
-Fail sanitizer-api/zz-k385b-iah-diag4.html :: zz-k385b-iah-diag4 1
-  assert_true: DIAG4A threw=null html=<div id="allowed"></div> kids=1 expected true got false

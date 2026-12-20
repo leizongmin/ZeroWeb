@@ -1,8 +1,0 @@
-ZWRT-PAGE sanitizer-api/zz-k403-probe.html
-Pass sanitizer-api/zz-k403-probe.html :: P1 cross-realm plain Function on enforced main doc
-Pass sanitizer-api/zz-k403-probe.html :: P2 cross-realm Function(createScript) on enforced main doc
-Pass sanitizer-api/zz-k403-probe.html :: P3 main-realm Function(createScript)
-Pass sanitizer-api/zz-k403-probe.html :: P4 adopted-into-TT safe streamHTML returns WritableStream
-Pass sanitizer-api/zz-k403-probe.html :: P5 adopted-into-TT unsafe streamHTMLUnsafe throws TypeError
-Pass sanitizer-api/zz-k403-probe.html :: P6 adopted-into-nonTT unsafe streamHTMLUnsafe returns WritableStream
-Pass sanitizer-api/zz-k403-probe.html :: P7 ownerDocument tracks adoptNode in both directions

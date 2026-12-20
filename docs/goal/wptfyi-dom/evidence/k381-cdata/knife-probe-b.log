@@ -1,4 +1,0 @@
-ZWRT-PAGE domparsing/zz-k381-probe-b.html
-Fail domparsing/zz-k381-probe-b.html :: zz-k381 probeB mirror-seq valid-pair
-  assert_true: INFO ln=rss textContent="works 🔥" kids=[4:#cdata-section:"works 🔥":to=U:tok=U] chain=[TITLE] expected true got false
-Pass domparsing/zz-k381-probe-b.html :: zz-k381 probeB direct-qS no-documentElement

@@ -1,5 +1,0 @@
-Fail sanitizer-api/sethtml-tree-construction.html :: Testcase #119, "<svg><foreignObject><div>x</div></foreignObject></svg>", config: "{ "replaceWithChildrenElements": [{ "name": "foreignObject", "namespace": "http://www.w3.org/2000/svg" }] }".
-Fail sanitizer-api/sethtml-tree-construction.html :: Testcase #88, "<table><tr><td>y</td></tr>x</table>", config: "{ "replaceWithChildrenElements": ["table"] }".
-Fail sanitizer-api/sethtml-tree-construction.html :: Testcase #89, "<table><tr><td>y</td></tr><div>x</div></table>", config: "{ "replaceWithChildrenElements": ["table"] }".
-Fail sanitizer-api/sethtml-tree-construction.html :: Testcase #90, "a<table><tr><td>y</td></tr>b</table>c", config: "{ "replaceWithChildrenElements": ["table"] }".
-Fail sanitizer-api/sethtml-tree-construction.html :: Testcase #91, "<table><tbody><tr><td>y</td></tr>x</table>", config: "{ "replaceWithChildrenElements": ["table", "tbody"] }".

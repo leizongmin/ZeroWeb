@@ -1,9 +1,0 @@
-{
-  "name": "wpt-runner-scripts",
-  "version": "0.0.0",
-  "private": true,
-  "description": "Node tooling for WPT reftest — chromium screenshot Oracle (DC-14)",
-  "dependencies": {
-    "puppeteer-core": "^25.16.0"
-  }
-}

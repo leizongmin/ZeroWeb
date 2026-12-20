@@ -1,8 +1,0 @@
-Pass dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html :: match selector without prefix
-Pass dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html :: match namespace selector with universal prefix
-Pass dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html :: throws on specified namespace selector
-Pass dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html :: does not throw on specified namespace selector if forgiven
-Pass dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html :: does not match attriubte selector without prefix
-Pass dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html :: match namespace attriubte selector with universal prefix
-Pass dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html :: throws on specified namespace attriubte selector
-Pass dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html :: does not throw on specified namespace attriubte selector if forgiven

@@ -1,3 +1,0 @@
-ZWRT-PAGE domparsing/zz-k373d-mut.html
-Fail domparsing/zz-k373d-mut.html :: zzk373d v10 two-subtest reuse
-  assert_true: K373D-V10 {"s1After":["p#p1[h=__n7][src=-][L]","script#[h=__n9][src=-][L]","p#from-script[h=__n10][src=-][L]","p#p2[h=__n11][src=-][L]","script#[h=__n13][src=-][L]"],"s2AfterReplace":[],"s2AfterClose":["p#p2[h=__n18][src=-][L]","script#[h=__n20][src=-][L]"],"s2Final":["p#p2[h=__n18][src=-][L]","script#[h=__n20][src=-][L]"],"s2FinalIds":["p2",""]} expected true got false

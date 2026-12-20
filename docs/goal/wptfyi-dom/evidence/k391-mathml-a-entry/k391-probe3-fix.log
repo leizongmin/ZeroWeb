@@ -1,7 +1,0 @@
-ZWRT-PAGE sanitizer-api/zz-k391-probe3.html
-Fail sanitizer-api/zz-k391-probe3.html :: P10 parseHTML default math-a href+hreflang+type
-  assert_equals: expected "SENTINEL-P10" but got "<math><a href=\"https://example.com\" hreflang=\"en\" type=\"text/html\">x</a></math>"
-Fail sanitizer-api/zz-k391-probe3.html :: P11 parseHTML default math-a xlink:href
-  assert_equals: expected "SENTINEL-P11" but got "<math><a>x</a></math>"
-Fail sanitizer-api/zz-k391-probe3.html :: P12 setHTML options.sanitizer mathml-a explicit entry
-  assert_equals: expected "SENTINEL-P12" but got ""

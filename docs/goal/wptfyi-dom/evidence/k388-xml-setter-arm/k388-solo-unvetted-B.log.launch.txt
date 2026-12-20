@@ -1,3 +1,0 @@
-launcher-pid=2029510
-arm=B bin-md5=bf0d24094eca7337aa8464ac25e2142d
-start=2026-12-14 20:41:08

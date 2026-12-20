@@ -1,7 +1,0 @@
-K402 CHAIN [b] START 2026-12-16T13:13:31+08:00 pid=547233
-bin=c16c85b19e205721821cbcd800435488 HEAD=ff5cad217 dirty=15
-== dom leg ==
-dom rc=1 2026-12-16T13:27:42+08:00 P=59720 F=123 T=6 pages=0
-== domparsing leg ==
-domparsing rc=1 2026-12-16T13:29:22+08:00 P=3304 F=163 T=2 pages=88
-K402 CHAIN [b] DONE 2026-12-16T13:29:22+08:00

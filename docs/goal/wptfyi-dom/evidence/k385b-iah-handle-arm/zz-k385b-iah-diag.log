@@ -1,3 +1,0 @@
-ZWRT-PAGE sanitizer-api/zz-k385b-iah-diag.html
-Fail sanitizer-api/zz-k385b-iah-diag.html :: zz-k385b-iah-diag
-  assert_true: DIAG enforced=true vet=true vetLog=[{"sink":"Element innerHTML","via":true,"rs":true},{"sink":"Element insertAdjacentHTML","via":true,"rs":true}] bridge=true upw=true upwLog=[{"len":1,"tags":["DIV"]},{"len":1,"tags":["DIV"]}] ih=true ihDump={"hostKids":["DIV"],"frag":false,"sel":null,"hdl":null,"text":"window.did_run_ih = true;","tc":"window.did_run_ih = true;","conn":true,"pn":"allowed"} iah=true iahDump={"hostKids":["DIV"],"frag":false,"sel":"#allowed > script:nth-child(1)","hdl":null,"text":"window.did_run_iah = true;","tc":"window.did_run_iah = true;","conn":false,"pn":"allowed"} expected true got false

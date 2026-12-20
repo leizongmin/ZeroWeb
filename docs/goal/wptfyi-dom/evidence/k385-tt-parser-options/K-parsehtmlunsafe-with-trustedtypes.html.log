@@ -1,8 +1,0 @@
-ZWRT-PAGE sanitizer-api/parsehtmlunsafe-with-trustedtypes.html
-Pass sanitizer-api/parsehtmlunsafe-with-trustedtypes.html :: Document.parseHTMLUnsafe: createParserOptions can inject a sanitizer config
-Pass sanitizer-api/parsehtmlunsafe-with-trustedtypes.html :: Document.parseHTMLUnsafe: passing TrustedHTMLParserOptions directly works
-Pass sanitizer-api/parsehtmlunsafe-with-trustedtypes.html :: Document.parseHTMLUnsafe: createParserOptions returning null fails
-Pass sanitizer-api/parsehtmlunsafe-with-trustedtypes.html :: Document.parseHTMLUnsafe: createParserOptions returning undefined fails
-Pass sanitizer-api/parsehtmlunsafe-with-trustedtypes.html :: Document.parseHTMLUnsafe: createParserOptions returning 0 fails
-Pass sanitizer-api/parsehtmlunsafe-with-trustedtypes.html :: Document.parseHTMLUnsafe: createParserOptions returning 123 fails
-Pass sanitizer-api/parsehtmlunsafe-with-trustedtypes.html :: Document.parseHTMLUnsafe: createParserOptions returning "foo" fails

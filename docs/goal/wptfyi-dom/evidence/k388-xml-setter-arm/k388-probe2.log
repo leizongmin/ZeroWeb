@@ -1,7 +1,0 @@
-ZWRT-PAGE sanitizer-api/zz-k388-probe2.html
-Fail sanitizer-api/zz-k388-probe2.html :: zz-k388 P1v2 DOMParser elem identity+write
-  assert_true: DIAG1 chain=[Object:-] threw=null docCt=application/xml childNodesIsArr=true elemChildArr=true hasQSA=undefined hasGEBTN=undefined expected true got false
-Fail sanitizer-api/zz-k388-probe2.html :: zz-k388 P3v2 createDocument docQS 下钻
-  assert_true: DIAG3 threw=null docKids=["xml"] rootKids=["SPAN"] docQSA=4 docQS=null rootGEBI=[object Element] docGEBI=null expected true got false
-Fail sanitizer-api/zz-k388-probe2.html :: zz-k388 P2v2 XHR elem identity+write
-  assert_true: DIAG2 chain=[Element:set>Node:->EventTarget:->Object:-] threw=TypeError:Illegal invocation docNull=false docCt=application/xml elemChildArr=true hasQS=function docQS=null expected true got false

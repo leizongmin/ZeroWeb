@@ -1,6 +1,0 @@
-bisect start 02:14:04 HEAD=2284d85fea810ea045a3e20ad5b821c860715e5d
-A exit=2 PROBE records=1 02:14:44
-B exit=2 PROBE records=4 02:15:24
-C exit=2 PROBE records=4 02:16:05
-D exit=2 PROBE records=4 02:16:46
-bisect done 02:16:46

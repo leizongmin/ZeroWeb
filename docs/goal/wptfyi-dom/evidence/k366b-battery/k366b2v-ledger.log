@@ -1,6 +1,0 @@
-k366b2v takeover start 10:27:26 pid=2192751
-LEG-START tt 10:27:26
-LEG-END tt 10:36:24 exit=2 bin=0e605ed709a43b4ceff03aad59ac5e1c
-LEG-START san 10:36:24
-LEG-END san 10:38:20 exit=137 bin=0e605ed709a43b4ceff03aad59ac5e1c
-k366b2v all-done 10:38:20

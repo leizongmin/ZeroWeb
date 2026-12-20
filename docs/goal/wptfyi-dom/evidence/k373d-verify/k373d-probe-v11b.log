@@ -1,7 +1,0 @@
-ZWRT-PAGE domparsing/zz-k373d-mut.html
-Pass domparsing/zz-k373d-mut.html :: v11 s0 in-order
-Pass domparsing/zz-k373d-mut.html :: v11 s1 multi-blocking
-Pass domparsing/zz-k373d-mut.html :: v11 s2 inline split
-Pass domparsing/zz-k373d-mut.html :: v11 s3 ext split
-Fail domparsing/zz-k373d-mut.html :: v11 s4 mutations order
-  assert_true: K373D-V11 {"d1AfterClose":["p#p1[h=__n17][src=-][L]","script#[h=__n19][src=-][L]","p#from-script[h=__n20][src=-][L]","p#p2[h=__n21][src=-][L]","script#[h=__n23][src=-][L]"],"d2AfterResolver":["p#p1[h=__n17][src=-][L]","script#[h=__n19][src=-][L]","p#from-script[h=__n20][src=-][L]","p#p2[h=__n21][src=-][L]","script#[h=__n23][src=-][L]"],"ids":["p1","","from-script","p2",""]} expected true got false

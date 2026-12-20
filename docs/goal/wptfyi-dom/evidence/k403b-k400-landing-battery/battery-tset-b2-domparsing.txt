@@ -1,2 +1,0 @@
-Timeout domparsing/stream-html-with-trusted-types-report-only.html :: domparsing/stream-html-with-trusted-types-report-only.html
-Timeout domparsing/stream-html-with-trusted-types-reporting.html :: domparsing/stream-html-with-trusted-types-reporting.html

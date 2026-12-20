@@ -1,8 +1,0 @@
-bin provenance (d6fdc83f = B arm exec bytes, on-disk mtime 14:00:36):
-  _zwSanRwcTargetsJson       3
-  _zwSanTableFamilyK400      2
-  __zwTtEnforcedFor          0
-  _zwTtEnforcedForDoc403     0
-  zz-k400-probe              0
-k403 face mtimes: part14=14:02:39 part15=14:02:45 (AFTER bin build 14:00:36 → bin has zero k403 bytes)
-A arm exec = /tmp/k398-bin-b frozen copy md5 802b3dd3203f0ed1cde7a022daa35657 (unaffected by rebuild)

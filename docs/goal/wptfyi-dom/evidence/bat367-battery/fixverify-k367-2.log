@@ -1,6 +1,0 @@
-fix-verify start 02:39:20
-probe exit=2 PROBE records=1 02:40:00
-pi exit=2 FailRows=1 02:40:02
-Pass dom/nodes/processing-instruction-attributes.html :: Processing instruction attribute mutation from html-parser
-stream exit=2 P=1428 F=149 02:42:13
-fix-verify done 02:42:13

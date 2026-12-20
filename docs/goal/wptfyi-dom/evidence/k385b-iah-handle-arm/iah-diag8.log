@@ -1,5 +1,0 @@
-ZWRT-PAGE sanitizer-api/zz-k385b-iah-diag8.html
-Fail sanitizer-api/zz-k385b-iah-diag8.html :: zz-k385b-iah-diag8
-  assert_true: DIAG8-beforeend {"pos":"beforeend","nodeSel":"null","nodeHdl":"__n4","divSel":"undef","divHdl":"__n5","spanSel":"undef","spanHdl":"undef","qF":0,"qA":1,"qDivSelfSpan":1,"nodeQSA":1,"nodeQSAall":2} expected true got false
-Fail sanitizer-api/zz-k385b-iah-diag8.html :: zz-k385b-iah-diag8 1
-  assert_true: DIAG8-afterbegin {"pos":"afterbegin","nodeSel":"null","nodeHdl":"__n6","divSel":"undef","divHdl":"undef","spanSel":"undef","spanHdl":"undef","qF":1,"qA":1,"qDivSelfSpan":1,"nodeQSA":1,"nodeQSAall":2} expected true got false

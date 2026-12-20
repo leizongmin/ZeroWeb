@@ -1,1 +1,0 @@
-Pass dom/nodes/ParentNode-querySelectors-namespaces.html :: querySelectorAll must work with namespace attribute selectors on SVG
