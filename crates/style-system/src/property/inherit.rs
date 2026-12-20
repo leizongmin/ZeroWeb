@@ -923,6 +923,14 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             child.offset_position = parent.offset_position.clone();
             true
         }
+        // 刀 k38351（wptfyi-css，2026-12-20）：keyword_extras 继承族拷臂——
+        // forced-color-adjust/color-interpolation-filters/text-underline-position
+        // （is_inherited 注册配套，隐式继承循环与显式 inherit/unset 双通道）。
+        // 父无槽位则子保持缺席态＝initial（keyword_extras::keyword_extra_initial）。
+        "forced-color-adjust" | "color-interpolation-filters" | "text-underline-position" => {
+            super::keyword_extras::inherit_into(parent, &mut child.keyword_extras, property);
+            true
+        }
         _ => false,
     }
 }
@@ -2468,6 +2476,14 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         }
         "border-spacing" => {
             style.border_spacing = default_style.border_spacing;
+            true
+        }
+        // 刀 k38351：keyword_extras 通用复位臂（显式 initial/unset 路径）——
+        // 移除槽位即回 initial（串化臂缺省回 keyword_extra_initial 关键字；
+        // link-parameters 无初值形落裸 ''）。`all` 简写展开经 cascade KP 循环
+        // 同达本臂。
+        _ if super::keyword_extras::is_keyword_extra(property) => {
+            super::keyword_extras::reset(style, property);
             true
         }
         _ => false,

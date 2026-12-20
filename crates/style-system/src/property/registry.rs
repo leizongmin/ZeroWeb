@@ -687,6 +687,16 @@ impl PropertyRegistry {
                 | "hyphenate-limit-chars"
                 | "hyphenate-character"
                 | "text-autospace"
+                // 刀 k38351：fill（SVG2 presentation Inherited: yes——inherit.rs
+                // fill|stroke 拷臂既有，本表补注册即隐式继承循环可达）＋
+                // keyword_extras 继承族三属性（css-color-adjust-1 §forced-color-
+                // adjust-prop、filter-effects-1 §ColorInterpolationFiltersProperty、
+                // css-text-decor-3 §text-underline-position-prop 均 Inherited: yes
+                // ——inherit.rs k38351 拷臂配套）。
+                | "fill"
+                | "forced-color-adjust"
+                | "color-interpolation-filters"
+                | "text-underline-position"
                 // css-math-3 §math-depth Inherited: yes（wptfyi-css kc5r92 刀注册面）。
                 | "math-depth"
                 // css-fonts-4 §font-palette-prop Inherited: yes（wptfyi-css
@@ -1124,6 +1134,35 @@ impl PropertyRegistry {
             "shape-image-threshold",
             "clip",
             "border-shape",
+            // 刀 k38351（wptfyi-css，2026-12-20）：离散关键字/断字族注册面补全——
+            // 求值臂（apply.rs parse_line_break/parse_text_justify/
+            // parse_hyphenate_limit_chars/parse_hyphenate_character/fill 臂）、
+            // 继承臂（inherit.rs line-break/text-justify/hyphenate-*/fill|stroke
+            // 全通）、gCS 串化臂既有，仅本表缺名：decl_supported 尾门
+            // `known_properties().contains` 恒 false，interpolation-testcommon
+            // 每 test `CSS.supports(prop, from/to)` 前置门全灭（logical-1 尺寸
+            // 族同形先例——line-break-no-interpolation 42F、text-justify-
+            // interpolation 210F、hyphenate-limit-chars 96F、hyphen-no-
+            // interpolation 前置门子集、fill-interpolation 192F 全灭于门）。
+            // <https://drafts.csswg.org/css-text-3/#line-break-property>
+            "line-break",
+            "text-justify",
+            "hyphenate-limit-chars",
+            "hyphenate-character",
+            "fill",
+            // 刀 k38351（续）：keyword_extras 通用文法表族十属性全新注册
+            //（property/keyword_extras.rs——求值/写面/继承复位/gCS 回读/
+            // 动画写达五消费点分派）。
+            "text-underline-position",
+            "baseline-source",
+            "alignment-baseline",
+            "dominant-baseline",
+            "forced-color-adjust",
+            "scroll-axis-lock",
+            "interactivity",
+            "color-interpolation-filters",
+            "initial-letter",
+            "link-parameters",
         ]
     }
 }

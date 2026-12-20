@@ -2631,6 +2631,20 @@ pub fn apply_property_value_with_quirks(
             };
             return true;
         }
+        // 刀 k38351（wptfyi-css，2026-12-20）：keyword_extras 通用求值臂——
+        // 文法表命中存 canonical 串（echo 即串化），拒收槽位不动（k177 委托臂
+        // 同契约宁缺勿错）。十属性族（text-underline-position/baseline-source/
+        // alignment-baseline/dominant-baseline/forced-color-adjust/
+        // scroll-axis-lock/interactivity/color-interpolation-filters/
+        // initial-letter/link-parameters）文法与分派单源
+        // [`super::keyword_extras`]；动画写达经 animation.rs k38351 委托臂
+        // 复用本臂。
+        _ if super::keyword_extras::is_keyword_extra(property) => {
+            if let Some(c) = super::keyword_extras::parse_keyword_extra(property, value) {
+                super::keyword_extras::store(style, property, c);
+                return true;
+            }
+        }
         _ => {
             // 高级属性委托给 apply_advanced 模块
             if super::apply_advanced::apply_advanced_property_value(style, property, value, sibling) {
@@ -4232,6 +4246,16 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         if !math_slot_domain_value_valid(&prop, sv) {
             return false;
         }
+    }
+    // 刀 k38351（wptfyi-css，2026-12-20）：keyword_extras 文法表族写面门——
+    // css-wide 关键字先放行（本表十属性不在 VALIDATED_PROPERTIES 白名单，
+    // 下方通用臂 fail-open，本臂是唯一文法裁决点）；其余按表裁决 valid
+    // canonical 形。表族与求值臂同源 [`super::keyword_extras`]。
+    if super::keyword_extras::is_keyword_extra(&prop) {
+        if crate::cascade::is_css_wide_keyword(sv) {
+            return true;
+        }
+        return super::keyword_extras::parse_keyword_extra(&prop, sv).is_some();
     }
     if !VALIDATED_PROPERTIES.contains(&prop.as_str()) {
         return true;

@@ -7234,6 +7234,38 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         "flex-grow" | "flex-shrink" | "order" | "aspect-ratio" => {
             zero_style_system::property::apply::apply_property_value(style, name, value);
         }
+        // 刀 k38351（wptfyi-css，2026-12-20）：离散关键字/断字/装饰族动画写达臂
+        // ——text-decoration-line/style/thickness、text-emphasis-position/style
+        // 全套 apply/inherit/串化臂既有但本 match 无臂；line-break/text-justify/
+        // hyphenate-limit-chars/character 注册面（KP）k38351 补全同轮接通；
+        // text-underline-position 与 baseline-source 等十属性走 keyword_extras
+        // 通用求值臂（apply.rs k38351 分派臂）。此前无臂＝discrete 翻转值走
+        // `_ => {}` 静默丢弃 → canonicalize apply+串化往返 ser1==ser0 恒 None
+        // → gCS 回落级联静态值（CT allow-discrete t<0.5、ANIM/WAAPI t≥0.5
+        // 全灭：discrete-no-interpolation 140F、line-break/text-justify/hyphenate
+        // 页勘形；k177 flexbox 臂同契约——拒收槽位不动宁缺勿错）。
+        // <https://drafts.csswg.org/css-transitions-2/#transition-behavior-property>
+        "line-break"
+        | "text-justify"
+        | "hyphenate-limit-chars"
+        | "hyphenate-character"
+        | "text-decoration-line"
+        | "text-decoration-style"
+        | "text-decoration-thickness"
+        | "text-emphasis-position"
+        | "text-emphasis-style"
+        | "text-underline-position"
+        | "baseline-source"
+        | "alignment-baseline"
+        | "dominant-baseline"
+        | "forced-color-adjust"
+        | "scroll-axis-lock"
+        | "interactivity"
+        | "color-interpolation-filters"
+        | "initial-letter"
+        | "link-parameters" => {
+            zero_style_system::property::apply::apply_property_value(style, name, value);
+        }
         // 刀 k177 追刀：flex-basis 值域非负（css-flexbox-1 §7.2.2
         // `<length-percentage>`，负值无效）——负外推产物（at(-0.3) '-30.00px'）
         // 被 parse_flex_basis 拒 → 槽位不动 → 级联显终值（flex-basis-interpolation

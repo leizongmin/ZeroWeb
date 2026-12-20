@@ -2894,6 +2894,12 @@ fn is_property_supported(property: &str, value: &str) -> bool {
         // font 简写：复用 expand_font 严格校验（须含 font-size + font-family 或系统字体关键字）。
         // driving: WPT css-supports-024 `(font: 16px serif)`。
         "font" => crate::shorthand::font_shorthand_supported(trimmed),
+        // 刀 k38351（wptfyi-css，2026-12-20）：keyword_extras 文法表族 supports
+        // 门——css-wide 关键字上方通用臂已放行，此处表查询裁决（apply 求值臂
+        // /validate 写面臂同源 single-source [`crate::property::keyword_extras`]）。
+        _ if crate::property::keyword_extras::is_keyword_extra(lower.as_str()) => {
+            crate::property::keyword_extras::parse_keyword_extra(lower.as_str(), trimmed).is_some()
+        }
         // 未知属性：默认不支持（安全保守策略）
         _ => supports::extended_visual_or_layout_property_supported(lower.as_str(), trimmed).unwrap_or(false),
     }

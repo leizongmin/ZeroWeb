@@ -14,6 +14,11 @@ pub mod grid_subgrid;
 /// 臂＋validate 写面臂＋matcher supports 臂三消费点）。
 pub(crate) mod ident;
 pub mod inherit;
+/// 刀 k38351（wptfyi-css）：离散关键字属性通用文法表与槽位（10 属性族——
+/// text-underline-position/baseline-source/alignment-baseline/dominant-baseline/
+/// forced-color-adjust/scroll-axis-lock/interactivity/color-interpolation-filters/
+/// initial-letter/link-parameters），求值/写面/继承/串化/动画写达五消费点单源。
+pub mod keyword_extras;
 pub mod parse;
 pub mod parse_grid_lanes;
 pub mod registry;

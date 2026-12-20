@@ -1008,6 +1008,15 @@ pub struct ComputedStyle {
     /// 每元素重算。
     /// <https://drafts.css-houdini.org/css-properties-values-api-1/#registering-custom-properties>
     pub typed_invalid_custom_props: Vec<String>,
+    /// 刀 k38351（wptfyi-css）：离散关键字属性通用槽位（keyword_extras 文法表族——
+    /// text-underline-position、baseline-source、alignment-baseline、dominant-baseline、
+    /// forced-color-adjust、scroll-axis-lock、interactivity、color-interpolation-filters、
+    /// initial-letter、link-parameters）。键=属性名，值=canonical 串（echo 即串化）；
+    /// 缺席=未声明（串化臂回各属性 initial 关键字）。继承族
+    /// （forced-color-adjust/color-interpolation-filters/text-underline-position）
+    /// 经 inherit.rs k38351 拷臂，其余每元素独立。起步零分配共享空表
+    ///（custom_properties 同形）。文法与分派见 [`super::keyword_extras`]。
+    pub keyword_extras: KeywordExtras,
     /// k277（SVG 2 Appendix M）：无 typed 槽的 SVG presentation 属性 → 级联胜者
     /// **指定值**承载表（var() 已替换——取 4.5 后 resolved_cascaded）。gCS 暴露
     /// face：表 miss 回属性初始值串（engine 侧初始值表）。非继承（FIXME(k277+):
@@ -1161,10 +1170,20 @@ impl Default for SvgGeometryComputed {
 /// 自定义属性共享表（不可变；父子链经 `Arc` 共享避免逐元素克隆）。
 pub type CustomProperties = std::sync::Arc<std::collections::HashMap<String, String>>;
 
+/// 刀 k38351：keyword_extras 共享表（不可变；继承链经 `Arc` 共享避免逐元素克隆）。
+pub type KeywordExtras = std::sync::Arc<std::collections::HashMap<String, String>>;
+
 impl ComputedStyle {
     /// 空自定义属性表（构造面缺省臂——LazyLock 静态零分配共享）。
     pub fn empty_custom_properties() -> CustomProperties {
         static EMPTY: std::sync::LazyLock<CustomProperties> =
+            std::sync::LazyLock::new(|| std::sync::Arc::new(std::collections::HashMap::new()));
+        std::sync::Arc::clone(&*EMPTY)
+    }
+
+    /// 刀 k38351：空 keyword_extras 表（构造面缺省臂——LazyLock 静态零分配共享）。
+    pub fn empty_keyword_extras() -> KeywordExtras {
+        static EMPTY: std::sync::LazyLock<KeywordExtras> =
             std::sync::LazyLock::new(|| std::sync::Arc::new(std::collections::HashMap::new()));
         std::sync::Arc::clone(&*EMPTY)
     }

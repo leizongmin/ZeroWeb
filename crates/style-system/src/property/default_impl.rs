@@ -17,6 +17,9 @@ impl Default for ComputedStyle {
             typed_invalid_custom_props: Vec::new(),
             // k277：SVG presentation 指定值承载表（缺省空——共享零分配）。
             svg_presentation_decl: ComputedStyle::empty_custom_properties(),
+            // 刀 k38351：离散关键字属性通用槽位（keyword_extras 文法表族；缺省
+            // 空——共享零分配，缺席态＝未声明，串化臂回 initial 关键字）。
+            keyword_extras: ComputedStyle::empty_keyword_extras(),
             // CSS Values 5 §9.3 random % 叶保留形（计算值表；缺省空）。
             random_computed: std::collections::HashMap::new(),
             // 刀 I important-tier：级联 !important 胜出属性集（缺省空集；compute

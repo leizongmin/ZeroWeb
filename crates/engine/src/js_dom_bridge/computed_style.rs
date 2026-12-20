@@ -900,6 +900,17 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
     if let Some(echo) = style.random_computed.get(&p) {
         return echo.clone();
     }
+    // 刀 k38351（wptfyi-css，2026-12-20）：keyword_extras 通用回读——存有值
+    // echo canonical 串（apply 求值臂落槽）；缺席回各属性 initial 关键字
+    //（link-parameters 无初值形落既有裸 '' 尾形）。CT/ANIM/WAAPI 咨询串化
+    //（canonicalize 往返）与本公共读面同臂——离散翻转值经 apply 落槽后
+    // round-trip 成功。
+    if let Some(v) = style.keyword_extras.get(p.as_str()) {
+        return v.clone();
+    }
+    if let Some(init) = zero_style_system::property::keyword_extras::keyword_extra_initial(&p) {
+        return init.to_string();
+    }
     // 元素自身计算 color，作 currentColor 解析上下文（color 属性本身则 currentColor→自解析）。
     let element_color = &style.color;
     // 元素 font-size（resolve 阶段已为 Px）供长度族兜底解析残余相对单位（em/rem/vw 等）。
@@ -8502,5 +8513,40 @@ mod k38314_display_lanes_gcs_tests {
 
         st.display = DisplayValue::Grid;
         assert_eq!(serialize_computed_property(&st, "display"), "grid");
+    }
+}
+
+#[cfg(test)]
+mod k38351_keyword_extras_gcs_tests {
+    //! 刀 k38351 钉测：keyword_extras 通用槽位 gCS 串化往返（apply 求值臂落槽
+    //! →公共读面 echo；缺席回各属性 initial 关键字；canonical 规范拼写）。
+    //! 文法表层钉见 style-system/property/keyword_extras.rs。
+
+    use super::serialize_computed_property;
+    use zero_style_system::ComputedStyle;
+    use zero_style_system::property::apply::apply_property_value;
+
+    #[test]
+    fn applied_value_round_trips_and_absent_falls_to_initial() {
+        let mut st = ComputedStyle::default();
+        // 落槽值 echo canonical 串。
+        assert!(apply_property_value(&mut st, "text-underline-position", "left under"));
+        assert_eq!(
+            serialize_computed_property(&st, "text-underline-position"),
+            "under left"
+        );
+        assert!(apply_property_value(&mut st, "dominant-baseline", "Middle"));
+        assert_eq!(serialize_computed_property(&st, "dominant-baseline"), "middle");
+        // canonical 规范拼写（filter-effects-1 大小写敏感关键字）。
+        assert!(apply_property_value(&mut st, "color-interpolation-filters", "srgb"));
+        assert_eq!(serialize_computed_property(&st, "color-interpolation-filters"), "sRGB");
+        // 缺席槽位回 initial 关键字。
+        let fresh = ComputedStyle::default();
+        assert_eq!(serialize_computed_property(&fresh, "text-underline-position"), "auto");
+        assert_eq!(serialize_computed_property(&fresh, "alignment-baseline"), "baseline");
+        assert_eq!(serialize_computed_property(&fresh, "forced-color-adjust"), "auto");
+        // 拒收值槽位不动、回读仍前值（k177 委托臂同契约）。
+        assert!(!apply_property_value(&mut st, "dominant-baseline", "bogus"));
+        assert_eq!(serialize_computed_property(&st, "dominant-baseline"), "middle");
     }
 }
