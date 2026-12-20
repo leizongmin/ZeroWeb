@@ -13,7 +13,8 @@
 # runner 通道已落地（M0）：子命令 `testharness-css-values` / `testharness-selectors`
 # （tests/wpt-runner/src/testharness_css_corpus.rs），运行面按内容规则筛减
 # （`css_testharness_case_skipped`：manual / crash / 病态内存案名 / .https /
-# helper 资产目录 / 非 testharness reftest 页 / iframe 依赖）——本脚本拉取面
+# helper 资产目录 / 非 testharness reftest 页；k38354 起 iframe 依赖面解锁入账）
+# ——本脚本拉取面
 # 与 runner 谓词两侧同源防漂移（html-semantics 先例）。全量跑走 Makefile 分片
 # 通道 `make testharness-css-values` / `make testharness-selectors` /
 # `make testharness-css-variables`（每案独立进程，run-css-testharness-corpus.sh）；

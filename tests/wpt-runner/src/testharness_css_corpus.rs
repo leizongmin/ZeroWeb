@@ -25,9 +25,7 @@
 //! - 无 `testharness` 引用的 html/htm 是 reftest 页 / ref 页 / manual / demo
 //!   ——渲染断言面自动排除（rendering-compat 流域；占比盘点入 M0 evidence）；
 //! - `.xht` 文档不进通道：runner testharness 管线按 HTML 解析页面，XML 文档
-//!   解析路径缺位（svg `.svg` 同口径）——计入口账；
-//! - source 含 `<iframe`——iframe 依赖面（runner 无 iframe 文档管道，
-//!   css-variables/fullscreen 同规则）。
+//!   解析路径缺位（svg `.svg` 同口径）——计入口账。
 
 use crate::testharness::{
     HarnessStatus, HarnessSubtestResult, corpus_case_timeout, run_any_js_window_case, run_testharness_html_inner,
@@ -74,13 +72,18 @@ const PATHO_CASES: &[&str] = &[
 /// - helper / 资产目录前缀（[`HELPER_DIRS`] 双保险；collect_scan_dirs 已跳）
 /// - 无 `testharness` 引用（reftest 页 / ref 页 / manual / demo——渲染断言面
 ///   自动排除，svg 先例）
-/// - source 含 `<iframe`（iframe 依赖面——runner 无 iframe 文档管道）
 ///
 /// `.any.js` 变体源单列（fileapi `fileapi_case_skipped` 同规则）：wrapper 自动
 /// 注入 harness，无 `testharness` 字面引用不排除；`idlharness*` 依赖
 /// /resources/WebIDLParser.js（上游 build 期生成资产，repo 内不存在——fileapi
 /// 先例）；worker 专有面 `importScripts(` / `new Worker(` 在 window 通道不可
 /// 执行——三者跳过不记账（worker-only/idl 变体无 window 执行账面）。
+///
+/// k38354 iframe 依赖面解锁：旧规则 `source.contains("<iframe")` 整面跳过
+/// （102 页——attribute-case 两页 1,483 子测 + cssom-view/css-values 等 22
+/// 套件），当时 runner 无 iframe 文档管道；现 engine iframe 子文档物化与
+/// 跨文档样式/query 通道可用（attribute-case semantics/syntax solo 502P
+/// 实证），开闸不设内容级排除——断言失败按失败记账，不影响分母内外其他页。
 pub(crate) fn css_testharness_case_skipped(relative: &str, source: &str) -> bool {
     let name = relative.rsplit('/').next().unwrap_or(relative);
     if name.ends_with("-manual.html") || name.ends_with("-crash.html") {
@@ -103,7 +106,7 @@ pub(crate) fn css_testharness_case_skipped(relative: &str, source: &str) -> bool
     if !source.contains("testharness") {
         return true;
     }
-    source.contains("<iframe")
+    false
 }
 
 /// 目录枚举辅助：`dir`（wpt_root 相对）及其全部子目录加入 `out`；helper 目录
@@ -754,4 +757,65 @@ pub fn run_css_parser_api_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(S
 /// ruby 行注记/断言面（css-ruby-1）。filter 按路径子串过滤。
 pub fn run_css_ruby_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
     run_css_corpus_dir(wpt_root, "css/css-ruby", filter)
+}
+
+#[cfg(test)]
+mod k38354_iframe_channel_pins {
+    use super::*;
+
+    // k38354：iframe 依赖面解锁——含 `<iframe>` 的 testharness 页入通道记账
+    // （attribute-case semantics/syntax solo 502P 实证），不设内容级排除。
+    #[test]
+    fn k38354_iframe_pages_enter_channel() {
+        let iframe_case = r#"
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<div id="log"></div>
+<iframe src="support/blank.htm"></iframe>
+<script>
+test(function() { assert_true(true); }, "sample");
+</script>
+"#;
+        for rel in [
+            "css/selectors/attribute-selectors/attribute-case/semantics.html",
+            "css/selectors/attribute-selectors/attribute-case/syntax.html",
+            "css/cssom-view/Element-fromPoint.html",
+        ] {
+            assert!(
+                !css_testharness_case_skipped(rel, iframe_case),
+                "iframe-dependent page must enter channel: {rel}"
+            );
+        }
+    }
+
+    // 解锁只撤 `<iframe` 一条，既有排除面（manual / crash / 病态案名 /
+    // .https / helper 目录 / 非 testharness / idlharness+worker 变体）不变。
+    #[test]
+    fn k38354_existing_exclusions_unchanged() {
+        let harness_case = r#"
+<script src="/resources/testharness.js"></script>
+<script>test(function() { assert_true(true); }, "sample");</script>
+"#;
+        assert!(css_testharness_case_skipped("css/x/foo-manual.html", harness_case));
+        assert!(css_testharness_case_skipped("css/x/foo-crash.html", harness_case));
+        assert!(css_testharness_case_skipped(
+            "css/css-variables/variable-exponential-blowup.html",
+            harness_case
+        ));
+        assert!(css_testharness_case_skipped("css/x/foo.https.html", harness_case));
+        assert!(css_testharness_case_skipped("css/support/common.js", harness_case));
+        assert!(css_testharness_case_skipped(
+            "css/x/resources/sub/page.html",
+            harness_case
+        ));
+        assert!(css_testharness_case_skipped(
+            "css/x/foo.html",
+            "<link rel=match href=ref.html><div>x</div>"
+        ));
+        assert!(css_testharness_case_skipped("css/x/idlharness.any.js", harness_case));
+        assert!(css_testharness_case_skipped(
+            "css/x/foo.any.js",
+            "importScripts('/resources/testharness.js');"
+        ));
+    }
 }
