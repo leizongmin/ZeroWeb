@@ -301,6 +301,15 @@ fn read_template(root: &std::path::Path, basename: &str) -> Result<String, Strin
     std::fs::read_to_string(&path).map_err(|e| format!("template read failed: {} ({e})", path.display()))
 }
 
+/// scope 端点模板读取（上游 `scope/util.py get_template`：scope/template/ 下按
+/// basename）——与 subresource/template/ 异目录同名（scope/document.html.template
+/// 含 onMessageFromParent 处理器与 %(meta)s/%(error)s/%(scriptOrigin)s 槽；
+/// subresource 同名模板为微型回显体（%(headers)s），两臂不可互串）。
+fn read_scope_template(root: &std::path::Path, basename: &str) -> Result<String, String> {
+    let path = root.join("common/security-features/scope/template").join(basename);
+    std::fs::read_to_string(&path).map_err(|e| format!("template read failed: {} ({e})", path.display()))
+}
+
 /// gen 端点公共前置（script/image 两臂共用）——① redirection 就地跟随一次
 ///（重定向目标剥 redirection 参数——上游 301 location 语义）；② stash action
 ///（purge/check-scheme 落案级 stash；put/take 在子资源通道无消费面——
@@ -569,13 +578,64 @@ fn respond(
             )
         }
         "document.py" => {
-            let body = read_template(&ctx.root, "document.html.template")?.replace("%(headers)s", &headers);
+            // 刀rpframe（wptfyi-network DC-2 iframe/srcdoc 源上下文通道）：上游
+            // scope/document.py 交付解析同构——meta 交付注 `%(meta)s` 槽（gen 页
+            // 判据经引擎帧 doc meta 扫描消费）、http-rp 交付载 Referrer-Policy
+            // 响应头（引擎 finish 管线 wire 头捕获槽）、非法交付落 `%(error)s`
+            //（帧内 configurationError → parent.postMessage 回传，judge error 面）。
+            // `%(scriptOrigin)s` = scheme://authority（模板脚本 src 前缀，上游
+            // request.url_parts 同形）。旧形 `%(headers)s` 替换为无效占位符（模板
+            // 无此槽——meta/error/scriptOrigin 三槽恒未解析），帧面缺席即本刀
+            // 修复对象。
+            let mut meta_html = String::new();
+            let mut error = String::new();
+            let mut additional: Vec<(String, String)> = Vec::new();
+            let deliveries = wpt_query_value(query, "policyDeliveries")
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                .and_then(|value| value.as_array().cloned());
+            for delivery in deliveries.unwrap_or_default() {
+                let dtype = delivery
+                    .get("deliveryType")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default();
+                let key = delivery.get("key").and_then(|v| v.as_str()).unwrap_or_default();
+                let value = delivery.get("value").and_then(|v| v.as_str()).unwrap_or_default();
+                match dtype {
+                    "meta" => {
+                        if key == "referrerPolicy" {
+                            meta_html.push_str(&format!("<meta name=\"referrer\" content=\"{value}\">"));
+                        } else {
+                            error = "invalid delivery key".into();
+                        }
+                    }
+                    "http-rp" => {
+                        if key == "referrerPolicy" {
+                            additional.push(("Referrer-Policy".into(), value.into()));
+                        } else {
+                            error = "invalid delivery key".into();
+                        }
+                    }
+                    _ => error = "invalid deliveryType".into(),
+                }
+            }
+            let script_origin = req.url.split("://").next().unwrap_or("http").to_string()
+                + "://"
+                + req
+                    .url
+                    .split("://")
+                    .nth(1)
+                    .and_then(|rest| rest.split('/').next())
+                    .unwrap_or("");
+            let body = read_scope_template(&ctx.root, "document.html.template")?
+                .replace("%(meta)s", &meta_html)
+                .replace("%(error)s", &error)
+                .replace("%(scriptOrigin)s", &script_origin);
             respond_payload(
                 req,
                 "text/html",
                 "no-cache; must-revalidate",
                 body.into_bytes(),
-                Vec::new(),
+                additional,
             )
         }
         "empty.py" => respond_payload(req, "text/plain", "no-cache; must-revalidate", Vec::new(), Vec::new()),

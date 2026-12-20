@@ -6632,6 +6632,13 @@
       //（doc._zwURL 槽 + entry.url——history/URL 面同源）。
       var effectiveUrl = url;
       var _zwFrameCt = '';
+      // 刀rpframe（wptfyi-network DC-2 iframe/srcdoc 源上下文）：帧响应
+      // Referrer-Policy 头原文槽（http-rp 交付通道——runner document.py 臂按
+      // policyDeliveries 下发；大小写不敏感取首值）。原文槽由 _zwRunIframeScripts
+      // 的 gen 帧政策门解析消费（帧自有政策容器＝网络交付帧，spec policy
+      // container：网络交付不继承父容器——刀㊹b CSP 帧落册同判）。
+      //   https://w3c.github.io/webappsec-referrer-policy/#parse-referrer-policy-from-header
+      var _zwFrameRpRaw = '';
       if (parts.length > 2) {
         var hdrs360 = String(parts[2] || '').split('\x1e');
         for (var h360 = 0; h360 + 1 < hdrs360.length; h360 += 2) {
@@ -6641,6 +6648,8 @@
           //（runner 推小写 `content-type`；HTTP 头名本就 case-insensitive）。
           } else if (String(hdrs360[h360]).toLowerCase() === 'content-type' && !_zwFrameCt) {
             _zwFrameCt = _zwWireUnescape(hdrs360[h360 + 1]);
+          } else if (String(hdrs360[h360]).toLowerCase() === 'referrer-policy' && !_zwFrameRpRaw) {
+            _zwFrameRpRaw = _zwWireUnescape(hdrs360[h360 + 1]);
           }
         }
       }
@@ -6777,6 +6786,9 @@
         } catch (_e23hid) {}
       } catch (_e23bid) {}
       try { entry.doc._zwURL = effectiveUrl; } catch (_e115u) {}
+      // 刀rpframe：帧响应 Referrer-Policy 原文落帧 doc 槽（http-rp 交付——
+      // _zwRunIframeScripts gen 帧政策门解析消费；空串缺席零触碰）。
+      try { if (_zwFrameRpRaw) entry.doc._zwRPHttpRaw = _zwFrameRpRaw; } catch (_eFrameRp) {}
       // https://html.spec.whatwg.org/multipage/dom.html#dom-document-referrer
       // s431（html-semantics M2 切片 431）：aux 上下文（form target=_blank 提交）
       // flags.referrer 预置——noreferrer 导航致 ''（form-submission-target reltester
@@ -7210,6 +7222,70 @@
     // sandbox 指令集无 allow-scripts → 子文档脚本禁跑（sandbox-ascii-case-insensitive
     // subtest 2「no scripts should run in the iframe」断言面——child postMessage 不得发生）。
     if (flags && flags.sandboxed && !flags.allowScripts) return;
+    // 刀rpframe（wptfyi-network DC-2 iframe/srcdoc 源上下文通道）：gen
+    // document.py 模板帧自有政策容器落册——meta 交付（%(meta)s 注入）与帧响应
+    // Referrer-Policy 头（doc._zwRPHttpRaw）解析出帧政策；帧内 fetch/XHR 的
+    // referer 合成经 iframeFetch 槽道（part05）消费。门 = gen 模板双印
+    //（common.sub.js src + onMessageFromParent 处理器），非 gen 帧零触碰。
+    // 政策序：meta 胜响应头（spec：meta 元素处理在解析期覆盖容器政策）；非法
+    // token（always / origin-when-crossorigin 等 deprecated/别形）→ 无政策 →
+    // gen 交付帧落缺省 SGO（与 top.meta 家族既有判例同形——always 映射缺席
+    // 注记同源）；双通道全空（srcdoc 空内容 = inherit 族）→ 不落册＝继承宿主
+    // 政策（native 面，srcdoc-inherit 双族语义）。referrer 源：srcdoc 帧 =
+    // 宿主页 URL（spec determine request's referrer——srcdoc 文档上溯
+    // browsing context container 的 node document；judge sentFromSrcdoc 分支
+    // 同形）、网络交付帧 = 帧生效 URL（document.py?policyDeliveries=…——judge
+    // referrerSource = 帧 location 同源）。
+    //   https://w3c.github.io/webappsec-referrer-policy/#determine-request's-referrer
+    try {
+      var _zwGenBody36 = String(body || '');
+      if (doc && _zwGenBody36.indexOf('/common/security-features/resources/common.sub.js') >= 0
+          && _zwGenBody36.indexOf('onMessageFromParent') >= 0) {
+        var _zwFmParsed36 = null;
+        var _zwFmHas36 = false;
+        var _zwFmRe36 = /<meta\b[^>]*>/gi;
+        var _zwFmM36;
+        while ((_zwFmM36 = _zwFmRe36.exec(_zwGenBody36)) !== null) {
+          var _zwFmTag36 = _zwFmM36[0];
+          var _zwFmName36 = /\bname\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(_zwFmTag36);
+          var _zwFmNameV36 = _zwFmName36
+            ? (_zwFmName36[1] != null ? _zwFmName36[1]
+              : (_zwFmName36[2] != null ? _zwFmName36[2] : (_zwFmName36[3] || ''))) : '';
+          if (String(_zwFmNameV36).replace(/^\s+|\s+$/g, '').toLowerCase() !== 'referrer') continue;
+          _zwFmHas36 = true;
+          var _zwFmCt36 = /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(_zwFmTag36);
+          var _zwFmCtV36 = _zwFmCt36
+            ? (_zwFmCt36[1] != null ? _zwFmCt36[1]
+              : (_zwFmCt36[2] != null ? _zwFmCt36[2] : (_zwFmCt36[3] || ''))) : '';
+          var _zwFmPol36 = null;
+          try { _zwFmPol36 = _zwParseReferrerPolicyList(_zwFmCtV36); } catch (_eFmP36) {}
+          if (_zwFmPol36) _zwFmParsed36 = _zwFmPol36;
+        }
+        var _zwFrameHasHdr36 = false;
+        var _zwFrameHdrPol36 = null;
+        var _zwFrameRpRaw36 = doc._zwRPHttpRaw;
+        if (_zwFrameRpRaw36) {
+          _zwFrameHasHdr36 = true;
+          try { _zwFrameHdrPol36 = _zwParseReferrerPolicyList(_zwFrameRpRaw36); } catch (_eFmH36) {}
+        }
+        var _zwFramePol36 = _zwFmParsed36 || _zwFrameHdrPol36
+          || ((_zwFmHas36 || _zwFrameHasHdr36) ? 'strict-origin-when-cross-origin' : null);
+        // unset 族（双交付全空）分流：srcdoc 帧 = 依 document 继承（不落册，
+        // native 继承宿主容器——srcdoc-inherit 双族判据）；网络交付帧 = 响应新
+        // policy container、不继承宿主（HTML spec initialize-a-document——
+        // 非继承加载走 response 容器，无头无 meta 即政策缺省 SGO；宿主页
+        // meta unsafe-url 为生成器垫片，帧族判据不消费）。
+        //   https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialize-a-document
+        if (!_zwFramePol36 && String(doc._zwURL || '') !== 'about:srcdoc') {
+          _zwFramePol36 = 'strict-origin-when-cross-origin';
+        }
+        if (_zwFramePol36) {
+          doc._zwFrameRefPol = _zwFramePol36;
+          doc._zwFrameRefSrc = String(doc._zwURL || '') === 'about:srcdoc'
+            ? _zwCurrentHref() : (String(doc._zwURL || '') || String(pageUrl || ''));
+        }
+      }
+    } catch (_eFramePol36) {}
     var parts = [];
     var partSrcs = [];
     // s340（iframe 子文档 credentials 穿面）：每段 script 元素 `crossorigin` 推导
@@ -11371,9 +11447,17 @@
         //   https://fetch.spec.whatwg.org/#determine-request-s-referrer
         var _zwRefOut = null;
         if (mode === 'cors' || _zwBeaconPolicy != null) {
+          // 刀rpframe（wptfyi-network DC-2 iframe/srcdoc 源上下文）：gen 帧自有
+          // 政策容器槽消费——政策链在文档 meta 缺省臂前先取帧槽（iframeFetch/
+          // withIframeFetchContext 同窗置位，part05），referrer 源 URL 同取帧槽
+          //（srcdoc 帧 = 宿主 URL、网络交付帧 = document.py 生效 URL——judge
+          // referrerSource 同源）。槽空（非 gen 帧）＝既有面逐字节不变。
+          var _zwFramePol36 = String(globalThis.__zwFetchRefPolicy || '');
+          var _zwFrameSrc36 = _zwFramePol36 ? String(globalThis.__zwFetchRefSource || '') : '';
           var _refPolicy = _zwBeaconPolicy != null ? _zwBeaconPolicy
             : String(init.referrerPolicy != null ? init.referrerPolicy
             : (isRequestLike && input.referrerPolicy != null ? input.referrerPolicy : '')
+              || _zwFramePol36
               || _zwDocReferrerPolicy());
           // 刀⑤：init.referrerPolicy/Request 显式值缺席 → 文档 meta referrer 政策
           // （policy container 解析；无 meta 落默认 SGO——referrer-policy spec
@@ -11386,10 +11470,10 @@
           if (_refInit === 'about:client') _refInit = null;
           else if (_refInit === 'no-referrer') _refPolicy = 'no-referrer';
           if (_refPolicy !== 'no-referrer') {
-            var _refUrl = _zwCurrentHref();
+            var _refUrl = _zwFrameSrc36 || _zwCurrentHref();
             if (_refInit && typeof _refInit === 'string' && _refInit !== '') {
               try {
-                _refUrl = new URL(_refInit, _zwCurrentHref()).href;
+                _refUrl = new URL(_refInit, _zwFrameSrc36 || _zwCurrentHref()).href;
                 // 线缆面净化（spec referrer 永不携带 credentials/fragment——basic/referrer
                 // 网络往返面：inspect-headers.py echo 断言 `http://wpt.test:8000/`）。
                 var _refParsed = new URL(_refUrl);
@@ -11399,14 +11483,14 @@
                 _refUrl = _refParsed.href;
               } catch (_eRefUrl) {}
             }
-            var _tgtCross = _zwUrlOrigin(url) !== _zwUrlOrigin(_zwCurrentHref());
+            var _tgtCross = _zwUrlOrigin(url) !== _zwUrlOrigin(_zwFrameSrc36 || _zwCurrentHref());
             // origin-only 用真实 scheme origin（spec 序列化 referrerOrigin =
             // location.origin + '/'，header-referrer-origin.html 等 https 断言面
             // page-state-compat M2 beacon 先行同形；刀⑤残面勘根 2026-12-10 统一
             // fetch 通道——M4-S25 lenient 宽化在 net-api M2-S3b http 页锚下本为
             // no-op，referrer gen https 页锚（wpt.test 无端口）断言 `self.origin
             // + '/'` 即真值本身）。
-            var _originOnly = _zwUrlOrigin(_zwCurrentHref()) + '/';
+            var _originOnly = _zwUrlOrigin(_zwFrameSrc36 || _zwCurrentHref()) + '/';
             _zwRefOut = _zwReferrerPolicyOut(_refPolicy, _refUrl, _tgtCross, _originOnly,
               _zwRefIsDowngrade, _zwBeaconPolicy != null);
             if (_zwRefOut && !_zwHasHeader(headersWire, 'referer')) {

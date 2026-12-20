@@ -4700,6 +4700,68 @@ pub const REFERRER_POLICY_SUBDIRS: &[&str] = &[
     "referrer-policy/gen/worker-module.http-rp/strict-origin-when-cross-origin",
     "referrer-policy/gen/worker-module.http-rp/unsafe-url",
     "referrer-policy/gen/worker-module.http-rp/unset",
+    // 刀rpframe（DC-2 iframe/srcdoc 源上下文通道）：帧源上下文双 delivery 叶目录
+    //——policyDeliveries 随 scope/document.py 载荷（meta 交付 %(meta)s 注入 /
+    // http-rp 交付 Referrer-Policy 响应头，runner 臂解析同构）；引擎 gen 帧政策
+    // 门（part01 _zwRunIframeScripts）＋帧 fetch/XHR 槽道消费（M4-S25）。页名
+    // 非 fetch/xhr 形按 referrer_case_skipped 帧族臂排除（tag 面帧内导航通道
+    // 挂账），可跑面 = fetch/xhr 双子资源页 56×2=112。
+    "referrer-policy/gen/iframe.meta/always",
+    "referrer-policy/gen/iframe.meta/default",
+    "referrer-policy/gen/iframe.meta/never",
+    "referrer-policy/gen/iframe.meta/no-referrer",
+    "referrer-policy/gen/iframe.meta/no-referrer-when-downgrade",
+    "referrer-policy/gen/iframe.meta/origin",
+    "referrer-policy/gen/iframe.meta/origin-when-cross-origin",
+    "referrer-policy/gen/iframe.meta/origin-when-crossorigin",
+    "referrer-policy/gen/iframe.meta/same-origin",
+    "referrer-policy/gen/iframe.meta/strict-origin",
+    "referrer-policy/gen/iframe.meta/strict-origin-when-cross-origin",
+    "referrer-policy/gen/iframe.meta/unsafe-url",
+    "referrer-policy/gen/iframe.meta/unset",
+    "referrer-policy/gen/iframe.http-rp/no-referrer",
+    "referrer-policy/gen/iframe.http-rp/no-referrer-when-downgrade",
+    "referrer-policy/gen/iframe.http-rp/origin",
+    "referrer-policy/gen/iframe.http-rp/origin-when-cross-origin",
+    "referrer-policy/gen/iframe.http-rp/same-origin",
+    "referrer-policy/gen/iframe.http-rp/strict-origin",
+    "referrer-policy/gen/iframe.http-rp/strict-origin-when-cross-origin",
+    "referrer-policy/gen/iframe.http-rp/unsafe-url",
+    "referrer-policy/gen/iframe.http-rp/unset",
+    "referrer-policy/gen/srcdoc.meta/always",
+    "referrer-policy/gen/srcdoc.meta/default",
+    "referrer-policy/gen/srcdoc.meta/never",
+    "referrer-policy/gen/srcdoc.meta/no-referrer",
+    "referrer-policy/gen/srcdoc.meta/no-referrer-when-downgrade",
+    "referrer-policy/gen/srcdoc.meta/origin",
+    "referrer-policy/gen/srcdoc.meta/origin-when-cross-origin",
+    "referrer-policy/gen/srcdoc.meta/origin-when-crossorigin",
+    "referrer-policy/gen/srcdoc.meta/same-origin",
+    "referrer-policy/gen/srcdoc.meta/strict-origin",
+    "referrer-policy/gen/srcdoc.meta/strict-origin-when-cross-origin",
+    "referrer-policy/gen/srcdoc.meta/unsafe-url",
+    "referrer-policy/gen/srcdoc-inherit.meta/always",
+    "referrer-policy/gen/srcdoc-inherit.meta/default",
+    "referrer-policy/gen/srcdoc-inherit.meta/never",
+    "referrer-policy/gen/srcdoc-inherit.meta/no-referrer",
+    "referrer-policy/gen/srcdoc-inherit.meta/no-referrer-when-downgrade",
+    "referrer-policy/gen/srcdoc-inherit.meta/origin",
+    "referrer-policy/gen/srcdoc-inherit.meta/origin-when-cross-origin",
+    "referrer-policy/gen/srcdoc-inherit.meta/origin-when-crossorigin",
+    "referrer-policy/gen/srcdoc-inherit.meta/same-origin",
+    "referrer-policy/gen/srcdoc-inherit.meta/strict-origin",
+    "referrer-policy/gen/srcdoc-inherit.meta/strict-origin-when-cross-origin",
+    "referrer-policy/gen/srcdoc-inherit.meta/unsafe-url",
+    "referrer-policy/gen/srcdoc-inherit.meta/unset",
+    "referrer-policy/gen/srcdoc-inherit.http-rp/no-referrer",
+    "referrer-policy/gen/srcdoc-inherit.http-rp/no-referrer-when-downgrade",
+    "referrer-policy/gen/srcdoc-inherit.http-rp/origin",
+    "referrer-policy/gen/srcdoc-inherit.http-rp/origin-when-cross-origin",
+    "referrer-policy/gen/srcdoc-inherit.http-rp/same-origin",
+    "referrer-policy/gen/srcdoc-inherit.http-rp/strict-origin",
+    "referrer-policy/gen/srcdoc-inherit.http-rp/strict-origin-when-cross-origin",
+    "referrer-policy/gen/srcdoc-inherit.http-rp/unsafe-url",
+    "referrer-policy/gen/srcdoc-inherit.http-rp/unset",
 ];
 
 /// input-events corpus pinned upstream subset（M0 池 25 文件顶层全量）。
@@ -4749,6 +4811,17 @@ fn referrer_case_skipped(relative: &str, source: &str) -> bool {
             || name.starts_with("sharedworker-")
             || name.starts_with("worklet-")
             || name.starts_with("iframe-tag"))
+    {
+        return true;
+    }
+    // 刀rpframe（wptfyi-network DC-2 iframe/srcdoc 源上下文通道）：帧族目录内
+    // 非 fetch/xhr 页排除——tag 面（a-tag/img-tag/script-tag/svg-a-tag）子资源
+    // 请求发自帧文档内元素（导航/元素通道），帧内锚导航 referer 面未接政策槽
+    //（挂账），只列即伪过；fetch/xhr 双子资源面为本刀可跑面。
+    if relative.contains("/gen/")
+        && (relative.contains("/gen/iframe.") || relative.contains("/gen/srcdoc"))
+        && name != "fetch.http.html"
+        && name != "xhr.http.html"
     {
         return true;
     }

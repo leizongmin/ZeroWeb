@@ -1021,6 +1021,13 @@ fn py_routes() -> &'static [PyRoute] {
         PyRoute {
             matches: PyRouteMatch::Exacts(&[
                 "common/security-features/subresource/audio.py",
+                // 刀rpframe（wptfyi-network DC-2 iframe/srcdoc 源上下文）：scope/
+                // document.py 帧源上下文页（gen iframe/srcdoc 族的帧 src/srcdoc
+                // 内容交付——policyDeliveries meta/http-rp 双通道，臂注见
+                // security_features.rs document.py 臂）。与 subresource/document.py
+                //（a-tag/iframe-tag 判据导航回显端点）异路径同名，缺此行帧加载
+                // 落静态兜底读回 .py 源码（帧无 postMessage 监听 = 全 pending）。
+                "common/security-features/scope/document.py",
                 "common/security-features/subresource/document.py",
                 "common/security-features/subresource/empty.py",
                 "common/security-features/subresource/font.py",

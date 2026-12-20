@@ -7695,13 +7695,24 @@
       }
       var previousClientId = globalThis.__zwFetchClientId;
       var previousReferrer = globalThis.__zwFetchReferrer;
+      // 刀rpframe（wptfyi-network DC-2 iframe/srcdoc 源上下文）：gen 帧自有政策
+      // 容器槽道——doc._zwFrameRefPol/_zwFrameRefSrc 由 _zwRunIframeScripts 的
+      // gen 帧政策门落册（part01），此处随既 client-id/referrer 槽同窗置位/
+      // finally 恢复；消费位 = part01 fetch referer 合成 M4-S25（政策链 + 源
+      // URL + tgtCross/originOnly）。非 gen 帧槽值空串＝native 面零变化。
+      var previousRefPolicy = globalThis.__zwFetchRefPolicy;
+      var previousRefSource = globalThis.__zwFetchRefSource;
       try {
         globalThis.__zwFetchClientId = doc && doc._zwSwClientId ? doc._zwSwClientId : '';
         globalThis.__zwFetchReferrer = doc && doc._zwURL ? doc._zwURL : '';
+        globalThis.__zwFetchRefPolicy = doc && doc._zwFrameRefPol ? doc._zwFrameRefPol : '';
+        globalThis.__zwFetchRefSource = doc && doc._zwFrameRefSrc ? doc._zwFrameRefSrc : '';
         return globalThis.fetch(requestInput, init);
       } finally {
         globalThis.__zwFetchClientId = previousClientId;
         globalThis.__zwFetchReferrer = previousReferrer;
+        globalThis.__zwFetchRefPolicy = previousRefPolicy;
+        globalThis.__zwFetchRefSource = previousRefSource;
       }
     }
     function iframeReload(flags) {
@@ -7861,13 +7872,20 @@
     function withIframeFetchContext(callback) {
       var previousClientId = globalThis.__zwFetchClientId;
       var previousReferrer = globalThis.__zwFetchReferrer;
+      // 刀rpframe：gen 帧政策槽同窗置位（iframeFetch 臂注——消费位 part01 M4-S25）。
+      var previousRefPolicy = globalThis.__zwFetchRefPolicy;
+      var previousRefSource = globalThis.__zwFetchRefSource;
       try {
         globalThis.__zwFetchClientId = doc && doc._zwSwClientId ? doc._zwSwClientId : '';
         globalThis.__zwFetchReferrer = doc && doc._zwURL ? doc._zwURL : '';
+        globalThis.__zwFetchRefPolicy = doc && doc._zwFrameRefPol ? doc._zwFrameRefPol : '';
+        globalThis.__zwFetchRefSource = doc && doc._zwFrameRefSrc ? doc._zwFrameRefSrc : '';
         return callback();
       } finally {
         globalThis.__zwFetchClientId = previousClientId;
         globalThis.__zwFetchReferrer = previousReferrer;
+        globalThis.__zwFetchRefPolicy = previousRefPolicy;
+        globalThis.__zwFetchRefSource = previousRefSource;
       }
     }
     function wrapIframeCache(cache) {
