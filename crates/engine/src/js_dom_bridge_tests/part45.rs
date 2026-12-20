@@ -562,12 +562,155 @@ fn test_t8k_websocket_error_nonterminal() {
     );
 }
 
+// WebIDL 成员面：readonly attribute 归原型链（assert_inherits 形——实例 own 翻
+// 「found on object expected in prototype chain」，websockets/idlharness 断言面）。
+// extensions/protocol/reason 为本刀 own→accessor 迁移；url/readyState/bufferedAmount/
+// binaryType/wasClean/code 为既有面回归钉。
+// https://websockets.spec.whatwg.org/#the-websocket-interface
+#[test]
+fn test_t8k_websocket_idl_inherited_attributes() {
+    let mut sandbox = ws45_sandbox!();
+    sandbox
+        .execute("globalThis.__ws2 = new WebSocket('ws://example.com/idl'); globalThis.__ce = new CloseEvent('close', { code: 0 });")
+        .unwrap();
+    // assert_inherits 形：非 own + 原型链可达，六属性 + CloseEvent 三属性逐面判。
+    assert_eq!(
+        sandbox
+            .execute(
+                "function inherits(o, k) {\
+                   return (!Object.prototype.hasOwnProperty.call(o, k) && (k in o)) ? '1' : '0';\
+                 }\
+                 var w = globalThis.__ws2, c = globalThis.__ce;\
+                 ['url','readyState','bufferedAmount','extensions','protocol','binaryType']\
+                   .map(function(k) { return inherits(w, k); }).join('') + '|' +\
+                 ['wasClean','code','reason'].map(function(k) { return inherits(c, k); }).join('')"
+            )
+            .unwrap()
+            .value,
+        "111111|111"
+    );
+    // accessor 描述符形（idlharness assert_idl_attribute：有 get、无 value/writable）。
+    assert_eq!(
+        sandbox
+            .execute(
+                "function acc(o, k) {\
+                   var d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(o), k);\
+                   return d && ('get' in d) && !('value' in d) ? '1' : '0';\
+                 }\
+                 ['extensions','protocol'].map(function(k) { return acc(globalThis.__ws2, k); }).join('') + '|' +\
+                 acc(globalThis.__ce, 'reason')"
+            )
+            .unwrap()
+            .value,
+        "11|1"
+    );
+    // readonly 面：sloppy 赋值静默忽略且值不变（spec readonly attribute；ctor 初值
+    // extensions=''——permessage-deflate 未协商；protocol=''——服务端选中子协议缺省）。
+    assert_eq!(
+        sandbox
+            .execute(
+                "var w = globalThis.__ws2, c = globalThis.__ce;\
+                 w.extensions = 'permessage-deflate'; w.protocol = 'chat'; c.reason = 'x';\
+                 w.extensions + ':' + w.protocol + ':' + c.reason"
+            )
+            .unwrap()
+            .value,
+        "::"
+    );
+    // 二进制类型语义不变（binaryType-wrong-value：合法值落槽、非法值忽略值不变）。
+    assert_eq!(
+        sandbox
+            .execute(
+                "var w = globalThis.__ws2;\
+                 w.binaryType = 'arraybuffer'; var a = w.binaryType;\
+                 w.binaryType = 'bogus'; a + ':' + w.binaryType"
+            )
+            .unwrap()
+            .value,
+        "arraybuffer:arraybuffer"
+    );
+    // interface object 形面（idlharness「existence and properties of interface object /
+    // object length / interface prototype object」族）：ctor length 1、全局绑定不可枚举、
+    // prototype 槽锁、prototype.constructor {w:true,e:false,c:true}、prototype
+    // [[Prototype]] ← EventTarget.prototype、接口对象 [[Prototype]] ← 父接口对象
+    //（WebIDL §3.6.3）、@@toStringTag。
+    // https://webidl.spec.whatwg.org/#es-interfaces
+    assert_eq!(
+        sandbox
+            .execute(
+                "var wsDesc = Object.getOwnPropertyDescriptor(globalThis, 'WebSocket');\
+                 var ceDesc = Object.getOwnPropertyDescriptor(globalThis, 'CloseEvent');\
+                 var wcDesc = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'constructor');\
+                 var ccDesc = Object.getOwnPropertyDescriptor(CloseEvent.prototype, 'constructor');\
+                 [WebSocket.length, CloseEvent.length,\
+                  wsDesc.enumerable, ceDesc.enumerable,\
+                  Object.getOwnPropertyDescriptor(WebSocket, 'prototype').writable,\
+                  Object.getOwnPropertyDescriptor(CloseEvent, 'prototype').writable,\
+                  wcDesc.enumerable, ccDesc.enumerable,\
+                  Object.getPrototypeOf(WebSocket.prototype) === globalThis.EventTarget.prototype,\
+                  Object.getPrototypeOf(globalThis.__ws2) instanceof Object,\
+                  Object.getPrototypeOf(globalThis.__ws2) === WebSocket.prototype,\
+                  Object.getPrototypeOf(WebSocket) === globalThis.EventTarget,\
+                  Object.getPrototypeOf(CloseEvent) === globalThis.Event,\
+                  String(globalThis.__ws2)].join(':')"
+            )
+            .unwrap()
+            .value,
+        "1:1:false:false:false:false:false:false:true:true:true:true:true:[object WebSocket]"
+    );
+    // 品牌门形面（WebIDL get 步骤 receiver 品牌检查）：原型对象直读 getter 与 this={}/null
+    // 调 close/send 必抛 TypeError（idlharness「getting property on prototype object
+    // must throw TypeError」面）；readonly desc.set === undefined；getter 具名
+    // "get <attr>"；close length 0。
+    // https://webidl.spec.whatwg.org/#es-attributes
+    assert_eq!(
+        sandbox
+            .execute(
+                "function throwsT(f) { try { f(); return 'no'; } catch (e) {\
+                   return e instanceof TypeError ? 'yes' : 'wrong:' + e; } }\
+                 var P = WebSocket.prototype;\
+                 [throwsT(function() { P.url; }),\
+                  throwsT(function() { P.extensions; }),\
+                  throwsT(function() { P.onopen; }),\
+                  throwsT(function() { P.onmessage; }),\
+                  throwsT(function() { P.binaryType; }),\
+                  Object.getOwnPropertyDescriptor(P, 'url').set === undefined ? 'ro' : 'rw',\
+                  throwsT(function() { Object.getOwnPropertyDescriptor(P, 'binaryType').set.call({}); }),\
+                  throwsT(function() { P.close.call(null, 1000, ''); }),\
+                  throwsT(function() { P.send.call({}); }),\
+                  Object.getOwnPropertyDescriptor(P, 'url').get.name,\
+                  Object.getOwnPropertyDescriptor(P, 'binaryType').set.name,\
+                  throwsT(function() { CloseEvent.prototype.reason; }),\
+                  Object.getOwnPropertyDescriptor(CloseEvent.prototype, 'wasClean').get.name,\
+                  WebSocket.prototype.close.length,\
+                  WebSocket.prototype.send.length].join(':')"
+            )
+            .unwrap()
+            .value,
+        "yes:yes:yes:yes:yes:ro:yes:yes:yes:get url:set binaryType:yes:get wasClean:0:1"
+    );
+    // open wire protocol 回填经原型 getter 语义不变（回填后 ws.protocol 读选中子协议）。
+    sandbox
+        .execute("globalThis.__ws3 = new WebSocket('ws://example.com/proto2'); globalThis.__protoSeen = '';")
+        .unwrap();
+    sandbox
+        .execute("globalThis.__ws3.onopen = function() { globalThis.__protoSeen = globalThis.__ws3.protocol; };")
+        .unwrap();
+    sandbox.execute("globalThis.__wsEmit(globalThis.__lastWsId, 'open\\x1fchat')").unwrap();
+    assert_eq!(
+        sandbox
+            .execute("globalThis.__protoSeen + ':' + globalThis.__ws3.protocol")
+            .unwrap()
+            .value,
+        "chat:chat"
+    );
+}
+
 // 宿主缺失（webview 未配置 / 裸 engine-reftest 环境）：构造不抛 ReferenceError，异步
 // fail the connection——error + close(1006, wasClean=false)（HTML spec fail the
 // WebSocket connection 语义）。
 #[test]
-fn test_t8k_websocket_no_host_graceful_degradation() {
-    use std::sync::{Arc, Mutex};
+fn test_t8k_websocket_no_host_graceful_degradation() {    use std::sync::{Arc, Mutex};
     use zero_script_sandbox::{Sandbox, V8Sandbox};
     let mut sandbox = V8Sandbox::with_config(zero_script_sandbox::SandboxConfig {
         persistent_context: true,

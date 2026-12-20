@@ -32370,599 +32370,723 @@ function _zwCaretFromSelText(sel, end) {
   } catch (_eSelT) { return null; }
 }
 
-  // ═══ WebSocket（t8k：WHATWG HTML §network Web sockets + RFC 6455 客户端面）═══
-  // 宿主桥：__zw_ws_connect/send/close/next（engine ws_bridge + app 默认宿主，net::WebSocket
-  // 专用线程读泵）。事件回推复用 __zw_pending Promise 通道（P1b S1）：每连接串行泵——
-  // next 登记一条 pending，宿主 resolve 一条事件 wire，处理完再泵下一条。wire 格式
-  //（ws_bridge::serialize_event）：open\x1f<protocol> / msg\x1f<text 末字段可含 \x1f> /
-  // bin\x1f<csv> / err\x1f<msg> / close\x1f<code>\x1f<clean>\x1f<reason>。
-  function CloseEvent(type, options) {
-    // 注：part06 是独立 IIFE 作用域，_makeEvent（part03）不可见——经 globalThis Event 构造器
-    // 起底再换原型（MessageEvent/part05 同形态；Event 构造器产 isTrusted=false 素 ev）。
-    var ev = new Event(type, options);
-    Object.setPrototypeOf(ev, CloseEvent.prototype);
-    // HTML spec §closeevent ctor：wasClean/code/reason 落内部槽——prototype getter-only
-    // accessor 接管（net-api M3：close-basic 断言赋值忽略 + `delete e.wasClean` 无效 +
-    // `delete CloseEvent.prototype.wasClean` 后读 undefined）；code 缺省 **0**（ctor.html
-    // 断言面——1005 是 close 事件派发面缺省，非构造器面）。
-    ev._zwWasClean = !!(options && options.wasClean);
-    ev._zwCeCode = options && options.code !== undefined ? options.code : 0;
-    ev.reason = (options && options.reason) || '';
-    return ev;
-  }
-  CloseEvent.prototype = Object.create(Event.prototype);
-  CloseEvent.prototype.constructor = CloseEvent;
-  Object.defineProperty(CloseEvent.prototype, 'wasClean', {
-    get: function () { return this._zwWasClean || false; },
-    set: undefined,
-    enumerable: true,
-    configurable: true, // net-api M3：delete CloseEvent.prototype.wasClean 断言面
-  });
-  Object.defineProperty(CloseEvent.prototype, 'code', {
-    get: function () { return this._zwCeCode; },
-    set: undefined,
-    enumerable: true,
-    configurable: true,
-  });
-  // net-api M3：原型 toStringTag（events/018「close e.toString() === '[object CloseEvent]'」
-  // 断言面——继承 Event.prototype 的 'Event' tag 须覆写；MessageEvent 同形先例）。
-  try {
-    if (typeof Symbol === 'function' && Symbol.toStringTag) {
-      Object.defineProperty(CloseEvent.prototype, Symbol.toStringTag,
-        { value: 'CloseEvent', configurable: true });
-    }
-  } catch (_eCeTag) {}
-  globalThis.CloseEvent = globalThis.CloseEvent || CloseEvent;
-
-  var _zwWsSeq = 0; // pump pending id 单调计数器
-  var _zwWsConnSeq = 0; // 连接 id 单调计数器（独立于 pump seq：conn id 不随泵跳动，可预测）
-
-  function _zwWsUtf8ByteLength(str) {
-    return (typeof TextEncoder === 'function') ? new TextEncoder().encode(str).length : str.length;
-  }
-
-  function _zwWsPartBytes(part) {
-    if (part == null) return new Uint8Array(0);
-    if (typeof part === 'string') {
-      if (typeof TextEncoder === 'function') return new TextEncoder().encode(part);
-      var out = [];
-      for (var si = 0; si < part.length; si++) {
-        var c = part.charCodeAt(si);
-        if (c < 0x80) out.push(c);
-        else if (c < 0x800) { out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f)); }
-        else { out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f)); }
+  // idlharness 全局绑定形：顶层 function 声明产 {w:true,e:true,c:false} 声明绑定
+  //（ECMA-262 CreateGlobalFunctionBinding），c:false 令 idlharness「self's property
+  // should be configurable」必红且不可 redefine——整段包 IIFE 使声明局部化，全局
+  // 安装走 defineProperty {w:true,e:false,c:true}（Headers part02 同型）。
+  (function () {
+    // ═══ WebSocket（t8k：WHATWG HTML §network Web sockets + RFC 6455 客户端面）═══
+    // 宿主桥：__zw_ws_connect/send/close/next（engine ws_bridge + app 默认宿主，net::WebSocket
+    // 专用线程读泵）。事件回推复用 __zw_pending Promise 通道（P1b S1）：每连接串行泵——
+    // next 登记一条 pending，宿主 resolve 一条事件 wire，处理完再泵下一条。wire 格式
+    //（ws_bridge::serialize_event）：open\x1f<protocol> / msg\x1f<text 末字段可含 \x1f> /
+    // bin\x1f<csv> / err\x1f<msg> / close\x1f<code>\x1f<clean>\x1f<reason>。
+    function CloseEvent(type, options) {
+      // WebIDL §3.6.2：接口对象 [[Call]] 恒抛（构造只能经 new——k129 wrapper
+      // 同语义面；idlharness「interface object didn't throw TypeError when
+      // called as a function」断言）。
+      if (new.target === undefined) {
+        throw new TypeError("Failed to construct 'CloseEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
       }
-      return new Uint8Array(out);
+      // 注：part06 是独立 IIFE 作用域，_makeEvent（part03）不可见——经 globalThis Event 构造器
+      // 起底再换原型（MessageEvent/part05 同形态；Event 构造器产 isTrusted=false 素 ev）。
+      var ev = new Event(type, options);
+      Object.setPrototypeOf(ev, CloseEvent.prototype);
+      // HTML spec §closeevent ctor：wasClean/code/reason 落内部槽——prototype getter-only
+      // accessor 接管（net-api M3：close-basic 断言赋值忽略 + `delete e.wasClean` 无效 +
+      // `delete CloseEvent.prototype.wasClean` 后读 undefined）；code 缺省 **0**（ctor.html
+      // 断言面——1005 是 close 事件派发面缺省，非构造器面）。
+      ev._zwWasClean = !!(options && options.wasClean);
+      ev._zwCeCode = options && options.code !== undefined ? options.code : 0;
+      ev._zwCeReason = (options && options.reason) || ''; // readonly 属性归原型 accessor（own 形翻 assert_inherits）
+      return ev;
     }
-    if (typeof ArrayBuffer !== 'undefined' && part instanceof ArrayBuffer) return new Uint8Array(part);
-    if (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(part)) {
-      return new Uint8Array(part.buffer, part.byteOffset, part.byteLength);
+    CloseEvent.prototype = Object.create(Event.prototype);
+    CloseEvent.prototype.constructor = CloseEvent;
+    // wptfyi-network idl 刀（2026-12-20）：三 readonly accessor 补品牌门＋具名（WebIDL
+    // get 步骤 receiver 品牌检查——「getting property on prototype object must throw
+    // TypeError」＋「getter must have the name」面；reason 同批 own→accessor 迁移）。
+    function _zwCeBrand(t) {
+      if (!(t instanceof CloseEvent)) throw new TypeError('Illegal invocation');
+      return t;
     }
-    if (typeof Blob !== 'undefined' && part instanceof Blob && part._parts) {
-      var chunks = [];
-      var total = 0;
-      for (var pi = 0; pi < part._parts.length; pi++) {
-        var b = _zwWsPartBytes(part._parts[pi]);
-        chunks.push(b);
-        total += b.length;
-      }
-      var merged = new Uint8Array(total);
-      var off = 0;
-      for (var pj = 0; pj < chunks.length; pj++) { merged.set(chunks[pj], off); off += chunks[pj].length; }
-      return merged;
+    function _zwCeNamedGet(name, fn) {
+      Object.defineProperty(fn, 'name', { value: name, configurable: true });
+      return fn;
     }
-    return new Uint8Array(0);
-  }
-
-  // net-api M3：listener 遍历共享（泵 _dispatch 与手动 prototype.dispatchEvent）——
-  // 函数与 {handleEvent} 双形（EventListener 接口形），this/currentTarget/AT_TARGET
-  // 标记（events/017 断言面），snapshot 快照遍历（派发中增删 listener 不影响本趟）。
-  function _zwWsInvokeListeners(ws, ev) {
-    var arr = ws._listeners[ev.type];
-    if (!arr || !arr.length) return;
-    var snapshot = arr.slice();
-    _zwEvSetM(ev, 'currentTarget', ws);
-    _zwEvSetM(ev, 'eventPhase', 2); // AT_TARGET
-    for (var i = 0; i < snapshot.length; i++) {
-      var l = snapshot[i];
-      try {
-        if (typeof l === 'function') l.call(ws, ev);
-        else if (l && typeof l.handleEvent === 'function') l.handleEvent.call(l, ev);
-      } catch (_e) {}
-    }
-    _zwEvSetM(ev, 'currentTarget', null);
-    _zwEvSetM(ev, 'eventPhase', 0);
-  }
-
-  // net-api M3：on* setter 双语义——(a) 值存取：函数或 {handleEvent: fn} 形**原样存**
-  //（events/013 断言读回 === 原对象；其余非 callable 落 null，LegacyTreatNonCallableAsNull
-  // 语义 `ws.onopen = 123` → null）；(b) 派发接线：哨兵 wrapper 按 addEventListener
-  // 注册序入列（先移除旧哨兵——events/016 断言注册序派发），wrapper 只调函数形（013
-  // 断言对象形 on* 不触发派发）。
-  function _zwWsSetHandler(ws, type, v, slot) {
-    v = (typeof v === 'function' || (v && typeof v.handleEvent === 'function')) ? v : null;
-    ws[slot] = v;
-    var old = ws._zwOnWrap ? ws._zwOnWrap[type] : null;
-    if (old) ws.removeEventListener(type, old);
-    if (v === null) {
-      if (ws._zwOnWrap) delete ws._zwOnWrap[type];
-      return;
-    }
-    var wrap = function (ev) {
-      var h = ws[slot];
-      if (typeof h === 'function') h.call(ws, ev);
-    };
-    if (!ws._zwOnWrap) ws._zwOnWrap = {};
-    ws._zwOnWrap[type] = wrap;
-    ws.addEventListener(type, wrap);
-  }
-
-  // 刀㉖：CSP connect-src 'none' 检查（spec CSP3 §parse-a-csp-list-from-a-meta-element
-  // + §match-request-to-source-list 邻域）——enforce meta 的 connect-src 指令以
-  // 'none' 独占 source list（混排 token 即 invalid policy，不 block）时 block 全部
-  // 连接。返回命中的政策原文（violation originalPolicy 载体）或 null。FIXME:
-  // host-source 表达式解析（scheme/host/port 匹配面）——现仅识别 'none' 单 token
-  // 形态（语料 support/csp-violations.js helper 的 connect-src 'none' 收集边界面，
-  // 50 语料页消费）。
-  var _zwCspConnectSrcNone = function () {
+    Object.defineProperty(CloseEvent.prototype, 'wasClean', {
+      get: _zwCeNamedGet('get wasClean', function () { return !!_zwCeBrand(this)._zwWasClean; }),
+      set: undefined,
+      enumerable: true,
+      configurable: true, // net-api M3：delete CloseEvent.prototype.wasClean 断言面
+    });
+    Object.defineProperty(CloseEvent.prototype, 'code', {
+      get: _zwCeNamedGet('get code', function () { return _zwCeBrand(this)._zwCeCode; }),
+      set: undefined,
+      enumerable: true,
+      configurable: true,
+    });
+    Object.defineProperty(CloseEvent.prototype, 'reason', {
+      get: _zwCeNamedGet('get reason', function () { return _zwCeBrand(this)._zwCeReason || ''; }),
+      set: undefined,
+      enumerable: true,
+      configurable: true,
+    });
+    // wptfyi-network idl 刀（2026-12-20）：interface object/prototype object 形面
+    //（Headers part02 先例同型）——① ctor length 1（type 必选 init 可选）；②
+    // prototype 槽锁 {w:false,e:false,c:false}（「CloseEvent.prototype should not be
+    // writable」面）；③ prototype.constructor {w:true,e:false,c:true}；④ 全局绑定
+    // 不可枚举。接口对象链（[[Prototype]] ← Event）挂 part18 终修（同 WebSocket）。
+    Object.defineProperty(CloseEvent, 'length', { value: 1, configurable: true });
+    Object.defineProperty(CloseEvent.prototype, 'constructor', {
+      value: CloseEvent, writable: true, enumerable: false, configurable: true
+    });
+    Object.defineProperty(CloseEvent, 'prototype', { writable: false, enumerable: false, configurable: false });
+    Object.defineProperty(globalThis, 'CloseEvent', { value: CloseEvent, writable: true, enumerable: false, configurable: true });
+    // net-api M3：原型 toStringTag（events/018「close e.toString() === '[object CloseEvent]'」
+    // 断言面——继承 Event.prototype 的 'Event' tag 须覆写；MessageEvent 同形先例）。
     try {
-      var docC = globalThis.document;
-      if (!docC || !docC.head) return null;
-      var metasC = docC.head.getElementsByTagName('meta');
-      for (var ic = 0; ic < metasC.length; ic++) {
-        var heC = '', coC = '';
-        try { heC = String(metasC[ic].getAttribute('http-equiv') || '').toLowerCase(); } catch (_eC1) { continue; }
-        if (heC !== 'content-security-policy') continue;
-        try { coC = String(metasC[ic].getAttribute('content') || ''); } catch (_eC2) { continue; }
-        var dsC = coC.split(';');
-        for (var dc = 0; dc < dsC.length; dc++) {
-          var dirC = dsC[dc].trim();
-          if (dirC === '') continue;
-          var spC = dirC.indexOf(' ');
-          var nameC = (spC < 0 ? dirC : dirC.slice(0, spC)).toLowerCase();
-          if (nameC !== 'connect-src') continue;
-          var valC = spC < 0 ? '' : dirC.slice(spC + 1).trim();
-          if (valC === '') continue;
-          var toksC = valC.split(/\s+/);
-          if (toksC.length === 1 && toksC[0].toLowerCase() === "'none'") return coC;
-        }
+      if (typeof Symbol === 'function' && Symbol.toStringTag) {
+        Object.defineProperty(CloseEvent.prototype, Symbol.toStringTag,
+          { value: 'CloseEvent', configurable: true });
       }
-    } catch (_eC0) {}
-    return null;
-  };
-  function WebSocket(url, protocols) {
-    // WebIDL：必选参数缺省 → TypeError（constructor/001 断言面；SyntaxError 面
-    // 仅适用于「给了参数但解析失败」）。
-    if (arguments.length === 0) {
-      throw new TypeError("Failed to construct 'WebSocket': 1 argument required, but only 0 present.");
+    } catch (_eCeTag) {}
+    globalThis.CloseEvent = globalThis.CloseEvent || CloseEvent;
+  
+    var _zwWsSeq = 0; // pump pending id 单调计数器
+    var _zwWsConnSeq = 0; // 连接 id 单调计数器（独立于 pump seq：conn id 不随泵跳动，可预测）
+  
+    function _zwWsUtf8ByteLength(str) {
+      return (typeof TextEncoder === 'function') ? new TextEncoder().encode(str).length : str.length;
     }
-    // spec 构造（HTML §network WebSocket(url, protocols) step 2）：url = parse(url, API base
-    // URL)，失败抛 SyntaxError DOMException。base 取 location.href（about:blank 兜底）。
-    var base = 'about:blank';
-    try {
-      if (typeof location !== 'undefined' && location && location.href) base = String(location.href);
-    } catch (e) {}
-    var resolved;
-    try {
-      resolved = new URL(String(url), base);
-    } catch (e) {
-      var DE = (typeof globalThis.DOMException === 'function') ? globalThis.DOMException : DOMException;
-      throw new DE('Invalid URL', 'SyntaxError');
-    }
-    // spec step 4-5（2019+ WHATWG）：http→ws / https→wss **转换**而非拒绝——
-    // Create-http-urls / Create-non-absolute-url / windows-1252 断言面（相对输入解析
-    // 到 http base 后落 ws）。url crate 禁 special↔non-special 换 scheme，经 href 串
-    // 手术重解析（锚定替换，https 先行）。
-    if (resolved.protocol === 'http:' || resolved.protocol === 'https:') {
-      try {
-        resolved = new URL(resolved.href.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:'));
-      } catch (_eWsConv) { /* 转换失败保持原 URL——下方 scheme 校验照常拒绝 */ }
-    }
-    // https://html.spec.whatwg.org/#the-websocket-constructor — spec step 4：fragment
-    // 非 null → SyntaxError（Create-invalid-urls「http://…/#」「http://…/#test」「#test」
-    // 断言面；相对输入解析到 http base 后同样落此门）。hash getter 对 null 与空串
-    // fragment 同返 ''（URL spec hash getter，M2-S4a 起）——presence 以 href 判定：
-    // 序列化 href 中首个 '#' 恒起 fragment（query 面 '#' 必转 %23），裸尾 '#' 保留。
-    if (resolved.href.indexOf('#') >= 0) {
-      var DEf = (typeof globalThis.DOMException === 'function') ? globalThis.DOMException : DOMException;
-      throw new DEf('The URL contains a fragment', 'SyntaxError');
-    }
-    // spec step 5：scheme 非 ws/wss → SyntaxError（信任边界：非 WebSocket scheme 不得进宿主桥）。
-    if (resolved.protocol !== 'ws:' && resolved.protocol !== 'wss:') {
-      var DE2 = (typeof globalThis.DOMException === 'function') ? globalThis.DOMException : DOMException;
-      throw new DE2("The URL's scheme must be ws or wss. '" + resolved.protocol + "' is not valid.", 'SyntaxError');
-    }
-    // 刀uir（wptfyi-network DC-2）：UIR 政策页 ws→wss 升级臂——spec 逐请求升级
-    // 含 WebSocket（HTML §network：政策页 wsURL scheme ws → wss）。scheme 前缀
-    // 互换端口保留（UIR 语料 upgrade origin 形 `ws://[host]:[wss-port]`，升级
-    // 回 wss 即可装载——fixture TLS 端点同口）。url/origin 属性按升级后序列化
-    // 形（resolved 先改写再落实例槽）。无政策页零触碰（ws:// 维持原样）。
-    // 政策位读**自足于本单元**（part06 WS IIFE 不见 part01 主闭包名，k192 同形
-    // ——直经 globalThis.__zwTtCspState 出口读 upgradeInsecure 位）。
-    //   https://w3c.github.io/webappsec-upgrade-insecure-requests/#upgrade-request
-    if (resolved.protocol === 'ws:') {
-      var _zwUirWsOn = false;
-      try {
-        if (typeof globalThis.__zwTtCspState === 'function') {
-          _zwUirWsOn = globalThis.__zwTtCspState().upgradeInsecure === true;
+  
+    function _zwWsPartBytes(part) {
+      if (part == null) return new Uint8Array(0);
+      if (typeof part === 'string') {
+        if (typeof TextEncoder === 'function') return new TextEncoder().encode(part);
+        var out = [];
+        for (var si = 0; si < part.length; si++) {
+          var c = part.charCodeAt(si);
+          if (c < 0x80) out.push(c);
+          else if (c < 0x800) { out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f)); }
+          else { out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f)); }
         }
-      } catch (_eUirWsPol) {}
-      if (_zwUirWsOn) {
-        try { resolved = new URL(resolved.href.replace(/^ws:/, 'wss:')); } catch (_eUirWs) { /* 改写失败保持原 URL */ }
+        return new Uint8Array(out);
       }
-    }
-    // spec step 7-11：protocols 归一（string → [string]）；任一空串 / 含非合法字符 / 重复 →
-    // SyntaxError。合法 protocol = RFC 7230 token（= RFC 2616 token——可打印 ASCII 减
-    // separators「()<>@,;:\"/[]?={} SP HT」，/https://fetch.spec.whatwg.org/#concept-header-value
-    // 邻域；Create-asciiSep「/echo」SYNTAX_ERR 断言面，空格/非 ASCII/逗号同族）。重复按
-    // ASCII case-insensitive 比对拒绝（Create-protocols-repeated-case-insensitive 断言面
-    // ——["echo","eCho"] 即重复）。
-    var protoList = [];
-    var _wsProtoTchar = /^[\w!#$%&'*+\-.^`|~]+$/;
-    if (protocols !== undefined && protocols !== null) {
-      // options-bag 形态（WHATWG「WebSocket constructor takes an options bag」——
-      // option-bag.any.js 断言面）：`{ protocols: string | sequence<string> }`——
-      // 非 string/数组对象带 `protocols` 属性即展开（空 bag `{}` 无该属性 → 空
-      // 协议集，连接不带 Sec-WebSocket-Protocol）。
-      if (typeof protocols === 'object' && !(protocols instanceof Array)
-          && protocols !== null && protocols.protocols !== undefined) {
-        protocols = protocols.protocols;
+      if (typeof ArrayBuffer !== 'undefined' && part instanceof ArrayBuffer) return new Uint8Array(part);
+      if (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(part)) {
+        return new Uint8Array(part.buffer, part.byteOffset, part.byteLength);
       }
-      var given = typeof protocols === 'string' ? [protocols] : Array.prototype.slice.call(protocols);
-      for (var pi = 0; pi < given.length; pi++) {
-        var p = String(given[pi]);
-        var bad = !_wsProtoTchar.test(p);
-        var pu = p.toUpperCase();
-        var dup = false;
-        for (var di = 0; di < protoList.length; di++) {
-          if (protoList[di].toUpperCase() === pu) { dup = true; break; }
+      if (typeof Blob !== 'undefined' && part instanceof Blob && part._parts) {
+        var chunks = [];
+        var total = 0;
+        for (var pi = 0; pi < part._parts.length; pi++) {
+          var b = _zwWsPartBytes(part._parts[pi]);
+          chunks.push(b);
+          total += b.length;
         }
-        if (bad || dup) {
-          var DE3 = (typeof globalThis.DOMException === 'function') ? globalThis.DOMException : DOMException;
-          throw new DE3('Invalid protocol: ' + p, 'SyntaxError');
-        }
-        protoList.push(p);
+        var merged = new Uint8Array(total);
+        var off = 0;
+        for (var pj = 0; pj < chunks.length; pj++) { merged.set(chunks[pj], off); off += chunks[pj].length; }
+        return merged;
       }
+      return new Uint8Array(0);
     }
-    // net-api M3：url/readyState/bufferedAmount 落内部槽——prototype getter-only
-    // accessor 接管（url/002/003 与 readyState/002、bufferedAmount-readonly 断言
-    // 实例赋值忽略、`delete ws.url` 后仍可读（继承面）、`delete WebSocket.prototype.url`
-    // 后 undefined（accessor configurable: true））。extensions/protocol 无 accessor
-    // 断言面，维持实例 own。
-    this._zwUrl = resolved.href; // spec：url 属性 = 序列化形态
-    this._messageOrigin = resolved.origin; // MessageEvent.origin = 连接 URL 的 origin 序列化
-    this._zwReadyState = WebSocket.CONNECTING;
-    this._zwBufferedAmount = 0;
-    this.extensions = ''; // 协商扩展面未实现（RFC 6455 permessage-deflate 未协商）
-    this.protocol = '';   // 服务端选中子协议（open wire 回填）
-    this._binaryType = 'blob'; // 实例槽——prototype accessor 接管 binaryType 面
-    // on* 经 prototype accessor 落 _zwOn* 槽——setter 同步注册哨兵 listener（注册序
-    // 即派发序，events/016 断言面），实例直赋会遮蔽 accessor，故不建自有属性。
-    this._zwOnOpen = null; this._zwOnMessage = null; this._zwOnError = null; this._zwOnClose = null;
-    this._zwOnWrap = {}; // type → 哨兵 wrapper（on* 变更时先移除旧哨兵）
-    this._listeners = {};
-    var self = this;
-    var connId = 'ws' + (++_zwWsConnSeq);
-    this._connId = connId;
-    this._closedByUs = false;
-    this._pumpStopped = false;
-    this._errorDispatched = false; // fail 面 error 恰一次标记（close-connecting-async 断言面）
-    this._zwErrSeen = false; // err wire 已见标记（宿主契约：err 后必随终结 close）
-
-    // 派发（泵内部路径）：on* 已由 setter 注册哨兵（注册序统一，events/016），遍历
-    // _listeners 即完整序；target/AT_TARGET 标记在共享遍历内（events/017）。
-    this._dispatch = function (type, event) {
-      var ev = event || new Event(type, { __zwTrusted: true });
-      _zwEvSetM(ev, 'type', type);
-      _zwEvSetM(ev, 'target', self);
-      _zwWsInvokeListeners(self, ev);
-    };
-
-    // 宿主缺失（webview 未配置 handler / engine-reftest 裸环境）：优雅降级——不 ReferenceError，
-    // 异步 fail the connection（error + close(1006, wasClean=false)）；spec 构造 step「fail the
-    // WebSocket connection」语义。异步派发（构造器内同步派发时页面尚无法挂 handler）。
-    // 刀㉖：CSP connect-src 'none' → 连接被策略阻止——不进宿主桥，同步派发
-    // securitypolicyviolation（语料 support/csp-violations.js helper 以 connect-src
-    // 违规为收集边界——TT 违规先收集、见 connect-src 即 resolve；须先于异步
-    // fail 事件），连接面按宿主缺失同款异步 fail（error + close(1006)）。
-    // 检查置于宿主桥存在性判定**之前**：CSP 执法独立于桥可用性（trusted-types
-    // 套件页无 ws_fixture 桥——检查后置时该面永不可达，helper 永挂）。
-    // https://www.w3.org/TR/CSP3/#directive-connect-src
-    var _cspPolWs = _zwCspConnectSrcNone();
-    if (_cspPolWs !== null) {
-      // 刀㉖：connect-src 违规同样入 task 队列（与 TT sink 违规同一 setTimeout
-      // FIFO——csp-violations helper 契约：TT 违规先收集、见 connect-src 即
-      // resolve；先注册先排队保序）。
-      setTimeout(function () {
+  
+    // net-api M3：listener 遍历共享（泵 _dispatch 与手动 prototype.dispatchEvent）——
+    // 函数与 {handleEvent} 双形（EventListener 接口形），this/currentTarget/AT_TARGET
+    // 标记（events/017 断言面），snapshot 快照遍历（派发中增删 listener 不影响本趟）。
+    function _zwWsInvokeListeners(ws, ev) {
+      var arr = ws._listeners[ev.type];
+      if (!arr || !arr.length) return;
+      var snapshot = arr.slice();
+      _zwEvSetM(ev, 'currentTarget', ws);
+      _zwEvSetM(ev, 'eventPhase', 2); // AT_TARGET
+      for (var i = 0; i < snapshot.length; i++) {
+        var l = snapshot[i];
         try {
-          var duWs = '';
-          try { duWs = String(globalThis.document && globalThis.document.documentURI || ''); } catch (_eWsD) {}
-          __zw_dispatch_securitypolicyviolation({
-            documentURI: duWs,
-            effectiveDirective: 'connect-src',
-            violatedDirective: 'connect-src',
-            originalPolicy: _cspPolWs,
-            blockedURI: resolved.href
-          });
-        } catch (_eWsV2) {}
-      }, 0);
-      setTimeout(function () {
-        if (self._zwReadyState === WebSocket.CLOSED) return;
-        self._zwReadyState = WebSocket.CLOSED;
-        self._errorDispatched = true;
-        self._dispatch('error', null);
-        self._dispatch('close', new CloseEvent('close', { wasClean: false, code: 1006, reason: '' }));
-      }, 0);
-      return;
+          if (typeof l === 'function') l.call(ws, ev);
+          else if (l && typeof l.handleEvent === 'function') l.handleEvent.call(l, ev);
+        } catch (_e) {}
+      }
+      _zwEvSetM(ev, 'currentTarget', null);
+      _zwEvSetM(ev, 'eventPhase', 0);
     }
-
-    if (typeof __zw_ws_connect !== 'function' || typeof __zw_ws_next !== 'function') {
-      setTimeout(function () {
-        if (self._zwReadyState === WebSocket.CLOSED) return;
-        self._zwReadyState = WebSocket.CLOSED;
-        self._errorDispatched = true;
-        self._dispatch('error', null);
-        self._dispatch('close', new CloseEvent('close', { wasClean: false, code: 1006, reason: '' }));
-      }, 0);
-      return;
-    }
-
-    // 串行泵：pending resolve 回来一条事件 → 处理 → 再登记下一条。宿主保证每连接恰好一条
-    // 终结 close（错误必随后续 close；本地 close()/服务端 close 帧各一条）。
-    function pump() {
-      if (self._pumpStopped) return;
-      var pid = connId + '-' + (++_zwWsSeq);
-      globalThis.__zw_pending[pid] = function (wire) {
-        try {
-          handleWire(String(wire));
-        } catch (_e) {
-          // wire 处理内部异常不中断泵（下一事件照常取）；终结 close 分支自行停泵。
-        }
-        if (!self._pumpStopped) pump();
+  
+    // net-api M3：on* setter 双语义——(a) 值存取：函数或 {handleEvent: fn} 形**原样存**
+    //（events/013 断言读回 === 原对象；其余非 callable 落 null，LegacyTreatNonCallableAsNull
+    // 语义 `ws.onopen = 123` → null）；(b) 派发接线：哨兵 wrapper 按 addEventListener
+    // 注册序入列（先移除旧哨兵——events/016 断言注册序派发），wrapper 只调函数形（013
+    // 断言对象形 on* 不触发派发）。
+    function _zwWsSetHandler(ws, type, v, slot) {
+      v = (typeof v === 'function' || (v && typeof v.handleEvent === 'function')) ? v : null;
+      ws[slot] = v;
+      var old = ws._zwOnWrap ? ws._zwOnWrap[type] : null;
+      if (old) ws.removeEventListener(type, old);
+      if (v === null) {
+        if (ws._zwOnWrap) delete ws._zwOnWrap[type];
+        return;
+      }
+      var wrap = function (ev) {
+        var h = ws[slot];
+        if (typeof h === 'function') h.call(ws, ev);
       };
-      __zw_ws_next(connId, pid);
+      if (!ws._zwOnWrap) ws._zwOnWrap = {};
+      ws._zwOnWrap[type] = wrap;
+      ws.addEventListener(type, wrap);
     }
-    function csvToBytes(csv) {
-      if (!csv) return new Uint8Array(0);
-      var parts = csv.split(',');
-      var out = new Uint8Array(parts.length);
-      for (var i = 0; i < parts.length; i++) out[i] = parseInt(parts[i], 10) & 0xff;
-      return out;
-    }
-    function handleWire(wire) {
-      var sep = wire.indexOf('\x1f');
-      var kind = sep < 0 ? wire : wire.slice(0, sep);
-      var data = sep < 0 ? '' : wire.slice(sep + 1);
-      if (kind === 'open') {
-        // close-during-connect：页面已 CLOSING/CLOSED 时忽略迟到的 open wire。
-        if (self._zwReadyState === WebSocket.CLOSING || self._zwReadyState === WebSocket.CLOSED) {
-          return;
-        }
-        self._zwReadyState = WebSocket.OPEN;
-        self.protocol = data || '';
-        self._dispatch('open', null);
-      } else if (kind === 'msg') {
-        // spec message 事件：MessageEvent，origin = 连接 URL 的 origin 序列化；text 末字段可含 \x1f。
-        self._dispatch('message', new MessageEvent('message', { data: data, origin: self._messageOrigin }));
-      } else if (kind === 'bin') {
-        var bytes = csvToBytes(data);
-        var payload = self.binaryType === 'arraybuffer' ? bytes.buffer : new Blob([bytes]);
-        self._dispatch('message', new MessageEvent('message', { data: payload, origin: self._messageOrigin }));
-      } else if (kind === 'cookie') {
-        // M5-S3 内部事件：101 响应 Set-Cookie → 页面 jar（HTTP API 面，HttpOnly 可置位）。
-        // 不向页面派发任何事件；恒先于 open wire 到达（宿主保证序）。函数经 globalThis
-        // 桥（cookie 段闭包在外侧 IIFE 内）。
-        try {
-          if (typeof globalThis._zwCookieSetFromWs === 'function') {
-            globalThis._zwCookieSetFromWs(data, self.url);
+  
+    // 刀㉖：CSP connect-src 'none' 检查（spec CSP3 §parse-a-csp-list-from-a-meta-element
+    // + §match-request-to-source-list 邻域）——enforce meta 的 connect-src 指令以
+    // 'none' 独占 source list（混排 token 即 invalid policy，不 block）时 block 全部
+    // 连接。返回命中的政策原文（violation originalPolicy 载体）或 null。FIXME:
+    // host-source 表达式解析（scheme/host/port 匹配面）——现仅识别 'none' 单 token
+    // 形态（语料 support/csp-violations.js helper 的 connect-src 'none' 收集边界面，
+    // 50 语料页消费）。
+    var _zwCspConnectSrcNone = function () {
+      try {
+        var docC = globalThis.document;
+        if (!docC || !docC.head) return null;
+        var metasC = docC.head.getElementsByTagName('meta');
+        for (var ic = 0; ic < metasC.length; ic++) {
+          var heC = '', coC = '';
+          try { heC = String(metasC[ic].getAttribute('http-equiv') || '').toLowerCase(); } catch (_eC1) { continue; }
+          if (heC !== 'content-security-policy') continue;
+          try { coC = String(metasC[ic].getAttribute('content') || ''); } catch (_eC2) { continue; }
+          var dsC = coC.split(';');
+          for (var dc = 0; dc < dsC.length; dc++) {
+            var dirC = dsC[dc].trim();
+            if (dirC === '') continue;
+            var spC = dirC.indexOf(' ');
+            var nameC = (spC < 0 ? dirC : dirC.slice(0, spC)).toLowerCase();
+            if (nameC !== 'connect-src') continue;
+            var valC = spC < 0 ? '' : dirC.slice(spC + 1).trim();
+            if (valC === '') continue;
+            var toksC = valC.split(/\s+/);
+            if (toksC.length === 1 && toksC[0].toLowerCase() === "'none'") return coC;
           }
-        } catch (_eWsCkStore) {}
-      } else if (kind === 'sent') {
-        var sentBytes = parseInt(data, 10);
-        if (!isNaN(sentBytes) && sentBytes > 0) {
-          self._zwBufferedAmount = Math.max(0, self._zwBufferedAmount - sentBytes);
         }
-      } else if (kind === 'err') {
-        // err 非终结：只标记（error 统一由 close wire 臂派发——fail 面原子序：
-        // readyState 先 CLOSED 再 error → close，events/015 断言 onerror 时 readyState
-        // 已 CLOSED；close-connecting-async「error 恰一次」面）。宿主保证 err 后必有
-        // 终结 close wire（ws_bridge 契约「err 只驱动 onerror，状态终结由 close 承载」）。
-        self._zwErrSeen = true;
-      } else if (kind === 'close') {
-        var parts = data.split('\x1f');
-        var code = parseInt(parts[0], 10);
-        var clean = parts[1] === '1';
-        var reason = parts.length > 2 ? parts.slice(2).join('\x1f') : '';
-        self._zwReadyState = WebSocket.CLOSED;
-        self._pumpStopped = true;
-        // net-api M3：fail the WebSocket connection error 事件先于 close 且恰一次
-        //（close-connecting-async 断言序与单次；events/015/017/018 协议错误断连面）。
-        // 触发面两支：非 clean 关闭（协议错误 reserved opcode / 握手中断 / 1006）或
-        // err wire 已见（宿主协议错误序 = err + close(1006, clean=false)——err 标记
-        // 不派发，error 在此补派）。
-        // https://html.spec.whatwg.org/#fail-the-websocket-connection
-        if (!self._errorDispatched && (!clean || self._zwErrSeen)) {
+      } catch (_eC0) {}
+      return null;
+    };
+    function WebSocket(url, protocols) {
+      // WebIDL：必选参数缺省 → TypeError（constructor/001 断言面；SyntaxError 面
+      // 仅适用于「给了参数但解析失败」）。
+      if (arguments.length === 0) {
+        throw new TypeError("Failed to construct 'WebSocket': 1 argument required, but only 0 present.");
+      }
+      // spec 构造（HTML §network WebSocket(url, protocols) step 2）：url = parse(url, API base
+      // URL)，失败抛 SyntaxError DOMException。base 取 location.href（about:blank 兜底）。
+      var base = 'about:blank';
+      try {
+        if (typeof location !== 'undefined' && location && location.href) base = String(location.href);
+      } catch (e) {}
+      var resolved;
+      try {
+        resolved = new URL(String(url), base);
+      } catch (e) {
+        var DE = (typeof globalThis.DOMException === 'function') ? globalThis.DOMException : DOMException;
+        throw new DE('Invalid URL', 'SyntaxError');
+      }
+      // spec step 4-5（2019+ WHATWG）：http→ws / https→wss **转换**而非拒绝——
+      // Create-http-urls / Create-non-absolute-url / windows-1252 断言面（相对输入解析
+      // 到 http base 后落 ws）。url crate 禁 special↔non-special 换 scheme，经 href 串
+      // 手术重解析（锚定替换，https 先行）。
+      if (resolved.protocol === 'http:' || resolved.protocol === 'https:') {
+        try {
+          resolved = new URL(resolved.href.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:'));
+        } catch (_eWsConv) { /* 转换失败保持原 URL——下方 scheme 校验照常拒绝 */ }
+      }
+      // https://html.spec.whatwg.org/#the-websocket-constructor — spec step 4：fragment
+      // 非 null → SyntaxError（Create-invalid-urls「http://…/#」「http://…/#test」「#test」
+      // 断言面；相对输入解析到 http base 后同样落此门）。hash getter 对 null 与空串
+      // fragment 同返 ''（URL spec hash getter，M2-S4a 起）——presence 以 href 判定：
+      // 序列化 href 中首个 '#' 恒起 fragment（query 面 '#' 必转 %23），裸尾 '#' 保留。
+      if (resolved.href.indexOf('#') >= 0) {
+        var DEf = (typeof globalThis.DOMException === 'function') ? globalThis.DOMException : DOMException;
+        throw new DEf('The URL contains a fragment', 'SyntaxError');
+      }
+      // spec step 5：scheme 非 ws/wss → SyntaxError（信任边界：非 WebSocket scheme 不得进宿主桥）。
+      if (resolved.protocol !== 'ws:' && resolved.protocol !== 'wss:') {
+        var DE2 = (typeof globalThis.DOMException === 'function') ? globalThis.DOMException : DOMException;
+        throw new DE2("The URL's scheme must be ws or wss. '" + resolved.protocol + "' is not valid.", 'SyntaxError');
+      }
+      // 刀uir（wptfyi-network DC-2）：UIR 政策页 ws→wss 升级臂——spec 逐请求升级
+      // 含 WebSocket（HTML §network：政策页 wsURL scheme ws → wss）。scheme 前缀
+      // 互换端口保留（UIR 语料 upgrade origin 形 `ws://[host]:[wss-port]`，升级
+      // 回 wss 即可装载——fixture TLS 端点同口）。url/origin 属性按升级后序列化
+      // 形（resolved 先改写再落实例槽）。无政策页零触碰（ws:// 维持原样）。
+      // 政策位读**自足于本单元**（part06 WS IIFE 不见 part01 主闭包名，k192 同形
+      // ——直经 globalThis.__zwTtCspState 出口读 upgradeInsecure 位）。
+      //   https://w3c.github.io/webappsec-upgrade-insecure-requests/#upgrade-request
+      if (resolved.protocol === 'ws:') {
+        var _zwUirWsOn = false;
+        try {
+          if (typeof globalThis.__zwTtCspState === 'function') {
+            _zwUirWsOn = globalThis.__zwTtCspState().upgradeInsecure === true;
+          }
+        } catch (_eUirWsPol) {}
+        if (_zwUirWsOn) {
+          try { resolved = new URL(resolved.href.replace(/^ws:/, 'wss:')); } catch (_eUirWs) { /* 改写失败保持原 URL */ }
+        }
+      }
+      // spec step 7-11：protocols 归一（string → [string]）；任一空串 / 含非合法字符 / 重复 →
+      // SyntaxError。合法 protocol = RFC 7230 token（= RFC 2616 token——可打印 ASCII 减
+      // separators「()<>@,;:\"/[]?={} SP HT」，/https://fetch.spec.whatwg.org/#concept-header-value
+      // 邻域；Create-asciiSep「/echo」SYNTAX_ERR 断言面，空格/非 ASCII/逗号同族）。重复按
+      // ASCII case-insensitive 比对拒绝（Create-protocols-repeated-case-insensitive 断言面
+      // ——["echo","eCho"] 即重复）。
+      var protoList = [];
+      var _wsProtoTchar = /^[\w!#$%&'*+\-.^`|~]+$/;
+      if (protocols !== undefined && protocols !== null) {
+        // options-bag 形态（WHATWG「WebSocket constructor takes an options bag」——
+        // option-bag.any.js 断言面）：`{ protocols: string | sequence<string> }`——
+        // 非 string/数组对象带 `protocols` 属性即展开（空 bag `{}` 无该属性 → 空
+        // 协议集，连接不带 Sec-WebSocket-Protocol）。
+        if (typeof protocols === 'object' && !(protocols instanceof Array)
+            && protocols !== null && protocols.protocols !== undefined) {
+          protocols = protocols.protocols;
+        }
+        var given = typeof protocols === 'string' ? [protocols] : Array.prototype.slice.call(protocols);
+        for (var pi = 0; pi < given.length; pi++) {
+          var p = String(given[pi]);
+          var bad = !_wsProtoTchar.test(p);
+          var pu = p.toUpperCase();
+          var dup = false;
+          for (var di = 0; di < protoList.length; di++) {
+            if (protoList[di].toUpperCase() === pu) { dup = true; break; }
+          }
+          if (bad || dup) {
+            var DE3 = (typeof globalThis.DOMException === 'function') ? globalThis.DOMException : DOMException;
+            throw new DE3('Invalid protocol: ' + p, 'SyntaxError');
+          }
+          protoList.push(p);
+        }
+      }
+      // net-api M3：url/readyState/bufferedAmount 落内部槽——prototype getter-only
+      // accessor 接管（url/002/003 与 readyState/002、bufferedAmount-readonly 断言
+      // 实例赋值忽略、`delete ws.url` 后仍可读（继承面）、`delete WebSocket.prototype.url`
+      // 后 undefined（accessor configurable: true））。extensions/protocol 无 accessor
+      // 断言面，维持实例 own。
+      this._zwUrl = resolved.href; // spec：url 属性 = 序列化形态
+      this._messageOrigin = resolved.origin; // MessageEvent.origin = 连接 URL 的 origin 序列化
+      this._zwReadyState = WebSocket.CONNECTING;
+      this._zwBufferedAmount = 0;
+      this._zwExtensions = ''; // 协商扩展面未实现（RFC 6455 permessage-deflate 未协商）
+      this._zwProtocol = '';   // 服务端选中子协议（open wire 回填）
+      this._binaryType = 'blob'; // 实例槽——prototype accessor 接管 binaryType 面
+      // on* 经 prototype accessor 落 _zwOn* 槽——setter 同步注册哨兵 listener（注册序
+      // 即派发序，events/016 断言面），实例直赋会遮蔽 accessor，故不建自有属性。
+      this._zwOnOpen = null; this._zwOnMessage = null; this._zwOnError = null; this._zwOnClose = null;
+      this._zwOnWrap = {}; // type → 哨兵 wrapper（on* 变更时先移除旧哨兵）
+      this._listeners = {};
+      var self = this;
+      var connId = 'ws' + (++_zwWsConnSeq);
+      this._connId = connId;
+      this._closedByUs = false;
+      this._pumpStopped = false;
+      this._errorDispatched = false; // fail 面 error 恰一次标记（close-connecting-async 断言面）
+      this._zwErrSeen = false; // err wire 已见标记（宿主契约：err 后必随终结 close）
+  
+      // 派发（泵内部路径）：on* 已由 setter 注册哨兵（注册序统一，events/016），遍历
+      // _listeners 即完整序；target/AT_TARGET 标记在共享遍历内（events/017）。
+      this._dispatch = function (type, event) {
+        var ev = event || new Event(type, { __zwTrusted: true });
+        _zwEvSetM(ev, 'type', type);
+        _zwEvSetM(ev, 'target', self);
+        _zwWsInvokeListeners(self, ev);
+      };
+  
+      // 宿主缺失（webview 未配置 handler / engine-reftest 裸环境）：优雅降级——不 ReferenceError，
+      // 异步 fail the connection（error + close(1006, wasClean=false)）；spec 构造 step「fail the
+      // WebSocket connection」语义。异步派发（构造器内同步派发时页面尚无法挂 handler）。
+      // 刀㉖：CSP connect-src 'none' → 连接被策略阻止——不进宿主桥，同步派发
+      // securitypolicyviolation（语料 support/csp-violations.js helper 以 connect-src
+      // 违规为收集边界——TT 违规先收集、见 connect-src 即 resolve；须先于异步
+      // fail 事件），连接面按宿主缺失同款异步 fail（error + close(1006)）。
+      // 检查置于宿主桥存在性判定**之前**：CSP 执法独立于桥可用性（trusted-types
+      // 套件页无 ws_fixture 桥——检查后置时该面永不可达，helper 永挂）。
+      // https://www.w3.org/TR/CSP3/#directive-connect-src
+      var _cspPolWs = _zwCspConnectSrcNone();
+      if (_cspPolWs !== null) {
+        // 刀㉖：connect-src 违规同样入 task 队列（与 TT sink 违规同一 setTimeout
+        // FIFO——csp-violations helper 契约：TT 违规先收集、见 connect-src 即
+        // resolve；先注册先排队保序）。
+        setTimeout(function () {
+          try {
+            var duWs = '';
+            try { duWs = String(globalThis.document && globalThis.document.documentURI || ''); } catch (_eWsD) {}
+            __zw_dispatch_securitypolicyviolation({
+              documentURI: duWs,
+              effectiveDirective: 'connect-src',
+              violatedDirective: 'connect-src',
+              originalPolicy: _cspPolWs,
+              blockedURI: resolved.href
+            });
+          } catch (_eWsV2) {}
+        }, 0);
+        setTimeout(function () {
+          if (self._zwReadyState === WebSocket.CLOSED) return;
+          self._zwReadyState = WebSocket.CLOSED;
           self._errorDispatched = true;
           self._dispatch('error', null);
-        }
-        self._dispatch('close', new CloseEvent('close', {
-          wasClean: clean,
-          code: isNaN(code) ? 1006 : code,
-          reason: reason,
-        }));
+          self._dispatch('close', new CloseEvent('close', { wasClean: false, code: 1006, reason: '' }));
+        }, 0);
+        return;
       }
-      // 未知 kind：静默忽略（前向兼容 wire 扩展）。
+  
+      if (typeof __zw_ws_connect !== 'function' || typeof __zw_ws_next !== 'function') {
+        setTimeout(function () {
+          if (self._zwReadyState === WebSocket.CLOSED) return;
+          self._zwReadyState = WebSocket.CLOSED;
+          self._errorDispatched = true;
+          self._dispatch('error', null);
+          self._dispatch('close', new CloseEvent('close', { wasClean: false, code: 1006, reason: '' }));
+        }, 0);
+        return;
+      }
+  
+      // 串行泵：pending resolve 回来一条事件 → 处理 → 再登记下一条。宿主保证每连接恰好一条
+      // 终结 close（错误必随后续 close；本地 close()/服务端 close 帧各一条）。
+      function pump() {
+        if (self._pumpStopped) return;
+        var pid = connId + '-' + (++_zwWsSeq);
+        globalThis.__zw_pending[pid] = function (wire) {
+          try {
+            handleWire(String(wire));
+          } catch (_e) {
+            // wire 处理内部异常不中断泵（下一事件照常取）；终结 close 分支自行停泵。
+          }
+          if (!self._pumpStopped) pump();
+        };
+        __zw_ws_next(connId, pid);
+      }
+      function csvToBytes(csv) {
+        if (!csv) return new Uint8Array(0);
+        var parts = csv.split(',');
+        var out = new Uint8Array(parts.length);
+        for (var i = 0; i < parts.length; i++) out[i] = parseInt(parts[i], 10) & 0xff;
+        return out;
+      }
+      function handleWire(wire) {
+        var sep = wire.indexOf('\x1f');
+        var kind = sep < 0 ? wire : wire.slice(0, sep);
+        var data = sep < 0 ? '' : wire.slice(sep + 1);
+        if (kind === 'open') {
+          // close-during-connect：页面已 CLOSING/CLOSED 时忽略迟到的 open wire。
+          if (self._zwReadyState === WebSocket.CLOSING || self._zwReadyState === WebSocket.CLOSED) {
+            return;
+          }
+          self._zwReadyState = WebSocket.OPEN;
+          self._zwProtocol = data || '';
+          self._dispatch('open', null);
+        } else if (kind === 'msg') {
+          // spec message 事件：MessageEvent，origin = 连接 URL 的 origin 序列化；text 末字段可含 \x1f。
+          self._dispatch('message', new MessageEvent('message', { data: data, origin: self._messageOrigin }));
+        } else if (kind === 'bin') {
+          var bytes = csvToBytes(data);
+          var payload = self.binaryType === 'arraybuffer' ? bytes.buffer : new Blob([bytes]);
+          self._dispatch('message', new MessageEvent('message', { data: payload, origin: self._messageOrigin }));
+        } else if (kind === 'cookie') {
+          // M5-S3 内部事件：101 响应 Set-Cookie → 页面 jar（HTTP API 面，HttpOnly 可置位）。
+          // 不向页面派发任何事件；恒先于 open wire 到达（宿主保证序）。函数经 globalThis
+          // 桥（cookie 段闭包在外侧 IIFE 内）。
+          try {
+            if (typeof globalThis._zwCookieSetFromWs === 'function') {
+              globalThis._zwCookieSetFromWs(data, self.url);
+            }
+          } catch (_eWsCkStore) {}
+        } else if (kind === 'sent') {
+          var sentBytes = parseInt(data, 10);
+          if (!isNaN(sentBytes) && sentBytes > 0) {
+            self._zwBufferedAmount = Math.max(0, self._zwBufferedAmount - sentBytes);
+          }
+        } else if (kind === 'err') {
+          // err 非终结：只标记（error 统一由 close wire 臂派发——fail 面原子序：
+          // readyState 先 CLOSED 再 error → close，events/015 断言 onerror 时 readyState
+          // 已 CLOSED；close-connecting-async「error 恰一次」面）。宿主保证 err 后必有
+          // 终结 close wire（ws_bridge 契约「err 只驱动 onerror，状态终结由 close 承载」）。
+          self._zwErrSeen = true;
+        } else if (kind === 'close') {
+          var parts = data.split('\x1f');
+          var code = parseInt(parts[0], 10);
+          var clean = parts[1] === '1';
+          var reason = parts.length > 2 ? parts.slice(2).join('\x1f') : '';
+          self._zwReadyState = WebSocket.CLOSED;
+          self._pumpStopped = true;
+          // net-api M3：fail the WebSocket connection error 事件先于 close 且恰一次
+          //（close-connecting-async 断言序与单次；events/015/017/018 协议错误断连面）。
+          // 触发面两支：非 clean 关闭（协议错误 reserved opcode / 握手中断 / 1006）或
+          // err wire 已见（宿主协议错误序 = err + close(1006, clean=false)——err 标记
+          // 不派发，error 在此补派）。
+          // https://html.spec.whatwg.org/#fail-the-websocket-connection
+          if (!self._errorDispatched && (!clean || self._zwErrSeen)) {
+            self._errorDispatched = true;
+            self._dispatch('error', null);
+          }
+          self._dispatch('close', new CloseEvent('close', {
+            wasClean: clean,
+            code: isNaN(code) ? 1006 : code,
+            reason: reason,
+          }));
+        }
+        // 未知 kind：静默忽略（前向兼容 wire 扩展）。
+      }
+      pump();
+      // 握手 Origin = 文档 settings object 的 origin（非连接 URL origin；MessageEvent.origin 仍用 _messageOrigin）。
+      var wsOrigin = '';
+      try {
+        if (typeof globalThis.location !== 'undefined' && globalThis.location && globalThis.location.origin) {
+          wsOrigin = String(globalThis.location.origin);
+        }
+      } catch (_eWsOrigin) {}
+      // 握手 Cookie（M5-S3）：JS jar（document.cookie / WS 响应 Set-Cookie 面）按连接
+      // URL 检索出站——cookie 段在 IIFE 内闭包，经 globalThis 桥取函数；宿主侧再与 Rust
+      // jar 双源合并（merge_handshake_cookie）。
+      var wsCookieHdr = '';
+      try {
+        if (typeof globalThis._zwCookieHeaderForUrl === 'function') {
+          wsCookieHdr = globalThis._zwCookieHeaderForUrl(resolved.href);
+        }
+      } catch (_eWsCkHdr) {}
+      __zw_ws_connect(connId, resolved.href, protoList.join(','), wsOrigin, wsCookieHdr);
     }
-    pump();
-    // 握手 Origin = 文档 settings object 的 origin（非连接 URL origin；MessageEvent.origin 仍用 _messageOrigin）。
-    var wsOrigin = '';
-    try {
-      if (typeof globalThis.location !== 'undefined' && globalThis.location && globalThis.location.origin) {
-        wsOrigin = String(globalThis.location.origin);
-      }
-    } catch (_eWsOrigin) {}
-    // 握手 Cookie（M5-S3）：JS jar（document.cookie / WS 响应 Set-Cookie 面）按连接
-    // URL 检索出站——cookie 段在 IIFE 内闭包，经 globalThis 桥取函数；宿主侧再与 Rust
-    // jar 双源合并（merge_handshake_cookie）。
-    var wsCookieHdr = '';
-    try {
-      if (typeof globalThis._zwCookieHeaderForUrl === 'function') {
-        wsCookieHdr = globalThis._zwCookieHeaderForUrl(resolved.href);
-      }
-    } catch (_eWsCkHdr) {}
-    __zw_ws_connect(connId, resolved.href, protoList.join(','), wsOrigin, wsCookieHdr);
-  }
-  // net-api M3：常量 {writable:false, enumerable:true, configurable:false}（WebIDL
-  // interface constants——constants/002 赋值忽略、003 delete 忽略、005/006 redefine
-  // 抛 TypeError；构造器与 prototype 双挂）。
-  var _zwWsConsts = [['CONNECTING', 0], ['OPEN', 1], ['CLOSING', 2], ['CLOSED', 3]];
-  for (var _ci = 0; _ci < _zwWsConsts.length; _ci++) {
-    Object.defineProperty(WebSocket, _zwWsConsts[_ci][0], {
-      value: _zwWsConsts[_ci][1], writable: false, enumerable: true, configurable: false,
-    });
-  }
-  WebSocket.prototype = {
-    constructor: WebSocket,
-    // binaryType：spec「on setting, if the new value is not the string 'blob' or
-    // 'arraybuffer', ignore」——非法值静默忽略且**值不变**（binaryType-wrong-value
-    // 断言面：赋非法串后读回仍 'blob'）。
-    get binaryType() { return this._binaryType || 'blob'; },
-    set binaryType(v) {
-      if (v === 'blob' || v === 'arraybuffer') this._binaryType = v;
-    },
-    // on* 事件处理 IDL 面：函数与 {handleEvent: fn} 形原样存取（events/013 读回 ===
-    // 原对象），其余非 callable 落 null（[LegacyTreatNonCallableAsNull]：`ws.onopen =
-    // 123` → null）；派发接线经哨兵 wrapper（注册序，见 _zwWsSetHandler）。
-    get onopen() { return this._zwOnOpen || null; },
-    set onopen(v) { _zwWsSetHandler(this, 'open', v, '_zwOnOpen'); },
-    get onmessage() { return this._zwOnMessage || null; },
-    set onmessage(v) { _zwWsSetHandler(this, 'message', v, '_zwOnMessage'); },
-    get onerror() { return this._zwOnError || null; },
-    set onerror(v) { _zwWsSetHandler(this, 'error', v, '_zwOnError'); },
-    get onclose() { return this._zwOnClose || null; },
-    set onclose(v) { _zwWsSetHandler(this, 'close', v, '_zwOnClose'); },
-    addEventListener: function (type, cb) {
-      var _lstArr = (this._listeners[type] = this._listeners[type] || []);
-      // k192（判读期 englib 曝光，t8k 五测 ReferenceError）：_zwSafePush 是
-      // part01..06 主 IIFE（闭于本文件 28391）闭包内名，WebSocket 单元 IIFE
-      // 不可见——跨单元只有 globalThis.__zw_* 出口约定。此处内联 defineProperty
-      // 索引写（走 [[DefineOwnProperty]] 免共享原型 index key 分流，见 part05
-      // _zwSafePush 头注），append 语义与 push 观测恒等。
-      Object.defineProperty(_lstArr, String(_lstArr.length), { value: cb, writable: true, enumerable: true, configurable: true });
-    },
-    removeEventListener: function (type, cb) {
-      var arr = this._listeners[type];
-      if (!arr) return;
-      var i = arr.indexOf(cb);
-      if (i >= 0) arr.splice(i, 1);
-    },
-    // net-api M3：手动派发（EventTarget.dispatchEvent）——events/003/004/007/008/009/019
-    // 断言面（typeof 检查 + on*/listener 按注册序派发 + 移除后不触发）；共享遍历内设
-    // target/currentTarget/AT_TARGET。
-    dispatchEvent: function (ev) {
-      if (!ev || typeof ev.type !== 'string') return true;
-      if (ev.target == null) {
-        try { _zwEvSetM(ev, 'target', this); } catch (_eT) {}
-      }
-      _zwWsInvokeListeners(this, ev);
-      return true;
-    },
-    // spec send(data)：CONNECTING → InvalidStateError；CLOSING/CLOSED → 静默返回
-    // undefined（net-api M3 三态，send/007/008 断言面）；参数缺省 TypeError 先于状态
-    // 检查（WebIDL 入口转换，send/001 断言面）。string → text 帧，BufferSource →
-    // binary 帧（wire csv-decimal）；Blob → 二进制帧（全 part 字节物化）。
-    send: function (data) {
-      if (arguments.length === 0) {
-        throw new TypeError(
-          "Failed to execute 'send' on 'WebSocket': 1 argument required, but only 0 present.");
-      }
-      if (this._zwReadyState === WebSocket.CONNECTING) {
-        var DE4 = (typeof globalThis.DOMException === 'function') ? globalThis.DOMException : DOMException;
-        throw new DE4('WebSocket is not open', 'InvalidStateError');
-      }
-      if (this._zwReadyState === WebSocket.CLOSING || this._zwReadyState === WebSocket.CLOSED) return;
-      if (typeof __zw_ws_send !== 'function') return;
-      if (typeof data === 'string') {
-        this._zwBufferedAmount += _zwWsUtf8ByteLength(data);
-        __zw_ws_send(this._connId, 't', data);
-        return;
-      }
-      var bytes = null;
-      if (data instanceof ArrayBuffer) {
-        bytes = new Uint8Array(data);
-      } else if (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(data)) {
-        bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-      } else if (typeof Blob !== 'undefined' && data instanceof Blob) {
-        bytes = _zwWsPartBytes(data);
-      }
-      if (bytes) {
-        var csv = new Array(bytes.length);
-        for (var j = 0; j < bytes.length; j++) csv[j] = bytes[j];
-        this._zwBufferedAmount += bytes.length;
-        __zw_ws_send(this._connId, 'b', csv.join(','));
-        return;
-      }
-      // WebIDL union 匹配序兜底：非 BufferSource/Blob 落 DOMString 分支（null →
-      // "null"，Send-null 断言面；其余宿主对象按 String 化发文本帧——不伪造成功亦
-      // 不静默丢帧）。
-      var text = String(data);
-      this._zwBufferedAmount += _zwWsUtf8ByteLength(text);
-      __zw_ws_send(this._connId, 't', text);
-    },
-    // spec close(code, reason)（https://html.spec.whatwg.org/#close-the-websocket）：
-    // code 存在且非 1000/3000–4999 → InvalidAccessError（现行 spec——旧版 SyntaxError
-    // 已改；close-invalid/Close-1005/2999/onlyReason 全簇断言面）；reason UTF-8 字节长
-    // > 123 → SyntaxError；CLOSING/CLOSED 幂等返回；CONNECTING → fail the connection
-    //（宿主发 close 后回 close wire，wasClean=false）。
-    close: function (code, reason) {
-      // spec step 1：code/reason 校验先行（CLOSING/CLOSED 态仍须先抛——校验先于幂等
-      // 返回）。WebIDL optional long：仅 undefined 视为缺省，null → 0、非数字串 → NaN
-      // → 落校验拒绝（close-invalid「null/String/NaN on a websocket」面）。
-      var DE5 = (typeof globalThis.DOMException === 'function') ? globalThis.DOMException : DOMException;
-      if (code !== undefined) {
-        var c = Number(code);
-        if (!isFinite(c) || (c !== 1000 && (c < 3000 || c > 4999))) {
-          throw new DE5('Invalid close code: ' + code, 'InvalidAccessError');
+    // net-api M3：常量 {writable:false, enumerable:true, configurable:false}（WebIDL
+    // interface constants——constants/002 赋值忽略、003 delete 忽略、005/006 redefine
+    // 抛 TypeError；构造器与 prototype 双挂）。
+    var _zwWsConsts = [['CONNECTING', 0], ['OPEN', 1], ['CLOSING', 2], ['CLOSED', 3]];
+    for (var _ci = 0; _ci < _zwWsConsts.length; _ci++) {
+      Object.defineProperty(WebSocket, _zwWsConsts[_ci][0], {
+        value: _zwWsConsts[_ci][1], writable: false, enumerable: true, configurable: false,
+      });
+    }
+    WebSocket.prototype = {
+      constructor: WebSocket,
+      // binaryType：spec「on setting, if the new value is not the string 'blob' or
+      // 'arraybuffer', ignore」——非法值静默忽略且**值不变**（binaryType-wrong-value
+      // 断言面：赋非法串后读回仍 'blob'）。
+      get binaryType() { return this._binaryType || 'blob'; },
+      set binaryType(v) {
+        if (v === 'blob' || v === 'arraybuffer') this._binaryType = v;
+      },
+      // on* 事件处理 IDL 面：函数与 {handleEvent: fn} 形原样存取（events/013 读回 ===
+      // 原对象），其余非 callable 落 null（[LegacyTreatNonCallableAsNull]：`ws.onopen =
+      // 123` → null）；派发接线经哨兵 wrapper（注册序，见 _zwWsSetHandler）。
+      get onopen() { return this._zwOnOpen || null; },
+      set onopen(v) { _zwWsSetHandler(this, 'open', v, '_zwOnOpen'); },
+      get onmessage() { return this._zwOnMessage || null; },
+      set onmessage(v) { _zwWsSetHandler(this, 'message', v, '_zwOnMessage'); },
+      get onerror() { return this._zwOnError || null; },
+      set onerror(v) { _zwWsSetHandler(this, 'error', v, '_zwOnError'); },
+      get onclose() { return this._zwOnClose || null; },
+      set onclose(v) { _zwWsSetHandler(this, 'close', v, '_zwOnClose'); },
+      addEventListener: function (type, cb) {
+        var _lstArr = (this._listeners[type] = this._listeners[type] || []);
+        // k192（判读期 englib 曝光，t8k 五测 ReferenceError）：_zwSafePush 是
+        // part01..06 主 IIFE（闭于本文件 28391）闭包内名，WebSocket 单元 IIFE
+        // 不可见——跨单元只有 globalThis.__zw_* 出口约定。此处内联 defineProperty
+        // 索引写（走 [[DefineOwnProperty]] 免共享原型 index key 分流，见 part05
+        // _zwSafePush 头注），append 语义与 push 观测恒等。
+        Object.defineProperty(_lstArr, String(_lstArr.length), { value: cb, writable: true, enumerable: true, configurable: true });
+      },
+      removeEventListener: function (type, cb) {
+        var arr = this._listeners[type];
+        if (!arr) return;
+        var i = arr.indexOf(cb);
+        if (i >= 0) arr.splice(i, 1);
+      },
+      // net-api M3：手动派发（EventTarget.dispatchEvent）——events/003/004/007/008/009/019
+      // 断言面（typeof 检查 + on*/listener 按注册序派发 + 移除后不触发）；共享遍历内设
+      // target/currentTarget/AT_TARGET。
+      dispatchEvent: function (ev) {
+        if (!ev || typeof ev.type !== 'string') return true;
+        if (ev.target == null) {
+          try { _zwEvSetM(ev, 'target', this); } catch (_eT) {}
         }
-        code = c;
-      }
-      if (reason !== undefined && reason !== null) {
-        var r = String(reason);
-        // 123 字节上限按 UTF-8 计（TextEncoder 可用时准确计；否则字符数近似）。
-        var rlen = (typeof TextEncoder === 'function') ? new TextEncoder().encode(r).length : r.length;
-        if (rlen > 123) throw new DE5('Reason string too long', 'SyntaxError');
-        reason = r;
-      } else {
-        reason = '';
-      }
-      // spec step 2：CLOSING/CLOSED 幂等返回（校验之后）。
-      if (this._zwReadyState === WebSocket.CLOSING || this._zwReadyState === WebSocket.CLOSED) return;
-      this._zwReadyState = WebSocket.CLOSING;
-      if (typeof __zw_ws_close === 'function') {
-        __zw_ws_close(this._connId, code === undefined || code === null ? 0 : code, reason);
-      }
-      // close wire 由宿主回投（泵派发 close 事件）——shim 不自派发（避免双事件）。
-    },
-  };
-  // WebIDL：常量同时挂 interface prototype object（`ws.OPEN` / `this.CLOSED` 断言面）；
-  // url/readyState/bufferedAmount getter-only accessor（configurable: true——url/003
-  // delete 断言面；实例赋值经 sloppy 静默忽略——url/002 / readyState/002 面）。
-  for (var _pi = 0; _pi < _zwWsConsts.length; _pi++) {
-    Object.defineProperty(WebSocket.prototype, _zwWsConsts[_pi][0], {
-      value: _zwWsConsts[_pi][1], writable: false, enumerable: true, configurable: false,
+        _zwWsInvokeListeners(this, ev);
+        return true;
+      },
+      // spec send(data)：CONNECTING → InvalidStateError；CLOSING/CLOSED → 静默返回
+      // undefined（net-api M3 三态，send/007/008 断言面）；参数缺省 TypeError 先于状态
+      // 检查（WebIDL 入口转换，send/001 断言面）。string → text 帧，BufferSource →
+      // binary 帧（wire csv-decimal）；Blob → 二进制帧（全 part 字节物化）。
+      send: function (data) {
+        // WebIDL invoke 品牌门（先于参数转换——idlharness this=null/{} wrong-this 面）。
+        if (!(this instanceof WebSocket)) throw new TypeError('Illegal invocation');
+        if (arguments.length === 0) {
+          throw new TypeError(
+            "Failed to execute 'send' on 'WebSocket': 1 argument required, but only 0 present.");
+        }
+        if (this._zwReadyState === WebSocket.CONNECTING) {
+          var DE4 = (typeof globalThis.DOMException === 'function') ? globalThis.DOMException : DOMException;
+          throw new DE4('WebSocket is not open', 'InvalidStateError');
+        }
+        if (this._zwReadyState === WebSocket.CLOSING || this._zwReadyState === WebSocket.CLOSED) return;
+        if (typeof __zw_ws_send !== 'function') return;
+        if (typeof data === 'string') {
+          this._zwBufferedAmount += _zwWsUtf8ByteLength(data);
+          __zw_ws_send(this._connId, 't', data);
+          return;
+        }
+        var bytes = null;
+        if (data instanceof ArrayBuffer) {
+          bytes = new Uint8Array(data);
+        } else if (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(data)) {
+          bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+        } else if (typeof Blob !== 'undefined' && data instanceof Blob) {
+          bytes = _zwWsPartBytes(data);
+        }
+        if (bytes) {
+          var csv = new Array(bytes.length);
+          for (var j = 0; j < bytes.length; j++) csv[j] = bytes[j];
+          this._zwBufferedAmount += bytes.length;
+          __zw_ws_send(this._connId, 'b', csv.join(','));
+          return;
+        }
+        // WebIDL union 匹配序兜底：非 BufferSource/Blob 落 DOMString 分支（null →
+        // "null"，Send-null 断言面；其余宿主对象按 String 化发文本帧——不伪造成功亦
+        // 不静默丢帧）。
+        var text = String(data);
+        this._zwBufferedAmount += _zwWsUtf8ByteLength(text);
+        __zw_ws_send(this._connId, 't', text);
+      },
+      // spec close(code, reason)（https://html.spec.whatwg.org/#close-the-websocket）：
+      // code 存在且非 1000/3000–4999 → InvalidAccessError（现行 spec——旧版 SyntaxError
+      // 已改；close-invalid/Close-1005/2999/onlyReason 全簇断言面）；reason UTF-8 字节长
+      // > 123 → SyntaxError；CLOSING/CLOSED 幂等返回；CONNECTING → fail the connection
+      //（宿主发 close 后回 close wire，wasClean=false）。
+      close: function (code, reason) {
+        // WebIDL invoke 品牌门（先于参数校验——wrong-this TypeError 面；close minLength 0
+        // 无 arity 面，this=null/{} 必须抛 TypeError 而非静默）。
+        if (!(this instanceof WebSocket)) throw new TypeError('Illegal invocation');
+        // spec step 1：code/reason 校验先行（CLOSING/CLOSED 态仍须先抛——校验先于幂等
+        // 返回）。WebIDL optional long：仅 undefined 视为缺省，null → 0、非数字串 → NaN
+        // → 落校验拒绝（close-invalid「null/String/NaN on a websocket」面）。
+        var DE5 = (typeof globalThis.DOMException === 'function') ? globalThis.DOMException : DOMException;
+        if (code !== undefined) {
+          var c = Number(code);
+          if (!isFinite(c) || (c !== 1000 && (c < 3000 || c > 4999))) {
+            throw new DE5('Invalid close code: ' + code, 'InvalidAccessError');
+          }
+          code = c;
+        }
+        if (reason !== undefined && reason !== null) {
+          var r = String(reason);
+          // 123 字节上限按 UTF-8 计（TextEncoder 可用时准确计；否则字符数近似）。
+          var rlen = (typeof TextEncoder === 'function') ? new TextEncoder().encode(r).length : r.length;
+          if (rlen > 123) throw new DE5('Reason string too long', 'SyntaxError');
+          reason = r;
+        } else {
+          reason = '';
+        }
+        // spec step 2：CLOSING/CLOSED 幂等返回（校验之后）。
+        if (this._zwReadyState === WebSocket.CLOSING || this._zwReadyState === WebSocket.CLOSED) return;
+        this._zwReadyState = WebSocket.CLOSING;
+        if (typeof __zw_ws_close === 'function') {
+          __zw_ws_close(this._connId, code === undefined || code === null ? 0 : code, reason);
+        }
+        // close wire 由宿主回投（泵派发 close 事件）——shim 不自派发（避免双事件）。
+      },
+    };
+    // WebIDL：常量同时挂 interface prototype object（`ws.OPEN` / `this.CLOSED` 断言面）；
+    // url/readyState/bufferedAmount getter-only accessor（configurable: true——url/003
+    // delete 断言面；实例赋值经 sloppy 静默忽略——url/002 / readyState/002 面）。
+    for (var _pi = 0; _pi < _zwWsConsts.length; _pi++) {
+      Object.defineProperty(WebSocket.prototype, _zwWsConsts[_pi][0], {
+        value: _zwWsConsts[_pi][1], writable: false, enumerable: true, configurable: false,
+      });
+    }
+    // wptfyi-network idl 刀（2026-12-20）：readonly attribute 归 prototype getter-only
+    // accessor——assert_inherits 要求属性在原型链上、非实例 own（idlharness「found on
+    // object expected in prototype chain」断言面；实例 own 形是刀前态——ctor 直赋在
+    // sloppy 下静默可写，违背 readonly 语义）。getter 品牌门（WebIDL get 步骤 receiver
+    // 品牌检查——「getting property on prototype object must throw TypeError」面）＋
+    // 具名 "get <attr>"（WebIDL SetFunctionName——idlharness「getter must have the
+    // name」面）＋ set: undefined（readonly——「setter must be undefined」面）。
+    function _zwWsBrand(t) {
+      if (!(t instanceof WebSocket)) throw new TypeError('Illegal invocation');
+      return t;
+    }
+    function _zwWsNamedGet(name, fn) {
+      Object.defineProperty(fn, 'name', { value: name, configurable: true });
+      return fn;
+    }
+    var _zwWsAttrs = [
+      ['url', function () { return _zwWsBrand(this)._zwUrl || ''; }],
+      ['readyState', function () { return _zwWsBrand(this)._zwReadyState; }],
+      ['bufferedAmount', function () { return _zwWsBrand(this)._zwBufferedAmount || 0; }],
+      ['extensions', function () { return _zwWsBrand(this)._zwExtensions || ''; }],
+      ['protocol', function () { return _zwWsBrand(this)._zwProtocol || ''; }],
+    ];
+    // close（optional×2）操作 length 0（minOverloadLength = 必选参数数——idlharness
+    //「property has wrong .length expected 0 but got 2」面）；send 必选 union 形参
+    // length 1（字面量 function (data) 推断恒等）。
+    Object.defineProperty(WebSocket.prototype.close, 'length', { value: 0, configurable: true });
+    for (var _ai = 0; _ai < _zwWsAttrs.length; _ai++) {
+      Object.defineProperty(WebSocket.prototype, _zwWsAttrs[_ai][0], {
+        get: _zwWsNamedGet('get ' + _zwWsAttrs[_ai][0], _zwWsAttrs[_ai][1]),
+        set: undefined, enumerable: true, configurable: true,
+      });
+    }
+    // binaryType（BinaryType enum，writable）：get/set 品牌门＋具名（do_interface_attribute_
+    // asserts「setter must be function」＋「calling setter on wrong object type must throw」面）。
+    Object.defineProperty(WebSocket.prototype, 'binaryType', {
+      get: _zwWsNamedGet('get binaryType', function () { return _zwWsBrand(this)._binaryType || 'blob'; }),
+      set: _zwWsNamedGet('set binaryType', function (v) {
+        _zwWsBrand(this);
+        if (v === 'blob' || v === 'arraybuffer') this._binaryType = v;
+      }),
+      enumerable: true, configurable: true,
     });
-  }
-  var _zwWsAttrs = [
-    ['url', function () { return this._zwUrl || ''; }],
-    ['readyState', function () { return this._zwReadyState; }],
-    ['bufferedAmount', function () { return this._zwBufferedAmount || 0; }],
-  ];
-  for (var _ai = 0; _ai < _zwWsAttrs.length; _ai++) {
-    Object.defineProperty(WebSocket.prototype, _zwWsAttrs[_ai][0], {
-      get: _zwWsAttrs[_ai][1], set: undefined, enumerable: true, configurable: true,
+    // on* EventHandler（writable）：字面量 getter/setter 无品牌门——sloppy 下 this={}
+    // 直落全局/静默注册，idlharness「getting property on prototype object must throw」
+    // ＋「calling setter on wrong object type must throw」面。这里重定义覆盖字面量形
+    //（accessor configurable: true），存取槽与哨兵注册语义不变（刀135 EventSource
+    // on* accessor 同型先例）。
+    var _zwWsOnNames = ['open', 'message', 'error', 'close'];
+    for (var _oi = 0; _oi < _zwWsOnNames.length; _oi++) {
+      (function (_type) {
+        var _slot = '_zwOn' + _type.charAt(0).toUpperCase() + _type.slice(1);
+        Object.defineProperty(WebSocket.prototype, 'on' + _type, {
+          get: _zwWsNamedGet('get on' + _type, function () {
+            return _zwWsBrand(this)[_slot] || null;
+          }),
+          set: _zwWsNamedGet('set on' + _type, function (v) {
+            _zwWsBrand(this);
+            _zwWsSetHandler(this, _type, v, _slot);
+          }),
+          enumerable: true, configurable: true,
+        });
+      })(_zwWsOnNames[_oi]);
+    }
+    globalThis.WebSocket = globalThis.WebSocket || WebSocket;
+    // wptfyi-network idl 刀（2026-12-20）：interface object/prototype object 形面
+    //（Headers part02 先例＋Response part01 品牌门先例同型）——① ctor length 1
+    //（url 必选 protocols 可选）；② prototype 槽锁 {w:false,e:false,c:false}；
+    // ③ prototype.constructor {w:true,e:false,c:true}；④ 全局绑定不可枚举
+    //（idlharness「self's property should not be enumerable」面）；⑤ prototype
+    // [[Prototype]] ← EventTarget.prototype（WebSocket : EventTarget——idlharness
+    //「prototype of WebSocket.prototype is not EventTarget.prototype」面）；⑥
+    // @@toStringTag（EventTarget 链上 tag 遮蔽——刀135 EventSource 同形）。接口
+    // 对象链（[[Prototype]] ← 父接口对象）挂 part18 终修——本时点基座必被 k129
+    // wrap 换手（part18 wptfyi-network 块注释）。
+    Object.defineProperty(WebSocket, 'length', { value: 1, configurable: true });
+    Object.defineProperty(WebSocket.prototype, 'constructor', {
+      value: WebSocket, writable: true, enumerable: false, configurable: true
     });
-  }
-  globalThis.WebSocket = globalThis.WebSocket || WebSocket;
+    Object.defineProperty(WebSocket, 'prototype', { writable: false, enumerable: false, configurable: false });
+    try {
+      if (typeof globalThis.EventTarget === 'function' && globalThis.EventTarget.prototype) {
+        Object.setPrototypeOf(WebSocket.prototype, globalThis.EventTarget.prototype);
+      }
+    } catch (_eWsChain) {}
+    if (typeof Symbol === 'function' && Symbol.toStringTag) {
+      try {
+        Object.defineProperty(WebSocket.prototype, Symbol.toStringTag, { value: 'WebSocket', configurable: true });
+      } catch (_eWsTag) {}
+    }
+    Object.defineProperty(globalThis, 'WebSocket', { value: WebSocket, writable: true, enumerable: false, configurable: true });
+  })();
 
   // ── Event Timing（performance-api-compat M2-S2）──
   // https://wicg.github.io/event-timing/

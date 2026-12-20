@@ -746,6 +746,28 @@ var _k123IdlTargets = [
     }
   } catch (_eK163) {}
 
+  // wptfyi-network idl 刀（2026-12-20）：WebSocket/CloseEvent 接口对象链终修——
+  // 两接口 part06 自建（websockets.idl 语料，_k123Idl/__zwIdlTable/html 表外
+  // ＝k126/刀164b/k163 域外），ctor 链挂 part06 时点基座；k129 wrap 换
+  // Event/EventTarget 全局槽后链指换手前旧基座（刀164b 同形探针）＝idlharness
+  //「prototype of WebSocket is not EventTarget」existence 面。修＝镜像 k126/刀164b
+  // ctor 半臂显式边表只错修（getPrototypeOf(child)!==父 才动＝幂等）。原型半臂
+  // 不动（wrap 保值挪 prototype 槽＝原型对象跨 wrap 恒等，part06 原型链不陈旧）。
+  // https://webidl.spec.whatwg.org/#interface-object
+  try {
+    var _wscChain = [['WebSocket', 'EventTarget'], ['CloseEvent', 'Event']];
+    for (var _wscI = 0; _wscI < _wscChain.length; _wscI++) {
+      var _wscCc = _k123CtorOf(_wscChain[_wscI][0]);
+      var _wscPc = _k123CtorOf(_wscChain[_wscI][1]);
+      if (!_wscCc || !_wscPc || _wscCc === _wscPc) continue;
+      var _wscCp = null;
+      try { _wscCp = Object.getPrototypeOf(_wscCc); } catch (_eWscG) { continue; }
+      if (_wscCp !== _wscPc) {
+        try { Object.setPrototypeOf(_wscCc, _wscPc); } catch (_eWscS) {}
+      }
+    }
+  } catch (_eWscChain) {}
+
   function _k123EnsureProto(name) {
     if (name in _k123Protos) return _k123Protos[name];
     var p = _k123Protos[name] || null;
