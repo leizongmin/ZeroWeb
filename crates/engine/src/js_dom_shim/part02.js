@@ -4103,8 +4103,12 @@
     }
     return out;
   }
-  globalThis.URLSearchParams = globalThis.URLSearchParams || function URLSearchParams(init) {
-    if (!(this instanceof URLSearchParams)) return new URLSearchParams(init);
+  var _zwUspCtor = function URLSearchParams(init) {
+    // 裸调门（WebIDL §3.6.2 接口对象 [[Call]] 恒抛——idlharness「didn't throw
+    // TypeError when called as a function」面；旧 `return new` 豁免形即此断言源）。
+    if (new.target === undefined) {
+      throw new TypeError("Failed to construct 'URLSearchParams': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
+    }
     this._p = [];
     this._onchange = null; // URL 父对象注册的变更回调（searchParams→search 同步，R2780）
     if (init == null) return;
@@ -4148,9 +4152,28 @@
       }
     }
   };
+  // 接口对象形状（WebIDL §3.6.1）：length 0（init optional）＋全局槽
+  // {w:true,e:false,c:true}（idlharness「self's property should be writable /
+  // not be enumerable / be configurable」三断言面；赋值形 e:true 必红）。
+  Object.defineProperty(_zwUspCtor, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+  if (globalThis.URLSearchParams === undefined) {
+    Object.defineProperty(globalThis, 'URLSearchParams', { value: _zwUspCtor, writable: true, enumerable: false, configurable: true });
+  } else {
+    globalThis.URLSearchParams = _zwUspCtor;
+  }
   globalThis.URLSearchParams.prototype = {
-    append: function (n, v) { this._p.push([String(n), String(v)]); this._changed(); },
-    delete: function (n, v) {
+    // 方法 arity 门（WebIDL es-operation minOverloadLength——idlharness「calling X
+    // with too few arguments must throw TypeError」面；null this 直调同门拦）。
+    append: function (n, v) {
+      if (arguments.length < 2) {
+        throw new TypeError("Failed to execute 'append' on 'URLSearchParams': 2 arguments required, but only " + arguments.length + " present.");
+      }
+      this._p.push([String(n), String(v)]); this._changed();
+    },
+    delete: function (n, v = undefined) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'delete' on 'URLSearchParams': 1 argument required, but only " + arguments.length + " present.");
+      }
       n = String(n);
       // net-api M3-S3：第二参可选——显式 undefined = 未给（WebIDL optional；
       // 「Two-argument delete() respects undefined」面）。
@@ -4162,9 +4185,22 @@
       }
       this._changed();
     },
-    get: function (n) { n = String(n); for (var i = 0; i < this._p.length; i++) if (this._p[i][0] === n) return this._p[i][1]; return null; },
-    getAll: function (n) { n = String(n); var r = []; for (var i = 0; i < this._p.length; i++) if (this._p[i][0] === n) r.push(this._p[i][1]); return r; },
-    has: function (n, v) {
+    get: function (n) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'get' on 'URLSearchParams': 1 argument required, but only " + arguments.length + " present.");
+      }
+      n = String(n); for (var i = 0; i < this._p.length; i++) if (this._p[i][0] === n) return this._p[i][1]; return null;
+    },
+    getAll: function (n) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'getAll' on 'URLSearchParams': 1 argument required, but only " + arguments.length + " present.");
+      }
+      n = String(n); var r = []; for (var i = 0; i < this._p.length; i++) if (this._p[i][0] === n) r.push(this._p[i][1]); return r;
+    },
+    has: function (n, v = undefined) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'has' on 'URLSearchParams': 1 argument required, but only " + arguments.length + " present.");
+      }
       n = String(n);
       var hasV = arguments.length >= 2; if (hasV) v = String(v);
       for (var i = 0; i < this._p.length; i++) {
@@ -4173,6 +4209,9 @@
       return false;
     },
     set: function (n, v) {
+      if (arguments.length < 2) {
+        throw new TypeError("Failed to execute 'set' on 'URLSearchParams': 2 arguments required, but only " + arguments.length + " present.");
+      }
       n = String(n); v = String(v);
       var found = false; var out = [];
       for (var i = 0; i < this._p.length; i++) {
@@ -4188,7 +4227,14 @@
     _changed: function () { if (typeof this._onchange === 'function') this._onchange(); },
     // 内部：从查询串重载 _p（**不触发** _onchange）。URL.search/href setter 同步 searchParams 时调。
     _zw_reinit: function (s) { this._p = _zw_usp_parse(s); },
-    forEach: function (cb, thisArg) { for (var i = 0; i < this._p.length; i++) cb.call(thisArg, this._p[i][1], this._p[i][0], this); },
+    // forEach(callback, optional thisArg)——默认参形使 length 1（WebIDL optional
+    // 不计 minOverloadLength；idlharness iterable 断言 forEach.length === 1 面）。
+    forEach: function (cb, thisArg = undefined) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'forEach' on 'URLSearchParams': 1 argument required, but only " + arguments.length + " present.");
+      }
+      for (var i = 0; i < this._p.length; i++) cb.call(thisArg, this._p[i][1], this._p[i][0], this);
+    },
     // net-api M3-S3：live 光标迭代（每次 next 基于当前 _p——delete-during-iteration 面；
     // 与 Headers live 语义同型）。
     entries: function () {
@@ -4212,10 +4258,21 @@
       return out.join('&');
     }
   };
-  // 自身可迭代（for (const [k,v] of params)）：[Symbol.iterator] → entries。
+  // 自身可迭代（for (const [k,v] of params)）：[Symbol.iterator] → entries——
+  // defineProperty {w:true,e:false,c:true}（idlharness iterable 断言 enumerable
+  // false 面；赋值形 e:true 必红；值恒等 proto.entries 同 FormData part02 形）。
   if (typeof Symbol !== 'undefined') {
-    globalThis.URLSearchParams.prototype[Symbol.iterator] = globalThis.URLSearchParams.prototype.entries;
+    Object.defineProperty(globalThis.URLSearchParams.prototype, Symbol.iterator,
+      { value: globalThis.URLSearchParams.prototype.entries, writable: true, enumerable: false, configurable: true });
   }
+  // 接口原型对象形状（WebIDL §3.6.3＋FormData part02 同型三连）：prototype 槽
+  // {w:false,e:false,c:false}＋constructor own {w:true,e:false,c:true}（对象字面
+  // 量替换后 constructor 仅继承 Object.prototype——idlharness「existence and
+  // properties of interface prototype object's "constructor" property」断言面）。
+  Object.defineProperty(globalThis.URLSearchParams, 'prototype',
+    { value: globalThis.URLSearchParams.prototype, writable: false, enumerable: false, configurable: false });
+  Object.defineProperty(globalThis.URLSearchParams.prototype, 'constructor',
+    { value: globalThis.URLSearchParams, writable: true, enumerable: false, configurable: true });
 
   // FormData——表单字段集合（表单序列化 / fetch multipart body 高频）。镜像 URLSearchParams 的
   // pair-store 模式（`_p` = [[name,value,filename?]] 保序、允许重名）；纯 JS 自包含，零 host 回调。
@@ -10118,11 +10175,15 @@
   // `_onchange` 双向同步：mutate searchParams → 重设 search/href（`_applySearchParams`，内部直写字段不调
   // `_setPart` 故无递归）；set search/href → `_zw_reinit` 同步 searchParams（不触发 `_onchange` 故无递归）。
   // **已知限制**：href setter 按绝对 URL 重解析（无 base 上下文，相对值失败抛 TypeError，spec 边角）。
-  function URL(url, base) {
+  function URL(url = undefined, base = undefined) {
     if (typeof __zw_parse_url !== 'function') {
       throw new TypeError('URL constructor requires a URL parser (__zw_parse_url not registered)');
     }
-    if (!(this instanceof URL)) return new URL(url, base); // 允许无 new
+    // 裸调门（WebIDL §3.6.2 接口对象 [[Call]] 恒抛——idlharness「didn't throw
+    // TypeError when called as a function」面；旧 `return new` 豁免形即此断言源）。
+    if (new.target === undefined) {
+      throw new TypeError("Failed to construct 'URL': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
+    }
     var raw = __zw_parse_url(String(url), base !== undefined ? String(base) : '');
     var p = raw ? JSON.parse(raw) : null;
     if (!p) throw new TypeError('Invalid URL: ' + url);
@@ -10178,11 +10239,18 @@
     this._search = p.search;
     this._href = p.href; // mutate query 仅影响 search + href
   };
-  // accessor 定义：读返内部字段，写经 _setPart。
+  // accessor 定义：读返内部字段，写经 _setPart。具名 'get X'/'set X'（WebIDL
+  // es-attribute——idlharness「property has getter/setter whose name is
+  // "get X"/"set X"」面）＋品牌门（URL.prototype 直调 / wrong-this 必抛
+  // TypeError——xhr 刀 _zwDefAttr 同型）。
   function _urlAcc(field) {
+    var g = function () { if (!(this instanceof URL)) throw new TypeError('Illegal invocation'); return this['_' + field]; };
+    var s = function (v) { if (!(this instanceof URL)) throw new TypeError('Illegal invocation'); this._setPart(field, v); };
+    try { Object.defineProperty(g, 'name', { value: 'get ' + field, writable: true, enumerable: false, configurable: true }); } catch (_eUn) {}
+    try { Object.defineProperty(s, 'name', { value: 'set ' + field, writable: true, enumerable: false, configurable: true }); } catch (_eUn2) {}
     return {
-      get: function () { return this['_' + field]; },
-      set: function (v) { this._setPart(field, v); },
+      get: g,
+      set: s,
       configurable: true,
       enumerable: true,
     };
@@ -10191,37 +10259,72 @@
   for (var _i = 0; _i < _urlFields.length; _i++) {
     Object.defineProperty(URL.prototype, _urlFields[_i], _urlAcc(_urlFields[_i]));
   }
+  // origin / searchParams readonly accessor——getter 具名 'get X'（WebIDL
+  // es-attribute 名牌面；_urlAcc 同型，readonly 无 setter）＋品牌门。
+  var _zwUrlRoGetOrigin = function () { if (!(this instanceof URL)) throw new TypeError('Illegal invocation'); return this._origin; };
+  var _zwUrlRoGetSp = function () { if (!(this instanceof URL)) throw new TypeError('Illegal invocation'); return this._sp; };
+  try { Object.defineProperty(_zwUrlRoGetOrigin, 'name', { value: 'get origin', writable: true, enumerable: false, configurable: true }); } catch (_eUn3) {}
+  try { Object.defineProperty(_zwUrlRoGetSp, 'name', { value: 'get searchParams', writable: true, enumerable: false, configurable: true }); } catch (_eUn4) {}
   Object.defineProperty(URL.prototype, 'origin', {
-    get: function () { return this._origin; },
+    get: _zwUrlRoGetOrigin,
     configurable: true,
     enumerable: true,
   });
   Object.defineProperty(URL.prototype, 'searchParams', {
-    get: function () { return this._sp; },
+    get: _zwUrlRoGetSp,
     configurable: true,
     enumerable: true,
   });
-  URL.prototype.toString = function () { return this._href; };
-  URL.prototype.toJSON = function () { return this._href; };
-  // canParse 静态——解析成功 true / 失败 false（不抛）。
-  URL.canParse = function (url, base) {
+  // stringifier（WebIDL es-stringifier——toString own {w:true,e:true,c:true}＋
+  // wrong-this 必抛；idlharness「calling toString with this = {} didn't throw」面）。
+  URL.prototype.toString = function toString() {
+    if (!(this instanceof URL)) throw new TypeError('Illegal invocation');
+    return this._href;
+  };
+  URL.prototype.toJSON = function toJSON() {
+    if (!(this instanceof URL)) throw new TypeError('Illegal invocation');
+    return this._href;
+  };
+  // canParse 静态——解析成功 true / 失败 false（不抛）。默认参形使 length 1
+  //（USVString url, optional USVString base——idlharness 接口对象静态断言面）。
+  URL.canParse = function canParse(url, base = undefined) {
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'canParse' on 'URL': 1 argument required, but only " + arguments.length + " present.");
+    }
     if (typeof __zw_parse_url !== 'function') return false;
     return !!__zw_parse_url(String(url), base !== undefined ? String(base) : '');
   };
   // net-api M3-S3：URL.parse 静态（url-statics-parse——解析成功返 URL 实例、失败返
   // null，**不抛**；undefined 入参按 DOMString 转 'undefined' 走失败路径）。
-  if (!URL.parse) {
-    URL.parse = function (url, base) {
-      if (typeof __zw_parse_url !== 'function') return null;
-      var raw = __zw_parse_url(String(url), base !== undefined ? String(base) : '');
-      if (!raw) return null;
-      var parsed = null;
-      try { parsed = JSON.parse(raw); } catch (_eUrlParse) { return null; }
-      if (!parsed || !parsed.href) return null;
-      return new URL(parsed.href);
-    };
+  URL.parse = function parse(url, base = undefined) {
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'parse' on 'URL': 1 argument required, but only " + arguments.length + " present.");
+    }
+    if (typeof __zw_parse_url !== 'function') return null;
+    var raw = __zw_parse_url(String(url), base !== undefined ? String(base) : '');
+    if (!raw) return null;
+    var parsed = null;
+    try { parsed = JSON.parse(raw); } catch (_eUrlParse) { return null; }
+    if (!parsed || !parsed.href) return null;
+    return new URL(parsed.href);
+  };
+  // 接口对象形状（WebIDL §3.6.1＋FormData/USP 同型）：length 1（base optional）、
+  // 全局槽 {w:true,e:false,c:true}（赋值形 e:true 必红）、prototype 槽
+  // {w:false,e:false,c:false}。
+  Object.defineProperty(URL, 'length', { value: 1, writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(URL, 'prototype', { value: URL.prototype, writable: false, enumerable: false, configurable: false });
+  if (globalThis.URL === undefined) {
+    Object.defineProperty(globalThis, 'URL', { value: URL, writable: true, enumerable: false, configurable: true });
+  } else {
+    globalThis.URL = URL;
   }
-  globalThis.URL = globalThis.URL || URL;
+  // legacy window alias（WebIDL §3.6.4 LegacyWindowAlias）——URL 的 [LegacyWindowAlias=
+  // webkitURL]：恒等接口对象＋{w:true,e:false,c:true} 数据属性（idlharness「self.
+  // webkitURL should be the same value as self.URL」面）。worker 脸 wctx 镜像列表
+  // 无 webkitURL 名 → 天然不镜像（worker 断言「should not exist」绿）。
+  if (globalThis.webkitURL === undefined) {
+    Object.defineProperty(globalThis, 'webkitURL', { value: URL, writable: true, enumerable: false, configurable: true });
+  }
 
   // Origin——HTML spec `Origin` 接口（origin-from-* / origin-comparison 语料面）。
   // `new Origin()` fresh opaque（nonce 身份，互异实例恒不同源）；`Origin.from(input)` 多分派：

@@ -945,3 +945,104 @@ fn test_t8k_create_event_init_event_dispatch_native_overlay() {
         "createEvent+initEvent+dispatchEvent legacy 三连在 native overlay 须完整走通；未初始化事件仍须抛 InvalidStateError（R106 契约保持）"
     );
 }
+
+// 刀k470-y（wptfyi-net url/idl）：URL/URLSearchParams 接口形状钉测——
+// ①接口对象形（全局槽 {w:true,e:false,c:true}、裸调恒抛 TypeError、length 0、
+//   prototype 槽 {w:false,e:false,c:false}、USP prototype.constructor own 恒等）；
+// ②legacy window alias（webkitURL === URL＋{w:true,e:false,c:true} 数据属性）；
+// ③静态操作（canParse/parse length 1——首参无默认形、too-few 恒抛）；
+// ④属性 accessor 形（'get X'/'set X' 名牌＋RW setter length 1＋readonly 无 setter
+//   ＋品牌门：原型直读与 this={} 恒 TypeError）；stringifier/toJSON 品牌门；
+// ⑤USP 方法面（arity 门 append/set min2、get/getAll/has/delete/forEach min1、
+//   forEach length 1、entries/keys/values length 0、@@iterator {w:true,e:false,
+//   c:true} 恒等 entries、size getter 'get size' length 0＋{e:true,c:true}）；
+// ⑥实例行为锚（searchParams 同步、parse 失败 null、canParse 失败 false、两参
+//   has/delete optional 形）。
+// https://url.spec.whatwg.org/#api
+// https://webidl.spec.whatwg.org/#interface-object
+#[test]
+fn test_t8k_url_usp_idl_interface_shape() {
+    let mut sandbox = ws45_sandbox!();
+    // 段 1：接口对象形＋alias＋prototype 槽＋constructor own。
+    assert_eq!(
+        sandbox
+            .execute(
+                "function throwsT(f) { try { f(); return 'no'; } catch (e) {\
+                   return e instanceof TypeError ? 'yes' : 'wrong:' + e; } }\
+                 function ndesc(n) { return Object.getOwnPropertyDescriptor(globalThis, n); }\
+                 [ndesc('URLSearchParams').enumerable, ndesc('URL').enumerable,\
+                  throwsT(function() { URLSearchParams(); }),\
+                  throwsT(function() { URL(); }),\
+                  URLSearchParams.length, URL.length,\
+                  URLSearchParams.name, URL.name,\
+                  Object.getOwnPropertyDescriptor(URLSearchParams, 'prototype').writable + ':' +\
+                  Object.getOwnPropertyDescriptor(URLSearchParams, 'prototype').enumerable + ':' +\
+                  Object.getOwnPropertyDescriptor(URLSearchParams, 'prototype').configurable,\
+                  URLSearchParams.prototype.constructor === URLSearchParams,\
+                  Object.getOwnPropertyDescriptor(URL, 'prototype').writable,\
+                  globalThis.webkitURL === URL,\
+                  ndesc('webkitURL').writable + ':' + ndesc('webkitURL').enumerable + ':' + ndesc('webkitURL').configurable].join(':')"
+            )
+            .unwrap()
+            .value,
+        "false:false:yes:yes:0:1:URLSearchParams:URL:false:false:false:true:false:true:true:false:true"
+    );
+    // 段 2：静态操作 length/too-few＋属性 accessor 名牌/品牌门＋stringifier。
+    assert_eq!(
+        sandbox
+            .execute(
+                "function throwsT(f) { try { f(); return 'no'; } catch (e) {\
+                   return e instanceof TypeError ? 'yes' : 'wrong:' + e; } }\
+                 URL.canParse.length + ':' + URL.parse.length + ':' +\
+                 throwsT(function() { URL.canParse(); }) + ':' +\
+                 throwsT(function() { URL.parse(); }) + ':' +\
+                 Object.getOwnPropertyDescriptor(URL.prototype, 'username').get.name + ':' +\
+                 Object.getOwnPropertyDescriptor(URL.prototype, 'username').set.name + ':' +\
+                 Object.getOwnPropertyDescriptor(URL.prototype, 'username').set.length + ':' +\
+                 Object.getOwnPropertyDescriptor(URL.prototype, 'origin').get.name + ':' +\
+                 Object.getOwnPropertyDescriptor(URL.prototype, 'searchParams').get.name + ':' +\
+                 (Object.getOwnPropertyDescriptor(URL.prototype, 'origin').set === undefined ? 'ro' : 'rw') + ':' +\
+                 throwsT(function() { URL.prototype.username; }) + ':' +\
+                 throwsT(function() { Object.getOwnPropertyDescriptor(URL.prototype, 'username').get.call({}); }) + ':' +\
+                 throwsT(function() { Object.getOwnPropertyDescriptor(URL.prototype, 'origin').get.call({}); }) + ':' +\
+                 throwsT(function() { URL.prototype.toString.call({}); }) + ':' +\
+                 throwsT(function() { URL.prototype.toJSON.call({}); }) + ':' +\
+                 (URL.parse('http://x/') instanceof URL) + ':' +\
+                 (URL.parse(':::') === null) + ':' +\
+                 URL.canParse('http://x/') + ':' +\
+                 URL.canParse(':::')"
+            )
+            .unwrap()
+            .value,
+        "1:1:yes:yes:get username:set username:1:get origin:get searchParams:ro:yes:yes:yes:yes:yes:true:true:true:false"
+    );
+    // 段 3：USP 方法面（iterable 形＋arity 门＋size getter＋实例行为锚）。
+    assert_eq!(
+        sandbox
+            .execute(
+                "function throwsT(f) { try { f(); return 'no'; } catch (e) {\
+                   return e instanceof TypeError ? 'yes' : 'wrong:' + e; } }\
+                 var P = URLSearchParams.prototype;\
+                 var sp = new URLSearchParams('a=1&b=2');\
+                 P.forEach.length + ':' + P.entries.length + ':' + P.keys.length + ':' + P.values.length + ':' +\
+                 Object.getOwnPropertyDescriptor(P, Symbol.iterator).enumerable + ':' +\
+                 (P[Symbol.iterator] === P.entries) + ':' +\
+                 throwsT(function() { sp.append('x'); }) + ':' +\
+                 throwsT(function() { sp.set('x'); }) + ':' +\
+                 throwsT(function() { sp.get(); }) + ':' +\
+                 throwsT(function() { sp.getAll(); }) + ':' +\
+                 throwsT(function() { sp.has(); }) + ':' +\
+                 throwsT(function() { sp.delete(); }) + ':' +\
+                 throwsT(function() { P.forEach.call(sp); }) + ':' +\
+                 Object.getOwnPropertyDescriptor(P, 'size').get.name + ':' +\
+                 Object.getOwnPropertyDescriptor(P, 'size').get.length + ':' +\
+                 Object.getOwnPropertyDescriptor(P, 'size').enumerable + ':' +\
+                 (Object.getOwnPropertyDescriptor(P, 'size').set === undefined ? 'ro' : 'rw') + ':' +\
+                 sp.get('a') + ':' + sp.has('b', '2') + ':' +\
+                 (sp.delete('a'), sp.size)"
+            )
+            .unwrap()
+            .value,
+        "1:0:0:0:false:true:yes:yes:yes:yes:yes:yes:yes:get size:0:true:ro:1:true:1"
+    );
+}
