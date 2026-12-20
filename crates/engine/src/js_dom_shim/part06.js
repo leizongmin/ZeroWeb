@@ -8624,6 +8624,16 @@
       for (var i = 0; i < kids.length; i++) {
         var kd = kids[i];
         if (!kd || kd.nodeType !== 1) continue;
+        // 刀k490（wptfyi-html）：关态 popover 子树剔除——UA 样式表
+        // `[popover]:not(:popover-open)` display:none（HTML §15.3.2 rendering；
+        // https://html.spec.whatwg.org/multipage/rendering.html#the-popover-element
+        // ——关态 popover 子树非渲染非 focusable area，items 枚举整体跳过不打段）。
+        // 本仓渲染面该 UA 规则挂账（刀168 注记，影响面全 popover 语料），shim 侧以
+        // popover 内容属性＋开态谓词近似；menulist 是 implicit popover（无 popover
+        // 内容属性，k209）不经此臂。FIXME 渲染面落地后此臂退位为 display 判定。
+        var _fgCp = false;
+        try { _fgCp = kd.hasAttribute('popover') && !kd.matches(':popover-open'); } catch (_fgCpE) { _fgCp = false; }
+        if (_fgCp) continue;
         if (tabMode && globalThis.__zwFgIsHandler(kd)) {
           // 刀k487（directional-input-handler-with-priority）：handler 上的
           // focusgroupstart 仍为所在段 entry 目标（explainer「Tab entry respects
@@ -8642,7 +8652,12 @@
             // 刀k487（directional-input-handler-with-explicit-optout）：focusgroup=none
             // 元素纯段屏障非落点——「excludes element from directional navigation
             // entirely」双向跳过（explainer）；Tab 序保留由 Tab 面屏障/直落臂承接。
-            if (!kdP.optOut) {
+            // 刀k490（top-layer-inner-focusgroup「focusable top-layer element with own
+            // focusgroup is not an outer entry」）：顶层元素即使自身带 focusgroup 且
+            // focusable（tabindex 容器）也不是外组 item——explainer「Top-layer elements
+            // and their subtrees are excluded」整体在外组导航域外（子树按下方屏障臂
+            // 打段跳过；组内导航独立——inner 钉面 owner walk 自组根起步不变）。
+            if (!kdP.optOut && !globalThis.__zwFgTopLayer(kd)) {
               var kdSel0 = null;
               try { kdSel0 = kd.__zwSelector || null; } catch (_fgKe0) { kdSel0 = null; }
               var kdFoc0 = false;
@@ -8745,14 +8760,39 @@
       return false;
     }
     var sk = act && act.nodeType === 1 ? globalThis.__zwFgSegKeyOf(act) : '';
-    // act 在顶层辖域（开 popover/dialog 子树——owner walk 命中 top-layer）：
-    // 不消费交默认选点（popover splice 序邻步保真——top-layer-popover-invoker
-    // 钉面「Shift+Tab from popover content returns to the invoker」）。
+    // 刀k490（top-layer-popover-invoker「Tab from pop_last lands outside」）：act 所
+    // 在开顶层子树（owner walk 命中 top-layer）若为带 invoker 的 popover（k416 splice
+    // 同源 `_zwPopoverTriggerOf`——popovertarget/commandfor/showPopover({source})）且
+    // invoker 是组 item，则 invoker focus navigation scope（HTML §6.5.1 focus
+    // navigation scope owner）把 popover 内容挂进 invoker 所在组的单停点——fwd 越过
+    // 顶层内容后同组 item 跳过（组＝单停点已消费），直落组外下一停点
+    // （explainer「Tab from the last element in the popover continues after the
+    // focusgroup」）。非该形态（无 invoker／invoker 非组 item／showModal dialog／
+    // 反扫）不消费交默认选点（splice 序邻步保真——popover 内邻步＋「Shift+Tab from
+    // popover content returns to the invoker」钉面不动）。
+    var _fgExitRoot = null;
     if (act && act.nodeType === 1) {
-      try {
-        var _fgActTop = globalThis.__zwFgOwnerInfo(act, false);
-        if (_fgActTop && _fgActTop.topNoGroup) return undefined;
-      } catch (_fgAtE) {}
+      var _fgActTop = null;
+      try { _fgActTop = globalThis.__zwFgOwnerInfo(act, false); } catch (_fgAtE) { _fgActTop = null; }
+      if (_fgActTop && _fgActTop.topNoGroup) {
+        var _fgTc = act, _fgTg = 0;
+        while (_fgTc && _fgTc.nodeType === 1 && _fgTg++ < 16) {
+          if (globalThis.__zwFgTopLayer(_fgTc)) {
+            var _fgTrg = null;
+            try { _fgTrg = globalThis._zwPopoverTriggerOf ? globalThis._zwPopoverTriggerOf(_fgTc) : null; } catch (_fgTrE) { _fgTrg = null; }
+            if (_fgTrg && _fgTrg.nodeType === 1 && globalThis.__zwFgSegKeyOf(_fgTrg) !== '') {
+              var _fgTrgO = null;
+              try { _fgTrgO = globalThis.__zwFgOwnerInfo(_fgTrg, false); } catch (_fgTrOe) { _fgTrgO = null; }
+              if (_fgTrgO && _fgTrgO.root) _fgExitRoot = _fgTrgO.root;
+            }
+            break;
+          }
+          var _fgTcP = null;
+          try { _fgTcP = _fgTc.parentElement; } catch (_fgTcE) { _fgTcP = null; }
+          _fgTc = (_fgTcP && _fgTcP.nodeType === 1) ? _fgTcP : null;
+        }
+        if (!_fgExitRoot || !fwd) return undefined;
+      }
     }
     // act 是否组内 handler 位（段屏障成员——非 item 但在组辖域内）：入段扫描走
     // 「相邻直落」不重定向（tab-escape/-adjacency/-radio/-multi-tab-stop 钉面——
@@ -8845,6 +8885,13 @@
         }
       }
       if (ck !== '' && sk === '') {
+        // 刀k490：invoker 组停点已消费——出组扫描跳过该组后续 item（不重定向段
+        // entry，组限定同 _fgSameEl 身份域；k488 同款）。
+        if (_fgExitRoot) {
+          var _fgXR = null;
+          try { _fgXR = globalThis.__zwFgOwnerInfo(c, false).root; } catch (_fgXrE) { _fgXR = null; }
+          if (_fgXR && _fgSameEl(_fgXR, _fgExitRoot)) continue;
+        }
         // 非 item 位入段：组内 handler 直落相邻 item（handler 相邻语义，见
         // _fgActHd）；其他非 item act（组外等）重定向段 entry
         // （memory/focusgroupstart/段首——guaranteed-tab-stop 钉面）。
