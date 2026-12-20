@@ -3696,3 +3696,68 @@ fn test_origin_agent_cluster_getter_k323() {
         "true"
     );
 }
+
+// 刀k482 面收编（wptfyi-net url setters/origin 刀）——Rust 层 set_url_part 纯函数
+// 直调断言，覆盖六族修复：
+// ① host/hostname setter IgnoreInvalidPunycode 臂（whatwg/url#737，crate 硬拒的
+//    xn-- 形标签原样保留＝WPT toascii/url-setters 期望；userinfo/port 保真）；
+// ② 非 special 无 host hostname setter 后 crate 序列化 '/.' 转义标记剥除（spec：
+//    host 置位后 '//p' 不再歧义 authority）；
+// ③ 非 special 无 host pathname 手工组段（'..' pop、'.' 字面保留、'//' 头 '/.'
+//    转义、'' → '/' 不可擦除、crate 漏 '^' 补编 %5E——a: 大表面）；
+// ④ 组件臂 opaque path 空格规范化（search='' 后尾随空格落 %20）；
+// ⑤ blob origin 内层 http/https 白名单（ftp/ws/wss/双层 blob → null）。
+#[test]
+fn test_set_url_part_faces_k482() {
+    use super::*;
+    // ① xn-- 形标签原样保留＋userinfo/port 保真。
+    let r = set_url_part("https://example.com/", "host", "xn--a");
+    assert!(r.contains("\"href\":\"https://xn--a/\""), "host xn--a: {r}");
+    let r = set_url_part("https://example.com/", "hostname", "xn--");
+    assert!(r.contains("\"href\":\"https://xn--/\""), "hostname xn--: {r}");
+    let r = set_url_part("https://user:pw@x:8080/p", "hostname", "xn--a");
+    assert!(
+        r.contains("\"href\":\"https://user:pw@xn--a:8080/p\""),
+        "hostname xn--a userinfo/port: {r}"
+    );
+    // 非 IDNA 失败面维持 no-op：非 ASCII 标签（xn--a.ß）与纯非法形。
+    assert_eq!(set_url_part("https://example.com/", "host", "xn--a.ß"), "");
+    // ② '/.' 转义标记剥除（crate 对 host 面＋path // 头插入；实 host 与空 host 双形）。
+    let r = set_url_part("non-spec:/.//p", "hostname", "h");
+    assert!(r.contains("\"href\":\"non-spec://h//p\""), "hostname h strip: {r}");
+    let r = set_url_part("non-spec:/.//p", "hostname", "");
+    assert!(r.contains("\"href\":\"non-spec:////p\""), "hostname empty strip: {r}");
+    // ③ 手工组段：'..' pop、'.' 字面保留、'//' 头 '/.' 转义、'' → '/'、'^' 补编。
+    for value in ["/.//p", "/..//p", "//p"] {
+        let r = set_url_part("non-spec:/", "pathname", value);
+        assert!(
+            r.contains("\"href\":\"non-spec:/.//p\""),
+            "pathname {value:?} marker: {r}"
+        );
+    }
+    let r = set_url_part("non-spec:/.//", "pathname", "p");
+    assert!(r.contains("\"href\":\"non-spec:/p\""), "pathname p drop marker: {r}");
+    let r = set_url_part("foo:/some/path", "pathname", "");
+    assert!(r.contains("\"href\":\"foo:/\""), "pathname empty path-only: {r}");
+    let r = set_url_part("a:/", "pathname", " \t\n!\"#$%&'()*+,-./09:;<=>?@AZ[\\]^_`az{|}~");
+    assert!(
+        r.contains("\"pathname\":\"/%20!%22%23$%&'()*+,-./09:;%3C=%3E%3F@AZ[\\\\]%5E_%60az%7B|%7D~\""),
+        "pathname default encode set: {r}"
+    );
+    // ④ opaque path 空格规范化：search/hash 清除后尾随空格 %20。
+    let r = set_url_part("data:space ?query", "search", "");
+    assert!(r.contains("\"href\":\"data:space%20\""), "search empty trailing: {r}");
+    let r = set_url_part("data:space    #fragment", "hash", "");
+    assert!(
+        r.contains("\"href\":\"data:space   %20\""),
+        "hash empty trailing spaces: {r}"
+    );
+    // ⑤ blob origin：内层非 http/https（ftp/ws/双层 blob）→ null；内层 https 保持。
+    let r = set_url_part("blob:ftp://host/path", "search", "");
+    assert!(r.contains("\"origin\":\"null\""), "blob ftp origin null: {r}");
+    let r = set_url_part("blob:https://example.org/", "search", "");
+    assert!(
+        r.contains("\"origin\":\"https://example.org\""),
+        "blob https origin kept: {r}"
+    );
+}

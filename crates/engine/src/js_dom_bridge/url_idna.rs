@@ -49,7 +49,19 @@ pub(crate) fn serialize_url_components(url: &url::Url) -> Option<UrlComponents> 
             hostname: hostname.to_string(),
             port,
             host,
-            origin: url.origin().ascii_serialization(),
+            // URL origin：blob 面 spec 已收窄——path[0] 内层仅 http/https 取其
+            // origin，否则 opaque（"null"）。WPT url-origin：blob:ftp://host/path、
+            // blob:ws(s)://…、双层 blob:blob:https://… 均 null；blob:https://…
+            // 保持内层（crate 对 ftp/ws 仍给内层 origin，须覆盖）。
+            // https://url.spec.whatwg.org/#concept-url-origin
+            origin: if scheme == "blob" {
+                match url::Url::parse(url.path()) {
+                    Ok(inner) if matches!(inner.scheme(), "http" | "https") => inner.origin().ascii_serialization(),
+                    _ => "null".to_string(),
+                }
+            } else {
+                url.origin().ascii_serialization()
+            },
             pathname: url.path().to_string(),
             // URL spec §search getter：「query 为 null 或空串返空串，否则 "?" + query」——
             // 裸尾 `?` 被 url crate 解析为 Some("")，须与 null 同归空串（WorkerLocation_
@@ -134,8 +146,9 @@ fn pc_label_is_placeholder(label: &str) -> bool {
 
 /// host[:port] 串中 host span 的拆分（userinfo 剥离取最后一个 '@'；port 取最后
 /// 一个 ':' 且其后全 ASCII 数字；`[` 开头为 IPv6 字面量 → None 无 IDNA 标签面）。
+/// setter 宽容臂（js_dom_bridge `set_url_host_lenient_json`）同口径复用。
 #[cfg(feature = "script-runtime")]
-fn pc_split_host_port(authority: &str) -> Option<(usize, &str, usize)> {
+pub(crate) fn pc_split_host_port(authority: &str) -> Option<(usize, &str, usize)> {
     let host_off = authority.rfind('@').map(|i| i + 1).unwrap_or(0);
     let host_port = &authority[host_off..];
     if host_port.starts_with('[') {
@@ -192,6 +205,7 @@ pub(crate) fn pc_lenient_parse(input: &str) -> Option<(url::Url, Vec<String>)> {
     let (host_off, host, host_len) = pc_split_host_port(&after[..auth_end])?;
     // 逐标签甄别 + 占位重建（原样标签保留大小写交 crate 归一）。
     let mut rescues: Vec<String> = Vec::new();
+    let mut has_non_ascii_label = false;
     let mut rebuilt_host = String::with_capacity(host.len());
     for (i, label) in host.split('.').enumerate() {
         if i > 0 {
@@ -203,10 +217,16 @@ pub(crate) fn pc_lenient_parse(input: &str) -> Option<(url::Url, Vec<String>)> {
             rebuilt_host.push_str(ZW_PC_PLACEHOLDER_PREFIX);
             rebuilt_host.push_str(&(rescues.len() - 1).to_string());
         } else {
+            if label.bytes().any(|b| b >= 0x80) {
+                has_non_ascii_label = true;
+            }
             rebuilt_host.push_str(label);
         }
     }
-    if rescues.is_empty() {
+    // 可回退 xn-- 标签与非 ASCII 标签共存 → 维持原失败（WPT toascii
+    // `xn--a.ß` 期望 null——需 punycode 编码的非 ASCII 标签在场时无效 xn--
+    // 标签整域验证失败；单独的无效 xn-- 标签才属 IgnoreInvalidPunycode 保真）。
+    if rescues.is_empty() || has_non_ascii_label {
         return None;
     }
     let host_abs = colon + 3 + host_off;
@@ -281,6 +301,8 @@ mod tests {
         // 非 ASCII 混入（expected-null P4 面）与 `%`（forbidden domain 面）不回退。
         assert!(pc_lenient_parse("https://xn--a-\u{e4}.pt/x").is_none());
         assert!(pc_lenient_parse("https://xn---%-u4o.xn--gff52t/").is_none());
+        // 可回退 xn-- 标签与非 ASCII 标签共存 → 维持失败（toascii `xn--a.ß` null）。
+        assert!(pc_lenient_parse("https://xn--a.\u{df}/").is_none());
         // 有效 punycode（crate 接受）不触发回退。
         assert!(pc_lenient_parse("https://xn--fa-hia.de/").is_none());
     }

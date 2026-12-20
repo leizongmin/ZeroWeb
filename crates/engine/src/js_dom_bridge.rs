@@ -7704,7 +7704,10 @@ pub(crate) fn set_url_part(prev_href: &str, part: &str, value: &str) -> String {
             Err(_) => return String::new(),
         }
     } else {
-        match url::Url::parse(prev_href) {
+        // 组件臂同样套 opaque path 空格规范化（WPT url-setters「Trailing spaces
+        // and opaque paths」面：search='' 后 `data:space ` 尾随空格须落 %20——
+        // 原裸 parse 使 crate 存字面尾空格、set_query 序列化剥除丢 %20）。
+        match url::Url::parse(&zw_opaque_space_normalize(prev_href)) {
             Ok(u) => u,
             Err(_) => return String::new(),
         }
@@ -7748,8 +7751,71 @@ pub(crate) fn set_url_part(prev_href: &str, part: &str, value: &str) -> String {
             // 拆分，前置改写 `%3F`/`%23`（crate 保留既有 %XX 不重编）。
             // https://url.spec.whatwg.org/#path-state
             if !url.cannot_be_a_base() {
-                let encoded = value.replace('?', "%3F").replace('#', "%23");
-                url.set_path(&encoded);
+                let special = matches!(url.scheme(), "http" | "https" | "ws" | "wss" | "ftp" | "file");
+                if !special && url.host().is_none() {
+                    // 非 special 无 host：crate set_path 在此面不稳（吞 '/.' 转义
+                    // 标记、'p' 臂产出 '/./p'）——手工组段（spec path state 观测面，
+                    // WPT url-setters「Serialize /. in path」族）：'..' 段 shorten
+                    // pop（空栈 noop）、'.' 段**字面保留**（非 special path 不折
+                    // 叠）、余段原样；`''` → `/`（path-only 不可擦除，foo:/ 面）；
+                    // 组段后以 `//` 开头 → '/.' 转义前缀（重解析 '//p' 会进
+                    // authority；'/..//p' 短路化后同落此形）。
+                    // https://url.spec.whatwg.org/#url-path-parsing
+                    let sanitized: String = value.chars().filter(|c| !matches!(*c, '\t' | '\n' | '\r')).collect();
+                    let encoded = sanitized.replace('?', "%3F").replace('#', "%23");
+                    let mut segs: Vec<String> = Vec::new();
+                    let parts: Vec<&str> = encoded.split('/').collect();
+                    let walk_from = if encoded.starts_with('/') { 1 } else { 0 };
+                    for part in &parts[walk_from..] {
+                        match *part {
+                            ".." => {
+                                segs.pop();
+                            }
+                            "." => segs.push(".".to_string()),
+                            other => segs.push(other.to_string()),
+                        }
+                    }
+                    let mut path = format!("/{}", segs.join("/"));
+                    if path.starts_with("//") {
+                        path = format!("/.{path}");
+                    }
+                    // 绕过 crate set_path 直返组件 JSON：crate set_path 按含 '/.'
+                    // 标记偏移的 path_start truncate——带标记基面（`non-spec:/.//`）
+                    // 残留 '/.' 于 serialization（set_path '/p' → `non-spec:/./p`）；
+                    // 且 crate serializer 对 host=null＋path // 头不补 '/.' 标记
+                    //（产出重解析会进 authority 的 href）。spec serializer：「host
+                    // 为 null 且 path 以 // 开头 → 前置 '/.'」。组件面 pathname=
+                    // 组段产出（getter 不回显标记）、href=protocol+标记形 path+
+                    // query/hash 尾。`set_url_part` 的 Url 逐调用重建，JSON 即唯一
+                    // 观察面。
+                    // https://url.spec.whatwg.org/#url-serializing
+                    if let Some(mut comps) = url_idna::serialize_url_components(&url) {
+                        let enc_path = zw_path_encode_default(&path);
+                        comps.pathname = enc_path.clone();
+                        comps.href = if enc_path.starts_with("//") {
+                            format!("{}{}{}", comps.protocol, "/.", enc_path)
+                        } else {
+                            format!("{}{}", comps.protocol, enc_path)
+                        };
+                        if let Some(q) = url.query() {
+                            comps.href.push('?');
+                            comps.href.push_str(q);
+                        }
+                        if let Some(f) = url.fragment() {
+                            comps.href.push('#');
+                            comps.href.push_str(f);
+                        }
+                        return url_idna::components_to_json(&comps);
+                    }
+                } else {
+                    let mut encoded = value.replace('?', "%3F").replace('#', "%23");
+                    if !special {
+                        // 非 special 有 host 面 crate path set 漏 '^'（WPT a: 大表
+                        // 面 expected %5E）——字面 '^' 补编。
+                        encoded = encoded.replace('^', "%5E");
+                    }
+                    url.set_path(&encoded);
+                }
             }
             true
         }
@@ -7786,6 +7852,23 @@ pub(crate) fn set_url_part(prev_href: &str, part: &str, value: &str) -> String {
     if ok { serialize_url(&url) } else { String::new() }
 }
 
+/// 非 special 无 host 面 path 的 percent-encode（WPT url-setters `a:` 大表面经验
+/// 集：C0＋space＋`"` `<` `>` `^` `` ` `` `{` `}`＋DEL＋非 ASCII 编 %XX；`%` 与
+/// `\`、`|`、`~` 保留字面——crate path set 漏 `^`）。逐 UTF-8 字节判，输出全
+/// ASCII 必为合法 UTF-8。
+#[cfg(feature = "script-runtime")]
+fn zw_path_encode_default(input: &str) -> String {
+    let mut out = Vec::with_capacity(input.len());
+    for &b in input.as_bytes() {
+        if !(0x21..0x7f).contains(&b) || matches!(b, b'"' | b'<' | b'>' | b'^' | b'`' | b'{' | b'}') {
+            out.extend_from_slice(format!("%{b:02X}").as_bytes());
+        } else {
+            out.push(b);
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| input.to_string())
+}
+
 /// `port` setter（net-api M3-S3，URL spec §4.4 port setter + urlencoded 剥离语义）：
 /// 先剥除全部 TAB/LF/CR（spec integer 解析的 ASCII whitespace 剥离）；再取**最长 ASCII
 /// 数字前缀**（后续垃圾忽略——`90\x0000` → 90、`9000\x00` → 9000）；无数字或数值
@@ -7805,6 +7888,61 @@ fn set_url_port_stripping(url: &mut url::Url, value: &str) -> bool {
     }
 }
 
+/// host/hostname setter 的 IgnoreInvalidPunycode 臂（whatwg/url#737；与解析面
+/// [`url_idna::pc_lenient_parse`] 同语义）：override 失败且 crate set_host 硬拒的
+/// xn-- 形标签＝validation error 非致命——标签原样保留、整域成功（WPT toascii/
+/// url-setters：`xn--a`/`xn--`/`xn--ls8h=` 原样保留；`xn--a.ß` 非 ASCII 标签不
+/// 参与 → None 维持 no-op＝期望 null 面）。合成「当前 href 的 host span 换入新值」
+/// 全串走宽容解析＋组件级原样回写，JSON 直返——`set_url_part` 的 `Url` 逐调用自
+/// prev_href 重建，返回组件 JSON 即唯一观察面，无需回写 Url 对象。
+/// port_allowed=false（hostname 面）值含 ':' 恒 None（hostname state ':'→failure
+/// no-op）；host 面值携 ':digits' 时 `pc_split_host_port` 同口径拆分（override 的
+/// ':' 分支先 commit host 后才轮到 port，臂内合成串序列一致）。file scheme 不进
+/// 臂（file host state 无 IDNA 面）；cannot-be-a-base 恒 None（opaque host 无组件
+/// host setter 面）。空值/forbidden/IPv6/纯 ASCII 等非 IDNA 失败由宽容解析自身
+/// 甄别 None 维持原 no-op。
+/// https://url.spec.whatwg.org/#concept-domain-to-ascii
+#[cfg(feature = "script-runtime")]
+fn set_url_host_lenient_json(url: &url::Url, value: &str, port_allowed: bool) -> Option<String> {
+    if url.scheme() == "file" || url.cannot_be_a_base() {
+        return None;
+    }
+    let sanitized: String = value.chars().filter(|c| !matches!(*c, '\t' | '\n' | '\r')).collect();
+    if sanitized.is_empty() {
+        return None;
+    }
+    if !port_allowed && sanitized.contains(':') {
+        return None;
+    }
+    let href = url.as_str();
+    let scheme_end = href.find("://")? + 3;
+    let after = &href[scheme_end..];
+    let auth_end = after.find(['/', '?', '#']).unwrap_or(after.len());
+    let (host_off, host_port, host_len) = url_idna::pc_split_host_port(&after[..auth_end])?;
+    let mut synthetic = String::with_capacity(href.len() + sanitized.len());
+    synthetic.push_str(&href[..scheme_end + host_off]);
+    if port_allowed {
+        synthetic.push_str(&sanitized);
+    } else {
+        // hostname 面：新 host 换入、原 port（全 ASCII 数字尾段）保留。
+        match host_port
+            .rfind(':')
+            .filter(|i| host_port[i + 1..].bytes().all(|b| b.is_ascii_digit()))
+        {
+            Some(i) => {
+                synthetic.push_str(&sanitized);
+                synthetic.push_str(&host_port[i..]);
+            }
+            None => synthetic.push_str(&sanitized),
+        }
+    }
+    synthetic.push_str(&href[scheme_end + host_off + host_len..]);
+    let (parsed, rescues) = url_idna::pc_lenient_parse(&synthetic)?;
+    let components = url_idna::serialize_url_components(&parsed)?;
+    let patched = url_idna::pc_patch_components(components, &rescues)?;
+    Some(url_idna::components_to_json(&patched))
+}
+
 /// `host`/`hostname` setter（net-api M2-S4a，URL spec §host state/hostname state
 /// **state override** 语义）：值经 host state override 解析——分隔符 `/`、`?`、
 /// `#`（special 面 `\`）终止 host 并丢弃尾段（path/query/fragment 保持原值）；
@@ -7822,12 +7960,33 @@ fn set_url_port_stripping(url: &mut url::Url, value: &str) -> bool {
 fn set_url_host_component(url: &mut url::Url, value: &str, port_allowed: bool) -> Option<String> {
     let had_host = url.host_str().is_some();
     if !set_url_host_override(url, value, port_allowed) {
-        return None;
+        return set_url_host_lenient_json(url, value, port_allowed);
     }
     if !had_host {
-        let p = url.path().to_string();
-        if let Some(stripped) = p.strip_prefix("/.//") {
-            url.set_path(&format!("//{stripped}"));
+        // crate 的 href 序列化对「host 面存在或为空串＋path 以 // 开头」于
+        // authority 尾插 '/.' 转义标记——该标记仅无 host 面需要（spec：host 置位
+        // 后 '//p' 不再歧义 authority）。剥除标记、path 组件保持 crate 原样（getter
+        // 面不回显标记）。WPT url-setters：`non-spec:/.//p` hostname 'h' →
+        // `non-spec://h//p`、hostname '' → `non-spec:////p`（空值面 crate 将
+        // Some("") 归一存 None，组件面 hostname/host 归 "" 恰同 spec 期望）。
+        // https://url.spec.whatwg.org/#url-serializing
+        if let Some(mut comps) = url_idna::serialize_url_components(url) {
+            let href = comps.href.clone();
+            if let Some(scheme_end) = href.find("://") {
+                let after = &href[scheme_end + 3..];
+                if let Some(path_start) = after.find(['/']) {
+                    let rem = &after[path_start..];
+                    let path = url.path();
+                    if path.starts_with("//") && rem.starts_with("/.//") && rem[2..].starts_with(path) {
+                        let mut out = String::with_capacity(href.len() - 2);
+                        out.push_str(&href[..scheme_end + 3 + path_start]);
+                        out.push_str(path);
+                        out.push_str(&rem[2 + path.len()..]);
+                        comps.href = out;
+                    }
+                }
+            }
+            return Some(url_idna::components_to_json(&comps));
         }
     }
     Some(serialize_url(url))
