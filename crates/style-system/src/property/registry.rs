@@ -698,13 +698,15 @@ impl PropertyRegistry {
                 | "color-interpolation-filters"
                 | "text-underline-position"
                 // 刀 k38352：数值族六属性（css-break-3 §widows-orphans、css-text-4
-                // §propdef-hyphenate-limit-lines、css-viewport §zoom-property、
-                // css-size-adjust §adjustment-control、fill-stroke §stroke-color
-                // 均 Inherited: yes——keyword_extras k38352 继承族臂配套）。
+                // §propdef-hyphenate-limit-lines、css-size-adjust §adjustment-control、
+                // fill-stroke §stroke-color 均 Inherited: yes——keyword_extras k38352
+                // 继承族臂配套）。刀 k38353 勘误：zoom 非继承（csswg-drafts#10872
+                // 决议后 zoom 在包含块层应用、不参与继承——zoom-interpolation
+                // from [unset] at(0) expect 初值 1 实证；显式 inherit 强制拷父
+                // 走 keyword_extras 拷臂，与继承性质无关）。
                 | "orphans"
                 | "widows"
                 | "hyphenate-limit-lines"
-                | "zoom"
                 | "text-size-adjust"
                 | "stroke-color"
                 // css-math-3 §math-depth Inherited: yes（wptfyi-css kc5r92 刀注册面）。

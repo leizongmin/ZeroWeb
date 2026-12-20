@@ -115,9 +115,12 @@ pub fn is_keyword_extra(prop: &str) -> bool {
 
 /// 是否继承属性（css-color-adjust-1 forced-color-adjust、filter-effects-1
 /// color-interpolation-filters、css-text-decor-3 text-underline-position、
-/// k38352 六属性（css-break-3 orphans/widows、css-text-4 hyphenate-limit-lines、
-/// css-viewport zoom、css-size-adjust text-size-adjust、fill-stroke
-/// stroke-color）均 Inherited: yes；其余初值即个体值不继承）。
+/// k38352 数值族（css-break-3 orphans/widows、css-text-4 hyphenate-limit-lines、
+/// css-size-adjust text-size-adjust、fill-stroke stroke-color）Inherited: yes。
+/// 刀 k38353 勘误：zoom 非继承（csswg-drafts#10872 决议——包含块层应用不参与
+/// 继承，zoom-interpolation from [unset] at(0) expect 初值实证）；显式
+/// `inherit` 强制拷父走 keyword_extras 拷臂，与继承性质无关）。其余初值即
+/// 个体值不继承。
 pub fn keyword_extra_inherited(prop: &str) -> bool {
     matches!(
         prop,
@@ -127,7 +130,6 @@ pub fn keyword_extra_inherited(prop: &str) -> bool {
             | "orphans"
             | "widows"
             | "hyphenate-limit-lines"
-            | "zoom"
             | "text-size-adjust"
             | "stroke-color"
     )
@@ -525,7 +527,10 @@ mod k38351_keyword_extras_pins {
         assert_eq!(super::keyword_extra_initial("zoom"), Some("1"));
         assert_eq!(super::keyword_extra_initial("hyphenate-limit-lines"), Some("no-limit"));
         assert_eq!(super::keyword_extra_initial("stroke-color"), None);
-        assert!(super::keyword_extra_inherited("zoom") && super::keyword_extra_inherited("stroke-color"));
+        // 刀 k38353 勘误：zoom 非继承（csswg-drafts#10872——unset 落初值、
+        // 显式 inherit 走拷臂强制拷父），其余五属性继承。
+        assert!(super::keyword_extra_inherited("orphans") && super::keyword_extra_inherited("stroke-color"));
+        assert!(!super::keyword_extra_inherited("zoom"));
     }
 
     /// 槽位生命周期：求值落槽→写面校验同源→initial/unset 复位→继承拷臂；
@@ -566,5 +571,37 @@ mod k38351_keyword_extras_pins {
         assert_eq!(super::keyword_extra_initial("text-underline-position"), Some("auto"));
         assert_eq!(super::keyword_extra_initial("alignment-baseline"), Some("baseline"));
         assert_eq!(super::keyword_extra_initial("link-parameters"), None);
+    }
+
+    /// 刀 k38353 继承族拷父臂：六数值属性 inherit_property 拷父槽（默认继承
+    /// 填充循环与显式 inherit/unset 关键字同消费口——k38352 面缺臂落 no-op，
+    /// orphans: inherit 回初值、zoom-interpolation from [inherit] 全挂实证）。
+    /// 父无槽位＝子保持缺席态（拷臂 no-op，initial 由串化臂缺省承担）。
+    #[test]
+    fn k38353_inherited_extras_copy_parent_slot() {
+        let mut parent = ComputedStyle::default();
+        assert!(apply_property_value(&mut parent, "orphans", "7"));
+        assert!(apply_property_value(&mut parent, "zoom", "300%"));
+        assert!(apply_property_value(&mut parent, "stroke-color", "rgb(1, 2, 3)"));
+        let mut child = ComputedStyle::default();
+        for p in [
+            "orphans",
+            "widows",
+            "hyphenate-limit-lines",
+            "zoom",
+            "text-size-adjust",
+            "stroke-color",
+        ] {
+            assert!(inherit_property(&parent, &mut child, p), "{p} inherit arm");
+            assert_eq!(
+                child.keyword_extras.get(p),
+                parent.keyword_extras.get(p),
+                "{p} slot copy"
+            );
+        }
+        // 父无槽位：拷臂 no-op＝缺席态。
+        let mut child2 = ComputedStyle::default();
+        assert!(inherit_property(&ComputedStyle::default(), &mut child2, "orphans"));
+        assert!(!child2.keyword_extras.contains_key("orphans"));
     }
 }

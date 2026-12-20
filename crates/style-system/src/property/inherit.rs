@@ -926,8 +926,20 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
         // 刀 k38351（wptfyi-css，2026-12-20）：keyword_extras 继承族拷臂——
         // forced-color-adjust/color-interpolation-filters/text-underline-position
         // （is_inherited 注册配套，隐式继承循环与显式 inherit/unset 双通道）。
+        // 刀 k38353（wptfyi-css，2026-12-20）：数值族六属性补臂——k38352 面
+        // registry/继承表 +6 但本臂未同步，默认继承填充循环与显式关键字双通道
+        // 落 `_ => false` no-op（orphans: inherit 回初值 2、zoom: inherit 回 1，
+        // 探针 zz-k53-probe 定谳）。
         // 父无槽位则子保持缺席态＝initial（keyword_extras::keyword_extra_initial）。
-        "forced-color-adjust" | "color-interpolation-filters" | "text-underline-position" => {
+        "forced-color-adjust"
+        | "color-interpolation-filters"
+        | "text-underline-position"
+        | "orphans"
+        | "widows"
+        | "hyphenate-limit-lines"
+        | "zoom"
+        | "text-size-adjust"
+        | "stroke-color" => {
             super::keyword_extras::inherit_into(parent, &mut child.keyword_extras, property);
             true
         }
