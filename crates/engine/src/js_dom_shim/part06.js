@@ -8489,6 +8489,7 @@
     try { raw = String(el.getAttribute('focusgroup') || ''); } catch (_fgPe) { return null; }
     var toks = raw.split(/\s+/);
     var behavior = null, inAxis = false, blAxis = false, wrap = null, optOut = false, noMem = false;
+    var gRowW = false, gColW = false, gRowF = false, gColF = false;
     for (var i = 0; i < toks.length; i++) {
       var t = toks[i];
       if (!t.length) continue;
@@ -8499,7 +8500,14 @@
       else if (t === 'nowrap') { wrap = false; }
       else if (t === 'none') { optOut = true; }
       else if (t === 'nomemory') { noMem = true; }
-      // flow / row-flow / col-flow / row-wrap / col-wrap：几何网格面后刀忽略。
+      // 刀k484：grid 几何修饰 token（open-ui scoped-focusgroup explainer）——
+      // row-flow/col-flow 跨带续行（右尽→下行最左／下尽→右列最上）、row-wrap/
+      // col-wrap 带内回绕；'flow' 双轴 flow，泛 'wrap' 对 grid 双轴带内回绕。
+      else if (t === 'flow') { gRowF = true; gColF = true; }
+      else if (t === 'row-flow') { gRowF = true; }
+      else if (t === 'col-flow') { gColF = true; }
+      else if (t === 'row-wrap') { gRowW = true; }
+      else if (t === 'col-wrap') { gColW = true; }
     }
     if (behavior === null && !optOut) return null; // 非法 attr＝非组非屏障
     var dIn = false, dBl = false, dWrap = false;
@@ -8508,6 +8516,7 @@
     else if (behavior === 'listbox') { dBl = true; }
     else if (behavior === 'toolbar' || behavior === 'menubar' || behavior === 'tablist') { dIn = true; }
     else if (behavior === 'grid') { dIn = true; dBl = true; }
+    if (behavior === 'grid' && wrap === true) { gRowW = true; gColW = true; }
     return {
       behavior: behavior,
       inline: inAxis || (!inAxis && !blAxis && dIn),
@@ -8515,6 +8524,10 @@
       wrap: wrap === null ? dWrap : wrap,
       optOut: optOut,
       noMem: noMem,
+      gridRowWrap: gRowW,
+      gridColWrap: gColW,
+      gridRowFlow: gRowF,
+      gridColFlow: gColF,
     };
   };
   globalThis.__zwFgTopLayer = function (el) {
@@ -8603,6 +8616,14 @@
           }
         }
         if (globalThis.__zwFgTopLayer(kd)) { curSeg++; continue; } // 顶层子树打断段
+        // 刀k484：DETAILS 非 focusgroup item（组内停点是其 summary——Chrome
+        // details 本体 Tab 可达（刀k276 固有可聚焦，谓词面不动）但组导航语义下
+        // details 是容器，items 枚举跳过本体继续走子树；语料唯一面
+        // descendant-navigation various-element-types「Should navigate to
+        // summary」钉面）。
+        try {
+          if (String(kd.tagName || '').toUpperCase() === 'DETAILS') { _fgWalk(kd); continue; }
+        } catch (_fgDe) {}
         var kdSel = null;
         try { kdSel = kd.__zwSelector || null; } catch (_fgKe2) { kdSel = null; }
         var kdFoc = false;
@@ -8773,6 +8794,213 @@
     }
     return sk !== '' ? { none: 1 } : undefined; // 组 item 扫描穷尽＝消费不迁移
   };
+  // —— 刀k484：grid 几何导航三件套（focusgroup grid behavior 箭头二维移动）。
+  // 几何源＝DOM 占位矩阵（HTML 表格模型：tr/td·th 树序＋colspan/rowspan 展开；
+  // CSS 表格＝computed display table/table-row/table-cell 结构同构映射）。参考
+  // 实现按布局对象（css-table.html 页自述），本实现按表格模型占位在
+  // grid-navigation 语料 17 页判定期望上行为等价，不依赖布局引擎保真度；
+  // FIXME 匿名表格盒（display:table-cell 裸置无 table 祖先）未覆盖。
+  // CellsOf 返回 cells 数组（{el,r0,r1,c0,c1,foc,trav}）或 null（非 table
+  // 结构——non-table.html 钉面：grid 组在非 table 布局不成网格，吞键驻留）。
+  globalThis.__zwFgGridCellsOf = function (root) {
+    var isHtmlTable = false, isCssTable = false;
+    var rootTag = '';
+    try { rootTag = String(root.tagName || '').toUpperCase(); } catch (_gTe) { rootTag = ''; }
+    if (rootTag === 'TABLE') isHtmlTable = true;
+    else {
+      try {
+        var _gCs0 = getComputedStyle(root);
+        if (_gCs0 && String(_gCs0.display || '') === 'table') isCssTable = true;
+      } catch (_gCe0) {}
+    }
+    if (!isHtmlTable && !isCssTable) return null;
+    var ROW_CAP = 256, CELL_CAP = 2048, SPAN_CAP = 64; // 病态护栏（语料最大 colspan/rowspan=5）
+    var tagOf = function (el) {
+      try { return String(el.tagName || '').toUpperCase(); } catch (_taE) { return ''; }
+    };
+    var isRow = function (el) {
+      if (isHtmlTable) return tagOf(el) === 'TR';
+      try {
+        var cs2 = getComputedStyle(el);
+        return !!cs2 && String(cs2.display || '') === 'table-row';
+      } catch (_re) { return false; }
+    };
+    var isCell = function (el) {
+      if (isHtmlTable) { var t2 = tagOf(el); return t2 === 'TD' || t2 === 'TH'; }
+      try {
+        var cs3 = getComputedStyle(el);
+        return !!cs3 && String(cs3.display || '') === 'table-cell';
+      } catch (_ceA) { return false; }
+    };
+    var isTableish = function (el) { // 嵌套表子树整体剔除（自成矩阵）
+      if (tagOf(el) === 'TABLE') return true;
+      if (!isHtmlTable) {
+        try {
+          var cs4 = getComputedStyle(el);
+          if (cs4 && String(cs4.display || '') === 'table') return true;
+        } catch (_teA) {}
+      }
+      return false;
+    };
+    var rows = [];
+    (function walkRows(node) {
+      if (rows.length > ROW_CAP) return;
+      var kids = null;
+      try { kids = node.children || []; } catch (_we) { kids = []; }
+      for (var i = 0; i < kids.length; i++) {
+        var kd = kids[i];
+        if (!kd || kd.nodeType !== 1) continue;
+        if (isTableish(kd)) continue;
+        if (isRow(kd)) { rows.push(kd); continue; }
+        walkRows(kd);
+      }
+    })(root);
+    // 占位矩阵（HTML 表格模型：每行自游标起首自由列放置，span 占位后续行列）
+    var cells = [];
+    var occ = [], cursor = [];
+    for (var ri = 0; ri < rows.length; ri++) {
+      if (cells.length > CELL_CAP) break;
+      var ckids = null;
+      try { ckids = rows[ri].children || []; } catch (_ceB) { ckids = []; }
+      for (var ki = 0; ki < ckids.length; ki++) {
+        var cd = ckids[ki];
+        if (!cd || cd.nodeType !== 1 || !isCell(cd)) continue;
+        if (cells.length > CELL_CAP) break;
+        var cs = 1, rs = 1;
+        try {
+          var cp = parseInt(cd.getAttribute('colspan'), 10);
+          if (!isNaN(cp)) cs = Math.max(1, Math.min(cp, SPAN_CAP));
+        } catch (_ceC) {}
+        try {
+          var rp = parseInt(cd.getAttribute('rowspan'), 10);
+          if (!isNaN(rp)) rs = Math.max(1, Math.min(rp, SPAN_CAP));
+        } catch (_ceD) {}
+        var c = cursor[ri] || 0;
+        while (occ[ri] && occ[ri][c]) c++;
+        var sel = null;
+        try { sel = cd.__zwSelector || null; } catch (_ceE) { sel = null; }
+        var foc = false;
+        try { foc = _zwIsFocusableSel(sel, cd) === true; } catch (_ceF) {}
+        var trav = true;
+        try { trav = String(cd.getAttribute('tabindex') || '') !== '-1'; } catch (_ceG) {}
+        var cell = { el: cd, r0: ri, r1: ri + rs - 1, c0: c, c1: c + cs - 1, foc: foc, trav: trav };
+        cells.push(cell);
+        for (var rr = cell.r0; rr <= cell.r1; rr++) {
+          if (!occ[rr]) occ[rr] = {};
+          for (var cc = cell.c0; cc <= cell.c1; cc++) occ[rr][cc] = true;
+        }
+        cursor[ri] = cell.c1 + 1;
+      }
+    }
+    return cells;
+  };
+  // flow 跨带选点（wrap/flow 边界语义的 flow 臂）。isRow：行带（H 轴 Right/Left
+  // 尽头）或列带（V 轴 Down/Up 尽头）。带序行走：forward 自 cur 终序＋1 起逐带
+  // 找首个有占位成员的带，取其起序最小成员；穷尽回绕首带。backward 自 cur 起序
+  // −1 起反向逐带，取终序最大成员；穷尽回绕末带。带成员＝区间覆盖该带序（span
+  // 格占多带——empty-spaces r3c1 Left 经 row2 带成员 r1c4 落点钉面）；非聚焦/
+  // 不可落格不作成员。
+  globalThis.__zwFgGridFlowBand = function (cells, cur, forward, isRow) {
+    var k0 = isRow ? 'r0' : 'c0', k1 = isRow ? 'r1' : 'c1';
+    var x0 = isRow ? 'c0' : 'r0', x1 = isRow ? 'c1' : 'r1';
+    var maxBand = -1;
+    for (var m = 0; m < cells.length; m++) { if (cells[m][k1] > maxBand) maxBand = cells[m][k1]; }
+    var bandHasMember = function (B, pickFwd) {
+      var best = null;
+      for (var i = 0; i < cells.length; i++) {
+        var c = cells[i];
+        if (!c.foc || !c.trav) continue;
+        if (c[k0] > B || c[k1] < B) continue; // 不占该带
+        if (!best || (pickFwd ? c[x0] < best[x0] : c[x1] > best[x1])) best = c;
+      }
+      return best;
+    };
+    if (forward) {
+      for (var B = cur[k1] + 1; B <= maxBand; B++) {
+        var hit = bandHasMember(B, true);
+        if (hit) return hit;
+      }
+      for (var W = 0; W <= maxBand; W++) { // 回绕首带
+        var hitW = bandHasMember(W, true);
+        if (hitW) return hitW;
+      }
+    } else {
+      for (var B2 = cur[k0] - 1; B2 >= 0; B2--) {
+        var hit2 = bandHasMember(B2, false);
+        if (hit2) return hit2;
+      }
+      for (var W2 = maxBand; W2 >= 0; W2--) { // 回绕末带
+        var hitW2 = bandHasMember(W2, false);
+        if (hitW2) return hitW2;
+      }
+    }
+    return null;
+  };
+  // grid 箭头入口：主移动（带内严格方向最近：Down/Up 平列取最左、Right/Left 平
+  // 列取最上）→ 边界（rowWrap/colWrap 带内回绕；rowFlow/colFlow 跨带，端点回
+  // 绕）→ 无修饰吞键驻留。移动或驻留均消费（返 true 不落滚动）；Home/End 维持
+  // 吞键（home-end 语料无 grid 面）。
+  globalThis.__zwFgGridNav = function (act, root, parsed, key) {
+    if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'ArrowUp' && key !== 'ArrowDown') return true;
+    var cells = globalThis.__zwFgGridCellsOf(root);
+    if (!cells || !cells.length) return true;
+    var cur = null;
+    for (var ci = 0; ci < cells.length; ci++) { if (cells[ci].el === act) { cur = cells[ci]; break; } }
+    if (!cur) return true; // 焦点非格（tr 等）——驻留
+    var bandR = function (c) { return c.r0 <= cur.r1 && cur.r0 <= c.r1; }; // 行带重叠
+    var bandC = function (c) { return c.c0 <= cur.c1 && cur.c0 <= c.c1; }; // 列带重叠
+    var horiz = key === 'ArrowRight' || key === 'ArrowLeft';
+    var fwd = key === 'ArrowRight' || key === 'ArrowDown';
+    var target = null, bestCell = null, bestGap = -1, bestTie = -1;
+    for (var i = 0; i < cells.length; i++) {
+      var c = cells[i];
+      if (c === cur || !c.foc || !c.trav) continue;
+      var inBand = horiz ? bandR(c) : bandC(c);
+      if (!inBand) continue;
+      var lo = horiz ? c.c0 : c.r0, hi = horiz ? c.c1 : c.r1;
+      var curLo = horiz ? cur.c0 : cur.r0, curHi = horiz ? cur.c1 : cur.r1;
+      if (fwd ? lo <= curHi : hi >= curLo) continue; // 带内严格方向
+      var gap = fwd ? lo - curHi : curLo - hi;
+      // 平列次序在另一轴：横向（Right/Left）取最上行（min r0）、纵向（Down/Up）
+      // 取最左列（min c0）——empty-spaces Up r4c1→r3c1（c0=0 胜 r1c4 的 c0=3）钉面。
+      var tieVal = horiz ? c.r0 : c.c0;
+      var better = bestGap < 0 || gap < bestGap ||
+        (gap === bestGap && tieVal < bestTie);
+      if (better) { bestGap = gap; bestTie = tieVal; bestCell = c; }
+    }
+    if (bestCell) target = bestCell;
+    if (!target) {
+      if (horiz && parsed.gridRowWrap) {
+        target = globalThis.__zwFgGridFlowBandWrap(cells, cur, fwd, true);
+      } else if (horiz && parsed.gridRowFlow) {
+        target = globalThis.__zwFgGridFlowBand(cells, cur, fwd, true);
+      } else if (!horiz && parsed.gridColWrap) {
+        target = globalThis.__zwFgGridFlowBandWrap(cells, cur, fwd, false);
+      } else if (!horiz && parsed.gridColFlow) {
+        target = globalThis.__zwFgGridFlowBand(cells, cur, fwd, false);
+      }
+    }
+    if (target && target !== cur) {
+      try { if (typeof target.el.focus === 'function') target.el.focus(); } catch (_fge) {}
+      try { globalThis.__zwFgMemRecord(target.el); } catch (_fge2) {}
+    }
+    return true; // 移动或驻留均消费
+  };
+  // wrap 带内回绕选点：当前跨带重叠成员中 fwd 取起序最小（最左/最上）、back 取
+  // 终序最大（最右/最下）。
+  globalThis.__zwFgGridFlowBandWrap = function (cells, cur, fwd, isRow) {
+    var k0 = isRow ? 'r0' : 'c0', k1 = isRow ? 'r1' : 'c1';
+    var x0 = isRow ? 'c0' : 'r0', x1 = isRow ? 'c1' : 'r1';
+    var best = null;
+    for (var i = 0; i < cells.length; i++) {
+      var c = cells[i];
+      if (c === cur || !c.foc || !c.trav) continue;
+      var overlaps = c[k0] <= cur[k1] && cur[k0] <= c[k1];
+      if (!overlaps) continue;
+      if (!best || (fwd ? c[x0] < best[x0] : c[x1] > best[x1])) best = c;
+    }
+    return best;
+  };
   globalThis.__zw_focusgroup_key_action = function (sel, key) {
     var _fgActive = null;
     try { _fgActive = document.activeElement; } catch (_fgAe) { _fgActive = null; }
@@ -8800,9 +9028,12 @@
     if (_fgTopNoGroup) return true; // 顶层无组内容：箭头不迁移不滚动
     if (!_fgOwner) return false; // 无组（页外 focusable / 非法 attr 面）→ 落滚动通道
     if (_fgOwnerParsed.optOut) return true; // none 区吞键驻留（不滚动不迁移）
-    // —— grid 行为吞键不移动（几何网格归后刀；零码 P 面 css-table/non-table/
-    // does-not-wrap-or-flow 保持，几何臂 F 面诚实驻留）。
-    if (_fgOwnerParsed.behavior === 'grid') return true;
+    // —— grid 行为几何导航（刀k484：占位矩阵二维移动＋wrap/flow 边界；非 table
+    // 结构与无修饰边界吞键驻留——css-table/non-table/does-not-wrap-or-flow 零码
+    // P 面保持）。
+    if (_fgOwnerParsed.behavior === 'grid') {
+      return globalThis.__zwFgGridNav(_fgActive, _fgOwner, _fgOwnerParsed, _fgKey);
+    }
     // —— native handler 优先级门：input/textarea/CE 宿主箭头归 native（返 false
     // 落既有 select/caret 通道或滚动）。
     var _fgTag = '';
