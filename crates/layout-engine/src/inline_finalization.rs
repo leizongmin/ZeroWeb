@@ -4855,8 +4855,18 @@ fn remeasure_text_with_float_exclusions_inner(
                     && matches!(s.width, LengthValue::Auto)
                     && matches!(s.height, LengthValue::Auto)
             });
+            // 刀⑫（css-sizing-4 §funcdef-width-stretch）：stretch 高族槽已由布局期
+            // 槽解析 pass 写定 used 高（taffy definite；级联 typed 高保持 Auto）——
+            // 内容回填把 stretch(50px)+mb50+border100 的地板值 100 覆写成内容高
+            // 118（rk520h 钉测实证）。同 R1616 definite 高不被 float 子覆盖口径＋
+            // k299 calc-size 槽门先例（宽臂同形）：高族槽承载盒不按 auto 内容高扩。
+            let has_stretch_height_slot = box_node.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+                s.stretch_size_slots
+                    .as_ref()
+                    .is_some_and(|sl| sl.height.is_some() || sl.min_height.is_some() || sl.max_height.is_some())
+            });
             let should_expand = if fix_active {
-                is_auto_height && !has_ar_transfer
+                is_auto_height && !has_ar_transfer && !has_stretch_height_slot
             } else {
                 true
             };
@@ -6234,7 +6244,14 @@ pub(crate) fn remeasure_inline_only_containers(
         };
         // R4920b：definite height float（新增放行臂）内容行数不得覆写显式高度（CSS2 §10.5）
         //——仅 height:auto 容器双向回写；definite height 只做上方子盒行位同步。
-        let height_auto = matches!(style.height, LengthValue::Auto);
+        // 刀⑫（css-sizing-4 §funcdef-width-stretch）：stretch 高族槽同域——槽解析 pass
+        // 已写 taffy definite used 高（级联 typed 高保持 Auto），行盒内容高不得覆写
+        //（rk520h 地板钉测 100→118 实证；needs_dom_text_remeasure 臂同此门）。
+        let height_auto = matches!(style.height, LengthValue::Auto)
+            && !style
+                .stretch_size_slots
+                .as_ref()
+                .is_some_and(|sl| sl.height.is_some() || sl.min_height.is_some() || sl.max_height.is_some());
         if height_auto && content_height > box_node.content_height {
             // 如果 IFC 计算的高度大于 taffy 的高度，更新容器高度
             let diff = content_height - box_node.content_height;

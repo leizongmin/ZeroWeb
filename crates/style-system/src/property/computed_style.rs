@@ -458,9 +458,9 @@ pub struct ComputedStyle {
     pub calc_size_slots: Option<Box<CalcSizeSlots>>,
 
     /// `stretch()` 尺寸槽声明内参原文按槽承载（css-sizing-4
-    /// §funcdef-width-stretch `stretch( <length-percentage [0,∞]> )`——min/max
-    /// 四属性计算值保留 `stretch(内参)` 声明形（cssom-1 min/max 非 resolved
-    /// value 特例集，gCS 计算值 = 内参 font-relative 解析后 wrapper 回显）。
+    /// §funcdef-width-stretch `stretch( <length-percentage [0,∞]> )`——六尺寸
+    /// 属性计算值保留 `stretch(内参)` 声明形（cssom-1 非 resolved value 特例
+    /// 集，gCS 计算值 = 内参 font-relative 解析后 wrapper 回显）。
     /// typed 尺寸槽不落内参近似值（布局保持既有缺省路径零漂移），仅声明
     /// 存活承载（anchor_size_slots 同构）。None = 页面无该形声明零成本。
     /// 非继承。
@@ -1090,6 +1090,10 @@ pub struct CalcSizeSlots {
 /// [`ComputedStyle::stretch_size_slots`]）。槽位名 = 物理尺寸属性名。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StretchSizeSlots {
+    /// `width: stretch(<lp>)` 声明内参原文。
+    pub width: Option<Box<str>>,
+    /// `height: stretch(<lp>)` 声明内参原文。
+    pub height: Option<Box<str>>,
     /// `min-width: stretch(<lp>)` 声明内参原文。
     pub min_width: Option<Box<str>>,
     /// `min-height: stretch(<lp>)` 声明内参原文。

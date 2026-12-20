@@ -356,9 +356,13 @@ use flex_collapse::apply_flex_collapsed_strut_migration;
 //（intrinsic/stretch/%/auto basis 表＋`size` 词元代换＋数学求值）。impl 块
 // 随 mod 激活，Self::apply_calc_size_basis_resolution 调用。
 pub(crate) mod calc_size;
+// 刀⑫：stretch() 函数尺寸承载槽布局期解析 pass（css-sizing-4
+// §funcdef-width-stretch：margin box 公式＋CB 定值链＋不定 % auto 回退）。
+// impl 块随 mod 激活，Self::apply_stretch_func_resolution 调用。
 /// 刀 k210：替换元素 height:stretch 迁移真值（margin 扣减＋frame 剥离＋min/max
 /// 关键字迁移目标＋indefinite 父高退 auto 自然宽；css-sizing-4 §stretch-fit-sizing）。
 mod replaced_stretch;
+mod stretch_func;
 
 /// R5245 kill-switch 读取：`ZW_R109_ANON_NOFLOAT=0` 回退 R109 匿名块片段的 float 旗标
 /// 清除（pre-R5245：匿名块按映射宿主样式继承 float）。
@@ -980,6 +984,7 @@ impl LayoutEngine {
             flex_collapse_wrap: bool,
             calc_size: bool,
             replaced_stretch: bool,
+            stretch_func: bool,
         }
         let sizing_targets = SizingTargets {
             intrinsic_kw_or_auto_float: false,
@@ -993,6 +998,7 @@ impl LayoutEngine {
             flex_collapse_wrap: false,
             calc_size: false,
             replaced_stretch: false,
+            stretch_func: false,
         };
         let sizing_targets = {
             let mut t = sizing_targets;
@@ -1078,6 +1084,10 @@ impl LayoutEngine {
                 if s.calc_size_slots.is_some() {
                     t.calc_size = true;
                 }
+                // 刀⑫：stretch() 尺寸承载槽在场（css-sizing-4 §funcdef-width-stretch）。
+                if s.stretch_size_slots.is_some() {
+                    t.stretch_func = true;
+                }
                 // k210：替换元素 stretch 高迁移 pass（pass 内按 is_replaced 精筛）。
                 if matches!(s.height, LengthValue::Stretch) {
                     t.replaced_stretch = true;
@@ -1092,6 +1102,7 @@ impl LayoutEngine {
                     && t.caption
                     && t.calc_size
                     && t.replaced_stretch
+                    && t.stretch_func
                     && any_collapse
                     && any_wrap_flex
                 {
@@ -1371,6 +1382,21 @@ impl LayoutEngine {
         } else {
             false
         };
+        // 刀⑫：stretch() 尺寸承载槽解析（engine/stretch_func.rs：margin box 公式
+        // ＋CB 定值链＋不定 % auto 回退）。与 calc_size 同一 re-run 组（set_style+
+        // mark_dirty 后统一重跑）。kill-switch `ZW_STRETCH_FUNC=0`（pass 内单读）。
+        let changed_stretch_func = if sizing_targets.stretch_func {
+            Self::apply_stretch_func_resolution(
+                &mut taffy_tree,
+                &root_box,
+                &dom_to_taffy,
+                styles,
+                self.viewport_width,
+                self.viewport_height,
+            )
+        } else {
+            false
+        };
         if changed_r695
             || changed_pct_padding
             || changed_ratio_img
@@ -1385,6 +1411,7 @@ impl LayoutEngine {
             || changed_replaced_stretch
             || changed_hoisted_item
             || changed_calc_size
+            || changed_stretch_func
         {
             // 重跑 taffy 布局：set_style+mark_dirty 后需重新计算受影响子树。
             // R5498 根帧转置：重跑与首趟同根 available space（转置见 root_available_space）。

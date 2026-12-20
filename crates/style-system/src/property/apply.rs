@@ -273,12 +273,14 @@ fn apply_calc_size_definite(style: &mut ComputedStyle, property: &str, value: &s
             if let Some(slots) = style.anchor_size_slots.as_mut() {
                 slots.width = None;
             }
+            clear_stretch_size_slot(style, "width");
         }
         "height" => {
             style.height = v;
             if let Some(slots) = style.anchor_size_slots.as_mut() {
                 slots.height = None;
             }
+            clear_stretch_size_slot(style, "height");
         }
         "min-width" => {
             style.min_width = v;
@@ -404,6 +406,8 @@ fn clear_stretch_size_slot(style: &mut ComputedStyle, property: &str) {
         return;
     };
     match property {
+        "width" => slots.width = None,
+        "height" => slots.height = None,
         "min-width" => slots.min_width = None,
         "min-height" => slots.min_height = None,
         "max-width" => slots.max_width = None,
@@ -937,6 +941,20 @@ pub fn apply_property_value_with_quirks(
                 style.anchor_size_slots.get_or_insert_with(Box::default).width = Some(raw);
                 return true;
             }
+            // 刀⑫（css-sizing-4 §funcdef-width-stretch）：内参原文承载
+            //（min-width 臂同构；typed 尺寸槽不动＝布局缺省路径零漂移，
+            // 布局期 stretch_func pass 查槽解析）。
+            if let Some(inner) = stretch_func_inner_capture(value) {
+                if stretch_func_inner_valid(&inner) {
+                    style.stretch_size_slots.get_or_insert_with(Box::default).width = Some(inner);
+                    if let Some(slots) = style.anchor_size_slots.as_mut() {
+                        slots.width = None;
+                    }
+                    clear_calc_size_slot(style, "width");
+                    return true;
+                }
+                return false;
+            }
             if let Some(v) = parse_length_fn(value) {
                 if !sizing_length_is_valid(value, &v) {
                     return false;
@@ -957,6 +975,7 @@ pub fn apply_property_value_with_quirks(
                     slots.width = None;
                 }
                 clear_calc_size_slot(style, "width");
+                clear_stretch_size_slot(style, "width");
                 return true;
             }
         }
@@ -965,6 +984,19 @@ pub fn apply_property_value_with_quirks(
             if let Some(raw) = anchor_size_slot_capture(value) {
                 style.anchor_size_slots.get_or_insert_with(Box::default).height = Some(raw);
                 return true;
+            }
+            // 刀⑫（css-sizing-4 §funcdef-width-stretch）：内参原文承载
+            //（min-height 臂同构；typed 尺寸槽不动＝布局缺省路径零漂移）。
+            if let Some(inner) = stretch_func_inner_capture(value) {
+                if stretch_func_inner_valid(&inner) {
+                    style.stretch_size_slots.get_or_insert_with(Box::default).height = Some(inner);
+                    if let Some(slots) = style.anchor_size_slots.as_mut() {
+                        slots.height = None;
+                    }
+                    clear_calc_size_slot(style, "height");
+                    return true;
+                }
+                return false;
             }
             if let Some(v) = parse_length_fn(value) {
                 if !sizing_length_is_valid(value, &v) {
@@ -975,6 +1007,7 @@ pub fn apply_property_value_with_quirks(
                     slots.height = None;
                 }
                 clear_calc_size_slot(style, "height");
+                clear_stretch_size_slot(style, "height");
                 return true;
             }
         }

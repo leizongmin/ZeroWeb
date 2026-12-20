@@ -1267,3 +1267,7 @@ mod rk520d_vert_float_pct_height_pin;
 
 /// rk520g 刀⑪d 表 % 高 definite 链 + §17.5.3 行展开钉测。
 mod rk520g_table_pct_height_pin;
+
+/// rk520h 刀⑫ stretch() 函数 margin box 拟合钉测（css-sizing-4
+/// §funcdef-width-stretch）。
+mod rk520h_stretch_func_pin;

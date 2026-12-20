@@ -2200,6 +2200,8 @@ pub(crate) fn min_size_auto_resolved_for_selector(
     // 的 resolved 0px 面）不适用 → None 回落静态串化 stretch 臂。
     // https://drafts.csswg.org/css-sizing-4/#funcdef-width-stretch
     if style.stretch_size_slots.as_ref().is_some_and(|s| match prop {
+        "width" => s.width.is_some(),
+        "height" => s.height.is_some(),
         "min-width" => s.min_width.is_some(),
         "min-height" => s.min_height.is_some(),
         _ => false,

@@ -1028,8 +1028,21 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         }
         "outline-color" => color_to_css(&crate::resolve_color_current(&style.outline_color, element_color)),
         // ── 长度族（计算值；resolve_computed_style 已把主要相对单位解析为 Px）──
-        "width" => length(&style.width),
-        "height" => length(&style.height),
+        "width" => {
+            // 刀⑫（css-sizing-4 §funcdef-width-stretch）：承载槽优先（min-width
+            // 臂同构——计算值保留 stretch(内参) 声明形）。
+            if let Some(inner) = style.stretch_size_slots.as_ref().and_then(|s| s.width.as_deref()) {
+                return stretch_computed_to_css(inner, font_size_px);
+            }
+            length(&style.width)
+        }
+        "height" => {
+            // 刀⑫：承载槽优先（width 臂同构）。
+            if let Some(inner) = style.stretch_size_slots.as_ref().and_then(|s| s.height.as_deref()) {
+                return stretch_computed_to_css(inner, font_size_px);
+            }
+            length(&style.height)
+        }
         // k184：calc-size 承载槽 echo 优先（计算值保留声明形，cssom-1 min/max
         // 非 resolved 特例），槽空回落 typed 槽串化零漂移。
         "min-width" => {
