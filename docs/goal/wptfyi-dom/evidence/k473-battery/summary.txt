@@ -1,0 +1,4 @@
+k473 START 2026-12-20T08:38:31+0800 file=d2c88ebad9dfd3de728bd5dbdd452dce expect=d2c88ebad9dfd3de728bd5dbdd452dce bin=f8431b83f833fddfdd49966531ce5acd expectbin=f8431b83f833fddfdd49966531ce5acd
+b/ce-k473 rc=1 P=4573 F=152 T=5 postbin=d6c13d11fa97eb85ae327671c8533f54 postfile=d2c88ebad9dfd3de728bd5dbdd452dce t0=2026-12-20T08:38:31+0800 t1=2026-12-20T08:53:34+0800
+ALL-DONE-k473-battery 2026-12-20T08:53:34+0800
+[K473 2026-12-20T09:01:00+0800] 落库收口: e60809bbc (父8e670b221兄弟判读台账件) 已推送; judge六门全绿 G1 NEW-F=0/G2 20F→0F+29P→49P/G3 全目标页/G4 GONE-P=0/G5 T恒等/G6 acc 50P恒等; tentative 1722P pre/post恒等; postbin漂移f8431b83→d6c13d11=兄弟席窗内重建(腿inode自持)
