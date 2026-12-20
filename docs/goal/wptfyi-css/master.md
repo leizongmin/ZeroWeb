@@ -5,6 +5,12 @@
 >   1. **回退止血**：定位并修复 `css/css-color (-448)`、`css/css-flexbox (-341)`、`css/css-fonts (-249)` 的 12-15 → 12-18 回归。
 >   2. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 
+**2026-12-20 23:5x · k38355 让位仲裁＋grid 残差归类收账（PID 186760，rally resume 化身；无提交）**
+
+- **k38355 双化身磁盘先手仲裁**：树上未提交 496 行 face 在飞（animation.rs/clip_interp.rs/computed_style.rs/apply_advanced.rs，`interpolate_shape_outside` 专属包裹＝rect/xywh 折算＋盒/round 三分叉），写者化身（708/186661 同 session 族）活跃，本化身全量让位；勘形与探针证据（HEAD bin `fa7db178` 399F 分桶 168+192+30+6+3、组合形 supports 全 false、polygon round 存槽有损弃＋case9 双侧同管线配对互证、case11 WAM 未应用之谜）→ `.acceptance/wptfyi-css/NOTES-k38355-yield-186760.md`。
+- **css-grid 残差键级归类**（k38354 遗留账闭环，2,827F/482 页）：alignment 1,070＋layout-algorithm 432＋grid-lanes 381＝布局贵刀域合计 1,883F 不宜单轮；**parsing 142F 机械刀**（负值门缺收 `-1px`/`minmax(6px,-7%)`、`dense row||` 双序、`\31 st` 转义 ident、`span calc(-1)`→`span 1` 钳）性价比最高；abspos gaps-rtl 61F 中刀 → `grid-residual-analysis-186760.md`。
+- **keyframe inherit 端点面证据刷新**（k38353 挂账①谱系）：三页 HEAD solo 采样——top/column-width inherit 全过（通用 underlying 通道已解析）vs shape-margin 10F/shape-outside 10F/grid-template 20F＝专属臂缺口，已证 ≥40F；修点＝`interpolate_property_value(_strict)` 入口统一端点解析非逐属性撒点 → `NOTES-inherit-keyframe-face-186760.md`。
+
 **2026-12-20 23:1x · 刀 k38354 实施收账＝runner iframe 依赖面解锁（`css_testharness_case_skipped` 撤 `<iframe` 整面跳过）＝census 102 页 net=+1,692P・两钉测＝commit **e738a5486**（孪生先手已推，blob 恒等）**
 
 - **勘形**：M0 起谓词 `source.contains("<iframe")` 整面跳过 102 页（25 目录，全部有 Makefile `testharness-*` 接线＝全量入账面）——当时 runner 无 iframe 文档管道；现 engine iframe 子文档物化＋跨文档样式/query 通道可用，attribute-case semantics/syntax solo 502P（163,170 字节）探针实证（.acceptance/wptfyi-css/NOTES-k38354-claim.md）。
