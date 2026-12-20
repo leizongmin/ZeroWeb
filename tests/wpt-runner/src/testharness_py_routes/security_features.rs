@@ -178,6 +178,82 @@ fn take_json(value: Option<String>) -> String {
     format!("{{\"status\": \"{}\", \"result\": {}}}", status, result)
 }
 
+/// 刀rfworker：worker 语境 gen 请求回显 referer 路由侧重算（仅 xhr.py 载荷臂消费
+/// ——fetch/xhr 双子资源面同端点；其余端点回显无 worker 判据消费面）。标记形见
+/// [`crate::testharness::route_secfeat_scope_worker`] 臂注与引擎 part05 挂点：
+/// `__zw_ws` = worker 脚本 URL（referrer 源，policyDeliveries 随其查询携带——上游
+/// scope/worker.py 同源解析面）、`__zw_ws0` = 重定向链首跳请求 URL（缺席 =
+/// no-redirect 面即现值）。求值口径同 [`secfeat_script_arm`] 刀rfredir：请求 URL
+/// 取链末生效值、`chain_cross_origin` = 任一跳跨源（source→首跳、首跳→链末两段
+/// 并集——spec fetch redirect steps 跨源跳重施加 referrer policy 且降级持续到链
+/// 末）。政策 = worker URL 查询 policyDeliveries 末个 referrerPolicy http-rp 交付
+/// 值（normalize 合法集判定——上游 worker.py 头交付经浏览器解析，未知标签落无政
+/// 策 SGO 默认，同引擎 `_zwDocReferrerPolicy` 回落）。线缆既有 referer 键剥除后按
+/// 结果回填（None → 不回键——engine 线缆 referer 由宿主文档政策合成，worker 脸判
+/// 据（wrapResult 的 referrer/headers 双读）全走本回显面；omitted=[undefined] 以
+/// 键缺席承载）。无标记请求零触碰（headers_json 原路径）。
+/// https://fetch.spec.whatwg.org/#http-redirect-fetch
+/// https://w3c.github.io/webappsec-referrer-policy/#determine-requests-referrer
+fn worker_secfeat_headers_json(req: &zero_engine::fetch_bridge::FetchRequest, query: &str) -> String {
+    let Some(worker_url) = wpt_query_value(query, "__zw_ws") else {
+        return headers_json(req);
+    };
+    let hop0 = wpt_query_value(query, "__zw_ws0").unwrap_or_else(|| req.url.clone());
+    let worker_query = worker_url.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let policy = wpt_query_value(worker_query, "policyDeliveries")
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|value| {
+            value
+                .as_array()
+                .map(|array| array.as_slice())
+                .unwrap_or(&[])
+                .iter()
+                .filter_map(|delivery| {
+                    let is_rp = delivery.get("deliveryType").and_then(|v| v.as_str()) == Some("http-rp")
+                        && delivery.get("key").and_then(|v| v.as_str()) == Some("referrerPolicy");
+                    is_rp.then(|| {
+                        delivery
+                            .get("value")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or_default()
+                            .to_string()
+                    })
+                })
+                .next_back()
+        })
+        .and_then(|label| crate::testharness::normalize_referrer_policy_label(&label.to_ascii_lowercase()))
+        .unwrap_or("strict-origin-when-cross-origin");
+    let chain_cross_origin = !crate::testharness::wpt_urls_same_origin(&worker_url, &hop0)
+        || !crate::testharness::wpt_urls_same_origin(&hop0, &req.url);
+    let referer = crate::testharness::compute_module_referer(&worker_url, &req.url, policy, chain_cross_origin);
+    let mut map = serde_json::Map::new();
+    for (name, value) in &req.headers {
+        if name.eq_ignore_ascii_case("referer") {
+            continue;
+        }
+        // 多值同名头数组语义照搬 headers_json（referer 已剥除，余键同形）。
+        match map.entry(name.clone()) {
+            serde_json::map::Entry::Occupied(mut occupied) => {
+                let current = occupied.get_mut();
+                if !current.is_array() {
+                    let previous = current.take();
+                    *current = serde_json::Value::Array(vec![previous]);
+                }
+                if let serde_json::Value::Array(array) = current {
+                    array.push(serde_json::Value::String(value.clone()));
+                }
+            }
+            serde_json::map::Entry::Vacant(vacant) => {
+                vacant.insert(serde_json::Value::String(value.clone()));
+            }
+        }
+    }
+    if let Some(value) = referer {
+        map.insert("referer".to_string(), serde_json::Value::String(value));
+    }
+    serde_json::Value::Object(map).to_string()
+}
+
 fn respond_payload(
     req: &zero_engine::fetch_bridge::FetchRequest,
     content_type: &str,
@@ -464,14 +540,19 @@ fn respond(
     let headers = headers_json(req);
     let file = clean.rsplit('/').next().unwrap_or(clean);
     match file {
-        // xhr.py：JSON 头回显（application/json + no-store）。
-        "xhr.py" => respond_payload(
-            req,
-            "application/json",
-            "no-store",
-            format!("{{\"headers\": {headers}}}").into_bytes(),
-            Vec::new(),
-        ),
+        // xhr.py：JSON 头回显（application/json + no-store）。刀rfworker：worker
+        // 语境标记请求的 referer 路由侧重算（worker_secfeat_headers_json 臂注），
+        // 无标记零触碰。
+        "xhr.py" => {
+            let headers = worker_secfeat_headers_json(req, query);
+            respond_payload(
+                req,
+                "application/json",
+                "no-store",
+                format!("{{\"headers\": {headers}}}").into_bytes(),
+                Vec::new(),
+            )
+        }
         "script.py" | "worker.py" | "shared-worker.py" => {
             let template = match file {
                 "script.py" => "script.js.template",

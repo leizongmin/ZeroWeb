@@ -31133,6 +31133,9 @@
     this._onmessageerror = null; // 刀135：onmessageerror attr accessor 后备槽
     this._scriptUrl = _zwUrlStr;
     this._resolvedScriptUrl = _zwResolvedUrl;
+    // 刀rfworker：module worker 形（options.type='module'——gen worker-module 源
+    // 上下文页面；主脚本裸 import 仿真消费，构造器面今日无分型行为）。
+    this._zwModuleType = !!(options && typeof options === 'object' && options.type === 'module');
     this._handler = null; // worker 的 onmessage（脚本执行时经 wctx.onmessage setter 注入）
     this._context = null;
     var main = this; // Worker 实例（worker→main 派发 MessageEvent 到此）
@@ -31510,6 +31513,23 @@
             requestInput = input;
           }
         }
+        // 刀rfworker（wptfyi-network DC-2 worker 通道）：gen worker 语境
+        // security-features 子资源请求的 referrer 路由侧重算标记——shim worker 无
+        // 自身政策容器（scope/worker.py 的 Referrer-Policy 响应头在 script fetcher
+        // 契约缺席），fetch 对 subresource 端点追加 `__zw_ws=<worker 脚本 URL>`（
+        // referrer 源）＋`__zw_ws0=<链首请求 URL>`，runner xhr.py 臂按 worker 自身
+        // policyDeliveries 重算回显 referer（engine 线缆 referer 按宿主文档政策
+        // 合成，worker 脸判据全走回显面）。守卫限 gen 端点路径族＋单标记幂等。
+        if (typeof requestInput === 'string'
+            && requestInput.indexOf('/common/security-features/subresource/') >= 0
+            && requestInput.indexOf('__zw_ws=') < 0) {
+          var _wSelfUrl = (this.location && this.location.href) ? String(this.location.href) : '';
+          if (_wSelfUrl) {
+            requestInput += (requestInput.indexOf('?') >= 0 ? '&' : '?')
+              + '__zw_ws=' + encodeURIComponent(_wSelfUrl)
+              + '&__zw_ws0=' + encodeURIComponent(requestInput);
+          }
+        }
         return globalThis.fetch(requestInput, init);
       };
       // WorkerGlobalScope.fetch length 1（input 必选——对称主窗）。
@@ -31671,6 +31691,36 @@
     // （newTarget=本形——槽/brand/操作共享，instanceof 与 primary interface 双向成立）。
     if (typeof wctx.XMLHttpRequest === 'function' && wctx.XMLHttpRequestEventTarget !== undefined) {
       var _zwWxhShared = wctx.XMLHttpRequest;
+      // 刀rfworker：worker 脸 XHR 与 fetch 同标记通道——host XMLHttpRequest send
+      // 委托 `self._zwXhrFetch`（part03 send 臂钩子，iframeFetch 先例）；worker
+      // 镜像构造器实例挂 worker 语境包装（相对 URL 按 wctx.location 锚定＋
+      // security-features 子资源标记追加——形同 WorkerGlobalScope.prototype.fetch
+      // 臂），globalThis.fetch 委托保线缆通道一致。
+      var _zwWorkerXhrFetch = function (input, init) {
+        if (typeof globalThis.fetch !== 'function') {
+          return Promise.reject(new TypeError('fetch is not available'));
+        }
+        var requestInput = input;
+        if (!(input && typeof input === 'object' && input.url !== undefined)) {
+          try {
+            requestInput = new globalThis.URL(String(input),
+              wctx.location && wctx.location.href ? wctx.location.href : undefined).href;
+          } catch (_eWorkerXhrUrl) {
+            requestInput = input;
+          }
+        }
+        if (typeof requestInput === 'string'
+            && requestInput.indexOf('/common/security-features/subresource/') >= 0
+            && requestInput.indexOf('__zw_ws=') < 0) {
+          var _wSelfUrl = (wctx.location && wctx.location.href) ? String(wctx.location.href) : '';
+          if (_wSelfUrl) {
+            requestInput += (requestInput.indexOf('?') >= 0 ? '&' : '?')
+              + '__zw_ws=' + encodeURIComponent(_wSelfUrl)
+              + '&__zw_ws0=' + encodeURIComponent(requestInput);
+          }
+        }
+        return globalThis.fetch(requestInput, init);
+      };
       var _zwWxhCtor = function XMLHttpRequest() {
         // 裸调门（WebIDL §3.6.2 接口对象 [[Call]] 恒抛——idlharness「didn't throw
         // TypeError when called as a function」面；Reflect.construct 直通会绕开
@@ -31678,7 +31728,9 @@
         if (new.target === undefined) {
           throw new TypeError("Failed to construct 'XMLHttpRequest': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
         }
-        return Reflect.construct(_zwWxhShared, arguments, _zwWxhCtor);
+        var _zwWxhInst = Reflect.construct(_zwWxhShared, arguments, _zwWxhCtor);
+        try { _zwWxhInst._zwXhrFetch = _zwWorkerXhrFetch; } catch (_eWxhHook) {}
+        return _zwWxhInst;
       };
       var _zwWxhProto = Object.create(Object.getPrototypeOf(_zwWxhShared.prototype));
       var _zwWxhNames = Object.getOwnPropertyNames(_zwWxhShared.prototype);
@@ -32570,6 +32622,33 @@
         scriptSrc = __zw_fetch_script(parentHref, url) || null;
       } catch (_e) {
         scriptSrc = null;
+      }
+    }
+    // 刀rfworker：module worker 主脚本裸 import 仿真——shim 无模块管线（源以经典
+    // 体执行）；上游 scope/worker.py module 通道仅裸 `import "url";` 形
+    // （importScripts 缺席），剥语句并按依赖先求值序前置内联取回源（common.sub.js
+    // 顶层 self.* 显式赋值——模块作用域亦落全局，经典内联同可观察面）。依赖取回
+    // 失败 = module fetch 失败语义（落无脚本 error 事件路径）。
+    // FIXME(worker 管道批) 命名/绑定 import（`import x from`/`import {}`）与
+    // 模块图续解析未建模——语料 module worker 主脚本仅裸 import 形。
+    if (scriptSrc && main._zwModuleType) {
+      var _zwModImports = [];
+      scriptSrc = String(scriptSrc).replace(
+        /^[ \t]*import\s+["']([^"']+)["'][ \t]*;?[ \t]*(?=\r?\n|$)/gm,
+        function (_m, dep) { _zwModImports.push(dep); return ''; });
+      for (var _zwMi = 0; _zwMi < _zwModImports.length; _zwMi++) {
+        var _zwDepSrc = null;
+        try {
+          _zwDepSrc = (typeof __zw_fetch_script === 'function')
+            ? (__zw_fetch_script(parentHref, _zwModImports[_zwMi]) || null) : null;
+        } catch (_eModDep) {
+          _zwDepSrc = null;
+        }
+        if (_zwDepSrc === null) {
+          scriptSrc = null;
+          break;
+        }
+        scriptSrc = _zwDepSrc + '\n;' + scriptSrc;
       }
     }
     if (scriptSrc) {

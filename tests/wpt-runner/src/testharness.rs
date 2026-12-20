@@ -4678,6 +4678,28 @@ pub const REFERRER_POLICY_SUBDIRS: &[&str] = &[
     // 刀rpnav：req.rel-noref 单叶（no-referrer/a-tag 1 页 4 场景，rel=noreferrer
     // 交付面——锚臂 noreferrer 判定发射面随刀rpnav 落地后可跑）。
     "referrer-policy/gen/req.rel-noref/no-referrer",
+    // 刀rfworker（DC-2 worker 通道）：worker 源上下文双 delivery 叶目录（classic/
+    // module ×9 政策——policyDeliveries http-rp 交付随 scope/worker.py 载荷；页名
+    // worker-classic/worker-module 形按 referrer_case_skipped worker- 前缀排除，
+    // 可跑面 = fetch/xhr 双子资源页 9×2×2=36）。
+    "referrer-policy/gen/worker-classic.http-rp/no-referrer",
+    "referrer-policy/gen/worker-classic.http-rp/no-referrer-when-downgrade",
+    "referrer-policy/gen/worker-classic.http-rp/origin",
+    "referrer-policy/gen/worker-classic.http-rp/origin-when-cross-origin",
+    "referrer-policy/gen/worker-classic.http-rp/same-origin",
+    "referrer-policy/gen/worker-classic.http-rp/strict-origin",
+    "referrer-policy/gen/worker-classic.http-rp/strict-origin-when-cross-origin",
+    "referrer-policy/gen/worker-classic.http-rp/unsafe-url",
+    "referrer-policy/gen/worker-classic.http-rp/unset",
+    "referrer-policy/gen/worker-module.http-rp/no-referrer",
+    "referrer-policy/gen/worker-module.http-rp/no-referrer-when-downgrade",
+    "referrer-policy/gen/worker-module.http-rp/origin",
+    "referrer-policy/gen/worker-module.http-rp/origin-when-cross-origin",
+    "referrer-policy/gen/worker-module.http-rp/same-origin",
+    "referrer-policy/gen/worker-module.http-rp/strict-origin",
+    "referrer-policy/gen/worker-module.http-rp/strict-origin-when-cross-origin",
+    "referrer-policy/gen/worker-module.http-rp/unsafe-url",
+    "referrer-policy/gen/worker-module.http-rp/unset",
 ];
 
 /// input-events corpus pinned upstream subset（M0 池 25 文件顶层全量）。
@@ -8557,6 +8579,13 @@ fn py_script_fetch_routes() -> &'static [PyScriptRoute] {
             matches: ScriptFetchMatch::Exact("common/security-features/subresource/script.py"),
             handle: route_script_subresource_script,
         },
+        // 刀rfworker（wptfyi-network DC-2 worker 通道）：scope/worker.py 臂——gen
+        // worker 源上下文页经 shim Worker 构造器 `__zw_fetch_script` 通道取回。
+        // Exact 全等谓词无遮蔽风险，随 security-features 族尾置。
+        PyScriptRoute {
+            matches: ScriptFetchMatch::Exact("common/security-features/scope/worker.py"),
+            handle: route_secfeat_scope_worker,
+        },
     ]
 }
 
@@ -9581,6 +9610,92 @@ fn route_script_subresource_script(
     // 别名前缀，此处按路径命中。
     // https://html.spec.whatwg.org/multipage/links.html#link-type-modulepreload
     Ok("globalThis.__zwScriptPyLoaded = (globalThis.__zwScriptPyLoaded || 0) + 1;".to_string())
+}
+
+/// 刀rfworker（wptfyi-network DC-2 worker 通道）——scope/worker.py 臂（gen worker
+/// 源上下文页经 shim Worker 构造器 `__zw_fetch_script` 通道取回；fetcher 契约仅
+/// 源码体，无 status/headers 通道）。上游 wptserve handler 逐字语义：查询
+/// `policyDeliveries` JSON 数组逐交付校验（meta → error 串；http-rp + key
+/// referrerPolicy → Referrer-Policy 响应头、mixedContent=opt-in /
+/// upgradeInsecureRequests=upgrade → CSP 响应头、余 key → error 串；余
+/// deliveryType → error 串——error 串经模板 `%(error)s` 落 worker 体
+/// onMessageFromParent 配置错回投 `{error}` 拒绝面）；`type=module` →
+/// `import "common.sub.js"`、缺省 classic → `importScripts("common.sub.js")`
+/// （commonjs URL = worker 请求自身 origin 拼资源路径——上游 request.url_parts
+/// 同源面）。Referrer-Policy/CSP 响应头在 fetcher 契约缺席：http-rp 政策交付不
+/// 入线缆（shim worker 无自身政策容器）——worker 脸判据的 referer 重算走 fetch
+/// 桥 [`route_security_features`] xhr.py 臂 `__zw_ws` 标记（引擎 part05
+/// WorkerGlobalScope.prototype.fetch / worker XHR 挂点追加），本臂仅承担模板体
+/// 与校验门。模板按盘上 scope/template/worker.js.template 原文填充（%(import)s/
+/// %(error)s 双占位，str replace 全量形同 Python % 格式化）。
+/// https://w3c.github.io/webappsec-referrer-policy/#guidance-for-workers
+fn route_secfeat_scope_worker(
+    ctx: &ScriptRouteCtx,
+    _env: &ScriptFetchEnv,
+    page_url: &str,
+    src: &str,
+    clean: &str,
+) -> Result<String, String> {
+    let query = src.split('?').nth(1).unwrap_or("");
+    let worker_type = wpt_query_value(query, "type").unwrap_or_else(|| "classic".to_string());
+    // origin 取页面锚（shim Worker 传原始构造参——invokeFromWorker 相对路径
+    // origin-absolute 形无 host；worker.py 请求本身与页同源，上游 request.url_parts
+    // = 页 origin 同口。`data:` wrapper 等非 http 页锚回落 case_page_url——
+    // route_script_subresource_script referrer_source 同法）。
+    let origin_base = if page_url.starts_with("http://") || page_url.starts_with("https://") {
+        page_url
+    } else {
+        ctx.case_page_url
+    };
+    let origin = match origin_base.split_once("://") {
+        Some((scheme, rest)) => {
+            let auth = rest.split(['/', '?', '#']).next().unwrap_or("");
+            if auth.is_empty() {
+                return Err(format!("scope/worker.py origin missing: {clean}"));
+            }
+            format!("{scheme}://{auth}")
+        }
+        None => return Err(format!("scope/worker.py origin missing: {clean}")),
+    };
+    let commonjs_url = format!("{origin}/common/security-features/resources/common.sub.js");
+    let import_line = if worker_type == "module" {
+        format!("import \"{commonjs_url}\";")
+    } else {
+        format!("importScripts(\"{commonjs_url}\");")
+    };
+    let mut error = String::new();
+    let raw_deliveries = wpt_query_value(query, "policyDeliveries").unwrap_or_else(|| "[]".to_string());
+    if let Ok(serde_json::Value::Array(deliveries)) = serde_json::from_str::<serde_json::Value>(&raw_deliveries) {
+        for delivery in &deliveries {
+            let delivery_type = delivery.get("deliveryType").and_then(|v| v.as_str()).unwrap_or("None");
+            match delivery_type {
+                "meta" => error = "<meta> cannot be used in WorkerGlobalScope".to_string(),
+                "http-rp" => {
+                    let key = delivery.get("key").and_then(|v| v.as_str());
+                    let value = delivery.get("value").and_then(|v| v.as_str());
+                    match (key, value) {
+                        // Referrer-Policy 响应头交付——script fetcher 无 headers
+                        // 通道（`__zw_ws` 路由重算面，臂注记）；校验门放行。
+                        (Some("referrerPolicy"), _) => {}
+                        (Some("mixedContent"), Some("opt-in")) => {}
+                        (Some("upgradeInsecureRequests"), Some("upgrade")) => {}
+                        (key, _) => {
+                            error = format!("invalid delivery key for http-rp: {}", key.unwrap_or("None"));
+                        }
+                    }
+                }
+                other => error = format!("invalid deliveryType: {other}"),
+            }
+        }
+    }
+    let template_path = ctx
+        .root
+        .join("common/security-features/scope/template/worker.js.template");
+    let template = std::fs::read_to_string(&template_path)
+        .map_err(|e| format!("template read failed: {} ({e})", template_path.display()))?;
+    Ok(template
+        .replace("%(import)s", &import_line)
+        .replace("%(error)s", &error))
 }
 
 #[derive(Default)]
