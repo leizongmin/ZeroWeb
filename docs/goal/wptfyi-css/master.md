@@ -3,7 +3,16 @@
 > - 近期 `k383` 长尾刀（`k383㊵ +2P`、`k383㊶ +6P`）单刀收益过低，而 `2026-12-15 → 2026-12-18` WPT 周报中 `css/css-color (-448)`、`css/css-flexbox (-341)`、`css/css-fonts (-249)` 合计回退 `-1,038`。**暂停 `<20P` 的单页长尾精修**。
 > - **优先事项（按 ROI 排序）**：
 >   1. **回退止血**：定位并修复 `css/css-color (-448)`、`css/css-flexbox (-341)`、`css/css-fonts (-249)` 的 12-15 → 12-18 回归。
->   2. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（覆盖 777/2,693，缺口 **6,267**）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
+>   2. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
+
+**2026-12-20 23:1x · 刀 k38354 实施收账＝runner iframe 依赖面解锁（`css_testharness_case_skipped` 撤 `<iframe` 整面跳过）＝census 102 页 net=+1,692P・两钉测＝commit **e738a5486**（孪生先手已推，blob 恒等）**
+
+- **勘形**：M0 起谓词 `source.contains("<iframe")` 整面跳过 102 页（25 目录，全部有 Makefile `testharness-*` 接线＝全量入账面）——当时 runner 无 iframe 文档管道；现 engine iframe 子文档物化＋跨文档样式/query 通道可用，attribute-case semantics/syntax solo 502P（163,170 字节）探针实证（.acceptance/wptfyi-css/NOTES-k38354-claim.md）。
+- **刀**：谓词终行撤除（`false`），模块头/函数头 doc 同步，35 号 fetch 脚本头 skip 清单同步（fetch 为目录级拉取，解锁全局生效含 CI）；钉测×2（`k38354_iframe_pages_enter_channel` 三页阳性＋`k38354_existing_exclusions_unchanged` 八类既有排除面阴性）。
+- **验证**：census 102 页（gen bin md5 `09f03bdf` 与探针 bin 恒等＝内容寻址构建互证）**P=1692 F=2030 T=7**＝净 **+1,692P**（此前 0P 记账面；.https 1 页既有规则排除、真零案页 1、7 T 页与基线等值）；跨二进制逐页恒等（前代解锁 bin `1a8f5a98` vs 终代，唯 random-computed 固有随机页例外＝corner-shape 前例同族）；控制页 3/3 字节恒等（第 4 控制页误选实为解锁页，base 空集/gen 34F 为预期解锁形非扰动）；gates：fmt rc=0、make test rc=2 红集恰 standing 1 红（r5396 neighbor_forms_unaffected 既有红，fail-fast 遮蔽 runner 段）、`-p zero-wpt-runner` 346P/0F 含两新钉、clippy rc=0。
+- **运维账**：①census `suite_of` dirname bug → ~40 嵌套子目录页 Unknown-command 全 VOID（首跑 5-6 分钟速率超预期＝VOID 红旗未先捕获）——修正为顶层目录取名＋solo 字节恒等复测后重发 ②前次化身 census double-spawn：run-1 完成 23:04:17 vs 本代 bin 覆盖 23:04:18.6＝1.6s 窗未撞（mtime 分代事后核实）③孪生先手 commit e738a5486 正文采 run-1 未修正账（net +1,157P/F=884/T=6，`suite_of` VOID 代）——修正账 **+1,692P/F=2030/T=7** 以本轮修正 census 为准（跨二进制恒等已证，face blob 冻结不重写）。
+- **伴随底数**：css-grid 腿（渲染流 abspos static-position 收割后首测）787 cases **P=13506 F=2827 T=0**（css-grid.json 3.5MB）——IMPORTANT 块缺口 6,267 已按此刷新。
+- **挂账（跨 lane，不属本流）**：querySelector `/* */` 注释解析 → DOM 流（crates/dom/src/query.rs，semantics.html 残余 620F 主根因）；@namespace inline CSSOM → css 流候选（cssom 探针 16F 同簇）。
 
 **2026-12-20 13:3x · 刀 k38353 实施收账＝数值族继承拷臂补全＋zoom 非继承勘误（csswg#10872）＝legs 268 页双臂 net=+140・P2F=0・style 钉 5＝commit **1e243eaec**（已推）**
 
