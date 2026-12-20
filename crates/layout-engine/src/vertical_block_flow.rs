@@ -312,15 +312,18 @@ fn fix_vertical_inline_block_child_leak(root: &mut LayoutBox, styles: &HashMap<N
 /// 行内轴）解析。taffy 各 sizing/stretch 臂均排除 float 子树（R4428 打架实证），容器
 /// style height auto 时行内基 indefinite → `height:75%` 塌 0
 ///（ortho-htb-alongside-vrl-floats 全族 float 不涂实证，006 破 5% 阈值）。
-/// 本 pass 在 taffy 终局后、float 定位前，按容器**已用**行内尺寸（content_height，
-/// fill 链终值）解析：float 75%×584=438、正交子 50%×584=292（Chromium 契约值）。
+/// 本 pass 在 taffy 终局后、float 定位前，按容器**已用**行内尺寸（content_height）
+/// 解析：definite 链（style height 非 Auto，ref 页 html height:100% +
+/// body calc(100%−16px) 模式）float 75%×584=438、正交子 50%×584=292。
+/// **indefinite 链不入臂**（刀⑪b 定谳修正：CB height Auto → % 高 indefinite →
+/// Chromium 渲染内容高，used fill 值不作 % 基——ortho 全族 test 页 body auto 高，
+/// 584 基解析画 146..438 大块 vs ref 表格 18..36 内容行，diff 反升 16..28% 实证；
+/// 内容高臂需竖排行含量测，FIXME 案驱动）。
 ///
-/// **default-off**（de-risking 基础设施，R885/R1350 先例）：仅解析尺寸不改定位，而
-/// 像素 gate 按 diff% 计——010 的 float 得高后于 junk 位可见涂色，diff 4.92%→5.26%
-/// 破阈值（family 子域 A/B 实证）；006/002/014 的 float 位 y≥584 出视口不涂色，
-/// diff 不动。刀⑪b 定位链（根/体 extent Σ 含 float + 混树列模型 + BFC fit）落地
-/// 后翻转 default-on，全族一并收敛。钉测经 [`resolve_vertical_child_pct_heights_inner`]
-/// 直调核心（env 无关，set_var 并行竞态前例同律）。
+/// **default-on**（刀⑪b 翻转）：定位链（[`heal_vertical_float_page_extent`] extent
+/// 修复 + `layout_floats_in_vertical_container_mixed` 混树列模型）已落地；无 % 高
+/// 样式页预扫描整臂跳过，indefinite 链 walk 门跳过，corpus family 态不变。
+/// kill-switch `ZW_VERT_CHILD_PCT_HEIGHT=0`。
 ///
 /// 限制：仅叶盒（子树已按 0 高布局，非叶需子树重测，FIXME 案驱动扩展）；
 /// box-sizing:border-box 域 FIXME（无 corpus 驱动，现按 content-box 语义）。
@@ -328,7 +331,7 @@ fn fix_vertical_inline_block_child_leak(root: &mut LayoutBox, styles: &HashMap<N
 /// 压力不动）；float-less 页不入臂（调用点 page_has_float 门）。
 /// opt-in 开关 `ZW_VERT_CHILD_PCT_HEIGHT=1`（default-off）。
 pub(crate) fn resolve_vertical_child_pct_heights(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
-    if std::env::var("ZW_VERT_CHILD_PCT_HEIGHT").as_deref() != Ok("1") {
+    if std::env::var("ZW_VERT_CHILD_PCT_HEIGHT").as_deref() == Ok("0") {
         return;
     }
     resolve_vertical_child_pct_heights_inner(root, styles);
@@ -336,8 +339,14 @@ pub(crate) fn resolve_vertical_child_pct_heights(root: &mut LayoutBox, styles: &
 
 /// env-free 核心（供单测直接调用，避免 set_var 在并行测试中的竞态——R4428 前例）。
 pub(crate) fn resolve_vertical_child_pct_heights_inner(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
-    fn walk(b: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
-        if b.writing_mode.is_vertical_block_flow() && b.content_height.is_finite() && b.content_height > 0.5 {
+    /// definite 链下行：仅容器 style height 非 Auto 时 % 子按已用行内值解析
+    /// （CSS2 §10.5：CB height Auto → % 高 indefinite → 按 auto 处理——Chromium
+    /// 对 indefinite 链渲染内容高，used fill 值不作 % 基；ortho-htb-alongside-
+    /// vrl-floats 全族 test 页 body auto 高判例：584 基解析把 float 画成 146..438
+    /// 大块，ref 表格单元实为 18..36 内容行高，diff 反升至 16..28%）。
+    fn walk(b: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>, definite: bool) {
+        if definite && b.writing_mode.is_vertical_block_flow() && b.content_height.is_finite() && b.content_height > 0.5
+        {
             let base = b.content_height;
             for c in &mut b.children {
                 if c.is_absolute || c.is_fixed {
@@ -363,10 +372,151 @@ pub(crate) fn resolve_vertical_child_pct_heights_inner(root: &mut LayoutBox, sty
             }
         }
         for c in &mut b.children {
-            walk(c, styles);
+            let child_definite = c
+                .node_id
+                .and_then(|id| styles.get(&id))
+                .is_some_and(|s| !matches!(s.height, LengthValue::Auto));
+            walk(c, styles, child_definite);
         }
     }
-    walk(root, styles);
+    let root_definite = root
+        .node_id
+        .and_then(|id| styles.get(&id))
+        .is_some_and(|s| !matches!(s.height, LengthValue::Auto));
+    walk(root, styles, root_definite);
+}
+
+/// 刀⑪b（CSS2 §10.3.3 块轴转置）：float 页 vertical 链**块轴 extent 修复**。
+/// taffy 交换帧 max-content 排除 float 子树（R4428）→ vrl 页根 extent = Σ 非 float
+/// 子（ortho-htb-alongside-vrl-floats-006 实证 html 440 = p + frame；px 变体 400 =
+/// 仅 float），body fill 垃圾 416——float 列模型与 paint 对位全部失真。本 pass 在
+/// taffy 终局后、float 定位前重建链上块轴尺寸：
+/// ① bottom-up max-content：vertical 容器 style width auto → Σ 子 margin-box 块轴
+///    extent（float/正交子并入——§10.3.3 max-content 不做 float 避让精化）；
+///    width 声明 definite（float 显式宽、img 替换尺寸等）直接用 taffy 现值。
+/// ② top-down shrink-to-fit：width = min(max-content, 父 content − 自身 margin)
+///   （§10.3.3 转置 = htb 块轴 auto 的 min(max-content, available) 同式；006 契约
+///   html min(824, 800)=800、body min(824, 784)=784、p min(300, 752)=300，Chromium
+///   oracle 006-ref 表格副本逐位反推）。
+/// 限制：仅页含 float（调用点 page_has_float 门）+ vertical wm + width:auto 盒；
+/// 写域收窄到**混合容器 + 祖先链**（`subtree_has_mixed`——直接子级 float 与流内
+/// 非 float 并存的盒及其 html/body 祖先链；纯浮子树/无 float 盒不动，写域外扩把
+/// text-line 零测量下推 rk503c6 float w 10→0、抢占列游标/根锚平移 float-contiguous
+/// 006/008 判例）；整页门 `all_floats_resolved`（indefinite 链页 % 塌 0，混树臂
+/// 自回退，heal 单独移 junk 位破 010 5.00% 贴阈判例）；float-less 页不入臂
+///（available-size-022 等既有根收缩域不动，刀⑨b 定谳非必需）；
+/// box-sizing:border-box 域 FIXME（无 corpus 驱动，现按 content-box 语义）。
+/// kill-switch `ZW_VERT_EXTENT_HEAL=0`。
+pub(crate) fn heal_vertical_float_page_extent(
+    root: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    icb_width: f32,
+) {
+    if std::env::var("ZW_VERT_EXTENT_HEAL").as_deref() == Ok("0") {
+        return;
+    }
+    heal_vertical_float_page_extent_inner(root, styles, icb_width);
+}
+
+/// env-free 核心（供单测直调，set_var 并行竞态前例同律——见
+/// [`resolve_vertical_child_pct_heights_inner`]）。
+pub(crate) fn heal_vertical_float_page_extent_inner(
+    root: &mut LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    icb_width: f32,
+) {
+    /// bottom-up 块轴 max-content（**margin-box** extent，两臂一致——assign 侧按
+    /// −margin 还原 border-box）：width auto 的 vertical 盒 = 自身 margin+frame +
+    /// Σ 流内子 margin-box（float/正交并入）；definite 用 taffy 现值。
+    fn max_content_block_extent(b: &LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) -> f32 {
+        let definite = b
+            .node_id
+            .and_then(|id| styles.get(&id))
+            .is_none_or(|s| !matches!(s.width, LengthValue::Auto));
+        if definite {
+            return b.margin_left + b.width + b.margin_right;
+        }
+        let mut sum =
+            b.margin_left + b.margin_right + b.border_left + b.border_right + b.padding_left + b.padding_right;
+        for c in &b.children {
+            if c.is_absolute || c.is_fixed {
+                continue;
+            }
+            sum += max_content_block_extent(c, styles);
+        }
+        sum
+    }
+    /// 病域门（盒级）：本盒**直接子级**流内 float 与非 float 并存（混合容器）
+    /// ——混树列模型臂的消费域。
+    fn direct_mixed(b: &LayoutBox) -> bool {
+        let mut has_float = false;
+        let mut has_inflow = false;
+        for c in &b.children {
+            if c.is_absolute || c.is_fixed {
+                continue;
+            }
+            if !matches!(c.float, FloatValue::None) {
+                has_float = true;
+            } else {
+                has_inflow = true;
+            }
+        }
+        has_float && has_inflow
+    }
+    /// 子树含混合容器（含本盒）——写域（混合容器自身 + 祖先链 html/body）。
+    /// float 子树内部文本不构成混树（float-contiguous 判例：body(p+div)→div(4
+    /// float img) 纯浮子树，root 链误写会平移 R4455 根锚、整页错位 7.78%/6.99%）；
+    /// 无 float 后代的盒 taffy 现值可信（rk503c6 判例）。
+    fn subtree_has_mixed(b: &LayoutBox) -> bool {
+        if direct_mixed(b) {
+            return true;
+        }
+        b.children
+            .iter()
+            .any(|c| !c.is_absolute && !c.is_fixed && subtree_has_mixed(c))
+    }
+    /// 全局面：树内所有 float 盒高已解析（>0.5）。indefinite 链页（% 塌 0）混树
+    /// 列模型臂自回退，heal 单独移 junk 位反而破 010（5.00% 贴阈判例）——整页跳过。
+    fn all_floats_resolved(b: &LayoutBox) -> bool {
+        for c in &b.children {
+            if c.is_absolute || c.is_fixed {
+                continue;
+            }
+            if !matches!(c.float, FloatValue::None) && c.height <= 0.5 {
+                return false;
+            }
+            if !all_floats_resolved(c) {
+                return false;
+            }
+        }
+        true
+    }
+    if !subtree_has_mixed(root) || !all_floats_resolved(root) {
+        return;
+    }
+    /// top-down shrink-to-fit：min(max-content, 父 content − 自身 margin)。
+    fn assign(b: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>, avail: f32) {
+        if b.writing_mode.is_vertical_block_flow() && b.node_id.is_some() {
+            let is_auto = b
+                .node_id
+                .and_then(|id| styles.get(&id))
+                .is_some_and(|s| matches!(s.width, LengthValue::Auto));
+            if is_auto && subtree_has_mixed(b) {
+                let want = max_content_block_extent(b, styles) - b.margin_left - b.margin_right;
+                let new_w = want.min(avail).max(0.0);
+                if new_w.is_finite() && (b.width - new_w).abs() > 0.5 {
+                    let frame = b.border_left + b.border_right + b.padding_left + b.padding_right;
+                    b.width = new_w;
+                    b.content_width = (new_w - frame).max(0.0);
+                }
+            }
+        }
+        for c in &mut b.children {
+            let child_avail = b.content_width - c.margin_left - c.margin_right;
+            assign(c, styles, child_avail);
+        }
+    }
+    assign(root, styles, icb_width);
 }
 
 /// R4455：vrl **根盒**右缘就位。

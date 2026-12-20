@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
-use zero_css_parser::values::{ColorValue, DisplayValue, FlexDirectionValue, FloatValue, LengthValue};
+use zero_css_parser::values::{ClearValue, ColorValue, DisplayValue, FlexDirectionValue, FloatValue, LengthValue};
 use zero_dom::{Document, NodeId};
 use zero_style_system::property::types::{BorderStyleValue, JustifyItemsValue, JustifySelfValue};
 use zero_style_system::{ComputedStyle, WritingModeValue};
@@ -2321,13 +2321,6 @@ fn layout_floats_in_vertical_container(
     {
         return false;
     }
-    if box_node
-        .node_id
-        .and_then(|id| styles.get(&id))
-        .is_none_or(|s| matches!(s.height, LengthValue::Auto))
-    {
-        return false;
-    }
     let mut floats = Vec::new();
     let mut in_flow_count = 0usize;
     for (i, c) in box_node.children.iter().enumerate() {
@@ -2339,9 +2332,22 @@ fn layout_floats_in_vertical_container(
             floats.push(i);
         }
     }
-    // 纯浮树域门：任一流内子非 float（文本/块级）→ 整树回退旧行为（混合树
-    // 未支持，extent 写回会扰动文本流——见函数 doc FIXME(mixed)）。
-    if floats.is_empty() || floats.len() != in_flow_count {
+    // 纯浮树域门：任一流内子非 float（文本/块级）→ 混树列模型臂（刀⑪b）；臂内
+    // 门不匹配再回退旧行为（extent 写回只对纯浮树——混合树写回会扰动文本流）。
+    // 混树臂先于 height-definite 门 dispatch：auto 高容器在列（列 fit 边界按已用
+    // 行内 extent = content_height，fill 链终值——ortho-htb-alongside-vrl-floats
+    // body auto 高判例）。
+    if floats.is_empty() {
+        return false;
+    }
+    if floats.len() != in_flow_count {
+        return layout_floats_in_vertical_container_mixed(box_node, styles, clamp_content_rel, content_y_offset);
+    }
+    if box_node
+        .node_id
+        .and_then(|id| styles.get(&id))
+        .is_none_or(|s| matches!(s.height, LengthValue::Auto))
+    {
         return false;
     }
     let is_left = matches!(box_node.children[floats[0]].float, FloatValue::Left);
@@ -2428,6 +2434,202 @@ fn layout_floats_in_vertical_container(
         if !vrl {
             col_left += *w;
         }
+    }
+    true
+}
+
+/// 刀⑪b 混树列模型：vertical 容器内 float 与流内块混排（ortho-htb-alongside-vrl-
+/// floats 全族：p + float 列带 + 正交 BFC 子，006 Chromium oracle 逐位反推）。
+///
+/// §9.5 块轴转置模型：
+/// · 块游标（vrl 自 content 右缘递减 / vlr 自左缘累加）被 float 前的流内块级子
+///   margin-box 消费；
+/// · §8.3.1 转置：首流内块与容器的块轴起始 margin 折叠出容器外——折叠差 delta =
+///   max(容器 margin, 首子 margin) − 容器 margin 使流内落位整体移 delta（容器盒
+///   本身未按折叠重锚的补偿；容器盒重锚域 FIXME）；
+/// · float 列：clear（物理 left = 块轴向新列）或行内余量不足换新列；列自首列种子
+///   向 block-end 连续推进，列宽 = 列内 max margin-box 宽，行内游标累加；
+/// · float 后的流内**正交**子（BFC 根）：§9.5 earliest-float fit——按列建立序扫描，
+///   首个「行内剩余 ≥ 盒行内 extent 且 列宽+列左缘 ≥ 盒块轴 extent」的列，盒贴该
+///   列 block-end 缘、y = 列尾（006：orange 292 入 blue 列 y=146 契约）。
+///
+/// 前置依赖：float 高已解析（刀⑪a `ZW_VERT_CHILD_PCT_HEIGHT`）——outer_h ≤ 0 junk
+/// 防御回退（arm 随翻转自激活）；float 后**同 wm** 流内盒不入臂（IFC 环绕域 FIXME，
+/// 回退旧行为保真）；float:Right 列向 FIXME（家族全 left）；BFC 不 fit 时盒保留
+/// taffy 位 FIXME。kill-switch `ZW_VERT_FLOAT_MIXED=0`。
+fn layout_floats_in_vertical_container_mixed(
+    box_node: &mut LayoutBox,
+    _styles: &HashMap<NodeId, ComputedStyle>,
+    clamp_content_rel: bool,
+    content_y_offset: f32,
+) -> bool {
+    if std::env::var("ZW_VERT_FLOAT_MIXED").as_deref() == Ok("0") {
+        return false;
+    }
+    if !matches!(
+        box_node.writing_mode,
+        WritingModeValue::VerticalRl | WritingModeValue::VerticalLr
+    ) || box_node.writing_mode_sideways_lr
+    {
+        return false;
+    }
+    let vrl = matches!(box_node.writing_mode, WritingModeValue::VerticalRl);
+    let content_h = box_node.content_height.max(0.0);
+    if !box_node.content_height.is_finite() || content_h <= 0.5 {
+        return false;
+    }
+    // 趟 1：扫描分配（不动树）。cols 创建序：[(child_idx, border_y)]；col_widths[k]
+    // 为创建中列当前 max outer_w（封口即终值）；col_seed = 首列 block-start 缘 =
+    // 当时的块游标（后续列由 pass 2 按列宽链推——列连续无 gap，006 契约）。
+    let mut cols: Vec<Vec<(usize, f32)>> = Vec::new();
+    let mut col_widths: Vec<f32> = Vec::new();
+    let mut col_y_ends: Vec<f32> = Vec::new();
+    let mut col_seed = 0.0f32;
+    let mut placements: Vec<(usize, f32, f32)> = Vec::new();
+    let mut cursor = if vrl { box_node.content_width.max(0.0) } else { 0.0 };
+    let mut first_inflow = true;
+    let mut any_float = false;
+    for (i, c) in box_node.children.iter().enumerate() {
+        if c.is_absolute || c.is_fixed {
+            continue;
+        }
+        let outer_w = c.margin_left + c.width + c.margin_right;
+        let outer_h = c.margin_top + c.height + c.margin_bottom;
+        if matches!(c.float, FloatValue::Left | FloatValue::Right) {
+            // float:Right 列向（vrl 向 block-start 推进）未建模——回退旧行为。
+            if matches!(c.float, FloatValue::Right) {
+                return false;
+            }
+            if !outer_h.is_finite() || !outer_w.is_finite() || outer_h <= 0.0 || outer_w <= 0.0 {
+                return false;
+            }
+            // clear 物理 left/both → 块轴向新列（vlr 镜像同语义；物理 right 单独 FIXME）。
+            // 首 float 无条件建列（列 0 = block-start 缘，col_seed 记游标）。
+            let cleared = matches!(c.clear, ClearValue::Left | ClearValue::Both);
+            let cur_y_end = col_y_ends.last().copied().unwrap_or(0.0);
+            let need_new_col = cols.is_empty() || cleared || cur_y_end + outer_h > content_h + 0.5;
+            if need_new_col {
+                if cols.is_empty() {
+                    col_seed = cursor;
+                }
+                cols.push(Vec::new());
+                col_widths.push(0.0);
+                col_y_ends.push(0.0);
+            }
+            let border_y = col_y_ends.last_mut().expect("列已建");
+            let by = *border_y + c.margin_top;
+            *border_y += outer_h;
+            let k = cols.len() - 1;
+            cols[k].push((i, by));
+            col_widths[k] = col_widths[k].max(outer_w);
+            any_float = true;
+            continue;
+        }
+        // 流内盒：仅块级子入臂；行内子回退旧行为（IFC 域）。
+        if !c.is_block_level {
+            return false;
+        }
+        if !any_float {
+            // 常规流块：消费块游标。首子块起始 margin 折叠出容器外（§8.3.1 转置）：
+            // 不消费首子 margin，落位整体移折叠差 delta（仅同轴 vertical 子参与——
+            // 正交首子的块起始 margin 在行内轴，不入折叠）。
+            let x;
+            if first_inflow {
+                if c.writing_mode.is_vertical_block_flow() {
+                    let (cb_start, child_start) = if vrl {
+                        (box_node.margin_right, c.margin_right)
+                    } else {
+                        (box_node.margin_left, c.margin_left)
+                    };
+                    let delta = (cb_start.max(child_start) - cb_start).max(0.0);
+                    cursor = if vrl { cursor - delta } else { cursor + delta };
+                }
+                x = if vrl { cursor - c.width } else { cursor };
+                cursor = if vrl {
+                    x - c.margin_left
+                } else {
+                    x + c.width + c.margin_right
+                };
+                first_inflow = false;
+            } else {
+                x = if vrl {
+                    cursor - c.margin_right - c.width
+                } else {
+                    cursor + c.margin_left
+                };
+                cursor = if vrl {
+                    x - c.margin_left
+                } else {
+                    x + c.width + c.margin_right
+                };
+            }
+            if !x.is_finite() || !cursor.is_finite() {
+                return false;
+            }
+            let y = if clamp_content_rel {
+                c.margin_top
+            } else {
+                content_y_offset + c.margin_top
+            };
+            placements.push((i, x, y));
+            continue;
+        }
+        // float 后流内盒：同 wm（非 BFC）→ IFC 环绕域 FIXME，回退旧行为保真。
+        if c.writing_mode.is_vertical_block_flow() {
+            return false;
+        }
+        // 正交 BFC 子：§9.5 earliest-float fit（行内 extent = outer_h）。
+        if !outer_h.is_finite() || !outer_w.is_finite() {
+            return false;
+        }
+        if outer_h <= 0.5 {
+            // 高未解析（刀⑪a 未翻转）→ 不落位（arm 随翻转自激活，default-off 像素态不变）。
+            continue;
+        }
+        let mut sum_w = 0.0f32;
+        for k in 0..cols.len() {
+            let col_left = if vrl {
+                col_seed - sum_w - col_widths[k]
+            } else {
+                col_seed + sum_w
+            };
+            let free = content_h - col_y_ends[k];
+            // 盒可向 block-end 侧空域悬出：允许宽 = 列宽 + 列左缘以远空域。
+            let allow_w = col_widths[k] + col_left.max(0.0);
+            if free >= outer_h - 0.5 && allow_w >= outer_w - 0.5 {
+                let y = col_y_ends[k] + c.margin_top;
+                let y = if clamp_content_rel { y } else { content_y_offset + y };
+                placements.push((i, col_left + c.margin_left, y));
+                break;
+            }
+            sum_w += col_widths[k];
+        }
+        // 无列可容（§9.5 不 fit）→ 盒保留 taffy 位 FIXME（后续案驱动）。
+    }
+    if !any_float {
+        return false;
+    }
+    // 趟 2：float 列落位。列 block-end 缘链推（首列种子向 block-end 连续）。
+    let mut col_edge = col_seed;
+    for (k, col) in cols.iter().enumerate() {
+        let w = col_widths[k];
+        let col_left = if vrl { col_edge - w } else { col_edge };
+        for &(i, border_y) in col {
+            let c = &mut box_node.children[i];
+            c.x = col_left + c.margin_left;
+            c.y = if clamp_content_rel {
+                border_y
+            } else {
+                content_y_offset + border_y
+            };
+        }
+        col_edge = if vrl { col_edge - w } else { col_edge + w };
+    }
+    // 趟 3：流内块 / BFC fit 落位。
+    for (i, x, y) in placements {
+        let c = &mut box_node.children[i];
+        c.x = x;
+        c.y = y;
     }
     true
 }

@@ -1605,15 +1605,26 @@ impl LayoutEngine {
         let __probe_wf = layout_probe::stage_start();
         let page_has_float = styles.values().any(|s| !matches!(s.float, FloatValue::None));
         if page_has_float {
-            // 刀⑪a（css-writing-modes-3 §5 + CSS2 §10.5 转置）：vertical 容器内 float/正交
-            // 子的 % 物理高（容器行内轴）解析——taffy 各臂排除 float 子树，容器 style
-            // height auto 时行内基 indefinite → height:75% 塌 0
-            //（ortho-htb-alongside-vrl-floats 全族实证）。按容器已用行内尺寸解析。
-            // **default-off**（010 得高后 junk 位可见涂色 diff 破阈值，定位链刀⑪b 落地后
-            // 翻转）；opt-in `ZW_VERT_CHILD_PCT_HEIGHT=1`。预扫描：页内无 % 高样式整臂跳过。
+            // 刀⑪a/b（css-writing-modes-3 §5 + CSS2 §10.5 转置）：vertical 容器内 float/正交
+            // 子的 % 物理高（容器行内轴）解析——taffy 各臂排除 float 子树，行内基
+            // indefinite → height:75% 塌 0。**definite 链**（容器 style height 非 Auto，
+            // ref 页 html height:100% + body calc 模式）按已用行内尺寸解析；
+            // indefinite 链不入臂（CB auto → % 高 indefinite，Chromium 渲染内容高，
+            // used fill 值不作 % 基——ortho 全族 diff 反升 16..28% 实证）。
+            // **default-on**；kill-switch `ZW_VERT_CHILD_PCT_HEIGHT=0`。
+            // 预扫描：页内无 % 高样式整臂跳过。先于 extent heal（heal 病域门消费
+            // 解析后的 float 高）。
             if styles.values().any(|s| matches!(s.height, LengthValue::Percentage(_))) {
                 crate::vertical_block_flow::resolve_vertical_child_pct_heights(&mut root_box, styles);
             }
+            // 刀⑪b（CSS2 §10.3.3 块轴转置）：float 页 vertical 链块轴 extent 修复——
+            // taffy max-content 排除 float 子树（R4428），vrl 混合树页根 extent 垃圾
+            // （006 html 440/body 416），float 列模型与 paint 对位失真。bottom-up Σ
+            // 子 margin-box（float/正交并入）+ top-down min(max-content, available)
+            // 重建。病域门：混合树 + float 高已解析（见 heal_target）；须先于 float
+            // 定位（列游标消费修复后的 p/体 extent）。
+            // kill-switch `ZW_VERT_EXTENT_HEAL=0`。
+            crate::vertical_block_flow::heal_vertical_float_page_extent(&mut root_box, styles, self.viewport_width);
             // 5a.2（R4226，css22 §17.5.2.2 + §9.5）：float 表格 sizing 预 pass——float 定位
             // （本步）早于全量表布局（step 8），float:table 的表盒此时仍是 specified 宽
             //（taffy 按 CSS width 分配），§17.5.2.2 used width = max(specified, min-content)
