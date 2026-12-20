@@ -1,12 +1,14 @@
-//! rk520d 刀⑪a/b 钉测（css-writing-modes-3 §5 definite inline sizes + CSS2 §10.5 转置）：
-//! **definite 链**（body height 显式 px——ref 页 html height:100% + body
-//! calc(100%−16px) 同构）vertical 容器内 float 子 / 正交流子的 % 物理高按容器
-//! **已用**行内尺寸解析：body 行内 584（ICB 600 − margin 16）→ 75%=438 / 25%=146
-//! / 50%=292。taffy 各 sizing/stretch 臂排除 float 子树（R4428）→ % 塌 0。
-//! **indefinite 链不入臂**（刀⑪b 定谳修正，`rk520f` 锚）：CB height Auto → % 高
-//! indefinite → Chromium 渲染内容高，used fill 值不作 % 基（ortho 全族 test 页
-//! body auto 高，584 基解析 diff 反升 16..28% 实证）；内容高臂需竖排行含量测 FIXME。
-//! 定位链（extent heal + 混树列模型）刀⑪b 落地，default-on。
+//! rk520d 刀⑪a/c 钉测（css-writing-modes-3 §5 definite inline sizes + §8.4 fill 链
+//! + CSS2 §10.5 转置）：vertical 容器内 float 子 / 正交流子的 % 物理高按容器
+//! **已用**行内尺寸解析。**definite 链两形同值**：① body height 显式 px
+//!（ref 页 html height:100% + body calc(100%−16px) 同构）→ 584（ICB 600 − margin
+//! 16）；② **fill 链**（刀⑪c，body height Auto）：vrl 块级盒 height = 行内轴，
+//! Auto = fill → html 600、body 584（taffy 交换帧 width 槽 fill 实证）→ 同 584。
+//! 75%=438 / 25%=146 / 50%=292。taffy 各 sizing/stretch 臂排除 float 子树（R4428）
+//! → 修前 % 塌 0。§8.4 shrink-to-fit 容器（float/abspos/inline-block）不入 fill 臂；
+//! htb 父下正交竖排盒 height 槽 content 尺寸非 fill 亦不入。真 indefinite 域
+//!（float 行内含量测缺位）FIXME 案驱动。定位链（extent heal + 混树列模型）刀⑪b
+//! 落地，default-on。
 
 /// 布局 inline HTML 并取指定 id 盒（视口 800×600，生产默认路径）。
 fn rk520d_box(html: &str, css: &str, id: &str) -> crate::types::LayoutBox {
@@ -82,20 +84,21 @@ fn rk520d_vrl_float_pct_height_resolves_used_inline_chain() {
 }
 
 #[test]
-fn rk520f_indefinite_chain_pct_height_not_resolved() {
-    // 刀⑪b 定谳锚：indefinite 链（body height auto）% 高不入臂——used fill 值
-    // （584）不作 % 基（Chromium 渲染内容高；584 基解析画大块，ortho 全族 diff
-    // 反升实证）。taffy 现值维持（% × indefinite 塌 0——内容高臂落地前的既有态）。
-    for id in [
-        "tall-fuchsia-float",
-        "second-blue-float",
-        "third-olive-float-with-clear",
-        "fourth-fuchsia-float-with-clear",
+fn rk520f_fill_chain_pct_height_resolves_used_inline() {
+    // 刀⑪c fill 链锚（css-writing-modes-3 §8.4）：body height Auto 的 vrl 页，
+    // 行内轴 fill → html 600 / body 584 used 值 definite → float % 按 584 解析
+    //（与显式 584 的 rk520d 同值；006 Chromium ref 带 25%×584=146 逐位同构——
+    // 刀⑪b 期「indefinite 链渲内容高」前提证伪，ref PNG 本引擎渲表格 % 塌内容行）。
+    for (id, expect) in [
+        ("tall-fuchsia-float", 438.0),
+        ("second-blue-float", 146.0),
+        ("third-olive-float-with-clear", 292.0),
+        ("fourth-fuchsia-float-with-clear", 438.0),
     ] {
         let b = rk520d_box(RK520D_HTML, RK520D_INDEFINITE_CSS, id);
         assert!(
-            b.height.abs() < 0.5,
-            "{id} indefinite 链应维持 taffy 现值 h=0（不入 % 臂），实测 {}",
+            (b.height - expect).abs() < 0.5,
+            "{id} fill 链高＝{expect}（% × fill 584），实测 {}",
             b.height
         );
     }

@@ -299,7 +299,7 @@ fn pre_size_float_tables(
             .and_then(|id| styles.get(&id))
             .is_some_and(|s| matches!(s.display, DisplayValue::Table | DisplayValue::InlineTable))
     {
-        crate::table::adjust_table_layout_with_fonts(b, doc, styles, inline_fonts);
+        crate::table::adjust_table_layout_with_fonts(b, doc, styles, inline_fonts, None);
     }
 }
 
@@ -1605,12 +1605,13 @@ impl LayoutEngine {
         let __probe_wf = layout_probe::stage_start();
         let page_has_float = styles.values().any(|s| !matches!(s.float, FloatValue::None));
         if page_has_float {
-            // 刀⑪a/b（css-writing-modes-3 §5 + CSS2 §10.5 转置）：vertical 容器内 float/正交
+            // 刀⑪a/c（css-writing-modes-3 §5/§8.4 + CSS2 §10.5 转置）：vertical 容器内 float/正交
             // 子的 % 物理高（容器行内轴）解析——taffy 各臂排除 float 子树，行内基
-            // indefinite → height:75% 塌 0。**definite 链**（容器 style height 非 Auto，
-            // ref 页 html height:100% + body calc 模式）按已用行内尺寸解析；
-            // indefinite 链不入臂（CB auto → % 高 indefinite，Chromium 渲染内容高，
-            // used fill 值不作 % 基——ortho 全族 diff 反升 16..28% 实证）。
+            // indefinite → height:75% 塌 0。**definite 链两形**：① style height 非 Auto
+            //（ref 页 html height:100% + body calc 模式）；② fill 链（刀⑪c）：vrl 块级
+            // 盒 height = 行内轴，Auto = fill → html 600/body 584 used 值 definite
+            //（006 Chromium ref 带 25%×584=146 同构）。§8.4 shrink-to-fit 容器
+            //（float/abspos/inline-block）与 htb 父下正交盒不入 fill 臂。
             // **default-on**；kill-switch `ZW_VERT_CHILD_PCT_HEIGHT=0`。
             // 预扫描：页内无 % 高样式整臂跳过。先于 extent heal（heal 病域门消费
             // 解析后的 float 高）。
@@ -1745,7 +1746,14 @@ impl LayoutEngine {
         // T112 探针量测面④：表家族 walk 分组计时（步 8 + 8.5）。
         let __probe_wt = layout_probe::stage_start();
         let inline_fonts = self.inline_font_context(&font_overrides);
-        crate::table::adjust_table_layout_with_fonts(&mut root_box, doc, styles, inline_fonts);
+        // 刀⑪d：页根 CB = ICB content 高（视口，恒 definite）——%/calc 根链门种子。
+        crate::table::adjust_table_layout_with_fonts(
+            &mut root_box,
+            doc,
+            styles,
+            inline_fonts,
+            Some(self.viewport_height),
+        );
         // R6926（k383㉝）：flex 基线组内 table 根项真基线重对齐——taffy 布局期
         // 基线消费用的伪深度（垃圾高度）在此按已调整表几何修正。
         crate::flex_table_baseline::adjust_flex_table_baseline_groups(&mut root_box, doc, styles);
@@ -2596,7 +2604,13 @@ impl LayoutEngine {
                 .is_some_and(is_fixed_cb_containment);
         adjust_fixed_to_viewport(&mut root_box, 0.0, 0.0, styles, root_under_containment);
         // margin 折叠由 taffy 0.7 内置处理
-        crate::table::adjust_table_layout_with_fonts(&mut root_box, doc, styles, inline_fonts);
+        crate::table::adjust_table_layout_with_fonts(
+            &mut root_box,
+            doc,
+            styles,
+            inline_fonts,
+            Some(self.viewport_height),
+        );
         // R6926（k383㉝）：同全量路径——增量布局后的 flex 基线组重对齐。
         crate::flex_table_baseline::adjust_flex_table_baseline_groups(&mut root_box, doc, styles);
         // R6944（k383㊶）：同全量路径——增量布局后的 flex fieldset 基线组重对齐。

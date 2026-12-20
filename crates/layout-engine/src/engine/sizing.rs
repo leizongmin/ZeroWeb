@@ -3734,7 +3734,30 @@ impl LayoutEngine {
                             //（taffy abspos 定位方程），下方 non-Px 折算重写（在 parent 语境
                             // resolve）会污染它（semi-replaced-stretch-* 的 calc(100%-6px)
                             // 被误改写 → h=0）。
-                            let resolved = resolve_sizing_definite_real_length(other, s);
+                            // 刀⑪d（css-values-4 §calc + CSS2 §10.5）：含 % 的 calc 高在
+                            // CB 明确时按 CB content 高为百分比基求值——ref 页链形 html
+                            // height:100%（ICB definite）→ body calc(100%−16px) → 584
+                            //（ortho-htb-alongside-vrl-floats-006-ref 146px 带的链根）。
+                            // CB 不明确维持 None（§10.5 compute-to-auto 语义不变）；
+                            // abspos 仍不触达（外层 gate 的 abs 臂仅 definite real length）。
+                            // 注：resolve_sizing_definite_real_length 对含 % 的 calc
+                            // 经 resolve_length 回退产出 Some(0)（% 无基回退 0，负值
+                            // clamp），非 None——basis 臂必须**前置**，or_else 永不触达。
+                            // abspos 维持旧路径（own calc 高归 taffy CB 链，R4065）。
+                            let resolved = if !is_abs {
+                                if let LengthValue::Calc(expr) = other {
+                                    cb_definite
+                                        .and_then(|cbh| {
+                                            zero_css_parser::values::eval_calc(expr, Some(cbh as f64))
+                                                .map(|v| v.max(0.0) as f32)
+                                        })
+                                        .or_else(|| resolve_sizing_definite_real_length(other, s))
+                                } else {
+                                    resolve_sizing_definite_real_length(other, s)
+                                }
+                            } else {
+                                resolve_sizing_definite_real_length(other, s)
+                            };
                             my_definite = resolved;
                             if !is_abs && let Some(v) = resolved {
                                 let pb = b.padding_top + b.padding_bottom + b.border_top + b.border_bottom;

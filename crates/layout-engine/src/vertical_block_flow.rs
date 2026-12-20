@@ -315,21 +315,30 @@ fn fix_vertical_inline_block_child_leak(root: &mut LayoutBox, styles: &HashMap<N
 /// 本 pass 在 taffy 终局后、float 定位前，按容器**已用**行内尺寸（content_height）
 /// 解析：definite 链（style height 非 Auto，ref 页 html height:100% +
 /// body calc(100%−16px) 模式）float 75%×584=438、正交子 50%×584=292。
-/// **indefinite 链不入臂**（刀⑪b 定谳修正：CB height Auto → % 高 indefinite →
-/// Chromium 渲染内容高，used fill 值不作 % 基——ortho 全族 test 页 body auto 高，
-/// 584 基解析画 146..438 大块 vs ref 表格 18..36 内容行，diff 反升 16..28% 实证；
-/// 内容高臂需竖排行含量测，FIXME 案驱动）。
+///
+/// 刀⑪c **fill 链臂**（css-writing-modes-3 §8.4）：vrl body height Auto ≠ indefinite
+/// ——vertical 块级盒的 height 是**行内轴**，Auto = fill 包含块行内 extent（ICB 600
+/// → html 600 → body 584，taffy 交换帧 width 槽已 fill 实证）→ **used 值 definite**
+/// → % 子按 fill 值解析（006 Chromium 契约 75%=438/25%=146/50%=292，ref 表格带
+/// 25%×584=146 逐位同构）。fill 臂限 viv 链（父亦 vertical——帧转置 fill 才落在
+/// height 槽；htb 父下正交竖排盒 auto 高 = content 尺寸非 fill，不作 % 基）且排除
+/// §8.4 shrink-to-fit 容器（float/abspos/inline-block——自身 used 高 content 派生，
+/// 子 % indefinite，rk503c6 float 容器判例）。刀⑪b 期「indefinite 链不入臂」门由
+/// 本臂替代：旧门把 fill-definite 误判 indefinite（584 前提证伪案——ref PNG 本引擎
+/// 渲、表格 % 高塌内容行；Chromium ref 带实为 146 band，见
+/// docs/learnings/bugs/2026-12/2026-12-20-ref-png-contract-needs-engine-render-proof.md）。
+/// 真 indefinite 域（§8.4 例外容器子树 + float 行内含量测缺位）维持 taffy 现值，
+/// FIXME 行含量测案驱动。
 ///
 /// **default-on**（刀⑪b 翻转）：定位链（[`heal_vertical_float_page_extent`] extent
 /// 修复 + `layout_floats_in_vertical_container_mixed` 混树列模型）已落地；无 % 高
-/// 样式页预扫描整臂跳过，indefinite 链 walk 门跳过，corpus family 态不变。
+/// 样式页预扫描整臂跳过，非 fill 链 walk 门跳过，corpus family 态不变。
 /// kill-switch `ZW_VERT_CHILD_PCT_HEIGHT=0`。
 ///
 /// 限制：仅叶盒（子树已按 0 高布局，非叶需子树重测，FIXME 案驱动扩展）；
 /// box-sizing:border-box 域 FIXME（无 corpus 驱动，现按 content-box 语义）。
 /// 同 wm 流内非 float 子的 % 高不入臂（css-writing-modes 同 definite 读法，无语料
 /// 压力不动）；float-less 页不入臂（调用点 page_has_float 门）。
-/// opt-in 开关 `ZW_VERT_CHILD_PCT_HEIGHT=1`（default-off）。
 pub(crate) fn resolve_vertical_child_pct_heights(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
     if std::env::var("ZW_VERT_CHILD_PCT_HEIGHT").as_deref() == Ok("0") {
         return;
@@ -339,12 +348,9 @@ pub(crate) fn resolve_vertical_child_pct_heights(root: &mut LayoutBox, styles: &
 
 /// env-free 核心（供单测直接调用，避免 set_var 在并行测试中的竞态——R4428 前例）。
 pub(crate) fn resolve_vertical_child_pct_heights_inner(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
-    /// definite 链下行：仅容器 style height 非 Auto 时 % 子按已用行内值解析
-    /// （CSS2 §10.5：CB height Auto → % 高 indefinite → 按 auto 处理——Chromium
-    /// 对 indefinite 链渲染内容高，used fill 值不作 % 基；ortho-htb-alongside-
-    /// vrl-floats 全族 test 页 body auto 高判例：584 基解析把 float 画成 146..438
-    /// 大块，ref 表格单元实为 18..36 内容行高，diff 反升至 16..28%）。
-    fn walk(b: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>, definite: bool) {
+    /// definite 链下行：容器行内 extent definite（style 显式或刀⑪c fill 链）时
+    /// % 子按已用行内值解析（CSS2 §10.5 转置 + css-writing-modes-3 §8.4）。
+    fn walk(b: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>, definite: bool, chain_vertical: bool) {
         if definite && b.writing_mode.is_vertical_block_flow() && b.content_height.is_finite() && b.content_height > 0.5
         {
             let base = b.content_height;
@@ -372,18 +378,38 @@ pub(crate) fn resolve_vertical_child_pct_heights_inner(root: &mut LayoutBox, sty
             }
         }
         for c in &mut b.children {
-            let child_definite = c
+            // 刀⑪c fill 链臂（css-writing-modes-3 §8.4）：viv 链内 vertical 块级盒
+            // height Auto = 行内轴 fill → used 值 definite。§8.4 shrink-to-fit 例外
+            //（float/abspos/inline-block）不入臂；htb 父下正交竖排盒（链断）不入臂
+            //（其 height 槽 content 尺寸非 fill）。
+            let style_definite = c
                 .node_id
                 .and_then(|id| styles.get(&id))
                 .is_some_and(|s| !matches!(s.height, LengthValue::Auto));
-            walk(c, styles, child_definite);
+            let child_vertical = c.writing_mode.is_vertical_block_flow();
+            let fill_definite = !style_definite
+                && chain_vertical
+                && child_vertical
+                && matches!(c.float, FloatValue::None)
+                && !c.is_absolute
+                && !c.is_fixed
+                && c.content_height.is_finite()
+                && c.content_height > 0.5
+                && c.node_id
+                    .and_then(|id| styles.get(&id))
+                    .is_some_and(|s| matches!(s.display, DisplayValue::Block));
+            walk(c, styles, style_definite || fill_definite, child_vertical);
         }
     }
-    let root_definite = root
-        .node_id
-        .and_then(|id| styles.get(&id))
-        .is_some_and(|s| !matches!(s.height, LengthValue::Auto));
-    walk(root, styles, root_definite);
+    // 根帧（R5498）：root vertical 时 ICB 帧转置，html height Auto = 行内 fill 600。
+    let root_style = root.node_id.and_then(|id| styles.get(&id));
+    let root_vertical = root.writing_mode.is_vertical_block_flow();
+    let root_definite = root_style.is_some_and(|s| !matches!(s.height, LengthValue::Auto))
+        || (root_vertical
+            && root.content_height.is_finite()
+            && root.content_height > 0.5
+            && root_style.is_some_and(|s| matches!(s.display, DisplayValue::Block)));
+    walk(root, styles, root_definite, root_vertical);
 }
 
 /// 刀⑪b（CSS2 §10.3.3 块轴转置）：float 页 vertical 链**块轴 extent 修复**。
@@ -402,8 +428,9 @@ pub(crate) fn resolve_vertical_child_pct_heights_inner(root: &mut LayoutBox, sty
 /// 写域收窄到**混合容器 + 祖先链**（`subtree_has_mixed`——直接子级 float 与流内
 /// 非 float 并存的盒及其 html/body 祖先链；纯浮子树/无 float 盒不动，写域外扩把
 /// text-line 零测量下推 rk503c6 float w 10→0、抢占列游标/根锚平移 float-contiguous
-/// 006/008 判例）；整页门 `all_floats_resolved`（indefinite 链页 % 塌 0，混树臂
-/// 自回退，heal 单独移 junk 位破 010 5.00% 贴阈判例）；float-less 页不入臂
+/// 006/008 判例）；整页门 `all_floats_resolved`（真 indefinite 页——刀⑪c fill 臂域外
+///（§8.4 例外容器子树等）float 高未解，混树臂自回退，heal 单独移 junk 位破
+/// 010 5.00% 贴阈判例）；float-less 页不入臂
 ///（available-size-022 等既有根收缩域不动，刀⑨b 定谳非必需）；
 /// box-sizing:border-box 域 FIXME（无 corpus 驱动，现按 content-box 语义）。
 /// kill-switch `ZW_VERT_EXTENT_HEAL=0`。

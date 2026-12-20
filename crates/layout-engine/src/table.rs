@@ -70,6 +70,18 @@ fn table_k215_enabled() -> bool {
     *TABLE_K215_ON
 }
 
+/// 刀⑪d（CSS2 §17.5.3）：表 percentage height 对 definite CB content 高解析——
+/// 「表高大于 Σ 行高时余量分配到行」（§17.5.3：percentage 表高基于 CB 高解出
+/// used 高，R585 行分配 target 的 % 臂）。依赖 k215 的 CB content 高切片
+///（cb_content_h）+ 刀⑪d %/calc definiteness 门；kill-switch `ZW_TABLE_PCT_HEIGHT=0`
+/// 整刀回退（电池 A/B 归因）。
+static TABLE_PCT_HEIGHT_ON: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var("ZW_TABLE_PCT_HEIGHT").as_deref() != Ok("0"));
+
+fn table_pct_height_enabled() -> bool {
+    *TABLE_PCT_HEIGHT_ON
+}
+
 /// CSS Tables §4.1：塌缩行视同不存在——行段内 border-spacing 只计入相邻两非
 /// 塌缩行之间，gap 数 = 段内非塌缩行数 − 1（下限 0）。[可见,塌缩] 跨行段 0 gap
 ///（visibility-collapse-border-spacing-002：spanning cell 不虚增 spacing 高）；
@@ -170,7 +182,7 @@ pub(crate) fn collapse_winner_center_table(box_node: &LayoutBox) -> bool {
 /// `display: table-row`、`display: table-cell`），这些元素缺少
 /// 父级 table 容器，CSS 匿名盒修复会为它们生成匿名 table 包装。
 pub fn adjust_table_layout(root: &mut LayoutBox, doc: &zero_dom::Document, styles: &HashMap<NodeId, ComputedStyle>) {
-    adjust_table_layout_with_fonts(root, doc, styles, Default::default());
+    adjust_table_layout_with_fonts(root, doc, styles, Default::default(), None);
 }
 
 pub(crate) fn adjust_table_layout_with_fonts(
@@ -178,6 +190,11 @@ pub(crate) fn adjust_table_layout_with_fonts(
     doc: &zero_dom::Document,
     styles: &HashMap<NodeId, ComputedStyle>,
     inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
+    // 刀⑪d（CSS2 §10.1）：root（页根）自身 CB = ICB 的 content 高（视口高，恒
+    // definite）——%/calc 根链（html height:100% → body calc(100%−16px)）的
+    // definiteness 门种子（k215 门见 adjust_table_layout_inner）。None = 非页根
+    // 语境（float 表预布局等），保守维持旧行为（链不定）。
+    root_cb_content_h: Option<f32>,
 ) {
     // R5168（CSS2 §17.2.1）：行内连续 inline 子合并包裹为匿名 cell——须先于一切
     // layout_table/build_grid（build_row 无 display 过滤，未包裹的 inline 子会被
@@ -191,7 +208,7 @@ pub(crate) fn adjust_table_layout_with_fonts(
             inline_fonts.resolver,
         );
     }
-    adjust_table_layout_inner(root, doc, styles, false, inline_fonts, None);
+    adjust_table_layout_inner(root, doc, styles, false, inline_fonts, root_cb_content_h);
 }
 
 fn adjust_table_layout_inner(
@@ -213,10 +230,20 @@ fn adjust_table_layout_inner(
     // 若把 body 后验内容高当 CB 会污染为 margin 残留等伪定值）。
     let child_cb_content_h = table_k215_enabled()
         .then(|| {
+            // 刀⑪d（CSS2 §10.5 + css-values-4 §calc）：Px 之外，%/calc 高在父 CB
+            // 明确（cb_content_h.is_some()）时同样 definite——ref 页链形 html
+            // height:100%（ICB 恒 definite）→ body calc(100%−16px) → 表 height:25%
+            //（ortho-htb-alongside-vrl-floats-006-ref 146px 带）。auto 仍不定
+            //（后验内容高不得当 CB，k215 原门语义不变）。
             let definite = root
                 .node_id
                 .and_then(|id| styles.get(&id))
-                .is_some_and(|s| matches!(s.height, zero_css_parser::values::LengthValue::Px(_)));
+                .is_some_and(|s| match s.height {
+                    zero_css_parser::values::LengthValue::Px(_) => true,
+                    zero_css_parser::values::LengthValue::Percentage(_)
+                    | zero_css_parser::values::LengthValue::Calc(_) => cb_content_h.is_some(),
+                    _ => false,
+                });
             definite.then(|| {
                 (root.height - root.padding_top - root.padding_bottom - root.border_top - root.border_bottom).max(0.0)
             })
@@ -3196,6 +3223,19 @@ fn position_cells(
             // （vertical 表 stretch 属宽轴，不走本臂）。
             let h_px = if table_k215_enabled() && matches!(s.height, zero_css_parser::values::LengthValue::Stretch) {
                 cb_content_h.filter(|h| *h > 0.0)
+            } else if table_pct_height_enabled() && cb_content_h.is_some() {
+                match &s.height {
+                    // 刀⑪d（CSS2 §17.5.3）：% 表高 × CB content 高（box-sizing 折算
+                    // 由下方 pb 扣减统一处理，与 Px 臂同口径）。
+                    zero_css_parser::values::LengthValue::Percentage(p) => {
+                        cb_content_h.map(|cb| (*p / 100.0 * cb as f64) as f32)
+                    }
+                    // calc 混合式 % 以 CB content 高为百分比基（css-values-4 §calc）。
+                    zero_css_parser::values::LengthValue::Calc(expr) => cb_content_h.and_then(|cb| {
+                        zero_css_parser::values::eval_calc(expr, Some(cb as f64)).map(|v| v.max(0.0) as f32)
+                    }),
+                    other => resolve_table_used_length(other, s),
+                }
             } else {
                 resolve_table_used_length(&s.height, s)
             };

@@ -38,5 +38,17 @@ vertical-rl float 定位刀⑪（ortho-htb-alongside-vrl-floats 家族）推进�
   规则的适用前提一致。ref 页机制超出引擎现有能力时，其 PNG 只能证明
   「本引擎渲不出」，不能证明任何 Chromium 契约。
 
+## 修正（刀⑪c，同日）
+
+上文根因②「test 页 indefinite 链 → Chromium 渲染内容高」本身被刀⑪c 证伪：
+vertical-rl 页 body height Auto 的物理高是**行内轴**，css-writing-modes-3 §8.4
+fill 语义 → html 600 → body 584 used 值 definite（taffy 交换帧 width 槽 fill
+实证）。「html/body 均无 height」≠「% 基 indefinite」——CSS2 §10.5 的 auto-CB
+规则按物理块轴表述，跨书写模式直译会错判轴语义。家族真 blocker 是 ref 臂
+表格 % 高（本引擎塌内容行，刀⑪d 补 §17.5.3 后 scoped 786/786 全绿）。
+
+教训升级：反推契约前的第二步验证，须按书写模式核对「definite」的**轴语义**
+（§8.4 行内轴 fill ／§10.5 块轴 auto-CB），不能拿水平书写规则跨轴套用。
+
 相关：[自源 reftest 争议语义定谳](../../patterns/2026-11/2026-11-08-self-source-ref-page-semantics-equal-zw-implementation.md)
 （ref 页语义＝ZW 同路径实现——本条是其在数值契约推导方向的反面陷阱）。

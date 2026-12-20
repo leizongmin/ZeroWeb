@@ -1264,3 +1264,6 @@ mod rk520b_ortho_mirror_inline_pin;
 mod rk520c_ortho_abspos_calc_pct_pin;
 /// rk520d 刀⑪a vertical 容器 float/正交子 % 物理高钉测。
 mod rk520d_vert_float_pct_height_pin;
+
+/// rk520g 刀⑪d 表 % 高 definite 链 + §17.5.3 行展开钉测。
+mod rk520g_table_pct_height_pin;
