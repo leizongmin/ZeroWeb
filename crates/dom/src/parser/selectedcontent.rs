@@ -29,6 +29,9 @@ use super::HTML_NAMESPACE;
 use crate::document::Document;
 use crate::node::{NodeData, NodeKind};
 
+/// SVG 命名空间（排除清单判定用；同 serializer 字面量口径）。
+const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
+
 /// 文档解析后运行：对每个 select 元素按解析期模型初始化其 enabled selectedcontent
 /// 后代。全文档无 selectedcontent 元素时零工作（热路径零回归门）。
 pub(crate) fn initialize_selects(doc: &mut Document) {
@@ -230,18 +233,72 @@ fn is_selectedcontent_disabled(doc: &Document, sc: crate::node::NodeId) -> bool 
 /// 「clone an option into a selectedcontent」解析面：先清空 sc 现有子，再逐子
 /// 深克隆（`Document::clone_node`）追加。克隆节点 id 不入 id_map（与运行期 cloneNode
 /// 同口径，调用方克隆后自行赋新 id——解析期克隆持重复 id，语料按位置查询不按 id）。
+/// 刀k479 排除清单：script / SVG script / frame / iframe / embed / object 顶层
+/// 命中跳过、克隆子树带排除谓词剪枝——克隆不得构造排除元素内自定义元素
+///（selectedcontent-does-not-clone-omitted-subtrees 三测钉面）。
 /// https://html.spec.whatwg.org/multipage/form-elements.html#clone-an-option-into-a-selectedcontent
 fn replace_children_with_clones_of(doc: &mut Document, option: crate::node::NodeId, sc: crate::node::NodeId) {
     clear_children(doc, sc);
     let children = doc.child_nodes(option);
     for child in children {
+        // 顶层排除元素整段跳过（spec clone an option's children continue 臂）。
+        if is_clone_excluded(doc, child) {
+            continue;
+        }
         let clone = doc.clone_node(child, true);
+        prune_clone_excluded(doc, clone);
         if let Some(nd) = doc.get_mut(sc) {
             nd.children.push(clone);
         }
         if let Some(cd) = doc.get_mut(clone) {
             cd.parent = Some(sc);
         }
+    }
+}
+
+/// 「clone an option's children」排除清单判定：HTML script/frame/iframe/embed/object，
+/// SVG 命名空间 script 同列（spec 同款清单——嵌套 select/optgroup 等其他元素照克隆）。
+/// https://html.spec.whatwg.org/multipage/form-elements.html#clone-an-option's-children
+fn is_clone_excluded(doc: &Document, id: crate::node::NodeId) -> bool {
+    match doc.get(id) {
+        Some(NodeData {
+            kind: NodeKind::Element(elem),
+            ..
+        }) => {
+            let local = elem.local_name();
+            if elem.namespace() == HTML_NAMESPACE {
+                matches!(local, "script" | "frame" | "iframe" | "embed" | "object")
+            } else if elem.namespace() == SVG_NAMESPACE {
+                local == "script"
+            } else {
+                false
+            }
+        }
+        _ => false,
+    }
+}
+
+/// 克隆子树排除剪枝（spec subtree clone 的 excludeDescendant 谓词臂）：克隆尚未
+/// 附着，手工摘除不走 remove_child（同 clear_children 免记录口径——解析期路径
+/// 不发 mutation record、不入 id_map）。时点：initialize_selects 先于声明式影根
+/// 物化（parser.rs），影树内容尚以 template contents 在树，contents 遍历即覆盖
+/// 影内排除元素（物化消费臂随后只见剪后 contents）。
+fn prune_clone_excluded(doc: &mut Document, node: crate::node::NodeId) {
+    let children = doc.child_nodes(node);
+    for child in children {
+        if is_clone_excluded(doc, child) {
+            if let Some(nd) = doc.get_mut(node) {
+                nd.children.retain(|&c| c != child);
+            }
+            if let Some(cd) = doc.get_mut(child) {
+                cd.parent = None;
+            }
+        } else {
+            prune_clone_excluded(doc, child);
+        }
+    }
+    if let Some(frag) = doc.template_contents(node) {
+        prune_clone_excluded(doc, frag);
     }
 }
 

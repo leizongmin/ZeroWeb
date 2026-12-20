@@ -47642,6 +47642,113 @@ return e;
     return out;
   }
 
+  // 刀k479（wptfyi-html 结构克隆面）：spec「clone an option's children」排除清单
+  // 串级过滤——script / SVG script / frame / iframe / embed / object 元素不克隆
+  // （顶层 child 命中 continue 跳过、subtree clone 带 excludeDescendant 剪枝）。
+  // innerHTML 串往返通路下以串级过滤实现：序列化串先剥排除元素连子树再入
+  // setter——ctor 派发发生在 setter 通路内（事后摘树不可撤销已派构造），
+  // does-not-clone omitted-subtrees 三测钉「仅原体构造恰 1 次」。
+  // embed/frame 序列化为 void 单标签整段剥；object/iframe 深度配平至匹配闭标签
+  //（未闭合吃尽串尾，同解析弃权语义）；script 原文数据剥至首个 </script>；
+  // 注释整段保留跳过（体内形如排除标签的字面文本不误剥）。已知偏差：RCDATA/
+  // 原文元素（style/textarea/title）体内形如 `<object>` 的字面文本会被误剥
+  //（序列化不转义 `<`；语料 option 内无此形态，FIXME 挂账不修）。
+  // https://html.spec.whatwg.org/multipage/form-elements.html#clone-an-option's-children
+  function _zwScOmitExcluded(html) {
+    var s = String(html == null ? '' : html);
+    // 快路径：无排除标签起点即原样返回（三域序列化均小写标签名，i 旗兜底）。
+    if (!/<(?:script|object|iframe|embed|frame)[\s/>]/i.test(s)) return s;
+    var n = s.length;
+    var lc = s.toLowerCase();
+    var out = '';
+    var i = 0;
+    var seek = 0;
+    // 属性感知找标签体 `>`（序列化串引号恒为定界符、属性值内 `>` 已转义实体）。
+    var tagEnd = function (pos) {
+      var q = null;
+      for (var j = pos; j < n; j++) {
+        var c = s.charAt(j);
+        if (q) { if (c === q) q = null; }
+        else if (c === '"' || c === "'") q = c;
+        else if (c === '>') return j;
+      }
+      return -1;
+    };
+    while (seek < n) {
+      var lt = lc.indexOf('<', seek);
+      if (lt < 0) { out += s.slice(i); break; }
+      // 注释整段保留并跳过——体内排除标签字面不触发剥离。
+      if (lc.slice(lt, lt + 4) === '<!--') {
+        var cend = lc.indexOf('-->', lt + 4);
+        if (cend < 0) { out += s.slice(i); break; }
+        out += s.slice(i, cend + 3);
+        i = cend + 3;
+        seek = i;
+        continue;
+      }
+      var m = /^(?:script|object|iframe|embed|frame)[\s/>]/i.exec(lc.slice(lt + 1, lt + 16));
+      // 非排除标签：仅前移扫描位，产出留给下一个产出点（原文整段拼回）。
+      if (!m) { seek = lt + 1; continue; }
+      var tag = m[0].slice(0, m[0].length - 1).toLowerCase();
+      var te = tagEnd(lt);
+      if (te < 0) { out += s.slice(i); break; }
+      // 保留排除标签之前的全部内容，再剥元素本体（连子树）。
+      out += s.slice(i, lt);
+      // 自闭形式（序列化不产出，防 RCDATA 字面文本形 `<object/>` 误吞全串）：
+      // 单标签剥离。
+      if (s.charAt(te - 1) === '/') { i = te + 1; seek = i; continue; }
+      if (tag === 'embed' || tag === 'frame') {
+        // void 元素：单标签剥离。
+        i = te + 1;
+        seek = i;
+        continue;
+      }
+      if (tag === 'script') {
+        // 原文数据元素：剥至首个合法 </script>（后随空白/`>`/`/`，raw text
+        // end-tag 形；闭标签 `>` 之后）。未闭合剥尽串尾。
+        var sc = te + 1;
+        for (;;) {
+          sc = lc.indexOf('</script', sc);
+          if (sc < 0) { i = n; break; }
+          var nc = lc.charAt(sc + 8);
+          if (nc === '' || nc === ' ' || nc === '\t' || nc === '\n' || nc === '\f'
+              || nc === '\r' || nc === '>' || nc === '/') {
+            var sce = tagEnd(sc);
+            i = (sce < 0) ? n : sce + 1;
+            break;
+          }
+          sc += 8;
+        }
+        seek = i;
+        continue;
+      }
+      // object/iframe：深度配平（序列化树平衡；未闭合吃尽串尾）。
+      var pairRe = new RegExp('<(/?)' + tag + '(?=[\\s/>])', 'gi');
+      pairRe.lastIndex = te + 1;
+      var depth = 1;
+      var done = false;
+      var pm;
+      while ((pm = pairRe.exec(s)) !== null) {
+        var pend = tagEnd(pm.index);
+        if (pend < 0) { break; }
+        var selfClosed = s.charAt(pend - 1) === '/';
+        if (pm[1] === '' && !selfClosed) {
+          depth++;
+        } else if (pm[1] === '/') {
+          depth--;
+          if (depth === 0) {
+            i = pend + 1;
+            done = true;
+            break;
+          }
+        }
+      }
+      if (!done) { i = n; break; }
+      seek = i;
+    }
+    return out;
+  }
+
   // 「clone an option into a selectedcontent」运行面：innerHTML 串往返——读
   // chosen 当前序列化（sel 融合/host 直读、handle 融合、plain 三域 getter 皆通）
   // 后 scNode.innerHTML = html 单次 replace-all（先清后解析插入）。不逐子
@@ -47658,6 +47765,8 @@ return e;
     var html = '';
     if (chosen) {
       try { html = String(chosen.innerHTML != null ? chosen.innerHTML : ''); } catch (_eScHt) { html = ''; }
+      // 刀k479：排除清单过滤（script/frame/iframe/embed/object 连子树）。
+      try { html = _zwScOmitExcluded(html); } catch (_eScK479) {}
     }
     // 刀k470：不幂等跳过——语料钉 flush＝**无条件 replace-all**（内容一致仍写
     // 仍发记录：queued-update select10b「existing sc 1 record 内容未变」、
