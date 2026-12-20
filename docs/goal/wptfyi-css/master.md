@@ -5,6 +5,14 @@
 >   1. **回退止血**：定位并修复 `css/css-color (-448)`、`css/css-flexbox (-341)`、`css/css-fonts (-249)` 的 12-15 → 12-18 回归。
 >   2. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（覆盖 777/2,693，缺口 **6,267**）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 
+**2026-12-20 13:3x · 刀 k38353 实施收账＝数值族继承拷臂补全＋zoom 非继承勘误（csswg#10872）＝legs 268 页双臂 net=+140・P2F=0・style 钉 5＝commit **1e243eaec**（已推）**
+
+- **勘形**：k38352 面 registry/继承表 +6 但 `inherit.rs` 拷臂未同步——默认继承填充循环与显式 inherit/unset 关键字双通道均落 `_ => false` no-op（orphans: inherit 回初值、zoom-interpolation from [inherit] 全挂）。zoom 勘误：csswg-drafts#10872 决议后 zoom 在包含块层应用、非继承性质（unset→initial 1 实证；k38352 误注册 Inherited: yes 的收益被 unset 形 5→15F 抵消）。
+- **刀**：六属性 `inherit_property` 拷父槽接 `keyword_extras::inherit_into`（父无槽位＝子保持缺席态，initial 由串化臂缺省承担）；registry 继承表与 `keyword_extra_inherited` 摘除 zoom；显式 inherit 强制拷父走拷臂（css-cascade-4 §default-keywords，与继承性无关）。
+- **验证**：legs 268 双臂（base=ff976ede 剥离态现建/gen=bba907cd）**net=+140**（六目标页 +127＋外溢 +13）、case 级 **P2F=0**、F2P 6 页全白名单、MISSING/EXTRA=0；gates fmt/clippy×2 rc=0、make test rc=2 红集与 k38352 电池逐名恒等（1 项常驻红非本刀回归）、redset diff=0、style 钉 **5/5**（含 k38353_inherited_extras_copy_parent_slot 手动 test-guard 复跑一手核）、smoke rc=2→重跑 rc=0（首跑 disk-guard 前置击杀非产品回归）；guard 扫描 PASS→push 1e243eaec。
+- **运维账**：battery.sh 运行中途被他化身改写（PIN-K53 grep 门排在 style 钉段前＝顺序缺陷）＝bash 惰性读错位垃圾行作废，以手动复跑为准（详见 .acceptance/wptfyi-css/NOTES-k38353-claim.md）；SMOKE rc=2＝target 153GB 超阈分级清理 rm 与并发写手相撞致 make Error。
+- **挂账**：WAAPI unset/inherit 端点走 initial 不达父链（k38352 挂账①延续，五页余 ~150F 主因）、zoom WAAPI normal 平坦端点 4F、sibling-index calc ~12F。
+
 **2026-12-20 12:3x · 刀 k38352 实施收账＝数值族六属性全链（keyword_extras 数值文法表・registry/管辖清单注册面・插值三臂・gCS 读点臂）＝legs 268 页双臂 net=+817・P2F=0＝commit **f368dab36**（已推）**
 
 - **勘形**：上轮 14 个 0P 死页最大六页同因——数值/颜色族六属性（orphans/widows/hyphenate-limit-lines/zoom/text-size-adjust/stroke-color）registry 无注册面→interpolation-testcommon 每 test `CSS.supports(prop, from/to)` 前置门全灭（base 账 orphans 0P/120F、widows 0P/192F、zoom 0P/202F、tsa 0P/196F、stroke-color 0P/172F、hll 0P/96F）。端点解析链逐页钉死：CT 端点经 harness inline style→gCS 计算形入 strict 臂（stroke-color 端点恒 `rgba(…)`/`rgb(…)` 形，keyword 形走 lenient 臂）；文法逐属性核页定谳——orphans/widows integer [1,∞] initial 2（css-break-3）、hll no-limit|integer[0,∞]（to:'0' 合法＝WPT/Chrome parity 优于草稿）、zoom normal|number|pct 且 normal≡1/100%≡1/legacy 0→1 折叠/gCS 形为数字（css-viewport）、tsa auto|none|pct≥0 负值非法（css-size-adjust-1）、stroke-color initial transparent 计算形 rgba(0,0,0,0) 预乘插值（fill-stroke-3）。
