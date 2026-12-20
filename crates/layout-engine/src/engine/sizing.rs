@@ -3866,12 +3866,16 @@ impl LayoutEngine {
             //（刀⑫ 槽 taffy 写形晚于本 pass，stretch-function-block-size-
             // percentage/stretch/orthogonal-child-001 红臂实证）。仅落 my_definite
             // 定值链不写 taffy（槽 pass 后行同值写，taffy 原生 % 解析消费）。
-            // abspos 跳过（own 高归 CB 链，R4065 口径）。margin % 基＝CB 行内
-            // 尺寸（css-writing-modes-3 §5.2，CB 书写模式定向）——本 walk 对竖排
-            // 父整树跳过（函数首 return），链内 CB 恒横排 → 基恒＝CB 宽。
+            // 刀⑮：扩 abspos 槽父——R4065 definite 臂只认真实长度（槽父 computed
+            // height Auto 不入），my_definite 滞留 inherited cb_definite（流链值），
+            // R4086 关键字子对 400 而非槽内容盒高解析（abspos-containing-block-001
+            // col2 实测 400）；% 子本就靠 taffy 原生消费（值不变），本臂只校正链值。
+            // abspos 槽 % 内参基＝本 walk 流链 cb_definite（与槽 pass 对 abspos 的
+            // 既有口径同基；positioned CB ≠ 流父的角面 FIXME 同源）。margin % 基＝
+            // CB 行内尺寸（css-writing-modes-3 §5.2，CB 书写模式定向）——本 walk
+            // 对竖排父整树跳过（函数首 return），链内 CB 恒横排 → 基恒＝CB 宽。
             // kill-switch 与槽 pass 同源（ZW_STRETCH_FUNC=0）。
             if let Some(s) = style
-                && !matches!(s.position, PositionValue::Absolute | PositionValue::Fixed)
                 && matches!(s.height, LengthValue::Auto)
                 && crate::engine::stretch_func::stretch_func_enabled()
                 && let Some(content_h) = crate::engine::stretch_func::resolve_stretch_slot_height_content(

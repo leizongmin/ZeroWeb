@@ -1275,3 +1275,7 @@ mod rk520h_stretch_func_pin;
 /// rk514 刀⑭ stretch() height 槽定值链向下传播＋竖排 % margin 基钉测
 ///（css-sizing-4 §funcdef-width-stretch + css-writing-modes-3 §5.2）。
 mod rk514_stretch_block_size_chain_pin;
+
+/// rk515 刀⑮ stretch() abspos 槽父子代定值链＋min-height 槽 aspect-ratio 传递钉测
+///（css-sizing-4 §funcdef-width-stretch + §aspect-ratio-size-transfers）。
+mod rk515_stretch_abspos_slot_pin;

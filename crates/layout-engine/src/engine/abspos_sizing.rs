@@ -397,6 +397,36 @@ pub(super) fn fix_abspos_aspect_ratio_auto_sizes(
                         target_content_h = if is_bb { (mh - frame_v).max(0.0) } else { mh };
                     }
                 }
+                // 刀⑮（css-sizing-4 §aspect-ratio-size-transfers + §funcdef-width-stretch）：
+                // definite min-height 地板——违反传递值时块尺寸取 min 并按 ratio 回传行内
+                //（min wins；在 max 钳后应用）。声明 Px 走 real length；stretch() min-height
+                // 槽 computed 保留 fallback Auto（写面捕获口径），须走槽解析取 margin-box
+                // 折算值。% min 归 R1227/R1227b 域本臂不扩；min-width 对称面无驱动案 FIXME。
+                let min_h_bb =
+                    resolve_abspos_real_length(&style.min_height, &style.font_size, vp_w, vp_h).or_else(|| {
+                        if crate::engine::stretch_func::stretch_func_enabled() {
+                            crate::engine::stretch_func::resolve_stretch_slot_min_height_border_box(
+                                style,
+                                Some(cb_h),
+                                frame_v,
+                                cb_w,
+                            )
+                        } else {
+                            None
+                        }
+                    });
+                if let Some(min_h) = min_h_bb {
+                    let min_content_h = if is_bb { (min_h - frame_v).max(0.0) } else { min_h };
+                    if min_content_h > target_content_h + 0.5 {
+                        target_content_h = min_content_h;
+                        let basis_h_border = min_content_h + frame_v;
+                        let basis_w2 = basis_h_border * ratio;
+                        let transferred_w = if is_bb { (basis_w2 - frame_h).max(0.0) } else { basis_w2 };
+                        if transferred_w > target_content_w {
+                            target_content_w = transferred_w;
+                        }
+                    }
+                }
                 let new_w = target_content_w + frame_h;
                 let new_h = target_content_h + frame_v;
                 if (child.width - new_w).abs() > 0.5 || (child.height - new_h).abs() > 0.5 {

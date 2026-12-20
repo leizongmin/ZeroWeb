@@ -347,6 +347,22 @@ pub(crate) fn resolve_stretch_slot_height_content(
     resolve_stretch_height_border_box(s, cb_h, frame_h, margin_base).map(|bb| (bb - frame_h).max(0.0))
 }
 
+/// stretch() min-height 槽 → margin-box border box px（css-sizing-4
+/// §funcdef-width-stretch margin-box 语义，公式与 height 槽同源；刀⑮ abspos
+/// ar 臂③ min 地板消费——写面捕获后 computed min_height 保留 fallback Auto，
+/// 布局侧须走槽解析取值）。None = 槽缺席/未启用/内参不定。
+pub(crate) fn resolve_stretch_slot_min_height_border_box(
+    s: &ComputedStyle,
+    cb_h: Option<f32>,
+    frame_h: f32,
+    margin_base: f32,
+) -> Option<f32> {
+    let raw = s.stretch_size_slots.as_ref()?.min_height.as_deref()?;
+    let arg = resolve_stretch_arg_px(raw, cb_h)?;
+    let m = resolve_stretch_margin(&s.margin_top, margin_base) + resolve_stretch_margin(&s.margin_bottom, margin_base);
+    Some((arg - m).max(frame_h))
+}
+
 /// cell stretch() width 槽 → border box px（css-tables-3 §computing-cell-measures：
 /// cell 不适用 margin → arg 直取）。% 内参本刀不接（cell CB = 列宽，循环定值无
 /// 在册案）；px/calc-px 内参恒定值。
