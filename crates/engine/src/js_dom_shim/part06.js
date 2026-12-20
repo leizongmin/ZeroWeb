@@ -8548,7 +8548,25 @@
   globalThis.__zwFgOwnerInfo = function (el, skipSelf) {
     var root = null, parsed = null, topNoGroup = false;
     (function () {
-      var cur = skipSelf ? null : el;
+      // skipSelf＝组根身份调用（key_action 焦点自身带 focusgroup attr——owner
+      // 从 parent 起步：嵌套组根归父组 item，顶层组根 walk 落空 root=null）。
+      // 刀k489（nested-focusgroup-is-item-of-parent）：原实现 `cur=null` 空转——
+      // 组根态恒 root=null 落滚动通道（3F「Right/Left from inner 驻留」根因）。
+      // shadow-inclusive：parentElement 断链经 getRootNode().host 穿边界。
+      var cur = el;
+      if (skipSelf && cur && cur.nodeType === 1) {
+        try {
+          var _fgSp = cur.parentElement;
+          if (_fgSp && _fgSp.nodeType === 1) { cur = _fgSp; }
+          else {
+            var _fgSr = null;
+            try { _fgSr = cur.getRootNode(); } catch (_fgSrE0) { _fgSr = null; }
+            cur = (_fgSr && _fgSr.host && _fgSr.host.nodeType === 1) ? _fgSr.host : null;
+          }
+        } catch (_fgSpE) { cur = null; }
+      } else if (skipSelf) {
+        cur = null;
+      }
       var hops = 0;
       while (cur && cur.nodeType === 1 && hops++ < 64) {
         try {
@@ -9069,6 +9087,14 @@
     //（does-not-move-when-on-focusgroup-root 钉面；k481 walk 起步语义）。
     var _fgSelfAttr = false;
     try { _fgSelfAttr = _fgActive.hasAttribute('focusgroup'); } catch (_fgSaE) { _fgSelfAttr = false; }
+    // 刀k489（none-opt-out-direct-child）：optOut 组根（自身 focusgroup=none）
+    // 吞键驻留——explainer「excludes element from directional navigation
+    // entirely」出发侧同门；组根归父组语义（下方 skipSelf 起步）不越 optOut 排除。
+    if (_fgSelfAttr) {
+      var _fgSelfParsed = null;
+      try { _fgSelfParsed = globalThis.__zwFgParse(_fgActive); } catch (_fgSpPe) { _fgSelfParsed = null; }
+      if (_fgSelfParsed && _fgSelfParsed.optOut) return true;
+    }
     var _fgO = globalThis.__zwFgOwnerInfo(_fgActive, _fgSelfAttr);
     var _fgOwner = _fgO.root, _fgOwnerParsed = _fgO.parsed, _fgTopNoGroup = _fgO.topNoGroup;
     if (_fgTopNoGroup) return true; // 顶层无组内容：箭头不迁移不滚动
