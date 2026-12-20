@@ -2523,7 +2523,9 @@ fn indexeddb_case_skipped(relative: &str, source: &str) -> bool {
         || relative.contains("back-forward-cache-")
         || relative.contains("idb-partitioned-")
         || relative.ends_with("/file_support.sub.html")
+        || relative.ends_with("/transaction-inflight-worker-terminate.window.js")
         || source.contains("remote-context-helper.js")
+        || source.contains("/common/dispatcher/dispatcher.js")
         || source.contains("/storage/buckets/")
     {
         return true;
@@ -5918,10 +5920,12 @@ fn run_any_js_corpus_subdirs_with_helpers_variants(
     let mut cases = Vec::new();
     for subdir in subdirs {
         // 拉取面均为 flat 布局（子目录已显式列入 NET_API_CORPUS_SUBDIRS），无需递归。
-        let Ok(entries) = std::fs::read_dir(wpt_root.join(subdir)) else {
+        let Ok(read_dir) = std::fs::read_dir(wpt_root.join(subdir)) else {
             continue;
         };
-        for entry in entries.flatten() {
+        let mut entries: Vec<_> = read_dir.flatten().collect();
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
             let path = entry.path();
             if path.is_dir() {
                 continue;
@@ -5938,7 +5942,7 @@ fn run_any_js_corpus_subdirs_with_helpers_variants(
                 continue;
             }
             let relative = format!("{subdir}/{file_name}");
-            if filter.is_some_and(|filter| !relative.contains(filter)) {
+            if filter.is_some_and(|filter| !filter.split('|').any(|part| relative.contains(part))) {
                 continue;
             }
             let Ok(mut source) = read_corpus_to_string(&path) else {

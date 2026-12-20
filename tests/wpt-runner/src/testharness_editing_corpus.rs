@@ -120,7 +120,7 @@ fn run_editing_corpus_dir(
                 continue;
             }
             let relative = format!("{subdir}/{file_name}");
-            if filter.is_some_and(|filter| !filter.split('|').any(|part| relative.contains(part))) {
+            if filter.is_some_and(|filter| !editing_filter_matches_file(&relative, filter)) {
                 continue;
             }
             let Ok(source) = read_corpus_to_string(&path) else {
@@ -132,6 +132,9 @@ fn run_editing_corpus_dir(
             // variant 用例逐 query 跑（R329；基础 URL 上游 harness 不注册 = 空转）。
             let variants = crate::testharness::case_variants(&source);
             if variants.is_empty() {
+                if filter.is_some_and(|filter| !editing_filter_matches_case(&relative, filter)) {
+                    continue;
+                }
                 let results = run_testharness_html_inner(
                     wpt_root,
                     &relative,
@@ -145,6 +148,9 @@ fn run_editing_corpus_dir(
             }
             for variant in variants {
                 let case_name = format!("{relative}{variant}");
+                if filter.is_some_and(|filter| !editing_filter_matches_case(&case_name, filter)) {
+                    continue;
+                }
                 let results = run_testharness_html_inner(
                     wpt_root,
                     &case_name,
@@ -161,6 +167,16 @@ fn run_editing_corpus_dir(
     cases
 }
 
+fn editing_filter_matches_file(relative: &str, filter: &str) -> bool {
+    filter
+        .split('|')
+        .any(|part| relative.contains(part.split('?').next().unwrap_or(part)))
+}
+
+fn editing_filter_matches_case(case_name: &str, filter: &str) -> bool {
+    filter.split('|').any(|part| case_name.contains(part))
+}
+
 /// Run the pinned upstream editing/run execCommand corpus
 /// （editing-compat goal M1 / DC-2）。filter 按路径子串过滤。
 pub fn run_editing_run_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
@@ -171,4 +187,27 @@ pub fn run_editing_run_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(Stri
 /// （editing-compat goal M1 / DC-2）。filter 按路径子串过滤。
 pub fn run_editing_other_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
     run_editing_corpus_dir(wpt_root, "editing/other", filter)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editing_filter_supports_variant_level_splits() {
+        let f_a = "editing/run/multitest.html?1-1000|editing/run/multitest.html?1001-2000";
+        assert!(editing_filter_matches_file("editing/run/multitest.html", f_a));
+        assert!(!editing_filter_matches_file("editing/run/bold.html", f_a));
+        assert!(editing_filter_matches_case("editing/run/multitest.html?1-1000", f_a));
+        assert!(editing_filter_matches_case("editing/run/multitest.html?1001-2000", f_a));
+        assert!(!editing_filter_matches_case(
+            "editing/run/multitest.html?2001-3000",
+            f_a
+        ));
+        // File-level filter still matches all variants.
+        assert!(editing_filter_matches_case(
+            "editing/run/bold.html?1-1000",
+            "editing/run/bold.html|editing/run/italic.html"
+        ));
+    }
 }

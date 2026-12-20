@@ -438,13 +438,19 @@ fn json_value_to_idb_key(val: &serde_json::Value) -> Option<IdbKey> {
                 "date" => parse_wire_f64(value.as_str()?)
                     .filter(|milliseconds| milliseconds.is_finite())
                     .map(IdbKey::Date),
-                "arraybuffer" | "view" => value.as_array().and_then(|bytes| {
-                    bytes
-                        .iter()
-                        .map(|byte| byte.as_u64().and_then(|byte| u8::try_from(byte).ok()))
-                        .collect::<Option<Vec<_>>>()
-                        .map(IdbKey::Binary)
-                }),
+                "arraybuffer" | "view" => {
+                    if object.get("encoding").and_then(|e| e.as_str()) == Some("b64") {
+                        value.as_str().and_then(decode_wire_base64).map(IdbKey::Binary)
+                    } else {
+                        value.as_array().and_then(|bytes| {
+                            bytes
+                                .iter()
+                                .map(|byte| byte.as_u64().and_then(|byte| u8::try_from(byte).ok()))
+                                .collect::<Option<Vec<_>>>()
+                                .map(IdbKey::Binary)
+                        })
+                    }
+                }
                 "array" => value.as_array().and_then(|items| {
                     items
                         .iter()
@@ -465,6 +471,42 @@ fn parse_wire_f64(value: &str) -> Option<f64> {
         "-Infinity" => Some(f64::NEG_INFINITY),
         _ => value.parse().ok(),
     }
+}
+
+/// 解码 IndexedDB wire 紧凑 base64 字节串（`encoding: "b64"`），避免大二进制值
+/// 序列化为 JSON 数字数组导致 serde_json::Value 内存放大 ~23×。
+fn decode_wire_base64(input: &str) -> Option<Vec<u8>> {
+    let bytes = input.as_bytes();
+    if !bytes.len().is_multiple_of(4) {
+        return None;
+    }
+    let val = |b: u8| -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    };
+    let mut out = Vec::with_capacity((bytes.len() / 4) * 3);
+    for chunk in bytes.as_chunks::<4>().0 {
+        let a = val(chunk[0])?;
+        let b = val(chunk[1])?;
+        out.push((a << 2) | (b >> 4));
+        if chunk[2] != b'=' {
+            let c = val(chunk[2])?;
+            out.push((b << 4) | (c >> 2));
+            if chunk[3] != b'=' {
+                let d = val(chunk[3])?;
+                out.push((c << 6) | d);
+            }
+        } else if chunk[3] != b'=' {
+            return None;
+        }
+    }
+    Some(out)
 }
 
 /// Object Store（对象仓库）。
@@ -1624,20 +1666,25 @@ impl IdbDatabase {
             let Some(store) = self.stores.get(store_name) else {
                 continue;
             };
+            // OPTIMIZATION: 无 unique 索引的 store 跳过全表扫描，且有 unique 索引时借用
+            // `&serde_json::Value` 不深拷记录值（原实现每事务克隆全表记录，大二进制载荷
+            // 250 事务累计分配数十 GB 触发 CI indexeddb OOM）。
+            if !store.indexes.values().any(|idx| idx.unique) {
+                continue;
+            }
             let deleted = deleted_keys.get(store_name);
             // commit 后记录集 = live 记录（排除被 buffered Put/Delete 覆盖的）∪ buffered Add/Put。
-            // 收集 (primary_key, value) 对。
-            let mut committed: Vec<(IdbKey, serde_json::Value)> = Vec::new();
+            let mut committed: Vec<&serde_json::Value> = Vec::new();
             if !cleared_stores.contains(store_name) {
                 for r in &store.records {
                     if let Some(true) = deleted.map(|d| d.contains(&r.key)) {
                         continue;
                     }
-                    committed.push((r.key.clone(), r.value.clone()));
+                    committed.push(&r.value);
                 }
             }
-            for (k, v) in buffered {
-                committed.push((k.clone(), v.clone()));
+            for v in buffered.values() {
+                committed.push(v);
             }
             // 对每个 unique 索引，提取所有记录的 index 键，检测重复。
             for idx in store.indexes.values() {
@@ -1645,7 +1692,7 @@ impl IdbDatabase {
                     continue;
                 }
                 let mut seen: Vec<IdbKey> = Vec::new();
-                for (_pk, value) in &committed {
+                for value in &committed {
                     for ik in idx.extract_keys(value) {
                         if seen.iter().any(|s| s == &ik) {
                             return Err(StorageError::Database(format!(

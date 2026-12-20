@@ -16482,29 +16482,50 @@
     if (objTag === '[object BigInt]') {
       return { __zwIdbType: 'boxed_bigint', value: BigInt.prototype.valueOf.call(value).toString() };
     }
+    // OPTIMIZATION: 大于 256B 的二进制载荷（File/Blob/ArrayBuffer/TypedArray）走
+    // 紧凑 base64 wire，避免大字节数组在 JSON 序列化与 Rust serde_json::Value 侧
+    // 放大 ~23× 触发 CI 6GB 内存上限（run 50514536936 indexeddb OOM 根因）。
+    function _zwIDBEncodeBytesWire(u8) {
+      if (u8.length <= 256 || typeof btoa !== 'function') {
+        return { encoding: undefined, value: Array.prototype.slice.call(u8) };
+      }
+      var chunks = [];
+      for (var i = 0; i < u8.length; i += 8192) {
+        var end = Math.min(i + 8192, u8.length);
+        var slice = u8.subarray(i, end);
+        chunks.push(String.fromCharCode.apply(null, slice));
+      }
+      return { encoding: 'b64', value: btoa(chunks.join('')) };
+    }
     if (typeof File !== 'undefined' && value instanceof File) {
-      return {
+      var fw = _zwIDBEncodeBytesWire(_zw_blobBytes(value));
+      var fo = {
         __zwIdbType: 'file',
         name: value.name || '',
         lastModified: Number(value.lastModified),
         type: value.type || '',
-        value: Array.prototype.slice.call(_zw_blobBytes(value))
+        value: fw.value
       };
+      if (fw.encoding) fo.encoding = fw.encoding;
+      return fo;
     }
     if (typeof Blob !== 'undefined' && value instanceof Blob) {
-      return {
+      var bw = _zwIDBEncodeBytesWire(_zw_blobBytes(value));
+      var bo = {
         __zwIdbType: 'blob',
         type: value.type || '',
-        value: Array.prototype.slice.call(_zw_blobBytes(value))
+        value: bw.value
       };
+      if (bw.encoding) bo.encoding = bw.encoding;
+      return bo;
     }
     if (typeof ArrayBuffer !== 'undefined') {
       if (value instanceof ArrayBuffer) {
         if (value._detached) throw new globalThis.DOMException('Detached value.', 'DataCloneError');
-        return {
-          __zwIdbType: 'arraybuffer',
-          value: Array.prototype.slice.call(new Uint8Array(value))
-        };
+        var abw = _zwIDBEncodeBytesWire(new Uint8Array(value));
+        var abo = { __zwIdbType: 'arraybuffer', value: abw.value };
+        if (abw.encoding) abo.encoding = abw.encoding;
+        return abo;
       }
       if (ArrayBuffer.isView(value)) {
         if (typeof SharedArrayBuffer !== 'undefined' && value.buffer instanceof SharedArrayBuffer) {
@@ -16513,13 +16534,16 @@
         if (value._detached || value.buffer._detached) {
           throw new globalThis.DOMException('Detached value.', 'DataCloneError');
         }
-        return {
+        var vw = _zwIDBEncodeBytesWire(
+          new Uint8Array(value.buffer, value.byteOffset || 0, value.byteLength)
+        );
+        var vo = {
           __zwIdbType: 'view',
           name: value.constructor && value.constructor.name || 'Uint8Array',
-          value: Array.prototype.slice.call(
-            new Uint8Array(value.buffer, value.byteOffset || 0, value.byteLength)
-          )
+          value: vw.value
         };
+        if (vw.encoding) vo.encoding = vw.encoding;
+        return vo;
       }
     }
     if (typeof value !== 'object') {
@@ -16677,21 +16701,31 @@
       });
       return s;
     }
+    function _zwIDBDecodeBytesWire(w) {
+      if (w.encoding === 'b64' && typeof w.value === 'string' && typeof atob === 'function') {
+        var bin = atob(w.value);
+        var out = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return out;
+      }
+      return new Uint8Array(w.value || []);
+    }
     if (wire.__zwIdbType === 'file') {
       return new File(
-        [new Uint8Array(wire.value || [])],
+        [_zwIDBDecodeBytesWire(wire)],
         wire.name || '',
         { type: wire.type || '', lastModified: Number(wire.lastModified) }
       );
     }
     if (wire.__zwIdbType === 'blob') {
-      return new Blob([new Uint8Array(wire.value || [])], { type: wire.type || '' });
+      return new Blob([_zwIDBDecodeBytesWire(wire)], { type: wire.type || '' });
     }
-    if (wire.__zwIdbType === 'arraybuffer') return new Uint8Array(wire.value || []).buffer;
+    if (wire.__zwIdbType === 'arraybuffer') return _zwIDBDecodeBytesWire(wire).buffer;
     if (wire.__zwIdbType === 'view') {
       var View = globalThis[wire.name] || Uint8Array;
-      try { return new View(new Uint8Array(wire.value || []).buffer); }
-      catch (_) { return new Uint8Array(wire.value || []); }
+      var viewBytes = _zwIDBDecodeBytesWire(wire);
+      try { return new View(viewBytes.buffer); }
+      catch (_) { return viewBytes; }
     }
     if (wire.__zwIdbType === 'graph') return _zwIDBValueFromGraphWire(wire);
     if (wire.__zwIdbType === 'array') {
@@ -18805,6 +18839,9 @@
       transaction._hostId = null;
     }
     transaction._finished = true;
+    transaction._snapshot = null;
+    transaction._operations.length = 0;
+    transaction._requestQueue.length = 0;
     _zwIDBUntrackTransaction(transaction);
     _zwIDBEmit(transaction, 'complete', new _zwIDBEvent('complete', transaction));
   }
@@ -18929,6 +18966,8 @@
       }, this);
     } else {
       this._finished = true;
+      this._snapshot = null;
+      this._operations.length = 0;
       _zwIDBUntrackTransaction(this);
       var transaction = this;
       var fireAbort = function () {

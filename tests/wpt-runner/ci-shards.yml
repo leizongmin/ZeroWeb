@@ -111,14 +111,26 @@ shards:
     fetch: "fetch-wpt-clipboard-apis fetch-wpt-fullscreen"
     fetch_scripts: "fetch-constraints-subset.sh"
     time_limit: 1800
-  # 2026-12-19：indexeddb 升级为全目录扫描 + dedicated worker 变体 + structured-clone
-  # 6 变体（~450 用例条目，原白名单仅 168），从 storage 6 套件分片拆出独立预算。
-  - name: indexeddb
+  # 2026-12-20：run 50514536936 单分片 indexeddb 撞 6GB 内存上限（~450 条目含
+  # 211+ worker 腿与多组 large cloning 用例）。已压实二进制 wire（base64 降 ~23×）
+  # 并释放完成事务快照，同时按前缀拆为 idb*（134 文件）与其余（97 文件）双分片，
+  # 单片内存与时长双减半，result_tag 互异防 merge-multiple 覆盖。
+  - name: indexeddb-idb
     suites: "indexeddb"
     fetch: "fetch-wpt-indexeddb"
     fetch_scripts: ""
-    time_limit: 10800
-    job_timeout: 240
+    filter: "IndexedDB/idb"
+    result_tag: idb
+    time_limit: 7200
+    job_timeout: 210
+  - name: indexeddb-misc
+    suites: "indexeddb"
+    fetch: "fetch-wpt-indexeddb"
+    fetch_scripts: ""
+    filter: "IndexedDB/a|IndexedDB/b|IndexedDB/c|IndexedDB/d|IndexedDB/e|IndexedDB/f|IndexedDB/g|IndexedDB/h|IndexedDB/idl|IndexedDB/in|IndexedDB/j|IndexedDB/k|IndexedDB/l|IndexedDB/m|IndexedDB/n|IndexedDB/o|IndexedDB/p|IndexedDB/q|IndexedDB/r|IndexedDB/s|IndexedDB/t|IndexedDB/u|IndexedDB/v|IndexedDB/w|IndexedDB/x|IndexedDB/y|IndexedDB/z"
+    result_tag: misc
+    time_limit: 7200
+    job_timeout: 210
   - name: storage
     suites: "webstorage cookies cache-storage fs fileapi"
     fetch: >-
@@ -156,14 +168,36 @@ shards:
     fetch: "fetch-wpt-wasm fetch-wpt-wasm-core"
     fetch_scripts: ""
     time_limit: 7200
-  - name: mb-decode
+  # 2026-12-20：run 50514536936 实证单分片 mb-decode（日 122 + 韩 180 + 繁 78 = 380 variant）
+  # 撞 test-guard 7200s 硬顶（encoding/legacy-mb-* 整面 −360,431P）。按编码族拆三分片，
+  # filter 与 form-encode-* 同款路径子串互斥，result_tag 互异防 merge-multiple 覆盖。
+  - name: mb-decode-jp
     suites: "encoding-legacy-mb"
     fetch: "fetch-wpt-encoding-legacy-mb"
     fetch_scripts: ""
+    filter: "legacy-mb-japanese/"
+    result_tag: jp
     time_limit: 7200
     # decode wrapper 每 variant 对 chars 文档全量 span 做桥调用密集断言
     # （~3–5 万次/variant），90s 缺省预算内跑不完被截成全案 synthetic
     # Fail——Makefile testharness-encoding-legacy-mb 同款 600000。
+    script_timeout: 600000
+  - name: mb-decode-kr
+    suites: "encoding-legacy-mb"
+    fetch: "fetch-wpt-encoding-legacy-mb"
+    fetch_scripts: ""
+    filter: "legacy-mb-korean/"
+    result_tag: kr
+    time_limit: 10800
+    job_timeout: 240
+    script_timeout: 600000
+  - name: mb-decode-tc
+    suites: "encoding-legacy-mb"
+    fetch: "fetch-wpt-encoding-legacy-mb"
+    fetch_scripts: ""
+    filter: "legacy-mb-tchinese/"
+    result_tag: tc
+    time_limit: 7200
     script_timeout: 600000
   # 2026-11-10 wptfyi-runtime DC-1（test262 通道接入 79862fbb3）：53,441 案
   # 本地全量 ~2.2h（普通案 ~165–200ms，test/harness/ 116 案自测 stress
@@ -462,12 +496,24 @@ shards:
   # delete/insertparagraph）撞 script_timeout 300s 截断（editing/run 丢 2,411 子测试），
   # 而 4 分片实际总耗时仅 53–90 min，远低于 time_limit 10800（180 min）。
   # er0–er3 script_timeout 提额至 600000（form-encode-* 同款），容重变体完跑。
-  - name: editing-run-0
+  # 2026-12-20：run 50514536936 实证 script_timeout 提至 600s 后 multitest.html 10 变体
+  # 整片撞 test-guard 10800s 硬顶。runner 侧 editing filter 放开 `?variant` 级子串匹配，
+  # 拆为 er0a（前 5 变体）/ er0b（后 5 变体）双片减半墙钟，互异 result_tag 防覆盖。
+  - name: editing-run-0a
     suites: "editing-run"
     fetch: "fetch-wpt-editing"
     fetch_scripts: ""
-    filter: "editing/run/multitest.html"
-    result_tag: er0
+    filter: "editing/run/multitest.html?1-1000|editing/run/multitest.html?1001-2000|editing/run/multitest.html?2001-3000|editing/run/multitest.html?3001-4000|editing/run/multitest.html?4001-5000"
+    result_tag: er0a
+    script_timeout: 600000
+    case_timeout: 3600
+    time_limit: 10800
+  - name: editing-run-0b
+    suites: "editing-run"
+    fetch: "fetch-wpt-editing"
+    fetch_scripts: ""
+    filter: "editing/run/multitest.html?5001-6000|editing/run/multitest.html?6001-7000|editing/run/multitest.html?7001-8000|editing/run/multitest.html?8001-9000|editing/run/multitest.html?9001-last"
+    result_tag: er0b
     script_timeout: 600000
     case_timeout: 3600
     time_limit: 10800
