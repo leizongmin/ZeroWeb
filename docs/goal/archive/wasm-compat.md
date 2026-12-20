@@ -1,5 +1,7 @@
 # WebAssembly 兼容扩面 — wasm/core + wasm/webapi
 
+> **2026-12-20 补充参考：** [Wasm 语料完整性专项核验](../../research/research-zeroweb-wasm-corpus-integrity-2026-12-20.md) 记录当前 `wasm/jsapi` 导入与结果集合的完整性问题、统一清单和变体对账方案，并附未应用的最小修复 diff。下文状态、当前卡点与实跑结果保留为 2026-10-29 的归档记录；新研究不改写历史验收，也不将新增覆盖计为兼容性提升。后续实施请先核对报告的固定基线与交接约束。
+
 **版本**: v1.3
 **日期**: 2026-10-29（M3 收口 + 挂账结清：webapi streaming 27F→2F→0F，残差由 net-api M2-S18 清偿；memory64 定性翻案 Chrome 同形、coverage 复测闭环）
 **状态**: Archived（✅ 2026-10-29 收口 Done——DC-1~4 全部达成，M1/M2/M3 全部完成（webapi 残差同日由 net-api M2-S18 清偿至 272/272）后模式 A 归档；终态见 master.md 及 M3 收口 evidence

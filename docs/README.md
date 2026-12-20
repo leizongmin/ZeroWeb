@@ -32,6 +32,7 @@
 | [goal/README.md](goal/README.md) | 各专项 goal 入口 |
 | [CSS 属性元数据单源预研](research/research-zeroweb-css-property-metadata-2026-12-20.md) | 16 项属性的 ID／槽位适配、继承与 WAAPI 调用链、完整性门禁；设计待实施 |
 | [Range 增量端点索引预研](research/research-zeroweb-range-incremental-endpoint-index-2026-12-20.md) | 节点/祖先索引、Selection/GC 契约与回归验收；尚未实施 |
+| [Wasm 语料完整性专项核验](research/research-zeroweb-wasm-corpus-integrity-2026-12-20.md) | WPT_SOURCE、缓存与读取错误核验；统一清单、版本锁与变体对账方案；附未应用的最小 diff，新增覆盖不等同于兼容性提升 |
 | [research/rust-cross-platform-browser-research.md](research/rust-cross-platform-browser-research.md) | 早期技术路线与许可证调研 |
 | [research/research-zeroweb-dom-read-view-2026-12-20.md](research/research-zeroweb-dom-read-view-2026-12-20.md) | DOM 同步读取、语义版本、稳定身份与分阶段验收；关联 pending-apply RFC v0.5，设计待实施 |
 
