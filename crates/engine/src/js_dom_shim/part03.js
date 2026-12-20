@@ -17839,6 +17839,18 @@
             // parentNode→docEl→ownerDocument 命中 realm 槽（_zwCeResolveElementRegistry
             // 尾臂）——根补上即门过。真实 docEl 重复走查由 P13 章门早退零重放。
             if (opts.doc.documentElement) _zwCeRealmDefineUpgradeWalk(opts.doc.documentElement, _k122nm, ctor, childInstance, 0, _k210Ext);
+            // 刀k489（wptfyi-dom）：mirror body 视图根——k463 open 臂 body 元素替换
+            // 后 doc.body 换入 engine 树新 body（zz-k489 probe1 bodySame=N），而
+            // write 物化仍走 _tree/bodyHtml 镜像；静态 body 视图 childNodes 委托
+            // _tree 是 define 走查到写建内容的唯一链（probe1 elInBody=N＋probe4
+            // 移植进 body 即升级定谳：写建元素 define 不升级＝k463 期 4F/5F 根因）。
+            // 槽由 get body 的 _zwMarkup 回落臂懒盖（iframe 文档域）；未换 body
+            // 文档槽与 doc.body 同一对象，跳过零重复（换 body 后重复走查亦由
+            // P13 章门/_ceConn 记账门早退）。
+            try {
+              var _k489bv = opts.doc._zwK489BodyView;
+              if (_k489bv && _k489bv !== opts.doc.body) _zwCeRealmDefineUpgradeWalk(_k489bv, _k122nm, ctor, childInstance, 0, _k210Ext);
+            } catch (_eK489vw) {}
           } catch (_eCe122dw) {}
         }
         return _r122def;
@@ -42098,6 +42110,31 @@ return e;
     var bodyHtml = '';
     var _tree = null; // R3017：cached mutable body 树（首次 childNodes 访问建，innerHTML setter 失效）
     var _r179HeadHtml = ''; // R179：createHTMLDocument 的 head/title 段（detHtml 包装层消费）
+    // 刀k489（wptfyi-dom）：k467-r5 窗域原型 bake 提取共享助手（原 ensureTree 内联
+    // 块）——第二消费面＝write 物化路径（face W 直调 _zwMBuildBodyTree 产物绕过
+    // ensureTree 懒解析 bake；zz-k489 probe2 protoMain=Y/protoContent=N 定谳：
+    // 写建元素落主窗 HTMLElement.prototype，per-window 接口域下 upgrading-enqueue
+    // 行 22 `getPrototypeOf(el) === contentWindow.HTMLElement.prototype` 断言假）。
+    // 门与 r5 同形：窗文档（defaultView ≠ globalThis 且带 k467 窗表）按窗表 bake
+    //（own 门防表外 tag 读 Object.prototype 继承成员；miss 回落窗 HTMLElement.
+    // prototype——克隆链含主原型，主窗 instanceof 不变）；主文档/inert 文档/
+    // template contents 零变化。
+    // https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
+    function _zwK467r5BakeTree(winBake, nodes) {
+      if (!winBake || !nodes) return;
+      var _k489Bake = function (n5) {
+        if (!n5 || n5.nodeType !== 1) return;
+        try {
+          var tg5 = String(n5.tagName || '').toLowerCase();
+          var pr5 = (Object.prototype.hasOwnProperty.call(winBake.__zwK467IfaceTable, tg5) && winBake.__zwK467IfaceTable[tg5])
+            || (winBake.HTMLElement && winBake.HTMLElement.prototype) || null;
+          if (pr5) Object.setPrototypeOf(n5, pr5);
+        } catch (_eK489b) {}
+        var cs5 = n5.childNodes;
+        if (cs5) for (var ci5 = 0; ci5 < cs5.length; ci5++) _k489Bake(cs5[ci5]);
+      };
+      for (var _k489bi = 0; _k489bi < nodes.length; _k489bi++) _k489Bake(nodes[_k489bi]);
+    }
     function ensureTree() {
       if (!_tree) {
         // R5001 M3 片 a：detached 文档 scripting disabled——本地树 noscript 按
@@ -42121,22 +42158,11 @@ return e;
         // 优先序不变。主文档（defaultView === globalThis）/inert 文档（k290
         // defaultView null）/template contents（无窗文档）解析零变化。
         // https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
+        // 刀k489：bake 体提取为 `_zwK467r5BakeTree`（write 物化第二消费面共享，
+        // 助手注见 ensureTree 前）——本调用点行为零变化。
         try {
           var _k467r5Win = (doc && doc.defaultView && doc.defaultView !== globalThis && doc.defaultView.__zwK467IfaceTable) ? doc.defaultView : null;
-          if (_k467r5Win) {
-            var _k467r5Bake = function (n5) {
-              if (!n5 || n5.nodeType !== 1) return;
-              try {
-                var tg5 = String(n5.tagName || '').toLowerCase();
-                var pr5 = (Object.prototype.hasOwnProperty.call(_k467r5Win.__zwK467IfaceTable, tg5) && _k467r5Win.__zwK467IfaceTable[tg5])
-                  || (_k467r5Win.HTMLElement && _k467r5Win.HTMLElement.prototype) || null;
-                if (pr5) Object.setPrototypeOf(n5, pr5);
-              } catch (_eK467r5b) {}
-              var cs5 = n5.childNodes;
-              if (cs5) for (var ci5 = 0; ci5 < cs5.length; ci5++) _k467r5Bake(cs5[ci5]);
-            };
-            if (_tree.childNodes) for (var _k467r5i = 0; _k467r5i < _tree.childNodes.length; _k467r5i++) _k467r5Bake(_tree.childNodes[_k467r5i]);
-          }
+          if (_k467r5Win && _tree.childNodes) _zwK467r5BakeTree(_k467r5Win, _tree.childNodes);
         } catch (_eK467r5) {}
         // R167（L2-d3b）/ R168（d3b2）：**树根独占** doc 印章——ownerDocument
         // accessor 沿 `_zwOwnerDetDoc` 读源 doc（detached doc 的 body 视图对象
@@ -43807,7 +43833,14 @@ return e;
         // 缺失——Range-test-iframe 加载链全断：cloneContents 族 1 Pass + 186 NotRun、
         // insertNode/surroundContents 各 1840F 同源（探针 inner7 实证 body=null）。
         // 回落旧静态 body 合成体（修复前语义），detached 文档 strict 面不变。
-        if (doc._zwMarkup !== undefined) return body;
+        if (doc._zwMarkup !== undefined) {
+          // 刀k489（wptfyi-dom）：静态 body 视图 doc 槽——k463 open 臂 body 元素
+          // 替换后 doc.body 换入 engine 树新 body，写建内容仍在 _tree 镜像；静态
+          // 视图 childNodes 委托 _tree 是 realm define 走查到写建内容的唯一链
+          //（消费点＝_zwCeRealmDefineUpgradeWalk 调用臂 k489 根）。
+          try { doc._zwK489BodyView = body; } catch (_eK489bvs) {}
+          return body;
+        }
         // M3 续 2（R112 clone 兼容，2026-11-05）：document.cloneNode(deep) 产物出生
         // childNodes=0（R112 只注 body innerHTML 快照，不落 docEl——探针实证）——与
         // 「Childless document」显式摘根后的空树同形，按上方 removeChild 标记区分：
@@ -44494,6 +44527,17 @@ return e;
         // parseHTMLUnsafe keeps declarative shadow DOM opt-in' 断言面）；其余
         // detached doc 维持非物化（DOMParser/XHR/cloned 语义不变）。
         var added = _zwMBuildBodyTree(s, '', false, doc.__zwUnsafeMaterialize === true).childNodes;
+        // 刀k489（wptfyi-dom）：write 物化产物窗域原型 bake（k467-r5 第二消费面——
+        // ensureTree 懒解析 bake 盖不到直调 _zwMBuildBodyTree 的写入体；per-window
+        // 接口域下写建元素落主窗原型＝upgrading-enqueue 行 22 断言假，zz-k489
+        // probe2 protoMain=Y/protoContent=N 定谳）。门与 r5 同形（窗文档才 bake；
+        // detached 文档 defaultView null 零变化）；bake 先于 k118 构造走查＝ctor
+        // 内 instanceof 域一致（r5「bake 先于升级」同序）。
+        // https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
+        try {
+          var _k489Win = (doc && doc.defaultView && doc.defaultView !== globalThis && doc.defaultView.__zwK467IfaceTable) ? doc.defaultView : null;
+          if (_k489Win) _zwK467r5BakeTree(_k489Win, added);
+        } catch (_eK489wb) {}
         // 刀⑫（sanitizer-api，2026-11-25）：**快照后 append**——appendChild 的摘除
         // 守卫（R245/旧父 removeChild）边遍历边 splice 活数组，j++ 跳位丢约一半
         // 顶层子（T,C,T→T,T、C,C→C1、C,T→C 等交错形态全实证）；快照引用后遍历
