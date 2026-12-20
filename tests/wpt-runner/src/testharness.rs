@@ -16662,6 +16662,15 @@ fn dispatch_tab_focus(webview: &mut WebView, forward: bool) -> Option<String> {
             if(_t21Next&&_t21Next.focus){_t21Next.focus();return JSON.stringify({from:'el',moved:1});}\
             return JSON.stringify({from:'el',moved:0});\
         }\
+        // 刀k482（wptfyi-html）：focusgroup Tab 面段感知选点钩——组 item 同段跳过
+        // （组＝单段单停点）＋非 item 入段重定向（段 entry＝memory/focusgroupstart/
+        // 段首）。__zwFgTabPick 返 element＝消费（已记账 per-segment memory）、
+        // {none:1}＝消费不迁移、undefined＝不消费交默认选点（页无 focusgroup 时
+        // 零差异——helper 现于 part06 shim）。
+        var _t21FgR=null;\
+        try{_t21FgR=(typeof globalThis.__zwFgTabPick==='function')?globalThis.__zwFgTabPick(act,seq2,pos2,actPos,fwd):null;}catch(_eFgT0){_t21FgR=null;}\
+        if(_t21FgR&&_t21FgR.nodeType===1){if(_t21FgR.focus)_t21FgR.focus();return JSON.stringify({from:'el',moved:1});}\
+        if(_t21FgR&&_t21FgR.none){return JSON.stringify({from:'el',moved:0});}\
         var next=null,nextPos=-1;\
         // 刀k416：flat splice 序上直接邻步——组重排/jump/锚回退删除，序即 spec
         // focus navigation scope flatten 序（组间不再独立寻址）。

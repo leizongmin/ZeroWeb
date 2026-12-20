@@ -719,6 +719,32 @@
             __zw_remove_attr(sel, 'switch');
             moAttr = 'switch';
           }
+        } else if (p === 'focusGroupStart') {
+          // 刀k482（wptfyi-html）：focusGroupStart 布尔反射（focusgroupstart attr
+          // presence；HTMLOrSVGOrMathMLElement mixin 全元素——s187 alpha 先例同款
+          // truthy 置空/falsy 真移除）。
+          if (value) {
+            if (handle) { __zw_set_attr_handle(handle, 'focusgroupstart', ''); moAttr = 'focusgroupstart'; }
+            else { __zw_set_attr(sel, 'focusgroupstart', ''); moAttr = 'focusgroupstart'; }
+          } else if (handle && typeof __zw_remove_attr_handle === 'function') {
+            __zw_remove_attr_handle(handle, 'focusgroupstart');
+            if (typeof _zwAttrInstanceRemoveKey === 'function') _zwAttrInstanceRemoveKey(key, 'focusgroupstart');
+            moAttr = 'focusgroupstart';
+          } else if (!handle && typeof __zw_remove_attr === 'function') {
+            __zw_remove_attr(sel, 'focusgroupstart');
+            moAttr = 'focusgroupstart';
+          }
+        } else if (p === 'focusGroup') {
+          // 刀k482（wptfyi-html）：focusGroup [PutForwards=value]——赋值经缓存
+          // DOMTokenList 的 value setter（write 路径内建 _classCache 同步＋MO＋
+          // CEReactions，此处不置 moAttr 防双记）。
+          try {
+            var _fgTLSet = _classListProxy(sel, handle, 'focusgroup', [
+              'toolbar', 'tablist', 'radiogroup', 'listbox', 'menu', 'menubar',
+              'wrap', 'nowrap', 'inline', 'block', 'nomemory', 'none',
+            ], true);
+            _fgTLSet.value = String(value);
+          } catch (_fgTlE) {}
         } else if (_reflectedBoolAttr(p) !== null) {
           // R3039/R3040：布尔 reflected setter（_REFLECTED_BOOL 全表）。旧经 generic fallthrough 写
           // `attr="false"`（present）→ 读返 true（set-false bug）。修正：truthy → set 空（presence）；

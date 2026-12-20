@@ -8477,6 +8477,262 @@
   //   跨端回绕（跳 -1 成员；整轮无 traversable＝单 item 驻留）。Home/End 跳首/尾
   //  （home-end-keys.optional 钉面——端点驻留不回绕）。
   // https://open-ui.org/components/scoped-focusgroup.explainer/
+  // —— 刀k482 共享内核（箭头 fn 与 Tab 面 fn 复用）：解析/组归属/item 枚举（含段
+  // 跟踪）/memory。段（segment）＝组 items 树序中未被屏障子树打断的连续 run；屏障
+  // ＝内嵌 focusgroup 子树（合法组或 none opt-out，子树剔除点）与顶层 popover/
+  // dialog 子树剔除点。entry＝段内最早 focusgroupstart item，否则段首 item；组无
+  // nomemory 时先查 memory（per-segment，WeakMap<组根, {seg: item}>，item 失效回
+  // 落 attr 面）。
+  globalThis.__zwFgBehaviors = { toolbar: 1, menubar: 1, tablist: 1, listbox: 1, menu: 1, radiogroup: 1, grid: 1 };
+  globalThis.__zwFgParse = function (el) {
+    var raw = '';
+    try { raw = String(el.getAttribute('focusgroup') || ''); } catch (_fgPe) { return null; }
+    var toks = raw.split(/\s+/);
+    var behavior = null, inAxis = false, blAxis = false, wrap = null, optOut = false, noMem = false;
+    for (var i = 0; i < toks.length; i++) {
+      var t = toks[i];
+      if (!t.length) continue;
+      if (globalThis.__zwFgBehaviors[t] && behavior === null) { behavior = t; continue; }
+      if (t === 'inline') { inAxis = true; }
+      else if (t === 'block') { blAxis = true; }
+      else if (t === 'wrap') { wrap = true; }
+      else if (t === 'nowrap') { wrap = false; }
+      else if (t === 'none') { optOut = true; }
+      else if (t === 'nomemory') { noMem = true; }
+      // flow / row-flow / col-flow / row-wrap / col-wrap：几何网格面后刀忽略。
+    }
+    if (behavior === null && !optOut) return null; // 非法 attr＝非组非屏障
+    var dIn = false, dBl = false, dWrap = false;
+    if (behavior === 'radiogroup') { dIn = true; dBl = true; dWrap = true; }
+    else if (behavior === 'menu') { dBl = true; dWrap = true; }
+    else if (behavior === 'listbox') { dBl = true; }
+    else if (behavior === 'toolbar' || behavior === 'menubar' || behavior === 'tablist') { dIn = true; }
+    else if (behavior === 'grid') { dIn = true; dBl = true; }
+    return {
+      behavior: behavior,
+      inline: inAxis || (!inAxis && !blAxis && dIn),
+      block: blAxis || (!inAxis && !blAxis && dBl),
+      wrap: wrap === null ? dWrap : wrap,
+      optOut: optOut,
+      noMem: noMem,
+    };
+  };
+  globalThis.__zwFgTopLayer = function (el) {
+    try { if (el.matches(':popover-open')) return true; } catch (_fgTe1) {}
+    try {
+      if (String(el.tagName || '').toUpperCase() === 'DIALOG' && el.hasAttribute('open')) return true;
+    } catch (_fgTe2) {}
+    return false;
+  };
+  // 组归属 walk（焦点自身带 attr＝组根身份，从 parent 起查；命中无 attr 顶层元素
+  // ＝topNoGroup）。返回 {root, parsed, topNoGroup}；root null＝无组。
+  globalThis.__zwFgOwnerInfo = function (el, skipSelf) {
+    var root = null, parsed = null, topNoGroup = false;
+    (function () {
+      var cur = skipSelf ? null : el;
+      var hops = 0;
+      while (cur && cur.nodeType === 1 && hops++ < 64) {
+        try {
+          if (cur.hasAttribute('focusgroup')) {
+            var p = globalThis.__zwFgParse(cur);
+            if (p) { root = cur; parsed = p; return; }
+          }
+        } catch (_fgOe) {}
+        if (globalThis.__zwFgTopLayer(cur)) { topNoGroup = true; return; }
+        try { cur = cur.parentElement; } catch (_fgOe2) { cur = null; }
+      }
+    })();
+    return { root: root, parsed: parsed, topNoGroup: topNoGroup };
+  };
+  // native directional input handler 判定（input/textarea/select/contenteditable
+  // ——方向键自吃；Tab 面段屏障——「radio group acts as a segment boundary」，
+  // directional-input-handler-tab-escape/-radio/-tab-escape-adjacency 钉面）。
+  globalThis.__zwFgIsHandler = function (el) {
+    var tag = '';
+    try { tag = String(el.tagName || '').toUpperCase(); } catch (_fgHdE) { return false; }
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    try { if (el.isContentEditable === true) return true; } catch (_fgHdE2) {}
+    return false;
+  };
+  // item 枚举（组根可聚焦后代树序；内嵌 focusgroup 子树剔除——组根自身可聚焦时
+  // 是父组 item；顶层子树剔除）。返回 [{el, seg}]，seg＝段号（屏障子树打断递增）。
+  // tabMode=true（Tab 面）：native handler 元素为段屏障——自身非 item、打断段
+  // （后继 item 落新段）；false（箭头面）：handler 是普通 item（k481 行为——
+  // 箭头可导航到 handler，directional-input-handler-tab-escape 钉面 entry 臂）。
+  globalThis.__zwFgItemsOf = function (root, tabMode) {
+    var out = [];
+    var curSeg = 0;
+    (function _fgWalk(node) {
+      var kids = null;
+      try { kids = node.children || []; } catch (_fgWe) { kids = []; }
+      for (var i = 0; i < kids.length; i++) {
+        var kd = kids[i];
+        if (!kd || kd.nodeType !== 1) continue;
+        if (tabMode && globalThis.__zwFgIsHandler(kd)) { curSeg++; continue; } // handler 段屏障（Tab 面）
+        var kdOwn = false;
+        try { kdOwn = kd.hasAttribute('focusgroup'); } catch (_fgKe) { kdOwn = false; }
+        if (kdOwn) {
+          var kdP = globalThis.__zwFgParse(kd);
+          if (kdP) {
+            var kdSel0 = null;
+            try { kdSel0 = kd.__zwSelector || null; } catch (_fgKe0) { kdSel0 = null; }
+            var kdFoc0 = false;
+            try { kdFoc0 = _zwIsFocusableSel(kdSel0, kd) === true; } catch (_fgKe4) { kdFoc0 = false; }
+            if (kdFoc0) out.push({ el: kd, seg: curSeg });
+            curSeg++; // 内嵌组/屏障子树打断段
+            continue;
+          }
+        }
+        if (globalThis.__zwFgTopLayer(kd)) { curSeg++; continue; } // 顶层子树打断段
+        var kdSel = null;
+        try { kdSel = kd.__zwSelector || null; } catch (_fgKe2) { kdSel = null; }
+        var kdFoc = false;
+        try { kdFoc = _zwIsFocusableSel(kdSel, kd) === true; } catch (_fgKe3) { kdFoc = false; }
+        if (kdFoc) out.push({ el: kd, seg: curSeg });
+        _fgWalk(kd);
+      }
+    })(root);
+    return out;
+  };
+  // per-segment memory（WeakMap<组根, {'<seg>': item>}；nomemory 组不记）。
+  globalThis.__zwFgMem = function () {
+    if (!globalThis.__zwFgTabMemStore) globalThis.__zwFgTabMemStore = new WeakMap();
+    return globalThis.__zwFgTabMemStore;
+  };
+  globalThis.__zwFgMemRecord = function (el) {
+    var o = globalThis.__zwFgOwnerInfo(el, false);
+    if (!o.root || !o.parsed || o.parsed.optOut || o.parsed.noMem) return;
+    var seg = globalThis.__zwFgSegKeyOf(el);
+    if (seg === '') return;
+    var m = globalThis.__zwFgMem().get(o.root) || {};
+    m[seg] = el;
+    try { globalThis.__zwFgMem().set(o.root, m); } catch (_fgMrE) {}
+  };
+  // item 的段键（'fN'）或 ''（非 item：无组/opt-out 区/顶层无组/嵌套他组 item）。
+  globalThis.__zwFgSegKeyOf = function (el) {
+    var o = globalThis.__zwFgOwnerInfo(el, false);
+    if (!o.root || !o.parsed || o.parsed.optOut) return '';
+    var items = globalThis.__zwFgItemsOf(o.root, true); // Tab 面段模型（handler 屏障）
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].el === el) return 'f' + items[i].seg;
+    }
+    return '';
+  };
+  // el 所在段的 entry（memory 优先——item 失效回落；nomemory 组跳过 memory）；
+  // 非组 item 返 null。
+  globalThis.__zwFgSegEntryOf = function (el) {
+    var o = globalThis.__zwFgOwnerInfo(el, false);
+    if (!o.root || !o.parsed || o.parsed.optOut) return null;
+    var items = globalThis.__zwFgItemsOf(o.root, true); // Tab 面段模型（handler 屏障）
+    var mySeg = null, segItems = [];
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].el === el) { mySeg = items[i].seg; break; }
+    }
+    if (mySeg === null) return null;
+    for (var j = 0; j < items.length; j++) {
+      if (items[j].seg === mySeg) segItems.push(items[j].el);
+    }
+    if (!segItems.length) return null;
+    if (!o.parsed.noMem) {
+      var m = globalThis.__zwFgMem().get(o.root);
+      var last = m ? m['f' + mySeg] : null;
+      if (last && last.nodeType === 1) {
+        for (var k = 0; k < segItems.length; k++) {
+          if (segItems[k] === last) return last; // memory item 仍在段内
+        }
+      }
+    }
+    for (var s = 0; s < segItems.length; s++) {
+      var hasStart = false;
+      try { hasStart = segItems[s].hasAttribute('focusgroupstart'); } catch (_fgSeE) { hasStart = false; }
+      if (hasStart) return segItems[s];
+    }
+    return segItems[0];
+  };
+  // —— Tab 面选点（dispatch_tab_focus 序上邻步扩展）：act 为组 item 时跳过同段
+  // item 落下一候选（组＝单段单停点语义）；act 非 item 时首个组 item 候选重定向
+  // 到其段 entry（memory/focusgroupstart/段首——guaranteed-tab-stop 钉面）。
+  // 段模型（tabMode=true）：native handler 元素为段屏障非 item——从 handler 出发
+  // 的 Tab 落相邻段 entry（directional-input-handler-tab-escape/-radio/
+  // -tab-escape-adjacency 钉面），handler 自身仍是序上普通 stop（候选直落臂）。
+  // 返回 element（已记账 memory）/ {none:1}（组 item 消费无落点）/ undefined
+  // （不消费——落默认选点，页无 focusgroup 时零差异）。
+  globalThis.__zwFgTabPick = function (act, seq2, pos2, actPos, fwd) {
+    if (!seq2 || !seq2.length) return undefined;
+    function _fgSameEl(a, b) {
+      if (a === b) return true;
+      try {
+        if (a && b && a.__zwHandle && a.__zwHandle === b.__zwHandle) return true;
+      } catch (_fgHdE) {}
+      return false;
+    }
+    var sk = act && act.nodeType === 1 ? globalThis.__zwFgSegKeyOf(act) : '';
+    // act 在顶层辖域（开 popover/dialog 子树——owner walk 命中 top-layer）：
+    // 不消费交默认选点（popover splice 序邻步保真——top-layer-popover-invoker
+    // 钉面「Shift+Tab from popover content returns to the invoker」）。
+    if (act && act.nodeType === 1) {
+      try {
+        var _fgActTop = globalThis.__zwFgOwnerInfo(act, false);
+        if (_fgActTop && _fgActTop.topNoGroup) return undefined;
+      } catch (_fgAtE) {}
+    }
+    // act 是否组内 native handler（段屏障成员——非 item 但在组辖域内）：入段
+    // 扫描走「相邻直落」不重定向（tab-escape/-adjacency/-radio 钉面——从 handler
+    // 出发的 Tab/Shift+Tab 落序相邻 item；radio 页「segment entry」恰为相邻唯一
+    // item）。act 组外 handler 仍走重定向（guaranteed-tab-stop 组外进组语义）。
+    var _fgActHd = false;
+    if (sk === '' && act && act.nodeType === 1 && globalThis.__zwFgIsHandler(act)) {
+      try {
+        var _fgActO = globalThis.__zwFgOwnerInfo(act, false);
+        _fgActHd = !!(_fgActO && _fgActO.root);
+      } catch (_fgAhE) { _fgActHd = false; }
+    }
+    // 防漂移闸：扫描域内无任何组 item → 不消费（交默认选点）——页无 focusgroup
+    // 时零差异（默认 min-pick 在 tabindex>0 非单调序下与序扫描可能异位）。
+    var _fgAny = false;
+    for (var pre = 0; pre < seq2.length; pre++) {
+      if (globalThis.__zwFgSegKeyOf(seq2[pre]) !== '') { _fgAny = true; break; }
+    }
+    if (sk === '' && !_fgAny) return undefined;
+    // act 在序内＝邻步扫描（默认选点 idx2±1 的段感知扩展）；不在序内＝pos 对
+    // actPos 扫描（与默认选点 p4>actPos / p4<actPos 同门——seq2 序遍历）。
+    var idx = -1;
+    for (var a = 0; a < seq2.length; a++) { if (_fgSameEl(seq2[a], act)) { idx = a; break; } }
+    var order = [];
+    if (idx >= 0) {
+      if (fwd) { for (var f1 = idx + 1; f1 < seq2.length; f1++) order.push(f1); }
+      else { for (var b1 = idx - 1; b1 >= 0; b1--) order.push(b1); }
+    } else if (actPos >= 0) {
+      if (fwd) { for (var f2 = 0; f2 < seq2.length; f2++) order.push(f2); }
+      else { for (var b2 = seq2.length - 1; b2 >= 0; b2--) order.push(b2); }
+      var order2 = [];
+      for (var f3 = 0; f3 < order.length; f3++) {
+        var p3 = pos2 && pos2[order[f3]] != null ? pos2[order[f3]] : -1;
+        if (fwd ? p3 > actPos : (p3 >= 0 && p3 < actPos)) order2.push(order[f3]);
+      }
+      order = order2;
+    } else {
+      return undefined; // act 不在序（body/无锚）——交默认选点（origin 逻辑保真）
+    }
+    for (var oi = 0; oi < order.length; oi++) {
+      var c = seq2[order[oi]];
+      if (!c || c.nodeType !== 1 || _fgSameEl(c, act)) continue;
+      var ck = globalThis.__zwFgSegKeyOf(c);
+      if (sk !== '' && ck === sk) continue; // 同段 item 跳过（组＝单停点）
+      if (ck !== '' && sk === '') {
+        // 非 item 位入段：组内 handler 直落相邻 item（handler 相邻语义，见
+        // _fgActHd）；其他非 item act（组外等）重定向段 entry
+        // （memory/focusgroupstart/段首——guaranteed-tab-stop 钉面）。
+        if (_fgActHd) { globalThis.__zwFgMemRecord(c); return c; }
+        var L = globalThis.__zwFgSegEntryOf(c);
+        if (L && L.nodeType === 1) { globalThis.__zwFgMemRecord(L); return L; }
+        continue;
+      }
+      if (ck !== '') globalThis.__zwFgMemRecord(c);
+      return c;
+    }
+    return sk !== '' ? { none: 1 } : undefined; // 组 item 扫描穷尽＝消费不迁移
+  };
   globalThis.__zw_focusgroup_key_action = function (sel, key) {
     var _fgActive = null;
     try { _fgActive = document.activeElement; } catch (_fgAe) { _fgActive = null; }
@@ -8484,72 +8740,15 @@
     var _fgKey = String(key || '');
     if (_fgKey !== 'ArrowLeft' && _fgKey !== 'ArrowRight' && _fgKey !== 'ArrowUp'
       && _fgKey !== 'ArrowDown' && _fgKey !== 'Home' && _fgKey !== 'End') return false;
-    // —— 属性解析（behavior 扫描 + modifier 收集；none opt-out 独立成标）。
-    var _FG_BEHAVIORS = { toolbar: 1, menubar: 1, tablist: 1, listbox: 1, menu: 1, radiogroup: 1, grid: 1 };
-    function _fgParse(el) {
-      var raw = '';
-      try { raw = String(el.getAttribute('focusgroup') || ''); } catch (_fgPe) { return null; }
-      var toks = raw.split(/\s+/);
-      var behavior = null, inAxis = false, blAxis = false, wrap = null, optOut = false;
-      for (var i = 0; i < toks.length; i++) {
-        var t = toks[i];
-        if (!t.length) continue;
-        if (_FG_BEHAVIORS[t] && behavior === null) { behavior = t; continue; }
-        if (t === 'inline') { inAxis = true; }
-        else if (t === 'block') { blAxis = true; }
-        else if (t === 'wrap') { wrap = true; }
-        else if (t === 'nowrap') { wrap = false; }
-        else if (t === 'none') { optOut = true; }
-        // nomemory / flow / row-flow / col-flow / row-wrap / col-wrap：本刀忽略。
-      }
-      if (behavior === null && !optOut) return null; // 非法 attr＝非组非屏障
-      // 默认轴/回绕（语料钉面；modifier 覆盖默认）。
-      var dIn = false, dBl = false, dWrap = false;
-      if (behavior === 'radiogroup') { dIn = true; dBl = true; dWrap = true; }
-      else if (behavior === 'menu') { dBl = true; dWrap = true; }
-      else if (behavior === 'listbox') { dBl = true; }
-      else if (behavior === 'toolbar' || behavior === 'menubar' || behavior === 'tablist') { dIn = true; }
-      else if (behavior === 'grid') { dIn = true; dBl = true; }
-      return {
-        behavior: behavior,
-        inline: inAxis || (!inAxis && !blAxis && dIn),
-        block: blAxis || (!inAxis && !blAxis && dBl),
-        wrap: wrap === null ? dWrap : wrap,
-        optOut: optOut,
-      };
-    }
-    // 顶层元素判定（top-layer exclusion——top-layer-popover-excluded 钉面）：开
-    // popover（:popover-open）与 open dialog 在 top layer，其内容自成辖域。
-    function _fgTopLayer(el) {
-      try { if (el.matches(':popover-open')) return true; } catch (_fgTe1) {}
-      try {
-        if (String(el.tagName || '').toUpperCase() === 'DIALOG' && el.hasAttribute('open')) return true;
-      } catch (_fgTe2) {}
-      return false;
-    }
-    // —— 焦点元素是否自带 focusgroup attr（组根身份——嵌套组元素归父组 item）。
+    // —— 组归属与解析走刀k482 共享内核（__zwFgParse/__zwFgTopLayer/__zwFgOwnerInfo）。
+    // 焦点自身带 focusgroup attr（组根身份）时 owner 从 parent 起步——嵌套组根归
+    // 父组 item；顶层组根 owner=null 落滚动通道不迁移
+    //（does-not-move-when-on-focusgroup-root 钉面；k481 walk 起步语义）。
     var _fgSelfAttr = false;
-    try { _fgSelfAttr = _fgActive.hasAttribute('focusgroup'); } catch (_fgSe) { _fgSelfAttr = false; }
-    // —— nearest 属性祖先组（焦点自身带 attr 时从 parent 起）。途中命中无 attr
-    // 顶层元素（开 popover/open dialog）→ 焦点在顶层无组辖域——吞键不导航
-    //（top-layer-popover-excluded 钉面二）；有 attr 顶层元素＝自有组（stop）。
-    var _fgOwner = null, _fgOwnerParsed = null, _fgTopNoGroup = false;
-    (function () {
-      var cur = _fgSelfAttr ? null : _fgActive;
-      var hops = 0;
-      while (cur && cur.nodeType === 1 && hops++ < 64) {
-        try {
-          if (cur.hasAttribute('focusgroup')) {
-            var p = _fgParse(cur);
-            if (p) { _fgOwner = cur; _fgOwnerParsed = p; return; }
-          }
-        } catch (_fgOe) {}
-        if (_fgTopLayer(cur)) { _fgTopNoGroup = true; return; }
-        try { cur = cur.parentElement; } catch (_fgOe2) { cur = null; }
-      }
-    })();
+    try { _fgSelfAttr = _fgActive.hasAttribute('focusgroup'); } catch (_fgSaE) { _fgSelfAttr = false; }
+    var _fgO = globalThis.__zwFgOwnerInfo(_fgActive, _fgSelfAttr);
+    var _fgOwner = _fgO.root, _fgOwnerParsed = _fgO.parsed, _fgTopNoGroup = _fgO.topNoGroup;
     if (_fgTopNoGroup) return true; // 顶层无组内容：箭头不迁移不滚动
-    if (!_fgOwner) return false; // 无组（页外 focusable / 非法 attr 面）→ 落滚动通道
     if (!_fgOwner) return false; // 无组（页外 focusable / 非法 attr 面）→ 落滚动通道
     if (_fgOwnerParsed.optOut) return true; // none 区吞键驻留（不滚动不迁移）
     // —— grid 行为吞键不移动（几何网格归后刀；零码 P 面 css-table/non-table/
@@ -8605,39 +8804,11 @@
     } else if (_fgAxis === 'inline' ? !_fgOwnerParsed.inline : !_fgOwnerParsed.block) {
       return true; // 轴不在组辖域→吞键驻留
     }
-    // —— item 枚举：组根可聚焦后代树序；内嵌 focusgroup 子树（behavior 合法或
-    // none）整体剔除；disabled 门同 _zwIsFocusableSel。
+    // —— item 枚举走共享内核（tabMode=false——箭头面 handler 是普通 item，
+    // directional-input-handler-tab-escape entry 臂钉面）。
+    var _fgItemPairs = globalThis.__zwFgItemsOf(_fgOwner, false);
     var _fgItems = [];
-    (function _fgWalk(node) {
-      var kids = null;
-      try { kids = node.children || []; } catch (_fgWe) { kids = []; }
-      for (var i = 0; i < kids.length; i++) {
-        var kd = kids[i];
-        if (!kd || kd.nodeType !== 1) continue;
-        var kdOwn = false;
-        try { kdOwn = kd.hasAttribute('focusgroup'); } catch (_fgKe) { kdOwn = false; }
-        if (kdOwn) {
-          var kdP = _fgParse(kd);
-          if (kdP) {
-            // 内嵌组/屏障子树剔除，但组根自身可聚焦时是父组 item
-            //（nested-focusgroup-is-item-of-parent 钉面：btn3 Right → inner）。
-            var kdSel0 = null;
-            try { kdSel0 = kd.__zwSelector || null; } catch (_fgKe0) { kdSel0 = null; }
-            var kdFoc0 = false;
-            try { kdFoc0 = _zwIsFocusableSel(kdSel0, kd) === true; } catch (_fgKe4) { kdFoc0 = false; }
-            if (kdFoc0) _fgItems.push(kd);
-            continue;
-          }
-        }
-        if (_fgTopLayer(kd)) continue; // 顶层 popover/dialog 子树剔除（skip 钉面一/Home 首项形）
-        var kdSel = null;
-        try { kdSel = kd.__zwSelector || null; } catch (_fgKe2) { kdSel = null; }
-        var kdFoc = false;
-        try { kdFoc = _zwIsFocusableSel(kdSel, kd) === true; } catch (_fgKe3) { kdFoc = false; }
-        if (kdFoc) _fgItems.push(kd);
-        _fgWalk(kd);
-      }
-    })(_fgOwner);
+    for (var _fgIi = 0; _fgIi < _fgItemPairs.length; _fgIi++) _fgItems.push(_fgItemPairs[_fgIi].el);
     if (!_fgItems.length) return true;
     // traversable＝tabindex != -1（-1 成员参与定位/边界不作落点）。
     function _fgTrav(el) {
@@ -8687,6 +8858,9 @@
     }
     if (_fgTarget && _fgTarget !== _fgActive) {
       _fgFocusEl(_fgTarget);
+      // 刀k482：箭头落点记账 per-segment memory（Tab 面 re-entry 用；nomemory
+      // 组在 __zwFgMemRecord 内跳过）。
+      try { globalThis.__zwFgMemRecord(_fgTarget); } catch (_fgMrE) {}
       return true;
     }
     return true; // 边界驻留/单 item/无落点——吞键（不落滚动）

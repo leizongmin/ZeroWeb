@@ -3716,6 +3716,30 @@
             return undefined;
           }
         }
+        // 刀k482（wptfyi-html）：focusGroup DOMTokenList 反射＋focusGroupStart 布尔
+        // 反射（OpenUI scoped-focusgroup 提案，tentative）——HTMLOrSVGOrMathMLElement
+        // mixin（任意元素，ns 无关）；supported tokens 12 集（horizontal/vertical 非
+        // member——idl-reflection 钉面）；ci 匹配随 rel 族先例（tentative 提案 author
+        // 面，corpus 未钉大写形，取宽松臂）。SameObject 走 _classListProxy 缓存。
+        // https://open-ui.org/components/scoped-focusgroup.explainer/
+        if ((prop === 'focusGroup' || prop === 'focusGroupStart') && typeof _classListProxy === 'function') {
+          if (prop === 'focusGroup') {
+            return _classListProxy(sel, handle, 'focusgroup', [
+              'toolbar', 'tablist', 'radiogroup', 'listbox', 'menu', 'menubar',
+              'wrap', 'nowrap', 'inline', 'block', 'nomemory', 'none',
+            ], true);
+          }
+          var _fgsHas = false;
+          try {
+            _fgsHas = (handle && typeof __zw_has_attr_handle === 'function')
+              ? __zw_has_attr_handle(handle, 'focusgroupstart') === '1'
+              : (typeof __zw_has_attr_lw === 'function'
+                ? __zw_has_attr_lw(sel, 'focusgroupstart') === '1'
+                : ((handle ? __zw_get_attr_handle(handle, 'focusgroupstart')
+                  : __zw_get_attr(sel, 'focusgroupstart')) != null));
+          } catch (_fgsE) { _fgsHas = false; }
+          return _fgsHas;
+        }
         if (prop === 'parentNode') {
           // R136（js-dom M4）：shadow root 的 parentNode 恒 null（spec ShadowRoot 不在
           // 树——getRootNode composed 经 host 上行不依赖 parentNode；WPT rootNode
