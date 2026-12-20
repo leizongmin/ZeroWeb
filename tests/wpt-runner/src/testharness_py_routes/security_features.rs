@@ -578,65 +578,80 @@ fn respond(
             )
         }
         "document.py" => {
-            // 刀rpframe（wptfyi-network DC-2 iframe/srcdoc 源上下文通道）：上游
-            // scope/document.py 交付解析同构——meta 交付注 `%(meta)s` 槽（gen 页
-            // 判据经引擎帧 doc meta 扫描消费）、http-rp 交付载 Referrer-Policy
-            // 响应头（引擎 finish 管线 wire 头捕获槽）、非法交付落 `%(error)s`
-            //（帧内 configurationError → parent.postMessage 回传，judge error 面）。
-            // `%(scriptOrigin)s` = scheme://authority（模板脚本 src 前缀，上游
-            // request.url_parts 同形）。旧形 `%(headers)s` 替换为无效占位符（模板
-            // 无此槽——meta/error/scriptOrigin 三槽恒未解析），帧面缺席即本刀
-            // 修复对象。
-            let mut meta_html = String::new();
-            let mut error = String::new();
-            let mut additional: Vec<(String, String)> = Vec::new();
-            let deliveries = wpt_query_value(query, "policyDeliveries")
-                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-                .and_then(|value| value.as_array().cloned());
-            for delivery in deliveries.unwrap_or_default() {
-                let dtype = delivery
-                    .get("deliveryType")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or_default();
-                let key = delivery.get("key").and_then(|v| v.as_str()).unwrap_or_default();
-                let value = delivery.get("value").and_then(|v| v.as_str()).unwrap_or_default();
-                match dtype {
-                    "meta" => {
-                        if key == "referrerPolicy" {
-                            meta_html.push_str(&format!("<meta name=\"referrer\" content=\"{value}\">"));
-                        } else {
-                            error = "invalid delivery key".into();
+            // 刀rpdoc（wptfyi-network DC-2 帧族 tag 面）：上游同名双端点异模板
+            // 分流（read_scope_template 臂注「两臂不可互串」——此前单臂共服
+            // scope 模板，subresource 臂缺席：帧 B 无回投监听 → invokeRequest
+            // 全 pending，ZWRT-DOC-SERVE 路由日志实证 subresource 臂零命中）。
+            // - scope/document.py：源上下文引导页——meta 交付注 `%(meta)s` 槽
+            //   （gen 页判据经引擎帧 doc meta 扫描消费）、http-rp 交付载
+            //   Referrer-Policy 响应头（引擎 finish 管线 wire 头捕获槽）、非法
+            //   交付落 `%(error)s`（帧内 configurationError → parent.postMessage
+            //   回传，judge error 面）；`%(scriptOrigin)s` = scheme://authority
+            //   （模板脚本 src 前缀，上游 request.url_parts 同形）。
+            // - subresource/document.py：判据回显微型文档（a-tag/iframe-tag 导航
+            //   target）——`%(headers)s` = 请求头 JSON 回显（上游 respond()
+            //   server_data 同形；判据双键 headers.referer 由此回读）。
+            if clean.ends_with("scope/document.py") {
+                let mut meta_html = String::new();
+                let mut error = String::new();
+                let mut additional: Vec<(String, String)> = Vec::new();
+                let deliveries = wpt_query_value(query, "policyDeliveries")
+                    .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                    .and_then(|value| value.as_array().cloned());
+                for delivery in deliveries.unwrap_or_default() {
+                    let dtype = delivery
+                        .get("deliveryType")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default();
+                    let key = delivery.get("key").and_then(|v| v.as_str()).unwrap_or_default();
+                    let value = delivery.get("value").and_then(|v| v.as_str()).unwrap_or_default();
+                    match dtype {
+                        "meta" => {
+                            if key == "referrerPolicy" {
+                                meta_html.push_str(&format!("<meta name=\"referrer\" content=\"{value}\">"));
+                            } else {
+                                error = "invalid delivery key".into();
+                            }
                         }
-                    }
-                    "http-rp" => {
-                        if key == "referrerPolicy" {
-                            additional.push(("Referrer-Policy".into(), value.into()));
-                        } else {
-                            error = "invalid delivery key".into();
+                        "http-rp" => {
+                            if key == "referrerPolicy" {
+                                additional.push(("Referrer-Policy".into(), value.into()));
+                            } else {
+                                error = "invalid delivery key".into();
+                            }
                         }
+                        _ => error = "invalid deliveryType".into(),
                     }
-                    _ => error = "invalid deliveryType".into(),
                 }
+                let script_origin = req.url.split("://").next().unwrap_or("http").to_string()
+                    + "://"
+                    + req
+                        .url
+                        .split("://")
+                        .nth(1)
+                        .and_then(|rest| rest.split('/').next())
+                        .unwrap_or("");
+                let body = read_scope_template(&ctx.root, "document.html.template")?
+                    .replace("%(meta)s", &meta_html)
+                    .replace("%(error)s", &error)
+                    .replace("%(scriptOrigin)s", &script_origin);
+                respond_payload(
+                    req,
+                    "text/html",
+                    "no-cache; must-revalidate",
+                    body.into_bytes(),
+                    additional,
+                )
+            } else {
+                let body = read_template(&ctx.root, "document.html.template")?.replace("%(headers)s", &headers);
+                respond_payload(
+                    req,
+                    "text/html",
+                    "no-cache; must-revalidate",
+                    body.into_bytes(),
+                    Vec::new(),
+                )
             }
-            let script_origin = req.url.split("://").next().unwrap_or("http").to_string()
-                + "://"
-                + req
-                    .url
-                    .split("://")
-                    .nth(1)
-                    .and_then(|rest| rest.split('/').next())
-                    .unwrap_or("");
-            let body = read_scope_template(&ctx.root, "document.html.template")?
-                .replace("%(meta)s", &meta_html)
-                .replace("%(error)s", &error)
-                .replace("%(scriptOrigin)s", &script_origin);
-            respond_payload(
-                req,
-                "text/html",
-                "no-cache; must-revalidate",
-                body.into_bytes(),
-                additional,
-            )
         }
         "empty.py" => respond_payload(req, "text/plain", "no-cache; must-revalidate", Vec::new(), Vec::new()),
         "static-import.py" => {
@@ -1392,5 +1407,44 @@ mod tests {
             "https://wpt.test:8444/common/security-features/subresource/referrer.py",
         );
         assert!(resp.body.starts_with("window.referrer = 'https://wpt.test/page'"));
+    }
+
+    // 刀rpdoc：scope/document.py 臂＝源上下文引导页（meta 槽解析 + onMessageFromParent
+    // 监听 + http-rp 载 Referrer-Policy 响应头）。gen iframe/srcdoc 帧族宿主通道。
+    #[test]
+    fn document_py_scope_arm_serves_source_context() {
+        let (ctx, _stash) = test_ctx();
+        let resp = hit(
+            &ctx,
+            "https://wpt.test:8444/common/security-features/scope/document.py?policyDeliveries=%5B%7B%22deliveryType%22%3A%22meta%22%2C%22key%22%3A%22referrerPolicy%22%2C%22value%22%3A%22no-referrer%22%7D%5D",
+        );
+        assert!(resp.body.contains("<meta name=\"referrer\" content=\"no-referrer\">"));
+        assert!(resp.body.contains("onMessageFromParent"));
+        assert!(!resp.body.contains("%(meta)s"));
+        let rp = hit(
+            &ctx,
+            "https://wpt.test:8444/common/security-features/scope/document.py?policyDeliveries=%5B%7B%22deliveryType%22%3A%22http-rp%22%2C%22key%22%3A%22referrerPolicy%22%2C%22value%22%3A%22no-referrer%22%7D%5D",
+        );
+        assert!(
+            rp.headers
+                .iter()
+                .any(|(n, v)| n.eq_ignore_ascii_case("referrer-policy") && v == "no-referrer")
+        );
+    }
+
+    // 刀rpdoc：subresource/document.py 臂＝判据回显微型文档（headers JSON 回显 +
+    // postMessage 回投）——导航 target（a-tag/iframe-tag 族）判据双键
+    // headers.referer 由此回读；此前单臂共服 scope 模板致该臂缺席（帧 B 无回投
+    // 监听 → invokeRequest 全 pending）。
+    #[test]
+    fn document_py_subresource_arm_serves_headers_echo() {
+        let (ctx, _stash) = test_ctx();
+        let resp = hit(
+            &ctx,
+            "https://wpt.test:8444/common/security-features/subresource/document.py",
+        );
+        assert!(resp.body.contains("parent.postMessage(result, \"*\");"));
+        assert!(resp.body.contains("headers: {\"referer\":\"https://wpt.test/page\"}"));
+        assert!(!resp.body.contains("onMessageFromParent"));
     }
 }
