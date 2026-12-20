@@ -1,0 +1,18 @@
+SELFTEST-OK comm-23=A独有(GONE) comm-13=B独有(NEW)
+G1 NEW-F=0
+G2 target F: A=16 B=0 (expect A=16 B=0)
+   target P: A=8 B=24 (expect B=24)
+G3 GONE-F=16 非目标页=0
+G4 GONE-P=0
+G5 construct.html: A P=0
+? B P=0
+? A F=0
+? B F=0
+?
+G5 reactions.html: A P=0
+? B P=0
+? A F=0
+? B F=0
+?
+TOTAL F: A=188 B=172  P: A=4537 B=4553
+JUDGE-END
