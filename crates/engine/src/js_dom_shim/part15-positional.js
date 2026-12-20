@@ -1899,6 +1899,17 @@
               }
             }
             try {
+              // 刀k475（wptfyi-dom）：锚缺位（lastIns/ppFirstS 皆空——插入点驻留
+              // 尾插形）时 insertBefore(n, null) 的结构 wire 半态——parentNode 已设
+              // 而 childNodes 域未入（R140 live NL 缓存与 overlay 域未同步：r2 插桩
+              // placed@CONTAINER[-1] 实锤；容器空时同形调用正常＝非空容器 ref-null
+              // 分支特有）。k438TplForPatchS 的 marker DFS 读 childNodes 域 miss＝
+              // M4-prepend ctor null 根因。修＝该态插入前显式触达 childNodes 视图
+              // （R140 getter 的 __zwRefresh 物化融合视图——读序依赖显式化；adopt
+              // 域 prepend 变体此前靠上游隐式读序幸存）。anchorP 非 null 的 ref
+              // 分支无脱节证据，不触读保热路径。
+              // https://html.spec.whatwg.org/multipage/parsing.html#flush-pending-text
+              if (anchorP == null) { try { st.container.childNodes.length; } catch (_eK475sync) {} }
               st.container.insertBefore(liveP, anchorP);
             } catch (_ePpInsP) {
               try { st.container.appendChild(liveP); } catch (_ePpIns2P) { return false; }

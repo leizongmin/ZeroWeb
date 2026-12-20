@@ -1,0 +1,81 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>zz-k475 M3+M4 prepend regression probe (template-for upgrade after patching, blocked-script context)</title>
+<meta name="timeout" content="long">
+<link rel="help" href="https://html.spec.whatwg.org/#html-streaming-methods" />
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<div id="target"></div>
+<script>
+  function failOnTimeout(promise, ms = 3000) {
+    return Promise.race([promise, new Promise((resolve, reject) => step_timeout(() => reject(new Error("timed out")), ms))]);
+  }
+  function parser_blocking_script(name) {
+    return `<script src='resources/slow.sub.js?pipe=trickle(d0.2)&${name}=1'></` + "script>";
+  }
+  function after_task(t) {
+    return new Promise((resolve) => t.step_timeout(resolve, 0));
+  }
+</script>
+<script>
+  // 刀k475 常驻回归探针：M4-prepend（streamPrependHTMLUnsafe 的 <template for>
+  // 升级）在 blocked-script drain 语境的 reg 点——insertBefore(n, null) 非 空 容
+  // 器分支的 childNodes 域半态使 k438 marker DFS miss（ctor=null）。前置 M3
+  //（DSD 升级子测）复刻原页页序语境；append 臂为同构对照。
+  for (const method of ["streamPrependHTMLUnsafe", "streamAppendHTMLUnsafe"]) {
+    promise_test(async (t) => {
+      const target = document.getElementById("target");
+      target.replaceChildren();
+      const abort_name = `zzk475r-dsd-${method.toLowerCase()}`;
+      let abortPromise = null;
+      let writer = null;
+      customElements.define(abort_name, class extends HTMLTemplateElement {
+        constructor() {
+          super();
+          abortPromise = writer.abort("aborted-from-template-ctor");
+        }
+      }, { extends: "template" });
+      writer = target[method]({ runScripts: true }).getWriter();
+      const slowRan = new Promise((resolve) => { window.on_slow = resolve; });
+
+      await writer.write(
+        parser_blocking_script("zzk475r-dsd-" + method) +
+        `<div id="host"><template is="${abort_name}" shadowrootmode="open"><span>shadow</span></template></div>`
+      );
+      await failOnTimeout(slowRan);
+      await after_task(t);
+      assert_not_equals(abortPromise, null, "M3 ctor ran at microtask checkpoint");
+    }, `${method}: zz-k475r M3 DSD baseline`);
+
+    promise_test(async (t) => {
+      const target = document.getElementById("target");
+      target.replaceChildren();
+      const abort_name = `zzk475r-for-${method.toLowerCase()}`;
+      let abortPromise = null;
+      let patchedTextAtUpgrade = null;
+      let writer = null;
+      customElements.define(abort_name, class extends HTMLTemplateElement {
+        constructor() {
+          super();
+          patchedTextAtUpgrade = target.querySelector("#patched")?.textContent;
+          abortPromise = writer.abort("aborted-from-template-for-ctor");
+        }
+      }, { extends: "template" });
+      writer = target[method]({ runScripts: true }).getWriter();
+      const slowRan = new Promise((resolve) => { window.on_slow = resolve; });
+
+      await writer.write(
+        parser_blocking_script("zzk475r-for-" + method) +
+        `<div id="patched"><?start name="m">Old<?end></div>` +
+        `<template is="${abort_name}" for="m">New</template>`
+      );
+      await failOnTimeout(slowRan);
+      await after_task(t);
+      assert_not_equals(abortPromise, null, "M4 ctor ran at microtask checkpoint");
+      assert_equals(patchedTextAtUpgrade, "New", "marker was patched before backup element queue upgraded the template");
+      assert_equals(target.querySelector("#patched").textContent, "New");
+      assert_equals(target.querySelector("template"), null, "<template for> is not inserted into target");
+    }, `${method}: zz-k475r M4 template-for upgrade after patching`);
+  }
+</script>
