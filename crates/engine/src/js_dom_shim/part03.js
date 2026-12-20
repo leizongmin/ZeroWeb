@@ -18670,6 +18670,29 @@
     // tentative 页（ElementInternals-accessibility.tentative）
     'ariaColIndexText', 'ariaDescription', 'ariaRowIndexText',
   ];
+  // 刀k473（wptfyi-dom CE——ElementInternals-accessibility-values 20 enumerated 名
+  // getter 原样反射旁路）：这 20 名经 host[name] 委托会落 part04 R5009 片 e 表臂
+  // （kw 归一＋invalid→inv 回落＋missing→d 缺省——html/dom/aria-attribute-reflection
+  // -enumerated.tentative 1,722 断言域，刀k302 定谳保留不动）。values 页（WHATWG
+  // 反射语义：missing→null、invalid 逐字透传，spec 反射无 kw 校验无缺省）与表臂在
+  // 同一 host[name] 通道直接冲突（ariaAutoComplete 期望 null 得 'none'、ariaAtomic
+  // 期望 "a string" 得 inv 'false'——attr 本体 k115 sink 已逐字在位，纯 getter 侧
+  // 病灶）。tentative 页 0 internals 消费实证——internals 侧这 20 名改走
+  // getAttribute 原样读取（missing 即 null），Element 臂不变，双 goal 面各自成立。
+  // setter 委托保持（CEReactions 面＋逐字写 attr 不变）。
+  // FIXME(wai-aria-1.3): 上游 w3c/aria#2484 与 WHATWG 纯反射模型收敛后统一两臂。
+  // https://html.spec.whatwg.org/multipage/custom-elements.html#the-elementinternals-interface
+  var _k473EnumAttr = {
+    ariaAtomic: 'aria-atomic', ariaAutoComplete: 'aria-autocomplete',
+    ariaBusy: 'aria-busy', ariaChecked: 'aria-checked', ariaCurrent: 'aria-current',
+    ariaDisabled: 'aria-disabled', ariaExpanded: 'aria-expanded',
+    ariaHasPopup: 'aria-haspopup', ariaHidden: 'aria-hidden',
+    ariaInvalid: 'aria-invalid', ariaLive: 'aria-live', ariaModal: 'aria-modal',
+    ariaMultiLine: 'aria-multiline', ariaMultiSelectable: 'aria-multiselectable',
+    ariaOrientation: 'aria-orientation', ariaPressed: 'aria-pressed',
+    ariaReadOnly: 'aria-readonly', ariaRequired: 'aria-required',
+    ariaSelected: 'aria-selected', ariaSort: 'aria-sort',
+  };
   var _k117AriaInstalled = false;
   function _zwInstallInternalsAria117() {
     if (_k117AriaInstalled) return;
@@ -18683,6 +18706,12 @@
             get: function () {
               var host = _ceInternalsHost.get(this);
               if (!host) return undefined;
+              var _k473a = _k473EnumAttr[name];
+              if (_k473a) {
+                // 刀k473：enumerated 20 名原样反射——getAttribute missing→null、
+                // present→逐字（绕开 host[name] 的 R5009 表臂 kw/inv/d 面）。
+                try { return host.getAttribute(_k473a); } catch (_eG473a) { return null; }
+              }
               try { return host[name]; } catch (_eG117c) { return undefined; }
             },
             set: function (v) {
