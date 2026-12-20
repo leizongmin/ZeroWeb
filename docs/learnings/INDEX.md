@@ -411,8 +411,9 @@
 - 2026-07-29 [reftest-upstream 大目录触发 test-guard OOM 杀进程（fail-list 捕获空致误判）](bugs/2026-07/2026-07-29-reftest-upstream-large-dir-testguard-oom.md) — tests/wpt-runner（cmd_reftest_upstream）, scripts/test-guard.rs（OOM 包裹器）
 - 2026-07-25 [product-smoke 输出 PNG 路径陷阱（stale 文件致假 bug 误判）](bugs/2026-07/2026-07-25-product-smoke-png-stale-trap.md) — tests/wpt-runner（cmd_product_smoke）, legacy/product smoke 诊断流程
 
-## Patterns — 可复用代码模式与最佳实践（65）
+## Patterns — 可复用代码模式与最佳实践（66）
 
+- 2026-12-21 [converter 映射 taffy Block 的 display 值必须与按 DisplayValue 分域的 pass gate 同步](patterns/2026-12/2026-12-21-converter-block-mapped-display-gates-stay-in-sync.md) — layout-engine
 - 2026-12-19 [display 块化翻面后必须同步清扫 OOF 通道门](patterns/2026-12/2026-12-19-display-blockification-oof-channel-sweep.md) — layout-engine
 - 2026-12-18 [WPT 回归探针页默认「实页 verbatim + 最小追探」，合成缩样页保真度不足会假阴](patterns/2026-12/2026-12-18-wpt-probe-verbatim-page-first.md) — engine, wpt-runner
 - 2026-12-17 [WPT 语料缺口勘形的三重 artifact 陷阱与对账配方](patterns/2026-12/2026-12-17-wpt-corpus-gap-survey-artifacts.md) — wpt-runner
