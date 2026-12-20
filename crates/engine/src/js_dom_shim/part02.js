@@ -8571,14 +8571,26 @@
           }
         } else {
           if (txt.indexOf(']]>') !== -1) return _fail('"]]>" is not allowed in text content');
-          // 刀k460s4I（wptfyi-dom，族I 4F，marker _k460s4Ient）：命名字符引用严格 XML 语义——仅 5 个
-          // 预定义实体与文档内部子集声明（res.entities）放行；`&times;` 等 HTML5
-          // 命名实体表成员在无 DTD 声明的 XML mime 下＝未声明实体引用（WF error →
-          // parsererror 错误文档，DOMParser-xml-character-entities 页 4 mime 断言；
-          // 真浏览器同形）。旧「HTML5 全表浏览器口径放行」章作废——其对应的
-          // entity 矩阵页不在本语料，且与 strict XML WF 约束冲突。
-          // https://www.w3.org/TR/xml/#NT-EntityRef
+          // 严格 XML 命名实体校验 + HTML Living Standard §13.2 XHTML/MathML DTD PUBLIC ID 特例：
+          // - 无 DOCTYPE 或非规范 XHTML/MathML PUBLIC ID：仅 5 个 XML 预定义实体、数字引用与内部
+          //   子集声明（res.entities）放行（DOMParser-xml-character-entities.html 8/8 PASS）。
+          // - 声明 HTML §13.2 规定的 XHTML/MathML DTD PUBLIC ID 时：按规范提供 HTML5 命名实体集
+          //   （html/the-xhtml-syntax/parsing-xhtml-documents/xhtml-mathml-dtd-entity-*.htm）。
           // https://www.w3.org/TR/xml/#wfc-entdeclared
+          // https://html.spec.whatwg.org/multipage/xhtml.html#parsing-xhtml-documents
+          var _xhtmlEntityDtd = !!(res.doctype && (
+            res.doctype.publicId === '-//W3C//DTD XHTML 1.0 Transitional//EN'
+            || res.doctype.publicId === '-//W3C//DTD XHTML 1.1//EN'
+            || res.doctype.publicId === '-//W3C//DTD XHTML 1.0 Strict//EN'
+            || res.doctype.publicId === '-//W3C//DTD XHTML 1.0 Frameset//EN'
+            || res.doctype.publicId === '-//W3C//DTD XHTML Basic 1.0//EN'
+            || res.doctype.publicId === '-//W3C//DTD XHTML 1.1 plus MathML 2.0//EN'
+            || res.doctype.publicId === '-//W3C//DTD XHTML 1.1 plus MathML 2.0 plus SVG 1.1//EN'
+            || res.doctype.publicId === '-//W3C//DTD MathML 2.0//EN'
+            || res.doctype.publicId === '-//WAPFORUM//DTD XHTML Mobile 1.0//EN'
+            || res.doctype.publicId === '-//WAPFORUM//DTD XHTML Mobile 1.1//EN'
+            || res.doctype.publicId === '-//WAPFORUM//DTD XHTML Mobile 1.2//EN'
+          ));
           var amp = txt.indexOf('&');
           while (amp !== -1) {
             var semi = txt.indexOf(';', amp);
@@ -8586,7 +8598,8 @@
             var ref = txt.slice(amp + 1, semi);
             if (!/^#[0-9]+$/.test(ref) && !/^#[xX][0-9a-fA-F]+$/.test(ref)
                 && ref !== 'amp' && ref !== 'lt' && ref !== 'gt' && ref !== 'quot' && ref !== 'apos'
-                && !Object.prototype.hasOwnProperty.call(res.entities, ref)) {
+                && !Object.prototype.hasOwnProperty.call(res.entities, ref)
+                && !(_xhtmlEntityDtd && typeof __zw_ent_ref_known === 'function' && __zw_ent_ref_known(ref) === '1')) {
               return _fail('undeclared entity reference &' + ref + ';');
             }
             amp = txt.indexOf('&', semi + 1);

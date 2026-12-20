@@ -1719,6 +1719,19 @@ fn decode_basic_entities(s: &str) -> String {
     out
 }
 
+/// HTML5 命名字符引用表成员判定（`&name;` 形）——供 engine XML WF 前置校验在文档声明
+/// HTML Living Standard §13.2 规定的 XHTML/MathML DTD PUBLIC ID 时查询（无该类 DOCTYPE
+/// 的普通 XML 文档仍严格按 XML 1.0 WF 拒绝未声明命名实体）。
+/// https://html.spec.whatwg.org/multipage/xhtml.html#parsing-xhtml-documents
+/// https://html.spec.whatwg.org/multipage/named-characters.html#named-character-references
+pub fn html5_named_entity_ref_known(name: &str) -> bool {
+    let key = format!("{name};");
+    matches!(
+        markup5ever::data::NAMED_ENTITIES.get(key.as_str()),
+        Some(&(cp1, cp2)) if cp1 != 0 || cp2 != 0
+    )
+}
+
 /// spec「getting an attribute's value」+ charset 直接提取：原值 trim。
 fn extract_charset_value(v: &str) -> Option<String> {
     let trimmed = v.trim();
@@ -1788,6 +1801,17 @@ mod tests {
         let doc = parse_html("");
         assert!(doc.root().is_valid());
         assert!(doc.node_count() >= 1, "空文档应有根节点");
+    }
+
+    /// HTML5 命名实体表成员判定：真名放行，前缀占位与表外名拒绝。
+    #[test]
+    fn test_html5_named_entity_ref_known() {
+        assert!(html5_named_entity_ref_known("Aacute"));
+        assert!(html5_named_entity_ref_known("nbsp"));
+        assert!(html5_named_entity_ref_known("ThickSpace"));
+        assert!(!html5_named_entity_ref_known("Aacu"));
+        assert!(!html5_named_entity_ref_known("noSuchEntity"));
+        assert!(!html5_named_entity_ref_known(""));
     }
 
     /// 最简文档：仅文本。

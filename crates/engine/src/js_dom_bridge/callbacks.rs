@@ -1650,6 +1650,21 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // HTML §13.2 XHTML/MathML DOCTYPE 命名字符引用表查询（仅当 XML 文档声明了规范列出的
+    // XHTML/MathML DTD PUBLIC ID 时由 part02 _zwXmlWf114 调用；无 DOCTYPE 的 XML 文档仍
+    // 严格拒绝未声明命名实体）。
+    // https://html.spec.whatwg.org/multipage/xhtml.html#parsing-xhtml-documents
+    sandbox.register_callback(
+        "__zw_ent_ref_known",
+        Box::new(|args: &[String]| -> String {
+            if zero_dom::html5_named_entity_ref_known(args.first().map(String::as_str).unwrap_or("")) {
+                "1".into()
+            } else {
+                "0".into()
+            }
+        }),
+    );
+
     // `document.implementation.createHTMLDocument().body.childNodes`（R3016）——DOMPurify.sanitize 递归 walk
     // 的核心阻塞。与 `__zw_parse_html_query` 对称：html 从 arg[0]（detached 串，非 dom_html 快照），
     // elem_sel 从 arg[1]。返 child_nodes_json（element→{k:E,s:selector} / text→{k:T,v} / comment→{k:C,v}）。
