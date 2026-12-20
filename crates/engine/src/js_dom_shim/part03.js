@@ -3628,6 +3628,31 @@
                 configurable: true,
               });
             } catch (_e366fod) {}
+            // 刀k467-r4（wptfyi-dom）：innerHTML 解析产物窗域 bake——产物经
+            // _zwMBuildBodyTree 创建时无 doc 语境（ownerDocument 本站后挂），
+            // part03 工厂臂（本文件 _zwMEl 段）`_zwOdOwn` 检查恒 miss → hyphen
+            // 未定义 tag 落主 HTMLElement.prototype；k467 per-window 分裂后
+            // spec potentially-custom-element 接口属 node document realm
+            //（#concept-create-element），`instanceof
+            // iframe.contentWindow.HTMLElement`（窗克隆）恒 false——
+            // parser-uses-registry「must not use the registry of the owner
+            // element's document」L42 无消息脸（r3 电池 NEW-F 唯一残留）。
+            // 主文档（defaultView === globalThis）与无窗文档字节不变；已定义
+            // 元素随下一站升级章覆盖（升级原型优先）；嵌套层暂不覆盖（现语料
+            // 失败脸均为顶层产物，工厂级全深路由留 r5 视电池证据）。
+            // https://html.spec.whatwg.org/multipage/custom-elements.html#html-element-interface-for-potentially-custom-elements
+            try {
+              var _k467r4Win = (_r366EffDoc && _r366EffDoc.defaultView && _r366EffDoc.defaultView !== globalThis && _r366EffDoc.defaultView.__zwK467IfaceTable) ? _r366EffDoc.defaultView : null;
+              if (_k467r4Win && _r366kids[_r366j].nodeType === 1
+                  && typeof _zwK119HtmlNs === 'function' && _zwK119HtmlNs(_r366kids[_r366j])) {
+                var _k467r4Tag = String(_r366kids[_r366j].localName || _r366kids[_r366j].tagName || '').toLowerCase();
+                if (_k467r4Tag.indexOf('-') >= 0
+                    && typeof globalThis.__zwCeValidName === 'function' && globalThis.__zwCeValidName(_k467r4Tag)
+                    && _k467r4Win.HTMLElement && _k467r4Win.HTMLElement.prototype) {
+                  Object.setPrototypeOf(_r366kids[_r366j], _k467r4Win.HTMLElement.prototype);
+                }
+              }
+            } catch (_eK467r4) {}
             try {
               if (_r366Reg && typeof _ceRunCtor === 'function' && _r366kids[_r366j].nodeType === 1
                   && _zwK119HtmlNs(_r366kids[_r366j])) { // 刀119：非 HTML ns 不升级
@@ -18588,6 +18613,19 @@
       var _mapTbl = globalThis.__zwHtmlTagIface;
       if (_mapTbl && _tg && _mapTbl[_tg]) return null;
     } catch (_eTbl117h) {}
+    // 刀k467-r3（wptfyi-dom）：per-window 回滚域——升级失败回滚目标按元素 node
+    // document 的 realm 解析（spec #upgrades catch 段 fallback 接口属元素文档
+    // realm；k467 per-window 分裂后 w2.HTMLUnknownElement 为窗克隆包装，主链
+    // 回滚使 `instanceof w2.HTMLUnknownElement` 恒 false——error-event 双脸
+    // r2 solo 实证）。主文档元素（defaultView === globalThis）字节不变。
+    // https://html.spec.whatwg.org/multipage/custom-elements.html#upgrades
+    try {
+      var _k467r3Doc = el.ownerDocument;
+      var _k467r3Win = (_k467r3Doc && _k467r3Doc.defaultView && _k467r3Doc.defaultView !== globalThis && _k467r3Doc.defaultView.__zwK467IfaceTable) ? _k467r3Doc.defaultView : null;
+      if (_k467r3Win && _k467r3Win.HTMLUnknownElement && _k467r3Win.HTMLUnknownElement.prototype) {
+        return _k467r3Win.HTMLUnknownElement.prototype;
+      }
+    } catch (_eK467r3rb) {}
     if (globalThis.HTMLUnknownElement && globalThis.HTMLUnknownElement.prototype) {
       return globalThis.HTMLUnknownElement.prototype;
     }
@@ -36660,6 +36698,40 @@
         }
       } catch (_e181od) {}
     }
+    // 刀k467-r4b（wptfyi-dom）：plain 臂解析子窗域 bake——iframe 文档 body 等
+    // 普通元素 innerHTML 走本 setter（R181 工厂 defineProperty 只装 iframe 工厂
+    // 元素；ShadowRoot 臂 3577 独立），工厂/ShadowRoot 两站 k467-r4 bake 均不
+    // 覆盖此通道——未注册 hyphen 解析子落主链，k467 per-window 分裂后
+    // `instanceof iframe.contentWindow.HTMLElement`（窗克隆）恒 false
+    //（parser-uses-registry「must not use the registry of the owner element's
+    // document inside an iframe」L40 裸 assert_true 脸＝电池 r3 NEW-F=1 唯一
+    // 残红；armA 单 realm 直引恒等故绿）。node.ownerDocument 挂接后按窗域深
+    // 走补 bake：known tag 直查窗表（own 门防表外 tag 读继承成员），hyphen/
+    // 表外回落窗 HTMLElement 克隆（克隆链含主原型，主窗 instanceof 不变）；
+    // 已注册 tag 后续升级盖用户原型（用户原型优先序不变）；主文档/无窗文档
+    //（detached、template contents）零变化。template contents 槽路由
+    //（_k362Sink）产物属 detached contents doc，不按宿主 doc 窗域 bake＝门收紧。
+    // https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
+    try {
+      if (_k362Sink) throw 0;
+      var _k467r4bOd = node.ownerDocument;
+      var _k467r4bWin = (_k467r4bOd && _k467r4bOd.defaultView && _k467r4bOd.defaultView !== globalThis && _k467r4bOd.defaultView.__zwK467IfaceTable) ? _k467r4bOd.defaultView : null;
+      if (_k467r4bWin) {
+        var _k467r4bStack = kids.slice();
+        while (_k467r4bStack.length) {
+          var _k467r4bN = _k467r4bStack.pop();
+          if (!_k467r4bN || _k467r4bN.nodeType !== 1) continue;
+          var _k467r4bTag = String(_k467r4bN.tagName || '').toLowerCase();
+          var _k467r4bProto = (Object.prototype.hasOwnProperty.call(_k467r4bWin.__zwK467IfaceTable, _k467r4bTag) && _k467r4bWin.__zwK467IfaceTable[_k467r4bTag])
+            || (_k467r4bWin.HTMLElement && _k467r4bWin.HTMLElement.prototype) || null;
+          if (_k467r4bProto) { try { Object.setPrototypeOf(_k467r4bN, _k467r4bProto); } catch (_eK467r4b2) {} }
+          var _k467r4bKids = _k467r4bN.childNodes;
+          if (_k467r4bKids && typeof _k467r4bKids.length === 'number') {
+            for (var _k467r4bi = 0; _k467r4bi < _k467r4bKids.length; _k467r4bi++) _k467r4bStack.push(_k467r4bKids[_k467r4bi]);
+          }
+        }
+      }
+    } catch (_eK467r4b) {}
     // R4100（html-semantics M2 切片 21）：包装世界本地 innerHTML 解析产物 details
     // 扫描——parser-open toggle 排程 + given-prong 互斥（本地面不经
     // __zwCeAttachForAdded，属 plain innerHTML 路径；detached doc / template
@@ -37734,6 +37806,23 @@
       }
       var _mProto = (_mIface && globalThis[_mIface] && globalThis[_mIface].prototype)
         || (globalThis.HTMLElement && globalThis.HTMLElement.prototype) || null;
+      // 刀k467-r2（wptfyi-dom）：fallback realm 感知第二面——parser 树建走本工厂
+      //（document.write/getElementById 脸），r1 电池 NEW-F=7 中 reaction-queue/
+      // parser-uses-registry 断言 contentWindow.HTMLElement.prototype 恒等：窗文档
+      //（defaultView ≠ globalThis 且带 k467 窗表）落窗 realm 同名接口克隆，主文档
+      // 字节不变。与 part05 工厂 r2（unknown tag 臂）同构。
+      // https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
+      if (_mProto && node && (node._zwOdOwn || node._zwOwnerDoc)) {
+        try {
+          var _k467r2Doc = node._zwOdOwn || node._zwOwnerDoc;
+          var _k467r2Win = (_k467r2Doc && _k467r2Doc.defaultView && _k467r2Doc.defaultView !== globalThis && _k467r2Doc.defaultView.__zwK467IfaceTable) ? _k467r2Doc.defaultView : null;
+          if (_k467r2Win) {
+            var _k467r2WProto = (_mIface && _k467r2Win[_mIface] && _k467r2Win[_mIface].prototype)
+              || (_k467r2Win.HTMLElement && _k467r2Win.HTMLElement.prototype) || null;
+            if (_k467r2WProto) _mProto = _k467r2WProto;
+          }
+        } catch (_eK467r2m) {}
+      }
       if (_mProto) Object.setPrototypeOf(node, _mProto);
     } catch (_eM125) {}
     node.getAttribute = _zwMElGetAttribute;
@@ -41860,6 +41949,38 @@ return e;
         // setHTMLUnsafe 落印后懒解析按物化档重建（declarative shadow root 随解析
         // 物化；s180 document.write 同款 flag 形）。
         _tree = _zwMBuildBodyTree(bodyHtml, '', false, doc.__zwUnsafeMaterialize === true);
+        // 刀k467-r5（wptfyi-dom）：iframe 窗文档 body 视图懒解析树窗域原型 bake——
+        // r4 刀面（part05 R181 工厂 setter）只覆盖工厂元素 innerHTML 通道；本视图
+        //（_makeDetachedDocument body 惰性树，own setter 只存 bodyHtml 置空 _tree）
+        // 的解析产物经 _zwMBuildBodyTree→_zwMEl R125 落主窗接口原型，r2 门
+        //（37815 `_zwOdOwn||_zwOwnerDoc`）在创建时点无 doc 槽恒 miss——同文档两通道
+        // 接口域分裂第二面（parser-uses-registry-of-owner-document iframe 脸：
+        // `iframe.contentDocument.body.innerHTML` 后 `instanceof contentWindow.
+        // HTMLElement` 恒 false；armA 单 realm 直引恒等故绿；zz-k467r4b 探针
+        // bodySetOwn setter 1814 字节无 bake 实证）。窗文档（defaultView ≠ globalThis
+        // 且带 k467 窗表）解析子按窗表补 bake（own 门防表外 tag 读 Object.prototype
+        // 继承成员；miss 回落窗 HTMLElement.prototype——克隆链含主原型，主窗
+        // instanceof 不变）；bake 先于 _ceApplyConn 升级＝已注册 hyphen tag 用户原型
+        // 优先序不变。主文档（defaultView === globalThis）/inert 文档（k290
+        // defaultView null）/template contents（无窗文档）解析零变化。
+        // https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
+        try {
+          var _k467r5Win = (doc && doc.defaultView && doc.defaultView !== globalThis && doc.defaultView.__zwK467IfaceTable) ? doc.defaultView : null;
+          if (_k467r5Win) {
+            var _k467r5Bake = function (n5) {
+              if (!n5 || n5.nodeType !== 1) return;
+              try {
+                var tg5 = String(n5.tagName || '').toLowerCase();
+                var pr5 = (Object.prototype.hasOwnProperty.call(_k467r5Win.__zwK467IfaceTable, tg5) && _k467r5Win.__zwK467IfaceTable[tg5])
+                  || (_k467r5Win.HTMLElement && _k467r5Win.HTMLElement.prototype) || null;
+                if (pr5) Object.setPrototypeOf(n5, pr5);
+              } catch (_eK467r5b) {}
+              var cs5 = n5.childNodes;
+              if (cs5) for (var ci5 = 0; ci5 < cs5.length; ci5++) _k467r5Bake(cs5[ci5]);
+            };
+            if (_tree.childNodes) for (var _k467r5i = 0; _k467r5i < _tree.childNodes.length; _k467r5i++) _k467r5Bake(_tree.childNodes[_k467r5i]);
+          }
+        } catch (_eK467r5) {}
         // R167（L2-d3b）/ R168（d3b2）：**树根独占** doc 印章——ownerDocument
         // accessor 沿 `_zwOwnerDetDoc` 读源 doc（detached doc 的 body 视图对象
         // 与 `_tree` 根是两个对象，链在树根断——无印章则归一节点回落主

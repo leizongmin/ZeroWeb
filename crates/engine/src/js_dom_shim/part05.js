@@ -6685,6 +6685,32 @@
           var _r365Reg = _r365IsMain
             ? globalThis.customElements
             : (function () { try { return _r365EffDoc._zwCERegistry || null; } catch (_e365r) { return null; } })();
+          // 刀k467-r4（wptfyi-dom）：解析子窗域原型 bake——解析产物经 _zwMBuildBodyTree
+          // →part03 _zwMEl R125 臂落主窗接口原型，而 createElement 走 _zwIframeCreateElement
+          // k467 接线臂（known tag 窗表）已落窗克隆原型——同文档两创建通道接口域分裂：
+          // 窗文档 innerHTML 解析子 `instanceof contentWindow.HTMLElement` 恒 false
+          //（parser-uses-registry-of-owner-document iframe 脸；armA 单 realm 直引恒等故绿）。
+          // 窗文档（defaultView ≠ globalThis 且带 k467 窗表）解析子按窗表补 bake：
+          // known tag 直查窗表，miss（hyphen/表外 tag）回落窗 HTMLElement.prototype
+          //（克隆链含主原型，主窗 instanceof 不变）；已注册 hyphen tag 随后由 R365
+          // 升级扫描盖用户原型（bake 先于 _ceRunCtor＝用户原型优先，序安全）。
+          // 主文档/无窗文档（detached、template contents）_k467r4Win=null 零变化。
+          // https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
+          var _k467r4Win = null;
+          try {
+            _k467r4Win = (_r365EffDoc && _r365EffDoc.defaultView && _r365EffDoc.defaultView !== globalThis && _r365EffDoc.defaultView.__zwK467IfaceTable) ? _r365EffDoc.defaultView : null;
+          } catch (_eK467r4w) { _k467r4Win = null; }
+          var _k467r4Bake = function (n) {
+            if (!n || n.nodeType !== 1) return;
+            try {
+              var tg467r4 = String(n.tagName || '').toLowerCase();
+              // own 属性门（ createElement 接线臂同款）——`<constructor>` 等表外
+              // tag 无门会读 Object.prototype 继承成员误当接口原型。
+              var pr467r4 = (Object.prototype.hasOwnProperty.call(_k467r4Win.__zwK467IfaceTable, tg467r4) && _k467r4Win.__zwK467IfaceTable[tg467r4])
+                || (_k467r4Win.HTMLElement && _k467r4Win.HTMLElement.prototype) || null;
+              if (pr467r4) Object.setPrototypeOf(n, pr467r4);
+            } catch (_eK467r4b) {}
+          };
           for (var _r181j = 0; _r181j < kids.length; _r181j++) {
             try { _zwK91Set(kids[_r181j], 'parentNode',  el); } catch (_e181p) {}
             // R181（js-dom M4）：解析子 ownerDocument = 当前文档（未 adopt 时=创建 doc，
@@ -6697,6 +6723,8 @@
                 configurable: true,
               });
             } catch (_e181fod) {}
+            // 刀k467-r4：窗域原型 bake（先于升级——已注册 hyphen tag 由 R365 盖用户原型）。
+            if (_k467r4Win) _k467r4Bake(kids[_r181j]);
             // R365：hyphen tag 升级（_ceRunCtor 定义于 part03 同 IIFE，hoisting 可达）。
             try {
               if (_r365Reg && typeof _ceRunCtor === 'function' && kids[_r181j].nodeType === 1) {
@@ -6726,6 +6754,9 @@
                     configurable: true,
                   });
                 } catch (_e213o2) {}
+                // 刀k467-r4：深层解析子窗域原型 bake（k213 ownerDocument 下钻同域——
+                // spec fragment parse 产物接口原型归宿主文档 realm，含后代）。
+                if (_k467r4Win) _k467r4Bake(subs[oi]);
                 _k213od(subs[oi]);
               }
             };
@@ -6946,11 +6977,50 @@
     // 子类接口断言 false）。
     try {
       var _r181FTag = String(t || '').toLowerCase();
-      var _r181FIface = globalThis.__zwHtmlTagIface && globalThis.__zwHtmlTagIface[_r181FTag];
-      var _r181FProto = (_r181FIface && globalThis[_r181FIface] && globalThis[_r181FIface].prototype)
-        || (globalThis.HTMLElement && globalThis.HTMLElement.prototype)
-        || (globalThis.Element && globalThis.Element.prototype) || Object.prototype;
-      Object.setPrototypeOf(el, _r181FProto);
+      // 刀k467（wptfyi-dom）：per-window 窗表路由——窗文档（defaultView ≠ globalThis
+      // 且带 __zwK467IfaceTable）known tag 落窗克隆原型（R181 split 面；
+      // `node instanceof inner.HTMLParagraphElement` 的真链身份面）。主文档
+      //（defaultView === globalThis）链路字节不变。
+      // https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
+      var _k467Win = null;
+      try { _k467Win = (doc && doc.defaultView && doc.defaultView !== globalThis && doc.defaultView.__zwK467IfaceTable) ? doc.defaultView : null; } catch (_eK467dv) { _k467Win = null; }
+      var _k467WinProto = null;
+      if (_k467Win && Object.prototype.hasOwnProperty.call(_k467Win.__zwK467IfaceTable, _r181FTag)) {
+        _k467WinProto = _k467Win.__zwK467IfaceTable[_r181FTag] || null;
+      }
+      if (_k467WinProto) {
+        Object.setPrototypeOf(el, _k467WinProto);
+      } else {
+        var _r181FIface = globalThis.__zwHtmlTagIface && globalThis.__zwHtmlTagIface[_r181FTag];
+        // 刀k467-r2（wptfyi-dom）：unknown/known-miss fallback realm 感知——r1 电池
+        // NEW-F=7 根因：win literal 换克隆原型后，窗文档未知标签仍落主原型，凡
+        // assert_equals(getPrototypeOf(el), docWindow.HTMLElement.prototype) 与
+        // instanceof w2.HTMLUnknownElement 恒等脸必炸（upgrading/reaction-queue/
+        // parser-uses-registry/error-event 七脸）。修＝窗文档 fallback 取窗 realm
+        // 同名接口克隆（接口名沿用主表解析；窗侧缺同名接口回落主原型链）；
+        // 主文档 _k467Win=null 路径字节不变（newtarget assert_equals 主窗脸依赖）。
+        var _k467r2Proto = null;
+        // 刀k467-r3（wptfyi-dom）：CE 直构豁免——HTMLElement ctor 桥直构臂
+        //（part03 WC-M1 k246）经归属文档 createElement 产元素，spec HTML
+        // constructor 步 12.4 fallback 原型取 **NewTarget 的 GetFunctionRealm**
+        //（ctor 函数 realm）非元素文档 realm；本臂窗 clone bake 会把
+        // newtarget.html `assert_equals(getPrototypeOf(o),
+        // window.HTMLElement.prototype)` 8 脸打回红（r2 solo 实证）。章门沿用
+        // 本文件直构抑制先例（_r90 臂同章门）。
+        // https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
+        if (_k467Win && globalThis._zwCeNewInFlight !== true) {
+          try {
+            _k467r2Proto = (_r181FIface && _k467Win[_r181FIface] && _k467Win[_r181FIface].prototype)
+              || (_k467Win.HTMLElement && _k467Win.HTMLElement.prototype)
+              || (_k467Win.Element && _k467Win.Element.prototype) || null;
+          } catch (_eK467r2w) { _k467r2Proto = null; }
+        }
+        var _r181FProto = _k467r2Proto
+          || ((_r181FIface && globalThis[_r181FIface] && globalThis[_r181FIface].prototype)
+          || (globalThis.HTMLElement && globalThis.HTMLElement.prototype)
+          || (globalThis.Element && globalThis.Element.prototype) || Object.prototype);
+        Object.setPrototypeOf(el, _r181FProto);
+      }
       // 刀117f（wptfyi-dom s10k133）：工厂 select 首建时把 HTMLSelectElement 反射面
       // 装上共享原型（幂等；解析形后续经 _zwMBuildBodyTree 同原型自动继承）。
       if (_r181FTag === 'select') { try { _k117fEnsureSelectSurface(); } catch (_e117es) {} }
@@ -9644,6 +9714,40 @@
       _zwScriptsRan: false,
       __zwRunInlineScripts: runInlineScripts,
     };
+    // 刀k467（wptfyi-dom）：per-window 接口原型分裂——spec 每 Realm 一套接口对象
+    //（https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors：
+    // new.target.prototype 非对象时 fallback 取 NewTarget 的 GetFunctionRealm 域接口
+    // 原型；单 realm polyfill 下 GetFunctionRealm 对用户函数退化主窗＝主 prototype，
+    // 工厂 fallback 主链语义不动）。旧 R181/k117h 直引主 ctor 使
+    // w.HTMLXxxElement.prototype === 主窗同名 prototype（同对象），newtarget.html /
+    // newtarget-customized-builtins.html 16 notAnObject F 的
+    // assert_not_equals(w.接口.prototype) 恒红（assert_equals(主窗) 已过）。wrapper
+    // ctor：[[Construct]] 委派主 ctor 且透传 new.target（`class X extends
+    // window.HTMLElement` 的 super() 链 newTarget=X 保真——CE 臂 FindDefByCtor 不受
+    // 扰）；.prototype 克隆 = Object.create(主 prototype)（克隆链含主原型 →
+    // `x instanceof 主 ctor` 恒 true＝单 realm 近似不变；本窗元素经工厂窗表路由 →
+    // 本窗 instanceof true）；.name 保原名（k219 iface 站 customized 门按 name 判）；
+    // clone.constructor 回指 wrapper（spec per-realm constructor 语义）。工厂侧配套
+    // 路由＝本文件 _zwIframeCreateElement R181 接线臂（known tag 窗表；unknown tag
+    // 保持主 HTMLElement.prototype——newtarget assert_equals 面依赖）。
+    var _k467WrapCache = {};
+    var _k467WinIface = function (ifaceName) {
+      if (typeof _k467WrapCache[ifaceName] === 'function') return _k467WrapCache[ifaceName];
+      if (!globalThis[ifaceName] || typeof globalThis[ifaceName] !== 'function') return undefined;
+      var _k467Main = globalThis[ifaceName];
+      var _k467fn = function () {
+        return Reflect.construct(_k467Main, arguments, new.target === _k467fn ? _k467fn : new.target);
+      };
+      try { Object.defineProperty(_k467fn, 'name', { value: ifaceName, configurable: true }); } catch (_eK467nm) {}
+      try {
+        var _k467cp = Object.create(_k467Main.prototype);
+        Object.defineProperty(_k467cp, 'constructor', { value: _k467fn, writable: true, configurable: true });
+        _k467fn.prototype = _k467cp;
+      } catch (_eK467pt) {}
+      _k467WrapCache[ifaceName] = _k467fn;
+      return _k467fn;
+    };
+
     // R181（js-dom M4）：HTML 元素接口构造器全表转发（`__zwHtmlTagIface` 值集去重 +
     // Element/HTMLElement/Node/Document/DocumentFragment/CharacterData 基础面）——WPT
     // node-realm-preserved-across-adoption 的 `node instanceof inner.HTMLParagraphElement`
@@ -9652,7 +9756,7 @@
     // polyfill 单 realm：直接引用主 window 构造器（与 R140/R179 转发同模式）。
     try {
       win.Element = globalThis.Element;
-      win.HTMLElement = globalThis.HTMLElement;
+      win.HTMLElement = _k467WinIface('HTMLElement') || globalThis.HTMLElement;
       win.Node = globalThis.Node;
       win.Document = globalThis.Document;
       win.DocumentFragment = globalThis.DocumentFragment;
@@ -9680,10 +9784,15 @@
       // https://html.spec.whatwg.org/multipage/custom-elements.html#customelementregistry
       try { if (globalThis.CustomElementRegistry) win.CustomElementRegistry = globalThis.CustomElementRegistry; } catch (_eK123cerF) {}
       var _r181Table = globalThis.__zwHtmlTagIface || {};
+      win.__zwK467IfaceTable = {};
       for (var _r181Tag in _r181Table) {
         if (!Object.prototype.hasOwnProperty.call(_r181Table, _r181Tag)) continue;
         var _r181Ctor = globalThis[_r181Table[_r181Tag]];
-        if (typeof _r181Ctor === 'function') win[_r181Table[_r181Tag]] = _r181Ctor;
+        if (typeof _r181Ctor === 'function') {
+          var _r181W = _k467WinIface(_r181Table[_r181Tag]);
+          win[_r181Table[_r181Tag]] = _r181W || _r181Ctor;
+          if (_r181W) win.__zwK467IfaceTable[_r181Tag] = _r181W.prototype;
+        }
       }
       // 刀117h：无 tag 映射接口转发补全——__zwHtmlTagIface 值集只含有专属 tag 的
       // 接口；HTMLUnknownElement 是 spec fallback 接口（HTML 元素表外 localName，
@@ -9697,7 +9806,8 @@
         for (var _k117hFi = 0; _k117hFi < _zwHtmlElementIfaces.length; _k117hFi++) {
           var _k117hFn = _zwHtmlElementIfaces[_k117hFi];
           if (win[_k117hFn] === undefined && typeof globalThis[_k117hFn] === 'function') {
-            win[_k117hFn] = globalThis[_k117hFn];
+            var _k117hW = _k467WinIface(_k117hFn);
+            win[_k117hFn] = _k117hW || globalThis[_k117hFn];
           }
         }
       }
