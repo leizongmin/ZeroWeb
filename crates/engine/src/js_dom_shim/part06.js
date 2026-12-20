@@ -8606,17 +8606,31 @@
       for (var i = 0; i < kids.length; i++) {
         var kd = kids[i];
         if (!kd || kd.nodeType !== 1) continue;
-        if (tabMode && globalThis.__zwFgIsHandler(kd)) { curSeg++; continue; } // handler 段屏障（Tab 面）
+        if (tabMode && globalThis.__zwFgIsHandler(kd)) {
+          // 刀k487（directional-input-handler-with-priority）：handler 上的
+          // focusgroupstart 仍为所在段 entry 目标（explainer「Tab entry respects
+          // focusgroupstart on native directional input handler」）——handler 自身
+          // 非反扫停点，backward 出组由 __zwFgTabPick 组 item 反扫臂承接。
+          var kdFgs = false;
+          try { kdFgs = kd.hasAttribute('focusgroupstart'); } catch (_fgFgse) { kdFgs = false; }
+          if (kdFgs) out.push({ el: kd, seg: curSeg });
+          curSeg++; continue; // handler 段屏障（Tab 面）
+        }
         var kdOwn = false;
         try { kdOwn = kd.hasAttribute('focusgroup'); } catch (_fgKe) { kdOwn = false; }
         if (kdOwn) {
           var kdP = globalThis.__zwFgParse(kd);
           if (kdP) {
-            var kdSel0 = null;
-            try { kdSel0 = kd.__zwSelector || null; } catch (_fgKe0) { kdSel0 = null; }
-            var kdFoc0 = false;
-            try { kdFoc0 = _zwIsFocusableSel(kdSel0, kd) === true; } catch (_fgKe4) { kdFoc0 = false; }
-            if (kdFoc0) out.push({ el: kd, seg: curSeg });
+            // 刀k487（directional-input-handler-with-explicit-optout）：focusgroup=none
+            // 元素纯段屏障非落点——「excludes element from directional navigation
+            // entirely」双向跳过（explainer）；Tab 序保留由 Tab 面屏障/直落臂承接。
+            if (!kdP.optOut) {
+              var kdSel0 = null;
+              try { kdSel0 = kd.__zwSelector || null; } catch (_fgKe0) { kdSel0 = null; }
+              var kdFoc0 = false;
+              try { kdFoc0 = _zwIsFocusableSel(kdSel0, kd) === true; } catch (_fgKe4) { kdFoc0 = false; }
+              if (kdFoc0) out.push({ el: kd, seg: curSeg });
+            }
             curSeg++; // 内嵌组/屏障子树打断段
             continue;
           }
@@ -8786,6 +8800,11 @@
       if (!c || c.nodeType !== 1 || _fgSameEl(c, act)) continue;
       var ck = globalThis.__zwFgSegKeyOf(c);
       if (sk !== '' && ck === sk) continue; // 同段 item 跳过（组＝单停点）
+      // 刀k487（directional-input-handler-with-priority）：组 item 反扫不落他段
+      // item——组在 sequential 序上占 entry 单停点，Shift+Tab 出组直落组前邻位
+      //（focusgroupstart-basic「Shift+Tab enters at start and exits」同型跨段推广；
+      // handler 上的 fgstart entry 亦经此臂跳过——backward 非停点）。
+      if (!fwd && sk !== '' && ck !== '') continue;
       if (ck !== '' && sk === '') {
         // 非 item 位入段：组内 handler 直落相邻 item（handler 相邻语义，见
         // _fgActHd）；其他非 item act（组外等）重定向段 entry
@@ -9040,15 +9059,22 @@
     if (_fgOwnerParsed.behavior === 'grid') {
       return globalThis.__zwFgGridNav(_fgActive, _fgOwner, _fgOwnerParsed, _fgKey);
     }
-    // —— native handler 优先级门：input/textarea/CE 宿主箭头归 native（返 false
-    // 落既有 select/caret 通道或滚动）。
+    // —— native handler 优先级门：input/textarea/select/CE 宿主箭头归 native
+    //（返 false 落既有 select/caret 通道或滚动）。刀k487（directional-input-
+    // handler-select/-multiple-in-segment）：SELECT 补入——焦点在 select 上箭头
+    // 被 select 自吃，「directional navigation FROM element is blocked」。
     var _fgTag = '';
     try { _fgTag = String(_fgActive.tagName || '').toUpperCase(); } catch (_fgTe) { _fgTag = ''; }
-    if (_fgTag === 'INPUT' || _fgTag === 'TEXTAREA') return false;
+    if (_fgTag === 'INPUT' || _fgTag === 'TEXTAREA' || _fgTag === 'SELECT') return false;
     var _fgCE = false;
     try { _fgCE = _fgActive.isContentEditable === true; } catch (_fgCe) { _fgCE = false; }
     if (_fgCE) return false;
     // —— 箭头物理轴可滚祖先门（焦点→组根含端；Home/End 无物理轴不查）。
+    // 刀k487（directional-input-handler-scrollable-container）：轴可滚＝overflow
+    // 'scroll'/'auto' 且该轴内容溢出——纯溢出量判定把 overflow:hidden 的几何溢出
+    // 误判可滚（h-scroll 容器 Down/Up、v-scroll 容器 Left/Right 被误吞驻留），
+    // 与 wheel 链 _zwWheelScrollChain 同口径（shorthand 单值展开双轴；CSS Overflow 3
+    // https://drafts.csswg.org/css-overflow-3/#propdef-overflow）。
     if (_fgKey === 'ArrowLeft' || _fgKey === 'ArrowRight' || _fgKey === 'ArrowUp' || _fgKey === 'ArrowDown') {
       var _fgPhysX = _fgKey === 'ArrowLeft' || _fgKey === 'ArrowRight';
       var _fgScEl = _fgActive;
@@ -9056,8 +9082,20 @@
       while (_fgScEl && _fgScEl.nodeType === 1 && _fgScHops++ < 64) {
         var _fgCanX = false, _fgCanY = false;
         try {
-          _fgCanX = _fgScEl.scrollWidth > _fgScEl.clientWidth + 1;
-          _fgCanY = _fgScEl.scrollHeight > _fgScEl.clientHeight + 1;
+          var _fgOvX = '', _fgOvY = '';
+          var _fgScs = globalThis.getComputedStyle(_fgScEl);
+          if (_fgScs) {
+            _fgOvX = String(_fgScs.getPropertyValue('overflow-x') || '');
+            _fgOvY = String(_fgScs.getPropertyValue('overflow-y') || '');
+            var _fgOvS = String(_fgScs.getPropertyValue('overflow') || '');
+            if (_fgOvS) {
+              var _fgOvP = _fgOvS.split(/\s+/);
+              if (_fgOvX !== 'scroll' && _fgOvX !== 'auto') _fgOvX = _fgOvP[0];
+              if (_fgOvY !== 'scroll' && _fgOvY !== 'auto') _fgOvY = _fgOvP.length > 1 ? _fgOvP[1] : _fgOvP[0];
+            }
+          }
+          if (_fgOvX === 'scroll' || _fgOvX === 'auto') _fgCanX = _fgScEl.scrollWidth > _fgScEl.clientWidth + 1;
+          if (_fgOvY === 'scroll' || _fgOvY === 'auto') _fgCanY = _fgScEl.scrollHeight > _fgScEl.clientHeight + 1;
         } catch (_fgSce) {}
         if ((_fgPhysX && _fgCanX) || (!_fgPhysX && _fgCanY)) return false;
         if (_fgScEl === _fgOwner) break;
