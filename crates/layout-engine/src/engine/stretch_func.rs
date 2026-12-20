@@ -52,7 +52,7 @@ impl LayoutEngine {
         viewport_width: f32,
         viewport_height: f32,
     ) -> bool {
-        if std::env::var("ZW_STRETCH_FUNC").as_deref() == Ok("0") {
+        if !stretch_func_enabled() {
             return false;
         }
         let mut changed = false;
@@ -106,11 +106,31 @@ impl LayoutEngine {
             let border_box_sizing = matches!(st.box_sizing, taffy::style::BoxSizing::BorderBox);
             // 自身 margin（CSS2 §8.3：% 依 CB 行内轴宽；auto 记 0）。「各盒自扣
             // 自身 margin，无视折叠」（stretch-function-block-size-margins-001
-            // assert 原文）——用声明值非折叠后 used 值。
-            let m_left = resolve_stretch_margin(&s.margin_left, cb_w);
-            let m_right = resolve_stretch_margin(&s.margin_right, cb_w);
-            let m_top = resolve_stretch_margin(&s.margin_top, cb_w);
-            let m_bottom = resolve_stretch_margin(&s.margin_bottom, cb_w);
+            // assert 原文）——用声明值非折叠后 used 值。刀⑬：table-cell 不适用
+            // margin（css-tables-3 §computing-cell-measures；WPT
+            // stretch-function-table-cell-001 arm2 assert「whatever the box-sizing」
+            // 实证）——cell 槽 border box = arg 直取。
+            let margins_apply = !matches!(s.display, DisplayValue::TableCell);
+            let m_left = if margins_apply {
+                resolve_stretch_margin(&s.margin_left, cb_w)
+            } else {
+                0.0
+            };
+            let m_right = if margins_apply {
+                resolve_stretch_margin(&s.margin_right, cb_w)
+            } else {
+                0.0
+            };
+            let m_top = if margins_apply {
+                resolve_stretch_margin(&s.margin_top, cb_w)
+            } else {
+                0.0
+            };
+            let m_bottom = if margins_apply {
+                resolve_stretch_margin(&s.margin_bottom, cb_w)
+            } else {
+                0.0
+            };
             let mut touched = false;
             // 槽序 width/height → min/max（size 槽先行，min/max 钳制在 taffy 内生效）。
             for (raw, slot) in [
@@ -188,7 +208,7 @@ enum StretchSlot {
 /// 对应轴 content 定值解（indefinite → None）；calc 纯 px 形无基求值，含 %
 /// 形必须 CB 定值（`eval_calc` % 无基回退 0 的潜伏缺陷靠 cb_definite None
 /// 前置门规避——刀⑪d 同教训）。负值面 clamp 0（文法 [0,∞]）。
-fn resolve_stretch_arg_px(inner: &str, cb_def: Option<f32>) -> Option<f32> {
+pub(crate) fn resolve_stretch_arg_px(inner: &str, cb_def: Option<f32>) -> Option<f32> {
     if let Some(lv) = zero_css_parser::values::parse_length(inner) {
         return match lv {
             LengthValue::Px(v) => Some((v.max(0.0)) as f32),
@@ -211,11 +231,54 @@ fn resolve_stretch_calc(expr: &zero_css_parser::values::CalcExpr, inner: &str, c
 
 /// 自身 margin 轴向 px（CSS2 §8.3：% 依 CB 行内轴宽；auto 记 0；其余长度经
 /// resolve_length 字号链）。
-fn resolve_stretch_margin(m: &LengthValue, cb_w: f32) -> f32 {
+pub(crate) fn resolve_stretch_margin(m: &LengthValue, cb_w: f32) -> f32 {
     match m {
         LengthValue::Auto => 0.0,
         LengthValue::Percentage(p) => (p / 100.0 * cb_w as f64) as f32,
         LengthValue::Calc(_) => 0.0, // margin 槽 calc % 面罕见；保守 0（地板公式侧安全）
         other => zero_style_system::computed::resolve_length(other, 16.0, None, None) as f32,
     }
+}
+
+/// 刀⑫/⑬ kill-switch：`ZW_STRETCH_FUNC=0` 关 stretch() 槽布局期解析（pass 与
+/// 表侧臂同源单读；LazyLock 进程级一次，测试环境变量须进程启动前就位）。
+pub(crate) fn stretch_func_enabled() -> bool {
+    static ON: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("ZW_STRETCH_FUNC").as_deref() != Ok("0"));
+    *ON
+}
+
+/// 表自身 stretch() width 槽 → margin-box border box px（css-sizing-4
+/// §funcdef-width-stretch；刀⑬：表列宽臂复用刀⑫语义）。None = 槽缺席/未启用/
+/// 内参不定（% 遇 indefinite CB）——表侧维持旧行为。cb_w：CB content 定值；
+/// frame_w：表水平 frame（地板，「border box 不缩到 frame 以下」）；% margin
+/// 依 cb_w（CSS2 §8.3，CB 不定按 0）。
+pub(crate) fn resolve_table_stretch_width(s: &ComputedStyle, cb_w: Option<f32>, frame_w: f32) -> Option<f32> {
+    let raw = s.stretch_size_slots.as_ref()?.width.as_deref()?;
+    let arg = resolve_stretch_arg_px(raw, cb_w)?;
+    let m = resolve_stretch_margin(&s.margin_left, cb_w.unwrap_or(0.0))
+        + resolve_stretch_margin(&s.margin_right, cb_w.unwrap_or(0.0));
+    Some((arg - m).max(frame_w))
+}
+
+/// 表自身 stretch() height 槽 → margin-box border box px（同上，块轴）。cb_h：
+/// CB content 定值；frame_h：垂直 frame 地板；% margin 依 CB 行内宽 cb_inline_w
+///（CSS2 §8.3）。
+pub(crate) fn resolve_table_stretch_height(
+    s: &ComputedStyle,
+    cb_h: Option<f32>,
+    frame_h: f32,
+    cb_inline_w: f32,
+) -> Option<f32> {
+    let raw = s.stretch_size_slots.as_ref()?.height.as_deref()?;
+    let arg = resolve_stretch_arg_px(raw, cb_h)?;
+    let m = resolve_stretch_margin(&s.margin_top, cb_inline_w) + resolve_stretch_margin(&s.margin_bottom, cb_inline_w);
+    Some((arg - m).max(frame_h))
+}
+
+/// cell stretch() width 槽 → border box px（css-tables-3 §computing-cell-measures：
+/// cell 不适用 margin → arg 直取）。% 内参本刀不接（cell CB = 列宽，循环定值无
+/// 在册案）；px/calc-px 内参恒定值。
+pub(crate) fn resolve_cell_stretch_px(raw: &str) -> Option<f32> {
+    resolve_stretch_arg_px(raw, None)
 }

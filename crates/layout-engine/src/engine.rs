@@ -299,7 +299,7 @@ fn pre_size_float_tables(
             .and_then(|id| styles.get(&id))
             .is_some_and(|s| matches!(s.display, DisplayValue::Table | DisplayValue::InlineTable))
     {
-        crate::table::adjust_table_layout_with_fonts(b, doc, styles, inline_fonts, None);
+        crate::table::adjust_table_layout_with_fonts(b, doc, styles, inline_fonts, None, None);
     }
 }
 
@@ -362,7 +362,8 @@ pub(crate) mod calc_size;
 /// 刀 k210：替换元素 height:stretch 迁移真值（margin 扣减＋frame 剥离＋min/max
 /// 关键字迁移目标＋indefinite 父高退 auto 自然宽；css-sizing-4 §stretch-fit-sizing）。
 mod replaced_stretch;
-mod stretch_func;
+// 刀⑬：pub(crate)——表列宽/行高臂（table.rs）复用槽解析 helper（同 kill-switch）。
+pub(crate) mod stretch_func;
 
 /// R5245 kill-switch 读取：`ZW_R109_ANON_NOFLOAT=0` 回退 R109 匿名块片段的 float 旗标
 /// 清除（pre-R5245：匿名块按映射宿主样式继承 float）。
@@ -1774,12 +1775,14 @@ impl LayoutEngine {
         let __probe_wt = layout_probe::stage_start();
         let inline_fonts = self.inline_font_context(&font_overrides);
         // 刀⑪d：页根 CB = ICB content 高（视口，恒 definite）——%/calc 根链门种子。
+        // 刀⑬：ICB content 宽同种子（表 stretch() width 槽 % 解析门，同 §10.1）。
         crate::table::adjust_table_layout_with_fonts(
             &mut root_box,
             doc,
             styles,
             inline_fonts,
             Some(self.viewport_height),
+            Some(self.viewport_width),
         );
         // R6926（k383㉝）：flex 基线组内 table 根项真基线重对齐——taffy 布局期
         // 基线消费用的伪深度（垃圾高度）在此按已调整表几何修正。
@@ -2637,6 +2640,7 @@ impl LayoutEngine {
             styles,
             inline_fonts,
             Some(self.viewport_height),
+            Some(self.viewport_width),
         );
         // R6926（k383㉝）：同全量路径——增量布局后的 flex 基线组重对齐。
         crate::flex_table_baseline::adjust_flex_table_baseline_groups(&mut root_box, doc, styles);

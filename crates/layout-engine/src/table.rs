@@ -182,7 +182,7 @@ pub(crate) fn collapse_winner_center_table(box_node: &LayoutBox) -> bool {
 /// `display: table-row`、`display: table-cell`），这些元素缺少
 /// 父级 table 容器，CSS 匿名盒修复会为它们生成匿名 table 包装。
 pub fn adjust_table_layout(root: &mut LayoutBox, doc: &zero_dom::Document, styles: &HashMap<NodeId, ComputedStyle>) {
-    adjust_table_layout_with_fonts(root, doc, styles, Default::default(), None);
+    adjust_table_layout_with_fonts(root, doc, styles, Default::default(), None, None);
 }
 
 pub(crate) fn adjust_table_layout_with_fonts(
@@ -195,6 +195,9 @@ pub(crate) fn adjust_table_layout_with_fonts(
     // definiteness 门种子（k215 门见 adjust_table_layout_inner）。None = 非页根
     // 语境（float 表预布局等），保守维持旧行为（链不定）。
     root_cb_content_h: Option<f32>,
+    // 刀⑬（CSS2 §10.1）：ICB content 宽同种子——表自身 stretch() width 槽 % 内参
+    // 的 definiteness 门（engine/stretch_func.rs 同语义链）。
+    root_cb_content_w: Option<f32>,
 ) {
     // R5168（CSS2 §17.2.1）：行内连续 inline 子合并包裹为匿名 cell——须先于一切
     // layout_table/build_grid（build_row 无 display 过滤，未包裹的 inline 子会被
@@ -208,7 +211,15 @@ pub(crate) fn adjust_table_layout_with_fonts(
             inline_fonts.resolver,
         );
     }
-    adjust_table_layout_inner(root, doc, styles, false, inline_fonts, root_cb_content_h);
+    adjust_table_layout_inner(
+        root,
+        doc,
+        styles,
+        false,
+        inline_fonts,
+        root_cb_content_h,
+        root_cb_content_w,
+    );
 }
 
 fn adjust_table_layout_inner(
@@ -221,6 +232,10 @@ fn adjust_table_layout_inner(
     // `height:stretch` 解析（css-sizing-4 §stretch-fit-sizing）。None = 顶层/匿名
     // 包装等无定 CB 语境（stretch 保持不解析）。
     cb_content_h: Option<f32>,
+    // 刀⑬：root 盒自身 CB 的 content 宽——表自身 stretch() width 槽 % 内参解析
+    // 门（css-sizing-4 §funcdef-width-stretch；值侧由刀⑫ pass 写 taffy 承载，
+    // 本链只供 definiteness 判定）。
+    cb_content_w: Option<f32>,
 ) {
     // 子盒的 CB content 高 = root 自身 content 高（root 已完成布局，height 为
     // 终值；垂直 frame 从 border-box 中扣除）。R5374 宽向 CB 标量同法先读。
@@ -250,20 +265,59 @@ fn adjust_table_layout_inner(
         })
         .flatten()
         .filter(|h| h.is_finite() && *h > 0.0);
+    // 刀⑬：子盒的 CB content 宽（宽轴 auto 规则与高轴不同——CSS2 §10.5 block
+    // auto 宽 fill 承父定值；float/inline 级 shrink-to-fit 不定。与
+    // engine/stretch_func.rs pass 的 CB 链同规则）。
+    let child_cb_content_w = crate::engine::stretch_func::stretch_func_enabled().then(|| {
+        let definite = root
+            .node_id
+            .and_then(|id| styles.get(&id))
+            .is_some_and(|s| match s.width {
+                zero_css_parser::values::LengthValue::Px(_) => true,
+                zero_css_parser::values::LengthValue::Percentage(_)
+                | zero_css_parser::values::LengthValue::Stretch
+                | zero_css_parser::values::LengthValue::Calc(_) => cb_content_w.is_some(),
+                _ => {
+                    let shrink = !matches!(s.float, FloatValue::None)
+                        || matches!(s.display, DisplayValue::Inline | DisplayValue::InlineBlock);
+                    if shrink { false } else { cb_content_w.is_some() }
+                }
+            });
+        definite.then(|| {
+            (root.width - root.padding_left - root.padding_right - root.border_left - root.border_right).max(0.0)
+        })
+    });
+    let child_cb_content_w = child_cb_content_w.flatten().filter(|w| w.is_finite() && *w > 0.0);
     let display = get_display(root, styles);
 
     if display == Some(DisplayValue::Table) || display == Some(DisplayValue::InlineTable) {
-        layout_table(root, doc, styles, inline_fonts, cb_content_h);
+        layout_table(root, doc, styles, inline_fonts, cb_content_h, cb_content_w);
         // 递归处理子节点（标记为在 table 内部）
         for child in &mut root.children {
-            adjust_table_layout_inner(child, doc, styles, true, inline_fonts, child_cb_content_h);
+            adjust_table_layout_inner(
+                child,
+                doc,
+                styles,
+                true,
+                inline_fonts,
+                child_cb_content_h,
+                child_cb_content_w,
+            );
         }
     } else if !inside_table && display.as_ref().is_some_and(is_table_internal) {
         // 孤立的 table 内部元素（无父级 table）：
         // CSS 匿名盒修复应生成匿名 table 包装，这里直接对其执行 table 布局。
-        layout_table(root, doc, styles, inline_fonts, cb_content_h);
+        layout_table(root, doc, styles, inline_fonts, cb_content_h, cb_content_w);
         for child in &mut root.children {
-            adjust_table_layout_inner(child, doc, styles, true, inline_fonts, child_cb_content_h);
+            adjust_table_layout_inner(
+                child,
+                doc,
+                styles,
+                true,
+                inline_fonts,
+                child_cb_content_h,
+                child_cb_content_w,
+            );
         }
     } else {
         // R1382：子元素是否「在 table 结构内」取决于父元素（root）本身是否构成
@@ -316,7 +370,7 @@ fn adjust_table_layout_inner(
                     let merged_idx = merge_orphan_table_run(root, run_start, run_len, doc, styles, inline_fonts);
                     for child in &mut root.children[merged_idx].children {
                         // 匿名包装盒布局前几何未定——不提供 CB（stretch 不解析）。
-                        adjust_table_layout_inner(child, doc, styles, true, inline_fonts, None);
+                        adjust_table_layout_inner(child, doc, styles, true, inline_fonts, None, None);
                     }
                 } else {
                     let old_height = root.children[run_start].height;
@@ -326,15 +380,31 @@ fn adjust_table_layout_inner(
                         styles,
                         inline_fonts,
                         child_cb_content_h,
+                        child_cb_content_w,
                     );
                     reflow_siblings_after_table_height_change(root, run_start, old_height, true, styles);
                     for child in &mut root.children[run_start].children {
-                        adjust_table_layout_inner(child, doc, styles, true, inline_fonts, child_cb_content_h);
+                        adjust_table_layout_inner(
+                            child,
+                            doc,
+                            styles,
+                            true,
+                            inline_fonts,
+                            child_cb_content_h,
+                            child_cb_content_w,
+                        );
                     }
                 }
             } else if child_is_real_table {
                 let old_height = root.children[idx].height;
-                layout_table(&mut root.children[idx], doc, styles, inline_fonts, child_cb_content_h);
+                layout_table(
+                    &mut root.children[idx],
+                    doc,
+                    styles,
+                    inline_fonts,
+                    child_cb_content_h,
+                    child_cb_content_w,
+                );
                 // R5374：abspos 表 available-size 钳 CB（css-tables-3 §abspos）。须在
                 // recenter 之前——钳宽可能连带表高变化，recenter 以最新高度对 taffy
                 // stretch 高求 leftover。CB 标量先读后借（&mut + & 同根借用冲突）。
@@ -355,7 +425,15 @@ fn adjust_table_layout_inner(
                 // 空表早返路径与正常路径；非 abspos table 经 recenter 内部 gate no-op。
                 recenter_abspos_table_vertically(&mut root.children[idx], old_height, styles);
                 for child in &mut root.children[idx].children {
-                    adjust_table_layout_inner(child, doc, styles, true, inline_fonts, child_cb_content_h);
+                    adjust_table_layout_inner(
+                        child,
+                        doc,
+                        styles,
+                        true,
+                        inline_fonts,
+                        child_cb_content_h,
+                        child_cb_content_w,
+                    );
                 }
                 idx += 1;
             } else {
@@ -377,6 +455,7 @@ fn adjust_table_layout_inner(
                     child_in_table,
                     inline_fonts,
                     child_cb_content_h,
+                    child_cb_content_w,
                 );
                 let shrank = root.children[idx].height < old_height - 0.01;
                 if shrank {
@@ -454,12 +533,19 @@ fn merge_orphan_table_run(
         })
         .flatten()
         .filter(|h| h.is_finite());
+    // 刀⑬：CB 宽同法（stretch() width 槽 % 门；definiteness 由 root 自身宽样式
+    // 决定，包装盒语境维持 root 的定值直读）。
+    let wrapper_cb_content_w = crate::engine::stretch_func::stretch_func_enabled().then(|| {
+        Some((root.width - root.padding_left - root.padding_right - root.border_left - root.border_right).max(0.0))
+    });
+    let wrapper_cb_content_w = wrapper_cb_content_w.flatten().filter(|w| w.is_finite() && *w > 0.0);
     layout_table(
         &mut root.children[widx],
         doc,
         styles,
         inline_fonts,
         wrapper_cb_content_h,
+        wrapper_cb_content_w,
     );
     // 5. 按 footprint 差异调整后续兄弟 + 父高度。
     let new_height = root.children[widx].height;
@@ -613,8 +699,10 @@ pub(crate) fn layout_table(
     styles: &HashMap<NodeId, ComputedStyle>,
     inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
     cb_content_h: Option<f32>,
+    // 刀⑬：表自身 CB content 宽（stretch() width 槽 % 门；见 layout_table_inner）。
+    cb_content_w: Option<f32>,
 ) {
-    layout_table_inner(table_box, doc, styles, inline_fonts, None, cb_content_h);
+    layout_table_inner(table_box, doc, styles, inline_fonts, None, cb_content_h, cb_content_w);
 }
 
 /// 带宽度约束的表布局（R4227，CSS2 §9.5「may even shrink」）——`constraint` = BFC 避让
@@ -629,7 +717,8 @@ pub(crate) fn layout_table_with_width_constraint(
     width_constraint: Option<f32>,
 ) {
     // 刀 k215：float 避让臂无 CB 高语境（stretch 表不在其射程），None 维持。
-    layout_table_inner(table_box, doc, styles, inline_fonts, width_constraint, None);
+    // 刀⑬：CB 宽同理 None（float 表 stretch() 槽无在册案）。
+    layout_table_inner(table_box, doc, styles, inline_fonts, width_constraint, None, None);
 }
 
 /// R4436：vertical orphan-caption 固有尺寸臂（空 grid 收缩路径前置）。
@@ -1014,9 +1103,9 @@ fn fix_nested_table_heights(
         fix_nested_table_heights(child, doc, styles, inline_fonts);
         let display = get_display(child, styles);
         if matches!(display, Some(DisplayValue::Table) | Some(DisplayValue::InlineTable)) {
-            // 嵌套表 CB = 宿 cell content 高（本刀不接：嵌套 stretch 形态无在册案，
+            // 嵌套表 CB = 宿 cell content 高/宽（本刀不接：嵌套 stretch 形态无在册案，
             // 传 None 维持旧行为）。
-            layout_table(child, doc, styles, inline_fonts, None);
+            layout_table(child, doc, styles, inline_fonts, None, None);
         }
     }
 }
@@ -1029,6 +1118,9 @@ fn layout_table_inner(
     width_constraint: Option<f32>,
     // 刀 k215：表自身 CB content 高（css-sizing-4 §stretch-fit-sizing）。
     cb_content_h: Option<f32>,
+    // 刀⑬：表自身 CB content 宽（css-sizing-4 §funcdef-width-stretch）——
+    // width 槽 % 内参 definiteness 门 + 行高 target 的 % margin 基。
+    cb_content_w: Option<f32>,
 ) {
     // 读取 border-spacing（CSS2 §17.6.1：collapse 模式 border-spacing 整体无效——
     // 源头清零统一覆盖下游列间/行间 gap 与列背景推进；下游只余周界各自的
@@ -1082,8 +1174,15 @@ fn layout_table_inner(
     }
 
     // 2. 计算列宽
-    let (col_widths, cols_auto_shrunk, col_spec_clamped) =
-        compute_column_widths_inner(table_box, &grid, styles, doc, inline_fonts, width_constraint);
+    let (col_widths, cols_auto_shrunk, col_spec_clamped) = compute_column_widths_inner(
+        table_box,
+        &grid,
+        styles,
+        doc,
+        inline_fonts,
+        width_constraint,
+        cb_content_w,
+    );
 
     // R4495：嵌套表高度预 pass——cell 子树内的 table-display 后代先完成自身
     // layout_table（子树自含：自身 grid/行高/格位仅依赖自身子树），随后首趟
@@ -1114,6 +1213,7 @@ fn layout_table_inner(
             spacing_y,
             styles,
             cb_content_h,
+            cb_content_w,
         );
     }
 
@@ -1147,6 +1247,7 @@ fn layout_table_inner(
                 spacing_y,
                 styles,
                 cb_content_h,
+                cb_content_w,
             );
         }
     }
@@ -1668,6 +1769,8 @@ fn compute_column_widths_inner(
     doc: &zero_dom::Document,
     inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
     width_constraint: Option<f32>,
+    // 刀⑬：表自身 CB content 宽（stretch() width 槽 % 内参 definiteness 门）。
+    cb_content_w: Option<f32>,
 ) -> (Vec<f32>, bool, bool) {
     let available_width = table_box.content_width;
     let col_count = grid.col_count;
@@ -1739,12 +1842,34 @@ fn compute_column_widths_inner(
     let cell_used_width = |cell_box: &LayoutBox| -> (f32, bool, Option<f32>) {
         let cell_style = cell_box.node_id.and_then(|id| styles.get(&id));
         let cell_style_width = cell_style.map(|s| s.width.clone());
-        let cell_width_px = cell_style.and_then(|s| resolve_table_used_length(&s.width, s));
-        let css_width_auto = match (&cell_style_width, cell_width_px) {
-            (Some(zero_css_parser::values::LengthValue::Auto), _) | (None, _) => true,
-            (Some(zero_css_parser::values::LengthValue::Px(v)), _) => (*v as f32) < 2.0,
-            (_, Some(px)) => px < 2.0,
-            (Some(_), None) => false,
+        // 刀⑬（css-sizing-4 §funcdef-width-stretch + css-tables-3 §computing-cell-measures）：
+        // cell 无 margin 适用 → border box = arg 直取；折算 R5447 content 口径 spec
+        //（frame 由下方显式宽臂加回）。% 内参本刀不接（resolve_cell_stretch_px None 门）；
+        // typed width 槽不动（刀⑫ 级联早声明 fallback 不复活口径）。
+        let cell_stretch_spec = if crate::engine::stretch_func::stretch_func_enabled() {
+            cell_style
+                .as_ref()
+                .and_then(|s| s.stretch_size_slots.as_ref())
+                .and_then(|slots| slots.width.as_deref())
+                .and_then(crate::engine::stretch_func::resolve_cell_stretch_px)
+        } else {
+            None
+        }
+        .map(|bb| {
+            let frame = cell_box.padding_left + cell_box.padding_right + cell_box.border_left + cell_box.border_right;
+            (bb - frame).max(0.0)
+        });
+        let cell_width_px =
+            cell_stretch_spec.or_else(|| cell_style.as_ref().and_then(|s| resolve_table_used_length(&s.width, s)));
+        let css_width_auto = if cell_stretch_spec.is_some() {
+            false
+        } else {
+            match (&cell_style_width, cell_width_px) {
+                (Some(zero_css_parser::values::LengthValue::Auto), _) | (None, _) => true,
+                (Some(zero_css_parser::values::LengthValue::Px(v)), _) => (*v as f32) < 2.0,
+                (_, Some(px)) => px < 2.0,
+                (Some(_), None) => false,
+            }
         };
         let intrinsic = compute_cell_intrinsic_width(cell_box, styles, doc, inline_fonts, viv_slot_depth);
         // R5162：原始 specified px（无 R364b floor、无 collapse 半宽加成）——fixed 分支
@@ -1830,7 +1955,22 @@ fn compute_column_widths_inner(
         // 单元格 min-width 贡献列 min-content 下限；§10 max-width 上限，min 优先于 max）。
         // empty cell + min-width:1in → 96px 列（min-width-applies-to-007）。
         // gated on Px（同 resolve_col_min/max）→ 仅影响显式声明 min/max-width 的单元格。
-        let cell_max = cell_style.and_then(|s| resolve_table_used_length(&s.max_width, s));
+        // 刀⑬：cell max-width stretch 槽 cap（css-sizing-4 §funcdef-width-stretch：
+        // margin 不适用 → border box = arg 直取，与列贡献 border-box 口径同域）。
+        let cell_stretch_max = if crate::engine::stretch_func::stretch_func_enabled() {
+            cell_style
+                .as_ref()
+                .and_then(|s| s.stretch_size_slots.as_ref())
+                .and_then(|slots| slots.max_width.as_deref())
+                .and_then(crate::engine::stretch_func::resolve_cell_stretch_px)
+        } else {
+            None
+        };
+        let cell_max = cell_stretch_max.or_else(|| {
+            cell_style
+                .as_ref()
+                .and_then(|s| resolve_table_used_length(&s.max_width, s))
+        });
         let cell_min = cell_style.and_then(|s| resolve_table_used_length(&s.min_width, s));
         let w = match cell_max {
             Some(mx) => w.min(mx),
@@ -2262,10 +2402,24 @@ fn compute_column_widths_inner(
         }
     }
 
-    let has_explicit_width = table_style.as_ref().is_some_and(|s| {
-        use zero_css_parser::values::LengthValue;
-        !matches!(s.width, LengthValue::Auto)
+    // 刀⑬（css-sizing-4 §funcdef-width-stretch）：表自身 stretch() width 槽内参
+    // 定值时视同明确宽——拟合 content 宽已由刀⑫ pass 写进 taffy（col_available 即
+    // 拟合值），扩展/压缩臂按既有机制消费。% 内参须 CB 定值（helper None 门）；
+    // typed 槽不动（级联早声明 fallback 不复活）。
+    let table_stretch_bb_w = table_style.as_ref().and_then(|s| {
+        if crate::engine::stretch_func::stretch_func_enabled() {
+            let frame_w =
+                table_box.padding_left + table_box.padding_right + table_box.border_left + table_box.border_right;
+            crate::engine::stretch_func::resolve_table_stretch_width(s, cb_content_w, frame_w)
+        } else {
+            None
+        }
     });
+    let has_explicit_width = table_stretch_bb_w.is_some()
+        || table_style.as_ref().is_some_and(|s| {
+            use zero_css_parser::values::LengthValue;
+            !matches!(s.width, LengthValue::Auto)
+        });
     // CSS Tables §17.5.2.1：table-layout:fixed 时表格宽度由 width 属性决定，列宽来自
     // <col>/首行而非内容。若内容列宽和 > 显式 width，应收缩列到 width（内容溢出 cell，
     // 由 cell 的 overflow 裁剪），而非让内容撑宽表格（当前 bug：fixed 表渲染成内容宽）。
@@ -3013,6 +3167,8 @@ fn position_cells(
     styles: &HashMap<NodeId, ComputedStyle>,
     // 刀 k215：表自身 CB content 高——`height:stretch` 行展开 target 源。
     cb_content_h: Option<f32>,
+    // 刀⑬：表自身 CB content 宽——stretch() height 槽 % margin 的行内宽基（CSS2 §8.3）。
+    cb_content_w: Option<f32>,
 ) {
     // k173（r5467 回归修复面）：块化结构成员（作者 `display:block` 的 td/th，
     // CSS2 §17.2.1 表格内 cell 身份不变）不随行高拉伸——chrome 匿名 cell wrapper
@@ -3221,7 +3377,22 @@ fn position_cells(
             //（stretch-table-002：定高 30px div 内表应 30 got 10）。margin 不减
             // （浏览器对表 stretch 高不扣 margin，WPT 期望 30 实证）；仅水平表
             // （vertical 表 stretch 属宽轴，不走本臂）。
-            let h_px = if table_k215_enabled() && matches!(s.height, zero_css_parser::values::LengthValue::Stretch) {
+            // 刀⑬（css-sizing-4 §funcdef-width-stretch）：表自身 stretch() height
+            // 槽先行——margin box 拟合 border box（arg − 垂直 margin，地板垂直
+            // frame）作行展开 target；% margin 依 CB 行内宽（§8.3）。
+            let stretch_h = if crate::engine::stretch_func::stretch_func_enabled() {
+                crate::engine::stretch_func::resolve_table_stretch_height(
+                    s,
+                    cb_content_h,
+                    table_box.padding_top + table_box.padding_bottom + table_box.border_top + table_box.border_bottom,
+                    cb_content_w.unwrap_or(0.0),
+                )
+            } else {
+                None
+            };
+            let h_px = if let Some(bb) = stretch_h {
+                Some(bb)
+            } else if table_k215_enabled() && matches!(s.height, zero_css_parser::values::LengthValue::Stretch) {
                 cb_content_h.filter(|h| *h > 0.0)
             } else if table_pct_height_enabled() && cb_content_h.is_some() {
                 match &s.height {

@@ -2071,6 +2071,37 @@ fn block_intrinsic_width_ex(
                 DisplayValue::Grid | DisplayValue::InlineGrid => {
                     grid_intrinsic_width_ex(child, doc, styles, min_mode).unwrap_or(0.0)
                 }
+                // 刀⑬（css-sizing-4 §funcdef-width-stretch + css-sizing-3 #intrinsic-contribution）：
+                // stretch() 表子固有贡献 = margin box arg——槽解析 border box（arg − margin；
+                // intrinsic 语境无 CB → % 内参不解析落既有测量），下方 with_margins 补回
+                // margin 即 arg（assert「margins included」）。min/max 两模式同值（definite
+                // size 钳制两个贡献）。表盒族「指定宽仅下界」口径（css-tables-3 §3.4）不适用
+                // ——槽定值即真值。typed 槽不动。
+                DisplayValue::Table | DisplayValue::InlineTable
+                    if crate::engine::stretch_func::stretch_func_enabled() =>
+                {
+                    child_style
+                        .and_then(|cs| {
+                            let frame =
+                                child.padding_left + child.padding_right + child.border_left + child.border_right;
+                            crate::engine::stretch_func::resolve_table_stretch_width(cs, None, frame)
+                        })
+                        // 槽缺席/未启用回落须分模式保真（R5044）：min 模式既有行为是
+                        // 递归真测量，max 模式是 clamp 贡献——本臂若统一走 max 口径，
+                        // 普通表子 min-content 测量变宽（table-anonymous-objects-160 /
+                        // table-intrinsic-size-004 实证）。
+                        .unwrap_or_else(|| {
+                            if min_mode {
+                                block_intrinsic_width_ex(child, doc, styles, true, true)
+                            } else {
+                                clamp_box_max_contribution(
+                                    child,
+                                    child_style,
+                                    box_content_max_width(child, doc, styles),
+                                )
+                            }
+                        })
+                }
                 // R5044（css-sizing-3 §min-content）：min 模式 block 子**递归真测量**——
                 // 替换 R5036 的 max 近似（「min 模式 block 子仍取 max = 过宽安全向」FIXME）。
                 // fit-content-contribution-001 取证：float 内 max-width:fit-content 中间层

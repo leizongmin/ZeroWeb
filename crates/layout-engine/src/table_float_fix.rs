@@ -255,7 +255,8 @@ fn fix_inner(
     if !is_anon_root {
         // CB content 高 None：float 避让重排无外层 definite CB 语境（k215
         // height:stretch 解析域），表 stretch 高在此路径不解析（维持旧值）。
-        layout_table(&mut root.children[tidx], doc, styles, inline_fonts, None);
+        // 刀⑬：CB 宽同理 None（float 表 stretch() width 槽无在册案）。
+        layout_table(&mut root.children[tidx], doc, styles, inline_fonts, None, None);
     }
 
     // 先用不可变读取计算 natural_y / avoidance_x / is_cleared（避免与下方可变借用冲突）
