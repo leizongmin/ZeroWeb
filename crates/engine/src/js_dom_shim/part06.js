@@ -8514,7 +8514,13 @@
     if (behavior === 'radiogroup') { dIn = true; dBl = true; dWrap = true; }
     else if (behavior === 'menu') { dBl = true; dWrap = true; }
     else if (behavior === 'listbox') { dBl = true; }
-    else if (behavior === 'toolbar' || behavior === 'menubar' || behavior === 'tablist') { dIn = true; }
+    else if (behavior === 'toolbar') { dIn = true; }
+    // 刀k486（behavior-tokens）：menubar/tablist 隐含 wrap（open-ui scoped-focusgroup
+    // explainer——menubar implies inline axis, wrap；tablist implies wrap，显式 block
+    // 换轴后同回绕；nowrap 显式关闭、显式 wrap token 等效）。toolbar 默认不回绕
+    //（behavior-tokens/toolbar「Right does not wrap at end」钉面，explicit wrap 才加
+    //——k484 泛 wrap 已入 grid 双轴带内回绕臂，线性臂 wrap 机器 k482 已在）。
+    else if (behavior === 'menubar' || behavior === 'tablist') { dIn = true; dWrap = true; }
     else if (behavior === 'grid') { dIn = true; dBl = true; }
     if (behavior === 'grid' && wrap === true) { gRowW = true; gColW = true; }
     return {

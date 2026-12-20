@@ -28007,20 +28007,25 @@
       set: function (_t, prop, v) {
         if (prop === 'value' || prop === 'nodeValue') {
           // 字面值写（spec value setter——不规范化）：本地缓存 + attribute 直写 + record。
+          // 刀k486（wptfyi-html）：attrName 参数化——k289 刀把列表反射扩到 rel/sandbox/
+          // sizes/focusgroup 族时本 trap 仍硬编码 'class'（focusGroup.value/「PutForwards
+          // 赋值」写进 class 属性，idl-reflection 三钉面：写穿 null／清空不落；relList/
+          // sandbox/sizes/controlsList/blocking stringifier 写路径同病）。attrName==='class'
+          // 时行为逐位不变。
           var _r374lit = v == null ? '' : String(v);
           var _r374moId = _mo_id(handle, sel);
-          var _r374old = (_r374moId != null && _mo_any_wants_attr_old(_r374moId, 'class'))
-            ? _mo_read_attr(sel, handle, 'class') : null;
+          var _r374old = (_r374moId != null && _mo_any_wants_attr_old(_r374moId, attrName))
+            ? _mo_read_attr(sel, handle, attrName) : null;
           // 刀215：stringifier 赋值（el.classList = 'x' 经 PutForwards → value setter）
           // 亦 CEReactions——capture 形镜像刀117e write()（part03 同族 dispatch）。
           // WPT reactions/DOMTokenList stringifier 三面此前零派发（本 trap 只写属性
           // +MO notify，无 attributeChanged 反应）。force=true 同 write() 语义
           //（write 恒＝属性变更步已跑）。
           var _r374CeEntry = (typeof _ceEntryFor === 'function') ? _ceEntryFor(_elKey(sel, handle), sel, handle) : null;
-          var _r374CeOld = _r374CeEntry ? _ce_attrValue(sel, handle, 'class') : null;
+          var _r374CeOld = _r374CeEntry ? _ce_attrValue(sel, handle, attrName) : null;
           _classCache[key] = _r374lit;
-          if (handle) __zw_set_attr_handle(handle, 'class', _r374lit);
-          else __zw_set_attr(sel, 'class', _r374lit);
+          if (handle) __zw_set_attr_handle(handle, attrName, _r374lit);
+          else __zw_set_attr(sel, attrName, _r374lit);
           // R122 实例层同步须先于 attributeChanged 派发（刀117e 序——callback 内
           // getAttribute 实例优先读，后置同步记 stale 旧值）。
           try {
@@ -28028,17 +28033,17 @@
             if (_r374Inst) {
               var _r374Hit = false;
               for (var _r374ci = 0; _r374ci < _r374Inst.length; _r374ci++) {
-                if (_r374Inst[_r374ci].qname === 'class') { _r374Inst[_r374ci].value = _r374lit; _r374Hit = true; break; }
+                if (_r374Inst[_r374ci].qname === attrName) { _r374Inst[_r374ci].value = _r374lit; _r374Hit = true; break; }
               }
-              if (!_r374Hit) _zwAttrInstUpsert(key, 'class', null, null, 'class', _r374lit);
+              if (!_r374Hit) _zwAttrInstUpsert(key, attrName, null, null, attrName, _r374lit);
             }
           } catch (_e215clsR122) {}
           if (_r374CeEntry) {
             try {
-              _ce_dispatchAttrChange(_r374CeEntry, _makeProxy(sel, handle), 'class', _r374CeOld, _r374lit, null, true);
+              _ce_dispatchAttrChange(_r374CeEntry, _makeProxy(sel, handle), attrName, _r374CeOld, _r374lit, null, true);
             } catch (_e215clsCe) {}
           }
-          _mo_notify(sel, handle, { type: 'attributes', attributeName: 'class', oldValue: _r374old });
+          _mo_notify(sel, handle, { type: 'attributes', attributeName: attrName, oldValue: _r374old });
           return true;
         }
         return false;
