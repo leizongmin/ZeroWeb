@@ -11848,18 +11848,32 @@
                 }
               } catch (_e5287cd) {}
               try { if (String(_r368Tag) === 'img') _s287ImgStamped = true; } catch (_e5287sf) {}
-              // R368：adopt 子树传播——盖章 plain 子的 ownerDocument 重指主 document
-              //（spec `concept-node-adopt` 递归 descendants）。R177/R181 的传播分支 gated
+              // R368：adopt 子树传播——盖章 plain 子的 ownerDocument 重指父 node
+              // document（spec `concept-node-adopt` 递归 descendants；刀k477 前硬编码
+              // globalThis.document——仅父居主文档时等价，目标中途收养进他文档后
+              // stream adopting 族 plain 子重指错域＝ownerDocument 断言红）。
+              // 解析形与 ownerDocument getter（R191/R192 章）同源：收养章优先、
+              // 回落主文档（父居主文档零漂移）。R177/R181 的传播分支 gated
               // `!child.__zwHandle`，盖章子（含子树）在此独立传播（configurable getter，
               // 后续 R177 形态重 adopt 可再覆盖）。子节点保留创建域原型链（instanceof
               // InnerParagraph 等 creation-realm 断言不受影响——realm 与 ownerDocument
               // 正交，spec `concept-node-adopt` 只重指 node document）。
+              // https://dom.spec.whatwg.org/#concept-node-adopt
+              var _pd477a = null;
+              try {
+                if (handle && globalThis.__zwAdoptDocByHandle && Object.prototype.hasOwnProperty.call(globalThis.__zwAdoptDocByHandle, String(handle))) {
+                  _pd477a = globalThis.__zwAdoptDocByHandle[String(handle)] || null;
+                } else if (!handle && sel && globalThis.__zwAdoptDocBySel && Object.prototype.hasOwnProperty.call(globalThis.__zwAdoptDocBySel, String(sel))) {
+                  _pd477a = globalThis.__zwAdoptDocBySel[String(sel)] || null;
+                }
+              } catch (_ePd477a) { _pd477a = null; }
+              if (!_pd477a || _pd477a.nodeType !== 9) _pd477a = globalThis.document;
               try {
                 (function _r368AdoptSub(n, _r368Depth) {
                   if (!n || _r368Depth > 64) return;
                   try {
                     Object.defineProperty(n, 'ownerDocument', {
-                      get: function () { return globalThis.document; },
+                      get: function () { return _pd477a; },
                       set: function () {},
                       configurable: true,
                     });
@@ -11891,13 +11905,24 @@
             }
             // R177（js-dom M4）：跨文档 adopt（sel 父路径）——plain 子（无 handle——
             // iframe 工厂/detached doc createElement 产物）append 到主文档元素后
-            // ownerDocument 重指主 document（spec `concept-node-adopt`；WPT
+            // ownerDocument 重指父 node document（spec `concept-node-adopt`；刀k477
+            // 前硬编码 globalThis.document，父居主文档零漂移；WPT
             // Node-appendChild "Adopting an orphan/non-orphan"——`document.body
             // .appendChild(frameDoc.createElement('a'))` 后断言归属）。handle 父
             // 路径在下文 R81 plain 分支同款。
+            // https://dom.spec.whatwg.org/#concept-node-adopt
             if (child && !child.__zwHandle && child.nodeType === 1) {
+              var _pd477b = null;
               try {
-                var _r177md = globalThis.document;
+                if (handle && globalThis.__zwAdoptDocByHandle && Object.prototype.hasOwnProperty.call(globalThis.__zwAdoptDocByHandle, String(handle))) {
+                  _pd477b = globalThis.__zwAdoptDocByHandle[String(handle)] || null;
+                } else if (!handle && sel && globalThis.__zwAdoptDocBySel && Object.prototype.hasOwnProperty.call(globalThis.__zwAdoptDocBySel, String(sel))) {
+                  _pd477b = globalThis.__zwAdoptDocBySel[String(sel)] || null;
+                }
+              } catch (_ePd477b) { _pd477b = null; }
+              if (!_pd477b || _pd477b.nodeType !== 9) _pd477b = globalThis.document;
+              try {
+                var _r177md = _pd477b;
                 Object.defineProperty(child, 'ownerDocument', {
                   get: function () { return _r177md; },
                   set: function () {},
@@ -11905,9 +11930,9 @@
                 });
               } catch (_e177sa) {}
               // R181（js-dom M4）：adopt 子树传播（sel 父路径，与 handle 父 R177 分支
-              // 同款）——plain 子的子树 ownerDocument 一并重指（spec
-              // `concept-node-adopt` 递归 adopt descendants；WPT
-              // node-realm-preserved-across-adoption）。
+              // 同款）——plain 子的子树 ownerDocument 一并重指父 node document
+              //（spec `concept-node-adopt` 递归 adopt descendants；刀k477 父文档
+              // 解析同 R177；WPT node-realm-preserved-across-adoption）。
               try {
                 (function _r181AdoptSubSel(n, _r181Depth) {
                   if (!n || _r181Depth > 64) return;
@@ -11919,7 +11944,7 @@
                     try { delete _r181d._zwOwnerTree; } catch (_e181s2) {}
                     try {
                       Object.defineProperty(_r181d, 'ownerDocument', {
-                        get: function () { return globalThis.document; },
+                        get: function () { return _pd477b; },
                         set: function () {},
                         configurable: true,
                       });
@@ -12410,13 +12435,24 @@
               if (!_handleChildren[handle]) _handleChildren[handle] = [];
               _handleChildren[handle].push(child);
               // R177（js-dom M4）：跨文档 adopt——plain 子（iframe 工厂/detached doc
-              // createElement 产物）append 到主文档元素后 ownerDocument 重指主
-              // document（spec `concept-node-adopt` pre-insert 步骤 4；WPT
+              // createElement 产物）append 到主文档元素后 ownerDocument 重指父
+              // node document（spec `concept-node-adopt` pre-insert 步骤 4；刀k477
+              // 前硬编码 globalThis.document，父居主文档零漂移；WPT
               // Node-appendChild "Adopting an orphan/non-orphan" 断言
               // `s.ownerDocument === document`）。defineProperty 遮蔽工厂的
               // own/数据属性（iframe 工厂产物的 ownerDocument 是数据字段）。
+              // https://dom.spec.whatwg.org/#concept-node-adopt
+              var _pd477c = null;
               try {
-                var _r177mainDoc = globalThis.document;
+                if (handle && globalThis.__zwAdoptDocByHandle && Object.prototype.hasOwnProperty.call(globalThis.__zwAdoptDocByHandle, String(handle))) {
+                  _pd477c = globalThis.__zwAdoptDocByHandle[String(handle)] || null;
+                } else if (!handle && sel && globalThis.__zwAdoptDocBySel && Object.prototype.hasOwnProperty.call(globalThis.__zwAdoptDocBySel, String(sel))) {
+                  _pd477c = globalThis.__zwAdoptDocBySel[String(sel)] || null;
+                }
+              } catch (_ePd477c) { _pd477c = null; }
+              if (!_pd477c || _pd477c.nodeType !== 9) _pd477c = globalThis.document;
+              try {
+                var _r177mainDoc = _pd477c;
                 Object.defineProperty(child, 'ownerDocument', {
                   get: function () { return _r177mainDoc; },
                   set: function () {},
@@ -12440,7 +12476,7 @@
                     try { delete _r181d._zwOwnerTree; } catch (_e181d2) {}
                     try {
                       Object.defineProperty(_r181d, 'ownerDocument', {
-                        get: function () { return globalThis.document; },
+                        get: function () { return _pd477c; },
                         set: function () {},
                         configurable: true,
                       });
