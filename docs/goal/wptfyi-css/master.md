@@ -1,9 +1,15 @@
 > [!IMPORTANT]
-> **方向纠偏（2026-12-19，P0 — 立即生效）**
-> - 近期 `k383` 长尾刀（`k383㊵ +2P`、`k383㊶ +6P`）单刀收益过低，而 `2026-12-15 → 2026-12-18` WPT 周报中 `css/css-color (-448)`、`css/css-flexbox (-341)`、`css/css-fonts (-249)` 合计回退 `-1,038`。**暂停 `<20P` 的单页长尾精修**。
+> **方向纠偏（2026-12-21 更新，P0 — 立即生效）**
+> - 近期 `k383` 长尾刀（`k383㊵ +2P`、`k383㊶ +6P`）单刀收益过低。**暂停 `<20P` 的单页长尾精修**（真回归止血刀不在此限）。
 > - **优先事项（按 ROI 排序）**：
->   1. **回退止血**：定位并修复 `css/css-color (-448)`、`css/css-flexbox (-341)`、`css/css-fonts (-249)` 的 12-15 → 12-18 回归。
->   2. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
+>   1. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
+> - **原优先事项 1「回退止血」已闭合（12-19 落地，12-21 HEAD 复验销账）**：回退 −1,038＝CI 机器慢化 90s 页预算截断（995fe891d 归因，非引擎回归），止血刀 `e3f1ca2ae` 三分片 `script_timeout: 600s` 已落库——**watch：12-26 周报核对三页 n 恢复满额**（color-hsl 3,753 满额位）；真回归 −9＝⑭ c95de2fda 引入，R6940-43 四刀治愈，12-21 HEAD solo 复验三页态与刀收账逐位恒等（pos16 13P/5F・through-absolute 5P/1F・spanner 2P/0F，k38357）。
+
+**2026-12-21 06:4x · 回退止血域闭合收账＝控制面滞后销账＋−9 治愈 HEAD 复验（无码刀，证据轮）**
+
+- **控制面考古**：上轮 CONTINUE 指向「回退止血勘形」，考古发现该域 12-19 已全链落地、仅 IMPORTANT 块滞后未吸收——①995fe891d（12-18 21:36）DC-3 周账三层归因定谳 −1,038＝CI 机器慢化 90s 页预算截断（color-computed-hsl −448 单页、fonts 两页 −249、flexbox position-absolute-013 −432＋k383 baseline 族 +91 对冲，face 时长 +17~53%），非引擎回归；②止血刀 e3f1ca2ae（12-19 11:13）ci-shards.yml 三分片 `script_timeout: 600s` 落库（12-26 周报回补验证位）；③真回归 −9（css-position −7＋css-multicol −2）由 R6940-43 四刀治愈（12-19 02:51~06:44，bisect 定谳引入点＝⑭ c95de2fda）：R6940 `2755ff73a` pos16 3P→13P（% inset 通道）、R6941 `c7bfe5ea7` through-absolute 0P/6F→5P/1F、R6942 `c0c5361b8` spanner 0P/2F→2P/0F、R6943 `7dd58816d` frag 页 0P/2F→2P/0F。
+- **−9 HEAD 复验**（本轮新增证据，.acceptance/wptfyi-css/k38357/solo-n9.log，bin `c95e9f0c`＝c6a1abefd 精确 HEAD 构建，BIN.md5 在账）：position-relative-016 **13P/5F**、static-position-through-absolute **5P/1F**、abspos-in-inline-containing-block-after-spanner **2P/0F**——与 R6940/6941/6942 三刀收账逐位恒等＝治愈态经两日后续刀（k38356 r1/r2 grid parsing）零扰动保持。残余 5F＋1F＝刀后已知独立域（stretch/auto-height % 高、vertical-rl insets），非窗口回归余波，按 `<20P` 纠偏规则不立项，留勘形池。
+- **控制面动作**：IMPORTANT 刷新——回退止血销账闭合（保 12-26 周报回补验证 watch），高分母扩面升首优先。本轮零源码变更，仅控制面与证据。
 
 **2026-12-21 06:1x · 刀 k38356 第 2 轮收账＝css-grid parsing 残余机械刀（`\31st` 转义 ident＋span calc integer/函数槽）＝legs 314 页双臂 net=+11（corner-shape 剔除口径）・P2F=0（corner-shape flake 2×2 全定谳）**（本笔推送）
 
