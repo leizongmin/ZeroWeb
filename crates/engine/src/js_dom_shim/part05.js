@@ -5801,6 +5801,181 @@
   // https://dom.spec.whatwg.org/#concept-node-clone
   var _zwCeCloneSuppress = 0;
 
+  // 刀rptag3（wptfyi-network rp gen 帧族 tag 面）：帧 doc 工厂元素 src 载入桥。
+  // SF-REQ 实证（rptag3-probe2）：帧 doc 内动态 script/iframe 元素 appendChild
+  // 后零网络请求（宿主 native script/iframe 载入管线对 plain 工厂元素不可达）——
+  // script-tag/iframe-tag 语料（createElement + src + document.body.appendChild
+  // 形，attrs 先于 append——common.sub.js createElement 契约）子资源通道全灭。
+  // 本桥在工厂 appendChild 尾部按 tag 分派：
+  // - iframe：src 相对解析（帧文档 fallback base——about: 回落
+  //   __zwContainerDocUrl，part03 共享面①）→ __zw_reload_iframe（a-tag 流同面）
+  //   ＋政策 Referer（__zwFrameNavFlags 共享面②——iframe referrerpolicy 属性
+  //   同为合法政策源）。载入后 document.py 载荷 script `parent.postMessage`
+  //   链经 reload 臂 __zwParentWin 预置回外层帧 win（requestViaIframe 的
+  //   bindEvents2 window message resolve 面）。
+  // - script：win.fetch 取源 → 帧语境求值（script.js.template 载荷为裸
+  //   `postMessage({headers},"*")`，以形参绑帧 win.postMessage——resolve 面是
+  //   requestViaScript 的 window message 首消息，无 source 检查）；Referer 随
+  //   win.fetch 既有政策机器（fetch 族绿面同源）。
+  // 门：`_zwCreatorDoc` 印＋该 doc `_zwURL` 帧盖印（帧 entry finish 落槽——
+  // detached/createHTMLDocument 工厂 doc 无印零触碰）＋parent 链 nodeType 9
+  // 连接走查。gen 页 promise_test 体在载入窗外（timer/onload 后）执行，
+  // __zwActiveIframeDoc 章槽届时已恢复——连接与盖印判据不依赖执行窗槽。
+  // FIXME(rptag3)：script 元素 CSP nonce/hash 门未继承帧文档政策（referrer-policy
+  // gen 语料无 CSP 交付，缺口挂账）。
+  // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+  function _zwFrameElLoadBridge(c, parentEl, docHint) {
+    if (!c || c.nodeType !== 1) return;
+    var tag = String(c.localName || c.tagName || '').toLowerCase();
+    if (tag !== 'iframe' && tag !== 'script') return;
+    var doc = null;
+    try { doc = c._zwCreatorDoc || null; } catch (_eRt3d) { doc = null; }
+    if (!doc) return;
+    // 帧印门：`_zwMarkup` 在 _zwMakeIframeDoc 创建即落（早于 entry finish/脚本执行
+    // 窗）——detached/createHTMLDocument 工厂 doc 无印零触碰。
+    if (doc._zwMarkup === undefined) return;
+    var conn = false;
+    if (docHint === doc) {
+      conn = true;
+    } else {
+      var anc = parentEl, g = 0;
+      while (anc && g++ < 64) {
+        if (anc.nodeType === 9) { conn = true; break; }
+        anc = anc.parentNode;
+      }
+    }
+    if (!conn) return;
+    var src = '';
+    try { src = String(c.getAttribute('src') || ''); } catch (_eRt3s) {}
+    if (!src) return;
+    var docURL = (typeof globalThis.__zwContainerDocUrl === 'function')
+      ? globalThis.__zwContainerDocUrl(doc) : '';
+    var base = docURL
+      || (typeof globalThis._zwDocBaseURL === 'function' ? globalThis._zwDocBaseURL()
+        : String(globalThis.location.href || 'about:blank'));
+    var abs;
+    try { abs = new globalThis.URL(src, base).href; } catch (_eRt3u) { return; }
+    var win = null;
+    try { win = (doc.defaultView) || globalThis.__zwActiveIframeWin || null; } catch (_eRt3w) {}
+    if (!win) return;
+    if (tag === 'iframe') {
+      var flags = (typeof globalThis.__zwFrameNavFlags === 'function')
+        ? globalThis.__zwFrameNavFlags(c, doc, docURL, base, abs)
+        : { referrer: '', headersWire: '' };
+      if (typeof globalThis.__zw_reload_iframe === 'function') {
+        globalThis.__zw_reload_iframe(c, abs, flags);
+      }
+      return;
+    }
+    // script 臂：异步取源求值（不阻塞 appendChild；首消息即 resolve 面——
+    // script/iframe load/error 事件仅语义补发）。
+    if (typeof win.fetch !== 'function') return;
+    try {
+      win.fetch(abs).then(function (res) { return res.text(); }).then(function (body) {
+        var ok = false;
+        try {
+          // 形参集对齐 part01 _zwRunIframeScripts merged 体面（window/self/parent/
+          // top/document/location/navigator＋postMessage 绑帧 win）。
+          var fn = new globalThis.Function('window', 'self', 'parent', 'top', 'document',
+            'location', 'navigator', 'postMessage', String(body));
+          fn.call(win, win, win, (win.__zwParentWin || globalThis), globalThis,
+            doc, win.location, win.navigator,
+            function (msg, to) { win.postMessage(msg, to || '*'); });
+          ok = true;
+        } catch (_eRt3ev) {
+          try { if (typeof globalThis._zwReportListenerError === 'function') globalThis._zwReportListenerError(_eRt3ev, null); } catch (_eRt3rp) {}
+        }
+        try {
+          c.dispatchEvent(_makeEvent(ok ? 'load' : 'error', {}));
+        } catch (_eRt3ev2) {}
+      }, function (_eRt3fe) {
+        try { c.dispatchEvent(_makeEvent('error', {})); } catch (_eRt3ev3) {}
+      });
+    } catch (_eRt3f) {}
+  }
+
+  // 刀rptag3：帧 doc 工厂 img 元素 src 装载臂。img 语料契约（common.sub.js
+  // createElement）：attrs 在 appendChild **之后**设置（注释原文明言 img 设 src
+  // 即起载，先 append 后设 attrs 防止 append 前完成）——append 桥对 img 看不到
+  // src，装载触发点落工厂 setAttribute 的 src 更新钩。工厂产物无原生图片装载
+  // 管线（native img loader 对 plain 元素不可达），臂管线对齐 script 臂面源
+  //（win.fetch → 帧政策机器 → SF-REQ responder 真请求头回显——fetch/xhr/script
+  // 面全绿同源）：
+  //   fetch → blob → _zw_blobBytes → data URI → host decodeImageBitmap →
+  //   wire（"w:h;r,g,b,a,…"）→ 三表注册（`__zwImgWireByUrl5277` 键=绝对 URL
+  //   ——canvas drawImage G5 路径消费站、`_zwAvailableImages[abs]` corsOk 印
+  //   ——origin-clean 放行、own naturalWidth/naturalHeight/clientWidth/
+  //   clientHeight——decodeImageData 读窗按固有尺寸）→ load/error 派发。
+  // 门：`_zwCreatorDoc` 印 + `doc._zwMarkup` 帧印 + parent 链 nodeType 9 连接
+  // 走查（同 _zwFrameElLoadBridge——detached/createHTMLDocument 工厂 doc 零触碰）。
+  // https://html.spec.whatwg.org/multipage/images.html#updating-the-image-data
+  function _zwFrameImgSrcLoad(el) {
+    if (!el || el.nodeType !== 1) return;
+    var doc = null;
+    try { doc = el._zwCreatorDoc || null; } catch (_eRt3id) { doc = null; }
+    if (!doc || doc._zwMarkup === undefined) return;
+    var conn = false;
+    try {
+      var anc = el.parentNode, g = 0;
+      while (anc && g++ < 64) {
+        if (anc.nodeType === 9) { conn = true; break; }
+        anc = anc.parentNode;
+      }
+    } catch (_eRt3ic) { conn = false; }
+    if (!conn) return;
+    var src = '';
+    try { src = String(el.getAttribute('src') || ''); } catch (_eRt3is) {}
+    if (!src) return;
+    var docURL = (typeof globalThis.__zwContainerDocUrl === 'function')
+      ? globalThis.__zwContainerDocUrl(doc) : '';
+    var base = docURL
+      || (typeof globalThis._zwDocBaseURL === 'function' ? globalThis._zwDocBaseURL()
+        : String(globalThis.location.href || 'about:blank'));
+    var abs;
+    try { abs = new globalThis.URL(src, base).href; } catch (_eRt3iu) { return; }
+    var win = null;
+    try { win = (doc.defaultView) || globalThis.__zwActiveIframeWin || null; } catch (_eRt3iw) {}
+    if (!win || typeof win.fetch !== 'function') return;
+    try {
+      win.fetch(abs).then(function (res) { return res.blob(); }).then(function (blob) {
+        var wire = '';
+        try {
+          var bytes = _zw_blobBytes(blob);
+          if (bytes && bytes.length > 0 && typeof __zw_canvas_op === 'function') {
+            var bin = '';
+            for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+            var mime = (blob.type && blob.type.indexOf('image/') === 0) ? blob.type : 'image/png';
+            wire = String(__zw_canvas_op('0', 'decodeImageBitmap', 'data:' + mime + ';base64,' + btoa(bin)));
+          }
+        } catch (_eRt3dec) { wire = ''; }
+        if (!wire || wire.indexOf(';') < 0) {
+          try { el.dispatchEvent(_makeEvent('error', {})); } catch (_eRt3ee) {}
+          return;
+        }
+        var dims = wire.substring(0, wire.indexOf(';')).split(':');
+        var w = parseInt(dims[0], 10) || 0;
+        var h = parseInt(dims[1], 10) || 0;
+        try {
+          var table = globalThis.__zwImgWireByUrl5277 = globalThis.__zwImgWireByUrl5277 || {};
+          table[abs] = wire;
+          var avail = globalThis._zwAvailableImages = globalThis._zwAvailableImages || {};
+          avail[abs] = { width: w, height: h, corsOk: true };
+          if (typeof globalThis._zwOwnDef === 'function') {
+            globalThis._zwOwnDef(el, 'naturalWidth', w);
+            globalThis._zwOwnDef(el, 'naturalHeight', h);
+            globalThis._zwOwnDef(el, 'width', w);
+            globalThis._zwOwnDef(el, 'height', h);
+            globalThis._zwOwnDef(el, 'clientWidth', w);
+            globalThis._zwOwnDef(el, 'clientHeight', h);
+          }
+        } catch (_eRt3reg) {}
+        try { el.dispatchEvent(_makeEvent('load', {})); } catch (_eRt3el) {}
+      }, function (_eRt3fe) {
+        try { el.dispatchEvent(_makeEvent('error', {})); } catch (_eRt3ee2) {}
+      });
+    } catch (_eRt3f) {}
+  }
+
   function _zwIframeCreateElement(doc, tag) {
     var t = String(tag); // WebIDL DOMString 转换（undefined → 'undefined'，null → 'null'）
     // R115：非法名抛 InvalidCharacterError（spec `dom-document-createelement` 步骤 2——Name
@@ -5911,6 +6086,16 @@
         if (_k246E) {
           try { _ce_dispatchAttrChange(_k246E, el, _k246Nm, _k246OldL, String(v), null, false); } catch (_eK246Ld) {}
         }
+        // 刀rptag3：帧工厂 img 元素 src 装载钩——img 语料契约（common.sub.js
+        // createElement）attrs 在 appendChild 之后设置，本更新点即装载触发点
+        //（_zwFrameImgSrcLoad 内帧印/连接门自守，主世界 factory doc 产物零触碰）。
+        try {
+          if (String(el.localName || '').toLowerCase() === 'img'
+              && String(n).toLowerCase() === 'src'
+              && typeof _zwFrameImgSrcLoad === 'function') {
+            _zwFrameImgSrcLoad(el);
+          }
+        } catch (_eRt3img) {}
       },
       // R174：removeAttribute（id/className 反射 accessor 的 '' 分支消费——
       // spec `dom-element-removeattribute` 移除全部同名属性）。
@@ -6401,6 +6586,8 @@
             _ceApplyConn(c, _wcConnected, _wcConnected ? (_wcDoc || null) : null);
           }
         } catch (_wcCeF) {}
+        // 刀rptag3：帧 doc 元素载入桥（iframe/script src——SF-REQ 零请求根因面）。
+        try { _zwFrameElLoadBridge(c, el); } catch (_eRptag3lb) {}
         return c;
       },
       // R249（js-dom M4）：**own removeChild**——iframe 工厂元素旧无自身 removeChild，
@@ -7151,6 +7338,33 @@
         el.dispatchEvent = globalThis.EventTarget.prototype.dispatchEvent;
       }
     } catch (_eRptag2de) {}
+    // 刀rptag3 续：帧工厂 canvas 元素 **getContext 面**——本工厂产物原型链在
+    // native-install 页是 native FunctionTemplate 链（rptag2 click 同理），
+    // probe14 实证 `canvas.getContext('2d')` 解析 native stub 恒返 undefined
+    // ——gen img-tag decodeImageData 帧内 canvas 通道全灭（12F 'drawImage' of
+    // undefined）。own 直落遮蔽，2d 桥接独立 canvas 机制 `_zwMakeCtx2d`（全
+    // 方法面——drawImage/getImageData 即 decodeImageData 消费面；img 源经 img
+    // 臂 wire 表 G5 路径）；其余 context 类型 defer null（FIXME：帧内 webgl
+    // 语料需求为零，接通挂账）。host 上下文 handle '0'（standalone 形，与
+    // _zwMakeCanvas 同源）；width/height 缺省 300×150（spec 默认位面）。
+    // https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-getcontext
+    try {
+      if (local === 'canvas' && typeof _zwMakeCtx2d === 'function') {
+        el.getContext = function (type) {
+          if (arguments.length === 0) throw new TypeError('getContext: missing contextType');
+          if (String(type) !== '2d') return null;
+          if (el._ctx) return el._ctx;
+          if (typeof __zw_canvas_op !== 'function') return null;
+          var cw = parseInt(el.getAttribute('width'), 10); if (!(cw > 0)) cw = 300;
+          var ch = parseInt(el.getAttribute('height'), 10); if (!(ch > 0)) ch = 150;
+          var id = __zw_canvas_op('0', 'getContext2d', String(cw), String(ch), 'srgb', 'unorm8');
+          if (!id || String(id).charAt(0) === '!') return null;
+          el._ctx = _zwMakeCtx2d(String(id));
+          el._ctx._canvas = el;
+          return el._ctx;
+        };
+      }
+    } catch (_eRptag3gc) {}
     // R207（js-dom M4）：ParentNode 变异族 **append/prepend/replaceChildren**——
     // iframe 工厂元素旧只有 appendChild（WPT Range mega-case 经 R206 子文档脚本
     // 通道执行 common.js 的 setupRangeTests：`paras[5].append('9012')` 直接
@@ -29909,6 +30123,29 @@
         }
       }
     }
+    // 刀rptag3（wptfyi-network rp gen 帧族 tag 面）：A/AREA click 激活默认动作臂
+    //——svg-a-tag 语料经 requestViaSVGAnchor 派发 MouseEvent('click')（无 .click()
+    // 调用），默认动作在 dispatch 通用路径落位。门序：click＋未被 preventDefault
+    //＋帧工厂元素印 _zwCreatorDoc（宿主 proxy 世界元素不走本臂——其激活已由
+    // part03 _zwAnchorActivate proxy 臂覆盖，plain 世界（含帧 doc）由 _zwMElClick
+    // own 槽覆盖；本臂只补工厂产物 dispatchEvent 直派面）＋连接走查（detached
+    // doc 产物零触碰——_zwMEl 产物亦带 _zwCreatorDoc 印，须排除）。
+    // https://html.spec.whatwg.org/multipage/interaction.html#run-post-click-activation-steps
+    try {
+      if (event.type === 'click' && !event._defaultPrevented && target
+          && target._zwCreatorDoc
+          && typeof globalThis.__zwAnchorNamedFrameNav === 'function') {
+        var _rt3Tag = String(target.localName || target.tagName || '').toLowerCase();
+        if (_rt3Tag === 'a' || _rt3Tag === 'area') {
+          var _rt3Anc = target, _rt3Conn = false, _rt3G = 0;
+          while (_rt3Anc && _rt3G++ < 64) {
+            if (_rt3Anc.nodeType === 9) { _rt3Conn = true; break; }
+            _rt3Anc = _rt3Anc.parentNode;
+          }
+          if (_rt3Conn) globalThis.__zwAnchorNamedFrameNav(target);
+        }
+      }
+    } catch (_eRptag3act) {}
     // SMIL eventbase 动态实例源通知（svg-compat-v2 B5，part09 契约）：元素上
     // 任何事件真发即通知文档级时间线——begin="click"/"id.event" 形态的实例
     // 创建（SMIL #Eventvalue semantics）。通知方零 SMIL 语义：无时间线/无

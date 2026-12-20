@@ -4807,10 +4807,7 @@ pub const STORAGE_SUBDIRS: &[&str] = &["storage", "storage/buckets"];
 fn referrer_case_skipped(relative: &str, source: &str) -> bool {
     let name = relative.rsplit('/').next().unwrap_or(relative);
     if relative.contains("/gen/")
-        && (name.starts_with("worker-")
-            || name.starts_with("sharedworker-")
-            || name.starts_with("worklet-")
-            || name.starts_with("iframe-tag"))
+        && (name.starts_with("worker-") || name.starts_with("sharedworker-") || name.starts_with("worklet-"))
     {
         return true;
     }
@@ -4824,6 +4821,23 @@ fn referrer_case_skipped(relative: &str, source: &str) -> bool {
         && name != "xhr.http.html"
         && name != "a-tag.html"
         && name != "a-tag.http.html"
+        && name != "svg-a-tag.http.html"
+        && name != "iframe-tag.http.html"
+        && name != "script-tag.http.html"
+        && name != "img-tag.http.html"
+    {
+        return true;
+    }
+    // 刀rptag4 前账（wptfyi-network run22，2026-12-21）：iframe-tag 在 top.*/
+    // req.* 源嵌套帧政策继承面未接——源政策（top 页 http-rp 响应头/meta）对
+    // 嵌套 subresource 帧导航不可读（flags 链的 doc._zwFrameRefPol/文档 meta
+    // 扫描均就地取材，top 页政策无槽；req.attr 形 attr 兑现点同一断链），
+    // run22 实测 244F＝SWCO 缺省＋wrong-src（容器 URL 回落 realm location）
+    // full-URL 发射。iframe./srcdoc* 源政策就地可读全绿（run22 P=499/0F），
+    // 继承面收口后摘除本 skip。
+    if relative.contains("/gen/")
+        && (relative.contains("/gen/top.") || relative.contains("/gen/req."))
+        && name == "iframe-tag.http.html"
     {
         return true;
     }
@@ -14782,8 +14796,10 @@ fn take_probe(webview: &mut WebView, last_refresh_ver: &mut u64, probe_seen: usi
     let value = webview
         .execute_script(&probe_script.replacen("__ZW_PROBE_SEEN__", &probe_seen.to_string(), 1))
         .map_err(|error| error.to_string())?;
-    serde_json::from_str(&sanitize_lone_surrogate_escapes(&value))
-        .map_err(|error| format!("invalid harness probe: {error}: {value}"))
+    let sanitized = sanitize_lone_surrogate_escapes(&value);
+    let pv: serde_json::Value =
+        serde_json::from_str(&sanitized).map_err(|error| format!("invalid harness probe: {error}: {sanitized}"))?;
+    serde_json::from_value(pv).map_err(|error| format!("invalid harness probe: {error}"))
 }
 
 /// net-api 收尾：探针 JSON 中的**孤代理** `\uXXXX` 转义 → `�`。serde 严格拒绝孤
