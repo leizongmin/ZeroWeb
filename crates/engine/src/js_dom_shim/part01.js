@@ -15154,13 +15154,16 @@
                   }
                 } catch (_e109ss) {}
               } else if (_an109n.nodeType === 1) {
-                if ((_tag109 === 'SELECTEDCONTENT' || _tag109 === 'OPTION')
-                    && typeof _zwScMaybeUpdateFor === 'function') {
-                  // s324（html-semantics M2 切片 324）：sc/option 插入触发
-                  //（selectedcontent post-connection steps / option insertion steps 的
-                  // selectedcontent 更新面——inDoc 门在 helper 内；文档序同步跑，
+                if (_tag109 === 'SELECTEDCONTENT' && typeof _zwScMaybeUpdateFor === 'function') {
+                  // s324（html-semantics M2 切片 324）：sc 插入触发（post-connection
+                  // steps 无条件自更新——inDoc 门在 helper 内；文档序同步跑，
                   // 同批 script prepare 夹逼语义见 insertion-removal test2/3）。
                   try { _zwScMaybeUpdateFor(_an109n); } catch (_e109sc) {}
+                } else if (_tag109 === 'OPTION' && typeof _zwScFlushPendingFor === 'function') {
+                  // 刀k470：option post-connection steps ＝ flush-if-pending（仅冲销
+                  // insertion/removal steps 已排欠账；无欠账零记录——option-insertion
+                  // select1 钉面，拆分理由见 part03 `_zwScFlushPendingFor`）。
+                  try { _zwScFlushPendingFor(_an109n); } catch (_e109opf) {}
                 }
                 // s111：detached 子树整体插入的「becomes connected」后代面——spec
                 // insert 步骤遍历**inclusive descendants**（文档序逐 script prepare），
@@ -15207,11 +15210,13 @@
                       } catch (_e111ss) {}
                       _walk111(_kdW);
                     } else {
-                      if ((_kdTagW === 'SELECTEDCONTENT' || _kdTagW === 'OPTION')
-                          && typeof _zwScMaybeUpdateFor === 'function') {
-                        // s324：detached 子树整体插入的 sc/option 后代面（同型下降——
+                      if (_kdTagW === 'SELECTEDCONTENT' && typeof _zwScMaybeUpdateFor === 'function') {
+                        // s324：detached 子树整体插入的 sc 后代面（同型下降——
                         // inclusive descendants 文档序，script prepare 夹逼语义不变）。
                         try { _zwScMaybeUpdateFor(_kdW); } catch (_e111sc) {}
+                      } else if (_kdTagW === 'OPTION' && typeof _zwScFlushPendingFor === 'function') {
+                        // 刀k470：option 后代面 ＝ flush-if-pending（同顶层臂拆分）。
+                        try { _zwScFlushPendingFor(_kdW); } catch (_e111opf) {}
                       }
                       _walk111(_kdW);
                     }

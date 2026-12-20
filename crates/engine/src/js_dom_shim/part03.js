@@ -46732,6 +46732,16 @@ return e;
       for (var _loi = 0; _loi < kids.length; _loi++) {
         var _lon = kids[_loi];
         if (!_lon) continue;
+        // 刀k470：`_handleChildren` 裸条目（{__zwHandle,__zwSelector:''}，无 tagName）
+        // 物化——JS handle 域节点 tag 只在 proxy getter 可读（_realTag 宿主查 miss
+        // 回落 DIV，下一行 `_zwScTagOf` 的 tagName 矫正须真对象才有着落）。
+        if (_lon.__zwHandle != null && _lon.tagName === undefined
+            && typeof _makeProxy === 'function') {
+          try {
+            var _loM = _makeProxy(null, _lon.__zwHandle);
+            if (_loM) _lon = _loM;
+          } catch (_loEm) {}
+        }
         var _loT = null;
         try { _loT = _lon.nodeType; } catch (_loE) { _loT = null; }
         if (_loT !== 1) continue;
@@ -46741,18 +46751,25 @@ return e;
         // inserted-or-removed「Inserted by innerHTML」1F 根因）。两者皆 null 时读本地
         // tagName（_zwDetailsCollect4100 mixed-tree 统一走查先例；wrapper.tagName 为
         // 解析期真 tag，spec tagName 不可变无陈旧面）。
-        var _loTag = null;
-        if (_lon.__zwSelector || _lon.__zwHandle) {
-          _loTag = _realTag(_lon.__zwSelector, _lon.__zwHandle);
-        } else {
-          try { _loTag = String(_lon.tagName || '').toUpperCase(); } catch (_loE3) { _loTag = null; }
-        }
+        // 刀k470：tag 甄别换 `_zwScTagOf`——JS handle 域节点（createElement 产物）
+        // `_realTag(null, hnd)` 回落恒 DIV（s150 同源误判），OPTION/OPTGROUP 全落
+        // 空使受影响 option 不入 list（affTrue 永不触发 → setting 恒 false →
+        // insertion steps 欠账永不施——insertion-removal select3 夹逼 script 面
+        // P2F 根因）。`_zwScTagOf` 带 DIV→tagName 矫正（批序 pre-pass `_sw` 同款，
+        // tagName 为创建期真 tag，spec tagName 不可变无陈旧面）。
+        var _loTag = _zwScTagOf(_lon);
         if (_loTag === 'OPTION') { out.push(_lon); continue; }
         // 排除子树（同一条 spec 子句）：select/hr/option/datalist + 「optgroup 且
         // select 与其之间存在 optgroup 祖先」整枝排除（嵌套 optgroup 的 option 不进
         // list——select-selectedOptions-nesting optgroup 变体断言面）。顶层 optgroup
         // （含 div 间套）照常下钻，其直接 option 子经 OPTION 分支收录。
-        if (_loTag === 'HR' || _loTag === 'SELECT' || _loTag === 'DATALIST') continue;
+        // 刀k470：selectedcontent 子树整枝——sc 克隆产物（含 option 克隆）不属于
+        // select option list（selectedcontent-cloned-option-is-not-an-option
+        // 「select.options excludes the clone」、option-selectedness-wrapper
+        // 「inserting a selected option into selectedcontent does not select it」
+        // 钉面——sc 子树 option 参与 list 会让 affected 走查改写选择面）。
+        if (_loTag === 'HR' || _loTag === 'SELECT' || _loTag === 'DATALIST'
+            || _loTag === 'SELECTEDCONTENT') continue;
         if (_loTag === 'OPTGROUP' && inOg) continue;
         var _loSub = null;
         if (_lon.__zwHandle && _handleChildren[_lon.__zwHandle]) {
@@ -46948,7 +46965,12 @@ return e;
   // 按普通列表序走查 + 回落（`o.selected = false` 后 spec 要求回落仍生效）。spec 走查
   // 只给出列表序互斥，但 Chromium 对 setter/属性/插入面一致按受影响者胜（WPT
   // select-ask-for-reset 反向循环与属性面 tiebreak 实测 010），按浏览器行为实现。
-  function _zwSelectednessSetting(sel, handle, affKey) {
+  // skipKeys：刀k470 批序保护——spec insertion steps 对批内 option 依序各跑，每步
+  // 的列表视图＝该步时点的**增量**列表（后插兄弟尚未入列）；shim 簿记原子化后列表恒
+  // post-batch，用 skipKeys 把「本步之后才插入的批内兄弟」从走查中隐身（不参与
+  // 清除、last/firstEnabled/affTrue 判定——option-selectedness-wrapper「先 selected
+  // option 后插 wrapper 绝对胜出」两向钉面）。
+  function _zwSelectednessSetting(sel, handle, affKey, skipKeys) {
     var list = _zwListOfOptions(sel, handle);
     if (_zwSelectIsMultiple(sel, handle)) return false;
     var last = null, firstEnabled = null;
@@ -46958,6 +46980,7 @@ return e;
       var o = list[i];
       if (!o) continue;
       var ok = _zwOptStateKeyOf(o);
+      if (skipKeys && skipKeys[ok]) continue;
       if (_zwOptSelOf(o)) {
         if (affTrue) {
           // affected 已在列表序更早处胜出——其余 true 一律清。
@@ -47004,6 +47027,98 @@ return e;
   function _zwSelectResetOnMutation(pSel, pHnd, added, removed) {
     var i, n, t, s;
     var _ranSetting = false;
+    // 刀k470：turn token 不在此推进——批次边界＝微任务检查点（冲洗起始唯一
+    // 推进点）。同批多 mutation（option→sc append）在 option post-connection
+    // flush 盖章后，sc 臂章检仍同轮有效（option-insertion select9「every
+    // selectedcontent once」existing 恰 1 记录钉面）；此前每 mutation 推进使章
+    // 跨 mutation 即失效、existing 双写。跨操作（不同微任务间）章随冲洗失效，
+    // 不吞 sc post-connection 自更新。
+    // 刀k470：sc 欠账队列前置门——连接门（selectedcontent.html disconnected
+    // 断言面，booked walk `_zwScInDoc` 同判据）＋微任务批归一（移除/移动面
+    // 同步不更新，insertion-removal 两段断言面）。
+    var _scQueue = function (_qs) {
+      if (!_qs) return;
+      if (typeof _zwScScheduleUpdate !== 'function') return;
+      try {
+        if (typeof _zwScInDoc === 'function'
+            && !_zwScInDoc({ __zwSelector: _qs.sel, __zwHandle: _qs.hnd })) return;
+        _zwScScheduleUpdate(_qs.sel, _qs.hnd);
+      } catch (_eScQ) {}
+    };
+    // 刀k470：单 OPTION 的 insertion steps 主体（直接加入点与 wrapper 子树候选
+    // 共用，s236 原体平移；`s` 由调用方先解析为受影响 select）。_skip＝批内后插
+    // 兄弟键集（增量列表模拟，`_zwSelectednessSetting` 第 4 参）。setting 返回
+    // hasChanged，真变更即施 sc 欠账（s324 pending-flag 模型：insertion 面同步
+    // 冲销走 s111 walk OPTION 臂 flush-if-pending）。
+    var _insSteps = function (_on, _skip) {
+      // 刀k470：候选自身真态（dirty/clean/attr 依 `_zwOptSelOf` 读序）非 false 时
+      // 绝对胜出、不施下方 clean 层回落让位——attr 背书候选让位会在 walk 中被
+      // 后位属性真态反超（option-selectedness-wrapper「inserting a wrapper with
+      // a selected option」Two 胜 Three 钉面）；clean 层条目存在即权威，胜出清除
+      // 对 attr 背书真态可见（`_zwOptWriteSelState`）。
+      var _onSel = false;
+      try { _onSel = _zwOptSelOf(_on) === true; } catch (_eInsS) { _onSel = false; }
+      if (_onSel) {
+        var _chgW = _zwSelectednessSetting(s.sel, s.hnd, _zwOptStateKeyOf(_on), _skip);
+        _ranSetting = true;
+        // 刀k470：`_chgW || _onSel`——受影响者选中的插入步恒施 sc 欠账。setting
+        // 返回 false 的形态＝「仅受影响者 true、列表无其他状态层 true」（旧选中是
+        // 解析期 pristine 渲染、不在状态层——insertion-removal select3 夹逼 script
+        // 面钉 sc 同步更新）与 qu-s10「identical replace-all 仍 1 记录」同契约；
+        // 与 removal 臂 `_rmSelf || _rmChg` 同构。非选中插入（option-insertion
+        // select1 零记录钉面）不进此臂，零记录判据不受影响。
+        if (_chgW || _onSel) _scQueue(s);
+        return;
+      }
+      // Blink 行为（Chromium 实测 + WPT select-validity「Remove and add back
+      // the placeholder label option」案）：非 multiple + display size 1 且新插
+      // OPTION 为 list **新首项**、当前无 dirty-selected 时，clean 层回落态
+      // 让位（非用户态）——回落重选新首项。dirty-selected 保持（Chromium V1
+      // 实测 idx 不变）。
+      var _insReFallback = false;
+      var _affK = _zwOptStateKeyOf(_on);
+      if (!_zwSelectIsMultiple(s.sel, s.hnd)
+          && _zwSelectDisplaySize(s.sel, s.hnd) === 1) {
+        var _insList = _zwListOfOptions(s.sel, s.hnd);
+        if (_insList.length && _insList[0]
+            && _zwOptStateKeyOf(_insList[0]) === _affK) {
+          var _insDirty = false;
+          for (var _idi = 0; _idi < _insList.length; _idi++) {
+            var _ido = _insList[_idi];
+            if (!_ido) continue;
+            if (_skip && _skip[_zwOptStateKeyOf(_ido)]) continue;
+            if (_zwOptDirtySelected(_zwOptStateKeyOf(_ido))) { _insDirty = true; break; }
+          }
+          if (!_insDirty) {
+            for (var _idc = 0; _idc < _insList.length; _idc++) {
+              var _ico = _insList[_idc];
+              if (!_ico) continue;
+              if (_skip && _skip[_zwOptStateKeyOf(_ico)]) continue;
+              var _ick = _zwOptStateKeyOf(_ico);
+              // 只清 **clean 层**回落真态；selected 内容属性背书的 true 不可在此清——
+              // 批插入（append(first, second)）按序模拟时后续兄弟的 insertion steps
+              // 尚未跑，其属性态须留给下方 setting 走查按 affected/列表序裁定
+              //（清掉曾致 second 在自身步骤读 false，script-mutation「removing
+              // selected attribute」precondition 1F）。
+              // FIXME(s236)：selState/hasAttr 对无身份 pending 视图仍死路（host 查询
+              // 不可达）——本清理臂 identified-only；plain 态经下方 setting 走查归一，
+              // 语料无独立暴露面，不在此扩 `_zwOptSelOf`（plain hasAttr 恒 false 会
+              // 误清属性背书真态，attr 保护门失效）。
+              if (!_zwOptDirtySelected(_ick) && _zwOptSelState(_ico.__zwSelector, _ico.__zwHandle, _ick)
+                  && !_zwOptHasAttr(_ico.__zwSelector, _ico.__zwHandle, 'selected')) {
+                _zwOptWriteSelState(_ico, false);
+              }
+            }
+            _insReFallback = true;
+          }
+        }
+      }
+      // 新插入 OPTION 自身即受影响者（带 selected 属性/显式态时绝对胜出，
+      // WPT ask-for-reset「insert selected option, should remain selected」）。
+      var _chg = _zwSelectednessSetting(s.sel, s.hnd, _insReFallback ? undefined : _affK, _skip);
+      _ranSetting = true;
+      if (_chg) _scQueue(s);
+    };
     if (removed) {
       for (i = 0; i < removed.length; i++) {
         n = removed[i];
@@ -47013,77 +47128,117 @@ return e;
         if (t === 'OPTION' || t === 'OPTGROUP') {
           s = _zwOptNearestSelect(pSel, pHnd);
           if (s) {
-            _zwSelectednessSetting(s.sel, s.hnd);
-            // s324：option/optgroup 移除 → selectedcontent **微任务**更新（移除面
-            // 同步不更新——insertion-removal「not updated synchronously / after a
-            // microtask」两段断言面）。
-            if (typeof _zwScScheduleUpdate === 'function') {
-              try { _zwScScheduleUpdate(s.sel, s.hnd); } catch (_eScRm) {}
+            // 刀k470：changed 门——spec removal steps＝被移除 option 自身选中
+            // 或 setting 真变更才施 sc 欠账（list box 无选中移除非选中零更新，
+            // queued-update select8「removal without a change」钉面）。移除面
+            // 同步不更新语义不变（insertion-removal「not updated synchronously /
+            // after a microtask」两段断言面）。
+            var _rmSelf = false;
+            if (t === 'OPTION') {
+              try { _rmSelf = _zwOptSelOf(n) === true; } catch (_eRmS) { _rmSelf = false; }
             }
+            var _rmChg = _zwSelectednessSetting(s.sel, s.hnd);
+            if (_rmSelf || _rmChg) _scQueue(s);
           }
           return;
         }
       }
     }
     if (added) {
+      // 刀k470：批序 pre-pass 甄别（记录文档序），再统一步进——spec insertion
+      // steps 对批内每个 option **依序**各跑一次（批 append(first, second) 时
+      // affected=second——取首项曾令脚本批插 selected 属性 option 的胜出面被
+      // re-fallback 清掉，R3909 回归根因），且每步列表视图为**增量**形态：
+      // 簿记原子化后用 suffix skipKeys 把后插兄弟从先行步骤走查中隐身
+      //（wrapper「先 selected option 后插 wrapper」绝对胜出两向钉面）。
+      var _batch = [];
       for (i = 0; i < added.length; i++) {
         n = added[i];
         if (!n || n.nodeType !== 1) continue;
         t = null;
         try { t = _realTag(n.__zwSelector, n.__zwHandle); } catch (_eA) { t = null; }
-        if (t === 'OPTION' || t === 'OPTGROUP') {
-          // spec：insertion steps 对批内每个 option **依序**各跑一次 ask for a reset
-          //（批 append(first, second) 时 affected=second——取首项曾令脚本批插
-          // selected 属性 option 的胜出面被 re-fallback 清掉，R3909 回归根因）。
+        if (t === 'OPTION') { _batch.push(n); continue; }
+        if (t === 'OPTGROUP') {
+          // OPTGROUP 子树插入无单一受影响 option → 普通列表序走查。
           s = _zwOptNearestSelect(n.__zwSelector, n.__zwHandle);
           if (s) {
-            // Blink 行为（Chromium 实测 + WPT select-validity「Remove and add back
-            // the placeholder label option」案）：非 multiple + display size 1 且新插
-            // OPTION 为 list **新首项**、当前无 dirty-selected 时，clean 层回落态
-            // 让位（非用户态）——回落重选新首项。dirty-selected 保持（Chromium V1
-            // 实测 idx 不变）。
-            var _insReFallback = false;
-            var _affK = t === 'OPTION' ? _zwOptStateKeyOf(n) : undefined;
-            if (t === 'OPTION' && !_zwSelectIsMultiple(s.sel, s.hnd)
-                && _zwSelectDisplaySize(s.sel, s.hnd) === 1) {
-              var _insList = _zwListOfOptions(s.sel, s.hnd);
-              if (_insList.length && _insList[0]
-                  && _zwOptStateKeyOf(_insList[0]) === _affK) {
-                var _insDirty = false;
-                for (var _idi = 0; _idi < _insList.length; _idi++) {
-                  var _ido = _insList[_idi];
-                  if (!_ido) continue;
-                  if (_zwOptDirtySelected(_zwOptStateKeyOf(_ido))) { _insDirty = true; break; }
-                }
-                if (!_insDirty) {
-                  for (var _idc = 0; _idc < _insList.length; _idc++) {
-                    var _ico = _insList[_idc];
-                    if (!_ico) continue;
-                    var _ick = _zwOptStateKeyOf(_ico);
-                    // 只清 **clean 层**回落真态；selected 内容属性背书的 true 不可在此清——
-                    // 批插入（append(first, second)）按序模拟时后续兄弟的 insertion steps
-                    // 尚未跑，其属性态须留给下方 setting 走查按 affected/列表序裁定
-                    //（清掉曾致 second 在自身步骤读 false，script-mutation「removing
-                    // selected attribute」precondition 1F）。
-                    // FIXME(s236)：selState/hasAttr 对无身份 pending 视图仍死路（host 查询
-                    // 不可达）——本清理臂 identified-only；plain 态经下方 setting 走查归一，
-                    // 语料无独立暴露面，不在此扩 `_zwOptSelOf`（plain hasAttr 恒 false 会
-                    // 误清属性背书真态，attr 保护门失效）。
-                    if (!_zwOptDirtySelected(_ick) && _zwOptSelState(_ico.__zwSelector, _ico.__zwHandle, _ick)
-                        && !_zwOptHasAttr(_ico.__zwSelector, _ico.__zwHandle, 'selected')) {
-                      _zwOptWriteSelState(_ico, false);
-                    }
-                  }
-                  _insReFallback = true;
-                }
-              }
-            }
-            // 新插入 OPTION 自身即受影响者（带 selected 属性/显式态时绝对胜出，
-            // WPT ask-for-reset「insert selected option, should remain selected」）；
-            // OPTGROUP 子树插入无单一受影响 option → 普通列表序走查。
-            _zwSelectednessSetting(s.sel, s.hnd, _insReFallback ? undefined : _affK);
+            var _ogChg = _zwSelectednessSetting(s.sel, s.hnd);
             _ranSetting = true;
+            if (_ogChg) _scQueue(s);
           }
+          continue;
+        }
+        var _nTag = null;
+        try { _nTag = String(n.tagName || '').toUpperCase(); } catch (_eNA) { _nTag = null; }
+        if (_nTag === 'OPTION') { _batch.push(n); continue; }
+        if (_nTag === 'OPTGROUP') continue;
+        if (t === 'SELECTEDCONTENT' || _nTag === 'SELECTEDCONTENT') {
+          // sc 自身加入非 insertion steps 参与者（sc 克隆产物不入 option list，
+          // cloned-option 钉面；选择面更新归 s111 walk sc 臂——post-connection
+          // 无条件自更新）。
+          continue;
+        }
+        // wrapper/直插 pending 面（option-selectedness-wrapper 语料：wrapper
+        // 嵌套 selected option 绝对胜出、批内后插入胜、moveBefore 移入同面、
+        // wrapper innerHTML 直插同面；不含 option 子树零触发）。候选甄别走本地
+        // tagName（无身份 pending 视图 _realTag 恒 DIV 死路，46652 同款）；
+        // SELECT/SELECTEDCONTENT/HR/DATALIST 整枝——嵌套 select 的 option 归
+        // 内层 select、sc 子树 option 不参与 list（cloned-option 钉面），整枝
+        // 同时即「moving an ancestor of the select 不重置」的判据（候选最近
+        // select 恒在本加入点子树之外）。
+        // 廉价门：仅当记录父是 select 或在 select 子树内才下钻（本钩在全量
+        // childList 汇流上跑，任意外元素插入零成本早退）。
+        s = (pSel != null || pHnd != null) ? _zwOptNearestSelect(pSel, pHnd) : null;
+        if (!s) continue;
+        var _sw = function (_nd, _dep) {
+          if (_dep > 64) return;
+          var _kids = null;
+          if (typeof _zwScChildrenOf === 'function') {
+            try { _kids = _zwScChildrenOf(_nd); } catch (_eSwC) { _kids = null; }
+          }
+          if (!_kids || !_kids.length) {
+            try { _kids = _nd.childNodes; } catch (_eSwP) { _kids = null; }
+          }
+          if (!_kids || !_kids.length) return;
+          for (var _si = 0; _si < _kids.length; _si++) {
+            var _sn = _kids[_si];
+            if (!_sn || _sn.nodeType !== 1) continue;
+            var _st = null;
+            if (typeof _zwScTagOf === 'function') {
+              try { _st = _zwScTagOf(_sn); } catch (_eSwT) { _st = null; }
+            }
+            if (!_st) {
+              try { _st = String(_sn.tagName || '').toUpperCase(); } catch (_eSwT2) { _st = null; }
+            }
+            if (_st === 'OPTION') { _batch.push(_sn); continue; }
+            if (_st === 'HR' || _st === 'SELECT' || _st === 'DATALIST'
+                || _st === 'SELECTEDCONTENT') continue;
+            _sw(_sn, _dep + 1);
+          }
+        };
+        _sw(n, 0);
+      }
+      if (_batch.length) {
+        var _keys = [];
+        for (i = 0; i < _batch.length; i++) _keys.push(_zwOptStateKeyOf(_batch[i]));
+        for (i = 0; i < _batch.length; i++) {
+          var _cn = _batch[i];
+          if (!_cn) continue;
+          var _skip = null;
+          if (i + 1 < _batch.length) {
+            _skip = {};
+            for (var _sk = i + 1; _sk < _keys.length; _sk++) _skip[_keys[_sk]] = true;
+          }
+          if (_cn.__zwSelector || _cn.__zwHandle) {
+            s = _zwOptNearestSelect(_cn.__zwSelector, _cn.__zwHandle);
+          } else if (typeof _zwScNearestSelect === 'function') {
+            // 无身份候选走 plain 链爬升（顶层子 parentNode 指宿主 proxy，
+            // R136；plain select 截断恒 null）。
+            s = _zwScNearestSelect(_cn);
+          } else {
+            s = null;
+          }
+          if (s) _insSteps(_cn, _skip);
         }
       }
     }
@@ -47095,23 +47250,26 @@ return e;
     // s236：affected 键取 added 内**最后一个 OPTION**（fragment 批插带身份
     // option 时与逐点臂「受影响者绝对胜出」同语义；plain 批保持 undefined，靠
     // `_zwOptSelOf` 的属性回落按列表序 last-wins 归一）。
-    if (!_ranSetting && (added || removed) && _zwIsSelectTag(pSel, pHnd)) {
-      var _ctAff = undefined;
-      if (added) {
-        for (var _cti = added.length - 1; _cti >= 0; _cti--) {
-          var _ctn = added[_cti];
-          if (!_ctn || _ctn.nodeType !== 1) continue;
-          var _ctt = null;
-          try { _ctt = _realTag(_ctn.__zwSelector, _ctn.__zwHandle); } catch (_ctE) { _ctt = null; }
-          if (_ctt === 'OPTION') { _ctAff = _zwOptStateKeyOf(_ctn); break; }
+    if ((added || removed) && _zwIsSelectTag(pSel, pHnd)) {
+      // 刀k470：容器臂收口在 `!_ranSetting`——plain innerHTML= 直写替换（解析
+      // 产物 _zwMEl 逐点臂不可达）＝移除步＋插入步合流，setting 一次覆盖两半，
+      // **hasChanged 真变更才施 sc 欠账**（s324 pending-flag 模型：无变更零
+      // 更新——queued-update select8 同门；同步面由 s111 walk added 臂
+      // flush-if-pending 冲销，欠账键在同步更新时删除不重跑）。_ranSetting 已
+      // 置位（逐点/批步路径）时欠账由各步 changed 队列自理，容器臂不再补发。
+      if (!_ranSetting) {
+        var _ctAff = undefined;
+        if (added) {
+          for (var _cti = added.length - 1; _cti >= 0; _cti--) {
+            var _ctn = added[_cti];
+            if (!_ctn || _ctn.nodeType !== 1) continue;
+            var _ctt = null;
+            try { _ctt = _realTag(_ctn.__zwSelector, _ctn.__zwHandle); } catch (_ctE) { _ctt = null; }
+            if (_ctt === 'OPTION') { _ctAff = _zwOptStateKeyOf(_ctn); break; }
+          }
         }
-      }
-      _zwSelectednessSetting(pSel, pHnd, _ctAff);
-      // s324：容器级移除面（plain innerHTML= 替换等逐点臂不可达形态）→
-      // selectedcontent 微任务更新（同步面由 s111 walk added 臂覆盖，欠账键
-      // 在同步更新时删除不重跑）。
-      if (removed && removed.length && typeof _zwScScheduleUpdate === 'function') {
-        try { _zwScScheduleUpdate(pSel, pHnd); } catch (_eScCt) {}
+        var _ctChg = _zwSelectednessSetting(pSel, pHnd, _ctAff);
+        if (_ctChg) _scQueue({ sel: pSel, hnd: pHnd });
       }
     }
   }
@@ -47265,6 +47423,12 @@ return e;
   var _zwScUpdating = false;
   var _zwScPending = {};
   var _zwScMicrotaskQueued = false;
+  // 刀k470：同轮更新标记 token——`_zwSelectedContentUpdate` 逐 sc 盖章
+  //（`__zwScUpdTok`），hook 起始 / 微任务冲洗起始推进。消费点＝s111 walk sc 臂
+  //（`_zwScMaybeUpdateFor`）：同轮已被 option post-connection flush 更新过的 sc
+  // 静默，防 no-B1 模型下 identical replace-all 重复发记录（option-insertion
+  // select6/9/10「每面恰一次更新」钉面）；跨操作陈旧标记随下轮 hook 失效。
+  var _zwScTurnTok = 0;
 
   // wrapper tag 甄别（s236 _zwListOfOptions 同款：身份态 _realTag；plain/甄别修正
   // 落 wrapper.tagName——s150 实证解析期真 tag，spec tagName 不可变无陈旧面）。
@@ -47369,10 +47533,16 @@ return e;
   // （_mo_id(null,null) 退化站投递——selectedcontent.html redundant-async 子测
   // 钉单批；spec 语料 mutations test7/8 钉 Added+Removed 单记录形态）。
   function _zwScCloneInto(scNode, chosen) {
+    // 刀k470：同轮更新盖章（消费点＝s111 walk sc 臂静默判据）。
+    try { scNode.__zwScUpdTok = _zwScTurnTok; } catch (_eScTk2) {}
     var html = '';
     if (chosen) {
       try { html = String(chosen.innerHTML != null ? chosen.innerHTML : ''); } catch (_eScHt) { html = ''; }
     }
+    // 刀k470：不幂等跳过——语料钉 flush＝**无条件 replace-all**（内容一致仍写
+    // 仍发记录：queued-update select10b「existing sc 1 record 内容未变」、
+    // select7「双 sc 各 1 记录」）；「零记录」判据由上层 pending 门承担
+    //（walk OPTION 臂 flush-if-pending、变更门队列），不在克隆层吞更新。
     var plain = !(scNode.__zwSelector || scNode.__zwHandle);
     var old = plain ? (_zwScChildrenOf(scNode) || []) : null;
     // 刀㉒（s10k22）：shim 内部位写——innerHTML sink 门（MEl plain 域工厂 setter）
@@ -47422,7 +47592,7 @@ return e;
   // 与解析 pass 的克隆结果一致）。multiple：spec「enabled sc = null 不施」，语料判据
   // （mutations test6 末态 html）钉**全体 enabled sc 清空**——视图门关闭走 chosen=null
   // 清空面（与解析 pass 同判据）。
-  function _zwSelectedContentUpdate(sel, handle) {
+  function _zwSelectedContentUpdate(sel, handle, skipStamped) {
     if (_zwScUpdating) return;
     var key = handle ? ('@' + handle) : sel;
     var view = null;
@@ -47434,7 +47604,19 @@ return e;
     try {
       var list = _zwScEnabledList(sel, handle);
       for (var i = 0; i < list.length; i++) {
-        if (list[i]) _zwScCloneInto(list[i], chosen);
+        if (!list[i]) continue;
+        // 刀k470：per-sc 同轮章检（仅 sc 臂自更新路径 skipStamped 置真）——同批
+        // option post-connection flush 已克隆盖章的 sc 不重写，新 sc 未章仍得
+        // 更新（option-insertion select9「every selectedcontent once」each 恰 1
+        // 记录钉面）。欠账消费/程序化路径（缺省）恒写全量——select3 面
+        // `selectedIndex=-1` 同任务先写盖章后，insertion 欠账 flush 不得被吞。
+        // 章只锁本 turn：微任务冲洗起始推进 token，跨 turn 照常重写。
+        if (skipStamped) {
+          var _scTkU = null;
+          try { _scTkU = list[i].__zwScUpdTok; } catch (_eScTkU) { _scTkU = null; }
+          if (_zwScTurnTok !== 0 && _scTkU === _zwScTurnTok) continue;
+        }
+        _zwScCloneInto(list[i], chosen);
       }
       // s324：selectedcontentelement 关联臂（树外 sc）——最近 select 非本 select
       //（树内面已由 enabled 清单覆盖）时同面施克隆（attr.tentative 关联同步面）。
@@ -47443,7 +47625,15 @@ return e;
         var _ascNs = (typeof _zwScNearestSelect === 'function') ? _zwScNearestSelect(_scAssoc) : null;
         var _ascInSel = !!(_ascNs && ((_ascNs.hnd != null && _ascNs.hnd === handle)
           || (_ascNs.hnd == null && _ascNs.sel === sel)));
-        if (!_ascInSel) _zwScCloneInto(_scAssoc, chosen);
+        if (!_ascInSel) {
+          var _ascSkip = false;
+          if (skipStamped) {
+            var _ascTk = null;
+            try { _ascTk = _scAssoc.__zwScUpdTok; } catch (_eScTkA) { _ascTk = null; }
+            _ascSkip = _zwScTurnTok !== 0 && _ascTk === _zwScTurnTok;
+          }
+          if (!_ascSkip) _zwScCloneInto(_scAssoc, chosen);
+        }
       }
     } catch (_eScU) {}
     _zwScUpdating = false;
@@ -47461,6 +47651,7 @@ return e;
       _zwScMicrotaskQueued = true;
       var flush = function () {
         _zwScMicrotaskQueued = false;
+        _zwScTurnTok++;
         var pending = _zwScPending;
         _zwScPending = {};
         var ks = Object.keys(pending);
@@ -47474,9 +47665,13 @@ return e;
     } catch (_eScSch) {}
   }
 
-  // s111 walk 触发臂（sc post-connection steps / option insertion steps 的
-  // selectedcontent 更新面共用）——连接门在 helper 内，断开子树插入不触发
-  //（selectedcontent.html disconnected 断言面）。
+  // s111 walk 触发臂·SELECTEDCONTENT（sc post-connection steps——recalculate
+  // disabledness 后自更新，container8「options 无变更仅 sc 更新」钉面）——
+  // 连接门在 helper 内，断开子树插入不触发（selectedcontent.html disconnected
+  // 断言面）。刀k470：同轮已更新（option post-connection flush 文档序先行，
+  // select6/9/10）→ 静默——no-B1 模型 identical replace-all 恒发 1 记录，
+  // 重复更新双计；同轮欠账（qu-s7 移除队列＋sc 插入）经 `_zwSelectedContentUpdate`
+  // 的清账语义同步冲销（「performs a pending update」钉面）。
   function _zwScMaybeUpdateFor(node) {
     try {
       if (!_zwScInDoc(node)) return;
@@ -47488,8 +47683,38 @@ return e;
         _zwScScheduleUpdate(ns.sel, ns.hnd);
         return;
       }
-      _zwSelectedContentUpdate(ns.sel, ns.hnd);
+      var _scTk = null;
+      try { _scTk = node.__zwScUpdTok; } catch (_eScTk) { _scTk = null; }
+      if (_zwScTurnTok !== 0 && _scTk === _zwScTurnTok) return;
+      // 刀k470：本 select 有欠账在档 → 本次自更新即欠账消费（flush 语义，写
+      // 全量——select3「inserting causes another option selected」欠账 flush 不
+      // 被程序化先行盖章吞掉）；无欠账 → 纯自更新（skipStamped，select9 同批
+      // flush 已盖章的 existing 不双写、新 sc 自身照写）。
+      var _scPendKey = ns.hnd ? ('@' + ns.hnd) : ns.sel;
+      var _scHasPend = false;
+      try { _scHasPend = !!_zwScPending[_scPendKey]; } catch (_eScPend) { _scHasPend = false; }
+      _zwSelectedContentUpdate(ns.sel, ns.hnd, !_scHasPend);
     } catch (_eScM) {}
+  }
+
+  // s111 walk 触发臂·OPTION（option post-connection steps，刀k470 拆出）——
+  // **flush-if-pending**：仅冲销 hook insertion/removal steps 面已排的欠账
+  //（select4b「option post-connection synchronously performs the pending
+  // update」）；无欠账零记录零写入（option-insertion select1「non-selected
+  // 零记录＋firstChild 身份保持」钉面——无条件更新会对空→空 replace-all
+  // 伪造记录）。moveMode（moveBefore 罩窗）保持微任务归一语义。
+  function _zwScFlushPendingFor(node) {
+    try {
+      if (!_zwScInDoc(node)) return;
+      var ns = _zwScNearestSelect(node);
+      if (!ns) return;
+      if (globalThis.__zwScMoveMode === true) {
+        _zwScScheduleUpdate(ns.sel, ns.hnd);
+        return;
+      }
+      var key = ns.hnd ? ('@' + ns.hnd) : ns.sel;
+      if (_zwScPending[key]) _zwSelectedContentUpdate(ns.sel, ns.hnd);
+    } catch (_eScFp) {}
   }
 
   // plain 形 option selected 属性写尾钩（包装态工厂层——R4100 尾钩同款：布尔反射
