@@ -4822,6 +4822,8 @@ fn referrer_case_skipped(relative: &str, source: &str) -> bool {
         && (relative.contains("/gen/iframe.") || relative.contains("/gen/srcdoc"))
         && name != "fetch.http.html"
         && name != "xhr.http.html"
+        && name != "a-tag.html"
+        && name != "a-tag.http.html"
     {
         return true;
     }

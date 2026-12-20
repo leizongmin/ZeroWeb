@@ -7121,6 +7121,36 @@
         if (_et283i2 >= 0) _et283arr.splice(_et283i2, 1);
       };
     } catch (_e283et) {}
+    // 刀rptag2（wptfyi-network rp gen 帧族 tag 面）：帧工厂元素 **click 面**——
+    // 本工厂产物是 plain 字面量（R181 接的接口原型链在 native-install 页是 native
+    // FunctionTemplate 链——probe7 fclick:skip has=function 实证 `el.click` 恒真值，
+    // native click 对 plain 接收者 Illegal invocation）——帧内 `a.click()` 异常
+    //（gen a-tag 帧内 requestViaAnchor 的 trigger 首步即断，帧族 tag 面 0P 根因③
+    //勘误补面：帧文档元素不走 _zwMEl 工厂，38614 own 槽对它们缺席）。own 直落
+    // 遮蔽链上 native click，桥接 part03 _zwMElClick 共享实现（this=本元素；disabled
+    // 门/inline handler/fragment 与刀rptag2 命名帧导航臂全继承；dispatchEvent 面见
+    // 下方刀rptag2 续块——同 own 直落）。
+    // https://html.spec.whatwg.org/multipage/interaction.html#dom-htmlelement-click
+    try {
+      if (typeof globalThis.__zwMElClickFace === 'function') {
+        el.click = globalThis.__zwMElClickFace;
+      }
+    } catch (_eRptag2cf) {}
+    // 刀rptag2 续：帧工厂元素 **dispatchEvent 面**——_zwMElClick 激活管线首步
+    // node.dispatchEvent(clickEvent)（part03 R152 派发段）。与上方 click 同理：
+    // 原型链在 native-install 页是 native FunctionTemplate 链（probe7 实证同形
+    // 遮蔽），native dispatch 对 plain 接收者 Illegal invocation——own 直落遮蔽，
+    // 桥接 EventTarget.prototype 通用 dispatch（刀67 路由臂 → generic 臂读
+    // `_et_listeners` 本体——与 k283 own 注册面同表同键形，存读配对；Node 链
+    // 接收者经 k176 strict 门放行——createElement 咽喉已登记）。
+    // https://dom.spec.whatwg.org/#dom-eventtarget-dispatchevent
+    try {
+      if (globalThis.EventTarget
+          && globalThis.EventTarget.prototype
+          && typeof globalThis.EventTarget.prototype.dispatchEvent === 'function') {
+        el.dispatchEvent = globalThis.EventTarget.prototype.dispatchEvent;
+      }
+    } catch (_eRptag2de) {}
     // R207（js-dom M4）：ParentNode 变异族 **append/prepend/replaceChildren**——
     // iframe 工厂元素旧只有 appendChild（WPT Range mega-case 经 R206 子文档脚本
     // 通道执行 common.js 的 setupRangeTests：`paras[5].append('9012')` 直接
@@ -10382,6 +10412,14 @@
       }
       var payload = typeof structuredClone === 'function' ? structuredClone(message) : message;
       var ports = transfer && typeof Array.prototype.slice === 'function' ? Array.prototype.slice.call(transfer) : [];
+      // 刀rptag2（wptfyi-network rp gen 帧族 tag 面）：source 取**调用帧**——章槽
+      //（s382 脚本窗置位）捕获于调用期（微任务派发窗章已复位，不能在回调内读）。
+      // spec postMessage 步：source = 调用方的 WindowProxy——嵌套帧
+      // `parent.postMessage` 回投（gen a-tag 判据 bindEvents2 的
+      // `event.source === iframe.contentWindow` 身份门）须绑发起帧 win；宿主语境
+      // 章空回 globalThis（既有形零漂移）。
+      // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage
+      var _zwPmSrcRptag2 = (globalThis.__zwActiveIframeWin != null) ? globalThis.__zwActiveIframeWin : globalThis;
       queueMicrotask(function () {
         // 刀㊸（wptfyi-dom s10k43）：帧消息派发窗 active-doc 槽位——帧 handler 内
         // createPolicy 名单/重名门按**帧文档**归属（spec 每 Document 独立
@@ -10392,7 +10430,7 @@
         globalThis.__zwActiveIframeWin = win;
         globalThis.__zwActiveIframeDoc = doc;
         try {
-          win.dispatchEvent(new MessageEvent('message', { data: payload, origin: sourceOrigin, source: globalThis, ports: ports }));
+          win.dispatchEvent(new MessageEvent('message', { data: payload, origin: sourceOrigin, source: _zwPmSrcRptag2, ports: ports }));
         } finally {
           globalThis.__zwActiveIframeWin = _zwPw43;
           globalThis.__zwActiveIframeDoc = _zwPd43;

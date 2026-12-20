@@ -6795,8 +6795,15 @@
       // 断言面）。子文档脚本在本 finish 内执行、脚本期同步读 referrer，返回值侧
       // 覆写为时已晚，故走 flags 通道预落位；无 flags.referrer 时缺省父 href 不变。
       try {
+        // 刀rptag2：嵌套帧语境（flags.__zwParentWin 在场）缺省 referrer 源取
+        // 发起帧文档 URL（spec determine request's referrer——srcdoc/嵌套上溯
+        // container 的 node document）；宿主语境维持 _zwCurrentHref() 原语义。
         entry.doc._zwReferrer = (entry.flags && entry.flags.referrer != null)
-          ? String(entry.flags.referrer) : _zwCurrentHref();
+          ? String(entry.flags.referrer)
+          : ((entry.flags && entry.flags.__zwParentWin && entry.flags.__zwParentWin.document
+              && entry.flags.__zwParentWin.document._zwURL)
+            ? String(entry.flags.__zwParentWin.document._zwURL)
+            : _zwCurrentHref());
       } catch (_e115r) {}
       try { if (entry._zwSwClientId) entry.doc._zwSwClientId = entry._zwSwClientId; } catch (_e115c) {}
       // R160：fragment URL 槽（`:target` 判定——WPT :target 簇的
@@ -6813,6 +6820,12 @@
       } catch (_eS7sweep) {}
       var previousWin = entry.win || null;
       entry.win = _zwMakeIframeWin(entry.doc, frameKey, entry.flags || {}, previousWin);
+      // 刀rptag2：嵌套 entry 的 parent win 预置（flags 通道——__zw_reload_iframe
+      // 帧脚本语境章捕获；win 槽供 _zwRunIframeScripts 形参绑定消费）。
+      try {
+        var _rptag2Pw = (entry.flags && entry.flags.__zwParentWin) || null;
+        if (_rptag2Pw) entry.win.__zwParentWin = _rptag2Pw;
+      } catch (_eRptag2pw2) {}
       try { if (entry.doc.__r115SetWin) entry.doc.__r115SetWin(entry.win); } catch (_eW) {}
       // R365（js-dom M1/M4 CE registry 专项）：iframe doc 的 **realm registry 槽**——
       // per-realm 实例（part05 R364 工厂产物）挂 doc，供 owner-doc realm 升级路由查表
@@ -7613,7 +7626,7 @@
       try {
         fn.apply(
           win,
-          [win, win, globalThis, globalThis, doc, loc,
+          [win, win, (win.__zwParentWin || globalThis), globalThis, doc, loc,
            win.navigator, win.XMLHttpRequest, win.fetch, win.Headers, win.Request,
            win.Response, win.URL, win.caches, win.history,
            // 刀83：本帧 frames（win.frames own getter，lazy 单例代理）。
@@ -8516,7 +8529,20 @@
       }
     } catch (_eK70bu) {}
     _zwRemoveIframeWindowClient(frameKey);
-    var entry = _zwLoadIframeEntry(frameKey, nextSrc, flags || {});
+    // 刀rptag2（wptfyi-network rp gen 帧族 tag 面）：帧脚本语境发起的导航——章槽
+    //（s382 脚本窗）捕获发起帧 win，经 flags 通道随 entry 落位（spec：导航源
+    // navigable 的 parent——子文档 `parent` 形参须绑发起帧而非宿主；gen a-tag 面
+    // frame B→parent.postMessage 回投链）。宿主语境章空 → null（既有单 realm
+    // parent=globalThis 形零漂移）。flags 对象直写内部键（调用方持有的 flags
+    // 复用无害——键名 `__zw*` 内部域）。
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#nav-navigable
+    var _rptag2Flags = flags || {};
+    try {
+      if (!_rptag2Flags.__zwParentWin) {
+        _rptag2Flags.__zwParentWin = ('__zwActiveIframeWin' in globalThis && globalThis.__zwActiveIframeWin) || null;
+      }
+    } catch (_eRptag2pw) {}
+    var entry = _zwLoadIframeEntry(frameKey, nextSrc, _rptag2Flags);
     // 刀120：plain 帧 contentWindow/contentDocument 读面桥——part03 plain 工厂
     // getter 读 __zwNestedEntry 印（与 S7 静态扫描同一印章键）。
     try { if (!frame.__zwHandle && !frame.__zwSelector) frame.__zwNestedEntry = entry; } catch (_ePfs120) {}

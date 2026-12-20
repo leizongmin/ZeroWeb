@@ -35779,6 +35779,134 @@
       } finally { try { delete det152.__zwClickToggleSkip4100; } catch (_e519b) { det152.__zwClickToggleSkip4100 = false; } }
       det152.dispatchEvent(_makeEvent('toggle', { bubbles: false }));
     }
+    // 刀rptag2（wptfyi-network rp gen 帧族 tag 面）：plain 世界 A/AREA 命名帧导航
+    // 臂——spec following hyperlinks 的 chosen navigable 步（非关键字 target 按
+    // name 匹配文档树内嵌 navigable）。帧文档元素走本 plain click()（_zwMElClick；
+    // proxy 世界的 dispatch 激活臂与 _zwAnchorActivate 对帧世界节点不可达——
+    // （十九）勘根②：ZWRT-TAGDBG 环空定谳）。宿主 detached 锚无命名帧命中 →
+    // 不落任何激活（既有 no-op 语义零漂移）；preventDefault 取消默认动作。
+    // 导航与 Referer 发射面照 proxy 臂刀rpnav 同形（__zw_reload_iframe plain 帧臂
+    // ＋_zwReferrerPolicyOut＋headersWire 通道）；政策源序：锚 referrerpolicy
+    // 属性（合法 alias）＞帧文档政策册（刀rpframe 落册 doc._zwFrameRefPol——网络
+    // 帧双空落 SGO、宿主页 meta unsafe-url 垫片不被帧族消费）＞宿主政策
+    //（_zwDocReferrerPolicy——srcdoc unset 族 native 继承宿主容器；srcdoc-inherit
+    // 双族宿主页无垫片 meta、header 政策即生效值）；导航源 URL 取帧文档
+    //（doc._zwURL——finish effectiveUrl 槽），非宿主 href。
+    // https://html.spec.whatwg.org/multipage/document-sequences.html#the-rules-for-choosing-a-navigable
+    // https://w3c.github.io/webappsec-referrer-policy/#determine-requests-referrer
+    if ((tag152 === 'a' || tag152 === 'area') && notPrevented !== false) {
+      var _r154HrefP = '';
+      try { _r154HrefP = String(node.getAttribute('href') || ''); } catch (_e154hp) {}
+      var _r154TargetP = '';
+      try { _r154TargetP = String(node.getAttribute('target') || ''); } catch (_e154tp) {}
+      if (_r154HrefP && _r154TargetP && _r154TargetP.charAt(0) !== '_') {
+        var _r154DocP = null;
+        try { _r154DocP = node.ownerDocument || null; } catch (_e154odp) { _r154DocP = null; }
+        var _r154FrameP = null;
+        if (_r154DocP && typeof _r154DocP.querySelectorAll === 'function') {
+          try {
+            var _r154FramesP = _r154DocP.querySelectorAll('iframe');
+            for (var _r154FiP = 0; _r154FiP < _r154FramesP.length; _r154FiP++) {
+              if (_r154FramesP[_r154FiP].getAttribute('name') === _r154TargetP) { _r154FrameP = _r154FramesP[_r154FiP]; break; }
+            }
+          } catch (_e154fqp) {}
+        }
+        if (_r154FrameP && typeof globalThis.__zw_reload_iframe === 'function') {
+          try {
+            var _r154DocURLP = (_r154DocP && _r154DocP._zwURL) ? String(_r154DocP._zwURL) : '';
+            if (_r154DocURLP.indexOf('about:') === 0) {
+              // 刀rptag2：about:srcdoc 文档的 referrer source 与 fallback base URL
+              // 均回落容器文档 URL（probe9 实证 srcdoc scope doc _zwURL=about:srcdoc
+              // → _zwUrlOrigin 得 opaque "null" → Referer "null/"）。父链经帧 win
+              // __zwParentWin（part01 Edit B/C 槽）；doc.defaultView 缺席时用 realm
+              // globalThis.__zwParentWin 兜底（click 于帧 realm 内调用）。
+              // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#document-base-url
+              try {
+                var _r154PwP = (_r154DocP && _r154DocP.defaultView) || globalThis.__zwParentWin || null;
+                for (var _r154DepthP = 0; _r154PwP && _r154DepthP < 8; _r154DepthP++) {
+                  var _r154PdP = null;
+                  try { _r154PdP = _r154PwP.document; } catch (_e154pdp) {}
+                  var _r154PuP = (_r154PdP && _r154PdP._zwURL) ? String(_r154PdP._zwURL) : '';
+                  if (_r154PuP && _r154PuP.indexOf('about:') !== 0) { _r154DocURLP = _r154PuP; break; }
+                  _r154PwP = _r154PwP.__zwParentWin || null;
+                }
+              } catch (_e154srwp) {}
+              if (_r154DocURLP.indexOf('about:') === 0) {
+                // 静态 scope 帧走单 realm 旧形（win.__zwParentWin 未落位——
+                // probe8 r206:parent=host 形）；probe13 实证 globalThis.location
+                // 与 globalThis.document._zwURL 在帧语境均不可作容器源（前者被
+                // 活动帧 location 换槽、后者主文档无印）——容器文档回落
+                // __zw_get_page_url（宿主主文档页面地址既有 helper）／document.URL。
+                try {
+                  var _r154HuP = (typeof globalThis.__zw_get_page_url === 'function')
+                    ? String(globalThis.__zw_get_page_url() || '')
+                    : '';
+                  if ((!_r154HuP || _r154HuP.indexOf('about:') === 0) && globalThis.document
+                      && globalThis.document.URL) _r154HuP = String(globalThis.document.URL);
+                  if (_r154HuP && _r154HuP.indexOf('about:') !== 0) _r154DocURLP = _r154HuP;
+                } catch (_e154hdp) {}
+              }
+            }
+            var _r154BaseP = _r154DocURLP
+              || (typeof globalThis._zwDocBaseURL === 'function' ? globalThis._zwDocBaseURL()
+                : String(globalThis.location.href || 'about:blank'));
+            var _r154AbsP = new URL(_r154HrefP, _r154BaseP).href;
+            var _r154NavFlagsP = { referrer: '', headersWire: '' };
+            try {
+              var _r154RelP = ' ' + String(node.getAttribute('rel') || '')
+                .toLowerCase().replace(/\s+/g, ' ').trim() + ' ';
+              if (_r154RelP.indexOf(' noreferrer ') < 0) {
+                var _r154PolP = '';
+                try {
+                  var _r154PolAttrP = String(node.getAttribute('referrerpolicy') || '').trim().toLowerCase();
+                  if (_r154PolAttrP === 'no-referrer' || _r154PolAttrP === 'no-referrer-when-downgrade'
+                      || _r154PolAttrP === 'same-origin' || _r154PolAttrP === 'origin'
+                      || _r154PolAttrP === 'strict-origin' || _r154PolAttrP === 'origin-when-cross-origin'
+                      || _r154PolAttrP === 'strict-origin-when-cross-origin'
+                      || _r154PolAttrP === 'unsafe-url') {
+                    _r154PolP = _r154PolAttrP;
+                  }
+                } catch (_e154polp) {}
+                if (!_r154PolP && _r154DocP && _r154DocP._zwFrameRefPol) _r154PolP = String(_r154DocP._zwFrameRefPol);
+                if (!_r154PolP && _r154DocP && typeof _r154DocP.getElementsByTagName === 'function') {
+                  // 刀rptag2：帧文档自有 meta 扫描——_zwDocReferrerPolicy 是 realm
+                  // 全局单槽（仅宿主主文档 meta 落槽，probe13 实证帧文档 meta 不
+                  // 入读）——spec 政策来源按 node document 的 meta 走本读。
+                  // https://w3c.github.io/webappsec-referrer-policy/#referrer-policy-delivery
+                  try {
+                    var _r154MetasP = _r154DocP.getElementsByTagName('meta');
+                    for (var _r154MiP = 0; _r154MiP < _r154MetasP.length; _r154MiP++) {
+                      var _r154MmP = _r154MetasP[_r154MiP];
+                      if (String(_r154MmP.getAttribute('name') || '').trim().toLowerCase() !== 'referrer') continue;
+                      var _r154MpP = null;
+                      try { _r154MpP = _zwParseReferrerPolicyList(_r154MmP.getAttribute('content')); } catch (_e154mpc) {}
+                      if (_r154MpP) { _r154PolP = _r154MpP; break; }
+                    }
+                  } catch (_e154mp) {}
+                }
+                if (!_r154PolP && typeof _zwDocReferrerPolicy === 'function') _r154PolP = _zwDocReferrerPolicy();
+                if (!_r154PolP) _r154PolP = 'strict-origin-when-cross-origin';
+                var _r154SrcP = _r154DocURLP || _r154BaseP;
+                var _r154SrcOrgP = _zwUrlOrigin(_r154SrcP);
+                var _r154DownP = String(_r154SrcP).indexOf('https:') === 0
+                  && String(_r154AbsP).indexOf('https:') !== 0;
+                var _r154RefOutP = _zwReferrerPolicyOut(_r154PolP, _r154SrcP,
+                  _zwUrlOrigin(_r154AbsP) !== _r154SrcOrgP, _r154SrcOrgP + '/', _r154DownP, false);
+                if (_r154RefOutP) {
+                  _r154NavFlagsP.referrer = String(_r154RefOutP);
+                  _r154NavFlagsP.headersWire = _zwAddHeader('', 'referer', _r154RefOutP);
+                }
+              }
+            } catch (_e154refp) {}
+            globalThis.__zw_reload_iframe(_r154FrameP, _r154AbsP, _r154NavFlagsP);
+            return;
+          } catch (_e154navp) {}
+        }
+      }
+    }
+    // 刀rptag2 遗注：本函数尾臂（R155/fragment/_navAnchorNavigate）对帧工厂元素
+    //（part05 _zwIframeCreateElement 产物，无 __zwSelector/__zwHandle 印）try 包裹
+    // 零漂移；帧内锚导航优先走本函数前置的刀rptag2 命名帧臂 early return。
     // R155（js-dom M4）：非激活 target 的**上行最近激活元素**——_zwMEl click() 旧只
     // 处理本节点 tag，span（LABEL 内）等非激活 target 的 click 无任何激活（WPT
     // single-activation LABEL 簇：span.click() 期望 LABEL 转发内部 checkbox）。上行
@@ -35838,6 +35966,10 @@
     }
     return notPrevented;
   }
+  // 刀rptag2（wptfyi-network rp gen 帧族 tag 面）：click 共享面出口——part05
+  // _zwIframeCreateElement 帧工厂产物经此桥接本函数（this=元素；帧工厂 plain 字面量
+  // 的 attribute/childNodes/dispatchEvent 面已足其消费）。
+  globalThis.__zwMElClickFace = globalThis.__zwMElClickFace || _zwMElClick;
 
   function _zwMElDispatchEvent(ev) {
     var node = this;
