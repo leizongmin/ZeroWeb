@@ -5,11 +5,23 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（390）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（402）
 
+- 2026-12-21 [布局期槽写的两处轴陷阱：交换帧物理直写落错轴、% margin 基按自身书写模式定向](bugs/2026-12/2026-12-21-stretch-slot-transposed-frame-axis-traps.md) — layout-engine, css-writing-modes
+- 2026-12-20 [Wasm 语料部分导入与静默枚举漏项不能由四哨兵证明完整](bugs/2026-12/2026-12-20-wasm-corpus-partial-import-silent-omission.md) — wpt-runner, wasm, corpus, testharness
+- 2026-12-20 [target/ 磁盘膨胀三联：build OUT_DIR 永不回收、guard 双级失灵、phantom compile error 判读](bugs/2026-12/2026-12-20-target-build-outdir-unbounded-growth.md) — infra, layout-engine
+- 2026-12-20 [pull 后 bindeps artifact rlib 指纹漏判——同源码同 flags 双树行为分叉](bugs/2026-12/2026-12-20-stale-bindeps-artifact-rlib.md) — engine,css-parser
+- 2026-12-20 [从 ref 页反推 Chromium 数值契约前必须先验证本引擎对 ref 机制的渲染假设](bugs/2026-12/2026-12-20-ref-png-contract-needs-engine-render-proof.md) — layout-engine,testing
+- 2026-12-20 [DOM 内部同步重读必须晚于关系发布](bugs/2026-12/2026-12-20-dom-read-before-parent-link-publication.md) — zero-engine, zero-dom, zero-webview
 - 2026-12-19 [shim 拼接语法门必须按 generate_js_dom_shim 装配序拼接，glob 字母序出假 SyntaxError](bugs/2026-12/2026-12-19-shim-concat-syntax-gate-needs-assembly-order.md) — engine
+- 2026-12-19 [插值页进程级非确定性击穿 case 级 recon——同 bin 控制组裁决协议](bugs/2026-12/2026-12-19-render-nondeterminism-recon-flip-adjudication.md) — zero-engine, tests/wpt-runner
 - 2026-12-19 [collect_items 发射端锚会被 remeasure_inline_only_containers 局部 IFC 丢弃](bugs/2026-12/2026-12-19-remeasure-channel-drops-inline-anchors.md) — layout-engine
 - 2026-12-19 [popover 稳定键路径表碰撞不可 shim 局部修复——巧合稳态下触发点修复必须全页验证](bugs/2026-12/2026-12-19-popover-stable-key-collision-coincidental-stability.md) — engine
+- 2026-12-19 [解析元素包装器原型链消费 k80 路由占位自命中——own 原型面补装而非替换路由](bugs/2026-12/2026-12-19-parseel-prototype-chain-k80-route-self-hit.md) — engine
+- 2026-12-19 [rust-lld unknown relocation 瞬态读族——盘上静态扫描全绿与链接期坏字节并存，cargo clean -p 通杀两族](bugs/2026-12/2026-12-19-lld-unknown-reloc-transient-read-family.md) — build-gates, zero-wpt-runner
+- 2026-12-19 [handle 域收集面对流物化内层的册缺盲区与双 handle 分叉数据源纪律](bugs/2026-12/2026-12-19-handle-walk-registry-book-absence-dual-handle-fork.md) — engine
+- 2026-12-19 [裸 `git diff` 冻结刀面补丁在 staged 态产空串——d41d8cd 是「基线错了」不是「内容没了」](bugs/2026-12/2026-12-19-git-diff-index-empty-patch-freeze.md) — engine
+- 2026-12-19 [CSSOM 写面 normalize→expand 链要求 canonical 序列化回环安全](bugs/2026-12/2026-12-19-cssom-normalize-expand-roundtrip.md) — engine, wpt-css-grid
 - 2026-12-18 [wptfyi solo 复跑对质 CI 快照必须用单进程整套件通道](bugs/2026-12/2026-12-18-wptfyi-solo-channel-single-process-vs-perfile.md) — wpt-runner
 - 2026-12-18 [test-guard compile-first 产物循环首败即返——workspace 腿 287 产物只跑 22，下游腿全盲](bugs/2026-12/2026-12-18-testguard-compile-first-artifact-loop-failfast-blind.md) — test-guard, build-gates, zero-engine, zero-layout-engine
 - 2026-12-18 [rust-lld 损坏 rlib 惰性加载潜伏——collect2 空消息折叠真诊断，build-out 产物 cargo clean -p 定向修复](bugs/2026-12/2026-12-18-lld-corrupt-rlib-lazy-load-latent.md) — build-gates, zero-wpt-runner, zero-render-foundation
@@ -466,8 +478,9 @@
 - 2026-08-05 [回调闭包 Send+Sync 约束：不能缓存 Document](patterns/2026-08/2026-08-05-callback-closure-send-sync-no-document.md) — zero-engine（js_dom_bridge.rs）, zero-script-sandbox（register_callback）, zero-dom（Document）
 - 2026-07-20 [经验：reftest 布局诊断必须用 empirical ZW-output 验证，不能只靠 code-trace](patterns/2026-07/2026-07-20-reftest-layout-diagnosis-empirical-verification.md) — tests/wpt-runner（reftest harness）, crates/layout-engine（multicol 等）
 
-## Performance — 性能优化经验（50）
+## Performance — 性能优化经验（51）
 
+- 2026-12-19 [Range 变异热路条目级键缓存＋祖先链 memo——三级鲸探针分解协议](performance/2026-12/2026-12-19-range-mutation-hotpath-keyed-cache-chain-memo.md) — zero-engine, tests/wpt-runner
 - 2026-12-07 [探针语境证伪 ≠ 真页语境无效——贴预算面判读需 ×N 真时长＋终字节复跑双证](performance/2026-12/2026-12-07-probe-context-falsification-and-budget-boundary-variance.md) — engine
 - 2026-11-04 [缓存键携带每次写都变的版本计数（mlen）——写读交织下缓存归零，每读全量重建](performance/2026-11/2026-11-04-rect-cache-key-mlen-full-rebuild-per-write-read.md) — engine
 - 2026-11-01 [per-call 重算视图 × mutation 循环 = 单调用线性化后的 O(n²) 地板](performance/2026-11/2026-11-01-per-call-recompute-view-mutation-loop-quadratic-floor.md) — engine/js-dom-shim
