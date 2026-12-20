@@ -3724,11 +3724,15 @@ fn inject_server_timing_bootstrap(root: &Path, page_relative: &str, source: &str
 /// 注入（wptfyi-network DC-2 分片二刀⑤⑥-face1，referrer-policy gen `*.http-rp`
 /// 页政策头通道）：runner 无响应头投递，上游 wptserve 按 sidecar 下发政策头——
 /// 以 meta 等价预处置，引擎 JS（`_zwDocReferrerPolicy`）与 runner script fetcher
-///（[`extract_meta_referrer_policy`]）同源读取。首键命中生效（spec
-/// §parse-a-referrer-policy-from-a-referrer-policy-header：多首键策略拼接按
-/// 逗号 parse，语料单键单值）；键大小写不敏感、非法 label 跳过（合法集判定
-/// 同 [`is_known_referrer_policy`]，非法 = 政策未投递 → 引擎缺省 SGO——上游
-/// parse 失败回落缺省同形）。无 sidecar / 无合法 label → 原文零变化。
+///（[`extract_meta_referrer_policy`]）同源读取。解析按语料实测语义：全部
+/// `Referrer-Policy` 首键值按出现序以逗号拼接 → 逗号拆 token（trim+小写，合法集
+/// 判定同 [`normalize_referrer_policy_label`]）→ **非空非法 token 令整个解析
+/// 失败 → 政策不投递**（multiple-headers-one-invalid 同源图 + `origin` 首键 +
+/// `origin no-referrer` 次键全押缺省 SGO 全 URL——宽松跳过形会注入 `origin` 令
+/// 同源图发仅 origin 必错；multiple-headers-one-unknown-token 跨域图下缺省
+/// SGO 与 `origin` 同发仅 origin，两面均自洽）；全合法时**后个 token 胜出**
+///（multiple-headers 首键 `no-referrer` 后随 `origin`，首键命中旧形全翻红）；
+/// 空 token 不触发失败。无 sidecar → 原文零变化。
 /// https://w3c.github.io/webappsec-referrer-policy/#parse-referrer-policy-from-header
 fn inject_referrer_sidecar_meta(root: &Path, page_relative: &str, source: &str) -> String {
     let sidecar = match read_corpus_to_string(root.join(format!("{page_relative}.headers"))) {
@@ -3738,18 +3742,28 @@ fn inject_referrer_sidecar_meta(root: &Path, page_relative: &str, source: &str) 
             Err(_) => return source.to_string(),
         },
     };
-    let mut policy = None;
+    let mut joined = String::new();
     for line in sidecar.lines() {
         let Some((key, value)) = line.split_once(':') else {
             continue;
         };
         if key.trim().eq_ignore_ascii_case("referrer-policy") {
-            let label = value.trim().to_ascii_lowercase();
-            if let Some(canonical) = normalize_referrer_policy_label(&label) {
-                policy = Some(canonical.to_owned());
-                break;
+            if !joined.is_empty() {
+                joined.push(',');
             }
+            joined.push_str(value.trim());
         }
+    }
+    let mut policy: Option<&'static str> = None;
+    for token in joined.split(',') {
+        let token = token.trim();
+        if token.is_empty() {
+            continue;
+        }
+        let Some(canonical) = normalize_referrer_policy_label(&token.to_ascii_lowercase()) else {
+            return source.to_string();
+        };
+        policy = Some(canonical);
     }
     let Some(policy) = policy else {
         return source.to_string();

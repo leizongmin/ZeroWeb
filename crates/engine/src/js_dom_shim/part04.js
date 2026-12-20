@@ -6323,6 +6323,14 @@
             if (typeof _zwScFormAttrChangedSteps === 'function') {
               try { _zwScFormAttrChangedSteps(sel, handle, _r107tag, String(n).toLowerCase(), null); } catch (_eSc478s) {}
             }
+            // 刀rp-meta：meta name/content 属性变更步 → 文档 referrer policy sticky
+            // 槽更新（HTML §the-meta-element；detached 门在钩内——createElement 后
+            // 插入前 set 跳过，插入钩承接）。name='referrer' 门 + 读面 latest-wins
+            // 取刚写入值亦在钩内。
+            if (_r107tag === 'META' && (n === 'name' || n === 'content')
+                && typeof _zwMetaReferrerPolicyAttrChanged === 'function') {
+              try { _zwMetaReferrerPolicyAttrChanged(sel, handle); } catch (_eRpmAc3) {}
+            }
             // s324：select selectedcontentelement 关联属性变更步 → 关联 sc 同步更新
             //（attr.tentative「setAttribute synchronously assign」断言面；移除面不挂
             // 钩——语料钉移除不清内容）。

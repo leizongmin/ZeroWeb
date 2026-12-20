@@ -9701,41 +9701,117 @@
   //（spec：request 的 policy 先于文档 policy container）。knife ⑥ 的 http-rp
   // sidecar 元注入通道把响应头政策落成同形 meta（runner 车道）。
   // https://w3c.github.io/webappsec-referrer-policy/#parse-referrer-policy-from-header
+  // 刀rp-meta：合法政策 label 表提为模块级（原 _zwDocReferrerPolicy 局部 KNOWN），
+  // 供 meta 插入/属性变更钩（_zwMetaReferrerPolicy*）同源消费。别名语义注记原样：
+  // 「always」故意缺席（unsafe-url 语义与语料期望相悖，映射会翻转现行过面）。
+  //   https://w3c.github.io/webappsec-referrer-policy/#deprecated-traditional-keywords
+  var _zwRPKnownPolicies = {
+    'no-referrer': 'no-referrer',
+    'no-referrer-when-downgrade': 'no-referrer-when-downgrade',
+    'same-origin': 'same-origin',
+    'origin': 'origin',
+    'strict-origin': 'strict-origin',
+    'origin-when-cross-origin': 'origin-when-cross-origin',
+    'strict-origin-when-cross-origin': 'strict-origin-when-cross-origin',
+    'unsafe-url': 'unsafe-url',
+    'never': 'no-referrer',
+    'default': 'strict-origin-when-cross-origin'
+  };
+  // 刀rp-meta：政策串解析（referrer-policy spec §parse a referrer policy——逗号
+  // 拆分、trim+小写、**后个合法 token 胜出**，全非法/空返 null）。meta content 与
+  // 多 Referrer-Policy 头合并序列同形消费。
+  //   https://w3c.github.io/webappsec-referrer-policy/#parse-a-referrer-policy
+  function _zwParseReferrerPolicyList(raw) {
+    var tokens = String(raw == null ? '' : raw).split(',');
+    var pol = null;
+    for (var i = 0; i < tokens.length; i++) {
+      var t = tokens[i].replace(/^\s+|\s+$/g, '').toLowerCase();
+      if (t && Object.prototype.hasOwnProperty.call(_zwRPKnownPolicies, t)) pol = _zwRPKnownPolicies[t];
+    }
+    return pol;
+  }
+  // 刀rp-meta：文档 referrer policy sticky 槽——静态面（解析期 meta，树序=插入序，
+  // 逐 meta 合法即覆盖 = 后个合法 meta 胜出）首读定格；动态面由 meta 插入钩
+  //（_zwMetaReferrerPolicyInserted，part01 childList 汇流点）与 name/content 属性
+  // 变更钩（_zwMetaReferrerPolicyAttrChanged，part04 attributes 汇流点）按 HTML
+  // §the-meta-element 插入/变更处理覆盖。sticky 语义：仅插入/变更更新，**元素移除
+  // 不回滚**（meta-referrer-removed-1/2 断言面；旧 live-scan 形移除后回退缺省翻红）。
+  // 单文档世界模型（runner 单页/world）；伴生域 iframe 共享槽 FIXME(产品面)。
+  //   https://html.spec.whatwg.org/multipage/semantics.html#the-meta-element
+  var _zwRPStaticPol = null;
+  var _zwRPStaticDone = false;
+  var _zwRPDynPol = null;
   function _zwDocReferrerPolicy() {
     var DEFAULT_POLICY = 'strict-origin-when-cross-origin';
-    var KNOWN = {
-      'no-referrer': 'no-referrer',
-      'no-referrer-when-downgrade': 'no-referrer-when-downgrade',
-      'same-origin': 'same-origin',
-      'origin': 'origin',
-      'strict-origin': 'strict-origin',
-      'origin-when-cross-origin': 'origin-when-cross-origin',
-      'strict-origin-when-cross-origin': 'strict-origin-when-cross-origin',
-      'unsafe-url': 'unsafe-url',
-      // 传统关键词别名按现行政策名归一返回（消费端 _zwReferrerPolicyOut 只认
-      // 现行名；gen top.meta/never 交付页 0P/60F 勘根 2026-12-10）。「always」
-      // 故意缺席：unsafe-url 语义（跨源全 URL）与本 pin 语料期望（跨源
-      // stripped-referrer）相悖，映射会翻转现行过面——语料晋级再随动。
-      //   https://w3c.github.io/webappsec-referrer-policy/#deprecated-traditional-keywords
-      'never': 'no-referrer',
-      'default': 'strict-origin-when-cross-origin'
-    };
     try {
       if (typeof document === 'undefined' || !document || !document.getElementsByTagName) {
         return DEFAULT_POLICY;
       }
-      var metas = document.getElementsByTagName('meta');
-      for (var i = 0; i < metas.length; i++) {
-        var m = metas[i];
-        var nameAttr = '';
-        try { nameAttr = String(m.getAttribute('name') || '').trim().toLowerCase(); } catch (_eMgN) {}
-        if (nameAttr !== 'referrer') continue;
-        var label = '';
-        try { label = String(m.getAttribute('content') || '').trim().toLowerCase(); } catch (_eMgC) {}
-        if (label && KNOWN[label]) return KNOWN[label];
+      if (!_zwRPStaticDone) {
+        _zwRPStaticDone = true;
+        var metas = document.getElementsByTagName('meta');
+        for (var i = 0; i < metas.length; i++) {
+          var m = metas[i];
+          var nameAttr = '';
+          try { nameAttr = String(m.getAttribute('name') || '').trim().toLowerCase(); } catch (_eMgN) {}
+          if (nameAttr !== 'referrer') continue;
+          var pol = null;
+          try { pol = _zwParseReferrerPolicyList(m.getAttribute('content')); } catch (_eMgC) {}
+          if (pol) _zwRPStaticPol = pol;
+        }
       }
     } catch (_eMetaPol) {}
-    return DEFAULT_POLICY;
+    return _zwRPDynPol || _zwRPStaticPol || DEFAULT_POLICY;
+  }
+  // 刀rp-meta：政策钩共享应用面（name=referrer 且 content 含合法 token 才更新；
+  // 非法 content = spec 解析无 policy → 文档政策保持）。
+  function _zwMetaReferrerPolicyApply(nameAttr, contentAttr) {
+    if (String(nameAttr == null ? '' : nameAttr).trim().toLowerCase() !== 'referrer') return;
+    var pol = _zwParseReferrerPolicyList(contentAttr);
+    if (pol) _zwRPDynPol = pol;
+  }
+  // 刀rp-meta：插入钩（childList 汇流点投递，proxy 元素形态）——fragment flatten
+  // 的 addedNodes 已是子节点列表（R47），插入节点自查即可；深层嵌套插入形
+  //（innerHTML 包裹 meta）FIXME(corpus 未及)。
+  function _zwMetaReferrerPolicyInserted(el) {
+    try {
+      if (!el || el.nodeType !== 1) return;
+      var tag = '';
+      try { tag = String(el.tagName || '').toUpperCase(); } catch (_eRpmTg) {}
+      if (tag !== 'META') return;
+      _zwMetaReferrerPolicyApply(el.getAttribute('name'), el.getAttribute('content'));
+    } catch (_eRpmIns) {}
+  }
+  // 刀rp-meta：属性变更钩（part04 setAttribute 汇流点投递，sel/handle 双形态）——
+  // name 或 content 变更后重读双属性重解析。读走 latest-wins 通道取刚写入值
+  //（__zw_get_attr_lw / handle 变体）；detached（createElement 后插入前）跳过——
+  // spec 政策更新仅在文档内生效，插入钩随后承接。
+  function _zwMetaReferrerPolicyAttrChanged(sel, handle) {
+    try {
+      var nm, ct;
+      if (handle && typeof __zw_get_attr_handle === 'function') {
+        nm = __zw_get_attr_handle(handle, 'name');
+        ct = __zw_get_attr_handle(handle, 'content');
+      } else if (!handle && typeof __zw_get_attr_lw === 'function') {
+        nm = __zw_get_attr_lw(sel, 'name');
+        ct = __zw_get_attr_lw(sel, 'content');
+      } else {
+        return;
+      }
+      // detached 门：sel/handle 双形态一跳找父（handle 形 _zwNodeParent 链记
+      // parentSel/innerBody/parentHandle 三态，同 R369 在档判；sel 形 __zw_parent
+      // 视图文档一跳），无父（createElement 后未插入）不更新——插入钩承接
+      //（spec：meta 处理仅在文档树内触发）。
+      var _rpmConn = false;
+      if (handle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+        var _rpmP = _zwNodeParent[handle];
+        if (_rpmP && (_rpmP.parentSel || _rpmP.innerBody || _rpmP.parentHandle)) _rpmConn = true;
+      } else if (sel && typeof __zw_parent === 'function') {
+        _rpmConn = !!__zw_parent(sel);
+      }
+      if (!_rpmConn) return;
+      _zwMetaReferrerPolicyApply(nm, ct);
+    } catch (_eRpmAc) {}
   }
   // 刀⑤：策略 → Referer 外发值（M4-S25 初始请求与 M3 重定向环逐跳重算共用
   // 形；part03 同步 XHR 臂同源消费）。定义挂 IIFE 顶层——原位在 fetch Promise
@@ -14984,6 +15060,14 @@
               }
             }
           } catch (_eAfQ282) {}
+          // 刀rp-meta：meta name=referrer 插入面（HTML §the-meta-element——插入文档
+          // 即解析更新文档 referrer policy；sticky 槽 _zwRPDynPol）。与 autofocus 钩
+          // 同位投递（childList 汇流点 addedNodes 逐节点）；失败静默不影响插入主链。
+          try {
+            if (_npC && _npC.nodeType === 1 && typeof _zwMetaReferrerPolicyInserted === 'function') {
+              _zwMetaReferrerPolicyInserted(_npC);
+            }
+          } catch (_eRpmIns2) {}
           if (_npC && _npC.__zwHandle) {
             // 嵌套簇 B1（2026-11-12）：补 prevSibling 锚——nextSibling identity 跨代际
             // miss 时 overlay 的 R5450 prev 回落此前只覆盖 `_zwSelPendingParent` 槽形态

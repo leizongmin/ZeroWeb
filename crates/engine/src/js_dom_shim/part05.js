@@ -1563,6 +1563,15 @@
         // title/lang 高频反射集；其余反射属性 oldValue 保持 null，partial）。
         if (moAttr) {
           _mo_notify(sel, handle, { type: 'attributes', attributeName: moAttr, oldValue: (typeof _moOldVal !== 'undefined' && _moOldVal !== undefined) ? _moOldVal : null });
+          // 刀rp-meta：meta name/content 反射 setter（meta.content=/meta.name=，
+          // R3069 直写臂不经 setAttribute）→ 文档 referrer policy sticky 槽更新
+          //（HTML §the-meta-element 属性变更处理；与 part04 setAttribute 属性变更
+          // 步钩同语义，detached 门在钩内）。
+          if ((moAttr === 'name' || moAttr === 'content')
+              && _zwTagFast(sel, handle) === 'META'
+              && typeof _zwMetaReferrerPolicyAttrChanged === 'function') {
+            try { _zwMetaReferrerPolicyAttrChanged(sel, handle); } catch (_eRpmAc4) {}
+          }
           // WC-M1 切片 3（spec custom-element-reactions）：反射 setter 真写入了内容属性 →
           // enqueue attributeChangedCallback（旧值 = set trap 头捕获的 _ceSetOld）。与
           // setAttribute 直写路径（part04:2474）同语义：observed 过滤/值真变判定在 dispatch 内。
