@@ -6553,6 +6553,31 @@ pub const HTML_SYNTAX_CORPUS_SUBDIRS: &[&str] = &[
     "html/interaction/focus/processing-model",
     "html/interaction/focus/focus-management",
     "html/interaction/focus/document-level-focus-apis",
+    // wptfyi-html DC-2 批三十八（docs/goal/wptfyi-html.md，刀k480）：focusgroup/
+    // focusreset tentative 域解锁——批三十四让渡面改判。Chrome 分母实证 12-18
+    // 快照 html/interaction 组 den 850/zw 75，其中 focusgroup 476 subs Chrome
+    // 全过在分母（批三十四「spec 未定域零分子价值」判读与现分母相悖——wpt.fyi
+    // aligned stable Chrome 159 已跑该域）＋focusreset 64 subs（post-pin 新叶，
+    // 71 脚本 @c154e12b61 补拉）。语料 66 脚本全树拉取已在盘（focusgroup）＋
+    // 71 脚本（focusreset）。flat read_dir 非递归深层叶子显式列根（批三十三
+    // 同款）；tentative/resources 助资产目录不列（helper 目录门剔除）。防跨套件
+    // 重复计账（learnings 2026-11-29 全源码根集前缀匹配）：focusgroup/focusreset
+    // 前缀全 testharness*.rs 根集零命中＝零 claim 冲突（批三十四核证口径沿用）。
+    "html/interaction/focus/focusgroup/tentative",
+    "html/interaction/focus/focusgroup/tentative/backward-navigation",
+    "html/interaction/focus/focusgroup/tentative/backward-navigation/horizontal",
+    "html/interaction/focus/focusgroup/tentative/backward-navigation/vertical",
+    "html/interaction/focus/focusgroup/tentative/behavior-tokens",
+    "html/interaction/focus/focusgroup/tentative/descendant-navigation",
+    "html/interaction/focus/focusgroup/tentative/forward-navigation",
+    "html/interaction/focus/focusgroup/tentative/forward-navigation/horizontal",
+    "html/interaction/focus/focusgroup/tentative/forward-navigation/vertical",
+    "html/interaction/focus/focusgroup/tentative/grid-navigation",
+    "html/interaction/focus/focusgroup/tentative/opt-out-barriers",
+    "html/interaction/focus/focusgroup/tentative/reading-flow-navigation",
+    "html/interaction/focus/focusgroup/tentative/sequential-navigation",
+    "html/interaction/focus/focusgroup/tentative/shadow",
+    "html/interaction/focus/focusreset",
     // wptfyi-html DC-2 批三十七（docs/goal/wptfyi-html.md，刀k421）：html/editing
     // UNCLAIMED 面通道扩张——k420 缺口勘形（survey1.json by_claim UNCLAIMED 37F/
     // 217S，chromepass 212）四域十根落地。域分母（summary-chrome 5897dd7e32）：
@@ -6657,16 +6682,21 @@ fn html_syntax_case_skipped(relative: &str, source: &str) -> bool {
     // - sequential/focus-tabindex-default-value.html 让渡 testharness-html 套件
     //   （HTML_INTERACTION_CASES DC-1 时代既有账，run_html_interaction_cases 实
     //   证在跑）——防双计让渡门（批十八「.html 形不入本通道」口径同款）。
-    // - 域内 .tentative.html 推迟挂账（spec 未定域零分子价值）：@pin 树实证
-    //   2 键均在根直下（sequential-focus-navigation-starting-point /
-    //   setSequentialFocusStartingPoint）；域限定前缀门防 re-pin 新增 tentative
-    //   静默错跑（批四 worker 门先例）。
+    // - 域内 .tentative.html 推迟挂账：@pin 树实证 2 键均在根直下
+    //   （sequential-focus-navigation-starting-point /
+    //   setSequentialFocusStartingPoint）。批三十八改判后前缀门收窄为按名门——
+    //   focusgroup/tentative 15 根 + focusreset 根语料随上方根集入扫（批三十四
+    //   「spec 未定域零分子价值」与 Chrome 12-18 快照分母相悖，见根集注）；2 键
+    //   starting-point 提案 API 面零实现挂账语义不变；focusreset 5 页
+    //   .tentative.html 命名随根放行（iframe 页由下方 iframe 内容门剔除）。
     if relative
         == "html/interaction/focus/sequential-focus-navigation-and-the-tabindex-attribute/focus-tabindex-default-value.html"
     {
         return true;
     }
-    if relative.starts_with("html/interaction/focus/") && relative.ends_with(".tentative.html") {
+    if relative == "html/interaction/focus/sequential-focus-navigation-starting-point.tentative.html"
+        || relative == "html/interaction/focus/setSequentialFocusStartingPoint.tentative.html"
+    {
         return true;
     }
     // wptfyi-html DC-2 批四/批五/批六（docs/goal/wptfyi-html.md）：html/webappapis、
