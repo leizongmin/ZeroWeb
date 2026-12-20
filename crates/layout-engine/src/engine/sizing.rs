@@ -3370,6 +3370,7 @@ impl LayoutEngine {
         dom_to_taffy: &HashMap<NodeId, taffy::NodeId>,
         styles: &HashMap<NodeId, ComputedStyle>,
         img_intrinsic_sizes: &HashMap<NodeId, (f32, f32)>,
+        viewport_width: f32,
         viewport_height: f32,
         quirks_mode: bool,
         html_attr_intrinsic_ids: &HashSet<NodeId>,
@@ -3412,6 +3413,9 @@ impl LayoutEngine {
             quirks_nearest_definite: Option<f32>,
             quirks_mode: bool,
             viewport_height: f32,
+            // 刀⑭：本盒包含块 content 宽值（% margin 求值基，CSS2 §8.3；height 槽
+            // margin-box 公式消费——槽 % 内参定值基仍走 cb_definite 高链）。
+            cb_w: f32,
             taffy_tree: &mut TaffyTree<NodeId>,
             dom_to_taffy: &HashMap<NodeId, taffy::NodeId>,
             styles: &HashMap<NodeId, ComputedStyle>,
@@ -3855,6 +3859,31 @@ impl LayoutEngine {
                 my_definite = Some(content_cross / ratio);
             }
 
+            // 刀⑭（css-sizing-4 §funcdef-width-stretch + CSS2 §10.5）：height 槽
+            // stretch() 内参对 CB 定值链可解（Some）→ 该盒对子元素百分比高度是
+            // 明确包含块。写面捕获后 computed height 保留级联早声明（典型 Auto）
+            // ——上方 match other 臂 resolve=None 已把子 % 高 compute-to-auto
+            //（刀⑫ 槽 taffy 写形晚于本 pass，stretch-function-block-size-
+            // percentage/stretch/orthogonal-child-001 红臂实证）。仅落 my_definite
+            // 定值链不写 taffy（槽 pass 后行同值写，taffy 原生 % 解析消费）。
+            // abspos 跳过（own 高归 CB 链，R4065 口径）。margin % 基＝CB 行内
+            // 尺寸（css-writing-modes-3 §5.2，CB 书写模式定向）——本 walk 对竖排
+            // 父整树跳过（函数首 return），链内 CB 恒横排 → 基恒＝CB 宽。
+            // kill-switch 与槽 pass 同源（ZW_STRETCH_FUNC=0）。
+            if let Some(s) = style
+                && !matches!(s.position, PositionValue::Absolute | PositionValue::Fixed)
+                && matches!(s.height, LengthValue::Auto)
+                && crate::engine::stretch_func::stretch_func_enabled()
+                && let Some(content_h) = crate::engine::stretch_func::resolve_stretch_slot_height_content(
+                    s,
+                    cb_definite,
+                    b.padding_top + b.padding_bottom + b.border_top + b.border_bottom,
+                    cb_w,
+                )
+            {
+                my_definite = Some(content_h);
+            }
+
             // 子元素是否为 flex/grid item（其 %height 走独立语义，本 pass 跳过）。
             // R2170：复用 self_is_flex_grid（本盒为 flex/grid → 子代为 flex/grid item）。
             let child_parent_flex_grid = self_is_flex_grid;
@@ -3890,6 +3919,8 @@ impl LayoutEngine {
                 .unwrap_or(WritingModeValue::HorizontalTb);
             // R5514：子代「CB 链经 inline 壳」= 本盒穿过 OR 本盒自身是透明壳。
             let child_cb_through_inline = cb_through_inline || self_is_inline_cb_transparent;
+            // 刀⑭：子代 CB 宽值（% margin 基）＝本盒 content 宽。
+            let child_cb_w = (b.width - (b.padding_left + b.padding_right + b.border_left + b.border_right)).max(0.0);
             for child in &b.children {
                 changed |= walk(
                     child,
@@ -3902,6 +3933,7 @@ impl LayoutEngine {
                     child_quirks_nearest,
                     quirks_mode,
                     viewport_height,
+                    child_cb_w,
                     taffy_tree,
                     dom_to_taffy,
                     styles,
@@ -3927,6 +3959,8 @@ impl LayoutEngine {
             None,
             quirks_mode,
             viewport_height,
+            // 刀⑭：根 CB＝ICB，% margin 基种子＝视口宽。
+            viewport_width,
             taffy_tree,
             dom_to_taffy,
             styles,

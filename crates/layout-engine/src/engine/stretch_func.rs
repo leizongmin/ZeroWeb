@@ -34,8 +34,10 @@ use super::*;
 static STRETCH_FUNC_12_MARKER: &str = "STRETCHFN-12 margin-box";
 
 /// 栈帧：盒 + 父级 content 轴定值（inline/block；None = 不定）+ 父级 content
-/// 轴 used 长（% margin 求值基）。
-type Frame<'a> = (&'a LayoutBox, Option<f32>, Option<f32>, f32);
+/// 轴 used 长（% margin 求值基，横排口径；刀⑭ 补块轴 used 长供竖排节点换基）
+/// + 父级书写模式（刀⑭：taffy 交换帧 gate——树构建 converter 对竖排父的子
+///   交换尺寸/边距槽位，槽写必须同帧换位）。
+type Frame<'a> = (&'a LayoutBox, Option<f32>, Option<f32>, f32, f32, WritingModeValue);
 
 impl LayoutEngine {
     /// stretch() 承载槽布局期解析（css-sizing-4 §funcdef-width-stretch）。
@@ -59,8 +61,16 @@ impl LayoutEngine {
         let vw = viewport_width.max(0.0);
         let vh = viewport_height.max(0.0);
         // 根帧 CB = ICB（CSS2 §10.1：恒 definite；%/calc % 根链门种子，刀⑪d 同构）。
-        let mut stack: Vec<Frame> = vec![(root, Some(vw), Some(vh), vw)];
-        while let Some((b, w_def, h_def, cb_w)) = stack.pop() {
+        // 根父帧 wm＝R5498 根传播口径的近似（根自身 vertical → ICB 帧随之转置；
+        // body-principal 竖排页根 html 槽边角 FIXME 接受近似——根携带 stretch 槽
+        // 无在册案）。
+        let root_frame_wm = if root.writing_mode.is_vertical_block_flow() {
+            root.writing_mode.clone()
+        } else {
+            WritingModeValue::HorizontalTb
+        };
+        let mut stack: Vec<Frame> = vec![(root, Some(vw), Some(vh), vw, vh, root_frame_wm)];
+        while let Some((b, w_def, h_def, cb_w, cb_h, parent_wm)) = stack.pop() {
             let inline_frame = b.padding_left + b.padding_right + b.border_left + b.border_right;
             let block_frame = b.padding_top + b.padding_bottom + b.border_top + b.border_bottom;
             let child_cb_w = (b.width - inline_frame).max(0.0);
@@ -93,7 +103,11 @@ impl LayoutEngine {
                 }
                 None => (w_def, h_def),
             };
-            stack.extend(b.children.iter().map(|c| (c, my_w_def, my_h_def, child_cb_w)));
+            stack.extend(
+                b.children
+                    .iter()
+                    .map(|c| (c, my_w_def, my_h_def, child_cb_w, child_cb_h, b.writing_mode.clone())),
+            );
             let Some(id) = b.node_id else { continue };
             let Some(s) = styles.get(&id) else { continue };
             let Some(slots) = s.stretch_size_slots.as_ref() else {
@@ -111,27 +125,39 @@ impl LayoutEngine {
             // stretch-function-table-cell-001 arm2 assert「whatever the box-sizing」
             // 实证）——cell 槽 border box = arg 直取。
             let margins_apply = !matches!(s.display, DisplayValue::TableCell);
+            // 刀⑭（css-writing-modes-3 §5.2；WPT stretch-function-block-size-
+            // vertical-001 与 inline-size-orthogonal-001 双 assert 交叉）：% margin
+            // 依 CB **行内尺寸**（CB 自身书写模式定向）——CB 竖排 → 行内尺寸＝CB
+            // 高；CB 横排（含正交流 htb 父）→ 行内尺寸＝CB 宽（CSS2 §8.3 同值口径）。
+            // 首版按**自身** wm 定向被 inline-size-orthogonal-001 证伪。
+            let margin_base = if parent_wm.is_vertical_block_flow() { cb_h } else { cb_w };
             let m_left = if margins_apply {
-                resolve_stretch_margin(&s.margin_left, cb_w)
+                resolve_stretch_margin(&s.margin_left, margin_base)
             } else {
                 0.0
             };
             let m_right = if margins_apply {
-                resolve_stretch_margin(&s.margin_right, cb_w)
+                resolve_stretch_margin(&s.margin_right, margin_base)
             } else {
                 0.0
             };
             let m_top = if margins_apply {
-                resolve_stretch_margin(&s.margin_top, cb_w)
+                resolve_stretch_margin(&s.margin_top, margin_base)
             } else {
                 0.0
             };
             let m_bottom = if margins_apply {
-                resolve_stretch_margin(&s.margin_bottom, cb_w)
+                resolve_stretch_margin(&s.margin_bottom, margin_base)
             } else {
                 0.0
             };
             let mut touched = false;
+            // 刀⑭：taffy 交换帧 gate（tree.rs build 同口径——父 wm vertical 时
+            // converter::apply_vertical_writing_mode 把子尺寸/边距槽位轴交换，
+            // CSS 块轴（宽）落 taffy height、行内轴（高）落 taffy width；提取层
+            // 反交换还原）。槽写必须同帧换位，否则值落错轴（探针 w=0/h=arg 实
+            // 证）。R6922 正交 flex 物理帧域不区分（FIXME: 随该域另刀）。
+            let swapped = parent_wm.is_vertical_block_flow();
             // 槽序 width/height → min/max（size 槽先行，min/max 钳制在 taffy 内生效）。
             for (raw, slot) in [
                 (slots.width.as_deref(), StretchSlot::SizeW),
@@ -154,14 +180,7 @@ impl LayoutEngine {
                         let bb = (arg - margins).max(frame);
                         let v = if border_box_sizing { bb } else { (bb - frame).max(0.0) };
                         let dim = taffy::style::Dimension::length(v);
-                        match slot {
-                            StretchSlot::SizeW => st.size.width = dim,
-                            StretchSlot::SizeH => st.size.height = dim,
-                            StretchSlot::MinW => st.min_size.width = dim,
-                            StretchSlot::MinH => st.min_size.height = dim,
-                            StretchSlot::MaxW => st.max_size.width = dim,
-                            StretchSlot::MaxH => st.max_size.height = dim,
-                        }
+                        assign_stretch_slot(&mut st, slot, swapped, dim);
                         touched = true;
                     }
                     None => {
@@ -169,13 +188,21 @@ impl LayoutEngine {
                         // 「与裸 % 同 auto 行」——级联早声明 fallback 不复活）；
                         // min/max 槽忽略（CSS2 §10.5 不定百分比 min/max 忽略，
                         // converter 缺省值已是 auto/none 等价）。
-                        match slot {
-                            StretchSlot::SizeW => {
+                        match (slot, swapped) {
+                            (StretchSlot::SizeW, false) => {
                                 st.size.width = taffy::style::Dimension::auto();
                                 touched = true;
                             }
-                            StretchSlot::SizeH => {
+                            (StretchSlot::SizeW, true) => {
                                 st.size.height = taffy::style::Dimension::auto();
+                                touched = true;
+                            }
+                            (StretchSlot::SizeH, false) => {
+                                st.size.height = taffy::style::Dimension::auto();
+                                touched = true;
+                            }
+                            (StretchSlot::SizeH, true) => {
+                                st.size.width = taffy::style::Dimension::auto();
                                 touched = true;
                             }
                             _ => {}
@@ -202,6 +229,25 @@ enum StretchSlot {
     MinH,
     MaxW,
     MaxH,
+}
+
+/// 槽写 taffy 字段（刀⑭：竖排父交换帧换位——converter::apply_vertical_writing_mode
+/// 同口径，taffy width＝CSS 行内轴、height＝CSS 块轴；横排物理直写）。
+fn assign_stretch_slot(st: &mut taffy::Style, slot: StretchSlot, swapped: bool, dim: taffy::style::Dimension) {
+    match (slot, swapped) {
+        (StretchSlot::SizeW, false) => st.size.width = dim,
+        (StretchSlot::SizeW, true) => st.size.height = dim,
+        (StretchSlot::SizeH, false) => st.size.height = dim,
+        (StretchSlot::SizeH, true) => st.size.width = dim,
+        (StretchSlot::MinW, false) => st.min_size.width = dim,
+        (StretchSlot::MinW, true) => st.min_size.height = dim,
+        (StretchSlot::MinH, false) => st.min_size.height = dim,
+        (StretchSlot::MinH, true) => st.min_size.width = dim,
+        (StretchSlot::MaxW, false) => st.max_size.width = dim,
+        (StretchSlot::MaxW, true) => st.max_size.height = dim,
+        (StretchSlot::MaxH, false) => st.max_size.height = dim,
+        (StretchSlot::MaxH, true) => st.max_size.width = dim,
+    }
 }
 
 /// 内参 → px（css-sizing-4 `<length-percentage [0,∞]>`）：px 直取；% 依 CB
@@ -261,19 +307,44 @@ pub(crate) fn resolve_table_stretch_width(s: &ComputedStyle, cb_w: Option<f32>, 
     Some((arg - m).max(frame_w))
 }
 
-/// 表自身 stretch() height 槽 → margin-box border box px（同上，块轴）。cb_h：
-/// CB content 定值；frame_h：垂直 frame 地板；% margin 依 CB 行内宽 cb_inline_w
-///（CSS2 §8.3）。
+/// stretch() height 槽 → margin-box border box px（css-sizing-4
+/// §funcdef-width-stretch；刀⑬ 表高臂与刀⑭ R695 子 % 定值链共享公式）。
+/// cb_h：CB content 定值；frame_h：垂直 frame 地板；margin_base：margin %
+/// 求值基＝CB 行内尺寸（css-writing-modes-3 §5.2：竖排节点＝CB 高；横排＝
+/// CB 宽，CSS2 §8.3 同值口径）——调用方按节点书写模式给基。
+pub(crate) fn resolve_stretch_height_border_box(
+    s: &ComputedStyle,
+    cb_h: Option<f32>,
+    frame_h: f32,
+    margin_base: f32,
+) -> Option<f32> {
+    let raw = s.stretch_size_slots.as_ref()?.height.as_deref()?;
+    let arg = resolve_stretch_arg_px(raw, cb_h)?;
+    let m = resolve_stretch_margin(&s.margin_top, margin_base) + resolve_stretch_margin(&s.margin_bottom, margin_base);
+    Some((arg - m).max(frame_h))
+}
+
+/// 表自身 stretch() height 槽 → margin-box border box px（同上，块轴；横排表
+/// 语境 margin % 依 CB 行内宽 cb_inline_w——CSS2 §8.3）。
 pub(crate) fn resolve_table_stretch_height(
     s: &ComputedStyle,
     cb_h: Option<f32>,
     frame_h: f32,
     cb_inline_w: f32,
 ) -> Option<f32> {
-    let raw = s.stretch_size_slots.as_ref()?.height.as_deref()?;
-    let arg = resolve_stretch_arg_px(raw, cb_h)?;
-    let m = resolve_stretch_margin(&s.margin_top, cb_inline_w) + resolve_stretch_margin(&s.margin_bottom, cb_inline_w);
-    Some((arg - m).max(frame_h))
+    resolve_stretch_height_border_box(s, cb_h, frame_h, cb_inline_w)
+}
+
+/// stretch() height 槽 → 子元素百分比定值链的内容高 px（刀⑭：R695 walk 消费，
+/// CSS2 §10.5 包含块高度）。content ＝ border box − 垂直 frame（padding+border），
+/// box_sizing 两侧同值。
+pub(crate) fn resolve_stretch_slot_height_content(
+    s: &ComputedStyle,
+    cb_h: Option<f32>,
+    frame_h: f32,
+    margin_base: f32,
+) -> Option<f32> {
+    resolve_stretch_height_border_box(s, cb_h, frame_h, margin_base).map(|bb| (bb - frame_h).max(0.0))
 }
 
 /// cell stretch() width 槽 → border box px（css-tables-3 §computing-cell-measures：

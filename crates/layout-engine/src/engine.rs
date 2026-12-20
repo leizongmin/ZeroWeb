@@ -1144,6 +1144,7 @@ impl LayoutEngine {
                 &dom_to_taffy,
                 styles,
                 &intrinsic_for_r695,
+                self.viewport_width,
                 self.viewport_height,
                 matches!(doc.quirks_mode(), zero_dom::QuirksMode::Quirks),
                 &gathered_html_attr_ids,

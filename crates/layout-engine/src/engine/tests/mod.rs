@@ -1271,3 +1271,7 @@ mod rk520g_table_pct_height_pin;
 /// rk520h 刀⑫ stretch() 函数 margin box 拟合钉测（css-sizing-4
 /// §funcdef-width-stretch）。
 mod rk520h_stretch_func_pin;
+
+/// rk514 刀⑭ stretch() height 槽定值链向下传播＋竖排 % margin 基钉测
+///（css-sizing-4 §funcdef-width-stretch + css-writing-modes-3 §5.2）。
+mod rk514_stretch_block_size_chain_pin;
