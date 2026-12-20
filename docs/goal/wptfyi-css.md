@@ -16,6 +16,10 @@
 
 以 [rendering-compat](rendering-compat.md) 和 [CSS testharness 归档](archive/css-testharness-compat.md) 为已有实现和门禁。只对 `css/` 下可计分子测试记账。涉及渲染的修复用 reftest 钉住可观察行为。渲染流已有修复由其继续，遇到共享样式和布局入口先记下归属。 按 [run-rules](../rally/run-rules.md) 处理共享面冲突。有活跃流在同一写面时，先推进独立语料、对账和失败归类。
 
+## 属性元数据与继承参考（2026-12-20）
+
+[CSS 属性元数据单源预研](../research/research-zeroweb-css-property-metadata-2026-12-20.md) 已整理 PropertyDescriptor、宏生成、强类型 ID 与现有槽位的渐进适配，以及默认继承、显式关键词、WAAPI 端点和性能门禁。当前为设计参考，未实施、未运行新增验收，不改变本目标计分。后续从报告 M0／M1 开始，先核验独立夹具和等价迁移，再分别推进属性操作、规范差异与动画上下文；保留 k38353 已完成修复。
+
 ## 里程碑与完成条件
 
 - **DC-1 · 基线与试跑**。按 Grid、Typed OM、Color、Values 重跑分片，区分缺语料、执行截断、断言失败。优先查 Typed OM 348 个文件只记 25 项通过的原因。
