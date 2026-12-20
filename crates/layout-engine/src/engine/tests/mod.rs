@@ -1284,3 +1284,8 @@ mod rk515_stretch_abspos_slot_pin;
 /// 固有贡献面＋min 槽 aspect-ratio 传导入贡献（css-sizing-4 §funcdef-width-stretch
 /// + css-sizing-3 §intrinsic-contribution）。
 mod rk516_stretch_replaced_pin;
+
+/// rk517 刀⑰ stretch() 非 replaced 槽固有贡献探针——width 槽 margin-box arg
+/// 全额入账（min/max-content 同值）＋min/max 槽 clamp＋frame 地板＋% margin →0
+///（css-sizing-4 §intrinsic-contribution + css-sizing-3 §5.1/§5.2）。
+mod rk517_stretch_contribution_pin;

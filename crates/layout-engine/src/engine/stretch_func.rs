@@ -391,3 +391,34 @@ pub(crate) fn resolve_stretch_slot_min_height_border_box(
 pub(crate) fn resolve_cell_stretch_px(raw: &str) -> Option<f32> {
     resolve_stretch_arg_px(raw, None)
 }
+
+/// stretch() min-width 槽 → margin-box border box px（css-sizing-4
+/// §funcdef-width-stretch margin-box 语义，公式与 min-height 槽镜像；刀⑰
+/// intrinsic 贡献 floor 消费——写面捕获后 computed min_width 保留 fallback
+/// Auto，布局侧须走槽解析取值）。None = 槽缺席/内参不定。
+pub(crate) fn resolve_stretch_slot_min_width_border_box(
+    s: &ComputedStyle,
+    cb_w: Option<f32>,
+    frame_w: f32,
+) -> Option<f32> {
+    let raw = s.stretch_size_slots.as_ref()?.min_width.as_deref()?;
+    let arg = resolve_stretch_arg_px(raw, cb_w)?;
+    let m = resolve_stretch_margin(&s.margin_left, cb_w.unwrap_or(0.0))
+        + resolve_stretch_margin(&s.margin_right, cb_w.unwrap_or(0.0));
+    Some((arg - m).max(frame_w))
+}
+
+/// stretch() max-width 槽 → margin-box border box px（同 min-width 槽公式；
+/// 刀⑰ intrinsic 贡献 cap 消费——frame 地板即「border box 不缩到 padding
+/// 以下」）。None = 槽缺席/内参不定。
+pub(crate) fn resolve_stretch_slot_max_width_border_box(
+    s: &ComputedStyle,
+    cb_w: Option<f32>,
+    frame_w: f32,
+) -> Option<f32> {
+    let raw = s.stretch_size_slots.as_ref()?.max_width.as_deref()?;
+    let arg = resolve_stretch_arg_px(raw, cb_w)?;
+    let m = resolve_stretch_margin(&s.margin_left, cb_w.unwrap_or(0.0))
+        + resolve_stretch_margin(&s.margin_right, cb_w.unwrap_or(0.0));
+    Some((arg - m).max(frame_w))
+}

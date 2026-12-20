@@ -1842,6 +1842,37 @@ fn clamp_fit_content_child_contribution(
     base.max(floor.unwrap_or(0.0)).min(cap.unwrap_or(f32::MAX))
 }
 
+/// 刀⑰（css-sizing-4 §intrinsic-contribution + css-sizing-3 §5.1/§5.2）：非
+/// flex/grid 块级子 stretch() 槽固有贡献——width 槽即 definite size（贡献 = 槽
+/// margin-box border box；写面捕获后 computed 宽退 Auto，内容基 raw 是伪影——
+/// rk517 c1 实测 10 应 100）；min/max 槽 clamp 内容贡献（css2 §10.4 冲突序
+/// cap 先 floor 后）。arg − margin（intrinsic 语境无 CB → % margin →0、px 真值
+/// ＝margin_base 0），调用方 with_margins 补回 margin 即 margin-box arg（assert
+/// 「margins included」）；frame 地板＝「border box 不缩到 padding 以下」。
+/// 槽缺席/未启用/内参不定逐项回落（min/max 两模式同值——fixed arg 的两个
+/// 贡献同为槽值，rk517 c2 锚形）。
+fn clamp_stretch_slot_child_contribution(child: &LayoutBox, cs: &ComputedStyle, raw: f32) -> f32 {
+    if !crate::engine::stretch_func::stretch_func_enabled() {
+        return raw;
+    }
+    let Some(slots) = cs.stretch_size_slots.as_ref() else {
+        return raw;
+    };
+    let frame = child.padding_left + child.padding_right + child.border_left + child.border_right;
+    let mut w = if slots.width.is_some() {
+        crate::engine::stretch_func::resolve_table_stretch_width(cs, None, frame).unwrap_or(raw)
+    } else {
+        raw
+    };
+    if let Some(cap) = crate::engine::stretch_func::resolve_stretch_slot_max_width_border_box(cs, None, frame) {
+        w = w.min(cap);
+    }
+    if let Some(floor) = crate::engine::stretch_func::resolve_stretch_slot_min_width_border_box(cs, None, frame) {
+        w = w.max(floor);
+    }
+    w
+}
+
 fn block_intrinsic_width(
     box_node: &LayoutBox,
     doc: &Document,
@@ -2200,7 +2231,10 @@ fn block_intrinsic_width_ex(
             child_intrinsic
         } else {
             child_style.map_or(child_intrinsic, |cs| {
-                clamp_fit_content_child_contribution(child, cs, child_intrinsic, min_mode, doc, styles)
+                let fitted = clamp_fit_content_child_contribution(child, cs, child_intrinsic, min_mode, doc, styles);
+                // 刀⑰：stretch() 槽贡献臂——width 槽 definite 顶替 / min/max 槽
+                // clamp（含 fit-content 公式值；specified 级约束在公式之后）。
+                clamp_stretch_slot_child_contribution(child, cs, fitted)
             })
         };
         // R5060（css-sizing-4 §5.2 + csswg#5257）：block 子 aspect-ratio + min-height 的
