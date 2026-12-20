@@ -28626,6 +28626,11 @@
   // init dict IDL 转换维持 M3-S2 语义（unrestricted double → Number/NaN→0、boolean →
   // Boolean、大小写敏感键）。
   function ProgressEvent(type, options = undefined) {
+    // 刀xhridl：WebIDL 有 [Constructor] 接口 [[Call]] 恒抛（idlharness interface-object
+    // 裸调断言面）。
+    if (new.target === undefined) {
+      throw new TypeError("Failed to construct 'ProgressEvent': Please use the 'new' operator");
+    }
     var ev = _makeEvent(type, options);
     Object.setPrototypeOf(ev, ProgressEvent.prototype);
     var opts = options || {};
@@ -28641,7 +28646,9 @@
     return ev;
   }
   ProgressEvent.prototype = Object.create(Event.prototype);
-  ProgressEvent.prototype.constructor = ProgressEvent;
+  // 刀xhridl：原型 constructor own {w:true,e:false,c:true}（WebIDL
+  // §interface-prototype-object——直赋 enumerable:true 不过断言）。
+  Object.defineProperty(ProgressEvent.prototype, 'constructor', { value: ProgressEvent, writable: true, enumerable: false, configurable: true });
   // 接口原型 @@toStringTag（WebIDL 接口原型对象标记——'[object ProgressEvent]' class
   // string；own 可配置定义同 T42 part03/part05 收口：core-js defineBuiltIn 臂可重定义）。
   // https://webidl.spec.whatwg.org/#interface-prototype-object
@@ -28649,15 +28656,19 @@
     { value: 'ProgressEvent', configurable: true });
   ['lengthComputable', 'loaded', 'total', 'bubbles', 'cancelable'].forEach(function (name) {
     var store = '_zw' + name.charAt(0).toUpperCase() + name.slice(1);
-    Object.defineProperty(ProgressEvent.prototype, name, {
+    var _zwPeGet = function () {
       // WebIDL attribute getter：this 非本接口实例（如 prototype 自身）→ TypeError
       //（progressevent-interface attribute 面的 brand check）。
-      get: function () {
-        if (!(this instanceof ProgressEvent)) {
-          throw new TypeError('Illegal invocation');
-        }
-        return this[store];
-      },
+      if (!(this instanceof ProgressEvent)) {
+        throw new TypeError('Illegal invocation');
+      }
+      return this[store];
+    };
+    // 刀xhridl：getter 具名（WebIDL attribute 访问器 SetFunctionName 'get X'——
+    // idlharness getter name 断言面）。
+    Object.defineProperty(_zwPeGet, 'name', { value: 'get ' + name });
+    Object.defineProperty(ProgressEvent.prototype, name, {
+      get: _zwPeGet,
       enumerable: true,
       configurable: true,
     });
@@ -31619,6 +31630,65 @@
     for (var wi = 0; wi < _zwWorkerInterfaces.length; wi++) {
       var iname = _zwWorkerInterfaces[wi];
       if (globalThis[iname] !== undefined && wctx[iname] === undefined) wctx[iname] = globalThis[iname];
+    }
+    // 刀k470-x（wptfyi-net xhr/idl）：worker 脸 XMLHttpRequest 独立构造器形——
+    // responseXML 为 [Exposed=Window]（https://xhr.spec.whatwg.org/#dom-xmlhttprequest-responsexml），
+    // 共享构造器直镜像（上方列表 XHR 名）令 worker 脸 idlharness 非暴露成员断言落 F
+    // （test_members 接口对象/原型 `in` 链＋test_interface_of 实例 `in` 链）。按
+    // worker-FormData 先例给独立形：sibling 原型逐 own 复制共享形（仅摘 responseXML，
+    // 含 symbol 键——toStringTag 直染面）＋[[Prototype]] 接共享 XHRET 双面（接口
+    // 对象/原型两链与 wscChain 边表同形），构造器 Reflect.construct 透明重建
+    // （newTarget=本形——槽/brand/操作共享，instanceof 与 primary interface 双向成立）。
+    if (typeof wctx.XMLHttpRequest === 'function' && wctx.XMLHttpRequestEventTarget !== undefined) {
+      var _zwWxhShared = wctx.XMLHttpRequest;
+      var _zwWxhCtor = function XMLHttpRequest() {
+        // 裸调门（WebIDL §3.6.2 接口对象 [[Call]] 恒抛——idlharness「didn't throw
+        // TypeError when called as a function」面；Reflect.construct 直通会绕开
+        // 共享构造器的 new.target 门，须在本形复刻）。
+        if (new.target === undefined) {
+          throw new TypeError("Failed to construct 'XMLHttpRequest': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
+        }
+        return Reflect.construct(_zwWxhShared, arguments, _zwWxhCtor);
+      };
+      var _zwWxhProto = Object.create(Object.getPrototypeOf(_zwWxhShared.prototype));
+      var _zwWxhNames = Object.getOwnPropertyNames(_zwWxhShared.prototype);
+      for (var _zwWxhI = 0; _zwWxhI < _zwWxhNames.length; _zwWxhI++) {
+        if (_zwWxhNames[_zwWxhI] === 'responseXML') continue;
+        try {
+          Object.defineProperty(_zwWxhProto, _zwWxhNames[_zwWxhI],
+            Object.getOwnPropertyDescriptor(_zwWxhShared.prototype, _zwWxhNames[_zwWxhI]));
+        } catch (_eWxhP) {}
+      }
+      var _zwWxhSyms = Object.getOwnPropertySymbols(_zwWxhShared.prototype);
+      for (var _zwWxhJ = 0; _zwWxhJ < _zwWxhSyms.length; _zwWxhJ++) {
+        try {
+          Object.defineProperty(_zwWxhProto, _zwWxhSyms[_zwWxhJ],
+            Object.getOwnPropertyDescriptor(_zwWxhShared.prototype, _zwWxhSyms[_zwWxhJ]));
+        } catch (_eWxhS) {}
+      }
+      try {
+        Object.defineProperty(_zwWxhProto, 'constructor',
+          { value: _zwWxhCtor, writable: true, enumerable: false, configurable: true });
+      } catch (_eWxhC) {}
+      try { Object.setPrototypeOf(_zwWxhCtor, wctx.XMLHttpRequestEventTarget); } catch (_eWxhL) {}
+      // 接口对象面 own 逐键复制——常量（part06 _lockConsts {w:false,e:true,c:false}
+      // 双面 own）＋name/length 描述符（idlharness assert {w:false,e:false,c:true}
+      // 与新函数缺省形不同）；prototype 槽除外（下方特装）。原型侧常量断言
+      // （idlharness test_member_const 尾段 getOwnPropertyDescriptor 读接口对象，
+      // 非 prototype）缺此处即连锁崩。
+      var _zwWxhINames = Object.getOwnPropertyNames(_zwWxhShared);
+      for (var _zwWxhK = 0; _zwWxhK < _zwWxhINames.length; _zwWxhK++) {
+        if (_zwWxhINames[_zwWxhK] === 'prototype') continue;
+        try {
+          Object.defineProperty(_zwWxhCtor, _zwWxhINames[_zwWxhK],
+            Object.getOwnPropertyDescriptor(_zwWxhShared, _zwWxhINames[_zwWxhK]));
+        } catch (_eWxhI) {}
+      }
+      try {
+        Object.defineProperty(_zwWxhCtor, 'prototype',
+          { value: _zwWxhProto, writable: false, enumerable: false, configurable: false });
+      } catch (_eWxhPr) {}
+      wctx.XMLHttpRequest = _zwWxhCtor;
     }
     // 刀k295（wptfyi-html）F6：worker 世界 Atomics 影子——主域 wait 已 wrap（window
     // agent [[CanBlock]] false 对 SAB 抛 TypeError，part01 Atomics.wait 臂），worker

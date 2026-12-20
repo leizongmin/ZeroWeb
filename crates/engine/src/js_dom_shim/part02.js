@@ -4278,8 +4278,14 @@
   // ——submitter 校验（非 submit 按钮 → TypeError；非本 form 属主 → NotFoundError）+
   // submitter 条目按树序插入（image 按钮 → name.x/name.y）+ 'formdata' 事件派发
   //（FormDataEvent——e.formData 可变、构造结果≠事件对象、重入构造 → InvalidStateError）。
-  globalThis.FormData = globalThis.FormData || function FormData(form, submitter) {
-    if (!(this instanceof FormData)) return new FormData(form, submitter);
+  globalThis.FormData = globalThis.FormData || function FormData(form = undefined, submitter = undefined) {
+    // 刀xhridl：WebIDL 有 [Constructor] 接口 [[Call]] 恒抛 TypeError
+    //（idlharness「interface object didn't throw TypeError when called as a
+    // function」面；旧 `return new FormData(...)` 宽容形不合规）。默认参使
+    // length = minOverloadLength（双参皆 optional → 0）。
+    if (!(this instanceof FormData)) {
+      throw new TypeError("Failed to construct 'FormData': Please use the 'new' operator");
+    }
     this._p = [];
     if (form == null) {
       if (form === undefined) {
@@ -4549,7 +4555,13 @@
     }
   };
   globalThis.FormData.prototype = {
-    append: function (name, value, filename) {
+    // 刀xhridl：操作函数 WebIDL 形——length = 必选形参个数（append/set 双重载最短
+    // 必选 = 2、其余 1；forEach 可选 thisArg 降 length 1——iterable 断言面）＋实参
+    // 少于必选 → TypeError（「too few arguments must throw TypeError」面）。
+    append: function (name, value, filename = undefined) {
+      if (arguments.length < 2) {
+        throw new TypeError("Failed to execute 'append' on 'FormData': 2 arguments required, but only " + arguments.length + " present.");
+      }
       // net-api M4-S19：filename 仅对 Blob 值合法——非 Blob 值带 filename → TypeError
       //（spec append 步骤；testFormDataAppendToFormString/WrongPlatformObject 面）。
       if (filename != null && !(value instanceof Blob)) {
@@ -4558,26 +4570,41 @@
       this._p.push(_zwFdEntry(name, value, filename));
     },
     delete: function (name) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'delete' on 'FormData': 1 argument required, but only " + arguments.length + " present.");
+      }
       name = String(name);
       this._p = this._p.filter(function (e) { return e[0] !== name; });
     },
     get: function (name) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'get' on 'FormData': 1 argument required, but only " + arguments.length + " present.");
+      }
       name = String(name);
       for (var i = 0; i < this._p.length; i++) if (this._p[i][0] === name) return this._p[i][1];
       return null;
     },
     getAll: function (name) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'getAll' on 'FormData': 1 argument required, but only " + arguments.length + " present.");
+      }
       name = String(name);
       var r = [];
       for (var i = 0; i < this._p.length; i++) if (this._p[i][0] === name) r.push(this._p[i][1]);
       return r;
     },
     has: function (name) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'has' on 'FormData': 1 argument required, but only " + arguments.length + " present.");
+      }
       name = String(name);
       for (var i = 0; i < this._p.length; i++) if (this._p[i][0] === name) return true;
       return false;
     },
-    set: function (name, value, filename) {
+    set: function (name, value, filename = undefined) {
+      if (arguments.length < 2) {
+        throw new TypeError("Failed to execute 'set' on 'FormData': 2 arguments required, but only " + arguments.length + " present.");
+      }
       // net-api M4-S20：filename 仅对 Blob 值合法（set 同 append——set-formelement 面）。
       if (filename != null && !(value instanceof Blob)) {
         throw new TypeError("Failed to execute 'set' on 'FormData': parameter 2 is not of type 'Blob'");
@@ -4593,8 +4620,8 @@
       this._p = out;
     },
     // net-api M4-S20：forEach 走迭代器（WebIDL live 语义——迭代中 delete 的移位跳过面
-    // 与 entries 迭代一致）。
-    forEach: function (cb, thisArg) {
+    // 与 entries 迭代一致）。刀xhridl：thisArg optional → length 1（iterable 断言面）。
+    forEach: function (cb, thisArg = undefined) {
       var it = this.entries();
       var r = it.next();
       while (!r.done) {
@@ -4683,9 +4710,20 @@
     }
   };
   // 自身可迭代（for (const [k,v] of formData)）：[Symbol.iterator] → entries。
+  // 刀xhridl：WebIDL value pairs iterator——@@iterator {writable:true,
+  // enumerable:false, configurable:true} 且值恒等 entries（iterable 断言面）。
   if (typeof Symbol !== 'undefined') {
-    globalThis.FormData.prototype[Symbol.iterator] = globalThis.FormData.prototype.entries;
+    Object.defineProperty(globalThis.FormData.prototype, Symbol.iterator, {
+      value: globalThis.FormData.prototype.entries, writable: true, enumerable: false, configurable: true,
+    });
   }
+  // 刀xhridl：接口对象/原型对象槽形（WebIDL §interface-object/§interface-prototype-
+  // object）——全局槽 {w:true,e:false,c:true}（旧形直赋 enumerable:true）；prototype
+  // 槽 {w:false,e:false,c:false}；原型 constructor own {w:true,e:false,c:true}
+  //（字面量原型无 own constructor——继承 Object.prototype.constructor 不过 own 判定）。
+  Object.defineProperty(globalThis, 'FormData', { value: globalThis.FormData, writable: true, enumerable: false, configurable: true });
+  Object.defineProperty(globalThis.FormData, 'prototype', { value: globalThis.FormData.prototype, writable: false, enumerable: false, configurable: false });
+  Object.defineProperty(globalThis.FormData.prototype, 'constructor', { value: globalThis.FormData, writable: true, enumerable: false, configurable: true });
 
   // Headers——HTTP 头集合（fetch / Service Worker / header-map 高频）。镜像 FormData pair-store
   // 模式，但**header name 小写归一**（spec：name 不区分大小写，规范化为小写）+ **多值 append 用
@@ -19973,6 +20011,11 @@
     _ZW_XHR_AUTH_SESSIONS[_zwUrlOrigin(reqUrl)] = { user: reqUser || '', pass: reqPass || '' };
     return authVal;
   }
-  globalThis.XMLHttpRequest = function() {
+  globalThis.XMLHttpRequest = function XMLHttpRequest() {
+    // 刀xhridl：WebIDL 有 [Constructor] 接口 [[Call]] 恒抛（idlharness interface-object
+    // 裸调断言面；命名函数表达式供接口对象 name 断言）。
+    if (new.target === undefined) {
+      throw new TypeError("Failed to construct 'XMLHttpRequest': Please use the 'new' operator");
+    }
     var self = this;
-    self.readyState = 0;
+    self._zwReadyState = 0;

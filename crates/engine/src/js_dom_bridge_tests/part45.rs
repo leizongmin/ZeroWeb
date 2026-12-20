@@ -706,6 +706,133 @@ fn test_t8k_websocket_idl_inherited_attributes() {
     );
 }
 
+// xhr/idlharness 刀钉测（2026-12-20）——XMLHttpRequestEventTarget 抽象基接口装设
+// ＋XHR/Upload 双层链细化＋XHR 属性簇 own→原型访问器迁移＋操作 arity 门＋
+// FormData/ProgressEvent 接口对象形。断言面（idlharness.js 逐函数核对）：
+// ①接口对象三段式（descriptor {w:true,e:false,c:true}、裸调/new 双臂、length、
+//   name、ctor 链 [[Prototype]] ← 父接口对象——WebIDL §3.6.3）；
+// ②接口原型对象（prototype 槽 {w:false,e:false,c:false}、constructor own
+//   {w:true,e:false,c:true}、原型链 ← 父接口原型、无 own @@unscopables）；
+// ③属性 assert_inherits 形（非 own＋链可达）＋访问器具名品牌门（'get X' length 0、
+//   'set X' length 1、readonly 无 setter、wrong-this 恒 TypeError）；
+// ④FormData/ProgressEvent 裸调抛＋length 0/1＋操作 too-few 抛＋@@iterator 非枚举。
+// https://xhr.spec.whatwg.org/#interface-xmlhttprequest
+// https://webidl.spec.whatwg.org/#interface-object
+#[test]
+fn test_t8k_xhr_idl_interface_shape() {
+    let mut sandbox = ws45_sandbox!();
+    sandbox
+        .execute("globalThis.__x1 = new XMLHttpRequest(); globalThis.__up = globalThis.__x1.upload; globalThis.__fd = new FormData();")
+        .unwrap();
+    // 接口对象形：三接口（XHR/XHRET/Upload）＋FormData 全局槽形、裸调抛、length、
+    // ctor 链（XHRET←EventTarget、Upload/XHR←XHRET）、原型链（XHRET.prototype←
+    // EventTarget.prototype、Upload/XHR.prototype←XHRET.prototype）、prototype 槽锁、
+    // XHRET 无 own @@unscopables、Upload.prototype 无 own EventTarget 三方法。
+    assert_eq!(
+        sandbox
+            .execute(
+                "function throwsT(f) { try { f(); return 'no'; } catch (e) {\
+                   return e instanceof TypeError ? 'yes' : 'wrong:' + e; } }\
+                 function ndesc(n) { return Object.getOwnPropertyDescriptor(globalThis, n); }\
+                 [ndesc('XMLHttpRequest').enumerable, ndesc('XMLHttpRequestEventTarget').enumerable,\
+                  ndesc('XMLHttpRequestUpload').enumerable, ndesc('FormData').enumerable,\
+                  throwsT(function() { XMLHttpRequest(); }),\
+                  throwsT(function() { XMLHttpRequestEventTarget(); }),\
+                  throwsT(function() { new XMLHttpRequestEventTarget(); }),\
+                  throwsT(function() { XMLHttpRequestUpload(); }),\
+                  throwsT(function() { new XMLHttpRequestUpload(); }),\
+                  throwsT(function() { FormData(); }),\
+                  throwsT(function() { ProgressEvent('t'); }),\
+                  XMLHttpRequest.length, XMLHttpRequestEventTarget.length, XMLHttpRequestUpload.length, FormData.length,\
+                  XMLHttpRequest.name, XMLHttpRequestEventTarget.name, XMLHttpRequestUpload.name,\
+                  Object.getPrototypeOf(XMLHttpRequestEventTarget) === globalThis.EventTarget,\
+                  Object.getPrototypeOf(XMLHttpRequestUpload) === XMLHttpRequestEventTarget,\
+                  Object.getPrototypeOf(XMLHttpRequest) === XMLHttpRequestEventTarget,\
+                  Object.getPrototypeOf(XMLHttpRequestEventTarget.prototype) === globalThis.EventTarget.prototype,\
+                  Object.getPrototypeOf(XMLHttpRequestUpload.prototype) === XMLHttpRequestEventTarget.prototype,\
+                  Object.getPrototypeOf(XMLHttpRequest.prototype) === XMLHttpRequestEventTarget.prototype,\
+                  Object.getOwnPropertyDescriptor(XMLHttpRequest, 'prototype').writable,\
+                  Object.getOwnPropertyDescriptor(XMLHttpRequestEventTarget, 'prototype').writable,\
+                  !Object.getOwnPropertyDescriptor(XMLHttpRequestEventTarget.prototype, Symbol.unscopables) ? 'noscope' : 'has-unscopables',\
+                  XMLHttpRequest.prototype.hasOwnProperty('addEventListener') ? 'own' : 'chain',\
+                  XMLHttpRequestUpload.prototype.hasOwnProperty('addEventListener') ? 'own' : 'chain',\
+                  Object.getPrototypeOf(globalThis.__up) === XMLHttpRequestUpload.prototype,\
+                  Object.getPrototypeOf(ProgressEvent) === globalThis.Event].join(':')"
+            )
+            .unwrap()
+            .value,
+        "false:false:false:false:yes:yes:yes:yes:yes:yes:yes:0:0:0:0:XMLHttpRequest:XMLHttpRequestEventTarget:XMLHttpRequestUpload:true:true:true:true:true:true:false:false:noscope:chain:chain:true:true"
+    );
+    // 属性 assert_inherits 形（11 属性非 own＋链可达）＋on* 迁挂（7 名 own 于
+    // XHRET.prototype、撤于 XHR.prototype；onreadystatechange 留 XHR.prototype）＋
+    // 访问器描述符形（getter 具名/readonly 无 setter/RW setter 具名 length 1）＋
+    // 品牌门（原型直读与 this={} 必抛）＋新实例取值形。
+    assert_eq!(
+        sandbox
+            .execute(
+                "function inherits(o, k) {\
+                   return (!Object.prototype.hasOwnProperty.call(o, k) && (k in o)) ? '1' : '0';\
+                 }\
+                 var x = globalThis.__x1;\
+                 ['readyState','status','statusText','response','responseURL','responseText',\
+                  'responseXML','responseType','timeout','withCredentials','upload',\
+                  'onreadystatechange']\
+                   .map(function(k) { return inherits(x, k); }).join('') + '|' +\
+                 inherits(globalThis.__up, 'onload') + '|' +\
+                 XMLHttpRequestEventTarget.prototype.hasOwnProperty('onload') + ':' +\
+                 XMLHttpRequest.prototype.hasOwnProperty('onload') + ':' +\
+                 XMLHttpRequest.prototype.hasOwnProperty('onreadystatechange') + '|' +\
+                 Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'readyState').get.name + ':' +\
+                 (Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'readyState').set === undefined ? 'ro' : 'rw') + ':' +\
+                 Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'timeout').set.name + ':' +\
+                 Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'timeout').set.length + '|' +\
+                 function() { try { XMLHttpRequest.prototype.readyState; return 'no'; } catch (e) {\
+                   return e instanceof TypeError ? 'yes' : 'wrong'; } }() + ':' +\
+                 function() { try { XMLHttpRequestEventTarget.prototype.onload; return 'no'; } catch (e) {\
+                   return e instanceof TypeError ? 'yes' : 'wrong'; } }() + ':' +\
+                 function() { try { Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'status').get.call({}); return 'no'; } catch (e) {\
+                   return e instanceof TypeError ? 'yes' : 'wrong'; } }() + '|' +\
+                 [x.readyState, x.status, x.statusText, x.response, x.responseURL, x.responseText,\
+                  x.responseXML, x.responseType, x.timeout, x.withCredentials,\
+                  globalThis.__up instanceof XMLHttpRequestUpload].join(':') + '|' +\
+                 (function() { x.open('GET', 'http://example.com/p'); return x.readyState; })()"
+            )
+            .unwrap()
+            .value,
+        "111111111111|1|true:false:true|get readyState:ro:set timeout:1|yes:yes:yes|0:0:::::::0:false:true|1"
+    );
+    // 行为面回归钉：on* 属性 setter/getter 往返、timeout sync 门（独立 sync XHR——
+    // open(…, false) 后 setter 抛 InvalidAccessError）、responseText 门
+    //（responseType='json' 态读抛 InvalidStateError）、responseType 状态机（枚举外
+    // 忽略）、FormData 操作形（append length 2、too-few 抛、@@iterator 非枚举恒等
+    // entries、原型 constructor own 非枚举）。
+    assert_eq!(
+        sandbox
+            .execute(
+                "var x = globalThis.__x1, fd = globalThis.__fd, x2 = new XMLHttpRequest();\
+                 x2.open('GET', 'http://example.com/q', false);\
+                 var o = {}; try { x2.timeout = 1; } catch (e) { o.sync = e.name; }\
+                 x.timeout = 25; var t0 = x.timeout;\
+                 x.onreadystatechange = function() {}; var rs = x.onreadystatechange;\
+                 x.responseText = 'zz';\
+                 x.responseType = 'bogus'; var rtb = x.responseType;\
+                 x.responseType = 'json'; var rj = x.responseType;\
+                 var rtErr = ''; try { x.responseText; } catch (e) { rtErr = e.name; }\
+                 var aLen = FormData.prototype.append.length;\
+                 var aFew = ''; try { fd.append('only-name'); } catch (e) { aFew = e instanceof TypeError ? 'T' : 'W'; }\
+                 var gFew = ''; try { fd.get(); } catch (e) { gFew = e instanceof TypeError ? 'T' : 'W'; }\
+                 var itDesc = Object.getOwnPropertyDescriptor(FormData.prototype, Symbol.iterator);\
+                 var cDesc = Object.getOwnPropertyDescriptor(FormData.prototype, 'constructor');\
+                 [t0, o.sync || 'none', typeof rs, rtb, rj, rtErr, aLen, aFew, gFew,\
+                  itDesc.enumerable, itDesc.value === FormData.prototype.entries,\
+                  cDesc.enumerable, cDesc.value === FormData].join(':')"
+            )
+            .unwrap()
+            .value,
+        "25:InvalidAccessError:function::json:InvalidStateError:2:T:T:false:true:false:true"
+    );
+}
+
 // 宿主缺失（webview 未配置 / 裸 engine-reftest 环境）：构造不抛 ReferenceError，异步
 // fail the connection——error + close(1006, wasClean=false)（HTML spec fail the
 // WebSocket connection 语义）。

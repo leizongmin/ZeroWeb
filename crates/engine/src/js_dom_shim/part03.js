@@ -1,40 +1,18 @@
-    self.status = 0;
-    self.statusText = '';
-    // 刀xhre-rxml：responseText/responseXML 换 accessor（xhr.spec getter 门——
-    // responseText 仅 ''/text 态可读、responseXML 仅 ''/document 态可读，其余
-    // InvalidStateError：non-document-types 页五腿）。赋值面走 setter 存内部槽，
-    // 读门零触碰（''/'text'/'document' 态既有读面恒等）。
+    self._zwStatus = 0;
+    self._zwStatusText = '';
+    // 刀xhridl：responseText/responseXML/response/responseURL/status 族迁**原型**
+    // 访问器（idlharness 属性断言面——own 属性不满足 assert_inherits、readonly
+    // 须原型 getter-only 具名品牌门形；访问器本体见 T43 后属性装配块）。实例只
+    // 留 _zw* 私有数据槽；内部写点（init/open 重置/pump/清场）同步改槽，读点经
+    // 原型 getter 透传恒等。
     //   https://xhr.spec.whatwg.org/#the-responsetext-attribute
     //   https://xhr.spec.whatwg.org/#the-responsexml-attribute
-    var _zwXhrRtVal = '';
-    Object.defineProperty(self, 'responseText', {
-      get: function () {
-        var rt = self._zwXhrResponseType || '';
-        if (rt !== '' && rt !== 'text') {
-          throw new (globalThis.DOMException || Error)(
-            'responseText is only available if responseType is "" or "text".', 'InvalidStateError');
-        }
-        return _zwXhrRtVal;
-      },
-      set: function (v) { _zwXhrRtVal = v; },
-      configurable: true,
-    });
-    self.response = '';
-    self.responseURL = '';
-    self.responseType = '';
-    var _zwRxVal = null;
-    Object.defineProperty(self, 'responseXML', {
-      get: function () {
-        var rt = self._zwXhrResponseType || '';
-        if (rt !== '' && rt !== 'document') {
-          throw new (globalThis.DOMException || Error)(
-            'responseXML is only available if responseType is "" or "document".', 'InvalidStateError');
-        }
-        return _zwRxVal;
-      },
-      set: function (v) { _zwRxVal = v; },
-      configurable: true,
-    });
+    self._zwXhrRtVal = '';
+    self._zwRespVal = '';
+    self._zwResponseURL = '';
+    self._zwXhrResponseType = '';
+    self._zwRxVal = null;
+    self._zwReadyState = 0;
     self._et_listeners = {};
     self._zwXhrMethod = 'GET';
     self._zwReqGen = 0;
@@ -45,32 +23,7 @@
     // sync XHR（document 语境）→ InvalidAccessError（刀xhre-sprn 错型订正，旧
     // InvalidStateError 与 timeout-sync 页 assert_throws_dom 判据相悖）；async
     // 任意态可设/可中途改）。
-    var _zwTimeoutMs = 0;
-    Object.defineProperty(self, 'timeout', {
-      get: function () { return _zwTimeoutMs; },
-      set: function (v) {
-        if (self._zwXhrAsync === false) {
-          throw new (globalThis.DOMException || Error)(
-            'The object does not support the operation.', 'InvalidAccessError');
-        }
-        var n = Number(v);
-        _zwTimeoutMs = isNaN(n) || n < 0 ? 0 : n;
-        // net-api M5-S10：send() 进行中改值 → 重排计时器（spec timeout setter——
-        // deadline = send 起点 + 新值，剩余 = 新值 − 已流逝；已过 → 立即异步 fire；
-        // 0 = 禁用 → 仅解除待发计时器）。旧计时器经 token 失效（runner stub
-        // clearTimeout 为 no-op，不依赖移除；fire 闭包 gen/aborted/readyState 守卫
-        // 兜底迟到旧火）。
-        if (self._zwXhrSent && self._zwXhrAsync) {
-          if (_zwTimeoutMs === 0) {
-            self._zwTimeoutToken = (self._zwTimeoutToken || 0) + 1;
-          } else if (typeof self._zwArmTimeout === 'function') {
-            self._zwArmTimeout(_zwTimeoutMs - (Date.now() - (self._zwSendEpoch || Date.now())));
-          }
-        }
-      },
-      enumerable: true,
-      configurable: true,
-    });
+    self._zwTimeoutMs = 0;
     // net-api M5-S10：timeout 计时器重挂——token 单调递增使前序待发计时器全部失活
     //（重挂/禁用双语义）；remaining ≤ 0 → 0ms 异步 fire（不阻塞 setter）。
     self._zwArmTimeout = function (remaining) {
@@ -82,24 +35,14 @@
         fire();
       }, Math.max(0, remaining));
     };
-    var _zwWithCreds = false;
-    Object.defineProperty(self, 'withCredentials', {
-      get: function () { return _zwWithCreds; },
-      set: function (v) {
-        // spec：state 非 UNSENT/OPENED，**或 send() flag 已置** → InvalidStateError。
-        if ((self.readyState !== 0 && self.readyState !== 1) || self._zwXhrSent) {
-          throw new (globalThis.DOMException || Error)(
-            'The object is in an invalid state.', 'InvalidStateError');
-        }
-        _zwWithCreds = Boolean(v);
-      },
-      enumerable: true,
-      configurable: true,
-    });
+    self._zwWithCreds = false;
     // net-api M4-S16/M4-S21：xhr.upload（XMLHttpRequestUpload 全局类实例——spec §7.2；
-    // 全局类供 `e.target instanceof XMLHttpRequestUpload` 事件序记录面）。
-    self._zwUpload = new globalThis.XMLHttpRequestUpload();
-    self.upload = self._zwUpload;
+    // 全局类供 `e.target instanceof XMLHttpRequestUpload` 事件序记录面）。upload 属性
+    // 为原型 getter-only（[SameObject]——刀xhridl 迁原型，own 写点撤除）；upload 实例
+    // 经 _zwAllowUploadCtor 通行证构造（spec 无 [Constructor]——外部 new/裸调恒抛，
+    // 门在 Upload ctor 定义处）。
+    _zwAllowUploadCtor = true;
+    try { self._zwUpload = new globalThis.XMLHttpRequestUpload(); } finally { _zwAllowUploadCtor = false; }
     self._zwXhrUrl = '';
     self._zwXhrHeaders = {};
     self._zwXhrHeaderCase = {}; // M2-S10：lowername -> 首见原始大小写（请求 wire 出口保 case）
@@ -128,7 +71,7 @@
       }
     }
     function changeReadyState(state) {
-      self.readyState = state;
+      self._zwReadyState = state;
       fire('readystatechange');
     }
     // net-api M4-S21：upload listener flag 探测（spec send 步骤 5——upload 对象上有
@@ -334,7 +277,7 @@
       //（xhr.spec open 步骤——synconmain「calling open() after timeout is set
       // must throw」面；刀xhre-sprn 错型订正 InvalidStateError → InvalidAccessError，
       // timeout-sync 页第二腿 assert_throws_dom 判据）。
-      if (!self._zwXhrAsync && _zwTimeoutMs > 0 && typeof window !== 'undefined') {
+      if (!self._zwXhrAsync && self._zwTimeoutMs > 0 && typeof window !== 'undefined') {
         throw new (globalThis.DOMException || Error)(
           'The object does not support the operation.', 'InvalidAccessError');
       }
@@ -380,11 +323,11 @@
       // net-api M5-S11：open() 重置响应（xhr.spec §the open()-method——response 置
       // network error，响应面全清——getallresponseheaders-after-reuse「复用对象不得
       // 返回上一响应的头」面）。
-      self.status = 0;
-      self.statusText = '';
-      self.responseText = '';
-      self.response = '';
-      self.responseURL = '';
+      self._zwStatus = 0;
+      self._zwStatusText = '';
+      self._zwXhrRtVal = '';
+      self._zwRespVal = '';
+      self._zwResponseURL = '';
       self._zwXhrResponseHeaders = {};
       // net-api M4-S21：open() 步骤 11——upload listener 置 false（upload 完成标记同随
       // send 重置）。
@@ -402,24 +345,6 @@
       // 派发（其余状态迁移语义不变）。
       if (self.readyState !== 1) changeReadyState(1);
     };
-    // net-api M3-S2：responseType 状态机（xhr.spec §4.6.6）——枚举外忽略（nosuchtype 面）；
-    // LOADING/DONE → InvalidStateError；sync 标记 + OPENED → InvalidAccessError。
-    var _ZW_XHR_RT_ENUM = { '': 1, 'text': 1, 'json': 1, 'arraybuffer': 1, 'blob': 1, 'document': 1 };
-    Object.defineProperty(self, 'responseType', {
-      get: function () { return self._zwXhrResponseType || ''; },
-      set: function (v) {
-        v = String(v);
-        if (!_ZW_XHR_RT_ENUM[v]) return;
-        if (self.readyState === 3 || self.readyState === 4) {
-          throw new (globalThis.DOMException || Error)('responseType cannot be set after LOADING/DONE.', 'InvalidStateError');
-        }
-        if (self._zwXhrAsync === false && self.readyState === 1) {
-          throw new (globalThis.DOMException || Error)('responseType cannot be set on a sync XHR at OPENED.', 'InvalidAccessError');
-        }
-        self._zwXhrResponseType = v;
-      },
-      configurable: true
-    });
     // net-api M3-S2：overrideMimeType（xhr.spec §4.6.5）——LOADING/DONE → InvalidStateError；
     // MIME parse 失败 → text/plain 回落；charset 参数 → 响应解码覆盖。
     self.overrideMimeType = function(mime) {
@@ -748,10 +673,10 @@
       if (self._zwXhrAborted) return;
       if (!response || response.status === 0 || response.type === 'error') {
         self._zwXhrSent = false; // request error steps 步骤 2：send() invoked 撤销
-        self.status = 0;
-        self.statusText = '';
-        self.responseText = '';
-        self.response = '';
+        self._zwStatus = 0;
+        self._zwStatusText = '';
+        self._zwXhrRtVal = '';
+        self._zwRespVal = '';
         changeReadyState(4);
         // net-api M4-S21：request error steps 步骤 6——upload error/loadend（门控同上）。
         if (self._zwHadBody && self._zwUploadListener && self._zwUpload) {
@@ -766,9 +691,9 @@
         fireP('loadend', 0, 0, false);
         return;
       }
-      self.status = response.status | 0;
-      self.statusText = String(response.statusText || '');
-      self.responseURL = String(response.url || self._zwXhrUrl || '');
+      self._zwStatus = response.status | 0;
+      self._zwStatusText = String(response.statusText || '');
+      self._zwResponseURL = String(response.url || self._zwXhrUrl || '');
       self._zwXhrResponseHeaders = {};
       if (response.headers && typeof response.headers.forEach === 'function') {
         response.headers.forEach(function(value, name) {
@@ -805,17 +730,17 @@
       // steps（响应全清 + rs4 + error/loadend (0,0,false)——「clear response on bad
       // chunk」+ event-error「zeros」面）。同步路径在 send 调用点直接抛 NetworkError。
       if (self._zwXhrAsync && response._bodyErrorAfter != null) {
-        self.responseText = _zwXhrDecode(bytes.slice(0, response._bodyErrorAfter | 0), sniffProlog);
+        self._zwXhrRtVal = _zwXhrDecode(bytes.slice(0, response._bodyErrorAfter | 0), sniffProlog);
         changeReadyState(3);
         var bcGen = self._zwReqGen;
         setTimeout(function () {
           if (bcGen !== self._zwReqGen || self._zwXhrAborted) return;
           self._zwXhrSent = false; // request error steps 步骤 2：send() invoked 撤销
-          self.status = 0;
-          self.statusText = '';
-          self.responseText = '';
-          self.response = '';
-          self.responseURL = '';
+          self._zwStatus = 0;
+          self._zwStatusText = '';
+          self._zwXhrRtVal = '';
+          self._zwRespVal = '';
+          self._zwResponseURL = '';
           self._zwXhrResponseHeaders = {};
           changeReadyState(4);
           if (self._zwHadBody && self._zwUploadListener && self._zwUpload) {
@@ -832,12 +757,12 @@
         return;
       }
       var text = _zwXhrDecode(bytes, sniffProlog);
-      self.responseText = text;
+      self._zwXhrRtVal = text;
       // 刀xhre-sprn：''/text 态 response 同步补写（xhr.spec #the-response-attribute
       // getter——responseType '' or "text" 时返回 responseText 同值；旧实现只写
       // responseText，response 槽留空——response-invalid-responsetype 页
       // assert_equals(client.response, 'bottom\n') 面根因）。
-      self.response = text;
+      self._zwRespVal = text;
       // 刀wptfyi-dc2：responseXML 延迟兑现槽——spec set a document response 属
       // handle response end-of-body（rs(3) 后、rs(4) 前写入），LOADING 帧
       // responseXML 须保持 null（abort-during-loading「rs(3) handler 内
@@ -853,7 +778,7 @@
         // https://encoding.spec.whatwg.org/#utf-8-decode
         var parsedJson = null;
         try { parsedJson = JSON.parse(new TextDecoder().decode(bytes)); } catch (_eXhrJson) {}
-        self.response = parsedJson;
+        self._zwRespVal = parsedJson;
       } else if (rt === 'arraybuffer') {
         // 刀xhre-sprn3：xhr.spec #the-response-attribute arraybuffer 臂 response
         // 为 **ArrayBuffer** 实体（response-data-arraybuffer `instanceof
@@ -861,7 +786,7 @@
         //（bytes 两形——Array/Uint8Array——皆 array-like 可收）。
         var ab = new ArrayBuffer(bytes.length);
         new Uint8Array(ab).set(bytes);
-        self.response = ab;
+        self._zwRespVal = ab;
       } else if (rt === 'blob') {
         // xhr.spec get a final MIME type：override 非空 → 逐字使用（含 parse 失败的
         // octet-stream 回落）；否则 response MIME（CT 提取，失败 → text/xml 回落）。
@@ -880,7 +805,7 @@
         // BufferSource 臂字节保真。
         var blobResp = new Blob([new Uint8Array(bytes)]);
         blobResp.type = finalMime;
-        self.response = blobResp;
+        self._zwRespVal = blobResp;
       } else if (rt === 'document') {
         // xhr.spec set a document response：final MIME 非 HTML/XML MIME → return（
         // response object 保持 null——responsexml-invalid-type 面）。
@@ -942,7 +867,7 @@
           if (docCharset && docCharset !== 'UTF-8') {
             try { docText = new TextDecoder(docCharset).decode(bytes); } catch (_eXhrDocDecode) { docCharset = null; }
           }
-          self.response = new _zwParsedDoc(docText);
+          self._zwRespVal = new _zwParsedDoc(docText);
           if (docCharset) self.response._zwEncoding = docCharset;
           _zwPendingRx = self.response;
           // R5262（F 族 xhr-response 收口）：response.body 换 wrapper-world 实体
@@ -974,14 +899,14 @@
           // 刀xhre-rxml：strict 门（_zwXmlWf114 复用——非良构/空体 → null）＋
           // Document 读面嫁接（getElementById/URL 族/cookie 门/objectProps 面）。
           _zwPendingRx = _zwXmlResponseDoc(text, self.responseURL, self._zwXhrResponseHeaders);
-          self.response = _zwPendingRx;
+          self._zwRespVal = _zwPendingRx;
         } else {
           // 非 HTML/XML MIME → response/responseXML 保持 null
           //（spec set a document response 的 return 分支）。
-          self.response = null;
+          self._zwRespVal = null;
         }
       } else {
-        self.response = text;
+        self._zwRespVal = text;
         // net-api M5-S12：rt '' + XML MIME → responseXML（spec responseXML getter——
         // ''/document 类型运行 set a document response；template-element 三腿经
         // data:text/xml 默认类型访问）。无 CT 不猜 MIME → responseXML 保持 null。
@@ -1029,8 +954,8 @@
           for (var cp = 1; cp <= rs3N; cp++) {
             var upto = (cp === rs3N) ? bytes.length : cp * chunkSize;
             var partText = _zwXhrDecode(bytes.slice(0, upto), sniffProlog);
-            self.responseText = partText;
-            if (rt === '') self.response = partText;
+            self._zwXhrRtVal = partText;
+            if (rt === '') self._zwRespVal = partText;
             changeReadyState(3);
             // 刀wptfyi-dc2：abort 于 rs(3) handler → error steps 已收尾 → fill
             // 恢复后不得补发 progress/DONE/load/loadend（abort-during-loading
@@ -1045,8 +970,8 @@
           }
           // DONE 前恢复整段解码文本（rs(4)/load 面全量可见——partial 仅 LOADING
           // 帧投影；response 槽仅 ''/text 镜像，json/blob/document 臂槽位不动）。
-          self.responseText = text;
-          if (rt === '') self.response = text;
+          self._zwXhrRtVal = text;
+          if (rt === '') self._zwRespVal = text;
         } else {
           // 刀xhre-doc：空体响应零 LOADING 帧发射（xhr.spec send() process response
           // body——readystatechange 3 按体块发射，空体零块；send-redirect-post-upload
@@ -1067,9 +992,9 @@
         }
         // 刀wptfyi-dc2：responseXML 于 LOADING 帧保持 null——rs(3) 后、rs(4) 前
         // 兑现（rs(3) 内 abort → 守卫已 return，responseXML 保持清场 null）。
-        if (_zwPendingRx !== null) self.responseXML = _zwPendingRx;
+        if (_zwPendingRx !== null) self._zwRxVal = _zwPendingRx;
       } else if (_zwPendingRx !== null) {
-        self.responseXML = _zwPendingRx;
+        self._zwRxVal = _zwPendingRx;
       }
       self._zwXhrSent = false; // handle response end-of-body 步骤 8：send() invoked 撤销
       changeReadyState(4);
@@ -1431,7 +1356,7 @@
           }
           var preWire = globalThis.__zw_fetch(
             '__zwxhr:pre', 'OPTIONS', self._zwXhrUrl, preHeaders, '',
-            '', '', 'cors', 'follow', _zwWithCreds ? 'include' : 'same-origin');
+            '', '', 'cors', 'follow', self._zwWithCreds ? 'include' : 'same-origin');
           var preResp = _makeResponseFromWire(preWire);
           // 刀wptfyi-dc2：判定单一事实源换 _zwPreflightJudgeOk（part01——旧手写
           // 判据缺 ACAM 覆盖/'*' 凭据守卫/token 校验——preflight-denied 端点
@@ -1445,7 +1370,7 @@
           // https://fetch.spec.whatwg.org/#cors-preflight-fetch
           // https://xhr.spec.whatwg.org/#request-error-steps
           var preJudge = _zwPreflightJudgeOk(preResp, preDocOrigin, !preDocOrigin,
-            _zwWithCreds ? 'include' : 'same-origin', self._zwXhrMethod, preNames);
+            self._zwWithCreds ? 'include' : 'same-origin', self._zwXhrMethod, preNames);
           if (!preJudge.ok) {
             throw new (globalThis.DOMException || Error)('Failed to fetch', 'NetworkError');
           }
@@ -1503,7 +1428,7 @@
           syncWire = globalThis.__zw_fetch(
             '__zwxhr:sync', syncMethod, syncUrl,
             syncHeaders, syncBody,
-            '', '', 'cors', 'follow', _zwWithCreds ? 'include' : 'same-origin');
+            '', '', 'cors', 'follow', self._zwWithCreds ? 'include' : 'same-origin');
           var syncProbe = _makeResponseFromWire(syncWire);
           // 刀xhre-sprn2：错误 wire 同步抛 NetworkError（xhr.spec request error
           // steps——send-network-error-sync-events「http URL」坏端口腿、
@@ -1580,7 +1505,7 @@
             // https://fetch.spec.whatwg.org/#concept-filtered-response-cors
             try {
               syncProbe = _zwFetchApplyFilteredResponse(syncProbe, syncUrl, 'cors', 'follow',
-                _zwWithCreds ? 'include' : 'same-origin');
+                self._zwWithCreds ? 'include' : 'same-origin');
             } catch (_eSyncCors) {
               throw new (globalThis.DOMException || Error)('Failed to fetch', 'NetworkError');
             }
@@ -1598,7 +1523,7 @@
           // 逐跳 CORS 门控（与异步同规——跨源跳响应须过 cors check）。
           try {
             _zwFetchApplyFilteredResponse(syncProbe, syncUrl, 'cors', 'follow',
-              _zwWithCreds ? 'include' : 'same-origin');
+              self._zwWithCreds ? 'include' : 'same-origin');
           } catch (_eSyncHopCors) {
             throw new (globalThis.DOMException || Error)('Failed to fetch', 'NetworkError');
           }
@@ -1649,8 +1574,8 @@
       }
       var fetchFn = typeof self._zwXhrFetch === 'function' ? self._zwXhrFetch : globalThis.fetch;
       if (typeof fetchFn !== 'function') {
-        self.status = 0;
-        self.statusText = '';
+        self._zwStatus = 0;
+        self._zwStatusText = '';
         changeReadyState(4);
         fire('error');
         fire('loadend');
@@ -1663,7 +1588,7 @@
       // net-api M5-S10：计时器挂在 `self._zwTimeoutFire`（闭包提取）——timeout setter
       // 于 send() 进行中改值时按「send 起点 + 新值」重排（spec timeout setter：剩余
       // 时间 = 新值 − 已流逝；已过 → 立即异步走 request error steps）。
-      if (_zwTimeoutMs > 0) {
+      if (self._zwTimeoutMs > 0) {
         var timeoutGen = self._zwReqGen;
         self._zwSendEpoch = Date.now();
         // net-api M5-S10：finite 模型静态判定——目标为延迟端点且模拟延迟 D <
@@ -1678,11 +1603,11 @@
           self._zwXhrAborted = true;
           self._zwXhrSent = false; // request error steps 步骤 2：send() invoked 撤销
           changeReadyState(4);
-          self.status = 0;
-          self.statusText = '';
-          self.responseText = '';
-          self.response = '';
-          self.responseURL = '';
+          self._zwStatus = 0;
+          self._zwStatusText = '';
+          self._zwXhrRtVal = '';
+          self._zwRespVal = '';
+          self._zwResponseURL = '';
           self._zwXhrResponseHeaders = {};
           // net-api M4-S21：request error steps 步骤 6——upload timeout/loadend（0,0,false）
           // 先于 XHR 本体 timeout——event-timeout-order 面。
@@ -1697,8 +1622,8 @@
           fireP('timeout', 0, 0, false);
           fireP('loadend', 0, 0, false);
         };
-        if (!(_simDelay > 0 && _simDelay < _zwTimeoutMs)) {
-          self._zwArmTimeout(_zwTimeoutMs);
+        if (!(_simDelay > 0 && _simDelay < self._zwTimeoutMs)) {
+          self._zwArmTimeout(self._zwTimeoutMs);
         }
       }
       // net-api M4-S21：被后继 send 取代（loadstart handler 内 re-open + re-send）→
@@ -1748,10 +1673,10 @@
           if (reqGen !== self._zwReqGen) return;
           if (self._zwXhrAborted) return;
           self._zwXhrSent = false; // request error steps 步骤 2：send() invoked 撤销
-          self.status = 0;
-          self.statusText = '';
-          self.responseText = '';
-          self.response = '';
+          self._zwStatus = 0;
+          self._zwStatusText = '';
+          self._zwXhrRtVal = '';
+          self._zwRespVal = '';
           changeReadyState(4);
           // net-api M4-S21：request error steps 步骤 6——upload complete false 且
           // upload listener 时 upload.{event} + loadend（0,0,false）——
@@ -1782,7 +1707,7 @@
               self._zwXhrHeaders['authorization'] = _asyncAuthVal;
               fetchFn(self._zwXhrUrl, { method: self._zwXhrMethod,
                 headers: self._zwXhrHeaders, __zwHeaderCase: self._zwXhrHeaderCase,
-                body: body, credentials: _zwWithCreds ? 'include' : 'same-origin' })
+                body: body, credentials: self._zwWithCreds ? 'include' : 'same-origin' })
                 .then(onFetchResponse, onFetchError);
               return;
             }
@@ -1814,7 +1739,7 @@
         };
         fetchFn(self._zwXhrUrl, { method: self._zwXhrMethod, headers: self._zwXhrHeaders,
           __zwHeaderCase: self._zwXhrHeaderCase, body: body,
-          credentials: _zwWithCreds ? 'include' : 'same-origin' })
+          credentials: self._zwWithCreds ? 'include' : 'same-origin' })
           .then(onFetchResponse, onFetchError);
       }, 0);
     };
@@ -1838,15 +1763,15 @@
         // spec 步骤 2：request error steps——步骤 2/3 响应重置先行，步骤 5
         // DONE readystatechange 后发。
         self._zwXhrSent = false; // request error steps 步骤 2：send() invoked 撤销
-        self.status = 0;         // 步骤 3：response → network error（清场投影）
-        self.statusText = '';
-        self.responseText = '';
-        self.response = '';
+        self._zwStatus = 0;         // 步骤 3：response → network error（清场投影）
+        self._zwStatusText = '';
+        self._zwXhrRtVal = '';
+        self._zwRespVal = '';
         // 刀xhre-sprn：abort 终态清 responseXML（xhr.spec #the-abort()-method
         // request error steps——abort-during-done 页三腿 assert responseXML null；
         // 旧实现漏清 Document 槽——accessor set 槽置 null）。
-        self.responseXML = null;
-        self.responseURL = '';
+        self._zwRxVal = null;
+        self._zwResponseURL = '';
         self._zwXhrResponseHeaders = {};
         changeReadyState(4); // request error steps 步骤 5：DONE + readystatechange
         // 步骤 6：upload complete false→true——upload listener 时 upload 目标
@@ -1868,16 +1793,16 @@
       // 落 state 1 → 跳过）→ 置 UNSENT + 响应重置，静默（abort-progress-events
       // 「State should be UNSENT immediately after abort」面）。
       if (self.readyState === 4) {
-        self.status = 0;
-        self.statusText = '';
-        self.responseText = '';
-        self.response = '';
+        self._zwStatus = 0;
+        self._zwStatusText = '';
+        self._zwXhrRtVal = '';
+        self._zwRespVal = '';
         // 刀xhre-sprn：DONE 态 abort 同清 responseXML（同上 spec request error
         // steps 面——abort-during-done (sync)/(sync aborted in readystatechange) 腿）。
-        self.responseXML = null;
-        self.responseURL = '';
+        self._zwRxVal = null;
+        self._zwResponseURL = '';
         self._zwXhrResponseHeaders = {};
-        self.readyState = 0; // UNSENT 直赋——spec 不派发 readystatechange
+        self._zwReadyState = 0; // UNSENT 直赋——spec 不派发 readystatechange
       }
     };
     // 刀k-xhrfree-stop：window.stop() 文档加载中止的 XHR 面。HTML「stop loading」
@@ -1903,12 +1828,12 @@
         if (!self._zwXhrSent || self.readyState === 4) return;
         // request error steps（abort 臂——响应重置 + DONE + abort/loadend）。
         self._zwXhrSent = false;
-        self.status = 0;
-        self.statusText = '';
-        self.responseText = '';
-        self.response = '';
-        self.responseXML = null;
-        self.responseURL = '';
+        self._zwStatus = 0;
+        self._zwStatusText = '';
+        self._zwXhrRtVal = '';
+        self._zwRespVal = '';
+        self._zwRxVal = null;
+        self._zwResponseURL = '';
         self._zwXhrResponseHeaders = {};
         changeReadyState(4);
         if (self._zwUpload && self._zwHadBody && self._zwUploadListener) {
@@ -2034,17 +1959,27 @@
       })(_zwXhrIfaceNames[_zwIi]);
     }
   };
+  // 刀xhridl：接口对象全局槽形（WebIDL §interface-object——{w:true,e:false,c:true}；
+  // part02 旧形直赋 enumerable:true，idlharness 存在性断言面）。
+  Object.defineProperty(globalThis, 'XMLHttpRequest', { value: globalThis.XMLHttpRequest, writable: true, enumerable: false, configurable: true });
   // net-api T43-B6：XMLHttpRequest interface prototype object 方法面（WebIDL
   // §operations：原型层 {writable:true, enumerable:true, configurable:true}；arity =
   // 必选参数个数，与 Chrome 对照）。委派器 this 为外来对象（分离调用/伪造 this）
-  // → TypeError（Illegal invocation 同型）。spec：
+  // → TypeError（Illegal invocation 同型）。刀xhridl：实参少于必选形参 → TypeError
+  //（idlharness「too few arguments must throw TypeError」面——open 2、
+  // getResponseHeader 1、overrideMimeType 1；0 arity 操作不设门）。spec：
   // https://xhr.spec.whatwg.org/#interface-xmlhttprequest
   // https://webidl.spec.whatwg.org/#interface-prototype-object
   (function () {
     if (!globalThis.XMLHttpRequest || !globalThis.XMLHttpRequest.prototype) return;
     var _zwProto = globalThis.XMLHttpRequest.prototype;
-    function _zwIfaceDelegate(_zwName) {
+    function _zwIfaceDelegate(_zwName, _zwMin) {
       return function () {
+        if (arguments.length < _zwMin) {
+          throw new TypeError("Failed to execute '" + _zwName + "' on 'XMLHttpRequest': " +
+            _zwMin + " argument" + (_zwMin > 1 ? 's' : '') + " required, but only " +
+            arguments.length + " present.");
+        }
         var _zwF = this['_zwImpl_' + _zwName];
         if (typeof _zwF !== 'function') {
           throw new TypeError('Illegal invocation');
@@ -2067,7 +2002,7 @@
     for (var _zwDi = 0; _zwDi < _zwDefs.length; _zwDi++) {
       (function (_zwName, _zwArgs) {
         if (Object.prototype.hasOwnProperty.call(_zwProto, _zwName)) return;
-        var _zwFn = _zwIfaceDelegate(_zwName);
+        var _zwFn = _zwIfaceDelegate(_zwName, _zwArgs.length);
         // WebIDL §create-an-operation-function：name=操作名、length=必选参数数。
         Object.defineProperty(_zwFn, 'name', { value: _zwName });
         Object.defineProperty(_zwFn, 'length', { value: _zwArgs.length });
@@ -2077,12 +2012,152 @@
       })(_zwDefs[_zwDi][0], _zwDefs[_zwDi][1]);
     }
   })();
+  // 刀xhridl：XHR 属性簇原型访问器装配（idlharness 属性断言面——own 属性不满足
+  // assert_inherits（「must inherit property X with the proper type」），访问器须
+  // {enumerable:true, configurable:true} 具名品牌门形：getter 名 'get X'/length 0；
+  // RW setter 名 'set X'/length 1；readonly 无 setter；wrong-this 恒 TypeError）。
+  // 内部读写走 _zw* 私有槽（ctor init/open 重置/pump 同步改槽，语义恒等）。
+  //   https://xhr.spec.whatwg.org/#interface-xmlhttprequest
+  //   https://webidl.spec.whatwg.org/#es-attributes
+  (function () {
+    if (!globalThis.XMLHttpRequest || !globalThis.XMLHttpRequest.prototype) return;
+    var _zwProtoA = globalThis.XMLHttpRequest.prototype;
+    var _ZW_XHR_RT_ENUM = { '': 1, 'text': 1, 'json': 1, 'arraybuffer': 1, 'blob': 1, 'document': 1 };
+    function _zwBrand(t) {
+      if (!t || !t._et_listeners) {
+        throw new TypeError('Illegal invocation');
+      }
+    }
+    function _zwDefAttr(pname, _zwGet, _zwSet) {
+      // WebIDL attribute 访问器 SetFunctionName（'get X'/'set X'——idlharness
+      // getter/setter name 断言面）。
+      Object.defineProperty(_zwGet, 'name', { value: 'get ' + pname });
+      var desc;
+      if (_zwSet) {
+        Object.defineProperty(_zwSet, 'name', { value: 'set ' + pname });
+        desc = { get: _zwGet, set: _zwSet, enumerable: true, configurable: true };
+      } else {
+        desc = { get: _zwGet, enumerable: true, configurable: true };
+      }
+      Object.defineProperty(_zwProtoA, pname, desc);
+    }
+    _zwDefAttr('readyState', function () {
+      _zwBrand(this);
+      return this._zwReadyState || 0;
+    });
+    _zwDefAttr('status', function () {
+      _zwBrand(this);
+      return this._zwStatus || 0;
+    });
+    _zwDefAttr('statusText', function () {
+      _zwBrand(this);
+      return this._zwStatusText || '';
+    });
+    _zwDefAttr('response', function () {
+      _zwBrand(this);
+      return this._zwRespVal === undefined ? '' : this._zwRespVal;
+    });
+    _zwDefAttr('responseURL', function () {
+      _zwBrand(this);
+      return this._zwResponseURL || '';
+    });
+    // xhr.spec getter 门：responseText 仅 ''/text 态、responseXML 仅 ''/document 态
+    // 可读，其余 InvalidStateError（non-document-types 页五腿；刀xhre-rxml 形保持）。
+    //   https://xhr.spec.whatwg.org/#the-responsetext-attribute
+    //   https://xhr.spec.whatwg.org/#the-responsexml-attribute
+    _zwDefAttr('responseText', function () {
+      _zwBrand(this);
+      var rt = this._zwXhrResponseType || '';
+      if (rt !== '' && rt !== 'text') {
+        throw new (globalThis.DOMException || Error)(
+          'responseText is only available if responseType is "" or "text".', 'InvalidStateError');
+      }
+      return this._zwXhrRtVal;
+    });
+    // [Exposed=Window] readonly responseXML——worker 脸按 [Exposed] 摘除：访问器随
+    // 共享 XHR prototype 会在 worker 世界可见（`in` 判真），worker 镜像区
+    // （part05 刀k470-x）给独立构造器形——sibling 原型逐 own 复制共享形仅摘本名。
+    _zwDefAttr('responseXML', function () {
+      _zwBrand(this);
+      var rt = this._zwXhrResponseType || '';
+      if (rt !== '' && rt !== 'document') {
+        throw new (globalThis.DOMException || Error)(
+          'responseXML is only available if responseType is "" or "document".', 'InvalidStateError');
+      }
+      return this._zwRxVal;
+    });
+    // [SameObject] readonly upload——实例构造期存 _zwUpload 槽（ctor）。
+    _zwDefAttr('upload', function () {
+      _zwBrand(this);
+      return this._zwUpload;
+    });
+    // net-api M4-S20/M5-S10：timeout（setter 于 sync XHR → InvalidAccessError；send
+    // 进行中改值 → 重排计时器，token 失效旧计时器——原 ctor 闭包形 this 化平移）。
+    _zwDefAttr('timeout', function () {
+      _zwBrand(this);
+      return this._zwTimeoutMs;
+    }, function (v) {
+      _zwBrand(this);
+      if (this._zwXhrAsync === false) {
+        throw new (globalThis.DOMException || Error)(
+          'The object does not support the operation.', 'InvalidAccessError');
+      }
+      var n = Number(v);
+      this._zwTimeoutMs = isNaN(n) || n < 0 ? 0 : n;
+      if (this._zwXhrSent && this._zwXhrAsync) {
+        if (this._zwTimeoutMs === 0) {
+          this._zwTimeoutToken = (this._zwTimeoutToken || 0) + 1;
+        } else if (typeof this._zwArmTimeout === 'function') {
+          this._zwArmTimeout(this._zwTimeoutMs - (Date.now() - (this._zwSendEpoch || Date.now())));
+        }
+      }
+    });
+    // net-api M4-S16：withCredentials（spec：state 非 UNSENT/OPENED，或 send() flag
+    // 已置 → InvalidStateError）。
+    _zwDefAttr('withCredentials', function () {
+      _zwBrand(this);
+      return this._zwWithCreds;
+    }, function (v) {
+      _zwBrand(this);
+      if ((this.readyState !== 0 && this.readyState !== 1) || this._zwXhrSent) {
+        throw new (globalThis.DOMException || Error)(
+          'The object is in an invalid state.', 'InvalidStateError');
+      }
+      this._zwWithCreds = Boolean(v);
+    });
+    // net-api M3-S2：responseType 状态机（xhr.spec §4.6.6）——枚举外忽略（nosuchtype
+    // 面）；LOADING/DONE → InvalidStateError；sync 标记 + OPENED → InvalidAccessError。
+    _zwDefAttr('responseType', function () {
+      _zwBrand(this);
+      return this._zwXhrResponseType || '';
+    }, function (v) {
+      _zwBrand(this);
+      v = String(v);
+      if (!_ZW_XHR_RT_ENUM[v]) return;
+      if (this.readyState === 3 || this.readyState === 4) {
+        throw new (globalThis.DOMException || Error)('responseType cannot be set after LOADING/DONE.', 'InvalidStateError');
+      }
+      if (this._zwXhrAsync === false && this.readyState === 1) {
+        throw new (globalThis.DOMException || Error)('responseType cannot be set on a sync XHR at OPENED.', 'InvalidAccessError');
+      }
+      this._zwXhrResponseType = v;
+    });
+  })();
   // net-api M4-S21：XMLHttpRequestUpload 全局接口类（EventTarget 形；dispatchEvent 与
-  // XHR 本体同走 EventTarget 原型链，addEventListener 注册面一致）。
+  // XHR 本体同走 EventTarget 原型链，addEventListener 注册面一致）。刀xhridl：spec 无
+  // [Constructor]（xhr.idl §interface XMLHttpRequestUpload）——外部 new/裸调恒抛
+  // TypeError（idlharness interface-object call/new 双臂断言面）；内部实例构造
+  // （XHR ctor upload 属性）经 _zwAllowUploadCtor 通行证放行。
+  //   https://xhr.spec.whatwg.org/#interface-xmlhttprequestupload
+  var _zwAllowUploadCtor = false;
   globalThis.XMLHttpRequestUpload = globalThis.XMLHttpRequestUpload || function XMLHttpRequestUpload() {
+    if (!_zwAllowUploadCtor) {
+      throw new TypeError('Illegal constructor');
+    }
     this._et_listeners = {};
     this._onProps = {};
   };
+  Object.defineProperty(globalThis, 'XMLHttpRequestUpload', { value: globalThis.XMLHttpRequestUpload, writable: true, enumerable: false, configurable: true });
   XMLHttpRequestUpload.prototype.addEventListener = function (type, cb) {
     if (typeof type !== 'string' || cb == null) return;
     (this._et_listeners[type] = this._et_listeners[type] || []).push(cb);
@@ -2124,40 +2199,56 @@
   // 8 名覆盖 spec 全集（readystatechange/loadstart/progress/abort/error/load/
   // timeout/loadend）。已 removeEventListener 的 handler 属性值保留、由 R114 尾臂
   // 兜底发射（次要保真缺口，语料未及）。
+  // 刀xhridl：装配抽共用函数——part03 装 XHR.prototype 全 8 名；part18 建
+  // XMLHttpRequestEventTarget 后装 XHRET.prototype 7 名（onreadystatechange 属 XHR
+  // 本体，xhr.idl 声明位）并从 XHR.prototype 撤除同名。getter/setter 具名
+  //（WebIDL attribute 访问器 SetFunctionName——'get X'/'set X'，idlharness name
+  // 断言面）＋品牌门（this 非实现对象抛 TypeError——wrong-this 断言面；XHR/upload
+  // 实例 ctor 均初始化 _et_listeners 作品牌标记）。
   // https://dom.spec.whatwg.org/#concept-event-listener-invoke
   // https://xhr.spec.whatwg.org/#xmlhttprequesteventtarget
-  (function () {
-    if (!globalThis.XMLHttpRequest || !globalThis.XMLHttpRequest.prototype) return;
-    var _zwProtoX = globalThis.XMLHttpRequest.prototype;
-    var _zwXhrEvNames = ['readystatechange', 'loadstart', 'progress', 'abort', 'error',
-      'load', 'timeout', 'loadend'];
-    for (var _zwEi = 0; _zwEi < _zwXhrEvNames.length; _zwEi++) {
+  function _zwXhrDefOnAccessors(_zwProtoT, _zwEvNames) {
+    for (var _zwEi = 0; _zwEi < _zwEvNames.length; _zwEi++) {
       (function (_zwEvType) {
         var _zwSlot = '_zwH_' + _zwEvType;
-        Object.defineProperty(_zwProtoX, 'on' + _zwEvType, {
-          get: function () {
-            var v = this[_zwSlot];
-            return v === undefined ? null : v;
-          },
-          set: function (fn) {
-            var reg = this._et_listeners || (this._et_listeners = {});
-            var list = reg[_zwEvType];
-            var old = this[_zwSlot];
-            if (list && old != null) {
-              var oi = list.indexOf(old);
-              if (oi >= 0) list.splice(oi, 1);
-            }
-            this[_zwSlot] = fn;
-            if (typeof fn === 'function') {
-              (reg[_zwEvType] = list || []).push(fn);
-            }
-          },
-          enumerable: true,
-          configurable: true,
+        var _zwGet = function () {
+          if (!this || !this._et_listeners) {
+            throw new TypeError('Illegal invocation');
+          }
+          var v = this[_zwSlot];
+          return v === undefined ? null : v;
+        };
+        var _zwSet = function (fn) {
+          if (!this || !this._et_listeners) {
+            throw new TypeError('Illegal invocation');
+          }
+          var reg = this._et_listeners || (this._et_listeners = {});
+          var list = reg[_zwEvType];
+          var old = this[_zwSlot];
+          if (list && old != null) {
+            var oi = list.indexOf(old);
+            if (oi >= 0) list.splice(oi, 1);
+          }
+          this[_zwSlot] = fn;
+          if (typeof fn === 'function') {
+            (reg[_zwEvType] = list || []).push(fn);
+          }
+        };
+        Object.defineProperty(_zwGet, 'name', { value: 'get on' + _zwEvType });
+        Object.defineProperty(_zwSet, 'name', { value: 'set on' + _zwEvType });
+        Object.defineProperty(_zwProtoT, 'on' + _zwEvType, {
+          get: _zwGet, set: _zwSet, enumerable: true, configurable: true,
         });
-      })(_zwXhrEvNames[_zwEi]);
+      })(_zwEvNames[_zwEi]);
     }
-  })();
+  }
+  if (globalThis.XMLHttpRequest && globalThis.XMLHttpRequest.prototype) {
+    _zwXhrDefOnAccessors(globalThis.XMLHttpRequest.prototype,
+      ['readystatechange', 'loadstart', 'progress', 'abort', 'error', 'load', 'timeout', 'loadend']);
+  }
+  // 主 shim IIFE 于 part06:31160 闭合，part18 在其外——装配函数经非枚举全局槽
+  // 中转（part18 XHRET 块用后即删，用户代码不观察中间态）。
+  Object.defineProperty(globalThis, '_zwXhrDefOnAccessors', { value: _zwXhrDefOnAccessors, writable: true, enumerable: false, configurable: true });
 
   function _ieEventType(type) {
     var s = String(type);

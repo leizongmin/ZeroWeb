@@ -754,8 +754,94 @@ var _k123IdlTargets = [
   // ctor 半臂显式边表只错修（getPrototypeOf(child)!==父 才动＝幂等）。原型半臂
   // 不动（wrap 保值挪 prototype 槽＝原型对象跨 wrap 恒等，part06 原型链不陈旧）。
   // https://webidl.spec.whatwg.org/#interface-object
+  // 刀xhridl（2026-12-20）：XMLHttpRequestEventTarget 抽象基接口（xhr.idl——
+  // XMLHttpRequest/XMLHttpRequestUpload : XMLHttpRequestEventTarget : EventTarget；
+  // 无 [Constructor]——new/裸调恒抛）。此前全局缺席＝xhr/idlharness 90F 主根因
+  //（interface-object 三段式＋七 on* 属性断言全挂）。装设点在 k129 wrap 后：
+  // ①接口对象形（prototype 槽 {w:false,e:false,c:false}、length/name、全局槽
+  // {w:true,e:false,c:true}）；②接口原型对象 ← EventTarget.prototype（wrap 保值
+  // 恒等）；③on* 七属性自 XHR.prototype 迁挂（part03 dc2 装配函数复用——具名
+  // 品牌门形，XHR/upload 实例经 XHRET 链继承；onreadystatechange 留 XHR 本体）；
+  // ④Upload/XHR 接口对象与原型对象双层链细化（R114 只挂 EventTarget 中间层缺位）；
+  // ⑤Upload.prototype 的 own EventTarget 三方法撤除（assert_inherits 拒 own——
+  // 派发落 XHRET ← EventTarget 链同表同序）。worker 镜像按名拷贝 globalThis →
+  // 双脸同链。ctor 链（接口对象 [[Prototype]]）走下方 _wscChain 边表。
+  //   https://xhr.spec.whatwg.org/#interface-xmlhttprequesteventtarget
+  //   https://webidl.spec.whatwg.org/#interface-object
   try {
-    var _wscChain = [['WebSocket', 'EventTarget'], ['CloseEvent', 'Event']];
+    if (typeof globalThis.XMLHttpRequestEventTarget !== 'function' && globalThis.EventTarget) {
+      var _zwXhret = function XMLHttpRequestEventTarget() {
+        throw new TypeError('Illegal constructor');
+      };
+      var _zwXhretProto = Object.create(globalThis.EventTarget.prototype || Object.prototype);
+      Object.defineProperty(_zwXhretProto, 'constructor', { value: _zwXhret, writable: true, enumerable: false, configurable: true });
+      Object.defineProperty(_zwXhretProto, Symbol.toStringTag, { value: 'XMLHttpRequestEventTarget', writable: false, enumerable: false, configurable: true });
+      if (globalThis.XMLHttpRequest && globalThis.XMLHttpRequest.prototype &&
+          typeof globalThis._zwXhrDefOnAccessors === 'function') {
+        // on* 七名迁挂 XHRET.prototype（同名 _zwH_* 槽，setter 语义不变）＋撤
+        // XHR.prototype 同名（assert_inherits 拒 own、XHRET 属性断言要求 own 于
+        // XHRET.prototype）。
+        globalThis._zwXhrDefOnAccessors(_zwXhretProto,
+          ['loadstart', 'progress', 'abort', 'error', 'load', 'timeout', 'loadend']);
+        var _zwXhretDel = ['onloadstart', 'onprogress', 'onabort', 'onerror', 'onload', 'ontimeout', 'onloadend'];
+        for (var _zwXhretDi = 0; _zwXhretDi < _zwXhretDel.length; _zwXhretDi++) {
+          try { delete globalThis.XMLHttpRequest.prototype[_zwXhretDel[_zwXhretDi]]; } catch (_eXhretD) {}
+        }
+        delete globalThis._zwXhrDefOnAccessors;
+      }
+      Object.defineProperty(_zwXhret, 'prototype', { value: _zwXhretProto, writable: false, enumerable: false, configurable: false });
+      Object.defineProperty(globalThis, 'XMLHttpRequestEventTarget', { value: _zwXhret, writable: true, enumerable: false, configurable: true });
+    }
+    var _zwXhretBase = globalThis.XMLHttpRequestEventTarget;
+    var _zwXhretProtoBase = _zwXhretBase && Object.getOwnPropertyDescriptor(_zwXhretBase, 'prototype');
+    _zwXhretProtoBase = _zwXhretProtoBase && _zwXhretProtoBase.value;
+    // Upload 接口对象/原型双层链细化＋原型 own EventTarget 三方法撤除。
+    if (_zwXhretProtoBase && globalThis.XMLHttpRequestUpload) {
+      var _zwUpC = globalThis.XMLHttpRequestUpload;
+      var _zwUpP = _zwUpC.prototype;
+      if (_zwUpP && Object.getPrototypeOf(_zwUpP) !== _zwXhretProtoBase) {
+        Object.setPrototypeOf(_zwUpP, _zwXhretProtoBase);
+      }
+      delete _zwUpP.addEventListener;
+      delete _zwUpP.removeEventListener;
+      delete _zwUpP.dispatchEvent;
+      var _zwUpCpd = Object.getOwnPropertyDescriptor(_zwUpP, 'constructor');
+      if (!_zwUpCpd || _zwUpCpd.value !== _zwUpC || _zwUpCpd.enumerable || !_zwUpCpd.writable) {
+        Object.defineProperty(_zwUpP, 'constructor', { value: _zwUpC, writable: true, enumerable: false, configurable: true });
+      }
+      var _zwUpPd = Object.getOwnPropertyDescriptor(_zwUpC, 'prototype');
+      if (_zwUpPd && (_zwUpPd.writable || _zwUpPd.enumerable || _zwUpPd.configurable)) {
+        Object.defineProperty(_zwUpC, 'prototype', { value: _zwUpP, writable: false, enumerable: false, configurable: false });
+      }
+    }
+    // XHR 接口原型链细化（R114 挂 EventTarget.prototype——细化为 XHRET 中间层）
+    // ＋原型 constructor 非枚举形＋prototype 槽 {w:false,e:false,c:false}。
+    if (_zwXhretProtoBase && globalThis.XMLHttpRequest) {
+      var _zwXc = globalThis.XMLHttpRequest;
+      var _zwXcP = _zwXc.prototype;
+      if (_zwXcP && Object.getPrototypeOf(_zwXcP) !== _zwXhretProtoBase) {
+        Object.setPrototypeOf(_zwXcP, _zwXhretProtoBase);
+      }
+      var _zwXcCpd = Object.getOwnPropertyDescriptor(_zwXcP, 'constructor');
+      if (!_zwXcCpd || _zwXcCpd.value !== _zwXc || _zwXcCpd.enumerable || !_zwXcCpd.writable) {
+        Object.defineProperty(_zwXcP, 'constructor', { value: _zwXc, writable: true, enumerable: false, configurable: true });
+      }
+      var _zwXcPd = Object.getOwnPropertyDescriptor(_zwXc, 'prototype');
+      if (_zwXcPd && (_zwXcPd.writable || _zwXcPd.enumerable || _zwXcPd.configurable)) {
+        Object.defineProperty(_zwXc, 'prototype', { value: _zwXcP, writable: false, enumerable: false, configurable: false });
+      }
+    }
+  } catch (_eXhret) {}
+
+  try {
+    var _wscChain = [['WebSocket', 'EventTarget'], ['CloseEvent', 'Event'],
+      // 刀xhridl：xhr.idl 三接口＋ProgressEvent 接口对象 ctor 链（part02/part03/
+      // part05 自建，表外＝k129 域外，链指 Function.prototype——idlharness
+      //「prototype of X is not Y」existence 面）。XHRET 本体上方新装。
+      ['XMLHttpRequestEventTarget', 'EventTarget'],
+      ['XMLHttpRequestUpload', 'XMLHttpRequestEventTarget'],
+      ['XMLHttpRequest', 'XMLHttpRequestEventTarget'],
+      ['ProgressEvent', 'Event']];
     for (var _wscI = 0; _wscI < _wscChain.length; _wscI++) {
       var _wscCc = _k123CtorOf(_wscChain[_wscI][0]);
       var _wscPc = _k123CtorOf(_wscChain[_wscI][1]);
