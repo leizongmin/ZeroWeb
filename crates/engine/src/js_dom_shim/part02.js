@@ -6470,6 +6470,21 @@
       };
       try { _k361Stamp(node); } catch (_eK361sw) {}
     }
+    // 刀k460s3（wptfyi-dom）：mut 根 ownerDocument 域锚——k361 只章文本/注释子，
+    // 元素根走「_zwMEl 元素自带 ownerDocument 描述符链」，而该链在
+    // _zwOdOwn/_zwOwnerDetDoc/_zwOwnerTree 全缺席时缺省回落主文档（part03
+    // _zwMElOwnerDocumentGet `return globalThis.document`）——外来文档（DOMParser/
+    // 查询产物 `_zwOwnerDoc` 域）mut 根 od 读恒主文档。k102 插入臂
+    //（_zwK102AdoptInto 爬链首读）把该缺省读数当权威域 → 外部 append 产物
+    //（createElement 时域已章＝源文档）被子树重章为主文档（value 形）——
+    // stream-fragment-context「b.firstChild.ownerDocument === doc」6F 簇根因。
+    // 根章 `_zwOdOwn` 槽（getter 第一优先读）＝源文档：爬链 identity 同域零章，
+    // 产物保 createElement 出生域；无 `_zwOwnerDoc` 的主文档域逐字零变化（k361
+    // 同守卫）。
+    // https://dom.spec.whatwg.org/#dom-node-ownerdocument
+    if (self._zwOwnerDoc) {
+      try { node._zwOdOwn = self._zwOwnerDoc; } catch (_eK460s3Croot) {}
+    }
     // 刀116'（wptfyi-dom s10k127）：XML 文档 mut 树命名空间链补印——解析快照元素
     // namespaceURI 由 R186/查询面按默认 xmlns 印章（代理视图 own 字段），转 _zwMEl
     // 后子代 ns 丢失（snap 不携）。ownerDocument mime 含 xml 时递归重算默认 ns 链
