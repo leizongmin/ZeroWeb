@@ -8543,6 +8543,42 @@
     } catch (_fgTe2) {}
     return false;
   };
+  // 刀k491（wptfyi-html）：reading-flow 视觉序源——`reading-flow` 属性渲染/计算面
+  // 未实现（css-parser/style-system 无此属性，getComputedStyle 恒 ''；zz-k491 探针
+  // 实测），但 CSSOM cssText 保真回卷未知声明（同探针实测）——样式表静态扫描收集
+  // 「selector → reading-flow 值」，供 items 枚举按视觉序排序。FIXME 渲染面落地
+  // reading-flow 后改走 computed style，此扫描退位。inline style 不覆盖（语料全
+  // 样式表面）；@media 嵌套规则不入（语料顶层 style rule 面）。
+  globalThis.__zwFgRfMap = function () {
+    var map = {};
+    try {
+      var ss = document.styleSheets;
+      for (var i = 0; i < ss.length; i++) {
+        var rs = null;
+        try { rs = ss[i].cssRules || null; } catch (_rfE0) { rs = null; }
+        if (!rs) continue;
+        for (var j = 0; j < rs.length; j++) {
+          var r = rs[j];
+          var ct = '';
+          try { ct = String(r.cssText || ''); } catch (_rfE1) { ct = ''; }
+          var m = ct.match(/reading-flow\s*:\s*([a-z-]+)/i);
+          if (!m) continue;
+          var sel = '';
+          try { sel = String(r.selectorText || ''); } catch (_rfE2) { sel = ''; }
+          if (!sel) continue;
+          if (!map[sel]) map[sel] = m[1];
+        }
+      }
+    } catch (_rfE) {}
+    return map;
+  };
+  globalThis.__zwFgReadingFlowOf = function (el, map) {
+    if (!map || el.nodeType !== 1) return '';
+    for (var sel in map) {
+      try { if (el.matches(sel)) return map[sel]; } catch (_rfMe) {}
+    }
+    return '';
+  };
   // 组归属 walk（焦点自身带 attr＝组根身份，从 parent 起查；命中无 attr 顶层元素
   // ＝topNoGroup）。返回 {root, parsed, topNoGroup}；root null＝无组。
   globalThis.__zwFgOwnerInfo = function (el, skipSelf) {
@@ -8611,6 +8647,9 @@
   globalThis.__zwFgItemsOf = function (root, tabMode) {
     var out = [];
     var curSeg = 0;
+    // 刀k491：reading-flow map 每 call 构建一次（循环不变量外提）——无声明/无
+    // CSSOM 时为 null，walk 内零成本直通 DOM 序。
+    var _fgRfMap = globalThis.__zwFgRfMap ? globalThis.__zwFgRfMap() : null;
     (function _fgWalk(node) {
       // 组根＝host（focusgroup attr 在宿主上）时 shadow 树 items 入列——root.children
       // 只有 light children，host 自身 shadowRoot 不展开则组内零 item
@@ -8621,8 +8660,40 @@
       if (_fgNSR && _fgNSR.nodeType === 11) _fgWalk(_fgNSR);
       var kids = null;
       try { kids = node.children || []; } catch (_fgWe) { kids = []; }
-      for (var i = 0; i < kids.length; i++) {
-        var kd = kids[i];
+      // 刀k491（wptfyi-html）：reading-flow:flex-visual 视觉序——flex 容器 items 按
+      // (order, DOM 序) 稳定排序，flex-direction 含 reverse 则整体反转（CSS Reading
+      // Flow §5-6；https://drafts.csswg.org/css-reading-flow/ ＋ explainer
+      // 「reading-flow」：Tab/箭头序跟随 flex 视觉序而非 DOM 序）。仅对 display
+      // flex/inline-flex 容器生效；computed order/flex-direction 可用（zz-k491 探针）。
+      // FIXME 渲染面落地 reading-flow computed 后改直读，cssText 扫描退位。
+      var _fgList = kids;
+      if (_fgRfMap && node.nodeType === 1) {
+        var _fgRfV = globalThis.__zwFgReadingFlowOf(node, _fgRfMap);
+        if (_fgRfV === 'flex-visual') {
+          var _fgRfCs = null;
+          try { _fgRfCs = globalThis.getComputedStyle(node); } catch (_fgRfCe) { _fgRfCs = null; }
+          var _fgRfDisp = _fgRfCs ? String(_fgRfCs.display || '') : '';
+          if (_fgRfDisp === 'flex' || _fgRfDisp === 'inline-flex') {
+            var _fgRfArr = [];
+            for (var _fgRi = 0; _fgRi < kids.length; _fgRi++) {
+              var _fgRk = kids[_fgRi];
+              if (!_fgRk || _fgRk.nodeType !== 1) continue;
+              var _fgRo = 0;
+              try { var _fgRoc = globalThis.getComputedStyle(_fgRk); _fgRo = parseInt((_fgRoc && _fgRoc.order) || '0', 10); } catch (_fgRoe) { _fgRo = 0; }
+              if (isNaN(_fgRo)) _fgRo = 0;
+              _fgRfArr.push([_fgRo, _fgRi, _fgRk]);
+            }
+            _fgRfArr.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+            var _fgRfSorted = [];
+            for (var _fgRs = 0; _fgRs < _fgRfArr.length; _fgRs++) _fgRfSorted.push(_fgRfArr[_fgRs][2]);
+            var _fgRfRev = _fgRfCs ? String(_fgRfCs.flexDirection || '').indexOf('reverse') >= 0 : false;
+            if (_fgRfRev) _fgRfSorted.reverse();
+            _fgList = _fgRfSorted;
+          }
+        }
+      }
+      for (var i = 0; i < _fgList.length; i++) {
+        var kd = _fgList[i];
         if (!kd || kd.nodeType !== 1) continue;
         // 刀k490（wptfyi-html）：关态 popover 子树剔除——UA 样式表
         // `[popover]:not(:popover-open)` display:none（HTML §15.3.2 rendering；
