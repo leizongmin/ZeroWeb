@@ -15551,6 +15551,33 @@ fn apply_testdriver_command(
                     return None;
                 }
             }
+            // 刀k483（wptfyi-html）：focusgroup 箭头/Home/End 顺序导航门——Actions 无
+            // selector 臂（sendKey = keyDown/keyUp 无 target；focus-utils.js
+            // sendDirectionalKey 注释实锤 shadow 内目标 send_keys 不可达——shadow 组页
+            // 全走本臂）此前导航键落下方 nav_key_name no-op＝箭头零迁移（k481 明确
+            // 挂账「Actions selector 臂本批未接线」）。keydown 未取消（prevented 已
+            // 上方 return）→ 走 `__zw_focusgroup_key_action`（shim 内 deep active
+            // 下钻：shadow 聚焦时 document.activeElement＝host，导航作用在 shadow 内
+            // item；native handler 优先级 shim 内置，同 send_keys 臂）。消费即
+            // return（导航键无字符默认动作；非消费落 nav_key_name no-op 不变）。
+            let fg_action_key = match key.as_str() {
+                "\u{E012}" => Some("ArrowLeft"),
+                "\u{E013}" => Some("ArrowUp"),
+                "\u{E014}" => Some("ArrowRight"),
+                "\u{E015}" => Some("ArrowDown"),
+                "\u{E010}" => Some("End"),
+                "\u{E011}" => Some("Home"),
+                _ => None,
+            };
+            if let Some(fk) = fg_action_key {
+                let fg_consumed = webview
+                    .execute_script(&zero_engine::script_focusgroup_key_action(&selector, fk))
+                    .map(|v| v.trim() == "1")
+                    .unwrap_or(false);
+                if fg_consumed {
+                    return None;
+                }
+            }
             // uievents-compat 尾簇 11（2026-10-05）：Actions 键盘链的 **ENTER** 默认动作
             //——formless buttonish（BUTTON / input type=button|submit|reset）= 激活点击
             //（真浏览器语义；旧版落入 InsertText{'\u{E007}'} → text-control snapshot 对
@@ -16403,6 +16430,11 @@ fn dispatch_tab_focus(webview: &mut WebView, forward: bool) -> Option<String> {
     // https://html.spec.whatwg.org/multipage/interaction.html#attr-hidden-until-found
     // https://html.spec.whatwg.org/multipage/interaction.html#focus-navigation-scope-owner
     // https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation
+    // ⑥刀k483（wptfyi-html）：tabindex="-1" shadow host 的 shadow 树不展开（_t21ShadowHost
+    // barrier 臂）——focus navigation scope owner 非 sequential focusable 时 scope 内
+    // 元素不可达（zz-k483 探针实证旧形 pb_inner 入序；focusgroupstart-shadow-tabindex
+    // Test4 钉面）。focusgroupstart 穿 shadow 特例由 shim __zwFgTabPick 显式落点承担，
+    // 不依赖本序。
     let script = "(function(){\
         var fwd=__TAB_FWD__;\
         var act=document.activeElement;\
@@ -16457,6 +16489,7 @@ fn dispatch_tab_focus(webview: &mut WebView, forward: bool) -> Option<String> {
         function _t21Base(el){\
             var t=_t21Tag(el);\
             if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT'||t==='BUTTON'||t==='SUMMARY'||t==='DETAILS'||t==='IFRAME'||t==='MENUITEM'||t==='OBJECT')return true;\
+            if(t==='VIDEO'||t==='AUDIO')return el.hasAttribute('controls');\
             if(t==='A'||t==='AREA')return el.hasAttribute('href');\
             if(el.hasAttribute('tabindex'))return true;\
             var ce=el.getAttribute('contenteditable');\
@@ -16467,6 +16500,16 @@ fn dispatch_tab_focus(webview: &mut WebView, forward: bool) -> Option<String> {
             var ht=null;try{ht=n.getAttribute('tabindex');}catch(_eHt0){}\
             if(df){\
                 if(!_t21ClosedPop(n))_t21Emit(n);\
+            }else if(ht==='-1'){\
+                _t21Emit(n);\
+                var _t21lk=n.childNodes||[];\
+                for(var _t21li=0;_t21li<_t21lk.length;_t21li++){\
+                    var _t21lc=_t21lk[_t21li];\
+                    if(!_t21lc||_t21lc.nodeType!==1)continue;\
+                    var _t21ls=null;try{_t21ls=_t21lc.assignedSlot;}catch(_eLs0){}\
+                    if(!_t21ls)continue;\
+                    _t21Node(_t21lc,T);\
+                }\
             }else if(ht!==null){\
                 _t21Emit(n);\
                 _t21ShadowWalk(sr,T);\

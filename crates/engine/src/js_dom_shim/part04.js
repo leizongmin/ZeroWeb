@@ -4976,13 +4976,21 @@
             // 仍指原解析 fragment——template.content 展平入 shadow 后单跳失准）；上行不出
             // 本 root 时落旧 __zwFragHostHandle 单跳兜底（innerHTML= 直解析面）。
             var _sraeMCur = _sraeMEl, _sraeMG = 0;
+            // 刀k483：本 root 视角活跃元素——无嵌套 shadow 跨界＝焦点锚本体（深层元素
+            // 自身，中间 wrapper 元素不 retarget）；跨内层 shadow 边界＝内层 host
+            //（spec focus chain retargeting——shadow-nested-scope 钉面「焦点在
+            // shadow 内 wrapper 子树时 sr.activeElement 恒 null」根因＝旧 walk 对
+            // 中间元素 break 误判「不在本 root」）。
+            // https://html.spec.whatwg.org/multipage/interaction.html#focus-chain
+            var _sraeMRet = _sraeMEl;
             while (_sraeMCur && _sraeMG++ < 64) {
               var _sraeMPar = null;
               try { _sraeMPar = _sraeMCur.parentNode || null; } catch (_eAeMPn0) {}
               var _sraeMParH = null;
               try { _sraeMParH = (_sraeMPar && _sraeMPar.__zwHandle != null) ? _sraeMPar.__zwHandle : null; } catch (_eAeMPh0) {}
               if (_sraeMParH != null && typeof _shadowHandles !== 'undefined' && _shadowHandles[_sraeMParH]) {
-                if (_sraeMParH === handle) return _sraeMCur;
+                if (_sraeMParH === handle) return _sraeMRet;
+                try { _sraeMRet = _sraeMPar.host || null; } catch (_eAeMHst0) { _sraeMRet = null; }
                 try { _sraeMCur = _sraeMPar.host || null; } catch (_eAeMHst0) { _sraeMCur = null; }
                 continue;
               }
@@ -4992,13 +5000,16 @@
               try { _sraeSel330 = _sraeMCur.__zwSelector; } catch (_eAeS0s330) {}
               var _sraeDsh330 = _zwDsRootHandleForContentSel(_sraeSel330);
               if (_sraeDsh330 != null) {
-                if (_sraeDsh330 === handle) return _sraeMCur;
+                if (_sraeDsh330 === handle) return _sraeMRet;
                 var _sraeDm330 = _shadowHandleMeta[_sraeDsh330];
                 if (!_sraeDm330) break;
+                try { _sraeMRet = _makeProxy(_sraeDm330.hostSel, _sraeDm330.hostHandle); } catch (_eAeD0s330) { _sraeMRet = null; }
                 try { _sraeMCur = _makeProxy(_sraeDm330.hostSel, _sraeDm330.hostHandle); } catch (_eAeD0s330) { _sraeMCur = null; }
                 continue;
               }
-              break; // light 父 / 链尽头 → 不在本 root
+              // 刀k483：中间元素（shadow 内 wrapper/light 父）续行——链尽头 par=null
+              // 自然收束；root 边界判定只在真 root 父命中，light 链上行不误归属。
+              try { _sraeMCur = _sraeMPar || null; } catch (_eAeMPn1) { _sraeMCur = null; }
             }
             var _sraeMFh = null;
             try { _sraeMFh = _sraeMEl.__zwFragHostHandle; } catch (_eMelFh) {}
@@ -5007,6 +5018,9 @@
           var _sraeCur = (_activeElKey && _proxyCache[_activeElKey]) || null;
           if (!_sraeCur) return null;
           try { if (_sraeCur.isConnected === false) return null; } catch (_eAeCn2) {}
+          // 刀k483：本 root 视角活跃元素（同上方解析节点域——无嵌套跨界＝锚本体，
+          // 跨内层 shadow 边界＝内层 host；中间 wrapper 元素续行不 retarget）。
+          var _sraeRet = _sraeCur;
           var _sraeG = 0;
           while (_sraeCur && _sraeG++ < 64) {
             var _sraePar = null;
@@ -5014,7 +5028,8 @@
             var _sraeParH = null;
             try { _sraeParH = (_sraePar && _sraePar.__zwHandle != null) ? _sraePar.__zwHandle : null; } catch (_eAePh) {}
             if (_sraeParH != null && typeof _shadowHandles !== 'undefined' && _shadowHandles[_sraeParH]) {
-              if (_sraeParH === handle) return _sraeCur;
+              if (_sraeParH === handle) return _sraeRet;
+              try { _sraeRet = _sraePar.host || null; } catch (_eAeHst) { _sraeRet = null; }
               try { _sraeCur = _sraePar.host || null; } catch (_eAeHst) { _sraeCur = null; }
               continue;
             }
@@ -5023,13 +5038,16 @@
             try { _sraeSel330 = _sraeCur.__zwSelector; } catch (_eAeSs330) {}
             var _sraeDsh330 = _zwDsRootHandleForContentSel(_sraeSel330);
             if (_sraeDsh330 != null) {
-              if (_sraeDsh330 === handle) return _sraeCur;
+              if (_sraeDsh330 === handle) return _sraeRet;
               var _sraeDm330 = _shadowHandleMeta[_sraeDsh330];
               if (!_sraeDm330) return null;
+              try { _sraeRet = _makeProxy(_sraeDm330.hostSel, _sraeDm330.hostHandle); } catch (_eAeDs330) { _sraeRet = null; }
               try { _sraeCur = _makeProxy(_sraeDm330.hostSel, _sraeDm330.hostHandle); } catch (_eAeDs330) { _sraeCur = null; }
               continue;
             }
-            return null; // light 树父 / 反链尽头 → 焦点不在本 root 子树
+            // 刀k483：中间元素（shadow 内 wrapper/light 父）续行——链尽头 par=null
+            // 自然收束（原 break 把 shadow 内 wrapper 子树误判「不在本 root 子树」）。
+            try { _sraeCur = _sraePar || null; } catch (_eAePn2) { _sraeCur = null; }
           }
           return null;
         }

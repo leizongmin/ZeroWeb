@@ -8539,18 +8539,30 @@
           }
         } catch (_fgOe) {}
         if (globalThis.__zwFgTopLayer(cur)) { topNoGroup = true; return; }
-        try { cur = cur.parentElement; } catch (_fgOe2) { cur = null; }
+        try {
+          var _fgNp = cur.parentElement;
+          if (_fgNp && _fgNp.nodeType === 1) { cur = _fgNp; }
+          else {
+            // shadow-inclusive ancestors：parentElement 断链（shadow 树内）经
+            // getRootNode().host 穿边界（组根在 host 上——shadow-items-basic 钉面）。
+            var _fgRn = null;
+            try { _fgRn = cur.getRootNode(); } catch (_fgOrE) { _fgRn = null; }
+            cur = (_fgRn && _fgRn.host && _fgRn.host.nodeType === 1) ? _fgRn.host : null;
+          }
+        } catch (_fgOe2) { cur = null; }
       }
     })();
     return { root: root, parsed: parsed, topNoGroup: topNoGroup };
   };
-  // native directional input handler 判定（input/textarea/select/contenteditable
-  // ——方向键自吃；Tab 面段屏障——「radio group acts as a segment boundary」，
-  // directional-input-handler-tab-escape/-radio/-tab-escape-adjacency 钉面）。
+  // native directional input handler 判定（input/textarea/select/contenteditable/
+  // video/audio——方向键自吃；Tab 面段屏障——「radio group acts as a segment
+  // boundary」，directional-input-handler-tab-escape/-radio/-tab-escape-adjacency
+  // /-multi-tab-stop 钉面）。
   globalThis.__zwFgIsHandler = function (el) {
     var tag = '';
     try { tag = String(el.tagName || '').toUpperCase(); } catch (_fgHdE) { return false; }
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+      || tag === 'VIDEO' || tag === 'AUDIO') return true;
     try { if (el.isContentEditable === true) return true; } catch (_fgHdE2) {}
     return false;
   };
@@ -8563,6 +8575,13 @@
     var out = [];
     var curSeg = 0;
     (function _fgWalk(node) {
+      // 组根＝host（focusgroup attr 在宿主上）时 shadow 树 items 入列——root.children
+      // 只有 light children，host 自身 shadowRoot 不展开则组内零 item
+      //（shadow-items-basic 钉面「Advance to item2 got item1」根因）。shadowRoot 先于
+      // light children（flat tree 宿主位投影近似，与下方 per-child 顺序一致）。
+      var _fgNSR = null;
+      try { _fgNSR = node.shadowRoot || null; } catch (_fgNe0) { _fgNSR = null; }
+      if (_fgNSR && _fgNSR.nodeType === 11) _fgWalk(_fgNSR);
       var kids = null;
       try { kids = node.children || []; } catch (_fgWe) { kids = []; }
       for (var i = 0; i < kids.length; i++) {
@@ -8589,7 +8608,7 @@
         var kdFoc = false;
         try { kdFoc = _zwIsFocusableSel(kdSel, kd) === true; } catch (_fgKe3) { kdFoc = false; }
         if (kdFoc) out.push({ el: kd, seg: curSeg });
-        _fgWalk(kd);
+        _fgWalk(kd); // shadow-inclusive：宿主 shadowRoot 在 walk 顶展开（shadow 树内元素入组——shadow-items-basic/reattach 钉面）
       }
     })(root);
     return out;
@@ -8676,16 +8695,37 @@
         if (_fgActTop && _fgActTop.topNoGroup) return undefined;
       } catch (_fgAtE) {}
     }
-    // act 是否组内 native handler（段屏障成员——非 item 但在组辖域内）：入段
-    // 扫描走「相邻直落」不重定向（tab-escape/-adjacency/-radio 钉面——从 handler
-    // 出发的 Tab/Shift+Tab 落序相邻 item；radio 页「segment entry」恰为相邻唯一
-    // item）。act 组外 handler 仍走重定向（guaranteed-tab-stop 组外进组语义）。
+    // act 是否组内 handler 位（段屏障成员——非 item 但在组辖域内）：入段扫描走
+    // 「相邻直落」不重定向（tab-escape/-adjacency/-radio/-multi-tab-stop 钉面——
+    // 从 handler 出发的 Tab/Shift+Tab 落序相邻 item；radio 页「segment entry」恰
+    // 为相邻唯一 item）。handler 位＝act 自身是 handler，或 act 处于某 handler 的
+    // shadow 子树内（video 控件——shadow-inclusive ancestor 是 handler，刀k483）。
+    // act 组外 handler 仍走重定向（guaranteed-tab-stop 组外进组语义）。
     var _fgActHd = false;
-    if (sk === '' && act && act.nodeType === 1 && globalThis.__zwFgIsHandler(act)) {
+    if (sk === '' && act && act.nodeType === 1) {
+      var _fgHdEl = null;
       try {
-        var _fgActO = globalThis.__zwFgOwnerInfo(act, false);
-        _fgActHd = !!(_fgActO && _fgActO.root);
-      } catch (_fgAhE) { _fgActHd = false; }
+        if (globalThis.__zwFgIsHandler(act)) _fgHdEl = act;
+        else {
+          var _fgHc = act, _fgHg = 0;
+          while (_fgHc && _fgHc.nodeType === 1 && _fgHg++ < 16) {
+            if (globalThis.__zwFgIsHandler(_fgHc)) { _fgHdEl = _fgHc; break; }
+            var _fgHp = _fgHc.parentElement;
+            if (_fgHp && _fgHp.nodeType === 1) { _fgHc = _fgHp; }
+            else {
+              var _fgHr = null;
+              try { _fgHr = _fgHc.getRootNode(); } catch (_fgHrE) { _fgHr = null; }
+              _fgHc = (_fgHr && _fgHr.host && _fgHr.host.nodeType === 1) ? _fgHr.host : null;
+            }
+          }
+        }
+      } catch (_fgAhE) { _fgHdEl = null; }
+      if (_fgHdEl) {
+        try {
+          var _fgActO = globalThis.__zwFgOwnerInfo(_fgHdEl, false);
+          _fgActHd = !!(_fgActO && _fgActO.root);
+        } catch (_fgAoE) { _fgActHd = false; }
+      }
     }
     // 防漂移闸：扫描域内无任何组 item → 不消费（交默认选点）——页无 focusgroup
     // 时零差异（默认 min-pick 在 tabindex>0 非单调序下与序扫描可能异位）。
@@ -8737,6 +8777,15 @@
     var _fgActive = null;
     try { _fgActive = document.activeElement; } catch (_fgAe) { _fgActive = null; }
     if (!_fgActive || _fgActive.nodeType !== 1) return false;
+    // deep active 下钻：shadow 聚焦时 document.activeElement＝host（浅），导航
+    // 语义作用在 shadow 内 item 上（shadow-items-basic 钉面；runner dispatch 侧
+    // 同款下钻先例 _t21gd）。
+    try {
+      var _fgDg = 0;
+      while (_fgActive.shadowRoot && _fgActive.shadowRoot.activeElement && _fgDg++ < 8) {
+        _fgActive = _fgActive.shadowRoot.activeElement;
+      }
+    } catch (_fgDgE) {}
     var _fgKey = String(key || '');
     if (_fgKey !== 'ArrowLeft' && _fgKey !== 'ArrowRight' && _fgKey !== 'ArrowUp'
       && _fgKey !== 'ArrowDown' && _fgKey !== 'Home' && _fgKey !== 'End') return false;
@@ -15308,7 +15357,11 @@
               try { _aeMCur = _makeProxy(_aeMDm330.hostSel, _aeMDm330.hostHandle); } catch (_eAeMd330) { _aeMCur = null; }
               continue;
             }
-            break; // light 父 / 链尽头 → 上行止
+            // 刀k483：中间元素（shadow 内 wrapper 子树/light 父）续行——原 break 把
+            // 焦点在 shadow 内 wrapper 下的锚误判「无边界可穿」致 activeElement 回吐
+            // 深层元素（shadow-nested-scope 钉面）。root 边界判定只在真 root 父命中，
+            // light 链上行至 par=null 自然收束、retarget 结果不变。
+            try { _aeMCur = _aeMPar || null; } catch (_eAeMPn2) { _aeMCur = null; }
           }
           if (_aeMOuter) return _makeProxy(_aeMOuter.hostSel, _aeMOuter.hostHandle);
         }
@@ -15382,7 +15435,9 @@
             try { _aeCur = _makeProxy(_aeDm330.hostSel, _aeDm330.hostHandle); } catch (_eAeD330) { _aeCur = null; }
             continue;
           }
-          break; // light 树父或链尽头 → 上行止
+          // 刀k483：中间元素（shadow 内 wrapper 子树/light 父）续行——原 break 同误
+          // （焦点锚在 shadow 内 wrapper 下时 retarget 不发生）。链尽头 par=null 收束。
+          try { _aeCur = _aePar || null; } catch (_eAePn3) { _aeCur = null; }
         }
         if (_aeOuter) {
           // R5247：host 解析兜底——换代空壳（tagName 不可读）不回吐，落回原锚。
@@ -30823,6 +30878,18 @@
       // popover-focus-5 candidate 3/6 期望 details 收焦点（无 disabled 语义同
       // IFRAME/SUMMARY 面）。
       if (tag === 'IFRAME' || tag === 'SUMMARY' || tag === 'DETAILS') return true;
+      // 刀k483（wptfyi-html）：带 controls 的媒体元素固有可聚焦——spec：controls 属性
+      // 使 UA 显示控制件（focusable areas，宿主即媒体元素）。裸媒体不可聚焦（无控制件
+      // 无焦点面；Chromium 同型）。directional-input-handler-multi-tab-stop 钉面
+      // video item 入列箭头可达＋focus() 落点面（focusing steps 与 items 枚举共用本
+      // 谓词）。
+      // https://html.spec.whatwg.org/multipage/media.html#attr-media-controls
+      // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+      if (tag === 'VIDEO' || tag === 'AUDIO') {
+        var _mgCt = false;
+        try { _mgCt = el.hasAttribute('controls'); } catch (_eMgCt) { _mgCt = false; }
+        return _mgCt;
+      }
       // 刀k469（wptfyi-html）：RANGEGROUP 焦点性——explainer 键盘模型（组本身
       // 含 tabindex 面可聚焦；聚合禁用组不可聚焦，disabled-state 页 focus 面）。
       // https://open-ui.org/components/enhanced-range-input.explainer/
