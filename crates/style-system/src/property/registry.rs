@@ -697,6 +697,16 @@ impl PropertyRegistry {
                 | "forced-color-adjust"
                 | "color-interpolation-filters"
                 | "text-underline-position"
+                // 刀 k38352：数值族六属性（css-break-3 §widows-orphans、css-text-4
+                // §propdef-hyphenate-limit-lines、css-viewport §zoom-property、
+                // css-size-adjust §adjustment-control、fill-stroke §stroke-color
+                // 均 Inherited: yes——keyword_extras k38352 继承族臂配套）。
+                | "orphans"
+                | "widows"
+                | "hyphenate-limit-lines"
+                | "zoom"
+                | "text-size-adjust"
+                | "stroke-color"
                 // css-math-3 §math-depth Inherited: yes（wptfyi-css kc5r92 刀注册面）。
                 | "math-depth"
                 // css-fonts-4 §font-palette-prop Inherited: yes（wptfyi-css
@@ -1163,6 +1173,15 @@ impl PropertyRegistry {
             "color-interpolation-filters",
             "initial-letter",
             "link-parameters",
+            // 刀 k38352（续）：keyword_extras 数值族六属性全新注册（文法表
+            // property/keyword_extras.rs k38352——整数域钳/zoom 折 number/
+            // 百分比域/颜色受理；动画机械 engine animation.rs k38352 严格臂）。
+            "orphans",
+            "widows",
+            "hyphenate-limit-lines",
+            "zoom",
+            "text-size-adjust",
+            "stroke-color",
         ]
     }
 }

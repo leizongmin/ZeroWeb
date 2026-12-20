@@ -18,6 +18,26 @@
 //! <https://drafts.csswg.org/css-color-adjust-1/#forced-color-adjust-prop>
 //! <https://drafts.csswg.org/css-ui-4/#interactivity>
 //! <https://drafts.fxtf.org/filter-effects-1/#ColorInterpolationFiltersProperty>
+//!
+//! 刀 k38352（wptfyi-css，2026-12-20）：数值族六属性并入同槽——orphans/
+//! widows（css-break-3 `<integer [1,∞]>`）、hyphenate-limit-lines（css-text-4
+//! `no-limit | <integer>`，WPT/Chrome parity 非 0 负整数才 invalid，语料 to:'0'
+//! 合法且插值钳 [0,∞]）、zoom（css-viewport `normal | <number [0,∞]> |
+//! <percentage>`，computed 折 number：normal≡1、100%≡1、legacy 0→1 fold，
+//! 语料 from:'initial' at(0) 期望 '1'）、text-size-adjust（css-size-adjust
+//! `auto | none | <percentage>`，负百分比 invalid）、stroke-color（fill-stroke
+//! `<color>`，槽存原文、gCS 读点 resolve currentcolor 后 color_to_css 计算形
+//! ——初值 transparent 计算形 `rgba(0, 0, 0, 0)`，语料 from:'initial' at(0)
+//! 期望钉）。此前全无管道：interpolation-testcommon `CSS.supports` 前置门
+//! 全灭（orphans 120F/widows 192F/zoom 202F/tsa 196F/stroke-color 172F/hll
+//! 96F 六页 0P）。插值机械在 engine animation.rs k38352 严格臂（整数 lerp
+//! round half towards +∞＋域钳、zoom number lerp＋0→1 fold、百分比 lerp＋
+//! 钳 0、颜色 premultiplied lerp 委托 [`crate::animation` 侧 rule-color 臂]）。
+//! <https://drafts.csswg.org/css-break-3/#widows-orphans>
+//! <https://drafts.csswg.org/css-viewport/#zoom-property>
+//! <https://drafts.csswg.org/css-size-adjust/#adjustment-control>
+//! <https://drafts.fxtf.org/fill-stroke/#stroke-color>
+//! <https://drafts.csswg.org/css-text-4/#propdef-hyphenate-limit-lines>
 
 use super::computed_style::{ComputedStyle, KeywordExtras};
 
@@ -69,7 +89,8 @@ const KEYWORD_TABLE: &[(&str, &[&str])] = &[
     ("color-interpolation-filters", &["auto", "linearrgb", "srgb"]),
 ];
 
-/// 是否 keyword_extras 表族属性（求值/写面/继承/串化分派守卫）。
+/// 是否 keyword_extras 表族属性（求值/写面/继承/串化分派守卫；k38352 数值族
+/// 六属性并入同表分派）。
 pub fn is_keyword_extra(prop: &str) -> bool {
     matches!(
         prop,
@@ -83,21 +104,39 @@ pub fn is_keyword_extra(prop: &str) -> bool {
             | "color-interpolation-filters"
             | "initial-letter"
             | "link-parameters"
+            | "orphans"
+            | "widows"
+            | "hyphenate-limit-lines"
+            | "zoom"
+            | "text-size-adjust"
+            | "stroke-color"
     )
 }
 
 /// 是否继承属性（css-color-adjust-1 forced-color-adjust、filter-effects-1
-/// color-interpolation-filters、css-text-decor-3 text-underline-position 均
-/// Inherited: yes；其余初值即个体值不继承）。
+/// color-interpolation-filters、css-text-decor-3 text-underline-position、
+/// k38352 六属性（css-break-3 orphans/widows、css-text-4 hyphenate-limit-lines、
+/// css-viewport zoom、css-size-adjust text-size-adjust、fill-stroke
+/// stroke-color）均 Inherited: yes；其余初值即个体值不继承）。
 pub fn keyword_extra_inherited(prop: &str) -> bool {
     matches!(
         prop,
-        "forced-color-adjust" | "color-interpolation-filters" | "text-underline-position"
+        "forced-color-adjust"
+            | "color-interpolation-filters"
+            | "text-underline-position"
+            | "orphans"
+            | "widows"
+            | "hyphenate-limit-lines"
+            | "zoom"
+            | "text-size-adjust"
+            | "stroke-color"
     )
 }
 
 /// 缺省（未声明且无继承）回读关键字。link-parameters 无规范初值关键字形——
-/// 返 None，串化臂落既有裸 '' 尾形。
+/// 返 None，串化臂落既有裸 '' 尾形。stroke-color 返 None——gCS 读点专用臂
+/// 产出计算形 `rgba(0, 0, 0, 0)`（initial transparent，语料 from:'initial'
+/// at(0) 期望钉；关键字形不满足 harness 颜色比较通道）。
 pub fn keyword_extra_initial(prop: &str) -> Option<&'static str> {
     match prop {
         "text-underline-position"
@@ -106,9 +145,17 @@ pub fn keyword_extra_initial(prop: &str) -> Option<&'static str> {
         | "forced-color-adjust"
         | "scroll-axis-lock"
         | "interactivity"
-        | "color-interpolation-filters" => Some("auto"),
+        | "color-interpolation-filters"
+        | "text-size-adjust" => Some("auto"),
         "alignment-baseline" => Some("baseline"),
         "initial-letter" => Some("normal"),
+        // css-break-3：orphans/widows 初值 2（语料 from:'initial' at(0) 期望 '2'）。
+        "orphans" | "widows" => Some("2"),
+        // css-viewport zoom：normal 初值，computed 折 number 1（语料
+        // from:'initial' at(0) 期望 '1'——gCS 形即 number，非关键字）。
+        "zoom" => Some("1"),
+        // css-text-4：初值 no-limit（语料未测 initial 缺省形，表完备性）。
+        "hyphenate-limit-lines" => Some("no-limit"),
         _ => None,
     }
 }
@@ -129,6 +176,40 @@ pub fn parse_keyword_extra(prop: &str, value: &str) -> Option<String> {
         "initial-letter" => parse_initial_letter(v),
         // css-link-params（草案）：param( --<custom-ident> : <value> ) 形。
         "link-parameters" => parse_link_parameters(v),
+        // k38352 数值族：css-break-3 `<integer [1,∞]>`（域钳求值侧——插值外推
+        // 结果钳 [1,∞]，声明侧仅域下界拒）。
+        "orphans" | "widows" => parse_integer_min(v, 1),
+        // css-text-4 §propdef-hyphenate-limit-lines：no-limit | <integer>。
+        // WPT/Chrome parity：非负整数合法（语料 to:'0' 过 supports 门且插值
+        // 期望钳 [0,∞]，页注释「Only non-negative integers are valid」），
+        // 负整数拒。
+        "hyphenate-limit-lines" => {
+            let lower = v.to_ascii_lowercase();
+            if lower == "no-limit" {
+                Some(lower)
+            } else {
+                parse_integer_min(v, 0)
+            }
+        }
+        // css-viewport §zoom-property：normal | <number [0,∞]> | <percentage>。
+        // computed 折 number（语料 from:'100%' at(0) 期望 '1'、from:'normal'
+        // at(0.5) 期望 '2'）——normal≡1、100%≡1、legacy `zoom: 0`→1 fold
+        //（语料 from:'1' at(-5) 注释钉：clamp ≥0 后 0 fold 为 1）；负值拒。
+        "zoom" => parse_zoom_extra(v),
+        // css-size-adjust §adjustment-control：auto | none | <percentage>。
+        // 负百分比 invalid（写面既有文法门同口径——invalid 语料 reverse/0/
+        // 10px/-100% 拒形）。
+        "text-size-adjust" => parse_text_size_adjust_extra(v),
+        // fill-stroke §stroke-color：`<color>`——parse_color_with_scheme 裁
+        // 有效性，槽存 trim 原文（gCS 读点解析＋resolve currentcolor 出计算形；
+        // 插值写达 rgb()/rgba() 计算串同门受理）。
+        "stroke-color" => {
+            if zero_css_parser::values::parse_color_with_scheme(v, false).is_some() {
+                Some(v.trim().to_string())
+            } else {
+                None
+            }
+        }
         _ => {
             let lower = v.to_ascii_lowercase();
             KEYWORD_TABLE
@@ -230,6 +311,59 @@ fn parse_link_parameters(v: &str) -> Option<String> {
         return None;
     }
     Some(v.to_string())
+}
+
+/// k38352：`<integer [min,∞]>` 文法——整数解析（容忍 `10`/`+10` 形，小数
+/// 拒）＋域下界拒（orphans/widows min=1、hyphenate-limit-lines min=0）。
+/// canonical 即整数十进制串。
+fn parse_integer_min(v: &str, min: i64) -> Option<String> {
+    let n: i64 = v.parse().ok()?;
+    if n < min {
+        return None;
+    }
+    Some(n.to_string())
+}
+
+/// k38352：css-viewport zoom——`normal | <number [0,∞]> | <percentage>`，
+/// canonical 折 number（normal≡1、100%≡n/100、0→1 legacy fold）。插值写达
+/// number 串（'0.7'/'2'）同门受理。
+fn parse_zoom_extra(v: &str) -> Option<String> {
+    let lower = v.to_ascii_lowercase();
+    if lower == "normal" {
+        return Some("1".to_string());
+    }
+    let n = if let Some(pct) = lower.strip_suffix('%') {
+        pct.trim().parse::<f64>().ok()? / 100.0
+    } else {
+        lower.parse::<f64>().ok()?
+    };
+    if !n.is_finite() || n < 0.0 {
+        return None;
+    }
+    // legacy `zoom: 0`→1 fold（csswg-drafts #10872 parity；语料
+    // from:'1' at(-5) 注释钉 clamp 后 0 fold 1）。
+    Some(format_zoom_number(if n <= f64::EPSILON { 1.0 } else { n }))
+}
+
+/// zoom number canonical：f64 最短 Display（1.0→"1"、0.7→"0.7"、2.5→"2.5"，
+/// 与语料期望形逐字符恒等）。
+fn format_zoom_number(n: f64) -> String {
+    format!("{}", n)
+}
+
+/// k38352：css-size-adjust text-size-adjust——`auto | none | <percentage>`
+/// （负百分比 invalid；纯 number/length 拒——invalid 语料 '0'/'10px' 拒形）。
+/// canonical 百分比保 trim 原文（插值写达 '63%' 同门受理）。
+fn parse_text_size_adjust_extra(v: &str) -> Option<String> {
+    let lower = v.to_ascii_lowercase();
+    if lower == "auto" || lower == "none" {
+        return Some(lower);
+    }
+    let pct = lower.strip_suffix('%')?.trim().parse::<f64>().ok()?;
+    if !pct.is_finite() || pct < 0.0 {
+        return None;
+    }
+    Some(v.trim().to_string())
 }
 
 /// 落槽（canonical 串）。`Arc::make_mut` 写时复制（共享空表起步零分配）。
@@ -345,6 +479,53 @@ mod k38351_keyword_extras_pins {
         assert!(!is_keyword_extra("line-break"));
         assert!(keyword_extra_inherited("forced-color-adjust"));
         assert!(!keyword_extra_inherited("initial-letter"));
+    }
+
+    /// 刀 k38352 数值族文法：整数域钳（orphans/widows ≥1、hll ≥0 且 no-limit）、
+    /// zoom 折 number（normal/pct/0-fold）、text-size-adjust 百分比域、
+    /// stroke-color 颜色受理。
+    #[test]
+    fn k38352_numeric_family_grammar() {
+        // orphans/widows：<integer [1,∞]>。
+        assert_eq!(parse_keyword_extra("orphans", "20").as_deref(), Some("20"));
+        assert_eq!(parse_keyword_extra("widows", "10").as_deref(), Some("10"));
+        assert_eq!(parse_keyword_extra("orphans", "0"), None);
+        assert_eq!(parse_keyword_extra("widows", "-3"), None);
+        assert_eq!(parse_keyword_extra("orphans", "2.5"), None);
+        // hyphenate-limit-lines：no-limit | <integer [0,∞]>（WPT parity——语料
+        // to:'0' 过 supports 门）。
+        assert_eq!(parse_keyword_extra("hyphenate-limit-lines", "0").as_deref(), Some("0"));
+        assert_eq!(
+            parse_keyword_extra("hyphenate-limit-lines", "no-limit").as_deref(),
+            Some("no-limit")
+        );
+        assert_eq!(parse_keyword_extra("hyphenate-limit-lines", "-1"), None);
+        // zoom：normal≡1、百分比折 number、0→1 legacy fold、负值拒。
+        assert_eq!(parse_keyword_extra("zoom", "normal").as_deref(), Some("1"));
+        assert_eq!(parse_keyword_extra("zoom", "100%").as_deref(), Some("1"));
+        assert_eq!(parse_keyword_extra("zoom", "300%").as_deref(), Some("3"));
+        assert_eq!(parse_keyword_extra("zoom", "0.5").as_deref(), Some("0.5"));
+        assert_eq!(parse_keyword_extra("zoom", "0").as_deref(), Some("1"));
+        assert_eq!(parse_keyword_extra("zoom", "-0.3"), None);
+        // text-size-adjust：auto | none | <percentage>；负/纯 number 拒。
+        assert_eq!(parse_keyword_extra("text-size-adjust", "50%").as_deref(), Some("50%"));
+        assert_eq!(parse_keyword_extra("text-size-adjust", "none").as_deref(), Some("none"));
+        assert_eq!(parse_keyword_extra("text-size-adjust", "-100%"), None);
+        assert_eq!(parse_keyword_extra("text-size-adjust", "10px"), None);
+        assert_eq!(parse_keyword_extra("text-size-adjust", "0"), None);
+        // stroke-color：<color> 受理、槽存 trim 原文、非色拒。
+        assert_eq!(parse_keyword_extra("stroke-color", " green ").as_deref(), Some("green"));
+        assert_eq!(
+            parse_keyword_extra("stroke-color", "rgba(0, 255, 0, 0.75)").as_deref(),
+            Some("rgba(0, 255, 0, 0.75)")
+        );
+        assert_eq!(parse_keyword_extra("stroke-color", "bogus"), None);
+        // initial 形（gCS 缺席臂同源）。
+        assert_eq!(super::keyword_extra_initial("orphans"), Some("2"));
+        assert_eq!(super::keyword_extra_initial("zoom"), Some("1"));
+        assert_eq!(super::keyword_extra_initial("hyphenate-limit-lines"), Some("no-limit"));
+        assert_eq!(super::keyword_extra_initial("stroke-color"), None);
+        assert!(super::keyword_extra_inherited("zoom") && super::keyword_extra_inherited("stroke-color"));
     }
 
     /// 槽位生命周期：求值落槽→写面校验同源→initial/unset 复位→继承拷臂；

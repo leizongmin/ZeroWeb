@@ -1398,6 +1398,18 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
             None if t >= 0.5 => to.to_string(),
             None => from.to_string(),
         },
+        // 刀 k38352 数值族宽松臂：委托严格臂（整数域钳/zoom 折 number/百分比
+        // 钳 0——严格臂 k38352 同批）；严格 None（hll no-limit、tsa auto/none
+        // 端点对等 keyword 混形）回落离散翻转（css-values-4 §8.5.6 ≥0.5 → to
+        // ——no-interp 页 allow-discrete 车道语义，hyphenate-limit-chars 臂
+        // 同形）。stroke-color 走下方颜色族臂（宽松臂形前置同域）。
+        "orphans" | "widows" | "hyphenate-limit-lines" | "zoom" | "text-size-adjust" => {
+            match interpolate_property_value_strict(property, from, to, t) {
+                Some(v) => v,
+                None if t >= 0.5 => to.to_string(),
+                None => from.to_string(),
+            }
+        },
         // 刀 k169（wptfyi-css，2026-11-29）：content-visibility 动画插值——
         // css-contain-2 §4.1：animation type 一般 discrete，例外是 hidden↔其他
         // 值对在开区间 (0,1) 的进度恒映射非 hidden 值（p=0/1 端点钳回端点值）；
@@ -1438,6 +1450,10 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         | "text-emphasis-color"
         | "fill"
         | "stroke"
+        // 刀 k38352：stroke-color 宽松臂同域（WAAPI/CSSA 色对插值一致；
+        // raw currentcolor 端点 parse_color 宽松形回退黑——WAAPI currentcolor
+        // 对中程近似，CT 通道 gCS 读点已解析不受影响）。
+        | "stroke-color"
         | "stop-color" => {
             let from_c = parse_color(from);
             let to_c = parse_color(to);
@@ -3094,6 +3110,12 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         | "text-emphasis-color"
         | "fill"
         | "stroke"
+        // 刀 k38352：stroke-color（fill-stroke §stroke-color by computed value
+        // ——premultiplied lerp 同族臂；语料 transparent→green at(0.3) 期望
+        // 'rgba(0, 128, 0, 0.3)' 即 premultiplied 直证）。CT 端点为 gCS 计算
+        // 串（currentcolor 在 gCS 读点已解析，见 computed_style k38352 臂）。
+        // <https://drafts.fxtf.org/fill-stroke/#stroke-color>
+        | "stroke-color"
         | "stop-color" => {
             let from_c = parse_color_strict(from)?;
             let to_c = parse_color_strict(to)?;
@@ -3253,6 +3275,55 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
             let fa = parse_z_index_endpoint(from)?;
             let ta = parse_z_index_endpoint(to)?;
             Some(format!("{}", (lerp(fa as f64, ta as f64, t) + 0.5).floor() as i64))
+        }
+        // 刀 k38352 数值族严格臂（清单 ⊆ strict 臂全集不变量——
+        // transition_registry k38352 同批六名）。整数臂 css-values-4 §8.1.2
+        // round half towards +∞（order/z-index 先例同形）＋域钳：
+        // orphans/widows <integer [1,∞]>（css-break-3 §widows-orphans——语料
+        // from 10 to 1 at(1.5) 期望 '1' 域钳直证）、hyphenate-limit-lines
+        // <integer [0,∞]>（css-text-4——no-limit 端点 parse 拒 None＝非
+        // animatable 对不启动过渡静态跳终值；语料 to:'0' 合法且 at(1.5)
+        // 期望 '0' 域钳直证）。
+        // <https://drafts.csswg.org/css-break-3/#widows-orphans>
+        // <https://drafts.csswg.org/css-text-4/#propdef-hyphenate-limit-lines>
+        "orphans" | "widows" => {
+            let fa = parse_f64(from)?;
+            let ta = parse_f64(to)?;
+            Some(format!(
+                "{}",
+                (lerp(fa, ta, t) + 0.5).floor().max(1.0) as i64
+            ))
+        }
+        "hyphenate-limit-lines" => {
+            let fa = parse_f64(from)?;
+            let ta = parse_f64(to)?;
+            Some(format!(
+                "{}",
+                (lerp(fa, ta, t) + 0.5).floor().max(0.0) as i64
+            ))
+        }
+        // zoom（css-viewport §zoom-property by computed value，number 域）：
+        // 端点归一 parse_zoom_endpoint（normal≡1/100%≡1）；外推钳 ≥0 后
+        // legacy 0→1 fold（语料 from:'1' at(-5) 注释钉：raw -4 → clamp 0 →
+        // fold 1）。<https://drafts.csswg.org/css-viewport/#zoom-property>
+        "zoom" => {
+            let fa = parse_zoom_endpoint(from)?;
+            let ta = parse_zoom_endpoint(to)?;
+            let v = lerp(fa, ta, t).max(0.0);
+            Some(crate::js_dom_bridge::computed_style::format_num(
+                if v <= f64::EPSILON { 1.0 } else { v },
+                "",
+            ))
+        }
+        // text-size-adjust（css-size-adjust §adjustment-control）：<percentage>
+        // 端点对真插值＋外推钳 ≥0（语料 10%→0% at(1.5) 期望 '0%'「can't be
+        // negative」直证）；auto/none 端点 None＝静态跳终值（no-interp 页
+        // allow-discrete 车道走宽松臂翻转）。
+        // <https://drafts.csswg.org/css-size-adjust/#adjustment-control>
+        "text-size-adjust" => {
+            let fa = parse_pct_endpoint(from)?;
+            let ta = parse_pct_endpoint(to)?;
+            Some(crate::js_dom_bridge::computed_style::format_num(lerp(fa, ta, t).max(0.0), "%"))
         }
         // 刀 k177：aspect-ratio 严格门——委托刀 FAM-F 几何插值（css-values-4
         // §combine-ratio 幂律，简并/auto 混形 None＝静态跳终值）。
@@ -4204,6 +4275,27 @@ fn parse_f64(s: &str) -> Option<f64> {
 /// css-syntax 整数符号法一致）。
 fn parse_z_index_endpoint(s: &str) -> Option<i64> {
     s.trim().parse::<i64>().ok()
+}
+
+/// 刀 k38352：zoom 端点归一（css-viewport §zoom-property）——normal≡1、
+/// <percentage>≡n/100、<number> 原值；其余 None＝非 animatable 对不启动
+/// 过渡（静态跳终值）。
+fn parse_zoom_endpoint(s: &str) -> Option<f64> {
+    let lower = s.trim().to_ascii_lowercase();
+    if lower == "normal" {
+        return Some(1.0);
+    }
+    if let Some(pct) = lower.strip_suffix('%') {
+        return pct.trim().parse::<f64>().ok().map(|n| n / 100.0);
+    }
+    lower.parse::<f64>().ok()
+}
+
+/// 刀 k38352：<percentage> 端点（text-size-adjust 百分比域）——'63%'→63.0；
+/// 非百分比 None＝静态跳终值。
+fn parse_pct_endpoint(s: &str) -> Option<f64> {
+    let pct = s.trim().strip_suffix('%')?;
+    pct.trim().parse::<f64>().ok()
 }
 
 /// 刀 TEXT-INTERP FACE-MARKER（A/B bin 指纹，strings 抽验判别只认代码字面
@@ -7263,7 +7355,16 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         | "interactivity"
         | "color-interpolation-filters"
         | "initial-letter"
-        | "link-parameters" => {
+        | "link-parameters"
+        // 刀 k38352 数值族：插值产物（整数/number/百分比/rgb() 串）委托
+        // keyword_extras 求值臂落槽（apply.rs k38352 分派守卫同表），gCS
+        // 回读 echo/resolve 同源——k177 flexbox 臂同契约，拒收槽位不动。
+        | "orphans"
+        | "widows"
+        | "hyphenate-limit-lines"
+        | "zoom"
+        | "text-size-adjust"
+        | "stroke-color" => {
             zero_style_system::property::apply::apply_property_value(style, name, value);
         }
         // 刀 k177 追刀：flex-basis 值域非负（css-flexbox-1 §7.2.2
@@ -12168,6 +12269,102 @@ mod tests {
             Some("15".to_string())
         );
         assert_eq!(interpolate_property_value_strict("order", "auto", "20", 0.5), None);
+    }
+
+    #[test]
+    fn test_k38352_numeric_family_interp() {
+        // orphans/widows：整数 lerp round half +∞＋域钳 [1,∞]（语料 from 10
+        // to 1 at(1.5) 期望 '1' 域钳直证；at(0.3) 13 精确）。
+        assert_eq!(
+            interpolate_property_value_strict("orphans", "10", "20", 0.3),
+            Some("13".to_string())
+        );
+        assert_eq!(
+            interpolate_property_value_strict("orphans", "10", "1", 1.5),
+            Some("1".to_string())
+        );
+        assert_eq!(
+            interpolate_property_value_strict("widows", "10", "20", -0.5),
+            Some("5".to_string())
+        );
+        // hyphenate-limit-lines：<integer [0,∞]> 钳（语料 at(1.5) 期望 '0'）；
+        // no-limit 端点 strict None＝不启动过渡（宽松臂离散翻转）。
+        assert_eq!(
+            interpolate_property_value_strict("hyphenate-limit-lines", "10", "0", 0.7),
+            Some("3".to_string())
+        );
+        assert_eq!(
+            interpolate_property_value_strict("hyphenate-limit-lines", "10", "0", 1.5),
+            Some("0".to_string())
+        );
+        assert_eq!(
+            interpolate_property_value_strict("hyphenate-limit-lines", "no-limit", "20", 0.5),
+            None
+        );
+        assert_eq!(
+            interpolate_property_value("hyphenate-limit-lines", "no-limit", "20", 0.3),
+            "no-limit"
+        );
+        assert_eq!(
+            interpolate_property_value("hyphenate-limit-lines", "no-limit", "20", 0.6),
+            "20"
+        );
+        // zoom：normal≡1、百分比折 number、外推钳 ≥0 后 0→1 legacy fold
+        //（语料 from:'1' at(-5) 注释钉 raw -4 → fold 1）。
+        assert_eq!(
+            interpolate_property_value_strict("zoom", "normal", "3", 0.5),
+            Some("2".to_string())
+        );
+        assert_eq!(
+            interpolate_property_value_strict("zoom", "1", "2", -0.3),
+            Some("0.7".to_string())
+        );
+        assert_eq!(
+            interpolate_property_value_strict("zoom", "100%", "300%", 0.5),
+            Some("2".to_string())
+        );
+        assert_eq!(
+            interpolate_property_value_strict("zoom", "1", "2", -5.0),
+            Some("1".to_string())
+        );
+        // text-size-adjust：百分比 lerp＋外推钳 0（语料 10%→0% at(1.5) 期望
+        // '0%'）；auto/none 端点 strict None（no-interp 车道翻转）。
+        assert_eq!(
+            interpolate_property_value_strict("text-size-adjust", "60%", "50%", 0.3),
+            Some("57%".to_string())
+        );
+        assert_eq!(
+            interpolate_property_value_strict("text-size-adjust", "10%", "0%", 1.5),
+            Some("0%".to_string())
+        );
+        assert_eq!(
+            interpolate_property_value_strict("text-size-adjust", "10%", "0%", -2.0),
+            Some("30%".to_string())
+        );
+        assert_eq!(
+            interpolate_property_value_strict("text-size-adjust", "none", "100%", 0.5),
+            None
+        );
+        assert_eq!(
+            interpolate_property_value("text-size-adjust", "none", "100%", 0.3),
+            "none"
+        );
+        assert_eq!(
+            interpolate_property_value("text-size-adjust", "none", "100%", 0.6),
+            "100%"
+        );
+        // stroke-color：premultiplied lerp（语料 transparent→green at(0.3)
+        // 期望 rgba(0, 128, 0, 0.3)——chan 全值保绿、alpha 线性直证）。strict
+        // 端点为 gCS 计算串（CT 通道 currentcolor/关键字色在 gCS 读点已解析，
+        // parse_color_strict 数值域）；关键字原文走宽松臂 parse_color 域。
+        assert_eq!(
+            interpolate_property_value_strict("stroke-color", "rgba(0, 0, 0, 0)", "rgb(0, 128, 0)", 0.3),
+            Some("rgba(0, 128, 0, 0.30)".to_string())
+        );
+        assert_eq!(
+            interpolate_property_value("stroke-color", "white", "orange", 0.3),
+            "rgba(255, 228, 179, 1.00)"
+        );
     }
 
     #[test]

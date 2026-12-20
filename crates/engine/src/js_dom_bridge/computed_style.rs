@@ -900,6 +900,27 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
     if let Some(echo) = style.random_computed.get(&p) {
         return echo.clone();
     }
+    // 刀 k38352（wptfyi-css，2026-12-20）：stroke-color 读点专用臂——槽值
+    // （原文/插值 rgb() 串）解析为色后 resolve currentcolor 再 color_to_css
+    // 计算形（harness 颜色比较通道与 WPT 期望「computed 色形」双依赖：语料
+    // from:'initial' at(0) 期望 'rgba(0, 0, 0, 0)' 即 initial transparent
+    // 计算形直证、currentcolor 端点须解析元素自身 color）。缺席态回
+    // transparent 计算形（fill-stroke §stroke-color Initial: transparent）。
+    // 插值 tick 写达串（rgba(...) 计算形）parse 往返恒等零漂移。
+    // <https://drafts.fxtf.org/fill-stroke/#stroke-color>
+    if p == "stroke-color" {
+        return match style
+            .keyword_extras
+            .get(p.as_str())
+            .and_then(|v| zero_css_parser::values::parse_color_with_scheme(v, style.color_scheme_dark))
+        {
+            Some(c) => color_to_css(&crate::resolve_color_current(&c, &style.color)),
+            None => color_to_css(&crate::resolve_color_current(
+                &zero_css_parser::values::ColorValue::Transparent,
+                &style.color,
+            )),
+        };
+    }
     // 刀 k38351（wptfyi-css，2026-12-20）：keyword_extras 通用回读——存有值
     // echo canonical 串（apply 求值臂落槽）；缺席回各属性 initial 关键字
     //（link-parameters 无初值形落既有裸 '' 尾形）。CT/ANIM/WAAPI 咨询串化
@@ -8548,5 +8569,39 @@ mod k38351_keyword_extras_gcs_tests {
         // 拒收值槽位不动、回读仍前值（k177 委托臂同契约）。
         assert!(!apply_property_value(&mut st, "dominant-baseline", "bogus"));
         assert_eq!(serialize_computed_property(&st, "dominant-baseline"), "middle");
+    }
+
+    /// 刀 k38352 钉测：数值族槽位往返＋stroke-color 计算形读点（initial
+    /// transparent 计算形 rgba(0, 0, 0, 0)、applied 关键字色出 rgb() 计算形、
+    /// 整数/zoom/百分比槽值 echo）。
+    #[test]
+    fn k38352_numeric_family_gcs_roundtrip() {
+        let mut st = ComputedStyle::default();
+        // 整数/zoom/百分比槽值 echo canonical 串。
+        assert!(apply_property_value(&mut st, "orphans", "20"));
+        assert_eq!(serialize_computed_property(&st, "orphans"), "20");
+        assert!(apply_property_value(&mut st, "zoom", "100%"));
+        assert_eq!(serialize_computed_property(&st, "zoom"), "1");
+        assert!(apply_property_value(&mut st, "zoom", "0.5"));
+        assert_eq!(serialize_computed_property(&st, "zoom"), "0.5");
+        assert!(apply_property_value(&mut st, "text-size-adjust", "50%"));
+        assert_eq!(serialize_computed_property(&st, "text-size-adjust"), "50%");
+        assert!(apply_property_value(&mut st, "hyphenate-limit-lines", "no-limit"));
+        assert_eq!(serialize_computed_property(&st, "hyphenate-limit-lines"), "no-limit");
+        // 缺席槽位回 initial 形（zoom gCS 形即 number 1，语料 from:'initial'
+        // at(0) 期望钉）。
+        let fresh = ComputedStyle::default();
+        assert_eq!(serialize_computed_property(&fresh, "orphans"), "2");
+        assert_eq!(serialize_computed_property(&fresh, "zoom"), "1");
+        assert_eq!(serialize_computed_property(&fresh, "text-size-adjust"), "auto");
+        // stroke-color：applied 关键字色出计算形 rgb()（harness 颜色比较通道
+        // 与 WPT 期望双依赖）；缺席回 initial transparent 计算形。
+        assert!(apply_property_value(&mut st, "stroke-color", "green"));
+        assert_eq!(serialize_computed_property(&st, "stroke-color"), "rgb(0, 128, 0)");
+        let fresh2 = ComputedStyle::default();
+        assert_eq!(serialize_computed_property(&fresh2, "stroke-color"), "rgba(0, 0, 0, 0)");
+        // 插值写达 rgba() 计算串往返（tick 通道 apply→读点恒等零漂移）。
+        assert!(apply_property_value(&mut st, "stroke-color", "rgba(0, 128, 0, 0.3)"));
+        assert_eq!(serialize_computed_property(&st, "stroke-color"), "rgba(0, 128, 0, 0.3)");
     }
 }

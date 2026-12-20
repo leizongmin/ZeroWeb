@@ -328,7 +328,7 @@ fn cancel_disqualified_entries(
 /// [`register_property_if_changed`] strict 门，清单内属性若 strict 臂缺席恒
 /// REG-STRICT 拒（不启动），但显式声明位仍会进管辖（无害冗余）；新增名须与
 /// animation.rs strict 臂同批核对（r80 刀 R2 八名同批）。
-const TRANSITIONABLE_PROPERTIES: [&str; 115] = [
+const TRANSITIONABLE_PROPERTIES: [&str; 121] = [
     // 刀 k175（wptfyi-css，2026-11-29）：grid-template-columns/rows plain 面
     // 登记——css-grid-1 §7.4 by computed value（同构轨列表真插值 strict 臂
     // [`crate::animation::interpolate_track_lists_strict`]；异构对 strict None
@@ -522,6 +522,21 @@ const TRANSITIONABLE_PROPERTIES: [&str; 115] = [
     // css-values-4 §combine-ratio 幂律——lenient 臂刀 FAM-F 已在位，本刀补
     // strict 门：简并(0/∞ 分量)/auto 混形 None 不登记＝静态跳终值）。
     "aspect-ratio",
+    // 刀 k38352（wptfyi-css，2026-12-20）：数值族六属性入管辖（strict 臂
+    // animation.rs k38352 同批——清单 ⊆ strict 臂全集不变量）。css-break-3
+    // §widows-orphans <integer [1,∞]> by computed value、css-text-4
+    // §propdef-hyphenate-limit-lines as integer、css-viewport §zoom-property
+    // by computed value（number 域）、css-size-adjust §adjustment-control
+    // <percentage>、fill-stroke §stroke-color by computed value。此前缺席＝
+    // CT named/all 车道过渡永不启动（六 interpolation 页 0P 勘形——全灭于
+    // CSS.supports 前置门，registry k38352 同轮补注册面）。
+    // <https://drafts.csswg.org/css-transitions-1/#starting-of-transitions>
+    "orphans",
+    "widows",
+    "hyphenate-limit-lines",
+    "zoom",
+    "text-size-adjust",
+    "stroke-color",
 ];
 
 /// 离散型可过渡属性补充面——仅在本位 `transition-behavior: allow-discrete` 时并入
