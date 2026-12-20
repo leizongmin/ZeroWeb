@@ -4470,7 +4470,22 @@ pub fn run_import_maps_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(Stri
 /// Run the pinned upstream sanitizer-api window subset
 /// （wptfyi-dom DC-2 切片 4）。filter 按路径子串过滤。
 pub fn run_sanitizer_api_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
-    run_corpus_subdirs(wpt_root, SANITIZER_SUBDIRS, filter, gap_batch1_case_skipped)
+    // 刀k474（wptfyi-dom sanitizer-api report-only 3T）：CSP `.headers` sidecar
+    // meta 转注入通道开启（run_trusted_types_cases 刀③④ 同法）——三 RO 页
+    // （*-report-only）依赖 support/csp-violations.js helper 以 connect-src
+    // 'none' 哨兵 violation 为 resolve 门：无 sidecar 注入时 WebSocket 构造
+    // （part06 刀㉖ _zwCspConnectSrcNone 只读 enforce meta）读不到政策，
+    // violation 不派发 → 39+ 子测全 pending 页级 Timeout（页 3 实测
+    // pending=39 phase=4）。非 RO 页 sidecar 仅 Content-Security-Policy* 键
+    // 生效，转注入对其零路径变化。
+    run_corpus_subdirs_ext(
+        wpt_root,
+        SANITIZER_SUBDIRS,
+        &["html"],
+        filter,
+        gap_batch1_case_skipped,
+        Some(inject_csp_sidecar_meta),
+    )
 }
 
 /// Run the pinned upstream trusted-types window subset
