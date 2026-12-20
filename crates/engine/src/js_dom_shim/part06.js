@@ -8443,6 +8443,254 @@
     }
     return false;
   };
+  // 刀k481（wptfyi-html 批三十八配套引擎刀）：focusgroup 箭头键顺序导航默认动作门。
+  // 焦点元素属 focusgroup item（OpenUI scoped-focusgroup 提案，tentative）时，箭头键
+  // 在组辖域内前后移动焦点；Home/End 跳首/尾 item。语义按 12-19 语料钉面（134 键
+  // 基线 /tmp/k480/legs/focusgroup.json 六桶）：
+  // - 解析：token 序列中首个已知 behavior（toolbar/menubar/tablist/listbox/menu/
+  //   radiogroup/grid）为 behavior；behavior 缺席＝非法组（空 attr / 仅 modifier
+  //   「inline」「wrap block」不成组；「invalid toolbar」「wrap toolbar」按首个已知名
+  //   behavior 钉面）。inline/block 轴修饰、wrap/nowrap、none opt-out（任意位）；
+  //   nomemory 与 grid flow 族（flow/row-flow/col-flow/row-wrap/col-wrap）本刀忽略
+  //   （Tab memory 面与网格几何归后刀）。behavior 默认轴/回绕按语料：toolbar·menubar·
+  //   tablist＝inline 不回绕、listbox＝block 不回绕、menu＝block 回绕（nowrap 关）、
+  //   radiogroup＝双轴回绕（nowrap 关）、grid＝双轴（本刀吞键不移动——几何网格面
+  //   css-table/not-focusgroup/non-table 零码基线 P 保持）。
+  // - item＝组根可聚焦后代（_zwIsFocusableSel 同门，含 disabled 门），树序；
+  //   tabindex=-1 成员参与定位/边界但不作落点（untraversable-tabindex-minus-one 钉
+  //   面）；任何内嵌 focusgroup（behavior 合法或 none opt-out）子树整体剔除
+  //  （skips-root-focusgroup / opt-out barrier 钉面）。
+  // - 归属：焦点元素自身带 focusgroup attr → 组根身份，归 nearest 属性祖先组
+  //  （嵌套组元素是父组 item——nested-focusgroup-is-item-of-parent 钉面）；否则
+  //   nearest 属性祖先组；none 区→吞键不导航；无组→返 false 落滚动通道（页外
+  //   focusable 箭头不迁移）。
+  // - 方向映射按组根 writingMode/direction：横排 inline=Left/Right（RTL 反向——
+  //   rtl-direction-reverses-inline 钉面）、block=Down/Up（RTL 不影响）；竖排
+  //  （writing-mode: vertical-*）inline=Down/Up、block=Left/Right（vertical-rl 左
+  //   进——vertical-writing-mode 钉面）。轴不在组辖域→吞键驻留（toolbar Down
+  //   blocked / listbox Right blocked / 竖排 inline 组 Left-Right 钉面）。
+  // - native handler 优先级门：焦点为 input/textarea/contenteditable 宿主，或箭头
+  //   物理轴（Left/Right=x、Up/Down=y）存在溢出可滚元素（焦点→组根含端）→ 返
+  //   false 落既有通道/滚动（directional-input-handler-* 钉面——radio/select/文本
+  //   caret/CE caret 通道在 runner 门序先于本门，本门只挡 number/range/scrollable）。
+  // - 轴辖域内步进：traversable 成员跳 tabindex=-1；组端点不回绕吞键驻留；wrap
+  //   跨端回绕（跳 -1 成员；整轮无 traversable＝单 item 驻留）。Home/End 跳首/尾
+  //  （home-end-keys.optional 钉面——端点驻留不回绕）。
+  // https://open-ui.org/components/scoped-focusgroup.explainer/
+  globalThis.__zw_focusgroup_key_action = function (sel, key) {
+    var _fgActive = null;
+    try { _fgActive = document.activeElement; } catch (_fgAe) { _fgActive = null; }
+    if (!_fgActive || _fgActive.nodeType !== 1) return false;
+    var _fgKey = String(key || '');
+    if (_fgKey !== 'ArrowLeft' && _fgKey !== 'ArrowRight' && _fgKey !== 'ArrowUp'
+      && _fgKey !== 'ArrowDown' && _fgKey !== 'Home' && _fgKey !== 'End') return false;
+    // —— 属性解析（behavior 扫描 + modifier 收集；none opt-out 独立成标）。
+    var _FG_BEHAVIORS = { toolbar: 1, menubar: 1, tablist: 1, listbox: 1, menu: 1, radiogroup: 1, grid: 1 };
+    function _fgParse(el) {
+      var raw = '';
+      try { raw = String(el.getAttribute('focusgroup') || ''); } catch (_fgPe) { return null; }
+      var toks = raw.split(/\s+/);
+      var behavior = null, inAxis = false, blAxis = false, wrap = null, optOut = false;
+      for (var i = 0; i < toks.length; i++) {
+        var t = toks[i];
+        if (!t.length) continue;
+        if (_FG_BEHAVIORS[t] && behavior === null) { behavior = t; continue; }
+        if (t === 'inline') { inAxis = true; }
+        else if (t === 'block') { blAxis = true; }
+        else if (t === 'wrap') { wrap = true; }
+        else if (t === 'nowrap') { wrap = false; }
+        else if (t === 'none') { optOut = true; }
+        // nomemory / flow / row-flow / col-flow / row-wrap / col-wrap：本刀忽略。
+      }
+      if (behavior === null && !optOut) return null; // 非法 attr＝非组非屏障
+      // 默认轴/回绕（语料钉面；modifier 覆盖默认）。
+      var dIn = false, dBl = false, dWrap = false;
+      if (behavior === 'radiogroup') { dIn = true; dBl = true; dWrap = true; }
+      else if (behavior === 'menu') { dBl = true; dWrap = true; }
+      else if (behavior === 'listbox') { dBl = true; }
+      else if (behavior === 'toolbar' || behavior === 'menubar' || behavior === 'tablist') { dIn = true; }
+      else if (behavior === 'grid') { dIn = true; dBl = true; }
+      return {
+        behavior: behavior,
+        inline: inAxis || (!inAxis && !blAxis && dIn),
+        block: blAxis || (!inAxis && !blAxis && dBl),
+        wrap: wrap === null ? dWrap : wrap,
+        optOut: optOut,
+      };
+    }
+    // 顶层元素判定（top-layer exclusion——top-layer-popover-excluded 钉面）：开
+    // popover（:popover-open）与 open dialog 在 top layer，其内容自成辖域。
+    function _fgTopLayer(el) {
+      try { if (el.matches(':popover-open')) return true; } catch (_fgTe1) {}
+      try {
+        if (String(el.tagName || '').toUpperCase() === 'DIALOG' && el.hasAttribute('open')) return true;
+      } catch (_fgTe2) {}
+      return false;
+    }
+    // —— 焦点元素是否自带 focusgroup attr（组根身份——嵌套组元素归父组 item）。
+    var _fgSelfAttr = false;
+    try { _fgSelfAttr = _fgActive.hasAttribute('focusgroup'); } catch (_fgSe) { _fgSelfAttr = false; }
+    // —— nearest 属性祖先组（焦点自身带 attr 时从 parent 起）。途中命中无 attr
+    // 顶层元素（开 popover/open dialog）→ 焦点在顶层无组辖域——吞键不导航
+    //（top-layer-popover-excluded 钉面二）；有 attr 顶层元素＝自有组（stop）。
+    var _fgOwner = null, _fgOwnerParsed = null, _fgTopNoGroup = false;
+    (function () {
+      var cur = _fgSelfAttr ? null : _fgActive;
+      var hops = 0;
+      while (cur && cur.nodeType === 1 && hops++ < 64) {
+        try {
+          if (cur.hasAttribute('focusgroup')) {
+            var p = _fgParse(cur);
+            if (p) { _fgOwner = cur; _fgOwnerParsed = p; return; }
+          }
+        } catch (_fgOe) {}
+        if (_fgTopLayer(cur)) { _fgTopNoGroup = true; return; }
+        try { cur = cur.parentElement; } catch (_fgOe2) { cur = null; }
+      }
+    })();
+    if (_fgTopNoGroup) return true; // 顶层无组内容：箭头不迁移不滚动
+    if (!_fgOwner) return false; // 无组（页外 focusable / 非法 attr 面）→ 落滚动通道
+    if (!_fgOwner) return false; // 无组（页外 focusable / 非法 attr 面）→ 落滚动通道
+    if (_fgOwnerParsed.optOut) return true; // none 区吞键驻留（不滚动不迁移）
+    // —— grid 行为吞键不移动（几何网格归后刀；零码 P 面 css-table/non-table/
+    // does-not-wrap-or-flow 保持，几何臂 F 面诚实驻留）。
+    if (_fgOwnerParsed.behavior === 'grid') return true;
+    // —— native handler 优先级门：input/textarea/CE 宿主箭头归 native（返 false
+    // 落既有 select/caret 通道或滚动）。
+    var _fgTag = '';
+    try { _fgTag = String(_fgActive.tagName || '').toUpperCase(); } catch (_fgTe) { _fgTag = ''; }
+    if (_fgTag === 'INPUT' || _fgTag === 'TEXTAREA') return false;
+    var _fgCE = false;
+    try { _fgCE = _fgActive.isContentEditable === true; } catch (_fgCe) { _fgCE = false; }
+    if (_fgCE) return false;
+    // —— 箭头物理轴可滚祖先门（焦点→组根含端；Home/End 无物理轴不查）。
+    if (_fgKey === 'ArrowLeft' || _fgKey === 'ArrowRight' || _fgKey === 'ArrowUp' || _fgKey === 'ArrowDown') {
+      var _fgPhysX = _fgKey === 'ArrowLeft' || _fgKey === 'ArrowRight';
+      var _fgScEl = _fgActive;
+      var _fgScHops = 0;
+      while (_fgScEl && _fgScEl.nodeType === 1 && _fgScHops++ < 64) {
+        var _fgCanX = false, _fgCanY = false;
+        try {
+          _fgCanX = _fgScEl.scrollWidth > _fgScEl.clientWidth + 1;
+          _fgCanY = _fgScEl.scrollHeight > _fgScEl.clientHeight + 1;
+        } catch (_fgSce) {}
+        if ((_fgPhysX && _fgCanX) || (!_fgPhysX && _fgCanY)) return false;
+        if (_fgScEl === _fgOwner) break;
+        try { _fgScEl = _fgScEl.parentElement; } catch (_fgSce2) { _fgScEl = null; }
+      }
+    }
+    // —— 方向映射（组根 writingMode/direction）。
+    var _fgVertical = false, _fgRLBlock = false, _fgRTL = false;
+    try {
+      var _fgCS = getComputedStyle(_fgOwner);
+      var _fgWM = String((_fgCS && _fgCS.writingMode) || 'horizontal-tb');
+      _fgVertical = _fgWM.indexOf('vertical') === 0 || _fgWM.indexOf('sideways') === 0;
+      _fgRLBlock = _fgWM === 'vertical-rl' || _fgWM === 'sideways-rl';
+      _fgRTL = String((_fgCS && _fgCS.direction) || 'ltr') === 'rtl';
+    } catch (_fgCSe) {}
+    var _fgAxis = null, _fgForward = false;
+    if (_fgVertical) {
+      if (_fgKey === 'ArrowDown') { _fgAxis = 'inline'; _fgForward = true; }
+      else if (_fgKey === 'ArrowUp') { _fgAxis = 'inline'; _fgForward = false; }
+      else if (_fgKey === 'ArrowRight') { _fgAxis = 'block'; _fgForward = !_fgRLBlock; }
+      else if (_fgKey === 'ArrowLeft') { _fgAxis = 'block'; _fgForward = _fgRLBlock; }
+    } else {
+      if (_fgKey === 'ArrowRight') { _fgAxis = 'inline'; _fgForward = !_fgRTL; }
+      else if (_fgKey === 'ArrowLeft') { _fgAxis = 'inline'; _fgForward = _fgRTL; }
+      else if (_fgKey === 'ArrowDown') { _fgAxis = 'block'; _fgForward = true; }
+      else if (_fgKey === 'ArrowUp') { _fgAxis = 'block'; _fgForward = false; }
+    }
+    if (_fgAxis === null) { // Home/End——直跳首/尾
+      // 落点计算见下（枚举后处理）。
+    } else if (_fgAxis === 'inline' ? !_fgOwnerParsed.inline : !_fgOwnerParsed.block) {
+      return true; // 轴不在组辖域→吞键驻留
+    }
+    // —— item 枚举：组根可聚焦后代树序；内嵌 focusgroup 子树（behavior 合法或
+    // none）整体剔除；disabled 门同 _zwIsFocusableSel。
+    var _fgItems = [];
+    (function _fgWalk(node) {
+      var kids = null;
+      try { kids = node.children || []; } catch (_fgWe) { kids = []; }
+      for (var i = 0; i < kids.length; i++) {
+        var kd = kids[i];
+        if (!kd || kd.nodeType !== 1) continue;
+        var kdOwn = false;
+        try { kdOwn = kd.hasAttribute('focusgroup'); } catch (_fgKe) { kdOwn = false; }
+        if (kdOwn) {
+          var kdP = _fgParse(kd);
+          if (kdP) {
+            // 内嵌组/屏障子树剔除，但组根自身可聚焦时是父组 item
+            //（nested-focusgroup-is-item-of-parent 钉面：btn3 Right → inner）。
+            var kdSel0 = null;
+            try { kdSel0 = kd.__zwSelector || null; } catch (_fgKe0) { kdSel0 = null; }
+            var kdFoc0 = false;
+            try { kdFoc0 = _zwIsFocusableSel(kdSel0, kd) === true; } catch (_fgKe4) { kdFoc0 = false; }
+            if (kdFoc0) _fgItems.push(kd);
+            continue;
+          }
+        }
+        if (_fgTopLayer(kd)) continue; // 顶层 popover/dialog 子树剔除（skip 钉面一/Home 首项形）
+        var kdSel = null;
+        try { kdSel = kd.__zwSelector || null; } catch (_fgKe2) { kdSel = null; }
+        var kdFoc = false;
+        try { kdFoc = _zwIsFocusableSel(kdSel, kd) === true; } catch (_fgKe3) { kdFoc = false; }
+        if (kdFoc) _fgItems.push(kd);
+        _fgWalk(kd);
+      }
+    })(_fgOwner);
+    if (!_fgItems.length) return true;
+    // traversable＝tabindex != -1（-1 成员参与定位/边界不作落点）。
+    function _fgTrav(el) {
+      try { return String(el.getAttribute('tabindex') || '') !== '-1'; } catch (_fgTre) { return true; }
+    }
+    function _fgFocusEl(el) {
+      try { if (el && typeof el.focus === 'function') el.focus(); } catch (_fgFe) {}
+    }
+    // —— 源定位：成员下标；非成员（罕见）按树序插位。
+    var _fgPos = -1;
+    for (var fi = 0; fi < _fgItems.length; fi++) { if (_fgItems[fi] === _fgActive) { _fgPos = fi; break; } }
+    if (_fgPos < 0) {
+      for (var fi2 = 0; fi2 < _fgItems.length; fi2++) {
+        var rel = 0;
+        try { rel = _fgActive.compareDocumentPosition(_fgItems[fi2]); } catch (_fgPe2) { rel = 0; }
+        if (rel & 4) { _fgPos = fi2; break; } // items[fi2] 在后 → 源在其前
+      }
+      if (_fgPos < 0) _fgPos = _fgItems.length - 1;
+    }
+    var _fgTarget = null;
+    if (_fgKey === 'Home') {
+      for (var hi = 0; hi < _fgItems.length; hi++) { if (_fgTrav(_fgItems[hi])) { _fgTarget = _fgItems[hi]; break; } }
+    } else if (_fgKey === 'End') {
+      for (var ei = _fgItems.length - 1; ei >= 0; ei--) { if (_fgTrav(_fgItems[ei])) { _fgTarget = _fgItems[ei]; break; } }
+    } else {
+      var _fgStep = _fgForward ? 1 : -1;
+      var _fgAtSelf = _fgTrav(_fgActive);
+      var _fgScan = _fgAtSelf ? _fgPos + _fgStep : _fgPos;
+      // 顺向扫描到边界（跳 -1）；不回绕。
+      while (_fgScan >= 0 && _fgScan < _fgItems.length) {
+        if (_fgTrav(_fgItems[_fgScan])) { _fgTarget = _fgItems[_fgScan]; break; }
+        _fgScan += _fgStep;
+      }
+      // wrap 跨端：从反向端继续向源扫（跳 -1；不重入源位）。
+      if (!_fgTarget && _fgOwnerParsed.wrap && _fgItems.length > 1) {
+        if (_fgAtSelf) {
+          var _fgWrap = _fgForward ? 0 : _fgItems.length - 1;
+          var _fgDir2 = _fgForward ? 1 : -1;
+          while (_fgWrap !== _fgPos && _fgWrap >= 0 && _fgWrap < _fgItems.length) {
+            if (_fgTrav(_fgItems[_fgWrap])) { _fgTarget = _fgItems[_fgWrap]; break; }
+            _fgWrap += _fgDir2;
+          }
+        } else {
+          // 非成员源（罕见）：wrap 无锚不迁移（驻留）。
+        }
+      }
+    }
+    if (_fgTarget && _fgTarget !== _fgActive) {
+      _fgFocusEl(_fgTarget);
+      return true;
+    }
+    return true; // 边界驻留/单 item/无落点——吞键（不落滚动）
+  };
   // R3254-K5 切片 3（keyboard-default-actions goal M3，2026-09-07）：select type-ahead
   // 键入跳转——焦点 SELECT（closed）上的可打印字符默认动作（Chromium closed-select
   // 语义近似）。多字符缓冲（500ms idle 清空——Chromium type-ahead 窗近似；shim setTimeout

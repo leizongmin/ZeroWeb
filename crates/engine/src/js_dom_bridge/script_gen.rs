@@ -2014,6 +2014,22 @@ pub fn script_menu_type_ahead(character: char) -> String {
     format!("(__zw_menu_type_ahead && __zw_menu_type_ahead('{esc_char}')) ? '1' : ''")
 }
 
+/// 构造「focusgroup 箭头键顺序导航」的宿主脚本（刀k481，wptfyi-html 批三十八
+/// 配套——OpenUI scoped-focusgroup 提案，tentative）。
+///
+/// shim `__zw_focusgroup_key_action(sel, key)`：keydown 派发后的默认动作门——焦点
+/// 元素属 focusgroup item（nearest 属性祖先组；嵌套组根元素归父组 item）时，箭头
+/// 键按组根 writingMode/direction 映射轴向（inline/block）与正反向（RTL 反向、竖排
+/// 轴互换），组辖域内前后移动（跳 tabindex=-1 成员；wrap 修饰跨端回绕）；Home/End
+/// 跳首/尾。轴不在辖域/边界不回绕/单 item 驻留＝吞键；none opt-out 区吞键；grid
+/// 行为本刀吞键（几何网格归后刀）；焦点 input/textarea/CE 或箭头物理轴存在可滚
+/// 祖先（≤组根）返 false 落既有通道/滚动。返 '1'=已消费 / ''=不适用。
+pub fn script_focusgroup_key_action(selector: &str, key: &str) -> String {
+    let esc_sel = escape_js_string(selector);
+    let esc_key = escape_js_string(key);
+    format!("(__zw_focusgroup_key_action && __zw_focusgroup_key_action('{esc_sel}', '{esc_key}')) ? '1' : ''")
+}
+
 /// 构造「滚动键默认动作」的宿主脚本（R3254-KP5，keyboard-page-scrolling goal M2 切片 2）。
 ///
 /// shim `__zw_scroll_key_default(sel, key)`：keydown 滚动键未被取消时的滚动默认动作——

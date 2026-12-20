@@ -15775,7 +15775,27 @@ fn apply_testdriver_command(
                                 .map(|v| v.trim() == "1")
                                 .unwrap_or(false)
                         };
-                        if !select_consumed && !text_caret_consumed && !ce_caret_consumed && !menu_key_consumed {
+                        // 刀k481（wptfyi-html 批三十八配套）：focusgroup 箭头键顺序导航
+                        // 门——焦点属 focusgroup item 时箭头/Home/End 走
+                        // `__zw_focusgroup_key_action`（轴向 token/回绕/RTL/竖排/嵌套组/
+                        // opt-out 屏障；select/text/CE/menu 门序在先，native handler
+                        // 优先级同真浏览器）。消费即跳过滚动默认动作（focusgroup 内箭头
+                        // 不滚动页面）。
+                        let focusgroup_key_consumed =
+                            if select_consumed || text_caret_consumed || ce_caret_consumed || menu_key_consumed {
+                                false
+                            } else {
+                                webview
+                                    .execute_script(&zero_engine::script_focusgroup_key_action(&selector, key_name))
+                                    .map(|v| v.trim() == "1")
+                                    .unwrap_or(false)
+                            };
+                        if !select_consumed
+                            && !text_caret_consumed
+                            && !ce_caret_consumed
+                            && !menu_key_consumed
+                            && !focusgroup_key_consumed
+                        {
                             let scroll_script = zero_engine::script_scroll_key_default(&selector, key_name);
                             let _ = webview.execute_script(&scroll_script);
                         }
