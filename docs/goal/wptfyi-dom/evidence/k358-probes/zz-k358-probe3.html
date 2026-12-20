@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>k358 stream session probe 3</title>
+<link rel="help" href="https://html.spec.whatwg.org/#html-streaming-methods">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+  // zz-k358-probe3: 尾部字符引用跨 process 丢失勘形——feed/close 双段直拍。
+
+  function feedAll(tag, chunks) {
+    let sid = 0;
+    try { sid = globalThis.__zw_html_stream_create('http://www.w3.org/1999/xhtml', tag, '0', '0'); } catch (e) { return 'CREATE-ERR ' + e; }
+    if (!sid) return 'SID=0';
+    const all = [];
+    for (const c of chunks) {
+      try { all.push(globalThis.__zw_html_stream_feed(sid, c)); } catch (e) { all.push('FEED-ERR ' + e); }
+    }
+    try { all.push('CLOSE:' + globalThis.__zw_html_stream_close(sid)); } catch (e) { all.push('CLOSE-ERR ' + e); }
+    return all.join(' ||| ');
+  }
+
+  promise_test(async () => {
+    assert_true(false, "D1 ref-at-end: " + JSON.stringify(feedAll('div', ['a&gt;'])));
+  }, "zz-k358 D1 ref at chunk end");
+
+  promise_test(async () => {
+    assert_true(false, "D2 ref-mid: " + JSON.stringify(feedAll('div', ['a&gt;b'])));
+  }, "zz-k358 D2 ref mid chunk");
+
+  promise_test(async () => {
+    assert_true(false, "D3 partial-ref: " + JSON.stringify(feedAll('div', ['a&'])));
+  }, "zz-k358 D3 partial ref at end");
+
+  promise_test(async () => {
+    assert_true(false, "D4 option-real: " + JSON.stringify(feedAll('option', ['Option Text &amp; &lt;Label&gt;'])));
+  }, "zz-k358 D4 option real input");
+
+  promise_test(async () => {
+    assert_true(false, "D5 numeric-ref: " + JSON.stringify(feedAll('div', ['x&#62;'])));
+  }, "zz-k358 D5 numeric ref at end");
+
+  promise_test(async () => {
+    assert_true(false, "D6 plain-tail: " + JSON.stringify(feedAll('div', ['abc'])));
+  }, "zz-k358 D6 plain text tail");
+
+  promise_test(async () => {
+    assert_true(false, "D7 two-chunk: " + JSON.stringify(feedAll('div', ['a', '&gt;'])));
+  }, "zz-k358 D7 ref across chunk boundary");
+</script>

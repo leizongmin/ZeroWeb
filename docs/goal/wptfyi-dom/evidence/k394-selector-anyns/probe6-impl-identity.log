@@ -1,0 +1,7 @@
+ZWRT-PAGE sanitizer-api/zz-k392-probe.html
+Fail sanitizer-api/zz-k392-probe.html :: A div-setHTMLUnsafe face
+  assert_equals: A div-setHTMLUnsafe face expected "impl=function(q) {\n            // R158：非法选择器守卫（spec SyntaxError—— hit=false hitTag=null" but got "ZWPROBE"
+Fail sanitizer-api/zz-k392-probe.html :: B parseHTMLUnsafe product face
+  assert_equals: B parseHTMLUnsafe product face expected "THREW:TypeError: document.parseHTMLUnsafe is not a function" but got "ZWPROBE"
+Fail sanitizer-api/zz-k392-probe.html :: C document face
+  assert_equals: C document face expected "impl=function(sel) {\n      // 刀176：主文档 own 查询面身份臂（create-operatio hit=true" but got "ZWPROBE"

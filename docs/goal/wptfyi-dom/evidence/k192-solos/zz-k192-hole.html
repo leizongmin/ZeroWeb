@@ -1,0 +1,55 @@
+<!doctype html>
+<html>
+<head>
+<script>var _headA = 1;</script>
+<script>var _headB = 2;</script>
+</head>
+<body>
+<script>var _bodyA = 3;</script>
+<script>
+"use strict";
+var _r = [];
+function auditCollection(name, coll) {
+  var parts = [];
+  try {
+    parts.push('len=' + coll.length);
+    var keys = Object.keys(coll);
+    parts.push('okeys=' + JSON.stringify(keys));
+    for (var i = 0; i < coll.length; i++) {
+      var has = (i in coll);
+      var hop = Object.prototype.hasOwnProperty.call(coll, i);
+      var v = coll[i];
+      parts.push(i + ':' + (has ? 'in' : 'HOLE') + '/' + (hop ? 'own' : 'noown') + '/' + (v === undefined ? 'undef' : (v === null ? 'null' : typeof v)) + '/' + (v && v.tagName ? String(v.tagName) + '@' + String(v.getAttribute('src') || 'inline').slice(0, 24) : String(v).slice(0, 12)));
+    }
+  } catch (e) {
+    parts.push('AUDIT-THROW ' + ((e && e.message) || e));
+  }
+  _r.push(name + ' {' + parts.join(' | ') + '}');
+}
+
+auditCollection('A.gETB', document.getElementsByTagName('script'));
+auditCollection('B.dScripts', document.scripts);
+auditCollection('C.qSA', document.querySelectorAll('script'));
+
+try {
+  var _all = _zwDocAllElements();
+  auditCollection('D.docAll', _all);
+} catch (e) { _r.push('D.docAll CALL-THROW ' + ((e && e.message) || e)); }
+
+try {
+  var _g1 = document.getElementsByTagName('script');
+  var _g2 = document.getElementsByTagName('script');
+  _r.push('E.identity gETB same=' + String(_g1 === _g2) + ' dScripts same=' + String(document.scripts === document.scripts));
+} catch (e) { _r.push('E.identity THROW ' + ((e && e.message) || e)); }
+
+try {
+  var _div = document.createElement('div');
+  document.body.appendChild(_div);
+  var _sc2 = document.getElementsByTagName('script');
+  _r.push('F.afterAppend len=' + _sc2.length + ' rebuilt=' + String(_sc2 !== arguments));
+} catch (e) { _r.push('F THROW ' + ((e && e.message) || e)); }
+
+throw new Error('K192HOLE ' + _r.join(' ### ').slice(0, 7000));
+</script>
+</body>
+</html>

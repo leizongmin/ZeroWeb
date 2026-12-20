@@ -1,0 +1,49 @@
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "A" and data "?>".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "-A" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target ".A" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "0A" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target " A" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "\tA" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "A B" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "A\tB" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "ª" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "Aª" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "º" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "Aº" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "·A" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "×A" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "A×" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "÷A" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "A÷" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target ";" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target " " and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "�" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "\ufffe" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "\uffff" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "󰀀" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "􏿿" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "\\A" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "\f" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target 0 and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should throw an INVALID_CHARACTER_ERR for target "0" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should get a ProcessingInstruction for target "xml:fail" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should get a ProcessingInstruction for target ":" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should get a ProcessingInstruction for target "_0" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should get a ProcessingInstruction for target "A-B" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should get a ProcessingInstruction for target "A.B" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should get a ProcessingInstruction for target "A·A" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should get a ProcessingInstruction for target "À" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should get a ProcessingInstruction for target "A‿" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should get a ProcessingInstruction for target "a0" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should get a ProcessingInstruction for target "ʳA" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should get a ProcessingInstruction for target "֑A.B" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should get a ProcessingInstruction for target "िA" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should get a ProcessingInstruction for target "⃣A" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should get a ProcessingInstruction for target "AⅦ" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should get a ProcessingInstruction for target "豈" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should get a ProcessingInstruction for target "\ufffd" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should get a ProcessingInstruction for target "𐀀" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should get a ProcessingInstruction for target "😀" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Should get a ProcessingInstruction for target "󯿿" and data "x".
+Pass dom/nodes/Document-createProcessingInstruction.html :: Document.createProcessingInstruction in HTML documents

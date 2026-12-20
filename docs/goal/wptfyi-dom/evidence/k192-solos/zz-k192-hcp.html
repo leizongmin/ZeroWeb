@@ -1,0 +1,104 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>k192 probe: harness + churn + prototype pollution factor</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+"use strict";
+var _r = [];
+function auditCollection(name, coll) {
+  var parts = ['len=' + coll.length, 'okeys=' + JSON.stringify(Object.keys(coll))];
+  for (var i = 0; i < coll.length; i++) {
+    var has = (i in coll);
+    var v = coll[i];
+    parts.push(i + ':' + (has ? 'in' : 'HOLE') + '/' + (v && v.tagName ? String(v.tagName) + '@' + String(v.getAttribute('src') || 'inline').slice(0, 22) : String(v).slice(0, 10)));
+  }
+  _r.push(name + ' {' + parts.join(' | ') + '}');
+}
+function sloppySet(base, key, value) { base[key] = value; }
+function createWindowProperties() {
+  var iframe = document.createElement('iframe');
+  document.body.append(iframe);
+  var w = iframe.contentWindow;
+  var wp = Object.getPrototypeOf(w.Window.prototype);
+  return { w: w, wp: wp, cleanup: function () { try { iframe.remove(); } catch (_e) {} } };
+}
+function appendIframeWithName(w, name) { var el = w.document.createElement('iframe'); el.name = name; w.document.body.append(el); return el.contentWindow; }
+function appendFormWithName(w, name) { var el = w.document.createElement('form'); el.name = name; w.document.body.append(el); return el; }
+function appendElementWithId(w, id) { var el = w.document.createElement('div'); el.id = id; w.document.body.append(el); return el; }
+
+// —— t4 面：indexed 污染 Object.prototype.a / ET.prototype[0] ——
+_r.push('T4 ' + (function () {
+  var p = createWindowProperties();
+  appendIframeWithName(p.w, 'hasOwnProperty');
+  appendFormWithName(p.w, 'addEventListener');
+  appendElementWithId(p.w, 'a');
+  appendIframeWithName(p.w, 0);
+  p.w.Object.prototype.a = {};
+  p.w.EventTarget.prototype[0] = {};
+  var out = [];
+  out.push('hOP=' + String(Object.getOwnPropertyDescriptor(p.wp, 'hasOwnProperty')));
+  out.push('aEL=' + String(Reflect.getOwnPropertyDescriptor(p.wp, 'addEventListener')));
+  out.push('a=' + String(Object.getOwnPropertyDescriptor(p.wp, 'a')));
+  out.push('0=' + String(Reflect.getOwnPropertyDescriptor(p.wp, 0)));
+  p.cleanup();
+  return out.join(',');
+})());
+
+// —— t8 面：ET.prototype.a=10 / Object.prototype[0]=20 ——
+_r.push('T8 ' + (function () {
+  var p = createWindowProperties();
+  appendIframeWithName(p.w, 'isPrototypeOf');
+  appendFormWithName(p.w, 'dispatchEvent');
+  appendElementWithId(p.w, 'a');
+  appendElementWithId(p.w, 0);
+  p.w.EventTarget.prototype.a = 10;
+  p.w.Object.prototype[0] = 20;
+  var out = [];
+  out.push('iPO=' + String(p.wp.isPrototypeOf === p.w.Object.prototype.isPrototypeOf));
+  out.push('a10=' + String(p.wp.a));
+  out.push('idx20=' + String(p.wp[0]));
+  p.cleanup();
+  return out.join(',');
+})());
+
+// —— t10/t11 面：defineProperty setter + writable:false ——
+_r.push('T10 ' + (function () {
+  var p = createWindowProperties();
+  var receiver = Object.create(p.wp);
+  appendIframeWithName(p.w, 'a');
+  appendElementWithId(p.w, 0);
+  var stv;
+  Object.defineProperty(p.w.Object.prototype, 1, { set: function () { stv = this; } });
+  Object.defineProperty(p.w.EventTarget.prototype, 'b', { writable: false });
+  receiver.a = 10;
+  receiver[0] = 20;
+  receiver[1] = {};
+  p.cleanup();
+  return 'stvRecv=' + String(stv === receiver) + ',recvOwnB=' + String(receiver.hasOwnProperty('b'));
+})());
+
+_r.push('T11 ' + (function () {
+  var p = createWindowProperties();
+  var receiver = {};
+  appendFormWithName(p.w, 'a');
+  appendIframeWithName(p.w, 0);
+  var stv;
+  Object.defineProperty(p.w.Object.prototype, 'b', { set: function () { stv = this; } });
+  Object.defineProperty(p.w.EventTarget.prototype, 1, { writable: false });
+  sloppySet(Object.prototype, '__k192sloppy', 1);
+  var rsA = Reflect.set(p.wp, 'a', 10, receiver);
+  var rs0 = Reflect.set(p.wp, 0, 20, receiver);
+  var rsB = Reflect.set(p.wp, 'b', {}, receiver);
+  var rs1 = Reflect.set(p.wp, 1, {}, receiver);
+  p.cleanup();
+  return 'rsA=' + rsA + ',rs0=' + rs0 + ',rsB=' + rsB + ',rs1=' + rs1;
+})());
+
+auditCollection('gETB', document.getElementsByTagName('script'));
+auditCollection('dS', document.scripts);
+auditCollection('qSA', document.querySelectorAll('script'));
+
+throw new Error('K192HCP ' + _r.join(' ### ').slice(0, 7000));
+</script>

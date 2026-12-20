@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<head><title>k392 probe1 javascriptURLs family</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+</head>
+<body>
+<script>
+function T(name, fn) {
+  test(() => { try { fn(); } catch (e) { throw new Error("THREW: " + (e && e.message)); } }, name);
+}
+function j(x) { try { return JSON.stringify(x); } catch (e) { return "ERR:" + (e && e.message); } }
+const JSURL = '<a href="javascript:alert(1)" id="k">t</a>';
+
+T("P01 default get json", () => { assert_equals(j(new Sanitizer().get().javascriptURLs), undefined, "default get().javascriptURLs today"); });
+T("P02 empty dict get json", () => { assert_equals(j(new Sanitizer({}).get().javascriptURLs), undefined, "{} get().javascriptURLs today"); });
+T("P03 dict true/false/null/undefined canon", () => {
+  assert_equals(j(new Sanitizer({ javascriptURLs: true }).get().javascriptURLs), undefined, "true-form");
+  assert_equals(j(new Sanitizer({ javascriptURLs: null }).get().javascriptURLs), undefined, "null-form");
+  assert_equals(j(new Sanitizer({ javascriptURLs: undefined }).get().javascriptURLs), undefined, "undef-form");
+});
+T("P04 setter typeof", () => {
+  assert_equals(typeof Sanitizer.prototype.setJavascriptURLs, "undefined", "setJavascriptURLs typeof");
+  assert_equals(typeof Sanitizer.prototype.setComments, "function", "setComments typeof");
+  assert_equals(typeof Sanitizer.prototype.setDataAttributes, "function", "setDataAttributes typeof");
+});
+T("P05 setComments return shape today", () => {
+  const s = new Sanitizer();
+  assert_equals(j(s.setComments(false)), undefined, "setComments(false) return");
+  assert_equals(j(s.setComments(true)), undefined, "setComments(true) return");
+});
+T("P06 setDataAttributes return shape today", () => {
+  const s = new Sanitizer({ attributes: [] });
+  assert_equals(j(s.setDataAttributes(true)), undefined, "setDataAttributes(true) return");
+  assert_equals(j(s.get().dataAttributes), "true", "get().dataAttributes after explicit true");
+});
+T("P07 removeUnsafe subtest1 replication", () => {
+  const s = new Sanitizer({});
+  s.removeUnsafe();
+  const c = s.get();
+  assert_equals(("elements" in c), false, "no elements");
+  assert_equals(c.removeElements.length, 8, "removeElements count");
+  assert_equals(c.removeAttributes.length > 0, true, "removeAttributes nonempty");
+  assert_equals(j(c.javascriptURLs), undefined, "javascriptURLs key today");
+});
+T("P08 removeUnsafe return today", () => {
+  const s = new Sanitizer({ javascriptURLs: true });
+  assert_equals(j(s.removeUnsafe()), undefined, "removeUnsafe return");
+});
+T("P10 unsafe funnel {} today", () => {
+  const d = document.createElement("div");
+  d.setHTMLUnsafe(JSURL, { sanitizer: {} });
+  assert_true(d.innerHTML.indexOf("javascript:") >= 0, "{} keeps js: today? innerHTML=" + d.innerHTML);
+});
+T("P11 unsafe funnel {javascriptURLs:false} today", () => {
+  const d = document.createElement("div");
+  d.setHTMLUnsafe(JSURL, { sanitizer: { javascriptURLs: false } });
+  assert_equals(d.innerHTML.indexOf("javascript:"), -1, "flag false strips today? innerHTML=" + d.innerHTML);
+});
+T("P12 unsafe funnel string default today", () => {
+  const d = document.createElement("div");
+  d.setHTMLUnsafe(JSURL, { sanitizer: "default" });
+  assert_equals(d.innerHTML.indexOf("javascript:"), -1, "string default strips today? innerHTML=" + d.innerHTML);
+  assert_equals(d.innerHTML.indexOf('<a'), 0, "a kept by default config? innerHTML=" + d.innerHTML);
+});
+T("P13 unsafe funnel new Sanitizer() today", () => {
+  const d = document.createElement("div");
+  d.setHTMLUnsafe(JSURL, { sanitizer: new Sanitizer() });
+  assert_equals(d.innerHTML.indexOf("javascript:"), -1, "default instance strips today? innerHTML=" + d.innerHTML);
+});
+T("P14 unsafe funnel {javascriptURLs:true} today", () => {
+  const d = document.createElement("div");
+  d.setHTMLUnsafe(JSURL, { sanitizer: { javascriptURLs: true } });
+  assert_true(d.innerHTML.indexOf("javascript:") >= 0, "true-form keeps today? innerHTML=" + d.innerHTML);
+});
+T("P15 bare setHTMLUnsafe keeps", () => {
+  const d = document.createElement("div");
+  d.setHTMLUnsafe(JSURL);
+  assert_true(d.innerHTML.indexOf("javascript:") >= 0, "bare keeps? innerHTML=" + d.innerHTML);
+});
+T("P16 safe setHTML strips regardless", () => {
+  const d = document.createElement("div");
+  d.setHTML(JSURL, { sanitizer: { javascriptURLs: true } });
+  assert_equals(d.innerHTML.indexOf("javascript:"), -1, "safe strips with true-config? innerHTML=" + d.innerHTML);
+});
+T("P17 parseHTMLUnsafe 2-arg dict", () => {
+  const b = Document.parseHTMLUnsafe(JSURL, { sanitizer: {} }).body;
+  assert_true(b.innerHTML.indexOf("javascript:") >= 0, "parseHTMLUnsafe {} keeps today? innerHTML=" + b.innerHTML);
+});
+T("P18 parseHTMLUnsafe 2-arg flag false", () => {
+  const b = Document.parseHTMLUnsafe(JSURL, { sanitizer: { javascriptURLs: false } }).body;
+  assert_equals(b.innerHTML.indexOf("javascript:"), -1, "parseHTMLUnsafe flag false strips? innerHTML=" + b.innerHTML);
+});
+T("P19 mathml-fragments present", () => {
+  assert_equals(typeof MathMLFragments, "object", "MathMLFragments typeof");
+  assert_true(Object.keys(MathMLFragments).length > 20, "fragments count=" + Object.keys(MathMLFragments).length);
+});
+T("P20 html5lib support fns", () => {
+  assert_equals(typeof parse_html5lib_testcases, "function", "parse_html5lib_testcases typeof");
+  assert_equals(typeof assert_testcase, "function", "assert_testcase typeof");
+});
+T("P21 mini html5lib round safe", () => {
+  const tcs = parse_html5lib_testcases('#data\n<a href="javascript:alert(1)"></a>\n#document\n| <a>\n');
+  assert_equals(tcs.length, 1, "one testcase parsed");
+  const d = document.createElement("div");
+  d.setHTML(tcs[0].data, { sanitizer: {} });
+  assert_testcase(d, tcs[0]);
+}, "mini html5lib round safe config");
+T("P22 mini html5lib round svg-a xlinked", () => {
+  const tcs = parse_html5lib_testcases('#data\n<svg><a xlink:href="javascript:alert(1)"></a></svg>\n#document\n| <svg svg>\n|   <svg a>\n');
+  assert_equals(tcs.length, 1, "svg testcase parsed");
+  const d = document.createElement("div");
+  d.setHTML(tcs[0].data, { sanitizer: {} });
+  assert_testcase(d, tcs[0]);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,2 @@
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.setHTMLUnsafe: TrustedHTML with runScripts true in TrustedHTMLParserOptions is allowed
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.setHTMLUnsafe: TrustedHTML with runScripts true in TrustedHTMLParserOptions is allowed

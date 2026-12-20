@@ -1,0 +1,12 @@
+ZWRT-PAGE sanitizer-api/zz-k385b-iah-diag5.html
+Pass sanitizer-api/zz-k385b-iah-diag5.html :: replica.setHTMLUnsafe: sending TrustedHTML applies sanitizer
+Pass sanitizer-api/zz-k385b-iah-diag5.html :: replica.setHTMLUnsafe: sending TrustedHTML does not call default policy createHTML
+Pass sanitizer-api/zz-k385b-iah-diag5.html :: replica.innerHTML: sending TrustedHTML applies sanitizer
+Pass sanitizer-api/zz-k385b-iah-diag5.html :: replica.innerHTML: sending TrustedHTML does not call default policy createHTML
+Pass sanitizer-api/zz-k385b-iah-diag5.html :: replica.outerHTML: sending TrustedHTML applies sanitizer
+Pass sanitizer-api/zz-k385b-iah-diag5.html :: replica.outerHTML: sending TrustedHTML does not call default policy createHTML
+Pass sanitizer-api/zz-k385b-iah-diag5.html :: replica.afterbegin: sending TrustedHTML applies sanitizer
+Pass sanitizer-api/zz-k385b-iah-diag5.html :: replica.afterbegin: sending TrustedHTML does not call default policy createHTML
+Pass sanitizer-api/zz-k385b-iah-diag5.html :: replica.beforeend: sending TrustedHTML applies sanitizer
+Fail sanitizer-api/zz-k385b-iah-diag5.html :: replica.beforeend: sending TrustedHTML does not call default policy createHTML
+  assert_not_equals: B2 beforeend html=<div id="allowed"><span id="forbidden"></span></div> got disallowed value null

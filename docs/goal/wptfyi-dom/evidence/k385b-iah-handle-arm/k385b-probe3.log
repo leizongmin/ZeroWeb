@@ -1,0 +1,19 @@
+Running as unit: run-p1544013-i1544750.scope; invocation ID: 4af81fa74cc64015ad7dc8331edd5188
+bash tests/wpt-runner/scripts/fetch-sanitizer-tt-subset.sh
+sanitizer/tt corpus subset already present (WPT 92cf24df3e2ae47139c3c9b94fc05fb6ba369225); FORCE=1 to refetch
+rustc -O scripts/test-guard.rs -o target/test-guard
+cargo build --release --bin zero-wpt-runner
+    Finished `release` profile [optimized] target(s) in 0.26s
+./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit 1800 -- ./target/release/zero-wpt-runner testharness-sanitizer-api zz-k385b-probe
+ZWRT-PAGE sanitizer-api/zz-k385b-probe.html
+Pass sanitizer-api/zz-k385b-probe.html :: BHV|SR|innerHTML|exception-shape|SR(po+1 ch+1 err=null) EL(po+1 ch+1 err=null)
+Pass sanitizer-api/zz-k385b-probe.html :: BHV|SR|innerHTML|runScripts-didrun|did_run=false err=null allowed=found
+Pass sanitizer-api/zz-k385b-probe.html :: BHV|EL|innerHTML|runScripts-didrun|did_run=false err=null
+Pass sanitizer-api/zz-k385b-probe.html :: BHV|XML|doc-query-descent|doc#id:null docspan:null root#id:found el#id:found qsa=1
+Pass sanitizer-api/zz-k385b-probe.html :: BHV|XML|outerHTML-query|err=null doc#id:null root#id:found ser=<spanid="oh-probe"></span>
+Pass sanitizer-api/zz-k385b-probe.html :: BHV|XML|iah-query|err=null el#id:found ser=<spanxmlns="http://www.w3.org/1999/xhtml"id="iah-p
+Pass sanitizer-api/zz-k385b-probe.html :: BHV|XML|ccf-frag-query|po+1 ch+1 err=null frag#id:found
+Pass sanitizer-api/zz-k385b-probe.html :: BHV|main|iah|nested-plain|err=null gc=1 qS#forbidden:null qSspan:null qsa-span=1 qsa#id=1
+Pass sanitizer-api/zz-k385b-probe.html :: BHV|main|iah|nested-trusted|err=null gc=1 qS#forbidden:null qSspan:null qsa-span=1 qsa#id=1
+Pass sanitizer-api/zz-k385b-probe.html :: BHV|main|innerHTML|nested-ctl|qS#forbidden:found qsa-span=1
+Pass sanitizer-api/zz-k385b-probe.html :: BHV|main|iah|nested-reattach|before=null gc0id=forbidden

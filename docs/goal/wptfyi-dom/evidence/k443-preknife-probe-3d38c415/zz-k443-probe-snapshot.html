@@ -1,0 +1,165 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>zz-k443 probe: PI NameChar / comment sibling / qSA comment-like</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<div id="k443c"><i id="k443e1">1</i><b id="k443e2">2</b></div>
+<script>
+"use strict";
+// Probe only — sweep before battery launch (zz-* contamination rule).
+function kindOf(v) {
+  if (v === null) return "null";
+  if (v === undefined) return "undefined";
+  return (v.nodeType ? "node" + v.nodeType : String(v));
+}
+test(function () {
+  var c = document.getElementById("k443c");
+  var e1 = document.getElementById("k443e1");
+  var t = document.createTextNode("T");
+  c.insertBefore(t, e1);
+  var got = t.nextElementSibling;
+  assert_equals(kindOf(got), kindOf(e1), "text nextElementSibling kind");
+  assert_equals(got, e1, "text nextElementSibling identity");
+}, "TEXT-FACE nextElementSibling got=" + kindOf((function () {
+  try { var c0 = document.getElementById("k443c"); var e10 = document.getElementById("k443e1");
+    var t0 = document.createTextNode("T0"); c0.insertBefore(t0, e10); return t0.nextElementSibling; }
+  catch (e) { return "THREW:" + e; }
+})()));
+
+test(function () {
+  var c = document.getElementById("k443c");
+  var e1 = document.getElementById("k443e1");
+  var cm = document.createComment("C");
+  c.insertBefore(cm, e1);
+  var got = cm.nextElementSibling;
+  assert_equals(kindOf(got), kindOf(e1), "comment nextElementSibling kind");
+  assert_equals(got, e1, "comment nextElementSibling identity");
+}, "COMMENT-FACE nextElementSibling got=" + kindOf((function () {
+  try { var c0 = document.getElementById("k443c"); var e10 = document.getElementById("k443e1");
+    var m0 = document.createComment("C0"); c0.insertBefore(m0, e10); return m0.nextElementSibling; }
+  catch (e) { return "THREW:" + e; }
+})()));
+
+test(function () {
+  var cm = document.createComment("CX");
+  var t = document.createTextNode("TX");
+  assert_true(cm instanceof Comment, "comment instanceof Comment");
+  assert_true(t instanceof Text, "text instanceof Text");
+  var cmProto = Object.getPrototypeOf(cm);
+  var tProto = Object.getPrototypeOf(t);
+  var pdC = null, pdT = null;
+  try { pdC = Object.getOwnPropertyDescriptor(cmProto, "nextElementSibling"); } catch (e) { pdC = "THREW"; }
+  try { pdT = Object.getOwnPropertyDescriptor(tProto, "nextElementSibling"); } catch (e) { pdT = "THREW"; }
+  assert_equals(typeof (pdC && pdC.get), typeof (pdT && pdT.get), "proto getter shape parity");
+}, "PROTO nextElementSibling commentProtoHasGetter=" + (function () {
+  try { var m = document.createComment("p"); return String(!!Object.getOwnPropertyDescriptor(Object.getPrototypeOf(m), "nextElementSibling")); } catch (e) { return "THREW"; }
+})() + " textProtoHasGetter=" + (function () {
+  try { var x = document.createTextNode("p"); return String(!!Object.getOwnPropertyDescriptor(Object.getPrototypeOf(x), "nextElementSibling")); } catch (e) { return "THREW"; }
+})());
+
+test(function () {
+  var c = document.getElementById("k443c");
+  var e1 = document.getElementById("k443e1");
+  var cm = document.createComment("CD");
+  var isHandle = null, isSel = null, hasOwn = null;
+  try { isHandle = cm.__zwHandle != null ? "handle" : "nohandle"; } catch (e) { isHandle = "THREW"; }
+  try { isSel = cm.__zwSelector != null ? "sel" : "nosel"; } catch (e) { isSel = "THREW"; }
+  try { hasOwn = String(Object.prototype.hasOwnProperty.call(cm, "nextElementSibling")); } catch (e) { hasOwn = "THREW"; }
+  c.insertBefore(cm, e1);
+  var pn = null;
+  try { pn = cm.parentNode === c ? "parentOk" : "parentOther:" + kindOf(cm.parentNode); } catch (e) { pn = "THREW"; }
+  assert_equals(pn, "parentOk", "comment parentNode wiring");
+}, "COMMENT-FACE identity face=" + (function () {
+  try { var m = document.createComment("f"); return (m.__zwHandle != null ? "handle" : "nohandle") + "/" + (m.__zwSelector != null ? "sel" : "nosel"); } catch (e) { return "THREW"; }
+})() + " ownNext=" + (function () {
+  try { var m = document.createComment("f"); return String(Object.prototype.hasOwnProperty.call(m, "nextElementSibling")); } catch (e) { return "THREW"; }
+})());
+
+test(function () {
+  // cluster-1 anchors: 5 currently-failing valid targets must NOT throw after fix;
+  // 3 invalid anchors must always throw (pre-fix sanity).
+  var validTargets = ["À", "A‿", "\u{10000}", "\u{1F600}", "\u{EFFFF}"];
+  var threwValid = [];
+  for (var i = 0; i < validTargets.length; i++) {
+    try { document.createProcessingInstruction(validTargets[i], "x"); } catch (e) { threwValid.push(validTargets[i]); }
+  }
+  assert_equals(threwValid.length, 0, "valid targets threw: " + threwValid.join(","));
+}, "PI valid-targets threwCount=" + (function () {
+  var v = ["À", "A‿", "\u{10000}", "\u{1F600}", "\u{EFFFF}"]; var n = 0;
+  for (var i = 0; i < v.length; i++) { try { document.createProcessingInstruction(v[i], "x"); } catch (e) { n++; } }
+  return String(n);
+})() + "of5 invalidAnchorThrows=" + (function () {
+  var bad = ["\uD800", "\u{F0000}", "\uD800\uD800"]; var n = 0;
+  for (var i = 0; i < bad.length; i++) { try { document.createProcessingInstruction(bad[i], "x"); } catch (e) { n++; } }
+  return String(n);
+})() + "of3");
+
+test(function () {
+  var bad = " //MAIN MENU - (used to keep mobile menu options hidden) // #tncms-region-nav-main-nav-right-nav";
+  var threwQ = null, threwQA = null, threwM = null;
+  try { document.querySelector(bad); threwQ = "no-throw"; } catch (e) { threwQ = (e.name || "Error"); }
+  try { document.querySelectorAll(bad); threwQA = "no-throw"; } catch (e) { threwQA = (e.name || "Error"); }
+  try { document.getElementById("k443c").matches(bad); threwM = "no-throw"; } catch (e) { threwM = (e.name || "Error"); }
+  assert_equals(threwQ, "SyntaxError", "querySelector");
+  assert_equals(threwQA, "SyntaxError", "querySelectorAll");
+  assert_equals(threwM, "SyntaxError", "matches");
+}, "QS comment-like q=" + (function () {
+  try { document.querySelector(" //x"); return "no-throw"; } catch (e) { return (e.name || "Error"); }
+})() + " qa=" + (function () {
+  try { document.querySelectorAll(" //x"); return "no-throw"; } catch (e) { return (e.name || "Error"); }
+})() + " m=" + (function () {
+  try { document.body.matches(" //x"); return "no-throw"; } catch (e) { return (e.name || "Error"); }
+})());
+
+test(function () {
+  var c = document.getElementById("k443c");
+  var e1 = document.getElementById("k443e1");
+  var cm = document.createComment("K443UNIQ");
+  c.insertBefore(cm, e1);
+  var kids = c.childNodes;
+  var desc = [];
+  var selfAt = -1;
+  for (var i = 0; i < kids.length; i++) {
+    var k = kids[i];
+    if (!k) { desc.push(i + ":null"); continue; }
+    var h = "nohandle";
+    try { h = (k.__zwHandle != null) ? "h:" + String(k.__zwHandle).slice(-6) : "nohandle"; } catch (e) { h = "hERR"; }
+    if (k === cm) selfAt = i;
+    desc.push(i + ":" + k.nodeType + (k.data != null ? "[" + String(k.data).slice(0, 8) + "]" : "") + "/" + h);
+  }
+  assert_true(selfAt >= 0, "self found in childNodes at " + selfAt + " of " + desc.join(" | "));
+}, "CHILDNODES-ENTRY selfAt=" + (function () {
+  try {
+    var c0 = document.getElementById("k443c"); var e10 = document.getElementById("k443e1");
+    var m0 = document.createComment("K443UNIQ");
+    c0.insertBefore(m0, e10);
+    var kids = c0.childNodes;
+    for (var i = 0; i < kids.length; i++) {
+      var k = kids[i];
+      if (k === m0) return String(i) + "identical";
+      try { if (k.__zwHandle != null && m0.__zwHandle != null && String(k.__zwHandle) === String(m0.__zwHandle)) return String(i) + "stamp"; } catch (e) {}
+      if (k.nodeType === 8 && k.data === "K443UNIQ") return String(i) + "dataOnly";
+    }
+    return "miss";
+  } catch (e) { return "THREW:" + e; }
+})());
+
+test(function () {
+  // control anchors: valid selectors must keep working (regression guard for parser tightening)
+  var ok = true;
+  try { if (document.querySelector("#k443c") == null) ok = false; } catch (e) { ok = false; }
+  try { if (document.querySelectorAll("div,i,b").length < 1) ok = false; } catch (e) { ok = false; }
+  try { if (!document.getElementById("k443c").matches("#k443c")) ok = false; } catch (e) { ok = false; }
+  try { if (document.querySelectorAll("div > i").length < 1) ok = false; } catch (e) { ok = false; }
+  assert_true(ok, "baseline selectors still functional");
+}, "QS baseline-controls ok=" + (function () {
+  try {
+    var a = document.querySelector("#k443c") != null;
+    var b = document.querySelectorAll("div,i,b").length >= 1;
+    var c2 = document.getElementById("k443c").matches("#k443c");
+    var d = document.querySelectorAll("div > i").length >= 1;
+    return String(a && b && c2 && d);
+  } catch (e) { return "THREW";
+  }
+})());
+</script>

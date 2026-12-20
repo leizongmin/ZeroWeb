@@ -1,0 +1,122 @@
+<!DOCTYPE HTML>
+<meta charset="utf-8">
+<title>k361 probe: adopted mid-stream registry / iframe realm / DOMParser ownerDocument</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<div id="container"></div>
+<script>
+setup({ explicit_done: false });
+let elementCount = 0;
+function mkCE() {
+  const log = [];
+  const name = `custom-elem-${++elementCount}`;
+  const cls = class extends HTMLElement {
+    constructor() { super(); log.push("constructed"); }
+    connectedCallback() { log.push("connected"); }
+    disconnectedCallback() { log.push("disconnected"); }
+  };
+  customElements.define(name, cls);
+  return { name, cls, log };
+}
+async function mkIframe(t, body) {
+  const iframe = document.createElement("iframe");
+  t.add_cleanup(() => iframe.remove());
+  iframe.srcdoc = `<!doctype html><body>${body}</body>`;
+  await new Promise(resolve => {
+    iframe.addEventListener("load", resolve, { once: true });
+    document.body.appendChild(iframe);
+  });
+  return iframe;
+}
+
+// E1: adopted mid-stream — full corpus E shape (no sanitizer)
+promise_test(async (t) => {
+  const iframe = await mkIframe(t, "");
+  const { name, log } = mkCE();
+  const iframeLog = [];
+  const target = document.getElementById("container").appendChild(document.createElement("div"));
+  t.add_cleanup(() => target.remove());
+  const writer = target.streamHTMLUnsafe().getWriter();
+  await writer.write("<p></p>");
+  iframe.contentDocument.body.appendChild(target);
+  await writer.write(`<${name}></${name}>`);
+  await writer.close();
+  const el = target.querySelector(name);
+  assert_not_equals(el, null, `E1 element exists; el=${el && el.tagName}`);
+  assert_array_equals(log, [], `E1 main-doc log must be empty, got ${JSON.stringify(log)}`);
+  assert_array_equals(iframeLog, [], `E1 iframeLog baseline (no iframe CE defined): got ${JSON.stringify(iframeLog)}`);
+  assert_equals(el.ownerDocument, iframe.contentDocument, `E1 streamed node ownerDocument after adopt: got ${el.ownerDocument && el.ownerDocument.title || "main-doc"}`);
+}, "E1 adopted mid-stream baseline (M-op era)");
+
+// E2: adopted mid-stream — registry resolution via iframe window (define in iframe, expect iframe reactions)
+promise_test(async (t) => {
+  const iframe = await mkIframe(t, "");
+  const { name, log } = mkCE();
+  const iframeWin = iframe.contentWindow;
+  const iframeLog = [];
+  const IframeCE = class extends iframeWin.HTMLElement {
+    constructor() { super(); iframeLog.push("constructed"); }
+    connectedCallback() { iframeLog.push("connected"); }
+  };
+  iframeWin.customElements.define(name, IframeCE);
+  const target = document.getElementById("container").appendChild(document.createElement("div"));
+  t.add_cleanup(() => target.remove());
+  const writer = target.streamHTMLUnsafe().getWriter();
+  await writer.write("<p></p>");
+  iframe.contentDocument.body.appendChild(target);
+  await writer.write(`<${name}></${name}>`);
+  await writer.close();
+  const el = target.querySelector(name);
+  assert_not_equals(el, null, `E2 element exists; el=${el && el.tagName}`);
+  assert_true(el instanceof IframeCE, `E2 el instanceof IframeCE: got ${el && el.constructor && el.constructor.name}`);
+  assert_array_equals(log, [], `E2 main-doc log must be empty, got ${JSON.stringify(log)}`);
+  assert_array_equals(iframeLog, ["constructed", "connected"], `E2 iframe reactions, got ${JSON.stringify(iframeLog)}`);
+}, "E2 adopted mid-stream iframe registry reactions");
+
+// B1-G4: WritableStream realm exposure on iframe element
+promise_test(async (t) => {
+  const iframe = await mkIframe(t, "<div id='target'><span id='ref'></span></div>");
+  const iframeWin = iframe.contentWindow;
+  const target = iframe.contentDocument.getElementById("target");
+  assert_not_equals(iframeWin.WritableStream, undefined, `B1 iframeWin.WritableStream defined: ${typeof iframeWin.WritableStream}`);
+  assert_not_equals(window.WritableStream, undefined, `B1 main window.WritableStream defined: ${typeof window.WritableStream}`);
+  const stream = target.streamHTMLUnsafe();
+  assert_true(stream instanceof iframeWin.WritableStream, `B1 stream instanceof iframeWin.WritableStream: proto=${stream && Object.getPrototypeOf(stream) && Object.getPrototypeOf(stream).constructor && Object.getPrototypeOf(stream).constructor.name}`);
+  const w2 = iframe.contentDocument.createElement("div").streamHTMLUnsafe();
+  assert_true(w2 instanceof iframeWin.WritableStream, "B1 stream on iframe-created element also in iframe realm");
+}, "B1-G4 WritableStream realm");
+
+// B1-G1: ownerDocument of streamed nodes in iframe document (G4 stripped)
+promise_test(async (t) => {
+  const iframe = await mkIframe(t, "<div id='target'></div>");
+  const iframeDoc = iframe.contentDocument;
+  const target = iframeDoc.getElementById("target");
+  const writer = target.streamHTMLUnsafe().getWriter();
+  await writer.write("<section><p><span>nested</span></p></section>");
+  await writer.close();
+  const section = target.querySelector("section");
+  const span = target.querySelector("span");
+  assert_not_equals(section, null, "B1-G1 section exists");
+  assert_equals(section.ownerDocument, iframeDoc, `B1-G1 section.ownerDocument: section-doc=${section.ownerDocument === iframeDoc ? "iframe" : "other"}`);
+  assert_equals(span.ownerDocument, iframeDoc, "B1-G1 span.ownerDocument");
+  assert_equals(span.firstChild.ownerDocument, iframeDoc, "B1-G1 text node ownerDocument");
+}, "B1-G1 ownerDocument in iframe document");
+
+// B2-a: DOMParser document streamed node ownerDocument
+promise_test(async () => {
+  const parsedDoc = new DOMParser().parseFromString("<!doctype html><body><div id='target'></div></body>", "text/html");
+  const target = parsedDoc.getElementById("target");
+  assert_not_equals(target, undefined, "B2 target found");
+  const writer = target.streamHTML().getWriter();
+  await writer.write("<div><p><b>text</b></p></div>");
+  await writer.close();
+  const b = target.querySelector("b");
+  assert_not_equals(b, null, `B2 b exists; html=${target.innerHTML && target.innerHTML.slice(0, 80)}`);
+  assert_equals(b.ownerDocument, parsedDoc, `B2 b.ownerDocument is parsedDoc: ${b.ownerDocument === parsedDoc ? "yes" : "no"}`);
+  assert_equals(b.firstChild.ownerDocument, parsedDoc, "B2 text node ownerDocument is parsedDoc");
+  assert_equals(target.ownerDocument, parsedDoc, "B2 target.ownerDocument is parsedDoc");
+}, "B2 DOMParser document ownerDocument");
+</script>
+</body>
+</html>

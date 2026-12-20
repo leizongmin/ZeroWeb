@@ -1,0 +1,6 @@
+ crates/dom/src/query.rs                 | 154 +++++++++++++++++++++++++++++++-
+ crates/engine/src/js_dom_bridge.rs      |  19 +++-
+ crates/engine/src/js_dom_shim/part04.js |  52 +++++++++--
+ crates/engine/src/js_dom_shim/part06.js |  26 ++++--
+ docs/goal/wptfyi-dom/master.md          |   2 +
+ 5 files changed, 235 insertions(+), 18 deletions(-)

@@ -1,0 +1,30 @@
+Fail domparsing/stream-html-custom-element.html :: streamHTML with replaceWithChildrenElements preserves scoped customElementRegistry
+Fail domparsing/stream-html-custom-element.html :: streamHTML should use scoped custom element registry
+Fail domparsing/stream-html-custom-element.html :: streamHTML on ShadowRoot uses ShadowRoot's customElementRegistry
+Fail domparsing/stream-html-custom-element.html :: streamHTMLUnsafe with replaceWithChildrenElements preserves scoped customElementRegistry
+Fail domparsing/stream-html-custom-element.html :: streamHTMLUnsafe should use scoped custom element registry
+Fail domparsing/stream-html-custom-element.html :: streamHTMLUnsafe on ShadowRoot uses ShadowRoot's customElementRegistry
+Fail domparsing/stream-html-custom-element.html :: streamAppendHTML with replaceWithChildrenElements preserves scoped customElementRegistry
+Fail domparsing/stream-html-custom-element.html :: streamAppendHTML should use scoped custom element registry
+Fail domparsing/stream-html-custom-element.html :: streamAppendHTML on ShadowRoot uses ShadowRoot's customElementRegistry
+Fail domparsing/stream-html-custom-element.html :: streamAppendHTMLUnsafe with replaceWithChildrenElements preserves scoped customElementRegistry
+Fail domparsing/stream-html-custom-element.html :: streamAppendHTMLUnsafe should use scoped custom element registry
+Fail domparsing/stream-html-custom-element.html :: streamAppendHTMLUnsafe on ShadowRoot uses ShadowRoot's customElementRegistry
+Fail domparsing/stream-html-custom-element.html :: streamPrependHTML with replaceWithChildrenElements preserves scoped customElementRegistry
+Fail domparsing/stream-html-custom-element.html :: streamPrependHTML should use scoped custom element registry
+Fail domparsing/stream-html-custom-element.html :: streamPrependHTML on ShadowRoot uses ShadowRoot's customElementRegistry
+Fail domparsing/stream-html-custom-element.html :: streamPrependHTMLUnsafe with replaceWithChildrenElements preserves scoped customElementRegistry
+Fail domparsing/stream-html-custom-element.html :: streamPrependHTMLUnsafe should use scoped custom element registry
+Fail domparsing/stream-html-custom-element.html :: streamPrependHTMLUnsafe on ShadowRoot uses ShadowRoot's customElementRegistry
+Fail domparsing/stream-html-custom-element.html :: Streamed nodes in an iframe have the iframe document as ownerDocument, and stream is in the iframe's realm
+Fail domparsing/stream-html-custom-element.html :: Streamed nodes in a DOMParser document have the DOMParser document as ownerDocument
+Fail domparsing/stream-html-custom-element.html :: streamHTML on a disconnected target with scoped registry constructs custom elements before write() resolves
+Fail domparsing/stream-html-custom-element.html :: streamHTML with misnested formatting elements (<b><div><my-ce></my-ce></b></div>) invokes adoption agency CE reactions in order
+Fail domparsing/stream-html-custom-element.html :: streamHTMLUnsafe on a disconnected target with scoped registry constructs custom elements before write() resolves
+Fail domparsing/stream-html-custom-element.html :: streamHTMLUnsafe with misnested formatting elements (<b><div><my-ce></my-ce></b></div>) invokes adoption agency CE reactions in order
+Fail domparsing/stream-html-custom-element.html :: streamAppendHTML on a disconnected target with scoped registry constructs custom elements before write() resolves
+Fail domparsing/stream-html-custom-element.html :: streamAppendHTML with misnested formatting elements (<b><div><my-ce></my-ce></b></div>) invokes adoption agency CE reactions in order
+Fail domparsing/stream-html-custom-element.html :: streamAppendHTMLUnsafe on a disconnected target with scoped registry constructs custom elements before write() resolves
+Fail domparsing/stream-html-custom-element.html :: streamAppendHTMLUnsafe with misnested formatting elements (<b><div><my-ce></my-ce></b></div>) invokes adoption agency CE reactions in order
+Fail domparsing/stream-html-custom-element.html :: streamHTMLUnsafe uses the new document's registry after the target is adopted mid-stream
+Fail domparsing/stream-html-custom-element.html :: streamHTMLUnsafe uses the new document's registry after the target is adopted mid-stream for children of a replaceWithChildrenElements element

@@ -1,0 +1,751 @@
+// part15c（2026-12-13 wptfyi-html 刀k303）：WICG declarative-partial-updates
+// 声明式臂——`<template for="name">` 在解析位应用 marker 区（`<?start name=X?>…
+// <?end?>` 区域 / `<?marker name=X?>` 点位），模板消费后自摘。形制：链尾 IIFE +
+// globalThis 契约（part12/13/14/15 同制——外层 shim IIFE 锁顶层函数，链尾件只走
+// globalThis）。
+// spec：https://github.com/WICG/declarative-partial-updates（patching explainer，
+// 正式算法文本未发布）——语义 ground truth = html/dom/partial-updates/tentative
+// 语料断言面（replace/prepend/append/multiple/case-sensitive/title/shadow 等）。
+//
+// 交付形态近似（已知取舍，FIXME 挂账）：spec 应用时机 = parser 遇 `</template>`
+// 即时；本引擎全解析先行的交付形态下树在页面脚本阶段起点已全量物化，应用点
+// 近似为——①每个阻塞 classic 脚本投递前（part06 `__zw_set_current_script` 钩子，
+// 树序先于该脚本的未决模板逐个应用——script-eval 面「patch script 先于后继页
+// 脚本执行」判据）；②页面脚本交付循环毕（part03 `__zwFlushDrainPendingSrc` 钩子
+// 全量应用——load/testharness completion 前落位）。写流（document.write 分批）
+// 与 innerHTML 插入面不在本刀（streaming 子集挂账 k304+；innerHTML 子集待兄弟流
+// k364 mxss 刀落地面后接线，避免 part04 set trap 同写面碰撞）。
+//
+// 引擎变异语义（zz-k303-j/n/o/p 探针矩阵实证，本臂设计约束）：
+//   - 直接子表变异（replaceChild/removeChild/insertBefore，目标是带 name 属性的
+//     PI）＝位置精确，**同父带 data 的 PI 兄弟存活为活 PI**（n1/n3/n5/r2/r4）；
+//     无 data 裸 PI（`<?end?>` 形）即位降级为 **comment 节点**（nodeType 8），
+//     data 两种 regime：解析期形 `"?end"`（zz-k303-c mid-page dump 实证）、变异
+//     重建期形 `"?end?"`（r1/r3 实证——均非 text），位置不变。
+//   - **外来节点（脱体 tmp parse 产物）转植规则**（o/p 矩阵）：外来 text 于
+//     insertBefore(elem-ref) 落位但**摧毁同父兄弟 PI**（o1）；外来节点于
+//     replaceChild / PI-ref insertBefore **静默不落**（o2/o5）；外来 void 形
+//     （meta）进 head 不落（o3）；**原生节点（createElement/createTextNode 产物）
+//     全通道落位且不伤 PI**（k1/n6/p3/p4）。故补内容一律**原生重建**（元素
+//     shell＋attributes 逐项拷贝（p2 集合可迭代）＋子树递归原生化），脱体 tmp
+//     只作 innerHTML 解析缓冲；已消费模板自摘推迟到整个应用遍毕（遍中零 body
+//     级变异——n7 body 变异重建子树丢兄弟 PI）。
+//   - 遍内同父多补丁按队列序逐个应用，序内索引算术取区域界（swap 1:1 不移位）。
+//
+// 语义要点（语料实证矩阵）：
+//   - 匹配名 = `for` 属性值**逐字节大小写敏感**；PI target 必须恰为小写
+//     start/marker/end（case-sensitive.html：<?Start/?><?MARKER/?> 不参与匹配）；
+//     name 属性名大小写敏感（`Name="d"` 非无名标记）；值大小写敏感（for="E" 只
+//     中 name="E" 不中 name="e"）。`#` 为名字字面量（empty-hash.html：for="ph#"
+//     中 name="ph#"）。
+//   - target-first 规则（reverse.html 判据）：marker 树序必须**先于**模板——流式
+//     语义「不可补丁尚未见过的目标」；模板先于 marker 时永不匹配（模板留 DOM）。
+//   - 同名多 marker 取树序**首个**（multiple-cases「only replaces first one」期望）。
+//   - 区域（start…end，同父）：先摘区域子、后于 start 位插补内容、再摘 start/end
+//     PI 与模板自身。start 无 end → 区域延至父尾（append-element 面）。end 界
+//     走「活 end PI 或已降级 `?end…?` text」双通道（前序补丁降级裸 end 后仍可界）。
+//   - 点位（marker）：补内容插于 marker 位，摘 marker PI 与模板。
+//   - 无匹配/for 空串：模板按普通模板留 DOM（invalid/empty 面；parsing-only 的
+//     DOM API 创建面不经本臂——应用钩子只在页面脚本阶段触发，测试体内动态创建
+//     者不可达）。
+//   - 作用域 = 模板所在 shadow-inclusive 树（shadow.html：shadow 树模板只中同树
+//     marker，light DOM 隔离）；收集走 document + 逐声明式 shadow root。
+//   - 补内容 script：搬移前置 `__zwFragNoExec` 章门（挡 childList 汇流钩子的
+//     maybeStartDynamic 自动臂防双执），落位后按文档序 indirect eval 显式执行
+//     （part15 eval 原语同制），执行事实入 `_zwRanScripts` run-once 表（R387）。
+//   - buffer IDL（HTMLTemplateElement.buffer 布尔反射）在 part04 get/set trap
+//     对称臂，不在本件。
+//
+// k327（2026-12-15）流式分段应用臂（取代整帧一次性应用体）：模板补内容按
+// 顶层 script 节点分段——段内容先落位、段后 script 即席执行（move-start/
+// move-marker/move-end expected 数组全序实证的语义），段间游标随 PI 现位
+// 重解析：marker 点位随 marker PI 当前位（同父才随，脱原父落原父尾插——
+// move-marker seg5/seg7 fallback 实证）；region 随 end PI 现位（无 end 面
+// 恒原父尾插——move-start seg4 start 前移后内容仍沿尾实证）；游标 PI 断链
+// （remove/移出原父）一律回落原父尾插。finalize（全段落位毕）摘 start+end
+// （region）/marker（point）——与 bulk 形终态同构。零 script 模板分段循环
+// 退化为一次性应用（终态同构，既有 62 绿文件不变）。gradual-append 根因
+// ＝补内容 div 内饰解析产活 PI（nodeType 7）被 _dpuNativeNode `t!==1`
+// 丢弃——移植 marker 全丢后续模板永不命中（'A' 恒值探针 p1 实证），PI 移
+// 植臂见 _dpuNativeNode。move-while expected 数组与任何顺序执行模型矛盾
+//（s2.step1 先于其自身 prepend 行——corpus 内部不一致），挂账不修。
+(function () {
+  'use strict';
+  // 重入卫门：应用过程内 insertBefore/removeChild 触发的 childList 汇流钩子可能
+  // 间接触发脚本执行/事件派发，其回调若再读 currentScript 投递钩子会重入应用域
+  //（队列 iteration 中途变异）。域级 boolean 锁，应用全程持有。
+  var _dpuInApply = false;
+  // 页面脚本阶段状态：queue = {doc, list:[tpl…], ords:WeakMap}——stamp 钩子
+  //（part06 __zw_stamp_parser_scripts）每阶段复位；首应用钩子惰性收集。
+  var _state = null;
+
+  // ── PI data 的 name 属性解析（大小写敏感——`Name=`/`NAME=` 不计）──────
+  // 值支持双/单引号；无名返回 undefined（无名 marker 不参与命名匹配）。
+  function _dpuPiName(data) {
+    var s = String(data == null ? '' : data);
+    // k329：裸值形补收——流面模板内容 `<?marker name=content?>`（corpus
+    // stream-append-positional-pseudo-class-invalidation 写体）经流解析产
+    // 无引号 data `name=content`；旧文法只收引号值＝迁移 marker 恒 miss
+    //（zz-k329 b3 探针定谳：迭代 1 引号静态 PI 可命中、迭代 2+ 裸值迁移
+    // PI 恒漏＝模板不消费）。引号形优先不动；裸值止于空白/`?`（降级
+    // comment 形尾问号不吞）。
+    var m = /(?:^|\s)name\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s?]+))/.exec(s);
+    if (!m) return undefined;
+    return m[1] !== undefined ? m[1] : (m[2] !== undefined ? m[2] : m[3]);
+  }
+
+  // ── 降级 end 界识别：无 data 裸 PI 即位降级为 comment（nodeType 8）────
+  // 两种降级 regime 并存（zz-k303-c mid-page dump / r1 实证）：解析期降级形
+  // data `"?end"`（无尾问号），变异重建期降级形 `"?end?"`——尾问号可选中；
+  // "?endx?" 不匹配（end 后须紧跟串尾或空白）。命名 end 降级形同口径双收。
+  function _dpuIsDegradedEnd(data) {
+    var s = String(data == null ? '' : data);
+    return /^\?end(?:\s[^\?]*)?\??$/.test(s);
+  }
+
+  // ── 迭代式 pre-order DFS（显式栈——深树不爆栈；part04:10219 同款风格）────
+  // descendShadow：'all' = 收集面（document + 逐声明式 shadow root 全下探）；
+  // 'scope' = 区域搜索面（只下探**恰为 scope 根宿主**的 shadow root——嵌套
+  // shadow 树隔离）。
+  function _dpuWalk(root, visit, shadowMode, scopeRoot) {
+    var stack = [root];
+    var guard = 0;
+    while (stack.length && guard < 200000) {
+      guard++;
+      var nd = stack.pop();
+      if (!nd) continue;
+      if (visit(nd) === false) return;
+      var sr = null;
+      if (nd.nodeType === 1) {
+        try { sr = nd.shadowRoot; } catch (_eDpuSr) { sr = null; }
+      }
+      // shadow root 本体先入栈（其子树属 shadow 树——scope 面仅当恰为目标域）。
+      if (sr && (shadowMode === 'all' || sr === scopeRoot)) {
+        // 声明式根镜像惰性构建（R2928 查询入口首触——part05
+        // _zwDeclarativeShadowEnsureMirrors）：walk 的 childNodes 读不经查询路径，
+        // 未触发镜像时 sr.childNodes 恒 0（zz-k303-s 探针实证：页面查询后 =3）。
+        // 收集面先 querySelectorAll('*') 幂等触发再下探。
+        if (shadowMode === 'all') {
+          try { sr.querySelectorAll('*'); } catch (_eDpuMir) {}
+        }
+        stack.push(sr);
+      }
+      var kids = null;
+      try { kids = nd.childNodes; } catch (_eDpuKc) { kids = null; }
+      if (kids && kids.length) {
+        // 逆序入栈保 pre-order（元素子在前、shadow 树最后——shadow 内容树序在
+        // Chrome 实测为宿主元素位之后；语料无 shadow 内外混序钉面，取直观序）。
+        for (var i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
+      }
+    }
+  }
+
+  // ── 收集：全树 stamp `__zwDpuOrd`（doc 序）+ template[for] 队列─────────
+  // **每应用边界重收集**（非阶段一次）：声明式 shadow root 内容物化晚于首轮
+  // 边界（宿主 feed close 终轮补发——zz-k303-s 探针：首轮边界 sr.childNodes=0，
+  // 页面脚本期 =3），收集一次会永久漏 shadow 树模板；未匹配模板逐边界重试直至
+  // 命中或 drain 兜底，已消费者经 expando 去重不重入队。big page 每 script 一次
+  // O(n) walk 可承受（stamp 站点本就全树枚举 script×2 同阶）。
+  function _dpuEnsureCollected() {
+    var doc = globalThis.document;
+    if (!doc) return null;
+    var counter = 0;
+    var list = [];
+    _state = { collected: true, list: list };
+    _dpuWalk(doc, function (nd) {
+      try { nd.__zwDpuOrd = counter++; } catch (_eDpuOrd) {}
+      if (nd.nodeType !== 1) return;
+      var tag = '';
+      try { tag = String(nd.tagName || ''); } catch (_eDpuTag) {}
+      if (tag !== 'TEMPLATE') return;
+      var f = null;
+      try { f = nd.getAttribute('for'); } catch (_eDpuGa) { f = null; }
+      // for 空串按普通模板（empty.html 判据）——不入队列。
+      if (f == null || f === '') return;
+      // fragment 域模板（sanitize 属性存在＝declarative fragment API 面，k304+
+      // 域）静态臂不应用——模板留 DOM 与基线同形；防 static 臂误触 streaming
+      // 语义/嵌套自定义元素升级路径（sanitize-nested 基线速败、本臂曾挂起成
+      // Timeout 的对账迁移源）。属性存在即跳过（空串＝boolean 形同计）。
+      var san = null;
+      try { san = nd.getAttribute('sanitize'); } catch (_eDpuSan) { san = null; }
+      if (san != null) return;
+      // 已消费模板不重入队（重收集去重；expando 落底层节点——fresh wrapper 可见，
+      // sweep 实证）。
+      var done = false;
+      try { done = nd.__zwDpuConsumed === true; } catch (_eDpuDed) {}
+      if (done) return;
+      var conn = true;
+      try { conn = nd.isConnected !== false; } catch (_eDpuCn) {}
+      if (!conn) return;
+      list.push(nd);
+    }, 'all', null);
+    return _state;
+  }
+
+  globalThis.__zwDpuReset = function () {
+    _state = null;
+  };
+
+  // ── 作用域根：模板所在 shadow-inclusive 树────────────────────────────
+  // 上溯 parentNode 命中 ShadowRoot（nodeType 11）→ 该根；否则 document。
+  function _dpuScopeRoot(tpl) {
+    var nd = tpl;
+    var guard = 0;
+    while (nd && guard < 500) {
+      guard++;
+      if (nd.nodeType === 11) return nd; // ShadowRoot（含声明式根视图）
+      var p = null;
+      try { p = nd.parentNode; } catch (_eDpuPn) { p = null; }
+      if (!p) break;
+      nd = p;
+    }
+    return globalThis.document;
+  }
+
+  // ── 节点在父 childNodes 中的索引（identity 比对；未命中返 -1）─────────
+  function _dpuChildIndex(parent, nd) {
+    var kids = null;
+    try { kids = parent.childNodes; } catch (_eDpuCi) { kids = null; }
+    if (!kids || !kids.length) return -1;
+    for (var i = 0; i < kids.length; i++) {
+      if (kids[i] === nd) return i;
+    }
+    return -1;
+  }
+
+  // ── 降级 PI 等价识别：shadow 根首层内容物化走 serialize/re-parse 回环，直排
+  // PI 全量降级为 comment（zz-k303-v 实证：nodeType 8 data `"?marker name=\"a\""`／
+  // `"?start name=\"c\""`／`"?end"`——解析期形无尾问号；变异期形 `"?end?"` 带尾
+  // 问号同族——r1）。findTarget 同通道认作目标（end 界既有双通道已在案）。
+  // 真注释碰撞面（语料无同形注释）已知取舍。
+  function _dpuDegradedPi(nd) {
+    if (nd.nodeType !== 8) return null;
+    var d = null;
+    try { d = String(nd.data == null ? '' : nd.data); } catch (_eDpiDg) { return null; }
+    var m = /^\?(start|marker|end)(?:\s([^\?]*))?\??$/.exec(d);
+    if (!m) return null;
+    return { target: m[1], data: m[2] == null ? '' : m[2] };
+  }
+
+  // ── 区域/点位目标解析（scoped DFS 单次遍历，target-first 位置制）─────────
+  // 返回 {kind:'region', pi, parent, idx, endIdx} | {kind:'point', pi, parent, idx}
+  // | null。idx = PI 在 parent.childNodes 中的即时索引（遍毕同 tick 内无其他变异
+  // 时对 swap 1:1 保持）；region 另记 endIdx = start 后首个 end 界（活 end PI 或
+  // 已降级 `?end…?` comment），无则 -1（区域延至父尾）。target-first + 同名首中：
+  // 先于模板的首个同名 marker 为 pending（同树序首个——multiple-cases「only
+  // replaces first one」期望）；模板先至者后续 marker 一律无视。
+  function _dpuFindTarget(scopeRoot, tpl, name) {
+    var pending = null;
+    var tplSeen = false;
+    var hit = null;
+    _dpuWalk(scopeRoot, function (nd) {
+      if (hit) return false;
+      if (nd === tpl) {
+        if (pending) { hit = pending; return false; }
+        tplSeen = true;
+        return;
+      }
+      if (tplSeen) return;
+      // 活 PI（nodeType 7 target start/marker）或降级 comment 等价（shadow 根
+      // 首层回环形——上注）双通道。
+      var t = '';
+      var piData = null;
+      if (nd.nodeType === 7) {
+        try { t = String(nd.target || ''); } catch (_eDpuTg) { t = ''; }
+        if (t !== 'start' && t !== 'marker') return;
+        piData = nd.data;
+      } else {
+        var dg = _dpuDegradedPi(nd);
+        if (!dg) return;
+        t = dg.target;
+        if (t !== 'start' && t !== 'marker') return;
+        piData = dg.data;
+      }
+      var nm = _dpuPiName(piData);
+      if (nm !== name) return;
+      var parent = null;
+      try { parent = nd.parentNode; } catch (_eDpuPa) { parent = null; }
+      if (!parent) return;
+      if (pending) return; // 同名首中——后续同名 marker 不覆写
+      var idx = _dpuChildIndex(parent, nd);
+      if (idx < 0) return;
+      if (t === 'marker') {
+        pending = { kind: 'point', pi: nd, parent: parent, idx: idx };
+        return;
+      }
+      // region：start 后首个 end 界（活 end PI 或降级 `?end`/`?end?` comment——
+      // 解析期/变异期双 regime，r1 与 zz-k303-v 实证；区域同父）。endRef＝end
+      // 节点本体（k327 流式游标随其现位重解析——分段间 script 可搬移 end）。
+      var kids = null;
+      try { kids = parent.childNodes; } catch (_eDpuRk) { kids = null; }
+      var endIdx = -1;
+      var endRef = null;
+      if (kids && kids.length) {
+        for (var i = idx + 1; i < kids.length; i++) {
+          var kn = kids[i];
+          if (kn.nodeType === 7) {
+            var et = '';
+            try { et = String(kn.target || ''); } catch (_eDpuEt) { et = ''; }
+            if (et === 'end') { endIdx = i; endRef = kn; break; }
+            continue;
+          }
+          var ed = null;
+          try { ed = kn.data; } catch (_eDpuEd) { ed = null; }
+          if (kn.nodeType === 8 && _dpuIsDegradedEnd(ed)) { endIdx = i; endRef = kn; break; }
+        }
+      }
+      pending = { kind: 'region', pi: nd, parent: parent, idx: idx, endIdx: endIdx, endRef: endRef };
+    }, 'scope', scopeRoot);
+    return hit;
+  }
+
+  // ── 补内容 script 收集与显式执行（文档序）────────────────────────────
+  // 搬移前置章（__zwFragNoExec）挡自动臂；落位后 indirect eval（part15 原语
+  // 同制——(0, eval).call(globalThis, …) 全局域直译）；执行事实入 R387 run-once
+  // 表防后续移动重触发。src 外链与 module 型不在本刀（FIXME 挂账，part15 同口径）。
+  function _dpuCollectScripts(roots) {
+    var out = [];
+    for (var r = 0; r < roots.length; r++) {
+      _dpuWalk(roots[r], function (nd) {
+        if (nd.nodeType !== 1) return;
+        var tag = '';
+        try { tag = String(nd.tagName || ''); } catch (_eDpuSt) {}
+        if (tag === 'SCRIPT') out.push(nd);
+      }, 'none', null);
+    }
+    return out;
+  }
+
+  function _dpuIsClassicInline(sc) {
+    var src = null, ty = '';
+    try { src = sc.getAttribute('src'); } catch (_eDpuAs) { src = null; }
+    try { ty = String(sc.getAttribute('type') || '').toLowerCase(); } catch (_eDpuAt) { ty = ''; }
+    if (src) return false;
+    if (ty === '') return true;
+    // classic 集合（part03 _zwScriptTypeClassify 的常用子集——补丁语料仅空 type）。
+    return ty === 'text/javascript' || ty === 'application/javascript' ||
+      ty === 'application/x-javascript' || ty === 'module' ? ty !== 'module' : false;
+  }
+
+  function _dpuRunScripts(scripts) {
+    for (var i = 0; i < scripts.length; i++) {
+      var sc = scripts[i];
+      if (!_dpuIsClassicInline(sc)) continue;
+      var code = '';
+      try { code = String(sc.textContent || ''); } catch (_eDpuTx) { code = ''; }
+      if (!code) continue;
+      try {
+        (0, eval).call(globalThis, code);
+      } catch (_eDpuEv) {
+        if (typeof globalThis._zwReportListenerError === 'function') {
+          try { globalThis._zwReportListenerError(_eDpuEv, null); } catch (_eDpuRp) {}
+        }
+      }
+      // run-once 记账（R387 表——handle 形；无 handle 者章门已在身，移挂免再执）。
+      try {
+        var h = null;
+        try { h = sc.__zwHandle; } catch (_eDpuHd) { h = null; }
+        if (h != null) {
+          if (!globalThis._zwRanScripts) globalThis._zwRanScripts = {};
+          globalThis._zwRanScripts[h] = true;
+        }
+      } catch (_eDpuRo) {}
+    }
+  }
+
+  // ── 补内容 style 补扫：body 域 swap/摘除序列重建子树后 style sheet 注册
+  // 被丢（zz-k303-u 探针：patch 后 style 在树、text 完整而 computed 恒 0 色；
+  // appendChild/insertBefore 直插面无此症——t-probe 实证）。textContent 自写
+  // 回触发引擎 style-scan 补采纳（u-probe nudge 臂 rgb(101,0,101) 实证；
+  // re-append 臂无效）。补内容落位毕对 inserted 集逐 style 补扫。
+  // FIXME(k303挂账): body 域 sheet 注册面尚有残余缺口——单行 rgb/rgba 部分形
+  // （y-v2 arm1/2、y-v3 c1/c2）自写回后仍不采纳而多声明/4 参形采纳（u-page、
+  // y-v3 c3/c4、in-head 面全过），注册序敏感、内容语法不构成干净分界，JS 侧
+  // 已尽（x/y/z 探针矩阵见 evidence/2026-12-13-k303-dpu.md），根因在引擎 body
+  // 域 sheet 注册面，需 Rust 侧追踪，另开勘形。
+  function _dpuNudgeStyles(roots) {
+    for (var i = 0; i < roots.length; i++) {
+      _dpuWalk(roots[i], function (nd) {
+        if (nd.nodeType !== 1) return;
+        var tag = '';
+        try { tag = String(nd.tagName || ''); } catch (_eDpuNg) {}
+        if (tag !== 'STYLE') return;
+        try { nd.textContent = nd.textContent; } catch (_eDpuNt) {}
+      }, 'none', null);
+    }
+  }
+
+  // ── 单模板应用────────────────────────────────────────────────────────
+  // 返 true = 已消费（入 consumed，遍毕统一自摘）；false = 无匹配（模板留 DOM、
+  // 留队列）。遍内只用直接子表变异（swap 1:1 / removeChild / insertBefore）——
+  // body 级变异会重建子树丢兄弟 PI（n7 实证），故补内容解析走脱体 tmp（n6：
+  // 转植可落、id 可达），模板自摘由调用方遍毕执行。
+  // ── 节点摘除（现父存在才摘——游标 PI 可能被段间 script 搬移/移除）──────
+  function _dpuDetachNode(nd) {
+    var p = null;
+    try { p = nd.parentNode; } catch (_eDpuDn) { p = null; }
+    if (!p) return;
+    try { p.removeChild(nd); } catch (_eDpuDn2) {}
+  }
+
+  // ── 区域初清（k327 流式：start 后至 end 界/父尾的既有子摘除，start/end 本
+  // 体不动——流式期 start 是脚本搬移对象、end 是游标；findTarget 同 tick 直后
+  // 调用，idx/endIdx 无漂移）────────────────────────────────────────────
+  function _dpuClearRegion(tgt) {
+    var kids = null;
+    try { kids = tgt.parent.childNodes; } catch (_eDpuCr) { kids = null; }
+    if (!kids || !kids.length) return;
+    var killTo = tgt.endIdx >= 0 ? tgt.endIdx : kids.length;
+    var doomed = [];
+    for (var j = tgt.idx + 1; j < killTo && j < kids.length; j++) doomed.push(kids[j]);
+    for (var r = 0; r < doomed.length; r++) {
+      try { tgt.parent.removeChild(doomed[r]); } catch (_eDpuCr2) {}
+    }
+  }
+
+  // ── 外来节点 → 原生节点重建（o/p 矩阵：原生节点全通道落位不伤 PI）────
+  // text/comment → createTextNode/createComment；元素 → createElement shell +
+  // attributes 逐项 setAttribute（p2 实证集合可迭代）+ 子树递归重建（p5 深树
+  // 可全量走原生）。预算守卫防病态深广（非信任边界——补内容来自本页模板）。
+  function _dpuNativeNode(nd, budget, docOverride) {
+    // k329：scoped 面节点工厂跟随目标树文档（docOverride）——detached mock 树
+    // 内落主文档 createElement 产物＝序列化面空（outerHTML ''→_queryTreeByCompound
+    // abort 落 JSON 往返 ghost，zz-k329 t12 定谳）；mock 世界用 mock 工厂产品。
+    var dn = (docOverride && typeof docOverride.createElement === 'function')
+      ? docOverride : globalThis.document;
+    var t = 0;
+    try { t = nd.nodeType; } catch (_eDpuNn) { return null; }
+    if (t === 3) {
+      var d = '';
+      try { d = String(nd.data); } catch (_eDpuNd) { d = ''; }
+      try { return dn.createTextNode(d); } catch (_eDpuNt) { return null; }
+    }
+    if (t === 8) {
+      var cd = '';
+      try { cd = String(nd.data); } catch (_eDpuNc) { cd = ''; }
+      try { return dn.createComment(cd); } catch (_eDpuNm) { return null; }
+    }
+    if (t === 7) {
+      // k327：PI 移植臂——补内容经脱体 div innerHTML 解析产**活 PI**（nodeType 7，
+      // target 小写无问号、data 原样——zz-k327 p5 探针实证；注释形源串亦同产活 PI，
+      // p3 实证），旧 `t !== 1` 假设丢弃之＝gradual-append 链移植 start/marker 全
+      // 丢、后继模板永不命中（p1 'A' 恒值实证）。原生重建走 createProcessing-
+      // Instruction（原生节点全通道落位不伤 PI——k303 k1/n6/p3/p4 矩阵口径延及
+      // PI 直插探针 d2 落位实证）；非法 target 抛错按无移植降级（丢该节点）。
+      var piT = '', piD = '';
+      try { piT = String(nd.target == null ? '' : nd.target); } catch (_eDpuPt) { return null; }
+      try { piD = nd.data == null ? '' : String(nd.data); } catch (_eDpuPd) { piD = ''; }
+      try { return dn.createProcessingInstruction(piT, piD); }
+      catch (_eDpuPi) { return null; }
+    }
+    if (t !== 1) return null;
+    if (budget.count <= 0) return null;
+    var tag = '';
+    try { tag = String(nd.tagName || ''); } catch (_eDpuNg) { tag = ''; }
+    if (!tag) return null;
+    // HTML 序列化面：createElement 用小写名（引擎 innerHTML 序列化按创建名原样
+    // 回显——probe-a `Some<SPAN>` 形）；SVG/MathML 外来内容不在本刀（FIXME 挂账）。
+    tag = tag.toLowerCase();
+    var el = null;
+    try { el = dn.createElement(tag); } catch (_eDpuNe) { return null; }
+    budget.count--;
+    try {
+      var at = nd.attributes;
+      if (at && at.length) {
+        for (var i = 0; i < at.length && i < 200; i++) {
+          var an = '', av = '';
+          try { an = String(at[i].name); av = String(at[i].value); } catch (_eDpuNa) { continue; }
+          try { el.setAttribute(an, av); } catch (_eDpuNs) {}
+        }
+      }
+    } catch (_eDpuAa) {}
+    var kids = null;
+    try { kids = nd.childNodes; } catch (_eDpuNk) { kids = null; }
+    if (kids && kids.length) {
+      for (var j = 0; j < kids.length; j++) {
+        if (budget.count <= 0) break;
+        var cn = null;
+        try { cn = _dpuNativeNode(kids[j], budget, docOverride); } catch (_eDpuNr) { cn = null; }
+        if (cn) {
+          try { el.appendChild(cn); } catch (_eDpuNc2) {}
+        }
+      }
+    }
+    return el;
+  }
+
+  function _dpuApplyOne(tpl, consumed, scopeOverride, docOverride) {
+    var name = null;
+    try { name = tpl.getAttribute('for'); } catch (_eDpuGf) { name = null; }
+    if (name == null || name === '') return false;
+    // k329：scoped 面（__zwDpuApplyScoped）显式传域——fragment/detached 树
+    // 上溯 parentNode 恒 null（_dpuScopeRoot 回落 globalThis.document 会把
+    // light-DOM 同名 marker 拉入搜索域＝innerHTML-ambiguous 语料钉面破形）。
+    var scope = scopeOverride || _dpuScopeRoot(tpl);
+    var tgt = _dpuFindTarget(scope, tpl, name);
+    if (!tgt) return false;
+    // 补内容搬运：解析期模板 content 子为 parsed-subtree 代理，insertBefore/
+    // cloneNode 转植不落（k303 探针 A/B 实证）；content 视图亦无 innerHTML getter
+    //（探针 E）。通道 = 脱体 tmp div `innerHTML` 解析缓冲（只作 parse 空间——
+    // 挂体触发子树重建丢兄弟 PI，n7）+ 逐节点**原生重建**（o 矩阵：外来 text
+    // 落位毁 PI、外来节点 replaceChild/PI-ref 不落、外来 meta 进 head 不落——
+    // 原生节点全通道落位不伤 PI，k1/n6/p3/p4 实证；PI 活节点移植臂 k327）。
+    var tmp = null;
+    try {
+      tmp = (docOverride && typeof docOverride.createElement === 'function')
+        ? docOverride.createElement('div') : globalThis.document.createElement('div');
+      tmp.innerHTML = tpl.innerHTML;
+    } catch (_eDpuTp) { tmp = null; }
+    var moving = [];
+    if (tmp) {
+      var tk = null;
+      try { tk = tmp.childNodes; } catch (_eDpuTk) { tk = null; }
+      if (tk && tk.length) {
+        var budget = { count: 20000 };
+        for (var i = 0; i < tk.length; i++) {
+          var nn = null;
+          try { nn = _dpuNativeNode(tk[i], budget, docOverride); } catch (_eDpuNn2) { nn = null; }
+          if (nn) moving.push(nn);
+        }
+      }
+    }
+    // 搬移前章：挡 childList 汇流钩子 maybeStartDynamic 自动臂（防双执）。
+    var scripts = _dpuCollectScripts(moving);
+    for (var s = 0; s < scripts.length; s++) {
+      try { scripts[s].__zwFragNoExec = true; } catch (_eDpuFs) {}
+    }
+    // k329b：点目标＋零 script＋内容尾同名 marker PI——复用原游标 PI（内容
+    // PI 不插入、finalize 不摘原 PI）。终态树形与「插内容 PI＋摘原 PI」恒等
+    //（同名同位），但免除重建 PI 的 insertBefore＋removeChild 双变异——b8
+    // 时间线实证：第二轮起该双变异致容器内先前插入 span 计算样式整体转 ''
+    //（裸流/静态 PI 单轮对照 b6/b7 全正常＝主文档样式注册面 PI 换位特有）。
+    // 含 script 内容不适用（段间即席执行可搬移原游标——move-marker 语义面
+    // 保持既有行为零扰动）。
+    var reuseCursor = false;
+    if (tgt.kind === 'point' && scripts.length === 0 && moving.length > 1) {
+      var lastMv = moving[moving.length - 1];
+      if (lastMv.nodeType === 7) {
+        var ltMv = '';
+        var lnMv;
+        try { ltMv = String(lastMv.target || ''); } catch (_eK329Lg) { ltMv = ''; }
+        try { lnMv = _dpuPiName(lastMv.data); } catch (_eK329Ln) { lnMv = undefined; }
+        if (ltMv === 'marker' && lnMv === name) {
+          moving.length = moving.length - 1;
+          reuseCursor = true;
+        }
+      }
+    }
+    // k327 流式分段：顶层 script 节点为界切段（段=内容节点组｜单 script）。
+    // 段序执行＝内容段落位→script 段即席执行（move-start/move-marker/move-end
+    // expected 全序实证语义；script 落位在身——script-eval/script-replace 终态
+    // 断言 script 元素在区域）。零 script 模板退化为连续内容段（终态同 bulk）。
+    var segs = [];
+    var segNodes = [];
+    for (var v = 0; v < moving.length; v++) {
+      var mv = moving[v];
+      var mvTag = '';
+      try { if (mv.nodeType === 1) mvTag = String(mv.tagName || ''); } catch (_eDpuMv) {}
+      if (mvTag === 'SCRIPT') {
+        if (segNodes.length) { segs.push({ nodes: segNodes }); segNodes = []; }
+        segs.push({ script: mv });
+      } else {
+        segNodes.push(mv);
+      }
+    }
+    if (segNodes.length) segs.push({ nodes: segNodes });
+    // buffer 面（declarative fragment 缓冲语义——原子终插，script 落位毕全体才
+    // 执行）：收单帧，段界失效（buffer-targeted 语料「target2 should be present
+    // during script execution」判据；k327 分段臂曾破坏该面 P2F 实证）。script 元
+    // 素并入内容帧落位后统一执行（同 bulk 形）。
+    var buffered = false;
+    try { buffered = tpl.getAttribute('buffer') != null; } catch (_eDpuBuf) {}
+    if (buffered) {
+      var flat = [];
+      for (var fb = 0; fb < segs.length; fb++) {
+        if (segs[fb].nodes) flat = flat.concat(segs[fb].nodes);
+        else flat.push(segs[fb].script);
+      }
+      segs = [{ nodes: flat }];
+    }
+    // 游标：point=marker PI；region=end PI（无 end→尾插面）。段间 script 可搬移
+    // 游标 PI——每段落位前重读 parentNode：仍在原父＝随其现位插（move-marker
+    // seg4 d 随 #b.before 后位、move-end seg6 F 随 end 复挂位实证）；脱原父/断链
+    // ＝回落原父尾插（move-marker seg5 E / seg7 G、move-start seg5 e 实证）。
+    var origParent = tgt.parent;
+    var cursorRef = tgt.kind === 'point' ? tgt.pi : (tgt.endRef || null);
+    if (tgt.kind === 'region') _dpuClearRegion(tgt);
+    for (var seg = 0; seg < segs.length; seg++) {
+      var sg = segs[seg];
+      if (sg.script) {
+        // script 段：落位（游标位）→ 即席执行（章门已在身，自动臂必 bail）。
+        _dpuCursorInsert(origParent, cursorRef, [sg.script]);
+        _dpuRunScripts([sg.script]);
+      } else {
+        _dpuCursorInsert(origParent, cursorRef, sg.nodes);
+        // 段内嵌套 script（元素子树内，顶层 script 已切段）随段执行。
+        var segScripts = _dpuCollectScripts(sg.nodes);
+        if (segScripts.length) _dpuRunScripts(segScripts);
+      }
+    }
+    // finalize（全段落位毕）：摘 PI——region 摘 start+end（end 可能被脚本搬走，
+    // 现父存在才摘）；point 摘 marker（k329b 复用臂保原 PI 作续轮游标——树形
+    // 恒等见上注）。终态与 bulk 形同构（区域内容在 start 位、PI 不残留）。
+    if (!reuseCursor) _dpuDetachNode(tgt.pi);
+    if (tgt.kind === 'region' && tgt.endRef) _dpuDetachNode(tgt.endRef);
+    // 补内容 style 补扫（body 域 swap 序列重建丢 sheet 注册——见本函数上注）。
+    _dpuNudgeStyles(moving);
+    // 消费标记：自摘走遍毕 fresh-walk（collect 期 wrapper 在遍内 body 变异后
+    // 可能成 stale 代理——held-proxy removeChild 静默失财，probe-c 计数 3 实证）。
+    try { tpl.__zwDpuConsumed = true; } catch (_eDpuCs) {}
+    return true;
+  }
+
+  // ── k327 游标插入：ref 仍挂原父→随其现位插；否则原父尾插───────────────
+  function _dpuCursorInsert(parent, ref, nodes) {
+    var useRef = false;
+    if (ref) {
+      var rp = null;
+      try { rp = ref.parentNode; } catch (_eDpuCi2) { rp = null; }
+      useRef = rp === parent;
+    }
+    for (var i = 0; i < nodes.length; i++) {
+      try {
+        if (useRef) parent.insertBefore(nodes[i], ref);
+        else parent.appendChild(nodes[i]);
+      } catch (_eDpuCi3) {}
+    }
+  }
+
+  // ── 遍毕已消费模板清扫：fresh walk 收集（wrapper 新鲜、identity 可达）────
+  function _dpuSweepConsumed() {
+    var doc = globalThis.document;
+    if (!doc) return;
+    var doomed = [];
+    _dpuWalk(doc, function (nd) {
+      if (nd.nodeType !== 1) return;
+      var tag = '';
+      try { tag = String(nd.tagName || ''); } catch (_eDpuSw) {}
+      if (tag !== 'TEMPLATE') return;
+      var c = false;
+      try { c = nd.__zwDpuConsumed === true; } catch (_eDpuSc) { c = false; }
+      if (c) doomed.push(nd);
+    }, 'all', null);
+    for (var i = 0; i < doomed.length; i++) {
+      try {
+        var dt = doomed[i];
+        if (typeof dt.remove === 'function') dt.remove();
+        else { var dp = dt.parentNode; if (dp) dp.removeChild(dt); }
+      } catch (_eDpuSr) {}
+    }
+  }
+
+  // ── 应用遍共享体：队列序逐个应用，已消费模板遍毕统一自摘────────────────
+  // 自摘集中到遍尾（body 级变异推迟）——遍中零 body 变异保同父/异父未决 PI 存活。
+  function _dpuRunPass(st, list) {
+    _dpuInApply = true;
+    try {
+      var remain = [];
+      for (var i = 0; i < list.length; i++) {
+        var applied = false;
+        try { applied = _dpuApplyOne(list[i], null); } catch (_eDpuAp) { applied = false; }
+        if (!applied) remain.push(list[i]); // 无匹配留队列（marker 后至面容错）
+      }
+      st.list = remain;
+    } finally {
+      _dpuInApply = false;
+    }
+    // 遍毕统一自摘（此时已无未决 PI 依赖——残留无名 PI 降级不影响 textContent
+    // 断言面：PI 不进 textContent，降级残留仅 innerHTML 序列化形差异，挂账）。
+    _dpuSweepConsumed();
+  }
+
+  // ── 投递界钩子：树序先于 scriptEl 的未决模板逐个应用───────────────────
+  // scriptEl 无 ord（动态产物）→ 放行零应用（解析模板已由前序脚本投递界覆盖）。
+  globalThis.__zwDpuApplyBefore = function (scriptEl) {
+    if (_dpuInApply || !scriptEl) return;
+    var st = _dpuEnsureCollected();
+    if (!st || !st.list.length) return;
+    var sOrd = -1;
+    try { sOrd = scriptEl.__zwDpuOrd; } catch (_eDpuSo) { sOrd = -1; }
+    if (sOrd < 0) return;
+    var due = [];
+    for (var i = 0; i < st.list.length; i++) {
+      var o = -1;
+      try { o = st.list[i].__zwDpuOrd; } catch (_eDpuQo) { o = -1; }
+      if (o >= 0 && o < sOrd) due.push(st.list[i]);
+    }
+    if (!due.length) return;
+    _dpuRunPass(st, due);
+  };
+
+  // ── 交付毕全量应用（part03 flush 钩子）───────────────────────────────
+  globalThis.__zwDpuApplyAll = function () {
+    if (_dpuInApply) return;
+    var st = _dpuEnsureCollected();
+    if (!st || !st.list.length) return;
+    _dpuRunPass(st, st.list);
+  };
+
+  // ── k329 scoped 应用面：非主文档解析流的 template[for] 即席应用──────
+  // 域 = 调用方给定子树根（innerHTML fragment 伪根 / detached doc 写流树根 /
+  // stream 方法落位容器）：收集、目标搜索、清扫全限本根。与静态臂（
+  // __zwDpuApplyBefore/All——globalThis.document 收集）解耦——fragment 内
+  // light-DOM 同名 marker 不可及（innerHTML-ambiguous 钉面）；consumed 去重章
+  // 与静态臂共享（跨面防双应用）；_dpuInApply 重入卫门同臂。应用体 _dpuApplyOne
+  // 原样复用（native 重建插入通道；对解析树 mock 父的混合子读面 = R83
+  // childNodes 融合常态）。spec: https://github.com/WICG/declarative-partial-updates
+  globalThis.__zwDpuApplyScoped = function (root, docOverride) {
+    if (_dpuInApply || !root) return;
+    var list = [];
+    _dpuWalk(root, function (nd) {
+      if (nd.nodeType !== 1) return;
+      var tag = '';
+      try { tag = String(nd.tagName || ''); } catch (_eK329Ct) { return; }
+      if (tag !== 'TEMPLATE') return;
+      var f = null;
+      try { f = nd.getAttribute('for'); } catch (_eK329Cf) { f = null; }
+      if (f == null || f === '') return;
+      var san = null;
+      try { san = nd.getAttribute('sanitize'); } catch (_eK329Cs) { san = null; }
+      if (san != null) return;
+      var done = false;
+      try { done = nd.__zwDpuConsumed === true; } catch (_eK329Cd) {}
+      if (done) return;
+      list.push(nd);
+    }, 'none', null);
+    if (!list.length) return;
+    _dpuInApply = true;
+    try {
+      for (var i = 0; i < list.length; i++) {
+        try { _dpuApplyOne(list[i], null, root, docOverride); } catch (_eK329Ap) {}
+      }
+    } finally {
+      _dpuInApply = false;
+    }
+    // scoped 清扫：消费模板自摘限本根（parentNode 在 → removeChild；顶层
+    // fragment 子 parentNode 恒 null → 根 childNodes splice——innerHTML/写流
+    // 面模板即顶层解析产物常态）。
+    var doomed = [];
+    _dpuWalk(root, function (nd) {
+      if (nd.nodeType !== 1) return;
+      var tag = '';
+      try { tag = String(nd.tagName || ''); } catch (_eK329St) { return; }
+      if (tag !== 'TEMPLATE') return;
+      var c = false;
+      try { c = nd.__zwDpuConsumed === true; } catch (_eK329Sc) {}
+      if (c) doomed.push(nd);
+    }, 'none', null);
+    for (var j = 0; j < doomed.length; j++) {
+      var dt = doomed[j];
+      var dp = null;
+      try { dp = dt.parentNode; } catch (_eK329Sp) { dp = null; }
+      try {
+        if (dp && typeof dp.removeChild === 'function') dp.removeChild(dt);
+        else if (root.childNodes && typeof root.childNodes.indexOf === 'function') {
+          var ix = root.childNodes.indexOf(dt);
+          if (ix >= 0) root.childNodes.splice(ix, 1);
+        } else if (typeof dt.remove === 'function') dt.remove();
+      } catch (_eK329Sr) {}
+    }
+  };
+})();

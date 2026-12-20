@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>k358 stream session probe 2</title>
+<link rel="help" href="https://html.spec.whatwg.org/#html-streaming-methods">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+  // zz-k358-probe2: 会话重放管线埋点——feed payload＋sanOpVerdict 判读直拍。
+
+  promise_test(async () => {
+    const log = [];
+    const rawFeed = globalThis.__zw_html_stream_feed;
+    const rawClose = globalThis.__zw_html_stream_close;
+    const rawVerdict = globalThis.__zwSanBridge && globalThis.__zwSanBridge.sanOpVerdict;
+    globalThis.__zw_html_stream_feed = function (sid, chunk) {
+      const out = rawFeed(sid, chunk);
+      log.push("FEED[" + sid + "] -> " + out);
+      return out;
+    };
+    globalThis.__zw_html_stream_close = function (sid) {
+      const out = rawClose(sid);
+      log.push("CLOSE[" + sid + "] -> " + out);
+      return out;
+    };
+    if (rawVerdict) {
+      globalThis.__zwSanBridge.sanOpVerdict = function (mock, san, safe) {
+        let v;
+        try { v = rawVerdict(mock, san, safe); } catch (e) { v = "THROW " + e; }
+        log.push("VERDICT tag=" + String(mock && (mock.tagName || mock.localName)) + " nt=" + (mock && mock.nodeType) + " safe=" + safe + " -> " + v);
+        return v;
+      };
+    } else {
+      log.push("NO sanOpVerdict");
+    }
+    try {
+      const tbl = document.createElement('table');
+      document.body.appendChild(tbl);
+      const w = tbl.streamHTMLUnsafe().getWriter();
+      await w.write('<tr><td>x</td></tr>');
+      await w.close();
+      log.push("HTML=" + JSON.stringify(tbl.innerHTML) + " kids=" + tbl.childNodes.length);
+      tbl.remove();
+    } finally {
+      globalThis.__zw_html_stream_feed = rawFeed;
+      globalThis.__zw_html_stream_close = rawClose;
+      if (rawVerdict) globalThis.__zwSanBridge.sanOpVerdict = rawVerdict;
+    }
+    assert_true(false, "P7 trace: " + log.join(" ||| "));
+  }, "zz-k358 P7 instrumented table ctx");
+</script>

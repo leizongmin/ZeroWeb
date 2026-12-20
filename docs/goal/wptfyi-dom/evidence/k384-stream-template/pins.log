@@ -1,0 +1,13 @@
+   Compiling zero-product-version v0.1.0 (/home/lei/work/ZeroWeb-3/crates/product-version)
+   Compiling zero-net v0.1.0 (/home/lei/work/ZeroWeb-3/crates/net)
+   Compiling zero-engine v0.1.0 (/home/lei/work/ZeroWeb-3/crates/engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.99s
+     Running unittests src/lib.rs (target/debug/deps/zero_engine-4a2878663fb93add)
+
+running 3 tests
+test js_dom_bridge::tests::template_content_slot_persistence_k384 ... ok
+test js_dom_bridge::tests::stream_template_faces_k384 ... ok
+test js_dom_bridge::tests::stream_reject_light_abort_keeps_content_k384 ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 4729 filtered out; finished in 0.28s
+

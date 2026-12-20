@@ -1,0 +1,125 @@
+<!doctype html>
+<html>
+  <head>
+    <script src="/resources/testharness.js"></script>
+    <script src="/resources/testharnessreport.js"></script>
+    <script src="/trusted-types/support/helper.sub.js"></script>
+    <meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script';" />
+  </head>
+  <body>
+    <div id="container"></div>
+    <script>
+      // zz-k403 diagnostic probe (NOT corpus; sanitizer-api leg only). Ground truth
+      // embedded per-test-name; each case is an independent promise_test so one
+      // aborting case cannot eat the rest.
+      const passThroughPolicy = trustedTypes.createPolicy("passThrough", {
+        createHTML: (s) => s,
+        createScript: (s) => s,
+      });
+
+      const mkIframe = async () => {
+        const iframe = document.createElement("iframe");
+        iframe.src = "/common/blank.html";
+        await new Promise((resolve) => {
+          iframe.addEventListener("load", resolve, { once: true });
+          document.body.appendChild(iframe);
+        });
+        return iframe;
+      };
+
+      const probe = (label, fn) => {
+        let r = "no-throw";
+        let v = null;
+        try {
+          v = fn();
+        } catch (e) {
+          r = "throw:" + (e && e.message ? e.message.slice(0, 200) : String(e).slice(0, 200));
+        }
+        return label + "(" + r + (v !== null ? " writer=" + (typeof v.getWriter) : "") + ")";
+      };
+
+      promise_test(async (t) => {
+        const iframe = await mkIframe();
+        t.add_cleanup(() => iframe.remove());
+        const out = probe("plain", () => iframe.contentWindow.Function("return 1"));
+        assert_true(out.indexOf("plain(no-throw") === 0, "PROBE1 cross-realm plain Function " + out);
+      }, "P1 cross-realm plain Function on enforced main doc");
+
+      promise_test(async (t) => {
+        const iframe = await mkIframe();
+        t.add_cleanup(() => iframe.remove());
+        const ts = passThroughPolicy.createScript("return 2");
+        const out = probe("tsFn", () => iframe.contentWindow.Function(ts));
+        assert_true(out.indexOf("tsFn(no-throw") === 0, "PROBE2 cross-realm Function(createScript) " + out);
+      }, "P2 cross-realm Function(createScript) on enforced main doc");
+
+      promise_test(async () => {
+        const ts = passThroughPolicy.createScript("return 3");
+        const out = probe("tsFn", () => Function(ts));
+        assert_true(out.indexOf("tsFn(no-throw") === 0, "PROBE3 main-realm Function(createScript) " + out);
+      }, "P3 main-realm Function(createScript)");
+
+      promise_test(async (t) => {
+        const iframe = await mkIframe();
+        t.add_cleanup(() => iframe.remove());
+        const foreignDiv = iframe.contentDocument.createElement("div");
+        const adoptedDiv = document.adoptNode(foreignDiv);
+        document.querySelector("#container").appendChild(adoptedDiv);
+        t.add_cleanup(() => adoptedDiv.remove());
+        const out = probe("safeStream", () => adoptedDiv.streamHTML());
+        assert_true(
+          out === "safeStream(no-throw writer=function)",
+          "PROBE4 adopted-into-TT safe streamHTML " + out
+        );
+      }, "P4 adopted-into-TT safe streamHTML returns WritableStream");
+
+      promise_test(async (t) => {
+        const iframe = await mkIframe();
+        t.add_cleanup(() => iframe.remove());
+        const foreignDiv = iframe.contentDocument.createElement("div");
+        const adoptedDiv = document.adoptNode(foreignDiv);
+        document.querySelector("#container").appendChild(adoptedDiv);
+        t.add_cleanup(() => adoptedDiv.remove());
+        const out = probe("unsafeStream", () => adoptedDiv.streamHTMLUnsafe());
+        assert_true(
+          out.indexOf("no-throw") !== 0 && out.indexOf("TrustedHTML") !== -1,
+          "PROBE5 adopted-into-TT unsafe streamHTMLUnsafe throws TrustedHTML TypeError " + out
+        );
+      }, "P5 adopted-into-TT unsafe streamHTMLUnsafe throws TypeError");
+
+      promise_test(async (t) => {
+        const iframe = await mkIframe();
+        t.add_cleanup(() => iframe.remove());
+        const ttDiv = document.createElement("div");
+        const adoptedOut = iframe.contentDocument.adoptNode(ttDiv);
+        iframe.contentDocument.body.appendChild(adoptedOut);
+        t.add_cleanup(() => adoptedOut.remove());
+        const out = probe("unsafeStream", () => adoptedOut.streamHTMLUnsafe());
+        assert_true(
+          out === "unsafeStream(no-throw writer=function)",
+          "PROBE6 adopted-into-nonTT unsafe streamHTMLUnsafe " + out
+        );
+      }, "P6 adopted-into-nonTT unsafe streamHTMLUnsafe returns WritableStream");
+    
+      promise_test(async (t) => {
+        const iframe = await mkIframe();
+        t.add_cleanup(() => iframe.remove());
+        const foreignDiv = iframe.contentDocument.createElement("div");
+        const adoptedDiv = document.adoptNode(foreignDiv);
+        document.querySelector("#container").appendChild(adoptedDiv);
+        t.add_cleanup(() => adoptedDiv.remove());
+        const ttDiv = document.createElement("div");
+        const adoptedOut = iframe.contentDocument.adoptNode(ttDiv);
+        iframe.contentDocument.body.appendChild(adoptedOut);
+        t.add_cleanup(() => adoptedOut.remove());
+        const inDoc = adoptedDiv.ownerDocument === document;
+        const outDoc = adoptedOut.ownerDocument === iframe.contentDocument;
+        const outDocAny = adoptedOut.ownerDocument != null;
+        assert_true(
+          inDoc === true && outDoc === true && outDocAny === true,
+          "PROBE7 ownerDocument tracks adopt in=" + inDoc + " out=" + outDoc + " outAny=" + outDocAny
+        );
+      }, "P7 ownerDocument tracks adoptNode in both directions");
+</script>
+  </body>
+</html>

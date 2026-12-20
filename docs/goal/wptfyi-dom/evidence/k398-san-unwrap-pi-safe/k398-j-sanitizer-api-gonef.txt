@@ -1,0 +1,8 @@
+Fail sanitizer-api/sanitizer-processing-instructions.html :: ShadowRoot.setHTML testcase safe-only/0, "<div><?target data?></div>"
+Fail sanitizer-api/sanitizer-processing-instructions.html :: parseHTML testcase safe-only/0, "<div><?target data?></div>"
+Fail sanitizer-api/sanitizer-processing-instructions.html :: setHTML testcase safe-only/0, "<div><?target data?></div>"
+Fail sanitizer-api/sanitizer-script-tokenizer.html :: Testcase #2 [setHTMLUnsafe], "<script><b>bold text</b><img src=x></script>", config: "{ "replaceWithChildrenElements": ["script"] }"
+Fail sanitizer-api/sanitizer-script-tokenizer.html :: Testcase #3 [setHTMLUnsafe], "<style><img src=x><div>test</div></style>", config: "{ "replaceWithChildrenElements": ["style"] }"
+Fail sanitizer-api/sanitizer-script-tokenizer.html :: Testcase #7 [setHTMLUnsafe], "<p>before</p><script><b>bold text</b><img src=x></script><p>after</p>", config: "{ "replaceWithChildrenElements": ["script"] }"
+Fail sanitizer-api/sethtml-tree-construction.html :: Testcase #111, "<plaintext>x</plaintext>y", config: "{ "replaceWithChildrenElements": ["plaintext"] }".
+Fail sanitizer-api/sethtmlunsafe-toplevel-template-script.html :: Testcase #5 [setHTMLUnsafe], "<script><b>Hello</b></script>", config: "{ "replaceWithChildrenElements": ["script"] }"

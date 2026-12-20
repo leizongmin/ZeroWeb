@@ -1,0 +1,12 @@
+Fail domparsing/zz-k358-probe.html :: zz-k358 P1 raw ops table ctx
+  assert_true: P1 raw-ops table ctx: "{\"ops\":[{\"k\":\"E\",\"tag\":\"tbody\",\"attrs\":[],\"fid\":4294967300,\"p\":0,\"to\":3,\"fid\":4294967300},{\"k\":\"E\",\"tag\":\"tr\",\"attrs\":[],\"fid\":4294967301,\"p\":4294967300,\"to\":4,\"fid\":4294967301},{\"k\":\"E\",\"tag\":\"td\",\"attrs\":[],\"fid\":4294967302,\"p\":4294967301,\"to\":5,\"fid\":4294967302},{\"k\":\"T\",\"v\":\"x\",\"fid\":4294967303,\"p\":4294967302,\"to\":6,\"fid\":4294967303}],\"pop\":[4294967301]} ||| {\"ops\":[,],\"pop\":[]}" expected true got false
+Fail domparsing/zz-k358-probe.html :: zz-k358 P2 materialized table ctx
+  assert_true: P2 materialized table ctx innerHTML="x" kids=1 expected true got false
+Fail domparsing/zz-k358-probe.html :: zz-k358 P3 raw ops tr ctx
+  assert_true: P3 raw-ops tr ctx: "{\"ops\":[{\"k\":\"E\",\"tag\":\"td\",\"attrs\":[],\"fid\":4294967300,\"p\":0,\"to\":3,\"fid\":4294967300},{\"k\":\"T\",\"v\":\"NewCell\",\"fid\":4294967301,\"p\":4294967300,\"to\":4,\"fid\":4294967301}],\"pop\":[]} ||| {\"ops\":[,],\"pop\":[]}" expected true got false
+Fail domparsing/zz-k358-probe.html :: zz-k358 P4 raw ops option ctx
+  assert_true: P4 raw-ops option ctx: "{\"ops\":[{\"k\":\"T\",\"v\":\"Text & \",\"fid\":4294967300,\"p\":0,\"to\":3,\"fid\":4294967300},{\"k\":\"E\",\"tag\":\"label\",\"attrs\":[],\"fid\":4294967301,\"p\":0,\"to\":4,\"fid\":4294967301}],\"pop\":[]} ||| {\"ops\":[,],\"pop\":[]}" expected true got false
+Fail domparsing/zz-k358-probe.html :: zz-k358 P5 materialized option ctx
+  assert_true: P5 materialized option ctx innerHTML="Text &amp; <label></label>" kidTags=3:#text,1:LABEL expected true got false
+Fail domparsing/zz-k358-probe.html :: zz-k358 P6 tr positional
+  assert_true: P6 tr positional innerHTML="<td>Initial</td>NewCell<td>x</td>" expected true got false

@@ -1,0 +1,11 @@
+{
+  "date": "2026-12-13",
+  "mode": "upstream",
+  "wpt_data_ref": "v1.10",
+  "total": 16069,
+  "passed": 15343,
+  "rate_pct": 95.5,
+  "extra": "failed=726;skipped=0",
+  "git_sha": "2ab532c",
+  "note": ""
+}

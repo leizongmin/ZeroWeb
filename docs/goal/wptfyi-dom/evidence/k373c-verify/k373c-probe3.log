@@ -1,0 +1,9 @@
+ZWRT-PAGE domparsing/zz-k373c-gebi.html
+Fail domparsing/zz-k373c-gebi.html :: zzk373c S1 static verbatim
+  assert_true: K373C-ARM {"arm":"S1","closeOut":"rejected:HierarchyRequestError","afterIn":false,"refQsa":false,"refGebi":"null","refPn":"DIV","r2Null":false,"r2Same":false,"r2H":"object","r2S":"string","r2Pn":"DIV","rmT":"function","rm":"ok","postPn":"null","phKids":3,"hostSpan":false,"gebiAgain":"null"} expected true got false
+Fail domparsing/zz-k373c-gebi.html :: zzk373c S2 static page-ref
+  assert_true: K373C-ARM {"arm":"S2","closeOut":"rejected:HierarchyRequestError","afterIn":false,"refQsa":true,"refGebi":"obj","refPn":"DIV","r2Same":true,"r2H":"undefined","r2S":"undefined","r2Pn":"DIV","rm":"ok","postPn":"DIV","phKids":4,"hostSpan":true} expected true got false
+Fail domparsing/zz-k373c-gebi.html :: zzk373c S3 static explicit removeChild
+  assert_true: K373C-ARM {"arm":"S3","closeOut":"rejected:HierarchyRequestError","afterIn":false,"refQsa":false,"refGebi":"null","refPn":"DIV","r2Same":false,"r2H":"object","r2S":"string","phH":"object","phS":"string","rm":"ok","postPn":"null","phKids":3,"hostSpan":false} expected true got false
+Fail domparsing/zz-k373c-gebi.html :: zzk373c S5 static drained
+  assert_true: K373C-ARM {"arm":"S5","closeOut":"rejected:HierarchyRequestError","afterIn":false,"refQsa":false,"refGebi":"null","refPn":"null","r2Null":false,"r2Same":false,"r2H":"object","r2S":"string","r2Pn":"DIV","rmT":"function","rm":"ok","postPn":"null","phKids":2,"hostSpan":false,"gebiAgain":"null"} expected true got false

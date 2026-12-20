@@ -1,0 +1,85 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>d10 diag - bold 900 partial-selection toggle-off, document-scope host</title>
+<link rel=stylesheet href=../include/reset.css>
+<div id=log></div>
+<div id=test-container></div>
+<script src=/resources/testharness.js></script>
+<script src=/resources/testharnessreport.js></script>
+<script>
+"use strict";
+// d10 哨兵（2026-11-13 锁定修复后行为）：bold 数值壳 toggle-off（document
+// 作用域宿主）最小复现。期望形 = `<span 900>foo</span>barbaz`（foo 克隆壳
+// 保形 + barbaz 摘壳裸落）。毒根修订定谳（d12 批，见
+// docs/goal/wptfyi-editing/evidence/2026-11-13-dc2-bold-toggleoff-universe-diag.md
+// d12 补充节）：peel 插克隆壳的选区边界补偿在 plain 树缺失——宿主面
+// （handle 形 proxy）插壳由桥侧选区自保补偿 (DIV,1)→(DIV,2)；plain mutator
+// 未接 R263 live-range insert 补偿，且 JS 侧 _zwVaShiftEndpointsForInsert
+// 的 setEnd 撞 R288 插入前长度校验静默失败——range 塌缩 (DIV,1)/(DIV,1)，
+// contained 集空转、摘壳永不发生。修复 = R263 接入 _zwMElInsertBefore/
+// _zwMElAppendChild（parentNode 落位后调用）+ peel 克隆壳形态随被切壳
+// （plain 树保全 plain 链）。对照：tc.querySelector（元素作用域）宿主全
+// handle 链此前即绿。本页 Fail = 补偿链回退信号。
+function nextnode(node) {
+  if (node.firstChild) return node.firstChild;
+  while (node) {
+    if (node.nextSibling) return node.nextSibling;
+    node = node.parentNode;
+  }
+}
+function nodeindex(node) {
+  if (!node.parentNode) return 0;
+  return Array.prototype.indexOf.call(node.parentNode.childNodes, node);
+}
+function mywalk(node, html) {
+  node.innerHTML = html;
+  var sn = null, so = 0, en = null, eo = 0;
+  var cur = node;
+  while (true) {
+    if (!cur || (cur != node && !(cur.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_CONTAINS))) break;
+    if (cur.nodeType != 3) { cur = nextnode(cur); continue; }
+    var dA = cur.data.replace(/\]/g, "");
+    var iA = dA.indexOf("[");
+    var dB = cur.data.replace(/\[/g, "");
+    var iB = dB.indexOf("]");
+    cur.data = cur.data.replace(/[\[\]]/g, "");
+    if (iA != -1) { sn = cur; so = iA; }
+    if (iB != -1) { en = cur; eo = iB; }
+    var dC = cur.data.replace(/\}/g, "");
+    var iC = dC.indexOf("{");
+    var dD = cur.data.replace(/\{/g, "");
+    var iD = dD.indexOf("}");
+    if (iC == 0) { sn = cur.parentNode; so = nodeindex(cur); }
+    else if (iC != -1) { sn = cur.parentNode; so = nodeindex(cur) + 1; }
+    if (iD == 0) { en = cur.parentNode; eo = nodeindex(cur); }
+    else if (iD != -1) { en = cur.parentNode; eo = nodeindex(cur) + 1; }
+    cur.data = cur.data.replace(/[{}]/g, "");
+    if (!cur.data.length) {
+      if (cur == sn || cur == en) throw "bracket in empty text";
+      var old = cur;
+      cur = nextnode(cur);
+      old.parentNode.removeChild(old);
+    } else {
+      cur = nextnode(cur);
+    }
+  }
+  return [sn, so, en, eo];
+}
+var tc = document.getElementById('test-container');
+test(function() {
+  tc.innerHTML = "<div contenteditable></div><p>test";
+  var host = document.querySelector("div[contenteditable]");
+  var pts = mywalk(host, '<span style="font-weight: 900">foo[barbaz</span>}');
+  var r = document.createRange();
+  r.setStart(pts[0], pts[1]); r.setEnd(pts[2], pts[3]);
+  if (r.collapsed) r.setEnd(pts[0], pts[1]);
+  getSelection().removeAllRanges(); getSelection().addRange(r);
+  document.execCommand("stylewithcss", false, "true");
+  document.execCommand("bold", false, "");
+  assert_equals(host.innerHTML,
+    '<span style="font-weight:900">foo</span>barbaz',
+    'd10 fixed (peel + unwrap): got=');
+}, 'd10 b900 toggle-off document-scope baseline');
+</script>
+</body>
+</html>

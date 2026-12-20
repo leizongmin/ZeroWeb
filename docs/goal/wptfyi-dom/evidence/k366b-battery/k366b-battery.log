@@ -1,0 +1,24 @@
+k366b battery start 1797122736 pid=2015974
+== k366b base arm start 08:45:36
+LEG-START base-dp 08:45:36
+LEG-END base-dp 08:48:56 exit=2 bin=f82dfa936d2c14d7f5e86ff07116bfff
+LEG-START base-tt 08:48:56
+LEG-END base-tt 08:57:09 exit=2 bin=f82dfa936d2c14d7f5e86ff07116bfff
+LEG-START base-san 08:57:09
+LEG-END base-san 09:02:55 exit=2 bin=f82dfa936d2c14d7f5e86ff07116bfff
+LEG-START base-wc 09:02:55
+LEG-END base-wc 09:14:36 exit=2 bin=f82dfa936d2c14d7f5e86ff07116bfff
+LEG-START base-dom 09:14:36
+LEG-END base-dom 09:28:59 exit=2 bin=f82dfa936d2c14d7f5e86ff07116bfff
+== k366b new arm start 09:28:59
+LEG-START new-dp 09:28:59
+LEG-END new-dp 09:32:25 exit=2 bin=810fbb120fae768b10822fee6f232c3f
+LEG-START new-tt 09:32:25
+LEG-END new-tt 09:40:40 exit=2 bin=810fbb120fae768b10822fee6f232c3f
+LEG-START new-san 09:40:40
+LEG-END new-san 09:46:25 exit=2 bin=810fbb120fae768b10822fee6f232c3f
+LEG-START new-wc 09:46:25
+LEG-END new-wc 09:56:37 exit=2 bin=810fbb120fae768b10822fee6f232c3f
+LEG-START new-dom 09:56:37
+LEG-END new-dom 10:09:52 exit=2 bin=810fbb120fae768b10822fee6f232c3f
+k366b all-done 10:09:52

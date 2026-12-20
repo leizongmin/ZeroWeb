@@ -1,0 +1,39 @@
+sanitizer-api/sanitizer-duplicate-html-body.html :: Document.parseHTML testcase 5, "<html><body><body class="body-cls" data-foo="bar"></body>"
+sanitizer-api/sanitizer-duplicate-html-body.html :: Document.parseHTMLUnsafe testcase 0, "<body><body data-bad="strip-me" data-good="keep-me"></body>"
+sanitizer-api/sanitizer-duplicate-html-body.html :: Document.parseHTMLUnsafe testcase 1, "<html data-bad-html="1" data-good-html="2"><body data-bad-body="3" data-good-body="4"></body>"
+sanitizer-api/sanitizer-duplicate-html-body.html :: Document.parseHTMLUnsafe testcase 2, "<html><body><html data-dup-bad-html="1" data-dup-good-html="2"><body data-dup-bad-body="3" data-dup-good-body="4"></body>"
+sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #12, "<b><em><div>Text</b>after", config: "{ "replaceWithChildrenElements": ["div"] }".
+sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #13, "<b><em><s><div>Text</b>after</div>more", config: "{ "replaceWithChildrenElements": ["div", "s"] }".
+sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #14, "<b><em><u><div>Text</b>after", config: "{ "replaceWithChildrenElements": ["div"] }".
+sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #15, "<b><u><em><div>Text</b>after", config: "{ "replaceWithChildrenElements": ["div", "em"] }".
+sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #18, "<b><div><section>Text</b>after", config: "{ "replaceWithChildrenElements": ["div", "section"] }".
+sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #20, "<b><em><div>Text</b>after</div>more", config: "{ "replaceWithChildrenElements": ["div"] }".
+sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #29, "<table><b><div>x</b>y", config: "{ "replaceWithChildrenElements": ["div"] }".
+sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #43, "<b><i><div>Text</b>after", config: "{ "replaceWithChildrenElements": ["i", "div"] }".
+sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #46, "<b><u><em><div>Text</b>after</div>more", config: "{ "replaceWithChildrenElements": ["div", "em"] }".
+sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #48, "<table><b><div>x</b><input type="hidden">", config: "{ "replaceWithChildrenElements": ["div"] }".
+sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #55, "<table><b><i><div>x</b>y</div><span>z</span>", config: "{ "replaceWithChildrenElements": ["i", "div"] }".
+sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #6, "<b><div>Text</b>", config: "{ "replaceWithChildrenElements": ["div"] }".
+sanitizer-api/sanitizer-processing-instructions.html :: ShadowRoot.setHTML testcase safe-only/0, "<div><?target data?></div>"
+sanitizer-api/sanitizer-processing-instructions.html :: parseHTML testcase safe-only/0, "<div><?target data?></div>"
+sanitizer-api/sanitizer-processing-instructions.html :: setHTML testcase safe-only/0, "<div><?target data?></div>"
+sanitizer-api/sanitizer-script-tokenizer.html :: Testcase #2 [setHTMLUnsafe], "<script><b>bold text</b><img src=x></script>", config: "{ "replaceWithChildrenElements": ["script"] }"
+sanitizer-api/sanitizer-script-tokenizer.html :: Testcase #3 [setHTMLUnsafe], "<style><img src=x><div>test</div></style>", config: "{ "replaceWithChildrenElements": ["style"] }"
+sanitizer-api/sanitizer-script-tokenizer.html :: Testcase #7 [setHTMLUnsafe], "<p>before</p><script><b>bold text</b><img src=x></script><p>after</p>", config: "{ "replaceWithChildrenElements": ["script"] }"
+sanitizer-api/sanitizer-svg-animate.html :: setHTMLUnsafe testcase should retain attributeName and should animate: "<svg><a href="about:blank"><set attributeName="href" to="https://example.org/" begin="0s">".
+sanitizer-api/sethtml-custom-element-reactions.html :: Element.setHTML with a sanitizer runs disconnectedCallback for the replaced children before returning
+sanitizer-api/sethtml-custom-element-reactions.html :: Element.setHTMLUnsafe with a sanitizer runs disconnectedCallback for the replaced children before returning
+sanitizer-api/sethtml-custom-element-reactions.html :: ShadowRoot.setHTML with a sanitizer runs disconnectedCallback for the replaced children before returning
+sanitizer-api/sethtml-custom-element-reactions.html :: ShadowRoot.setHTMLUnsafe with a sanitizer runs disconnectedCallback for the replaced children before returning
+sanitizer-api/sethtml-form-owner.html :: parseHTMLUnsafe(): with the form replaced with its children, the input has no form owner
+sanitizer-api/sethtml-replace-with-children.html :: setHTMLUnsafe: a declarative shadow root inside a replaced element is not attached
+sanitizer-api/sethtml-tree-construction.html :: Testcase #111, "<plaintext>x</plaintext>y", config: "{ "replaceWithChildrenElements": ["plaintext"] }".
+sanitizer-api/sethtml-tree-construction.html :: Testcase #119, "<svg><foreignObject><div>x</div></foreignObject></svg>", config: "{ "replaceWithChildrenElements": [{ "name": "foreignObject", "namespace": "http://www.w3.org/2000/svg" }] }".
+sanitizer-api/sethtml-tree-construction.html :: Testcase #88, "<table><tr><td>y</td></tr>x</table>", config: "{ "replaceWithChildrenElements": ["table"] }".
+sanitizer-api/sethtml-tree-construction.html :: Testcase #89, "<table><tr><td>y</td></tr><div>x</div></table>", config: "{ "replaceWithChildrenElements": ["table"] }".
+sanitizer-api/sethtml-tree-construction.html :: Testcase #90, "a<table><tr><td>y</td></tr>b</table>c", config: "{ "replaceWithChildrenElements": ["table"] }".
+sanitizer-api/sethtml-tree-construction.html :: Testcase #91, "<table><tbody><tr><td>y</td></tr>x</table>", config: "{ "replaceWithChildrenElements": ["table", "tbody"] }".
+sanitizer-api/sethtml-with-declarative-shadow-root.html :: declarative shadow root on a host replaced with its children is not attached to the parent; the template is kept as a regular template
+sanitizer-api/sethtml-with-declarative-shadow-root.html :: template with shadowrootmode should create a shadow root in unsafe mode with an empty sanitizer config
+sanitizer-api/sethtml-with-trustedtypes-createParserOptions.html :: Element.setHTMLUnsafe: default policy without createParserOptions falls back to createHTML
+sanitizer-api/sethtmlunsafe-toplevel-template-script.html :: Testcase #5 [setHTMLUnsafe], "<script><b>Hello</b></script>", config: "{ "replaceWithChildrenElements": ["script"] }"

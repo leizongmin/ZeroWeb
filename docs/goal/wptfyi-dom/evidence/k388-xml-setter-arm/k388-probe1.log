@@ -1,0 +1,7 @@
+ZWRT-PAGE sanitizer-api/zz-k388-probe1.html
+Fail sanitizer-api/zz-k388-probe1.html :: zz-k388 P1 DOMParser XML elem identity
+  Failed to execute 'DOMParser parseFromString' on 'Element': This document requires 'TrustedHTML' assignment.
+Fail sanitizer-api/zz-k388-probe1.html :: zz-k388 P2 DOMParser innerHTML pipe
+  elem.querySelector is not a function
+Fail sanitizer-api/zz-k388-probe1.html :: zz-k388 P3 createDocument outerHTML insert+QS
+  assert_true: DIAG3 createHTMLFired=true threw=null rootKids=["SPAN"] docQS=null rootQS=found docCt=application/xml docSlot=application/xml expected true got false

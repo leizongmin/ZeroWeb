@@ -1,0 +1,108 @@
+# WPT 趋势基线（绝对数口径，见 docs/goal/rendering-compat.md「测试资产化」）
+# date,mode,wpt_data_ref,total,passed,rate_pct,extra,git_sha,note
+2026-08-07,upstream,v1.10,16269,13296,81.7,failed=2973;skipped=0,c18555a,
+2026-08-08,upstream,v1.10,16269,13251,81.4,failed=3018;skipped=0,bad4b3b,
+2026-08-15,upstream,v1.10,16269,13265,81.5,failed=3004;skipped=0,238e1db,
+# 2026-08-22,upstream,v1.10,319,292,91.5,failed=27;skipped=0,37f5b8a,（作废：该轮语料未就绪仅跑 319 案非全量；# 注释行不进生成器与月报统计）
+2026-08-31,upstream,v1.10,16814,13931,82.9,failed=2883;skipped=0,a037a3cea,R3866 mismatch threshold 0.5%->0.01% (upstream semantics alignment; +79 flips 0 regressions; engine unchanged)
+2026-08-31,upstream,v1.10,16814,13939,82.9,failed=2875;skipped=0,1965b2077,R3867 ::first-letter paint-side color slice (+8 flips 0 regressions; stack-frame hardening for compute_styles_recursive)
+2026-08-31,upstream,v1.10,16814,13939,82.9,failed=2875;skipped=0,903957054,R3868 ::first-letter typographic letter unit cluster (zero verdict flips; driving 4.41->1.70 capped by pre-existing ref-side inline-span bug, new slice filed)
+2026-08-31,upstream,v1.10,16814,13938,82.9,failed=2876;skipped=0,95f4800cd,R3869-P investigation round (0 net code; block-leading inline span bg occlusion root-caused; two unification experiments reverted net<=0; narrow-gate design filed)
+2026-08-31,upstream,v1.10,16814,13938,82.9,failed=2876;skipped=0,95f4800cd,R3870-P narrow-gate implementation falsified (4 iterations best net -5, all reverted; bug escalated to inline-bg full fragment-ization RFC)
+2026-08-31,upstream,v1.10,16814,13939,82.9,failed=2875;skipped=0,436d879c6,R3871 ::first-letter Dutch ij digraph recognition (zero regressions; selection logic correct, residual = ref-side font/AA drift)
+2026-08-31,upstream,v1.10,16814,13941,82.9,failed=2873;skipped=0,2a0d6968b,R3872 margin-trim self-collapsing edge child trims both margins (net +3, zero regressions)
+2026-08-31,upstream,v1.10,16814,13940,82.9,failed=2874;skipped=0,9df7774fc,R3873-P margin-trim sibling trio attributed to collapse-through modeling gap (predicate extension net 0 reverted; RFC-gated with R3804 interlock)
+2026-08-31,upstream,v1.10,16814,13940,82.9,failed=2874;skipped=0,f5edf40c3,R3874 @media not unknown -> always-match (MQ4; net 0); cascade-order corruption discovered (in-order walk prototype net -96 reverted, separate slice)
+2026-08-31,upstream,v1.10,16814,13940,82.9,failed=2874;skipped=0,df8b09bcf,R3875-P shallow-scatter five clusters attributed (abspos %margins -> taffy RFC batch; origin-005/008 rounding; quotes/marker feature-gated)
+2026-08-31,upstream,v1.10,16814,13941,82.9,failed=2873;skipped=0,a442da2df,R3876-P shallow-scatter well exhausted (abspos-024 = RTL block alignment gap, new feature-gated filing; c43-rpl-ibx Phase A; inline-box-001 R109)
+2026-09-01,upstream,v1.10,16814,13941,82.9,failed=2873;skipped=0,32376a00c,R3877-C guard round: oracle re-capture byte-identical (staleness premise falsified, 23.37% = real font-wall gap) + parity thresholds relaxed per 2026-08-21 approval + focused-checkbox accent dim removed (Chrome truth: focus does not dim fill)
+2026-09-01,upstream,v1.10,16814,13941,82.9,failed=2873;skipped=0,(no-commit),R3878-I plateau-guard corpus watch: 13941 case-stable; new attribution multi-inline orphan bg loss (R2197 backfill height silences R2160 part2 signal, 0<h<=1.5fs dead zone); two fix attempts net-negative (0/-6, 0/-14) reverted — coherent fix = IFC horizontal advance unification (Phase A/R109, user-gated)
+2026-09-01,upstream,v1.10,16814,13944,82.9,failed=2870;skipped=0,6fd064f9a,R3879 selector() gates on UA-recognized pseudo names (chrome-150 probe-calibrated acceptance table; top-level comma rejection; net +3 zero regressions; flaky box-shadow excluded)
+2026-09-01,upstream,v1.10,16814,13950,83.0,failed=2864;skipped=0,b5d9ddfa5,R3880 @supports paren-recovery guards (depth<=0, negative depth swallowed subsequent rules; +3) + font-format()/font-tech() predicates (CSS Fonts 4 s11; +2); net +6 zero regressions
+2026-09-02,upstream,v1.10,16814,14128,84.0,failed=2686;skipped=0,f1c3fd9de,R3906 border-image zero-border guard (CSS B&B3 6.1; +1) + 9-slice source mapping (6.2; ImagePrimitive.source normalized sub-rect through CPU/GPU renderers; net +7, 1 false-pass unmask); corpus 14119->14128
+2026-09-02,upstream,v1.10,16814,14136,84.1,failed=2678;skipped=0,fac1658c9,R3908 background-clip:border-area ring-band clipping (css-backgrounds-4 s2.1; 4 disjoint strips, per-tile band clip; +8/-1 net +7, flaky page excluded); corpus 14128->14135
+2026-09-05,upstream,v1.10,16269,14204,87.3,failed=2065;skipped=0,1db22cc,
+2026-09-07,upstream,v1.10,16815,14497,86.2,failed=2318;skipped=0,10f5455f6,R4098-F transform-box property 3-crate plumbing + svg reference-box percent translate/origin resolution (view-box->viewBox, fill-box->element bbox, stroke/border approx fill-box, origin wrap); 30-case cluster diff% broad improvement zero flips (view-box-viewbox 9.79->2.92), residual = inline svg vertical positioning deep domain; corpus 14496->14497 net +1 zero regressions
+2026-09-07,upstream,v1.10,16814,14510,86.3,failed=2304;skipped=0,61a029e57,R4104-F svg subtree CSS transform exempt from html transform path (double-consumption fix; gate = in_svg_subtree at apply_transform call); +15/-3 net +13， svg transform style domain 13 cases flipped green (inline/document/external-styles + svgbox-initial/view-box); corpus 14497->14510
+2026-09-07,upstream,v1.10,16814,14516,86.3,failed=2298;skipped=0,ddacffb43,R4105-F svg transform-origin offset by reference-box origin (fill/stroke/content/border box = bbox top-left; view-box = viewBox min; R4099 min-arm 'regression' invalidated - it was measured pre-R4104 double-consumption noise); +5 green zero regression (svgbox-stroke-box-001/002， svgbox-border-box， stroke-box-mutation-001/002); corpus 14510->14515
+2026-09-07,upstream,v1.10,16814,14519,86.4,failed=2295;skipped=0,8798f6f36,R4106-F svg_element_bbox extends: path lineto-family d-attr bbox (M/m/L/l/H/h/V/v/Z exact endpoint union; curves -> None per caution) + g/a container child union; +4 green zero regression (svgbox-fill-box， svgbox-content-box， stroke-box-mutation-003/004); transform-box svgbox family cleared; corpus 14515->14519
+2026-09-07,upstream,v1.10,16814,14525,86.4,failed=2289;skipped=0,40d7f00ba,R4107-F html content-box/fill-box reference box wired into transform-origin resolution (compute_transform_matrix_with_ref_box; union bbox stays border-box); +6 green zero regression (cssbox-* x4 + animation/transform-box x2 via WAAPI end-state); transform-box domain fully closed; corpus 14519->14526
+2026-09-07,upstream,v1.10,16814,14534,86.4,failed=2280;skipped=0,75a3874e1,R4108-F mixed block+trailing inline replaced containers skip inline-only remeasure (IFC re-measure clobbered taffy anon-block stack y=35->0; gate = all-inline-children-replaced + last-in-flow + no pct-size attrs， 3-round narrowing实录); +9 green zero green-loss (view-box family x6->0.00， fill-box-002， replaced-element-007/016， svg-intrinsic-007， backdrop-svg-blur， fieldset-002， transform-root-bg x3); R3800 lineage closed; corpus 14526->14534
+2026-09-07,upstream,v1.10,16814,14542,86.5,failed=2272;skipped=0,89d6ec4f7,R4109-F svg transform-origin initial used value 0 0 (CSS Transforms 1; declared-flag in style-system， Percentage(50) heuristic invalidated by explicit 50% 50% case) + R4108 gate element-children-only fix (anon h=0 boxes broke all-replaced check - mutation-001 now actually fixed); +8 green zero green-loss (fill-box-001 four-quadrant closure， stroke-box-003/004/005 vector-effect convergence); corpus 14534->14542
+2026-09-07,upstream,v1.10,16814,14542,86.5,failed=2272;skipped=0,62fa9e9d0,R4110-F strip style transform/transform-box/transform-origin declarations when injecting transform attr (usvg 0.47 honors style transform-box and negates injected attr - probed); value-changed 8.33->0.00 green; corpus 14542 flat (+1/-1 box-shadow flake swap); residual mutation-002 pair = usvg image-href/text-font resource domain (R3989 lineage)
+2026-09-08,upstream,v1.10,16814,14561,86.6,failed=2253;skipped=0,e8da466c1,R4122-F fixed containment CB（csswg #10544）三 pass 门控；corpus 14556->14561 净+5（同根因 contain-layout-007/contain-paint-010/containing-block-fixed-001 x2 连带）
+2026-09-08,upstream,v1.10,16814,14563,86.6,failed=2251;skipped=0,26be41952,R4124-F @container 按最近 container-type 祖先求值（容器链+显式Px静态推导+链空false）；corpus 14561->14563 净+2（display-in-container 100->0.83 + change-display 连带；零回归）
+2026-09-08,upstream,v1.10,16814,14563,86.6,failed=2251;skipped=0,f15f9e14f,R4125-F cq 容器查询单位解析（css-conditional-5 container lengths；6 单位 + CalcContext 容器轴 + gradient stop 就地解析）；corpus 14563 同值（域内 gradient x2 10.42->2.01、rule-cache 3.12->1.04、scrollbar-block 1.05->0.00 翻绿；box-shadow 抖动对摆回）
+2026-09-08,upstream,v1.10,16814,14564,86.6,failed=2250;skipped=0,cc7200d82,R4126-F @container 逗号多条件 OR + = 等式比较符 + 键缓存容器污染修复；corpus 14563->14564 净+1（multiple-conditions-001 2.40->0.00 翻绿，零回归）
+2026-09-08,upstream,v1.10,16814,14565,86.6,failed=2249;skipped=0,8e5b9675d,R4127-F 伪元素 @container 查询容器含 originating element 自身（自身入链+container_entry_for 重构）；corpus 14564->14565 净+1（box-shadow 抖动对摆正；pseudo-002b 探针 7300->6094px 改善未翻绿，残余 JS 动态改宽深域挂账）
+2026-09-08,upstream,v1.10,16814,14580,86.7,failed=2234;skipped=0,308c9e8a7,R4128-F svg-as-img 根 background 简写提升 viewport 填充（decode 路径接入 promote+svg_source 保原始字节）；corpus 14565->14580 净+15（css-ui box-sizing-010..024 16 案翻绿；007/008/009 改善未翻绿）
+2026-09-08,upstream,v1.10,16814,14584,86.7,failed=2230;skipped=0,56f0f853f,R4129-F quirks 替换元素百分比高同链解析（R2016/R2107 gate 扩替换元素、definite 祖先无则 attr 回退）；corpus 14580->14584 净+4（ipr-002/003/006/dynamic-001 翻绿；011/014/015/016 残余 vertical/ar 深域挂账）
+2026-09-12,upstream,v1.10,16595,14644,88.2,failed=1951;skipped=0,03726aac6,R4264-F goal 侧全量实测（docs/goal/rendering-compat.md；语料快照 16595 文件与 CI 周跑 16814 漂移）
+2026-09-12,upstream,v1.10,16595,14682,88.5,failed=1913;skipped=0,6db3c1ec6,R4270-F goal 侧全量实测（docs/goal/rendering-compat.md；语料快照 16595 与 CI 周跑 16814 漂移）
+2026-09-12,upstream,v1.10,16058,14392,89.6,failed=1666;skipped=0,016e666,
+2026-09-19,upstream,v1.10,16058,14693,91.5,failed=1365;skipped=0,fceaf44,
+2026-09-26,upstream,v1.10,16058,14748,91.8,failed=1310;skipped=0,8b24ada,
+2026-10-03,upstream,v1.10,16058,14754,91.9,failed=1304;skipped=0,733c8fc,
+2026-10-06,upstream,v1.10,16060,14758,91.9,failed=1302;skipped=0,c8f1a90cd,R4946 修复嵌套 flex 行容器 max-content 塌单项宽 + 恢复 zw 本地案与 media fixture（wpt-data 重拉事故后）
+2026-10-07,upstream,v1.10,16058,14751,91.9,failed=1307;skipped=0,dba14f1,
+2026-10-10,upstream,v1.10,16058,14820,92.3,failed=1238;skipped=0,7fd20cb,
+2026-10-15,upstream,v1.10,16590,15399,92.8,failed=1191;skipped=0,415273148,R5130 css-multicol-2 column-height/column-wrap 落地：族 C +8 翻绿
+2026-10-15,upstream,v1.10,16590,15399,92.8,failed=1191;skipped=0,b0a028324,R5131 balance 先推后放（ZW_MC_BALANCE_FIT）中间态 A/B
+2026-10-15,upstream,v1.10,16590,15404,92.9,failed=1186;skipped=0,60b3b502d,R5132 嵌套 multicol 碎片感知机制落地——族 B +5 翻绿
+2026-10-15,upstream,v1.10,16590,15405,92.9,failed=1185;skipped=0,95cae52cf,R5135 域① nested-011 翻绿——sequential 单 monolithic 嵌套 mc 整放 + 百分比宽列重导出 + 嵌套绘制横向放宽
+2026-10-15,upstream,v1.10,16590,15406,92.9,failed=1184;skipped=0,3023bd732,R5136 域① nested-024 翻绿——contain:size 不可断下限（sequential 部分列推进整放 + balance 先推后放并入）
+2026-10-15,upstream,v1.10,16590,15407,92.9,failed=1183;skipped=0,357ee7bf3,R5137 域① nested-032 翻绿——嵌套 multicol 中 absolute 后代超 fragmentainer 底部按「外层片段×内层列」续切
+2026-10-15,upstream,v1.10,16590,15408,92.9,failed=1182;skipped=0,561454b12,R5138 multicol 列宽约束链不入 OOF 子树——fixed 显式宽不再被 OOF 链钳 0，oof-inline-cb-001 翻绿
+2026-10-15,upstream,v1.10,16590,15415,92.9,failed=1175;skipped=0,5aabded7d,R5139 碎片化 multicol 全-auto inset OOF 静态位置列流映射——7 案翻绿（transform-CB 两案 + static-pos 三案 + autopos-000 + after-spanner）
+2026-10-15,upstream,v1.10,16590,15419,92.9,failed=1171;skipped=0,e7e5b8c8d,R5140 碎片化嵌套 multicol avoid-stay 行限钳制——nested-015/019/020 真翻绿 + 016 擦线近似（0.91%，真值仍半绿挂账）
+2026-10-15,upstream,v1.10,16590,15419,92.9,failed=1171;skipped=0,dfb52e202,R5141 multicol.rs 按职责拆分（assign.rs 640+info.rs 237，主文件 2813→1968 解 2000 行债）——corpus 1171 持平零行为变化
+2026-10-16,upstream,v1.10,16590,15420,92.9,failed=1170;skipped=0,0f7780098,R5142 碎片化嵌套 multicol 末列 cap-breaking——change-transform-in-nested 真翻绿（0.00% 逐像素），corpus 1171→1170
+2026-10-16,upstream,v1.10,16590,15420,92.9,failed=1170;skipped=0,bd5564377,R5143 multicol 列内百分比宽后代按约束后包含块重导出——nested-016 0.91→0.77、fill-balance-030 0.53→0.02（零新增红，failed 集合不变）
+2026-10-16,upstream,v1.10,16590,15421,93.0,failed=1169;skipped=0,285fdfbf8,R5144 multicol 列内溢出宽平铺子右溢可见——columnfill-auto-max-height-003 翻绿 0.00%，nested-013/014/021 附带改善，corpus 1170→1169
+2026-10-16,upstream,v1.10,16590,15431,93.0,failed=1159;skipped=0,25b878175,R5145 svg premult demultiply——缝隙族(skewy/rotate45/skewxy/nested-008)10案0.00%翻绿
+2026-10-16,upstream,v1.10,16590,15444,93.09,failed=1146;skipped=0,570f63675,R5147 行度量整数化二级落地——quotes-025/026/027 + border-image-slice-fill-001 0.00%翻绿，run-in ×8 等 +14，新红 4（multicol-span-all-fieldset ×3 spanner 移位 + line-breaking-023 != 全等非退化），净 −10
+2026-10-16,upstream,v1.10,16590,15447,93.11,failed=1143;skipped=0,23e7f0030,R5148 fieldset multicol legend 排除——multicol-span-all-fieldset ×3 翻绿（001/002 0.00%、003 0.11%），零新增红
+2026-10-16,upstream,v1.10,16590,15448,93.1,failed=1142;skipped=0,fda0e92c9,R5149 无词间空格复杂文字 fallback 断行（UAX #14 SA 全集+东南亚婆罗米系）——line-breaking-023 != 翻绿 2.88% 两侧分化，零新增红
+2026-10-16,upstream,v1.10,16590,15449,93.1,failed=1141;skipped=0,6be8ee7c1,R5150 contain:size 列子豁免 R4515 零空间 fragmentainer skip——contain-size-monolithic-001 0.00% 翻绿 corpus 1142→1141 零新增红
+2026-10-16,upstream,v1.10,16590,15450,93.1,failed=1140;skipped=0,25cae3f9b,R5151 零空间 fragmentainer 跳过仅豁免 in-flow——R4515 skip 分支 flush positioned 后代 contain-size-monolithic-002 0.00% 翻绿 corpus 1141→1140 零新增红
+2026-10-16,upstream,v1.10,16590,15453,93.1,failed=1137;skipped=0,7aeeea4c6,R5152 contain:size multicol 按「无内容」尺寸化、列几何仍参与——contain-size-multicol-001/002/003 翻绿（001 2.08%→0.00%、002 9.38%→0.00%、003 16.05%→0.75% 近似带），corpus 1140→1137 零新增红
+2026-10-16,upstream,v1.10,16590,15455,93.2,failed=1135;skipped=0,6144ddb03,R5153 container-type 蕴含 containment 布局接入 + containment 下 aspect-ratio 高转移——contain-size-014 / canvas-contain-size 翻绿（均 0.00% 真通过-可信），corpus 1137→1135 零新增红
+2026-10-16,upstream,v1.10,16590,15456,93.2,failed=1134;skipped=0,cedc3a5c3,R5154 grid last baseline fallback-end——corpus 1，135→1，134
+2026-10-17,upstream,v1.10,16590,15458,93.2,failed=1132;skipped=0,8efbff678,R5155 contain:paint 圆角裁剪——corpus 1，134→1，132
+2026-10-17,upstream,v1.10,16590,15459,93.2,failed=1131;skipped=0,001da9814,
+2026-10-17,upstream,v1.10,16590,15460,93.2,failed=1130;skipped=0,211d87ff9,
+2026-10-17,upstream,v1.10,16058,14988,93.3,failed=1070;skipped=0,b441d2f,
+2026-10-24,upstream,v1.10,16058,15207,94.7,failed=851;skipped=0,e7df69b,
+2026-10-28,upstream,v1.10,16592,15750,94.9,failed=842;skipped=0,b9dbf3684,
+2026-10-28,upstream,v1.10,16592,15753,94.9,failed=839;skipped=0,53b13ec65,
+2026-10-28,upstream,v1.10,16592,15758,95.0,failed=834;skipped=0,ffb67d87b,
+2026-10-28,upstream,v1.10,16592,15763,95.0,failed=829;skipped=0,80ee2c69e,
+2026-10-28,upstream,v1.10,16592,15765,95.0,failed=827;skipped=0,c150e5c09,
+2026-10-29,upstream,v1.10,16592,15767,95.0,failed=825;skipped=0,dc0f99d47,
+2026-10-29,upstream,v1.10,16592,15768,95.0,failed=824;skipped=0,37a474e0f,R5317 va:text-* atom margin-box union + img border-box
+2026-10-29,upstream,v1.10,16592,15771,95.1,failed=821;skipped=0,eef6f366f,R5318 replaced-leaf cell intrinsic——td>img[display:block] 塌0 收口，FIXED=3 (c42-ibx-pad/c43-rpl-ibx/floats-030)
+2026-10-29,upstream,v1.10,16592,15773,95.1,failed=819;skipped=0,2ad4ddf47,R5319 svg float margin-auto R4091 臂侧放行——float-replaced-width-007/008 整盒消失收口，FIXED=2 (float-replaced-width-007/008)
+2026-10-29,upstream,v1.10,16592,15775,95.1,failed=817;skipped=0,325138267,R5320 ::first-line background-color 首格式行带——R5258 切片 2 bg-color 位（存储门扩位 + paint 带铺设），c25-pseudo-elmnt-000 ✓0.32% 连带 first-line-and-marker ✓0.50%，FIXED=2 (c25-pseudo-elmnt-000， first-line-and-marker)
+2026-10-29,upstream,v1.10,16592,15776,95.1,failed=816;skipped=0,35765c92d,R5321 作者 ::selection transparent 背景声明存储探针（css-pseudo-4 §highlight-cascading）——后值歧义形 collect 探针 + background 面字面 transparent 值判据，selection-background-color-transparent ✓3.18%，FIXED=1 (selection-background-color-transparent)
+2026-10-29,upstream,v1.10,16590,15777,95.1,failed=813;skipped=0,531839470,R5322 pre 容器 \n 强制断行空行 strut 写回（CSS Text 3 §5.2）——white-space-008 ✓0.65% 连带 webkit-line-clamp-032，FIXED=2 + 账本清洁 −1F−1P
+2026-10-29,upstream,v1.10,16590,15778,95.1,failed=812;skipped=0,84e818f75,R5323 纯空白 run 与前词尾随空格跨边界折叠（css-text-3 §4.1 phase-1）——white-space-007 ✓0.00%，FIXED=1 REGRESSED=0
+2026-10-29,upstream,v1.10,16590,15779,95.1,failed=811;skipped=0,9ce236a09,R5324 行中 float 锚遇 nowrap 溢出行降行（CSS2 §9.5 + bugzilla 488725）——float-nowrap-1 ✓0.40%，FIXED=1 REGRESSED=0
+2026-10-29,upstream,v1.10,16590,15781,95.1,failed=809;skipped=0,a669d8213,R5325 text-wrap: balance 断点重排（css-text-4 §text-wrap-balance）——balance-002/004 ✓ 家族 25/25，FIXED=2 REGRESSED=0
+2026-10-29,upstream,v1.10,16590,15782,95.1,failed=808;skipped=0,0e21b0bc9,R5328 overflow computed value 传播（css-overflow-3 §3.1 × css-flexbox-1 §4.5）——flexbox-min-width-auto-004 ✓ min-width:auto × overflow 联动，FIXED=1 REGRESSED=0
+2026-10-29,upstream,v1.10,16590,15786,95.1,failed=804;skipped=0,95d92a791,R5329 替换内容叶 intrinsic 测量（css-sizing-3 × css-flexbox-1 §4.5）——flex-minimum-width-flex-items-005/006 ✓ specified size suggestion，FIXED=4 REGRESSED=0
+2026-10-29,upstream,v1.10,16590,15787,95.2,failed=803;skipped=0,4cf07ff30,R5330 column flex item 主轴高回填豁免（css-flexbox-1 §4.1 × R1743 回填臂）——flex-minimum-height-flex-items-027 ✓ min-height:0 保持 flex 定尺，FIXED=1 REGRESSED=0
+2026-10-29,upstream,v1.10,16590,15788,95.2,failed=802;skipped=0,deaa29eff,R5331 column flex 容器内在主尺寸探针（css-flexbox-1 §9.9.1 × §4.5）——flex-minimum-height-flex-items-029 ✓ item specified 主轴尺寸不注入测量，FIXED=1 REGRESSED=0
+2026-10-29,upstream,v1.10,16590,15789,95.2,failed=801;skipped=0,fbf4a7be5,R5332 border-box flex 容器 transferred/stretch 目标 content cross 化（css-flexbox-1 §4.5 × §9.4）——flex-cross-size-border-box-001 ✓ img stretch 到容器 content cross，FIXED=1 REGRESSED=0
+2026-10-30,upstream,v1.10,16590,15790,95.2,failed=800;skipped=0,4af441b8e,R5333 无穷 flex 因子语义（css-values-4 math × css-flexbox-1 §resolve-flexible-lengths）——flex-grow-009 ✓ calc(infinity) 吸收全部 free space，FIXED=1 REGRESSED=0
+2026-10-30,upstream,v1.10,16590,15791,95.2,failed=799;skipped=0,0d4430775,R5334 scroll container flex item 自动最小=0（css-flexbox-1 §4.5 × css-overflow-3 §3.1 × R1743 回填臂）——fieldset-as-item-overflow ✓ 回填豁免半区，FIXED=1 REGRESSED=0
+2026-10-30,upstream,v1.10,16590,15792,95.2,failed=798;skipped=0,ee26d526a,R5335 block-in-inline 切片边框语义（CSS2 §9.2.1.1 × R109 切片段）——block-in-inline-insert-009 ✓ 切片分段边框+壳 frame 剥离，FIXED=1 REGRESSED=0
+2026-10-30,upstream,v1.10,16590,15792,95.2,failed=798;skipped=0,6dfacc0ac,R5336 block-in-inline 切片段竖框块轴语义（CSS2 §10.8.1 × R109 切片段）——taffy 页面几何精确对齐 chromium，corpus 净零 FAILSET-IDENTICAL（paint 带域转 R5337）
+2026-10-31,upstream,v1.10,16058,15323,95.4,failed=735;skipped=0,ba268c9,
+2026-11-05,upstream,v1.10,16058,15295,95.2,failed=763;skipped=0,3611e4d,
+2026-11-07,upstream,v1.10,16058,15302,95.3,failed=756;skipped=0,56f1feb,
+2026-11-14,upstream,v1.10,16058,15318,95.4,failed=740;skipped=0,ae91fbe,
+2026-11-21,upstream,v1.10,16058,15316,95.4,failed=742;skipped=0,dc4ec4b,
+2026-11-28,upstream,v1.10,16058,15317,95.4,failed=741;skipped=0,98871af,
+2026-12-05,upstream,v1.10,16058,15267,95.1,failed=791;skipped=0,5918d97,
+2026-12-13,upstream,v1.10,16069,15343,95.5,failed=726;skipped=0,2ab532c,
+2026-12-19,upstream,v1.10,16069,15163,94.4,failed=906;skipped=0,88823d6,

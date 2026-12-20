@@ -1,0 +1,36 @@
+[package]
+name = "zero-storage"
+description = "存储后端 — localStorage、IndexedDB、Cache API"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+indexmap = { workspace = true }
+sha2 = { workspace = true }
+getrandom = { workspace = true }
+dirs = { workspace = true }
+zero-runtime-config = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bench]]
+name = "storage_bench"
+harness = false
+
+[[test]]
+name = "types_coverage"
+path = "src/tests/types_coverage.rs"
+
+[[test]]
+name = "cursor_coverage"
+path = "src/tests/cursor_coverage.rs"
+
+[[test]]
+name = "types_coverage6"
+path = "src/tests/types_coverage6.rs"

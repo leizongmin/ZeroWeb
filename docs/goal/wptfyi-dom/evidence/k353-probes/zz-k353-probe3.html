@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>zz-k353-probe3: class gate read-channel bisect (setAttributeNS vs setAttribute)</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+</head>
+<body>
+<svg id="svg"><g id="g" class="a"></g></svg>
+<div id="d"><span id="span" class="one"></span></div>
+<script>
+test(function() {
+  var g = document.getElementById("g");
+  // step0: initial
+  assert_equals(g.getAttribute("class"), "a", "s0 page-proxy read");
+  assert_not_equals(document.querySelector("g"), null, "s0 qS('g') no-class hit");
+  assert_not_equals(document.querySelector("g.a"), null, "s0 qS('g.a') hit");
+  assert_equals(document.querySelector("g.a"), g, "s0 qS('g.a') identity===page-proxy");
+  // step1: setAttributeNS write (page mutation shape)
+  g.setAttributeNS(null, "class", "b");
+  assert_equals(g.getAttribute("class"), "b", "s1 page-proxy read after setAttributeNS");
+  assert_equals(document.querySelector("g.a"), null, "s1 qS('g.a') expect null after write");
+  assert_not_equals(document.querySelector("g"), null, "s1 qS('g') still hits (host hit present => s1 null is gate rejection)");
+  // step2: cleanup-shape restore
+  g.setAttributeNS(null, "class", "a");
+  assert_equals(g.getAttribute("class"), "a", "s2 page-proxy read after restore");
+  assert_not_equals(document.querySelector("g"), null, "s2 qS('g') host hit");
+  assert_not_equals(document.querySelector("g.a"), null, "s2 qS('g.a') expect hit after restore (v3 residual face)");
+  assert_equals(document.querySelector("g.a"), g, "s2 identity");
+}, "svg setAttributeNS(null,class) cycle vs doc qS class gate");
+
+test(function() {
+  var span = document.getElementById("span");
+  assert_equals(span.getAttribute("class"), "one", "h0 page-proxy read");
+  span.setAttribute("class", "two");
+  assert_equals(span.getAttribute("class"), "two", "h1 read after setAttribute");
+  assert_equals(document.querySelector("span.one"), null, "h1 qS('span.one') expect null after write");
+  assert_not_equals(document.querySelector("span"), null, "h1 qS('span') host hit");
+  span.setAttribute("class", "one");
+  assert_equals(span.getAttribute("class"), "one", "h2 read after restore");
+  assert_not_equals(document.querySelector("span.one"), null, "h2 qS('span.one') expect hit after restore");
+}, "html setAttribute class cycle control");
+</script>
+</body>
+</html>

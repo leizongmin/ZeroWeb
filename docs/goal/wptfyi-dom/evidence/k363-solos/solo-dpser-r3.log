@@ -1,0 +1,45 @@
+bash tests/wpt-runner/scripts/fetch-gap-batch1-subset.sh
+gap-batch1 corpus subset already present (WPT 315976933870b34d6ea30e3f6643403edae678ba); FORCE=1 to refetch
+rustc -O scripts/test-guard.rs -o target/test-guard
+cargo build --release --bin zero-wpt-runner
+    Finished `release` profile [optimized] target(s) in 0.21s
+./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit 1800 -- ./target/release/zero-wpt-runner testharness-domparsing XMLSerializer-serializeToString
+ZWRT-PAGE domparsing/XMLSerializer-serializeToString.html
+Pass domparsing/XMLSerializer-serializeToString.html :: check XMLSerializer.serializeToString method could parsing xmldoc to string
+Pass domparsing/XMLSerializer-serializeToString.html :: check XMLSerializer.serializeToString method could parsing document to string
+Pass domparsing/XMLSerializer-serializeToString.html :: Check if the default namespace is correctly reset.
+Pass domparsing/XMLSerializer-serializeToString.html :: Check if there is no redundant empty namespace declaration.
+Pass domparsing/XMLSerializer-serializeToString.html :: Check if redundant xmlns="..." is dropped.
+Pass domparsing/XMLSerializer-serializeToString.html :: Check if inconsistent xmlns="..." is dropped.
+Pass domparsing/XMLSerializer-serializeToString.html :: Drop inconsistent xmlns="..." by matching on local name
+Pass domparsing/XMLSerializer-serializeToString.html :: Check if an attribute with namespace and no prefix is serialized with the nearest-declared prefix
+Pass domparsing/XMLSerializer-serializeToString.html :: Check if an attribute with namespace and no prefix is serialized with the nearest-declared prefix even if the prefix is assigned to another namespace.
+Pass domparsing/XMLSerializer-serializeToString.html :: Check if the prefix of an attribute is replaced with another existing prefix mapped to the same namespace URI.
+Pass domparsing/XMLSerializer-serializeToString.html :: Check if the prefix of an attribute is NOT preserved in a case where neither its prefix nor its namespace URI is not already used.
+Pass domparsing/XMLSerializer-serializeToString.html :: Check if the prefix of an attribute is replaced with a generated one in a case where the prefix is already mapped to a different namespace URI.
+Pass domparsing/XMLSerializer-serializeToString.html :: Attribute value escapes: lt
+Pass domparsing/XMLSerializer-serializeToString.html :: Attribute value escapes: gt
+Pass domparsing/XMLSerializer-serializeToString.html :: Attribute value escapes: quot
+Pass domparsing/XMLSerializer-serializeToString.html :: Attribute value escapes: apos
+Pass domparsing/XMLSerializer-serializeToString.html :: [TENTATIVE] check XMLSerializer.serializeToString escapes attribute values for roundtripping
+Fail domparsing/XMLSerializer-serializeToString.html :: Check if attribute serialization takes into account of following xmlns:* attributes
+  Illegal invocation
+Pass domparsing/XMLSerializer-serializeToString.html :: Check if attribute serialization takes into account of the same prefix declared in an ancestor element
+Pass domparsing/XMLSerializer-serializeToString.html :: Check if start tag serialization drops element prefix if the namespace is same as inherited default namespace.
+Pass domparsing/XMLSerializer-serializeToString.html :: Check if start tag serialization finds an appropriate prefix.
+Pass domparsing/XMLSerializer-serializeToString.html :: Check if end tag serialization matches start tag when an appropriate prefix is found.
+Fail domparsing/XMLSerializer-serializeToString.html :: Check if start tag serialization takes into account of its xmlns:* attributes
+  Illegal invocation
+Fail domparsing/XMLSerializer-serializeToString.html :: Check if start tag serialization applied the original prefix even if it is declared in an ancestor element.
+  Illegal invocation
+Pass domparsing/XMLSerializer-serializeToString.html :: Check if start tag serialization does NOT apply the default namespace if its namespace is declared in an ancestor.
+Pass domparsing/XMLSerializer-serializeToString.html :: Check if end tag serialization matches start tag for elements in the XML namespace.
+Pass domparsing/XMLSerializer-serializeToString.html :: Check if generated prefixes match to "ns${index}".
+Pass domparsing/XMLSerializer-serializeToString.html :: Check if "ns1" is generated even if the element already has xmlns:ns1.
+Fail domparsing/XMLSerializer-serializeToString.html :: Check if no special handling for XLink namespace unlike HTML serializer.
+  Illegal invocation
+Pass domparsing/XMLSerializer-serializeToString.html :: Check if document fragment serializes.
+Pass domparsing/XMLSerializer-serializeToString.html :: Check children were included for void elements
+Pass domparsing/XMLSerializer-serializeToString.html :: Check if a prefix bound to an empty namespace URI ("no namespace") serialize
+Pass domparsing/XMLSerializer-serializeToString.html :: Attribute nodes are serialized as the empty string
+make: *** [Makefile:1349: testharness-domparsing] Error 1

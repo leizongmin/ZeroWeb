@@ -1,0 +1,8 @@
+k392 launch admissibility receipt (written pre-judge)
+HEAD=b21b685606127d8c319c5168b0f4cb683247abf3 (== origin/main at k391 close)
+status: M crates/engine/src/js_dom_shim/part13-sanitizer.js (knife face, in-flight) + ?? evidence/ (gitignored)
+bin=e89d8b4f39963a7b3716fa6c378547da (guarded rebuild rc=0; embedded grep setJavascriptURLs x2 / javascriptURLs x20)
+chain=/tmp/k392-battery.sh md5=d16e0375d0eda2583d040708464fa8d1 pid=2425744 detached 00:13:10+08:00
+A arm = k391 committed: san 1998P/60F/T6, dp 3296P/171F/2T, tt 2963P/19F/16T
+solo gate (B bin): removeUnsafe 8P/0F, boolean-defaults 3P/0F, default-config 1P/0F, config 72P/0F, modifiers 22P/0F
+corpus: mathml/support/mathml-fragments.js fetched at WPT_REV 315976933870b34d6ea30e3f6643403edae678ba (gitignored, local only)

@@ -1,0 +1,73 @@
+<!DOCTYPE HTML>
+<meta charset="utf-8" />
+<title>zz-k384 probe v7: stream template faces + regression quadruple</title>
+<link rel="help" href="https://html.spec.whatwg.org/#html-streaming-methods" />
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<div id="host"></div>
+<template id="tplParsed"><p>parsed</p></template>
+<script>
+// v7（刀k384 验证探针）：真断言（post-fix 应全绿）＋ SENTINEL 观测面（lit 形既有
+// 缺陷留档）。本页设计恒不入电池（发射前 sweep zz-k384-*），solo canary 专用。
+promise_test(async t => {
+    // F1 real shape：模板接收者三断言（spec「nothing is inserted into the template
+    // itself」＋「existing template contents are replaced」）。
+    const element = document.createElement("template");
+    element.innerHTML = "before";
+    const writer = element.streamHTMLUnsafe().getWriter();
+    await writer.write("<div id=added>A</div>");
+    assert_equals(element.childNodes.length, 0, "host childNodes empty");
+    assert_equals(element.content.getElementById("added").textContent, "A", "div in content");
+    assert_equals(element.content.textContent, "A", "contents replaced");
+}, "v7 stream into template: host empty + content replaced");
+
+promise_test(async t => {
+    // F2 real shape：写拒 conversion 错误轻中止保内容（刀k384 fix③）。
+    const element = document.createElement("div");
+    const writer = element.streamHTMLUnsafe().getWriter();
+    await writer.write("<p>a</p>");
+    const writePromise = writer.write(Symbol("bad"));
+    const abortPromise = writer.abort("aborted");
+    await promise_rejects_js(t, TypeError, writePromise);
+    await abortPromise;
+    await promise_rejects_exactly(t, "aborted", writer.closed);
+    assert_equals(element.innerHTML, "<p>a</p>", "content survives abort-in-flight");
+}, "v7 abort-in-flight keeps written content");
+
+test(() => {
+    // 回归查 A：sel 解析模板 contents 读（修复①只动 handle 分支，sel 面须零漂）。
+    const tp = document.getElementById("tplParsed");
+    assert_true(!!tp.content.querySelector("p"), "parsed template content readable");
+    assert_equals(tp.content.textContent, "parsed", "parsed content text");
+    assert_equals(tp.childNodes.length, 0, "parsed template host empty");
+}, "v7 sel-parsed template content unaffected");
+
+test(() => {
+    // 回归查 B：content.appendChild 持久（R5002 M3 门——独立槽须为就地活数组）。
+    const t2 = document.createElement("template");
+    t2.content.appendChild(document.createElement("div"));
+    assert_equals(t2.content.childNodes.length, 1, "appendChild persists");
+    assert_equals(t2.content.childNodes.length, 1, "second read stable");
+    assert_equals(t2.content.firstChild.nodeName, "DIV", "firstChild derived");
+}, "v7 content.appendChild persistence");
+
+test(() => {
+    // 回归查 C：createHTMLDocument 形（旧 R5002 红面同款——content.appendChild 后
+    // childNodes 恒空已由就地建册修，修复①不得回退）。
+    const d = document.implementation.createHTMLDocument("t");
+    const t3 = d.createElement("template");
+    t3.content.appendChild(d.createTextNode("x"));
+    assert_equals(t3.content.textContent, "x", "detached doc template content");
+}, "v7 createHTMLDocument template append");
+
+test(() => {
+    // SENTINEL 观测面（设计恒 F）：lit 形（innerHTML=→读 content，无流写）——
+    // v6 定谳刀前 content 列已空（引擎 light 子域与槽分列既有缺陷），本刀不治不扩。
+    // 观测值嵌消息留档；若 post-fix 转绿记增量。
+    const t4 = document.createElement("template");
+    t4.innerHTML = "<p>lit</p>";
+    var seen = "none";
+    try { seen = t4.content.querySelector("p") ? "found" : "empty"; } catch (e) { seen = "ERR"; }
+    assert_equals("SENTINEL", "X", "lit-form content=" + seen + " (pre-knife: empty)");
+}, "v7 lit-form content observation (sentinel)");
+</script>

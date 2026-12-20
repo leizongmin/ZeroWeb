@@ -1,0 +1,24 @@
+Pass webidl/ecmascript-binding/zz-k190-late.html :: [[SetPrototypeOf]] and [[GetPrototypeOf]]
+Pass webidl/ecmascript-binding/zz-k190-late.html :: [[PreventExtensions]] and [[IsExtensible]]
+Fail webidl/ecmascript-binding/zz-k190-late.html :: [[GetOwnProperty]]
+  assert_equals: supported indexed property name typeof desc expected "object" but got "undefined"
+Pass webidl/ecmascript-binding/zz-k190-late.html :: [[GetOwnProperty]] (named property visibility algorithm)
+Pass webidl/ecmascript-binding/zz-k190-late.html :: [[DefineOwnProperty]]
+Pass webidl/ecmascript-binding/zz-k190-late.html :: [[HasProperty]]
+Fail webidl/ecmascript-binding/zz-k190-late.html :: [[Get]]
+  assert_equals: supported non-index property name expected Element node <form></form> but got object "[object Object]"
+Fail webidl/ecmascript-binding/zz-k190-late.html :: [[Get]] (named property visibility algorithm)
+  assert_equals: supported indexed property name expected (number) 20 but got (object) object "[object Object]"
+Fail webidl/ecmascript-binding/zz-k190-late.html :: [[Set]] (direct)
+  assert_equals: supported non-index property name expected (object) null but got (number) 10
+Pass webidl/ecmascript-binding/zz-k190-late.html :: [[Set]] (prototype chain)
+Fail webidl/ecmascript-binding/zz-k190-late.html :: [[Set]] (Reflect.set)
+  Cannot read properties of undefined (reading 'nodeType')
+Fail webidl/ecmascript-binding/zz-k190-late.html :: [[Delete]]
+  Cannot read properties of undefined (reading 'nodeType')
+Fail webidl/ecmascript-binding/zz-k190-late.html :: [[OwnPropertyKeys]]
+  Cannot read properties of undefined (reading 'nodeType')
+Fail webidl/ecmascript-binding/zz-k190-late.html :: k190-completion-state
+  timers=object:len=1:[object Array] entries=[0]=undef pending=object:keys=1 | __zwtid:2=function@function() {       var outer = _zwTimerNesting;       _zwTimerNesting = level + 1;       try {         if (typ
+Timeout webidl/ecmascript-binding/zz-k190-late.html :: webidl/ecmascript-binding/zz-k190-late.html
+  testharness page timeout completed the file with 0 test(s) unreported (state={"loaded":true,"pending":0,"phase":4,"tests":13})

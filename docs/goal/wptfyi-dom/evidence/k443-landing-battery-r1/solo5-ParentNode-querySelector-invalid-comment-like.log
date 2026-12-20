@@ -1,0 +1,3 @@
+Pass dom/nodes/ParentNode-querySelector-invalid-comment-like.html :: querySelector throws SyntaxError for comment-like selector
+Pass dom/nodes/ParentNode-querySelector-invalid-comment-like.html :: querySelectorAll throws SyntaxError for comment-like selector
+Pass dom/nodes/ParentNode-querySelector-invalid-comment-like.html :: matches throws SyntaxError for comment-like selector

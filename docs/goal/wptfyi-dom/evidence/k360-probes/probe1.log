@@ -1,0 +1,15 @@
+bash tests/wpt-runner/scripts/fetch-gap-batch1-subset.sh
+gap-batch1 corpus subset already present (WPT 315976933870b34d6ea30e3f6643403edae678ba); FORCE=1 to refetch
+rustc -O scripts/test-guard.rs -o target/test-guard
+cargo build --release --bin zero-wpt-runner
+    Finished `release` profile [optimized] target(s) in 0.18s
+./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit 1800 -- ./target/release/zero-wpt-runner testharness-domparsing zz-k360-probe
+ZWRT-PAGE domparsing/zz-k360-probe.html
+Fail domparsing/zz-k360-probe.html :: D-d static innerHTML misnested tree unchanged
+  t is not defined
+Pass domparsing/zz-k360-probe.html :: D-a single-write misnested AAR reactions
+Pass domparsing/zz-k360-probe.html :: D-b two-chunk misnested AAR reactions
+Pass domparsing/zz-k360-probe.html :: D-c unsafe no-options misnested AAR reactions
+Pass domparsing/zz-k360-probe.html :: D-e safe streamHTML misnested AAR reactions
+Pass domparsing/zz-k360-probe.html :: D-f streamAppendHTMLUnsafe misnested AAR reactions
+make: *** [Makefile:1349: testharness-domparsing] Error 1

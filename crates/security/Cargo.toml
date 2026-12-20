@@ -1,0 +1,24 @@
+[package]
+name = "zero-security"
+description = "安全模型 — CORS、CSP、同源策略、沙箱"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+url = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+zero-psl = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bench]]
+name = "security_bench"
+harness = false
+
+[[test]]
+name = "site_isolation_coverage"
+path = "src/tests/site_isolation_coverage.rs"

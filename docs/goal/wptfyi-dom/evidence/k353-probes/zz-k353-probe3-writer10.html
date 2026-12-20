@@ -1,0 +1,112 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>k353 probe3: svg setAttributeNS class write/read channel + doc-level qS gate faces</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<div id=log></div>
+<svg id="svg">
+  <g id="g" class="a" />
+</svg>
+<div id="div">
+  <span id="span" class="one"></span>
+</div>
+<script>
+"use strict";
+test(() => {
+  const g = document.getElementById("g");
+  assert_equals(g.getAttribute("class"), "a", "initial direct read; got=" + g.getAttribute("class"));
+}, "t1 svg g initial direct getAttribute");
+
+test(() => {
+  // fresh-page doc-level qS controls BEFORE any write (v3 svg compound/complex
+  // initial regression discriminator: selector-shape-dependent vs write-pollution)
+  const h1 = document.querySelector(".a");
+  const h2 = document.querySelector("g.a");
+  const h3 = document.querySelector("svg g.a");
+  assert_not_equals(h1, null, "qS .a fresh; got=" + (h1 ? "hit" : "null"));
+  assert_not_equals(h2, null, "qS g.a fresh; got=" + (h2 ? "hit" : "null"));
+  assert_not_equals(h3, null, "qS svg g.a fresh; got=" + (h3 ? "hit" : "null"));
+}, "t2 doc-level qS fresh (no writes yet)");
+
+test(() => {
+  const g = document.getElementById("g");
+  g.setAttributeNS(null, "class", "b");
+  const got = g.getAttribute("class");
+  assert_equals(got, "b", "direct read after setAttributeNS replace; got=" + got);
+}, "t3 direct read after NS replace write");
+
+test(() => {
+  // gate faces with current class 'b' (NS-written): all three must be null
+  const h1 = document.querySelector(".a");
+  const h2 = document.querySelector("g.a");
+  const h3 = document.querySelector("svg g.a");
+  assert_equals(h1, null, "qS .a after NS write; got=" + (h1 ? "hit" : "null"));
+  assert_equals(h2, null, "qS g.a after NS write; got=" + (h2 ? "hit" : "null"));
+  assert_equals(h3, null, "qS svg g.a after NS write; got=" + (h3 ? "hit" : "null"));
+}, "t4 qS after NS replace (class b)");
+
+test(() => {
+  const g = document.getElementById("g");
+  g.setAttributeNS(null, "class", "a");
+  const got = g.getAttribute("class");
+  assert_equals(got, "a", "direct read after NS write-back (replace); got=" + got);
+}, "t5 direct read after NS write-back");
+
+test(() => {
+  // v3 broken face reproduced standalone: after NS write-back, all three must hit
+  const h1 = document.querySelector(".a");
+  const h2 = document.querySelector("g.a");
+  const h3 = document.querySelector("svg g.a");
+  assert_not_equals(h1, null, "qS .a after write-back; got=" + (h1 ? "hit" : "null"));
+  assert_not_equals(h2, null, "qS g.a after write-back; got=" + (h2 ? "hit" : "null"));
+  assert_not_equals(h3, null, "qS svg g.a after write-back; got=" + (h3 ? "hit" : "null"));
+}, "t6 qS after NS write-back (class a)");
+
+test(() => {
+  const g = document.getElementById("g");
+  const ga = g.getAttributeNS(null, "class");
+  assert_equals(ga, "a", "getAttributeNS(null,class) channel; got=" + ga);
+}, "t7 getAttributeNS channel after writes");
+
+test(() => {
+  const g = document.getElementById("g");
+  g.setAttribute("class", "z");
+  const got = g.getAttribute("class");
+  assert_equals(got, "z", "direct read after plain write; got=" + got);
+  assert_equals(document.querySelector(".a"), null, "qS .a after plain write z");
+  assert_equals(document.querySelector("g.a"), null, "qS g.a after plain write z");
+  g.setAttribute("class", "a");
+  const h2 = document.querySelector("g.a");
+  assert_not_equals(h2, null, "qS g.a after plain write-back; got=" + (h2 ? "hit" : "null"));
+}, "t8 plain setAttribute control on svg g");
+
+test(() => {
+  const span = document.getElementById("span");
+  span.setAttribute("class", "b");
+  const got = span.getAttribute("class");
+  assert_equals(got, "b", "html direct read after write; got=" + got);
+  assert_equals(document.querySelector(".one"), null, "qS .one after html write");
+  assert_equals(document.querySelector("span.one"), null, "qS span.one after html write");
+  span.setAttribute("class", "one");
+  const h = document.querySelector("span.one");
+  assert_not_equals(h, null, "qS span.one after html write-back; got=" + (h ? "hit" : "null"));
+}, "t9 html span control");
+
+test(() => {
+  const g = document.getElementById("g");
+  const names = g.getAttributeNames().join(",");
+  const n = g.attributes.length;
+  g.removeAttribute("class");
+  const gotRm = g.getAttribute("class");
+  assert_equals(gotRm, null, "direct read after remove; got=" + gotRm);
+  const h1 = document.querySelector(".a");
+  const h2 = document.querySelector("g.a");
+  assert_equals(h1, null, "qS .a after remove; got=" + (h1 ? "hit" : "null"));
+  assert_equals(h2, null, "qS g.a after remove; got=" + (h2 ? "hit" : "null"));
+  g.setAttributeNS(null, "class", "a");
+  const gotAdd = g.getAttribute("class");
+  const h3 = document.querySelector("g.a");
+  assert_equals(gotAdd, "a", "read after remove+NS add; got=" + gotAdd + "; pre-names=" + names + "; pre-attrs=" + n);
+  assert_not_equals(h3, null, "qS g.a after NS re-add; got=" + (h3 ? "hit" : "null"));
+}, "t10 remove + NS re-add cycle");
+</script>

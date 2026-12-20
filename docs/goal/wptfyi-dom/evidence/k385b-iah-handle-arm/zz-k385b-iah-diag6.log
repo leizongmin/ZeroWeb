@@ -1,0 +1,9 @@
+ZWRT-PAGE sanitizer-api/zz-k385b-iah-diag6.html
+Fail sanitizer-api/zz-k385b-iah-diag6.html :: zz-k385b-iah-diag6
+  assert_true: DIAG6-first pos=beforeend qF=0 qA=1 docQF=1 gEBSpan=0 kids=1 c0tag=DIV c0kids=1 html=<div id="allowed"><span id="forbidden"></span></div> expected true got false
+Fail sanitizer-api/zz-k385b-iah-diag6.html :: zz-k385b-iah-diag6 1
+  assert_true: DIAG6-second pos=beforeend qF=0 qA=1 docQF=1 gEBSpan=0 kids=1 c0tag=DIV c0kids=1 html=<div id="allowed"><span id="forbidden"></span></div> expected true got false
+Fail sanitizer-api/zz-k385b-iah-diag6.html :: zz-k385b-iah-diag6 2
+  assert_true: DIAG6-ab pos=afterbegin qF=1 qA=1 docQF=1 gEBSpan=1 kids=1 c0tag=DIV c0kids=1 html=<div id="allowed"><span id="forbidden"></span></div> expected true got false
+Fail sanitizer-api/zz-k385b-iah-diag6.html :: zz-k385b-iah-diag6 3
+  assert_true: DIAG6-third pos=beforeend qF=0 qA=1 docQF=1 gEBSpan=0 kids=1 c0tag=DIV c0kids=1 html=<div id="allowed"><span id="forbidden"></span></div> expected true got false

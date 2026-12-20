@@ -1,0 +1,8 @@
+Fail domparsing/stream-html-custom-element.html :: Streamed nodes in an iframe have the iframe document as ownerDocument, and stream is in the iframe's realm
+Fail domparsing/stream-html-custom-element.html :: Streamed nodes in a DOMParser document have the DOMParser document as ownerDocument
+Fail domparsing/stream-html-custom-element.html :: streamHTML with misnested formatting elements (<b><div><my-ce></my-ce></b></div>) invokes adoption agency CE reactions in order
+Fail domparsing/stream-html-custom-element.html :: streamHTMLUnsafe with misnested formatting elements (<b><div><my-ce></my-ce></b></div>) invokes adoption agency CE reactions in order
+Fail domparsing/stream-html-custom-element.html :: streamAppendHTML with misnested formatting elements (<b><div><my-ce></my-ce></b></div>) invokes adoption agency CE reactions in order
+Fail domparsing/stream-html-custom-element.html :: streamAppendHTMLUnsafe with misnested formatting elements (<b><div><my-ce></my-ce></b></div>) invokes adoption agency CE reactions in order
+Fail domparsing/stream-html-custom-element.html :: streamHTMLUnsafe uses the new document's registry after the target is adopted mid-stream
+Fail domparsing/stream-html-custom-element.html :: streamHTMLUnsafe uses the new document's registry after the target is adopted mid-stream for children of a replaceWithChildrenElements element

@@ -1,0 +1,89 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>k358 probe8 - DSR sanitizer serving-path dump</title>
+<link rel="help" href="https://html.spec.whatwg.org/#html-streaming-methods" />
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<p id="target"></p>
+<script>
+  function attrDump(el) {
+    if (!el) return "null-el";
+    var out = [];
+    try {
+      var at = el.attributes;
+      for (var i = 0; i < at.length; i++) out.push(at[i].name + "=" + at[i].value);
+    } catch (e) { return "attr-err:" + e; }
+    return (el.tagName || el.nodeName) + "[" + out.join(",") + "]";
+  }
+  function srDump(tag, sr) {
+    var log = [];
+    try {
+      if (!sr) { log.push("SR=null"); return log.join(" ||| "); }
+      log.push("SR type=" + (sr.nodeType) + "/" + (sr.mode || "?"));
+      var kids = sr.childNodes || [];
+      log.push("kids=" + kids.length);
+      for (var i = 0; i < kids.length; i++) {
+        log.push("kid" + i + "=" + attrDump(kids[i]));
+      }
+      var h1 = null;
+      try { h1 = sr.querySelector("h1"); } catch (e) { log.push("qSA-err:" + e); }
+      log.push("qSA-h1=" + attrDump(h1));
+      log.push("qSA-h1-text=" + (h1 ? JSON.stringify(h1.textContent) : "-"));
+    } catch (e) { log.push("ERR:" + e); }
+    return tag + " :: " + log.join(" ||| ");
+  }
+  function hostDump(par, span) {
+    var log = [];
+    try {
+      if (!span) { log.push("span=null"); return log.join(" ||| "); }
+      log.push("span=" + attrDump(span));
+      log.push("sameObj=" + (par.querySelector("span") === span));
+      var own = null;
+      try { own = Object.getOwnPropertyDescriptor(span, "shadowRoot"); } catch (e) {}
+      log.push("ownSR=" + (own ? (own.get ? "getter" : "value:" + (own.value ? "obj" : "null")) : "none"));
+      var proto = null;
+      try { proto = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(span), "shadowRoot"); } catch (e) {}
+      log.push("protoSR=" + (proto ? (proto.get ? "getter" : "value") : "none"));
+      var dsr = null;
+      try { dsr = span.__zwDeclarativeSR; } catch (e) {}
+      log.push("dsrView=" + (dsr ? srDump("dsrView", dsr) : "absent"));
+    } catch (e) { log.push("ERR:" + e); }
+    return log.join(" ||| ");
+  }
+
+  promise_test(async () => {
+    const parent1 = document.createElement("div");
+    const ref = document.createElement("div");
+    parent1.appendChild(ref);
+    const w = ref.streamHTMLUnsafe({ sanitizer: { removeAttributes: ["forbidden"] } }).getWriter();
+    await w.write('<span><template shadowrootmode="open"><h1 forbidden="yes">Forbidden</h1></template></span>');
+    const spanMid = parent1.querySelector("span");
+    const midLog = "MID " + hostDump(parent1, spanMid);
+    await w.close();
+    const span = parent1.querySelector("span");
+    const sr = span && span.shadowRoot;
+    assert_true(false, "P8 T1 remove-internal-unsafe " + midLog + " ||| POST " + hostDump(parent1, span) + " ||| " + srDump("served", sr));
+  }, "probe8 T1 remove-internal unsafe dump");
+  promise_test(async () => {
+    const parent2 = document.createElement("div");
+    const ref = document.createElement("div");
+    parent2.appendChild(ref);
+    const w = ref.streamHTMLUnsafe({}).getWriter();
+    await w.write('<span><template shadowrootmode="open"><h1 forbidden="yes">Forbidden</h1></template></span>');
+    await w.close();
+    const span = parent2.querySelector("span");
+    const sr = span && span.shadowRoot;
+    assert_true(false, "P8 T2 none-unsafe " + hostDump(parent2, span) + " ||| " + srDump("served", sr));
+  }, "probe8 T2 none unsafe dump");
+  promise_test(async () => {
+    const parent3 = document.createElement("div");
+    const ref = document.createElement("div");
+    parent3.appendChild(ref);
+    const w = ref.streamHTML({ sanitizer: { removeAttributes: ["forbidden"] } }).getWriter();
+    await w.write('<span><template shadowrootmode="open"><h1 forbidden="yes">Forbidden</h1></template></span>');
+    await w.close();
+    const span = parent3.querySelector("span");
+    const sr = span && span.shadowRoot;
+    assert_true(false, "P8 T3 remove-internal-safe " + hostDump(parent3, span) + " ||| " + srDump("served", sr));
+  }, "probe8 T3 remove-internal safe dump");
+</script>

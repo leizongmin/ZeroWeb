@@ -1,0 +1,9 @@
+ZWRT-PAGE domparsing/DOMParser-parseFromString-xml-empty-nodes.html
+Pass domparsing/DOMParser-parseFromString-xml-empty-nodes.html :: Should generate an empty comment node in type text/xml
+Pass domparsing/DOMParser-parseFromString-xml-empty-nodes.html :: Should generate an empty CDATA Section node in type text/xml
+Pass domparsing/DOMParser-parseFromString-xml-empty-nodes.html :: Should generate an empty comment node in type application/xml
+Pass domparsing/DOMParser-parseFromString-xml-empty-nodes.html :: Should generate an empty CDATA Section node in type application/xml
+Pass domparsing/DOMParser-parseFromString-xml-empty-nodes.html :: Should generate an empty comment node in type application/xhtml+xml
+Pass domparsing/DOMParser-parseFromString-xml-empty-nodes.html :: Should generate an empty CDATA Section node in type application/xhtml+xml
+Pass domparsing/DOMParser-parseFromString-xml-empty-nodes.html :: Should generate an empty comment node in type image/svg+xml
+Pass domparsing/DOMParser-parseFromString-xml-empty-nodes.html :: Should generate an empty CDATA Section node in type image/svg+xml

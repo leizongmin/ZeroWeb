@@ -1,0 +1,13 @@
+== counts (landed / base / new2b)
+landed-tt: 2963P/19F/16T
+base-tt: 2963P/19F/16T
+new2b-tt: 2963P/19F/16T
+== jrows md5 (landed vs new2b vs base)
+9765d7afb1946fae01be22ee9e3ba484  /tmp/k366b-work/landed-tt.rows
+9765d7afb1946fae01be22ee9e3ba484  /tmp/k366b-work/new2b-tt.rows
+9765d7afb1946fae01be22ee9e3ba484  /tmp/k366b-work/base-tt.rows
+== landed-only (vs base)
+== base-only (vs landed)
+== landed vs new2b comm both
+== exit
+2

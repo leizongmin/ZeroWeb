@@ -1,0 +1,16 @@
+Running as unit: run-p1544442-i1545180.scope; invocation ID: 456a580e79864a1cb6c9491fb753c071
+bash tests/wpt-runner/scripts/fetch-sanitizer-tt-subset.sh
+sanitizer/tt corpus subset already present (WPT 92cf24df3e2ae47139c3c9b94fc05fb6ba369225); FORCE=1 to refetch
+rustc -O scripts/test-guard.rs -o target/test-guard
+cargo build --release --bin zero-wpt-runner
+    Finished `release` profile [optimized] target(s) in 0.19s
+./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit 1800 -- ./target/release/zero-wpt-runner testharness-sanitizer-api zz-k385b-probe
+ZWRT-PAGE sanitizer-api/zz-k385b-probe.html
+Pass sanitizer-api/zz-k385b-probe.html :: FPR|main|qS|fn|function(q) { // R158：非法选择器守卫（spec SyntaxError——WPT runInvalidSelectorTest // 对 Empty Element（handle div）入口同抛）。 if (globalThis._zwQueryGuard) globalThis._zwQuer
+Pass sanitizer-api/zz-k385b-probe.html :: FPR|main|qSA|fn|function(q) { // R158：非法选择器守卫（同 querySelector 分支）。 if (globalThis._zwQueryGuard) globalThis._zwQueryGuard(q, arguments.length); // 刀180（wptfyi-html）：`:popover-o
+Pass sanitizer-api/zz-k385b-probe.html :: FPR|xml|docQ|fn|function (sel) { // 刀176：doc own 查询面身份臂（create-operation-function step 2.1.2.1—— // WPT invalid-this operation 臂 `doc.querySelector.call(原型派生接收者, '*')` // 经此 ow
+Pass sanitizer-api/zz-k385b-probe.html :: FPR|xml|docQA|fn|function (sel) { if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this); if (globalThis._zwQueryGuard) globalThis._zwQueryGuard(sel, arguments.len
+Pass sanitizer-api/zz-k385b-probe.html :: FPR|mdoc|docQ|fn|function (sel) { // 刀176：doc own 查询面身份臂（create-operation-function step 2.1.2.1—— // WPT invalid-this operation 臂 `doc.querySelector.call(原型派生接收者, '*')` // 经此 ow
+Pass sanitizer-api/zz-k385b-probe.html :: FPR|SR|qS|fn|function(q) { // R158：非法选择器守卫（spec SyntaxError——WPT runInvalidSelectorTest // 对 Empty Element（handle div）入口同抛）。 if (globalThis._zwQueryGuard) globalThis._zwQuer
+Pass sanitizer-api/zz-k385b-probe.html :: FPR|main|elemInXML|qS|fn|function () { guard(this); return old.apply(this, arguments); }
+Pass sanitizer-api/zz-k385b-probe.html :: FPR|maindoc|docQ|fn|function(sel) { // 刀176：主文档 own 查询面身份臂（create-operation-function step 2.1.2.1—— // own 面不经原型 k80 门；真身经注册表放行，派生/Proxy receiver 抛）。 if (globalThis.__zwK176NodeBra

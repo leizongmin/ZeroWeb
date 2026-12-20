@@ -1,0 +1,83 @@
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Document.parseHTMLUnsafe: TrustedHTML with a Sanitizer throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Document.parseHTMLUnsafe: TrustedHTML with a sanitizer config and runScripts false throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Document.parseHTMLUnsafe: TrustedHTML with a sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Document.parseHTMLUnsafe: TrustedHTML with a sanitizer config without effect throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Document.parseHTMLUnsafe: TrustedHTML with a sanitizer in TrustedHTMLParserOptions is allowed
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Document.parseHTMLUnsafe: TrustedHTML with an empty sanitizer config is allowed
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Document.parseHTMLUnsafe: TrustedHTML with runScripts true and an empty sanitizer config is allowed, as runScripts is not an option
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Document.parseHTMLUnsafe: TrustedHTML with the "default" sanitizer preset throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Document.parseHTMLUnsafe: string with a sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.appendHTMLUnsafe: TrustedHTML with a Sanitizer throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.appendHTMLUnsafe: TrustedHTML with a sanitizer config and runScripts false throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.appendHTMLUnsafe: TrustedHTML with a sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.appendHTMLUnsafe: TrustedHTML with a sanitizer config without effect throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.appendHTMLUnsafe: TrustedHTML with runScripts true and an empty sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.appendHTMLUnsafe: TrustedHTML with runScripts true throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.appendHTMLUnsafe: TrustedHTML with the "default" sanitizer preset throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.appendHTMLUnsafe: string with a sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.prependHTMLUnsafe: TrustedHTML with a Sanitizer throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.prependHTMLUnsafe: TrustedHTML with a sanitizer config and runScripts false throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.prependHTMLUnsafe: TrustedHTML with a sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.prependHTMLUnsafe: TrustedHTML with a sanitizer config without effect throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.prependHTMLUnsafe: TrustedHTML with runScripts true and an empty sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.prependHTMLUnsafe: TrustedHTML with runScripts true throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.prependHTMLUnsafe: TrustedHTML with the "default" sanitizer preset throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.prependHTMLUnsafe: string with a sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.setHTMLUnsafe: TrustedHTML with a Sanitizer throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.setHTMLUnsafe: TrustedHTML with a sanitizer config and runScripts false throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.setHTMLUnsafe: TrustedHTML with a sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.setHTMLUnsafe: TrustedHTML with a sanitizer config without effect throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.setHTMLUnsafe: TrustedHTML with runScripts true and an empty sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.setHTMLUnsafe: TrustedHTML with runScripts true in TrustedHTMLParserOptions is allowed
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.setHTMLUnsafe: TrustedHTML with runScripts true throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.setHTMLUnsafe: TrustedHTML with the "default" sanitizer preset throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Element.setHTMLUnsafe: string with a sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.afterHTMLUnsafe: TrustedHTML with a Sanitizer throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.afterHTMLUnsafe: TrustedHTML with a sanitizer config and runScripts false throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.afterHTMLUnsafe: TrustedHTML with a sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.afterHTMLUnsafe: TrustedHTML with a sanitizer config without effect throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.afterHTMLUnsafe: TrustedHTML with runScripts true and an empty sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.afterHTMLUnsafe: TrustedHTML with runScripts true throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.afterHTMLUnsafe: TrustedHTML with the "default" sanitizer preset throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.afterHTMLUnsafe: string with a sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.beforeHTMLUnsafe: TrustedHTML with a Sanitizer throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.beforeHTMLUnsafe: TrustedHTML with a sanitizer config and runScripts false throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.beforeHTMLUnsafe: TrustedHTML with a sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.beforeHTMLUnsafe: TrustedHTML with a sanitizer config without effect throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.beforeHTMLUnsafe: TrustedHTML with runScripts true and an empty sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.beforeHTMLUnsafe: TrustedHTML with runScripts true throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.beforeHTMLUnsafe: TrustedHTML with the "default" sanitizer preset throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.beforeHTMLUnsafe: string with a sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.replaceWithHTMLUnsafe: TrustedHTML with a Sanitizer throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.replaceWithHTMLUnsafe: TrustedHTML with a sanitizer config and runScripts false throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.replaceWithHTMLUnsafe: TrustedHTML with a sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.replaceWithHTMLUnsafe: TrustedHTML with a sanitizer config without effect throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.replaceWithHTMLUnsafe: TrustedHTML with runScripts true and an empty sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.replaceWithHTMLUnsafe: TrustedHTML with runScripts true throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.replaceWithHTMLUnsafe: TrustedHTML with the "default" sanitizer preset throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: Node.replaceWithHTMLUnsafe: string with a sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.appendHTMLUnsafe: TrustedHTML with a Sanitizer throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.appendHTMLUnsafe: TrustedHTML with a sanitizer config and runScripts false throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.appendHTMLUnsafe: TrustedHTML with a sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.appendHTMLUnsafe: TrustedHTML with a sanitizer config without effect throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.appendHTMLUnsafe: TrustedHTML with runScripts true and an empty sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.appendHTMLUnsafe: TrustedHTML with runScripts true throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.appendHTMLUnsafe: TrustedHTML with the "default" sanitizer preset throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.appendHTMLUnsafe: string with a sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.prependHTMLUnsafe: TrustedHTML with a Sanitizer throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.prependHTMLUnsafe: TrustedHTML with a sanitizer config and runScripts false throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.prependHTMLUnsafe: TrustedHTML with a sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.prependHTMLUnsafe: TrustedHTML with a sanitizer config without effect throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.prependHTMLUnsafe: TrustedHTML with runScripts true and an empty sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.prependHTMLUnsafe: TrustedHTML with runScripts true throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.prependHTMLUnsafe: TrustedHTML with the "default" sanitizer preset throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.prependHTMLUnsafe: string with a sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.setHTMLUnsafe: TrustedHTML with a Sanitizer throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.setHTMLUnsafe: TrustedHTML with a sanitizer config and runScripts false throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.setHTMLUnsafe: TrustedHTML with a sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.setHTMLUnsafe: TrustedHTML with a sanitizer config without effect throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.setHTMLUnsafe: TrustedHTML with runScripts true and an empty sanitizer config throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.setHTMLUnsafe: TrustedHTML with runScripts true in TrustedHTMLParserOptions is allowed
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.setHTMLUnsafe: TrustedHTML with runScripts true throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.setHTMLUnsafe: TrustedHTML with the "default" sanitizer preset throws
+Fail sanitizer-api/trustedhtml-unvetted-parser-options.html :: ShadowRoot.setHTMLUnsafe: string with a sanitizer config throws

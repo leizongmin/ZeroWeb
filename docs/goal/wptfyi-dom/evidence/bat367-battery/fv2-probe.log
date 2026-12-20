@@ -1,0 +1,18 @@
+bash tests/wpt-runner/scripts/fetch-dom-subset.sh
+  dom/nodes/Document-createElement-namespace-tests: 已含 .html 用例，跳过 API 列目录（FORCE=1 可强制重列）
+  dom/nodes: 已含 .html 用例，跳过 API 列目录（FORCE=1 可强制重列）
+  dom/events: 已含 .html 用例，跳过 API 列目录（FORCE=1 可强制重列）
+  dom/collections: 已含 .html 用例，跳过 API 列目录（FORCE=1 可强制重列）
+  dom/traversal: 已含 .html 用例，跳过 API 列目录（FORCE=1 可强制重列）
+  dom/ranges: 已含 .html 用例，跳过 API 列目录（FORCE=1 可强制重列）
+  dom/ranges/tentative: 已含 .html 用例，跳过 API 列目录（FORCE=1 可强制重列）
+  dom/abort: 已含 .html 用例，跳过 API 列目录（FORCE=1 可强制重列）
+  dom/lists: 已含 .html 用例，跳过 API 列目录（FORCE=1 可强制重列）
+  dom: 已含 .html 用例，跳过 API 列目录（FORCE=1 可强制重列）
+  html/browsers/the-window-object/named-access-on-the-window-object: 已含 .html 用例，跳过 API 列目录（FORCE=1 可强制重列）
+DOM testharness subset ready (10 dirs, WPT 92cf24df3e2ae47139c3c9b94fc05fb6ba369225)
+rustc -O scripts/test-guard.rs -o target/test-guard
+cargo build --release --bin zero-wpt-runner
+./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit 300 -- ./target/release/zero-wpt-runner testharness-dom zz-bat367-pi-probe
+Fail dom/zz-bat367-pi-probe.html :: zz probe: PI setAttribute record multiplicity (parser-created)
+  assert_true: PROBE records=1 detail=[[0,"characterData","same","null","a=\"b\" x=\"yy2\""]] piData=a="b" x="yy2" expected true got false

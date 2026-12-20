@@ -1,0 +1,9 @@
+   Compiling zero-product-version v0.1.0 (/home/lei/work/ZeroWeb-3/crates/product-version)
+   Compiling zero-style-system v0.1.0 (/home/lei/work/ZeroWeb-3/crates/style-system)
+   Compiling zero-net v0.1.0 (/home/lei/work/ZeroWeb-3/crates/net)
+   Compiling zero-layout-engine v0.1.0 (/home/lei/work/ZeroWeb-3/crates/layout-engine)
+   Compiling zero-engine v0.1.0 (/home/lei/work/ZeroWeb-3/crates/engine)
+   Compiling zero-page-runtime v0.1.0 (/home/lei/work/ZeroWeb-3/crates/page-runtime)
+   Compiling zero-webview v0.1.0 (/home/lei/work/ZeroWeb-3/crates/webview)
+   Compiling zero-wpt-runner v0.1.0 (/home/lei/work/ZeroWeb-3/tests/wpt-runner)
+    Finished `release` profile [optimized] target(s) in 1m 17s

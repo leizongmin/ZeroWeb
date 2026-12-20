@@ -1,0 +1,9 @@
+K400 CHAIN [a] START 2026-12-16T13:49:16+08:00 pid=608723
+bin=802b3dd3203f0ed1cde7a022daa35657 HEAD=521dd262a8d1c79cbdcdf9d01925b5261bcce635 dirty=13
+== sanitizer-api leg ==
+sanitizer-api rc=1 2026-12-16T13:55:20+08:00 P=3358 F=81 T=11
+== domparsing leg ==
+domparsing rc=1 2026-12-16T13:56:52+08:00 P=3304 F=163 T=2
+== trusted-types leg ==
+trusted-types rc=1 2026-12-16T14:06:19+08:00 P=2946 F=26 T=74
+K400 CHAIN [a] DONE 2026-12-16T14:06:19+08:00

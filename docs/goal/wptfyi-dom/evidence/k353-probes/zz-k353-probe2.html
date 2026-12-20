@@ -1,0 +1,55 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>k353 probe2: host channel bisection for qS [id]/:not faces</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<div id=log></div>
+<div id="d1">
+  <span id="s1"></span>
+  <span id="s2" class="foo"></span>
+  <span id="s3"></span>
+</div>
+<script>
+"use strict";
+// Layer bisection: page-visible qS vs host callbacks (__zw_query_match = doc-level
+// first-match channel; _sub = subtree; __zw_query_all = doc-level all-match).
+test(() => {
+  const d = document.getElementById("d1");
+  const out = [];
+  out.push("pageQsSub=" + (d.querySelector("[id]") ? d.querySelector("[id]").id : "null"));
+  out.push("hostSub=" + JSON.stringify(__zw_query_match_sub("#d1", "[id]")));
+  out.push("hostDoc=" + JSON.stringify(__zw_query_match("[id]")));
+  out.push("hostAllSub=" + JSON.stringify(__zw_query_all_sub("#d1", "[id]")));
+  out.push("hostAllDoc=" + JSON.stringify(__zw_query_all("[id]")));
+  assert_true(false, "D1 bisect: " + out.join(" ; "));
+}, "b1 [id] layer bisect");
+
+test(() => {
+  const d = document.getElementById("d1");
+  const out = [];
+  out.push("pageQsSub=" + (d.querySelector(":not([class])") ? d.querySelector(":not([class])").id : "null"));
+  out.push("hostSub=" + JSON.stringify(__zw_query_match_sub("#d1", ":not([class])")));
+  out.push("hostDoc=" + JSON.stringify(__zw_query_match(":not([class])")));
+  out.push("hostAllSub=" + JSON.stringify(__zw_query_all_sub("#d1", ":not([class])")));
+  assert_true(false, "D2a bisect: " + out.join(" ; "));
+}, "b2 :not([class]) layer bisect");
+
+test(() => {
+  const d = document.getElementById("d1");
+  const out = [];
+  out.push("pageQsSub=" + (d.querySelector(":not(.foo)") ? d.querySelector(":not(.foo)").id : "null"));
+  out.push("hostSub=" + JSON.stringify(__zw_query_match_sub("#d1", ":not(.foo)")));
+  out.push("hostDoc=" + JSON.stringify(__zw_query_match(":not(.foo)")));
+  out.push("hostAllSub=" + JSON.stringify(__zw_query_all_sub("#d1", ":not(.foo)")));
+  assert_true(false, "D2b bisect: " + out.join(" ; "));
+}, "b3 :not(.foo) layer bisect");
+
+test(() => {
+  // matches channel for contrast (engine eval known-good from probe1 p3/p6)
+  const s1 = document.getElementById("s1");
+  const out = [];
+  out.push("pageMatchesId=" + s1.matches("[id]"));
+  out.push("pageMatchesNot=" + s1.matches(":not([class])"));
+  assert_true(false, "matches contrast: " + out.join(" ; "));
+}, "b4 matches contrast");
+</script>

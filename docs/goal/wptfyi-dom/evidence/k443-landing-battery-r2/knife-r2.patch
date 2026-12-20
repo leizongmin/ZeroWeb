@@ -1,0 +1,347 @@
+diff --git a/crates/dom/src/query.rs b/crates/dom/src/query.rs
+index 4096be4e2..23dc4eb46 100644
+--- a/crates/dom/src/query.rs
++++ b/crates/dom/src/query.rs
+@@ -1280,9 +1280,29 @@ fn tokenize_combinators(s: &str) -> Vec<(&str, Combinator)> {
+                 // ——querySelector 元素定位空壳（attributes.html Entities 案 class 值
+                 // "a>b" 形元素 getElementsByTagName 产物丢属性）。`\x` 两字节均段内
+                 // 普通字符；悬挂 `\`（串尾）只计自身，段尾成分解析 None 拒语义不变。
++                // k443r2：hex 升级——`\` + hex(1-6) 后的可选单个尾随空白属转义序列
++                // 本体（css-syntax §4.3.7 consume escaped code point），不作组合器
++                // 空白边界。旧简形只跳 1 字节，`#sp\61\tc\65\fs` 的 `\61` 尾随 TAB
++                // 被当后代边界劈分——单 compound 错拆两段、段2 落 tag 校验拒 0x0C
++                // → SyntaxError 误抛（escapes 页 TAB 形）。CRLF 形零扰动：`\65` 吞
++                // CR 后 LF 仍是边界，段界与旧简形恒等（消费语义与 unescape_css_string
++                // 一致——单码点）。
+                 last_was_segment_char = true;
+                 if i + 1 < len {
+                     i += 1;
++                    if bytes[i].is_ascii_hexdigit() {
++                        let mut n = 1;
++                        while i + 1 < len && n < 6 && bytes[i + 1].is_ascii_hexdigit() {
++                            i += 1;
++                            n += 1;
++                        }
++                        if matches!(
++                            bytes.get(i + 1),
++                            Some(b' ') | Some(b'\t') | Some(b'\r') | Some(b'\n') | Some(0x0C)
++                        ) {
++                            i += 1;
++                        }
++                    }
+                 }
+             }
+             b'>' | b'+' | b'~' if depth == 0 => {
+@@ -2575,6 +2595,73 @@ pub fn parse_simple_selector(selector: &str) -> Option<SimpleSelector> {
+     parse_simple_selector_ctx(selector, ValidMode::Query, ShadowSuffix::Free).map(|(s, _)| s)
+ }
+ 
++/// k443（wptfyi-dom 簇③）：类型选择器组件 ident 文法校验（css-syntax-3 §4.3.3
++/// ident-token）。旧实现把复合段「首个 `#.[:` 之前的全部字符」直接当 tag 名不
++/// 校验——注释形选择器（前导 `//`、裸 `(...)`、孤立 `//` 段）整段解析成垃圾 tag
++/// 全部放行，WPT ParentNode-querySelector-invalid-comment-like（jsdom#1214 回归
++/// 页，querySelector/querySelectorAll/matches 三面对
++/// `" //MAIN MENU - (used …) // #id"` 应抛 SyntaxError）恒不抛。universal `*`
++/// （`*`／`*|*` 经 ns 前缀剥离后的形态）非 ident 但合法，显式放行；`\` 转义面
++/// 按 escape 序列消费（k443r2 订正——见函数体内注）。
++fn selector_tag_ident_ok(raw: &str) -> bool {
++    if raw == "*" {
++        return true;
++    }
++    let ident_start = |c: u8| c.is_ascii_alphabetic() || c == b'_' || c == b'\\' || c >= 0x80;
++    let ident_char = |c: u8| ident_start(c) || c.is_ascii_digit() || c == b'-';
++    let b = raw.as_bytes();
++    let mut i = 0;
++    if b[i] == b'-' {
++        i += 1;
++        // `-` 后须 ident-start 或第二个 `-`（`--…` 双连字符前缀形；`-0a` 单 `-`
++        // 后数字非法）。
++        if i >= b.len() || (b[i] != b'-' && !ident_start(b[i])) {
++            return false;
++        }
++    } else if !ident_start(b[i]) {
++        return false;
++    }
++    // k443r2：escape 序列消费扫描——`\` + hex(1-6)＋可选单个尾随空白，或 `\` +
++    // 非 hex 单字符（css-syntax-3 §4.3.7）。旧版逐字节白名单把合法 escape 序列
++    //（如 qSA-escapes 的 `c\65<FF>s`——hex 尾随 FF 是合法终结空白）与铸造端
++    // escape_css_ident 产物 `x\<` 逐字节落非 ident_char 误拒——前者 SyntaxError
++    // 误抛、后者 adoptNode `x<` 元素唯一选择器（unique_selector→find_by_selector
++    // 反查链）断链。串尾悬挂 `\` 按 EOF→U+FFFD 仍合法（css-syntax §4.3.7）。
++    while i < b.len() {
++        let c = b[i];
++        if c == b'\\' {
++            i += 1;
++            if i >= b.len() {
++                break;
++            }
++            if b[i].is_ascii_hexdigit() {
++                let mut n = 0;
++                while i < b.len() && n < 6 && b[i].is_ascii_hexdigit() {
++                    i += 1;
++                    n += 1;
++                }
++                // 尾随空白集与 unescape_css_string 消费臂一致（space/TAB/LF/CR/FF）。
++                if i < b.len() && matches!(b[i], b' ' | b'\t' | b'\r' | b'\n' | 0x0C) {
++                    i += 1;
++                }
++            } else {
++                // 非 hex 简形：`\ ` 解码出空白字面——tag 组件含空白非 ident（k443
++                // 既钉口径 `\ A` 拒，css ident-token 的字面空白解码值不作组成）。
++                if matches!(b[i], b' ' | b'\t' | b'\r' | b'\n' | 0x0C) {
++                    return false;
++                }
++                i += 1;
++            }
++            continue;
++        }
++        if !ident_char(c) {
++            return false;
++        }
++        i += 1;
++    }
++    true
++}
++
+ /// [`parse_simple_selector`] 的状态机版本——k132 selector-validity 刀：`mode`
+ /// 定伪类实参判定模式、`entry` 定复合选择器内影子伪元素后缀状态（复合选择器
+ /// 起点恒 [`ShadowSuffix::Free`]；`::slotted()` 实参递归同起点）。返回
+@@ -2619,7 +2706,16 @@ fn parse_simple_selector_ctx(
+             let (raw, kind) = strip_ns(&rest[..pos]);
+             result.ns_kind = kind;
+             if !raw.is_empty() {
+-                result.tag = Some(raw.to_string());
++                // k443：tag 组件按 ident 文法拒（[`selector_tag_ident_ok`]——垃圾
++                // tag 形注释选择器在此判非法）。
++                if !selector_tag_ident_ok(raw) {
++                    return None;
++                }
++                // k443r2：tag 匹配端 unescape——ID/class 臂（2693/2705 同款）已按
++                // css 语义反解，tag 臂原存 raw 使铸造端 `escape_css_ident` 产物
++                //（`x\<`）与 local_name `x<` 比较恒 miss。常规 ident tag unescape
++                // 恒等，零行为变化。
++                result.tag = Some(unescape_css_ident(raw));
+             }
+         } else {
+             // 段首即特殊字符——ns 前缀可能在 `*|` 后（`*|div` 的 find 命中 0 因 `*` 非
+@@ -2631,7 +2727,12 @@ fn parse_simple_selector_ctx(
+         let (raw, kind) = strip_ns(rest);
+         result.ns_kind = kind;
+         if !raw.is_empty() {
+-            result.tag = Some(raw.to_string());
++            // k443：同上——tag 组件 ident 文法拒。
++            if !selector_tag_ident_ok(raw) {
++                return None;
++            }
++            // k443r2：同上——匹配端 unescape。
++            result.tag = Some(unescape_css_ident(raw));
+         }
+         return Some((result, entry));
+     }
+@@ -2862,6 +2963,55 @@ mod tests {
+         }
+     }
+ 
++    // k443（wptfyi-dom 簇③）：类型选择器组件 ident 文法——注释形选择器判非法
++    //（jsdom#1214 回归页 ParentNode-querySelector-invalid-comment-like 的
++    // querySelector/querySelectorAll/matches 三面）；既有合法 tag/universal/
++    // ns 剥离形零回归。
++    #[test]
++    fn zz_k443_tag_ident_validity() {
++        assert!(!selector_is_valid(
++            " //MAIN MENU - (used to keep mobile menu options hidden) // \
++             #tncms-region-nav-main-nav-right-nav"
++        ));
++        for bad in ["//MAIN", "(used)", "hidden)", "//", "-", "-0a", "0a", "\\ A"] {
++            assert!(!selector_is_valid(bad), "should be invalid: {bad:?}");
++        }
++        for ok in [
++            "div", "h1", "custom-el", "_x", "--x", "---", "a-b.c", "*", "*|*",
++            "|*", "|div", "*|div", "linearGradient", "日本語", "a\\.b",
++            "#i div", "div:hover",
++        ] {
++            assert!(selector_is_valid(ok), "should be valid: {ok:?}");
++        }
++    }
++
++    // k443r2：escape 序列消费——tag 组件与 tokenize 组合链切分的 hex 转义感知。
++    // WPT ParentNode-querySelector-escapes 的 `#sp\61\tc\65\fs`（TAB/FF 是 `\61`/
++    // `\65` hex escape 的尾随终结空白，非组合器边界——单 compound `#spaces`）旧版
++    // 被 tokenize 劈分＋tag 逐字节校验拒 0x0C 误抛 SyntaxError；铸造端 escape_css_ident
++    // 产物（异名元素唯一选择器 `x\<`）同族拒——adoptNode 'x<' 反查链断（NEW-F r1
++    // 双 REG）。`\<`/`\6` 拒面保持 k443 既钉口径（解码空白非 ident 组成）。
++    #[test]
++    fn zz_k443r2_escape_sequence_validity() {
++        for ok in [
++            "#sp\\61\tc\\65\u{c}s",
++            "#spac\\65\r\ns",
++            "x\\<",
++            "x\\3c",
++            "body > x\\<:nth-child(3)",
++            "a\\.b",
++            "\\g",
++            "\\-minus",
++            "#\\30 nextIsWhiteSpace",
++        ] {
++            assert!(selector_is_valid(ok), "should be valid: {ok:?}");
++            assert!(parse_selector_chain(ok).is_some(), "should parse: {ok:?}");
++        }
++        for bad in ["\\ A", "\\ b", "//MAIN"] {
++            assert!(!selector_is_valid(bad), "should be invalid: {bad:?}");
++        }
++    }
++
+     // R5272：复合伪类名字边界 + pragma-set default language 回落（WPT
+     // the-meta-element/http-equiv-and-name-2 钉定）——`<meta http-equiv=content-language
+     // content=de-DE>` 后 `:root:lang(de-DE)` 须命中 `<html>`。旧实现两处断链：
+diff --git a/crates/engine/src/js_dom_bridge.rs b/crates/engine/src/js_dom_bridge.rs
+index 4ddf55947..32a3dc524 100644
+--- a/crates/engine/src/js_dom_bridge.rs
++++ b/crates/engine/src/js_dom_bridge.rs
+@@ -1058,11 +1058,20 @@ enum StableSelParts {
+ 
+ impl StableSelParts {
+     /// 原格式选择器串（`escape_css_ident` 回环节点）。
++    ///
++    /// k443r2：tag 组件同走转义——旧版仅 Id/TagClass 的 id/class 转义、tag 臂裸拼，
++    /// 非合法 ident 的 tag（HTML 解析容忍的 `x<`、`:good:times:` 等异名元素）铸出
++    /// 裸串不可 parse，k443 tag 校验收紧后 unique_selector→find_by_selector 反查
++    /// 链断链（GEBT 产物回落 plain，parentNode 读 null——Document-adoptNode 'x<'
++    /// REG）。`escape_css_ident` 对常规 ident tag 恒等，常规面零串形变化；转义形
++    /// 经 query 端 escape 感知校验＋tag 匹配端 unescape 回环节点解码。
+     fn selector_string(&self) -> String {
+         match self {
+             Self::Id(id) => format!("#{}", escape_css_ident(id)),
+-            Self::TagClass(tag, class) => format!("{}.{}", tag, escape_css_ident(class)),
+-            Self::Tag(tag) => tag.clone(),
++            Self::TagClass(tag, class) => {
++                format!("{}.{}", escape_css_ident(tag), escape_css_ident(class))
++            }
++            Self::Tag(tag) => escape_css_ident(tag),
+         }
+     }
+ }
+@@ -1567,7 +1576,9 @@ fn structural_path_selector_ctx(doc: &Document, ctx: Option<UniqSelCtx>, node: N
+         match element_parent(doc, cur) {
+             Some(parent) => {
+                 let pos = element_child_index(doc, parent, cur)?;
+-                segments.push(format!("{tag}:nth-child({pos})"));
++                // k443r2：tag 同走转义（selector_string 同注）——结构路径段
++                // `x<:nth-child(N)` 旧裸拼串在 k443 tag 校验下不可 parse。
++                segments.push(format!("{}:nth-child({pos})", escape_css_ident(&tag)));
+                 if let Some(anchor) = ancestor_anchor_selector_ctx(doc, ctx, parent) {
+                     segments.reverse();
+                     return Some(format!("{anchor} > {}", segments.join(" > ")));
+@@ -1576,7 +1587,7 @@ fn structural_path_selector_ctx(doc: &Document, ctx: Option<UniqSelCtx>, node: N
+             }
+             None => {
+                 // 根元素（无元素父 = <html>）。
+-                segments.push(format!("{tag}:nth-child(1)"));
++                segments.push(format!("{}:nth-child(1)", escape_css_ident(&tag)));
+                 break;
+             }
+         }
+diff --git a/crates/engine/src/js_dom_shim/part04.js b/crates/engine/src/js_dom_shim/part04.js
+index f5c2cc89c..addc8e213 100644
+--- a/crates/engine/src/js_dom_shim/part04.js
++++ b/crates/engine/src/js_dom_shim/part04.js
+@@ -3921,15 +3921,53 @@
+             } else if (_plink && _plink.parentHandle) {
+               _pk = _makeProxy(null, _plink.parentHandle).childNodes;
+             }
++            // k443：反链缺席回落 proxy.parentNode——`_zwNodeParent` 记账不覆盖
++            // sel 父挂 handle 文本/注释子的流（R180 反链只记 plain 父；
++            // createTextNode+insertBefore 进 pending overlay，无反链写点）→
++            // 旧形 _pk 恒 null、prev/next 恒 null（WPT
++            // NonDocumentTypeChildNode-sibling-element Text/Comment 4F）。
++            // get trap `this` = handler 对象非 proxy（k48 注记）——须经
++            // _makeProxy 幂等取回 proxy 再读 parentNode（zz-k443-probe
++            // parentOk＋childNodes selfAt 实证该二读可用）。
++            if (!_pk) {
++              try {
++                var _pkFb = _makeProxy(sel, handle).parentNode;
++                if (_pkFb && _pkFb.childNodes) _pk = _pkFb.childNodes;
++              } catch (_e443pk) {}
++            }
+             if (_pk) {
+-              var _pkEls = [];
+-              for (var _pki = 0; _pki < _pk.length; _pki++) {
+-                if (_pk[_pki] && _pk[_pki].nodeType === 1) _pkEls.push(_pk[_pki]);
+-              }
++              // k443：全量子列表定位——旧形在 nodeType===1 过滤列表 `_pkEls` 内找
++              // 自身，而文本/注释子（NonDocumentTypeChildNode 语义主体）永不入列 →
++              // 自身 index 恒 -1、prev/next 恒 null（WPT
++              // NonDocumentTypeChildNode-sibling-element Text/Comment 4F）。改在
++              // 全量 `_pk` 定自身 index（_makeProxy 按 (sel,handle) 键记忆化，插入
++              // 返回的包装体与子列表条目同对象），向左/右扫最近元素子——元素自身
++              // 现行为等价（过滤列表序＝全量列表元素子序）。
++              // https://dom.spec.whatwg.org/#dom-nondocumenttypechildnode-previouselementsibling
+               var _pidx = -1;
+-              for (var _pj = 0; _pj < _pkEls.length; _pj++) { if (_pkEls[_pj] === _makeProxy(sel, handle)) { _pidx = _pj; break; } }
+-              if (prop === 'previousElementSibling') return _pidx > 0 ? _pkEls[_pidx - 1] : null;
+-              return _pidx >= 0 && _pidx < _pkEls.length - 1 ? _pkEls[_pidx + 1] : null;
++              for (var _pj = 0; _pj < _pk.length; _pj++) {
++                var _ck443 = _pk[_pj];
++                if (_ck443 === _makeProxy(sel, handle)) { _pidx = _pj; break; }
++                // k443：handle 键恒等回落——宿主快照回环（apply 后）按位置重物化
++                // 文本/注释包装体，同 __zwHandle 不同对象（zz-k443dbg dump
++                // 「1:3/x/__n5 selfH=__n5」实证）；对象恒等仅在 pending overlay
++                // 直返页包装体时成立。双键并取覆盖两域。
++                try {
++                  if (_ck443 && handle != null && _ck443.__zwHandle === handle) { _pidx = _pj; break; }
++                } catch (_e443id) {}
++              }
++              if (_pidx !== -1) {
++                if (prop === 'previousElementSibling') {
++                  for (var _pk2 = _pidx - 1; _pk2 >= 0; _pk2--) {
++                    if (_pk[_pk2] && _pk[_pk2].nodeType === 1) return _pk[_pk2];
++                  }
++                  return null;
++                }
++                for (var _pk3 = _pidx + 1; _pk3 < _pk.length; _pk3++) {
++                  if (_pk[_pk3] && _pk[_pk3].nodeType === 1) return _pk[_pk3];
++                }
++                return null;
++              }
+             }
+             return null;
+           }
+diff --git a/crates/engine/src/js_dom_shim/part06.js b/crates/engine/src/js_dom_shim/part06.js
+index 74102d79e..6eb9f0df7 100644
+--- a/crates/engine/src/js_dom_shim/part06.js
++++ b/crates/engine/src/js_dom_shim/part06.js
+@@ -10767,13 +10767,29 @@
+       // valid 列表 A·A（· 中位合法）。R135 的 HTML 宽容版对 createElement 保持（HTML parser
+       // 宽容性）。
+       var _r193NameStart = /^[A-Za-z_:\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}]$/u;
+-      var _r193NameChar = /^[A-Za-z0-9.\-:\u00B7\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}]$/u;
++      // k443\uFF1ANameChar \u8865 [#x0300-#x036F]\uFF08\u7EC4\u5408\u9644\u52A0\u7B26\uFF09\u4E0E [#x203F-#x2040]\uFF08\u203F\u2040\uFF09\u4E24
++      // \u533A\u95F4\uFF08XML \u00A72.3 NameChar ::= NameStartChar | "-" | "." | [0-9] | #xB7 |
++      // [#x0300-#x036F] | [#x203F-#x2040]\uFF09\u2014\u2014WPT valid \u5217\u8868 A\u0300/A\u203F \u6B64\u524D
++      // \u8BEF\u62D2\uFF08Document-createProcessingInstruction \u4E3B\u5931\u8D25\u6E90\u4E4B\u4E00\uFF09\u3002
++      var _r193NameChar = /^[A-Za-z0-9.\-:\u00B7\u0300-\u036F\u203F-\u2040\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}]$/u;
+       var _r193ValidName = function (nm) {
+         if (!nm) return false;
+-        var first = nm.charAt(0);
+-        if (!_r193NameStart.test(first)) return false;
+-        for (var ci = 1; ci < nm.length; ci++) {
+-          if (!_r193NameChar.test(nm.charAt(ci))) return false;
++        // k443\uFF1A\u7801\u70B9\u8FED\u4EE3\uFF08codePointAt + fromCodePoint \u8DE8\u6B65\uFF09\u2014\u2014charAt \u7801\u5143\u8FED\u4EE3\u628A
++        // \u661F\u7EC4\u9762\u4EE3\u7406\u5BF9\u5288\u6210\u4E24\u534A\uFF0C\u{10000}/\u{1F600}/\u{EFFFF} \u7B49 astral \u5408\u6CD5 Name
++        // \uFF08WPT valid \u5217\u8868\uFF09\u9996\u7801\u5143\u5B64\u7ACB\u9AD8\u4EE3\u7406 \uD800 \u4E24\u6B63\u5219\u5747\u4E0D\u8986\u76D6 \u2192 \u8BEF\u62D2\u3002\u5B64\u7ACB
++        // \u4EE3\u7406\uFF08invalid \u5217\u8868 \uD800 \u4E0E \u{F0000}/\u{10FFFF} \u7684\u9AD8\u534A\uFF09\u8FED\u4EE3\u4E3A\u5355\u7801\u5143
++        // U+D800/DB80/DBFF\uFF0C\u4ECD\u5728\u4E24\u6B63\u5219\u8986\u76D6\u5916 \u2192 \u4FDD\u6301\u62D2\u7EDD\u3002
++        var ci = 0;
++        var first = true;
++        while (ci < nm.length) {
++          var cp = String.fromCodePoint(nm.codePointAt(ci));
++          if (first) {
++            if (!_r193NameStart.test(cp)) return false;
++            first = false;
++          } else if (!_r193NameChar.test(cp)) {
++            return false;
++          }
++          ci += cp.length;
+         }
+         return true;
+       };

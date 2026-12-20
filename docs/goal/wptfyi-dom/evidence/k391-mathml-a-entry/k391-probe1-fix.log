@@ -1,0 +1,13 @@
+ZWRT-PAGE sanitizer-api/zz-k391-probe1.html
+Fail sanitizer-api/zz-k391-probe1.html :: P1 setHTML default math-a href+hreflang+type
+  assert_equals: expected "SENTINEL-P1" but got "<math><a href=\"https://example.com\" hreflang=\"en\" type=\"text/html\">x</a></math>"
+Fail sanitizer-api/zz-k391-probe1.html :: P2 setHTML default math-a xlink:href
+  assert_equals: expected "SENTINEL-P2" but got "<math><a>x</a></math>"
+Fail sanitizer-api/zz-k391-probe1.html :: P3 setHTML default math-a href+download+ping+target
+  assert_equals: expected "SENTINEL-P3" but got "<math><a href=\"https://example.com\">x</a></math>"
+Fail sanitizer-api/zz-k391-probe1.html :: P4 default get() a entries
+  assert_equals: expected "SENTINEL-P4" but got "[{\"name\":\"a\",\"namespace\":\"http://www.w3.org/1998/Math/MathML\",\"attributes\":[{\"name\":\"href\",\"namespace\":null},{\"name\":\"hreflang\",\"namespace\":null},{\"name\":\"type\",\"namespace\":null}]},{\"name\":\"a\",\"namespace\":\"http://www.w3.org/1999/xhtml\",\"attributes\":[{\"name\":\"href\",\"namespace\":null},{\"name\":\"hreflang\",\"namespace\":null},{\"name\":\"type\",\"namespace\":null}]},{\"name\":\"a\",\"namespace\":\"http://www.w3.org/2000/svg\",\"attributes\":[{\"name\":\"href\",\"namespace\":null},{\"name\":\"hreflang\",\"namespace\":null},{\"name\":\"type\",\"namespace\":null}]}]"
+Fail sanitizer-api/zz-k391-probe1.html :: P5 custom config mathml-a entry explicit
+  assert_equals: expected "SENTINEL-P5" but got "<math><a href=\"https://example.com\">x</a></math>"
+Fail sanitizer-api/zz-k391-probe1.html :: P6 unsafe math-a baseline parse form
+  assert_equals: expected "SENTINEL-P6" but got "<math><a href=\"https://example.com\" hreflang=\"en\">x</a></math>"

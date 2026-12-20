@@ -1,0 +1,548 @@
+//! ZeroWeb WebDriver 服务 — W3C WebDriver HTML 交互子集。
+//!
+//! 支持：
+//!   GET    /status                     Status
+//!   POST   /session                    New Session
+//!   GET    /session/{id}               Session capabilities 回读
+//!   DELETE /session/{id}               Delete Session
+//!   POST   /session/{id}/url           Navigate To
+//!   GET    /session/{id}/url           Get Current URL
+//!   POST   /session/{id}/back|forward|refresh
+//!   GET/POST /session/{id}/timeouts    Get/Set Timeouts
+//!   GET    /session/{id}/title         Get Title
+//!   GET    /session/{id}/source        Get Page Source
+//!   POST   /session/{id}/element       Find Element
+//!   POST   /session/{id}/elements      Find Elements（复数）
+//!   POST   /session/{id}/element/{ref}/click
+//!   POST   /session/{id}/element/{ref}/value
+//!   GET    /session/{id}/element/active
+//!   POST   /session/{id}/execute/sync
+//!
+//! 每个 session 持有独立 `zero-renderer` 子进程；页面操作经 automation IPC
+//! 在 live document 上执行。HTTP 服务保持零依赖、单线程和 loopback-only。
+//!
+//! 协议参考：https://w3c.github.io/webdriver/#protocol
+//! 用法：zero-webdriver --port 9515
+
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+
+mod session;
+
+use session::{Driver, DriverError, parse_webdriver_keys};
+
+// ── HTTP 最小实现（M0：无并发、单请求-响应）──
+
+struct HttpRequest {
+    method: String,
+    path: String,
+    body: Vec<u8>,
+}
+
+fn read_request(stream: &mut TcpStream) -> Option<HttpRequest> {
+    let mut buf = [0u8; 8192];
+    let mut data = Vec::new();
+    // 读到请求头结束（\r\n\r\n）——M0 只读一次（请求体小）
+    loop {
+        let n = stream.read(&mut buf).ok()?;
+        if n == 0 {
+            return None;
+        }
+        data.extend_from_slice(&buf[..n]);
+        if data.windows(4).any(|w| w == b"\r\n\r\n") {
+            break;
+        }
+        if data.len() > 1 << 20 {
+            return None; // 1MB 上限
+        }
+    }
+    let header_end = data.windows(4).position(|w| w == b"\r\n\r\n")? + 4;
+    let head = String::from_utf8_lossy(&data[..header_end]);
+    let mut lines = head.lines();
+    let request_line = lines.next()?.trim();
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next()?.to_string();
+    let path = parts.next()?.to_string();
+
+    // Content-Length
+    let mut content_length = 0usize;
+    for line in lines {
+        let lower = line.to_ascii_lowercase();
+        if let Some(v) = lower.strip_prefix("content-length:") {
+            content_length = v.trim().parse().unwrap_or(0);
+        }
+    }
+    if content_length > 1 << 20 {
+        return None;
+    }
+    let body = data[header_end..].to_vec();
+    let mut body = body;
+    while body.len() < content_length {
+        let n = stream.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        body.extend_from_slice(&buf[..n]);
+        if body.len() > 1 << 20 {
+            return None;
+        }
+    }
+    body.truncate(content_length);
+    Some(HttpRequest { method, path, body })
+}
+
+fn write_response(stream: &mut TcpStream, status: u16, reason: &str, body: &[u8]) {
+    let header = format!(
+        "HTTP/1.1 {status} {reason}\r\n\
+         Content-Type: application/json; charset=utf-8\r\n\
+         Content-Length: {}\r\n\
+         Access-Control-Allow-Origin: *\r\n\
+         Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n\
+         Access-Control-Allow-Headers: Content-Type\r\n\
+         Connection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(header.as_bytes());
+    let _ = stream.write_all(body);
+    let _ = stream.flush();
+}
+
+fn json_response(stream: &mut TcpStream, value: serde_json::Value) {
+    let body = serde_json::to_vec(&value).unwrap_or_default();
+    write_response(stream, 200, "OK", &body);
+}
+
+fn error_response(stream: &mut TcpStream, status: u16, reason: &str, message: &str) {
+    // https://w3c.github.io/webdriver/#errors — 错误响应必带 stacktrace（可为空串）。
+    let body = serde_json::json!({
+        "value": { "error": reason.to_lowercase(), "message": message, "stacktrace": "" }
+    });
+    let body = serde_json::to_vec(&body).unwrap_or_default();
+    write_response(stream, status, reason, &body);
+}
+
+/// WebDriver 元素引用键（规范固定值）。
+const ELEMENT_KEY: &str = "element-6066-11e4-a52e-4f735466cecf";
+
+fn driver_error_response(stream: &mut TcpStream, error: DriverError) {
+    // https://w3c.github.io/webdriver/#processing-model — 错误码到 HTTP 状态映射：
+    // timeout → 408，invalid argument → 400，会话/元素类 → 404，其余 → 500。
+    let status = match error.code {
+        "invalid argument" => 400,
+        "timeout" => 408,
+        "no such session" | "no such element" | "stale element reference" => 404,
+        _ => 500,
+    };
+    error_response(stream, status, error.code, &error.message);
+}
+
+// ── 端点路由 ──
+
+fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream) {
+    let path = req.path.trim_end_matches('/');
+
+    // 路径解析：/session 与 /session/{id}/xxx
+    let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+
+    match (req.method.as_str(), segments.as_slice()) {
+        ("OPTIONS", _) => {
+            write_response(stream, 204, "No Content", b"");
+        }
+        // GET /status — Status。无需 session；ready = 服务可达（本实现 session 创建按需 spawn renderer）。
+        ("GET", ["status"]) => {
+            // https://w3c.github.io/webdriver/#status
+            json_response(
+                stream,
+                serde_json::json!({
+                    "value": {
+                        "ready": true,
+                        "message": "zero-webdriver is ready",
+                        "quit": null,
+                    }
+                }),
+            );
+        }
+        // POST /session — New Session
+        ("POST", ["session"]) => match driver.create_session() {
+            Ok(id) => {
+                json_response(
+                    stream,
+                    serde_json::json!({
+                        "value": {
+                            "sessionId": id,
+                            "capabilities": {
+                                "browserName": "zero-browser",
+                                "browserVersion": zero_product_version::VERSION,
+                            }
+                        }
+                    }),
+                );
+            }
+            Err(error) => driver_error_response(stream, error),
+        },
+        // POST /session/{id}/url — Navigate To
+        ("POST", ["session", id, "url"]) => {
+            let url = match serde_json::from_slice::<serde_json::Value>(&req.body) {
+                Ok(v) => v.get("url").and_then(|u| u.as_str()).unwrap_or("").to_string(),
+                Err(_) => String::new(),
+            };
+            if url.is_empty() {
+                error_response(stream, 400, "invalid argument", "missing url");
+                return;
+            }
+            match driver.navigate(id, &url) {
+                Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // GET /session/{id}/url — Get Current URL
+        ("GET", ["session", id, "url"]) => match driver.url(id) {
+            Ok(url) => json_response(stream, serde_json::json!({ "value": url })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // POST /session/{id}/back — Back
+        ("POST", ["session", id, "back"]) => match driver.go_back(id) {
+            Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // POST /session/{id}/forward — Forward
+        ("POST", ["session", id, "forward"]) => match driver.go_forward(id) {
+            Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // POST /session/{id}/refresh — Refresh
+        ("POST", ["session", id, "refresh"]) => match driver.refresh(id) {
+            Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // GET /session/{id}/timeouts — Get Timeouts
+        ("GET", ["session", id, "timeouts"]) => match driver.timeouts(id) {
+            Ok(timeouts) => json_response(
+                stream,
+                serde_json::json!({
+                    "value": {
+                        "script": timeouts.script.as_millis() as u64,
+                        "pageLoad": timeouts.page_load.as_millis() as u64,
+                        "implicit": timeouts.implicit.as_millis() as u64,
+                    }
+                }),
+            ),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // POST /session/{id}/timeouts — Set Timeouts（字段可选，只更新出现的字段）
+        ("POST", ["session", id, "timeouts"]) => {
+            let body = serde_json::from_slice::<serde_json::Value>(&req.body).unwrap_or_default();
+            let parse_ms = |key: &str| -> Result<Option<std::time::Duration>, String> {
+                match body.get(key) {
+                    None | Some(serde_json::Value::Null) => Ok(None),
+                    Some(value) => {
+                        let ms = value.as_u64().ok_or(format!("{key} must be a non-negative integer"))?;
+                        Ok(Some(std::time::Duration::from_millis(ms)))
+                    }
+                }
+            };
+            let (script, page_load, implicit) = match (parse_ms("script"), parse_ms("pageLoad"), parse_ms("implicit")) {
+                (Ok(script), Ok(page_load), Ok(implicit)) => (script, page_load, implicit),
+                (Err(message), _, _) | (_, Err(message), _) | (_, _, Err(message)) => {
+                    error_response(stream, 400, "invalid argument", &message);
+                    return;
+                }
+            };
+            match driver.set_timeouts(id, script, page_load, implicit) {
+                Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // GET /session/{id}/title — Get Title
+        ("GET", ["session", id, "title"]) => match driver.title(id) {
+            Ok(title) => json_response(stream, serde_json::json!({ "value": title })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // POST /session/{id}/element — Find Element。
+        ("POST", ["session", id, "element"]) => {
+            let body = serde_json::from_slice::<serde_json::Value>(&req.body).unwrap_or_default();
+            let using = body.get("using").and_then(|value| value.as_str()).unwrap_or("");
+            let selector = body.get("value").and_then(|value| value.as_str()).unwrap_or("");
+            if using != "css selector" {
+                error_response(stream, 400, "invalid argument", "only css selector is supported");
+                return;
+            }
+            match driver.find_element(id, selector.to_string()) {
+                Ok(reference) => {
+                    json_response(stream, serde_json::json!({ "value": { ELEMENT_KEY: reference } }));
+                }
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // POST /session/{id}/elements — Find Elements（复数；空匹配返回空数组）。
+        ("POST", ["session", id, "elements"]) => {
+            let body = serde_json::from_slice::<serde_json::Value>(&req.body).unwrap_or_default();
+            let using = body.get("using").and_then(|value| value.as_str()).unwrap_or("");
+            let selector = body.get("value").and_then(|value| value.as_str()).unwrap_or("");
+            if using != "css selector" {
+                error_response(stream, 400, "invalid argument", "only css selector is supported");
+                return;
+            }
+            match driver.find_elements(id, selector.to_string()) {
+                Ok(references) => {
+                    let items: Vec<serde_json::Value> = references
+                        .into_iter()
+                        .map(|reference| serde_json::json!({ ELEMENT_KEY: reference }))
+                        .collect();
+                    json_response(stream, serde_json::json!({ "value": items }));
+                }
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // GET /session/{id}/source — Get Page Source。
+        ("GET", ["session", id, "source"]) => match driver.page_source(id) {
+            Ok(source) => json_response(stream, serde_json::json!({ "value": source })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // GET /session/{id}/element/active — Get Active Element。
+        ("GET", ["session", id, "element", "active"]) => match driver.active_element(id) {
+            Ok(Some(reference)) => {
+                json_response(stream, serde_json::json!({ "value": { ELEMENT_KEY: reference } }));
+            }
+            Ok(None) => json_response(stream, serde_json::json!({ "value": null })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // POST /session/{id}/element/{ref}/click — Element Click。
+        ("POST", ["session", id, "element", reference, "click"]) => match driver.click_element(id, reference) {
+            Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // POST /session/{id}/element/{ref}/value — Element Send Keys。
+        ("POST", ["session", id, "element", reference, "value"]) => {
+            let body = serde_json::from_slice::<serde_json::Value>(&req.body).unwrap_or_default();
+            let text = body
+                .get("text")
+                .and_then(|value| value.as_str())
+                .map(str::to_string)
+                .or_else(|| {
+                    body.get("value").and_then(|value| {
+                        value
+                            .as_array()
+                            .map(|items| items.iter().filter_map(|item| item.as_str()).collect::<String>())
+                    })
+                })
+                .unwrap_or_default();
+            if text.len() > 64 * 1024 {
+                error_response(stream, 400, "invalid argument", "send keys payload exceeds 64 KiB");
+                return;
+            }
+            match driver.send_keys(id, reference, parse_webdriver_keys(&text)) {
+                Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // POST /session/{id}/execute/async — Execute Async Script（callback 调用为完成条件）。
+        ("POST", ["session", id, "execute", "async"]) => {
+            let body = serde_json::from_slice::<serde_json::Value>(&req.body).unwrap_or_default();
+            let script = body
+                .get("script")
+                .and_then(|value| value.as_str())
+                .unwrap_or("")
+                .to_string();
+            let arguments = body
+                .get("args")
+                .and_then(|value| value.as_array())
+                .cloned()
+                .unwrap_or_default();
+            if script.is_empty() {
+                error_response(stream, 400, "invalid argument", "missing script");
+                return;
+            }
+            if script.len() > 512 * 1024 {
+                error_response(stream, 400, "invalid argument", "script exceeds 512 KiB");
+                return;
+            }
+            match driver.execute_script_async(id, script, arguments) {
+                Ok(value) => json_response(stream, serde_json::json!({ "value": value })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // GET /session/{id}/element/{ref}/text — Get Element Text。
+        ("GET", ["session", id, "element", reference, "text"]) => match driver.element_text(id, reference) {
+            Ok(text) => json_response(stream, serde_json::json!({ "value": text })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // GET /session/{id}/element/{ref}/rect — Get Element Rect。
+        ("GET", ["session", id, "element", reference, "rect"]) => match driver.element_rect(id, reference) {
+            Ok(rect) => json_response(stream, serde_json::json!({ "value": rect })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // GET /session/{id}/element/{ref}/enabled — Is Element Enabled。
+        ("GET", ["session", id, "element", reference, "enabled"]) => match driver.element_enabled(id, reference) {
+            Ok(enabled) => json_response(stream, serde_json::json!({ "value": enabled })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // GET /session/{id}/element/{ref}/selected — Is Element Selected。
+        ("GET", ["session", id, "element", reference, "selected"]) => match driver.element_selected(id, reference) {
+            Ok(selected) => json_response(stream, serde_json::json!({ "value": selected })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // GET /session/{id}/element/{ref}/attribute/{name} — Get Element Attribute。
+        ("GET", ["session", id, "element", reference, "attribute", name]) => {
+            match driver.element_attribute(id, reference, (*name).to_string()) {
+                Ok(value) => json_response(stream, serde_json::json!({ "value": value })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // GET /session/{id}/element/{ref}/property/{name} — Get Element Property。
+        ("GET", ["session", id, "element", reference, "property", name]) => {
+            match driver.element_property(id, reference, (*name).to_string()) {
+                Ok(value) => json_response(stream, serde_json::json!({ "value": value })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // GET /session/{id}/element/{ref}/css/{name} — Get Element CSS Value。
+        ("GET", ["session", id, "element", reference, "css", name]) => {
+            match driver.element_css_value(id, reference, (*name).to_string()) {
+                Ok(value) => json_response(stream, serde_json::json!({ "value": value })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // POST /session/{id}/element/{ref}/clear — Element Clear。
+        ("POST", ["session", id, "element", reference, "clear"]) => match driver.clear_element(id, reference) {
+            Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // GET /session/{id}/window — 当前窗口句柄（单窗口架构）。
+        ("GET", ["session", id, "window"]) => match driver.window_handle(id) {
+            Ok(handle) => json_response(stream, serde_json::json!({ "value": handle })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // GET /session/{id}/screenshot — Take Screenshot（视口 PNG base64）。
+        ("GET", ["session", id, "screenshot"]) => match driver.screenshot(id) {
+            Ok(data) => json_response(stream, serde_json::json!({ "value": data })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // GET /session/{id}/window/handle
+        ("GET", ["session", id, "window", "handle"]) => match driver.window_handle(id) {
+            Ok(handle) => json_response(stream, serde_json::json!({ "value": handle })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // GET /session/{id}/window/handles
+        ("GET", ["session", id, "window", "handles"]) => match driver.window_handles(id) {
+            Ok(handles) => json_response(stream, serde_json::json!({ "value": handles })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // GET /session/{id}/window/rect — Window Rect。
+        ("GET", ["session", id, "window", "rect"]) => match driver.window_rect(id) {
+            Ok((x, y, width, height)) => json_response(
+                stream,
+                serde_json::json!({ "value": { "x": x, "y": y, "width": width, "height": height } }),
+            ),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // POST /session/{id}/window/rect — Set Window Rect（x/y 接受但忽略；宽高生效于视口）。
+        ("POST", ["session", id, "window", "rect"]) => {
+            let body = serde_json::from_slice::<serde_json::Value>(&req.body).unwrap_or_default();
+            let width = body.get("width").and_then(|v| v.as_u64()).unwrap_or(800) as u32;
+            let height = body.get("height").and_then(|v| v.as_u64()).unwrap_or(600) as u32;
+            match driver.set_window_rect(id, width, height) {
+                Ok(()) => json_response(
+                    stream,
+                    serde_json::json!({ "value": { "x": 0, "y": 0, "width": width, "height": height } }),
+                ),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // POST /session/{id}/window/maximize
+        ("POST", ["session", id, "window", "maximize"]) => match driver.maximize_window(id) {
+            Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // POST /session/{id}/window/fullscreen
+        ("POST", ["session", id, "window", "fullscreen"]) => match driver.fullscreen_window(id) {
+            Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // POST /session/{id}/execute/sync — Execute Script in the live page context。
+        ("POST", ["session", id, "execute", "sync"]) => {
+            let body = serde_json::from_slice::<serde_json::Value>(&req.body).unwrap_or_default();
+            let script = body
+                .get("script")
+                .and_then(|value| value.as_str())
+                .unwrap_or("")
+                .to_string();
+            let arguments = body
+                .get("args")
+                .and_then(|value| value.as_array())
+                .cloned()
+                .unwrap_or_default();
+            if script.is_empty() {
+                error_response(stream, 400, "invalid argument", "missing script");
+                return;
+            }
+            if script.len() > 512 * 1024 {
+                error_response(stream, 400, "invalid argument", "script exceeds 512 KiB");
+                return;
+            }
+            match driver.execute_script(id, script, arguments) {
+                Ok(value) => json_response(stream, serde_json::json!({ "value": value })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // GET /session/{id} — Get Session Capabilities（capabilities 回读）。
+        ("GET", ["session", id]) => match driver.session_exists(id) {
+            true => json_response(
+                stream,
+                serde_json::json!({
+                    "value": {
+                        "sessionId": id,
+                        "capabilities": {
+                            "browserName": "zero-browser",
+                            "browserVersion": zero_product_version::VERSION,
+                        }
+                    }
+                }),
+            ),
+            false => error_response(stream, 404, "no such session", "session not found"),
+        },
+        // DELETE /session/{id} — Delete Session
+        ("DELETE", ["session", id]) => {
+            if driver.delete_session(id) {
+                json_response(stream, serde_json::json!({ "value": null }));
+            } else {
+                error_response(stream, 404, "no such session", "session not found");
+            }
+        }
+        _ => error_response(stream, 404, "unknown command", &format!("{} {}", req.method, req.path)),
+    }
+}
+
+fn main() {
+    tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::INFO)
+        .with_writer(std::io::stderr)
+        .init();
+
+    let port: u16 = std::env::args()
+        .position(|a| a == "--port")
+        .and_then(|i| std::env::args().nth(i + 1))
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(9515);
+
+    let listener = TcpListener::bind(("127.0.0.1", port)).unwrap_or_else(|e| {
+        eprintln!("zero-webdriver: 绑定端口 {port} 失败: {e}");
+        std::process::exit(1);
+    });
+    tracing::info!("zero-webdriver 监听 127.0.0.1:{port}（live renderer automation）");
+
+    let mut driver = Driver::new().unwrap_or_else(|error| {
+        tracing::error!("zero-webdriver 初始化失败: {}", error.message);
+        std::process::exit(1);
+    });
+    for stream in listener.incoming() {
+        match stream {
+            Ok(mut stream) => {
+                if let Some(req) = read_request(&mut stream) {
+                    handle_request(&mut driver, &req, &mut stream);
+                }
+            }
+            Err(e) => tracing::warn!("连接错误: {e}"),
+        }
+    }
+}

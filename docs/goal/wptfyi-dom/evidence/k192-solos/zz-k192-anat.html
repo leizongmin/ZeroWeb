@@ -1,0 +1,34 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>k192 probe: holed collection anatomy</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+"use strict";
+// 安全落账（页面数组 push 在污染下被分流——index key setter 吞写）
+function _sp(arr, v) {
+  Object.defineProperty(arr, String(arr.length), { value: v, writable: true, enumerable: true, configurable: true });
+  return arr.length;
+}
+var _out = [];
+// t10 同款污染
+(function () {
+  var f = document.createElement('iframe');
+  document.body.append(f);
+  var w = f.contentWindow;
+  Object.defineProperty(w.Object.prototype, 1, { set: function () {} });
+  Object.defineProperty(w.EventTarget.prototype, 'b', { writable: false });
+  f.remove();
+})();
+
+var q = document.querySelectorAll('script');
+var tr = globalThis.__zw_k192trace || [];
+for (var i = 0; i < tr.length; i++) _sp(_out, 'tr[' + i + ']=' + String(tr[i]));
+_sp(_out, 'qSA len=' + q.length + ' okeys=' + JSON.stringify(Object.keys(q)));
+for (var j = 0; j < q.length; j++) _sp(_out, 'q[' + j + ']=' + String(j in q) + '/' + String(q[j] && q[j].tagName));
+var dS = document.scripts;
+_sp(_out, 'dS len=' + dS.length + ' okeys=' + (function () { try { return JSON.stringify(Object.keys(dS)); } catch (e) { return 'THROW:' + String((e && e.message) || e).slice(0, 50); } })());
+for (var k = 0; k < dS.length; k++) _sp(_out, 'dS[' + k + ']=' + String(k in dS) + '/' + String(dS[k] && dS[k].tagName));
+throw new Error('K192ANAT ' + String(_out.join(' ### ')).slice(0, 8000));
+</script>

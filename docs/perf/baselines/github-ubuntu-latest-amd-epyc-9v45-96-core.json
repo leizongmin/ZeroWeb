@@ -1,0 +1,705 @@
+{
+  "schema_version": 1,
+  "kind": "perf-baseline",
+  "platform_class": "github-ubuntu-latest-amd-epyc-9v45-96-core",
+  "cpu_model": "AMD EPYC 9V45 96-Core Processor",
+  "cpu_cores": 4,
+  "os": "linux",
+  "recorded_at": "2026-10-07",
+  "git_sha": "7e2093f26",
+  "run_config": {
+    "config_hash": "a3bd66703cd27bd2752673846b8199c4465a732a1b98816b4284499baf79ff1f",
+    "profile": "release"
+  },
+  "justification": "GB-20261007 平台基线 re-capture 扩围（用户批复）：9v45 池基线自 2026-09-18 auto-tighten 单样本后未重建，CI-GUARD 台账第 22/27/28 轮同池慢性 GATE FAIL（NEW=0，同日双池 A/B 排除代码回归）；报告=run 37524848597 head b2323f0e GATE FAIL 轮实测 benchmark_20261006_201434.json（suspect=false、errors=null、config_hash a3bd667 与原基线一致）；属重建基线非放宽阈值，budget 公式与 hard tier 不动，沿 GB-20260928 口径",
+  "budgets": {
+    "microbench_factor": 1.35,
+    "microbench_floor_ns": 1.0,
+    "page_factor": 1.15,
+    "page_constant_ms": 40.0,
+    "rss_factor": 1.20,
+    "rss_constant_mb": 128.0,
+    "hard_total_ms": 2000.0
+  },
+  "metrics": [
+    {
+      "id": "mb/zero-browser-shell/autocomplete_suggest_500history",
+      "p95": 100315.26223776223,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-browser-shell/bookmark_add_1000",
+      "p95": 97360.27149041435,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-browser-shell/download_manager_100",
+      "p95": 10335.147286023277,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-browser-shell/history_search_1k",
+      "p95": 11.283797394181718,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-browser-shell/tab_creation_100",
+      "p95": 4526.8,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-canvas/fill_rect_1000",
+      "p95": 4479352.95,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-canvas/path_ops_1000_segments",
+      "p95": 6430.118598382749,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-canvas/save_restore_100_deep",
+      "p95": 27315.824233716474,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-canvas/stroke_rect_1000",
+      "p95": 3472617.6,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-canvas/transform_chain_100",
+      "p95": 14227.94712153518,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-css-parser/complex_selector_parse_100",
+      "p95": 245776.5,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-css-parser/css_parse_100kb",
+      "p95": 1450112.59375,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-css-parser/css_parse_by_size/rules/100",
+      "p95": 220237.59292929294,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-css-parser/css_parse_by_size/rules/1000",
+      "p95": 2223073.4285714286,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-css-parser/css_parse_by_size/rules/500",
+      "p95": 1096704.357142857,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-css-parser/css_parse_by_size/rules/5000",
+      "p95": 10865365.857142856,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-css-parser/tokenizer_1000_rules",
+      "p95": 928085.3980263158,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-dom/dom/batch_append_child_1000",
+      "p95": 228850.30396825398,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-dom/dom/get_element_by_id_indexed",
+      "p95": 3.4772857434615467,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-dom/dom/get_elements_by_tag_name_1000",
+      "p95": 6088.826235093697,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-dom/dom/parse_html_nested_50",
+      "p95": 21504.63645099295,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-dom/dom/parse_html_wide_5000",
+      "p95": 4196727.402777778,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-dom/dom/query_selector_1000_elements_by_class",
+      "p95": 202.54027344906854,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-dom/dom/query_selector_1000_elements_by_id",
+      "p95": 7440.421773347324,
+      "tier": "budget",
+      "tightened_at": "2026-10-07T20:47:49Z"
+    },
+    {
+      "id": "mb/zero-dom/dom/query_selector_1000_elements_by_tag",
+      "p95": 184.8008721559661,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-dom/dom/tree_construction_10k_nodes",
+      "p95": 9653130.363636363,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-engine/compositing_layer_analysis_200",
+      "p95": 54104.904905660376,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-engine/dirty_tracking/mark_100_nodes_and_merge",
+      "p95": 1682.0507755072038,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-engine/end_to_end_pipeline",
+      "p95": 232829.40967741935,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-engine/medium_complexity_page/first_paint",
+      "p95": 1237063.4010416667,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-engine/medium_complexity_page/incremental_vs_full",
+      "p95": 2493282.287878788,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-engine/paint_complex_page_500_elements",
+      "p95": 538001.853909465,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-engine/paint_simple_page_100_elements",
+      "p95": 107086.48955223881,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-host-runtime/create_100_window_configs",
+      "p95": 4274.222550776583,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-host-runtime/host_runtime_new",
+      "p95": 9.573593109816686,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-host-runtime/window_config_builder_chain",
+      "p95": 7.154750649077784,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-host-runtime/window_config_default",
+      "p95": 1.1579349771904983,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-layout-engine/block_layout_1000_elements",
+      "p95": 2940161.933333333,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-layout-engine/deep_nesting_50_levels",
+      "p95": 210499.84321475626,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-layout-engine/flex_layout_1000_elements",
+      "p95": 2689848.8333333335,
+      "tier": "budget",
+      "tightened_at": "2026-10-07T20:47:49Z"
+    },
+    {
+      "id": "mb/zero-layout-engine/grid_layout_100_elements",
+      "p95": 284192.6916221034,
+      "tier": "budget"
+    },
+    {
+      "id": "mb/zero-layout-engine/incremental_layout",
+      "p95": 2812239.8981481483,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-layout-engine/wide_tree_500_children",
+      "p95": 210724.51633986927,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-net/cookie_parse",
+      "p95": 181.98249239708124,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-net/navigation_navigate",
+      "p95": 94.96997285623875,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-net/parse_url",
+      "p95": 209.9900917965904,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-protocol/ipc_deserialize_10000",
+      "p95": 748182.6725146199,
+      "tier": "budget",
+      "tightened_at": "2026-10-07T20:47:49Z"
+    },
+    {
+      "id": "mb/zero-protocol/ipc_large_message_serialize_1000",
+      "p95": 371682.05384615384,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-protocol/ipc_roundtrip_10000",
+      "p95": 615320.1242236025,
+      "tier": "budget"
+    },
+    {
+      "id": "mb/zero-protocol/ipc_serialize_10000",
+      "p95": 179371.88744588743,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-render-foundation/damage_tracker/add_damage/100",
+      "p95": 929.3350386288386,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-render-foundation/damage_tracker/add_damage/1000",
+      "p95": 13935.87896053363,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-render-foundation/damage_tracker/add_damage/500",
+      "p95": 5778.528124022696,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-render-foundation/damage_tracker/damage_all",
+      "p95": 1.1305262207924658,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-render-foundation/frame_buffer/clear_1080p",
+      "p95": 918814.46875,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-render-foundation/full_scene/raster_1500_fills_1080p",
+      "p95": 4019948.2666666666,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-render-foundation/glyph_cache/insert",
+      "p95": 24906.406622788974,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-render-foundation/primitives/build_1000_fills",
+      "p95": 2486.1343433841257,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-script-sandbox/es_module_simple_export",
+      "p95": 149843.37800687287,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-script-sandbox/es_module_with_import",
+      "p95": 153195.94035087718,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-script-sandbox/execute_json_object",
+      "p95": 147208.80989583334,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-script-sandbox/execute_loop_1k",
+      "p95": 206103.16666666666,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-script-sandbox/execute_simple_expression",
+      "p95": 145399.89880952382,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-script-sandbox/execute_string_ops",
+      "p95": 147540.5,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-script-sandbox/sandbox_creation",
+      "p95": 952301.2644230769,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-script-sandbox/sandbox_with_config",
+      "p95": 926514.2708333334,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-script-sandbox/worker_create_terminate",
+      "p95": 2490920.5,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-security/cors_check_1000",
+      "p95": 43979.30930930931,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-security/csp_parse_1000",
+      "p95": 412471.6085714286,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-security/csp_resource_check_1000",
+      "p95": 122004.32773109243,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-security/origin_parse_1000",
+      "p95": 196493.4560185185,
+      "tier": "budget",
+      "tightened_at": "2026-10-07T20:47:49Z"
+    },
+    {
+      "id": "mb/zero-security/same_origin_check_1000",
+      "p95": 1130.1798269760127,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-storage/indexeddb_write_100",
+      "p95": 26429.340303308825,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-storage/local_storage_read_1000",
+      "p95": 38585.31351521842,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-storage/local_storage_write_1000",
+      "p95": 123686.85936285937,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-style-system/cascade/declarations/10",
+      "p95": 1440.561621845085,
+      "tier": "budget",
+      "tightened_at": "2026-10-07T20:47:49Z"
+    },
+    {
+      "id": "mb/zero-style-system/cascade/declarations/100",
+      "p95": 6662.744565578674,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-style-system/cascade/declarations/50",
+      "p95": 3968.345564850664,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-style-system/cascade/declarations/500",
+      "p95": 27336.460676125414,
+      "tier": "budget",
+      "tightened_at": "2026-10-07T20:47:49Z"
+    },
+    {
+      "id": "mb/zero-style-system/compute_styles_200_elements",
+      "p95": 7932448,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-style-system/compute_styles_50_elements",
+      "p95": 1581440.6166666667,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-style-system/computed_style_default",
+      "p95": 151.26257535745472,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-style-system/selector_matching_100_elements",
+      "p95": 5370.519161166702,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-wasm-sandbox/wasm_call_add_i32_1000",
+      "p95": 102205.36690140844,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-wasm-sandbox/wasm_factorial_100_calls",
+      "p95": 41181.06939356939,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-wasm-sandbox/wasm_module_compile",
+      "p95": 1721.6236713244955,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-wasm-sandbox/wasm_module_instantiate",
+      "p95": 197.4481844088987,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-webview/webview_builder_create",
+      "p95": 4571.282022591646,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "mb/zero-webview/webview_complex_page",
+      "p95": 482312.4222222222,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-webview/webview_inject_css",
+      "p95": 158351.2087912088,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-webview/webview_load_html_simple",
+      "p95": 78215.27802197803,
+      "tier": "budget",
+      "tightened_at": "2026-10-07T20:47:49Z"
+    },
+    {
+      "id": "mb/zero-webview/webview_load_html_with_css",
+      "p95": 99056.08352490421,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-webview/webview_render",
+      "p95": 154051.22340425532,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "mb/zero-webview/webview_resize_and_render",
+      "p95": 157169.4584980237,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "page/welcome/parse_ms",
+      "p95": 0.10665100000000001,
+      "tier": "budget",
+      "tightened_at": "2026-10-07T20:47:49Z"
+    },
+    {
+      "id": "page/welcome/style_ms",
+      "p95": 1.4490530000000001,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "page/welcome/layout_ms",
+      "p95": 2.552683,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "page/welcome/paint_ms",
+      "p95": 3.615151,
+      "tier": "budget",
+      "tightened_at": "2026-10-07T20:47:49Z"
+    },
+    {
+      "id": "page/welcome/total_ms",
+      "p95": 7.811389,
+      "tier": "hard",
+      "absolute_budget_ms": 2000.0,
+      "tightened_at": "2026-10-07T20:47:49Z"
+    },
+    {
+      "id": "page/medium/parse_ms",
+      "p95": 4.75614,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "page/medium/style_ms",
+      "p95": 13.035299,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "page/medium/layout_ms",
+      "p95": 121.278916,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "page/medium/paint_ms",
+      "p95": 82.687933,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "page/medium/total_ms",
+      "p95": 221.779215,
+      "tier": "hard",
+      "absolute_budget_ms": 2000.0,
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "page/morning/parse_ms",
+      "p95": 0.24963699999999997,
+      "tier": "budget",
+      "tightened_at": "2026-10-07T20:47:49Z"
+    },
+    {
+      "id": "page/morning/style_ms",
+      "p95": 7.109866,
+      "tier": "budget",
+      "tightened_at": "2026-10-16T13:41:58Z"
+    },
+    {
+      "id": "page/morning/layout_ms",
+      "p95": 16.81069,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "page/morning/paint_ms",
+      "p95": 35.520393,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "page/morning/total_ms",
+      "p95": 61.190808,
+      "tier": "hard",
+      "absolute_budget_ms": 2000.0,
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "page/welcome/first_paint_wall_ms",
+      "p95": 13.987634,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "page/medium/first_paint_wall_ms",
+      "p95": 282.218871,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "page/morning/first_paint_wall_ms",
+      "p95": 124.291956,
+      "tier": "budget",
+      "tightened_at": "2026-10-11T13:24:51Z"
+    },
+    {
+      "id": "resource/peak_rss_mb",
+      "p95": 153.0,
+      "tier": "budget",
+      "tightened_at": "2026-10-07T20:47:49Z"
+    }
+  ]
+}

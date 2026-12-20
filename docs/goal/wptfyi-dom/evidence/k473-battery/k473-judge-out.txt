@@ -1,0 +1,9 @@
+SELFTEST-OK
+G1 NEW-F=0
+G2 target F: A=20 B=0 (expect A=20 B=0)  P: A=29 B=49 (expect B=49)
+G3 GONE-F=20 非目标页=0
+G4 GONE-P=0
+G5 T: A=5 B=5 diff=0
+G6 acc.html: A P=50 B P=50 A F=0 B F=0
+TOTAL F: A=172 B=152  P: A=4553 B=4573
+JUDGE-END

@@ -1,0 +1,57 @@
+[package]
+name = "zero-webview"
+description = "面向外部应用的稳定嵌入接口"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+zero-css-parser = { workspace = true }
+zero-dom = { workspace = true }
+zero-engine = { workspace = true }
+zero-runtime-config = { workspace = true }
+zero-page-runtime = { workspace = true }
+zero-media = { workspace = true }
+zero-render-foundation = { workspace = true }
+zero-protocol = { workspace = true }
+zero-net = { workspace = true }
+zero-script-sandbox = { workspace = true }
+zero-storage = { workspace = true }
+zero-wasm-sandbox = { workspace = true }
+zero-security = { workspace = true }
+thiserror = { workspace = true }
+url = { workspace = true }
+tracing = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+reqwest = { workspace = true, features = ["blocking"] }
+sha2 = { workspace = true }
+
+[features]
+default = ["v8"]
+v8 = ["zero-engine/v8", "zero-page-runtime/v8", "zero-script-sandbox/v8"]
+quickjs = ["zero-engine/quickjs", "zero-page-runtime/quickjs", "zero-script-sandbox/quickjs"]
+# H.264 解码（media-playback M3 / D-RFC-3 获批）：转发 zero-media decode-h264
+#（openh264 源码编译；mp4 容器路由面）。
+decode-h264 = ["zero-media/decode-h264"]
+# AV1 解码（media-playback M3 / D-RFC-2）：转发 zero-media decode-av1（dav1d）——
+# settle 探针 `probe_video_media_meta`（open_webm codec 自路由）与播放面同 codec 面。
+decode-av1 = ["zero-media/decode-av1"]
+# 媒体宿主进程（media-runtime-isolation 方案 C / D-RFC-1 获批）：启用 `media_proxy`
+# 独立进程分发面。C1 骨架默认关——registry 仍走 zero-media 进程内直调（行为零变化），
+# 接线时机归 C2，启用时机归 C4/M4 另议。
+media-process = []
+
+[dev-dependencies]
+criterion = { workspace = true }
+png = "0.17"
+serial_test = { workspace = true }
+wat = "1"
+
+[[bench]]
+name = "webview_bench"
+harness = false
+
+[[test]]
+name = "webview_coverage"
+path = "src/tests/webview_coverage.rs"

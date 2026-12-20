@@ -1,0 +1,22 @@
+bash tests/wpt-runner/scripts/fetch-gap-batch1-subset.sh
+gap-batch1 corpus subset already present (WPT 315976933870b34d6ea30e3f6643403edae678ba); FORCE=1 to refetch
+rustc -O scripts/test-guard.rs -o target/test-guard
+cargo build --release --bin zero-wpt-runner
+    Finished `release` profile [optimized] target(s) in 0.21s
+./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit 1800 -- ./target/release/zero-wpt-runner testharness-domparsing zz-k359-probe2
+ZWRT-PAGE domparsing/zz-k359-probe2.html
+Fail domparsing/zz-k359-probe2.html :: zz-k359r2 F1 sticky-flag sentinel
+  assert_true: F1: createElement constructs, log=[] expected true got false
+Fail domparsing/zz-k359-probe2.html :: zz-k359r2 D3 nested CE without AAR
+  assert_array_equals: D3: nested non-AAR reactions got [] lengths differ, expected array ["constructed", "connected"] length 2, got [] length 0
+Fail domparsing/zz-k359-probe2.html :: zz-k359r2 D8 two-chunk AAR
+  assert_array_equals: D8a: chunk1 reactions got [] lengths differ, expected array ["constructed", "connected"] length 2, got [] length 0
+Fail domparsing/zz-k359-probe2.html :: zz-k359r2 S3b scoped-created element append under plain parent
+  assert_array_equals: S3b: scoped el under plain parent got ["constructed"] lengths differ, expected array ["constructed", "connected"] length 2, got ["constructed"] length 1
+Fail domparsing/zz-k359-probe2.html :: zz-k359r2 S3c scoped-created element append under scoped parent
+  assert_array_equals: S3c: scoped el under scoped parent got ["constructed"] lengths differ, expected array ["constructed", "connected"] length 2, got ["constructed"] length 1
+Fail domparsing/zz-k359-probe2.html :: zz-k359r2 B3 parsedDoc createElement/adoption identity
+  assert_equals: B3c: target.ownerDocument got other expected object "[object Object]" but got Document node with 2 children
+Fail domparsing/zz-k359-probe2.html :: zz-k359r2 E3 cross-document appendChild adoption
+  assert_array_equals: E3a: baseline reactions got [] lengths differ, expected array ["constructed", "connected"] length 2, got [] length 0
+make: *** [Makefile:1349: testharness-domparsing] Error 1

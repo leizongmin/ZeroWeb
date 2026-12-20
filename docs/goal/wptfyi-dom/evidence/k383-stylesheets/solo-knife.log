@@ -1,0 +1,7 @@
+ZWRT-PAGE domparsing/DOMParser-parseFromString-stylesheets.html
+Pass domparsing/DOMParser-parseFromString-stylesheets.html :: DOMParser-created document should have accessible styleSheets collection with one style element
+Pass domparsing/DOMParser-parseFromString-stylesheets.html :: DOMParser-created document styleSheets should contain CSSStyleSheet objects
+Pass domparsing/DOMParser-parseFromString-stylesheets.html :: DOMParser-created document styleSheets should have accessible cssRules
+Pass domparsing/DOMParser-parseFromString-stylesheets.html :: DOMParser-created document should expose multiple style elements in styleSheets
+Pass domparsing/DOMParser-parseFromString-stylesheets.html :: DOMParser-created document with full HTML structure should have accessible styleSheets
+Pass domparsing/DOMParser-parseFromString-stylesheets.html :: DOMParser-created document without style elements should have empty styleSheets collection

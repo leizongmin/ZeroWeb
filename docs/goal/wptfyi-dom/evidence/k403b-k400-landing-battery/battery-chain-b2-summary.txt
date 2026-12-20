@@ -1,0 +1,9 @@
+k403b-k400 CHAIN [b2] START 2026-12-17T01:47:49+0800 pid=234536
+bin=1d7380cb411b0b2dfccfbddf43a91dde HEAD=b4d3cae5c note=B-arm+uncommitted-part06/part14-samerealm-fix
+== sanitizer-api leg ==
+sanitizer-api rc=1 2026-12-17T01:54:07+0800 P=3372 F=74 T=7
+== domparsing leg ==
+domparsing rc=1 2026-12-17T01:56:10+0800 P=3322 F=145 T=2
+== trusted-types leg ==
+trusted-types rc=1 2026-12-17T02:05:00+0800 P=2946 F=26 T=18
+k403b-k400 CHAIN [b2] DONE 2026-12-17T02:05:00+0800

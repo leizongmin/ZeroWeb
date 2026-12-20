@@ -1,0 +1,50 @@
+ZWRT-PAGE domparsing/zz-k358-probe9.html
+Fail domparsing/zz-k358-probe9.html :: probe9 bridge introspection
+  assert_true: P9 bridge introspection: bridge=yes ||| san1=object ||| san1cfg={"removeElements":[],"removeAttributes":[{"name":"forbidden","namespace":null}],"__zwNoAttrDirection":false,"removeProcessingInstructions":[],"comments":true,"__zwCommentsExplicitTrue":false,"__zwDataAttrExplicitTrue":false} ||| survives-rs(template/shadowrootmode/rs-cfg/unsafe)=true ||| survives-ri(template/shadowrootmode/ri-cfg/unsafe)=false ||| survives-ri-h1(forbidden/ri-cfg/unsafe)=false ||| filter-out=[{"k":"E","tag":"h1","attrs":[],"children":[]}] ||| verdict-template=keep ||| verdict-h1=keep mockattrs=[] ||| filter-nameval=[{"k":"E","tag":"h1","attrs":[{"n":"undefined","v":""}],"children":[]}] ||| filter-safe1=[{"k":"E","tag":"h1","attrs":[],"children":[]}] ||| filter-nonecfg=[{"k":"E","tag":"h1","attrs":[{"n":"forbidden","v":"yes"}],"children":[]}] cfg2=yes ||| FNSRC-BEGIN function (nodes, san, safe) {
+      var cfgO = san && san.__zwSanCfg ? san.__zwSanCfg : null;
+      if (!cfgO || !nodes || !nodes.length) return nodes;
+      var mkViewO = function (tagO, attrsO) {
+        var listO = [];
+        try {
+          var raO = attrsO || [];
+          for (var jO = 0; jO < raO.length; jO++) {
+            listO.push({ name: String(raO[jO].n), value: raO[jO].v == null ? '' : String(raO[jO].v), namespaceURI: null });
+          }
+        } catch (_eSrA) { listO = []; }
+        return {
+          nodeType: 1, tagName: tagO, localName: tagO, namespaceURI: null,
+          attributes: listO,
+          removeAttribute: function (qO) {
+            var qlO = String(qO).toLowerCase();
+            for (var rO = listO.length - 1; rO >= 0; rO--) {
+              if (String(listO[rO].name).toLowerCase() === qlO) listO.splice(rO, 1);
+            }
+          }
+        };
+      };
+      var walkO = function (listW) {
+        var outW = [];
+        for (var iW = 0; iW < listW.length; iW++) {
+          var ndW = listW[iW];
+          if (!ndW) continue;
+          if (ndW.k !== 'E') { outW.push(ndW); continue; }
+          var viewW = mkViewO(ndW.tag, ndW.attrs);
+          var vdW = { v: 'keep', entry: null };
+          try { vdW = _zwSanElementVerdict(viewW, cfgO, safe); } catch (_eSrV) { vdW = { v: 'keep', entry: null }; }
+          if (vdW.v === 'remove') continue;
+          if (vdW.v === 'keep') {
+            try { _zwSanFilterElementAttrs(viewW, cfgO, safe, vdW.entry); } catch (_eSrF) {}
+          }
+          var kidsW = walkO(ndW.children || []);
+          if (vdW.v === 'unwrap') {
+            for (var uW = 0; uW < kidsW.length; uW++) outW.push(kidsW[uW]);
+            continue;
+          }
+          ndW.attrs = viewW.attributes.map(function (mW) { return { n: mW.name, v: mW.value }; });
+          ndW.children = kidsW;
+          outW.push(ndW);
+        }
+        return outW;
+      };
+      try { return walkO(nodes); } catch (_eSrWk) { return nodes; }
+    } FNSRC-END expected true got false

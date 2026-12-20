@@ -1,0 +1,2 @@
+Fail domparsing/zz-k358-probe2.html :: zz-k358 P7 instrumented table ctx
+  assert_true: P7 trace: FEED[1] -> {"ops":[{"k":"T","v":"x","fid":4294967300,"p":0,"to":3,"fid":4294967300}],"pop":[]} ||| CLOSE[1] -> {"ops":[,],"pop":[]} ||| HTML="x" kids=1 expected true got false

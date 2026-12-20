@@ -1,0 +1,25 @@
+ZWRT-PAGE domparsing/DOMParser-parseFromString-xml-scripting-support-disabled.html
+Pass domparsing/DOMParser-parseFromString-xml-scripting-support-disabled.html :: parseFromString as HTML, appendChild
+Fail domparsing/DOMParser-parseFromString-xml-scripting-support-disabled.html :: parseFromString as HTML, append importNode result
+  assert_equals: expected 0 but got 1
+Pass domparsing/DOMParser-parseFromString-xml-scripting-support-disabled.html :: parseFromString as HTML, svg script, appendChild
+Fail domparsing/DOMParser-parseFromString-xml-scripting-support-disabled.html :: parseFromString as HTML, svg script, append importNode result
+  assert_equals: expected 0 but got 1
+Fail domparsing/DOMParser-parseFromString-xml-scripting-support-disabled.html :: parseFromString as XML, svg script, appendChild
+  Failed to execute 'appendChild' on 'Node': parameter 1 is not of type 'Node'.
+Fail domparsing/DOMParser-parseFromString-xml-scripting-support-disabled.html :: parseFromString as XML, svg script, append importNode result
+  Failed to execute 'appendChild' on 'Node': parameter 1 is not of type 'Node'.
+Fail domparsing/DOMParser-parseFromString-xml-scripting-support-disabled.html :: parseFromString as XML, svg script, append importNode result, but with namespace prefix
+  Failed to execute 'appendChild' on 'Node': parameter 1 is not of type 'Node'.
+Fail domparsing/DOMParser-parseFromString-xml-scripting-support-disabled.html :: parseFromString as XML, svg script, append adoptNode result
+  Failed to execute 'appendChild' on 'Node': parameter 1 is not of type 'Node'.
+Fail domparsing/DOMParser-parseFromString-xml-scripting-support-disabled.html :: parseFromString as XML, svg script, append cloneNode result
+  Cannot read properties of undefined (reading 'cloneNode')
+Fail domparsing/DOMParser-parseFromString-xml-scripting-support-disabled.html :: parseFromString as XHTML, whole root, append importNode result
+  assert_equals: expected 0 but got 1
+Fail domparsing/DOMParser-parseFromString-xml-scripting-support-disabled.html :: parseFromString as XHTML, script, append importNode result
+  assert_equals: expected 0 but got 1
+Fail domparsing/DOMParser-parseFromString-xml-scripting-support-disabled.html :: parseFromString as XHTML, script, append adoptNode result
+  assert_equals: expected 0 but got 1
+Fail domparsing/DOMParser-parseFromString-xml-scripting-support-disabled.html :: parseFromString as XHTML, script, append cloneNode result
+  assert_equals: expected 0 but got 1

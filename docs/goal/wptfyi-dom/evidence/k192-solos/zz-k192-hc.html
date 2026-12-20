@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>k192 probe: harness + iframe churn factor</title>
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+"use strict";
+var _r = [];
+function auditCollection(name, coll) {
+  var parts = ['len=' + coll.length, 'okeys=' + JSON.stringify(Object.keys(coll))];
+  for (var i = 0; i < coll.length; i++) {
+    var has = (i in coll);
+    var v = coll[i];
+    parts.push(i + ':' + (has ? 'in' : 'HOLE') + '/' + (v && v.tagName ? String(v.tagName) + '@' + String(v.getAttribute('src') || 'inline').slice(0, 22) : String(v).slice(0, 10)));
+  }
+  _r.push(name + ' {' + parts.join(' | ') + '}');
+}
+
+// 12 轮 iframe 建删（复刻 k191-real 语境规模）
+var _cycles = [];
+for (var c = 0; c < 12; c++) {
+  var f = document.createElement('iframe');
+  document.body.appendChild(f);
+  var w = f.contentWindow;
+  var kids = [];
+  if (w) {
+    var fm = w.document.createElement('form');
+    fm.name = 'n' + c;
+    w.document.body.appendChild(fm);
+    var el = w.document.createElement('div');
+    el.id = 'd' + c;
+    w.document.body.appendChild(el);
+    kids.push(String(fm.name));
+  }
+  f.remove();
+  _cycles.push(c + '=' + kids.join('+'));
+}
+_r.push('CHURN ' + _cycles.join(','));
+
+auditCollection('gETB', document.getElementsByTagName('script'));
+auditCollection('dS', document.scripts);
+auditCollection('qSA', document.querySelectorAll('script'));
+
+// 原型链 for-in 空洞面同场审计
+try {
+  var f2 = document.createElement('iframe');
+  document.body.appendChild(f2);
+  var w2 = f2.contentWindow;
+  var wp = Object.getPrototypeOf(w2.Window.prototype);
+  var fi = [];
+  for (var k in wp) fi.push(k === undefined ? '<undef>' : k);
+  _r.push('FORIN ' + JSON.stringify(fi));
+  f2.remove();
+} catch (e) { _r.push('FORIN THROW ' + ((e && e.message) || e)); }
+
+throw new Error('K192HC ' + _r.join(' ### ').slice(0, 6000));
+</script>

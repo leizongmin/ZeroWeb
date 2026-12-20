@@ -1,0 +1,28 @@
+[package]
+name = "zero-android-browser"
+description = "ZeroWeb Android browser host native library"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "zero_android_browser"
+crate-type = ["cdylib"]
+
+[features]
+android-renderer = ["dep:zero-renderer"]
+
+[dependencies]
+jni = "0.21.1"
+tracing = { workspace = true }
+zero-browser-shell = { path = "../../../crates/browser-shell" }
+serde_json = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+libc = "0.2"
+zero-image-decoder = { path = "../../image-decoder" }
+zero-compositor = { path = "../../compositor" }
+zero-protocol = { workspace = true }
+zero-net = { path = "../../../crates/net" }
+zero-security = { path = "../../../crates/security" }
+zero-renderer = { path = "../../renderer", optional = true }

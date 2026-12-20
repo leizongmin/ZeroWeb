@@ -1,0 +1,4 @@
+launcher-pid=2109639
+arm=A bin-md5=16af2779133dd3ffd1469733766a73ed
+window=quiet-post-battery
+start=2026-12-14 21:13:57

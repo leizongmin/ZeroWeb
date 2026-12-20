@@ -1,0 +1,2 @@
+    Finished `release` profile [optimized] target(s) in 0.22s
+make: *** [Makefile:704: testharness-web-components] Error 1

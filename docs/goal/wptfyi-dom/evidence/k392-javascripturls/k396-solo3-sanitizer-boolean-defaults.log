@@ -1,0 +1,4 @@
+ZWRT-PAGE sanitizer-api/sanitizer-boolean-defaults.html
+Pass sanitizer-api/sanitizer-boolean-defaults.html :: comments
+Pass sanitizer-api/sanitizer-boolean-defaults.html :: data attributes
+Pass sanitizer-api/sanitizer-boolean-defaults.html :: javascript URLs

@@ -1,0 +1,57 @@
+ZWRT-PAGE sanitizer-api/zz-k388p7.html
+Pass sanitizer-api/zz-k388p7.html :: Element.setHTMLUnsafe: string with a sanitizer config throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.setHTMLUnsafe: TrustedHTML with a sanitizer config throws
+Pass sanitizer-api/zz-k388p7.html :: Element.setHTMLUnsafe: string with a sanitizer config without effect throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.setHTMLUnsafe: TrustedHTML with a sanitizer config without effect throws
+Pass sanitizer-api/zz-k388p7.html :: Element.setHTMLUnsafe: string with a Sanitizer throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.setHTMLUnsafe: TrustedHTML with a Sanitizer throws
+Pass sanitizer-api/zz-k388p7.html :: Element.setHTMLUnsafe: string with the "default" sanitizer preset throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.setHTMLUnsafe: TrustedHTML with the "default" sanitizer preset throws
+Pass sanitizer-api/zz-k388p7.html :: Element.setHTMLUnsafe: string with a sanitizer config and runScripts false throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.setHTMLUnsafe: TrustedHTML with a sanitizer config and runScripts false throws
+Pass sanitizer-api/zz-k388p7.html :: Element.setHTMLUnsafe: string with runScripts true throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.setHTMLUnsafe: TrustedHTML with runScripts true throws
+Pass sanitizer-api/zz-k388p7.html :: Element.setHTMLUnsafe: string with runScripts true and an empty sanitizer config throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.setHTMLUnsafe: TrustedHTML with runScripts true and an empty sanitizer config throws
+Pass sanitizer-api/zz-k388p7.html :: Element.setHTMLUnsafe: string with no options is converted by createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.setHTMLUnsafe: string with an empty dictionary is converted by createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.setHTMLUnsafe: string with an empty sanitizer config is converted by createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.setHTMLUnsafe: string with runScripts false is converted by createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.appendHTMLUnsafe: string with a sanitizer config throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.appendHTMLUnsafe: TrustedHTML with a sanitizer config throws
+Pass sanitizer-api/zz-k388p7.html :: Element.appendHTMLUnsafe: string with a sanitizer config without effect throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.appendHTMLUnsafe: TrustedHTML with a sanitizer config without effect throws
+Pass sanitizer-api/zz-k388p7.html :: Element.appendHTMLUnsafe: string with a Sanitizer throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.appendHTMLUnsafe: TrustedHTML with a Sanitizer throws
+Pass sanitizer-api/zz-k388p7.html :: Element.appendHTMLUnsafe: string with the "default" sanitizer preset throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.appendHTMLUnsafe: TrustedHTML with the "default" sanitizer preset throws
+Pass sanitizer-api/zz-k388p7.html :: Element.appendHTMLUnsafe: string with a sanitizer config and runScripts false throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.appendHTMLUnsafe: TrustedHTML with a sanitizer config and runScripts false throws
+Pass sanitizer-api/zz-k388p7.html :: Element.appendHTMLUnsafe: string with runScripts true throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.appendHTMLUnsafe: TrustedHTML with runScripts true throws
+Pass sanitizer-api/zz-k388p7.html :: Element.appendHTMLUnsafe: string with runScripts true and an empty sanitizer config throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.appendHTMLUnsafe: TrustedHTML with runScripts true and an empty sanitizer config throws
+Pass sanitizer-api/zz-k388p7.html :: Element.appendHTMLUnsafe: string with no options is converted by createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.appendHTMLUnsafe: string with an empty dictionary is converted by createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.appendHTMLUnsafe: string with an empty sanitizer config is converted by createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.appendHTMLUnsafe: string with runScripts false is converted by createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.prependHTMLUnsafe: string with a sanitizer config throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.prependHTMLUnsafe: TrustedHTML with a sanitizer config throws
+Pass sanitizer-api/zz-k388p7.html :: Element.prependHTMLUnsafe: string with a sanitizer config without effect throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.prependHTMLUnsafe: TrustedHTML with a sanitizer config without effect throws
+Pass sanitizer-api/zz-k388p7.html :: Element.prependHTMLUnsafe: string with a Sanitizer throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.prependHTMLUnsafe: TrustedHTML with a Sanitizer throws
+Pass sanitizer-api/zz-k388p7.html :: Element.prependHTMLUnsafe: string with the "default" sanitizer preset throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.prependHTMLUnsafe: TrustedHTML with the "default" sanitizer preset throws
+Pass sanitizer-api/zz-k388p7.html :: Element.prependHTMLUnsafe: string with a sanitizer config and runScripts false throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.prependHTMLUnsafe: TrustedHTML with a sanitizer config and runScripts false throws
+Pass sanitizer-api/zz-k388p7.html :: Element.prependHTMLUnsafe: string with runScripts true throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.prependHTMLUnsafe: TrustedHTML with runScripts true throws
+Pass sanitizer-api/zz-k388p7.html :: Element.prependHTMLUnsafe: string with runScripts true and an empty sanitizer config throws without calling createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.prependHTMLUnsafe: TrustedHTML with runScripts true and an empty sanitizer config throws
+Pass sanitizer-api/zz-k388p7.html :: Element.prependHTMLUnsafe: string with no options is converted by createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.prependHTMLUnsafe: string with an empty dictionary is converted by createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.prependHTMLUnsafe: string with an empty sanitizer config is converted by createHTML
+Pass sanitizer-api/zz-k388p7.html :: Element.prependHTMLUnsafe: string with runScripts false is converted by createHTML
+Pass sanitizer-api/zz-k388p7.html :: Range.createContextualFragment: string is converted by createHTML, as its runScripts is not author-supplied
+Pass sanitizer-api/zz-k388p7.html :: Element.innerHTML: string is converted by createHTML

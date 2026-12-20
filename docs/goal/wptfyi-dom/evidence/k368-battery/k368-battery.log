@@ -1,0 +1,24 @@
+k368 battery start 1797133637 pid=2340453 knife=e078ab04c base=d781f5d64f0e338014c97d4732591defe62570a3
+== k368 base arm start 11:47:17
+LEG-START base-dp 11:47:17
+LEG-END base-dp 11:50:47 exit=2 bin=fff4028f11bf2074fec1ba07eadeb7b3
+LEG-START base-tt 11:50:48
+LEG-END base-tt 11:58:59 exit=2 bin=fff4028f11bf2074fec1ba07eadeb7b3
+LEG-START base-san 11:59:00
+LEG-END base-san 12:04:46 exit=2 bin=fff4028f11bf2074fec1ba07eadeb7b3
+LEG-START base-wc 12:04:46
+LEG-END base-wc 12:15:22 exit=2 bin=fff4028f11bf2074fec1ba07eadeb7b3
+LEG-START base-dom 12:15:22
+LEG-END base-dom 12:29:04 exit=2 bin=fff4028f11bf2074fec1ba07eadeb7b3
+== k368 new arm start 12:29:04
+LEG-START new-dp 12:29:04
+LEG-END new-dp 12:32:34 exit=2 bin=bedd79750b381c4d47e4193696fd3060
+LEG-START new-tt 12:32:35
+LEG-END new-tt 12:40:52 exit=2 bin=bedd79750b381c4d47e4193696fd3060
+LEG-START new-san 12:40:53
+LEG-END new-san 12:46:41 exit=2 bin=bedd79750b381c4d47e4193696fd3060
+LEG-START new-wc 12:46:42
+LEG-END new-wc 12:57:11 exit=2 bin=bedd79750b381c4d47e4193696fd3060
+LEG-START new-dom 12:57:11
+LEG-END new-dom 13:10:53 exit=2 bin=bedd79750b381c4d47e4193696fd3060
+k368 all-done 13:10:53

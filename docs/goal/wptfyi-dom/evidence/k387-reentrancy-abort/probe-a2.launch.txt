@@ -1,0 +1,6 @@
+launcher-pid=1418537
+bin-md5=e898373320541d1dc890f7acea644dca
+head=a7dc857744cbc04b50dd3b1c047cc8e870a435f2
+filter=zz-k387-a1
+start=2026-12-14 15:56:31
+done rc=1 at 2026-12-14 15:56:32

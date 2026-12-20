@@ -1,0 +1,4 @@
+Fail sanitizer-api/sethtml-custom-element-reactions.html :: Element.setHTML with a sanitizer runs disconnectedCallback for the replaced children before returning
+Fail sanitizer-api/sethtml-custom-element-reactions.html :: Element.setHTMLUnsafe with a sanitizer runs disconnectedCallback for the replaced children before returning
+Fail sanitizer-api/sethtml-custom-element-reactions.html :: ShadowRoot.setHTML with a sanitizer runs disconnectedCallback for the replaced children before returning
+Fail sanitizer-api/sethtml-custom-element-reactions.html :: ShadowRoot.setHTMLUnsafe with a sanitizer runs disconnectedCallback for the replaced children before returning

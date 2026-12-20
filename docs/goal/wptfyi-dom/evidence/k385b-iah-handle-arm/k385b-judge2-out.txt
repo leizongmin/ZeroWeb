@@ -1,0 +1,129 @@
+================ corpus=sanitizer-api
+arm=A  Pass=1904 Fail=154 Timeout=6  lines=2296
+arm=B2  Pass=1947 Fail=111 Timeout=6  lines=2253
+-- page-set: A=49 B2=49  A-only=[] B2-only=[]
+-- zz-pages: A=[] B2=[]
+-- GONE-F (count=43):
+   GONE sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: :: Element.afterbegin: default policy createParserOptions returning {runScripts: true
+   GONE sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: :: Element.afterend: default policy createParserOptions returning {runScripts: true} 
+   GONE sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: :: Element.beforebegin: default policy createParserOptions returning {runScripts: tru
+   GONE sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: :: Element.beforeend: default policy createParserOptions returning {runScripts: true}
+   GONE sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: :: Element.beforeend: sending TrustedHTML does not call default policy createHTML
+   GONE sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: :: Element.innerHTML: default policy createParserOptions returning {runScripts: true}
+   GONE sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: :: Element.outerHTML: default policy createParserOptions returning {runScripts: true}
+   GONE sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: :: ShadowRoot.innerHTML: default policy createParserOptions returning {runScripts: tr
+   GONE sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: :: createContextualFragment on XML document does not call createParserOptions or thro
+   GONE sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: :: insertAdjacentHTML on XML document does not call createParserOptions or throw Type
+   GONE sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: :: setHTMLUnsafe on XML document calls createParserOptions and applies sanitizer when
+   GONE sanitizer-api/sethtml-with-trustedtypes-createParserOptions.html :: :: TrustedHTMLParserOptions applies runScripts option without exposing public member
+   GONE sanitizer-api/sethtml-with-trustedtypes-immutable.html :: :: TrustedHTMLParserOptions clone testing with Sanitizer object input
+   GONE sanitizer-api/sethtml-with-trustedtypes-immutable.html :: :: TrustedHTMLParserOptions interface has no public members
+   GONE sanitizer-api/sethtml-with-trustedtypes-immutable.html :: :: TrustedHTMLParserOptions with Preset string input
+   GONE sanitizer-api/sethtml-with-trustedtypes-immutable.html :: :: TrustedHTMLParserOptions with config input applies sanitization without public members
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.afterbegin: createParserOptions receives correct type and sink name
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.afterbegin: createParserOptions returning {runScripts: true} enables script execution
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.afterbegin: exception in createParserOptions is rethrown and prevents createHTML
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.afterend: createParserOptions receives correct type and sink name
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.afterend: createParserOptions returning {runScripts: true} enables script execution
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.afterend: exception in createParserOptions is rethrown and prevents createHTML
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.beforebegin: createParserOptions receives correct type and sink name
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.beforebegin: createParserOptions returning {runScripts: true} enables script execution
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.beforebegin: exception in createParserOptions is rethrown and prevents createHTML
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.beforeend: createParserOptions receives correct type and sink name
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.beforeend: createParserOptions returning {runScripts: true} enables script execution
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.beforeend: exception in createParserOptions is rethrown and prevents createHTML
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.createContextualFragment: createParserOptions receives correct type and sink name
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.createContextualFragment: exception in createParserOptions is rethrown and prevents createHTM
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.innerHTML: createParserOptions receives correct type and sink name
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.innerHTML: createParserOptions returning {runScripts: true} enables script execution
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.innerHTML: exception in createParserOptions is rethrown and prevents createHTML
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.outerHTML: createParserOptions receives correct type and sink name
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.outerHTML: createParserOptions returning {runScripts: true} enables script execution
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: Element.outerHTML: exception in createParserOptions is rethrown and prevents createHTML
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: ShadowRoot.innerHTML: createParserOptions receives correct type and sink name
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: ShadowRoot.innerHTML: createParserOptions returning {runScripts: true} enables script execution
+   GONE sanitizer-api/sethtml-with-trustedtypes.html :: :: ShadowRoot.innerHTML: exception in createParserOptions is rethrown and prevents createHTML
+   GONE sanitizer-api/sethtml-xml-document-sanitizer.html :: :: createContextualFragment on XML document executes createHTML and does not call createParserOptio
+   GONE sanitizer-api/sethtml-xml-document-sanitizer.html :: :: insertAdjacentHTML on XML document executes createHTML and does not call createParserOptions whe
+   GONE sanitizer-api/sethtml-xml-document-sanitizer.html :: :: setHTMLUnsafe on XML document does not throw TypeError and applies createParserOptions sanitizer
+   GONE sanitizer-api/sethtml-xml-document-sanitizer.html :: :: setHTMLUnsafe on XML document does not throw TypeError when createParserOptions has no sanitizer
+-- NEW-F (count=0):
+-- P2F (count=0):
+-- F2P (count=43)
+   F2P  sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: Element.afterbegin: default policy createParserOptions returning {runScripts: true} enab
+   F2P  sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: Element.afterend: default policy createParserOptions returning {runScripts: true} enable
+   F2P  sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: Element.beforebegin: default policy createParserOptions returning {runScripts: true} ena
+   F2P  sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: Element.beforeend: default policy createParserOptions returning {runScripts: true} enabl
+   F2P  sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: Element.beforeend: sending TrustedHTML does not call default policy createHTML
+   F2P  sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: Element.innerHTML: default policy createParserOptions returning {runScripts: true} enabl
+   F2P  sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: Element.outerHTML: default policy createParserOptions returning {runScripts: true} enabl
+   F2P  sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: ShadowRoot.innerHTML: default policy createParserOptions returning {runScripts: true} en
+   F2P  sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: createContextualFragment on XML document does not call createParserOptions or throw Type
+   F2P  sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: insertAdjacentHTML on XML document does not call createParserOptions or throw TypeError 
+   F2P  sanitizer-api/sethtml-with-trustedhtml-createParserOptions.html :: setHTMLUnsafe on XML document calls createParserOptions and applies sanitizer when Trust
+   F2P  sanitizer-api/sethtml-with-trustedtypes-createParserOptions.html :: TrustedHTMLParserOptions applies runScripts option without exposing public members
+   F2P  sanitizer-api/sethtml-with-trustedtypes-immutable.html :: TrustedHTMLParserOptions clone testing with Sanitizer object input
+   F2P  sanitizer-api/sethtml-with-trustedtypes-immutable.html :: TrustedHTMLParserOptions interface has no public members
+   F2P  sanitizer-api/sethtml-with-trustedtypes-immutable.html :: TrustedHTMLParserOptions with Preset string input
+   F2P  sanitizer-api/sethtml-with-trustedtypes-immutable.html :: TrustedHTMLParserOptions with config input applies sanitization without public members
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.afterbegin: createParserOptions receives correct type and sink name
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.afterbegin: createParserOptions returning {runScripts: true} enables script execution
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.afterbegin: exception in createParserOptions is rethrown and prevents createHTML
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.afterend: createParserOptions receives correct type and sink name
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.afterend: createParserOptions returning {runScripts: true} enables script execution
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.afterend: exception in createParserOptions is rethrown and prevents createHTML
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.beforebegin: createParserOptions receives correct type and sink name
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.beforebegin: createParserOptions returning {runScripts: true} enables script execution
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.beforebegin: exception in createParserOptions is rethrown and prevents createHTML
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.beforeend: createParserOptions receives correct type and sink name
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.beforeend: createParserOptions returning {runScripts: true} enables script execution
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.beforeend: exception in createParserOptions is rethrown and prevents createHTML
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.createContextualFragment: createParserOptions receives correct type and sink name
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.createContextualFragment: exception in createParserOptions is rethrown and prevents createHTML
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.innerHTML: createParserOptions receives correct type and sink name
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.innerHTML: createParserOptions returning {runScripts: true} enables script execution
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.innerHTML: exception in createParserOptions is rethrown and prevents createHTML
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.outerHTML: createParserOptions receives correct type and sink name
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.outerHTML: createParserOptions returning {runScripts: true} enables script execution
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: Element.outerHTML: exception in createParserOptions is rethrown and prevents createHTML
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: ShadowRoot.innerHTML: createParserOptions receives correct type and sink name
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: ShadowRoot.innerHTML: createParserOptions returning {runScripts: true} enables script execution
+   F2P  sanitizer-api/sethtml-with-trustedtypes.html :: ShadowRoot.innerHTML: exception in createParserOptions is rethrown and prevents createHTML
+   F2P  sanitizer-api/sethtml-xml-document-sanitizer.html :: createContextualFragment on XML document executes createHTML and does not call createParserOptions whe
+   F2P  sanitizer-api/sethtml-xml-document-sanitizer.html :: insertAdjacentHTML on XML document executes createHTML and does not call createParserOptions when defa
+   F2P  sanitizer-api/sethtml-xml-document-sanitizer.html :: setHTMLUnsafe on XML document does not throw TypeError and applies createParserOptions sanitizer
+   F2P  sanitizer-api/sethtml-xml-document-sanitizer.html :: setHTMLUnsafe on XML document does not throw TypeError when createParserOptions has no sanitizer
+-- Timeout: A=6 B2=6 new=[] gone=[]
+================ corpus=dom
+arm=A  Pass=59979 Fail=129 Timeout=6  lines=60545
+arm=B2  Pass=60516 Fail=129 Timeout=6  lines=61082
+-- page-set: A=464 B2=464  A-only=[] B2-only=[]
+-- zz-pages: A=[] B2=[]
+-- GONE-F (count=0):
+-- NEW-F (count=0):
+-- P2F (count=0):
+-- F2P (count=0)
+-- Timeout: A=6 B2=6 new=[] gone=[]
+================ corpus=domparsing
+arm=A  Pass=3295 Fail=172 Timeout=2  lines=3747
+arm=B2  Pass=3296 Fail=171 Timeout=2  lines=3746
+-- page-set: A=88 B2=88  A-only=[] B2-only=[]
+-- zz-pages: A=[] B2=[]
+-- GONE-F (count=1):
+   GONE domparsing/unsafe-and-trusted-types-external-scripts-async.html :: :: innerHTML with Trusted Types default policy setting runScripts: true: external scr
+-- NEW-F (count=0):
+-- P2F (count=0):
+-- F2P (count=1)
+   F2P  domparsing/unsafe-and-trusted-types-external-scripts-async.html :: innerHTML with Trusted Types default policy setting runScripts: true: external scripts e
+-- Timeout: A=2 B2=2 new=[] gone=[]
+================ corpus=trusted-types
+arm=A  Pass=2963 Fail=19 Timeout=16  lines=3541
+arm=B2  Pass=2963 Fail=19 Timeout=16  lines=3541
+-- page-set: A=194 B2=194  A-only=[] B2-only=[]
+-- zz-pages: A=[] B2=[]
+-- GONE-F (count=0):
+-- NEW-F (count=0):
+-- P2F (count=0):
+-- F2P (count=0)
+-- Timeout: A=16 B2=16 new=[] gone=[]
+================ JUDGE2-DONE 2026-12-14 19:24:03

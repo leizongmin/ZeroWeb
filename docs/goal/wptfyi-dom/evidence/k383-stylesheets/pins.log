@@ -1,0 +1,16 @@
+   Compiling zero-product-version v0.1.0 (/home/lei/work/ZeroWeb-3/crates/product-version)
+   Compiling zero-dom v0.1.0 (/home/lei/work/ZeroWeb-3/crates/dom)
+   Compiling zero-css-parser v0.1.0 (/home/lei/work/ZeroWeb-3/crates/css-parser)
+   Compiling zero-net v0.1.0 (/home/lei/work/ZeroWeb-3/crates/net)
+   Compiling zero-style-system v0.1.0 (/home/lei/work/ZeroWeb-3/crates/style-system)
+   Compiling zero-layout-engine v0.1.0 (/home/lei/work/ZeroWeb-3/crates/layout-engine)
+   Compiling zero-engine v0.1.0 (/home/lei/work/ZeroWeb-3/crates/engine)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 55.39s
+     Running unittests src/lib.rs (target/debug/deps/zero_engine-4a2878663fb93add)
+
+running 2 tests
+test js_dom_bridge::tests::thindoc_stylesheets_eligibility_identity_k383 ... ok
+test js_dom_bridge::tests::thindoc_stylesheets_faces_k383 ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 4725 filtered out; finished in 0.25s
+

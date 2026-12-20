@@ -1,0 +1,9 @@
+# judge wc-r1: base=k366b-base-wc.log new=k366b-new-wc.log
+# counts: Pass base=22005 new=22009 Fail base=277 new=277 Timeout base=11 new=10 
+## NEW-only rows
+Pass shadow-dom/slotchange-event.html :: slotchange event must fire on a slot element inside a closed shadow root  in a document when innerHTML modifies the children of the shadow host
+Pass shadow-dom/slotchange-event.html :: slotchange event must fire on a slot element inside a closed shadow root  not in a document when innerHTML modifies the children of the shadow host
+Pass shadow-dom/slotchange-event.html :: slotchange event must fire on a slot element inside an open shadow root  in a document when innerHTML modifies the children of the shadow host
+Pass shadow-dom/slotchange-event.html :: slotchange event must fire on a slot element inside an open shadow root  not in a document when innerHTML modifies the children of the shadow host
+## BASE-only rows
+Timeout shadow-dom/slotchange-event.html :: shadow-dom/slotchange-event.html

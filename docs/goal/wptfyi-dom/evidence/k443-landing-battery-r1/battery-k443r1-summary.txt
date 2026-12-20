@@ -1,0 +1,17 @@
+k443r1 CHAIN START 2026-12-19T06:04:02+0800 pid=632812
+patch md5=4f2a966f61f109172c77052a55c7c5dc expect=4f2a966f61f109172c77052a55c7c5dc
+worktree knife diff md5=4f2a966f61f109172c77052a55c7c5dc
+c3df740e2 docs(goal): k443 开工归属与 pre-knife 基线证据落库——复活席 6ef94dc4 在飞本席让位，簇② 4F 勘误（12F 构成 5+4+3 闭合）
+zz sweep: 1 pages -> /tmp/k443-probe-hold
+build a rc=0 A bin=09c78b2740d16c830f9465c826e877d7 binmtime=1797631449
+A k443markers 2 qident 0
+== a/dom leg ==
+  leg-bin 09c78b2740d16c830f9465c826e877d7
+a/dom rc=1 P=61411 F=91 T=5 t0=2026-12-19T06:04:13+0800 t1=2026-12-19T06:31:02+0800
+build b rc=0 B bin=3a84487df46fa8a101143157950241a0 binmtime=1797633075
+B k443markers 13 qident 14
+== b/dom leg ==
+  leg-bin 3a84487df46fa8a101143157950241a0
+b/dom rc=1 P=61435 F=81 T=5 t0=2026-12-19T06:31:20+0800 t1=2026-12-19T06:59:57+0800
+ALL-DONE-k443r1 2026-12-19T06:59:57+0800
+zz restore done 2026-12-19T06:59:57+0800

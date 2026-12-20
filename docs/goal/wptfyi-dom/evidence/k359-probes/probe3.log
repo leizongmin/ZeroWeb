@@ -1,0 +1,11 @@
+bash tests/wpt-runner/scripts/fetch-gap-batch1-subset.sh
+gap-batch1 corpus subset already present (WPT 315976933870b34d6ea30e3f6643403edae678ba); FORCE=1 to refetch
+rustc -O scripts/test-guard.rs -o target/test-guard
+cargo build --release --bin zero-wpt-runner
+    Finished `release` profile [optimized] target(s) in 0.22s
+./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit 1800 -- ./target/release/zero-wpt-runner testharness-domparsing zz-k359-probe3
+ZWRT-PAGE domparsing/zz-k359-probe3.html
+Fail domparsing/zz-k359-probe3.html :: zz-k359r3 P1 plain createElement chain
+  promise_test: test body must return a 'thenable' object (received undefined)
+Pass domparsing/zz-k359-probe3.html :: zz-k359r3 P2 stream plain CE
+make: *** [Makefile:1349: testharness-domparsing] Error 1

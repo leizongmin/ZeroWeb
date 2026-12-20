@@ -1,0 +1,81 @@
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #0 "<b><i onclick="alert(1)"><div></b>x"
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #1 "<b><div>Text</b></div>"
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #2 "<b><i><div>Text</b></div>"
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #5 "<b>1<p>foo</b>bar"
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #6 "<b><div>Text</b>"
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #12 "<b><em><div>Text</b>after"
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #13 "<b><em><s><div>Text</b>after</div>more"
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #14 "<b><em><u><div>Text</b>after"
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #15 "<b><u><em><div>Text</b>after"
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #18 "<b><div><section>Text</b>after"
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #20 "<b><em><div>Text</b>after</div>more"
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #29 "<table><b><div>x</b>y"
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #43 "<b><i><div>Text</b>after"
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #46 "<b><u><em><div>Text</b>after</div>more"
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #48 "<table><b><div>x</b><input type="hidden">"
+Fail sanitizer-api/zz-k401-aaa-probe.html :: zz-k399-aaa #55 "<table><b><i><div>x</b>y</div><span>z</span>"
+Fail sanitizer-api/zz-k399-tc-probe.html :: zz-k399-tc-probe
+Fail sanitizer-api/sanitizer-svg-animate.html :: setHTMLUnsafe testcase should retain attributeName and should animate: "<svg><a href="about:blank"><set attributeName="href" to="https://example.org/" begin="0s">".
+Fail sanitizer-api/zz-k396-dup.html :: zzk396step doc-proto
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 D-unsafe-tc0
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 D-unsafe-tc1
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 D-unsafe-tc2
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 D-safe-tc5
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 D-pass-tc3-ref
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 D-nosan-dup-body
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 D-nosan-dup-html-body
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 unsafe-tc0
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 unsafe-tc1
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 unsafe-tc2
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 safe-tc5
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 pass-tc3-ref
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 nosan-dup-body
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 nosan-dup-html-body
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 M-top-removeAttr
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 M-top-attrs
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 M-dict-body-remove
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 M-dict-body-remove-title
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 M-mixed-body-remove
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 M-dict-body-attrs
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 M-str-body-attrs
+Fail sanitizer-api/zz-k396-dup.html :: zzk396 M-dict-html-attrs
+Fail sanitizer-api/zz-k400-probe.html :: zz-k400 probe #1
+Fail sanitizer-api/zz-k400-probe.html :: zz-k400 probe #2
+Fail sanitizer-api/zz-k400-probe.html :: zz-k400 probe #3
+Fail sanitizer-api/zz-k400-probe.html :: zz-k400 probe #4
+Fail sanitizer-api/zz-k400-probe.html :: zz-k400 probe #5
+Fail sanitizer-api/zz-k403-probe.html :: P1 cross-realm plain Function on enforced main doc
+Fail sanitizer-api/zz-k403-probe.html :: P6 adopted-into-nonTT unsafe streamHTMLUnsafe returns WritableStream
+Fail sanitizer-api/zz-k401-mock-probe.html :: zz-k401 builder trees
+Fail sanitizer-api/sethtml-tree-construction.html :: Testcase #88, "<table><tr><td>y</td></tr>x</table>", config: "{ "replaceWithChildrenElements": ["table"] }".
+Fail sanitizer-api/sethtml-tree-construction.html :: Testcase #89, "<table><tr><td>y</td></tr><div>x</div></table>", config: "{ "replaceWithChildrenElements": ["table"] }".
+Fail sanitizer-api/sethtml-tree-construction.html :: Testcase #90, "a<table><tr><td>y</td></tr>b</table>c", config: "{ "replaceWithChildrenElements": ["table"] }".
+Fail sanitizer-api/sethtml-tree-construction.html :: Testcase #91, "<table><tbody><tr><td>y</td></tr>x</table>", config: "{ "replaceWithChildrenElements": ["table", "tbody"] }".
+Fail sanitizer-api/sethtml-tree-construction.html :: Testcase #119, "<svg><foreignObject><div>x</div></foreignObject></svg>", config: "{ "replaceWithChildrenElements": [{ "name": "foreignObject", "namespace": "http://www.w3.org/2000/svg" }] }".
+Fail sanitizer-api/zz-k397-cer-probe.html :: zzk397 el-sethtml-empty
+Fail sanitizer-api/zz-k397-cer-probe.html :: zzk397 el-sethtml-replaced
+Fail sanitizer-api/zz-k397-cer-probe.html :: zzk397 el-sethtmlunsafe-replaced
+Fail sanitizer-api/zz-k397-cer-probe.html :: zzk397 sr-sethtml-replaced
+Fail sanitizer-api/zz-k397-cer-probe.html :: zzk397 ctrl-removeChild
+Fail sanitizer-api/zz-k397-cer-probe.html :: zzk397 ctrl-innerhtml-overwrite
+Fail sanitizer-api/zz-k401-reparse-probe.html :: zz-k401-reparse [<b><div><b>Text</b></div></b>]
+Fail sanitizer-api/zz-k401-reparse-probe.html :: zz-k401-reparse [<b><div>Text</b>]
+Fail sanitizer-api/zz-k401-reparse-probe.html :: zz-k401-reparse [<b><div>Text</b></div>]
+Fail sanitizer-api/zz-k401-reparse-probe.html :: zz-k401-reparse [<b><i><div>Text</b></div>]
+Fail sanitizer-api/sethtml-replace-with-children.html :: setHTMLUnsafe: a declarative shadow root inside a replaced element is not attached
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #6, "<b><div>Text</b>", config: "{ "replaceWithChildrenElements": ["div"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #12, "<b><em><div>Text</b>after", config: "{ "replaceWithChildrenElements": ["div"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #13, "<b><em><s><div>Text</b>after</div>more", config: "{ "replaceWithChildrenElements": ["div", "s"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #14, "<b><em><u><div>Text</b>after", config: "{ "replaceWithChildrenElements": ["div"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #15, "<b><u><em><div>Text</b>after", config: "{ "replaceWithChildrenElements": ["div", "em"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #18, "<b><div><section>Text</b>after", config: "{ "replaceWithChildrenElements": ["div", "section"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #20, "<b><em><div>Text</b>after</div>more", config: "{ "replaceWithChildrenElements": ["div"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #29, "<table><b><div>x</b>y", config: "{ "replaceWithChildrenElements": ["div"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #43, "<b><i><div>Text</b>after", config: "{ "replaceWithChildrenElements": ["i", "div"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #46, "<b><u><em><div>Text</b>after</div>more", config: "{ "replaceWithChildrenElements": ["div", "em"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #48, "<table><b><div>x</b><input type="hidden">", config: "{ "replaceWithChildrenElements": ["div"] }".
+Fail sanitizer-api/sanitizer-in-adoption-agency.html :: Testcase #55, "<table><b><i><div>x</b>y</div><span>z</span>", config: "{ "replaceWithChildrenElements": ["i", "div"] }".
+Fail sanitizer-api/sethtml-form-owner.html :: parseHTMLUnsafe(): with the form replaced with its children, the input has no form owner
+Fail sanitizer-api/sethtml-with-declarative-shadow-root.html :: template with shadowrootmode should create a shadow root in unsafe mode with an empty sanitizer config
+Fail sanitizer-api/sethtml-with-declarative-shadow-root.html :: declarative shadow root on a host replaced with its children is not attached to the parent; the template is kept as a regular template
+Fail sanitizer-api/sethtml-with-trustedtypes-createParserOptions.html :: Element.setHTMLUnsafe: default policy without createParserOptions falls back to createHTML

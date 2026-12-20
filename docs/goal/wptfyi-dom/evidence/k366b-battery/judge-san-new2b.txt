@@ -1,0 +1,4 @@
+# judge san-new2b: base=k366b-base-san.log new=k366b-new2b-san.log (writer seat)
+# counts: Pass base=1641 new=1641 Fail base=413 new=413 Timeout base=7 new=7
+## NEW-only rows
+## BASE-only rows

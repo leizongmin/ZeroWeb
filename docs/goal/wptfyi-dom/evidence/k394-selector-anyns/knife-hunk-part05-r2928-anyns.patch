@@ -1,0 +1,57 @@
+diff --git a/crates/engine/src/js_dom_shim/part05.js b/crates/engine/src/js_dom_shim/part05.js
+index 60b9d882a..eb979d199 100644
+--- a/crates/engine/src/js_dom_shim/part05.js
++++ b/crates/engine/src/js_dom_shim/part05.js
+@@ -12896,17 +12896,49 @@
+   // 全 miss（WPT querySelector-mixed-case 的 `[testAttr="alpha" s]`）。
+   // https://drafts.csswg.org/selectors/#attribute-case
+   function _parseAttrInner(inner) {
+-    var m = inner.match(/^\s*([\w:-]+)\s*(?:([~|^$*]?=)\s*(.*?))?\s*$/);
++    // 刀k392（wptfyi-dom）：`[*|attr]` 任意命名空间前缀（CSS Namespaces §attribute
++    // selectors——语料 sanitizer-javascript-url「retains xlink:href」fallback 实证；
++    // 限定名 xlink:href 的 local=href 命中）。仅接 `*|` any-ns 形；`ns|attr` 限定
++    // 前缀形维持既有 unsupported 语义（该组静默跳过，不抛）。
++    // https://www.w3.org/TR/css-namespaces/#css-attr-selectors
++    var anyNs = /^\s*\*\|/.test(inner);
++    var body = anyNs ? inner.replace(/^\s*\*\|/, '') : inner;
++    var m = body.match(/^\s*([\w:-]+)\s*(?:([~|^$*]?=)\s*(.*?))?\s*$/);
+     if (!m) return null;
+     var val = m[3];
+     if (val != null) {
+       val = String(val).replace(/^['"]|['"]$/g, '');
+       var fm = val.match(/^(.*?)\s+([iIsS])$/);
+-      if (fm) { val = fm[1].replace(/^['"]|['"]$/g, ''); return { name: m[1], op: m[2] || null, val: val, flag: fm[2].toLowerCase() }; }
++      if (fm) { val = fm[1].replace(/^['"]|['"]$/g, ''); return { name: m[1], op: m[2] || null, val: val, flag: fm[2].toLowerCase(), anyNs: anyNs }; }
+     }
+-    return { name: m[1], op: m[2] || null, val: val == null ? '' : val, flag: null };
++    return { name: m[1], op: m[2] || null, val: val == null ? '' : val, flag: null, anyNs: anyNs };
+   }
+   function _matchAttrOf(p, a) {
++    if (a.anyNs) {
++      // 刀k392：any-ns 按 local name 命中（attributes 枚举；localName 缺席回落
++      // 限定名 `prefix:local` 冒号后段——mock 世界属性 name 恒在）。Exists 形与
++      // 值运算符形同路（值运算符消费 local 命中条目的 getAttribute 值）。
++      var k392local = String(a.name);
++      var k392as = _hSafe(function () { return p.attributes; }, null);
++      if (k392as && k392as.length) {
++        for (var k392i = 0; k392i < k392as.length; k392i++) {
++          var k392at = k392as[k392i];
++          if (!k392at) continue;
++          var k392ln = _hSafe(function () { return k392at.localName; }, null);
++          if (k392ln == null) {
++            var k392n = String(_hSafe(function () { return k392at.name; }, ''));
++            var k392c = k392n.lastIndexOf(':');
++            k392ln = k392c >= 0 ? k392n.slice(k392c + 1) : k392n;
++          }
++          if (String(k392ln) === k392local) {
++            if (a.op === null) return true;
++            var k392hit = { name: String(_hSafe(function () { return k392at.name; }, '')), op: a.op, val: a.val, flag: a.flag, anyNs: false };
++            return _matchAttrOf(p, k392hit);
++          }
++        }
++      }
++      return false;
++    }
+     var av = _hAttrOf(p, a.name);
+     if (a.op === null) return av != null;
+     if (av == null) return false;

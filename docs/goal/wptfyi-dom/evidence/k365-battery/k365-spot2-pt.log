@@ -1,0 +1,56 @@
+bash tests/wpt-runner/scripts/fetch-gap-batch1-subset.sh
+gap-batch1 corpus subset already present (WPT 315976933870b34d6ea30e3f6643403edae678ba); FORCE=1 to refetch
+rustc -O scripts/test-guard.rs -o target/test-guard
+cargo build --release --bin zero-wpt-runner
+./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit 1800 -- ./target/release/zero-wpt-runner testharness-domparsing stream-html-pending-text
+Fail domparsing/stream-html-pending-text.html :: streamHTML() coalesces character tokens per write() and appends subsequent chunks via replace data
+  assert_equals: expected (string) "hello & <123> ab" but got (object) null
+Fail domparsing/stream-html-pending-text.html :: streamAppendHTML() appends streamed text to an existing trailing Text node via replace data
+  assert_equals: expected 1 but got 2
+Fail domparsing/stream-html-pending-text.html :: streamBeforeHTML() appends to referenceChild.previousSibling via replace data and rejects if referenceChild is detached before write()
+  assert_equals: expected 2 but got 3
+Fail domparsing/stream-html-pending-text.html :: streamBeforeHTMLUnsafe({ runScripts: true }) flushes text before mid-parse referenceChild removal and discards trailing characters
+  assert_equals: Text before <script> flushes via replace data, while text after referenceChild removal is discarded expected "before mid" but got "before"
+Fail domparsing/stream-html-pending-text.html :: streamPrependHTML() inserts a single Text node before firstChild and appends subsequent chunks via replace data
+  assert_equals: expected (string) "hello" but got (object) null
+Fail domparsing/stream-html-pending-text.html :: template.streamHTML() coalesces streamed text inside template.content via replace data
+  assert_equals: expected 1 but got 0
+Fail domparsing/stream-html-pending-text.html :: streamAppendHTML() into <textarea> coalesces chunks into existing Text node and updates raw value via replace data
+  assert_equals: expected 1 but got 2
+Fail domparsing/stream-html-pending-text.html :: streamAppendHTML() into <textarea> coalesces U+0000 replacement characters in RCDATA mode via replace data
+  assert_equals: expected 1 but got 2
+Fail domparsing/stream-html-pending-text.html :: streamAppendHTML() into <style> re-evaluates stylesheet via replace data children changed steps
+  assert_equals: expected 1 but got 2
+Fail domparsing/stream-html-pending-text.html :: streamHTMLUnsafe({ runScripts: true }) flushes pending text before blocking script and when parser resumes before close()
+  assert_false: Trailing text after parser-blocking <script> has not been parsed while blocked expected false got true
+Fail domparsing/stream-html-pending-text.html :: Resumed fragment parser after self-removing external <script> coalesces trailing text via replace data
+  assert_equals: Script is still pending right after write() expected 2 but got 3
+Fail domparsing/stream-html-pending-text.html :: Aborting streamHTML() retains already-flushed text and ignores subsequent writes
+  assert_equals: expected "flushed" but got ""
+Fail domparsing/stream-html-pending-text.html :: Element.streamAppendHTMLUnsafe() coalesces multi-chunk text via replace data
+  assert_equals: expected 0 but got 1
+Pass domparsing/stream-html-pending-text.html :: Element.streamPrependHTMLUnsafe() coalesces multi-chunk text via replace data
+Fail domparsing/stream-html-pending-text.html :: ShadowRoot.streamHTML() coalesces multi-chunk text via replace data
+  assert_equals: expected 1 but got 0
+Fail domparsing/stream-html-pending-text.html :: ShadowRoot.streamHTMLUnsafe() coalesces multi-chunk text via replace data
+  assert_equals: expected 1 but got 0
+Fail domparsing/stream-html-pending-text.html :: ShadowRoot.streamAppendHTML() coalesces multi-chunk text via replace data
+  assert_equals: expected 1 but got 0
+Fail domparsing/stream-html-pending-text.html :: ShadowRoot.streamAppendHTMLUnsafe() coalesces multi-chunk text via replace data
+  assert_equals: expected 1 but got 0
+Fail domparsing/stream-html-pending-text.html :: ShadowRoot.streamPrependHTML() coalesces multi-chunk text via replace data
+  assert_equals: expected 1 but got 0
+Fail domparsing/stream-html-pending-text.html :: ShadowRoot.streamPrependHTMLUnsafe() coalesces multi-chunk text via replace data
+  assert_equals: expected 1 but got 0
+Fail domparsing/stream-html-pending-text.html :: Element.streamAfterHTML() coalesces subsequent text chunks via replace data
+  assert_equals: expected (string) "chunk1" but got (object) null
+Fail domparsing/stream-html-pending-text.html :: Text.streamAfterHTML() appends streamed text directly to the receiver Text node via replace data
+  assert_equals: expected 2 but got 3
+Fail domparsing/stream-html-pending-text.html :: Element.streamAfterHTMLUnsafe() coalesces subsequent text chunks via replace data
+  assert_equals: expected (string) "chunk1" but got (object) null
+Fail domparsing/stream-html-pending-text.html :: Text.streamAfterHTMLUnsafe() appends streamed text directly to the receiver Text node via replace data
+  assert_equals: expected 2 but got 3
+Fail domparsing/stream-html-pending-text.html :: streamReplaceWithHTML() coalesces streamed text into previousSibling Text node via replace data after removing receiver
+  assert_equals: expected 2 but got 3
+Fail domparsing/stream-html-pending-text.html :: streamReplaceWithHTMLUnsafe() coalesces streamed text into previousSibling Text node via replace data after removing receiver
+  assert_equals: expected 2 but got 3

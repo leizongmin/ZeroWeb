@@ -1,0 +1,15 @@
+# k392 判读绑定 md5 回执（2026-12-15）
+# B bin（电池三腿 exec inode；launch 时盘上值＝chain.out 头部 echo）
+bin-judgment-domain: e89d8b4f39963a7b3716fa6c378547da
+# 00:28 他席 rebuild 后盘上 bin（含兄弟 WIP 字节，非本刀判读域，禁复跑）
+bin-on-disk-after-0028: f9ae816c122cf089e5a25d98b7fdd1d4
+# 语料补全件（pin rev 315976933870b34d6ea30e3f6643403edae678ba）
+corpus-mathml-fragments.js: 53aac618cf9b2ee243620779bbd77918
+# 电池/判读脚本
+battery.sh: d16e0375d0eda2583d040708464fa8d1 (pid 2425744, 00:13:10→00:30:05)
+judge.sh: c8f0670e4d3b06267f0a1d0c93f1990e
+# 入库判读件（＝/tmp 原名被改名 *-prewalker.* 件；三腿 Fail 多重集与 00:30 判读工件 fset cmp 恒等）
+k392-san.log: bece3e5bb68cbda2798f22d9560782cd (3340P/61F/T6)
+k392-dp.log: 2630339876ffdf4c6d9f61795471902b (3296P/171F/T2, cmp IDENTICAL vs k391)
+k392-tt.log: 813d088a6a31e3387443b126fb75fbda (2963P/19F/T71, cmp IDENTICAL vs k391)
+k392-chain.out: b72682e61a6ec58e7952b68c7ec00826

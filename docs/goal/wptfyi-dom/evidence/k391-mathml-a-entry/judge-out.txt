@@ -1,0 +1,37 @@
+== sanitizer-api ==
+base: 1910P / 71F / T=7
+new : 1998P / 60F / T=6
+-- GONE-F --
+sanitizer-api/sanitizer-a-navigation.html?target=mathml :: [SAFE] [ShadowRoot.setHTML] MathML <a> with href only (STANDARD)
+sanitizer-api/sanitizer-a-navigation.html?target=mathml :: [SAFE] [setHTML] MathML <a> with href only (STANDARD)
+sanitizer-api/sanitizer-mathml-elements.html :: Document.parseHTML [all] #0, "<math><a href="https://example.com" hreflang="en" type="text/html">MathML Link</a></math>"
+sanitizer-api/sanitizer-mathml-elements.html :: Document.parseHTML [safe] #0, "<math><a xlink:href="https://example.com">xlink Link</a></math>"
+sanitizer-api/sanitizer-mathml-elements.html :: Document.parseHTML [safe] #1, "<math><a href="https://example.com" download="file" ping="https://track.com" target="_blank">Restricted</a></math>"
+sanitizer-api/sanitizer-mathml-elements.html :: Element.setHTML [all] #0, "<math><a href="https://example.com" hreflang="en" type="text/html">MathML Link</a></math>"
+sanitizer-api/sanitizer-mathml-elements.html :: Element.setHTML [safe] #0, "<math><a xlink:href="https://example.com">xlink Link</a></math>"
+sanitizer-api/sanitizer-mathml-elements.html :: Element.setHTML [safe] #1, "<math><a href="https://example.com" download="file" ping="https://track.com" target="_blank">Restricted</a></math>"
+sanitizer-api/sanitizer-mathml-elements.html :: ShadowRoot.setHTML [all] #0, "<math><a href="https://example.com" hreflang="en" type="text/html">MathML Link</a></math>"
+sanitizer-api/sanitizer-mathml-elements.html :: ShadowRoot.setHTML [safe] #0, "<math><a xlink:href="https://example.com">xlink Link</a></math>"
+sanitizer-api/sanitizer-mathml-elements.html :: ShadowRoot.setHTML [safe] #1, "<math><a href="https://example.com" download="file" ping="https://track.com" target="_blank">Restricted</a></math>"
+-- NEW-F --
+-- page F movement --
+sanitizer-api sanitizer-api/sanitizer-a-navigation.html?target=mathml 2 X
+sanitizer-api sanitizer-api/sanitizer-mathml-elements.html 9 X
+== dp ==
+base: 3296P / 171F / T=2
+new : 3296P / 171F / T=2
+-- GONE-F --
+-- NEW-F --
+-- page F movement --
+== tt ==
+base: 2963P / 19F / T=71
+new : 2963P / 19F / T=71
+-- GONE-F --
+-- NEW-F --
+-- page F movement --
+== byte binding ==
+/tmp/k391-san.log md5-in-log: 0
+/tmp/k391-dp.log md5-in-log: 0
+/tmp/k391-tt.log md5-in-log: 0
+== zz sweep ==
+0

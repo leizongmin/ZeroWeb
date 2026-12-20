@@ -1,0 +1,11 @@
+Running as unit: run-p621079-i621701.scope; invocation ID: 5f157ed9794640cf9e19589396da85a1
+   Compiling zero-dom v0.1.0 (/home/lei/work/ZeroWeb-3/crates/dom)
+   Compiling zero-product-version v0.1.0 (/home/lei/work/ZeroWeb-3/crates/product-version)
+   Compiling zero-net v0.1.0 (/home/lei/work/ZeroWeb-3/crates/net)
+   Compiling zero-style-system v0.1.0 (/home/lei/work/ZeroWeb-3/crates/style-system)
+   Compiling zero-layout-engine v0.1.0 (/home/lei/work/ZeroWeb-3/crates/layout-engine)
+   Compiling zero-engine v0.1.0 (/home/lei/work/ZeroWeb-3/crates/engine)
+   Compiling zero-page-runtime v0.1.0 (/home/lei/work/ZeroWeb-3/crates/page-runtime)
+   Compiling zero-webview v0.1.0 (/home/lei/work/ZeroWeb-3/crates/webview)
+   Compiling zero-wpt-runner v0.1.0 (/home/lei/work/ZeroWeb-3/tests/wpt-runner)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 10.89s

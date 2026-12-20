@@ -1,0 +1,23 @@
+== k395 md5 回执 2026-12-15T01:53:03+08:00 ==
+B bin (发射/盘上): 2712a6bf0c3b05cadb36048131cd9484
+HEAD: 333348a80089c5585f17d312584b33186971c436 (k392b tip)
+chain1: /tmp/k395-battery.sh pid 2591841 01:46:46 起 san 960s
+chain2: /tmp/k395-battery2.sh pid 2598723 01:52:50 起 dp/tt 补跑（腿名笔误重发）
+
+# 语料/脚本
+60308ad6cec0217603e58f33ab2cc445  docs/goal/wptfyi-dom/evidence/k392-javascripturls/knife-hunk-k395.patch
+e47a84c39552bd7575bdec217600bcf5  /tmp/k395-battery.sh
+22e13de4a2660ab13c38fa26f2b2005d  /tmp/k395-battery2.sh
+a1a61e0997beb8f634f945ad3ce6a3c5  /tmp/k395-judge.sh
+
+# 刀面文件
+ crates/engine/src/js_dom_shim/part13-sanitizer.js |  9 +++-
+ tests/wpt-runner/src/reftest/reftest_scripts.rs   |  2 +-
+ 9 files changed, 189 insertions(+), 34 deletions(-)
+== k395 判读终值补充 2026-12-15T02:05:12+08:00 ==
+san: A 3347P/44F/T6 -> B 3352P/39F/T6 (GONE-F=5 quirks 页全簇, NEW-F=0)
+dp: cmp IDENTICAL 513386B (3296P/171F/T2 双侧)
+tt: cmp IDENTICAL 475376B (2963P/19F/T16 双侧; 宽计数 Timeout 子串 71=71 含调度行)
+bf6b859a289143b2b47e40fa1f0e0eb3  /tmp/k395-san.log
+2630339876ffdf4c6d9f61795471902b  /tmp/k395-dp.log
+813d088a6a31e3387443b126fb75fbda  /tmp/k395-tt.log

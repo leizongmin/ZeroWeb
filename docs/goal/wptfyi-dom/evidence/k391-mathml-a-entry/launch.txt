@@ -1,0 +1,7 @@
+k391 launch admissibility receipt (2026-12-14 23:42:07 +0800)
+HEAD=e291651a9f619cc6c2450465b0d5705ac0311208 (== origin/main, AHEAD=0 at 23:29 fetch)
+status: M crates/engine/src/js_dom_shim/part13-sanitizer.js (knife face, in-flight) + ?? evidence/ (root, pre-existing untracked)
+bin=9f9b6bc6d9401603b9eba690eea7b031 (built 23:41 from knife worktree bytes; chain echoed same at launch)
+chain=/tmp/k391-battery.sh md5=d90be0d50e95a4cba49bbc09cfc2256c pid=2382924 detached
+A arm = k390 committed baselines: san-v2 1910P/71F/T7, dp 3296P/171F/2T, tt2 2963P/19F/16T
+expected: san GONE-F=11 (mathml-elements x9 + a-navigation?target=mathml x2), NEW-F=0, P2F=0; dp/tt byte-identical

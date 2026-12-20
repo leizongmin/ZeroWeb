@@ -1,0 +1,265 @@
+[workspace]
+resolver = "2"
+members = [
+    # 核心引擎层
+    "crates/dom",
+    "crates/css-parser",
+    "crates/style-system",
+    "crates/layout-engine",
+    "crates/engine",
+    "crates/canvas",
+    "crates/media",
+
+    # 基础设施层
+    "crates/render-foundation",
+    "crates/paint-convert",
+    "crates/host-runtime",
+    "crates/net",
+    "crates/security",
+    "crates/psl",
+    "crates/storage",
+    "crates/protocol",
+    "crates/product-version",
+    "crates/runtime-config",
+
+    # 脚本与沙箱
+    "crates/script-sandbox",
+    "crates/wasm-sandbox",
+
+    # 页面运行时（共享）
+    "crates/page-runtime",
+
+    # API 层
+    "crates/webview",
+    "crates/browser-shell",
+
+    # 应用入口
+    "apps/browser",
+    "apps/renderer",
+    "apps/image-decoder",
+    "apps/media-host",
+    "apps/compositor",
+    "apps/webdriver",
+    "apps/webview-demo",
+    "apps/android-browser/rust",
+
+    # 测试基础设施
+    "tests/wpt-runner",
+    "tests/integration",
+
+    # 开发工具（不随发布产物分发）
+    "tools/icon-gen",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+# MSRV = 1.85（各包独立管理，避免 Cargo 1.100 unused_workspace_package_fields 警告）
+
+[workspace.dependencies]
+# 序列化
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 插入序保留 map（Web Storage key(n) 插入序 / 序列化键序）
+indexmap = "2"
+
+# 错误处理
+thiserror = "2"
+dirs = "6"
+
+# 日志
+tracing = "0.1"
+tracing-subscriber = "0.3"
+
+# 图形与渲染
+wgpu = "30"
+fontdue = "0.9"
+softbuffer = "0.4"
+resvg = "0.47"
+# SVG 源级管线（R5190 style 属性 sanitize）：与 usvg 0.47 传递依赖同版，style 属性分词对齐
+simplecss = "0.2"
+
+# 文字排版
+rustybuzz = "0.20"
+unicode-bidi = "0.3"
+unicode-bidi-mirroring = "0.4"
+unicode-segmentation = "=1.12.0"
+wuff = { version = "0.2.8", default-features = false, features = ["brotli"] }
+
+# 音频输出（media-audio M1 CpalSink，optional feature-gated）
+cpal = "0.16"
+
+# 窗口与平台
+winit = { version = "0.30", features = ["android-native-activity"] }
+arboard = "3"
+
+# 网络
+hyper = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync"] }
+# 字符编码（CSS Syntax §6.2 charset determination：@charset / BOM / Content-Type）
+encoding_rs = "0.8"
+
+# HTML 解析
+html5ever = "0.38"
+
+# 布局
+taffy = "0.12"
+
+# JavaScript 引擎
+v8 = { version = "150.2.0", default-features = false }
+
+# WASM 运行时
+wasmtime = { version = "36", default-features = false }
+wasmi = "0.40"
+
+# 基准测试
+criterion = "0.5"
+
+# 测试工具
+serial_test = "3"
+
+# 工具
+bytemuck = "1"
+hashbrown = "0.17"
+slotmap = "1"
+url = "2"
+data-url = "0.3"
+parking_lot = "0.12"
+pollster = "0.4"
+
+# WebSocket（无头浏览器协议）
+tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
+# TLS（wss fixture 端点 + zero-net 客户端测试信任旁路钩子——goal runner-net-infra
+# D1/D2；default-features=false + ring 与既有依赖图一致，零新增 aws-lc-rs 后端）
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"] }
+# 自签证书运行期生成（仅 wpt-runner wss fixture 端点用；证书仅驻内存不出仓）
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+
+# 哈希（crypto.subtle.digest：SHA-1/256/384/512，RustCrypto；digest 0.10 已为 transitive dep）。
+# oid feature：DigestInfo OID 常量（AssociatedOid），rsa PKCS1v15/PSS 签名填充需要
+# （webcrypto M4a；const-oid 0.9 已为 rsa 传递依赖，无新 crate）
+sha1 = { version = "0.10", features = ["oid"] }
+sha2 = { version = "0.10", features = ["oid"] }
+
+# 对称加密（crypto.subtle AES-GCM：AES-128/192/256-GCM，RustCrypto；R2957）
+aes-gcm = "0.10"
+
+# AES 分组模式（crypto.subtle AES-CBC/AES-CTR，webcrypto M2b；选型见
+# docs/goal/archive/webcrypto-compat/evidence/2026-10-17-m2b-deps.md——与 aes-gcm 同构建于
+# cipher 0.4，aes 为 aes-gcm 传递依赖转正）
+aes = "0.8"
+cbc = { version = "0.1", features = ["alloc", "block-padding"] }
+ctr = "0.9"
+
+# AEAD/派生新栈（webcrypto-compat-v3 D1 拍板 2026-11-02；MSRV 预检见
+# docs/goal/archive/webcrypto-compat-v3/evidence/2026-11-02-dc2-msrv-compile-precheck.md——
+# 新一代栈构建于 cipher 0.5/aead 0.6，与既有 aes 0.8（cipher 0.4）双 major 共存
+# 为拍板明示方案，既有 aes-gcm/cbc/ctr 面不动）
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc"] }
+ocb3 = "0.2.0"
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc"] }
+
+# XOF 摘要五连（crypto.subtle.digest SHA-3/SHAKE/cSHAKE/KangarooTwelve/TurboSHAKE，
+# webcrypto-compat-v3 D1 拍板 2026-11-02；语料面预检（真实向量 1.85.0 逐字节复现）
+# 见 docs/goal/archive/webcrypto-compat-v3/evidence/2026-11-02-d2-domain-slice-corpus-face-precheck.md
+# ——KangarooTwelve 官方 crate 名为 `k12`（kangarootwelve 另有其物）；全 RustCrypto
+# digest 0.11 生态）
+sha3 = "0.12"
+shake = "0.1.0"
+cshake = "0.2.1"
+k12 = "0.5.1"
+turboshake = "0.7.1"
+
+# PQC 两域（crypto.subtle ML-KEM encapsulate*/decapsulate* + ML-DSA sign/verify，
+# webcrypto-compat-v3 D1 拍板 2026-11-02；语料面预检（FIPS 203/204 KAT 逐字节
+# 复现 + seed 导入/钉版拍板）见 docs/goal/archive/webcrypto-compat-v3/evidence/
+# 2026-11-02-d2-pqc-kmac-x448-corpus-face-precheck.md——RustCrypto 官方最终版线）
+ml-kem = { version = "0.3.3", features = ["getrandom"] }
+ml-dsa = "0.1.1"
+
+# X448（crypto.subtle OKP X448 deriveBits/deriveKey，webcrypto-compat-v3 D1 拍板
+# 2026-11-02 选 (b)：stable x448 0.6.0——pre 线要求 MSRV 1.87 被否决；host 两条
+# 义务：import 用 from_bytes_unchecked 无贡献性检查解码（语料小阶点 importKey
+# 必须成功）+ derive 全零输出后检查抛 OperationError（RFC 7748 §6 判据）。
+# 语料面预检（KAT + 5/5 小阶点负例）见同目录 pqc-kmac-x448 预检 evidence）
+x448 = "0.6.0"
+
+# RSA（crypto.subtle RSA-OAEP/RSASSA-PKCS1-v1_5/RSA-PSS，webcrypto M4a；选型见
+# docs/goal/archive/webcrypto-compat/evidence/2026-10-17-m4a-deps.md——RustCrypto 官方
+# RSA 实现，OAEP/PSS/PKCS1v15 + pkcs8/spki 编解码齐备，与既有 sha2/aes 家族同源）
+rsa = "0.9"
+
+# EC 曲线（crypto.subtle ECDSA/ECDH P-256/P-384/P-521，webcrypto M4b；选型见
+# docs/goal/archive/webcrypto-compat/evidence/2026-10-17-m4b-deps.md——与 rsa 同 RustCrypto
+# 生态，ecdsa 签名/验签 + ecdh + pkcs8/spki 编解码，三曲线同一 PrimeCurve 泛型栈）
+p256 = { version = "0.13", features = ["arithmetic", "ecdsa", "ecdh", "pkcs8"] }
+p384 = { version = "0.13", features = ["arithmetic", "ecdsa", "ecdh", "pkcs8"] }
+p521 = { version = "0.13", features = ["arithmetic", "ecdsa", "ecdh", "pkcs8"] }
+
+# Curve25519（crypto.subtle Ed25519/X25519 OKP 家族，webcrypto M5；选型见
+# docs/goal/archive/webcrypto-compat/evidence/2026-10-17-m5-okp-deps.md——dalek 纯 Rust
+# 审计系，MSRV 1.85 与 workspace 一致；DER 编解码按 RFC 8410 定长结构手写，
+# 无需 pkcs8 feature）
+ed25519-dalek = "3.0"
+x25519-dalek = { version = "3.0", features = ["static_secrets"] }
+
+# CSPRNG（crypto.getRandomValues/randomUUID OS 随机源，R2960）
+getrandom = "0.3"
+
+# PNG 编码（canvas.toDataURL：pixel_buffer → PNG）
+png = "0.18"
+
+# JPEG 编码（canvas.toDataURL/toBlob 'image/jpeg' 面，s423：纯 Rust 零依赖编码器；
+# 解码面已有 jpeg-decoder——此处仅导出编码）
+jpeg-encoder = "0.6"
+
+# 媒体解码（media-playback M1a，RFC 路线 C：纯 Rust 零 C 依赖）
+matroska-demuxer = "0.8"
+rusty_vp9 = "0.1"
+# AV1 解码（media-playback M3 / D-RFC-2 获批：dav1d 安全 Rust 绑定——底层链接
+# 系统 libdav1d（libdav1d-dev，GB-20260901 批复装），feature `decode-av1` 门控。
+# 注：workspace deps 不支持 optional——版本在此统一，optional 声明在 zero-media 本地）
+dav1d = "0.11"
+# 音频解码（media-playback M2c / media-audio M1：symphonia 纯 Rust——mp3 + ogg/vorbis
+# 面；symphonia 0.6 无 opus 解码器（C 侧 libopus 才有，违反路线 C 零 C 依赖——oga
+# fixture 的 opus 面由 opus-decoder 纯 Rust 补齐，见 master.md M2c 注记）
+symphonia = { version = "0.6", default-features = false, features = ["mp3", "ogg", "vorbis", "pcm", "isomp4", "aac", "wav"] }
+# H.264 解码（media-playback M3 / D-RFC-3 获批：Cisco OpenH264 安全 Rust 绑定，
+# 构建期源码编译 openh264-sys2 source feature 默认；Apache-2.0 绑定 + BSD-2-Clause C 源。
+# feature `decode-h264` 门控——默认关，CI 主线零 C 工具链新增）
+openh264 = { version = "0.9", default-features = false, features = ["source"] }
+# Opus 解码（M2c opus 面：opus-decoder 纯 Rust RFC 6716/8251，零 unsafe 零 FFI，
+# MIT OR Apache-2.0——容器 demux 仍走 symphonia ogg reader，位流喂本 decoder）
+opus-decoder = "0.1.1"
+
+# 内部 crate 依赖
+zero-dom = { path = "crates/dom" }
+zero-css-parser = { path = "crates/css-parser" }
+zero-style-system = { path = "crates/style-system" }
+zero-layout-engine = { path = "crates/layout-engine" }
+zero-engine = { path = "crates/engine", default-features = false }
+zero-canvas = { path = "crates/canvas" }
+zero-media = { path = "crates/media" }
+zero-render-foundation = { path = "crates/render-foundation" }
+zero-paint-convert = { path = "crates/paint-convert" }
+zero-host-runtime = { path = "crates/host-runtime" }
+zero-net = { path = "crates/net" }
+zero-psl = { path = "crates/psl" }
+zero-security = { path = "crates/security" }
+zero-storage = { path = "crates/storage" }
+zero-protocol = { path = "crates/protocol" }
+zero-product-version = { path = "crates/product-version" }
+zero-runtime-config = { path = "crates/runtime-config" }
+zero-script-sandbox = { path = "crates/script-sandbox", default-features = false }
+zero-wasm-sandbox = { path = "crates/wasm-sandbox" }
+zero-page-runtime = { path = "crates/page-runtime", default-features = false }
+zero-webview = { path = "crates/webview", default-features = false }
+zero-browser-shell = { path = "crates/browser-shell", default-features = false }
+
+# 本地 taffy 补丁：添加 cached_baselines() 访问器以提取 flex 容器基线
+# 本地 html5ever 补丁：EOF 截断处理指令按现行规范丢弃节点（详见 crates/html5ever-local/Cargo.toml 头注）
+[patch.crates-io]
+taffy = { path = "crates/taffy-local" }
+html5ever = { path = "crates/html5ever-local" }

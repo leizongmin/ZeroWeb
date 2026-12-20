@@ -1,0 +1,55 @@
+diff --git a/crates/engine/src/js_dom_shim/part13-sanitizer.js b/crates/engine/src/js_dom_shim/part13-sanitizer.js
+index b4c65e6a9..400838e87 100644
+--- a/crates/engine/src/js_dom_shim/part13-sanitizer.js
++++ b/crates/engine/src/js_dom_shim/part13-sanitizer.js
+@@ -1299,13 +1299,47 @@
+       // - unsafe：canon 布尔放行（{} undefined、{attributes:[]} 补写 true——
+       //   语料期望保留）；仅 raw 显式 false 且无名单命中才剥（basic-filtering
+       //   unsafe 脸同期望树）。
++      //   刀k396（wptfyi-dom）：显式属性方向在席时 data-* 不再缺省放行——
++      //   removeAttributes（全局或 per-element 条目，canon 缺省 [] 与显式空
++      //   数组同形故按 length>0 判显式）在席＝remove 方向（命中剥、不命中
++      //   keep）；raw 显式 attributes（canon 仅显式时设 attributes 键——
++      //   `_zwSanCanonElAllow` 缺省条目不带该键）在席＝allow 方向（命中
++      //   keep、不命中剥）。duplicate-html-body 4 脸实证：{removeAttributes:
++      //   ["data-bad"]} 期望 data-bad 剥 data-good 保留；per-element
++      //   {attributes:["class"]} 期望 data-foo 剥 class 保留。缺省布尔放行
++      //   仅在无任何显式属性方向时维持（boolean-defaults {} 形零扰；语料
++      //   审计零冲突脸——base-immutable data-drop 仅 get() 断言不入运行时）。
+       // https://wicg.github.io/sanitizer-api/#data-attributes
+       if (local.lastIndexOf('data-', 0) === 0 && (!ans || ans === _zwSanNsXhtml)) {
+         var _daHit = _zwSanAttrAllowHit(cfg.attributes, local, ans) ||
+           (elEntry != null && _zwSanAttrAllowHit(elEntry.attributes, local, ans));
+-        var _daKeep = safe
+-          ? (cfg.__zwDataAttrExplicitTrue === true || cfg.__zwNoAttrDirection === true || _daHit)
+-          : (cfg.dataAttributes !== false || _daHit);
++        var _rmG = cfg.removeAttributes !== undefined && cfg.removeAttributes.length > 0;
++        var _rmE = elEntry != null && elEntry.removeAttributes !== undefined &&
++          elEntry.removeAttributes.length > 0;
++        var _rmHit = (_rmG && _zwSanListHas(cfg.removeAttributes, { name: local, namespace: ans }, _zwSanSameAttr)) ||
++          (_rmE && _zwSanListHas(elEntry.removeAttributes, { name: local, namespace: ans }, _zwSanSameAttr));
++        var _rmDir = _rmG || _rmE;
++        // OPTIMIZATION: canon 不变量让显式性判定零成本——cfg.attributes 仅
++        // raw 显式时存在、elEntry.attributes 仅 raw 显式时设置，省去 raw 探测。
++        var _alDir = cfg.attributes !== undefined ||
++          (elEntry != null && elEntry.attributes !== undefined);
++        // 方向矩阵（语料实证）：removeAttributes 命中＝剥（safe/unsafe 同，
++        // 叠加剥除方向压过缺省布尔）；不命中回落原放行判定。allow 方向仅
++        // safe 收紧到 _daHit（tc5 期望 data-foo 剥）——unsafe 维持缺省布尔
++        // 放行（parseHTML unsafe 段 {attributes:["id"]} 期望 data-xyz 保留）。
++        var _daKeep;
++        if (_rmDir) {
++          _daKeep = !_rmHit && (safe
++            ? (cfg.__zwDataAttrExplicitTrue === true || cfg.__zwNoAttrDirection === true)
++            : (cfg.dataAttributes !== false));
++        } else if (_alDir) {
++          _daKeep = safe
++            ? (cfg.__zwDataAttrExplicitTrue === true || _daHit)
++            : (cfg.dataAttributes !== false || _daHit);
++        } else {
++          _daKeep = safe ? (cfg.__zwDataAttrExplicitTrue === true || cfg.__zwNoAttrDirection === true)
++                         : (cfg.dataAttributes !== false);
++        }
+         if (!_daKeep) _zwSanDropAttr(n, qname);
+         continue;
+       }

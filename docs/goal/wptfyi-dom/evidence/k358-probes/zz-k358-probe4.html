@@ -1,0 +1,57 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>k358 stream session probe 4</title>
+<link rel="help" href="https://html.spec.whatwg.org/#html-streaming-methods">
+<script src="/resources/testharness.js"></script>
+<script src="/resources/testharnessreport.js"></script>
+<body>
+<script>
+  // zz-k358-probe4: 表族 unwrap＋script 移表形勘根（stream-insertion-logic
+  // v2-only 16F 首形）。双拍：原始 op 流＋管线埋点（verdict/redirect/放置）。
+
+  promise_test(async () => {
+    const log = [];
+    const rawFeed = globalThis.__zw_html_stream_feed;
+    const rawClose = globalThis.__zw_html_stream_close;
+    const rawVerdict = globalThis.__zwSanBridge && globalThis.__zwSanBridge.sanOpVerdict;
+    globalThis.__zw_html_stream_feed = function (sid, chunk) {
+      const out = rawFeed(sid, chunk);
+      log.push("FEED-> " + out);
+      return out;
+    };
+    globalThis.__zw_html_stream_close = function (sid) {
+      const out = rawClose(sid);
+      log.push("CLOSE-> " + out);
+      return out;
+    };
+    if (rawVerdict) {
+      globalThis.__zwSanBridge.sanOpVerdict = function (mock, san, safe) {
+        let v;
+        try { v = rawVerdict(mock, san, safe); } catch (e) { v = "THROW " + e; }
+        log.push("VD tag=" + String(mock && (mock.tagName || mock.localName)) + " -> " + v);
+        return v;
+      };
+    }
+    const parent = document.body.appendChild(document.createElement("div"));
+    const ref_node = parent.appendChild(document.createElement("span"));
+    const elsewhere = document.createElement("div");
+    document.body.appendChild(elsewhere);
+    window.move_table = () => elsewhere.append(parent.querySelector("table"));
+    try {
+      const writer = parent.streamAppendHTMLUnsafe({
+        runScripts: true,
+        sanitizer: { replaceWithChildrenElements: ["span"] },
+      }).getWriter();
+      await writer.write("<table><span><script>window.move_table();<" + "/script>text<b>bold</b></span></table>after");
+      await writer.close();
+      log.push("PARENT=" + JSON.stringify(parent.innerHTML));
+      log.push("ELSEWHERE=" + JSON.stringify(elsewhere.innerHTML));
+    } finally {
+      globalThis.__zw_html_stream_feed = rawFeed;
+      globalThis.__zw_html_stream_close = rawClose;
+      if (rawVerdict) globalThis.__zwSanBridge.sanOpVerdict = rawVerdict;
+      delete window.move_table;
+    }
+    assert_true(false, "P8 trace: " + log.join(" ||| "));
+  }, "zz-k358 P8 unwrap+foster+move trace");
+</script>
