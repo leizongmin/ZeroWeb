@@ -8795,16 +8795,37 @@
     } else {
       return undefined; // act 不在序（body/无锚）——交默认选点（origin 逻辑保真）
     }
+    // 刀k488：act 组根身份——段键 'fN' 组相对（各根独立计数），同段/同组判定
+    // 须组限定（nested-focusgroups/tabindex-minus-one-tab-escape 勘形）。
+    var actRoot = null;
+    if (sk !== '' && act && act.nodeType === 1) {
+      try { actRoot = globalThis.__zwFgOwnerInfo(act, false).root; } catch (_fgArE) { actRoot = null; }
+    }
     for (var oi = 0; oi < order.length; oi++) {
       var c = seq2[order[oi]];
       if (!c || c.nodeType !== 1 || _fgSameEl(c, act)) continue;
       var ck = globalThis.__zwFgSegKeyOf(c);
-      if (sk !== '' && ck === sk) continue; // 同段 item 跳过（组＝单停点）
-      // 刀k487（directional-input-handler-with-priority）：组 item 反扫不落他段
-      // item——组在 sequential 序上占 entry 单停点，Shift+Tab 出组直落组前邻位
-      //（focusgroupstart-basic「Shift+Tab enters at start and exits」同型跨段推广；
-      // handler 上的 fgstart entry 亦经此臂跳过——backward 非停点）。
-      if (!fwd && sk !== '' && ck !== '') continue;
+      if (sk !== '' && ck !== '') {
+        var _fgCR = null;
+        try { _fgCR = globalThis.__zwFgOwnerInfo(c, false).root; } catch (_fgCrE) { _fgCR = null; }
+        if (_fgSameEl(_fgCR, actRoot)) {
+          if (ck === sk) continue; // 同组同段 item 跳过（组＝单停点）
+          // 刀k487（directional-input-handler-with-priority）：组 item 反扫不落
+          // 他段 item——组在 sequential 序上占 entry 单停点，Shift+Tab 出组直落
+          // 组前邻位（focusgroupstart-basic「Shift+Tab enters at start and exits」
+          // 同型跨段推广；handler 上的 fgstart entry 亦经此臂跳过——backward 非
+          // 停点）。刀k488：组限定——他组同键非同组（nested 反扫进内组 entry）。
+          if (!fwd) continue;
+          // 同组跨段 fwd → 序直落（段间迁移）
+        } else {
+          // 刀k488：跨组候选＝进入他组——重定向其段 entry（memory/focusgroupstart/
+          // 段首；nested「(Shift+)Tab enters nested focusgroup at focusgroupstart
+          // element」、tab-escape T6「exit to next sibling focusgroup's entry」钉面）。
+          var L2 = globalThis.__zwFgSegEntryOf(c);
+          if (L2 && L2.nodeType === 1) { globalThis.__zwFgMemRecord(L2); return L2; }
+          continue;
+        }
+      }
       if (ck !== '' && sk === '') {
         // 非 item 位入段：组内 handler 直落相邻 item（handler 相邻语义，见
         // _fgActHd）；其他非 item act（组外等）重定向段 entry
@@ -9102,10 +9123,14 @@
         try { _fgScEl = _fgScEl.parentElement; } catch (_fgSce2) { _fgScEl = null; }
       }
     }
-    // —— 方向映射（组根 writingMode/direction）。
+    // —— 方向映射。刀k488（forward-navigation mixed-ltr-rtl-visual-order）：按
+    // 焦点元素 writingMode/direction——explainer「Directional input follows the
+    // focused element's writing direction」，混合方向组内 item 继承 dir 与组根
+    // 异向时按焦点 item 映射（组根映射把 RTL item 的 Left 判成 backward）。
+    // https://open-ui.org/components/scoped-focusgroup.explainer/
     var _fgVertical = false, _fgRLBlock = false, _fgRTL = false;
     try {
-      var _fgCS = getComputedStyle(_fgOwner);
+      var _fgCS = getComputedStyle(_fgActive);
       var _fgWM = String((_fgCS && _fgCS.writingMode) || 'horizontal-tb');
       _fgVertical = _fgWM.indexOf('vertical') === 0 || _fgWM.indexOf('sideways') === 0;
       _fgRLBlock = _fgWM === 'vertical-rl' || _fgWM === 'sideways-rl';
