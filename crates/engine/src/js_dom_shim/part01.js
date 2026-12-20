@@ -15158,19 +15158,21 @@
                   // s324（html-semantics M2 切片 324）：sc 插入触发（post-connection
                   // steps 无条件自更新——inDoc 门在 helper 内；文档序同步跑，
                   // 同批 script prepare 夹逼语义见 insertion-removal test2/3）。
-                  try { _zwScMaybeUpdateFor(_an109n); } catch (_e109sc) {}
+                  // 刀k478：记录根本身入参（mv 随迁甄别——sc 独立移动＝排账，
+                  // 祖先整迁＝甄别在 helper 内消解）。
+                  try { _zwScMaybeUpdateFor(_an109n, _an109n); } catch (_e109sc) {}
                 } else if (_tag109 === 'OPTION' && typeof _zwScFlushPendingFor === 'function') {
                   // 刀k470：option post-connection steps ＝ flush-if-pending（仅冲销
                   // insertion/removal steps 已排欠账；无欠账零记录——option-insertion
                   // select1 钉面，拆分理由见 part03 `_zwScFlushPendingFor`）。
-                  try { _zwScFlushPendingFor(_an109n); } catch (_e109opf) {}
+                  try { _zwScFlushPendingFor(_an109n, _an109n); } catch (_e109opf) {}
                 }
                 // s111：detached 子树整体插入的「becomes connected」后代面——spec
                 // insert 步骤遍历**inclusive descendants**（文档序逐 script prepare），
                 // addedNodes 顶层的非 SCRIPT 元素（129 形 div 内 script）须按文档序
                 // 下降；SCRIPT 元素子是文本，不下降。
                 // https://html.spec.whatwg.org/multipage/scripting.html#insert-an-element-into-a-document
-                var _walk111 = function (_ndW) {
+                var _walk111 = function (_ndW, _ndRoot) {
                   var _kidsW = null;
                   try { _kidsW = _ndW.childNodes; } catch (_e111k) {}
                   if (!_kidsW || !_kidsW.length) return;
@@ -15208,21 +15210,22 @@
                             _kdW);
                         }
                       } catch (_e111ss) {}
-                      _walk111(_kdW);
+                      _walk111(_kdW, _ndRoot);
                     } else {
                       if (_kdTagW === 'SELECTEDCONTENT' && typeof _zwScMaybeUpdateFor === 'function') {
                         // s324：detached 子树整体插入的 sc 后代面（同型下降——
                         // inclusive descendants 文档序，script prepare 夹逼语义不变）。
-                        try { _zwScMaybeUpdateFor(_kdW); } catch (_e111sc) {}
+                        // 刀k478：移动记录根随行（mv 随迁甄别入参）。
+                        try { _zwScMaybeUpdateFor(_kdW, _ndRoot); } catch (_e111sc) {}
                       } else if (_kdTagW === 'OPTION' && typeof _zwScFlushPendingFor === 'function') {
                         // 刀k470：option 后代面 ＝ flush-if-pending（同顶层臂拆分）。
-                        try { _zwScFlushPendingFor(_kdW); } catch (_e111opf) {}
+                        try { _zwScFlushPendingFor(_kdW, _ndRoot); } catch (_e111opf) {}
                       }
-                      _walk111(_kdW);
+                      _walk111(_kdW, _ndRoot);
                     }
                   }
                 };
-                _walk111(_an109n);
+                _walk111(_an109n, _an109n);
               }
             } catch (_e109a) {}
           }

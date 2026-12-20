@@ -6317,6 +6317,12 @@
             _mo_notify(sel, handle, { type: 'attributes', attributeName: n, oldValue: moOld });
             // R3909：option selected 内容属性变更步后半（Pre 快照消费）。
             if (_optSelSnap9) _zwOptSelAttrPost(_optSelSnap9, sel, handle);
+            // 刀k478：select size/multiple／option·optgroup disabled 属性变更步
+            // → reset a select's selectedness → hasChanged 才更新 sc（multiple 增删
+            // 恒更新——spec reset(…, true) 强制路径）。
+            if (typeof _zwScFormAttrChangedSteps === 'function') {
+              try { _zwScFormAttrChangedSteps(sel, handle, _r107tag, String(n).toLowerCase(), null); } catch (_eSc478s) {}
+            }
             // s324：select selectedcontentelement 关联属性变更步 → 关联 sc 同步更新
             //（attr.tentative「setAttribute synchronously assign」断言面；移除面不挂
             // 钩——语料钉移除不清内容）。
@@ -6642,6 +6648,10 @@
             if (_rmExisted) _mo_notify(sel, handle, { type: 'attributes', attributeName: n, oldValue: moOld });
             // R3909：option selected 内容属性变更步后半（Pre 快照消费）。
             if (_optSelSnap9) _zwOptSelAttrPost(_optSelSnap9, sel, handle);
+            // 刀k478：属性移除臂同钩（removeAttribute('multiple'/'size'/'disabled')）。
+            if (typeof _zwScFormAttrChangedSteps === 'function') {
+              try { _zwScFormAttrChangedSteps(sel, handle, targetTag, String(n).toLowerCase(), null); } catch (_eSc478r) {}
+            }
             // WC-M3 切片 8 第九增量：slot/name 属性移除的 slotchange 队列面（与
             // setAttribute 挂钩对称——移除 slot 属性使 slottable 失配/回默认分配）。
             if (_rmExisted && (n === 'slot' || String(n).toLowerCase() === 'name')) {

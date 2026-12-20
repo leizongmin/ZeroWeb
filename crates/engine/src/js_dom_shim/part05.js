@@ -674,6 +674,14 @@
               }
               if (typeof _zwCeSweepFormDisabled117 === 'function') _zwCeSweepFormDisabled117();
             } catch (_e223wi) {}
+            // 刀k478：option·optgroup.disabled IDL 显式布尔臂（不入 _REFLECTED_BOOL 表，
+            // site 3 反射钩对此不触发）→ sc 属性变更步尾钩（tag 门在 helper 内：
+            // OPTION/OPTGROUP → nearest select → hasChanged 才更新）。
+            if (typeof _zwScFormAttrChangedSteps === 'function') {
+              try {
+                _zwScFormAttrChangedSteps(sel, handle, _zwTagFast(sel, handle), 'disabled', null);
+              } catch (_eSc478d) {}
+            }
           }
         } else if (p === 'alpha' && _zwTagFast(sel, handle) === 'INPUT') {
           // s187（HTML §color state `alpha` 反射布尔，spec 同 get 臂注）：truthy →
@@ -741,6 +749,14 @@
           } else if (!handle && typeof __zw_remove_attr === 'function') {
             __zw_remove_attr(sel, _bAttrName);
             moAttr = _bAttrName;
+          }
+          // 刀k478：select.multiple／option·optgroup.disabled IDL 反射写尾钩
+          //（属性变更步 → sc 半边；truthy 置属性与 falsy 真移除双通道同经此口）。
+          if ((_bAttrName === 'multiple' || _bAttrName === 'disabled')
+              && typeof _zwScFormAttrChangedSteps === 'function') {
+            try {
+              _zwScFormAttrChangedSteps(sel, handle, _zwTagFast(sel, handle), _bAttrName, null);
+            } catch (_eSc478b) {}
           }
         } else if (p === 'autofocus' || p === 'draggable' || p === 'spellcheck' || p === 'translate' || p === 'inert' || p === 'autocomplete' || p === 'dropzone' || p === 'writingSuggestions') {
           // reflected 布尔/枚举全局属性（R2848/R2850）：autofocus/draggable/spellcheck/translate（R2848）
@@ -1093,6 +1109,11 @@
             var _sz5Sel = (!_sz5Num && _sz5Num !== 0) || _sz5Num < 0 || _sz5Num > 2147483647 ? '0' : String(_sz5Num);
             if (handle) { __zw_set_attr_handle(handle, 'size', _sz5Sel); moAttr = 'size'; }
             else { __zw_set_attr(sel, 'size', _sz5Sel); moAttr = 'size'; }
+            // 刀k478：select.size IDL 写尾钩（属性变更步 → reset selectedness →
+            // hasChanged 才更新 sc）。
+            if (typeof _zwScFormAttrChangedSteps === 'function') {
+              try { _zwScFormAttrChangedSteps(sel, handle, 'SELECT', 'size', null); } catch (_eSc478z) {}
+            }
           }
         } else if (p === 'nonce' && (_zwTagFast(sel, handle) === 'LINK' || _zwTagFast(sel, handle) === 'STYLE')) {
           // R5009 片 d（M4 片 d）：nonce-hiding——IDL set **不写内容属性**（spec：

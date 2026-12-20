@@ -47127,7 +47127,7 @@ return e;
     // 刀k470：sc 欠账队列前置门——连接门（selectedcontent.html disconnected
     // 断言面，booked walk `_zwScInDoc` 同判据）＋微任务批归一（移除/移动面
     // 同步不更新，insertion-removal 两段断言面）。
-    var _scQueue = function (_qs) {
+    var _scQueue = function (_qs, _tag) {
       if (!_qs) return;
       if (typeof _zwScScheduleUpdate !== 'function') return;
       try {
@@ -47158,7 +47158,7 @@ return e;
         // 面钉 sc 同步更新）与 qu-s10「identical replace-all 仍 1 记录」同契约；
         // 与 removal 臂 `_rmSelf || _rmChg` 同构。非选中插入（option-insertion
         // select1 零记录钉面）不进此臂，零记录判据不受影响。
-        if (_chgW || _onSel) _scQueue(s);
+        if (_chgW || _onSel) _scQueue(s, 'ins-sel');
         return;
       }
       // Blink 行为（Chromium 实测 + WPT select-validity「Remove and add back
@@ -47206,9 +47206,27 @@ return e;
       }
       // 新插入 OPTION 自身即受影响者（带 selected 属性/显式态时绝对胜出，
       // WPT ask-for-reset「insert selected option, should remain selected」）。
+      // 刀k478：sc 欠账门改**有效视图差**——setting 走查的 hasChanged 含 pristine
+      // 选中态物化写（回落臂对不在状态层的解析选中补写 true，47010 面即 chg=true），
+      // 非选中插入（option-insertion select1/2「零记录＋firstChild 身份保持」钉面）
+      // 语义无变更也报 true → flush replace-all 伪造记录。真变更判据＝走查前后
+      // `_zwSelectSelectedView` 首选项身份差（读取侧归一视图，pristine 回落镜像；
+      // select3「-1 后插入选首个 enabled」前后视图异照常队列）。
+      var _vwBefore = null;
+      try {
+        var _vbV = _zwSelectSelectedView(s.sel, s.hnd);
+        _vwBefore = (_vbV && _vbV.length) ? _zwOptStateKeyOf(_vbV[0]) : null;
+      } catch (_eVwB) { _vwBefore = null; }
       var _chg = _zwSelectednessSetting(s.sel, s.hnd, _insReFallback ? undefined : _affK, _skip);
       _ranSetting = true;
-      if (_chg) _scQueue(s);
+      if (_chg) {
+        var _vwAfter = null;
+        try {
+          var _vaV = _zwSelectSelectedView(s.sel, s.hnd);
+          _vwAfter = (_vaV && _vaV.length) ? _zwOptStateKeyOf(_vaV[0]) : null;
+        } catch (_eVwA) { _vwAfter = null; }
+        if (_vwBefore !== _vwAfter) _scQueue(s, 'ins-chg');
+      }
     };
     if (removed) {
       for (i = 0; i < removed.length; i++) {
@@ -47229,7 +47247,7 @@ return e;
               try { _rmSelf = _zwOptSelOf(n) === true; } catch (_eRmS) { _rmSelf = false; }
             }
             var _rmChg = _zwSelectednessSetting(s.sel, s.hnd);
-            if (_rmSelf || _rmChg) _scQueue(s);
+            if (_rmSelf || _rmChg) _scQueue(s, 'rm');
           }
           return;
         }
@@ -47266,7 +47284,7 @@ return e;
           if (s) {
             var _ogChg = _zwSelectednessSetting(s.sel, s.hnd);
             _ranSetting = true;
-            if (_ogChg) _scQueue(s);
+            if (_ogChg) _scQueue(s, 'og');
           }
           continue;
         }
@@ -47371,7 +47389,7 @@ return e;
           }
         }
         var _ctChg = _zwSelectednessSetting(pSel, pHnd, _ctAff);
-        if (_ctChg) _scQueue({ sel: pSel, hnd: pHnd });
+        if (_ctChg) _scQueue({ sel: pSel, hnd: pHnd }, 'container');
       }
     }
   }
@@ -47694,12 +47712,22 @@ return e;
   // 与解析 pass 的克隆结果一致）。multiple：spec「enabled sc = null 不施」，语料判据
   // （mutations test6 末态 html）钉**全体 enabled sc 清空**——视图门关闭走 chosen=null
   // 清空面（与解析 pass 同判据）。
-  function _zwSelectedContentUpdate(sel, handle, skipStamped) {
+  function _zwSelectedContentUpdate(sel, handle, skipStamped, mvMode) {
     if (_zwScUpdating) return;
     var key = handle ? ('@' + handle) : sel;
+    var _isMul = false;
+    try { _isMul = _zwSelectIsMultiple(sel, handle); } catch (_eScM478) { _isMul = false; }
+    // 刀k478：moveBefore 欠账冲洗门（subtree-mutations 钉面）——select 已具
+    // multiple 时 sc 不再更新，**保持现状不清空**（spec sc moving steps 在
+    // multiple 早退；「not be updated once its select has the multiple
+    // attribute」钉面）。非 mv 路径维持既有清空判据（mutations test6）。
+    if (mvMode && _isMul) {
+      delete _zwScPending[key];
+      return;
+    }
     var view = null;
     try {
-      if (!_zwSelectIsMultiple(sel, handle)) view = _zwSelectSelectedView(sel, handle);
+      if (!_isMul) view = _zwSelectSelectedView(sel, handle);
     } catch (_eScV) { view = null; }
     var chosen = (view && view.length) ? view[0] : null;
     _zwScUpdating = true;
@@ -47743,12 +47771,15 @@ return e;
   }
 
   // 移除面微任务批归一（spec option removal → microtask update；per-select 去重，
-  // 同 turn 同步更新已删欠账键不重跑）。
-  function _zwScScheduleUpdate(sel, handle) {
+  // 同 turn 同步更新已删欠账键不重跑）。刀k478：mv 形（moveBefore 罩窗排账）随条目
+  // 存模式位——冲洗时施 multiple 早退门（「not be updated once its select has the
+  // multiple attribute」钉面）；内容面保持 k470 无条件 replace-all（qu-s10b
+  // 「identical replace-all 仍 1 记录」契约，queued-update 两面实测翻红证）。
+  function _zwScScheduleUpdate(sel, handle, mv) {
     try {
       var key = handle ? ('@' + handle) : sel;
       if (key == null) return;
-      _zwScPending[key] = { sel: sel, hnd: handle };
+      _zwScPending[key] = { sel: sel, hnd: handle, mv: mv === true };
       if (_zwScMicrotaskQueued) return;
       _zwScMicrotaskQueued = true;
       var flush = function () {
@@ -47759,7 +47790,7 @@ return e;
         var ks = Object.keys(pending);
         for (var i = 0; i < ks.length; i++) {
           var e = pending[ks[i]];
-          if (e) _zwSelectedContentUpdate(e.sel, e.hnd);
+          if (e) _zwSelectedContentUpdate(e.sel, e.hnd, false, e.mv);
         }
       };
       if (typeof queueMicrotask === 'function') queueMicrotask(flush);
@@ -47774,15 +47805,41 @@ return e;
   // select6/9/10）→ 静默——no-B1 模型 identical replace-all 恒发 1 记录，
   // 重复更新双计；同轮欠账（qu-s7 移除队列＋sc 插入）经 `_zwSelectedContentUpdate`
   // 的清账语义同步冲销（「performs a pending update」钉面）。
-  function _zwScMaybeUpdateFor(node) {
+  // 刀k478：moveBefore 随迁甄别——自 node 沿父链向上走至移动记录根 root：
+  // SELECT 先于 root 命中＝nearest select 在移动子树内（祖先随迁、sc 的
+  // nearest select 未换主，spec option moving steps 对后代照跑但 sc 机器无
+  // 欠账源）→ 不排账（subtree-mutations「Moving an ancestor of the select
+  // should not mutate selectedcontent」0 记录＋firstChild 身份钉面）；root
+  // 先命中（sc/button 等自身或下位子树被移）＝ sc 跨 select → mv 排账。
+  // flush 排账契约恢复 k470 无条件写——本甄别在排账侧，冲洗不再设内容门。
+  function _zwScSelectInsideMovedRoot(node, root) {
+    try {
+      if (root == null) return false;
+      var cur = node, g = 0;
+      while (cur && g++ < 64) {
+        if (cur === root) return false;
+        var s = null, h = null;
+        try { s = cur.__zwSelector || null; } catch (_eScSi) { s = null; }
+        try { h = cur.__zwHandle || null; } catch (_eScSh) { h = null; }
+        if ((s || h) && _zwIsSelectTag(s, h)) return true;
+        try { cur = cur.parentNode; } catch (_eScSp) { return false; }
+      }
+    } catch (_eScSi2) {}
+    return false;
+  }
+
+  function _zwScMaybeUpdateFor(node, root) {
     try {
       if (!_zwScInDoc(node)) return;
       var ns = _zwScNearestSelect(node);
       if (!ns) return;
       // s324：moveBefore 移动面（part04 `__zwScMoveMode` 罩窗）→ 微任务批归一，
       // 同步读保持（movebefore「not update ... before microtask」断言面）。
+      // 刀k478：mv 形排账——祖先随迁不排账（`_zwScSelectInsideMovedRoot`），
+      // 冲洗时施 multiple 早退门（subtree-mutations 钉面）。
       if (globalThis.__zwScMoveMode === true) {
-        _zwScScheduleUpdate(ns.sel, ns.hnd);
+        if (_zwScSelectInsideMovedRoot(node, root)) return;
+        _zwScScheduleUpdate(ns.sel, ns.hnd, true);
         return;
       }
       var _scTk = null;
@@ -47805,17 +47862,23 @@ return e;
   // update」）；无欠账零记录零写入（option-insertion select1「non-selected
   // 零记录＋firstChild 身份保持」钉面——无条件更新会对空→空 replace-all
   // 伪造记录）。moveMode（moveBefore 罩窗）保持微任务归一语义。
-  function _zwScFlushPendingFor(node) {
+  function _zwScFlushPendingFor(node, root) {
     try {
       if (!_zwScInDoc(node)) return;
       var ns = _zwScNearestSelect(node);
       if (!ns) return;
+      var _fpKey = ns.hnd ? ('@' + ns.hnd) : ns.sel;
       if (globalThis.__zwScMoveMode === true) {
-        _zwScScheduleUpdate(ns.sel, ns.hnd);
+        // 刀k478：祖先随迁不排账（option 后代随 select 整体移动同判——
+        // `_zwScSelectInsideMovedRoot` 块注）。
+        if (_zwScSelectInsideMovedRoot(node, root)) return;
+        _zwScScheduleUpdate(ns.sel, ns.hnd, true);
         return;
       }
       var key = ns.hnd ? ('@' + ns.hnd) : ns.sel;
-      if (_zwScPending[key]) _zwSelectedContentUpdate(ns.sel, ns.hnd);
+      if (_zwScPending[key]) {
+        _zwSelectedContentUpdate(ns.sel, ns.hnd, false, _zwScPending[key].mv === true);
+      }
     } catch (_eScFp) {}
   }
 
@@ -47824,13 +47887,72 @@ return e;
   // identity 形走 _zwOptSelAttrPost（s236 机械），plain 面唯一汇流口在此；非 selected
   // 属性写零成本早退。
   function _zwScAttrTailM(node, n) {
-    if (n !== 'selected' && String(n).toLowerCase() !== 'selected') return;
+    var _nn = (n !== 'selected' && String(n).toLowerCase() !== 'selected') ? null : 'selected';
+    var _tg = null;
+    try { _tg = String(node.tagName || '').toUpperCase(); } catch (_eScTgM) { _tg = null; }
+    if (_nn) {
+      try {
+        if (_tg !== 'OPTION') return;
+        if (typeof _zwScNearestSelect !== 'function' || typeof _zwSelectedContentUpdate !== 'function') return;
+        var ns = _zwScNearestSelect(node);
+        if (ns) _zwSelectedContentUpdate(ns.sel, ns.hnd);
+      } catch (_eScAtM) {}
+      return;
+    }
+    // 刀k478：plain 域四属性尾钩（size/multiple/disabled——MEl 工厂 setAttribute/
+    // removeAttribute 与布尔反射 accessor 双通道同经此口）。
     try {
-      if (String(node.tagName || '').toUpperCase() !== 'OPTION') return;
-      if (typeof _zwScNearestSelect !== 'function' || typeof _zwSelectedContentUpdate !== 'function') return;
-      var ns = _zwScNearestSelect(node);
-      if (ns) _zwSelectedContentUpdate(ns.sel, ns.hnd);
-    } catch (_eScAtM) {}
+      _zwScFormAttrChangedSteps(null, null, _tg, String(n).toLowerCase(), node);
+    } catch (_eScAtM478) {}
+  }
+
+  // 刀k478：select/option/optgroup 属性变更步的 sc 半边（HTML §4.10.7 the-select-
+  // element「Whenever a select element's size attribute is set, changed, or removed,
+  // reset a select's selectedness」／「Whenever a select element's multiple attribute
+  // is added or removed, …」；§4.10.10 option disabled／§4.10.9 optgroup disabled
+  // 「reset a select's selectedness given select and false」）。selectedness 半边由
+  // 既有 setting 走查承担，本钩补「reset → hasChanged 才更新 sc」尾段；multiple 增删
+  // 恒更新（spec reset(…, true) 强制 hasChanged 路径——「The selectedcontent elements
+  // of a select element are not kept up to date while it has a multiple attribute,
+  // which is why they are always updated here」）。size 3→2 等 selectedness 无变化面
+  // 零记录（attribute-change select6 钉面）。identity 域（sel/handle）与 plain 域
+  //（plainNode——工厂产物无身份，`_zwScNearestSelect` 链爬升）双形态。
+  function _zwScFormAttrChangedSteps(sel, handle, tag, attrName, plainNode) {
+    if (attrName !== 'size' && attrName !== 'multiple' && attrName !== 'disabled') return;
+    if (typeof _zwSelectedContentUpdate !== 'function') return;
+    try {
+      var t = tag || null;
+      if (!t && (sel || handle)) {
+        try { t = _realTag(sel, handle); } catch (_eSc478t) { t = null; }
+      }
+      if (t === 'SELECT') {
+        if (attrName === 'multiple') {
+          _zwSelectednessSetting(sel, handle);
+          // 刀k478：spec update 算法第 1 步对 multiple **早退**——**加** multiple
+          // 不更新 sc（保留现状不清空，subtree-mutations select3「becomes multiple
+          // before the microtask → not updated」钉面）；**移除** multiple 才施更新
+          //（attribute-change select2/select7「Removing multiple updates
+          // selectedcontent」钉面）。
+          if (!_zwSelectIsMultiple(sel, handle)) _zwSelectedContentUpdate(sel, handle);
+          return;
+        }
+        if (attrName === 'size') {
+          if (_zwSelectednessSetting(sel, handle)) _zwSelectedContentUpdate(sel, handle);
+          return;
+        }
+      }
+      if (attrName === 'disabled' && (t === 'OPTION' || t === 'OPTGROUP')) {
+        var ns478 = null;
+        if (sel || handle) {
+          try { ns478 = _zwOptNearestSelect(sel, handle); } catch (_eSc478n) { ns478 = null; }
+        } else if (plainNode && typeof _zwScNearestSelect === 'function') {
+          try { ns478 = _zwScNearestSelect(plainNode); } catch (_eSc478p) { ns478 = null; }
+        }
+        if (ns478 && _zwSelectednessSetting(ns478.sel, ns478.hnd)) {
+          _zwSelectedContentUpdate(ns478.sel, ns478.hnd);
+        }
+      }
+    } catch (_eSc478f) {}
   }
 
   // s239：plain 形 child text（无 sel/handle wrapper——childNodes 本地走查，script
