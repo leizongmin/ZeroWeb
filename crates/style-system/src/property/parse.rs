@@ -44,8 +44,13 @@ pub fn parse_grid_auto_flow(value: &str) -> Option<GridAutoFlowValue> {
     match value.as_str() {
         "row" => Some(GridAutoFlowValue::Row),
         "column" => Some(GridAutoFlowValue::Column),
-        "dense" | "row dense" => Some(GridAutoFlowValue::RowDense),
-        "column dense" => Some(GridAutoFlowValue::ColumnDense),
+        // 刀 k38356（css-grid-1 §grid-auto-flow 文法 `[ row | column ] || dense`）：
+        // `||` 组合两侧任意序——dense 前置形与后置形同义（WPT grid-auto-flow
+        // valid/computed 双页 `dense row`→canonical 'dense'、`dense column`→
+        // 'column dense' 锚形；串化侧 RowDense/ColumnDense 既有臂不变）。
+        // https://drafts.csswg.org/css-grid-1/#propdef-grid-auto-flow
+        "dense" | "row dense" | "dense row" => Some(GridAutoFlowValue::RowDense),
+        "column dense" | "dense column" => Some(GridAutoFlowValue::ColumnDense),
         _ => None,
     }
 }
@@ -220,6 +225,12 @@ static K38310_NAMESEQ_FACE: [u8; 24] = *b"ZW-K38310-NAMESEQ-ARM-01";
 #[allow(dead_code)]
 static K38316_REPEATBODY_FACE: [u8; 27] = *b"ZW-K38316-REPEATBODY-ARM-01";
 
+// k38356 刀面指纹（auto-repeat 至多一次＋混用外侧 intrinsic 门＋注释透明＋写面负值扫描）：
+// bin 内 grep -a 可验。
+#[used]
+#[allow(dead_code)]
+static K38356_AUTOREPEAT_FACE: [u8; 24] = *b"ZW-K38356-AUTOREPEAT-01a";
+
 fn parse_grid_track_list(value: &str, allow_repeat: bool) -> Option<String> {
     let mut tokens = tokenize_grid_track_list(value)?;
     if tokens.is_empty() {
@@ -240,6 +251,45 @@ fn parse_grid_track_list(value: &str, allow_repeat: bool) -> Option<String> {
                 .is_some_and(|inner| inner.trim().is_empty())
         });
         if tokens.is_empty() {
+            return None;
+        }
+        // 刀 k38356（css-grid-1 §7.2.3.2 auto-repeat 限制）：①auto-repeat
+        // 全列表至多一次（`repeat(auto-fill, 10px) repeat(auto-fit, 20%)`
+        // 拒）；②与其他轨尺寸/整数 repeat 混用（非独占）且**外侧**轨含
+        // intrinsic 关键字（auto/min-content/max-content/fit-content(…)）时
+        // 整拒（WPT grid-template-*-invalid 混用族 21 案反推——该族外侧全为
+        // intrinsic 关键字轨）。外侧全为定长（<length-percentage>/整数 repeat/
+        // minmax 定长槽）时不设体组成门：tentative
+        // intrinsic-auto-repeat-computed 簇实证 Blink 实测面——外侧定长＋体内
+        // auto/min-content/max-content/fit-content()/minmax(定长, intrinsic)
+        // 受理并按 0px 解算（`1px repeat(auto-fit, auto) 3px` 计算值锚形），
+        // 严文法 <fixed-size> 与该实测面分歧，从计分面保留。排他态不收紧：
+        // valid 页排他体 `minmax(max-content, 6em)` 判 valid。
+        // https://drafts.csswg.org/css-grid-1/#auto-repeat-practices
+        let mut auto_repeat_body: Option<Vec<String>> = None;
+        let mut has_other_track = false;
+        let mut other_track_intrinsic = false;
+        for token in tokens.iter() {
+            if grid_line_names_supported(token) {
+                continue;
+            }
+            if let Some((_, tracks, true)) =
+                grid_track_function_inner(token, "repeat").and_then(|_| parse_grid_repeat_track_inner(token, true))
+            {
+                if auto_repeat_body.is_some() {
+                    return None;
+                }
+                auto_repeat_body = Some(tracks);
+            } else {
+                has_other_track = true;
+                let lower = token.to_ascii_lowercase();
+                if matches!(lower.as_str(), "auto" | "min-content" | "max-content") || lower.starts_with("fit-content(")
+                {
+                    other_track_intrinsic = true;
+                }
+            }
+        }
+        if has_other_track && other_track_intrinsic && auto_repeat_body.is_some() {
             return None;
         }
     }
@@ -290,14 +340,14 @@ fn parse_grid_track_list(value: &str, allow_repeat: bool) -> Option<String> {
 /// repeat() 词元受理与计数（lanes 通道调用方：体逐词元白名单口径不变——
 /// `[]` 落白名单拒，lanes 通道空组拒语义不外溢）。
 pub(super) fn parse_grid_repeat_track_count(token: &str) -> Option<usize> {
-    parse_grid_repeat_track_inner(token, false).map(|(count, _)| count)
+    parse_grid_repeat_track_inner(token, false).map(|(count, _, _)| count)
 }
 
 /// repeat() 词元 template 通道规整化受理：计数＋体 canonical 串（空组丢弃
 /// 后）。`repeat(1, [] 10px [])` → 计数 1 ＋ `repeat(1, 10px)`（WPT
 /// grid-template-*-valid 双页锚形）。
 fn parse_grid_repeat_track_normalized(token: &str) -> Option<(usize, String)> {
-    let (total, tracks) = parse_grid_repeat_track_inner(token, true)?;
+    let (total, tracks, _is_auto) = parse_grid_repeat_track_inner(token, true)?;
     let inner = grid_track_function_inner(token, "repeat")?;
     let comma = find_top_level_comma(inner)?;
     // 函数名逐字保留（test_apply_property_grid_track_units_are_case_insensitive
@@ -322,7 +372,7 @@ fn parse_grid_repeat_track_normalized(token: &str) -> Option<(usize, String)> {
 // 判读体内同构，FIXME(k38310) 兑现）、纯空体零轨恒拒口径不回潮。lanes
 // 通道（template_mode=false）保既有受理面。
 // https://drafts.csswg.org/css-grid-1/#funcdef-grid-repeat
-fn parse_grid_repeat_track_inner(token: &str, template_mode: bool) -> Option<(usize, Vec<String>)> {
+fn parse_grid_repeat_track_inner(token: &str, template_mode: bool) -> Option<(usize, Vec<String>, bool)> {
     let inner = grid_track_function_inner(token, "repeat")?;
     let comma = find_top_level_comma(inner)?;
     let count = inner[..comma].trim();
@@ -365,7 +415,7 @@ fn parse_grid_repeat_track_inner(token: &str, template_mode: bool) -> Option<(us
         return None;
     }
     if count.eq_ignore_ascii_case("auto-fill") || count.eq_ignore_ascii_case("auto-fit") {
-        return Some((track_count, tracks));
+        return Some((track_count, tracks, true));
     }
     let count = count.parse::<usize>().ok()?;
     if count == 0 {
@@ -374,7 +424,7 @@ fn parse_grid_repeat_track_inner(token: &str, template_mode: bool) -> Option<(us
     let total = count
         .checked_mul(track_count)
         .filter(|total| *total <= i16::MAX as usize)?;
-    Some((total, tracks))
+    Some((total, tracks, false))
 }
 
 pub(super) fn grid_single_track_supported(token: &str, allow_fit_content: bool) -> bool {
@@ -494,6 +544,82 @@ pub(super) fn grid_length_percentage_supported(value: &str) -> bool {
     }
 }
 
+/// 刀 k38356 写面负值扫描：grid 轨道值内字面负数成分检测（css-grid-2 §7.2
+/// `<track-breadth>` 非负现代文法的写面裁决输入——存储通道 parse 对负值
+/// lenient（R5588 契约），拒收由 apply.rs `validate_decl_value` dispatch 臂
+/// 调本函数承担）。词法级判定：`-` 前随 起点/空白/`,`/`(` 且后随数字/`.`
+/// 视为负数值 token 起始（行名自定义 ident 内连字符如 `[col-1]` 不命中——
+/// 前随为 ident 字符；`[..]` 行名段整体跳过）；calc/min/max/clamp 等 math
+/// 函数实参整体跳过（css-values-4 §10 代数形负中间值合法，computed 期
+/// range handling 钳制）；`repeat()`/`minmax()`/`fit-content()` 实参递归
+/// 扫描；其余函数（url()/var() 等）实参不扫描（写面替换形放行）。
+/// https://drafts.csswg.org/css-grid-2/#typedef-track-breadth
+pub(super) fn grid_track_value_has_negative_literal(value: &str) -> bool {
+    fn scan(v: &str) -> bool {
+        let bytes = v.as_bytes();
+        let mut i = 0usize;
+        let mut in_line_names = false;
+        while i < bytes.len() {
+            let c = bytes[i];
+            match c {
+                b'[' => {
+                    in_line_names = true;
+                    i += 1;
+                }
+                b']' => {
+                    in_line_names = false;
+                    i += 1;
+                }
+                _ if in_line_names => i += 1,
+                // 负数值 token 起始（token 边界：CSS 数值前不可接 ident 字符）。
+                b'-' => {
+                    let prev_ok = i == 0 || matches!(bytes[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b',' | b'(');
+                    let next_ok = bytes.get(i + 1).is_some_and(|b| b.is_ascii_digit() || *b == b'.');
+                    if prev_ok && next_ok {
+                        return true;
+                    }
+                    i += 1;
+                }
+                _ if c.is_ascii_alphabetic() => {
+                    // 函数/关键字 ident：读全（连字符属 ident 内字符），带
+                    // 实参的函数按族分派递归或整体跳过。
+                    let start = i;
+                    while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'-' || bytes[i] == b'_')
+                    {
+                        i += 1;
+                    }
+                    if i < bytes.len() && bytes[i] == b'(' {
+                        let mut depth = 1usize;
+                        let mut end = i + 1;
+                        while end < bytes.len() && depth > 0 {
+                            match bytes[end] {
+                                b'(' => depth += 1,
+                                b')' => depth -= 1,
+                                _ => {}
+                            }
+                            end += 1;
+                        }
+                        if depth != 0 {
+                            // 括号不闭合＝invalid 值，负值检测无意义。
+                            return false;
+                        }
+                        let name = v[start..i].to_ascii_lowercase();
+                        if matches!(name.as_str(), "repeat" | "minmax" | "fit-content") {
+                            if scan(&v[i + 1..end - 1]) {
+                                return true;
+                            }
+                        }
+                        i = end;
+                    }
+                }
+                _ => i += 1,
+            }
+        }
+        false
+    }
+    scan(value)
+}
+
 fn grid_non_negative_number_with_suffix<'a>(value: &'a str, suffix: &str) -> Option<&'a str> {
     // https://drafts.csswg.org/css-values-4/#numeric-types
     // CSS unit identifiers are ASCII case-insensitive.
@@ -526,6 +652,11 @@ pub(super) fn grid_track_function_inner<'a>(token: &'a str, name: &str) -> Optio
 }
 
 pub(super) fn tokenize_grid_track_list(value: &str) -> Option<Vec<String>> {
+    // 刀 k38356（css-syntax-3 §comments）：注释词法级透明，任意文法位可出现
+    // （WPT grid-auto-columns/rows-valid `auto /**/` 双锚形——期望串化 'auto'）。
+    // 未闭合注释＝无效值。
+    // https://drafts.csswg.org/css-syntax-3/#comments
+    let value = strip_css_comments(value)?;
     let mut tokens = Vec::new();
     let mut current = String::new();
     let mut depth = 0u32;
@@ -570,6 +701,36 @@ pub(super) fn tokenize_grid_track_list(value: &str) -> Option<Vec<String>> {
         tokens.push(current);
     }
     Some(tokens)
+}
+
+/// 刀 k38356：grid 轨道值 CSS 注释透明（css-syntax-3 §comments——`/*...*/`
+/// 词法级丢弃，替换为单个空格保词元分隔；未闭合注释返回 None＝无效值）。
+fn strip_css_comments(value: &str) -> Option<std::borrow::Cow<'_, str>> {
+    if !value.contains("/*") {
+        return Some(std::borrow::Cow::Borrowed(value));
+    }
+    let mut out = String::with_capacity(value.len());
+    let mut chars = value.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '/' && chars.peek() == Some(&'*') {
+            chars.next();
+            let mut closed = false;
+            while let Some(inner) = chars.next() {
+                if inner == '*' && chars.peek() == Some(&'/') {
+                    chars.next();
+                    closed = true;
+                    break;
+                }
+            }
+            if !closed {
+                return None;
+            }
+            out.push(' ');
+        } else {
+            out.push(c);
+        }
+    }
+    Some(std::borrow::Cow::Owned(out))
 }
 
 fn grid_parentheses_balanced(value: &str) -> bool {
@@ -2422,5 +2583,101 @@ mod tests {
         assert_eq!(parse_grid_repeat_track_count("repeat(1, [] 10px [])"), None);
         // lanes 通道合法体计数不受影响（体 1 轨 × 2 次）。
         assert_eq!(parse_grid_repeat_track_count("repeat(2, [a] 10px)"), Some(2));
+    }
+
+    /// 刀 k38356（css-grid-1 §7.2.3.2 auto-repeat 限制＋css-syntax-3 §comments）：
+    /// WPT grid-template-* invalid 双页锚形反推契约——auto-repeat 至多一次、
+    /// 混用外侧 intrinsic 门、外侧定长体不设门（tentative 计算值簇 Blink 面
+    /// 保态）、排他 intrinsic 体保态（valid 页 minmax(max-content, 6em) 判
+    /// valid 面）、注释透明、写面负值扫描（扫描器本身——拒收裁决在
+    /// apply.rs `validate_decl_value` 同刀 dispatch 臂）。
+    #[test]
+    fn parse_grid_track_list_auto_repeat_limits() {
+        // ① auto-repeat 至多一次（invalid 页锚形）。
+        assert_eq!(
+            parse_grid_template_track_list("repeat(auto-fill, 10px) repeat(auto-fit, 20%)"),
+            None
+        );
+        // ② 混用外侧 intrinsic 门：外侧含 intrinsic 关键字轨＋auto-repeat 整拒
+        //（invalid 页锚形族——`auto repeat(auto-fill, auto) auto` 形）。
+        assert_eq!(
+            parse_grid_template_track_list("auto repeat(auto-fill, auto) auto"),
+            None
+        );
+        assert_eq!(
+            parse_grid_template_track_list("min-content repeat(auto-fill, min-content) min-content"),
+            None
+        );
+        assert_eq!(
+            parse_grid_template_track_list(
+                "fit-content(200px) repeat(auto-fill, fit-content(200px)) fit-content(200px)"
+            ),
+            None
+        );
+        assert_eq!(
+            parse_grid_template_track_list("auto repeat(auto-fill, auto) repeat(5, auto)"),
+            None
+        );
+        // 外侧全定长＋体内 intrinsic 受理（tentative intrinsic-auto-repeat
+        // computed 簇 Blink 锚形保态——0px 解算面）。
+        assert!(parse_grid_template_track_list("1px repeat(auto-fit, auto) 3px").is_some());
+        assert!(parse_grid_template_track_list("1px [a] repeat(auto-fill, min-content max-content) [b] 4px").is_some());
+        assert!(
+            parse_grid_template_track_list("1px [a] repeat(auto-fit, [b] fit-content(200px) [c]) [d] 3px").is_some()
+        );
+        // 外侧定长混用受理（valid 页混用锚形保态，含 minmax 体内槽形）。
+        assert!(
+            parse_grid_template_track_list(
+                "[one] repeat(2, minmax(10px, auto)) [two] 30px [three] repeat(auto-fill, 10px) 40px [four five] repeat(2, minmax(10px, auto)) [six]"
+            )
+            .is_some()
+        );
+        assert!(parse_grid_template_track_list("30px repeat(auto-fill, minmax(30px, 5fr)) 40px").is_some());
+        // ③ 字面负值 parse 期受理（R5588 契约保形——typed-om 直推通道、
+        // computed 期 range handling 钳制）；写面拒收在 apply.rs
+        // `validate_decl_value` 同刀 dispatch 臂，此处钉负值扫描器本身：
+        // 顶层/嵌套成分命中、calc 代数形与行名数字豁免。
+        assert!(grid_length_percentage_supported("-10px"));
+        assert!(grid_length_percentage_supported("-20%"));
+        assert!(parse_grid_template_track_list("-10px").is_some());
+        assert!(parse_grid_template_track_list("fit-content(-10px)").is_some());
+        assert!(parse_grid_template_track_list("minmax(min-content, -20%)").is_some());
+        assert!(parse_grid_template_track_list("repeat(auto-fill, -10px)").is_some());
+        assert!(grid_track_value_has_negative_literal("-10px"));
+        assert!(grid_track_value_has_negative_literal("-20%"));
+        assert!(grid_track_value_has_negative_literal("-1fr"));
+        assert!(grid_track_value_has_negative_literal("10px -20%"));
+        assert!(grid_track_value_has_negative_literal("minmax(-10px, 20px)"));
+        assert!(grid_track_value_has_negative_literal("repeat(2, -10px)"));
+        assert!(grid_track_value_has_negative_literal("repeat(auto-fill, -1em)"));
+        assert!(!grid_track_value_has_negative_literal("10px"));
+        assert!(!grid_track_value_has_negative_literal("[col-1] 10px"));
+        assert!(!grid_track_value_has_negative_literal("calc(-0.5em + 10px)"));
+        assert!(!grid_track_value_has_negative_literal("minmax(calc(-1px + 2px), 1fr)"));
+        // ④ 排他 auto-repeat intrinsic 体保态（严文法分歧面不收紧）。
+        assert!(parse_grid_template_track_list("repeat(auto-fit, [three] minmax(max-content, 6em) [four])").is_some());
+        // ⑤ 注释透明（auto 族 valid 页锚形——期望串化不含注释）。
+        assert_eq!(parse_grid_auto_track_list("auto /**/"), Some(Some("auto".to_string())));
+        assert_eq!(parse_grid_auto_track_list("auto /* unterminated"), None);
+        assert_eq!(
+            parse_grid_auto_track_list("10px /* c1 */ 20%"),
+            Some(Some("10px 20%".to_string()))
+        );
+    }
+
+    /// 刀 k38356（css-grid-1 §grid-auto-flow 文法 `[ row | column ] || dense`）：
+    /// dense 前置形与后置形同义（`||` 组合任意序），串化 canonical 不变。
+    #[test]
+    fn parse_grid_auto_flow_dense_leading_order() {
+        assert_eq!(parse_grid_auto_flow("dense row"), Some(GridAutoFlowValue::RowDense));
+        assert_eq!(
+            parse_grid_auto_flow("dense column"),
+            Some(GridAutoFlowValue::ColumnDense)
+        );
+        assert_eq!(parse_grid_auto_flow("dense row"), parse_grid_auto_flow("row dense"));
+        assert_eq!(
+            parse_grid_auto_flow("dense column"),
+            parse_grid_auto_flow("column dense")
+        );
     }
 }

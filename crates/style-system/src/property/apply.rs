@@ -3654,7 +3654,7 @@ static K382_ALL_WRITEGATE_FACE: [u8; 28] = *b"ZW-K382-ALL-WRITEGATE-ARM-01";
 /// （Cascading 4 §7.3 上下文无关）同样放行——例外：`all` 简写文法单关键字独占
 ///（css-cascade-4 §all），白名单内单源裁决。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 130] = [
+    const VALIDATED_PROPERTIES: [&str; 134] = [
         "transform",
         "rotate",
         "scale",
@@ -4040,6 +4040,18 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         //（css-wide 通用臂后、random 臂前）。
         // https://drafts.csswg.org/css-cascade-4/#all
         "all",
+        // k38356 grid 轨道属性写面负值门（css-grid-2 §7.2 `<track-breadth>` /
+        // `<auto-breadth>` 非负文法）：存储通道 parse 对字面负值 lenient
+        //（R5588 契约——typed-om 直推通道保形），拒收挪本写面（dispatch 臂
+        // [`grid_track_value_has_negative_literal`] 扫描）。driving:
+        // css-grid/grid-template-columns-rows-invalid + grid-template-rows-
+        // invalid + grid-auto-columns-rows-invalid 写面断言族 63 形此前
+        // setProperty 白名单外放行 store 原文回显即 Fail。
+        // https://drafts.csswg.org/css-grid-2/#typedef-track-breadth
+        "grid-template-columns",
+        "grid-template-rows",
+        "grid-auto-columns",
+        "grid-auto-rows",
     ];
     let prop = property.trim().to_ascii_lowercase();
     // sibling-index()/sibling-count() 写面门（CSS Values 5 §tree-counting，
@@ -4382,6 +4394,27 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
             return true;
         }
         return crate::shorthand::place::place_shorthand_parse(&prop, v).is_some();
+    }
+    // 刀 k38356 grid 轨道属性写面负值门（css-grid-2 §7.2 `<track-breadth>` /
+    // `<auto-breadth>` 非负文法）：值内任意字面负数成分拒（invalid 双页 63
+    // 形——`-10px`/`minmax(-10px, 20px)`/`repeat(2, -10px)` 族），负值扫描
+    // 词法判定单点 [`super::parse::grid_track_value_has_negative_literal`]。
+    // 三豁免：calc/min/max/clamp 代数形（css-values-4 §10 负中间值合法——
+    // typed-om 两页 `calc(-0.5em + 10px)` 形，computed 期 range handling 钳
+    // 制）；`[col-1]` 行名段（自定义 ident 连字符不构成负数值 token）；var()
+    // 等替换函数形放行 store 原文（本函数通用豁免口径，computed 期替换重裁）。
+    // 存储通道 [`super::parse`] parse_grid_*_track_list 对负值 lenient 保持
+    //（R5588 契约——typed-om 直推通道经 `__zwSetPropUnchecked` 裸写落库，
+    // computed 期钳制不在此裁）。
+    // https://drafts.csswg.org/css-grid-2/#typedef-track-breadth
+    if matches!(
+        prop.as_str(),
+        "grid-template-columns" | "grid-template-rows" | "grid-auto-columns" | "grid-auto-rows"
+    ) {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return !grid_track_value_has_negative_literal(v);
     }
     // 刀 N 二期 font 族写面文法门（css-fonts-4 §family-name-value + §font-prop）
     // ——置于 value_has_unimplemented_function 放行臂之前（`simple()` 形非法
@@ -6092,6 +6125,41 @@ mod t54_validate_decl_value_tests {
         assert!(validate_decl_value("height", "stretch"));
         assert!(validate_decl_value("height", "var(--h)"));
         assert!(validate_decl_value("aspect-ratio", "var(--ar)"));
+    }
+
+    /// 刀 k38356 grid 轨道属性写面负值门（css-grid-2 §7.2 `<track-breadth>`
+    /// 非负文法）：字面负数成分拒、calc 代数形/行名数字/替换函数形豁免；
+    /// 四属性同口径。
+    #[test]
+    fn validate_decl_value_grid_track_negative_literals() {
+        // 字面负值拒（invalid 双页锚形族——顶层/嵌套成分）。
+        assert!(!validate_decl_value("grid-template-columns", "-10px"));
+        assert!(!validate_decl_value("grid-template-columns", "-20%"));
+        assert!(!validate_decl_value("grid-template-columns", "10px -20%"));
+        assert!(!validate_decl_value("grid-template-columns", "minmax(-10px, 20px)"));
+        assert!(!validate_decl_value("grid-template-columns", "repeat(2, -10px)"));
+        assert!(!validate_decl_value("grid-template-rows", "-3.14em"));
+        assert!(!validate_decl_value("grid-auto-columns", "-3.14%"));
+        assert!(!validate_decl_value("grid-auto-rows", "minmax(-5px, 1fr)"));
+        // 合法形保态：正值/关键字/auto-repeat/intrinsic。
+        assert!(validate_decl_value("grid-template-columns", "10px"));
+        assert!(validate_decl_value(
+            "grid-template-columns",
+            "repeat(auto-fill, 10px) 40px"
+        ));
+        assert!(validate_decl_value("grid-template-columns", "auto min-content 1fr"));
+        // calc 代数形豁免（typed-om 两页锚形——负中间值 computed 期钳制）。
+        assert!(validate_decl_value("grid-template-columns", "calc(-0.5em + 10px)"));
+        assert!(validate_decl_value(
+            "grid-template-columns",
+            "minmax(calc(-1px + 2px), 1fr)"
+        ));
+        assert!(validate_decl_value("grid-auto-rows", "calc(0px + 0em)"));
+        // 行名自定义 ident 连字符数字段豁免（`[col-1]` 非负数值 token）。
+        assert!(validate_decl_value("grid-template-columns", "[col-1] 10px"));
+        // 替换函数形豁免（store 原文，computed 期替换重裁）。
+        assert!(validate_decl_value("grid-template-columns", "var(--cols)"));
+        assert!(validate_decl_value("grid-auto-rows", "var(--rows)"));
     }
 
     #[test]

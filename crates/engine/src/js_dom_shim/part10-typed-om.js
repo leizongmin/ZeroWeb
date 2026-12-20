@@ -3013,6 +3013,15 @@ return Ctor;
     // 白名单拒收同 width 族签名，读回对账直推；Sum 包裹由
     // _zwOmNonNegativeProps 既有臂承担）。
     'column-rule-width': 1,
+    // ZW-K38356-OM-SLOTS-01：grid 轨道属性 parse 门字面负值拒收后（style-system
+    // parse.rs 刀 k38356，css-grid-2 §7.2 <track-breadth> = <length-percentage
+    // [0,∞]>），typed-om 泛型负例（-3.14em/-3.14%，css-typed-om-1 §set 无逐
+    // 属性值域门）经读回对账拒收签名直推；Sum 包裹由 _zwOmNonNegativeProps
+    // 既有臂承担、computed 负百分钳零由引擎 computed 期 range handling 承担
+    //（WPT css-typed-om grid-template-columns-rows / grid-auto-columns-rows
+    // 双页负例保态锚）。
+    'grid-template-columns': 1, 'grid-template-rows': 1,
+    'grid-auto-columns': 1, 'grid-auto-rows': 1,
   };
   // 刀 OM-17 N2：computed 面声明文本源候选槽（负值/越域数值族——引擎计算
   // 串对越域声明弃置回 keyword，face 链臂按 ForceDecl/引擎串形态分流，
