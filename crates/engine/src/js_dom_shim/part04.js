@@ -7371,6 +7371,11 @@
             var _r114Detached = false;
             try { _r114Detached = proxy.isConnected === false; } catch (_e114ic) {}
             if (_r114Detached) {
+              // 刀k485（whatwg/html#13050）：focusreset pending 窗内 detached focus()
+              // no-op（basic 语料「断连后 focus 不再聚」断言面）——窄域门，其余
+              // detached focus 契约（T55 MEl 所有权可读）不受扰；也不取消 pending
+              //（失连重聚非显式焦点更新，取消判定在 connected 实移焦点点）。
+              if (globalThis.__zwFocusResetPending === true) return;
               if (globalThis._zwMElFocused === proxy) return; // 已聚焦 → no-op（spec 不重派）
               var _r114OldProxy = (oldKey && _proxyCache[oldKey]) ? _proxyCache[oldKey] : null;
               if (!_r114OldProxy && globalThis._zwMElFocused) _r114OldProxy = globalThis._zwMElFocused;
@@ -7464,6 +7469,11 @@
             // M2-S4E：导航期间焦点变更标记（focus changed during ongoing navigation——WPT
             // focus-reset 族「focus() during intercept → 不重置」判定面）。
             if (typeof _navMarkFocusChanged === 'function') { try { _navMarkFocusChanged(); } catch (_eNfc) {} }
+            // 刀k485（whatwg/html#13050）：连接态实移焦点的 focus() 构成显式焦点
+            // 更新——取消 pending focusreset（移除与派发之间更早微任务的实更新取消；
+            // 本点在 no-op 门——已聚焦 no-op、disabled/模态/s218 门——之后，只有
+            // 真更新抵达；detached 臂先行 return 不取消）。
+            if (typeof globalThis.__zwFocusResetCancel === 'function') globalThis.__zwFocusResetCancel();
             // R148（js-dom M4）：旧焦点为解析节点（_zwMElFocused——shadow innerHTML 解析
             // 子等无 sel/handle 形态）时的焦点迁移——relatedTarget 计算 + retargeting：
             // 旧焦点在 shadow 树内（__zwFragHostHandle 命中 _shadowHandleMeta）→ 泄露
@@ -13416,15 +13426,14 @@
                 "Failed to execute 'removeChild' on 'Node': The node to be removed is not a child of this node.",
                 'NotFoundError');
             }
-            // M2-S4E：removeChild unfocus（spec unfocusing steps——被移节点即焦点元素时
-            // blur/focusout 落旧焦点、activeElement 回落 body）。el.remove() 臂与
-            // _zwMElRemoveChild plain 臂已有，本 trap 入口旧缺——「连接后聚焦再
-            // remove」此前全靠 activeElement getter 的 isConnected 惰性校验在**读时**
-            // 回落（无 blur/focusout 派发），removeChild+appendChild 背靠背回插窗内
-            // 锚未清＝active-element 语料「re-adding … does not make it active again」
-            // 脸根因。子树含焦点的移除面仍 defer（helper 限定被移节点即焦点元素）。
-            // https://html.spec.whatwg.org/multipage/interaction.html#unfocusing-steps
-            try { if (typeof _zwUnfocusIfFocused === 'function') _zwUnfocusIfFocused(child); } catch (_eUfRc4) {}
+            // M2-S4E→刀k485：移除聚焦元素的焦点重置（whatwg/html#13050——同步回落
+            // body、**不派** blur/focusout，focusreset 由 MO 微任务尾派；检测器
+            // part06 `__zwFocusResetScanRemoved` 含 shadow-inclusive 祖先链）。
+            // el.remove() 臂与 _zwMElRemoveChild plain 臂已有，本 trap 入口旧缺——
+            // 「连接后聚焦再 remove」此前全靠 activeElement getter 的 isConnected
+            // 惰性校验在**读时**回落，removeChild+appendChild 背靠背回插窗内锚未清
+            // ＝active-element 语料「re-adding … does not make it active again」脸根因。
+            try { if (typeof globalThis.__zwFocusResetScanRemoved === 'function') globalThis.__zwFocusResetScanRemoved([child]); } catch (_eUfRc4) {}
             // R87：注册文本子（textContent= 建的静态包装节点，无 __zwHandle）——旧直接
             // 静默 no-op（WPT NodeIterator-removal 的 `paras[0].parentNode.removeChild(
             // paras[0].firstChild)`：移除不生效 + 迭代器不 retarget）。经注册表注销
@@ -15998,9 +16007,10 @@
             // 「anchorNode snaps up to parent」断言面）。须在 host 移除/断连派发前
             // 调用（parentNode/childIndex 读移除前形态）。
             try { if (globalThis.__zwAdjustRangesForRemove) globalThis.__zwAdjustRangesForRemove(ceSelf); } catch (_eR262rm) {}
-            // M2-S4E：el.remove() 移除聚焦元素 → unfocus（同 removeChild 面配套——
-            // WPT change-focus-then-remove 走 el.remove()）。
-            try { if (typeof _zwUnfocusIfFocused === 'function') _zwUnfocusIfFocused({ __zwSelector: sel, __zwHandle: handle }); } catch (_eUfRm) {}
+            // M2-S4E→刀k485：el.remove() 移除聚焦元素 → focusreset 语义重置（同
+            // removeChild 面配套——WPT change-focus-then-remove 走 el.remove()；
+            // whatwg/html#13050）。ceSelf 真实 proxy 供检测器恒等＋戳记双判。
+            try { if (typeof globalThis.__zwFocusResetScanRemoved === 'function') globalThis.__zwFocusResetScanRemoved([ceSelf]); } catch (_eUfRm) {}
             // js-dom M4 R47：childList removed record——el.remove() 须发 MutationObserver record
             //（spec `dom-child-remove`；旧缺——WPT surroundContents 期望每 removed 各 1 条）。
             // previous/nextSibling 在移除前捕获（移除后兄弟链断）。
@@ -21779,17 +21789,17 @@
                 } catch (_eIhAttrPurge) {}
               }
             }
-            // M2-S4E：bulk 替换 unfocus（spec unfocusing steps——被整替子树含焦点元素
-            // 时同步 unfocus：blur/focusout 落旧焦点、activeElement 回落 body）。
-            // `_zwMElRemoveChild` 单子臂／`_zwInnerHTMLSet` plain bulk 臂同语义对偶；
-            // sel 臂旧缺 → `parent.innerHTML=''` 后焦点锚滞留被移子（getter isConnected
-            // 惰性校验等引擎 apply，同步断言窗不触发）＝active-element 语料
-            // 「focused element disappears」脸，且毒化后续 removeChild unfocus 键比对
-            // （focus-fixup 键域漂移窗）。handle 域只查目标自身，子树含焦点 defer（既有口径）。
-            // https://html.spec.whatwg.org/multipage/interaction.html#unfocusing-steps
+            // M2-S4E→刀k485：bulk 替换焦点重置（whatwg/html#13050——同步回落 body、
+            // 无 blur/focusout，focusreset 由 MO 微任务尾派）。`_zwMElRemoveChild`
+            // 单子臂／`_zwInnerHTMLSet` plain bulk 臂同语义对偶；sel 臂旧缺 →
+            // `parent.innerHTML=''` 后焦点锚滞留被移子（getter isConnected 惰性校验
+            // 等引擎 apply，同步断言窗不触发）＝active-element 语料「focused element
+            // disappears」脸，且毒化后续 unfocus 键比对（focus-fixup 键域漂移窗）。
+            // 整替移除尚未落树——门内以焦点元素自身为检测锚（检测器 shadow-inclusive
+            // 链自焦点上行覆盖子树含焦点的移除面）。
             try {
               var _ihAe = (typeof document !== 'undefined') ? document.activeElement : null;
-              if (_ihAe && typeof _zwUnfocusIfFocused === 'function'
+              if (_ihAe && typeof globalThis.__zwFocusResetScanRemoved === 'function'
                   && _ihAe !== document.body) {
                 var _ihAeSel = null, _ihAeHnd = null;
                 try { _ihAeSel = _ihAe.__zwSelector || null; } catch (_eIhAeS) {}
@@ -21801,7 +21811,7 @@
                   _ihAeIn = (_ihAeSel === sel
                     || (typeof __zw_contains === 'function' && __zw_contains(sel, _ihAeSel) === '1'));
                 }
-                if (_ihAeIn) _zwUnfocusIfFocused(_ihAe);
+                if (_ihAeIn) globalThis.__zwFocusResetScanRemoved([_ihAe]);
               }
             } catch (_eIhAeUf) {}
             if (handle) __zw_set_inner_html_handle(handle, _ihVal);
@@ -22565,6 +22575,10 @@
                 // R81：被移除子的 parentNode 置 null（spec string replace：旧子脱离树——WPT
                 // "Preexisting Text should have been removed" 断言 text.parentNode === null）。
                 // 删除子 handle 的 `_zwNodeParent` 反链（_parentNodeFor 的 handle 分支查不到 → null）。
+                // 刀k485：清空**前**快照 registry 子——下方 removed 融合段（R189h）在清空
+                // 后读 `_handleChildren` 恒空，元素子丢失（focusreset textContent 变体
+                // removedNodes 空不触检测器根因；R189 同值臂快照在清空前，无此洞）。
+                var _tcRemovedPre = (_handleChildren[handle] || []).slice();
                 if (_handleChildren[handle]) {
                   for (var _tcr = 0; _tcr < _handleChildren[handle].length; _tcr++) {
                     var _tcrn = _handleChildren[handle][_tcr];
@@ -22588,7 +22602,7 @@
               // "Setting Element.textContent to a different value" 断言 removedNodes[0]
               // 是 nodeType 3 的 Text 且 data "foo"）。
               if (handle) {
-                var _r189hc = _handleChildren[handle] || [];
+                var _r189hc = _tcRemovedPre || [];
                 for (var _r189h = 0; _r189h < _r189hc.length; _r189h++) {
                   if (_tcRemoved.indexOf(_r189hc[_r189h]) < 0) _tcRemoved.push(_r189hc[_r189h]);
                 }

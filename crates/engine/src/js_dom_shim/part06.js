@@ -16875,7 +16875,10 @@
   // targetSlot='doc' 派发同链路可触（`document.onreadystatechange = fn` 随过渡各触发 1 次）。
   // visibilitychange（后台资源生命周期 M3，HTML Page Visibility IDL onvisibilitychange）：
   // `document.onvisibilitychange = fn` 经同链路可触（宿主 __zw_dispatch_visibilitychange 派发）。
-  ['fullscreenchange', 'fullscreenerror', 'pointerlockchange', 'pointerlockerror', 'DOMContentLoaded', 'readystatechange', 'visibilitychange'].forEach(_defineDocOnHandler);
+  // 刀k485（whatwg/html#13050）：focusreset 仅 Document 有 on* 处理器（window/
+  // HTMLElement 不加＝basic 语料「only defined on Document」负断言面）；setter 经
+  // document.addEventListener 落 doc 槽位，UA 通道 doc 站派发触发。
+  ['fullscreenchange', 'fullscreenerror', 'pointerlockchange', 'pointerlockerror', 'DOMContentLoaded', 'readystatechange', 'visibilitychange', 'focusreset'].forEach(_defineDocOnHandler);
   // 刀115：Document : GlobalEventHandlers mixin 全表补缺（同 window 级对账——19 名缺
   // 定义使 document.onX 读 undefined；blur/focus/load/resize 为 window 级已有、doc 级
   // 缺位的 GEH 成员）。webkit 前缀四名 prop 小写、listener 键 camelCase。
@@ -31398,6 +31401,27 @@
       try {
         fagOk = _zwFocusableAreaGate(p.__zwSelector || null, p.__zwHandle || null) !== false;
       } catch (_eFxFag) { fagOk = true; }
+      // 刀k485（Face C）：非移除 fixup 的 proxy 域判面补口（focus fixup rule 既有
+      // 语义——非移除面派 blur、无 focusreset）——gate 的 disabled（`_zwFeDisabled`
+      // handle 通道）与 display（gCS sel 通道）对运行时 IDL/inline style 写不达
+      //（cancelled-by-focus-update 三钉面基线红：disabled/display:none/inert；
+      // hidden 走 proxy hasAttribute 视图已通），改读 proxy 本域视图：IDL disabled/
+      // inert、inert 布尔 attr、inline style display none。MEl 解析 proxy 无 IDL 层
+      // 属性读 undefined 不动作；静态表驱动 gCS 通道（gate 自身）照旧并行。
+      if (fagOk) {
+        var _fxcDis = false, _fxcInert = false, _fxcNone = false;
+        try { _fxcDis = p.disabled === true; } catch (_eFxc485a) { _fxcDis = false; }
+        if (!_fxcDis) {
+          try { _fxcInert = p.inert === true; } catch (_eFxc485b) { _fxcInert = false; }
+          if (!_fxcInert) {
+            try { _fxcInert = !!(p.getAttribute && p.getAttribute('inert') != null); } catch (_eFxc485c) { _fxcInert = false; }
+          }
+        }
+        if (!_fxcDis && !_fxcInert) {
+          try { _fxcNone = String((p.style && p.style.display) || '').trim() === 'none'; } catch (_eFxc485d) { _fxcNone = false; }
+        }
+        if (_fxcDis || _fxcInert || _fxcNone) fagOk = false;
+      }
       if (fagOk) return; // 仍 focusable area（或门不可用）→ 不动作
       // 刀k296：fixup 前锚记账——sequential focus navigation starting point（spec
       // focus fixup rule：focused area 回落 body 后，导航起点保留原焦点区；
@@ -31418,6 +31442,102 @@
         _zwUnfocusIfFocused(p);
       }
     } catch (_eFsX) {}
+  };
+  // 刀k485（wptfyi-html focusreset 域，whatwg/html#13050）：聚焦元素移除的 focus
+  // reset——移除聚焦元素（或其 shadow-inclusive 祖先／shadow host）时同步回落
+  // body 且**不派** blur/focusout（旧 unfocusing steps 域改新语义），改由「移除时
+  // 入队的 mutation observer 微任务」尾派 focusreset 事件（MO 回调与 slotchange
+  // 之后，spec notify-mutation-observers 同检查点位；__zw_mo_flush_lite 直调保证
+  // 无 observer 页面 flush 微任务亦在队）。显式焦点更新（连接态 focus() 实移焦点）
+  // 在派发前取消（cancelled-by-focus-update 面）；同任务多次移除合并单事件；
+  // handler 内再移除落下一轮微任务。detached focus() 在 pending 期 no-op（T55
+  // MEl 契约窗口外不受扰）。moveBefore 罩窗期（__zwScMoveMode）豁免——移动面
+  // 非移除，保 focus preservation 既有契约。
+  // https://github.com/whatwg/html/pull/13050
+  globalThis.__zwFocusResetPending = false;
+  globalThis.__zwFocusResetRequest = function () {
+    globalThis.__zwFocusResetPending = true;
+    if (typeof globalThis.__zw_mo_flush_lite === 'function') {
+      try { globalThis.__zw_mo_flush_lite(); } catch (_eFrq485) {}
+    }
+  };
+  globalThis.__zwFocusResetCancel = function () {
+    globalThis.__zwFocusResetPending = false;
+  };
+  // 派发尾（part01 _moFlushObserversNow slotchange 之后调用）：pending 先消费——
+  // handler 内再移除另起新纪元（re-entrant 异步面）。派发走 UA 通道（visibilitychange
+  // 同款：Event 构造器 __zwTrusted 保 isTrusted true；`document.dispatchEvent` 公共
+  // 面是页面派发通道，part05 trusted 翻 false guard 会翻掉 spec「trusted event」
+  // 断言）+ doc 槽过滤站（target=document、currentTarget=document、AT_TARGET；
+  // bubbles:false 不冒泡 window——window 槽不触发）。
+  globalThis.__zwFocusResetFlush = function () {
+    if (!globalThis.__zwFocusResetPending) return;
+    globalThis.__zwFocusResetPending = false;
+    try {
+      var _frEv = null;
+      try {
+        _frEv = new globalThis.Event('focusreset', { bubbles: false, cancelable: false, __zwTrusted: true });
+      } catch (_eFrf485a) {
+        _frEv = _makeEvent('focusreset', { bubbles: false, cancelable: false, __zwTrusted: true });
+      }
+      try { _zwEvSetM(_frEv, 'target', globalThis.document); _zwEvSetM(_frEv, 'srcElement', globalThis.document); } catch (_eFrf485b) {}
+      if (typeof _dispatchToListeners === 'function') {
+        _dispatchToListeners(_elKey('html', null), _frEv, 'all', globalThis.document, 'doc');
+        // spec dispatch 末步：eventPhase→NONE、currentTarget→null（_dispatchToListeners
+        // 无 finally 复位——独立派发点自清，与 _dispatchWithBubble 尾同语义）。
+        try { _zwEvSetM(_frEv, 'eventPhase', 0); _zwEvSetM(_frEv, 'currentTarget', null); } catch (_eFrf485c) {}
+      } else if (globalThis.document && typeof globalThis.document.dispatchEvent === 'function') {
+        globalThis.document.dispatchEvent(_frEv);
+      }
+    } catch (_eFrf485) {}
+  };
+  // 通用扫描（part01 _mo_notify childList removedNodes 汇流点＋移除位直调双路）：
+  // 焦点元素（MEl 域优先、proxy 域次之）的 shadow-inclusive 祖先链命中 removed
+  // 节点即同步重置（无 blur/focusout——host 通知保留）＋请求。
+  globalThis.__zwFocusResetScanRemoved = function (removedNodes) {
+    if (globalThis.__zwScMoveMode === true) return false; // moveBefore 移动面非移除
+    var p = null;
+    if (globalThis._zwMElFocused) p = globalThis._zwMElFocused;
+    else {
+      try { p = (_activeElKey != null) ? (_proxyCache[_activeElKey] || null) : null; } catch (_eFrp485) { p = null; }
+    }
+    if (!p || p === globalThis.document) return false;
+    // 身份等值：proxy/MEl 对象恒等，或 sel/handle 戳记对（移除位点轻量 token
+    // 非 `_proxyCache` 同体时的域间等值——part02 `_zwUnfocusIfFocused` 同判据）。
+    var _frSame = function (a, b) {
+      if (a === b) return true;
+      try {
+        if (a && b && a.__zwHandle != null && a.__zwHandle === b.__zwHandle &&
+            a.__zwSelector === b.__zwSelector) return true;
+      } catch (_eFrs485) {}
+      return false;
+    };
+    var hit = false;
+    for (var _frI = 0; _frI < removedNodes.length && !hit; _frI++) {
+      var _frN = removedNodes[_frI];
+      if (!_frN) continue;
+      // 移除后子树内部链完整（被移根parentNode 置空、后代互指不变）——自 p 上行
+      // 至被移子树根即命中（含 p 即被移节点）。
+      var cur = p, guard = 0;
+      while (cur && guard++ < 64) {
+        if (_frSame(cur, _frN)) { hit = true; break; }
+        var par = null;
+        try { par = cur.parentNode || null; } catch (_eFrpp485) { par = null; }
+        if (!par) {
+          // shadowRoot（nodeType 11）→ host 穿边界（part06:1129 同款判形）
+          try { if (cur.nodeType === 11 && cur.host) par = cur.host; } catch (_eFrph485) { par = null; }
+        }
+        cur = par;
+      }
+    }
+    if (!hit) return false;
+    // 同步重置（新 spec 移除面：无 blur/focusout 派发）
+    globalThis._zwMElFocused = null;
+    try { _activeElKey = null; } catch (_eFra485) {}
+    if (typeof _navMarkFocusChanged === 'function') { try { _navMarkFocusChanged(); } catch (_eFrn485) {} }
+    try { if (typeof __zw_focus_changed === 'function') __zw_focus_changed(''); } catch (_eFrh485) {}
+    globalThis.__zwFocusResetRequest();
+    return true;
   };
   // security-hardening M2-s1（spec CSP3 §report-the-violation）：宿主 CSP 检查点派发
   // securitypolicyviolation——shim `_makeEvent` 事件 + 违规字段以自有属性附于事件

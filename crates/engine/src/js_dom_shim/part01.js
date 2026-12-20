@@ -14957,6 +14957,13 @@
       if (_zwFormNamedHasCached && typeof _zwFormNamedStructHook === 'function') {
         try { _zwFormNamedStructHook(sel, handle, baseRecord.addedNodes, baseRecord.removedNodes); } catch (_eK424fh) {}
       }
+      // 刀k485（whatwg/html#13050）：聚焦元素移除通用网——replaceChild/replaceWith/
+      // 跨容器移动等无站点级 unfocus 调用的移除路径经本 childList 汇流点被
+      // `__zwFocusResetScanRemoved` 覆盖（实现与判形在 part06）。
+      if (baseRecord.removedNodes && baseRecord.removedNodes.length > 0 &&
+          typeof globalThis.__zwFocusResetScanRemoved === 'function') {
+        try { globalThis.__zwFocusResetScanRemoved(baseRecord.removedNodes); } catch (_eK485frn) {}
+      }
     }
     // 刀107'：运行时插入盖章（见 `_zwRuntimeInserted` 注记）——addedNodes 经本汇流点
     // 即「JS 运行时已可见」；解析积压节点只走 R387 回放直达 deliver，不经 notify 不盖章。
@@ -15558,6 +15565,11 @@
     if (_sigSnapshot && typeof globalThis.__zwFlushSlotSignals === 'function') {
         try { globalThis.__zwFlushSlotSignals(_sigSnapshot); } catch (_e8ss) {}
       }
+    // 刀k485（whatwg/html#13050）：focusreset 派发尾——spec 同检查点位（MO 回调与
+    // slotchange 之后）；实现与 pending 语义在 part06 `__zwFocusResetFlush`。
+    if (typeof globalThis.__zwFocusResetFlush === 'function') {
+      try { globalThis.__zwFocusResetFlush(); } catch (_eK485frf) {}
+    }
   }
 
   globalThis.MutationObserver = function(callback) {

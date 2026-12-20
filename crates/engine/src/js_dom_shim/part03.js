@@ -35225,9 +35225,9 @@
       throw new globalThis.TypeError(
         "Failed to execute 'removeChild' on 'Node': parameter 1 is not of type 'Node'.");
     }
-    // M2-S4E：移除聚焦元素 → unfocus（spec unfocusing steps；导航焦点重置面配套——
-    // _zwUnfocusIfFocused 定义于 part02，同闭包）。
-    try { if (typeof _zwUnfocusIfFocused === 'function') _zwUnfocusIfFocused(c); } catch (_eUfRc) {}
+    // M2-S4E→刀k485：移除聚焦元素 → focusreset 语义重置（whatwg/html#13050；
+    // 导航焦点重置面配套——检测器 part06 `__zwFocusResetScanRemoved`，同闭包）。
+    try { if (typeof globalThis.__zwFocusResetScanRemoved === 'function') globalThis.__zwFocusResetScanRemoved([c]); } catch (_eUfRc) {}
     var i = node.childNodes.indexOf(c);
     if (i < 0) {
       throw new (globalThis.DOMException || Error)(
@@ -36668,12 +36668,11 @@
     for (var _o117i = 0; _o117i < _t7kids.length; _o117i++) {
       var _o117c = _t7kids[_o117i];
       if (_o117c && _o117c.nodeType === 1) {
-        // M2-S4E：bulk 替换 unfocus（spec unfocusing steps——聚焦子随 innerHTML= 整替
-        // 移除时 activeElement 回落 body，与 _zwMElRemoveChild 单子臂同语义对偶；
+        // M2-S4E→刀k485：bulk 替换焦点重置（whatwg/html#13050——聚焦子随 innerHTML=
+        // 整替移除时 activeElement 回落 body，与 _zwMElRemoveChild 单子臂同语义对偶；
         // active-element 语料「focused element disappears」脸：removeChild 臂已清、
         // 本 bulk 臂旧缺 → 焦点锚滞留被移子并毒化后续 unfocus 键比对）。
-        // https://html.spec.whatwg.org/multipage/interaction.html#unfocusing-steps
-        try { if (typeof _zwUnfocusIfFocused === 'function') _zwUnfocusIfFocused(_o117c); } catch (_eUfHs) {}
+        try { if (typeof globalThis.__zwFocusResetScanRemoved === 'function') globalThis.__zwFocusResetScanRemoved([_o117c]); } catch (_eUfHs) {}
         try { if (typeof _zwForceParentLink === 'function') _zwForceParentLink(_o117c, null); } catch (_e117fpl) {}
         try { if (typeof _ceApplyConn === 'function') _ceApplyConn(_o117c, false); } catch (_e117html) {}
       }
