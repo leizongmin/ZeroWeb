@@ -3035,10 +3035,18 @@
     bind.set(qname, attr);
     try { attr.ownerElement = _makeProxy(sel, handle); } catch (_eO) {}
     // WC-M1 切片 3（spec custom-element-reactions）：setAttributeNode 族亦 CEReactions——
-    // 旧值 = 替换掉的 old Attr 值（无替换 → null）。
+    // 旧值 = 替换掉的 old Attr 值（无替换 → null）。刀k491：首写经 set trap 只记实例
+    // 不建绑定（_k442 记账），绑定 miss 而实例补扫命中 _k442OldInst 时旧值取实例——
+    // 否则替换脸 oldValue 恒 null（reactions attr-node 族 4 红脸根因，机制与验证计划见
+    // evidence/k491-familyB-prep/NOTES.md）。
+    // https://dom.spec.whatwg.org/#concept-custom-element-definition-attribute-changed-callback
     var _ceNEntry = (typeof _ceEntryFor === 'function') ? _ceEntryFor(key, sel, handle) : null;
     if (_ceNEntry) {
-      _ce_dispatchAttrChange(_ceNEntry, _makeProxy(sel, handle), local, old ? String(old.value == null ? '' : old.value) : null, _r122Val, ns);
+      var _k491OldVal;
+      if (old) _k491OldVal = old.value == null ? '' : String(old.value);
+      else if (_k442OldInst) _k491OldVal = _k442OldInst.value == null ? '' : String(_k442OldInst.value);
+      else _k491OldVal = null;
+      _ce_dispatchAttrChange(_ceNEntry, _makeProxy(sel, handle), local, _k491OldVal, _r122Val, ns);
     }
     _mo_notify(sel, handle, { type: 'attributes', attributeName: local, attributeNamespace: ns });
     return old;
