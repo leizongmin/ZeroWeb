@@ -5,6 +5,15 @@
 >   1. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 > - **原优先事项 1「回退止血」已闭合（12-19 落地，12-21 HEAD 复验销账）**：回退 −1,038＝CI 机器慢化 90s 页预算截断（995fe891d 归因，非引擎回归），止血刀 `e3f1ca2ae` 三分片 `script_timeout: 600s` 已落库——**watch：12-26 周报核对三页 n 恢复满额**（color-hsl 3,753 满额位）；真回归 −9＝⑭ c95de2fda 引入，R6940-43 四刀治愈，12-21 HEAD solo 复验三页态与刀收账逐位恒等（pos16 13P/5F・through-absolute 5P/1F・spanner 2P/0F，k38357）。
 
+**2026-12-21 15:0x · 刀 k38360 收账＝selectors :not/:is/:where complex 实参全链（JS API 通道 627F 域）＝双轮 census F2P=126 P2F=37 净 +89・selectors 池 302 页 2,489→2,400F・零未勘形回归＝commit **f1674946c**（r1 **b75f23030**＋r2 均由并发车道随 main 代推）**
+
+- **勘形**：`:has(… :not(.a .b))` 等组合链 627F＝query.rs parse_pseudo "not"/"is" 臂对含顶层组合器实参 conservative 拒收（FIXME 在案）→整选择器 unsupported；级联通道（style-system ast）已支持 complex＝双通道分裂。
+- **刀（zero-dom 3 文件 +147/−11）**：`PseudoClass::NotComplex/IsComplex(Vec<String>)` 原串延后形（matches_full 延后真值同 Has 形）；parse 路由任一实参 tokenize 多段→整列表延后形，strict（:not 非法实参整拒）/forgiving（:is/:where 非法实参丢弃，全非法空表＝合法零匹配 csswg-drafts #413＋k402 既定语义）保真；Document::element_matches_selector 复评臂＋`element_matches_complex_part` helper（cached chain 右到左）。
+- **验证**：双轮 Z4 双臂 census（r1 F2P=121 P2F=37 NET+84；r2 治愈 4 forgiving 空表＋1 :host compound-only 后 F2P=5 P2F=0 NET+5）；T56 四键随定谳翻案＋钉测 `test_query_complex_pseudo_args_k38360` 15 断言；zero-dom 952 绿；fmt/clippy 零红；make test 红集恒等 {neighbor_forms_unaffected}（账上既有）零新增；lei-pre-commit-guard 双轮 PASS。
+- **bench-gate（挂债）**：四轮 GATE FAIL 全归因共享机负载污染非代码回归——全天 results 对账 medium/layout_ms p95 同 sha（e8103de0e）2.6× 漂移（06:03 负载窗 478/429 ↔ 06:19 静默窗 193/185，健康地板 185-186≈基线 189.87）；本刀直采指纹 query_selector_*/get_element_by_id_indexed 各轮恒过基线（bench4 load 9-13 下 get_element_by_id_indexed 仍 3.06＝基线原值）；爆炸半径 PseudoClass 仅 js_dom_bridge.rs 消费（style/layout 零触达）＋新变体载荷不大于既有 `(Nth, Vec<String>)` 形＝枚举不膨胀；FAIL 全集恒为批量/内存带宽型微基准（1.4-2×）＋页级 wall-clock 两类负载敏感面。债：晨型静默窗（06:19/09:24 同款）复跑 bench-gate 定谳销账。
+- **撞号勘记**：k38359 三方撞号（控制面 css-text census／composition 车道 WIP＋.acceptance 目录／本刀）——改号 k38360 证据迁出；R 号查重扩四通道（含树上未提交 diff），教训已入 memory。
+- **挂账**：:has invalidation 机制域立项勘形（33 P2F 键主证＋has-in-*position 页 168F 未动）；attribute-case iframe document 桥（k490 域让位）；css-text 池（k38359/k38363 系在账）。
+
 **2026-12-21 13:4x · 刀 k38363-B 收账＝line-break lang 门面（PO/CPM/PR/破折号禁断语言门）＝i18n 197 页 F2P=240 P2F=0・385 页全池同账零域外扰动＝commit **bc4714d14**（本笔推送）**
 
 - **勘形**：刀 A 残 240F/28 页（ja/zh po/cpm/pr normal/strict 152＋de/unknown po/cpm 各 60＋hyphens loose/normal 8）——52 页 P/F 矩阵＋页面 assert 反推五条语言门规则：PO/CPM＝非 loose 或非 CJ；PR＝CJ 非 loose（de-pr 全档绿＝ref 放行形）；hyphens＝非 CJ 任意档或 strict；CJ＝{ja,zh} 主子标签（de 页 assert「neither Japanese nor Chinese」定界、ko 无语料页归非 CJ）；unknown 页＝`lang=""` 显式空串终止继承（HTML 语义，html lang="en" 不泄漏）。字符流臂：FF 系全角/30FB 走 per-char 臂（ch_glues_prev 前导挂起承载）、°‰±€ 等 Common script 走 else 臂（前驱 peek 承载）＝既有双臂已覆盖零新增通道。
