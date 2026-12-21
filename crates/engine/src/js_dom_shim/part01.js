@@ -6560,8 +6560,22 @@
   //（R360 消费链——_zwFinishIframeEntry 覆盖 doc._zwURL 与 entry.url）。返回
   // [finalUrl, finalWire]。宿主异步版（空 wire 回投）在 pending 回调内同型复用。
   // https://fetch.spec.whatwg.org/#http-redirect-fetch
-  function _zwFollowIframeRedirects(url, wire, clientId, pendingPrefix, method, headersWire, body) {
+  function _zwFollowIframeRedirects(url, wire, clientId, pendingPrefix, method, headersWire, body, navFlags) {
     var cur = String(url), w = String(wire || '');
+    // 刀rptag4：逐跳 Referer 重算门——仅 navFlags.policy 在场（__zwMainNavFlags
+    // 主世界 iframe 面）启用；其余调用方（a-tag/帧族 flags 无 policy 键）零触碰
+    //（既有 keep 原值/30x 剥头语义不变——top.* keep-origin 绿面依赖）。
+    var _rp4Pol = (navFlags && navFlags.policy) ? String(navFlags.policy) : '';
+    var _rp4Ref = '';
+    var _rp4Moved = false;
+    if (_rp4Pol) {
+      try {
+        var _rp4Hp = headersWire ? String(headersWire).split('\x1e') : [];
+        for (var _rp4j = 0; _rp4j + 1 < _rp4Hp.length; _rp4j += 2) {
+          if (String(_rp4Hp[_rp4j]).toLowerCase() === 'referer') { _rp4Ref = _zwWireUnescape(_rp4Hp[_rp4j + 1]); break; }
+        }
+      } catch (_eRp4p) {}
+    }
     try {
       for (var hop = 0; hop < 4; hop++) {
         var parts = w.split('\x1f');
@@ -6588,6 +6602,50 @@
         var m2 = keep ? (method || 'GET') : 'GET';
         var hw2 = keep ? (headersWire || '') : '';
         var b2 = keep ? (body || '') : '';
+        // 刀rptag4：逐跳 Referer 重算——HTTP-redirect fetch 每跳经 set request's
+        // referrer policy on redirect 读重定向响应 Referrer-Policy 头（已知 token
+        // → 替换当前策略），再按 determine request's referrer 重算外发值并替换
+        // 线缆 Referer。referrerSource 链式语义＝上一跳实际外发值（与 fetch 重定
+        // 向链 M3 同判——Chromium/Firefox 重定向路径共识，swap-origin 期望矩阵
+        // origin-严于-full 的组合语义）。gen top.* iframe-tag swap-origin 10F 靶面
+        //（30x 剥头臂 hop2 恒零 referer / keep 臂恒原值）。
+        //   https://w3c.github.io/webappsec-referrer-policy/#set-request-referrer-policy-on-redirect
+        //   https://w3c.github.io/webappsec-referrer-policy/#determine-request's-referrer
+        if (_rp4Pol) {
+          try {
+            var _rp4Parts = w.split('\x1f');
+            if (_rp4Parts.length > 2) {
+              var _rp4Hdrs = String(_rp4Parts[2] || '').split('\x1e');
+              for (var _rp4h = 0; _rp4h + 1 < _rp4Hdrs.length; _rp4h += 2) {
+                if (String(_rp4Hdrs[_rp4h]).toLowerCase() !== 'referrer-policy') continue;
+                var _rp4Toks = String(_zwWireUnescape(_rp4Hdrs[_rp4h + 1]) || '').toLowerCase().split(',');
+                for (var _rp4i = 0; _rp4i < _rp4Toks.length; _rp4i++) {
+                  var _rp4t = _rp4Toks[_rp4i].replace(/^\s+|\s+$/g, '');
+                  if (_rp4t === 'no-referrer' || _rp4t === 'no-referrer-when-downgrade'
+                      || _rp4t === 'same-origin' || _rp4t === 'origin'
+                      || _rp4t === 'origin-when-cross-origin' || _rp4t === 'strict-origin'
+                      || _rp4t === 'strict-origin-when-cross-origin' || _rp4t === 'unsafe-url') {
+                    _rp4Pol = _rp4t;
+                  }
+                }
+              }
+            }
+            var _rp4Cross = _zwUrlOrigin(_rp4Ref) !== _zwUrlOrigin(next);
+            var _rp4Down = String(_rp4Ref).indexOf('https:') === 0 && String(next).indexOf('https:') !== 0;
+            var _rp4New = _zwReferrerPolicyOut(_rp4Pol, _rp4Ref, _rp4Cross,
+              _zwUrlOrigin(_rp4Ref) + '/', _rp4Down, false);
+            var _rp4Parts2 = hw2 ? hw2.split('\x1e') : [];
+            var _rp4Kept = '';
+            for (var _rp4k = 0; _rp4k + 1 < _rp4Parts2.length; _rp4k += 2) {
+              if (String(_rp4Parts2[_rp4k]).toLowerCase() === 'referer') continue;
+              _rp4Kept = _rp4Kept ? _rp4Kept + '\x1e' + _rp4Parts2[_rp4k] + '\x1e' + _rp4Parts2[_rp4k + 1]
+                                  : _rp4Parts2[_rp4k] + '\x1e' + _rp4Parts2[_rp4k + 1];
+            }
+            hw2 = _rp4New ? _zwAddHeader(_rp4Kept, 'referer', _rp4New) : _rp4Kept;
+            _rp4Ref = _rp4New || '';
+            _rp4Moved = true;
+          } catch (_eRp4h) {}
+        }
         // 刀109'：hop 走**同步子资源通道**——宿主对 `r115iframe:` 前缀按导航面异步
         // 线程派发并返空串（webview.rs __zw_fetch is_navigation 门），重定向续跳若
         // 沿用导航 pendingId 会吃空 wire → finish 空体 → entry error。hop 换
@@ -6611,7 +6669,10 @@
         }
       }
     } catch (_eRdir) {}
-    return [cur, w];
+    // 刀rptag4：重算链发生过跳时第 3 元回传终值（''＝omitted）——调用方回写
+    // flags.referrer 供 entry finish doc._zwReferrer 落位（spec Document.referrer
+    // ＝活跃文档取回外发值——swap-origin 案 hop2 重算 origin/omitted 断言面）。
+    return [cur, w, (_rp4Pol && _rp4Moved) ? String(_rp4Ref) : undefined];
   }
   function _zwFinishIframeEntry(entry, frameKey, url, wire) {
     if (!entry || entry.state === 'done' || entry.state === 'error') return;
@@ -8311,7 +8372,10 @@
             _r115Url, _r115Wire, _r115ClientId, _r115PendingId,
             (flags && flags.method) || 'GET',
             (flags && flags.headersWire) || '',
-            (flags && flags.body) || '');
+            (flags && flags.body) || '', flags);
+          // 刀rptag4：重算终值回写 flags.referrer（entry.flags 同对象——finish
+          // doc._zwReferrer 随取值）；undefined＝无重算面零触碰。
+          try { if (typeof _r115Followed[2] === 'string') flags.referrer = _r115Followed[2]; } catch (_eRp4w) {}
           _zwFinishIframeEntry(_r115Entry, frameKey, _r115Followed[0], _r115Followed[1]);
         } else {
           // Async host path: WebView/browser will resolve this key via __zwResolveCallback.
@@ -8323,7 +8387,8 @@
               _r115Url, raw, _r115ClientId, _r115PendingId,
               (flags && flags.method) || 'GET',
               (flags && flags.headersWire) || '',
-              (flags && flags.body) || '');
+              (flags && flags.body) || '', flags);
+            try { if (typeof _r115FW[2] === 'string') flags.referrer = _r115FW[2]; } catch (_eRp4wa) {}
             _zwFinishIframeEntry(_r115Entry, frameKey, _r115FW[0], _r115FW[1]);
           };
         }

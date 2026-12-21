@@ -2071,7 +2071,13 @@
           if (!_r115Entry) {
             var _r115Src = '';
             try { _r115Src = handle ? __zw_get_attr_handle(handle, 'src') : (sel ? __zw_get_attr(sel, 'src') : ''); } catch (_e115s) {}
-            _r115Entry = _zwLoadIframeEntry(key, _r115Src, {});
+            // 刀rptag4：懒建 entry nav flags——动态插入 iframe 的真取回触发点
+            //（_zwStartConnectedIframe _defer 读 contentWindow 经本 getter 首建；
+            // gen top.*/req.* iframe-tag 语料 append 前设 src、插入臂不重载——
+            // probe1 实证空 flags 臂 document.referrer 恒全父 URL）。非网络目标
+            // helper 返 null → `{}` 保既有语义零漂移。
+            _r115Entry = _zwLoadIframeEntry(key, _r115Src,
+              (typeof globalThis.__zwMainNavFlags === 'function' && globalThis.__zwMainNavFlags(sel, handle, null)) || {});
             if (_r115Entry.url) _r115Entry.history = [_r115Entry.url];
           }
           if (_r115Entry && _r115Entry.state === 'loading' && _r115Entry.pendingId &&
@@ -6182,7 +6188,8 @@
                 typeof globalThis.__zw_reload_iframe === 'function' &&
                 typeof _zwIframeNavigationConnected === 'function' &&
                 _zwIframeNavigationConnected(sel, handle)) {
-              globalThis.__zw_reload_iframe(proxy, undefined, {});
+              globalThis.__zw_reload_iframe(proxy, undefined,
+                (typeof globalThis.__zwMainNavFlags === 'function' && globalThis.__zwMainNavFlags(sel, handle, proxy)) || {});
             }
             // svg-compat M3 S3：SVG script 的 href/xlink:href/type 写入触发延迟
             // 「maybe start load」检查（门与语义见 _zwSvgScriptMaybeStart 注记；
@@ -6660,7 +6667,8 @@
                 typeof globalThis.__zw_reload_iframe === 'function' &&
                 typeof _zwIframeNavigationConnected === 'function' &&
                 _zwIframeNavigationConnected(sel, handle)) {
-              globalThis.__zw_reload_iframe(proxy, undefined, {});
+              globalThis.__zw_reload_iframe(proxy, undefined,
+                (typeof globalThis.__zwMainNavFlags === 'function' && globalThis.__zwMainNavFlags(sel, handle, proxy)) || {});
             }
             // s70：IMG/SOURCE 相关属性移除 → relevant mutation 重验（spec「attributes
             // are set, changed, or removed」的 removed 臂；属性本不存在非变更，不触发）。

@@ -4828,19 +4828,6 @@ fn referrer_case_skipped(relative: &str, source: &str) -> bool {
     {
         return true;
     }
-    // 刀rptag4 前账（wptfyi-network run22，2026-12-21）：iframe-tag 在 top.*/
-    // req.* 源嵌套帧政策继承面未接——源政策（top 页 http-rp 响应头/meta）对
-    // 嵌套 subresource 帧导航不可读（flags 链的 doc._zwFrameRefPol/文档 meta
-    // 扫描均就地取材，top 页政策无槽；req.attr 形 attr 兑现点同一断链），
-    // run22 实测 244F＝SWCO 缺省＋wrong-src（容器 URL 回落 realm location）
-    // full-URL 发射。iframe./srcdoc* 源政策就地可读全绿（run22 P=499/0F），
-    // 继承面收口后摘除本 skip。
-    if relative.contains("/gen/")
-        && (relative.contains("/gen/top.") || relative.contains("/gen/req."))
-        && name == "iframe-tag.http.html"
-    {
-        return true;
-    }
     gap_batch1_case_skipped(relative, source)
 }
 

@@ -35654,6 +35654,68 @@
     } catch (erf) {}
     return flags;
   };
+  // ②' 主世界 iframe/FRAME 导航 flags 合成（刀rptag4，wptfyi-network rp gen
+  // top.*/req.* 源上下文）——gen sourceContextList=[] 语料的 invoker 直接在
+  // 宿主主文档建 iframe-tag 元素，part04 src/srcdoc 属性变更臂经本 helper 取
+  // nav flags（空 flags 臂＝线缆零 Referer＋嵌套帧 document.referrer 缺省
+  // top URL，probe3 实证 20×subresource document.py 全 referer=-）。政策源序
+  // 照 a-tag 主世界绿面同形（req.attr 臂）：元素 referrerpolicy 属性（合法
+  // alias）＞文档政策（_zwDocReferrerPolicy——meta 静/动槽＋runner 主文档
+  // http-rp sidecar meta 等价注入）＞缺省 SGO（函数内缺省）。referrer
+  // source＝主文档当前 href；目标绝对 URL 按 iframe src 解析基
+  //（_zwResolveIframeSrc 同源——与实际载入请求同一解析）。非网络目标
+  //（srcdoc/无 src/about/data/blob——_zwResolveIframeSrc 空串或非 http(s)）
+  // 返回 null：调用方落 `{}` 保既有语义零漂移（srcdoc 案 referrer 走父 href
+  // 缺省，flags.referrer 空串会经 finish 预置链误清）。
+  // https://w3c.github.io/webappsec-referrer-policy/#determine-requests-referrer
+  globalThis.__zwMainNavFlags = function (sel, handle, proxy) {
+    var raw = '';
+    try {
+      if (handle && typeof __zw_get_attr_handle === 'function') raw = __zw_get_attr_handle(handle, 'src');
+      else if (sel && typeof __zw_get_attr_lw === 'function') raw = __zw_get_attr_lw(sel, 'src');
+      if ((!raw || raw == null) && sel && typeof __zw_get_attr === 'function') raw = __zw_get_attr(sel, 'src');
+      if ((!raw || raw == null) && proxy && typeof proxy.getAttribute === 'function') raw = proxy.getAttribute('src');
+    } catch (emnSrc) {}
+    var absUrl = '';
+    try { absUrl = String(_zwResolveIframeSrc(String(raw || '')) || ''); } catch (emnAbs) {}
+    if (!absUrl || !/^https?:\/\//i.test(absUrl)) return null;
+    var flags = { referrer: '', headersWire: '' };
+    try {
+      var pol = '';
+      try {
+        var polAttr = String((handle
+          ? __zw_get_attr_handle(handle, 'referrerpolicy')
+          : (sel ? (typeof __zw_get_attr_lw === 'function'
+            ? __zw_get_attr_lw(sel, 'referrerpolicy') : __zw_get_attr(sel, 'referrerpolicy'))
+            : (proxy && typeof proxy.getAttribute === 'function' ? proxy.getAttribute('referrerpolicy') : ''))) || '')
+          .trim().toLowerCase();
+        if (polAttr === 'no-referrer' || polAttr === 'no-referrer-when-downgrade'
+            || polAttr === 'same-origin' || polAttr === 'origin'
+            || polAttr === 'strict-origin' || polAttr === 'origin-when-cross-origin'
+            || polAttr === 'strict-origin-when-cross-origin'
+            || polAttr === 'unsafe-url') {
+          pol = polAttr;
+        }
+      } catch (emnPol) {}
+      if (!pol && typeof _zwDocReferrerPolicy === 'function') pol = _zwDocReferrerPolicy();
+      if (!pol) pol = 'strict-origin-when-cross-origin';
+      var docUrl = String(_zwCurrentHref() || '');
+      var docOrg = _zwUrlOrigin(docUrl);
+      var down = String(docUrl).indexOf('https:') === 0
+        && String(absUrl).indexOf('https:') !== 0;
+      var out = _zwReferrerPolicyOut(pol, docUrl,
+        _zwUrlOrigin(absUrl) !== docOrg, docOrg + '/', down, false);
+      if (out) {
+        flags.referrer = String(out);
+        flags.headersWire = _zwAddHeader('', 'referer', out);
+      }
+      // 刀rptag4：policy 键随 flags 下传——iframe 重定向跟随臂
+      //（_zwFollowIframeRedirects 第 8 参）据此门控逐跳 Referer 重算；其余
+      // 无 policy 键调用方零触碰。
+      flags.policy = pol;
+    } catch (emnOut) {}
+    return flags;
+  };
   // ③ A/AREA 命名帧导航：spec following hyperlinks 的 chosen navigable 步
   //（非关键字 target 按 name 匹配文档树内嵌 navigable）。返回 true＝已导航
   //（调用方停止后续激活臂）。
