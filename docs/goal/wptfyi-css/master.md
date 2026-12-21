@@ -5,6 +5,13 @@
 >   1. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 > - **原优先事项 1「回退止血」已闭合（12-19 落地，12-21 HEAD 复验销账）**：回退 −1,038＝CI 机器慢化 90s 页预算截断（995fe891d 归因，非引擎回归），止血刀 `e3f1ca2ae` 三分片 `script_timeout: 600s` 已落库——**watch：12-26 周报核对三页 n 恢复满额**（color-hsl 3,753 满额位）；真回归 −9＝⑭ c95de2fda 引入，R6940-43 四刀治愈，12-21 HEAD solo 复验三页态与刀收账逐位恒等（pos16 13P/5F・through-absolute 5P/1F・spanner 2P/0F，k38357）。
 
+**2026-12-21 13:0x · 刀 k38363 收账＝line-break 档位行首禁断接线（css-text i18n strict/normal 禁则刀）＝i18n 197 页 F2P=300 P2F=0・385 页全池组合态 F2P=612 P2F=0＝commit **3a8eebcf3**（本笔推送）**
+
+- **勘形**：k38359 池 i18n line-break 页族 52 Fail 页 540F 全页 P=0——line-break 属性解析/gCS 在而布局断行未消费（R646 系只做过 BA/GL/ZW 后断类，前禁断类整面缺失）。五条禁断规则由页矩阵反推：cj strict 51（小假名起始符/长音/半角系，语言无关）・in 5＋iteration 6＝normal 档（loose 放行）・hyphens 2＝strict・po/cpm/pr＝lang 门（刀 B）。
+- **刀（layout-engine 4 文件 +198/−9）**：IFC `line_break` 字段＋styles 填值注入（Path B 回落 Auto）＋CJK 子分词臂三态粘合（后继命中挂起粘入・本字符命中前导在挂继续粘・否则 flush 独立）＝禁断对两端同词元对内无断点，advance 无注入；strict/normal 两张字符表（53/11，语料 charlist 全集）＋kill-switch `ZW_LB_GRADE_FORBID`。粘合首版只做后继侧被钉测拆穿（禁断字符下轮独立分词），三态补前导挂起后全绿。
+- **验证**：i18n 197 页 census **F2P=300 P2F=0**（cj-strict 4×51＋in 4×2×5＋iteration 4×2×6＋hyphens-strict 4×2 精确对账；残 240F/28 页全 po/cpm＝刀 B 面）；385 页全池组合态 F2P=612 P2F=0（含 base 后落库刀收益，仅作零回归证据）；钉测 6＋fmt/clippy 零红；**工作区被 peer 化身 checkout 连坐清空**（HEAD 未动）→transcript 重放＋提交＋重建 bin b85bddcca 后判别页/i18n census 逐位恒等，证据链绑最终树态。证据 `.acceptance/wptfyi-css/k38363/`。
+- **挂账**：刀 B＝lang 门（PO/CPM 240F 面：DOM lang→IFC 传递＋CJ 限定＋PR/hyphens 非 CJ 面＋跨词首粘合＋run 级 line-break）；EAW 门与完整 UAX14 pair table（R646 FIXME 同域）；text-transform 189F／white-space 195F 另归域。
+
 **2026-12-21 12:2x · 刀 k38362 收账＝shim `_zwEngComp` 白名单扩展 transform 六属性族（WAC 组合门独病刀）＝13 页组合 census F2P=582 P2F=0（净 +293）・84 页动画目录回归 F2P=612 P2F=0＝commit **7b63f25ca**（本笔推送）**
 
 - **勘形**：k38361 后 13 页残留 Fail 568 键 WAC=443/CSSA=125（`Compositing Web Animations` 前缀）——shim part03.js 引擎合成准入白名单（k283 transform-origin/k324/k337 等 12 类）不含 transform 六属性 → `_zwComposeAddKeyframes` JS 预合成 `_zwAnimAddValues` 返 null → unsafe 不注册 → got 恒 underlying；CSSA 同形全 Pass＝引擎链无恙唯 shim 门独病法证形（前例刀同构）。
