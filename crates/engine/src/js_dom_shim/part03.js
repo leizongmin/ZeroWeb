@@ -47905,6 +47905,12 @@ return e;
     _loWalk(_loRoot, 0, false);
     return out;
   }
+  // 刀k501b：开态导航通道导出——select.options 集合 Proxy 每次索引访问都重走
+  // `_zwListOfOptions` 全量 DFS（1000 option 巨页单次访问 ~10ms 级），OpenBase/
+  // OpenNav 线性扫描按访问计费即 O(N) 次全量重建（Home from 999 实测 13.6s）。
+  // 开态 SetOpen 用本导出一次性物化纯 JS 数组入注册表（entry.o），导航链零
+  // 集合访问（数组元素为同批稳定 proxy，=== 身份成立）。
+  globalThis._zwListOfOptions = _zwListOfOptions;
 
   // multiple 属性存在性（latest-wins 三级回落，R2997 同款链）。
   function _zwSelectIsMultiple(sel, handle) {

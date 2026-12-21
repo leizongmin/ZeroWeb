@@ -8288,6 +8288,13 @@
     var k = null;
     try { k = _elKey(sel, handle); } catch (_e501kc) { k = null; }
     if (k == null) return;
+    // 开箱路径武装 document 站尾（k501b 惰性注册——init 期 document 未就绪/通道
+    // 未定，首次 SetOpen 时 ensure；键导航仅开态有意义）。
+    try {
+      if (wantOpen && typeof globalThis.__zwSelPickerEnsureDocKeys === 'function') {
+        globalThis.__zwSelPickerEnsureDocKeys();
+      }
+    } catch (_e501ke) {}
     if (!wantOpen || !globalThis._zwSelPickerIsDropdown(sel, handle)) {
       var wasOpen = !!globalThis._zwSelPickerOpenState[k];
       delete globalThis._zwSelPickerOpenState[k];
@@ -8303,6 +8310,227 @@
     }
     globalThis._zwSelPickerOpenState[k] = { s: sel || null, h: handle || null };
     delete globalThis._zwSelPickerMdownSupp[k];
+    // 刀k501b：开态初始焦点落选中 option（keyboard-behavior「selected option should
+    // receive initial focus」＋synthetic-events click-open focus 断言面；Space 开=
+    // 首 option 形同——选中项即首项）。disabled select/option 跳焦（activation
+    // prevention 语义）；选中项 disabled/hidden 时不开箱即弃（picker 仍开）。
+    // OPTIMIZATION: .options 对巨页 select（1000 option）每次读取重物化集合
+    //（zz-k501c-trace 实证单击 ~4s）——开态建一次入注册表（entry.o），OpenBase/
+    // OpenNav 键路复用不再重复构建（键即时化）；close 随 entry 删除。
+    // FIXME(k501b+): 开态期间 options 增删/selected 变更不失效缓存（语料导航页
+    // 无此形）。
+    try {
+      var _k501oEl = (typeof _makeProxy === 'function') ? _makeProxy(sel, handle) : null;
+      if (_k501oEl) {
+        // OPTIMIZATION: entry.o 物化纯 JS 数组（_zwListOfOptions 导出单次 DFS）而非
+        // options 集合 Proxy——集合每次索引访问重走全量 DFS（1000 option 巨页
+        // OpenBase 线性扫描 13.6s 实证，见 part03 导出注记）。导航链全部走本数组，
+        // JS-only 零宿主往返。
+        var _k501oOpts = (typeof globalThis._zwListOfOptions === 'function')
+          ? globalThis._zwListOfOptions(sel, handle)
+          : _k501oEl.options;
+        try { globalThis._zwSelPickerOpenState[k].o = _k501oOpts || null; } catch (_e501oc) {}
+        var _k501oDis = false;
+        try {
+          _k501oDis = (typeof _zwFeDisabled === 'function') ? _zwFeDisabled(sel, null)
+            : !!_k501oEl.hasAttribute('disabled');
+        } catch (_e501od) { _k501oDis = false; }
+        if (!_k501oDis) {
+          var _k501oi = (_k501oOpts && _k501oOpts.length) ? _k501oEl.selectedIndex : -1;
+          if (_k501oi >= 0 && _k501oi < _k501oOpts.length) {
+            var _k501oT = _k501oOpts[_k501oi];
+            var _k501oSkip = false;
+            try {
+              _k501oSkip = !!_k501oT.hasAttribute('disabled')
+                || !!(_k501oT.closest && _k501oT.closest('optgroup[disabled]'))
+                || !!_k501oT.hasAttribute('hidden');
+            } catch (_e501os) { _k501oSkip = false; }
+            if (!_k501oSkip && typeof _k501oT.focus === 'function') {
+              _k501oT.focus();
+            }
+          }
+        }
+      }
+    } catch (_e501of) {}
+  };
+  // 刀k501b：customizable 判形启发式（JS-observable 近似——appearance:base-select
+  // 作者声明）。css-parser parse_appearance 无 base-select 值（声明丢弃、计算恒
+  // auto，渲染流写面挂账），走 CSSOM styleSheets 通道（k211 menuitem :open 臂同款
+  // 先例）＋内联 style 兜底：selectorText 顶层逗号拆片逐片 matches（::picker(select)
+  // 片 unsupported 抛错静默跳），appearance 声明值含 base-select 即判 customizable。
+  // sheets.length 作缓存代（动态加/删表重算；同代内改样式不重算）。
+  // FIXME(k501b+): css-parser appearance 写面落地后改读计算值；@media/@supports
+  // 嵌套规则未走查。
+  globalThis._zwSelPickerCustCache = {};
+  globalThis._zwSelPickerIsCustomizable = function (sel, handle) {
+    var el = null;
+    try { el = (typeof _makeProxy === 'function') ? _makeProxy(sel, handle) : null; } catch (_e501cmp) { el = null; }
+    if (!el || String(el.tagName).toUpperCase() !== 'SELECT') return false;
+    var k = null;
+    try { k = _elKey(sel, handle); } catch (_e501cmk) { k = null; }
+    var gen = -1, sheets = null;
+    try { sheets = document.styleSheets; gen = sheets ? sheets.length : 0; } catch (_e501cmg) { gen = -1; }
+    if (k != null) {
+      var c = globalThis._zwSelPickerCustCache[k];
+      if (c && c.gen === gen) return c.v;
+    }
+    var v = false;
+    try {
+      var iv = '';
+      try {
+        iv = String((el.style && typeof el.style.getPropertyValue === 'function')
+          ? (el.style.getPropertyValue('appearance') || '') : '');
+      } catch (_e501cmi) { iv = ''; }
+      // 声明通道 2：inline style.cssText raw 保真——css-parser 丢弃 appearance
+      // 声明时 getPropertyValue 空（与下方 sheet 通道同因）。
+      if (iv.indexOf('base-select') < 0) {
+        var ict = '';
+        try { ict = String((el.style && el.style.cssText) || ''); } catch (_e501cmci) { ict = ''; }
+        if (ict.indexOf('base-select') >= 0) iv = 'base-select';
+      }
+      if (iv.indexOf('base-select') >= 0) v = true;
+    } catch (_e501cmt) {}
+    if (!v && sheets) {
+      try {
+        for (var si = 0; si < sheets.length && !v; si++) {
+          var rules = null;
+          try { rules = sheets[si].cssRules; } catch (_e501cmr) { rules = null; }
+          if (!rules) continue;
+          for (var ri = 0; ri < rules.length && !v; ri++) {
+            var rule = rules[ri];
+            var av = '';
+            // 声明通道 1：完整 CSSOM rule.style（css-parser 保声明时首选）。
+            var stl = null;
+            try { stl = rule.style; } catch (_e501cms) { stl = null; }
+            if (stl && typeof stl.getPropertyValue === 'function') {
+              try { av = String(stl.getPropertyValue('appearance') || ''); } catch (_e501cma) { av = ''; }
+            }
+            // 声明通道 2：rule.cssText raw 块文保真——css-parser 丢弃 appearance
+            // 声明时 rule.style 空而 cssText 仍存原文（探针 k501b v3：ruleCssText
+            // 完整含 `appearance: base-select`）。取 `{` 之后块文比对，选择器文本
+            // 中 'base-select' 字样（类名等）不误报。
+            if (av.indexOf('base-select') < 0) {
+              var rct = '';
+              try { rct = String(rule.cssText || ''); } catch (_e501cmc) { rct = ''; }
+              var rcb = rct.indexOf('{');
+              if (rcb >= 0 && rct.slice(rcb + 1).indexOf('base-select') >= 0) av = 'base-select';
+            }
+            if (av.indexOf('base-select') < 0) continue;
+            var stx = null;
+            try { stx = rule.selectorText; } catch (_e501cmq) { stx = null; }
+            if (!stx) continue;
+            var parts = String(stx).split(',');
+            for (var pi = 0; pi < parts.length && !v; pi++) {
+              var pc = parts[pi].replace(/^\s+|\s+$/g, '');
+              if (!pc) continue;
+              try { v = !!el.matches(pc); } catch (_e501cmm) { v = false; }
+            }
+          }
+        }
+      } catch (_e501cmw) {}
+    }
+    if (k != null) globalThis._zwSelPickerCustCache[k] = { gen: gen, v: v };
+    return v;
+  };
+  // 刀k501b：开态基点 option（焦点导航与 Enter/Space 提交共用——target 为本 select
+  // 的 option 时取之，否则 activeElement 在册位，再退 selectedIndex）。
+  globalThis._zwSelPickerOpenBase = function (selProxy, fromEl, optsOpt) {
+    if (!selProxy) return null;
+    var opts = optsOpt || null;
+    if (!opts) {
+      // OPTIMIZATION: .options 走开态注册表缓存（SetOpen 建，键路复用；直调形
+      // miss 回落直读）。
+      try {
+        var _k501bk = (typeof _elKey === 'function') ? _elKey(selProxy.__zwSelector || null, selProxy.__zwHandle || null) : null;
+        var _k501bst = (_k501bk != null) ? globalThis._zwSelPickerOpenState[_k501bk] : null;
+        opts = (_k501bst && _k501bst.o) ? _k501bst.o : null;
+      } catch (_e501bkc) { opts = null; }
+    }
+    if (!opts) {
+      try { opts = selProxy.options; } catch (_e501bvo) { opts = null; }
+    }
+    if (!opts || !opts.length) return null;
+    var scan = function (cand) {
+      if (!cand || cand.nodeType !== 1) return -1;
+      for (var i = 0; i < opts.length; i++) {
+        try { if (opts[i] === cand) return i; } catch (_e501bs) {}
+      }
+      return -1;
+    };
+    var base = -1;
+    try { base = scan(fromEl); } catch (_e501bb1) { base = -1; }
+    if (base < 0) {
+      var act = null;
+      try { act = document.activeElement; } catch (_e501ba) { act = null; }
+      try { base = scan(act); } catch (_e501bb2) { base = -1; }
+    }
+    if (base < 0) {
+      try { base = selProxy.selectedIndex; } catch (_e501bb3) { base = -1; }
+    }
+    if (base < 0 || base >= opts.length) base = 0;
+    return opts[base] || null;
+  };
+  // 刀k501b：开态 option 焦点导航（键门 open 分支与 document keydown 站尾共用——
+  // runner 键臂 Home/End/PageUp/PageDown 不入 select 键门（键位集仅方向键/Enter/
+  // Space；Home/End 落 focusgroup 门序），站尾 isTrusted keydown 通道承接）。移动＝
+  // focusing steps（focus 事件序同源）；跳 disabled 本体/optgroup 传染/hidden 属性
+  //（FIXME(k501b+): 计算样式 display:none 通道未接——hidden-options 语料全为 hidden
+  // 属性形）；边界 clamp 不回绕；值不动（events-2「arrow key 不改值」钉面）。返回
+  // 实际聚焦 option 或 null。
+  globalThis._zwSelPickerOpenNav = function (selProxy, key, fromEl) {
+    if (!selProxy) return null;
+    var opts = null;
+    // OPTIMIZATION: .options 走开态注册表缓存（SetOpen 建——键路单集合多键复用；
+    // 直调形 miss 回落直读）。
+    try {
+      var _k501nk = (typeof _elKey === 'function') ? _elKey(selProxy.__zwSelector || null, selProxy.__zwHandle || null) : null;
+      var _k501nst = (_k501nk != null) ? globalThis._zwSelPickerOpenState[_k501nk] : null;
+      opts = (_k501nst && _k501nst.o) ? _k501nst.o : null;
+    } catch (_e501nkc) { opts = null; }
+    if (!opts) {
+      try { opts = selProxy.options; } catch (_e501nvo) { opts = null; }
+    }
+    if (!opts || !opts.length) return null;
+    var baseEl = globalThis._zwSelPickerOpenBase(selProxy, fromEl, opts);
+    var base = -1;
+    for (var bi = 0; bi < opts.length; bi++) {
+      try { if (opts[bi] === baseEl) { base = bi; break; } } catch (_e501nbb) {}
+    }
+    if (base < 0) base = 0;
+    var ok501n = function (o) {
+      try {
+        return !o.hasAttribute('disabled')
+          && !(o.closest && o.closest('optgroup[disabled]'))
+          && !o.hasAttribute('hidden');
+      } catch (_e501nvo2) { return false; }
+    };
+    var tgt = -1;
+    if (key === 'ArrowDown' || key === 'PageDown') {
+      var step = (key === 'PageDown') ? 10 : 1;
+      for (var d = base + step; d < opts.length; d++) {
+        if (ok501n(opts[d])) { tgt = d; break; }
+      }
+    } else if (key === 'ArrowUp' || key === 'PageUp') {
+      var step2 = (key === 'PageUp') ? 10 : 1;
+      for (var u = base - step2; u >= 0; u--) {
+        if (ok501n(opts[u])) { tgt = u; break; }
+      }
+    } else if (key === 'Home') {
+      for (var h = 0; h < opts.length; h++) if (ok501n(opts[h])) { tgt = h; break; }
+    } else if (key === 'End') {
+      for (var e = opts.length - 1; e >= 0; e--) if (ok501n(opts[e])) { tgt = e; break; }
+    } else if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      tgt = -1; // 不动（keyboard-behavior「first option should remain focused」钉面）
+    } else {
+      return null;
+    }
+    if (tgt < 0 || tgt === base) return null;
+    var tEl = opts[tgt];
+    if (tEl && typeof tEl.focus === 'function') {
+      try { tEl.focus(); } catch (_e501nvf) { return null; }
+      return tEl;
+    }
+    return null;
   };
   // target 是否落在 open-picker select 的 invoker subtree（inner button 子元素有盒
   // 可命中——custombutton 形 click 落 BUTTON 须归 owner toggle 而非 light dismiss）。
@@ -8404,6 +8632,54 @@
     return true;
   };
 
+  // 刀k501b：document 级 keydown 站尾（bubble 相位）——runner 键臂序中 Tab
+  //（dispatch_tab_focus，testharness.rs 键序在 select 键门之前）与 Home/End/
+  // PageUp/PageDown（键位集外落 focusgroup 门序）均不走 `__zw_select_key_action`，
+  // picker 开态的 Tab 关箱/Home-End-Page 导航由本臂承接。isTrusted 门＝页面合成
+  // keydown 不入（synthetic-events「Synthetic events should not trigger」钉面；
+  // 宿主派发通道 R312 印记 true、页面 dispatchEvent 翻 false）。Tab 不
+  // preventDefault（顺序焦点导航照常——keyboard-behavior Tab 断言只查 :open
+  // false）；Page 族 preventDefault 消费（防 focusgroup/滚动回退误落）。目标须落
+  // open-picker subtree（OwnerProxyOf 上解归一——picker 外键零扰动）。
+  // 注册惰性化（part05 K208 interest ensure 同型，k501b 探针 zz-probe-k501b-hev
+  // 实证：init 顶格注册静默失效——doc 槽位 keydown 表无本 fn、真键 Home dp=false
+  // 而页面级注册同通道可收）。ensure 由 SetOpen 首次触达时武装，幂等门；通道用
+  // globalThis.document（shimmed doc 槽位表——17834 onreadystatechange setter 同型）。
+  var _k501KeyArm = false;
+  globalThis.__zwSelPickerEnsureDocKeys = function () {
+    if (_k501KeyArm) return;
+    _k501KeyArm = true;
+    try {
+      globalThis.document.addEventListener('keydown', function (ev) {
+        try {
+          if (!ev || ev.isTrusted !== true) return;
+          var _k501ks = Object.keys(globalThis._zwSelPickerOpenState || {});
+          if (!_k501ks.length) return;
+          var _k501T = ev.target;
+          if (!_k501T || _k501T.nodeType !== 1) return;
+          var _k501O = null;
+          try {
+            _k501O = (typeof globalThis._zwSelPickerOwnerProxyOf === 'function')
+              ? globalThis._zwSelPickerOwnerProxyOf(_k501T.__zwSelector || null, _k501T.__zwHandle || null)
+              : null;
+          } catch (_e501ko) { _k501O = null; }
+          if (!_k501O) return;
+          var _k501K = String(ev.key || '');
+          if (_k501K === 'Tab') {
+            globalThis._zwSelPickerSetOpen(_k501O.__zwSelector || null, _k501O.__zwHandle || null, false);
+            return;
+          }
+          if (_k501K === 'Home' || _k501K === 'End' || _k501K === 'PageUp' || _k501K === 'PageDown') {
+            try {
+              globalThis._zwSelPickerOpenNav(_k501O, _k501K, _k501T);
+            } catch (_e501kn) {}
+            ev.preventDefault();
+          }
+        } catch (_e501kd) {}
+      }, false);
+    } catch (_e501ki) {}
+  };
+
   // R3254-K5（keyboard-default-actions goal M3 切片 1，2026-09-07）：select 键盘导航。
   // 焦点 SELECT 上 ArrowDown/ArrowUp/Home/End（未被 preventDefault）→ 移动选中项
   //（跳过 disabled、clamp 不回绕）；选中变化 → 派 input（bubbles、不可取消）+ change
@@ -8478,23 +8754,26 @@
       var _k501Open = false;
       try { _k501Open = globalThis._zwSelPickerIsOpen(_k501Sel, _k501Hnd); } catch (_e501io) { _k501Open = false; }
       if (_k501Open) {
-        // 开态：方向键/Home/End/PageUp/PageDown 吞键驻留（k501a 无 option 焦点导航
-        // ——k501b 接管；吞键防 R3254-K5 值移动臂误改值——「arrows should not change
-        // the selected value」钉面）。Enter/Space 提交选中项（值不变时仅关——events-2
-        // same-value 无事件钉面）；Escape 关＋回焦 select（runner ESC 主路走
-        // __zw_esc_dialog_cancel 优先臂，本臂兜直调形）。
+        // 开态（k501b 重写）：焦点导航移动（ArrowDown/Up 邻 option、Home/End 首
+        // 尾、PageUp/PageDown ±10、Left/Right 驻留——keyboard-behavior 断言面；
+        // OpenNav 跳 disabled/hidden，值不动）。Enter/Space 提交**聚焦** option
+        //（events-2 select2「new option selected」/select3「same value 无事件」
+        // 钉面——k501a 提交 selectedIndex 使 ArrowDown 后 Enter 提错值），值变时
+        // 值写＋input/change、不变仅关；Escape 关＋回焦 select（k501a——runner
+        // ESC 主路走 __zw_esc_dialog_cancel 优先臂，本臂兜直调形）。Home/End/
+        // PageUp/PageDown 的 runner 键臂不入本门（键位集仅方向键/Enter/Space——
+        // testharness.rs 键序 Home/End 落 focusgroup 门），由本文件站尾 isTrusted
+        // keydown 通道承接；本分支兜 page 直调/站尾不可达形。
         if (key === 'Enter' || key === 'Space') {
-          var _k501Opts = _k501El.options;
-          if (_k501Opts && _k501Opts.length) {
-            var _k501Cur = _k501El.selectedIndex;
-            if (_k501Cur >= 0 && _k501Cur < _k501Opts.length) {
-              var _k501V = _k501Opts[_k501Cur].value;
-              if (_k501V == null || _k501V === '') _k501V = String(_k501Opts[_k501Cur].text || '');
-              if (_k501El.value !== _k501V) {
-                _k501El.value = _k501V;
-                _k501El.dispatchEvent(new Event('input', { bubbles: true, cancelable: false, composed: true }));
-                _k501El.dispatchEvent(new Event('change', { bubbles: true, cancelable: false }));
-              }
+          var _k501BaseEl = (typeof globalThis._zwSelPickerOpenBase === 'function')
+            ? globalThis._zwSelPickerOpenBase(_k501El, el) : null;
+          if (_k501BaseEl) {
+            var _k501V = _k501BaseEl.value;
+            if (_k501V == null || _k501V === '') _k501V = String(_k501BaseEl.text || '');
+            if (_k501El.value !== _k501V) {
+              _k501El.value = _k501V;
+              _k501El.dispatchEvent(new Event('input', { bubbles: true, cancelable: false, composed: true }));
+              _k501El.dispatchEvent(new Event('change', { bubbles: true, cancelable: false }));
             }
           }
           globalThis._zwSelPickerSetOpen(_k501Sel, _k501Hnd, false);
@@ -8506,9 +8785,27 @@
         }
         if (key === 'ArrowDown' || key === 'ArrowUp' || key === 'ArrowLeft' || key === 'ArrowRight'
             || key === 'Home' || key === 'End' || key === 'PageUp' || key === 'PageDown') {
+          try {
+            globalThis._zwSelPickerOpenNav(_k501El, key, el);
+          } catch (_e501nv) {}
           return true;
         }
         return false;
+      }
+      // 刀k501b：customizable（appearance:base-select 作者声明）闭态方向键＝开
+      // picker（keyboard-behavior「all arrow keys should open」四向钉面——值不动，
+      // consumed 截停 R3254-K5 值移动臂；原生形（无声明）保持穿透值移动
+      //（input-change-event-properties「pressing down arrow」绿面，k501a 勘误①）。
+      // disabled select 不开（activation prevention），consumed 防滚动回退。
+      if ((key === 'ArrowDown' || key === 'ArrowUp' || key === 'ArrowLeft' || key === 'ArrowRight')
+          && typeof globalThis._zwSelPickerIsCustomizable === 'function'
+          && globalThis._zwSelPickerIsCustomizable(_k501Sel, _k501Hnd)) {
+        var _k501cDis = false;
+        try {
+          _k501cDis = (typeof _zwFeDisabled === 'function') ? _zwFeDisabled(_k501Sel, null) : false;
+        } catch (_e501cd) { _k501cDis = false; }
+        if (!_k501cDis) globalThis._zwSelPickerSetOpen(_k501Sel, _k501Hnd, true);
+        return true;
       }
       // 闭态：Space/Enter → 开 picker（消费）——原生 dropdown select 语义（Chromium
       // Win32：closed select 方向键移动选中项不开 picker、Space/Enter 开；钉面原案
@@ -31959,12 +32256,39 @@
   // 第 2 参 hOpt（刀k317）：调用方已 R100 反查的 handle 域（'_zwFocusSel' 归一臂）——
   // 键计算与物化域同落 '@h'（页面既有 wrapper 复用，双 wrapper 不再物化）；缺省
   // 位置域零变化（既有 caller 全单参）。
+  // 刀k501b：'#id' 形 canonical（runtime id 注册元素——宿主快照 canonical 升级 '#id'，
+  // k226 口径）还原原身份键。未还原＝焦点钩子以 sel 形键落账并 get-or-create 物化第二
+  // proxy（k226 fork：页持 '@h' 引用与物化件 ===/activeElement 恒等族全断；he 探针
+  // 实锤 open-focus 聚焦的 handle 键被翻成 '#1' fork，键盘导航 base 解析随之 miss）。
+  // 归一序：shim k226 别名表（sel/handle 域注册同表）→ 宿主 canonical 表 handle 反查
+  //（R145 dispatch 同通道）。返回 null = 无归一（调用方按原 sel/hOpt 取键）。
+  function _zwHostFocusKey501(sel) {
+    if (!sel || sel.charAt(0) !== '#' || sel.length < 2) return null;
+    if (typeof globalThis._zwIdAliasKeyFor === 'function') {
+      var al = globalThis._zwIdAliasKeyFor(sel.slice(1));
+      if (al && _proxyCache[al]) return al;
+    }
+    if (typeof __zw_handle_for_selector === 'function') {
+      var h = __zw_handle_for_selector(sel);
+      if (h && _proxyCache[_elKey(null, String(h))]) return _elKey(null, String(h));
+    }
+    return null;
+  }
   globalThis.__zw_host_focus = function (sel, hOpt) {
     var k = null;
+    var _hfSel = sel, _hfOpt = hOpt;
     try {
-      k = hOpt ? _elKey(null, hOpt) : _elKey(sel, null);
+      // 归一只改 k 的取键域；原 sel/hOpt 保持——focus/focusin 派发仍按原 sel 寻站。
+      var _hfK501 = _zwHostFocusKey501(sel);
+      if (_hfK501 != null) {
+        if (_hfK501.charAt(0) === '@') { _hfOpt = _hfK501.slice(1); _hfSel = null; }
+        else { _hfSel = _hfK501; _hfOpt = null; }
+      }
+      k = _hfOpt ? _elKey(null, _hfOpt) : _elKey(_hfSel, null);
       // 幂等守卫（UI Events：聚焦已聚焦元素不重派 focus——shim focus() 同款语义
       // part04「已聚焦 → no-op」）：宿主 mousedown/mouseup 双达 focus_target 时只派一次。
+      // k501b 后跨键形生效（'#id' canonical 与页持 handle 键同值化——open-focus 聚焦的
+      // 元素再收宿主同元素 focus 不再翻键重派）。
       if (_activeElKey === k) return;
     } catch (_eHF0) {}
     try {
@@ -31973,7 +32297,7 @@
       // getter 回落 body（页面随后读 activeElement 须命中被聚焦元素本身）。
       // 刀k317：hOpt 域物化 handle 形（`_makeProxy(null, h)`——canonical 身份域，
       // 与页面 wrapper 键同域）。
-      if (!_proxyCache[k] && typeof _makeProxy === 'function') _makeProxy(hOpt ? null : sel, hOpt || null);
+      if (!_proxyCache[k] && typeof _makeProxy === 'function') _makeProxy(_hfSel, _hfOpt);
       _activeElKey = k;
       // ZRG-2026-10-31：获焦相位落定即新失焦 transition 之前——清上一失焦的去重闩，
       // 防陈旧闩压掉后续「shim 臂未派、宿主账应兜底」的 change 补派。
@@ -31992,9 +32316,19 @@
     } catch (_eHF2) {}
   };
   globalThis.__zw_host_blur = function (sel) {
+    var _hbK = null, _hbH = null;
     try {
+      // k501b：守卫键同 host_focus 归一（'#id' canonical → 原身份键）——否则页持
+      // handle 键焦点收到同元素 '#id' 形 blur 守卫恒 miss（误清非当前焦点）。
+      var _hbK501 = _zwHostFocusKey501(sel);
+      if (_hbK501 != null) {
+        _hbK = _hbK501;
+        if (_hbK501.charAt(0) === '@') _hbH = _hbK501.slice(1);
+      } else {
+        _hbK = _elKey(sel, null);
+      }
       // 幂等守卫（同上反向面）：失焦非当前焦点元素 = no-op（shim blur() 同款语义）。
-      if (_activeElKey !== _elKey(sel, null)) return;
+      if (_activeElKey !== _hbK) return;
     } catch (_eHB0) {}
     try { _activeElKey = null; _zwFocusVisibleMod = false; } catch (_eHB) {}
     try {
@@ -32010,9 +32344,10 @@
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-text/input/changed
     // change 是 UA 语义事件 → trusted（R312 __zwTrusted 通道，同 `_zwFireInputChange`）。
     try {
-      var _s129HbK = _elKey(sel, null);
+      // k501b：基线键同 host_focus 归一键（基线捕获以归一后 k 落账）。
+      var _s129HbK = _hbK;
       if (globalThis.__zw_text_change_due && globalThis.__zw_text_change_due(_s129HbK, sel, null)) {
-        _dispatchWithBubble(_s129HbK, sel, null,
+        _dispatchWithBubble(_s129HbK, _hbH ? null : sel, _hbH || null,
           _makeEvent('change', { bubbles: true, cancelable: false, __zwTrusted: true }));
         // ZRG-2026-10-31 双账去重闩：s129 臂已派 change，宿主 legacy 账（renderer
         // `blur_target`/`sync_js_blur` 的 value_changed 补派，script_gen
@@ -32044,6 +32379,29 @@
       //（chrome-object-tab-focus-bug Tab 入序断言面；Chromium/Firefox 恒聚焦）。
       // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
       if (tag === 'OBJECT') return true;
+      // 刀k501b：open dropdown picker 内 option 可聚焦（焦点导航落点 + focusing
+      // steps 门——_zwFocusableAreaGate 固有核心查经本谓词）。关闭态/非 dropdown
+      // 恒不可聚焦（顺序焦点导航不入——dispatch_tab_focus 序表无 OPTION，Tab 出
+      // picker 由站尾 keydown 臂先关再走文档序最近邻）。disabled 本体/optgroup
+      // 传染不可聚焦。
+      // https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element
+      if (tag === 'OPTION') {
+        var _k501fOwn = null;
+        try { _k501fOwn = el.closest ? el.closest('select') : null; } catch (_e501fc) { _k501fOwn = null; }
+        if (_k501fOwn && typeof globalThis._zwSelPickerIsOpen === 'function') {
+          var _k501fOS = _k501fOwn.__zwSelector || null;
+          var _k501fOH = _k501fOwn.__zwHandle || null;
+          if (globalThis._zwSelPickerIsOpen(_k501fOS, _k501fOH)) {
+            var _k501fDis = false;
+            try {
+              _k501fDis = !!el.hasAttribute('disabled')
+                || !!(el.closest && el.closest('optgroup[disabled]'));
+            } catch (_e501fd) { _k501fDis = false; }
+            return !_k501fDis;
+          }
+        }
+        return false;
+      }
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') {
         // s212（html-semantics M2）：disabled 控件非 focusable area（mousedown 默认
         // 动作聚焦与宿主 pre-focus 步共用本谓词，focusing steps no-op 同门）——
@@ -32173,6 +32531,21 @@
             while (_fagCur && _fagGk++ < 64) {
               var _fagDisp = '';
               try { _fagDisp = String(__zw_get_computed_style(_fagCur, 'display') || ''); } catch (_eFagDs) {}
+              // 刀k501b：OPTION/OPTGROUP 引擎侧 display 是布局抑制值（R1679
+              // ua_default_display option:none——select 闭态不排版 option 盒）。
+              // open dropdown picker 内 option 是渲染面（UA picker 盒），焦点导航
+              // 落点 option.focus() 的「being rendered」链不能吃引擎抑制值（公开
+              // gCS host 值优先同样返 none，UA 默认表兜底不可达——探针 k501b v6
+              // rawD/pubD 双 none 实证）。OPTION/OPTGROUP 节点 none 时换 UA 层叠
+              // 默认表口径（part01 _zwUaDisplay：option→'block'）视为渲染。仅这
+              // 两 tag 换道；OPTION 臂固有核心已门 IsOpen，换道只在 picker 开态
+              // 生效（闭态/multiple 仍 core false 拦死）。
+              // https://html.spec.whatwg.org/multipage/rendering.html#the-css-user-agent-style-sheet-and-presentational-hints
+              if (_fagDisp === 'none' && typeof _zwTagFast === 'function') {
+                var _fagWt = '';
+                try { _fagWt = String(_zwTagFast(_fagCur, null) || '').toUpperCase(); } catch (_eFagWt2) { _fagWt = ''; }
+                if (_fagWt === 'OPTION' || _fagWt === 'OPTGROUP') _fagDisp = 'block';
+              }
               if (_fagDisp === 'none') return false;
               try { _fagCur = __zw_parent(_fagCur); } catch (_eFagPp) { _fagCur = ''; }
             }
