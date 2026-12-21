@@ -3368,7 +3368,20 @@ fn orthog_mixed_extent_walk(
         // own style htb（显式 horizontal-tb 子，m9/m10）＝真混排域：m10 显式尺寸
         // 恒等、m9 auto 高上游已对（shrink-to-fit 96×20）恒等 no-op。
     } else if own_style_wm.is_vertical_block_flow() {
-        orthog_mixed_vrl_container_extent(b, styles);
+        // css-flexbox-1 §9.4：htb 容器内 vrl item 的物理高＝交叉轴，align-items:stretch
+        // （默认）自 definite 容器高取得 definite 交叉尺寸；css-grid 同理。item 尺寸由
+        // 容器布局裁决，orthog_mixed_vrl_container_extent 的内容基 extent 重算不得覆写
+        // ——否则 stretch 的 definite 高被空内容基塌 0
+        //（wpt css-flexbox flex-item-min/max-width-min-content）。
+        let parent_flex_grid = parent_style.is_some_and(|p| {
+            matches!(
+                p.display,
+                DisplayValue::Flex | DisplayValue::InlineFlex | DisplayValue::Grid | DisplayValue::InlineGrid
+            )
+        });
+        if !parent_flex_grid {
+            orthog_mixed_vrl_container_extent(b, styles);
+        }
     }
 }
 

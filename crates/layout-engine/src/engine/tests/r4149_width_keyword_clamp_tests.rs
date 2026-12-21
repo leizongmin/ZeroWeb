@@ -189,6 +189,56 @@ fn r4149_flex_item_min_width_keyword_clamps_main_axis() {
     );
 }
 
+/// vertical-rl item 的物理高＝交叉轴（flex §9.4 stretch 自 definite 容器高取得
+/// definite 交叉尺寸），orthog_mixed extent 重算的内容基（空 htb 子 y 向 0）不得
+/// 覆写——本形即 flex-item-min-width-min-content 主断言面。
+#[test]
+fn r4149_flex_item_vrl_stretch_cross_height_survives_orthog_extent() {
+    let (mut doc, body) = make_doc_with_body();
+    let container = doc.create_element("div");
+    doc.append_child(body, container).unwrap();
+    let item = doc.create_element("div");
+    doc.append_child(container, item).unwrap();
+    let child = doc.create_element("div");
+    doc.append_child(item, child).unwrap();
+
+    let mut container_style = ComputedStyle::default();
+    container_style.display = zero_style_system::DisplayValue::Flex;
+    container_style.width = LengthValue::Px(0.0);
+    container_style.height = LengthValue::Px(100.0);
+
+    let mut item_style = ComputedStyle::default();
+    item_style.display = zero_style_system::DisplayValue::Block;
+    item_style.min_width = LengthValue::MinContent;
+    item_style.writing_mode = zero_style_system::WritingModeValue::VerticalRl;
+
+    let mut child_style = ComputedStyle::default();
+    child_style.display = zero_style_system::DisplayValue::Block;
+    child_style.width = LengthValue::Px(100.0);
+
+    let mut styles = HashMap::new();
+    styles.insert(container, container_style);
+    styles.insert(item, item_style);
+    styles.insert(child, child_style);
+
+    let mut engine = crate::LayoutEngine::new(800.0, 600.0);
+    let result = engine.compute(&doc, &styles);
+
+    fn find(root: &crate::LayoutBox, id: NodeId) -> Option<&crate::LayoutBox> {
+        if root.node_id == Some(id) {
+            return Some(root);
+        }
+        root.children.iter().find_map(|c| find(c, id))
+    }
+    let it = find(&result.root, item).expect("item box");
+    assert!(
+        (it.width - 100.0).abs() < 1.0 && (it.height - 100.0).abs() < 1.0,
+        "vrl flex item must keep 100x100 (kw clamp width + stretch cross height), got {}x{}",
+        it.width,
+        it.height
+    );
+}
+
 /// R4150（CSS Flexbox §4）：flex item 建立独立格式化上下文——auto 高度包含 float 子。
 /// 容器 100 宽下两个 float 100×50 竖排（第二个放不下换行），item 高应 100
 ///（旧按 §10.5.1 排除 float 收缩到 0）。
