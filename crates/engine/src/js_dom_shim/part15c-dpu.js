@@ -737,15 +737,32 @@
     }, 'none', null);
     for (var j = 0; j < doomed.length; j++) {
       var dt = doomed[j];
+      // k506：fragment 域清扫三通道互备——parse 视图父子链可能不一致（dt.parentNode
+      // 回报容器但其子表不含 dt，removeChild 抛 NotFoundError「not a child of this
+      // node」，zz-k506 trace 探针实证：innerHTML/template 两通道 mark=true 后
+      // sweep removeChild 必抛）——异常曾吞掉 splice/dt.remove() 后备（同一 try），
+      // 模板滞留解析树被整体插入＝消费模板残留在输出（multiple-cases 家族
+      // innerHTML/template 两通道主根因）。逐分支独立 try＋成功即止：
+      // ①父 removeChild；②root 子表恒等 splice（fragment 解析树顶层面常态）；
+      // ③dt.remove()。
       var dp = null;
       try { dp = dt.parentNode; } catch (_eK329Sp) { dp = null; }
-      try {
-        if (dp && typeof dp.removeChild === 'function') dp.removeChild(dt);
-        else if (root.childNodes && typeof root.childNodes.indexOf === 'function') {
-          var ix = root.childNodes.indexOf(dt);
-          if (ix >= 0) root.childNodes.splice(ix, 1);
-        } else if (typeof dt.remove === 'function') dt.remove();
-      } catch (_eK329Sr) {}
+      var _k506rm = false;
+      if (dp && typeof dp.removeChild === 'function') {
+        try { dp.removeChild(dt); _k506rm = true; } catch (_eK506rc) {}
+      }
+      if (!_k506rm) {
+        try {
+          var _k506arr = root.childNodes;
+          if (_k506arr && typeof _k506arr.indexOf === 'function') {
+            var _k506ix = _k506arr.indexOf(dt);
+            if (_k506ix >= 0) { _k506arr.splice(_k506ix, 1); _k506rm = true; }
+          }
+        } catch (_eK506sp) {}
+      }
+      if (!_k506rm && typeof dt.remove === 'function') {
+        try { dt.remove(); } catch (_eK506rm2) {}
+      }
     }
   };
 })();
