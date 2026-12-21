@@ -2429,44 +2429,136 @@ impl Document {
         if parts.is_empty() {
             return false;
         }
+        self.matches_chain_prefix(node, chain, parts.len() - 1)
+    }
+
+    /// 右到左链前缀求值（k38359）：node 须匹配 parts[idx]，其余前缀经组合器
+    /// 回溯满足。Descendant／SubsequentSibling 臂对全部候选祖先／在先元素兄弟
+    /// 迭代重试整段前缀（CSS Selectors L4 §17.3 组合器语义；镜像 style-system
+    /// matches_selector_recursive 的全候选回溯）——此前首匹配即断，多候选祖先
+    /// 结构（如同类名 `.d` 祖先链）下余链在次近祖先才成立的形恒假阴，
+    /// `:has()`/`:not(complex)` 实参经 [`Self::element_matches_complex_part`]
+    /// 走臂的 matches()/querySelector 判定连带失真。
+    fn matches_chain_prefix(&self, node: NodeId, chain: &crate::query::SelectorChain, mut idx: usize) -> bool {
         let mut current = node;
-        let mut idx = parts.len() - 1;
-        if !self.element_matches_selector(current, &parts[idx]) {
+        if !self.element_matches_selector(current, &chain.parts[idx]) {
             return false;
         }
         while idx > 0 {
             let comb = chain.combinators[idx - 1];
             idx -= 1;
-            current = match comb {
+            match comb {
                 crate::query::Combinator::Child => match self.parent_element_node(current) {
-                    Some(p) => p,
+                    Some(p) => current = p,
                     None => return false,
                 },
                 crate::query::Combinator::Descendant => {
-                    match self.find_ancestor_matching_selector(current, &parts[idx]) {
-                        Some(p) => p,
-                        None => return false,
+                    // 全祖先迭代重试：任一匹配 parts[idx] 的祖先处整段前缀成立即真。
+                    let mut ancestor = self.parent_node(current);
+                    while let Some(ancestor_id) = ancestor {
+                        if self.matches_chain_prefix(ancestor_id, chain, idx) {
+                            return true;
+                        }
+                        ancestor = self.parent_node(ancestor_id);
                     }
+                    return false;
                 }
                 // `+` 相邻兄弟：取紧邻的前一个**元素**兄弟（CSS Selectors L3 §14.3）。
                 // 跳过 Text/Comment 等非元素节点——兄弟组合器只计元素兄弟。
                 crate::query::Combinator::NextSibling => match self.previous_element_sibling_node(current) {
-                    Some(p) => p,
+                    Some(p) => current = p,
                     None => return false,
                 },
-                // `~` 通用兄弟：任一在先的**元素**兄弟（CSS Selectors L3 §14.4）。
+                // `~` 通用兄弟：任一在先的**元素**兄弟（CSS Selectors L3 §14.4）——
+                // 全兄弟迭代重试整段前缀。
                 crate::query::Combinator::SubsequentSibling => {
-                    match self.find_preceding_sibling_matching_selector(current, &parts[idx]) {
-                        Some(p) => p,
-                        None => return false,
+                    let mut sibling = self.previous_sibling(current);
+                    while let Some(sibling_id) = sibling {
+                        if self
+                            .nodes
+                            .get(sibling_id)
+                            .is_some_and(|n| matches!(n.kind, NodeKind::Element(_)))
+                            && self.matches_chain_prefix(sibling_id, chain, idx)
+                        {
+                            return true;
+                        }
+                        sibling = self.previous_sibling(sibling_id);
                     }
+                    return false;
                 }
             };
-            if !self.element_matches_selector(current, &parts[idx]) {
+            if !self.element_matches_selector(current, &chain.parts[idx]) {
                 return false;
             }
         }
         true
+    }
+
+    /// 前向相对链求值（k38359，Selectors L4 §4.5 <relative-selector>——`:has()`
+    /// 实参以锚为隐式 `:scope` 的余链段）：cand 匹配 parts[idx]，其余
+    /// parts[idx+1..] 经 combinators[idx] 连接的后继候选满足（Child＝元素子、
+    /// Descendant＝严格后代、Next/Subsequent＝后继元素兄弟）。
+    fn relative_chain_matches_forward(&self, cand: NodeId, chain: &crate::query::SelectorChain, idx: usize) -> bool {
+        if !self.element_matches_selector(cand, &chain.parts[idx]) {
+            return false;
+        }
+        if idx + 1 >= chain.parts.len() {
+            return true;
+        }
+        match chain.combinators[idx] {
+            crate::query::Combinator::Child => {
+                if let Some(node_data) = self.nodes.get(cand) {
+                    for &c in &node_data.children {
+                        if self
+                            .nodes
+                            .get(c)
+                            .is_some_and(|n| matches!(n.kind, NodeKind::Element(_)))
+                            && self.relative_chain_matches_forward(c, chain, idx + 1)
+                        {
+                            return true;
+                        }
+                    }
+                }
+                false
+            }
+            crate::query::Combinator::Descendant => self.descendant_matches_forward(cand, chain, idx + 1),
+            crate::query::Combinator::NextSibling => match self.next_element_sibling_node(cand) {
+                Some(s) => self.relative_chain_matches_forward(s, chain, idx + 1),
+                None => false,
+            },
+            crate::query::Combinator::SubsequentSibling => {
+                let mut sib = self.next_sibling(cand);
+                while let Some(s) = sib {
+                    if self
+                        .nodes
+                        .get(s)
+                        .is_some_and(|n| matches!(n.kind, NodeKind::Element(_)))
+                        && self.relative_chain_matches_forward(s, chain, idx + 1)
+                    {
+                        return true;
+                    }
+                    sib = self.next_sibling(s);
+                }
+                false
+            }
+        }
+    }
+
+    /// 严格后代前向 DFS（[`Self::relative_chain_matches_forward`] 的 Descendant
+    /// 臂；跳过 shadow root，镜像查询走臂的遮挡约定）。
+    fn descendant_matches_forward(&self, root: NodeId, chain: &crate::query::SelectorChain, idx: usize) -> bool {
+        if let Some(node_data) = self.nodes.get(root) {
+            for &c in &node_data.children {
+                if self.is_shadow_root_node(c) {
+                    continue;
+                }
+                if self.relative_chain_matches_forward(c, chain, idx) || self.descendant_matches_forward(c, chain, idx)
+                {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     // 表单状态伪类权威判定（`:disabled`/`:enabled`/`:read-write`/`:read-only`/
@@ -2637,21 +2729,69 @@ impl Document {
     }
 
     /// `:has(inner)` 求值——node 是否拥有匹配 inner 的后代（默认）或直接子（`child_scope`）。
+    ///
+    /// 相对实参先导组合器（k38359，Selectors L4 §4.5 <relative-selector>——
+    /// `:has()` 以锚为隐式 `:scope`）：`>` 由 parse 端剥前缀交 `child_scope`；
+    /// `+`/`~` 原串留在 inner，此处剥前缀按后继元素兄弟域求值。链形实参经
+    /// [`Self::relative_chain_matches_forward`] 前向求值（补 `:has(> .a .b)`
+    /// 链形此前 parse_simple_selector 拒收恒 false 的缺口）。
     fn element_has_matching(&self, node: NodeId, inner: &str, child_scope: bool) -> bool {
+        if !child_scope {
+            let t = inner.trim();
+            let rel = t
+                .strip_prefix('+')
+                .map(|r| (true, r))
+                .or_else(|| t.strip_prefix('~').map(|r| (false, r)));
+            if let Some((next_only, rest)) = rel {
+                // `:has(+ rest)`／`:has(~ rest)`——rest 匹配锚的后继元素兄弟
+                //（`+` 仅紧邻一个），余链前向求值。
+                let Some(chain) = self.cached_selector_chain(rest.trim()) else {
+                    return false;
+                };
+                let mut cur = self.next_element_sibling_node(node);
+                while let Some(s) = cur {
+                    if self.relative_chain_matches_forward(s, &chain, 0) {
+                        return true;
+                    }
+                    if next_only {
+                        return false;
+                    }
+                    cur = self.next_element_sibling_node(s);
+                }
+                return false;
+            }
+        }
         if child_scope {
             // :has(> inner)——直接元素子 c **自身**匹配 inner（单简单选择器，常见 `:has(> .foo)`）。
-            // 不搜 c 的后代（那会是 `:has(> * inner)` 语义，致假阳性）。inner 含组合器（如
-            // `:has(> .a .b)`）的相对求值为 follow-up（parse_simple_selector 对含空格者返非预期 → 不匹配）。
+            // 不搜 c 的后代（那会是 `:has(> * inner)` 语义，致假阳性）。链形 inner
+            //（如 `:has(> .a .b)`，k38359）走直接子锚定的前向链求值——含空白一律
+            // 路由链通道（cached_simple_selector 的类/ID 成分边界集不含空白，对
+            // 含空白串返回整段吞入的 Some 形，不可作链形判别依据）。
             // OPTIMIZATION(T63)：借用迭代替代 to_vec（同上）。
-            let sel = self.cached_simple_selector(inner);
+            let chain = if inner.contains(char::is_whitespace) {
+                self.cached_selector_chain(inner)
+            } else {
+                None
+            };
+            let sel = if chain.is_none() {
+                self.cached_simple_selector(inner)
+            } else {
+                None
+            };
             if let Some(node_data) = self.nodes.get(node) {
                 for &c in &node_data.children {
                     let is_elem = self
                         .nodes
                         .get(c)
                         .is_some_and(|n| matches!(n.kind, NodeKind::Element(_)));
-                    if is_elem
-                        && let Some(sel) = &sel
+                    if !is_elem {
+                        continue;
+                    }
+                    if let Some(chain) = &chain {
+                        if self.relative_chain_matches_forward(c, chain, 0) {
+                            return true;
+                        }
+                    } else if let Some(sel) = &sel
                         && self.element_matches_selector(c, sel)
                     {
                         return true;
@@ -2957,17 +3097,6 @@ impl Document {
         None
     }
 
-    fn find_ancestor_matching_selector(&self, node: NodeId, selector: &crate::query::SimpleSelector) -> Option<NodeId> {
-        let mut current = self.parent_node(node);
-        while let Some(pid) = current {
-            if self.element_matches_selector(pid, selector) {
-                return Some(pid);
-            }
-            current = self.parent_node(pid);
-        }
-        None
-    }
-
     /// 紧邻的前一个**元素**兄弟（CSS 兄弟组合器只计元素兄弟，跳过 Text/Comment 等）。
     /// 镜像 [`Self::parent_element_node`] 的元素过滤模式（R3285 `+`/`~` 组合器）。
     fn previous_element_sibling_node(&self, node: NodeId) -> Option<NodeId> {
@@ -2985,24 +3114,19 @@ impl Document {
         None
     }
 
-    /// 在先的任一匹配选择器的**元素**兄弟（`~` 通用兄弟组合器，CSS Selectors L3 §14.4）。
-    /// 沿 `previous_sibling` 链回溯，跳过非元素节点，返回首个匹配的元素兄弟。
-    fn find_preceding_sibling_matching_selector(
-        &self,
-        node: NodeId,
-        selector: &crate::query::SimpleSelector,
-    ) -> Option<NodeId> {
-        let mut current = self.previous_sibling(node);
+    /// 紧邻的后一个**元素**兄弟（镜像 [`Self::previous_element_sibling_node`]；
+    /// `:has(+ …)`/`:has(~ …)` 相对后继兄弟域，k38359）。
+    fn next_element_sibling_node(&self, node: NodeId) -> Option<NodeId> {
+        let mut current = self.next_sibling(node);
         while let Some(sid) = current {
             if self
                 .nodes
                 .get(sid)
                 .is_some_and(|n| matches!(n.kind, NodeKind::Element(_)))
-                && self.element_matches_selector(sid, selector)
             {
                 return Some(sid);
             }
-            current = self.previous_sibling(sid);
+            current = self.next_sibling(sid);
         }
         None
     }

@@ -1201,32 +1201,73 @@ fn matches_has_inner(doc: &Document, element: NodeId, selector: &Selector) -> bo
     let last_idx = parts.len() - 1;
     let (last_compound, _) = &parts[last_idx];
 
-    // 确定搜索范围：如果倒数第二个组合器是 Child，只搜索直接子元素
-    let search_direct_children_only = if parts.len() >= 2 {
-        let (_, combinator) = &parts[last_idx - 1];
-        matches!(combinator, Some(Combinator::Child))
+    // 相对实参（k38359，Selectors L4 §4.5 <relative-selector>——`:has()` 以锚为
+    // 隐式 `:scope`）：解析端（consume_selector）为先导组合器注入隐式主题
+    // Universal——parts[0]＝主题、parts[0].1＝先导组合器。形状判据：链长 ≥2 且
+    // parts[0] 为空 Universal（裸 `*` 开头的非相对实参形状同构，但空 Universal
+    // 恒匹配、跳过验证无行为差）。无先导组合器的实参不注入主题，走非相对形。
+    let leading = if parts.len() >= 2
+        && matches!(
+            parts[0].0.type_selector,
+            Some(zero_css_parser::ast::TypeSelector::Universal)
+        )
+        && parts[0].0.subclass_selectors.is_empty()
+    {
+        parts[0].1
     } else {
-        false
+        None
     };
 
     let mut search_candidates = Vec::new();
-
-    if search_direct_children_only {
-        // 只检查直接子元素
-        for &child in &doc.child_nodes(element) {
-            if is_element(doc, child) {
-                search_candidates.push(child);
+    match leading {
+        // `+`：紧邻后元素兄弟及其子树（余链目标可在其子树内，如 `:has(+ .a .b)`）。
+        Some(Combinator::NextSibling) => {
+            let mut sib = doc.next_sibling(element);
+            while let Some(s) = sib {
+                if is_element(doc, s) {
+                    search_candidates.push(s);
+                    collect_descendants(doc, s, &mut search_candidates);
+                    break;
+                }
+                sib = doc.next_sibling(s);
             }
         }
-    } else {
-        // 递归收集所有后代元素
-        collect_descendants(doc, element, &mut search_candidates);
+        // `~`：全部后元素兄弟及其子树（`:has(~ .a .b)` 同上）。
+        Some(Combinator::SubsequentSibling) => {
+            let mut sib = doc.next_sibling(element);
+            while let Some(s) = sib {
+                if is_element(doc, s) {
+                    search_candidates.push(s);
+                    collect_descendants(doc, s, &mut search_candidates);
+                }
+                sib = doc.next_sibling(s);
+            }
+        }
+        _ => {
+            // 非相对形／`>` 先导形：末前组合器 Child 只搜直接子元素，否则全部
+            // 后代（`>` 链形精度由走臂停位锚关系回检兜住）。
+            let search_direct_children_only =
+                parts.len() >= 2 && matches!(parts[last_idx - 1].1, Some(Combinator::Child));
+            if search_direct_children_only {
+                for &child in &doc.child_nodes(element) {
+                    if is_element(doc, child) {
+                        search_candidates.push(child);
+                    }
+                }
+            } else {
+                collect_descendants(doc, element, &mut search_candidates);
+            }
+        }
     }
+
+    // 停位：相对形停在实参首 compound（parts[1]，隐式主题已由停位锚关系回检
+    // 替代）；非相对形停位 0（现行为）。
+    let stop_idx = if leading.is_some() { 1 } else { 0 };
 
     // 检查每个候选元素是否匹配完整选择器
     for &candidate in &search_candidates {
         if matches_compound(doc, candidate, last_compound)
-            && matches_has_selector_chain(doc, candidate, parts, last_idx)
+            && matches_has_selector_chain(doc, candidate, parts, last_idx, stop_idx, leading, element)
         {
             return true;
         }
@@ -1247,15 +1288,36 @@ fn collect_descendants(doc: &Document, element: NodeId, result: &mut Vec<NodeId>
 
 /// 验证 `:has()` 内部选择器的组合器链。
 ///
-/// `candidate` 是匹配最后一个复合选择器的元素。
+/// `candidate` 是匹配最后一个复合选择器的元素。`stop_idx`/`leading`/`anchor`
+/// 服务相对实参（k38359，Selectors L4 §4.5 <relative-selector>）：走臂抵达
+/// 实参首 compound（`stop_idx`）时按先导组合器 `leading` 回检停位元素与锚
+/// `anchor` 的关系——`>` 须为锚直接子（补 `:has(> .a .b)` 链形此前无锚约束
+/// 的假绿）、`+`/`~` 须为锚后继元素兄弟。非相对形 `stop_idx`＝0 恒真（现行为）。
 fn matches_has_selector_chain(
     doc: &Document,
     candidate: NodeId,
     parts: &[(CompoundSelector, Option<Combinator>)],
     part_idx: usize,
+    stop_idx: usize,
+    leading: Option<Combinator>,
+    anchor: NodeId,
 ) -> bool {
-    if part_idx == 0 {
-        return true;
+    if part_idx == stop_idx {
+        return match leading {
+            Some(Combinator::Child) => doc.parent_node(candidate) == Some(anchor),
+            Some(Combinator::NextSibling) => next_element_sibling(doc, anchor) == Some(candidate),
+            Some(Combinator::SubsequentSibling) => {
+                let mut sib = doc.previous_sibling(candidate);
+                while let Some(s) = sib {
+                    if s == anchor {
+                        return true;
+                    }
+                    sib = doc.previous_sibling(s);
+                }
+                false
+            }
+            _ => true,
+        };
     }
 
     let (prev_compound, combinator) = &parts[part_idx - 1];
@@ -1266,7 +1328,7 @@ fn matches_has_selector_chain(
             let mut ancestor = doc.parent_node(candidate);
             while let Some(ancestor_id) = ancestor {
                 if matches_compound(doc, ancestor_id, prev_compound)
-                    && matches_has_selector_chain(doc, ancestor_id, parts, part_idx - 1)
+                    && matches_has_selector_chain(doc, ancestor_id, parts, part_idx - 1, stop_idx, leading, anchor)
                 {
                     return true;
                 }
@@ -1280,7 +1342,7 @@ fn matches_has_selector_chain(
                 && is_element(doc, parent)
                 && matches_compound(doc, parent, prev_compound)
             {
-                return matches_has_selector_chain(doc, parent, parts, part_idx - 1);
+                return matches_has_selector_chain(doc, parent, parts, part_idx - 1, stop_idx, leading, anchor);
             }
             false
         }
@@ -1290,7 +1352,7 @@ fn matches_has_selector_chain(
             while let Some(sib) = sibling {
                 if is_element(doc, sib) {
                     if matches_compound(doc, sib, prev_compound) {
-                        return matches_has_selector_chain(doc, sib, parts, part_idx - 1);
+                        return matches_has_selector_chain(doc, sib, parts, part_idx - 1, stop_idx, leading, anchor);
                     }
                     return false;
                 }
@@ -1304,7 +1366,7 @@ fn matches_has_selector_chain(
             while let Some(sibling_id) = sibling {
                 if is_element(doc, sibling_id)
                     && matches_compound(doc, sibling_id, prev_compound)
-                    && matches_has_selector_chain(doc, sibling_id, parts, part_idx - 1)
+                    && matches_has_selector_chain(doc, sibling_id, parts, part_idx - 1, stop_idx, leading, anchor)
                 {
                     return true;
                 }
@@ -1312,8 +1374,21 @@ fn matches_has_selector_chain(
             }
             false
         }
-        None => matches_has_selector_chain(doc, candidate, parts, part_idx - 1),
+        None => matches_has_selector_chain(doc, candidate, parts, part_idx - 1, stop_idx, leading, anchor),
     }
+}
+
+/// 紧邻的后一个元素兄弟（`:has(+ …)` 停位锚关系回检；镜像既有
+/// previous-sibling 行走模式，跳过文本节点）。
+fn next_element_sibling(doc: &Document, node: NodeId) -> Option<NodeId> {
+    let mut sib = doc.next_sibling(node);
+    while let Some(s) = sib {
+        if is_element(doc, s) {
+            return Some(s);
+        }
+        sib = doc.next_sibling(s);
+    }
+    None
 }
 
 /// 检查位置是否匹配 an+b 模式。
