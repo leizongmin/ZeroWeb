@@ -4981,7 +4981,9 @@ fn run_timing_subdirs(
         let Ok(entries) = std::fs::read_dir(wpt_root.join(subdir)) else {
             continue;
         };
-        for entry in entries.flatten() {
+        let mut entry_list: Vec<_> = entries.flatten().collect();
+        entry_list.sort_by_key(|e| e.file_name());
+        for entry in entry_list {
             let path = entry.path();
             if path.is_dir() {
                 continue;
@@ -4994,7 +4996,13 @@ fn run_timing_subdirs(
                 continue;
             }
             let relative = format!("{subdir}/{file_name}");
-            if filter.is_some_and(|filter| !relative.contains(filter)) {
+            let worker_relative =
+                is_any_js.then(|| format!("{subdir}/{}", file_name.replace(".any.js", ".any.worker.js")));
+            let run_primary = filter.is_none_or(|f| relative.contains(f));
+            let run_worker = worker_relative
+                .as_deref()
+                .is_some_and(|w| filter.is_none_or(|f| w.contains(f)));
+            if !run_primary && !run_worker {
                 continue;
             }
             let Ok(source) = read_corpus_to_string(&path) else {
@@ -5003,24 +5011,38 @@ fn run_timing_subdirs(
             if !is_idl_window_js && case_skipped(&relative, &source) {
                 continue;
             }
-            let results = if is_any_js || is_idl_window_js {
-                run_any_js_window_case(wpt_root, &relative, &source, &harness_source)
-            } else {
-                let extras = timing_absolute_helper_extras(wpt_root, &source);
-                let extra_refs = extras
-                    .iter()
-                    .map(|(src, body)| (src.as_str(), body.as_str()))
-                    .collect::<Vec<_>>();
-                run_testharness_html_inner(
+            if run_primary {
+                let results = if is_any_js || is_idl_window_js {
+                    run_any_js_window_case(wpt_root, &relative, &source, &harness_source)
+                } else {
+                    let extras = timing_absolute_helper_extras(wpt_root, &source);
+                    let extra_refs = extras
+                        .iter()
+                        .map(|(src, body)| (src.as_str(), body.as_str()))
+                        .collect::<Vec<_>>();
+                    run_testharness_html_inner(
+                        wpt_root,
+                        &relative,
+                        &source,
+                        &harness_source,
+                        &extra_refs,
+                        CORPUS_CASE_TIMEOUT,
+                    )
+                };
+                cases.push((relative.clone(), results));
+            }
+            if let Some(worker_key) = worker_relative
+                && run_worker
+                && crate::testharness_workers::dedicated_worker_variant(&source)
+            {
+                let results = crate::testharness_workers::run_any_js_dedicated_case_as(
                     wpt_root,
-                    &relative,
-                    &source,
+                    &worker_key,
+                    &worker_key,
                     &harness_source,
-                    &extra_refs,
-                    CORPUS_CASE_TIMEOUT,
-                )
-            };
-            cases.push((relative, results));
+                );
+                cases.push((worker_key, results));
+            }
         }
     }
     cases
@@ -5295,19 +5317,28 @@ fn run_performance_api_subdirs(
         let Ok(entries) = std::fs::read_dir(wpt_root.join(subdir)) else {
             continue;
         };
-        for entry in entries.flatten() {
+        let mut entry_list: Vec<_> = entries.flatten().collect();
+        entry_list.sort_by_key(|e| e.file_name());
+        for entry in entry_list {
             let path = entry.path();
             if path.is_dir() {
                 continue;
             }
             let file_name = entry.file_name().to_string_lossy().to_string();
             let is_html = file_name.ends_with(".html");
-            let is_any_js = file_name.ends_with(".any.js") || file_name.ends_with(".window.js");
+            let is_pure_any_js = file_name.ends_with(".any.js");
+            let is_any_js = is_pure_any_js || file_name.ends_with(".window.js");
             if !is_html && !is_any_js {
                 continue;
             }
             let relative = format!("{subdir}/{file_name}");
-            if filter.is_some_and(|filter| !relative.contains(filter)) {
+            let worker_relative =
+                is_pure_any_js.then(|| format!("{subdir}/{}", file_name.replace(".any.js", ".any.worker.js")));
+            let run_primary = filter.is_none_or(|f| relative.contains(f));
+            let run_worker = worker_relative
+                .as_deref()
+                .is_some_and(|w| filter.is_none_or(|f| w.contains(f)));
+            if !run_primary && !run_worker {
                 continue;
             }
             let Ok(source) = read_corpus_to_string(&path) else {
@@ -5316,38 +5347,52 @@ fn run_performance_api_subdirs(
             if performance_api_case_skipped(&relative, &source) {
                 continue;
             }
-            let results = if is_any_js {
-                run_any_js_window_case(wpt_root, &relative, &source, &harness_source)
-            } else {
-                // 刀rt-sub（wptfyi-network DC-3 残量）：timing 四通道页源 wptserve
-                // substitution 补齐——此前 walker 零页面级替换，{{host}}/{{ports[...]}}/
-                // {{location[path]}} 字面残留令 URL 构造 TypeError Invalid URL（基线
-                // 失败分族 A 3 页，见 evidence/2026-12-13-rt-baseline-probe.md）。dom
-                // 刀83＋dc3-c1 双先例同构：替换只动行内 token 不动行数；skip 判定与
-                // helper 路径 contains 已按原始 source 预计算（上方），此处仅页源入
-                // 执行器前替换。`.any.js` 分支不在此列——any_js_window_wrapper 已挂
-                // 静态表。
-                let (page_scheme, page_authority) = testharness_page_anchor(&relative);
-                let substituted =
-                    apply_wpt_substitutions_for_page(&source, page_scheme, page_authority, &format!("/{relative}"));
-                // 刀st-entries：server-timing 静态表 bootstrap——仅 server-timing/
-                // 前缀页生效（注入器内门），其余 timing 四通道页源零变化。
-                let substituted = inject_server_timing_bootstrap(wpt_root, &relative, &substituted);
-                let extras = performance_api_absolute_helper_extras(wpt_root, &source);
-                let extra_refs = extras
-                    .iter()
-                    .map(|(src, body)| (src.as_str(), body.as_str()))
-                    .collect::<Vec<_>>();
-                run_testharness_html_inner(
+            if run_primary {
+                let results = if is_any_js {
+                    run_any_js_window_case(wpt_root, &relative, &source, &harness_source)
+                } else {
+                    // 刀rt-sub（wptfyi-network DC-3 残量）：timing 四通道页源 wptserve
+                    // substitution 补齐——此前 walker 零页面级替换，{{host}}/{{ports[...]}}/
+                    // {{location[path]}} 字面残留令 URL 构造 TypeError Invalid URL（基线
+                    // 失败分族 A 3 页，见 evidence/2026-12-13-rt-baseline-probe.md）。dom
+                    // 刀83＋dc3-c1 双先例同构：替换只动行内 token 不动行数；skip 判定与
+                    // helper 路径 contains 已按原始 source 预计算（上方），此处仅页源入
+                    // 执行器前替换。`.any.js` 分支不在此列——any_js_window_wrapper 已挂
+                    // 静态表。
+                    let (page_scheme, page_authority) = testharness_page_anchor(&relative);
+                    let substituted =
+                        apply_wpt_substitutions_for_page(&source, page_scheme, page_authority, &format!("/{relative}"));
+                    // 刀st-entries：server-timing 静态表 bootstrap——仅 server-timing/
+                    // 前缀页生效（注入器内门），其余 timing 四通道页源零变化。
+                    let substituted = inject_server_timing_bootstrap(wpt_root, &relative, &substituted);
+                    let extras = performance_api_absolute_helper_extras(wpt_root, &source);
+                    let extra_refs = extras
+                        .iter()
+                        .map(|(src, body)| (src.as_str(), body.as_str()))
+                        .collect::<Vec<_>>();
+                    run_testharness_html_inner(
+                        wpt_root,
+                        &relative,
+                        &substituted,
+                        &harness_source,
+                        &extra_refs,
+                        CORPUS_CASE_TIMEOUT,
+                    )
+                };
+                cases.push((relative.clone(), results));
+            }
+            if let Some(worker_key) = worker_relative
+                && run_worker
+                && crate::testharness_workers::dedicated_worker_variant(&source)
+            {
+                let results = crate::testharness_workers::run_any_js_dedicated_case_as(
                     wpt_root,
-                    &relative,
-                    &substituted,
+                    &worker_key,
+                    &worker_key,
                     &harness_source,
-                    &extra_refs,
-                    CORPUS_CASE_TIMEOUT,
-                )
-            };
-            cases.push((relative, results));
+                );
+                cases.push((worker_key, results));
+            }
         }
     }
     cases

@@ -1628,6 +1628,24 @@ var _k123IdlTargets = [
           globalThis.HTMLDocument !== globalThis.Document) {
         globalThis.HTMLDocument = globalThis.Document;
       }
+      var _etPost = globalThis.EventTarget;
+      if (typeof _etPost === 'function') {
+        ['Performance', 'ServiceWorker', 'ServiceWorkerRegistration', 'ServiceWorkerContainer'].forEach(function (nm) {
+          var c = globalThis[nm];
+          if (typeof c === 'function' && Object.getPrototypeOf(c) !== _etPost) {
+            try { Object.setPrototypeOf(c, _etPost); } catch (_eRel) {}
+          }
+        });
+      }
+      var _pePost = globalThis.PerformanceEntry;
+      if (typeof _pePost === 'function') {
+        ['PerformanceMark', 'PerformanceMeasure', 'PerformanceResourceTiming', 'PerformancePaintTiming'].forEach(function (nm) {
+          var c = globalThis[nm];
+          if (typeof c === 'function' && Object.getPrototypeOf(c) !== _pePost) {
+            try { Object.setPrototypeOf(c, _pePost); } catch (_eRel2) {}
+          }
+        });
+      }
     } catch (_eK294Hd) {}
   })();
   }); // v4: queueMicrotask 回调收口

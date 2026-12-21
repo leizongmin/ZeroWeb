@@ -30925,6 +30925,10 @@
     );
     Object.setPrototypeOf(globalThis.ServiceWorkerContainer, globalThis.EventTarget);
   }
+  if (globalThis.Performance) {
+    Object.setPrototypeOf(globalThis.Performance.prototype, globalThis.EventTarget.prototype);
+    Object.setPrototypeOf(globalThis.Performance, globalThis.EventTarget);
+  }
   if (globalThis.navigator && globalThis.navigator.serviceWorker) {
     Object.setPrototypeOf(
       globalThis.navigator.serviceWorker,
@@ -32136,7 +32140,21 @@
               + '&__zw_ws0=' + encodeURIComponent(requestInput);
           }
         }
-        return globalThis.fetch(requestInput, init);
+        var _zwWFPerf = this._k134Perf;
+        var _zwWFState = _zwWFPerf && _zwWFPerf._zwPerfState;
+        var _zwWFT0 = _zwWFState && typeof _zwWFPerf.now === 'function' ? _zwWFPerf.now() : 0;
+        var _zwWFUrl = (typeof requestInput === 'string')
+          ? requestInput
+          : (requestInput && requestInput.url ? String(requestInput.url) : '');
+        var _zwWFProm = globalThis.fetch(requestInput, init);
+        if (_zwWFState && _zwWFUrl && typeof globalThis._zwEmitResourceTimingIn === 'function') {
+          _zwWFProm = _zwWFProm.then(function (resp) {
+            var t1 = typeof _zwWFPerf.now === 'function' ? _zwWFPerf.now() : _zwWFT0;
+            globalThis._zwEmitResourceTimingIn(_zwWFState, _zwWFUrl, 'fetch', _zwWFT0, t1, resp && resp.__zwRtMeta);
+            return resp;
+          });
+        }
+        return _zwWFProm;
       };
       // WorkerGlobalScope.fetch length 1（input 必选——对称主窗）。
       Object.defineProperty(globalThis.WorkerGlobalScope.prototype.fetch, 'length', { value: 1, configurable: true });
@@ -32288,6 +32306,8 @@
       'FileSystemWritableFileStream', 'StorageManager',
       'ServiceWorker', 'ServiceWorkerRegistration', 'ServiceWorkerContainer',
       'NavigationPreloadManager',
+      'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure',
+      'PerformanceObserverEntryList', 'PerformanceResourceTiming', 'PerformanceServerTiming',
       'Object'];
     for (var wi = 0; wi < _zwWorkerInterfaces.length; wi++) {
       var iname = _zwWorkerInterfaces[wi];
@@ -32421,38 +32441,17 @@
     //    存储不可用，data-url「indexedDB is present/inaccessible」双案面）；
     // ③ worker 形 FormData（构造 length 0——worker 无 form 参数，Worker-formdata
     //    `FormData.length === 0` 面；实例经内部 page FormData 承载数据，克隆拒绝注册同页型）。
-    wctx.performance = (function () {
-      var store = [];
-      var wp = {};
-      wp.now = function () { return globalThis.performance ? globalThis.performance.now() : 0; };
-      wp.mark = function (name) { store.push({ name: String(name), entryType: 'mark', startTime: wp.now(), duration: 0 }); };
-      // measure(name, markA, markB)：起点/终点取同名 mark 的 startTime（缺省 0/now）——
-      // worker-performance「measure's startTime is the first mark's startTime /
-      // duration = mark 差」面（https://w3c.github.io/user-timing/#dom-performance-measure）。
-      wp.measure = function (name, startMark, endMark) {
-        var start = 0, end = wp.now();
-        var si, ei;
-        for (si = store.length - 1; si >= 0; si--) {
-          if (store[si].entryType === 'mark' && store[si].name === String(startMark)) { start = store[si].startTime; break; }
-        }
-        for (ei = store.length - 1; ei >= 0; ei--) {
-          if (store[ei].entryType === 'mark' && store[ei].name === String(endMark)) { end = store[ei].startTime; break; }
-        }
-        store.push({ name: String(name), entryType: 'measure', startTime: start, duration: end - start });
-      };
-      wp.clearMarks = function () { store = store.filter(function (e) { return e.entryType !== 'mark'; }); };
-      wp.clearMeasures = function () { store = store.filter(function (e) { return e.entryType !== 'measure'; }); };
-      wp.getEntries = function () { return store.slice(); };
-      wp.getEntriesByName = function (n) { return store.filter(function (e) { return e.name === String(n); }); };
-      wp.getEntriesByType = function (t) { return store.filter(function (e) { return e.entryType === String(t); }); };
-      // resource timing 面函数存在性（worker-performance「clearResourceTimings/
-      // setResourceTimingBufferSize is not a function」面）——resource entry 采集未落
-      //（记账 master.md P3），函数为空操作。
-      wp.clearResourceTimings = function () {};
-      wp.setResourceTimingBufferSize = function () {};
-      wp.toJSON = function () { return {}; };
-      return wp;
-    })();
+    // Worker 专属 Performance 与 PerformanceObserver（共享 Performance.prototype，
+    // 各自隔离 entry buffer/marks/observers，且 timing/navigation 为 undefined）。
+    var _zwWPerfState = typeof globalThis._zwCreateWorkerPerfState === 'function'
+      ? globalThis._zwCreateWorkerPerfState()
+      : null;
+    var _zwWPerf = (_zwWPerfState && typeof globalThis._zwCreateWorkerPerformance === 'function')
+      ? globalThis._zwCreateWorkerPerformance(_zwWPerfState)
+      : {};
+    if (_zwWPerfState && typeof globalThis._zwCreatePerfObserverClass === 'function') {
+      wctx.PerformanceObserver = globalThis._zwCreatePerfObserverClass(_zwWPerfState);
+    }
     if (globalThis.indexedDB !== undefined) {
       // https://w3c.github.io/IndexedDB/#dom-windoworworkerglobalscope-indexeddb
       // 仅 opaque origin worker（data:/about: 或 URL.origin === 'null'）抛出
@@ -32557,6 +32556,9 @@
       'FileSystemWritableFileStream', 'FileSystemSyncAccessHandle', 'StorageManager',
       'ServiceWorker', 'ServiceWorkerRegistration', 'ServiceWorkerContainer',
       'NavigationPreloadManager',
+      'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure',
+      'PerformanceObserver', 'PerformanceObserverEntryList',
+      'PerformanceResourceTiming', 'PerformanceServerTiming',
       'Object'];
     for (var k131i = 0; k131i < _k131Ifaces.length; k131i++) {
       var k131name = _k131Ifaces[k131i];
@@ -32708,6 +32710,7 @@
     try {
       Object.defineProperty(wctx, '_k134Loc', { value: _k134Location, writable: true, enumerable: false, configurable: true });
       Object.defineProperty(wctx, '_k134Nav', { value: _k134Navigator, writable: true, enumerable: false, configurable: true });
+      Object.defineProperty(wctx, '_k134Perf', { value: _zwWPerf, writable: true, enumerable: false, configurable: true });
       Object.defineProperty(wctx, '_k134Org', { value: _k134OriginVal, writable: true, enumerable: false, configurable: true });
       Object.defineProperty(wctx, '_k134Main', { value: main, writable: true, enumerable: false, configurable: true });
       Object.defineProperty(wctx, '_k134Imp', { value: _zwImportRun, writable: true, enumerable: false, configurable: true });
@@ -32731,6 +32734,22 @@
       } catch (_eK134np) {}
     };
     // —— readonly attr 四名（accessor 无 set）——
+    // performance（WindowOrWorkerGlobalScope [Replaceable] readonly attribute Performance performance）
+    (function () {
+      var g = function () {
+        if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+        var r = _k134Recv(this);
+        return r ? r._k134Perf : _zwWPerf;
+      };
+      var s = function (v) {
+        if (_k134ThisBad(this)) throw new TypeError('Illegal invocation');
+        Object.defineProperty(this, 'performance', { value: v, writable: true, enumerable: true, configurable: true });
+      };
+      _k134NamePair('performance', g, s);
+      Object.defineProperty(_k134Proto, 'performance', {
+        enumerable: true, configurable: true, get: g, set: s,
+      });
+    })();
     // self 只读（spec WorkerGlobalScope.self readonly——Worker-replace-self/
     // self.any.js「self = 1 不变原文」面；getter-only accessor 赋值静默忽略，不抛）。
     Object.defineProperty(_k134Proto, 'self', {

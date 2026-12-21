@@ -2050,17 +2050,24 @@
   }
   // marks 表查名（string 共用路径）：timing 属性名特例 navigationStart=0、其余
   // InvalidAccessError；普通名查无 SyntaxError。
-  function _perfLookupMark(name) {
-    if (Object.prototype.hasOwnProperty.call(_perfMarks, name)) return _perfMarks[name];
+  function _perfLookupMarkIn(st, name) {
+    var marks = st ? st.marks : _perfMarks;
+    if (Object.prototype.hasOwnProperty.call(marks, name)) return marks[name];
     if (_perfIsTimingAttribute(name)) {
+      if (st && st.isWorker) {
+        throw _perfDomException("Failed to execute 'measure' on 'Performance': The mark '" + name + "' does not exist.", 'SyntaxError');
+      }
       if (name === 'navigationStart') return 0;
       throw _perfDomException("Failed to execute 'measure' on 'Performance': The mark '" + name + "' is empty.", 'InvalidAccessError');
     }
     throw _perfDomException("Failed to execute 'measure' on 'Performance': The mark '" + name + "' does not exist.", 'SyntaxError');
   }
+  function _perfLookupMark(name) {
+    return _perfLookupMarkIn(_mainPerfState, name);
+  }
   // dict 成员解析（start/end/duration 均为 (DOMString or unrestricted double)）：
   // undefined → fallback；number → 负值/NaN TypeError 后原值；其余 → 查 marks 表。
-  function _perfResolveMember(value, fallback) {
+  function _perfResolveMemberIn(st, value, fallback) {
     if (value === undefined) return fallback;
     if (typeof value === 'number') {
       if (isNaN(value) || value < 0) {
@@ -2068,23 +2075,77 @@
       }
       return value;
     }
-    return _perfLookupMark(String(value));
+    return _perfLookupMarkIn(st, String(value));
   }
+  function _perfResolveMember(value, fallback) {
+    return _perfResolveMemberIn(_mainPerfState, value, fallback);
+  }
+  function _perfDefGetter(proto, prop, Ctor, slot, fallback) {
+    var getter = function () {
+      if (!(this instanceof Ctor)) throw new TypeError('Illegal invocation');
+      var v = this[slot];
+      return v !== undefined ? v : fallback;
+    };
+    try { Object.defineProperty(getter, 'name', { value: 'get ' + prop, configurable: true }); } catch (_ePgn) {}
+    Object.defineProperty(proto, prop, { get: getter, set: undefined, enumerable: true, configurable: true });
+  }
+  function _perfDefCustomGetter(proto, prop, Ctor, fn) {
+    var getter = function () {
+      if (!(this instanceof Ctor)) throw new TypeError('Illegal invocation');
+      return fn.call(this);
+    };
+    try { Object.defineProperty(getter, 'name', { value: 'get ' + prop, configurable: true }); } catch (_ePcgn) {}
+    Object.defineProperty(proto, prop, { get: getter, set: undefined, enumerable: true, configurable: true });
+  }
+  // https://w3c.github.io/performance-timeline/#the-performanceentry-interface
+  function PerformanceEntry() {
+    throw new TypeError('Illegal constructor');
+  }
+  Object.defineProperty(PerformanceEntry, 'prototype', { writable: false, configurable: false });
+  Object.defineProperty(PerformanceEntry, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+  _perfDefGetter(PerformanceEntry.prototype, 'id', PerformanceEntry, '_id', 0);
+  _perfDefCustomGetter(PerformanceEntry.prototype, 'name', PerformanceEntry, function () {
+    if (typeof this._zwGetName === 'function') return this._zwGetName();
+    return this._name !== undefined ? this._name : '';
+  });
+  _perfDefGetter(PerformanceEntry.prototype, 'entryType', PerformanceEntry, '_entryType', '');
+  _perfDefGetter(PerformanceEntry.prototype, 'startTime', PerformanceEntry, '_startTime', 0);
+  _perfDefGetter(PerformanceEntry.prototype, 'duration', PerformanceEntry, '_duration', 0);
+  _perfDefGetter(PerformanceEntry.prototype, 'navigationId', PerformanceEntry, '_navigationId', 0);
+  PerformanceEntry.prototype.toJSON = function toJSON() {
+    if (!(this instanceof PerformanceEntry)) throw new TypeError('Illegal invocation');
+    return { name: this.name, entryType: this.entryType, startTime: this.startTime, duration: this.duration };
+  };
+  try { Object.defineProperty(PerformanceEntry.prototype, Symbol.toStringTag, { value: 'PerformanceEntry', configurable: true }); } catch (_ePeTag) {}
+  Object.defineProperty(globalThis, 'PerformanceEntry', { value: PerformanceEntry, writable: true, enumerable: false, configurable: true });
+
   // observer 派发用 entry list——真接口形态（PerformanceObserverEntryList global：
   // po-observe「first callback parameter must be a PerformanceObserverEntryList
   // instance」instanceof 断言 + Illegal constructor）。
   function PerformanceObserverEntryList() {
     throw new TypeError('Illegal constructor');
   }
-  PerformanceObserverEntryList.prototype.getEntries = function () { return this._entries.slice(); };
-  PerformanceObserverEntryList.prototype.getEntriesByType = function (t) {
+  Object.defineProperty(PerformanceObserverEntryList, 'prototype', { writable: false, configurable: false });
+  Object.defineProperty(PerformanceObserverEntryList, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+  PerformanceObserverEntryList.prototype.getEntries = function getEntries() {
+    if (!(this instanceof PerformanceObserverEntryList)) throw new TypeError('Illegal invocation');
+    return this._entries.slice();
+  };
+  PerformanceObserverEntryList.prototype.getEntriesByType = function getEntriesByType(type) {
+    if (!(this instanceof PerformanceObserverEntryList)) throw new TypeError('Illegal invocation');
+    if (arguments.length < 1) throw new TypeError("Failed to execute 'getEntriesByType' on 'PerformanceObserverEntryList': 1 argument required, but only 0 present.");
+    var t = String(type);
     return this._entries.filter(function (e) { return e.entryType === t; });
   };
-  PerformanceObserverEntryList.prototype.getEntriesByName = function (n, t) {
+  PerformanceObserverEntryList.prototype.getEntriesByName = function getEntriesByName(name) {
+    if (!(this instanceof PerformanceObserverEntryList)) throw new TypeError('Illegal invocation');
+    if (arguments.length < 1) throw new TypeError("Failed to execute 'getEntriesByName' on 'PerformanceObserverEntryList': 1 argument required, but only 0 present.");
+    var n = String(name);
+    var t = arguments[1] === undefined ? undefined : String(arguments[1]);
     return this._entries.filter(function (e) { return e.name === n && (t === undefined || e.entryType === t); });
   };
-  try { PerformanceObserverEntryList.prototype[Symbol.toStringTag] = 'PerformanceObserverEntryList'; } catch (_e) {}
-  globalThis.PerformanceObserverEntryList = PerformanceObserverEntryList;
+  try { Object.defineProperty(PerformanceObserverEntryList.prototype, Symbol.toStringTag, { value: 'PerformanceObserverEntryList', configurable: true }); } catch (_ePoelTag) {}
+  Object.defineProperty(globalThis, 'PerformanceObserverEntryList', { value: PerformanceObserverEntryList, writable: true, enumerable: false, configurable: true });
 
   function _makeObserverList(entries) {
     var list = Object.create(PerformanceObserverEntryList.prototype);
@@ -2098,9 +2159,10 @@
   }
   // 新 entry 入 buffer 时，向所有 observe 该 entryType 的活跃 observer 排队，每 observer 至多一个 microtask flush
   // （去抖：pending 期间累积，单次 flush 一次性派发全部 buffered）。
-  function _notifyEntry(entry) {
-    for (var i = 0; i < _perfObservers.length; i++) {
-      var obs = _perfObservers[i];
+  function _notifyEntryIn(st, entry) {
+    var observers = st ? st.observers : _perfObservers;
+    for (var i = 0; i < observers.length; i++) {
+      var obs = observers[i];
       if (obs._types.indexOf(entry.entryType) !== -1) {
         // Event Timing（M2-S2）：'event' 条目按观察者 durationThreshold 过滤
         //（未取整时长 < 阈值不派发；'first-input' 恒派发——spec：first-input 无门槛）。
@@ -2117,10 +2179,7 @@
               o._pending = false;
               var recs = _sortedByStartTime(o._buffered);
               o._buffered = [];
-              // spec：callback(entries, observer, options)，this = observer——缺第二实参使
-              // 回调内 observer.disconnect()/observe() 取 undefined（M2-S2 Timeout
-              // 簇根因）；第三实参 options.droppedEntriesCount（droppedentriescount，
-              // 本引擎无 resource buffer 丢弃恒 0——resource-timing 排除域）。
+              // spec：callback(entries, observer, options)，this = observer
               o._cb.call(o, _makeObserverList(recs), o, { droppedEntriesCount: 0 });
             });
           })(obs);
@@ -2128,217 +2187,424 @@
       }
     }
   }
+  function _notifyEntry(entry) {
+    _notifyEntryIn(_mainPerfState, entry);
+  }
 
   // M2-S3：timeOrigin = 页面时间原点的 epoch ms 锚定（hr-time timeOrigin.html——
   // 「Date.now() 应不小于 timeOrigin 且接近 origin+now」）。**惰性 getter + 首访问
-  // 缓存**：runner 的 shim init 早于页面脚本执行且间隔无界（静态 init 曾使
-  // origin+now+30ms 容差被 init→test 间隔击穿）；首访问发生在首个用例断言时——
-  // 与测试侧 Date.now() 同 tick，误差仅 0.1ms 粗化。
+  // 缓存**。
   var _perfOriginEpoch = null;
-
-  globalThis.performance = globalThis.performance || {
-    now: _perfNow,
-    // M2-S3（hr-time）：Performance 继承 EventTarget（basic.any——addEventListener/
-    // removeEventListener/dispatchEvent 面；spec 无 performance 事件源，监听表仅存取）。
-    addEventListener: function (type, listener, options) {
-      _perfEventListeners.push({ type: type, listener: listener, options: options });
-    },
-    removeEventListener: function (type, listener, options) {
-      for (var i = _perfEventListeners.length - 1; i >= 0; i--) {
-        var l = _perfEventListeners[i];
-        if (l.type === type && l.listener === listener) _perfEventListeners.splice(i, 1);
-      }
-    },
-    dispatchEvent: function (event) {
-      for (var i = 0; i < _perfEventListeners.length; i++) {
-        var l = _perfEventListeners[i];
-        if (l.type === event.type) {
-          if (typeof l.listener === 'function') l.listener.call(this, event);
-          else if (l.listener && typeof l.listener.handleEvent === 'function') l.listener.handleEvent(event);
-        }
-      }
-      return true;
-    },
-    // M2-S3（hr-time performance-tojson.html）：performance.toJSON() 自洽面。
-    // timing/navigation 为 Navigation Timing L1 桩——本引擎无导航管线，各属性
-    // 「unavailable = 0」诚实记账（真值管线归 navigation-compat 流域挂账）；
-    // 用例断言全部为 json↔live 自洽比较，非真值断言。
-    toJSON: function () {
-      return {
-        timeOrigin: this.timeOrigin,
-        timing: this.timing,
-        navigation: this.navigation,
-      };
-    },
-    mark: function (name, markOptions) {
-      if (arguments.length < 1) {
-        throw new TypeError("Failed to execute 'mark' on 'Performance': 1 argument required, but only 0 present.");
-      }
-      var entry = new PerformanceMark(name, markOptions);
-      _perfEntries.push(entry);
-      _perfMarks[entry.name] = entry.startTime;
-      _notifyEntry(entry);
-      return entry;
-    },
-    // measure 三形态（User Timing §3.1.3）：measure(name) / measure(name, startMark) /
-    // measure(name, startOrOptions, endOptions)。startOrOptions 为 dict 时支持
-    // {start,end,duration,detail}（measure-with-dict 23 案）。
-    measure: function (name, startOrOptions, endOptions) {
-      if (arguments.length < 1) {
-        throw new TypeError("Failed to execute 'measure' on 'Performance': 1 argument required, but only 0 present.");
-      }
-      var start;
-      var end;
-      var detail = null;
-      if (endOptions !== undefined) {
-        // 3 参形态：dict 带 start/duration 再给 endOptions → TypeError（end 双写）；
-        // {} / null / undefined / 无 start·duration 成员的 dict → start 0
-        //（measure20-23「interpreted as start time being 0」）。
-        if (startOrOptions !== null && typeof startOrOptions === 'object'
-          && ('start' in startOrOptions || 'duration' in startOrOptions)) {
-          throw new TypeError("Failed to execute 'measure' on 'Performance': endOptions cannot be combined with options.start or options.duration.");
-        }
-        start = (startOrOptions === undefined || startOrOptions === null || typeof startOrOptions === 'object')
-          ? 0
-          : _perfLookupMark(String(startOrOptions));
-        end = _perfLookupMark(String(endOptions));
-      } else if (startOrOptions === undefined || startOrOptions === null) {
-        // 无 start 实参（或 null）：start 0、end now（measure1-3）。
-        start = 0;
-        end = _perfNow();
-      } else if (typeof startOrOptions === 'object') {
-        // dict 形态：{start, end, duration, detail}（成员可缺省）。
-        var o = _perfPrepareOptions(startOrOptions, 'measure');
-        var hasStart = o.start !== undefined;
-        var hasEnd = o.end !== undefined;
-        var hasDuration = o.duration !== undefined;
-        // over-determination（Exception9）与 detail-only（Exception8）→ TypeError。
-        if (hasStart && hasDuration && hasEnd) {
-          throw new TypeError("Failed to execute 'measure' on 'Performance': options.start, options.duration and options.end cannot be combined.");
-        }
-        if (!hasStart && !hasDuration && !hasEnd && o.detail !== undefined) {
-          throw new TypeError("Failed to execute 'measure' on 'Performance': one of options.start, options.end or options.duration is required.");
-        }
-        start = hasStart ? _perfResolveMember(o.start, 0) : 0;
-        var duration = hasDuration ? _perfResolveMember(o.duration, 0) : undefined;
-        if (hasEnd) {
-          end = _perfResolveMember(o.end, _perfNow());
-          // {duration(,end)}（无 start）：startTime = end - duration（measure19）。
-          if (hasDuration && !hasStart) start = end - duration;
-        } else if (hasDuration) {
-          end = hasStart ? start + duration : _perfNow();
-          // {duration} 单独：startTime = now - duration。
-          if (!hasStart) start = end - duration;
-        } else {
-          end = _perfNow();
-        }
-        detail = _perfCloneDetail(o);
-      } else {
-        // string（或按 DOMString 转换的其它非 object）→ marks 表查（number 51.15 →
-        // "51.15" 查无 SyntaxError）。
-        start = _perfLookupMark(String(startOrOptions));
-        end = _perfNow();
-      }
-      var entry = _perfMakeMeasure(name, start, end - start, detail);
-      _perfEntries.push(entry);
-      _notifyEntry(entry);
-      return entry;
-    },
-    getEntries: function () { return _perfEntries.slice(); },
-    getEntriesByType: function (type) {
-      return _perfEntries.filter(function (e) { return e.entryType === type; });
-    },
-    getEntriesByName: function (name, type) {
-      return _perfEntries.filter(function (e) {
-        return e.name === name && (type === undefined || e.entryType === type);
-      });
-    },
-    clearMarks: function (name) {
-      _perfEntries = _perfEntries.filter(function (e) {
-        return !(e.entryType === 'mark' && (name === undefined || e.name === name));
-      });
-      if (name === undefined) { _perfMarks = {}; }
-      else { delete _perfMarks[name]; }
-    },
-    clearMeasures: function (name) {
-      _perfEntries = _perfEntries.filter(function (e) {
-        return !(e.entryType === 'measure' && (name === undefined || e.name === name));
-      });
-    },
+  var _mainPerfState = {
+    entries: _perfEntries,
+    marks: _perfMarks,
+    observers: _perfObservers,
+    originEpoch: null,
+    resBufCap: 250,
+    resBufFired: false,
+    evtListeners: {},
+    onresourcetimingbufferfull: null,
+    isWorker: false,
+    timing: null,
+    navigation: null,
   };
-
-  // timeOrigin 惰性 getter（见上方注释；spec：只读属性）。
-  try {
-    Object.defineProperty(globalThis.performance, 'timeOrigin', {
-      get: function () {
-        if (_perfOriginEpoch === null) {
-          _perfOriginEpoch = (typeof Date.now === 'function' ? Date.now() : 0) - _perfNow();
-        }
-        return _perfOriginEpoch;
-      },
-      configurable: true,
-    });
-  } catch (_ePerfOrigin) {}
-
-  // Navigation Timing L1 桩（performance-tojson 的 timing/navigation 自洽面）。
-  // 各属性 unavailable = 0（无导航管线，真值归 navigation-compat 挂账）；
-  // toJSON 与 live 对象同键自洽（用例断言形态）。
-  function _perfMakeTimingStub() {
-    var keys = ['navigationStart', 'unloadEventStart', 'unloadEventEnd', 'redirectStart',
-      'redirectEnd', 'fetchStart', 'domainLookupStart', 'domainLookupEnd', 'connectStart',
-      'connectEnd', 'secureConnectionStart', 'requestStart', 'responseStart', 'responseEnd',
-      'domLoading', 'domInteractive', 'domContentLoadedEventStart', 'domContentLoadedEventEnd',
-      'domComplete', 'loadEventStart', 'loadEventEnd'];
-    var timing = {};
-    for (var i = 0; i < keys.length; i++) timing[keys[i]] = 0;
-    // navigationStart 是唯一真值语义属性：epoch ms、与 performance.timeOrigin 同源
-    //（measure.html「no start」duration = new Date() - timing.navigationStart ≤ 20ms
-    // 容差——getter 现场读，免 shim-init→用例间隔击穿）。
-    try {
-      Object.defineProperty(timing, 'navigationStart', {
-        get: function () { return globalThis.performance.timeOrigin; },
-        configurable: true,
-      });
-    } catch (_eNav) {}
-    timing.toJSON = function () {
-      var out = {};
-      for (var j = 0; j < keys.length; j++) out[keys[j]] = timing[keys[j]];
-      return out;
+  function _zwCreateWorkerPerfState() {
+    return {
+      entries: [],
+      marks: {},
+      observers: [],
+      originEpoch: null,
+      resBufCap: 250,
+      resBufFired: false,
+      evtListeners: {},
+      onresourcetimingbufferfull: null,
+      isWorker: true,
+      timing: undefined,
+      navigation: undefined,
     };
-    return timing;
   }
-  globalThis.performance.timing = _perfMakeTimingStub();
-  globalThis.performance.navigation = {
-    // Navigation Timing L1 枚举常量（nav2-test-attributes-exist 族
-    // assert_not_equals(window.performance.navigation.TYPE_RELOAD, undefined) 断言面）。
-    TYPE_NAVIGATE: 0,
-    TYPE_RELOAD: 1,
-    TYPE_BACK_FORWARD: 2,
-    TYPE_RESERVED: 255,
-    type: 0,
-    redirectCount: 0,
-    toJSON: function () {
-      return { type: this.type, redirectCount: this.redirectCount };
-    },
+  globalThis._zwCreateWorkerPerfState = _zwCreateWorkerPerfState;
+
+  // https://w3c.github.io/hr-time/#sec-performance
+  function Performance() {
+    throw new TypeError('Illegal constructor');
+  }
+  Object.defineProperty(Performance, 'prototype', { writable: false, configurable: false });
+  Object.defineProperty(Performance, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+  Performance.prototype.now = function now() {
+    if (!(this instanceof Performance)) throw new TypeError('Illegal invocation');
+    return _perfNow();
   };
+  _perfDefCustomGetter(Performance.prototype, 'timeOrigin', Performance, function () {
+    var st = this._zwPerfState || _mainPerfState;
+    if (st.originEpoch === null) {
+      st.originEpoch = (typeof Date.now === 'function' ? Date.now() : 0) - _perfNow();
+      if (st === _mainPerfState) _perfOriginEpoch = st.originEpoch;
+    }
+    return st.originEpoch;
+  });
+  Performance.prototype.toJSON = function toJSON() {
+    if (!(this instanceof Performance)) throw new TypeError('Illegal invocation');
+    var st = this._zwPerfState || _mainPerfState;
+    if (st.isWorker) {
+      return { timeOrigin: this.timeOrigin };
+    }
+    return {
+      timeOrigin: this.timeOrigin,
+      timing: this.timing,
+      navigation: this.navigation,
+    };
+  };
+  Performance.prototype.mark = function mark(markName) {
+    if (!(this instanceof Performance)) throw new TypeError('Illegal invocation');
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'mark' on 'Performance': 1 argument required, but only 0 present.");
+    }
+    var st = this._zwPerfState || _mainPerfState;
+    var entry = _perfConstructMark(markName, arguments[1], st);
+    st.entries.push(entry);
+    st.marks[entry.name] = entry.startTime;
+    _notifyEntryIn(st, entry);
+    return entry;
+  };
+  Performance.prototype.measure = function measure(measureName) {
+    if (!(this instanceof Performance)) throw new TypeError('Illegal invocation');
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'measure' on 'Performance': 1 argument required, but only 0 present.");
+    }
+    var st = this._zwPerfState || _mainPerfState;
+    var startOrOptions = arguments[1];
+    var endOptions = arguments[2];
+    var start;
+    var end;
+    var detail = null;
+    if (endOptions !== undefined) {
+      if (startOrOptions !== null && typeof startOrOptions === 'object'
+        && ('start' in startOrOptions || 'duration' in startOrOptions)) {
+        throw new TypeError("Failed to execute 'measure' on 'Performance': endOptions cannot be combined with options.start or options.duration.");
+      }
+      start = (startOrOptions === undefined || startOrOptions === null || typeof startOrOptions === 'object')
+        ? 0
+        : _perfLookupMarkIn(st, String(startOrOptions));
+      end = _perfLookupMarkIn(st, String(endOptions));
+    } else if (startOrOptions === undefined || startOrOptions === null) {
+      start = 0;
+      end = _perfNow();
+    } else if (typeof startOrOptions === 'object') {
+      var o = _perfPrepareOptions(startOrOptions, 'measure');
+      var hasStart = o.start !== undefined;
+      var hasEnd = o.end !== undefined;
+      var hasDuration = o.duration !== undefined;
+      if (hasStart && hasDuration && hasEnd) {
+        throw new TypeError("Failed to execute 'measure' on 'Performance': options.start, options.duration and options.end cannot be combined.");
+      }
+      if (!hasStart && !hasDuration && !hasEnd && o.detail !== undefined) {
+        throw new TypeError("Failed to execute 'measure' on 'Performance': one of options.start, options.end or options.duration is required.");
+      }
+      start = hasStart ? _perfResolveMemberIn(st, o.start, 0) : 0;
+      var duration = hasDuration ? _perfResolveMemberIn(st, o.duration, 0) : undefined;
+      if (hasEnd) {
+        end = _perfResolveMemberIn(st, o.end, _perfNow());
+        if (hasDuration && !hasStart) start = end - duration;
+      } else if (hasDuration) {
+        end = hasStart ? start + duration : _perfNow();
+        if (!hasStart) start = end - duration;
+      } else {
+        end = _perfNow();
+      }
+      detail = _perfCloneDetail(o);
+    } else {
+      start = _perfLookupMarkIn(st, String(startOrOptions));
+      end = _perfNow();
+    }
+    var entry = _perfMakeMeasure(measureName, start, end - start, detail);
+    st.entries.push(entry);
+    _notifyEntryIn(st, entry);
+    return entry;
+  };
+  Performance.prototype.getEntries = function getEntries() {
+    if (!(this instanceof Performance)) throw new TypeError('Illegal invocation');
+    var st = this._zwPerfState || _mainPerfState;
+    return st.entries.slice();
+  };
+  Performance.prototype.getEntriesByType = function getEntriesByType(type) {
+    if (!(this instanceof Performance)) throw new TypeError('Illegal invocation');
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'getEntriesByType' on 'Performance': 1 argument required, but only 0 present.");
+    }
+    var st = this._zwPerfState || _mainPerfState;
+    var t = String(type);
+    return st.entries.filter(function (e) { return e.entryType === t; });
+  };
+  Performance.prototype.getEntriesByName = function getEntriesByName(name) {
+    if (!(this instanceof Performance)) throw new TypeError('Illegal invocation');
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'getEntriesByName' on 'Performance': 1 argument required, but only 0 present.");
+    }
+    var st = this._zwPerfState || _mainPerfState;
+    var n = String(name);
+    var t = arguments[1] === undefined ? undefined : String(arguments[1]);
+    return st.entries.filter(function (e) {
+      return e.name === n && (t === undefined || e.entryType === t);
+    });
+  };
+  Performance.prototype.clearMarks = function clearMarks() {
+    if (!(this instanceof Performance)) throw new TypeError('Illegal invocation');
+    var st = this._zwPerfState || _mainPerfState;
+    var name = arguments[0];
+    var filtered = st.entries.filter(function (e) {
+      return !(e.entryType === 'mark' && (name === undefined || e.name === String(name)));
+    });
+    st.entries.length = 0;
+    for (var i = 0; i < filtered.length; i++) st.entries.push(filtered[i]);
+    if (name === undefined) {
+      for (var k in st.marks) { if (Object.prototype.hasOwnProperty.call(st.marks, k)) delete st.marks[k]; }
+    } else {
+      delete st.marks[String(name)];
+    }
+  };
+  Performance.prototype.clearMeasures = function clearMeasures() {
+    if (!(this instanceof Performance)) throw new TypeError('Illegal invocation');
+    var st = this._zwPerfState || _mainPerfState;
+    var name = arguments[0];
+    var filtered = st.entries.filter(function (e) {
+      return !(e.entryType === 'measure' && (name === undefined || e.name === String(name)));
+    });
+    st.entries.length = 0;
+    for (var i = 0; i < filtered.length; i++) st.entries.push(filtered[i]);
+  };
+  Performance.prototype.clearResourceTimings = function clearResourceTimings() {
+    if (!(this instanceof Performance)) throw new TypeError('Illegal invocation');
+    var st = this._zwPerfState || _mainPerfState;
+    var filtered = st.entries.filter(function (e) { return e.entryType !== 'resource'; });
+    st.entries.length = 0;
+    for (var i = 0; i < filtered.length; i++) st.entries.push(filtered[i]);
+    st.resBufFired = false;
+    if (st === _mainPerfState) _zwResBufFired = false;
+  };
+  Performance.prototype.setResourceTimingBufferSize = function setResourceTimingBufferSize(maxSize) {
+    if (!(this instanceof Performance)) throw new TypeError('Illegal invocation');
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'setResourceTimingBufferSize' on 'Performance': 1 argument required, but only 0 present.");
+    }
+    var st = this._zwPerfState || _mainPerfState;
+    var n = Number(maxSize);
+    if (!(n > 0)) return;
+    st.resBufCap = Math.floor(n);
+    if (st === _mainPerfState) _zwResBufCap = st.resBufCap;
+  };
+  (function () {
+    var g = function () {
+      if (!(this instanceof Performance)) throw new TypeError('Illegal invocation');
+      var st = this._zwPerfState || _mainPerfState;
+      return st.onresourcetimingbufferfull || null;
+    };
+    var s = function (v) {
+      if (!(this instanceof Performance)) throw new TypeError('Illegal invocation');
+      var st = this._zwPerfState || _mainPerfState;
+      st.onresourcetimingbufferfull = (typeof v === 'function') ? v : null;
+    };
+    try { Object.defineProperty(g, 'name', { value: 'get onresourcetimingbufferfull', configurable: true }); } catch (_e) {}
+    try { Object.defineProperty(s, 'name', { value: 'set onresourcetimingbufferfull', configurable: true }); } catch (_e) {}
+    Object.defineProperty(Performance.prototype, 'onresourcetimingbufferfull', {
+      get: g, set: s, enumerable: true, configurable: true
+    });
+  })();
+  _perfDefCustomGetter(Performance.prototype, 'timing', Performance, function () {
+    var st = this._zwPerfState || _mainPerfState;
+    return st.timing;
+  });
+  _perfDefCustomGetter(Performance.prototype, 'navigation', Performance, function () {
+    var st = this._zwPerfState || _mainPerfState;
+    return st.navigation;
+  });
+  try { Object.defineProperty(Performance.prototype, Symbol.toStringTag, { value: 'Performance', configurable: true }); } catch (_ePTag) {}
+  Object.defineProperty(globalThis, 'Performance', { value: Performance, writable: true, enumerable: false, configurable: true });
+
+  var _zwMainPerfInstance = Object.create(Performance.prototype);
+  _zwMainPerfInstance._et_listeners = {};
+  _zwMainPerfInstance._zwPerfState = _mainPerfState;
+  globalThis._zwCreateWorkerPerformance = function (st) {
+    var wp = Object.create(Performance.prototype);
+    wp._et_listeners = {};
+    wp._zwPerfState = st;
+    return wp;
+  };
+  // https://w3c.github.io/hr-time/#windoworworkerglobalscope-mixin ([Replaceable] readonly attribute Performance performance)
+  (function () {
+    var g = function () { return _zwMainPerfInstance; };
+    var s = function (v) {
+      Object.defineProperty(globalThis, 'performance', { value: v, writable: true, enumerable: true, configurable: true });
+    };
+    try { Object.defineProperty(g, 'name', { value: 'get performance', configurable: true }); } catch (_e) {}
+    try { Object.defineProperty(s, 'name', { value: 'set performance', configurable: true }); } catch (_e) {}
+    Object.defineProperty(globalThis, 'performance', { get: g, set: s, enumerable: true, configurable: true });
+  })();
+
+  // Navigation Timing L1 接口对象（https://w3c.github.io/navigation-timing/）
+  var _zwPerfTimingKeys = ['navigationStart', 'unloadEventStart', 'unloadEventEnd', 'redirectStart',
+    'redirectEnd', 'fetchStart', 'domainLookupStart', 'domainLookupEnd', 'connectStart',
+    'connectEnd', 'secureConnectionStart', 'requestStart', 'responseStart', 'responseEnd',
+    'domLoading', 'domInteractive', 'domContentLoadedEventStart', 'domContentLoadedEventEnd',
+    'domComplete', 'loadEventStart', 'loadEventEnd'];
+  function PerformanceTiming() { throw new TypeError('Illegal constructor'); }
+  Object.defineProperty(PerformanceTiming, 'prototype', { writable: false, configurable: false });
+  Object.defineProperty(PerformanceTiming, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+  for (var _ptki = 0; _ptki < _zwPerfTimingKeys.length; _ptki++) {
+    (function (k) {
+      if (k === 'navigationStart') {
+        _perfDefCustomGetter(PerformanceTiming.prototype, k, PerformanceTiming, function () {
+          return globalThis.performance ? globalThis.performance.timeOrigin : 0;
+        });
+      } else {
+        _perfDefGetter(PerformanceTiming.prototype, k, PerformanceTiming, '_' + k, 0);
+      }
+    })(_zwPerfTimingKeys[_ptki]);
+  }
+  PerformanceTiming.prototype.toJSON = function toJSON() {
+    if (!(this instanceof PerformanceTiming)) throw new TypeError('Illegal invocation');
+    var out = {};
+    for (var j = 0; j < _zwPerfTimingKeys.length; j++) out[_zwPerfTimingKeys[j]] = this[_zwPerfTimingKeys[j]];
+    return out;
+  };
+  try { Object.defineProperty(PerformanceTiming.prototype, Symbol.toStringTag, { value: 'PerformanceTiming', configurable: true }); } catch (_e) {}
+  Object.defineProperty(globalThis, 'PerformanceTiming', { value: PerformanceTiming, writable: true, enumerable: false, configurable: true });
+
+  function PerformanceNavigation() { throw new TypeError('Illegal constructor'); }
+  Object.defineProperty(PerformanceNavigation, 'prototype', { writable: false, configurable: false });
+  Object.defineProperty(PerformanceNavigation, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+  var _pnConsts = { TYPE_NAVIGATE: 0, TYPE_RELOAD: 1, TYPE_BACK_FORWARD: 2, TYPE_RESERVED: 255 };
+  for (var _pnk in _pnConsts) {
+    Object.defineProperty(PerformanceNavigation, _pnk, { value: _pnConsts[_pnk], writable: false, enumerable: true, configurable: false });
+    Object.defineProperty(PerformanceNavigation.prototype, _pnk, { value: _pnConsts[_pnk], writable: false, enumerable: true, configurable: false });
+  }
+  _perfDefGetter(PerformanceNavigation.prototype, 'type', PerformanceNavigation, '_type', 0);
+  _perfDefGetter(PerformanceNavigation.prototype, 'redirectCount', PerformanceNavigation, '_redirectCount', 0);
+  PerformanceNavigation.prototype.toJSON = function toJSON() {
+    if (!(this instanceof PerformanceNavigation)) throw new TypeError('Illegal invocation');
+    return { type: this.type, redirectCount: this.redirectCount };
+  };
+  try { Object.defineProperty(PerformanceNavigation.prototype, Symbol.toStringTag, { value: 'PerformanceNavigation', configurable: true }); } catch (_e) {}
+  Object.defineProperty(globalThis, 'PerformanceNavigation', { value: PerformanceNavigation, writable: true, enumerable: false, configurable: true });
+
+  function PerformanceTimingConfidence() { throw new TypeError('Illegal constructor'); }
+  Object.defineProperty(PerformanceTimingConfidence, 'prototype', { writable: false, configurable: false });
+  Object.defineProperty(PerformanceTimingConfidence, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+  _perfDefGetter(PerformanceTimingConfidence.prototype, 'randomizedTriggerRate', PerformanceTimingConfidence, '_randomizedTriggerRate', 0);
+  _perfDefGetter(PerformanceTimingConfidence.prototype, 'value', PerformanceTimingConfidence, '_value', 'high');
+  PerformanceTimingConfidence.prototype.toJSON = function toJSON() {
+    if (!(this instanceof PerformanceTimingConfidence)) throw new TypeError('Illegal invocation');
+    return { randomizedTriggerRate: this.randomizedTriggerRate, value: this.value };
+  };
+  try { Object.defineProperty(PerformanceTimingConfidence.prototype, Symbol.toStringTag, { value: 'PerformanceTimingConfidence', configurable: true }); } catch (_e) {}
+  Object.defineProperty(globalThis, 'PerformanceTimingConfidence', { value: PerformanceTimingConfidence, writable: true, enumerable: false, configurable: true });
+
+  _mainPerfState.timing = Object.create(PerformanceTiming.prototype);
+  _mainPerfState.navigation = Object.create(PerformanceNavigation.prototype);
+  _mainPerfState.navigation._type = 0;
+  _mainPerfState.navigation._redirectCount = 0;
+
+  // ── Resource Timing（performance-api-compat M3 slice 1）──
+  // https://w3c.github.io/resource-timing/
+  function PerformanceResourceTiming() {
+    throw new TypeError('Illegal constructor');
+  }
+  PerformanceResourceTiming.prototype = Object.create(PerformanceEntry.prototype);
+  Object.defineProperty(PerformanceResourceTiming.prototype, 'constructor', {
+    value: PerformanceResourceTiming, writable: true, enumerable: false, configurable: true
+  });
+  Object.setPrototypeOf(PerformanceResourceTiming, PerformanceEntry);
+  Object.defineProperty(PerformanceResourceTiming, 'prototype', { writable: false, configurable: false });
+  Object.defineProperty(PerformanceResourceTiming, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+  var _zwRtStrAttrs = ['initiatorType', 'deliveryType', 'nextHopProtocol',
+    'workerMatchedRouterSource', 'workerFinalRouterSource', 'contentType', 'contentEncoding'];
+  for (var _rtsi = 0; _rtsi < _zwRtStrAttrs.length; _rtsi++) {
+    _perfDefGetter(PerformanceResourceTiming.prototype, _zwRtStrAttrs[_rtsi], PerformanceResourceTiming, '_' + _zwRtStrAttrs[_rtsi], '');
+  }
+  var _zwRtNumAttrs = ['workerStart', 'redirectStart', 'redirectEnd', 'fetchStart',
+    'domainLookupStart', 'domainLookupEnd', 'connectStart', 'connectEnd', 'secureConnectionStart',
+    'requestStart', 'finalResponseHeadersStart', 'firstInterimResponseStart', 'responseStart',
+    'responseEnd', 'workerRouterEvaluationStart', 'workerCacheLookupStart',
+    'transferSize', 'encodedBodySize', 'decodedBodySize', 'responseStatus'];
+  for (var _rtni = 0; _rtni < _zwRtNumAttrs.length; _rtni++) {
+    _perfDefGetter(PerformanceResourceTiming.prototype, _zwRtNumAttrs[_rtni], PerformanceResourceTiming, '_' + _zwRtNumAttrs[_rtni], 0);
+  }
+  _perfDefGetter(PerformanceResourceTiming.prototype, 'renderBlockingStatus', PerformanceResourceTiming, '_renderBlockingStatus', 'non-blocking');
+  _perfDefCustomGetter(PerformanceResourceTiming.prototype, 'serverTiming', PerformanceResourceTiming, function () {
+    if (typeof this._zwGetServerTiming === 'function') return this._zwGetServerTiming();
+    return this._serverTiming || [];
+  });
+  PerformanceResourceTiming.prototype.toJSON = function toJSON() {
+    if (!(this instanceof PerformanceResourceTiming)) throw new TypeError('Illegal invocation');
+    return {
+      name: this.name,
+      entryType: this.entryType,
+      startTime: this.startTime,
+      duration: this.duration,
+      initiatorType: this.initiatorType,
+      deliveryType: this.deliveryType,
+      nextHopProtocol: this.nextHopProtocol,
+      workerStart: this.workerStart,
+      redirectStart: this.redirectStart,
+      redirectEnd: this.redirectEnd,
+      fetchStart: this.fetchStart,
+      domainLookupStart: this.domainLookupStart,
+      domainLookupEnd: this.domainLookupEnd,
+      connectStart: this.connectStart,
+      connectEnd: this.connectEnd,
+      secureConnectionStart: this.secureConnectionStart,
+      requestStart: this.requestStart,
+      finalResponseHeadersStart: this.finalResponseHeadersStart,
+      firstInterimResponseStart: this.firstInterimResponseStart,
+      responseStart: this.responseStart,
+      responseEnd: this.responseEnd,
+      workerRouterEvaluationStart: this.workerRouterEvaluationStart,
+      workerCacheLookupStart: this.workerCacheLookupStart,
+      workerMatchedRouterSource: this.workerMatchedRouterSource,
+      workerFinalRouterSource: this.workerFinalRouterSource,
+      transferSize: this.transferSize,
+      encodedBodySize: this.encodedBodySize,
+      decodedBodySize: this.decodedBodySize,
+      renderBlockingStatus: this.renderBlockingStatus,
+      responseStatus: this.responseStatus,
+      contentType: this.contentType,
+      contentEncoding: this.contentEncoding,
+      serverTiming: this.serverTiming,
+    };
+  };
+  try { Object.defineProperty(PerformanceResourceTiming.prototype, Symbol.toStringTag, { value: 'PerformanceResourceTiming', configurable: true }); } catch (_e) {}
+  Object.defineProperty(globalThis, 'PerformanceResourceTiming', { value: PerformanceResourceTiming, writable: true, enumerable: false, configurable: true });
 
   // ── Navigation Timing L2（performance-api-compat M2-S3）──
   // PerformanceNavigationTiming 接口 + 每文档单条目。https://w3c.github.io/navigation-timing/
-  // 自洽面：条目存在、属性齐全（attributes-exist `in` 面 31 键）、观察者可达
-  // （po-navigation：entryTypes 形态**无 buffered 也回放**——nav 条目常驻 entry
-  // buffer，observe 时从 _perfEntries 回放）、实例同一性（getEntriesByType /
-  // observer / getEntriesByName 同一对象——unique-nav-instances / instance-accessors）。
-  // 真值缺面如实挂账：导航生命周期真值归 navigation-compat 流域——全部数值属性
-  // unavailable=0（与 performance.timing L1 桩同口径），attributes-values 断言面
-  // 待 M3 host 管道。type 缺省 'navigate'（redirect/reload/backforward 判定无
-  // host 数据，M3 面）；name = 文档地址（location.href）。
   function PerformanceNavigationTiming() {
-    // spec 无公开构造语义锚定用例（idlharness 走 WebIDLParser，runner 不可执行面）；
-    // 接口对象仅属性面 + toJSON + toStringTag（PerformanceLongTaskTiming 同款先例）。
     throw new TypeError('Illegal constructor');
   }
-  PerformanceNavigationTiming.prototype.toJSON = function () {
-    // 全属性 JSON 序列化（attributes-exist 同键集——L2 无 detail 成员）。
+  PerformanceNavigationTiming.prototype = Object.create(PerformanceResourceTiming.prototype);
+  Object.defineProperty(PerformanceNavigationTiming.prototype, 'constructor', {
+    value: PerformanceNavigationTiming, writable: true, enumerable: false, configurable: true
+  });
+  Object.setPrototypeOf(PerformanceNavigationTiming, PerformanceResourceTiming);
+  Object.defineProperty(PerformanceNavigationTiming, 'prototype', { writable: false, configurable: false });
+  Object.defineProperty(PerformanceNavigationTiming, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+  var _zwNtNumAttrs = ['unloadEventStart', 'unloadEventEnd', 'domInteractive',
+    'domContentLoadedEventStart', 'domContentLoadedEventEnd', 'domComplete',
+    'loadEventStart', 'loadEventEnd', 'redirectCount', 'criticalCHRestart'];
+  for (var _ntni = 0; _ntni < _zwNtNumAttrs.length; _ntni++) {
+    _perfDefGetter(PerformanceNavigationTiming.prototype, _zwNtNumAttrs[_ntni], PerformanceNavigationTiming, '_' + _zwNtNumAttrs[_ntni], 0);
+  }
+  _perfDefGetter(PerformanceNavigationTiming.prototype, 'type', PerformanceNavigationTiming, '_type', 'navigate');
+  _perfDefGetter(PerformanceNavigationTiming.prototype, 'notRestoredReasons', PerformanceNavigationTiming, '_notRestoredReasons', null);
+  _perfDefCustomGetter(PerformanceNavigationTiming.prototype, 'confidence', PerformanceNavigationTiming, function () {
+    if (!this._confidence) {
+      this._confidence = Object.create(PerformanceTimingConfidence.prototype);
+      this._confidence._randomizedTriggerRate = 0;
+      this._confidence._value = 'high';
+    }
+    return this._confidence;
+  });
+  PerformanceNavigationTiming.prototype.toJSON = function toJSON() {
+    if (!(this instanceof PerformanceNavigationTiming)) throw new TypeError('Illegal invocation');
     return {
       name: this.name,
       entryType: this.entryType,
@@ -2373,131 +2639,46 @@
       workerStart: this.workerStart,
     };
   };
-  try { PerformanceNavigationTiming.prototype[Symbol.toStringTag] = 'PerformanceNavigationTiming'; } catch (_e) {}
-  globalThis.PerformanceNavigationTiming = PerformanceNavigationTiming;
+  try { Object.defineProperty(PerformanceNavigationTiming.prototype, Symbol.toStringTag, { value: 'PerformanceNavigationTiming', configurable: true }); } catch (_e) {}
+  Object.defineProperty(globalThis, 'PerformanceNavigationTiming', { value: PerformanceNavigationTiming, writable: true, enumerable: false, configurable: true });
 
-  // 每文档单实例（unique-nav-instances 断言面）：init 即入 _perfEntries——
-  // getEntries* 立即可检索 + observe 回放（两种 observe 形态）统一从 buffer 取。
-  var _zwNavTimingKeys = ['unloadEventStart', 'unloadEventEnd', 'redirectStart',
-    'redirectEnd', 'domainLookupStart', 'domainLookupEnd', 'connectStart',
-    'connectEnd', 'secureConnectionStart', 'fetchStart', 'requestStart',
-    'responseStart', 'responseEnd', 'domInteractive', 'domContentLoadedEventStart',
-    'domContentLoadedEventEnd', 'domComplete', 'loadEventStart', 'loadEventEnd',
-    'workerStart'];
   var _zwNavTimingEntry = Object.create(PerformanceNavigationTiming.prototype);
-  // name = 文档地址——**访问时惰性解析**：main location 对象在 part05 才装配
-  // （part01b init 期读 undefined），同文档生命周期内 location 不变（assign/replace
-  // 为 no-op），访问时解析与「创建时快照」语义一致（po-navigation 断言 name ===
-  // location.toString()）。
-  try {
-    Object.defineProperty(_zwNavTimingEntry, 'name', {
-      get: function () {
-        try {
-          return String((globalThis.location && globalThis.location.href) || '');
-        } catch (_e) { return ''; }
-      },
-      configurable: true,
-    });
-  } catch (_eNavName) {}
-  _zwNavTimingEntry.entryType = 'navigation';
-  _zwNavTimingEntry.startTime = 0;
-  _zwNavTimingEntry.duration = 0;
-  _zwNavTimingEntry.initiatorType = 'navigation';
-  _zwNavTimingEntry.type = 'navigate';
-  _zwNavTimingEntry.redirectCount = 0;
-  _zwNavTimingEntry.nextHopProtocol = '';
-  _zwNavTimingEntry.transferSize = 0;
-  _zwNavTimingEntry.encodedBodySize = 0;
-  _zwNavTimingEntry.decodedBodySize = 0;
-  for (var _zk = 0; _zk < _zwNavTimingKeys.length; _zk++) {
-    _zwNavTimingEntry[_zwNavTimingKeys[_zk]] = 0;
-  }
-  // Server-Timing（刀st-entries）：导航条目 serverTiming——文档 sidecar 面
-  // （test_server_timing.https.html.sub.headers 双 metric1 断言；无 sidecar 页
-  // 空数组即 idl 断言面）。惰性 getter 同 name 形（part05 才装配 location；
-  // 静态表由 runner 页源注入，访问时已在）。
-  try {
-    Object.defineProperty(_zwNavTimingEntry, 'serverTiming', {
-      get: function () {
-        try {
-          var href = String((globalThis.location && globalThis.location.href) || '');
-          return _zwStForUrl(href);
-        } catch (_eStNav) {
-          return [];
-        }
-      },
-      configurable: true,
-    });
-  } catch (_eStNavDef) {}
+  _zwNavTimingEntry._zwGetName = function () {
+    try { return String((globalThis.location && globalThis.location.href) || ''); } catch (_e) { return ''; }
+  };
+  _zwNavTimingEntry._entryType = 'navigation';
+  _zwNavTimingEntry._startTime = 0;
+  _zwNavTimingEntry._duration = 0;
+  _zwNavTimingEntry._initiatorType = 'navigation';
+  _zwNavTimingEntry._type = 'navigate';
+  _zwNavTimingEntry._redirectCount = 0;
+  _zwNavTimingEntry._nextHopProtocol = '';
+  _zwNavTimingEntry._zwGetServerTiming = function () {
+    try {
+      var href = String((globalThis.location && globalThis.location.href) || '');
+      return _zwStForUrl(href);
+    } catch (_eStNav) { return []; }
+  };
   _perfEntries.push(_zwNavTimingEntry);
 
-  // ── Resource Timing（performance-api-compat M3 slice 1）──
-  // PerformanceResourceTiming 接口 + 条目发射 + buffer 机制。
-  // https://w3c.github.io/resource-timing/
-  // 条目生成由宿主驱动：资源装载完成事件派发口（__zw_dispatch_img_event /
-  // __zw_dispatch_link_event / __zw_dispatch_script_event——part06 尾包裹）调
-  // `__zwEmitResourceTiming(绝对URL, initiatorType, startMs, endMs)`。分层时间戳
-  // 与 transferSize/decodedBodySize 等 net 层真值挂 M3 深水面——本 slice 记录
-  // 完成时刻近似（startTime ≈ responseEnd、duration ≈ 0、分层值与 startTime 同值
-  // ——ordered/≥ 断言面成立、fetchStart>0 成立），unavailable 数值诚实置 0。
-  // resource 条目**入 _perfEntries**（getEntries* 可检索——spec 语义，与 event
-  // 条目的隔离面相反）；buffer 容量只数 resource 类型（缺省 250——spec §buffer），
-  // 满时拒收并触发 resourcetimingbufferfull（once-per-full-transition，清空/
-  // 扩容后复位）；clearResourceTimings 只清 resource 条目。
-  function PerformanceResourceTiming() {
-    throw new TypeError('Illegal constructor');
-  }
-  PerformanceResourceTiming.prototype.toJSON = function () {
-    return {
-      name: this.name,
-      entryType: this.entryType,
-      startTime: this.startTime,
-      duration: this.duration,
-      initiatorType: this.initiatorType,
-      nextHopProtocol: this.nextHopProtocol,
-      workerStart: this.workerStart,
-      redirectStart: this.redirectStart,
-      redirectEnd: this.redirectEnd,
-      fetchStart: this.fetchStart,
-      domainLookupStart: this.domainLookupStart,
-      domainLookupEnd: this.domainLookupEnd,
-      connectStart: this.connectStart,
-      connectEnd: this.connectEnd,
-      secureConnectionStart: this.secureConnectionStart,
-      requestStart: this.requestStart,
-      responseStart: this.responseStart,
-      responseEnd: this.responseEnd,
-      transferSize: this.transferSize,
-      encodedBodySize: this.encodedBodySize,
-      decodedBodySize: this.decodedBodySize,
-      renderBlockingStatus: this.renderBlockingStatus,
-      responseStatus: this.responseStatus,
-      contentType: this.contentType,
-    };
-  };
-  try { PerformanceResourceTiming.prototype[Symbol.toStringTag] = 'PerformanceResourceTiming'; } catch (_e) {}
-  globalThis.PerformanceResourceTiming = PerformanceResourceTiming;
-
-  // ── Paint Timing 最小面（刀k333，wptfyi-html render-blocking ×10 键）──
-  // PerformancePaintTiming 接口 object + load 后 FP/FCP 两条 entry。断言门＝
-  // render-blocking test_render_blocking helper 首行 `assert_implements(window.
-  // PerformancePaintTiming)`（10 页全卡此门）→ `step_wait(getEntriesByType
-  // ('paint').length)` → `entry.startTime > loadObserver.finishTime - 50ms`。
-  // entries 由 runner tail（testharness.rs loadStep5275）在 window load 派发后
-  // 调 __zwPerfRecordPaintEntries 记录——startTime 取 _perfNow()，与 Event.
-  // timeStamp 同 transform（R-p122 同钟注释），load 同 tick 后记恒满足夹逼；
-  // 幂等卫门防 loadStep 重臂循环（setTimeout(100) 待 pending 清空形）重复入账。
-  // supportedEntryTypes 已含 'paint'（下方 observer 面）；paint-timing 语料域
-  // 零页，收益面即 render-blocking 域。
+  // ── Paint Timing 最小面 ──
   // https://w3c.github.io/paint-timing/#sec-PerformancePaintTiming
   function PerformancePaintTiming() {
     throw new TypeError('Illegal constructor');
   }
-  PerformancePaintTiming.prototype.toJSON = function () {
+  PerformancePaintTiming.prototype = Object.create(PerformanceEntry.prototype);
+  Object.defineProperty(PerformancePaintTiming.prototype, 'constructor', {
+    value: PerformancePaintTiming, writable: true, enumerable: false, configurable: true
+  });
+  Object.setPrototypeOf(PerformancePaintTiming, PerformanceEntry);
+  Object.defineProperty(PerformancePaintTiming, 'prototype', { writable: false, configurable: false });
+  Object.defineProperty(PerformancePaintTiming, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+  PerformancePaintTiming.prototype.toJSON = function toJSON() {
+    if (!(this instanceof PerformancePaintTiming)) throw new TypeError('Illegal invocation');
     return { name: this.name, entryType: this.entryType, startTime: this.startTime, duration: this.duration };
   };
-  try { PerformancePaintTiming.prototype[Symbol.toStringTag] = 'PerformancePaintTiming'; } catch (_e) {}
-  globalThis.PerformancePaintTiming = PerformancePaintTiming;
+  try { Object.defineProperty(PerformancePaintTiming.prototype, Symbol.toStringTag, { value: 'PerformancePaintTiming', configurable: true }); } catch (_e) {}
+  Object.defineProperty(globalThis, 'PerformancePaintTiming', { value: PerformancePaintTiming, writable: true, enumerable: false, configurable: true });
   globalThis.__zwPerfRecordPaintEntries = function () {
     if (globalThis.__zwPaintRecorded) return;
     globalThis.__zwPaintRecorded = true;
@@ -2505,35 +2686,31 @@
     var names = ['first-paint', 'first-contentful-paint'];
     for (var i = 0; i < names.length; i++) {
       var entry = Object.create(PerformancePaintTiming.prototype);
-      entry.name = names[i];
-      entry.entryType = 'paint';
-      entry.startTime = t;
-      entry.duration = 0;
+      entry._name = names[i];
+      entry._entryType = 'paint';
+      entry._startTime = t;
+      entry._duration = 0;
       _perfEntries.push(entry);
       _notifyEntry(entry);
     }
   };
 
   // ── Server-Timing（wptfyi-network 刀st-entries，den 540 腿）──
-  // PerformanceServerTiming 接口 + Server-Timing 头解析 + 条目挂接。
   // https://w3c.github.io/server-timing/
-  // 数据通道：runner 无响应头投递——语料 sidecar 的 Server-Timing /
-  // Timing-Allow-Origin 头由 runner 以 URL pathname 键静态表
-  // （globalThis.__zwServerTimingMap，值 [st 原值, tao 原值]）随页源注入；
-  // 表缺席（其他通道）时条目 serverTiming 恒空数组（spec 缺省）。
   function PerformanceServerTiming() {
     throw new TypeError('Illegal constructor');
   }
-  PerformanceServerTiming.prototype = {
-    name: '',
-    duration: 0,
-    description: '',
-    toJSON: function () {
-      return { name: this.name, duration: this.duration, description: this.description };
-    },
+  Object.defineProperty(PerformanceServerTiming, 'prototype', { writable: false, configurable: false });
+  Object.defineProperty(PerformanceServerTiming, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+  _perfDefGetter(PerformanceServerTiming.prototype, 'name', PerformanceServerTiming, '_name', '');
+  _perfDefGetter(PerformanceServerTiming.prototype, 'duration', PerformanceServerTiming, '_duration', 0);
+  _perfDefGetter(PerformanceServerTiming.prototype, 'description', PerformanceServerTiming, '_description', '');
+  PerformanceServerTiming.prototype.toJSON = function toJSON() {
+    if (!(this instanceof PerformanceServerTiming)) throw new TypeError('Illegal invocation');
+    return { name: this.name, duration: this.duration, description: this.description };
   };
-  try { PerformanceServerTiming.prototype[Symbol.toStringTag] = 'PerformanceServerTiming'; } catch (_e) {}
-  globalThis.PerformanceServerTiming = PerformanceServerTiming;
+  try { Object.defineProperty(PerformanceServerTiming.prototype, Symbol.toStringTag, { value: 'PerformanceServerTiming', configurable: true }); } catch (_e) {}
+  Object.defineProperty(globalThis, 'PerformanceServerTiming', { value: PerformanceServerTiming, writable: true, enumerable: false, configurable: true });
   // 头值解析（Chrome 互操作判据，85 案真值表 node TDD 85/85——server-timing/
   // resources/parsing 语料）：条目逗号分隔（引号感知）；条目名 tchar*（首非
   // tchar 截断，空名丢条目）；参数分号分隔（引号感知），参数名 ci，dur/desc
@@ -2678,9 +2855,9 @@
     var out = [];
     for (var j = 0; j < parsed.length; j++) {
       var item = Object.create(PerformanceServerTiming.prototype);
-      item.name = parsed[j].name;
-      item.duration = parsed[j].duration;
-      item.description = parsed[j].description;
+      item._name = parsed[j].name;
+      item._duration = parsed[j].duration;
+      item._description = parsed[j].description;
       out.push(item);
     }
     return out;
@@ -2714,276 +2891,288 @@
   // bufferfull 事件最小派发面：performance.on* 属性 + addEventListener 注册表
   // （performance 原非 EventTarget；buffer-full-utilities 以两种形态挂回调）。
   var _zwPerfEvtListeners = {};
-  try {
-    globalThis.performance.addEventListener = function (type, fn) {
-      if (typeof fn !== 'function') return;
-      (_zwPerfEvtListeners[String(type)] = _zwPerfEvtListeners[String(type)] || []).push(fn);
-    };
-    globalThis.performance.removeEventListener = function (type, fn) {
-      var list = _zwPerfEvtListeners[String(type)] || [];
-      var idx = list.indexOf(fn);
-      if (idx !== -1) list.splice(idx, 1);
-    };
-  } catch (_eRtAttach) {}
   function _zwDispatchOnPerformance(type) {
-    var ev = {
-      type: type,
-      target: globalThis.performance,
-      currentTarget: globalThis.performance,
-      timeStamp: _perfNow(),
-      bubbles: false,
-      cancelable: false,
-      defaultPrevented: false,
-      preventDefault: function () {},
-      stopPropagation: function () {},
-      stopImmediatePropagation: function () {},
-    };
+    var ev = (typeof globalThis.Event === 'function')
+      ? new globalThis.Event(type)
+      : {
+          type: type,
+          target: _zwMainPerfInstance,
+          currentTarget: _zwMainPerfInstance,
+          timeStamp: _perfNow(),
+          bubbles: false,
+          cancelable: false,
+          defaultPrevented: false,
+          preventDefault: function () {},
+          stopPropagation: function () {},
+          stopImmediatePropagation: function () {},
+        };
+    try {
+      if (typeof _zwMainPerfInstance.dispatchEvent === 'function') {
+        _zwMainPerfInstance.dispatchEvent(ev);
+      }
+    } catch (_eDe) {}
     var handlers = (_zwPerfEvtListeners[type] || []).slice();
     for (var i = 0; i < handlers.length; i++) {
-      try { handlers[i].call(globalThis.performance, ev); } catch (_eH) {}
+      try { handlers[i].call(_zwMainPerfInstance, ev); } catch (_eH) {}
     }
     try {
-      var on = globalThis.performance['on' + type];
-      if (typeof on === 'function') on.call(globalThis.performance, ev);
+      var on = _zwMainPerfInstance['on' + type];
+      if (typeof on === 'function') on.call(_zwMainPerfInstance, ev);
     } catch (_eOn) {}
   }
-  globalThis.__zwEmitResourceTiming = function (name, initiatorType, startMs, endMs, meta) {
-    if (typeof name !== 'string' || name.length === 0) return;
+  function _zwEmitResourceTimingIn(st, name, initiatorType, startMs, endMs, meta) {
+    if (!st || typeof name !== 'string' || name.length === 0) return;
     var start = (typeof startMs === 'number' && startMs >= 0) ? startMs : 0;
     var end = (typeof endMs === 'number' && endMs >= start) ? endMs : start;
     var entry = Object.create(PerformanceResourceTiming.prototype);
-    entry.name = name;
-    entry.entryType = 'resource';
-    entry.startTime = start;
-    entry.duration = end - start;
-    entry.initiatorType = String(initiatorType || 'other');
-    // net 元数据（M3-S2）：meta 由响应对象携带（_makeResponseFromWire 挂
-    // __zwRtMeta——content-length/body 字节/headers 线长/协议）；无 meta（失败
-    // 响应、页内构造 Response、宿主派发口路径）保持 0（spec：失败请求 size 0）。
-    entry.nextHopProtocol = (meta && meta.nextHopProtocol) ? String(meta.nextHopProtocol) : '';
-    entry.workerStart = 0;
-    entry.redirectStart = 0;
-    entry.redirectEnd = 0;
-    entry.fetchStart = start;
-    entry.domainLookupStart = start;
-    entry.domainLookupEnd = start;
-    entry.connectStart = start;
-    entry.connectEnd = start;
-    entry.secureConnectionStart = 0;
-    entry.requestStart = start;
-    entry.responseStart = start;
-    entry.responseEnd = end;
-    entry.transferSize = (meta && meta.transferSize >= 0) ? meta.transferSize : 0;
-    entry.encodedBodySize = (meta && meta.encodedBodySize >= 0) ? meta.encodedBodySize : 0;
-    entry.decodedBodySize = (meta && meta.decodedBodySize >= 0) ? meta.decodedBodySize : 0;
-    // RT-2 扩展属性（刀st-script-rt：静态 script 发射解锁 resource-timing/tojson.html
-    // 全键清单断言——页面此前等 buffered 观察首条目挂起 Timeout，发射落地后暴露本
-    // 接口缺面）。renderBlockingStatus 枚举缺省 non-blocking（runner 无
-    // render-blocking 资源形态）；responseStatus 状态码未知面诚实 0（spec：unknown
-    // / not-exposed → 0；meta 未携状态码——FIXME: _makeResponseFromWire __zwRtMeta
-    // 补 responseStatus 穿参后升级真值）；contentType MIME 未知面空串（spec：
-    // not known → 空串）。
-    // https://w3c.github.io/resource-timing/#dom-performanceresourcetiming-renderblockingstatus
-    // https://w3c.github.io/resource-timing/#dom-performanceresourcetiming-responsestatus
-    // https://w3c.github.io/resource-timing/#dom-performanceresourcetiming-contenttype
-    entry.renderBlockingStatus = 'non-blocking';
-    entry.responseStatus = (meta && meta.responseStatus >= 0) ? meta.responseStatus : 0;
-    entry.contentType = '';
-    // Server-Timing（刀st-entries）：条目 serverTiming 恒数组（spec；表缺席
-    // 或跨源无 TAO → 空）。挂点单点覆盖 fetch/img/script/XHR 全发射通道。
+    entry._name = name;
+    entry._entryType = 'resource';
+    entry._startTime = start;
+    entry._duration = end - start;
+    entry._initiatorType = String(initiatorType || 'other');
+    entry._nextHopProtocol = (meta && meta.nextHopProtocol) ? String(meta.nextHopProtocol) : '';
+    entry._workerStart = 0;
+    entry._redirectStart = 0;
+    entry._redirectEnd = 0;
+    entry._fetchStart = start;
+    entry._domainLookupStart = start;
+    entry._domainLookupEnd = start;
+    entry._connectStart = start;
+    entry._connectEnd = start;
+    entry._secureConnectionStart = 0;
+    entry._requestStart = start;
+    entry._responseStart = start;
+    entry._responseEnd = end;
+    entry._transferSize = (meta && meta.transferSize >= 0) ? meta.transferSize : 0;
+    entry._encodedBodySize = (meta && meta.encodedBodySize >= 0) ? meta.encodedBodySize : 0;
+    entry._decodedBodySize = (meta && meta.decodedBodySize >= 0) ? meta.decodedBodySize : 0;
+    entry._renderBlockingStatus = 'non-blocking';
+    entry._responseStatus = (meta && meta.responseStatus >= 0) ? meta.responseStatus : 0;
+    entry._contentType = '';
     try {
-      entry.serverTiming = _zwStForUrl(name);
+      entry._serverTiming = _zwStForUrl(name);
     } catch (_eStEmit) {
-      entry.serverTiming = [];
+      entry._serverTiming = [];
     }
-    if (_zwCountResEntries() < _zwResBufCap) {
-      _perfEntries.push(entry);
-      _notifyEntry(entry);
-      _zwResBufFired = false; // 有空间即收 → episode 结束
+    var countRes = function () {
+      var n = 0;
+      for (var i = 0; i < st.entries.length; i++) {
+        if (st.entries[i].entryType === 'resource') n++;
+      }
+      return n;
+    };
+    var cap = (st === _mainPerfState) ? _zwResBufCap : st.resBufCap;
+    if (countRes() < cap) {
+      st.entries.push(entry);
+      _notifyEntryIn(st, entry);
+      st.resBufFired = false;
+      if (st === _mainPerfState) _zwResBufFired = false;
       return;
     }
-    // 溢出：episode 首次 fire（回调可 clear/扩容），回调后重查余量。
-    if (!_zwResBufFired) {
-      _zwResBufFired = true;
-      _zwDispatchOnPerformance('resourcetimingbufferfull');
+    if (st === _mainPerfState) {
+      if (!_zwResBufFired) {
+        _zwResBufFired = true;
+        _zwDispatchOnPerformance('resourcetimingbufferfull');
+      }
+      if (countRes() < _zwResBufCap) {
+        st.entries.push(entry);
+        _notifyEntryIn(st, entry);
+        _zwResBufFired = false;
+      }
     }
-    if (_zwCountResEntries() < _zwResBufCap) {
-      _perfEntries.push(entry);
-      _notifyEntry(entry);
-      _zwResBufFired = false;
-    }
-    // 仍无空间 → 丢弃（触发条目不持久滞留——add-after-full-event 面）。
+  }
+  globalThis._zwEmitResourceTimingIn = _zwEmitResourceTimingIn;
+  globalThis.__zwEmitResourceTiming = function (name, initiatorType, startMs, endMs, meta) {
+    _zwEmitResourceTimingIn(_mainPerfState, name, initiatorType, startMs, endMs, meta);
   };
-  try {
-    globalThis.performance.clearResourceTimings = function () {
-      _perfEntries = _perfEntries.filter(function (e) {
-        return e.entryType !== 'resource';
-      });
-      _zwResBufFired = false;
-    };
-    globalThis.performance.setResourceTimingBufferSize = function (size) {
-      var n = Number(size);
-      if (!(n > 0)) return; // spec：非正数 no-op（iframe-tests 面）
-      _zwResBufCap = Math.floor(n);
-    };
-  } catch (_eRtApi) {}
 
   // PerformanceMark（User Timing §2.1）——可构造接口：校验同 mark() 但**不入 entry
   // buffer**（mark-entry-constructor：new PerformanceMark 不进 getEntriesByName）。
   // startTime 缺省 now；detail 缺省 null（structured clone）。
-  function PerformanceMark(name, markOptions) {
+  function _perfConstructMark(name, markOptions, st) {
+    var options = _perfPrepareOptions(markOptions, 'PerformanceMark');
+    var m = Object.create(PerformanceMark.prototype);
+    m._name = (st && st.isWorker) ? String(name) : _perfValidateMarkName(name);
+    m._entryType = 'mark';
+    m._startTime = (options && options.startTime !== undefined)
+      ? _perfResolveMemberIn(st, options.startTime, _perfNow())
+      : _perfNow();
+    m._duration = 0;
+    m._detail = _perfCloneDetail(options);
+    return m;
+  }
+  function PerformanceMark(markName) {
     if (!(this instanceof PerformanceMark)) {
       throw new TypeError("Constructor PerformanceMark requires 'new'");
     }
     if (arguments.length < 1) {
       throw new TypeError("Failed to construct 'PerformanceMark': 1 argument required, but only 0 present.");
     }
-    var options = _perfPrepareOptions(markOptions, 'PerformanceMark');
-    this.name = _perfValidateMarkName(name);
-    this.entryType = 'mark';
-    this.startTime = (options && options.startTime !== undefined)
+    var options = _perfPrepareOptions(arguments[1], 'PerformanceMark');
+    this._name = _perfValidateMarkName(markName);
+    this._entryType = 'mark';
+    this._startTime = (options && options.startTime !== undefined)
       ? _perfResolveMember(options.startTime, _perfNow())
       : _perfNow();
-    this.duration = 0;
-    this.detail = _perfCloneDetail(options);
+    this._duration = 0;
+    this._detail = _perfCloneDetail(options);
   }
-  PerformanceMark.prototype.toJSON = function () {
+  PerformanceMark.prototype = Object.create(PerformanceEntry.prototype);
+  Object.defineProperty(PerformanceMark.prototype, 'constructor', {
+    value: PerformanceMark, writable: true, enumerable: false, configurable: true
+  });
+  Object.setPrototypeOf(PerformanceMark, PerformanceEntry);
+  Object.defineProperty(PerformanceMark, 'prototype', { writable: false, configurable: false });
+  Object.defineProperty(PerformanceMark, 'length', { value: 1, writable: false, enumerable: false, configurable: true });
+  _perfDefGetter(PerformanceMark.prototype, 'detail', PerformanceMark, '_detail', null);
+  PerformanceMark.prototype.toJSON = function toJSON() {
+    if (!(this instanceof PerformanceMark)) throw new TypeError('Illegal invocation');
     return { name: this.name, entryType: this.entryType, startTime: this.startTime, duration: this.duration, detail: this.detail };
   };
-  try { PerformanceMark.prototype[Symbol.toStringTag] = 'PerformanceMark'; } catch (_e) {}
-  globalThis.PerformanceMark = PerformanceMark;
+  try { Object.defineProperty(PerformanceMark.prototype, Symbol.toStringTag, { value: 'PerformanceMark', configurable: true }); } catch (_e) {}
+  Object.defineProperty(globalThis, 'PerformanceMark', { value: PerformanceMark, writable: true, enumerable: false, configurable: true });
 
   // PerformanceMeasure——接口对象仅 instanceof/toString 面（spec 无公开构造，
   // instance 由 measure() 内部 _perfMakeMeasure 创建，直调 Illegal constructor）。
   function PerformanceMeasure() {
     throw new TypeError('Illegal constructor');
   }
-  PerformanceMeasure.prototype.toJSON = function () {
+  PerformanceMeasure.prototype = Object.create(PerformanceEntry.prototype);
+  Object.defineProperty(PerformanceMeasure.prototype, 'constructor', {
+    value: PerformanceMeasure, writable: true, enumerable: false, configurable: true
+  });
+  Object.setPrototypeOf(PerformanceMeasure, PerformanceEntry);
+  Object.defineProperty(PerformanceMeasure, 'prototype', { writable: false, configurable: false });
+  Object.defineProperty(PerformanceMeasure, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+  _perfDefGetter(PerformanceMeasure.prototype, 'detail', PerformanceMeasure, '_detail', null);
+  PerformanceMeasure.prototype.toJSON = function toJSON() {
+    if (!(this instanceof PerformanceMeasure)) throw new TypeError('Illegal invocation');
     return { name: this.name, entryType: this.entryType, startTime: this.startTime, duration: this.duration, detail: this.detail };
   };
-  try { PerformanceMeasure.prototype[Symbol.toStringTag] = 'PerformanceMeasure'; } catch (_e) {}
-  globalThis.PerformanceMeasure = PerformanceMeasure;
+  try { Object.defineProperty(PerformanceMeasure.prototype, Symbol.toStringTag, { value: 'PerformanceMeasure', configurable: true }); } catch (_e) {}
+  Object.defineProperty(globalThis, 'PerformanceMeasure', { value: PerformanceMeasure, writable: true, enumerable: false, configurable: true });
 
   function _perfMakeMeasure(name, startTime, duration, detail) {
     var entry = Object.create(PerformanceMeasure.prototype);
-    entry.name = String(name);
-    entry.entryType = 'measure';
-    entry.startTime = startTime;
-    entry.duration = duration;
-    entry.detail = detail;
+    entry._name = String(name);
+    entry._entryType = 'measure';
+    entry._startTime = startTime;
+    entry._duration = duration;
+    entry._detail = detail;
     return entry;
   }
 
-  // PerformanceObserver（R2821）——观察 performance entry（mark/measure/longtask/paint/navigation/resource 等）。
-  // observe({entryTypes:[...]} 或 {type:'...'}) 注册 entryType；新 entry 经 _notifyEntry 排队，每 observer 至多
-  // 一个 _defer microtask flush（spec 为任务队列派发，sandbox 经 execute 末 microtask 近似）；disconnect 移出
-  // 活跃表停止派发；takeRecords 取并清缓冲；supportedEntryTypes 静态（feature-detect 高频）。
-  function PerformanceObserver(callback) {
-    this._cb = callback;
-    this._types = [];
-    this._buffered = [];
-    this._pending = false;
-  }
-  // M2-S2（timing-animation-compat）：observe 语义修齐——
-  // - 无 type 且无 entryTypes（含 {entryType:…} 拼写错）→ TypeError；type 与
-  //   entryTypes 同传 → TypeError；entryTypes 传 string（非 sequence）→ TypeError；
-  //   entryTypes 空序列 → 不抛（po-observe）
-  // - 同一 observer 在 type 形态与 entryTypes 形态间切换 → InvalidModificationError
-  //   DOMException（po-observe-type）；**type 形态叠加**（observe 不同 type 值会堆叠，
-  //   po-observe-type「with different type values stacks」）；**entryTypes 形态替换**
-  //   （replace observer if already present——po-observe / po-callback-mutate 链式
-  //   改过滤依赖）
-  // - `buffered: true`（type 单型形态）：observe 时回放 buffer 中**精确匹配 type**
-  //   的既有 entries（大小写敏感——case-sensitivity 锚定；po-observe.html /
-  //   buffered-flag-* / multiple-buffered-flag-observers 依赖）
-  PerformanceObserver.prototype.observe = function (options) {
-    if (!options || typeof options !== 'object') {
-      throw new TypeError("Failed to execute 'observe' on 'PerformanceObserver': An observed type or entryTypes is required.");
-    }
-    var hasType = typeof options.type === 'string';
-    var hasEntryTypes = options.entryTypes !== undefined && options.entryTypes !== null;
-    if (hasType && hasEntryTypes) {
-      throw new TypeError("Failed to execute 'observe' on 'PerformanceObserver': type and entryTypes cannot be combined.");
-    }
-    if (hasEntryTypes && typeof options.entryTypes === 'string') {
-      throw new TypeError("Failed to execute 'observe' on 'PerformanceObserver': entryTypes must be a sequence.");
-    }
-    var list = hasType ? [options.type] : (hasEntryTypes ? options.entryTypes : null);
-    if (list === null) {
-      throw new TypeError("Failed to execute 'observe' on 'PerformanceObserver': An observed type or entryTypes is required.");
-    }
-    if (this._form === undefined) {
-      this._form = hasType;
-    } else if (this._form !== hasType) {
-      throw new (globalThis.DOMException || DOMException || Error)('Cannot switch between type and entryTypes forms.', 'InvalidModificationError');
-    }
-    if (hasType) {
-      // type 形态：叠加（已注册的 type 保留）。
-      if (this._types.indexOf(options.type) === -1) this._types.push(options.type);
-    }
-    // Event Timing（M2-S2）：'event' 条目的 durationThreshold（observe options，
-    // 缺省 16ms——spec durationThreshold 默认值；entryTypes 形态无该成员 → 16）。
-    // _notifyEntry 派发时按条目未取整时长过滤（threshold-0 观察者收全部已产条目）。
-    this._durationThreshold = (hasType && options.type === 'event' && typeof options.durationThreshold === 'number')
-      ? options.durationThreshold
-      : 16;
-    if (!hasType) {
-      // entryTypes 形态：替换既有过滤（queue 内已排队 entries 不清）。
+  // PerformanceObserver 工厂（Window 与各 DedicatedWorker 各自独立 Realm 构造器，
+  // 共享全部语义实现且各自绑定独立 entry buffer 与 supportedEntryTypes）。
+  // https://w3c.github.io/performance-timeline/#the-performanceobserver-interface
+  function _zwCreatePerfObserverClass(st) {
+    var supportedTypes = Object.freeze(st.isWorker
+      ? ['mark', 'measure', 'resource']
+      : ['element', 'event', 'first-input', 'largest-contentful-paint', 'longtask', 'mark', 'measure', 'navigation', 'paint', 'resource']);
+    function PerformanceObserver(callback) {
+      if (!(this instanceof PerformanceObserver)) {
+        throw new TypeError("Failed to construct 'PerformanceObserver': Please use the 'new' operator.");
+      }
+      if (arguments.length < 1 || typeof callback !== 'function') {
+        throw new TypeError("Failed to construct 'PerformanceObserver': parameter 1 is not of type 'Function'.");
+      }
+      this._cb = callback;
       this._types = [];
-      for (var i = 0; i < list.length; i++) {
-        if (this._types.indexOf(list[i]) === -1) this._types.push(list[i]);
-      }
+      this._buffered = [];
+      this._pending = false;
     }
-    if (_perfObservers.indexOf(this) === -1) _perfObservers.push(this);
-    // Navigation Timing（M2-S3）：nav 条目常驻 entry buffer——**两种 observe 形态、
-    // 无论 buffered 与否都回放**（po-navigation：entryTypes 形态无 buffered 也须
-    // 收到既有 nav 条目；Chrome 语义 nav 条目即 buffered-always）。
-    var _zwNavReplay = ((!hasType && this._types.indexOf('navigation') !== -1)
-        || (hasType && options.type === 'navigation'));
-    if ((hasType && options.buffered) || _zwNavReplay) {
-      // Event Timing（M2-S2）：event 条目不入 _perfEntries（getEntries 不可检索），
-      // 回放走专用 store（≥104ms 门槛在 emit 侧把关）；first-input 照旧走 _perfEntries。
-      var _replaySrc = (hasType && options.type === 'event')
-        ? _zwEventTimingBuffer : _perfEntries;
-      var _replayType = hasType ? options.type : 'navigation';
-      var past = [];
-      for (var j = 0; j < _replaySrc.length; j++) {
-        if (_replaySrc[j].entryType === _replayType) past.push(_replaySrc[j]);
+    Object.defineProperty(PerformanceObserver, 'prototype', { writable: false, configurable: false });
+    Object.defineProperty(PerformanceObserver, 'length', { value: 1, writable: false, enumerable: false, configurable: true });
+    PerformanceObserver.prototype.observe = function observe() {
+      if (!(this instanceof PerformanceObserver)) throw new TypeError('Illegal invocation');
+      var options = arguments[0];
+      if (!options || typeof options !== 'object') {
+        throw new TypeError("Failed to execute 'observe' on 'PerformanceObserver': An observed type or entryTypes is required.");
       }
-      if (past.length) {
-        for (var k = 0; k < past.length; k++) this._buffered.push(past[k]);
-        if (!this._pending) {
-          this._pending = true;
-          (function (o) {
-            _defer(function () {
-              if (!o._pending) return; // disconnect 取消（po-disconnect）
-              o._pending = false;
-              var recs = _sortedByStartTime(o._buffered);
-              o._buffered = [];
-              o._cb.call(o, _makeObserverList(recs), o, { droppedEntriesCount: 0 });
-            });
-          })(this);
+      var hasType = typeof options.type === 'string';
+      var hasEntryTypes = options.entryTypes !== undefined && options.entryTypes !== null;
+      if (hasType && hasEntryTypes) {
+        throw new TypeError("Failed to execute 'observe' on 'PerformanceObserver': type and entryTypes cannot be combined.");
+      }
+      if (hasEntryTypes && typeof options.entryTypes === 'string') {
+        throw new TypeError("Failed to execute 'observe' on 'PerformanceObserver': entryTypes must be a sequence.");
+      }
+      var list = hasType ? [options.type] : (hasEntryTypes ? options.entryTypes : null);
+      if (list === null) {
+        throw new TypeError("Failed to execute 'observe' on 'PerformanceObserver': An observed type or entryTypes is required.");
+      }
+      if (this._form === undefined) {
+        this._form = hasType;
+      } else if (this._form !== hasType) {
+        throw new (globalThis.DOMException || DOMException || Error)('Cannot switch between type and entryTypes forms.', 'InvalidModificationError');
+      }
+      if (hasType) {
+        if (this._types.indexOf(options.type) === -1) this._types.push(options.type);
+      }
+      this._durationThreshold = (hasType && options.type === 'event' && typeof options.durationThreshold === 'number')
+        ? options.durationThreshold
+        : 16;
+      if (!hasType) {
+        this._types = [];
+        for (var i = 0; i < list.length; i++) {
+          if (this._types.indexOf(list[i]) === -1) this._types.push(list[i]);
         }
       }
-    }
-  };
-  PerformanceObserver.prototype.disconnect = function () {
-    this._types = [];
-    this._buffered = [];
-    // 取消已排队的 pending flush——mark 后同步 disconnect 时，_defer 闭包仍会触发，
-    // 回调不得再被调（po-disconnect「disconnected after a mark」）；flush 侧以
-    // _pending 为闸门（schedule 时置 true，disconnect 置 false → 闭包早返）。
-    this._pending = false;
-    var idx = _perfObservers.indexOf(this);
-    if (idx !== -1) _perfObservers.splice(idx, 1);
-  };
-  PerformanceObserver.prototype.takeRecords = function () {
-    var r = this._buffered;
-    this._buffered = [];
-    return r;
-  };
-  PerformanceObserver.supportedEntryTypes = ['element', 'event', 'first-input', 'largest-contentful-paint', 'longtask', 'mark', 'measure', 'navigation', 'paint', 'resource'];
-  globalThis.PerformanceObserver = PerformanceObserver;
+      if (st.observers.indexOf(this) === -1) st.observers.push(this);
+      var _zwNavReplay = !st.isWorker && ((!hasType && this._types.indexOf('navigation') !== -1)
+          || (hasType && options.type === 'navigation'));
+      if ((hasType && options.buffered) || _zwNavReplay) {
+        var _replaySrc = (!st.isWorker && hasType && options.type === 'event')
+          ? _zwEventTimingBuffer : st.entries;
+        var _replayType = hasType ? options.type : 'navigation';
+        var past = [];
+        for (var j = 0; j < _replaySrc.length; j++) {
+          if (_replaySrc[j].entryType === _replayType) past.push(_replaySrc[j]);
+        }
+        if (past.length) {
+          for (var k = 0; k < past.length; k++) this._buffered.push(past[k]);
+          if (!this._pending) {
+            this._pending = true;
+            (function (o) {
+              _defer(function () {
+                if (!o._pending) return;
+                o._pending = false;
+                var recs = _sortedByStartTime(o._buffered);
+                o._buffered = [];
+                o._cb.call(o, _makeObserverList(recs), o, { droppedEntriesCount: 0 });
+              });
+            })(this);
+          }
+        }
+      }
+    };
+    PerformanceObserver.prototype.disconnect = function disconnect() {
+      if (!(this instanceof PerformanceObserver)) throw new TypeError('Illegal invocation');
+      this._types = [];
+      this._buffered = [];
+      this._pending = false;
+      var idx = st.observers.indexOf(this);
+      if (idx !== -1) st.observers.splice(idx, 1);
+    };
+    PerformanceObserver.prototype.takeRecords = function takeRecords() {
+      if (!(this instanceof PerformanceObserver)) throw new TypeError('Illegal invocation');
+      var r = this._buffered;
+      this._buffered = [];
+      return r;
+    };
+    (function () {
+      var g = function () { return supportedTypes; };
+      try { Object.defineProperty(g, 'name', { value: 'get supportedEntryTypes', configurable: true }); } catch (_e) {}
+      Object.defineProperty(PerformanceObserver, 'supportedEntryTypes', {
+        get: g, set: undefined, enumerable: true, configurable: true
+      });
+    })();
+    try { Object.defineProperty(PerformanceObserver.prototype, Symbol.toStringTag, { value: 'PerformanceObserver', configurable: true }); } catch (_e) {}
+    return PerformanceObserver;
+  }
+  globalThis._zwCreatePerfObserverClass = _zwCreatePerfObserverClass;
+  var PerformanceObserver = _zwCreatePerfObserverClass(_mainPerfState);
+  Object.defineProperty(globalThis, 'PerformanceObserver', { value: PerformanceObserver, writable: true, enumerable: false, configurable: true });
 
   // ── Long Tasks（performance-api-compat M2-S1）──
   // PerformanceLongTaskTiming / TaskAttributionTiming 接口 + 条目发射入口。
