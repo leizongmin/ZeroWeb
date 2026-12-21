@@ -8840,8 +8840,9 @@
     // （explainer「Tab from the last element in the popover continues after the
     // focusgroup」）。非该形态（无 invoker／invoker 非组 item／showModal dialog／
     // 反扫）不消费交默认选点（splice 序邻步保真——popover 内邻步＋「Shift+Tab from
-    // popover content returns to the invoker」钉面不动）。
-    var _fgExitRoot = null;
+    // popover content returns to the invoker」钉面不动）。刀k492 反扫例外见下方
+    // non-entry scope owner 臂。
+    var _fgExitRoot = null, _fgInvoker = null;
     if (act && act.nodeType === 1) {
       var _fgActTop = null;
       try { _fgActTop = globalThis.__zwFgOwnerInfo(act, false); } catch (_fgAtE) { _fgActTop = null; }
@@ -8852,6 +8853,7 @@
             var _fgTrg = null;
             try { _fgTrg = globalThis._zwPopoverTriggerOf ? globalThis._zwPopoverTriggerOf(_fgTc) : null; } catch (_fgTrE) { _fgTrg = null; }
             if (_fgTrg && _fgTrg.nodeType === 1 && globalThis.__zwFgSegKeyOf(_fgTrg) !== '') {
+              _fgInvoker = _fgTrg;
               var _fgTrgO = null;
               try { _fgTrgO = globalThis.__zwFgOwnerInfo(_fgTrg, false); } catch (_fgTrOe) { _fgTrgO = null; }
               if (_fgTrgO && _fgTrgO.root) _fgExitRoot = _fgTrgO.root;
@@ -8862,7 +8864,38 @@
           try { _fgTcP = _fgTc.parentElement; } catch (_fgTcE) { _fgTcP = null; }
           _fgTc = (_fgTcP && _fgTcP.nodeType === 1) ? _fgTcP : null;
         }
-        if (!_fgExitRoot || !fwd) return undefined;
+        if (!_fgExitRoot) return undefined;
+        if (!fwd) {
+          // 刀k492（focusgroupstart-scope-owners「Shift+Tab skips non-entry invoker」）：
+          // Shift+Tab 出内层 scope（invoker popover 内容）——invoker 是 non-entry
+          // scope owner 时跳过直落段 entry（explainer「Non-entry focusgroup scope
+          // owners should be skipped when Shift+Tab exits an inner focus scope」；
+          // 页 meta assert 同文）。判别＝invoker 所在段存在 focusgroupstart item 且
+          // 非 invoker 自身（invoker 即 entry 不跳——返默认选点「Shift+Tab from
+          // popover content returns to the invoker」钉面）；组无 focusgroupstart 不
+          // 跳（top-layer-popover-invoker 钉面组 toolbar inline——返默认选点）。
+          var _fgEnt = null;
+          try {
+            var _fgIO = globalThis.__zwFgOwnerInfo(_fgInvoker, false);
+            if (_fgIO && _fgIO.root && _fgIO.parsed && !_fgIO.parsed.optOut) {
+              var _fgIts = globalThis.__zwFgItemsOf(_fgIO.root, true);
+              var _fgSeg = null;
+              for (var _fgi0 = 0; _fgi0 < _fgIts.length; _fgi0++) {
+                if (_fgSameEl(_fgIts[_fgi0].el, _fgInvoker)) { _fgSeg = _fgIts[_fgi0].seg; break; }
+              }
+              if (_fgSeg !== null) {
+                for (var _fgi1 = 0; _fgi1 < _fgIts.length; _fgi1++) {
+                  if (_fgIts[_fgi1].seg !== _fgSeg) continue;
+                  var _fgSt = false;
+                  try { _fgSt = _fgIts[_fgi1].el.hasAttribute('focusgroupstart'); } catch (_fgSe2e) { _fgSt = false; }
+                  if (_fgSt && !_fgSameEl(_fgIts[_fgi1].el, _fgInvoker)) { _fgEnt = _fgIts[_fgi1].el; break; }
+                }
+              }
+            }
+          } catch (_fgEnE) { _fgEnt = null; }
+          if (_fgEnt && _fgEnt.nodeType === 1) return _fgEnt;
+          return undefined;
+        }
       }
     }
     // act 是否组内 handler 位（段屏障成员——非 item 但在组辖域内）：入段扫描走
