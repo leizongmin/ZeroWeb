@@ -3812,6 +3812,35 @@
           return _parentNodeFor(sel, handle, true);
         }
         // 元素遍历/导航 API（仅元素子/兄弟，跳过文本/注释）。handle（脱离 DOM，无 sel）→ null/[]。
+        // 刀k496（wptfyi-html）：R100 锚回——handle-only proxy（`_zwQueryWrapIdentity`
+        // 反查命中产物）带 `_r100Remember` 记账 sel 而本地 handle 子注册表空时，元素子
+        // 视图须锚回 sel 走 host 融合读。`_childNodeList` 对同形 proxy 已有同款锚回
+        //（childNodes/textContent，mm-regression 根修）——children/childElementCount
+        // 缺同一锚回使 childNodes 与 children 同节点分裂（host 快照子 vs 恒 []）。
+        // 钉面：focusgroup grid-navigation relayout-before-navigation——mid-row remove
+        // 落账后 tr3 新位次 sel（tr:nth-child(2)）R100 反查命中收养句柄（k233 fresh
+        // 重算回填宿主倒置表），包装转 handle 域后行子读恒空 → grid walkRows 丢行 →
+        // Down 驻留。t8e kind 键「R100 锚回后 handle-only 转 sel 融合视图」预告的转支
+        // 即此处；本地子注册表非空（createElement pending 容器族）保持原分支零漂移。
+        // 门按 prop 收窄到遍历视图族——本块在 get trap 体上游，改写会泄入下游**方法**
+        // 闭包的捕获坐标（remove 捕获 (sel,null) → removedNodes 载 sel 形 wrapper 丢
+        // handle，s45 移除记账身份分裂 P→F 实证）；childNodes 另有 _childNodeList 内
+        // 同款锚回，入列仅保持与本刀验证态一致。
+        if (!sel && handle && typeof _r100SelOfHandle === 'function'
+            && (prop === 'children' || prop === 'firstElementChild' || prop === 'lastElementChild'
+                || prop === 'childElementCount' || prop === 'previousElementSibling'
+                || prop === 'nextElementSibling' || prop === 'childNodes')) {
+          var _k496Local = false;
+          try { _k496Local = !!(_handleChildren[handle] && _handleChildren[handle].length); } catch (_e496lk) {}
+          if (!_k496Local) {
+            var _k496Anchor = null;
+            try { _k496Anchor = _r100SelOfHandle(handle) || null; } catch (_e496an) { _k496Anchor = null; }
+            if (_k496Anchor) {
+              sel = _k496Anchor;
+              handle = null;
+            }
+          }
+        }
         if (prop === 'children') {
           // js-dom M4 R38：`Element.children` 返 HTMLCollection（spec `dom-parentnode-children`，带
           // item/namedItem + indexed/named properties）。旧返纯数组缺 namedItem（WPT HTMLCollection-empty-name
