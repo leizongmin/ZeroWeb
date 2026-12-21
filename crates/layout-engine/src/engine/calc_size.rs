@@ -157,6 +157,102 @@ impl LayoutEngine {
                 } else {
                     None
                 };
+                // 刀㉑b（css-flexbox-1 §7.2.2 flex-basis:content behaves as auto ＋
+                // §9.2.2.B transferred base）：replaced 叶 item 的 content 基槽——taffy
+                // 固有比在场且交叉 definite（声明定值，或 cross auto-stretchy＋容器定值
+                // ＝§9.4 stretch 目标）时，base = transferred（cross × ratio）非 inline
+                // 内容测量。k230 `basis_w_in_own_dimension` 对替换元素量 attr 内容宽
+                //（canvas width=20 → 20），写 flex_basis=length(20) 定值基反超 R1364
+                // 已写的 transferred size.main=6.67（determine_flex_base_size
+                // `flex_basis.or(main_size)` 定值基优先）→ 首趟 24 终局（probe
+                // content=24 / auto=11 分岔实证；auto 基无槽走 R1364 正确路径）。
+                // 镜像 R1364 门组：R3862 cross auto margin 让路（item 不被 stretch）、
+                // R4996 align 非拉伸让路（cross 停内容尺寸，容器 cross 推 main 即错）、
+                // R5332 border-box 容器 cross 折 content、cross padding 非零保守让路
+                //（transfer 基准偏移）。仅裸 `content`（§7.2.2 behaves-as-auto 语义源）；
+                // max/min-content 保持 §9.2.2.E 关键字口径。kill-switch
+                // `ZW_FLEX_BASIS_SLOT_TRANSFER=0`（pass 内单读）。
+                if field == SlotField::FlexBasis
+                    && raw.trim().eq_ignore_ascii_case("content")
+                    && std::env::var("ZW_FLEX_BASIS_SLOT_TRANSFER").as_deref() != Ok("0")
+                    && parent_is_flex
+                    && b.is_replaced
+                    && b.children.is_empty()
+                    && let Some(ratio) = st.aspect_ratio
+                    && ratio > 0.0
+                    && let Some(ps) = parent_style
+                {
+                    let cross_auto_margin = if axis_h {
+                        matches!(s.margin_left, LengthValue::Auto) || matches!(s.margin_right, LengthValue::Auto)
+                    } else {
+                        matches!(s.margin_top, LengthValue::Auto) || matches!(s.margin_bottom, LengthValue::Auto)
+                    };
+                    let cross_css_auto = if axis_h {
+                        matches!(s.width, LengthValue::Auto)
+                    } else {
+                        matches!(s.height, LengthValue::Auto)
+                    };
+                    let (cross_declared, parent_cross) = if axis_h {
+                        (
+                            super::sizing::resolve_sizing_definite_real_length(&s.width, s),
+                            super::sizing::resolve_sizing_definite_real_length(&ps.width, ps),
+                        )
+                    } else {
+                        (
+                            super::sizing::resolve_sizing_definite_real_length(&s.height, s),
+                            super::sizing::resolve_sizing_definite_real_length(&ps.height, ps),
+                        )
+                    };
+                    // R4996（css-flexbox-1 §9.4 align-self）：容器 cross 可替换的前提是
+                    // item 将被拉伸（self stretch / auto×容器拉伸族）。
+                    let stretchy = matches!(s.align_self, zero_css_parser::values::AlignmentValue::Stretch)
+                        || matches!(s.align_self, zero_css_parser::values::AlignmentValue::Auto)
+                            && matches!(
+                                ps.align_items,
+                                zero_css_parser::values::AlignmentValue::Auto
+                                    | zero_css_parser::values::AlignmentValue::Normal
+                                    | zero_css_parser::values::AlignmentValue::Stretch
+                            );
+                    // R5332（css-flexbox-1 §4.5/§9.4）：stretch 目标 = 容器 content box
+                    // cross——border-box 容器 CSS 尺寸含 frame 须折算。与 R1364 臂同款
+                    // `ZW_FLEX_TRANSFERRED_CONTENT_CROSS` 开关（两路径口径不分岔）。
+                    let content_cross_enabled =
+                        std::env::var("ZW_FLEX_TRANSFERRED_CONTENT_CROSS").as_deref() != Ok("0");
+                    let parent_cross_content = parent_cross.map(|v| {
+                        if content_cross_enabled
+                            && matches!(
+                                ps.box_sizing,
+                                zero_style_system::property::types::BoxSizingValue::BorderBox
+                            )
+                        {
+                            let frame = if axis_h {
+                                crate::tree::frame_width(ps)
+                            } else {
+                                crate::tree::frame_size(ps).1
+                            };
+                            (v - frame).max(0.0)
+                        } else {
+                            v
+                        }
+                    });
+                    let cross_px = if let Some(cd) = cross_declared {
+                        Some(cd)
+                    } else if cross_css_auto && !cross_auto_margin && stretchy {
+                        parent_cross_content
+                    } else {
+                        None
+                    };
+                    if let Some(cross_px) = cross_px
+                        && cross_px > 0.5
+                    {
+                        // taffy ratio = width/height。column（main=height）：transfer =
+                        // cross / ratio；row（main=width）：cross × ratio（R4991 同式）。
+                        let transferred = if axis_h { cross_px / ratio } else { cross_px * ratio };
+                        set(transferred.max(0.5), field, &mut st);
+                        touched = true;
+                        continue;
+                    }
+                }
                 let resolved = resolve_slot_px(
                     b,
                     doc,
