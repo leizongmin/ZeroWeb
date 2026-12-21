@@ -1450,6 +1450,20 @@ fn test_parse_text_align_last_justify() {
     assert_eq!(parse_text_align_last("justify"), Some(TextAlignLastValue::Justify));
 }
 
+// 刀 k38374：match-parent 文法接受钉（css-text-3 §6.2）——decl_supported/写面
+// 文法单源；断点唯在 apply oracle 近似（engine 侧前置臂，见 js_dom_bridge）。
+#[test]
+fn test_parse_text_align_last_match_parent() {
+    assert_eq!(
+        parse_text_align_last("match-parent"),
+        Some(TextAlignLastValue::MatchParent)
+    );
+    assert_eq!(
+        parse_text_align_last(" MATCH-PARENT "),
+        Some(TextAlignLastValue::MatchParent)
+    );
+}
+
 #[test]
 fn test_parse_text_align_last_invalid() {
     assert_eq!(parse_text_align_last("invalid"), None);

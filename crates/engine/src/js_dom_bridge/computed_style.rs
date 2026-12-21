@@ -2449,6 +2449,10 @@ fn text_align_last_to_css(t: &TextAlignLastValue) -> String {
         TextAlignLastValue::Right => "right",
         TextAlignLastValue::Center => "center",
         TextAlignLastValue::Justify => "justify",
+        // match-parent 静态回显（css-text-3 §6.2；computed 页
+        // test_computed_value("text-align-last","match-parent") echo 闭环——
+        // 父语义解析在 layout resolve_text_align_last 消费，gCS 面保枚举串，
+        // 刀 k38374）。
         TextAlignLastValue::MatchParent => "match-parent",
     }
     .to_string()

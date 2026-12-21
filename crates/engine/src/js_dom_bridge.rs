@@ -8357,6 +8357,22 @@ fn decl_supported(style: &mut zero_style_system::ComputedStyle, prop: &str, val:
         }
         return zero_css_parser::values::parse_counter_list_grammar(val).is_some();
     }
+    // 刀 k38374：text-align 家族 supports 前置臂——CSS.supports 契约＝声明文法
+    // 裁决（css-conditional-3 §supports），不引入 apply oracle：oracle 空 style
+    // 无父链，`match-parent` 语义需父级联 → fail-closed 误拒（驱动：
+    // text-align-last-interpolation 页 `'to' value should be supported` 前置门
+    // 42F——六通道 end→match-parent 对全灭＋text-align-last-computed 页
+    // `'match-parent' is a supported value` 1F；写面/validate/gCS 静态链全通，
+    // 断点唯在 oracle 近似）。文法单源同 apply.rs validate 分派臂
+    // （parse_text_align/parse_text_align_last）。
+    // <https://drafts.csswg.org/css-conditional-3/#at-supports>
+    if matches!(prop, "text-align" | "text-align-all" | "text-align-last") {
+        return if prop == "text-align-last" {
+            zero_style_system::property::parse_text_align_last(val).is_some()
+        } else {
+            zero_style_system::property::parse_text_align(val).is_some()
+        };
+    }
     // 刀 N 三期：`font` 简写 supports 门前置——known_properties 注册表只列长手
     // （无 `font` 简写项），尾部注册表门恒假使 style-system apply font oracle
     // 臂（刀 N 一期，apply_property_value_with_quirks font 臂 →

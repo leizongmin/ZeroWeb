@@ -7554,6 +7554,11 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         // <https://drafts.csswg.org/css-transitions-2/#transition-behavior-property>
         "line-break"
         | "text-justify"
+        // 刀 k38374：text-align-last 写达臂（apply.rs VALIDATED_PROPERTIES
+        // 白名单内走文法裁决单点；此前无臂＝CA/WA/CT allow-discrete tick 的
+        // 离散翻转产物走 `_ => {}` 静默丢弃 → gCS 回落级联静态值，
+        // text-align-last-interpolation 96F B/C 块根因）。
+        | "text-align-last"
         | "hyphenate-limit-chars"
         | "hyphenate-character"
         | "text-decoration-line"

@@ -328,7 +328,7 @@ fn cancel_disqualified_entries(
 /// [`register_property_if_changed`] strict 门，清单内属性若 strict 臂缺席恒
 /// REG-STRICT 拒（不启动），但显式声明位仍会进管辖（无害冗余）；新增名须与
 /// animation.rs strict 臂同批核对（r80 刀 R2 八名同批）。
-const TRANSITIONABLE_PROPERTIES: [&str; 125] = [
+const TRANSITIONABLE_PROPERTIES: [&str; 126] = [
     // 刀 k175（wptfyi-css，2026-11-29）：grid-template-columns/rows plain 面
     // 登记——css-grid-1 §7.4 by computed value（同构轨列表真插值 strict 臂
     // [`crate::animation::interpolate_track_lists_strict`]；异构对 strict None
@@ -491,6 +491,15 @@ const TRANSITIONABLE_PROPERTIES: [&str; 125] = [
     "shape-margin",
     "shape-outside",
     "text-indent",
+    // 刀 k38374：text-align-last 离散登记（css-text-3 #text-align-last-property
+    // Animation type: discrete）——strict 探针恒 None（strict 臂不新增，k38358
+    // perspective 离散面模式）＝离散型判据成立：normal 位登记门即豁免不启动
+    //（恒 to 语义保持）；allow-discrete 位照常登记，tick 走宽臂尾部通用翻转组
+    //（animation.rs :1314 None if t>=0.5 → to），写达产
+    // k38374 apply_single_property 委托臂落槽。此前缺席＝CT 两车道 entries 空
+    // 恒跳终值（k38359 缺名根因同形）。
+    // <https://www.w3.org/TR/css-text-3/#text-align-last-property>
+    "text-align-last",
     // wptfyi-css 刀 A3：text-shadow 阴影列表插值（css-text-decor-3 §text-shadow
     // interpolation——逐层 length/color 组件 lerp，层差零阴影补齐，none ≡ 空表）。
     "text-shadow",
@@ -561,7 +570,7 @@ const TRANSITIONABLE_PROPERTIES: [&str; 125] = [
 /// mask-image 此前 A/B 定谳不入 [`TRANSITIONABLE_PROPERTIES`]（plain 面端点跨块
 /// 陈旧），allow-discrete 面按本表显式接入——plain 面清单不变。
 /// <https://drafts.fxtf.org/css-masking-1/#the-mask-image>
-const DISCRETE_TRANSITIONABLE: [&str; 33] = [
+const DISCRETE_TRANSITIONABLE: [&str; 34] = [
     // 刀 k377（wptfyi-css，2026-12-14）：css-sizing-3 #box-sizing-prop
     // animation type: discrete——仅 allow-discrete 可过渡（css-transitions-2
     // §transition-behavior-property）。显式名单位本就照常登记（清单门豁免），
@@ -648,6 +657,15 @@ const DISCRETE_TRANSITIONABLE: [&str; 33] = [
     "position-area",
     "position-try-order",
     "position-try-fallbacks",
+    // 刀 k38374（wptfyi-css，2026-12-22）：css-text-3 §text-align-last-property
+    // animation type: discrete——仅 allow-discrete 可过渡（css-transitions-2
+    // §transition-behavior-property）。named 显式名单位本就照常登记（:253 归并门
+    // allow_discrete 位豁免清单门）；本表入列补 `all` 通配 allow-discrete 位管辖。
+    // 求值端 eased≥0.5 翻转通用臂在位（k169 cv 同构）；写达臂刀 k38374 同批
+    // （animation.rs k38351 离散族名单——此前无臂＝tick 翻转产值静默丢弃、
+    // ser1==ser0 回落静态终值，named AD from 侧 got 恒 to 勘形）。
+    // <https://drafts.csswg.org/css-text-3/#text-align-last-property>
+    "text-align-last",
 ];
 
 /// 单属性登记（显式声明与 `all` 通配展开共用）：duration≤0 / 端点空串同值 /

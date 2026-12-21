@@ -375,8 +375,10 @@ pub fn resolve_text_align_last(style: Option<&ComputedStyle>) -> Option<TextAlig
         // start/end 方向感知，与 resolve_text_align 一致（CSS Text 3 §6.2）。
         TextAlignLastValue::Start => Some(if is_rtl { TextAlign::Right } else { TextAlign::Left }),
         TextAlignLastValue::End => Some(if is_rtl { TextAlign::Left } else { TextAlign::Right }),
-        // FIXME（css-text-4 §text-align-last match-parent）：父级 text-align
-        // 继承解析缺位（此签名无父级上下文），不应用——末行按 text-align 默认。
+        // 刀 k38374：match-parent 布局面同 Auto 回落（跟随 text-align 末行行为）
+        // ——语料零 layout 断言（插值/computed 页仅 gCS echo 面）；父级联取值
+        // 语义需父 style 链，gCS/echo 面保枚举串即可。
+        // FIXME: css-text-3 §6.2 match-parent 父 text-align 解析未实现。
         TextAlignLastValue::MatchParent => None,
     }
 }

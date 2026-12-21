@@ -26473,8 +26473,18 @@
           // css-grid-3 §placement-tolerance `normal | infinite | <length-percentage>`）
           // ＋apply 写臂 tolerance 槽＋canonicalize grid_lanes_tolerance_to_css 串化。
           // https://drafts.fxtf.org/css-grid-3/#placement-tolerance
+          // 刀 k38374（wptfyi-css，2026-12-22）：text-align-last 裸 'auto' 端点豁免
+          // ——③ 门对 auto↔{start,...} 端点对置 unsafe 不注册（text-align-last-
+          // interpolation 页 WAAPI 残 4F 全 t≥0.5 got 恒 underlying 'auto'＝门独病
+          // 法证形，ZW_BOUNDARY-REG 全 21 注册零 auto 对直证；CSSA/CT 同端点组
+          // allow-discrete 双通道全 Pass＝引擎离散链无恙，TOL-INTERP 同形）。引擎链
+          // 在位：tick 通用离散翻转臂（css-values-4 §8.5.6 ≥0.5→to）＋apply 写臂
+          // k38374 委托（apply.rs VALIDATED_PROPERTIES 白名单文法单点）＋canonicalize
+          // text_align_last_to_css 串化＋transition_registry AD discrete 登记臂
+          //（css-text-3 #text-align-last-property animation type: discrete）。
+          // https://www.w3.org/TR/css-text-3/#text-align-last-property
           if ((/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
-               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order|fit-tolerance|flow-tolerance)$/.test(_zwWaapiPropKebab(_zgk)) ||
+               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order|fit-tolerance|flow-tolerance|text-align-last)$/.test(_zwWaapiPropKebab(_zgk)) ||
                  (/^(width|height|min-width|max-width|min-height|max-height)$/.test(_zwWaapiPropKebab(_zgk)) &&
                   /^(auto|fit-content|min-content|max-content|stretch|none)$/.test(_zgvT))))) {
             _zwUnsafe = true; break;

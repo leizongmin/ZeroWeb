@@ -869,7 +869,8 @@ pub enum TextAlignLastValue {
     Center,
     /// justify。
     Justify,
-    /// match-parent（css-text-4 §text-align-last-property）。
+    /// match-parent（css-text-3 §6.2——块末行对齐取父 computed text-align；
+    /// 刀 k38374，插值页 end→match-parent 对＋computed 页 gCS 回显闭环）。
     MatchParent,
 }
 

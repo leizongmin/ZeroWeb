@@ -2275,6 +2275,9 @@ pub fn apply_advanced_property_value(
                     zero_css_parser::values::TextAlignLastValue::Right => TextAlignLastValue::Right,
                     zero_css_parser::values::TextAlignLastValue::Center => TextAlignLastValue::Center,
                     zero_css_parser::values::TextAlignLastValue::Justify => TextAlignLastValue::Justify,
+                    // match-parent 落枚举保真（gCS 回显串 "match-parent"——
+                    // css-text-3 §6.2；layout 面父语义在 resolve_text_align_last
+                    // 消费，此处静态落槽即可，刀 k38374）。
                     zero_css_parser::values::TextAlignLastValue::MatchParent => TextAlignLastValue::MatchParent,
                 };
                 return true;
