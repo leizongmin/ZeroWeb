@@ -5,6 +5,14 @@
 >   1. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 > - **原优先事项 1「回退止血」已闭合（12-19 落地，12-21 HEAD 复验销账）**：回退 −1,038＝CI 机器慢化 90s 页预算截断（995fe891d 归因，非引擎回归），止血刀 `e3f1ca2ae` 三分片 `script_timeout: 600s` 已落库——**watch：12-26 周报核对三页 n 恢复满额**（color-hsl 3,753 满额位）；真回归 −9＝⑭ c95de2fda 引入，R6940-43 四刀治愈，12-21 HEAD solo 复验三页态与刀收账逐位恒等（pos16 13P/5F・through-absolute 5P/1F・spanner 2P/0F，k38357）。
 
+**2026-12-21 15:1x · k38365 勘形轮＝white-space 组件文法全链刀计划（css-text-4 §white-space-property）＝池内 12 页 ~165F 归类・失败机制四层门定谳・探针矩阵＋文法/canonical 规则落档（无码刀，证据轮）**
+
+- **页清单归类**：shorthand 84＋shorthand-longhands 19＋invalid 6＋collapse-invalid 6＋collapse-computed 4＋trim-invalid 7＋trim-computed 7＋shorthand-text-wrap 2＝本刀可收 ~135F；intrinsic-size-021 92F＝布局域、collapse-002 17F＝行为域，不在本刀（k38359 勘形归类维持）。
+- **机制定谳（探针页 k64 实测，三 set 通道×readback 全矩阵）**：①第一道门＝`CSS.supports`（parsing-testcommon assert_true 前置）——matcher:2927 white-space 臂只识 6 legacy 关键字，组件形全 unsupported，shorthand 页 84F 由此级联；②写面无校验（validate_decl_value 无 white-space 臂，"auto"/"balance"/"normal pre" 全 raw 落库＝invalid 页 6F）；③specified echo＝raw 回显（canonical 序列化断言全灭）；④computed 通道 parse 拒后回落 Normal（除 nowrap 形外全 "normal"）。四层全修才出 F2P。
+- **文法/canonical 规则**（页矩阵 54 调用全量核对反推）：`<'white-space-collapse'> || <'text-wrap-mode'> || <'white-space-trim'>` 组件序任意・各至多一次・legacy 单关键字混组件整拒；序列化 legacy 折像（(preserve,nowrap)→pre 等 6 像）→无像出组件序→trim 非空省默认分量＋before/inner/after 序（「discard-inner preserve nowrap」→「preserve nowrap discard-inner」实证）。
+- **刀计划**（~15 文件 +500 行，9 落点）：types parts 槽（WhiteSpaceValue 保留为布局生效枚举零触及 layout/paint）＋parse/apply/validate/gCS/inherit/matcher/shim 归一化+展开+重组＋钉测 8 组。**P2F 雷区**：white-space-collapse-valid 9P 系 raw echo 巧绿，registry 后须先 solo 保绿；legacy 行为页 enum 派生映射须逐关键字恒等；balance/pretty 属 text-wrap-style 不收。全案 `.acceptance/wptfyi-css/k38365/KNIFE-PLAN.md`。
+- **下轮**：按 KNIFE-PLAN 落点 1-9 实施，solo 九页＋385 全池 census＋bench 定向＋门禁，同轮收账。
+
 **2026-12-21 15:0x · 刀 k38360 收账＝selectors :not/:is/:where complex 实参全链（JS API 通道 627F 域）＝双轮 census F2P=126 P2F=37 净 +89・selectors 池 302 页 2,489→2,400F・零未勘形回归＝commit **f1674946c**（r1 **b75f23030**＋r2 均由并发车道随 main 代推）**
 
 - **勘形**：`:has(… :not(.a .b))` 等组合链 627F＝query.rs parse_pseudo "not"/"is" 臂对含顶层组合器实参 conservative 拒收（FIXME 在案）→整选择器 unsupported；级联通道（style-system ast）已支持 complex＝双通道分裂。
