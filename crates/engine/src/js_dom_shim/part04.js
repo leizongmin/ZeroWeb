@@ -8856,6 +8856,19 @@
               return typeof _zwK211MenuIsInvokerOpen === 'function'
                 && _zwK211MenuIsInvokerOpen(sel, handle);
             }
+            // 刀k501a（wptfyi-html）：`:open`/`:closed` SELECT 臂——customizable
+            // select picker 开合运行时查询（状态机 part06 `_zwSelPickerIsOpen`，
+            // dropdown 模式门内才可能 open；:focus/:popover-open 同款 JS 侧特判
+            // 设计——host 引擎静态面不知运行时开合态）。k187 复合链自拆正则已兜
+            // `select:open` 复合形。非 SELECT 不拦截落宿主链（k211 menuitem 同域）。
+            // https://html.spec.whatwg.org/multipage/form-elements.html#pseudo-classes
+            if ((q === ':open' || q === ':closed') && _zwTagFast(sel, handle) === 'SELECT') {
+              var _k501open = false;
+              if (typeof globalThis._zwSelPickerIsOpen === 'function') {
+                try { _k501open = globalThis._zwSelPickerIsOpen(sel, handle); } catch (_e501mo) { _k501open = false; }
+              }
+              return q === ':open' ? _k501open : !_k501open;
+            }
             // k187：`:indeterminate` 运行时臂——checkbox flag（`_indeterminate`，
             // R2831 JS-only 双通道 map）＋switch 门（checkbox 且 switch 属性在场
             // 恒 false——HTML switch 提案 dom-input-switch；IDL getter 不受门影响，

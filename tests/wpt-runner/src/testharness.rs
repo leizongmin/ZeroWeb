@@ -15668,12 +15668,21 @@ fn apply_testdriver_command(
             // 消费判定经返回值（radio 目标返 true；非 radio/SELECT 目标落既有
             // InsertText 路径不动——SELECT/type-ahead 与滚动键面本刀不扩；SELECT 的
             // Left/Right 臂返 false 同旧落空行为不变）。
-            if matches!(key.as_str(), "\u{E012}" | "\u{E013}" | "\u{E014}" | "\u{E015}") {
+            // 刀k501a（wptfyi-html）：select picker 键面扩展——Enter/Space
+            //（uE007/uE006/uE00D/' '）dropdown 模式 select 闭态开 picker、开态提交
+            //（shim `__zw_select_key_action` 消费即早退；menu k219 门序在后——
+            // 「SELECT/radio 既有绿面优先」为其注记既定序；非 SELECT 落既有臂零变化）。
+            if matches!(
+                key.as_str(),
+                "\u{E012}" | "\u{E013}" | "\u{E014}" | "\u{E015}" | "\u{E007}" | "\u{E006}" | "\u{E00D}" | " "
+            ) {
                 let key_name = match key.as_str() {
                     "\u{E012}" => "ArrowLeft",
                     "\u{E013}" => "ArrowUp",
                     "\u{E014}" => "ArrowRight",
-                    _ => "ArrowDown",
+                    "\u{E015}" => "ArrowDown",
+                    " " | "\u{E00D}" => "Space",
+                    _ => "Enter",
                 };
                 let nav_script = zero_engine::script_select_key_action(&selector, key_name);
                 let consumed = webview
@@ -16240,57 +16249,69 @@ fn apply_testdriver_command(
                             focus_prefix.as_str(),
                         ) != "prevented"
                         {
-                            // R3254-K5 切片 3（2026-09-07）：SELECT 焦点上的可打印字符 =
-                            // type-ahead 键入跳转（多字符缓冲 500ms 窗，Chromium closed-
-                            // select 语义近似）。消费后跳过 InsertText/keypress（SELECT 无
-                            // 文本插入面、字符不产生点击）；keydown 未取消才应用。
-                            if !character.is_control() && character != ' ' {
-                                let ta_script = zero_engine::script_select_type_ahead(&selector, character);
-                                let consumed = webview
-                                    .execute_script(&ta_script)
-                                    .map(|v| v.trim() == "1")
+                            // 刀k501a（wptfyi-html）：select picker Space 门——dropdown
+                            // 模式 select 闭态开 picker、开态提交关闭（shim
+                            // `__zw_select_key_action` 消费）；consumed 即跳过
+                            // type-ahead/menu/滚动回落/InsertText 序。非 SELECT 返 false
+                            // 既有臂零变化。
+                            let select_space_consumed_501a = character == ' '
+                                && webview
+                                    .execute_script(&zero_engine::script_select_key_action(&selector, "Space"))
+                                    .map(|v| v.trim() == "true")
                                     .unwrap_or(false);
-                                if consumed {
-                                    continue;
+                            if !select_space_consumed_501a {
+                                // R3254-K5 切片 3（2026-09-07）：SELECT 焦点上的可打印字符 =
+                                // type-ahead 键入跳转（多字符缓冲 500ms 窗，Chromium closed-
+                                // select 语义近似）。消费后跳过 InsertText/keypress（SELECT 无
+                                // 文本插入面、字符不产生点击）；keydown 未取消才应用。
+                                if !character.is_control() && character != ' ' {
+                                    let ta_script = zero_engine::script_select_type_ahead(&selector, character);
+                                    let consumed = webview
+                                        .execute_script(&ta_script)
+                                        .map(|v| v.trim() == "1")
+                                        .unwrap_or(false);
+                                    if consumed {
+                                        continue;
+                                    }
+                                    // 刀k218（wptfyi-html）：menu typeahead 门——焦点 menuitem
+                                    //（menubar/开 menulist 语境）可打印字符跳项；消费即跳过
+                                    // InsertText/keypress（menu 项无文本插入面）。
+                                    let menu_ta_consumed = webview
+                                        .execute_script(&zero_engine::script_menu_type_ahead(character))
+                                        .map(|v| v.trim() == "1")
+                                        .unwrap_or(false);
+                                    if menu_ta_consumed {
+                                        continue;
+                                    }
                                 }
-                                // 刀k218（wptfyi-html）：menu typeahead 门——焦点 menuitem
-                                //（menubar/开 menulist 语境）可打印字符跳项；消费即跳过
-                                // InsertText/keypress（menu 项无文本插入面）。
-                                let menu_ta_consumed = webview
-                                    .execute_script(&zero_engine::script_menu_type_ahead(character))
-                                    .map(|v| v.trim() == "1")
-                                    .unwrap_or(false);
-                                if menu_ta_consumed {
-                                    continue;
+                                // R3254-KP5：空格对**非可编辑**目标（div/body 等无文本插入面）
+                                // = 页面滚动（UI Events 默认动作；snap 用例 KEY_CODE_MAP 'Space'
+                                // → ' ' 走此路径）。webview InsertText 对不可编辑目标返
+                                // noop(NotApplicable)——以此判定回落滚动默认动作；可编辑宿主
+                                // （text control/CE）行为不变。
+                                if character == ' ' {
+                                    // 刀k218（wptfyi-html）：menu Space invoke 门——menuitem
+                                    // invoker（非 buttonish 落此）开单＋焦点首项；消费即跳过
+                                    // 滚动回落。
+                                    let menu_space_consumed = webview
+                                        .execute_script(&zero_engine::script_menu_key_action(&selector, "Enter"))
+                                        .map(|v| v.trim() == "1")
+                                        .unwrap_or(false);
+                                    let scroll_fallback = !menu_space_consumed
+                                        && matches!(
+                                            dispatch_action(webview, target, action),
+                                            Some(ref error)
+                                                if error.starts_with("action was not applicable")
+                                        );
+                                    if scroll_fallback {
+                                        let scroll_script = zero_engine::script_scroll_key_default(&selector, " ");
+                                        let _ = webview.execute_script(&scroll_script);
+                                    }
+                                } else if let Some(error) = dispatch_action(webview, target, action) {
+                                    return Some(error);
                                 }
                             }
-                            // R3254-KP5：空格对**非可编辑**目标（div/body 等无文本插入面）
-                            // = 页面滚动（UI Events 默认动作；snap 用例 KEY_CODE_MAP 'Space'
-                            // → ' ' 走此路径）。webview InsertText 对不可编辑目标返
-                            // noop(NotApplicable)——以此判定回落滚动默认动作；可编辑宿主
-                            // （text control/CE）行为不变。
-                            if character == ' ' {
-                                // 刀k218（wptfyi-html）：menu Space invoke 门——menuitem
-                                // invoker（非 buttonish 落此）开单＋焦点首项；消费即跳过
-                                // 滚动回落。
-                                let menu_space_consumed = webview
-                                    .execute_script(&zero_engine::script_menu_key_action(&selector, "Enter"))
-                                    .map(|v| v.trim() == "1")
-                                    .unwrap_or(false);
-                                let scroll_fallback = !menu_space_consumed
-                                    && matches!(
-                                        dispatch_action(webview, target, action),
-                                        Some(ref error)
-                                            if error.starts_with("action was not applicable")
-                                    );
-                                if scroll_fallback {
-                                    let scroll_script = zero_engine::script_scroll_key_default(&selector, " ");
-                                    let _ = webview.execute_script(&scroll_script);
-                                }
-                            } else if let Some(error) = dispatch_action(webview, target, action) {
-                                return Some(error);
-                            }
-                            if !ctrl_sticky && !meta_sticky {
+                            if !select_space_consumed_501a && !ctrl_sticky && !meta_sticky {
                                 dispatch_key_event_script(webview, &selector, "keypress", &key_detail);
                             }
                         }
@@ -16322,6 +16343,17 @@ fn apply_testdriver_command(
                             && webview
                                 .execute_script(&zero_engine::script_menu_key_action(&selector, "Enter"))
                                 .map(|v| v.trim() == "1")
+                                .unwrap_or(false);
+                        // 刀k501a（wptfyi-html）：select picker Enter 门——dropdown 模式
+                        // select 闭态开 picker（不触发表单隐式提交/InsertText 序——
+                        // keyboard-behavior enter-no-submit 钉面）、开态提交选中项（shim
+                        // `__zw_select_key_action` 消费）。置于 menu 门之前（SELECT 优先
+                        // 同 Actions 臂序）；非 SELECT 落既有臂零变化。
+                        let select_enter_consumed_501a = matches!(character, '\u{E007}' | '\u{E006}')
+                            && nav_keydown_result != "prevented"
+                            && webview
+                                .execute_script(&zero_engine::script_select_key_action(&selector, "Enter"))
+                                .map(|v| v.trim() == "true")
                                 .unwrap_or(false);
                         // uievents-compat 尾簇 11（2026-10-05）：Enter on **formless**
                         // buttonish（BUTTON / input type=button|submit|reset）= 激活点击
@@ -16375,7 +16407,10 @@ fn apply_testdriver_command(
                                 .map(|v| v.trim() != "1")
                                 .unwrap_or(false);
                         let mut action_error = None;
-                        if menu_enter_consumed {
+                        if select_enter_consumed_501a {
+                            // k501a select picker Enter 已消费（闭态开/开态提交）——
+                            // 无进一步默认动作（键序 keydown→keyup 保持）。
+                        } else if menu_enter_consumed {
                             // menu Enter invoke 已消费——无进一步默认动作。
                         } else if enter_formless_buttonish {
                             let click_detail = zero_engine::DomEventDetail {

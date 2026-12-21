@@ -8078,6 +8078,16 @@
     // 无效钉面）后 return true；无标记返回 false 落入下方既有 R5236 popover/dialog
     // 栈裁决（一次 ESC 一个动作）。interest popover 已在钩内关闭，不重复走栈。
     try { if (globalThis.__zwK212EscLoseAll && globalThis.__zwK212EscLoseAll()) return true; } catch (_eK212Esc) {}
+    // 刀k501a（wptfyi-html）：open select picker ESC 关——runner ESC 主路（E00C
+    // `script_esc_dialog_cancel`）直接到达本函数（`__zw_select_key_action` 的
+    // Escape 臂只兜直调形）。picker 非 top-layer 成员（k501a 无 picker 盒；k501b
+    // top-layer 互动后并入栈序），先于 popover/dialog 栈裁决。关闭＋焦点回 select
+    //（keyboard-behavior「After dismissing the popover, the invoker button should be
+    // focused again」钉面）；无 open picker 返 false 零扰动。
+    // https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element
+    try {
+      if (typeof globalThis._zwSelPickerEscClose === 'function' && globalThis._zwSelPickerEscClose()) return true;
+    } catch (_e501esc) {}
     // R5236 第一段：_zwTopLayer 反走自顶向下找栈顶 popover watcher——popovershow/
     // showModal 都入 _zwTopLayer（插入序即注册序），反走先碰到的若是 showing
     // popover 即栈顶 watcher（其上无更晚注册项）→ hidePopover（beforetoggle/toggle
@@ -8221,6 +8231,175 @@
     return __zw_dispatch_event(sel, type, detail);
   };
 
+  // 刀k501a（wptfyi-html）：select picker JS-observable 状态机核心——customizable
+  // select（HTML §4.10.8 picker state；R5233 popover 同构切片：状态机/伪类/事件先行，
+  // 渲染延迟 FIXME：::picker(select) 无盒，option 点击命中面归渲染流——R1679 option
+  // display:none 使 option 无 rect，click-on-option pick 本刀不实现（select-mouse
+  // pick/touch 子测仍红，挂 k501b/渲染协调））。状态存 `_zwSelPickerOpenState[key]`
+  //（_elKey 键域；k501a 面无移动钉面，sel 域键够用——moveBefore 保持挂 k501b）。
+  // dropdown 模式门＝非 multiple 且 size≤1（listbox 内联模式无 picker，既有
+  // R3254-K5 值移动臂不动）。 Appearance 门不可用：`appearance: base-select`
+  // css-parser parse_appearance 无该值（声明丢弃、计算恒 auto，crates/css-parser
+  // parse_extended_visual.rs）＝渲染流写面（规则 9 挂账）——本机按 dropdown 模式
+  // 通用启用（语料审计零绿面断言闭态 dropdown 方向键值移动，k501 钉面 P2F 审计）。
+  // https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-showpicker
+  globalThis._zwSelPickerOpenState = {};
+  globalThis._zwSelPickerMdownSupp = {};
+  // dropdown 模式判定（sel/handle 字符串域；代理域经 __zwSelector/__zwHandle 转入）。
+  globalThis._zwSelPickerIsDropdown = function (sel, handle) {
+    var tag = '';
+    try { tag = _zwTagFast(sel, handle); } catch (_e501tg) { tag = ''; }
+    if (tag !== 'SELECT') return false;
+    var hasAttr = function (name) {
+      if (handle && typeof __zw_has_attr_handle === 'function') {
+        try { return __zw_has_attr_handle(handle, name) === '1'; } catch (_e501ha) {}
+      }
+      if (sel && typeof __zw_has_attr === 'function') {
+        try { return __zw_has_attr(sel, name) === '1'; } catch (_e501hb) {}
+      }
+      return false;
+    };
+    if (hasAttr('multiple')) return false;
+    var sizeRaw = '';
+    if (handle && typeof __zw_get_attr_handle === 'function') {
+      try { sizeRaw = __zw_get_attr_handle(handle, 'size') || ''; } catch (_e501ga) {}
+    }
+    if (!sizeRaw && sel && typeof __zw_get_attr === 'function') {
+      try { sizeRaw = __zw_get_attr(sel, 'size') || ''; } catch (_e501gb) {}
+    }
+    var sizeN = parseInt(String(sizeRaw), 10);
+    if (!isNaN(sizeN) && sizeN > 1) return false;
+    return true;
+  };
+  // 开态查询（tag＋dropdown 门内才可能 open——闭态/异 tag 恒 false）。
+  globalThis._zwSelPickerIsOpen = function (sel, handle) {
+    var k = null;
+    try { k = _elKey(sel, handle); } catch (_e501k) { k = null; }
+    return k != null && !!globalThis._zwSelPickerOpenState[k]
+      && globalThis._zwSelPickerIsDropdown(sel, handle);
+  };
+  // 开合迁移动作（wantOpen=true 开（单开注册表——开 B 关 A，popover 互斥近似）；
+  // false 关（refocusEl 在场时焦点回 select——escape/light dismiss 回焦面））。
+  globalThis._zwSelPickerSetOpen = function (sel, handle, wantOpen, refocusEl) {
+    var k = null;
+    try { k = _elKey(sel, handle); } catch (_e501kc) { k = null; }
+    if (k == null) return;
+    if (!wantOpen || !globalThis._zwSelPickerIsDropdown(sel, handle)) {
+      var wasOpen = !!globalThis._zwSelPickerOpenState[k];
+      delete globalThis._zwSelPickerOpenState[k];
+      delete globalThis._zwSelPickerMdownSupp[k];
+      if (wasOpen && refocusEl && typeof refocusEl.focus === 'function') {
+        try { refocusEl.focus(); } catch (_e501fz) {}
+      }
+      return;
+    }
+    // 单开注册表：清他者（各键无残留副作用——状态值仅身份 ref，truthy 判定同布尔）。
+    for (var ok501 in globalThis._zwSelPickerOpenState) {
+      if (ok501 !== k) delete globalThis._zwSelPickerOpenState[ok501];
+    }
+    globalThis._zwSelPickerOpenState[k] = { s: sel || null, h: handle || null };
+    delete globalThis._zwSelPickerMdownSupp[k];
+  };
+  // target 是否落在 open-picker select 的 invoker subtree（inner button 子元素有盒
+  // 可命中——custombutton 形 click 落 BUTTON 须归 owner toggle 而非 light dismiss）。
+  globalThis._zwSelPickerContainsTarget = function (sel, handle, targetSel, targetHandle) {
+    var tk = null;
+    try { tk = _elKey(targetSel, targetHandle); } catch (_e501tc) { tk = null; }
+    if (tk == null) return false;
+    var k = null;
+    try { k = _elKey(sel, handle); } catch (_e501kd) { k = null; }
+    if (tk === k) return true;
+    var p = null;
+    try { p = targetHandle ? (typeof _makeProxy === 'function' ? _makeProxy(null, targetHandle) : null) : (targetSel ? document.querySelector(targetSel) : null); } catch (_e501tp) { p = null; }
+    var hops = 0;
+    while (p && p.nodeType === 1 && hops++ < 64) {
+      var ps = p.__zwSelector || null;
+      var ph = p.__zwHandle || null;
+      var pk = null;
+      try { pk = _elKey(ps, ph); } catch (_e501ke) { pk = null; }
+      if (pk != null && pk === k) return true;
+      try { p = p.parentNode; } catch (_e501pe) { p = null; }
+    }
+    return false;
+  };
+  // open-picker 的 owner select 代理（click toggle/light dismiss 共用——target 为
+  // SELECT 自身或其 invoker subtree 成员时上解）。
+  globalThis._zwSelPickerOwnerProxyOf = function (targetSel, targetHandle) {
+    var p = null;
+    try { p = targetHandle ? (typeof _makeProxy === 'function' ? _makeProxy(null, targetHandle) : null) : (targetSel ? document.querySelector(targetSel) : null); } catch (_e501op) { p = null; }
+    if (!p) return null;
+    var hops = 0;
+    while (p && p.nodeType === 1 && hops++ < 64) {
+      var ps = p.__zwSelector || null;
+      var ph = p.__zwHandle || null;
+      if (typeof globalThis._zwSelPickerIsOpen === 'function'
+          && globalThis._zwSelPickerIsOpen(ps, ph)) return p;
+      try { p = p.parentNode; } catch (_e501oe) { p = null; }
+    }
+    return null;
+  };
+  // click 目标解析：nearest ancestor-or-self dropdown 模式 SELECT（custombutton 形
+  // click 落 inner BUTTON 须上解到 select 才能归 toggle）。open 即关向、闭态即开向
+  //（suppress 位与方向选择由调用方判）。
+  globalThis._zwSelPickerClickResolve = function (targetSel, targetHandle) {
+    var p = null;
+    try { p = targetHandle ? (typeof _makeProxy === 'function' ? _makeProxy(null, targetHandle) : null) : (targetSel ? document.querySelector(targetSel) : null); } catch (_e501cr) { p = null; }
+    var hops = 0;
+    while (p && p.nodeType === 1 && hops++ < 64) {
+      var ps = p.__zwSelector || null;
+      var ph = p.__zwHandle || null;
+      if (typeof globalThis._zwSelPickerIsDropdown === 'function'
+          && globalThis._zwSelPickerIsDropdown(ps, ph)) return p;
+      try { p = p.parentNode; } catch (_e501cpe) { p = null; }
+    }
+    return null;
+  };
+  // light dismiss 全关（target 落 open-picker subtree 外时 mousedown 腿调用——
+  // 单开注册表恒 ≤1 open；不回焦 select：mousedown 焦点默认动作接管焦点面）。
+  globalThis._zwSelPickerLightDismissAll = function () {
+    var ks = Object.keys(globalThis._zwSelPickerOpenState);
+    for (var i = 0; i < ks.length; i++) {
+      delete globalThis._zwSelPickerOpenState[ks[i]];
+      delete globalThis._zwSelPickerMdownSupp[ks[i]];
+    }
+  };
+  // click toggle 决策（s432 指针臂与 R108 折叠宿主臂共用）：suppress 位消费跳过
+  //（mousedown preventDefault 吃 toggle 默认动作——events-2 两侧钉面：闭不开、开
+  // 不关）→ open 即关（二次点击关面）、闭态即开。custombutton 形 click 落 inner
+  // BUTTON 由 ClickResolve 上解归 owner select。
+  globalThis._zwSelPickerClickToggle = function (targetSel, targetHandle) {
+    var ck = globalThis._zwSelPickerClickResolve(targetSel, targetHandle);
+    if (!ck) return;
+    var cs = ck.__zwSelector || null;
+    var ch = ck.__zwHandle || null;
+    var ckey = (typeof _elKey === 'function') ? _elKey(cs, ch) : null;
+    if (ckey != null && globalThis._zwSelPickerMdownSupp[ckey]) {
+      delete globalThis._zwSelPickerMdownSupp[ckey];
+      return;
+    }
+    if (globalThis._zwSelPickerIsOpen(cs, ch)) globalThis._zwSelPickerSetOpen(cs, ch, false);
+    else globalThis._zwSelPickerSetOpen(cs, ch, true);
+  };
+  // ESC 关（`__zw_esc_dialog_cancel` 前置臂——runner ESC 主路不经
+  // `__zw_select_key_action`，回焦从注册表身份 ref 反解 select 代理）。无 open
+  // picker 返 false 落 popover/dialog 既有栈裁决。
+  globalThis._zwSelPickerEscClose = function () {
+    var ks = Object.keys(globalThis._zwSelPickerOpenState);
+    if (!ks.length) return false;
+    var st = globalThis._zwSelPickerOpenState[ks[0]];
+    delete globalThis._zwSelPickerOpenState[ks[0]];
+    delete globalThis._zwSelPickerMdownSupp[ks[0]];
+    var p = null;
+    try {
+      p = (st && st.h) ? (typeof _makeProxy === 'function' ? _makeProxy(null, st.h) : null)
+        : (st && st.s ? document.querySelector(st.s) : null);
+    } catch (_e501ec) { p = null; }
+    if (p && typeof p.focus === 'function') {
+      try { p.focus(); } catch (_e501ef) {}
+    }
+    return true;
+  };
+
   // R3254-K5（keyboard-default-actions goal M3 切片 1，2026-09-07）：select 键盘导航。
   // 焦点 SELECT 上 ArrowDown/ArrowUp/Home/End（未被 preventDefault）→ 移动选中项
   //（跳过 disabled、clamp 不回绕）；选中变化 → 派 input（bubbles、不可取消）+ change
@@ -8274,6 +8453,80 @@
       tgt2.dispatchEvent(new Event('input', { bubbles: true, cancelable: false, composed: true }));
       tgt2.dispatchEvent(new Event('change', { bubbles: true, cancelable: false }));
       return true;
+    }
+    // 刀k501a：select picker 键面（dropdown 模式，原生 select 语义收窄——方向键
+    // 闭态保持 R3254-K5 值移动，Space/Enter 开 picker）——OPTION 焦点上解（k501b
+    // option focus 后 activeElement 落 option，键路由归 owner select）＋picker
+    // 开合/提交迁移。consumed 返 true → runner 早退（隐式提交/InsertText 面跳过
+    // ——闭态 Enter 开 picker 不触发表单提交，keyboard-behavior enter-no-submit
+    // 钉面）。
+    var _k501El = el;
+    var _k501Tag = String(el.tagName).toUpperCase();
+    if (_k501Tag === 'OPTION') {
+      try { var _k501Own = el.closest('select'); } catch (_e501cl) { _k501Own = null; }
+      if (_k501Own) { _k501El = _k501Own; _k501Tag = 'SELECT'; }
+    }
+    if (_k501Tag === 'SELECT'
+        && typeof globalThis._zwSelPickerIsDropdown === 'function'
+        && globalThis._zwSelPickerIsDropdown(_k501El.__zwSelector || null, _k501El.__zwHandle || null)) {
+      var _k501Sel = _k501El.__zwSelector || null;
+      var _k501Hnd = _k501El.__zwHandle || null;
+      var _k501Open = false;
+      try { _k501Open = globalThis._zwSelPickerIsOpen(_k501Sel, _k501Hnd); } catch (_e501io) { _k501Open = false; }
+      if (_k501Open) {
+        // 开态：方向键/Home/End/PageUp/PageDown 吞键驻留（k501a 无 option 焦点导航
+        // ——k501b 接管；吞键防 R3254-K5 值移动臂误改值——「arrows should not change
+        // the selected value」钉面）。Enter/Space 提交选中项（值不变时仅关——events-2
+        // same-value 无事件钉面）；Escape 关＋回焦 select（runner ESC 主路走
+        // __zw_esc_dialog_cancel 优先臂，本臂兜直调形）。
+        if (key === 'Enter' || key === 'Space') {
+          var _k501Opts = _k501El.options;
+          if (_k501Opts && _k501Opts.length) {
+            var _k501Cur = _k501El.selectedIndex;
+            if (_k501Cur >= 0 && _k501Cur < _k501Opts.length) {
+              var _k501V = _k501Opts[_k501Cur].value;
+              if (_k501V == null || _k501V === '') _k501V = String(_k501Opts[_k501Cur].text || '');
+              if (_k501El.value !== _k501V) {
+                _k501El.value = _k501V;
+                _k501El.dispatchEvent(new Event('input', { bubbles: true, cancelable: false, composed: true }));
+                _k501El.dispatchEvent(new Event('change', { bubbles: true, cancelable: false }));
+              }
+            }
+          }
+          globalThis._zwSelPickerSetOpen(_k501Sel, _k501Hnd, false);
+          return true;
+        }
+        if (key === 'Escape') {
+          globalThis._zwSelPickerSetOpen(_k501Sel, _k501Hnd, false, _k501El);
+          return true;
+        }
+        if (key === 'ArrowDown' || key === 'ArrowUp' || key === 'ArrowLeft' || key === 'ArrowRight'
+            || key === 'Home' || key === 'End' || key === 'PageUp' || key === 'PageDown') {
+          return true;
+        }
+        return false;
+      }
+      // 闭态：Space/Enter → 开 picker（消费）——原生 dropdown select 语义（Chromium
+      // Win32：closed select 方向键移动选中项不开 picker、Space/Enter 开；钉面原案
+      // 「方向键开」与 input-change-event-properties.html 绿面冲突——plain select
+      // ArrowDown 值移动断言面在 weekly 全语义腿在账，k501a 勘误收窄，base-select
+      // appearance 门落 css-parser 渲染流挂账）。Home/End/方向键闭态保持 R3254-K5
+      // 值移动（穿透落下方既有臂）。mousedown-prevented suppress 位在位 → 本击不开
+      //（events-2 mousedown preventDefault 钉面）。
+      if (key === 'Space' || key === 'Enter') {
+        var _k501Sk = null;
+        try { _k501Sk = _elKey(_k501Sel, _k501Hnd); } catch (_e501ke2) { _k501Sk = null; }
+        if (_k501Sk != null && globalThis._zwSelPickerMdownSupp[_k501Sk]) {
+          delete globalThis._zwSelPickerMdownSupp[_k501Sk];
+          return true;
+        }
+        globalThis._zwSelPickerSetOpen(_k501Sel, _k501Hnd, true);
+        return true;
+      }
+      // 闭态非 Space/Enter（方向键/Home/End/PageUp/PageDown/可打印）→ 不消费，
+      // 穿透落下方 R3254-K5 值移动臂。此处不得 `return false` 整体退出本函数——
+      // runner 视未消费落滚动回退、select 值不动＝input-change-event-properties
+      // 「<select> pressing down arrow」绿面 P2F（drive63 ic-new-r1 实证）。
     }
     if (String(el.tagName).toUpperCase() !== 'SELECT') return false;
     var opts = el.options;
@@ -28980,6 +29233,62 @@
           _zwAnchorActivate(r145Handle ? null : sel, r145Handle || null);
         }
       } catch (_e154m) {}
+      // 刀k501a（wptfyi-html）：select picker click toggle——UA 指针 click（s432 同
+      // 门：pointerType 在场非键盘合成；synthetic click()/dispatchEvent 不经本函数
+      // ＝select-click-does-not-open-picker「synthetic 不触发」语义免费正确）nearest
+      // ancestor-or-self dropdown select（custombutton 形 click 落 inner BUTTON 上解
+      // 归 owner）：open → 关（二次点击关面）；闭态 → suppress 位消费跳过（mousedown
+      // preventDefault 吃 toggle 默认动作——events-2 两侧钉面：闭不开、开不关），否则
+      // 开。option 点击命中面归渲染流（display:none 无 rect，k501 钉面本刀不接）。
+      // https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element
+      if (typeof globalThis._zwSelPickerClickToggle === 'function') {
+        try { globalThis._zwSelPickerClickToggle(sel, r145Handle || null); } catch (_e501ck) {}
+      }
+    }
+    // 刀k501a：R108 折叠宿主 click（test_driver.click → runner click op →
+    // dispatch_action(Activate) 泛型协议，detail 无 pointerType——非 Actions 指针
+    // 序；drive63 probe 实证 s432 门 pointerType!=null 对 testdriver click 恒假）
+    // 同 toggle。键盘生成 click（pointerType ''、pointerId -1）被 == null 排除；
+    // 页面 dispatchEvent/click() 不经本站——synthetic 不触发语义保持。
+    // ①`__zwLblClickInProgress` 排除 R155/R4004 page-path label→control 转发窗口。
+    // ②R4008 宿主 label 转发排除（user_actions.rs：label click 派发完成后对
+    // associated control 递归 Activate——独立 eval、pointerType null、JS 重入闸
+    // 不置位，label2 stack 实证同形两次派发）：label 站点击（解析为 LABEL 且
+    // control 为 dropdown select）置 control 键 suppress，紧随 control 站点击
+    // 命中键即跳过 toggle 并清位（select-mouse-behavior「Clicking the label
+    // should focus the select button without opening」钉面）；键不符即清位正常
+    // toggle（R4008 中断残留一次即愈）。转发击自身语义（focus/input/change）
+    // 不受影响。
+    if (type === 'click' && ok && detail && detail.pointerType == null
+        && globalThis.__zwLblClickInProgress !== true) {
+      var _k501doT = true;
+      var _k501sup = globalThis.__zwSelFwdSuppressKey;
+      if (_k501sup != null) {
+        globalThis.__zwSelFwdSuppressKey = null;
+        var _k501te = null;
+        try { _k501te = sel ? document.querySelector(sel) : null; } catch (_e501sq) { _k501te = null; }
+        if (_k501te && typeof _elKey === 'function'
+            && _elKey(_k501te.__zwSelector || sel, _k501te.__zwHandle || null) === _k501sup) {
+          _k501doT = false;
+        }
+      }
+      if (_k501doT) {
+        try {
+          var _k501le = sel ? document.querySelector(sel) : null;
+          if (_k501le && String(_k501le.tagName).toUpperCase() === 'LABEL'
+              && typeof _zwLabeledControl === 'function') {
+            var _k501lc = _zwLabeledControl(_k501le.__zwSelector || sel, _k501le.__zwHandle || null);
+            if (_k501lc && typeof globalThis._zwSelPickerIsDropdown === 'function'
+                && globalThis._zwSelPickerIsDropdown(_k501lc.__zwSelector || null, _k501lc.__zwHandle || null)
+                && typeof _elKey === 'function') {
+              globalThis.__zwSelFwdSuppressKey = _elKey(_k501lc.__zwSelector || null, _k501lc.__zwHandle || null);
+            }
+          }
+        } catch (_e501lb) {}
+      }
+      if (_k501doT && typeof globalThis._zwSelPickerClickToggle === 'function') {
+        try { globalThis._zwSelPickerClickToggle(sel, r145Handle || null); } catch (_e501ck2) {}
+      }
     }
     // svg-compat-v2 B5：宿主派发通道（UA 合成事件——testdriver.click/runner
     // 输入链）绕过页面 dispatchEvent 与 part05 两通知面，派发尾补 eventbase
@@ -30964,6 +31273,24 @@
       } catch (_eMdPs109) {}
     }
     var mdownPrevented = __zw_dispatch_event(downEff, 'mousedown', { clientX: x || 0, clientY: y || 0, button: button, buttons: _zwButtonMask(button), _zwPseudoTarget: _zwMdPseudo }) === 'prevented';
+    // 刀k501a（wptfyi-html）：select picker mousedown 腿——light dismiss（target 不
+    // 落 open-picker select subtree 即关；自家 subtree 由 ClickResolve open 判定跳过
+    // ＝二次 click toggle「先关再被 light dismiss 重开」翻形防护，k501 钉面）＋
+    // suppress 位（mousedown preventDefault 在 nearest dropdown select 上→ click
+    // toggle 跳过开/关两向——events-2 两侧钉面）。
+    // https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element
+    if (typeof globalThis._zwSelPickerClickResolve === 'function') {
+      try {
+        var _k501Ld = globalThis._zwSelPickerClickResolve(downEff, null);
+        if (_k501Ld && mdownPrevented) {
+          var _k501LdK = _elKey(_k501Ld.__zwSelector || null, _k501Ld.__zwHandle || null);
+          if (_k501LdK != null) globalThis._zwSelPickerMdownSupp[_k501LdK] = true;
+        }
+        if (!_k501Ld || !globalThis._zwSelPickerIsOpen(_k501Ld.__zwSelector || null, _k501Ld.__zwHandle || null)) {
+          globalThis._zwSelPickerLightDismissAll();
+        }
+      } catch (_e501ld) {}
+    }
     // 尾簇 18：range input 按下取值默认动作（未被页面取消时）。
     if (!mdownPrevented && _zwIsRangeInput(downEff, null)) {
       _zwRangeApplyFromPoint(downEff, null, x, y);

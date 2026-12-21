@@ -52761,6 +52761,16 @@ return e;
               throw new (globalThis.DOMException || Error)("Failed to execute 'showPicker' on 'HTMLSelectElement': A user gesture is required.", 'NotAllowedError');
             }
             _zwTransientActive = false; // transient activation 消费（spec show the picker 步）
+            // 刀k501a（wptfyi-html）：dropdown 形真开——picker 开合状态机
+            //（part06 `_zwSelPickerSetOpen`，:open/:closed matches 由此可观测；
+            // multiple/size>1 listbox 形保持 no-op 不抛——既有 show-picker-multiple /
+            // show-picker-size 断言面）。picker 盒归渲染流（k501 钉面）。
+            // https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-showpicker
+            if (typeof globalThis._zwSelPickerIsDropdown === 'function'
+                && globalThis._zwSelPickerIsDropdown(sel, handle)
+                && typeof globalThis._zwSelPickerSetOpen === 'function') {
+              globalThis._zwSelPickerSetOpen(sel, handle, true);
+            }
             return undefined;
           };
         }
