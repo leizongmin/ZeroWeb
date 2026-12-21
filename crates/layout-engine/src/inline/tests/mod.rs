@@ -47,6 +47,8 @@ mod r5451_clamp_hang_realign_tests;
 /// R5453：clamp realign ellipsis advance 度量源 = 容器 face（真面/estimate 分派），driving block-ellipsis-032。
 mod r5453_clamp_ellipsis_container_font_tests;
 
+/// k38363：line-break 档位行首禁断粘合（css-text-3 §5.3）。
+mod k38363_lb_grade_forbid_tests;
 /// R5454：clamp justify realign ellipsis 计入分配项（gap_count = kept_count）+ 线尾旗标，driving block-ellipsis-032 box3。
 mod r5454_clamp_justify_ellipsis_item_tests;
 /// R5469：fit 门断行新行首词放不下 float 缩短带下绕（CSS2 §9.5 rule 8，c5525-fltmrgn-000）。

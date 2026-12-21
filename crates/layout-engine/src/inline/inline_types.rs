@@ -752,6 +752,58 @@ pub(crate) fn is_uax14_lb13_ex(ch: char) -> bool {
     ch == '\u{0021}'
 }
 
+/// LBGRADE face 判别字面（电池 FM 门 rodata 探针，`#[used]` 防链接裁除——先例
+/// UAX14BA_FACE_MARKER / BASPGLWJ_FACE_MARKER）。
+#[used]
+static LBGRADE_FACE_MARKER: &str = "LB grade start-forbid chars";
+
+/// k38363：line-break 档位**行首禁断**字符集——css-text-3 §5.3
+/// [#line-break-property]：strict 档在 UAX14 默认禁则之上追加
+/// 「conditional Japanese starters（小假名/促音/长音/半角小假名系）行首禁断」
+/// 与「破折号类（WAVE DASH/片假名双连字符）行首禁断」，语言无关
+///（i18ref strict 页 assert「the language being chinese makes no difference」）。
+/// 成员表取自语料页 css-text-line-break-{ja,zh,de,cj}-cj-strict.html charlist
+/// 全集（51）＋ hyphens-strict（2）；loose/normal 页（同字符集）期望可断＝
+/// 本表仅在 strict 门生效。EAW A/F/W 门与完整 UAX14 pair table FIXME(k38363-B)
+/// 另刀；本谓词只做行首禁断粘合（断点机会过滤），不改 advance。
+/// https://drafts.csswg.org/css-text-3/#line-break-property
+pub(crate) fn is_lb_start_forbidden_strict(ch: char) -> bool {
+    matches!(ch,
+        // 平假名小书系＋促音っ＋拗音ゃゅょ＋小わ（UAX14 JL/J2 条件起始符）
+        '\u{3041}' | '\u{3043}' | '\u{3045}' | '\u{3047}' | '\u{3049}'
+        | '\u{3063}' | '\u{3083}' | '\u{3085}' | '\u{3087}' | '\u{308E}'
+        | '\u{3095}' | '\u{3096}'
+        // 片假名小书系＋小ヶ小ケ
+        | '\u{30A1}' | '\u{30A3}' | '\u{30A5}' | '\u{30A7}' | '\u{30A9}'
+        | '\u{30C3}' | '\u{30E3}' | '\u{30E5}' | '\u{30E7}' | '\u{30EE}'
+        | '\u{30F5}' | '\u{30F6}'
+        // 长音符号ー（strict 档行首禁）
+        | '\u{30FC}'
+        // KATAKANA PHONETIC EXTENSIONS 小书系（31F0..31FF 全段）
+        | '\u{31F0}'..='\u{31FF}'
+        // 半角片假名小书系＋半角长音
+        | '\u{FF67}'..='\u{FF70}'
+        // 破折号类：WAVE DASH / 片假名-平假名双连字符（hyphens-strict 页）
+        | '\u{301C}' | '\u{30A0}'
+    )
+}
+
+/// k38363：line-break **normal 档**行首禁断字符集（loose 放行）——
+/// css-text-3 §5.3：normal 档禁断 IN（inseparable，两点/三点省略号系）与
+/// iteration marks（叠字符号々〻ゝゞヽヾ）行首；loose 档放行（i18ref
+/// in/iteration 族 loose 页全绿、normal/strict 页全红矩阵实证）。
+/// https://drafts.csswg.org/css-text-3/#line-break-property
+pub(crate) fn is_lb_start_forbidden_normal(ch: char) -> bool {
+    matches!(
+        ch,
+        // IN 类：ONE DOT LEADER / TWO DOT LEADER / HORIZONTAL ELLIPSIS /
+        // MIDLINE HORIZONTAL ELLIPSIS / PRESENTATION FORM FOR VERTICAL SIX DOT LEADER
+        '\u{2024}' | '\u{2025}' | '\u{2026}' | '\u{22EF}' | '\u{FE19}'
+        // iteration marks：々 〻 ゝ ゞ ヽ ヾ
+        | '\u{3005}' | '\u{303B}' | '\u{309D}' | '\u{309E}' | '\u{30FD}' | '\u{30FE}'
+    )
+}
+
 /// CSS word-break 行为 — 控制单词内的断行规则。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WordBreakMode {

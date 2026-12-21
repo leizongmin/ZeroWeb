@@ -132,6 +132,16 @@ pub(super) fn uax14_ba_break() -> bool {
     selected(*VALUE, || default_on("ZW_UAX14_BA_BREAK"))
 }
 
+/// k38363（css-text-3 §5.3）：line-break 档位行首禁断——strict 档小假名起始符/
+/// 破折号系（is_lb_start_forbidden_strict）、normal 档 IN/iteration 系
+///（is_lb_start_forbidden_normal）在 CJK 子分词臂做禁断粘合（禁断对两端并入
+/// 同一词元＝对内无断点机会，advance 无注入）。Auto/loose 零影响。default-on；
+/// `ZW_LB_GRADE_FORBID=0` 回退无禁断旧行为。
+pub(super) fn lb_grade_forbid() -> bool {
+    static VALUE: LazyLock<bool> = LazyLock::new(|| default_on("ZW_LB_GRADE_FORBID"));
+    selected(*VALUE, || default_on("ZW_LB_GRADE_FORBID"))
+}
+
 /// R5161（css-text-3 §5.2 / UAX#14）：跨 run 词中拼接边界无软换行机会——
 /// `PASS<span>FAIL</span>` 的 S|F 边界（无空白相邻的字母对）不构成断点，FAIL 随前词
 /// 横向溢出而非折行（旧实现逐 run 独立断行，4ch 容器内 FAIL 误折第 2 行红底外露，

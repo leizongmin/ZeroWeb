@@ -174,6 +174,12 @@ pub struct InlineFormattingContext {
     pub balance: bool,
     /// CSS word-break 行为。
     pub word_break: WordBreakMode,
+    /// k38363：容器级 line-break 档位（css-text-3 §5.3）——styles 填值块注入，
+    /// CJK 子分词臂消费做行首禁断粘合（strict 档小假名起始符/破折号系、
+    /// normal 档 IN/iteration 系）。Auto/loose＝无禁断（旧行为）。
+    /// FIXME(k38363-B)：run 级 line-break 与 lang 门（PO/PR/CPM 禁断的 CJ
+    /// 语言限定）另刀。
+    pub line_break: zero_style_system::property::types::LineBreakValue,
     /// CSS text-autospace 行为（CSS Text 4 §8，表意文字与字母/数字间 0.125em 间距）。
     /// IFC 级（容器样式），默认 `NoAutospace`（零回归）。
     pub text_autospace: TextAutospaceValue,
@@ -552,6 +558,7 @@ impl InlineFormattingContext {
             break_at_newline: false,
             balance: false,
             word_break: WordBreakMode::default(),
+            line_break: zero_style_system::property::types::LineBreakValue::Auto,
             text_autospace: TextAutospaceValue::NoAutospace,
             text_indent: 0.0,
             tab_size: DEFAULT_TAB_SIZE,
@@ -1447,6 +1454,9 @@ impl InlineFormattingContext {
             // R5453：容器 face id 同点捕获（weight-aware，同 `font_id_for_style`
             // 语义）——clamp realign ellipsis advance 度量源，见字段文档。
             self.container_font_id = self.font_id_for_style(Some(style));
+            // k38363：容器级 line-break 档位注入（strict/normal 驱动 CJK 子分词
+            // 禁断粘合；Auto/loose 无禁断）。styles 空的 Path B 重建回落 Auto。
+            self.line_break = style.line_break.clone();
             self.plaintext_auto_align = matches!(style.unicode_bidi, zero_style_system::UnicodeBidiValue::Plaintext)
                 && matches!(
                     style.text_align,
@@ -3672,17 +3682,52 @@ impl InlineFormattingContext {
                             result.push(std::mem::take(&mut current_latin));
                         }
                     } else if is_per_char_break_script(ch) {
-                        // 先推入累积的拉丁字符（cjk_contiguous 时不加尾部空格——连续）
-                        if !current_latin.is_empty() {
-                            if cjk_contiguous {
-                                result.push(current_latin.clone());
-                            } else {
-                                result.push(format!("{current_latin} "));
+                        // k38363：line-break 档位行首禁断（css-text-3 §5.3）——
+                        // 禁断对两端并入同一词元＝对内无断点机会。三态：
+                        // ①后继命中禁断表→本字符挂起粘入累积（与后继同词元）；
+                        // ②本字符命中禁断表且前导累积在挂（行首禁断＝表内字符
+                        //   与任何前邻禁断）→继续粘入；③否则先 flush 累积再独立
+                        // 成词元。advance 无注入（同词元整体测量＝逐字测量和）。
+                        // strict 档含 normal 面（禁断集单调）；Auto/loose 零影响。
+                        // FIXME(k38363-B)：step-1 词界（空格段）后的表内词首字
+                        // 仍可落行首（跨词粘合）；run 级 line-break 与 lang 门
+                        //（PO/PR/CPM 禁断的 CJ 语言限定）另刀。
+                        let forbid_gate = runtime_flags::lb_grade_forbid()
+                            && !matches!(
+                                self.line_break,
+                                zero_style_system::property::types::LineBreakValue::Auto
+                                    | zero_style_system::property::types::LineBreakValue::Loose
+                            );
+                        let next_forbidden = forbid_gate
+                            && word_chars.peek().is_some_and(|&next| match self.line_break {
+                                zero_style_system::property::types::LineBreakValue::Strict => {
+                                    is_lb_start_forbidden_strict(next) || is_lb_start_forbidden_normal(next)
+                                }
+                                _ => is_lb_start_forbidden_normal(next),
+                            });
+                        let ch_glues_prev = forbid_gate
+                            && !current_latin.is_empty()
+                            && match self.line_break {
+                                zero_style_system::property::types::LineBreakValue::Strict => {
+                                    is_lb_start_forbidden_strict(ch) || is_lb_start_forbidden_normal(ch)
+                                }
+                                _ => is_lb_start_forbidden_normal(ch),
+                            };
+                        if next_forbidden || ch_glues_prev {
+                            current_latin.push(ch);
+                        } else {
+                            // 先推入累积的拉丁字符（cjk_contiguous 时不加尾部空格——连续）
+                            if !current_latin.is_empty() {
+                                if cjk_contiguous {
+                                    result.push(current_latin.clone());
+                                } else {
+                                    result.push(format!("{current_latin} "));
+                                }
+                                current_latin.clear();
                             }
-                            current_latin.clear();
+                            // CJK / R645 SEA 字符单独作为"单词"（不带尾部空格，不需要词间距）
+                            result.push(ch.to_string());
                         }
-                        // CJK / R645 SEA 字符单独作为"单词"（不带尾部空格，不需要词间距）
-                        result.push(ch.to_string());
                     } else {
                         current_latin.push(ch);
                     }
