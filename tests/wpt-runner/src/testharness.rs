@@ -14963,6 +14963,10 @@ for(var i=0;i<all.length;i++){{var e=all[i];\
 var r=_zwR213(e);if(!r)continue;\
 if(r&&r.width>0&&r.height>0&&px>=r.left&&px<=r.right&&py>=r.top&&py<=r.bottom){{\
 if(globalThis._zwDialogModalFocusGateOk&&!globalThis._zwDialogModalFocusGateOk(e))continue;\
+// 刀k497（wptfyi-html）：closed popover 子树幻影 rect 不参与命中（spec hit-testing
+// 跳过 not rendered 子树；UA 隐藏规则不在级联，part06 `_zwPvSubtreeHiddenEl`
+// 祖先 walk 同款门——menuitem-activate toggle-menu 二级开单 up 点夺走根因）。
+if(globalThis._zwPvSubtreeHiddenEl&&globalThis._zwPvSubtreeHiddenEl(e))continue;
 var a=r.width*r.height;\
 if(a<=bestArea||(best&&e.contains&&e!==best&&best.contains(e))){{\
 if(a<bestArea)bestArea=a;best=e;}}}}}}\

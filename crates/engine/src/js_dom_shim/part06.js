@@ -29671,6 +29671,30 @@
   // 「Dialog becomes inert dynamically」）。
   // https://drafts.csswg.org/css-scroll-to-top-anchor/#hit-testing 之几何近似：
   // spec hit-testing 依赖渲染树 z 序，headless 近似以最小包含盒代之。
+  // 刀k497（wptfyi-html）：命中环 popover 隐藏态门（元素对象祖先 walk）。spec
+  // hit-testing 跳过 not rendered 子树；UA `[popover]:not(:popover-open)
+  // { display:none }` 不在引擎级联（刀168 FIXME 挂账），closed popover 子孙经
+  // 布局真值盒持幻影 rect 参与命中——menuitem-activate toggle-menu 二级开单：
+  // closed popoverwithmenu 内按钮幻影 208x24 夺走 up 点命中（submenu 开单后
+  // openSubMenu 行盒撑满 784 宽，面积 14112>4992 落败，zz-k497-ring 探针定谳）。
+  // 候选 rect 含命中点后才付费（量级：每次命中环调用个位数候选 × 祖先链 has-attr
+  // O(1) 查）；showing 态 `_zwTopLayer` 早退零 wire。非 popover 祖先链走满
+  //（menulist 隐式 popover 无内容属性不经 `_zwReadPopover`，其顶层闭态子树不入
+  // 本门——FIXME(spec)：随 menulist 资格域或 UA 级联承接一并收口）。UA 级联域
+  // 承接（布局真值盒消失）后本门自然恒 false 化零 wire。
+  // https://drafts.csswg.org/cssom-view-1/#hit-testing
+  // https://html.spec.whatwg.org/multipage/rendering.html#is-rendered-with-popover-hiding-style
+  globalThis._zwPvSubtreeHiddenEl = function (el) {
+    try {
+      if (typeof _zwPvHiddenByState !== 'function') return false;
+      var cur = el, guard = 0;
+      while (cur && guard++ < 24) {
+        if (_zwPvHiddenByState(cur.__zwSelector || '', cur.__zwHandle || null)) return true;
+        cur = cur.parentElement;
+      }
+    } catch (_ePvSh) {}
+    return false;
+  };
   var _zwEfpHitSel = function (x, y) {
     try {
       if (typeof document === 'undefined' || !document.querySelectorAll) return null;
@@ -29689,6 +29713,7 @@
             if (_efpTag === 'svg' && !_zwSvgRootBorderRadiusClip(el, x - r.left, y - r.top, r.width, r.height, true, [])) {
               continue;
             }
+            if (_zwPvSubtreeHiddenEl(el)) continue;
             var area = r.width * r.height;
             if (area < bestArea) {
               bestArea = area;
@@ -29749,6 +29774,7 @@
         if (!el.getBoundingClientRect) continue;
         var r = el.getBoundingClientRect();
         if (r && r.width > 0 && r.height > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+          if (_zwPvSubtreeHiddenEl(el)) continue;
           var area = r.width * r.height;
           if (area < bestArea) {
             bestArea = area;

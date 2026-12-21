@@ -4897,6 +4897,20 @@
       if (vis === 'hidden' || vis === 'collapse') return false;
     }
     // display（不继承——元素或任一祖先 none）+ opacity（不继承——任一祖先 0）。遍历祖先链。
+    // 刀k497（wptfyi-html）：UA popover hiding 态等价门。spec 算法步 ①「display:none 在
+    // 元素或任一祖先 → not rendered」对 closed popover 子孙同样成立（UA 规则
+    // `[popover]:not(:popover-open) { display:none }` 作用于 popover 容器，子孙经祖先
+    // 隐藏），但宿主 `__zw_get_computed_style` 读布局真值（UA 规则不在引擎级联，刀168
+    // FIXME(spec) 挂账）→ closed popover 子孙经宿主链读 display 非 none → 假阳性可见
+    //（menuitem-activate 二级开单：runner 命中环以 checkVisibility 验候选，closed
+    // popoverwithmenu 内按钮假阳性入选并夺走 up 点命中——menuitem-activate
+    // toggle-menu 二级开单失败根因）。此处逐祖先补 `_zwPvHiddenByState` 门（刀168
+    // showing 态真值源，含 dialog[open] 豁免与作者覆盖近似臂）——语义与宿主 UA 规则
+    // 落地后一致，UA 级联域承接时本门自然恒 false 化零 wire。非 popover 祖先早退
+    //（has-attr O(1) 查）量级同臂内既有 gCS 通道 wire 调用。
+    // https://drafts.csswg.org/cssom-view-1/#dom-element-checkvisibility
+    // https://html.spec.whatwg.org/multipage/rendering.html#is-rendered-with-popover-hiding-style
+    var _cvPvGate = typeof _zwPvHiddenByState === 'function';
     var cur = sel;
     while (cur) {
       if (hasCS) {
@@ -4906,6 +4920,9 @@
           var op = __zw_get_computed_style(cur, 'opacity');
           if (parseFloat(op) === 0) return false;
         }
+      }
+      if (_cvPvGate) {
+        try { if (_zwPvHiddenByState(cur)) return false; } catch (_eK497cv) {}
       }
       try { cur = __zw_parent(cur); } catch (_e) { cur = ''; }
       if (!cur) break;
