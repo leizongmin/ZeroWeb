@@ -1295,3 +1295,8 @@ mod rk517_stretch_contribution_pin;
 /// → item 交叉拉伸/% 高/ar 传递 main 尺寸（css-sizing-4 + css-grid-1
 /// §grid-item-sizing + css-flexbox-1 §algo-main-item）。
 mod rk518_stretch_flex_grid_item_pin;
+
+/// rk519 刀⑲ flex 容器主轴 intrinsic 测量探针——§9.9.1.1 Ideal Algorithm（desired
+/// flex fraction 线内取最大）＋§9.9.3 item 贡献＋§4.5 automatic minimum 地板＋min_mode
+/// 线程化分离（css-flexbox-1 §9.9）。
+mod rk519_flex_container_intrinsic_pin;

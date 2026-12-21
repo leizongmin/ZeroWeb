@@ -1415,9 +1415,9 @@ pub(crate) fn shrink_inline_blocks_to_content(
                         s.flex_direction,
                         FlexDirectionValue::Column | FlexDirectionValue::ColumnReverse
                     ) {
-                        crate::intrinsic_sizing::flex_column_intrinsic_width(box_node, doc, styles)
+                        crate::intrinsic_sizing::flex_column_intrinsic_width(box_node, doc, styles, false)
                     } else {
-                        crate::intrinsic_sizing::flex_row_intrinsic_width(box_node, doc, styles)
+                        crate::intrinsic_sizing::flex_row_intrinsic_width(box_node, doc, styles, false)
                     }
                 });
                 flex_intrinsic.unwrap_or(0.0)

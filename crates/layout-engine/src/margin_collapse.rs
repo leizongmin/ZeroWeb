@@ -59,6 +59,14 @@ pub fn establishes_bfc(box_node: &LayoutBox) -> bool {
         return true;
     }
 
+    // R-k520：flex item / grid item 建立独立格式化上下文（css-flexbox-1 §4、
+    // css-grid-1 §6）——item 内浮动与外层隔离、margin 折叠不穿透 item 边界。
+    // flex-container-min-content-001：body grid 的 0×0 item 内 float 泄漏共享
+    // 上下文触发回避级联（同上下文前序 float 带透传），chromium 逐 item 独立。
+    if box_node.is_flex_grid_item {
+        return true;
+    }
+
     // 孤立 table-internal 元素（无 table 父级）→ CSS Tables §2.4 应生成匿名 table
     // 包装盒，该匿名 table 建立 BFC。此处近似：标记为 is_anon_table_root 的元素
     // 视为匿名 table，建立 BFC（隔离 margin 折叠 + 包含浮动）。

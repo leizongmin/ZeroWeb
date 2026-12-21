@@ -327,6 +327,13 @@ impl LayoutEngine {
             let mincontent_block = std::env::var("ZW_MINCONTENT_BLOCK").as_deref() != Ok("0")
                 && matches!(s.width, LengthValue::MinContent)
                 && (is_block || is_inline_block);
+            // 刀⑲（css-sizing-3 §5.1 + css-flexbox-1 §9.9.1）：flex 容器自身 width:min-content
+            // 走真 min-content 测量——行容器 = §9.9.1.1 min 分支（最大 min-content 贡献），
+            // 列容器 = 交叉轴逐子 min。此前 flex 不在 mincontent_block gate（is_block||
+            // is_inline_block）内、恒测 max-content 近似（flex-container-min-content-001）。
+            // float + width:auto 的 shrink-to-fit 语境（is_auto_float）与 max/fit-content
+            // 保持 max-content 口径。grid 不动（R5040 min_mode 走既有独立路径）。
+            let flex_min_mode = matches!(s.width, LengthValue::MinContent);
             let fitcontent_block = is_block && fitcontent_clamp.is_some();
             if is_block
                 && !matches!(s.width, LengthValue::MaxContent)
@@ -373,9 +380,9 @@ impl LayoutEngine {
                 s.flex_direction,
                 FlexDirectionValue::Column | FlexDirectionValue::ColumnReverse
             ) {
-                crate::intrinsic_sizing::flex_column_intrinsic_width(b, doc, styles)
+                crate::intrinsic_sizing::flex_column_intrinsic_width(b, doc, styles, flex_min_mode)
             } else {
-                crate::intrinsic_sizing::flex_row_intrinsic_width(b, doc, styles)
+                crate::intrinsic_sizing::flex_row_intrinsic_width(b, doc, styles, flex_min_mode)
             };
             let intrinsic = match intrinsic {
                 Some(v) => v,

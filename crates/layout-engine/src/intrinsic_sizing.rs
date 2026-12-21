@@ -13,8 +13,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use zero_css_parser::values::{
-    BoxSizingValue, ClearValue, DisplayValue, FlexDirectionValue, FloatValue, LengthValue, OverflowValue,
-    VisibilityValue,
+    BoxSizingValue, ClearValue, DisplayValue, FlexDirectionValue, FlexWrapValue, FloatValue, LengthValue,
+    OverflowValue, VisibilityValue,
 };
 use zero_dom::{Document, NodeId};
 use zero_style_system::ComputedStyle;
@@ -730,9 +730,9 @@ fn box_content_max_width_inner(
                     s.flex_direction,
                     FlexDirectionValue::Column | FlexDirectionValue::ColumnReverse
                 ) {
-                    flex_column_intrinsic_width(box_node, doc, styles)
+                    flex_column_intrinsic_width(box_node, doc, styles, false)
                 } else {
-                    flex_row_intrinsic_width(box_node, doc, styles)
+                    flex_row_intrinsic_width(box_node, doc, styles, false)
                 };
                 if let Some(w) = base {
                     return w;
@@ -2153,9 +2153,9 @@ fn block_intrinsic_width_ex(
                         s.flex_direction,
                         FlexDirectionValue::Column | FlexDirectionValue::ColumnReverse
                     ) {
-                        flex_column_intrinsic_width(child, doc, styles)
+                        flex_column_intrinsic_width(child, doc, styles, min_mode)
                     } else {
-                        flex_row_intrinsic_width(child, doc, styles)
+                        flex_row_intrinsic_width(child, doc, styles, min_mode)
                     };
                     base.unwrap_or(0.0)
                 }
@@ -3802,31 +3802,42 @@ pub(crate) fn flex_item_base_size(
         return v + frame;
     }
     // 2.5 R1015/R1017：aspect-ratio transferred-size——width:auto + aspect_ratio + definite main。
-    // main 来源优先级：(a) item 自身 height Px；(b) item min-height Px 地板；(c) R1017 container-
-    // stretch cross（容器 definite height Px 拉伸 item，如 inline-flex height:100px；经
-    // shrink_inline_blocks_to_content IFC 路径调用，绕过 R1016 的 taffy gate 墙）。
-    if let Some(s) = style
-        && matches!(s.width, LengthValue::Auto)
-        && let Some(ratio) = s.aspect_ratio.filter(|&r| r > 0.0)
-    {
-        let main = resolve_intrinsic_real_length(&s.height, s)
-            .map(|m| clamp_transferred_main(s, m))
-            .or_else(|| resolve_intrinsic_real_length(&s.min_height, s))
-            .or(container_cross);
-        if let Some(main) = main {
-            // k236/R5951：共享契约改返 content 宽——本函数返回 border-box 贡献（见顶部
-            // doc），恰加一次水平 frame；kill-switch 回退旧径不加。
-            let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
-            let transferred = aspect_ratio_transferred_width(s, box_node, main, ratio);
-            return if std::env::var("ZW_K5951").as_deref() != Ok("0") {
-                transferred + frame
-            } else {
-                transferred
-            };
-        }
+    if let Some(v) = flex_item_ar_transferred_bb(box_node, style, container_cross) {
+        return v;
     }
     // 3. 内容 max-content（Round C：含纯文本 item 的文本宽度）
     box_content_max_width(box_node, doc, styles)
+}
+
+/// R1015/R1017 transferred-width 臂抽取（css-sizing-4 §4.1 transferred size）：
+/// width:auto + aspect_ratio + definite main 时返回 transferred 宽（border-box 契约）。
+/// main 来源优先级：(a) item 自身 height Px；(b) item min-height Px 地板；(c) R1017
+/// container-stretch cross（容器 definite height Px 拉伸 item，如 inline-flex
+/// height:100px；经 shrink_inline_blocks_to_content IFC 路径调用，绕过 R1016 的
+/// taffy gate 墙）。k236/R5951：共享契约返 content 宽 + 一次水平 frame；kill-switch
+/// 回退旧径不加。flex_item_base_size 2.5 与列容器 cross 贡献臂共用。
+fn flex_item_ar_transferred_bb(
+    box_node: &LayoutBox,
+    style: Option<&ComputedStyle>,
+    container_cross: Option<f32>,
+) -> Option<f32> {
+    let s = style?;
+    if !matches!(s.width, LengthValue::Auto) {
+        return None;
+    }
+    let ratio = s.aspect_ratio.filter(|&r| r > 0.0)?;
+    let main = resolve_intrinsic_real_length(&s.height, s)
+        .map(|m| clamp_transferred_main(s, m))
+        .or_else(|| resolve_intrinsic_real_length(&s.min_height, s))
+        .or(container_cross)?;
+    // k236/R5951：共享契约改返 content 宽——调用方恰加一次水平 frame；kill-switch 回退旧径不加。
+    let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
+    let transferred = aspect_ratio_transferred_width(s, box_node, main, ratio);
+    if std::env::var("ZW_K5951").as_deref() != Ok("0") {
+        Some(transferred + frame)
+    } else {
+        Some(transferred)
+    }
 }
 
 /// R1015：aspect-ratio transferred width（非替换 item）。`main` = item definite main-size（height）
@@ -3871,15 +3882,54 @@ fn clamp_transferred_main(s: &ComputedStyle, main: f32) -> f32 {
     main.max(min_h.unwrap_or(0.0)).min(max_h.unwrap_or(f32::MAX))
 }
 
-/// 计算一个**水平 flex 行容器**的固有宽度（max-content 主尺寸）。
-///
-/// = Σ flex item base size + item margins + gaps + 容器水平 padding/border。
+/// css-flexbox-1 §9.9.3：flex item 主轴 intrinsic size 贡献（border-box，不含 margin）。
+/// = larger of outer min/max-content size 与 outer preferred size（width 定值时），先按
+/// 非 growable（grow=0）cap 于 flex base size、再按非 shrinkable（shrink=0）floor 于
+/// flex base size，末钳 §10.4 显式 min/max main size（max cap → min floor 序）。
+/// §4.5 automatic minimum 不入本贡献——intrinsic 查询面 Chromium 不做 content
+/// suggestion 地板（flex-container-max-content-001 case13/14 ref = base 12+margin 10
+/// = 22，无 min-content 托起；automatic minimum 只入布局期 §9.7 hypothetical）。
+/// `content_bb` 由调用方按测量模式预解析（content-only 口径——own definite width 不
+/// 抬升文本 walk 压制，preferred 由本式 pref 项单独承担，css-sizing-3 §5.1 内容基）。
+fn flex_item_intrinsic_contribution_bb(
+    child: &LayoutBox,
+    cs: Option<&ComputedStyle>,
+    content_bb: f32,
+    base_bb: f32,
+    grow: f32,
+    shrink: f32,
+) -> f32 {
+    let frame = child.padding_left + child.padding_right + child.border_left + child.border_right;
+    let pref_bb = cs
+        .and_then(|s| resolve_intrinsic_real_length(&s.width, s))
+        .map(|w| w + frame);
+    let mut contrib = pref_bb.map_or(content_bb, |p| p.max(content_bb));
+    if grow == 0.0 {
+        contrib = contrib.min(base_bb); // cap：not growable
+    }
+    if shrink == 0.0 {
+        contrib = contrib.max(base_bb); // floor：not shrinkable
+    }
+    if let Some(s) = cs {
+        contrib = clamp_used_width_cross_constraints(s, frame, contrib);
+    }
+    contrib
+}
+
+/// 计算一个**水平 flex 行容器**的固有宽度（css-flexbox-1 §9.9.1 主轴 intrinsic main
+/// size，§9.9.1.1 Ideal Algorithm——issue 7189 修正版：逐 item desired flex fraction
+/// （主轴贡献−外 flex base）按 grow ≥1 除/×grow、负则除 scaled flex shrink；线内取
+/// 最大 fraction；Σ 因子 <1 时修正；item = base + 因子×fraction 再钳 max floored by
+/// min（含 §4.5 automatic minimum 地板）。`min_mode` 用 min-content 贡献替代
+/// max-content（单行容器 min-content 同算法；§9.9.1.3 multi-line = 最大贡献）。
+/// collapsed item 保持 R1840 strut 臂直加不入 fraction 竞争。
 /// 仅对 `display:flex`/`inline-flex` 且主轴为水平（flex-direction: row/row-reverse）的容器有意义。
 /// 返回 None 表示无法确定（如无流内 item）。
 pub(crate) fn flex_row_intrinsic_width(
     box_node: &LayoutBox,
     doc: &Document,
     styles: &HashMap<NodeId, ComputedStyle>,
+    min_mode: bool,
 ) -> Option<f32> {
     // R1017：容器 definite cross（height Px）作 item stretch 源——item 无自身 main 时，
     // width = container_content_height × ratio（inline-flex height:100px + item aspect-ratio:1/1）。
@@ -3907,8 +3957,21 @@ pub(crate) fn flex_row_intrinsic_width(
                 (resolved > 0.0).then_some(resolved)
             }
         });
-    let mut sum = 0.0f32;
-    let mut count = 0usize;
+    let wraps = matches!(
+        box_node.node_id.and_then(|id| styles.get(&id)).map(|s| &s.flex_wrap),
+        Some(FlexWrapValue::Wrap | FlexWrapValue::WrapReverse)
+    );
+    struct RowItem {
+        base_bb: f32,
+        contrib_bb: f32,
+        ml: f32,
+        mr: f32,
+        grow: f32,
+        scaled_shrink: f32,
+        frame: f32,
+        node_id: Option<NodeId>,
+    }
+    let mut items: Vec<RowItem> = Vec::new();
     for child in &box_node.children {
         if child.is_absolute || child.is_fixed {
             continue;
@@ -3919,18 +3982,56 @@ pub(crate) fn flex_row_intrinsic_width(
             .and_then(|id| styles.get(&id))
             .map(|s| !matches!(s.display, DisplayValue::None | DisplayValue::Contents))
             .unwrap_or(true);
-        if is_item && child.is_block_level {
-            count += 1;
-            // R5513（css-sizing-3 #intrinsic-sizes + csswg #823066，同 R4136 口径）：item
-            // margin 的 Calc(P%±Npx) 形固有测量只取 px 部分——convert 层剥离 px 偏移
-            //（convert_length_to_lpa 注），post-taffy margin_* 的 % 分量在 intrinsic 语境
-            // 无基准解析为 0，裸读丢失 `calc(10% + 100px)` 的 100px（calc-margins-flex：
-            // 容器 min-content 测 0 塌缩，绿面整缺）。
-            let (ml, mr) = intrinsic_margin_contribution(child, styles);
-            sum += flex_item_base_size(child, doc, styles, container_cross) + ml + mr;
+        if !(is_item && child.is_block_level) {
+            continue;
         }
+        // R5513（css-sizing-3 #intrinsic-sizes + csswg #823066，同 R4136 口径）：item
+        // margin 的 Calc(P%±Npx) 形固有测量只取 px 部分——convert 层剥离 px 偏移
+        //（convert_length_to_lpa 注），post-taffy margin_* 的 % 分量在 intrinsic 语境
+        // 无基准解析为 0，裸读丢失 `calc(10% + 100px)` 的 100px（calc-margins-flex：
+        // 容器 min-content 测 0 塌缩，绿面整缺）。
+        let (ml, mr) = intrinsic_margin_contribution(child, styles);
+        let base_bb = flex_item_base_size(child, doc, styles, container_cross);
+        let collapsed = child
+            .node_id
+            .and_then(|id| styles.get(&id))
+            .map(|s| matches!(s.visibility, VisibilityValue::Collapse))
+            .unwrap_or(false);
+        // FIXME(css-flexbox-1 §9.2.2.3)：flex basis 为 content/依赖可用空间时，min-content
+        // 约束下 flex base size 应按该约束测量（本函数 arm 3 恒 max-content）——单 item
+        // 格 fraction 机制收敛到同一值，多 item 线近似保留。
+        // §9.9.3 outer max/min-content size = content-based 测量（content-only 口径：
+        // item 自身 definite width 不压制文本 walk、不抬升，preferred 由贡献式 pref 项
+        // 承担——flex-container-max-content-001 case02/05/11/17/23 定窄宽 item 旧径测
+        // 成声明宽、贡献塌 base）。
+        let content_bb = if min_mode {
+            block_intrinsic_width_ex(child, doc, styles, true, false)
+        } else {
+            box_content_max_width_content_only(child, doc, styles)
+        };
+        let style = child.node_id.and_then(|id| styles.get(&id));
+        let (grow, shrink) = style
+            .map(|s| (s.flex_grow as f32, s.flex_shrink as f32))
+            .unwrap_or((0.0, 1.0));
+        let contrib_bb = if collapsed {
+            base_bb // R1840 strut：collapsed item 贡献 = base（不入 fraction，delta 恒 0）
+        } else {
+            flex_item_intrinsic_contribution_bb(child, style, content_bb, base_bb, grow, shrink)
+        };
+        let frame = child.padding_left + child.padding_right + child.border_left + child.border_right;
+        let inner_base = (base_bb - frame).max(0.0);
+        items.push(RowItem {
+            base_bb,
+            contrib_bb,
+            ml,
+            mr,
+            grow,
+            scaled_shrink: shrink * inner_base,
+            frame,
+            node_id: child.node_id,
+        });
     }
-    if count == 0 {
+    if items.is_empty() {
         return None;
     }
     // R4252：水平 flex 主轴 gap = **column-gap** 长写（css-align §gap：row-gap 沿行轴、
@@ -3942,19 +4043,108 @@ pub(crate) fn flex_row_intrinsic_width(
         .and_then(|s| resolve_intrinsic_real_length(&s.column_gap, s))
         .unwrap_or(0.0);
     let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
-    Some(sum + gap * (count - 1) as f32 + frame)
+    // §9.9.1.3：multi-line 容器 min-content main size = 最大 item 贡献
+    // FIXME(cap/floor 序)：规范要求贡献先按非 growable cap / 非 shrinkable floor 于 flex
+    // base 再钳 min/max——本处直接用 §9.9.3 贡献，wrap+min-content 组合存量语料近零。
+    if min_mode && wraps {
+        let mut widest = 0.0f32;
+        for it in &items {
+            widest = widest.max(it.contrib_bb + it.ml + it.mr);
+        }
+        return Some(widest + frame);
+    }
+    // §9.9.1.1 步 1：逐 item desired flex fraction。delta 方向不可达（grow 0 不能增 /
+    // scaled shrink 0 不能缩）或 delta = 0 → 冻结在 hypothetical（§9.7 步 3 口径）。
+    let mut fracs: Vec<Option<f32>> = Vec::with_capacity(items.len());
+    let mut sum_grow = 0.0f32;
+    for it in &items {
+        sum_grow += it.grow;
+        let base_outer = it.base_bb + it.ml + it.mr;
+        let contrib_outer = it.contrib_bb + it.ml + it.mr;
+        let delta = contrib_outer - base_outer;
+        let frac = if delta > 0.0 && it.grow > 0.0 {
+            if it.grow >= 1.0 {
+                delta / it.grow
+            } else {
+                delta * it.grow
+            }
+        } else if delta < 0.0 && it.scaled_shrink > 0.0 {
+            delta / it.scaled_shrink
+        } else {
+            fracs.push(None);
+            continue;
+        };
+        fracs.push(Some(frac));
+    }
+    // 步 2：线内最大 fraction；步 3：Σ 因子 <1 修正。
+    let mut chosen = 0.0f32;
+    let mut any = false;
+    for f in fracs.iter().flatten() {
+        if !any || *f > chosen {
+            chosen = *f;
+            any = true;
+        }
+    }
+    if any {
+        if chosen > 0.0 && sum_grow > 0.0 && sum_grow < 1.0 {
+            chosen /= sum_grow;
+        }
+        // shrink Σ 修正用原始 shrink 因子和（规范口径），非 scaled
+        let sum_shrink_factors: f32 = items
+            .iter()
+            .map(|it| {
+                let id = it.node_id.and_then(|i| styles.get(&i));
+                id.map(|s| s.flex_shrink as f32).unwrap_or(1.0)
+            })
+            .sum();
+        if chosen < 0.0 && sum_shrink_factors > 0.0 && sum_shrink_factors < 1.0 {
+            chosen *= sum_shrink_factors;
+        }
+    }
+    // 步 4/5：item = base + 因子×fraction，钳 max floored by min（§10.4 序＋§4.5 地板），
+    // 容器 = 最大线 Σ(item + margin) + gaps + frame。
+    let dbg = std::env::var("ZW_FLEX_INTRINSIC_DBG").as_deref() == Ok("1");
+    let mut sum = 0.0f32;
+    for (it, frac) in items.iter().zip(&fracs) {
+        let raw = match frac {
+            Some(f) if *f > 0.0 => it.base_bb + it.grow * chosen,
+            Some(f) if *f < 0.0 => it.base_bb + it.scaled_shrink * chosen,
+            _ => it.base_bb,
+        };
+        let mut size_bb = raw.max(0.0);
+        if let Some(id) = it.node_id
+            && let Some(s) = styles.get(&id)
+        {
+            size_bb = clamp_used_width_cross_constraints(s, it.frame, size_bb);
+        }
+        if dbg {
+            eprintln!(
+                "FLEX_ROW_DBG: base_bb={:.1} contrib_bb={:.1} grow={:.2} scaled_shr={:.1} frac={:?} chosen={:.2} raw={:.1} size_bb={:.1} ml={:.1} mr={:.1}",
+                it.base_bb, it.contrib_bb, it.grow, it.scaled_shrink, frac, chosen, raw, size_bb, it.ml, it.mr
+            );
+        }
+        sum += size_bb + it.ml + it.mr;
+    }
+    Some(sum + gap * (items.len() - 1) as f32 + frame)
 }
 
-/// 计算一个**垂直 flex 列容器**的固有宽度（cross 轴 max-content）。
+/// 计算一个**垂直 flex 列容器**的固有宽度（css-flexbox-1 §9.9.2 cross 轴贡献最大值）。
 ///
-/// = max(item base size + item margins) + 容器水平 padding/border。列容器的主轴是垂直，
-/// cross 轴（width）取最宽 item（非 row 的求和）。R1015：驱动案 flex-item-transferred-sizes-padding
-///（float:left + flex-direction:column + item aspect-ratio:1/1 + min-height:100px）。
+/// = max(item cross 贡献 + item margins) + 容器水平 padding/border。列容器的主轴是
+/// 垂直，cross 轴（width）取最宽 item（非 row 的求和）。item cross 贡献 = content 基
+/// cross 测量（content-only 口径）max preferred width（定值）max aspect-ratio
+/// transferred 地板，末钳 §10.4 显式 min/max。R1015/R717 钉面
+/// flex-item-transferred-sizes-padding（float:left、flex-direction:column、item
+/// aspect-ratio:1/1、min-height:100px）。flex-basis 是主轴（垂直）量，不入 cross
+/// 贡献——旧径 max 模式经 flex_item_base_size arm 1 直加 basis
+///（flex-container-max-content-001 col 簇 basis 2em/0.2em 泄漏成 cross 40/22 实证）。
+/// R1840 collapsed 臂镜像（flexible collapsed item 贡献 = frame）。
 /// 返回 None 表示无法确定（如无流内 item）。
 pub(crate) fn flex_column_intrinsic_width(
     box_node: &LayoutBox,
     doc: &Document,
     styles: &HashMap<NodeId, ComputedStyle>,
+    min_mode: bool,
 ) -> Option<f32> {
     let mut max = 0.0f32;
     let mut count = 0usize;
@@ -3972,7 +4162,38 @@ pub(crate) fn flex_column_intrinsic_width(
             // column：computing container width（cross）— container_cross = width 是循环，传 None。
             // R5513：calc margin px 分量入账（R4136 口径，row 臂同注）。
             let (ml, mr) = intrinsic_margin_contribution(child, styles);
-            let base = flex_item_base_size(child, doc, styles, None) + ml + mr;
+            let cs = child.node_id.and_then(|id| styles.get(&id));
+            let frame = child.padding_left + child.padding_right + child.border_left + child.border_right;
+            let collapsed = cs
+                .map(|s| matches!(s.visibility, VisibilityValue::Collapse))
+                .unwrap_or(false);
+            let v = if collapsed
+                && (std::env::var("ZW_VC_NONFLEX_STRUT").as_deref() == Ok("0")
+                    || cs.map(|s| (s.flex_grow as f32) > 0.0).unwrap_or(false))
+            {
+                // R1840：flexible collapsed item 主尺寸贡献仅 frame（converter
+                // flex_basis=0 镜像），与 flex_item_base_size 臂同口径。
+                frame
+            } else {
+                let content_bb = if min_mode {
+                    block_intrinsic_width_ex(child, doc, styles, true, false)
+                } else {
+                    box_content_max_width_content_only(child, doc, styles)
+                };
+                let pref_bb = cs
+                    .and_then(|s| resolve_intrinsic_real_length(&s.width, s))
+                    .map(|w| w + frame);
+                let ar_bb = flex_item_ar_transferred_bb(child, cs, None);
+                let mut c = pref_bb.map_or(content_bb, |p| p.max(content_bb));
+                if let Some(t) = ar_bb {
+                    c = c.max(t);
+                }
+                if let Some(s) = cs {
+                    c = clamp_used_width_cross_constraints(s, frame, c);
+                }
+                c
+            };
+            let base = v + ml + mr;
             if base > max {
                 max = base;
             }
@@ -4450,7 +4671,7 @@ pub(crate) fn debug_dump_shrink_candidates(root: &LayoutBox, doc: &Document, sty
                 let intrinsic = if matches!(s.display, DisplayValue::Grid | DisplayValue::InlineGrid) {
                     grid_intrinsic_width(b, doc, styles)
                 } else {
-                    flex_row_intrinsic_width(b, doc, styles)
+                    flex_row_intrinsic_width(b, doc, styles, false)
                 };
                 if let Some(intrinsic) = intrinsic {
                     eprintln!(
@@ -4496,7 +4717,7 @@ mod tests {
             b.children.iter().find_map(|c| find(id, doc, c))
         }
         let target = find(target_id, &doc, &result.root)?;
-        flex_row_intrinsic_width(target, &doc, &styles)
+        flex_row_intrinsic_width(target, &doc, &styles, false)
     }
 
     /// 用 DOM 解析真实 HTML 计算样式，验证 grid 固有宽度测量（column flow 求和）。
@@ -5820,7 +6041,7 @@ AAAA</div></body></html>"#,
             ..Default::default()
         };
 
-        let width = flex_row_intrinsic_width(&container, &doc, &styles).expect("flex row intrinsic");
+        let width = flex_row_intrinsic_width(&container, &doc, &styles, false).expect("flex row intrinsic");
         assert_eq!(
             width, 140.0,
             "two 50px flex items plus gap:2em at 20px should produce 140px intrinsic width"
@@ -5829,7 +6050,22 @@ AAAA</div></body></html>"#,
 
     #[test]
     fn test_flex_basis_overrides_width() {
-        // flex-basis 显式优先于 width：flex-basis:40px + width:50px → base 40
+        // flex-basis 长写不动 grow/shrink（初始 0/1，css-flexbox-1 §7.2.1/§7.2.2）→
+        // base 40；width:50 进 §9.9.3 preferred 贡献臂 max 内容 0 = 50，再被非 growable
+        // cap 钳回 flex base 40（§9.9.3 cap 语义，§9.9.1.1 spec 例：basis 100/内容 200
+        // grow 0 → 容器 100）。min-width:0/§4.5 automatic minimum 不入 intrinsic 贡献
+        //（Chromium ref flex-container-max-content-001 case13/14 判读），两形同值 40。
+        let html = r#"<html><body style="margin:0">
+          <div id="c" style="display:flex">
+            <div style="flex-basis:40px;width:50px;min-width:0"></div>
+          </div>
+        </body></html>"#;
+        let w = compute_intrinsic(html, "c").expect("flex row intrinsic");
+        assert!(
+            (w - 40.0).abs() < 1.0,
+            "flex-basis should win (expected ~40), got {}",
+            w
+        );
         let html = r#"<html><body style="margin:0">
           <div id="c" style="display:flex">
             <div style="flex-basis:40px;width:50px"></div>
@@ -5838,7 +6074,7 @@ AAAA</div></body></html>"#,
         let w = compute_intrinsic(html, "c").expect("flex row intrinsic");
         assert!(
             (w - 40.0).abs() < 1.0,
-            "flex-basis should win (expected ~40), got {}",
+            "non-growable cap should clamp contribution at flex base (expected ~40), got {}",
             w
         );
     }
