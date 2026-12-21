@@ -35650,6 +35650,9 @@
           flags.referrer = String(out);
           flags.headersWire = _zwAddHeader('', 'referer', out);
         }
+        // 刀rptag4：policy 键随 flags 下传——iframe 重定向跟随臂据此门控逐跳
+        // Referer 重算（gen srcdoc* 源 iframe-tag swap-origin 尾面同主世界）。
+        flags.policy = pol;
       }
     } catch (erf) {}
     return flags;

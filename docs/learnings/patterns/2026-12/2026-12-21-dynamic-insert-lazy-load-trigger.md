@@ -33,3 +33,10 @@ iframe 的真实取回触发点在**消费链**：`_zwStartConnectedIframe` 的 
   逐字节零触碰，避免邻域回退。
 - 定位法：探针直接观察「断言值形态」（全父 URL＝缺省分支、origin＝flags
   生效）反推 flags 是否到达 finish，比逐环节埋点收敛快。
+- 政策/重算类修复启用门（flags 带 policy 键）对既有绿面有全局效应：改动后
+  先跑改动前全绿的桶（gen/iframe）验零回退再扩面。本轮 probe-iframe 22F
+  回退根因＝空 source 伪造：上一跳外发值空时 `_zwUrlOrigin('')` 回落
+  `_zwCurrentHref()`（单 realm 换槽＝top 页 URL），重算凭空造 origin 形
+  referer——旧绿面靠 30x 剥头走语料 undefined 允许面，伪造值反而翻红。
+  spec 判定「referrer source 为 null → 恒不发 Referer」，重算门须加非空源
+  前置条件。

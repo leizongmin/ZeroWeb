@@ -6611,7 +6611,11 @@
         //（30x 剥头臂 hop2 恒零 referer / keep 臂恒原值）。
         //   https://w3c.github.io/webappsec-referrer-policy/#set-request-referrer-policy-on-redirect
         //   https://w3c.github.io/webappsec-referrer-policy/#determine-request's-referrer
-        if (_rp4Pol) {
+        // 空 source 门：上一跳外发值空（未发 referer）→ determine 恒 no-referrer，
+        // 不重算——_zwUrlOrigin('') 回落 _zwCurrentHref()（top 页 URL）会把空源
+        // 伪造成 origin 形值（probe-iframe 22F 根因：帧族空 referer 面 30x 剥头
+        // undefined 允许面旧绿，伪造值翻红）。
+        if (_rp4Pol && _rp4Ref) {
           try {
             var _rp4Parts = w.split('\x1f');
             if (_rp4Parts.length > 2) {
