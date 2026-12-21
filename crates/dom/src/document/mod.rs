@@ -2609,8 +2609,31 @@ impl Document {
                     _ => None,
                 })
                 .unwrap_or(false),
+            // complex 实参否定（k38360，Selectors L4 §4.3 <negation>）：实参 selector
+            // list 任一 complex 实参命中即否决——matches_full 延后（无 Document 访问，
+            // 镜像 `Has` 形），经 [`Self::element_matches_complex_part`] 复评。
+            crate::query::PseudoClass::NotComplex(list) => {
+                !list.iter().any(|part| self.element_matches_complex_part(node, part))
+            }
+            // complex 实参并集（k38360，Selectors L4 §4.1 `:is`/`:where`）：任一
+            // complex 实参命中即真。
+            crate::query::PseudoClass::IsComplex(list) => {
+                list.iter().any(|part| self.element_matches_complex_part(node, part))
+            }
             _ => true,
         })
+    }
+
+    /// complex 实参单段求值（k38360）——候选 node 是否匹配 complex selector 原串
+    /// （如 `.a .b` 右到左：node 命中 `.b` 且祖先命中 `.a`）。复用
+    /// [`Self::cached_selector_chain`]（缓存读-解析）＋
+    /// [`Self::node_matches_selector_chain`]（右到左组合器遍历）——与
+    /// query_selector_all 同一匹配管线；解析失败（parse 端已验，防御位）不匹配。
+    fn element_matches_complex_part(&self, node: NodeId, part: &str) -> bool {
+        match self.cached_selector_chain(part) {
+            Some(chain) => self.node_matches_selector_chain(node, &chain),
+            None => false,
+        }
     }
 
     /// `:has(inner)` 求值——node 是否拥有匹配 inner 的后代（默认）或直接子（`child_scope`）。

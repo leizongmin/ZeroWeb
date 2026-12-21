@@ -147,9 +147,21 @@ pub enum PseudoClass {
     /// （与 shim handle 面语义对齐，不宽松吞错）。
     /// FIXME(selectors-4): complex 实参（`.a > .b`）规范允许，待选择器引擎升级放开。
     Not(Vec<SimpleSelector>),
+    /// complex 实参否定（Selectors L4 §4.3 <negation> 允许 complex selector，
+    /// k38360）：实参 selector list 按顶层逗号拆分的原串列表——任一实参含组合器
+    /// （tokenize 多段）即整列表走此形，求值延后至 Document 复评
+    /// （[`SimpleSelector::matches_full`] 无 Document 访问，同 `Has` 延后形；
+    /// 延后真值＝复评缺位处 over-match——matches_full 无裸消费者，权威消费链
+    /// `Document::element_matches_selector` 复评臂覆盖）。strict 语义：非法实参
+    /// 在 parse 端整选择器拒收（与旧 `Not` 同）。
+    NotComplex(Vec<String>),
     /// `:is(s1, s2, …)` / `:where(…)`——选择器列表，匹配满足**任一**内嵌简单选择器的元素。
     /// `:where` 语义同 `:is`（区别仅在特异性，本引擎无特异性概念，故共用）。
     Is(Vec<SimpleSelector>),
+    /// complex 实参并集（Selectors L4 §4.1，k38360）：同 [`PseudoClass::NotComplex`]
+    /// 的延后求值形，任一实参命中即真。forgiving 语义（`:is`/`:where`）：非法实参
+    /// 丢弃（parse 端），全非法列表＝选择器不合法（沿用旧 `Is` 空表拒语义）。
+    IsComplex(Vec<String>),
     /// `:has(inner)` / `:has(> inner)`——关系伪类，匹配拥有匹配 `inner` 的后代（默认）或直接子
     /// （`> ` 前缀）的元素。`inner` 为选择器字符串（可为含组合器的链）。需 Document 子树求值——
     /// [`SimpleSelector::matches_full`] 对 `Has` 延后返 `true`，由
@@ -646,6 +658,10 @@ impl SimpleSelector {
                     !list.iter().any(|inner| inner.matches_full(elem, pos))
                 }
             }
+            // complex 实参否定/并集（k38360）：实参 selector list 需 SelectorChain
+            // 匹配（组合器求值须祖先/兄弟遍历），matches_full 无 Document 访问，
+            // 延后由 Document::element_matches_selector 复评（镜像 `Has` 形）。
+            PseudoClass::NotComplex(_) | PseudoClass::IsComplex(_) => true,
             // :is/:where(list)——任一内嵌匹配则真。
             // FIXME(k138+): `:is(:has-slotted)`/`:where(:has-slotted)` 内层走
             // matches_full 延后真值恒命中（over-match）——需 Document 侧 Is 复评
@@ -2396,16 +2412,21 @@ fn parse_pseudo(name: &str, args: Option<&str>) -> Option<PseudoClass> {
         "not" => {
             let a = args?;
             let parts = split_top_level_selector_list(a).unwrap_or_else(|| vec![a]);
+            // complex 实参路由（k38360，Selectors L4 §4.3 <negation> 实参允许
+            // complex selector，FIXME 撤销）：任一实参含顶层组合器（tokenize 多段；
+            // 深度感知，`[title="a b"]` 引号/括号内空白不算）即整列表走 NotComplex
+            // 原串延后形。strict 语义与旧 simple 路径一致：非法段整选择器拒收。
+            if parts.iter().any(|p| tokenize_combinators(trim_ascii_ws(p)).len() > 1) {
+                let list: Vec<String> = parts
+                    .iter()
+                    .map(|p| trim_ascii_ws(p))
+                    .map(|p| parse_selector_chain(p).map(|_| p.to_string()))
+                    .collect::<Option<Vec<_>>>()?;
+                return Some(PseudoClass::NotComplex(list));
+            }
             let mut list = Vec::with_capacity(parts.len());
             for part in parts {
                 let part = trim_ascii_ws(part);
-                // complex 实参（顶层组合器/空白）conservative 不支持——解析失败 →
-                // 整个选择器 unsupported（与 shim handle 面语义对齐，不宽松吞错；
-                // tokenize 深度感知，`[title="a b"]` 引号/括号内空白不算组合器）。
-                // FIXME(selectors-4): <negation> 实参允许 complex selector，暂不支持。
-                if tokenize_combinators(part).len() > 1 {
-                    return None;
-                }
                 list.push(parse_simple_selector(part)?);
             }
             // parts 恒非空（无顶层逗号落单段、空段经上方 `?` 早退），list 同。
@@ -2415,6 +2436,23 @@ fn parse_pseudo(name: &str, args: Option<&str>) -> Option<PseudoClass> {
         // `:where` 语义同 `:is`（区别仅特异性，本引擎无特异性概念）。
         "is" | "where" => {
             let a = args?;
+            // complex 实参路由（k38360，Selectors L4 §4.1）：任一实参含组合器即整
+            // 列表走 IsComplex 延后形（paren-aware 拆分）；forgiving 语义——非法
+            // 实参丢弃，全非法（列表空）＝选择器不合法。
+            let parts = split_top_level_selector_list(a).unwrap_or_else(|| vec![a]);
+            if parts.iter().any(|p| tokenize_combinators(trim_ascii_ws(p)).len() > 1) {
+                let list: Vec<String> = parts
+                    .iter()
+                    .map(|p| trim_ascii_ws(p))
+                    .filter(|p| parse_selector_chain(p).is_some())
+                    .map(|p| p.to_string())
+                    .collect();
+                return if list.is_empty() {
+                    None
+                } else {
+                    Some(PseudoClass::IsComplex(list))
+                };
+            }
             let list: Vec<SimpleSelector> = a.split(',').filter_map(|s| parse_simple_selector(s.trim())).collect();
             if list.is_empty() {
                 None

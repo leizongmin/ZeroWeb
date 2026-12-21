@@ -707,7 +707,8 @@ fn test_query_selector_not_pseudo() {
 // https://www.w3.org/TR/selectors-4/#negation）——实参为 selector list，任一内层
 // 命中即否决，全不命中才通过。修前实参按单复合宽松解析（类名段分隔集不含逗号，
 // `.x,.missing` 吞成单类名 `x,missing`）→ 内层恒不匹配 → 否定失效全通过。
-// 23 键：列表语义 6Δ + complex 实参拒绝 4Δ + 单实参不变性/护栏负案 10 绿 +
+// 23 键：列表语义 6Δ + complex 实参 4Δ（k38360 翻案：conservative 拒收→NotComplex
+// 延后复评，4 键值随定谳更新）+ 单实参不变性/护栏负案 10 绿 +
 // DF-T56-1 返修 s326 混合列表伪类直评 3 键（2Δ 红先行 + 1 回归绿键）。
 #[test]
 fn test_query_not_selector_list_t56() {
@@ -755,7 +756,10 @@ fn test_query_not_selector_list_t56() {
     let chained = ids_join(&doc, &doc.query_selector_all(root, "ul > li:not(.skip):not(.missing)"));
     let id_hit = first_id(&doc, "p:not(#nope)");
     let id_veto = first_id(&doc, "p:not(#p1)");
-    // complex 实参（顶层组合器/空白）conservative 拒绝——整个选择器 unsupported。
+    // complex 实参（顶层组合器/空白）——k38360 翻案（Selectors L4 §4.3 实参允许
+    // complex selector）：修前 conservative 拒收（valid=false、query 空），修后
+    // NotComplex 延后复评——4 div 均无 .b 类，complex 实参不命中任何 div，否定
+    // 全通过（first_id 首命中 "a"）。
     let gt_valid = selector_is_valid("div:not(.a > .b)");
     let gt_query = first_id(&doc, "div:not(.a > .b)");
     let desc_valid = selector_is_valid("div:not(.a .b)");
@@ -833,8 +837,8 @@ fn test_query_not_selector_list_t56() {
         r#"{"listDiv":"b,d","listSpan":"s2","listLi":"l2,l4","listOrderFirst":"b","#,
         r#""listVetoFirst":"b","listSpaceAfterComma":"b,d","singleArg":"b,c,d","#,
         r#""singlePseudoArg":"l2,l3,l4","chainedNot":"l2,l4","idNotHit":"p1","idNotVeto":"","#,
-        r#""complexGtValid":"false","complexGtQuery":"","complexDescValid":"false","#,
-        r#""complexDescQuery":"","attrSpaceValid":"true","attrSpaceQuery":"a,b,c","#,
+        r#""complexGtValid":"true","complexGtQuery":"a","complexDescValid":"true","#,
+        r#""complexDescQuery":"a","attrSpaceValid":"true","attrSpaceQuery":"a,b,c","#,
         r#""nestedIsValid":"true","nestedIsQuery":"a","emptyValid":"false","#,
         r#""notFilteredFirstNoInject":"o2,o3","notFilteredFirstInjected":"o3","#,
         r#""notFilteredOnlyInjected":"o1,o3","notLeadSpace":"b,c,d","#,
@@ -847,6 +851,77 @@ fn test_query_not_selector_list_t56() {
         actual, expected,
         "T56 :not 列表实参 selector-list 语义全案（32 键，含 fab4dce47 采纳空白形 9 键）"
     );
+}
+
+// k38360：`:not()`/`:is()`/`:where()` complex 实参（Selectors L4 §4.3 <negation>/
+// §4.1，https://www.w3.org/TR/selectors-4/#negation）——修前任一实参含顶层组合器
+// 即 conservative 拒收（整选择器 unsupported），`:has(… :not(.a .b))` 组合链失效
+// ＝ selectors 池 627F 根因（matches API 通道与级联通道双通道分裂）。修后
+// NotComplex/IsComplex 原串延后形：parse 端保 strict（:not 非法实参仍整拒）/
+// forgiving（:is 非法实参丢弃）语义，Document 复评臂经 cached_selector_chain +
+// node_matches_selector_chain 右到左求值（与 query_selector_all 同管线）。
+#[test]
+fn test_query_complex_pseudo_args_k38360() {
+    let doc = parse_html(
+        "<html><body>\
+         <div id='outer' class='a'><div id='d' class='b'></div></div>\
+         <div id='plain'></div>\
+         <span id='mid' class='a'><b id='hit' class='b'>x</b></span>\
+         <b id='miss' class='b'></b>\
+         <i id='x1' class='prev'></i><i id='x2' class='m'></i><i id='x3' class='m'></i>\
+         <div id='h1' class='a'><p id='q1' class='p'><em id='q2' class='b'></em></p></div>\
+         <div id='h2'><em id='q3' class='b'></em></div>\
+         </body></html>",
+    );
+    let root = doc.root();
+    let ids_join = |doc: &Document, nodes: &[NodeId]| -> String {
+        nodes
+            .iter()
+            .map(|id| match doc.get(*id).map(|n| &n.kind) {
+                Some(NodeKind::Element(e)) => e.id.as_deref().unwrap_or("").to_string(),
+                _ => String::new(),
+            })
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    // :is/:where complex 实参——后代组合器右到左（#d/#hit/#q2 有 .a 祖先命中，
+    // #miss 无）。
+    assert_eq!(ids_join(&doc, &doc.query_selector_all(root, ":is(.a .b)")), "d,hit,q2");
+    assert_eq!(
+        ids_join(&doc, &doc.query_selector_all(root, ":where(.a .b)")),
+        "d,hit,q2"
+    );
+    // :not complex 实参——否定右到左（#hit 被否决，#miss 通过）。
+    assert_eq!(ids_join(&doc, &doc.query_selector_all(root, "b:not(.a .b)")), "miss");
+    // :not 兄弟组合器（NextSibling 右到左：x2 前邻 .prev 被否决）。
+    assert_eq!(
+        ids_join(&doc, &doc.query_selector_all(root, "i:not(.prev + .m)")),
+        "x1,x3"
+    );
+    // :has 内嵌 complex 否定——627F 主形态（not-pseudo-containing-complex-in-has）：
+    // h1 内 em 命中 `.a .b` 被否定、h2 内 em 不命中 → 仅 h2。
+    assert_eq!(
+        ids_join(&doc, &doc.query_selector_all(root, "div:has(em:not(.a .b))")),
+        "h2"
+    );
+    // 混合列表（complex+simple 实参并存）同语义。
+    assert_eq!(
+        ids_join(&doc, &doc.query_selector_all(root, "div:has(em:not(.a .b, .zzz))")),
+        "h2"
+    );
+    // :has 内嵌 complex 并集（is-pseudo-containing-complex-in-has 形态）：
+    // h1 内 em 命中 `.a .b`（任一实参）、h2 内 em 两实参皆不命中 → 仅 h1。
+    assert_eq!(
+        ids_join(&doc, &doc.query_selector_all(root, "div:has(em:is(.x .b, .a .b))")),
+        "h1"
+    );
+    // strict 语义：:not 非法 complex 实参（悬空组合器）整选择器仍拒收。
+    assert!(!selector_is_valid("div:not(.a >)"));
+    assert!(!selector_is_valid("div:not(.a >, .ok)"));
+    // forgiving 语义：:is 非法实参丢弃、合法部分存活；全非法＝选择器非法。
+    assert!(selector_is_valid(":is(.a >, #hit)"));
+    assert_eq!(ids_join(&doc, &doc.query_selector_all(root, "b:is(.a >, #hit)")), "hit");
+    assert!(!selector_is_valid(":is(.a >)"));
 }
 
 #[test]
