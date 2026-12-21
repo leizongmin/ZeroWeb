@@ -10,7 +10,7 @@ use crate::values::{
     parse_content, parse_counter_list, parse_filter, parse_filter_list, parse_gradient, parse_grid_area, parse_hyphens,
     parse_line_clamp, parse_list_style_image, parse_mix_blend_mode, parse_object_fit, parse_quotes,
     parse_scrollbar_gutter, parse_scrollbar_width, parse_table_layout, parse_text_overflow, parse_text_shadow,
-    parse_text_wrap, parse_will_change,
+    parse_will_change,
 };
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -1269,16 +1269,6 @@ fn test_scrollbar_gutter_values() {
         parse_scrollbar_gutter("stable both-edges"),
         Some(ScrollbarGutterValue::StableBothEdges)
     );
-}
-
-#[test]
-fn test_text_wrap_values() {
-    use crate::values::TextWrapValue;
-    assert_eq!(parse_text_wrap("wrap"), Some(TextWrapValue::Wrap));
-    assert_eq!(parse_text_wrap("nowrap"), Some(TextWrapValue::Nowrap));
-    assert_eq!(parse_text_wrap("balance"), Some(TextWrapValue::Balance));
-    assert_eq!(parse_text_wrap("pretty"), Some(TextWrapValue::Pretty));
-    assert!(parse_text_wrap("invalid").is_none());
 }
 
 #[test]

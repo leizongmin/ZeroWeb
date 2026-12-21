@@ -1815,6 +1815,11 @@ pub fn apply_property_value_with_quirks(
                 style.white_space_collapse = ws.collapse;
                 style.text_wrap_mode = ws.wrap;
                 style.white_space_trim = ws.trim;
+                // 刀 k38371：mode 共享槽写入后重派生 text-wrap legacy 枚举像
+                //（槽位不变量 text_wrap ≡ fold(mode, style)——style 分量不受
+                // white-space 简写控制，保持原值；white-space-shorthand-text-wrap
+                // 页「white-space 不覆写 text-wrap-style」案）。
+                style.text_wrap = fold_legacy_text_wrap_image(&style.text_wrap_mode, &style.text_wrap_style);
                 return true;
             }
         }
@@ -1834,6 +1839,32 @@ pub fn apply_property_value_with_quirks(
             if let Some(v) = parse_text_wrap_mode(value) {
                 style.text_wrap_mode = v;
                 style.white_space = fold_legacy_white_space_image(&style.white_space_collapse, &style.text_wrap_mode);
+                style.text_wrap = fold_legacy_text_wrap_image(&style.text_wrap_mode, &style.text_wrap_style);
+                return true;
+            }
+        }
+        // 刀 k38371：text-wrap 简写臂（css-text-4 §text-wrap-property）——简写
+        // 展开落 mode/style 双长手槽＋派生 legacy 枚举像（布局消费面不变）。
+        // 文法/canonical 序列化/折叠单源 [`parse_text_wrap_shorthand`]/
+        // [`serialize_text_wrap_shorthand`]——写面/validate 门/gCS 串化/shim
+        // 展开·重组·归一化同源。此前 legacy 单关键字臂（apply_advanced）被本
+        // 臂前截（多 token 组合形与 `auto` 别名自此受理）。
+        // https://drafts.csswg.org/css-text-4/#text-wrap-property
+        "text-wrap" => {
+            if let Some(tw) = parse_text_wrap_shorthand(value) {
+                style.text_wrap_mode = tw.mode;
+                style.text_wrap_style = tw.style;
+                style.text_wrap = fold_legacy_text_wrap_image(&tw.mode, &tw.style);
+                return true;
+            }
+        }
+        // 刀 k38371：text-wrap-style 长手臂（css-text-4 §text-wrap-style）——
+        // 写后重派生 legacy 枚举像（槽位不变量：text_wrap ≡ fold(mode, style)）。
+        // https://drafts.csswg.org/css-text-4/#text-wrap-style
+        "text-wrap-style" => {
+            if let Some(v) = parse_text_wrap_style(value) {
+                style.text_wrap_style = v;
+                style.text_wrap = fold_legacy_text_wrap_image(&style.text_wrap_mode, &style.text_wrap_style);
                 return true;
             }
         }
@@ -3744,7 +3775,7 @@ static K382_ALL_WRITEGATE_FACE: [u8; 28] = *b"ZW-K382-ALL-WRITEGATE-ARM-01";
 /// （Cascading 4 §7.3 上下文无关）同样放行——例外：`all` 简写文法单关键字独占
 ///（css-cascade-4 §all），白名单内单源裁决。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 142] = [
+    const VALIDATED_PROPERTIES: [&str; 144] = [
         "transform",
         "rotate",
         "scale",
@@ -3766,6 +3797,13 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         "white-space-collapse",
         "text-wrap-mode",
         "white-space-trim",
+        // k38371：text-wrap 简写＋text-wrap-style 长手文法门（css-text-4
+        // §text-wrap-property/§text-wrap-style——mode/style 两族各至多一次、
+        // canonical 序 mode 前 style 后、双初值折叠 `wrap`；此前白名单外放行
+        // raw store＝text-wrap-invalid 8F＋text-wrap-style-invalid 12F 根因）。
+        // 分派臂见文末 white-space 臂后。
+        "text-wrap",
+        "text-wrap-style",
         // k38368：text-autospace 组件文法门（css-text-4 §8——关键字形与组件
         // 形互斥、组件各族至多一次、insert/replace 互斥；此前白名单外放行
         // raw store＝invalid 页 15F 根因）＋ text-autospace-size `<number>` 门
@@ -5339,6 +5377,20 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         return match prop.as_str() {
             "text-spacing" => parse_text_spacing(v).is_some(),
             _ => parse_text_spacing_trim(v).is_some(),
+        };
+    }
+    // k38371：text-wrap 简写＋text-wrap-style 长手文法门（css-text-4
+    // §text-wrap-property/§text-wrap-style——mode/style 两族各至多一次；
+    // text-wrap-mode 长手在 white-space 臂同源已覆盖）。substitution 函数形
+    // 放行 store 原文（text-spacing 臂同口径——有效性 computed 期替换重裁）。
+    // https://drafts.csswg.org/css-text-4/#text-wrap-property
+    if matches!(prop.as_str(), "text-wrap" | "text-wrap-style") {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return match prop.as_str() {
+            "text-wrap" => parse_text_wrap_shorthand(v).is_some(),
+            _ => parse_text_wrap_style(v).is_some(),
         };
     }
     // transform-origin-z（css-transforms-2 §transform-origin：z 分量 `<length>`——

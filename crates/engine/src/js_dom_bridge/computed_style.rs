@@ -45,9 +45,9 @@ use zero_style_system::{
     ScrollbarGutterComputedValue, ScrollbarWidthComputedValue, ShapeOutsideComputedValue, StyleSystem, TabSizeValue,
     TableLayoutValue, TextAlignLastValue, TextAlignValue, TextDecorationLineValue, TextDecorationStyleValue,
     TextDecorationThicknessValue, TextEmphasisPositionValue, TextEmphasisStyleValue, TextJustifyValue,
-    TextOverflowValue, TextShadowComputedValue, TextTransformValue, TextWrapComputedValue, TouchActionValue,
-    TransformStyleValue, UnicodeBidiValue, UserSelectValue, VerticalAlignValue, WillChangeValue, WordBreakValue,
-    WritingModeValue, ZIndexValue,
+    TextOverflowValue, TextShadowComputedValue, TextTransformValue, TouchActionValue, TransformStyleValue,
+    UnicodeBidiValue, UserSelectValue, VerticalAlignValue, WillChangeValue, WordBreakValue, WritingModeValue,
+    ZIndexValue,
 };
 
 use super::{
@@ -1689,7 +1689,17 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         "caret-shape" => caret_shape_to_css(&style.caret_shape),
         "accent-color" => accent_color_to_css(&style.accent_color, element_color),
         // ── text-wrap / text-align-last / resize / appearance（R2731）── 单值关键字枚举。
-        "text-wrap" => text_wrap_to_css(&style.text_wrap),
+        // 刀 k38371：text-wrap 简写 computed 串化换 mode/style 双长手槽派生
+        //（css-text-4 §text-wrap-property——canonical 序 mode 前 style 后、双
+        // 初值分量省略、全初值折叠 `wrap`；legacy 枚举像仅布局消费面，序列化
+        // 不再经它——"nowrap balance" 双非初值形 legacy 槽表达不了）。与写面
+        // validate/shim 展开·重组同一序列化单源。
+        // https://drafts.csswg.org/css-text-4/#text-wrap-property
+        "text-wrap" => {
+            zero_style_system::property::serialize_text_wrap_shorthand(&style.text_wrap_mode, &style.text_wrap_style)
+        }
+        // 刀 k38371：text-wrap-style 长手 computed 串化（css-text-4 §text-wrap-style）。
+        "text-wrap-style" => zero_style_system::property::serialize_text_wrap_style(&style.text_wrap_style),
         "text-align-last" => text_align_last_to_css(&style.text_align_last),
         "resize" => resize_to_css(&style.resize),
         // 刀 APC（css-ui-4 §appearance-switching aliasing）：'-webkit-appearance'
@@ -2409,18 +2419,6 @@ fn accent_color_to_css(a: &AccentColorComputedValue, element_color: &ColorValue)
         AccentColorComputedValue::Auto => "auto".to_string(),
         AccentColorComputedValue::Color(col) => color_to_css(&crate::resolve_color_current(col, element_color)),
     }
-}
-
-/// text-wrap：CSS Text 4 行换行模式单值序列化。初值 wrap。
-fn text_wrap_to_css(t: &TextWrapComputedValue) -> String {
-    match t {
-        TextWrapComputedValue::Wrap => "wrap",
-        TextWrapComputedValue::Nowrap => "nowrap",
-        TextWrapComputedValue::Balance => "balance",
-        TextWrapComputedValue::Pretty => "pretty",
-        TextWrapComputedValue::Stable => "stable",
-    }
-    .to_string()
 }
 
 /// text-align-last：CSS Text 最后一行对齐单值序列化。初值 auto。

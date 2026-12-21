@@ -427,6 +427,69 @@ pub fn compute_inherited_style_with_quirks(
         }
     }
 
+    // 刀 k38371：text/white-space 家族同块多键定序重应用（css-text-4
+    // §text-wrap-property + §white-space-property）。text-wrap-mode 槽被
+    // text-wrap 与 white-space 双简写跨家族共享（collapse/trim/style 槽同族
+    // 长手同理），级联胜者 map（HashMap）迭代序不定 → 同块
+    // `{text-wrap:...; white-space:...}` 应用顺序随进程翻硬币
+    //（white-space-shorthand-text-wrap 页「white-space 覆写先前
+    // text-wrap-mode」案：tw 后应用灭 ws 的 mode 复位分量，gCS 随机
+    // "nowrap balance"/"balance" 翻面 12 跑实测两臂皆有）。≥2 家族键同块时
+    // 主循环后按 CascadeOrder 升序**重**应用家族键胜者（家族臂皆幂等槽位
+    // 写＋写点 image 重派生，重应用净效＝单次有序应用）：后声明胜共享槽
+    // ＝css-cascade 源序语义；关键字形（inherit/revert 等）经同一
+    // resolve_keyword 通道语义不变，revert+UA 段角形仍延后进
+    // deferred_logical（writing-mode 定态论证同主循环）。单键同块/无家族键
+    // 页本块零触发零漂移。
+    // https://drafts.csswg.org/css-cascade-4/#cascade-order
+    const TW_WS_FAMILY_KEYS: [&str; 6] = [
+        "text-wrap",
+        "white-space",
+        "text-wrap-mode",
+        "white-space-collapse",
+        "white-space-trim",
+        "text-wrap-style",
+    ];
+    let tw_ws_family_conflict = TW_WS_FAMILY_KEYS.iter().filter(|k| cascaded.contains_key(**k)).count() >= 2;
+    if tw_ws_family_conflict {
+        let mut family_keys: Vec<&String> = cascaded
+            .keys()
+            .filter(|k| TW_WS_FAMILY_KEYS.contains(&k.as_str()))
+            .collect();
+        family_keys.sort_by_key(|k| cascade_orders.get(*k).cloned());
+        for property in family_keys {
+            let value = &cascaded[property];
+            let resolved = resolve_keyword(value, property, parent_style);
+            match resolved {
+                KeywordResolution::Concrete(v) => {
+                    apply_property_value_with_quirks(
+                        &mut style,
+                        property,
+                        v,
+                        quirks_mode == QuirksMode::Quirks,
+                        prefers_dark,
+                        sibling,
+                    );
+                }
+                other if matches!(other, KeywordResolution::Revert) && ua_fallback_segment.is_some() => {
+                    deferred_logical.push((property.as_str(), other));
+                }
+                other => {
+                    apply_keyword_resolution(
+                        &mut style,
+                        property,
+                        other,
+                        parent_style,
+                        ua_fallback_segment,
+                        quirks_mode,
+                        prefers_dark,
+                        sibling,
+                    );
+                }
+            }
+        }
+    }
+
     // 对没有级联值的继承属性，从父元素继承
     if let Some(parent) = parent_style {
         for property in PropertyRegistry::known_properties() {
@@ -449,6 +512,18 @@ pub fn compute_inherited_style_with_quirks(
                 if *property == "white-space" && WS_LONGHANDS.iter().any(|m| cascaded.contains_key(*m)) {
                     continue;
                 }
+                // 刀 k38371：mode 共享槽归属哨（白空间填充侧，上哨的简写补全）。
+                // text-wrap 简写无 cascade 展开面（white-space 经 face 展开落三
+                // 长手、简写名永不入表；text-wrap 名 verbatim 入表），上哨对其
+                // 不可见——子 `text-wrap: initial` 复位 mode 后白空间整槽填充
+                // 把父 nowrap 回填覆盖（inheritance.html「Property text-wrap
+                // inherits」P2F）。改走保 mode 部分拷：collapse 仍继承、
+                // mode/style 保本元素声明值。
+                // https://drafts.csswg.org/css-text-4/#text-wrap-property
+                if *property == "white-space" && cascaded.contains_key("text-wrap") {
+                    super::property::inherit::inherit_white_space_keep_mode(parent, &mut style);
+                    continue;
+                }
                 if matches!(*property, "white-space-collapse" | "text-wrap-mode")
                     && cascaded.contains_key("white-space")
                 {
@@ -464,6 +539,31 @@ pub fn compute_inherited_style_with_quirks(
                 // https://drafts.csswg.org/css-text-4/#text-spacing-property
                 if matches!(*property, "text-autospace" | "text-spacing-trim") && cascaded.contains_key("text-spacing")
                 {
+                    continue;
+                }
+                // 刀 k38371：text-wrap 家族继承哨（css-text-4 §text-wrap-property）。
+                // 简写声明在级联表时 apply 臂已落 mode/style 双长手槽（缺省分量落
+                // 初值——简写 reset 语义）；mode 为 white-space 家族共享槽（k38365
+                // 哨前置），style 为 text-wrap 家族独占槽。长手按「未声明」从父槽
+                // 回填会覆盖简写分量（white-space-shorthand-text-wrap 页「父
+                // text-wrap-mode 被子 white-space 覆写、style 继承保持」案驱动——
+                // style 无哨时父 nowrap 泄漏进子序列化）。无家族声明的元素哨不
+                // 触发、零漂移。
+                // https://drafts.csswg.org/css-text-4/#text-wrap-property
+                if *property == "text-wrap"
+                    && (cascaded.contains_key("text-wrap-mode") || cascaded.contains_key("text-wrap-style"))
+                {
+                    continue;
+                }
+                if matches!(*property, "text-wrap-mode" | "text-wrap-style") && cascaded.contains_key("text-wrap") {
+                    continue;
+                }
+                // 刀 k38371：对称侧——white-space verbatim 入表路径（face 展开不
+                // 可达，直接声明构造）时 text-wrap 整槽填充会把父 mode 回填覆盖
+                // 子 white-space 声明的 mode 分量；改走保 mode 部分拷：style 仍
+                // 继承。
+                if *property == "text-wrap" && cascaded.contains_key("white-space") {
+                    super::property::inherit::inherit_text_wrap_keep_mode(parent, &mut style);
                     continue;
                 }
                 inherit_property(parent, &mut style, property);

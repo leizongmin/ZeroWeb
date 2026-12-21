@@ -263,6 +263,10 @@ pub struct ComputedStyle {
     pub white_space_collapse: WhiteSpaceCollapseValue,
     /// text-wrap-mode 长手（css-text-4 §text-wrap-mode；继承）。
     pub text_wrap_mode: TextWrapModeValue,
+    /// text-wrap-style 长手（css-text-4 §text-wrap-style；继承，初值 auto）。
+    /// 刀 k38371：text-wrap 简写 canonical 序列化槽位之一——text_wrap 枚举由
+    /// 本槽与 text_wrap_mode 派生（fold legacy 像，布局消费面不变）。
+    pub text_wrap_style: TextWrapStyleValue,
     /// white-space-trim 长手（css-text-4 §white-space-trim；不继承）。
     pub white_space_trim: WhiteSpaceTrimValue,
     /// text-overflow 属性。

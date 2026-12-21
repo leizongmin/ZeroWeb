@@ -1333,6 +1333,100 @@ pub fn serialize_text_wrap_mode(v: &TextWrapModeValue) -> String {
     .to_string()
 }
 
+// 刀 k38371（wptfyi-css K-C，css-text-4 §text-wrap-style/§text-wrap-property）：
+// text-wrap-style 长手 + text-wrap 简写 `<'text-wrap-mode'> || <'text-wrap-style'>`
+// 解析/串化/legacy 枚举像派生单源本组函数——写面 apply 臂、validate 门、gCS 串
+// 化、shim 归一化/展开/读重组共用。页 oracle（text-wrap-valid/invalid/computed
+// ＋ text-wrap-pretty 全矩阵反推）：canonical 序 mode 前 style 后；mode 初值
+// wrap 分量省略、style 初值 auto 分量省略；双初值折叠 legacy 单关键字 `wrap`；
+// 组合语境 `auto` 仍属 style 族（"wrap auto"→"wrap"）。
+
+/// 解析 text-wrap-style 长手值（css-text-4 §text-wrap-style）。
+pub fn parse_text_wrap_style(value: &str) -> Option<TextWrapStyleValue> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "auto" => Some(TextWrapStyleValue::Auto),
+        "balance" => Some(TextWrapStyleValue::Balance),
+        "pretty" => Some(TextWrapStyleValue::Pretty),
+        "stable" => Some(TextWrapStyleValue::Stable),
+        _ => None,
+    }
+}
+
+/// 串化 text-wrap-style 长手 canonical 关键字。
+pub fn serialize_text_wrap_style(v: &TextWrapStyleValue) -> String {
+    match v {
+        TextWrapStyleValue::Auto => "auto",
+        TextWrapStyleValue::Balance => "balance",
+        TextWrapStyleValue::Pretty => "pretty",
+        TextWrapStyleValue::Stable => "stable",
+    }
+    .to_string()
+}
+
+/// 解析 text-wrap 简写值（css-text-4 §text-wrap-property）。`||` 两族各至多
+/// 一次、可整体缺省（单分量形合法）；未知词元/族重复/多 token junk 整拒。
+pub fn parse_text_wrap_shorthand(value: &str) -> Option<TextWrapShorthandValue> {
+    let lower = value.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return None;
+    }
+    let mut mode: Option<TextWrapModeValue> = None;
+    let mut style: Option<TextWrapStyleValue> = None;
+    for tok in lower.split_whitespace() {
+        match tok {
+            "wrap" | "nowrap" => {
+                let v = parse_text_wrap_mode(tok);
+                if mode.is_some() {
+                    return None;
+                }
+                mode = v;
+            }
+            "auto" | "balance" | "pretty" | "stable" => {
+                let v = parse_text_wrap_style(tok);
+                if style.is_some() {
+                    return None;
+                }
+                style = v;
+            }
+            _ => return None,
+        }
+    }
+    Some(TextWrapShorthandValue {
+        mode: mode.unwrap_or(TextWrapModeValue::Wrap),
+        style: style.unwrap_or(TextWrapStyleValue::Auto),
+    })
+}
+
+/// 串化 text-wrap 简写 canonical 形（css-text-4 §text-wrap-property；页 oracle
+/// 双初值折叠：mode 初值 wrap/style 初值 auto 分量省略、全初值出 `wrap`）。
+pub fn serialize_text_wrap_shorthand(mode: &TextWrapModeValue, style: &TextWrapStyleValue) -> String {
+    let mut parts: Vec<String> = Vec::with_capacity(2);
+    if *mode != TextWrapModeValue::Wrap {
+        parts.push(serialize_text_wrap_mode(mode));
+    }
+    if *style != TextWrapStyleValue::Auto {
+        parts.push(serialize_text_wrap_style(style));
+    }
+    if parts.is_empty() {
+        return "wrap".to_string();
+    }
+    parts.join(" ")
+}
+
+/// 派生 legacy text-wrap 枚举像（槽位不变量：`text_wrap ≡ fold(mode, style)`；
+/// 布局消费面 painter/inline_finalization 只读枚举——nowrap 禁换行优先于 style）。
+pub fn fold_legacy_text_wrap_image(mode: &TextWrapModeValue, style: &TextWrapStyleValue) -> TextWrapComputedValue {
+    if *mode == TextWrapModeValue::Nowrap {
+        return TextWrapComputedValue::Nowrap;
+    }
+    match style {
+        TextWrapStyleValue::Balance => TextWrapComputedValue::Balance,
+        TextWrapStyleValue::Pretty => TextWrapComputedValue::Pretty,
+        TextWrapStyleValue::Stable => TextWrapComputedValue::Stable,
+        TextWrapStyleValue::Auto => TextWrapComputedValue::Wrap,
+    }
+}
+
 /// 解析 white-space-trim 长手值（css-text-4 §white-space-trim：`none |
 /// [ discard-before || discard-after || discard-inner ]`）——`none` 仅独占形、
 /// `||` 分量各至多一次（重复整拒）、逗号非法（页矩阵 discard-foo/dup/
@@ -3420,6 +3514,87 @@ mod tests {
         assert!(parse_white_space_shorthand("wrap nowrap").is_none());
         assert!(parse_white_space_shorthand("discard-before discard-after discard-inner discard-before").is_none());
         assert!(parse_white_space_shorthand("").is_none());
+    }
+
+    // 刀 k38371（css-text-4 §text-wrap-style/§text-wrap-property）：text-wrap
+    // 简写族单源钉测。页 oracle：text-wrap-valid 21 形＋text-wrap-invalid 8 形
+    // ＋text-wrap-style-invalid 12 形＋text-wrap-pretty 14 形。
+    #[test]
+    fn k38371_text_wrap_shorthand_parse_serialize() {
+        // 单分量形（identity 序列化）
+        assert_eq!(
+            parse_text_wrap_shorthand("wrap"),
+            Some(TextWrapShorthandValue {
+                mode: TextWrapModeValue::Wrap,
+                style: TextWrapStyleValue::Auto
+            })
+        );
+        assert_eq!(
+            parse_text_wrap_shorthand("balance"),
+            Some(TextWrapShorthandValue {
+                mode: TextWrapModeValue::Wrap,
+                style: TextWrapStyleValue::Balance
+            })
+        );
+        // auto 单独＝style 分量；canonical 双初值折叠 legacy `wrap`（valid 页 3 行）
+        assert_eq!(
+            parse_text_wrap_shorthand("auto").unwrap().style,
+            TextWrapStyleValue::Auto
+        );
+        assert_eq!(
+            serialize_text_wrap_shorthand(&TextWrapModeValue::Wrap, &TextWrapStyleValue::Auto),
+            "wrap"
+        );
+        // canonical 序 mode 前 style 后＋初值分量省略（valid 页 4-24 行全矩阵）
+        assert_eq!(
+            serialize_text_wrap_shorthand(&TextWrapModeValue::Wrap, &TextWrapStyleValue::Balance),
+            "balance"
+        );
+        assert_eq!(
+            serialize_text_wrap_shorthand(&TextWrapModeValue::Nowrap, &TextWrapStyleValue::Auto),
+            "nowrap"
+        );
+        assert_eq!(
+            serialize_text_wrap_shorthand(&TextWrapModeValue::Nowrap, &TextWrapStyleValue::Balance),
+            "nowrap balance"
+        );
+        assert_eq!(
+            serialize_text_wrap_shorthand(&TextWrapModeValue::Wrap, &TextWrapStyleValue::Pretty),
+            "pretty"
+        );
+        assert_eq!(
+            serialize_text_wrap_shorthand(&TextWrapModeValue::Nowrap, &TextWrapStyleValue::Pretty),
+            "nowrap pretty"
+        );
+        // 组合语境 auto 属 style 族（"wrap auto"→"wrap"）
+        let combo = parse_text_wrap_shorthand("wrap auto").unwrap();
+        assert_eq!(combo.mode, TextWrapModeValue::Wrap);
+        assert_eq!(combo.style, TextWrapStyleValue::Auto);
+        // 族重复整拒（invalid 页 wrap nowrap/pretty balance/balance stable/stable pretty）
+        assert!(parse_text_wrap_shorthand("wrap nowrap").is_none());
+        assert!(parse_text_wrap_shorthand("pretty balance").is_none());
+        assert!(parse_text_wrap_shorthand("balance stable").is_none());
+        assert!(parse_text_wrap_shorthand("stable pretty").is_none());
+        // junk/未知词元整拒（invalid 页 normal/none/delicious wrap/5px）
+        assert!(parse_text_wrap_shorthand("normal").is_none());
+        assert!(parse_text_wrap_shorthand("none").is_none());
+        assert!(parse_text_wrap_shorthand("delicious wrap").is_none());
+        assert!(parse_text_wrap_shorthand("5px").is_none());
+        assert!(parse_text_wrap_shorthand("").is_none());
+        // 长手 reject 集（style-invalid 页 wrap/nowrap 属 mode 族非 style）
+        assert!(parse_text_wrap_style("wrap").is_none());
+        assert!(parse_text_wrap_style("nowrap").is_none());
+        assert!(parse_text_wrap_style("normal").is_none());
+        assert_eq!(parse_text_wrap_style("pretty"), Some(TextWrapStyleValue::Pretty));
+        // legacy 像派生（nowrap 优先于 style——布局禁换行优先）
+        assert_eq!(
+            fold_legacy_text_wrap_image(&TextWrapModeValue::Nowrap, &TextWrapStyleValue::Balance),
+            TextWrapComputedValue::Nowrap
+        );
+        assert_eq!(
+            fold_legacy_text_wrap_image(&TextWrapModeValue::Wrap, &TextWrapStyleValue::Balance),
+            TextWrapComputedValue::Balance
+        );
     }
 
     #[test]

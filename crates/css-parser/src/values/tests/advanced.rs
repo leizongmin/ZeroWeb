@@ -662,47 +662,6 @@ fn test_parse_scrollbar_gutter_invalid() {
     assert_eq!(parse_scrollbar_gutter("invalid"), None);
 }
 
-// ── text-wrap 解析测试 ──
-
-#[test]
-fn test_parse_text_wrap_wrap() {
-    assert_eq!(parse_text_wrap("wrap"), Some(TextWrapValue::Wrap));
-}
-
-#[test]
-fn test_parse_text_wrap_nowrap() {
-    assert_eq!(parse_text_wrap("nowrap"), Some(TextWrapValue::Nowrap));
-}
-
-#[test]
-fn test_parse_text_wrap_balance() {
-    assert_eq!(parse_text_wrap("balance"), Some(TextWrapValue::Balance));
-}
-
-#[test]
-fn test_parse_text_wrap_pretty() {
-    assert_eq!(parse_text_wrap("pretty"), Some(TextWrapValue::Pretty));
-}
-
-#[test]
-fn test_parse_text_wrap_stable() {
-    assert_eq!(parse_text_wrap("stable"), Some(TextWrapValue::Stable));
-}
-
-#[test]
-fn test_parse_text_wrap_case_insensitive() {
-    assert_eq!(parse_text_wrap("Wrap"), Some(TextWrapValue::Wrap));
-    assert_eq!(parse_text_wrap("NOWRAP"), Some(TextWrapValue::Nowrap));
-    assert_eq!(parse_text_wrap("Balance"), Some(TextWrapValue::Balance));
-}
-
-#[test]
-fn test_parse_text_wrap_invalid() {
-    assert_eq!(parse_text_wrap("invalid"), None);
-    assert_eq!(parse_text_wrap(""), None);
-    assert_eq!(parse_text_wrap("auto"), None);
-}
-
 // ── hyphens 解析测试 ──
 
 #[test]

@@ -1793,3 +1793,165 @@ fn k38314_blockify_table_invariants() {
     let st = styles.get(&div).expect("div 应有样式");
     assert_eq!(st.display, DisplayValue::InlineTable);
 }
+
+// ── 刀 k38371（wptfyi-css，2026-12-21）：text/white-space 家族同块多键定序 ──
+// text-wrap-mode 槽被 text-wrap 与 white-space 双简写共享（css-text-4
+// §text-wrap-property/§white-space-property），级联胜者 map 迭代序不定时
+// 同块 `{text-wrap:…; white-space:…}` 应用顺序随进程翻硬币——主循环后按
+// CascadeOrder 升序重应用家族键胜者（源序语义：后声明胜共享槽）。
+
+/// k38371 helper：tag 选择器单规则样式表（声明按源序展开）。
+fn k38371_sheet(decls: &[(&str, &str)]) -> Vec<Stylesheet> {
+    vec![Stylesheet {
+        rules: vec![Rule::Style(StyleRule {
+            selectors: vec![make_tag_selector("div")],
+            declarations: decls
+                .iter()
+                .map(|(p, v)| Declaration {
+                    property: p.to_string(),
+                    value: v.to_string(),
+                    important: false,
+                })
+                .collect(),
+            apply_expanded: false,
+        })],
+    }]
+}
+
+#[test]
+fn k38371_tw_ws_family_same_block_source_order_wins() {
+    use crate::property::{TextWrapModeValue, TextWrapStyleValue, serialize_text_wrap_shorthand};
+    // 40 轮 × 每次 compute 独立 HashMap 实例（RandomState 每实例重播种）——
+    // 覆盖胜者 map 迭代序分布，钉死「源序后位胜共享槽」。
+    for round in 0..40 {
+        // 源序：white-space 后位 → 复位 mode 分量（style=balance 保持）→ "balance"。
+        {
+            let (doc, _html, _body, div, _p) = make_test_dom();
+            let mut sys = StyleSystem::new();
+            let styles = sys.compute_styles(
+                &doc,
+                &k38371_sheet(&[("text-wrap", "nowrap balance"), ("white-space", "normal")]),
+            );
+            let st = styles.get(&div).expect("div 应有样式");
+            assert_eq!(
+                (st.text_wrap_mode, st.text_wrap_style),
+                (TextWrapModeValue::Wrap, TextWrapStyleValue::Balance),
+                "round {round}: ws 后位应复位 mode 保持 style"
+            );
+            assert_eq!(
+                serialize_text_wrap_shorthand(&st.text_wrap_mode, &st.text_wrap_style),
+                "balance",
+                "round {round}: canonical 序列化"
+            );
+        }
+        // 源序：text-wrap 后位 → tw 胜 mode（ws 的 collapse/trim 槽各落各值）。
+        {
+            let (doc, _html, _body, div, _p) = make_test_dom();
+            let mut sys = StyleSystem::new();
+            let styles = sys.compute_styles(
+                &doc,
+                &k38371_sheet(&[("white-space", "normal"), ("text-wrap", "nowrap balance")]),
+            );
+            let st = styles.get(&div).expect("div 应有样式");
+            assert_eq!(
+                (st.text_wrap_mode, st.text_wrap_style),
+                (TextWrapModeValue::Nowrap, TextWrapStyleValue::Balance),
+                "round {round}: tw 后位应胜共享 mode 槽"
+            );
+            assert_eq!(
+                serialize_text_wrap_shorthand(&st.text_wrap_mode, &st.text_wrap_style),
+                "nowrap balance",
+                "round {round}: canonical 序列化"
+            );
+        }
+        // 长手同块（text-wrap + white-space-collapse 无共享槽）——顺序无关钉形。
+        {
+            let (doc, _html, _body, div, _p) = make_test_dom();
+            let mut sys = StyleSystem::new();
+            let styles = sys.compute_styles(
+                &doc,
+                &k38371_sheet(&[("text-wrap", "nowrap balance"), ("white-space-collapse", "preserve")]),
+            );
+            let st = styles.get(&div).expect("div 应有样式");
+            assert_eq!(
+                serialize_text_wrap_shorthand(&st.text_wrap_mode, &st.text_wrap_style),
+                "nowrap balance",
+                "round {round}: 无共享槽长手不扰动 tw 双槽"
+            );
+        }
+    }
+}
+
+// 刀 k38371：mode 共享槽归属哨钉形（css-text-4 §white-space-property
+// §text-wrap-property）。text-wrap 简写 verbatim 入级联表（无 cascade 展开
+// 面），子简写声明的 mode 分量不得被 white-space 填充的父 mode 回填覆盖。
+
+/// k38371 helper：div 父 + p 子双规则样式表（父子声明各按源序展开）。
+fn k38371_parent_child_sheet(parent_decls: &[(&str, &str)], child_decls: &[(&str, &str)]) -> Vec<Stylesheet> {
+    let rule = |tag: &str, decls: &[(&str, &str)]| -> Rule {
+        Rule::Style(StyleRule {
+            selectors: vec![make_tag_selector(tag)],
+            declarations: decls
+                .iter()
+                .map(|(p, v)| Declaration {
+                    property: p.to_string(),
+                    value: v.to_string(),
+                    important: false,
+                })
+                .collect(),
+            apply_expanded: false,
+        })
+    };
+    vec![Stylesheet {
+        rules: vec![rule("div", parent_decls), rule("p", child_decls)],
+    }]
+}
+
+#[test]
+fn k38371_tw_reset_survives_ws_mode_backfill() {
+    use crate::property::{TextWrapModeValue, TextWrapStyleValue, serialize_text_wrap_shorthand};
+    // inheritance.html「Property text-wrap inherits」P2F 钉形：父 nowrap、子
+    // `text-wrap: initial`（简写 reset）——子 mode 由自身声明拥有，white-space
+    // 填充只继承 collapse、不得回填父 mode（单键级联表、路径确定，单轮完备）。
+    {
+        let (doc, _html, _body, div, p) = make_test_dom();
+        let mut sys = StyleSystem::new();
+        let styles = sys.compute_styles(
+            &doc,
+            &k38371_parent_child_sheet(&[("text-wrap", "nowrap")], &[("text-wrap", "initial")]),
+        );
+        let ps = styles.get(&div).expect("父 div 应有样式");
+        assert_eq!(
+            (ps.text_wrap_mode, ps.text_wrap_style),
+            (TextWrapModeValue::Nowrap, TextWrapStyleValue::Auto),
+            "父 nowrap 声明落双槽"
+        );
+        let cs = styles.get(&p).expect("子 p 应有样式");
+        assert_eq!(
+            (cs.text_wrap_mode, cs.text_wrap_style),
+            (TextWrapModeValue::Wrap, TextWrapStyleValue::Auto),
+            "子 initial 复位双槽不被白空间填充回填"
+        );
+        assert_eq!(
+            serialize_text_wrap_shorthand(&cs.text_wrap_mode, &cs.text_wrap_style),
+            "wrap",
+            "子 canonical 序列化"
+        );
+    }
+    // 对称侧钉形：父 nowrap balance、子 white-space: normal（verbatim 入表
+    // 路径）——mode 保子 ws 声明分量（wrap）、style 仍继承父 balance。
+    {
+        let (doc, _html, _body, _div, p) = make_test_dom();
+        let mut sys = StyleSystem::new();
+        let styles = sys.compute_styles(
+            &doc,
+            &k38371_parent_child_sheet(&[("text-wrap", "nowrap balance")], &[("white-space", "normal")]),
+        );
+        let cs = styles.get(&p).expect("子 p 应有样式");
+        assert_eq!(
+            serialize_text_wrap_shorthand(&cs.text_wrap_mode, &cs.text_wrap_style),
+            "balance",
+            "子 mode 保 ws 分量、style 继承父"
+        );
+    }
+}

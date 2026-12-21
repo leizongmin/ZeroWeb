@@ -155,6 +155,9 @@ impl Default for ComputedStyle {
             white_space: WhiteSpaceValue::Normal,
             white_space_collapse: WhiteSpaceCollapseValue::Collapse,
             text_wrap_mode: TextWrapModeValue::Wrap,
+            // 刀 k38371：text-wrap-style 长手初值 auto（css-text-4 §text-wrap-style
+            // Initial: auto）——生产重置走 apply_initial_value 复位臂。
+            text_wrap_style: TextWrapStyleValue::Auto,
             white_space_trim: WhiteSpaceTrimValue::default(),
             text_overflow: TextOverflowValue::Clip,
             vertical_align: VerticalAlignValue::Baseline,

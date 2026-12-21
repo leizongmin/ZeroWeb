@@ -3725,6 +3725,23 @@
         return /\s*!\s*important\s*$/i.test(raw) ? _ts + ' !important' : _ts;
       }
     }
+    // wptfyi-css 刀 k38371（css-text-4 §text-wrap-property/§text-wrap-style 简写
+    // 族）：text-wrap/text-wrap-style 两属性声明门——文法校验 + canonical 序列化
+    // 整值委托（ts 臂同型）。mode 前 style 后、双初值分量省略、全初值折叠
+    // legacy 单关键字 'wrap'（"balance nowrap"→'nowrap balance'、"wrap auto"→
+    // 'wrap'、'auto'→'wrap'）。非法整值 'null' 拒（此前白名单外 raw store 灭
+    // invalid 页 8F＋valid 页 canonical 断言 15F）。回调未注册（兜底链）不校
+    // 验零漂移。
+    // https://drafts.csswg.org/css-text-4/#text-wrap-property
+    if (typeof globalThis.__zw_tw_normalize_decl === 'function'
+        && (propName === 'text-wrap' || propName === 'text-wrap-style')) {
+      var _twCore = raw.replace(/\s*!\s*important\s*$/i, '').trim();
+      if (_twCore !== '') {
+        var _tw = globalThis.__zw_tw_normalize_decl(propName, _twCore);
+        if (_tw === 'null') return null;
+        return /\s*!\s*important\s*$/i.test(raw) ? _tw + ' !important' : _tw;
+      }
+    }
     // wptfyi-css 组 F（css-anchor-position anchor 族声明面）：position-anchor/
     // position-visibility/position-try 简写族/anchor-name/anchor-scope 七属性
     // 文法校验 + canonical 序列化整值委托（grid_cssom/position_area G1 单实现

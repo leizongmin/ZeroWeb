@@ -20,7 +20,11 @@ pub(super) fn extended_visual_or_layout_property_supported(property: &str, value
         // https://drafts.csswg.org/css-overflow-3/#overflow-clip-margin
         "overflow-clip-margin" => values::parse_overflow_clip_margin(value).is_some(),
         // https://drafts.csswg.org/css-text-4/
-        "text-wrap" => values::parse_text_wrap(value).is_some(),
+        // 刀 k38371：text-wrap 简写族 supports 门（css-text-4 §text-wrap-property/
+        // §text-wrap-style——与写面 validate/apply 臂同一解析单点；legacy 单关键
+        // 字 parse 恒等覆盖，`auto` 别名与组合形自此受理＝computed 页前置门开闸）。
+        "text-wrap" => crate::property::parse_text_wrap_shorthand(value).is_some(),
+        "text-wrap-style" => crate::property::parse_text_wrap_style(value).is_some(),
         "hyphens" => values::parse_hyphens(value).is_some(),
         "overflow-wrap" => values::parse_overflow_wrap(value).is_some(),
         "tab-size" => values::parse_tab_size(value).is_some(),

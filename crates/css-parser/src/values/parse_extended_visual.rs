@@ -588,35 +588,6 @@ pub fn parse_scrollbar_gutter(value: &str) -> Option<ScrollbarGutterValue> {
     }
 }
 
-// ── CSS Text Wrap 值类型 ──────────────────────────────────────────────
-
-/// CSS text-wrap 属性值。
-#[derive(Debug, Clone, PartialEq)]
-pub enum TextWrapValue {
-    /// wrap（默认值）— 允许自动换行。
-    Wrap,
-    /// nowrap — 禁止自动换行。
-    Nowrap,
-    /// balance — 均衡换行。
-    Balance,
-    /// pretty — 优先美观换行。
-    Pretty,
-    /// stable — 稳定换行。
-    Stable,
-}
-
-/// 解析 CSS text-wrap 属性值。
-pub fn parse_text_wrap(value: &str) -> Option<TextWrapValue> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "wrap" => Some(TextWrapValue::Wrap),
-        "nowrap" => Some(TextWrapValue::Nowrap),
-        "balance" => Some(TextWrapValue::Balance),
-        "pretty" => Some(TextWrapValue::Pretty),
-        "stable" => Some(TextWrapValue::Stable),
-        _ => None,
-    }
-}
-
 // ── CSS Hyphens 值类型 ──────────────────────────────────────────────
 
 /// CSS hyphens 属性值。

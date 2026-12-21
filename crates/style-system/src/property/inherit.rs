@@ -1,7 +1,29 @@
 //! CSS 属性继承和初始值应用。
 
-use super::parse::fold_legacy_white_space_image;
+use super::parse::{fold_legacy_text_wrap_image, fold_legacy_white_space_image};
 use super::types::*;
+
+/// 刀 k38371：white-space 填充保 mode 部分拷（css-text-4 §white-space-property
+/// §text-wrap-property mode 共享槽归属）。本元素 text-wrap 简写声明在级联表
+/// 时（简写名 verbatim 入表、无 cascade 展开面），mode 分量由该声明拥有：
+/// collapse 仍按继承拷父，mode/style 槽保本元素声明值，双 legacy 像重派生。
+/// 整槽拷贝会把父 mode 回填覆盖简写 reset/声明分量（inheritance.html
+/// 「Property text-wrap inherits」P2F 实证）。
+/// https://drafts.csswg.org/css-text-4/#white-space-property
+pub fn inherit_white_space_keep_mode(parent: &ComputedStyle, child: &mut ComputedStyle) {
+    child.white_space_collapse = parent.white_space_collapse.clone();
+    child.white_space = fold_legacy_white_space_image(&child.white_space_collapse, &child.text_wrap_mode);
+    child.text_wrap = fold_legacy_text_wrap_image(&child.text_wrap_mode, &child.text_wrap_style);
+}
+
+/// 刀 k38371：text-wrap 填充保 mode 部分拷（上者的对称侧）。本元素
+/// white-space 声明 verbatim 入级联表（face 展开不可达路径）时 mode 分量由
+/// 该声明拥有：style 仍按继承拷父，mode 槽保本元素声明值，legacy 像重派生。
+/// https://drafts.csswg.org/css-text-4/#text-wrap-property
+pub fn inherit_text_wrap_keep_mode(parent: &ComputedStyle, child: &mut ComputedStyle) {
+    child.text_wrap_style = parent.text_wrap_style;
+    child.text_wrap = fold_legacy_text_wrap_image(&child.text_wrap_mode, &child.text_wrap_style);
+}
 
 /// 从父元素样式继承指定属性到子元素样式。
 ///
@@ -172,8 +194,11 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
         // https://drafts.csswg.org/css-text-4/#white-space-collapse
         "white-space" => {
             child.white_space_collapse = parent.white_space_collapse.clone();
-            child.text_wrap_mode = parent.text_wrap_mode.clone();
+            child.text_wrap_mode = parent.text_wrap_mode;
             child.white_space = fold_legacy_white_space_image(&parent.white_space_collapse, &parent.text_wrap_mode);
+            // 刀 k38371：mode 共享槽拷贝后重派生 text-wrap legacy 枚举像（style
+            // 分量不受 white-space 简写控制，保持 child 原值）。
+            child.text_wrap = fold_legacy_text_wrap_image(&child.text_wrap_mode, &child.text_wrap_style);
             true
         }
         // 刀 k38365：white-space 长手继承臂（css-text-4 §white-space-collapse/
@@ -187,8 +212,20 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             true
         }
         "text-wrap-mode" => {
-            child.text_wrap_mode = parent.text_wrap_mode.clone();
+            child.text_wrap_mode = parent.text_wrap_mode;
             child.white_space = fold_legacy_white_space_image(&child.white_space_collapse, &child.text_wrap_mode);
+            // 刀 k38371：mode 共享槽拷贝后重派生 text-wrap legacy 枚举像（槽位
+            // 不变量 text_wrap ≡ fold(mode, style) 在继承通道维持）。
+            child.text_wrap = fold_legacy_text_wrap_image(&child.text_wrap_mode, &child.text_wrap_style);
+            true
+        }
+        // 刀 k38371：text-wrap-style 继承臂（css-text-4 §text-wrap-style
+        // Inherited: yes——填充循环拷父后重派生 legacy 枚举像；与 text-wrap
+        // 拷臂同值幂等、注册序无关）。
+        // https://drafts.csswg.org/css-text-4/#text-wrap-style
+        "text-wrap-style" => {
+            child.text_wrap_style = parent.text_wrap_style;
+            child.text_wrap = fold_legacy_text_wrap_image(&child.text_wrap_mode, &child.text_wrap_style);
             true
         }
         // white-space-trim 非继承（css-text-4 §white-space-trim Inherited: no）
@@ -327,8 +364,14 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             child.caret_shape = parent.caret_shape.clone();
             true
         }
+        // 刀 k38371：text-wrap 简写继承臂展开到 mode/style 双长手槽（css-text-4
+        // §text-wrap-property，均 Inherited: yes）＋派生 legacy 枚举像——父槽为
+        // 单源，child.text_wrap 直拷废弃（填充循环无哨路径的简写继承通道）。
+        // https://drafts.csswg.org/css-text-4/#text-wrap-property
         "text-wrap" => {
-            child.text_wrap = parent.text_wrap.clone();
+            child.text_wrap_mode = parent.text_wrap_mode;
+            child.text_wrap_style = parent.text_wrap_style;
+            child.text_wrap = fold_legacy_text_wrap_image(&child.text_wrap_mode, &child.text_wrap_style);
             true
         }
         "hyphens" => {
@@ -1374,6 +1417,8 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
             style.white_space_collapse = default_style.white_space_collapse;
             style.text_wrap_mode = default_style.text_wrap_mode;
             style.white_space_trim = default_style.white_space_trim;
+            // 刀 k38371：mode 共享槽复位后重派生 text-wrap legacy 枚举像。
+            style.text_wrap = fold_legacy_text_wrap_image(&style.text_wrap_mode, &style.text_wrap_style);
             true
         }
         // 刀 k38365：white-space 长手初始复位臂（显式 initial/unset 关键字通道
@@ -1388,6 +1433,25 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         "text-wrap-mode" => {
             style.text_wrap_mode = default_style.text_wrap_mode;
             style.white_space = fold_legacy_white_space_image(&style.white_space_collapse, &style.text_wrap_mode);
+            // 刀 k38371：mode 复位后重派生 text-wrap legacy 枚举像。
+            style.text_wrap = fold_legacy_text_wrap_image(&style.text_wrap_mode, &style.text_wrap_style);
+            true
+        }
+        // 刀 k38371：text-wrap-style 初始复位臂（css-text-4 §text-wrap-style
+        // Initial: auto——复位后重派生 legacy 枚举像）。
+        // https://drafts.csswg.org/css-text-4/#text-wrap-style
+        "text-wrap-style" => {
+            style.text_wrap_style = default_style.text_wrap_style;
+            style.text_wrap = fold_legacy_text_wrap_image(&style.text_wrap_mode, &style.text_wrap_style);
+            true
+        }
+        // 刀 k38371：text-wrap 简写初始复位臂（简写复位语义——mode/style 双
+        // 长手全复位 initial，legacy 枚举像随 fold 回 wrap）。
+        // https://drafts.csswg.org/css-text-4/#text-wrap-property
+        "text-wrap" => {
+            style.text_wrap_mode = default_style.text_wrap_mode;
+            style.text_wrap_style = default_style.text_wrap_style;
+            style.text_wrap = default_style.text_wrap;
             true
         }
         "white-space-trim" => {
@@ -2344,10 +2408,6 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         }
         "scrollbar-gutter" => {
             style.scrollbar_gutter = default_style.scrollbar_gutter;
-            true
-        }
-        "text-wrap" => {
-            style.text_wrap = default_style.text_wrap;
             true
         }
         "hyphens" => {

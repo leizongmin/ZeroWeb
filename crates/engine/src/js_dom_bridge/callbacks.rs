@@ -6716,6 +6716,31 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // wptfyi-css 刀 k38371（css-text-4 §text-wrap-property/§text-wrap-style 简写
+    // 族写门，shim `_zwNormalizeDeclValue` tw 臂消费）：两属性声明值整值委托宿主
+    // [`tw_decl_normalize`] 单点——非法返 "null" 拒（setProperty 不落库）；
+    // 合法返 canonical 串（mode 前 style 后＋双初值分量省略＋全初值折叠 `wrap`）。
+    // https://drafts.csswg.org/css-text-4/#text-wrap-property
+    sandbox.register_callback(
+        "__zw_tw_normalize_decl",
+        Box::new(|args: &[String]| -> String {
+            let prop = args.first().map(String::as_str).unwrap_or("");
+            let value = args.get(1).map(String::as_str).unwrap_or("");
+            #[cfg(feature = "v8")]
+            {
+                match tw_decl_normalize(prop, value) {
+                    Some(v) => v,
+                    None => "null".to_string(),
+                }
+            }
+            #[cfg(not(feature = "v8"))]
+            {
+                let _ = (prop, value);
+                "null".to_string()
+            }
+        }),
+    );
+
     // wptfyi-css 刀 KC-3（css-sizing-4 §8 contain-intrinsic-size 族写门，shim
     // `_zwNormalizeDeclValue` cis 臂消费）：五属性声明值整值委托宿主
     // [`cis_decl_normalize`] 单点——非法返 "null" 拒（setProperty 不落库）；
@@ -7590,6 +7615,44 @@ fn ts_decl_normalize(prop: &str, raw: &str) -> Option<String> {
     match kebab.as_str() {
         "text-spacing" => parse_text_spacing(&lower).map(|v| serialize_text_spacing(&v)),
         "text-spacing-trim" => parse_text_spacing_trim(&lower).map(|v| serialize_text_spacing_trim(&v)),
+        _ => None,
+    }
+}
+
+///（[`__zw_tw_normalize_decl`] 回调体，css-text-4 §text-wrap-property/
+/// §text-wrap-style）。合法返 canonical 串（mode 前 style 后＋mode 初值
+/// wrap/style 初值 auto 分量省略＋双初值折叠 `wrap`——页 oracle
+/// `"balance nowrap"`→`"nowrap balance"`、`"wrap auto"`→`"wrap"`、
+/// `"auto"`→`"wrap"`），非法返 None（宿主转 "null" 拒写，ts 臂同语义）。
+/// CSS-wide echo 小写（Cascading 4 §7.1-7.4）；var()/env() 原文透传（ts 臂
+/// 同口径）。prop 参 camelCase 形折叠 kebab（IDL 写形，ts 臂同款）。纯函数，
+/// 无 DOM 状态。
+/// https://drafts.csswg.org/css-text-4/#text-wrap-property
+#[cfg(feature = "v8")]
+fn tw_decl_normalize(prop: &str, raw: &str) -> Option<String> {
+    use zero_style_system::property::{
+        parse_text_wrap_shorthand, parse_text_wrap_style, serialize_text_wrap_shorthand, serialize_text_wrap_style,
+    };
+    let kebab = camel_to_kebab_name(prop);
+    let core = raw.trim();
+    if core.is_empty() {
+        return Some(String::new());
+    }
+    let lower = core.to_ascii_lowercase();
+    // CSS-wide keyword：echo 小写（Cascading 4 §7.1-7.4，ts 臂同口径）。
+    if matches!(
+        lower.as_str(),
+        "initial" | "inherit" | "unset" | "revert" | "revert-layer"
+    ) {
+        return Some(lower);
+    }
+    // 替换期裁决函数形：原文透传（有效性由 var 替换、apply 通道持有，ts 臂同口径）。
+    if ["var(", "env(", "random("].iter().any(|f| core.contains(f)) {
+        return Some(core.to_string());
+    }
+    match kebab.as_str() {
+        "text-wrap" => parse_text_wrap_shorthand(&lower).map(|v| serialize_text_wrap_shorthand(&v.mode, &v.style)),
+        "text-wrap-style" => parse_text_wrap_style(&lower).map(|v| serialize_text_wrap_style(&v)),
         _ => None,
     }
 }
@@ -9641,5 +9704,103 @@ mod ts_normalize_decl_tests {
         );
         // 域外属性名不劫持（交给既有声明通道）。
         assert_eq!(ts_decl_normalize("color", "red"), None);
+    }
+}
+
+#[cfg(all(test, feature = "v8"))]
+mod tw_normalize_decl_tests {
+    use super::*;
+
+    #[test]
+    fn tw_normalize_shorthand_canonical() {
+        // 单 mode/style 关键字 echo（text-wrap-valid 页 oracle）。
+        for (raw, want) in [
+            ("wrap", "wrap"),
+            ("nowrap", "nowrap"),
+            ("balance", "balance"),
+            ("pretty", "pretty"),
+            ("stable", "stable"),
+        ] {
+            assert_eq!(
+                tw_decl_normalize("text-wrap", raw).as_deref(),
+                Some(want),
+                "single {raw}"
+            );
+        }
+        // 组合 canonical：mode 先 style 后；双初值分量省略折叠 "wrap"（页 oracle）。
+        assert_eq!(
+            tw_decl_normalize("text-wrap", "nowrap balance").as_deref(),
+            Some("nowrap balance")
+        );
+        assert_eq!(
+            tw_decl_normalize("text-wrap", "balance nowrap").as_deref(),
+            Some("nowrap balance")
+        );
+        assert_eq!(
+            tw_decl_normalize("text-wrap", "nowrap stable").as_deref(),
+            Some("nowrap stable")
+        );
+        // 语境归族：孤立 auto 归 style 族 → 与初值 mode 折叠 legacy 单关键字 "wrap"。
+        assert_eq!(tw_decl_normalize("text-wrap", "auto").as_deref(), Some("wrap"));
+        assert_eq!(tw_decl_normalize("text-wrap", "wrap auto").as_deref(), Some("wrap"));
+        // auto 与 balance 同属 style 族（`||` 组件至多一次）→ 双 style 整拒。
+        assert_eq!(tw_decl_normalize("text-wrap", "auto balance"), None);
+    }
+
+    #[test]
+    fn tw_normalize_shorthand_rejects() {
+        // `||` 两族各至多一次；未知关键字整拒（text-wrap-invalid 矩阵）。
+        for bad in [
+            "wrap nowrap",
+            "pretty balance",
+            "auto auto",
+            "nowrap nowrap",
+            "delicious wrap",
+            "5px",
+            "wrap wrap",
+            "nowrap nowrap nowrap",
+        ] {
+            assert_eq!(tw_decl_normalize("text-wrap", bad), None, "reject {bad}");
+        }
+        // style 长手正反形。
+        for kw in ["auto", "balance", "pretty", "stable"] {
+            assert_eq!(
+                tw_decl_normalize("text-wrap-style", kw).as_deref(),
+                Some(kw),
+                "style {kw}"
+            );
+        }
+        assert_eq!(tw_decl_normalize("text-wrap-style", "nowrap"), None);
+        assert_eq!(tw_decl_normalize("text-wrap-style", "auto balance"), None);
+        assert_eq!(tw_decl_normalize("text-wrap-style", "delicious"), None);
+    }
+
+    #[test]
+    fn tw_normalize_camel_csswide_passthrough() {
+        // camelCase 名折叠 kebab 分派。
+        assert_eq!(
+            tw_decl_normalize("textWrap", "balance nowrap").as_deref(),
+            Some("nowrap balance")
+        );
+        assert_eq!(
+            tw_decl_normalize("textWrapStyle", "BALANCE").as_deref(),
+            Some("balance")
+        );
+        // CSS-wide echo 小写。
+        assert_eq!(tw_decl_normalize("text-wrap", "INHERIT").as_deref(), Some("inherit"));
+        assert_eq!(tw_decl_normalize("text-wrap-style", "unset").as_deref(), Some("unset"));
+        // var()/env()/random() 原文透传。
+        assert_eq!(
+            tw_decl_normalize("text-wrap", "var(--tw)").as_deref(),
+            Some("var(--tw)")
+        );
+        assert_eq!(
+            tw_decl_normalize("text-wrap-style", "env(tws)").as_deref(),
+            Some("env(tws)")
+        );
+        // 空串 echo（shim 侧判空走 remove）。
+        assert_eq!(tw_decl_normalize("text-wrap", ""), Some(String::new()));
+        // 域外属性名不劫持。
+        assert_eq!(tw_decl_normalize("color", "red"), None);
     }
 }

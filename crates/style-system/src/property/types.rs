@@ -503,14 +503,42 @@ pub enum WhiteSpaceCollapseValue {
     Discard,
 }
 
-/// CSS text-wrap-mode 值（css-text-4 §text-wrap-mode）。
+/// CSS text-wrap-mode 值（css-text-4 §text-wrap-mode）。Copy：简写展开双槽
+/// 落位 + legacy 像重派生（k38371）按值复用（TextWrapShorthandValue Copy 面）。
 /// https://drafts.csswg.org/css-text-4/#text-wrap-mode
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TextWrapModeValue {
     /// wrap。
     Wrap,
     /// nowrap。
     Nowrap,
+}
+
+/// CSS text-wrap-style 值（css-text-4 §text-wrap-style：`auto | balance |
+/// pretty | stable`；初值 auto）。刀 k38371（wptfyi-css K-C）。
+/// https://drafts.csswg.org/css-text-4/#text-wrap-style
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TextWrapStyleValue {
+    /// auto（初值）。
+    Auto,
+    /// balance。
+    Balance,
+    /// pretty。
+    Pretty,
+    /// stable。
+    Stable,
+}
+
+/// text-wrap 简写解析产物（css-text-4 §text-wrap-property：
+/// `<'text-wrap-mode'> || <'text-wrap-style'>`——`||` 两族各至多一次；
+/// style 的 auto 在组合语境仍是 style 分量，序列化时按初值省略）。
+/// https://drafts.csswg.org/css-text-4/#text-wrap-property
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextWrapShorthandValue {
+    /// mode 分量。
+    pub mode: TextWrapModeValue,
+    /// style 分量。
+    pub style: TextWrapStyleValue,
 }
 
 /// CSS white-space-trim 值（css-text-4 §white-space-trim：`none |
@@ -2127,6 +2155,8 @@ pub enum PropertyValue {
     WhiteSpaceCollapse(WhiteSpaceCollapseValue),
     /// text-wrap-mode 值（css-text-4 §text-wrap-mode）。刀 k38365。
     TextWrapMode(TextWrapModeValue),
+    /// text-wrap-style 值（css-text-4 §text-wrap-style）。刀 k38371。
+    TextWrapStyle(TextWrapStyleValue),
     /// white-space-trim 值（css-text-4 §white-space-trim）。刀 k38365。
     WhiteSpaceTrim(WhiteSpaceTrimValue),
     /// text-overflow 值。

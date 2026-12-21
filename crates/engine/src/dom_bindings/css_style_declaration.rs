@@ -827,6 +827,16 @@ pub(crate) fn gap_rule_shorthand_expand_json(prop: &str, value: &str) -> String 
     if prop.eq_ignore_ascii_case("white-space") {
         return white_space_shorthand_expand_json(value);
     }
+    // 刀 k38371：text-wrap 简写共用本站（css-text-4 §text-wrap-property
+    // ——white-space 臂同型，shim 写面 normalize 后直达）。展开落
+    // text-wrap-mode/text-wrap-style 双长手 canonical（缺省分量落 initial
+    // ——简写 reset 语义）；css-wide/var() 让位返空串 → 简写名原文存储（级联
+    // resolve_keyword 臂解析）；非法值返空串（normalize 通道已先拒，cssText/
+    // 兜底通道同口径）。
+    // https://drafts.csswg.org/css-text-4/#text-wrap-property
+    if prop.eq_ignore_ascii_case("text-wrap") {
+        return text_wrap_shorthand_expand_json(value);
+    }
     if let Some(longhands) = gap_rule_shorthand_longhands(prop) {
         if value.is_empty() {
             // remove 语义：名单 longhand 逐名清（值空）。
@@ -896,6 +906,13 @@ pub(crate) fn gap_rule_shorthand_reconstruct_from_style(raw: &str, prop: &str) -
     // https://drafts.csswg.org/css-text-4/#propdef-white-space
     if prop.eq_ignore_ascii_case("white-space") {
         return white_space_shorthand_reconstruct(raw);
+    }
+    // 刀 k38371：text-wrap 简写读重组（写面展开臂对偶——shim readProp 本名
+    // miss 后从双长手声明重组 canonical 简写串；css-text shorthand 页
+    // `getPropertyValue('text-wrap')` 断言通道）。
+    // https://drafts.csswg.org/css-text-4/#text-wrap-property
+    if prop.eq_ignore_ascii_case("text-wrap") {
+        return text_wrap_shorthand_reconstruct(raw);
     }
     // 刀 CS-1：corner 家族读重组共用本站（写面展开臂对偶——简写 getter 串化）。
     if let Some(v) = corner_family_reconstruct(raw, prop) {
@@ -1005,6 +1022,79 @@ fn white_space_shorthand_reconstruct(raw: &str) -> String {
         return String::new();
     };
     zero_style_system::property::serialize_white_space_shorthand(&cv, &wv, &tv)
+}
+
+/// 刀 k38371：text-wrap 简写展开为双长手 canonical 对 JSON（css-text-4
+/// §text-wrap-property——white-space 臂同型；shim 写面 normalize 后直达）。
+/// 文法单源 [`zero_style_system::property::parse_text_wrap_shorthand`]；
+/// 缺省分量落 initial（简写 reset 语义）；css-wide/var() 让位返空串（简写名
+/// 原文存储，级联 resolve_keyword 臂解析）；非法值返空串（normalize 通道已
+/// 先拒，cssText/兜底通道同口径回落）。
+/// https://drafts.csswg.org/css-text-4/#text-wrap-property
+fn text_wrap_shorthand_expand_json(value: &str) -> String {
+    let v = value.trim();
+    if v.is_empty() {
+        // remove 语义：双长手逐名清（shim 家族滤除臂消费 `(名, "")` 对）。
+        return serde_json::to_string(&[
+            ("text-wrap-mode".to_string(), String::new()),
+            ("text-wrap-style".to_string(), String::new()),
+        ])
+        .unwrap_or_default();
+    }
+    if v.contains("var(")
+        || ["inherit", "initial", "unset", "revert", "revert-layer"]
+            .iter()
+            .any(|k| v.eq_ignore_ascii_case(k))
+    {
+        return String::new();
+    }
+    let Some(tw) = zero_style_system::property::parse_text_wrap_shorthand(v) else {
+        return String::new();
+    };
+    serde_json::to_string(&[
+        (
+            "text-wrap-mode".to_string(),
+            zero_style_system::property::serialize_text_wrap_mode(&tw.mode),
+        ),
+        (
+            "text-wrap-style".to_string(),
+            zero_style_system::property::serialize_text_wrap_style(&tw.style),
+        ),
+    ])
+    .unwrap_or_default()
+}
+
+/// 刀 k38371：text-wrap 简写读重组（[`text_wrap_shorthand_expand_json`]
+/// 对偶面——shim readProp 本名 miss 后从 style 声明串重组）。双长手声明齐备
+/// 才可重组（缺任一 → 空串——CSSOM 简写 getter 空）、各长手经文法 parse
+/// 失败 → 空串（非法原文不重组）；canonical 序列化与 gCS computed 同一单源
+/// [`serialize_text_wrap_shorthand`]（mode 前 style 后/初值分量省略/全初值
+/// 折叠 `wrap`）。
+/// https://drafts.csswg.org/css-text-4/#text-wrap-property
+fn text_wrap_shorthand_reconstruct(raw: &str) -> String {
+    let decls = style_attr_decls(raw);
+    let get = |name: &str| -> Option<String> {
+        let mut found = None;
+        for d in &decls {
+            if d.prop.eq_ignore_ascii_case(name) {
+                if d.value.is_empty() {
+                    return None;
+                }
+                found = Some(d.value.clone());
+            }
+        }
+        found
+    };
+    let (Some(m), Some(s)) = (get("text-wrap-mode"), get("text-wrap-style")) else {
+        return String::new();
+    };
+    let (Some(mv), Some(sv)) = (
+        zero_style_system::property::parse_text_wrap_mode(&m),
+        zero_style_system::property::parse_text_wrap_style(&s),
+    ) else {
+        return String::new();
+    };
+    zero_style_system::property::serialize_text_wrap_shorthand(&mv, &sv)
 }
 
 /// kc5r87：overflow 家族值（简写 getter 折叠重组／longhand getter 拆槽）。

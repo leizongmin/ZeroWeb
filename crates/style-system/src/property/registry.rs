@@ -135,6 +135,10 @@ impl PropertyRegistry {
             // https://drafts.csswg.org/css-text-4/#white-space-collapse
             "white-space-collapse" => Some(WhiteSpaceCollapse(WhiteSpaceCollapseValue::Collapse)),
             "text-wrap-mode" => Some(TextWrapMode(TextWrapModeValue::Wrap)),
+            // 刀 k38371：text-wrap-style 初值 auto（css-text-4 §text-wrap-style
+            // Initial: auto——生产重置走 apply_initial_value 复位臂）。
+            // https://drafts.csswg.org/css-text-4/#text-wrap-style
+            "text-wrap-style" => Some(TextWrapStyle(TextWrapStyleValue::Auto)),
             "white-space-trim" => Some(WhiteSpaceTrim(WhiteSpaceTrimValue::default())),
             "text-overflow" => Some(TextOverflow(TextOverflowValue::Clip)),
             "transform-box" => Some(TransformBox(TransformBoxValue::ViewBox)),
@@ -703,6 +707,10 @@ impl PropertyRegistry {
                 // https://drafts.csswg.org/css-text-4/#white-space-collapse
                 | "white-space-collapse"
                 | "text-wrap-mode"
+                // k38371：text-wrap-style（css-text-4 §text-wrap-style，
+                // Inherited: yes——inherit.rs 拷/复位臂配套新增；text-wrap 简写
+                // 经 mode/style 双长手槽达成，简写名继承位既有）。
+                | "text-wrap-style"
                 | "word-break"
                 // CSS Text 断字族 Inherited: yes（css-text-3 §5.3 line-break、
                 // css-text-4 §5.4/§5.5/§6——wptfyi-css 刀 TEXT-INTERP 注册面）。
@@ -920,6 +928,11 @@ impl PropertyRegistry {
             "white-space-collapse",
             "text-wrap-mode",
             "white-space-trim",
+            // k38371：text-wrap 简写族注册面（CSS.supports 前置门＋decl_supported
+            // 尾门；css-text-4 §text-wrap-property——简写 apply 臂展开落 mode/style
+            // 双长手槽，本表补 text-wrap-style 长手支持性注册）。
+            // https://drafts.csswg.org/css-text-4/#text-wrap-property
+            "text-wrap-style",
             "text-overflow",
             "vertical-align",
             "word-break",

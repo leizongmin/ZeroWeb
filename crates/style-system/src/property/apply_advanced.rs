@@ -2936,18 +2936,6 @@ pub fn apply_advanced_property_value(
                 return true;
             }
         }
-        "text-wrap" => {
-            if let Some(v) = values::parse_text_wrap(value) {
-                style.text_wrap = match v {
-                    zero_css_parser::values::TextWrapValue::Wrap => TextWrapComputedValue::Wrap,
-                    zero_css_parser::values::TextWrapValue::Nowrap => TextWrapComputedValue::Nowrap,
-                    zero_css_parser::values::TextWrapValue::Balance => TextWrapComputedValue::Balance,
-                    zero_css_parser::values::TextWrapValue::Pretty => TextWrapComputedValue::Pretty,
-                    zero_css_parser::values::TextWrapValue::Stable => TextWrapComputedValue::Stable,
-                };
-                return true;
-            }
-        }
         "hyphens" => {
             if let Some(v) = values::parse_hyphens(value) {
                 style.hyphens = match v {

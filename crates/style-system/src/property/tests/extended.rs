@@ -1621,8 +1621,11 @@ fn test_apply_property_text_wrap_stable() {
 
 #[test]
 fn test_apply_property_text_wrap_invalid() {
+    // 刀 k38371：text-wrap 简写文法（css-text-4 §text-wrap-property）——
+    // 孤立 "auto" 属 style 族合法（折叠 legacy "wrap" 像）；"invalid" 仍拒。
     let mut style = ComputedStyle::default();
-    assert!(!apply_property_value(&mut style, "text-wrap", "auto"));
+    assert!(apply_property_value(&mut style, "text-wrap", "auto"));
+    assert_eq!(style.text_wrap, TextWrapComputedValue::Wrap);
     assert!(!apply_property_value(&mut style, "text-wrap", "invalid"));
 }
 
@@ -1648,10 +1651,16 @@ fn test_text_wrap_initial_value() {
 
 #[test]
 fn test_text_wrap_inherit() {
+    // 刀 k38371：双槽单源（mode/style）——父态以槽一致形构造（Balance 像对应
+    // mode=Wrap + style=Balance），继承展开双槽后重派生 legacy 像。
     let mut parent = ComputedStyle::default();
+    parent.text_wrap_mode = TextWrapModeValue::Wrap;
+    parent.text_wrap_style = TextWrapStyleValue::Balance;
     parent.text_wrap = TextWrapComputedValue::Balance;
     let mut child = ComputedStyle::default();
     assert!(inherit_property(&parent, &mut child, "text-wrap"));
+    assert_eq!(child.text_wrap_mode, TextWrapModeValue::Wrap);
+    assert_eq!(child.text_wrap_style, TextWrapStyleValue::Balance);
     assert_eq!(child.text_wrap, TextWrapComputedValue::Balance);
 }
 
