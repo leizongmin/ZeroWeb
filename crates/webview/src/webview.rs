@@ -4762,6 +4762,33 @@ impl WebView {
                 }
             }),
         );
+        // 刀rpcsp-media：media-src 检查点快照（`__zwCspMediaCheck` 原生回调：resolve
+        // abs → check_media → 阻止返 '1\u{1f}dir\u{1f}policy\u{1f}blockedURI'，放行
+        // '0'——shim 媒体装载车道即时派 violation + error settle，runner 静态车道同查
+        // 后 commit 'error'。快照随文档代际更新（同 img/connect 检查快照口径）。
+        let media_csp_ctx = self.config.csp_enforcement.then(|| self.security_context.clone());
+        let media_page_url = std::sync::Arc::clone(&self.page_url_wire);
+        sandbox.register_callback(
+            "__zwCspMediaCheck",
+            Box::new(move |args: &[String]| -> String {
+                let Some(ctx) = media_csp_ctx.as_ref() else {
+                    return "0".to_string();
+                };
+                let src = args.first().cloned().unwrap_or_default();
+                if src.is_empty() {
+                    return "0".to_string();
+                }
+                let page = media_page_url.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let abs = zero_engine::resolve_document_url(&page, &src);
+                match ctx.check_media(&abs) {
+                    Some(violation) => format!(
+                        "1\u{1f}{}\u{1f}{}\u{1f}{}",
+                        violation.effective_directive, violation.original_policy, violation.blocked_uri
+                    ),
+                    None => "0".to_string(),
+                }
+            }),
+        );
         if let Some(fetch_handler) = self.fetch_handler.clone() {
             let sw_manager = self.sw_manager.clone();
             let sw_page_url = self.page_url_wire.clone();

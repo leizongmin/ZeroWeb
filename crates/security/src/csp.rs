@@ -123,6 +123,10 @@ struct ParsedOriginExpr {
     host: Option<(usize, usize)>,
     /// port 区间（相对整个 value），None = 未显式给出。
     port: Option<(usize, usize)>,
+    /// path-part 区间（相对整个 value，`scheme://host[:port]/path` 形），None =
+    /// 无 path-part（CSP3 §6.6.2.6 path matching 用；刀rpcsp-media 前该形整体
+    /// 回退整串相等——语料 56 页 pathed host-source 恒不匹配）。
+    path: Option<(usize, usize)>,
 }
 
 impl SourceListSummary {
@@ -151,29 +155,49 @@ impl SourceListSummary {
 }
 
 impl ParsedOriginExpr {
-    /// 预解析 `[scheme://]host[:port]`（`vi` 为该值在 values 中的下标）。与旧
-    /// `origin_expr_matches` 的切分逻辑逐分支一致（含 `/?#` 或空 host →
-    /// host=None 语义回退整串相等）。
+    /// 预解析 `[scheme://]host[:port][/path]`（`vi` 为该值在 values 中的下标）。
+    /// 主体切分与旧 `origin_expr_matches` 逐分支一致（含 `/?#` 非法形或空 host →
+    /// host=None 语义回退整串相等）；刀rpcsp-media 起 `scheme://host[:port]/`
+    /// path-part 形不再回退（语料 56 页 pathed host-source 曾恒不匹配）。
     fn parse(vi: usize, expr: &str) -> Self {
         let (scheme, auth_start) = match expr.find("://") {
             Some(pos) => (Some((0, pos)), pos + 3),
             None => (None, 0),
         };
-        let authority = &expr[auth_start..];
-        if authority.contains('/') || authority.contains('?') || authority.contains('#') {
-            return Self {
-                value_idx: vi,
-                scheme: None,
-                host: None,
-                port: None,
-            };
-        }
+        let authority_raw = &expr[auth_start..];
+        let qh = authority_raw.find(['?', '#']);
+        let slash = authority_raw.find('/');
+        // CSP3 §6.6.2.5 host-source grammar：authority 到 path-part 止，path-part
+        // 不含 `?#`（先行即非法形）。path 支持限 `://` 带 scheme 的源表达式——
+        // 无 scheme 的 path 形（"/foo" 等）同旧实现回退整串相等。
+        // https://www.w3.org/TR/CSP3/#grammardef-host-source
+        let (authority, path) = match slash {
+            Some(p) if auth_start > 0 && qh.is_none_or(|q| q > p) => {
+                let end = expr[auth_start + p + 1..]
+                    .find(['?', '#'])
+                    .map(|e| auth_start + p + 1 + e)
+                    .unwrap_or(expr.len());
+                (&authority_raw[..p], Some((auth_start + p, end)))
+            }
+            _ => {
+                if authority_raw.contains(['/', '?', '#']) {
+                    return Self {
+                        value_idx: vi,
+                        scheme: None,
+                        host: None,
+                        port: None,
+                        path: None,
+                    };
+                }
+                (authority_raw, None)
+            }
+        };
         let (host, port) = match authority.rfind(':') {
             Some(pos) => (
                 Some((auth_start, auth_start + pos)),
-                Some((auth_start + pos + 1, expr.len())),
+                Some((auth_start + pos + 1, auth_start + authority.len())),
             ),
-            None => (Some((auth_start, expr.len())), None),
+            None => (Some((auth_start, auth_start + authority.len())), None),
         };
         // 空 host（如 ":8080"）同旧实现回退整串相等
         let host = host.filter(|&(s, e)| e > s);
@@ -182,12 +206,16 @@ impl ParsedOriginExpr {
             scheme,
             host,
             port,
+            path,
         }
     }
 
-    /// 匹配资源 URL——与旧 `origin_expr_matches` 语义逐分支一致：非源表达式形式
-    ///（host 为 None）/ URL 非 http(s) → 整串相等回退；否则 host 大小写不敏感
-    /// 精确相等 + 可选 scheme/port 约束。
+    /// 匹配资源 URL——非源表达式形式（host 为 None）/ URL 非 http(s) → 整串相等
+    /// 回退；否则 host 大小写不敏感精确相等 + 可选 scheme/port 约束 + 可选
+    /// path-part 前缀匹配（CSP3 §6.6.2.6 path matching：URL 路径等于表达式路径，
+    /// 或以其为前缀且分段边界成立——表达式以 '/' 结尾前缀即可，否则前缀后须紧
+    /// 跟 '/'）。
+    /// https://www.w3.org/TR/CSP3/#path-matching
     fn matches(&self, values: &[String], url: &str) -> bool {
         let raw = &values[self.value_idx];
         let Some((hs, he)) = self.host else {
@@ -209,7 +237,35 @@ impl ParsedOriginExpr {
         {
             return false;
         }
+        if let Some((path_s, path_e)) = self.path {
+            let expr_path = &raw[path_s..path_e];
+            let url_path = url_path_of(url);
+            let boundary_ok = expr_path.ends_with('/')
+                || url_path.len() == expr_path.len()
+                || url_path.as_bytes().get(expr_path.len()) == Some(&b'/');
+            if !(url_path.starts_with(expr_path) && boundary_ok) {
+                return false;
+            }
+        }
         true
+    }
+}
+
+/// URL path 提取（`ParsedOriginExpr::matches` path 匹配用）：authority 后 '/'
+/// 起、至 `?#` 止；无路径形报 "/"（spec：URL 无 path 视同 "/"）。仅 http(s)
+/// URL 会被传入（matches 先经 `split_url_origin` 门）。
+fn url_path_of(url: &str) -> &str {
+    let Some((_, rest)) = url.split_once("://") else {
+        return "/";
+    };
+    let auth_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    match rest.as_bytes().get(auth_end) {
+        Some(b'/') => {
+            let tail = &rest[auth_end..];
+            let end = tail.find(['?', '#']).unwrap_or(tail.len());
+            &tail[..end]
+        }
+        _ => "/",
     }
 }
 

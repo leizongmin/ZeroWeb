@@ -252,6 +252,42 @@ impl SecurityContext {
         None
     }
 
+    /// media 检查点（刀rpcsp-media）——<audio>/<video>/<track> 资源装载门。
+    ///
+    /// 多政策并集语义同 [`Self::check_script`]：任一政策阻止即返回该政策的
+    /// [`CspViolation`]。指令口径：显式 media-src 上报 "media-src"，仅 default-src
+    /// 回退时上报 "default-src"。blockedURI 按 CSP3 §6.7.2「report the violation」
+    /// 形：http(s) 请求上报完整 URL，非 http(s) scheme（data:/blob: 等）仅上报
+    /// scheme 名（media-src 语料 blockedURI 断言 data/blob 裸 scheme 面）。
+    pub fn check_media(&self, resolved_url: &str) -> Option<CspViolation> {
+        for (policy, original) in &self.enforced_csp {
+            // 无 media-src 且无 default-src → 无政策约束放行。
+            if !policy.has_directive("media-src") && !policy.has_directive("default-src") {
+                continue;
+            }
+            if !policy.is_media_allowed(resolved_url, self.page_origin.as_ref()) {
+                // CSP3 §6.7.2：violation 的 blockedURI——http(s) 请求上报完整 URL，
+                // 其余 scheme 仅上报 scheme 名（去冒号）。
+                // https://www.w3.org/TR/CSP3/#report-violation
+                let blocked_uri = if resolved_url.starts_with("http://") || resolved_url.starts_with("https://") {
+                    resolved_url.to_string()
+                } else {
+                    resolved_url.split(':').next().unwrap_or_default().to_string()
+                };
+                return Some(CspViolation {
+                    effective_directive: if policy.has_directive("media-src") {
+                        "media-src".to_string()
+                    } else {
+                        "default-src".to_string()
+                    },
+                    blocked_uri,
+                    original_policy: original.clone(),
+                });
+            }
+        }
+        None
+    }
+
     /// eval 面（security-hardening M2-s6）：多政策并集语义——**任一政策禁止 eval
     /// 即禁止**（spec：eval 需全部政策允许）。全部允许 → None，否则返回首个禁止
     /// 政策的 [`CspViolation`]（blockedURI="eval" 口径，effectiveDirective 为该政策

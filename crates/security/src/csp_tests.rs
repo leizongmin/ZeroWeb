@@ -629,3 +629,28 @@ fn test_blob_uri_blocked_by_default() {
     let csp = ContentSecurityPolicy::parse("default-src 'self'");
     assert!(!csp.is_resource_allowed("script", "blob:https://example.com/uuid", None));
 }
+
+// ---- 刀rpcsp-media：host-source path-part 匹配（CSP3 §6.6.2.6 path matching）----
+// 语料 pathed host-source（`http://host:port/` 尾斜杠与精确路径形）此前整体回退
+// 整串相等恒不匹配——media-src-redir-bug / gen script-tag 页误阻实证（run3→run4
+// 全量 A/B +21P/−17F/−4T 零回退）。
+
+#[test]
+fn test_host_source_trailing_slash_path_prefix() {
+    let csp = ContentSecurityPolicy::parse("media-src http://www2.example.com:8000/ 'self'");
+    assert!(csp.is_resource_allowed("media", "http://www2.example.com:8000/media/A4.webm", None));
+    assert!(csp.is_resource_allowed("media", "http://www2.example.com:8000", None));
+    assert!(!csp.is_resource_allowed("media", "http://other.example.com:8000/media/A4.webm", None));
+    assert!(!csp.is_resource_allowed("media", "https://www2.example.com:8000/media/A4.webm", None));
+    assert!(!csp.is_resource_allowed("media", "http://www2.example.com:8001/media/A4.webm", None));
+}
+
+#[test]
+fn test_host_source_exact_path_segment_boundary() {
+    let csp = ContentSecurityPolicy::parse("script-src http://a.example.com:8000/resources/testharness.js");
+    assert!(csp.is_resource_allowed("script", "http://a.example.com:8000/resources/testharness.js", None));
+    // 前缀后须紧跟 '/'（不得吞半段 segment）。
+    assert!(!csp.is_resource_allowed("script", "http://a.example.com:8000/resources/testharness.js.map", None));
+    // query 不参与 path 匹配（CSP3 §6.6.2.6）。
+    assert!(csp.is_resource_allowed("script", "http://a.example.com:8000/resources/testharness.js?x=1", None));
+}

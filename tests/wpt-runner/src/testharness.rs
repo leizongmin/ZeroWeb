@@ -12637,6 +12637,32 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
             std::collections::HashMap::new();
         for resource in zero_engine::extract_media_resources(&html) {
             let resolved = zero_engine::resolve_document_url(&page_url, &resource.src);
+            // 刀rpcsp-media（wptfyi-network）：静态 media src CSP 检查点（media-src/
+            // default-src 源匹配——`__zwCspMediaCheck` 同源语义直查 security_context）。
+            // 阻止候选不登记字节、commit 'error' 走下一候选（spec resource selection
+            // 的 potentially-allowed 判定步），violation 站内即时派发（document 站，
+            // blockedURI 随 check_media spec 形——http(s) 全 URL、其余裸 scheme）。
+            // https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+            if let Some(violation) = webview.security_context().check_media(&resolved) {
+                let _ = webview.execute_script(&zero_engine::script_commit_resource_element_state(
+                    kind_tag(resource.kind),
+                    &resolved,
+                    "error",
+                    0,
+                    0,
+                    None,
+                ));
+                let _ = webview.execute_script(&zero_engine::script_dispatch_securitypolicyviolation(
+                    usize::MAX,
+                    &page_url,
+                    &violation.effective_directive,
+                    &violation.original_policy,
+                    &violation.blocked_uri,
+                    0,
+                    0,
+                ));
+                continue;
+            }
             // M3 扩批（fixture-mounted 切片 2）：静态 HTML media 元素的 headless settle 提交
             //（tab_scripts finish 同款——testharness 无宿主提交通道，静态 <video src> 此前
             // 永不 settle → readyState 恒 NONE → seek 门 readyState>=1 不开）。

@@ -24768,6 +24768,38 @@
         _zwSettleResourceKey(key, sel, handle, tag, '', 'error', 0, 0, 4);
         return;
       }
+      // 刀rpcsp-media（wptfyi-network）：media-src CSP 装载门——动态候选 settle 前
+      // 查 `__zwCspMediaCheck`（media-src/default-src 源匹配）：阻止 → violation
+      //（document 站，blockedURI 随 check_media spec 形——http(s) 全 URL、其余裸
+      // scheme）+ 候选 error settle（source 子候选错误派在 source 元素上——同空
+      // src 候选面；src 候选派在元素上），loadeddata 链不进入。放行 → 既有模拟
+      // settle 不变（无 CSP 文档回调返 '0'，零变化）。
+      // https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+      // https://www.w3.org/TR/CSP3/#directive-media-src
+      var _mzCspChk = null;
+      try {
+        if (typeof __zwCspMediaCheck === 'function') _mzCspChk = __zwCspMediaCheck(absUrl);
+      } catch (_eMzCsp) {}
+      if (_mzCspChk != null && String(_mzCspChk).indexOf('1') === 0) {
+        var _mzCspParts = String(_mzCspChk).split('\u001f');
+        try {
+          if (typeof __zw_dispatch_securitypolicyviolation === 'function') {
+            __zw_dispatch_securitypolicyviolation({
+              documentURI: (typeof _zwCurrentHref === 'function' ? String(_zwCurrentHref() || '') : ''),
+              effectiveDirective: _mzCspParts[1] || 'media-src',
+              originalPolicy: _mzCspParts[2] || '',
+              blockedURI: _mzCspParts[3] || ''
+            });
+          }
+        } catch (_eMzSpv) {}
+        if (sourceChild != null) {
+          _zwSettleResourceKey(_elKey(sourceChild.__zwSelector || null, sourceChild.__zwHandle || null), sourceChild.__zwSelector || null, sourceChild.__zwHandle || null, 'source', '', 'error', 0, 0, 4);
+          delete _resourceStates[key]; // 父级无状态（等待下一候选）
+        } else {
+          _zwSettleResourceKey(key, sel, handle, tag, '', 'error', 0, 0, 4);
+        }
+        return;
+      }
       // 刀mixed-2（wptfyi-network DC-2）：headless 媒体装载＝模拟态机（本 settle
       // 点只登记选中 URL，不发真实请求）——mixed gen 语料经 check-scheme/purge
       // 端点观察到达。补 fire-and-forget 取回：页 https/wss 时 audio/video 同属
