@@ -1687,9 +1687,8 @@ pub const TOUCH_EVENTS_TEST_SUBDIRS: &[&str] = &["touch-events"];
 ///   pinch/compat-mouse/tap+sync-xhr 十案挂 M3 注入面带数字收口，重入条件 = 宿主
 ///   触摸注入管线
 ///
-/// `idlharness.window.js` 不经此规则——collector 只扫 `.html`；不跑的原因同仓
-/// 先例：/resources/WebIDLParser.js 为 build 期生成资产，repo 内不存在
-/// （clipboard/timing/net-api idlharness 先例）。
+/// `idlharness.window.js` 已随 `window_forms: true` 接入（依赖由
+/// `22-touch-events-compat.sh` 经 `goals_fetch_idlharness` 拉取）。
 fn touch_events_case_skipped(relative: &str, source: &str) -> bool {
     let file_name = relative.rsplit('/').next().unwrap_or(relative);
     if file_name.ends_with("-manual.html") || file_name == "touch-action-document-crash.html" {
@@ -1698,15 +1697,26 @@ fn touch_events_case_skipped(relative: &str, source: &str) -> bool {
     source.contains("test_driver") || source.contains("testdriver.js")
 }
 
-/// Run the upstream touch-events constructor/attribute face corpus under `wpt_root`
-/// （touch-events-compat goal M1 / DC-1——Touch/TouchEvent 构造器 + 列表属性语义基线）。
+/// Run the upstream touch-events constructor/attribute/IDL face corpus under `wpt_root`
+/// （touch-events-compat goal M1 / DC-1——Touch/TouchEvent 构造器 + 列表属性 + WebIDL 基线）。
 ///
-/// flat 布局走共享 [`run_corpus_subdirs`] 收集器；跳过规则见
+/// flat 布局走共享 [`run_any_js_corpus_subdirs_with_helpers_variants`]（启用
+/// `window_forms: true` 以执行 `idlharness.window.js`）；跳过规则见
 /// [`touch_events_case_skipped`]（manual/crashtest/宿主触摸注入面，逐类记账）。
 /// 用例由 `scripts/goals/22-touch-events-compat.sh` 按需拉取（gitignored）。
 /// filter 按路径子串透传：`make testharness-touch-events FILTER=constructor`。
 pub fn run_touch_events_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
-    run_corpus_subdirs(wpt_root, TOUCH_EVENTS_TEST_SUBDIRS, filter, touch_events_case_skipped)
+    run_any_js_corpus_subdirs_with_helpers_variants(
+        wpt_root,
+        TOUCH_EVENTS_TEST_SUBDIRS,
+        filter,
+        touch_events_case_skipped,
+        &[],
+        CorpusRunOptions {
+            window_forms: true,
+            ..CorpusRunOptions::default()
+        },
+    )
 }
 
 /// Media elements goal（docs/goal/archive/media-elements.md，M1 / DC-1）导入的上游
@@ -7097,9 +7107,47 @@ pub fn run_navigation_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(Strin
     )
 }
 
-/// Run the fixed Service Worker M1 core testharness corpus.
+/// Run the fixed Service Worker M1 core testharness corpus, plus top-level
+/// `service-workers/idlharness.https.any.js` (window / dedicated worker / service worker
+/// lanes) when fetched via `fetch-wpt-service-workers-idl`.
 pub fn run_service_worker_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
-    run_service_worker_case_set(wpt_root, filter, SERVICE_WORKER_CORE_CASES)
+    let mut results = run_service_worker_case_set(wpt_root, filter, SERVICE_WORKER_CORE_CASES);
+    let idl_path = "service-workers/idlharness.https.any.js";
+    if wpt_root.join(idl_path).is_file() {
+        let Ok(harness_source) = read_corpus_to_string(wpt_root.join("resources/testharness.js")) else {
+            return results;
+        };
+        let Ok(source) = read_corpus_to_string(wpt_root.join(idl_path)) else {
+            return results;
+        };
+        if filter.is_none_or(|f| idl_path.contains(f)) {
+            results.push((
+                idl_path.to_string(),
+                run_any_js_window_case(wpt_root, idl_path, &source, &harness_source),
+            ));
+        }
+        let worker_name = "service-workers/idlharness.https.any.worker.js";
+        if filter.is_none_or(|f| worker_name.contains(f)) {
+            results.push((
+                worker_name.to_string(),
+                crate::testharness_workers::run_any_js_dedicated_case_as(
+                    wpt_root,
+                    worker_name,
+                    worker_name,
+                    &harness_source,
+                ),
+            ));
+        }
+        let sw_name = "service-workers/idlharness.https.any.serviceworker.html";
+        if filter.is_none_or(|f| sw_name.contains(f)) {
+            let html = service_worker_any_js_wrapper(idl_path, &source);
+            results.push((
+                sw_name.to_string(),
+                run_testharness_html(wpt_root, idl_path, &html, &harness_source, CASE_TIMEOUT),
+            ));
+        }
+    }
+    results
 }
 
 /// Run the fixed Service Worker M2 fetch/interception testharness corpus.
@@ -7254,10 +7302,11 @@ fn service_worker_any_js_source(path: &str, case_source: &str) -> String {
             .join(", ");
         format!("importScripts({scripts});\n")
     };
+    let global_shim = "self.GLOBAL = self.GLOBAL || { isWindow: function() { return false; }, isWorker: function() { return true; }, isShadowRealm: function() { return false; } };\n";
     if service_worker_any_js_is_module(&case_source) {
-        format!("import '/resources/testharness.js';\n{imports}\n{fixture}{case_source}")
+        format!("import '/resources/testharness.js';\n{imports}\n{global_shim}{fixture}{case_source}")
     } else {
-        format!("importScripts('/resources/testharness.js');\n{imports}{fixture}{case_source}")
+        format!("importScripts('/resources/testharness.js');\n{imports}{global_shim}{fixture}{case_source}")
     }
 }
 

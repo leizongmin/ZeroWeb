@@ -18,5 +18,6 @@ DIRS=( "touch-events" )
 
 GOAL_PULL_ANY_JS=1
 goals_fetch_all
+goals_fetch_idlharness touch-events uievents html dom
 goals_inventory
 goals_next_steps "${GOAL}"

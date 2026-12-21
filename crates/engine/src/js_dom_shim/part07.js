@@ -338,10 +338,20 @@
     };
   }
 
-  function Cache(name, cacheId) {
-    if (!(this instanceof Cache)) return new Cache(name);
-    this._name = String(name);
-    this._cacheId = cacheId === undefined || cacheId === null ? null : Number(cacheId);
+  // https://w3c.github.io/ServiceWorker/#cache-interface
+  function Cache() {
+    throw new TypeError('Illegal constructor');
+  }
+  Object.defineProperty(Cache, 'prototype', { writable: false, configurable: false });
+  Object.defineProperty(Cache, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+  if (typeof Symbol === 'function' && Symbol.toStringTag) {
+    Object.defineProperty(Cache.prototype, Symbol.toStringTag, { value: 'Cache', configurable: true });
+  }
+  function _zwMakeCache(name, cacheId) {
+    var inst = Object.create(Cache.prototype);
+    inst._name = String(name);
+    inst._cacheId = cacheId === undefined || cacheId === null ? null : Number(cacheId);
+    return inst;
   }
 
   function _zwCacheSetIdWire(target, cache) {
@@ -350,11 +360,13 @@
     }
   }
 
-  Cache.prototype.match = function (request, options) {
+  Cache.prototype.match = function match(request) {
+    var options = arguments[1];
     var cache = this;
     var hasRequest = arguments.length >= 1;
     return new Promise(function (resolve, reject) {
       try {
+        if (!(cache instanceof Cache)) throw new TypeError('Illegal invocation');
         if (!hasRequest) throw new TypeError('Cache.match requires a request');
         var hostRequest = {
           op: 'match',
@@ -371,10 +383,13 @@
     });
   };
 
-  Cache.prototype.matchAll = function (request, options) {
+  Cache.prototype.matchAll = function matchAll() {
+    var request = arguments[0];
+    var options = arguments[1];
     var cache = this;
     return new Promise(function (resolve, reject) {
       try {
+        if (!(cache instanceof Cache)) throw new TypeError('Illegal invocation');
         var hostRequest = {
           op: 'match_all',
           options: _zwCacheQueryOptionsWire(options)
@@ -391,7 +406,7 @@
     });
   };
 
-  Cache.prototype.put = function (request, response) {
+  Cache.prototype.put = function put(request, response) {
     var cache = this;
     var hasArguments = arguments.length >= 2;
     return new Promise(function (resolve, reject) {
@@ -420,7 +435,7 @@
     });
   };
 
-  Cache.prototype.add = function (request) {
+  Cache.prototype.add = function add(request) {
     var cache = this;
     try {
       if (arguments.length < 1) throw new TypeError('Cache.add requires a request');
@@ -443,7 +458,7 @@
     }
   };
 
-  Cache.prototype.addAll = function (requests) {
+  Cache.prototype.addAll = function addAll(requests) {
     var cache = this;
     try {
       if (arguments.length < 1) throw new TypeError('Cache.addAll requires requests');
@@ -492,11 +507,13 @@
     }
   };
 
-  Cache.prototype.delete = function (request, options) {
+  Cache.prototype.delete = function (request) {
+    var options = arguments[1];
     var cache = this;
     var hasRequest = arguments.length >= 1;
     return new Promise(function (resolve, reject) {
       try {
+        if (!(cache instanceof Cache)) throw new TypeError('Illegal invocation');
         if (!hasRequest) throw new TypeError('Cache.delete requires a request');
         var hostRequest = {
           op: 'delete',
@@ -512,11 +529,15 @@
       }
     });
   };
+  try { Object.defineProperty(Cache.prototype.delete, 'name', { value: 'delete', configurable: true }); } catch (_eCdN) {}
 
-  Cache.prototype.keys = function (request, options) {
+  Cache.prototype.keys = function keys() {
+    var request = arguments[0];
+    var options = arguments[1];
     var cache = this;
     return new Promise(function (resolve, reject) {
       try {
+        if (!(cache instanceof Cache)) throw new TypeError('Illegal invocation');
         var hostRequest = {
           op: 'cache_keys',
           options: _zwCacheQueryOptionsWire(options)
@@ -543,11 +564,21 @@
     }
   }
 
-  function CacheStorage(namePrefix, liveCheck, keyFromHostName) {
-    if (!(this instanceof CacheStorage)) return new CacheStorage();
-    this._namePrefix = typeof namePrefix === 'function' ? namePrefix : null;
-    this._liveCheck = typeof liveCheck === 'function' ? liveCheck : null;
-    this._keyFromHostName = typeof keyFromHostName === 'function' ? keyFromHostName : null;
+  // https://w3c.github.io/ServiceWorker/#cache-storage-interface
+  function CacheStorage() {
+    throw new TypeError('Illegal constructor');
+  }
+  Object.defineProperty(CacheStorage, 'prototype', { writable: false, configurable: false });
+  Object.defineProperty(CacheStorage, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+  if (typeof Symbol === 'function' && Symbol.toStringTag) {
+    Object.defineProperty(CacheStorage.prototype, Symbol.toStringTag, { value: 'CacheStorage', configurable: true });
+  }
+  function _zwMakeCacheStorage(namePrefix, liveCheck, keyFromHostName) {
+    var inst = Object.create(CacheStorage.prototype);
+    inst._namePrefix = typeof namePrefix === 'function' ? namePrefix : null;
+    inst._liveCheck = typeof liveCheck === 'function' ? liveCheck : null;
+    inst._keyFromHostName = typeof keyFromHostName === 'function' ? keyFromHostName : null;
+    return inst;
   }
 
   CacheStorage.prototype._assertLive = function () {
@@ -558,24 +589,25 @@
     return this._namePrefix ? this._namePrefix(String(name)) : name;
   };
 
-  CacheStorage.prototype.open = function (name) {
+  CacheStorage.prototype.open = function open(name) {
     var storage = this;
     var hasName = arguments.length >= 1;
     return new Promise(function (resolve, reject) {
       try {
+        if (!(storage instanceof CacheStorage)) throw new TypeError('Illegal invocation');
         storage._assertLive();
         if (!hasName) throw new TypeError('CacheStorage.open requires a name');
         var hostRequest = { op: 'open' };
         _zwCacheSetNameWire(hostRequest, 'name', storage._nameForHost(name));
         var result = _zwCacheHostCall(hostRequest);
-        resolve(new Cache(_zwCacheNameFromResult(result), result.cache_id));
+        resolve(_zwMakeCache(_zwCacheNameFromResult(result), result.cache_id));
       } catch (error) {
         reject(error);
       }
     });
   };
 
-  CacheStorage.prototype.has = function (name) {
+  CacheStorage.prototype.has = function has(name) {
     var storage = this;
     var hasName = arguments.length >= 1;
     return new Promise(function (resolve, reject) {
@@ -608,8 +640,9 @@
       }
     });
   };
+  try { Object.defineProperty(CacheStorage.prototype.delete, 'name', { value: 'delete', configurable: true }); } catch (_eCsdN) {}
 
-  CacheStorage.prototype.keys = function () {
+  CacheStorage.prototype.keys = function keys() {
     var storage = this;
     return new Promise(function (resolve, reject) {
       try {
@@ -631,11 +664,13 @@
     });
   };
 
-  CacheStorage.prototype.match = function (request, options) {
+  CacheStorage.prototype.match = function match(request) {
+    var options = arguments[1];
     var storage = this;
     var hasRequest = arguments.length >= 1;
     return new Promise(function (resolve, reject) {
       try {
+        if (!(storage instanceof CacheStorage)) throw new TypeError('Illegal invocation');
         storage._assertLive();
         if (!hasRequest) throw new TypeError('CacheStorage.match requires a request');
         var hostRequest = {
@@ -664,7 +699,7 @@
     this._deleted = false;
     var prefix = _zwBucketCachePrefix(this.name);
     var bucket = this;
-    this.caches = new CacheStorage(
+    this.caches = _zwMakeCacheStorage(
       function (cacheName) { return prefix + cacheName; },
       function () { return !bucket._deleted && owner._bucketExists(bucket.name); },
       function (hostName) {
@@ -734,11 +769,15 @@
     });
   };
 
-  globalThis.Cache = globalThis.Cache || Cache;
-  globalThis.CacheStorage = globalThis.CacheStorage || CacheStorage;
+  if (!globalThis.Cache) {
+    Object.defineProperty(globalThis, 'Cache', { value: Cache, writable: true, enumerable: false, configurable: true });
+  }
+  if (!globalThis.CacheStorage) {
+    Object.defineProperty(globalThis, 'CacheStorage', { value: CacheStorage, writable: true, enumerable: false, configurable: true });
+  }
   globalThis.StorageBucket = globalThis.StorageBucket || StorageBucket;
   globalThis.StorageBucketManager = globalThis.StorageBucketManager || StorageBucketManager;
-  globalThis.caches = globalThis.caches || new globalThis.CacheStorage();
+  globalThis.caches = globalThis.caches || _zwMakeCacheStorage();
   if (globalThis.navigator && !globalThis.navigator.storageBuckets) {
     globalThis.navigator.storageBuckets = new globalThis.StorageBucketManager();
   }

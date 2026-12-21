@@ -1744,21 +1744,27 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
     _assertLive() {
       if (this._liveCheck && !this._liveCheck()) throw cacheBucketDeletedError();
     }
-    match(input, options) {
-      this._assertLive();
+    match(input, options = undefined) {
+      if (!(this instanceof Cache)) return Promise.reject(new TypeError('Illegal invocation'));
+      try { this._assertLive(); } catch (e) { return Promise.reject(e); }
+      if (arguments.length < 1) {
+        return Promise.reject(new TypeError('Cache.match requires a request'));
+      }
       return cacheStorageHost(cacheMatchRequest(input, this._name, options, this)).then(function(response) {
         return response.response === null ? undefined : cachedResponseFromWire(response.response);
       });
     }
-    matchAll(input, options) {
-      this._assertLive();
+    matchAll(input = undefined, options = undefined) {
+      if (!(this instanceof Cache)) return Promise.reject(new TypeError('Illegal invocation'));
+      try { this._assertLive(); } catch (e) { return Promise.reject(e); }
       return cacheStorageHost(cacheMatchAllRequest(this, input, options)).then(function(response) {
         const responses = Array.isArray(response.responses) ? response.responses : [];
         return responses.map(cachedResponseFromWire);
       });
     }
     put(input, response) {
-      this._assertLive();
+      if (!(this instanceof Cache)) return Promise.reject(new TypeError('Illegal invocation'));
+      try { this._assertLive(); } catch (e) { return Promise.reject(e); }
       let request;
       try {
         request = cachePutRequest(this, input, response);
@@ -1781,7 +1787,8 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
       });
     }
     add(input) {
-      this._assertLive();
+      if (!(this instanceof Cache)) return Promise.reject(new TypeError('Illegal invocation'));
+      try { this._assertLive(); } catch (e) { return Promise.reject(e); }
       const cache = this;
       let request;
       try {
@@ -1804,7 +1811,8 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
       });
     }
     addAll(inputs) {
-      this._assertLive();
+      if (!(this instanceof Cache)) return Promise.reject(new TypeError('Illegal invocation'));
+      try { this._assertLive(); } catch (e) { return Promise.reject(e); }
       const cache = this;
       try {
         const requests = Array.from(inputs).map(function(input) {
@@ -1851,15 +1859,17 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
         return Promise.reject(error);
       }
     }
-    keys(input, options) {
-      this._assertLive();
+    keys(input = undefined, options = undefined) {
+      if (!(this instanceof Cache)) return Promise.reject(new TypeError('Illegal invocation'));
+      try { this._assertLive(); } catch (e) { return Promise.reject(e); }
       return cacheStorageHost(cacheKeysRequest(this, input, options)).then(function(response) {
         const requests = Array.isArray(response.requests) ? response.requests : [];
         return requests.map(cachedRequestFromWire);
       });
     }
-    delete(input, options) {
-      this._assertLive();
+    delete(input, options = undefined) {
+      if (!(this instanceof Cache)) return Promise.reject(new TypeError('Illegal invocation'));
+      try { this._assertLive(); } catch (e) { return Promise.reject(e); }
       const hasInput = arguments.length >= 1;
       let request;
       try {
@@ -1873,7 +1883,12 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
       });
     }
   }
-  Object.defineProperty(Cache.prototype, Symbol.toStringTag, {value: 'Cache'});
+  Object.defineProperty(Cache.prototype, Symbol.toStringTag, {value: 'Cache', configurable: true});
+  for (const name of ['match', 'matchAll', 'add', 'addAll', 'put', 'delete', 'keys']) {
+    const d = Object.getOwnPropertyDescriptor(Cache.prototype, name);
+    if (d) Object.defineProperty(Cache.prototype, name, {...d, enumerable: true});
+  }
+  Object.defineProperty(Cache, 'length', {value: 0, writable: false, enumerable: false, configurable: true});
 
   // https://wicg.github.io/storage-buckets/#storagebucket
   function cacheBucketDeletedError() {
@@ -1917,8 +1932,12 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
         }
       });
     }
-    match(input, options) {
-      this._assertLive();
+    match(input, options = undefined) {
+      if (!(this instanceof CacheStorage)) return Promise.reject(new TypeError('Illegal invocation'));
+      try { this._assertLive(); } catch (e) { return Promise.reject(e); }
+      if (arguments.length < 1) {
+        return Promise.reject(new TypeError('CacheStorage.match requires a request'));
+      }
       const cacheName = options === undefined || options === null ? undefined : Object(options).cacheName;
       const hostName = cacheName === undefined ? undefined : this._nameForHost(cacheName);
       return cacheStorageHost(cacheMatchRequest(input, hostName, options)).then(function(response) {
@@ -1961,7 +1980,8 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
     }
     keys() {
       const storage = this;
-      storage._assertLive();
+      if (!(storage instanceof CacheStorage)) return Promise.reject(new TypeError('Illegal invocation'));
+      try { storage._assertLive(); } catch (e) { return Promise.reject(e); }
       return cacheStorageHost({op: 'storageKeys'}).then(function(response) {
         let keys;
         if (Array.isArray(response.cacheNameUnits)) {
@@ -1976,7 +1996,12 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
       });
     }
   }
-  Object.defineProperty(CacheStorage.prototype, Symbol.toStringTag, {value: 'CacheStorage'});
+  Object.defineProperty(CacheStorage.prototype, Symbol.toStringTag, {value: 'CacheStorage', configurable: true});
+  for (const name of ['open', 'match', 'has', 'delete', 'keys']) {
+    const d = Object.getOwnPropertyDescriptor(CacheStorage.prototype, name);
+    if (d) Object.defineProperty(CacheStorage.prototype, name, {...d, enumerable: true});
+  }
+  Object.defineProperty(CacheStorage, 'length', {value: 0, writable: false, enumerable: false, configurable: true});
 
   // https://wicg.github.io/storage-buckets/#storagebucket
   function storageBucketCachePrefix(bucketName) {
@@ -2342,14 +2367,56 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
   globalThis.Headers = globalThis.Headers || Headers;
   globalThis.Request = globalThis.Request || Request;
   globalThis.Response = globalThis.Response || Response;
+  // https://w3c.github.io/ServiceWorker/#navigation-preload-manager
+  function NavigationPreloadManager() {
+    throw new TypeError('Illegal constructor');
+  }
+  Object.defineProperty(NavigationPreloadManager, 'prototype', {writable: false, configurable: false});
+  Object.defineProperty(NavigationPreloadManager, 'length', {value: 0, writable: false, enumerable: false, configurable: true});
+  Object.defineProperty(NavigationPreloadManager.prototype, Symbol.toStringTag, {value: 'NavigationPreloadManager', configurable: true});
+  NavigationPreloadManager.prototype.enable = function enable() { return Promise.resolve(undefined); };
+  NavigationPreloadManager.prototype.disable = function disable() { return Promise.resolve(undefined); };
+  NavigationPreloadManager.prototype.setHeaderValue = function setHeaderValue(value) {
+    if (arguments.length < 1) return Promise.reject(new TypeError('NavigationPreloadManager.setHeaderValue requires 1 argument'));
+    return Promise.resolve(undefined);
+  };
+  NavigationPreloadManager.prototype.getState = function getState() {
+    return Promise.resolve({enabled: false, headerValue: 'true'});
+  };
+  // https://w3c.github.io/ServiceWorker/#serviceworkercontainer-interface
+  function ServiceWorkerContainer() {
+    throw new TypeError('Illegal constructor');
+  }
+  Object.defineProperty(ServiceWorkerContainer, 'prototype', {writable: false, configurable: false});
+  Object.defineProperty(ServiceWorkerContainer, 'length', {value: 0, writable: false, enumerable: false, configurable: true});
+  Object.defineProperty(ServiceWorkerContainer.prototype, Symbol.toStringTag, {value: 'ServiceWorkerContainer', configurable: true});
+  // https://html.spec.whatwg.org/multipage/workers.html#the-workernavigator-object
+  function WorkerNavigator() {
+    throw new TypeError('Illegal constructor');
+  }
+  Object.defineProperty(WorkerNavigator, 'prototype', {writable: false, configurable: false});
+  Object.defineProperty(WorkerNavigator, 'length', {value: 0, writable: false, enumerable: false, configurable: true});
+  Object.defineProperty(WorkerNavigator.prototype, Symbol.toStringTag, {value: 'WorkerNavigator', configurable: true});
+  Object.defineProperty(WorkerNavigator.prototype, 'serviceWorker', {
+    get: function() { return this._serviceWorker; },
+    enumerable: true,
+    configurable: true
+  });
+  Object.defineProperty(WorkerGlobalScope.prototype, 'caches', {
+    get: function() { return globalThis._zwCaches; },
+    enumerable: true,
+    configurable: true
+  });
+  globalThis._zwCaches = globalThis.caches || new CacheStorage();
+  globalThis.NavigationPreloadManager = NavigationPreloadManager;
+  globalThis.ServiceWorkerContainer = ServiceWorkerContainer;
+  globalThis.WorkerNavigator = WorkerNavigator;
   globalThis.Cache = globalThis.Cache || Cache;
   globalThis.CacheStorage = globalThis.CacheStorage || CacheStorage;
   globalThis.StorageBucket = globalThis.StorageBucket || StorageBucket;
   globalThis.StorageBucketManager = globalThis.StorageBucketManager || StorageBucketManager;
-  globalThis.caches = globalThis.caches || new CacheStorage();
-  // https://html.spec.whatwg.org/multipage/workers.html#the-workernavigator-object
-  // https://wicg.github.io/storage-buckets/#extensions-to-the-navigator-and-workernavigator-interfaces
-  globalThis.navigator = globalThis.navigator || {};
+  globalThis.navigator = Object.create(WorkerNavigator.prototype);
+  globalThis.navigator._serviceWorker = Object.create(ServiceWorkerContainer.prototype);
   if (!globalThis.navigator.storageBuckets) {
     globalThis.navigator.storageBuckets = new StorageBucketManager();
   }

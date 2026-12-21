@@ -29493,20 +29493,30 @@
   function TouchList() {
     throw new TypeError("Illegal constructor");
   }
-  Object.defineProperty(TouchList, 'length', { value: 0 }); // WebIDL 必参个数
-  TouchList.prototype.item = function (index) {
+  Object.defineProperty(TouchList, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(TouchList, 'prototype', { writable: false, configurable: false });
+  TouchList.prototype.item = function item(index) {
+    if (!(this instanceof TouchList)) throw new TypeError("Illegal invocation");
+    if (arguments.length < 1) throw new TypeError("Failed to execute 'item' on 'TouchList': 1 argument required, but only 0 present.");
     var list = this._zwTouchItems || [];
     var t = list[index >>> 0];
     return t != null ? t : null; // spec：越界 → null
   };
-  Object.defineProperty(TouchList.prototype, 'length', {
-    get: function () { return (this._zwTouchItems || []).length; },
-    set: function (v) { /* IDL unsigned long 只读——静默忽略（FileList R2830 同款 lenient） */ },
-    enumerable: true,
-    configurable: true
-  });
+  (function () {
+    var _tlLenGet = function () {
+      if (!(this instanceof TouchList)) throw new TypeError("Illegal invocation");
+      return (this._zwTouchItems || []).length;
+    };
+    try { Object.defineProperty(_tlLenGet, 'name', { value: 'get length', configurable: true }); } catch (_eTlN) {}
+    Object.defineProperty(TouchList.prototype, 'length', {
+      get: _tlLenGet,
+      set: undefined,
+      enumerable: true,
+      configurable: true
+    });
+  })();
   Object.defineProperty(TouchList.prototype, Symbol.toStringTag, { value: 'TouchList', configurable: true });
-  globalThis.TouchList = TouchList;
+  Object.defineProperty(globalThis, 'TouchList', { value: TouchList, writable: true, enumerable: false, configurable: true });
   // 内部工厂（TouchEvent init 面消费）：supported indices 以 own 属性承载
   // （WebIDL getter 索引口径——touches[0] 与传入 Touch 对象恒等，构造器测试钉）。
   function _zwMakeTouchList(items) {
@@ -29529,6 +29539,9 @@
   function _zwTouchLong(v) { return Number(v) | 0; }
   function _zwTouchDouble(v) { var n = Number(v); return isFinite(n) ? n : 0; }
   function Touch(init) {
+    if (!(this instanceof Touch)) {
+      throw new TypeError("Failed to construct 'Touch': Please use the 'new' operator.");
+    }
     if (init == null || typeof init !== 'object') {
       throw new TypeError("Failed to construct 'Touch': The provided value is not of type 'TouchInit'.");
     }
@@ -29559,27 +29572,33 @@
     this._zwT_azimuthAngle = _zwTouchDouble(init.azimuthAngle);
     this._zwT_touchType = init.touchType == null ? 'direct' : String(init.touchType);
   }
+  Object.defineProperty(Touch, 'prototype', { writable: false, configurable: false });
   var _zwTouchAttrs = ['identifier', 'target', 'screenX', 'screenY', 'clientX', 'clientY',
     'pageX', 'pageY', 'radiusX', 'radiusY', 'rotationAngle', 'force',
     'altitudeAngle', 'azimuthAngle', 'touchType'];
   for (var _zwTai = 0; _zwTai < _zwTouchAttrs.length; _zwTai++) {
     (function (attr) {
+      var getter = function () {
+        if (!(this instanceof Touch)) throw new TypeError("Illegal invocation");
+        return this['_zwT_' + attr];
+      };
+      try { Object.defineProperty(getter, 'name', { value: 'get ' + attr, configurable: true }); } catch (_eTgN) {}
       Object.defineProperty(Touch.prototype, attr, {
-        get: function () { return this['_zwT_' + attr]; },
-        set: function (v) { /* IDL readonly——静默忽略（lenient 先例） */ },
+        get: getter,
+        set: undefined,
         enumerable: true,
         configurable: true
       });
     })(_zwTouchAttrs[_zwTai]);
   }
   Object.defineProperty(Touch.prototype, Symbol.toStringTag, { value: 'Touch', configurable: true });
-  Object.defineProperty(Touch, 'length', { value: 1 }); // WebIDL 必参个数（touchInitDict）
-  globalThis.Touch = Touch;
+  Object.defineProperty(Touch, 'length', { value: 1, writable: false, enumerable: false, configurable: true });
+  Object.defineProperty(globalThis, 'Touch', { value: Touch, writable: true, enumerable: false, configurable: true });
 
   // TouchEvent——TouchEventInit : EventModifierInit（4 修饰键缺省 false）+ 三序列
   // TouchList 化（缺省空列表——historical `new TouchEvent("touchstart", {}).touches`
-  // 面；converter 第 4 元，net-api M3-S2 先例）。getModifierState spec 面未实现
-  //（FIXME: 语料未度量）。
+  // 面；converter 第 4 元，net-api M3-S2 先例）。
+  // https://w3c.github.io/touch-events/#touchevent-interface
   _defineEventSubclass('TouchEvent', 'UIEvent', [
     ['touches', 'touches', _zwEmptyTouchList, _zwMakeTouchList],
     ['targetTouches', 'targetTouches', _zwEmptyTouchList, _zwMakeTouchList],
@@ -29589,6 +29608,20 @@
     ['ctrlKey', 'ctrlKey', false],
     ['shiftKey', 'shiftKey', false],
   ]);
+  if (typeof globalThis.TouchEvent === 'function') {
+    globalThis.TouchEvent.prototype.getModifierState = function getModifierState(keyArg) {
+      if (!(this instanceof globalThis.TouchEvent)) throw new TypeError("Illegal invocation");
+      if (arguments.length < 1) throw new TypeError("Failed to execute 'getModifierState' on 'TouchEvent': 1 argument required, but only 0 present.");
+      var k = String(keyArg);
+      if (k === 'Alt') return !!this.altKey;
+      if (k === 'Control') return !!this.ctrlKey;
+      if (k === 'Meta') return !!this.metaKey;
+      if (k === 'Shift') return !!this.shiftKey;
+      return false;
+    };
+    try { Object.defineProperty(globalThis.TouchEvent, 'prototype', { writable: false, configurable: false }); } catch (_eTeP) {}
+    try { Object.defineProperty(globalThis, 'TouchEvent', { value: globalThis.TouchEvent, writable: true, enumerable: false, configurable: true }); } catch (_eTeG) {}
+  }
 
   // R2937 DataTransfer——拖放载荷容器（有序 item 列表 + effectAllowed/dropEffect + files/items 只读视图）。
   // headless 无真拖拽源（无 OS 文件 / 无 pointer-drag 几何），但 D&D 库（SortableJS / react-dnd fallback /
@@ -30876,18 +30909,21 @@
 
   if (globalThis.ServiceWorker) {
     Object.setPrototypeOf(globalThis.ServiceWorker.prototype, globalThis.EventTarget.prototype);
+    Object.setPrototypeOf(globalThis.ServiceWorker, globalThis.EventTarget);
   }
   if (globalThis.ServiceWorkerRegistration) {
     Object.setPrototypeOf(
       globalThis.ServiceWorkerRegistration.prototype,
       globalThis.EventTarget.prototype
     );
+    Object.setPrototypeOf(globalThis.ServiceWorkerRegistration, globalThis.EventTarget);
   }
   if (globalThis.ServiceWorkerContainer) {
     Object.setPrototypeOf(
       globalThis.ServiceWorkerContainer.prototype,
       globalThis.EventTarget.prototype
     );
+    Object.setPrototypeOf(globalThis.ServiceWorkerContainer, globalThis.EventTarget);
   }
   if (globalThis.navigator && globalThis.navigator.serviceWorker) {
     Object.setPrototypeOf(
@@ -31066,14 +31102,14 @@
     var keys = ['userAgent', 'appName', 'appVersion', 'appCodeName', 'product',
       'platform', 'language', 'languages', 'onLine', 'cookieEnabled',
       'doNotTrack', 'hardwareConcurrency', 'maxTouchPoints', 'deviceMemory', 'webdriver',
-      'connection', 'userAgentData', 'plugins', 'mimeTypes', 'storage'];
+      'connection', 'userAgentData', 'plugins', 'mimeTypes', 'storage', 'serviceWorker'];
     // 刀133：语料成员 10 名（NavigatorID worker 侧＋NavigatorLanguage＋
     // NavigatorOnLine＋NavigatorConcurrentHardware）——getter 加 this 品牌校验
     //（非 [Global] attr wrong-this 恒抛面）＋Function name 断言形＋readonly 去
     // set（spec 形 desc.set===undefined；页内 strict 已被影子前导失效的赋值
     // 静默面挂账 master.md 残面）。
     var idlKeys = ['userAgent', 'appName', 'appVersion', 'appCodeName', 'product',
-      'platform', 'language', 'languages', 'onLine', 'hardwareConcurrency', 'storage'];
+      'platform', 'language', 'languages', 'onLine', 'hardwareConcurrency', 'storage', 'serviceWorker'];
     for (var i = 0; i < keys.length; i++) {
       (function (key) {
         var isIdl = idlKeys.indexOf(key) >= 0;
@@ -31950,6 +31986,13 @@
       Object.setPrototypeOf(globalThis.WorkerGlobalScope, globalThis.EventTarget);
       Object.defineProperty(globalThis.WorkerGlobalScope, 'prototype',
         { writable: false, enumerable: false, configurable: false });
+      try {
+        var _wgsCachesGet = function () { return globalThis.caches; };
+        Object.defineProperty(_wgsCachesGet, 'name', { value: 'get caches', configurable: true });
+        Object.defineProperty(globalThis.WorkerGlobalScope.prototype, 'caches', {
+          get: _wgsCachesGet, set: undefined, enumerable: true, configurable: true
+        });
+      } catch (_eWgsCaches) {}
     }
     if (!globalThis.DedicatedWorkerGlobalScope) {
       globalThis.DedicatedWorkerGlobalScope = function DedicatedWorkerGlobalScope() {
@@ -32243,6 +32286,8 @@
       'WebAssembly',
       'FileSystemHandle', 'FileSystemFileHandle', 'FileSystemDirectoryHandle',
       'FileSystemWritableFileStream', 'StorageManager',
+      'ServiceWorker', 'ServiceWorkerRegistration', 'ServiceWorkerContainer',
+      'NavigationPreloadManager',
       'Object'];
     for (var wi = 0; wi < _zwWorkerInterfaces.length; wi++) {
       var iname = _zwWorkerInterfaces[wi];
@@ -32510,6 +32555,8 @@
       'WebAssembly',
       'FileSystemHandle', 'FileSystemFileHandle', 'FileSystemDirectoryHandle',
       'FileSystemWritableFileStream', 'FileSystemSyncAccessHandle', 'StorageManager',
+      'ServiceWorker', 'ServiceWorkerRegistration', 'ServiceWorkerContainer',
+      'NavigationPreloadManager',
       'Object'];
     for (var k131i = 0; k131i < _k131Ifaces.length; k131i++) {
       var k131name = _k131Ifaces[k131i];

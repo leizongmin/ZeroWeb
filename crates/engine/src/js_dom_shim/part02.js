@@ -15114,21 +15114,61 @@
       var _ready = new Promise(function (resolve) { _readyResolve = resolve; });
       var _container;
       var _documentURL = null;
-      function ServiceWorker(scriptURL, state) {
-        this._et_listeners = {};
-        this.scriptURL = scriptURL;
-        this._state = state;
-        this._controllerEventState = null;
-        this.onstatechange = null;
+      // https://w3c.github.io/ServiceWorker/#navigation-preload-manager
+      function NavigationPreloadManager() {
+        throw new TypeError('Illegal constructor');
       }
+      Object.defineProperty(NavigationPreloadManager, 'prototype', { writable: false, configurable: false });
+      Object.defineProperty(NavigationPreloadManager, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+      NavigationPreloadManager.prototype.enable = function enable() {
+        if (!(this instanceof NavigationPreloadManager)) return Promise.reject(new TypeError('Illegal invocation'));
+        this._enabled = true;
+        return Promise.resolve(undefined);
+      };
+      NavigationPreloadManager.prototype.disable = function disable() {
+        if (!(this instanceof NavigationPreloadManager)) return Promise.reject(new TypeError('Illegal invocation'));
+        this._enabled = false;
+        return Promise.resolve(undefined);
+      };
+      NavigationPreloadManager.prototype.setHeaderValue = function setHeaderValue(value) {
+        if (!(this instanceof NavigationPreloadManager)) return Promise.reject(new TypeError('Illegal invocation'));
+        if (arguments.length < 1) return Promise.reject(new TypeError("Failed to execute 'setHeaderValue' on 'NavigationPreloadManager': 1 argument required, but only 0 present."));
+        this._headerValue = String(value);
+        return Promise.resolve(undefined);
+      };
+      NavigationPreloadManager.prototype.getState = function getState() {
+        if (!(this instanceof NavigationPreloadManager)) return Promise.reject(new TypeError('Illegal invocation'));
+        return Promise.resolve({ enabled: !!this._enabled, headerValue: this._headerValue || 'true' });
+      };
+      function _zwMakeNavigationPreloadManager() {
+        var npm = Object.create(NavigationPreloadManager.prototype);
+        npm._enabled = false;
+        npm._headerValue = 'true';
+        return npm;
+      }
+      // https://w3c.github.io/ServiceWorker/#serviceworker-interface
+      function ServiceWorker() {
+        throw new TypeError('Illegal constructor');
+      }
+      Object.defineProperty(ServiceWorker, 'prototype', { writable: false, configurable: false });
+      Object.defineProperty(ServiceWorker, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+      // https://w3c.github.io/ServiceWorker/#serviceworkerregistration-interface
       function ServiceWorkerRegistration() {
-        this._et_listeners = {};
+        throw new TypeError('Illegal constructor');
       }
+      Object.defineProperty(ServiceWorkerRegistration, 'prototype', { writable: false, configurable: false });
+      Object.defineProperty(ServiceWorkerRegistration, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
       // https://w3c.github.io/ServiceWorker/#serviceworkercontainer-interface
       function ServiceWorkerContainer() {
         throw new TypeError('Illegal constructor');
       }
+      Object.defineProperty(ServiceWorkerContainer, 'prototype', { writable: false, configurable: false });
+      Object.defineProperty(ServiceWorkerContainer, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
       if (typeof Symbol === 'function' && Symbol.toStringTag) {
+        Object.defineProperty(NavigationPreloadManager.prototype, Symbol.toStringTag, {
+          configurable: true,
+          value: 'NavigationPreloadManager'
+        });
         Object.defineProperty(ServiceWorker.prototype, Symbol.toStringTag, {
           configurable: true,
           value: 'ServiceWorker'
@@ -15142,25 +15182,125 @@
           value: 'ServiceWorkerContainer'
         });
       }
-      globalThis.ServiceWorker = globalThis.ServiceWorker || ServiceWorker;
-      Object.defineProperty(globalThis.ServiceWorker.prototype, 'state', {
-        configurable: true,
-        enumerable: true,
-        get: function () {
-          return this._controllerEventState || this._state;
-        },
-        set: function (value) {
-          this._state = value;
-        }
+      if (!globalThis.NavigationPreloadManager) {
+        Object.defineProperty(globalThis, 'NavigationPreloadManager', {
+          value: NavigationPreloadManager, writable: true, enumerable: false, configurable: true
+        });
+      }
+      if (!globalThis.ServiceWorker) {
+        Object.defineProperty(globalThis, 'ServiceWorker', {
+          value: ServiceWorker, writable: true, enumerable: false, configurable: true
+        });
+      }
+      function _zwSwDefGetter(proto, prop, fn) {
+        try { Object.defineProperty(fn, 'name', { value: 'get ' + prop, configurable: true }); } catch (_eSwGn) {}
+        Object.defineProperty(proto, prop, { get: fn, set: undefined, enumerable: true, configurable: true });
+      }
+      function _zwSwDefHandler(proto, prop, Ctor) {
+        var slot = '_' + prop;
+        var g = function () {
+          if (!(this instanceof Ctor)) throw new TypeError('Illegal invocation');
+          return this[slot] !== undefined ? this[slot] : null;
+        };
+        var s = function (v) {
+          if (!(this instanceof Ctor)) throw new TypeError('Illegal invocation');
+          this[slot] = (typeof v === 'function') ? v : null;
+        };
+        try { Object.defineProperty(g, 'name', { value: 'get ' + prop, configurable: true }); } catch (_eSwH1) {}
+        try { Object.defineProperty(s, 'name', { value: 'set ' + prop, configurable: true }); } catch (_eSwH2) {}
+        Object.defineProperty(proto, prop, { get: g, set: s, enumerable: true, configurable: true });
+      }
+      _zwSwDefGetter(globalThis.ServiceWorker.prototype, 'scriptURL', function () {
+        if (!(this instanceof globalThis.ServiceWorker)) throw new TypeError('Illegal invocation');
+        return this._scriptURL !== undefined ? String(this._scriptURL) : '';
       });
-      globalThis.ServiceWorkerRegistration =
-        globalThis.ServiceWorkerRegistration || ServiceWorkerRegistration;
-      globalThis.ServiceWorkerContainer =
-        globalThis.ServiceWorkerContainer || ServiceWorkerContainer;
+      _zwSwDefGetter(globalThis.ServiceWorker.prototype, 'state', function () {
+        if (!(this instanceof globalThis.ServiceWorker)) throw new TypeError('Illegal invocation');
+        return this._controllerEventState || this._state || 'parsed';
+      });
+      _zwSwDefHandler(globalThis.ServiceWorker.prototype, 'onstatechange', globalThis.ServiceWorker);
+      _zwSwDefHandler(globalThis.ServiceWorker.prototype, 'onerror', globalThis.ServiceWorker);
+      if (!globalThis.ServiceWorkerRegistration) {
+        Object.defineProperty(globalThis, 'ServiceWorkerRegistration', {
+          value: ServiceWorkerRegistration, writable: true, enumerable: false, configurable: true
+        });
+      }
+      _zwSwDefGetter(globalThis.ServiceWorkerRegistration.prototype, 'installing', function () {
+        if (!(this instanceof globalThis.ServiceWorkerRegistration)) throw new TypeError('Illegal invocation');
+        return this._installing !== undefined ? this._installing : null;
+      });
+      _zwSwDefGetter(globalThis.ServiceWorkerRegistration.prototype, 'waiting', function () {
+        if (!(this instanceof globalThis.ServiceWorkerRegistration)) throw new TypeError('Illegal invocation');
+        return this._waiting !== undefined ? this._waiting : null;
+      });
+      _zwSwDefGetter(globalThis.ServiceWorkerRegistration.prototype, 'active', function () {
+        if (!(this instanceof globalThis.ServiceWorkerRegistration)) throw new TypeError('Illegal invocation');
+        return this._active !== undefined ? this._active : null;
+      });
+      _zwSwDefGetter(globalThis.ServiceWorkerRegistration.prototype, 'navigationPreload', function () {
+        if (!(this instanceof globalThis.ServiceWorkerRegistration)) throw new TypeError('Illegal invocation');
+        if (!this._navigationPreload) this._navigationPreload = _zwMakeNavigationPreloadManager();
+        return this._navigationPreload;
+      });
+      _zwSwDefGetter(globalThis.ServiceWorkerRegistration.prototype, 'scope', function () {
+        if (!(this instanceof globalThis.ServiceWorkerRegistration)) throw new TypeError('Illegal invocation');
+        return this._scope !== undefined ? String(this._scope) : '';
+      });
+      _zwSwDefGetter(globalThis.ServiceWorkerRegistration.prototype, 'updateViaCache', function () {
+        if (!(this instanceof globalThis.ServiceWorkerRegistration)) throw new TypeError('Illegal invocation');
+        return this._updateViaCache || 'imports';
+      });
+      _zwSwDefHandler(globalThis.ServiceWorkerRegistration.prototype, 'onupdatefound', globalThis.ServiceWorkerRegistration);
+      globalThis.ServiceWorkerRegistration.prototype.update = function update() {
+        if (!(this instanceof globalThis.ServiceWorkerRegistration)) return Promise.reject(new TypeError('Illegal invocation'));
+        if (typeof this._zwSwUpdateImpl === 'function') return this._zwSwUpdateImpl();
+        return Promise.reject(new TypeError('Service Worker update bridge unavailable'));
+      };
+      globalThis.ServiceWorkerRegistration.prototype.unregister = function unregister() {
+        if (!(this instanceof globalThis.ServiceWorkerRegistration)) return Promise.reject(new TypeError('Illegal invocation'));
+        if (typeof this._zwSwUnregisterImpl === 'function') return this._zwSwUnregisterImpl();
+        return Promise.resolve(false);
+      };
+      if (!globalThis.ServiceWorkerContainer) {
+        Object.defineProperty(globalThis, 'ServiceWorkerContainer', {
+          value: ServiceWorkerContainer, writable: true, enumerable: false, configurable: true
+        });
+      }
+      _zwSwDefGetter(globalThis.ServiceWorkerContainer.prototype, 'controller', function () {
+        if (!(this instanceof globalThis.ServiceWorkerContainer)) throw new TypeError('Illegal invocation');
+        return typeof this._zwSwControllerGetter === 'function' ? this._zwSwControllerGetter() : null;
+      });
+      _zwSwDefGetter(globalThis.ServiceWorkerContainer.prototype, 'ready', function () {
+        if (!(this instanceof globalThis.ServiceWorkerContainer)) return Promise.reject(new TypeError('Illegal invocation'));
+        return typeof this._zwSwReadyGetter === 'function' ? this._zwSwReadyGetter() : new Promise(function () {});
+      });
+      _zwSwDefHandler(globalThis.ServiceWorkerContainer.prototype, 'oncontrollerchange', globalThis.ServiceWorkerContainer);
+      _zwSwDefHandler(globalThis.ServiceWorkerContainer.prototype, 'onmessage', globalThis.ServiceWorkerContainer);
+      _zwSwDefHandler(globalThis.ServiceWorkerContainer.prototype, 'onmessageerror', globalThis.ServiceWorkerContainer);
+      globalThis.ServiceWorkerContainer.prototype.register = function register(scriptURL) {
+        if (!(this instanceof globalThis.ServiceWorkerContainer)) return Promise.reject(new TypeError('Illegal invocation'));
+        if (arguments.length < 1) return Promise.reject(new TypeError('ServiceWorkerContainer.register: scriptURL is required'));
+        if (typeof this._zwSwRegisterImpl === 'function') return this._zwSwRegisterImpl(scriptURL, arguments[1]);
+        return Promise.reject(new TypeError('Service Worker register unavailable'));
+      };
+      globalThis.ServiceWorkerContainer.prototype.getRegistration = function getRegistration() {
+        if (!(this instanceof globalThis.ServiceWorkerContainer)) return Promise.reject(new TypeError('Illegal invocation'));
+        if (typeof this._zwSwGetRegistrationImpl === 'function') return this._zwSwGetRegistrationImpl(arguments[0]);
+        return Promise.resolve(undefined);
+      };
+      globalThis.ServiceWorkerContainer.prototype.getRegistrations = function getRegistrations() {
+        if (!(this instanceof globalThis.ServiceWorkerContainer)) return Promise.reject(new TypeError('Illegal invocation'));
+        if (typeof this._zwSwGetRegistrationsImpl === 'function') return this._zwSwGetRegistrationsImpl();
+        return Promise.resolve([]);
+      };
+      globalThis.ServiceWorkerContainer.prototype.startMessages = function startMessages() {
+        if (!(this instanceof globalThis.ServiceWorkerContainer)) throw new TypeError('Illegal invocation');
+      };
       var _container = Object.create(globalThis.ServiceWorkerContainer.prototype);
       _container._et_listeners = {};
-      _container.oncontrollerchange = null;
-      _container.onmessage = null;
+      _container._oncontrollerchange = null;
+      _container._onmessage = null;
+      _container._onmessageerror = null;
       var _nextSWPortId = 2;
       var _swPorts = Object.create(null);
       var SW_PORT_MARKER = '__zwServiceWorkerTransferredPortIndex';
@@ -15279,8 +15419,10 @@
         worker._messagePollTarget++;
         scheduleRegistrationMessagePoll(worker);
       }
-      globalThis.ServiceWorker.prototype.postMessage = function (message, transfer) {
-        postSWMessage(this, message, transfer, null);
+      globalThis.ServiceWorker.prototype.postMessage = function postMessage(message) {
+        if (!(this instanceof globalThis.ServiceWorker)) throw new TypeError('Illegal invocation');
+        if (arguments.length < 1) throw new TypeError("Failed to execute 'postMessage' on 'ServiceWorker': 1 argument required, but only 0 present.");
+        postSWMessage(this, message, arguments[1], null);
       };
       globalThis.ServiceWorker.prototype._postPortMessage = function(port, message, transfer) {
         postSWMessage(this, message, transfer, port._zwSwPortId);
@@ -15300,7 +15442,13 @@
       }
       globalThis.__zwInitServiceWorkerMessageBridge = initSWMessageBridge;
       function makeSW(scriptURL, state) {
-        var worker = new globalThis.ServiceWorker(scriptURL, state);
+        var worker = Object.create(globalThis.ServiceWorker.prototype);
+        worker._et_listeners = {};
+        worker._scriptURL = scriptURL;
+        worker._state = state;
+        worker._controllerEventState = null;
+        worker._onstatechange = null;
+        worker._onerror = null;
         return initSWMessageBridge(worker);
       }
       function pollClientMessages(worker) {
@@ -15502,7 +15650,8 @@
         }
       }
       function makeReg(id, scriptURL, scope, updateViaCache) {
-        var reg = new globalThis.ServiceWorkerRegistration();
+        var reg = Object.create(globalThis.ServiceWorkerRegistration.prototype);
+        reg._et_listeners = {};
         reg._id = id;
         reg._worker = makeSW(scriptURL, 'installing');
         reg._worker._id = id;
@@ -15511,18 +15660,19 @@
         reg._updateFoundPending = false;
         reg._activationRequested = false;
         reg._claimClientsPending = false;
-        reg.scope = scope;
-        reg.updateViaCache = updateViaCache || 'imports';
-        reg.installing = reg._worker;
-        reg.waiting = null;
-        reg.active = null;
+        reg._scope = scope;
+        reg._updateViaCache = updateViaCache || 'imports';
+        reg._installing = reg._worker;
+        reg._waiting = null;
+        reg._active = null;
+        reg._navigationPreload = _zwMakeNavigationPreloadManager();
         reg._previousActive = null;
         // https://w3c.github.io/ServiceWorker/#navigator-service-worker-unregister
         // The JS registration object remains readable after unregister(), but
         // it must not keep scheduling host state polls for a removed entry.
         reg._unregistered = false;
-        reg.onupdatefound = null;
-        reg.unregister = function () {
+        reg._onupdatefound = null;
+        reg._zwSwUnregisterImpl = function () {
             var removed = false;
             if (typeof __zw_sw_unregister === 'function') {
               try { removed = __zw_sw_unregister(String(reg._id)) === 'true'; } catch (_e) {}
@@ -15536,7 +15686,7 @@
             }
             return Promise.resolve(removed);
           };
-        reg.update = function () {
+        reg._zwSwUpdateImpl = function () {
           ensureDocument();
           if (typeof __zw_sw_update !== 'function') {
             return Promise.reject(new TypeError('Service Worker update bridge unavailable'));
@@ -15804,10 +15954,10 @@
       function applyState(reg, state) {
         if (!reg || !reg._worker) return;
         var worker = reg._worker;
-        var changed = worker.state !== state;
-        worker.state = state;
-        reg.installing = state === 'installing' ? worker : null;
-        reg.waiting = state === 'installed' ? worker : null;
+        var changed = worker._state !== state;
+        worker._state = state;
+        reg._installing = state === 'installing' ? worker : null;
+        reg._waiting = state === 'installed' ? worker : null;
         if (state === 'installed' &&
             reg._previousActive &&
             !hasControlledClientForWorker(reg._previousActive) &&
@@ -15816,15 +15966,15 @@
           reg._activationRequested = true;
           try { __zw_sw_activate_waiting(String(reg._id)); } catch (_eActivate) {}
           if (_controller === reg._previousActive) {
-            worker.state = 'activating';
-            reg.installing = null;
-            reg.waiting = null;
-            reg.active = worker;
+            worker._state = 'activating';
+            reg._installing = null;
+            reg._waiting = null;
+            reg._active = worker;
             setController(worker);
           }
         }
         if (state === 'activating') {
-          reg.active = worker;
+          reg._active = worker;
           if (reg._previousActive && _controller === reg._previousActive) {
             setController(worker);
           } else if (reg._previousActive) {
@@ -15838,10 +15988,10 @@
             previousController = previous;
             reg._previousActive = null;
             replaceController = _controller === previous;
-            previous.state = 'redundant';
+            previous._state = 'redundant';
             dispatchTargetEvent(previous, 'statechange');
           }
-          reg.active = worker;
+          reg._active = worker;
           var latestChanges = reg._claimClientsPending ? null : readStateChanges(reg);
           var claimRequested = reg._claimClientsPending ||
             !!(latestChanges && latestChanges.claimClients);
@@ -15854,7 +16004,7 @@
           }
           reg._claimClientsPending = false;
         } else if (state === 'redundant' && reg.active === worker) {
-          reg.active = reg._previousActive;
+          reg._active = reg._previousActive;
           reg._previousActive = null;
           refreshRegistrationAfterRedundant(reg);
         }
@@ -15869,9 +16019,9 @@
       }
       function applySnapshot(reg, snapshot) {
         if (!snapshot) return false;
-        reg.scope = snapshot.scope || reg.scope;
+        reg._scope = snapshot.scope || reg._scope;
         if (String(reg._id) === String(snapshot.id)) {
-          reg._worker.scriptURL = snapshot.scriptURL || reg._worker.scriptURL;
+          reg._worker._scriptURL = snapshot.scriptURL || reg._worker._scriptURL;
         }
         var state = snapshot.state;
         var targetSequence = stateSequence(state);
@@ -15933,11 +16083,11 @@
             snapshot.updateViaCache || 'imports');
           _registrations.push(reg);
         } else {
-          reg.updateViaCache = snapshot.updateViaCache || reg.updateViaCache;
+          reg._updateViaCache = snapshot.updateViaCache || reg._updateViaCache;
           if (String(reg._id) !== String(snapshot.id)) {
             if (reg.active && String(reg.active._id) === String(snapshot.id)) {
-              reg.active.scriptURL = snapshot.scriptURL || reg.active.scriptURL;
-              reg.active.state = snapshot.state || reg.active.state;
+              reg.active._scriptURL = snapshot.scriptURL || reg.active._scriptURL;
+              reg.active._state = snapshot.state || reg.active._state;
               notifyIframeRegistrationChange(reg);
               return reg;
             }
@@ -15949,8 +16099,8 @@
             reg._updateFoundPending = false;
             reg._activationRequested = false;
             reg._claimClientsPending = false;
-            reg.installing = reg._worker;
-            reg.waiting = null;
+            reg._installing = reg._worker;
+            reg._waiting = null;
           }
           reg._id = snapshot.id;
         }
@@ -16041,7 +16191,7 @@
         });
         return registrationPromise;
       }
-      _container.register = function (scriptURL, options) {
+      _container._zwSwRegisterImpl = function (scriptURL, options) {
         ensureDocument();
         if (scriptURL == null) {
           return Promise.reject(new TypeError('ServiceWorkerContainer.register: scriptURL is required'));
@@ -16118,7 +16268,7 @@
         });
         return registrationPromise;
       };
-      _container.getRegistration = function (scope) {
+      _container._zwSwGetRegistrationImpl = function (scope) {
         ensureDocument();
         var absolute = scope;
         try {
@@ -16149,7 +16299,7 @@
         }
         return Promise.resolve(undefined);
       };
-      _container.getRegistrations = function () {
+      _container._zwSwGetRegistrationsImpl = function () {
         ensureDocument();
         if (typeof __zw_sw_get_registrations === 'function') {
           try {
@@ -16177,24 +16327,20 @@
         }
         return Promise.resolve(_registrations.slice());
       };
-      Object.defineProperty(_container, 'ready', {
-        get: function () {
-          ensureDocument();
-          return _ready;
+      _container._zwSwReadyGetter = function () {
+        ensureDocument();
+        return _ready;
+      };
+      _container._zwSwControllerGetter = function () {
+        ensureDocument();
+        if (_controllerEventWorker) return _controllerEventWorker;
+        var snapshot = readControllerSnapshot();
+        if (snapshot && snapshot.state === 'activated') {
+          var reg = upsertSnapshot(snapshot, 'manual');
+          if (reg && reg.active) _controller = reg.active;
         }
-      });
-      Object.defineProperty(_container, 'controller', {
-        get: function () {
-          ensureDocument();
-          if (_controllerEventWorker) return _controllerEventWorker;
-          var snapshot = readControllerSnapshot();
-          if (snapshot && snapshot.state === 'activated') {
-            var reg = upsertSnapshot(snapshot, 'manual');
-            if (reg && reg.active) _controller = reg.active;
-          }
-          return _controller;
-        }
-      });
+        return _controller;
+      };
       return _container;
     })()
   });
