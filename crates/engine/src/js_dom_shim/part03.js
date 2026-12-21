@@ -47265,6 +47265,30 @@ return e;
   // `_handleChildren` 融合。64 层深度帽（R181 同款防环）。
   function _zwListOfOptions(sel, handle) {
     var out = [];
+    // 刀k493：域融合去重——handle 形根/子树枚举把宿主本地链（_zwLocalChildNodes）
+    // 与 JS 簿记（_handleChildren）concat，innerHTML 解析物化子（part04 setter 臂
+    // `__zwMatRef` 桥）在两侧同登记，option list 双计（multiple-updates t1/t5 克隆
+    // 翻倍「got [One,Two,One,Two]」根因）。同身份（handle/selector）或同对象
+    //（plain 无身份）只收一次；list 语义幂等，选择面/计数面不受影响。
+    var _loSeenK = {};
+    var _loSeenO = [];
+    var _loPush = function (n) {
+      var k = null;
+      if (n && n.__zwHandle != null) k = 'h:' + n.__zwHandle;
+      else {
+        try { k = (n && n.__zwSelector != null) ? ('s:' + n.__zwSelector) : null; } catch (_eLoK493) { k = null; }
+      }
+      if (k != null) {
+        if (_loSeenK[k]) return;
+        _loSeenK[k] = true;
+      } else {
+        for (var oi = 0; oi < _loSeenO.length; oi++) {
+          if (_loSeenO[oi] === n) return;
+        }
+        _loSeenO.push(n);
+      }
+      out.push(n);
+    };
     var _loRoot = null;
     if (handle) {
       var _loL = (typeof _zwLocalChildNodes === 'function') ? _zwLocalChildNodes(sel, handle) : null;
@@ -47306,7 +47330,7 @@ return e;
         // P2F 根因）。`_zwScTagOf` 带 DIV→tagName 矫正（批序 pre-pass `_sw` 同款，
         // tagName 为创建期真 tag，spec tagName 不可变无陈旧面）。
         var _loTag = _zwScTagOf(_lon);
-        if (_loTag === 'OPTION') { out.push(_lon); continue; }
+        if (_loTag === 'OPTION') { _loPush(_lon); continue; }
         // 排除子树（同一条 spec 子句）：select/hr/option/datalist + 「optgroup 且
         // select 与其之间存在 optgroup 祖先」整枝排除（嵌套 optgroup 的 option 不进
         // list——select-selectedOptions-nesting optgroup 变体断言面）。顶层 optgroup
@@ -47616,6 +47640,10 @@ return e;
         // 与 removal 臂 `_rmSelf || _rmChg` 同构。非选中插入（option-insertion
         // select1 零记录钉面）不进此臂，零记录判据不受影响。
         if (_chgW || _onSel) _scQueue(s, 'ins-sel');
+        // 刀k493：multiple 模式 option 插入恒排账——setting 在 multiple 早退恒 false，
+        // 微任务 clone-all 无欠账源（multiple-updates t3「Inserting options clones them
+        // in a microtask」追加 Three/Four 后 flush 缺失根因）。inDoc 门在 `_scQueue`。
+        if (_zwSelectIsMultiple(s.sel, s.hnd)) _scQueue(s, 'ins-mul');
         return;
       }
       // Blink 行为（Chromium 实测 + WPT select-validity「Remove and add back
@@ -47684,6 +47712,10 @@ return e;
         } catch (_eVwA) { _vwAfter = null; }
         if (_vwBefore !== _vwAfter) _scQueue(s, 'ins-chg');
       }
+      // 刀k493：multiple 恒排账（非选中插入出口，`_onSel` 臂同款）——排账不受
+      // `_chg` 门：setting 在 multiple 早退恒 false，门内排账令非选中插入
+      //（multiple-updates t3 追加 Three/Four）无欠账源、微任务 flush 空转。
+      if (_zwSelectIsMultiple(s.sel, s.hnd)) _scQueue(s, 'ins-mul');
     };
     if (removed) {
       for (i = 0; i < removed.length; i++) {
@@ -48206,6 +48238,122 @@ return e;
     return out;
   }
 
+  // 刀k493：解析期 multiple 门（宿主 hold 旗）。宿主在交付相位起点置
+  // `globalThis.__zwScParseHold = true`（webview 交付复位点，跨文档残留同点复位），
+  // 在 deferred 相位入口／交付毕清水位线调 `__zwScParsePhaseEnd()` 释放并施放欠账。
+  // hold 期间 multiple 模式的 sc 更新只入欠账（不施克隆、不排微任务）——spec 解析
+  // 期 sc 停更、解析完施 clone-all；单模式路径不受 hold 影响（既有 P 面不动）。
+  function _zwScParseHoldOn() {
+    try { return globalThis.__zwScParseHold === true; } catch (_eScHold493) { return false; }
+  }
+
+  // 刀k493：multiple clone-all 运行面——spec「The selectedcontent elements of a
+  // select element contain clones of all of its option elements while it has a
+  // multiple attribute, and the contents of its selected option element
+  // otherwise」（https://html.spec.whatwg.org/multipage/form-elements.html#
+  // the-select-element）。实现走 innerHTML 串往返（三域统一——sel 域 option 子含
+  // 父寻址轻量 wrapper，cloneNode 产物无 nodeType（`_zwScCloneInto` 头注同判），
+  // 真节点克隆通路仅 plain 域可用）：逐 option outerHTML 串接（保 option 包装
+  // 层；getter 缺席回落 `<option>`+innerHTML 最简重建）→ k479 排除清单过滤 →
+  // sc.innerHTML 单次 replace-all → **位置镜像** selectedness（串往返丢属性外
+  // selectedness——克隆 selected = 源 selectedness，spec clone 步）＋盖
+  // `__zwScSrcOpt` 源链（selectedness-only 变更走镜像臂判据）。
+  // FIXME: 串往返经解析重建不保源 registry 语境（克隆重走 plain 解析）——
+  // registry 语料页（克隆保留源 registry）由预存升级偏差面另账。
+  function _zwScCloneAllInto(scNode, sel, handle, srcOverride) {
+    // 刀k470：同轮更新盖章（消费点＝s111 walk sc 臂静默判据，与单模式同章）。
+    try { scNode.__zwScUpdTok = _zwScTurnTok; } catch (_eScTk493) {}
+    var srcList = [];
+    // 刀k493：srcOverride＝断连 fragment 解析毕施放面（part04 setter 臂）——plain
+    // 解析树枚举的源列表直灌（mat handle 册连接前不落，`_zwListOfOptions` 盲），
+    // 落点/章/过滤/镜像/srcOpt 链全复用本函数既有语义。
+    try {
+      srcList = (srcOverride && srcOverride.length)
+        ? srcOverride : (_zwListOfOptions(sel, handle) || []);
+    } catch (_eScLoC) { srcList = srcOverride || []; }
+    var html = '';
+    for (var ci = 0; ci < srcList.length; ci++) {
+      var oh = null;
+      try { oh = srcList[ci].outerHTML; } catch (_eScOh493) { oh = null; }
+      if (typeof oh === 'string') { html += oh; continue; }
+      // outerHTML 缺席域最简重建：option 包装层＋活文本（value/disabled 等属性
+      // 形不保——语料克隆断言面只钉 localName/textContent/selected）。
+      var ih = '';
+      try { ih = String(srcList[ci].innerHTML != null ? srcList[ci].innerHTML : ''); } catch (_eScIh493) { ih = ''; }
+      html += '<option>' + ih + '</option>';
+    }
+    // 刀k479：排除清单过滤（script/frame/iframe/embed/object 连子树）。
+    try { html = _zwScOmitExcluded(html); } catch (_eScK493) {}
+    var plain = !(scNode.__zwSelector || scNode.__zwHandle);
+    var old = plain ? (_zwScChildrenOf(scNode) || []) : null;
+    // 刀㉒（s10k22）：TT sink 门旁路同单模式（内部 replace-all 非页面 sink 输入）。
+    if (typeof globalThis.__zwTtBypassNextSink === 'function') globalThis.__zwTtBypassNextSink();
+    try { scNode.innerHTML = html; } catch (_eScSet493) {}
+    var kids = _zwScChildrenOf(scNode) || [];
+    for (var mi = 0; mi < kids.length && mi < srcList.length; mi++) {
+      try { kids[mi].selected = srcList[mi].selected === true; } catch (_eScSm493) {}
+      try { kids[mi].__zwScSrcOpt = srcList[mi]; } catch (_eScSl493) {}
+    }
+    // plain sc 工厂通路不发 childList 记录——补**一条**合并记录（added=新子、
+    // removed=旧子），单模式 `_zwScCloneInto` 单记录契约同形。
+    if (plain && typeof _mo_notify === 'function'
+        && (html !== '' || (old && old.length))) {
+      var added = [];
+      if (html !== '') {
+        try { added = _zwScChildrenOf(scNode) || []; } catch (_eScAd493) { added = []; }
+      }
+      try {
+        _mo_notify(null, null, { type: 'childList', addedNodes: added, removedNodes: old });
+      } catch (_eScMn493) {}
+    }
+  }
+
+  // 刀k493：解析期释放点（宿主在 deferred 相位入口／交付毕清水位线执行）——清
+  // hold 旗并统一施放全部欠账（含 hold 期间只入账的 multiple 键；单模式键同册
+  // 施放语义与微任务 flush 一致）。flush 起始推进 token 与 `_zwScScheduleUpdate`
+  // 冲洗同形（k470 章跨 turn 失效）。
+  globalThis.__zwScParsePhaseEnd = function () {
+    globalThis.__zwScParseHold = false;
+    try {
+      // 刀k493 V-I 返修：release 不推 token——release 落在脚本投递间隙，提前推进
+      // 使整页早期 script 内章检激活（tok≠0），skip=false 双写面把 plain-selector
+      // sc 从父枚举挤掉（zz-seq/zz-sc3 探针 LIST n=2→1 永久丢失，重插/断连面
+      // DBG-A/DBG-C 复现）。phase-end flush 走 skip=false 无条件写，本不需章失效；
+      // token 语义回归微任务冲洗独占（k470）。
+      var pending = _zwScPending;
+      _zwScPending = {};
+      var ks = Object.keys(pending);
+      for (var pi = 0; pi < ks.length; pi++) {
+        var pe = pending[ks[pi]];
+        if (pe) _zwSelectedContentUpdate(pe.sel, pe.hnd, false, pe.mv === true);
+      }
+    } catch (_eScPe493) {}
+    // 刀k493：解析物化兜底扫——Rust 解析 pass 物化的 select（建树不经 JS sc 臂）
+    // 收不进欠账表（探针 zzk493 T6 实证：parsed multiple select 零欠账键）；释放
+    // 点树已完整，全量扫 multiple select 统一施放。已对位者走镜像臂（无记录、
+    // 不重克隆），幂等可重复触发（deferred 相位／s365 清水位线兜底同形）。
+    try {
+      var _doc493 = globalThis.document;
+      if (_doc493 && typeof _doc493.querySelectorAll === 'function') {
+        var _sl493 = _doc493.querySelectorAll('select');
+        for (var si493 = 0; si493 < _sl493.length; si493++) {
+          var _s493 = _sl493[si493];
+          var _mul493 = false;
+          try { _mul493 = !!(_s493 && _s493.multiple === true); } catch (_eScMl493) { _mul493 = false; }
+          if (!_mul493) {
+            try { _mul493 = typeof _s493.hasAttribute === 'function' && _s493.hasAttribute('multiple'); } catch (_eScHa493) { _mul493 = false; }
+          }
+          if (!_mul493) continue;
+          // sel 域寻址约定：update/清单根取**选择器串**（wrapper 对象传
+          // `_childNodeList` 得空——探针 zzk493 T6 updListN=0 实证）。
+          var _sKey493 = _s493;
+          try { _sKey493 = _s493.__zwSelector || _s493; } catch (_eScSk493) { _sKey493 = _s493; }
+          _zwSelectedContentUpdate(_sKey493, null, false, false);
+        }
+      }
+    } catch (_eScSw493) {}
+  };
+
   // 「clone an option into a selectedcontent」运行面：innerHTML 串往返——读
   // chosen 当前序列化（sel 融合/host 直读、handle 融合、plain 三域 getter 皆通）
   // 后 scNode.innerHTML = html 单次 replace-all（先清后解析插入）。不逐子
@@ -48273,29 +48421,71 @@ return e;
     return t === 'SELECTEDCONTENT' ? e : null;
   }
 
+  // 刀k493：sc 内容新度——克隆列表与源列表逐位全对位（位置数＋`__zwScSrcOpt`
+  // 源链＋textContent）。镜像臂与既章 skip 的共同判据：全对位＝selectedness-only
+  // 面（内容保持，只镜像 selected）；任一失配＝结构或内容面（须 clone-all 重写）。
+  function _zwScContentFresh(scNode, srcList) {
+    if (!srcList || !srcList.length) return false;
+    var kids = null;
+    try { kids = _zwScChildrenOf(scNode) || []; } catch (_eScFr) { return false; }
+    if (kids.length !== srcList.length) return false;
+    for (var fi = 0; fi < kids.length; fi++) {
+      if (!kids[fi]) return false;
+      var src = null;
+      try { src = kids[fi].__zwScSrcOpt || null; } catch (_eScFrS) { src = null; }
+      if (src !== srcList[fi]) return false;
+      var kt = null;
+      try { kt = kids[fi].textContent; } catch (_eScFrK) { kt = null; }
+      var st = null;
+      try { st = srcList[fi].textContent; } catch (_eScFrT) { st = null; }
+      if (kt !== st) return false;
+    }
+    return true;
+  }
+
   // update a select's selectedcontent 运行面（同步、幂等、再入门卫）。selected 取
   // `_zwSelectSelectedView` 归一视图（last-wins + pristine 回落——解析期模型读侧镜像，
-  // 与解析 pass 的克隆结果一致）。multiple：spec「enabled sc = null 不施」，语料判据
-  // （mutations test6 末态 html）钉**全体 enabled sc 清空**——视图门关闭走 chosen=null
-  // 清空面（与解析 pass 同判据）。
+  // 与解析 pass 的克隆结果一致）。刀k493：multiple 分支按当前 spec 施 clone-all
+  //（含全部 option 的克隆＋selectedness 镜像，`_zwScCloneAllInto`）；纯
+  // selectedness 变更走镜像臂（只置克隆 selected，不替换克隆＝内容保持克隆时点
+  // 快照、不清欠账——spec update 算法 multiple 分支）；解析期 hold 只入欠账。
   function _zwSelectedContentUpdate(sel, handle, skipStamped, mvMode) {
     if (_zwScUpdating) return;
     var key = handle ? ('@' + handle) : sel;
     var _isMul = false;
     try { _isMul = _zwSelectIsMultiple(sel, handle); } catch (_eScM478) { _isMul = false; }
-    // 刀k478：moveBefore 欠账冲洗门（subtree-mutations 钉面）——select 已具
-    // multiple 时 sc 不再更新，**保持现状不清空**（spec sc moving steps 在
-    // multiple 早退；「not be updated once its select has the multiple
-    // attribute」钉面）。非 mv 路径维持既有清空判据（mutations test6）。
-    if (mvMode && _isMul) {
-      delete _zwScPending[key];
+    // 刀k493：解析期 hold——multiple 模式更新只入欠账（不施克隆、不排微任务），
+    // `__zwScParsePhaseEnd` 统一施放（结构克隆时点＝解析完，multiple-parsing
+    // 「sc children=0 at script time」钉面）。
+    if (_isMul && _zwScParseHoldOn()) {
+      _zwScPending[key] = { sel: sel, hnd: handle, mv: mvMode === true };
       return;
     }
+    // 刀k493：k478 mv multiple 早退门移除——当前 spec moving steps 照常 queue，
+    // perform 即 clone-all/镜像（subtree-mutations select3「not be updated once
+    // its select has the multiple attribute」为旧 spec 钉，whatwg PR #13005 已改、
+    // Chrome 162 实测同面——刀对账记 Chrome-parity 合理 P2F）。
     var view = null;
     try {
       if (!_isMul) view = _zwSelectSelectedView(sel, handle);
     } catch (_eScV) { view = null; }
     var chosen = (view && view.length) ? view[0] : null;
+    // 刀k493：selectedness-only 判别——各 enabled sc 现有克隆与当前 options 逐位
+    // 对位（`__zwScSrcOpt` 源链）＝纯 selectedness 变更 → 镜像臂；结构面（option
+    // 增删移、sc 插入、加 multiple、内容换血）对位失配 → clone-all。
+    var mirrorable = false;
+    var _srcL493 = null;
+    if (_isMul) {
+      mirrorable = true;
+      try { _srcL493 = _zwListOfOptions(sel, handle); } catch (_eScLo493) { _srcL493 = null; }
+      var _scL493 = _zwScEnabledList(sel, handle);
+      for (var m493 = 0; m493 < _scL493.length && mirrorable; m493++) {
+        if (!_scL493[m493]) continue;
+        // 刀k493：对位判据加 textContent——克隆内容是克隆时点快照，源文本后变
+        //（t1 先改文本后插 sc）时位置与源链仍对位而内容已陈旧，须判不可镜像。
+        if (!_zwScContentFresh(_scL493[m493], _srcL493)) mirrorable = false;
+      }
+    }
     _zwScUpdating = true;
     try {
       var list = _zwScEnabledList(sel, handle);
@@ -48310,9 +48500,33 @@ return e;
         if (skipStamped) {
           var _scTkU = null;
           try { _scTkU = list[i].__zwScUpdTok; } catch (_eScTkU) { _scTkU = null; }
-          if (_zwScTurnTok !== 0 && _scTkU === _zwScTurnTok) continue;
+          // 刀k493：章检新度门仅放松 multiple——克隆内容是时点快照，源文本后变
+          //（t1 改 "Changed" 后插 sc）即不再 fresh、仍须 clone-all（spec insertion
+          // 对每个 sc 施整面克隆）。单模式 sc 内容恒随选中项、无时点快照语义，
+          // 章保持 k470 无条件 skip——放松会让 s111 walk sc 臂对 option
+          // post-connection 已克隆 sc 二次 replace-all（option-insertion
+          // select6/select9 observer 记录 1→2 双写钉面）。fresh 判据与镜像臂同源
+          //（位置＋源链＋文本）；fresh 读失败保守不 skip。
+          var _scFr493 = true;
+          if (_isMul) {
+            try { _scFr493 = _zwScContentFresh(list[i], _srcL493); } catch (_eScFr493) { _scFr493 = false; }
+          }
+          if (_zwScTurnTok !== 0 && _scTkU === _zwScTurnTok && _scFr493) continue;
         }
-        _zwScCloneInto(list[i], chosen);
+        if (_isMul) {
+          if (mirrorable) {
+            // 刀k493 镜像臂：仅镜像克隆 selectedness（selected 置位不发记录、
+            // 不动内容快照、不消费欠账）。
+            var _mK2_493 = _zwScChildrenOf(list[i]) || [];
+            for (var mi493 = 0; mi493 < _mK2_493.length; mi493++) {
+              try { _mK2_493[mi493].selected = (_srcL493[mi493].selected === true); } catch (_eScMi493) {}
+            }
+          } else {
+            _zwScCloneAllInto(list[i], sel, handle);
+          }
+        } else {
+          _zwScCloneInto(list[i], chosen);
+        }
       }
       // s324：selectedcontentelement 关联臂（树外 sc）——最近 select 非本 select
       //（树内面已由 enabled 清单覆盖）时同面施克隆（attr.tentative 关联同步面）。
@@ -48328,24 +48542,47 @@ return e;
             try { _ascTk = _scAssoc.__zwScUpdTok; } catch (_eScTkA) { _ascTk = null; }
             _ascSkip = _zwScTurnTok !== 0 && _ascTk === _zwScTurnTok;
           }
-          if (!_ascSkip) _zwScCloneInto(_scAssoc, chosen);
+          if (!_ascSkip) {
+            if (_isMul) {
+              if (mirrorable) {
+                var _aK493 = _zwScChildrenOf(_scAssoc) || [];
+                for (var ai493 = 0; ai493 < _aK493.length; ai493++) {
+                  try { _aK493[ai493].selected = (_srcL493[ai493].selected === true); } catch (_eScAi493) {}
+                }
+              } else {
+                _zwScCloneAllInto(_scAssoc, sel, handle);
+              }
+            } else {
+              _zwScCloneInto(_scAssoc, chosen);
+            }
+          }
         }
       }
     } catch (_eScU) {}
     _zwScUpdating = false;
-    delete _zwScPending[key];
+    // 刀k493：镜像臂不清欠账（spec selectedness 变更 pending 保持真）；clone-all
+    // 消费欠账（单模式消费语义不变）。
+    if (!(_isMul && mirrorable)) delete _zwScPending[key];
   }
 
   // 移除面微任务批归一（spec option removal → microtask update；per-select 去重，
-  // 同 turn 同步更新已删欠账键不重跑）。刀k478：mv 形（moveBefore 罩窗排账）随条目
-  // 存模式位——冲洗时施 multiple 早退门（「not be updated once its select has the
-  // multiple attribute」钉面）；内容面保持 k470 无条件 replace-all（qu-s10b
-  // 「identical replace-all 仍 1 记录」契约，queued-update 两面实测翻红证）。
+  // 同 turn 同步更新已删欠账键不重跑）。mv 形（moveBefore 罩窗排账）随条目存模式
+  // 位；内容面保持 k470 无条件 replace-all（qu-s10b「identical replace-all 仍 1
+  // 记录」契约，queued-update 两面实测翻红证）。刀k493：解析期 hold 只入欠账不排
+  // 微任务（冲洗会即刻撞 hold 门白跑一圈）——施放统一在 `__zwScParsePhaseEnd`。
   function _zwScScheduleUpdate(sel, handle, mv) {
     try {
       var key = handle ? ('@' + handle) : sel;
       if (key == null) return;
+      // 刀k493 V-D 返修：hold 只门 multiple 项的微任务排程——单模式欠账照排
+      //（flush 照常清账，既有 P 面 = 解析期单模式 sc 更新不受 hold 影响）。此前
+      // 无差别 `hold→return` 令整页早期 script 内单模式测试体的排队更新坐等
+      // release（queued-update R2/R3 val 已切 sc stale、零记录），隔离小页因
+      // 探针 script 恰为末脚本（release 先行）不可复现。
+      var _schMul = false;
+      try { _schMul = _zwSelectIsMultiple(sel, handle); } catch (_eSchM493) { _schMul = false; }
       _zwScPending[key] = { sel: sel, hnd: handle, mv: mv === true };
+      if (_schMul && _zwScParseHoldOn()) return;
       if (_zwScMicrotaskQueued) return;
       _zwScMicrotaskQueued = true;
       var flush = function () {
@@ -48356,7 +48593,14 @@ return e;
         var ks = Object.keys(pending);
         for (var i = 0; i < ks.length; i++) {
           var e = pending[ks[i]];
-          if (e) _zwSelectedContentUpdate(e.sel, e.hnd, false, e.mv);
+          if (!e) continue;
+          // 刀k493 V-D 返修：flush 遇仍处 hold 的 multiple 项回存欠账（解析完
+          // `__zwScParsePhaseEnd` 统一施放；multiple-parsing「sc children=0 at
+          // script time」钉面），single 项照常清账。
+          var _flMul = false;
+          try { _flMul = _zwSelectIsMultiple(e.sel, e.hnd); } catch (_eFlM493) { _flMul = false; }
+          if (_flMul && _zwScParseHoldOn()) { _zwScPending[ks[i]] = e; continue; }
+          _zwSelectedContentUpdate(e.sel, e.hnd, false, e.mv);
         }
       };
       if (typeof queueMicrotask === 'function') queueMicrotask(flush);
@@ -48442,8 +48686,41 @@ return e;
         return;
       }
       var key = ns.hnd ? ('@' + ns.hnd) : ns.sel;
+      // 刀k493：multiple 模式 option post-connection 判别施放——nearest sc 当前
+      // **无克隆**（解析/fragment 物化序 sc 先于 options 到位——innerHTML 返回即
+      // 须可见，multiple-updates t1/t2/t4/t5 同步断言钉面）→ 同步施 clone-all
+      // （消费欠账）；sc 已有克隆（动态追加面）→ 不同步施（「Nothing is cloned
+      // synchronously」t3 钉面，欠账由 `_zwScScheduleUpdate` 排的微任务冲洗）。
+      // 解析期 hold 门在 update 函数内侧优先（hold 中空判亦不施，入欠账）。
+      // 单模式既有同步 flush 保持（k470 select4b「synchronously performs the
+      // pending update」钉面）。
       if (_zwScPending[key]) {
-        _zwSelectedContentUpdate(ns.sel, ns.hnd, false, _zwScPending[key].mv === true);
+        var _fpMul = false;
+        try { _fpMul = _zwSelectIsMultiple(ns.sel, ns.hnd); } catch (_eFpM493) { _fpMul = false; }
+        var _fpApply = true;
+        if (_fpMul) {
+          // 刀k493：同步施放判据修正（与块注对齐）——nearest sc **全部零克隆**才
+          // 同步施（fragment 物化序 sc 先于 options、innerHTML 返回即须可见的空 sc
+          // 面）；任一 sc 已有克隆（动态追加面）→ 不同步施，欠账走
+          // `_zwScScheduleUpdate` 微任务（multiple-updates t3「Nothing is cloned
+          // synchronously」钉面）。sc+options 同记录批面（t2）由 walk SELECTEDCONTENT
+          // 分支 sc 臂同步施放（单记录整批入树后 srcList 已满），不经本臂。
+          _fpApply = false;
+          var _fpList = _zwScEnabledList(ns.sel, ns.hnd);
+          var _fpAnyClone = false;
+          for (var fpi493 = 0; fpi493 < _fpList.length; fpi493++) {
+            if (_fpList[fpi493] && (_zwScChildrenOf(_fpList[fpi493]) || []).length) {
+              _fpAnyClone = true;
+              break;
+            }
+          }
+          _fpApply = !_fpAnyClone;
+          // enabled sc 全缺席（树外/未连接）→ 不同步施，欠账照排微任务（连接时
+          // sc 臂自更新消费）。
+        }
+        if (_fpApply) {
+          _zwSelectedContentUpdate(ns.sel, ns.hnd, false, _zwScPending[key].mv === true);
+        }
       }
     } catch (_eScFp) {}
   }
@@ -48494,12 +48771,13 @@ return e;
       if (t === 'SELECT') {
         if (attrName === 'multiple') {
           _zwSelectednessSetting(sel, handle);
-          // 刀k478：spec update 算法第 1 步对 multiple **早退**——**加** multiple
-          // 不更新 sc（保留现状不清空，subtree-mutations select3「becomes multiple
-          // before the microtask → not updated」钉面）；**移除** multiple 才施更新
-          //（attribute-change select2/select7「Removing multiple updates
-          // selectedcontent」钉面）。
-          if (!_zwSelectIsMultiple(sel, handle)) _zwSelectedContentUpdate(sel, handle);
+          // 刀k493：当前 spec 属性变更步——**加** multiple 即施 clone-all（同步，
+          // 解析期经 hold 门入欠账、phase-end 施放）；**移除** multiple 走单模式
+          // 更新（克隆选中项或清空，attribute-change select2/select7 既有 P 面）。
+          // k478 的「加 multiple 早退」为旧 spec 钉（subtree-mutations select3），
+          // whatwg PR #13005 已改、Chrome 162 实测同面——刀对账记 Chrome-parity
+          // 合理 P2F。
+          _zwSelectedContentUpdate(sel, handle);
           return;
         }
         if (attrName === 'size') {

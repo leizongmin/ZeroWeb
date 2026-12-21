@@ -5534,9 +5534,16 @@ impl WebView {
         let _ = self.js_sandbox.as_mut().map(|sb| {
             sb.execute(
                 "globalThis.__zwParseCeiling = -1; globalThis.__zwParseScriptSelMap = null; \
-                            globalThis.__zwParserConsumed = null;",
+                            globalThis.__zwParserConsumed = null; \
+                            globalThis.__zwScParseHold = true;",
             )
         });
+        // 刀k493：解析期 multiple 门置位——shim multiple 模式 sc 更新在 hold 期只入
+        // 欠账（`__zwScParseHold`，part03 `_zwScParseHoldOn`），deferred 相位入口／
+        // 下方交付毕清水位线调 `__zwScParsePhaseEnd()` 施放 clone-all。spec 解析期
+        // sc 停更、解析完施 clone-all（selectedcontent multiple 语义）；hold 在宿主
+        // 复位点统一置位，跨文档残留同点复位。旧 shim（无该全局消费）零影响。
+        // https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element
         // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
         if !scripts.is_empty() {
             let stamp_js = format!(
@@ -5557,6 +5564,7 @@ impl WebView {
             .as_mut()
             .map(|sb| sb.execute("globalThis.__zwDeliveryDrainActive = true;"));
         let mut deferred_phase_cleared = blocking_count == 0;
+        let total_scripts = scripts.len();
         for (script_pos, (script, script_index)) in scripts.into_iter().enumerate() {
             // 刀k324（wptfyi-html）：head 写流源码尾合并抑制——会话臂接管页（writer
             // 后源尾切片已发布）把 writer 之后的解析脚本裁出投递循环（spec 解析位
@@ -5565,6 +5573,22 @@ impl WebView {
             //（写流非接管页零变化）；抑制界在 writer 执行期由会话臂置放。
             if script_index >= zero_engine::js_dom_bridge::docwrite_session_suppress_threshold() as usize {
                 continue;
+            }
+            // 刀k493：末脚本投递前施放解析期 multiple sc 欠账——testharness 语料页
+            // 的动态测试体（fragment 解析即克隆、同步断言）在末脚本 execute 末微任务
+            // 泵内运行，释放必须先于末脚本执行；解析期读点（multiple-parsing 的
+            // const 捕获）全在前序脚本不受影响。deferred 尾槽同点覆盖（deferred
+            // 脚本属 the-end 后相位，先施放语义正确）。幂等：deferred 清点臂与交付
+            // 毕清点重入时 hold 已 false、欠账已空，零行为差。无 shim/旧 shim（无
+            // 钩子）typeof 守卫静默。
+            // https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element
+            if script_pos + 1 == total_scripts {
+                let _ = self.js_sandbox.as_mut().map(|sb| {
+                    sb.execute(
+                        "if (typeof globalThis.__zwScParsePhaseEnd === 'function') \
+                         globalThis.__zwScParsePhaseEnd();",
+                    )
+                });
             }
             // s365：阻塞交付窗逐脚本前推水位线（shim 侧单调取 max——s106 end-tag 序
             // 执行时祖先脚本文档序小于已执行的子脚本，ceiling 不回退）；进入 deferred
@@ -5581,10 +5605,16 @@ impl WebView {
                 });
             } else if !deferred_phase_cleared {
                 deferred_phase_cleared = true;
-                let _ = self
-                    .js_sandbox
-                    .as_mut()
-                    .map(|sb| sb.execute("globalThis.__zwParseCeiling = -1;"));
+                // 刀k493：deferred 相位入口（the-end，全文档已解析）——施放解析期
+                // multiple sc 欠账（clone-all）后清水位线；无 shim/旧 shim（无钩子）
+                // typeof 守卫静默。
+                let _ = self.js_sandbox.as_mut().map(|sb| {
+                    sb.execute(
+                        "if (typeof globalThis.__zwScParsePhaseEnd === 'function') \
+                         globalThis.__zwScParsePhaseEnd(); \
+                         globalThis.__zwParseCeiling = -1; // VIa: release 回启",
+                    )
+                });
             }
             self.drain_async_navigation_callbacks_until_idle(std::time::Duration::from_millis(50));
             // security-hardening M3：外链 script Mixed Content 检查点（阻塞型——HTTPS
@@ -6776,11 +6806,15 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
             self.drain_async_navigation_callbacks_until_idle(std::time::Duration::from_millis(50));
         }
         // s365：交付毕清水位线——纯阻塞页（无 deferred 尾清点）在此恢复全量枚举视图
-        //（后续排水/收口段与事件派发不受门限）。
-        let _ = self
-            .js_sandbox
-            .as_mut()
-            .map(|sb| sb.execute("globalThis.__zwParseCeiling = -1;"));
+        //（后续排水/收口段与事件派发不受门限）。刀k493：同一时点施放解析期 multiple
+        // sc 欠账（deferred 相位清点未经过的纯阻塞页在此释放，两清点覆盖全部页形）。
+        let _ = self.js_sandbox.as_mut().map(|sb| {
+            sb.execute(
+                "if (typeof globalThis.__zwScParsePhaseEnd === 'function') \
+                 globalThis.__zwScParsePhaseEnd(); \
+                 globalThis.__zwParseCeiling = -1;",
+            )
+        });
         // s355：交付排水门 flush——循环毕清旗标并逐臂发起挂起的动态 src fetch
         //（shim `__zwFlushDrainPendingSrc`：fetch promise 微任务同求值排空，取回
         // 体在本 execute 内求值；trickle 慢源由 runner timer wheel + loadStep5275

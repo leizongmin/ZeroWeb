@@ -3842,10 +3842,39 @@
             var _r81Kids = (function () {
               var _cl = (typeof _zwLocalChildNodes === 'function') ? _zwLocalChildNodes(sel, handle) : null;
               var _ck = (_handleChildren[handle] || []).slice();
-              if (_cl && _cl.length) return _cl.concat(_ck);
-              if (_ck.length) return _ck;
-              if (_cl) return _cl;
-              return [];
+              // 刀k493：域融合去重——innerHTML 写面产物落本地视图（plain 解析代理）＋
+              // 物化孪生落 `_handleChildren`（k477 `__zwMatRef` 章 1:1），concat 双计
+              // 同一逻辑节点（multiple-updates t1/t2/t3 sc.children got
+              // [One,Two,One,Two] 而实际内容 2 的根因；探针 F1 chIds=
+              // [option#h__n13,option#h__n15,option#hp,option#hp] 实证）。同 handle/
+              // MatRef 桥身份/selector 只收一次（首现保留），plain 无身份对象兜底
+              // 对象恒等；list 语义幂等，不相连双表示才保留。
+              var _r81Seen = {};
+              var _r81SeenO = [];
+              var _r81Out = [];
+              var _r81Push = function (n) {
+                var _r81k = null;
+                try {
+                  if (n && n.__zwHandle != null) _r81k = 'h:' + n.__zwHandle;
+                  else if (n && n.__zwMatRef && n.__zwMatRef.__zwHandle != null) _r81k = 'h:' + n.__zwMatRef.__zwHandle;
+                  else if (n && n.__zwSelector) _r81k = 's:' + n.__zwSelector;
+                } catch (_e81kd) { _r81k = null; }
+                if (_r81k != null) {
+                  if (_r81Seen[_r81k]) return;
+                  _r81Seen[_r81k] = true;
+                } else {
+                  for (var _r81di = 0; _r81di < _r81SeenO.length; _r81di++) {
+                    if (_r81SeenO[_r81di] === n) return;
+                  }
+                  _r81SeenO.push(n);
+                }
+                _r81Out.push(n);
+              };
+              var _r81Raw = (_cl && _cl.length) ? _cl.concat(_ck) : (_ck.length ? _ck : (_cl || []));
+              for (var _r81ei = 0; _r81ei < _r81Raw.length; _r81ei++) {
+                if (_r81Raw[_r81ei]) _r81Push(_r81Raw[_r81ei]);
+              }
+              return _r81Out;
             })();
             // R358（js-dom M1）：handle 容器 scoped liveSpec——held 集合随 append/remove
             // 反映（WPT live collection 断言面）；快照换代由 `__zw_reset_pending_state`
@@ -21965,15 +21994,26 @@
                 // 文档变更，域印是旗运算可读的跨文档载体（与 ctx NULL 印同门 `_k8IsTpl`）。
                 // https://html.spec.whatwg.org/multipage/dom.html#template-contents-owner-document
                 if (_ihMw && _k8IsTpl) { try { _ihMw._zwCeNoBc = true; } catch (_eK363nb2) {} }
-                if (_ihMw && _ihMw !== _ihMk && _ihMw.__zwHandle && _zwNodeParent) {
-                  _zwNodeParent[_ihMw.__zwHandle] = { parentSel: null, parentHandle: handle, nextSibling: null };
-                }
                 // t8r 返修（N1）：物化失败的顶层元素子（_wcRebuildAsHandle catch 返原
                 // node，_ihMw === _ihMk）未经 createElement 构造，仍需 CE upgrade——
                 // 下方 attach 分流时交给 __zwCeAttachForAdded；成功 wrapper 已由
                 // createElement ctor（registry 命中即构造），不得再 upgrade。
                 if (_ihMk && _ihMk.nodeType === 1 && _ihMw === _ihMk) _ihFallback.push(_ihMk);
                 _ihMat.push(_ihMw);
+              }
+              // 刀k493：反链锚写实链——innerHTML replace-all 批是「逐子尾插、批内
+              // parse 序」，`_zwHCTreeOrderSync`（s415 倒序落位）以锚 nextSibling
+              // 落位：批内锚全 null 时倒序＋保守尾插＝整批精确逆序（multiple-updates
+              // t3 sc.children got [Four,Three,Two,One]、t1 got [Two,Changed] 实证；
+              // R304 槽锚 nextSibling 恒 null、plain 代理无 handle 无兄弟链，动态读
+              // 同空，唯孪生反链可锚）。锚＝批内后一位物化孪生（集合成员同 pid，
+              // 恒等/pid 比对可命中），末子 null 保持真尾插语义。循环后整批补写：
+              // 批内前向引用在循环体内恒 undefined（_ihMat 逐位 push）。
+              for (var _ihNli = 0; _ihNli < _ihMat.length; _ihNli++) {
+                var _ihNlw = _ihMat[_ihNli];
+                if (_ihNlw && _ihNlw.__zwHandle && _zwNodeParent) {
+                  _zwNodeParent[_ihNlw.__zwHandle] = { parentSel: null, parentHandle: handle, nextSibling: _ihMat[_ihNli + 1] || null };
+                }
               }
               _handleChildren[handle] = _ihMat;
               // k140（css-shadow 岛形统一 bind journal，2026-11-26）：r80 clone 臂
@@ -22426,6 +22466,105 @@
                 }
               }
             } catch (_eK477stamp) {}
+            // 刀k493：断连 fragment 解析毕 multiple sc 同步施放——语料钉面
+            //（multiple-updates t4「Parsing a select into a template clones its options」/
+            // t5「Parsing a select into a disconnected element」期望 sc 含克隆，spec
+            // fragment 插入步即跑 post-connection update；Chrome stable 已 revert 不参照，
+            // 锚 WPT master 现行语料）。mat handle 册连接前不落、wrap 产物 selector 空
+            //（探针 F5/F6 实证 parse 期 `_handleChildren` 空且 `u:null|__nNN` update 枚举
+            // 全盲），故走 **plain 解析树**（`_ihAdded` childNodes 可行）找 SELECT+multiple，
+            // sc 落点经 `__zwMatRef` 章换物化身份（测试 querySelector 产物＝mat 身份，
+            // 探针 scHnd=__n37 实证），源列表 plain 枚举直灌 `_zwScCloneAllInto`（章/
+            // k479 过滤/selectedness 镜像/`__zwScSrcOpt` 链复用）。脚本驱动的 fragment
+            // 写非文档解析流，不受解析期 hold 门（hold 只门宿主 parser 面更新时序）。
+            // k470 章＋镜像臂幂等：后继连接/微任务触发对已对位 sc 静默（F6 探针连接后
+            // sc 臂 skip=1 实证）。
+            // https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element
+            try {
+              if (handle && _ihAdded && _ihAdded.length
+                  && typeof _zwScCloneAllInto === 'function') {
+                var _k493Sels = [];
+                var _k493Scan = function (_k493n, _k493d) {
+                  if (_k493d > 64 || !_k493n || _k493n.nodeType !== 1) return;
+                  var _k493t = null;
+                  try { _k493t = String(_k493n.tagName || '').toUpperCase(); } catch (_e493t) { _k493t = null; }
+                  if (_k493t === 'SELECT') {
+                    var _k493mul = false;
+                    try { _k493mul = typeof _k493n.hasAttribute === 'function'
+                      && _k493n.hasAttribute('multiple'); } catch (_e493m) { _k493mul = false; }
+                    try { if (!_k493mul) _k493mul = _k493n.multiple === true; } catch (_e493m2) {}
+                    if (_k493mul) _k493Sels.push(_k493n);
+                    return;
+                  }
+                  var _k493c = null;
+                  try { _k493c = _k493n.childNodes || []; } catch (_e493c) { _k493c = []; }
+                  for (var _k493i = 0; _k493i < _k493c.length; _k493i++) {
+                    _k493Scan(_k493c[_k493i], _k493d + 1);
+                  }
+                };
+                for (var _k493ai = 0; _k493ai < _ihAdded.length; _k493ai++) {
+                  _k493Scan(_ihAdded[_k493ai], 0);
+                }
+                for (var _k493bi = 0; _k493bi < _k493Sels.length; _k493bi++) {
+                  var _k493sel = _k493Sels[_k493bi];
+                  // enabled sc 查找（`_zwScEnabledList` 整枝规则 plain 镜像）：sc 命中
+                  // 即收；option/selectedcontent 语义位/嵌套 select 子树不 下钻。
+                  var _k493sc = null;
+                  var _k493DigSc = function (_kn, _dd) {
+                    if (_k493sc || _dd > 64 || !_kn || _kn.nodeType !== 1) return;
+                    var _kt = null;
+                    try { _kt = String(_kn.tagName || '').toUpperCase(); } catch (_e493kt) { _kt = null; }
+                    if (_kt === 'SELECTEDCONTENT') { _k493sc = _kn; return; }
+                    if (_kt === 'OPTION' || _kt === 'SELECT') return;
+                    var _kc2 = null;
+                    try { _kc2 = _kn.childNodes || []; } catch (_e493kc) { _kc2 = []; }
+                    for (var _ki2 = 0; _ki2 < _kc2.length; _ki2++) _k493DigSc(_kc2[_ki2], _dd + 1);
+                  };
+                  var _k493kc = null;
+                  try { _k493kc = _k493sel.childNodes || []; } catch (_e493kc0) { _k493kc = []; }
+                  for (var _k493ki = 0; _k493ki < _k493kc.length; _k493ki++) {
+                    _k493DigSc(_k493kc[_k493ki], 0);
+                  }
+                  if (!_k493sc) continue;
+                  // 双落点：plain sc（template.content 视图枚举 plain 树——
+                  // `_zwTplContentKids = _ihAdded`，21879 臂）＋mat sc（querySelector
+                  // 漏斗产物＝物化身份，探针 F5 scHnd=__n45 实证）。两树各自成克隆互不
+                  // 干扰；MatRef 缺席/同体时单写。
+                  var _k493mat = null;
+                  try {
+                    var _k493mr = _k493sc.__zwMatRef || null;
+                    if (_k493mr && _k493mr !== _k493sc
+                        && (_k493mr.__zwHandle != null || _k493mr.__zwSelector)) {
+                      _k493mat = _k493mr;
+                    }
+                  } catch (_e493mr) {}
+                  // 源列表：plain select 子树 option 收录（select/hr/datalist/sc 整枝、
+                  // optgroup 下钻、嵌套 optgroup 排除——`_zwListOfOptions` 规则镜像）。
+                  var _k493src = [];
+                  var _k493DigOpt = function (_kn, _dd, _inOg) {
+                    if (_dd > 64 || !_kn || _kn.nodeType !== 1) return;
+                    var _kt = null;
+                    try { _kt = String(_kn.tagName || '').toUpperCase(); } catch (_e493kt2) { _kt = null; }
+                    if (_kt === 'OPTION') { _k493src.push(_kn); return; }
+                    if (_kt === 'HR' || _kt === 'SELECT' || _kt === 'DATALIST'
+                        || _kt === 'SELECTEDCONTENT') return;
+                    if (_kt === 'OPTGROUP' && _inOg) return;
+                    var _kc3 = null;
+                    try { _kc3 = _kn.childNodes || []; } catch (_e493kc3) { _kc3 = []; }
+                    for (var _ki3 = 0; _ki3 < _kc3.length; _ki3++) {
+                      _k493DigOpt(_kc3[_ki3], _dd + 1, _kt === 'OPTGROUP');
+                    }
+                  };
+                  for (var _k493ki2 = 0; _k493ki2 < _k493kc.length; _k493ki2++) {
+                    _k493DigOpt(_k493kc[_k493ki2], 0, false);
+                  }
+                  try { _zwScCloneAllInto(_k493sc, null, null, _k493src); } catch (_e493cal) {}
+                  if (_k493mat) {
+                    try { _zwScCloneAllInto(_k493mat, null, null, _k493src); } catch (_e493cal2) {}
+                  }
+                }
+              }
+            } catch (_eK493sw) {}
             _mo_notify(sel, handle, { type: 'childList', addedNodes: _ihAdded, removedNodes: _ihRemoved });
             // R125：innerHTML 替换后旧子的 pending-ID 索引同步剔除——host 快照未换代前
             // getElementById 的 pending 回落仍会命中已清除的旧子（WPT "remove id attribute

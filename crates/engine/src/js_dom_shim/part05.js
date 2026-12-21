@@ -22195,6 +22195,46 @@
             if ((_k373dInHost && (_k373dCross || _k373dAge == null))
                 || (!_k373dInHost && !_k373dLink)) continue;
           }
+          // 刀k493：构建期并入身份去重——innerHTML 写面产物双登记（`_handleChildren`
+          // 物化孪生＋pending 桶 plain 解析代理，k477 `__zwMatRef` 章 1:1），桶并入的
+          // 恒等补 push 跨表示判重恒 miss 使集合双计（multiple-updates t1/t2/t3
+          // sc.children got [One,Two,One,Two] 而实际内容 2 的根因；探针 F1 getter 返
+          // 2 项集合 spread 得 4——dup 发生在本并入循环，非 getter 融合）。MatRef 桥
+          // 身份对齐同 handle 双表示；同册 removed 条目（整体替换 replaced 产物）不再
+          // 并入。真不相连双表示（无共享身份）不触发，零行为漂移。
+          var _k493Pid = null;
+          try {
+            if (_pnd && _pnd.__zwHandle != null) _k493Pid = 'h:' + _pnd.__zwHandle;
+            else if (_pnd && _pnd.__zwMatRef && _pnd.__zwMatRef.__zwHandle != null) _k493Pid = 'h:' + _pnd.__zwMatRef.__zwHandle;
+            else if (_pnd && _pnd.__zwSelector) _k493Pid = 's:' + _pnd.__zwSelector;
+          } catch (_e493pid) { _k493Pid = null; }
+          if (_k493Pid != null) {
+            var _k493Dup = false;
+            for (var _k493ei = 0; _k493ei < els.length; _k493ei++) {
+              var _k493eid = null;
+              try {
+                var _k493ex = els[_k493ei];
+                if (_k493ex && _k493ex.__zwHandle != null) _k493eid = 'h:' + _k493ex.__zwHandle;
+                else if (_k493ex && _k493ex.__zwMatRef && _k493ex.__zwMatRef.__zwHandle != null) _k493eid = 'h:' + _k493ex.__zwMatRef.__zwHandle;
+                else if (_k493ex && _k493ex.__zwSelector) _k493eid = 's:' + _k493ex.__zwSelector;
+              } catch (_e493eid) { _k493eid = null; }
+              if (_k493eid != null && _k493eid === _k493Pid) { _k493Dup = true; break; }
+            }
+            if (!_k493Dup) {
+              for (var _k493ri = 0; _k493ri < _k262Rem.length; _k493ri++) {
+                var _k493rid = null;
+                try {
+                  var _k493rx = _k262Rem[_k493ri];
+                  if (_k493rx === _pnd) { _k493rid = _k493Pid; }
+                  else if (_k493rx && _k493rx.__zwHandle != null) _k493rid = 'h:' + _k493rx.__zwHandle;
+                  else if (_k493rx && _k493rx.__zwMatRef && _k493rx.__zwMatRef.__zwHandle != null) _k493rid = 'h:' + _k493rx.__zwMatRef.__zwHandle;
+                  else if (_k493rx && _k493rx.__zwSelector) _k493rid = 's:' + _k493rx.__zwSelector;
+                } catch (_e493rid) { _k493rid = null; }
+                if (_k493rid != null && _k493rid === _k493Pid) { _k493Dup = true; break; }
+              }
+            }
+            if (_k493Dup) continue;
+          }
           var _pm = false;
           try { _pm = liveSpec.matches(_pnd); } catch (_e) { _pm = false; }
           if (_pm) {
@@ -24001,16 +24041,46 @@
       // 跳过移动 → v1 缺陷形 [a,y,b,x] 复原，t8e 多节点批钉实测红）。末子仍锚 record
       // 外部锚，归纳成立；锚不在集合的走查链（文本/未入集合兄弟）经真锚逐位逃逸。
       // 单子批倒序=正序（单元素），零行为漂移。
+      // 刀k493：锚身份归一——sc/innerHTML 物化域集合成员与 record addedNodes 是
+      // plain 解析代理＋物化孪生双表示（k477 `__zwMatRef` 章 1:1）：成员 identity
+      // 比对命中一侧而锚链停在另一表示上。成员比对 pid 化（handle→MatRef 桥→
+      // selector→对象）是重排生效前提（无 pid 命中则 idx=-1 全跳过、集合停在维护
+      // push 序），但单靠 pid 不修复序——锚仍全 miss（见下方 record 锚 MatRef 桥
+      // 注），倒序＋尾插依旧逆排；两处合一后 t3/t1 序恢复。无双表示面 pid 缺省
+      // null 仍走恒等，零漂移。
+      var _t84Pid = function (n) {
+        try {
+          if (n && n.__zwHandle != null) return 'h:' + n.__zwHandle;
+          if (n && n.__zwMatRef && n.__zwMatRef.__zwHandle != null) return 'h:' + n.__zwMatRef.__zwHandle;
+          if (n && n.__zwSelector) return 's:' + n.__zwSelector;
+        } catch (_eT84p) {}
+        return null;
+      };
       for (var a = addFlat.length - 1; a >= 0; a--) {
         var nd = addFlat[a];
         if (!nd) continue;
         var cur = lc.elements();
+        var _ndPid = _t84Pid(nd);
         var idx = -1;
-        for (var q = 0; q < cur.length; q++) if (cur[q] === nd) { idx = q; break; }
+        for (var q = 0; q < cur.length; q++) {
+          if (cur[q] === nd || (_ndPid != null && _t84Pid(cur[q]) === _ndPid)) { idx = q; break; }
+        }
         if (idx < 0) continue; // 未入集合（matches 不收/已对冲）——只重排已入成员
+        // 挪位对象取集合既有成员（pid 命中而 identity 异＝另一表示），集合身份稳定
+        //（t2「clones aren't replaced」identity 钉面）。
+        var member = cur[idx];
         var anch = null;
-        if (nd.__zwHandle && typeof _zwNodeParent !== 'undefined') {
-          var _np = _zwNodeParent[nd.__zwHandle];
+        // 刀k493：record 锚查 handle 前先过 `__zwMatRef` 桥——sc/innerHTML 批的
+        // addFlat 节点是 plain 解析代理（k477 双表示，自身无 handle 无兄弟链），
+        // 直查恒跳过；R304 槽锚 nextSibling 恒 null（innerHTML 整体替换语义）、
+        // plain 链动态读同空，三锚全 miss → s415 倒序＋保守尾插＝整批精确逆序
+        //（multiple-updates t3 got [Four,Three,Two,One] 逐位复现）。孪生 handle
+        // 的 `_zwNodeParent` 反链由物化写侧记邻位真链（part04 innerHTML 物化循
+        // 环），plain 代理借孪生取锚即恢复批内顺序；无 MatRef 面零行为漂移。
+        var _t84RecH = (nd.__zwHandle != null) ? nd.__zwHandle
+          : (nd.__zwMatRef && nd.__zwMatRef.__zwHandle != null) ? nd.__zwMatRef.__zwHandle : null;
+        if (_t84RecH != null && typeof _zwNodeParent !== 'undefined') {
+          var _np = _zwNodeParent[_t84RecH];
           if (_np) anch = _np.nextSibling || null;
         }
         if (anch === null && nd._zwSelPendingParent) {
@@ -24031,21 +24101,25 @@
         // 锚不在集合 → 沿链走查（文本/注释锚落位；上限防异常链）。
         var _wg = 0;
         while (anch && _wg < 64) {
+          var _anchPid = _t84Pid(anch);
           var _inC = false;
-          for (var w = 0; w < cur.length; w++) { if (cur[w] === anch) { _inC = true; break; } }
+          for (var w = 0; w < cur.length; w++) {
+            if (cur[w] === anch || (_anchPid != null && _t84Pid(cur[w]) === _anchPid)) { _inC = true; break; }
+          }
           if (_inC) break;
           try { anch = anch.nextSibling || null; } catch (_eWlk) { anch = null; }
           _wg++;
         }
         var target = cur.length - 1; // 无锚（尾插入/链走查落空）→ 保持末位
         if (anch) {
+          var _anchPid2 = _t84Pid(anch);
           for (var w2 = 0; w2 < cur.length; w2++) {
-            if (cur[w2] === anch) { target = (w2 > idx) ? w2 - 1 : w2; break; }
+            if (cur[w2] === anch || (_anchPid2 != null && _t84Pid(cur[w2]) === _anchPid2)) { target = (w2 > idx) ? w2 - 1 : w2; break; }
           }
         }
         if (target !== idx) {
           cur.splice(idx, 1);
-          cur.splice(target, 0, nd);
+          cur.splice(target, 0, member);
         }
       }
     }
