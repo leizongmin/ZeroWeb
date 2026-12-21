@@ -5,6 +5,13 @@
 >   1. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 > - **原优先事项 1「回退止血」已闭合（12-19 落地，12-21 HEAD 复验销账）**：回退 −1,038＝CI 机器慢化 90s 页预算截断（995fe891d 归因，非引擎回归），止血刀 `e3f1ca2ae` 三分片 `script_timeout: 600s` 已落库——**watch：12-26 周报核对三页 n 恢复满额**（color-hsl 3,753 满额位）；真回归 −9＝⑭ c95de2fda 引入，R6940-43 四刀治愈，12-21 HEAD solo 复验三页态与刀收账逐位恒等（pos16 13P/5F・through-absolute 5P/1F・spanner 2P/0F，k38357）。
 
+**2026-12-21 19:2x · 勘形轮 k38368＝css-text/parsing 残差 374F 四机制定谳＋四刀分组计划（无码刀，证据轮）**
+
+- **基线**：k67 bin fb203fe3 solo 55 残差页全批（133P/374F，与 census67 残差逐位一致），页单与失败键全量落 `.acceptance/wptfyi-css/k38368/`（solo.log/parsing-residual-pages.txt/KNIFE-PLAN.md/NOTES.md）。
+- **四机制定谳**（页 assert 反推）：M1 写面 raw echo——canonical 折叠/排序缺（`text-spacing "no-autospace space-all"→"none"`、`text-wrap "wrap balance"→"balance"` mode 初值省略＋legacy `auto→wrap` 折叠）；M2 validate 白名单外放行——19/20 残差属性 OUT of VALIDATED_PROPERTIES（apply.rs:3723 实测）→ fail-open raw store（invalid 页 `expected "" but got raw`）；M3 supports 简写组合臂缺——computed 页 assert_true 前置灭（text-wrap "wrap balance"/text-spacing "initial" got false）；M4 gCS echo 臂缺＋初值错——text-autospace computed 全 32 键 `expected "normal" but got ""`（engine 串化臂零）＋registry.rs:161 初值 NoAutospace vs 页 oracle normal。
+- **四刀分组（按 ROI，下轮起逐刀）**：K-A text-autospace 全链 ≈69F（文法补 punctuation/insert/replace＋gCS 臂＋初值翻转＋白名单）；K-B text-spacing/text-spacing-trim 全链 ≈63F（零基建双属性）；K-C text-wrap 简写族 ≈57F（canonical 省略/折叠＋supports 简写臂）；K-D validate 白名单大扫荡 ≈185F（D1 既有 parse 直入白名单 ~15 属性机械刀＋D2 零基建新属性 wrap-inside/hanging-punctuation/text-fit/text-group-align 迷你全链）。
+- **P2F 雷区**：初值翻转须 solo 保绿既有巧绿键（k38365 collapse-valid 9P 先例）；canonical 折叠以页 assert 为唯一 oracle；D1 加严可能翻红 raw echo 巧绿键——每属性三页对照 census 基线核 P2F。
+
 **2026-12-21 19:1x · 刀 k38365 收账＝white-space 组件文法全链（css-text-4 §white-space-property）＝css-text 385 页全池 census F2P=169 P2F=0・shorthand 96P/0F＋longhands 19P/0F 全翻・填充循环家族哨落库＝commit **c6a899f37**（docs 本笔）**
 
 - **刀（13 文件 +1106/−20）**：parse.rs 组件文法/串化单源（legacy 单关键字＋`||` 三族各至多一次＋trim 分量 before/after/inner 序；legacy 像折叠表＋缺省族落初值；实测纠正 KNIFE-PLAN 两处——trim canonical 序 before/after/inner 非 before/inner/after、单分量形 valid）；types 三值域＋ComputedStyle 三槽（槽位不变量 white_space ≡ fold_legacy_white_space_image(collapse, wrap)）；apply 简写臂存三槽＋三长手臂＋validate 白名单 134→138 四臂；registry known_properties/inherited(collapse,wrap)/初值三注册面；gCS computed 串化换三槽单源（white_space_str 删）＋三长手 echo；shim `_zwNormalizeDeclValue` ws 臂（part06）＋css_style_declaration expand/reconstruct 双通道＋callbacks `__zw_ws_normalize_decl`；matcher supports 四臂（CSS.supports 门）。
