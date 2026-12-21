@@ -8308,6 +8308,18 @@
         globalThis.__zwActiveScriptRp = _rpExec;
       }
     } catch (_eRpExec) {}
+    // 刀rpcsp-tt（wptfyi-network）：外链脚本执行窗 URL 槽——eval 门违规溯源第
+    // 二回落源（`__zwEvalSrcFile` pragma 槽缺位时，eval 门 _srcOv 清洗本槽）。
+    // 语料 face：source-file-blob/data-scheme 页 data:/blob: 脚本内嵌 eval 被
+    // script-src 阻——violation sourceFile 期望 scheme 裸名（"data"/"blob"），
+    // 走栈帧不可达（data: URL 不中 walk http 正则且含括号体截断）——执行窗快
+    // 照-复原与上方 Rp 槽同形，求值窗内嵌套 eval 门读取。timer/微任务尾随回
+    // 调窗槽已复原＝零外溢。
+    //   https://w3c.github.io/webappsec-trusted-types/dist/spec/#get-the-source-file
+    var prevAsu = '__zwActiveScriptUrl' in globalThis ? globalThis.__zwActiveScriptUrl : undefined;
+    try {
+      globalThis.__zwActiveScriptUrl = abs;
+    } catch (_eAsuSet109) {}
     // s97：写入脚本执行面求值窗标记——外链槽位由 part06 面经
     // `__zwDocWritePendingSlot` 挂链，求值窗内嵌套 write 的面从本槽位下一
     // 槽起走即时 pass（插入点语义：嵌套写入内联在当前外链求值窗内同步
@@ -8398,6 +8410,8 @@
       if (prevN !== null) globalThis.__zwSwapImportNonce(prevN);
       if (prevRp === undefined) delete globalThis.__zwActiveScriptRp;
       else globalThis.__zwActiveScriptRp = prevRp;
+      if (prevAsu === undefined) { try { delete globalThis.__zwActiveScriptUrl; } catch (_eAsuD109) {} }
+      else { try { globalThis.__zwActiveScriptUrl = prevAsu; } catch (_eAsuR109) {} }
     }
     try { _elx.dispatchEvent(new Event('load')); } catch (_eS96l) {}
     if (typeof _cb === 'function') { try { _cb(); } catch (_eS97cb1) {} }

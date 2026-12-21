@@ -31847,7 +31847,13 @@
       ev.violatedDirective = f.violatedDirective || f.effectiveDirective || '';
       ev.originalPolicy = f.originalPolicy || '';
       ev.blockedURI = f.blockedURI || '';
-      ev.sourceFile = f.sourceFile || f.documentURI || '';
+      // 刀rpcsp-tt：sourceFile 空串为合法清洗结果（TT spec #get-the-source-file
+      // 相对形 pragma → ''——语料 source-file.html「Invalid URL」脸）——判存在
+      // 非 truthy，空串不被 `|| documentURI` 回落吞掉；undefined/null（刀㊺c
+      // 缺省形）维持 documentURI 回落。
+      ev.sourceFile = (f.sourceFile !== undefined && f.sourceFile !== null)
+        ? String(f.sourceFile)
+        : (f.documentURI || '');
       // 刀㉖：sample/disposition 透传（f 缺省维持旧值——img 面等既有宿主调用方
       // 不带字段零变化）。sample = TT sink 拦截面携带被赋原串（语料 default-policy
       // Count/listener 按 e.sample.includes 标记分桶）；disposition = RO 面按

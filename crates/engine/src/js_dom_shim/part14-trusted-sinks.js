@@ -404,7 +404,29 @@
   //（语料 reporting-for-* 各页 assert_equals(violation.blockedURI,
   // "trusted-types-sink")），createPolicy block 面传 'trusted-types-policy'
   //（语料 trusted-types-reporting 页同字段断言）；第六参缺省取 sink 面。
-  var _zwTtViolation = function (sinkName, sample, originalPolicy, disposition, directive, blockedURI) {
+  // 刀rpcsp-tt（wptfyi-network）：TT spec #get-the-source-file 清洗器——violation
+  // sourceFile 对 eval'd 脚本名（sourceURL pragma）与外链脚本 URL 的统一归一：
+  // 绝对 URL 解析失败 → ''（相对形 pragma「script2.js」脸）；http/https/ws/wss
+  // → 序列化 URL 剥 fragment/query/credentials（URL 序列化自动弃 credentials；
+  // 「User:password」「Fragment」「Query」「Port」四脸）；其余 scheme → 裸名
+  //（file/webpack/about/data/blob/javascript 六脸——语料 source-file.html 断言面）。
+  // https://w3c.github.io/webappsec-trusted-types/dist/spec/#get-the-source-file
+  var _zwTtSrcFile = function (spec) {
+    try {
+      var u = new URL(String(spec));
+      var sch = String(u.protocol).replace(/:$/, '');
+      if (sch === 'http' || sch === 'https' || sch === 'ws' || sch === 'wss') {
+        // host+pathname 拼装（href 序列化保留 credentials——「User:password」
+        // 「User」脸期望剥离 user:pass@；fragment/query 不入 pathname 天然剥；
+        // host 含显式非默认 port（Port 脸 ：8080 保留）、默认 port 序列化省略）。
+        return String(u.protocol) + '//' + String(u.host) + String(u.pathname);
+      }
+      return sch;
+    } catch (_eTtSf) {
+      return '';
+    }
+  };
+  var _zwTtViolation = function (sinkName, sample, originalPolicy, disposition, directive, blockedURI, srcOverride, posAdj) {
     try {
       if (typeof globalThis.__zw_dispatch_securitypolicyviolation !== 'function') return;
       // 刀㊺c（wptfyi-dom s10k53）：违规位置归因——CSP3 §create-violation-for-global
@@ -423,6 +445,13 @@
       // 零漂移。
       // https://w3c.github.io/webappsec-csp/#create-violation-for-global
       var _vLoc = null;
+      // 刀rpcsp-tt：override 面（srcOverride string 在场＝eval 门溯源域）附带
+      // 记录首个小行号 anonymous 帧——V8 无名 eval 帧形「eval at <anonymous>
+      // (unknown source), <anonymous>:l:c」的 l:c 即被编译文本内违规点（语料
+      // source-file-blob/data-scheme 断言 ln=3/col=17 靶形）。非 override 面
+      // 维持旧形（匿名小行号帧只 break 不记录——刀㊺c 归属语义零变化）。
+      var _vAnon = null;
+      var _vWantAnon = typeof srcOverride === 'string';
       try {
         var _vLines = String(new Error().stack || '').split('\n');
         for (var _vI = 0; _vI < _vLines.length; _vI++) {
@@ -432,7 +461,12 @@
             break;
           }
           var _vA = _vLines[_vI].match(/<anonymous>:(\d+):(\d+)/);
-          if (_vA && Number(_vA[1]) < 5000) break;
+          if (_vA && Number(_vA[1]) < 5000) {
+            if (_vWantAnon && !_vAnon) {
+              _vAnon = { line: Number(_vA[1]), col: Number(_vA[2]) };
+            }
+            break;
+          }
         }
       } catch (_eVLoc) {}
       // 刀㉖：违规派发按 CSP spec §report-violation 入 **task** 队列（setTimeout 0
@@ -450,9 +484,18 @@
           globalThis.__zw_dispatch_securitypolicyviolation({
             documentURI: du,
             // 刀㊺c：位置字段透传（part06 派发侧 `|| documentURI`/`|| 0` 缺省回落）。
-            sourceFile: _vLoc ? _vLoc.file : undefined,
-            lineNumber: _vLoc ? _vLoc.line : undefined,
-            columnNumber: _vLoc ? _vLoc.col : undefined,
+            // 刀rpcsp-tt：override 在场时 sourceFile 以门溯源值为准（清洗后
+            // pragma/外链脚本 URL；''＝相对形 pragma 合法清洗结果），行号回落
+            // anonymous 帧位置、列号扣插桩偏移（arg-transform 插桩把调用点列
+            // 右移 offset——posAdj 即 `(q2+1)-i` 扫描时点差，native 帧列还原
+            // eval 调用点列）。http 帧在场（pragma 命名形）行/列仍以帧为准。
+            sourceFile: srcOverride !== undefined ? srcOverride : (_vLoc ? _vLoc.file : undefined),
+            lineNumber: _vLoc ? _vLoc.line
+              : (_vWantAnon && _vAnon ? _vAnon.line : undefined),
+            columnNumber: _vLoc ? _vLoc.col
+              : (_vWantAnon && _vAnon
+                ? Math.max(1, _vAnon.col - (typeof posAdj === 'number' ? posAdj : 0))
+                : undefined),
             effectiveDirective: dir,
             violatedDirective: dir,
             originalPolicy: originalPolicy == null ? '' : String(originalPolicy),
@@ -862,7 +905,24 @@
   // 门体（实参面）——只消费/校验/返回，不调 native eval（编译由语法调用点的
   // 原生 eval 承担＝直接性保形本体）。三 face 与刀㉙ 包装逐面同形（face 序、
   // 违规 sample 口径、四 block 语义不变；fresh parse 逐调用分派）。
-  globalThis.__zwTtEvalArg = function (x) {
+  globalThis.__zwTtEvalArg = function (x, _posAdj) {
+      // 刀rpcsp-tt：溯源槽入出口——`__zwEvalSrcFile`＝外层门释放串的 sourceURL
+      // pragma 清洗值（release 路径置位；嵌套 eval'd 域的内层违规经入口 prev 捕
+      // 获透传归因）。入口先捕获再清零：外层违规（门自阻面）不得继承上一次释
+      // 放的 stale pragma；内层违规经 prev 保留外层归因。缺省回落外链脚本执行
+      // 窗槽 `__zwActiveScriptUrl`（part03 fetched-exec 快照-复原窗，刀rpcsp-tt
+      // 第二槽——source-file-blob/data-scheme 脸的「data:/blob: 脚本内 eval 违
+      // 规」归因面）。RO 臂（_zwTtRoSink 透传路径）不带 override——绿脸语料零
+      // 触碰（FIXME: RO eval 违规溯源随实证簇另刀）。
+      var _mkPrev = globalThis.__zwEvalSrcFile;
+      globalThis.__zwEvalSrcFile = undefined;
+      var _srcOv = _mkPrev;
+      if (_srcOv === undefined) {
+        try {
+          var _asu = globalThis.__zwActiveScriptUrl;
+          if (typeof _asu === 'string' && _asu !== '') _srcOv = _zwTtSrcFile(_asu);
+        } catch (_eAsu109) {}
+      }
       var ttObj = globalThis.trustedTypes;
       var isScript = ttObj && typeof ttObj.isScript === 'function'
         ? function (v) { try { return ttObj.isScript(v); } catch (_eIs50) { return false; } }
@@ -887,7 +947,7 @@
           var _evCbs = def && (def.__zwRawCbs || def);
           var fn = _evCbs && _evCbs.createScript;
           if (typeof fn !== 'function') {
-            _zwTtViolation('eval', s, _zwTtParseCsp().enforcePolicy, 'enforce');
+            _zwTtViolation('eval', s, _zwTtParseCsp().enforcePolicy, 'enforce', undefined, undefined, _srcOv, _posAdj);
             throw new EvalError('Failed to compile a string: This document requires a TrustedScript for compilation.');
           }
           var out;
@@ -895,11 +955,11 @@
           try {
             out = fn.call(def, s, 'TrustedScript', 'eval');
           } catch (_eEv) {
-            _zwTtViolation('eval', inS, _zwTtParseCsp().enforcePolicy, 'enforce');
+            _zwTtViolation('eval', inS, _zwTtParseCsp().enforcePolicy, 'enforce', undefined, undefined, _srcOv, _posAdj);
             throw new EvalError('Failed to compile a string: default policy callback threw.');
           }
           if (out === undefined || out === null) {
-            _zwTtViolation('eval', inS, _zwTtParseCsp().enforcePolicy, 'enforce');
+            _zwTtViolation('eval', inS, _zwTtParseCsp().enforcePolicy, 'enforce', undefined, undefined, _srcOv, _posAdj);
             throw new EvalError('Failed to compile a string: default policy returned undefined.');
           }
           s = String(out);
@@ -907,7 +967,7 @@
             // eval face 不可改写（mutate → block——语料
             // trusted-types-reporting-for-Window-eval modify 样本族）；violation
             // sample 载原输入（同 sink 管道口径——管道违规 sample 恒管道前原串）。
-            _zwTtViolation('eval', inS, _zwTtParseCsp().enforcePolicy, 'enforce');
+            _zwTtViolation('eval', inS, _zwTtParseCsp().enforcePolicy, 'enforce', undefined, undefined, _srcOv, _posAdj);
             throw new EvalError('Failed to compile a string: default policy modified the value.');
           }
         } else if (_zwTtParseCsp().reportOnly) {
@@ -944,8 +1004,34 @@
           || (_evCspSt.scriptSrcPolicy !== '' && !_evCspSt.scriptSrcHasUnsafeEval)) {
         // script-src 违规（blockedURI 'eval'——CSP §create-violation-for-global
         // 对 eval 编译面的占位；originalPolicy＝script-src 政策原文）。
-        _zwTtViolation('', s, _evCspSt.scriptSrcPolicy, 'enforce', 'script-src', 'eval');
+        _zwTtViolation('', s, _evCspSt.scriptSrcPolicy, 'enforce', 'script-src', 'eval', _srcOv, _posAdj);
         throw new EvalError('EvalError: call to eval() blocked by CSP');
+      }
+      // 刀rpcsp-tt 两段（release 路径——串将交语法调用点原生 eval 编译）：
+      // ① 内嵌 eval 调用点变换（刀㊾ 失控面闭合——「eval 返串嵌套」此前被
+      //    「语料零形」判断误标，source-file.html 17F 即外层 eval'd 串内嵌
+      //    eval('') 未门控实证（zzprobe-tt 探针 threw=no-throw fire=0）；变换
+      //    使内层调用点过门体三 face（TT/CSP face）——meta 旗标页
+      //    globalThis.eval 恒原生的装置形下唯一闭合通道）。已插桩域重扫跳过
+      //    ＝幂等（重复 eval 同串零双包）。
+      // ② sourceURL pragma 溯源槽——`//# sourceURL=` 末次匹配清洗入
+      //    `__zwEvalSrcFile`（嵌套域内层违规经入口 prev 捕获归因）。无 pragma
+      //    不置位（回落 walk/documentURI 旧形零漂移）。V8 对 eval'd 串末行
+      //    pragma 命名脚本（zzprobe-pragma 探针 `at eval (http://pragma.test/
+    //    x.js:1:12)` 帧形实证）——取末次匹配对齐该语义。
+      if (globalThis.__zwEvalArgArmed
+          && typeof globalThis.__zwEvalArgTransform === 'function'
+          && typeof s === 'string') {
+        var _rs109 = globalThis.__zwEvalArgTransform(s);
+        if (typeof _rs109 === 'string') s = _rs109;
+      }
+      if (typeof s === 'string') {
+        var _spm = String(s).match(/\/\/#[ \t]*sourceURL=([^\r\n]*)/g);
+        if (_spm && _spm.length) {
+          var _last = _spm[_spm.length - 1];
+          var _pv = _last.replace(/^\/\/#[ \t]*sourceURL=/, '').replace(/[ \t]+$/, '');
+          globalThis.__zwEvalSrcFile = _zwTtSrcFile(_pv);
+        }
       }
       // 返值＝变换后串（或 face ①② 透传值）；编译交由调用点语法原生 eval。
       return s;
@@ -1227,7 +1313,14 @@
           if (close < 0) return src;
           if (depth >= 8) return src;
           var inner = _zwEvalArgScan(src.slice(q2 + 1, close), '(', depth + 1);
-          out += src.slice(i, q2 + 1) + '__zwTtEvalArg(' + inner + ')';
+          // 刀rpcsp-tt：第二实参＝插桩列偏移（`(q2+1)-i`——native 帧列落在
+          // `__zwTtEvalArg` token 上，eval 调用点列＝帧列减偏移；`eval (` 中
+          // 间空白与 `eval?.(` 两形均由差值自然覆盖）。空参形补 `void 0` 防
+          // `(__zwTtEvalArg(, 5))` 语法错。语料 eval 违规 columnNumber 断言
+          //（source-file-blob/data-scheme col=17＝eval 调用点列）依赖本还原。
+          var _evOff = (q2 + 1) - i;
+          out += src.slice(i, q2 + 1) + '__zwTtEvalArg('
+            + (String(inner).trim() === '' ? 'void 0' : inner) + ', ' + _evOff + ')';
           sig = ')';
           prevCh = ')';
           i = close;   // 闭 ')' 由下一轮普通输出（闭合双括号成形）
