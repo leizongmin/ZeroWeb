@@ -5,6 +5,14 @@
 >   1. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 > - **原优先事项 1「回退止血」已闭合（12-19 落地，12-21 HEAD 复验销账）**：回退 −1,038＝CI 机器慢化 90s 页预算截断（995fe891d 归因，非引擎回归），止血刀 `e3f1ca2ae` 三分片 `script_timeout: 600s` 已落库——**watch：12-26 周报核对三页 n 恢复满额**（color-hsl 3,753 满额位）；真回归 −9＝⑭ c95de2fda 引入，R6940-43 四刀治愈，12-21 HEAD solo 复验三页态与刀收账逐位恒等（pos16 13P/5F・through-absolute 5P/1F・spanner 2P/0F，k38357）。
 
+**2026-12-21 13:4x · 刀 k38363-B 收账＝line-break lang 门面（PO/CPM/PR/破折号禁断语言门）＝i18n 197 页 F2P=240 P2F=0・385 页全池同账零域外扰动＝commit **bc4714d14**（本笔推送）**
+
+- **勘形**：刀 A 残 240F/28 页（ja/zh po/cpm/pr normal/strict 152＋de/unknown po/cpm 各 60＋hyphens loose/normal 8）——52 页 P/F 矩阵＋页面 assert 反推五条语言门规则：PO/CPM＝非 loose 或非 CJ；PR＝CJ 非 loose（de-pr 全档绿＝ref 放行形）；hyphens＝非 CJ 任意档或 strict；CJ＝{ja,zh} 主子标签（de 页 assert「neither Japanese nor Chinese」定界、ko 无语料页归非 CJ）；unknown 页＝`lang=""` 显式空串终止继承（HTML 语义，html lang="en" 不泄漏）。字符流臂：FF 系全角/30FB 走 per-char 臂（ch_glues_prev 前导挂起承载）、°‰±€ 等 Common script 走 else 臂（前驱 peek 承载）＝既有双臂已覆盖零新增通道。
+- **刀（4 文件 +249/−36）**：inline_types.rs 四谓词表＋lang_is_cj；style-system `effective_lang` fn→pub（R2856 祖先链通道复用，不在 dom 侧另写）；mod.rs IFC `lang_cj` 容器级字段（layout() 填值消费；Path B 空 styles 回落 false＋line_break 回落 Auto＝禁断总门关）＋分类器 `is_lb_start_forbidden`（kill-switch 门→line_break 分档→lang 门组合）＋per-char 臂 peek/挂起双通道统一走分类器；Auto/anywhere 全放（语料无 auto 档位页＝默认页零扰动）。
+- **P2F=44 事故**：首轮 bin（41b0984a）F2P=240 精确但 P2F=44——in/iteration strict 页族全翻红＝重构分类器丢刀 A「strict⊃normal」单调性（Strict 臂漏 `is_lb_start_forbidden_normal`）。修复＋钉测 `k38363_strict_superset_of_normal` 锁不变量；重建 bin ce0b7ad9 后全零。教训：重构分类器臂逐臂对照旧语义，不变量先写钉测。
+- **验证**：i18n 197 页 census **F2P=240 P2F=0 missing=0 extra=0**（recon 对刀 A census.log；28 页分解逐页命中勘形预测：ja/zh po+cpm normal/strict 80・ja/zh pr 32・de/unknown po 60＋cpm 60＋hyphens loose/normal 8）；385 页全池 **F2P=240 P2F=0** 与 i18n 池逐位一致＝零域外扰动；钉测 12（刀 A 6＋本刀 6）全绿；fmt 零 diff；clippy -D warnings 零 error；lei-pre-commit-guard PASS（0 发现 0 提醒）。证据 `.acceptance/wptfyi-css/k38363b/`（NOTES.md 含勘形五规则＋P2F 事故链）。
+- **挂账**：EAW A/F/W 门与完整 UAX14 pair table（R646 FIXME slice2 同域）；css-text 剩余 text-transform 189F／white-space 195F 另归域；跨词粘合 run 级 line-break（语料页每 .test div 独立 IFC，容器级近似已闭环全部语料，真实嵌套场景另刀）。
+
 **2026-12-21 13:1x · 刀 k38359-2 收账＝hyphenate-limit-chars 槽形插值全链（css-text-4 §5.4 [auto|<integer>]{1,3} 三处勘形）＝双插值页 28P/68F→94P/2F・computed 5P/6F→11P/0F 净 +138P 零 P2F＝commit **cfd040bbb**（本笔推送）**
 
 - **勘形（computed.html 11 行＋插值语料 24 点合勘定谳）**：①gCS 声明通道＝声明形回显＋右向左相邻去重（`"5"`→`"5"` 缺失槽 absent 不 pad、`"auto auto auto"`→`"auto"`、`"auto 2 2"`→`"auto 2"`、`"-1 -1 -2"` 全保留停于槽3）——首版 pad 丢尾形被 computed 页 11 行判死；②tick 动画通道＝端点 pad 3 槽（缺失→auto）逐槽 lerp 后同一去重产串，动画值恒 canonical 展开形（`[5]→[17] at(1)` 产 `"17 auto"`）——Chrome 声明/动画双通道分立实证；③`"2 0 0"`→`"2 0"`/`"auto 0"`＝右向左去重非「尾零丢弃」（`"-1 -1 -2"` 反证停于槽3）。
