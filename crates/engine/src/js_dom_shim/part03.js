@@ -9676,11 +9676,15 @@
   // query_all('link') + rel 分词 stylesheet 门 + href 非空门 + 同款身份键派生
   //（`__zw_handle_for_selector` 命中 R100 身份表才 '@handle' 形，静态 parse 元素
   // 不在表 → plain sel——与静态扫描 `_elKey(sel,null)` 键同形，无错位）。条目门：
-  // 表有键且文本非空（'' = 取回 error = sheet 未注册——spec 失败取回不入
-  // styleSheets；blob fallback 的「空外部 css 不产条目」同语义）。href 取生效
-  // sheet href 表（s159 语义——首次发起挂解析 URL）。FIXME(compat)：R51c 查询
-  // 视图对动态 link 不可见 → 表内残留键（动态 link）按表插入序尾追（近似文档
-  // 序，该序不可得）；link type essence 门未建模（fetch 通道同缺，语料无形态）。
+  // **link 即 sheet**（刀rpcsp-ss 修订）——Chrome 在 link 插入即建 sheet，取回
+  // 未落（表无键）与取回 error（''）都保留**空 sheet 条目**（style-blocked/
+  // style-allowed 语料 length 1 判据——blue.css 上游即缺失＝404 形态，本地
+  // Chromium oracle 同真值：CSSOM sheet 对象注册与取回成败无关）。href 取生效
+  // sheet href 表（s159 语义——首次发起挂解析 URL；未发起 pending 形态表 miss
+  // → null）。FIXME(compat)：R51c 查询视图对动态 link 不可见 → 表内残留键
+  //（动态 link）按表插入序尾追（近似文档序，该序不可得；空文本仍跳——动态面
+  // 无语料钉，维持窄改）；link type essence 门未建模（fetch 通道同缺，语料无
+  // 形态）。
   // https://html.spec.whatwg.org/multipage/semantics.html#the-link-element
   // https://drafts.csswg.org/cssom-1/#extensions-to-the-document-interface
   globalThis._zwSsExtSheetEntries = function () {
@@ -9713,9 +9717,20 @@
           var _esKey = _esH ? ('@' + _esH) : _esSel;
           if (_esSeen[_esKey]) continue;
           _esSeen[_esKey] = true;
-          if (!_zwExtSheetTexts.hasOwnProperty(_esKey)) continue;
+          // 刀rpcsp-ss：pending link（表无键——取回未落）入列空 sheet——Chrome 在
+          // link 插入即建 sheet（load 前空表）；CSP 阻止 link 不取回恒 pending 同
+          // 形态（style-blocked 语料「blocked CSS 仍入列 length 1」判据；取回落表
+          // 前读 styleSheets 的 body 内联脚本形态 style-allowed 语料同受益）。
+          // https://drafts.csswg.org/cssom-1/#extensions-to-the-link-interface
+          if (!_zwExtSheetTexts.hasOwnProperty(_esKey)) {
+            _esOut.push({
+              text: '',
+              href: _zwSsSheetHrefMap.hasOwnProperty(_esKey) ? _zwSsSheetHrefMap[_esKey] : null
+            });
+            continue;
+          }
           var _esText = String(_zwExtSheetTexts[_esKey] || '');
-          if (_esText === '') continue;
+          // 取回 error（''）不再跳条目——link 即 sheet（上方注：Chrome 真值）。
           // 表存 fetch 原文——`_makeStyleSheet` 消费 wire 形（\x1f/\x1e），桥 absent
           // 回落原文（part06 split 无分隔符单块退化，解析面同 blob 无桥形态）。
           if (typeof __zw_style_rules_text === 'function') {

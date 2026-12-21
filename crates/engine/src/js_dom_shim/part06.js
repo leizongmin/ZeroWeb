@@ -16206,6 +16206,15 @@
       }
       var sels = (typeof __zw_query_all === 'function')
         ? String(__zw_query_all('style')).split('|').filter(Boolean) : [];
+      // 刀rpcsp-ss：被阻止 `<style>` 元素序号排除（`__zwCspBlockedStyleOrds` 返逗号
+      // 分隔全量文档序序号，无 wire/无阻止为空串）——被阻止 style 元素不产 sheet
+      //（Chrome 同真值：inline-style-blocked 语料 length 0 判据；宿主门仅清空内容，
+      // 元素仍在 DOM，本门按序号站排除。序号基 = SPV 元素站派发同基
+      // `getElementsByTagName('style')[ordinal]`）。未注册 wire 的嵌入方 → 空表，
+      // 既有形态零差。
+      // https://w3c.github.io/webappsec-csp/#should-block-inline
+      var _ssBlocked = (typeof __zwCspBlockedStyleOrds === 'function')
+        ? String(__zwCspBlockedStyleOrds() || '').split(',').filter(Boolean) : [];
       for (var i = 0; i < sels.length; i++) {
         // s160（html-semantics M2）：style-eligible 门——type 属性存在且非空且非 ASCII
         // 大小写不敏感 `text/css` → sheet 未创建不入列（spec 精确匹配无 trimming/参数，
@@ -16220,6 +16229,7 @@
             ? String(__zw_get_attr_lw(sels[i], 'type') || '') : '';
         } catch (_eSsT) { _ssT = ''; }
         if (_ssT !== '' && _ssT.toLowerCase() !== 'text/css') continue;
+        if (_ssBlocked.indexOf(String(i)) !== -1) continue;
         out.push(_makeStyleSheet(_wrapSelector(sels[i])));
       }
       return out;

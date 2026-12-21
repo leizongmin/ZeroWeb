@@ -174,15 +174,40 @@ impl SecurityContext {
         for (policy, original) in &self.enforced_csp {
             let allowed = match resolved_url {
                 Some(url) => {
-                    nonce.is_some_and(|n| policy.is_inline_style_allowed(Some(n), None))
+                    // 刀rpcsp-ss：URL 臂 nonce 放行改 elem 面（link sheet = 元素加载
+                    // 身份——style-src nonce 源放行，nonce-allowed 语料判据）。
+                    nonce.is_some_and(|n| policy.is_style_elem_inline_allowed(Some(n), None))
                         || policy.is_style_element_allowed(url, self.page_origin.as_ref())
                 }
-                None => policy.is_inline_style_allowed(nonce, inline_hash),
+                // 刀rpcsp-ss：inline 臂改 elem 链（style-src-elem → style-src →
+                // default-src——`style-src-elem 'none'` 无 style-src 页旧形假放行）。
+                None => policy.is_style_elem_inline_allowed(nonce, inline_hash),
             };
             if !allowed {
                 return Some(CspViolation {
                     effective_directive: policy.effective_style_directive().to_string(),
                     blocked_uri: resolved_url.unwrap_or("inline").to_string(),
+                    original_policy: original.clone(),
+                });
+            }
+        }
+        None
+    }
+
+    /// style 属性检查点（刀rpcsp-ss）——parse 期 `style="..."` 门（attr 面）。
+    ///
+    /// 复用 [`CspPolicy::is_style_attr_allowed`]（回退链 style-src-attr → style-src
+    /// → default-src；attr 值 hash 需 'unsafe-hashes' 源——调用方按 CSP3 §6.6.2.6
+    /// 传属性值原文 sha256（unsafe-hashes/style_attribute_allowed 语料判据：hash +
+    /// 'unsafe-hashes' 在场放行，缺一即 block））；blockedURI 恒 "inline"（Chromium
+    /// 对齐——attr 违规无 URL 源）。
+    /// https://w3c.github.io/webappsec-csp/#directive-style-src-attr
+    pub fn check_style_attr(&self, attr_hash: Option<&str>) -> Option<CspViolation> {
+        for (policy, original) in &self.enforced_csp {
+            if !policy.is_style_attr_allowed(None, attr_hash) {
+                return Some(CspViolation {
+                    effective_directive: policy.effective_style_attr_directive().to_string(),
+                    blocked_uri: "inline".to_string(),
                     original_policy: original.clone(),
                 });
             }
@@ -204,15 +229,16 @@ impl SecurityContext {
     ) -> Option<CspViolation> {
         for (policy, original) in &self.enforced_csp {
             let allowed = match resolved_url {
+                // 刀rpcsp-ss：两臂均改 elem 链（语义同 check_style 注记）。
                 Some(url) => {
-                    nonce.is_some_and(|n| policy.is_inline_style_allowed(Some(n), None))
+                    nonce.is_some_and(|n| policy.is_style_elem_inline_allowed(Some(n), None))
                         || policy.is_style_element_allowed(url, self.page_origin.as_ref())
                 }
                 None => {
-                    policy.is_inline_style_allowed(nonce, None)
+                    policy.is_style_elem_inline_allowed(nonce, None)
                         || inline_hashes
                             .iter()
-                            .any(|h| policy.is_inline_style_allowed(None, Some(h)))
+                            .any(|h| policy.is_style_elem_inline_allowed(None, Some(h)))
                 }
             };
             if !allowed {

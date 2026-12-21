@@ -91,13 +91,15 @@ pub fn extract_stylesheet_links(html: &str) -> Vec<(String, String)> {
 }
 
 /// s174：link 元素位次结构路径锚定变体（webview 静态外链 CSS entries 化）——返回
-/// `(位次结构路径, href 原始值, media 属性原文)`，文档序。rel/href 门与
-/// [`extract_stylesheet_links`] 完全一致；路径形态与 engine
+/// `(位次结构路径, href 原始值, media 属性原文, nonce 属性值)`，文档序。rel/href 门
+/// 与 [`extract_stylesheet_links`] 完全一致；路径形态与 engine
 /// `structural_path_selector` 逐字同约定（每段 `tag:nth-child(pos)`、pos 为 1-based
 /// 元素序、`" > "` 连接、根元素 `:nth-child(1)`），collector 侧 `find_by_selector`
 /// 对该形态走 t8b fastpath。静态发布与 render 同 parser 同输入 → 位次一致可锚定；
 /// 页脚本改动树后的漂移按 collector 未锚定尾接语义保留（在册）。
-pub fn extract_stylesheet_link_anchors(html: &str) -> Vec<(String, String, String)> {
+/// 刀rpcsp-ss：nonce 携带（4 段）——CSP link stylesheet 门穿 nonce（style-src
+/// nonce 源对 sheet 加载面放行，style-src-stylesheet-nonce-allowed 语料判据）。
+pub fn extract_stylesheet_link_anchors(html: &str) -> Vec<(String, String, String, Option<String>)> {
     let doc = zero_dom::parse_html(html);
     let mut links = Vec::new();
     for link_id in doc.get_elements_by_tag_name("link") {
@@ -113,10 +115,11 @@ pub fn extract_stylesheet_link_anchors(html: &str) -> Vec<(String, String, Strin
             let href = href.trim();
             if !href.is_empty() {
                 let media = doc.get_attribute(link_id, "media").unwrap_or_default();
+                let nonce = doc.get_attribute(link_id, "nonce").filter(|n| !n.is_empty());
                 let Some(sel) = positional_structural_path(&doc, link_id) else {
                     continue;
                 };
-                links.push((sel, href.to_string(), media));
+                links.push((sel, href.to_string(), media, nonce));
             }
         }
     }
@@ -2002,6 +2005,43 @@ pub fn extract_meta_csp_policies(html: &str) -> Vec<String> {
     policies
 }
 
+/// 首个生效 CSP meta 元素开标签结束位（刀rpcsp-ss）——`>` 后一位；无 CSP meta 返
+/// None。
+///
+/// CSP meta 位置语义（CSP3 §meta-element 政策注入时机）：meta 只治理文档序在其
+/// **之后**的元素——meta 前的 `style` 属性/`<style>`/link 不受文档级政策约束
+///（inline-style-attribute-on-html 语料判据：`<html style>` 在 meta 前不阻止）。
+/// 原文扫描（引号感知开标签界，同 attr 提取器规）——DOM 树不保源偏移，位置门需
+/// 字节区间。FIXME(compat)：仅定位**首个** CSP meta；多 meta 文档中「meta1 后
+/// meta2 前」元素应只受 meta1 约束（链式近似为全链，语料单 meta 形态暂无差异面）。
+/// https://www.w3.org/TR/CSP3/#delivery-html-meta-element
+pub fn extract_first_csp_meta_end(html: &str) -> Option<usize> {
+    let lower_all = html.to_ascii_lowercase();
+    let bytes = html.as_bytes();
+    let mut cursor = 0usize;
+    while let Some(rel) = lower_all[cursor..].find("<meta") {
+        let lt = cursor + rel;
+        // 标签界完整性：`<meta` 后须非字母数字（`<metark>` 非 meta 元素）。
+        let after = lower_all[lt + 5..].chars().next();
+        if after.is_some_and(|c| c.is_ascii_alphanumeric()) {
+            cursor = lt + 5;
+            continue;
+        }
+        let Some(gt_rel) = open_tag_gt_offset(&bytes[lt..]) else {
+            break;
+        };
+        let open_tag = &html[lt..=lt + gt_rel];
+        let equiv = attr_value_span_from_open_tag(open_tag, "http-equiv")
+            .map(|(s, e)| open_tag[s..e].trim().eq_ignore_ascii_case("content-security-policy"))
+            .unwrap_or(false);
+        if equiv {
+            return Some(lt + gt_rel + 1);
+        }
+        cursor = lt + gt_rel + 1;
+    }
+    None
+}
+
 /// 单个 `<script>` 元素的 CSP 检查点输入面（security-hardening M2-s1）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScriptElementCsp {
@@ -2353,12 +2393,180 @@ pub fn extract_style_elements_csp(html: &str) -> Vec<StyleElementCsp> {
     infos
 }
 
+/// 单个携带 `style` 属性元素的 CSP 检查点输入面（刀rpcsp-ss）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StyleAttrElementCsp {
+    /// 元素标签名（ASCII 小写）——violation 元素站 target（tag+ordinal 派发形）。
+    pub tag: String,
+    /// 同标签文档序 0-based 序号（shim `getElementsByTagName[tag][ordinal]` 同基）。
+    pub tag_ordinal: usize,
+    /// style 属性值字节区间（原文，引号内原文——剥前不 trim；`[value_start, value_end)`）。
+    pub value_start: usize,
+    /// 区间独占端（值末字节后一位——裸值形为空白/`>` 前，引号形为闭引号位）。
+    pub value_end: usize,
+}
+
+/// 提取每个携带非空 `style` 属性的元素（文档序，HTML/SVG/MathML 标签不限）——
+/// 刀rpcsp-ss parse 期 style 属性 CSP 门（style-src-attr 面）的检查点输入。
+/// 开标签扫描引号感知（属性值内 `>` 不终止标签）；空值属性不提取（宿主门幂等
+/// ——mutation 重 parse 的已剥形不重复入队）。
+pub fn extract_style_attribute_elements_csp(html: &str) -> Vec<StyleAttrElementCsp> {
+    let lower_all = html.to_ascii_lowercase();
+    let bytes = html.as_bytes();
+    let mut infos = Vec::new();
+    let mut tag_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut cursor = 0usize;
+    while let Some(rel) = lower_all[cursor..].find('<') {
+        let lt = cursor + rel;
+        // 标签候选：`<` + ASCII 字母。`!` 形按 HTML tokenizer 分状态跳过——注释
+        //（`<!--` … `-->`，tokenizer comment state）与 doctype/CDATA（至 `>`）；
+        // 注释体内 `<tag style=…>` 不得扫描（语料判据）。闭合标签（`</`）无属性
+        // 语义，跳至 `>`。
+        let Some(first) = lower_all[lt + 1..].chars().next() else {
+            break;
+        };
+        if first == '!' {
+            if lower_all[lt..].starts_with("<!--") {
+                match lower_all[lt + 4..].find("-->") {
+                    Some(end_rel) => {
+                        cursor = lt + 4 + end_rel + 3;
+                        continue;
+                    }
+                    None => break,
+                }
+            }
+            match bytes[lt..].iter().position(|&b| b == b'>') {
+                Some(gt) => {
+                    cursor = lt + gt + 1;
+                    continue;
+                }
+                None => break,
+            }
+        }
+        if first == '/' {
+            match bytes[lt..].iter().position(|&b| b == b'>') {
+                Some(gt) => {
+                    cursor = lt + gt + 1;
+                    continue;
+                }
+                None => break,
+            }
+        }
+        if !first.is_ascii_alphabetic() {
+            cursor = lt + 1;
+            continue;
+        }
+        // 开标签界：引号感知找 `>`（属性值引号段内 `>` 字面——tokenizer attribute
+        // value (double/single)-quoted state）。
+        let Some(gt_rel) = open_tag_gt_offset(&bytes[lt..]) else {
+            break;
+        };
+        let abs_gt = lt + gt_rel;
+        let open_tag = &html[lt..=abs_gt];
+        let tag = tag_name_of_open_tag(open_tag);
+        *tag_counts.entry(tag.clone()).or_insert(0) += 1;
+        if let Some((vs, ve)) = attr_value_span_from_open_tag(open_tag, "style") {
+            let value = html[lt + vs..lt + ve].trim();
+            if !value.is_empty() {
+                let tag_ordinal = tag_counts[&tag] - 1;
+                infos.push(StyleAttrElementCsp {
+                    tag,
+                    tag_ordinal,
+                    value_start: lt + vs,
+                    value_end: lt + ve,
+                });
+            }
+        }
+        cursor = abs_gt + 1;
+    }
+    infos
+}
+
+/// 开标签内引号感知 `>` 定位（`bytes[0] == '<'`；返回 `>` 相对偏移）。
+fn open_tag_gt_offset(bytes: &[u8]) -> Option<usize> {
+    let mut i = 1usize;
+    let mut quote = 0u8;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if quote != 0 {
+            if b == quote {
+                quote = 0;
+            }
+        } else if b == b'"' || b == b'\'' {
+            quote = b;
+        } else if b == b'>' {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// 开标签标签名（ASCII 小写；`<tag ...>` 形——调用方保证首字符为 ASCII 字母）。
+fn tag_name_of_open_tag(open_tag: &str) -> String {
+    open_tag[1..]
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == ':' || *c == '-')
+        .collect::<String>()
+        .to_ascii_lowercase()
+}
+
+/// 开标签内属性值字节区间（相对 open_tag 起点；`[start, end)` 引号内原文/裸值段）。
+/// 属性名边界与 [`attr_from_open_tag`] 同规（前导空白界定、大小写不敏感）；属性
+/// 缺席或值不存在返 None。
+fn attr_value_span_from_open_tag(open_tag: &str, name: &str) -> Option<(usize, usize)> {
+    let lower = open_tag.to_ascii_lowercase();
+    let needle = name.to_ascii_lowercase();
+    let mut search_from = 0;
+    while let Some(pos) = lower[search_from..].find(&needle) {
+        let abs = search_from + pos;
+        let after_lower = &lower[abs + needle.len()..];
+        let prev_ok = abs == 0
+            || open_tag[..abs]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_ascii_whitespace());
+        if !prev_ok {
+            search_from = abs + needle.len();
+            continue;
+        }
+        let eq_rel = abs + needle.len() + after_lower.len() - after_lower.trim_start().len();
+        let Some(rest) = lower[eq_rel..].strip_prefix('=') else {
+            search_from = abs + needle.len();
+            continue;
+        };
+        let val_rel = eq_rel + 1 + rest.len() - rest.trim_start().len();
+        let (quote, _) = match open_tag[val_rel..].chars().next()? {
+            '"' => ('"', &open_tag[val_rel + 1..]),
+            '\'' => ('\'', &open_tag[val_rel + 1..]),
+            _ => ('\0', &open_tag[val_rel..]),
+        };
+        let end_rel = if quote == '\0' {
+            val_rel
+                + open_tag[val_rel..]
+                    .find(|c: char| c.is_ascii_whitespace() || c == '>')
+                    .unwrap_or(open_tag.len() - val_rel)
+        } else {
+            // 引号内原文（排除两引号）——闭引号绝对位 val_rel+1+f，独占端即该值。
+            val_rel
+                + 1
+                + open_tag[val_rel + 1..]
+                    .find(quote)
+                    .unwrap_or(open_tag.len() - val_rel - 1)
+        };
+        let start_rel = if quote == '\0' { val_rel } else { val_rel + 1 };
+        return Some((start_rel, end_rel));
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         MediaResourceElementKind, PageScript, extract_media_resources, extract_meta_csp_policies,
         extract_page_scripts_indexed, extract_script_csp_info, extract_script_referrer_policies,
-        extract_script_source_positions, extract_style_elements_csp, open_tag_has_attr, script_effective_base_urls,
+        extract_script_source_positions, extract_style_attribute_elements_csp, extract_style_elements_csp,
+        open_tag_has_attr, script_effective_base_urls,
     };
 
     const BASE_PAGE: &str = "https://wpt.test/a/b/page.html";
@@ -2894,6 +3102,7 @@ mod tests {
                 "html:nth-child(1) > body:nth-child(2) > div:nth-child(2) > link:nth-child(2)".to_string(),
                 "a.css".to_string(),
                 String::new(),
+                None,
             )]
         );
         // media 属性原文携带 + 文档序多 link；rel 非 stylesheet / 空 href 不出锚。
@@ -2912,16 +3121,72 @@ mod tests {
                     "html:nth-child(1) > head:nth-child(1) > link:nth-child(2)".to_string(),
                     "one.css".to_string(),
                     "screen and (min-width: 100px)".to_string(),
+                    None,
                 ),
                 (
                     "html:nth-child(1) > head:nth-child(1) > link:nth-child(4)".to_string(),
                     "two.css".to_string(),
                     String::new(),
+                    None,
                 ),
             ]
         );
         // 无 link 页零锚。
         assert!(extract_stylesheet_link_anchors("<p>no links</p>").is_empty());
+    }
+
+    #[test]
+    fn style_attr_elements_extraction_rpcsp_ss() {
+        use super::extract_style_attribute_elements_csp;
+        // 三引号形态 + 值内 `>` 引号感知 + tag 序号同基 getElementsByTagName。
+        let html = r#"<body><div style="color: red">a</div><p>mid</p><svg STYLE='a>b'><em style=bold>x</em></svg>
+            <!-- <span style="comment-off"> --><i data-style="keep">t</i><div style="">empty</div></body>"#;
+        let infos = extract_style_attribute_elements_csp(html);
+        assert_eq!(infos.len(), 3, "引号/裸值三形态提取；注释/data-style/空值不提");
+        assert_eq!(infos[0].tag, "div");
+        assert_eq!(infos[0].tag_ordinal, 0);
+        assert_eq!(infos[0].value_start, infos[0].value_end - "color: red".len());
+        assert_eq!(infos[1].tag, "svg");
+        assert_eq!(infos[1].tag_ordinal, 0);
+        assert_eq!(infos[1].value_start, infos[1].value_end - "a>b".len());
+        assert_eq!(infos[2].tag, "em");
+        assert_eq!(infos[2].tag_ordinal, 0);
+        // 同标签跨文档序计数（第二个 div → ordinal 1）。
+        let infos = extract_style_attribute_elements_csp(
+            r#"<div style="a:b"><p style="c:d"></p><div style="e:f"></div></div>"#,
+        );
+        assert_eq!(infos.len(), 3);
+        assert_eq!((infos[0].tag.as_str(), infos[0].tag_ordinal), ("div", 0));
+        assert_eq!((infos[2].tag.as_str(), infos[2].tag_ordinal), ("div", 1));
+    }
+
+    #[test]
+    fn first_csp_meta_end_rpcsp_ss() {
+        use super::{extract_first_csp_meta_end, extract_style_attribute_elements_csp};
+        // 大小写不敏感 + 开标签结束位 = `>` 后一位；meta 前的 attr 项被位置门排除。
+        let html = r#"<html style="color: red"><HEAD><META HTTP-EQUIV='Content-Security-Policy'
+            content="style-src 'none'"><body style="a:b"><p>t</p></body>"#;
+        let meta_end = extract_first_csp_meta_end(html);
+        assert_eq!(
+            meta_end,
+            Some(html.find("<body").unwrap()),
+            "结束位即 meta 开标签尾后一位（多行开标签）"
+        );
+        let infos = extract_style_attribute_elements_csp(html);
+        assert_eq!(infos.len(), 2);
+        let kept: Vec<_> = infos
+            .iter()
+            .filter(|i| meta_end.is_none_or(|m| i.value_start >= m))
+            .collect();
+        assert_eq!(kept.len(), 1, "meta 前 html attr 排除，meta 后 body attr 保留");
+        assert_eq!(kept[0].tag, "body");
+        // 非 CSP http-equiv 与普通 meta 不命中。
+        assert_eq!(
+            extract_first_csp_meta_end(r#"<meta http-equiv="refresh" content="1"><meta name="x" content="y">"#,),
+            None
+        );
+        // 无 meta 页 None。
+        assert_eq!(extract_first_csp_meta_end("<p>no meta</p>"), None);
     }
 
     #[test]

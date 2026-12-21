@@ -630,7 +630,46 @@ impl ContentSecurityPolicy {
         let Some(directive) = directive else {
             return true;
         };
-        let values = &self.directives[directive].values;
+        self.inline_style_allowed_in_values(&self.directives[directive].values, nonce, hash)
+    }
+
+    /// 内联 style 判定核（回退链版，刀rpcsp-ss）——chain 取**首个存在**的指令
+    /// （CSP3 子指令回退序：-attr/-elem 面先行，缺则 style-src，尾 default-src；
+    /// 全链缺席放行）。nonce/hash/unsafe-inline 匹配与 [`Self::is_inline_style_allowed`]
+    /// 同核。
+    /// https://w3c.github.io/webappsec-csp/#directive-style-src-attr
+    /// https://w3c.github.io/webappsec-csp/#directive-style-src-elem
+    fn is_inline_style_allowed_in(&self, chain: &[&str], nonce: Option<&str>, hash: Option<&str>) -> bool {
+        let Some(directive) = chain.iter().find_map(|name| self.find_directive(name)) else {
+            return true;
+        };
+        self.inline_style_allowed_in_values(&directive.values, nonce, hash)
+    }
+
+    /// style 元素 inline 面（刀rpcsp-ss）——回退链 style-src-elem → style-src →
+    /// default-src。旧形只查 style-src：`style-src-elem 'none'`（无 style-src）页
+    /// 全链缺席假放行（style-src-elem-blocked-attr-allowed 语料判据）。
+    pub fn is_style_elem_inline_allowed(&self, nonce: Option<&str>, hash: Option<&str>) -> bool {
+        self.is_inline_style_allowed_in(&["style-src-elem", "style-src", "default-src"], nonce, hash)
+    }
+
+    /// 返回 style 属性检查实际生效的指令名（刀rpcsp-ss）。
+    ///
+    /// **属性面口径**（Chromium 对齐，inline-style-attribute-blocked 族 corpus 断言
+    /// `violatedDirective === "style-src-attr"`）：显式 style-src-attr / style-src
+    /// 均上报 "style-src-attr"（style 属性加载面），仅 default-src 回退时上报
+    /// "default-src"。
+    pub fn effective_style_attr_directive(&self) -> &'static str {
+        if self.find_directive("style-src-attr").is_some() || self.find_directive("style-src").is_some() {
+            "style-src-attr"
+        } else {
+            "default-src"
+        }
+    }
+
+    /// nonce/hash/unsafe-inline 匹配核（values 消费形态，[`Self::is_inline_style_allowed`]
+    /// 与链版共用——刀rpcsp-ss 抽取面，语义逐位不变）。
+    fn inline_style_allowed_in_values(&self, values: &[String], nonce: Option<&str>, hash: Option<&str>) -> bool {
         if values.iter().any(|v| v == "'unsafe-inline'" || v == "*") {
             return true;
         }

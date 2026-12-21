@@ -9,13 +9,14 @@ use std::sync::mpsc;
 use zero_engine::animation::compositor_export::ExportedAnimationDeclaration;
 use zero_engine::{
     BudgetAdvance, BudgetedRenderSession, DomEventDetail, DomMutation, HandleRebindOutcome, MediaType, PipelineTimings,
-    PrefersColorSchemeValue, RenderPipeline, RenderResult, extract_css_image_urls, extract_html_style_text,
-    extract_img_srcs, extract_meta_csp_policies, extract_page_scripts_sched, extract_script_credentials,
-    extract_script_csp_info, extract_script_first_code_lines, extract_script_referrer_policies,
-    extract_script_source_positions, extract_style_elements_csp, extract_stylesheet_link_anchors, generate_js_dom_shim,
-    image_resource_key, register_dom_callbacks, resolve_document_url, script_classic_catch_tail,
-    script_clear_current_script, script_dispatch_dom_event, script_dispatch_img_event, script_dispatch_link_event,
-    script_dispatch_script_event, script_dispatch_script_event_by_ordinal, script_dispatch_securitypolicyviolation,
+    PrefersColorSchemeValue, RenderPipeline, RenderResult, extract_css_image_urls, extract_first_csp_meta_end,
+    extract_html_style_text, extract_img_srcs, extract_meta_csp_policies, extract_page_scripts_sched,
+    extract_script_credentials, extract_script_csp_info, extract_script_first_code_lines,
+    extract_script_referrer_policies, extract_script_source_positions, extract_style_attribute_elements_csp,
+    extract_style_elements_csp, extract_stylesheet_link_anchors, generate_js_dom_shim, image_resource_key,
+    register_dom_callbacks, resolve_document_url, script_classic_catch_tail, script_clear_current_script,
+    script_dispatch_dom_event, script_dispatch_img_event, script_dispatch_link_event, script_dispatch_script_event,
+    script_dispatch_script_event_by_ordinal, script_dispatch_securitypolicyviolation,
     script_dispatch_style_event_by_ordinal, script_module_cache_probe, script_module_entry_precheck,
     script_module_eval_error_report, script_report_module_failure, script_report_module_failure_cached,
     script_set_current_script,
@@ -482,8 +483,8 @@ struct PendingCspStyleViolation {
     effective_directive: String,
     blocked_uri: String,
     original_policy: String,
-    /// 元素站 tag（"style" / "link"——shim getElementsByTagName 解析序号）。
-    target_tag: &'static str,
+    /// 元素站 tag（"style" / "link" / 刀rpcsp-ss 动态 tag——shim getElementsByTagName 解析序号）。
+    target_tag: String,
     /// 全量同名元素文档序序号。
     target_ordinal: usize,
     /// 元素站 selector（security-hardening M2-s8——运行时 img：createElement 产物
@@ -519,7 +520,7 @@ impl zero_engine::ws_bridge::WsHost for CspGateWsHost {
                     effective_directive: violation.effective_directive,
                     blocked_uri: violation.blocked_uri,
                     original_policy: violation.original_policy,
-                    target_tag: "",
+                    target_tag: String::new(),
                     target_ordinal: usize::MAX,
                     target_selector: None,
                     link_error: None,
@@ -748,8 +749,10 @@ pub struct WebView {
     pending_csp_style_violations: Vec<PendingCspStyleViolation>,
     /// s413（html-semantics M2）：被 CSP 阻止的 `<style>` 元素全量文档序序号——
     /// 声明式 module map 注册排除面（阻止的 module 不可 import）。gate_inline_styles
-    /// 每载赋值重置（CSP 关闭分支清空）。
-    csp_blocked_style_ordinals: Vec<usize>,
+    /// 每载赋值重置（CSP 关闭分支清空）。刀rpcsp-ss：Arc 化共享 shim
+    /// `__zwCspBlockedStyleOrds` 检查点（styleSheets 列表排除被阻止 sheet——被阻止
+    /// `<style>` 不产 sheet，Chrome 同真值），门写入与 JS 读同代即见。
+    csp_blocked_style_ordinals: std::sync::Arc<std::sync::Mutex<Vec<usize>>>,
     /// s413（html-semantics M2）：声明式 CSS module map——parse 期 `<style
     /// type=module specifier>` 注册（首遇为准，CSP 阻止者排除），键 = specifier
     /// 属性按页面 URL 解析。静态/动态 import 命中免 fetch 直接合成 CSSStyleSheet
@@ -1020,7 +1023,7 @@ impl WebView {
             pending_csp_img_blocks: Vec::new(),
             pending_csp_style_violations: Vec::new(),
             pending_csp_connect_violations: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
-            csp_blocked_style_ordinals: Vec::new(),
+            csp_blocked_style_ordinals: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
             declarative_css_modules: std::sync::Arc::new(Vec::new()),
             referrer: None,
             title: None,
@@ -1211,7 +1214,9 @@ impl WebView {
         // s413：被阻止元素序号随每次载入重建（声明式 module map 注册排除面消费）。
         let mut blocked_ordinals: Vec<usize> = Vec::new();
         if infos.is_empty() {
-            self.csp_blocked_style_ordinals = blocked_ordinals;
+            if let Ok(mut slot) = self.csp_blocked_style_ordinals.lock() {
+                slot.clear();
+            }
             return std::borrow::Cow::Borrowed(html);
         }
         let mut owned = html.to_string();
@@ -1247,7 +1252,7 @@ impl WebView {
                     effective_directive: v.effective_directive,
                     blocked_uri: v.blocked_uri,
                     original_policy: v.original_policy,
-                    target_tag: "style",
+                    target_tag: "style".to_string(),
                     target_ordinal: ordinal,
                     target_selector: None,
                     link_error: None,
@@ -1258,11 +1263,12 @@ impl WebView {
                 first_of_element = false;
             }
         }
+        if let Ok(mut slot) = self.csp_blocked_style_ordinals.lock() {
+            *slot = blocked_ordinals;
+        }
         if blocked_spans.is_empty() {
-            self.csp_blocked_style_ordinals = blocked_ordinals;
             return std::borrow::Cow::Borrowed(html);
         }
-        self.csp_blocked_style_ordinals = blocked_ordinals;
         // 等长空白替换（偏移不受影响；CSS 解析得空样式表）。
         for (start, end) in blocked_spans {
             owned.replace_range(start..end, " ".repeat(end - start).as_str());
@@ -1293,7 +1299,11 @@ impl WebView {
             return std::borrow::Cow::Borrowed(html);
         }
         let page_url = self.current_url.as_deref().unwrap_or("about:blank").to_string();
-        let blocked = &self.csp_blocked_style_ordinals;
+        let blocked = self
+            .csp_blocked_style_ordinals
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         let mut entries: Vec<(String, String)> = Vec::new();
         for (ordinal, info) in infos.iter().enumerate() {
             if !info.is_module || blocked.contains(&ordinal) {
@@ -1322,6 +1332,70 @@ impl WebView {
         std::borrow::Cow::Owned(owned)
     }
 
+    /// 刀rpcsp-ss：parse 期 `style="..."` CSP 检查点（style-src-attr 面）——被阻止
+    /// 元素属性值原地置空（`style=""`，属性保留：语料 getAttribute("style")===""
+    /// 判据 + CSSOM 后续写经空属性合并）+ violation 入队（元素站 target =
+    /// tag+文档序）。提取先于 gate_inline_styles（值剥离变更字节长度——后继
+    /// style 元素门重提取，span/ordinal 不跨门共享）。空值属性不检查（幂等——
+    /// mutation 重 parse 的已剥形不重复入队）。CSSOM 写路径（`el.style.x=…`）不经
+    /// 本门（spec 豁免——inline-style-allowed-while-cloning-objects 判据族：CSSOM
+    /// 置样式不受 style-src-attr 约束，仅 parse 期属性本体检查）。
+    /// https://w3c.github.io/webappsec-csp/#directive-style-src-attr
+    fn gate_style_attributes<'a>(&mut self, html: &'a str) -> std::borrow::Cow<'a, str> {
+        let infos = extract_style_attribute_elements_csp(html);
+        if infos.is_empty() {
+            return std::borrow::Cow::Borrowed(html);
+        }
+        // meta 位置语义（CSP3 §meta-element）：meta 前的 style 属性不受文档级政策
+        // 约束——值起点在首个生效 CSP meta 开标签尾前的项跳过检查。
+        // https://www.w3.org/TR/CSP3/#delivery-html-meta-element
+        let meta_end = extract_first_csp_meta_end(html);
+        let mut blocked: Vec<(usize, usize, PendingCspStyleViolation)> = Vec::new();
+        for info in &infos {
+            if meta_end.is_some_and(|meta| info.value_start < meta) {
+                continue;
+            }
+            // CSP3 §6.6.2.6：hash 源匹配按属性值**原文**（引号内不 trim）sha256——
+            // 语料判据 unsafe-hashes/style_attribute_allowed（hash+'unsafe-hashes'
+            // 放行）。FIXME(compat)：策略侧仅 sha256 源形态匹配；sha384/sha512 attr
+            // hash 语料缺席，随语料补齐。
+            let attr_hash = zero_security::csp::script_hash_sha256_base64(&html[info.value_start..info.value_end]);
+            let Some(violation) = self.security_context.check_style_attr(Some(&attr_hash)) else {
+                continue;
+            };
+            blocked.push((
+                info.value_start,
+                info.value_end,
+                PendingCspStyleViolation {
+                    effective_directive: violation.effective_directive,
+                    blocked_uri: violation.blocked_uri,
+                    original_policy: violation.original_policy,
+                    target_tag: info.tag.clone(),
+                    target_ordinal: info.tag_ordinal,
+                    target_selector: None,
+                    link_error: None,
+                    style_error: false,
+                },
+            ));
+        }
+        if blocked.is_empty() {
+            return std::borrow::Cow::Borrowed(html);
+        }
+        // 值剥离按 span 升序拼接（值区间互不重叠——逐开标签扫描保证）。
+        blocked.sort_by_key(|(start, _, _)| *start);
+        let mut out = String::with_capacity(html.len());
+        let mut cursor = 0usize;
+        for (start, end, _) in &blocked {
+            out.push_str(&html[cursor..*start]);
+            cursor = *end;
+        }
+        out.push_str(&html[cursor..]);
+        for (_, _, violation) in blocked {
+            self.pending_csp_style_violations.push(violation);
+        }
+        std::borrow::Cow::Owned(out)
+    }
+
     /// 加载 HTML 内容。
     pub fn load_html(&mut self, html: &str, css: Option<&str>) -> WebViewRenderResult {
         self.reset_service_worker_document_projection();
@@ -1329,12 +1403,19 @@ impl WebView {
         // security-hardening M2-s3：inline `<style>` CSP 检查点——被阻止的 style 元素
         // **原地清空内容**（元素保留：targeting corpus 断言 violation target 为该
         // style 元素；清空即样式不生效）。装配幂等（fetch_page_images 侧同装）。
+        // 刀rpcsp-ss：style 属性门先行（值剥离变更字节长度——元素门在剥离后串上
+        // 重提取，span/ordinal 各自新鲜；剥离产物转入外层作用域存活，元素门返回
+        // Cow 的借形才有界）。
+        let html_owned;
         let html = if self.config.csp_enforcement {
             let policies = extract_meta_csp_policies(html);
             self.security_context.set_document_csp(&policies);
-            self.gate_inline_styles(html)
+            html_owned = self.gate_style_attributes(html).into_owned();
+            self.gate_inline_styles(&html_owned)
         } else {
-            self.csp_blocked_style_ordinals.clear();
+            if let Ok(mut slot) = self.csp_blocked_style_ordinals.lock() {
+                slot.clear();
+            }
             std::borrow::Cow::Borrowed(html)
         };
         // s413（html-semantics M2）：声明式 CSS module parse 期处理——type=module
@@ -1931,7 +2012,7 @@ impl WebView {
         // Content 门（async_load 既有同态；violation 元素站对导入规则无 link 序号可锚）。
         let mut css_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut queue: std::collections::VecDeque<(usize, String)> = std::collections::VecDeque::new();
-        for (link_ordinal, (_sel, href, media)) in links.iter().enumerate() {
+        for (link_ordinal, (_sel, href, media, _root_nonce)) in links.iter().enumerate() {
             // s161（html-semantics M2）media 门：media 属性非空且非 'all'（ASCII
             // 大小写不敏感）→ 按媒体查询列表对默认 screen 环境求值，全不匹配 → 不抓取
             // 不并入 combined（sheet 不应用）。求值语义与 s160 style 元素 media 门同款
@@ -1961,15 +2042,19 @@ impl WebView {
             // security-hardening M2-s3：外链 stylesheet CSP 检查点（style-src-elem 源
             // 匹配）——被阻止 href 不 fetch/不并入 combined；violation 入队（元素站
             // target = link 元素）+ link error 事件（abs href）随 run 尾统一派发。
+            // 刀rpcsp-ss：link nonce 穿检（style-src nonce 源对 sheet 加载面放行——
+            // style-src-stylesheet-nonce-allowed 语料判据；nonce 缺席 = None 同旧形。
+            // 队列项序号回查根 link nonce——@import 子表沿根项传播）。
+            let link_nonce = links.get(link_ordinal).and_then(|l| l.3.as_deref());
             if self.config.csp_enforcement
                 && self.security_context.has_document_csp()
-                && let Some(violation) = self.security_context.check_style(None, None, Some(&fetch_url))
+                && let Some(violation) = self.security_context.check_style(link_nonce, None, Some(&fetch_url))
             {
                 self.pending_csp_style_violations.push(PendingCspStyleViolation {
                     effective_directive: violation.effective_directive,
                     blocked_uri: violation.blocked_uri,
                     original_policy: violation.original_policy,
-                    target_tag: "link",
+                    target_tag: "link".to_string(),
                     target_ordinal: link_ordinal,
                     target_selector: None,
                     link_error: Some(fetch_url.clone()),
@@ -2050,12 +2135,16 @@ impl WebView {
             }
         }
         // s174：结构化条目 = 取回成功的 link 桶（文档序，选择器锚定原 link 元素）；
-        // 合并文本 = 桶拼接（图片/字体提取与 css 参数回落面消费）。
+        // 合并文本 = 桶拼接（图片/字体提取与 css 参数回落面消费）。CSP 阻止 link
+        // 不 fetch（上方 continue）不入列——document.styleSheets 的「阻止 link 仍
+        // 计空表」语义由 shim pending-entry 模型承担（`_zwSsExtSheetEntries` 对
+        // 表无键的 live link 入列空 sheet，刀rpcsp-ss），宿主通道不承载。
         let entries: Vec<(String, String)> = links
             .iter()
             .zip(&buckets)
-            .filter(|(_, text)| !text.is_empty())
-            .map(|((sel, _, _), text)| (sel.clone(), text.clone()))
+            .enumerate()
+            .filter(|(_, (_, text))| !text.is_empty())
+            .map(|(_, ((sel, _, _, _), text))| (sel.clone(), text.clone()))
             .collect();
         let combined = buckets.concat();
         (entries, combined)
@@ -4749,7 +4838,7 @@ impl WebView {
                                 effective_directive: violation.effective_directive,
                                 blocked_uri: violation.blocked_uri,
                                 original_policy: violation.original_policy,
-                                target_tag: "",
+                                target_tag: String::new(),
                                 target_ordinal: usize::MAX,
                                 target_selector: args.get(1).cloned(),
                                 link_error: None,
@@ -4787,6 +4876,25 @@ impl WebView {
                     ),
                     None => "0".to_string(),
                 }
+            }),
+        );
+        // 刀rpcsp-ss：被阻止 `<style>` 元素序号检查点（`__zwCspBlockedStyleOrds` 原生
+        // 回调：返逗号分隔文档序序号串，无阻止返 ''——shim `document.styleSheets`
+        // 列表排除被阻止 sheet（被阻止 `<style>` 无 sheet，Chrome 同真值：
+        // inline-style-blocked 语料 length 0 判据；被阻止 **link** 仍注册空 sheet，
+        // style-blocked 语料 length 1 判据——link 面不读本表）。Arc 快照随文档代际
+        // 更新（gate_inline_styles 门写入，同 img/connect 检查快照口径）。
+        let blocked_style_ords = std::sync::Arc::clone(&self.csp_blocked_style_ordinals);
+        sandbox.register_callback(
+            "__zwCspBlockedStyleOrds",
+            Box::new(move |_args: &[String]| -> String {
+                blocked_style_ords
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .iter()
+                    .map(|o| o.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",")
             }),
         );
         if let Some(fetch_handler) = self.fetch_handler.clone() {
@@ -5317,12 +5425,17 @@ impl WebView {
                     // 族同通道先例）→ 返空串 → v8_runtime TypeError 拒绝。
                     // text 模块 spec 未收编（提案态，shim s249 既支持），CSP 车道
                     // 同 json（语料判据 text-plain.txt SPV）。css module
-                    // destination style 归 style-src 族，仍走 check_script 旧道。
-                    // FIXME(css-module-csp)：补 style-src 治理分臂。
+                    // destination style 归 style-src 族（刀rpcsp-ss：check_style
+                    // URL 臂 = style 源匹配；语料判据 blocked.css SPV——directive
+                    // 值语料不断言，effective_style_directive 缺省面即可）。三车道
+                    // 同入 connect 共享队列 run 尾派发。
                     // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
                     // https://w3c.github.io/webappsec-csp/#directive-connect-src
+                    // https://w3c.github.io/webappsec-csp/#directive-style-src
                     let violation = if type_attr == "json" || type_attr == "text" {
                         csp_ctx.check_connect(&abs)
+                    } else if type_attr == "css" {
+                        csp_ctx.check_style(None, None, Some(&abs))
                     } else {
                         csp_ctx.check_script(nonce_opt, None, Some(&abs))
                     };
@@ -5332,7 +5445,7 @@ impl WebView {
                                 effective_directive: violation.effective_directive,
                                 blocked_uri: violation.blocked_uri,
                                 original_policy: violation.original_policy,
-                                target_tag: "",
+                                target_tag: String::new(),
                                 target_ordinal: usize::MAX,
                                 target_selector: None,
                                 link_error: None,
@@ -6469,7 +6582,7 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                                 effective_directive: violation_for_cb.effective_directive.clone(),
                                 blocked_uri: violation_for_cb.blocked_uri.clone(),
                                 original_policy: violation_for_cb.original_policy.clone(),
-                                target_tag: "",
+                                target_tag: String::new(),
                                 target_ordinal: usize::MAX,
                                 target_selector: None,
                                 link_error: None,
@@ -6510,7 +6623,7 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                                         effective_directive: violation.effective_directive,
                                         blocked_uri: violation.blocked_uri,
                                         original_policy: violation.original_policy,
-                                        target_tag: "",
+                                        target_tag: String::new(),
                                         target_ordinal: usize::MAX,
                                         target_selector: None,
                                         link_error: None,
