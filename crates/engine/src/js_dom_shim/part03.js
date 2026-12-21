@@ -18034,6 +18034,18 @@
         if (_sr !== undefined) {
           return _zwCeIsRegNullMark(_sr) ? null : _sr;
         }
+        // 刀k492（wptfyi-dom 族C）：template contents 域 null 早退——contents 视图
+        // （part04 `_tplContent` 印 `__zwCeTplContent`）子树的有效 registry 为 null
+        //（spec the-template-element：contents 属 template contents owner document，
+        // 该文档无 browsing context → 文档 registry null → look-up 恒 miss）。
+        // 旧行走穿视图（视图 parentNode 缺省 undefined 即断链）落
+        // `_zwCeDocDefault(el.ownerDocument)`＝主文档全局实例——upgrade(contents)
+        // 误升级＋importNode options registry 源判定非 null 不重钉（registries/
+        // upgrade「template contents」面＋registries/Document-importNode
+        // 「specified scoped registry」面实证，zz-k492 DIAG kidCReg=global）。
+        // SR 槽臂在前不受扰；contents 显式槽（initialize 语义域）后置仍尊重。
+        // https://html.spec.whatwg.org/multipage/dom.html#template-contents-owner-document
+        try { if (_cur.__zwCeTplContent === true) return null; } catch (_eK492ct) {}
         // k3 刀③：DSR declarative→null 早退删除——null 粘滞仅 shadowrootcustomelementregistry
         // 属性产物（slot 印 _ZW_CE_DECL_NULL_REG，hydrate/view/transfer 三面盖章；引擎
         // deep JSON `r` 键出桥）。无属性 DSR 无显式槽 → **最近 shadow-including 祖先
@@ -18107,6 +18119,18 @@
     // https://html.spec.whatwg.org/multipage/dom.html#template-contents-owner-document
     try { if (el._zwCeNoBc === true) { return null; } } catch (_eCeNb) {}
     try { return _zwCeDocDefault(el.ownerDocument); } catch (_eCeOd) { return null; }
+  }
+  // 刀k492（wptfyi-dom 族C）：contents 域复核——祖先链实达 contents 视图（part04
+  // `_tplContent` 印 `__zwCeTplContent`）判定。消费面限 `_ceUpgradeNode` k200 兜底臂
+  // 的 resolve-null 候选（contents/no-bc 域），上游 resolve 已走同链非额外热路径。
+  // https://html.spec.whatwg.org/multipage/dom.html#template-contents-owner-document
+  function _zwCeInTplContents(el) {
+    var _cur = el, _g = 0;
+    while (_cur && _g++ < 64) {
+      try { if (_cur.__zwCeTplContent === true) return true; } catch (_eK492i1) {}
+      try { _cur = _cur.parentNode; } catch (_eK492i2) { return false; }
+    }
+    return false;
   }
   // registry-aware 条目查找（升级路由消费）：元素解析 registry 命中非全局实例 → 查该
   // 实例条目表（autonomous by tag / cbi by is+localName）；门关 / 无 scoped 关联 → null
@@ -21564,6 +21588,14 @@
           // 先读 R191 adopt 章，adopt-back 面插入时序下章指向主文档即全局表）。主
           // 文档域表＝_ce_registry 旧行为零变化；no-bc/轻量文档域 null 不升级；iframe
           // doc 域消费 realm 条目表（connect 扫描镜像臂——probe IFRAME D/E 路径）。
+          // 刀k492（wptfyi-dom 族C）：contents 域候选不落 ownerDocument 全局回落——
+          // resolve 已判 null 域（contents 视图 marker 臂），ownerDocument 读仍把
+          // contents 子误指主文档全局表使 upgrade(contents) 误升级（upgrade.html
+          // 「template contents」面）。仅 resolve null 域且祖先链实达 contents 视图时
+          // 早退：主文档 detached plain 候选 resolve＝global 不入本臂（upgrade(root)
+          // detached 升级语义保持），no-bc 文档域候选 helper false 走原 ownerDocument
+          // 读（恒 null 零 delta）。
+          if (_k122dEffR === null && typeof _zwCeInTplContents === 'function' && _zwCeInTplContents(el)) return;
           var _k200CnReg = null;
           try {
             var _k200CnDoc = el.ownerDocument;

@@ -3169,6 +3169,15 @@
           // 补齐 sel 视图同语义。own 成员优先面零变化。
           // https://webidl.spec.whatwg.org/#dfn-attribute-getter（this 品牌步）
           try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(_tplContent); } catch (_eK176tplv) {}
+          // 刀k492（wptfyi-dom 族C）：contents 视图域印——resolve 走查（part03
+          // `_zwCeResolveElementRegistry` nodeType-11 臂）达本视图即判 null 域（spec
+          // contents owner document 无 browsing context → registry null）；消费面
+          // upgrade k200 兜底早退＋importNode 刀122b 源域判定。M-world 视图
+          // （part03 `_zwTplOwnerDocFor` ownerDocument 章）自有 contents owner doc
+          // 模型不触本印。与 `__zwTplContentViewSlot`（M-world 视图标记，part01/
+          // part15 循环检测消费）分名——防激活其工厂域副作用。
+          // https://html.spec.whatwg.org/multipage/dom.html#template-contents-owner-document
+          try { _tplContent.__zwCeTplContent = true; } catch (_eK492tp) {}
           // k449（wptfyi-html）：视图首建面 stamps——槽内既有子（build 期灌入，
           // parent 指模板元素或 null——主文档 innerHTML 物化链）parentNode 统一
           // 翻转到视图本体（spec the-template-element：contents 子的父是 content
