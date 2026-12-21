@@ -42,6 +42,19 @@ modules: engine
   双向不可靠（触发点 false-keep 与 corner cases false-reject 同窗并存），碰撞
   继承不经 dedup 臂；确定性修复＝handle 键域迁移，k233 勘面已显式否决
   （爆炸半径不可控）——面转永久挂账，不再作刀面候选。
+- **k499 复验（2026-12-21，第六变体再证 parked 判例）**：k498 勘形轮以
+  「adopt 命中回解校验」（`__zw_adopt_live_sel_for_handle` 现算 live canonical
+  对比 canon 键，mismatch 不收养回落 canon——round-trip 的 canon 域变体，
+  k320 NodeId 锚定）再入本面，Phase A 双臂 solo 实证否决：基线 19F 确定性
+  （三轮 F 清单逐字节恒等），修复臂同二进制四轮 20F/21F/24F 非确定散布、
+  F2P=0，新增失败全部落「Popover corner cases」autofocus 段（k264 accept/
+  reject 跨 drain 翻转的散布签名）；撤销重建后基线 19F 恢复恒等。同轮静态
+  推演补宿主侧墙：`adopt_after_apply` 对位移节点 purge 旧路径注册（parked
+  候选①）不可单独成立——注册面 dedup（`ADOPT_HANDLE_BY_SEL` 命中即复用）
+  ＋wrapper 章恒创建形，使 purge 后位移元素的 stale-P 查转命中新占位者的
+  新注册 P→H_B，劫持对偶从「B 继承 A」翻转为「A 劫持 B」；字符串表身份
+  配 stale wrapper 输入在 purge/keep 两向均歧义，唯一可靠身份仍是
+  handle/NodeId 键域（k233 否决域）。
 - **方法论**：①失败波勘根先用插桩拿机制铁证再动手（`__zwK450Trace` 门控插桩，
   页尾 collector 断言输出——runner 不回传 console/title，失败断言 message 是唯一
   可靠通道）；②双 div 复刻探针绿 ≠ 真页绿——真页共享槽动力学必须在全页验证，
@@ -50,7 +63,9 @@ modules: engine
   [[2026-12-01-wpt-runner-stale-binary-probe-mismatch]] 同源教训）；④五变体全负
   结果本身是产出——阻止后续轮次重走死路；⑤位置键身份模型上，查询时点的
   「占用者校验」类信号不可用：注册时点视图滞后使 keep/reject 双向皆错，
-  唯一可靠站位是 journal apply 尾（节点移动事实落定处）。
+  唯一可靠站位是 journal apply 尾（节点移动事实落定处）；⑥重开 parked 面
+  前先检索本档与对应 evidence 负结果清单——k499 与 k450 否决变体仅对比域
+  （查询 sel vs canon 键）之差，未跑即应判同构（⑥为 k499 轮补立）。
 
 ## 要点
 
