@@ -4245,8 +4245,14 @@ fn security_case_skipped(relative: &str, source: &str) -> bool {
 /// 引擎执行缺口面 24 伪过翻诚实红＋8T，净账 +6P 劣于通道收窄 +16P——全量扩面
 /// 挂账引擎 script-src 检查成熟后（nonce/hash 槽补全，webview.rs check_script
 /// nonce=None 近似 FIXME 同源）。
+/// 刀rpcsp-tt2（wptfyi-network（二十六）根 B）：script-src trusted_types_eval
+/// 三页簇解锁——eval 门 TT enforce/RO/CSP face＋source-file 溯源成熟后
+/// （刀㉙/刀㊾/rpcsp-tt），without/report_only 6F＋2 脸 pending 与 with_require
+/// 无政策伪过均为交付缺席面；strict-dynamic/sri_hash 缺口面维持收窄逐簇解锁。
 fn inject_csp_sidecar_meta_gen_http_rp(root: &Path, page_relative: &str, source: &str) -> String {
-    if !page_relative.starts_with("content-security-policy/gen/top.http-rp/") {
+    if !(page_relative.starts_with("content-security-policy/gen/top.http-rp/")
+        || page_relative.starts_with("content-security-policy/script-src/script-src-trusted_types_eval"))
+    {
         return source.to_string();
     }
     inject_csp_sidecar_meta(root, page_relative, source)
@@ -17387,6 +17393,42 @@ mod tests {
         let unchanged =
             inject_csp_sidecar_meta(&root, "gen/top.http-rp/script-src-self/script-tag.https.html", &source);
         assert_eq!(unchanged, source);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // 刀rpcsp-tt2（wptfyi-network（二十六）根 B）：trusted_types_eval 三页簇解锁
+    // 钉面——前缀门放行 script-src/trusted_types_eval 页（enforce＋RO 双 meta 注入，
+    // report_only 页 sidecar 形态）；同目录非簇页维持收窄原样零变化。
+    #[test]
+    fn csp_sidecar_channel_trusted_types_eval_cluster_gate() {
+        let root = std::env::temp_dir().join(format!("zw-csp-sidecar-tte-{}", std::process::id()));
+        let page_dir = root.join("content-security-policy/script-src");
+        std::fs::create_dir_all(&page_dir).expect("create temp corpus dir");
+        let page_name = "script-src-trusted_types_eval_with_report_only_require_trusted_types_eval.html";
+        let page = page_dir.join(page_name);
+        std::fs::write(&page, "<html><head><title>t</title></head><body></body></html>").unwrap();
+        std::fs::write(
+            page_dir.join(format!("{page_name}.headers")),
+            "Content-Security-Policy: script-src 'nonce-dummy' 'trusted-types-eval'\n\
+             Content-Security-Policy-Report-Only: require-trusted-types-for 'script';\n",
+        )
+        .unwrap();
+        let source = std::fs::read_to_string(&page).unwrap();
+        let relative = format!("content-security-policy/script-src/{page_name}");
+        let injected = inject_csp_sidecar_meta_gen_http_rp(&root, &relative, &source);
+        assert!(injected.contains(
+            r#"<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-dummy' 'trusted-types-eval'">"#
+        ));
+        assert!(injected.contains(
+            r#"<meta http-equiv="Content-Security-Policy-Report-Only" content="require-trusted-types-for 'script';">"#
+        ));
+        // 同目录非簇页（strict-dynamic 缺口面）维持收窄：前缀门先回，sidecar 不读。
+        let untouched = inject_csp_sidecar_meta_gen_http_rp(
+            &root,
+            "content-security-policy/script-src/script-src-strict_dynamic_eval.html",
+            &source,
+        );
+        assert_eq!(untouched, source);
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -234,7 +234,7 @@
       }
     }
     if (_cspCache !== null && (_cspFpNoDoc || fp === _cspCacheFp)) return _cspCache;
-    var state = { enforced: false, hasList: false, lists: [], allowDuplicates: false, reportOnly: false, roPolicy: '', enforcePolicy: '', listPolicy: '', scriptSrcPolicy: '', scriptSrcHasUnsafeEval: false, upgradeInsecure: false };
+    var state = { enforced: false, hasList: false, lists: [], allowDuplicates: false, reportOnly: false, roPolicy: '', enforcePolicy: '', listPolicy: '', scriptSrcPolicy: '', scriptSrcHasUnsafeEval: false, scriptSrcHasTrustedTypesEval: false, upgradeInsecure: false };
     try {
       var metas = (globalThis.document.head || globalThis.document).getElementsByTagName('meta');
       for (var i = 0; i < metas.length; i++) {
@@ -278,6 +278,9 @@
             if (isRo) continue;
             if (!state.scriptSrcPolicy) state.scriptSrcPolicy = content;
             if (!state.scriptSrcHasUnsafeEval) state.scriptSrcHasUnsafeEval = dvalue.indexOf("'unsafe-eval'") >= 0;
+            // 刀rpcsp-tt2：'trusted-types-eval' token 位——eval 门 CSP face 兜底
+            // 豁免判据（enforced 页串经 TT face 后放行，TT spec #eval-dom）。
+            if (!state.scriptSrcHasTrustedTypesEval) state.scriptSrcHasTrustedTypesEval = dvalue.indexOf("'trusted-types-eval'") >= 0;
           } else if (dname === 'trusted-types') {
             if (isRo) continue; // RO 名单不进执法名单域（见上方 state 注记）
             if (!state.listPolicy) state.listPolicy = content; // 刀㉗：名单政策原文（createPolicy block 违规 originalPolicy 载体）
@@ -928,6 +931,11 @@
         ? function (v) { try { return ttObj.isScript(v); } catch (_eIs50) { return false; } }
         : null;
       var s;
+      // 刀rpcsp-tt2：enforced TT face 过关记号——串经 default policy 转换成功
+      // （或 TS 面换装）后 CSP face 兜底对 'trusted-types-eval' 表达式放行
+      //（TT spec #eval-dom「script-src restrictions apply after the default
+      // policy runs」）。
+      var _wentTt = false;
       if (typeof x === 'string') {
         s = x;
         // TT enforce face——**只作用于 String 实参**（TrustedScript 免 face 含
@@ -970,6 +978,9 @@
             _zwTtViolation('eval', inS, _zwTtParseCsp().enforcePolicy, 'enforce', undefined, undefined, _srcOv, _posAdj);
             throw new EvalError('Failed to compile a string: default policy modified the value.');
           }
+          // 刀rpcsp-tt2：TT face 过关（default policy 恒等转换）——'trusted-types-eval'
+          // 豁免记号（下方 CSP face 兜底消费）。
+          _wentTt = true;
         } else if (_zwTtParseCsp().reportOnly) {
           // 刀㊻（wptfyi-dom s10k47）：eval RO 监测臂——全包装 RO 装置臂自刀㉖
           // 在位，但 String 臂此前只认 enforce 面，RO 页违规从不派发（语料
@@ -998,10 +1009,16 @@
       // 语料宿主桥缺席——首见 script-src 无 'unsafe-eval' token 即 block，
       // 语料 eval-csp-* 判据面）。阻止 → 违规派发（sinkName 空 = 无 'eval|'
       // 前缀，directive 'script-src'）+ EvalError，代码不落体。
+      // 刀rpcsp-tt2：meta 兜底 'trusted-types-eval' 豁免——enforced TT 页串经
+      // TT face（_wentTt）后，含 'trusted-types-eval' 表达式的 script-src 不再
+      // block（TT spec #eval-dom；host 快照同款豁免见 zero-security context.rs
+      // eval_violation——runner 语料 with_require 页双刀合成；FIXME: 宿主 query
+      // 面 token 豁免归 webview.rs 决策回调，header 交付形挂账）。
       var _evCspSt = _zwTtParseCsp();
       if ((typeof globalThis.__zwCspEvalBlockedQuery === 'function'
             && globalThis.__zwCspEvalBlockedQuery(s) === '1')
-          || (_evCspSt.scriptSrcPolicy !== '' && !_evCspSt.scriptSrcHasUnsafeEval)) {
+          || (_evCspSt.scriptSrcPolicy !== '' && !_evCspSt.scriptSrcHasUnsafeEval
+              && !(_wentTt && _evCspSt.enforced && _evCspSt.scriptSrcHasTrustedTypesEval))) {
         // script-src 违规（blockedURI 'eval'——CSP §create-violation-for-global
         // 对 eval 编译面的占位；originalPolicy＝script-src 政策原文）。
         _zwTtViolation('', s, _evCspSt.scriptSrcPolicy, 'enforce', 'script-src', 'eval', _srcOv, _posAdj);

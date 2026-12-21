@@ -243,3 +243,43 @@ fn check_style_style_src_sh1_m2s3() {
         .expect("cross-origin stylesheet must be blocked");
     assert_eq!(v.blocked_uri, "https://evil.test/a.css");
 }
+
+/// eval 面 'trusted-types-eval' 豁免（刀rpcsp-tt2，wptfyi-network（二十六）根 B）：
+/// with_require 三元组语料形——enforced TT＋'trusted-types-eval' 表达式 → host
+/// eval 快照免位（Function Proxy 不装、决策回调恒 '0'）；without/report_only 两
+/// 对照形（非执法页同 token / 执法位只在 RO 政策）维持 eval-blocked。
+/// https://w3c.github.io/webappsec-trusted-types/dist/spec/#eval-dom
+#[test]
+fn eval_violation_trusted_types_eval_gate_sh26b() {
+    let mut ctx = SecurityContext::new();
+    ctx.set_page_origin("https://wpt.test/csp/case.html");
+    // with_require 形：同政策执法位＋token → 免位。
+    ctx.set_document_csp(&[
+        "script-src 'nonce-dummy' 'trusted-types-eval'; require-trusted-types-for 'script';".to_string(),
+    ]);
+    assert!(ctx.eval_violation().is_none());
+    // without 形：token 在场但无执法位 → 照 block。
+    ctx.clear_document_csp();
+    ctx.set_document_csp(&["script-src 'nonce-dummy' 'trusted-types-eval'".to_string()]);
+    let v = ctx.eval_violation().expect("without-form must stay blocked");
+    assert_eq!(v.effective_directive, "script-src");
+    assert_eq!(v.blocked_uri, "eval");
+    // report_only 形：执法位只在 Report-Only 政策（不进 enforced 集）→ 照 block。
+    ctx.clear_document_csp();
+    ctx.set_document_csp(&["script-src 'nonce-dummy' 'trusted-types-eval'".to_string()]);
+    assert!(ctx.eval_violation().is_some());
+    // 执法位＋token 异政策（doc 级执法，token 政策豁免）。
+    ctx.clear_document_csp();
+    ctx.set_document_csp(&[
+        "script-src 'trusted-types-eval'".to_string(),
+        "require-trusted-types-for 'script'".to_string(),
+    ]);
+    assert!(ctx.eval_violation().is_none());
+    // 执法位在场但政策无 token → 照 block（TT 门负责 block 面，host 快照保位）。
+    ctx.clear_document_csp();
+    ctx.set_document_csp(&[
+        "script-src 'self'".to_string(),
+        "require-trusted-types-for 'script'".to_string(),
+    ]);
+    assert!(ctx.eval_violation().is_some());
+}

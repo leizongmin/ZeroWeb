@@ -1133,6 +1133,23 @@ impl ContentSecurityPolicy {
         directive.values.iter().any(|v| v == "'unsafe-eval'" || v == "*")
     }
 
+    /// 是否 enforced require-trusted-types-for 'script'（TT 执法位）。
+    ///
+    /// https://w3c.github.io/webappsec-trusted-types/dist/spec/#directive-require-trusted-types-for
+    pub fn is_tt_script_required(&self) -> bool {
+        self.find_directive("require-trusted-types-for")
+            .is_some_and(|d| d.values.iter().any(|v| v.eq_ignore_ascii_case("'script'")))
+    }
+
+    /// script-src（回退 default-src）是否含 'trusted-types-eval' 源表达式。
+    ///
+    /// https://w3c.github.io/webappsec-trusted-types/dist/spec/#integrations-with-csp
+    pub fn has_trusted_types_eval(&self) -> bool {
+        self.find_directive("script-src")
+            .or_else(|| self.find_directive("default-src"))
+            .is_some_and(|d| d.values.iter().any(|v| v.eq_ignore_ascii_case("'trusted-types-eval'")))
+    }
+
     /// 检查是否允许 WASM 编译（`wasm-unsafe-eval` 或 `unsafe-eval`）。
     ///
     /// `wasm-unsafe-eval` 单独允许 WebAssembly.compile/instantiate，

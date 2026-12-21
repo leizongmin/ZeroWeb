@@ -292,9 +292,17 @@ impl SecurityContext {
     /// 即禁止**（spec：eval 需全部政策允许）。全部允许 → None，否则返回首个禁止
     /// 政策的 [`CspViolation`]（blockedURI="eval" 口径，effectiveDirective 为该政策
     /// 的 script-src/default-src——eval 面无 -elem 子分）。
+    /// 刀rpcsp-tt2（wptfyi-network（二十六）根 B）：'trusted-types-eval' 豁免——
+    /// TT 执法页（任一 enforced 政策含 require-trusted-types-for 'script'），含
+    /// 'trusted-types-eval' 表达式的政策不判 eval-blocked：串编译经 TT 门（shim
+    /// 侧 default policy 转换）后放行，host 快照免位＝Function Proxy 半边不装、
+    /// eval 决策回调恒 '0'。非执法页（'trusted-types-eval' 单独在场）不豁免——
+    /// 语料 script-src-trusted_types_eval_without/report_only 双页判据面。
+    /// https://w3c.github.io/webappsec-trusted-types/dist/spec/#eval-dom
     pub fn eval_violation(&self) -> Option<CspViolation> {
+        let tt_enforced = self.enforced_csp.iter().any(|(p, _)| p.is_tt_script_required());
         for (policy, original) in &self.enforced_csp {
-            if !policy.is_eval_allowed() {
+            if !policy.is_eval_allowed() && !(tt_enforced && policy.has_trusted_types_eval()) {
                 return Some(CspViolation {
                     effective_directive: if policy.has_directive("script-src") {
                         "script-src".to_string()
