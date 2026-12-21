@@ -755,7 +755,7 @@ pub(crate) fn is_uax14_lb13_ex(ch: char) -> bool {
 /// LBGRADE face 判别字面（电池 FM 门 rodata 探针，`#[used]` 防链接裁除——先例
 /// UAX14BA_FACE_MARKER / BASPGLWJ_FACE_MARKER）。
 #[used]
-static LBGRADE_FACE_MARKER: &str = "LB grade start-forbid chars";
+static LBGRADE_FACE_MARKER: &str = "LB grade start-forbid chars po cpm pr lang-gate";
 
 /// k38363：line-break 档位**行首禁断**字符集——css-text-3 §5.3
 /// [#line-break-property]：strict 档在 UAX14 默认禁则之上追加
@@ -763,9 +763,10 @@ static LBGRADE_FACE_MARKER: &str = "LB grade start-forbid chars";
 /// 与「破折号类（WAVE DASH/片假名双连字符）行首禁断」，语言无关
 ///（i18ref strict 页 assert「the language being chinese makes no difference」）。
 /// 成员表取自语料页 css-text-line-break-{ja,zh,de,cj}-cj-strict.html charlist
-/// 全集（51）＋ hyphens-strict（2）；loose/normal 页（同字符集）期望可断＝
-/// 本表仅在 strict 门生效。EAW A/F/W 门与完整 UAX14 pair table FIXME(k38363-B)
-/// 另刀；本谓词只做行首禁断粘合（断点机会过滤），不改 advance。
+/// 全集（51）＋ hyphens-strict（2，经 [`is_lb_hyphens_char`] 单源）；loose/normal
+/// 页（同字符集）期望可断＝本表仅在 strict 门生效。EAW A/F/W 门与完整 UAX14
+/// pair table FIXME(k38363-B) 另刀；本谓词只做行首禁断粘合（断点机会过滤），
+/// 不改 advance。
 /// https://drafts.csswg.org/css-text-3/#line-break-property
 pub(crate) fn is_lb_start_forbidden_strict(ch: char) -> bool {
     matches!(ch,
@@ -783,9 +784,64 @@ pub(crate) fn is_lb_start_forbidden_strict(ch: char) -> bool {
         | '\u{31F0}'..='\u{31FF}'
         // 半角片假名小书系＋半角长音
         | '\u{FF67}'..='\u{FF70}'
-        // 破折号类：WAVE DASH / 片假名-平假名双连字符（hyphens-strict 页）
-        | '\u{301C}' | '\u{30A0}'
+    ) || is_lb_hyphens_char(ch)
+}
+
+/// k38363-B：line-break 破折号类（WAVE DASH／片假名-平假名双连字符）行首禁断集
+///——css-text-3 §5.3＋语料页 css-text-line-break-{ja,zh,de}-hyphens-*.html
+/// charlist 全集（2）。门＝**strict 全语言**（hyphens-strict 页四语言全红）或
+/// **非 CJ 任意档**（de/unknown hyphens-loose/normal 页红＝非 CJ loose/normal
+/// 亦禁；ja/zh loose/normal 页绿＝CJ 放行）。
+/// https://drafts.csswg.org/css-text-3/#line-break-property
+pub(crate) fn is_lb_hyphens_char(ch: char) -> bool {
+    matches!(ch, '\u{301C}' | '\u{30A0}')
+}
+
+/// k38363-B：line-break PO/CPM 行首禁断字符集——css-text-3 §5.3＋语料页
+/// css-text-line-break-{ja,zh,de}-po-*.html / -cpm-*.html charlist 全集。
+/// PO（后置标点，EAW A/F/W 子集，10）＝° ‰ ′ ″ ‵ ℃ ℉ ﹪ ％ ￠；
+/// CPM（居中标点，10）＝・ ： ； ･ ‼ ⁇ ⁈ ⁉ ！ ？。
+/// 禁断门＝**非 loose 或非 CJ**：ja/zh loose 放行（loose 页绿）、其余档全禁；
+/// de/unknown（lang=""）任意档全禁（de-po-normal 断言「neither Japanese nor
+/// Chinese」＋ unknown-po-loose 断言「language is unknown … line-break:loose
+/// … NOT allow」）。
+/// https://drafts.csswg.org/css-text-3/#line-break-property
+pub(crate) fn is_lb_po_cpm_char(ch: char) -> bool {
+    matches!(
+        ch,
+        // PO：DEGREE/PER MILLE/PRIME/DOUBLE PRIME/REVERSED PRIME/℃/℉/
+        // SMALL PERCENT/FULLWIDTH PERCENT/FULLWIDTH CENT
+        '\u{00B0}' | '\u{2030}' | '\u{2032}' | '\u{2033}' | '\u{2035}'
+        | '\u{2103}' | '\u{2109}' | '\u{FE6A}' | '\u{FF05}' | '\u{FFE0}'
+        // CPM：KATAKANA MIDDLE DOT/FULLWIDTH COLON/SEMICOLON/HALFWIDTH
+        // MIDDLE DOT/DOUBLE EXCLAMATION/⁇/⁈/⁉/FULLWIDTH ！/？
+        | '\u{30FB}' | '\u{FF1A}' | '\u{FF1B}' | '\u{FF65}' | '\u{203C}'
+        | '\u{2047}' | '\u{2048}' | '\u{2049}' | '\u{FF01}' | '\u{FF1F}'
     )
+}
+
+/// k38363-B：line-break PR 行首禁断字符集——css-text-3 §5.3＋语料页
+/// css-text-line-break-{ja,zh}-pr-*.html charlist 全集（8）＝± € № ﹩ ＄ ￡ ￥ ￦。
+/// 禁断门＝**CJ 语言且非 loose**：ja/zh normal/strict 页红、loose 页绿；
+/// de/unknown-pr 全档页绿＝非 CJ 放行（ref 放行形实证）。
+/// https://drafts.csswg.org/css-text-3/#line-break-property
+pub(crate) fn is_lb_pr_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00B1}' | '\u{20AC}' | '\u{2116}' | '\u{FE69}' | '\u{FF04}' | '\u{FFE1}' | '\u{FFE5}' | '\u{FFE6}'
+    )
+}
+
+/// k38363-B：内容语言 CJ 判定——HTML lang 属性主子标签（ja/zh，大小写不敏感；
+/// 区域子标签 zh-Hans/ja-JP 同判）。lang 空（None 或空串）＝未知语言＝非 CJ
+///（HTML spec：空 lang 显式声明「无语言」并终止继承；unknown-lang 语料页用
+/// lang="" 表 unknown）。css-text-3 §5.3 语料矩阵 de 断言
+///「neither Japanese nor Chinese」定界。
+pub(crate) fn lang_is_cj(lang: Option<&str>) -> bool {
+    lang.is_some_and(|l| {
+        let primary = l.split(['-', '_']).next().unwrap_or(l);
+        matches!(primary.to_ascii_lowercase().as_str(), "ja" | "zh")
+    })
 }
 
 /// k38363：line-break **normal 档**行首禁断字符集（loose 放行）——

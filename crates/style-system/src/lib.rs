@@ -306,8 +306,9 @@ fn q_default_quote_pair(lang: Option<&str>, depth: usize) -> (String, String) {
 
 /// R2856：沿 DOM 祖先链解析元素的有效内容语言（`xml:lang` 优先于 `lang`，XML 规范；
 /// 最近的祖先属性胜出，与 `:lang()` 选择器语义一致）。空属性终止继承（HTML：空 lang =
-/// 无语言）。
-fn effective_lang(doc: &Document, mut node: NodeId) -> Option<String> {
+/// 无语言）。k38363-B 起 layout-engine 消费同款通道（line-break PO/CPM/PR 禁断的
+/// CJ 语言门，容器级）。
+pub fn effective_lang(doc: &Document, mut node: NodeId) -> Option<String> {
     loop {
         if let Some(lang) = doc
             .get_attribute(node, "xml:lang")

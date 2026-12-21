@@ -177,9 +177,14 @@ pub struct InlineFormattingContext {
     /// k38363：容器级 line-break 档位（css-text-3 §5.3）——styles 填值块注入，
     /// CJK 子分词臂消费做行首禁断粘合（strict 档小假名起始符/破折号系、
     /// normal 档 IN/iteration 系）。Auto/loose＝无禁断（旧行为）。
-    /// FIXME(k38363-B)：run 级 line-break 与 lang 门（PO/PR/CPM 禁断的 CJ
-    /// 语言限定）另刀。
+    /// FIXME(k38363-B)：run 级 line-break（inline 元素自带档位）另刀。
     pub line_break: zero_style_system::property::types::LineBreakValue,
+    /// k38363-B：容器内容语言是否 CJ（ja/zh 主子标签，HTML lang 继承链解析）——
+    /// line-break PO/CPM/PR/破折号禁断的语言门（css-text-3 §5.3：PO/CPM 非 loose
+    /// 或非 CJ 禁、PR 仅 CJ 非 loose 禁、破折号非 CJ 任意档禁；lang 空串＝未知
+    /// 语言＝非 CJ）。Path B 空 styles 回落 false；禁断总门在 line_break 档位
+    ///（Auto/anywhere 全放＝Path B 旧行为零扰动）。
+    pub lang_cj: bool,
     /// CSS text-autospace 行为（CSS Text 4 §8，表意文字与字母/数字间 0.125em 间距）。
     /// IFC 级（容器样式），默认 `NoAutospace`（零回归）。
     pub text_autospace: TextAutospaceValue,
@@ -559,6 +564,7 @@ impl InlineFormattingContext {
             balance: false,
             word_break: WordBreakMode::default(),
             line_break: zero_style_system::property::types::LineBreakValue::Auto,
+            lang_cj: false,
             text_autospace: TextAutospaceValue::NoAutospace,
             text_indent: 0.0,
             tab_size: DEFAULT_TAB_SIZE,
@@ -1457,6 +1463,12 @@ impl InlineFormattingContext {
             // k38363：容器级 line-break 档位注入（strict/normal 驱动 CJK 子分词
             // 禁断粘合；Auto/loose 无禁断）。styles 空的 Path B 重建回落 Auto。
             self.line_break = style.line_break.clone();
+            // k38363-B：容器有效内容语言 → CJ 门（PO/CPM/PR/破折号禁断语言限
+            // 定）。style-system effective_lang（R2856 通道）：xml:lang/lang 祖先
+            // 链解析，空 lang 显式终止继承＝未知语言＝非 CJ（HTML spec）。Path B
+            // 空 styles 走不到此处＝回落 false；其 line_break 同回落 Auto＝禁断
+            // 总门关，语言门值无关。
+            self.lang_cj = lang_is_cj(zero_style_system::effective_lang(doc, container).as_deref());
             self.plaintext_auto_align = matches!(style.unicode_bidi, zero_style_system::UnicodeBidiValue::Plaintext)
                 && matches!(
                     style.text_align,
@@ -3635,6 +3647,44 @@ impl InlineFormattingContext {
         self.collapse_split_words_with_mode(text, cjk_contiguous)
     }
 
+    /// k38363-B：line-break 行首禁断总判——按容器 line-break 档位与内容语言
+    ///（[`Self::lang_cj`]）取禁断集；禁断字符与任何前邻并入同一词元＝对内无
+    /// 断点机会（css-text-3 §5.3 [#line-break-property]）。总门
+    /// `ZW_LB_GRADE_FORBID`（runtime_flags::lb_grade_forbid，=0 全回退）。
+    ///
+    /// 矩阵（语料页 css-text-line-break-{ja,zh,de,unknown}-* P/F 全矩阵反推）：
+    /// - strict：cj 集 51＋破折号 2（[`is_lb_start_forbidden_strict`]）＋
+    ///   PO/CPM 20 全语言＋PR 8 仅 CJ；
+    /// - normal：IN/iteration 11＋PO/CPM 全语言＋PR 仅 CJ＋破折号仅非 CJ；
+    /// - loose：仅非 CJ 的 PO/CPM/破折号（ja/zh loose 页全绿＝CJ 放行）；
+    /// - auto/anywhere：全放（UA 自主；语料矩阵无 auto 档位页，保持旧行为）。
+    ///
+    /// https://drafts.csswg.org/css-text-3/#line-break-property
+    fn is_lb_start_forbidden(&self, ch: char) -> bool {
+        if !runtime_flags::lb_grade_forbid() {
+            return false;
+        }
+        use zero_style_system::property::types::LineBreakValue as Lbv;
+        let cj = self.lang_cj;
+        match self.line_break {
+            Lbv::Strict => {
+                // strict ⊃ normal 集（刀 A 单调性：in/iteration strict 档同禁断）
+                is_lb_start_forbidden_strict(ch)
+                    || is_lb_start_forbidden_normal(ch)
+                    || is_lb_po_cpm_char(ch)
+                    || (cj && is_lb_pr_char(ch))
+            }
+            Lbv::Normal => {
+                is_lb_start_forbidden_normal(ch)
+                    || is_lb_po_cpm_char(ch)
+                    || (cj && is_lb_pr_char(ch))
+                    || (!cj && is_lb_hyphens_char(ch))
+            }
+            Lbv::Loose => !cj && (is_lb_po_cpm_char(ch) || is_lb_hyphens_char(ch)),
+            Lbv::Auto | Lbv::Anywhere => false,
+        }
+    }
+
     fn collapse_split_words_with_mode(&self, text: &str, cjk_contiguous: bool) -> Vec<String> {
         // 标准 normal 模式：按可折叠白空格分割（R1085：is_collapsible_ws 排除 U+00A0 nbsp，
         // 保 non-breaking；split_whitespace 含 nbsp 致 nbsp-only 元素 0 行盒）。
@@ -3688,31 +3738,16 @@ impl InlineFormattingContext {
                         // ②本字符命中禁断表且前导累积在挂（行首禁断＝表内字符
                         //   与任何前邻禁断）→继续粘入；③否则先 flush 累积再独立
                         // 成词元。advance 无注入（同词元整体测量＝逐字测量和）。
-                        // strict 档含 normal 面（禁断集单调）；Auto/loose 零影响。
+                        // k38363-B：禁断集按档位与内容语言分派（lang_is_cj 门）——
+                        // strict＝cj 集＋破折号全语言＋PO/CPM 全语言＋PR 仅 CJ；
+                        // normal＝IN/iteration＋PO/CPM＋PR 仅 CJ＋破折号仅非 CJ；
+                        // loose＝仅非 CJ 的 PO/CPM/破折号；Auto/anywhere 全放。
+                        // 非 per-char 臂字符（°‰±€ 等 Common script）走 else 臂
+                        // 累积，由前驱 peek（①）或后继 flush 前导挂起（②）承载。
                         // FIXME(k38363-B)：step-1 词界（空格段）后的表内词首字
-                        // 仍可落行首（跨词粘合）；run 级 line-break 与 lang 门
-                        //（PO/PR/CPM 禁断的 CJ 语言限定）另刀。
-                        let forbid_gate = runtime_flags::lb_grade_forbid()
-                            && !matches!(
-                                self.line_break,
-                                zero_style_system::property::types::LineBreakValue::Auto
-                                    | zero_style_system::property::types::LineBreakValue::Loose
-                            );
-                        let next_forbidden = forbid_gate
-                            && word_chars.peek().is_some_and(|&next| match self.line_break {
-                                zero_style_system::property::types::LineBreakValue::Strict => {
-                                    is_lb_start_forbidden_strict(next) || is_lb_start_forbidden_normal(next)
-                                }
-                                _ => is_lb_start_forbidden_normal(next),
-                            });
-                        let ch_glues_prev = forbid_gate
-                            && !current_latin.is_empty()
-                            && match self.line_break {
-                                zero_style_system::property::types::LineBreakValue::Strict => {
-                                    is_lb_start_forbidden_strict(ch) || is_lb_start_forbidden_normal(ch)
-                                }
-                                _ => is_lb_start_forbidden_normal(ch),
-                            };
+                        // 仍可落行首（跨词粘合）；run 级 line-break 另刀。
+                        let next_forbidden = word_chars.peek().is_some_and(|&next| self.is_lb_start_forbidden(next));
+                        let ch_glues_prev = !current_latin.is_empty() && self.is_lb_start_forbidden(ch);
                         if next_forbidden || ch_glues_prev {
                             current_latin.push(ch);
                         } else {
