@@ -18,7 +18,7 @@ pub(crate) use crate::testharness::{
     CachePyStash, CredentialCookieStash, HARNESS_LOADED_TAIL_CALL, HARNESS_REPORTER_SOURCE, ServeCustomResponseStash,
     WPT_TOKEN_STASH, ZW_ONE_PX_PNG, ZW_S288_404_PNG, ZW_S295_BLUE_10, ZW_S295_GREEN_100,
     apply_harness_completion_patch, apply_wpt_substitutions_for_page, es_status_reconnect_response,
-    inline_local_scripts, serve_interactions_stylesheet, sniff_document_encoding, wpt_add_fetch_metadata,
+    inline_local_scripts_with_anchor, serve_interactions_stylesheet, sniff_document_encoding, wpt_add_fetch_metadata,
     wpt_apply_get_query_substitutions, wpt_cache_py_fixture, wpt_load_error_events_response, wpt_pipe_headers,
     wpt_pipe_status, wpt_pipe_trickle_delay, wpt_query_value, wpt_query_value_bytes, wpt_sidecar_headers,
     wpt_static_resource_headers, wpt_status_text, wpt_url_path,
@@ -1253,6 +1253,16 @@ pub(crate) fn dispatch(
             // 其余头（cors-top.txt.headers ACAO `*` 等）absent 时追加——同名去重
             // 保首项（pipe 头优先，与上方 default_headers 并存序同向）。
             for (sidecar_name, sidecar_value) in wpt_sidecar_headers(root, clean) {
+                // 刀fa（wptfyi-network frame-ancestors）：sidecar 头值按请求查询串
+                // 做 `{{GET[name]}}` 替换（wptserve `.headers` per-request 模板语义，
+                // 与 .html/.sub.* 体替换同函数）——frame-ancestors.sub.html.sub.headers
+                // 的 `Content-Security-Policy: frame-ancestors {{GET[policy]}}` 此前
+                // 字面残留，帧响应 CSP 头恒无效政策。
+                let sidecar_value = if sidecar_value.contains("{{") {
+                    wpt_apply_get_query_substitutions(sidecar_value, query)
+                } else {
+                    sidecar_value
+                };
                 if sidecar_name.eq_ignore_ascii_case("content-type") {
                     headers.retain(|(n, _)| !n.eq_ignore_ascii_case("content-type"));
                     headers.push((sidecar_name, sidecar_value));
@@ -1376,11 +1386,21 @@ pub(crate) fn dispatch(
                         // 字面量 → 注入脚本语法错误，自导航从未发生）。替换先于
                         // 脚本内联（注入代码须进提取出的 script 源）。
                         let substituted = wpt_apply_get_query_substitutions(html, query);
-                        let inlined = inline_local_scripts(
+                        // 刀fa3：内联臂锚 = 请求自身（per-request location 语境——
+                        // 中页 www1:8081 服务时其 helper SAMEORIGIN = www1:8081，
+                        // 页锚谓词只知顶页 case 名）。
+                        let fa_scheme = req.url.split("://").next().unwrap_or("http");
+                        let fa_authority = req
+                            .url
+                            .split_once("://")
+                            .map(|(_, rest)| rest.split('/').next().unwrap_or("wpt.test"))
+                            .unwrap_or("wpt.test");
+                        let inlined = inline_local_scripts_with_anchor(
                             &substituted,
                             root,
                             clean,
                             sniff_document_encoding(&substituted).as_deref(),
+                            Some((fa_scheme, fa_authority)),
                         );
                         let inlined_bytes = inlined.clone().into_bytes();
                         (inlined_bytes, inlined)

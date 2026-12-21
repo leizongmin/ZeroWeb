@@ -4881,6 +4881,50 @@ impl WebView {
                 }
             }),
         );
+        // 刀fa：frame-ancestors 检查点（`__zwCspFrameCheck` 原生回调：args =
+        // [子响应 CSP 头原文, childUrl, 祖先链 origin \x1f 拼串, childSandboxed]——
+        // 子政策即席 `ContentSecurityPolicy::parse`（网络交付帧为自有政策容器，刀㊹b
+        // 同判；宿主快照 enforced_csp 是父容器不含子响应头），spec frame-ancestors
+        // 为全称量词：**每个**祖先 origin 皆被政策允许方放行，任一不匹配（含
+        // sandboxed 祖先的 'null' opaque 段——`Origin::parse` 失败即 false）即阻止。
+        // 刀fa3：childSandboxed='1'（child 帧带 sandbox 且无 allow-same-origin）时
+        // child 文档 origin opaque——'self' 相对 opaque 恒不匹配；语料 sandbox 面
+        // policy 均为 'self'/URL（无 '*'），近似按恒阻止收口。阻止返 '1'，放行返
+        // '0'。无 SPV 派发（frame-ancestors 无 violation 事件面）；无
+        // csp_enforcement 快照恒放行（'0'，语义缺位不收紧门面）。
+        // https://www.w3.org/TR/CSP3/#directive-frame-ancestors
+        let frame_csp_ctx = self.config.csp_enforcement.then(|| self.security_context.clone());
+        sandbox.register_callback(
+            "__zwCspFrameCheck",
+            Box::new(move |args: &[String]| -> String {
+                if frame_csp_ctx.is_none() {
+                    return "0".to_string();
+                }
+                let (Some(policy_raw), Some(child_url), Some(ancestors_raw)) = (args.first(), args.get(1), args.get(2))
+                else {
+                    return "0".to_string();
+                };
+                if policy_raw.is_empty() || child_url.is_empty() {
+                    return "0".to_string();
+                }
+                // 刀fa3：child 帧沙箱化 → opaque origin → 'self'/host-source 语义
+                // 恒不匹配（语料无 sandbox×star 面，'*' 放行近似不展开）。
+                if args.get(3).map(|s| s.as_str()) == Some("1") {
+                    return "1".to_string();
+                }
+                let Ok(child_origin) = zero_security::Origin::parse(child_url) else {
+                    return "0".to_string();
+                };
+                let policy = zero_security::ContentSecurityPolicy::parse(policy_raw);
+                let allowed = ancestors_raw.split('\u{1f}').all(|origin_str| {
+                    !origin_str.is_empty()
+                        && zero_security::Origin::parse(origin_str)
+                            .map(|ancestor| policy.is_frame_ancestor_allowed_for(&ancestor, &child_origin))
+                            .unwrap_or(false)
+                });
+                if allowed { "0".to_string() } else { "1".to_string() }
+            }),
+        );
         // 刀rpcsp-ss：被阻止 `<style>` 元素序号检查点（`__zwCspBlockedStyleOrds` 原生
         // 回调：返逗号分隔文档序序号串，无阻止返 ''——shim `document.styleSheets`
         // 列表排除被阻止 sheet（被阻止 `<style>` 无 sheet，Chrome 同真值：

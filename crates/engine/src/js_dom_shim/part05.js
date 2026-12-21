@@ -6053,6 +6053,31 @@
       // `event.target.id` 期望 'innerFrame'；getAttribute 同源读写）。
       get id() { return el.getAttribute('id') || ''; },
       set id(v) { el.setAttribute('id', v); },
+      // 刀fa2（wptfyi-network frame-ancestors）：iframe src/sandbox IDL 反射——
+      // 工厂产物此前无 src accessor，`iframe.src = url` 落自由 JS 属性，
+      // getAttribute('src') 恒 null → _zwFrameElLoadBridge `!src` 早退 → 嵌套帧
+      //（frame-in-frame 中页动态注入的孙帧）永不取回＝nested 族 allow 面 F/页
+      // 面 T 根因。反射 setter 走 setAttribute（重用 img src 装载钩同点——iframe
+      // 臂触发 _zwFrameElLoadBridge，append 前设 src 由连接门自守零双载）。
+      // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-src
+      get src() { return el.getAttribute('src') || ''; },
+      set src(v) {
+        el.setAttribute('src', v);
+        try {
+          if (String(el.localName || '').toLowerCase() === 'iframe'
+              && typeof _zwFrameElLoadBridge === 'function') {
+            // 刀fa3：不传 creator doc hint——`docHint === doc` 分支绕过连接门
+            // parentEl 走查，detached（append 前）src 赋值即触发装载＝与 append
+            // 尾桥三重装载（同 key 覆盖 entry + 重 fetch）。detached 早退、连接态
+            // 走查装载，装载通道收敛 append 尾桥单点。
+            _zwFrameElLoadBridge(el, el.parentNode);
+          }
+        } catch (_eFaSrc) {}
+      },
+      // 刀fa2：sandbox 反射（injectNestedIframe `iframe.sandbox = 'allow-scripts'`
+      // 面——attr 供 __zwFrameNavFlags 沙箱旗标派生）。
+      get sandbox() { return el.getAttribute('sandbox') || ''; },
+      set sandbox(v) { el.setAttribute('sandbox', String(v)); },
       hasAttribute: function (n) { return el.getAttribute(n) !== null; },
       setAttribute: function (n, v) {
         // 刀k246（wptfyi-dom）：本地树元素的 attr 变更步 CE 派发——spec
@@ -6099,11 +6124,17 @@
         // 刀rptag3：帧工厂 img 元素 src 装载钩——img 语料契约（common.sub.js
         // createElement）attrs 在 appendChild 之后设置，本更新点即装载触发点
         //（_zwFrameImgSrcLoad 内帧印/连接门自守，主世界 factory doc 产物零触碰）。
+        // 刀fa2：iframe src 同钩（setAttribute 直设次序——属性 setter 臂之外的
+        // 通道；连接门 _zwFrameElLoadBridge 自守防 detached 双载）。
         try {
-          if (String(el.localName || '').toLowerCase() === 'img'
-              && String(n).toLowerCase() === 'src'
-              && typeof _zwFrameImgSrcLoad === 'function') {
-            _zwFrameImgSrcLoad(el);
+          var _faLc = String(el.localName || '').toLowerCase();
+          if (String(n).toLowerCase() === 'src' && typeof _zwFrameElLoadBridge === 'function') {
+            if (_faLc === 'img') {
+              _zwFrameImgSrcLoad(el);
+            } else if (_faLc === 'iframe') {
+              // 刀fa3：同 src setter——不传 doc hint，连接门 parentEl 走查自守。
+              _zwFrameElLoadBridge(el, el.parentNode);
+            }
           }
         } catch (_eRt3img) {}
       },
@@ -6597,7 +6628,7 @@
           }
         } catch (_wcCeF) {}
         // 刀rptag3：帧 doc 元素载入桥（iframe/script src——SF-REQ 零请求根因面）。
-        try { _zwFrameElLoadBridge(c, el); } catch (_eRptag3lb) {}
+        try { _zwFrameElLoadBridge(c, el, null, 'append'); } catch (_eRptag3lb) {}
         return c;
       },
       // R249（js-dom M4）：**own removeChild**——iframe 工厂元素旧无自身 removeChild，
@@ -8127,6 +8158,53 @@
       function href() {
         return doc && doc._zwURL ? String(doc._zwURL) : 'about:blank';
       }
+      // 刀fa（wptfyi-network frame-ancestors star-allow-crossorigin）：location
+      // 标量成员跨源守卫——读者语境（s382 `__zwActiveIframeWin` 章，缺省主页面）
+      // origin 与帧文档 origin 比对，跨源读面抛 SecurityError（spec 跨源
+      // WindowProxy 的 Location 门：对象抓取与 href 写/assign/replace 导航面放行、
+      // 标量读面恒拒——真浏览器同判，corpus helper catch 臂即判据）。帧自身脚本
+      // 章（active 帧键同代＝`__zwFrameKey439` 章）与同源读者零变化。
+      function _zwLocGateFA() {
+        var active = ('__zwActiveIframeWin' in globalThis) ? globalThis.__zwActiveIframeWin : null;
+        if (active && active.__zwFrameKey439 === String(frameKey || '')) return;
+        var frameU = href();
+        // 刀fa2/刀fa3：读侧语境兜底链——active 章（s382 脚本执行窗）缺席时（定时器/
+        // 事件异步回调语境，章已 finally 恢复），嵌套帧优先回落 **宿主文档链**
+        //（entry._zwFrameEl.ownerDocument._zwURL——spec：访问 WindowProxy 的脚本
+        // 所在文档＝帧宿主 doc，poll/事件闭包语境皆成立）；次选 flags.__zwParentWin
+        //（刀rptag2 装载发起方 win——对「孙帧由中页发起、顶页异步语境读」形错配，
+        // 保留为窄兜底）。无兜底时 reader 退化 _zwCurrentHref()＝顶页地址，跨源中页
+        //（www1）读同源孙帧被误判跨源＝nested allow 面 F 根因。顶层帧 ownerDocument
+        // ＝顶页 doc（_zwURL 同值）→ 既有形零漂移。
+        var readerU = (active && active.document && active.document._zwURL)
+          ? String(active.document._zwURL) : null;
+        if (readerU == null) {
+          var _faEntry = (typeof _iframeDocCache !== 'undefined')
+            ? _iframeDocCache[String(frameKey || '')] : null;
+          var _faEl = null;
+          try { _faEl = _faEntry ? ((_faEntry._zwFrameEl || (_faEntry.flags && _faEntry.flags.__zwFrameEl)) || null) : null; } catch (_eFaElG) { _faEl = null; }
+          var _faDoc = null;
+          try { _faDoc = _faEl ? (_faEl.ownerDocument || null) : null; } catch (_eFaOw) { _faDoc = null; }
+          if (_faDoc && _faDoc._zwURL) {
+            readerU = String(_faDoc._zwURL);
+          }
+        }
+        if (readerU == null) {
+          var _faParent = ((_faEntry && _faEntry.flags) ? _faEntry.flags.__zwParentWin : null);
+          if (_faParent && _faParent.document && _faParent.document._zwURL) {
+            readerU = String(_faParent.document._zwURL);
+          }
+        }
+        if (readerU == null) readerU = _zwCurrentHref();
+        var fk = 'null', rk = 'null';
+        try { fk = new globalThis.URL(frameU, frameU).origin; } catch (_eFAf) {}
+        try { rk = new globalThis.URL(readerU, readerU).origin; } catch (_eFAr) {}
+        if (fk !== rk) {
+          throw new (globalThis.DOMException || Error)(
+            'Blocked a frame with origin "null" from accessing a cross-origin frame.',
+            'SecurityError');
+        }
+      }
       function parsed() {
         try {
           if (typeof globalThis.URL === 'function') return new globalThis.URL(href(), href());
@@ -8134,7 +8212,7 @@
         return null;
       }
       return {
-        get href() { return href(); },
+        get href() { _zwLocGateFA(); return href(); },
         // navigation-compat M3：子文档 location.href 写侧 → iframe 重导航（相对 URL
         // 按当前文档地址解析；iframe-network-error「frames.existingIframe1.location.
         // href = 不可达主机」断言入口——错误页仍派 load）。
@@ -8148,12 +8226,12 @@
             globalThis.__zw_reload_iframe(frame, iframeResolveHistoryUrl(v), { viaNavigation: true, __zwChildNav: true });
           }
         },
-        get protocol() { var u = parsed(); return u ? u.protocol : ''; },
-        get host() { var u = parsed(); return u ? u.host : ''; },
-        get hostname() { var u = parsed(); return u ? u.hostname : ''; },
-        get pathname() { var u = parsed(); return u ? u.pathname : ''; },
-        get search() { var u = parsed(); return u ? u.search : ''; },
-        get hash() { var u = parsed(); return u ? u.hash : ''; },
+        get protocol() { _zwLocGateFA(); var u = parsed(); return u ? u.protocol : ''; },
+        get host() { _zwLocGateFA(); var u = parsed(); return u ? u.host : ''; },
+        get hostname() { _zwLocGateFA(); var u = parsed(); return u ? u.hostname : ''; },
+        get pathname() { _zwLocGateFA(); var u = parsed(); return u ? u.pathname : ''; },
+        get search() { _zwLocGateFA(); var u = parsed(); return u ? u.search : ''; },
+        get hash() { _zwLocGateFA(); var u = parsed(); return u ? u.hash : ''; },
         // navigation-compat M3-S2：hash 写侧——同文档片段导航（spec
         // https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-location-interface
         // location.hash setter：更新 URL（'#' 前缀可省、空值剥 hash）+ push 会话
@@ -8189,7 +8267,7 @@
             try { globalThis.__zwPushJointHistoryEntry(frameKey, next); } catch (_eJointPush) {}
           }
         },
-        get origin() { var u = parsed(); return u ? u.origin : 'null'; },
+        get origin() { _zwLocGateFA(); var u = parsed(); return u ? u.origin : 'null'; },
         assign: function (v) {
           this.href = v;
         },
@@ -8459,6 +8537,8 @@
       }
       return _zwBcName68;
     }
+    // 刀fa（overrides-xfo face1）：Window origin [Replaceable] 子文档面闭包槽。
+    var _zwWinOriginSlotFA;
     var win = {
       document: doc,
       get name() { return _zwBcNameInit68(); },
@@ -8506,6 +8586,16 @@
         return (this.__zwFramesProxy83 ||
           (this.__zwFramesProxy83 = _zwMakeFramesProxy(function () { return doc; })));
       },
+      // 刀fa（overrides-xfo face1）：Window origin [Replaceable] 子文档面——动态读
+      // 帧文档 origin（location 同源解析；opaque 文档 'null'），覆写落闭包槽（主窗
+      // k174 同形简化）。跨源读者同 location 门形（spec 跨源 WindowProxy 白名单
+      // 无 origin——iframeLocation().origin 的跨源读面抛错）。
+      // https://webidl.spec.whatwg.org/#Replaceable
+      get origin() {
+        if (_zwWinOriginSlotFA !== undefined) return _zwWinOriginSlotFA;
+        try { return iframeLocation().origin; } catch (_eFaOr) { return 'null'; }
+      },
+      set origin(v) { _zwWinOriginSlotFA = v; },
       location: iframeLocation(),
       // navigation-compat M3-S5：onmessage 槽位——with(window){ onmessage = fn }
       // 裸赋值仅在属性**已在场**时落 with 对象（否则穿透落父窗 global），预置
@@ -10681,7 +10771,13 @@
       return !event.defaultPrevented;
     };
     win.postMessage = function (message, targetOrigin, transfer) {
-      var origin = win.location && win.location.origin || '';
+      // 刀fa：targetOrigin 校验的 origin 读走 doc URL 解析——win.location.origin
+      // 标量门对跨源读者抛（postMessage 本身是跨源白名单面，内部 origin 读不落门）。
+      var origin = '';
+      try {
+        var _faPmU = win.document && win.document._zwURL;
+        if (_faPmU) origin = new globalThis.URL(String(_faPmU), String(_faPmU)).origin;
+      } catch (_eFaPm) { origin = ''; }
       var sourceOrigin = globalThis.location && globalThis.location.origin || '';
       var t = targetOrigin == null ? '*' : String(targetOrigin);
       if (t !== '*' && t !== '/' && t !== origin) {

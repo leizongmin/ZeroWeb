@@ -38804,7 +38804,18 @@
           configurable: true,
           get: function () {
             var e7 = node.__zwNestedEntry;
-            return e7 ? (e7.win || null) : null;
+            if (!e7) return null;
+            // 刀fa2（wptfyi-network frame-ancestors）：装载期 about:blank fallback——
+            // spec process-the-iframe-attributes：导航进行中活跃文档是初始
+            // about:blank（非 null/非抛）。frame-ancestors helper poll 臂
+            //（10ms 重臂）读 contentWindow.location.href 判 about:blank 重臂；
+            // 此前 win 未建返 null → .location TypeError → catch 判「已 blocked」
+            // ＝nested allow 面首 poll 假判根因。
+            // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#process-the-iframe-attributes
+            if (e7.state === 'loading' && !e7.win) {
+              return { location: { href: 'about:blank' }, document: { readyState: 'loading' } };
+            }
+            return e7.win || null;
           },
         });
       } catch (_eS7face) {}

@@ -5723,6 +5723,17 @@ fn csp_style_src_case_uses_http_page(case_name: &str) -> bool {
     case_name.starts_with("content-security-policy/style-src/")
 }
 
+/// 刀fa（wptfyi-network DC-2 frame-ancestors）：frame-ancestors 目录页锚
+/// http :8000——connect-src/style-src 同先例。目录页显式嵌 `http://www1…:8081`
+/// 跨源子帧（helper CROSSORIGIN_ORIGIN = `http://{{domains[www1]}}:{{ports[http][1]}}`
+/// 形态，runner 默认 https 锚下先吃 shim mixed-content 门——blocked 脸 error 臂
+/// zero 门查零 SPV、allowed 脸 about:blank 轮询假信号）；:8000 锚下混合门退出，
+/// 且 `{{location[scheme]}}://{{location[host]}}`（SAMEORIGIN_ORIGIN 替换值）与
+/// 页锚 origin 全等，frame-ancestors 'self'/'none' 判定同口。
+fn csp_frame_ancestors_case_uses_http_page(case_name: &str) -> bool {
+    case_name.starts_with("content-security-policy/frame-ancestors/")
+}
+
 /// net-api 六 corpus 共用运行面筛减规则（fetch 脚本头注释同域，双保险）：
 /// - `*/resources/`（helper 资产——fetch/api/resources、xhr/resources、url/resources、
 ///   eventsource/resources、streams/resources 等，META script / inline 消费不按案跑）
@@ -7440,6 +7451,7 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         || security_gen_case_uses_http_page(case_name)
         || csp_connect_src_case_uses_http_page(case_name)
         || csp_style_src_case_uses_http_page(case_name)
+        || csp_frame_ancestors_case_uses_http_page(case_name)
         || navigator_secure_context_case_uses_http_page(case_name)
         || self_origin_case_uses_http_page(case_name)
         || timing_case_uses_http_page(case_name)
@@ -7492,6 +7504,11 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
     } else if csp_style_src_case_uses_http_page(case_name) {
         // 刀rpcsp-ss3：style-src 目录 :8000 锚——www1 判据 URL 与 http 页面非
         // mixed，style-src 门接管（谓词注释见 csp_style_src_case_uses_http_page）。
+        "wpt.test:8000"
+    } else if csp_frame_ancestors_case_uses_http_page(case_name) {
+        // 刀fa：frame-ancestors 目录 :8000 锚——www1:8081 跨源子帧与 http 页面
+        // 非 mixed，SAMEORIGIN_ORIGIN 替换值与页锚 origin 同口（谓词注释见
+        // csp_frame_ancestors_case_uses_http_page）。
         "wpt.test:8000"
     } else if net_api_case_uses_http_page(case_name)
         || origin_api_case_uses_http_page(case_name)
@@ -11992,9 +12009,16 @@ pub(crate) fn wpt_static_resource_headers(path: &str) -> Vec<(String, String)> {
 ///（pipe 首项胜出）由调用方去重保首项承接。reftest 通道 CSS 侧已有独立 sidecar
 /// 读取（resources.rs charset determination）。
 pub(crate) fn wpt_sidecar_headers(root: &Path, path: &str) -> Vec<(String, String)> {
+    // 刀fa（wptfyi-network frame-ancestors）：`.sub.headers` 变体回退（刀㊻ s10k47
+    // inject_csp_sidecar_meta 同款——上游 `.sub.html` 页 sidecar 命名
+    // `{page}.sub.headers`，`{page}.headers` 无文件；此前 fetch 通道只查 `.headers`
+    // → frame-ancestors.sub.html 帧响应恒无 CSP 头 → 同源 block 面门不触）。
     let bytes = match std::fs::read(root.join(format!("{path}.headers"))) {
         Ok(bytes) => bytes,
-        Err(_) => return Vec::new(),
+        Err(_) => match std::fs::read(root.join(format!("{path}.sub.headers"))) {
+            Ok(bytes) => bytes,
+            Err(_) => return Vec::new(),
+        },
     };
     let text = String::from_utf8_lossy(&bytes);
     text.lines()
@@ -13811,6 +13835,20 @@ fn inject_harness_script_before_page_scripts(source: &str, harness: &str) -> Str
 /// 前的原始 case html 嗅探**——harness 前导插在 `<head>` 后，会把首 1024 字符
 /// 窗内的 meta 挤出 prescan 窗。
 pub(crate) fn inline_local_scripts(html: &str, wpt_root: &Path, case_path: &str, doc_encoding: Option<&str>) -> String {
+    inline_local_scripts_with_anchor(html, wpt_root, case_path, doc_encoding, None)
+}
+
+/// 刀fa3：dispatch serve 通道变体——`req_anchor` = 被服务页自身的请求锚
+///（scheme, authority）。`.sub.js` 内联臂的 location token 替换按 **请求 URL**
+/// 上下文取值（上游 wptserve per-request templater 语义）；None（顶页预
+/// 处理/单测）回落 [`testharness_page_anchor`] 页锚，行为不变。
+pub(crate) fn inline_local_scripts_with_anchor(
+    html: &str,
+    wpt_root: &Path,
+    case_path: &str,
+    doc_encoding: Option<&str>,
+    req_anchor: Option<(&str, &str)>,
+) -> String {
     // case 所在目录（相对 wpt_root），如 "dom/nodes"。
     let case_dir = case_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
     // s356：文档基 URL 预扫（spec document base URL——首个**带非空 href** 的 base
@@ -14003,7 +14041,29 @@ pub(crate) fn inline_local_scripts(html: &str, wpt_root: &Path, case_path: &str,
                     // 本臂对齐静态内联面）。替换源=脚本自身 src 查询（wptserve 每请求
                     // 语义），残留占位符 → 空串（上游缺参语义，同 helper）。
                     let c = if combined.ends_with(".sub.js") || pipe_sub {
-                        wpt_apply_get_query_substitutions(apply_wpt_substitutions(&c), src_query)
+                        // 刀fa（wptfyi-network frame-ancestors）：location token 页上下文
+                        // 层补齐——apply_wpt_substitutions 静态表无 {{location[...]}}
+                        //（页上下文层在 apply_wpt_substitutions_for_page，:5219 旧注
+                        // 「helper 无 location 消费面」已被 frame-ancestors-test.sub.js
+                        // 推翻：SAMEORIGIN_ORIGIN = `{{location[scheme]}}://{{location[host]}}`
+                        // 字面残留 → iframe src 相对化拼进页路径 → 404 无 CSP 头 →
+                        // 同源 block 面恒 F）。wptserve templater `location` = 被服务
+                        // 资源请求 URL——.sub.js 相对 src 同源交付，scheme/authority
+                        // 与页锚同口（testharness_page_anchor 同一判定源）、path 取
+                        // 脚本自身路径。非 .sub/pipe 文件替换为 no-op 不触及。
+                        // 刀fa3：fetch 通道（dispatch serve 侧）subframe 页的锚 =
+                        // **请求自身** scheme/authority（上游 per-request 语义——
+                        // 中页 `support/frame-in-frame.sub.html` 服务于 www1:8081 时
+                        // 其 helper 的 SAMEORIGIN_ORIGIN 是 www1:8081；页锚谓词
+                        // testharness_page_anchor 只知顶页 case 名，中页路径经谓词
+                        // 命中同族 http 锚 → authority 恒 wpt.test:8000 → child=same
+                        // 面 inner src 误落顶页 origin＝嵌套 verdict 全假面根因）。
+                        let (page_scheme, page_authority) =
+                            req_anchor.unwrap_or_else(|| testharness_page_anchor(case_path));
+                        wpt_apply_get_query_substitutions(
+                            apply_wpt_substitutions_for_page(&c, page_scheme, page_authority, &format!("/{combined}")),
+                            src_query,
+                        )
                     } else {
                         c
                     };

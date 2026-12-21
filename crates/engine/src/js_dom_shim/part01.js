@@ -6695,6 +6695,62 @@
     // ＝活跃文档取回外发值——swap-origin 案 hop2 重算 origin/omitted 断言面）。
     return [cur, w, (_rp4Pol && _rp4Moved) ? String(_rp4Ref) : undefined];
   }
+  // 刀fa（wptfyi-network DC-2 frame-ancestors）：blocked 帧窗工厂——frame-ancestors
+  // 阻止的子文档呈现空形（真浏览器空错误页 + opaque origin）：location/document
+  // 读取恒 SecurityError（跨源 WindowProxy [[Get]] 门形；blocked 帧 origin 为
+  // unique，同源读取同拒），不建文档树、不跑子帧脚本。父页判据（helper
+  // pollForLoadCompletion 10ms 轮询臂）经 location 抛错走「blocked」分支。
+  // https://www.w3.org/TR/CSP3/#directive-frame-ancestors
+  function _zwMakeBlockedFrameWinFA() {
+    var w = { dispatchEvent: function () { return true; } };
+    var _faDeny = function () {
+      throw new (globalThis.DOMException || Error)(
+        'Blocked a frame with origin "null" from accessing a cross-origin frame.', 'SecurityError');
+    };
+    try {
+      Object.defineProperty(w, 'location', { get: _faDeny, set: _faDeny, configurable: true });
+      Object.defineProperty(w, 'document', { get: _faDeny, configurable: true });
+    } catch (_eFaWin) {}
+    return w;
+  }
+  // 刀fa3：嵌入方祖先链 URL 收集（finish 现场）——近端至远端沿 **宿主文档链**：
+  // entry._zwFrameEl（装载入口前置 stamp，gate 先于装载返回故走 flags.__zwFrameEl）
+  // → ownerDocument（帧宿主 doc，_zwURL 章）→ doc._zwOwnerFrameKey（finish 建 doc
+  // 时落）→ 宿主 entry → 宿主 _zwFrameEl → 递归上溯；非帧 doc（顶页）无章即止，
+  // 尾补顶层页 href（_zwCurrentHref）。中页缺席＝旧 win 章链（flags.__zwParentWin
+  // 只记装载发起方、child-doc 语境捕获回落顶页）根因。sandboxed 宿主帧段落字面
+  // 'null'（opaque origin 载体：宿主 verdict `Origin::parse` 失败 → 该段永不匹配，
+  // spec frame-ancestors 对 opaque 祖先仅 '*' 语义放行——语料无 sandbox×star 面，
+  // 近似按恒拒收口）。
+  // https://w3c.github.io/webappsec-csp/#directive-frame-ancestors
+  function _zwCollectAncestorOriginsFA(entry) {
+    var out = [];
+    var el = null;
+    try { el = (entry && entry._zwFrameEl) || (entry && entry.flags && entry.flags.__zwFrameEl) || null; } catch (_eFaE) { el = null; }
+    var d = null;
+    try { d = el ? (el.ownerDocument || null) : null; } catch (_eFaO) { d = null; }
+    var guard = 0;
+    while (d && guard++ < 16) {
+      var k = null;
+      try { k = d._zwOwnerFrameKey || null; } catch (_eFaK) { k = null; }
+      var pe = (k && typeof _iframeDocCache !== 'undefined') ? _iframeDocCache[k] : null;
+      var pEl = null;
+      try { pEl = pe ? ((pe._zwFrameEl || (pe.flags && pe.flags.__zwFrameEl)) || null) : null; } catch (_eFaP) { pEl = null; }
+      try {
+        if (pe && pe.flags && pe.flags.sandboxed) {
+          out.push('null');
+        } else if (d._zwURL) {
+          out.push(String(d._zwURL));
+        }
+      } catch (_eFaD) {}
+      try { d = pEl ? (pEl.ownerDocument || null) : null; } catch (_eFaO2) { d = null; }
+    }
+    try {
+      var top = _zwCurrentHref();
+      if (top && out.indexOf(String(top)) === -1) out.push(String(top));
+    } catch (_eFaT) {}
+    return out;
+  }
   function _zwFinishIframeEntry(entry, frameKey, url, wire) {
     if (!entry || entry.state === 'done' || entry.state === 'error') return;
     try {
@@ -6721,6 +6777,9 @@
       // container：网络交付不继承父容器——刀㊹b CSP 帧落册同判）。
       //   https://w3c.github.io/webappsec-referrer-policy/#parse-referrer-policy-from-header
       var _zwFrameRpRaw = '';
+      // 刀fa：帧响应 CSP 头原文槽（大小写不敏感取首值——sidecar 头 wire，runner
+      // 已做 GET 查询替换；frame-ancestors 门消费）。
+      var _zwFrameCspRaw = '';
       if (parts.length > 2) {
         var hdrs360 = String(parts[2] || '').split('\x1e');
         for (var h360 = 0; h360 + 1 < hdrs360.length; h360 += 2) {
@@ -6732,7 +6791,38 @@
             _zwFrameCt = _zwWireUnescape(hdrs360[h360 + 1]);
           } else if (String(hdrs360[h360]).toLowerCase() === 'referrer-policy' && !_zwFrameRpRaw) {
             _zwFrameRpRaw = _zwWireUnescape(hdrs360[h360 + 1]);
+          } else if (String(hdrs360[h360]).toLowerCase() === 'content-security-policy' && !_zwFrameCspRaw) {
+            _zwFrameCspRaw = _zwWireUnescape(hdrs360[h360 + 1]);
           }
+        }
+      }
+      // 刀fa（wptfyi-network DC-2 frame-ancestors）：帧装载门——子响应 CSP 含
+      // frame-ancestors 且嵌入方祖先链无一匹配 → 阻止装载（spec frame-ancestors
+      // navigation response 步）。blocked：子文档换空形窗（opaque origin 近似，
+      // _zwMakeBlockedFrameWinFA——location/document 恒 SecurityError）、不建文档
+      // 树、不跑子帧脚本、不派 SPV（frame-ancestors 无 violation 事件面，none-block
+      // 父页判据明设 assert_unreached 门）；state done + settle 面 flush + load 照常
+      //（spec blocked 帧仍派 load；父页判据走 10ms 轮询臂现读）。本地 scheme
+      //（about:/data:/blob:/javascript:）继承父政策容器（刀㊹b 同判），不落本门。
+      // 宿主回调 `__zwCspFrameCheck`：子政策即席解析 + 任一祖先允许即放行。
+      // https://www.w3.org/TR/CSP3/#directive-frame-ancestors
+      if (_zwFrameCspRaw && !/^(about|data|blob|javascript):/i.test(String(effectiveUrl || url))
+          && typeof globalThis.__zwCspFrameCheck === 'function') {
+        var _zwFaBlocked = false;
+        try {
+          _zwFaBlocked = globalThis.__zwCspFrameCheck(
+            _zwFrameCspRaw, String(effectiveUrl || url),
+            _zwCollectAncestorOriginsFA(entry).join('\x1f'),
+            (entry.flags && entry.flags.sandboxed) ? '1' : '0') === '1';
+        } catch (_eFaChk) {}
+        if (_zwFaBlocked) {
+          entry.doc = null;
+          entry.win = _zwMakeBlockedFrameWinFA();
+          entry.state = 'done';
+          entry.url = 'about:blank';
+          try { entry.win.dispatchEvent(new Event('load')); } catch (_eFaL) {}
+          _zwFlushIframeSettledCallbacks(entry);
+          return;
         }
       }
       // html-syntax（2026-10-20）：iframe 子文档编码面——`__zw_bytes:` wire（R3021，
@@ -6820,6 +6910,8 @@
       // `_zwDataHtml43` 同源判别）传 fullDoc——文档级树构建见 part05
       // _zwMakeIframeDoc 尾段（html5lib url-flavor 族 serializeTree 数据源）。
       entry.doc = _zwMakeIframeDoc(kind, body, _zwFrameCharset, entry._zwDataHtml43 === true);
+      // 刀fa3：doc → 宿主帧 entry 反查章（祖先链收集沿 doc 链上溯的拓扑通道）。
+      try { entry.doc._zwOwnerFrameKey = String(frameKey || ''); } catch (_eFaOwk) {}
       // 刀㊹b（wptfyi-dom s10k44b）face P：**网络交付帧 = 自有政策容器**——
       // spec CSP §policy-containers：本地 scheme（about:srcdoc/data:/blob:）继承
       // 父容器，网络交付自取自家 delivery。finish 管线被 srcdoc/data:/blob: 先截
@@ -7252,6 +7344,15 @@
     var present = false;
     try {
       var frame = _proxyCache[frameKey] || null;
+      // 刀fa3：plain 帧分支——工厂产物（无 sel/handle）不入 _proxyCache，sandbox
+      // 属性走 reload 前置元素章（flags.__zwFrameEl）本地反射读
+      //（injectIFrame `iframe.sandbox = 'allow-scripts'` 面——wired-only 读取使
+      // sandboxed 帧恒漏标）。
+      if (!frame && flags && flags.__zwFrameEl && flags.__zwFrameEl.getAttribute) {
+        var _sfRaw = null;
+        try { _sfRaw = flags.__zwFrameEl.getAttribute('sandbox'); } catch (_eSbPlain) { _sfRaw = null; }
+        if (_sfRaw != null) { present = true; raw = String(_sfRaw); }
+      }
       if (frame && frame.__zwHandle && typeof __zw_get_attr_handle === 'function') {
         present = typeof __zw_has_attr_handle === 'function' && __zw_has_attr_handle(frame.__zwHandle, 'sandbox') === '1';
         raw = __zw_get_attr_handle(frame.__zwHandle, 'sandbox') || '';
@@ -8522,6 +8623,8 @@
         _zwNestedDepth: depth | 0 };
       _iframeDocCache[nestedKey] = nestedEntry;
       try { f.__zwNestedEntry = nestedEntry; } catch (_eS7stamp) {}
+      // 刀fa3：S7 静态嵌套帧的宿主元素前置章（祖先链收集 doc 链锚，同 reload 臂）。
+      try { nestedEntry._zwFrameEl = f; } catch (_eS7faEl) {}
       if (srcdocS7 != null) {
         _zwFinishIframeEntry(nestedEntry, nestedKey, 'about:srcdoc',
           '200\x1fOK\x1fcontent-type\x1etext/html\x1e\x1f' + String(srcdocS7));
@@ -8628,10 +8731,37 @@
         _rptag2Flags.__zwParentWin = ('__zwActiveIframeWin' in globalThis && globalThis.__zwActiveIframeWin) || null;
       }
     } catch (_eRptag2pw) {}
+    // 刀fa3：装载入口前置元素章——frame-ancestors gate 在 _zwLoadIframeEntry 同步
+    // fetch 的 finish 现场跑（早于本函数返回后的 settle 收口 stamp），祖先链收集
+    // 须在 gate 前可及宿主元素（ownerDocument 链锚）。
+    try { _rptag2Flags.__zwFrameEl = frame; } catch (_eFaPrel) {}
     var entry = _zwLoadIframeEntry(frameKey, nextSrc, _rptag2Flags);
     // 刀120：plain 帧 contentWindow/contentDocument 读面桥——part03 plain 工厂
     // getter 读 __zwNestedEntry 印（与 S7 静态扫描同一印章键）。
     try { if (!frame.__zwHandle && !frame.__zwSelector) frame.__zwNestedEntry = entry; } catch (_ePfs120) {}
+    // 刀fa2（wptfyi-network frame-ancestors）：plain 帧 settle 收口——element
+    // load 派发（_zwStartConnectedIframe 收口体同款：inline scripts 翻转 +
+    // loadedOnce + _zwFrameEl 反查桩 + 元素 load）。wired 帧元素 load 由该臂
+    // 派发；::p 帧此前无收口臂 → helper 元素 load listener（isPoll=false）永不
+    // 触发、poll 臂只能靠 10ms 重臂轮询（工厂 doc 无 readyState 时序）。
+    // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element
+    try {
+      _zwWhenIframeEntrySettled(frameKey, entry, function () {
+        try {
+          var _zwIframeWinFa = frame.contentWindow;
+          if (_zwIframeWinFa && typeof _zwIframeWinFa.__zwRunInlineScripts === 'function') {
+            _zwIframeWinFa.__zwRunInlineScripts();
+          }
+        } catch (_eFaWinFa) {}
+        try { entry.loadedOnce = true; } catch (_eFaLo) {}
+        try { entry._zwFrameEl = frame; } catch (_eFaEl) {}
+        try {
+          frame.dispatchEvent(typeof globalThis.__zwMakeTrustedEvent === 'function'
+            ? globalThis.__zwMakeTrustedEvent('load')
+            : new globalThis.Event('load', { __zwTrusted: true }));
+        } catch (_eFaLd) {}
+      });
+    } catch (_eFaSettle) {}
     // 刀68（wptfyi-dom s10k81）：导航换 win 的 named access backing 残留清理。
     // R139 lazy 注册以**当时 entry.win** 为值——srcdoc/src 导航在预读物化后到达
     // 时（WPT window-named-properties Ghost 案时序：Static 案读 window['bar']

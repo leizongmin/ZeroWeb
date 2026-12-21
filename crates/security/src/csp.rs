@@ -745,7 +745,23 @@ impl ContentSecurityPolicy {
     ///
     /// 对应 `frame-ancestors` 指令，限制哪些源可以把此页面嵌入 iframe/frame。
     /// `embedder_origin` 为嵌入方的源。
+    ///
+    /// 刀fa：委托给 [`Self::is_frame_ancestor_allowed_for`]，子文档源取嵌入方
+    /// 自身（'self' 简单允许的退化形，两语义在 child==embedder 时恒等）。
     pub fn is_frame_ancestor_allowed(&self, embedder_origin: &Origin) -> bool {
+        self.is_frame_ancestor_allowed_for(embedder_origin, embedder_origin)
+    }
+
+    /// 检查页面是否可以被嵌入（frame-ancestors），含子文档源比对。
+    ///
+    /// 刀fa 扩展语义（CSP3 frame-ancestors navigation response 步）：'self' 按
+    /// 「嵌入方 origin == 子文档 origin」全等判定（'self' 即子文档自身 origin）；
+    /// host-source 源值忽略 path——含非空 path 的源恒不匹配（CSP3 步 6.2/6.3，
+    /// https://issues.chromium.org/issues/40779556#comment12）；scheme 缺省的
+    /// host-source 按子文档 scheme 补全。'none'/'*' 语义不变，不回退 default-src。
+    /// `embedder_origin` 为嵌入方的源，`child_origin` 为被嵌子文档的源。
+    /// https://www.w3.org/TR/CSP3/#directive-frame-ancestors
+    pub fn is_frame_ancestor_allowed_for(&self, embedder_origin: &Origin, child_origin: &Origin) -> bool {
         let directive = self.find_directive_index("frame-ancestors");
         let Some(directive) = directive else {
             // frame-ancestors 不回退到 default-src
@@ -765,24 +781,19 @@ impl ContentSecurityPolicy {
             return true;
         }
 
-        if values.iter().any(|v| v == "'self'") {
-            // frame-ancestors 'self' — 对于自身嵌入需要文档源，此处简单允许
-            return true;
-        }
-
-        // 检查源字符串匹配
-        let origin_str = format!(
-            "{}://{}",
-            embedder_origin.scheme,
-            if (embedder_origin.port == 80 && embedder_origin.scheme == "http")
-                || (embedder_origin.port == 443 && embedder_origin.scheme == "https")
-            {
-                embedder_origin.host.clone()
-            } else {
-                format!("{}:{}", embedder_origin.host, embedder_origin.port)
+        let embedder_key = frame_ancestor_origin_key(embedder_origin);
+        let child_key = frame_ancestor_origin_key(child_origin);
+        for value in values {
+            if value == "'self'" && embedder_key == child_key {
+                return true;
             }
-        );
-        values.iter().any(|v| v == &origin_str)
+            if let Some(source_key) = frame_ancestor_source_key(value, &child_origin.scheme)
+                && source_key == embedder_key
+            {
+                return true;
+            }
+        }
+        false
     }
 
     /// 检查导航目标是否允许（navigate-to）。
@@ -1251,6 +1262,47 @@ impl ContentSecurityPolicy {
         self.find_directive("report-to")
             .and_then(|d| d.values.first().map(|s| s.as_str()))
     }
+}
+
+/// frame-ancestors 源比对键（刀fa）：origin 序列化——默认端口剥除，与策略源值
+/// 归一（[`frame_ancestor_source_key`]）同口。
+fn frame_ancestor_origin_key(origin: &Origin) -> String {
+    let default_port =
+        (origin.port == 80 && origin.scheme == "http") || (origin.port == 443 && origin.scheme == "https");
+    if default_port {
+        format!("{}://{}", origin.scheme, origin.host)
+    } else {
+        format!("{}://{}:{}", origin.scheme, origin.host, origin.port)
+    }
+}
+
+/// frame-ancestors 策略源值归一（刀fa）：host-source 源值 → 比对键。
+/// scheme 缺省按子文档 scheme 补全；authority 取 host[:port]——含非空 path 的
+/// 源恒不匹配（CSP3 步 6.2/6.3），故剥出空 authority 即返 None。默认端口剥除
+/// 与 [`frame_ancestor_origin_key`] 同口。`*` 通配主机/端口源（`http://*:*` 等）
+/// 不在本归一面（FIXME: 通配 host-source 匹配未建，恒不匹配偏保守）。
+fn frame_ancestor_source_key(value: &str, child_scheme: &str) -> Option<String> {
+    let (scheme, authority) = match value.split_once("://") {
+        Some((scheme, rest)) => (scheme, rest),
+        None => (child_scheme, value),
+    };
+    let authority = authority.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() {
+        return None;
+    }
+    let authority = match authority.rsplit_once(':') {
+        Some((host, port)) => {
+            let port_num = port.parse::<u16>().ok()?;
+            let is_default = (scheme == "http" && port_num == 80) || (scheme == "https" && port_num == 443);
+            if is_default {
+                host.to_string()
+            } else {
+                format!("{host}:{port_num}")
+            }
+        }
+        None => authority.to_string(),
+    };
+    Some(format!("{scheme}://{authority}"))
 }
 
 /// Report-Only CSP — 仅报告不阻止。
