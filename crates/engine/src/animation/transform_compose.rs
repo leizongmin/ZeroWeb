@@ -993,6 +993,7 @@ fn compose_perspective_origin(u: &str, v: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f64::consts::FRAC_1_SQRT_2;
 
     fn compose(acc: bool, name: &str, u: &str, v: &str) -> Option<String> {
         compose_transform_property(
@@ -1029,7 +1030,7 @@ mod tests {
             [1.0, 1.0, 0.0, 1.0, 0.0, 0.0],  // skewX(45) = matrix(1,0,tan,1)
             [1.0, 0.0, 1.0, 1.0, 0.0, 0.0],  // skewY(45) = matrix(1,tan,0,1)
             [0.0, 1.0, -1.0, 0.0, 0.0, 0.0], // rotate(90)
-            [0.707_106_8, -0.707_106_8, 0.707_106_8, 0.707_106_8, 0.0, 0.0], // rotate(-45)
+            [FRAC_1_SQRT_2, -FRAC_1_SQRT_2, FRAC_1_SQRT_2, FRAC_1_SQRT_2, 0.0, 0.0], // rotate(-45)
         ] {
             let (t, s0, s1, k) = mat2_decompose(m).unwrap();
             let r = mat2_recompose(t, s0, s1, k);
