@@ -10639,6 +10639,37 @@
     return new Promise(function (preResolve) {
       var settlePre = function (preWire) {
         delete globalThis.__zw_pending[p.id];
+        // 刀rpcsp-cs（wptfyi-network connect-src 分片）：preflight 腿 CSP 阻止臂——
+        // 跨源自定义头请求的 OPTIONS 预检被 connect-src 门阻止时，宿主 wire 携带
+        // 违规三字段（\u001f 四段打包同主臂），主请求臂 settleFetch 看不到该
+        // wire（预检失败即中止主腿）＝违规事件缺失（zzprobe 定谳：OPTIONS 预检
+        // wire `__zw_fetch_error:csp-connect-src-blocked` 而页面 viol=[]——
+        // connect-src-eventsource/blockeduri 臂「Logging timeout」假红根因）。
+        // 同臂即派（setTimeout(0) FIFO 先于本 reject 引出的测试页 await 链
+        // 后续定时器——一 tick 窗口内事件齐备）；纯 CORS 失败（无 tag）零派发。
+        //   https://w3c.github.io/webappsec-csp/#report-violation
+        if (typeof preWire === 'string' &&
+            (preWire.indexOf('__zw_fetch_error:csp-connect-src-blocked') === 0 ||
+             preWire.indexOf('__zw_fetch_error:csp-script-src-blocked') === 0) &&
+            typeof globalThis.__zw_dispatch_securitypolicyviolation === 'function') {
+          var _cspSegP = preWire.slice('__zw_fetch_error:'.length).split('\u001f');
+          setTimeout(function () {
+            try {
+              var duP = '';
+              try {
+                duP = String(globalThis.document && globalThis.document.documentURI || '');
+              } catch (_eDuP) {}
+              globalThis.__zw_dispatch_securitypolicyviolation({
+                documentURI: duP,
+                effectiveDirective: _cspSegP[1] || 'connect-src',
+                violatedDirective: _cspSegP[1] || 'connect-src',
+                originalPolicy: _cspSegP[2] || '',
+                blockedURI: _cspSegP[3] || '',
+                disposition: 'enforce'
+              });
+            } catch (_eCspP) {}
+          }, 0);
+        }
         var preResp = _makeResponseFromWire(preWire);
         var preJudge = _zwPreflightJudgeOk(preResp, p.preDocOrigin, p.opaqueOrigin,
           p.credentials, p.method, p.preNames);

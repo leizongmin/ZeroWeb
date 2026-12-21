@@ -712,13 +712,18 @@ pub(crate) fn route_preflight(
 /// 非 GET/OPTIONS 兜底门谓词——inspect-headers.py 豁免（方法无关回显端点经
 /// 下一臂承接），security-features 子资源族豁免（上游 wptserve 端点无方法门，
 /// sendBeacon 判据流 POST empty.py 需经 respond() stash 判据；mixed gen 语料
-/// beacon 面；clean 无前导斜杠——dispatch 归一后形态），其余端点非
+/// beacon 面；clean 无前导斜杠——dispatch 归一后形态），common/redirect.py
+/// 豁免（上游 wptserve handler 方法无关——任意方法读 ?location= 回 302；
+/// wptfyi-network connect-src beacon-redirect 语料 POST 判据流：首跳 302 →
+/// www1 落点 connect-src 门阻止 → violation；注册表序本谓词先于本臂，非豁免
+/// 即 method gate 假拒＝302 缺席违规缺事件），其余端点非
 /// GET/OPTIONS 请求兜底拒绝（原 405 门原条件）。
 pub(crate) fn pred_method_gate_non_get(clean: &str, req: &zero_engine::fetch_bridge::FetchRequest) -> bool {
     req.method != "GET"
         && req.method != "OPTIONS"
         && !clean.ends_with("/inspect-headers.py")
         && !clean.starts_with("common/security-features/subresource/")
+        && clean != "common/redirect.py"
 }
 
 /// OPTIONS 兜底 preflight 谓词——无 OPTIONS 分支端点的统一 200 空 preflight

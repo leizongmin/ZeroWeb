@@ -35,6 +35,11 @@ pub(crate) fn route_common_redirect(
     .split('&')
     .find_map(|kv| kv.strip_prefix("location="))
     .unwrap_or("")
+    // trim：语料 `location= http://…`（WebKit 转换页 location= 后带空格——
+    // connect-src-eventsource-redirect-to-blocked 面）——上游 wptserve 原样入
+    // Location 头、HTTP 解析侧剥 OWS，等效点即取值 trim；不剥则相对臂拼出
+    // `origin+␣+target` 垃圾 Location＝跨源落点被吞（CSP 违规缺事件假红）。
+    .trim()
     .to_string();
     let final_url = if loc.starts_with("http://") || loc.starts_with("https://") {
         loc

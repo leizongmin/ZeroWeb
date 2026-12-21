@@ -34475,10 +34475,17 @@
       var DE = (typeof globalThis.DOMException === 'function') ? globalThis.DOMException : DOMException;
       throw new DE('Invalid URL', 'SyntaxError');
     }
-    this.url = resolved.href;
+    // 刀rpcsp-es（wptfyi-network connect-src 分片）：url/readyState/withCredentials
+    // 落内部槽——k123 成员挂载（part18-exclude-idl TARGETS 含 EventSource）按 idl 表
+    // 给原型装只读 accessor（set: undefined），构造器 own 直写在 sloppy 下静默
+    // no-op（（十三）判例同形），公开读走 accessor 桩缺省（''/0/false）——connect()
+    // 读 self.url 得空串 fetch("") 假红（zzprobe 定谳：calls=[""]）。内部槽为真源，
+    // 公开面由 part06 刀rpcsp-es accessor 读槽；连接状态机三写点同迁。
+    //   https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource-url
+    this._zwUrl = resolved.href;
     this._origin = resolved.origin; // MessageEvent.origin = 连接 URL origin 的序列化（§9.2.7 dispatch）
-    this.readyState = EventSource.CONNECTING;
-    this.withCredentials = !!(options && options.withCredentials);
+    this._zwReadyState = EventSource.CONNECTING;
+    this._zwWithCredentials = !!(options && options.withCredentials);
     // 刀135：onopen/onmessage/onerror own 槽删位——attr 归原型 accessor
     //（part06 刀135 块；own 数据槽翻 assert_inherits「found on object expected
     // in prototype chain」，内部后备槽 _zwOn* 由 accessor 供）。
@@ -34491,13 +34498,13 @@
     function failConnection() {
       // spec fail the connection：readyState ≠ CLOSED 时置 CLOSED + fire error，之后不再重连。
       if (self._closed) return;
-      self.readyState = EventSource.CLOSED;
+      self._zwReadyState = EventSource.CLOSED; // 刀rpcsp-es：内部槽（k123 accessor 遮蔽面）
       self._dispatch('error', null);
     }
     function reestablish() {
       // spec reestablish the connection：置 CONNECTING + fire error，等重连时间后重连。
       if (self._closed) return;
-      self.readyState = EventSource.CONNECTING;
+      self._zwReadyState = EventSource.CONNECTING; // 刀rpcsp-es：内部槽（k123 accessor 遮蔽面）
       self._dispatch('error', null);
       setTimeout(connect, self._retryMs || 5000);
     }
@@ -34515,7 +34522,7 @@
       var init = { headers: headers };
       // §9.2.2 构造 withCredentials → credentials mode：true → include（跨源携带 cookie/
       // 凭证），否则 same-origin（request-credentials 三案断言面）。
-      init.credentials = self.withCredentials ? 'include' : 'same-origin';
+      init.credentials = self._zwWithCredentials ? 'include' : 'same-origin'; // 刀rpcsp-es：内部槽
       // §9.2.4：Last-Event-ID 于 request header list 内部直设（任意 UTF-8 串）——经
       // __zwInternalHeadersWire 旁路（公共 init.headers 的 ByteString 校验会拒绝 >U+00FF）。
       if (self._lastEventId) {
@@ -34523,7 +34530,7 @@
       }
       var p;
       try {
-        p = fetch(self.url, init);
+        p = fetch(self._zwUrl, init); // 刀rpcsp-es：内部槽（k123 accessor 遮蔽面——self.url 桩读空串）
       } catch (e) {
         failConnection(); // sync throw：连接从未 establish（announce 只可能异步发生）→ fail
         return;
@@ -34546,7 +34553,7 @@
         return resp.text().then(function (text) {
           if (self._closed) return;
           // announce the connection（OPEN + open）
-          self.readyState = EventSource.OPEN;
+          self._zwReadyState = EventSource.OPEN; // 刀rpcsp-es：内部槽（k123 accessor 遮蔽面）
           self._everAnnounced = true;
           self._dispatch('open', null);
           self._process(text);

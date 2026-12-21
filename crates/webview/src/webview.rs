@@ -5305,7 +5305,28 @@ impl WebView {
                     };
                     let abs = resolve_document_url(parent, &spec_eff);
                     let nonce_opt = if nonce.is_empty() { None } else { Some(nonce) };
-                    if let Some(violation) = csp_ctx.check_script(nonce_opt, None, Some(&abs)) {
+                    // 刀rpcsp-cs（wptfyi-network connect-src 分片）：数据模块取回
+                    // destination 非 script——json/text module（`import … with
+                    // {type}`）落 connect-src 治理，script-src 不咨询。旧形一律
+                    // check_script 双向假判：allowed 语料（connect-src 'self' +
+                    // 收紧 script-src 仅 harness URL）dummy.json 被误拦 → import
+                    // TypeError 假拒；blocked 语料（script-src 'self' 放行同源）
+                    // 绕过 connect-src 'none' → import 假 resolve。connect-src
+                    // 命中 → 违规入 connect 共享队列（run 尾 document 站派发——
+                    // 语料 import() 均初轮同步发起，drain 先于测试完成，s92 nonce
+                    // 族同通道先例）→ 返空串 → v8_runtime TypeError 拒绝。
+                    // text 模块 spec 未收编（提案态，shim s249 既支持），CSP 车道
+                    // 同 json（语料判据 text-plain.txt SPV）。css module
+                    // destination style 归 style-src 族，仍走 check_script 旧道。
+                    // FIXME(css-module-csp)：补 style-src 治理分臂。
+                    // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
+                    // https://w3c.github.io/webappsec-csp/#directive-connect-src
+                    let violation = if type_attr == "json" || type_attr == "text" {
+                        csp_ctx.check_connect(&abs)
+                    } else {
+                        csp_ctx.check_script(nonce_opt, None, Some(&abs))
+                    };
+                    if let Some(violation) = violation {
                         if let Ok(mut queue) = import_violations.lock() {
                             queue.push(PendingCspStyleViolation {
                                 effective_directive: violation.effective_directive,

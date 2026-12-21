@@ -9,7 +9,7 @@
       // 刀135：op wrong-this 恒抛（idlharness「calling operation with this = null
       // didn't throw TypeError」断言面——close 非 [LegacyLenientThis]）。
       if (!(this instanceof EventSource)) throw new TypeError('Illegal invocation');
-      this._closed = true; this.readyState = EventSource.CLOSED;
+      this._closed = true; this._zwReadyState = EventSource.CLOSED; // 刀rpcsp-es：内部槽（k123 accessor 遮蔽面）
     },
     addEventListener: function (type, cb) {
       var _lstArr = (this._listeners[type] = this._listeners[type] || []);
@@ -98,6 +98,35 @@
   // 名牌）；**不注册 listener**——_dispatch 对 handler 与 _listeners 各派一次，
   // setter 落 listener 会双派发（现 own 槽语义：仅直读单派）。
   // https://html.spec.whatwg.org/multipage/webappapis.html#event-handlers
+  // 刀rpcsp-es（wptfyi-network connect-src 分片）：url/withCredentials/readyState
+  // 只读 accessor（WebIDL readonly attr——idlharness「setter must be undefined」
+  // ＋assert_inherits 原型链断言面）——真源为构造器/连接状态机写的内部槽
+  // （part05 刀rpcsp-es）。本定义先行占位使 k123 成员挂载走 k125 rewrap 臂
+  //（保形＋wrong-this 品牌门），不再落桩 accessor 缺省臂——桩形（''/0/false）
+  // 曾遮蔽构造器 own 直写＝connect() fetch("") 假红根因。镜像 WebSocket idl 刀
+  //（url/readyState/bufferedAmount getter-only 形，2026-12-20）。
+  //   https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource-url
+  (function () {
+    function _zwEsBrand(t) {
+      if (!(t instanceof EventSource)) throw new TypeError('Illegal invocation');
+      return t;
+    }
+    function _zwEsNamedGet(name, fn) {
+      Object.defineProperty(fn, 'name', { value: name, configurable: true });
+      return fn;
+    }
+    var _zwEsAttrs = [
+      ['url', function () { return _zwEsBrand(this)._zwUrl || ''; }],
+      ['withCredentials', function () { return _zwEsBrand(this)._zwWithCredentials || false; }],
+      ['readyState', function () { return _zwEsBrand(this)._zwReadyState || 0; }],
+    ];
+    for (var _zwEsAi = 0; _zwEsAi < _zwEsAttrs.length; _zwEsAi++) {
+      Object.defineProperty(EventSource.prototype, _zwEsAttrs[_zwEsAi][0], {
+        get: _zwEsNamedGet('get ' + _zwEsAttrs[_zwEsAi][0], _zwEsAttrs[_zwEsAi][1]),
+        set: undefined, enumerable: true, configurable: true,
+      });
+    }
+  })();
   (function () {
     var _k135EsNames = ['open', 'message', 'error'];
     for (var _k135ei = 0; _k135ei < _k135EsNames.length; _k135ei++) {
