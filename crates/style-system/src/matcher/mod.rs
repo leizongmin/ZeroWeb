@@ -2960,6 +2960,7 @@ fn is_property_supported(property: &str, value: &str) -> bool {
         "text-transform" => crate::property::parse_text_transform(trimmed).is_some(),
         "word-break" => crate::property::parse_word_break(trimmed).is_some(),
         "text-autospace" => crate::property::parse_text_autospace(trimmed).is_some(),
+        "text-autospace-size" => crate::property::parse_text_autospace_size(trimmed).is_some(),
         "line-break" => crate::property::parse_line_break(trimmed).is_some(),
         "writing-mode" => crate::property::parse_writing_mode(trimmed).is_some(),
         "text-overflow" => crate::property::parse_text_overflow(trimmed).is_some(),

@@ -6666,6 +6666,31 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // wptfyi-css 刀 k38368（css-text-4 §8 text-autospace 族写门，shim
+    // `_zwNormalizeDeclValue` tas 臂消费）：两属性声明值整值委托宿主
+    // [`tas_decl_normalize`] 单点——非法返 "null" 拒（setProperty 不落库）；
+    // 合法返 canonical 串（autospace 组件重排＋size calc 壳折值）。
+    // https://drafts.csswg.org/css-text-4/#propdef-text-autospace
+    sandbox.register_callback(
+        "__zw_tas_normalize_decl",
+        Box::new(|args: &[String]| -> String {
+            let prop = args.first().map(String::as_str).unwrap_or("");
+            let value = args.get(1).map(String::as_str).unwrap_or("");
+            #[cfg(feature = "v8")]
+            {
+                match tas_decl_normalize(prop, value) {
+                    Some(v) => v,
+                    None => "null".to_string(),
+                }
+            }
+            #[cfg(not(feature = "v8"))]
+            {
+                let _ = (prop, value);
+                "null".to_string()
+            }
+        }),
+    );
+
     // wptfyi-css 刀 KC-3（css-sizing-4 §8 contain-intrinsic-size 族写门，shim
     // `_zwNormalizeDeclValue` cis 臂消费）：五属性声明值整值委托宿主
     // [`cis_decl_normalize`] 单点——非法返 "null" 拒（setProperty 不落库）；
@@ -7464,6 +7489,46 @@ fn cis_split_top_level(value: &str) -> Option<Vec<&str>> {
         tokens.push(&value[s..]);
     }
     Some(tokens)
+}
+
+/// wptfyi-css 刀 k38368：text-autospace 族两属性声明写门＋canonical 序列化
+///（[`__zw_tas_normalize_decl`] 回调体，css-text-4 §8）。合法返 canonical 串
+///（autospace 组件序 alpha→numeric→punctuation＋插入关键字殿后——页 oracle
+/// `"insert ideograph-alpha"`→`"ideograph-alpha insert"`；size `<number>`
+/// calc 形保壳折 6 位小数 `"calc(1 / 7)"`→`"calc(0.142857)"`、裸数原形），
+/// 非法返 None（宿主转 "null" 拒写，ws 臂同语义）。CSS-wide echo 小写
+///（Cascading 4 §7.1-7.4）；var()/env() 原文透传（ws 臂同口径，替换后声明
+/// 路径再校验）。prop 参 camelCase 形折叠 kebab（IDL 写形，grid 臂防御折叠
+/// 同款）。纯函数，无 DOM 状态。
+/// https://drafts.csswg.org/css-text-4/#propdef-text-autospace
+#[cfg(feature = "v8")]
+fn tas_decl_normalize(prop: &str, raw: &str) -> Option<String> {
+    use zero_style_system::property::{
+        parse_text_autospace, parse_text_autospace_size, serialize_text_autospace, serialize_text_autospace_size,
+    };
+    let kebab = camel_to_kebab_name(prop);
+    let core = raw.trim();
+    if core.is_empty() {
+        return Some(String::new());
+    }
+    let lower = core.to_ascii_lowercase();
+    // CSS-wide keyword：echo 小写（Cascading 4 §7.1-7.4，ws 臂同口径）。
+    if matches!(
+        lower.as_str(),
+        "initial" | "inherit" | "unset" | "revert" | "revert-layer"
+    ) {
+        return Some(lower);
+    }
+    // 替换期裁决函数形：原文透传（有效性由 var 替换、apply 通道持有，ws 臂同口径）。
+    if ["var(", "env(", "random("].iter().any(|f| core.contains(f)) {
+        return Some(core.to_string());
+    }
+    match kebab.as_str() {
+        "text-autospace" => parse_text_autospace(&lower).map(|v| serialize_text_autospace(&v)),
+        // size 通道大小写敏感数值原文（`calc(1 / 7)` 原壳串 parse 折值存）。
+        "text-autospace-size" => parse_text_autospace_size(core).map(|v| serialize_text_autospace_size(&v)),
+        _ => None,
+    }
 }
 
 /// js-dom M3 R100：清空 mutation 历史（文档换代——`load_html` 调用；旧页记录在新页无效）。
@@ -9265,5 +9330,103 @@ mod ws_normalize_decl_tests {
             ws_decl_normalize("white-space-trim", "env(ws)").as_deref(),
             Some("env(ws)")
         );
+    }
+}
+
+/// 刀 k38368 K-A：text-autospace / text-autospace-size 声明归一化回调钉测
+/// （shim `_zwNormalizeDeclValue` tas 臂消费）——组件 canonical 重排/插入
+/// 殿后/拒形/css-wide/var() 口径/size 双通道折值。回调体 v8-gated
+/// （[`tas_decl_normalize`] 同门），非 v8 构建不出钉测。
+#[cfg(all(test, feature = "v8"))]
+mod tas_normalize_decl_tests {
+    use super::*;
+
+    #[test]
+    fn tas_normalize_autospace_canonical() {
+        // 组件序重排＋插入关键字殿后（页 oracle）。
+        assert_eq!(
+            tas_decl_normalize("text-autospace", "insert ideograph-alpha").as_deref(),
+            Some("ideograph-alpha insert")
+        );
+        assert_eq!(
+            tas_decl_normalize("text-autospace", "punctuation ideograph-alpha").as_deref(),
+            Some("ideograph-alpha punctuation")
+        );
+        assert_eq!(
+            tas_decl_normalize("text-autospace", "insert punctuation ideograph-alpha ideograph-numeric").as_deref(),
+            Some("ideograph-alpha ideograph-numeric punctuation insert")
+        );
+        // 关键字形 echo＋大小写折叠。
+        assert_eq!(
+            tas_decl_normalize("text-autospace", "NORMAL").as_deref(),
+            Some("normal")
+        );
+        assert_eq!(
+            tas_decl_normalize("text-autospace", "no-autospace").as_deref(),
+            Some("no-autospace")
+        );
+        // 拒形：关键字 × 组件混用 / 未知词元 / 同族重复。
+        assert_eq!(tas_decl_normalize("text-autospace", "normal ideograph-alpha"), None);
+        assert_eq!(tas_decl_normalize("text-autospace", "auto insert"), None);
+        assert_eq!(tas_decl_normalize("text-autospace", "bogus"), None);
+        assert_eq!(
+            tas_decl_normalize("text-autospace", "ideograph-alpha ideograph-alpha"),
+            None
+        );
+    }
+
+    #[test]
+    fn tas_normalize_autospace_size_dual_channel() {
+        // size specified 通道：calc 保壳折 6 位小数（页 oracle）＋裸数原形。
+        assert_eq!(
+            tas_decl_normalize("text-autospace-size", "calc(1 / 7)").as_deref(),
+            Some("calc(0.142857)")
+        );
+        assert_eq!(tas_decl_normalize("text-autospace-size", "0").as_deref(), Some("0"));
+        assert_eq!(
+            tas_decl_normalize("text-autospace-size", "-0.25").as_deref(),
+            Some("-0.25")
+        );
+        // 拒形（页 invalid 矩阵）。
+        for bad in ["normal", "none", "10%", "10px", "calc(1em / 3)"] {
+            assert_eq!(tas_decl_normalize("text-autospace-size", bad), None, "reject {bad}");
+        }
+    }
+
+    #[test]
+    fn tas_normalize_camel_csswide_passthrough() {
+        // camelCase 名折叠 kebab 分派。
+        assert_eq!(
+            tas_decl_normalize("textAutospace", "insert ideograph-alpha").as_deref(),
+            Some("ideograph-alpha insert")
+        );
+        assert_eq!(
+            tas_decl_normalize("textAutospaceSize", "calc(1 / 4)").as_deref(),
+            Some("calc(0.25)")
+        );
+        // CSS-wide echo 小写。
+        assert_eq!(
+            tas_decl_normalize("text-autospace", "INHERIT").as_deref(),
+            Some("inherit")
+        );
+        assert_eq!(
+            tas_decl_normalize("text-autospace-size", "unset").as_deref(),
+            Some("unset")
+        );
+        // var()/env()/random() 原文透传。
+        assert_eq!(
+            tas_decl_normalize("text-autospace", "var(--tas)").as_deref(),
+            Some("var(--tas)")
+        );
+        assert_eq!(
+            tas_decl_normalize("text-autospace-size", "env(tas)").as_deref(),
+            Some("env(tas)")
+        );
+        assert_eq!(
+            tas_decl_normalize("text-autospace", "random(tas)").as_deref(),
+            Some("random(tas)")
+        );
+        // 域外属性名不劫持（交给既有声明通道）。
+        assert_eq!(tas_decl_normalize("color", "red"), None);
     }
 }

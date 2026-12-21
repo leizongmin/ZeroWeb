@@ -700,35 +700,139 @@ pub enum HyphenateCharacterValue {
     Str(String),
 }
 
-/// CSS text-autospace 值（CSS Text 4 §8 自动间距）。
-///
-/// 在表意文字（CJK Han）与字母/数字的类别边界插入 0.125em 间距。
-/// `normal`/`auto` 启用 ideograph-alpha + ideograph-numeric 两者；
-/// `no-autospace` 关闭；`ideograph-alpha`/`ideograph-numeric` 单独启用。
-/// 默认 `NoAutospace`（保守，匹配 ZW 历史行为；显式声明才生效）。
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum TextAutospaceValue {
-    /// normal：ideograph-alpha + ideograph-numeric。
+/// text-autospace 关键字形（css-text-4 §8：normal | no-autospace | auto）。
+/// 与组件形（[`TextAutospaceValue`] 的组件位）互斥——关键字与组件混用整拒。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextAutospaceKeyword {
+    /// normal：ideograph-alpha + ideograph-numeric 全启（css-text-4 初值）。
     Normal,
-    /// auto：实现定义，按 normal 处理。
-    Auto,
     /// no-autospace：关闭自动间距。
     NoAutospace,
+    /// auto：实现定义，按 normal 处理。
+    Auto,
+}
+
+/// text-autospace 插入模式关键字（css-text-4 §8 `<autospace> || insert|replace`）：
+/// insert＝在无间距边界插入，replace＝替换既有间距；两者互斥（`||` 单项组）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextAutospaceInsert {
+    /// insert：无间距边界插入间距。
+    Insert,
+    /// replace：替换既有间距。
+    Replace,
+}
+
+/// CSS text-autospace 值（CSS Text 4 §8 自动间距）。
+///
+/// 文法 `normal | no-autospace | auto | <autospace> || [insert | replace]`、
+/// `<autospace> = [ ideograph-alpha || ideograph-numeric || punctuation ]`——
+/// 组件位（k38368 刀存形扩 punctuation/insert 面，此前五枚举无 punctuation/
+/// insert 槽＝parsing 语料 69F 根因）各族至多一次；关键字形与组件形互斥。
+/// 序列化 canonical 序＝组件 alpha→numeric→punctuation、插入关键字殿后
+/// （[`crate::property::serialize_text_autospace`] 单源）。
+///
+/// 在表意文字（CJK Han）与字母/数字的类别边界插入 0.125em 间距。
+/// 初值 `keyword = Normal`（css-text-4 §8 Initial: normal，k38368 定谳翻转——
+/// 此前 NoAutospace 保守形，页 oracle `initial`→`"normal"`）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextAutospaceValue {
+    /// 关键字形（None＝组件形）。
+    pub keyword: Option<TextAutospaceKeyword>,
     /// ideograph-alpha：表意文字与字母间插入间距。
-    IdeographAlpha,
+    pub ideograph_alpha: bool,
     /// ideograph-numeric：表意文字与数字间插入间距。
-    IdeographNumeric,
+    pub ideograph_numeric: bool,
+    /// punctuation：相邻标点调整（FIXME: 布局臂未实现——`char_autospace_category`
+    /// Other 类不产间距，语料仅文法/串化面；补臂时扩 [`char_autospace_category`]）。
+    pub punctuation: bool,
+    /// 插入模式（None＝未声明）。
+    pub insert: Option<TextAutospaceInsert>,
+}
+
+impl Default for TextAutospaceValue {
+    fn default() -> Self {
+        Self {
+            keyword: Some(TextAutospaceKeyword::Normal),
+            ideograph_alpha: false,
+            ideograph_numeric: false,
+            punctuation: false,
+            insert: None,
+        }
+    }
 }
 
 impl TextAutospaceValue {
-    /// ideograph-alpha 规则是否生效。
-    pub fn ideograph_alpha_active(&self) -> bool {
-        matches!(self, Self::Normal | Self::Auto | Self::IdeographAlpha)
+    /// 关键字形构造器（normal）。
+    pub const fn normal() -> Self {
+        Self {
+            keyword: Some(TextAutospaceKeyword::Normal),
+            ideograph_alpha: false,
+            ideograph_numeric: false,
+            punctuation: false,
+            insert: None,
+        }
     }
 
-    /// ideograph-numeric 规则是否生效。
+    /// 关键字形构造器（auto，按 normal 处理）。
+    pub const fn auto() -> Self {
+        Self {
+            keyword: Some(TextAutospaceKeyword::Auto),
+            ideograph_alpha: false,
+            ideograph_numeric: false,
+            punctuation: false,
+            insert: None,
+        }
+    }
+
+    /// 关键字形构造器（no-autospace，关闭自动间距）。
+    pub const fn no_autospace() -> Self {
+        Self {
+            keyword: Some(TextAutospaceKeyword::NoAutospace),
+            ideograph_alpha: false,
+            ideograph_numeric: false,
+            punctuation: false,
+            insert: None,
+        }
+    }
+
+    /// ideograph-alpha 规则是否生效（关键字 normal/auto 或组件位声明）。
+    pub fn ideograph_alpha_active(&self) -> bool {
+        match self.keyword {
+            Some(TextAutospaceKeyword::Normal | TextAutospaceKeyword::Auto) => true,
+            Some(TextAutospaceKeyword::NoAutospace) => false,
+            None => self.ideograph_alpha,
+        }
+    }
+
+    /// ideograph-numeric 规则是否生效（关键字 normal/auto 或组件位声明）。
     pub fn ideograph_numeric_active(&self) -> bool {
-        matches!(self, Self::Normal | Self::Auto | Self::IdeographNumeric)
+        match self.keyword {
+            Some(TextAutospaceKeyword::Normal | TextAutospaceKeyword::Auto) => true,
+            Some(TextAutospaceKeyword::NoAutospace) => false,
+            None => self.ideograph_numeric,
+        }
+    }
+}
+
+/// text-autospace-size 值（css-text-4 §8：`<number>`，负值合法）。
+/// 声明形存数值＋原始 calc 形（specified 串化保 calc 壳折 6 位小数——
+/// 页 oracle `calc(1 / 7)`→`"calc(0.142857)"`；computed 通道解算裸数
+/// `calc(1 / 4)`→`"0.25"`，双通道分立）。初值 0.125（页 oracle `initial`
+/// →`"0.125"`；0.125em ＝ 自动间距缺省步长）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextAutospaceSizeValue {
+    /// 解算数值（calc 壳折算后的 f64）。
+    pub value: f64,
+    /// 声明形是否 calc 数学形（specified 串化保壳折值；None＝裸数值声明）。
+    pub is_calc: bool,
+}
+
+impl Default for TextAutospaceSizeValue {
+    fn default() -> Self {
+        Self {
+            value: 0.125,
+            is_calc: false,
+        }
     }
 }
 
@@ -2051,6 +2155,8 @@ pub enum PropertyValue {
     LineBreak(LineBreakValue),
     /// text-autospace 值。
     TextAutospace(TextAutospaceValue),
+    /// text-autospace-size 值（css-text-4 §8 `<number>`，k38368）。
+    TextAutospaceSize(TextAutospaceSizeValue),
     /// writing-mode 值。
     WritingMode(WritingModeValue),
     /// text-indent 值。

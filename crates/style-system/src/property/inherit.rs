@@ -220,6 +220,11 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             child.text_autospace = parent.text_autospace;
             true
         }
+        "text-autospace-size" => {
+            // text-autospace-size 是继承属性（CSS Text 4 §8，k38368）。
+            child.text_autospace_size = parent.text_autospace_size;
+            true
+        }
         "line-break" => {
             // line-break 是继承属性（CSS Text 3 §5.3）。
             child.line_break = parent.line_break.clone();
@@ -1390,6 +1395,10 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         }
         "text-autospace" => {
             style.text_autospace = default_style.text_autospace;
+            true
+        }
+        "text-autospace-size" => {
+            style.text_autospace_size = default_style.text_autospace_size;
             true
         }
         "line-break" => {

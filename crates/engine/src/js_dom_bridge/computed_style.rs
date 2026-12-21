@@ -1287,6 +1287,14 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         }
         "text-wrap-mode" => zero_style_system::property::serialize_text_wrap_mode(&style.text_wrap_mode),
         "white-space-trim" => zero_style_system::property::serialize_white_space_trim(&style.white_space_trim),
+        // k38368：text-autospace canonical 串化（css-text-4 §8——组件序
+        // alpha→numeric→punctuation、插入关键字殿后；此前通道零臂＝computed
+        // 页 got ""）。text-autospace-size computed 通道解算裸数（页 oracle
+        // `calc(1 / 4)`→`"0.25"`；specified 壳形走 [`tas_decl_normalize`]）。
+        "text-autospace" => zero_style_system::property::serialize_text_autospace(&style.text_autospace),
+        "text-autospace-size" => {
+            zero_style_system::property::serialize_text_autospace_size_computed(&style.text_autospace_size)
+        }
         "font-weight" => font_weight_str(&style.font_weight),
         "font-style" => font_style_str(&style.font_style),
         "font-stretch" | "font-width" => format_num(style.font_stretch as f64, "%"),

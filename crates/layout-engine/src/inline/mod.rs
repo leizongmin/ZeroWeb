@@ -565,7 +565,11 @@ impl InlineFormattingContext {
             word_break: WordBreakMode::default(),
             line_break: zero_style_system::property::types::LineBreakValue::Auto,
             lang_cj: false,
-            text_autospace: TextAutospaceValue::NoAutospace,
+            // IFC 内部保守缺省 no-autospace（生产链由 ComputedStyle 填充——
+            // inline_finalization with_text_autospace；初值翻转 normal 在
+            // default_impl/registry 单点，此处 Path B 空 styles 回落保持
+            // 历史零间距行为）。
+            text_autospace: TextAutospaceValue::no_autospace(),
             text_indent: 0.0,
             tab_size: DEFAULT_TAB_SIZE,
             tab_size_is_length: false,

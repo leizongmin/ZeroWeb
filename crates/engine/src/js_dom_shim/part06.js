@@ -3693,6 +3693,22 @@
         return /\s*!\s*important\s*$/i.test(raw) ? _wsv + ' !important' : _wsv;
       }
     }
+    // wptfyi-css 刀 k38368（css-text-4 §8 text-autospace 族）：text-autospace/
+    // text-autospace-size 两属性声明门——文法校验 + canonical 序列化整值委托
+    //（ws 臂同型）。autospace 组件序 alpha→numeric→punctuation、插入关键字
+    // 殿后；size `<number>` calc 形保壳折值。非法整值 'null' 拒（此前白名单
+    // 外 raw store 灭 invalid 页 15F＋valid 页 canonical 断言 16F）。回调未
+    // 注册（兜底链）不校验零漂移。
+    // https://drafts.csswg.org/css-text-4/#propdef-text-autospace
+    if (typeof globalThis.__zw_tas_normalize_decl === 'function'
+        && (propName === 'text-autospace' || propName === 'text-autospace-size')) {
+      var _tasCore = raw.replace(/\s*!\s*important\s*$/i, '').trim();
+      if (_tasCore !== '') {
+        var _tas = globalThis.__zw_tas_normalize_decl(propName, _tasCore);
+        if (_tas === 'null') return null;
+        return /\s*!\s*important\s*$/i.test(raw) ? _tas + ' !important' : _tas;
+      }
+    }
     // wptfyi-css 组 F（css-anchor-position anchor 族声明面）：position-anchor/
     // position-visibility/position-try 简写族/anchor-name/anchor-scope 七属性
     // 文法校验 + canonical 序列化整值委托（grid_cssom/position_area G1 单实现

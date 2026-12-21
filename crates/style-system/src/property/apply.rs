@@ -1874,6 +1874,14 @@ pub fn apply_property_value_with_quirks(
                 return true;
             }
         }
+        // k38368（css-text-4 §8 text-autospace-size）：`<number>`（负值合法，
+        // calc 数学形壳折存值）。
+        "text-autospace-size" => {
+            if let Some(v) = parse_text_autospace_size(value) {
+                style.text_autospace_size = v;
+                return true;
+            }
+        }
         "line-break" => {
             if let Some(v) = parse_line_break(value) {
                 style.line_break = v;
@@ -3720,7 +3728,7 @@ static K382_ALL_WRITEGATE_FACE: [u8; 28] = *b"ZW-K382-ALL-WRITEGATE-ARM-01";
 /// （Cascading 4 §7.3 上下文无关）同样放行——例外：`all` 简写文法单关键字独占
 ///（css-cascade-4 §all），白名单内单源裁决。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 138] = [
+    const VALIDATED_PROPERTIES: [&str; 140] = [
         "transform",
         "rotate",
         "scale",
@@ -3742,6 +3750,12 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         "white-space-collapse",
         "text-wrap-mode",
         "white-space-trim",
+        // k38368：text-autospace 组件文法门（css-text-4 §8——关键字形与组件
+        // 形互斥、组件各族至多一次、insert/replace 互斥；此前白名单外放行
+        // raw store＝invalid 页 15F 根因）＋ text-autospace-size `<number>` 门
+        // （单位形 10%/10px 拒收）。分派臂见文末 white-space 臂后。
+        "text-autospace",
+        "text-autospace-size",
         // <time> 族写面文法门（css-transitions-1 §transition-delay-property /
         // §transition-duration-property + css-animations-1 §animation-delay/
         // §animation-duration）——apply_advanced 四臂既存（parse_time_list/
@@ -5275,6 +5289,20 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
             "white-space-collapse" => parse_white_space_collapse(v).is_some(),
             "text-wrap-mode" => parse_text_wrap_mode(v).is_some(),
             _ => parse_white_space_trim(v).is_some(),
+        };
+    }
+    // k38368：text-autospace 组件文法门（css-text-4 §8——关键字形与组件形互斥、
+    // 组件各族至多一次、insert/replace 互斥且至多一次）＋ text-autospace-size
+    // `<number>` 门（calc 数学形合法、单位形整拒）。substitution 函数形放行
+    // store 原文（white-space 臂同口径——有效性 computed 期替换重裁）。
+    // https://drafts.csswg.org/css-text-4/#propdef-text-autospace
+    if matches!(prop.as_str(), "text-autospace" | "text-autospace-size") {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return match prop.as_str() {
+            "text-autospace" => parse_text_autospace(v).is_some(),
+            _ => parse_text_autospace_size(v).is_some(),
         };
     }
     // transform-origin-z（css-transforms-2 §transform-origin：z 分量 `<length>`——

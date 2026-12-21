@@ -279,6 +279,8 @@ pub struct ComputedStyle {
     pub hyphenate_character: HyphenateCharacterValue,
     /// text-autospace 属性（CSS Text 4 §8，表意文字与字母/数字间 0.125em 间距）。
     pub text_autospace: TextAutospaceValue,
+    /// text-autospace-size 属性（CSS Text 4 §8 `<number>`，k38368；初值 0.125）。
+    pub text_autospace_size: TextAutospaceSizeValue,
     /// line-break 属性（CSS Text 3 §5.3，CJK 换行严格度）。
     pub line_break: LineBreakValue,
     /// text-indent 属性。

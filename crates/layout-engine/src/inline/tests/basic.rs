@@ -116,10 +116,22 @@ fn test_r1215_char_autospace_category() {
 #[test]
 fn test_r1215_autospace_gap_for_boundaries() {
     let fs = 40.0;
-    let normal = TextAutospaceValue::Normal;
-    let none = TextAutospaceValue::NoAutospace;
-    let alpha_only = TextAutospaceValue::IdeographAlpha;
-    let numeric_only = TextAutospaceValue::IdeographNumeric;
+    let normal = TextAutospaceValue::normal();
+    let none = TextAutospaceValue::no_autospace();
+    let alpha_only = TextAutospaceValue {
+        keyword: None,
+        ideograph_alpha: true,
+        ideograph_numeric: false,
+        punctuation: false,
+        insert: None,
+    };
+    let numeric_only = TextAutospaceValue {
+        keyword: None,
+        ideograph_alpha: false,
+        ideograph_numeric: true,
+        punctuation: false,
+        insert: None,
+    };
     // ideograph-alpha（Normal 启用）：国→X / X→国 = 5px
     assert!((autospace_gap_for('国', 'X', normal, fs) - 5.0).abs() < 0.01);
     assert!((autospace_gap_for('X', '国', normal, fs) - 5.0).abs() < 0.01);
@@ -145,7 +157,7 @@ fn test_r1215_autospace_gap_for_boundaries() {
 /// XX→国 各插 5px（0.125em@40px）。期望 frag x：国@0, 国@40, XX@85, 国@170。
 #[test]
 fn test_r1215_text_autospace_normal_applies_gaps() {
-    let mut ctx = InlineFormattingContext::new(800.0).with_text_autospace(TextAutospaceValue::Normal);
+    let mut ctx = InlineFormattingContext::new(800.0).with_text_autospace(TextAutospaceValue::normal());
     let runs = vec![TextRun {
         text: "国国XX国".to_string(),
         node_id: NodeId::default(),
@@ -188,7 +200,7 @@ fn test_r1215_text_autospace_normal_applies_gaps() {
 /// R1215：text-autospace: no-autospace（默认）不插间隙——"国国XX国" 连续 1em（R1214 行为不变）。
 #[test]
 fn test_r1215_text_autospace_no_autospace_no_gap() {
-    let mut ctx = InlineFormattingContext::new(800.0).with_text_autospace(TextAutospaceValue::NoAutospace);
+    let mut ctx = InlineFormattingContext::new(800.0).with_text_autospace(TextAutospaceValue::no_autospace());
     let runs = vec![TextRun {
         text: "国国XX国".to_string(),
         node_id: NodeId::default(),

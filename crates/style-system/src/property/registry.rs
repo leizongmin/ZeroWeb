@@ -158,7 +158,10 @@ impl PropertyRegistry {
             "text-justify" => Some(TextJustify(TextJustifyValue::Auto)),
             "hyphenate-limit-chars" => Some(HyphenateLimitChars(HyphenateLimitCharsValue::Auto)),
             "hyphenate-character" => Some(HyphenateCharacter(HyphenateCharacterValue::Auto)),
-            "text-autospace" => Some(TextAutospace(TextAutospaceValue::NoAutospace)),
+            "text-autospace" => Some(TextAutospace(TextAutospaceValue::normal())),
+            // css-text-4 §8 text-autospace-size 初值 0.125（k38368 页 oracle
+            // `initial`→`"0.125"`；0.125em＝自动间距缺省步长）。
+            "text-autospace-size" => Some(TextAutospaceSize(TextAutospaceSizeValue::default())),
             "text-indent" => Some(TextIndent(TextIndentValue::default())),
             "table-layout" => Some(TableLayout(TableLayoutValue::Auto)),
             "caption-side" => Some(CaptionSide(CaptionSideValue::Top)),
@@ -700,6 +703,9 @@ impl PropertyRegistry {
                 | "hyphenate-limit-chars"
                 | "hyphenate-character"
                 | "text-autospace"
+                // k38368：text-autospace-size（css-text-4 §8，Inherited: yes
+                // 同族——inherit.rs 拷/复位臂配套新增）。
+                | "text-autospace-size"
                 // 刀 k38351：fill（SVG2 presentation Inherited: yes——inherit.rs
                 // fill|stroke 拷臂既有，本表补注册即隐式继承循环可达）＋
                 // keyword_extras 继承族三属性（css-color-adjust-1 §forced-color-
@@ -906,6 +912,7 @@ impl PropertyRegistry {
             "vertical-align",
             "word-break",
             "text-autospace",
+            "text-autospace-size",
             "flex-direction",
             "flex-wrap",
             "justify-content",

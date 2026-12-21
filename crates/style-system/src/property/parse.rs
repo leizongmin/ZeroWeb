@@ -1611,33 +1611,136 @@ pub fn parse_hyphenate_character(value: &str) -> Option<HyphenateCharacterValue>
     )))
 }
 
-/// 解析 CSS text-autospace 值（CSS Text 4 §8）。
+/// 解析 CSS text-autospace 值（CSS Text 4 §8，k38368 组件文法刀）。
 ///
-/// 支持单值（normal/auto/no-autospace/ideograph-alpha/ideograph-numeric）；
-/// 空格分隔的 `ideograph-alpha ideograph-numeric` 组合按 `normal` 处理（两者皆启）。
+/// 文法 `normal | no-autospace | auto | <autospace> || [insert | replace]`、
+/// `<autospace> = [ ideograph-alpha || ideograph-numeric || punctuation ]`：
+/// 关键字形与组件形互斥（`"normal ideograph-alpha"` 整拒）；组件各族至多一次
+/// （重复整拒）；insert/replace 互斥且至多一次。组件全缺＋仅插入关键字
+/// （`"insert"` 单独形）——语料无该形，按文法 `<autospace> ||` 双侧可缺省
+/// 受理存空组件（FIXME: 页矩阵无独立插入形用例，如判死改整拒）。
+/// https://drafts.csswg.org/css-text-4/#propdef-text-autospace
 pub fn parse_text_autospace(value: &str) -> Option<TextAutospaceValue> {
     let lower = value.trim().to_ascii_lowercase();
     match lower.as_str() {
-        "normal" => Some(TextAutospaceValue::Normal),
-        "auto" => Some(TextAutospaceValue::Auto),
-        "no-autospace" => Some(TextAutospaceValue::NoAutospace),
-        "ideograph-alpha" => Some(TextAutospaceValue::IdeographAlpha),
-        "ideograph-numeric" => Some(TextAutospaceValue::IdeographNumeric),
-        _ => {
-            // https://drafts.csswg.org/css-text-4/#propdef-text-autospace
-            // Current computed storage can represent the implemented alpha/numeric subset only;
-            // reject unknown or extra tokens instead of substring-matching through them.
-            let mut has_alpha = false;
-            let mut has_numeric = false;
-            for token in lower.split_whitespace() {
-                match token {
-                    "ideograph-alpha" if !has_alpha => has_alpha = true,
-                    "ideograph-numeric" if !has_numeric => has_numeric = true,
-                    _ => return None,
-                }
-            }
-            (has_alpha && has_numeric).then_some(TextAutospaceValue::Normal)
+        "normal" => return Some(TextAutospaceValue::normal()),
+        "auto" => return Some(TextAutospaceValue::auto()),
+        "no-autospace" => return Some(TextAutospaceValue::no_autospace()),
+        _ => {}
+    }
+    let mut out = TextAutospaceValue {
+        keyword: None,
+        ideograph_alpha: false,
+        ideograph_numeric: false,
+        punctuation: false,
+        insert: None,
+    };
+    let mut any = false;
+    for token in lower.split_whitespace() {
+        match token {
+            "ideograph-alpha" if !out.ideograph_alpha => out.ideograph_alpha = true,
+            "ideograph-numeric" if !out.ideograph_numeric => out.ideograph_numeric = true,
+            "punctuation" if !out.punctuation => out.punctuation = true,
+            "insert" if out.insert.is_none() => out.insert = Some(TextAutospaceInsert::Insert),
+            "replace" if out.insert.is_none() => out.insert = Some(TextAutospaceInsert::Replace),
+            _ => return None,
         }
+        any = true;
+    }
+    any.then_some(out)
+}
+
+/// 串化 CSS text-autospace canonical 形（css-text-4 §8，k38368 刀单源）。
+///
+/// 组件序 ideograph-alpha→ideograph-numeric→punctuation（各族至多一次），
+/// 插入关键字殿后（`"insert ideograph-alpha"`→`"ideograph-alpha insert"`，
+/// 页 oracle 实证）；关键字形原样 echo。
+pub fn serialize_text_autospace(v: &TextAutospaceValue) -> String {
+    if let Some(k) = v.keyword {
+        return match k {
+            TextAutospaceKeyword::Normal => "normal".to_string(),
+            TextAutospaceKeyword::NoAutospace => "no-autospace".to_string(),
+            TextAutospaceKeyword::Auto => "auto".to_string(),
+        };
+    }
+    let mut parts: Vec<&str> = Vec::with_capacity(4);
+    if v.ideograph_alpha {
+        parts.push("ideograph-alpha");
+    }
+    if v.ideograph_numeric {
+        parts.push("ideograph-numeric");
+    }
+    if v.punctuation {
+        parts.push("punctuation");
+    }
+    if let Some(i) = v.insert {
+        parts.push(match i {
+            TextAutospaceInsert::Insert => "insert",
+            TextAutospaceInsert::Replace => "replace",
+        });
+    }
+    parts.join(" ")
+}
+
+/// 解析 CSS text-autospace-size 值（css-text-4 §8：`<number>`，负值合法，
+/// calc 数学形合法）。页 oracle 定谳：`normal`/`none`/`10%`/`10px` 整拒。
+/// https://drafts.csswg.org/css-text-4/#propdef-text-autospace-size
+pub fn parse_text_autospace_size(value: &str) -> Option<TextAutospaceSizeValue> {
+    let v = value.trim();
+    if let Ok(n) = v.parse::<f64>() {
+        return n.is_finite().then_some(TextAutospaceSizeValue {
+            value: n,
+            is_calc: false,
+        });
+    }
+    // calc 数学形：number 型别守卫＋解算存值＋calc 壳标记（specified 串化
+    // 折 6 位小数保壳）。NaN/inf 拒（k38359-1 Number 域守卫同口径）。
+    let expr = values::parse_math_function(v)?;
+    values::calc_expr_is_number(&expr)
+        .then(|| values::eval_calc(&expr, None))
+        .flatten()
+        .filter(|n| n.is_finite())
+        .map(|n| TextAutospaceSizeValue {
+            value: n,
+            is_calc: true,
+        })
+}
+
+/// CSS 数值 6 位小数折形（calc specified 串化壳内值——页 oracle
+/// `calc(1 / 7)`→`"calc(0.142857)"`；尾零保留至 6 位截断口径，
+/// `calc(1 / 4)`→`"calc(0.25)"` 剥零。Rust `{:.6}` 四舍五入与
+/// truncate 在 1/7 形一致；负零归零）。
+fn format_autospace_size_calc_inner(n: f64) -> String {
+    let s = format!("{:.6}", n);
+    let s = if s == "-0.000000" { "0.000000".to_string() } else { s };
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// 串化 text-autospace-size specified 通道（cssText echo）：calc 形保壳折值，
+/// 裸数值原形（`"0"`/`"0.5"`/`"-0.25"` echo；k38359-2 hyphenate 双通道分立
+/// 同构——computed 通道解算裸数，见 engine gCS 臂）。
+pub fn serialize_text_autospace_size(v: &TextAutospaceSizeValue) -> String {
+    if v.is_calc {
+        format!("calc({})", format_autospace_size_calc_inner(v.value))
+    } else {
+        format_autospace_size_number(v.value)
+    }
+}
+
+/// 串化 text-autospace-size computed 通道（gCS）：解算裸数（`calc(1 / 4)`
+/// →`"0.25"`，页 oracle；裸数值原形 echo，初值 0.125→`"0.125"`）。
+pub fn serialize_text_autospace_size_computed(v: &TextAutospaceSizeValue) -> String {
+    format_autospace_size_number(v.value)
+}
+
+/// CSS `<number>` 最短形串化（整数剥 `.0`、f64 最短往返；k38359-1 Number
+/// 域同口径——`0`→`"0"`、`0.5`→`"0.5"`、`-0.25`→`"-0.25"`）。
+fn format_autospace_size_number(n: f64) -> String {
+    if n == n.trunc() && n.abs() < 1e15 {
+        format!("{}", n as i64)
+    } else {
+        let s = format!("{}", n);
+        s
     }
 }
 
@@ -3338,6 +3441,178 @@ mod tests {
         assert_eq!(
             fold_legacy_white_space_image(&WhiteSpaceCollapseValue::Discard, &TextWrapModeValue::Wrap),
             WhiteSpaceValue::Normal
+        );
+    }
+
+    // ===== 刀 k38368 K-A：text-autospace / text-autospace-size 组件文法钉测 =====
+
+    fn autospace_components(
+        alpha: bool,
+        numeric: bool,
+        punct: bool,
+        insert: Option<TextAutospaceInsert>,
+    ) -> TextAutospaceValue {
+        TextAutospaceValue {
+            keyword: None,
+            ideograph_alpha: alpha,
+            ideograph_numeric: numeric,
+            punctuation: punct,
+            insert,
+        }
+    }
+
+    #[test]
+    fn parse_text_autospace_keywords_and_components() {
+        assert_eq!(parse_text_autospace("normal"), Some(TextAutospaceValue::normal()));
+        assert_eq!(parse_text_autospace(" auto "), Some(TextAutospaceValue::auto()));
+        assert_eq!(
+            parse_text_autospace("no-autospace"),
+            Some(TextAutospaceValue::no_autospace())
+        );
+        assert_eq!(
+            parse_text_autospace("ideograph-alpha"),
+            Some(autospace_components(true, false, false, None))
+        );
+        // 多组件＋大小写折叠＋空白归一（页 valid 矩阵形）。
+        assert_eq!(
+            parse_text_autospace("Punctuation Ideograph-Alpha Ideograph-Numeric"),
+            Some(autospace_components(true, true, true, None))
+        );
+        // 空串/未知词元/同族重复整拒。
+        assert_eq!(parse_text_autospace(""), None);
+        assert_eq!(parse_text_autospace("   "), None);
+        assert_eq!(parse_text_autospace("ideograph-alpha bogus"), None);
+        assert_eq!(parse_text_autospace("ideograph-alpha ideograph-alpha"), None);
+    }
+
+    #[test]
+    fn parse_text_autospace_insert_replace_and_invalid_matrix() {
+        let ins = parse_text_autospace("insert punctuation ideograph-alpha").unwrap();
+        assert_eq!(ins.insert, Some(TextAutospaceInsert::Insert));
+        let rep = parse_text_autospace("replace ideograph-numeric").unwrap();
+        assert_eq!(rep.insert, Some(TextAutospaceInsert::Replace));
+        // insert/replace 互斥且至多一次。
+        assert_eq!(parse_text_autospace("insert replace"), None);
+        assert_eq!(parse_text_autospace("replace insert ideograph-alpha"), None);
+        // 页 invalid 15 键全量：关键字形 × 组件/插入形混用整拒。
+        for bad in [
+            "punctuation normal",
+            "punctuation normal insert",
+            "insert punctuation normal",
+            "punctuation normal replace",
+            "replace punctuation normal",
+            "normal ideograph-alpha",
+            "normal ideograph-alpha ideograph-numeric",
+            "normal punctuation",
+            "auto ideograph-alpha",
+            "auto ideograph-alpha ideograph-numeric",
+            "auto punctuation",
+            "normal insert",
+            "normal replace",
+            "auto insert",
+            "auto replace",
+        ] {
+            assert_eq!(parse_text_autospace(bad), None, "reject {bad}");
+        }
+    }
+
+    #[test]
+    fn serialize_text_autospace_canonical_order() {
+        // 组件序 alpha→numeric→punctuation、插入关键字殿后（页 oracle 双向往返）。
+        let cases = [
+            ("punctuation ideograph-alpha", "ideograph-alpha punctuation"),
+            (
+                "punctuation ideograph-alpha ideograph-numeric",
+                "ideograph-alpha ideograph-numeric punctuation",
+            ),
+            ("insert ideograph-alpha", "ideograph-alpha insert"),
+            (
+                "insert punctuation ideograph-alpha ideograph-numeric",
+                "ideograph-alpha ideograph-numeric punctuation insert",
+            ),
+            (
+                "replace punctuation ideograph-alpha",
+                "ideograph-alpha punctuation replace",
+            ),
+        ];
+        for (raw, want) in cases {
+            let v = parse_text_autospace(raw).unwrap();
+            assert_eq!(serialize_text_autospace(&v), want, "{raw}");
+        }
+        assert_eq!(serialize_text_autospace(&TextAutospaceValue::normal()), "normal");
+        assert_eq!(
+            serialize_text_autospace(&TextAutospaceValue::no_autospace()),
+            "no-autospace"
+        );
+        assert_eq!(serialize_text_autospace(&TextAutospaceValue::auto()), "auto");
+    }
+
+    #[test]
+    fn parse_text_autospace_size_numbers_and_calc() {
+        assert_eq!(
+            parse_text_autospace_size("0"),
+            Some(TextAutospaceSizeValue {
+                value: 0.0,
+                is_calc: false
+            })
+        );
+        assert_eq!(
+            parse_text_autospace_size(" 0.5 "),
+            Some(TextAutospaceSizeValue {
+                value: 0.5,
+                is_calc: false
+            })
+        );
+        assert_eq!(
+            parse_text_autospace_size("-0.25"),
+            Some(TextAutospaceSizeValue {
+                value: -0.25,
+                is_calc: false
+            })
+        );
+        // calc 数型别守卫＋解算存值＋壳标记。
+        let c4 = parse_text_autospace_size("calc(1 / 4)").unwrap();
+        assert!(c4.is_calc && (c4.value - 0.25).abs() < 1e-12);
+        let c7 = parse_text_autospace_size("calc(1 / 7)").unwrap();
+        assert!(c7.is_calc && (c7.value - 1.0 / 7.0).abs() < 1e-12);
+        // 页 invalid 矩阵：关键字/百分比/长度/携维 calc 整拒。
+        for bad in ["normal", "none", "10%", "10px", "calc(1em / 3)", ""] {
+            assert_eq!(parse_text_autospace_size(bad), None, "reject {bad}");
+        }
+        // Rust f64 FromStr 接受 inf/NaN 词形，CSS <number> 不认（域守卫）。
+        assert_eq!(parse_text_autospace_size("inf"), None);
+        assert_eq!(parse_text_autospace_size("NaN"), None);
+    }
+
+    #[test]
+    fn serialize_text_autospace_size_dual_channel() {
+        // specified 通道：calc 壳保形折 6 位小数（页 oracle `calc(1 / 7)`→
+        // "calc(0.142857)"、`calc(1 / 4)`→"calc(0.25)" 剥零）。
+        let c7 = TextAutospaceSizeValue {
+            value: 1.0 / 7.0,
+            is_calc: true,
+        };
+        assert_eq!(serialize_text_autospace_size(&c7), "calc(0.142857)");
+        let c4 = TextAutospaceSizeValue {
+            value: 0.25,
+            is_calc: true,
+        };
+        assert_eq!(serialize_text_autospace_size(&c4), "calc(0.25)");
+        // computed 通道：解算裸数（页 oracle `calc(1 / 4)`→"0.25"）。
+        assert_eq!(serialize_text_autospace_size_computed(&c4), "0.25");
+        // 裸数原形 echo＋负零归零。
+        for (n, want) in [(0.0, "0"), (0.5, "0.5"), (-0.25, "-0.25"), (0.125, "0.125")] {
+            let v = TextAutospaceSizeValue {
+                value: n,
+                is_calc: false,
+            };
+            assert_eq!(serialize_text_autospace_size(&v), want);
+            assert_eq!(serialize_text_autospace_size_computed(&v), want);
+        }
+        // 初值 0.125（页 computed initial oracle）。
+        assert_eq!(
+            serialize_text_autospace_size_computed(&TextAutospaceSizeValue::default()),
+            "0.125"
         );
     }
 }

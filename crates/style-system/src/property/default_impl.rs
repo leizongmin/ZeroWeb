@@ -162,7 +162,13 @@ impl Default for ComputedStyle {
             text_justify: TextJustifyValue::Auto,
             hyphenate_limit_chars: HyphenateLimitCharsValue::Auto,
             hyphenate_character: HyphenateCharacterValue::Auto,
-            text_autospace: TextAutospaceValue::NoAutospace,
+            // k38368 定谳翻转：css-text-4 §8 Initial: normal（此前 NoAutospace
+            // 保守形；页 oracle `initial`→`"normal"`）。布局消费面
+            // autospace_gap_for 随关键字 Normal 生效——0.125em CJK↔拉丁边界
+            // 间距与 Chrome 对齐（product-smoke/reftest 随刀复测）。
+            text_autospace: TextAutospaceValue::normal(),
+            // css-text-4 §8 text-autospace-size 初值 0.125（页 oracle）。
+            text_autospace_size: TextAutospaceSizeValue::default(),
             line_break: LineBreakValue::Auto,
             text_indent: TextIndentValue::default(),
             resize: ResizeValue::None,
