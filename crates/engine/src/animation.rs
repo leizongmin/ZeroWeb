@@ -40,6 +40,9 @@ pub static K282_ORIGIN_AXES_FACE_MARKER: &str = "zw-k282-origin-axes-2026-12-05"
 pub static K283_ORIGIN_COMPOSITION_FACE_MARKER: &str = "zw-k283-origin-composition-2026-12-05";
 
 // R5191：transform 函数列表插值（css-transforms-1 §13.2 unmatrix + 2D 函数逐参数）。
+/// 刀 k38359：transform 族 composition 合成（css-transforms-2 §15/§13.1，
+/// transform/rotate/scale/translate/perspective/perspective-origin 六属性）。
+pub(crate) mod transform_compose;
 pub(crate) mod transform_interp;
 // wptfyi-css 基本形状族刀（css-shapes-2 §interpolating-shape）：clip-path 同构
 // 逐分量插值（inset/circle/ellipse/polygon/shape/path/rect/xywh）。
@@ -833,7 +836,10 @@ pub(crate) fn compose_animation_value(
         return animated.to_string();
     };
     let u = u.trim();
-    if u.is_empty() || u.eq_ignore_ascii_case("none") {
+    // 刀 k38359：scale 例外放行 u=`none`——none=恒等 (1,1,1) 需进臂数值化
+    // （accumulate none⊕none 期望 `1`，早退恒回 `none` 错账）；其余五属性
+    // none 恒等语义早退恒等（concat/加法单位元）零漂移。
+    if u.is_empty() || (u.eq_ignore_ascii_case("none") && name != "scale") {
         return animated.to_string();
     }
     // 刀 k265b：registered custom property 分型加法（css-properties-values-api-1
@@ -1119,6 +1125,16 @@ pub(crate) fn compose_animation_value(
             }
             _ => animated.to_string(),
         },
+        // 刀 k38359：transform 族 composition（css-transforms-2 §15 addition /
+        // accumulation + §13.1 4×4 分解 + web-animations-1 §5.4.4）——transform
+        // 列表拼接/逐位合并、rotate 平行轴角度和/异轴四元数积、scale 乘法/一基
+        // 和、translate 逐槽加、perspective px 和/倒数和、perspective-origin
+        // 逐轴 LP 加。不可合成（不可逆矩阵/文法拒/calc 混合叶）→ animated 原样
+        // （replace 回落，页注释「not invertible → fall back to replace」）。
+        "transform" | "rotate" | "scale" | "translate" | "perspective" | "perspective-origin" => {
+            transform_compose::compose_transform_property(name, op, u, animated.trim())
+                .unwrap_or_else(|| animated.to_string())
+        }
         _ => animated.to_string(),
     }
 }
@@ -4515,7 +4531,7 @@ fn parse_px(s: &str) -> f64 {
 
 /// composite-add 刀：严格解析 px 值（仅 `Npx` 形；宽松版 [`parse_px`] 失败取 0
 /// 数值化——关键字端点 auto/min-content 等须走离散语义，不得 0 化）。
-fn parse_px_strict(s: &str) -> Option<f64> {
+pub(crate) fn parse_px_strict(s: &str) -> Option<f64> {
     let s = s.trim();
     s.strip_suffix("px").and_then(|v| v.trim().parse().ok())
 }
@@ -4967,7 +4983,7 @@ fn is_bare_percentage_literal(v: &str) -> bool {
     v.trim().strip_suffix('%').unwrap_or("").trim().parse::<f64>().is_ok()
 }
 
-fn render_lp_terms(px: f64, pct: f64) -> String {
+pub(crate) fn render_lp_terms(px: f64, pct: f64) -> String {
     if px.abs() < 1e-9 {
         return format!("{:.2}%", pct);
     }
@@ -6311,6 +6327,17 @@ impl AnimationClock {
                             // [`clip_interp::compose_ray_values`]；不可加端点
                             // verbatim 回落（离散/插值通道既有语义）。
                             | "offset-path"
+                            // 刀 k38359：transform 族六属性（css-transforms-2
+                            // §15 addition/accumulation of transform lists +
+                            // web-animations-1 §5.4.4）——合成语义见
+                            // [`transform_compose::compose_transform_property`]；
+                            // 不可合成端点回落 animated 原样（replace 等效）。
+                            | "transform"
+                            | "rotate"
+                            | "scale"
+                            | "translate"
+                            | "perspective"
+                            | "perspective-origin"
                     ))
                 {
                     continue; // 域外：无定义加法 → replace 回落（规范退化语义）
@@ -6385,6 +6412,18 @@ impl AnimationClock {
                             // post-compose：角度域线性使两道数学等价，端点级合成与
                             // before/after 相位 fill 端点天然含 U（同 k331）。
                             | "offset-path"
+                            // 刀 k38359：transform 族六属性同换道——合成端点（U ⊕
+                            // 端点，[`transform_compose::compose_transform_property`]
+                            // 拼接/合并/乘法/槽加）走既有插值通道（k38358r2 六属性
+                            // strict 臂 + transform 列表逐位/matrix 分解通道）。不入
+                            // post-compose：拼接/乘法/合并非仿射必须端点级（同
+                            // mask-border v3 / sizing 六长手先例）。
+                            | "transform"
+                            | "rotate"
+                            | "scale"
+                            | "translate"
+                            | "perspective"
+                            | "perspective-origin"
                     ) || pname.starts_with("--")
                     {
                         // 刀 k265b：registered custom property 同 v3 换道——端点

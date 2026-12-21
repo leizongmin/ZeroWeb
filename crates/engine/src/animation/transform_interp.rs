@@ -54,6 +54,18 @@ pub(crate) fn interpolate_transform_value(from: &str, to: &str, t: f64, matrix_f
             if let Some(out) = lerp_lists(&fl, &tl, t) {
                 return Some(transform_to_css(&out));
             }
+            // k38361：不同长列表短侧尾补恒等函数再逐项配对（css-transforms-1
+            // #interpolation-of-transforms：长度不齐先以恒等变换函数补齐，逐项
+            // 可配对则逐函数插值——transform-interpolation-003
+            // `skewX(10rad)↔skewX(20rad) scaleZ(2)` 期望函数级 skew/scaleZ 双
+            // 线性，整列表矩阵分解只对齐端点、中点偏差大）。补齐位成对可插值才
+            // 接管；仍失配（如 `translate↔scale translate` 位置互换）→ None 落
+            // 回矩阵链。函数级配对非矩阵回退，gate/consult 双通道同进。
+            if fl.len() != tl.len()
+                && let Some(out) = lerp_padded_lists(&fl, &tl, t)
+            {
+                return Some(transform_to_css(&out));
+            }
             if !matrix_fallback {
                 return None;
             }
@@ -110,6 +122,14 @@ pub(crate) fn interpolate_transform_value(from: &str, to: &str, t: f64, matrix_f
                     return Some(transform_to_css(&TransformValue::List(out)));
                 }
             }
+            // 刀 k38359：整列表 4×4 分解插值尾级（仅动画咨询通道）——
+            // matrix-composition「Matrix decomposition cases」异种列表
+            //（rotX90+translate ↔ rotX90+scale）期望 css-transforms-2 §13.1 分解
+            // lerp（translation/scale/skew 线性 + quaternion slerp + recompose）。
+            // gate 通道不进（离散语义，007 页 12 P2F 教训同口径）。
+            if let Some(out) = super::transform_compose::interpolate_transform_3d(from, to, t) {
+                return Some(out);
+            }
             None
         }
     }
@@ -153,7 +173,7 @@ pub(crate) fn interpolate_rotate_axis_angle(from: &str, to: &str, t: f64) -> Opt
 }
 
 /// `rotate` 属性端点解析；`None` = 端点为 `none`（恒等旋转）。
-fn parse_rotate_endpoint(s: &str) -> Option<Option<([f64; 3], f64)>> {
+pub(crate) fn parse_rotate_endpoint(s: &str) -> Option<Option<([f64; 3], f64)>> {
     let toks: Vec<&str> = s.split_whitespace().collect();
     match toks.len() {
         1 if toks[0] == "none" => Some(None),
@@ -223,7 +243,7 @@ fn identity_list(fns: &[Tf]) -> Option<Vec<Tf>> {
 
 /// 单函数恒等形态（css-transforms-2 #interpolation-of-transforms none 展开与
 /// k38358r2 同长列表恒等补齐共用）。
-fn identity_of(f: &Tf) -> Option<Tf> {
+pub(crate) fn identity_of(f: &Tf) -> Option<Tf> {
     Some(match f {
         Tf::Translate(_, _) => Tf::Translate(0.0, 0.0),
         Tf::TranslateMixed(_, txp, _, typ) => Tf::TranslateMixed(0.0, *txp, 0.0, *typ),
@@ -271,12 +291,29 @@ fn lerp_lists(fl: &[Tf], tl: &[Tf], t: f64) -> Option<TransformValue> {
     Some(TransformValue::List(out))
 }
 
+/// 不同长列表恒等补齐后逐项配对（k38361，css-transforms-1
+/// #interpolation-of-transforms）：短侧尾部追加长侧对应恒等函数，补齐后走
+/// [`lerp_lists`]；补齐位与原位仍失配 → None（调用方落回矩阵链，位置互换形
+/// `translate(10px)↔scale(2) translate(10px)` 不适用补齐）。
+fn lerp_padded_lists(fl: &[Tf], tl: &[Tf], t: f64) -> Option<TransformValue> {
+    let (sh, lo) = if fl.len() < tl.len() { (fl, tl) } else { (tl, fl) };
+    let mut padded: Vec<Tf> = sh.to_vec();
+    for f in &lo[sh.len()..] {
+        padded.push(identity_of(f)?);
+    }
+    if fl.len() < tl.len() {
+        lerp_lists(&padded, tl, t)
+    } else {
+        lerp_lists(fl, &padded, t)
+    }
+}
+
 /// 旋转函数族的轴角视图：`(归一化轴, 角度deg)`。rotate/rotateZ 轴 z、rotateX 轴
 /// x、rotateY 轴 y、rotate3d 轴归一化；零长轴（非法语法）→ None。k38358r2 旋转
 /// 族统一判据（css-transforms-2 #interpolation-of-transforms：rotate 家族跨形按
 /// 轴配对——`rotateX(90deg)↔rotate3d(50,0,0,180deg)` 同轴角度 lerp、
 /// `rotate(45deg)↔rotate3d(0,0,-1,45deg)` z 轴角度 lerp）。
-fn rotation_view(f: &Tf) -> Option<([f64; 3], f64)> {
+pub(crate) fn rotation_view(f: &Tf) -> Option<([f64; 3], f64)> {
     let (axis, ang) = match f {
         Tf::Rotate(a) | Tf::RotateZ(a) => ([0.0, 0.0, 1.0], *a),
         Tf::RotateX(a) => ([1.0, 0.0, 0.0], *a),
@@ -309,7 +346,9 @@ fn slerp_axis_angle(fa: ([f64; 3], f64), ga: ([f64; 3], f64), t: f64) -> ([f64; 
     };
     let dot4 = |p: (f64, f64, f64, f64), r: (f64, f64, f64, f64)| p.0 * r.0 + p.1 * r.1 + p.2 * r.2 + p.3 * r.3;
     let cr_len = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
-    if cr_len < 1e-9 || dot4(q(fax, fang), q(gax, gang)) > 1.0 - 1e-9 {
+    // 容差 1e-5（≈5.7e-4°）：端点轴经 6 位小数 computed 值序列化回读差 ~6e-7，
+    // 须与合成侧 [`transform_compose::axes_parallel`] 同口径判平行（k38359）。
+    if cr_len < 1e-5 || dot4(q(fax, fang), q(gax, gang)) > 1.0 - 1e-9 {
         return (fax, crate::animation::lerp(fang, gang, t));
     }
     let p = q(fax, fang);
@@ -727,9 +766,13 @@ mod tests {
             interpolate_transform_value("translate(10px)", "rotate(90deg)", 0.5, false),
             None
         );
+        // k38361 起 pad 逐函数插值先于整列表分解接管（css-transforms-1
+        // #interpolation-of-transforms 恒等补齐）——语义同 matrix(1.5, 0, 0, 1.5,
+        // 10, 0)（gCS 层解析恒等），串形变函数列表；整列表分解路径由上方
+        // `translate↔rotate` 失配钉测继续钉住。
         assert_eq!(
             interp("translate(10px)", "translate(10px) scale(2)", 0.5),
-            Some("matrix(1.5, 0, 0, 1.5, 10, 0)".to_string())
+            Some("translate(10px, 0px) scale(1.5)".to_string())
         );
     }
 
