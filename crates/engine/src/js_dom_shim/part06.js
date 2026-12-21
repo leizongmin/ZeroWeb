@@ -18201,13 +18201,21 @@
             && typeof fragment === 'object' && fragment.__zwTtData !== undefined;
         } catch (_eCcfXml385b) {}
         if (_ccfXmlK385b) {
+          // 刀k495 stage-2：门扩 enforced||RO（XML 分支——RO 页 sinkValue 直通，
+          // 处置由监测臂持有；品牌直通面保持）。
           if (!_ccfBrandK385b
-              && typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
+              && typeof globalThis.__zwTtEnforced === 'function'
+              && (globalThis.__zwTtEnforced()
+                || (typeof globalThis.__zwTtRoActive === 'function' && globalThis.__zwTtRoActive()))
               && typeof globalThis.__zwTtSinkValue === 'function') {
             fragment = String(globalThis.__zwTtSinkValue('TrustedHTML', fragment, 'Range createContextualFragment'));
           }
           fragment = String(fragment == null ? '' : fragment); // XML 直落仍需串化（TrustedHTML toString）
-        } else if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()) {
+        // 刀k495 stage-2：门扩 enforced||RO（HTML 分支——RO 页进审门后
+        // vetting 子块自落 passthrough，string 面由 _ttHtml 监测臂处置）。
+        } else if (typeof globalThis.__zwTtEnforced === 'function'
+            && (globalThis.__zwTtEnforced()
+              || (typeof globalThis.__zwTtRoActive === 'function' && globalThis.__zwTtRoActive()))) {
           // 刀k385b：审门前置（exception faces「rethrown and prevents createHTML」）
           // ＋ viaPolicy 跳过 createHTML（#615）。initial 原样透传（undefined → 审门
           // 内 `{}`——「runs scripts by default」脸钉 ccf 缺席 runScripts 保持刀⑨

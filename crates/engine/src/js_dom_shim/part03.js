@@ -16487,8 +16487,13 @@
       _iaBrandK385b = _iaXmlK385b && text !== null && text !== undefined
         && typeof text === 'object' && text.__zwTtData !== undefined;
     } catch (_eIaXml385b) {}
+    // 刀k495 stage-2：门扩 enforced||RO——RO 页同管道，处置由 `__zwTtSinkValue`
+    // 内部监测臂持有（report 违规＋透传，不执法）；XML 品牌直通面保持。
+    // https://w3c.github.io/trusted-types/dist/spec/#the-report-only-policy
     if ((!_iaXmlK385b || !_iaBrandK385b)
-        && typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
+        && typeof globalThis.__zwTtEnforced === 'function'
+        && (globalThis.__zwTtEnforced()
+          || (typeof globalThis.__zwTtRoActive === 'function' && globalThis.__zwTtRoActive()))
         && typeof globalThis.__zwTtSinkValue === 'function'
         && globalThis.__zwDocWriteReplay !== true) {
       text = String(globalThis.__zwTtSinkValue('TrustedHTML', text, 'Element insertAdjacentHTML'));
@@ -36820,8 +36825,13 @@
       _pohBrandK388 = _pohXmlK388 && markup !== null && markup !== undefined
         && typeof markup === 'object' && markup.__zwTtData !== undefined;
     } catch (_ePohXml388) {}
+    // 刀k495 stage-2：门扩 enforced||RO——RO 页同管道，处置由监测臂持有；
+    // XML-only 臂（非 XML 文档零可达）。
+    // https://w3c.github.io/trusted-types/dist/spec/#the-report-only-policy
     if (_pohXmlK388 && !_pohBrandK388
-        && typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
+        && typeof globalThis.__zwTtEnforced === 'function'
+        && (globalThis.__zwTtEnforced()
+          || (typeof globalThis.__zwTtRoActive === 'function' && globalThis.__zwTtRoActive()))
         && typeof globalThis.__zwTtSinkValue === 'function') {
       markup = String(globalThis.__zwTtSinkValue('TrustedHTML', markup == null ? '' : markup,
         'Element outerHTML'));

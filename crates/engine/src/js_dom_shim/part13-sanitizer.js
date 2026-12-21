@@ -2060,7 +2060,10 @@
           // 串的旗窗在 `_zwSanParseHtmlImpl` 自置（不依赖 viaPolicy——vetting-free
           // {sanitizer:{}} 净化产物同样合法直落）。
           // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
-          var _p10Enf = typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced();
+          // 刀k495 stage-2：RO 页同入审链（vetting/viaPolicy 由
+          // __zwPosVetParserOptions RO 臂处置——见 part15 _processOptions）。
+          var _p10Enf = (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced())
+            || (typeof globalThis.__zwTtRoActive === 'function' && globalThis.__zwTtRoActive());
           var _p10Via = false;
           if (_p10Enf && typeof globalThis.__zwPosVetParserOptions === 'function') {
             var _prK385pu = globalThis.__zwPosVetParserOptions(options, 'Document parseHTMLUnsafe', false, false);

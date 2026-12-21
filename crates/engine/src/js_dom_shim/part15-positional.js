@@ -151,7 +151,13 @@
   var _processOptions = function (options, sinkName, safe, vetRunScripts) {
     var _vetRs = vetRunScripts !== false;
     var enforced = typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced();
-    if (!enforced || safe !== false) return { options: options, viaPolicy: false };
+    // 刀k495 stage-2：report-only 政策同样进入 options 审链（knife1 留下的
+    // 缺口——`!enforced` 单门把 RO 页挡在管道外）。RO 页处置＝违规上报＋不抛
+    // ＋透传，由下方 _needsVet／CPO null 分支 RO 臂持有；非 enforced 非 RO
+    // 页零变化。
+    // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
+    var _roK495 = !enforced && typeof globalThis.__zwTtRoActive === 'function' && globalThis.__zwTtRoActive();
+    if ((!enforced && !_roK495) || safe !== false) return { options: options, viaPolicy: false };
     // 刀k385b：管线内部写旁路（part13 旧钩同旗语义——part15 stream 物化重建
     // bracket 置 `__zwSanPoChainBypass` 的 innerHTML 重灌是非观察面 sink；本审门
     // 接管 legacy sink 后旗必须同效，否则重灌触发 default 二次回调＝recorded
@@ -206,6 +212,15 @@
           }
         }
         if (_needsVet) {
+          // 刀k495 stage-2 RO 臂：unvetted options 违规上报（disposition
+          // 'report'）＋不抛＋原 options 透传（string 面走 caller _ttHtml
+          // knife1 RO 臂）。
+          if (_roK495) {
+            if (typeof globalThis.__zwTtViolation === 'function') {
+              try { globalThis.__zwTtViolation(sinkName, '', '', 'report'); } catch (_eK495V) {}
+            }
+            return { options: options, viaPolicy: false };
+          }
           // 刀k385：throw 面补 TT 违规派发（Gap A）——unvetted-parser-options 页
           // `trusted_type_violation_for(TypeError, fn)` 断言序首查 exactly-1
           // violation，仅 throw 无违规＝「a single violation reported」红。sample
@@ -227,6 +242,16 @@
     }
     var out = def.createParserOptions(_given ? options : {}, 'TrustedHTMLParserOptions', sinkName);
     if (out === null || typeof out !== 'object') {
+      // 刀k495 stage-2 RO 臂：政策 createParserOptions 非对象产物＝违规上报
+      // ＋不抛＋空 options 直通（string 面走 caller _ttHtml knife1 RO 臂）。
+      // 政策回调自身异常不在此捕——原样传播（RO 只豁免执法 TypeError，
+      // 不吞回调异常，enforced 臂同形）。
+      if (_roK495) {
+        if (typeof globalThis.__zwTtViolation === 'function') {
+          try { globalThis.__zwTtViolation(sinkName, '', '', 'report'); } catch (_eK495N) {}
+        }
+        return { options: {}, viaPolicy: false };
+      }
       throw new TypeError("The default policy's createParserOptions must return an object.");
     }
     // 刀k385b：咨询产物恒品牌（part12 wrapper 对 default 政策一切产物品牌化）

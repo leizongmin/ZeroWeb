@@ -531,7 +531,13 @@
           // TypeError（with-parser-options 页 bad_value 六案 + part13 同消息
           // 备份检查；本层先抛后，part13 检查对 setter 面成为不可达兼容层，
           // 观测行为同型）。
+          // 刀k495 stage-2 RO 臂：report-only 页校验不执法——原样返回未品牌
+          // 产物（violation＋透传处置由 part15 _processOptions CPO-null RO
+          // 臂持有；enforced 页校验照旧）。
           if (out === null || typeof out !== 'object') {
+            if (typeof globalThis.__zwTtRoActive === 'function' && globalThis.__zwTtRoActive()) {
+              return out;
+            }
             throw new globalThis.TypeError(
               "The default policy's createParserOptions must return an object.");
           }

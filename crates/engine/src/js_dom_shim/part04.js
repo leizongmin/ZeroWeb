@@ -17009,7 +17009,12 @@
             // 实证）。plain union（无 LegacyNull）：null → "null" 进管道。非
             // enforcement 页零变化。
             // https://w3c.github.io/webappsec-trusted-types/dist/spec/#the-insertadjacenthtml-method
-            if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
+            // 刀k495 stage-2：RO 页同管道（enforced-only 门把 report-only 页挡
+            // 在 sink 管道外；RO 处置由 `__zwTtSinkValue` 内部监测臂持有）。
+            // https://w3c.github.io/trusted-types/dist/spec/#the-report-only-policy
+            if (typeof globalThis.__zwTtEnforced === 'function'
+                && (globalThis.__zwTtEnforced()
+                  || (typeof globalThis.__zwTtRoActive === 'function' && globalThis.__zwTtRoActive()))
                 && typeof globalThis.__zwTtSinkValue === 'function'
                 && globalThis.__zwDocWriteReplay !== true) {
               // 刀k385b：审门前置（exception faces「rethrown and prevents
@@ -22956,7 +22961,12 @@
             _ohBrandK388 = _ohXmlK388 && value !== null && value !== undefined
               && typeof value === 'object' && value.__zwTtData !== undefined;
           } catch (_eOhXml388) {}
-          if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
+          // 刀k495 stage-2：RO 页同管道（XML 判别臂保持——RO XML 面走
+          // sinkValue 直通；RO 处置由监测臂持有）。
+          // https://w3c.github.io/trusted-types/dist/spec/#the-report-only-policy
+          if (typeof globalThis.__zwTtEnforced === 'function'
+              && (globalThis.__zwTtEnforced()
+                || (typeof globalThis.__zwTtRoActive === 'function' && globalThis.__zwTtRoActive()))
               && typeof globalThis.__zwTtSinkValue === 'function') {
             // 刀k385b：审门前置＋ initial `{runScripts: false}`＋ viaPolicy 跳过
             // createHTML（#615；exception faces 钉 createHTML 不触）。净化仍后于
