@@ -225,6 +225,11 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             child.text_autospace_size = parent.text_autospace_size;
             true
         }
+        "text-spacing-trim" => {
+            // text-spacing-trim 是继承属性（css-text-4 §9.3，k38370）。
+            child.text_spacing_trim = parent.text_spacing_trim;
+            true
+        }
         "line-break" => {
             // line-break 是继承属性（CSS Text 3 §5.3）。
             child.line_break = parent.line_break.clone();
@@ -1399,6 +1404,16 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         }
         "text-autospace-size" => {
             style.text_autospace_size = default_style.text_autospace_size;
+            true
+        }
+        "text-spacing-trim" => {
+            style.text_spacing_trim = default_style.text_spacing_trim;
+            true
+        }
+        "text-spacing" => {
+            // 简写无独立槽：initial 重置双长手槽（css-text-4 §9.4，k38370）。
+            style.text_spacing_trim = default_style.text_spacing_trim;
+            style.text_autospace = default_style.text_autospace;
             true
         }
         "line-break" => {

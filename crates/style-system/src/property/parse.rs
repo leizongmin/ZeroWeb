@@ -1744,6 +1744,163 @@ fn format_autospace_size_number(n: f64) -> String {
     }
 }
 
+/// 解析 CSS text-spacing-trim 值（css-text-4 §9.3，k38370 刀单源）。
+///
+/// 文法 `normal | auto | space-all | space-first | trim-both | trim-start |
+/// trim-end | trim-all`——单关键字（多 token 整拒），初值 normal。
+/// https://drafts.csswg.org/css-text-4/#propdef-text-spacing-trim
+pub fn parse_text_spacing_trim(value: &str) -> Option<TextSpacingTrimValue> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "normal" => Some(TextSpacingTrimValue::Normal),
+        "auto" => Some(TextSpacingTrimValue::Auto),
+        "space-all" => Some(TextSpacingTrimValue::SpaceAll),
+        "space-first" => Some(TextSpacingTrimValue::SpaceFirst),
+        "trim-both" => Some(TextSpacingTrimValue::TrimBoth),
+        "trim-start" => Some(TextSpacingTrimValue::TrimStart),
+        "trim-end" => Some(TextSpacingTrimValue::TrimEnd),
+        "trim-all" => Some(TextSpacingTrimValue::TrimAll),
+        _ => None,
+    }
+}
+
+/// 串化 CSS text-spacing-trim canonical 形（css-text-4 §9.3，k38370 刀单源）：
+/// 关键字恒等 echo。
+pub fn serialize_text_spacing_trim(v: &TextSpacingTrimValue) -> String {
+    match v {
+        TextSpacingTrimValue::Normal => "normal".to_string(),
+        TextSpacingTrimValue::Auto => "auto".to_string(),
+        TextSpacingTrimValue::SpaceAll => "space-all".to_string(),
+        TextSpacingTrimValue::SpaceFirst => "space-first".to_string(),
+        TextSpacingTrimValue::TrimBoth => "trim-both".to_string(),
+        TextSpacingTrimValue::TrimStart => "trim-start".to_string(),
+        TextSpacingTrimValue::TrimEnd => "trim-end".to_string(),
+        TextSpacingTrimValue::TrimAll => "trim-all".to_string(),
+    }
+}
+
+/// 解析 CSS text-spacing 简写值（css-text-4 §9.4，k38370 刀单源）。
+///
+/// 文法 `normal | none | auto | <'text-spacing-trim'> || <'text-autospace'>`。
+/// 页 oracle 定谳（css-text #text-spacing 语料，wptfyi-css 刀 K-B）：
+/// - `none`/`auto` 单关键字独占——组合语境整拒（`"auto space-all"`、
+///   `"none no-autospace"` 等全拒）；`none` 折叠分量 `(space-all,
+///   no-autospace)`、`auto` 折叠 `(auto, normal)`。
+/// - `normal` 双槽通配（trim/autospace 皆受理）：先填未认领 trim 槽、再填
+///   autospace 槽，槽尽余 normal 整拒（`"normal normal no-autospace"` 拒）。
+/// - trim 显式分量限单关键字长手文法（组合语境 `auto` 禁入）；autospace
+///   分量整段委托 [`parse_text_autospace`]（组件文法/重复/insert 互斥裁决
+///   单源复用，`||` 任意序——`"ideograph-alpha trim-start"` 合法）。
+///
+/// 串化 canonical＝trim 先序、normal 分量省略、`space-all + no-autospace`
+/// 折叠 `none`（[`serialize_text_spacing`]）。
+///
+/// https://drafts.csswg.org/css-text-4/#text-spacing-property
+pub fn parse_text_spacing(value: &str) -> Option<TextSpacingShorthandValue> {
+    let lower = value.trim().to_ascii_lowercase();
+    let tokens: Vec<&str> = lower.split_whitespace().collect();
+    if let [only] = tokens.as_slice() {
+        return match *only {
+            "normal" => Some(TextSpacingShorthandValue {
+                trim: TextSpacingTrimValue::Normal,
+                autospace: TextAutospaceValue::normal(),
+            }),
+            // none 别名折叠：＝space-all ＋ no-autospace（css-text-4 §9.4）。
+            "none" => Some(TextSpacingShorthandValue {
+                trim: TextSpacingTrimValue::SpaceAll,
+                autospace: TextAutospaceValue::no_autospace(),
+            }),
+            "auto" => Some(TextSpacingShorthandValue {
+                trim: TextSpacingTrimValue::Auto,
+                autospace: TextAutospaceValue::normal(),
+            }),
+            t => parse_text_spacing_trim(t)
+                .map(|trim| TextSpacingShorthandValue {
+                    trim,
+                    autospace: TextAutospaceValue::normal(),
+                })
+                .or_else(|| {
+                    parse_text_autospace(t).map(|autospace| TextSpacingShorthandValue {
+                        trim: TextSpacingTrimValue::Normal,
+                        autospace,
+                    })
+                }),
+        };
+    }
+    // 组合形：none/auto 禁入；normal 通配双槽；trim 显式单关键字。
+    let mut trim: Option<TextSpacingTrimValue> = None;
+    let mut normals = 0usize;
+    let mut autospace_tokens: Vec<&str> = Vec::new();
+    for t in &tokens {
+        match *t {
+            "normal" => normals += 1,
+            // none/auto 单关键字独占——组合语境整拒（页 oracle）。
+            "none" | "auto" => return None,
+            "space-all" | "space-first" | "trim-both" | "trim-start" | "trim-end" | "trim-all" => {
+                if trim.is_some() {
+                    return None;
+                }
+                trim = parse_text_spacing_trim(t);
+            }
+            _ => autospace_tokens.push(t),
+        }
+    }
+    if normals > 2 {
+        return None;
+    }
+    // normal 通配填槽：trim 优先、autospace 殿后（页 oracle `"no-autospace
+    // normal"`→`"no-autospace"`——normal 填 trim 槽后省略；`"normal
+    // trim-start"`——trim 已认领，normal 填 autospace 槽后省略）。
+    let mut leftover_normals = normals;
+    let trim_final = if trim.is_none() && leftover_normals > 0 {
+        leftover_normals -= 1;
+        TextSpacingTrimValue::Normal
+    } else {
+        trim.unwrap_or(TextSpacingTrimValue::Normal)
+    };
+    let autospace = if !autospace_tokens.is_empty() {
+        // autospace 已认领，余 normal 无槽（`"normal normal no-autospace"` 拒）。
+        if leftover_normals > 0 {
+            return None;
+        }
+        parse_text_autospace(&autospace_tokens.join(" "))?
+    } else {
+        leftover_normals = leftover_normals.saturating_sub(1);
+        TextAutospaceValue::normal()
+    };
+    if leftover_normals > 0 {
+        return None;
+    }
+    Some(TextSpacingShorthandValue {
+        trim: trim_final,
+        autospace,
+    })
+}
+
+/// 串化 CSS text-spacing canonical 形（css-text-4 §9.4，k38370 刀单源）。
+///
+/// trim 分量先序（页 oracle `"no-autospace trim-start"`→`"trim-start
+/// no-autospace"`）、normal 分量省略（`"normal trim-start"`→`"trim-start"`）、
+/// `space-all + no-autospace` 别名折叠 `none`（双向：`"none"` 与 `"space-all
+/// no-autospace"` 同串化）、双 normal →`"normal"`。
+pub fn serialize_text_spacing(v: &TextSpacingShorthandValue) -> String {
+    // none 别名折叠（css-text-4 §9.4 none ＝ space-all ＋ no-autospace）。
+    if v.trim == TextSpacingTrimValue::SpaceAll && v.autospace == TextAutospaceValue::no_autospace() {
+        return "none".to_string();
+    }
+    let mut parts: Vec<String> = Vec::with_capacity(2);
+    if v.trim != TextSpacingTrimValue::Normal {
+        parts.push(serialize_text_spacing_trim(&v.trim));
+    }
+    if v.autospace != TextAutospaceValue::normal() {
+        parts.push(serialize_text_autospace(&v.autospace));
+    }
+    if parts.is_empty() {
+        "normal".to_string()
+    } else {
+        parts.join(" ")
+    }
+}
+
 /// 解析 CSS line-break 值（CSS Text 3 §5.3）。
 pub fn parse_line_break(value: &str) -> Option<LineBreakValue> {
     match value.trim().to_ascii_lowercase().as_str() {

@@ -162,6 +162,14 @@ impl PropertyRegistry {
             // css-text-4 §8 text-autospace-size 初值 0.125（k38368 页 oracle
             // `initial`→`"0.125"`；0.125em＝自动间距缺省步长）。
             "text-autospace-size" => Some(TextAutospaceSize(TextAutospaceSizeValue::default())),
+            // css-text-4 §9.3/§9.4 text-spacing 族初值 normal（k38370 页 oracle
+            // `initial`→`"normal"`；简写状态由双长手槽表达，本表 registry
+            // completeness 面——生产重置走 apply_initial_value 双槽臂）。
+            "text-spacing" => Some(TextSpacing(TextSpacingShorthandValue {
+                trim: TextSpacingTrimValue::Normal,
+                autospace: TextAutospaceValue::normal(),
+            })),
+            "text-spacing-trim" => Some(TextSpacingTrim(TextSpacingTrimValue::Normal)),
             "text-indent" => Some(TextIndent(TextIndentValue::default())),
             "table-layout" => Some(TableLayout(TableLayoutValue::Auto)),
             "caption-side" => Some(CaptionSide(CaptionSideValue::Top)),
@@ -706,6 +714,10 @@ impl PropertyRegistry {
                 // k38368：text-autospace-size（css-text-4 §8，Inherited: yes
                 // 同族——inherit.rs 拷/复位臂配套新增）。
                 | "text-autospace-size"
+                // k38370：text-spacing-trim（css-text-4 §9.3，Inherited: yes
+                // ——inherit.rs 拷/复位臂配套新增；text-spacing 简写无独立槽，
+                // 继承经双长手槽达成不入本表）。
+                | "text-spacing-trim"
                 // 刀 k38351：fill（SVG2 presentation Inherited: yes——inherit.rs
                 // fill|stroke 拷臂既有，本表补注册即隐式继承循环可达）＋
                 // keyword_extras 继承族三属性（css-color-adjust-1 §forced-color-
@@ -913,6 +925,10 @@ impl PropertyRegistry {
             "word-break",
             "text-autospace",
             "text-autospace-size",
+            // k38370：text-spacing 族注册面（CSS.supports 前置门＋decl_supported
+            // 尾门；css-text-4 §9.3/§9.4）。
+            "text-spacing",
+            "text-spacing-trim",
             "flex-direction",
             "flex-wrap",
             "justify-content",

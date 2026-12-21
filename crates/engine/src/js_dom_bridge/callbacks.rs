@@ -6691,6 +6691,31 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // wptfyi-css 刀 k38370（css-text-4 §9.3/§9.4 text-spacing 族写门，shim
+    // `_zwNormalizeDeclValue` ts 臂消费）：两属性声明值整值委托宿主
+    // [`ts_decl_normalize`] 单点——非法返 "null" 拒（setProperty 不落库）；
+    // 合法返 canonical 串（trim 先序＋normal 分量省略＋none 别名折叠）。
+    // https://drafts.csswg.org/css-text-4/#text-spacing-property
+    sandbox.register_callback(
+        "__zw_ts_normalize_decl",
+        Box::new(|args: &[String]| -> String {
+            let prop = args.first().map(String::as_str).unwrap_or("");
+            let value = args.get(1).map(String::as_str).unwrap_or("");
+            #[cfg(feature = "v8")]
+            {
+                match ts_decl_normalize(prop, value) {
+                    Some(v) => v,
+                    None => "null".to_string(),
+                }
+            }
+            #[cfg(not(feature = "v8"))]
+            {
+                let _ = (prop, value);
+                "null".to_string()
+            }
+        }),
+    );
+
     // wptfyi-css 刀 KC-3（css-sizing-4 §8 contain-intrinsic-size 族写门，shim
     // `_zwNormalizeDeclValue` cis 臂消费）：五属性声明值整值委托宿主
     // [`cis_decl_normalize`] 单点——非法返 "null" 拒（setProperty 不落库）；
@@ -7527,6 +7552,44 @@ fn tas_decl_normalize(prop: &str, raw: &str) -> Option<String> {
         "text-autospace" => parse_text_autospace(&lower).map(|v| serialize_text_autospace(&v)),
         // size 通道大小写敏感数值原文（`calc(1 / 7)` 原壳串 parse 折值存）。
         "text-autospace-size" => parse_text_autospace_size(core).map(|v| serialize_text_autospace_size(&v)),
+        _ => None,
+    }
+}
+
+/// wptfyi-css 刀 k38370：text-spacing 族两属性声明写门＋canonical 序列化
+///（[`__zw_ts_normalize_decl`] 回调体，css-text-4 §9.3/§9.4）。合法返
+/// canonical 串（trim 先序＋normal 分量省略＋none 别名折叠——页 oracle
+/// `"no-autospace trim-start"`→`"trim-start no-autospace"`、`"normal
+/// trim-start"`→`"trim-start"`、`"space-all no-autospace"`→`"none"`），
+/// 非法返 None（宿主转 "null" 拒写，tas 臂同语义）。CSS-wide echo 小写
+///（Cascading 4 §7.1-7.4）；var()/env() 原文透传（tas 臂同口径）。prop 参
+/// camelCase 形折叠 kebab（IDL 写形，tas 臂同款）。纯函数，无 DOM 状态。
+/// https://drafts.csswg.org/css-text-4/#text-spacing-property
+#[cfg(feature = "v8")]
+fn ts_decl_normalize(prop: &str, raw: &str) -> Option<String> {
+    use zero_style_system::property::{
+        parse_text_spacing, parse_text_spacing_trim, serialize_text_spacing, serialize_text_spacing_trim,
+    };
+    let kebab = camel_to_kebab_name(prop);
+    let core = raw.trim();
+    if core.is_empty() {
+        return Some(String::new());
+    }
+    let lower = core.to_ascii_lowercase();
+    // CSS-wide keyword：echo 小写（Cascading 4 §7.1-7.4，tas 臂同口径）。
+    if matches!(
+        lower.as_str(),
+        "initial" | "inherit" | "unset" | "revert" | "revert-layer"
+    ) {
+        return Some(lower);
+    }
+    // 替换期裁决函数形：原文透传（有效性由 var 替换、apply 通道持有，tas 臂同口径）。
+    if ["var(", "env(", "random("].iter().any(|f| core.contains(f)) {
+        return Some(core.to_string());
+    }
+    match kebab.as_str() {
+        "text-spacing" => parse_text_spacing(&lower).map(|v| serialize_text_spacing(&v)),
+        "text-spacing-trim" => parse_text_spacing_trim(&lower).map(|v| serialize_text_spacing_trim(&v)),
         _ => None,
     }
 }
@@ -9428,5 +9491,155 @@ mod tas_normalize_decl_tests {
         );
         // 域外属性名不劫持（交给既有声明通道）。
         assert_eq!(tas_decl_normalize("color", "red"), None);
+    }
+}
+
+/// 刀 k38370 K-B：text-spacing / text-spacing-trim 声明归一化回调钉测
+/// （shim `_zwNormalizeDeclValue` ts 臂消费）——trim 先序/normal 分量省略/
+/// none 别名折叠/拒形/css-wide/var() 口径。回调体 v8-gated
+///（[`ts_decl_normalize`] 同门），非 v8 构建不出钉测。
+#[cfg(all(test, feature = "v8"))]
+mod ts_normalize_decl_tests {
+    use super::*;
+
+    #[test]
+    fn ts_normalize_spacing_canonical() {
+        // 单关键字 echo（页 oracle valid 前 6 形）。
+        for (raw, want) in [
+            ("normal", "normal"),
+            ("none", "none"),
+            ("auto", "auto"),
+            ("no-autospace", "no-autospace"),
+            ("trim-start", "trim-start"),
+            ("space-all", "space-all"),
+        ] {
+            assert_eq!(
+                ts_decl_normalize("text-spacing", raw).as_deref(),
+                Some(want),
+                "single {raw}"
+            );
+        }
+        // 组合 canonical：trim 先序＋normal 分量省略（页 oracle）。
+        assert_eq!(
+            ts_decl_normalize("text-spacing", "normal normal").as_deref(),
+            Some("normal")
+        );
+        assert_eq!(
+            ts_decl_normalize("text-spacing", "normal trim-start").as_deref(),
+            Some("trim-start")
+        );
+        assert_eq!(
+            ts_decl_normalize("text-spacing", "trim-start normal ").as_deref(),
+            Some("trim-start")
+        );
+        assert_eq!(
+            ts_decl_normalize("text-spacing", "no-autospace normal").as_deref(),
+            Some("no-autospace")
+        );
+        assert_eq!(
+            ts_decl_normalize("text-spacing", "normal no-autospace").as_deref(),
+            Some("no-autospace")
+        );
+        assert_eq!(
+            ts_decl_normalize("text-spacing", "no-autospace trim-start").as_deref(),
+            Some("trim-start no-autospace")
+        );
+        assert_eq!(
+            ts_decl_normalize("text-spacing", "trim-start no-autospace").as_deref(),
+            Some("trim-start no-autospace")
+        );
+        // none 别名折叠（双向同串化）。
+        assert_eq!(
+            ts_decl_normalize("text-spacing", "no-autospace space-all").as_deref(),
+            Some("none")
+        );
+        assert_eq!(
+            ts_decl_normalize("text-spacing", "space-all no-autospace").as_deref(),
+            Some("none")
+        );
+    }
+
+    #[test]
+    fn ts_normalize_spacing_rejects() {
+        // none/auto 单关键字独占——组合语境整拒（页 invalid 矩阵全集）。
+        for bad in [
+            "none none",
+            "none no-autospace",
+            "no-autospace none",
+            "none space-first",
+            "space-first none",
+            "auto auto",
+            "auto no-autospace",
+            "no-autospace auto",
+            "auto space-first",
+            "space-first auto",
+            "normal normal no-autospace",
+        ] {
+            assert_eq!(ts_decl_normalize("text-spacing", bad), None, "reject {bad}");
+        }
+        // trim 长手：多 token/未知关键字整拒（页 trim-invalid 矩阵）。
+        for bad in [
+            "none",
+            "normal space-all",
+            "normal space-first",
+            "auto space-all",
+            "auto space-first",
+            "allow-end",
+            "trim-auto",
+            "allow-end space-first",
+            "space-first allow-end",
+        ] {
+            assert_eq!(ts_decl_normalize("text-spacing-trim", bad), None, "reject {bad}");
+        }
+        // trim 长手单关键字 echo（页 trim-valid 七形）。
+        for kw in [
+            "normal",
+            "auto",
+            "space-all",
+            "trim-both",
+            "trim-all",
+            "trim-start",
+            "space-first",
+        ] {
+            assert_eq!(
+                ts_decl_normalize("text-spacing-trim", kw).as_deref(),
+                Some(kw),
+                "trim {kw}"
+            );
+        }
+    }
+
+    #[test]
+    fn ts_normalize_camel_csswide_passthrough() {
+        // camelCase 名折叠 kebab 分派。
+        assert_eq!(
+            ts_decl_normalize("textSpacing", "no-autospace trim-start").as_deref(),
+            Some("trim-start no-autospace")
+        );
+        assert_eq!(
+            ts_decl_normalize("textSpacingTrim", "TRIM-ALL").as_deref(),
+            Some("trim-all")
+        );
+        // CSS-wide echo 小写。
+        assert_eq!(ts_decl_normalize("text-spacing", "INHERIT").as_deref(), Some("inherit"));
+        assert_eq!(
+            ts_decl_normalize("text-spacing-trim", "unset").as_deref(),
+            Some("unset")
+        );
+        // var()/env()/random() 原文透传。
+        assert_eq!(
+            ts_decl_normalize("text-spacing", "var(--ts)").as_deref(),
+            Some("var(--ts)")
+        );
+        assert_eq!(
+            ts_decl_normalize("text-spacing-trim", "env(ts)").as_deref(),
+            Some("env(ts)")
+        );
+        assert_eq!(
+            ts_decl_normalize("text-spacing", "random(ts)").as_deref(),
+            Some("random(ts)")
+        );
+        // 域外属性名不劫持（交给既有声明通道）。
+        assert_eq!(ts_decl_normalize("color", "red"), None);
     }
 }

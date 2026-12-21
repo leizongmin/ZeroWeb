@@ -169,6 +169,8 @@ impl Default for ComputedStyle {
             text_autospace: TextAutospaceValue::normal(),
             // css-text-4 §8 text-autospace-size 初值 0.125（页 oracle）。
             text_autospace_size: TextAutospaceSizeValue::default(),
+            // css-text-4 §9.3 text-spacing-trim 初值 normal（k38370 页 oracle）。
+            text_spacing_trim: TextSpacingTrimValue::Normal,
             line_break: LineBreakValue::Auto,
             text_indent: TextIndentValue::default(),
             resize: ResizeValue::None,

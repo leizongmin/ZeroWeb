@@ -3709,6 +3709,22 @@
         return /\s*!\s*important\s*$/i.test(raw) ? _tas + ' !important' : _tas;
       }
     }
+    // wptfyi-css 刀 k38370（css-text-4 §9.3/§9.4 text-spacing 族）：text-spacing/
+    // text-spacing-trim 两属性声明门——文法校验 + canonical 序列化整值委托
+    //（tas 臂同型）。trim 先序、normal 分量省略、none 别名折叠（"space-all
+    // no-autospace"→'none'）。非法整值 'null' 拒（此前白名单外 raw store 灭
+    // invalid 页 20F＋valid 页 canonical 断言 8F）。回调未注册（兜底链）不
+    // 校验零漂移。
+    // https://drafts.csswg.org/css-text-4/#text-spacing-property
+    if (typeof globalThis.__zw_ts_normalize_decl === 'function'
+        && (propName === 'text-spacing' || propName === 'text-spacing-trim')) {
+      var _tsCore = raw.replace(/\s*!\s*important\s*$/i, '').trim();
+      if (_tsCore !== '') {
+        var _ts = globalThis.__zw_ts_normalize_decl(propName, _tsCore);
+        if (_ts === 'null') return null;
+        return /\s*!\s*important\s*$/i.test(raw) ? _ts + ' !important' : _ts;
+      }
+    }
     // wptfyi-css 组 F（css-anchor-position anchor 族声明面）：position-anchor/
     // position-visibility/position-try 简写族/anchor-name/anchor-scope 七属性
     // 文法校验 + canonical 序列化整值委托（grid_cssom/position_area G1 单实现

@@ -281,6 +281,9 @@ pub struct ComputedStyle {
     pub text_autospace: TextAutospaceValue,
     /// text-autospace-size 属性（CSS Text 4 §8 `<number>`，k38368；初值 0.125）。
     pub text_autospace_size: TextAutospaceSizeValue,
+    /// text-spacing-trim 属性（css-text-4 §9.3 单关键字，k38370；初值 normal。
+    /// text-spacing 简写无独立槽——gCS 由本槽＋text_autospace 派生 fold）。
+    pub text_spacing_trim: TextSpacingTrimValue,
     /// line-break 属性（CSS Text 3 §5.3，CJK 换行严格度）。
     pub line_break: LineBreakValue,
     /// text-indent 属性。

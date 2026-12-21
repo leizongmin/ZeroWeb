@@ -1295,6 +1295,19 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         "text-autospace-size" => {
             zero_style_system::property::serialize_text_autospace_size_computed(&style.text_autospace_size)
         }
+        // k38370：text-spacing 族 canonical 串化（css-text-4 §9.3/§9.4——trim
+        // 先序、normal 分量省略、none 别名折叠；此前通道零臂＝computed 页
+        // got ""）。text-spacing 简写无独立槽：由 (text-spacing-trim,
+        // text-autospace) 双长手槽派生 fold（真简写语义——单独改 autospace
+        // 长手后简写派生值随之）。
+        "text-spacing-trim" => zero_style_system::property::serialize_text_spacing_trim(&style.text_spacing_trim),
+        "text-spacing" => {
+            let spacing = zero_style_system::property::TextSpacingShorthandValue {
+                trim: style.text_spacing_trim,
+                autospace: style.text_autospace,
+            };
+            zero_style_system::property::serialize_text_spacing(&spacing)
+        }
         "font-weight" => font_weight_str(&style.font_weight),
         "font-style" => font_style_str(&style.font_style),
         "font-stretch" | "font-width" => format_num(style.font_stretch as f64, "%"),

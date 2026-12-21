@@ -2961,6 +2961,10 @@ fn is_property_supported(property: &str, value: &str) -> bool {
         "word-break" => crate::property::parse_word_break(trimmed).is_some(),
         "text-autospace" => crate::property::parse_text_autospace(trimmed).is_some(),
         "text-autospace-size" => crate::property::parse_text_autospace_size(trimmed).is_some(),
+        // k38370：text-spacing 族 supports 门（css-text-4 §9.3/§9.4——computed
+        // 页 CSS.supports 前置断言开闸）。
+        "text-spacing" => crate::property::parse_text_spacing(trimmed).is_some(),
+        "text-spacing-trim" => crate::property::parse_text_spacing_trim(trimmed).is_some(),
         "line-break" => crate::property::parse_line_break(trimmed).is_some(),
         "writing-mode" => crate::property::parse_writing_mode(trimmed).is_some(),
         "text-overflow" => crate::property::parse_text_overflow(trimmed).is_some(),

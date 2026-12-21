@@ -1882,6 +1882,22 @@ pub fn apply_property_value_with_quirks(
                 return true;
             }
         }
+        // k38370（css-text-4 §9.3/§9.4 text-spacing 族）：trim 长手单关键字
+        // ＋简写双分量展开（简写无独立槽——状态由双长手槽完整表达，gCS
+        // 派生 fold）。
+        "text-spacing-trim" => {
+            if let Some(v) = parse_text_spacing_trim(value) {
+                style.text_spacing_trim = v;
+                return true;
+            }
+        }
+        "text-spacing" => {
+            if let Some(v) = parse_text_spacing(value) {
+                style.text_spacing_trim = v.trim;
+                style.text_autospace = v.autospace;
+                return true;
+            }
+        }
         "line-break" => {
             if let Some(v) = parse_line_break(value) {
                 style.line_break = v;
@@ -3728,7 +3744,7 @@ static K382_ALL_WRITEGATE_FACE: [u8; 28] = *b"ZW-K382-ALL-WRITEGATE-ARM-01";
 /// （Cascading 4 §7.3 上下文无关）同样放行——例外：`all` 简写文法单关键字独占
 ///（css-cascade-4 §all），白名单内单源裁决。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 140] = [
+    const VALIDATED_PROPERTIES: [&str; 142] = [
         "transform",
         "rotate",
         "scale",
@@ -3756,6 +3772,12 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         // （单位形 10%/10px 拒收）。分派臂见文末 white-space 臂后。
         "text-autospace",
         "text-autospace-size",
+        // k38370：text-spacing 简写＋text-spacing-trim 长手文法门（css-text-4
+        // §9.3/§9.4——none/auto 单关键字独占、normal 通配双槽、trim 单关键字
+        // 文法；此前白名单外放行 raw store＝invalid 页 20F 根因）。分派臂见
+        // text-autospace 臂后。
+        "text-spacing",
+        "text-spacing-trim",
         // <time> 族写面文法门（css-transitions-1 §transition-delay-property /
         // §transition-duration-property + css-animations-1 §animation-delay/
         // §animation-duration）——apply_advanced 四臂既存（parse_time_list/
@@ -5303,6 +5325,20 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         return match prop.as_str() {
             "text-autospace" => parse_text_autospace(v).is_some(),
             _ => parse_text_autospace_size(v).is_some(),
+        };
+    }
+    // k38370：text-spacing 简写＋text-spacing-trim 长手文法门（css-text-4
+    // §9.3/§9.4——none/auto 单关键字独占、normal 通配双槽、trim 单关键字）。
+    // substitution 函数形放行 store 原文（text-autospace 臂同口径——有效性
+    // computed 期替换重裁）。
+    // https://drafts.csswg.org/css-text-4/#text-spacing-property
+    if matches!(prop.as_str(), "text-spacing" | "text-spacing-trim") {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return match prop.as_str() {
+            "text-spacing" => parse_text_spacing(v).is_some(),
+            _ => parse_text_spacing_trim(v).is_some(),
         };
     }
     // transform-origin-z（css-transforms-2 §transform-origin：z 分量 `<length>`——

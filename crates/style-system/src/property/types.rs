@@ -836,6 +836,48 @@ impl Default for TextAutospaceSizeValue {
     }
 }
 
+/// text-spacing-trim 关键字（css-text-4 §9.3，k38370 刀）。
+///
+/// 文法 `normal | auto | space-all | space-first | trim-both | trim-start |
+/// trim-end | trim-all`——单关键字（组合形整拒），初值 `Normal`。
+///
+/// https://drafts.csswg.org/css-text-4/#propdef-text-spacing-trim
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextSpacingTrimValue {
+    /// normal：不修剪（css-text-4 Initial）。
+    #[default]
+    Normal,
+    /// auto：实现定义，按 normal 处理。
+    Auto,
+    /// space-all：全角标点不修剪。
+    SpaceAll,
+    /// space-first：行首全角标点保留半宽。
+    SpaceFirst,
+    /// trim-both：行首行尾全角标点修剪。
+    TrimBoth,
+    /// trim-start：仅行首修剪。
+    TrimStart,
+    /// trim-end：仅行尾修剪。
+    TrimEnd,
+    /// trim-all：相邻全角标点全修剪。
+    TrimAll,
+}
+
+/// text-spacing 简写解析产物（css-text-4 §9.4，k38370 刀）。
+///
+/// 简写状态可由 (text-spacing-trim, text-autospace) 双长手槽完整表达——
+/// `none`↔(SpaceAll, NoAutospace)、`auto`↔(Auto, Normal)、both-normal↔
+/// (Normal, Normal)。
+///
+/// https://drafts.csswg.org/css-text-4/#propdef-text-spacing
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextSpacingShorthandValue {
+    /// text-spacing-trim 分量。
+    pub trim: TextSpacingTrimValue,
+    /// text-autospace 分量。
+    pub autospace: TextAutospaceValue,
+}
+
 /// text-indent 值（css-text-3 §text-indent：`<length-percentage> && hanging?
 /// && each-line?`——`&&` 分量任意序、关键字各至多一次）。k38364 插值刀存形
 /// 扩关键字槽（此前 `TextIndent(LengthValue)` 写面剥关键字丢弃，computed 槽
@@ -2157,6 +2199,10 @@ pub enum PropertyValue {
     TextAutospace(TextAutospaceValue),
     /// text-autospace-size 值（css-text-4 §8 `<number>`，k38368）。
     TextAutospaceSize(TextAutospaceSizeValue),
+    /// text-spacing-trim 值（css-text-4 §9.3，k38370）。
+    TextSpacingTrim(TextSpacingTrimValue),
+    /// text-spacing 简写值（css-text-4 §9.4，k38370；registry 初值臂）。
+    TextSpacing(TextSpacingShorthandValue),
     /// writing-mode 值。
     WritingMode(WritingModeValue),
     /// text-indent 值。

@@ -454,6 +454,18 @@ pub fn compute_inherited_style_with_quirks(
                 {
                     continue;
                 }
+                // 刀 k38370：text-spacing 家族继承哨（css-text-4 §9.4）。简写无
+                // 独立槽（状态由 text-spacing-trim＋text-autospace 双长手槽完整
+                // 表达），简写声明在级联表时 apply 臂已落双槽——双长手按「未
+                // 声明」从父槽回填会覆盖简写分量（k38365 同机理：`no-autospace
+                // space-all` 回填 normal 后 fold 回落 "space-all"，computed 页
+                // "none" 全灭）。text-spacing 非继承不入填充臂，故仅单边哨。
+                // 无家族声明的元素哨不触发、零漂移。
+                // https://drafts.csswg.org/css-text-4/#text-spacing-property
+                if matches!(*property, "text-autospace" | "text-spacing-trim") && cascaded.contains_key("text-spacing")
+                {
+                    continue;
+                }
                 inherit_property(parent, &mut style, property);
             }
         }
