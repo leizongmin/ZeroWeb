@@ -278,18 +278,22 @@ impl OpfsFileSystem {
         Some(current)
     }
 
-    /// 下沉到 parent 的可变引用（父链必须已存在）。
-    fn dir_mut(&mut self, parent: &[String]) -> &mut BTreeMap<String, OpfsNode> {
+    /// 下沉到 parent 的可变引用；父目录已删除或被同名文件替换时返回 `OpfsError` 而非 panic。
+    fn dir_mut(&mut self, parent: &[String]) -> Result<&mut BTreeMap<String, OpfsNode>, OpfsError> {
         let mut current = &mut self.root;
         for segment in parent {
             current = match current {
-                OpfsNode::Dir(children) => children.get_mut(segment).expect("parent path must exist"),
-                OpfsNode::File(_) => panic!("parent path resolved through a file"),
+                OpfsNode::Dir(children) => children
+                    .get_mut(segment)
+                    .ok_or_else(|| OpfsError::not_found(format!("父目录 {segment} 不存在")))?,
+                OpfsNode::File(_) => {
+                    return Err(OpfsError::type_mismatch(format!("父路径段 {segment} 是文件")));
+                }
             };
         }
         match current {
-            OpfsNode::Dir(children) => children,
-            OpfsNode::File(_) => panic!("target path resolved through a file"),
+            OpfsNode::Dir(children) => Ok(children),
+            OpfsNode::File(_) => Err(OpfsError::type_mismatch("目标父路径是文件")),
         }
     }
 
@@ -305,7 +309,7 @@ impl OpfsFileSystem {
             Some(_) => Ok(path),
             None if !create => Err(OpfsError::not_found(format!("{name} 不存在"))),
             None => {
-                self.dir_mut(parent)
+                self.dir_mut(parent)?
                     .insert(name.to_string(), OpfsNode::File(OpfsFileData::default()));
                 Ok(path)
             }
@@ -329,7 +333,7 @@ impl OpfsFileSystem {
             Some(_) => Ok(path),
             None if !create => Err(OpfsError::not_found(format!("{name} 不存在"))),
             None => {
-                self.dir_mut(parent)
+                self.dir_mut(parent)?
                     .entry(name.to_string())
                     .or_insert_with(OpfsNode::new_dir);
                 Ok(path)
@@ -360,7 +364,7 @@ impl OpfsFileSystem {
                 )));
             }
         }
-        self.dir_mut(parent).remove(name);
+        self.dir_mut(parent)?.remove(name);
         Ok(())
     }
 
@@ -502,7 +506,7 @@ impl OpfsFileSystem {
         let (path, buffer) = (stream.path.clone(), std::mem::take(&mut stream.buffer));
         let (parent, name) = path.split_at(path.len() - 1);
         let last_modified = unix_millis();
-        self.dir_mut(parent).insert(
+        self.dir_mut(parent)?.insert(
             name[0].clone(),
             OpfsNode::File(OpfsFileData {
                 bytes: buffer,

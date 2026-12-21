@@ -483,30 +483,6 @@ pub const CACHE_STORAGE_WINDOW_CASES: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// OPFS goal（storage-opfs M1 / DC-1）pinned upstream File System (`fs/`) window
-/// subset. Cases are fetched by `fetch-fs-subset.sh`（WPT
-/// 315976933870b34d6ea30e3f6643403edae678ba）into `wpt-data/`（gitignored）.
-///
-/// `.any.js` 用例以 window 变体执行；support 脚本由各用例 `// META: script=` 声明
-/// 自动解析（相对路径相对用例目录，`/`-前缀相对 wpt-data 根）——与 cache-storage
-/// 窗口子集的手工配对不同：fs 域 script-tests/resources 两层结构 META 数量不一，
-/// 自动解析避免清单漂移。skip 域（Support Envelope 排除项）见 fetch 脚本头注释。
-pub const FS_CASES: &[&str] = &[
-    "fs/root-name.https.any.js",
-    "fs/FileSystemBaseHandle-isSameEntry.https.any.js",
-    "fs/FileSystemBaseHandle-getUniqueId.https.any.js",
-    "fs/FileSystemBaseHandle-remove.https.any.js",
-    "fs/FileSystemDirectoryHandle-getDirectoryHandle.https.any.js",
-    "fs/FileSystemDirectoryHandle-getFileHandle.https.any.js",
-    "fs/FileSystemDirectoryHandle-iteration.https.any.js",
-    "fs/FileSystemDirectoryHandle-removeEntry.https.any.js",
-    "fs/FileSystemDirectoryHandle-resolve.https.any.js",
-    "fs/FileSystemFileHandle-getFile.https.any.js",
-    "fs/FileSystemWritableFileStream.https.any.js",
-    "fs/FileSystemWritableFileStream-write.https.any.js",
-    "fs/FileSystemWritableFileStream-piped.https.any.js",
-];
-
 /// Page WASM goal（page-wasm M1 / DC-1）pinned upstream WebAssembly (`wasm/jsapi/`)
 /// window subset——标准（非 tentative）JS API 面：Module/Instance/Memory/Table/Global/
 /// compile/instantiate/validate/导出面/链接错误。Cases are fetched by
@@ -2627,79 +2603,76 @@ fn cache_storage_builtin_case_source(path: &str) -> Option<&'static str> {
     }
 }
 
-/// Run the pinned upstream File System (OPFS) window subset.
-///
-/// Support scripts are discovered from each case's `// META: script=` headers
-/// (wpt_meta_scripts), so no hand-maintained case→support pairing is needed.
-pub fn run_fs_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
-    let harness_source = match read_corpus_to_string(wpt_root.join("resources/testharness.js")) {
-        Ok(source) => source,
-        Err(error) => {
-            return FS_CASES
-                .iter()
-                .filter(|path| filter.is_none_or(|filter| path.contains(filter)))
-                .map(|path| {
-                    (
-                        (*path).to_string(),
-                        vec![HarnessSubtestResult {
-                            name: "load testharness.js".into(),
-                            status: HarnessStatus::Fail,
-                            message: Some(error.to_string()),
-                        }],
-                    )
-                })
-                .collect();
-        }
-    };
+fn fs_case_skipped(relative: &str, source: &str) -> bool {
+    if relative.contains("opaque-origin")
+        || relative.contains("back-forward-cache")
+        || relative.contains("postMessage")
+        || relative.contains("FileSystemObserver")
+        || relative.contains("-IndexedDB")
+        || relative.contains("-buckets.")
+        || relative.contains("opfs-shared-worker")
+        || source.contains("remote-context-helper.js")
+        || source.contains("/storage/buckets/")
+    {
+        return true;
+    }
+    (relative.ends_with(".html") || relative.ends_with(".htm")) && !source.contains("testharness")
+}
 
-    FS_CASES
-        .iter()
-        .filter(|path| filter.is_none_or(|filter| path.contains(filter)))
-        .map(|path| {
-            let case_source = match read_corpus_to_string(wpt_root.join(path)) {
-                Ok(source) => source,
-                Err(error) => {
-                    return (
-                        (*path).to_string(),
-                        vec![HarnessSubtestResult {
-                            name: "load File System case".into(),
-                            status: HarnessStatus::Fail,
-                            message: Some(error.to_string()),
-                        }],
-                    );
-                }
-            };
-            let case_dir = Path::new(path).parent().unwrap_or_else(|| Path::new(""));
-            let mut support_sources = Vec::new();
-            for script in wpt_meta_scripts(path, &case_source) {
-                let support_path = if let Some(root_relative) = script.strip_prefix('/') {
-                    wpt_root.join(root_relative)
-                } else {
-                    wpt_root.join(case_dir).join(&script)
-                };
-                match read_corpus_to_string(support_path) {
-                    Ok(source) => support_sources.push((script, source)),
-                    Err(error) => {
-                        return (
-                            (*path).to_string(),
-                            vec![HarnessSubtestResult {
-                                name: format!("load File System support {script}"),
-                                status: HarnessStatus::Fail,
-                                message: Some(error.to_string()),
-                            }],
-                        );
-                    }
-                }
+/// Run the full upstream File System (OPFS) corpus (`fs/**`, window + dedicatedworker
+/// + standalone `.worker.js` SyncAccessHandle tests).
+pub fn run_fs_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
+    let mut cases = run_any_js_corpus_subdirs_with_helpers_variants(
+        wpt_root,
+        &["fs"],
+        filter,
+        fs_case_skipped,
+        &[],
+        CorpusRunOptions {
+            extra_forms: true,
+            worker_variants: true,
+            window_lane_by_meta: true,
+            ..CorpusRunOptions::default()
+        },
+    );
+
+    // 独立 `.worker.js` 用例（如 FileSystemSyncAccessHandle-*.https.worker.js）。
+    let Ok(harness_source) = read_corpus_to_string(wpt_root.join("resources/testharness.js")) else {
+        return cases;
+    };
+    if let Ok(read_dir) = std::fs::read_dir(wpt_root.join("fs")) {
+        let mut entries: Vec<_> = read_dir.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let path = entry.path();
+            if path.is_dir() {
+                continue;
             }
-            let support_refs = support_sources
-                .iter()
-                .map(|(name, source)| (name.as_str(), source.as_str()))
-                .collect::<Vec<_>>();
-            let html = any_js_window_wrapper(path, &support_refs, &case_source);
-            let results = run_testharness_html(wpt_root, path, &html, &harness_source, CASE_TIMEOUT);
-            ((*path).to_string(), results)
-        })
-        .collect()
+            let file_name = entry.file_name().to_string_lossy().to_string();
+            if !file_name.ends_with(".worker.js") {
+                continue;
+            }
+            let relative = format!("fs/{file_name}");
+            if filter.is_some_and(|filter| !filter.split('|').any(|part| relative.contains(part))) {
+                continue;
+            }
+            let Ok(source) = read_corpus_to_string(&path) else {
+                continue;
+            };
+            if fs_case_skipped(&relative, &source) {
+                continue;
+            }
+            let results = crate::testharness_workers::run_any_js_dedicated_case_as(
+                wpt_root,
+                &relative,
+                &relative,
+                &harness_source,
+            );
+            cases.push((relative, results));
+        }
+    }
+    cases.sort_by(|a, b| a.0.cmp(&b.0));
+    cases
 }
 
 /// Exclusion predicate for `wasm/jsapi/` full recursive scan: skips non-test

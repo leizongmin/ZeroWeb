@@ -31066,14 +31066,14 @@
     var keys = ['userAgent', 'appName', 'appVersion', 'appCodeName', 'product',
       'platform', 'language', 'languages', 'onLine', 'cookieEnabled',
       'doNotTrack', 'hardwareConcurrency', 'maxTouchPoints', 'deviceMemory', 'webdriver',
-      'connection', 'userAgentData', 'plugins', 'mimeTypes'];
+      'connection', 'userAgentData', 'plugins', 'mimeTypes', 'storage'];
     // 刀133：语料成员 10 名（NavigatorID worker 侧＋NavigatorLanguage＋
     // NavigatorOnLine＋NavigatorConcurrentHardware）——getter 加 this 品牌校验
     //（非 [Global] attr wrong-this 恒抛面）＋Function name 断言形＋readonly 去
     // set（spec 形 desc.set===undefined；页内 strict 已被影子前导失效的赋值
     // 静默面挂账 master.md 残面）。
     var idlKeys = ['userAgent', 'appName', 'appVersion', 'appCodeName', 'product',
-      'platform', 'language', 'languages', 'onLine', 'hardwareConcurrency'];
+      'platform', 'language', 'languages', 'onLine', 'hardwareConcurrency', 'storage'];
     for (var i = 0; i < keys.length; i++) {
       (function (key) {
         var isIdl = idlKeys.indexOf(key) >= 0;
@@ -32239,7 +32239,11 @@
       // own property」18F——DOMStringList/ImageBitmapRenderingContext 均为
       // [Exposed=(Window,DedicatedWorker)] 形）＋内建 Object（下方 k131 块同因）。
       // 镜像守卫对 window 侧缺席名天然跳过。
-      'DOMStringList', 'ImageBitmapRenderingContext', 'Object'];
+      'DOMStringList', 'ImageBitmapRenderingContext',
+      'WebAssembly',
+      'FileSystemHandle', 'FileSystemFileHandle', 'FileSystemDirectoryHandle',
+      'FileSystemWritableFileStream', 'StorageManager',
+      'Object'];
     for (var wi = 0; wi < _zwWorkerInterfaces.length; wi++) {
       var iname = _zwWorkerInterfaces[wi];
       if (globalThis[iname] !== undefined && wctx[iname] === undefined) wctx[iname] = globalThis[iname];
@@ -32451,6 +32455,15 @@
     if (globalThis.Object !== undefined && wctx.Object === undefined) {
       wctx.Object = globalThis.Object;
     }
+    // DedicatedWorker 专用 OPFS SyncAccessHandle 暴露（https://fs.spec.whatwg.org/#api-filesystemsyncaccesshandle）
+    if (typeof globalThis._zwFileSystemSyncAccessHandle === 'function') {
+      wctx.FileSystemSyncAccessHandle = globalThis._zwFileSystemSyncAccessHandle;
+      if (typeof globalThis.FileSystemFileHandle === 'function'
+          && typeof globalThis._zwFsCreateSyncAccessHandleFn === 'function'
+          && !Object.prototype.hasOwnProperty.call(globalThis.FileSystemFileHandle.prototype, 'createSyncAccessHandle')) {
+        globalThis.FileSystemFileHandle.prototype.createSyncAccessHandle = globalThis._zwFsCreateSyncAccessHandleFn;
+      }
+    }
     // 刀131：OffscreenCanvasRenderingContext2D 惰性 stub 提前物化（与 getContext
     // '2d' 臂同形——该臂 `if (!globalThis.X)` 守卫复用同函数，instanceof/原型链
     // 零扰）；值槽落位替代原懒 getter。
@@ -32494,6 +32507,9 @@
       'ReadableStreamDefaultController', 'ReadableByteStreamController',
       'ReadableStreamBYOBRequest', 'WritableStreamDefaultWriter',
       'WritableStreamDefaultController', 'TransformStreamDefaultController',
+      'WebAssembly',
+      'FileSystemHandle', 'FileSystemFileHandle', 'FileSystemDirectoryHandle',
+      'FileSystemWritableFileStream', 'FileSystemSyncAccessHandle', 'StorageManager',
       'Object'];
     for (var k131i = 0; k131i < _k131Ifaces.length; k131i++) {
       var k131name = _k131Ifaces[k131i];

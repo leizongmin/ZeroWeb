@@ -10677,6 +10677,17 @@
       var fc = new File([val], val.name, { type: val.type, lastModified: val.lastModified });
       seen.set(val, fc); return fc;
     }
+    // [Serializable] FileSystemHandle 克隆（https://fs.spec.whatwg.org/#api-filesystemhandle）：
+    // 保留原型链、_kind/_name/path 与句柄方法，使 postMessage/structuredClone 后 isSameEntry 成立。
+    if (typeof globalThis.FileSystemHandle === 'function' && val instanceof globalThis.FileSystemHandle) {
+      var fhc = Object.create(Object.getPrototypeOf(val));
+      var fhKeys = Object.keys(val);
+      for (var fhi = 0; fhi < fhKeys.length; fhi++) {
+        var fhk = fhKeys[fhi];
+        fhc[fhk] = (fhk === 'path' && Array.isArray(val[fhk])) ? val[fhk].slice() : val[fhk];
+      }
+      seen.set(val, fhc); return fhc;
+    }
     if (_zwBlobCtorSnap !== null && val instanceof _zwBlobCtorSnap) {
       var bc = new _zwBlobCtorSnap([val], { type: val.type });
       seen.set(val, bc); return bc;
@@ -13910,15 +13921,329 @@
     // ② 无 createSyncAccessHandle（worker 同步句柄，headless worker 无真线程）；
     // ③ 无 permission/move/transferable（postMessage 克隆句柄面）。
     storage: (function () {
-      // 全局 FileSystemHandle 类（spec instanceof 断言面；WPT iteration/isSameEntry 断言
-      // `entry[1] instanceof FileSystemFileHandle` 等）。
-      if (typeof globalThis.FileSystemFileHandle !== 'function') {
-        globalThis.FileSystemFileHandle = function FileSystemFileHandle() {};
-        globalThis.FileSystemDirectoryHandle = function FileSystemDirectoryHandle() {};
+      // WebIDL File System & StorageManager 接口体系（https://fs.spec.whatwg.org/、
+      // https://storage.spec.whatwg.org/#storagemanager）。
+      function _zwFsEnforceU64(val, label) {
+        var num = Number(val);
+        if (!isFinite(num) || num < 0 || num > 9007199254740991) {
+          throw new TypeError(label + ' must be a finite non-negative integer');
+        }
+        return Math.trunc(num);
       }
-      // R3254-C14：OPFS 句柄名称校验（spec FS §7：空串、'.'、'..'、含 '/' → 无效）。
+      function _zwFsBufferBytes(buf) {
+        if (buf == null || typeof buf !== 'object') {
+          throw new TypeError('buffer must be an ArrayBuffer or ArrayBufferView');
+        }
+        if (buf instanceof ArrayBuffer || (typeof SharedArrayBuffer === 'function' && buf instanceof SharedArrayBuffer)) {
+          if (buf._detached) throw new TypeError('ArrayBuffer is detached');
+          return new Uint8Array(buf);
+        }
+        if (ArrayBuffer.isView(buf)) {
+          if (buf._detached || (buf.buffer && buf.buffer._detached)) {
+            throw new TypeError('ArrayBufferView is detached');
+          }
+          return new Uint8Array(buf.buffer, buf.byteOffset || 0, buf.byteLength);
+        }
+        throw new TypeError('buffer must be an ArrayBuffer or ArrayBufferView');
+      }
+      var _zwFsSyncLocks = {};
+      function _zwFsPathHasActiveLock(path) {
+        var keys = Object.keys(_zwFsSyncLocks);
+        for (var i = 0; i < keys.length; i++) {
+          var lockedPath;
+          try { lockedPath = JSON.parse(keys[i]); } catch (_ep) { continue; }
+          if (!Array.isArray(lockedPath) || lockedPath.length < path.length) continue;
+          var match = true;
+          for (var j = 0; j < path.length; j++) {
+            if (lockedPath[j] !== path[j]) { match = false; break; }
+          }
+          if (match) return true;
+        }
+        return false;
+      }
+      if (typeof globalThis.FileSystemHandle !== 'function') {
+        var FileSystemHandle = function FileSystemHandle() {
+          throw new TypeError('Illegal constructor');
+        };
+        var _fsKindGetter = function kind() {
+          if (!(this instanceof FileSystemHandle)) throw new TypeError('Illegal invocation');
+          return this._kind;
+        };
+        try { Object.defineProperty(_fsKindGetter, 'name', { value: 'get kind', configurable: true }); } catch (_ek) {}
+        var _fsNameGetter = function name() {
+          if (!(this instanceof FileSystemHandle)) throw new TypeError('Illegal invocation');
+          return this._name;
+        };
+        try { Object.defineProperty(_fsNameGetter, 'name', { value: 'get name', configurable: true }); } catch (_en) {}
+        Object.defineProperty(FileSystemHandle.prototype, 'kind', {
+          configurable: true, enumerable: true, get: _fsKindGetter
+        });
+        Object.defineProperty(FileSystemHandle.prototype, 'name', {
+          configurable: true, enumerable: true, get: _fsNameGetter
+        });
+        FileSystemHandle.prototype.isSameEntry = function isSameEntry(other) {
+          var self = this;
+          return Promise.resolve().then(function () {
+            if (!(self instanceof FileSystemHandle)) throw new TypeError('Illegal invocation');
+            if (!(other instanceof FileSystemHandle)) throw new TypeError('other must be a FileSystemHandle');
+            return other._kind === self._kind && JSON.stringify(other.path) === JSON.stringify(self.path);
+          });
+        };
+        Object.defineProperty(FileSystemHandle.prototype, Symbol.toStringTag, {
+          value: 'FileSystemHandle', configurable: true
+        });
+        Object.defineProperty(FileSystemHandle, 'prototype', {
+          writable: false, enumerable: false, configurable: false
+        });
+        Object.defineProperty(globalThis, 'FileSystemHandle', {
+          value: FileSystemHandle, writable: true, enumerable: false, configurable: true
+        });
+
+        var FileSystemFileHandle = function FileSystemFileHandle() {
+          throw new TypeError('Illegal constructor');
+        };
+        Object.setPrototypeOf(FileSystemFileHandle, FileSystemHandle);
+        FileSystemFileHandle.prototype = Object.create(FileSystemHandle.prototype);
+        Object.defineProperty(FileSystemFileHandle.prototype, 'constructor', {
+          value: FileSystemFileHandle, writable: true, enumerable: false, configurable: true
+        });
+        FileSystemFileHandle.prototype.getFile = function getFile() {
+          return Promise.reject(new TypeError('Illegal invocation'));
+        };
+        FileSystemFileHandle.prototype.createWritable = function createWritable() {
+          return Promise.reject(new TypeError('Illegal invocation'));
+        };
+        Object.defineProperty(FileSystemFileHandle.prototype, Symbol.toStringTag, {
+          value: 'FileSystemFileHandle', configurable: true
+        });
+        Object.defineProperty(FileSystemFileHandle, 'prototype', {
+          writable: false, enumerable: false, configurable: false
+        });
+        Object.defineProperty(globalThis, 'FileSystemFileHandle', {
+          value: FileSystemFileHandle, writable: true, enumerable: false, configurable: true
+        });
+
+        var FileSystemDirectoryHandle = function FileSystemDirectoryHandle() {
+          throw new TypeError('Illegal constructor');
+        };
+        Object.setPrototypeOf(FileSystemDirectoryHandle, FileSystemHandle);
+        FileSystemDirectoryHandle.prototype = Object.create(FileSystemHandle.prototype);
+        Object.defineProperty(FileSystemDirectoryHandle.prototype, 'constructor', {
+          value: FileSystemDirectoryHandle, writable: true, enumerable: false, configurable: true
+        });
+        FileSystemDirectoryHandle.prototype.getFileHandle = function getFileHandle(name) {
+          return Promise.reject(new TypeError('Illegal invocation'));
+        };
+        FileSystemDirectoryHandle.prototype.getDirectoryHandle = function getDirectoryHandle(name) {
+          return Promise.reject(new TypeError('Illegal invocation'));
+        };
+        FileSystemDirectoryHandle.prototype.removeEntry = function removeEntry(name) {
+          return Promise.reject(new TypeError('Illegal invocation'));
+        };
+        FileSystemDirectoryHandle.prototype.resolve = function resolve(possibleDescendant) {
+          return Promise.reject(new TypeError('Illegal invocation'));
+        };
+        FileSystemDirectoryHandle.prototype.entries = function entries() {
+          throw new TypeError('Illegal invocation');
+        };
+        FileSystemDirectoryHandle.prototype.keys = function keys() {
+          throw new TypeError('Illegal invocation');
+        };
+        FileSystemDirectoryHandle.prototype.values = function values() {
+          throw new TypeError('Illegal invocation');
+        };
+        FileSystemDirectoryHandle.prototype[Symbol.asyncIterator] = FileSystemDirectoryHandle.prototype.entries;
+        Object.defineProperty(FileSystemDirectoryHandle.prototype, Symbol.toStringTag, {
+          value: 'FileSystemDirectoryHandle', configurable: true
+        });
+        Object.defineProperty(FileSystemDirectoryHandle, 'prototype', {
+          writable: false, enumerable: false, configurable: false
+        });
+        Object.defineProperty(globalThis, 'FileSystemDirectoryHandle', {
+          value: FileSystemDirectoryHandle, writable: true, enumerable: false, configurable: true
+        });
+
+        var FileSystemWritableFileStream = function FileSystemWritableFileStream() {
+          throw new TypeError('Illegal constructor');
+        };
+        if (typeof globalThis.WritableStream === 'function') {
+          Object.setPrototypeOf(FileSystemWritableFileStream, globalThis.WritableStream);
+          FileSystemWritableFileStream.prototype = Object.create(globalThis.WritableStream.prototype);
+        }
+        Object.defineProperty(FileSystemWritableFileStream.prototype, 'constructor', {
+          value: FileSystemWritableFileStream, writable: true, enumerable: false, configurable: true
+        });
+        FileSystemWritableFileStream.prototype.write = function write(data) {
+          return Promise.reject(new TypeError('Illegal invocation'));
+        };
+        FileSystemWritableFileStream.prototype.seek = function seek(position) {
+          return Promise.reject(new TypeError('Illegal invocation'));
+        };
+        FileSystemWritableFileStream.prototype.truncate = function truncate(size) {
+          return Promise.reject(new TypeError('Illegal invocation'));
+        };
+        Object.defineProperty(FileSystemWritableFileStream.prototype, 'mode', {
+          configurable: true, enumerable: true,
+          get: function mode() { return this._mode || 'siloed'; }
+        });
+        Object.defineProperty(FileSystemWritableFileStream.prototype, Symbol.toStringTag, {
+          value: 'FileSystemWritableFileStream', configurable: true
+        });
+        Object.defineProperty(FileSystemWritableFileStream, 'prototype', {
+          writable: false, enumerable: false, configurable: false
+        });
+        Object.defineProperty(globalThis, 'FileSystemWritableFileStream', {
+          value: FileSystemWritableFileStream, writable: true, enumerable: false, configurable: true
+        });
+
+        // FileSystemSyncAccessHandle：[Exposed=DedicatedWorker, SecureContext]
+        // 不挂主窗 globalThis，由 part05 DedicatedWorker 暴露为 wctx.FileSystemSyncAccessHandle。
+        var FileSystemSyncAccessHandle = function FileSystemSyncAccessHandle() {
+          throw new TypeError('Illegal constructor');
+        };
+        Object.defineProperty(FileSystemSyncAccessHandle.prototype, 'mode', {
+          configurable: true, enumerable: true,
+          get: function mode() {
+            if (!(this instanceof FileSystemSyncAccessHandle)) throw new TypeError('Illegal invocation');
+            return this._mode || 'readwrite';
+          }
+        });
+        FileSystemSyncAccessHandle.prototype.read = function read(buffer) {
+          if (!(this instanceof FileSystemSyncAccessHandle)) throw new TypeError('Illegal invocation');
+          if (this._closed) throw new globalThis.DOMException('SyncAccessHandle is closed', 'InvalidStateError');
+          var dst = _zwFsBufferBytes(buffer);
+          var opts = arguments.length > 1 ? arguments[1] : undefined;
+          var at = (opts && opts.at !== undefined) ? _zwFsEnforceU64(opts.at, 'at') : this._cursor;
+          var avail = at < this._buf.length ? this._buf.length - at : 0;
+          var count = Math.min(dst.length, avail);
+          for (var i = 0; i < count; i++) dst[i] = this._buf[at + i];
+          this._cursor = at + count;
+          return count;
+        };
+        FileSystemSyncAccessHandle.prototype.write = function write(buffer) {
+          if (!(this instanceof FileSystemSyncAccessHandle)) throw new TypeError('Illegal invocation');
+          if (this._closed) throw new globalThis.DOMException('SyncAccessHandle is closed', 'InvalidStateError');
+          if (this._mode === 'read-only') throw new globalThis.DOMException('SyncAccessHandle is read-only', 'NoModificationAllowedError');
+          var src = _zwFsBufferBytes(buffer);
+          var opts = arguments.length > 1 ? arguments[1] : undefined;
+          var at = (opts && opts.at !== undefined) ? _zwFsEnforceU64(opts.at, 'at') : this._cursor;
+          var end = at + src.length;
+          if (end > this._buf.length) {
+            var next = new Uint8Array(end);
+            next.set(this._buf, 0);
+            this._buf = next;
+          }
+          this._buf.set(src, at);
+          this._cursor = end;
+          this._commit();
+          return src.length;
+        };
+        FileSystemSyncAccessHandle.prototype.truncate = function truncate(newSize) {
+          if (!(this instanceof FileSystemSyncAccessHandle)) throw new TypeError('Illegal invocation');
+          if (this._closed) throw new globalThis.DOMException('SyncAccessHandle is closed', 'InvalidStateError');
+          if (this._mode === 'read-only') throw new globalThis.DOMException('SyncAccessHandle is read-only', 'NoModificationAllowedError');
+          if (arguments.length < 1) throw new TypeError('truncate requires newSize');
+          var sz = _zwFsEnforceU64(newSize, 'newSize');
+          var next = new Uint8Array(sz);
+          var keep = Math.min(this._buf.length, sz);
+          if (keep > 0) next.set(this._buf.subarray(0, keep), 0);
+          this._buf = next;
+          if (this._cursor > sz) this._cursor = sz;
+          this._commit();
+          return undefined;
+        };
+        FileSystemSyncAccessHandle.prototype.getSize = function getSize() {
+          if (!(this instanceof FileSystemSyncAccessHandle)) throw new TypeError('Illegal invocation');
+          if (this._closed) throw new globalThis.DOMException('SyncAccessHandle is closed', 'InvalidStateError');
+          return this._buf.length;
+        };
+        FileSystemSyncAccessHandle.prototype.flush = function flush() {
+          if (!(this instanceof FileSystemSyncAccessHandle)) throw new TypeError('Illegal invocation');
+          if (this._closed) throw new globalThis.DOMException('SyncAccessHandle is closed', 'InvalidStateError');
+          if (this._mode !== 'read-only') this._commit();
+          return undefined;
+        };
+        FileSystemSyncAccessHandle.prototype.close = function close() {
+          if (!(this instanceof FileSystemSyncAccessHandle)) throw new TypeError('Illegal invocation');
+          if (this._closed) return undefined;
+          this._closed = true;
+          if (this._mode !== 'read-only') {
+            try { this._commit(); } catch (_eC) {}
+          }
+          if (this._unlock) { try { this._unlock(); } catch (_eU) {} }
+          return undefined;
+        };
+        Object.defineProperty(FileSystemSyncAccessHandle.prototype, Symbol.toStringTag, {
+          value: 'FileSystemSyncAccessHandle', configurable: true
+        });
+        Object.defineProperty(FileSystemSyncAccessHandle, 'prototype', {
+          writable: false, enumerable: false, configurable: false
+        });
+        globalThis._zwFileSystemSyncAccessHandle = FileSystemSyncAccessHandle;
+        globalThis._zwFsCreateSyncAccessHandleFn = function createSyncAccessHandle() {
+          if (!(this instanceof globalThis.FileSystemFileHandle) || typeof this._createSyncAccessHandleImpl !== 'function') {
+            return Promise.reject(new TypeError('Illegal invocation'));
+          }
+          return this._createSyncAccessHandleImpl(arguments[0]);
+        };
+
+        var StorageManager = function StorageManager() {
+          throw new TypeError('Illegal constructor');
+        };
+        StorageManager.prototype.getDirectory = function getDirectory() {
+          return Promise.reject(new TypeError('Illegal invocation'));
+        };
+        StorageManager.prototype.estimate = function estimate() {
+          return Promise.reject(new TypeError('Illegal invocation'));
+        };
+        StorageManager.prototype.persisted = function persisted() {
+          return Promise.resolve(false);
+        };
+        StorageManager.prototype.persist = function persist() {
+          return Promise.resolve(false);
+        };
+        Object.defineProperty(StorageManager.prototype, Symbol.toStringTag, {
+          value: 'StorageManager', configurable: true
+        });
+        Object.defineProperty(StorageManager, 'prototype', {
+          writable: false, enumerable: false, configurable: false
+        });
+        Object.defineProperty(globalThis, 'StorageManager', {
+          value: StorageManager, writable: true, enumerable: false, configurable: true
+        });
+      }
+      function _zwFsAcquireSyncLock(pathKey, mode) {
+        var entry = _zwFsSyncLocks[pathKey];
+        if (!entry) {
+          _zwFsSyncLocks[pathKey] = { mode: mode, count: 1 };
+        } else if ((mode === 'readwrite-unsafe' && entry.mode === 'readwrite-unsafe')
+            || (mode === 'read-only' && entry.mode === 'read-only')
+            || (mode === 'siloed' && entry.mode === 'siloed')) {
+          entry.count++;
+        } else {
+          throw new globalThis.DOMException('File is locked by another handle or stream', 'NoModificationAllowedError');
+        }
+        return function unlock() {
+          var cur = _zwFsSyncLocks[pathKey];
+          if (!cur) return;
+          cur.count--;
+          if (cur.count <= 0) delete _zwFsSyncLocks[pathKey];
+        };
+      }
+      function _zwMakeSyncHandle(pathKey, mode, initialBytes, commitFn) {
+        var unlock = _zwFsAcquireSyncLock(pathKey, mode);
+        var sh = Object.create(globalThis._zwFileSystemSyncAccessHandle.prototype);
+        sh._buf = new Uint8Array(initialBytes);
+        sh._cursor = 0;
+        sh._closed = false;
+        sh._mode = mode;
+        sh._unlock = unlock;
+        sh._commit = function () { commitFn(sh._buf); };
+        return sh;
+      }
+      // R3254-C14：OPFS 句柄名称校验（spec FS §7：空串、'.'、'..'、含 '/' 或 '\\' → 无效）。
       function _zwFsValidName(n) {
-        return typeof n === 'string' && n.length > 0 && n !== '.' && n !== '..' && n.indexOf('/') < 0;
+        return typeof n === 'string' && n.length > 0 && n !== '.' && n !== '..' && n.indexOf('/') < 0 && n.indexOf('\\') < 0;
       }
       function toBytes(data) {
         if (data == null) return new Uint8Array(0);
@@ -13981,27 +14306,30 @@
           }
           function handleCommon(proto, path, kind) {
             var h = Object.create(proto);
-            h.kind = kind;
-            h.name = path.length > 0 ? path[path.length - 1] : '';
+            h._kind = kind;
+            h._name = path.length > 0 ? path[path.length - 1] : '';
             h.path = path;
             h.isSameEntry = function (other) {
               var self = this;
               return Promise.resolve().then(function () {
                 // 路径同一性 = 同一条目（同路径同 kind 判 true，与获取次数无关）。
-                return !!other && typeof other.path !== 'undefined' && other.kind === self.kind &&
+                return !!other && typeof other.path !== 'undefined' && other._kind === self._kind &&
                   JSON.stringify(other.path) === JSON.stringify(self.path);
               });
             };
             h.remove = function (opts) {
               var self = this;
               return Promise.resolve().then(function () {
+                if (_zwFsPathHasActiveLock(self.path)) {
+                  throw new globalThis.DOMException('Entry is locked', 'NoModificationAllowedError');
+                }
                 hostCall({ op: 'remove', path: self.path, recursive: !!(opts && opts.recursive) });
                 return undefined;
               });
             };
             h.getUniqueId = function () {
               var self = this;
-              return Promise.resolve().then(function () { return uniqueId(self.path, self.kind); });
+              return Promise.resolve().then(function () { return uniqueId(self.path, self._kind); });
             };
             return h;
           }
@@ -14024,6 +14352,9 @@
             h.removeEntry = function (n, opts) {
               var self = this;
               return Promise.resolve().then(function () {
+                if (typeof n === 'string' && _zwFsPathHasActiveLock(self.path.concat([n]))) {
+                  throw new globalThis.DOMException('Entry is locked', 'NoModificationAllowedError');
+                }
                 hostCall({ op: 'removeEntry', parent: self.path, name: n, recursive: !!(opts && opts.recursive) });
                 return undefined;
               });
@@ -14081,8 +14412,86 @@
               var self = this;
               return Promise.resolve().then(function () {
                 var keep = !!(opts && opts.keepExistingData);
-                var r = hostCall({ op: 'createWritable', path: self.path, keepExistingData: keep });
-                return writableFileStream(r.streamId);
+                var mode = (opts && opts.mode) ? String(opts.mode) : 'siloed';
+                if (mode !== 'siloed' && mode !== 'exclusive') {
+                  throw new TypeError('Invalid FileSystemWritableFileStream mode: ' + mode);
+                }
+                var unlock = _zwFsAcquireSyncLock(JSON.stringify(self.path), mode);
+                try {
+                  var r = hostCall({ op: 'createWritable', path: self.path, keepExistingData: keep });
+                  return writableFileStream(r.streamId, mode, unlock);
+                } catch (e) {
+                  unlock();
+                  throw e;
+                }
+              });
+            };
+            h._createSyncAccessHandleImpl = function (opts) {
+              var self = this;
+              return Promise.resolve().then(function () {
+                var mode = (opts && opts.mode) ? String(opts.mode) : 'readwrite';
+                if (mode !== 'readwrite' && mode !== 'read-only' && mode !== 'readwrite-unsafe') {
+                  throw new TypeError('Invalid SyncAccessHandle mode: ' + mode);
+                }
+                var f = hostCall({ op: 'getFile', path: self.path });
+                var pathKey = JSON.stringify(self.path);
+                return _zwMakeSyncHandle(pathKey, mode, f.data || [], function (bytes) {
+                  var wr = hostCall({ op: 'createWritable', path: self.path, keepExistingData: false });
+                  try {
+                    hostCall({
+                      op: 'streamWrite',
+                      streamId: wr.streamId,
+                      command: { type: 'write', position: 0, data: Array.prototype.slice.call(bytes) }
+                    });
+                    hostCall({ op: 'streamClose', streamId: wr.streamId });
+                  } catch (e) {
+                    try { hostCall({ op: 'streamAbort', streamId: wr.streamId }); } catch (_ea) {}
+                    throw e;
+                  }
+                });
+              });
+            };
+            h.move = function (arg1, arg2) {
+              var self = this;
+              return Promise.resolve().then(function () {
+                if (arguments.length === 0 && arg1 === undefined) {
+                  throw new TypeError('move requires destination');
+                }
+                var targetDirPath, newName;
+                if (typeof arg1 === 'string') {
+                  targetDirPath = self.path.slice(0, -1);
+                  newName = arg1;
+                } else if (arg1 && arg1 instanceof globalThis.FileSystemDirectoryHandle && Array.isArray(arg1.path)) {
+                  targetDirPath = arg1.path.slice();
+                  newName = (arg2 === undefined) ? self._name : String(arg2);
+                } else {
+                  throw new TypeError('Invalid move destination');
+                }
+                if (!_zwFsValidName(newName)) throw new TypeError('Invalid file name');
+                var oldPath = self.path.slice();
+                var newPath = targetDirPath.concat([newName]);
+                var f = hostCall({ op: 'getFile', path: oldPath });
+                if (JSON.stringify(oldPath) === JSON.stringify(newPath)) return undefined;
+                if (_zwFsSyncLocks[JSON.stringify(oldPath)] || _zwFsSyncLocks[JSON.stringify(newPath)]) {
+                  throw new globalThis.DOMException('File is locked', 'NoModificationAllowedError');
+                }
+                var created = hostCall({ op: 'getFileHandle', parent: targetDirPath, name: newName, create: true });
+                var wr = hostCall({ op: 'createWritable', path: created.path, keepExistingData: false });
+                try {
+                  hostCall({
+                    op: 'streamWrite',
+                    streamId: wr.streamId,
+                    command: { type: 'write', position: 0, data: f.data || [] }
+                  });
+                  hostCall({ op: 'streamClose', streamId: wr.streamId });
+                } catch (e) {
+                  try { hostCall({ op: 'streamAbort', streamId: wr.streamId }); } catch (_ea) {}
+                  throw e;
+                }
+                hostCall({ op: 'remove', path: oldPath, recursive: false });
+                self.path = created.path;
+                self._name = newName;
+                return undefined;
               });
             };
             return h;
@@ -14094,8 +14503,15 @@
           // FileSystemWritableFileStream：真 WritableStream 子类面（getWriter/pipeTo/locked）
           // + write/seek/truncate/close/abort 直通方法。sink.write 映射 hostCall streamWrite
           //（write/seek/truncate 命令），sink.close 映射 streamClose（单次成功语义在 Rust 侧）。
-          function writableFileStream(streamId) {
+          function writableFileStream(streamId, mode, unlock) {
             var closed = false;
+            var unlocked = false;
+            function releaseLock() {
+              if (!unlocked && unlock) {
+                unlocked = true;
+                try { unlock(); } catch (_eu) {}
+              }
+            }
             function syntaxError(message) {
               // WriteParams 缺参 → SyntaxError DOMException（WPT promise_rejects_dom 断言；
               // SyntaxError 为新式异常 → legacy code 0）。
@@ -14112,6 +14528,7 @@
               if (!closed) {
                 closed = true;
                 try { hostCall({ op: 'streamAbort', streamId: streamId }); } catch (_e) {}
+                releaseLock();
               }
               return Promise.reject(error);
             }
@@ -14146,14 +14563,24 @@
               close: function () {
                 if (closed) return Promise.reject(typeErrorAfterClose());
                 closed = true;
-                return Promise.resolve(hostCall({ op: 'streamClose', streamId: streamId }));
+                try {
+                  return Promise.resolve(hostCall({ op: 'streamClose', streamId: streamId }));
+                } finally {
+                  releaseLock();
+                }
               },
               abort: function () {
                 closed = true;
-                return Promise.resolve(hostCall({ op: 'streamAbort', streamId: streamId }));
+                try {
+                  return Promise.resolve(hostCall({ op: 'streamAbort', streamId: streamId }));
+                } finally {
+                  releaseLock();
+                }
               },
             };
             var stream = new WritableStream(sink);
+            try { Object.setPrototypeOf(stream, globalThis.FileSystemWritableFileStream.prototype); } catch (_eFp) {}
+            stream._mode = mode || 'siloed';
             // 直通方法（spec：FileSystemWritableFileStream 兼有 WritableStream 面 + 直 write/seek/
             // truncate/close 面——不经 getWriter 锁，直接驱动同一 sink）。
             stream.write = sink.write;
@@ -14170,20 +14597,20 @@
             stream.close = sink.close;
             return stream;
           }
-          return {
-            estimate: function () {
-              return Promise.resolve().then(function () {
-                var usage = hostCall({ op: 'estimate' }).usage;
-                return { usage: usage, quota: 1024 * 1024 * 100 };
-              });
-            },
-            getDirectory: function () {
-              return Promise.resolve().then(function () {
-                hostCall({ op: 'getDirectory' });
-                return dirHandle([]);
-              });
-            },
+          var smHost = Object.create(globalThis.StorageManager.prototype);
+          smHost.estimate = function estimate() {
+            return Promise.resolve().then(function () {
+              var usage = hostCall({ op: 'estimate' }).usage;
+              return { usage: usage, quota: 1024 * 1024 * 100 };
+            });
           };
+          smHost.getDirectory = function getDirectory() {
+            return Promise.resolve().then(function () {
+              hostCall({ op: 'getDirectory' });
+              return dirHandle([]);
+            });
+          };
+          return smHost;
         })();
       }
       // ── kill-switch 回退：内存虚拟树（`__zw_opfs` 未注册时的 no-storage 路径；M1 前行为）──
@@ -14228,13 +14655,13 @@
         }
         function handleCommon(path, kind) {
           var h = Object.create(kind === 'file' ? globalThis.FileSystemFileHandle.prototype : globalThis.FileSystemDirectoryHandle.prototype);
-          h.kind = kind;
-          h.name = path.length > 0 ? path[path.length - 1] : '';
+          h._kind = kind;
+          h._name = path.length > 0 ? path[path.length - 1] : '';
           h.path = path;
           h.isSameEntry = function (other) {
             var self = this;
             return Promise.resolve().then(function () {
-              return !!other && typeof other.path !== 'undefined' && other.kind === self.kind &&
+              return !!other && typeof other.path !== 'undefined' && other._kind === self._kind &&
                 JSON.stringify(other.path) === JSON.stringify(self.path);
             });
           };
@@ -14249,7 +14676,7 @@
           };
           h.getUniqueId = function () {
             var self = this;
-            return Promise.resolve().then(function () { return 'mem-' + self.kind + '-' + JSON.stringify(self.path); });
+            return Promise.resolve().then(function () { return 'mem-' + self._kind + '-' + JSON.stringify(self.path); });
           };
           return h;
         }
@@ -14415,19 +14842,34 @@
               };
             });
           };
+          h._createSyncAccessHandleImpl = function (opts) {
+            var self = this;
+            return Promise.resolve().then(function () {
+              var mode = (opts && opts.mode) ? String(opts.mode) : 'readwrite';
+              if (mode !== 'readwrite' && mode !== 'read-only' && mode !== 'readwrite-unsafe') {
+                throw new TypeError('Invalid SyncAccessHandle mode: ' + mode);
+              }
+              var data = memNode(self.path);
+              if (!Array.isArray(data)) throw _zwDomException('不存在', 'NotFoundError');
+              var pathKey = JSON.stringify(self.path);
+              return _zwMakeSyncHandle(pathKey, mode, data, function (bytes) {
+                memWrite(self.path, Array.prototype.slice.call(bytes));
+              });
+            });
+          };
           return h;
         }
-        return {
-          estimate: function () {
-            var bytes = 0;
-            (function count(node) {
-              if (Array.isArray(node)) { bytes += node.length; return; }
-              if (node && typeof node === 'object') Object.keys(node).forEach(function (k) { count(node[k]); });
-            })(memTree);
-            return Promise.resolve({ usage: bytes, quota: 1024 * 1024 * 100 });
-          },
-          getDirectory: function () { return Promise.resolve(dirHandle([])); },
+        var smMem = Object.create(globalThis.StorageManager.prototype);
+        smMem.estimate = function estimate() {
+          var bytes = 0;
+          (function count(node) {
+            if (Array.isArray(node)) { bytes += node.length; return; }
+            if (node && typeof node === 'object') Object.keys(node).forEach(function (k) { count(node[k]); });
+          })(memTree);
+          return Promise.resolve({ usage: bytes, quota: 1024 * 1024 * 100 });
         };
+        smMem.getDirectory = function getDirectory() { return Promise.resolve(dirHandle([])); };
+        return smMem;
       })();
     })(),    // sendBeacon（R2931 → page-state-compat M2 spec 化）——Beacon API processing model
     //（https://www.w3.org/TR/beacon/#sec-processing-model）：URL 解析失败或 scheme 非

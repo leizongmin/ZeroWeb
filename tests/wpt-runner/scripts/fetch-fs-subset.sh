@@ -1,107 +1,87 @@
 #!/usr/bin/env bash
-# Fetch the pinned File System (OPFS) testharness subset used by storage-opfs.
+# Fetch the pinned full File System (OPFS) WPT corpus via sparse blob:none shallow clone.
+# 2026-12-20：从 13 文件白名单升级为 fs/** 全目录拉取（weekly aligned rev c154e12b61），
+# 附带 idlharness / streams / gc 支撑资产，与 run_fs_cases 全目录扫描 + DedicatedWorker 配套。
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 WPT_DATA="${REPO_ROOT}/tests/wpt-runner/wpt-data"
-WPT_REV="315976933870b34d6ea30e3f6643403edae678ba"
+WPT_REV="c154e12b61df783fb65da501f1b414c4a35db3bb"
 
-# window 面可执行 OPFS 用例（spec https://fs.spec.whatwg.org/）：
-# - 核心句柄面（M1 覆盖范围 1-2）：getDirectoryHandle/getFileHandle/iteration/removeEntry/
-#   resolve/getFile/isSameEntry + writable 流全语义（write/close/abort/pipe）
-# - 排除（Support Envelope「不在范围内」）：postMessage*（transferable 结构化克隆）、
-#   create-sync-access-handle*（Worker 专用，M3 评估）、move（文件改名，页面级语义未实现）、
-#   FileSystemObserver*（tentative 观察者 API）、IndexedDB/buckets（序列化/存储桶）、
-#   opaque-origin（沙箱 iframe）、bfcache（页面往返）、idlharness（IDL 反射面）
-FILES=(
-  "resources/testharness.js"
-  "resources/testharnessreport.js"
-  "common/gc.js"
-  "fs/resources/test-helpers.js"
-  "fs/resources/sandboxed-fs-test-helpers.js"
-  "streams/resources/recording-streams.js"
-  "fs/script-tests/FileSystemBaseHandle-isSameEntry.js"
-  "fs/script-tests/FileSystemBaseHandle-getUniqueId.js"
-  "fs/script-tests/FileSystemBaseHandle-remove.js"
-  "fs/script-tests/FileSystemDirectoryHandle-getDirectoryHandle.js"
-  "fs/script-tests/FileSystemDirectoryHandle-getFileHandle.js"
-  "fs/script-tests/FileSystemDirectoryHandle-iteration.js"
-  "fs/script-tests/FileSystemDirectoryHandle-removeEntry.js"
-  "fs/script-tests/FileSystemDirectoryHandle-resolve.js"
-  "fs/script-tests/FileSystemFileHandle-getFile.js"
-  "fs/script-tests/FileSystemWritableFileStream.js"
-  "fs/script-tests/FileSystemWritableFileStream-write.js"
-  "fs/script-tests/FileSystemWritableFileStream-piped.js"
-  "fs/root-name.https.any.js"
-  "fs/FileSystemBaseHandle-isSameEntry.https.any.js"
-  "fs/FileSystemBaseHandle-getUniqueId.https.any.js"
-  "fs/FileSystemBaseHandle-remove.https.any.js"
-  "fs/FileSystemDirectoryHandle-getDirectoryHandle.https.any.js"
-  "fs/FileSystemDirectoryHandle-getFileHandle.https.any.js"
-  "fs/FileSystemDirectoryHandle-iteration.https.any.js"
-  "fs/FileSystemDirectoryHandle-removeEntry.https.any.js"
-  "fs/FileSystemDirectoryHandle-resolve.https.any.js"
-  "fs/FileSystemFileHandle-getFile.https.any.js"
-  "fs/FileSystemWritableFileStream.https.any.js"
-  "fs/FileSystemWritableFileStream-write.https.any.js"
-  "fs/FileSystemWritableFileStream-piped.https.any.js"
-)
-
-fetch_raw() {
-  local relative="$1"
-  local target="${WPT_DATA}/${relative}"
-  if [[ -s "${target}" && "${FORCE:-0}" != "1" ]]; then
-    return 0
-  fi
-  mkdir -p "$(dirname "${target}")"
-  local temporary="${target}.tmp"
-  if ! curl --fail --location --silent --show-error --retry 2 --retry-all-errors \
-    --continue-at - \
-    --connect-timeout 8 --max-time 30 \
-    "${RAW_ROOT:-https://raw.githubusercontent.com/web-platform-tests/wpt/}${WPT_REV}/${relative}" -o "${temporary}"; then
-    rm -f "${temporary}"
-    return 1
-  fi
-  test -s "${temporary}"
-  mv "${temporary}" "${target}"
-}
-
-fetch_from_checkout() {
-  local checkout="${WPT_SOURCE:?WPT_SOURCE is required}"
-  local revision
-  revision="$(git -C "${checkout}" rev-parse HEAD)"
-  if [[ "${revision}" != "${WPT_REV}" ]]; then
-    echo "WPT_SOURCE revision ${revision} does not match pinned ${WPT_REV}" >&2
-    return 1
-  fi
-  for relative in "${FILES[@]}"; do
-    local source="${checkout}/${relative}"
-    local target="${WPT_DATA}/${relative}"
-    test -s "${source}"
-    mkdir -p "$(dirname "${target}")"
-    cp "${source}" "${target}"
-  done
-}
-
-if [[ -n "${WPT_SOURCE:-}" ]]; then
-  fetch_from_checkout
-  echo "File System (OPFS) testharness subset ready (13 cases, WPT ${WPT_REV})"
+SENTINEL="${WPT_DATA}/fs/.full-fetched-v2-${WPT_REV}"
+if [[ -f "${SENTINEL}" && -s "${WPT_DATA}/resources/testharness.js" && -s "${WPT_DATA}/interfaces/fs.idl" && "${FORCE:-0}" != "1" ]]; then
+  echo "File System (OPFS) full corpus already present (WPT ${WPT_REV}); FORCE=1 to refetch"
   exit 0
 fi
 
-failed=0
-for file in "${FILES[@]}"; do
-  if ! fetch_raw "${file}"; then
-    failed=1
+SUPPORT_FILES=(
+  "resources/testharness.js"
+  "resources/testharnessreport.js"
+  "resources/idlharness.js"
+  "resources/webidl2/lib/webidl2.js"
+  "common/gc.js"
+  "common/utils.js"
+  "streams/resources/recording-streams.js"
+  "interfaces/fs.idl"
+  "interfaces/storage.idl"
+  "interfaces/streams.idl"
+  "interfaces/FileAPI.idl"
+  "interfaces/html.idl"
+  "interfaces/dom.idl"
+  "interfaces/webidl.idl"
+)
+
+copy_support_files() {
+  local src_root="$1"
+  for rel in "${SUPPORT_FILES[@]}"; do
+    if [[ ! -s "${WPT_DATA}/${rel}" && -s "${src_root}/${rel}" ]]; then
+      mkdir -p "$(dirname "${WPT_DATA}/${rel}")"
+      cp "${src_root}/${rel}" "${WPT_DATA}/${rel}"
+    fi
+  done
+  if [[ ! -s "${WPT_DATA}/resources/WebIDLParser.js" && -s "${WPT_DATA}/resources/webidl2/lib/webidl2.js" ]]; then
+    cp "${WPT_DATA}/resources/webidl2/lib/webidl2.js" "${WPT_DATA}/resources/WebIDLParser.js"
+  fi
+}
+
+if [[ -n "${WPT_SOURCE:-}" ]]; then
+  checkout="${WPT_SOURCE}"
+  rm -rf "${WPT_DATA:?}/fs"
+  cp -R "${checkout}/fs" "${WPT_DATA}/fs"
+  copy_support_files "${checkout}"
+  touch "${SENTINEL}"
+  echo "File System (OPFS) full corpus ready from WPT_SOURCE"
+  exit 0
+fi
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "${TMP}"' EXIT
+
+git init -q "${TMP}/wpt"
+git -C "${TMP}/wpt" remote add origin https://github.com/web-platform-tests/wpt.git
+git -C "${TMP}/wpt" sparse-checkout set --no-cone \
+  "fs/**" \
+  "${SUPPORT_FILES[@]}"
+git -C "${TMP}/wpt" fetch --filter=blob:none --depth 1 --no-tags origin "${WPT_REV}" 2>&1 | tail -1
+
+checkout_ok=0
+for attempt in 1 2 3 4 5; do
+  if git -C "${TMP}/wpt" checkout --detach FETCH_HEAD 2>&1 | tail -1; then
+    checkout_ok=1
     break
   fi
+  echo "checkout attempt ${attempt} failed; retrying" >&2
+  sleep 5
 done
-
-if [[ "${failed}" == "1" ]]; then
-  echo "fs subset fetch failed (set WPT_SOURCE to a pinned local checkout to retry)" >&2
+if [[ "${checkout_ok}" != "1" ]]; then
+  echo "checkout failed after retries" >&2
   exit 1
 fi
 
-echo "File System (OPFS) testharness subset ready (13 cases, WPT ${WPT_REV})"
+rm -rf "${WPT_DATA:?}/fs"
+cp -R "${TMP}/wpt/fs" "${WPT_DATA}/fs"
+copy_support_files "${TMP}/wpt"
+touch "${SENTINEL}"
+echo "File System (OPFS) full corpus ready (WPT ${WPT_REV})"
