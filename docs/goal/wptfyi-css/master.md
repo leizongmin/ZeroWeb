@@ -5,6 +5,11 @@
 >   1. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 > - **原优先事项 1「回退止血」已闭合（12-19 落地，12-21 HEAD 复验销账）**：回退 −1,038＝CI 机器慢化 90s 页预算截断（995fe891d 归因，非引擎回归），止血刀 `e3f1ca2ae` 三分片 `script_timeout: 600s` 已落库——**watch：12-26 周报核对三页 n 恢复满额**（color-hsl 3,753 满额位）；真回归 −9＝⑭ c95de2fda 引入，R6940-43 四刀治愈，12-21 HEAD solo 复验三页态与刀收账逐位恒等（pos16 13P/5F・through-absolute 5P/1F・spanner 2P/0F，k38357）。
 
+**2026-12-21 15:5x · 勘形 k38366＝k38359-5 insertBefore 树序缺陷的独立行为面复证（dedup 补强，不开刀，无 commit）**
+
+- selectors 池 33 P2F 键（not/is-pseudo-containing-complex-in-has 28+4）独立勘形与 k38359-5 归因**并发收敛**：probe4 行序取证 qSA 链查询序 append 尾（＝其「Rust 树落尾」）、probe5 appendChild/insertBefore/before() 三 API 对 qS/matches-:has 全盲（降级面系统性）、classList 变更重评正常（＝其 SetAttrOnHandle 分通道判读）。通道扩展：补 matches()/:has 内层链后果（变更后应翻 false 恒 true＝33 键直接机理），其 B1g 证据止于 qSA 序。
+- 分工：修复刀归 k38359-5 道（js_dom_bridge.rs 触点其勘形备忘已定位）；本勘形 probe1-5 归档 `.acceptance/wptfyi-css/k38366/`（NOTES 含 bin k63b 复跑配方）为其修复轮验证资产，wpt-data 探针已清出防他道 glob 污染。
+
 **2026-12-21 15:0x · 刀 k38359-5 收账＝:has 相对实参兄弟域＋锚约束回检双面修复（Selectors L4 §4.5/§17.3）＝selectors 685 页全 suite census 净 −515F（2,400→1,885）键级 F2P=555 P2F=40・40 P2F 归因存量 shim insertBefore 缺陷另刀＝commit **b7fd5406d**（本笔推送）**
 
 - **勘形**：k38360 挂账 :has invalidation 机制域三缺口——①级联 matches_has_inner 候选收集仅 Child/Descendant 域（`:has(+ .a)`/`:has(~ .a b)` 兄弟实参恒假）；②链求值无锚约束（相对实参 `>`/`+`/`~` 先导组合器注锚后链走到头未回检候选-锚关系）；③DOM face node_matches_selector_chain 首匹配即断无回溯（多候选祖先/兄弟结构次近才成立的形恒假阴）；附加＝cached_simple_selector 类成分边界集不含空白（`.c8 .d8` 整段吞类名垃圾 Some），链形 child_scope 判别必须走链通道。
