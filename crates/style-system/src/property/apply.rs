@@ -3775,7 +3775,7 @@ static K382_ALL_WRITEGATE_FACE: [u8; 28] = *b"ZW-K382-ALL-WRITEGATE-ARM-01";
 /// （Cascading 4 §7.3 上下文无关）同样放行——例外：`all` 简写文法单关键字独占
 ///（css-cascade-4 §all），白名单内单源裁决。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 144] = [
+    const VALIDATED_PROPERTIES: [&str; 146] = [
         "transform",
         "rotate",
         "scale",
@@ -3816,6 +3816,15 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         // text-autospace 臂后。
         "text-spacing",
         "text-spacing-trim",
+        // 刀 k38371 K-D slice1：单关键字对齐/断行文法门（css-text-4
+        // §text-align-property/§line-break-property）——既有 parse 全串匹配
+        // 已严（重复分量/未知关键字整拒），此前白名单外放行 raw store＝
+        // invalid 页「auto/双关键字」形 Fail 根因。分派臂见文末 text-wrap 臂后。
+        // text-align-all/text-align-last（echo 链 match-parent 未核）与
+        // word-break（manual/auto-phrase 枚举扩）留 slice2。
+        // https://drafts.csswg.org/css-text-4/#text-align-property
+        "text-align",
+        "line-break",
         // <time> 族写面文法门（css-transitions-1 §transition-delay-property /
         // §transition-duration-property + css-animations-1 §animation-delay/
         // §animation-duration）——apply_advanced 四臂既存（parse_time_list/
@@ -5391,6 +5400,28 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         return match prop.as_str() {
             "text-wrap" => parse_text_wrap_shorthand(v).is_some(),
             _ => parse_text_wrap_style(v).is_some(),
+        };
+    }
+    // 刀 k38371 K-D slice1：text-align/line-break 单关键字写面文法门（css-text-4
+    // §text-align-property/§line-break-property）——既有 parse 全串匹配已严
+    //（text-align 无 auto；line-break 无 none/legacy after-white-space；重复
+    // 分量/未知关键字整拒），此前白名单外放行 raw store＝invalid 页 Fail 根因
+    //（text-align-invalid 5F＋line-break-invalid 5F）。substitution 函数形放行
+    // store 原文（text-wrap 臂同口径——有效性 computed 期替换重裁）。
+    // https://drafts.csswg.org/css-text-4/#text-align-property
+    // https://drafts.csswg.org/css-text-4/#line-break-property
+    if matches!(prop.as_str(), "text-align" | "line-break") {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return match prop.as_str() {
+            // justify-all（css-text-4 §text-align 值）由 declaration 收集层展开
+            // 面（matcher text-align→justify + text-align-last→justify，R955
+            // 双 author declaration）承载语义；inline 写面 validate 直接放行
+            //（expand 前置在此通道不可见——raw store 保持巧绿，parse_text_align
+            // 枚举不含该值，FIXME 白名单枚举扩时入 TextAlignValue）。
+            "text-align" => parse_text_align(v).is_some() || v.eq_ignore_ascii_case("justify-all"),
+            _ => parse_line_break(v).is_some(),
         };
     }
     // transform-origin-z（css-transforms-2 §transform-origin：z 分量 `<length>`——
