@@ -784,11 +784,11 @@ pub fn parse_tab_size(value: &str) -> Option<TabSizeValue> {
     // https://drafts.csswg.org/css-values-4/#math-function
     if let Some(expr) = parse_math_function(value) {
         return match calc_expr_math_type(&expr) {
-            CalcMathType::Number => eval_calc(&expr, None).and_then(|n| {
+            CalcMathType::Number => eval_calc(&expr, None).map(|n| {
                 // <number [0,∞]>：math 形负值钳 0（css-values-4 §10.10 range
                 // check，OM computed clamp 同口径）；k38359 Number 域放宽 f64
                 // （FIXME 票落刀）——分数树收编（calc(2 / 4)=0.5 落槽）。
-                Some(TabSizeValue::Number(n.max(0.0)))
+                TabSizeValue::Number(n.max(0.0))
             }),
             CalcMathType::LengthPercentage if !calc_expr_has_percentage_leaf(&expr) => {
                 eval_calc(&expr, None).and_then(|px| {

@@ -752,7 +752,7 @@ fn test_tab_size_pipeline_integration() {
     let pre_style = styles.get(&pre).expect("pre 应有计算样式");
     assert_eq!(
         pre_style.tab_size,
-        zero_style_system::property::TabSizeValue::Number(4),
+        zero_style_system::property::TabSizeValue::Number(4.0),
         "pre 的 tab-size 应为 Number(4)"
     );
 
@@ -760,7 +760,7 @@ fn test_tab_size_pipeline_integration() {
     let span_style = styles.get(&span).expect("span 应有计算样式");
     assert_eq!(
         span_style.tab_size,
-        zero_style_system::property::TabSizeValue::Number(4),
+        zero_style_system::property::TabSizeValue::Number(4.0),
         "span 应继承 pre 的 tab-size: Number(4)"
     );
 }
