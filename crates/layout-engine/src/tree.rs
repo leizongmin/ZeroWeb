@@ -3756,6 +3756,38 @@ fn build_subtree(
     // 转换为 taffy 样式（传入父级区域映射）
     let mut taffy_style = computed_style_to_taffy(&computed, parent_grid_areas, viewport_w, viewport_h);
 
+    // 刀㉑（css-flexbox-1 §7.2.2 flex-basis:content + §9.2.2.B）：content 基 item 的
+    // 主轴 size property 视为 auto，flex base size 取内容尺寸——声明 width（column
+    // 时 height）不钉主轴。converter 把 Content 映射 auto（taffy 无 content
+    // keyword）丢语义，此处补：taffy 帧清主轴 size 槽，flex_basis 与 main size 双
+    // auto → determine_flex_base_size 的 `flex_basis.or(main_size)` 双 None，落
+    // §9.2.2.E max-content 测量。R4991 AR 叶臂在 sizing 预扫以 transferred definite
+    // basis 覆写（§9.2.2.A definite 基优先），不被本槽清除影响。min/max 主轴钳保留
+    //（§9.2.2 尾注：base 求解本就忽略 item min/max main，taffy 同——R5063）。
+    // 域门 htb 父容器：竖排 flex 走交换帧（apply_vertical_writing_mode 换
+    // flex_direction），content 基无竖排驱动案，暂不触及 R6922 帧模型 FIXME。
+    {
+        use zero_style_system::FlexBasisValue;
+        let parent_css = doc.parent_node(dom_id).and_then(|p| styles.get(&p));
+        let parent_htb_flex = parent_css.is_some_and(|ps| {
+            matches!(ps.display, DisplayValue::Flex | DisplayValue::InlineFlex)
+                && !parent_writing_mode.is_vertical_block_flow()
+        });
+        if matches!(computed.flex_basis, FlexBasisValue::Content) && parent_htb_flex {
+            let is_column = parent_css.is_some_and(|ps| {
+                matches!(
+                    ps.flex_direction,
+                    FlexDirectionValue::Column | FlexDirectionValue::ColumnReverse
+                )
+            });
+            if is_column {
+                taffy_style.size.height = taffy::style::Dimension::auto();
+            } else {
+                taffy_style.size.width = taffy::style::Dimension::auto();
+            }
+        }
+    }
+
     // R4465（css-writing-modes-3 §7.2 / css-logical-1 §5.1）：包含块为竖排时
     // margin/padding 百分比基 = CB content-box 物理高（chrome oracle
     // /tmp/zw-p4443/pmprobe/：vrl outer height:160 内 mt/ml/pt 25% 全解 40 而非
