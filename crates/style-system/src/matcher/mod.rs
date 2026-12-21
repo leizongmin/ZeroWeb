@@ -2924,7 +2924,14 @@ fn is_property_supported(property: &str, value: &str) -> bool {
         "text-align" => crate::property::parse_text_align(trimmed).is_some(),
         "text-align-last" => parse_text_align_last(trimmed).is_some(),
         "text-group-align" => zero_css_parser::values::parse_text_group_align(trimmed).is_some(),
-        "white-space" => crate::property::parse_white_space(trimmed).is_some(),
+        // 刀 k38365：white-space 组件文法支持面（css-text-4 §white-space-property
+        // ——简写全形+三长手，与写面 validate/apply 臂同一解析单点；legacy
+        // 单关键字形 parse_white_space_shorthand legacy 臂恒等覆盖）。
+        // https://drafts.csswg.org/css-text-4/#propdef-white-space
+        "white-space" => crate::property::parse_white_space_shorthand(trimmed).is_some(),
+        "white-space-collapse" => crate::property::parse_white_space_collapse(trimmed).is_some(),
+        "text-wrap-mode" => crate::property::parse_text_wrap_mode(trimmed).is_some(),
+        "white-space-trim" => crate::property::parse_white_space_trim(trimmed).is_some(),
         "vertical-align" => parse_vertical_align(trimmed).is_some(),
         "table-layout" => parse_table_layout(trimmed).is_some(),
         "caption-side" => parse_caption_side(trimmed).is_some(),

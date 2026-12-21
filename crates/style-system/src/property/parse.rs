@@ -1281,6 +1281,248 @@ pub fn parse_white_space(value: &str) -> Option<WhiteSpaceValue> {
     }
 }
 
+// ── 刀 k38365：white-space 组件文法单源（css-text-4 §white-space-property）──
+//
+// white-space = <legacy 单关键字> | <'white-space-collapse'> || <'text-wrap-mode'>
+//               || <'white-space-trim'>；legacy 形与组件混用整拒（页矩阵：
+// `normal discard-before`/`pre discard-before` 等全 invalid）。简写解析/串化、
+// 三长手解析/串化、legacy 枚举像派生全部单源本组函数——写面 apply 臂、
+// validate_decl_value 门、gCS 串化、shim 展开/读重组/归一化回调共用。
+
+/// 解析 white-space-collapse 长手值（css-text-4 §white-space-collapse）。
+pub fn parse_white_space_collapse(value: &str) -> Option<WhiteSpaceCollapseValue> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "collapse" => Some(WhiteSpaceCollapseValue::Collapse),
+        "preserve" => Some(WhiteSpaceCollapseValue::Preserve),
+        "preserve-breaks" => Some(WhiteSpaceCollapseValue::PreserveBreaks),
+        "preserve-spaces" => Some(WhiteSpaceCollapseValue::PreserveSpaces),
+        "break-spaces" => Some(WhiteSpaceCollapseValue::BreakSpaces),
+        "discard" => Some(WhiteSpaceCollapseValue::Discard),
+        _ => None,
+    }
+}
+
+/// 串化 white-space-collapse 长手 canonical 关键字。
+pub fn serialize_white_space_collapse(v: &WhiteSpaceCollapseValue) -> String {
+    match v {
+        WhiteSpaceCollapseValue::Collapse => "collapse",
+        WhiteSpaceCollapseValue::Preserve => "preserve",
+        WhiteSpaceCollapseValue::PreserveBreaks => "preserve-breaks",
+        WhiteSpaceCollapseValue::PreserveSpaces => "preserve-spaces",
+        WhiteSpaceCollapseValue::BreakSpaces => "break-spaces",
+        WhiteSpaceCollapseValue::Discard => "discard",
+    }
+    .to_string()
+}
+
+/// 解析 text-wrap-mode 长手值（css-text-4 §text-wrap-mode）。
+pub fn parse_text_wrap_mode(value: &str) -> Option<TextWrapModeValue> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "wrap" => Some(TextWrapModeValue::Wrap),
+        "nowrap" => Some(TextWrapModeValue::Nowrap),
+        _ => None,
+    }
+}
+
+/// 串化 text-wrap-mode 长手 canonical 关键字。
+pub fn serialize_text_wrap_mode(v: &TextWrapModeValue) -> String {
+    match v {
+        TextWrapModeValue::Wrap => "wrap",
+        TextWrapModeValue::Nowrap => "nowrap",
+    }
+    .to_string()
+}
+
+/// 解析 white-space-trim 长手值（css-text-4 §white-space-trim：`none |
+/// [ discard-before || discard-after || discard-inner ]`）——`none` 仅独占形、
+/// `||` 分量各至多一次（重复整拒）、逗号非法（页矩阵 discard-foo/dup/
+/// none-mix/`a, b` 全 invalid）。
+pub fn parse_white_space_trim(value: &str) -> Option<WhiteSpaceTrimValue> {
+    let lower = value.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return None;
+    }
+    let mut trim = WhiteSpaceTrimValue::default();
+    for tok in lower.split_whitespace() {
+        match tok {
+            "discard-before" => {
+                if trim.before {
+                    return None;
+                }
+                trim.before = true;
+            }
+            "discard-after" => {
+                if trim.after {
+                    return None;
+                }
+                trim.after = true;
+            }
+            "discard-inner" => {
+                if trim.inner {
+                    return None;
+                }
+                trim.inner = true;
+            }
+            "none" if lower.split_whitespace().count() == 1 => return Some(WhiteSpaceTrimValue::default()),
+            _ => return None,
+        }
+    }
+    Some(trim)
+}
+
+/// 串化 white-space-trim 长手 canonical 形（`none` / before-after-inner 序，
+/// css-text-4 文法序——页矩阵 `discard-inner discard-before` →
+/// `discard-before discard-inner`）。
+pub fn serialize_white_space_trim(v: &WhiteSpaceTrimValue) -> String {
+    if v.is_none() {
+        return "none".to_string();
+    }
+    let mut parts = Vec::with_capacity(3);
+    if v.before {
+        parts.push("discard-before");
+    }
+    if v.after {
+        parts.push("discard-after");
+    }
+    if v.inner {
+        parts.push("discard-inner");
+    }
+    parts.join(" ")
+}
+
+/// 解析 white-space 简写值（css-text-4 §white-space-property）。legacy 单关键
+/// 字形折算组件分量（trim 恒 none）；组件形 `||` 各族至多一次、混入 legacy
+/// 关键字或未知词元整拒；单 token legacy 形优先（`nowrap`/`break-spaces` 双属
+/// 两文法，按 legacy 臂折算等值）。
+pub fn parse_white_space_shorthand(value: &str) -> Option<WhiteSpaceShorthandValue> {
+    let lower = value.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return None;
+    }
+    // legacy 单关键字形（css-text-4 propdef 表 6 值）——折算 (collapse, wrap)。
+    let legacy = match lower.as_str() {
+        "normal" => Some((WhiteSpaceCollapseValue::Collapse, TextWrapModeValue::Wrap)),
+        "pre" => Some((WhiteSpaceCollapseValue::Preserve, TextWrapModeValue::Nowrap)),
+        "nowrap" => Some((WhiteSpaceCollapseValue::Collapse, TextWrapModeValue::Nowrap)),
+        "pre-wrap" => Some((WhiteSpaceCollapseValue::Preserve, TextWrapModeValue::Wrap)),
+        "pre-line" => Some((WhiteSpaceCollapseValue::PreserveBreaks, TextWrapModeValue::Wrap)),
+        "break-spaces" => Some((WhiteSpaceCollapseValue::BreakSpaces, TextWrapModeValue::Wrap)),
+        _ => None,
+    };
+    if let Some((collapse, wrap)) = legacy {
+        return Some(WhiteSpaceShorthandValue {
+            collapse,
+            wrap,
+            trim: WhiteSpaceTrimValue::default(),
+        });
+    }
+    // 组件文法 `<'white-space-collapse'> || <'text-wrap-mode'> || <'white-space-trim'>`——
+    // `||` 各族至多一次且可整体缺省（页矩阵单分量形 `collapse`/`wrap`/
+    // `discard-before` 均 valid，缺省族落初值）。
+    let mut collapse = None;
+    let mut wrap = None;
+    let mut trim = WhiteSpaceTrimValue::default();
+    for tok in lower.split_whitespace() {
+        match tok {
+            "collapse" | "preserve" | "preserve-breaks" | "preserve-spaces" | "break-spaces" | "discard" => {
+                if collapse.is_some() {
+                    return None;
+                }
+                collapse = parse_white_space_collapse(tok);
+            }
+            "wrap" | "nowrap" => {
+                if wrap.is_some() {
+                    return None;
+                }
+                wrap = parse_text_wrap_mode(tok);
+            }
+            "discard-before" => {
+                if trim.before {
+                    return None;
+                }
+                trim.before = true;
+            }
+            "discard-after" => {
+                if trim.after {
+                    return None;
+                }
+                trim.after = true;
+            }
+            "discard-inner" => {
+                if trim.inner {
+                    return None;
+                }
+                trim.inner = true;
+            }
+            // legacy 关键字混入组件形（`normal pre`/`pre discard-before`）与
+            // 未知词元（`balance`/`pretty`）整拒。
+            _ => return None,
+        }
+    }
+    Some(WhiteSpaceShorthandValue {
+        collapse: collapse.unwrap_or(WhiteSpaceCollapseValue::Collapse),
+        wrap: wrap.unwrap_or(TextWrapModeValue::Wrap),
+        trim,
+    })
+}
+
+/// 串化 white-space 简写 canonical 形（css-text-4 §white-space-property 序列化）：
+/// (collapse, wrap) 有 legacy 像（pre-defined 单关键字形）且 trim 空时折叠
+/// legacy 关键字；否则组件文法序 `collapse? wrap? trim?`——默认分量省略
+///（collapse==collapse、wrap==wrap）、trim 分量按 before/after/inner 文法序。
+pub fn serialize_white_space_shorthand(
+    collapse: &WhiteSpaceCollapseValue,
+    wrap: &TextWrapModeValue,
+    trim: &WhiteSpaceTrimValue,
+) -> String {
+    if trim.is_none() {
+        match (collapse, wrap) {
+            (WhiteSpaceCollapseValue::Collapse, TextWrapModeValue::Wrap) => return "normal".to_string(),
+            (WhiteSpaceCollapseValue::Preserve, TextWrapModeValue::Nowrap) => return "pre".to_string(),
+            (WhiteSpaceCollapseValue::Collapse, TextWrapModeValue::Nowrap) => return "nowrap".to_string(),
+            (WhiteSpaceCollapseValue::Preserve, TextWrapModeValue::Wrap) => return "pre-wrap".to_string(),
+            (WhiteSpaceCollapseValue::PreserveBreaks, TextWrapModeValue::Wrap) => return "pre-line".to_string(),
+            (WhiteSpaceCollapseValue::BreakSpaces, TextWrapModeValue::Wrap) => return "break-spaces".to_string(),
+            _ => {}
+        }
+    }
+    let mut parts = Vec::with_capacity(5);
+    if *collapse != WhiteSpaceCollapseValue::Collapse {
+        parts.push(serialize_white_space_collapse(collapse));
+    }
+    if *wrap != TextWrapModeValue::Wrap {
+        parts.push(serialize_text_wrap_mode(wrap));
+    }
+    if !trim.is_none() {
+        parts.push(serialize_white_space_trim(trim));
+    }
+    parts.join(" ")
+}
+
+/// white-space 组件分量 → legacy 枚举像（布局生效面 [`WhiteSpaceValue`] 派生）。
+/// pre-defined 六像恒等；无像组合取最近语义近似（FIXME: 语料仅串化/插值面，
+/// 布局断言无——preserve-breaks+nowrap 折行语义待布局刀收口）。
+pub fn fold_legacy_white_space_image(collapse: &WhiteSpaceCollapseValue, wrap: &TextWrapModeValue) -> WhiteSpaceValue {
+    match (collapse, wrap) {
+        (WhiteSpaceCollapseValue::Collapse, TextWrapModeValue::Wrap) => WhiteSpaceValue::Normal,
+        (WhiteSpaceCollapseValue::Preserve, TextWrapModeValue::Nowrap) => WhiteSpaceValue::Pre,
+        (WhiteSpaceCollapseValue::Collapse, TextWrapModeValue::Nowrap) => WhiteSpaceValue::Nowrap,
+        (WhiteSpaceCollapseValue::Preserve, TextWrapModeValue::Wrap) => WhiteSpaceValue::PreWrap,
+        (WhiteSpaceCollapseValue::PreserveBreaks, TextWrapModeValue::Wrap) => WhiteSpaceValue::PreLine,
+        (WhiteSpaceCollapseValue::BreakSpaces, TextWrapModeValue::Wrap) => WhiteSpaceValue::BreakSpaces,
+        (WhiteSpaceCollapseValue::PreserveBreaks, _) => WhiteSpaceValue::PreLine,
+        (WhiteSpaceCollapseValue::PreserveSpaces, _) => {
+            if *wrap == TextWrapModeValue::Wrap {
+                WhiteSpaceValue::PreWrap
+            } else {
+                WhiteSpaceValue::Pre
+            }
+        }
+        (WhiteSpaceCollapseValue::BreakSpaces, _) => WhiteSpaceValue::BreakSpaces,
+        (WhiteSpaceCollapseValue::Discard, _) => WhiteSpaceValue::Normal,
+    }
+}
+
 /// 解析 CSS word-break 值。
 pub fn parse_word_break(value: &str) -> Option<WordBreakValue> {
     match value.trim().to_ascii_lowercase().as_str() {
@@ -2834,6 +3076,268 @@ mod tests {
         assert_eq!(
             parse_grid_auto_flow("dense column"),
             parse_grid_auto_flow("column dense")
+        );
+    }
+
+    // 刀 k38365（css-text-4 §white-space-property）：white-space 组件文法单源。
+    // 用例键取 wpt css-text/parsing/white-space-shorthand{-longhands}.html 页矩阵。
+
+    #[test]
+    fn parse_white_space_shorthand_legacy_folds() {
+        // legacy 单关键字形折算 (collapse, wrap)，trim 恒空
+        assert_eq!(
+            parse_white_space_shorthand("normal"),
+            Some(WhiteSpaceShorthandValue {
+                collapse: WhiteSpaceCollapseValue::Collapse,
+                wrap: TextWrapModeValue::Wrap,
+                trim: WhiteSpaceTrimValue::default(),
+            })
+        );
+        assert_eq!(
+            parse_white_space_shorthand("PRE"),
+            Some(WhiteSpaceShorthandValue {
+                collapse: WhiteSpaceCollapseValue::Preserve,
+                wrap: TextWrapModeValue::Nowrap,
+                trim: WhiteSpaceTrimValue::default(),
+            })
+        );
+        assert_eq!(
+            parse_white_space_shorthand("break-spaces"),
+            Some(WhiteSpaceShorthandValue {
+                collapse: WhiteSpaceCollapseValue::BreakSpaces,
+                wrap: TextWrapModeValue::Wrap,
+                trim: WhiteSpaceTrimValue::default(),
+            })
+        );
+    }
+
+    #[test]
+    fn parse_white_space_shorthand_components_any_order() {
+        // `||` 组合任意序同义；单分量形缺省族落初值（页矩阵 collapse/wrap/
+        // discard-before 单 token valid）
+        assert_eq!(
+            parse_white_space_shorthand("collapse"),
+            parse_white_space_shorthand("wrap")
+        );
+        assert_eq!(
+            parse_white_space_shorthand("preserve nowrap"),
+            parse_white_space_shorthand("nowrap preserve")
+        );
+        assert_eq!(
+            parse_white_space_shorthand("discard-inner nowrap preserve"),
+            parse_white_space_shorthand("preserve nowrap discard-inner")
+        );
+        // 单 trim 分量形（页矩阵 51-53 行）
+        assert_eq!(
+            parse_white_space_shorthand("discard-before"),
+            Some(WhiteSpaceShorthandValue {
+                collapse: WhiteSpaceCollapseValue::Collapse,
+                wrap: TextWrapModeValue::Wrap,
+                trim: WhiteSpaceTrimValue {
+                    before: true,
+                    after: false,
+                    inner: false
+                },
+            })
+        );
+    }
+
+    #[test]
+    fn parse_white_space_shorthand_invalid() {
+        // 未知词元（页矩阵 balance 组）
+        assert!(parse_white_space_shorthand("balance").is_none());
+        assert!(parse_white_space_shorthand("collapse balance").is_none());
+        assert!(parse_white_space_shorthand("balance preserve").is_none());
+        // legacy 混用整拒（页矩阵 83-87 行）
+        assert!(parse_white_space_shorthand("normal discard-before").is_none());
+        assert!(parse_white_space_shorthand("discard-before normal").is_none());
+        assert!(parse_white_space_shorthand("pre discard-before").is_none());
+        assert!(parse_white_space_shorthand("pre-wrap discard-before").is_none());
+        assert!(parse_white_space_shorthand("pre-line discard-before").is_none());
+        // 同族重复整拒（页矩阵 90-91 行）
+        assert!(parse_white_space_shorthand("discard-before discard-before").is_none());
+        assert!(parse_white_space_shorthand("collapse preserve").is_none());
+        assert!(parse_white_space_shorthand("wrap nowrap").is_none());
+        assert!(parse_white_space_shorthand("discard-before discard-after discard-inner discard-before").is_none());
+        assert!(parse_white_space_shorthand("").is_none());
+    }
+
+    #[test]
+    fn serialize_white_space_shorthand_fold_table_and_omission() {
+        let none = WhiteSpaceTrimValue::default();
+        // (collapse, wrap) legacy 像折叠（trim 空）
+        assert_eq!(
+            serialize_white_space_shorthand(&WhiteSpaceCollapseValue::Collapse, &TextWrapModeValue::Wrap, &none),
+            "normal"
+        );
+        assert_eq!(
+            serialize_white_space_shorthand(&WhiteSpaceCollapseValue::Preserve, &TextWrapModeValue::Nowrap, &none),
+            "pre"
+        );
+        assert_eq!(
+            serialize_white_space_shorthand(&WhiteSpaceCollapseValue::Collapse, &TextWrapModeValue::Nowrap, &none),
+            "nowrap"
+        );
+        // 无像组合组件序省略默认分量（页矩阵 preserve-breaks nowrap）
+        assert_eq!(
+            serialize_white_space_shorthand(
+                &WhiteSpaceCollapseValue::PreserveBreaks,
+                &TextWrapModeValue::Nowrap,
+                &none
+            ),
+            "preserve-breaks nowrap"
+        );
+        // trim 非空禁折叠：collapse/wrap 双默认省略，单出 trim（页矩阵
+        // collapse wrap discard-before → discard-before）
+        assert_eq!(
+            serialize_white_space_shorthand(
+                &WhiteSpaceCollapseValue::Collapse,
+                &TextWrapModeValue::Wrap,
+                &WhiteSpaceTrimValue {
+                    before: true,
+                    after: false,
+                    inner: false
+                }
+            ),
+            "discard-before"
+        );
+        assert_eq!(
+            serialize_white_space_shorthand(
+                &WhiteSpaceCollapseValue::Preserve,
+                &TextWrapModeValue::Nowrap,
+                &WhiteSpaceTrimValue {
+                    before: false,
+                    after: false,
+                    inner: true
+                }
+            ),
+            "preserve nowrap discard-inner"
+        );
+    }
+
+    #[test]
+    fn parse_white_space_trim_reorders_and_rejects() {
+        // `||` 分量任意序，canonical before/after/inner（页矩阵
+        // discard-inner discard-before → discard-before discard-inner）
+        assert_eq!(
+            parse_white_space_trim("discard-inner discard-before"),
+            Some(WhiteSpaceTrimValue {
+                before: true,
+                after: false,
+                inner: true
+            })
+        );
+        assert_eq!(
+            parse_white_space_trim("DISCARD-AFTER"),
+            Some(WhiteSpaceTrimValue {
+                before: false,
+                after: true,
+                inner: false
+            })
+        );
+        assert_eq!(parse_white_space_trim("none"), Some(WhiteSpaceTrimValue::default()));
+        // none 独占 / 重复 / 逗号 / 未知词元整拒（页矩阵 invalid 组）
+        assert!(parse_white_space_trim("none discard-before").is_none());
+        assert!(parse_white_space_trim("discard-before discard-before").is_none());
+        assert!(parse_white_space_trim("discard-before, discard-after").is_none());
+        assert!(parse_white_space_trim("discard-foo").is_none());
+        assert!(parse_white_space_trim("").is_none());
+        // 串化重排
+        assert_eq!(
+            serialize_white_space_trim(&WhiteSpaceTrimValue {
+                before: false,
+                after: false,
+                inner: true
+            }),
+            "discard-inner"
+        );
+        assert_eq!(
+            serialize_white_space_trim(&WhiteSpaceTrimValue {
+                before: true,
+                after: true,
+                inner: true
+            }),
+            "discard-before discard-after discard-inner"
+        );
+    }
+
+    #[test]
+    fn parse_white_space_longhands_roundtrip() {
+        // 长手解析/串化恒等（collapse-valid 页 9P 保绿基线）
+        assert_eq!(
+            parse_white_space_collapse("collapse"),
+            Some(WhiteSpaceCollapseValue::Collapse)
+        );
+        assert_eq!(
+            parse_white_space_collapse("PRESERVE-BREAKS"),
+            Some(WhiteSpaceCollapseValue::PreserveBreaks)
+        );
+        assert_eq!(
+            parse_white_space_collapse("preserve-spaces"),
+            Some(WhiteSpaceCollapseValue::PreserveSpaces)
+        );
+        assert_eq!(
+            parse_white_space_collapse("discard"),
+            Some(WhiteSpaceCollapseValue::Discard)
+        );
+        assert!(parse_white_space_collapse("normal").is_none());
+        assert_eq!(parse_text_wrap_mode("nowrap"), Some(TextWrapModeValue::Nowrap));
+        assert!(parse_text_wrap_mode("balance").is_none());
+        for v in [
+            WhiteSpaceCollapseValue::Collapse,
+            WhiteSpaceCollapseValue::Preserve,
+            WhiteSpaceCollapseValue::PreserveBreaks,
+            WhiteSpaceCollapseValue::PreserveSpaces,
+            WhiteSpaceCollapseValue::BreakSpaces,
+            WhiteSpaceCollapseValue::Discard,
+        ] {
+            assert_eq!(parse_white_space_collapse(&serialize_white_space_collapse(&v)), Some(v));
+        }
+        assert_eq!(serialize_text_wrap_mode(&TextWrapModeValue::Wrap), "wrap");
+    }
+
+    #[test]
+    fn fold_legacy_white_space_image_six_identities() {
+        // pre-defined 六像恒等（写面 apply 臂派生布局枚举）
+        let cases = [
+            (
+                WhiteSpaceCollapseValue::Collapse,
+                TextWrapModeValue::Wrap,
+                WhiteSpaceValue::Normal,
+            ),
+            (
+                WhiteSpaceCollapseValue::Preserve,
+                TextWrapModeValue::Nowrap,
+                WhiteSpaceValue::Pre,
+            ),
+            (
+                WhiteSpaceCollapseValue::Collapse,
+                TextWrapModeValue::Nowrap,
+                WhiteSpaceValue::Nowrap,
+            ),
+            (
+                WhiteSpaceCollapseValue::Preserve,
+                TextWrapModeValue::Wrap,
+                WhiteSpaceValue::PreWrap,
+            ),
+            (
+                WhiteSpaceCollapseValue::PreserveBreaks,
+                TextWrapModeValue::Wrap,
+                WhiteSpaceValue::PreLine,
+            ),
+            (
+                WhiteSpaceCollapseValue::BreakSpaces,
+                TextWrapModeValue::Wrap,
+                WhiteSpaceValue::BreakSpaces,
+            ),
+        ];
+        for (collapse, wrap, expected) in cases {
+            assert_eq!(fold_legacy_white_space_image(&collapse, &wrap), expected);
+        }
+        // 无像近似（FIXME：布局断言语料缺，落最近语义）
+        assert_eq!(
+            fold_legacy_white_space_image(&WhiteSpaceCollapseValue::Discard, &TextWrapModeValue::Wrap),
+            WhiteSpaceValue::Normal
         );
     }
 }

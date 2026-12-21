@@ -3645,6 +3645,25 @@
         return /\s*!\s*important\s*$/i.test(raw) ? _dv + ' !important' : _dv;
       }
     }
+    // wptfyi-css 刀 k38365（css-text-4 §white-space-property）：white-space
+    // 简写族四属性声明门——文法校验 + canonical 序列化整值委托（display 臂
+    // 同型）。<'white-space'> = <legacy 单关键字> | <'white-space-collapse'>
+    // || <'text-wrap-mode'> || <'white-space-trim'>；legacy 与组件混用整拒、
+    // 组件各族至多一次；canonical 序 collapse + wrap + trim，默认分量省略；
+    // trim 组件序 before/after/inner。非法整值 'null' 拒（T54 同语义：赋值
+    // 忽略保留原值——此前白名单外 raw store 灭 canonical 断言 84F）。回调
+    // 未注册（兜底链）不校验零漂移。
+    // https://drafts.csswg.org/css-text-4/#white-space-property
+    if (typeof globalThis.__zw_ws_normalize_decl === 'function'
+        && (propName === 'white-space' || propName === 'white-space-collapse'
+            || propName === 'text-wrap-mode' || propName === 'white-space-trim')) {
+      var _wsvCore = raw.replace(/\s*!\s*important\s*$/i, '').trim();
+      if (_wsvCore !== '') {
+        var _wsv = globalThis.__zw_ws_normalize_decl(propName, _wsvCore);
+        if (_wsv === 'null') return null;
+        return /\s*!\s*important\s*$/i.test(raw) ? _wsv + ' !important' : _wsv;
+      }
+    }
     // wptfyi-css 组 F（css-anchor-position anchor 族声明面）：position-anchor/
     // position-visibility/position-try 简写族/anchor-name/anchor-scope 七属性
     // 文法校验 + canonical 序列化整值委托（grid_cssom/position_area G1 单实现

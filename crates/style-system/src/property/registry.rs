@@ -129,6 +129,13 @@ impl PropertyRegistry {
             "text-transform" => Some(TextTransform(TextTransformValue::None)),
             "letter-spacing" | "word-spacing" => Some(Length(LengthValue::Px(0.0))),
             "white-space" => Some(WhiteSpace(WhiteSpaceValue::Normal)),
+            // 刀 k38365：white-space 三长手初值（css-text-4 §white-space-collapse/
+            // §text-wrap-mode/§white-space-trim——collapse/wrap 初值即默认分量
+            // collapse/wrap，trim 初值 none）。
+            // https://drafts.csswg.org/css-text-4/#white-space-collapse
+            "white-space-collapse" => Some(WhiteSpaceCollapse(WhiteSpaceCollapseValue::Collapse)),
+            "text-wrap-mode" => Some(TextWrapMode(TextWrapModeValue::Wrap)),
+            "white-space-trim" => Some(WhiteSpaceTrim(WhiteSpaceTrimValue::default())),
             "text-overflow" => Some(TextOverflow(TextOverflowValue::Clip)),
             "transform-box" => Some(TransformBox(TransformBoxValue::ViewBox)),
             "stroke-width" => Some(StrokeWidth(LengthValue::Px(1.0))),
@@ -679,6 +686,12 @@ impl PropertyRegistry {
                 | "letter-spacing"
                 | "word-spacing"
                 | "white-space"
+                // 刀 k38365：white-space 组件族继承位（css-text-4 §white-space-
+                // collapse/§text-wrap-mode 均 Inherited: yes；white-space-trim
+                // Inherited: no 不入本表）。
+                // https://drafts.csswg.org/css-text-4/#white-space-collapse
+                | "white-space-collapse"
+                | "text-wrap-mode"
                 | "word-break"
                 // CSS Text 断字族 Inherited: yes（css-text-3 §5.3 line-break、
                 // css-text-4 §5.4/§5.5/§6——wptfyi-css 刀 TEXT-INTERP 注册面）。
@@ -880,6 +893,15 @@ impl PropertyRegistry {
             "letter-spacing",
             "word-spacing",
             "white-space",
+            // 刀 k38365：white-space 组件族三长手注册面（CSS.supports 前置门
+            // ——computed-testcommon `CSS.supports(prop, v)` 断言 + decl_supported
+            // 尾门 known_properties contains；white-space-trim-invalid 页
+            // `CSS.supports('white-space-trim', 'discard')` 恒假由 apply 臂文法
+            // 拒）。
+            // https://drafts.csswg.org/css-text-4/#white-space-collapse
+            "white-space-collapse",
+            "text-wrap-mode",
+            "white-space-trim",
             "text-overflow",
             "vertical-align",
             "word-break",

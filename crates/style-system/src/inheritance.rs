@@ -438,6 +438,22 @@ pub fn compute_inherited_style_with_quirks(
                 continue;
             }
             if !cascaded.contains_key(*property) && PropertyRegistry::is_inherited(property) {
+                // 刀 k38365：white-space 家族继承哨（css-text-4 §white-space-
+                // property）。简写经 CSSOM face 展开落三长手（级联表只含长手名、
+                // 简写名永不入表）或简写/长手单边声明：简写与长手互为对方填充
+                // 的阻断者——否则 apply 臂刚落的槽位被父默认整槽回写（探针实证
+                // gCS 回落 initial：white-space:pre 后 gCS=normal）。trim 非继承
+                // 不入本臂；无家族声明的元素哨不触发、零漂移。
+                // https://drafts.csswg.org/css-text-4/#propdef-white-space
+                const WS_LONGHANDS: [&str; 3] = ["white-space-collapse", "text-wrap-mode", "white-space-trim"];
+                if *property == "white-space" && WS_LONGHANDS.iter().any(|m| cascaded.contains_key(*m)) {
+                    continue;
+                }
+                if matches!(*property, "white-space-collapse" | "text-wrap-mode")
+                    && cascaded.contains_key("white-space")
+                {
+                    continue;
+                }
                 inherit_property(parent, &mut style, property);
             }
         }

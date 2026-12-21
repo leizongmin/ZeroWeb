@@ -816,6 +816,17 @@ pub(crate) fn gap_rule_shorthand_expand_json(prop: &str, value: &str) -> String 
     if size_shorthand_longhands(prop).is_some() {
         return size_shorthand_expand_json(prop, value);
     }
+    // 刀 k38365：white-space 简写共用本站（css-text-4 §white-space-property
+    // ——placement/grid-template 臂同型，shim 写面 normalize 后直达）。展开落
+    // 三长手 canonical（collapse/wrap/trim；缺省分量落 initial——简写 reset
+    // 语义，longhands 页「shorthand 覆写先前 longhand」案驱动：attr 域既有
+    // white-space-trim 声明由 shim 家族滤除＋末位三长手重写）；css-wide/var()
+    // 让位返空串 → 简写名原文存储（级联 resolve_keyword 臂解析）；非法值返
+    // 空串（normalize 通道已先拒，本臂对 cssText/兜底通道同口径）。
+    // https://drafts.csswg.org/css-text-4/#propdef-white-space
+    if prop.eq_ignore_ascii_case("white-space") {
+        return white_space_shorthand_expand_json(value);
+    }
     if let Some(longhands) = gap_rule_shorthand_longhands(prop) {
         if value.is_empty() {
             // remove 语义：名单 longhand 逐名清（值空）。
@@ -879,6 +890,13 @@ pub(crate) fn gap_rule_shorthand_reconstruct_from_style(raw: &str, prop: &str) -
     if prop.eq_ignore_ascii_case("animation-range") {
         return animation_range_shorthand_reconstruct(raw);
     }
+    // 刀 k38365：white-space 简写读重组（写面展开臂对偶——shim readProp 本名
+    // miss 后从三长手声明重组 canonical 简写串；css-text-4 shorthand 页
+    // `getPropertyValue('white-space')` 断言通道）。
+    // https://drafts.csswg.org/css-text-4/#propdef-white-space
+    if prop.eq_ignore_ascii_case("white-space") {
+        return white_space_shorthand_reconstruct(raw);
+    }
     // 刀 CS-1：corner 家族读重组共用本站（写面展开臂对偶——简写 getter 串化）。
     if let Some(v) = corner_family_reconstruct(raw, prop) {
         return v;
@@ -906,6 +924,87 @@ pub(crate) fn gap_rule_shorthand_reconstruct_from_style(raw: &str, prop: &str) -
     }
     let decls: Vec<StyleDecl> = style_attr_decls(raw);
     gap_rule_reconstruct(&decls, prop).unwrap_or_default()
+}
+
+/// 刀 k38365：white-space 简写展开为三长手 canonical 对 JSON（css-text-4
+/// §white-space-property——placement 臂同型；shim 写面 normalize 后直达）。
+/// 文法单源 [`zero_style_system::property::parse_white_space_shorthand`]；
+/// css-wide/var() 让位返空串（简写名原文存储，级联 resolve_keyword 臂解析）；
+/// 非法值返空串（shim normalize 通道已先拒，cssText/兜底通道同口径回落）。
+/// https://drafts.csswg.org/css-text-4/#propdef-white-space
+fn white_space_shorthand_expand_json(value: &str) -> String {
+    let v = value.trim();
+    if v.is_empty() {
+        // remove 语义：三长手逐名清（shim 家族滤除臂消费 `(名, "")` 对）。
+        return serde_json::to_string(&[
+            ("white-space-collapse".to_string(), String::new()),
+            ("text-wrap-mode".to_string(), String::new()),
+            ("white-space-trim".to_string(), String::new()),
+        ])
+        .unwrap_or_default();
+    }
+    if v.contains("var(")
+        || ["inherit", "initial", "unset", "revert", "revert-layer"]
+            .iter()
+            .any(|k| v.eq_ignore_ascii_case(k))
+    {
+        return String::new();
+    }
+    let Some(ws) = zero_style_system::property::parse_white_space_shorthand(v) else {
+        return String::new();
+    };
+    serde_json::to_string(&[
+        (
+            "white-space-collapse".to_string(),
+            zero_style_system::property::serialize_white_space_collapse(&ws.collapse),
+        ),
+        (
+            "text-wrap-mode".to_string(),
+            zero_style_system::property::serialize_text_wrap_mode(&ws.wrap),
+        ),
+        (
+            "white-space-trim".to_string(),
+            zero_style_system::property::serialize_white_space_trim(&ws.trim),
+        ),
+    ])
+    .unwrap_or_default()
+}
+
+/// 刀 k38365：white-space 简写读重组（[`white_space_shorthand_expand_json`]
+/// 对偶面——shim readProp 本名 miss 后从 style 声明串重组）。三长手声明齐备
+/// 才可重组（缺任一 → 空串——CSSOM 简写 getter 空）、各长手经文法 parse
+/// 失败 → 空串（非法原文不重组）；canonical 序列化与 gCS computed 同一单源
+/// [`serialize_white_space_shorthand`]（legacy 像折叠/默认分量省略/trim 文法序）。
+/// https://drafts.csswg.org/css-text-4/#propdef-white-space
+fn white_space_shorthand_reconstruct(raw: &str) -> String {
+    let decls = style_attr_decls(raw);
+    let get = |name: &str| -> Option<String> {
+        let mut found = None;
+        for d in &decls {
+            if d.prop.eq_ignore_ascii_case(name) {
+                if d.value.is_empty() {
+                    return None;
+                }
+                found = Some(d.value.clone());
+            }
+        }
+        found
+    };
+    let (Some(c), Some(w), Some(t)) = (
+        get("white-space-collapse"),
+        get("text-wrap-mode"),
+        get("white-space-trim"),
+    ) else {
+        return String::new();
+    };
+    let (Some(cv), Some(wv), Some(tv)) = (
+        zero_style_system::property::parse_white_space_collapse(&c),
+        zero_style_system::property::parse_text_wrap_mode(&w),
+        zero_style_system::property::parse_white_space_trim(&t),
+    ) else {
+        return String::new();
+    };
+    zero_style_system::property::serialize_white_space_shorthand(&cv, &wv, &tv)
 }
 
 /// kc5r87：overflow 家族值（简写 getter 折叠重组／longhand getter 拆槽）。
@@ -3420,6 +3519,87 @@ mod gap_rule_cssom_tests {
         assert_eq!(
             gap_rule_shorthand_reconstruct_from_style(raw, "column-rule"),
             "10px solid red"
+        );
+    }
+
+    /// 刀 k38365：white-space 简写展开三长手 canonical 对（页矩阵
+    /// white-space-shorthand 钉形）；css-wide/var() 让位空串；空值 remove 名单。
+    #[test]
+    fn test_white_space_shorthand_expand_json() {
+        // legacy 形折算展开（longhands 页 25-30 行钉形）。
+        assert_eq!(
+            white_space_shorthand_expand_json("pre"),
+            r#"[["white-space-collapse","preserve"],["text-wrap-mode","nowrap"],["white-space-trim","none"]]"#
+        );
+        assert_eq!(
+            white_space_shorthand_expand_json("normal"),
+            r#"[["white-space-collapse","collapse"],["text-wrap-mode","wrap"],["white-space-trim","none"]]"#
+        );
+        // 组件形缺省族落初值、trim 重排 canonical 序。
+        assert_eq!(
+            white_space_shorthand_expand_json("discard-inner discard-before discard-after"),
+            r#"[["white-space-collapse","collapse"],["text-wrap-mode","wrap"],["white-space-trim","discard-before discard-after discard-inner"]]"#
+        );
+        assert_eq!(
+            white_space_shorthand_expand_json("preserve nowrap discard-inner"),
+            r#"[["white-space-collapse","preserve"],["text-wrap-mode","nowrap"],["white-space-trim","discard-inner"]]"#
+        );
+        // css-wide / var() 让位（简写名原文存储）；非法空串。
+        assert_eq!(white_space_shorthand_expand_json("inherit"), "");
+        assert_eq!(white_space_shorthand_expand_json("var(--x)"), "");
+        assert_eq!(white_space_shorthand_expand_json("balance"), "");
+        assert_eq!(white_space_shorthand_expand_json("normal discard-before"), "");
+        // 空值 remove 名单（三长手逐名清）。
+        assert_eq!(
+            white_space_shorthand_expand_json(""),
+            r#"[["white-space-collapse",""],["text-wrap-mode",""],["white-space-trim",""]]"#
+        );
+    }
+
+    /// 刀 k38365：white-space 简写读重组（三长手齐备 → canonical 全形 / 像折叠；
+    /// 缺一 / 非法 / priority 剥离）。
+    #[test]
+    fn test_white_space_shorthand_reconstruct() {
+        // 组件展开形 → legacy 像折叠（longhands 页 26 行钉形）。
+        assert_eq!(
+            white_space_shorthand_reconstruct(
+                "white-space-collapse: preserve; text-wrap-mode: nowrap; white-space-trim: none"
+            ),
+            "pre"
+        );
+        // trim 非空禁折叠，省略默认分量（页矩阵 collapse wrap discard-before）。
+        assert_eq!(
+            white_space_shorthand_reconstruct(
+                "white-space-collapse: collapse; text-wrap-mode: wrap; white-space-trim: discard-before"
+            ),
+            "discard-before"
+        );
+        // trim 乱序声明 canonical 重排。
+        assert_eq!(
+            white_space_shorthand_reconstruct(
+                "white-space-collapse: collapse; text-wrap-mode: wrap; white-space-trim: discard-inner discard-before"
+            ),
+            "discard-before discard-inner"
+        );
+        // 缺任一长手 → 空串（CSSOM 简写 getter 空）。
+        assert_eq!(
+            white_space_shorthand_reconstruct("white-space-collapse: preserve; text-wrap-mode: nowrap"),
+            ""
+        );
+        // 长手值非法 → 空串。
+        assert_eq!(
+            white_space_shorthand_reconstruct(
+                "white-space-collapse: balance; text-wrap-mode: nowrap; white-space-trim: none"
+            ),
+            ""
+        );
+        // priority 后缀剥离（style_attr_decls split_priority——rule 车道
+        // !important 形值取 core，重组照常）。
+        assert_eq!(
+            white_space_shorthand_reconstruct(
+                "white-space-collapse: preserve !important; text-wrap-mode: nowrap; white-space-trim: none"
+            ),
+            "pre"
         );
     }
 }

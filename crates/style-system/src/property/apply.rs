@@ -1804,9 +1804,42 @@ pub fn apply_property_value_with_quirks(
                 }
             }
         }
+        // 刀 k38365（css-text-4 §white-space-property）：简写臂存三长手槽＋
+        // 派生 legacy 枚举像（布局消费面不变）。组件文法/legacy 单关键字/
+        // 混用整拒单源 [`parse_white_space_shorthand`]——写面/validate 门/
+        // gCS 串化/shim 展开同源。
+        // https://drafts.csswg.org/css-text-4/#propdef-white-space
         "white-space" => {
-            if let Some(v) = parse_white_space(value) {
-                style.white_space = v;
+            if let Some(ws) = parse_white_space_shorthand(value) {
+                style.white_space = fold_legacy_white_space_image(&ws.collapse, &ws.wrap);
+                style.white_space_collapse = ws.collapse;
+                style.text_wrap_mode = ws.wrap;
+                style.white_space_trim = ws.trim;
+                return true;
+            }
+        }
+        // 刀 k38365：white-space 三长手臂（css-text-4 §white-space-collapse/
+        // §text-wrap-mode/§white-space-trim）。collapse/wrap 写后重派生 legacy
+        // 枚举像（槽位不变量：white_space ≡ fold(collapse, wrap)）；trim 不
+        // 影响枚举像（css-text-4 trim 为空白修剪开关，无 legacy 像）。
+        // https://drafts.csswg.org/css-text-4/#white-space-collapse
+        "white-space-collapse" => {
+            if let Some(v) = parse_white_space_collapse(value) {
+                style.white_space_collapse = v;
+                style.white_space = fold_legacy_white_space_image(&style.white_space_collapse, &style.text_wrap_mode);
+                return true;
+            }
+        }
+        "text-wrap-mode" => {
+            if let Some(v) = parse_text_wrap_mode(value) {
+                style.text_wrap_mode = v;
+                style.white_space = fold_legacy_white_space_image(&style.white_space_collapse, &style.text_wrap_mode);
+                return true;
+            }
+        }
+        "white-space-trim" => {
+            if let Some(v) = parse_white_space_trim(value) {
+                style.white_space_trim = v;
                 return true;
             }
         }
@@ -3687,7 +3720,7 @@ static K382_ALL_WRITEGATE_FACE: [u8; 28] = *b"ZW-K382-ALL-WRITEGATE-ARM-01";
 /// （Cascading 4 §7.3 上下文无关）同样放行——例外：`all` 简写文法单关键字独占
 ///（css-cascade-4 §all），白名单内单源裁决。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 134] = [
+    const VALIDATED_PROPERTIES: [&str; 138] = [
         "transform",
         "rotate",
         "scale",
@@ -3700,6 +3733,15 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         // calc-mix 此前白名单外放行 store 原文），分派臂见文末。
         "text-indent",
         "transform-origin-z",
+        // 刀 k38365：white-space 组件文法四属性写面门（css-text-4 §white-space-
+        // property）——shorthand 简写+三长手。此前白名单外放行 store 原文
+        //（white-space-invalid 6F「auto/legacy 对」+white-space-collapse-invalid/
+        // trim-invalid 13F raw 回显即 Fail），分派臂见文末（animation-range 臂后）。
+        // https://drafts.csswg.org/css-text-4/#propdef-white-space
+        "white-space",
+        "white-space-collapse",
+        "text-wrap-mode",
+        "white-space-trim",
         // <time> 族写面文法门（css-transitions-1 §transition-delay-property /
         // §transition-duration-property + css-animations-1 §animation-delay/
         // §animation-duration）——apply_advanced 四臂既存（parse_time_list/
@@ -5212,6 +5254,28 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
             return true;
         }
         return values::parse_transform_origin(v).is_some();
+    }
+    // 刀 k38365：white-space 组件文法四属性写面门（css-text-4 §white-space-
+    // property）——简写+三长手同源 [`parse_white_space_shorthand`]/三长手
+    // parse 单源（apply 臂/gCS 串化/shim 展开·重组·归一化同点）。简写组件形
+    // `||` 各族至多一次、legacy 混用整拒；trim `||` 分量各至多一次、`none`
+    // 独占。substitution 函数形放行 store 原文（animation-range/text-indent
+    // 臂同口径——有效性 computed 期替换重裁）。driving：white-space-invalid
+    // 6F＋white-space-collapse-invalid 6F＋white-space-trim-invalid 7F。
+    // https://drafts.csswg.org/css-text-4/#propdef-white-space
+    if matches!(
+        prop.as_str(),
+        "white-space" | "white-space-collapse" | "text-wrap-mode" | "white-space-trim"
+    ) {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return match prop.as_str() {
+            "white-space" => parse_white_space_shorthand(v).is_some(),
+            "white-space-collapse" => parse_white_space_collapse(v).is_some(),
+            "text-wrap-mode" => parse_text_wrap_mode(v).is_some(),
+            _ => parse_white_space_trim(v).is_some(),
+        };
     }
     // transform-origin-z（css-transforms-2 §transform-origin：z 分量 `<length>`——
     // 无 %，含 % 的 calc 树同拒）。registry 未收该属性（apply 链无臂）→ apply

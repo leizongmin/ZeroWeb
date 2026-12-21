@@ -257,6 +257,14 @@ pub struct ComputedStyle {
     pub word_spacing: LengthValue,
     /// white-space 属性。
     pub white_space: WhiteSpaceValue,
+    /// white-space-collapse 长手（css-text-4 §white-space-collapse；继承）。
+    /// 刀 k38365：white-space 简写 canonical 序列化单源三长手槽之一——
+    /// white_space 枚举由本槽与 text_wrap_mode 派生（fold legacy 像）。
+    pub white_space_collapse: WhiteSpaceCollapseValue,
+    /// text-wrap-mode 长手（css-text-4 §text-wrap-mode；继承）。
+    pub text_wrap_mode: TextWrapModeValue,
+    /// white-space-trim 长手（css-text-4 §white-space-trim；不继承）。
+    pub white_space_trim: WhiteSpaceTrimValue,
     /// text-overflow 属性。
     pub text_overflow: TextOverflowValue,
     /// vertical-align 属性。

@@ -6633,6 +6633,39 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // wptfyi-css 刀 k38365（css-text-4 §white-space-property + CSSOM-1
+    // §setproperty）：white-space 组件文法四属性声明写门＋canonical 序列化
+    //（shim `_zwNormalizeDeclValue` white-space 臂消费）。文法/串化单源
+    // [`zero_style_system::property::parse_white_space_shorthand`]/三长手
+    // parse·serialize（与写面 validate/apply 臂、gCS computed、shim 展开·
+    // 重组同点）——简写 canonical 形折叠 legacy 像/默认分量省略/trim 文法序
+    //（`nowrap preserve` → `pre`、`discard-after discard-before` →
+    // `discard-before discard-after`）；非法返 "null" 拒（setProperty 不落库
+    //，T47 DF-3 同语义——white-space-invalid/collapse-invalid/trim-invalid
+    // 页判官形）；CSS-wide echo 小写（Cascading 4 §7.1-7.4）；var()/env()
+    // 保形放行（display 臂同口径，替换后声明路径再校验）。camelCase 名先
+    // 折叠 kebab（IDL 写形）。纯函数，无 DOM 状态。
+    // https://drafts.csswg.org/css-text-4/#propdef-white-space
+    sandbox.register_callback(
+        "__zw_ws_normalize_decl",
+        Box::new(|args: &[String]| -> String {
+            let prop = args.first().map(String::as_str).unwrap_or("");
+            let value = args.get(1).map(String::as_str).unwrap_or("");
+            #[cfg(feature = "v8")]
+            {
+                match ws_decl_normalize(prop, value) {
+                    Some(v) => v,
+                    None => "null".to_string(),
+                }
+            }
+            #[cfg(not(feature = "v8"))]
+            {
+                let _ = (prop, value);
+                "null".to_string()
+            }
+        }),
+    );
+
     // wptfyi-css 刀 KC-3（css-sizing-4 §8 contain-intrinsic-size 族写门，shim
     // `_zwNormalizeDeclValue` cis 臂消费）：五属性声明值整值委托宿主
     // [`cis_decl_normalize`] 单点——非法返 "null" 拒（setProperty 不落库）；
@@ -7223,6 +7256,49 @@ fn sizing_decl_normalize(prop: &str, raw: &str) -> Option<String> {
         return Some(core.to_string());
     }
     None
+}
+
+/// wptfyi-css 刀 k38365：white-space 组件文法四属性声明写门＋canonical 序列化
+///（[`__zw_ws_normalize_decl`] 回调体，css-text-4 §white-space-property）。合法
+/// 返 canonical 串（简写 legacy 像折叠/默认分量省略/trim before-after-inner
+/// 文法序——与 gCS computed、shim 展开读重组同一序列化单源），非法返 None
+///（宿主转 "null" 拒写，T47 DF-3 同语义）。CSS-wide echo 小写（Cascading 4
+/// §7.1-7.4）；var()/env() 原文透传（display 臂同口径，替换后声明路径再校验）。
+/// prop 参 camelCase 形折叠 kebab（IDL 写形，grid 臂防御折叠同款）。纯函数，
+/// 无 DOM 状态。
+/// https://drafts.csswg.org/css-text-4/#propdef-white-space
+#[cfg(feature = "v8")]
+fn ws_decl_normalize(prop: &str, raw: &str) -> Option<String> {
+    use zero_style_system::property::{
+        parse_text_wrap_mode, parse_white_space_collapse, parse_white_space_shorthand, parse_white_space_trim,
+        serialize_text_wrap_mode, serialize_white_space_collapse, serialize_white_space_shorthand,
+        serialize_white_space_trim,
+    };
+    let kebab = camel_to_kebab_name(prop);
+    let core = raw.trim();
+    if core.is_empty() {
+        return Some(String::new());
+    }
+    let lower = core.to_ascii_lowercase();
+    // CSS-wide keyword 放行 echo 小写。
+    if matches!(
+        lower.as_str(),
+        "inherit" | "initial" | "unset" | "revert" | "revert-layer" | "revert-rule"
+    ) {
+        return Some(lower);
+    }
+    // var()/env() 替换形保形放行。
+    if lower.contains("var(") || lower.contains("env(") {
+        return Some(core.to_string());
+    }
+    match kebab.as_str() {
+        "white-space" => parse_white_space_shorthand(core)
+            .map(|ws| serialize_white_space_shorthand(&ws.collapse, &ws.wrap, &ws.trim)),
+        "white-space-collapse" => parse_white_space_collapse(core).map(|v| serialize_white_space_collapse(&v)),
+        "text-wrap-mode" => parse_text_wrap_mode(core).map(|v| serialize_text_wrap_mode(&v)),
+        "white-space-trim" => parse_white_space_trim(core).map(|v| serialize_white_space_trim(&v)),
+        _ => None,
+    }
 }
 
 /// wptfyi-css 刀 KC-3（css-sizing-4 §8 contain-intrinsic-size 族写门）：五属性
@@ -9123,6 +9199,71 @@ mod handle_state_style_projection_tests {
                 value: "color:red".into()
             }]),
             "color:red"
+        );
+    }
+}
+
+/// 刀 k38365：white-space 族声明归一化回调钉测（shim `_zwNormalizeDeclValue`
+/// ws 臂消费）——简写折叠/长手 canonical/重排/拒形/css-wide/var() 口径。
+/// 回调体 v8-gated（[`ws_decl_normalize`] 同门），非 v8 构建不出钉测。
+#[cfg(all(test, feature = "v8"))]
+mod ws_normalize_decl_tests {
+    use super::*;
+
+    #[test]
+    fn ws_normalize_shorthand_folds_and_reorders() {
+        // legacy 像折叠（页矩阵 `nowrap preserve` → `pre`）。
+        assert_eq!(
+            ws_decl_normalize("white-space", "nowrap preserve").as_deref(),
+            Some("pre")
+        );
+        assert_eq!(ws_decl_normalize("white-space", "collapse").as_deref(), Some("normal"));
+        assert_eq!(ws_decl_normalize("white-space", "wrap").as_deref(), Some("normal"));
+        // trim 非空禁折叠＋trim 分量 canonical 重排。
+        assert_eq!(
+            ws_decl_normalize("white-space", "discard-after discard-before").as_deref(),
+            Some("discard-before discard-after")
+        );
+        assert_eq!(
+            ws_decl_normalize("white-space", "preserve nowrap discard-inner").as_deref(),
+            Some("preserve nowrap discard-inner")
+        );
+    }
+
+    #[test]
+    fn ws_normalize_shorthand_rejects() {
+        // 未知词元 / legacy 混用 / 同族重复（页矩阵 invalid 组）。
+        assert_eq!(ws_decl_normalize("white-space", "balance"), None);
+        assert_eq!(ws_decl_normalize("white-space", "normal discard-before"), None);
+        assert_eq!(ws_decl_normalize("white-space", "discard-before discard-before"), None);
+        assert_eq!(ws_decl_normalize("white-space", "collapse preserve"), None);
+    }
+
+    #[test]
+    fn ws_normalize_longhands_and_passthrough() {
+        assert_eq!(
+            ws_decl_normalize("white-space-collapse", "preserve-breaks").as_deref(),
+            Some("preserve-breaks")
+        );
+        assert_eq!(ws_decl_normalize("white-space-collapse", "balance"), None);
+        assert_eq!(ws_decl_normalize("text-wrap-mode", "NOWRAP").as_deref(), Some("nowrap"));
+        assert_eq!(ws_decl_normalize("text-wrap-mode", "balance"), None);
+        assert_eq!(
+            ws_decl_normalize("white-space-trim", "discard-inner discard-before").as_deref(),
+            Some("discard-before discard-inner")
+        );
+        assert_eq!(ws_decl_normalize("white-space-trim", "none discard-before"), None);
+        // CSS-wide echo 小写（camelCase 名折叠 kebab 分派）。
+        assert_eq!(ws_decl_normalize("whiteSpace", "INHERIT").as_deref(), Some("inherit"));
+        assert_eq!(ws_decl_normalize("whiteSpaceTrim", "unset").as_deref(), Some("unset"));
+        // var()/env() 保形放行。
+        assert_eq!(
+            ws_decl_normalize("white-space", "var(--ws)").as_deref(),
+            Some("var(--ws)")
+        );
+        assert_eq!(
+            ws_decl_normalize("white-space-trim", "env(ws)").as_deref(),
+            Some("env(ws)")
         );
     }
 }

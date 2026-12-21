@@ -46,8 +46,8 @@ use zero_style_system::{
     TableLayoutValue, TextAlignLastValue, TextAlignValue, TextDecorationLineValue, TextDecorationStyleValue,
     TextDecorationThicknessValue, TextEmphasisPositionValue, TextEmphasisStyleValue, TextJustifyValue,
     TextOverflowValue, TextShadowComputedValue, TextTransformValue, TextWrapComputedValue, TouchActionValue,
-    TransformStyleValue, UnicodeBidiValue, UserSelectValue, VerticalAlignValue, WhiteSpaceValue, WillChangeValue,
-    WordBreakValue, WritingModeValue, ZIndexValue,
+    TransformStyleValue, UnicodeBidiValue, UserSelectValue, VerticalAlignValue, WillChangeValue, WordBreakValue,
+    WritingModeValue, ZIndexValue,
 };
 
 use super::{
@@ -1272,7 +1272,21 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         "mask-origin" => mask_origin_to_css(&style.mask_origin),
         "mask-composite" => mask_composite_to_css(&style.mask_composite),
         "text-align" => text_align_str(&style.text_align),
-        "white-space" => white_space_str(&style.white_space),
+        // 刀 k38365：white-space computed 串化单源换三长手槽派生（css-text-4
+        // §white-space-property——specified 与 computed 同一 canonical 单源；
+        // legacy 枚举槽由 apply 臂派生保持布局语义，串化面弃用）。三长手
+        // computed = as specified（单关键字 canonical）。
+        // https://drafts.csswg.org/css-text-4/#white-space-collapse
+        "white-space" => zero_style_system::property::serialize_white_space_shorthand(
+            &style.white_space_collapse,
+            &style.text_wrap_mode,
+            &style.white_space_trim,
+        ),
+        "white-space-collapse" => {
+            zero_style_system::property::serialize_white_space_collapse(&style.white_space_collapse)
+        }
+        "text-wrap-mode" => zero_style_system::property::serialize_text_wrap_mode(&style.text_wrap_mode),
+        "white-space-trim" => zero_style_system::property::serialize_white_space_trim(&style.white_space_trim),
         "font-weight" => font_weight_str(&style.font_weight),
         "font-style" => font_style_str(&style.font_style),
         "font-stretch" | "font-width" => format_num(style.font_stretch as f64, "%"),
@@ -4006,18 +4020,6 @@ fn text_align_str(a: &TextAlignValue) -> String {
         TextAlignValue::Start => "start",
         TextAlignValue::End => "end",
         TextAlignValue::MatchParent => "match-parent",
-    }
-    .to_string()
-}
-
-fn white_space_str(w: &WhiteSpaceValue) -> String {
-    match w {
-        WhiteSpaceValue::Normal => "normal",
-        WhiteSpaceValue::Pre => "pre",
-        WhiteSpaceValue::Nowrap => "nowrap",
-        WhiteSpaceValue::PreWrap => "pre-wrap",
-        WhiteSpaceValue::PreLine => "pre-line",
-        WhiteSpaceValue::BreakSpaces => "break-spaces",
     }
     .to_string()
 }

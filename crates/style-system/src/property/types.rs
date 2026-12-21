@@ -485,6 +485,69 @@ pub enum WhiteSpaceValue {
     BreakSpaces,
 }
 
+/// CSS white-space-collapse 值（css-text-4 §white-space-collapse）。
+/// https://drafts.csswg.org/css-text-4/#white-space-collapse
+#[derive(Debug, Clone, PartialEq)]
+pub enum WhiteSpaceCollapseValue {
+    /// collapse。
+    Collapse,
+    /// preserve。
+    Preserve,
+    /// preserve-breaks。
+    PreserveBreaks,
+    /// preserve-spaces。
+    PreserveSpaces,
+    /// break-spaces。
+    BreakSpaces,
+    /// discard。
+    Discard,
+}
+
+/// CSS text-wrap-mode 值（css-text-4 §text-wrap-mode）。
+/// https://drafts.csswg.org/css-text-4/#text-wrap-mode
+#[derive(Debug, Clone, PartialEq)]
+pub enum TextWrapModeValue {
+    /// wrap。
+    Wrap,
+    /// nowrap。
+    Nowrap,
+}
+
+/// CSS white-space-trim 值（css-text-4 §white-space-trim：`none |
+/// [ discard-before || discard-after || discard-inner ]`——`||` 各分量
+/// 至多一次、序无关，canonical 序 before/after/inner）。
+/// https://drafts.csswg.org/css-text-4/#white-space-trim
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct WhiteSpaceTrimValue {
+    /// discard-before。
+    pub before: bool,
+    /// discard-after。
+    pub after: bool,
+    /// discard-inner。
+    pub inner: bool,
+}
+
+impl WhiteSpaceTrimValue {
+    /// `none`（全空分量）。
+    pub fn is_none(&self) -> bool {
+        !self.before && !self.after && !self.inner
+    }
+}
+
+/// white-space 简写解析产物（css-text-4 §white-space-property：
+/// `<legacy 单关键字> | <'white-space-collapse'> || <'text-wrap-mode'> ||
+/// <'white-space-trim'>`；legacy 形折算为组件分量——trim 恒 none）。
+/// https://drafts.csswg.org/css-text-4/#propdef-white-space
+#[derive(Debug, Clone, PartialEq)]
+pub struct WhiteSpaceShorthandValue {
+    /// collapse 分量。
+    pub collapse: WhiteSpaceCollapseValue,
+    /// wrap 分量。
+    pub wrap: TextWrapModeValue,
+    /// trim 分量（简写内不接受 `none` 关键字，缺省＝全空）。
+    pub trim: WhiteSpaceTrimValue,
+}
+
 /// CSS text-overflow 值。
 #[derive(Debug, Clone, PartialEq)]
 pub enum TextOverflowValue {
@@ -1914,6 +1977,12 @@ pub enum PropertyValue {
     TextTransform(TextTransformValue),
     /// white-space 值。
     WhiteSpace(WhiteSpaceValue),
+    /// white-space-collapse 值（css-text-4 §white-space-collapse）。刀 k38365。
+    WhiteSpaceCollapse(WhiteSpaceCollapseValue),
+    /// text-wrap-mode 值（css-text-4 §text-wrap-mode）。刀 k38365。
+    TextWrapMode(TextWrapModeValue),
+    /// white-space-trim 值（css-text-4 §white-space-trim）。刀 k38365。
+    WhiteSpaceTrim(WhiteSpaceTrimValue),
     /// text-overflow 值。
     TextOverflow(TextOverflowValue),
     /// transform-box 值（CSS Transforms 1 §transform-box，非继承）。

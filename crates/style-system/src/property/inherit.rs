@@ -1,5 +1,6 @@
 //! CSS 属性继承和初始值应用。
 
+use super::parse::fold_legacy_white_space_image;
 use super::types::*;
 
 /// 从父元素样式继承指定属性到子元素样式。
@@ -165,8 +166,35 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             child.word_spacing = parent.word_spacing.clone();
             true
         }
+        // 刀 k38365：white-space 继承拷臂带组件槽（css-text-4 §white-space-
+        // collapse/§text-wrap-mode Inherited: yes——collapse/wrap 拷贝后重派生
+        // legacy 枚举像；white-space-trim Inherited: no 不拷，child 保自身值）。
+        // https://drafts.csswg.org/css-text-4/#white-space-collapse
         "white-space" => {
-            child.white_space = parent.white_space.clone();
+            child.white_space_collapse = parent.white_space_collapse.clone();
+            child.text_wrap_mode = parent.text_wrap_mode.clone();
+            child.white_space = fold_legacy_white_space_image(&parent.white_space_collapse, &parent.text_wrap_mode);
+            true
+        }
+        // 刀 k38365：white-space 长手继承臂（css-text-4 §white-space-collapse/
+        // §text-wrap-mode Inherited: yes——填充循环逐长手拷父后重派生 legacy
+        // 枚举像，槽位不变量 white_space ≡ fold(collapse, wrap) 在继承通道
+        // 维持；与 white-space 拷臂同值幂等、注册序无关）。
+        // https://drafts.csswg.org/css-text-4/#white-space-collapse
+        "white-space-collapse" => {
+            child.white_space_collapse = parent.white_space_collapse.clone();
+            child.white_space = fold_legacy_white_space_image(&child.white_space_collapse, &child.text_wrap_mode);
+            true
+        }
+        "text-wrap-mode" => {
+            child.text_wrap_mode = parent.text_wrap_mode.clone();
+            child.white_space = fold_legacy_white_space_image(&child.white_space_collapse, &child.text_wrap_mode);
+            true
+        }
+        // white-space-trim 非继承（css-text-4 §white-space-trim Inherited: no）
+        // ——填充循环不可达；本臂仅服务显式 `inherit` 关键字通道（copy 父值）。
+        "white-space-trim" => {
+            child.white_space_trim = parent.white_space_trim.clone();
             true
         }
         "word-break" => {
@@ -1329,8 +1357,31 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
             style.word_spacing = default_style.word_spacing;
             true
         }
+        // 刀 k38365：white-space 初始复位臂带组件槽（简写复位语义——三长手
+        // 全复位 initial）。
         "white-space" => {
             style.white_space = default_style.white_space;
+            style.white_space_collapse = default_style.white_space_collapse;
+            style.text_wrap_mode = default_style.text_wrap_mode;
+            style.white_space_trim = default_style.white_space_trim;
+            true
+        }
+        // 刀 k38365：white-space 长手初始复位臂（显式 initial/unset 关键字通道
+        // ——collapse/wrap 复位后重派生 legacy 枚举像维持槽位不变量；trim 复位
+        // none，枚举像不受 trim 影响）。
+        // https://drafts.csswg.org/css-text-4/#white-space-collapse
+        "white-space-collapse" => {
+            style.white_space_collapse = default_style.white_space_collapse;
+            style.white_space = fold_legacy_white_space_image(&style.white_space_collapse, &style.text_wrap_mode);
+            true
+        }
+        "text-wrap-mode" => {
+            style.text_wrap_mode = default_style.text_wrap_mode;
+            style.white_space = fold_legacy_white_space_image(&style.white_space_collapse, &style.text_wrap_mode);
+            true
+        }
+        "white-space-trim" => {
+            style.white_space_trim = default_style.white_space_trim;
             true
         }
         "word-break" => {
