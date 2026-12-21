@@ -1438,6 +1438,33 @@
           //（state DONE + rs(4)）。
           //   https://xhr.spec.whatwg.org/#request-error-steps
           if (!syncWire || syncProbe.__zwFetchErrorTag != null) {
+            // 刀rpcsp-cs（wptfyi-network connect-src 分片）：同步臂直调 `__zw_fetch`
+            // 绕过 fetch 漏斗（part01 settleFetch 即派臂不覆盖）——CSP connect 阻止
+            // 的违规三字段在此即派（setTimeout(0) FIFO 同刀①口径；spec
+            // report-violation 的 queue a task 于阻止时点，同步抛 NetworkError 后
+            // 事件照常到账——logTest 2s 窗内）。宿主队列 push 已撤（防双派发）。
+            var _cspSyncTag1 = (syncProbe && syncProbe.__zwFetchErrorTag) || '';
+            if (typeof _cspSyncTag1 === 'string'
+                && _cspSyncTag1.indexOf('csp-connect-src-blocked') === 0
+                && typeof globalThis.__zw_dispatch_securitypolicyviolation === 'function') {
+              var _cspSyncSeg1 = _cspSyncTag1.split('\u001f');
+              setTimeout(function () {
+                try {
+                  var duS1 = '';
+                  try {
+                    duS1 = String(globalThis.document && globalThis.document.documentURI || '');
+                  } catch (_eDuS1) {}
+                  globalThis.__zw_dispatch_securitypolicyviolation({
+                    documentURI: duS1,
+                    effectiveDirective: _cspSyncSeg1[1] || 'connect-src',
+                    violatedDirective: _cspSyncSeg1[1] || 'connect-src',
+                    originalPolicy: _cspSyncSeg1[2] || '',
+                    blockedURI: _cspSyncSeg1[3] || '',
+                    disposition: 'enforce'
+                  });
+                } catch (_eCspS1) {}
+              }, 0);
+            }
             _zwSyncRequestErrorThrow();
           }
           // net-api M3：401 Basic 挑战透明重试（同源一次，401 不透传 JS——

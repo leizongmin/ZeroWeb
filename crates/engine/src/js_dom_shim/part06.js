@@ -33673,34 +33673,128 @@ function _zwCaretFromSelText(sel, end) {
       ws.addEventListener(type, wrap);
     }
   
-    // 刀㉖：CSP connect-src 'none' 检查（spec CSP3 §parse-a-csp-list-from-a-meta-element
-    // + §match-request-to-source-list 邻域）——enforce meta 的 connect-src 指令以
-    // 'none' 独占 source list（混排 token 即 invalid policy，不 block）时 block 全部
-    // 连接。返回命中的政策原文（violation originalPolicy 载体）或 null。FIXME:
-    // host-source 表达式解析（scheme/host/port 匹配面）——现仅识别 'none' 单 token
-    // 形态（语料 support/csp-violations.js helper 的 connect-src 'none' 收集边界面，
-    // 50 语料页消费）。
-    var _zwCspConnectSrcNone = function () {
+    // scheme 缺省口（CSP 源匹配端口比对面）：wss/https 443、ws/http 80（WS 构造点
+    // scheme 恒 ws/wss，其余兜底 80——host-source 无 scheme 形不消费缺省口）。
+    var _zwCspDefaultPort = function (scheme) {
+      return scheme === 'wss' || scheme === 'https' ? 443 : 80;
+    };
+    // host-source 表达式匹配：[scheme://]host[:port][/path]——scheme 精确（大小写
+    // 无关，无升级语义：ws:// 不匹配 wss:// 源，blockeduri-ws-wss 语料断言面）；
+    // host 精确或 '*.' 子域通配（csp.rs wildcard_domain_matches 同构）；端口比对：
+    // 源显式口直比有效口、源缺省口有 scheme 取 scheme 缺省口、源无 scheme 无口则
+    // url 不得带显式口；path 段级前缀（尾 '/' 或边界 '/'），query 不参与。IPv6
+    // 字面量按首个 ':' 分 host/port（csp.rs split_url_origin 同款简省）。
+    var _zwCspHostSourceMatch = function (tok, scheme, host, port, portExp, path) {
+      var srcScheme = null;
+      var mSch = tok.match(/^[a-z][a-z0-9+.-]*:\/\//);
+      if (mSch) {
+        srcScheme = tok.slice(0, mSch[0].length - 3);
+        tok = tok.slice(mSch[0].length);
+        if (srcScheme !== scheme) return false;
+      }
+      var slash = tok.indexOf('/');
+      var hp = slash < 0 ? tok : tok.slice(0, slash);
+      var srcPath = slash < 0 ? '' : tok.slice(slash);
+      var colon = hp.indexOf(':');
+      var srcHost = colon < 0 ? hp : hp.slice(0, colon);
+      var srcPortStr = colon < 0 ? '' : hp.slice(colon + 1);
+      if (srcHost !== '*') {
+        if (srcHost.indexOf('*.') === 0) {
+          var base = srcHost.slice(2);
+          if (host !== base && host.slice(-(base.length + 1)) !== '.' + base) return false;
+        } else if (srcHost !== host) return false;
+      }
+      if (srcPortStr !== '') {
+        if (Number(srcPortStr) !== port) return false;
+      } else if (srcScheme !== null) {
+        if (_zwCspDefaultPort(srcScheme) !== port) return false;
+      } else if (portExp !== null) {
+        return false;
+      }
+      if (srcPath !== '' && srcPath !== '/') {
+        if (path !== srcPath && path.slice(0, srcPath.length) !== srcPath) return false;
+        if (path.length > srcPath.length && srcPath.charAt(srcPath.length - 1) !== '/' && path.charAt(srcPath.length) !== '/') return false;
+      }
+      return true;
+    };
+    // 单源表达式匹配（token 已小写）：'self' 同 host＋有效端口（ws/wss 双面放行
+    // ——connect-src-websocket-self 语料断言面；Rust 面 is_self_match 对非 http(s)
+    // URL 恒同源，WS 门取语料口径）；'*' 全匹配；scheme-source（'wss:' 形）scheme
+    // 精确；host-source 段下放。nonce/hash/unsafe-* 等 URL 无关 token 不构成匹配。
+    var _zwCspSourceMatch = function (tok, scheme, host, port, portExp, path, selfHost, selfPort) {
+      if (tok === "'self'" || tok === "'nonce-self'") return host === selfHost && port === selfPort;
+      if (tok === '*' || tok === "'*'") return true;
+      if (tok.charAt(0) === "'") return false;
+      if (tok.charCodeAt(tok.length - 1) === 58 && tok.indexOf('//') < 0) return tok.slice(0, -1) === scheme;
+      return _zwCspHostSourceMatch(tok, scheme, host, port, portExp, path);
+    };
+    // 刀㉖（rpcsp-wss 扩臂）：CSP connect-src 全形态检查——活扫 head meta（promise_setup
+    // 动态注入政策同刻可见：blockeduri-ws-wss-scheme 语料形态；宿主 security_context
+    // 仅装配时经 extract_meta_csp_policies 静态解析、无动态更新通路，故 WS 门在 shim
+    // 侧匹配）。逐政策取 connect-src 指令（缺省回退 default-src，csp.rs
+    // find_directive_index_or_default 同构）判源清单：空清单 / 'none' 独占 → 全阻
+    // （R3389 同语义；'none' 混排他源被忽略）；否则逐源匹配（_zwCspSourceMatch），
+    // 全不匹配即阻。政策并集：任一政策阻即阻，violation 落 meta 序首个阻断政策。
+    // blockedURI 报告形：ws→http / wss→https 映射（CSP3 §create-a-violation-object
+    // -for-global；blockeduri-ws-wss-scheme 断言面），'none' 独占形维持裸 href（刀㉖
+    // 50 语料页既有报告形不翻转）。返回 { directive, policy, blockedURI } 或 null。
+    // Rust 同面真源：security/src/csp.rs check_source_list（fetch/img 消费面）——本
+    // JS 面仅服务 WS 构造点（runner CSP 页无 ws 桥时宿主线不可达，执法须独立于桥）。
+    var _zwCspConnectBlocked = function (href) {
       try {
         var docC = globalThis.document;
         if (!docC || !docC.head) return null;
+        var uC = null;
+        try { uC = new URL(href); } catch (_eCu) { return null; }
+        var schemeC = String(uC.protocol).slice(0, -1).toLowerCase();
+        var hostC = String(uC.hostname).toLowerCase();
+        var portExpC = uC.port === '' ? null : Number(uC.port);
+        var portC = portExpC !== null ? portExpC : _zwCspDefaultPort(schemeC);
+        var pathC = String(uC.pathname);
+        var selfHostC = '', selfPortC = 0;
+        try {
+          var lC = new URL(String(globalThis.location.href));
+          var lSchC = String(lC.protocol).slice(0, -1).toLowerCase();
+          selfHostC = String(lC.hostname).toLowerCase();
+          selfPortC = lC.port === '' ? _zwCspDefaultPort(lSchC) : Number(lC.port);
+        } catch (_eCl) {}
         var metasC = docC.head.getElementsByTagName('meta');
         for (var ic = 0; ic < metasC.length; ic++) {
           var heC = '', coC = '';
           try { heC = String(metasC[ic].getAttribute('http-equiv') || '').toLowerCase(); } catch (_eC1) { continue; }
           if (heC !== 'content-security-policy') continue;
           try { coC = String(metasC[ic].getAttribute('content') || ''); } catch (_eC2) { continue; }
+          var conC = null, defC = null;
           var dsC = coC.split(';');
           for (var dc = 0; dc < dsC.length; dc++) {
             var dirC = dsC[dc].trim();
             if (dirC === '') continue;
             var spC = dirC.indexOf(' ');
             var nameC = (spC < 0 ? dirC : dirC.slice(0, spC)).toLowerCase();
-            if (nameC !== 'connect-src') continue;
             var valC = spC < 0 ? '' : dirC.slice(spC + 1).trim();
-            if (valC === '') continue;
-            var toksC = valC.split(/\s+/);
-            if (toksC.length === 1 && toksC[0].toLowerCase() === "'none'") return coC;
+            if (nameC === 'connect-src' && conC === null) conC = valC === '' ? [] : valC.split(/\s+/);
+            else if (nameC === 'default-src' && defC === null) defC = valC === '' ? [] : valC.split(/\s+/);
+          }
+          var toksC = conC !== null ? conC : defC;
+          var dirNameC = conC !== null ? 'connect-src' : 'default-src';
+          if (toksC === null) continue;
+          var noneN = 0;
+          for (var nc = 0; nc < toksC.length; nc++) {
+            if (toksC[nc].toLowerCase() === "'none'") noneN++;
+          }
+          if (toksC.length === 0 || noneN === toksC.length) {
+            return { directive: dirNameC, policy: coC, blockedURI: href };
+          }
+          var matchedC = false;
+          for (var tc = 0; tc < toksC.length && !matchedC; tc++) {
+            matchedC = _zwCspSourceMatch(toksC[tc].toLowerCase(), schemeC, hostC, portC, portExpC, pathC, selfHostC, selfPortC);
+          }
+          if (!matchedC) {
+            return {
+              directive: dirNameC,
+              policy: coC,
+              blockedURI: href.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:')
+            };
           }
         }
       } catch (_eC0) {}
@@ -33844,8 +33938,8 @@ function _zwCaretFromSelText(sel, end) {
       // 检查置于宿主桥存在性判定**之前**：CSP 执法独立于桥可用性（trusted-types
       // 套件页无 ws_fixture 桥——检查后置时该面永不可达，helper 永挂）。
       // https://www.w3.org/TR/CSP3/#directive-connect-src
-      var _cspPolWs = _zwCspConnectSrcNone();
-      if (_cspPolWs !== null) {
+      var _cspBlkWs = _zwCspConnectBlocked(resolved.href);
+      if (_cspBlkWs !== null) {
         // 刀㉖：connect-src 违规同样入 task 队列（与 TT sink 违规同一 setTimeout
         // FIFO——csp-violations helper 契约：TT 违规先收集、见 connect-src 即
         // resolve；先注册先排队保序）。
@@ -33855,10 +33949,10 @@ function _zwCaretFromSelText(sel, end) {
             try { duWs = String(globalThis.document && globalThis.document.documentURI || ''); } catch (_eWsD) {}
             __zw_dispatch_securitypolicyviolation({
               documentURI: duWs,
-              effectiveDirective: 'connect-src',
-              violatedDirective: 'connect-src',
-              originalPolicy: _cspPolWs,
-              blockedURI: resolved.href
+              effectiveDirective: _cspBlkWs.directive,
+              violatedDirective: _cspBlkWs.directive,
+              originalPolicy: _cspBlkWs.policy,
+              blockedURI: _cspBlkWs.blockedURI
             });
           } catch (_eWsV2) {}
         }, 0);

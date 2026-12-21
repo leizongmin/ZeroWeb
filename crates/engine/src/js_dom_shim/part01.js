@@ -12073,13 +12073,18 @@
             // 后续 resolve 定时器（一 tick 窗口内事件齐备——test-case.sub.js 等待
             // 窗口口径）。宿主队列派发仅在 run_page_scripts_impl 轮尾，promise_test
             // 后置轮的动态 script 阻止永不派发（gen script-tag blocked 臂零事件假
-            // 红根因）。connect 车道 tag 不匹配此臂（宿主队尾派发语义保留）；
+            // 红根因）。刀rpcsp-cs（wptfyi-network connect-src 分片）：connect 车道
+            //（fetch/XHR/beacon/eventsource 经本 funnel）同臂即派——宿主队尾派发
+            // 仅 run_page_scripts_impl 返回时一次，后置轮阻止的 connect 违规永不
+            // 到账（xhr-blocked 语料「Logging timeout … not sent」假红根因）；
             // `__zw_dispatch_securitypolicyviolation` 缺席（旧宿主/钉测直驱）零派
             // 发零异常。
             //   https://w3c.github.io/webappsec-csp/#report-violation
-            if (_errWireTag.indexOf('csp-script-src-blocked') === 0
+            var _cspIsScriptLane1 = _errWireTag.indexOf('csp-script-src-blocked') === 0;
+            if ((_cspIsScriptLane1 || _errWireTag.indexOf('csp-connect-src-blocked') === 0)
                 && typeof globalThis.__zw_dispatch_securitypolicyviolation === 'function') {
               var _cspSegS1 = _errWireTag.split('\u001f');
+              var _cspDefDir1 = _cspIsScriptLane1 ? 'script-src-elem' : 'connect-src';
               setTimeout(function () {
                 try {
                   var duC1 = '';
@@ -12088,8 +12093,8 @@
                   } catch (_eDuC1) {}
                   globalThis.__zw_dispatch_securitypolicyviolation({
                     documentURI: duC1,
-                    effectiveDirective: _cspSegS1[1] || 'script-src-elem',
-                    violatedDirective: _cspSegS1[1] || 'script-src-elem',
+                    effectiveDirective: _cspSegS1[1] || _cspDefDir1,
+                    violatedDirective: _cspSegS1[1] || _cspDefDir1,
                     originalPolicy: _cspSegS1[2] || '',
                     blockedURI: _cspSegS1[3] || '',
                     disposition: 'enforce'

@@ -4527,7 +4527,7 @@ pub fn run_sanitizer_api_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(St
     // meta 转注入通道开启（run_trusted_types_cases 刀③④ 同法）——三 RO 页
     // （*-report-only）依赖 support/csp-violations.js helper 以 connect-src
     // 'none' 哨兵 violation 为 resolve 门：无 sidecar 注入时 WebSocket 构造
-    // （part06 刀㉖ _zwCspConnectSrcNone 只读 enforce meta）读不到政策，
+    // （part06 刀㉖ _zwCspConnectBlocked 只读 enforce meta）读不到政策，
     // violation 不派发 → 39+ 子测全 pending 页级 Timeout（页 3 实测
     // pending=39 phase=4）。非 RO 页 sidecar 仅 Content-Security-Policy* 键
     // 生效，转注入对其零路径变化。
@@ -5670,6 +5670,18 @@ fn security_gen_case_uses_ported_origin(case_name: &str) -> bool {
 /// gen 页变体 http 锚判定（`.http.html` 后缀——上游双变体页的 http 服役形）。
 fn security_gen_case_uses_http_page(case_name: &str) -> bool {
     security_gen_case_uses_ported_origin(case_name) && case_name.ends_with(".http.html")
+}
+
+/// 刀rpcsp-cs：CSP connect-src 目录页锚 http :8000——本目录页为 scheme 无关
+/// `.sub.html`（上游 wptserve 双变体服役形，wpt.fyi 口径 http 服役形），判据 URL
+/// 全集 `http://{{host}}:{{ports[http][0]}}`（政策 `connect-src 'self' http://…`）。
+/// runner 默认 https 锚下 http 目的地先吃 mixed-content 门（network error 且无
+/// violation）——allowed 脸恒拒（fetch-keepalive-allowed 「Fail」）、blocked 脸缺
+/// violation 事件（fetch-keepalive-blocked 只记 Pass）。http :8000 锚下 'self' 与
+/// 判据 URL 同 origin，mixed 门退出，connect-src 门（宿主 check_connect 逐跳 +
+/// violation 队）接管执法面。
+fn csp_connect_src_case_uses_http_page(case_name: &str) -> bool {
+    case_name.starts_with("content-security-policy/connect-src/")
 }
 
 /// net-api 六 corpus 共用运行面筛减规则（fetch 脚本头注释同域，双保险）：
@@ -7348,6 +7360,7 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         || crate::testharness_page_state::page_state_case_uses_http_page(case_name)
         || origin_api_case_uses_http_page(case_name)
         || security_gen_case_uses_http_page(case_name)
+        || csp_connect_src_case_uses_http_page(case_name)
         || navigator_secure_context_case_uses_http_page(case_name)
         || self_origin_case_uses_http_page(case_name)
         || timing_case_uses_http_page(case_name)
@@ -7391,6 +7404,11 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         // `http://{{host}}:{{ports[http][0]}}` 页 origin，页内 a.href 期望串替换值
         // `http://wpt.test:8000/…` 全等（net-api M2-S3b 同口先例；谓词注释见
         // domparsing_case_uses_http_ported_page）。
+        "wpt.test:8000"
+    } else if csp_connect_src_case_uses_http_page(case_name) {
+        // 刀rpcsp-cs：connect-src 目录 :8000 锚——'self' 与判据 URL
+        // `http://{{host}}:{{ports[http][0]}}` 替换值同 origin（谓词注释见
+        // csp_connect_src_case_uses_http_page）。
         "wpt.test:8000"
     } else if net_api_case_uses_http_page(case_name)
         || origin_api_case_uses_http_page(case_name)
@@ -12208,9 +12226,16 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
         // 混合门先拒零连接，宿主启用不改变其观察面）。刀uir：upgrade-insecure-
         // requests 套件同启用——ws downgrade 臂经引擎 UIR 升级臂落 wss（fixture
         // TLS 端口同口）；unset 臂 ws:// 明文连 TLS 口握手失败维持 blocked 面。
+        // 刀rpcsp-wss：content-security-policy 套件同启用——connect-src-websocket
+        // 语料需真实连接面（allowed 脸 1s 后查 readyState 非 CLOSED 即 allowed；
+        // 无宿主时宿主缺失臂 async fail 恒 CLOSED = 恒 blocked），CSP 执法面在
+        // shim WS 门（part06 _zwCspConnectBlocked）先于桥判定，执法语义不随宿主
+        // 启用变化。语料 WS 构造面仅 connect-src 3 页＋blockeduri-ws-wss 1 页
+        // （全库 sweep），其余 CSP 页零触碰。
         ws_host_factory: (case_name.starts_with("websockets/")
             || case_name.starts_with("mixed-content/")
-            || case_name.starts_with("upgrade-insecure-requests/"))
+            || case_name.starts_with("upgrade-insecure-requests/")
+            || case_name.starts_with("content-security-policy/"))
         .then(crate::ws_fixture::fixture_ws_host_factory),
         ..WebViewConfig::default()
     });

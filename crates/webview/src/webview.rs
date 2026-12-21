@@ -4840,7 +4840,6 @@ impl WebView {
             // 克隆随文档代际更新；is_navigation 判定在闭包内需 String 形）。
             let connect_csp_ctx = self.config.csp_enforcement.then(|| self.security_context.clone());
             let connect_csp_active = connect_csp_ctx.is_some();
-            let connect_violations = std::sync::Arc::clone(&self.pending_csp_connect_violations);
             sandbox.register_callback(
                 "__zw_fetch",
                 Box::new(move |args: &[String]| -> String {
@@ -4928,19 +4927,19 @@ impl WebView {
                                     violation.effective_directive, violation.original_policy, violation.blocked_uri,
                                 );
                             }
-                            if let Ok(mut queue) = connect_violations.lock() {
-                                queue.push(PendingCspStyleViolation {
-                                    effective_directive: violation.effective_directive,
-                                    blocked_uri: violation.blocked_uri,
-                                    original_policy: violation.original_policy,
-                                    target_tag: "",
-                                    target_ordinal: usize::MAX,
-                                    target_selector: None,
-                                    link_error: None,
-                                    style_error: false,
-                                });
-                            }
-                            return "__zw_fetch_error:csp-connect-src-blocked".to_string();
+                            // 刀rpcsp-cs（wptfyi-network connect-src 分片）：connect 车
+                            // 道同改 shim 即时派发（wire 携带违规三字段；宿主队列 push
+                            // 撤除防双派发）——宿主队列 drain 仅 run_page_scripts_impl
+                            // 返回时一次，初轮静默后 promise_test 后置轮/logTest 2s 窗
+                            // 内的 fetch/XHR/beacon 阻止永不派发＝connect-src-xhr-bloc
+                            // ked 语料「Logging timeout … not sent」假红根因（探针实证：
+                            // fetch 违规测试间才到账、xhr 违规永缺）。WS/img/import/
+                            // eval/attr 车道宿主队列派发语义保留。
+                            //   https://w3c.github.io/webappsec-csp/#report-violation
+                            return format!(
+                                "__zw_fetch_error:csp-connect-src-blocked\u{1f}{}\u{1f}{}\u{1f}{}",
+                                violation.effective_directive, violation.original_policy, violation.blocked_uri,
+                            );
                         }
                     }
                     let resulting_client_id = is_navigation
