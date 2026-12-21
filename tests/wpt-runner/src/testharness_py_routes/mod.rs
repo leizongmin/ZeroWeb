@@ -269,6 +269,13 @@ fn py_routes() -> &'static [PyRoute] {
             matches: PyRouteMatch::Exact("fetch/cross-origin-resource-policy/resources/hello.py"),
             handle: route_fetchsec_corp_hello_py,
         },
+        // 刀evframe（wptfyi-network DC-2 unsafe-eval iframe 面）：帧装载页自带
+        // CSP 响应头交付（eval-in-iframe.html 的 iframe-in-iframe / parent-in-
+        // iframe 判据面——此前 .py 原文经静态兜底臂服出、CSP 头缺席）。
+        PyRoute {
+            matches: PyRouteMatch::Exact("content-security-policy/unsafe-eval/support/echo-eval-with-policy.py"),
+            handle: route_fetchsec_echo_eval_policy_py,
+        },
         PyRoute {
             matches: PyRouteMatch::Exact("fetch/cross-origin-resource-policy/resources/script.py"),
             handle: route_fetchsec_corp_script_py,

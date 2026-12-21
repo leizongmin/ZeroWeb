@@ -282,3 +282,61 @@ pub(crate) fn fetchsec_image_arm(root: &std::path::Path, url: &str) -> Option<Ve
     }
     None
 }
+
+/// `content-security-policy/unsafe-eval/support/echo-eval-with-policy.py` 臂（刀evframe，
+/// wptfyi-network DC-2 unsafe-eval iframe 面）——上游 wptserve handler 1:1
+///（web-platform-tests master content-security-policy/unsafe-eval/support/
+/// echo-eval-with-policy.py，2026-12-22 拉取）：`?policy=` 查询首值作
+/// `Content-Security-Policy` 响应头（`request.GET.first(b"policy")` 语义）+
+/// `text/html`，体 = 上游 b""" 模板原文（check_eval 三态判定 + postMessage
+/// 判据面——eval-in-iframe.html 两帧装载页）。此前无专用臂：静态兜底把 .py
+/// 原文当 HTML 服出（b""" 串内字面 `<script>` 块恰好执行、postMessage 可达），
+/// 但 CSP 响应头缺席 → 帧 doc 无政策 → 帧 eval 门零触发（iframe-in-iframe /
+/// parent-in-iframe 4F 根因）。
+pub(crate) fn route_fetchsec_echo_eval_policy_py(
+    _ctx: &PyEndpointCtx,
+    _clean: &str,
+    path_part: &str,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
+    let query = path_part.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let policy = wpt_query_value(query, "policy").unwrap_or_default();
+    let body: &str = "
+<!DOCTYPE html>
+<html>
+<script>
+function check_eval(context) {
+  context.eval_check_variable = 0;
+  try {
+    id = context.eval(\"eval_check_variable + 1\");
+  } catch (e) {
+    if (e instanceof EvalError) {
+      if (context.eval_check_variable === 0)
+        return \"blocked\";
+      else
+        return \"EvalError exception, but eval was executed\";
+    } else {
+      return \"Unexpected exception: \" + e.message;
+    }
+  }
+  return \"allowed\";
+}
+
+window.parent.postMessage({
+  evalInIframe: check_eval(window),
+  evalInParent: check_eval(parent),
+});
+</script>
+</html>
+";
+    Some(Ok(fetchsec_response(
+        req,
+        200,
+        "OK",
+        vec![
+            ("Content-Type".to_string(), "text/html".to_string()),
+            ("Content-Security-Policy".to_string(), policy),
+        ],
+        body.as_bytes().to_vec(),
+    )))
+}
