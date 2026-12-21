@@ -1289,3 +1289,9 @@ mod rk516_stretch_replaced_pin;
 /// 全额入账（min/max-content 同值）＋min/max 槽 clamp＋frame 地板＋% margin →0
 ///（css-sizing-4 §intrinsic-contribution + css-sizing-3 §5.1/§5.2）。
 mod rk517_stretch_contribution_pin;
+
+/// rk518 刀⑱ stretch() flex/grid item 槽消费探针——grid item width/max-width
+/// 槽对 grid area 解算＋height 槽 margin-box 折算＋flex 容器交叉轴 height 槽
+/// → item 交叉拉伸/% 高/ar 传递 main 尺寸（css-sizing-4 + css-grid-1
+/// §grid-item-sizing + css-flexbox-1 §algo-main-item）。
+mod rk518_stretch_flex_grid_item_pin;

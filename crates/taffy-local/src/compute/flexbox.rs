@@ -996,6 +996,36 @@ fn determine_flex_base_size(
                 break 'flex_basis flex_basis;
             };
 
+            // 刀⑱（css-flexbox-1 §9.2.2.B + css-sizing-4 §aspect-ratio-size-transfers）：
+            // B 步只经 generate_anonymous_flex_items 摊 **style 级** definite cross；
+            // align-self stretch + 容器交叉轴 definite 的**注入**交叉尺寸（上方 ckd
+            // 注入面）不入摊——main auto 的 ar item base 须自注入 inner cross 传递
+            //（stretch-function-flex-container-001 item1：ar 1/2 + 交叉 stretch 100
+            // → main 50；漏臂 base 落内容 0 探针实证）。taffy ratio＝width/height
+            //（maybe_apply_aspect_ratio 同口径）：行向 main＝cross×ratio、列向
+            // main＝cross/ratio。main pb 地板由闭包外统一 max 兜（R4998 臂同形）。
+            if child.align_self == AlignSelf::STRETCH
+                && !child.margin_is_auto.cross_start(constants.dir)
+                && !child.margin_is_auto.cross_end(constants.dir)
+                // 刀⑱ gate：容器交叉轴自身 definite（known dimension）才可传递——
+                // shrink-to-fit 容器（r3794c 列向 inline-flex，宽 auto）测量期
+                // Definite 可用宽是 784 伪影非 used cross，传入即膨胀 main。
+                && constants.node_inner_size.cross(dir).is_some()
+            {
+                let injected_cross = cross_axis_available_space
+                    .into_option()
+                    .maybe_sub(child.margin.cross_axis_sum(dir));
+                if let Some(cross_bb) = injected_cross {
+                    let r = tree.get_flexbox_child_style(child.node).aspect_ratio();
+                    if let Some(r) = r.filter(|r| *r > 0.0 && r.is_finite()) {
+                        let pb_cross = child.padding.cross_axis_sum(dir) + child.border.cross_axis_sum(dir);
+                        let inner_cross = (cross_bb - pb_cross).max(0.0);
+                        let transferred = if constants.is_row { inner_cross * r } else { inner_cross / r };
+                        break 'flex_basis transferred;
+                    }
+                }
+            }
+
             // C. If the used flex basis is content or depends on its available space,
             //    and the flex container is being sized under a min-content or max-content
             //    constraint (e.g. when performing automatic table layout [CSS21]),

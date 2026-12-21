@@ -28,6 +28,10 @@
 
 use super::*;
 
+/// 刀⑱ grid item area 基 gate 用（engine.rs 顶清单缺这两值——本文件局部引入）。
+use zero_css_parser::values::AlignmentValue;
+use zero_style_system::JustifySelfValue;
+
 /// 刀⑫ FACE-MARKER（b0 剥 face 后 binary 0 命中/b1 命中；ASCII 代码字面——
 /// FACE-MARKER 必须代码字面 ASCII 教训）。
 #[used]
@@ -38,6 +42,47 @@ static STRETCH_FUNC_12_MARKER: &str = "STRETCHFN-12 margin-box";
 /// + 父级书写模式（刀⑭：taffy 交换帧 gate——树构建 converter 对竖排父的子
 ///   交换尺寸/边距槽位，槽写必须同帧换位）。
 type Frame<'a> = (&'a LayoutBox, Option<f32>, Option<f32>, f32, f32, WritingModeValue);
+
+/// 刀⑱（css-grid-1 §grid-item-sizing：grid item 尺寸/%/margin 对 **grid
+/// area** 解算，非容器 content box——rk518 g2 探针 75%×784−50=538 实证容器
+/// 基伪影）。item 的 area 基从首趟 stretch 落位几何回推：auto 尺寸 + stretch
+/// 族对齐落位 border box ＝ area − margin，area ＝ laid + margin。gate：
+/// % /calc margin（回推循环语境）与非 stretch 族对齐（laid≠area）不回推——
+/// None 落调用方父 content 基（旧行为）。
+fn grid_item_area_basis(c: &LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) -> (Option<f32>, Option<f32>) {
+    let Some(id) = c.node_id else {
+        return (None, None);
+    };
+    let Some(cs) = styles.get(&id) else {
+        return (None, None);
+    };
+    let inline_stretch = matches!(
+        cs.justify_self,
+        JustifySelfValue::Auto | JustifySelfValue::Normal | JustifySelfValue::Stretch
+    );
+    let block_stretch = matches!(
+        cs.align_self,
+        AlignmentValue::Auto | AlignmentValue::Normal | AlignmentValue::Stretch
+    );
+    // % /calc margin 在落位几何里已按 area 解（回推基自身），此处无法还原——
+    // 缺席（旧行为）比错值安全。
+    let margin_px = |v: &LengthValue| !matches!(v, LengthValue::Percentage(_) | LengthValue::Calc(_));
+    if !margin_px(&cs.margin_left)
+        || !margin_px(&cs.margin_right)
+        || !margin_px(&cs.margin_top)
+        || !margin_px(&cs.margin_bottom)
+    {
+        return (None, None);
+    }
+    let ml = resolve_stretch_margin(&cs.margin_left, 0.0);
+    let mr = resolve_stretch_margin(&cs.margin_right, 0.0);
+    let mt = resolve_stretch_margin(&cs.margin_top, 0.0);
+    let mb = resolve_stretch_margin(&cs.margin_bottom, 0.0);
+    (
+        inline_stretch.then(|| (c.width + ml + mr).max(0.0)),
+        block_stretch.then(|| (c.height + mt + mb).max(0.0)),
+    )
+}
 
 impl LayoutEngine {
     /// stretch() 承载槽布局期解析（css-sizing-4 §funcdef-width-stretch）。
@@ -103,11 +148,26 @@ impl LayoutEngine {
                 }
                 None => (w_def, h_def),
             };
-            stack.extend(
-                b.children
-                    .iter()
-                    .map(|c| (c, my_w_def, my_h_def, child_cb_w, child_cb_h, b.writing_mode.clone())),
-            );
+            // 刀⑱：grid 容器的 item 子，槽 % 内参/margin 基＝grid area（回推
+            // 见 grid_item_area_basis；gate 外落父 content 基旧行为）。
+            let grid_container =
+                my_style.is_some_and(|s| matches!(s.display, DisplayValue::Grid | DisplayValue::InlineGrid));
+            // area 值同时顶替 % 解算基 w_def/h_def（CSS2 §10.5 定值链的 item
+            // 臂——grid area 定值即 item 的 CB 对应轴尺寸）。
+            stack.extend(b.children.iter().map(|c| {
+                let (ccb_w, ccb_h, cw_def, ch_def) = if grid_container {
+                    let (area_w, area_h) = grid_item_area_basis(c, styles);
+                    (
+                        area_w.unwrap_or(child_cb_w),
+                        area_h.unwrap_or(child_cb_h),
+                        area_w.or(my_w_def),
+                        area_h.or(my_h_def),
+                    )
+                } else {
+                    (child_cb_w, child_cb_h, my_w_def, my_h_def)
+                };
+                (c, cw_def, ch_def, ccb_w, ccb_h, b.writing_mode.clone())
+            }));
             let Some(id) = b.node_id else { continue };
             let Some(s) = styles.get(&id) else { continue };
             let Some(slots) = s.stretch_size_slots.as_ref() else {
