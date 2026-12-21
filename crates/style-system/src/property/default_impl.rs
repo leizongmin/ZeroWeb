@@ -133,6 +133,8 @@ impl Default for ComputedStyle {
 
             // 文本
             text_align: TextAlignValue::Start,
+            // 刀 k38373：text-align-all 初值 start（css-text-4 §text-align-all）。
+            text_align_all: TextAlignValue::Start,
             text_decoration: TextDecorationValue::None,
             text_decoration_line: TextDecorationLineValue::NONE,
             text_decoration_color: ColorValue::CurrentColor,
@@ -175,6 +177,10 @@ impl Default for ComputedStyle {
             // css-text-4 §9.3 text-spacing-trim 初值 normal（k38370 页 oracle）。
             text_spacing_trim: TextSpacingTrimValue::Normal,
             line_break: LineBreakValue::Auto,
+            // 刀 k38373：D2 三新属性初值（页 oracle initial 断言）。
+            wrap_inside: WrapInsideValue::Auto,
+            hanging_punctuation: HangingPunctuationValue::None,
+            text_fit: TextFitValue::NONE,
             text_indent: TextIndentValue::default(),
             resize: ResizeValue::None,
             margin_trim: MarginTrimValue::NONE,

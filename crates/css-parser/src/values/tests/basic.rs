@@ -1484,6 +1484,14 @@ fn test_parse_text_group_align_left_right_center() {
 #[test]
 fn test_parse_text_group_align_invalid() {
     assert_eq!(parse_text_group_align("invalid"), None);
+    // 刀 k38373：页 oracle reject 集——对齐/继承系关键字非本属性值域，
+    // 双关键字与长度整拒（单关键字文法，text-group-align-invalid 语料）。
+    assert_eq!(parse_text_group_align("auto"), None);
+    assert_eq!(parse_text_group_align("match-parent"), None);
+    assert_eq!(parse_text_group_align("justify"), None);
+    assert_eq!(parse_text_group_align("wrap"), None);
+    assert_eq!(parse_text_group_align("start end"), None);
+    assert_eq!(parse_text_group_align("5px"), None);
 }
 
 #[test]

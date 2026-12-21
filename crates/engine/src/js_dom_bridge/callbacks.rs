@@ -7703,9 +7703,10 @@ fn kd_decl_normalize(prop: &str, raw: &str) -> Option<String> {
     use zero_css_parser::values::{MathFoldKind, fold_math_specified, parse_hyphens, parse_overflow_wrap};
     use zero_style_system::property::{
         HyphenateCharacterValue, HyphenateLimitCharsValue, hyphenate_limit_slots_to_css,
-        letter_spacing_length_is_valid, parse_hyphenate_character, parse_hyphenate_limit_chars, parse_length_or_math,
-        parse_line_break, parse_text_align, parse_text_align_last, parse_text_justify, parse_text_transform,
-        parse_word_break, parse_word_space_transform, text_indent_length_is_valid,
+        letter_spacing_length_is_valid, parse_hanging_punctuation, parse_hyphenate_character,
+        parse_hyphenate_limit_chars, parse_length_or_math, parse_line_break, parse_text_align, parse_text_align_last,
+        parse_text_fit, parse_text_justify, parse_text_transform, parse_word_break, parse_word_space_transform,
+        parse_wrap_inside, serialize_hanging_punctuation, serialize_text_fit, text_indent_length_is_valid,
     };
     let kebab = camel_to_kebab_name(prop);
     let core = raw.trim();
@@ -7771,6 +7772,16 @@ fn kd_decl_normalize(prop: &str, raw: &str) -> Option<String> {
                 format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
             }
         }),
+        // 刀 k38373：D2 四属性声明写门。wrap-inside/hanging-punctuation 走
+        // serialize canonical 形——小写折叠后串化恒等输入（valid 页 oracle
+        // 单关键字/乱序组合形已 canonical，echo 语义同源）；text-fit 序贯文法
+        // canonical（percent 整值省小数位）；text-group-align 复用 css-parser
+        // 单关键字文法仅 echo（registry/apply/gCS 全链见 k38373 落点）。非法
+        // 返 None（宿主转 "null" 拒写，tw 臂同语义）。
+        "wrap-inside" => parse_wrap_inside(&lower).map(|_| lower.clone()),
+        "hanging-punctuation" => parse_hanging_punctuation(&lower).map(|v| serialize_hanging_punctuation(&v)),
+        "text-fit" => parse_text_fit(&lower).map(|v| serialize_text_fit(&v)),
+        "text-group-align" => zero_css_parser::values::parse_text_group_align(&lower).map(|_| lower.clone()),
         _ => None,
     }
 }
@@ -9920,5 +9931,114 @@ mod tw_normalize_decl_tests {
         assert_eq!(tw_decl_normalize("text-wrap", ""), Some(String::new()));
         // 域外属性名不劫持。
         assert_eq!(tw_decl_normalize("color", "red"), None);
+    }
+}
+
+#[cfg(all(test, feature = "v8"))]
+mod kd_normalize_decl_tests {
+    use super::*;
+
+    // 刀 k38373：D2 四属性声明写门钉测（kd_decl_normalize 分派——页 oracle
+    // reject/accept 矩阵；parse/serialize 单源已由 style-system parse.rs 钉，
+    // 本组钉 prop→文法映射与 echo 形）。
+    #[test]
+    fn kd_normalize_wrap_inside() {
+        // 单关键字 echo 小写（valid 页含 ASCII 大写输入）。
+        assert_eq!(kd_decl_normalize("wrapInside", "AUTO").as_deref(), Some("auto"));
+        assert_eq!(kd_decl_normalize("wrap-inside", "Avoid").as_deref(), Some("avoid"));
+        // 旧 ED 关键字与组合形整拒（invalid 页 oracle reject 集）。
+        for bad in [
+            "avoid-line",
+            "avoid-flex",
+            "avoid-page",
+            "avoid-column",
+            "avoid-region",
+            "wrap",
+            "nowrap",
+            "auto avoid",
+            "5px",
+        ] {
+            assert_eq!(kd_decl_normalize("wrap-inside", bad), None, "reject {bad}");
+        }
+    }
+
+    #[test]
+    fn kd_normalize_hanging_punctuation() {
+        // 声明序保序回显（test_valid_value expected＝输入串——canonical 文法
+        // 序折叠会 P2F）＋大小写折叠 canonical（「First Allow-End」→小写）。
+        assert_eq!(
+            kd_decl_normalize("hanging-punctuation", "last force-end first").as_deref(),
+            Some("last force-end first")
+        );
+        assert_eq!(
+            kd_decl_normalize("hangingPunctuation", "First Allow-End").as_deref(),
+            Some("first allow-end")
+        );
+        assert_eq!(
+            kd_decl_normalize("hanging-punctuation", "none").as_deref(),
+            Some("none")
+        );
+        // 重复分量/双 end 互斥/none 混合/未知 token 整拒（invalid 页 reject 集）。
+        for bad in [
+            "first first",
+            "force-end allow-end",
+            "none first",
+            "auto",
+            "first bogus",
+            "20px",
+        ] {
+            assert_eq!(kd_decl_normalize("hanging-punctuation", bad), None, "reject {bad}");
+        }
+    }
+
+    #[test]
+    fn kd_normalize_text_fit() {
+        // 序贯文法 echo（specified 形 identity——computed 省略走 gCS 臂单源）。
+        assert_eq!(
+            kd_decl_normalize("text-fit", "grow consistent 300%").as_deref(),
+            Some("grow consistent 300%")
+        );
+        assert_eq!(kd_decl_normalize("textFit", "Grow 300%").as_deref(), Some("grow 300%"));
+        assert_eq!(kd_decl_normalize("text-fit", "none").as_deref(), Some("none"));
+        // 序贯违例整拒（invalid 页 reject 集——percent 先序、缺 scale、双 scale）。
+        for bad in [
+            "consistent",
+            "300%",
+            "1.0",
+            "grow 150% consistent",
+            "grow grow",
+            "larger",
+        ] {
+            assert_eq!(kd_decl_normalize("text-fit", bad), None, "reject {bad}");
+        }
+    }
+
+    #[test]
+    fn kd_normalize_text_group_align() {
+        // 六单关键字 echo 小写。
+        for kw in ["none", "start", "end", "left", "right", "center"] {
+            assert_eq!(
+                kd_decl_normalize("text-group-align", kw).as_deref(),
+                Some(kw),
+                "accept {kw}"
+            );
+        }
+        assert_eq!(kd_decl_normalize("textGroupAlign", "CENTER").as_deref(), Some("center"));
+        // 非本属性值域关键字/双关键字/长度整拒（invalid 页 reject 集）。
+        for bad in ["auto", "match-parent", "justify", "wrap", "start end", "5px"] {
+            assert_eq!(kd_decl_normalize("text-group-align", bad), None, "reject {bad}");
+        }
+    }
+
+    #[test]
+    fn kd_normalize_csswide_and_out_of_domain() {
+        // CSS-wide echo 小写；var() 原文透传；空串 echo；域外属性不劫持。
+        assert_eq!(kd_decl_normalize("text-fit", "INHERIT").as_deref(), Some("inherit"));
+        assert_eq!(
+            kd_decl_normalize("wrap-inside", "var(--wi)").as_deref(),
+            Some("var(--wi)")
+        );
+        assert_eq!(kd_decl_normalize("hanging-punctuation", ""), Some(String::new()));
+        assert_eq!(kd_decl_normalize("color", "red"), None);
     }
 }

@@ -267,6 +267,24 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             child.text_spacing_trim = parent.text_spacing_trim;
             true
         }
+        // 刀 k38373：D2 继承族拷臂。wrap-inside 非继承（css-text-4 ED
+        // Inherited: no），但其算属性名走 CSS `inherit` 关键字显式继承
+        // 语义——显式 inherit 强制拷父值（不在此臂则回落通用 fallback
+        // 丢值），本臂服务该面；初值/常规解析照 non-inherited 语义。
+        "wrap-inside" => {
+            child.wrap_inside = parent.wrap_inside;
+            true
+        }
+        "hanging-punctuation" => {
+            // hanging-punctuation 是继承属性（css-text-3 §5）。
+            child.hanging_punctuation = parent.hanging_punctuation.clone();
+            true
+        }
+        "text-fit" => {
+            // text-fit 是继承属性（css-text-5 ED）。
+            child.text_fit = parent.text_fit;
+            true
+        }
         "line-break" => {
             // line-break 是继承属性（CSS Text 3 §5.3）。
             child.line_break = parent.line_break.clone();
@@ -306,6 +324,11 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
         }
         "text-align-last" => {
             child.text_align_last = parent.text_align_last.clone();
+            true
+        }
+        // 刀 k38373：text-align-all 继承臂（css-text-4 Inherited: yes）。
+        "text-align-all" => {
+            child.text_align_all = parent.text_align_all.clone();
             true
         }
         "text-group-align" => {
@@ -1484,6 +1507,19 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
             style.line_break = default_style.line_break.clone();
             true
         }
+        // 刀 k38373：D2 三新属性复位臂（initial/unset/revert 落初值面）。
+        "wrap-inside" => {
+            style.wrap_inside = default_style.wrap_inside;
+            true
+        }
+        "hanging-punctuation" => {
+            style.hanging_punctuation = default_style.hanging_punctuation.clone();
+            true
+        }
+        "text-fit" => {
+            style.text_fit = default_style.text_fit;
+            true
+        }
         "text-justify" => {
             style.text_justify = default_style.text_justify;
             true
@@ -2236,6 +2272,16 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         }
         "overflow-wrap" => {
             style.overflow_wrap = default_style.overflow_wrap;
+            true
+        }
+        // 刀 k38373：word-wrap 别名复位走 overflow-wrap 同槽；text-align-all
+        // 复位 initial start。
+        "word-wrap" => {
+            style.overflow_wrap = default_style.overflow_wrap;
+            true
+        }
+        "text-align-all" => {
+            style.text_align_all = default_style.text_align_all;
             true
         }
         "text-align-last" => {

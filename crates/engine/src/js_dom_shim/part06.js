@@ -3759,7 +3759,11 @@
             || propName === 'word-wrap' || propName === 'word-space-transform'
             || propName === 'hyphenate-character' || propName === 'hyphenate-limit-chars'
             || propName === 'letter-spacing' || propName === 'word-spacing'
-            || propName === 'text-transform')) {
+            || propName === 'text-transform'
+            // 刀 k38373：D2 四属性（wrap-inside/hanging-punctuation/text-fit
+            // 文法门；text-group-align 已补全 registry/apply/gCS 全链）。
+            || propName === 'wrap-inside' || propName === 'hanging-punctuation'
+            || propName === 'text-fit' || propName === 'text-group-align')) {
       var _kdCore = raw.replace(/\s*!\s*important\s*$/i, '').trim();
       if (_kdCore !== '') {
         var _kd = globalThis.__zw_kd_normalize_decl(propName, _kdCore);

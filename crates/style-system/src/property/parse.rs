@@ -2116,6 +2116,182 @@ pub fn parse_line_break(value: &str) -> Option<LineBreakValue> {
     }
 }
 
+// ── 刀 k38373：D2 零基建新属性文法面（css-text-3/-4/-5 parsing 语料
+// 62F＋inheritance 4F——写面 raw echo/白名单外放行/computed 通道缺同款四
+// 机制；text-group-align 复用 css-parser values::parse_text_group_align）──
+
+/// 解析 CSS wrap-inside 值（css-text-4 ED：`auto | avoid`，ASCII
+/// case-insensitive——valid 页 oracle「AUTO」→「auto」；旧 ED 关键字与
+/// 组合形整拒）。
+/// <https://drafts.csswg.org/css-text-4/#wrap-inside>
+pub fn parse_wrap_inside(value: &str) -> Option<WrapInsideValue> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "auto" => Some(WrapInsideValue::Auto),
+        "avoid" => Some(WrapInsideValue::Avoid),
+        _ => None,
+    }
+}
+
+/// wrap-inside canonical 串化（声明回显＝计算值单源，as-specified 关键字）。
+pub fn serialize_wrap_inside(v: WrapInsideValue) -> String {
+    match v {
+        WrapInsideValue::Auto => "auto".to_string(),
+        WrapInsideValue::Avoid => "avoid".to_string(),
+    }
+}
+
+/// 解析 CSS hanging-punctuation 值（CSS Text 3 §5：`none | [ first ||
+/// [ force-end | allow-end ] || last ]`）——`||` 组合**任意声明序**、各族
+/// 至多一次、none 独占；token 序保声明序（valid 页乱序形 echo oracle，
+/// 见类型注）。未知 token／重复分量／none 混合形整拒。
+/// <https://www.w3.org/TR/css-text-3/#propdef-hanging-punctuation>
+pub fn parse_hanging_punctuation(value: &str) -> Option<HangingPunctuationValue> {
+    let lower = value.trim().to_ascii_lowercase();
+    if lower == "none" {
+        return Some(HangingPunctuationValue::None);
+    }
+    let mut first = false;
+    let mut end: Option<HangingPunctToken> = None;
+    let mut last = false;
+    let mut tokens = Vec::new();
+    for tok in lower.split_whitespace() {
+        let t = match tok {
+            "first" if !first => {
+                first = true;
+                HangingPunctToken::First
+            }
+            "force-end" if end.is_none() => {
+                end = Some(HangingPunctToken::ForceEnd);
+                HangingPunctToken::ForceEnd
+            }
+            "allow-end" if end.is_none() => {
+                end = Some(HangingPunctToken::AllowEnd);
+                HangingPunctToken::AllowEnd
+            }
+            "last" if !last => {
+                last = true;
+                HangingPunctToken::Last
+            }
+            _ => return None,
+        };
+        tokens.push(t);
+    }
+    if tokens.is_empty() {
+        return None;
+    }
+    Some(HangingPunctuationValue::Tokens(tokens))
+}
+
+/// hanging-punctuation 串化（声明 token 序回显——canonical 文法序折叠会
+/// P2F，见类型注；计算值通道同源 as-specified）。
+pub fn serialize_hanging_punctuation(v: &HangingPunctuationValue) -> String {
+    match v {
+        HangingPunctuationValue::None => "none".to_string(),
+        HangingPunctuationValue::Tokens(tokens) => tokens
+            .iter()
+            .map(|t| match t {
+                HangingPunctToken::First => "first",
+                HangingPunctToken::ForceEnd => "force-end",
+                HangingPunctToken::AllowEnd => "allow-end",
+                HangingPunctToken::Last => "last",
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
+}
+
+/// 解析 CSS text-fit 值（css-text-5 ED：**序贯**文法——scale 前置必需、
+/// align 中置可选、percent 后置可选；页 oracle invalid percent 先序/缺
+/// scale/裸 number 整拒）。
+/// <https://drafts.csswg.org/css-text-5/#text-fit-property>
+pub fn parse_text_fit(value: &str) -> Option<TextFitValue> {
+    let lower = value.trim().to_ascii_lowercase();
+    if lower == "none" {
+        return Some(TextFitValue::NONE);
+    }
+    let mut toks = lower.split_whitespace();
+    let scale = match toks.next()? {
+        "grow" => TextFitScale::Grow,
+        "shrink" => TextFitScale::Shrink,
+        _ => return None,
+    };
+    let mut v = TextFitValue {
+        scale: Some(scale),
+        align: None,
+        percent: None,
+    };
+    if let Some(tok) = toks.next() {
+        match tok {
+            "consistent" | "per-line" | "per-line-all" => {
+                v.align = Some(match tok {
+                    "consistent" => TextFitAlign::Consistent,
+                    "per-line" => TextFitAlign::PerLine,
+                    _ => TextFitAlign::PerLineAll,
+                });
+                if let Some(p) = toks.next() {
+                    v.percent = Some(parse_text_fit_percent(p)?);
+                }
+            }
+            p => v.percent = Some(parse_text_fit_percent(p)?),
+        }
+    }
+    if toks.next().is_some() {
+        return None;
+    }
+    Some(v)
+}
+
+/// text-fit percent token 文法（`<percentage [0,∞]>`——`%` 后缀有限非负数）。
+fn parse_text_fit_percent(token: &str) -> Option<f64> {
+    let num = token.strip_suffix('%')?;
+    let v = num.parse::<f64>().ok()?;
+    (v.is_finite() && v >= 0.0).then_some(v)
+}
+
+/// text-fit percent 数串化（整值省小数位）。
+fn fmt_text_fit_percent(p: f64) -> String {
+    if p.fract() == 0.0 {
+        format!("{}%", p as i64)
+    } else {
+        format!("{}%", p)
+    }
+}
+
+/// text-fit specified canonical 串化（scale＋align＋percent 文法序——valid
+/// 页 echo oracle 全输入已 canonical 形，序＝解析序恒等）。
+pub fn serialize_text_fit(v: &TextFitValue) -> String {
+    if v.scale.is_none() {
+        return "none".to_string();
+    }
+    let scale = match v.scale {
+        Some(TextFitScale::Grow) => "grow",
+        _ => "shrink",
+    };
+    let mut parts: Vec<String> = Vec::with_capacity(3);
+    parts.push(scale.to_string());
+    match v.align {
+        Some(TextFitAlign::Consistent) => parts.push("consistent".to_string()),
+        Some(TextFitAlign::PerLine) => parts.push("per-line".to_string()),
+        Some(TextFitAlign::PerLineAll) => parts.push("per-line-all".to_string()),
+        None => {}
+    }
+    if let Some(p) = v.percent {
+        parts.push(fmt_text_fit_percent(p));
+    }
+    parts.join(" ")
+}
+
+/// text-fit computed 串化（css-text-5 computed.html oracle）：initial 分量
+/// consistent 省略——`grow consistent`→`grow`、`grow consistent 300%`→
+/// `grow 300%`；per-line/per-line-all 显式分量保留。
+pub fn serialize_text_fit_computed(v: &TextFitValue) -> String {
+    let mut v2 = *v;
+    if v2.align == Some(TextFitAlign::Consistent) {
+        v2.align = None;
+    }
+    serialize_text_fit(&v2)
+}
+
 /// 解析 CSS stroke-width 值（SVG2 §11.4）：`<length-percentage> | <number>`。
 /// number（无单位）= 用户单位 → 存 Px；负值非法返回 None。
 pub fn parse_stroke_width(value: &str) -> Option<LengthValue> {
@@ -4316,5 +4492,124 @@ mod tests {
             "capitalize full-width full-size-kana"
         );
         assert_eq!(TextTransformValue::MathAuto.to_css_string(), "math-auto");
+    }
+
+    // ── 刀 k38373：D2 三新属性文法钉测（页 oracle reject/accept 矩阵——
+    // wrap-inside-valid/invalid、hanging-punctuation-valid/invalid、
+    // text-fit-valid/invalid css-text parsing 语料）──
+
+    #[test]
+    fn k38373_wrap_inside_grammar() {
+        // 单关键字（含 ASCII case-insensitive——valid 页「AUTO」→「auto」）。
+        assert_eq!(parse_wrap_inside("auto"), Some(WrapInsideValue::Auto));
+        assert_eq!(parse_wrap_inside("avoid"), Some(WrapInsideValue::Avoid));
+        assert_eq!(parse_wrap_inside("AUTO"), Some(WrapInsideValue::Auto));
+        assert_eq!(parse_wrap_inside("Avoid"), Some(WrapInsideValue::Avoid));
+        // 旧 ED 关键字与组合形整拒（invalid 页 oracle reject 集）。
+        for v in [
+            "avoid-line",
+            "avoid-flex",
+            "avoid-page",
+            "avoid-column",
+            "avoid-region",
+            "wrap",
+            "nowrap",
+            "auto avoid",
+            "avoid auto",
+        ] {
+            assert!(parse_wrap_inside(v).is_none(), "{v}");
+        }
+        assert_eq!(serialize_wrap_inside(WrapInsideValue::Avoid), "avoid");
+    }
+
+    #[test]
+    fn k38373_hanging_punctuation_grammar() {
+        // 单关键字/组合族（valid 页 oracle accept 集）。
+        assert_eq!(parse_hanging_punctuation("none"), Some(HangingPunctuationValue::None));
+        for (input, expect) in [
+            ("first", "first"),
+            ("last", "last"),
+            ("force-end", "force-end"),
+            ("allow-end", "allow-end"),
+            ("first last", "first last"),
+            ("first force-end", "first force-end"),
+            ("first allow-end", "first allow-end"),
+            ("first last force-end", "first last force-end"),
+            // 任意声明序保序回显（test_valid_value expected＝输入串——
+            // canonical 文法序折叠会 P2F）。
+            ("last first", "last first"),
+            ("allow-end first", "allow-end first"),
+            ("force-end last", "force-end last"),
+            ("last force-end first", "last force-end first"),
+            ("First Allow-End", "first allow-end"),
+        ] {
+            let v = parse_hanging_punctuation(input).unwrap_or_else(|| panic!("{input}"));
+            assert_eq!(serialize_hanging_punctuation(&v), expect, "{input}");
+        }
+        // 重复分量/none 混合/未知 token/空集整拒（invalid 页 oracle reject 集）。
+        for v in [
+            "first first",
+            "last last",
+            "force-end force-end",
+            "allow-end allow-end",
+            "force-end allow-end",
+            "allow-end force-end",
+            "none first",
+            "first none",
+            "none last",
+            "auto",
+            "first bogus",
+        ] {
+            assert!(parse_hanging_punctuation(v).is_none(), "{v}");
+        }
+    }
+
+    #[test]
+    fn k38373_text_fit_grammar() {
+        // none 独占。
+        assert_eq!(parse_text_fit("none"), Some(TextFitValue::NONE));
+        // 序贯文法 accept 集（valid 页 oracle）。
+        for (input, expect) in [
+            ("grow", "grow"),
+            ("shrink", "shrink"),
+            ("grow consistent", "grow consistent"),
+            ("grow per-line", "grow per-line"),
+            ("shrink per-line-all", "shrink per-line-all"),
+            ("grow 300%", "grow 300%"),
+            ("grow consistent 300%", "grow consistent 300%"),
+            ("shrink per-line 50%", "shrink per-line 50%"),
+            ("Grow 300%", "grow 300%"),
+        ] {
+            let v = parse_text_fit(input).unwrap_or_else(|| panic!("{input}"));
+            assert_eq!(serialize_text_fit(&v), expect, "{input}");
+        }
+        // 序贯违例整拒（invalid 页 oracle reject 集——percent 先序、缺 scale、
+        // 裸 number、双 scale、双 percent、尾 token）。
+        for v in [
+            "consistent",
+            "per-line",
+            "300%",
+            "1.0",
+            "consistent 100%",
+            "300% grow",
+            "grow 150% consistent",
+            "grow grow",
+            "grow 100% 200%",
+            "grow consistent 1.0",
+            "grow bogus",
+        ] {
+            assert!(parse_text_fit(v).is_none(), "{v}");
+        }
+        // computed 串化省略 initial 分量 consistent（css-text-5 computed.html
+        // oracle：'grow consistent'→'grow'、'grow consistent 300%'→'grow 300%'；
+        // per-line 族显式分量保留）。
+        let gc = parse_text_fit("grow consistent").unwrap();
+        assert_eq!(serialize_text_fit_computed(&gc), "grow");
+        let gcp = parse_text_fit("grow consistent 300%").unwrap();
+        assert_eq!(serialize_text_fit_computed(&gcp), "grow 300%");
+        let gpl = parse_text_fit("grow per-line").unwrap();
+        assert_eq!(serialize_text_fit_computed(&gpl), "grow per-line");
+        // none 形 computed 串化同 specified。
+        assert_eq!(serialize_text_fit_computed(&TextFitValue::NONE), "none");
     }
 }

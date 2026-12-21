@@ -1690,6 +1690,14 @@ pub fn apply_property_value_with_quirks(
                 return true;
             }
         }
+        // 刀 k38373：text-align-all 独立槽 store 臂（css-text-4 §text-align-all-
+        // property；inheritance.html「initial start／inherits」两键 runtime 面）。
+        "text-align-all" => {
+            if let Some(v) = parse_text_align(value) {
+                style.text_align_all = v;
+                return true;
+            }
+        }
         "text-decoration" => {
             if let Some(v) = parse_text_decoration(value) {
                 style.text_decoration = v;
@@ -1935,6 +1943,41 @@ pub fn apply_property_value_with_quirks(
         "line-break" => {
             if let Some(v) = parse_line_break(value) {
                 style.line_break = v;
+                return true;
+            }
+        }
+        // 刀 k38373：D2 三新属性 store 臂（写面求值——parse 单源、槽落位）。
+        "wrap-inside" => {
+            if let Some(v) = parse_wrap_inside(value) {
+                style.wrap_inside = v;
+                return true;
+            }
+        }
+        "hanging-punctuation" => {
+            if let Some(v) = parse_hanging_punctuation(value) {
+                style.hanging_punctuation = v;
+                return true;
+            }
+        }
+        "text-fit" => {
+            if let Some(v) = parse_text_fit(value) {
+                style.text_fit = v;
+                return true;
+            }
+        }
+        // 刀 k38373：text-group-align store 臂（css-text-4 #text-group-align-
+        // property 单关键字六值；文法委托 css-parser 既有单源，apply_advanced
+        // 同构转换已在其臂——本臂补齐 apply.rs 直存路径）。
+        "text-group-align" => {
+            if let Some(v) = values::parse_text_group_align(value) {
+                style.text_group_align = match v {
+                    values::TextGroupAlignValue::None => TextGroupAlignValue::None,
+                    values::TextGroupAlignValue::Start => TextGroupAlignValue::Start,
+                    values::TextGroupAlignValue::End => TextGroupAlignValue::End,
+                    values::TextGroupAlignValue::Left => TextGroupAlignValue::Left,
+                    values::TextGroupAlignValue::Right => TextGroupAlignValue::Right,
+                    values::TextGroupAlignValue::Center => TextGroupAlignValue::Center,
+                };
                 return true;
             }
         }
@@ -3785,7 +3828,7 @@ static K382_ALL_WRITEGATE_FACE: [u8; 28] = *b"ZW-K382-ALL-WRITEGATE-ARM-01";
 /// （Cascading 4 §7.3 上下文无关）同样放行——例外：`all` 简写文法单关键字独占
 ///（css-cascade-4 §all），白名单内单源裁决。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 159] = [
+    const VALIDATED_PROPERTIES: [&str; 163] = [
         "transform",
         "rotate",
         "scale",
@@ -3826,6 +3869,16 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         // text-autospace 臂后。
         "text-spacing",
         "text-spacing-trim",
+        // 刀 k38373：D2 三新属性写面文法门（css-text-3 §5 hanging-punctuation
+        // `||` 组合文法、css-text-4 §wrap-inside 单关键字、css-text-5 §text-fit
+        // 序贯文法——此前白名单外放行 raw store＝invalid 页 29F 根因）。分派臂
+        // 见文末 text-spacing 臂后。
+        "wrap-inside",
+        "hanging-punctuation",
+        "text-fit",
+        // k38373：text-group-align 补入（css-text-4 #text-group-align-property
+        // 单关键字六值——写面 validate 全链一致；store 走文末分派臂）。
+        "text-group-align",
         // k38372：css-text 家族写面文法门大扫荡（css-text-3/-4 parsing 页
         // invalid ≈84F＋valid canonical ≈17F——15 属性白名单接入）。word-break
         // 补 manual/auto-phrase、text-align 补 justify-all、text-transform 补
@@ -5408,6 +5461,21 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         return match prop.as_str() {
             "text-spacing" => parse_text_spacing(v).is_some(),
             _ => parse_text_spacing_trim(v).is_some(),
+        };
+    }
+    // 刀 k38373：D2 三新属性写面文法门（css-text-3 §5 hanging-punctuation
+    // `||` 组合、css-text-4 §wrap-inside 单关键字、css-text-5 §text-fit 序贯
+    // 文法）。substitution 函数形放行 store 原文（text-spacing 臂同口径——
+    // 有效性 computed 期替换重裁）。
+    // https://drafts.csswg.org/css-text-4/#wrap-inside
+    if matches!(prop.as_str(), "wrap-inside" | "hanging-punctuation" | "text-fit") {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return match prop.as_str() {
+            "wrap-inside" => parse_wrap_inside(v).is_some(),
+            "hanging-punctuation" => parse_hanging_punctuation(v).is_some(),
+            _ => parse_text_fit(v).is_some(),
         };
     }
     // k38371：text-wrap 简写＋text-wrap-style 长手文法门（css-text-4

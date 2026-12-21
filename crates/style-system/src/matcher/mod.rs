@@ -2965,6 +2965,11 @@ fn is_property_supported(property: &str, value: &str) -> bool {
         // 页 CSS.supports 前置断言开闸）。
         "text-spacing" => crate::property::parse_text_spacing(trimmed).is_some(),
         "text-spacing-trim" => crate::property::parse_text_spacing_trim(trimmed).is_some(),
+        // 刀 k38373：D2 三新属性 supports 门（computed 页 CSS.supports 前置
+        // 断言开闸——与声明 parse 同源文法）。
+        "wrap-inside" => crate::property::parse_wrap_inside(trimmed).is_some(),
+        "hanging-punctuation" => crate::property::parse_hanging_punctuation(trimmed).is_some(),
+        "text-fit" => crate::property::parse_text_fit(trimmed).is_some(),
         "line-break" => crate::property::parse_line_break(trimmed).is_some(),
         "writing-mode" => crate::property::parse_writing_mode(trimmed).is_some(),
         "text-overflow" => crate::property::parse_text_overflow(trimmed).is_some(),

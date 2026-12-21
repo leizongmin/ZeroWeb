@@ -159,6 +159,11 @@ impl PropertyRegistry {
             // clip-rule 先例）；text-justify/hyphenate-limit-chars/
             // hyphenate-character 初值 auto（css-text-4 §6/§5.4/§5.5）。
             "line-break" => Some(LineBreak(LineBreakValue::Auto)),
+            // 刀 k38373：D2 三新属性初值（页 oracle initial 断言——wrap-inside
+            // auto 不继承、hanging-punctuation none 继承、text-fit none 继承）。
+            "wrap-inside" => Some(WrapInside(WrapInsideValue::Auto)),
+            "hanging-punctuation" => Some(HangingPunctuation(HangingPunctuationValue::None)),
+            "text-fit" => Some(TextFit(TextFitValue::NONE)),
             "text-justify" => Some(TextJustify(TextJustifyValue::Auto)),
             "hyphenate-limit-chars" => Some(HyphenateLimitChars(HyphenateLimitCharsValue::Auto)),
             "hyphenate-character" => Some(HyphenateCharacter(HyphenateCharacterValue::Auto)),
@@ -409,6 +414,13 @@ impl PropertyRegistry {
 
             // Text (新属性)
             "overflow-wrap" => Some(OverflowWrap(OverflowWrapValue::Normal)),
+            // 刀 k38373：word-wrap＝overflow-wrap 别名（CSS Text 3 §6.2 legacy
+            // name）——同槽 OverflowWrap 共享 initial/继承/gCS 通道零新槽。
+            "word-wrap" => Some(OverflowWrap(OverflowWrapValue::Normal)),
+            // 刀 k38373：text-align-all 初值 start（css-text-4 §text-align-all-
+            // property Inherited: yes initial: start；复用 TextAlignValue 存形
+            // ——值域 spec 差（无 justify-all）validate overaccept FIXME 挂账）。
+            "text-align-all" => Some(TextAlignAll(TextAlignValue::Start)),
             "text-align-last" => Some(TextAlignLast(TextAlignLastValue::Auto)),
             "text-group-align" => Some(TextGroupAlign(TextGroupAlignValue::None)),
             "font-variant-numeric" => Some(FontVariantNumeric(FontVariantNumericValue::Normal)),
@@ -726,6 +738,12 @@ impl PropertyRegistry {
                 // ——inherit.rs 拷/复位臂配套新增；text-spacing 简写无独立槽，
                 // 继承经双长手槽达成不入本表）。
                 | "text-spacing-trim"
+                // 刀 k38373：D2 继承族（css-text-3 §5 hanging-punctuation
+                // Inherited: yes、css-text-5 §text-fit-property Inherited: yes
+                // ——inherit.rs 拷/复位臂配套新增；wrap-inside Inherited: no
+                // 不入本表）。
+                | "hanging-punctuation"
+                | "text-fit"
                 // 刀 k38351：fill（SVG2 presentation Inherited: yes——inherit.rs
                 // fill|stroke 拷臂既有，本表补注册即隐式继承循环可达）＋
                 // keyword_extras 继承族三属性（css-color-adjust-1 §forced-color-
@@ -761,6 +779,10 @@ impl PropertyRegistry {
                 | "quotes"
                 | "pointer-events"
                 | "overflow-wrap"
+                // 刀 k38373：word-wrap＝overflow-wrap 别名入继承表（同槽共享
+                // 继承通道）；text-align-all Inherited: yes（css-text-4）。
+                | "word-wrap"
+                | "text-align-all"
                 | "text-align-last"
                 | "text-group-align"
                 | "font-variant-numeric"
@@ -942,6 +964,11 @@ impl PropertyRegistry {
             // 尾门；css-text-4 §9.3/§9.4）。
             "text-spacing",
             "text-spacing-trim",
+            // 刀 k38373：D2 三新属性注册面（CSS.supports 前置门＋decl_supported
+            // 尾门；text-group-align 不入——最小足迹仅 shim kd 门）。
+            "wrap-inside",
+            "hanging-punctuation",
+            "text-fit",
             "flex-direction",
             "flex-wrap",
             "justify-content",
@@ -1078,6 +1105,12 @@ impl PropertyRegistry {
             "will-change",
             "pointer-events",
             "overflow-wrap",
+            // 刀 k38373：word-wrap 别名＋text-align-all（css-text-4）＋
+            // text-group-align（css-text-4 #text-group-align-property）注册面
+            // （CSS.supports 前置门＋decl_supported 尾门）。
+            "word-wrap",
+            "text-align-all",
+            "text-group-align",
             "text-align-last",
             "font-variant-numeric",
             "font-variant-caps",

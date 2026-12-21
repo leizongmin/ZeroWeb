@@ -218,6 +218,9 @@ pub struct ComputedStyle {
     // ── 文本 ──
     /// text-align 属性。
     pub text_align: TextAlignValue,
+    /// text-align-all 属性（刀 k38373，css-text-4；复用 TextAlignValue 存形
+    /// ——spec 值域无 justify-all，validate overaccept FIXME 挂账）。
+    pub text_align_all: TextAlignValue,
     /// text-decoration 属性。
     pub text_decoration: TextDecorationValue,
     /// text-decoration-line 属性。
@@ -290,6 +293,13 @@ pub struct ComputedStyle {
     pub text_spacing_trim: TextSpacingTrimValue,
     /// line-break 属性（CSS Text 3 §5.3，CJK 换行严格度）。
     pub line_break: LineBreakValue,
+    /// wrap-inside 属性（css-text-4 ED 行内逐行断开控制；不继承，刀 k38373）。
+    pub wrap_inside: WrapInsideValue,
+    /// hanging-punctuation 属性（CSS Text 3 §5 悬挂标点，声明 token 序；继承，
+    /// 刀 k38373）。
+    pub hanging_punctuation: HangingPunctuationValue,
+    /// text-fit 属性（css-text-5 ED 序贯文法；继承，刀 k38373）。
+    pub text_fit: TextFitValue,
     /// text-indent 属性。
     pub text_indent: TextIndentValue,
     /// resize 属性。

@@ -690,6 +690,98 @@ pub enum WordSpaceTransformValue {
     IdeographicSpace(bool),
 }
 
+/// CSS wrap-inside 值（css-text-4 ED 行内逐行断开控制）。
+///
+/// 文法 `auto | avoid`（页 oracle：wrap-inside-valid/invalid——旧 ED 关键字
+/// avoid-line/-flex/-page/-column/-region、wrap/nowrap、组合形整拒）。
+/// 初值 `auto`，不继承（页 oracle computed.html assert_not_inherited）。
+/// <https://drafts.csswg.org/css-text-4/#wrap-inside>
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WrapInsideValue {
+    /// auto：按常规断行规则逐行断开（初值）。
+    Auto,
+    /// avoid：避免行内逐行断开。
+    Avoid,
+}
+
+/// hanging-punctuation 组合成员单 token（CSS Text 3 §5）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HangingPunctToken {
+    /// first：行首标点悬挂。
+    First,
+    /// force-end：行尾标点强制悬挂。
+    ForceEnd,
+    /// allow-end：行尾标点允许悬挂。
+    AllowEnd,
+    /// last：行尾标点悬挂。
+    Last,
+}
+
+/// CSS hanging-punctuation 值（CSS Text 3 §5 悬挂标点）。
+///
+/// 文法 `none | [ first || [ force-end | allow-end ] || last ]`——`||` 组合
+/// **任意声明序**合法、各族至多一次、none 独占（页 oracle invalid 矩阵）。
+/// 存形保声明 token 序：valid 页对 `allow-end first` 等乱序形按**声明序回显**
+/// 断言（test_valid_value 无显式 expected 时 expected＝输入串，canonical
+/// 文法序重排会 P2F），不做文法序折叠。初值 `none`，继承
+///（inheritance.html assert_inherited oracle）。
+/// <https://www.w3.org/TR/css-text-3/#propdef-hanging-punctuation>
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HangingPunctuationValue {
+    /// none：禁用悬挂标点（初值）。
+    None,
+    /// 组合 token 序列（声明序，各族至多一次——解析期保证）。
+    Tokens(Vec<HangingPunctToken>),
+}
+
+/// text-fit 缩放分量（css-text-5 ED：grow | shrink）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TextFitScale {
+    /// grow：拉伸填充。
+    Grow,
+    /// shrink：收缩适配。
+    Shrink,
+}
+
+/// text-fit 对齐分量（css-text-5 ED：consistent | per-line | per-line-all）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TextFitAlign {
+    /// consistent：初值分量——computed 串化省略（页 oracle
+    /// computed.html「grow consistent」→「grow」）。
+    Consistent,
+    /// per-line：逐行适配。
+    PerLine,
+    /// per-line-all：全行适配。
+    PerLineAll,
+}
+
+/// CSS text-fit 值（css-text-5 ED §text-fit-property）。
+///
+/// 文法 `none | [ grow | shrink ] [ consistent | per-line | per-line-all ]?
+/// [<percentage [0,∞]>]?`——**序贯**文法（scale 前置必需、align 中置、
+/// percent 后置；页 oracle invalid「grow 150% consistent」percent 先序拒、
+/// 「consistent 100%」缺 scale 拒、「grow consistent 1.0」裸 number 拒）。
+/// 初值 `none`，继承（inheritance.html assert_inherited oracle）。
+/// <https://drafts.csswg.org/css-text-5/#text-fit-property>
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextFitValue {
+    /// 缩放分量（`none` 形下 None）。
+    pub scale: Option<TextFitScale>,
+    /// 对齐分量。
+    pub align: Option<TextFitAlign>,
+    /// 百分比分量（`<percentage [0,∞]>`）。
+    pub percent: Option<f64>,
+}
+
+impl TextFitValue {
+    /// 初值 none（scale/align/percent 全缺省）。
+    pub const NONE: Self = Self {
+        scale: None,
+        align: None,
+        percent: None,
+    };
+}
+
 /// CSS text-justify 值（CSS Text 4 §6 文本两端对齐方法）。
 ///
 /// https://drafts.csswg.org/css-text-4/#propdef-text-justify
@@ -2263,6 +2355,12 @@ pub enum PropertyValue {
     TextSpacingTrim(TextSpacingTrimValue),
     /// text-spacing 简写值（css-text-4 §9.4，k38370；registry 初值臂）。
     TextSpacing(TextSpacingShorthandValue),
+    /// wrap-inside 值（css-text-4 ED，k38373）。
+    WrapInside(WrapInsideValue),
+    /// hanging-punctuation 值（CSS Text 3 §5，k38373）。
+    HangingPunctuation(HangingPunctuationValue),
+    /// text-fit 值（css-text-5 ED，k38373）。
+    TextFit(TextFitValue),
     /// writing-mode 值。
     WritingMode(WritingModeValue),
     /// text-indent 值。
@@ -2321,6 +2419,9 @@ pub enum PropertyValue {
     PointerEvents(PointerEventsValue),
     /// overflow-wrap 值。
     OverflowWrap(OverflowWrapValue),
+    /// text-align-all 值（刀 k38373，css-text-4；复用 TextAlignValue 存形——
+    /// spec 值域无 justify-all，validate overaccept FIXME 挂账）。
+    TextAlignAll(TextAlignValue),
     /// text-align-last 值。
     TextAlignLast(TextAlignLastValue),
     /// text-group-align 值（CSS Text 4）。

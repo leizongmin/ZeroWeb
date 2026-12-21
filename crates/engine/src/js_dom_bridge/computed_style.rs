@@ -44,10 +44,10 @@ use zero_style_system::{
     OverflowWrapValue, PointerEventsValue, QuotesComputedValue, ResizeValue, ScrollPadding,
     ScrollbarGutterComputedValue, ScrollbarWidthComputedValue, ShapeOutsideComputedValue, StyleSystem, TabSizeValue,
     TableLayoutValue, TextAlignLastValue, TextAlignValue, TextDecorationLineValue, TextDecorationStyleValue,
-    TextDecorationThicknessValue, TextEmphasisPositionValue, TextEmphasisStyleValue, TextJustifyValue,
-    TextOverflowValue, TextShadowComputedValue, TextTransformValue, TouchActionValue, TransformStyleValue,
-    UnicodeBidiValue, UserSelectValue, VerticalAlignValue, WillChangeValue, WordBreakValue, WritingModeValue,
-    ZIndexValue,
+    TextDecorationThicknessValue, TextEmphasisPositionValue, TextEmphasisStyleValue, TextGroupAlignValue,
+    TextJustifyValue, TextOverflowValue, TextShadowComputedValue, TextTransformValue, TouchActionValue,
+    TransformStyleValue, UnicodeBidiValue, UserSelectValue, VerticalAlignValue, WillChangeValue, WordBreakValue,
+    WritingModeValue, ZIndexValue,
 };
 
 use super::{
@@ -1308,6 +1308,13 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
             };
             zero_style_system::property::serialize_text_spacing(&spacing)
         }
+        // 刀 k38373：D2 三新属性 gCS 通道（此前通道零臂＝computed 页 got ""）。
+        // wrap-inside 单关键字 as-specified；hanging-punctuation 声明 token 序
+        // 回显（valid 页 oracle 语义）；text-fit computed 串化省略 initial 分量
+        // consistent（css-text-5 computed.html oracle）。
+        "wrap-inside" => zero_style_system::property::serialize_wrap_inside(style.wrap_inside),
+        "hanging-punctuation" => zero_style_system::property::serialize_hanging_punctuation(&style.hanging_punctuation),
+        "text-fit" => zero_style_system::property::serialize_text_fit_computed(&style.text_fit),
         "font-weight" => font_weight_str(&style.font_weight),
         "font-style" => font_style_str(&style.font_style),
         "font-stretch" | "font-width" => format_num(style.font_stretch as f64, "%"),
@@ -1672,6 +1679,17 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         // ── word-break / overflow-wrap / hyphens / line-break（R2728）── CSS Text 换行/断词单值枚举。
         "word-break" => word_break_to_css(&style.word_break),
         "overflow-wrap" => overflow_wrap_to_css(&style.overflow_wrap),
+        // 刀 k38373：word-wrap＝overflow-wrap 别名 gCS 臂（同槽读、legacy 名回显
+        // 语义与 CSS Text 3 §6.2 一致——值串同 overflow-wrap）。
+        "word-wrap" => overflow_wrap_to_css(&style.overflow_wrap),
+        // 刀 k38373：text-align-all gCS 臂（css-text-4 §text-align-all-property；
+        // inheritance.html「initial start／inherits」runtime 面——复用 TextAlignValue
+        // 串化单源）。
+        "text-align-all" => text_align_str(&style.text_align_all),
+        // 刀 k38373：text-group-align gCS 臂（css-text-4 #text-group-align-property
+        // 单关键字六值小写回显；registry/inherit/apply_advanced 面均在库，本臂补齐
+        // 串化终点）。
+        "text-group-align" => text_group_align_to_css(&style.text_group_align),
         "hyphens" => hyphens_to_css(&style.hyphens),
         "line-break" => line_break_to_css(&style.line_break),
         // ── CSS Text 断字族（wptfyi-css 刀 TEXT-INTERP，css-text-3 §5.3 /
@@ -4040,6 +4058,20 @@ fn text_align_str(a: &TextAlignValue) -> String {
         TextAlignValue::Start => "start",
         TextAlignValue::End => "end",
         TextAlignValue::MatchParent => "match-parent",
+    }
+    .to_string()
+}
+
+/// 刀 k38373：text-group-align 单关键字六值小写串化（css-text-4
+/// #text-group-align-property；gCS echo 终点——写面 echo 走 shim kd 通道）。
+fn text_group_align_to_css(v: &TextGroupAlignValue) -> String {
+    match v {
+        TextGroupAlignValue::None => "none",
+        TextGroupAlignValue::Start => "start",
+        TextGroupAlignValue::End => "end",
+        TextGroupAlignValue::Left => "left",
+        TextGroupAlignValue::Right => "right",
+        TextGroupAlignValue::Center => "center",
     }
     .to_string()
 }
