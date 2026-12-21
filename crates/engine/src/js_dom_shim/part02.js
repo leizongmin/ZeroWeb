@@ -10071,7 +10071,18 @@
     // 置于自闭合 return 之前（空元素同样生效——兄弟继承不受自身空与否影响）。
     st.pm = map;
     // 步骤 14/15（按元素 ns 判别，非文档类型）：HTML ns 空 void → ` />`；非 HTML ns 空 → `/>`。
+    // 刀k502（face 9）：template contents XML 序列化臂——引擎模板轻子恒空，contents
+    // 驻 _zwTplContentKids 独立 fragment（part03 k298 同数据源；HTML outerHTML 路径
+    // part03 WC-M3 有意空形，不在此列不受扰）。真实 DOM 的 XMLSerializer/XML 文档
+    // 序列化输出 contents 子树；旧缺臂＝scoped-custom-element-registry-xml-
+    // serialization「generates the registry attribute ... in template contents」
+    // 断言子树整体丢失（got <template xmlns=…></template>）＋同页 17 号 test
+    // 「uses the template contents registry」空洞翻绿。
+    // https://w3c.github.io/DOM-Parsing/#dfn-xml-serialization
     var kids2 = n.childNodes;
+    if (ns === _ZW_XML_XHTML_NS && String(local).toLowerCase() === 'template' && n._zwTplContentKids) {
+      kids2 = n._zwTplContentKids;
+    }
     var empty = !kids2 || !kids2.length;
     if (empty && ns === _ZW_XML_XHTML_NS && _ZW_XML_VOID116[local.toLowerCase()]) {
       return out + ' />';
