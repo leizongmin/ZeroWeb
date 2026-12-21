@@ -36950,6 +36950,13 @@
       if (_k362Sink) throw 0;
       var _k467r4bOd = node.ownerDocument;
       var _k467r4bWin = (_k467r4bOd && _k467r4bOd.defaultView && _k467r4bOd.defaultView !== globalThis && _k467r4bOd.defaultView.__zwK467IfaceTable) ? _k467r4bOd.defaultView : null;
+      // 刀k490（wptfyi-dom 族D）：no-BC 文档回落创建域窗——frameless doc
+      // （createHTMLDocument 产物）defaultView null，解析子恒落主链使
+      // `instanceof inner.X` 恒假（node-realm-preserved-across-frameless-adoption
+      // 脸族）；回落 `_zwK467CtxWin`（创建域 stamp，见 part06 createHTMLDocument）。
+      if (!_k467r4bWin && _k467r4bOd && _k467r4bOd._zwK467CtxWin && _k467r4bOd._zwK467CtxWin !== globalThis && _k467r4bOd._zwK467CtxWin.__zwK467IfaceTable) {
+        _k467r4bWin = _k467r4bOd._zwK467CtxWin;
+      }
       if (_k467r4bWin) {
         var _k467r4bStack = kids.slice();
         while (_k467r4bStack.length) {
@@ -45875,7 +45882,13 @@ return e;
         // contentDocument.implementation.createHTMLDocument() 旧 'not a function' 崩。
         // 产物归主文档（spec：implementation 方法与 browsing context 无关）。
         createHTMLDocument: function (t) {
-          return globalThis.document.implementation.createHTMLDocument(t);
+          // 刀k490（wptfyi-dom 族D）：调用方窗口上下文透传——本 impl 委派主实现
+          //（R130）后 this=主 impl，创建域丢失；spec 相关 realm 跟随 implementation
+          // 所属文档的 settings object（dom-domimplementation-createhtmldocument：
+          // origin 继承**创建侧**）。第二参携带本 impl 宿主 doc，主实现按其
+          // defaultView 盖产物 _zwK467CtxWin（bake 臂在 no-BC 文档 defaultView
+          // 空时回落读取）。主窗直调（无第二参）零变化。
+          return globalThis.document.implementation.createHTMLDocument(t, doc);
         },
         createDocument: function (ns, qn, dt) {
           return globalThis.document.implementation.createDocument(ns, qn, dt);

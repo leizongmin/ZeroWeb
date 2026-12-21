@@ -6886,6 +6886,11 @@
           var _k467r4Win = null;
           try {
             _k467r4Win = (_r365EffDoc && _r365EffDoc.defaultView && _r365EffDoc.defaultView !== globalThis && _r365EffDoc.defaultView.__zwK467IfaceTable) ? _r365EffDoc.defaultView : null;
+            // 刀k490（wptfyi-dom 族D）：no-BC 文档回落创建域窗（同 part03 r4b 臂注
+            // ——frameless createHTMLDocument 产物解析子按创建域 bake）。
+            if (!_k467r4Win && _r365EffDoc && _r365EffDoc._zwK467CtxWin && _r365EffDoc._zwK467CtxWin !== globalThis && _r365EffDoc._zwK467CtxWin.__zwK467IfaceTable) {
+              _k467r4Win = _r365EffDoc._zwK467CtxWin;
+            }
           } catch (_eK467r4w) { _k467r4Win = null; }
           var _k467r4Bake = function (n) {
             if (!n || n.nodeType !== 1) return;
@@ -7171,6 +7176,11 @@
       // https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
       var _k467Win = null;
       try { _k467Win = (doc && doc.defaultView && doc.defaultView !== globalThis && doc.defaultView.__zwK467IfaceTable) ? doc.defaultView : null; } catch (_eK467dv) { _k467Win = null; }
+      // 刀k490（wptfyi-dom 族D）：no-BC 文档回落创建域窗（同 part03 r4b 臂注
+      // ——frameless doc 的 createElement 直产物按创建域窗表路由）。
+      if (!_k467Win && doc && doc._zwK467CtxWin && doc._zwK467CtxWin !== globalThis && doc._zwK467CtxWin.__zwK467IfaceTable) {
+        _k467Win = doc._zwK467CtxWin;
+      }
       var _k467WinProto = null;
       if (_k467Win && Object.prototype.hasOwnProperty.call(_k467Win.__zwK467IfaceTable, _r181FTag)) {
         _k467WinProto = _k467Win.__zwK467IfaceTable[_r181FTag] || null;
@@ -9988,6 +9998,48 @@
         Object.defineProperty(_k467cp, 'constructor', { value: _k467fn, writable: true, configurable: true });
         _k467fn.prototype = _k467cp;
       } catch (_eK467pt) {}
+      // 刀k490-r3（wptfyi-dom 族D）：wrapper ctor Symbol.hasInstance 族判——
+      // instanceof 语义经函数侧补齐，原型拓扑保持 wrapper.X → 主X 不变。
+      // 演进链：r1 换父（wrapper.X → wrapper.HTMLElement.prototype）欲修族D
+      // `instanceof inner.HTMLElement` host 脸，A/B 电池 NEW-F=26 定谳砍断主接口
+      // 原型链→ IDL 成员（table.caption 族）不可达；r2 own 描述符成员拷贝仍破
+      // ——IDL getter 带 brand check（this instanceof 主接口），拷贝不恢复链
+      // 判定，"Illegal invocation" 全页炸。结论：成员继承与 brand 检查都钉
+      // 主原型拓扑，链改不可行；hasInstance 按「o 链含本 wrapper 原型或主原型」
+      // 族判（单 realm 近似域内 spec 等价——主窗元素 instanceof inner.X 由假转
+      // 真，语料 adoption 族以创建方向断言为主、无主元素×inner ctor 假断言脸；
+      // solo 27 页含 adoption 全族验证）。
+      // 刀k490-r4：this 守卫——@@hasInstance 是自有属性但 GetMethod 沿构造器
+      // `__proto__` 链查找（ECMA-262 InstanceofOperator），派生用户类
+      //（class X extends wrapper.X）的 instanceof 解析到本函数且 this=X；
+      // r3 无守卫时闭包族判使主链元素对派生类误判 true（A/B R2 电池 NEW-F=4
+      // 定谳：upgrading iframe adoption×2＋parser frame-element owner 脸）。
+      // this!==_k490Self 时回落普通语义（walk o 链找 this.prototype，
+      // OrdinaryHasInstance 近似），wrapper ctor 本身族判保持。
+      try {
+        var _k490Self = _k467fn;
+        Object.defineProperty(_k490Self, Symbol.hasInstance, { value: function (o) {
+          if (!o || (typeof o !== 'object' && typeof o !== 'function')) return false;
+          if (this !== _k490Self) {
+            var _k490Dp = (this && typeof this === 'function') ? this.prototype : null;
+            if (!_k490Dp) return false;
+            var _k490Dq = o;
+            var _k490Dg = 0;
+            while (_k490Dq && _k490Dg++ < 64) {
+              if (_k490Dq === _k490Dp) return true;
+              _k490Dq = Object.getPrototypeOf(_k490Dq);
+            }
+            return false;
+          }
+          var p = o;
+          var guard = 0;
+          while (p && guard++ < 64) {
+            if (p === _k490Self.prototype || p === _k467Main.prototype) return true;
+            p = Object.getPrototypeOf(p);
+          }
+          return false;
+        }, configurable: true });
+      } catch (_eK490hi) {}
       _k467WrapCache[ifaceName] = _k467fn;
       return _k467fn;
     };

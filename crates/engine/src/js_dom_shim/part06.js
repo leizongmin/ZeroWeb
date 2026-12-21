@@ -13954,6 +13954,19 @@
       },
       createHTMLDocument: function(title) {
         var d = _makeDetachedDocument(title);
+        // 刀k490（wptfyi-dom 族D）：创建域窗口 stamp——调用方经子窗文档
+        // implementation 委派时（第二参＝宿主 doc，见 part03 detached impl 委派点）
+        // 产物 stamp _zwK467CtxWin，parse/bake 臂在 no-BC 文档 defaultView 空时
+        // 回落该窗（frameless realm-after-adoption 页：inner.document.implementation
+        // .createHTMLDocument 产物按 spec 归 inner realm）。主窗直调恒无 stamp，
+        // 主文档行为零变化；_zwDocSameRealm（k403b TT 域）不动。
+        try {
+          var _k490ctxDoc = arguments.length > 1 ? arguments[1] : null;
+          var _k490w = _k490ctxDoc && _k490ctxDoc.defaultView;
+          if (_k490w && _k490w !== globalThis && _k490w.__zwK467IfaceTable) {
+            d._zwK467CtxWin = _k490w;
+          }
+        } catch (_eK490ctx) {}
         // 刀k403b 回归：noBC 文档继承创建侧 settings object（同 `createDocument`
         // 臂注——TT enforcement 随 global；恒等比对跨 realm 天然失配）。
         // https://dom.spec.whatwg.org/#dom-domimplementation-createhtmldocument
