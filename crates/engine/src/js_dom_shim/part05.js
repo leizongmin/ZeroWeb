@@ -7695,24 +7695,6 @@
   //（保守零扰动）。
   var _zwCurExecFrameWin = null;
 
-  // 刀evframe（wptfyi-network DC-2 unsafe-eval iframe 面）：帧政策 eval 治理
-  // 指令解析——按 directive 序扫描原文，script-src 优先、缺席回落 default-src
-  //（CSP §directive-fallback：eval 编译面由 script-src 治理、无 script-src 时
-  // default-src 接管）；两指令皆不在场返 ''（无治理指令＝无门）。仅被 header
-  // 交付的帧政策调用（doc._zwCSPHttpRaw，part01 finish 章）。
-  // https://www.w3.org/TR/CSP3/#directive-fallback
-  function _zwFrameEvalDirectiveOf(raw) {
-    var parts = String(raw || '').split(';');
-    var scriptSrc = '';
-    var defaultSrc = '';
-    for (var i = 0; i < parts.length; i++) {
-      var t = String(parts[i] || '').replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '');
-      if (t === 'script-src' || /^script-src[\t\n\f\r ]/.test(t)) scriptSrc = t;
-      else if (t === 'default-src' || /^default-src[\t\n\f\r ]/.test(t)) defaultSrc = t;
-    }
-    return scriptSrc || defaultSrc;
-  }
-
   function _zwMakeIframeWin(doc, frameKey, flags, previousWin) {
     flags = flags || {};
     // 刀㊹b（wptfyi-dom s10k44b）face W：sandbox 旗标落 doc 槽——document.write
@@ -11103,26 +11085,6 @@
           } catch (_eK311ad) {}
         });
     }
-    // 刀evframe（wptfyi-network DC-2 unsafe-eval iframe 面）：帧 eval 面——
-    // calleeRealm 语义的单 realm 近似（帧 win 的 eval 属性即帧 realm eval 面：
-    // 帧脚本经 `with(window)` 查找命中本属性、父页经 contentWindow.eval 同点）。
-    // 网络交付帧自带 CSP（doc._zwCSPHttpRaw，part01 finish 章）且治理指令
-    //（script-src 回落 default-src）缺 'unsafe-eval' → 帧 eval 编译即拒
-    //（EvalError、代码不落体——PerformEval 面；check_eval 判据形）。政策允许
-    // 或无治理指令（frame-ancestors-only 等）→ 不装门，win.eval 维持缺席旧形
-    //（with 查找穿主窗 global、顶层面门接手——零回归面）。
-    // https://www.w3.org/TR/CSP3/#directive-script-src
-    var _zwFrameEvalDir = '';
-    try { _zwFrameEvalDir = (doc && doc._zwCSPHttpRaw) ? _zwFrameEvalDirectiveOf(doc._zwCSPHttpRaw) : ''; } catch (_eEvFrD) { _zwFrameEvalDir = ''; }
-    if (_zwFrameEvalDir && String(_zwFrameEvalDir).indexOf("'unsafe-eval'") < 0) {
-      win.eval = function () {
-        throw new EvalError('EvalError: call to eval() blocked by CSP');
-      };
-    }
-    // 跨 realm 断言右值转发（R181 同模式——eval-in-iframe.html 的
-    // assert_throws_js(child.contentWindow.EvalError, …) 须 child realm 有
-    // EvalError 构造器；单 realm 近似直引主窗构造器，instanceof 恒成立）。
-    try { win.EvalError = globalThis.EvalError; } catch (_eEvFrC) {}
     return win;
   }
 
