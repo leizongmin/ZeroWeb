@@ -8240,6 +8240,15 @@ pub(crate) fn transform_value_to_svg(
                 }
                 format!("translate({x} {y})")
             }
+            // k38358r2：translate 属性混合 % 三值形 SVG 位图路径 2D 投影（z 分量不入）。
+            Tf::Translate3dMixed(tx, txp, ty, typ, _) => {
+                let x = pct(*tx as f32, *txp, ref_w);
+                let y = pct(*ty as f32, *typ, ref_h);
+                if x == 0.0 && y == 0.0 {
+                    continue;
+                }
+                format!("translate({x} {y})")
+            }
             Tf::TranslateX(tx) => format!("translate({tx} 0)"),
             Tf::TranslateY(ty) => format!("translate(0 {ty})"),
             Tf::TranslateXMixed(tx, txp) => {

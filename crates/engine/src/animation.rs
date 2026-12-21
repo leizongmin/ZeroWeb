@@ -55,9 +55,9 @@ use zero_css_parser::ast::{KeyframeBlock, KeyframeSelector, KeyframesRule};
 use zero_css_parser::values::{
     AnimationCompositionValue, AnimationDirectionValue, AnimationFillModeValue, BorderImageOutsetComponent,
     BorderImageSliceComponent, BorderImageWidthComponent, CalcMathType, LengthValue, StepPosition, TimingFunctionValue,
-    TransformFunction, calc_expr_math_type, eval_calc_with_default_font, parse_angle_to_radians,
-    parse_border_image_outset, parse_border_image_slice, parse_border_image_width, parse_font_feature_settings,
-    parse_font_variation_settings, parse_math_function,
+    calc_expr_math_type, eval_calc_with_default_font, parse_angle_to_radians, parse_border_image_outset,
+    parse_border_image_slice, parse_border_image_width, parse_font_feature_settings, parse_font_variation_settings,
+    parse_math_function,
 };
 use zero_style_system::{
     ClipRuleComputedValue, ComputedStyle, FilterComputedValue, OffsetPositionValue, OffsetRotateValue,
@@ -740,33 +740,13 @@ fn underlying_individual_value(style: &ComputedStyle, name: &str) -> Option<Stri
         "scale" => style.individual_scale.as_ref(),
         _ => return generic_underlying_value(style, name),
     };
-    // 声明缺席或 % / 非单轴形态 → 属性初值近似（none 的 used value）。
-    let individual = match (name, declared) {
-        ("translate", Some(TransformFunction::Translate(x, y))) => {
-            if *y == 0.0 {
-                Some(format!("{x}px"))
-            } else {
-                Some(format!("{x}px {y}px"))
-            }
-        }
-        ("rotate", Some(TransformFunction::RotateZ(a))) => Some(format!("{a}deg")),
-        ("scale", Some(TransformFunction::Scale(sx, sy))) => {
-            let sy = sy.unwrap_or(*sx);
-            if (sx - sy).abs() < 1e-9 {
-                Some(format!("{sx}"))
-            } else {
-                Some(format!("{sx} {sy}"))
-            }
-        }
-        ("translate", _) => Some("0px".to_string()),
-        ("rotate", _) => Some("0deg".to_string()),
-        ("scale", _) => Some("1".to_string()),
-        _ => None,
+    // k38358r2：canonical per-property 序列化（computed_style 共享 helper）——
+    // % / 轴形 / 3 值形态曾塌缩「属性初值近似」（translate % 端点恒 "0px"、rotate
+    // 混轴恒 "0deg"＝translate/rotate-interpolation 语料 got 值根因）。
+    let Some(f) = declared else {
+        return generic_underlying_value(style, name);
     };
-    if individual.is_some() {
-        return individual;
-    }
-    generic_underlying_value(style, name)
+    Some(crate::js_dom_bridge::computed_style::individual_transform_to_css(f))
 }
 
 /// 通用臂（R5018 通用化刀）：逐属性臂未覆盖的属性走 gCS 同源串化兜底——
@@ -2260,24 +2240,60 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // 从目标侧取值，progress 中点跃迁近似可接受）；`rotate` 角度线性（deg）；
         // `scale` 数值线性（单值等比保持单值形态）。
         "translate" => {
-            let (fx, fy) = parse_translate_pair(from);
-            let (tx, ty) = parse_translate_pair(to);
-            format!("{:.2}px {:.2}px", lerp(fx, tx, t), lerp(fy, ty, t))
+            // k38358r2：CT registry tick / CSSA @keyframes tick 共用本臂——strict
+            // 前置委托（3 值形 z 槽插值＋% 槽＋none 端点，css-transforms-2
+            // #translate-property）。旧 2 槽臂 z 丢弃：translate-interpolation
+            // 语料 CT/CSSA 3 形对 96 键 got 恒 2 token（96 P2F 勘形根因）。
+            // strict None（calc/关键字端点）回落旧体零漂移。
+            match interpolate_property_value_strict(property, from, to, t) {
+                Some(v) => v,
+                None => {
+                    let (fx, fy) = parse_translate_pair(from);
+                    let (tx, ty) = parse_translate_pair(to);
+                    format!("{:.2}px {:.2}px", lerp(fx, tx, t), lerp(fy, ty, t))
+                }
+            }
         }
         "rotate" => {
-            let fa = parse_angle_deg(from);
-            let ta = parse_angle_deg(to);
-            format!("{:.2}deg", lerp(fa, ta, t))
+            // k38358r2：strict 前置委托（轴角 raw quaternion slerp——`1 0 0 450deg`
+            // 轴形对旧臂 parse_angle_deg 解析失败恒 0deg 伪值，81 键轴形域 tick
+            // 触达修复）。bare-angle 对经 gCS canonical roundtrip 终值同形。
+            match interpolate_property_value_strict(property, from, to, t) {
+                Some(v) => v,
+                None => {
+                    let fa = parse_angle_deg(from);
+                    let ta = parse_angle_deg(to);
+                    format!("{:.2}deg", lerp(fa, ta, t))
+                }
+            }
         }
         "scale" => {
-            let (fx, fy) = parse_scale_pair(from);
-            let (tx, ty) = parse_scale_pair(to);
-            let sx = lerp(fx, tx, t);
-            let sy = lerp(fy, ty, t);
-            if (sx - sy).abs() < 1e-6 {
-                format!("{:.4}", sx)
-            } else {
-                format!("{:.4} {:.4}", sx, sy)
+            // k38358r2：strict 前置委托（≤3 槽、缺位补 1、尾 1 折叠）。1/2 形对
+            // 输出格式与旧体恒等（{:.4}）。
+            match interpolate_property_value_strict(property, from, to, t) {
+                Some(v) => v,
+                None => {
+                    let (fx, fy) = parse_scale_pair(from);
+                    let (tx, ty) = parse_scale_pair(to);
+                    let sx = lerp(fx, tx, t);
+                    let sy = lerp(fy, ty, t);
+                    if (sx - sy).abs() < 1e-6 {
+                        format!("{:.4}", sx)
+                    } else {
+                        format!("{:.4} {:.4}", sx, sy)
+                    }
+                }
+            }
+        }
+        // k38358r2：perspective 属性族 legacy 臂（此前 tick 无臂——CT registry
+        // 登记 css-transitions-1 §animations by computed value type <length> 域；
+        // strict 臂 :3448/:3459 同批）。registry tick/CSSA tick 经此产出插值值。
+        "perspective" | "perspective-origin" => {
+            match interpolate_property_value_strict(property, from, to, t) {
+                Some(v) => v,
+                // 离散面（关键字/异族端点）：css-values-4 §8.5.6 ≥0.5 → to。
+                None if t >= 0.5 => to.to_string(),
+                None => from.to_string(),
             }
         }
         // CSS Motion Path offset 簇插值（css-motion-1；wptfyi-css offset-* 刀）：
@@ -3371,46 +3387,117 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         // 刀 A3：畸形端点对恒 None（同上臂形）。
         "text-shadow" | "box-shadow" => None,
         "translate" => {
-            // 逐分量同单位（px/%）严格解析——单位失配对回落 None（离散面）。
-            let interp_pair = |f: &str, s: &str| -> Option<(f64, String)> {
-                let (fv, fu) = parse_len_pct_val(f)?;
-                let (tv, tu) = parse_len_pct_val(s)?;
-                (fu == tu).then_some((lerp(fv, tv, t), fu))
+            // k38358r2（css-transforms-2 #translate-property）：≤3 槽逐槽同单位
+            // 插值；缺位补 0（pad 单位随对侧同槽——none↔`8px 80% 800px` at(-1)
+            // 期望 `-8px -80% -800px`）；`none` 端点 = 全零（双 none → "none"）；
+            // 输出去尾 0。关键字/calc 端点 None（非插值对，离散面）。
+            let parse_slot = |s: &str| -> Option<(f64, String)> {
+                if let Some(v) = s.strip_suffix('%') {
+                    return v.trim().parse::<f64>().ok().map(|v| (v, "%".to_string()));
+                }
+                s.strip_suffix("px").and_then(|v| v.trim().parse::<f64>().ok()).map(|v| (v, "px".to_string()))
             };
-            let fp: Vec<&str> = from.split_whitespace().collect();
-            let tp: Vec<&str> = to.split_whitespace().collect();
-            if fp.is_empty() || fp.len() != tp.len() || fp.len() > 2 {
-                return None;
+            let expand3 = |v: &str| -> Option<[Option<(f64, String)>; 3]> {
+                let toks: Vec<&str> = v.split_whitespace().collect();
+                if toks.len() > 3 {
+                    return None;
+                }
+                if toks.first() == Some(&"none") {
+                    return if toks.len() == 1 { Some([None, None, None]) } else { None };
+                }
+                let mut slots: [Option<(f64, String)>; 3] = [None, None, None];
+                for (i, tok) in toks.iter().enumerate() {
+                    slots[i] = Some(parse_slot(tok)?);
+                }
+                Some(slots)
+            };
+            let fs = expand3(from)?;
+            let ts = expand3(to)?;
+            if fs.iter().all(|s| s.is_none()) && ts.iter().all(|s| s.is_none()) {
+                return Some("none".to_string());
             }
-            let mut out = Vec::with_capacity(fp.len());
-            for (f_tok, t_tok) in fp.iter().zip(tp.iter()) {
-                let (v, u) = interp_pair(f_tok, t_tok)?;
-                out.push(format!("{v:.2}{u}"));
+            let mut vals: Vec<(f64, String)> = Vec::with_capacity(3);
+            for i in 0..3 {
+                match (fs[i].clone(), ts[i].clone()) {
+                    (Some((fv, fu)), Some((tv, tu))) => {
+                        if fu != tu {
+                            return None;
+                        }
+                        vals.push((lerp(fv, tv, t), fu));
+                    }
+                    (Some((fv, fu)), None) => vals.push((lerp(fv, 0.0, t), fu)),
+                    (None, Some((tv, tu))) => vals.push((lerp(0.0, tv, t), tu)),
+                    (None, None) => continue,
+                }
             }
-            Some(out.join(" "))
+            while vals.len() > 1 && vals.last().is_some_and(|(v, u)| *v == 0.0 && u == "px") {
+                vals.pop();
+            }
+            Some(vals.iter().map(|(v, u)| format!("{v:.2}{u}")).collect::<Vec<_>>().join(" "))
         }
         "rotate" => {
-            let fa = parse_angle_deg_strict(from)?;
-            let ta = parse_angle_deg_strict(to)?;
-            Some(format!("{:.2}deg", lerp(fa, ta, t)))
+            // k38358r2（css-transforms-2 #rotate-property）：轴角端点 raw quaternion
+            // slerp（同轴线性角、异轴 slerp、none = 对侧轴恒等）——旧裸 angle 单轴臂
+            // 由同轴路径同语义覆盖（z 轴裸 deg 输出不变）。
+            transform_interp::interpolate_rotate_axis_angle(from, to, t)
         }
         "scale" => {
-            let interp_scale = |s: &str| -> Option<f64> { s.trim().parse::<f64>().ok() };
-            let fp: Vec<&str> = from.split_whitespace().collect();
-            let tp: Vec<&str> = to.split_whitespace().collect();
-            if fp.is_empty() || fp.len() > 2 || fp.len() != tp.len() {
-                return None;
-            }
-            let sx = lerp(interp_scale(fp[0])?, interp_scale(tp[0])?, t);
-            let sy = if fp.len() == 2 {
-                lerp(interp_scale(fp[1])?, interp_scale(tp[1])?, t)
-            } else {
-                sx
+            // k38358r2（css-transforms-2 #scale-property）：≤3 槽、缺位补 1、尾 1
+            // 折叠（`[-10 5 1]↔[1]` at(0.25) 期望 `[-7.25 4]`）；none 端点 = 恒等 1
+            // （双 none → "none"）；calc/关键字端点 None（离散面）。
+            let expand3 = |v: &str| -> Option<[Option<f64>; 3]> {
+                let toks: Vec<&str> = v.split_whitespace().collect();
+                if toks.len() > 3 {
+                    return None;
+                }
+                if toks.first() == Some(&"none") {
+                    return if toks.len() == 1 { Some([None, None, None]) } else { None };
+                }
+                let mut slots: [Option<f64>; 3] = [None, None, None];
+                for (i, tok) in toks.iter().enumerate() {
+                    slots[i] = Some(tok.trim().parse::<f64>().ok()?);
+                }
+                Some(slots)
             };
-            if (sx - sy).abs() < 1e-6 {
-                Some(format!("{sx:.4}"))
-            } else {
-                Some(format!("{sx:.4} {sy:.4}"))
+            let fs = expand3(from)?;
+            let ts = expand3(to)?;
+            if fs.iter().all(|s| s.is_none()) && ts.iter().all(|s| s.is_none()) {
+                return Some("none".to_string());
+            }
+            let mut vals: Vec<f64> = Vec::with_capacity(3);
+            // k38358r2r2：tick 端**不做**折叠——补位 1.0 与显式 1.0 的去留由
+            // gCS 冗余规则统一裁决（[`individual_transform_to_css`] Scale3d 臂：
+            // z≠1 → 三元、z==1 且 y≠x → 二元、否则一元）。tick 侧按值折叠曾把
+            // 显式 y=1 一并吃掉（`[26 17 9]→[2 1]` at(1) 期望 `[2 1]` got `2`、
+            // scale-composition 期望 `1.5 1` got `1.5`，共 39 P2F 勘形定谳）。
+            for i in 0..3 {
+                match (fs[i], ts[i]) {
+                    (Some(fv), Some(tv)) => vals.push(lerp(fv, tv, t)),
+                    (Some(fv), None) => vals.push(lerp(fv, 1.0, t)),
+                    (None, Some(tv)) => vals.push(lerp(1.0, tv, t)),
+                    (None, None) => continue,
+                }
+            }
+            Some(vals.iter().map(|v| format!("{v:.4}")).collect::<Vec<_>>().join(" "))
+        }
+        // k38358r2（css-transforms-2 #perspective-property）：长度对线性插值＋
+        // [0,∞) 下界钳（`0px→10px` at(-1) 期望 `0px`、at(1.5) 期望 `15px`）；
+        // none/inherit/initial/关键字端点 None（非插值对，离散面）。
+        "perspective" => {
+            let px = |s: &str| -> Option<f64> {
+                s.trim().strip_suffix("px").and_then(|v| v.trim().parse::<f64>().ok())
+            };
+            let fv = px(from)?;
+            let tv = px(to)?;
+            Some(format!("{:.2}px", lerp(fv, tv, t).max(0.0)))
+        }
+        // k38358r2：<position> 双端组件逐轴 lerp（offset-position 同型臂；
+        // perspective-origin-interpolation 语料 `0% 50%↔100% 150%` at(0.3) 期望
+        // `30% 80%`）。关键字端点 None。
+        "perspective-origin" => {
+            match (parse_position_components(from), parse_position_components(to)) {
+                (Some(fc), Some(tc)) => interpolate_position_components(&fc, &tc, t),
+                _ => None,
             }
         }
         "offset-distance" => {
@@ -3984,12 +4071,6 @@ fn interpolate_rule_color_value(from: &str, to: &str, t: f64) -> Option<String> 
         // 单侧 auto：结构异构离散。
         _ => None,
     }
-}
-
-/// 严格角度解析（仅 `Ndeg` 形；无单位裸数字/其他单位拒——Transition 端点来自
-/// gCS 序列化恒带单位，裸数字即非插值形）。
-fn parse_angle_deg_strict(s: &str) -> Option<f64> {
-    s.trim().strip_suffix("deg").and_then(|v| v.trim().parse::<f64>().ok())
 }
 
 /// 严格颜色解析（`rgb(r, g, b)` / `rgba(r, g, b, a)` 逗号形——gCS 颜色序列化
@@ -7711,6 +7792,18 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
             } else if let Some(f) = zero_css_parser::values::parse_individual_scale(value, None, None) {
                 style.individual_scale = Some(f);
             }
+        }
+        // k38358r2（css-transforms-2 §perspective-property）：perspective 族
+        // 动画写达臂——委托 apply_advanced（文法裁决单点：<length [0,∞]> 槽、
+        // none 存 None；perspective-origin 位置双槽同函数）。此前无臂＝插值
+        // 产出静默丢弃 → canonicalize apply+串化往返 ser1==ser0 恒 None →
+        // 三咨询通道 gCS 恒回落级联静态值（perspective-interpolation JSON
+        // 取证定谳：CT got 恒静态终值 20px、CSSA 恒基值 10px；registry
+        // 清单补名只接通启动，写达缺臂仍回 echo——transform 族臂同契约，
+        // 拒收槽位不动宁缺勿错）。
+        "perspective" | "perspective-origin" => {
+            let _ =
+                zero_style_system::property::apply_advanced::apply_advanced_property_value(style, name, value, None);
         }
         // CSS Motion Path offset 簇写回（css-motion-1；wptfyi-css offset-* 刀）——
         // 与 apply_advanced 静态声明同一文法裁决单点（parse_offset_path_decl：

@@ -2,13 +2,18 @@
 //! css-transforms-2 §14 #interpolation-of-transforms）。
 //!
 //! 插值策略（与 [`crate::animation::interpolate_property_value`] 的 filter 臂同型）：
-//! - 同长同序同函数逐参数线性插值（仅 2D 函数面）；
+//! - 同长同序同函数逐参数线性插值；k38358r2 起 3D 函数面（translate3d/scaleZ/
+//!   scale3d/rotateX/rotateY/rotate3d/perspective）进入逐参臂（css-transforms-2
+//!   #interpolation-of-transforms）；
+//! - 旋转族跨形按轴配对（rotate/rotateX/rotateY/rotateZ/rotate3d）：同轴线性角、
+//!   异轴 raw quaternion slerp（无最短路径归一）；
+//! - perspective 倒数插值（1/lerp(1/d0,1/d1)，none=∞），结果 ≤0 → 函数从输出剔除；
 //! - matrix ↔ matrix 走规范 2D unmatrix 分解（translation/scale/angle + 残差 2×2
 //!   各分量 lerp 后按 R(θ)·S·M 重组），非可逆矩阵无法分解 → 离散；
 //! - `none` 一侧展开为对侧函数序列的恒等对应；
-//! - 3D 函数（translate3d/scaleZ/scale3d/rotateX/rotateY/rotate3d/perspective/
-//!   matrix3d）不插值——ZW 无 3D 插值语义，回落离散切换（既有默认臂同语义，零回归）；
-//! - 异构列表（长度/函数种类不匹配）→ 离散。
+//! - 同长列表咨询通道逐位 matrix 回退（gate 通道不进，007 教训）；matrix3d 4×4
+//!   分解挂账 → 离散；
+//! - 异构列表（长度不匹配）→ 离散。
 
 use zero_css_parser::values::{TransformFunction as Tf, TransformValue, parse_transform};
 
@@ -52,21 +57,142 @@ pub(crate) fn interpolate_transform_value(from: &str, to: &str, t: f64, matrix_f
             if !matrix_fallback {
                 return None;
             }
+            // 整列表 2D 矩阵分解优先于逐位回退（css-transforms-2
+            // #interpolation-of-transforms：列表不可逐项配对时按**全列表**矩阵
+            // 分解插值——k38358r2r2 顺序翻转：list-interpolation 语料
+            // `scale(2) rotate(0) translate(100px)↔rotate(720) scale(2) translate(200px)`
+            // 期望整列表分解（rotate 720≡0 折叠后 scale 恒 2、tx lerp 250），
+            // 逐位分解产错配矩阵（got scale 2.19，2 P2F 勘形定谳）。
             // 真 2D 门：含 3D 形（rotateX/Y 投影、translate3d/scale3d 丢 z、scaleZ
             // 恒等投影、matrix3d 投影）不入回退——2D 投影有损，translateZ 对塌恒等
             // matrix（钉测 test_3d_functions_discrete 教训），3D 对保离散语义。
-            if !fl.iter().all(is_2d_function) || !tl.iter().all(is_2d_function) {
-                return None;
+            if fl.iter().all(is_2d_function) && tl.iter().all(is_2d_function) {
+                let fm = transform_list_matrix_2d(&fl)?;
+                let tm = transform_list_matrix_2d(&tl)?;
+                let m = lerp_matrix(
+                    fm[0], fm[1], fm[2], fm[3], fm[4], fm[5], //
+                    tm[0], tm[1], tm[2], tm[3], tm[4], tm[5], t,
+                )?;
+                return Some(transform_function_to_css(&m));
             }
-            let fm = transform_list_matrix_2d(&fl)?;
-            let tm = transform_list_matrix_2d(&tl)?;
-            let m = lerp_matrix(
-                fm[0], fm[1], fm[2], fm[3], fm[4], fm[5], //
-                tm[0], tm[1], tm[2], tm[3], tm[4], tm[5], t,
-            )?;
-            Some(transform_function_to_css(&m))
+            // k38358r2：同长列表逐位 matrix 回退（仅动画咨询通道）——整列表 2D 门
+            // 拒收（混 2D/3D 同长列表）后的次级回退：异种 2D 函数位按位矩阵分解
+            // 插值、含 3D 函数的失配位维持 None（3D 分解挂账）。gate 通道
+            //（matrix_fallback=false）不进——离散语义依赖 gate None（007 页 12 P2F
+            // 教训：gate 与 consult 同开回退 → 离散步进被连续覆盖）。
+            if fl.len() == tl.len() {
+                let mut out = Vec::with_capacity(fl.len());
+                let mut ok = true;
+                for (f, g) in fl.iter().zip(tl.iter()) {
+                    match lerp_function(f, g, t) {
+                        Some(Some(x)) => out.push(x),
+                        _ if is_2d_function(f) && is_2d_function(g) => {
+                            let fm = transform_list_matrix_2d(std::slice::from_ref(f))?;
+                            let tm = transform_list_matrix_2d(std::slice::from_ref(g))?;
+                            match lerp_matrix(
+                                fm[0], fm[1], fm[2], fm[3], fm[4], fm[5], //
+                                tm[0], tm[1], tm[2], tm[3], tm[4], tm[5], t,
+                            ) {
+                                Some(m) => out.push(m),
+                                None => {
+                                    ok = false;
+                                    break;
+                                }
+                            }
+                        }
+                        _ => {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                if ok {
+                    return Some(transform_to_css(&TransformValue::List(out)));
+                }
+            }
+            None
         }
     }
+}
+
+/// `rotate` 属性轴角端点插值（css-transforms-2 #rotate-property，k38358r2）：
+/// `none | <angle> | [x|y|z|<number>{3}] && <angle>` → raw quaternion slerp
+///（[`slerp_axis_angle`]：同轴线性角、异轴 slerp、无最短路径归一）。none 端点 =
+/// 对侧轴恒等旋转（WPT `none→7 -8 9 400grad` at(-1)=`0.5 -0.57 0.65 -400grad`，
+/// grad 换算 deg 后数值比较同形）。canonical：z 平行轴裸 `<angle>deg`（与 RotateZ
+/// 存储回显同形，纯 angle 对 echo 恒等），其余归一化轴 4 token。关键字端点解析
+/// 失败 → None（非插值对，调用方离散）。
+pub(crate) fn interpolate_rotate_axis_angle(from: &str, to: &str, t: f64) -> Option<String> {
+    let f = parse_rotate_endpoint(from)?;
+    let g = parse_rotate_endpoint(to)?;
+    let norm = |mut ax: [f64; 3]| {
+        let len = (ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]).sqrt();
+        if len > 1e-12 {
+            ax = [ax[0] / len, ax[1] / len, ax[2] / len];
+        } else {
+            ax = [0.0, 0.0, 1.0];
+        }
+        ax
+    };
+    let ser = |axis: [f64; 3], ang: f64| {
+        if (1.0 - axis[2].abs()).abs() < 1e-9 {
+            format!("{ang}deg")
+        } else {
+            format!("{} {} {} {ang}deg", axis[0], axis[1], axis[2])
+        }
+    };
+    match (f, g) {
+        (Some((fa, fang)), Some((ga, gang))) => {
+            let (axis, ang) = slerp_axis_angle((norm(fa), fang), (norm(ga), gang), t);
+            Some(ser(axis, ang))
+        }
+        (Some((fa, fang)), None) => Some(ser(norm(fa), crate::animation::lerp(fang, 0.0, t))),
+        (None, Some((ga, gang))) => Some(ser(norm(ga), crate::animation::lerp(0.0, gang, t))),
+        (None, None) => Some("none".to_string()),
+    }
+}
+
+/// `rotate` 属性端点解析；`None` = 端点为 `none`（恒等旋转）。
+fn parse_rotate_endpoint(s: &str) -> Option<Option<([f64; 3], f64)>> {
+    let toks: Vec<&str> = s.split_whitespace().collect();
+    match toks.len() {
+        1 if toks[0] == "none" => Some(None),
+        1 => parse_angle_deg_any(toks[0]).map(|a| Some(([0.0, 0.0, 1.0], a))),
+        2 => {
+            let axis = match toks[0].to_ascii_lowercase().as_str() {
+                "x" => [1.0, 0.0, 0.0],
+                "y" => [0.0, 1.0, 0.0],
+                "z" => [0.0, 0.0, 1.0],
+                // `<number> <angle>` 非文法形（css-transforms-2 number{3} 三轴俱全）。
+                _ => return None,
+            };
+            parse_angle_deg_any(toks[1]).map(|a| Some((axis, a)))
+        }
+        4 => {
+            let x: f64 = toks[0].parse().ok()?;
+            let y: f64 = toks[1].parse().ok()?;
+            let z: f64 = toks[2].parse().ok()?;
+            Some(Some(([x, y, z], parse_angle_deg_any(toks[3])?)))
+        }
+        _ => None,
+    }
+}
+
+/// 角度 token → 度数（deg/grad/rad/turn 换算；裸数字 = deg，与
+/// css-parser parse_angle 裸数口径一致）。
+fn parse_angle_deg_any(s: &str) -> Option<f64> {
+    let s = s.trim();
+    for (suf, k) in [
+        ("grad", 0.9_f64),
+        ("deg", 1.0),
+        ("rad", 180.0 / std::f64::consts::PI),
+        ("turn", 360.0),
+    ] {
+        if let Some(v) = s.strip_suffix(suf) {
+            return v.trim().parse::<f64>().ok().map(|v| v * k);
+        }
+    }
+    s.parse::<f64>().ok()
 }
 
 /// 真 2D 函数判定（[`interpolate_transform_value`] matrix 回退门）：3D 形与其
@@ -90,83 +216,259 @@ fn is_2d_function(f: &Tf) -> bool {
     )
 }
 
-/// 对侧函数序列的恒等对应列表；含 3D 函数（无恒等插值语义）→ `None`。
+/// 对侧函数序列的恒等对应列表；无恒等语义的函数（perspective/matrix3d）→ `None`。
 fn identity_list(fns: &[Tf]) -> Option<Vec<Tf>> {
-    fns.iter()
-        .map(|f| {
-            Some(match f {
-                Tf::Translate(_, _) => Tf::Translate(0.0, 0.0),
-                Tf::TranslateMixed(_, txp, _, typ) => Tf::TranslateMixed(0.0, *txp, 0.0, *typ),
-                Tf::TranslateXMixed(_, pct) => Tf::TranslateXMixed(0.0, *pct),
-                Tf::TranslateYMixed(_, pct) => Tf::TranslateYMixed(0.0, *pct),
-                Tf::TranslateX(_) => Tf::TranslateX(0.0),
-                Tf::TranslateY(_) => Tf::TranslateY(0.0),
-                Tf::Rotate(_) => Tf::Rotate(0.0),
-                Tf::RotateZ(_) => Tf::RotateZ(0.0),
-                Tf::Scale(_, sy) => Tf::Scale(1.0, sy.map(|_| 1.0)),
-                Tf::ScaleX(_) => Tf::ScaleX(1.0),
-                Tf::ScaleY(_) => Tf::ScaleY(1.0),
-                Tf::Skew(_, ay) => Tf::Skew(0.0, ay.map(|_| 0.0)),
-                Tf::Matrix(..) => Tf::Matrix(1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
-                // 3D 函数：ZW 无 3D 插值语义（css-transforms-2 域挂账）→ 离散。
-                Tf::Translate3d(..)
-                | Tf::ScaleZ(_)
-                | Tf::Scale3d(..)
-                | Tf::RotateX(_)
-                | Tf::RotateY(_)
-                | Tf::Rotate3d(..)
-                | Tf::Perspective(_)
-                | Tf::Matrix3d(_) => return None,
-            })
-        })
-        .collect()
+    fns.iter().map(identity_of).collect()
 }
 
-/// 同长同序同函数逐参数插值；不满足 → `None`（离散回退）。
+/// 单函数恒等形态（css-transforms-2 #interpolation-of-transforms none 展开与
+/// k38358r2 同长列表恒等补齐共用）。
+fn identity_of(f: &Tf) -> Option<Tf> {
+    Some(match f {
+        Tf::Translate(_, _) => Tf::Translate(0.0, 0.0),
+        Tf::TranslateMixed(_, txp, _, typ) => Tf::TranslateMixed(0.0, *txp, 0.0, *typ),
+        Tf::Translate3dMixed(..) => Tf::Translate3dMixed(0.0, false, 0.0, false, 0.0),
+        Tf::TranslateXMixed(_, pct) => Tf::TranslateXMixed(0.0, *pct),
+        Tf::TranslateYMixed(_, pct) => Tf::TranslateYMixed(0.0, *pct),
+        Tf::TranslateX(_) => Tf::TranslateX(0.0),
+        Tf::TranslateY(_) => Tf::TranslateY(0.0),
+        Tf::Rotate(_) => Tf::Rotate(0.0),
+        Tf::RotateZ(_) => Tf::RotateZ(0.0),
+        Tf::Scale(_, sy) => Tf::Scale(1.0, sy.map(|_| 1.0)),
+        Tf::ScaleX(_) => Tf::ScaleX(1.0),
+        Tf::ScaleY(_) => Tf::ScaleY(1.0),
+        Tf::Skew(_, ay) => Tf::Skew(0.0, ay.map(|_| 0.0)),
+        Tf::Matrix(..) => Tf::Matrix(1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+        // k38358r2：3D 函数恒等形态（none ↔ 3D 列表按恒等函数补齐后逐位插值）。
+        Tf::Translate3d(..) => Tf::Translate3d(0.0, 0.0, 0.0),
+        Tf::ScaleZ(_) => Tf::ScaleZ(1.0),
+        Tf::Scale3d(..) => Tf::Scale3d(1.0, 1.0, 1.0),
+        Tf::RotateX(_) => Tf::RotateX(0.0),
+        Tf::RotateY(_) => Tf::RotateY(0.0),
+        // 恒等旋转复用对侧轴 → 与 rotate3d 配对走同轴线性角（WPT `none→rotate3d(0,1,0,450deg)`
+        // at(0.25)=`rotate3d(0, 1, 0, 112.5deg)`）。
+        Tf::Rotate3d(x, y, z, _) => Tf::Rotate3d(*x, *y, *z, 0.0),
+        // perspective 恒等 = ∞（倒数 1/d = 0）；matrix3d 恒等分解挂账 → 离散。
+        Tf::Perspective(_) | Tf::Matrix3d(_) => return None,
+    })
+}
+
+/// 同长同序同函数逐参数插值；不满足 → `None`（离散回退）。k38358r2：perspective
+/// 倒数插值可产出 ≤0（函数剔除语义，`10px→1px` at(-1) 期望仅余 translateZ），
+/// 故逐位结果为双层 `Option<Option<Tf>>`——外层 `None` = 位不可配对（整表离散），
+/// 内层 `None` = 该函数从输出剔除。
 fn lerp_lists(fl: &[Tf], tl: &[Tf], t: f64) -> Option<TransformValue> {
     if fl.len() != tl.len() {
         return None;
     }
-    let out: Option<Vec<Tf>> = fl.iter().zip(tl.iter()).map(|(f, g)| lerp_function(f, g, t)).collect();
-    Some(TransformValue::List(out?))
+    let mut out = Vec::with_capacity(fl.len());
+    for (f, g) in fl.iter().zip(tl.iter()) {
+        // 内层 None = perspective 剔除位（倒数插值 ≤0 → 该函数从输出列表消失）。
+        if let Some(x) = lerp_function(f, g, t)? {
+            out.push(x);
+        }
+    }
+    Some(TransformValue::List(out))
 }
 
-/// 同种函数逐参数插值；异种/3D → `None`。
-fn lerp_function(f: &Tf, g: &Tf, t: f64) -> Option<Tf> {
-    match (f, g) {
-        (Tf::Translate(ax, ay), Tf::Translate(bx, by)) => Some(Tf::Translate(
-            crate::animation::lerp(*ax, *bx, t),
-            crate::animation::lerp(*ay, *by, t),
-        )),
+/// 旋转函数族的轴角视图：`(归一化轴, 角度deg)`。rotate/rotateZ 轴 z、rotateX 轴
+/// x、rotateY 轴 y、rotate3d 轴归一化；零长轴（非法语法）→ None。k38358r2 旋转
+/// 族统一判据（css-transforms-2 #interpolation-of-transforms：rotate 家族跨形按
+/// 轴配对——`rotateX(90deg)↔rotate3d(50,0,0,180deg)` 同轴角度 lerp、
+/// `rotate(45deg)↔rotate3d(0,0,-1,45deg)` z 轴角度 lerp）。
+fn rotation_view(f: &Tf) -> Option<([f64; 3], f64)> {
+    let (axis, ang) = match f {
+        Tf::Rotate(a) | Tf::RotateZ(a) => ([0.0, 0.0, 1.0], *a),
+        Tf::RotateX(a) => ([1.0, 0.0, 0.0], *a),
+        Tf::RotateY(a) => ([0.0, 1.0, 0.0], *a),
+        Tf::Rotate3d(x, y, z, a) => {
+            let len = (x * x + y * y + z * z).sqrt();
+            if len < 1e-12 {
+                return None;
+            }
+            ([x / len, y / len, z / len], *a)
+        }
+        _ => return None,
+    };
+    Some((axis, ang))
+}
+
+/// raw quaternion slerp（k38358 census 全量实证；**无最短路径 dot 取反**——
+/// 同轴对必须保持线性角外推：`100deg→-100deg` at(-1)=`300deg`）。同轴（叉积 ≈0
+/// 或 dot>1-ε）走轴角直接 lerp；异轴 raw slerp 公式 `k0·p + k1·q`（Ω=acos(dot)）。
+fn slerp_axis_angle(fa: ([f64; 3], f64), ga: ([f64; 3], f64), t: f64) -> ([f64; 3], f64) {
+    let ((fax, fang), (gax, gang)) = (fa, ga);
+    let cross = [
+        fax[1] * gax[2] - fax[2] * gax[1],
+        fax[2] * gax[0] - fax[0] * gax[2],
+        fax[0] * gax[1] - fax[1] * gax[0],
+    ];
+    let q = |axis: [f64; 3], ang: f64| {
+        let h = ang.to_radians() / 2.0;
+        (h.cos(), h.sin() * axis[0], h.sin() * axis[1], h.sin() * axis[2])
+    };
+    let dot4 = |p: (f64, f64, f64, f64), r: (f64, f64, f64, f64)| p.0 * r.0 + p.1 * r.1 + p.2 * r.2 + p.3 * r.3;
+    let cr_len = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
+    if cr_len < 1e-9 || dot4(q(fax, fang), q(gax, gang)) > 1.0 - 1e-9 {
+        return (fax, crate::animation::lerp(fang, gang, t));
+    }
+    let p = q(fax, fang);
+    let r = q(gax, gang);
+    let omega = dot4(p, r).clamp(-1.0, 1.0).acos();
+    let so = omega.sin();
+    let k0 = ((1.0 - t) * omega).sin() / so;
+    let k1 = (t * omega).sin() / so;
+    let w = (k0 * p.0 + k1 * r.0).clamp(-1.0, 1.0);
+    let ang = (2.0 * w.acos()).to_degrees();
+    let sv = (1.0 - w * w).sqrt();
+    // 零角（sin(θ/2)≈0）轴不稳定 → 跟随 to 轴（WPT `none↔rotate3d` at(0) 期望
+    // `x 0deg` 形态，轴取 to 侧）。
+    let axis = if sv < 1e-9 {
+        gax
+    } else {
+        [
+            (k0 * p.1 + k1 * r.1) / sv,
+            (k0 * p.2 + k1 * r.2) / sv,
+            (k0 * p.3 + k1 * r.3) / sv,
+        ]
+    };
+    (axis, ang)
+}
+
+/// perspective() 倒数插值（css-transforms-1；WPT `100px↔25px` at(0.5)=`40px`、
+/// `100px↔none` at(0.5)=`200px`）。none 承载 +∞（1/d = 0）；一侧 d=0 退化线性
+///（WPT `0px↔3px` at(0.5)=`1.5px`）；结果 d≤0 → None（调用方剔除该函数）。
+fn lerp_perspective(d0: f64, d1: f64, t: f64) -> Option<f64> {
+    // 倒数分支覆盖「正有限」与「含 none(+∞)」（1/∞ = 0 参与 lerp）；含 d=0 走线性。
+    let d = if (d0 > 0.0 || d0.is_infinite()) && (d1 > 0.0 || d1.is_infinite()) {
+        let inv = |x: f64| if x.is_infinite() { 0.0 } else { 1.0 / x };
+        1.0 / crate::animation::lerp(inv(d0), inv(d1), t)
+    } else {
+        crate::animation::lerp(d0, d1, t)
+    };
+    (d > 0.0 && !d.is_nan()).then_some(d)
+}
+
+/// 同种函数逐参数插值；异种/3D 失配 → 外层 `None`（离散回退）。
+fn lerp_function(f: &Tf, g: &Tf, t: f64) -> Option<Option<Tf>> {
+    // 端点 verbatim：t==0/1 的插值结果即端点本身（css-transforms-1
+    // #interpolation-of-transforms）——输出源函数原样（保 raw 轴分量与原始
+    // 函数形），与 oracle（参考元素静态串化端点字面量）同形。此前端点也走
+    // slerp，归一化轴把 rotate3d(1,1,0,90deg) 端点串化成 rotate3d(0.71,0.71,0,…)
+    // 失配 from 字面量（transform-001 端点键 P2F 勘形定谳；base 离散翻转
+    // 天然 verbatim）。外插（t<0 / t>1）不在此列，仍走完整插值公式。
+    if t == 0.0 {
+        return Some(Some(f.clone()));
+    }
+    if t == 1.0 {
+        return Some(Some(g.clone()));
+    }
+    // 旋转族统一轴判先行（rotate/rotateX/rotateY/rotateZ/rotate3d 跨形配对）。
+    if let (Some(fa), Some(ga)) = (rotation_view(f), rotation_view(g)) {
+        let (axis, ang) = slerp_axis_angle(fa, ga, t);
+        let out = match (f, g) {
+            // 同形保持原函数形态（`rotate↔rotate3d(z 轴)` 期望 `rotate(0deg)`）。
+            (Tf::Rotate(_), Tf::Rotate(_)) => Tf::Rotate(ang),
+            (Tf::RotateX(_), Tf::RotateX(_)) => Tf::RotateX(ang),
+            (Tf::RotateY(_), Tf::RotateY(_)) => Tf::RotateY(ang),
+            (Tf::RotateZ(_), Tf::RotateZ(_)) => Tf::RotateZ(ang),
+            // 跨形：同轴保持 from 形，异轴输出 rotate3d（归一化轴）。
+            _ if {
+                let cr = [
+                    fa.0[1] * ga.0[2] - fa.0[2] * ga.0[1],
+                    fa.0[2] * ga.0[0] - fa.0[0] * ga.0[2],
+                    fa.0[0] * ga.0[1] - fa.0[1] * ga.0[0],
+                ];
+                (cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2]).sqrt() < 1e-9
+            } =>
+            {
+                match f {
+                    Tf::Rotate(_) => Tf::Rotate(ang),
+                    Tf::RotateZ(_) => Tf::RotateZ(ang),
+                    Tf::RotateX(_) => Tf::RotateX(ang),
+                    Tf::RotateY(_) => Tf::RotateY(ang),
+                    // 同轴 rotate3d 保 from 侧 raw 轴分量——oracle（参考元素
+                    // gCS）串化保声明轴原形（rotate3d(7,8,9,…) 不归一），tick
+                    // 输出经 slerp 归一化产 (0.5,0.57,0.65) 失配（transform-001
+                    // 同轴对 12 P2F 勘形定谳）。
+                    _ => {
+                        if let Tf::Rotate3d(x, y, z, _) = f {
+                            Tf::Rotate3d(*x, *y, *z, ang)
+                        } else {
+                            Tf::Rotate3d(axis[0], axis[1], axis[2], ang)
+                        }
+                    }
+                }
+            }
+            // 跨形异轴：恒等端点（角 ≡ 0 mod 360）→ 对侧函数形 raw 角 lerp
+            //（css-transforms-1 #interpolation-of-transforms rotate3d 恒等规则：
+            // rotateX(0deg)↔rotateY(900deg) at(-1) 期望 rotateY(-900deg)。角保持
+            // raw 不归一——-900 与轴翻转的 180deg 矩阵同构，但输出须经与 oracle
+            //（参考元素静态串化）同管线才恒等；此前的轴翻转归一产 rotate3d 形
+            // 串化失配（transform-001 24 P2F 勘形定谳）。双恒等取 from 形。
+            // 双非零异轴维持 raw slerp → rotate3d 形（真 3D 矩阵分解挂账）。
+            _ if fa.1 % 360.0 == 0.0 || ga.1 % 360.0 == 0.0 => {
+                let (proto, ang) = if ga.1 % 360.0 != 0.0 {
+                    (g, crate::animation::lerp(fa.1, ga.1, t))
+                } else {
+                    (f, crate::animation::lerp(fa.1, ga.1, t))
+                };
+                match proto {
+                    Tf::Rotate(_) => Tf::Rotate(ang),
+                    Tf::RotateX(_) => Tf::RotateX(ang),
+                    Tf::RotateY(_) => Tf::RotateY(ang),
+                    Tf::RotateZ(_) => Tf::RotateZ(ang),
+                    Tf::Rotate3d(x, y, z, _) => Tf::Rotate3d(*x, *y, *z, ang),
+                    _ => return None,
+                }
+            }
+            _ => Tf::Rotate3d(axis[0], axis[1], axis[2], ang),
+        };
+        return Some(Some(out));
+    }
+    Some(Some(match (f, g) {
+        (Tf::Translate(ax, ay), Tf::Translate(bx, by)) => {
+            Tf::Translate(crate::animation::lerp(*ax, *bx, t), crate::animation::lerp(*ay, *by, t))
+        }
         // 混合百分比：逐分量同单位（%↔% / px↔px）数值插值（同一盒子参照下线性
         // 等价）；单位不一致 → 离散（跨单位插值须 layout 长度，动画层无盒信息）。
         (Tf::TranslateMixed(ax, ap, ay, ayp), Tf::TranslateMixed(bx, bp, by, byp)) => {
             if ap != bp || ayp != byp {
                 return None;
             }
-            Some(Tf::TranslateMixed(
+            Tf::TranslateMixed(
                 crate::animation::lerp(*ax, *bx, t),
                 *ap,
                 crate::animation::lerp(*ay, *by, t),
                 *ayp,
-            ))
+            )
+        }
+        (Tf::Translate3dMixed(ax, ap, ay, ayp, az), Tf::Translate3dMixed(bx, bp, by, byp, bz)) => {
+            if ap != bp || ayp != byp {
+                return None;
+            }
+            Tf::Translate3dMixed(
+                crate::animation::lerp(*ax, *bx, t),
+                *ap,
+                crate::animation::lerp(*ay, *by, t),
+                *ayp,
+                crate::animation::lerp(*az, *bz, t),
+            )
         }
         (Tf::TranslateXMixed(av, ap), Tf::TranslateXMixed(bv, bp)) => {
             if ap != bp {
                 return None;
             }
-            Some(Tf::TranslateXMixed(crate::animation::lerp(*av, *bv, t), *ap))
+            Tf::TranslateXMixed(crate::animation::lerp(*av, *bv, t), *ap)
         }
         (Tf::TranslateYMixed(av, ap), Tf::TranslateYMixed(bv, bp)) => {
             if ap != bp {
                 return None;
             }
-            Some(Tf::TranslateYMixed(crate::animation::lerp(*av, *bv, t), *ap))
+            Tf::TranslateYMixed(crate::animation::lerp(*av, *bv, t), *ap)
         }
-        (Tf::TranslateX(a), Tf::TranslateX(b)) => Some(Tf::TranslateX(crate::animation::lerp(*a, *b, t))),
-        (Tf::TranslateY(a), Tf::TranslateY(b)) => Some(Tf::TranslateY(crate::animation::lerp(*a, *b, t))),
-        (Tf::Rotate(a), Tf::Rotate(b)) => Some(Tf::Rotate(crate::animation::lerp(*a, *b, t))),
-        (Tf::RotateZ(a), Tf::RotateZ(b)) => Some(Tf::RotateZ(crate::animation::lerp(*a, *b, t))),
+        (Tf::TranslateX(a), Tf::TranslateX(b)) => Tf::TranslateX(crate::animation::lerp(*a, *b, t)),
+        (Tf::TranslateY(a), Tf::TranslateY(b)) => Tf::TranslateY(crate::animation::lerp(*a, *b, t)),
         // scale(sx) ≡ scale(sx, sx)（css-transforms-1 #funcdef-scale），None 先归一。
         (Tf::Scale(ax, ay), Tf::Scale(bx, by)) => {
             let ay = ay.unwrap_or(*ax);
@@ -174,13 +476,13 @@ fn lerp_function(f: &Tf, g: &Tf, t: f64) -> Option<Tf> {
             let sx = crate::animation::lerp(*ax, *bx, t);
             let sy = crate::animation::lerp(ay, by, t);
             if (sx - sy).abs() < 1e-9 {
-                Some(Tf::Scale(sx, None))
+                Tf::Scale(sx, None)
             } else {
-                Some(Tf::Scale(sx, Some(sy)))
+                Tf::Scale(sx, Some(sy))
             }
         }
-        (Tf::ScaleX(a), Tf::ScaleX(b)) => Some(Tf::ScaleX(crate::animation::lerp(*a, *b, t))),
-        (Tf::ScaleY(a), Tf::ScaleY(b)) => Some(Tf::ScaleY(crate::animation::lerp(*a, *b, t))),
+        (Tf::ScaleX(a), Tf::ScaleX(b)) => Tf::ScaleX(crate::animation::lerp(*a, *b, t)),
+        (Tf::ScaleY(a), Tf::ScaleY(b)) => Tf::ScaleY(crate::animation::lerp(*a, *b, t)),
         // skew(ax) ≡ skew(ax, 0)（css-transforms-1 #funcdef-skew），None 归一为 0。
         (Tf::Skew(ax, ay), Tf::Skew(bx, by)) => {
             let ay = ay.unwrap_or(0.0);
@@ -188,17 +490,34 @@ fn lerp_function(f: &Tf, g: &Tf, t: f64) -> Option<Tf> {
             let rx = crate::animation::lerp(*ax, *bx, t);
             let ry = crate::animation::lerp(ay, by, t);
             if ry.abs() < 1e-9 {
-                Some(Tf::Skew(rx, None))
+                Tf::Skew(rx, None)
             } else {
-                Some(Tf::Skew(rx, Some(ry)))
+                Tf::Skew(rx, Some(ry))
             }
         }
-        (Tf::Matrix(a1, a2, a3, a4, a5, a6), Tf::Matrix(b1, b2, b3, b4, b5, b6)) => Some(lerp_matrix(
-            *a1, *a2, *a3, *a4, *a5, *a6, *b1, *b2, *b3, *b4, *b5, *b6, t,
-        )?),
-        // 异种/3D 函数：离散回退（零回归——既有默认臂同语义）。
-        _ => None,
-    }
+        (Tf::Matrix(a1, a2, a3, a4, a5, a6), Tf::Matrix(b1, b2, b3, b4, b5, b6)) => {
+            lerp_matrix(*a1, *a2, *a3, *a4, *a5, *a6, *b1, *b2, *b3, *b4, *b5, *b6, t)?
+        }
+        // k38358r2：3D 函数逐参臂（css-transforms-2 #interpolation-of-transforms）。
+        (Tf::Translate3d(ax, ay, az), Tf::Translate3d(bx, by, bz)) => Tf::Translate3d(
+            crate::animation::lerp(*ax, *bx, t),
+            crate::animation::lerp(*ay, *by, t),
+            crate::animation::lerp(*az, *bz, t),
+        ),
+        (Tf::Scale3d(ax, ay, az), Tf::Scale3d(bx, by, bz)) => Tf::Scale3d(
+            crate::animation::lerp(*ax, *bx, t),
+            crate::animation::lerp(*ay, *by, t),
+            crate::animation::lerp(*az, *bz, t),
+        ),
+        (Tf::ScaleZ(a), Tf::ScaleZ(b)) => Tf::ScaleZ(crate::animation::lerp(*a, *b, t)),
+        // perspective 倒数插值；d≤0 → 内层 None（输出列表剔除该函数）。
+        (Tf::Perspective(a), Tf::Perspective(b)) => match lerp_perspective(*a, *b, t) {
+            Some(d) => Tf::Perspective(d),
+            None => return Some(None),
+        },
+        // 其余异种/3D（matrix3d 等）：离散回退（既有默认臂同语义）。
+        _ => return None,
+    }))
 }
 
 /// matrix ↔ matrix 规范 2D 分解插值（css-transforms-1 §13.2：#decomposing-a-2d-matrix、
@@ -431,8 +750,12 @@ mod tests {
 
     #[test]
     fn test_3d_functions_discrete() {
-        // 3D 函数不插值（零回归）。
-        assert_eq!(interp("translateZ(10px)", "translateZ(20px)", 0.5), None);
+        // k38358r2：translateZ 进逐参插值（css-transforms-1 §interpolation-of-transform-functions）；
+        // matrix3d ↔ none 仍离散（unmatrix 未实现，挂账）。
+        assert_eq!(
+            interp("translateZ(10px)", "translateZ(20px)", 0.5),
+            Some("translate3d(0px, 0px, 15px)".to_string())
+        );
         assert_eq!(
             interp("matrix3d(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1)", "none", 0.5),
             None
@@ -460,5 +783,100 @@ mod tests {
     fn normalize(s: &str) -> String {
         let v = parse_transform(s).unwrap();
         transform_to_css(&v)
+    }
+
+    // ---- k38358r2：3D 函数臂 / 旋转族统一 / perspective 倒数 / rotate 属性轴角 ----
+
+    #[test]
+    fn test_rotate3d_same_axis_linear_extrapolation() {
+        // 同轴 = 线性角、无最短路径归一（WPT rotate3d(0,1,0,0deg→450deg)：
+        // at(-1)=-450、at(2)=900）。
+        assert_eq!(
+            interp("rotate3d(0, 1, 0, 0deg)", "rotate3d(0, 1, 0, 450deg)", -1.0),
+            Some("rotate3d(0, 1, 0, -450deg)".to_string())
+        );
+        assert_eq!(
+            interp("rotate3d(0, 1, 0, 0deg)", "rotate3d(0, 1, 0, 450deg)", 2.0),
+            Some("rotate3d(0, 1, 0, 900deg)".to_string())
+        );
+    }
+
+    #[test]
+    fn test_none_expands_to_3d_identity() {
+        // none ↔ rotate3d：恒等旋转复用对侧轴 → 同轴线性（WPT at(0.25)=112.5deg）。
+        let out = interp("none", "rotate3d(0, 1, 0, 450deg)", 0.25).expect("可插值");
+        assert!(out.contains("112.5"), "got {out}");
+        // none ↔ translate3d：全零恒等。
+        let out = interp("none", "translate3d(4px, 8px, 12px)", 0.5).expect("可插值");
+        assert!(out.contains("2px"), "got {out}");
+    }
+
+    #[test]
+    fn test_perspective_reciprocal_interpolation() {
+        // 倒数插值（WPT perspective(100px)↔perspective(25px) at(0.5)=perspective(40px)）。
+        let out = interp("perspective(100px)", "perspective(25px)", 0.5).expect("可插值");
+        assert!(out.contains("40px"), "got {out}");
+        // none = ∞（1/d = 0）：100px↔none at(0.5)=200px。
+        let out = interp("perspective(100px)", "perspective(none)", 0.5).expect("可插值");
+        assert!(out.contains("200px"), "got {out}");
+        // d=0 退化线性（WPT perspective(0px)↔perspective(3px) at(0.5)=1.5px）。
+        let out = interp("perspective(0px)", "perspective(3px)", 0.5).expect("可插值");
+        assert!(out.contains("1.5px"), "got {out}");
+    }
+
+    #[test]
+    fn test_perspective_drops_nonpositive_result() {
+        // 倒数结果 ≤0 → perspective 从输出列表剔除（WPT 10px→1px at(-1) 仅余 translateZ）。
+        let out = interp(
+            "perspective(10px) translateZ(0.5px)",
+            "perspective(1px) translateZ(0.5px)",
+            -1.0,
+        )
+        .expect("可插值");
+        assert!(!out.contains("perspective"), "got {out}");
+        assert!(out.contains("0.5px"), "got {out}");
+    }
+
+    #[test]
+    fn test_translate3d_scale3d_lerp() {
+        let out = interp(
+            "translate3d(100px, 200px, 300px)",
+            "translate3d(200px, 300px, 400px)",
+            0.5,
+        )
+        .expect("可插值");
+        assert!(out.contains("150px"), "got {out}");
+        let out = interp("scale3d(2, 2, 2)", "scale3d(4, 4, 4)", 0.5).expect("可插值");
+        assert!(out.contains("scale3d(3, 3, 3)"), "got {out}");
+    }
+
+    #[test]
+    fn test_rotate_property_axis_angle_slerp() {
+        // 同轴线性外推（WPT rotate `0 1 0 100deg↔0 1 0 -100deg` at(-1)=`0 1 0 300deg`）。
+        assert_eq!(
+            interpolate_rotate_axis_angle("0 1 0 100deg", "0 1 0 -100deg", -1.0),
+            Some("0 1 0 300deg".to_string())
+        );
+        // z 轴裸 angle canonical（纯 angle 对 echo 恒等）。
+        assert_eq!(
+            interpolate_rotate_axis_angle("45deg", "45deg", 0.5),
+            Some("45deg".to_string())
+        );
+        // none 端点 = 对侧轴恒等（WPT none→7 -8 9 400grad at(-1)：轴归一化、角 -360deg）。
+        let out = interpolate_rotate_axis_angle("none", "7 -8 9 400grad", -1.0).expect("可插值");
+        assert!(out.contains("-360"), "got {out}");
+    }
+
+    #[test]
+    fn test_per_position_matrix_fallback_consult_only() {
+        // 同长列表异种 2D 位：咨询通道逐位矩阵插值（WPT translateX(100px)↔translateY(200px)
+        // at(0.25)=`translate(75px, 50px)`）；gate 通道维持 None（007 离散语义）。
+        let consult =
+            interpolate_transform_value("translateX(100px)", "translateY(200px)", 0.25, true).expect("可插值");
+        assert!(consult.contains("75"), "got {consult}");
+        assert_eq!(
+            interpolate_transform_value("translateX(100px)", "translateY(200px)", 0.25, false),
+            None
+        );
     }
 }

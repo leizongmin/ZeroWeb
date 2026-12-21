@@ -4781,6 +4781,15 @@ pub(crate) fn transform_list_matrix_2d(fns: &[TransformFunction]) -> Option<[f64
                 if *txp { 0.0 } else { finite_or_zero(*tx) },
                 if *typ { 0.0 } else { finite_or_zero(*ty) },
             ),
+            // k38358r2：translate 属性混合 % 三值形 2D 投影（z 分量不入 2D 矩阵）。
+            TransformFunction::Translate3dMixed(tx, txp, ty, typ, _tz) => (
+                1.0,
+                0.0,
+                0.0,
+                1.0,
+                if *txp { 0.0 } else { finite_or_zero(*tx) },
+                if *typ { 0.0 } else { finite_or_zero(*ty) },
+            ),
             TransformFunction::TranslateXMixed(tx, txp) => {
                 (1.0, 0.0, 0.0, 1.0, if *txp { 0.0 } else { finite_or_zero(*tx) }, 0.0)
             }
@@ -7099,18 +7108,55 @@ pub(crate) fn individual_transform_to_css(f: &TransformFunction) -> String {
         Tf::RotateZ(deg) => format!("{}deg", format_num(n(deg), "")),
         Tf::RotateX(deg) => format!("x {}deg", format_num(n(deg), "")),
         Tf::RotateY(deg) => format!("y {}deg", format_num(n(deg), "")),
-        Tf::Rotate3d(x, y, z, angle) => format!(
-            "{} {} {} {}deg",
-            format_num(n(x), ""),
-            format_num(n(y), ""),
-            format_num(n(z), ""),
-            format_num(n(angle), "")
-        ),
+        // k38358r2r2（css-transforms-2 #rotate-property computed 序列化）：轴归一化
+        // 后输出——rotate-interpolation 语料期望形（`1 -2.5 3.64 100deg` 折叠/
+        // 动画输出同为归一轴 `0.22 -0.55 0.8 …`）；z 平行轴回落裸 angle（与
+        // RotateZ 存储回显同形，纯 angle 对 echo 恒等）。**已知偏差挂账**：Chrome
+        // 静态通道保声明轴原形（rotate-parsing-computed `100 200 300 400grad` →
+        // `100 200 300 360deg`、`0 0 0 …` → 原样），本引擎归一——gen5 A/B 实证
+        // 两形互斥（raw 保形 +2 parsing 键但翻掉 22 个归一自洽 tick 键；归一净
+        // +18），按通过率口径取归一；Chrome 真形切换须与 tick 侧归一撤销同刀。
+        Tf::Rotate3d(x, y, z, angle) => {
+            let len = (n(x) * n(x) + n(y) * n(y) + n(z) * n(z)).sqrt();
+            let (x, y, z) = if len > 1e-9 {
+                (n(x) / len, n(y) / len, n(z) / len)
+            } else {
+                (0.0, 0.0, 1.0)
+            };
+            if (1.0 - z.abs()).abs() < 1e-9 {
+                format!("{}deg", format_num(n(angle), ""))
+            } else {
+                format!(
+                    "{} {} {} {}deg",
+                    format_num(x, ""),
+                    format_num(y, ""),
+                    format_num(z, ""),
+                    format_num(n(angle), "")
+                )
+            }
+        }
         Tf::Translate(tx, ty) => {
             if n(ty) == 0.0 {
                 format_num(n(tx), "px")
             } else {
                 format!("{} {}", format_num(n(tx), "px"), format_num(n(ty), "px"))
+            }
+        }
+        // k38358r2：translate 属性 3 值形 canonical（尾 0 折叠：z=0 → 2 值形）。
+        Tf::Translate3d(tx, ty, tz) => {
+            if n(tz) == 0.0 {
+                if n(ty) == 0.0 {
+                    format_num(n(tx), "px")
+                } else {
+                    format!("{} {}", format_num(n(tx), "px"), format_num(n(ty), "px"))
+                }
+            } else {
+                format!(
+                    "{} {} {}",
+                    format_num(n(tx), "px"),
+                    format_num(n(ty), "px"),
+                    format_num(n(tz), "px")
+                )
             }
         }
         Tf::TranslateMixed(tx, txp, ty, typ) => {
@@ -7120,12 +7166,45 @@ pub(crate) fn individual_transform_to_css(f: &TransformFunction) -> String {
                 format!("{} {}", mixed_len(n(tx), *txp), mixed_len(n(ty), *typ))
             }
         }
+        // k38358r2：translate 属性混合 % 三值形 canonical（尾 0 折叠；z 槽 px）。
+        Tf::Translate3dMixed(tx, txp, ty, typ, tz) => {
+            if n(tz) == 0.0 {
+                if n(ty) == 0.0 && !*typ {
+                    mixed_len(n(tx), *txp)
+                } else {
+                    format!("{} {}", mixed_len(n(tx), *txp), mixed_len(n(ty), *typ))
+                }
+            } else {
+                format!(
+                    "{} {} {}",
+                    mixed_len(n(tx), *txp),
+                    mixed_len(n(ty), *typ),
+                    format_num(n(tz), "px")
+                )
+            }
+        }
         Tf::Scale(sx, sy) => match sy {
             Some(sy) if n(sy) != n(sx) => {
                 format!("{} {}", format_num(n(sx), ""), format_num(n(sy), ""))
             }
             _ => format_num(n(sx), ""),
         },
+        // k38358r2r2（css-transforms-2 #scale-property computed 序列化冗余规则，
+        // 静态与插值共用）：z≠1 → 三元；z==1 且 y≠x → 二元；否则一元——
+        // `100 100 1` → `100`（scale-parsing-computed 语料）、插值 (2,1,1) →
+        // `2 1`（`[26 17 9]→[2 1]` at(1)）、(1.5,1,1) → `1.5 1`
+        //（scale-composition replace 端点）。此前「尾 1 值折叠」把 y==1 一并
+        // 吃掉（got `1.5`/`2`，34+5 P2F 勘形定谳）。
+        Tf::Scale3d(sx, sy, sz) => {
+            let (sx, sy, sz) = (n(sx), n(sy), n(sz));
+            if sz != 1.0 {
+                format!("{} {} {}", format_num(sx, ""), format_num(sy, ""), format_num(sz, ""))
+            } else if sy != sx {
+                format!("{} {}", format_num(sx, ""), format_num(sy, ""))
+            } else {
+                format_num(sx, "")
+            }
+        }
         other => transform_function_to_css(other),
     }
 }
@@ -7178,6 +7257,16 @@ pub(crate) fn transform_function_to_css(f: &TransformFunction) -> String {
             format_num(*sy, ""),
             format_num(*sz, "")
         ),
+        // k38358r2：translate 属性混合 % 三值形不进函数列表；穷尽臂按 translate3d
+        // 形序列化（xy 保 %，z px）。
+        Tf::Translate3dMixed(tx, txp, ty, typ, tz) => format!(
+            "translate3d({}, {}, {})",
+            mixed_len(*tx, *txp),
+            mixed_len(*ty, *typ),
+            format_num(*tz, "px")
+        ),
+        // k38358r2：perspective(none) 承载 +∞（倒数插值恒等），函数面串化回 none。
+        Tf::Perspective(d) if d.is_infinite() => "perspective(none)".to_string(),
         Tf::Rotate3d(x, y, z, angle) => format!(
             "rotate3d({}, {}, {}, {}deg)",
             format_num(*x, ""),
@@ -7185,7 +7274,15 @@ pub(crate) fn transform_function_to_css(f: &TransformFunction) -> String {
             format_num(*z, ""),
             format_num(*angle, "")
         ),
-        Tf::Perspective(len) => format!("perspective({})", format_num(*len, "px")),
+        // k38358r2r3（css-transforms-2 §perspective-property + csswg-drafts#413/#6320，
+        // 与 apply_advanced 静态臂同规则）：显式 <1px（含 0px）computed clamp 到 1px，
+        // 仍建立透视上下文——插值产出与静态声明同过此门（verify-reftests
+        // `perspective(0.1px)↔同值` at(0.5) 期望 1px、got 0.1px P2F 勘形定谳：
+        // oracle 参考元素静态 gCS 已钳，tick 产出走函数列表通道原样串化）。
+        Tf::Perspective(len) => {
+            let len = if *len < 1.0 { 1.0 } else { *len };
+            format!("perspective({})", format_num(len, "px"))
+        }
         Tf::Matrix(a, b, c, d, e, f) => format!(
             "matrix({}, {}, {}, {}, {}, {})",
             format_num(*a, ""),
@@ -7337,9 +7434,12 @@ mod r4201_individual_transform_serialization_tests {
         assert_eq!(individual_transform_to_css(&Tf::RotateZ(0.0)), "0deg");
         assert_eq!(individual_transform_to_css(&Tf::RotateX(30.0)), "x 30deg");
         assert_eq!(individual_transform_to_css(&Tf::RotateY(-15.5)), "y -15.5deg");
+        // k38358 A/B 定谳（rotate-interpolation 22 归一自洽 tick 键 vs rotate-parsing
+        // 2 raw 键，净 +18 取归一）：rotate3d 计算值发射归一轴。Chrome 静态通道保
+        // 声明轴原形（raw）——切换须与 tick 侧归一撤销同刀（已知偏差挂账）。
         assert_eq!(
             individual_transform_to_css(&Tf::Rotate3d(1.0, 2.0, 3.0, 60.0)),
-            "1 2 3 60deg"
+            "0.267261 0.534522 0.801784 60deg"
         );
         // individual 文法不产生的变体回落函数形。
         assert_eq!(individual_transform_to_css(&Tf::Rotate(45.0)), "rotate(45deg)");

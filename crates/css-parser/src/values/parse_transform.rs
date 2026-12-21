@@ -443,6 +443,11 @@ pub enum TransformFunction {
     /// `(tx, tx_is_pct, ty, ty_is_pct)`。仅当任一分量为 `%` 时使用（纯 px 仍走 [`Translate`](TransformFunction::Translate)，
     /// 零回归）。R2294：修复 `translate(50%)` 旧解析 `%` 失败→整 transform 丢弃。
     TranslateMixed(f64, bool, f64, bool),
+    /// translate 属性 3 值形（css-transforms-2 #translate-property：`<length-percentage>{1,2}
+    /// <length>?`——z 槽仅 <length>）。`(tx, tx_is_pct, ty, ty_is_pct, tz)`；仅在
+    /// xy 含 `%` 且声明含第三值时使用（纯 px 3 值走 [`Translate3d`](TransformFunction::Translate3d)）。
+    /// 仅 individual `translate` 属性承载；transform 函数列表不产此变体。
+    Translate3dMixed(f64, bool, f64, bool, f64),
     /// translateX(tx) tx 为百分比。
     TranslateXMixed(f64, bool),
     /// translateY(ty) ty 为百分比。
@@ -651,13 +656,24 @@ pub fn parse_individual_translate(value: &str) -> Option<TransformFunction> {
         Some(s) => parse_len_or_pct(s, None)?,
         None => (0.0, false),
     };
-    // 第三值 = Z（2D 投影忽略，仅校验合法性）。
-    if let Some(z) = parts.get(2) {
-        parse_len_or_pct(z, None)?;
-    }
-    Some(match (txp, typ) {
-        (true, _) | (_, true) => TransformFunction::TranslateMixed(tx, txp, ty, typ),
-        (false, false) => TransformFunction::Translate(tx, ty),
+    // 第三值 = Z（css-transforms-2 #translate-property：z 槽仅 <length>，% 非法）。
+    // k38358r2：z 分量不再丢弃——纯 px 三值承载 Translate3d；xy 含 % 三值承载
+    // Translate3dMixed（插值/gCS canonical 面，k38358 translate-interpolation 语料驱动）。
+    let z = match parts.get(2) {
+        Some(s) => {
+            let (zv, zp) = parse_len_or_pct(s, None)?;
+            if zp {
+                return None;
+            }
+            Some(zv)
+        }
+        None => None,
+    };
+    Some(match (txp, typ, z) {
+        (false, false, None) => TransformFunction::Translate(tx, ty),
+        (false, false, Some(tz)) => TransformFunction::Translate3d(tx, ty, tz),
+        (txp, typ, None) => TransformFunction::TranslateMixed(tx, txp, ty, typ),
+        (txp, typ, Some(tz)) => TransformFunction::Translate3dMixed(tx, txp, ty, typ, tz),
     })
 }
 
@@ -778,8 +794,12 @@ pub fn parse_individual_scale_with_metrics(
         Some(s) => parse_scale_number_arg(s, font_size_px)?,
         None => sx,
     };
+    // k38358r2：3 值形存 Scale3d（此前 z 校验后丢弃——静态 gCS 斩 z 使
+    // scale-interpolation inherit 对参考元素期望串失真、tick 中值尾 1 折叠
+    // 过度收敛 54 P2F）。缺位补齐语义不变（y 缺 = x、z 缺不存 = 尾 1 折叠）。
     if let Some(z) = parts.get(2) {
-        parse_scale_number_arg(z, font_size_px)?;
+        let sz = parse_scale_number_arg(z, font_size_px)?;
+        return Some(TransformFunction::Scale3d(sx, sy, sz));
     }
     Some(TransformFunction::Scale(sx, Some(sy)))
 }
@@ -954,6 +974,11 @@ fn parse_transform_function(name: &str, args: &str, font_size_px: Option<f64>) -
         }
         "perspective" => {
             // R5175：0 合法（csswg-drafts#6320 used value clamp 在绘制侧 d.max(1.0)）。
+            // k38358r2：perspective(none) 合法（css-transforms-1 #funcdef-perspective）——
+            // 承载 f64::INFINITY（倒数插值 1/d=0 恒等；串化见 computed_style guard）。
+            if args.trim() == "none" {
+                return Some(TransformFunction::Perspective(f64::INFINITY));
+            }
             let val = parse_perspective_length_number(args)?;
             Some(TransformFunction::Perspective(val))
         }

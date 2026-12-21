@@ -166,6 +166,7 @@ fn transform_function_3d_matrix(f: &TransformFunction) -> [f32; 9] {
         // 平移：线性部分恒等（平移不入 3×3）。
         TransformFunction::Translate(_, _)
         | TransformFunction::TranslateMixed(_, _, _, _)
+        | TransformFunction::Translate3dMixed(_, _, _, _, _)
         | TransformFunction::TranslateXMixed(_, _)
         | TransformFunction::TranslateYMixed(_, _)
         | TransformFunction::TranslateX(_)
@@ -395,6 +396,20 @@ pub fn compute_transform_matrix_with_ref_box(
                 };
                 (1.0, 0.0, 0.0, 1.0, fx, fy)
             }
+            // k38358r2：translate 属性混合 % 三值形 2D 投影（z 分量不入 2D 矩阵）。
+            TransformFunction::Translate3dMixed(tx, txp, ty, typ, _) => {
+                let fx = if *txp {
+                    rect.size.width * (*tx as f32) / 100.0
+                } else {
+                    *tx as f32
+                };
+                let fy = if *typ {
+                    rect.size.height * (*ty as f32) / 100.0
+                } else {
+                    *ty as f32
+                };
+                (1.0, 0.0, 0.0, 1.0, fx, fy)
+            }
             TransformFunction::TranslateXMixed(tx, _) => {
                 (1.0, 0.0, 0.0, 1.0, rect.size.width * (*tx as f32) / 100.0, 0.0)
             }
@@ -505,6 +520,20 @@ pub fn compute_transform_matrix_with_ref_box(
             let (fa, fb, fc, fd, ftx, fty) = match func {
                 TransformFunction::Translate(dx, dy) => (1.0, 0.0, 0.0, 1.0, *dx as f32, *dy as f32),
                 TransformFunction::TranslateMixed(tx, txp, ty, typ) => {
+                    let fx = if *txp {
+                        rect.size.width * (*tx as f32) / 100.0
+                    } else {
+                        *tx as f32
+                    };
+                    let fy = if *typ {
+                        rect.size.height * (*ty as f32) / 100.0
+                    } else {
+                        *ty as f32
+                    };
+                    (1.0, 0.0, 0.0, 1.0, fx, fy)
+                }
+                // k38358r2：translate 属性混合 % 三值形 2D 投影（z 分量不入 2D 矩阵）。
+                TransformFunction::Translate3dMixed(tx, txp, ty, typ, _) => {
                     let fx = if *txp {
                         rect.size.width * (*tx as f32) / 100.0
                     } else {

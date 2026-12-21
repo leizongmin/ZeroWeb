@@ -328,7 +328,7 @@ fn cancel_disqualified_entries(
 /// [`register_property_if_changed`] strict 门，清单内属性若 strict 臂缺席恒
 /// REG-STRICT 拒（不启动），但显式声明位仍会进管辖（无害冗余）；新增名须与
 /// animation.rs strict 臂同批核对（r80 刀 R2 八名同批）。
-const TRANSITIONABLE_PROPERTIES: [&str; 121] = [
+const TRANSITIONABLE_PROPERTIES: [&str; 123] = [
     // 刀 k175（wptfyi-css，2026-11-29）：grid-template-columns/rows plain 面
     // 登记——css-grid-1 §7.4 by computed value（同构轨列表真插值 strict 臂
     // [`crate::animation::interpolate_track_lists_strict`]；异构对 strict None
@@ -472,6 +472,12 @@ const TRANSITIONABLE_PROPERTIES: [&str; 121] = [
     "padding-left",
     "padding-right",
     "padding-top",
+    // 刀 k38358r2：perspective 属性族 CT 登记（css-transforms-2 §perspective
+    // property——<length [0,∞]> computed 域插值；strict 门 ：3448 px 对放行、
+    // 关键字端点 None 不登记＝静态跳终值）。此前缺席＝CT named/all 车道过渡
+    // 永不启动（perspective-interpolation 页 got 恒静态终值勘形根因）。
+    "perspective",
+    "perspective-origin",
     "right",
     "rotate",
     "row-rule-color",
