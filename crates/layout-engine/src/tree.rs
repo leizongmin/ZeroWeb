@@ -4824,7 +4824,8 @@ fn build_subtree(
         && computed.writing_mode.is_vertical_block_flow()
         && matches!(computed.display, DisplayValue::Flex | DisplayValue::InlineFlex);
     if is_r6922_flex_root {
-        // 方向翻译：row 族主轴 = 行内轴（两写向均物理上→下）→ taffy column 族；
+        // 方向翻译：row 族主轴 = 行内轴（vertical 两写向均物理上→下；sideways-lr
+        // 行内反向，R4443 臂 inline_up 携带）→ taffy column 族；
         // column 族主轴 = 块轴——LR 块流左→右 = taffy row，RL 右→左 = taffy
         // row-reverse（RL 的反向在 taffy 主轴吸收，物理镜像只在输出侧行序一处）。
         // direction:rtl（css-writing-modes-3 §2 行内基向）翻行内轴：row 族主轴随
@@ -4848,15 +4849,44 @@ fn build_subtree(
                 taffy::style::FlexDirection::Column => taffy::style::FlexDirection::RowReverse,
                 taffy::style::FlexDirection::ColumnReverse => taffy::style::FlexDirection::Row,
             },
-            _ => match taffy_style.flex_direction {
-                taffy::style::FlexDirection::Row if rtl => taffy::style::FlexDirection::ColumnReverse,
-                taffy::style::FlexDirection::RowReverse if rtl => taffy::style::FlexDirection::Column,
-                taffy::style::FlexDirection::Row => taffy::style::FlexDirection::Column,
-                taffy::style::FlexDirection::RowReverse => taffy::style::FlexDirection::ColumnReverse,
-                taffy::style::FlexDirection::Column => taffy::style::FlexDirection::Row,
-                taffy::style::FlexDirection::ColumnReverse => taffy::style::FlexDirection::RowReverse,
-            },
+            _ => {
+                // R4443 sideways-lr 行内基向翻边：slr 与 vertical-lr 块流同向（左→右），
+                // 行内轴反向（css-writing-modes-3 §5 sideways-lr 行内自底向上；R1785
+                // 归一为 VerticalLr 后由旁路旗标携带该语义，sideways-rl 布局等价
+                // vertical-rl 不入本臂）。row 族主起点 = 行内基向起点：inline_up =
+                // slr XOR rtl 为真 → taffy ColumnReverse（物理自底起），否则 Column
+                //（自顶起，vertical-lr 原口径——slr=false 时条件退化为 rtl，逐位恒等）。
+                // flexbox-writing-mode-slr（ltr row 首项贴底）/slr-rtl（rtl row 首项
+                // 贴顶）双 ref 实证。
+                let inline_up = computed.writing_mode_sideways_lr != rtl;
+                match taffy_style.flex_direction {
+                    taffy::style::FlexDirection::Row if inline_up => taffy::style::FlexDirection::ColumnReverse,
+                    taffy::style::FlexDirection::RowReverse if inline_up => taffy::style::FlexDirection::Column,
+                    taffy::style::FlexDirection::Row => taffy::style::FlexDirection::Column,
+                    taffy::style::FlexDirection::RowReverse => taffy::style::FlexDirection::ColumnReverse,
+                    taffy::style::FlexDirection::Column => taffy::style::FlexDirection::Row,
+                    taffy::style::FlexDirection::ColumnReverse => taffy::style::FlexDirection::RowReverse,
+                }
+            }
         };
+        // R4443 slr column 族 flex 线堆叠随行内基向（css-flexbox-1 §9.3 线自
+        // cross-start 起）：slr+ltr 行内起点在物理底 → 线自底起，taffy Row 族
+        //（翻译后 CSS column 族，cross = 物理竖直）Wrap↔WrapReverse 换槽表达；
+        // slr+rtl 行内自顶起维持原口径（slr-rtl column 族 ref 同构实证）。
+        // vertical-lr+rtl 行内向上的线堆翻边无语料/pin 驱动，FIXME(R6922) 暂缺。
+        if computed.writing_mode_sideways_lr
+            && !rtl
+            && matches!(
+                taffy_style.flex_direction,
+                taffy::style::FlexDirection::Row | taffy::style::FlexDirection::RowReverse
+            )
+        {
+            taffy_style.flex_wrap = match taffy_style.flex_wrap {
+                taffy::style::FlexWrap::Wrap => taffy::style::FlexWrap::WrapReverse,
+                taffy::style::FlexWrap::WrapReverse => taffy::style::FlexWrap::Wrap,
+                other => other,
+            };
+        }
         taffy_style.direction = taffy::style::Direction::Ltr;
         // R6922（css-align-3 §5.3）：justify-content 物理 left/right 随方向翻译
         // 重映射为 flex 相对——taffy 对 Left/Right 无物理分化（alignment.rs
