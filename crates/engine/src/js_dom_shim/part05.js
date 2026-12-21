@@ -5801,11 +5801,13 @@
   // createElement('select')，R181 钩不触发）也享反射面；幂等（__zwK117fSelSurface 印）。
   // part05 顶层执行晚于 part03 接口表装配（HTMLSelectElement.prototype 已在）。
   try { _k117fEnsureSelectSurface(); } catch (_e117i0) {}
-  // 刀k212（wptfyi-dom reactions Document T1）：cloneNode→createElement 升级臂
-  // **免构造窗**计数——spec concept-node-clone 对已升级 custom element 的克隆保持
-  // custom state（无 ctor 重跑）；R209 own cloneNode 建克隆时置位（同步单线程窗）
-  // → 刀117f createElement 升级臂跳过 `_ceRunCtor`，克隆原型由 cloneNode 侧
-  // setPrototypeOf 对齐（属性走 cloneNode attributes 复制，不走 R94 初始 attr 派发）。
+  // 刀k493 续（face 6 / T1 重排）：克隆**免构造窗**计数（调用方声明形）——克隆
+  // 构造域判定在**接收方/目标文档**（spec create-an-element upgrade 按克隆落点文档
+  // 的 registry 解析）：R209 own cloneNode 自身不设窗（face 6：直接 cloneNode 的
+  // 克隆落点＝源文档，定义在册即升级，ctor 内树指针断言面）；importNode 克隆落点
+  // ＝接收方文档，window-less 接收方 null 域不构造（reactions Document T1）——
+  // importNode 侧按 `_zwCeDocDefault(recv)==null` 置位。旧刀k212 instanceof 免构造
+  // （源已升级即吞 ctor）判据错域：registry 文档直接克隆也吞＝face 6 根因，退役。
   // https://dom.spec.whatwg.org/#concept-node-clone
   var _zwCeCloneSuppress = 0;
 
@@ -6706,53 +6708,55 @@
         // R209：iframe 工厂元素的 cloneNode（restoreIframe 的
         // `refDoc.documentElement.cloneNode(true)` 之外的普通元素克隆——common.js
         // myExtractContents 对 originalStartNode（工厂元素）调 cloneNode(false)）。
-        // 刀k212（wptfyi-dom reactions Document T1）：已升级源克隆免构造——源
-        // instanceof 本文档 registry ctor 时置位免构造窗（窗内 doc.createElement
-        // 不触发刀117f 升级臂），克隆原型直接对齐。spec concept-node-clone：克隆
-        // 保持 custom state（无 ctor 重跑、无 R94 初始 attr 派发；属性已在下方
-        // 循环复制）。旧臂克隆时点经 createElement 升级臂重跑 ctor——importNode
-        // into window-less doc 的 expected [] got ['constructed','constructed']
-        // 第二次构建根因。
+        // 克隆本体走 doc.createElement——registry 文档经刀117f 升级臂构造升级（spec
+        // concept-node-clone：克隆元素走 create-an-element，定义在册即升级——WPT
+        // Node-cloneNode face 6 断言 ctor 内捕获的树指针，ctor 不跑＝断言值恒空）；
+        // window-less 文档无 registry 槽（刀117f 域门）→ 不升级——importNode into
+        // window-less doc 的 expected [] 脸（刀k212 旧形 instanceof 免构造窗连
+        // registry 文档一起吞 ctor＝face 6 根因，已退役；R94 初始 attr 派发与
+        // attributes 复制的分界由下方显式复制循环保持）。
+        // 刀k493：深克隆升级推迟窗（与工厂臂 part03 cloneNode / trap 臂 part04
+        // cloneNode 共窗 `_zwCloneUpgQueue`）——窗内 k117f 臂 ctor 经 `_ceRunCtor`
+        // 单点 choke 入队，窗尾（finally）树指针装配完统一升级。
         // https://dom.spec.whatwg.org/#concept-node-clone
-        var _k212Sup = false, _k212Ctor = null;
+        var _k493Own = false;
+        if (deep && _zwCloneUpgQueue === null) {
+          _zwCloneUpgQueue = [];
+          _k493Own = true;
+        }
         try {
-          var _k212Rg = doc._zwCERegistry;
-          _k212Ctor = (_k212Rg && typeof _k212Rg.get === 'function')
-            ? _k212Rg.get(String(el.localName != null ? el.localName : el.tagName)) : null;
-          _k212Sup = !!(_k212Ctor && el instanceof _k212Ctor);
-        } catch (_eK212sup) { _k212Sup = false; _k212Ctor = null; }
-        if (_k212Sup) _zwCeCloneSuppress++;
-        var c;
-        try {
-          c = doc.createElement(String(el.localName != null ? el.localName : el.tagName));
+          var c = doc.createElement(String(el.localName != null ? el.localName : el.tagName));
+          for (var _r209c = 0; _r209c < (el.attributes || []).length; _r209c++) {
+            c.setAttribute(el.attributes[_r209c].name, el.attributes[_r209c].value);
+          }
+          // 刀122a（wptfyi-dom）：registry 槽位克隆传递（spec concept-node-clone——
+          // _zwDeepCloneEl s9 刀① 同形；本 own cloneNode 绕过 Element.prototype 通用臂，
+          // 槽直传——attribute.html「Cloning ... null registry」createElement+clone 案
+          // 断言面，probe9 B2=global 实证丢槽）。
+          try {
+            if (typeof _zwCeElRegSlots !== 'undefined' && typeof _zwCeBindRegistry === 'function') {
+              var _k122clS = _zwCeElRegSlots.get(el);
+              if (_k122clS !== undefined) _zwCeBindRegistry(c, _k122clS);
+            }
+          } catch (_eCe122cl2) {}
+          if (deep) {
+            for (var _r209d = 0; _r209d < (el.childNodes || []).length; _r209d++) {
+              var kc = el.childNodes[_r209d];
+              if (!kc) continue;
+              if (typeof kc.cloneNode === 'function') c.appendChild(kc.cloneNode(true));
+              else if (kc.nodeType === 3) c.appendChild(doc.createTextNode(String(kc.data != null ? kc.data : '')));
+            }
+          }
+          return c;
         } finally {
-          if (_k212Sup) _zwCeCloneSuppress--;
-        }
-        if (_k212Sup && _k212Ctor && _k212Ctor.prototype) {
-          try { Object.setPrototypeOf(c, _k212Ctor.prototype); } catch (_eK212sp2) {}
-        }
-        for (var _r209c = 0; _r209c < (el.attributes || []).length; _r209c++) {
-          c.setAttribute(el.attributes[_r209c].name, el.attributes[_r209c].value);
-        }
-        // 刀122a（wptfyi-dom）：registry 槽位克隆传递（spec concept-node-clone——
-        // _zwDeepCloneEl s9 刀① 同形；本 own cloneNode 绕过 Element.prototype 通用臂，
-        // 槽直传——attribute.html「Cloning ... null registry」createElement+clone 案
-        // 断言面，probe9 B2=global 实证丢槽）。
-        try {
-          if (typeof _zwCeElRegSlots !== 'undefined' && typeof _zwCeBindRegistry === 'function') {
-            var _k122clS = _zwCeElRegSlots.get(el);
-            if (_k122clS !== undefined) _zwCeBindRegistry(c, _k122clS);
-          }
-        } catch (_eCe122cl2) {}
-        if (deep) {
-          for (var _r209d = 0; _r209d < (el.childNodes || []).length; _r209d++) {
-            var kc = el.childNodes[_r209d];
-            if (!kc) continue;
-            if (typeof kc.cloneNode === 'function') c.appendChild(kc.cloneNode(true));
-            else if (kc.nodeType === 3) c.appendChild(doc.createTextNode(String(kc.data != null ? kc.data : '')));
+          if (_k493Own) {
+            var _k493Q = _zwCloneUpgQueue;
+            _zwCloneUpgQueue = null;
+            for (var _k493qi = 0; _k493qi < _k493Q.length; _k493qi++) {
+              try { _ceUpgradeElIfRegistered(_k493Q[_k493qi]); } catch (_eK493uq5) {}
+            }
           }
         }
-        return c;
       },
     };
     // R174（js-dom M4）：id/className 的 IDL 反射 accessor（spec HTML
@@ -7569,9 +7573,11 @@
           if (_k117fReg && _k117fReg !== globalThis.customElements
               && typeof _k117fReg.get === 'function' && typeof _ceRunCtor === 'function') {
             var _k117fCtor = _k117fReg.get(local);
-            // 刀k212：克隆免构造窗（`_zwCeCloneSuppress > 0`＝R209 own cloneNode 建
-            // 克隆中——已升级源克隆不重跑 ctor，spec concept-node-clone custom state
-            // 保持面）。
+            // 克隆路径（R209 own cloneNode）同样升级：registry 文档克隆＝
+            // create-an-element 在册即升级（spec concept-node-clone；刀k493 深克隆
+            // 推迟窗内经 `_ceRunCtor` choke 入 `_zwCloneUpgQueue` 窗尾统一跑）；
+            // `_zwCeCloneSuppress > 0`＝调用方声明窗（importNode→window-less 接收方，
+            // 见 5810 注）——完全跳过 ctor（连推迟都不做＝T1 零构造面）。
             if (typeof _k117fCtor === 'function' && _zwCeCloneSuppress === 0) _ceRunCtor(_k117fCtor, el, true);
           }
         }

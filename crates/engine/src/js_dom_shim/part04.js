@@ -10952,7 +10952,16 @@
           };
         }
         if (prop === 'cloneNode') {
-          return function(deep) {
+          // 刀k493：深克隆升级推迟窗（trap 臂）——与工厂臂（part03 cloneNode 开窗）
+          // 共窗 `_zwCloneUpgQueue`：deep 克隆物化链（innerHTML 重解析＋_wcRebuildAsHandle
+          // createElement 等）的 ctor 在 `_ceRunCtor` 单点入队，窗尾（finally）统一升级
+          // ——ctor 执行时克隆树内 parent/sibling 指针已装配（spec concept-node-clone：
+          // WPT Node-cloneNode「must set parentNode/previousSibling/nextSibling before
+          // upgrading」脸；旧形物化即升级＝detach 态 ctor，指针全 null 探针 DIAG2 实证）。
+          // 浅克隆不开窗（AlreadyConstructed 自构造 TypeError 脸依赖浅克隆即时 ctor）。
+          // 重入（ctor 体内 cloneNode）由窗在场判定承接：内层不开窗、入外层队列。
+          // https://dom.spec.whatwg.org/#concept-node-clone
+          var _k493CloneImpl = function(deep) {
             // 刀k230（spec dom#concept-node-clone：context object 为 shadow root 时
             // 抛 NotSupportedError）：SR handle 克隆守卫——旧臂落到 fragment 分支
             // 静默克隆（WPT Node-prototype-cloneNode open/closed 两键 "did not
@@ -11681,6 +11690,26 @@
               }
             } catch (_eK123clup) {}
             return _wrapHandle(nh);
+          };
+          // 刀k493：窗管理外包裹——Impl 体零改动（早退守卫 SR/text/comment/PI 在窗内
+          // 无 ctor 面）。finally 保底收窗（物化抛错不泄漏窗，窗漏＝后续升级恒入队）。
+          return function(deep) {
+            var _k493Own = false;
+            if (deep && !_zwCloneUpgQueue) {
+              _zwCloneUpgQueue = [];
+              _k493Own = true;
+            }
+            try {
+              return _k493CloneImpl.call(this, deep);
+            } finally {
+              if (_k493Own) {
+                var _k493Q = _zwCloneUpgQueue;
+                _zwCloneUpgQueue = null;
+                for (var _k493qi = 0; _k493qi < _k493Q.length; _k493qi++) {
+                  try { _ceUpgradeElIfRegistered(_k493Q[_k493qi]); } catch (_eK493uqT) {}
+                }
+              }
+            }
           };
         }
         if (prop === 'appendChild') {

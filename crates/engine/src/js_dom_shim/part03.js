@@ -2470,6 +2470,25 @@
           }
         }
       } catch (_e384n) {}
+      // 刀k493：construction stack 门（spec concept-custom-element-construction 步 3-5
+      // ——custom element constructor [[Construct]]：栈顶 marker ⇒ TypeError
+      // AlreadyConstructed；栈顶＝本升级在途元素 ⇒ 置换 marker 放行（合法升级调用）；
+      // 其余（栈顶元素 ≠ 在途注入，防御面）同抛）。位次在 _zwCeExisting 消费前——
+      // before/after-super 两种体内再入形都先经本门（before 形旧走 return-override
+      // 旁路，本刀起统一栈语义）。裸调（new.target undefined）map miss 零扰动。
+      // https://html.spec.whatwg.org/multipage/custom-elements.html#concept-custom-element-construction
+      var _k493GateStk = new.target !== undefined ? _zwCeConStacks.get(new.target) : null;
+      if (_k493GateStk && _k493GateStk.length) {
+        var _k493GateTop = _k493GateStk[_k493GateStk.length - 1];
+        if (_k493GateTop === _ZW_CE_CON_MARKER) {
+          throw new TypeError("Failed to construct 'HTMLElement': the top of the custom element construction stack is marked AlreadyConstructed");
+        }
+        if (_k493GateTop === _zwCeExisting) {
+          _k493GateStk[_k493GateStk.length - 1] = _ZW_CE_CON_MARKER;
+        } else {
+          throw new TypeError("Failed to construct 'HTMLElement': the custom element construction stack entry does not match the element being upgraded");
+        }
+      }
       if (_zwCeExisting) {
         var _zwCeEl = _zwCeExisting;
         _zwCeExisting = null;
@@ -16064,6 +16083,17 @@
   }
   // R156：deepClone 提出 cloneNode 回调外（与查询基建同因——_zwParseEl.cloneNode 等
   // 跨点复用；保持与 _zwMOuterHtml 同模块作用域）。
+  // 刀k493（wptfyi-dom upgrading 簇）：深克隆升级推迟窗——spec concept-node-clone
+  // + WPT Node-cloneNode 脸「cloneNode(true) must set parentNode/previousSibling/
+  // nextSibling before upgrading custom elements」＝克隆 ctor 执行时克隆树内
+  // parent/sibling 指针须已就位。旧形 _zwDeepCloneEl 每元素递归尾即时
+  // _ceUpgradeElIfRegistered（子升级先于 appendChild——zz-k493 探针 r4 DIAG2
+  // runs[1] pc/pv/nx 全 null 实证＝脸 6 红）。窗形：顶层 Element.prototype.
+  // cloneNode(deep) 开窗，窗内元素仅收集（祖先链入队序＝旧递归尾序，升级相对序
+  // 零 delta），树装配完成（cloneNode 返回前）统一升级。浅克隆与内部物化直调
+  // （part02 parse 物化 / part05 文档克隆 / part03 声明式 SR 视图克隆——不经本窗）
+  // 保持即时升级零 delta。
+  var _zwCloneUpgQueue = null;
   var _zwDeepCloneEl = function (n, deepKids) {
       if (!n || typeof n !== 'object' || n.nodeType === undefined) return null;
       var o;
@@ -16200,12 +16230,36 @@
       try { _zwMAttachQueryMethods(o); } catch (_e156q) {}
       // WC-M1 切片 4：克隆产物重升级（customized built-in/autonomous CE 断言面——
       // builtin-coverage 的 cloneNode().constructor === klass）。
-      try { _ceUpgradeElIfRegistered(o); } catch (_e156ce) {}
+      // 刀k493：深克隆窗在途（顶层 cloneNode(deep) 开窗）→ 仅入队，窗尾统一升级
+      //（树装配后 ctor 才见克隆树指针）；窗外（浅克隆/内部物化直调）即时升级零 delta。
+      if (_zwCloneUpgQueue) {
+        _zwCloneUpgQueue.push(o); // __zwK493UpgWin
+      } else {
+        try { _ceUpgradeElIfRegistered(o); } catch (_e156ce) {}
+      }
     }
     return o;
   };
   _zwDefProtoMethod(globalThis.Element.prototype, 'cloneNode', function (deep) {
-    return _zwDeepCloneEl(this, !!deep);
+    var _k493Deep = !!deep;
+    // 刀k493：深克隆升级推迟窗——顶层调用开窗（重入 cloneNode 在 ctor 体内触发时
+    // 窗已收/null，各自独立成窗）；finally 保底收窗（_zwDeepCloneEl 抛错不泄漏窗）。
+    var _k493Own = false;
+    if (_k493Deep && _zwCloneUpgQueue === null) {
+      _zwCloneUpgQueue = [];
+      _k493Own = true;
+    }
+    try {
+      return _zwDeepCloneEl(this, _k493Deep);
+    } finally {
+      if (_k493Own) {
+        var _k493Q = _zwCloneUpgQueue;
+        _zwCloneUpgQueue = null;
+        for (var _k493qi = 0; _k493qi < _k493Q.length; _k493qi++) {
+          try { _ceUpgradeElIfRegistered(_k493Q[_k493qi]); } catch (_eK493uq) {}
+        }
+      }
+    }
   });
   // 刀k210（wptfyi-dom）：M-world `:defined` 文档域求值器——per-document registry
   // 视角（spec 「look up a custom element definition」按文档关联 registry；主文档
@@ -20189,6 +20243,20 @@
   // _k117hRollbackProto 的 autonomous 判定，所有升级面对称）；保留形参位兼容
   // createElement 面调用点。历史：v1 无条件回滚／v3 仅 createElement 面回滚均被
   // cbie/parser-fallsback 双页分歧证伪，v4 终形见 _k117hRollbackProto 头注。
+  // 刀k493（wptfyi-dom upgrading 簇）：custom element construction stack——spec
+  // #concept-custom-element-construction 步 3-5：定义级栈，升级调用前 push 元素、
+  // ctor 调用起点置换 AlreadyConstructedMarker、ctor 链结束 pop；栈非空（=marker 在顶）
+  // 时的再入构造（ctor 体内 `new SameCtor(...)`）抛 TypeError。落库态 shim 无栈——
+  // after-super 形（升级 ctor super() 之后体内 `new SameCtor(true)`）走 WC-M1 直构臂
+  // 静默新建（zz-k493 探针 r4 DIAG3 cloneErr:'none' 实证；Node-cloneNode/
+  // upgrading-parser-created-element 两页同名脸双红根因）；before-super 形此前经
+  // return-override 旁路偶得 TypeError（探针 DIAG3b 'uncaught-TypeError'——内层
+  // super() 提前消费 _zwCeExisting → 外层 super() 落 new.target 新造臂 → 隐式
+  // return ≠ 升级目标），本刀后统一走栈机制。键按 ctor 函数（spec 按 definition——
+  // 同 ctor 双 registry 注册的跨定义再入近似同一栈，语料无钉面）。
+  // https://html.spec.whatwg.org/multipage/custom-elements.html#concept-custom-element-construction
+  var _zwCeConStacks = new Map();
+  var _ZW_CE_CON_MARKER = { __zwK493ConStack: true };
   function _ceRunCtorInner(ctor, el, rollbackOnThrow, _k119WalkEntry, _k199CreateFace, _k200Entry) {
     // 先查章、先盖章再执行 ctor 体（spec：ctor 执行前已置 custom 态——ctor 体内同步再入
     // 升级面不重放）。el 恒为对象（walk/创建面只传元素节点），WeakMap 读写不触及元素自身
@@ -20311,6 +20379,23 @@
     // listener log.length==1 断言落空。class 臂先捕获、_zwCeExisting 复位（finally）后
     // 再上报——listener 内同步再建 CE 不消费过期 this 注入印记。吞后继续形态保留：
     // 升级无重试由上方 _ceUpgraded 章门承载（spec definition-null 步的面内等价）。
+    // 刀k493 r5（r4-B2 parser-uses-constructed-element 页级 Timeout 定谳，探针矩阵
+    // r4-parity-attribution §8）：push 按**脸**收窄——k119 走查面「树序后于 define
+    // script」形（_zwK119DefAfterScript）＝parser token 同步构造近似（spec
+    // concept-create-element sync 路径**零构造栈参与**，ctor 异常由 catch 段
+    // report＋failed 元素替换承载——本面 rollbackOnThrow 失败臂同语义在案），不入
+    // 栈：栈门 match 分支（top===_zwCeExisting ⇒ 置 marker）在同步构面把
+    // before-super 内嵌 new 置换 marker 后，外层 super 恒 AlreadyConstructed
+    // TypeError，抛错出构面＝装配期 error 事件在零 test 注册时令 harness 早期完成
+    //（tests:0）→ 整页 Timeout。def-before-script 形＝真升级面（spec
+    // upgrade-an-element push 步）照 push——face 5/6/bonus（Node-cloneNode/
+    // Document-importNode/upgrading-parser-created-element）判定面保持；
+    // _zwCeExisting 注入两面同需不动。
+    // https://dom.spec.whatwg.org/#concept-create-element
+    var _k493SyncCreate = false;
+    if (_k119WalkEntry) {
+      try { _k493SyncCreate = _zwK119DefAfterScript(el, _k119WalkEntry) === true; } catch (_eK493sc) { _k493SyncCreate = false; }
+    }
     if (/^\s*class[\s{]/.test(src)) {
       var _eS358Ctor = null;
       var _eS358Ret = null;
@@ -20323,7 +20408,47 @@
       // 注入各自成立（真 realm 注入不受 in-flight 标量限制的近似收窄）。
       var _k117hPrevExisting = _zwCeExisting;
       _zwCeExisting = el;
-      try { _eS358Ret = new ctor(); } catch (_eNew) { _eS358Ctor = _eNew; } finally { _zwCeExisting = _k117hPrevExisting; }
+      // 刀k493：升级调用 push 元素（base ctor 入口置换 marker——spec 步 3-4）；
+      // finally 配对 pop（ctor 抛错同回收——栈计数与 _zwCeExisting 保存/恢复同窗）。
+      // 刀k493 修正二（r4 JUDGE-FAIL parity 实证）：parser token 同步构造近似面
+      // （define-walk 升级且 el 树序后于 define script＝_zwK119DefAfterScript 真）
+      // **不 push**——spec 同步 create 不入 construction stack，嵌套裸 new 直达
+      // 直构臂造 fresh、外层经 _zwCeExisting 消费＋k119 树替换＝armA 恒等形。
+      // push 域仅保留 upgrade 语义（before-script walk/clone/importNode/
+      // createElement/innerHTML——walkEntry 缺席或 afterScript 假），marker
+      // AlreadyConstructed 语义（Node-cloneNode、upgrading-parser-created-element
+      // after-super 脸）不受扰。否则嵌套直构先撞 element-top 置换 marker，外层
+      // super 抛 AlreadyConstructed＝未捕获页错误（parser-uses-constructed-element
+      // 整页 tests:0 Timeout＝r4 parity 破门根因；同栈异元素 arm-in-arm 边缘从
+      // 「外层抛」转「内层抛」＝外层升级存活，可接受）。
+      // https://html.spec.whatwg.org/multipage/custom-elements.html#concept-custom-element-construction
+      var _k493CreateFace = false;
+      if (_k119WalkEntry) {
+        try { _k493CreateFace = _zwK119DefAfterScript(el, _k119WalkEntry) === true; } catch (_eK493Cf) { _k493CreateFace = false; }
+      }
+      var _k493Stk = null;
+      if (!_k493CreateFace) {
+        _k493Stk = _zwCeConStacks.get(ctor);
+        if (!_k493Stk) { _k493Stk = []; _zwCeConStacks.set(ctor, _k493Stk); }
+        _k493Stk.push(el);
+      }
+      try { _eS358Ret = new ctor(); } catch (_eNew) { _eS358Ctor = _eNew; } finally {
+        _zwCeExisting = _k117hPrevExisting;
+        // 刀k493 修正（电池 B2 NEWF 实证）：pop **栈顶**——spec 步 5.4 base ctor
+        // 已把本元素置换成 marker（栈内不再含 el，lastIndexOf(el) 恒 -1＝marker
+        // 泄漏，定义级毒化：后续裸 new 全 AlreadyConstructed——form-disabled
+        // focus-capability 与 reentry before-super 两面根因）。ctor 未及 super
+        // 早退时栈顶＝el，同分支回收。func ctor 臂（20527）lastIndexOf(marker)
+        // 语义本就正确不动。修正二 create-face 未 push 时跳过（勿动他帧）。
+        // https://html.spec.whatwg.org/multipage/custom-elements.html#concept-custom-element-construction
+        if (_k493Stk) {
+          var _k493pi = _k493Stk.length - 1;
+          if (_k493pi >= 0 && (_k493Stk[_k493pi] === _ZW_CE_CON_MARKER || _k493Stk[_k493pi] === el)) {
+            _k493Stk.pop();
+          }
+          if (!_k493Stk.length) _zwCeConStacks.delete(ctor);
+        }
+      }
       // 刀117h：ctor 返回非本元素 object 型失败面（derived ctor 显式 return 另一
       // object 覆写 this——spec #upgrade-a-custom-element「returns a value that is
       // not the same element」视同 throw 进失败臂（回滚 autonomous + report）。
@@ -20423,6 +20548,15 @@
         try { globalThis._zwReportListenerError(_eS358Ctor, _k117hCtorRealmWin(ctor)); } catch (_eS358rp) {}
       }
     } else {
+      // 刀k493：function ctor 升级面同样入栈——调用起点即置换 marker（无 base ctor
+      // 置换窗），体内再入 `new SameCtor(...)` 经 base ctor 栈门抛 TypeError。
+      // 刀k493 r5：k119 同步构面（_k493SyncCreate）同 class 臂栈旁路。
+      var _k493StkF = null;
+      if (!_k493SyncCreate) {
+        _k493StkF = _zwCeConStacks.get(ctor);
+        if (!_k493StkF) { _k493StkF = []; _zwCeConStacks.set(ctor, _k493StkF); }
+        _k493StkF.push(_ZW_CE_CON_MARKER);
+      }
       try { ctor.call(el); } catch (_eCall) {
         _ceRCtorThrew = el; // 刀k244：function ctor 抛同语义
         // 刀117h：function ctor 同语义（autonomous 回滚、customized 保留）；
@@ -20440,6 +20574,12 @@
           } catch (_e117hRbF) {}
         }
         try { globalThis._zwReportListenerError(_eCall, _k117hCtorRealmWin(ctor)); } catch (_eS358rp2) {}
+      } finally {
+        if (_k493StkF) {
+          var _k493piF = _k493StkF.lastIndexOf(_ZW_CE_CON_MARKER);
+          if (_k493piF >= 0) _k493StkF.splice(_k493piF, 1);
+          if (!_k493StkF.length) _zwCeConStacks.delete(ctor);
+        }
       }
     }
     // 刀k244：precustomized 窗关闭（先于初始 attr 派发——派发回调体内的变异属
@@ -20536,6 +20676,16 @@
     //（旗窗只含解析与引擎写，无页面脚本，早退不盖章＝后补 attach 全量重走）。
     // https://github.com/whatwg/html/pull/12495
     if (globalThis.__zwSetHtmlUnsafeCeDefer280 === true) return undefined;
+    // 刀k493：深克隆升级推迟窗消费点（单点收口——与刀k280 写窗抑制同形）：
+    // 工厂臂（part03 cloneNode 开窗）与 trap 臂（part04 cloneNode 包裹开窗）窗内，
+    // 物化链 createElement／升级原语的 ctor 一律入 `_zwCloneUpgQueue`，窗尾统一
+    // 升级（ctor 执行时克隆树内指针已装配＝spec concept-node-clone face 6）。
+    // 早退不盖章＝窗尾 `_ceUpgradeElIfRegistered` 原型检查放行全量重走。
+    // https://dom.spec.whatwg.org/#concept-node-clone
+    if (_zwCloneUpgQueue) {
+      try { _zwCloneUpgQueue.push(el); } catch (_eK493Q) {}
+      return undefined;
+    }
     _zwCeUpgDepth++;
     try { return _ceRunCtorInner(ctor, el, rollbackOnThrow, _k119WalkEntry, _k199CreateFace, _k200Entry); } finally { _zwCeUpgDepth--; }
   }

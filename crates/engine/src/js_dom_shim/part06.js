@@ -13563,8 +13563,25 @@
       // https://dom.spec.whatwg.org/#dom-document-importnode
       if (node.nodeType === 11 && node.__zwTplViewSelfImport && typeof deep !== 'object') return node;
       var copy;
-      if (typeof node.cloneNode === 'function') copy = node.cloneNode(isDeep);
-      else return node;
+      // 刀k493 续（face 6 / T1 重排）：importNode 克隆免构造按**接收方文档**域判定
+      // ——spec importNode 克隆落点＝接收方文档，create-an-element upgrade 按落点
+      // registry 解析：window-less 接收方 null 域不构造（reactions Document T1）。
+      // 判据与下方刀122b 走查同源 `_zwCeDocDefault`（null 域→走查整体跳过的同一
+      // 豁免域面）；计数器窗见 part05 `_zwCeCloneSuppress` 注。浅/深克隆、R209 own
+      // 臂嵌套子克隆全在窗内（计数在 cloneNode 外层包裹）。
+      // https://dom.spec.whatwg.org/#dom-document-importnode
+      var _k493ImpSup = false;
+      try {
+        var _k493ImpRecv = (this && this.nodeType === 9) ? this : globalThis.document;
+        _k493ImpSup = (typeof _zwCeDocDefault === 'function' && _zwCeDocDefault(_k493ImpRecv) == null);
+      } catch (_eK493ImpS) { _k493ImpSup = false; }
+      if (_k493ImpSup && typeof _zwCeCloneSuppress !== 'undefined') _zwCeCloneSuppress++;
+      try {
+        if (typeof node.cloneNode === 'function') copy = node.cloneNode(isDeep);
+        else return node;
+      } finally {
+        if (_k493ImpSup && typeof _zwCeCloneSuppress !== 'undefined') _zwCeCloneSuppress--;
+      }
       // R132：浅克隆剥子（Element.prototype.cloneNode 的 deepClone 无 shallow 语义——
       // 恒深复制 childNodes；importNode 浅变体 spec 期望 childNodes 空 + firstChild
       // null。深变体不受影响）。
@@ -13689,7 +13706,19 @@
             // 整体跳过（T1 豁免的域面——null 域不重钉不升级）。
             var _k212Recv = (this && this.nodeType === 9) ? this : globalThis.document;
             _k122bEff = _k122bOptPresent ? _k122bOptReg : _zwCeDocDefault(_k212Recv);
-          } catch (_eK122bDd) { _k122bEff = null; }
+            // 刀k493（wptfyi-dom upgrading importNode 4 脸）：接收方 effective global
+            // ——spec clone an element「If registry is a global custom element registry,
+            // then set registry to document's custom element registry's effective global
+            // custom element registry」的重关联目标。13611 Eff 承载 null 域 fallback
+            //（options 优先），全局域源的重关联目标恒取接收方文档默认（options 不改
+            // 全局域解析），故独立解析并按 adopt 臂同款 `_docEff` 判据收 scoped/null。
+            var _k493RecvEff = null;
+            try {
+              var _k493RecvDef = _zwCeDocDefault(_k212Recv);
+              _k493RecvEff = (_k493RecvDef && _k493RecvDef.__zwCeIsScoped !== true
+                && !(typeof _zwCeIsRegNullMark === 'function' && _zwCeIsRegNullMark(_k493RecvDef))) ? _k493RecvDef : null;
+            } catch (_eK493Rd) { _k493RecvEff = null; }
+          } catch (_eK122bDd) { _k493RecvEff = null; _k122bEff = null; }
           if (_k122bEff && typeof _k122bEff.get === 'function') {
             (function () {
               var _k122bIsSR = function (n) {
@@ -13722,8 +13751,26 @@
                   _k124WantSlot = (mode === 'pr') ? _ZW_CE_NULL_REG : _k122bEff;
                   _k124WantPub = (mode === 'pr') ? null : _k122bEff;
                 } else if (_srcReg != null) {
-                  _k124WantSlot = _srcReg;
-                  _k124WantPub = _srcReg;
+                  // 刀k493：全局域源（slot 非空、非 scoped 印、非 null 印）重关联接收方
+                  // effective global——spec clone an element 步「If registry is a global
+                  // custom element registry, then set registry to document's custom
+                  // element registry's effective global custom element registry」，跨文
+                  // 档 import 副本按接收方定义重升级（upgrading/Document-importNode 双
+                  // 脸根因＝旧臂恒保持源域）。scoped 源保持源域（registries 页
+                  // 「using target's registry if non-null」/「not the global registry」
+                  // 零漂移）；同域（src===recvEff）恒等零写入。scoped 判据与 adopt 臂
+                  // `__zwCeIsScoped !== true` 同源（part03 adopt 子树重解析）。
+                  // https://dom.spec.whatwg.org/#concept-node-clone
+                  var _k493Global = !!(typeof _srcReg === 'object' && _srcReg
+                    && _srcReg.__zwCeIsScoped !== true
+                    && !(typeof _zwCeIsRegNullMark === 'function' && _zwCeIsRegNullMark(_srcReg)));
+                  if (_k493Global && _k493RecvEff && _srcReg !== _k493RecvEff) {
+                    _k124WantSlot = _k493RecvEff;
+                    _k124WantPub = _k493RecvEff;
+                  } else {
+                    _k124WantSlot = _srcReg;
+                    _k124WantPub = _srcReg;
+                  }
                 }
                 if (_k124WantSlot !== undefined) {
                   var _k124DstNow;
@@ -13747,7 +13794,57 @@
                 }
                 var _nm = '';
                 try { _nm = String(dst.localName || dst.tagName || '').toLowerCase(); } catch (_eK122bNm) { _nm = ''; }
-                var _ctor = (_dstReg && typeof _dstReg.get === 'function' && _nm) ? _dstReg.get(_nm) : undefined;
+                // 刀k493：升级键 is 感知——customized built-in 定义键＝is 值且
+                // extends===localName（spec look up a custom element definition 的
+                // customized 形：name===is、localName===localName），localName 直查对
+                // built-in 定义恒 miss＝走查升级臂零构建（upgrading/
+                // Document-importNode-customized-builtins 双脸根因）。entry 判据同
+                // __zwCERegistryLookup（isCustomizedBuiltIn＋localName 相等），表经
+                // _zwCeRegEntries 任意 registry 实例通用；global 主表未入 WeakMap 时
+                // 该变体回落（仅 _dstReg 恒等主实例时可用，防 scoped 域误读全局表）。
+                // is 值读 attr；miss 回落创建时印记（face 4 根因）：createElement(tag,
+                // {is}) 在源文档定义缺席时无 is 内容属性落盘（unknown is 不落属性，
+                // w3c/webcomponents#608——定义在场的 customized 形才由创建臂 setAttribute
+                // 落盘），`_zwCeIsValByHandle[handle]` 印记为唯一记忆面，克隆经 adoptAll
+                // 携新 handle 印记不随克隆。spec clone an element 步「creating an element
+                // given node's is value」（https://dom.spec.whatwg.org/#concept-node-clone）
+                // ——attr 缺席回落读**源元素**印记取 is value，并向克隆 handle 传播
+                // （copy 的 is value 内部面，后续 define＋connect 升级扫描同源可达）。
+                // 仍 miss 回落 localName 直查（autonomous 既有面零漂移）。
+                // https://dom.spec.whatwg.org/#look-up-a-custom-element-definition
+                var _k493Is = '';
+                try { _k493Is = String(dst.getAttribute('is') || ''); } catch (_eK493Ia) { _k493Is = ''; }
+                if (!_k493Is) {
+                  try {
+                    var _k493SrcH = (src && src.__zwHandle != null) ? src.__zwHandle : null;
+                    var _k493DstH = (dst && dst.__zwHandle != null) ? dst.__zwHandle : null;
+                    if (_k493SrcH != null && typeof globalThis._zwCeIsValByHandle !== 'undefined'
+                        && globalThis._zwCeIsValByHandle[_k493SrcH] != null) {
+                      _k493Is = String(globalThis._zwCeIsValByHandle[_k493SrcH]);
+                      if (_k493DstH != null && _k493DstH !== _k493SrcH) {
+                        (globalThis._zwCeIsValByHandle = globalThis._zwCeIsValByHandle || {})[_k493DstH] = _k493Is;
+                      }
+                    }
+                  } catch (_eK493If) { _k493Is = ''; }
+                }
+                var _ctor;
+                if (_k493Is && _dstReg && typeof _zwCeRegEntries !== 'undefined') {
+                  var _k493Tbl;
+                  try { _k493Tbl = _zwCeRegEntries.get(_dstReg); } catch (_eK493Tg) { _k493Tbl = undefined; }
+                  var _k493Ent = (_k493Tbl && Object.prototype.hasOwnProperty.call(_k493Tbl, _k493Is)) ? _k493Tbl[_k493Is] : null;
+                  if (_k493Ent && _k493Ent.isCustomizedBuiltIn && _k493Ent.localName === _nm
+                      && typeof _k493Ent.ctor === 'function') {
+                    _ctor = _k493Ent.ctor;
+                  }
+                  if (!_ctor && typeof __zwCERegistryLookup === 'function' && _dstReg === globalThis.customElements) {
+                    var _k493GEnt = null;
+                    try { _k493GEnt = __zwCERegistryLookup(_k493Is, _nm); } catch (_eK493Gl) { _k493GEnt = null; }
+                    if (_k493GEnt && typeof _k493GEnt.ctor === 'function') _ctor = _k493GEnt.ctor;
+                  }
+                }
+                if (!_ctor && _dstReg && typeof _dstReg.get === 'function' && _nm) {
+                  _ctor = _dstReg.get(_nm);
+                }
                 if (typeof _ctor === 'function' && typeof _ceRunCtor === 'function') {
                   var _up = false;
                   try { _up = dst instanceof _ctor; } catch (_eK122bIo) { _up = false; }
