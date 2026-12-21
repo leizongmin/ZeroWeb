@@ -1220,7 +1220,16 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         // 非 0 长度才返 "Npx"。word-spacing 不归一（恒 "0px"）。
         "letter-spacing" => letter_spacing_to_css(&style.letter_spacing, font_size_px),
         "word-spacing" => length(&style.word_spacing),
-        "text-indent" => length(&style.text_indent),
+        "text-indent" => {
+            // k38364：关键字槽串化（css-text-3 §text-indent）——长度分量走
+            // 既有 length_to_css，关键字 canonical 尾（hanging 前 each-line 后）
+            // 由 TextIndentValue::keyword_suffix 单源。
+            format!(
+                "{}{}",
+                length(&style.text_indent.length),
+                style.text_indent.keyword_suffix()
+            )
+        }
         // ── 关键字/枚举族 ──
         "float" => float_value_str(&style.float),
         "clear" => clear_value_str(&style.clear),

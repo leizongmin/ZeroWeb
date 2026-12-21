@@ -669,6 +669,43 @@ impl TextAutospaceValue {
     }
 }
 
+/// text-indent 值（css-text-3 §text-indent：`<length-percentage> && hanging?
+/// && each-line?`——`&&` 分量任意序、关键字各至多一次）。k38364 插值刀存形
+/// 扩关键字槽（此前 `TextIndent(LengthValue)` 写面剥关键字丢弃，computed 槽
+/// 无关键字＝插值页关键字面全灭根因）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextIndentValue {
+    /// 长度分量。
+    pub length: LengthValue,
+    /// `hanging`（悬挂缩进：块首行向外悬挂）。
+    pub hanging: bool,
+    /// `each-line`（每个强制断行后的首行同样缩进）。
+    pub each_line: bool,
+}
+
+impl Default for TextIndentValue {
+    fn default() -> Self {
+        Self {
+            length: LengthValue::Px(0.0),
+            hanging: false,
+            each_line: false,
+        }
+    }
+}
+
+impl TextIndentValue {
+    /// 关键字 canonical 尾缀（串化序 `hanging` 前 `each-line` 后——文法声明序；
+    /// 插值页期望 `0 hanging` / `-15px hanging each-line` 锚）。
+    pub fn keyword_suffix(&self) -> String {
+        match (self.hanging, self.each_line) {
+            (true, true) => " hanging each-line".to_string(),
+            (true, false) => " hanging".to_string(),
+            (false, true) => " each-line".to_string(),
+            (false, false) => String::new(),
+        }
+    }
+}
+
 /// CSS line-break 值（CSS Text 3 §5.3）。
 ///
 /// `Anywhere` 在每个排版字符处创建换行机会（覆盖 GL/JW/ZJW 禁则），
@@ -1948,7 +1985,7 @@ pub enum PropertyValue {
     /// writing-mode 值。
     WritingMode(WritingModeValue),
     /// text-indent 值。
-    TextIndent(LengthValue),
+    TextIndent(TextIndentValue),
     /// table-layout 值。
     TableLayout(TableLayoutValue),
     /// caption-side 值。

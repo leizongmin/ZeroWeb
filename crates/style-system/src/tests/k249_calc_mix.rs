@@ -47,9 +47,9 @@ fn compute_decls_second_child(decls: &str) -> ComputedStyle {
 fn s1_zero_weight_mix_tree_kept_raw_at_apply() {
     let s = compute_decls_sole_child("text-indent: calc(10px + calc-mix(1% 0%, 3px 0%));");
     assert!(
-        matches!(s.text_indent, LengthValue::Calc(_)),
+        matches!(s.text_indent.length, LengthValue::Calc(_)),
         "零权重 mix 树 apply 期应保 Calc 原树（引擎 canonical 层折叠），got {:?}",
-        s.text_indent
+        s.text_indent.length
     );
 }
 
@@ -95,9 +95,9 @@ fn s3_over_100_weights_missing_fill_zero() {
 fn s4_percent_item_tree_kept_calc() {
     let s = compute_decls_sole_child("text-indent: calc(10px + calc-mix(10% * sibling-index() 50%, 30% 50%));");
     assert!(
-        matches!(s.text_indent, LengthValue::Calc(_)),
+        matches!(s.text_indent.length, LengthValue::Calc(_)),
         "% 项 mix 树应保留 Calc 原样，got {:?}",
-        s.text_indent
+        s.text_indent.length
     );
 }
 

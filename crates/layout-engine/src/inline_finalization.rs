@@ -2307,7 +2307,7 @@ pub(crate) fn compute_final_inline_layouts(
     // resolve_text_align / paint 路径三处分叉（R958 统一）。
     let text_align = resolve_text_align(Some(style));
     let text_align_last = resolve_text_align_last(Some(style));
-    let text_indent_px = resolve_text_indent(&style.text_indent, &style.font_size, container_width);
+    let text_indent_px = resolve_text_indent(&style.text_indent.length, &style.font_size, container_width);
     let tab_size = match &style.tab_size {
         zero_style_system::TabSizeValue::Number(n) => (*n as f32, false),
         zero_style_system::TabSizeValue::Length(length) => (
@@ -3600,7 +3600,7 @@ fn measure_text_content_with_baseline_inner(
     // block 基准，按循环百分比=0 惯例取 0（真实长度缩进照用）。
     if let Some(s) = measure_style {
         let indent = resolve_text_indent(
-            &s.text_indent,
+            &s.text_indent.length,
             &s.font_size,
             if width.is_finite() { width } else { 0.0 },
         );
@@ -3731,7 +3731,7 @@ fn measure_text_content_with_baseline_inner(
         // 百分比 = 0 惯例取 0，与主路径 3385 形一致）。
         if let Some(s) = measure_style {
             let indent = resolve_text_indent(
-                &s.text_indent,
+                &s.text_indent.length,
                 &s.font_size,
                 if depth.is_finite() { depth } else { 0.0 },
             );
@@ -4036,7 +4036,7 @@ fn measure_text_content_with_baseline_inner(
         // 百分比 = 0 惯例取 0，与主路径 3605 形一致）。
         if let Some(s) = measure_style {
             let indent = resolve_text_indent(
-                &s.text_indent,
+                &s.text_indent.length,
                 &s.font_size,
                 if depth.is_finite() { depth } else { 0.0 },
             );

@@ -274,7 +274,7 @@ pub struct ComputedStyle {
     /// line-break 属性（CSS Text 3 §5.3，CJK 换行严格度）。
     pub line_break: LineBreakValue,
     /// text-indent 属性。
-    pub text_indent: LengthValue,
+    pub text_indent: TextIndentValue,
     /// resize 属性。
     pub resize: ResizeValue,
     /// margin-trim 属性（css-box-4 §margin-trim）。

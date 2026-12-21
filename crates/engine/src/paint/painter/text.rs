@@ -1697,7 +1697,7 @@ impl super::Painter {
             // 分歧风险）。Px / Em（×font_size）/ Percentage（×container_width），CSS §10.3.1。Path B 的
             // font_size 已在 line 361 保证为 style.font_size 的 Px（非 Px 早 return），故与 resolver 内部
             // font_size_px（同取 style.font_size Px，16.0 防御回退在此不可达）等价。
-            let text_indent_px = resolve_text_indent(&style.text_indent, &style.font_size, container_width);
+            let text_indent_px = resolve_text_indent(&style.text_indent.length, &style.font_size, container_width);
 
             // CSS tab-size: Number(n) 是空格倍数，Length 是实际长度。
             let tab_size = match &style.tab_size {

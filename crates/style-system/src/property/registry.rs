@@ -152,7 +152,7 @@ impl PropertyRegistry {
             "hyphenate-limit-chars" => Some(HyphenateLimitChars(HyphenateLimitCharsValue::Auto)),
             "hyphenate-character" => Some(HyphenateCharacter(HyphenateCharacterValue::Auto)),
             "text-autospace" => Some(TextAutospace(TextAutospaceValue::NoAutospace)),
-            "text-indent" => Some(TextIndent(LengthValue::Px(0.0))),
+            "text-indent" => Some(TextIndent(TextIndentValue::default())),
             "table-layout" => Some(TableLayout(TableLayoutValue::Auto)),
             "caption-side" => Some(CaptionSide(CaptionSideValue::Top)),
             "border-collapse" => Some(BorderCollapse(BorderCollapseValue::Separate)),

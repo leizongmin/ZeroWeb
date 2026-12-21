@@ -697,7 +697,7 @@ fn apply_text_indent() {
         "text-indent",
         "20px"
     ));
-    assert_eq!(style.text_indent, LengthValue::Px(20.0));
+    assert_eq!(style.text_indent.length, LengthValue::Px(20.0));
 }
 
 #[test]

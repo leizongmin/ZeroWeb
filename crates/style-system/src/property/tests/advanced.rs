@@ -1641,7 +1641,7 @@ fn test_perspective_origin_accepts_spaced_math_lengths() {
 /// 测试 text-indent 默认值为 Px(0.0)
 fn test_text_indent_default() {
     let style = ComputedStyle::default();
-    assert_eq!(style.text_indent, LengthValue::Px(0.0));
+    assert_eq!(style.text_indent.length, LengthValue::Px(0.0));
 }
 
 #[test]
@@ -1649,7 +1649,7 @@ fn test_text_indent_default() {
 fn test_apply_text_indent_em() {
     let mut style = ComputedStyle::default();
     assert!(apply_property_value(&mut style, "text-indent", "2em"));
-    assert_eq!(style.text_indent, LengthValue::Em(2.0));
+    assert_eq!(style.text_indent.length, LengthValue::Em(2.0));
 }
 
 #[test]
@@ -1657,7 +1657,7 @@ fn test_apply_text_indent_em() {
 fn test_apply_text_indent_percentage() {
     let mut style = ComputedStyle::default();
     assert!(apply_property_value(&mut style, "text-indent", "10%"));
-    assert_eq!(style.text_indent, LengthValue::Percentage(10.0));
+    assert_eq!(style.text_indent.length, LengthValue::Percentage(10.0));
 }
 
 #[test]
@@ -1668,11 +1668,15 @@ fn test_apply_text_indent_rejects_invalid_consumer_grammar() {
 
     for value in ["auto", "thin", "min-content", "fit-content(10px)", "infpx", "NaNpx"] {
         assert!(!apply_property_value(&mut style, "text-indent", value));
-        assert_eq!(style.text_indent, previous, "{} should not overwrite", value);
+        assert_eq!(
+            style.text_indent.length, previous.length,
+            "{} should not overwrite",
+            value
+        );
     }
 
     assert!(apply_property_value(&mut style, "text-indent", "-2em"));
-    assert_eq!(style.text_indent, LengthValue::Em(-2.0));
+    assert_eq!(style.text_indent.length, LengthValue::Em(-2.0));
 }
 
 // ── text-decoration-inset（R1607，CSS Text Decoration 4 §2.4）────────────
@@ -1841,10 +1845,10 @@ fn test_apply_text_overflow_string() {
 /// 测试 text-indent 继承
 fn test_inherit_text_indent() {
     let mut parent = ComputedStyle::default();
-    parent.text_indent = LengthValue::Em(2.0);
+    parent.text_indent.length = LengthValue::Em(2.0);
     let mut child = ComputedStyle::default();
     assert!(inherit_property(&parent, &mut child, "text-indent"));
-    assert_eq!(child.text_indent, LengthValue::Em(2.0));
+    assert_eq!(child.text_indent.length, LengthValue::Em(2.0));
 }
 
 #[test]

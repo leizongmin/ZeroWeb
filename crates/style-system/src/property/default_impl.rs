@@ -161,7 +161,7 @@ impl Default for ComputedStyle {
             hyphenate_character: HyphenateCharacterValue::Auto,
             text_autospace: TextAutospaceValue::NoAutospace,
             line_break: LineBreakValue::Auto,
-            text_indent: LengthValue::Px(0.0),
+            text_indent: TextIndentValue::default(),
             resize: ResizeValue::None,
             margin_trim: MarginTrimValue::NONE,
 

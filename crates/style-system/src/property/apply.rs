@@ -1900,11 +1900,21 @@ pub fn apply_property_value_with_quirks(
             }
         }
         "text-indent" => {
-            if let Some(v) = parse_length_fn(value) {
-                if text_indent_length_is_valid(value, &v) {
-                    style.text_indent = v;
-                    return true;
-                }
+            // k38364：关键字槽存形（`<length-percentage> && hanging? &&
+            // each-line?`，css-text-3 §text-indent）——split_text_indent_keywords
+            // 单源剥离，core 段长度解析（quirks 口径保持）＋有效性门不变。
+            // 此前关键字形 parse_length_fn 拒收 store 原文、computed 槽无关键
+            // 字＝插值页关键字面全灭根因。
+            if let Some((core, hanging, each_line)) = split_text_indent_keywords(value)
+                && let Some(v) = parse_length_fn(&core)
+                && text_indent_length_is_valid(&core, &v)
+            {
+                style.text_indent = TextIndentValue {
+                    length: v,
+                    hanging,
+                    each_line,
+                };
+                return true;
             }
         }
         "table-layout" => {
@@ -3310,6 +3320,29 @@ fn outline_offset_length_is_valid(raw: &str, value: &LengthValue) -> bool {
         }
         _ => false,
     }
+}
+
+/// text-indent 关键字剥离（css-text-3 §text-indent：`hanging`/`each-line`
+/// 各至多一次、任意序；重复关键字整声明非法 None——首轮 census P2F 课
+///（`hanging 20% hanging` 落 core 被 parse_length_fn 尾随容忍误收）。返回
+///（长度段, hanging, each-line）；core 空（裸关键字）None。k38364 单源：
+/// apply 链存形臂 / engine 动画写达臂 / 插值端点剥关键同源消费。
+pub fn split_text_indent_keywords(value: &str) -> Option<(String, bool, bool)> {
+    let mut hanging = false;
+    let mut each_line = false;
+    let mut core = Vec::new();
+    for token in value.split_whitespace() {
+        match token.to_ascii_lowercase().as_str() {
+            "hanging" if !hanging => hanging = true,
+            "each-line" if !each_line => each_line = true,
+            "hanging" | "each-line" => return None,
+            _ => core.push(token),
+        }
+    }
+    if core.is_empty() {
+        return None;
+    }
+    Some((core.join(" "), hanging, each_line))
 }
 
 pub(crate) fn text_indent_length_is_valid(raw: &str, value: &LengthValue) -> bool {
@@ -5159,21 +5192,15 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         && v.split_whitespace()
             .any(|t| t.eq_ignore_ascii_case("hanging") || t.eq_ignore_ascii_case("each-line"))
     {
-        let mut hanging = false;
-        let mut each_line = false;
-        let mut core = Vec::new();
-        for token in v.split_whitespace() {
-            match token.to_ascii_lowercase().as_str() {
-                "hanging" if !hanging => hanging = true,
-                "each-line" if !each_line => each_line = true,
-                _ => core.push(token),
-            }
-        }
-        if core.is_empty() {
+        // k38364：剥离单源 [`split_text_indent_keywords`]（重复关键字 None 拒、
+        // 裸关键字 core 空 None 拒）——此前门内自剥容忍重复关键字落 core，core
+        // 复合形（`20% hanging`）再经 apply 臂二次剥落受理＝`hanging 20% hanging`
+        // 误 set（k38364 census P2F=1 定谳，text-indent-invalid 回归钉）。
+        let Some((core, _, _)) = split_text_indent_keywords(v) else {
             return false;
-        }
+        };
         let mut scratch = ComputedStyle::default();
-        return apply_property_value(&mut scratch, &prop, &core.join(" "));
+        return apply_property_value(&mut scratch, &prop, &core);
     }
     // transform-origin 写面文法门（css-transforms-1 §transform-origin-property）：
     // 单源 [`values::parse_transform_origin`]（apply 链槽位臂 / fold canonical 臂

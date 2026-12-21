@@ -26194,7 +26194,12 @@
             for (var _zwRp0k in (_zwRp0 || {})) {
               var _zwV0 = String(_zwRp0[_zwRp0k] || '').replace(/^\s+|\s+$/g, '').toLowerCase();
               if (_zwV0 === 'inherit' ||
-                  (_zwV0 === 'unset' && (_zwWaapiPropKebab(_zwRp0k) === 'font-variation-settings' || _zwWaapiPropKebab(_zwRp0k) === 'font-size'))) { _zwHasInh = true; break; }
+                  (_zwV0 === 'unset' && (_zwWaapiPropKebab(_zwRp0k) === 'font-variation-settings' || _zwWaapiPropKebab(_zwRp0k) === 'font-size' ||
+                  // 刀k38364（wptfyi-css，2026-12-21）：+text-indent（css-text-3
+                  // #text-indent-property Inherited: yes；页形 unset→20px 期望父值
+                  // 70px 起点连续，WAAPI 残 5F got 0px＝initial 回落）——k331/k334
+                  // 同形第三例，扩面条件收窄零触及非 unset 端点。
+                  _zwWaapiPropKebab(_zwRp0k) === 'text-indent'))) { _zwHasInh = true; break; }
             }
           }
           if (_zwHasInh) {
@@ -26226,7 +26231,7 @@
                 for (var _zwRprop in _zwRp) {
                   var _zwVr = String(_zwRp[_zwRprop] || '').replace(/^\s+|\s+$/g, '').toLowerCase();
                   if (_zwVr === 'inherit' ||
-                      (_zwVr === 'unset' && (_zwWaapiPropKebab(_zwRprop) === 'font-variation-settings' || _zwWaapiPropKebab(_zwRprop) === 'font-size'))) {
+                      (_zwVr === 'unset' && (_zwWaapiPropKebab(_zwRprop) === 'font-variation-settings' || _zwWaapiPropKebab(_zwRprop) === 'font-size' || _zwWaapiPropKebab(_zwRprop) === 'text-indent'))) {
                     var _zwPv = '';
                     try {
                       _zwPv = _zwPsel

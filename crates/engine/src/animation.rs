@@ -69,7 +69,7 @@ use zero_style_system::{
         BorderImageOutsetComputedComponent, BorderImageOutsetComputedValue, BorderImageRepeatComputedMode,
         BorderImageRepeatComputedValue, BorderImageSliceComputedComponent, BorderImageSliceComputedValue,
         BorderImageWidthComputedComponent, BorderImageWidthComputedValue, ColumnCountComputedValue,
-        ColumnHeightComputedValue, ColumnWidthComputedValue, ColumnWrapComputedValue, ZIndexValue,
+        ColumnHeightComputedValue, ColumnWidthComputedValue, ColumnWrapComputedValue, TextIndentValue, ZIndexValue,
     },
 };
 // 刀k338 face2d：offset-position 关键字轴分量解析/写回委托（与静态声明臂同
@@ -3227,8 +3227,11 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         | "flex-basis"
         // k233：text-indent 进 LP 逐 token 门（computed 保形属性 %/calc 串捕获形
         // 可解析——页锚 calc-interpolation 0%→100px 过渡通道；求值端走
-        // [`interpolate_text_indent_lp`] % 轴混合形，宽松臂 :1786 委托同体）。
-        | "text-indent" => interpolate_lp_token_strict(from, to, t),
+        // [`interpolate_text_indent_lp`] % 轴混合形，宽松臂委托同体）。
+        // k38364：consult 门同委托（关键字集合相等才可插值、None＝非可插值对
+        // 不启动过渡——css-transitions-1 §starting-of-transitions；% 轴/% 域
+        // 单 token 语义与 LP 逐 token 门同族）。
+        | "text-indent" => interpolate_text_indent_lp(from, to, t),
         // 刀 TOL-INTERP（wptfyi-css，2026-12-14）：fit-tolerance/flow-tolerance
         // 可过渡登记（css-grid-3 tentative §placement-tolerance，by computed
         // value）——单值 LP 臂 [`interpolate_tolerance_lp`]（[0,∞) 值域钳 0 纯
@@ -4836,13 +4839,28 @@ pub(crate) fn parse_lp_anim_value(value: &str) -> Option<LengthValue> {
 /// 'calc(0% + -25px)' 锚；gCS calc(0% + 0px)→'0%' 零项折叠已有，D15）；纯 px
 /// 对维持 format_px_num（em 端点 parse 期折叠，期望侧 gCS('0em')='0px' 收敛）。
 /// t=0 且 % 轴涉入回 from verbatim（'0%' 期望形）；端点不可解析 None 离散。
+/// k38364：关键字槽面（hanging/each-line 各至多一次、任意序）——两端关键字
+/// 集合相等才插值（css-text-3 §text-indent：集合不等＝离散对）；相等时 core
+/// 段 lerp＋关键字 canonical 尾（'15px hanging'、'-15px hanging each-line'，
+/// 文法声明序 hanging 前 each-line 后）。
 fn interpolate_text_indent_lp(from: &str, to: &str, t: f64) -> Option<String> {
-    let axis = from.contains('%') || to.contains('%') || from.contains("calc(") || to.contains("calc(");
+    let (fcore, fh, fel) = zero_style_system::property::apply::split_text_indent_keywords(from)?;
+    let (tcore, th, tel) = zero_style_system::property::apply::split_text_indent_keywords(to)?;
+    if (fh, fel) != (th, tel) {
+        return None;
+    }
+    let suffix = TextIndentValue {
+        length: LengthValue::Px(0.0),
+        hanging: fh,
+        each_line: fel,
+    }
+    .keyword_suffix();
+    let axis = fcore.contains('%') || tcore.contains('%') || fcore.contains("calc(") || tcore.contains("calc(");
     if axis && t == 0.0 {
         return Some(from.to_string());
     }
-    let (fpx, fpc) = parse_lp_terms(from)?;
-    let (tpx, tpc) = parse_lp_terms(to)?;
+    let (fpx, fpc) = parse_lp_terms(&fcore)?;
+    let (tpx, tpc) = parse_lp_terms(&tcore)?;
     if !fpx.is_finite() || !tpx.is_finite() || !fpc.is_finite() || !tpc.is_finite() {
         return None;
     }
@@ -4855,9 +4873,9 @@ fn interpolate_text_indent_lp(from: &str, to: &str, t: f64) -> Option<String> {
         } else {
             format!(" + {}px", js_trim_num(px))
         };
-        format!("calc({}%{})", js_trim_num(pct), px_seg)
+        format!("calc({}%{}){}", js_trim_num(pct), px_seg, suffix)
     } else {
-        format_px_num(px)
+        format!("{}{}", format_px_num(px), suffix)
     })
 }
 
@@ -8548,16 +8566,25 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         }
         "text-indent" => {
             // k233：动画值回写扩 %/calc 混合形（LengthValue::Percentage/Calc 槽，
-            // 静态 decl 通道 D14 往返同形；关键字域不入——动画值恒数值形，解析
-            // 失败保级联值原语义）。k233b：parse_length 数学臂只受理 min/max 形
-            //（纯 calc 在 types.rs 数学臂显式 return None）——插值输出
-            // calc(0% + 50px) 形落 None → canonicalize ser1==ser0 → underlying
-            // 回显（text-indent transitions F 簇）。解析走共享
-            // [`parse_lp_anim_value`]（k233c 提取，inset 臂同体）。
-            if let Some(v @ (LengthValue::Px(_) | LengthValue::Percentage(_) | LengthValue::Calc(_))) =
-                parse_lp_anim_value(value)
+            // 静态 decl 通道 D14 往返同形）。k233b：parse_length 数学臂只受理
+            // min/max 形（纯 calc 在 types.rs 数学臂显式 return None）——插值
+            // 输出 calc(0% + 50px) 形落 None → canonicalize ser1==ser0 →
+            // underlying 回显（text-indent transitions F 簇）。解析走共享
+            // [`parse_lp_anim_value`]（k233c 提取，inset 臂同体）。k38364：
+            // 关键字槽存形（`<length-percentage> && hanging? && each-line?`）
+            // ——插值输出 '15px hanging' 组合形 split_text_indent_keywords
+            // 剥离后 core 走 parse_lp_anim_value（关键字域随槽入存，解析失败
+            // 保级联值原语义）。
+            if let Some((core, hanging, each_line)) =
+                zero_style_system::property::apply::split_text_indent_keywords(value)
+                && let Some(v @ (LengthValue::Px(_) | LengthValue::Percentage(_) | LengthValue::Calc(_))) =
+                    parse_lp_anim_value(&core)
             {
-                style.text_indent = v;
+                style.text_indent = TextIndentValue {
+                    length: v,
+                    hanging,
+                    each_line,
+                };
             }
         }
         // css-gaps 刀 B：rule-width/rule-color 列表动画值回写（CSS Animations/WAAPI
@@ -15272,12 +15299,75 @@ mod tests {
             .expect("混合 op 合成链应产出 transform-origin");
         assert_eq!(v2.value, "150.00px 150.00px 50.00px");
     }
+
+    // ── 刀 k38364：text-indent 关键字槽插值（css-text-3 §text-indent）────
+    // 期望表取 text-indent-interpolation.html 上游期望列（CSS Transitions
+    // 通道权威行）：同集连续 lerp＋canonical 序；集不等/缺集离散。
+
+    /// 同关键字集（声明序不同）：core lerp＋canonical 尾 `hanging each-line`。
+    #[test]
+    fn k38364_same_keyword_set_lerps_with_canonical_suffix() {
+        // format_px_num 两位小数形（tick 原始输出；gCS canonicalize 层收
+        // 整数形——写达臂 parse→存→串化往返，插值页 expected 同管线恒等）。
+        assert_eq!(
+            interpolate_text_indent_lp("0px hanging", "50px hanging", -0.3),
+            Some("-15.00px hanging".to_string())
+        );
+        assert_eq!(
+            interpolate_text_indent_lp("0px hanging", "50px hanging", 0.0),
+            Some("0.00px hanging".to_string())
+        );
+        assert_eq!(
+            interpolate_text_indent_lp("0px hanging", "50px hanging", 0.3),
+            Some("15.00px hanging".to_string())
+        );
+        // 声明序不同、集合相同 → 插值 + 文法声明序 canonical 尾。
+        assert_eq!(
+            interpolate_text_indent_lp("0px hanging each-line", "50px each-line hanging", 0.3),
+            Some("15.00px hanging each-line".to_string())
+        );
+    }
+
+    /// 集合不等 / 单侧带关键字：None 离散（调用方 ≥0.5→to 回落）。
+    #[test]
+    fn k38364_mismatched_keyword_sets_discrete() {
+        assert_eq!(interpolate_text_indent_lp("0px each-line", "50px hanging", 0.3), None);
+        assert_eq!(interpolate_text_indent_lp("0px", "50px each-line hanging", 0.3), None);
+        // 纯长度对不触关键字面（既有绿键回归防线；format_px_num 原始形）。
+        assert_eq!(
+            interpolate_text_indent_lp("0px", "50px", 0.3),
+            Some("15.00px".to_string())
+        );
+        assert_eq!(
+            interpolate_text_indent_lp("0px", "50px", 0.0),
+            Some("0.00px".to_string())
+        );
+    }
+
+    /// 写达臂：组合形 `15px hanging` 剥关键字后 core 走 parse_lp_anim_value
+    /// 存 TextIndentValue（LengthValue 槽）；畸形 core 保级联值。
+    #[test]
+    fn k38364_write_back_keyword_form() {
+        let mut style = ComputedStyle::default();
+        apply_single_property("text-indent", "15px hanging", &mut style);
+        assert_eq!(style.text_indent.length, LengthValue::Px(15.0));
+        assert!(style.text_indent.hanging);
+        assert!(!style.text_indent.each_line);
+        apply_single_property("text-indent", "0", &mut style);
+        assert_eq!(style.text_indent.length, LengthValue::Px(0.0));
+        assert!(!style.text_indent.hanging);
+        // 重复关键字整声明非法（css-text-3 各至多一次）——单源 split None。
+        apply_single_property("text-indent", "hanging 20% hanging", &mut style);
+        assert_eq!(style.text_indent.length, LengthValue::Px(0.0));
+        assert!(!style.text_indent.hanging);
+    }
+
+    // ── 刀 STRETCH-FUNC (k376)：stretch() 内参插值钉测 ──────────────────────
+    // 期望形取 css-sizing/animation/stretch-function-interpolation.html 语料锚
+    //（混合对 % 项先序/零项恒保留 'calc(0% + 100px)'/'calc(20% + 0px)'；纯 px/
+    // % 对单 term 形；负 px 外推 " - Npx" 减号形；单侧 stretch 对 None 离散）。
 }
 
-// ── 刀 STRETCH-FUNC (k376)：stretch() 内参插值钉测 ──────────────────────
-// 期望形取 css-sizing/animation/stretch-function-interpolation.html 语料锚
-//（混合对 % 项先序/零项恒保留 'calc(0% + 100px)'/'calc(20% + 0px)'；纯 px/
-// % 对单 term 形；负 px 外推 " - Npx" 减号形；单侧 stretch 对 None 离散）。
 #[cfg(test)]
 mod k376_stretch_interp_tests {
     use super::interpolate_stretch_func;
