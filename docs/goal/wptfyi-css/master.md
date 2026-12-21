@@ -5,6 +5,13 @@
 >   1. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 > - **原优先事项 1「回退止血」已闭合（12-19 落地，12-21 HEAD 复验销账）**：回退 −1,038＝CI 机器慢化 90s 页预算截断（995fe891d 归因，非引擎回归），止血刀 `e3f1ca2ae` 三分片 `script_timeout: 600s` 已落库——**watch：12-26 周报核对三页 n 恢复满额**（color-hsl 3,753 满额位）；真回归 −9＝⑭ c95de2fda 引入，R6940-43 四刀治愈，12-21 HEAD solo 复验三页态与刀收账逐位恒等（pos16 13P/5F・through-absolute 5P/1F・spanner 2P/0F，k38357）。
 
+**2026-12-21 10:0x · k38359 勘形轮＝css-text 385 页池全量 census 基线＋失败域聚类＋插值刀计划（无码刀，证据轮）**
+
+- **基线**：census 385 页 4 分钟跑完（bin `1638adc4`＝k38358 落库态 HEAD 复用，test-guard 包裹），Pass 2,732 / Fail 2,217，Fail 页 170/385；页单与证据在 `.acceptance/wptfyi-css/k38359/`（text-pages.txt grep testharness 字样过滤 support/tools）。
+- **失败域聚类**：①**插值域 ~630F**（animations/：tab-size 150・text-indent 137+54・text-align-last 96・hyphenate-limit-chars 80×2・letter-spacing 46・text-justify 23・hyphen-no 20）②i18n line-break 4 页各 51F＝CJ 严格断行规则表 ③text-transform 189F（math-auto 112・full-size-kana 58）④white-space 195F（intrinsic-size 92・shorthand 84）。
+- **插值域三类根因形态**（取证定谳）：①tab-size「from neutral」键全 at 点 echo 静态值＝neutral 端点无插值通道（k38358 perspective 写达臂同款三件套缺）②text-indent 关键字槽（`hanging`/`each-line`）形对全灭＋to 侧加关键字形 at≥0.5 期望 to verbatim＝length-percentage＋关键字槽复合插值缺臂③hyphenate-limit-chars 整数三元组（`5 1 2→17 5 10`）got 恒终值 echo＝无 strict 臂无写达臂。三类全走 k38358 三件套模板（registry 登记＋strict 臂＋apply_single_property 写达臂）。
+- **刀计划（下轮）**：刀 1 tab-size（`<length>|<number>` 混合插值＋neutral 端点）＋刀 2 text-indent（length-percentage 主体＋关键字槽失配离散 ≥0.5→to）＋刀 3 hyphenate-limit-chars（整数三元组逐槽＋auto 槽离散）＋刀 4 letter-spacing/text-justify/text-align-last（单值/关键字离散面）。预期池 630F 中收割 ~400-500F。i18n 断行规则表/text-transform/white-space 域非插值域，另行归域。
+
 **2026-12-21 09:3x · 刀 k38358 收账＝css-transforms 3D 插值全链（scale3d 存形・perspective 写达臂・rotate 恒等端点/轴形保真・列表 spec 序・端点 verbatim・函数面 <1px 钳制）＝census8 112 页双臂 F2P=1047 P2F=8 NET=+1039・P2F 全挂账＝commit **8fad63e75**（本笔推送）**
 
 - **勘形与 oracle 机制定谳**：interpolation-testcommon.js 的 expected＝参考元素 gCS＝我方静态串化通道对期望字面量的产出（自指）——tick 输出必须与参考元素同管线才文本恒等；parsing-computed 页硬编码 Chrome 期望。CT/CSSA/WA 三咨询通道共享写达臂（AnimationClock::apply_to_computed_style→apply_single_property），缺写达臂＝三通道全灭（perspective +156P 勘形根因：registry 补名只接通启动，插值产出静默丢弃后 canonicalize apply+串化往返 ser1==ser0 恒 echo 静态值）。
