@@ -5,7 +5,15 @@
 >   1. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 > - **原优先事项 1「回退止血」已闭合（12-19 落地，12-21 HEAD 复验销账）**：回退 −1,038＝CI 机器慢化 90s 页预算截断（995fe891d 归因，非引擎回归），止血刀 `e3f1ca2ae` 三分片 `script_timeout: 600s` 已落库——**watch：12-26 周报核对三页 n 恢复满额**（color-hsl 3,753 满额位）；真回归 −9＝⑭ c95de2fda 引入，R6940-43 四刀治愈，12-21 HEAD solo 复验三页态与刀收账逐位恒等（pos16 13P/5F・through-absolute 5P/1F・spanner 2P/0F，k38357）。
 
-**2026-12-21 13:0x · 刀 k38363 收账＝line-break 档位行首禁断接线（css-text i18n strict/normal 禁则刀）＝i18n 197 页 F2P=300 P2F=0・385 页全池组合态 F2P=612 P2F=0＝commit **3a8eebcf3**（本笔推送）**
+**2026-12-21 13:1x · 刀 k38359-2 收账＝hyphenate-limit-chars 槽形插值全链（css-text-4 §5.4 [auto|<integer>]{1,3} 三处勘形）＝双插值页 28P/68F→94P/2F・computed 5P/6F→11P/0F 净 +138P 零 P2F＝commit **cfd040bbb**（本笔推送）**
+
+- **勘形（computed.html 11 行＋插值语料 24 点合勘定谳）**：①gCS 声明通道＝声明形回显＋右向左相邻去重（`"5"`→`"5"` 缺失槽 absent 不 pad、`"auto auto auto"`→`"auto"`、`"auto 2 2"`→`"auto 2"`、`"-1 -1 -2"` 全保留停于槽3）——首版 pad 丢尾形被 computed 页 11 行判死；②tick 动画通道＝端点 pad 3 槽（缺失→auto）逐槽 lerp 后同一去重产串，动画值恒 canonical 展开形（`[5]→[17] at(1)` 产 `"17 auto"`）——Chrome 声明/动画双通道分立实证；③`"2 0 0"`→`"2 0"`/`"auto 0"`＝右向左去重非「尾零丢弃」（`"-1 -1 -2"` 反证停于槽3）。
+- **刀（4 文件 +165/−55）**：types.rs 槽形 `Integers(Vec<Option<i64>>)`（Vec 长＝声明槽数，None=auto 槽与 absent 分立）＋公开 `hyphenate_limit_slots_to_css` 单一真相源（gCS 臂/tick 臂共用）；parse.rs `[auto|<integer>]{1,3}` 槽形＋calc 圆整保留＋钉测 3 组；animation.rs strict 臂槽级 lerp（跨槽 auto↔integer＝离散）＋端点 pad。
+- **验证**：solo 四页（base' b761d9f2c 双样本恒等刀1face 态、face 双样本稳定）双插值页 28P/68F→94P/2F・computed 11P/0F・valid/invalid/calc-rounds base 对照恒等；census 385 页 F2P=438 P2F=0——四页主账 +138 实证收编，i18n 306 键＋shape 93 键＝同窗 k38363 inline WIP bin 代际毒化账剔除（其落库 5f219764b 自收账 F2P=300 互证，face 复测双样本 51F 定谳瞬态）；mt5 全量门禁 32 套唯一红 neighbor_forms_unaffected 在账恒等（:49/:62/:70 同形）零新增；fmt/clippy 双 crate 零红。证据 `.acceptance/wptfyi-css/k38359/`（NOTES.md 含 census 拆账定谳＋stash 仲裁件）。
+- **挂账**：①插值页 at(1) 端点 4F（双页×CT/CT-all）＝transition 完成态 overlay 移除读声明串化 vs Chrome 动画值展开形——transition 生命周期 fill 语义（非插值臂）；②valid 页 specified canonical 4F（预存）＝CSSOM specified 直存直回显，收刀面＝shim `_zwNormalizeDeclValue` hyphenate 分支＋Rust 回调（k168 container 3 触点同款）；③WA tab-size unset 5F 刀1 挂账延续。
+- **运维教训**：共享树 census 构建窗吸收 peer 在飞 WIP（bin 代际毒化）——census bin 必须记构建时 git status 快照；`git stash push` 无路径限定卷走 peer WIP（从 stash checkout 拆文件救回，stash 留置 peer 旧态终版已入 3a8eebcf3 旧无价值可清）。
+
+**2026-12-21 13:0x · 刀 k38363 收账＝line-break 档位行首禁断接线（css-text i18n strict/normal 禁则刀）＝i18n 197 页 F2P=300 P2F=0・385 页全池组合态 F2P=612 P2F=0＝commit **5f219764b**（本笔推送）**
 
 - **勘形**：k38359 池 i18n line-break 页族 52 Fail 页 540F 全页 P=0——line-break 属性解析/gCS 在而布局断行未消费（R646 系只做过 BA/GL/ZW 后断类，前禁断类整面缺失）。五条禁断规则由页矩阵反推：cj strict 51（小假名起始符/长音/半角系，语言无关）・in 5＋iteration 6＝normal 档（loose 放行）・hyphens 2＝strict・po/cpm/pr＝lang 门（刀 B）。
 - **刀（layout-engine 4 文件 +198/−9）**：IFC `line_break` 字段＋styles 填值注入（Path B 回落 Auto）＋CJK 子分词臂三态粘合（后继命中挂起粘入・本字符命中前导在挂继续粘・否则 flush 独立）＝禁断对两端同词元对内无断点，advance 无注入；strict/normal 两张字符表（53/11，语料 charlist 全集）＋kill-switch `ZW_LB_GRADE_FORBID`。粘合首版只做后继侧被钉测拆穿（禁断字符下轮独立分词），三态补前导挂起后全绿。
