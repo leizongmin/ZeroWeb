@@ -26483,8 +26483,19 @@
           // text_align_last_to_css 串化＋transition_registry AD discrete 登记臂
           //（css-text-3 #text-align-last-property animation type: discrete）。
           // https://www.w3.org/TR/css-text-3/#text-align-last-property
+          // 刀k38375（wptfyi-css，2026-12-22）：letter-spacing/word-spacing 裸
+          // 'normal' 端点豁免——③ 门对 normal↔{10px,20px} 端点对置 unsafe 不注册
+          //（letter/word-spacing-interpolation 页 WAAPI 残 6F/5F 全 t got 恒
+          // underlying '30px'＝门独病法证形，ZW-BOUNDARY-SPEC 全 30 注册零
+          // normal 对直证；CA/CT 同端点组真插值全 Pass＝引擎链无恙，
+          // k329/k331/k338/k372/TOL-INTERP/k38374 同形）。引擎链在位：tick 臂
+          // interpolate_spacing_lp（normal≡0px 零点，letter-spacing 零点输出
+          // canonical 'normal'，css-text-3 §letter-spacing/word-spacing）＋apply
+          // 写臂 normal 施值臂（Px(0)+旗标置位）＋canonicalize 往返
+          // letter_spacing_to_css 串化。
+          // https://drafts.csswg.org/css-text-3/#letter-spacing-property
           if ((/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
-               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order|fit-tolerance|flow-tolerance|text-align-last)$/.test(_zwWaapiPropKebab(_zgk)) ||
+               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order|fit-tolerance|flow-tolerance|text-align-last|letter-spacing|word-spacing)$/.test(_zwWaapiPropKebab(_zgk)) ||
                  (/^(width|height|min-width|max-width|min-height|max-height)$/.test(_zwWaapiPropKebab(_zgk)) &&
                   /^(auto|fit-content|min-content|max-content|stretch|none)$/.test(_zgvT))))) {
             _zwUnsafe = true; break;
@@ -26690,7 +26701,13 @@
                   // #text-indent-property Inherited: yes；页形 unset→20px 期望父值
                   // 70px 起点连续，WAAPI 残 5F got 0px＝initial 回落）——k331/k334
                   // 同形第三例，扩面条件收窄零触及非 unset 端点。
-                  _zwWaapiPropKebab(_zwRp0k) === 'text-indent'))) { _zwHasInh = true; break; }
+                  _zwWaapiPropKebab(_zwRp0k) === 'text-indent' ||
+                  // 刀k38375（wptfyi-css，2026-12-22）：+letter-spacing/+word-spacing
+                  //（css-text-3 §letter-spacing-property/§word-spacing-property
+                  // Inherited: yes；页形 unset→20px 期望父值 2px 起点连续 lerp(2,20)，
+                  // WAAPI 残 5F got lerp(0,20) 表＝initial(normal 零点) 回落直证）
+                  // ——k331/k334/k38364 同形第四例，扩面条件收窄零触及非 unset 端点。
+                  _zwWaapiPropKebab(_zwRp0k) === 'letter-spacing' || _zwWaapiPropKebab(_zwRp0k) === 'word-spacing'))) { _zwHasInh = true; break; }
             }
           }
           if (_zwHasInh) {
@@ -26722,7 +26739,12 @@
                 for (var _zwRprop in _zwRp) {
                   var _zwVr = String(_zwRp[_zwRprop] || '').replace(/^\s+|\s+$/g, '').toLowerCase();
                   if (_zwVr === 'inherit' ||
-                      (_zwVr === 'unset' && (_zwWaapiPropKebab(_zwRprop) === 'font-variation-settings' || _zwWaapiPropKebab(_zwRprop) === 'font-size' || _zwWaapiPropKebab(_zwRprop) === 'text-indent'))) {
+                      (_zwVr === 'unset' && (_zwWaapiPropKebab(_zwRprop) === 'font-variation-settings' || _zwWaapiPropKebab(_zwRprop) === 'font-size' || _zwWaapiPropKebab(_zwRprop) === 'text-indent' ||
+                      // 刀k38375（wptfyi-css，2026-12-22）：展开段 unset 名单同步
+                      // +letter-spacing/+word-spacing（检测段/展开段双段同面——
+                      // 单改检测段致 _zwHasInh 命中而展开段不替值＝REG 端点恒
+                      // 'unset' 原串，k331/k334/k38364 同形第四例）。
+                      _zwWaapiPropKebab(_zwRprop) === 'letter-spacing' || _zwWaapiPropKebab(_zwRprop) === 'word-spacing'))) {
                     var _zwPv = '';
                     try {
                       _zwPv = _zwPsel

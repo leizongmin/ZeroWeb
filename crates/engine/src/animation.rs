@@ -865,6 +865,59 @@ pub(crate) fn compose_animation_value(
             (Some(up), Some(vp)) => format!("{}px", format_interp_num(up + vp)),
             _ => animated.to_string(),
         },
+        // 刀 k38375（wptfyi-css，2026-12-22）：letter-spacing/word-spacing 纯
+        // px 加法（web-animations-1 §5.4.4 addition；css-text-3 §letter-spacing-
+        // property/§word-spacing-property `<length>` 值域，normal ≡ 0px 等价）。
+        // 非纯 px 端点（em/%/calc/normal 字面）任一侧拒 → animated 原样（
+        // §5.4.4 不可加回落动画值）。探测锚 letter/word-spacing-composition
+        // CA 线 got=lerp(addFrom,addTo,t) 缺 underlying（add 被当 replace
+        // 求值＝compose 臂缺失直证）。
+        "letter-spacing" | "word-spacing" => match (parse_px_strict(u), parse_px_strict(animated)) {
+            (Some(up), Some(vp)) => format!("{}px", format_interp_num(up + vp)),
+            _ => animated.to_string(),
+        },
+        // 刀 k38375：text-indent LP 逐 term 加法＋关键字槽匹配门（css-text-3
+        // §text-indent-property；web-animations-1 §5.4.4 addition）——关键字集
+        //（hanging/each-line）恒等才可加，不匹配回落 animated 原样（§5.4.4
+        // 不可加回落）。% 项非零产 interpolate_text_indent_lp 同款 % 先序
+        // calc 串形（oracle `calc(100% + 50px)` 空格形、负项减号形）＋
+        // keyword_suffix canonical 尾单源；纯 px 对产 "Npx" 形。探测锚
+        // text-indent-composition 块 1（underlying 100% add 50px→150px）got
+        // 恒缺 100% 项。均匀 add 域（全帧同 op）数学等价性：帧间 lerp 与
+        // U⊕ 合成顺序无关（% /px 通道独立线性）。
+        "text-indent" => {
+            let Some((ucore, uh, uel)) = zero_style_system::property::apply::split_text_indent_keywords(u) else {
+                return animated.to_string();
+            };
+            let Some((vcore, vh, vel)) = zero_style_system::property::apply::split_text_indent_keywords(animated)
+            else {
+                return animated.to_string();
+            };
+            if (uh, uel) != (vh, vel) {
+                return animated.to_string();
+            }
+            let (Some((upx, upc)), Some((vpx, vpc))) = (parse_lp_terms(ucore.trim()), parse_lp_terms(vcore.trim()))
+            else {
+                return animated.to_string();
+            };
+            let (px, pct) = (upx + vpx, upc + vpc);
+            let suffix = TextIndentValue {
+                length: LengthValue::Px(0.0),
+                hanging: uh,
+                each_line: uel,
+            }
+            .keyword_suffix();
+            if pct != 0.0 {
+                let px_seg = if px < 0.0 {
+                    format!(" - {}px", js_trim_num(-px))
+                } else {
+                    format!(" + {}px", js_trim_num(px))
+                };
+                format!("calc({}%{}){}", js_trim_num(pct), px_seg, suffix)
+            } else {
+                format!("{}{}", format_px_num(px), suffix)
+            }
+        }
         // fame2b：sizing 六长手逐 term 加法（web-animations-1 §5.4.4 addition，
         // css-sizing-3 各 propdef <length-percentage>）：px/% 双 term 独立相加，
         // 规范形串化（[`render_lp_terms`]）。任一侧不可解析（auto/none/min-content
@@ -1552,8 +1605,6 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         | "padding-right"
         | "padding-bottom"
         | "padding-left"
-        | "letter-spacing"
-        | "word-spacing"
         | "column-gap"
         | "border-top-left-radius"
         | "border-top-right-radius"
@@ -1585,6 +1636,16 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
                 None => from.to_string(),
             }
         }
+        // 刀 k38375（wptfyi-css，2026-12-22）：letter-spacing/word-spacing 端点
+        // 插值（css-text-3 §letter-spacing-property/§word-spacing-property
+        // `<length>` 值域，`normal` ≡ 0px 等价参与插值）——CA/WA 车道与
+        // strict 臂（CT consult）同函数零漂移；em/%/calc 端点 None 回落
+        // 既有离散翻转（css-values-4 §8.5.6 ≥0.5 → to）。
+        "letter-spacing" | "word-spacing" => match interpolate_spacing_lp(property, from, to, t) {
+            Some(v) => v,
+            None if t >= 0.5 => to.to_string(),
+            None => from.to_string(),
+        },
         // k282：transform-origin 轴级插值前置——端点关键字归一（kw→槽值 %/px
         // 形，cssa/waapi keyframe 端点是声明原文）＋三分量 z 轴拆分（LP 严格
         // 插值器 2-token 上限外域）；端点解析失败回落 LP 严格既有语义（含离散
@@ -3204,8 +3265,6 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         | "padding-bottom"
         | "padding-left"
         | "font-size"
-        | "letter-spacing"
-        | "word-spacing"
         | "column-gap"
         | "border-top-left-radius"
         | "border-top-right-radius"
@@ -3232,6 +3291,18 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         // 不启动过渡——css-transitions-1 §starting-of-transitions；% 轴/% 域
         // 单 token 语义与 LP 逐 token 门同族）。
         | "text-indent" => interpolate_text_indent_lp(from, to, t),
+        // 刀 k38375（wptfyi-css，2026-12-22）：letter-spacing/word-spacing 端点
+        // 插值（css-text-3 §letter-spacing-property/§word-spacing-property
+        // `<length>` 值域，`normal` ≡ 0px 等价参与插值）——此前双名混入 LP
+        // 逐 token 门，`normal` 端点 parse_lp_terms 拒 → CT 登记拒恒终值、
+        // CA/WA 离散回落（letter-spacing-interpolation initial/normal 块
+        // 46F 根因 R1；gCS 通道 letter_spacing_to_css 已产 "normal"）。
+        // 零点产物 per-property canonical：letter-spacing → "normal"
+        //（gCS oracle 归一同形，at(0) expect 'normal'）、word-spacing 恒
+        // "Npx"（gCS 不归一，at(0) expect '0px'）。em/%/calc 端点 None =
+        // 非 animatable 对不启动过渡（css-transitions-1
+        // §starting-of-transitions）。
+        "letter-spacing" | "word-spacing" => interpolate_spacing_lp(property, from, to, t),
         // 刀 TOL-INTERP（wptfyi-css，2026-12-14）：fit-tolerance/flow-tolerance
         // 可过渡登记（css-grid-3 tentative §placement-tolerance，by computed
         // value）——单值 LP 臂 [`interpolate_tolerance_lp`]（[0,∞) 值域钳 0 纯
@@ -4630,6 +4701,34 @@ fn interpolate_transform_origin_axes(from: &str, to: &str, t: f64) -> Option<Str
 /// css-transitions-1 §starting-of-transitions）；纯 px token 对维持 `{:.2}px`
 /// 串形（strict px 臂既有输出，零回归），含 % token 走 [`render_lp_terms`]
 /// canonical 形。strict/Lenient 双臂共用（css-values-4 §8.5.6）。
+/// 刀 k38375（wptfyi-css，2026-12-22）：letter-spacing/word-spacing 端点插值
+/// 共享体（css-text-3 §letter-spacing-property/§word-spacing-property
+/// `<length>` 值域，`normal` ≡ 0px 等价参与插值——css-text-3 两属性 normal
+/// 与 0 在 layout 等价，gCS 通道 letter_spacing_to_css 归一同源）。strict
+/// 臂（CT consult 登记门）与 loose 臂（CA/WA tick）同函数零漂移。零点产物
+/// per-property canonical：letter-spacing → `"normal"`（gCS oracle 归一形，
+/// at(0) expect 'normal'）、word-spacing 恒 `"Npx"`（gCS 不归一，at(0) expect
+/// '0px'）——两属性零点串形异构，per-property 分形不得互串（P2F 防护）。
+/// em/%/calc 端点任一侧拒 → None 调用方回落（strict = CT 拒登记静态跳终值
+/// css-transitions-1 §starting-of-transitions；loose = 离散翻转）。
+fn interpolate_spacing_lp(property: &str, from: &str, to: &str, t: f64) -> Option<String> {
+    let parse = |s: &str| -> Option<f64> {
+        if s.eq_ignore_ascii_case("normal") {
+            Some(0.0)
+        } else {
+            parse_px_strict(s)
+        }
+    };
+    let f = parse(from)?;
+    let s = parse(to)?;
+    let v = lerp(f, s, t);
+    Some(if property.eq_ignore_ascii_case("letter-spacing") && v == 0.0 {
+        "normal".to_string()
+    } else {
+        format_px_num(v)
+    })
+}
+
 fn interpolate_lp_token_strict(from: &str, to: &str, t: f64) -> Option<String> {
     // k233：calc 内外层空白感知切分——'calc(50% - 25px)' 单 token 保形（原
     // split_whitespace 把 calc 内部空格拆散 → len>2 误拒，left calc 对全灭根因）。
@@ -6317,6 +6416,13 @@ impl AnimationClock {
                         "text-shadow"
                             | "box-shadow"
                             | "vertical-align"
+                            // 刀 k38375：css-text-3 三属性准入（web-animations-1
+                            // §5.4.4 addition；均匀 add 域）——letter/word-spacing
+                            // 纯 px 加法、text-indent LP 逐 term＋关键字槽匹配门，
+                            // [`compose_animation_value`] 同名臂承载/不可加回落。
+                            | "letter-spacing"
+                            | "word-spacing"
+                            | "text-indent"
                             | "mask-border-slice"
                             | "mask-border-width"
                             | "mask-border-outset"
@@ -8559,13 +8665,28 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
             }
         }
         "letter-spacing" => {
-            if let Some(px) = parse_px_strict(value) {
+            // 刀k38375（css-text-3 §letter-spacing）：`normal` 端点施值——canonicalize
+            // apply+串化往返的输入含 LP 臂零点输出 `"normal"`（R1），此前仅
+            // parse_px_strict 臂静默拒 → ser1==ser0 → None → 回落级联终值
+            //（letter-interp at(0) got 30px/20px 三通道同根因）。normal≡0px 布局
+            // 等价（gCS echo 面 [`letter_spacing_to_css`] 恒归一），旗标随静态
+            // decl 通道同语义置位。
+            // https://drafts.csswg.org/css-text-3/#letter-spacing-property
+            if value.eq_ignore_ascii_case("normal") {
+                style.letter_spacing = LengthValue::Px(0.0);
+                style.letter_spacing_normal = true;
+            } else if let Some(px) = parse_px_strict(value) {
                 style.letter_spacing = LengthValue::Px(px);
                 style.letter_spacing_normal = false;
             }
         }
         "word-spacing" => {
-            if let Some(px) = parse_px_strict(value) {
+            // 刀k38375（css-text-3 §word-spacing）：`normal` 端点≡0px（word-spacing
+            // 计算值无 normal 形，echo 恒 length→"0px"）。
+            // https://drafts.csswg.org/css-text-3/#word-spacing-property
+            if value.eq_ignore_ascii_case("normal") {
+                style.word_spacing = LengthValue::Px(0.0);
+            } else if let Some(px) = parse_px_strict(value) {
                 style.word_spacing = LengthValue::Px(px);
             }
         }
@@ -15365,6 +15486,117 @@ mod tests {
         apply_single_property("text-indent", "hanging 20% hanging", &mut style);
         assert_eq!(style.text_indent.length, LengthValue::Px(0.0));
         assert!(!style.text_indent.hanging);
+    }
+
+    // ── 刀 k38375（wptfyi-css，2026-12-22）：letter/word-spacing normal 端点
+    // LP 双臂 ＋ compose 三属性 add 臂钉测 ──
+
+    /// R1：LP 臂 `normal` 端点 ≡ 0px 参与插值；零点产物 per-property
+    /// canonical（letter-spacing → "normal"、word-spacing → "Npx"）。
+    #[test]
+    fn k38375_spacing_lp_normal_endpoint() {
+        // letter-spacing normal→10px：探针页 at(-0.3..) 期望线性＋零点
+        // 回 "normal"（gCS letter_spacing_to_css 归一同形）。
+        assert_eq!(
+            interpolate_spacing_lp("letter-spacing", "normal", "10px", 0.0),
+            Some("normal".to_string())
+        );
+        assert_eq!(
+            interpolate_spacing_lp("letter-spacing", "normal", "10px", 0.3),
+            Some("3.00px".to_string())
+        );
+        assert_eq!(
+            interpolate_spacing_lp("letter-spacing", "normal", "10px", -0.3),
+            Some("-3.00px".to_string())
+        );
+        // word-spacing 零点恒 "Npx" 形（gCS 不归一——at(0) expect '0px'，
+        // 串形不得与 letter-spacing 互串）。
+        assert_eq!(
+            interpolate_spacing_lp("word-spacing", "normal", "10px", 0.0),
+            Some("0.00px".to_string())
+        );
+        assert_eq!(
+            interpolate_spacing_lp("word-spacing", "normal", "10px", 0.3),
+            Some("3.00px".to_string())
+        );
+        // 非 normal 端点对照：px↔px 线性既有语义零漂移；中点 0 值经
+        // letter-spacing 零点 canonical 同归一（gCS oracle 形一致）。
+        assert_eq!(
+            interpolate_spacing_lp("letter-spacing", "-10px", "10px", 0.5),
+            Some("normal".to_string())
+        );
+        assert_eq!(
+            interpolate_spacing_lp("word-spacing", "-10px", "10px", 0.5),
+            Some("0.00px".to_string())
+        );
+        // em/%/calc 端点拒 → None（strict = CT 拒登记；loose = 离散翻转）。
+        assert_eq!(interpolate_spacing_lp("letter-spacing", "1em", "10px", 0.3), None);
+    }
+
+    /// R3：compose add 臂——letter/word-spacing 纯 px 加法（underlying 项
+    /// 不再丢失）；text-indent %/px 混合形 % 先序 calc 串形＋关键字槽匹配门。
+    #[test]
+    fn k38375_compose_spacing_add() {
+        // letter-spacing: 50px ⊕ 100px = 150px（探针页 at(0) expect 150px）。
+        assert_eq!(
+            compose_animation_value("letter-spacing", &AnimationCompositionValue::Add, Some("50px"), "100px"),
+            "150px"
+        );
+        // word-spacing 同构（探针页 expected "150px"）。
+        assert_eq!(
+            compose_animation_value("word-spacing", &AnimationCompositionValue::Add, Some("50px"), "100px"),
+            "150px"
+        );
+        // text-indent: 100% ⊕ 50px → calc(100% + 50px)（块 1 at(0) expect 形）。
+        assert_eq!(
+            compose_animation_value("text-indent", &AnimationCompositionValue::Add, Some("100%"), "50px"),
+            "calc(100% + 50px)"
+        );
+        // 纯 px 对（无 % 项）："250px" ⊕ "50px" = "300.00px"（format_px_num
+        // {:.2} 形同 text-indent LP 臂；harness roundNumbers 双侧归一收整数形）。
+        assert_eq!(
+            compose_animation_value("text-indent", &AnimationCompositionValue::Add, Some("250px"), "50px"),
+            "300.00px"
+        );
+        // 关键字槽：'100%' ⊕ '50px hanging'（U 无关键字）→ 不可加回落。
+        assert_eq!(
+            compose_animation_value(
+                "text-indent",
+                &AnimationCompositionValue::Add,
+                Some("100%"),
+                "50px hanging"
+            ),
+            "50px hanging"
+        );
+        // 不可解析端点回落 animated 原样（§5.4.4）。
+        assert_eq!(
+            compose_animation_value(
+                "letter-spacing",
+                &AnimationCompositionValue::Add,
+                Some("normal"),
+                "100px"
+            ),
+            "100px"
+        );
+    }
+
+    /// ①apply 写臂 `normal` 端点施值：canonicalize apply+串化往返面的输入
+    ///（R1 零点输出 "normal" 回流）——letter-spacing Px(0)+旗标置位（静态 decl
+    /// 通道同语义）、word-spacing Px(0)。px 值臂既有语义零漂移（旗标清位）。
+    #[test]
+    fn k38375_apply_spacing_normal_endpoint() {
+        let mut style = ComputedStyle::default();
+        // 预置非零值验证 normal 覆盖与 px 互斥分支。
+        apply_single_property("letter-spacing", "30px", &mut style);
+        assert_eq!(style.letter_spacing, LengthValue::Px(30.0));
+        assert!(!style.letter_spacing_normal);
+        apply_single_property("letter-spacing", "normal", &mut style);
+        assert_eq!(style.letter_spacing, LengthValue::Px(0.0));
+        assert!(style.letter_spacing_normal);
+        apply_single_property("word-spacing", "30px", &mut style);
+        assert_eq!(style.word_spacing, LengthValue::Px(30.0));
+        apply_single_property("word-spacing", "normal", &mut style);
+        assert_eq!(style.word_spacing, LengthValue::Px(0.0));
     }
 
     // ── 刀 STRETCH-FUNC (k376)：stretch() 内参插值钉测 ──────────────────────
