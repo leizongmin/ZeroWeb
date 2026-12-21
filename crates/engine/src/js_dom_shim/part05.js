@@ -26181,10 +26181,14 @@
     if (!_hasGcs) {
       return axis === 'left' ? r.x : r.y;
     }
-    if (_zwOffsetGcs(sel || null, handle || null, 'position') === 'fixed') {
-      // offsetParent null → 相对初始 containing block（viewport）。
-      return Math.round(axis === 'left' ? r.x : r.y);
-    }
+    // fixed 不再先行短路：offsetParent null（无 CB 建立者）才相对初始包含块
+    // （viewport）取 r.x；transform/perspective/filter/contain 祖先命中时
+    // offsetParent 非空（CSSOM View §offsetParent：fixed 的 offsetParent 可为
+    // CB 建立者），offsetLeft/Top 走下方 padding-edge 相对路径
+    // （css-grid-1 §9 abspos/positioned-grid-items-should-not-take-up-space-001
+    // 固定段 oracle：transformed grid 捕获 fixed，left:100 → offsetLeft 100 非
+    // 文档绝对 r.x）。walk 对 fixed 的 BODY 命中/耗尽臂恒返 null，不会误落
+    // canonical body fallback。
     var opWrap = _zwOffsetParentSel(sel, handle);
     if (!opWrap) return Math.round(axis === 'left' ? r.x : r.y);
     // offsetParent=canonical body（walk 命中 BODY 或耗尽回落）且 body 非定位：

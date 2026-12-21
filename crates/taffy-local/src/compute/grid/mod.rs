@@ -152,8 +152,19 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         }
     }
 
-    let get_child_styles_iter =
-        |node| tree.child_ids(node).map(|child_node: NodeId| tree.get_grid_child_style(child_node));
+    // 绝对定位子元素不是 grid item：不参与摆放、不创建隐式轨道
+    // （css-grid-1 §9 abspos/positioned-grid-items-should-not-create-implicit-tracks；
+    // display:none 子元素同理不占格）。轨道数估算迭代必须与下方
+    // in_flow_children_iter 同一过滤谓词，否则 abspos 子元素的 grid-column/row
+    // 定线会以幻影隐式轨道抬高 est→final counts，令 abspos「不存在线」解析
+    // （try_into_track_vec_index 越界返 None → padding-box 包含块回退）失效。
+    let get_child_styles_iter = |node| {
+        tree.child_ids(node)
+            .map(|child_node: NodeId| tree.get_grid_child_style(child_node))
+            .filter(|style| {
+                style.box_generation_mode() != BoxGenerationMode::None && style.position() != Position::Absolute
+            })
+    };
     let child_styles_iter = get_child_styles_iter(node);
 
     // 2. Resolve the explicit grid
