@@ -7702,8 +7702,16 @@
       set: function (v) {
         var _lcBrandK388 = v !== null && v !== undefined
           && typeof v === 'object' && v.__zwTtData !== undefined;
+        // 刀k495c：门扩 enforced||RO（k495 stage-2 同形——part03 iAH／part04
+        // innerHTML／part06 ccf 三臂已扩，本臂漏网＝RO 页 sink 整段跳过，探针 H
+        // 实证 0 违规＋createHTML spy 未触；sethtml-xml-document-sanitizer-
+        // report-only DOMParser 脸「expected 1 but got 0」根因）。enforced 门形
+        // 不变＝抛出脸域零漂移；非 TT 页两门恒假零变化。
+        // https://w3c.github.io/trusted-types/dist/spec/#the-report-only-policy
         if (!_lcBrandK388
-            && typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
+            && typeof globalThis.__zwTtEnforced === 'function'
+            && (globalThis.__zwTtEnforced()
+              || (typeof globalThis.__zwTtRoActive === 'function' && globalThis.__zwTtRoActive()))
             && typeof globalThis.__zwTtSinkValue === 'function') {
           v = String(globalThis.__zwTtSinkValue('TrustedHTML', v == null ? '' : v,
             'Element innerHTML'));

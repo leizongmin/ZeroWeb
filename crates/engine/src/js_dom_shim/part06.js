@@ -18803,7 +18803,26 @@
                   try { ln = String(c.localName || c.tagName || '').toLowerCase(); } catch (_eK124Ql) { ln = ''; }
                   ok = (ln === _tag);
                 } else {
-                  try { ok = !!(typeof c.matches === 'function' && c.matches(_q)); } catch (_eK124Qm) { ok = false; }
+                  // 刀k495c：#id 简形原生匹配——快照域 plain 子（k460s3Hb XML 臂
+                  // 解析产物等）无 matches 成员，旧委托「缺席从宽」恒 null＝
+                  // sethtml-xml-document-sanitizer-report-only ccf 两脸
+                  // 「fragment.querySelector('#xml-span') got null」根因（span 在
+                  // frag 内、查询失明；探针 K2：id 驻 _attrs 经 getAttribute 可读）。
+                  // 纯 `#id` 形按 getAttribute('id')/own id 直等（大小写敏感＝
+                  // CSS id 语义两世界同形）；其余选择器仍委托 matches 零漂移。
+                  // https://dom.spec.whatwg.org/#dom-parentnode-queryselector
+                  var _idmK495c = /^#([\w-]+)$/.exec(_q);
+                  if (_idmK495c) {
+                    var _cidK495c = '';
+                    try {
+                      _cidK495c = (typeof c.getAttribute === 'function')
+                        ? String(c.getAttribute('id') || '')
+                        : String(c.id != null ? c.id : '');
+                    } catch (_eK495cId) { _cidK495c = ''; }
+                    ok = (_cidK495c === _idmK495c[1]);
+                  } else {
+                    try { ok = !!(typeof c.matches === 'function' && c.matches(_q)); } catch (_eK124Qm) { ok = false; }
+                  }
                 }
                 if (ok) { _hit = c; return; }
                 _k124QsDfs(c);
@@ -18829,7 +18848,21 @@
                   try { ln = String(c.localName || c.tagName || '').toLowerCase(); } catch (_eK124Ql2) { ln = ''; }
                   ok = (ln === _tag);
                 } else {
-                  try { ok = !!(typeof c.matches === 'function' && c.matches(_q)); } catch (_eK124Qm2) { ok = false; }
+                  // 刀k495c：#id 简形原生匹配（querySelectorAll 同门——注记见上
+                  // _k124QsDfs 臂；快照域 plain 子无 matches，#id 恒空集同根因）。
+                  // https://dom.spec.whatwg.org/#dom-parentnode-queryselectorall
+                  var _idmK495c2 = /^#([\w-]+)$/.exec(_q);
+                  if (_idmK495c2) {
+                    var _cidK495c2 = '';
+                    try {
+                      _cidK495c2 = (typeof c.getAttribute === 'function')
+                        ? String(c.getAttribute('id') || '')
+                        : String(c.id != null ? c.id : '');
+                    } catch (_eK495cId2) { _cidK495c2 = ''; }
+                    ok = (_cidK495c2 === _idmK495c2[1]);
+                  } else {
+                    try { ok = !!(typeof c.matches === 'function' && c.matches(_q)); } catch (_eK124Qm2) { ok = false; }
+                  }
                 }
                 if (ok) _out.push(c);
                 _k124QsaDfs(c);
