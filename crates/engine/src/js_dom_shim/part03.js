@@ -25793,10 +25793,22 @@
         // 混合 op 帧族（composition 页 chain replace↔add）走 _zwMbMixed 帧级
         // composite 保形透传（k283 同形），引擎 ② 混合臂端点预合成消费。
         var _zwIsOp = _zp === 'offset-path';
-        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && !_zwIsOp && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
+        // 刀 k38362（wptfyi-css，2026-12-21）：transform 六属性入引擎合成分类——
+        // css-transforms-2 §15 逐属性加法（transform 列表拼接/accumulate 逐位、
+        // rotate 轴角、scale 逐轴乘、translate 逐槽、perspective m34 和+none=∞、
+        // perspective-origin axes，animation.rs 域门＋compose_animation_value 六
+        // 臂 k38361 已备）。shim 分类面此前不含 → _zwComposeAddKeyframes 白名单
+        // 拒（_zwAnimAddValues 不识别六属性返 null）→ unsafe 不登记 → WAAPI 组
+        // 合页族 443 键 got 恒 underlying（CSSA 同面同形＝引擎链无恙唯 shim 门
+        // 独病法证形，k283 同构）。混合 op 帧族（composition 页 chain replace↔add）
+        // 走 _zwMbMixed 帧级 composite 保形透传（k283 同形），引擎 ② 混合臂端点
+        // 预合成消费。
+        var _zwIsTx = _zp === 'transform' || _zp === 'rotate' || _zp === 'scale' ||
+          _zp === 'translate' || _zp === 'perspective' || _zp === 'perspective-origin';
+        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && !_zwIsOp && !_zwIsTx && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
         var _u = _ops[0];
         for (var _oi = 1; _oi < _ops.length; _oi++) { if (_ops[_oi] !== _u) { _u = ''; break; } }
-        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs || _zwIsPal || _zwIsOp) && _u === '') { _zwMbMixed = true; continue; }
+        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs || _zwIsPal || _zwIsOp || _zwIsTx) && _u === '') { _zwMbMixed = true; continue; }
         if (_u !== 'add' && _u !== 'accumulate') { _zwEngOk = false; break; }
         if (_zwUniOp === '') { _zwUniOp = _u; }
         else if (_zwUniOp !== _u) { _zwEngOk = false; break; }
@@ -25814,7 +25826,16 @@
             // 默认口径（影串/origin 等读面形由既有刀面验证）。
             var _zwUndCascade = (_zp2 === 'width' || _zp2 === 'height' ||
               _zp2 === 'max-width' || _zp2 === 'max-height' ||
-              _zp2 === 'min-width' || _zp2 === 'min-height') ? 'cascade' : null;
+              _zp2 === 'min-width' || _zp2 === 'min-height' ||
+              // k38362：transform 六属性 und 预读同走 cascade 口径——gCS 默认
+              // 口径把函数列表压成 resolved matrix（k239 读面），accumulate 同型
+              // 快速路径（translate 分量和/scale 一基和）退化为矩阵分解加法
+              // roundtrip（skewY shear 不 roundtrip 已知局限）；cascade 直读
+              // computed 函数列表原形（serialize_computed_property_with_sibling），
+              // 引擎 compose 臂 parse_transform 双形态同吃，保形无损。
+              _zp2 === 'transform' || _zp2 === 'rotate' || _zp2 === 'scale' ||
+              _zp2 === 'translate' || _zp2 === 'perspective' ||
+              _zp2 === 'perspective-origin') ? 'cascade' : null;
             _zwEngUnd[_zp2] = (sel ? __zw_get_computed_style(String(sel), _zp2, _zwUndCascade)
               : (typeof __zw_get_computed_style_by_handle === 'function'
                 ? __zw_get_computed_style_by_handle(String(handle), _zp2, _zwUndCascade) : '')) || '';
