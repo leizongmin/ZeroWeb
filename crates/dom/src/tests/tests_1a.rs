@@ -918,10 +918,22 @@ fn test_query_complex_pseudo_args_k38360() {
     // strict 语义：:not 非法 complex 实参（悬空组合器）整选择器仍拒收。
     assert!(!selector_is_valid("div:not(.a >)"));
     assert!(!selector_is_valid("div:not(.a >, .ok)"));
-    // forgiving 语义：:is 非法实参丢弃、合法部分存活；全非法＝选择器非法。
+    // forgiving 语义：:is 非法实参丢弃、合法部分存活；全非法（空表）＝合法零
+    // 匹配（csswg-drafts #413，WPT forgiving-selector-list assert_false＋null 面）。
     assert!(selector_is_valid(":is(.a >, #hit)"));
     assert_eq!(ids_join(&doc, &doc.query_selector_all(root, "b:is(.a >, #hit)")), "hit");
-    assert!(!selector_is_valid(":is(.a >)"));
+    assert!(selector_is_valid(":is(.a >)"));
+    assert!(doc.query_selector_all(root, ":is(.a >)").is_empty());
+    // 未知伪类 complex 实参同语义（WPT forgiving 页形）。
+    assert!(selector_is_valid(":is(:unknown-pseudo(.b, .c) .b)"));
+    assert!(
+        doc.query_selector_all(root, ":is(:unknown-pseudo(.b, .c) .b)")
+            .is_empty()
+    );
+    // :host() 实参 compound-only（css-shadow-1 §host，WPT parse-not invalid 臂）——
+    // complex 延后形实参整选择器非法。
+    assert!(!selector_is_valid(":host(:not(.a .b))"));
+    assert!(!selector_is_valid(":host(:is(.a .b))"));
 }
 
 #[test]

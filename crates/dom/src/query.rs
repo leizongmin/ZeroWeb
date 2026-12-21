@@ -160,7 +160,8 @@ pub enum PseudoClass {
     Is(Vec<SimpleSelector>),
     /// complex 实参并集（Selectors L4 §4.1，k38360）：同 [`PseudoClass::NotComplex`]
     /// 的延后求值形，任一实参命中即真。forgiving 语义（`:is`/`:where`）：非法实参
-    /// 丢弃（parse 端），全非法列表＝选择器不合法（沿用旧 `Is` 空表拒语义）。
+    /// parse 端丢弃，全非法（空表）＝合法零匹配（csswg-drafts #413；空表 `any`
+    /// 恒 false 自然成立）。
     IsComplex(Vec<String>),
     /// `:has(inner)` / `:has(> inner)`——关系伪类，匹配拥有匹配 `inner` 的后代（默认）或直接子
     /// （`> ` 前缀）的元素。`inner` 为选择器字符串（可为含组合器的链）。需 Document 子树求值——
@@ -2300,7 +2301,20 @@ fn parse_pseudo_class_ctx(
                         {
                             return None;
                         }
-                        Some(Box::new(parse_simple_selector_ctx(a, mode, ShadowSuffix::Free)?.0))
+                        // :host() 实参 <compound-selector-list>（css-shadow-1 §host）
+                        // 仅 compound——实参伪类含 complex 延后形（NotComplex/
+                        // IsComplex，k38360 起可解析）即非法（WPT parse-not
+                        // `:host(:not(.a .b))` invalid 臂；组合器只许藏在函数实参
+                        // 内不改变宿主实参的 compound 约束）。
+                        let parsed = parse_simple_selector_ctx(a, mode, ShadowSuffix::Free)?.0;
+                        if parsed
+                            .pseudos
+                            .iter()
+                            .any(|p| matches!(p, PseudoClass::NotComplex(_) | PseudoClass::IsComplex(_)))
+                        {
+                            return None;
+                        }
+                        Some(Box::new(parsed))
                     }
                 };
                 Some(if name_lc == "host" {
@@ -2438,7 +2452,10 @@ fn parse_pseudo(name: &str, args: Option<&str>) -> Option<PseudoClass> {
             let a = args?;
             // complex 实参路由（k38360，Selectors L4 §4.1）：任一实参含组合器即整
             // 列表走 IsComplex 延后形（paren-aware 拆分）；forgiving 语义——非法
-            // 实参丢弃，全非法（列表空）＝选择器不合法。
+            // 实参丢弃，全非法（列表空）＝合法零匹配（csswg-drafts #413 决议，
+            // 与 k402 selector_is_valid_dom_strict「实参不校验、全非法合法零匹配」
+            // 同语义；WPT forgiving-selector-list `:is(:unknown-pseudo(…) .b)`
+            // assert_false＋querySelector null 钉面）。
             let parts = split_top_level_selector_list(a).unwrap_or_else(|| vec![a]);
             if parts.iter().any(|p| tokenize_combinators(trim_ascii_ws(p)).len() > 1) {
                 let list: Vec<String> = parts
@@ -2447,11 +2464,7 @@ fn parse_pseudo(name: &str, args: Option<&str>) -> Option<PseudoClass> {
                     .filter(|p| parse_selector_chain(p).is_some())
                     .map(|p| p.to_string())
                     .collect();
-                return if list.is_empty() {
-                    None
-                } else {
-                    Some(PseudoClass::IsComplex(list))
-                };
+                return Some(PseudoClass::IsComplex(list));
             }
             let list: Vec<SimpleSelector> = a.split(',').filter_map(|s| parse_simple_selector(s.trim())).collect();
             if list.is_empty() {
