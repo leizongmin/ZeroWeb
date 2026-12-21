@@ -14,6 +14,13 @@
 - **撞号勘记**：k38359 三方撞号（控制面 css-text census／composition 车道 WIP＋.acceptance 目录／本刀）——改号 k38360 证据迁出；R 号查重扩四通道（含树上未提交 diff），教训已入 memory。
 - **挂账**：:has invalidation 机制域立项勘形（33 P2F 键主证＋has-in-*position 页 168F 未动）；attribute-case iframe document 桥（k490 域让位）；css-text 池（k38359/k38363 系在账）。
 
+**2026-12-21 14:4x · 刀 k38364 收账＝text-indent 关键字槽插值全链（css-text-3 §text-indent `&& hanging? && each-line?`）＝interpolation 页 137F 全翻・385 页全池 F2P=150 P2F=0＝commit **c35775fb0**（本笔推送）**
+
+- **勘形**：text-indent-interpolation.html 137F 五组分解——同集连续 lerp 48（4 通道×6×2 组，`0px hanging→50px hanging`・声明序不同集合同）＋no-interp 离散 84（异集/缺集 6 通道×7×2，集合不等＝不可插值对）＋WA unset 5（shim k331 白名单缺 text-indent）；composition 54F＝composite-add 域划出。根因链：写面文法门剥关键字重放 oracle 验证 core →真实 apply 链 parse_length_fn 拒收关键字形 →store 原文、computed 槽丢关键字 →插值 tick 对 "hanging" token 解析拒＝离散、gCS 无关键字输出。canonical 序＝文法声明序 hanging 前 each-line 后（与两端声明序无关）。
+- **刀（13 文件 +235/−63）**：style-system 存形扩形 `TextIndent(TextIndentValue{length,hanging,each_line})`＋`split_text_indent_keywords` 单源（各至多一次剥落、**重复关键字整声明 None**——首轮 census `hanging 20% hanging` 落 core 被 parse_length_fn 尾随容忍误收＝invalid 页 P2F=1，修复后 census#2 P2F=0）＋apply 存形臂＋registry/computed/default 类型换＋gCS 串化 `length＋keyword_suffix`＋engine `interpolate_text_indent_lp` 关键字面（集合相等 core lerp＋尾、不等 None 离散）＋strict consult 臂同委托换体＋写达臂 `parse_lp_anim_value` 存 TextIndentValue＋shim k331 unset 白名单**双触点** +text-indent＋layout 5 调用点取 `.length` 分量＋钉测 3 组（write-back 含重复关键字拒绝钉）＋既有断言适配 8。
+- **验证**：solo 四页（bin c41c55be）interpolation **252/0**（刀前 115/137；基线绿键 neutral→40px、initial→20px、0px→50px 全保）・composition 17/45（composite-add 域残 45F 挂账）・computed **10/0**（刀前 5/6）・invalid **7/0**（刀前 6/1）；385 页全池 census **F2P=150 P2F=0 missing=0 extra=0**（+137 interpolation 逐键对勘形・+9 composition・+4 computed）；fmt 全仓零 diff、clippy 三 crate 零 error、钉测 k38364 3/3＋k233 3/3＋k249 6/6＋text-indent 套件 7/7。证据 `.acceptance/wptfyi-css/k38364/`（NOTES 含 bin 代际史 dc5f78c0→c41c55be 与首轮 P2F 事故链）。
+- **挂账**：composition 页残 45F＝composite-add 域（k38361 挂账同域）；关键字布局语义（hanging/each-line 悬挂缩进）未实现（语料仅插值/串化面）；WA unset shim 白名单逐案扩（k331/k334/k38364 三例，通用化候选＝is_inherited 表直读需 Rust 回调）。
+
 **2026-12-21 13:4x · 刀 k38363-B 收账＝line-break lang 门面（PO/CPM/PR/破折号禁断语言门）＝i18n 197 页 F2P=240 P2F=0・385 页全池同账零域外扰动＝commit **bc4714d14**（本笔推送）**
 
 - **勘形**：刀 A 残 240F/28 页（ja/zh po/cpm/pr normal/strict 152＋de/unknown po/cpm 各 60＋hyphens loose/normal 8）——52 页 P/F 矩阵＋页面 assert 反推五条语言门规则：PO/CPM＝非 loose 或非 CJ；PR＝CJ 非 loose（de-pr 全档绿＝ref 放行形）；hyphens＝非 CJ 任意档或 strict；CJ＝{ja,zh} 主子标签（de 页 assert「neither Japanese nor Chinese」定界、ko 无语料页归非 CJ）；unknown 页＝`lang=""` 显式空串终止继承（HTML 语义，html lang="en" 不泄漏）。字符流臂：FF 系全角/30FB 走 per-char 臂（ch_glues_prev 前导挂起承载）、°‰±€ 等 Common script 走 else 臂（前驱 peek 承载）＝既有双臂已覆盖零新增通道。
