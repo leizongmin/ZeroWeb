@@ -2275,6 +2275,7 @@ pub fn apply_advanced_property_value(
                     zero_css_parser::values::TextAlignLastValue::Right => TextAlignLastValue::Right,
                     zero_css_parser::values::TextAlignLastValue::Center => TextAlignLastValue::Center,
                     zero_css_parser::values::TextAlignLastValue::Justify => TextAlignLastValue::Justify,
+                    zero_css_parser::values::TextAlignLastValue::MatchParent => TextAlignLastValue::MatchParent,
                 };
                 return true;
             }

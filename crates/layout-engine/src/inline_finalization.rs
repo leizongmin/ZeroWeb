@@ -375,6 +375,9 @@ pub fn resolve_text_align_last(style: Option<&ComputedStyle>) -> Option<TextAlig
         // start/end 方向感知，与 resolve_text_align 一致（CSS Text 3 §6.2）。
         TextAlignLastValue::Start => Some(if is_rtl { TextAlign::Right } else { TextAlign::Left }),
         TextAlignLastValue::End => Some(if is_rtl { TextAlign::Left } else { TextAlign::Right }),
+        // FIXME（css-text-4 §text-align-last match-parent）：父级 text-align
+        // 继承解析缺位（此签名无父级上下文），不应用——末行按 text-align 默认。
+        TextAlignLastValue::MatchParent => None,
     }
 }
 

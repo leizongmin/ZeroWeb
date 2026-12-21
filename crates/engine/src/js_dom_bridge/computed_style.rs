@@ -2449,6 +2449,7 @@ fn text_align_last_to_css(t: &TextAlignLastValue) -> String {
         TextAlignLastValue::Right => "right",
         TextAlignLastValue::Center => "center",
         TextAlignLastValue::Justify => "justify",
+        TextAlignLastValue::MatchParent => "match-parent",
     }
     .to_string()
 }

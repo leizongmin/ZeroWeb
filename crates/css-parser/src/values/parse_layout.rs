@@ -869,6 +869,8 @@ pub enum TextAlignLastValue {
     Center,
     /// justify。
     Justify,
+    /// match-parent（css-text-4 §text-align-last-property）。
+    MatchParent,
 }
 
 /// 解析 CSS text-align-last 属性值。
@@ -881,6 +883,7 @@ pub fn parse_text_align_last(value: &str) -> Option<TextAlignLastValue> {
         "right" => Some(TextAlignLastValue::Right),
         "center" => Some(TextAlignLastValue::Center),
         "justify" => Some(TextAlignLastValue::Justify),
+        "match-parent" => Some(TextAlignLastValue::MatchParent),
         _ => None,
     }
 }

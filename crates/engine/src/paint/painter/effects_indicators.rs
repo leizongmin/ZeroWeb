@@ -1020,6 +1020,9 @@ impl super::Painter {
             TextAlignLastValue::End | TextAlignLastValue::Right => (Color::rgba(220, 80, 80, 200), 2),
             TextAlignLastValue::Center => (Color::rgba(80, 180, 80, 200), 3),
             TextAlignLastValue::Justify => (Color::rgba(180, 140, 40, 200), 4),
+            // match-parent（css-text-4）：绘制面按 5 号标记呈现（对齐语义未
+            // 消费——layout resolve_text_align_last FIXME 同账）。
+            TextAlignLastValue::MatchParent => (Color::rgba(140, 80, 220, 200), 5),
         };
         let w = box_node.width;
         let h = box_node.height;
