@@ -16527,6 +16527,34 @@
         if (_ssBlocked.indexOf(String(i)) !== -1) continue;
         out.push(_makeStyleSheet(_wrapSelector(sels[i])));
       }
+      // 刀rpcsp-ss2：动态 style 计数表臂——`_zwDynSheetStyles`（part03 `_zwDynStyleGate`
+      // 登记面：createElement 注入/docwrite 物化的 sync 计数源，被阻元素不入表）。
+      // drain 前查询臂对动态插入物不可见（R51c handle 链不入查询视图——
+      // injected-inline-style-allowed 语料 styleSheets.length==2 同步判据根因）；
+      // drain 后查询臂已计 → 按 handle 反查去重（枚举 sel 经 `__zw_handle_for_selector`
+      // 解析 handle 与表目 handle 同源比对）。表目经 `_makeStyleSheet(null, text, null)`
+      // 文本构建（外链条目同形——cssRules 面同源）。wire 缺席嵌入方零行为差。
+      try {
+        var _dsTable = globalThis._zwDynSheetStyles;
+        if (_dsTable && typeof _dsTable === 'object'
+            && typeof _makeStyleSheet === 'function') {
+          var _dsHandles = {};
+          for (var _dsQ = 0; _dsQ < sels.length; _dsQ++) {
+            try {
+              var _dsQh = (typeof __zw_handle_for_selector === 'function')
+                ? __zw_handle_for_selector(sels[_dsQ]) : null;
+              if (_dsQh != null) _dsHandles[String(_dsQh)] = true;
+            } catch (_eDsQ) {}
+          }
+          for (var _dsKey in _dsTable) {
+            if (!Object.prototype.hasOwnProperty.call(_dsTable, _dsKey)) continue;
+            var _dsE = _dsTable[_dsKey];
+            if (!_dsE || typeof _dsE.text !== 'string' || _dsE.text === '') continue;
+            if (_dsE.handle != null && _dsHandles[String(_dsE.handle)]) continue;
+            out.push(_makeStyleSheet(null, _dsE.text, null));
+          }
+        }
+      } catch (_eDs) {}
       return out;
     },
     // DocumentOrShadowRoot.adoptedStyleSheets（CSSOM）：constructable CSSStyleSheet 数组。

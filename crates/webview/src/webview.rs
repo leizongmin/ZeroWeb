@@ -1256,9 +1256,12 @@ impl WebView {
                     target_ordinal: ordinal,
                     target_selector: None,
                     link_error: None,
-                    // error 面是 module 语义（普通 style 阻断无 error）——仅 module 且
-                    // 首条目置位，防同元素双臂违规 error 双派。
-                    style_error: info.is_module && first_of_element,
+                    // 刀rpcsp-ss2：error 面扩至全部被阻 style——语料判据
+                    // style-src-error-event-fires t2 / nonce-blocked-error-event
+                    // step1（被阻 `<style>` onerror 派发）；仅首条目置位，防同元素
+                    // 双臂违规 error 双派。shim 侧 load 派发对被阻序号静默（s162
+                    // 尾扫跳过），error 所有权归本派发面。
+                    style_error: first_of_element,
                 });
                 first_of_element = false;
             }
@@ -4895,6 +4898,58 @@ impl WebView {
                     .map(|o| o.to_string())
                     .collect::<Vec<_>>()
                     .join(",")
+            }),
+        );
+        // 刀rpcsp-ss2：动态 style-src 检查点（`__zwCspStyleElemCheck` 原生回调——
+        // shim 动态车道同步查询 elem 链：createElement link 注入、@import 内层取回、
+        // createElement style 注入。入参 (nonce, url, text, queue)：url 非空走
+        // resolved_url 臂（link sheet / 取回源），否则 text 非空走 inline hash 臂
+        // （sha256 原文，与 parse 门同口径）；queue='1' 时阻止即 violation 入共享
+        // 队列（document 站——run 尾统一派发，同 img/connect 形），queue 缺省纯
+        // 查询（docwrite 车道登记判读用——SPV 所有权在宿主 re-extract 门，双查
+        // 双派形）。阻止返 '1'、放行返 '0'。快照随文档代际更新（同 img/connect
+        // 检查快照口径）。
+        // https://w3c.github.io/webappsec-csp/#should-block-style-elem
+        let stylecheck_csp_ctx = self.config.csp_enforcement.then(|| self.security_context.clone());
+        let stylecheck_page_url = std::sync::Arc::clone(&self.page_url_wire);
+        let stylecheck_violations = std::sync::Arc::clone(&self.pending_csp_connect_violations);
+        sandbox.register_callback(
+            "__zwCspStyleElemCheck",
+            Box::new(move |args: &[String]| -> String {
+                let Some(ctx) = stylecheck_csp_ctx.as_ref() else {
+                    return "0".to_string();
+                };
+                let nonce = args.first().map(String::as_str).filter(|s| !s.is_empty());
+                let url = args.get(1).map(String::as_str).filter(|s| !s.is_empty());
+                let text = args.get(2).cloned().unwrap_or_default();
+                let queue = args.get(3).map(String::as_str) == Some("1");
+                let page = stylecheck_page_url.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let violation = if let Some(src) = url {
+                    let abs = zero_engine::resolve_document_url(&page, src);
+                    ctx.check_style(nonce, None, Some(&abs))
+                } else if !text.is_empty() {
+                    let hash = zero_security::csp::script_hash_sha256_base64(&text);
+                    ctx.check_style(nonce, Some(&hash), None)
+                } else {
+                    // 空文本无 hash 面（parse 门已剥空的静态重入形）——不阻不查。
+                    None
+                };
+                let Some(v) = violation else {
+                    return "0".to_string();
+                };
+                if queue && let Ok(mut q) = stylecheck_violations.lock() {
+                    q.push(PendingCspStyleViolation {
+                        effective_directive: v.effective_directive,
+                        blocked_uri: v.blocked_uri,
+                        original_policy: v.original_policy,
+                        target_tag: String::new(),
+                        target_ordinal: usize::MAX,
+                        target_selector: None,
+                        link_error: None,
+                        style_error: false,
+                    });
+                }
+                "1".to_string()
             }),
         );
         if let Some(fetch_handler) = self.fetch_handler.clone() {

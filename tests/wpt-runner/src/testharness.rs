@@ -5712,6 +5712,17 @@ fn csp_connect_src_case_uses_http_page(case_name: &str) -> bool {
     case_name.starts_with("content-security-policy/connect-src/")
 }
 
+/// 刀rpcsp-ss3：CSP style-src 目录页锚 http :8000——同 connect-src 先例，目录页
+/// scheme 无关，判据 URL 全集 `http://{{domains[www1]}}:{{ports[http][0]}}`（www1
+/// 跨源子资源面）。runner 默认 https 锚下 www1 stylesheet 先吃 shim mixed-content
+/// 门（`_zwStylesheetMaybeStart` 混合门在 CSP 门之前，blocked 脸 async error ×2
+/// 零 SPV 零门查、allowed 脸拒绝取回 margin 断言翻 Fail——dyn18 探针 `fl=` 空判
+/// 例）。http :8000 锚下混合门退出，style-src 门（`__zwCspStyleElemCheck` elem 链
+/// 查 + wire queue='1' 侧入队）接管执法面。
+fn csp_style_src_case_uses_http_page(case_name: &str) -> bool {
+    case_name.starts_with("content-security-policy/style-src/")
+}
+
 /// net-api 六 corpus 共用运行面筛减规则（fetch 脚本头注释同域，双保险）：
 /// - `*/resources/`（helper 资产——fetch/api/resources、xhr/resources、url/resources、
 ///   eventsource/resources、streams/resources 等，META script / inline 消费不按案跑）
@@ -7428,6 +7439,7 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         || origin_api_case_uses_http_page(case_name)
         || security_gen_case_uses_http_page(case_name)
         || csp_connect_src_case_uses_http_page(case_name)
+        || csp_style_src_case_uses_http_page(case_name)
         || navigator_secure_context_case_uses_http_page(case_name)
         || self_origin_case_uses_http_page(case_name)
         || timing_case_uses_http_page(case_name)
@@ -7476,6 +7488,10 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         // 刀rpcsp-cs：connect-src 目录 :8000 锚——'self' 与判据 URL
         // `http://{{host}}:{{ports[http][0]}}` 替换值同 origin（谓词注释见
         // csp_connect_src_case_uses_http_page）。
+        "wpt.test:8000"
+    } else if csp_style_src_case_uses_http_page(case_name) {
+        // 刀rpcsp-ss3：style-src 目录 :8000 锚——www1 判据 URL 与 http 页面非
+        // mixed，style-src 门接管（谓词注释见 csp_style_src_case_uses_http_page）。
         "wpt.test:8000"
     } else if net_api_case_uses_http_page(case_name)
         || origin_api_case_uses_http_page(case_name)
@@ -7714,13 +7730,17 @@ fn wpt_data_image_fetcher(
         }
         // 仅 wpt.test 域名（测试资源）；其他 URL 回退网络。M5-S5：页锚 scheme 双态
         // （net-api corpus http、其余通道 https）——strip 双 scheme。
+        // 刀rpcsp-ss3：**最长前缀优先**——短前缀（无端口形）先命中带端口 URL 时残
+        // `:8000/...` 段（strip 非全前缀匹配），root.join 按残段找文件恒 miss →
+        // None → 回退网络恒 Err（runner 无网）→ entries 空 → parser 静态 link
+        // stylesheet 全丢（style-src-star-allowed / stylesheet-nonce-allowed
+        // margin 0px 判例；net-api 页无图片源故 :8000 形从未暴露）。带端口形须
+        // 先于无端口形 strip。
         let path_part = url
-            .strip_prefix("https://wpt.test")
-            .or_else(|| url.strip_prefix("http://wpt.test"))
-            // net-api 二期 M2-S3b：net-api 页锚端口化（wpt.test:8000）——图片源
-            // 解析出 :8000 绝对 URL，双 scheme 前缀同步放行。
-            .or_else(|| url.strip_prefix("https://wpt.test:8000"))
-            .or_else(|| url.strip_prefix("http://wpt.test:8000"))?;
+            .strip_prefix("https://wpt.test:8000")
+            .or_else(|| url.strip_prefix("http://wpt.test:8000"))
+            .or_else(|| url.strip_prefix("https://wpt.test"))
+            .or_else(|| url.strip_prefix("http://wpt.test"))?;
         let path_part = path_part.strip_prefix('/').unwrap_or(path_part);
         // 去查询串/片段。
         let clean = path_part.split(['?', '#']).next()?;

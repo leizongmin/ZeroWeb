@@ -12789,6 +12789,8 @@
               }
               // R2994：捕获实际入树的顶层节点（fragment flatten 前取其子），供连接态传播。
               var ceAdded;
+              // 刀rpcsp-ss2：sealed 子分支旗标（fragment flatten 臂不落账——见下方写点）。
+              var _rpcspNpHandle;
               // DocumentFragment：flatten 子节点到 this（fragment 自身不入树），区别于 append 节点自身。
               if (_fragmentHandles[child.__zwHandle] && typeof __zw_append_fragment_children === 'function') {
                 ceAdded = (_handleChildren[child.__zwHandle] || []).slice();
@@ -12816,11 +12818,26 @@
                 } catch (_e8fl) {}
               } else if (handle) {
                 ceAdded = [child];
+                _rpcspNpHandle = handle;
                 __zw_append_child_handle(handle, child.__zwHandle);
               } else {
                 ceAdded = [child];
+                _rpcspNpHandle = handle; // null → sel 形
                 __zw_append_child(sel, child.__zwHandle);
               }
+              // 刀rpcsp-ss2：盖章子 R90 反链同步落账——wire append 后 host mutation
+              // 异步应用前 `_zwNodeParent[子柄]` 缺失，handle 代理 isConnected 走
+              // R5247c selector 反查 miss + R90 反链 miss + rect 空 → 同步窗恒 false
+              //（spec insert 步 6「连接态即时反映」；s162 CSP 登记门 dyn8 `c:false`
+              // 判据——登记在 wire append 之后、apply 之前同 tick）。仅 sealed 子
+              // 分支落账（fragment flatten 臂的 child 是容器外 fragment 不入树）。
+              // 移除侧清理走既有 remove 面（part05:14234 / part04:15726 同款键）。
+              try {
+                if (_rpcspNpHandle !== undefined && child && child.__zwHandle
+                    && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+                  _zwNodeParent[child.__zwHandle] = { parentSel: _rpcspNpHandle ? null : sel, parentHandle: _rpcspNpHandle || null, nextSibling: null };
+                }
+              } catch (_eRpcspNp) {}
               // R140（js-dom M4）：sel 路径 append/remove 后同步本元素 live childNodes
               //（sel 父的 pending overlay 在 refresh 重查 `_childNodeList` 时展开——同步
               // 即时可见；WPT "should be a live collection" append/remove 断言）。
@@ -13214,7 +13231,9 @@
                   var _sqCSel = child.__zwSelector || null;
                   var _sqCHdl = !child.__zwSelector ? (child.__zwHandle || null) : null;
                   if (_sqCSel || _sqCHdl) {
-                    globalThis._zwStyleBlockQueueUpdate(_sqCSel, _sqCHdl, false);
+                    // 刀rpcsp-ss2：child 传 elObj——R368 盖章 plain 子的文本只在
+                    // 页面侧镜像（wire 读空），gate 兜底直读该源。
+                    globalThis._zwStyleBlockQueueUpdate(_sqCSel, _sqCHdl, false, child);
                   }
                 }
               }
@@ -22679,6 +22698,16 @@
               }
             } catch (_eK493sw) {}
             _mo_notify(sel, handle, { type: 'childList', addedNodes: _ihAdded, removedNodes: _ihRemoved });
+            // s162/刀rpcsp-ss2：STYLE 元素 innerHTML bulk 臂——子文本入 style 即
+            // style block 更新（spec queue a task update a style block；此前
+            // textContent 以外子变更未挂臂——nonce-blocked-error-event step3
+            // innerHTML 变更面；CSP 门/被阻 error 派发在 helper）。
+            try {
+              if (typeof globalThis._zwStyleBlockQueueUpdate === 'function'
+                  && _zwTagFast(sel, handle) === 'STYLE') {
+                globalThis._zwStyleBlockQueueUpdate(sel, handle, false);
+              }
+            } catch (_eS162ih) {}
             // R125：innerHTML 替换后旧子的 pending-ID 索引同步剔除——host 快照未换代前
             // getElementById 的 pending 回落仍会命中已清除的旧子（WPT "remove id attribute
             // via innerHTML"）。_mo_notify 汇流点经 _zwHCLiveInvalidate 维护 pending 表，但

@@ -1296,13 +1296,18 @@ pub(crate) fn dispatch(
                 // __zw_harness_results/__zw_harness_complete 装配），与静态路径
                 // prepare_harness_html 移除 report 标签内联 reporter 等价。
                 HARNESS_REPORTER_SOURCE.as_bytes().to_vec()
-            } else if clean.ends_with(".sub.js") || clean.ends_with(".sub.html") {
+            } else if clean.ends_with(".sub.js") || clean.ends_with(".sub.html") || clean.ends_with(".sub.css") {
                 // 刀83（wptfyi-dom）：.sub.html 服务端替换（上游 wptserve 对 .sub.*
                 // 文件做全集替换，M5-S1 .sub.js 先例）——incumbent 链 subframe 页
                 // `document.domain="{{host}}"` 与嵌套 iframe src `{{location[...]}}/
                 // {{domains[www2]}}` token 此前字面残留，链二跳即断。location 层按
                 // **请求自身** URL 上下文取值（上游 per-request 语义——subframe 的
                 // {{location[path]}} 是 subframe 路径非顶层页路径）。
+                // 刀rpcsp-ss3：.sub.css 并入全集（上游同语义）——style-src
+                // style-src-import.sub.css 的 @import 目标 `{{domains[www1]}}:
+                // {{ports[http][0]}}` 字面残留使 shim `new URL` 抛异常被吞
+                // → imports 空 → @import CSP 门零触发（imported-style-blocked
+                // SPV 缺失根因，dyn16 探针判例）。
                 let frame_scheme = req.url.split("://").next().unwrap_or("https");
                 let frame_authority = req
                     .url

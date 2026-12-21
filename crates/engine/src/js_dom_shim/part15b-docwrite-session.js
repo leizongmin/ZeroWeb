@@ -541,6 +541,17 @@
       return true;
     }
     if (fidS != null) st.liveMap[fidS] = live;
+    // 刀rpcsp-ss2：docwrite 物化 style 计数登记（queue 缺省纯查询判读——SPV/文本
+    // 剥离所有权在宿主 re-extract 门，双查双派形；被阻不入表——
+    // injected-inline-style-blocked 语料 length 0 判据；放行入表——allowed 语料
+    // styleSheets.length==2 同步判据，drain 前查询臂不可见）。
+    if (tagM === 'STYLE' && typeof globalThis._zwDynStyleGate === 'function') {
+      var _dgLSel = null;
+      var _dgLH = null;
+      try { _dgLSel = live.__zwSelector || null; } catch (_eSessDgS) { _dgLSel = null; }
+      try { _dgLH = !_dgLSel ? (live.__zwHandle || null) : null; } catch (_eSessDgH) { _dgLH = null; }
+      try { globalThis._zwDynStyleGate(_dgLSel, _dgLH, false); } catch (_eSessDg) {}
+    }
     // E op 内联 sr 字段消费（close 终轮补物化的宿主声明式根观测面）。
     try {
       if (op.sr && globalThis.__zwSanBridge

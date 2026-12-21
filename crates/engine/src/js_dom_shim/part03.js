@@ -9612,6 +9612,7 @@
   var _zwSsFiredMap = {};   // identity key → 最后一次发起取回的解析 URL
   var _zwSsRetryDone = {};  // identity key → 重查已排程（单发）
   var _zwPreloadCache = {}; // s155：identity key → preload 取回完成的解析 URL（rel 转换复用）
+  var _zwSsCspBlockMark = {}; // 刀rpcsp-ss3：key|abs → CSP 门已阻（插入/apply 双臂重入防重复 SPV+error）
   // s158（html-semantics M2 切片 158）：外链 CSS 活链路——link rel/href 状态 ↔ 级联。
   // helper 取回完成（load/error）按身份键存表（error/404 → 空串 = 级联空贡献）；rel
   // 变更（含移除）重算合并文本经 `__zw_set_external_css` 下发 active 外链槽，gCS 代际
@@ -9901,6 +9902,10 @@
           }
         }
       }
+      // 刀rpcsp-ss2：已消费键记账（light 臂 '@handle' 形键经 sel 反查消费后，
+      // 尾接臂跳过——drain 后动态 link 双计防）。键形即 `_rcKey`（'@'+handle /
+      // sel 直作）。
+      var _rcUsedKeys = {};
       for (var _rcI = 0; _rcI < _rcSels.length; _rcI++) {
         var _rcSel = _rcSels[_rcI];
         if (_rcShadowSels.hasOwnProperty(_rcSel)) continue; // s168b：shadow link 由上方通道下发，light 覆盖门双 miss 会整体 return
@@ -9931,6 +9936,7 @@
           if (!_zwExtSheetTexts.hasOwnProperty(_rcSel)) return; // 覆盖门：未齐不替换
           _rcKey = _rcSel;
         }
+        _rcUsedKeys[_rcKey] = true;
         // s161（html-semantics M2）media 门：link[media] 非空且非 'all'（ASCII
         // case-insensitive）时把本 link 表文本包进 @media 块——级联 matcher 对不匹配
         // 块零应用（未知 media type 求值 no-match；MediaContext 1280×800 screen 默认
@@ -9963,6 +9969,32 @@
         // 修复——旧形态恒发裸文本，media=none 的 link 表文本无条件入级联）。
         _rcEntries.push(_rcSel + '\u0000' + String(_rcText).replace(/\u0000/g, '�'));
         _rcOut += _rcText + ';\n';
+      }
+      // 刀rpcsp-ss2：动态（handle 形）link 表文本尾接——`__zw_query_all('link')`
+      // 查询视图对 handle 链插入物 drain 前不可见（R51c——动态 link 取回完成即
+      // 调 recompute，查询视图尚未重钉， light 臂枚举 miss → 条目整下发为空 →
+      // 级联零到达，injected-stylesheet-allowed 语料 margin 判据根因）。表内
+      // '@handle' 键未消费项尾接下发（sel 段原 '@handle' 形——引擎 collector
+      // selector 锚定 miss 回落无锚尾接，级联位次文档表后）；media wrap 同 light
+      // 臂口径（handle 读优先）。light 臂已消费键（drain 后反查 '@handle' 命中）
+      // 跳过防双计。
+      for (var _rcHk in _zwExtSheetTexts) {
+        if (!Object.prototype.hasOwnProperty.call(_zwExtSheetTexts, _rcHk)) continue;
+        if (_rcHk.charAt(0) !== '@' || _rcUsedKeys[_rcHk]) continue;
+        var _rcHText = String(_zwExtSheetTexts[_rcHk] || '');
+        if (_rcHText === '') continue;
+        var _rcHH = _rcHk.slice(1);
+        var _rcHMedia = '';
+        try {
+          _rcHMedia = String((typeof __zw_get_attr_handle === 'function')
+            ? (__zw_get_attr_handle(_rcHH, 'media') || '') : '');
+        } catch (_eRcHM) { _rcHMedia = ''; }
+        var _rcHMl = _rcHMedia.replace(/[\t\n\x0C\r ]+/g, ' ').trim().toLowerCase();
+        if (_rcHMl !== '' && _rcHMl !== 'all') {
+          _rcHText = '@media ' + _rcHMedia.replace(/[{}]/g, ' ') + ' {' + _rcHText + '}';
+        }
+        _rcEntries.push(_rcHk + '\u0000' + String(_rcHText).replace(/\u0000/g, '�'));
+        _rcOut += _rcHText + ';\n';
       }
       // s164：style 元素 @import 落表文本并入合并文本（overlay 是该文本唯一级联载
       // 体——引擎 base 槽不追踪 style @import，引擎解析对 @-rule defer）。逐 style
@@ -10202,11 +10234,114 @@
   // https://html.spec.whatwg.org/multipage/semantics.html#update-a-style-block
   var _zwStyleLoadFired = {}; // identity key → 已派 load 印记（尾扫去重 + 动态臂置位）
   var _zwStyleUpdatePending = {}; // identity key → 变更臂同 tick 入队去重印记
-  globalThis._zwStyleBlockQueueUpdate = function (sel, handle, first) {
+  // 刀rpcsp-ss2：动态 style CSP 车道两张表。
+  // _zwStyleCspBlocked：identity key → 被阻印记（sync 门置位——async 臂派 error
+  //   不派 load；重复 blocked 变更照常重派 error，同 spec update-a-style-block
+  //   每次被阻更新即 fire，nonce-blocked-error-event step3 判据）。
+  // _zwDynSheetStyles：identity key → {sel, handle, text}——动态 style（createElement
+  //   注入/docwrite 物化）的 sync 计数源（styleSheets 表臂；drain 后查询臂按
+  //   handle 反查去重）。被阻元素不入表（inline-style-blocked 语料 length 0 判据）。
+  var _zwStyleCspBlocked = {};
+  globalThis._zwDynSheetStyles = {};
+  // 刀rpcsp-ss2：动态 style CSP 门＋sync 计数登记（`_zwDynStyleGate(sel, handle,
+  //   queue)`）。type 门在先（非 text/css 样式块非 stylesheet——spec style-eligible
+  //   在 CSP 检查前，type 不匹配零检查零计数）；连接门（detached 中间态不结）；
+  //   text 非空才查（parse 门已剥空的静态重入形零双查）。queue='1'（created 车道）
+  //   阻止即 SPV（wire 侧入队——动态 style SPV 唯一来源）＋现地清空文本（级联
+  //   materialization 前置中性化——nonce-blocked-error-event step2/step3 margin
+  //   判据）＋被阻印记；queue 缺省（docwrite 车道）纯查询判读——SPV/剥离所有权在
+  //   宿主 re-extract 门（双查双派形）。放行登记 text 进计数表。
+  // https://w3c.github.io/webappsec-csp/#should-block-style-elem
+  globalThis._zwDynStyleGate = function (sel, handle, queue, elObj) {
+    try {
+      if (typeof _elKey !== 'function' || typeof _makeProxy !== 'function') return;
+      var _dgKey = _elKey(sel, handle);
+      if (_dgKey == null) return;
+      // 已判 blocked：sync 门不重查不重 strip（strip 写回会经物化 setter 回环重入
+      // 本门——host 文本被镜像回填后逐 tick 重查 = wire SPV 洪泛 dyn8 hn=216 判例）。
+      // 重复 blocked 变更的重派语义由 async 臂印记消费承担（helper 每次变更调用
+      // 均排程 async，blocked 印记在场即派 error）。
+      if (_zwStyleCspBlocked[_dgKey]) return;
+      var _dgProxy = null;
+      try { _dgProxy = _makeProxy(sel, handle); } catch (_eDgP) { _dgProxy = null; }
+      // 连接态双源：proxy（当前实例视图）miss 时回落 elObj（页面侧 plain 对象——
+      // appendChild 盖章形的原型 getter 带创建实例的树态；双 shim 实例并存时
+      // globalThis 单槽 helper 属后实例，其 proxy 视图对前实例 append 零感知）。
+      var _dgConn = false;
+      try { _dgConn = _dgProxy != null && _dgProxy.isConnected === true; } catch (_eDgC) { _dgConn = false; }
+      if (!_dgConn && elObj && elObj.nodeType === 1) {
+        try { _dgConn = elObj.isConnected === true; } catch (_eDgC2) { _dgConn = false; }
+      }
+      if (!_dgConn) return;
+      var _dgType = '';
+      try { _dgType = String(_dgProxy.getAttribute('type') || ''); } catch (_eDgT) { _dgType = ''; }
+      if (_dgType !== '' && _dgType.toLowerCase() !== 'text/css') return;
+      var _dgText = '';
+      try { _dgText = String(_dgProxy.textContent || ''); } catch (_eDgX) { _dgText = ''; }
+      // R368 盖章 plain 子形（createElement 产物 append 后盖章）：文本在页面侧
+      // plain 对象镜像 childNodes，wire 代理读回空（s162 helper FIXME 记同源——
+      // `__zw_get_text_handle` 对 script-created 元素读回空）——elObj 兜底直读。
+      if (_dgText === '' && elObj && elObj.nodeType === 1) {
+        try { _dgText = String(elObj.textContent || ''); } catch (_eDgX2) { _dgText = ''; }
+      }
+      if (_dgText !== '' && typeof __zwCspStyleElemCheck === 'function') {
+        // nonce 读优先 IDL（`proxy.nonce`——R5009 内部值缓存：IDL set 不写内容
+        // 属性，attr 读对 `sty.nonce='x'` 形 miss）；getter 缺席回落 attr 读。
+        var _dgNonce = '';
+        try { _dgNonce = String(_dgProxy.nonce || ''); } catch (_eDgN) {
+          try { _dgNonce = String(_dgProxy.getAttribute('nonce') || ''); } catch (_eDgN2) { _dgNonce = ''; }
+        }
+        var _dgBlocked = false;
+        try {
+          _dgBlocked = String(__zwCspStyleElemCheck(_dgNonce, '', _dgText, queue ? '1' : '0') || '0') === '1';
+        } catch (_eDgCk) { _dgBlocked = false; }
+        if (_dgBlocked) {
+          _zwStyleCspBlocked[_dgKey] = true;
+          delete _zwDynSheetStyles[_dgKey];
+          if (queue) {
+            try { _dgProxy.textContent = ''; } catch (_eDgS) {}
+            // 盖章 plain 子镜像同步剥离（引擎 re-extract 读镜像面）。
+            if (elObj && elObj.nodeType === 1) {
+              try { elObj.textContent = ''; } catch (_eDgS2) {}
+              // R368 registry 镜像：k385b 把镜像 childNodes 活引用登入
+              // `_handleChildren[handle]`，textContent='' 若换数组，旧数组残留
+              // 文本经物化 setter 回填 host → 剥离失效。就地清空登记数组。
+              try {
+                var _dgMirror = (typeof _handleChildren !== 'undefined' && _handleChildren) ? _handleChildren[handle] : null;
+                if (_dgMirror && _dgMirror.length) _dgMirror.length = 0;
+              } catch (_eDgM) {}
+            }
+          }
+          return;
+        }
+      }
+      if (_dgText === '') { delete _zwDynSheetStyles[_dgKey]; return; }
+      _zwDynSheetStyles[_dgKey] = {
+        sel: sel != null ? String(sel) : null,
+        handle: handle != null ? String(handle) : null,
+        text: _dgText,
+      };
+    } catch (_eDg) {}
+  };
+  globalThis._zwStyleBlockQueueUpdate = function (sel, handle, first, elObj) {
     try {
       if (typeof _elKey !== 'function') return;
       var _sqKey = _elKey(sel, handle);
       if (_sqKey == null) return;
+      // 刀rpcsp-ss2：sync CSP 门＋计数登记（created 车道 queue='1'——trap 臂同步
+      // 调用窗，strip 落在级联 materialization 前；blocked 印记由 async 臂消费派
+      // error。allowed 面计数表同步落位——injected-inline-style-allowed 语料
+      // styleSheets.length==2 同步判据）。仅变更臂（first=false）进门——尾扫臂
+      // （first=true）静态 style 宿主所有（parse 门已查；登记面会与查询臂 drain
+      // 后双计）。**门先于 pending 去重**：append 物化 setter 车道（镜像文本回写
+      // host，`Object.set` → 本函数，无 elObj——页面对象不可达）先占 pending 槽且
+      // 其连接态判 false（双 shim 实例下 globalThis 单槽 helper 的 proxy 视图对
+      // 创建实例的 append 零感知），去重在前会吞掉盖章子臂的 elObj 携带调用
+      //（dyn8 ARM 缺席判例）。门自身幂等：blocked→strip+印记；放行→登记覆盖同值；
+      // 剥后回读空→delete——重复进门零副作用。
+      if (!first && typeof globalThis._zwDynStyleGate === 'function') {
+        globalThis._zwDynStyleGate(sel, handle, true, elObj);
+      }
       if (first) {
         if (_zwStyleLoadFired[_sqKey]) return;
         _zwStyleLoadFired[_sqKey] = true;
@@ -10219,7 +10354,13 @@
           // 变更臂印记释放（首派臂无 pending 键，delete 无害）。
           delete _zwStyleUpdatePending[_sqKey];
           var _sqProxy = (typeof _makeProxy === 'function') ? _makeProxy(sel, handle) : null;
-          if (!_sqProxy || _sqProxy.isConnected !== true) return;
+          // 连接态双源（同 gate）：proxy（本实例视图）miss 回落 elObj。
+          var _sqConn = false;
+          try { _sqConn = _sqProxy != null && _sqProxy.isConnected === true; } catch (_eSqC) { _sqConn = false; }
+          if (!_sqConn && elObj && elObj.nodeType === 1) {
+            try { _sqConn = elObj.isConnected === true; } catch (_eSqC2) { _sqConn = false; }
+          }
+          if (!_sqConn) return;
           var _sqType = '';
           try {
             _sqType = String((handle ? __zw_get_attr_handle(handle, 'type')
@@ -10227,6 +10368,15 @@
                 ? __zw_get_attr_lw(sel, 'type') : __zw_get_attr(sel, 'type'))) || '');
           } catch (_eSqT) { _sqType = ''; }
           if (_sqType !== '' && _sqType.toLowerCase() !== 'text/css') return;
+          // 刀rpcsp-ss2：sync 门被阻印记 → error 派发（load 不派——被阻 style
+          // 无 sheet 创建，error-event-fires t2 onload=unreached 判据）。重复
+          // blocked 变更重派（印记不置 load 去重，见 _zwStyleCspBlocked 注）。
+          if (typeof _dispatchWithBubble !== 'function' || typeof _makeEvent !== 'function') return;
+          if (_zwStyleCspBlocked[_sqKey]) {
+            _dispatchWithBubble(_sqKey, sel, handle,
+              _makeEvent('error', { bubbles: false, cancelable: false }));
+            return;
+          }
           // FIXME(compat)：动态 style 的 @import 取回/事件臂未建模（load
           // fallthrough 与 Chromium 对齐——s414 勘根定谳该面为引擎分歧非缺口：
           // 上游 wpt-metadata style-error-01.html 挂 Chromium bug 链接
@@ -10328,6 +10478,21 @@
       _ssOnDoneRaw('error');
       return;
     }
+    // 刀rpcsp-ss2：@import 内层取回 CSP 门（depth>0 即内层——外层 link/style 已
+    // 在各自车道查过，depth 0 双查双 SPV 形）。阻止 → SPV（wire queue='1' 侧入
+    // 队）+ 同步 error settle（mixed 门同形——imported-style-blocked 语料
+    // style-src 'self' 拒跨源内层取回判据）。
+    // https://w3c.github.io/webappsec-csp/#should-block-style-elem
+    if (_ssDepth > 0 && typeof __zwCspStyleElemCheck === 'function') {
+      var _ssImpBlocked = false;
+      try {
+        _ssImpBlocked = String(__zwCspStyleElemCheck('', _ssAbsUrl, '', '1') || '0') === '1';
+      } catch (_eCspI) { _ssImpBlocked = false; }
+      if (_ssImpBlocked) {
+        _ssOnDoneRaw('error');
+        return;
+      }
+    }
     // s157：取回在飞 pending——每层 _zwSsVisitCss 恰一次 settle（同步门/then 链全
     // 路径），包装在 settle 点归零；@import 内层递归逐层自计。fetch 同步抛按
     // 取回拒绝语义归零派 error（旧路径外层 catch 静默无事件——计数平衡优先）。
@@ -10397,8 +10562,22 @@
       // s154：bail 时单发重查（物化臂先于反链注册的时序缺口，见上方②）。
       try {
         if (typeof _zwMutationInDoc === 'function' && _zwMutationInDoc(sel, handle) !== true) {
-          _ssScheduleRetry(sel, handle, elObj, _ssKey);
-          return;
+          // 刀rpcsp-ss3（dyn10/dyn13 探针判例）：双 shim 实例分裂兜底——shim 全文
+          // 每实例求值一份，`_zwNodeParent`（part01 var）随实例各持一表；插入臂
+          //（part01 s111/s150）LINK 经 globalThis 槽调本函数（后安装实例），其
+          // trap/merge 反链写落**执行实例**表 → 本实例爬链恒 miss；一次性重查
+          // 配额（_zwSsRetryDone）已被 detached 相位 attr 臂（rel/href 先于
+          // append 设置时经 attr 臂触发、同 miss 排程）早耗 → 插入臂 bail 后
+          // 永久死路，取回与 CSP 门查只剩 apply 侧臂可达（其 SPV push 落 run 尾
+          // 消费块之后恒丢——webview run_page_scripts_impl 消费单次）。elObj 在
+          // 场且 isConnected 真即元素确已连接（DOM 连接面为真源），直放走后续
+          // 门——取回与 SPV 在脚本相位完成，run 尾消费可达。
+          var _ssConnOk = false;
+          try { _ssConnOk = !!(elObj && elObj.isConnected === true); } catch (_eIsC) {}
+          if (!_ssConnOk) {
+            _ssScheduleRetry(sel, handle, elObj, _ssKey);
+            return;
+          }
         }
       } catch (_eConn) {}
       // attr 读通道：sel/handle 形走宿主桥（lw 读——pending SetAttr 未 apply 面
@@ -10570,6 +10749,31 @@
           _ssFire('error');
         });
         return;
+      }
+      // 刀rpcsp-ss2：动态 stylesheet link CSP 门（spec should style-src-elem
+      // block 元素取回——URL 臂 elem 链查，nonce 源放行同静态 link 门）。静态
+      // 扫描臂（noOverlay=true）不进本门——parse 期宿主 link 门已查（双查双 SPV
+      // 形）；阻止 → 零 fetch + error 事件（mixed 门同款异步形）+ SPV（wire
+      // queue='1' 侧入队，run 尾派发）。门位在 preload/prefetch 分流后——两型非
+      // stylesheet 不受 style-src 约束；在 memo/preload-cache 采用臂前——被阻
+      // link 不采用任何文本源。
+      // https://w3c.github.io/webappsec-csp/#should-block-style-elem
+      if (_ssIsSheet && noOverlay !== true && typeof __zwCspStyleElemCheck === 'function') {
+        // 刀rpcsp-ss3：blocked 印记早退——blocked 分支 return 在下方 s154 取回
+        // 印记门之前，插入臂已阻后 apply 侧臂重入会再查再推（wire queue='1' 每
+        // 查一次入队一次 SPV + 重复派 error，dyn16 探针 9ms/41ms 双查判例）。
+        // 同身份同解析 URL 只阻一次；rel 移除臂不清本表（URL 判定非连接态；
+        // FIXME(compat)：blocked 后 rel 翻转再入不再重查，语料无该形态）。
+        if (_ssKey != null && _zwSsCspBlockMark[String(_ssKey) + '|' + _ssAbs] === true) return;
+        var _ssCspBlock = false;
+        try {
+          _ssCspBlock = String(__zwCspStyleElemCheck(_ssReadAttr('nonce'), _ssAbs, '', '1') || '0') === '1';
+        } catch (_eCspL) { _ssCspBlock = false; }
+        if (_ssCspBlock) {
+          if (_ssKey != null) _zwSsCspBlockMark[String(_ssKey) + '|' + _ssAbs] = true;
+          setTimeout(function () { _ssFire('error'); }, 0);
+          return;
+        }
       }
       // s155：preload 资源复用（rel=preload → stylesheet 转换面）——同身份同
       // 解析 URL 已 preload 取回完成 → 零网络派 load（spec：转换后按 stylesheet
@@ -10797,7 +11001,15 @@
           && typeof globalThis._zwStyleBlockQueueUpdate === 'function') {
         var _sqSels = (typeof __zw_query_all === 'function')
           ? String(__zw_query_all('style')).split('|').filter(Boolean) : [];
+        // 刀rpcsp-ss2：被阻静态 style 零 shim 派发——宿主 parse 门已剥离其文本
+        // 且 error 所有权归宿主 run 尾派发（W1 rpcsp-ss2）；shim load 派发对被阻
+        // 序号静默（双派形——error-event-fires t2 onload=unreached 判据根）。
+        // 序号基 = 本枚举序（与宿主 extract 全量文档序同基——styleSheets 被阻
+        // 排除门同款假设，rpcsp-ss 注）。
+        var _sqBlocked = (typeof __zwCspBlockedStyleOrds === 'function')
+          ? String(__zwCspBlockedStyleOrds() || '').split(',').filter(Boolean) : [];
         for (var _sqI = 0; _sqI < _sqSels.length; _sqI++) {
+          if (_sqBlocked.indexOf(String(_sqI)) !== -1) continue;
           globalThis._zwStyleBlockQueueUpdate(_sqSels[_sqI], null, true);
         }
       }
