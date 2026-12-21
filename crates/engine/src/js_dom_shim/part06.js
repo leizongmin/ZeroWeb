@@ -3742,6 +3742,31 @@
         return /\s*!\s*important\s*$/i.test(raw) ? _tw + ' !important' : _tw;
       }
     }
+    // wptfyi-css 刀 k38372（css-text 家族 15 属性）：word-break/line-break/
+    // text-justify/text-align/-all/-last/hyphens/overflow-wrap/word-wrap/
+    // word-space-transform/hyphenate-character/hyphenate-limit-chars/letter-
+    // spacing/word-spacing/text-transform 声明门——文法校验 + canonical 序列化
+    // 整值委托（tw 臂同型）。text-transform 组合重排＋math-auto、limit-chars
+    // 尾槽折叠（"auto auto"→'auto'）、letter·word-spacing 裸 0→'0px'＋calc
+    // 重排。非法整值 'null' 拒（此前白名单外 raw store 灭 invalid 页 ≈84F＋
+    // valid 页 canonical 断言 ≈17F）。回调未注册（兜底链）不校验零漂移。
+    // https://drafts.csswg.org/css-text-4/
+    if (typeof globalThis.__zw_kd_normalize_decl === 'function'
+        && (propName === 'word-break' || propName === 'line-break'
+            || propName === 'text-justify' || propName === 'text-align'
+            || propName === 'text-align-all' || propName === 'text-align-last'
+            || propName === 'hyphens' || propName === 'overflow-wrap'
+            || propName === 'word-wrap' || propName === 'word-space-transform'
+            || propName === 'hyphenate-character' || propName === 'hyphenate-limit-chars'
+            || propName === 'letter-spacing' || propName === 'word-spacing'
+            || propName === 'text-transform')) {
+      var _kdCore = raw.replace(/\s*!\s*important\s*$/i, '').trim();
+      if (_kdCore !== '') {
+        var _kd = globalThis.__zw_kd_normalize_decl(propName, _kdCore);
+        if (_kd === 'null') return null;
+        return /\s*!\s*important\s*$/i.test(raw) ? _kd + ' !important' : _kd;
+      }
+    }
     // wptfyi-css 组 F（css-anchor-position anchor 族声明面）：position-anchor/
     // position-visibility/position-try 简写族/anchor-name/anchor-scope 七属性
     // 文法校验 + canonical 序列化整值委托（grid_cssom/position_area G1 单实现

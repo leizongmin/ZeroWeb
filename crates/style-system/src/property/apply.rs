@@ -69,7 +69,10 @@ pub fn resolve_font_size_endpoint_px(value: &str, parent_px: Option<f64>, root_p
 ///
 /// 先尝试简单解析（parse_length），失败时尝试数学函数（parse_math_function）。
 /// 数学函数在属性应用阶段存储为 `LengthValue::Calc`，后续由 `resolve_computed_style` 求值。
-pub(crate) fn parse_length_or_math(value: &str) -> Option<LengthValue> {
+/// 解析 CSS 长度值（标准文法）——`<length>` 直解析，失败转 calc/min/max/clamp
+/// 数学表达式（anchor 叶式判无效，css-anchor-1 §3.3/§4）。k38372 起 engine
+/// 写面声明门（`kd_decl_normalize`）与 validate 臂共用单源。
+pub fn parse_length_or_math(value: &str) -> Option<LengthValue> {
     if let Some(v) = values::parse_length(value) {
         return Some(v);
     }
@@ -3299,7 +3302,10 @@ pub(crate) fn border_width_length_is_valid(raw: &str, value: &LengthValue) -> bo
     }
 }
 
-pub(crate) fn letter_spacing_length_is_valid(raw: &str, value: &LengthValue) -> bool {
+/// letter-spacing 长度有效性门（css-text-3 §letter-spacing-availability）：
+/// 拒关键字形 thin/medium/thick 与裸 number；长度单位＋百分比合法。
+/// k38372 起 validate 臂与 engine 写面声明门共用单源。
+pub fn letter_spacing_length_is_valid(raw: &str, value: &LengthValue) -> bool {
     if matches!(raw.trim().to_ascii_lowercase().as_str(), "thin" | "medium" | "thick") {
         return false;
     }
@@ -3433,7 +3439,11 @@ pub fn split_text_indent_keywords(value: &str) -> Option<(String, bool, bool)> {
     Some((core.join(" "), hanging, each_line))
 }
 
-pub(crate) fn text_indent_length_is_valid(raw: &str, value: &LengthValue) -> bool {
+/// `<length-percentage>` 有效性门（text-indent/word-spacing 共用——拒关键字
+/// 形 thin/medium/thick/auto/min-content/max-content/fit-content 与裸 number；
+/// 长度单位＋百分比合法）。k38372 起 word-spacing validate 臂与 engine 写面
+/// 声明门共用单源。
+pub fn text_indent_length_is_valid(raw: &str, value: &LengthValue) -> bool {
     if matches!(
         raw.trim().to_ascii_lowercase().as_str(),
         "thin" | "medium" | "thick" | "auto" | "min-content" | "max-content" | "fit-content"
@@ -3775,7 +3785,7 @@ static K382_ALL_WRITEGATE_FACE: [u8; 28] = *b"ZW-K382-ALL-WRITEGATE-ARM-01";
 /// （Cascading 4 §7.3 上下文无关）同样放行——例外：`all` 简写文法单关键字独占
 ///（css-cascade-4 §all），白名单内单源裁决。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 146] = [
+    const VALIDATED_PROPERTIES: [&str; 159] = [
         "transform",
         "rotate",
         "scale",
@@ -3816,15 +3826,27 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         // text-autospace 臂后。
         "text-spacing",
         "text-spacing-trim",
-        // 刀 k38371 K-D slice1：单关键字对齐/断行文法门（css-text-4
-        // §text-align-property/§line-break-property）——既有 parse 全串匹配
-        // 已严（重复分量/未知关键字整拒），此前白名单外放行 raw store＝
-        // invalid 页「auto/双关键字」形 Fail 根因。分派臂见文末 text-wrap 臂后。
-        // text-align-all/text-align-last（echo 链 match-parent 未核）与
-        // word-break（manual/auto-phrase 枚举扩）留 slice2。
-        // https://drafts.csswg.org/css-text-4/#text-align-property
-        "text-align",
+        // k38372：css-text 家族写面文法门大扫荡（css-text-3/-4 parsing 页
+        // invalid ≈84F＋valid canonical ≈17F——15 属性白名单接入）。word-break
+        // 补 manual/auto-phrase、text-align 补 justify-all、text-transform 补
+        // math-auto（独占单关键字）、hyphenate-limit-chars 删 none 遗留接受、
+        // word-space-transform/hyphenate-character 文法新单源；letter-spacing/
+        // word-spacing 复用既有 length+validity 门。分派臂见文末 text-wrap 臂后。
+        "word-break",
         "line-break",
+        "text-justify",
+        "text-align",
+        "text-align-all",
+        "text-align-last",
+        "hyphens",
+        "overflow-wrap",
+        "word-wrap",
+        "word-space-transform",
+        "hyphenate-character",
+        "hyphenate-limit-chars",
+        "letter-spacing",
+        "word-spacing",
+        "text-transform",
         // <time> 族写面文法门（css-transitions-1 §transition-delay-property /
         // §transition-duration-property + css-animations-1 §animation-delay/
         // §animation-duration）——apply_advanced 四臂既存（parse_time_list/
@@ -5402,26 +5424,67 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
             _ => parse_text_wrap_style(v).is_some(),
         };
     }
-    // 刀 k38371 K-D slice1：text-align/line-break 单关键字写面文法门（css-text-4
-    // §text-align-property/§line-break-property）——既有 parse 全串匹配已严
-    //（text-align 无 auto；line-break 无 none/legacy after-white-space；重复
-    // 分量/未知关键字整拒），此前白名单外放行 raw store＝invalid 页 Fail 根因
-    //（text-align-invalid 5F＋line-break-invalid 5F）。substitution 函数形放行
-    // store 原文（text-wrap 臂同口径——有效性 computed 期替换重裁）。
-    // https://drafts.csswg.org/css-text-4/#text-align-property
-    // https://drafts.csswg.org/css-text-4/#line-break-property
-    if matches!(prop.as_str(), "text-align" | "line-break") {
+    // 刀 k38372：css-text 家族写面文法门大扫荡（css-text-3/-4 §word-break/
+    // §line-break/§text-justify/§text-align-property/§text-align-last/
+    // §hyphens-property/§overflow-wrap/§word-space-transform-property/
+    // §hyphenate-properties + CSS Text 3 §letter-spacing/§word-spacing/
+    // §text-transform——15 属性白名单接入单源分派）。单关键字族 parse 命中
+    // 即合法（页 oracle reject 集全量钉测——组合形/独占形违例整拒）；letter-
+    // spacing/word-spacing 复用 apply 臂同源 length 解析＋validity 门（normal
+    // 直放）；substitution 函数形放行 store 原文（white-space 臂同口径——
+    // 有效性 computed 期替换重裁）。
+    // https://drafts.csswg.org/css-text-4/
+    if matches!(
+        prop.as_str(),
+        "word-break"
+            | "line-break"
+            | "text-justify"
+            | "text-align"
+            | "text-align-all"
+            | "text-align-last"
+            | "hyphens"
+            | "overflow-wrap"
+            | "word-wrap"
+            | "word-space-transform"
+            | "hyphenate-character"
+            | "hyphenate-limit-chars"
+            | "letter-spacing"
+            | "word-spacing"
+            | "text-transform"
+    ) {
         if value_has_substitution_function(v) {
             return true;
         }
         return match prop.as_str() {
-            // justify-all（css-text-4 §text-align 值）由 declaration 收集层展开
-            // 面（matcher text-align→justify + text-align-last→justify，R955
-            // 双 author declaration）承载语义；inline 写面 validate 直接放行
-            //（expand 前置在此通道不可见——raw store 保持巧绿，parse_text_align
-            // 枚举不含该值，FIXME 白名单枚举扩时入 TextAlignValue）。
-            "text-align" => parse_text_align(v).is_some() || v.eq_ignore_ascii_case("justify-all"),
-            _ => parse_line_break(v).is_some(),
+            "word-break" => parse_word_break(v).is_some(),
+            "line-break" => parse_line_break(v).is_some(),
+            "text-justify" => parse_text_justify(v).is_some(),
+            "text-align" | "text-align-all" => parse_text_align(v).is_some(),
+            "text-align-last" => parse_text_align_last(v).is_some(),
+            "hyphens" => values::parse_hyphens(v).is_some(),
+            "overflow-wrap" | "word-wrap" => values::parse_overflow_wrap(v).is_some(),
+            "word-space-transform" => parse_word_space_transform(v).is_some(),
+            "hyphenate-character" => parse_hyphenate_character(v).is_some(),
+            "hyphenate-limit-chars" => parse_hyphenate_limit_chars(v).is_some(),
+            "letter-spacing" => {
+                if v.eq_ignore_ascii_case("normal") {
+                    return true;
+                }
+                match parse_length_or_math(v) {
+                    Some(lv) => letter_spacing_length_is_valid(v, &lv),
+                    None => false,
+                }
+            }
+            "word-spacing" => {
+                if v.eq_ignore_ascii_case("normal") {
+                    return true;
+                }
+                match parse_length_or_math(v) {
+                    Some(lv) => text_indent_length_is_valid(v, &lv),
+                    None => false,
+                }
+            }
+            _ => parse_text_transform(v).is_some(),
         };
     }
     // transform-origin-z（css-transforms-2 §transform-origin：z 分量 `<length>`——

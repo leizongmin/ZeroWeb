@@ -6741,6 +6741,34 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // wptfyi-css 刀 k38372（css-text 家族 15 属性写门，shim
+    // `_zwNormalizeDeclValue` kd 臂消费）：word-break/line-break/text-justify/
+    // text-align/-all/-last/hyphens/overflow-wrap/word-wrap/word-space-transform/
+    // hyphenate-character/hyphenate-limit-chars/letter-spacing/word-spacing/
+    // text-transform 声明值整值委托宿主 [`kd_decl_normalize`] 单点——非法返
+    // "null" 拒（setProperty 不落库）；合法返 canonical 串（text-transform
+    // 重排/limit-chars 尾槽折叠/letter·word-spacing 0→0px＋calc 重排）。
+    // https://drafts.csswg.org/css-text-4/
+    sandbox.register_callback(
+        "__zw_kd_normalize_decl",
+        Box::new(|args: &[String]| -> String {
+            let prop = args.first().map(String::as_str).unwrap_or("");
+            let value = args.get(1).map(String::as_str).unwrap_or("");
+            #[cfg(feature = "v8")]
+            {
+                match kd_decl_normalize(prop, value) {
+                    Some(v) => v,
+                    None => "null".to_string(),
+                }
+            }
+            #[cfg(not(feature = "v8"))]
+            {
+                let _ = (prop, value);
+                "null".to_string()
+            }
+        }),
+    );
+
     // wptfyi-css 刀 KC-3（css-sizing-4 §8 contain-intrinsic-size 族写门，shim
     // `_zwNormalizeDeclValue` cis 臂消费）：五属性声明值整值委托宿主
     // [`cis_decl_normalize`] 单点——非法返 "null" 拒（setProperty 不落库）；
@@ -7653,6 +7681,96 @@ fn tw_decl_normalize(prop: &str, raw: &str) -> Option<String> {
     match kebab.as_str() {
         "text-wrap" => parse_text_wrap_shorthand(&lower).map(|v| serialize_text_wrap_shorthand(&v.mode, &v.style)),
         "text-wrap-style" => parse_text_wrap_style(&lower).map(|v| serialize_text_wrap_style(&v)),
+        _ => None,
+    }
+}
+
+/// wptfyi-css 刀 k38372：css-text 家族 15 属性声明写门＋canonical 序列化
+///（[`__zw_kd_normalize_decl`] 回调体，css-text-3/-4 parsing 页）。三形：
+/// canonical 串化形（text-transform 组合重排＋math-auto——parse 单源
+/// `to_css_string` 文法序 case→full-width→full-size-kana；hyphenate-limit-chars
+/// 尾槽去重折叠——[`hyphenate_limit_slots_to_css`] computed 单源复用；
+/// letter-spacing/word-spacing 裸 `0`→`0px`＋calc 重排——[`fold_math_specified`]
+/// Length 位）、echo 形（word-break/line-break/text-justify/text-align 族/
+/// hyphens/overflow-wrap/word-wrap/word-space-transform/hyphenate-character
+/// 单关键字小写回显——valid 页 oracle 即 echo 断言）、非法返 None（宿主转
+/// "null" 拒写，tw 臂同语义）。CSS-wide echo 小写（Cascading 4 §7.1-7.4）；
+/// var()/env() 原文透传（tw 臂同口径）。prop 参 camelCase 形折叠 kebab（IDL
+/// 写形，tw 臂同款）。纯函数，无 DOM 状态。
+/// https://drafts.csswg.org/css-text-4/
+#[cfg(feature = "v8")]
+fn kd_decl_normalize(prop: &str, raw: &str) -> Option<String> {
+    use zero_css_parser::values::{MathFoldKind, fold_math_specified, parse_hyphens, parse_overflow_wrap};
+    use zero_style_system::property::{
+        HyphenateCharacterValue, HyphenateLimitCharsValue, hyphenate_limit_slots_to_css,
+        letter_spacing_length_is_valid, parse_hyphenate_character, parse_hyphenate_limit_chars, parse_length_or_math,
+        parse_line_break, parse_text_align, parse_text_align_last, parse_text_justify, parse_text_transform,
+        parse_word_break, parse_word_space_transform, text_indent_length_is_valid,
+    };
+    let kebab = camel_to_kebab_name(prop);
+    let core = raw.trim();
+    if core.is_empty() {
+        return Some(String::new());
+    }
+    let lower = core.to_ascii_lowercase();
+    // CSS-wide keyword：echo 小写（Cascading 4 §7.1-7.4，tw 臂同口径）。
+    if matches!(
+        lower.as_str(),
+        "initial" | "inherit" | "unset" | "revert" | "revert-layer"
+    ) {
+        return Some(lower);
+    }
+    // 替换期裁决函数形：原文透传（有效性由 var 替换、apply 通道持有，tw 臂同口径）。
+    if ["var(", "env(", "random("].iter().any(|f| core.contains(f)) {
+        return Some(core.to_string());
+    }
+    match kebab.as_str() {
+        "text-transform" => parse_text_transform(&lower).map(|v| v.to_css_string()),
+        "hyphenate-limit-chars" => parse_hyphenate_limit_chars(&lower).map(|v| match v {
+            HyphenateLimitCharsValue::Auto => "auto".to_string(),
+            HyphenateLimitCharsValue::Integers(slots) => hyphenate_limit_slots_to_css(&slots),
+        }),
+        "letter-spacing" | "word-spacing" => {
+            if lower == "normal" {
+                return Some("normal".to_string());
+            }
+            // 有效性门（validate 臂同源）：裸 number/关键字形拒。
+            let lv = parse_length_or_math(&lower)?;
+            let valid = if kebab == "letter-spacing" {
+                letter_spacing_length_is_valid(&lower, &lv)
+            } else {
+                text_indent_length_is_valid(&lower, &lv)
+            };
+            if !valid {
+                return None;
+            }
+            // canonical：calc 族折叠（percent-first 重排，serialize_math 单源）；
+            // 裸 `0`→`0px`（CSSOM 长度槽零值口径，页 oracle）；其余长度/百分比
+            // 原文回显（已是 canonical 形）。
+            if let Some(s) = fold_math_specified(&lower, MathFoldKind::Length) {
+                return Some(s);
+            }
+            if lower.parse::<f64>().map(|n| n == 0.0).unwrap_or(false) {
+                return Some("0px".to_string());
+            }
+            Some(lower)
+        }
+        "word-break" => parse_word_break(&lower).map(|_| lower.clone()),
+        "line-break" => parse_line_break(&lower).map(|_| lower.clone()),
+        "text-justify" => parse_text_justify(&lower).map(|_| lower.clone()),
+        "text-align" | "text-align-all" => parse_text_align(&lower).map(|_| lower.clone()),
+        "text-align-last" => parse_text_align_last(&lower).map(|_| lower.clone()),
+        "hyphens" => parse_hyphens(&lower).map(|_| lower.clone()),
+        "overflow-wrap" | "word-wrap" => parse_overflow_wrap(&lower).map(|_| lower.clone()),
+        "word-space-transform" => parse_word_space_transform(&lower).map(|_| lower.clone()),
+        // hyphenate-character canonical：unescape 反转义（`"\1400"`→U+1400，
+        // 页 oracle valid canonical 断言）；`"`/`\` 重转义最小发射。
+        "hyphenate-character" => parse_hyphenate_character(&lower).map(|v| match v {
+            HyphenateCharacterValue::Auto => "auto".to_string(),
+            HyphenateCharacterValue::Str(s) => {
+                format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+            }
+        }),
         _ => None,
     }
 }

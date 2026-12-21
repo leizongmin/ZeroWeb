@@ -1123,17 +1123,35 @@ pub(crate) fn font_slot_calc_context(font_size: f64) -> values::CalcContext {
 }
 
 /// 解析 CSS text-align 值。
+///
+/// 刀 k38372：补 justify-all（css-text-4 §text-align-property——页 oracle valid
+/// 集；text-align-all 同文法共享本单源，text-align-last 另含 auto 前置）。
+/// <https://drafts.csswg.org/css-text-4/#text-align-property>
 pub fn parse_text_align(value: &str) -> Option<TextAlignValue> {
     match value.trim().to_ascii_lowercase().as_str() {
         "left" => Some(TextAlignValue::Left),
         "right" => Some(TextAlignValue::Right),
         "center" => Some(TextAlignValue::Center),
         "justify" => Some(TextAlignValue::Justify),
+        "justify-all" => Some(TextAlignValue::JustifyAll),
         "start" => Some(TextAlignValue::Start),
         "end" => Some(TextAlignValue::End),
         "match-parent" => Some(TextAlignValue::MatchParent),
         _ => None,
     }
+}
+
+/// 解析 CSS text-align-last 值（css-text-4：auto 前置 + <'text-align'> 关键字
+/// 集共享 [`parse_text_align`] 单源）。
+///
+/// 仅写面文法裁决用（ComputedStyle 无 text_align_last 槽——FIXME: 接槽时
+/// auto 需独立变体，勿复用 Start 占位）。
+/// <https://drafts.csswg.org/css-text-4/#text-align-last-property>
+pub fn parse_text_align_last(value: &str) -> Option<TextAlignValue> {
+    if value.trim().eq_ignore_ascii_case("auto") {
+        return Some(TextAlignValue::Start);
+    }
+    parse_text_align(value)
 }
 
 /// 解析 CSS text-decoration 值。
@@ -1200,6 +1218,16 @@ pub fn parse_text_transform(value: &str) -> Option<TextTransformValue> {
                 // none 不可与其他关键字组合；单独出现即 none。
                 return if seen == 1 && value.split_whitespace().count() == 1 {
                     Some(TextTransformValue::None)
+                } else {
+                    None
+                };
+            }
+            // 刀 k38372：math-auto 独占单关键字（css-text-4 ED——与 none 同
+            // 规格，不可与 case/full-width/full-size-kana 组合）。
+            // <https://drafts.csswg.org/css-text-4/#text-transform-property>
+            "math-auto" => {
+                return if seen == 1 && value.split_whitespace().count() == 1 {
+                    Some(TextTransformValue::MathAuto)
                 } else {
                     None
                 };
@@ -1618,11 +1646,19 @@ pub fn fold_legacy_white_space_image(collapse: &WhiteSpaceCollapseValue, wrap: &
 }
 
 /// 解析 CSS word-break 值。
+///
+/// 刀 k38372：补 css-text-4 ED 关键字 manual/auto-phrase（页 oracle valid 集；
+/// auto-phrase 独形合法，组合形语料无——文法 `normal | keep-all | break-all |
+/// manual | auto-phrase` 单关键字）；legacy break-word 保持接受（css-text-3
+/// 遗留，页 oracle 同收）。
+/// <https://drafts.csswg.org/css-text-4/#word-break-property>
 pub fn parse_word_break(value: &str) -> Option<WordBreakValue> {
     match value.trim().to_ascii_lowercase().as_str() {
         "normal" => Some(WordBreakValue::Normal),
         "break-all" => Some(WordBreakValue::BreakAll),
         "keep-all" => Some(WordBreakValue::KeepAll),
+        "manual" => Some(WordBreakValue::Manual),
+        "auto-phrase" => Some(WordBreakValue::AutoPhrase),
         "break-word" => Some(WordBreakValue::BreakWord),
         _ => None,
     }
@@ -1640,16 +1676,66 @@ pub fn parse_text_justify(value: &str) -> Option<TextJustifyValue> {
     }
 }
 
+/// 解析 CSS word-space-transform 值（css-text-4 ED）——
+/// `none | [ space | ideographic-space ] || auto-phrase`：space 族二选一、
+/// auto-phrase 可任意序组合（页 oracle valid `"auto-phrase space"`）、auto-phrase
+/// 独形非法（invalid 集单列）。变换执行未实现——仅写面文法裁决。
+/// <https://drafts.csswg.org/css-text-4/#word-space-transform-property>
+pub fn parse_word_space_transform(value: &str) -> Option<WordSpaceTransformValue> {
+    let mut space_family: Option<bool> = None; // Some(true)=space / Some(false)=ideographic-space
+    let mut auto_phrase = false;
+    let mut seen = 0usize;
+    for keyword in value.trim().to_ascii_lowercase().split_whitespace() {
+        seen += 1;
+        match keyword {
+            "none" => {
+                // none 独占（invalid "none auto-phrase" 拒）。
+                return if space_family.is_none() && !auto_phrase && seen == 1 && value.split_whitespace().count() == 1 {
+                    Some(WordSpaceTransformValue::None)
+                } else {
+                    None
+                };
+            }
+            "space" => {
+                if space_family.is_some() {
+                    return None; // 双 space 族拒（invalid "space ideographic-space"）
+                }
+                space_family = Some(true);
+            }
+            "ideographic-space" => {
+                if space_family.is_some() {
+                    return None;
+                }
+                space_family = Some(false);
+            }
+            "auto-phrase" => {
+                if auto_phrase {
+                    return None;
+                }
+                auto_phrase = true;
+            }
+            _ => return None,
+        }
+    }
+    match (space_family, auto_phrase) {
+        (Some(true), ap) => Some(WordSpaceTransformValue::Space(ap)),
+        (Some(false), ap) => Some(WordSpaceTransformValue::IdeographicSpace(ap)),
+        // auto-phrase 独形非法（页 oracle invalid）；空值（seen=0）同臂整拒
+        //——none 形已在循环内独占返回。
+        _ => None,
+    }
+}
+
 /// 解析 CSS hyphenate-limit-chars 值（CSS Text 4 §5.4）——
-/// `none | auto | [ auto | <integer> ]{1,3}`；槽形混排 auto/整数，声明槽
+/// `auto | [ auto | <integer> ]{1,3}`；槽形混排 auto/整数，声明槽
 /// 数即序列长度（缺失槽 absent 不入列——oracle：声明 `5` gCS=`5`）；超
-/// 3 槽非法。
+/// 3 槽非法。none 非法（ED 文法无 none——页 oracle invalid `"none"`；
+/// 刀 k38372 删旧版文法遗留接受臂，`HyphenateLimitCharsValue::None` 变体
+/// 同步移除）。
 pub fn parse_hyphenate_limit_chars(value: &str) -> Option<HyphenateLimitCharsValue> {
     let t = value.trim();
-    match t.to_ascii_lowercase().as_str() {
-        "none" => return Some(HyphenateLimitCharsValue::None),
-        "auto" => return Some(HyphenateLimitCharsValue::Auto),
-        _ => {}
+    if t.eq_ignore_ascii_case("auto") {
+        return Some(HyphenateLimitCharsValue::Auto);
     }
     let mut slots: Vec<Option<i64>> = Vec::new();
     for part in t.split_whitespace() {
@@ -1687,21 +1773,44 @@ pub fn parse_hyphenate_limit_chars(value: &str) -> Option<HyphenateLimitCharsVal
 }
 
 /// 解析 CSS hyphenate-character 值（CSS Text 4 §5.5）——`auto | <string>`；
-/// 字符串须双引号包裹（css-syntax <string> 文法），内容按 CSS 转义反转义。
+/// 字符串须引号包裹且为**单 token**（css-syntax-3 §4.3：`"- "="` 双 token 形
+/// 拒——刀 k38372 钉测；转义 `\X` 不终止字符串扫描），内容按 CSS 转义反转义
+///（页 oracle valid `"\1400"` → U+1400）。
 pub fn parse_hyphenate_character(value: &str) -> Option<HyphenateCharacterValue> {
     let t = value.trim();
     if t.eq_ignore_ascii_case("auto") {
         return Some(HyphenateCharacterValue::Auto);
     }
-    // <string> 严格形：首尾成对双引号（单引号形 <string> 亦合法，css-syntax-3
-    // §4.3；转义反转义走通用 unescape）。
-    let unquoted = if let Some(inner) = t.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
-        inner
-    } else {
-        t.strip_prefix('\'').and_then(|s| s.strip_suffix('\''))?
+    let (quote, inner) = match t.as_bytes().first()? {
+        b'"' => ('"', &t[1..]),
+        b'\'' => ('\'', &t[1..]),
+        _ => return None,
     };
+    // 扫描闭引号（转义位不终止）；空串 `""` 即闭于 0。
+    let mut close = inner.len();
+    if !inner.is_empty() {
+        let mut escaped = false;
+        let mut found: Option<usize> = None;
+        for (i, c) in inner.char_indices() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            if c == '\\' {
+                escaped = true;
+            } else if c == quote {
+                found = Some(i);
+                break;
+            }
+        }
+        close = found?;
+    }
+    // 闭引号后仅允许空白（尾随 token 拒——`"- "="` 第二 token 形）。
+    if !inner[close + quote.len_utf8()..].trim().is_empty() {
+        return None;
+    }
     Some(HyphenateCharacterValue::Str(zero_css_parser::Tokenizer::css_unescape(
-        unquoted,
+        &inner[..close],
     )))
 }
 
@@ -2705,6 +2814,9 @@ pub fn font_family_unquote(entry: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::property::{
+        hyphenate_limit_slots_to_css, letter_spacing_length_is_valid, parse_length_or_math, text_indent_length_is_valid,
+    };
 
     fn adjust(metric: Option<FontSizeAdjustMetric>, basis: FontSizeAdjustBasis) -> FontSizeAdjustValue {
         FontSizeAdjustValue::Adjust { metric, basis }
@@ -3946,5 +4058,263 @@ mod tests {
             serialize_text_autospace_size_computed(&TextAutospaceSizeValue::default()),
             "0.125"
         );
+    }
+
+    // ── 刀 k38372（css-text-3/-4 parsing 写面文法门大扫荡）：reject 集逐条
+    // 入钉（页 oracle invalid 全集）＋ accept canonical 形抽样 ──
+
+    #[test]
+    fn k38372_word_break_grammar() {
+        for v in ["normal", "break-all", "keep-all", "manual", "auto-phrase", "break-word"] {
+            assert!(parse_word_break(v).is_some(), "{v}");
+        }
+        for v in [
+            "auto",
+            "normal keep-all",
+            "break-all break-all",
+            "normal break-word",
+            "break-word normal",
+            "keep-all break-word",
+            "break-all break-word",
+            "word-break",
+        ] {
+            assert!(parse_word_break(v).is_none(), "{v}");
+        }
+    }
+
+    #[test]
+    fn k38372_line_break_grammar() {
+        for v in ["auto", "loose", "normal", "strict", "anywhere"] {
+            assert!(parse_line_break(v).is_some(), "{v}");
+        }
+        for v in [
+            "none",
+            "auto loose",
+            "strict normal",
+            "anywhere anywhere",
+            "after-white-space",
+        ] {
+            assert!(parse_line_break(v).is_none(), "{v}");
+        }
+    }
+
+    #[test]
+    fn k38372_text_justify_grammar() {
+        for v in ["auto", "none", "inter-word", "inter-character"] {
+            assert!(parse_text_justify(v).is_some(), "{v}");
+        }
+        for v in ["normal", "auto none", "inter-character inter-word"] {
+            assert!(parse_text_justify(v).is_none(), "{v}");
+        }
+    }
+
+    #[test]
+    fn k38372_text_align_family_grammar() {
+        // text-align / text-align-all 同源单关键字集（valid 页 oracle：7 形＋
+        // justify-all）。
+        for v in [
+            "start",
+            "end",
+            "left",
+            "right",
+            "center",
+            "justify",
+            "match-parent",
+            "justify-all",
+        ] {
+            assert!(parse_text_align(v).is_some(), "{v}");
+        }
+        for v in [
+            "auto",
+            "start end",
+            "left right",
+            "center justify",
+            "justify-all match-parent",
+        ] {
+            assert!(parse_text_align(v).is_none(), "{v}");
+        }
+        assert!(parse_text_align("match-parent match-parent").is_none());
+        // text-align-last：auto 前置＋同集（match-parent 页 oracle valid）。
+        assert!(parse_text_align_last("auto").is_some());
+        assert!(parse_text_align_last("match-parent").is_some());
+        for v in ["none", "auto start", "end left", "right center", "justify match-parent"] {
+            assert!(parse_text_align_last(v).is_none(), "{v}");
+        }
+    }
+
+    #[test]
+    fn k38372_hyphens_overflow_wrap_word_wrap_grammar() {
+        // hyphens（css-parser 单源，validate 臂与 apply 臂同源）。
+        for v in ["none", "manual", "auto"] {
+            assert!(values::parse_hyphens(v).is_some(), "{v}");
+        }
+        for v in ["normal", "none manual", "auto auto"] {
+            assert!(values::parse_hyphens(v).is_none(), "{v}");
+        }
+        // overflow-wrap / word-wrap 同源（legacy 别名同文法）。
+        for v in ["normal", "break-word", "anywhere"] {
+            assert!(values::parse_overflow_wrap(v).is_some(), "{v}");
+        }
+        for v in ["auto", "normal break-word", "anywhere anywhere"] {
+            assert!(values::parse_overflow_wrap(v).is_none(), "{v}");
+        }
+    }
+
+    #[test]
+    fn k38372_word_space_transform_grammar() {
+        for v in [
+            "none",
+            "space",
+            "ideographic-space",
+            "space auto-phrase",
+            "ideographic-space auto-phrase",
+            "auto-phrase space",
+            "auto-phrase ideographic-space",
+        ] {
+            assert!(parse_word_space_transform(v).is_some(), "{v}");
+        }
+        for v in [
+            "auto",
+            "normal",
+            "spaces",
+            "space ideographic-space",
+            "auto-phrase",
+            "none auto-phrase",
+            "",
+        ] {
+            assert!(parse_word_space_transform(v).is_none(), "{v}");
+        }
+    }
+
+    #[test]
+    fn k38372_hyphenate_character_grammar() {
+        assert!(parse_hyphenate_character("auto").is_some());
+        assert!(parse_hyphenate_character("\"-\"").is_some());
+        assert!(parse_hyphenate_character("\"\"").is_some());
+        // 单 token 严格形：双 token（`"- " ="`）拒（页 oracle invalid）。
+        assert!(parse_hyphenate_character("\"-\" \"=\"").is_none());
+        // CSS 转义反转义（页 oracle valid canonical：`"\1400"` → U+1400）。
+        assert_eq!(
+            parse_hyphenate_character("\"\\1400\""),
+            Some(HyphenateCharacterValue::Str("\u{1400}".to_string()))
+        );
+        for v in ["normal", "manual", "none", "auto auto", "1400", "U+1400"] {
+            assert!(parse_hyphenate_character(v).is_none(), "{v}");
+        }
+    }
+
+    #[test]
+    fn k38372_hyphenate_limit_chars_grammar() {
+        for v in ["auto", "5", "5 2", "5 2 3", "auto 2", "auto 2 auto", "auto auto 2"] {
+            assert!(parse_hyphenate_limit_chars(v).is_some(), "{v}");
+        }
+        for v in [
+            "normal", "1 normal", "none", "1 none", "1.2", "1 1.2", "1 2 1.2", "1 2 3 4",
+        ] {
+            assert!(parse_hyphenate_limit_chars(v).is_none(), "{v}");
+        }
+        // 尾槽去重折叠 computed 单源（valid 页 oracle canonical 形）。
+        assert_eq!(hyphenate_limit_slots_to_css(&[None, None]), "auto");
+        assert_eq!(hyphenate_limit_slots_to_css(&[Some(5), Some(2), Some(2)]), "5 2");
+        assert_eq!(hyphenate_limit_slots_to_css(&[None, Some(2), Some(2)]), "auto 2");
+        assert_eq!(hyphenate_limit_slots_to_css(&[None]), "auto");
+        assert_eq!(hyphenate_limit_slots_to_css(&[Some(5), Some(2), Some(3)]), "5 2 3");
+        assert_eq!(hyphenate_limit_slots_to_css(&[None, Some(2), None]), "auto 2 auto");
+        assert_eq!(hyphenate_limit_slots_to_css(&[None, None, Some(2)]), "auto auto 2");
+    }
+
+    #[test]
+    fn k38372_letter_word_spacing_length_gates() {
+        // valid：长度/百分比/calc（页 oracle accept 集）。
+        assert_eq!(parse_length_or_math("0"), Some(LengthValue::Px(0.0)));
+        assert!(crate::property::letter_spacing_length_is_valid(
+            "120%",
+            &LengthValue::Percentage(120.0)
+        ));
+        assert!(crate::property::letter_spacing_length_is_valid(
+            "-10px",
+            &LengthValue::Px(-10.0)
+        ));
+        assert!(crate::property::text_indent_length_is_valid(
+            "-10%",
+            &LengthValue::Percentage(-10.0)
+        ));
+        // invalid：裸 number/双值（页 oracle reject 集——parse 面整拒）。
+        for v in ["20", "normal 10px", "10% 10px"] {
+            assert!(parse_length_or_math(v).is_none(), "{v}");
+        }
+        // auto：parse_length 收 LengthValue::Auto 关键字变体，拒收在 validity
+        // 门（validate 臂 parse+validity 组合单源）。
+        assert!(parse_length_or_math("auto").is_some());
+        assert!(!letter_spacing_length_is_valid(
+            "auto",
+            &parse_length_or_math("auto").unwrap()
+        ));
+        assert!(!text_indent_length_is_valid(
+            "auto",
+            &parse_length_or_math("auto").unwrap()
+        ));
+        // 关键字形拒（css-text-3：thin/medium/thick 非文法形）。
+        assert!(!letter_spacing_length_is_valid("thin", &LengthValue::Px(1.0)));
+    }
+
+    #[test]
+    fn k38372_text_transform_math_auto_and_canonical() {
+        // math-auto 独占单关键字（invalid 页 18 组合形全拒）。
+        assert_eq!(parse_text_transform("math-auto"), Some(TextTransformValue::MathAuto));
+        for v in [
+            "none math-auto",
+            "math-auto none",
+            "uppercase math-auto",
+            "math-auto uppercase",
+            "lowercase math-auto",
+            "math-auto lowercase",
+            "capitalize math-auto",
+            "math-auto capitalize",
+            "full-width math-auto",
+            "math-auto full-width",
+            "full-size-kana math-auto",
+            "math-auto full-size-kana",
+            "math-auto math-auto",
+        ] {
+            assert!(parse_text_transform(v).is_none(), "{v}");
+        }
+        // 组合文法序 canonical（to_css_string 单源——shim 写面串化同源）。
+        assert_eq!(
+            parse_text_transform("full-width lowercase").unwrap().to_css_string(),
+            "lowercase full-width"
+        );
+        assert_eq!(
+            parse_text_transform("full-size-kana capitalize")
+                .unwrap()
+                .to_css_string(),
+            "capitalize full-size-kana"
+        );
+        assert_eq!(
+            parse_text_transform("full-size-kana full-width")
+                .unwrap()
+                .to_css_string(),
+            "full-width full-size-kana"
+        );
+        assert_eq!(
+            parse_text_transform("full-width full-size-kana uppercase")
+                .unwrap()
+                .to_css_string(),
+            "uppercase full-width full-size-kana"
+        );
+        assert_eq!(
+            parse_text_transform("full-size-kana lowercase full-width")
+                .unwrap()
+                .to_css_string(),
+            "lowercase full-width full-size-kana"
+        );
+        // 已 canonical 序 echo 不重排。
+        assert_eq!(
+            parse_text_transform("capitalize full-width full-size-kana")
+                .unwrap()
+                .to_css_string(),
+            "capitalize full-width full-size-kana"
+        );
+        assert_eq!(TextTransformValue::MathAuto.to_css_string(), "math-auto");
     }
 }

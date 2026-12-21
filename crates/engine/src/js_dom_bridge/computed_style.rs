@@ -4036,6 +4036,7 @@ fn text_align_str(a: &TextAlignValue) -> String {
         TextAlignValue::Right => "right",
         TextAlignValue::Center => "center",
         TextAlignValue::Justify => "justify",
+        TextAlignValue::JustifyAll => "justify-all",
         TextAlignValue::Start => "start",
         TextAlignValue::End => "end",
         TextAlignValue::MatchParent => "match-parent",
@@ -7009,6 +7010,8 @@ fn word_break_to_css(w: &WordBreakValue) -> String {
         WordBreakValue::Normal => "normal",
         WordBreakValue::BreakAll => "break-all",
         WordBreakValue::KeepAll => "keep-all",
+        WordBreakValue::Manual => "manual",
+        WordBreakValue::AutoPhrase => "auto-phrase",
         WordBreakValue::BreakWord => "break-word",
     }
     .to_string()
@@ -7026,12 +7029,12 @@ fn text_justify_to_css(v: &TextJustifyValue) -> String {
     .to_string()
 }
 
-/// hyphenate-limit-chars：CSS Text 4 §5.4 序列化——none/auto 关键字直通；
-/// 槽形走 [`zero_style_system::property::types::hyphenate_limit_slots_to_css`]
+/// hyphenate-limit-chars：CSS Text 4 §5.4 序列化——auto 关键字直通（none 非
+/// ED 文法形，刀 k38372 删其变体）；槽形走
+/// [`zero_style_system::property::types::hyphenate_limit_slots_to_css`]
 /// 丢尾 canonical（缺失槽 auto、槽 3 auto|0 不 emit；插值语料 oracle 形）。
 fn hyphenate_limit_chars_to_css(v: &HyphenateLimitCharsValue) -> String {
     match v {
-        HyphenateLimitCharsValue::None => "none".to_string(),
         HyphenateLimitCharsValue::Auto => "auto".to_string(),
         HyphenateLimitCharsValue::Integers(slots) => {
             zero_style_system::property::types::hyphenate_limit_slots_to_css(slots)

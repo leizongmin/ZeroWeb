@@ -142,6 +142,9 @@ pub enum TextAlignValue {
     Center,
     /// justify。
     Justify,
+    /// justify-all（css-text-4 §text-align-property：justify 同时作用于最后一行）。
+    /// <https://drafts.csswg.org/css-text-4/#text-align-property>
+    JustifyAll,
     /// start。
     Start,
     /// end。
@@ -249,6 +252,11 @@ pub enum TextTransformValue {
     FullWidth,
     /// full-size-kana（CSS Text 3 §3.1：小書き仮名 → 普通仮名）。
     FullSizeKana,
+    /// math-auto（css-text-4 ED：数学排印自动变换，独占单关键字形——与 none
+    /// 同规格，不可与 case/full-width/full-size-kana 组合）。变换执行未实现，
+    /// 值文法/computed 串化先行（FIXME: apply 管线数学自动变换）。
+    /// <https://drafts.csswg.org/css-text-4/#text-transform-property>
+    MathAuto,
     /// R4381（CSS Text 3 §3.1：`<transform-case> || full-width || full-size-kana`）：
     /// 多值组合声明（如 `uppercase full-width`）。单关键字声明仍落上述单值变体
     /// （既有行为字节不变）；组件变换对字符作用域正交（case 只动 Latin、full-width
@@ -297,6 +305,9 @@ impl TextTransformValue {
             }
             TextTransformValue::FullWidth => apply_full_width(text),
             TextTransformValue::FullSizeKana => apply_full_size_kana(text),
+            // FIXME: math-auto 变换执行未实现（数学排印字符映射），值文法先行
+            // ——文本原样透传，与 none 同语义。
+            TextTransformValue::MathAuto => text.to_string(),
             // R4381：组合值流水线（case → full-width → full-size-kana）。三组件作用域
             // 正交（case 只动 Latin、full-width 只动 U+0021–U+007E 与空格、kana 只动
             // 小書き仮名），序不影响结果；按规范文法序执行。driving: WPT
@@ -354,6 +365,7 @@ impl TextTransformValue {
             TextTransformValue::Capitalize => "capitalize".to_string(),
             TextTransformValue::FullWidth => "full-width".to_string(),
             TextTransformValue::FullSizeKana => "full-size-kana".to_string(),
+            TextTransformValue::MathAuto => "math-auto".to_string(),
             TextTransformValue::Combined {
                 case,
                 full_width,
@@ -654,8 +666,28 @@ pub enum WordBreakValue {
     BreakAll,
     /// keep-all。
     KeepAll,
+    /// manual（css-text-4 ED：仅软换机会处断行——与 normal 同语义基线）。
+    /// <https://drafts.csswg.org/css-text-4/#word-break-property>
+    Manual,
+    /// auto-phrase（css-text-4 ED：词组级自动断行；变换执行未实现，行为同
+    /// normal——FIXME: 词组断行）。
+    AutoPhrase,
     /// break-word。
     BreakWord,
+}
+
+/// CSS word-space-transform 值（css-text-4 ED）——
+/// `none | [ space | ideographic-space ] || auto-phrase`；auto-phrase 独形
+/// 非法（页 oracle：invalid "auto-phrase" 拒）。布尔位 = auto-phrase 组合。
+/// <https://drafts.csswg.org/css-text-4/#word-space-transform-property>
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WordSpaceTransformValue {
+    /// none。
+    None,
+    /// space（true = 组合 auto-phrase）。
+    Space(bool),
+    /// ideographic-space（true = 组合 auto-phrase）。
+    IdeographicSpace(bool),
 }
 
 /// CSS text-justify 值（CSS Text 4 §6 文本两端对齐方法）。
@@ -687,8 +719,6 @@ pub enum TextJustifyValue {
 /// 整值混对＝离散。初值 `auto`，继承。
 #[derive(Debug, Clone, PartialEq)]
 pub enum HyphenateLimitCharsValue {
-    /// none：禁用断字。
-    None,
     /// auto：实现定义下限。
     Auto,
     /// 槽形声明序列（None=auto 槽、Some=integer 槽；缺失槽不入列；串化

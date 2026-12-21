@@ -326,6 +326,9 @@ pub fn resolve_text_align(style: Option<&ComputedStyle>) -> TextAlign {
         TextAlignValue::Right => TextAlign::Right,
         TextAlignValue::Center => TextAlign::Center,
         TextAlignValue::Justify => TextAlign::Justify,
+        // justify-all 末行语义经 text_align_last 通道承载（IFC TextAlign 无
+        // justify-all 形）——行内对齐同 justify。FIXME: 末行独立 justify。
+        TextAlignValue::JustifyAll => TextAlign::Justify,
         TextAlignValue::Start => {
             if is_rtl {
                 TextAlign::Right
