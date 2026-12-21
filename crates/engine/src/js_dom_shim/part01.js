@@ -14141,10 +14141,12 @@
     // 对应 WorkerGlobalScope 前缀，影子通道不在 runner 通道，挂账刀⑤。
     // https://w3c.github.io/webappsec-trusted-types/dist/spec/#integration-with-dom-cbs
     // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timer-initialisation-steps
+    var _zwWentTtS = false;
     if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
         && typeof globalThis.__zwTtSinkValue === 'function'
         && (typeof fn === 'string' || typeof fn === 'object')) {
       fn = globalThis.__zwTtSinkValue('TrustedScript', fn, 'Window setTimeout');
+      _zwWentTtS = (typeof fn === 'string');
     }
     // s90（string-compilation classic setTimeout 臂）：字符串 handler 是合法形态
     //（https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timer-initialisation-steps
@@ -14166,6 +14168,16 @@
     // 析子窗）。credentials 槽同理：fire 窗槽值 = 段序末尾复位行值，非注册 script 元素
     // mode。子文档槽在注册窗的置位通道 = s339 体调度窗 + s382 合并体求值窗。
     if (typeof fn === 'string') {
+      // 刀rpcsp-ev：字符串编译 CSP 门——spec timer initialisation steps 的
+      // inner script block 判定：script-src 缺 'unsafe-eval' 即 blocked →
+      // 派发 SPV（violatedDirective 'script-src'）且不创建 timer、返回 0
+      //（eval-scripts-setTimeout-blocked 页判据 id==0；function 臂照常真
+      // handle）。判定核与 TT 豁免形同 part14 eval face。虚钟/defer 在臂尾，
+      // blocked 提前 return 不记账，零副作用。
+      if (typeof globalThis.__zwCspStringCompilationBlocked === 'function'
+          && globalThis.__zwCspStringCompilationBlocked(fn, _zwWentTtS)) {
+        return 0;
+      }
       var _zwCapBase = (typeof globalThis.__zwSwapImportReferrer === 'function')
         ? globalThis.__zwSwapImportReferrer() : null;
       var _zwCapNonce = (typeof globalThis.__zwSwapImportNonce === 'function')
@@ -14241,16 +14253,25 @@
     _zwK174WinRecv(this);
     var handle = _timerId++;
     // ③③ script sink：同 setTimeout 臂（sink 名 'Window setInterval'）。
+    var _zwWentTtI = false;
     if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
         && typeof globalThis.__zwTtSinkValue === 'function'
         && (typeof fn === 'string' || typeof fn === 'object')) {
       fn = globalThis.__zwTtSinkValue('TrustedScript', fn, 'Window setInterval');
+      _zwWentTtI = (typeof fn === 'string');
     }
     // s90：字符串 handler 同 setTimeout（spec 同步 support；语法错注册期同步抛）。
     // s91：注册期捕获脚本基同 setTimeout（fire 时 swap 求值 finally 换回）。
     // s92：nonce 同捕获（字符串编译继承触发脚本 nonce）。
     // s382：cred/子文档槽同捕获（setTimeout 臂同注释）。
     if (typeof fn === 'string') {
+      // 刀rpcsp-ev：字符串编译 CSP 门同 setTimeout 臂（eval-scripts-
+      // setInterval-blocked 页判据 id==0；host 路径 arm/re-arm 在臂后，blocked
+      // 提前 return 零注册零副作用）。
+      if (typeof globalThis.__zwCspStringCompilationBlocked === 'function'
+          && globalThis.__zwCspStringCompilationBlocked(fn, _zwWentTtI)) {
+        return 0;
+      }
       var _zwCapBaseI = (typeof globalThis.__zwSwapImportReferrer === 'function')
         ? globalThis.__zwSwapImportReferrer() : null;
       var _zwCapNonceI = (typeof globalThis.__zwSwapImportNonce === 'function')

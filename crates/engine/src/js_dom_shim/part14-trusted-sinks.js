@@ -905,6 +905,25 @@
         : nativeEval.call(globalThis, x);
     };
   };
+  // 刀rpcsp-ev（2026-12-22）：字符串编译 CSP 判定导出（timer 串臂消费）——
+  // spec timer initialisation steps 的 inner script block 判定核，决策两源
+  // 同 eval face（宿主 query 优先 + meta 政策兜底），blocked 时派发 SPV
+  //（violatedDirective 'script-src'、blockedURI 'eval'）并返回 true；放行
+  // 返 false，timer 臂按 spec 不创建 timer、返回 0。wentTt＝该串已过 TT
+  // default policy（'trusted-types-eval' 表达式豁免，同 eval face 形）。
+  // https://w3c.github.io/webappsec-csp/#can-compile-strings-algorithm
+  // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timer-initialisation-steps
+  globalThis.__zwCspStringCompilationBlocked = function (body, wentTt) {
+    var _tCspSt = _zwTtParseCsp();
+    if ((typeof globalThis.__zwCspEvalBlockedQuery === 'function'
+          && globalThis.__zwCspEvalBlockedQuery(body) === '1')
+        || (_tCspSt.scriptSrcPolicy !== '' && !_tCspSt.scriptSrcHasUnsafeEval
+            && !(wentTt && _tCspSt.enforced && _tCspSt.scriptSrcHasTrustedTypesEval))) {
+      _zwTtViolation('', body, _tCspSt.scriptSrcPolicy, 'enforce', 'script-src', 'eval');
+      return true;
+    }
+    return false;
+  };
   // 门体（实参面）——只消费/校验/返回，不调 native eval（编译由语法调用点的
   // 原生 eval 承担＝直接性保形本体）。三 face 与刀㉙ 包装逐面同形（face 序、
   // 违规 sample 口径、四 block 语义不变；fresh parse 逐调用分派）。
