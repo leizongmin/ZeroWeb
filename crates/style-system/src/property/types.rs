@@ -588,18 +588,41 @@ pub enum TextJustifyValue {
 /// CSS hyphenate-limit-chars 值（CSS Text 4 §5.4 断字字符数下限）。
 ///
 /// https://drafts.csswg.org/css-text-4/#propdef-hyphenate-limit-chars
-/// 语法 `none | auto | <integer>{1,3}`；<integer> 依序为 [min, pre, post]
-/// 缺省位按 auto。**可插值**（同分量数逐位线性 lerp，css-text-4 与
-/// web-animations 插值语料 oracle）；异长/含 none|auto 混对＝离散。
-/// 初值 `auto`，继承。
+/// 语法 `none | auto | [ auto | <integer> ]{1,3}`；槽形依序为 [min, pre,
+/// post]，Vec 长度＝声明槽数（缺失槽 absent 不存，语义与 auto 槽分立——
+/// Chrome oracle：声明 `5` gCS=`5` 而槽内 auto 恒回显）。**可插值**（等长
+/// 端点槽级：auto↔auto 直通、integer↔integer 逐位线性 lerp，css-text-4 与
+/// web-animations 插值语料 oracle；跨槽 auto↔integer＝离散）；none|auto
+/// 整值混对＝离散。初值 `auto`，继承。
 #[derive(Debug, Clone, PartialEq)]
 pub enum HyphenateLimitCharsValue {
     /// none：禁用断字。
     None,
     /// auto：实现定义下限。
     Auto,
-    /// <integer>{1,3}（依书写序保留分量数）。
-    Integers(Vec<i64>),
+    /// 槽形声明序列（None=auto 槽、Some=integer 槽；缺失槽不入列；串化
+    /// canonical 形见 [`hyphenate_limit_slots_to_css`]）。
+    Integers(Vec<Option<i64>>),
+}
+
+/// hyphenate-limit-chars 槽串化（CSS Text 4 §5.4 computed canonical 形，
+/// WPT computed.html 11 行＋插值语料 24 点合勘定谳）：声明形回显，**右向
+/// 左迭代去重相邻相同槽、遇不同即停**（`auto auto auto`→`auto`、
+/// `auto 2 2`→`auto 2`、`auto 2 auto`→全保留 None≠Some、`-1 -1 -2`→全
+/// 保留停于槽 3）。gCS 臂与插值 strict 臂共用单一真相源。
+pub fn hyphenate_limit_slots_to_css(slots: &[Option<i64>]) -> String {
+    let mut end = slots.len();
+    while end > 1 && slots[end - 1] == slots[end - 2] {
+        end -= 1;
+    }
+    slots[..end]
+        .iter()
+        .map(|s| match s {
+            None => "auto".to_string(),
+            Some(v) => v.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// CSS hyphenate-character 值（CSS Text 4 §5.5 断字连字符字符）。

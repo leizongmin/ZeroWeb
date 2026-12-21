@@ -1305,8 +1305,9 @@ pub fn parse_text_justify(value: &str) -> Option<TextJustifyValue> {
 }
 
 /// 解析 CSS hyphenate-limit-chars 值（CSS Text 4 §5.4）——
-/// `none | auto | <integer>{1,3}`；整数列表依书写序保留分量数（插值
-/// 语料按同分量数逐位 lerp；多 4 个整数非法）。
+/// `none | auto | [ auto | <integer> ]{1,3}`；槽形混排 auto/整数，声明槽
+/// 数即序列长度（缺失槽 absent 不入列——oracle：声明 `5` gCS=`5`）；超
+/// 3 槽非法。
 pub fn parse_hyphenate_limit_chars(value: &str) -> Option<HyphenateLimitCharsValue> {
     let t = value.trim();
     match t.to_ascii_lowercase().as_str() {
@@ -1314,10 +1315,13 @@ pub fn parse_hyphenate_limit_chars(value: &str) -> Option<HyphenateLimitCharsVal
         "auto" => return Some(HyphenateLimitCharsValue::Auto),
         _ => {}
     }
-    let mut ints = Vec::new();
+    let mut slots: Vec<Option<i64>> = Vec::new();
     for part in t.split_whitespace() {
-        if let Ok(v) = part.parse::<i64>() {
-            ints.push(v);
+        if slots.len() >= 3 {
+            return None;
+        }
+        if part.eq_ignore_ascii_case("auto") {
+            slots.push(None);
             continue;
         }
         // 刀 TEXT-INTERP-F2：calc() 分量按 <number> 计算式接受，computed/used
@@ -1325,20 +1329,25 @@ pub fn parse_hyphenate_limit_chars(value: &str) -> Option<HyphenateLimitCharsVal
         // 语义）；非 number 叶（长度/百分比）即拒。WPT supports 面期望
         // calc(1.1e1)/calc(10)/calc(10.1)/calc(1e1) 全接受。
         // <https://drafts.csswg.org/css-values-4/#calc-type-checking>
-        let expr = values::parse_math_function(part)?;
-        if !values::calc_expr_is_number(&expr) {
-            return None;
-        }
-        let v = values::eval_calc(&expr, None)?;
-        if !v.is_finite() {
-            return None;
-        }
-        ints.push(v.round() as i64);
+        let v = if let Ok(n) = part.parse::<i64>() {
+            n
+        } else {
+            let expr = values::parse_math_function(part)?;
+            if !values::calc_expr_is_number(&expr) {
+                return None;
+            }
+            let v = values::eval_calc(&expr, None)?;
+            if !v.is_finite() {
+                return None;
+            }
+            v.round() as i64
+        };
+        slots.push(Some(v));
     }
-    if ints.is_empty() || ints.len() > 3 {
+    if slots.is_empty() {
         return None;
     }
-    Some(HyphenateLimitCharsValue::Integers(ints))
+    Some(HyphenateLimitCharsValue::Integers(slots))
 }
 
 /// 解析 CSS hyphenate-character 值（CSS Text 4 §5.5）——`auto | <string>`；
@@ -2481,30 +2490,82 @@ mod tests {
         // verdict 遗留 #1）：calc(1.1e1)/calc(10)/calc(10.1)/calc(1e1)。
         assert_eq!(
             parse_hyphenate_limit_chars("calc(1.1e1)"),
-            Some(HyphenateLimitCharsValue::Integers(vec![11]))
+            Some(HyphenateLimitCharsValue::Integers(vec![Some(11)]))
         );
         assert_eq!(
             parse_hyphenate_limit_chars("calc(10)"),
-            Some(HyphenateLimitCharsValue::Integers(vec![10]))
+            Some(HyphenateLimitCharsValue::Integers(vec![Some(10)]))
         );
         // calc(10.1) 圆整到 10（computed 时整数化）。
         assert_eq!(
             parse_hyphenate_limit_chars("calc(10.1)"),
-            Some(HyphenateLimitCharsValue::Integers(vec![10]))
+            Some(HyphenateLimitCharsValue::Integers(vec![Some(10)]))
         );
         assert_eq!(
             parse_hyphenate_limit_chars("calc(1e1)"),
-            Some(HyphenateLimitCharsValue::Integers(vec![10]))
+            Some(HyphenateLimitCharsValue::Integers(vec![Some(10)]))
         );
         // 混排：整数分量与 calc 分量共存。
         assert_eq!(
             parse_hyphenate_limit_chars("5 calc(10.4)"),
-            Some(HyphenateLimitCharsValue::Integers(vec![5, 10]))
+            Some(HyphenateLimitCharsValue::Integers(vec![Some(5), Some(10)]))
         );
         // 拒绝面：非 number 叶（长度/百分比）与病态式。
         assert_eq!(parse_hyphenate_limit_chars("calc(1px)"), None);
         assert_eq!(parse_hyphenate_limit_chars("calc(50%)"), None);
         assert_eq!(parse_hyphenate_limit_chars("calc(nonsense)"), None);
+    }
+
+    #[test]
+    fn parse_hyphenate_limit_chars_auto_slots_declared_shape() {
+        // css-text-4 §5.4 `[auto|<integer>]{1,3}` 槽形混排；声明槽数即序列
+        // 长度（缺失槽 absent 不入列——computed.html oracle：`5` gCS=`5`）。
+        assert_eq!(
+            parse_hyphenate_limit_chars("auto 1 2"),
+            Some(HyphenateLimitCharsValue::Integers(vec![None, Some(1), Some(2)]))
+        );
+        assert_eq!(
+            parse_hyphenate_limit_chars("5"),
+            Some(HyphenateLimitCharsValue::Integers(vec![Some(5)]))
+        );
+        assert_eq!(
+            parse_hyphenate_limit_chars("2 0"),
+            Some(HyphenateLimitCharsValue::Integers(vec![Some(2), Some(0)]))
+        );
+        assert_eq!(
+            parse_hyphenate_limit_chars("auto auto"),
+            Some(HyphenateLimitCharsValue::Integers(vec![None, None]))
+        );
+        assert_eq!(
+            parse_hyphenate_limit_chars("auto 2 auto"),
+            Some(HyphenateLimitCharsValue::Integers(vec![None, Some(2), None]))
+        );
+        assert_eq!(parse_hyphenate_limit_chars("1 2 3 4"), None);
+        assert_eq!(parse_hyphenate_limit_chars("auto x"), None);
+    }
+
+    #[test]
+    fn hyphenate_limit_slots_to_css_dedup_from_right() {
+        // 串化 canonical（computed.html 11 行＋插值语料 24 点合勘）：声明形
+        // 回显＋右向左迭代去重相邻相同槽、遇不同即停。
+        use super::super::types::hyphenate_limit_slots_to_css;
+        assert_eq!(hyphenate_limit_slots_to_css(&[Some(5)]), "5");
+        assert_eq!(hyphenate_limit_slots_to_css(&[Some(5), Some(2)]), "5 2");
+        assert_eq!(hyphenate_limit_slots_to_css(&[Some(5), Some(2), Some(3)]), "5 2 3");
+        assert_eq!(hyphenate_limit_slots_to_css(&[None, None]), "auto");
+        assert_eq!(hyphenate_limit_slots_to_css(&[None, None, None]), "auto");
+        assert_eq!(hyphenate_limit_slots_to_css(&[None, Some(2), Some(2)]), "auto 2");
+        assert_eq!(hyphenate_limit_slots_to_css(&[None, Some(2), None]), "auto 2 auto");
+        assert_eq!(hyphenate_limit_slots_to_css(&[None, None, Some(2)]), "auto auto 2");
+        // 插值语料固定点：无相邻相同恒回显（`-1 -1 -2` 停于槽 3，槽 2 保留）。
+        assert_eq!(hyphenate_limit_slots_to_css(&[Some(2), Some(0)]), "2 0");
+        assert_eq!(hyphenate_limit_slots_to_css(&[None, Some(0)]), "auto 0");
+        assert_eq!(hyphenate_limit_slots_to_css(&[Some(5), None]), "5 auto");
+        assert_eq!(
+            hyphenate_limit_slots_to_css(&[Some(-1), Some(-1), Some(-2)]),
+            "-1 -1 -2"
+        );
+        assert_eq!(hyphenate_limit_slots_to_css(&[Some(5), Some(1), Some(2)]), "5 1 2");
     }
 
     // k168：container 简写 CSSOM 写面 canonical 单源——页判据全形

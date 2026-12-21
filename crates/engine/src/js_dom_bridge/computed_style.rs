@@ -6997,12 +6997,15 @@ fn text_justify_to_css(v: &TextJustifyValue) -> String {
 }
 
 /// hyphenate-limit-chars：CSS Text 4 §5.4 序列化——none/auto 关键字直通；
-/// 整数列表按书写序空格连接（computed value = specified，插值语料 oracle 形）。
+/// 槽形走 [`zero_style_system::property::types::hyphenate_limit_slots_to_css`]
+/// 丢尾 canonical（缺失槽 auto、槽 3 auto|0 不 emit；插值语料 oracle 形）。
 fn hyphenate_limit_chars_to_css(v: &HyphenateLimitCharsValue) -> String {
     match v {
         HyphenateLimitCharsValue::None => "none".to_string(),
         HyphenateLimitCharsValue::Auto => "auto".to_string(),
-        HyphenateLimitCharsValue::Integers(list) => list.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(" "),
+        HyphenateLimitCharsValue::Integers(slots) => {
+            zero_style_system::property::types::hyphenate_limit_slots_to_css(slots)
+        }
     }
 }
 

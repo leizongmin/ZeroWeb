@@ -1393,11 +1393,12 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
             None => from.to_string(),
         },
         // 刀 TEXT-INTERP 宽松臂：hyphenate-limit-chars 整数组委托严格臂
-        // （css-values-4 §8.1.2 整数进位逐位 lerp）；严格 None（none|auto
-        // 端点、异长数组）回落离散翻转（css-values-4 §8.5.6 ≥0.5 → to，
-        // css-text-4 §5.4 关键字↔数组混对＝离散）。采样车道（CSSA/WAAPI
-        // support 门后 sample 断言）走本臂，与 transition 咨询的 strict
-        // 布尔门共用同一整数进位语义，避免 sample 断言生成即 F2F 残红。
+        // （css-values-4 §8.1.2 整数进位逐槽 lerp）；严格 None（整值
+        // none|auto 端点、跨槽 auto↔integer）回落离散翻转（css-values-4
+        // §8.5.6 ≥0.5 → to，css-text-4 §5.4 关键字↔数组混对＝离散）。采样
+        // 车道（CSSA/WAAPI support 门后 sample 断言）走本臂，与 transition
+        // 咨询的 strict 布尔门共用同一整数进位语义，避免 sample 断言生成即
+        // F2F 残红。
         "hyphenate-limit-chars" => match interpolate_property_value_strict(property, from, to, t) {
             Some(v) => v,
             None if t >= 0.5 => to.to_string(),
@@ -3638,24 +3639,30 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
                 _ => None,
             }
         }
-        // 刀 TEXT-INTERP（wptfyi-css，2026-11-22）：hyphenate-limit-chars
-        // <integer>{1,3} 逐位线性 lerp——css-text-4 §5.4 可插值属性，同分量
-        // 数逐位 <integer> lerp（css-values-4 §8.1.2 整数进位法同 z-index，
-        // fset 期望算术核验：5 1 2→17 5 10 at .25 = 8 2 4、at -.5 = -1 -1 -2
-        // 无钳制）；异长/含 none|auto 端点 None＝离散（strict 门语义，求值端
-        // 翻转）。
+        // 刀 TEXT-INTERP（wptfyi-css，2026-12-21 槽形重制）：hyphenate-limit-
+        // chars `[auto|<integer>]{1,3}` 槽级插值——css-text-4 §5.4 可插值属性：
+        // 端点 pad 3 槽后逐槽 lerp（auto↔auto 直通、integer↔integer 逐槽，
+        // css-values-4 §8.1.2 整数进位法同 z-index；负外推不钳：at(-.5) =
+        // -1 -1 -2）、跨槽 auto↔integer None＝离散（strict 门语义，求值端翻
+        // 转）。动画值串化恒 canonical 展开形（computed.html 11 行＝声明面
+        // 去重回显分立通道；插值页 oracle：`[5]→[11]` tick 产 `11 auto`），
+        // 产出走 [`hyphenate_limit_slots_to_css`] 右向左相邻去重（at(-.25)
+        // lerp 产 `2 0 0`→`2 0`、`11 auto auto`→`11 auto`）。
         "hyphenate-limit-chars" => {
             let fa = parse_hyphenate_limit_chars_endpoint(from)?;
             let ta = parse_hyphenate_limit_chars_endpoint(to)?;
-            if fa.len() != ta.len() {
-                return None;
+            let mut out = [None; 3];
+            for i in 0..3 {
+                out[i] = match (fa[i], ta[i]) {
+                    (None, None) => None,
+                    (Some(a), Some(b)) => {
+                        Some((lerp(a as f64, b as f64, t) + 0.5).floor() as i64)
+                    }
+                    _ => return None,
+                };
             }
             Some(
-                fa.iter()
-                    .zip(ta.iter())
-                    .map(|(&a, &b)| format!("{}", (lerp(a as f64, b as f64, t) + 0.5).floor() as i64))
-                    .collect::<Vec<_>>()
-                    .join(" "),
+                zero_style_system::property::types::hyphenate_limit_slots_to_css(&out),
             )
         }
         "columns" => {
@@ -4454,17 +4461,33 @@ fn parse_tab_size_endpoint(s: &str) -> Option<(bool, f64)> {
     }
 }
 
-/// 刀 TEXT-INTERP：hyphenate-limit-chars 端点解析——`<integer>{1,3}` 空格
-/// 分隔严格形（css-text-4 §5.4）；none/auto/空/超三分量返 None＝离散对。
-fn parse_hyphenate_limit_chars_endpoint(s: &str) -> Option<Vec<i64>> {
-    let mut out = Vec::new();
-    for part in s.split_whitespace() {
-        out.push(part.parse::<i64>().ok()?);
+/// 刀 TEXT-INTERP：hyphenate-limit-chars 端点解析——`[auto|<integer>]{1,3}`
+/// 槽形（css-text-4 §5.4）；端点 pad 到 3 槽（缺失槽语义 auto——插值页
+/// oracle：单值声明 `[5]` 的 lerp 对 `[17]` 展开形 `11 auto`，动画值串化
+/// 恒 canonical 展开形）；整值 none/auto/空/超三槽返 None＝离散对。
+fn parse_hyphenate_limit_chars_endpoint(s: &str) -> Option<[Option<i64>; 3]> {
+    let t = s.trim();
+    match t.to_ascii_lowercase().as_str() {
+        "none" | "auto" | "" => return None,
+        _ => {}
     }
-    if out.is_empty() || out.len() > 3 {
+    let mut slots = [None; 3];
+    let mut count = 0usize;
+    for part in t.split_whitespace() {
+        if count >= 3 {
+            return None;
+        }
+        if part.eq_ignore_ascii_case("auto") {
+            count += 1;
+            continue;
+        }
+        slots[count] = Some(part.parse::<i64>().ok()?);
+        count += 1;
+    }
+    if count == 0 {
         return None;
     }
-    Some(out)
+    Some(slots)
 }
 
 /// 刀 A2：vertical-align 插值端点解析——`<length-percentage>` 严格形（数字
