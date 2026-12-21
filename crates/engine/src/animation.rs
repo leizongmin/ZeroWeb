@@ -1367,6 +1367,15 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
             _ if t >= 0.5 => to.to_string(),
             _ => from.to_string(),
         },
+        // 刀 k38359 宽松臂：tab-size 委托严格臂（css-text-3 §tab-size-property
+        // as number or length——同族线性、负外推钳 0）；number↔length 混族
+        // 严格 None 回落离散翻转（css-values-4 §8.5.6 ≥0.5 → to），CA/WA
+        // 采样车道共用（orphans/widows 数值族同契约）。
+        "tab-size" => match interpolate_property_value_strict(property, from, to, t) {
+            Some(v) => v,
+            None if t >= 0.5 => to.to_string(),
+            None => from.to_string(),
+        },
         // 刀 TEXT-INTERP 宽松臂：hyphenate-limit-chars 整数组委托严格臂
         // （css-values-4 §8.1.2 整数进位逐位 lerp）；严格 None（none|auto
         // 端点、异长数组）回落离散翻转（css-values-4 §8.5.6 ≥0.5 → to，
@@ -3594,6 +3603,25 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
             let ta = parse_z_index_endpoint(to)?;
             Some(format!("{}", (lerp(fa as f64, ta as f64, t) + 0.5).floor() as i64))
         }
+        // 刀 k38359（wptfyi-css，2026-12-21）：tab-size <number>|<length> 同族
+        // 线性插值（css-text-3 §tab-size-property animatable: as number or
+        // length）；负外推产物按 computed 值域钳 0（页勘形：1px→10px at(-0.3)
+        // expect '0px'、0→10 at(-0.3) expect '0'，正向外推不钳 1.5→12.5）；
+        // number↔length 混族 None＝非 animatable 对不启动过渡、静态跳终值。
+        // 输出形与 gCS tab_size_to_css 同源（number 裸、px 形带后缀）——oracle
+        // 参考元素静态 gCS 串化同管线文本恒等前提。
+        // <https://drafts.csswg.org/css-text-3/#tab-size-property>
+        "tab-size" => {
+            let fa = parse_tab_size_endpoint(from)?;
+            let ta = parse_tab_size_endpoint(to)?;
+            match (fa, ta) {
+                ((true, a), (true, b)) => Some(format_interp_num((lerp(a, b, t)).max(0.0))),
+                ((false, a), (false, b)) => {
+                    Some(format!("{}px", format_interp_num((lerp(a, b, t)).max(0.0))))
+                }
+                _ => None,
+            }
+        }
         // 刀 TEXT-INTERP（wptfyi-css，2026-11-22）：hyphenate-limit-chars
         // <integer>{1,3} 逐位线性 lerp——css-text-4 §5.4 可插值属性，同分量
         // 数逐位 <integer> lerp（css-values-4 §8.1.2 整数进位法同 z-index，
@@ -4394,6 +4422,21 @@ fn parse_pct_endpoint(s: &str) -> Option<f64> {
 /// ASCII——KA2 刀同款先例）。零引用，`#[used]` 保证 rodata 携带。
 #[used]
 static TEXT_INTERP_FACE_MARKER: &str = "TEXT-INTERP discrete family";
+
+/// 刀 k38359：tab-size 端点解析——computed 捕获形（number 裸 / px 定长，
+/// [`format_interp_num`] 同精度域）；bool 区分同族（css-text-3 §tab-size
+/// -property animatable: as number or length）；em/% 等非 px 形 None＝混族
+/// 离散不启动（静态跳终值）。
+fn parse_tab_size_endpoint(s: &str) -> Option<(bool, f64)> {
+    let t = s.trim();
+    if let Ok(n) = t.parse::<f64>() {
+        return Some((true, n));
+    }
+    match zero_css_parser::values::parse_length(t)? {
+        zero_css_parser::values::LengthValue::Px(v) => Some((false, v)),
+        _ => None,
+    }
+}
 
 /// 刀 TEXT-INTERP：hyphenate-limit-chars 端点解析——`<integer>{1,3}` 空格
 /// 分隔严格形（css-text-4 §5.4）；none/auto/空/超三分量返 None＝离散对。
@@ -7456,6 +7499,11 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         | "hyphenate-limit-lines"
         | "zoom"
         | "text-size-adjust"
+        // 刀 k38359：tab-size 写达臂（apply.rs VALIDATED_PROPERTIES 白名单
+        // 内走文法裁决单点；apply_advanced 静态臂 parse_tab_size 既有——
+        // 此前无臂＝CA/WAAPI 动画值走 `_ => {}` 静默丢弃 → gCS 回落级联
+        // 静态值，tab-size-interpolation CA/WA 全灭勘形）。
+        | "tab-size"
         | "stroke-color" => {
             zero_style_system::property::apply::apply_property_value(style, name, value);
         }

@@ -443,7 +443,7 @@ impl Default for ComputedStyle {
             // Writing Direction / Tab
             direction: DirectionValue::Ltr,
             unicode_bidi: UnicodeBidiValue::Normal,
-            tab_size: TabSizeValue::Number(8),
+            tab_size: TabSizeValue::Number(8.0),
 
             // Columns
             column_count: ColumnCountComputedValue::Auto,

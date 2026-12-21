@@ -328,7 +328,7 @@ fn cancel_disqualified_entries(
 /// [`register_property_if_changed`] strict 门，清单内属性若 strict 臂缺席恒
 /// REG-STRICT 拒（不启动），但显式声明位仍会进管辖（无害冗余）；新增名须与
 /// animation.rs strict 臂同批核对（r80 刀 R2 八名同批）。
-const TRANSITIONABLE_PROPERTIES: [&str; 123] = [
+const TRANSITIONABLE_PROPERTIES: [&str; 125] = [
     // 刀 k175（wptfyi-css，2026-11-29）：grid-template-columns/rows plain 面
     // 登记——css-grid-1 §7.4 by computed value（同构轨列表真插值 strict 臂
     // [`crate::animation::interpolate_track_lists_strict`]；异构对 strict None
@@ -543,6 +543,15 @@ const TRANSITIONABLE_PROPERTIES: [&str; 123] = [
     "zoom",
     "text-size-adjust",
     "stroke-color",
+    // 刀 k38359（wptfyi-css，2026-12-21）：css-text 数值族登记——tab-size
+    // <number>|<length> as number or length（css-text-3 §tab-size-property，
+    // 同族线性/负外推钳 0 strict 臂同批）、hyphenate-limit-chars <integer>{1,3}
+    // 逐位 lerp（strict 臂 TEXT-INTERP 既有）。此前缺席＝CT named/all 车道
+    // 过渡永不启动（tab-size/hyphenate interpolate 页 CT 中点恒 to 勘形——
+    // registry 缺名 → entries 空 → tick None → 属性立即跳终值）。
+    // <https://drafts.csswg.org/css-transitions-1/#starting-of-transitions>
+    "tab-size",
+    "hyphenate-limit-chars",
 ];
 
 /// 离散型可过渡属性补充面——仅在本位 `transition-behavior: allow-discrete` 时并入

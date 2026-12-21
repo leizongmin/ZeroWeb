@@ -1066,7 +1066,7 @@ fn test_paint_tab_size_default_no_indicator() {
 
     let mut styles = HashMap::new();
     let mut style = ComputedStyle::default();
-    style.tab_size = zero_style_system::TabSizeValue::Number(8);
+    style.tab_size = zero_style_system::TabSizeValue::Number(8.0);
     styles.insert(elem, style);
 
     let mut painter = Painter::new();
@@ -1085,7 +1085,7 @@ fn test_paint_tab_size_four() {
 
     let mut styles = HashMap::new();
     let mut style = ComputedStyle::default();
-    style.tab_size = zero_style_system::TabSizeValue::Number(4);
+    style.tab_size = zero_style_system::TabSizeValue::Number(4.0);
     styles.insert(elem, style);
 
     let mut painter = Painter::new();
@@ -1105,7 +1105,7 @@ fn test_paint_tab_size_zero() {
 
     let mut styles = HashMap::new();
     let mut style = ComputedStyle::default();
-    style.tab_size = zero_style_system::TabSizeValue::Number(0);
+    style.tab_size = zero_style_system::TabSizeValue::Number(0.0);
     styles.insert(elem, style);
 
     let mut painter = Painter::new();

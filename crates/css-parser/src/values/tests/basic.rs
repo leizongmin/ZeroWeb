@@ -1713,9 +1713,9 @@ fn test_parse_unicode_bidi_invalid() {
 
 #[test]
 fn test_parse_tab_size_number() {
-    assert_eq!(parse_tab_size("4"), Some(TabSizeValue::Number(4)));
-    assert_eq!(parse_tab_size("8"), Some(TabSizeValue::Number(8)));
-    assert_eq!(parse_tab_size("0"), Some(TabSizeValue::Number(0)));
+    assert_eq!(parse_tab_size("4"), Some(TabSizeValue::Number(4.0)));
+    assert_eq!(parse_tab_size("8"), Some(TabSizeValue::Number(8.0)));
+    assert_eq!(parse_tab_size("0"), Some(TabSizeValue::Number(0.0)));
 }
 
 #[test]
@@ -1729,7 +1729,7 @@ fn test_parse_tab_size_length() {
 
 #[test]
 fn test_parse_tab_size_case_insensitive() {
-    assert_eq!(parse_tab_size("  4  "), Some(TabSizeValue::Number(4)));
+    assert_eq!(parse_tab_size("  4  "), Some(TabSizeValue::Number(4.0)));
 }
 
 // ── parse_length_quirks ──────────────────────────────────────────────

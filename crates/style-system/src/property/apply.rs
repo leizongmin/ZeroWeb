@@ -7712,19 +7712,20 @@ mod calc_size_definite_tests {
     #[test]
     fn k259_tab_size_math_eval_pins() {
         // parse_tab_size math eval 臂（css-parser 单源，apply_advanced tab-size
-        // 臂落槽）：Number 树钳 0（整数控——分数树 IACVT，calc(2 / 4) 保持
-        // 拒收不存错值）；无 % LengthPercentage 树 px eval。
+        // 臂落槽）：Number 树钳 0；无 % LengthPercentage 树 px eval。
+        // k38359 widen：Number 域 u32→f64（FIXME 票落刀，插值中点 6.5 落槽
+        // 同批）——分数树收编（calc(2 / 4)=0.5 落槽），负值钳 0 不变。
         use crate::property::types::TabSizeValue;
         let mut style = ComputedStyle::default();
         assert!(apply_property_value(&mut style, "tab-size", "calc(2 * 3)"));
-        assert_eq!(style.tab_size, TabSizeValue::Number(6));
+        assert_eq!(style.tab_size, TabSizeValue::Number(6.0));
         assert!(apply_property_value(&mut style, "tab-size", "calc(2 * -4)"));
-        assert_eq!(style.tab_size, TabSizeValue::Number(0));
+        assert_eq!(style.tab_size, TabSizeValue::Number(0.0));
         assert!(apply_property_value(&mut style, "tab-size", "calc(10px)"));
         assert_eq!(style.tab_size, TabSizeValue::Length(LengthValue::Px(10.0)));
-        // 分数树：widen 前拒收（calc-numbers `calc(2 / 4)`→0.5 键维持 Fail，
-        // got 由 initial 8 变 sentinel 保持——诚实 IACVT，不强存 round 错值）。
-        assert!(!apply_property_value(&mut style, "tab-size", "calc(2 / 4)"));
+        // 分数树：widen 后收编（k259 钉面翻转＝ FIXME 处方语义）。
+        assert!(apply_property_value(&mut style, "tab-size", "calc(2 / 4)"));
+        assert_eq!(style.tab_size, TabSizeValue::Number(0.5));
     }
 
     #[test]

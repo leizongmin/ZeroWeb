@@ -1103,20 +1103,27 @@ pub fn parse_unicode_bidi(value: &str) -> Option<UnicodeBidiValue> {
 /// CSS tab-size 值。
 #[derive(Debug, Clone, PartialEq)]
 pub enum TabSizeValue {
-    /// 数字值（空格数）。
-    Number(u32),
+    /// 数字值（空格数；k38359 放宽 f64——css-text-3 `<number>` 实数域，
+    /// 同 parse_layout.rs 双 enum 同步）。
+    Number(f64),
     /// 长度值（如 px、em）。
     Length(LengthValue),
 }
 
 /// 解析 CSS tab-size 属性值。
 ///
-/// 支持整数（如 `4`）和长度值（如 `20px`、`1em`）。
+/// 支持实数（如 `4`、`6.5`）和长度值（如 `20px`、`1em`）。
 pub fn parse_tab_size(value: &str) -> Option<TabSizeValue> {
     let value = value.trim();
-    // 先尝试解析为整数
-    if let Ok(n) = value.parse::<u32>() {
-        return Some(TabSizeValue::Number(n));
+    // 先尝试解析为实数（<number [0,∞]>：负值无效 IACVT，既有 u32 面同拒）。
+    if let Ok(n) = value.parse::<f64>() {
+        // NaN/inf 字面量 Rust FromStr 可解析但 CSS 声明值非法
+        //（css-values-4 §math-function：仅 math 树可达 inf/NaN）。
+        return if n.is_finite() && n >= 0.0 {
+            Some(TabSizeValue::Number(n))
+        } else {
+            None
+        };
     }
     // 再尝试解析为长度值
     parse_length(value).map(TabSizeValue::Length)

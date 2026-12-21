@@ -1420,8 +1420,10 @@ pub enum UnicodeBidiValue {
 /// CSS tab-size 属性值。
 #[derive(Debug, Clone, PartialEq)]
 pub enum TabSizeValue {
-    /// 数字值（空格数）。
-    Number(u32),
+    /// 数字值（空格数；k38359 放宽 f64——css-text-3 `<number>` 实数域，
+    /// 插值中点小数（6.5/8.6）写面经 parse_tab_size 单源落槽，既有
+    /// u32 域分数 IACVT＝CT 中点回落 inline to 值根因，FIXME 票同此）。
+    Number(f64),
     /// 长度值（如 px、em）。
     Length(LengthValue),
 }

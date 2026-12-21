@@ -764,7 +764,7 @@ impl super::Painter {
         use zero_style_system::TabSizeValue;
         let w = box_node.width;
         let tab_count = match &style.tab_size {
-            TabSizeValue::Number(n) => *n,
+            TabSizeValue::Number(n) => *n as u32,
             TabSizeValue::Length(l) => {
                 let px = length_to_f32(l);
                 if px > 0.0 { (px / 8.0).round() as u32 } else { return }

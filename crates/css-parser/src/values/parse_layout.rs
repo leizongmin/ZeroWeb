@@ -745,20 +745,28 @@ pub fn parse_unicode_bidi(value: &str) -> Option<UnicodeBidiValue> {
 /// CSS tab-size 值。
 #[derive(Debug, Clone, PartialEq)]
 pub enum TabSizeValue {
-    /// 数字值（空格数）。
-    Number(u32),
+    /// 数字值（空格数；k38359 放宽 f64——css-text-3 `<number>` 实数域，
+    /// 插值中点小数落槽，同 style-system types.rs 双 enum 同步）。
+    Number(f64),
     /// 长度值（如 px、em）。
     Length(LengthValue),
 }
 
 /// 解析 CSS tab-size 属性值。
 ///
-/// 支持整数（如 `4`）和长度值（如 `20px`、`1em`）。
+/// 支持实数（如 `4`、`6.5`）和长度值（如 `20px`、`1em`）。
 pub fn parse_tab_size(value: &str) -> Option<TabSizeValue> {
     let value = value.trim();
-    // 先尝试解析为整数
-    if let Ok(n) = value.parse::<u32>() {
-        return Some(TabSizeValue::Number(n));
+    // 先尝试解析为实数（<number [0,∞]>：负值无效 IACVT——css-text-3
+    // §tab-size-property "negative values are invalid"，既有 u32 面同拒）。
+    if let Ok(n) = value.parse::<f64>() {
+        // NaN/inf 字面量 Rust FromStr 可解析但 CSS 声明值非法
+        //（css-values-4 §math-function：仅 math 树可达 inf/NaN）。
+        return if n.is_finite() && n >= 0.0 {
+            Some(TabSizeValue::Number(n))
+        } else {
+            None
+        };
     }
     if matches!(
         value.to_ascii_lowercase().as_str(),
@@ -778,15 +786,9 @@ pub fn parse_tab_size(value: &str) -> Option<TabSizeValue> {
         return match calc_expr_math_type(&expr) {
             CalcMathType::Number => eval_calc(&expr, None).and_then(|n| {
                 // <number [0,∞]>：math 形负值钳 0（css-values-4 §10.10 range
-                // check，OM computed clamp 同口径）；槽整数控 u32——分数树
-                // IACVT（calc(2 / 4) 应 0.5，widen 前不强存错值）。
-                // FIXME: Number 域放宽 f64（联动 engine 消费面）后收编 0.5 形。
-                let v = n.max(0.0);
-                if v.fract() == 0.0 {
-                    Some(TabSizeValue::Number(v as u32))
-                } else {
-                    None
-                }
+                // check，OM computed clamp 同口径）；k38359 Number 域放宽 f64
+                // （FIXME 票落刀）——分数树收编（calc(2 / 4)=0.5 落槽）。
+                Some(TabSizeValue::Number(n.max(0.0)))
             }),
             CalcMathType::LengthPercentage if !calc_expr_has_percentage_leaf(&expr) => {
                 eval_calc(&expr, None).and_then(|px| {

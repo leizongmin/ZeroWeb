@@ -830,7 +830,7 @@ fn test_unicode_bidi_initial_value() {
 /// 测试 tab-size 默认值为 8
 fn test_tab_size_default() {
     let style = ComputedStyle::default();
-    assert_eq!(style.tab_size, TabSizeValue::Number(8));
+    assert_eq!(style.tab_size, TabSizeValue::Number(8.0));
 }
 
 #[test]
@@ -838,7 +838,7 @@ fn test_tab_size_default() {
 fn test_tab_size_apply() {
     let mut style = ComputedStyle::default();
     assert!(apply_property_value(&mut style, "tab-size", "4"));
-    assert_eq!(style.tab_size, TabSizeValue::Number(4));
+    assert_eq!(style.tab_size, TabSizeValue::Number(4.0));
 
     assert!(apply_property_value(&mut style, "tab-size", "20px"));
     assert_eq!(style.tab_size, TabSizeValue::Length(LengthValue::Px(20.0)));
@@ -873,19 +873,19 @@ fn test_tab_size_inherited() {
 fn test_tab_size_initial_value() {
     assert!(PropertyRegistry::initial_value("tab-size").is_some());
     let mut style = ComputedStyle::default();
-    style.tab_size = TabSizeValue::Number(2);
+    style.tab_size = TabSizeValue::Number(2.0);
     assert!(apply_initial_value(&mut style, "tab-size"));
-    assert_eq!(style.tab_size, TabSizeValue::Number(8));
+    assert_eq!(style.tab_size, TabSizeValue::Number(8.0));
 }
 
 #[test]
 /// 测试 tab-size 继承
 fn test_tab_size_inherit() {
     let mut parent = ComputedStyle::default();
-    parent.tab_size = TabSizeValue::Number(4);
+    parent.tab_size = TabSizeValue::Number(4.0);
     let mut child = ComputedStyle::default();
     assert!(inherit_property(&parent, &mut child, "tab-size"));
-    assert_eq!(child.tab_size, TabSizeValue::Number(4));
+    assert_eq!(child.tab_size, TabSizeValue::Number(4.0));
 }
 
 #[test]

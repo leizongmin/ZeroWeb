@@ -404,7 +404,7 @@ impl PropertyRegistry {
             // Writing Direction / Tab
             "direction" => Some(Direction(DirectionValue::Ltr)),
             "unicode-bidi" => Some(UnicodeBidi(UnicodeBidiValue::Normal)),
-            "tab-size" => Some(TabSize(TabSizeValue::Number(8))),
+            "tab-size" => Some(TabSize(TabSizeValue::Number(8.0))),
 
             // Columns
             "columns" => Some(ColumnCount(ColumnCountComputedValue::Auto)),
