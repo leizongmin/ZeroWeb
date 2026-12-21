@@ -2339,9 +2339,19 @@
             // #dom-element-sethtmlunsafe——(TrustedHTML or DOMString)，sink 名
             // "Element setHTMLUnsafe"/"ShadowRoot setHTMLUnsafe"（容器 handle 经
             // _shadowHandles 判；语料同名两页实证）。plain union：null → "null"
-            // 进管道（语料 default-policy null 臂读回 "null"）。非 enforcement 页
-            // 零变化。setHTML（safe 面）非 TT sink 不挂钩（消毒即保护）。
-            if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()) {
+            // 进管道（语料 default-policy null 臂读回 "null"）。setHTML（safe 面）
+            // 非 TT sink 不挂钩（消毒即保护）。
+            // 刀k495（wptfyi-dom sanitizer-api RO 余域）：RO 页同管道——enforced-
+            // only 门把 report-only 页挡在 sink 管道外（「expected 1 but got 0」
+            // 114F 簇根因面）。RO 处置由 `__zwTtSinkValue` 内部监测臂
+            // `_zwTtRoSink` 持有（report 违规＋原串透传，不执法）；vetting 子块
+            // 在 RO 态自落 passthrough（`_processOptions` 自门 `!enforced →
+            // passthrough`），sink 调用是唯一激活面。innerHTML 臂刀㉖同形
+            //（本件 21670——RO 页 innerHTML 脸 Pass 实证）。
+            // https://w3c.github.io/trusted-types/dist/spec/#the-report-only-policy
+            if (typeof globalThis.__zwTtEnforced === 'function'
+                && (globalThis.__zwTtEnforced()
+                  || (typeof globalThis.__zwTtRoActive === 'function' && globalThis.__zwTtRoActive()))) {
               // 刀k385（wptfyi-dom sanitizer-api 簇）：审门前置——本 trap 臂是
               // setHTMLUnsafe 语料面实服务臂（part14 plain 臂 hasOwnProperty 门
               // 零可达），unvetted 需审面此前无审定＝违规 0（语料

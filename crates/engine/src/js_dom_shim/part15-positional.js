@@ -254,7 +254,23 @@
   var _ttHtml = function (htmlText, sinkName) {
     var s = String(htmlText);
     var enforced = typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced();
-    if (!enforced) return s;
+    if (!enforced) {
+      // 刀k495（wptfyi-dom sanitizer-api RO 余域）：RO 页同管道——positional
+      // unsafe 族（before/after/replaceWithHTMLUnsafe＋append/prependHTMLUnsafe）
+      // 在 report-only 页由监测臂处置（report 违规＋原串透传，不执法）。经
+      // `__zwTtSinkValue` 路由：RO 臂零抛（default policy 回调异常原样传播由
+      // part14 持有），直调保异常语义约束（上方注释）在 RO 态不受损。TT 实例
+      // 早退（isHTML/isScript/isScriptURL 直通）须喂**原值** htmlText——前置
+      // String(s) 摧毁实例身份＝RO 臂误报违规（unvetted-report-only 页
+      // 「TrustedHTML with an empty sanitizer config is not reported」7 脸
+      // 假红根因面）；enforced 臂上方 isHTML(htmlText) 同款查原值。
+      // https://w3c.github.io/trusted-types/dist/spec/#the-report-only-policy
+      if (typeof globalThis.__zwTtRoActive === 'function' && globalThis.__zwTtRoActive()
+          && typeof globalThis.__zwTtSinkValue === 'function') {
+        return String(globalThis.__zwTtSinkValue('TrustedHTML', htmlText, sinkName));
+      }
+      return s;
+    }
     var tt = globalThis.trustedTypes;
     if (tt && typeof tt.isHTML === 'function' && tt.isHTML(htmlText)) return s;
     var def = (tt && tt.defaultPolicy) || null;

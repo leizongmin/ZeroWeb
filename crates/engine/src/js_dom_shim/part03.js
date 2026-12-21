@@ -3763,7 +3763,15 @@
           //（k280 runScripts 执行臂同读 options——runScripts 政策覆盖面承）。
           // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
           // https://wicg.github.io/sanitizer-api/#integrate-with-trusted-types
-          if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()) {
+          // 刀k495（wptfyi-dom sanitizer-api RO 余域）：RO 页同管道（enforced-
+          // only 门把 report-only 页挡在 sink 管道外——监测臂 `_zwTtRoSink`
+          // report 违规＋原串透传，不执法；vetting 子块 RO 态自落 passthrough，
+          // `_processOptions` 自门 `!enforced → passthrough`）。刀㉖ innerHTML
+          // 臂同形（part04 21670）。
+          // https://w3c.github.io/trusted-types/dist/spec/#the-report-only-policy
+          if (typeof globalThis.__zwTtEnforced === 'function'
+              && (globalThis.__zwTtEnforced()
+                || (typeof globalThis.__zwTtRoActive === 'function' && globalThis.__zwTtRoActive()))) {
             var _k385ViaSR = false;
             if (typeof globalThis.__zwPosVetParserOptions === 'function') {
               var _prK385sr = globalThis.__zwPosVetParserOptions(options, 'ShadowRoot setHTMLUnsafe', false);
@@ -4560,8 +4568,16 @@
     // "null"）。非 enforcement 页零变化。
     // 刀k385：`__zwTtSinkGateBypass` 窗旗免检（part13 strict 审门/净化臂置位
     // ——内部直通串与净化中间串不二次过 TT 转换；旗窗同步无重入）。
+    // 刀k495（wptfyi-dom sanitizer-api RO 余域）：RO 页同管道——enforced-only
+    // 门把 report-only 页挡在 sink 管道外（createParserOptions-report-only 页
+    // parseHTMLUnsafe「expected 1 but got 0」根因面）。RO 处置由
+    // `__zwTtSinkValue` 内部监测臂 `_zwTtRoSink` 持有（report 违规＋原串透传，
+    // 不执法）；旁路旗语义承刀k385 不变（政策通道内部串免二次转换）。
+    // https://w3c.github.io/trusted-types/dist/spec/#the-report-only-policy
     // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-parsehtmlunsafe
-    if (typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced()
+    if (typeof globalThis.__zwTtEnforced === 'function'
+        && (globalThis.__zwTtEnforced()
+          || (typeof globalThis.__zwTtRoActive === 'function' && globalThis.__zwTtRoActive()))
         && globalThis.__zwTtSinkGateBypass !== true
         && typeof globalThis.__zwTtSinkValue === 'function') {
       html = String(globalThis.__zwTtSinkValue('TrustedHTML', html, 'Document parseHTMLUnsafe'));
