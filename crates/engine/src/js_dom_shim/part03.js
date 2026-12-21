@@ -16173,6 +16173,25 @@
             if (_r156Slot !== undefined) _zwCeBindRegistry(o2, _r156Slot);
           }
         } catch (_eS9clone) {}
+        // 刀k503（wptfyi-dom face 7）：克隆件携带源**内部 is 值**（spec concept-node-clone
+        // 元素分支以 node's is 走 create-an-element——is 值是创建时定格的内部状态，
+        // 后续 setAttribute('is',…) 只改内容属性不改 is 值；WPT
+        // Node-cloneNode-customized-builtins「inconsistent is」断言克隆件仍按源
+        // 构造定义升级）。源双形态：own 槽 `_zwCeIsVal`（_zwDocCreateElementFor/
+        // part05 工厂 k210 臂印记）＋handle 表 `_zwCeIsValByHandle`（主文档
+        // createElement k117i 臂印记，k493 importNode 克隆臂同源）；统一落克隆
+        // own 槽（克隆 plain 件无 handle 键）。属性-only 源（parser 造物）无印记
+        // 零 delta——升级原语属性回落既有形保持。
+        // https://dom.spec.whatwg.org/#concept-node-clone
+        try {
+          var _k503SrcIs = (n._zwCeIsVal != null) ? String(n._zwCeIsVal) : null;
+          if (_k503SrcIs == null && n.__zwHandle != null
+              && typeof globalThis._zwCeIsValByHandle !== 'undefined'
+              && globalThis._zwCeIsValByHandle[n.__zwHandle] != null) {
+            _k503SrcIs = String(globalThis._zwCeIsValByHandle[n.__zwHandle]);
+          }
+          if (_k503SrcIs != null) o2._zwCeIsVal = _k503SrcIs;
+        } catch (_eK503iv) {}
         var _r156OD = n.ownerDocument;
         if (deepKids) {
           var cs = n.childNodes;
@@ -18825,13 +18844,21 @@
     var tag = '';
     try { tag = String(el.localName || el.tagName || '').toLowerCase(); } catch (_eT) { return el; }
     if (!tag) return el;
+    // 刀k503（face 7）：is 名解析序对齐 k210 消费面（`:defined` 求值器 16300／
+    // define 升级走查 17878 均内部 is 值优先）——**槽 `_zwCeIsVal` → handle 表
+    // `_zwCeIsValByHandle`（k117i 创建印记）→ is 内容属性回落（parser 造物近似，
+    // 属性-only 元素序零 delta）**。旧形属性优先：setAttribute('is',…) 改属性后
+    // 克隆/连接升级按属性现值解析，违背 spec look-up 步按元素 is 值（创建定格，
+    // 属性变异不回写；face 7 inconsistent-is 断言面＝克隆按属性现值升级 MyDiv2
+    // 致 instanceof MyDiv1 false）。createElement 后未改属性形槽==属性零 delta。
+    // https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-definition
     var isName = null;
-    try { isName = el.getAttribute('is'); } catch (_eIs) { isName = null; }
-    // k117i：creation-marker 回落——createElement(tag, {is}) 在 definition 未注册时
+    try { isName = (el._zwCeIsVal != null) ? String(el._zwCeIsVal) : null; } catch (_eK503a) { isName = null; }
+    // k117i：creation-marker 臂——createElement(tag, {is}) 在 definition 未注册时
     // 无 is 内容属性落盘（spec #dom-document-createelement + w3c/webcomponents#608：
-    // 「unknown is 不落属性」；part06 `_zwCeIsValByHandle` 印记为唯一记忆面）。connect
-    // 升级扫描此前只读 attr → marker 元素 define 后连接不升级（cbie
-    // 「unknown is 值 createElement 连接后升级」1F 根因）。
+    // 「unknown is 不落属性」；part06 `_zwCeIsValByHandle` 印记为唯一记忆面）。
+    // k503 序调整：handle 印记在属性回落**之前**消费（face 7 属性变异形），
+    // cbie「unknown is 值 createElement 连接后升级」1F 修复语义不变。
     if (isName == null) {
       try {
         var _k117iMkH = el.__zwHandle;
@@ -18840,6 +18867,9 @@
           isName = String(globalThis._zwCeIsValByHandle[_k117iMkH]);
         }
       } catch (_eK117iMk) {}
+    }
+    if (isName == null) {
+      try { isName = el.getAttribute('is'); } catch (_eIs) { isName = null; }
     }
     // s9-registries 刀①：显式 null registry 钉扎（own slot 印记 / customelementregistry
     // 属性 live 读，_zwCeElPinnedNull 共享判据）→ 无升级来源，直接返回（attribute/
@@ -20955,10 +20985,12 @@
               //（本分支 `_ce_cbi_count>0` 恒真——cbi 注册世界承担逐节点读）。
               if (!_entry && _tagLc) {
                 var _upIs = null;
-                try { _upIs = _cew.getAttribute('is'); } catch (_eUpIs1) { _upIs = null; }
-                // k117i：creation-marker 回落（同 _ceUpgradeNode——createElement(tag,{is})
-                // 在 definition 未注册时无 is attr 落盘，w3c/webcomponents#608；
-                // part06 `_zwCeIsValByHandle` 印记为唯一记忆面）。
+                // 刀k503（face 7）：内部 is 值优先（槽→handle 表创建印记），属性
+                // 回落——同 `_ceUpgradeNode` 刀k503 序（probe-r9：属性优先使
+                // inconsistent-is 元素按属性现值收集升级，违背 look-up 步按元素
+                // is 值）。parser 造物（属性-only）保持属性臂。
+                // https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-definition
+                try { _upIs = (_cew._zwCeIsVal != null) ? String(_cew._zwCeIsVal) : null; } catch (_eK503u2) { _upIs = null; }
                 if (_upIs == null) {
                   try {
                     var _cwMkH = _cew.__zwHandle;
@@ -20967,6 +20999,9 @@
                       _upIs = String(globalThis._zwCeIsValByHandle[_cwMkH]);
                     }
                   } catch (_eCwMk) {}
+                }
+                if (_upIs == null) {
+                  try { _upIs = _cew.getAttribute('is'); } catch (_eUpIs1) { _upIs = null; }
                 }
                 if (_upIs && globalThis.__zwCERegistryLookup) {
                   _entry = globalThis.__zwCERegistryLookup(String(_upIs), _tagLc) || undefined;
@@ -21843,11 +21878,14 @@
       //（有 cbi entry 时照走原链）。
       if (!entry && _ce_cbi_count > 0) {
         var upIs = null;
-        try { upIs = el.getAttribute('is'); } catch (_eUpIs) { upIs = null; }
-        // k117i：creation-marker 回落——createElement(tag, {is}) 在 definition 未注册时
-        // 无 is 内容属性落盘（spec #dom-document-createelement + w3c/webcomponents#608；
-        // part06 `_zwCeIsValByHandle` 印记为唯一记忆面），define/connect 升级扫描只读
-        // attr 会漏（cbie「unknown is 值 createElement 连接后升级」1F 根因）。
+        // 刀k503（face 7）：解析序对齐 look-up-a-custom-element-definition——**内部
+        // is 值优先**（创建定格：槽 `_zwCeIsVal` 工厂臂印记 → handle 表 k117i 创建
+        // 印记），is 内容属性仅回落（属性变异不回写 is 值；probe-r9 实证属性优先
+        // 使 appendChild/upgrade 按属性现值 my-div2 真升级，WPT
+        // Node-cloneNode-customized-builtins 场景 2「undefined element upgraded
+        // even with inconsistent is」致 MyDiv2 误升）。
+        // https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-definition
+        try { upIs = (el._zwCeIsVal != null) ? String(el._zwCeIsVal) : null; } catch (_eK503u1) { upIs = null; }
         if (upIs == null) {
           try {
             var _upMkH = el.__zwHandle;
@@ -21856,6 +21894,14 @@
               upIs = String(globalThis._zwCeIsValByHandle[_upMkH]);
             }
           } catch (_eUpMk) {}
+        }
+        // k117i：creation-marker 之后的属性回落——createElement(tag, {is}) 在
+        // definition 未注册时无 is 内容属性落盘（spec #dom-document-createelement +
+        // w3c/webcomponents#608；part06 `_zwCeIsValByHandle` 印记为唯一记忆面），
+        // define/connect 升级扫描只读 attr 会漏（cbie「unknown is 值 createElement
+        // 连接后升级」1F 根因）；parser 造物（属性-only）经此臂保持。
+        if (upIs == null) {
+          try { upIs = el.getAttribute('is'); } catch (_eUpIs) { upIs = null; }
         }
         if (upIs && globalThis.__zwCERegistryLookup) {
           entry = globalThis.__zwCERegistryLookup(String(upIs), tagLc) || undefined;
@@ -22494,25 +22540,35 @@
     if (!entry && !Object.prototype.hasOwnProperty.call(_ceIsChecked, key)) {
       _ceIsChecked[key] = true;
       var isN0 = null;
+      // 刀k503（face 7）：解析序对齐 look-up-a-custom-element-definition——**内部
+      // is 值优先**（槽 `_zwCeIsVal` 工厂臂印记 → handle 表 k117i 创建印记，创建
+      // 定格），is 内容属性仅回落（属性变异不回写 is 值；probe-r9/r11 栈定谳
+      // `_ceApplyConn`→本函数属性优先使 inconsistent-is 元素按属性现值升级）。
+      // https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-definition
       try {
-        isN0 = (handle && typeof __zw_has_attr_handle === 'function' && __zw_has_attr_handle(handle, 'is') === '1')
-          ? __zw_get_attr_handle(handle, 'is')
-          : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'is') : null);
-      } catch (_eIsEf) { isN0 = null; }
-      if (isN0 && globalThis.__zwCERegistryLookup) {
-        entry = globalThis.__zwCERegistryLookup(String(isN0), tag) || null;
-      }
-      // k117i：creation-marker 回落——createElement(tag, {is}) 在 definition 未注册时
-      // 无 is 内容属性落盘（w3c/webcomponents#608「unknown is 不落属性」；part06
-      // `_zwCeIsValByHandle` 印记为唯一记忆面），attr 读 null 后查印记表。结果同样
-      // 入缓存；define 后 gen bump 使缓存失效重查恒命中（spec upgrade 一次性语义）。
-      if (!entry && !isN0 && handle
+        var _k503px = (typeof _makeProxy === 'function') ? _makeProxy(sel, handle) : null;
+        if (_k503px && _k503px._zwCeIsVal != null) isN0 = String(_k503px._zwCeIsVal);
+      } catch (_eK503e0) { isN0 = null; }
+      if (isN0 == null && handle
           && typeof globalThis._zwCeIsValByHandle !== 'undefined'
           && globalThis._zwCeIsValByHandle[handle] != null) {
-        var _k117iMkIs = String(globalThis._zwCeIsValByHandle[handle]);
-        if (globalThis.__zwCERegistryLookup) {
-          entry = globalThis.__zwCERegistryLookup(_k117iMkIs, tag) || null;
-        }
+        isN0 = String(globalThis._zwCeIsValByHandle[handle]);
+      }
+      // k117i：creation-marker 之后的属性回落——createElement(tag, {is}) 在
+      // definition 未注册时无 is 内容属性落盘（w3c/webcomponents#608「unknown is
+      // 不落属性」；part06 `_zwCeIsValByHandle` 印记为唯一记忆面），attr 读 null
+      // 后查印记表的旧序反转即上两臂；parser 造物（属性-only）经此臂保持。结果
+      // 同样入缓存；define 后 gen bump 使缓存失效重查恒命中（spec upgrade 一次性
+      // 语义）。
+      if (isN0 == null) {
+        try {
+          isN0 = (handle && typeof __zw_has_attr_handle === 'function' && __zw_has_attr_handle(handle, 'is') === '1')
+            ? __zw_get_attr_handle(handle, 'is')
+            : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'is') : null);
+        } catch (_eIsEf) { isN0 = null; }
+      }
+      if (isN0 && globalThis.__zwCERegistryLookup) {
+        entry = globalThis.__zwCERegistryLookup(String(isN0), tag) || null;
       }
     }
     // 刀k246（wptfyi-dom）：per-realm 定义回落——主表/is/creation-marker 三通道

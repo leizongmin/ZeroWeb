@@ -11677,6 +11677,33 @@
                 if (_k122clSlot !== undefined) _zwCeBindRegistry(_wrapHandle(nh), _k122clSlot);
               }
             } catch (_eCe122cl) {}
+            // 刀k503（face 7）：克隆件携带源**内部 is 值**——本臂是 handle 域
+            // cloneNode 真身（createElement 产物克隆经此；工厂世界 `_zwDeepCloneEl`
+            // 只覆盖 plain 物化域，探针 r6 E1-zero 实证彼侧不触达本页形态）。spec
+            // concept-node-clone 元素分支以 node's is 走 create-an-element：is 值
+            // 创建定格，setAttribute('is',…) 只改内容属性不回写 is 值。源印记双形态：
+            // own 槽（工厂臂 k210 印记）→ handle 表 `_zwCeIsValByHandle`（k117i
+            // createElement 印记，主文档域唯一记忆面）；克隆件新 handle（nh）无印记
+            // → 落同表 nh 键（k493 importNode 克隆臂 part06 同形消费）。下臂刀123
+            // 升级原语读序槽→handle→属性（part03 `_ceUpgradeElIfRegistered` 刀k503
+            // 序）依此命中源定义而非属性现值（WPT
+            // Node-cloneNode-customized-builtins inconsistent-is：克隆按属性现值
+            // my-div2 升 MyDiv2 → instanceof MyDiv1 false 根因）。
+            // FIXME: 深克隆子树内 CE is 值传播未覆盖（引擎物化逐子 handle 无映射；
+            // face 7 断言面仅顶层元素）。
+            // https://dom.spec.whatwg.org/#concept-node-clone
+            try {
+              var _k503SrcEl = (typeof _makeProxy === 'function') ? _makeProxy(sel, handle) : null;
+              var _k503Is = (_k503SrcEl && _k503SrcEl._zwCeIsVal != null) ? String(_k503SrcEl._zwCeIsVal) : null;
+              if (_k503Is == null && handle != null
+                  && typeof globalThis._zwCeIsValByHandle !== 'undefined'
+                  && globalThis._zwCeIsValByHandle[handle] != null) {
+                _k503Is = String(globalThis._zwCeIsValByHandle[handle]);
+              }
+              if (_k503Is != null) {
+                (globalThis._zwCeIsValByHandle = globalThis._zwCeIsValByHandle || {})[nh] = _k503Is;
+              }
+            } catch (_eK503clis) {}
             // 刀123（wptfyi-dom s10k148）：trap 世界克隆构造面（spec
             // https://dom.spec.whatwg.org/#concept-node-clone——克隆经
             // create-an-element，定义在场即构造；CustomElementRegistry-upgrade
