@@ -23,7 +23,8 @@ use zero_engine::DomEventDetail;
 
 /// dragstart 触发位移阈值（CSS 逻辑像素）——Armed 后位移小于该值不启动拖拽（点击不误触）。
 // FIXME(TBD-3): 初值取小值保语料确定性；corpus 首跑后按 WPT Actions 步长校准。
-pub const DRAG_START_THRESHOLD_PX: f32 = 2.0;
+/// 定义在 `zero-protocol` 供浏览器宿主与渲染端状态机共用（单一来源）。
+pub use zero_protocol::message::DRAG_START_THRESHOLD_PX;
 
 /// 指针输入相位（宿主输入面的单入口语义；`Down` 只做武装判定，不派事件——mousedown
 /// 本身走既有鼠标管线，避免双派）。

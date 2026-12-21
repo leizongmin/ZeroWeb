@@ -5327,6 +5327,7 @@ impl WebView {
         // 能拦住本 script。Scoped 形取调用窗 HandleScope 排水；宿主桥缺席（非
         // V8 通道）时 shim 臂静默跳过＝既有行为。
         // https://html.spec.whatwg.org/multipage/parsing.html#scriptEndTagT1Body
+        #[cfg(feature = "v8")]
         sandbox.register_scoped_callback(
             "__zwPerformMicrotaskCheckpoint",
             Box::new(|scope, _args| {

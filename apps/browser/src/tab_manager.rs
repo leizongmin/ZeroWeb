@@ -43,6 +43,26 @@ struct PendingDispatch {
     on_allowed: Option<PendingTabAction>,
 }
 
+/// 武装中的拖放会话：武装点（文档 CSS 像素，供取消步复用）与是否已越过起拖阈值。
+struct DragSession {
+    start_x: f32,
+    start_y: f32,
+    /// 指针相对武装点位移是否曾达到 `DRAG_START_THRESHOLD_PX`（与渲染端
+    /// `DragInputState` 同一判定，镜像用于点击合成仲裁）。
+    started: bool,
+}
+
+/// 页面 mouseup 收尾拖放会话的结局（宿主据此决定是否合成 click）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageDragEnd {
+    /// 无武装会话——走既有选区/点击收尾。
+    None,
+    /// 武装未起拖（位移未过阈值）：up 交还点击流，按普通点击派发。
+    Click,
+    /// 已起拖（dragstart 已派发/拖拽中）：手势被消费，抑制 click。
+    Consumed,
+}
+
 /// 标签页运行时（worker 或多进程）的统一管理器。
 pub struct TabManager {
     workers: HashMap<TabId, TabWorkerHandle>,
@@ -71,8 +91,8 @@ pub struct TabManager {
     event_targets: HashMap<TabId, String>,
     /// primary press 时捕获的稳定页面目标；release/click 不重新命中其他节点。
     pressed_targets: HashMap<TabId, zero_page_runtime::PageTarget>,
-    /// 武装中的拖放会话（dnd-compat M3）：Tab → 武装点文档坐标，供取消步复用。
-    drag_sessions: HashMap<TabId, (f32, f32)>,
+    /// 武装中的拖放会话（dnd-compat M3）：Tab → 武装点与起拖标记，供取消步复用与点击仲裁。
+    drag_sessions: HashMap<TabId, DragSession>,
     /// 焦点位于可编辑文本控件（input 文本类 / textarea）的 Tab（R3254-H1 回执维护；
     /// 滚动默认动作守卫，覆盖 Tab 导航/JS auto-focus 等无 ime_rect 的场景）。
     focused_text_input: HashSet<TabId>,
@@ -944,7 +964,14 @@ impl TabManager {
             );
             let armed = hit.drag_source.is_some() && self.process_backend.is_some();
             if armed {
-                self.drag_sessions.insert(tab_id, (doc_x, doc_y));
+                self.drag_sessions.insert(
+                    tab_id,
+                    DragSession {
+                        start_x: doc_x,
+                        start_y: doc_y,
+                        started: false,
+                    },
+                );
                 self.send_drag_input(tab_id, DragInputPhase::Down, doc_x, doc_y);
             } else {
                 self.drag_sessions.remove(&tab_id);
@@ -961,28 +988,46 @@ impl TabManager {
     }
 
     /// 转发拖放会话的 mousemove（仅武装会话有 IPC 代价；dnd-compat M3）。
+    ///
+    /// 同步镜像渲染端起拖阈值判定（相对武装点位移 ≥ `DRAG_START_THRESHOLD_PX`），
+    /// 供 mouseup 区分「起拖」与「未过阈值的点击」（链接等可拖源默认 draggable）。
     pub fn dispatch_page_mousemove(&mut self, tab_id: TabId, doc_x: f32, doc_y: f32) {
-        if self.drag_sessions.contains_key(&tab_id) {
-            self.send_drag_input(tab_id, DragInputPhase::Move, doc_x, doc_y);
+        let Some(session) = self.drag_sessions.get_mut(&tab_id) else {
+            return;
+        };
+        if !session.started {
+            let dx = doc_x - session.start_x;
+            let dy = doc_y - session.start_y;
+            let threshold = zero_protocol::message::DRAG_START_THRESHOLD_PX;
+            session.started = dx * dx + dy * dy >= threshold * threshold;
         }
+        self.send_drag_input(tab_id, DragInputPhase::Move, doc_x, doc_y);
     }
 
-    /// 结束拖放会话（mouseup）：武装中则转发 `DragInput{Up}` 并清除标记，返回是否有会话
-    /// （宿主据此抑制 click 合成——被消费的拖放手势不再触发激活）。
-    pub fn finish_page_drag(&mut self, tab_id: TabId, doc_x: f32, doc_y: f32) -> bool {
-        if self.drag_sessions.remove(&tab_id).is_some() {
-            self.send_drag_input(tab_id, DragInputPhase::Up, doc_x, doc_y);
-            true
-        } else {
-            false
+    /// 结束拖放会话（mouseup）：有会话则转发 `DragInput{Up}` 并清除标记。
+    ///
+    /// 返回 [`PageDragEnd::Consumed`] 仅当拖拽已真正启动（宿主据此抑制 click 合成）；
+    /// 武装后未过阈值（渲染端 Armed→Up 静默回 Idle）返回 [`PageDragEnd::Click`]，
+    /// 交还点击流，避免链接等可拖源左键点击被吞。
+    pub fn finish_page_drag(&mut self, tab_id: TabId, doc_x: f32, doc_y: f32) -> PageDragEnd {
+        match self.drag_sessions.remove(&tab_id) {
+            Some(session) => {
+                self.send_drag_input(tab_id, DragInputPhase::Up, doc_x, doc_y);
+                if session.started {
+                    PageDragEnd::Consumed
+                } else {
+                    PageDragEnd::Click
+                }
+            }
+            None => PageDragEnd::None,
         }
     }
 
     /// Esc 取消拖放会话（优先于 chrome 快捷键路由）；返回是否取消了会话。
     /// 坐标取武装点（取消步的 dragleave/dragend 事件面用最后已知位置）。
     pub fn cancel_page_drag(&mut self, tab_id: TabId) -> bool {
-        if let Some((x, y)) = self.drag_sessions.remove(&tab_id) {
-            self.send_drag_input(tab_id, DragInputPhase::Cancel, x, y);
+        if let Some(session) = self.drag_sessions.remove(&tab_id) {
+            self.send_drag_input(tab_id, DragInputPhase::Cancel, session.start_x, session.start_y);
             true
         } else {
             false
@@ -1402,6 +1447,44 @@ mod ime_tests {
 
         manager.snapshots.get_mut(&tab_id).unwrap().document_generation = 3;
         assert!(!manager.target_is_current(tab_id, &target));
+    }
+
+    /// dnd-compat M3 回归：可拖源（a[href] 默认 draggable）按下后未起拖的 mouseup 交还
+    /// 点击流（Click），已越过起拖阈值则消费手势（Consumed，即使指针回到起点）。
+    #[test]
+    fn drag_release_distinguishes_click_from_started_drag() {
+        let tab_id = TabId(11);
+        let mut webview = zero_webview::WebView::new(zero_webview::WebViewConfig {
+            width: 320,
+            height: 120,
+            ..Default::default()
+        });
+        webview.load_html(
+            "<html><body style='margin:0'><a id='link' href='/next' style='display:block;width:200px;height:40px'>Next</a></body></html>",
+            None,
+        );
+        let snapshot = TabSnapshot::from_webview(&webview);
+        let mut manager = TabManager::new((320, 120), PrefersColorSchemeValue::Light);
+        manager.enable_multiprocess_for_test();
+        manager.snapshots.insert(tab_id, snapshot);
+        let (x, y) = (10.0, 10.0);
+
+        // 抖动小于起拖阈值 → 未起拖，按点击处理。
+        assert!(
+            manager.dispatch_page_mousedown(tab_id, x, y),
+            "a[href] is draggable and arms the session"
+        );
+        manager.dispatch_page_mousemove(tab_id, x + 1.0, y);
+        assert_eq!(manager.finish_page_drag(tab_id, x + 1.0, y), PageDragEnd::Click);
+        assert!(!manager.page_drag_active(tab_id));
+        assert_eq!(manager.finish_page_drag(tab_id, x, y), PageDragEnd::None);
+
+        // 越过起拖阈值后已起拖 → 消费手势；指针回到起点再释放也不合成点击。
+        assert!(manager.dispatch_page_mousedown(tab_id, x, y));
+        let past = x + zero_webview::DRAG_START_THRESHOLD_PX + 1.0;
+        manager.dispatch_page_mousemove(tab_id, past, y);
+        manager.dispatch_page_mousemove(tab_id, x, y);
+        assert_eq!(manager.finish_page_drag(tab_id, x, y), PageDragEnd::Consumed);
     }
 
     #[test]

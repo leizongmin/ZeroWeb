@@ -2605,6 +2605,11 @@ pub struct DispatchDomEventResultParams {
     pub default_allowed: bool,
 }
 
+/// dragstart 触发位移阈值（CSS 逻辑像素，自武装点起算）——Armed 后位移小于该值不启动拖拽。
+///
+/// 渲染端 `DragInputState` 与浏览器宿主点击仲裁共用同一阈值（宿主镜像判定是否已起拖）。
+pub const DRAG_START_THRESHOLD_PX: f32 = 2.0;
+
 /// 拖放输入相位（dnd-compat M3）。
 ///
 /// `Down` 供 renderer 侧状态机按命中 `drag_source`（最近可拖祖先或自身）仲裁武装；`Move`/`Up` 驱动

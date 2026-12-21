@@ -985,6 +985,53 @@ fn middle_click_page_link_opens_background_tab() {
     );
 }
 
+/// 多进程链路左键点击页面链接：a[href] 默认可拖（dnd-compat M3 武装拖放会话），
+/// 未起拖的 mouseup 必须交还点击流，合成 click 并按文档 URL 解析相对 href 导航。
+#[test]
+fn left_click_page_link_navigates_in_multiprocess_mode() {
+    let _mp_guard = MULTIPROCESS_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.enable_multiprocess_for_test();
+    app.physical_size = (800, 600);
+    app.scale_factor = 1.0;
+    let first = app.shell.active_tab_id().unwrap();
+    app.ensure_webview(first);
+    // shell.navigate 设置 shell 侧文档 URL（相对 href 解析的 base），再注入页面内容。
+    app.shell.navigate("https://zero.test/docs/index.html");
+    let before_load = app.snapshot_seq_for_test(first);
+    app.load_webview_html_with_url_without_wait_for_test(
+        first,
+        r#"<html><body style="margin:0"><a id="link" href="target.html" style="display:block;width:200px;height:40px">Example</a></body></html>"#,
+        "https://zero.test/docs/index.html",
+    );
+    assert!(
+        wait_for_snapshot_after(&mut app, first, before_load, false),
+        "link fixture must load in the renderer"
+    );
+
+    let (cx, cy, _, _) = app.page_content_rect();
+    let x = (cx + 20.0) as f64;
+    let y = (cy + 20.0) as f64;
+    app.handle_mouse_move(x, y);
+    app.handle_mouse_click(x, y, true, "Left");
+    app.handle_mouse_click(x, y, false, "Left");
+
+    let expected = "https://zero.test/docs/target.html";
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        app.poll_tab_fetch();
+        let url = app.shell.tab(first).and_then(|tab| tab.url());
+        if url.as_deref() == Some(expected) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "left click on link must navigate to {expected}, url={url:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 /// 地址栏 Alt+Enter：在后台新标签打开输入 URL，当前标签不变、地址栏恢复当前标签 URL。
 #[test]
 fn alt_enter_in_address_bar_opens_background_tab() {

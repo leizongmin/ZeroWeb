@@ -887,18 +887,33 @@ impl BrowserApp {
                     return;
                 }
                 // dnd-compat M3：拖放会话收尾——dragover 已接受则合成 drop + dragend，
-                // 否则 dragleave + dragend；被消费的拖放手势不再合成 click。
-                if let Some((tab_id, doc_x, doc_y)) = self.page_doc_point(x as f32, y as f32) {
-                    if self.tabs.finish_page_drag(tab_id, doc_x, doc_y) {
-                        self.page_selection_drag = false;
-                        return;
-                    }
+                // 否则 dragleave + dragend；仅已起拖的手势被消费（抑制 click），武装后
+                // 未过起拖阈值（链接等默认 draggable 的普通点击）交还点击流。
+                let page_point = self.page_doc_point(x as f32, y as f32);
+                let drag_end = if let Some((tab_id, doc_x, doc_y)) = page_point {
+                    self.tabs.finish_page_drag(tab_id, doc_x, doc_y)
                 } else if let Some(tab_id) = self.shell.active_tab_id() {
                     // 释放落在内容区外（浏览器 chrome）：按取消收尾，防止会话滞留。
                     if self.tabs.cancel_page_drag(tab_id) {
-                        self.page_selection_drag = false;
-                        return;
+                        crate::tab_manager::PageDragEnd::Consumed
+                    } else {
+                        crate::tab_manager::PageDragEnd::None
                     }
+                } else {
+                    crate::tab_manager::PageDragEnd::None
+                };
+                if drag_end == crate::tab_manager::PageDragEnd::Consumed {
+                    self.page_selection_drag = false;
+                    return;
+                }
+                if drag_end == crate::tab_manager::PageDragEnd::Click {
+                    // 按下时因武装拖放未建 content_pointer_drag，位移在起拖阈值内即普通点击。
+                    if let Some((tab_id, doc_x, doc_y)) = page_point {
+                        self.tabs
+                            .dispatch_page_click(tab_id, doc_x, doc_y, self.ctrl_pressed || self.cmd_pressed);
+                    }
+                    self.page_selection_drag = false;
+                    return;
                 }
                 if self.page_selection_drag {
                     self.page_selection_drag = false;
@@ -919,7 +934,7 @@ impl BrowserApp {
                         }
                         return;
                     }
-                    if let Some((tab_id, doc_x, doc_y)) = self.page_doc_point(x as f32, y as f32) {
+                    if let Some((tab_id, doc_x, doc_y)) = page_point {
                         if !moved_beyond_click_threshold {
                             // https://w3c.github.io/uievents/#event-type-click
                             // click 由同一次按下/释放及移动阈值决定；文字选区是否折叠不能作为
