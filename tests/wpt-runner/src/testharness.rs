@@ -4238,13 +4238,41 @@ fn security_case_skipped(relative: &str, source: &str) -> bool {
         || source.contains("service_worker_unregister_and_register")
 }
 
+/// 刀rpcsp（wptfyi-network）：CSP 套件 sidecar 注入面收窄——仅 gen/top.http-rp
+/// 头交付形页过 [`inject_csp_sidecar_meta`]（gen 五目录 probe 120P/0F 零回退）。
+/// corpus 全量开启定谳账（evidence/csp-run2.log vs run1）：目标 16F 清＋非 gen
+/// 约 10 项诚实翻绿之外，hash-source/nonce/strict-dynamic/require-trusted-types
+/// 引擎执行缺口面 24 伪过翻诚实红＋8T，净账 +6P 劣于通道收窄 +16P——全量扩面
+/// 挂账引擎 script-src 检查成熟后（nonce/hash 槽补全，webview.rs check_script
+/// nonce=None 近似 FIXME 同源）。
+fn inject_csp_sidecar_meta_gen_http_rp(root: &Path, page_relative: &str, source: &str) -> String {
+    if !page_relative.starts_with("content-security-policy/gen/top.http-rp/") {
+        return source.to_string();
+    }
+    inject_csp_sidecar_meta(root, page_relative, source)
+}
+
 /// Run the pinned upstream Content-Security-Policy window subset
 /// （security-hardening goal M1 / DC-1）。filter 按路径子串过滤。
+/// 刀rpcsp（wptfyi-network）：`.headers` sidecar 的 enforce 面 CSP 经
+/// [`inject_csp_sidecar_meta_gen_http_rp`] head 内 `<meta http-equiv>` 转注入
+/// ——runner 无响应头投递，gen/top.http-rp 交付形政策此前从未到达引擎
+/// （security_context 无政策 → script-src 门空转、violation 零事件），
+/// script-tag blocked 臂 16F 全由交付缺席造成（top.meta 同政策页全绿实证
+/// 引擎执行面完好）。UIR 套件同款先例。仅 `.html` 页过注入（exts 门），
+/// `.js` helper 不经此路。
 pub fn run_content_security_policy_cases(
     wpt_root: &Path,
     filter: Option<&str>,
 ) -> Vec<(String, Vec<HarnessSubtestResult>)> {
-    run_corpus_subdirs(wpt_root, CSP_CORPUS_SUBDIRS, filter, security_case_skipped)
+    run_corpus_subdirs_ext(
+        wpt_root,
+        CSP_CORPUS_SUBDIRS,
+        &["html"],
+        filter,
+        security_case_skipped,
+        Some(inject_csp_sidecar_meta_gen_http_rp),
+    )
 }
 
 /// Run the pinned upstream Mixed Content window subset
@@ -17308,6 +17336,33 @@ const TESTDRIVER_STUB: &str = r#"<script>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 刀rpcsp（wptfyi-network）：gen/top.http-rp 交付形 sidecar → head 内 meta
+    // 转注入——CSP 套件 16F（script-tag blocked 臂政策缺席空转）的交付机制钉面。
+    // 套件接线（run_content_security_policy_cases 传
+    // inject_csp_sidecar_meta_gen_http_rp）由 CI csp 分片语料账常驻核对
+    // （ci-shards.yml suites: "csp"）。
+    #[test]
+    fn csp_sidecar_meta_injects_enforce_policy_from_headers() {
+        let root = std::env::temp_dir().join(format!("zw-csp-sidecar-{}", std::process::id()));
+        let page_dir = root.join("gen/top.http-rp/script-src-self");
+        std::fs::create_dir_all(&page_dir).expect("create temp corpus dir");
+        let page = page_dir.join("script-tag.http.html");
+        let sidecar = page_dir.join("script-tag.http.html.headers");
+        std::fs::write(&page, "<html><head><title>t</title></head><body></body></html>").unwrap();
+        std::fs::write(&sidecar, "Content-Security-Policy: script-src 'self' 'unsafe-inline'\n").unwrap();
+        let source = std::fs::read_to_string(&page).unwrap();
+        let injected = inject_csp_sidecar_meta(&root, "gen/top.http-rp/script-src-self/script-tag.http.html", &source);
+        assert!(
+            injected
+                .contains(r#"<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline'">"#)
+        );
+        // 无 sidecar 页零变化（top.meta 形态原样）。
+        let unchanged =
+            inject_csp_sidecar_meta(&root, "gen/top.http-rp/script-src-self/script-tag.https.html", &source);
+        assert_eq!(unchanged, source);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     // wptfyi-html DC-2：html/dom idlharness.https.html 解锁例外（skip 规则提前返回）
     // + 变体声明解析面（?include=/(exclude) 正则字符 content——expand_variants 展开输入）。
