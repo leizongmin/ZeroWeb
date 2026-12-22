@@ -1,10 +1,9 @@
+---
+date: 2026-12-20
+modules: engine, html5ever-local
+---
+
 # 去门＝可达域扩大：放宽准入前必须审计新可达臂的既有守卫完备性
-
-## 日期
-2026-12-20
-
-## 模块
-engine (js_dom_shim/part15-positional.js), html5ever-local (tree_builder)
 
 ## 问题描述
 

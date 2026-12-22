@@ -1,5 +1,7 @@
+---
 date: 2026-12-21
 modules: engine
+---
 
 # 帧工厂 plain 元素能力缺口按 own-face 桥接补齐
 

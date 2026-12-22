@@ -5,12 +5,15 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（415）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（419）
 
+- 2026-12-22 [隔离环境归因双伪影——worktree 语料缺口假红与共享树快照 bin 烘焙他席在飞 WIP](bugs/2026-12/2026-12-22-worktree-battery-corpus-gap-and-sibling-wip-bin-contamination.md) — wpt-runner, engineering-process
 - 2026-12-22 [trait impl 方法改名遇同名 trait 默认实现＝静默回退](bugs/2026-12/2026-12-22-trait-impl-rename-falls-back-to-default.md) — taffy-local,zero-layout-engine
 - 2026-12-22 [js_dom_shim 双世界克隆/升级执行体分裂——刀面必须先探执行路径归属](bugs/2026-12/2026-12-22-shim-dual-world-clone-upgrade-executor-split.md) — engine
+- 2026-12-22 [选择器语义修复须同查宿主解析面与 shim pending 兜底面](bugs/2026-12/2026-12-22-selector-semantic-fix-needs-host-and-pending-fallback-surfaces.md) — dom, engine/js_dom_shim
 - 2026-12-22 [刀面 solo 门页集须覆盖刀面波及语料域，窄页集全绿≠全域无回归](bugs/2026-12/2026-12-22-knife-solo-page-set-must-cover-sweep-domain.md) — engine,wpt-runner
 - 2026-12-22 [电池 judge GONEF 超预期脸数：真治愈／截尾假 GONE／回归三形分辨](bugs/2026-12/2026-12-22-judge-gonef-overage-three-cause-split.md) — tests/wpt-runner, tooling
+- 2026-12-22 [DPU template-for 截尾形在 close 终局的收口语义——语料 harness floor 切分丢尾是真实输入形态](bugs/2026-12/2026-12-22-dpu-close-final-truncated-template-finalize.md) — engine/js_dom_shim
 - 2026-12-22 [基线构建与补丁写入窗重叠＝A/B bin 同 md5 污染基线](bugs/2026-12/2026-12-22-baseline-build-patch-window-overlap-same-md5-red-flag.md) — tests/wpt-runner, tooling
 - 2026-12-21 [zero-wpt-runner 批跑腿退出码约定与电池 VOID 门收窄](bugs/2026-12/2026-12-21-wpt-runner-leg-void-gate-exit-convention.md) — wpt-runner, rally-battery
 - 2026-12-21 [WPT judge NEWF 门对页级 Timeout 回归盲区](bugs/2026-12/2026-12-21-wpt-judge-newf-blind-to-page-timeout.md) — wpt-runner
@@ -25,6 +28,7 @@
 - 2026-12-20 [target/ 磁盘膨胀三联：build OUT_DIR 永不回收、guard 双级失灵、phantom compile error 判读](bugs/2026-12/2026-12-20-target-build-outdir-unbounded-growth.md) — infra, layout-engine
 - 2026-12-20 [pull 后 bindeps artifact rlib 指纹漏判——同源码同 flags 双树行为分叉](bugs/2026-12/2026-12-20-stale-bindeps-artifact-rlib.md) — engine,css-parser
 - 2026-12-20 [从 ref 页反推 Chromium 数值契约前必须先验证本引擎对 ref 机制的渲染假设](bugs/2026-12/2026-12-20-ref-png-contract-needs-engine-render-proof.md) — layout-engine,testing
+- 2026-12-20 [去门＝可达域扩大：放宽准入前必须审计新可达臂的既有守卫完备性](bugs/2026-12/2026-12-20-knife-degate-exposes-unguarded-arm-reachability.md) — engine, html5ever-local
 - 2026-12-20 [DOM 内部同步重读必须晚于关系发布](bugs/2026-12/2026-12-20-dom-read-before-parent-link-publication.md) — zero-engine, zero-dom, zero-webview
 - 2026-12-19 [shim 拼接语法门必须按 generate_js_dom_shim 装配序拼接，glob 字母序出假 SyntaxError](bugs/2026-12/2026-12-19-shim-concat-syntax-gate-needs-assembly-order.md) — engine
 - 2026-12-19 [插值页进程级非确定性击穿 case 级 recon——同 bin 控制组裁决协议](bugs/2026-12/2026-12-19-render-nondeterminism-recon-flip-adjudication.md) — zero-engine, tests/wpt-runner
@@ -423,10 +427,12 @@
 - 2026-07-29 [reftest-upstream 大目录触发 test-guard OOM 杀进程（fail-list 捕获空致误判）](bugs/2026-07/2026-07-29-reftest-upstream-large-dir-testguard-oom.md) — tests/wpt-runner（cmd_reftest_upstream）, scripts/test-guard.rs（OOM 包裹器）
 - 2026-07-25 [product-smoke 输出 PNG 路径陷阱（stale 文件致假 bug 误判）](bugs/2026-07/2026-07-25-product-smoke-png-stale-trap.md) — tests/wpt-runner（cmd_product_smoke）, legacy/product smoke 诊断流程
 
-## Patterns — 可复用代码模式与最佳实践（68）
+## Patterns — 可复用代码模式与最佳实践（70）
 
 - 2026-12-22 [census 页镜像结构：90s 截断前缀的 ×2 外推与 flaky 双向差排除](patterns/2026-12/2026-12-22-census-page-mirror-prefix-extrapolation.md) — wpt-runner
 - 2026-12-21 [窄窗腿判决低估全语料累积效应——计划量只能用 census 全量口径](patterns/2026-12/2026-12-21-narrow-window-verdicts-undercount-full-corpus-effect.md) — testing, zero-wpt-runner
+- 2026-12-21 [帧工厂 plain 元素能力缺口按 own-face 桥接补齐](patterns/2026-12/2026-12-21-frame-plain-element-capability-bridge.md) — engine
+- 2026-12-21 [动态插入元素的真实取回触发点在 lazy 消费读，不在属性变更钩](patterns/2026-12/2026-12-21-dynamic-insert-lazy-load-trigger.md) — engine
 - 2026-12-21 [converter 映射 taffy Block 的 display 值必须与按 DisplayValue 分域的 pass gate 同步](patterns/2026-12/2026-12-21-converter-block-mapped-display-gates-stay-in-sync.md) — layout-engine
 - 2026-12-19 [display 块化翻面后必须同步清扫 OOF 通道门](patterns/2026-12/2026-12-19-display-blockification-oof-channel-sweep.md) — layout-engine
 - 2026-12-18 [WPT 回归探针页默认「实页 verbatim + 最小追探」，合成缩样页保真度不足会假阴](patterns/2026-12/2026-12-18-wpt-probe-verbatim-page-first.md) — engine, wpt-runner
@@ -548,12 +554,13 @@
 - 2026-08-07 [WPT reftest @font-face loader 缓存：键必须等于构造函数输入（+Arc 共享解析结果）](performance/2026-08/2026-08-07-wpt-reftest-font-face-cache.md) — tests/wpt-runner/src/reftest.rs（FRESH_LOADER_CACHE）, crates/render-foundation/src/font/loader.rs（FontLoader::duplicate, fonts: HashMap<u32, Arc<fontdue::Font>>）
 - 2026-08-07 [CJK 字形栅格化重尾优化：FreeType face 缓存 + 采样哈希](performance/2026-08/2026-08-07-cjk-raster-face-cache.md)
 
-## Platform — 平台与环境相关经验（70）
+## Platform — 平台与环境相关经验（71）
 
 - 2026-12-22 [WSL2 挂起边界 ps ELAPSED 不可信，进程活性用 fuser//proc fd 锚](platform/2026-12/2026-12-22-wsl2-proc-uptime-etime-freeze.md) — （无代码面——环境判读）
 - 2026-12-22 [wpt.fyi 逐子测判定的取数链](platform/2026-12/2026-12-22-wptfyi-oracle-per-subtest-fetch.md) — wpt-runner, testing
 - 2026-12-22 [A/B 电池冻结 bin 的 cp 必须幂等守卫（ETXTBSY）](platform/2026-12/2026-12-22-battery-frozen-bin-cp-etxtbsy.md) — tests/wpt-runner, scripts
 - 2026-12-21 [Census 长窗跨流 pull 劈字节代：收账须按 reflog 分代勘验](platform/2026-12/2026-12-21-census-window-cross-stream-byte-era-split.md) — zero-wpt-runner, tests/wpt-runner
+- 2026-12-20 [WSL2 宿主间歇挂起拖垮 monotonic 口径长腿——utime 采样校准＋窄域双臂闭环](platform/2026-12/2026-12-20-wsl2-intermittent-suspend-monotonic-battery-leg.md) — wpt-runner, tooling
 - 2026-12-19 [/proc/PID/exe stat 在 overlay 上是视图伪象——运行中进程谱系核对用内容哈希](platform/2026-12/2026-12-19-proc-pid-exe-overlay-stat-artifact.md) — tests/wpt-runner
 - 2026-12-18 [新建 git worktree 跑 wpt-runner 必须整树同步 gitignored 支撑件](platform/2026-12/2026-12-18-worktree-gitignored-support-tree-full-sync.md) — wpt-runner, testing
 - 2026-12-14 [跨流 rebase 后本地 clone 收敛：mixed reset 的假删除形与显式路径恢复](platform/2026-12/2026-12-14-cross-stream-rebase-convergence-worktree-restore.md) — tooling

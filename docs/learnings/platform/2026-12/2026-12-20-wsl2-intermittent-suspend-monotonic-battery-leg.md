@@ -1,3 +1,8 @@
+---
+date: 2026-12-20
+modules: wpt-runner, tooling
+---
+
 # WSL2 宿主间歇挂起拖垮 monotonic 口径长腿——utime 采样校准＋窄域双臂闭环
 
 ## 问题描述
