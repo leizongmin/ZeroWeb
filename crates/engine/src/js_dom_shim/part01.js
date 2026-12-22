@@ -824,7 +824,44 @@
   // HTMLInputElement.indeterminate（R2831）：JS-only IDL 布尔（**非 reflected attr**——无 indeterminate
   // 内容属性，纯 JS 状态）。checkbox「全选」tri-state UI 高频（父 checkbox 半选态）。per-element-key，
   // 默认 false。同 _inputValues/_classCache 经 `__zw_reset_form_state` 清空。
+  // 刀k503（wptfyi-html）：checkbox 拆 default 层＋dirty flag（tentative spec
+  // `defaultindeterminate` content attribute，checkbox-defaultIndeterminate.tentative.html
+  // 18 案契约面，仿 checkedness 模型）——dirty 在则本表为内部值，否则 default 层
+  // （`defaultindeterminate` 属性存在性）裁决（_zwIndeterminateCheck）。
+  // 非 checkbox type 维持 R2831 纯 JS 态。living spec 主线尚未合入该属性（tentative）。
   var _indeterminate = {};
+  // 刀k503：dirty indeterminateness flag（与 _indeterminate 配对——值在 flag 表即脏件）。
+  // IDL setter/click pre-click 激活置位；form reset 清除（恢复 default 层）；
+  // 克隆步骤随克隆传播（含 false 内值）。经 `__zw_reset_form_state` 清空。
+  var _indeterminateDirty = {};
+  // 刀k503：checkbox indeterminate 读单点（part03 getter / part04 `:indeterminate`
+  // 伪类运行时臂共用）——脏件读内部值；净件读 default 层 = `defaultindeterminate`
+  // boolean 属性存在性（latest-wins，R2997 同 handle→handle/lw→快照回落序）；
+  // 非 checkbox type 维持 R2831 纯态。switch 属性门不在本 helper（伪类面专有，
+  // IDL getter 无门——part04 k187 臂先判 switch 再调本 helper）。
+  // https://html.spec.whatwg.org/multipage/input.html#attr-input-defaultindeterminate
+  var _zwIndeterminateCheck = function (key, sel, handle) {
+    var tyRaw = '';
+    try {
+      tyRaw = String((handle && typeof __zw_get_attr_handle === 'function')
+        ? __zw_get_attr_handle(handle, 'type')
+        : (sel ? (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'type') : __zw_get_attr(sel, 'type')) : '')) || '';
+    } catch (_eIdTy) { tyRaw = ''; }
+    if (_zwAsciiLower(tyRaw) !== 'checkbox') return _indeterminate[key] === true;
+    if (_indeterminateDirty[key] !== undefined) return _indeterminate[key] === true;
+    try {
+      if (handle && typeof __zw_has_attr_handle === 'function') {
+        return __zw_has_attr_handle(handle, 'defaultindeterminate') === '1';
+      }
+      if (!handle && sel && typeof __zw_has_attr_lw === 'function') {
+        return __zw_has_attr_lw(sel, 'defaultindeterminate') === '1';
+      }
+      if (!handle && sel && typeof __zw_has_attr === 'function') {
+        return __zw_has_attr(sel, 'defaultindeterminate') === '1';
+      }
+    } catch (_eIdChk) {}
+    return false;
+  };
   // HTMLInputElement dirty checkedness（R3902b，HTML §4.10.5.4
   // https://html.spec.whatwg.org/multipage/input.html#concept-input-checked-dirty-flag）：
   // `.checked=` IDL set 置位（dirty + 目标 checkedness）；getter 脏态优先于内容属性；
@@ -22523,7 +22560,7 @@
   // M2 RFC s1（FR-10）：锁态/激活 per-page 清理——_pl*（含 _plUnadjusted）+ _fs*（fullscreen
   // 同族跨导航泄漏，用户 2026-10-19 确认随修）+ 瞬态激活双旗。导航后新文档无锁、无激活；
   // 清零不派事件（文档已替换，无监听面意义）。
-  globalThis.__zw_reset_form_state = function() { _inputValues = {}; globalThis.__zwTdVisibleTargets = {}; _inputValuesSet = {}; _inputDefault = {}; _inputDefaultDirty = {}; _boolDefault = {}; _boolDefaultDirty = {}; _checkedDirtyState = {}; _optSelectedDirty = {}; _optSelectedClean = {}; _optSelAttrDefault = {}; _inputFiles = {}; _classCache = {}; _customValidity = {}; _userEdited = {}; _s128ChgBase = {}; _indeterminate = {}; _textSelection = {}; _numberEditor = {}; _outputDefault = {}; _outputValue = {}; _resourceStates = {}; _shadowRoots = {}; _shadowHandles = {}; _shadowHandleMeta = {}; _handleChildren = {}; _expando = {}; _scrollOffsets = {}; _winScroll = { top: 0, left: 0 }; _elementAnimations = {}; _pointerCapture = {}; _zwTopLayer = {}; _zwPvMode = {}; _zwPvHintStackParent = null; _zwPvHiding = {}; _zwPopoverLdDown = undefined; _popoverTargetEl = {}; _zwInvokerTargetEl = {}; _zwCanvasCtx = {}; _zwDialogModal = {}; _zwDialogModalStack = []; if (typeof __zw_set_modal_state === 'function') { try { __zw_set_modal_state(''); } catch (_eMsR) {} } if (typeof _zwK215PushShowing === 'function') { try { _zwK215PushShowing(); } catch (_eK215R) {} } _zwDialogInvokerSourceR4400 = {}; if (typeof _zwDetailsToggleQ4009 !== 'undefined') _zwDetailsToggleQ4009 = {}; if (typeof _zwDetailsToggleSourceR4400 !== 'undefined') _zwDetailsToggleSourceR4400 = {}; _zwPopoverInvokerSourceR4400 = {}; _plKey = null; _plSel = null; _plHandle = null; _plTarget = null; _plUnadjusted = false; _fsStack = []; _fsKey = null; _fsSel = null; _fsHandle = null; _zwTransientActive = false; _zwActiveEver = false; if (typeof globalThis.__zwDetailsInitOpen5254 !== 'undefined') globalThis.__zwDetailsInitOpen5254 = {}; if (typeof globalThis.__zwDetailsInitOpenMark5254 === 'function') globalThis.__zwDetailsInitOpenMark5254(); if (typeof globalThis.__zw_pointer_reset === 'function') globalThis.__zw_pointer_reset(); };
+  globalThis.__zw_reset_form_state = function() { _inputValues = {}; globalThis.__zwTdVisibleTargets = {}; _inputValuesSet = {}; _inputDefault = {}; _inputDefaultDirty = {}; _boolDefault = {}; _boolDefaultDirty = {}; _checkedDirtyState = {}; _optSelectedDirty = {}; _optSelectedClean = {}; _optSelAttrDefault = {}; _inputFiles = {}; _classCache = {}; _customValidity = {}; _userEdited = {}; _s128ChgBase = {}; _indeterminate = {}; _indeterminateDirty = {}; _textSelection = {}; _numberEditor = {}; _outputDefault = {}; _outputValue = {}; _resourceStates = {}; _shadowRoots = {}; _shadowHandles = {}; _shadowHandleMeta = {}; _handleChildren = {}; _expando = {}; _scrollOffsets = {}; _winScroll = { top: 0, left: 0 }; _elementAnimations = {}; _pointerCapture = {}; _zwTopLayer = {}; _zwPvMode = {}; _zwPvHintStackParent = null; _zwPvHiding = {}; _zwPopoverLdDown = undefined; _popoverTargetEl = {}; _zwInvokerTargetEl = {}; _zwCanvasCtx = {}; _zwDialogModal = {}; _zwDialogModalStack = []; if (typeof __zw_set_modal_state === 'function') { try { __zw_set_modal_state(''); } catch (_eMsR) {} } if (typeof _zwK215PushShowing === 'function') { try { _zwK215PushShowing(); } catch (_eK215R) {} } _zwDialogInvokerSourceR4400 = {}; if (typeof _zwDetailsToggleQ4009 !== 'undefined') _zwDetailsToggleQ4009 = {}; if (typeof _zwDetailsToggleSourceR4400 !== 'undefined') _zwDetailsToggleSourceR4400 = {}; _zwPopoverInvokerSourceR4400 = {}; _plKey = null; _plSel = null; _plHandle = null; _plTarget = null; _plUnadjusted = false; _fsStack = []; _fsKey = null; _fsSel = null; _fsHandle = null; _zwTransientActive = false; _zwActiveEver = false; if (typeof globalThis.__zwDetailsInitOpen5254 !== 'undefined') globalThis.__zwDetailsInitOpen5254 = {}; if (typeof globalThis.__zwDetailsInitOpenMark5254 === 'function') globalThis.__zwDetailsInitOpenMark5254(); if (typeof globalThis.__zw_pointer_reset === 'function') globalThis.__zw_pointer_reset(); };
 
   // 现代动态 reftest 常用模式：`requestAnimationFrame(() => requestAnimationFrame(() => { …setup…; takeScreenshot(); }))`
   // 把 DOM setup 延迟到「布局/绘制后」。harness 在脚本+load 派发后才截图，故 rAF

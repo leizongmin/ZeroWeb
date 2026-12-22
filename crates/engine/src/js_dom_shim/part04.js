@@ -8914,7 +8914,9 @@
                 var _k187swHas = handle ? __zw_has_attr_handle(handle, 'switch')
                   : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'switch') : __zw_has_attr(sel, 'switch'));
                 if (_k187swHas === '1') return false;
-                return _indeterminate[key] === true;
+                // 刀k503：读单点 _zwIndeterminateCheck（checkbox default 层＋dirty flag，
+                // part01——本臂已判 checkbox，helper 内 type 重判同结果）。
+                return _zwIndeterminateCheck(key, sel, handle);
               }
               // radio/其他 type：不拦截——sel 透传 host，handle 落链尾短路（现状）。
             }
@@ -11172,7 +11174,20 @@
               if (_zwTagFast(sel, handle) === 'INPUT') {
                 var _r3902bDstKey = _elKey(null, nh);
                 if (_checkedDirtyState[key] !== undefined) _checkedDirtyState[_r3902bDstKey] = _checkedDirtyState[key];
-                if (_indeterminate[key] === true) _indeterminate[_r3902bDstKey] = true;
+                // 刀k503：dirty indeterminateness 随克隆传播（dirty flag＋内部值——值
+                // false 也要复制，旧 `=== true` 判漏「cloneNode() preserves dirty
+                // indeterminate=false」契约面；净克隆不传播，靠 defaultindeterminate
+                // 属性克隆＋default 层读）。
+                if (_indeterminateDirty[key] !== undefined) {
+                  _indeterminateDirty[_r3902bDstKey] = _indeterminateDirty[key];
+                  _indeterminate[_r3902bDstKey] = _indeterminate[key] === true;
+                } else if (_indeterminate[key] === true) {
+                  // k503 回归修复：非脏但纯态内值 true（非 checkbox type 的 setter
+                  // 纯态路径）仍随克隆传播——HEAD R3902b 原语义，cloning-steps 全
+                  // type「indeterminateness should be cloned」21 案契约面（P2F=21
+                  // 根因：dirty 门把纯态传播挡断）。
+                  _indeterminate[_r3902bDstKey] = true;
+                }
               }
             } catch (_e3902bcl) {}
             // s95（html-semantics M2 切片 95）：script cloning steps——already-started
@@ -11455,7 +11470,16 @@
                                   if (_checkedDirtyState[_s125sKey] !== undefined) {
                                     _checkedDirtyState[_s125dKey] = _checkedDirtyState[_s125sKey];
                                   }
-                                  if (_indeterminate[_s125sKey] === true) _indeterminate[_s125dKey] = true;
+                                  // 刀k503：dirty indeterminateness 传播同 R3902b 臂（dirty
+                                  // flag＋内部值，false 也要复制；净克隆读 default 层）。
+                                  if (_indeterminateDirty[_s125sKey] !== undefined) {
+                                    _indeterminateDirty[_s125dKey] = _indeterminateDirty[_s125sKey];
+                                    _indeterminate[_s125dKey] = _indeterminate[_s125sKey] === true;
+                                  } else if (_indeterminate[_s125sKey] === true) {
+                                    // k503 回归修复：同 R3902b——纯态内值 true 随克隆
+                                    // 传播（HEAD 原语义，cloning-steps 21 案契约面）。
+                                    _indeterminate[_s125dKey] = true;
+                                  }
                                   // s125：checked 属性对齐（克隆属性集应与源当前属性集一致——
                                   // spec 克隆概念步复制属性；序列化 ih 只含已 apply 面，pending
                                   // SetAttr/RemoveAttr（.checked= 反射 / s125 组排他）不在 ih。
@@ -20195,6 +20219,17 @@
                       if (_it === 'checkbox' || _it === 'radio') {
                         c.checked = c.defaultChecked;
                         delete _checkedDirtyState[_elKey(c.__zwSelector, c.__zwHandle)];
+                        // 刀k503：reset 清 dirty indeterminateness（tentative spec reset
+                        // algorithm 扩展——dirty flag 与内部值同清，getter 回落 default
+                        // 层 = 当前 defaultindeterminate 属性存在性；
+                        // checkbox-defaultIndeterminate.tentative.html「Form reset restores
+                        // indeterminate=... from the current default and clears its dirty
+                        // state」契约面）。radio 无 dirty 概念不清（R2831 纯态保留）。
+                        if (_it === 'checkbox') {
+                          var _k503RsK = _elKey(c.__zwSelector, c.__zwHandle);
+                          delete _indeterminateDirty[_k503RsK];
+                          delete _indeterminate[_k503RsK];
+                        }
                       }
                       else if (_it !== 'submit' && _it !== 'reset' && _it !== 'button' && _it !== 'image' && _it !== 'file') {
                         c.value = c.defaultValue;
@@ -24371,7 +24406,40 @@
           }
         } else if (p === 'indeterminate') {
           // JS-only IDL 布尔（非 reflected attr）—— per-element state map（默认 false）。无属性 mutation。
-          _indeterminate[key] = !!value;
+          // 刀k503：checkbox 拆 default 层＋dirty flag（tentative spec
+          // `defaultindeterminate`，仿 checkedness setter 模型）——checkbox 无条件置
+          // dirty＋写内部值（「Assigning indeterminate=X, even without a state change,
+          // makes it dirty」契约面）；非 checkbox type 维持 R2831 纯态（progress/range
+          // 无 dirty 概念，indeterminate-type-change.html 面恒等）。
+          // https://html.spec.whatwg.org/multipage/input.html#attr-input-defaultindeterminate
+          var _k503IdTy = '';
+          try {
+            _k503IdTy = _zwAsciiLower(String((handle && typeof __zw_get_attr_handle === 'function')
+              ? __zw_get_attr_handle(handle, 'type')
+              : (sel ? (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'type') : __zw_get_attr(sel, 'type')) : '')) || '');
+          } catch (_eK503IdTy) { _k503IdTy = ''; }
+          if (_k503IdTy === 'checkbox') {
+            _indeterminateDirty[key] = true;
+            _indeterminate[key] = !!value;
+          } else {
+            _indeterminate[key] = !!value;
+          }
+        } else if (p === 'defaultIndeterminate') {
+          // 刀k503（wptfyi-html）：`input.defaultIndeterminate = x`（tentative spec）——boolean
+          // 反射 `defaultindeterminate` 属性（truthy→设存在空值，falsy→真移除；R5009 片 d
+          // handle falsy 真移除同构）。不影响 indeterminate 脏态（default 层与 dirty flag
+          // 独立，「dirty indeterminateness doesn't trigger dirty checkedness」同构面）。
+          // https://html.spec.whatwg.org/multipage/input.html#attr-input-defaultindeterminate
+          if (value) {
+            if (handle) __zw_set_attr_handle(handle, 'defaultindeterminate', '');
+            else { __zw_set_attr(sel, 'defaultindeterminate', ''); moAttr = 'defaultindeterminate'; }
+          } else if (handle && typeof __zw_remove_attr_handle === 'function') {
+            __zw_remove_attr_handle(handle, 'defaultindeterminate');
+            if (typeof _zwAttrInstanceRemoveKey === 'function') _zwAttrInstanceRemoveKey(key, 'defaultindeterminate');
+            moAttr = 'defaultindeterminate';
+          } else if (!handle && typeof __zw_remove_attr === 'function') {
+            __zw_remove_attr(sel, 'defaultindeterminate'); moAttr = 'defaultindeterminate';
+          }
         } else if (p === 'files') {
           // `input.files` setter（R3902b，HTML §4.10.5.4
           // https://html.spec.whatwg.org/multipage/input.html#dom-input-files）——per-element

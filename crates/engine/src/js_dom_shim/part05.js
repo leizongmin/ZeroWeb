@@ -590,6 +590,25 @@
               __zw_remove_attr(sel, 'defaultchecked'); moAttr = 'defaultchecked';
             }
           }
+        } else if (p === 'defaultIndeterminate') {
+          // 刀k503（wptfyi-html）：`input.defaultIndeterminate = x`（tentative spec）——
+          // boolean 反射 `defaultindeterminate` 属性（truthy→设存在空值，falsy→真移除；
+          // R5009 片 d handle falsy 真移除同构）。与 part04 indeterminate 臂旁同臂
+          // 双落位：两条 setter 链按属性族分工（defaultChecked 在本链、indeterminate
+          // 在 part04 链），新成员双臂同语义先命中生效。
+          // https://html.spec.whatwg.org/multipage/input.html#attr-input-defaultindeterminate
+          if (_zwTagFast(sel, handle) === 'INPUT') {
+            if (value) {
+              if (handle) __zw_set_attr_handle(handle, 'defaultindeterminate', '');
+              else { __zw_set_attr(sel, 'defaultindeterminate', ''); moAttr = 'defaultindeterminate'; }
+            } else if (handle && typeof __zw_remove_attr_handle === 'function') {
+              __zw_remove_attr_handle(handle, 'defaultindeterminate');
+              if (typeof _zwAttrInstanceRemoveKey === 'function') _zwAttrInstanceRemoveKey(key, 'defaultindeterminate');
+              moAttr = 'defaultindeterminate';
+            } else if (!handle && typeof __zw_remove_attr === 'function') {
+              __zw_remove_attr(sel, 'defaultindeterminate'); moAttr = 'defaultindeterminate';
+            }
+          }
         } else if (p === 'hidden' && _zwAsciiLower(String(value == null ? '' : value)) === 'until-found') {
           // 刀k422（wptfyi-html）：hidden until-found 字符串态 setter——ASCII-CI 命中
           // 存小写 'until-found'（'UNTIL-FOUND'/'UnTiL-FoUnD' 归一；U+0131/U+0130 非

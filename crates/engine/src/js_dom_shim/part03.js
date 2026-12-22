@@ -29977,12 +29977,38 @@
               var cur = '0';
               try { cur = handle ? __zw_has_attr_handle(handle, 'checked') : (sel ? __zw_has_attr(sel, 'checked') : '0'); } catch (_e4) {}
               var _r108Pre = (cur === '1'); // 翻转前状态（legacy-canceled 回滚目标）
-              // s129：pre-click 清 indeterminate（spec checkbox pre-click activation
-              // steps——https://html.spec.whatwg.org/multipage/input.html#checkbox-state-(type%3Dcheckbox)
-              // ；checkbox.html t3/t4「indeterminate 应为 false」断言面）。
+              // s129+k503：pre-click 置 indeterminateness = false 并置 dirty flag（spec
+              // checkbox pre-click activation steps——
+              // https://html.spec.whatwg.org/multipage/input.html#checkbox-state-(type%3Dcheckbox)
+              // ；checkbox.html t3/t4「indeterminate 应为 false」断言面；k503 tentative
+              // spec 使该 set 置 dirty，checkbox-defaultIndeterminate.tentative.html
+              // 「Clicking a checkbox makes both checkedness and indeterminateness dirty」
+              // 契约面）。记 pre-click 前有效值（脏件=内值；净件=default 层存在性）进
+              // 回滚账 idRestore——canceled activation 写回内值且 dirty 保持。
+              var _s129IdPre = false;
               try {
                 var _s129Ck = _elKey(sel, handle);
-                if (_s129Ck != null) delete _indeterminate[_s129Ck];
+                if (_s129Ck != null) {
+                  _s129IdPre = (_indeterminateDirty[_s129Ck] !== undefined)
+                    ? (_indeterminate[_s129Ck] === true)
+                    : _zwIndeterminateCheck(_s129Ck, sel, handle);
+                  _indeterminate[_s129Ck] = false;
+                  _indeterminateDirty[_s129Ck] = true;
+                  // k503：pre-click 同置 dirty checkedness flag（spec「user interacts with
+                  // the element ... changes checkedness」——
+                  // https://html.spec.whatwg.org/multipage/input.html#concept-input-checked-dirty-flag
+                  // ；点击后 default checkedness 冻结在捕获值，reset 恢复不受翻转污染，
+                  // checkbox-defaultIndeterminate.tentative.html「Clicking a checkbox makes
+                  // both checkedness and indeterminateness dirty」/「Form reset restores
+                  // checkedness and indeterminateness after checkbox activation」断言面）。
+                  // _captureBoolDefault 仅首次语义 = spec 条件步「非脏时 snap 到 default
+                  // checkedness」；翻转目标取 getter 同源值（脏件=内值，净件=attr）取反。
+                  var _s129CkPre = (_checkedDirtyState[_s129Ck] !== undefined)
+                    ? (_checkedDirtyState[_s129Ck] === true)
+                    : (cur === '1');
+                  _captureBoolDefault(_s129Ck, 'checked', sel, handle);
+                  _checkedDirtyState[_s129Ck] = !_s129CkPre;
+                }
               } catch (_eS129Id) {}
               if (cur === '1') {
                 if (handle) { try { if (typeof __zw_remove_attr_handle === 'function') __zw_remove_attr_handle(handle, 'checked'); } catch (_e5) {} }
@@ -29992,7 +30018,7 @@
                 else if (typeof __zw_set_attr === 'function') { try { __zw_set_attr(sel, 'checked', ''); } catch (_e6) {} }
               }
               // legacy-canceled-activation 回滚账（dispatch finally 消费：preventDefault 时恢复 _r108Pre）。
-              globalThis._zwLastPreClickRollback = { kind: 'checkbox', sel: sel, handle: handle, restore: _r108Pre };
+              globalThis._zwLastPreClickRollback = { kind: 'checkbox', sel: sel, handle: handle, restore: _r108Pre, idRestore: _s129IdPre };
             } else {
               // radio：勾当前 + 同 name 组互斥（文档级查询，复用 click() 语义）。
               if (handle) { try { __zw_set_attr_handle(handle, 'checked', ''); } catch (_e7) {} }
@@ -31349,11 +31375,26 @@
               if (_rb.handle) { try { if (typeof __zw_remove_attr_handle === 'function') __zw_remove_attr_handle(_rb.handle, 'checked'); } catch (_eB) {} }
               else if (_rb.sel && typeof __zw_remove_attr === 'function') { try { __zw_remove_attr(_rb.sel, 'checked'); } catch (_eB) {} }
             }
-            // s129：canceled activation 同步清 indeterminate（spec canceled activation
-            // steps——checkbox.html t6「onclick 内置 true、派发后应 false」断言面）。
+            // s129+k503：canceled activation 回滚 indeterminateness 到 pre-click 前值且
+            // dirty flag 保持（tentative spec canceled activation steps「set the element's
+            // checkedness and indeterminateness back to the values they had before」——
+            // checkbox-defaultIndeterminate.tentative.html「Canceling a click with
+            // preventDefault leaves indeterminateness dirty」判别面：回滚后改
+            // defaultIndeterminate 不得影响读数，即 dirty 内值裁决非 default 层回落；
+            // checkbox.html t6「onclick 内置 true、派发后应 false」在 idRestore=false
+            // 时同读 false，恒等）。
             try {
               var _s129RbK = _elKey(_rb.sel, _rb.handle);
-              if (_s129RbK != null) delete _indeterminate[_s129RbK];
+              if (_s129RbK != null) {
+                _indeterminate[_s129RbK] = _rb.idRestore === true;
+                _indeterminateDirty[_s129RbK] = true;
+                // k503：canceled activation 对 checkedness 对称——值写回 pre-click 前
+                // （_rb.restore）且 dirty flag 保持（pre-click 已置；spec
+                // https://html.spec.whatwg.org/multipage/input.html#concept-input-checked-dirty-flag
+                // 「Canceling a click with preventDefault leaves indeterminateness dirty」
+                // 对称面）。attr 回滚臂上方已同步同值，此处置脏后 getter 走脏件分支恒等。
+                _checkedDirtyState[_s129RbK] = _rb.restore === true;
+              }
             } catch (_eS129Rb) {}
           } else if (_rb.kind === 'radio') {
             if (_rb.handle) { try { if (typeof __zw_remove_attr_handle === 'function') __zw_remove_attr_handle(_rb.handle, 'checked'); } catch (_eC) {} }
@@ -53222,9 +53263,26 @@ return e;
         }
         // `input.indeterminate`（HTMLInputElement，R2831）——JS-only IDL 布尔（非 reflected attr），
         // per-element `_indeterminate` map（默认 false）。checkbox「全选」tri-state UI 高频。仅 INPUT
-        //（_realTag gate，同 files——detached 面见上）。
+        //（_realTag gate，同 files——detached 面见上）。刀k503：checkbox 拆 default 层＋dirty
+        // flag（tentative spec `defaultindeterminate`），读单点 _zwIndeterminateCheck（part01）。
         if (prop === 'indeterminate' && _zwTagFast(sel, handle) === 'INPUT') {
-          return _indeterminate[key] === true;
+          return _zwIndeterminateCheck(key, sel, handle);
+        }
+        // 刀k503（wptfyi-html）：`input.defaultIndeterminate`（tentative spec，HTMLInputElement）——
+        // 反射 `defaultindeterminate` boolean 属性存在性（无脏缓存：default 态即 attr
+        // latest-wins；是 indeterminate IDL 非 dirty 时的读源）。
+        // https://html.spec.whatwg.org/multipage/input.html#attr-input-defaultindeterminate
+        if (prop === 'defaultIndeterminate' && _zwTagFast(sel, handle) === 'INPUT') {
+          if (handle && typeof __zw_has_attr_handle === 'function') {
+            try { return __zw_has_attr_handle(handle, 'defaultindeterminate') === '1'; } catch (_e) {}
+          }
+          if (!handle && sel && typeof __zw_has_attr_lw === 'function') {
+            try { return __zw_has_attr_lw(sel, 'defaultindeterminate') === '1'; } catch (_e) {}
+          }
+          if (!handle && sel && typeof __zw_has_attr === 'function') {
+            try { return __zw_has_attr(sel, 'defaultindeterminate') === '1'; } catch (_e) {}
+          }
+          return false;
         }
         if (prop === 'checked' || prop === 'hidden' || prop === 'disabled') {
           // R3902b：INPUT checked 的脏态优先（HTML §4.10.5.4 dirty checkedness flag——
