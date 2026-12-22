@@ -5,6 +5,16 @@
 >   1. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 > - **原优先事项 1「回退止血」已闭合（12-19 落地，12-21 HEAD 复验销账）**：回退 −1,038＝CI 机器慢化 90s 页预算截断（995fe891d 归因，非引擎回归），止血刀 `e3f1ca2ae` 三分片 `script_timeout: 600s` 已落库——**watch：12-26 周报核对三页 n 恢复满额**（color-hsl 3,753 满额位）；真回归 −9＝⑭ c95de2fda 引入，R6940-43 四刀治愈，12-21 HEAD solo 复验三页态与刀收账逐位恒等（pos16 13P/5F・through-absolute 5P/1F・spanner 2P/0F，k38357）。
 
+**2026-12-22 12:3x · 刀 k38390 收账＝shim offset 通道身份拉真——id 突变后 offsetParent walk 断链修复＝732 页池终树 census **F2P=8 P2F=0 键集恒等**（1983P/1414F→1991P/1406F）＝commit **040af1ac3**（已推）**
+
+- 病①真形勘误（k38381 NOTES「rect registry 失明」定性修正）：walk 三通道身份分裂——父跳走排除视图（id/name 变更刻意不重放，callbacks.rs `with_query_view_doc` 注），gCS/rect 通道走活语义（同 turn 改名后旧 `#id` 恒 miss）→ `_zwOffsetParentSel` walk 拿旧 id 找 gCS/rect 全空 → 跳过 positioned 臂落 canonical body、offsetLeft/Top 回退文档绝对值。diag 五轮取证（T/U/V/N/S/Q/R 臂）在 `.acceptance/wptfyi-css/k38390/NOTES-k38390.md`。
+- 刀（1 文件 part05.js +23/−1）：`_zwOffsetRekey`——纯 `#id` 形经 s81 `_zwIdCurOfSel` lw 通道读现 id 重键；接线 `_zwOffsetGcs` 入口＋`_zwOffsetOffset` opRect trap 两消费点；非 `#` 形态/lw 缺席保持原 sel＝host 行为。排除视图与 gCS/rect 活语义各为设计态不动。
+- 验证：diag P 臂 offsetLeft 23→10 翻 Pass、O 臂 offsetParent 返 positioned wrapper（k81f 落 body）；终树 9a41e7ba8 双代同窗（k90b0=8b779d32/k90b2=c84b5d43，TREE-DIRTY=1 仅 part05）census **F2P=8 P2F=0 键集恒等**——001/002 auto-auto ×4 each；窗内 k89a0/k89a2（1afd8f200+peer M 窗，53f854f8 三点恒等）同形在案。
+- **k38381 下刀①项收益勘误**：001 族页级病①修复只解锁 offset 通道面（+8），「解锁 001 族 168F」预期过高——family 残余 184F（001/002 min/max-content 组合＋003-006 全键）是 wrapper `data-expected-height` 布局值错（003 auto-auto 实证 height 104 vs 92，verticalLR×horizontalTB 混排基线）＝grid baseline 计入 intrinsic sizing 深水区，非通道面。
+- 门禁：JS-only 无 .rs——fmt/clippy/make test 不适用（k38362/k38382/k38387 先例口径）；guard PASS（子 Agent 1 文件 +23 零发现）；reftest 免（offset 读通道不触渲染管线）。
+- 撞号仲裁：原号 k38389 与対端 layout 刀（670ada3ab）作业窗内撞号（下号时 11:0x pushed 史零撞，対端窗内落地推远）——pushed 史为准更名 k38390（全史 grep 零撞），码面注释/目录/NOTES 同步，k38387 先例同款。
+- 下刀：双式张力归一勘定（R4437 descent vs k383㉔ central，css-writing-modes-3 §2.2）解锁 family 残余 184F（P0 候补接 k38381 FIXME）；备选 corner keyword 串形/inherit 拷臂二轮/高分母扩面按纠偏优先级。
+
 **2026-12-22 12:1x · 刀 k38388 slice-1b 收账＝颜色端点 `color()` 形 OKLab 插值空间——lerp_color_oklab 预乘臂＋box-shadow/色对臂 `color(` 分流＋gCS box_shadow_to_css ColorFunction 序列化保真＝box-shadow 页 **104F 全收**，census84 池 recon **F2P=104 P2F=0**（box-shadow 域；P2F=77 全在 corner-shape flaky 页，同 bin ×3 复跑 145/135/138P ±10 键级漂移带已证排除，k38384 先例同款）＝commit **eda2d3f9f**（已推）**
 - 根因二段（k88c 中间代法证）：插值臂 `color(` 分流先修 CA/WA 12 键，CT/CT-all 12 键残红 got 77——**CT 登记端点串在出生点已折 rgb**＝gCS `box_shadow_to_css` 经 `resolve_color_current` 把 ColorFunction 折算（computed_style.rs :6440）；修＝ColorFunction 保真臂（css-color-4 §9.1 computed 不坍缩，color 属性臂 :2378 同口径先例）。**端点串形三通道传导链**：①keyframes 原文（CA/WA）②CSSA/revert 预解析③gCS→CT 登记——颜色形保真须三处同口径（NOTES 在案）。
 - render-foundation color_space.rs `srgb_decode/srgb_encode/linear_srgb_to_oklab/oklab_to_linear_srgb` 4 fn pub 化（css-color-4 §8.2/§10.4）。
