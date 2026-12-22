@@ -5,6 +5,12 @@
 >   1. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 > - **原优先事项 1「回退止血」已闭合（12-19 落地，12-21 HEAD 复验销账）**：回退 −1,038＝CI 机器慢化 90s 页预算截断（995fe891d 归因，非引擎回归），止血刀 `e3f1ca2ae` 三分片 `script_timeout: 600s` 已落库——**watch：12-26 周报核对三页 n 恢复满额**（color-hsl 3,753 满额位）；真回归 −9＝⑭ c95de2fda 引入，R6940-43 四刀治愈，12-21 HEAD solo 复验三页态与刀收账逐位恒等（pos16 13P/5F・through-absolute 5P/1F・spanner 2P/0F，k38357）。
 
+**2026-12-22 12:1x · 刀 k38388 slice-1b 收账＝颜色端点 `color()` 形 OKLab 插值空间——lerp_color_oklab 预乘臂＋box-shadow/色对臂 `color(` 分流＋gCS box_shadow_to_css ColorFunction 序列化保真＝box-shadow 页 **104F 全收**，census84 池 recon **F2P=104 P2F=0**（box-shadow 域；P2F=77 全在 corner-shape flaky 页，同 bin ×3 复跑 145/135/138P ±10 键级漂移带已证排除，k38384 先例同款）＝commit **eda2d3f9f**（已推）**
+- 根因二段（k88c 中间代法证）：插值臂 `color(` 分流先修 CA/WA 12 键，CT/CT-all 12 键残红 got 77——**CT 登记端点串在出生点已折 rgb**＝gCS `box_shadow_to_css` 经 `resolve_color_current` 把 ColorFunction 折算（computed_style.rs :6440）；修＝ColorFunction 保真臂（css-color-4 §9.1 computed 不坍缩，color 属性臂 :2378 同口径先例）。**端点串形三通道传导链**：①keyframes 原文（CA/WA）②CSSA/revert 预解析③gCS→CT 登记——颜色形保真须三处同口径（NOTES 在案）。
+- render-foundation color_space.rs `srgb_decode/srgb_encode/linear_srgb_to_oklab/oklab_to_linear_srgb` 4 fn pub 化（css-color-4 §8.2/§10.4）。
+- 门禁：maketest 补腿红形恒等（neighbor_forms_unaffected 1F；fmt 红一次即修）；reftest 724/725 恒等；clippy 双 crate 绿；guard PASS×2；近邻三页零扰动（bg-color 14F 池基线恒等/text-shadow k88b 键级 IDENTICAL）；静态面 box-shadow color() 断言双池零键（P2F 清零核对）。
+- 下刀行＝slice-2 background-size 264F（键形族已勘形：repeatable 层数补齐 lerp＋auto/cover 失配层整表离散＋unset/initial 离散翻转＋neutral/inherit 端点 underlying 解析——CA/WA/CT 全通道 264F）。
+
 **2026-12-22 11:2x · 刀 k38388 slice-1a 收账＝box-shadow 插值臂——inset 失配整表离散＋none 垫层继承旗标＋strict 门失配拒收＋CSSA/revert 门扩面＋serialize_box_shadow_resolved 端点预解析＝box-shadow 页 104F→24F，solo recon **F2P=80 P2F=0**（k88a 簇级 74＋k88b strict 门 6；bg-size 页 364 键恒等零扰动）＝commit **acf8a1b6a**（已推 f5f0397de..acf8a1b6a）**
 - 刀域：css-backgrounds/animations 池 779F（census84b 扩池口径 26272P/2724F，非旧 385 页池）最大无人认领块；分片序 box-shadow 104F→bg-size 264F→border ~160F→bg-image 226F。
 - 根因（solo-shadow-base got 级法证，bin 00094730）：长度四分量 lerp 已对，红在 ①inset 失配对逐层混合（期望整表离散）②to-none 垫层缺（期望透明零阴影垫层参与 lerp）③plain-CT 失配对期望静态跳终值（strict 门须拒收）④颜色槽滞留 from＝CSSA/WAAPI 门未解析端点。
