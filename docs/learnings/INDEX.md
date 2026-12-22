@@ -5,10 +5,17 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（403）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（410）
 
+- 2026-12-22 [js_dom_shim 双世界克隆/升级执行体分裂——刀面必须先探执行路径归属](bugs/2026-12/2026-12-22-shim-dual-world-clone-upgrade-executor-split.md) — engine
+- 2026-12-21 [WPT judge NEWF 门对页级 Timeout 回归盲区](bugs/2026-12/2026-12-21-wpt-judge-newf-blind-to-page-timeout.md) — wpt-runner
+- 2026-12-21 [DOMTokenList 反射扩族时 set trap 第二写路径漏参数化（k289 遗留八处硬编码）](bugs/2026-12/2026-12-21-tokenlist-set-trap-attrname-hardcode.md) — engine
+- 2026-12-21 [Symbol.hasInstance 经构造器原型链泄漏到派生用户类](bugs/2026-12/2026-12-21-symbol-hasinstance-ctor-chain-inheritance-leak.md) — engine
 - 2026-12-21 [布局期槽写的两处轴陷阱：交换帧物理直写落错轴、% margin 基按自身书写模式定向](bugs/2026-12/2026-12-21-stretch-slot-transposed-frame-axis-traps.md) — layout-engine, css-writing-modes
 - 2026-12-21 [写面捕获槽后 computed 保留 fallback——布局侧既有臂读 computed 全盲](bugs/2026-12/2026-12-21-stretch-capture-fallback-computed-blindspot.md) — layout-engine, style-system, css-sizing
+- 2026-12-21 [正交混排 extent 重算不得覆写 flex/grid item 的容器裁决尺寸](bugs/2026-12/2026-12-21-orthog-mixed-extent-vs-flex-grid-item-authority.md) — layout-engine
+- 2026-12-21 [帧语境取宿主容器 URL：三个全局不可用，两通道可用](bugs/2026-12/2026-12-21-frame-context-host-url-three-unusable-globals.md) — zero-engine
+- 2026-12-21 [电池 NEW-F 假回归第三形：基线臂页级报告截断（页 Timeout 截尾）而非刀面回归](bugs/2026-12/2026-12-21-battery-newface-report-truncation.md) — wpt-runner, battery-judge
 - 2026-12-20 [Wasm 语料部分导入与静默枚举漏项不能由四哨兵证明完整](bugs/2026-12/2026-12-20-wasm-corpus-partial-import-silent-omission.md) — wpt-runner, wasm, corpus, testharness
 - 2026-12-20 [target/ 磁盘膨胀三联：build OUT_DIR 永不回收、guard 双级失灵、phantom compile error 判读](bugs/2026-12/2026-12-20-target-build-outdir-unbounded-growth.md) — infra, layout-engine
 - 2026-12-20 [pull 后 bindeps artifact rlib 指纹漏判——同源码同 flags 双树行为分叉](bugs/2026-12/2026-12-20-stale-bindeps-artifact-rlib.md) — engine,css-parser
@@ -411,8 +418,10 @@
 - 2026-07-29 [reftest-upstream 大目录触发 test-guard OOM 杀进程（fail-list 捕获空致误判）](bugs/2026-07/2026-07-29-reftest-upstream-large-dir-testguard-oom.md) — tests/wpt-runner（cmd_reftest_upstream）, scripts/test-guard.rs（OOM 包裹器）
 - 2026-07-25 [product-smoke 输出 PNG 路径陷阱（stale 文件致假 bug 误判）](bugs/2026-07/2026-07-25-product-smoke-png-stale-trap.md) — tests/wpt-runner（cmd_product_smoke）, legacy/product smoke 诊断流程
 
-## Patterns — 可复用代码模式与最佳实践（66）
+## Patterns — 可复用代码模式与最佳实践（68）
 
+- 2026-12-22 [census 页镜像结构：90s 截断前缀的 ×2 外推与 flaky 双向差排除](patterns/2026-12/2026-12-22-census-page-mirror-prefix-extrapolation.md) — wpt-runner
+- 2026-12-21 [窄窗腿判决低估全语料累积效应——计划量只能用 census 全量口径](patterns/2026-12/2026-12-21-narrow-window-verdicts-undercount-full-corpus-effect.md) — testing, zero-wpt-runner
 - 2026-12-21 [converter 映射 taffy Block 的 display 值必须与按 DisplayValue 分域的 pass gate 同步](patterns/2026-12/2026-12-21-converter-block-mapped-display-gates-stay-in-sync.md) — layout-engine
 - 2026-12-19 [display 块化翻面后必须同步清扫 OOF 通道门](patterns/2026-12/2026-12-19-display-blockification-oof-channel-sweep.md) — layout-engine
 - 2026-12-18 [WPT 回归探针页默认「实页 verbatim + 最小追探」，合成缩样页保真度不足会假阴](patterns/2026-12/2026-12-18-wpt-probe-verbatim-page-first.md) — engine, wpt-runner
@@ -534,8 +543,9 @@
 - 2026-08-07 [WPT reftest @font-face loader 缓存：键必须等于构造函数输入（+Arc 共享解析结果）](performance/2026-08/2026-08-07-wpt-reftest-font-face-cache.md) — tests/wpt-runner/src/reftest.rs（FRESH_LOADER_CACHE）, crates/render-foundation/src/font/loader.rs（FontLoader::duplicate, fonts: HashMap<u32, Arc<fontdue::Font>>）
 - 2026-08-07 [CJK 字形栅格化重尾优化：FreeType face 缓存 + 采样哈希](performance/2026-08/2026-08-07-cjk-raster-face-cache.md)
 
-## Platform — 平台与环境相关经验（66）
+## Platform — 平台与环境相关经验（67）
 
+- 2026-12-21 [Census 长窗跨流 pull 劈字节代：收账须按 reflog 分代勘验](platform/2026-12/2026-12-21-census-window-cross-stream-byte-era-split.md) — zero-wpt-runner, tests/wpt-runner
 - 2026-12-19 [/proc/PID/exe stat 在 overlay 上是视图伪象——运行中进程谱系核对用内容哈希](platform/2026-12/2026-12-19-proc-pid-exe-overlay-stat-artifact.md) — tests/wpt-runner
 - 2026-12-18 [新建 git worktree 跑 wpt-runner 必须整树同步 gitignored 支撑件](platform/2026-12/2026-12-18-worktree-gitignored-support-tree-full-sync.md) — wpt-runner, testing
 - 2026-12-14 [跨流 rebase 后本地 clone 收敛：mixed reset 的假删除形与显式路径恢复](platform/2026-12/2026-12-14-cross-stream-rebase-convergence-worktree-restore.md) — tooling
