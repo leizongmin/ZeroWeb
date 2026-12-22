@@ -6231,6 +6231,31 @@
           }
         } catch (_eRt3img) {}
       },
+      // 刀k38392s3（wptfyi-css attribute-case slice-3）：plain 树 setAttributeNS——
+      // iframe 子文档 createElement 产物此前无 own setAttributeNS，`elm.setAttributeNS(...)`
+      // 经原型链解析到 k93 arity 包装 → _defOp 路由自检（接收者无 own 供给解析回
+      // 路由自身）抛 TypeError('Illegal invocation')＝semantics.html set_attrs 首行
+      // 全灭（quirks/xml 两 global CSSOM+qSA 连带 ~570F）。镜像 part02 轻量 XML-doc
+      // 面（无 TT sink 门——与同级 setAttribute 面一致性优先）：attr 平面条目直写，
+      // ns/prefix/local 印记随条目携带（getAttributeNS null/'' 限定名全等匹配语义
+      // 不变，既有读面消费多余字段零影响）。
+      setAttributeNS: function (ns, qname, v) {
+        var q = String(qname);
+        var _ciS3 = q.indexOf(':');
+        var _nsvS3 = (ns == null || ns === '') ? null : String(ns);
+        var _pfxS3 = _ciS3 > 0 ? q.slice(0, _ciS3) : null;
+        var _locS3 = _ciS3 > 0 ? q.slice(_ciS3 + 1) : q;
+        for (var _iS3 = 0; _iS3 < el.attributes.length; _iS3++) {
+          if (el.attributes[_iS3].name === q) {
+            el.attributes[_iS3].value = String(v);
+            el.attributes[_iS3].namespaceURI = _nsvS3;
+            el.attributes[_iS3].prefix = _pfxS3;
+            el.attributes[_iS3].localName = _locS3;
+            return;
+          }
+        }
+        el.attributes.push({ name: q, value: String(v), namespaceURI: _nsvS3, prefix: _pfxS3, localName: _locS3 });
+      },
       // R174：removeAttribute（id/className 反射 accessor 的 '' 分支消费——
       // spec `dom-element-removeattribute` 移除全部同名属性）。
       removeAttribute: function (n) {

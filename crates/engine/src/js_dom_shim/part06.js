@@ -5647,6 +5647,56 @@
     return _makeSheetBuild(owner, externalWire, externalHref);
   }
 
+  // ── k38392s3（wptfyi-css attribute-case slice-3）：HTMLStyleElement/HTMLLinkElement
+  // 原型 sheet accessor（plain 接收者面）。iframe 子文档 createElement 产物是 plain
+  // JS 对象（无 proxy get trap），R3036（part04 trap 专属面）在此世界缺位 →
+  // attribute-case semantics.html CSSOM 矩阵 `style.sheet` 为 undefined（quirks/xml
+  // 两 global ~570F；主文档 wired proxy trap 恒先截 prop==='sheet'，原型不可达，
+  // 本 accessor 零回归）。窗口克隆经 k467 Object.create 链自动传播；_zwMEl parse
+  // 产物经 R125 原型接线继承同面（此前 undefined）。本块置 `_makeStyleSheet` 声明
+  // 后同作用域直调（跨 part 直调不成立——k154 注记 wrapper 局部域外不可见；s408
+  // try/catch 吞 not-defined＝假先例，探针 P-A「_makeStyleSheet is not defined」
+  // 实证；k383 globalThis 导出为同题正解，本块走同作用域更省一桥）。接口构造器
+  // 时序：part03 装配期 R100 创建表先于本块执行（拼接序）。门语义逐条镜像 R3036：s413
+  // module→undefined、s156/s160 type 门、k358 pending 旗（expando 直读）、LINK
+  // rel~stylesheet / alternate+空 title 门；读属性走 getAttribute（plain 元素 own
+  // 面）。建表走 `_makeStyleSheet(this)`（plain owner 分支——s408 parentNode 链
+  // walk 连通门 + R5271 [SameObject] 缓存 + 上方 getRules k38392s3 plain-owner
+  // 本地填充）。
+  // https://drafts.csswg.org/cssom-1/#dom-linkstyle-sheet
+  (function () {
+    var _k38392Ifaces = ['HTMLStyleElement', 'HTMLLinkElement'];
+    for (var _k38392i = 0; _k38392i < _k38392Ifaces.length; _k38392i++) {
+      (function (iName) {
+        var c = globalThis[iName];
+        if (!c || !c.prototype) return;
+        var _k38392Get = function () {
+          if (!(this instanceof c)) throw new TypeError('Illegal invocation');
+          var tag = String(this.localName || '').toLowerCase();
+          if (tag !== 'style' && tag !== 'link') return undefined;
+          var ty = '';
+          try { ty = String(this.getAttribute('type') || ''); } catch (_eKfT) { ty = ''; }
+          if (ty.trim().toLowerCase() === 'module') return undefined; // s413
+          if (ty !== '' && ty.toLowerCase() !== 'text/css') return null; // s156/s160
+          try { if (this.__zwP15SheetPending === true) return null; } catch (_eKfP) {} // k358
+          if (tag === 'link') {
+            var rel = '';
+            try { rel = String(this.getAttribute('rel') || ''); } catch (_eKfR) { rel = ''; }
+            if (!/\bstylesheet\b/i.test(rel)) return null;
+            if (/\balternate\b/i.test(rel)) {
+              var ti = '';
+              try { ti = String(this.getAttribute('title') || ''); } catch (_eKfTi) { ti = ''; }
+              if (ti === '') return null; // s156 alternate 门
+            }
+          }
+          return _makeStyleSheet(this);
+        };
+        try { Object.defineProperty(_k38392Get, 'name', { value: 'get sheet', configurable: true }); } catch (_eKfN) {}
+        Object.defineProperty(c.prototype, 'sheet', { get: _k38392Get, set: undefined, enumerable: true, configurable: true });
+      })(_k38392Ifaces[_k38392i]);
+    }
+  })();
+
   function _makeSheetBuild(owner, externalWire, externalHref) {
     var sel = owner && owner.__zwSelector;
     // js-dom M4 R113：handle-based owner（createElement('style') 后 append——CSS-in-JS /
@@ -5727,6 +5777,58 @@
             }
           }
         } catch (_eK152d) {}
+      }
+      // k38392s3（wptfyi-css attribute-case slice-3）：plain owner（iframe 子文档/
+      // thin 工厂产物——无 sel/handle/external 通道，wire 恒空，k152b 补写亦无
+      // 落点）cssRules 本地填充——owner.textContent 按 brace 深度分段（k383 thin-doc
+      // 同款），带 `{` 段经 `_ruleFromText` 单实现解析（@media/@supports 等块形
+      // @-rule 同臂），段内前导 `@namespace ...;` 声明逐条物化 type 10 namespace
+      // 规则（semantics.html ns_decl 行断言 cssRules.length===2 靶面；insertRule
+      // 写面对 @namespace 保持 spec 拒绝——上方既有门不变，本填充只达 plain-owner
+      // 读面）。缓存失效无需 drift 戳：R5271 [SameObject] 指纹含文本数据，textContent
+      // 写即换新 sheet 实例（rulesCache 随 _makeSheetBuild 重建）。纯 CSSOM 读面
+      //（无级联消费——k210 gCS 重放走宿主管线）。
+      // https://drafts.csswg.org/cssom/#css-namespace-rule
+      if (!wire && !external && owner && !sel && !handle) {
+        try {
+          var _txtS3 = String(owner.textContent == null ? '' : owner.textContent);
+          if (_txtS3.trim()) {
+            var _segsS3 = [];
+            var _depthS3 = 0, _startS3 = 0;
+            for (var _siS3 = 0; _siS3 < _txtS3.length; _siS3++) {
+              var _chS3 = _txtS3.charAt(_siS3);
+              if (_chS3 === '{') { _depthS3++; }
+              else if (_chS3 === '}') {
+                if (_depthS3 > 0) _depthS3--;
+                if (_depthS3 === 0) { _segsS3.push(_txtS3.slice(_startS3, _siS3 + 1)); _startS3 = _siS3 + 1; }
+              }
+            }
+            if (_startS3 < _txtS3.length) _segsS3.push(_txtS3.slice(_startS3));
+            for (var _giS3 = 0; _giS3 < _segsS3.length; _giS3++) {
+              var _segS3 = _segsS3[_giS3].trim();
+              if (!_segS3) continue;
+              var _braceS3 = _segS3.indexOf('{');
+              var _preS3 = _braceS3 >= 0 ? _segS3.slice(0, _braceS3).trim() : _segS3;
+              // 前导 @namespace 声明串（ns_decl 行 lead）——逐条物化后余下为真实
+              // 选择器（`@namespace x 'uri'; [x|foo='' i]` 形）。
+              var _nsM;
+              while ((_nsM = /^@namespace\s+([^;]+);/.exec(_preS3)) != null) {
+                var _nsBody = String(_nsM[1]).trim();
+                var _pfxM = /^([\w-]+)\s+(.*)$/.exec(_nsBody);
+                var _nsPfx = _pfxM ? _pfxM[1] : null;
+                var _nsUri = (_pfxM ? _pfxM[2] : _nsBody).replace(/^url\s*\(/i, '').replace(/\)\s*$/, '').replace(/^['"]/, '').replace(/['"]$/, '').trim();
+                rulesCache.push({ type: 10, namespaceURI: _nsUri, prefix: _nsPfx,
+                  cssText: _nsPfx ? '@namespace ' + _nsPfx + ' "' + _nsUri + '";' : '@namespace "' + _nsUri + '";',
+                  parentStyleSheet: ss, __zwImport: false });
+                _preS3 = _preS3.slice(_nsM[0].length).trim();
+              }
+              if (_braceS3 < 0) continue; // 尾段 @namespace 已物化；其余 no-brace 段跳过
+              var _bodyS3 = _segS3.slice(_braceS3 + 1).trim().replace(/}\s*$/, '').trim();
+              if (!_preS3 || !_bodyS3) continue;
+              try { rulesCache.push(_ruleFromText(_preS3 + ' { ' + _bodyS3 + ' }', ss, flushToOwner)); } catch (_eRuleS3) {}
+            }
+          }
+        } catch (_eKfS3) {}
       }
       if (wire) {
         var entries = wire.split('\x1f');
