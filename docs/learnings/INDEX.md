@@ -5,9 +5,14 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（410）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（415）
 
+- 2026-12-22 [trait impl 方法改名遇同名 trait 默认实现＝静默回退](bugs/2026-12/2026-12-22-trait-impl-rename-falls-back-to-default.md) — taffy-local,zero-layout-engine
 - 2026-12-22 [js_dom_shim 双世界克隆/升级执行体分裂——刀面必须先探执行路径归属](bugs/2026-12/2026-12-22-shim-dual-world-clone-upgrade-executor-split.md) — engine
+- 2026-12-22 [刀面 solo 门页集须覆盖刀面波及语料域，窄页集全绿≠全域无回归](bugs/2026-12/2026-12-22-knife-solo-page-set-must-cover-sweep-domain.md) — engine,wpt-runner
+- 2026-12-22 [电池 judge GONEF 超预期脸数：真治愈／截尾假 GONE／回归三形分辨](bugs/2026-12/2026-12-22-judge-gonef-overage-three-cause-split.md) — tests/wpt-runner, tooling
+- 2026-12-22 [基线构建与补丁写入窗重叠＝A/B bin 同 md5 污染基线](bugs/2026-12/2026-12-22-baseline-build-patch-window-overlap-same-md5-red-flag.md) — tests/wpt-runner, tooling
+- 2026-12-21 [zero-wpt-runner 批跑腿退出码约定与电池 VOID 门收窄](bugs/2026-12/2026-12-21-wpt-runner-leg-void-gate-exit-convention.md) — wpt-runner, rally-battery
 - 2026-12-21 [WPT judge NEWF 门对页级 Timeout 回归盲区](bugs/2026-12/2026-12-21-wpt-judge-newf-blind-to-page-timeout.md) — wpt-runner
 - 2026-12-21 [DOMTokenList 反射扩族时 set trap 第二写路径漏参数化（k289 遗留八处硬编码）](bugs/2026-12/2026-12-21-tokenlist-set-trap-attrname-hardcode.md) — engine
 - 2026-12-21 [Symbol.hasInstance 经构造器原型链泄漏到派生用户类](bugs/2026-12/2026-12-21-symbol-hasinstance-ctor-chain-inheritance-leak.md) — engine
@@ -543,8 +548,11 @@
 - 2026-08-07 [WPT reftest @font-face loader 缓存：键必须等于构造函数输入（+Arc 共享解析结果）](performance/2026-08/2026-08-07-wpt-reftest-font-face-cache.md) — tests/wpt-runner/src/reftest.rs（FRESH_LOADER_CACHE）, crates/render-foundation/src/font/loader.rs（FontLoader::duplicate, fonts: HashMap<u32, Arc<fontdue::Font>>）
 - 2026-08-07 [CJK 字形栅格化重尾优化：FreeType face 缓存 + 采样哈希](performance/2026-08/2026-08-07-cjk-raster-face-cache.md)
 
-## Platform — 平台与环境相关经验（67）
+## Platform — 平台与环境相关经验（70）
 
+- 2026-12-22 [WSL2 挂起边界 ps ELAPSED 不可信，进程活性用 fuser//proc fd 锚](platform/2026-12/2026-12-22-wsl2-proc-uptime-etime-freeze.md) — （无代码面——环境判读）
+- 2026-12-22 [wpt.fyi 逐子测判定的取数链](platform/2026-12/2026-12-22-wptfyi-oracle-per-subtest-fetch.md) — wpt-runner, testing
+- 2026-12-22 [A/B 电池冻结 bin 的 cp 必须幂等守卫（ETXTBSY）](platform/2026-12/2026-12-22-battery-frozen-bin-cp-etxtbsy.md) — tests/wpt-runner, scripts
 - 2026-12-21 [Census 长窗跨流 pull 劈字节代：收账须按 reflog 分代勘验](platform/2026-12/2026-12-21-census-window-cross-stream-byte-era-split.md) — zero-wpt-runner, tests/wpt-runner
 - 2026-12-19 [/proc/PID/exe stat 在 overlay 上是视图伪象——运行中进程谱系核对用内容哈希](platform/2026-12/2026-12-19-proc-pid-exe-overlay-stat-artifact.md) — tests/wpt-runner
 - 2026-12-18 [新建 git worktree 跑 wpt-runner 必须整树同步 gitignored 支撑件](platform/2026-12/2026-12-18-worktree-gitignored-support-tree-full-sync.md) — wpt-runner, testing
