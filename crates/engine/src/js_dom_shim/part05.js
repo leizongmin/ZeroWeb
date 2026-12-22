@@ -26126,6 +26126,20 @@
   // 维持 handle（现状恒 0 语义不变）。
   function _zwRectIdent(sel, handle) {
     if (sel || !handle) return sel || handle;
+    // 刀k512 C 组（wptfyi-dom shadow-dom offsetParent/offset* 族）：shadow-internal
+    //（inclusive root = ShadowRoot）rect 身份优先裸 handle——树精确（视图 nodes 表
+    // NodeId 直解），不吃 '#id' 文档级解析。shadow 树内 id 对文档查询封装门不可见
+    //（find_by_selector 跳 ShadowRoot 子树）＝#1-4/#11,12 rect 恒零根因；本会话
+    // r5 piercing 臂虽回收 light miss，但首中语义在重 id 孪生树（open/closed 同 id
+    // 探针页实证 scan 恒 hit 首 SR）错树，身份通道应走树精确寻址。handle 臂：
+    // pending 窗口走 handle 视图（pending_view_handle_rect），drain 后走 stale
+    // 视图回落（handle_view_stale_rect——callbacks.rs s284 门同注）。light 元素
+    // '#id'/k214 臂逐字节不变（r9 调试定谳：PV doc 有森林、LV/RV 无——drain 后
+    // selector 臂无 shadow 可达面）。
+    try {
+      if (typeof __zwRootIsShadowRoot === 'function'
+        && __zwRootIsShadowRoot(_wrapHandle(handle))) return handle;
+    } catch (_eK512Ident) {}
     try {
       var _rid = typeof __zw_get_attr_handle === 'function' ? __zw_get_attr_handle(handle, 'id') : null;
       if (_rid) return '#' + _rid;

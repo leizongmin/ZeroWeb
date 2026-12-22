@@ -1139,6 +1139,12 @@ pub fn register_dom_callbacks(
                 {
                     return format!("{x},{y},{w},{h}");
                 }
+                // 刀k512 C 组：drain 后 stale 视图回落（shadow-internal 身份回收，
+                // 见 handle_view_stale_rect 注——范围门/img/CV 排除在函数内）。None
+                // = 旧行为空串零回归。
+                if let Some((x, y, w, h)) = super::computed_style_cache::handle_view_stale_rect(sel) {
+                    return format!("{x},{y},{w},{h}");
+                }
                 return String::new();
             }
             // s423：selector 身份 pending 臂——mutation pending 窗口（队列长 > applied
@@ -1189,19 +1195,22 @@ pub fn register_dom_callbacks(
             }
             // selector → NodeId：live doc 优先（进程内 webview 常驻发布），
             // miss 回落查询快照 re-parse（与 __zw_query_match 同源逻辑）。
+            // 刀k512 C 组：两臂 find_by_selector 后接 shadow 穿透（
+            // find_by_selector_piercing——shadow-internal '#id' 身份的文档级封装
+            // 门 miss 回收；身份通道内部寻址，接口封装语义不变）。
             let node_id = LIVE_QUERY_DOC.with(|slot| {
                 slot.borrow()
                     .as_ref()
                     .and_then(|rc| rc.try_borrow().ok())
                     .and_then(|doc| {
-                        crate::js_dom_bridge::find_by_selector(&doc, sel).map(crate::hit_test::node_id_to_u64)
+                        crate::js_dom_bridge::find_by_selector_piercing(&doc, sel).map(crate::hit_test::node_id_to_u64)
                     })
             });
             let node_id = match node_id {
                 Some(id) => id,
                 None => {
                     let hit = with_query_view_doc(&rs_html, &rs_mut, |doc, _| {
-                        crate::js_dom_bridge::find_by_selector(doc, sel).map(crate::hit_test::node_id_to_u64)
+                        crate::js_dom_bridge::find_by_selector_piercing(doc, sel).map(crate::hit_test::node_id_to_u64)
                     });
                     match hit {
                         Some(id) => id,

@@ -869,6 +869,26 @@ pub fn find_by_selector(doc: &Document, selector: &str) -> Option<NodeId> {
     doc.query_selector(root, sel)
 }
 
+/// 刀k512 C 组：rect/gBCR **身份通道** shadow 穿透解析——light 树 miss 后按
+/// `shadow_root_ids` 序逐 shadow 根查询（首个命中即返回，枚举序稳定＝确定性）。
+/// 语义边界：这是引擎内部 identity→NodeId 寻址（页面持有的 JS 元素引用转译为
+/// 布局快照键），不是 `document.querySelector` 接口面——封装门使 shadow 内容的
+/// `#id`/类名身份在文档级查询不可见（offsetParent-across-shadow-boundaries
+/// #1-4/#11,12/#17,18 的树内元素 rect 恒零根因），身份转译不受 same-tree 封装
+/// 约束，与 s176 zwsh 定位地址（find_by_selector 已原生支持）同一精神。
+/// https://dom.spec.whatwg.org/#shadow-trees
+pub fn find_by_selector_piercing(doc: &Document, selector: &str) -> Option<NodeId> {
+    if let Some(n) = find_by_selector(doc, selector) {
+        return Some(n);
+    }
+    for sr in doc.shadow_root_ids() {
+        if let Some(n) = doc.query_selector(sr, selector) {
+            return Some(n);
+        }
+    }
+    None
+}
+
 // M2-S196（html-semantics focus 时序域，2026-11-01）：`:active` 按压态槽——shim
 // trusted UA 按压面（键盘 Space 激活族 / 指针 down 序列，label 路由后在 shim 侧
 // 算好最终目标 selector）经 `__zw_set_doc_active` 写入；空串 = 清除（pointerup/

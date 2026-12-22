@@ -4684,6 +4684,74 @@ pub(super) fn pending_view_handle_rect(
     })
 }
 
+/// 刀k512 C 组：drain 后 stale handle 视图回落——shadow-internal rect 身份
+///（shim `_zwRectIdent` k512 臂优先裸 handle）在 mutation 窗口关闭（drain 后）时
+/// 无服务臂：`pending_view_handle_rect` 键门含 drain_gen（已换代不服务），快照臂
+/// 又因封装门不可达（r9 调试定谳：PV 视图 doc 有 shadow 森林、live doc 与
+/// re-parse 视图 doc 都是 0 ShadowRoot 节点——shadow-internal 身份在 drain 后恒
+/// 空串 → rect 恒零。真页克隆 DUMP[closed] rawHandleRect 窗内 108,78 正常、
+/// offsetParent 读 null 同页证形）。本函数直读最后一次视图槽与其 rect 表（同批
+/// 构建，键互验），**不触发重建**（ensure 需 pending 窗口；drain 后重建 = 基座裸
+/// parse 反毁槽——s168 全量重建臂只在前缀带 shadow 时接）。
+///
+/// 正确性依据：drain 只推进游标不改内容——drain 前最后一次视图 = drain 后现行
+/// 内容；后续新 mutation 再开窗口时 ensure 走全量重建（含前缀 shadow 森林切片，
+/// r9 实证 SR 计数 1→2→4→…→22 累积），不落本路径。范围收窄 shadow-internal
+///（祖先链含 ShadowRoot 节点）——light 动态 handle 的 drain 后空串语义不变
+///（s284 attr 期望面零扰动；k214 div/span/button/a 已走 selector 通道不受影响）。
+/// img 与 content-visibility:hidden 排除与 [`pending_view_selector_rect`] 同门镜像。
+pub(super) fn handle_view_stale_rect(handle: &str) -> Option<(f32, f32, f32, f32)> {
+    HANDLE_VIEW_CACHE.with(|view_cell| {
+        let view = view_cell.borrow();
+        let (h, g, v, vg, ap, _, _, _, _, _, doc, nodes, styles) = view.as_ref()?;
+        let nid = *nodes.get(handle)?;
+        // 范围门：仅 shadow-internal（祖先链含 ShadowRoot 节点；depth 守卫对齐
+        // shadow_address resolve 上限口径）。
+        let mut cur = Some(nid);
+        let mut depth = 0;
+        let mut internal = false;
+        while let Some(c) = cur {
+            if depth > 32 {
+                break;
+            }
+            if matches!(doc.get(c).map(|n| &n.kind), Some(zero_dom::NodeKind::ShadowRoot(_))) {
+                internal = true;
+                break;
+            }
+            cur = doc.get(c).and_then(|n| n.parent);
+            depth += 1;
+        }
+        if !internal {
+            return None;
+        }
+        // s284：img 几何排除（视图 re-parse 无解码固有尺寸，见
+        // [`pending_view_selector_rect`] 同注 FIXME(replaced-elements)）。
+        if matches!(
+            doc.get(nid).map(|n| &n.kind),
+            Some(zero_dom::NodeKind::Element(e)) if e.local_name() == "img"
+        ) {
+            return None;
+        }
+        // k229：content-visibility:hidden（skipped 渲染）目标排除（LRS 语义同注）。
+        if styles
+            .get(&nid)
+            .is_some_and(|cs| cs.content_visibility_hidden_effective())
+        {
+            return None;
+        }
+        let key = crate::hit_test::node_id_to_u64(nid);
+        // rect 表与视图槽同批构建——键互验（漂移即弃读不误供给）：h/g/v/vg/ap 对齐。
+        HANDLE_RECT_CACHE.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .filter(|(ch, cg, cv, cvg, cap, _, _, _, _, _, _, _)| {
+                    ch == h && *cg == *g && *cv == *v && *cvg == *vg && *cap == *ap
+                })
+                .and_then(|(_, _, _, _, _, _, _, _, _, _, _, map)| map.get(&key).copied())
+        })
+    })
+}
+
 /// s423：pending 视图 selector rect——`__zw_getBoundingClientRect` selector 身份
 ///（在文档元素，`#id` 形）在 mutation pending 窗口（队列长 > applied 游标）内的
 /// 真实几何。与 [`pending_view_handle_rect`] 同语义、同视图槽、同 rect 表——身份
@@ -4740,7 +4808,9 @@ pub(super) fn pending_view_selector_rect(
         }
         // selector 在视图 doc 解析（基座既有元素——重放只叠加 pending 效果，不灭
         // 既有节点；结构性 pending 变更下选择器位次语义与 drain 后快照一致）。
-        let nid = super::find_by_selector(doc, selector)?;
+        // 刀k512 C 组：shadow 穿透（shadow-internal '#id' 身份封装门 miss 回收，
+        // 身份通道内部寻址——同 find_by_selector_piercing 注）。
+        let nid = super::find_by_selector(doc, selector).or_else(|| super::find_by_selector_piercing(doc, selector))?;
         // s437：img 几何排除在现算视图之外——img 布局尺寸携带非 DOM 的资源态
         // （解码固有尺寸，见 [`crate::pipeline::Pipeline::build_img_intrinsic_all`]，
         // 由渲染泵按 image_sizes 注入），视图 re-parse 只有 DOM+CSS，`img` 无
