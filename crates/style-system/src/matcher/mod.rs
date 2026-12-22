@@ -604,9 +604,10 @@ fn matches_pseudo_class(doc: &Document, element: NodeId, pc: &PseudoClassSelecto
             "filtered" => doc.is_filtered_option(element),
             // `:open`/`:closed`——dialog/details open 属性态（CSS Selectors L4
             // #open-state；HTML §4.11.2 dialog / §4.11.1 details）。纯元素属性求值，
-            // 复用 zero_dom 权威 helper（R3300 DOM/CSS 同源）。select 的 picker
-            // 打开态（customizable-select 谱系）无运行时信号 → select 上两者恒不
-            // 匹配（真值通道随 picker 态注入面挂账）。
+            // 复用 zero_dom 权威 helper（R3300 DOM/CSS 同源）。select 臂（刀 k509，
+            // HTML §customizable select / css-ui-6）：picker 开合态经 engine 桥注入
+            // Document（`set_select_picker_open` 通道，镜像 :filtered），委派
+            // `is_select_picker_open` 权威判定（与 DOM 查询同源）。
             "open" | "closed" => {
                 let elem = doc.get(element).and_then(|n| match &n.kind {
                     NodeKind::Element(e) => Some(e),
@@ -616,6 +617,7 @@ fn matches_pseudo_class(doc: &Document, element: NodeId, pc: &PseudoClassSelecto
                     Some(e) if matches!(e.local_name(), "dialog" | "details") => {
                         (name == "open") == zero_dom::is_open_state_element(e)
                     }
+                    Some(e) if e.local_name() == "select" => (name == "open") == doc.is_select_picker_open(element),
                     _ => false,
                 }
             }

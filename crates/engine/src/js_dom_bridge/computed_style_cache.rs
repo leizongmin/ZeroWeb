@@ -544,6 +544,107 @@ fn apply_runner_popover_showing_state(
 }
 
 thread_local! {
+    /// runner customizable select picker 开合 selector（刀 k509，2026-12-23）：shim
+    /// picker 状态机 `_zwSelPickerSetOpen` 同步点经 `__zw_set_select_open_state`
+    /// 宿主回调推送开启中 select 的 selector（`__zwK505DeriveSel` 产出；空串 =
+    /// 全闭态），gCS 代际槽 compute 前经 [`apply_runner_select_open_state`] 注入
+    /// 槽 doc 的 `select_picker_open`——`:open`/`:closed` SELECT 臂与
+    /// `::picker(select)` 外观级联的 runner 面真相源。同步推送而非拍间轮询的原因
+    /// 同 [`RUNNER_POPOVER_SHOWING_SELECTORS`]（WPT test() 同 turn gCS/matches
+    /// 断言、拍间轮询恒 stale）；单开注册表语义由推送侧保证（`_zwSelPickerSetOpen`
+    /// 单开挤旧）。thread_local 按线程归属隔离同 s377（runner 并行 jobs 下全局槽
+    /// 跨 job 串台）；`None` = 非 runner 环境（真渲染路径）→ 注入零干扰。
+    static RUNNER_SELECT_OPEN_SELECTOR: RefCell<Option<Arc<String>>> = const { RefCell::new(None) };
+    /// 已注入代际键 `(Arc 指针, drain_gen, style_version)`：同键跳过重注入；
+    /// 开合态变化写新 `Arc`（指针变）或槽 doc 换代（gen 前进）均使键失配 →
+    /// 重注入（镜像 APPLIED_RUNNER_POPOVER_KEY）。
+    static APPLIED_RUNNER_SELECT_KEY: RefCell<(usize, usize, usize)> = const { RefCell::new((0, 0, 0)) };
+}
+
+/// `__zw_set_select_open_state` 宿主回调（shim `_zwSelPickerSetOpen` 同步点调用）：
+/// 全量替换 picker 开启中 select 的 selector（空串 = 全闭态）。
+pub fn set_runner_select_open_selector(raw: &str) {
+    let sel = raw.trim().to_string();
+    RUNNER_SELECT_OPEN_SELECTOR.with(|slot| {
+        let changed = match slot.borrow().as_ref() {
+            Some(prev) => **prev != sel,
+            None => !sel.is_empty(),
+        };
+        if changed {
+            // 开合变化即视图换代（镜像 set_runner_popover_showing_selectors——
+            // 开合无 DOM mutation，无既有失效源；gBCR 现算臂视图 doc 重建重注入）。
+            // 无 script-runtime 构建不编译 callbacks 模块——跳过 bump（同 1693 臂口径）。
+            #[cfg(feature = "script-runtime")]
+            super::callbacks::bump_dom_view_gen();
+        }
+        *slot.borrow_mut() = Some(Arc::new(sel));
+    });
+}
+
+/// gCS 代际槽 compute 前注入 select picker 开合态（镜像
+/// [`apply_runner_popover_showing_state`]）。无条件注入（含 None）——槽 doc 是
+/// 持久对象，close 后的清态只能靠下一拍注入落空。开合变化对旧∪新节点∪后代定向
+/// 重算（`:open` 级联翻转 select/picker 计算样式；后代防御性保留同 popover 臂
+/// 形状）；shadow scopes 在场走全量兜底（同退化门语义）。
+fn apply_runner_select_open_state(
+    slot: &mut (
+        String,
+        usize,
+        usize,
+        Document,
+        HashMap<NodeId, ComputedStyle>,
+        Vec<Stylesheet>,
+        Arc<str>,
+        Arc<str>,
+        Arc<Vec<(String, String)>>,
+        Arc<Vec<(String, String, String)>>,
+        Vec<ShadowScopeStylesheets>,
+    ),
+    drain_gen: usize,
+    style_version: usize,
+) {
+    let Some(sel) = RUNNER_SELECT_OPEN_SELECTOR.with(|slot| slot.borrow().clone()) else {
+        return; // 非 runner 环境（真渲染路径走 pipeline 注入）→ 零干扰
+    };
+    let key = (Arc::as_ptr(&sel) as usize, drain_gen, style_version);
+    if APPLIED_RUNNER_SELECT_KEY.with(|cell| *cell.borrow()) == key {
+        return;
+    }
+    let cur = if sel.is_empty() {
+        None
+    } else {
+        // selector 解析对 stale 容忍（select 已移除等）→ None（全闭），与 popover
+        // 臂 filter_map 同语义。
+        slot.3.query_selector(slot.3.root(), &sel)
+    };
+    let prev = slot.3.select_picker_open_node();
+    slot.3.set_select_picker_open(cur);
+    APPLIED_RUNNER_SELECT_KEY.with(|cell| *cell.borrow_mut() = key);
+    if prev == cur {
+        return;
+    }
+    let mut changed: Vec<NodeId> = prev.into_iter().chain(cur).collect();
+    changed.sort_unstable();
+    changed.dedup();
+    let mut with_descendants = changed.clone();
+    for &id in &changed {
+        with_descendants.extend(slot.3.collect_descendants(id));
+    }
+    with_descendants.sort_unstable();
+    with_descendants.dedup();
+    let mut sys = StyleSystem::new();
+    // 视口与全量/增量路径同源（g49：pending 视图布局 viewport 真值，未接线回落
+    // 1280×800——见 gcs_viewport_dims）。
+    let (vw, vh) = gcs_viewport_dims();
+    sys.set_viewport(vw, vh);
+    if slot.10.is_empty() {
+        sys.compute_styles_incremental(&slot.3, &slot.5, &with_descendants, &mut slot.4);
+    } else {
+        slot.4 = sys.compute_styles_with_shadow(&slot.3, &slot.5, &slot.10);
+    }
+}
+
+thread_local! {
     /// 外部 CSS 解析记忆化（P9-9/R5107 定向门禁缓解）：全量兜底路径与 sheets 脏
     /// 重建每代重跑 [`collect_stylesheets`]，css 文本不变也重复 tokenize+parse
     /// （200KB 量级 parse ~9ms/代 → 代际耗时 4.9x 超阈值；克隆 AST ~1ms）。按精确
@@ -1080,6 +1181,10 @@ fn finish_generation_update(
     // 镜像上臂——show/hide 无 DOM mutation，增量 changed 集不含目标，注入臂自带
     // 定向重算闭环）。
     apply_runner_popover_showing_state(slot, drain_gen, style_version);
+    // 刀k509：runner select picker 开合态注入（`:open`/`:closed` SELECT 臂 +
+    // `::picker(select)` 外观级联，镜像上臂——开合无 DOM mutation，注入臂自带
+    // 定向重算闭环）。
+    apply_runner_select_open_state(slot, drain_gen, style_version);
     // impl-005：持久实例（暖 CascadeCache 跨代命中）替代每代冷启动——增量臂与
     // `:has()` 兜底全量 compute、shadow 全量同享。
     let mut sys = super::computed_style::take_persisted_style_system();
@@ -5392,6 +5497,13 @@ pub fn with_cached_document_styles<T>(
                 style_version,
             );
             apply_runner_popover_showing_state(
+                slot.as_mut().expect("generation cache populated"),
+                drain_gen,
+                style_version,
+            );
+            // 刀k509：select picker 开合同一汇点（同代快路径——开合无 DOM mutation，
+            // 代际键不变，唯一注入点就是本臂；applied 键短路同代重入）。
+            apply_runner_select_open_state(
                 slot.as_mut().expect("generation cache populated"),
                 drain_gen,
                 style_version,

@@ -1703,6 +1703,23 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // 刀k509：select picker 开合同步（runner 面 gCS/查询通道）——shim picker 状态机
+    // `_zwSelPickerSetOpen` 同步点推送开启中 select 的 selector（`__zwK505DeriveSel`
+    // 产出；空串 = 全闭态）；gCS 代际槽 compute 前消费
+    //（apply_runner_select_open_state，computed_style_cache）。`:open`/`:closed`
+    // SELECT 臂的同步真相源，机制同上。
+    sandbox.register_callback(
+        "__zw_set_select_open_state",
+        Box::new(|args: &[String]| -> String {
+            let raw = args.first().map(String::as_str).unwrap_or("");
+            // k509：单回调双通道写——gCS 计算面槽（runner 代际注入）+ 查询面槽
+            //（sync_active_state 单漏斗），两通道同值保持查询/样式一致。
+            crate::js_dom_bridge::set_runner_select_open_selector(raw);
+            crate::js_dom_bridge::set_doc_select_open_selector(raw);
+            "1".into()
+        }),
+    );
+
     // R5001 M3 片 a 收口（html-syntax-compat）：`Range.createContextualFragment`——
     // markup 从 arg[0]，context tag 从 arg[1]（spec §8.5.7 的 context 元素），scripting
     // 从 arg[2]（'0' = inert 文档）。返片段顶层子 JSON（`__zw_parse_html_child_nodes`
@@ -3318,6 +3335,12 @@ pub fn register_dom_callbacks(
                 Arc<str>,
                 Arc<Vec<(String, String)>>,
                 Arc<Vec<(String, String, String)>>,
+                // k509：视图代际分量——select picker 开合态经
+                // RUNNER_SELECT_OPEN_SELECTOR 变化 bump DOM_VIEW_GEN（开合无 DOM
+                // mutation，无既有失效源），per-selector 短路键不含该分量会在开合
+                // 翻转后返 stale（`:open` 级联 + `::picker(select)` 外观槽双双依赖
+                // 本失效面——appearance 变化关 picker 的懒校验读 gCS 前必换代）。
+                usize,
                 // g19：值附 sibling 位（CSS Values 5 §tree-counting）——命中复用通道
                 // 同样以 sibling ctx 序列化（tree-counting 页 #test 连续多次查询，
                 // 仅 populate 次带 ctx 会让后续查询 fail-soft ''）。
@@ -3405,13 +3428,15 @@ pub fn register_dom_callbacks(
             // s168：当前代 shadow 作用域条目表——下层代际缓存已作键分量，本 map 不
             // 并键会在 shadow 条目单独变化时返 stale（同 entries 分量理由）。
             let shadow_entries = crate::js_dom_bridge::active_shadow_css_entries();
+            // k509：当前视图代际（select picker 开合 bump，见 cs_cache 键注）。
+            let cur_view_gen = DOM_VIEW_GEN.load(std::sync::atomic::Ordering::Relaxed);
             let mut cache = cs_cache.lock().unwrap_or_else(|e| e.into_inner());
             // html 变 / drain 前进 / style_version 变 / 外部 CSS 变 / adopted 变 /
             // 外链条目表变 / shadow 条目表变 → 清空 per-selector 缓存，重置 key。
             // drain_gen 并键（PR #83 复核遗留收口）：drain 后队列重长回同 len 但内容
             // 可不同，已缓存 selector 走本 map 短路先于 doc 级代际缓存，键不含
             // drain_gen 则返 stale。
-            let need_reset = cache.as_ref().is_none_or(|(h, g, v, c, a, e, se, _)| {
+            let need_reset = cache.as_ref().is_none_or(|(h, g, v, c, a, e, se, vg, _)| {
                 h != &*snap
                     || *g != doc_drain_gen
                     || *v != style_version
@@ -3419,6 +3444,7 @@ pub fn register_dom_callbacks(
                     || *a != adopted
                     || **e != *entries
                     || **se != *shadow_entries
+                    || *vg != cur_view_gen
             });
             if need_reset {
                 *cache = Some((
@@ -3429,10 +3455,11 @@ pub fn register_dom_callbacks(
                     adopted,
                     entries,
                     shadow_entries,
+                    cur_view_gen,
                     HashMap::new(),
                 ));
             }
-            let (_, _, _, _, _, _, _, map) = cache.as_mut().expect("cs cache populated");
+            let (_, _, _, _, _, _, _, _, map) = cache.as_mut().expect("cs cache populated");
             // 同 selector 命中 → 直接 serialize（O(1)）——g19：带 populate 时缓存的
             // sibling 位（同元素多次查询逐次带 ctx，tree-counting 叶不 fail-soft）。
             if let Some((style, sibling)) = map.get(lookup_sel) {

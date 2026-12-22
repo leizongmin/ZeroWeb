@@ -933,6 +933,41 @@ thread_local! {
     static DOC_DESIGN_MODE: std::cell::RefCell<bool> = const { std::cell::RefCell::new(false) };
 }
 
+// k509（wptfyi-html，2026-12-23）：customizable select picker 开合槽——shim picker
+// 状态机 `_zwSelPickerSetOpen`（part06 k501 状态机）经 `__zw_set_select_open_state`
+// 写入开启中 select 的唯一选择器（`__zwK505DeriveSel` 产出；空串 = 全闭态）。
+// 归属模型同 [`DOC_ACTIVE_SELECTOR`]：per-document 状态、查询闭包同线程消费，
+// thread_local 即正确归属；逐查询经 [`sync_active_state`] 单漏斗注入
+// `Document::set_select_picker_open`（`:open`/`:closed` SELECT 臂与 CSS matcher
+// 共享同一权威）。单开注册表语义由写入侧保证（状态机单开挤旧，推送即全量现值）。
+// **跨页残留对策**：shim 安装（每页 fresh realm 重估）即在 picker 状态机初始化处
+// 回写空串清槽，保证新文档从全闭起步。gCS 计算面另经 RUNNER_SELECT_OPEN_SELECTOR
+// 槽逐代注入（computed_style_cache，同值两通道保持一致）。
+// https://html.spec.whatwg.org/multipage/infra.html#customizable-select
+thread_local! {
+    static DOC_SELECT_OPEN_SELECTOR: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// k509：把 picker 开合槽解析进文档（selector → NodeId，[`find_by_selector`] 求值；
+/// 解析失败 = select 已离开文档视图，按全闭处理）。幂等无条件覆盖（空串 → None
+/// 全闭，镜像 [`sync_active_state`] 通道）。
+fn sync_select_open_state(doc: &mut Document) {
+    let sel = DOC_SELECT_OPEN_SELECTOR.with(|slot| slot.borrow().clone());
+    let open = if sel.is_empty() {
+        None
+    } else {
+        find_by_selector(doc, &sel)
+    };
+    doc.set_select_picker_open(open);
+}
+
+/// k509：宿主回调消费面（callbacks `__zw_set_select_open_state` 单回调双通道写
+/// ——gCS 计算面槽 + 本查询面槽）。
+pub fn set_doc_select_open_selector(raw: &str) {
+    let sel = raw.trim().to_string();
+    DOC_SELECT_OPEN_SELECTOR.with(|slot| *slot.borrow_mut() = sel);
+}
+
 /// k184：把 designMode 槽注入文档（bool 全文档态，无解析失败面；幂等无条件覆盖）。
 /// 槽 false 为常态直写零变化（绝大多数文档不启用编辑模式）。
 fn sync_design_mode_state(doc: &mut Document) {
@@ -970,6 +1005,8 @@ fn sync_active_state(doc: &mut Document) {
     sync_filtered_state(doc);
     // k184：designMode 同一构建点注入（`:read-write` 编辑宿主臂全文档态）。
     sync_design_mode_state(doc);
+    // k509：select picker 开合同一构建点注入（`:open`/`:closed` SELECT 臂）。
+    sync_select_open_state(doc);
 }
 
 /// t8b：structural path 快速通道——识别 [`structural_path_selector`] 生成的

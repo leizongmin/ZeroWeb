@@ -188,6 +188,19 @@ pub fn ua_default_display(tag: &str) -> Option<DisplayValue> {
 /// size 非法/缺席按默认 1 计）。style-system 不能反向依赖 layout-engine——谓词与
 /// layout 侧 tree.rs `select_is_listbox_form` 同判据本地副本；gate 由调用方承担。
 /// driving: WPT select-listbox-touch.optional / select-multiple-resize（s388 判例①面）。
+/// select 元素本体是否 listbox 形态（判据同 [`select_ancestor_is_listbox_form`]，
+/// 主体即 select 而非其后代）。k509：picker 盒仅 dropdown box select 存在（box
+/// type 随 size/multiple 属性），listbox select 不参与 `::picker(select)` 伪元素
+/// 槽计算。driving: WPT select-picker-pseudo-box-type。
+fn select_is_listbox_form(doc: &Document, select: NodeId) -> bool {
+    if doc.get_attribute(select, "multiple").is_some() {
+        return true;
+    }
+    doc.get_attribute(select, "size")
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .is_some_and(|size| size > 1)
+}
+
 fn select_ancestor_is_listbox_form(doc: &Document, element: NodeId) -> bool {
     let mut cur = doc.parent_node(element);
     while let Some(pid) = cur {
@@ -195,13 +208,26 @@ fn select_ancestor_is_listbox_form(doc: &Document, element: NodeId) -> bool {
             .get(pid)
             .is_some_and(|n| matches!(&n.kind, NodeKind::Element(e) if e.local_name().eq_ignore_ascii_case("select")))
         {
-            if doc.get_attribute(pid, "multiple").is_some() {
-                return true;
-            }
-            return doc
-                .get_attribute(pid, "size")
-                .and_then(|v| v.trim().parse::<u32>().ok())
-                .is_some_and(|size| size > 1);
+            return select_is_listbox_form(doc, pid);
+        }
+        cur = doc.parent_node(pid);
+    }
+    false
+}
+
+/// 刀k509：element 祖先链上最近 select 的 picker 是否开启（customizable select
+/// picker 弹层内容可见性面——checkVisibility 断言 select-pseudo-open-display/-size/
+/// -move-remove「The picker should still be showing」）。注入通道同 `:open` 判定
+///（`Document::is_select_picker_open`，gCS 代际槽 `apply_runner_select_open_state`
+/// 逐代注入）。遍历形态镜像 [`select_ancestor_is_listbox_form`]。
+fn select_ancestor_picker_open(doc: &Document, element: NodeId) -> bool {
+    let mut cur = doc.parent_node(element);
+    while let Some(pid) = cur {
+        if doc
+            .get(pid)
+            .is_some_and(|n| matches!(&n.kind, NodeKind::Element(e) if e.local_name().eq_ignore_ascii_case("select")))
+        {
+            return doc.is_select_picker_open(pid);
         }
         cur = doc.parent_node(pid);
     }
@@ -1777,6 +1803,13 @@ impl StyleSystem {
             if !other_pseudo_keys.is_empty() {
                 let mut other_slots: Vec<(Box<str>, Box<ComputedStyle>)> = Vec::new();
                 for key in other_pseudo_keys {
+                    // k509：listbox select 无 picker 盒（box type 随 size/multiple
+                    // 属性，HTML 渲染 §the-select-element-2）——不参与
+                    // `::picker(select)` 槽计算，作者规则不命中、gCS 第二参读回落
+                    // 宿主样式（box-type 语料 sized/multiple 断言面）。
+                    if &**key == "picker(select)" && select_is_listbox_form(doc, node) {
+                        continue;
+                    }
                     let st = self.compute_element_style_internal(
                         doc,
                         node,
@@ -1790,13 +1823,16 @@ impl StyleSystem {
                     );
                     // k243：门 +font 位（font_size/font_weight 差异也存储）——k135 bg
                     // 位/k242 first-letter/line 槽门同型；attr()% font-only 声明此前不
-                    // 存槽 → gCS 回落宿主。other_pseudos 无 paint/布局消费（k136 注，
-                    // 伪盒未生成）＝门扩展零行为面，纯 gCS 第二参投影读面。
+                    // 存槽 → gCS 回落宿主。k509 +appearance 位——`::picker(select)`
+                    // 的 `appearance: base-select` 声明（仅改 appearance 不动色/字面）
+                    // 此前不存槽 → gCS 回落宿主样式。other_pseudos 无 paint/布局消费
+                    //（k136 注，伪盒未生成）＝门扩展零行为面，纯 gCS 第二参投影读面。
                     // <https://drafts.csswg.org/css-pseudo-4/#pseudo-element>
                     if st.color != elem_style.color
                         || !matches!(st.background_color, ColorValue::Transparent)
                         || st.font_size != elem_style.font_size
                         || st.font_weight != elem_style.font_weight
+                        || st.appearance != elem_style.appearance
                     {
                         other_slots.push((Box::from(&**key), st));
                     }
@@ -2825,6 +2861,14 @@ impl StyleSystem {
             .is_some_and(|n| matches!(&n.kind, NodeKind::Element(elem) if &*elem.name.ns == HTML_NS));
         #[allow(clippy::type_complexity)]
         let mut ua_decl_inputs: Vec<(String, String, bool, (u32, u32, u32), Option<usize>)> = Vec::new();
+        // k509：UA 默认 `::picker(select) { appearance: none }`（css-ui-6 §picker——
+        // picker 关态 UA 面真相；UA origin 排 author 之下，作者 `appearance:
+        // auto`/`appearance: base-select` 声明照常覆盖。ComputedStyle 默认 Auto 是
+        // appearance 属性 initial 值，非 picker UA 值——switch-picker-appearance
+        // closed 断言 expected 'none'）。
+        if pseudo.map(|k| k == "picker(select)") == Some(true) {
+            ua_decl_inputs.push(("appearance".to_string(), "none".to_string(), false, (0, 0, 0), None));
+        }
         // https://html.spec.whatwg.org/multipage/rendering.html#hiddenCSS
         if pseudo.is_none()
             && doc
@@ -2902,7 +2946,10 @@ impl StyleSystem {
             if matches!(display, DisplayValue::None)
                 && (tag.eq_ignore_ascii_case("option") || tag.eq_ignore_ascii_case("optgroup"))
                 && *SELECT_LISTBOX_FORM
-                && select_ancestor_is_listbox_form(doc, element)
+                && (select_ancestor_is_listbox_form(doc, element)
+                    // 刀k509：picker 开态 carve-out——picker 弹层内 option/optgroup
+                    // 行可见（closed 形态 UA none 路径不变）。
+                    || select_ancestor_picker_open(doc, element))
             {
                 display_str = "block";
             }
@@ -9121,6 +9168,10 @@ fn other_pseudo_key(tail: &str) -> Option<Box<str>> {
             // 已由解析器 Functional 臂完成（`Token::Ident` → ascii_lowercase）。
             rest.ends_with(')').then(|| Box::from(tail))
         }
+        // k509：`::picker(select)` 函数形（css-select-6 §picker；解析层实参已限定
+        // `select`，见 css-parser is_functional_pseudo_element_arg_valid）。全形键
+        // `picker(select)` 与 [`matcher::selector_pseudo_element`] 产出同形。
+        Some(("picker", rest)) => rest.ends_with(')').then(|| Box::from(tail)),
         Some((_, _)) => None,
         None if OTHER_PSEUDO_NAMES.contains(&tail) => Some(Box::from(tail)),
         None => None,

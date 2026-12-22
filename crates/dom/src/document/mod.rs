@@ -215,6 +215,15 @@ pub struct Document {
     /// `active_element`）：CSS 样式面无注入通道，语料现只钉 DOM 查询面。
     /// https://html.spec.whatwg.org/multipage/interaction.html#designMode
     design_mode: bool,
+    /// 当前 picker 开启中的 customizable select（`appearance:base-select` 单开
+    /// 注册表，HTML §customizable select / css-ui-6；刀 k509）。shim picker 状态
+    /// 机（`_zwSelPickerSetOpen`）经 engine 桥线程局槽逐查询注入（镜像
+    /// `filtered_options` 通道）；解析不携带（开合态只在 engine shim JS 栈）。
+    /// 判定面：CSS matcher（`:open`/`:closed` SELECT 臂）与 DOM `querySelector`
+    /// 共享同一权威。`Option<NodeId>` 同时承载单开互斥（新开挤掉旧开）。
+    /// FIXME（渲染面挂账，同 `active_element`）：picker 实际 toplevel 展示待渲染
+    /// 流 A2 交付后接 top-layer 注入，语料现钉查询/gCS 面。
+    select_picker_open: Option<NodeId>,
     /// p125 位置索引的字段化驻留（T63 churn 治理，见模块顶 [`QueryPosIndex`] 注）。
     /// 失效契约：结构变化（children 写点）调 [`Self::invalidate_query_pos_index`]
     /// 全清——宁过勿漏（索引是纯缓存，重算恢复，清空无语义风险；漏清则伪类
@@ -283,6 +292,7 @@ impl Document {
             active_element: None,
             filtered_options: Vec::new(),
             design_mode: false,
+            select_picker_open: None,
             query_pos_index: std::cell::RefCell::new(HashMap::new()),
             selector_chain_cache: std::cell::RefCell::new(HashMap::new()),
             simple_selector_cache: std::cell::RefCell::new(HashMap::new()),
@@ -328,6 +338,7 @@ impl Document {
             active_element: None,
             filtered_options: Vec::new(),
             design_mode: false,
+            select_picker_open: None,
             query_pos_index: std::cell::RefCell::new(HashMap::new()),
             selector_chain_cache: std::cell::RefCell::new(HashMap::new()),
             simple_selector_cache: std::cell::RefCell::new(HashMap::new()),
@@ -1747,6 +1758,25 @@ impl Document {
         self.filtered_options = ids;
     }
 
+    /// 注入 customizable select picker 开合态（刀 k509；shim `_zwSelPickerSetOpen`
+    /// 经 engine 桥线程局槽逐查询注入，镜像 `set_filtered_options` 通道）。`Some`
+    /// 即单开注册表换主（spec：同一时刻至多一个 picker 开启，css-ui-6 §picker），
+    /// `None` 关闭。判定面见 `is_select_picker_open`。
+    pub fn set_select_picker_open(&mut self, id: Option<NodeId>) {
+        self.select_picker_open = id;
+    }
+
+    /// 判定 `node` 是否当前 picker 开启中的 customizable select（`:open` SELECT 臂
+    /// 权威；CSS matcher 与 DOM 查询共享）。未注入/非开启 → false。
+    pub fn is_select_picker_open(&self, node: NodeId) -> bool {
+        self.select_picker_open == Some(node)
+    }
+
+    /// 当前 picker 开启节点（如有）——shim 状态机对账用（k509）。
+    pub fn select_picker_open_node(&self) -> Option<NodeId> {
+        self.select_picker_open
+    }
+
     /// 注入运行时文档级编辑模式（`document.designMode`；shim setter 经 engine 桥
     /// 线程局槽逐查询注入，镜像 `set_filtered_options` 通道）。判定面见 `form_state`
     /// 子模块（`is_effectively_read_write` 编辑宿主臂）。
@@ -2636,6 +2666,19 @@ impl Document {
             // `:filtered` filterable select 过滤态（s326，whatwg/html #12050 谱系），
             // 延后至此经 filtered 子模块复评（注入通道见 set_filtered_options 注记）。
             crate::query::PseudoClass::Filtered => self.is_filtered_option(node),
+            // `:open`/`:closed`——dialog/details 属性态直评 + select picker 开合态
+            // 刀 k509（HTML §customizable select / css-ui-6；注入通道见
+            // set_select_picker_open 注记）。query.rs matches_full 对非 dialog/details
+            // 延后至此复评；其余标签两伪类恒不匹配（Selectors L4 #open-state 只挂
+            // dialog/details/select）。
+            crate::query::PseudoClass::Open | crate::query::PseudoClass::Closed => {
+                let want_open = matches!(p, crate::query::PseudoClass::Open);
+                match elem.local_name() {
+                    "dialog" | "details" => want_open == crate::query::is_open_state_element(elem),
+                    "select" => want_open == self.is_select_picker_open(node),
+                    _ => false,
+                }
+            }
             // `:not(...:filtered...)` 否定嵌套（s326）——matches_full 对任一内层含
             // `:filtered` 的 Not 延后至此（deferred-true 否则泄漏成恒 false，见
             // query.rs Not 臂注）；k137 扩 `:has-slotted` 内层（csswg-drafts #10586

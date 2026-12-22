@@ -67,6 +67,9 @@ impl Document {
             filtered_options: self.filtered_options.clone(),
             // k184：designMode 属运行时注入态（同 filtered_options），快照刻原值保留。
             design_mode: self.design_mode,
+            // k509：picker 开合态属运行时注入态（同 filtered_options），快照刻原值
+            // 保留（engine 桥逐查询重注，携带值仅为对账一致性）。
+            select_picker_open: self.select_picker_open,
             // 缓存面复位（位置索引/selector 解析缓存不携带——快照=解析初态，
             // 树相同则首次查询重算即得同表，携带反而绑死快照刻的派生态）。
             // hashbrown 版（allocator_api2 全局分配器形态，与字段类型一致）。

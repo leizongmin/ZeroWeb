@@ -1693,7 +1693,13 @@
         //（spec show popover 算法 Auto-or-Hint 分支两步——Hint 先于 Auto，types-with-hints
         // ordering「hint popovers should be closed before auto popovers」事件序钉面）。
         _zwPvHideStackUntil(_p117Ancestor ? _p117Ancestor.k : null, 'Hint', true, false);
-        if (_p117Eff === 'auto') _zwPvHideStackUntil(_p117Ancestor ? _p117Ancestor.k : null, 'Auto', true, false);
+        if (_p117Eff === 'auto') {
+          _zwPvHideStackUntil(_p117Ancestor ? _p117Ancestor.k : null, 'Auto', true, false);
+          // 刀k509：auto popover 入 top layer 即 light dismiss select picker
+          //（top-layer 互斥近似——select-pseudo-open-top-layer「Showing an unrelated
+          // auto popover closes the picker」断言面；manual popover 不关同文件钉面）。
+          try { if (typeof globalThis._zwSelPickerLightDismissAll === 'function') globalThis._zwSelPickerLightDismissAll(); } catch (_e509pv) {}
+        }
         // walk 内 beforetoggle 可断连/摘属性 → 重校验（刀110 ④既有面，扩到双 walk 后）
         var _p110Type3 = _zwPopoverTypeOrImplicit(sel, handle); // dismiss 后 type-changed/断连重校验（刀k209 隐式资格同门）
         if (_p110Type3 !== _p110Type2) throw new (globalThis.DOMException || DOMException)('showPopover: popover type changed during show', 'InvalidStateError');
@@ -2416,6 +2422,9 @@
     // ——aria 路径亦经此 helper，故记录在 dialog 调用点发而非 helper 内，避免 aria
     // 面 moAttr 尾钩双计）。toggle-events「should not double-set」计数断言面。
     try { _mo_notify(sel, handle, { type: 'attributes', attributeName: 'open', oldValue: null }); } catch (_eDgMo) {}
+    // 刀k509：dialog show 关 picker（select-pseudo-open-top-layer「Showing an
+    // unrelated dialog closes the picker」断言面；top-layer 互斥近似）。
+    try { if (typeof globalThis._zwSelPickerLightDismissAll === 'function') globalThis._zwSelPickerLightDismissAll(); } catch (_e509dg) {}
     // R4600（html-semantics M2 切片 26）：Set previously focused element = focused
     // element → run the dialog focusing steps（spec show 步尾两步，focusing steps
     // 家族——activeElement 断言面）。已 open 属性写入后、toggle 任务排程前。
@@ -2488,6 +2497,9 @@
     try { _mo_notify(sel, handle, { type: 'attributes', attributeName: 'open', oldValue: null }); } catch (_eDgMo2) {}
     _zwTopLayer[key] = true;
     _zwDialogModal[key] = true;
+    // 刀k509：showModal 关 picker（select-pseudo-open-top-layer「Showing an
+    // unrelated modal dialog closes the picker」断言面；top-layer 互斥近似）。
+    try { if (typeof globalThis._zwSelPickerLightDismissAll === 'function') globalThis._zwSelPickerLightDismissAll(); } catch (_e509dgm) {}
     // s29：栈推进在 focusing steps 之前——嵌套 showModal 时新 dialog 已是栈顶模态，
     // 其子树 focusing steps 过模态门（_zwDialogModalFocusGateOk）不被外层模态拒
     //（spec show a modal dialog：先入 top layer 再 run the dialog focusing steps；
@@ -22950,6 +22962,10 @@
       // parsable 名单钉面；实参 trim/escape/ident 校验在 host 侧
       // normalize_pseudo_element_arg 单点，空参/非法实参形由 host 拒）。
       if (name.slice(0, 10) === 'highlight(' && name.length > 10) return name;
+      // k509：`::picker(select)` 函数形带参透传（css-select-6 §picker；实参校验
+      // 在 host 侧 normalize_pseudo_element_arg 单点，非 `select` 实参形由 host 拒
+      // ——本体回落）。检索键 `picker(select)` 与规则侧 other_pseudo_key 产出同形。
+      if (name.slice(0, 7) === 'picker(' && name.length > 7) return name;
       return '';
     })(_pseudo);
     // s161（html-semantics M2）：动态元素（createElement 产物，`__zwHandle` 身份，

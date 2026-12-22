@@ -719,6 +719,17 @@ pub fn normalize_pseudo_element_arg(raw: &str) -> Option<String> {
                 None
             }
         }
+        n if n.starts_with("picker(") => {
+            // k509：`::picker(select)`（css-select-6 §picker；规则侧解析层实参已
+            // 限定 `select`，is_functional_pseudo_element_arg_valid）。读形容忍无
+            // 闭合括号（highlight 形同型）；检索键 `picker(select)` 与规则侧
+            // other_pseudo_key 产出同形。实参非 `select` → None（非法形按无第三
+            // 参处理＝本体回落）。
+            let inner = n.strip_prefix("picker(")?;
+            let inner = inner.strip_suffix(')').unwrap_or(inner);
+            let d = inner.trim();
+            (d == "select").then(|| "picker(select)".to_string())
+        }
         _ => None,
     }
 }

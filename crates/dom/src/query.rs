@@ -678,10 +678,17 @@ impl SimpleSelector {
             PseudoClass::Checked => is_checked(elem),
             PseudoClass::Required => is_required(elem),
             PseudoClass::Optional => is_optional(elem),
-            // `:open`/`:closed`——dialog/details open 属性态（纯元素 tag+属性求值；
-            // 判定 helper 与 style-system matcher 共用，R3300 DOM/CSS 同源）。
-            PseudoClass::Open => is_open_state_element(elem),
-            PseudoClass::Closed => matches!(elem.local_name(), "dialog" | "details") && !is_open_state_element(elem),
+            // `:open`/`:closed`——dialog/details open 属性态直评（判定 helper 与
+            // style-system matcher 共用，R3300 DOM/CSS 同源）+ select picker 开合态
+            // 延后（刀 k509，HTML §customizable select / css-ui-6）。select 臂须
+            // Document 注入通道（`set_select_picker_open`），matches_full 无
+            // Document 访问 → 延后返 true，由 Document::element_matches_selector
+            // 复评；dialog/details 维持纯属性直评（零行为变化）。
+            PseudoClass::Open | PseudoClass::Closed => match elem.local_name() {
+                "dialog" | "details" => matches!(p, PseudoClass::Open) == is_open_state_element(elem),
+                // select 等延后族标记位（复评见 document/mod.rs Open/Closed 臂）。
+                _ => true,
+            },
             // `:read-write`/`:read-only` 须含 disabled 态判定（spec：禁用控件只读）——
             // `<fieldset disabled>` 传播禁用须祖先链求值（matches_full 无 Document 访问），
             // 故延后返 true，由 Document::element_matches_selector 经
@@ -3871,7 +3878,7 @@ mod tests {
             );
         }
 
-        let doc = crate::parse_html(
+        let mut doc = crate::parse_html(
             "<body>\
              <dialog id=\"d-open\" open></dialog>\
              <dialog id=\"d-closed\"></dialog>\
@@ -3911,12 +3918,38 @@ mod tests {
         // 非 open-state 元素（div）两者均不匹配（Chromium 同面）。
         assert!(ids("div:open").is_empty(), "div 不匹配 :open");
         assert!(ids("div:closed").is_empty(), "div 不匹配 :closed");
-        // select picker 打开态静态近似：即使带 open 属性（非 open-state 元素）也不匹配。
-        assert!(
-            ids("select:open").is_empty(),
-            "select 不匹配 :open（picker 态静态近似）"
+        // k509 后 select 臂接入运行时注入通道：未开启 picker 的 select 匹配
+        // :closed（与 shim `_zwSelPickerIsOpen` 真值同源，R3300），不匹配 :open
+        //（select 上的 `open` 属性无关——picker 态非属性驱动）。
+        assert!(ids("select:open").is_empty(), "select 不匹配 :open（未注入开态）");
+        assert_eq!(
+            ids("select:closed"),
+            vec!["sel".to_string()],
+            "select 匹配 :closed（picker 未开）"
         );
-        assert!(ids("select:closed").is_empty(), "select 不匹配 :closed");
+        // k509：运行时注入通道（`set_select_picker_open`）翻转 select 臂——单开
+        // 注册表换主（Some(other) 挤掉旧开）即回闭态，None 全闭。CSS matcher
+        // （style-system）经 `is_select_picker_open` 同源共享。
+        let sel_node = doc
+            .query_selector_all(root, "select")
+            .into_iter()
+            .next()
+            .expect("select 应在文档中");
+        let dialog_open_node = doc.query_selector_all(root, "#d-open").into_iter().next().unwrap();
+        doc.set_select_picker_open(Some(sel_node));
+        assert_eq!(
+            doc.query_selector_all(root, "select:open"),
+            vec![sel_node],
+            "注入后 :open 命中"
+        );
+        assert!(doc.query_selector_all(root, "select:closed").is_empty());
+        doc.set_select_picker_open(Some(dialog_open_node));
+        assert!(
+            doc.query_selector_all(root, "select:open").is_empty(),
+            "单开注册表换主后旧 picker 回闭态"
+        );
+        doc.set_select_picker_open(None);
+        assert!(doc.query_selector_all(root, "select:open").is_empty());
         // selector validity 门（shim matches 先验消费面）：合法选择器不再抛 SyntaxError。
         assert!(selector_is_valid("dialog:open") && selector_is_valid("select:closed"));
     }

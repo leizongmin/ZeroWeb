@@ -8484,12 +8484,28 @@
   // https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-showpicker
   globalThis._zwSelPickerOpenState = {};
   globalThis._zwSelPickerMdownSupp = {};
+  // 刀k509：picker 开合槽清零（fresh realm 安装即回写空串——查询面线程局槽
+  // DOC_SELECT_OPEN_SELECTOR 与 gCS 代际槽 RUNNER_SELECT_OPEN_SELECTOR 都跨页
+  // 线程驻留，上一页残留会把新文档首拍判成开态；同 `_zwDesignMode` 清槽先例）。
+  try {
+    if (typeof __zw_set_select_open_state === 'function') __zw_set_select_open_state('');
+  } catch (_e509init) {}
   // dropdown 模式判定（sel/handle 字符串域；代理域经 __zwSelector/__zwHandle 转入）。
   globalThis._zwSelPickerIsDropdown = function (sel, handle) {
     var tag = '';
     try { tag = _zwTagFast(sel, handle); } catch (_e501tg) { tag = ''; }
     if (tag !== 'SELECT') return false;
+    // 刀k509：size/multiple 读取走 proxy pending 视图优先（IDL `select.size = 2`
+    // 等运行时反射写只落在 shim pending 区，宿主快照通道 `__zw_get_attr*` 排水前
+    // 不可见，会漏检 listbox 漂移）；proxy 不可用时回落宿主通道。
+    var proxyOf = function () {
+      try { return (typeof _makeProxy === 'function') ? (_makeProxy(sel, handle) || null) : null; } catch (_e509px) { return null; }
+    };
     var hasAttr = function (name) {
+      var px = proxyOf();
+      if (px && typeof px.hasAttribute === 'function') {
+        try { return px.hasAttribute(name) === true; } catch (_e509ha) {}
+      }
       if (handle && typeof __zw_has_attr_handle === 'function') {
         try { return __zw_has_attr_handle(handle, name) === '1'; } catch (_e501ha) {}
       }
@@ -8500,7 +8516,11 @@
     };
     if (hasAttr('multiple')) return false;
     var sizeRaw = '';
-    if (handle && typeof __zw_get_attr_handle === 'function') {
+    var px509 = proxyOf();
+    if (px509 && typeof px509.getAttribute === 'function') {
+      try { sizeRaw = px509.getAttribute('size') || ''; } catch (_e509ga) {}
+    }
+    if (!sizeRaw && handle && typeof __zw_get_attr_handle === 'function') {
       try { sizeRaw = __zw_get_attr_handle(handle, 'size') || ''; } catch (_e501ga) {}
     }
     if (!sizeRaw && sel && typeof __zw_get_attr === 'function') {
@@ -8511,11 +8531,70 @@
     return true;
   };
   // 开态查询（tag＋dropdown 门内才可能 open——闭态/异 tag 恒 false）。
+  // 刀k509 懒校验：注册表在册但开态前提已失效即关（customizable select 谱系，
+  // css-ui-6 §picker）——① dropdown 模式漂移（size>1/multiple 使 select 变
+  // listbox → picker 永关，「becomes a list box stops matching :open」断言面，
+  // 关后不再复开）；② select 已离开文档（remove() 关 picker，move/remove 语料
+  // 断言面）；③ 外观漂移（开态捕捉的 closed-form appearance 基线 vs 现算——
+  // `:open` 耦合规则翻转或脚本改 appearance 使 select/picker 停止 base-select
+  // 渲染即关，switch-picker-appearance 断言面）。非 customizable（无
+  // base-select 声明，k501 语料 appearance:auto dropdown）跳外观检测零行为面。
   globalThis._zwSelPickerIsOpen = function (sel, handle) {
     var k = null;
     try { k = _elKey(sel, handle); } catch (_e501k) { k = null; }
+    var st = (k != null) ? globalThis._zwSelPickerOpenState[k] : null;
+    if (st && !globalThis._zwSelPickerIsDropdown(sel, handle)) {
+      globalThis._zwSelPickerSetOpen(sel, handle, false);
+      return false;
+    }
+    if (st && globalThis._zwSelPickerAppearanceDrifted(sel, handle, st)) {
+      globalThis._zwSelPickerSetOpen(sel, handle, false);
+      return false;
+    }
     return k != null && !!globalThis._zwSelPickerOpenState[k]
       && globalThis._zwSelPickerIsDropdown(sel, handle);
+  };
+  // 刀k509：开态外观漂移检测（变化检测模型——SetOpen(true) 捕捉 closed-form
+  // appearance 基线存注册表 entry，开态下现算 appearance 与基线异即判漂移）。
+  // 只比 appearance 不比色/字面（`:open` 规则改 picker 背景/文字是常规 picker
+  // 样式化，不关箱——switch-picker-appearance「Basic functionality」钉面：开态
+  // bg green 仍保持 :open）。
+  globalThis._zwSelPickerAppearanceDrifted = function (sel, handle, st) {
+    try {
+      if (!globalThis._zwSelPickerIsCustomizable(sel, handle)) return false;
+    } catch (_e509nc) { return false; }
+    // select 离开文档（remove()）——gCS 对 detached 元素回落宿主样式无漂移信号，
+    // 显式连接判定关箱（moveBefore 不触发——同树移动保持连接）。
+    try {
+      var _k509el = (typeof _makeProxy === 'function') ? _makeProxy(sel, handle) : null;
+      if (!_k509el || !_k509el.isConnected) return true;
+    } catch (_e509cc) {}
+    var nowSa = '';
+    try { nowSa = String(__zw_get_computed_style(sel, 'appearance') || ''); } catch (_e509sa) { return false; }
+    if (String(st.sa || '') !== nowSa) return true;
+    var nowPa = '';
+    try {
+      nowPa = String(__zw_get_computed_style(sel, 'appearance', '::picker(select)') || '');
+    } catch (_e509pa) { nowPa = String(st.pa || ''); }
+    return String(st.pa || '') !== nowPa;
+  };
+  // 刀k509：picker 开合槽同步（单开注册表现值投影 → `__zw_set_select_open_state`
+  // 宿主回调双通道写——gCS 代际槽 + 查询面线程局槽）。空注册表推空串（全闭）。
+  // 全量推送幂等（镜像 _zwK215PushShowing 语义）；selector 由 `__zwK505DeriveSel`
+  // 产出（id 形优先/结构形 nth-of-type 链；detached/derive 失败按无开态推空）。
+  globalThis._zwSelPickerSyncOpenSlot = function () {
+    try {
+      if (typeof __zw_set_select_open_state !== 'function') return;
+      var push = '';
+      var ks = Object.keys(globalThis._zwSelPickerOpenState);
+      for (var i = 0; i < ks.length; i++) {
+        var oe = globalThis._zwSelPickerOpenState[ks[i]];
+        var oel = (oe && typeof _makeProxy === 'function') ? _makeProxy(oe.s || null, oe.h || null) : null;
+        var osel = oel ? globalThis.__zwK505DeriveSel(oel) : null;
+        if (osel) { push = osel; break; }
+      }
+      __zw_set_select_open_state(push);
+    } catch (_e509sync) {}
   };
   // 开合迁移动作（wantOpen=true 开（单开注册表——开 B 关 A，popover 互斥近似）；
   // false 关（refocusEl 在场时焦点回 select——escape/light dismiss 回焦面））。
@@ -8537,14 +8616,25 @@
       if (wasOpen && refocusEl && typeof refocusEl.focus === 'function') {
         try { refocusEl.focus(); } catch (_e501fz) {}
       }
+      // 刀k509：开合槽同步（关后推剩余 opener 或空串全闭——单开注册表换主面）。
+      globalThis._zwSelPickerSyncOpenSlot();
       return;
     }
     // 单开注册表：清他者（各键无残留副作用——状态值仅身份 ref，truthy 判定同布尔）。
     for (var ok501 in globalThis._zwSelPickerOpenState) {
       if (ok501 !== k) delete globalThis._zwSelPickerOpenState[ok501];
     }
-    globalThis._zwSelPickerOpenState[k] = { s: sel || null, h: handle || null };
+    // 刀k509：closed-form appearance 基线捕捉（清他者后/写注册表前——此刻 gCS
+    // 槽仍载旧态，:open 耦合规则未应用，读得闭态基线；drift 检测基线见
+    // _zwSelPickerAppearanceDrifted）。
+    var sa509 = '';
+    var pa509 = '';
+    try { sa509 = String(__zw_get_computed_style(sel, 'appearance') || ''); } catch (_e509sa) { sa509 = ''; }
+    try { pa509 = String(__zw_get_computed_style(sel, 'appearance', '::picker(select)') || ''); } catch (_e509pa) { pa509 = sa509; }
+    globalThis._zwSelPickerOpenState[k] = { s: sel || null, h: handle || null, sa: sa509, pa: pa509 };
     delete globalThis._zwSelPickerMdownSupp[k];
+    // 刀k509：开合槽同步（先于焦点块——焦点引发的同 turn gCS/查询读须见开态）。
+    globalThis._zwSelPickerSyncOpenSlot();
     // 刀k501b：开态初始焦点落选中 option（keyboard-behavior「selected option should
     // receive initial focus」＋synthetic-events click-open focus 断言面；Space 开=
     // 首 option 形同——选中项即首项）。disabled select/option 跳焦（activation
@@ -8825,10 +8915,13 @@
   // 单开注册表恒 ≤1 open；不回焦 select：mousedown 焦点默认动作接管焦点面）。
   globalThis._zwSelPickerLightDismissAll = function () {
     var ks = Object.keys(globalThis._zwSelPickerOpenState);
+    if (!ks.length) return;
     for (var i = 0; i < ks.length; i++) {
       delete globalThis._zwSelPickerOpenState[ks[i]];
       delete globalThis._zwSelPickerMdownSupp[ks[i]];
     }
+    // 刀k509：全关后开合槽清零（光-dismiss 关箱也须翻转 `:open` 查询/级联面）。
+    globalThis._zwSelPickerSyncOpenSlot();
   };
   // click toggle 决策（s432 指针臂与 R108 折叠宿主臂共用）：suppress 位消费跳过
   //（mousedown preventDefault 吃 toggle 默认动作——events-2 两侧钉面：闭不开、开
