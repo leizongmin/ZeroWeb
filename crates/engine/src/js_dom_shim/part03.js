@@ -35256,22 +35256,13 @@
   //（geometry 页 containment 0.5px fuzz 断言面）。display:none 无盒 → 零 rect；其余
   // 标签保持零 rect（无 layout 模型，probe63 实证 mEl gBCR 此前恒零盒）。
   function _zwMElGetBoundingClientRect() {
-    try {
-      var tag63 = String(this && this.tagName || '').toUpperCase();
-      if ((tag63 === 'INPUT' || tag63 === 'TEXTAREA')
-          && typeof globalThis._zwOpaqueRangeControlBox === 'function') {
-        var box63 = globalThis._zwOpaqueRangeControlBox(this);
-        if (box63) return _makeDomRect(0, 0, box63.width, box63.height);
-        return _makeDomRect(0, 0, 0, 0);
-      }
-    } catch (_eK63g) {}
-    // 刀k505（wptfyi-html，2026-12-22）：in-tree 解析产物宿主布局盒——_zwMEl 产物
-    // 无 sel/handle 身份，刀63 以来非 input/textarea 恒零盒（customizable-select
-    // listbox client-rects 全族「box width>0」断言根因）。in-tree 节点经
-    // __zwK505DeriveSel（part01 供给，读面专用注）派生唯一 selector 后走宿主布局
-    // rect（"x,y,w,h" 串，part04 _domRectFromId 同源解析）；detached（DOMParser/
-    // template.content 克隆——派生 sel 对主文档 qSA 落空）保持零盒旧行为。
-    // 刀63 input/textarea 本地盒臂保持在前不受扰（值域几何配对面）。
+    // 刀k519（wptfyi-dom shadow-dom caretPositionFromPoint recon）：k505 宿主布局
+    // 臂提前——原序 k63 input/textarea opaque box 在前，在树解析产物控件恒返
+    // (0,0) 原点盒（W×H 内在对račun、位置域零），页面用 rect.left/top 算 caret
+    // 点位全落 (1,10) 形错点（探针 zz-k519-probe4 a6/T8 形）。现序：先派生
+    // selector 读宿主真盒（k519 结构形门撤除后在树解析产物含控件全通）；
+    // detached（DOMParser/template.content——派生 climb 于 fragment 父返 null）
+    // 自然落 k63 opaque box 旧臂（值域几何配对面保形）。
     // https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
     try {
       if (typeof globalThis.__zwK505DeriveSel === 'function'
@@ -35288,7 +35279,16 @@
           }
         }
       }
-    } catch (_eK505gb) {}
+    } catch (_eK505dv) {}
+    try {
+      var tag63 = String(this && this.tagName || '').toUpperCase();
+      if ((tag63 === 'INPUT' || tag63 === 'TEXTAREA')
+          && typeof globalThis._zwOpaqueRangeControlBox === 'function') {
+        var box63 = globalThis._zwOpaqueRangeControlBox(this);
+        if (box63) return _makeDomRect(0, 0, box63.width, box63.height);
+        return _makeDomRect(0, 0, 0, 0);
+      }
+    } catch (_eK63g) {}
     return _makeDomRect(0, 0, 0, 0);
   }
   function _zwMElGetClientRects() {

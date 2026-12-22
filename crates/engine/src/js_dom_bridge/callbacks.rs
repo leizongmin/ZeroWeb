@@ -1108,6 +1108,64 @@ pub fn register_dom_callbacks(
             if sel.is_empty() {
                 return String::new();
             }
+            // 刀k519 W2（wptfyi-dom shadow-dom caretPositionFromPoint）：path 身份
+            // （`@p:<stepsJson>`——shadow 穿越 parser 产物，shim `__zwK505DeriveSel`
+            // climb 遇 SR 边界产出，见 part01 同刀注）。pending 窗口内走视图槽现算
+            //（[`computed_style_cache::pending_view_path_rect`]——s423 同门形，视图
+            // doc 含 shadow 森林，'s' 段入根）；drain 后走 live doc / 查询视图 walk +
+            // 渲染后快照 rect（与 selector 臂同几何源）。守卫（img/CV 排除、代际键
+            // 互验）在臂内。双臂皆 miss 返空串 = 旧行为零回归。
+            // https://drafts.csswg.org/cssom-view/#ref-for-getboundingclientrect
+            if let Some(steps_json) = sel.strip_prefix("@p:") {
+                let style_version = rs_mut.lock().map(|l| l.len()).unwrap_or(0);
+                let applied_cursor = MUT_APPLIED_CURSOR.with(|cursor| cursor.get()).min(style_version);
+                let showing_stale = super::computed_style_cache::runner_showing_rect_face_stale();
+                if (style_version > applied_cursor || showing_stale)
+                    && let Some((x, y, w, h)) = super::computed_style_cache::pending_view_path_rect(
+                        &rs_html.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                        MUT_DRAIN_GEN.load(Ordering::Relaxed),
+                        style_version,
+                        DOM_VIEW_GEN.load(Ordering::Relaxed),
+                        applied_cursor,
+                        steps_json,
+                        |from| {
+                            let g = rs_mut.lock().unwrap_or_else(|e| e.into_inner());
+                            g[from.min(g.len())..].to_vec()
+                        },
+                    )
+                {
+                    return format!("{x},{y},{w},{h}");
+                }
+                let node_id = LIVE_QUERY_DOC.with(|slot| {
+                    slot.borrow()
+                        .as_ref()
+                        .and_then(|rc| rc.try_borrow().ok())
+                        .and_then(|doc| {
+                            super::computed_style_cache::walk_view_path(&doc, steps_json)
+                                .map(crate::hit_test::node_id_to_u64)
+                        })
+                });
+                let node_id = match node_id {
+                    Some(id) => Some(id),
+                    None => {
+                        with_query_view_doc(&rs_html, &rs_mut, |doc, _| {
+                            super::computed_style_cache::walk_view_path(doc, steps_json)
+                                .map(crate::hit_test::node_id_to_u64)
+                        })
+                    }
+                };
+                if let Some(nid) = node_id {
+                    let hit = rect_snapshot
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .get(&nid)
+                        .map(|(x, y, w, h)| format!("{x},{y},{w},{h}"));
+                    if let Some(out) = hit {
+                        return out;
+                    }
+                }
+                return String::new();
+            }
             // s421：handle 身份（`__n{n}` 裸 handle——createElement 产物，s395
             // `_zwRectIdent` 无 id 动态元素恒落此）pending 臂。load/async 事件经
             // `_defer` 于同 turn 派发（先于宿主 apply+重渲染），动态元素在事件

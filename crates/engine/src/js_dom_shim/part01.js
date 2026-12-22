@@ -22802,23 +22802,80 @@
         try { _k505tag = String(_k505cur.tagName || '').toLowerCase(); } catch (_eK505tg) { return null; }
         if (!_k505tag) return null;
         var _k505nth = 1;
-        var _k505sib = null;
-        try { _k505sib = _k505pn ? _k505pn.firstElementChild : null; } catch (_eK505fe) { return null; }
-        while (_k505sib) {
-          try {
-            if (_k505sib === _k505cur) break;
-            if (String(_k505sib.tagName || '').toLowerCase() === _k505tag) _k505nth++;
-          } catch (_eK505sb) { return null; }
-          try { _k505sib = _k505sib.nextElementSibling; } catch (_eK505ns) { return null; }
+        // 刀k519 W2：nth 计数走 childNodes 数组过滤（element 子中同 tag 位次——
+        // CSS :nth-of-type 同约定，Rust walk_view_path 逐段复算同口径）。原
+        // firstElementChild/nextElementSibling element 链走访对 SR wrapper 恒抛
+        // Illegal invocation（探针 zz-k519-probe5 r8：srFE/srCh THROW、srCN
+        // len=1 正常——plain 轻量 ShadowRoot wrapper 部分接口面，childNodes 是
+        // 唯一可用遍历属性），影域 climb 首轮即死。childNodes 过滤两域一套
+        // 语义（文本/注释不占位次），light 域行为逐位等价。
+        var _k505kids = null;
+        try { _k505kids = _k505pn ? _k505pn.childNodes : null; } catch (_eK505cn) { return null; }
+        if (_k505kids) {
+          var _k505seen = 0;
+          for (var _k505ki = 0; _k505ki < _k505kids.length; _k505ki++) {
+            var _k505kd = null;
+            try { _k505kd = _k505kids[_k505ki]; } catch (_eK505kd) { return null; }
+            if (_k505kd === _k505cur) break;
+            var _k505kt = '';
+            try {
+              _k505kt = (_k505kd && _k505kd.nodeType === 1) ? String(_k505kd.tagName || '').toLowerCase() : '';
+            } catch (_eK505kt) { return null; }
+            if (_k505kt === _k505tag) _k505seen++;
+          }
+          _k505nth = _k505seen + 1;
         }
         _k505segs.unshift(_k505tag + ':nth-of-type(' + _k505nth + ')');
         if (!_k505pn || _k505pn.nodeType === 9 || _k505pn === globalThis.document) break;
-        if (_k505pn.nodeType !== 1) return null; // fragment/shadow 域不在本臂
+        if (_k505pn.nodeType === 11) {
+          // 刀k519 W2（wptfyi-dom shadow-dom caretPositionFromPoint）：SR 边界续走——
+          // plain 轻量 ShadowRoot wrapper（nodeType 11 + `.host`；DSR 物化与
+          // attachShadow 同面）处接 host 续 climb，并以前插 {s:1} 步标记树穿越。
+          // 含穿越的路径 CSS selector 语法无法表达，输出整体转 `@p:` 步进 JSON 形
+          // （桥域 Rust 侧 walk：视图/live doc 的 shadow 森林，见
+          // computed_style_cache::walk_view_path）；host 不可达（closed SR Retargeting
+          // 同源）或非元素即 return null 落消费端旧回落。每级 tag:nth-of-type 段
+          // 原样保留，Rust walk 按 CSS :nth-of-type 同名元素兄弟计数约定复算。
+          // https://dom.spec.whatwg.org/#shadow-trees
+          var _k505host = null;
+          try { _k505host = _k505pn.host; } catch (_eK505hst) { return null; }
+          if (!_k505host || _k505host.nodeType !== 1) return null;
+          _k505segs.unshift({ s: 1 });
+          _k505cur = _k505host;
+          continue;
+        }
+        if (_k505pn.nodeType !== 1) return null; // 其余 fragment 类不在本臂
         _k505cur = _k505pn;
       }
       if (!_k505segs.length) return null;
-      var _k505struct = _k505segs.join(' > ');
-      if (globalThis.document.querySelectorAll(_k505struct).length === 1) return _k505struct;
+      // 刀k519（wptfyi-dom shadow-dom caretPositionFromPoint recon）：结构形唯一性
+      // 门撤除——原门以 JS 侧 document.querySelectorAll 计数验证，但 query 域对
+      // setHTMLUnsafe/innerHTML 解析产物整体失明（探针 zz-k519-probe5 T2 实证
+      // `querySelector('#c1 > span')=null` 而桥域同 selector 返真盒），门对刀k505
+      // 意图服务的人群恒败＝结构形从未放出。路径段由真实树 climb 逐级构造
+      // （tag:nth-of-type 同 CSS 计数约定），唯一样由构造保证；镜像/引擎树错位
+      // 的伪命中风险由 battery 全池账本仲裁（k519 W 臂前提同款）。
+      // 刀k519 W2 输出形分流：含 {s:1} 穿越标记 → `@p:` 步进 JSON（[{t:'c',tag,i}
+      // 段与 tag:nth-of-type 一一对应，{t:'s'} = 入 shadow root）；纯 light 域维持
+      // `' > '` 连接 selector 形。桥返回面同为 "x,y,w,h"，消费端（part03
+      // _zwMElGetBoundingClientRect）零改动。
+      // https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
+      var _k505cross = false;
+      for (var _k505ci = 0; _k505ci < _k505segs.length; _k505ci++) {
+        if (typeof _k505segs[_k505ci] !== 'string') { _k505cross = true; break; }
+      }
+      if (_k505cross) {
+        var _k505steps = [];
+        for (var _k505cj = 0; _k505cj < _k505segs.length; _k505cj++) {
+          var _k505x = _k505segs[_k505cj];
+          if (typeof _k505x !== 'string') { _k505steps.push({ t: 's' }); continue; }
+          var _k505m = /^([a-zA-Z][a-zA-Z0-9-]*):nth-of-type\((\d+)\)$/.exec(_k505x);
+          if (!_k505m) return null;
+          _k505steps.push({ t: 'c', tag: _k505m[1], i: +_k505m[2] });
+        }
+        return '@p:' + JSON.stringify(_k505steps);
+      }
+      return _k505segs.join(' > ');
     } catch (_eK505dv) {}
     return null;
   };

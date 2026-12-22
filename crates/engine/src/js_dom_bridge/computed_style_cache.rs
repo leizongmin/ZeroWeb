@@ -4893,6 +4893,159 @@ pub(super) fn pending_view_selector_rect(
     })
 }
 
+/// 刀k519 W2（wptfyi-dom shadow-dom caretPositionFromPoint）：`@p:` 步进路径 JSON
+/// 的文档 walk——JS 侧 `__zwK505DeriveSel` climb 遇 SR 边界产出的结构寻址形
+/// `[{t:'c',tag,i},…,{t:'s'},…]`。'c' 段 = 当前节点 element 子中 `local_name == tag`
+/// 的第 i 个（1-based，CSS :nth-of-type 同名元素兄弟计数约定，与 shim climb 逐级
+/// 对应——文本/注释不计位次）；'s' 段 = 入当前元素的 shadow root
+///（[`Document::shadow_root`]）。锚 = 文档根（首 'c' 段即 html 层）。段失配/tag
+/// 越界/SR 缺失返 None（调用方回落旧行为）；嵌套 SR 由多 's' 段表达。
+/// 路径由真实树构造保证唯一命中；镜像/引擎树错位的伪命中风险同 W1 前提交
+/// battery 全池账本仲裁。
+/// https://dom.spec.whatwg.org/#shadow-trees
+pub(super) fn walk_view_path(doc: &zero_dom::Document, steps_json: &str) -> Option<zero_dom::NodeId> {
+    let steps: Vec<serde_json::Value> = serde_json::from_str(steps_json).ok()?;
+    let mut cur = doc.root();
+    for step in steps {
+        match step.get("t").and_then(|v| v.as_str())? {
+            "c" => {
+                let tag = step.get("tag").and_then(|v| v.as_str())?;
+                let nth = step.get("i").and_then(|v| v.as_u64())?;
+                if nth == 0 {
+                    return None;
+                }
+                let mut seen = 0u64;
+                let mut hit = None;
+                for cid in doc.child_nodes(cur) {
+                    if let Some(zero_dom::NodeKind::Element(e)) = doc.get(cid).map(|n| &n.kind)
+                        && e.local_name() == tag
+                    {
+                        seen += 1;
+                        if seen == nth {
+                            hit = Some(cid);
+                            break;
+                        }
+                    }
+                }
+                cur = hit?;
+            }
+            "s" => cur = doc.shadow_root(cur)?,
+            _ => return None,
+        }
+    }
+    Some(cur)
+}
+
+/// 刀k519 W2：`@p:` 路径身份的 pending 视图 rect——[`pending_view_selector_rect`]
+/// 同语义同视图槽同 rect 表，身份面不同：selector 由 CSS 引擎解析，本臂由
+/// [`walk_view_path`] 在视图 doc（含 shadow 森林）逐段下行。服务 shadow 域 parser
+/// 产物（setHTMLUnsafe DSR / innerHTML attachShadow 群）同 turn rect 读——JS 侧
+/// wrapper 无 sel/handle 身份（k519 probe4 T1/T3 实证影域读恒零盒），k505 派生
+/// selector 对 SR 边界内目标无法表达。守卫链同 selector 版（s437 img 排除/k229
+/// CV hidden 排除）。
+/// https://drafts.csswg.org/cssom-view/#ref-for-getboundingclientrect
+pub(super) fn pending_view_path_rect(
+    html: &str,
+    drain_gen: usize,
+    style_version: usize,
+    view_gen: usize,
+    applied: usize,
+    steps_json: &str,
+    pending_from: impl FnMut(usize) -> Vec<DomMutation>,
+) -> Option<(f32, f32, f32, f32)> {
+    let css = active_external_css();
+    let adopted = active_adopted_css();
+    let entries = active_external_css_entries();
+    let shadow_entries = active_shadow_css_entries();
+    let (vw_raw, vh_raw) = PENDING_VIEWPORT.with(|slot| *slot.borrow());
+    let vw = if vw_raw == 0 { 1280.0 } else { vw_raw as f32 };
+    let vh = if vh_raw == 0 { 800.0 } else { vh_raw as f32 };
+    // 视图槽填充（同键命中零成本；s423/s421 同注：直调 ensure 防自指递归）。
+    ensure_handle_view_slot_from(html, drain_gen, style_version, view_gen, applied, pending_from);
+    HANDLE_VIEW_CACHE.with(|view_cell| {
+        let view = view_cell.borrow();
+        let (h, g, v, vg, ap, c, a, e, se, _, doc, _, styles) = view.as_ref()?;
+        // 防御键比对（同 selector 版——键漂移即弃读不误供给）。
+        if h != html
+            || *g != drain_gen
+            || *v != style_version
+            || *vg != view_gen
+            || *ap != applied
+            || **c != *css
+            || **a != *adopted
+            || **e != *entries
+            || **se != *shadow_entries
+        {
+            return None;
+        }
+        // 路径在视图 doc 解析（含 shadow 森林；DSR/attachShadow 域由 's' 段入根）。
+        let nid = walk_view_path(doc, steps_json)?;
+        // s437：img 几何排除（同 selector 版——解码固有尺寸不在视图 re-parse）。
+        if matches!(
+            doc.get(nid).map(|n| &n.kind),
+            Some(zero_dom::NodeKind::Element(e)) if e.local_name() == "img"
+        ) {
+            return None;
+        }
+        // k229：content-visibility:hidden 排除（LRS 语义同 selector 版注）。
+        if styles
+            .get(&nid)
+            .is_some_and(|cs| cs.content_visibility_hidden_effective())
+        {
+            return None;
+        }
+        let key = crate::hit_test::node_id_to_u64(nid);
+        let cached = HANDLE_RECT_CACHE.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .filter(|(ch, cg, cv, cvg, cap, cw, cht, cc, ca, ce, cse, _)| {
+                    ch == html
+                        && *cg == drain_gen
+                        && *cv == style_version
+                        && *cvg == view_gen
+                        && *cap == applied
+                        && *cw == vw_raw
+                        && *cht == vh_raw
+                        && **cc == *css
+                        && **ca == *adopted
+                        && **ce == *entries
+                        && **cse == *shadow_entries
+                })
+                .and_then(|(_, _, _, _, _, _, _, _, _, _, _, map)| map.get(&key).copied())
+        });
+        if cached.is_some() {
+            return cached;
+        }
+        // miss → 视图布局（渲染管线同相位）+ rect 填表（同 selector 版尾段）。
+        let layout = compute_bridge_layout(doc, styles, (vw, vh));
+        let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
+        let store = crate::rect_bridge::new_layout_rect_snapshot();
+        cache.fill_layout_rect_snapshot(&store);
+        let map = store.lock().ok()?.clone();
+        HANDLE_RECT_CACHE.with(|cell| {
+            *cell.borrow_mut() = Some((
+                html.to_string(),
+                drain_gen,
+                style_version,
+                view_gen,
+                applied,
+                vw_raw,
+                vh_raw,
+                Arc::clone(&css),
+                Arc::clone(&adopted),
+                Arc::clone(&entries),
+                Arc::clone(&shadow_entries),
+                map,
+            ));
+        });
+        HANDLE_RECT_CACHE.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .and_then(|(_, _, _, _, _, _, _, _, _, _, _, map)| map.get(&key).copied())
+        })
+    })
+}
+
 /// inset 族 used-value echo（[`super::computed_style_insets`]）的 handle 通道 rect
 /// 表访问器——s421 [`pending_view_handle_rect`] 同视图槽同 rect 表，但交出整表面
 /// 而非单 rect：inset 解析需沿祖先链解析 CB（doc 遍历 + 祖先 position/transform/
