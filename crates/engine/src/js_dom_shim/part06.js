@@ -6556,6 +6556,45 @@
     });
   }
 
+  // 刀k518（wptfyi-dom family②）：DocumentOrShadowRoot mixin 之 ShadowRoot 面——
+  // elementFromPoint/elementsFromPoint（此前整面缺席 undefined → 调用 THROW，
+  // 目标页 41 脸中 SR 语境半边全红的直接根因）。hit 环同 document 近似内核
+  //（_zwEfp518HitProxy 树遍历）；retarget against context object：本 SR 树内
+  // 元素原样（G4 sr→shadow-span）、assigned light 元素原样（G3 sr→span、
+  // G6-G8 sr→innerHost）、无关联回落 document 臂结果（G1/G2 sr→host）。
+  // plural：SR 链＋document 链去头拼接（slot-assigned 穿透跳 slot 本体——G11）。
+  // https://www.w3.org/TR/cssom-view-1/#extensions-to-the-documentorshadowroot-mixin
+  // https://dom.spec.whatwg.org/#retarget
+  if (globalThis.ShadowRoot && globalThis.ShadowRoot.prototype
+      && !globalThis.ShadowRoot.prototype.elementFromPoint) {
+    globalThis.ShadowRoot.prototype.elementFromPoint = function (x, y) {
+      try {
+        var nx = Number(x) || 0, ny = Number(y) || 0;
+        var hit = (typeof _zwEfp518HitProxy === 'function') ? _zwEfp518HitProxy(nx, ny) : null;
+        if (!hit) return null;
+        var r = null;
+        try { r = (typeof _zwEfp518RetargetSR === 'function') ? _zwEfp518RetargetSR(hit, this) : null; } catch (_e518sre) { r = null; }
+        if (r) return r;
+        var rd = (typeof _zwEfpHitSel === 'function') ? _zwEfpHitSel(nx, ny) : null;
+        return rd || null;
+      } catch (_e518srf) { return null; }
+    };
+    globalThis.ShadowRoot.prototype.elementsFromPoint = function (x, y) {
+      try {
+        var nx = Number(x) || 0, ny = Number(y) || 0;
+        var hit = (typeof _zwEfp518HitProxy === 'function') ? _zwEfp518HitProxy(nx, ny) : null;
+        if (!hit) return [];
+        var chain = null;
+        try { chain = (typeof _zwEfp518SRChain === 'function') ? _zwEfp518SRChain(hit, this) : null; } catch (_e518sce) { chain = null; }
+        var docArr = (typeof _zwEfp518StackDoc === 'function') ? _zwEfp518StackDoc(nx, ny) : [];
+        if (!chain || !chain.length) return docArr || [];
+        var start = 0;
+        while (start < docArr.length && chain.indexOf(docArr[start]) >= 0) start++;
+        return chain.concat(docArr.slice(start));
+      } catch (_e518scf) { return []; }
+    };
+  }
+
   // XPathResult 常量（spec，R2981）——document.evaluate 的 resultType 取值。
   globalThis.XPathResult = globalThis.XPathResult || {
     ANY_TYPE: 0,
@@ -11428,11 +11467,11 @@
           // s78 F4：image-map 命中（usemap img 形状面——SVG 命中后置臂）
           var imSel = (typeof _zwImgMapHitSel === 'function') ? _zwImgMapHitSel(nx, ny) : null;
           if (imSel) return _wrapSelector(imSel);
-          // s373：gBCR 最小包含盒近似 + inert 屏蔽（_zwEfpHitSel 定义于 hit-test
-          // helper 区 17985 附近——var 函数表达式，调用时已赋值；此前非 SVG 页恒
-          // null，dialog-inert 全屏 modal 可命中断言面）。
-          var efpSel = (typeof _zwEfpHitSel === 'function') ? _zwEfpHitSel(nx, ny) : null;
-          return efpSel ? _wrapSelector(efpSel) : null;
+          // s373→刀k518：树遍历近似＋retarget against document（_zwEfpHitSel 现返
+          // proxy 本体——assert_equals 严格身份比较硬要求，动态节点 __zwSelector
+          // 缺席 selector 串 wrap 通道不可用；刀k518 注释见 hit-test helper 区）。
+          var efpProxy = (typeof _zwEfpHitSel === 'function') ? _zwEfpHitSel(nx, ny) : null;
+          return efpProxy || null;
         } catch (_eEFPsvg) { return null; }
       }
       var sel = __zw_elementFromPoint(String(x), String(y));
@@ -11440,9 +11479,15 @@
     },
     // R2925 elementsFromPoint：`document.elementsFromPoint(x, y)` → 视口 (x,y) 处全部元素（绘制序，
     // 最前在前）。经 host `__zw_elementsFromPoint(x, y)` 返 `|` 分隔选择器 → split + _wrapSelector。
-    // 未注册 / 空命中 → 空数组（spec）。
+    // 未注册 → 刀k518 树遍历近似数组臂（此前恒 []）；空命中 → 空数组（spec）。
     elementsFromPoint: function(x, y) {
-      if (typeof __zw_elementsFromPoint !== 'function') return [];
+      if (typeof __zw_elementsFromPoint !== 'function') {
+        try {
+          var nx = Number(x) || 0, ny = Number(y) || 0;
+          var arr518 = (typeof _zwEfp518StackDoc === 'function') ? _zwEfp518StackDoc(nx, ny) : [];
+          return arr518 || [];
+        } catch (_eEFPs518) { return []; }
+      }
       var wire = __zw_elementsFromPoint(String(x), String(y));
       if (!wire) return [];
       return wire.split('|').filter(Boolean).map(_wrapSelector);
@@ -30818,16 +30863,155 @@
     } catch (_ePvSh) {}
     return false;
   };
-  var _zwEfpHitSel = function (x, y) {
+  // ── 刀k518（wptfyi-dom family②）：DocumentOrShadowRoot elementFromPoint/
+  // elementsFromPoint flat 近似内核 ── 候选枚举弃 QSA mirror（probe3 K518-E：
+  // 'body, body *' 同轮动态 append 节点整节点缺席 n=3 缺 host、mirror 条目
+  // selector 错位——mirror 同步/错位全域问题挂账另刀），改 shim 真值树遍历
+  //（probe4 P4a walk 全量在案：children 递归含动态节点；P4b：shadow 树元素
+  // gBCR 真值非零）。hit 环保留 s373 inert 屏蔽＋k497 popover 隐藏门＋SVG 圆角
+  // 裁剪门；retarget against document（DOM §retarget——shadow 树内元素跨边界
+  // 取 host，slotted light 元素原样；probe4 P4b innerHost 盒高 0 须经 shadow
+  // 内 hit→host 跳）。返回 **proxy 本体**：页面断言 assert_equals 严格身份比较，
+  // 动态节点 __zwSelector 缺席（probe3 R2）selector 串 wrap 通道不可用。
+  // https://www.w3.org/TR/cssom-view-1/#hit-testing
+  // https://dom.spec.whatwg.org/#retarget
+  function _zwEfp518Walk(el, out, texts, depth) {
+    if (!el || depth > 48 || out.length > 3000) return;
+    out.push(el);
+    // shadow 树下钻（r3）：closed SR 经 globalThis.__zw_shadow_root_of 桥反查
+    //（part01 闭包私有表 _shadowRoots——part06 异闭包段不可直引，r2 实证
+    // ReferenceError 被吞即 r1 行为复现；桥挂 part01 声明点旁）。工厂域轻量根
+    // 无 handle 注册——el.shadowRoot open 备份通道兜底。
+    var sr = null;
+    try { sr = (typeof globalThis.__zw_shadow_root_of === 'function') ? globalThis.__zw_shadow_root_of(el) : null; } catch (_e518s) {}
+    if (!sr) { try { sr = el.shadowRoot || null; } catch (_e518sr2) {} }
+    if (sr && sr !== el) _zwEfp518Walk(sr, out, texts, depth + 1);
     try {
-      if (typeof document === 'undefined' || !document.querySelectorAll) return null;
-      var all = document.querySelectorAll('body, body *');
+      // r4：childNodes 遍历（children 元素 only 漏 text）——元素递归＋非空白
+      // text 入 texts（text 候选映射载体：fallback text→slot、影内直挂 text→
+      // host、slotted text→innerHost 的 hit 承载，契约 G1/G5/G6/G7/G11/G13 面）。
+      var kids = el.childNodes;
+      if (!kids || !kids.length) { try { kids = el.children; } catch (_e518k2) {} }
+      if (kids && kids.length) for (var ki = 0; ki < kids.length; ki++) {
+        var _k518 = kids[ki], _nt518 = 0;
+        try { _nt518 = _k518.nodeType; } catch (_e518nt) {}
+        if (_nt518 === 1) _zwEfp518Walk(_k518, out, texts, depth + 1);
+        else if (_nt518 === 3 && texts.length < 3000) texts.push(_k518);
+      }
+    } catch (_e518c) {}
+  }
+  function _zwEfp518TreeEls(texts) {
+    var out = [];
+    try {
+      if (typeof document !== 'undefined') {
+        // r5：命中环根走 body——documentElement 连 head，title/script/style 文本
+        // 经 TextHost 变 0 面积候选霸环（r4 实证 36/38 脸 got <title>）。head 子树
+        // 无渲染盒不入命中域；body 缺席（离屏组装窗）回落 documentElement。
+        var _root518 = document.body || document.documentElement;
+        if (_root518) _zwEfp518Walk(_root518, out, texts || [], 0);
+      }
+    } catch (_e518t) {}
+    return out;
+  }
+  // r4：text → DOM 树 parent-or-shadow-host（parentNode 上行首个元素；shadow
+  // root 边界取 host）。S2 slotted text→host 非 slot 与 S5 fallback text→slot
+  // 的不对称由此承载：slotted text parentNode=host（light 树），fallback text
+  // parentNode=slot 元素。
+  function _zwEfp518TextHost(t) {
+    var cur = t, g = 0;
+    while (cur && g++ < 16) {
+      try {
+        if (cur.nodeType === 1) return cur;
+        if (cur.nodeType === 11 && cur.host != null) return cur.host;
+      } catch (_e518th) {}
+      try { cur = cur.parentNode; } catch (_e518tp) { return null; }
+    }
+    return null;
+  }
+  // DOM §concept-tree-root：parent 链（**纯 parentNode，不跨 host**）至无 parent
+  // 节点。shadow 树内元素 root＝其 SR proxy；light 元素 root＝document（r3 订正：
+  // 先前含 host 跳使 shadow 内元素 root 也判成 document——retarget 判据失效，
+  // G4/G8 doc 断言 got shadow 内元素本体）。host 跳由 retarget 循环承接。
+  function _zwEfp518RootOf(cur) {
+    var c = cur, g = 0;
+    while (c && g++ < 64) {
+      var nx = null;
+      try { nx = c.parentNode || null; } catch (_e518p) {}
+      if (!nx) return c;
+      c = nx;
+    }
+    return c;
+  }
+  // retarget against document：hit 元素 flat 链上行至「shadow-including root 为
+  // document 且自身为元素」的节点（shadow 边界经 host 跳；slotted light 元素
+  // root 已是 document → 原样）。nodeType 门挡 SR proxy 中转节点。
+  function _zwEfp518RetargetDoc(hit) {
+    var cur = hit, g = 0;
+    while (cur && g++ < 48) {
+      var nt = 0;
+      try { nt = cur.nodeType || 0; } catch (_e518nt) {}
+      if (nt === 1 && _zwEfp518RootOf(cur) === document) return cur;
+      var nx = null;
+      try { nx = cur.parentNode || null; } catch (_e518rp) {}
+      if (!nx) { try { nx = cur.host || null; } catch (_e518rh) {} }
+      if (!nx) return null;
+      cur = nx;
+    }
+    return null;
+  }
+  // retarget against ShadowRoot（SR mixin 消费）：hit 元素 flat 链上行，首个
+  // 「属于本 SR 树」或「assigned 到本 SR 树内 slot」的元素（G3 sr→span、
+  // G6-G8 sr→innerHost——assigned light 元素原样；G4 sr→shadow-span——SR 树内
+  // 元素原样）。无关联 → null（调用侧回落 document 臂结果，G1/G2 sr→host）。
+  globalThis._zwEfp518RetargetSR = function (hit, sr) {
+    var cur = hit, g = 0;
+    while (cur && g++ < 48) {
+      try {
+        // 本 SR 树内（shadow-including root === 本 SR）
+        if (_zwEfp518RootOf(cur) === sr) return cur;
+        // assigned light 元素（assignedSlot 在本 SR 树内）→ 原样
+        var as = null;
+        try { as = cur.assignedSlot || null; } catch (_e518as) {}
+        if (as && _zwEfp518RootOf(as) === sr) return cur;
+      } catch (_e518r) {}
+      var nx = null;
+      try { nx = cur.parentNode || null; } catch (_e518srp) {}
+      if (!nx) { try { nx = cur.host || null; } catch (_e518srh) {} }
+      if (!nx) break;
+      cur = nx;
+    }
+    // 嵌套 slot 分配表缺口兜底（G11 形：slot 嵌 SR 树内 div，light 元素
+    // assignedSlot 未登记——probe5c retSR=null 实证）——SR 树内任一 slot 的
+    // assignedNodes 含 hit → 关联成立，hit 原样。
+    try {
+      var _srEls = [];
+      _zwEfp518Walk(sr, _srEls, [], 0);
+      for (var _si = 0; _si < _srEls.length; _si++) {
+        var _se = _srEls[_si];
+        var _tg = '';
+        try { _tg = String(_se.tagName || '').toLowerCase(); } catch (_e518tg) {}
+        if (_tg !== 'slot' || _se === hit) continue;
+        var _ans = null;
+        try { _ans = _se.assignedNodes ? _se.assignedNodes() : null; } catch (_e518an) {}
+        if (_ans && _ans.indexOf(hit) >= 0) return hit;
+      }
+    } catch (_e518bk) {}
+    return null;
+  };
+  // hit 环本体（含点候选面积最小；inert/popover/SVG 圆角门沿 s373/k497）。
+  // 返 proxy 本体或 null；无布局证据时 modal dialog 栈顶近似回落臂保留（s30）。
+  globalThis._zwEfp518HitProxy = function (x, y) {
+    try {
+      if (typeof document === 'undefined') return null;
+      var texts = [];
+      var all = _zwEfp518TreeEls(texts);
       var best = null, bestArea = Infinity, hasLayout = false;
       for (var i = all.length - 1; i >= 0; i--) {
         var el = all[i];
-        if (!el.getBoundingClientRect) continue;
+        if (!el || !el.getBoundingClientRect) continue;
         if (_zwEfpInertBlocked(el)) continue;
-        var r = el.getBoundingClientRect();
+        var r = null;
+        try { r = el.getBoundingClientRect(); } catch (_e518g) { continue; }
         if (r && r.width > 0 && r.height > 0) {
           hasLayout = true;
           if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
@@ -30845,26 +31029,141 @@
           }
         }
       }
-      if (best) return best.__zwSelector || null;
-      // 无布局证据（runner 同 turn 内 showModal 后 gBCR 快照 stale——布局矩形由
-      // render 管线写 rect_snapshot，探测环泵后才更新）→ 栈顶模态 dialog 视口命中
-      // 近似（s30 backdrop 命中先例：模态 dialog 无布局盒，以栈顶模态近似；backdrop
-      // 几何覆盖视口 → 视口内命中点落栈顶模态 dialog）。AllSelsRaw 不过 open 属性门
-      //（`_zwSetAttr` 异步同 turn stale）；栈序外层先 → 栈顶取末项。inert 栈顶 →
-      // 不可命中返 null（inert hit-testing 穿透的下层元素近似面挂账——当前无布局
-      // 信号可分辨下层，dialog-inert 断言面仅要求 !== dialog）。
+      // r4 text 候选臂：非空白 text 的 hit 承载（probe4 G5 slot 0x0、G8
+      // innerHost 高 0、inline host 宽 0 的宿主脸）。映射宿主自身有盒时其盒
+      // 候选已覆盖（G2 host 有盒——跳过防冗余）；宿主无盒且最近含盒祖先（上行
+      // 穿 SR 边界）含点 → 宿主以 0 面积入 best 竞争（0 < 任何盒面积——文本
+      // hit 位于其宿主之上，retarget 后与宿主盒候选同元素合并）。
+      for (var ti = 0; ti < texts.length; ti++) {
+        var t518 = texts[ti], d518 = '';
+        try { d518 = String(t518.data || t518.textContent || ''); } catch (_e518td) { continue; }
+        if (!d518.trim()) continue;
+        var E518 = _zwEfp518TextHost(t518);
+        if (!E518 || !E518.getBoundingClientRect) continue;
+        // r5：宿主渲染域黑名单——script/style/title/template/noscript/meta/link/
+        // head/base 无渲染盒，其文本不得作 hit 承载（walk 根剪 head 后仍需此门：
+        // body 内嵌 style/script 同毒源，r4 形 36/38 脸 got <title> 的纵深防御）。
+        var _e518Tag = '';
+        try { _e518Tag = String(E518.tagName || '').toLowerCase(); } catch (_e518eg0) { continue; }
+        if (_e518Tag === 'script' || _e518Tag === 'style' || _e518Tag === 'title' ||
+            _e518Tag === 'template' || _e518Tag === 'noscript' || _e518Tag === 'meta' ||
+            _e518Tag === 'link' || _e518Tag === 'head' || _e518Tag === 'base') continue;
+        var er518 = null;
+        try { er518 = E518.getBoundingClientRect(); } catch (_e518eg) { continue; }
+        if (er518 && er518.width > 0 && er518.height > 0) continue;
+        // r7 banded 收容（补证三：inline host 0×18 行盒高度未向 container/body
+        // 传播——「最近全含盒」规则无盒可依不发射）。沿 E518 链（self first，
+        // parentElement/host hop）找首个 height>0 盒（宽度任意）：y 带内且 x 全含；
+        // 零宽盒放宽溢窗 [left, left+32]（G1 inline host 0×18 点带 x=13≤8+32；
+        // G5 slot 0×0 → 链上 host 0×18 带）。溢窗仅对 width===0 开放（真盒仍须
+        // 全含点）；body 毒候选受「首个 height>0 盒」截停约束。
+        var anc518 = E518, ar518 = null, ag518 = 0;
+        while (anc518 && ag518++ < 32) {
+          try { ar518 = anc518.getBoundingClientRect ? anc518.getBoundingClientRect() : null; } catch (_e518ag) { ar518 = null; }
+          if (ar518 && ar518.height > 0) break;
+          try { anc518 = anc518.parentNode || anc518.host || null; } catch (_e518ap) { anc518 = null; }
+        }
+        if (ar518 && ar518.height > 0
+            && y >= ar518.top && y <= ar518.bottom
+            && ((ar518.width > 0 && x >= ar518.left && x <= ar518.right)
+                || (ar518.width === 0 && x >= ar518.left && x <= ar518.left + 32))
+            && !_zwEfpInertBlocked(E518) && !_zwPvSubtreeHiddenEl(E518)
+            && bestArea > 0) {
+          bestArea = 0;
+          best = E518;
+        }
+      }
+      if (best) return best;
+      // 无布局证据回落（s30/s373 原语义保留）：栈顶模态 dialog 视口命中近似。
       var rawSels = (typeof _zwDialogModalAllSelsRaw === 'function') ? _zwDialogModalAllSelsRaw() : '';
       if (!hasLayout && rawSels) {
         var arr = rawSels.split(',');
         var topSel = arr[arr.length - 1];
         var proxy = null;
         try { proxy = document.querySelector(topSel); } catch (_eQ) {}
-        if (proxy && !_zwEfpInertBlocked(proxy)) return topSel;
+        if (proxy && !_zwEfpInertBlocked(proxy)) return proxy;
         return null;
       }
-    } catch (_eEfp2) {}
+    } catch (_eEfp518) {}
     return null;
   };
+  var _zwEfpHitSel = function (x, y) {
+    var hit = globalThis._zwEfp518HitProxy(x, y);
+    if (hit) {
+      var rd = _zwEfp518RetargetDoc(hit);
+      return rd || null;
+    }
+    return null;
+  };
+  // document.elementsFromPoint 近似数组臂（缺席时此前恒 []——probe 载荷
+  // face14「expected 4 but got 0」根因）：hit → retargetDoc → 自身＋light 祖先
+  // 链（element face9-13 期望 [hit, …ancestors, documentElement]；nodeType 非 1
+  // 停——documentElement.parentElement=document 不入列）。
+  function _zwEfp518StackDoc(x, y) {
+    var hit = globalThis._zwEfp518HitProxy(x, y);
+    if (!hit) return [];
+    var top = _zwEfp518RetargetDoc(hit);
+    if (!top) return [];
+    var out = [top], cur = top, g = 0;
+    while (cur && g++ < 48) {
+      var nx = null;
+      try { nx = cur.parentElement || null; } catch (_e518sp) {}
+      if (!nx || nx === cur) break;
+      var nt = 0;
+      try { nt = nx.nodeType || 0; } catch (_e518sn) {}
+      if (nt !== 1) break;
+      out.push(nx);
+      cur = nx;
+    }
+    return out;
+  }
+  // SR 语境链（ShadowRoot.elementsFromPoint 消费）：retargetSR 命中元素在前＋
+  // 至 SR 根的祖先升序在后（r4 订正：unshift 曾把祖先排 hit 前——G11-sr 期望
+  // [span, div] hit 在首）。slot-assigned 穿透跳 slot 本体（G11 期望数组不含
+  // slot）；SR 树内 div 类容器照常入列（G11/G13 [hit, div, …]）；parentElement
+  // 的 SR→host 穿界（k512b 语义）由 nodeType 门截停（SR 链止于本根——light 链
+  // 由 doc 段拼接补齐，见 ShadowRoot.prototype.elementsFromPoint）。
+  // r5：嵌套 slot 分配表反查（G11 形：slot 嵌 SR 树内 div，light 元素
+  // assignedSlot 未登记——P5c retSR=null 实证）。SR 树内任一 slot 的
+  // assignedNodes 含 node → 返回该 slot，SRChain 借以跳入影树带出影内容器。
+  globalThis._zwEfp518FindAssignedSlot = function (sr, node) {
+    try {
+      var els518 = [];
+      _zwEfp518Walk(sr, els518, [], 0);
+      for (var fi518 = 0; fi518 < els518.length; fi518++) {
+        var se518 = els518[fi518], tg518 = '';
+        try { tg518 = String(se518.tagName || '').toLowerCase(); } catch (_e518ft) {}
+        if (tg518 !== 'slot') continue;
+        var ans518 = null;
+        try { ans518 = se518.assignedNodes ? se518.assignedNodes() : null; } catch (_e518fa) {}
+        if (ans518 && ans518.indexOf(node) >= 0) return se518;
+      }
+    } catch (_e518f) {}
+    return null;
+  };
+  function _zwEfp518SRChain(hit, sr) {
+    var r = globalThis._zwEfp518RetargetSR(hit, sr);
+    if (!r) return null;
+    var out = [r], cur = r, g = 0;
+    var as = null;
+    try { as = cur.assignedSlot || null; } catch (_e518ca) {}
+    // r7 陈旧 slot 守门（probe10 定谳：registry 残留旧 round slot——detached
+    // 节点 parentElement null）——assignedSlot 非本 SR 域即视同缺席，落
+    // FindAssignedSlot 反查（registry 活面，probe8/9 双通实证）。
+    if (as && _zwEfp518RootOf(as) !== sr) as = null;
+    if (!as && typeof globalThis._zwEfp518FindAssignedSlot === 'function') {
+      try { as = globalThis._zwEfp518FindAssignedSlot(sr, cur) || null; } catch (_e518cj) {}
+    }
+    cur = as || cur;
+    while (cur && cur !== sr && g++ < 48) {
+      var np = null;
+      try { np = cur.parentElement || null; } catch (_e518cp) {}
+      if (!np || np === sr || !np.nodeType || np.nodeType !== 1) break;
+      out.push(np);
+      cur = np;
+    }
+    return out;
+  }
   // uievents-compat M3 尾簇（2026-10-04）：命中测试（视口 CSS 像素 → 选择器）——
   // host `__zw_elementFromPoint`（R2924 HitTestCache）优先；runner headless 无渲染
   // 缓存 → gBCR 几何近似（文档序逆序首个含点元素 ≈ 最深/topmost；proxy `__zwSelector`

@@ -6579,6 +6579,18 @@
   var _shadowRoots = {};
   var _shadowHandles = {};
   var _shadowHandleMeta = {};
+  // 刀k518（wptfyi-dom family②）：host 元素 → ShadowRoot proxy 反查桥。part06 与本
+  // 大闭包不同段（bridge 注释「part06 经 globalThis 单点调用」同因）——闭包私有表
+  // _shadowRoots/_elKey/_wrapHandle 不可直引，挂 globalThis 单点桥供 part06 树遍历
+  //（elementFromPoint 候选枚举）下钻 closed shadow 树（el.shadowRoot spec 对 closed
+  // 恒 null 不可用）。无注册/工厂域元素 → null。
+  globalThis.__zw_shadow_root_of = function (el) {
+    try {
+      var reg = _shadowRoots[_elKey(el.__zwSelector, el.__zwHandle)];
+      if (reg && reg.handle && typeof _wrapHandle === 'function') return _wrapHandle(reg.handle);
+    } catch (_e518sro) {}
+    return null;
+  };
   // js-dom M4 R115：iframe contentDocument/contentWindow 缓存（iframe key → { promise, doc,
   // win }）——静态 `<iframe src="/common/dummy.xml|.xhtml">` 用例族（Document-createElement /
   // case / createElementNS 等 ~750 subtest）经此取子文档。导航清空（页级）。
