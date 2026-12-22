@@ -328,7 +328,7 @@ fn cancel_disqualified_entries(
 /// [`register_property_if_changed`] strict 门，清单内属性若 strict 臂缺席恒
 /// REG-STRICT 拒（不启动），但显式声明位仍会进管辖（无害冗余）；新增名须与
 /// animation.rs strict 臂同批核对（r80 刀 R2 八名同批）。
-const TRANSITIONABLE_PROPERTIES: [&str; 127] = [
+const TRANSITIONABLE_PROPERTIES: [&str; 128] = [
     // 刀 k175（wptfyi-css，2026-11-29）：grid-template-columns/rows plain 面
     // 登记——css-grid-1 §7.4 by computed value（同构轨列表真插值 strict 臂
     // [`crate::animation::interpolate_track_lists_strict`]；异构对 strict None
@@ -387,6 +387,13 @@ const TRANSITIONABLE_PROPERTIES: [&str; 127] = [
     // mix_bg_position_axis 逐层轴分量 lerp），applier 委托臂同批。
     "background-position-x",
     "background-position-y",
+    // 刀 k38388 slice-2（wptfyi-css，2026-12-22）：background-size 登记（css-
+    // backgrounds-3 §3.9 repeatable list 插值）——缺名＝登记拒恒跳终值（页
+    // 264F：CT got 恒 inline 终值、CA/WA got 恒静态底值实证）。strict 臂真
+    // 探针（animation.rs interpolate_background_size）：同型层对可插值、失配
+    // 层对 None＝CT 拒登记静态跳终值，allow-discrete 位豁免登记走宽松臂离散
+    // 翻转。<https://drafts.csswg.org/css-backgrounds-3/#background-size>
+    "background-size",
     // 刀 B1：border-image 三长手（css-backgrounds-3 §3.6–3.9 插值规则；严格通道
     // 同型槽位门——跨型/关键字端点对 strict None 不登记，静态跳终值）。
     "border-image-outset",
@@ -1449,6 +1456,13 @@ fn query_core(
                     // to-none t=1 实证）；臂 fmt 与 box_shadow_to_css 同构、t=1 数值
                     // 恒等，非 none 对零扰动。
                     | "box-shadow"
+                    // 刀 k38388 slice-2（wptfyi-css，2026-12-22）：background-size
+                    // at(1) 期望插值臂 repeatable 补齐列表形（css-backgrounds-3
+                    // §3.9 层数失配对 LCM 展开保持），echo 级联形欠补齐层位
+                    //（bg-size-interpolation CT at(1) got 3 层 vs expected 6 层
+                    // 实证）；臂 fmt 与 gCS 序列化同构、t=1 数值恒等，层数齐对
+                    // 零扰动。box-shadow 先例同形。
+                    | "background-size"
             )
         {
             return None;

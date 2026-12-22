@@ -26869,7 +26869,16 @@
           // canonicalize 往返（刀 A1d 全链单元探针 probe_waapi_multilayer_chain
           // 定谳全通），唯 shim 门独病同款。
           var _zwPosList = _zup === 'mask-position' || _zup === 'background-position' || _zup === 'object-position'
-            || _zup === 'background-position-x' || _zup === 'background-position-y';
+            || _zup === 'background-position-x' || _zup === 'background-position-y'
+            // 刀k38388 slice-2（wptfyi-css，2026-12-22）：background-size 逗号列表
+            // 豁免——层数失配对（'0px 0px, 80px 0px' px×4 ↔ '40px 40px, 80px 80px,
+            // 0px 80px' px×6）被 ④ 整串单位 multiset 误杀不注册（WAAPI 全 at 恒
+            // underlying '10px 10px '，bg-size-interpolation 页 WA 残 7F＝门独病
+            // 法证形：CSSA/CT 同端点组真插值全 Pass＝引擎链无恙，刀 A1b position
+            // 族层数失配同形）。引擎 interpolate_background_size 逐层 LCM 循环补齐
+            //（css-backgrounds-3 §3.9 repeatable list），帧间单位串不约束插值性，
+            // WAAPI 登记放行（web-animations-1 §5.5 animate keyframe 处理）。
+            || _zup === 'background-size';
           var _zwUs = null;
           var _zwLayerKinds = null;
           for (var _zuj = 0; _zuj < _zwPv[_zup].length; _zuj++) {

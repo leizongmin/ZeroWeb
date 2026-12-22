@@ -2263,6 +2263,15 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
                 }
             }
         }
+        // 刀 k38388 slice-2：background-size 逐层插值（css-backgrounds-3 §3.9
+        // repeatable list，见 interpolate_background_size）——失配层对 None
+        // 回落离散翻转（CT 失配对经 strict 门拒登记恒跳终值，本臂只服务
+        // allow-discrete/动画车道）。
+        "background-size" => match interpolate_background_size(from, to, t) {
+            Some(v) => v,
+            None if t >= 0.5 => to.to_string(),
+            None => from.to_string(),
+        },
         // mask 长手离散组（css-masking-1 §5.3–5.6）+ mask-image/mode（§3.1/§3.3
         // 图像型逐对不插值）+ mask 简写（§3.10；no-interp 页 none↔url 驱动）：
         // 语料全块 test_no_interpolation——t≥0.5 翻转，多层逗号串 verbatim 天然
@@ -3425,6 +3434,11 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         | "background-position-x"
         | "background-position-y"
         | "object-position" => Some(interpolate_property_value(property, from, to, t)),
+        // 刀 k38388 slice-2：background-size 真探针——同型层对 Some 委托宽松
+        // 臂、失配层对 None＝CT 不登记静态跳终值（css-transitions-1 §starting-
+        // of-transitions；普通 CT 失配键 at(0.3) 期望恒 to 实证，不能学
+        // mask-position 恒 Some 委托翻转）。allow-discrete 位登记豁免走宽松臂。
+        "background-size" => interpolate_background_size(from, to, t),
         // 刀 A2：vertical-align 严格门=真实可插值性——两端点解析成功（LP 或
         // baseline≡0px）才 Some 委托 lenient。实测修正：语料
         // vertical-align-interpolation.html 确有 test_no_interpolation 块
@@ -5851,6 +5865,59 @@ fn gcd(a: usize, b: usize) -> usize {
     if b == 0 { a } else { gcd(b, a % b) }
 }
 
+/// 刀 k38388 slice-2（wptfyi-css，2026-12-22）：background-size 逐层插值
+///（css-backgrounds-3 §3.9 Interpolation：repeatable list——层数不齐循环补齐
+/// 后逐层 by computed value）。层形镜像规则：单值层（Length/Percent/Auto/
+/// Cover/Contain）↔同型单值层恒等或数值 lerp（负外推钳 0，css-backgrounds-3
+/// §3.9 bg-size 负值非法）、输出保持单值形（gCS 单值串形一致，expected
+/// `[0px]`→`[20px]` 实证）；`<w> <h>` 两值层逐轴同型 lerp、auto↔auto 恒等、
+/// 数字↔auto/%↔px 跨型失配；cover↔contain 互换失配；任一层失配 → None＝
+/// 整表离散（strict 门 CT 拒登记静态跳终值，allow-discrete/动画车道宽松臂
+/// 离散翻转）。解析复用 [`zero_css_parser::values::parse_background_size`]。
+/// FIXME: px↔% 混合轴 calc 发射形语料未覆盖，现按失配离散。
+fn interpolate_background_size(from: &str, to: &str, t: f64) -> Option<String> {
+    use zero_css_parser::values::{parse_background_size, split_top_level_commas};
+    let layers = |s: &str| -> Option<Vec<zero_css_parser::values::BackgroundSizeValue>> {
+        split_top_level_commas(s)?
+            .iter()
+            .map(|lv| parse_background_size(lv))
+            .collect()
+    };
+    let fl = layers(from)?;
+    let tl = layers(to)?;
+    let n = fl.len() / gcd(fl.len(), tl.len()) * tl.len();
+    // 层内单值输出形镜像 parse variant；两值层逐轴。
+    let layer_out = |f: &zero_css_parser::values::BackgroundSizeValue,
+                     tv: &zero_css_parser::values::BackgroundSizeValue|
+     -> Option<String> {
+        use zero_css_parser::values::{BackgroundSizeValue as B, BgSizeComponent};
+        let num =
+            |a: f32, b: f32, unit: &str| format!("{}{}", format_interp_num(lerp(a as f64, b as f64, t).max(0.0)), unit);
+        let axis = |fa: &BgSizeComponent, ta: &BgSizeComponent| -> Option<String> {
+            match (fa, ta) {
+                (BgSizeComponent::Auto, BgSizeComponent::Auto) => Some("auto".to_string()),
+                (BgSizeComponent::Length(a), BgSizeComponent::Length(b)) => Some(num(*a, *b, "px")),
+                (BgSizeComponent::Percent(a), BgSizeComponent::Percent(b)) => Some(num(*a, *b, "%")),
+                _ => None,
+            }
+        };
+        match (f, tv) {
+            (B::Cover, B::Cover) => Some("cover".to_string()),
+            (B::Contain, B::Contain) => Some("contain".to_string()),
+            (B::Auto, B::Auto) => Some("auto".to_string()),
+            (B::Length(a), B::Length(b)) => Some(num(*a, *b, "px")),
+            (B::Percent(a), B::Percent(b)) => Some(num(*a, *b, "%")),
+            (B::TwoValue(fw, fh), B::TwoValue(tw, th)) => Some(format!("{} {}", axis(fw, tw)?, axis(fh, th)?)),
+            _ => None,
+        }
+    };
+    let out: Vec<String> = (0..n)
+        .map(|i| layer_out(&fl[i % fl.len()], &tl[i % tl.len()]).ok_or(()))
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    Some(out.join(", "))
+}
+
 /// offset-rotate 端点 deg 等价分类（刀 MOTION-1 插值面）：
 /// `Some((关键词类, deg))`——关键词类 true＝auto/reverse/复合形（reverse ≡
 /// deg+180 折叠、纯 reverse ≡ 180deg、canonical 词恒 auto——css-motion-1
@@ -8185,6 +8252,18 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
             }
         }
         "transform-origin" | "box-shadow" => {
+            let _ =
+                zero_style_system::property::apply_advanced::apply_advanced_property_value(style, name, value, None);
+        }
+        // 刀 k38388 slice-2：background-size 写达臂——委托 apply_advanced 多层
+        // `<bg-size>#` 文法裁决单点（parse_background_size_list 臂 R2311）。
+        // 此前无臂＝tick 产物走 `_ => {}` 静默丢弃 → canonicalize apply+串化
+        // 往返 ser1==ser0 恒 None → 三咨询通道 gCS 恒回落级联静态值
+        //（bg-size-interpolation 264F：CT got 恒 inline 终值、CA/WA got 恒
+        // 静态底值 10px 10px，ZW-BOUNDARY-Q raw 插值串正确产出直证写达死点；
+        // transform 族/perspective 族臂同契约，拒收槽位不动宁缺勿错）。
+        // <https://drafts.csswg.org/css-backgrounds-3/#background-size>
+        "background-size" => {
             let _ =
                 zero_style_system::property::apply_advanced::apply_advanced_property_value(style, name, value, None);
         }
