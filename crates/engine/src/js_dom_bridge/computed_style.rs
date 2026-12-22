@@ -2490,6 +2490,8 @@ fn appearance_to_css(a: &AppearanceComputedValue) -> String {
         AppearanceComputedValue::SquareButton => "square-button",
         AppearanceComputedValue::Textarea => "textarea",
         AppearanceComputedValue::Textfield => "textfield",
+        // HTML § customizable select：base appearance 关键字 gCS echo（支持检测门）。
+        AppearanceComputedValue::BaseSelect => "base-select",
     }
     .to_string()
 }

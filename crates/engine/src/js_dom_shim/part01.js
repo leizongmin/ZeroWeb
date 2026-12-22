@@ -22748,6 +22748,59 @@
   // 丢弃，仅逼布局发生（css-grid/grid-with-content-dynamic-display-001 line 43 即此
   // 模式，紧接 line 47 的 `display:block` 视觉 mutation 才是测试目的）。
   // 本全局缺失 → 调用抛 ReferenceError **中断整个脚本**，使其后的 DOM mutation 全丢
+  // 刀k505（wptfyi-html，2026-12-22）：innerHTML/insertAdjacentHTML 解析产物唯一
+  // selector 派生（gCS/gBCR/getClientRects 读面共享）。pending plain wrapper
+  //（_zwMEl 产物，gEBI/qSA/firstElementChild 返回面）无 __zwSelector/__zwHandle/
+  // __zwMatRef 三章——sel/handle 双宿主通道全落空（gCS 全属性 ''，gBCR 恒零盒；
+  // zz-k505-diag v2/v4 探针实证：宿主级联与布局管线对动态插入元素本身完好——
+  // 派生 sel 直呼两通道均返真值，唯 shim 身份路由缺）。派生两形：id 形
+  //（CSS.escape + qSA 唯一性验证，k436 同约束）优先；结构形（祖先链
+  // tag:nth-of-type(n) 爬升至根 + qSA 唯一性整体验证）次之。全失（detached/
+  // 文档外克隆/同形多候选）返 null 落各消费端旧回落。只服务**读面**——写面
+  //（style/attr/事件寻址）不接：陈旧派生 sel 在树重排后可唯一命中**错误节点**，
+  // 读错值只输假账、写错目标属静默腐蚀。每次调用现派生（不缓存不盖章回
+  // wrapper——pending 视图跨 mutation 不保形，缓存即陈旧；__zwSelector 可枚举
+  // 章是静态枚举身份契约，动态盖章改变下游路由面）。
+  globalThis.__zwK505DeriveSel = function (elt) {
+    try {
+      if (!elt || elt.nodeType !== 1) return null;
+      if (typeof elt.id === 'string' && elt.id
+          && globalThis.CSS && typeof globalThis.CSS.escape === 'function') {
+        var _k505esc = globalThis.CSS.escape(elt.id);
+        if (_k505esc) {
+          var _k505wire = '#' + _k505esc;
+          if (globalThis.document.querySelectorAll(_k505wire).length === 1) return _k505wire;
+        }
+      }
+      var _k505segs = [];
+      var _k505cur = elt;
+      for (var _k505g = 0; _k505cur && _k505g < 64; _k505g++) {
+        var _k505pn = null;
+        try { _k505pn = _k505cur.parentNode; } catch (_eK505pn) { return null; }
+        var _k505tag = '';
+        try { _k505tag = String(_k505cur.tagName || '').toLowerCase(); } catch (_eK505tg) { return null; }
+        if (!_k505tag) return null;
+        var _k505nth = 1;
+        var _k505sib = null;
+        try { _k505sib = _k505pn ? _k505pn.firstElementChild : null; } catch (_eK505fe) { return null; }
+        while (_k505sib) {
+          try {
+            if (_k505sib === _k505cur) break;
+            if (String(_k505sib.tagName || '').toLowerCase() === _k505tag) _k505nth++;
+          } catch (_eK505sb) { return null; }
+          try { _k505sib = _k505sib.nextElementSibling; } catch (_eK505ns) { return null; }
+        }
+        _k505segs.unshift(_k505tag + ':nth-of-type(' + _k505nth + ')');
+        if (!_k505pn || _k505pn.nodeType === 9 || _k505pn === globalThis.document) break;
+        if (_k505pn.nodeType !== 1) return null; // fragment/shadow 域不在本臂
+        _k505cur = _k505pn;
+      }
+      if (!_k505segs.length) return null;
+      var _k505struct = _k505segs.join(' > ');
+      if (globalThis.document.querySelectorAll(_k505struct).length === 1) return _k505struct;
+    } catch (_eK505dv) {}
+    return null;
+  };
   // `window.getComputedStyle(elt[, pseudo])`：返 CSSStyleDeclaration。高频作 visibility/hidden
   // 检查（`cs.display === 'none'`）与 reflow 触发器。经 host `__zw_get_computed_style(sel, prop)`
   // 返**计算值**（display/position/visibility/opacity 首批；UA 默认 builtin，`<style>` 级联）。
@@ -23061,6 +23114,24 @@
           }
         } catch (_eSa135) { _sa135 = ''; }
         try { return pseudoElt ? __zw_get_computed_style_by_handle(hdl, prop, pseudoElt, _sa135) : __zw_get_computed_style_by_handle(hdl, prop, '', _sa135); } catch (_eHcs) { return ''; }
+      }
+      // 刀k505（wptfyi-html，2026-12-22）：innerHTML/insertAdjacentHTML 解析产物
+      // gCS 第四臂——pending plain wrapper 无三章，上方 sel/handle 两臂全落空＝
+      // 全属性 ''（zz-k505-diag v2 实证：宿主级联管线对动态插入元素完好，唯 shim
+      // 身份路由缺）。派生唯一 selector（id 形/结构形，__zwK505DeriveSel 注）走
+      // sel 宿主通道；派生失败（detached/同形多候选）回落 '' 旧行为。伪元素第二
+      // 参同 sel 通道口径透传。读面专用（写面不接，见 helper 注）。
+      // https://drafts.csswg.org/cssom-1/#dom-window-getcomputedstyle
+      if (!sel && !hdl && elt && elt.nodeType === 1
+          && typeof globalThis.__zwK505DeriveSel === 'function'
+          && typeof __zw_get_computed_style === 'function') {
+        var _k505ds = globalThis.__zwK505DeriveSel(elt);
+        if (_k505ds) {
+          try {
+            return pseudoElt ? __zw_get_computed_style(_k505ds, prop, pseudoElt)
+                             : __zw_get_computed_style(_k505ds, prop);
+          } catch (_eK505gc) { return ''; }
+        }
       }
       return '';
     };

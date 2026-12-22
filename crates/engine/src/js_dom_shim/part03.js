@@ -35178,12 +35178,107 @@
         return _makeDomRect(0, 0, 0, 0);
       }
     } catch (_eK63g) {}
+    // 刀k505（wptfyi-html，2026-12-22）：in-tree 解析产物宿主布局盒——_zwMEl 产物
+    // 无 sel/handle 身份，刀63 以来非 input/textarea 恒零盒（customizable-select
+    // listbox client-rects 全族「box width>0」断言根因）。in-tree 节点经
+    // __zwK505DeriveSel（part01 供给，读面专用注）派生唯一 selector 后走宿主布局
+    // rect（"x,y,w,h" 串，part04 _domRectFromId 同源解析）；detached（DOMParser/
+    // template.content 克隆——派生 sel 对主文档 qSA 落空）保持零盒旧行为。
+    // 刀63 input/textarea 本地盒臂保持在前不受扰（值域几何配对面）。
+    // https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
+    try {
+      if (typeof globalThis.__zwK505DeriveSel === 'function'
+          && typeof __zw_getBoundingClientRect === 'function') {
+        var _k505ds = globalThis.__zwK505DeriveSel(this);
+        if (_k505ds) {
+          var _k505s = String(__zw_getBoundingClientRect(_k505ds) || '');
+          if (_k505s.indexOf(',') >= 0) {
+            var _k505p = _k505s.split(',');
+            var _k505x = +_k505p[0], _k505y = +_k505p[1], _k505w = +_k505p[2], _k505h = +_k505p[3];
+            if (isFinite(_k505x) && isFinite(_k505y) && isFinite(_k505w) && isFinite(_k505h)) {
+              return _makeDomRect(_k505x, _k505y, _k505w, _k505h);
+            }
+          }
+        }
+      }
+    } catch (_eK505gb) {}
     return _makeDomRect(0, 0, 0, 0);
   }
   function _zwMElGetClientRects() {
+    // 刀k505：in-tree 解析产物宿主布局盒单元素列（gBCR 派生 selector 同源口径；
+    // detached/派生失败保持空列旧行为）。headless 单 bounding box 语义同 part04
+    // getClientRects（无 per-line-box，documented）。
+    try {
+      if (typeof globalThis.__zwK505DeriveSel === 'function'
+          && typeof __zw_getBoundingClientRect === 'function') {
+        var _k505ds = globalThis.__zwK505DeriveSel(this);
+        if (_k505ds) {
+          var _k505s = String(__zw_getBoundingClientRect(_k505ds) || '');
+          if (_k505s.indexOf(',') >= 0) {
+            var _k505p = _k505s.split(',');
+            var _k505x = +_k505p[0], _k505y = +_k505p[1], _k505w = +_k505p[2], _k505h = +_k505p[3];
+            if (isFinite(_k505x) && isFinite(_k505y) && isFinite(_k505w) && isFinite(_k505h)
+                && typeof globalThis.__zwMakeDOMRectList === 'function') {
+              return globalThis.__zwMakeDOMRectList([_makeDomRect(_k505x, _k505y, _k505w, _k505h)]);
+            }
+          }
+        }
+      }
+    } catch (_eK505cr) {}
     // k197d：返回类型语义化 DOMRectList（跨单元工厂 globalThis 取——part01 供给）。
     if (typeof globalThis.__zwMakeDOMRectList === 'function') return globalThis.__zwMakeDOMRectList([]);
     return [];
+  }
+  // 刀k505（wptfyi-html，2026-12-22）：in-tree 解析产物 client 几何读面——宿主布局
+  // rect ＋派生 selector 级联 border 值派生（公式与 part04 trap 末段
+  // CLIENTWIDTH-PADBOX 同源）：clientWidth/Height = padding-box（border-box rect 减
+  // 对应两侧 border，floor 0；table/inline-table 豁免——client==offset 口径）；
+  // clientLeft/Top = border-left/top-width（round）。scrollWidth/Height 同 part04
+  // 语义：溢出真值优先（__zw_getScrollOverflowArea，派生 sel 同 identity 口径），
+  // 回落 client 近似（scrolling area 居 padding-box 内——field-sizing-input-number
+  // 「clientWidth==scrollWidth」断言面，双 undefined 空转Pass 须双真值同源收口）。
+  // 级联通道缺失时回落 border-box rect（part04 无 _cwGcs 回落同形）。detached/
+  // 派生失败返 0（CSSOM View 无盒语义，与 gBCR 零盒臂同域）。读面专用（见
+  // __zwK505DeriveSel 注）。
+  // https://drafts.csswg.org/cssom-view/#element-content-box
+  function _zwMElClientRectSlot(prop) {
+    try {
+      if (typeof globalThis.__zwK505DeriveSel !== 'function'
+          || typeof __zw_getBoundingClientRect !== 'function') return 0;
+      var _k505ds = globalThis.__zwK505DeriveSel(this);
+      if (!_k505ds) return 0;
+      var _k505s = String(__zw_getBoundingClientRect(_k505ds) || '');
+      if (_k505s.indexOf(',') < 0) return 0;
+      var _k505p = _k505s.split(',');
+      var _k505w = +_k505p[2], _k505h = +_k505p[3];
+      if (!isFinite(_k505w) || !isFinite(_k505h)) return 0;
+      var _k505isW = prop === 'clientWidth' || prop === 'scrollWidth';
+      if (prop === 'clientLeft' || prop === 'clientTop') {
+        if (typeof __zw_get_computed_style !== 'function') return 0;
+        var _k505bv = parseFloat(__zw_get_computed_style(_k505ds, prop === 'clientLeft' ? 'border-left-width' : 'border-top-width'));
+        return isFinite(_k505bv) ? Math.round(_k505bv) : 0;
+      }
+      // scroll*：溢出真值优先（part04 k217 同构——恒等式 clientWidth==scrollWidth
+      // 断言面双真值同源，勿单侧真值化再造错相）。
+      if (prop === 'scrollWidth' || prop === 'scrollHeight') {
+        if (typeof __zw_getScrollOverflowArea === 'function') {
+          var _k505so = '';
+          try { _k505so = String(__zw_getScrollOverflowArea(_k505ds) || ''); } catch (_eK505so) { _k505so = ''; }
+          if (_k505so.indexOf(',') >= 0) {
+            var _k505sov = parseFloat(_k505so.split(',')[prop === 'scrollWidth' ? 0 : 1]);
+            if (isFinite(_k505sov) && _k505sov > 0) return _k505sov;
+          }
+        }
+      }
+      var _k505box = _k505isW ? _k505w : _k505h;
+      if (typeof __zw_get_computed_style !== 'function') return _k505box | 0;
+      var _k505disp = String(__zw_get_computed_style(_k505ds, 'display') || '');
+      if (_k505disp === 'table' || _k505disp === 'inline-table') return _k505box | 0;
+      var _k505b1 = parseFloat(__zw_get_computed_style(_k505ds, _k505isW ? 'border-left-width' : 'border-top-width'));
+      var _k505b2 = parseFloat(__zw_get_computed_style(_k505ds, _k505isW ? 'border-right-width' : 'border-bottom-width'));
+      var _k505v = _k505box - (isFinite(_k505b1) ? _k505b1 : 0) - (isFinite(_k505b2) ? _k505b2 : 0);
+      return isFinite(_k505v) && _k505v > 0 ? _k505v | 0 : 0;
+    } catch (_eK505cs) { return 0; }
   }
   function _zwMElHasChildNodes() { return this.childNodes.length > 0; }
   function _zwMElContains(other) { return _zwNodeContains(this, other); }
@@ -40106,6 +40201,16 @@
     // is a zero DOMRect rather than a missing method.
     // https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
     node.getBoundingClientRect = _zwMElGetBoundingClientRect;
+    // 刀k505：client 几何读面四 getter（_zwMElClientRectSlot 同源；own 槽遮蔽
+    // 原型 accessor——k463 children/firstElementChild 直落同形）。k463 用
+    // enumerable:true 面——client* IDL 是原型 accessor 非枚举，own 遮蔽保持
+    // enumerable:false 防 for-in/序列化扩散（Object.keys 面语料未钉 own client*）。
+    try { Object.defineProperty(node, 'clientWidth', { get: function () { return _zwMElClientRectSlot.call(node, 'clientWidth'); }, enumerable: false, configurable: true }); } catch (_eK505cw) {}
+    try { Object.defineProperty(node, 'clientHeight', { get: function () { return _zwMElClientRectSlot.call(node, 'clientHeight'); }, enumerable: false, configurable: true }); } catch (_eK505ch) {}
+    try { Object.defineProperty(node, 'clientLeft', { get: function () { return _zwMElClientRectSlot.call(node, 'clientLeft'); }, enumerable: false, configurable: true }); } catch (_eK505cl) {}
+    try { Object.defineProperty(node, 'clientTop', { get: function () { return _zwMElClientRectSlot.call(node, 'clientTop'); }, enumerable: false, configurable: true }); } catch (_eK505ct) {}
+    try { Object.defineProperty(node, 'scrollWidth', { get: function () { return _zwMElClientRectSlot.call(node, 'scrollWidth'); }, enumerable: false, configurable: true }); } catch (_eK505sw) {}
+    try { Object.defineProperty(node, 'scrollHeight', { get: function () { return _zwMElClientRectSlot.call(node, 'scrollHeight'); }, enumerable: false, configurable: true }); } catch (_eK505sh) {}
     node.getClientRects = _zwMElGetClientRects;
     // R3019：hasChildNodes（DOMPurify _sanitizeElements mXSS 检查调 currentNode.hasChildNodes()）。
     node.hasChildNodes = _zwMElHasChildNodes;

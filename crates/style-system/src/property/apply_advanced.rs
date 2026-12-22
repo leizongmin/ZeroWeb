@@ -2857,6 +2857,7 @@ pub fn apply_advanced_property_value(
                     zero_css_parser::values::AppearanceValue::SquareButton => AppearanceComputedValue::SquareButton,
                     zero_css_parser::values::AppearanceValue::Textarea => AppearanceComputedValue::Textarea,
                     zero_css_parser::values::AppearanceValue::Textfield => AppearanceComputedValue::Textfield,
+                    zero_css_parser::values::AppearanceValue::BaseSelect => AppearanceComputedValue::BaseSelect,
                 };
                 return true;
             }

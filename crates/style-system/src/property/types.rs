@@ -1435,6 +1435,10 @@ pub enum AppearanceComputedValue {
     Textarea,
     /// textfield。
     Textfield,
+    /// base-select（HTML § customizable select——select 元素 base appearance 关键字；
+    /// 解析/supports/gCS echo 面，渲染按 auto 别名）。
+    /// https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element
+    BaseSelect,
 }
 
 /// CSS accent-color 属性值。

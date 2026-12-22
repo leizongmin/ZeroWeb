@@ -365,6 +365,11 @@ pub enum AppearanceValue {
     Textarea,
     /// textfield。
     Textfield,
+    /// base-select（HTML § customizable select：select 元素 base appearance 关键字，
+    /// 页面支持检测门 `CSS.supports`/gCS echo 前置依赖——client-rects/computed-style
+    /// 族整页同根）。渲染侧按 auto 别名早退（engine 无独立 base 外观绘制消费者）。
+    /// https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element
+    BaseSelect,
 }
 
 /// 解析 CSS appearance 属性值。
@@ -386,6 +391,7 @@ pub fn parse_appearance(value: &str) -> Option<AppearanceValue> {
         "square-button" => Some(AppearanceValue::SquareButton),
         "textarea" => Some(AppearanceValue::Textarea),
         "textfield" => Some(AppearanceValue::Textfield),
+        "base-select" => Some(AppearanceValue::BaseSelect),
         _ => None,
     }
 }

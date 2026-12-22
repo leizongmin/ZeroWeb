@@ -394,6 +394,18 @@ fn test_parse_appearance_widgets() {
     assert_eq!(parse_appearance("textfield"), Some(AppearanceValue::Textfield));
 }
 
+// 刀k505（wptfyi-html）：base appearance 关键字——HTML §customizable select 的
+// base-select 解析门（select-listbox-option-optgroup-client-rects 等页支持检测
+// `getComputedStyle(select).appearance === 'base-select'` 断言面）。
+// https://html.spec.whatwg.org/multipage/form-elements.html#customizable-select
+#[test]
+fn test_parse_appearance_base_select() {
+    assert_eq!(parse_appearance("base-select"), Some(AppearanceValue::BaseSelect));
+    assert_eq!(parse_appearance("BASE-SELECT"), Some(AppearanceValue::BaseSelect));
+    assert_eq!(parse_appearance("base-select-x"), None);
+    assert_eq!(parse_appearance("base"), None);
+}
+
 #[test]
 fn test_parse_appearance_case_insensitive() {
     assert_eq!(parse_appearance("NONE"), Some(AppearanceValue::None));
