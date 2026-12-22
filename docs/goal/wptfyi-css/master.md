@@ -13,6 +13,13 @@
 - **修复刀 k38404**（认领 `.acceptance/wptfyi-css/k38403/CLAIM-k38404.md`）：taffy-local grid baseline 参与实现——item 首基线提取＋同轨道 baseline 组共享＋本征轨道尺寸 baseline 偏移贡献（css-align-3 baseline participation／css-grid-1 item alignment 交互）＋align-self:baseline 对位；首期 row grid itemsBaseline 主面（intrinsic-size 001-006＋shim＋flex 页 ~250F 潜力），writing-mode 混合/fieldset 特例分期。对照注记：k38394 RL 镜像刀已在 baseline-affects-intrinsic-size 翻 4+4（vrl 面部分通路），非全量缺位。
 - 撞号仲裁注记（第三演）：本刀初认 k38402，k38401 流收账 fc5169bec（02:45:04 推送）先手声明「下刀 k38402＝transform 插值族」——本刀 fetch 滞后未及见；按 pushed 史让号，目录/脚本/哨兵全量更名 k38403（首跑 2 分钟弃置），CLAIM 附全记。上轮 CONTINUE 线声明的 background computed 通路刀（+4-6P）按 P0 <20P 暂停线不入刀，残差留 k38400 收账条。
 
+**2026-12-23 03:5x · 刀 k38405 收账＝compositing 膜勘形定谳（无码面，k38402 现成 census 复用）＝13 页 1,094 子测 839P/255F 七膜＝下刀 k38406 compose 数值/投影修 140F（transform_compose.rs 单模块）**
+
+- 勘形（证据 `.acceptance/wptfyi-css/k38405/`，数据源=k38402 census JSON 后口径，无需重跑）：composition 页集 13 页 255F 七膜分桶——**A2 矩阵数值 61F**（transform-rotate-composition 89F 主源，同轴 rotateX add 端点角度算术错 expected cos50° got cos36°）＋**E2 rotate 属性数值 47F**（add 端点 quat 积未做，270⊕90 应折叠恒等再插值、got 角度直加 295°）＋**B translate 属性槽 36F**（3 槽折叠/none 端点缺失）＋**A 2D 投影序列化 31F＋X 反向投影 26F**（同根镜像：compose 输出端 3D→2D 投影判别缺失且条件错方向）＋**C matrix3d 合并 28F**（4×4 分解域挂账，k38402 站账同源）＋**F persp-origin 关键字槽 14F**＋**G accumulate 数值 8F**（perspective 倒数和微差）。
+- compose 通路现状：`transform_compose.rs`（1,240 行，刀 k38359）已含 transform/rotate/scale/translate/perspective/perspective-origin 六属性 add/accumulate 臂＋mat2 分解/quat 积/列表合并——255F 全为实现缺口非臂缺失，与 k38402 lerp_matrix（插值通路）独立。
+- **下刀 k38406＝膜① compose 数值/投影修（140F：A2 61＋A 31＋X 26＋F 14＋G 8）**：`crates/engine/src/animation/transform_compose.rs` 单模块——输出端 2D 投影判别（A+X 同根两向）＋同轴 add 端点算术（A2，solo 探针先定 t 域/合成序）＋persp-origin 槽化（F）＋perspective 倒数和（G）。膜② rotate compose_axis_angle 51F、膜③ translate 槽 36F 后续；C 28F 挂账。k38402 收割面（skew/rotate 2D 合成 20F）在 A2/E2 修后同臂扩面。
+
+
 **2026-12-23 03:2x · 刀 k38402 收账＝transform 2D 矩阵 Gram-Schmidt 分解插值（lerp_matrix 重写：R(θ)·Shear(sh)·S 参数化，删残差恒等守卫）＝css-transforms 全池 112 页 5,531 子测 4,199P→4,285P，F2P=86 P2F=0 键集恒定＝005 页 66＋skew-composition 15＋rotate-composition 5＝commit 93869c1c5**
 
 - 修面（单文件 `crates/engine/src/animation/transform_interp.rs` +86/−70）：lerp_matrix 从「规范 unmatrix＋残差恒等守卫」重写为 **Gram-Schmidt 列分解**（css-transforms-1 §13.2 #decomposing-a-2d-matrix＋Chromium/Skia 4×4 分解 2D 投影）：θ 从列1 (a,b) 读（shear 不污染列1），列2 去旋转后 (sh·k, k) 形提 shear，参数化 M = R(θ)·Shear(sh)·S(sx, sy)，五分量 lerp 后按列主序重组（c = sy·(sh·cs−sn)、d = sy·(sh·sn+cs)）。旧守卫把「残差恒等」当分解前提，含 shear/非均匀 scale 的矩阵对（005 页 `matrix(1,0,0,7)↔matrix(7,0,1,1)` 族）全被拒离散跳端点；sh=0 严格退化为旧公式（纯 rotate/scale/translate 对零漂移，solo 全 Pass 对零移动实证）；非可逆/秩退化（列2∥列1）维持 None 离散。unrotate_rows 成为孤立代码删除；flip 分支（det<0 镜像翻小点积轴）与角度预处理（0→360、最短路径、双端 flip 补偿 sh 不动）保留。
