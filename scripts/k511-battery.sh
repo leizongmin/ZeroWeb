@@ -45,8 +45,18 @@ LOG() { echo "[k511 $(date '+%T')] $*" >> "$EV/battery.log"; }
 BIN_A=$(md5sum "$WT_A/$RUNNER" | cut -c1-8)
 BIN_B=$(md5sum "$WT_B/$RUNNER" | cut -c1-8)
 [ "$BIN_A" != "$BIN_B" ] || { LOG "ABORT bins-identical $BIN_A"; exit 6; }
-cp "$WT_A/$RUNNER" "$EV/freeze/bin-armA-$BIN_A" || { LOG 'ABORT freeze-A'; exit 6; }
-cp "$WT_B/$RUNNER" "$EV/freeze/bin-armB-$BIN_B" || { LOG 'ABORT freeze-B'; exit 6; }
+# 冻结件幂等守卫：同 md5 冻结件已存在则跳过 cp——重发/接管重跑撞「冻结 bin 正被
+# 本链前腿执行」的 ETXTBSY（12:48 ABORT freeze-A 实证），且避免覆盖在跑腿的执行件。
+if [ -e "$EV/freeze/bin-armA-$BIN_A" ]; then
+  [ "$(md5sum "$EV/freeze/bin-armA-$BIN_A" | cut -c1-8)" = "$BIN_A" ] || { LOG 'ABORT freeze-A-corrupt'; exit 6; }
+else
+  cp "$WT_A/$RUNNER" "$EV/freeze/bin-armA-$BIN_A" || { LOG 'ABORT freeze-A'; exit 6; }
+fi
+if [ -e "$EV/freeze/bin-armB-$BIN_B" ]; then
+  [ "$(md5sum "$EV/freeze/bin-armB-$BIN_B" | cut -c1-8)" = "$BIN_B" ] || { LOG 'ABORT freeze-B-corrupt'; exit 6; }
+else
+  cp "$WT_B/$RUNNER" "$EV/freeze/bin-armB-$BIN_B" || { LOG 'ABORT freeze-B'; exit 6; }
+fi
 # 刀面 marker 门（D1 _k511depth、D2 _k511dep——token 按刀面实落变量命名）
 MD1=$(grep -ac '_k511depth' "$WT_B/$SHIM/part15c-dpu.js" || true)
 MD2=$(grep -ac '_k511dep' "$WT_B/$SHIM/part15-positional.js" || true)
