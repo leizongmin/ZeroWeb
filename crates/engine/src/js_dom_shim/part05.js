@@ -26779,8 +26779,19 @@
     }
     // 刀k38390：opRect 身份拉真（_zwOffsetGcs 同病）——walk 返的 wrapper sel 出自
     // 排除视图，rect 通道活语义（改名后旧 #id miss）→ 不拉真恒回退文档绝对值。
+    // 刀k38404 勘形订正：rect 通道视图语义随 drain 态劈叉——同 turn（未 drain）读
+    // 走排除视图（旧 `#旧id` 可解析且映射同 NodeId，rawOld=418,55,134,350 实证），
+    // 现值 sel `#新id` 反恒空（rawNew='' 实证）；drain 后反转（k38390 驱动案）。
+    // 修＝双臂读：先拉真 sel（k38390 语义），miss 回落原 sel（同 turn 窗），
+    // 再 miss 回落 handle/k214 身份臂；全 miss 才 viewport 回落。
     var _opSelRk = _zwOffsetRekey(opWrap.__zwSelector || null);
     var opRect = _zwLayoutRectTrap(_opSelRk, opWrap.__zwHandle || null);
+    if (!opRect && opWrap.__zwSelector && _opSelRk !== opWrap.__zwSelector) {
+      opRect = _zwLayoutRectTrap(opWrap.__zwSelector, opWrap.__zwHandle || null);
+    }
+    if (!opRect && opWrap.__zwHandle) {
+      opRect = _zwLayoutRectTrap(null, opWrap.__zwHandle);
+    }
     if (!opRect) return axis === 'left' ? r.x : r.y;
     var opBorder = parseFloat(_zwOffsetGcs(opWrap.__zwSelector || null, opWrap.__zwHandle || null, axis === 'left' ? 'border-left-width' : 'border-top-width'));
     if (!isFinite(opBorder)) opBorder = 0;
