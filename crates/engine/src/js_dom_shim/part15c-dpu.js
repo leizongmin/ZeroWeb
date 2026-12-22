@@ -281,17 +281,30 @@
       var endIdx = -1;
       var endRef = null;
       if (kids && kids.length) {
+        // 刀k511：region end 界定栈式化（template-for multiple-cases 四族 72 脸
+        // 语义刀）——end 一律关栈顶不看名（语料 Interleaved(a)/(b) 同 placeholder
+        // 约束对：`<?end name="a">` 不关同名 region-a 而关栈顶 region）；start 形
+        // PI 任何名含空名（bare `<?start>`）压栈。单层场景 depth 首减零 end＝旧
+        // 「线性首扫」逐点重合（现绿形零回归：Interleaved(b)/Nested-inner/
+        // Simple/tail 族）；行为变化域＝嵌套/交错红域本体。marker 形 point 无
+        // region 不压栈。unclosed＝扫尽无 depth-0 end（endIdx=-1，下游延伸臂
+        // 不变）。
+        // https://github.com/WICG/declarative-partial-updates
+        var _k511depth = 1; // start 自身占一层
         for (var i = idx + 1; i < kids.length; i++) {
           var kn = kids[i];
+          var knT = '';
           if (kn.nodeType === 7) {
-            var et = '';
-            try { et = String(kn.target || ''); } catch (_eDpuEt) { et = ''; }
-            if (et === 'end') { endIdx = i; endRef = kn; break; }
-            continue;
+            try { knT = String(kn.target || ''); } catch (_eDpuKt) { knT = ''; }
+          } else {
+            var knDg = _dpuDegradedPi(kn);
+            if (knDg) knT = knDg.target;
           }
-          var ed = null;
-          try { ed = kn.data; } catch (_eDpuEd) { ed = null; }
-          if (kn.nodeType === 8 && _dpuIsDegradedEnd(ed)) { endIdx = i; endRef = kn; break; }
+          if (knT === 'start') { _k511depth++; continue; }
+          if (knT === 'end') {
+            _k511depth--;
+            if (_k511depth === 0) { endIdx = i; endRef = kn; break; }
+          }
         }
       }
       pending = { kind: 'region', pi: nd, parent: parent, idx: idx, endIdx: endIdx, endRef: endRef };

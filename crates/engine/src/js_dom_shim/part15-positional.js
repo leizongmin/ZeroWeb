@@ -2042,12 +2042,21 @@
             var endIF = -1;
             var endRF = null;
             if (tF === 'start') {
+              // 刀k511：stream 面界定栈式化（part15c-dpu `_dpuFindTarget` D1 同款
+              // 语义——end 一律关栈顶不看名；start 形任何名含空名压栈；单层场景
+              // ＝旧「线性首扫」逐点重合零回归）。unclosed endIF=-1 延伸臂不变。
+              // https://github.com/WICG/declarative-partial-updates
+              var _k511dep = 1;
               for (var siF = kiF + 1; siF < kidsF.length; siF++) {
                 var snF = kidsF[siF];
-                if (!snF) continue;
+                if (!snF || snF.nodeType !== 7) continue;
                 var stF = '';
                 try { stF = String(snF.target || ''); } catch (_eFmE) { stF = ''; }
-                if (snF.nodeType === 7 && stF === 'end') { endIF = siF; endRF = snF; break; }
+                if (stF === 'start') { _k511dep++; continue; }
+                if (stF === 'end') {
+                  _k511dep--;
+                  if (_k511dep === 0) { endIF = siF; endRF = snF; break; }
+                }
               }
             }
             return { kind: (tF === 'marker') ? 'point' : 'region', pi: knF, parent: curF.nd,
