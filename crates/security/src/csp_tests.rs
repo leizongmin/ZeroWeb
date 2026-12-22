@@ -75,6 +75,28 @@ fn test_is_resource_allowed_wildcard_domain() {
     assert!(!csp.is_resource_allowed("script", "https://notexample.com/script.js", None));
 }
 
+#[test]
+fn test_is_resource_allowed_wildcard_domain_port_imgwild() {
+    // 刀imgwild：`*.domain:port` 形此前整串进 host suffix 判定（`.wpt.test:8000`
+    // 后缀永真假）恒不匹配——port-part 按 CSP3 §match-request-to-source-list
+    // 单独比对（数字串相等 / `*` 通配 / URL 缺省端口按 scheme 默认补齐）。
+    // 语料判据页：img-src/img-src-host-partial-wildcard-allowed.sub.html
+    //（`img-src *.{{host}}:{{ports[http][0]}}`）。
+    // https://www.w3.org/TR/CSP3/#match-host-part
+    let csp = ContentSecurityPolicy::parse("img-src *.wpt.test:8000");
+    assert!(csp.is_image_allowed("http://www.wpt.test:8000/support/pass.png", None));
+    assert!(csp.is_image_allowed("http://www1.wpt.test:8000/support/pass.png", None));
+    assert!(!csp.is_image_allowed("http://www.wpt.test:8080/support/pass.png", None));
+    assert!(!csp.is_image_allowed("http://notwpt.test:8000/support/pass.png", None));
+    // URL 缺省端口按 scheme 默认端口补齐：:80 端口源值匹配无端口 http URL。
+    let csp = ContentSecurityPolicy::parse("img-src *.wpt.test:80");
+    assert!(csp.is_image_allowed("http://www.wpt.test/support/pass.png", None));
+    assert!(!csp.is_image_allowed("https://www.wpt.test/support/pass.png", None));
+    // `:*` 通配任意端口。
+    let csp = ContentSecurityPolicy::parse("img-src *.wpt.test:*");
+    assert!(csp.is_image_allowed("http://www.wpt.test:9443/support/pass.png", None));
+}
+
 /// R3342：CSP 源表达式须按主机名精确/通配符匹配，禁止纯字符串前缀匹配。
 ///
 /// 修复前 `check_source_list` 用 `url.starts_with(value)` 做前缀匹配——攻击者注册

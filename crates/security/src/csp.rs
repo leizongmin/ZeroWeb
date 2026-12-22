@@ -572,14 +572,43 @@ impl ContentSecurityPolicy {
 
     /// 安全的通配符域名匹配。
     ///
-    /// `*.example.com` 应匹配 `sub.example.com`，但不匹配 `notexample.com`。
+    /// `*.example.com` 应匹配 `sub.example.com`，但不匹配 `notexample.com`；尾随
+    /// `:port` 按 CSP3 §match-request-to-source-list port-part 单独比对（刀imgwild
+    /// ——此前 `*.wpt.test:8000` 整串进 suffix 判定恒不匹配）。
+    /// https://www.w3.org/TR/CSP3/#match-host-part
     fn wildcard_domain_matches(domain: &str, url: &str) -> bool {
+        // domain[:port] 切分——reg-name 不含 ':'（CSP3 host-part 通配仅匹配 reg-name）。
+        let (domain, expr_port) = match domain.rsplit_once(':') {
+            Some((d, p)) => (d, Some(p)),
+            None => (domain, None),
+        };
         // 从 URL 中提取主机名
         let host = Self::extract_host(url);
         let Some(host) = host else { return false };
 
         // host 必须以 "." + domain 结尾，或等于 domain（"*." 不包括根域名本身）
-        host.ends_with(&format!(".{domain}"))
+        if !host.ends_with(&format!(".{domain}")) {
+            return false;
+        }
+        match expr_port {
+            None => true,
+            Some("*") => true,
+            Some(port) => Self::port_part_matches(url, port),
+        }
+    }
+
+    /// URL 端口与源表达式数字端口比对（CSP3 §match-request-to-source-list
+    /// port-part）：URL 缺省端口按 scheme 默认端口补齐后串相等。
+    /// https://www.w3.org/TR/CSP3/#match-request-to-source-list
+    fn port_part_matches(url: &str, port: &str) -> bool {
+        match Self::split_url_origin(url) {
+            Some((_, _, Some(url_port))) => url_port == port,
+            Some((scheme, _, None)) => {
+                let default = if scheme == "https" { "443" } else { "80" };
+                default == port
+            }
+            None => false,
+        }
     }
 
     /// 从 URL 字符串提取主机名部分。

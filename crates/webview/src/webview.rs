@@ -508,6 +508,19 @@ struct PendingCspStyleViolation {
     status_code: u16,
 }
 
+/// security-hardening M2-s2：被 CSP 阻止的 markup img（刀imgwild 起携违规面字段
+/// ——SPV 随 error 事件同点派发）。blockedURI 按 report violation 语义：非
+/// http(s) scheme 上报 scheme 名（CSP2/3 §report violation，Chrome 对齐
+/// `data`），http(s) 保留完整 URL（icon-blocked / img-src-targeting 判据
+/// `blockedURI.endsWith('/support/fail.png')`）。
+struct PendingCspImgBlock {
+    /// 绝对 URL（error 事件按 src 定位 img 元素）。
+    url: String,
+    effective_directive: String,
+    blocked_uri: String,
+    original_policy: String,
+}
+
 /// t8k：webview 进程内 WS 宿主的 connect-src 门（security-hardening M2-s5 同位——
 /// fetch/XHR/beacon/eventsource 统一桥后的第四 connect-src 消费者；csp.rs
 /// `is_connect_allowed` 已覆盖 ws/wss scheme）。拒绝 → violation 入共享队列（run 尾
@@ -753,10 +766,12 @@ pub struct WebView {
     click_streak_count: u32,
     /// 当前文档页面脚本是否已经执行。
     page_scripts_initialized: bool,
-    /// security-hardening M2-s2：被 CSP 阻止的 markup img 绝对 URL 队列——fetch 阶段
+    /// security-hardening M2-s2：被 CSP 阻止的 markup img 队列——fetch 阶段
     /// （load_html）sandbox 未装且页面 listener 未注册，error 事件延后到
-    /// run_page_scripts 起点（shim 就绪后）统一派发。
-    pending_csp_img_blocks: Vec<String>,
+    /// run_page_scripts 起点（shim 就绪后）统一派发；刀imgwild 起随附违规面字段
+    /// （SPV 事件同点派发——report-blocked-data-uri / icon-blocked /
+    /// img-src-targeting 判据）。
+    pending_csp_img_blocks: Vec<PendingCspImgBlock>,
     /// security-hardening M2-s3：被 CSP 阻止的 style 面（inline `<style>` / 外链
     /// stylesheet）violation 队列——元素站派发需 shim 就绪 + 页面 listener 注册，
     /// 延后到 run_page_scripts 页面脚本之后统一派发。
@@ -2230,8 +2245,8 @@ impl WebView {
         for src in &all_urls {
             // security-hardening M2-s2：markup img CSP 检查点（img-src/default-src 源
             // 匹配，data: URI 原样受检）。被阻止 src 不 fetch/不入缓存；error 事件在
-            // run_page_scripts 起点统一派发（此时 sandbox/shim 就绪）。fetch 阶段页面
-            // listener 未注册——violation 事件面挂账 M2-s3（运行时 img src-set 钩子）。
+            // run_page_scripts 起点统一派发（此时 sandbox/shim 就绪）。刀imgwild：
+            // SPV 同点派发（违规面字段随队列携带；listener 页面脚本注册后可达）。
             if self.config.csp_enforcement && self.security_context.has_document_csp() {
                 let check_url = if src.starts_with("data:") {
                     (*src).clone()
@@ -2242,8 +2257,24 @@ impl WebView {
                         .unwrap_or_else(|| (*src).clone())
                 };
 
-                if self.security_context.check_image(&check_url).is_some() {
-                    self.pending_csp_img_blocks.push(check_url);
+                if let Some(violation) = self.security_context.check_image(&check_url) {
+                    let blocked_uri = if check_url.starts_with("data:")
+                        || check_url.starts_with("blob:")
+                        || check_url.starts_with("filesystem:")
+                    {
+                        check_url.split(':').next().unwrap_or("").to_string()
+                    } else {
+                        // 报告 URL = 请求 URL（无 fragment——CSS `filter: url(f.svg#bar)`
+                        // 引用形资源 URL 剥元素 id fragment，css-filter-blocked 判据
+                        // `blockedURI.endsWith("filter.svg")`；query 属请求 URL 保留）。
+                        check_url.split('#').next().unwrap_or("").to_string()
+                    };
+                    self.pending_csp_img_blocks.push(PendingCspImgBlock {
+                        url: check_url,
+                        effective_directive: violation.effective_directive,
+                        blocked_uri,
+                        original_policy: violation.original_policy,
+                    });
                     continue;
                 }
             }
@@ -7399,8 +7430,25 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                 .js_sandbox
                 .as_mut()
                 .ok_or_else(|| WebViewError::Script("no js sandbox".to_string()))?;
-            for url in &csp_img_blocks {
-                let _ = sandbox.execute(&script_dispatch_img_event(url, "error"));
+            let doc_uri = self.current_url.clone().unwrap_or_else(|| "about:blank".to_string());
+            for block in &csp_img_blocks {
+                let _ = sandbox.execute(&script_dispatch_img_event(&block.url, "error"));
+                // 刀imgwild：SPV document 站同点派发（静态 markup img 此前只有 error
+                // 事件——report-blocked-data-uri 断言 violatedDirective、icon-blocked /
+                // img-src-targeting / none-blocks-css-background-image 断言 target
+                // document + blockedURI）；位置面静态 markup 无脚本帧 → 0/None（同
+                // style/connect 排水侧 document 站形）。
+                let _ = sandbox.execute(&script_dispatch_securitypolicyviolation(
+                    usize::MAX,
+                    &doc_uri,
+                    &block.effective_directive,
+                    &block.original_policy,
+                    &block.blocked_uri,
+                    0,
+                    0,
+                    None,
+                    200,
+                ));
             }
         }
         // security-hardening M2-s3/s5：style 面（元素站）+ connect 面（document 站）

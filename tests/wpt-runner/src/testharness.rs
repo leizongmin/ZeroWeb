@@ -7642,6 +7642,18 @@ pub(crate) fn apply_wpt_substitutions_for_page(source: &str, scheme: &str, autho
     let source = if path.ends_with("sri_hash.sub.html") {
         source_owned = source.replace("{{domains[www]}}", "www1.wpt.test");
         source_owned.as_str()
+    } else if path.ends_with("img-src-host-partial-wildcard-allowed.sub.html")
+        || path.ends_with("img-src-port-wildcard-allowed.sub.html")
+    {
+        // 刀imgwild：img-src wildcard 两页 {{domains[www]}} 恢复上游 www.<host>
+        // 子域字面量——port-wildcard 页政策 `img-src http://www.{{host}}:*` 与 img
+        // 源 `{{domains[www]}}` 须同 host 才有 port-part 判别面；partial-wildcard
+        // 页 `*.{{host}}` suffix 判定对裸 host 亦恒假。s116 扁平化 wpt.test＝img
+        // 恒拦（"Image should have loaded" 判例）。host 别名集扩 www.wpt.test
+        // （[strip_wpt_host_prefix] 与图片 fetcher 同批），跨源替换面其余 token 页
+        // 零变化。
+        source_owned = source.replace("{{domains[www]}}", "www.wpt.test");
+        source_owned.as_str()
     } else {
         source
     };
@@ -7857,7 +7869,11 @@ fn wpt_data_image_fetcher(
         // margin 0px 判例；net-api 页无图片源故 :8000 形从未暴露）。带端口形须
         // 先于无端口形 strip。
         let path_part = url
-            .strip_prefix("https://wpt.test:8000")
+            .strip_prefix("https://www.wpt.test:8000")
+            .or_else(|| url.strip_prefix("http://www.wpt.test:8000"))
+            .or_else(|| url.strip_prefix("https://www.wpt.test"))
+            .or_else(|| url.strip_prefix("http://www.wpt.test"))
+            .or_else(|| url.strip_prefix("https://wpt.test:8000"))
             .or_else(|| url.strip_prefix("http://wpt.test:8000"))
             .or_else(|| url.strip_prefix("https://wpt.test"))
             .or_else(|| url.strip_prefix("http://wpt.test"))?;
@@ -8227,7 +8243,8 @@ fn join_css_url_ref(base: &str, reference: &str) -> String {
 }
 
 /// s116：wpt host 别名前缀剥离——`http(s)://<别名>[:port]/<path>` → `/<path>`。
-/// 别名集窄收 wpt.test + www1.wpt.test（referrer 族跨源面实际所需；**www2 不可达
+/// 别名集窄收 wpt.test + www1.wpt.test + www.wpt.test（referrer 族跨源面与刀imgwild
+/// img-src wildcard 两页 `{{domains[www]}}` 恢复子域字面量实际所需；**www2 不可达
 /// 保持**——dynamic-imports-fetch-error "cross-origin without CORS" 判据页依赖
 /// www2 导入必败，放行即 P→F；CORS 语义/cookies 基建另立后同批放行）。端口段只
 /// 要求纯数字（替换端口值），路径解析不消费端口。同树按 path 解析——跨源语义
@@ -8241,7 +8258,7 @@ fn strip_wpt_host_prefix(src: &str) -> Option<String> {
     let slash = rest.find('/')?;
     let authority = &rest[..slash];
     let host = authority.split(':').next().unwrap_or(authority);
-    matches!(host, "wpt.test" | "www1.wpt.test").then(|| rest[slash..].to_string())
+    matches!(host, "wpt.test" | "www1.wpt.test" | "www.wpt.test").then(|| rest[slash..].to_string())
 }
 
 /// s267：serve-custom-response.py 端点 stash（上游 wptserve handler 不在语料——
