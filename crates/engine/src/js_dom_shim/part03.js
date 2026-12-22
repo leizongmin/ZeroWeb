@@ -9101,6 +9101,60 @@
       // 面的 origin 净化见 _zwReportFetchedScriptError（muted errors）。
       // https://html.spec.whatwg.org/multipage/scripting.html#fetch-a-classic-script
       // https://html.spec.whatwg.org/multipage/webappapis.html#muted-errors
+      // 刀cspwild（wptfyi-network script-src 分片）：data:/blob: 动态 classic 臂
+      // CSP script-src-elem 检查（fetch 发起前）——shim fetch scheme dispatch 对
+      // data:/blob: in-shim 直解（_zwFetchSchemeDispatch {response} 路由），不经
+      // host `__zw_fetch` 桥的 script 车道 check_script 门：`script-src *` 政策下
+      // data:/blob: 脚本旁路加载执行（wildcards-disallowed 语料 onload 误触发；
+      // CSP3 §6.7.2.2 host 通配不匹配 locally-defined scheme，engine
+      // check_source_list 判定已有——此处补 shim 侧旁路面）。filesystem: 等其余
+      // scheme 落 host 桥既有门，不重复检查。臂首判定（module 臂刀sdprop2 同契
+      // 约）：nonce/parser-inserted/创建者信任快照 → __zwCspScriptSrcCheck；阻断：
+      // SPV setTimeout(0) FIFO 派发＋元素 error（取回失败同通道语义——in-order
+      // entry failed 置位踢队列）；无回调/异常恒放行零路径变化。
+      // https://w3c.github.io/webappsec-csp/#directive-script-src-elem
+      if (/^(data|blob):/i.test(url)
+          && typeof globalThis.__zwCspScriptSrcCheck === 'function') {
+        var _csCsp96 = '1';
+        try {
+          var _csCspN96 = '';
+          try { _csCspN96 = String(el96.getAttribute('nonce') || ''); } catch (_eCsN96) {}
+          _csCsp96 = String(globalThis.__zwCspScriptSrcCheck(
+            _csCspN96, url,
+            el96.__zwCspParserInserted === true ? '1' : '0',
+            el96.__zwCspCreatorTrusted === true ? '1' : '0'
+          ) || '1');
+        } catch (_eCsCsp96) { _csCsp96 = '1'; }
+        if (_csCsp96.charAt(0) === '0') {
+          var _csCspP96 = _csCsp96.split('\u001f');
+          setTimeout(function () {
+            try {
+              var duC96 = '';
+              try { duC96 = String(globalThis.document && globalThis.document.documentURI || ''); } catch (_eDuC96) {}
+              globalThis.__zw_dispatch_securitypolicyviolation({
+                documentURI: duC96,
+                effectiveDirective: _csCspP96[1] || 'script-src-elem',
+                violatedDirective: _csCspP96[1] || 'script-src-elem',
+                originalPolicy: _csCspP96[2] || '',
+                blockedURI: _csCspP96[3] || url,
+                disposition: 'enforce'
+              });
+            } catch (_eCspV96) {}
+          }, 0);
+          if (_faEntry) {
+            _faEntry.ready = true;
+            _faEntry.failed = true;
+            globalThis._zwDrainInOrderScriptQueue();
+          } else {
+            try {
+              el96.dispatchEvent(typeof globalThis.__zwMakeTrustedEvent === 'function'
+                ? globalThis.__zwMakeTrustedEvent('error', {}) : new Event('error'));
+            } catch (_eS96e) {}
+            if (typeof _zwOnRan === 'function') { try { _zwOnRan(); } catch (_eS97cb2) {} }
+          }
+          return true;
+        }
+      }
       _zwClassicScriptChannelDepth++;
       // 刀fetch-metadata：script CORS settings attribute 在场（IDL 反射 null=
       // 缺席；空串 anonymous 态算在场）→ cors 车道窗（Sec-Fetch-Mode cors

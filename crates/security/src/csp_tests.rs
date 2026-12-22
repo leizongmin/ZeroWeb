@@ -714,3 +714,120 @@ fn test_javascript_url_no_directive_allows() {
     let csp = ContentSecurityPolicy::parse("frame-ancestors 'self'");
     assert!(csp.is_javascript_url_allowed(Some("anything")));
 }
+
+// ==== 刀cspwild（2026-12-22）：source-matching 语义三钉面 ====
+// 语料判据页：script-src-wildcards-disallowed / scripthash-base64url-converts-
+// to-base64 / scripthash-case-insensitive / scriptnonce-ignore-unsafeinline /
+// script-src-1_2（`script-src *` 下 inline script 与 attr handler 均须拦）。
+// https://www.w3.org/TR/CSP3/#match-request-to-source-list
+// https://www.w3.org/TR/CSP3/#match-name-to-source-list
+
+#[test]
+fn test_wildcard_not_match_local_scheme_cspwild() {
+    // `*` host 通配不匹配 blob/data/filesystem（CSP3 §6.7.2.2 locally-defined
+    // scheme 例外）；http(s) 照常放行；显式 `data:` scheme-source 仍匹配 data: URL。
+    let csp = ContentSecurityPolicy::parse("script-src 'nonce-nonce' *; connect-src 'self';");
+    assert!(csp.is_resource_allowed("script", "https://wpt.test/support/x.js", None));
+    assert!(!csp.is_resource_allowed("script", "data:application/javascript,", None));
+    assert!(!csp.is_resource_allowed("script", "blob:https://wpt.test/uuid", None));
+    assert!(!csp.is_resource_allowed("script", "filesystem:https://wpt.test/f.js", None));
+    assert!(!csp.is_resource_allowed("script", "BLOB:https://wpt.test/uuid", None));
+    let csp_explicit = ContentSecurityPolicy::parse("script-src * data:");
+    assert!(csp_explicit.is_resource_allowed("script", "data:application/javascript,", None));
+    // 'self' 与 `*` 并存：local scheme 仍拦（wildcard 不放行，'self' 亦不匹配）。
+    let csp_mixed = ContentSecurityPolicy::parse("script-src 'self' *");
+    assert!(!csp_mixed.is_resource_allowed("script", "data:application/javascript,", None));
+}
+
+#[test]
+fn test_hash_source_normalized_match_cspwild() {
+    // §6.6.2.6 hash 归一：base64url 字符折回 base64、ASCII casefold、尾 '=' 忽略。
+    let std_hash = "l0Wxf12cHMZT6UQ2zsQ7AcFSb6Y198d37Ki8zWITecM=";
+    let csp = ContentSecurityPolicy::parse(&format!("script-src 'self' 'sha256-{std_hash}'"));
+    // 入参 base64url 形（'-'/'_'）与去 padding 形均须匹配标准 base64 源。
+    let b64url_form = "l0Wxf12cHMZT6UQ2zsQ7AcFSb6Y198d37Ki8zWITecM";
+    assert!(csp.is_inline_script_allowed(None, Some(b64url_form)));
+    assert!(csp.is_inline_script_allowed(None, Some(std_hash)));
+    // 政策源侧 base64url／大小写变形同样匹配标准入参。
+    let csp_policy_b64url =
+        ContentSecurityPolicy::parse("script-src 'sha256-l0Wxf12cHMZT6UQ2zsQ7AcFSb6Y198d37Ki8zWITecM'");
+    assert!(csp_policy_b64url.is_inline_script_allowed(None, Some(std_hash)));
+    let csp_policy_upper =
+        ContentSecurityPolicy::parse("script-src 'SHA256-L0WXF12CHMZT6UQ2ZSQ7ACFSB6Y198D37KI8ZWITECM='");
+    assert!(csp_policy_upper.is_inline_script_allowed(None, Some(std_hash)));
+    // 不匹配 hash 仍拦（归一不改判异能力）。
+    assert!(!csp.is_inline_script_allowed(None, Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")));
+}
+
+#[test]
+fn test_unsafe_inline_suppressed_by_nonce_or_hash_cspwild() {
+    // §6.6.2.7：nonce/hash 源在场时 'unsafe-inline' 被忽略；`*` 不是 inline 通道。
+    let csp_both = ContentSecurityPolicy::parse(
+        "script-src 'self' 'unsafe-inline' 'nonce-noncynonce' 'nonce-noncy+/nonce=' 'unsafe-inline'",
+    );
+    assert!(csp_both.is_inline_script_allowed(Some("noncynonce"), None));
+    assert!(!csp_both.is_inline_script_allowed(None, None));
+    assert!(!csp_both.is_script_attr_allowed(None, Some("anything")));
+    // hash 在场同样抑 'unsafe-inline'。
+    let std_hash = "l0Wxf12cHMZT6UQ2zsQ7AcFSb6Y198d37Ki8zWITecM=";
+    let csp_hash = ContentSecurityPolicy::parse(&format!("script-src 'unsafe-inline' 'sha256-{std_hash}'"));
+    assert!(csp_hash.is_inline_script_allowed(None, Some(std_hash)));
+    assert!(!csp_hash.is_inline_script_allowed(None, None));
+    // 纯 'unsafe-inline'（无 nonce/hash）保持放行；`*` 不放 inline 与 attr。
+    assert!(ContentSecurityPolicy::parse("script-src 'unsafe-inline'").is_inline_script_allowed(None, None));
+    let csp_star = ContentSecurityPolicy::parse("script-src *;");
+    assert!(!csp_star.is_inline_script_allowed(None, None));
+    assert!(!csp_star.is_script_attr_allowed(None, Some("does-not-matter")));
+    // style 面维持旧形（本刀不触——语料无 style ignore-unsafeinline 驱动页）。
+    // FIXME(compat): style-src 面 nonce 抑 'unsafe-inline' 随语料补齐再收。
+    let csp_style = ContentSecurityPolicy::parse("style-src 'unsafe-inline' 'nonce-x'");
+    assert!(csp_style.is_inline_style_allowed(None, None));
+}
+
+#[test]
+fn test_inline_hash_multi_algorithm_cspwild() {
+    // 刀cspwild-hashalg：静态内联 hash 候选按三算法族并立（CSP3
+    // §source-list-hash-matching；scripthash-case-insensitive 政策 sha256/sha384/
+    // sha512 各源对应不同 script——单 sha256 候选使 sha384/sha512 放行面恒失配）。
+    let body = "\n        alert_assert('PASS (2/6)');\n\n    ";
+    let h256 = style_hash_base64("sha256", body);
+    let h384 = style_hash_base64("sha384", body);
+    let h512 = style_hash_base64("sha512", body);
+    // 各算法源均放行对应算法候选（大小写混合前缀同归一）。
+    for (prefix, digest) in [
+        ("SHA256", h256.as_str()),
+        ("shA384", h384.as_str()),
+        ("Sha512", h512.as_str()),
+    ] {
+        let csp = ContentSecurityPolicy::parse(&format!("script-src 'self' '{prefix}-{digest}' 'nonce-x'"));
+        assert!(
+            csp.is_inline_script_allowed_hashes(None, &[h256.as_str(), h384.as_str(), h512.as_str()]),
+            "{prefix} source must admit matching digest"
+        );
+    }
+    // 候选含政策 hash 即放行（其余候选异值不参与判异）。
+    let csp_mixed = ContentSecurityPolicy::parse(&format!("script-src 'self' 'sha384-{h384}'"));
+    assert!(csp_mixed.is_inline_script_allowed_hashes(None, &[&h256, &h384, &h512]));
+    // 三候选均不匹配仍拦。
+    let csp_other =
+        ContentSecurityPolicy::parse("script-src 'self' 'sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='");
+    assert!(!csp_other.is_inline_script_allowed_hashes(None, &[&h256, &h384, &h512]));
+    // 政策无 nonce 源时元素 nonce 不放行（nonce 仅匹配政策内 'nonce-...' 源）。
+    assert!(!csp_other.is_inline_script_allowed_hashes(Some("x"), &[]));
+    // check_script_hashes（context 层）多候选并集 + 异值仍拦。
+    let mut ctx = crate::context::SecurityContext::new();
+    ctx.set_document_csp(&[format!("script-src 'sha384-{h384}'")]);
+    assert!(
+        ctx.check_script_hashes(None, &[&h256, &h384, &h512], None, true, false)
+            .is_none()
+    );
+    assert!(
+        ctx.check_script_hashes(None, &[&h256, &h512], None, true, false)
+            .is_some()
+    );
+    // strict-dynamic 政策分支候选任一命中放行。
+    let mut ctx_sd = crate::context::SecurityContext::new();
+    ctx_sd.set_document_csp(&[format!("script-src 'strict-dynamic' 'sha384-{h384}'")]);
+    assert!(ctx_sd.check_script_hashes(None, &[&h384], None, true, false).is_none());
+    assert!(ctx_sd.check_script_hashes(None, &[&h256], None, true, false).is_some());
+}

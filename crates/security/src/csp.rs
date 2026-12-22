@@ -467,8 +467,13 @@ impl ContentSecurityPolicy {
             return false;
         }
 
-        // 检查 '*'
-        if summary.has_wildcard {
+        // 检查 '*'——CSP3 §6.7.2.2 scheme 匹配：host 通配（scheme-part 缺省）
+        // 不匹配 locally-defined scheme（blob/data/filesystem），语料
+        // script-src-wildcards-disallowed 判据（`script-src 'nonce-nonce' *`
+        // 下 data:/blob: 脚本须拦）；非 local scheme 维持任意源放行。显式
+        // scheme-source（如 `data:`）不受此抑——后续 scheme_idxs 轮照常匹配。
+        // https://www.w3.org/TR/CSP3/#match-request-to-source-list
+        if summary.has_wildcard && !Self::is_local_scheme_url(url) {
             return true;
         }
 
@@ -519,6 +524,13 @@ impl ContentSecurityPolicy {
         }
 
         false
+    }
+
+    /// URL 是否带 locally-defined scheme（CSP3 §6.7.2.2：blob/data/filesystem，
+    /// ASCII case-insensitive）——host 通配 `*` 对这类 URL 不放行。
+    fn is_local_scheme_url(url: &str) -> bool {
+        let lower = url.to_ascii_lowercase();
+        lower.starts_with("blob:") || lower.starts_with("data:") || lower.starts_with("filesystem:")
     }
 
     /// 从 URL 提取 `(scheme, host, port)`；非 http/https URL 返回 None。
@@ -580,6 +592,14 @@ impl ContentSecurityPolicy {
     /// `nonce` 为脚本标签上的 nonce 属性值（不含 'nonce-' 前缀）。
     /// `hash` 为脚本内容的 SHA-256 哈希值（base64 编码，不含 'sha256-' 前缀）。
     pub fn is_inline_script_allowed(&self, nonce: Option<&str>, hash: Option<&str>) -> bool {
+        self.is_inline_script_allowed_hashes(nonce, hash.as_slice())
+    }
+
+    /// 多 hash 候选变体（刀cspwild-hashalg）：静态内联脚本面宿主按三算法族算
+    /// hash（语料 scripthash-case-insensitive 政策 sha256/sha384/sha512 各源对应
+    /// 不同 script——单 sha256 入参使 sha384/sha512 放行面恒失配误拦）。
+    /// 任一候选 × 任一算法命中即放行。
+    pub fn is_inline_script_allowed_hashes(&self, nonce: Option<&str>, hashes: &[&str]) -> bool {
         let directive = self.find_directive_index_or_default("script-src");
 
         let Some(directive) = directive else {
@@ -587,7 +607,12 @@ impl ContentSecurityPolicy {
         };
 
         let values = &self.directives[directive].values;
-        if values.iter().any(|v| v == "'unsafe-inline'" || v == "*") {
+        // CSP3 §6.6.2.7「Does csp directive list allow this inline?」：hash/nonce
+        // 源在场时 'unsafe-inline' 被忽略（scriptnonce-ignore-unsafeinline corpus
+        // 判据——双 'unsafe-inline'＋'nonce-*' 政策下非 nonce inline 仍须拦）；
+        // host 通配 `*` 不匹配 inline 面（script-src-1_2「Inline script block」
+        // 判据——inline 判定只有 'unsafe-inline'/nonce/hash 三通道）。
+        if !values.iter().any(|v| Self::is_nonce_or_hash_source(v)) && values.iter().any(|v| v == "'unsafe-inline'") {
             return true;
         }
 
@@ -601,23 +626,47 @@ impl ContentSecurityPolicy {
         }
 
         // 检查 hash 匹配（CSP 格式为 '<alg>-<base64>' 可带单引号；spec CSP3
-        // §source-list-hash-matching 三算法并立——入参 hash 为裸 base64，按算法族
-        // 逐一比对。算法前缀大小写不敏感（style-src-hash-case-insensitive corpus
-        // 'SHA256-'/'sHa256-' 面；hash token 整体 ASCII casefold 比对）。
-        if let Some(h) = hash {
+        // §source-list-hash-matching 三算法并立——入参 hash 为裸 base64 候选，
+        // 按算法族逐一比对。算法前缀大小写不敏感（style-src-hash-case-insensitive
+        // corpus 'SHA256-'/'sHa256-' 面）；hash 值比对按 §6.6.2.6 归一——ASCII
+        // casefold ＋base64url 字符（'-','_'）折回 base64（'+','/'）＋尾 '=' padding
+        // 忽略（scripthash-base64url-converts-to-base64 /
+        // scripthash-case-insensitive corpus 判据）。
+        // https://www.w3.org/TR/CSP3/#match-list-of-hashes
+        for h in hashes {
             for alg in ["sha256", "sha384", "sha512"] {
-                let hash_quoted = format!("'{alg}-{h}'");
-                let hash_bare = format!("{alg}-{h}");
-                if values
-                    .iter()
-                    .any(|v| v.eq_ignore_ascii_case(&hash_quoted) || v.eq_ignore_ascii_case(&hash_bare))
-                {
+                let candidate = Self::normalize_hash_source(&format!("{alg}-{h}"));
+                if values.iter().any(|v| Self::normalize_hash_source(v) == candidate) {
                     return true;
                 }
             }
         }
 
         false
+    }
+
+    /// 判断源表达式是否为 nonce 或 hash 源（'nonce-…'/'sha…-…'，引号可选，
+    /// 算法前缀 ASCII casefold）——unsafe-inline 抑制判据位。
+    fn is_nonce_or_hash_source(value: &str) -> bool {
+        let bare = value
+            .strip_prefix('\'')
+            .and_then(|s| s.strip_suffix('\''))
+            .unwrap_or(value);
+        let lower = bare.to_ascii_lowercase();
+        lower.starts_with("nonce-") || ["sha256-", "sha384-", "sha512-"].iter().any(|p| lower.starts_with(p))
+    }
+
+    /// hash 源归一形（CSP3 §6.6.2.6 hash 匹配）：剥引号、去尾 '='、base64url
+    /// 字符折回 base64、整体 ASCII casefold——两侧同归一后相等即匹配。
+    fn normalize_hash_source(value: &str) -> String {
+        let bare = value
+            .strip_prefix('\'')
+            .and_then(|s| s.strip_suffix('\''))
+            .unwrap_or(value);
+        bare.trim_end_matches('=')
+            .replace('-', "+")
+            .replace('_', "/")
+            .to_ascii_lowercase()
     }
 
     /// 检查内联样式是否允许。
@@ -1104,7 +1153,12 @@ impl ContentSecurityPolicy {
             return true;
         };
 
-        if directive.values.iter().any(|v| v == "'unsafe-inline'" || v == "*") {
+        // inline 判定同 [`Self::is_inline_script_allowed`]：hash/nonce 源在场
+        // 时 'unsafe-inline' 被抑（CSP3 §6.6.2.7）；host 通配 `*` 不匹配
+        // attr inline 面（script-src-1_2「Inline event handler」判据）。
+        if !directive.values.iter().any(|v| Self::is_nonce_or_hash_source(v))
+            && directive.values.iter().any(|v| v == "'unsafe-inline'")
+        {
             return true;
         }
 

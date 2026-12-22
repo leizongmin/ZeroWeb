@@ -137,12 +137,33 @@ impl SecurityContext {
         parser_inserted: bool,
         creator_trusted: bool,
     ) -> Option<CspViolation> {
+        self.check_script_hashes(nonce, inline_hash.as_slice(), resolved_url, parser_inserted, creator_trusted)
+    }
+
+    /// 多 hash 候选变体（刀cspwild-hashalg）——语义同 [`Self::check_script`]，
+    /// inline hash 判定按候选列表任一命中放行（CSP3 §match-list-of-hashes）。
+    /// https://w3c.github.io/webappsec-csp/#inline-behaviors-allowed
+    pub fn check_script_hashes(
+        &self,
+        nonce: Option<&str>,
+        inline_hashes: &[&str],
+        resolved_url: Option<&str>,
+        parser_inserted: bool,
+        creator_trusted: bool,
+    ) -> Option<CspViolation> {
         for (policy, original) in &self.enforced_csp {
             if policy.is_script_strict_dynamic() {
                 // nonce/hash 判定同走元素面 elem 链（显式 script-src-elem 首取，
-                // script-src 不叠加——attr-elem 语料单政策双指令形）。
-                let allowed =
-                    policy.is_inline_allowed_in_elem_chain(nonce, inline_hash) || (!parser_inserted && creator_trusted);
+                // script-src 不叠加——attr-elem 语料单政策双指令形）。候选任一
+                // hash 命中即放行（同 match-list-of-hashes 并集语义）；空候选
+                // 保持 hash=None 形 nonce 直配语义。
+                let allowed = if inline_hashes.is_empty() {
+                    policy.is_inline_allowed_in_elem_chain(nonce, None)
+                } else {
+                    inline_hashes
+                        .iter()
+                        .any(|h| policy.is_inline_allowed_in_elem_chain(nonce, Some(h)))
+                } || (!parser_inserted && creator_trusted);
                 if !allowed {
                     return Some(CspViolation {
                         effective_directive: policy.effective_script_directive().to_string(),
@@ -159,7 +180,7 @@ impl SecurityContext {
                         || policy.is_script_element_allowed(url, self.page_origin.as_ref())
                 }
                 // 内联：nonce/hash/unsafe-inline 任一命中即放行（spec inline 判定）。
-                None => policy.is_inline_script_allowed(nonce, inline_hash),
+                None => policy.is_inline_script_allowed_hashes(nonce, inline_hashes),
             };
             if !allowed {
                 return Some(CspViolation {

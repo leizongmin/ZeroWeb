@@ -1255,6 +1255,8 @@ impl WebView {
                 .check_style_hashes(info.nonce.as_deref(), &hashes, None);
             // s412 script 臂：module 的 script 身份检查（raw 文本 sha256——与 inline
             // script 检查同口径，hash 源含缘空白）。
+            // FIXME(compat): 单 sha256 候选——sha384/sha512 政策源放行面待补
+            // （静态 inline 面已三算法，刀cspwild-hashalg；语料无驱动页）。
             let script_violation = if info.is_module {
                 let script_hash = zero_security::csp::script_hash_sha256_base64(&info.content);
                 self.security_context
@@ -5740,6 +5742,8 @@ impl WebView {
                     let nonce_opt = if nonce.is_empty() { None } else { Some(nonce) };
                     // hash 源＝变换后执行体原文（不 trim——与解析侧 raw_text 口径同源，
                     // script-text-modifications-csp pin 实证）。
+                    // FIXME(compat): 单 sha256 候选——语料无动态 inline hash 驱动页，
+                    // sha384/sha512 政策源放行面待补（静态面已三算法，刀cspwild-hashalg）。
                     let hash = if code.is_empty() {
                         None
                     } else {
@@ -6148,17 +6152,32 @@ impl WebView {
                             zero_engine::pipeline::PageScript::Inline(_)
                                 | zero_engine::pipeline::PageScript::InlineModule(_)
                         );
-                        let hash = if is_inline {
+                        // hash 候选按 CSP3 §source-list-hash-matching 三算法族全算
+                        //（刀cspwild-hashalg：语料 scripthash-case-insensitive /
+                        // scripthash-base64url 政策 sha256/sha384/sha512 各源对应不同
+                        // script——旧单 sha256 候选使 sha384/sha512 放行面恒失配误拦
+                        // 4/6 script）。输入 = raw_text 原文（含缘空白，上方 s349 口
+                        // 径）；style_hash_base64 三算法泛化 helper 复用（style 面
+                        // M2-s3 同底座）。
+                        // https://www.w3.org/TR/CSP3/#source-list-hash-matching
+                        let hashes: Vec<String> = if is_inline {
                             script_csp_info
                                 .get(script_index)
                                 .and_then(|info| info.raw_text.as_deref())
                                 .filter(|text| !text.is_empty())
-                                .map(zero_security::csp::script_hash_sha256_base64)
+                                .map(|text| {
+                                    ["sha256", "sha384", "sha512"]
+                                        .iter()
+                                        .map(|alg| zero_security::csp::style_hash_base64(alg, text))
+                                        .collect()
+                                })
+                                .unwrap_or_default()
                         } else {
-                            None
+                            Vec::new()
                         };
+                        let hash_refs: Vec<&str> = hashes.iter().map(String::as_str).collect();
                         self.security_context
-                            .check_script(nonce, hash.as_deref(), None, true, false)
+                            .check_script_hashes(nonce, &hash_refs, None, true, false)
                     }
                 }
             } else {
