@@ -31788,6 +31788,27 @@
         get: _wnLocksGet,
       });
     }
+    // W3C Media Capabilities API（https://w3c.github.io/media-capabilities/#idl-index）：
+    // [Exposed=Worker] WorkerNavigator.prototype.mediaCapabilities（[SameObject]）。
+    var _wnMcGet = function () {
+      if (!(this instanceof WorkerNavigator)) throw new TypeError('Illegal invocation');
+      if (!this._zwWorkerMediaCapabilities && typeof globalThis.__zwCreateMediaCapabilities === 'function') {
+        Object.defineProperty(this, '_zwWorkerMediaCapabilities', {
+          value: globalThis.__zwCreateMediaCapabilities(),
+          writable: false, enumerable: false, configurable: false
+        });
+      }
+      return this._zwWorkerMediaCapabilities || (globalThis.navigator ? globalThis.navigator.mediaCapabilities : undefined);
+    };
+    try {
+      Object.defineProperty(_wnMcGet, 'name',
+        { value: 'get mediaCapabilities', writable: false, enumerable: false, configurable: true });
+    } catch (_eWnmN) {}
+    Object.defineProperty(WorkerNavigator.prototype, 'mediaCapabilities', {
+      enumerable: true,
+      configurable: true,
+      get: _wnMcGet,
+    });
   })();
   // 刀135：接口原型 @@toStringTag（Stringification of self.navigator 断言面——
   // class string 期望 [object WorkerNavigator]）。
@@ -32972,6 +32993,7 @@
       'FileSystemHandle', 'FileSystemFileHandle', 'FileSystemDirectoryHandle',
       'FileSystemWritableFileStream', 'StorageManager', 'Lock', 'LockManager',
       'Scheduler', 'TaskController', 'TaskSignal', 'TaskPriorityChangeEvent',
+      'Notification', 'MediaCapabilities',
       'ServiceWorker', 'ServiceWorkerRegistration', 'ServiceWorkerContainer',
       'NavigationPreloadManager',
       'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure',
@@ -33071,6 +33093,53 @@
           { value: _zwWxhProto, writable: false, enumerable: false, configurable: false });
       } catch (_eWxhPr) {}
       wctx.XMLHttpRequest = _zwWxhCtor;
+    }
+    // WHATWG Notifications API：Notification.requestPermission 为 [Exposed=Window]，
+    // Worker 侧用 sibling 构造器移除该静态方法，避免 notifications/idlharness.https.any.worker.html 失真。
+    if (typeof wctx.Notification === 'function') {
+      var _zwWNotifShared = wctx.Notification;
+      var _zwWNotifCtor = function Notification(title, options) {
+        if (!(this instanceof _zwWNotifCtor)) {
+          throw new TypeError("Failed to construct 'Notification': Please use the 'new' operator.");
+        }
+        return Reflect.construct(_zwWNotifShared, arguments, new.target);
+      };
+      try {
+        Object.setPrototypeOf(_zwWNotifCtor, Object.getPrototypeOf(_zwWNotifShared));
+      } catch (_eWnlP) {}
+      var _zwWNotifNames = Object.getOwnPropertyNames(_zwWNotifShared);
+      for (var _zwWni = 0; _zwWni < _zwWNotifNames.length; _zwWni++) {
+        var _zwWnKey = _zwWNotifNames[_zwWni];
+        if (_zwWnKey === 'prototype' || _zwWnKey === 'requestPermission') continue;
+        try {
+          Object.defineProperty(_zwWNotifCtor, _zwWnKey,
+            Object.getOwnPropertyDescriptor(_zwWNotifShared, _zwWnKey));
+        } catch (_eWniD) {}
+      }
+      var _zwWNotifProto = Object.create(Object.getPrototypeOf(_zwWNotifShared.prototype));
+      var _zwWNotifPNames = Object.getOwnPropertyNames(_zwWNotifShared.prototype);
+      for (var _zwWnj = 0; _zwWnj < _zwWNotifPNames.length; _zwWnj++) {
+        try {
+          Object.defineProperty(_zwWNotifProto, _zwWNotifPNames[_zwWnj],
+            Object.getOwnPropertyDescriptor(_zwWNotifShared.prototype, _zwWNotifPNames[_zwWnj]));
+        } catch (_eWnjD) {}
+      }
+      var _zwWNotifPSyms = Object.getOwnPropertySymbols(_zwWNotifShared.prototype);
+      for (var _zwWnk = 0; _zwWnk < _zwWNotifPSyms.length; _zwWnk++) {
+        try {
+          Object.defineProperty(_zwWNotifProto, _zwWNotifPSyms[_zwWnk],
+            Object.getOwnPropertyDescriptor(_zwWNotifShared.prototype, _zwWNotifPSyms[_zwWnk]));
+        } catch (_eWnkD) {}
+      }
+      try {
+        Object.defineProperty(_zwWNotifProto, 'constructor',
+          { value: _zwWNotifCtor, writable: true, enumerable: false, configurable: true });
+      } catch (_eWnC) {}
+      try {
+        Object.defineProperty(_zwWNotifCtor, 'prototype',
+          { value: _zwWNotifProto, writable: false, enumerable: false, configurable: false });
+      } catch (_eWnPr) {}
+      wctx.Notification = _zwWNotifCtor;
     }
     // 刀k295（wptfyi-html）F6：worker 世界 Atomics 影子——主域 wait 已 wrap（window
     // agent [[CanBlock]] false 对 SAB 抛 TypeError，part01 Atomics.wait 臂），worker
@@ -33223,6 +33292,7 @@
       'FileSystemHandle', 'FileSystemFileHandle', 'FileSystemDirectoryHandle',
       'FileSystemWritableFileStream', 'FileSystemSyncAccessHandle', 'StorageManager', 'Lock', 'LockManager',
       'Scheduler', 'TaskController', 'TaskSignal', 'TaskPriorityChangeEvent',
+      'Notification', 'MediaCapabilities',
       'ServiceWorker', 'ServiceWorkerRegistration', 'ServiceWorkerContainer',
       'NavigationPreloadManager',
       'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure',

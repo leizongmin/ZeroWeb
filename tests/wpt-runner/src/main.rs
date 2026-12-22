@@ -28,10 +28,13 @@ mod testharness_html_infra;
 mod testharness_html_rendering;
 mod testharness_html_semantics;
 mod testharness_mathml;
+mod testharness_media_capabilities;
+mod testharness_notifications;
 mod testharness_page_state;
 mod testharness_pointerlock;
 mod testharness_py_routes;
 mod testharness_scheduler;
+mod testharness_speech_api;
 mod testharness_svg;
 mod testharness_test262;
 mod testharness_wasm_core;
@@ -91,6 +94,9 @@ Commands:
   testharness-web-locks  Run imported web-locks/ testharness cases (W3C Web Locks API)
   testharness-cookiestore  Run imported cookiestore/ testharness cases (W3C Cookie Store API)
   testharness-scheduler  Run imported scheduler/ testharness cases (Prioritized Task Scheduling API)
+  testharness-notifications  Run imported notifications/ testharness cases (WHATWG Notifications API)
+  testharness-media-capabilities  Run imported media-capabilities/ testharness cases (W3C Media Capabilities API)
+  testharness-speech-api  Run imported speech-api/ testharness cases (W3C Web Speech API)
   testharness-wasm  Run pinned WebAssembly (wasm/jsapi) window testharness cases (page-wasm goal M1 / DC-1)
   testharness-wasm-core  Run imported wasm/core + wasm/webapi testharness corpus
                        (wasm-compat goal M1 / DC-2)
@@ -597,6 +603,15 @@ fn run_main() {
         }),
         "testharness-scheduler" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_scheduler::run_scheduler_cases(wpt_root, filter)
+        }),
+        "testharness-notifications" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_notifications::run_notifications_cases(wpt_root, filter)
+        }),
+        "testharness-media-capabilities" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_media_capabilities::run_media_capabilities_cases(wpt_root, filter)
+        }),
+        "testharness-speech-api" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_speech_api::run_speech_api_cases(wpt_root, filter)
         }),
         "testharness-wasm" => cmd_testharness_wasm(&options, filter.as_deref()),
         "testharness-wasm-core" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {

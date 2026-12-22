@@ -335,8 +335,10 @@ shards:
     suites: >-
       resource-timing navigation-timing event-timing longtask-timing
       hr-time performance-timeline user-timing web-animations server-timing
-      scheduler
-    fetch: "fetch-wpt-performance-api fetch-wpt-timing-animation fetch-wpt-scheduler"
+      scheduler notifications media-capabilities speech-api
+    fetch: >-
+      fetch-wpt-performance-api fetch-wpt-timing-animation fetch-wpt-scheduler
+      fetch-wpt-notifications fetch-wpt-media-capabilities fetch-wpt-speech-api
     fetch_scripts: ""
     time_limit: 3600
   - name: misc

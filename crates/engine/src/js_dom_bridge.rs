@@ -9012,6 +9012,18 @@ pub fn generate_js_dom_shim() -> &'static str {
         // 自包含 IIFE，Window 与 DedicatedWorker 双暴露（part05.js 镜像）。
         // https://wicg.github.io/scheduling-apis/
         s.push_str(include_str!("js_dom_shim/part23-scheduler.js"));
+        // part24（2026-12-22）：WHATWG Notifications API（Notification），
+        // 自包含 IIFE，Window 与 DedicatedWorker 双暴露（part05.js 镜像，Worker 侧去除 requestPermission）。
+        // https://notifications.spec.whatwg.org/
+        s.push_str(include_str!("js_dom_shim/part24-notifications.js"));
+        // part25（2026-12-22）：W3C Media Capabilities API（MediaCapabilities /
+        // navigator.mediaCapabilities），自包含 IIFE，Window 与 DedicatedWorker 双暴露。
+        // https://w3c.github.io/media-capabilities/
+        s.push_str(include_str!("js_dom_shim/part25-media-capabilities.js"));
+        // part26（2026-12-22）：W3C Web Speech API（SpeechSynthesis / SpeechRecognition 族），
+        // 自包含 IIFE，[Exposed=Window]（SpeechRecognition 族受 [SecureContext] 门控）。
+        // https://webaudio.github.io/web-speech-api/
+        s.push_str(include_str!("js_dom_shim/part26-speech-api.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

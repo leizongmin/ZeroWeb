@@ -549,7 +549,9 @@
       groupNameList: compiled.nameList,
       groupIndexList: compiled.groupIndexList,
       hasRegExpGroups: compiled.hasRegExpGroups,
-      partList: partList
+      partList: partList,
+      encode: encodingCallback,
+      options: options
     };
   }
 
@@ -1405,6 +1407,133 @@
   URLPattern.prototype.exec = function exec(input, baseURL) {
     brandCheck(this);
     return matchURLPattern(this, input, baseURL);
+  };
+
+  var VALID_COMPONENTS = {
+    protocol: 1, username: 1, password: 1, hostname: 1,
+    port: 1, pathname: 1, search: 1, hash: 1
+  };
+  var PART_TYPE_RANK = {
+    'fixed-text': 3,
+    'regexp': 2,
+    'segment-wildcard': 1,
+    'full-wildcard': 0
+  };
+  var PART_MOD_RANK = {
+    'none': 3,
+    'one-or-more': 2,
+    'optional': 1,
+    'zero-or-more': 0
+  };
+
+  function normalizePartsForCompare(parts) {
+    var out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      if (p.type === 'fixed-text' && p.modifier === 'none' && !p.prefix && !p.suffix
+          && out.length > 0) {
+        var prev = out[out.length - 1];
+        if (prev.type === 'fixed-text' && prev.modifier === 'none' && !prev.prefix && !prev.suffix) {
+          out[out.length - 1] = {
+            type: 'fixed-text',
+            modifier: 'none',
+            prefix: '',
+            value: prev.value + p.value,
+            suffix: ''
+          };
+          continue;
+        }
+      }
+      out.push(p);
+    }
+    return out;
+  }
+
+  function cmpStr(a, b) {
+    if (a === b) return 0;
+    return a < b ? -1 : 1;
+  }
+
+  // https://urlpattern.spec.whatwg.org/#compare-a-component
+  URLPattern.compareComponent = function compareComponent(component, left, right) {
+    var compName = String(component);
+    if (!Object.prototype.hasOwnProperty.call(VALID_COMPONENTS, compName)) {
+      throw new TypeError("Invalid URLPattern component '" + compName + "'");
+    }
+    var leftUp = brandCheck(left);
+    var rightUp = brandCheck(right);
+    var lp = normalizePartsForCompare(leftUp[compName].partList);
+    var rp = normalizePartsForCompare(rightUp[compName].partList);
+    var n = Math.min(lp.length, rp.length);
+    for (var i = 0; i < n; i++) {
+      var a = lp[i];
+      var b = rp[i];
+      var trA = PART_TYPE_RANK[a.type] != null ? PART_TYPE_RANK[a.type] : 0;
+      var trB = PART_TYPE_RANK[b.type] != null ? PART_TYPE_RANK[b.type] : 0;
+      if (trA !== trB) return trA < trB ? -1 : 1;
+      var mrA = PART_MOD_RANK[a.modifier] != null ? PART_MOD_RANK[a.modifier] : 0;
+      var mrB = PART_MOD_RANK[b.modifier] != null ? PART_MOD_RANK[b.modifier] : 0;
+      if (mrA !== mrB) return mrA < mrB ? -1 : 1;
+      var c = cmpStr(a.prefix || '', b.prefix || '');
+      if (c !== 0) return c;
+      c = cmpStr(a.value || '', b.value || '');
+      if (c !== 0) return c;
+      c = cmpStr(a.suffix || '', b.suffix || '');
+      if (c !== 0) return c;
+    }
+    if (lp.length !== rp.length) return lp.length < rp.length ? -1 : 1;
+    return 0;
+  };
+
+  // URLPattern.prototype.generate(component, groups) — tentative proposal
+  URLPattern.prototype.generate = function generate(component, groups) {
+    var up = brandCheck(this);
+    var compName = String(component);
+    if (!Object.prototype.hasOwnProperty.call(VALID_COMPONENTS, compName)) {
+      throw new TypeError("Invalid URLPattern component '" + compName + "'");
+    }
+    var grp = groups === undefined || groups === null ? {} : groups;
+    if (typeof grp !== 'object') {
+      throw new TypeError('groups must be an object');
+    }
+    var comp = up[compName];
+    var parts = comp.partList;
+    var result = '';
+    var delim = (comp.options && comp.options.delimiterCodePoint) || '';
+    var flags = (comp.options && comp.options.ignoreCase) ? 'iu' : 'u';
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      if (p.modifier !== 'none') {
+        throw new TypeError('Cannot generate URLPattern component with non-fixed modifier');
+      }
+      if (p.type === 'fixed-text') {
+        result += (p.prefix || '') + (p.value || '') + (p.suffix || '');
+      } else {
+        if (!p.name || !Object.prototype.hasOwnProperty.call(grp, p.name)) {
+          throw new TypeError("Missing group '" + (p.name || '') + "'");
+        }
+        var rawVal = String(grp[p.name]);
+        var encoded = typeof comp.encode === 'function' ? comp.encode(rawVal) : rawVal;
+        if (p.type === 'segment-wildcard') {
+          if (delim && encoded.indexOf(delim) >= 0) {
+            throw new TypeError('Group value contains delimiter');
+          }
+          if (encoded.length === 0) {
+            throw new TypeError('Segment wildcard group value cannot be empty');
+          }
+        } else if (p.type === 'regexp') {
+          var partRe = new RegExp('^(?:' + p.value + ')$', flags);
+          if (!partRe.test(encoded)) {
+            throw new TypeError('Group value does not match regexp');
+          }
+        }
+        result += (p.prefix || '') + encoded + (p.suffix || '');
+      }
+    }
+    if (!comp.regexp.test(result)) {
+      throw new TypeError('Generated component does not match pattern');
+    }
+    return result;
   };
   try {
     Object.defineProperty(URLPattern.prototype.test, 'length', { value: 0, configurable: true });

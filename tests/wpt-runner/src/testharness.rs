@@ -5715,6 +5715,9 @@ fn navigator_protocol_case_uses_ported_origin(case_name: &str) -> bool {
 /// webcrypto/referrer 页 scheme 按案翻转先例（webcrypto_case_uses_http_page 等）。
 fn navigator_secure_context_case_uses_http_page(case_name: &str) -> bool {
     case_name.ends_with("/the-navigator-object/secure_context.html")
+        || case_name == "notifications/permissions-non-secure.html"
+        || case_name == "notifications/constructor-non-secure.html"
+        || case_name == "speech-api/SpeechRecognition-non-secure-context.http.html"
 }
 
 /// 刀k295（wptfyi-html）：dom/self-origin 页锚 http :8000——上游 wptserve 形态
@@ -6206,8 +6209,9 @@ pub(crate) fn run_any_js_corpus_subdirs_with_helpers_variants(
             // `.window.js`（window 变体，webmessaging 通道先例）——默认关，其余通道
             // 既有账分母不动。
             let is_htm = options.extra_forms && file_name.ends_with(".htm");
+            let is_url_xhtml = options.extra_forms && *subdir == "url" && file_name.ends_with(".xhtml");
             let is_window_js = (options.extra_forms || options.window_forms) && file_name.ends_with(".window.js");
-            let is_html = file_name.ends_with(".html") || is_htm;
+            let is_html = file_name.ends_with(".html") || is_htm || is_url_xhtml;
             let is_any_js = file_name.ends_with(".any.js") || is_window_js;
             if !is_html && !is_any_js {
                 continue;
