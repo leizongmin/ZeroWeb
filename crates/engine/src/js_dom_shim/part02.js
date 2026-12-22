@@ -14210,15 +14210,27 @@
           throw new TypeError('Illegal constructor');
         };
         StorageManager.prototype.getDirectory = function getDirectory() {
-          return Promise.reject(new TypeError('Illegal invocation'));
+          if (!(this instanceof StorageManager) || typeof this._zwSmGetDirectory !== 'function') {
+            return Promise.reject(new TypeError('Illegal invocation'));
+          }
+          return this._zwSmGetDirectory();
         };
         StorageManager.prototype.estimate = function estimate() {
-          return Promise.reject(new TypeError('Illegal invocation'));
+          if (!(this instanceof StorageManager) || typeof this._zwSmEstimate !== 'function') {
+            return Promise.reject(new TypeError('Illegal invocation'));
+          }
+          return this._zwSmEstimate();
         };
         StorageManager.prototype.persisted = function persisted() {
+          if (!(this instanceof StorageManager)) {
+            return Promise.reject(new TypeError('Illegal invocation'));
+          }
           return Promise.resolve(false);
         };
         StorageManager.prototype.persist = function persist() {
+          if (!(this instanceof StorageManager)) {
+            return Promise.reject(new TypeError('Illegal invocation'));
+          }
           return Promise.resolve(false);
         };
         Object.defineProperty(StorageManager.prototype, Symbol.toStringTag, {
@@ -14617,18 +14629,24 @@
             return stream;
           }
           var smHost = Object.create(globalThis.StorageManager.prototype);
-          smHost.estimate = function estimate() {
-            return Promise.resolve().then(function () {
-              var usage = hostCall({ op: 'estimate' }).usage;
-              return { usage: usage, quota: 1024 * 1024 * 100 };
-            });
-          };
-          smHost.getDirectory = function getDirectory() {
-            return Promise.resolve().then(function () {
-              hostCall({ op: 'getDirectory' });
-              return dirHandle([]);
-            });
-          };
+          Object.defineProperty(smHost, '_zwSmEstimate', {
+            value: function () {
+              return Promise.resolve().then(function () {
+                var usage = hostCall({ op: 'estimate' }).usage;
+                return { usage: usage, quota: 1024 * 1024 * 100 };
+              });
+            },
+            writable: false, enumerable: false, configurable: false
+          });
+          Object.defineProperty(smHost, '_zwSmGetDirectory', {
+            value: function () {
+              return Promise.resolve().then(function () {
+                hostCall({ op: 'getDirectory' });
+                return dirHandle([]);
+              });
+            },
+            writable: false, enumerable: false, configurable: false
+          });
           return smHost;
         })();
       }
@@ -14879,15 +14897,21 @@
           return h;
         }
         var smMem = Object.create(globalThis.StorageManager.prototype);
-        smMem.estimate = function estimate() {
-          var bytes = 0;
-          (function count(node) {
-            if (Array.isArray(node)) { bytes += node.length; return; }
-            if (node && typeof node === 'object') Object.keys(node).forEach(function (k) { count(node[k]); });
-          })(memTree);
-          return Promise.resolve({ usage: bytes, quota: 1024 * 1024 * 100 });
-        };
-        smMem.getDirectory = function getDirectory() { return Promise.resolve(dirHandle([])); };
+        Object.defineProperty(smMem, '_zwSmEstimate', {
+          value: function () {
+            var bytes = 0;
+            (function count(node) {
+              if (Array.isArray(node)) { bytes += node.length; return; }
+              if (node && typeof node === 'object') Object.keys(node).forEach(function (k) { count(node[k]); });
+            })(memTree);
+            return Promise.resolve({ usage: bytes, quota: 1024 * 1024 * 100 });
+          },
+          writable: false, enumerable: false, configurable: false
+        });
+        Object.defineProperty(smMem, '_zwSmGetDirectory', {
+          value: function () { return Promise.resolve(dirHandle([])); },
+          writable: false, enumerable: false, configurable: false
+        });
         return smMem;
       })();
     })(),    // sendBeacon（R2931 → page-state-compat M2 spec 化）——Beacon API processing model
@@ -16367,6 +16391,25 @@
   // 产物改 own accessor 承载（品牌门＋'get navigator' 名牌＋readonly 无 set）。
   // SameObject：getter 恒返同一对象（自引用恒等断言面）。
   var _zw139NavObj = globalThis.navigator;
+  // https://storage.spec.whatwg.org/#navigatorstorage: Navigator.prototype.storage
+  // 为原型只读 accessor（非 navigator own property，满足 storage/idlharness.https.any.js）。
+  if (Object.prototype.hasOwnProperty.call(_zw139NavObj, 'storage')
+      && globalThis.Navigator && globalThis.Navigator.prototype
+      && !Object.prototype.hasOwnProperty.call(globalThis.Navigator.prototype, 'storage')) {
+    var _zwNavStorageVal = _zw139NavObj.storage;
+    delete _zw139NavObj.storage;
+    var _zwNavStorageGet = function () {
+      if (!(this instanceof globalThis.Navigator)) throw new TypeError('Illegal invocation');
+      return _zwNavStorageVal;
+    };
+    try {
+      Object.defineProperty(_zwNavStorageGet, 'name',
+        { value: 'get storage', writable: false, enumerable: false, configurable: true });
+    } catch (_eNavStN) {}
+    Object.defineProperty(globalThis.Navigator.prototype, 'storage', {
+      enumerable: true, configurable: true, get: _zwNavStorageGet
+    });
+  }
   Object.defineProperty(globalThis, 'navigator', {
     enumerable: true, configurable: true,
     get: function () {

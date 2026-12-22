@@ -33,6 +33,7 @@ mod testharness_py_routes;
 mod testharness_svg;
 mod testharness_test262;
 mod testharness_wasm_core;
+mod testharness_web_locks;
 mod testharness_webcrypto;
 mod testharness_webmessaging;
 mod testharness_workers;
@@ -85,6 +86,7 @@ Commands:
   testharness-indexeddb  Run imported IndexedDB testharness cases (storage-indexeddb goal M1)
   testharness-cache-storage  Run pinned CacheStorage window testharness cases
   testharness-fs  Run pinned File System (OPFS) window testharness cases (storage-opfs goal M1)
+  testharness-web-locks  Run imported web-locks/ testharness cases (W3C Web Locks API)
   testharness-wasm  Run pinned WebAssembly (wasm/jsapi) window testharness cases (page-wasm goal M1 / DC-1)
   testharness-wasm-core  Run imported wasm/core + wasm/webapi testharness corpus
                        (wasm-compat goal M1 / DC-2)
@@ -583,6 +585,9 @@ fn run_main() {
         "testharness-indexeddb" => cmd_testharness_indexeddb(&options, filter.as_deref()),
         "testharness-cache-storage" => cmd_testharness_cache_storage(&options, filter.as_deref()),
         "testharness-fs" => cmd_testharness_fs(&options, filter.as_deref()),
+        "testharness-web-locks" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_web_locks::run_web_locks_cases(wpt_root, filter)
+        }),
         "testharness-wasm" => cmd_testharness_wasm(&options, filter.as_deref()),
         "testharness-wasm-core" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_wasm_core::run_wasm_core_cases(wpt_root, filter)

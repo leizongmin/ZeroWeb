@@ -4806,11 +4806,8 @@ pub const PRELOAD_SUBDIRS: &[&str] = &["preload"];
 /// 反射已实现（part01 R5009 片 e），预期高通过。
 pub const WAI_ARIA_SUBDIRS: &[&str] = &["wai-aria", "wai-aria/aria-actions", "wai-aria/role"];
 
-/// storage corpus pinned upstream subset（M0 池 ≈1 文件）：顶层 + buckets/。
-/// StorageManager estimate/persist/persisted 引擎缺位（M0 甄别）——本通道
-/// 只做 covered-file 对账入账（DC-4 covered>0），预期低通过不设门；
-/// `.any.js` 主面（27 文件）wrapper 变体不拉（timing 先例）。
-pub const STORAGE_SUBDIRS: &[&str] = &["storage", "storage/buckets"];
+/// storage corpus 顶层目录（buckets/ 暂未实现 StorageBucketManager）。
+const STORAGE_CORPUS_SUBDIRS: &[&str] = &["storage"];
 
 /// referrer-policy/gen 生成簇不可测形态按名排除（wptfyi-network DC-2 分片二，
 /// security_case_skipped 同口径）——gen 页文件名前缀即子资源形态（helper 驱动，
@@ -4889,10 +4886,44 @@ pub fn run_wai_aria_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String,
     run_corpus_subdirs(wpt_root, WAI_ARIA_SUBDIRS, filter, gap_batch1_case_skipped)
 }
 
-/// Run the pinned upstream storage window subset
-/// （gap-batch1 goal M3）。filter 按路径子串过滤。
+/// Run the pinned upstream storage subset (`storage/`, window + dedicatedworker
+/// `.any.js` / `.https.any.js` / `.html` variants).
 pub fn run_storage_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
-    run_corpus_subdirs(wpt_root, STORAGE_SUBDIRS, filter, gap_batch1_case_skipped)
+    let mut cases = run_any_js_corpus_subdirs_with_helpers_variants(
+        wpt_root,
+        STORAGE_CORPUS_SUBDIRS,
+        filter,
+        storage_case_skipped,
+        &[],
+        CorpusRunOptions {
+            extra_forms: true,
+            worker_variants: true,
+            window_lane_by_meta: true,
+            ..CorpusRunOptions::default()
+        },
+    );
+    cases.sort_by(|a, b| a.0.cmp(&b.0));
+    cases
+}
+
+fn storage_case_skipped(relative: &str, source: &str) -> bool {
+    let name = relative.rsplit('/').next().unwrap_or(relative);
+    if relative.contains("/resources/")
+        || relative.contains("/buckets/")
+        || name.ends_with("-manual.html")
+        || name.ends_with("-manual.https.html")
+        || name.ends_with("-ref.html")
+        || name.contains("-crash")
+        || name.contains("opaque-origin")
+        || name.starts_with("partitioned-estimate-usage-details-")
+        || name == "inherited-origin.https.window.js"
+    {
+        return true;
+    }
+    if relative.ends_with(".html") && !source.contains("testharness") {
+        return true;
+    }
+    source.contains("window.open(") || source.contains("SharedWorker(") || source.contains("test_driver.")
 }
 
 // ══ timing-animation-compat goal（docs/goal/archive/timing-animation-compat.md M1 / DC-1）══
@@ -6072,48 +6103,48 @@ fn run_any_js_corpus_subdirs_with_helpers(
 /// 共享 corpus runner 的通道形态开关（默认全关，各通道按需开启——既有账分母
 /// 不动的闸门面）。
 #[derive(Clone, Copy, Default)]
-struct CorpusRunOptions {
+pub(crate) struct CorpusRunOptions {
     /// navigation-compat S4K：`<meta name="variant">` 展开矩阵（html 形态，
     /// 变体键替代基础键）。
-    expand_variants: bool,
+    pub(crate) expand_variants: bool,
     /// net-api-compat-v3 M1a：`.htm`（xhr 上游老式命名）与 `.window.js`
     /// （window 变体）窗体。
-    extra_forms: bool,
+    pub(crate) extra_forms: bool,
     /// wptfyi-html DC-2 批三（html/dom + html/rendering window 变体面）：仅开
     /// `.window.js` 窗体（webmessaging 通道先例，[`run_any_js_window_case`]）。
     /// 与 [`CorpusRunOptions::extra_forms`] 的 `.window.js` 同窗体但不带 `.htm`
     /// 老式命名窗——html-syntax corpus 的 xmldecl/support/*.htm 是 iframe 载入
     /// fixture（81 文件），extra_forms 敞开会误入账。
-    window_forms: bool,
+    pub(crate) window_forms: bool,
     /// wptfyi-runtime DC-2（encoding worker 变体面）：`.any.js` 源缺省（无
     /// `META: global=`）或含 worker/dedicatedworker token 时追加 dedicated worker
     /// 腿，上报 `.any.worker.js` 键（gap 对账映射 `.any.worker.html` 分母变体）——
     /// 默认关，各通道既有账分母不动。
-    worker_variants: bool,
+    pub(crate) worker_variants: bool,
     /// wptfyi-html DC-2 批三十二（html worker lane）：`.any.js` window 腿按
     /// `META: global=` 分道（[`crate::testharness_workers::workers_any_js_lane`]
     /// 同判定）——dedicatedworker-only/sharedworker/serviceworker-only 源不跑
     /// window 腿（wpt.fyi 分母无该源 .any.html 键；批四 META 门自 skip 谓词迁来
     /// 的腿级形态，判定按多行 META 并集比批四首行版更全）。默认关（各通道既有账
     /// 分母不动；`worker_variants` 需与它同开，否则 worker-only 源两头都不跑）。
-    window_lane_by_meta: bool,
+    pub(crate) window_lane_by_meta: bool,
     /// runner-net-infra M2（D4）：websockets 子树 wss 变体枚举（追加键，
     /// 仅 net-api 通道——最小分母）。
-    ws_wss_variants: bool,
+    pub(crate) ws_wss_variants: bool,
     /// `.any.js` 文件声明 `// META: variant=...` 时按变体逐个枚举（同时覆盖
     /// window 与 dedicated worker 腿；如 `IndexedDB/structured-clone.any.js` 的
     /// `?1-20`..`?101-last`）。默认关，不影响既有套件分母。
-    any_js_variants: bool,
+    pub(crate) any_js_variants: bool,
     /// 刀k295（wptfyi-html）：`.headers` sidecar 注入挂点（None = 零注入）——
     /// html-syntax 通道挂 [`inject_html_syntax_sidecar_meta`]（CSP sandbox → meta
     /// http-equiv：originAgentCluster getter 消费面；Last-Modified → meta
     /// zw-last-modified：document.lastModified getter 消费面）。trusted-types/
     /// referrer 逐套件先例同款闸门面，其余通道零变化（全 wpt-data 215 个
     /// sidecar 横跨 12 目录，全局开启会放大到其他套件账面）。
-    inject_sidecar: Option<fn(&Path, &str, &str) -> String>,
+    pub(crate) inject_sidecar: Option<fn(&Path, &str, &str) -> String>,
 }
 
-fn run_any_js_corpus_subdirs_with_helpers_variants(
+pub(crate) fn run_any_js_corpus_subdirs_with_helpers_variants(
     wpt_root: &Path,
     subdirs: &[&str],
     filter: Option<&str>,

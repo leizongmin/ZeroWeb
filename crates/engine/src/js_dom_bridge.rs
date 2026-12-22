@@ -8978,6 +8978,10 @@ pub fn generate_js_dom_shim() -> &'static str {
         // IIFE，Window 与 DedicatedWorker 双暴露（part05.js 镜像）。
         // https://urlpattern.spec.whatwg.org/
         s.push_str(include_str!("js_dom_shim/part20-urlpattern.js"));
+        // part21（2026-12-22）：W3C Web Locks API（Lock / LockManager / navigator.locks），
+        // 自包含 IIFE，[SecureContext] 门禁，Window 与 DedicatedWorker 双暴露（part05.js 镜像）。
+        // https://w3c.github.io/web-locks/
+        s.push_str(include_str!("js_dom_shim/part21-weblocks.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

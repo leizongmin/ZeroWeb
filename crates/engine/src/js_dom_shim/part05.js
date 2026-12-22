@@ -31370,6 +31370,30 @@
         });
       })(keys[i]);
     }
+    // Web Locks API（https://w3c.github.io/web-locks/#api-navigator-locks）：
+    // [SecureContext] WorkerNavigator.prototype.locks（每 worker 独立 clientId，
+    // 共享同源锁状态）。非安全上下文不暴露（满足 non-secure-context.any.worker.js）。
+    if (globalThis.isSecureContext === true) {
+      var _wnLocksGet = function () {
+        if (!(this instanceof WorkerNavigator)) throw new TypeError('Illegal invocation');
+        if (!this._zwWorkerLockManager && typeof globalThis.__zwCreateLockManager === 'function') {
+          Object.defineProperty(this, '_zwWorkerLockManager', {
+            value: globalThis.__zwCreateLockManager(),
+            writable: false, enumerable: false, configurable: false
+          });
+        }
+        return this._zwWorkerLockManager || (globalThis.navigator ? globalThis.navigator.locks : undefined);
+      };
+      try {
+        Object.defineProperty(_wnLocksGet, 'name',
+          { value: 'get locks', writable: false, enumerable: false, configurable: true });
+      } catch (_eWnlN) {}
+      Object.defineProperty(WorkerNavigator.prototype, 'locks', {
+        enumerable: true,
+        configurable: true,
+        get: _wnLocksGet,
+      });
+    }
   })();
   // 刀135：接口原型 @@toStringTag（Stringification of self.navigator 断言面——
   // class string 期望 [object WorkerNavigator]）。
@@ -32534,7 +32558,7 @@
       'DOMStringList', 'ImageBitmapRenderingContext',
       'WebAssembly',
       'FileSystemHandle', 'FileSystemFileHandle', 'FileSystemDirectoryHandle',
-      'FileSystemWritableFileStream', 'StorageManager',
+      'FileSystemWritableFileStream', 'StorageManager', 'Lock', 'LockManager',
       'ServiceWorker', 'ServiceWorkerRegistration', 'ServiceWorkerContainer',
       'NavigationPreloadManager',
       'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure',
@@ -32784,7 +32808,7 @@
       'WritableStreamDefaultController', 'TransformStreamDefaultController',
       'WebAssembly',
       'FileSystemHandle', 'FileSystemFileHandle', 'FileSystemDirectoryHandle',
-      'FileSystemWritableFileStream', 'FileSystemSyncAccessHandle', 'StorageManager',
+      'FileSystemWritableFileStream', 'FileSystemSyncAccessHandle', 'StorageManager', 'Lock', 'LockManager',
       'ServiceWorker', 'ServiceWorkerRegistration', 'ServiceWorkerContainer',
       'NavigationPreloadManager',
       'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure',

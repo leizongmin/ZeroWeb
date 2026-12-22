@@ -136,10 +136,10 @@ shards:
     time_limit: 7200
     job_timeout: 210
   - name: storage
-    suites: "webstorage cookies cache-storage fs fileapi"
+    suites: "webstorage cookies cache-storage fs fileapi web-locks"
     fetch: >-
       fetch-wpt-webstorage fetch-wpt-cookies
-      fetch-wpt-cache-storage fetch-wpt-fs fetch-wpt-fileapi
+      fetch-wpt-cache-storage fetch-wpt-fs fetch-wpt-fileapi fetch-wpt-web-locks
     fetch_scripts: ""
     time_limit: 3600
   # 2026-12-19：net-api 开启 .any.js dedicated worker 变体（run_net_api_cases
