@@ -55,6 +55,22 @@ do_setup() {
       echo "FARM-FAILED（半程农场已清理）" | tee "$EV/census-summary.txt"; exit 1; }
     mv "$WT/.target-farm" "$WT/target"
   fi
+  # 农场指纹脏带修复（k516 r1 实证）：cp -al 农场把主仓构建的 local crate 指纹/
+  # rlib 带进 worktree 后 cargo 误判 Fresh（css-parser 源已变仍 Fresh → style-system
+  # E0599 拿陈旧 rlib；engine 同类风险＝bin 混入主仓脏树刀面）。local crate（按
+  # workspace_root 归属过滤，含 patch 进来的 taffy/html5ever local）一律强制重编；
+  # registry 第三方产物（v8 archive 链接等）保留农场增量。哨兵防重发重复清理。
+  if [ ! -f "$WT/.zw-census-local-cleaned" ]; then
+    echo "clean-local fingerprints（跨树指纹误新鲜修复）$(date '+%FT%T%z')" >> "$EV/setup.log"
+    LPKGS=$(cd "$WT" && cargo metadata --format-version 1 2>/dev/null | python3 -c 'import sys,json
+d = json.load(sys.stdin)
+print(" ".join("-p " + p["name"] for p in d["packages"] if d["workspace_root"] in p["manifest_path"]))') || true
+    if [ -n "${LPKGS:-}" ]; then
+      ( cd "$WT" && cargo clean --release $LPKGS ) >> "$EV/setup.log" 2>&1 || {
+        echo "LOCAL-CLEAN-FAILED（见 setup.log）" | tee "$EV/census-summary.txt"; exit 1; }
+    fi
+    touch "$WT/.zw-census-local-cleaned"
+  fi
   ARCH=$(readlink -f "$MAIN/.cargo/rusty_v8/archive" 2>/dev/null || true)
   if [ -n "$ARCH" ] && [ ! -f "$WT/.cargo/rusty_v8/archive" ]; then
     mkdir -p "$WT/.cargo/rusty_v8"
