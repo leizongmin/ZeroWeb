@@ -834,3 +834,15 @@ k401 电池（A=93142bd5d/B=732f9db32，02:56:33 DONE 三席独立复核一致�
 - 2026-11-24：origin/main `43ca50c9d`（css 流）起 clean clone `make build` 破：6×E0609 `contain_intrinsic_width_auto`/`contain_intrinsic_height_auto` 未知字段（style-system 消费面）——字段定义不存在于任何已推 commit（css clone HEAD `3f0040da5` 平行未推行，其已推 computed_style.rs 亦无该字段）＝css 流字段面工作树半推入史。本流判读锚退守 3897181f4 detached（本刀电池三腿零漂移不受影响）；修复属 css 流域不跨流代写，css 流 push 修复后 main 自愈；lark 已通报。
 - 2026-12-04（k129 外溢移交）：html 流 k129（`6892619b4` 接口对象裸调包装臂，part18-exclude-idl.js）外溢 dom idlharness 两页 **14F**（CustomEvent/AbortSignal/Document/DocumentType/Attr/CharacterData/StaticRange「existence and properties of interface object」×any/window，window 侧另含 Document @@unscopables 1）——s10k153 腿面对账首见＋s10k154 bisect 定谳（k129-only 码域逐键复现、全 anchor 对照回基线）。机制＝`_k129WrapHost` 改 `prototype.constructor` 指 wrapper 而接口对象 `[[Prototype]]` 链仍指原 ctor（WPT 断言 `Object.getPrototypeOf(X) === 父接口.prototype.constructor` 双读分叉，expected 侧文本＝wrapper 源码实证）；k129 原验证域（exclude 页/TT/englib 定向）未见 dom idlharness 全量腿故未曝。修复面在 part18＝html 流刀位，移交对端定谳修复（移交包 [s10k154 bisect](wptfyi-dom/evidence/2026-12-04-s10k154-knife127-bisect-attribution.md) §3）；对端修复前本流 census 两轨按含 14F 口径计。
 - 共享写面其他碰撞暂无。`lib.sh WPT_REV` 已按 2026-11-27 批复选 B 定案：本周期维持 pin `31597693` 并执行校准验收线 ≥94,093，主力冲刺收官后再跨流窗口统一 bump。
+**2026-12-22 14:3x · k511 勘误——tt/rng「A 残 B 全」为 A 臂语料残缺伪影，非刀面红利**：
+同席 rerun 实验（k511-att-rerun unit 13:49-14:27）＋find 计数铁证定谳：armA-wt 的
+wpt-data/common=0 文件（B 树 64）、dom 域根 75 vs 956（缺 common.js 等）——rng 页
+`../common.js`、tt 页 /common/ 依赖 404 → 断言 helper undefined → A-rng 32s 秒红
+5644F／A-tt 页级 Fail。**全顶层域 cp -al 对齐后重跑**：A-tt 2993 行＝B-tt 2993
+逐位（bytes 475141 同）、A-rng failset diff=0（F=4/T=1 同、P 差 260＝
+Range-mutations-dataChange 页 wobble 同族）；独立 judge 重算 JUDGE-VERIFY-PASS
+（tf GONE48/NEW0/1668 双位＋tt armdiff=0＋rng outside-wl=0）。前条「红利形机制
+假设」撤销（其 k513 流面探针挂账一并撤销该动机；only-start 18＋stream 残池
+挂账不变）。伪影 log 存 battery-A-{tt,rng}.corrupt-corpus.log；判读证据
+battery-summary.md 追加勘误节。电池脚本 ETXTBSY 幂等守卫补丁随本轮落库
+（12:48 ABORT freeze-A 雷实证）。
