@@ -26507,6 +26507,23 @@
     var curHandle = st.hostHandle;
     var hitWrap = null;
     while ((curSel || curHandle) && guard++ < 64) {
+      // 刀k512b-r2：游标为影根句柄 → 直接换宿主身份续链（SR→host 穿界）。
+      // r1 勘误：hop 锚在 !par break 之后＝死代码——_parentNodeFor 对影根恒返
+      // null（part03 R155 skip 注③「树父是宿主（_shadowHandleMeta）」但函数未
+      // 实现该映射），SR wrapper 从未 materialize；且 wrapper 识别依赖
+      // __zwRootIsShadowRoot(par)+__zwHandle 两层身份链，任一缺即静默失效
+      // （gate3 probe F2 op=body/32/31 实证——刀A 已愈面 F1/F4 不受影响）。
+      // 本臂直读 _shadowHandles/_shadowHandleMeta（同册 attachShadow 与声明式
+      // 影根；mode-blind——closed 影根同语义，页 #17,18 双模同期望），游标即
+      // 影根时无条件换宿主，身份解析不依赖 wrapper 形态。
+      if (curHandle && typeof _shadowHandles !== 'undefined' && _shadowHandles[curHandle]
+        && typeof _shadowHandleMeta !== 'undefined' && _shadowHandleMeta[curHandle]) {
+        var _k512bH2 = _shadowHandleMeta[curHandle];
+        if (_k512bH2 && (_k512bH2.hostSel || _k512bH2.hostHandle)) {
+          curSel = _k512bH2.hostSel || null;
+          curHandle = _k512bH2.hostHandle || null;
+        } else { break; }
+      }
       var pTag = _realTag(curSel, curHandle);
       if (pTag !== 'BODY') {
         var cand = false;
@@ -26530,7 +26547,59 @@
           }
         }
       }
-      if (!par) break;
+      if (!par) {
+        // 刀k512b-r3：断链点 SR→host 穿界 hop（#17,18 形——cursor 在影树内、树父
+        // 是影根：R152/R155 谓词过滤＋_parentNodeFor sel 通道不可见影树 ⇒ par=null
+        // 落 break＝walk 断在宿主边界前）。cssom-view offsetParent step 2 语义：
+        // 影根非元素不参评，flat tree parent=宿主，宿主自评后续走光段。
+        // 影根定位两臂：①R51 反链上溯（assignedNodes 14062 同构，生产在用）；
+        // ②反链「影树顶层→影根」层缺失（gate 注 solo r3 实证）时回落 DOM-face
+        // parentNode 上溯（__zwRootIsShadowRoot 同构——nodeType 11+host 即影根
+        // wrapper，页侧实证 srH 句柄可读）。未命中影根＝非影树断链，原样 break。
+        // 刀k512b-r3 收尾注：本臂随 gate5 重建入库（pre-build probe4 快跑 f1-f4
+        // 全愈后发射，判定 bin 锚 gate-k512b.log BUILD-POST）。pre-build 验证 bin
+        // ab80a580（本注前一字节态，probe4-fast.log）；gate5 据本注重链 POST≠PRE。
+        var _k512bSR = null;
+        var _k512bC = curHandle ? String(curHandle) : null;
+        var _k512bG = 0;
+        while (_k512bC && _k512bG++ < 16) {
+          if (typeof _shadowHandles !== 'undefined' && _shadowHandles
+            && _shadowHandles[_k512bC]
+            && typeof _shadowHandleMeta !== 'undefined' && _shadowHandleMeta
+            && _shadowHandleMeta[_k512bC]) { _k512bSR = _k512bC; break; }
+          var _k512bL = (typeof _zwNodeParent !== 'undefined' && _zwNodeParent) ? _zwNodeParent[_k512bC] : null;
+          if (!_k512bL) break;
+          if (_k512bL.parentSel) break; // sel 父＝已出影树（light DOM）
+          _k512bC = _k512bL.parentHandle ? String(_k512bL.parentHandle) : null;
+        }
+        if (!_k512bSR && (curSel || curHandle)) {
+          var _k512bN = curHandle ? _wrapHandle(curHandle) : _wrapSelector(curSel);
+          var _k512bG2 = 0;
+          while (_k512bN && _k512bG2++ < 16) {
+            var _k512bP = null;
+            try { _k512bP = _k512bN.parentNode; } catch (_eK512bP) { _k512bP = null; }
+            if (!_k512bP) break;
+            _k512bN = _k512bP;
+          }
+          if (_k512bN && _k512bN.nodeType === 11 && _k512bN.host && _k512bN.__zwHandle
+            && typeof _shadowHandles !== 'undefined' && _shadowHandles
+            && _shadowHandles[_k512bN.__zwHandle]
+            && typeof _shadowHandleMeta !== 'undefined' && _shadowHandleMeta
+            && _shadowHandleMeta[_k512bN.__zwHandle]) {
+            _k512bSR = String(_k512bN.__zwHandle);
+          }
+        }
+        var _k512bHM0 = (_k512bSR && typeof _shadowHandleMeta !== 'undefined') ? _shadowHandleMeta[_k512bSR] : null;
+        if (_k512bHM0 && (_k512bHM0.hostHandle || _k512bHM0.hostSel)) {
+          curSel = _k512bHM0.hostSel || null;
+          curHandle = _k512bHM0.hostHandle || null;
+          continue;
+        }
+        break;
+      }
+      // 刀k512b-r2 注：原 r1 SR→host hop 已上移为循环头影根句柄直换（上注）——
+      // par 停 SR wrapper 的路径由下一轮循环头替换臂覆盖；cursor 为影树元素
+      // （树父即影根）的形由 r3 断链点 hop 覆盖（上注）。
       curSel = par.__zwSelector || null;
       curHandle = par.__zwHandle || null;
     }
@@ -26555,6 +26624,18 @@
     var guard = 0;
     var isFixed = _zwOffsetGcs(curSel, curHandle, 'position') === 'fixed';
     while ((curSel || curHandle) && guard++ < 64) {
+      // 刀k512b-r2：游标为影根句柄 → 换宿主身份续链（同 _zwOffsetParentSelFlat
+      // 循环头注——旧 walk 同断链形：cur=影根时 _parentNodeFor 恒 null，
+      // !par break 落 body fallback；gate 排除路径（slot 匹配失败等）落本
+      // walk 时同消费面）。
+      if (curHandle && typeof _shadowHandles !== 'undefined' && _shadowHandles[curHandle]
+        && typeof _shadowHandleMeta !== 'undefined' && _shadowHandleMeta[curHandle]) {
+        var _k512bH3 = _shadowHandleMeta[curHandle];
+        if (_k512bH3 && (_k512bH3.hostSel || _k512bH3.hostHandle)) {
+          curSel = _k512bH3.hostSel || null;
+          curHandle = _k512bH3.hostHandle || null;
+        } else { break; }
+      }
       var par = (typeof _parentNodeFor === 'function') ? _parentNodeFor(curSel, curHandle, true) : null;
       if (!par && curHandle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
         // R51 同源二次探（只读）：sel 通道 miss（未 drain 快照不含 script-created
@@ -26571,7 +26652,52 @@
           }
         }
       }
-      if (!par) break;
+      if (!par) {
+        // 刀k512b-r3：断链点 SR→host 穿界 hop（同 _zwOffsetParentSelFlat 断链点
+        // 注——本 walk 消费非 slotted 影树内元素形，断链同构：cursor 树父＝影根
+        // 被 elementOnly 谓词过滤）。影根定位两臂＋换宿主续链逐字同 flat walk。
+        var _k512bSR = null;
+        var _k512bC = curHandle ? String(curHandle) : null;
+        var _k512bG = 0;
+        while (_k512bC && _k512bG++ < 16) {
+          if (typeof _shadowHandles !== 'undefined' && _shadowHandles
+            && _shadowHandles[_k512bC]
+            && typeof _shadowHandleMeta !== 'undefined' && _shadowHandleMeta
+            && _shadowHandleMeta[_k512bC]) { _k512bSR = _k512bC; break; }
+          var _k512bL = (typeof _zwNodeParent !== 'undefined' && _zwNodeParent) ? _zwNodeParent[_k512bC] : null;
+          if (!_k512bL) break;
+          if (_k512bL.parentSel) break; // sel 父＝已出影树（light DOM）
+          _k512bC = _k512bL.parentHandle ? String(_k512bL.parentHandle) : null;
+        }
+        if (!_k512bSR && (curSel || curHandle)) {
+          var _k512bN = curHandle ? _wrapHandle(curHandle) : _wrapSelector(curSel);
+          var _k512bG2 = 0;
+          while (_k512bN && _k512bG2++ < 16) {
+            var _k512bP = null;
+            try { _k512bP = _k512bN.parentNode; } catch (_eK512bP) { _k512bP = null; }
+            if (!_k512bP) break;
+            _k512bN = _k512bP;
+          }
+          if (_k512bN && _k512bN.nodeType === 11 && _k512bN.host && _k512bN.__zwHandle
+            && typeof _shadowHandles !== 'undefined' && _shadowHandles
+            && _shadowHandles[_k512bN.__zwHandle]
+            && typeof _shadowHandleMeta !== 'undefined' && _shadowHandleMeta
+            && _shadowHandleMeta[_k512bN.__zwHandle]) {
+            _k512bSR = String(_k512bN.__zwHandle);
+          }
+        }
+        var _k512bHM0 = (_k512bSR && typeof _shadowHandleMeta !== 'undefined') ? _shadowHandleMeta[_k512bSR] : null;
+        if (_k512bHM0 && (_k512bHM0.hostHandle || _k512bHM0.hostSel)) {
+          curSel = _k512bHM0.hostSel || null;
+          curHandle = _k512bHM0.hostHandle || null;
+          continue;
+        }
+        break;
+      }
+      // 刀k512b-r2 注：原 r1 SR→host hop 已上移为循环头影根句柄直换（同
+      // _zwOffsetParentSelFlat 循环头注）——par 停 SR wrapper 的路径由下一轮
+      // 循环头替换臂覆盖；cursor 为影树元素（树父即影根）的形由 r3 断链点 hop
+      // 覆盖（上注）。
       var pSel = par.__zwSelector || null;
       var pHandle = par.__zwHandle || null;
       if (!pSel && !pHandle) break; // plainParent 等无身份容器——不可定位，回落 body

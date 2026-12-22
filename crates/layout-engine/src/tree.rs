@@ -6152,6 +6152,132 @@ fn push_shadow_text_leaf(ctx: &mut BuildContext, text_id: NodeId, output: &mut V
     output.push(anon_taffy);
 }
 
+/// slot 是否住 shadow 树内（parent 链穿 ShadowRoot）——嵌套 slot 判定
+/// （zero-dom `collect_flattened_slottables` step2/step5 同口径：根为 shadow
+/// root 的 slot 才展平递归；light DOM slot 是普通 slottable，照常建盒）。
+fn is_shadow_living_slot(doc: &Document, id: NodeId) -> bool {
+    let node = match doc.get(id) {
+        Some(n) => n,
+        None => return false,
+    };
+    let is_slot = match &node.kind {
+        NodeKind::Element(elem) => elem.local_name().eq_ignore_ascii_case("slot"),
+        _ => false,
+    };
+    if !is_slot {
+        return false;
+    }
+    let mut cur = node.parent;
+    while let Some(p) = cur {
+        match doc.get(p).map(|n| &n.kind) {
+            Some(NodeKind::ShadowRoot(_)) => return true,
+            Some(_) => cur = doc.get(p).and_then(|n| n.parent),
+            None => return false,
+        }
+    }
+    false
+}
+
+/// slot 的展平 slottables 发射（刀k512b：嵌套 slot 链递归展平）。
+///
+/// spec finding flattened slottables（DOM §4.2.2.3）：slot 分配序列非空取分配
+/// 序列、空取 fallback slottable 子；序列中「根为 shadow root 的 slot」递归
+/// 展平，其余照常发射。旧实现对「分配序列本身是嵌套 slot」直接 `build_subtree`
+/// 建空 slot 盒、其 assigned 节点全数无盒（两层 slot 页 offsetParent 族根因：
+/// slotted 目标 rect 恒空，getter rect 门 `!rp → null` 拦截；ol 页 nested
+/// 多影根 target3 offsetTop 0 同源）。zero-dom
+/// [`Document::get_flattened_slottables`]（k138）同语义，但本处需要按来源区分
+/// `in_shadow`（assigned＝宿主 light 子 false、fallback＝shadow 树内 true，
+/// 影响其后代的 slot 解析语境），故就地递归而非整表替换。
+/// depth 预算 32（collect_flattened_slottables 同款）防恶意深嵌/环。
+/// https://dom.spec.whatwg.org/#finding-flattened-slotables
+#[allow(clippy::too_many_arguments)]
+fn emit_slot_slottables(
+    ctx: &mut BuildContext,
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    slot_id: NodeId,
+    depth: usize,
+    parent_grid_areas: Option<&GridAreaMap>,
+    output: &mut Vec<taffy::NodeId>,
+    writing_mode: &WritingModeValue,
+    in_r6922_zone: bool,
+    viewport_w: f32,
+    viewport_h: f32,
+) {
+    let assigned = doc.get_assigned_nodes(slot_id);
+    if !assigned.is_empty() {
+        for &assigned_id in &assigned {
+            // 嵌套 slot（住 shadow 树）：递归展平其 assigned/fallback，不建 slot 盒。
+            if depth < 32 && is_shadow_living_slot(doc, assigned_id) {
+                emit_slot_slottables(
+                    ctx,
+                    doc,
+                    styles,
+                    assigned_id,
+                    depth + 1,
+                    parent_grid_areas,
+                    output,
+                    writing_mode,
+                    in_r6922_zone,
+                    viewport_w,
+                    viewport_h,
+                );
+                continue;
+            }
+            match doc.get(assigned_id).map(|n| &n.kind) {
+                Some(NodeKind::Element(_)) => {
+                    let taffy_id = build_subtree(
+                        ctx,
+                        doc,
+                        styles,
+                        assigned_id,
+                        parent_grid_areas,
+                        false,
+                        writing_mode.clone(),
+                        in_r6922_zone,
+                        viewport_w,
+                        viewport_h,
+                    );
+                    output.push(taffy_id);
+                }
+                // R4：被分配的 light 文本（默认 slot 接文本 slottable）→ 匿名叶。
+                Some(NodeKind::Text(t)) if ctx.flags.shadow_text_box() && !t.content.trim().is_empty() => {
+                    push_shadow_text_leaf(ctx, assigned_id, output);
+                }
+                _ => {}
+            }
+        }
+    } else {
+        // 无分配 → 使用 slot 的回退内容（slot 自身的子元素）
+        let slot_children = doc.get(slot_id).map(|n| n.children.clone()).unwrap_or_default();
+        for &fallback_id in &slot_children {
+            match doc.get(fallback_id).map(|n| &n.kind) {
+                Some(NodeKind::Element(_)) => {
+                    let taffy_id = build_subtree(
+                        ctx,
+                        doc,
+                        styles,
+                        fallback_id,
+                        parent_grid_areas,
+                        true,
+                        writing_mode.clone(),
+                        in_r6922_zone,
+                        viewport_w,
+                        viewport_h,
+                    );
+                    output.push(taffy_id);
+                }
+                // R4：回退文本子（slot-fallback-content-004 回退行）→ 匿名叶。
+                Some(NodeKind::Text(t)) if ctx.flags.shadow_text_box() && !t.content.trim().is_empty() => {
+                    push_shadow_text_leaf(ctx, fallback_id, output);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 /// 递归遍历 shadow 树，收集 taffy 子节点。
 ///
 /// 遇到 `<slot>` 元素时：
@@ -6191,63 +6317,22 @@ fn collect_shadow_children(
             _ => continue,
         };
 
-        // 检查是否为 <slot> 元素
+        // 检查是否为 <slot> 元素（刀k512b：发射走展平 slottables——嵌套 slot
+        // 链递归，见 [`emit_slot_slottables`]）
         if elem_data.local_name() == "slot" {
-            let assigned = doc.get_assigned_nodes(child_id);
-            if !assigned.is_empty() {
-                // 有分配的 light DOM 节点 → 替换 slot
-                for &assigned_id in &assigned {
-                    match doc.get(assigned_id).map(|n| &n.kind) {
-                        Some(NodeKind::Element(_)) => {
-                            let taffy_id = build_subtree(
-                                ctx,
-                                doc,
-                                styles,
-                                assigned_id,
-                                parent_grid_areas,
-                                false,
-                                writing_mode.clone(),
-                                in_r6922_zone,
-                                viewport_w,
-                                viewport_h,
-                            );
-                            output.push(taffy_id);
-                        }
-                        // R4：被分配的 light 文本（默认 slot 接文本 slottable）→ 匿名叶。
-                        Some(NodeKind::Text(t)) if ctx.flags.shadow_text_box() && !t.content.trim().is_empty() => {
-                            push_shadow_text_leaf(ctx, assigned_id, output);
-                        }
-                        _ => {}
-                    }
-                }
-            } else {
-                // 无分配 → 使用 slot 的回退内容（slot 自身的子元素）
-                let slot_children = doc.get(child_id).map(|n| n.children.clone()).unwrap_or_default();
-                for &fallback_id in &slot_children {
-                    match doc.get(fallback_id).map(|n| &n.kind) {
-                        Some(NodeKind::Element(_)) => {
-                            let taffy_id = build_subtree(
-                                ctx,
-                                doc,
-                                styles,
-                                fallback_id,
-                                parent_grid_areas,
-                                true,
-                                writing_mode.clone(),
-                                in_r6922_zone,
-                                viewport_w,
-                                viewport_h,
-                            );
-                            output.push(taffy_id);
-                        }
-                        // R4：回退文本子（slot-fallback-content-004 回退行）→ 匿名叶。
-                        Some(NodeKind::Text(t)) if ctx.flags.shadow_text_box() && !t.content.trim().is_empty() => {
-                            push_shadow_text_leaf(ctx, fallback_id, output);
-                        }
-                        _ => {}
-                    }
-                }
-            }
+            emit_slot_slottables(
+                ctx,
+                doc,
+                styles,
+                child_id,
+                0,
+                parent_grid_areas,
+                output,
+                writing_mode,
+                in_r6922_zone,
+                viewport_w,
+                viewport_h,
+            );
         } else {
             // 非 slot 元素，递归进入 shadow 树子节点（in_shadow=true）
             let taffy_id = build_subtree(
@@ -6303,61 +6388,22 @@ fn collect_shadow_slot_children(
             _ => continue,
         };
 
-        // 检查是否为 <slot> 元素
+        // 检查是否为 <slot> 元素（刀k512b：发射走展平 slottables——嵌套 slot
+        // 链递归，见 [`emit_slot_slottables`]）
         if elem_data.local_name() == "slot" {
-            let assigned = doc.get_assigned_nodes(child_id);
-            if !assigned.is_empty() {
-                for &assigned_id in &assigned {
-                    match doc.get(assigned_id).map(|n| &n.kind) {
-                        Some(NodeKind::Element(_)) => {
-                            let taffy_id = build_subtree(
-                                ctx,
-                                doc,
-                                styles,
-                                assigned_id,
-                                parent_grid_areas,
-                                false,
-                                writing_mode.clone(),
-                                in_r6922_zone,
-                                viewport_w,
-                                viewport_h,
-                            );
-                            output.push(taffy_id);
-                        }
-                        // R4：被分配的 light 文本（默认 slot 接文本 slottable）→ 匿名叶。
-                        Some(NodeKind::Text(t)) if ctx.flags.shadow_text_box() && !t.content.trim().is_empty() => {
-                            push_shadow_text_leaf(ctx, assigned_id, output);
-                        }
-                        _ => {}
-                    }
-                }
-            } else {
-                let slot_children = doc.get(child_id).map(|n| n.children.clone()).unwrap_or_default();
-                for &fallback_id in &slot_children {
-                    match doc.get(fallback_id).map(|n| &n.kind) {
-                        Some(NodeKind::Element(_)) => {
-                            let taffy_id = build_subtree(
-                                ctx,
-                                doc,
-                                styles,
-                                fallback_id,
-                                parent_grid_areas,
-                                true,
-                                writing_mode.clone(),
-                                in_r6922_zone,
-                                viewport_w,
-                                viewport_h,
-                            );
-                            output.push(taffy_id);
-                        }
-                        // R4：回退文本子（slot-fallback-content-004 回退行）→ 匿名叶。
-                        Some(NodeKind::Text(t)) if ctx.flags.shadow_text_box() && !t.content.trim().is_empty() => {
-                            push_shadow_text_leaf(ctx, fallback_id, output);
-                        }
-                        _ => {}
-                    }
-                }
-            }
+            emit_slot_slottables(
+                ctx,
+                doc,
+                styles,
+                child_id,
+                0,
+                parent_grid_areas,
+                output,
+                writing_mode,
+                in_r6922_zone,
+                viewport_w,
+                viewport_h,
+            );
         } else {
             // 非 slot 元素，继续在 shadow 树中递归
             let taffy_id = build_subtree(
