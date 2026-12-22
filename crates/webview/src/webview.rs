@@ -1236,7 +1236,7 @@ impl WebView {
             let script_violation = if info.is_module {
                 let script_hash = zero_security::csp::script_hash_sha256_base64(&info.content);
                 self.security_context
-                    .check_script(info.nonce.as_deref(), Some(&script_hash), None)
+                    .check_script(info.nonce.as_deref(), Some(&script_hash), None, true, false)
             } else {
                 None
             };
@@ -5108,10 +5108,18 @@ impl WebView {
                     //（wire 无元素 nonce 槽）＝无 nonce 放行面近似，FIXME 后续补槽。
                     // https://www.w3.org/TR/CSP3/#directive-script-src-elem
                     let is_script_lane = args.get(12).is_some_and(|value| value == "script");
+                    // 刀sdprop：wire arg 13 = 创建者信任态（shim s110 臂按
+                    // document.currentScript 非空快照——HTML spec 传播锚＝当前
+                    // 正在运行的经典脚本；被 CSP 阻止的脚本不会成为 currentScript）。
+                    let creator_trusted = args.get(13).is_some_and(|value| value == "1");
                     if connect_csp_active && !is_navigation {
                         let abs = zero_engine::resolve_document_url(&page_url, &url);
                         let check_result = match connect_csp_ctx.as_ref() {
-                            Some(ctx) if is_script_lane => ctx.check_script(None, None, Some(&abs)),
+                            // 动态外链（createElement/appendChild 形）＝非
+                            // parser-inserted（刀sdprop 传播分支）。
+                            Some(ctx) if is_script_lane => {
+                                ctx.check_script(None, None, Some(&abs), false, creator_trusted)
+                            }
                             Some(ctx) => ctx.check_connect(&abs),
                             None => None,
                         };
@@ -5537,7 +5545,10 @@ impl WebView {
                     } else if type_attr == "css" {
                         csp_ctx.check_style(None, None, Some(&abs))
                     } else {
-                        csp_ctx.check_script(nonce_opt, None, Some(&abs))
+                        // FIXME(sdprop)：动态 import() 的 strict-dynamic 传播判定
+                        // 未接线（parser_inserted_module/non_parser_inserted_module
+                        // 语料面，Step B 开闸时随 wire 槽补）；当前恒无创建者信任。
+                        csp_ctx.check_script(nonce_opt, None, Some(&abs), false, false)
                     };
                     if let Some(violation) = violation {
                         if let Ok(mut queue) = import_violations.lock() {
@@ -5628,7 +5639,12 @@ impl WebView {
                     } else {
                         Some(zero_security::csp::script_hash_sha256_base64(code))
                     };
-                    match csp_inline_ctx.check_script(nonce_opt, hash.as_deref(), None) {
+                    // 刀sdprop：wire arg 2 = 创建者信任态（shim 动态 prepare 臂按
+                    // document.currentScript 非空快照）；动态 prepare 形恒非
+                    // parser-inserted（createElement+textContent/appendChild）。
+                    // https://w3c.github.io/webappsec-csp/#strict-dynamic-usage
+                    let creator_trusted = args.get(2).is_some_and(|value| value == "1");
+                    match csp_inline_ctx.check_script(nonce_opt, hash.as_deref(), None, false, creator_trusted) {
                         None => "1".to_string(),
                         Some(violation) => format!(
                             "0\u{1f}{}\u{1f}{}\u{1f}{}",
@@ -5940,7 +5956,10 @@ impl WebView {
                     Some(src) => {
                         let base = self.current_url.as_deref().unwrap_or("about:blank");
                         let abs = resolve_document_url(base, src);
-                        self.security_context.check_script(nonce, None, Some(&abs))
+                        // 静态解析/script 单元＝parser-inserted（document.write 注入
+                        // 同形）；无创建者执行栈。strict-dynamic 分支落 nonce/丢弃
+                        // 语义（刀sdprop）。
+                        self.security_context.check_script(nonce, None, Some(&abs), true, false)
                     }
                     None => {
                         // 内联 hash（CSP source-list hash matching：hash 源 = 元素
@@ -5965,7 +5984,8 @@ impl WebView {
                         } else {
                             None
                         };
-                        self.security_context.check_script(nonce, hash.as_deref(), None)
+                        self.security_context
+                            .check_script(nonce, hash.as_deref(), None, true, false)
                     }
                 }
             } else {

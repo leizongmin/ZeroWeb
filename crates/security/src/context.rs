@@ -115,13 +115,43 @@ impl SecurityContext {
     ///   不含 'sha256-' 前缀）；外链脚本传 `None`。hash 匹配即放行（spec
     ///   §source-list-hash-matching）。
     /// - `resolved_url`：外链脚本解析后的绝对 URL；内联脚本传 `None`。
+    /// - `parser_inserted`：脚本是否解析器插入（HTML parser / document.write 形
+    ///   `true`；createElement('script') 等脚本 API 创建 `false`）。仅 strict-dynamic
+    ///   分支消费。
+    /// - `creator_trusted`：创建者脚本被允许执行（当前正在运行的经典脚本——
+    ///   `document.currentScript` 非空）。仅 strict-dynamic 分支消费。
+    ///
+    /// 刀sdprop（wptfyi-network DC-2）：strict-dynamic 信任传播——政策 script 元素
+    /// 面（script-src-elem → script-src → default-src）含 `'strict-dynamic'` 时源
+    /// 表达式丢弃（spec §strict-dynamic-usage）：nonce/hash 之外，仅「非解析器插入
+    /// 且创建者脚本被允许执行」的脚本放行（appendChild 传播）；'self'/host 源/
+    /// 'unsafe-inline' 一律被忽略。逐政策独立判定（double-policy 语料：传播放行
+    /// 政策 1 不抵消 nonce-only 政策 2 的阻断）。
+    /// https://w3c.github.io/webappsec-csp/#strict-dynamic-usage
+    /// https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
     pub fn check_script(
         &self,
         nonce: Option<&str>,
         inline_hash: Option<&str>,
         resolved_url: Option<&str>,
+        parser_inserted: bool,
+        creator_trusted: bool,
     ) -> Option<CspViolation> {
         for (policy, original) in &self.enforced_csp {
+            if policy.is_script_strict_dynamic() {
+                // nonce/hash 判定同走元素面 elem 链（显式 script-src-elem 首取，
+                // script-src 不叠加——attr-elem 语料单政策双指令形）。
+                let allowed =
+                    policy.is_inline_allowed_in_elem_chain(nonce, inline_hash) || (!parser_inserted && creator_trusted);
+                if !allowed {
+                    return Some(CspViolation {
+                        effective_directive: policy.effective_script_directive().to_string(),
+                        blocked_uri: resolved_url.unwrap_or("inline").to_string(),
+                        original_policy: original.clone(),
+                    });
+                }
+                continue;
+            }
             let allowed = match resolved_url {
                 Some(url) => {
                     // 外链：nonce 匹配不受源清单限制，否则走 script-src-elem URL 源匹配。

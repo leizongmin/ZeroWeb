@@ -1237,6 +1237,41 @@ impl ContentSecurityPolicy {
         directive.values.iter().any(|v| v == "'strict-dynamic'")
     }
 
+    /// script 元素面（script-src-elem → script-src → default-src 回退链）是否含
+    /// `'strict-dynamic'`（信任传播标记）。
+    ///
+    /// 刀sdprop（wptfyi-network DC-2）：与 [`Self::is_script_element_allowed`]
+    /// 同回退链——script-src-elem 指令独挂 strict-dynamic 的政策
+    ///（attr-elem 语料 `script-src-elem 'strict-dynamic'`）同样生效。源表达式
+    /// 大小写不敏感（script-src-strict_dynamic_parser_inserted 语料上游注释
+    /// 实证故意混合大小写 `'Strict-Dynamic'`）。
+    /// https://w3c.github.io/webappsec-csp/#strict-dynamic-usage
+    pub fn is_script_strict_dynamic(&self) -> bool {
+        self.find_directive("script-src-elem")
+            .or_else(|| self.find_directive("script-src"))
+            .or_else(|| self.find_directive("default-src"))
+            .is_some_and(|d| d.values.iter().any(|v| v.eq_ignore_ascii_case("'strict-dynamic'")))
+    }
+
+    /// script 元素面（elem 链首取）的 nonce/hash 判定（刀sdprop）。
+    ///
+    /// 显式 script-src-elem 在场时元素面**只消费它**（CSP3 §directive-script-src-elem
+    /// 首取回退——script-src 不叠加；attr-elem 语料单政策双指令
+    /// `script-src-elem 'strict-dynamic' 'nonce-abc'; script-src 'nonce-abc'` 的
+    /// nonce 判据取 script-src-elem 内源）。判定核与 [`Self::is_inline_script_allowed`]
+    /// 同（unsafe-inline/*/nonce/三算法 hash）。
+    /// https://w3c.github.io/webappsec-csp/#directive-script-src-elem
+    pub fn is_inline_allowed_in_elem_chain(&self, nonce: Option<&str>, hash: Option<&str>) -> bool {
+        match self
+            .find_directive("script-src-elem")
+            .or_else(|| self.find_directive("script-src"))
+            .or_else(|| self.find_directive("default-src"))
+        {
+            Some(directive) => self.inline_style_allowed_in_values(&directive.values, nonce, hash),
+            None => true,
+        }
+    }
+
     /// 检查是否启用了 `report-sample`。
     ///
     /// `report-sample` 请求浏览器在违规报告中包含违规资源的一小段样本

@@ -11477,6 +11477,11 @@
       // https://www.w3.org/TR/CSP3/#directives-fetch
       var _zwSflHint = globalThis.__zwScriptFetchLane === true ? 'script' : '';
       globalThis.__zwScriptFetchLane = null;
+      // 刀sdprop：创建者信任态一次性捕获（part03 s110 臂前置，同 slot 口径）——
+      // wire arg 13 传宿主 strict-dynamic 传播判定（document.currentScript 快照）。
+      // https://w3c.github.io/webappsec-csp/#strict-dynamic-usage
+      var _zwSfcTrusted = globalThis.__zwScriptFetchCreatorTrusted === true;
+      globalThis.__zwScriptFetchCreatorTrusted = null;
       // s153：stylesheet 内部取回通道快照（调用窗旗标在 fetch() 同步段读定，
       // 闭包捕获后 trickle/delay 等 setTimeout 异步取回臂同样豁免 CORS 检查）。
       var _zwSsChannel = _zwStylesheetChannelDepth > 0;
@@ -12937,7 +12942,9 @@
             cache,
             // 刀㉖：index 12 = CSP 车道旗标（'script'＝元素发起 script 取归——宿主
             // 门按 script-src 族分流，见 _zwFetchMainImpl 头 _zwSflHint 捕获注）。
-            _zwSflHint
+            // 刀sdprop：index 13 = 创建者信任态（strict-dynamic 传播锚快照）。
+            _zwSflHint,
+            _zwSfcTrusted ? '1' : ''
           );
           // R34xx：同步返回契约——headless/testharness 宿主（webview fetch_handler）同步返 wire；
           // 浏览器异步路径（fetch_bridge）返 "" → no-op（__zwResolveCallback 后到，双 settle 由

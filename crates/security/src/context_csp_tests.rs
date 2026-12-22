@@ -9,8 +9,11 @@ use crate::context::SecurityContext;
 #[test]
 fn check_script_no_policy_allows() {
     let ctx = SecurityContext::new();
-    assert!(ctx.check_script(None, None, None).is_none());
-    assert!(ctx.check_script(None, None, Some("https://evil.test/x.js")).is_none());
+    assert!(ctx.check_script(None, None, None, true, false).is_none());
+    assert!(
+        ctx.check_script(None, None, Some("https://evil.test/x.js"), true, false)
+            .is_none()
+    );
     assert!(!ctx.has_document_csp());
 }
 
@@ -21,14 +24,16 @@ fn check_script_inline_nonce_sh1_m2s1() {
     ctx.set_document_csp(&["script-src 'nonce-abc'".to_string()]);
     assert!(ctx.has_document_csp());
     // 无 nonce 内联 → 阻止，effectiveDirective/blockedURI 如实。
-    let v = ctx.check_script(None, None, None).expect("inline must be blocked");
+    let v = ctx
+        .check_script(None, None, None, true, false)
+        .expect("inline must be blocked");
     assert_eq!(v.effective_directive, "script-src-elem");
     assert_eq!(v.blocked_uri, "inline");
     assert_eq!(v.original_policy, "script-src 'nonce-abc'");
     // 匹配 nonce 内联 → 放行。
-    assert!(ctx.check_script(Some("abc"), None, None).is_none());
+    assert!(ctx.check_script(Some("abc"), None, None, true, false).is_none());
     // 错 nonce 内联 → 阻止。
-    assert!(ctx.check_script(Some("wrong"), None, None).is_some());
+    assert!(ctx.check_script(Some("wrong"), None, None, true, false).is_some());
 }
 
 /// 外链 URL 源匹配：self 放行同源、阻止异源（script-src 'self' corpus 形态）。
@@ -39,29 +44,32 @@ fn check_script_external_self_sh1_m2s1() {
     ctx.set_document_csp(&["script-src 'self'".to_string()]);
     // 同源 → 放行。
     assert!(
-        ctx.check_script(None, None, Some("https://wpt.test/resources/x.js"))
+        ctx.check_script(None, None, Some("https://wpt.test/resources/x.js"), true, false)
             .is_none()
     );
     // 异源 → 阻止。
     let v = ctx
-        .check_script(None, None, Some("https://evil.test/x.js"))
+        .check_script(None, None, Some("https://evil.test/x.js"), true, false)
         .expect("cross-origin must be blocked");
     assert_eq!(v.blocked_uri, "https://evil.test/x.js");
     // 政策无 nonce 源时，元素 nonce 不构成放行（spec：nonce 仅匹配政策内
     // 'nonce-...' 源；'self' 政策下异源外链仍阻止）。
     assert!(
-        ctx.check_script(Some("abc"), None, Some("https://evil.test/x.js"))
+        ctx.check_script(Some("abc"), None, Some("https://evil.test/x.js"), true, false)
             .is_some()
     );
     ctx.clear_document_csp();
     ctx.set_document_csp(&["script-src 'self' 'nonce-abc'".to_string()]);
     // 政策含匹配 nonce 源 → 携带 nonce 的异源外链不受源清单限制放行。
     assert!(
-        ctx.check_script(Some("abc"), None, Some("https://evil.test/x.js"))
+        ctx.check_script(Some("abc"), None, Some("https://evil.test/x.js"), true, false)
             .is_none()
     );
     // 同一政策无 nonce 外链仍走源清单 → 阻止。
-    assert!(ctx.check_script(None, None, Some("https://evil.test/x.js")).is_some());
+    assert!(
+        ctx.check_script(None, None, Some("https://evil.test/x.js"), true, false)
+            .is_some()
+    );
 }
 
 /// 多政策并集：任一阻止即阻止（spec CSP3 multiple-policies）；全放行才放行。
@@ -76,19 +84,22 @@ fn check_script_multiple_policies_union_sh1_m2s1() {
     // 异源外链：政策 1 即阻止（'unsafe-inline' 只放行内联，外链仍走源清单）→
     // effectiveDirective 落 policy1 的 script-src。
     let v = ctx
-        .check_script(None, None, Some("https://evil.test/x.js"))
+        .check_script(None, None, Some("https://evil.test/x.js"), true, false)
         .expect("first policy must block external");
     assert_eq!(v.effective_directive, "script-src-elem");
     assert_eq!(v.original_policy, "script-src 'unsafe-inline' 'self'");
     // 内联：政策 1 放行（unsafe-inline）、政策 2 阻止（default-src 'self' 无
     // unsafe-inline/nonce）→ 阻止，effectiveDirective 落 default-src。
     let v = ctx
-        .check_script(None, None, None)
+        .check_script(None, None, None, true, false)
         .expect("second policy must block inline");
     assert_eq!(v.effective_directive, "default-src");
     assert_eq!(v.original_policy, "default-src 'self'");
     // 同源外链两政策均放行。
-    assert!(ctx.check_script(None, None, Some("https://wpt.test/x.js")).is_none());
+    assert!(
+        ctx.check_script(None, None, Some("https://wpt.test/x.js"), true, false)
+            .is_none()
+    );
 }
 
 /// 无 script-src 时内联放行（无 script-src 且无 default-src → 无政策约束）。
@@ -96,7 +107,7 @@ fn check_script_multiple_policies_union_sh1_m2s1() {
 fn check_script_unrelated_directive_ignores_scripts() {
     let mut ctx = SecurityContext::new();
     ctx.set_document_csp(&["img-src 'none'".to_string()]);
-    assert!(ctx.check_script(None, None, None).is_none());
+    assert!(ctx.check_script(None, None, None, true, false).is_none());
 }
 
 /// 文档换代：clear 后回到无政策放行；重装配整组替换。
@@ -104,11 +115,11 @@ fn check_script_unrelated_directive_ignores_scripts() {
 fn check_script_clear_and_replace_sh1_m2s1() {
     let mut ctx = SecurityContext::new();
     ctx.set_document_csp(&["script-src 'none'".to_string()]);
-    assert!(ctx.check_script(None, None, None).is_some());
+    assert!(ctx.check_script(None, None, None, true, false).is_some());
     ctx.clear_document_csp();
-    assert!(ctx.check_script(None, None, None).is_none());
+    assert!(ctx.check_script(None, None, None, true, false).is_none());
     ctx.set_document_csp(&["script-src 'unsafe-inline'".to_string(), "img-src 'self'".to_string()]);
-    assert!(ctx.check_script(None, None, None).is_none());
+    assert!(ctx.check_script(None, None, None, true, false).is_none());
 }
 
 /// 'nonce-self'（WPT 语料 nonce 约定 token）同源外链放行面：Chromium 实证契约
@@ -125,21 +136,25 @@ fn check_script_nonce_self_allows_same_origin_external() {
         ctx.check_script(
             None,
             None,
-            Some("https://wpt.test/trusted-types/support/csp-violations.js")
+            Some("https://wpt.test/trusted-types/support/csp-violations.js"),
+            true,
+            false
         )
         .is_none()
     );
     // 异源 nonce-less 外链 → 阻止（'self' 同源语义，不放开全网）。
     let v = ctx
-        .check_script(None, None, Some("https://evil.test/x.js"))
+        .check_script(None, None, Some("https://evil.test/x.js"), true, false)
         .expect("cross-origin must be blocked");
     assert_eq!(v.effective_directive, "script-src-elem");
     assert_eq!(v.original_policy, "script-src 'nonce-self'");
     // 无 nonce 内联 → 阻止（inline 面不经 nonce-self 源清单放行）。
-    let v = ctx.check_script(None, None, None).expect("inline must be blocked");
+    let v = ctx
+        .check_script(None, None, None, true, false)
+        .expect("inline must be blocked");
     assert_eq!(v.blocked_uri, "inline");
     // nonce="self" 内联 → 放行（nonce 匹配 'nonce-self' 源，原有路径）。
-    assert!(ctx.check_script(Some("self"), None, None).is_none());
+    assert!(ctx.check_script(Some("self"), None, None, true, false).is_none());
     // 真实 nonce 政策不变：'nonce-abc' 下 nonce-less 同源外链仍阻止
     //（nonce-enforce-blocked corpus 形态）。
     ctx.clear_document_csp();
@@ -148,7 +163,9 @@ fn check_script_nonce_self_allows_same_origin_external() {
         ctx.check_script(
             None,
             None,
-            Some("https://wpt.test/trusted-types/support/csp-violations.js")
+            Some("https://wpt.test/trusted-types/support/csp-violations.js"),
+            true,
+            false
         )
         .is_some()
     );
@@ -161,7 +178,10 @@ fn set_document_csp_skips_unparseable_sh1_m2s1() {
     // 空 source list 的 script-src → 全阻止；仅合法串生效。
     ctx.set_document_csp(&["script-src 'self'".to_string()]);
     ctx.set_page_origin("https://wpt.test/");
-    assert!(ctx.check_script(None, None, Some("https://wpt.test/a.js")).is_none());
+    assert!(
+        ctx.check_script(None, None, Some("https://wpt.test/a.js"), true, false)
+            .is_none()
+    );
 }
 
 /// hash 匹配放行（security-hardening M2-s1.5）：`script-src 'sha256-<b64>'` 下内容
@@ -172,12 +192,12 @@ fn check_script_inline_hash_sh1_m2s1() {
     let hash = crate::csp::script_hash_sha256_base64("alert(1)");
     ctx.set_document_csp(&[format!("script-src 'sha256-{hash}'")]);
     // 内容匹配 → 放行。
-    assert!(ctx.check_script(None, Some(&hash), None).is_none());
+    assert!(ctx.check_script(None, Some(&hash), None, true, false).is_none());
     // 内容不匹配 → 阻止。
     let wrong = crate::csp::script_hash_sha256_base64("alert(2)");
-    assert!(ctx.check_script(None, Some(&wrong), None).is_some());
+    assert!(ctx.check_script(None, Some(&wrong), None, true, false).is_some());
     // 无 nonce 无 hash 内联 → 阻止。
-    assert!(ctx.check_script(None, None, None).is_some());
+    assert!(ctx.check_script(None, None, None, true, false).is_some());
 }
 
 /// hash 源值向量（spec 口径：sha256 → RFC 4648 base64 含 padding）。
@@ -282,4 +302,90 @@ fn eval_violation_trusted_types_eval_gate_sh26b() {
         "require-trusted-types-for 'script'".to_string(),
     ]);
     assert!(ctx.eval_violation().is_some());
+}
+
+/// 刀sdprop（wptfyi-network DC-2）：strict-dynamic 源表达式丢弃——parser-inserted
+/// 外链无 nonce 即使 URL 匹配 'self' 也阻断（discard_source_expressions 形）。
+#[test]
+fn check_script_strict_dynamic_discards_source_expressions() {
+    let mut ctx = SecurityContext::new();
+    ctx.set_document_csp(&["script-src 'self' 'strict-dynamic' 'nonce-dummy'".to_string()]);
+    // parser-inserted 无 nonce 外链：源表达式丢弃 → 阻断（'self' 被忽略）。
+    let v = ctx
+        .check_script(None, None, Some("https://wpt.test/simpleSourcedScript.js"), true, false)
+        .expect("parser-inserted unnonced must be blocked");
+    assert_eq!(v.effective_directive, "script-src-elem");
+    // nonce 匹配外链 → 放行。
+    assert!(
+        ctx.check_script(Some("dummy"), None, Some("https://wpt.test/x.js"), true, false)
+            .is_none()
+    );
+    // 非 parser-inserted ＋创建者被允许（appendChild 传播）→ 放行。
+    assert!(
+        ctx.check_script(None, None, Some("https://wpt.test/simpleSourcedScript.js"), false, true)
+            .is_none()
+    );
+    // 非 parser-inserted 但无创建者（setTimeout tick）→ 丢弃语义阻断。
+    assert!(
+        ctx.check_script(
+            None,
+            None,
+            Some("https://wpt.test/simpleSourcedScript.js"),
+            false,
+            false
+        )
+        .is_some()
+    );
+}
+
+/// 刀sdprop：传播判定逐政策独立（double_policy_different_nonce 形）——政策 1
+/// 传播放行不抵消 nonce-only 政策 2 的阻断。
+#[test]
+fn check_script_strict_dynamic_double_policy_stays_blocked() {
+    let mut ctx = SecurityContext::new();
+    ctx.set_document_csp(&[
+        "script-src 'strict-dynamic' 'nonce-dummy'".to_string(),
+        "script-src 'nonce-dummy' 'nonce-dummy2'".to_string(),
+    ]);
+    // unnonced appendChild：政策 1 传播放行、政策 2 nonce-only 阻断 → 阻断。
+    let v = ctx
+        .check_script(None, None, Some("https://wpt.test/simpleSourcedScript.js"), false, true)
+        .expect("double policy unnonced must be blocked");
+    assert_eq!(v.blocked_uri, "https://wpt.test/simpleSourcedScript.js");
+    // nonce=dummy2 appendChild：政策 1 nonce 失配但传播放行、政策 2 nonce 匹配 → 放行。
+    assert!(
+        ctx.check_script(
+            Some("dummy2"),
+            None,
+            Some("https://wpt.test/simpleSourcedScript.js"),
+            false,
+            true
+        )
+        .is_none()
+    );
+}
+
+/// 刀sdprop：strict-dynamic 大小写不敏感（parser_inserted 语料上游注释故意
+/// 'Strict-Dynamic'）＋ script-src-elem 独挂（attr-elem 语料形）。
+#[test]
+fn check_script_strict_dynamic_case_and_elem_directive() {
+    let mut ctx = SecurityContext::new();
+    ctx.set_document_csp(&["script-src 'Strict-Dynamic' 'nonce-dummy'".to_string()]);
+    assert!(
+        ctx.check_script(None, None, Some("https://wpt.test/x.js"), true, false)
+            .is_some()
+    );
+    ctx.clear_document_csp();
+    // script-src-elem 独挂 strict-dynamic（script-src 'nonce-abc' 同政策并立——
+    // attr-elem 语料原文是单政策双指令）：elem 链首取 script-src-elem、script-src
+    // 不叠加 → 动态外链传播放行（strict-dynamic-elem-allowed-src-blocked 形）。
+    ctx.set_document_csp(&["script-src-elem 'strict-dynamic' 'nonce-abc'; script-src 'nonce-abc'".to_string()]);
+    assert!(
+        ctx.check_script(None, None, Some("https://wpt.test/support/t_done.js"), false, true)
+            .is_none()
+    );
+    // 内联 textContent 形同走传播（meta_tag textContent 判据语义）。
+    assert!(ctx.check_script(None, Some("hash"), None, false, true).is_none());
+    // parser-inserted 同政策无 nonce 内联仍阻断（unsafe-inline 忽略面基线）。
+    assert!(ctx.check_script(None, Some("hash"), None, true, false).is_some());
 }

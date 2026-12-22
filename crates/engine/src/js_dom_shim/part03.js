@@ -7692,6 +7692,15 @@
   // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
   var _zwScriptMaybeStartDynamic = function (el) {
     if (!el) return;
+    // 刀sdprop：创建者信任快照（spec：el 的 creator script = 触发 prepare 的
+    // mutation 时正在运行的经典脚本）——本函数在 mutation 同步段直呼，而 classic
+    // 取回分支经 s355 排水延迟执行（探针实证：延迟段 document.currentScript 恒空），
+    // 快照挂元素供延迟段消费。被 CSP 阻止的脚本不会成为 currentScript，task 边界
+    //（setTimeout tick 的 prepare）本入口时点亦空＝无传播（spec 无运行脚本无锚）。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#dom-document-currentscript
+    // https://w3c.github.io/webappsec-csp/#strict-dynamic-usage
+    try { el.__zwCspCreatorTrusted =
+      !!(globalThis.document && globalThis.document.currentScript); } catch (_eSdpSnap) {}
     try {
       // s118：fragment 产物 already-started 章门（打标点在 part04 innerHTML setter，
       // R368 盖 handle 章时转移 run-once 表）。
@@ -7911,7 +7920,15 @@
       if (typeof globalThis.__zwCspInlineScriptAllowed === 'function') {
         var _cspN109 = '';
         try { _cspN109 = String(el.getAttribute('nonce') || ''); } catch (_eCspN109) {}
-        var _cspV109 = String(globalThis.__zwCspInlineScriptAllowed(_cspN109, String(text)));
+        // 刀sdprop：wire arg 2 = 创建者信任态——读 _zwScriptMaybeStartDynamic
+        // 入口同步段快照（el.__zwCspCreatorTrusted；document.currentScript 在
+        // 延迟段恒空不可直接读）。setTimeout(0) tick 的 prepare 处本入口时点
+        // currentScript 恒空＝快照 false＝无传播（spec：无正在运行脚本则无锚）。
+        // https://html.spec.whatwg.org/multipage/webappapis.html#dom-document-currentscript
+        // https://w3c.github.io/webappsec-csp/#strict-dynamic-usage
+        var _cspT109 = '0';
+        try { _cspT109 = el.__zwCspCreatorTrusted === true ? '1' : '0'; } catch (_eCspT109) {}
+        var _cspV109 = String(globalThis.__zwCspInlineScriptAllowed(_cspN109, String(text), _cspT109));
         if (_cspV109 !== '1') {
           if (_sel109 != null) {
             (globalThis._zwScriptStarted = globalThis._zwScriptStarted || {})[_sel109] = true;
@@ -8925,6 +8942,12 @@
       // 门按本旗标分流 check_script（webview.rs）；一次性捕获同 s383 slot 口径。
       // https://www.w3.org/TR/CSP3/#directives-fetch
       globalThis.__zwScriptFetchLane = true;
+      // 刀sdprop：创建者信任态一次性旗标（fetch wire arg 13）——读入口同步段快照
+      //（el.__zwCspCreatorTrusted，刀sdprop 快照注；延迟段 document.currentScript
+      // 恒空不可用）。
+      // https://w3c.github.io/webappsec-csp/#strict-dynamic-usage
+      globalThis.__zwScriptFetchCreatorTrusted =
+        (function () { try { return el96.__zwCspCreatorTrusted === true; } catch (_eSd) { return false; } })();
       // k270：classic script 取回通道旗标——fetch() 同步段置位/清位（part01
       // s153/s247 同型，快照进闭包）。spec fetch a classic script request mode
       // 'no-cors'——跨源无 ACAO 照常取回执行（旧臂 mode 'cors' 走 CORS 门，
