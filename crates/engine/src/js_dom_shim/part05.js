@@ -14529,6 +14529,48 @@
   }
   function _hAttrOf(p, name) { return _hSafe(function () { return p.getAttribute(name); }, null); }
 
+  // 刀k38392 slice-2（wptfyi-css）：CSS 注释剥离——shim pending 兜底匹配面
+  //（_parseCompoundOf/_parseAttrInner）与宿主 zero-dom `preprocess_selector`
+  // 同语义（css-syntax-3 §5.2：注释产生**无 token**、不嵌套首个 `*/` 终止、
+  // 未闭合形消费到 EOF、字符串 token 内 `/*` 是字面量）。快路径无注释零成本。
+  // token 边界启发同宿主：注释两侧均 ident 连续字符时插单空格防跨注释合并
+  //（`[foo=bar/**/i]`→`[foo=bar i]` 真 token 流即两 token）。k443 `//` 行注释
+  // 形仍不剥（CSS 无行注释，`//` 保持字面量→解析 unsupported 拒）。
+  function _zwStripCssComments(s) {
+    if (s.indexOf('/*') < 0) return s;
+    function _zwIdentCont(c) {
+      var cc = c.charCodeAt(0);
+      return (cc >= 48 && cc <= 57) || (cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122)
+        || cc === 45 || cc === 95 || cc >= 128;
+    }
+    var out = '', i = 0, n = s.length, str = null;
+    while (i < n) {
+      var ch = s[i];
+      if (str) {
+        out += ch;
+        if (ch === '\\' && i + 1 < n) { out += s[i + 1]; i += 2; continue; }
+        if (ch === str) str = null;
+        i++;
+        continue;
+      }
+      if (ch === '\\' && i + 1 < n) { out += ch; out += s[i + 1]; i += 2; continue; }
+      if (ch === '/' && s[i + 1] === '*') {
+        var j = i + 2, end = n;
+        while (j + 1 < n) {
+          if (s[j] === '*' && s[j + 1] === '/') { end = j + 2; break; }
+          j++;
+        }
+        if (end < n && out.length && _zwIdentCont(out[out.length - 1]) && _zwIdentCont(s[end])) out += ' ';
+        i = end;
+        continue;
+      }
+      if (ch === '"' || ch === "'") str = ch;
+      out += ch;
+      i++;
+    }
+    return out;
+  }
+
   // 解析单个属性选择器内部 `name` / `name op val`（val 去引号）。不匹配 → null。
   // R299（js-dom M4）：值尾的大小写标志（CSS Selectors L4 §attribute-selectors 的
   // `[attr=value i]` / `s`）——值与标志间须有空白分隔（裸 `i` 值非标志）；`i` 比较
@@ -14548,6 +14590,12 @@
     if (!m) return null;
     var val = m[3];
     if (val != null) {
+      // 刀k38392 slice-2（wptfyi-css）：引号值紧邻标志（`[foo='bar'i]`——css-syntax
+      // 词元流 `'bar'` string token 终止即 token 边界，`i` 为独立 ident token 无需
+      // 空白分隔；selectors-4 §attribute-selectors 文法 value 后 flag 可选）。裸值
+      // 紧邻（`[a=bi]`）仍一个 ident token 不判——head 无引号对不触发。
+      var am = val.match(/^(["'])(.*)\1([iIsS])$/);
+      if (am) return { name: m[1], op: m[2] || null, val: am[2], flag: am[3].toLowerCase(), anyNs: anyNs };
       val = String(val).replace(/^['"]|['"]$/g, '');
       var fm = val.match(/^(.*?)\s+([iIsS])$/);
       if (fm) { val = fm[1].replace(/^['"]|['"]$/g, ''); return { name: m[1], op: m[2] || null, val: val, flag: fm[2].toLowerCase(), anyNs: anyNs }; }
@@ -15308,6 +15356,11 @@
     return false;
   }
   function _parseCompoundOf(text) {
+    // 刀k38392 slice-2（wptfyi-css）：CSS 注释剥离（[foo='BAR'] /* sanity */ 等
+    // 选择器内嵌注释形——attribute-case 族 pending 兜底匹配面；语义见
+    // _zwStripCssComments 注）。消费面：querySelector/querySelectorAll 的
+    // R3902b/R161/s81/R322/R309 各 pending 臂共用本解析。
+    if (text.indexOf('/*') >= 0) text = _zwStripCssComments(text);
     // js-dom M3 R100：pseudos[] 增设——结构伪类白名单（first/last/only-child、
     // nth-child(an+b)、nth-last-child、empty、not(simple)、checked）解析进 pseudos，
     // 其余伪类仍 unsupported（matcher 静默丢组，旧行为）。detached 容器子树的

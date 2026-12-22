@@ -997,7 +997,20 @@ fn attr_values_wellformed(s: &str) -> bool {
                         let mut e = m;
                         while e < seg.len() && seg[e] != b']' {
                             if seg[e] == b' ' || seg[e] == b'\t' {
-                                return false;
+                                // 刀k38392 slice-2（wptfyi-css）：值后空白 + 单个
+                                // case-flag token（selectors-4 §attribute-selectors
+                                // 文法 `[attr=value i/s]`——flag 是独立 ident token，
+                                // 尾空白不算值内空白。余段剥空白后恰为单字符
+                                // i/I/s/S 才放行；`[a=b i x]` 余段多 token 仍拒）。
+                                let tail: Vec<u8> = seg[e + 1..]
+                                    .iter()
+                                    .copied()
+                                    .filter(|&c| c != b' ' && c != b'\t')
+                                    .collect();
+                                if !(tail.len() == 1 && matches!(tail[0], b'i' | b'I' | b's' | b'S')) {
+                                    return false;
+                                }
+                                break;
                             }
                             e += 1;
                         }
@@ -2034,6 +2047,18 @@ fn strip_attr_case_flag(value: &str) -> (String, bool) {
         if head.chars().next_back().is_some_and(char::is_whitespace) {
             return (head.trim_end().to_string(), last == 'i' || last == 'I');
         }
+        // 刀k38392 slice-2（wptfyi-css）：引号值紧邻标志（`[foo='bar'i]` /
+        // `[foo='bar'i ]`——css-syntax 词元流 `'bar'` string token 终止即
+        // token 边界，`i` 为独立 ident token，无需空白分隔；selectors-4
+        // §attribute-selectors 文法 value 后 flag 可选）。裸值紧邻（`[a=bi]`）
+        // 仍一个 ident token 不判标志——head 无引号对不触发。
+        let hbytes = head.as_bytes();
+        if let (Some(&b0), Some(&bl)) = (hbytes.first(), hbytes.last())
+            && (b0 == b'"' || b0 == b'\'')
+            && b0 == bl
+        {
+            return (head.to_string(), last == 'i' || last == 'I');
+        }
     }
     (value.to_string(), false)
 }
@@ -2616,11 +2641,86 @@ pub fn trim_ascii_ws(s: &str) -> &str {
 ///（document/shadow/dom_bridge/factories）经这三者继承，无需逐点改。`unescape`
 /// 层不动（`\0` 转义序列的 NUL→FFFD 由 `char::from_u32` 后的既有归一覆盖）。
 pub(crate) fn preprocess_selector(selector: &str) -> String {
-    if selector.as_bytes().contains(&0) {
-        selector.replace('\u{0}', "\u{FFFD}")
-    } else {
-        selector.to_string()
+    let has_nul = selector.as_bytes().contains(&0);
+    // 快路径：无注释且无 NUL 零分配原样返回（查询热路径每串一次）。
+    if !has_nul && !selector.contains("/*") {
+        return selector.to_string();
     }
+    // 刀k38392 slice-2（wptfyi-css）：CSS 注释剥离（css-syntax-3 §5.2——注释
+    // 产生**无 token**，可出现于任意两 token 之间；不嵌套，首个 `*/` 终止，
+    // 未闭合形消费到 EOF；字符串 token 内 `/*` 是字面量非注释）。WPT
+    // css/selectors/attribute-selectors/attribute-case 两页在选择器内嵌注释
+    // 形（`[foo='BAR'] /* sanity check (match) */`、`[foo='bar'/**/i/**/]`），
+    // 旧版整串落词法预检拒（SyntaxError）——620F+361F 页级根因。
+    // 串级实现的两点近似（token 化器级保真需结构化重写，超本刀域）：
+    // ①注释两侧均为 ident 连续字符时插入单空格作 token 边界（`[foo=bar/**/i]`
+    // →`bar i` 双 ident——真 token 流即两 token；其余形剥空——`div/**/.cls`
+    // →`div.cls` 复合，真 token 流同形）；②`#a/**/b` 类 ident 相邻真形非法、
+    // 本实现判合法——语料无此形，有效性结果不涉。
+    // 字符串感知（引号内 `/`/`*`/`\` 字面量不误剥）；字符串外 `\` 转义序列头
+    // 原样保留防 `\/*` 误判；k443 `//` 行注释形仍非法（`//` 非 CSS 注释不剥）。
+    let chars: Vec<char> = selector.chars().collect();
+    let n = chars.len();
+    let mut out = String::with_capacity(selector.len());
+    let mut in_str: Option<char> = None;
+    let mut i = 0;
+    while i < n {
+        let c = chars[i];
+        if let Some(q) = in_str {
+            out.push(c);
+            if c == '\\' && i + 1 < n {
+                i += 1;
+                out.push(chars[i]);
+            } else if c == q {
+                in_str = None;
+            }
+            i += 1;
+            continue;
+        }
+        if c == '\\' && i + 1 < n {
+            out.push(c);
+            i += 1;
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        if c == '/' && i + 1 < n && chars[i + 1] == '*' {
+            let mut end = n;
+            let mut j = i + 2;
+            while j + 1 < n {
+                if chars[j] == '*' && chars[j + 1] == '/' {
+                    end = j + 2;
+                    break;
+                }
+                j += 1;
+            }
+            // token 边界启发：两侧 ident 连续字符则插空格防跨注释合并。
+            if out.chars().next_back().is_some_and(is_ident_continue_char)
+                && end < n
+                && is_ident_continue_char(chars[end])
+            {
+                out.push(' ');
+            }
+            i = end;
+            continue;
+        }
+        if c == '"' || c == '\'' {
+            in_str = Some(c);
+        }
+        out.push(c);
+        i += 1;
+    }
+    if out.contains('\u{0}') {
+        return out.replace('\u{0}', "\u{FFFD}");
+    }
+    out
+}
+
+/// 刀k38392 slice-2：ident token 连续字符判（css-syntax-3 §4.3.3/§4.3.5——
+/// ident/数字 token 的 continuation 集）。注释边界启发（[`preprocess_selector`]）
+/// 用——两侧均此集时真 token 流不合并。
+fn is_ident_continue_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '-' || c >= '\u{80}'
 }
 
 pub(crate) fn unescape_css_ident(s: &str) -> String {
@@ -3075,6 +3175,51 @@ mod tests {
         for bad in ["\\ A", "\\ b", "//MAIN"] {
             assert!(!selector_is_valid(bad), "should be invalid: {bad:?}");
         }
+    }
+
+    // 刀k38392 slice-2（wptfyi-css）：选择器 CSS 注释剥离＋attr 引号值紧邻
+    // case-flag。判据页 css/selectors/attribute-selectors/attribute-case 两页
+    // （semantics 620F＋syntax 361F 页级根因：`[foo='BAR'] /* sanity */` 注释
+    // 形整串词法拒；`[foo='bar'i]` 引号值紧邻 flag 无空白不判标志）。
+    // css-syntax-3 §5.2：注释产生无 token、不嵌套、EOF 终止、字符串内字面量。
+
+    #[test]
+    fn zz_k38392_comment_and_quoted_flag() {
+        // 注释形合法且 parse 保持（sanity check 尾注释——判据页主形）。
+        for ok in [
+            "[foo='BAR'] /* sanity check (match) */",
+            "[foo='bar' /**/ i]",
+            "[foo='bar'/**/i/**/]",
+            "[foo=bar/**/i]",
+            "div /* c */ .x",
+            "div/**/.x",
+            "[foo=\"/* not a comment */\"]",
+        ] {
+            assert!(selector_is_valid(ok), "should be valid: {ok:?}");
+            assert!(parse_selector_chain(ok).is_some(), "should parse: {ok:?}");
+        }
+        // 未闭合注释消费到 EOF（css-syntax §5.2，parse error 但不产 token）：
+        // 余下 token 流按规范照常判——`/*` 起头吞全串留空→非法；`div /*` 留
+        // `div`→合法。`//` 行注释形仍非法（CSS 无行注释，k443）。
+        assert!(selector_is_valid("div /*"), "should be valid: 'div /*'");
+        assert!(parse_selector_chain("div /*").is_some(), "should parse");
+        for bad in ["/*", "//MAIN"] {
+            assert!(!selector_is_valid(bad), "should be invalid: {bad:?}");
+        }
+        // 引号值紧邻 flag：合法＋ci 语义（i 不敏感、s 显式敏感）。
+        for ok in ["[foo='bar'i]", "[foo='bar'i ]", "[foo='bar'/**/i]", "[foo='bar's]"] {
+            assert!(selector_is_valid(ok), "should be valid: {ok:?}");
+            assert!(parse_selector_chain(ok).is_some(), "should parse: {ok:?}");
+        }
+        // 裸值紧邻 ident 不判 flag（值本体 "bi"）。
+        let (value, ci) = strip_attr_case_flag("bi");
+        assert_eq!(value, "bi");
+        assert!(!ci);
+        // flag 语义锚：解析产物 ci 位（i 真 / s 与缺省假）。
+        let sel = parse_selector_chain("[foo='bar'i]").unwrap();
+        assert!(format!("{sel:?}").contains("ci: true"));
+        let sel_s = parse_selector_chain("[foo='bar's]").unwrap();
+        assert!(!format!("{sel_s:?}").contains("ci: true"));
     }
 
     // R5272：复合伪类名字边界 + pragma-set default language 回落（WPT
