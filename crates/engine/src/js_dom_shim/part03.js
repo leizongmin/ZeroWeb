@@ -38659,6 +38659,10 @@
     if (n === 'overflow-x' || n === 'overflow-y') return 'overflow';
     if (n === 'outline-width' || n === 'outline-style' || n === 'outline-color') return 'outline';
     if (n === 'list-style-type' || n === 'list-style-position' || n === 'list-style-image') return 'list-style';
+    // 刀 k38400：background 家族（cssom-1 serialize——简写声明在列或长手组齐
+    // 时折叠；position-x/y 长手不入家族（独立长手模型，保持逐声明回显））。
+    if (n === 'background'
+        || /^background-(color|image|repeat|position|size|attachment|clip|origin)$/.test(n)) return 'background';
     return null;
   }
   // 声明 → 槽位赋值表 [slotName, value]；不可展开（分类失败/词元超界）返 null。
@@ -38703,6 +38707,10 @@
     if (n === 'outline-width' || n === 'outline-style' || n === 'outline-color') return [[n, v.trim()]];
     m = /^list-style-(type|position|image)$/.exec(n);
     if (m) return [[n, v.trim()]];
+    // 刀 k38400：background 家族槽位——长手/简写名各落同名槽（简写声明保留
+    // raw 值槽，famRepr 重组站统一裁决，taint 门已在 fold 入口拦截 css-wide/var）。
+    if (n === 'background'
+        || /^background-(color|image|repeat|position|size|attachment|clip|origin)$/.test(n)) return [[n, v.trim()]];
     return null;
   }
   function _zwPhysShorthandFold(decls) {
@@ -38779,6 +38787,32 @@
         if (img !== 'none') lv.push(img);
         return { decls: [{ name: 'list-style', value: lv.join(' ') }],
                  firstOrd: Math.min(ordOf('list-style-type'), ordOf('list-style-position'), ordOf('list-style-image')) };
+      }
+      // 刀 k38400：background 家族折叠——槽位组按 ord 序重组 raw 声明串交宿主
+      // reconstruct 裁决（初值分量省略层串化 + css-wide/var 混合空串，cssom-1
+      // serialize a CSS declaration block）；非空落单简写声明（家族声明全吸收，
+      // clip 页 `background: red; background-clip: border-box` → `background: red;`
+      // 判官形）；空/回调缺席回落逐槽透传（部分组语义保形，不整链 abort）。
+      if (fam === 'background') {
+        var present = [], pk;
+        for (pk in g) present.push(pk);
+        present.sort(function (a2, b2) { return g[a2].ord - g[b2].ord; });
+        var bgPass = [], bgMinO = null;
+        for (var p3 = 0; p3 < present.length; p3++) {
+          var sl4 = g[present[p3]];
+          bgPass.push({ name: present[p3], value: sl4.value });
+          if (bgMinO === null || sl4.ord < bgMinO) bgMinO = sl4.ord;
+        }
+        var bgCb = globalThis.__zw_style_shorthand_reconstruct;
+        if (typeof bgCb !== 'function') return { decls: bgPass, firstOrd: bgMinO || 0 };
+        var bgRaw = '';
+        for (var p4 = 0; p4 < present.length; p4++) {
+          if (bgRaw) bgRaw += '; ';
+          bgRaw += present[p4] + ': ' + g[present[p4]].value;
+        }
+        var rec2 = String(bgCb(bgRaw, 'background'));
+        if (!rec2) return { decls: bgPass, firstOrd: bgMinO || 0 };
+        return { decls: [{ name: 'background', value: rec2 }], firstOrd: bgMinO || 0 };
       }
       // border 三级
       var sides = ['top', 'right', 'bottom', 'left'];
@@ -39007,6 +39041,15 @@
       if (_styleDeclName(name) === 'font'
           && typeof globalThis.__zw_style_shorthand_reconstruct === 'function') {
         return String(globalThis.__zw_style_shorthand_reconstruct(readRaw(), 'font'));
+      }
+      // 刀 k38400：background 简写读旁路（css-backgrounds-3 §background
+      // serialization + css-backgrounds-4 border-area/text）——同 font 臂：宿主
+      // 回调整体裁决（槽模型合并 + 初值分量省略层串化 + css-wide/var 裁决），
+      // 空串按 spec 空值语义直返（css-wide 混合不可串化）。quickjs 腿回调恒
+      // 空串（v8 门控惯例，font 臂同口径）。
+      if (_styleDeclName(name) === 'background'
+          && typeof globalThis.__zw_style_shorthand_reconstruct === 'function') {
+        return String(globalThis.__zw_style_shorthand_reconstruct(readRaw(), 'background'));
       }
       var v = readDeclValue(name);
       if (v != null) {
@@ -51617,6 +51660,14 @@ return e;
       if (_styleDeclName(name) === 'font'
           && typeof globalThis.__zw_style_shorthand_reconstruct === 'function') {
         return String(globalThis.__zw_style_shorthand_reconstruct(readRaw(), 'font'));
+      }
+      // 刀 k38400：background 简写读旁路（css-backgrounds-3 §background
+      // serialization）——同 _zwMStyleProxy 面 font 臂：宿主回调整体裁决（槽
+      // 模型合并 + 初值分量省略层串化），空串按 spec 空值语义直返。quickjs
+      // 腿回调恒空串（惯例同上）。
+      if (_styleDeclName(name) === 'background'
+          && typeof globalThis.__zw_style_shorthand_reconstruct === 'function') {
+        return String(globalThis.__zw_style_shorthand_reconstruct(readRaw(), 'background'));
       }
       if (_styleDeclName(name) === 'position-try') {
         var tO = readLonghand('position-try-order');

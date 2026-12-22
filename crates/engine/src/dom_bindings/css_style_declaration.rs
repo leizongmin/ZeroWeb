@@ -64,9 +64,9 @@ fn csd_owner(scope: &mut v8::PinScope, obj: &v8::Local<v8::Object>) -> Option<No
 /// 一条 CSS 声明（属性名 kebab / 值 / `!important` 标志）。R3171：priority 经 parse→serialize 全程
 /// 跟踪——`!important` 从值剥离（CSSOM `getPropertyValue` 返不含 priority 的值，`getPropertyPriority`
 /// 单独返 "important"/""），serialize 重新附加。
-struct StyleDecl {
-    prop: String,
-    value: String,
+pub(crate) struct StyleDecl {
+    pub(crate) prop: String,
+    pub(crate) value: String,
     important: bool,
 }
 
@@ -711,6 +711,15 @@ mod size_shorthand_tests {
 /// https://drafts.csswg.org/cssom-1/#serialize-a-css-declaration
 pub(crate) fn gap_rule_shorthand_expand_json(prop: &str, value: &str) -> String {
     let value = value.trim();
+    // 刀 k38400：background 简写共用本站（shim 写面 miss 兜底链任意名直达，
+    // 本站内分派——transition/mask 臂同型）。8 长手展开落库 + position
+    // store-time canonical；var()/CSS-wide gate 让位返空串（简写名 raw 存储，
+    // keyword 页原文回显判官形）。展开/裁决单源见
+    // [`super::background_cssom::background_shorthand_expand_json`]。
+    // https://drafts.csswg.org/css-backgrounds-3/#background
+    if prop.eq_ignore_ascii_case("background") {
+        return super::background_cssom::background_shorthand_expand_json(value);
+    }
     // 刀 TS：transition 家族共用本站（shim T50 写面 miss 兜底链任意名直达，
     // 本站内分派——font 臂回调内分派先例同型，免共享文件 callbacks.rs 编辑）。
     if prop.eq_ignore_ascii_case("transition") {
@@ -858,7 +867,7 @@ pub(crate) fn gap_rule_shorthand_expand_json(prop: &str, value: &str) -> String 
 /// 名单 longhand 缺任一 / 不可重组 → 空串（shim 判空回落空值语义）。
 /// style attribute 原文域（`n: v; n2: v2` 形）→ 声明列表（名 ASCII lowercase、
 /// 值剥 `!important`——gap/transition 两族读重组站共享解析）。
-fn style_attr_decls(raw: &str) -> Vec<StyleDecl> {
+pub(crate) fn style_attr_decls(raw: &str) -> Vec<StyleDecl> {
     raw.split(';')
         .filter_map(|seg| {
             let seg = seg.trim();
@@ -881,6 +890,14 @@ fn style_attr_decls(raw: &str) -> Vec<StyleDecl> {
 }
 
 pub(crate) fn gap_rule_shorthand_reconstruct_from_style(raw: &str, prop: &str) -> String {
+    // 刀 k38400：background 简写读重组共用本站（shim readProp 通用 miss 兜底
+    // 任意名直达——gap/transition 臂同源；`background-position` 名走同槽模型
+    // position 投影）。槽模型合并 + canonical 层串化（初值分量省略）单源见
+    // [`super::background_cssom::background_reconstruct_from_style`]。
+    // https://drafts.csswg.org/css-backgrounds-3/#background
+    if prop.eq_ignore_ascii_case("background") || prop.eq_ignore_ascii_case("background-position") {
+        return super::background_cssom::background_reconstruct_from_style(raw, prop);
+    }
     // 刀 TS：transition 家族读重组共用本站（shim readProp 通用 miss 兜底任意名
     // 直达——raw attr `n: v; ...` 域解析与 gap 臂同源）。家族名简写 raw 存储
     // 形（attr 车道原文）与展开存储形（CSSOM 写面展开落库）双兼容，
@@ -2123,8 +2140,8 @@ fn ts_expand_decls(val: &str, important: bool) -> Option<Vec<StyleDecl>> {
 }
 
 /// 顶层逗号切分（paren-aware：cubic-bezier(...)/steps(...) 内部逗号保持一体；
-/// transition.rs 同款本地面）。
-fn ts_split_layers(s: &str) -> Vec<String> {
+/// transition.rs 同款本地面）。k38400：background_cssom 读面层化列表同源复用。
+pub(crate) fn ts_split_layers(s: &str) -> Vec<String> {
     let mut parts = Vec::new();
     let mut depth = 0i32;
     let mut current = String::new();

@@ -123,12 +123,17 @@ fn parse_background_layer(layer: &str) -> Option<(String, BgSlots)> {
         attachment: String::new(),
         position: String::new(),
         boxes: Vec::new(),
+        area: Vec::new(),
+        none_image: false,
         size: String::new(),
     };
-    // 颜色函数（rgb()/hsl()）整段作为 color（与单层臂同款 lenient——层内 color 位置）。
-    if working.contains("rgb(") || working.contains("rgba(") || working.contains("hsl(") || working.contains("hsla(") {
-        slots.color = working.to_string();
-        return Some((bg_image, slots));
+    // k38400：颜色函数括号感知提取为 color 槽（extract_bg_color_fn 单源——层内
+    // color 后随词元不再被整段吞并）；余词元照常分类。
+    // 无颜色函数时保留原 working（None→占位 rest=working，勿清空余词元）。
+    let (color_fn, color_rest) = extract_bg_color_fn(working).unwrap_or_else(|| (String::new(), working.to_string()));
+    let working = color_rest.trim();
+    if !color_fn.is_empty() {
+        slots.color = color_fn;
     }
     let (pos_part, size_part) = split_bg_position_and_size(working);
     let pos_tokens = crate::shorthand::split_top_level_whitespace(pos_part)?;
@@ -186,6 +191,8 @@ fn expand_background_layers(segments: &[&str], important: bool, specificity: (u3
         attachment: String::new(),
         position: String::new(),
         boxes: Vec::new(),
+        area: Vec::new(),
+        none_image: false,
         size: String::new(),
     });
     let color = layers
@@ -203,24 +210,17 @@ fn expand_background_layers(segments: &[&str], important: bool, specificity: (u3
         .iter()
         .map(|(_, s)| with_default(&s.attachment, "scroll"))
         .collect();
+    // k38400：clip/origin 单值存储 → 取首层裁决（bg_origin_clip 单源，border-area/text
+    // 专有形并入）；per-layer 逗号列表不采（computed 面单值 enum，CLAIM-k38400 裁项）。
+    let (first_origin, first_clip) = bg_origin_clip(&first.boxes, &first.area);
     let result = vec![
         mk("background-color", &color),
         mk("background-image", &images.join(", ")),
         mk("background-repeat", &repeats.join(", ")),
         mk("background-position", &positions.join(", ")),
         mk("background-attachment", &attachments.join(", ")),
-        mk(
-            "background-clip",
-            first
-                .boxes
-                .get(1)
-                .map(String::as_str)
-                .unwrap_or_else(|| first.boxes.first().map(String::as_str).unwrap_or("border-box")),
-        ),
-        mk(
-            "background-origin",
-            first.boxes.first().map(String::as_str).unwrap_or("padding-box"),
-        ),
+        mk("background-clip", &first_clip),
+        mk("background-origin", &first_origin),
         mk("background-size", &sizes.join(", ")),
     ];
     if background_longhands_are_valid(&result) {
@@ -269,6 +269,8 @@ fn expand_background_inner(value: &str, important: bool, specificity: (u32, u32,
         attachment: String::new(),
         position: String::new(),
         boxes: Vec::new(),
+        area: Vec::new(),
+        none_image: false,
         size: String::new(),
     };
 
@@ -335,14 +337,9 @@ fn expand_background_inner(value: &str, important: bool, specificity: (u32, u32,
     };
     let working = working_owned.trim();
 
-    // 剩余值若含未解析 var() 或裸颜色函数 rgb()/hsl()，整体作为 background-color
-    //（这些值含逗号/空格，不能 split_whitespace；图函数已在上方提取为 bg_image）
-    if contains_var_function(working)
-        || working.contains("rgb(")
-        || working.contains("rgba(")
-        || working.contains("hsl(")
-        || working.contains("hsla(")
-    {
+    // 剩余值若含未解析 var()，整体作为 background-color（值含逗号/空格，不能
+    // split_whitespace；图函数已在上方提取为 bg_image）。
+    if contains_var_function(working) {
         let bg_color = working.to_string();
         let result = vec![
             mk("background-color", &bg_color),
@@ -359,6 +356,15 @@ fn expand_background_inner(value: &str, important: bool, specificity: (u32, u32,
         } else {
             vec![]
         };
+    }
+
+    // k38400：颜色函数括号感知提取为 color 槽（extract_bg_color_fn 单源——层内
+    // color 后随词元照常分类，不再整段吞并；WPT background-valid 大 case 判官形）。
+    // 无颜色函数时保留原 working（None→占位 rest=working，勿清空余词元）。
+    let (color_fn, color_rest) = extract_bg_color_fn(working).unwrap_or_else(|| (String::new(), working.to_string()));
+    let working = color_rest.trim();
+    if !color_fn.is_empty() {
+        slots.color = color_fn;
     }
 
     // R2481：分离 position 部分与 size 部分（depth-0 `/`，url()/渐变内的 `/` 被排除）。
@@ -388,6 +394,10 @@ fn expand_background_inner(value: &str, important: bool, specificity: (u32, u32,
         }
     }
 
+    // R2481：<box> 消费——0=默认（origin padding-box / clip border-box）、1=origin&clip 同值、
+    // 2=第一个 origin、第二个 clip（CSS §3.10/§3.11）；k38400：border-area/text 专有形
+    // 并入裁决（bg_origin_clip 单源）。
+    let (origin_v, clip_v) = bg_origin_clip(&slots.boxes, &slots.area);
     let result = vec![
         mk(
             "background-color",
@@ -422,20 +432,8 @@ fn expand_background_inner(value: &str, important: bool, specificity: (u32, u32,
                 &slots.attachment
             },
         ),
-        // R2481：<box> 消费——0=默认（origin padding-box / clip border-box）、1=origin&clip 同值、
-        // 2=第一个 origin、第二个 clip（CSS §3.10/§3.11）。
-        mk(
-            "background-clip",
-            slots
-                .boxes
-                .get(1)
-                .map(String::as_str)
-                .unwrap_or_else(|| slots.boxes.first().map(String::as_str).unwrap_or("border-box")),
-        ),
-        mk(
-            "background-origin",
-            slots.boxes.first().map(String::as_str).unwrap_or("padding-box"),
-        ),
+        mk("background-clip", &clip_v),
+        mk("background-origin", &origin_v),
         mk(
             "background-size",
             if slots.size.is_empty() { "auto" } else { &slots.size },
@@ -466,7 +464,15 @@ fn background_longhands_are_valid(decls: &[MatchingDecl]) -> bool {
         "background-attachment" => split_bg_layer_list(value)
             .iter()
             .all(|p| zero_css_parser::values::parse_background_attachment(p).is_some()),
-        "background-clip" => zero_css_parser::values::parse_background_clip(value).is_some(),
+        // k38400：clip 接受 border-area/text 双关键字对（css-backgrounds-4；两序皆收，
+        // 展开 bg_origin_clip 已 canonical 化为 border-area 前 text 后）。
+        "background-clip" => {
+            zero_css_parser::values::parse_background_clip(value).is_some()
+                || matches!(
+                    value.split_whitespace().collect::<Vec<_>>().as_slice(),
+                    ["border-area", "text"] | ["text", "border-area"]
+                )
+        }
         "background-origin" => zero_css_parser::values::parse_background_origin(value).is_some(),
         "background-size" => split_bg_layer_list(value)
             .iter()
@@ -486,7 +492,42 @@ struct BgSlots {
     position: String,
     /// `<box>` 值（origin/clip），按出现顺序累积：0=默认、1=origin&clip 同值、2=origin/clip。
     boxes: Vec<String>,
+    /// k38400：css-backgrounds-4 clip 专有关键字（border-area/text）累积——不入 `<box>`
+    /// origin 累积（专有形只落 background-clip；canonical 序 border-area 前 text 后）。
+    area: Vec<String>,
+    /// k38400：`<bg-image> = none` 词元存在性（css-backgrounds-3 §3.2——展开
+    /// emission 缺省即 none，槽记存在性即可；二现非法）。
+    none_image: bool,
     size: String,
+}
+
+/// k38400：origin/clip 槽位裁决（css-backgrounds-3 §3.10/§3.11 `<box>{1,2}` ＋
+/// css-backgrounds-4 border-area/text 专有形，单层语义）。2 box → 首 origin 次 clip；
+/// 1 box 无 area → origin=clip 同值；1 box + area → box=origin、area 对=clip；
+/// 无 box + area → origin=border-box（专有 clip 形缺省——WPT `border-area text
+/// sets background-origin to border-box` 判官形）、clip=area canonical 对；
+/// 全缺 → padding-box/border-box 初值。
+fn bg_origin_clip(boxes: &[String], area: &[String]) -> (String, String) {
+    let mut area_sorted = area.to_vec();
+    area_sorted.sort_by_key(|t| if t == "border-area" { 0 } else { 1 });
+    let area_canon = area_sorted.join(" ");
+    match (boxes.first(), boxes.get(1)) {
+        (Some(b0), Some(b1)) => ((*b0).clone(), (*b1).clone()),
+        (Some(b0), None) => {
+            if area.is_empty() {
+                ((*b0).clone(), (*b0).clone())
+            } else {
+                ((*b0).clone(), area_canon)
+            }
+        }
+        (None, _) => {
+            if area.is_empty() {
+                ("padding-box".to_string(), "border-box".to_string())
+            } else {
+                ("border-box".to_string(), area_canon)
+            }
+        }
+    }
 }
 
 /// 空格累积 token 到 slot（首值直赋，后续空格连接，用于多值 position/size）。
@@ -497,6 +538,48 @@ fn bg_append(slot: &mut String, token: &str) {
         slot.push(' ');
         slot.push_str(token);
     }
+}
+
+/// k38400：颜色函数括号感知提取（rgb/rgba/hsl/hsla——css-backgrounds-3 §3.2 层内
+/// color 位置词元）。返回 `(color_fn, rest)`；无颜色函数返 None。旧 contains
+/// 早返回把层内 color 之后的 position/repeat/box 词元整段吞进 color 槽
+///（`rgb(5, 6, 7) url(x) 1px 2px` 层展开判空——WPT background-valid 大 case 判官形）。
+fn extract_bg_color_fn(value: &str) -> Option<(String, String)> {
+    const COLOR_FUNCS: [&str; 4] = ["rgb(", "rgba(", "hsl(", "hsla("];
+    let lower = value.to_ascii_lowercase();
+    let start = COLOR_FUNCS.iter().filter_map(|f| lower.find(f)).min()?;
+    let bytes = value.as_bytes();
+    let mut depth = 0i32;
+    let mut found_open = false;
+    let mut end = value.len();
+    for (i, &b) in bytes.iter().enumerate().skip(start) {
+        match b {
+            b'(' => {
+                depth += 1;
+                found_open = true;
+            }
+            b')' if depth > 0 => depth -= 1,
+            _ => {}
+        }
+        if found_open && depth == 0 {
+            end = i + 1;
+            break;
+        }
+    }
+    let color_fn = value[start..end].to_string();
+    let head = value[..start].trim();
+    let tail = value[end..].trim();
+    let mut rest = String::new();
+    if !head.is_empty() {
+        rest.push_str(head);
+    }
+    if !tail.is_empty() {
+        if !rest.is_empty() {
+            rest.push(' ');
+        }
+        rest.push_str(tail);
+    }
+    Some((color_fn, rest))
 }
 
 /// R2481：在 background 简写值中按 depth-0 `/` 分离 position 部分与 size 部分（CSS §3.4）。
@@ -529,7 +612,25 @@ fn classify_bg_token(token: &str, slots: &mut BgSlots, size_side: bool) -> bool 
         token,
         "repeat-x" | "repeat-y" | "repeat" | "no-repeat" | "space" | "round"
     ) {
-        slots.repeat = token.to_string();
+        // k38400：`<repeat-style>{1,2}` 两关键字按源序累积（css-backgrounds-3 §3.9——
+        // WPT background-valid 期望 `space round` 层形，旧覆盖式单值存丢首关键字）；
+        // repeat-x/repeat-y 单关键字独占；同对重复折叠单值（'repeat repeat' 槽保持
+        // 'repeat'，Blink canonical 形）。
+        if matches!(token, "repeat-x" | "repeat-y") {
+            if !slots.repeat.is_empty() {
+                return false;
+            }
+            slots.repeat = token.to_string();
+            return true;
+        }
+        let parts = slots.repeat.split_whitespace().collect::<Vec<_>>();
+        if parts.len() >= 2 {
+            return false;
+        }
+        if parts.first() == Some(&token) {
+            return true;
+        }
+        bg_append(&mut slots.repeat, token);
         return true;
     }
     // attachment 值
@@ -538,6 +639,17 @@ fn classify_bg_token(token: &str, slots: &mut BgSlots, size_side: bool) -> bool 
             return false;
         }
         slots.attachment = token.to_string();
+        return true;
+    }
+    // k38400：css-backgrounds-4 clip 专有关键字（border-area/text）——只落 area 槽（不
+    // 入 origin `<box>` 累积）；各关键字至多一次且双关键字对封顶（组件文法
+    // `<visual-box> | border-area | text` 的简写对形）。size-side（`/` 后）同样接受——
+    // 组件无序，WPT 大 case 的 clip 分量位于 size 之后。
+    if matches!(token, "border-area" | "text") {
+        if slots.area.iter().any(|t| t == token) || slots.area.len() >= 2 {
+            return false;
+        }
+        slots.area.push(token.to_string());
         return true;
     }
     // box 值（origin/clip）— R4354：恢复累积（CSS Backgrounds §3.10/§3.11：1 值 = origin+clip
@@ -550,6 +662,15 @@ fn classify_bg_token(token: &str, slots: &mut BgSlots, size_side: bool) -> bool 
             return false;
         }
         slots.boxes.push(token.to_string());
+        return true;
+    }
+    // k38400：`<bg-image> = none` 词元（css-backgrounds-3 §3.2）——记存在性
+    // 即可（展开 emission 缺省即 none）；二现非法（每层至多一个 <bg-image>）。
+    if token == "none" {
+        if slots.none_image {
+            return false;
+        }
+        slots.none_image = true;
         return true;
     }
     // size 关键字 contain/cover → background-size（改前误落 bg_color）

@@ -17,6 +17,10 @@
 //（`__zw_anchor_normalize_decl`/`__zw_anchor_computed`/`__zw_anchor_func_check`）
 // 与 `CSS.supports` decl_supported 臂同源复用——crate 内可见即可。
 pub(crate) mod anchor_props;
+
+// background 批次（wptfyi-css k38400）：`__zw_style_shorthand_expand`/
+// `__zw_style_shorthand_reconstruct` 分派臂同源复用——crate 内可见即可。
+pub(crate) mod background_cssom;
 pub(crate) mod css_style_declaration;
 mod custom_elements;
 mod dataset;

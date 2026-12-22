@@ -2881,7 +2881,15 @@ fn is_property_supported(property: &str, value: &str) -> bool {
         "background-attachment" => crate::shorthand::background::split_bg_layer_list(trimmed)
             .iter()
             .all(|p| parse_background_attachment(p).is_some()),
-        "background-clip" => parse_background_clip(trimmed).is_some(),
+        // k38400：clip 长手写面同收 border-area/text 双关键字对（css-backgrounds-4；
+        // 两序皆收——读回 canonical 序由简写展开面裁决，round-trip 通道判官）。
+        "background-clip" => {
+            parse_background_clip(trimmed).is_some()
+                || matches!(
+                    trimmed.split_whitespace().collect::<Vec<_>>().as_slice(),
+                    ["border-area", "text"] | ["text", "border-area"]
+                )
+        }
         // R5267：关键字集合与 mix-blend-mode 相同，复用其解析（css-compositing-1）。
         "background-blend-mode" => parse_mix_blend_mode(trimmed).is_some(),
         "background-origin" => parse_background_origin(trimmed).is_some(),
