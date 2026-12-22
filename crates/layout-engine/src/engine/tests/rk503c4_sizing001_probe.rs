@@ -149,20 +149,22 @@ fn assert_vertical_arm_parity(grid_extra: &str, expected: &[(f32, f32, f32)]) {
     }
 }
 
-/// 竖排两臂自洽基带（rk503c4b 刀③/刀④ 钉测）：四变体 item x/y/width 两臂同值。
-/// 当前共享 quirk 值（对 Chromium 分歧挂账）：inline 带 x 14/39（区带未建模、
-/// border 转置 inset 直出），块带 y 随 writing-mode/direction 变体位移；
-/// width 10＝max-content 未按区钳（归因 (B)）。仅守两臂自洽（reftest 契约），
-/// Chromium 契约值不进断言。
+/// 竖排两臂自洽基带（rk503c4b 刀③/刀④ 钉测；2026-12-23 勘验刀按 k38391
+/// 27030d84a own-vertical grid 空间轴转置后实测刷新，双跑恒等）：四变体 item
+/// x/y/width 两臂同值。当前共享 quirk 值（对 Chromium 分歧挂账）：inline 带
+/// x 18/43＝物理水平 inset（border-left 6+padding-left 12，行带 +25），块带
+/// y 14/114＝物理竖直 inset（border-top 8+padding-top 6）——旧带 x 14/39
+/// （转置竖直 inset 直出）随转置 de-quirk 消失；width 10＝max-content 未按区
+/// 钳（归因 (B)）。仅守两臂自洽（reftest 契约），Chromium 契约值不进断言。
 #[test]
 fn rk503c4_sizing001_vlr_ltr_arm_parity() {
     assert_vertical_arm_parity(
         "writing-mode: vertical-lr;",
         &[
-            (14.0, 18.0, 10.0),
-            (14.0, 118.0, 10.0),
-            (39.0, 18.0, 10.0),
-            (39.0, 118.0, 10.0),
+            (18.0, 14.0, 10.0),
+            (18.0, 114.0, 10.0),
+            (43.0, 14.0, 10.0),
+            (43.0, 114.0, 10.0),
         ],
     );
 }
@@ -172,10 +174,10 @@ fn rk503c4_sizing001_vlr_rtl_arm_parity() {
     assert_vertical_arm_parity(
         "writing-mode: vertical-lr; direction: rtl;",
         &[
-            (14.0, 198.0, 10.0),
-            (14.0, 88.0, 10.0),
-            (39.0, 198.0, 10.0),
-            (39.0, 88.0, 10.0),
+            (18.0, 94.0, 10.0),
+            (18.0, -16.0, 10.0),
+            (43.0, 94.0, 10.0),
+            (43.0, -16.0, 10.0),
         ],
     );
 }
@@ -185,10 +187,10 @@ fn rk503c4_sizing001_vrl_ltr_arm_parity() {
     assert_vertical_arm_parity(
         "writing-mode: vertical-rl;",
         &[
-            (14.0, 18.0, 10.0),
-            (14.0, 118.0, 10.0),
-            (39.0, 18.0, 10.0),
-            (39.0, 118.0, 10.0),
+            (18.0, 14.0, 10.0),
+            (18.0, 114.0, 10.0),
+            (43.0, 14.0, 10.0),
+            (43.0, 114.0, 10.0),
         ],
     );
 }
@@ -198,10 +200,10 @@ fn rk503c4_sizing001_vrl_rtl_arm_parity() {
     assert_vertical_arm_parity(
         "writing-mode: vertical-rl; direction: rtl;",
         &[
-            (14.0, 118.0, 10.0),
-            (14.0, 58.0, 10.0),
-            (39.0, 118.0, 10.0),
-            (39.0, 58.0, 10.0),
+            (18.0, 14.0, 10.0),
+            (18.0, -46.0, 10.0),
+            (43.0, 14.0, 10.0),
+            (43.0, -46.0, 10.0),
         ],
     );
 }
