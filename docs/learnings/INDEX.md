@@ -5,9 +5,10 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（422）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（423）
 
 - 2026-12-23 [shim fetch scheme dispatch 对 data:/blob: 直解绕过 host CSP 检查门](bugs/2026-12/2026-12-23-shim-fetch-scheme-dispatch-bypasses-host-csp-gate.md) — engine,security,webview
+- 2026-12-23 [Gate 探针判据锚值必须锚 oracle 真值——锚被静默改成刀前坏值即假绿通道](bugs/2026-12/2026-12-23-gate-criteria-anchor-oracle-truth.md) — zero-webview, tests/wpt-runner
 - 2026-12-22 [隔离环境归因双伪影——worktree 语料缺口假红与共享树快照 bin 烘焙他席在飞 WIP](bugs/2026-12/2026-12-22-worktree-battery-corpus-gap-and-sibling-wip-bin-contamination.md) — wpt-runner, engineering-process
 - 2026-12-22 [TT 违规 originalPolicy 必须传被查政策原文，空串 defeats sample 门](bugs/2026-12/2026-12-22-tt-violation-originalpolicy-carries-checked-policy.md) — engine
 - 2026-12-22 [trait impl 方法改名遇同名 trait 默认实现＝静默回退](bugs/2026-12/2026-12-22-trait-impl-rename-falls-back-to-default.md) — taffy-local,zero-layout-engine
