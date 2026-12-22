@@ -5,8 +5,9 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（425）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（426）
 
+- 2026-12-23 [Solo 门锚 PRE-knife census 对刀内净回退盲——须 P 地板＋F 上限双向门锚 best-so-far](bugs/2026-12/2026-12-23-solo-gate-census-anchor-blind-to-intrade-regression.md) — engine
 - 2026-12-23 [shim fetch scheme dispatch 对 data:/blob: 直解绕过 host CSP 检查门](bugs/2026-12/2026-12-23-shim-fetch-scheme-dispatch-bypasses-host-csp-gate.md) — engine,security,webview
 - 2026-12-23 [shim 跨闭包段直引私有名被 catch 吞——修复静默退化为旧路径同形](bugs/2026-12/2026-12-23-js-dom-shim-cross-closure-silent-degradation.md) — engine
 - 2026-12-23 [Gate 探针判据锚值必须锚 oracle 真值——锚被静默改成刀前坏值即假绿通道](bugs/2026-12/2026-12-23-gate-criteria-anchor-oracle-truth.md) — zero-webview, tests/wpt-runner
