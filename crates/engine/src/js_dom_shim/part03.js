@@ -26373,10 +26373,21 @@
         // 预合成消费。
         var _zwIsTx = _zp === 'transform' || _zp === 'rotate' || _zp === 'scale' ||
           _zp === 'translate' || _zp === 'perspective' || _zp === 'perspective-origin';
-        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && !_zwIsOp && !_zwIsTx && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
+        // 刀k38382（wptfyi-css，2026-12-22）：text-indent/letter-spacing/word-spacing
+        // 入引擎合成分类——css-text-3 各 propdef 值域可加（LP 逐 term 相加；letter/
+        // word 纯 px 加法，animation.rs 域门名单三名＋compose_animation_value 三属
+        // 性臂＋换道名单 k38378 已备）。shim 分类面此前不含 → _zwComposeAddKeyframes
+        // 白名单拒 → unsafe 不登记 → WAAPI composition 臂 got 恒 underlying
+        //（text-indent-composition 页 WA 残 25F 全四块；CSSA 通道同端点组 R3 后全
+        // Pass＝引擎链无恙唯 shim 门独病法证形，k283/k177/k38362 同构）。混合 op
+        // 帧族（composition 页 add↔replace 全谱）走 _zwMbMixed 帧级 composite
+        // 保形透传（k283 同形），引擎 ② 混合臂端点预合成消费。
+        // https://drafts.csswg.org/css-text-3/#text-indent-property
+        var _zwIsSp = _zp === 'text-indent' || _zp === 'letter-spacing' || _zp === 'word-spacing';
+        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && !_zwIsOp && !_zwIsTx && !_zwIsSp && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
         var _u = _ops[0];
         for (var _oi = 1; _oi < _ops.length; _oi++) { if (_ops[_oi] !== _u) { _u = ''; break; } }
-        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs || _zwIsPal || _zwIsOp || _zwIsTx) && _u === '') { _zwMbMixed = true; continue; }
+        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs || _zwIsPal || _zwIsOp || _zwIsTx || _zwIsSp) && _u === '') { _zwMbMixed = true; continue; }
         if (_u !== 'add' && _u !== 'accumulate') { _zwEngOk = false; break; }
         if (_zwUniOp === '') { _zwUniOp = _u; }
         else if (_zwUniOp !== _u) { _zwEngOk = false; break; }
@@ -26403,7 +26414,11 @@
               // 引擎 compose 臂 parse_transform 双形态同吃，保形无损。
               _zp2 === 'transform' || _zp2 === 'rotate' || _zp2 === 'scale' ||
               _zp2 === 'translate' || _zp2 === 'perspective' ||
-              _zp2 === 'perspective-origin') ? 'cascade' : null;
+              _zp2 === 'perspective-origin' ||
+              // 刀k38382：text-indent und 预读同走 cascade 口径——underlying
+              // % 形（'100%'/'50%'）须保 % 原形交引擎 compose 臂逐 term 相加
+              //（k377 sizing 先例同面；gCS 默认口径若折叠 % 项则 add 代数丢项）。
+              _zp2 === 'text-indent') ? 'cascade' : null;
             _zwEngUnd[_zp2] = (sel ? __zw_get_computed_style(String(sel), _zp2, _zwUndCascade)
               : (typeof __zw_get_computed_style_by_handle === 'function'
                 ? __zw_get_computed_style_by_handle(String(handle), _zp2, _zwUndCascade) : '')) || '';
