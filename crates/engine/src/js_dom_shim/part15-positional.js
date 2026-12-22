@@ -3148,6 +3148,20 @@
           var cfFid = st.pendOrder[cfI];
           var cfRec = st.pendStash[cfFid];
           if (!cfRec || cfRec.root !== true) continue;
+          // 刀k508-r2（wptfyi-dom）：streamTgt 残余 stash 的 close 终局改走
+          // streamed finalize（摘 marker＋stash 消费、模板不物化）——语料 2/4
+          // chunk 形末 chunk 截尾丢 `</template>` 尾 `>`（harness split 为
+          // floor(len/n) 均匀 substring，余数恒弃），EOF 词法无法闭模板＝原生
+          // 会话 pop 永不发出→k476 stash 带流Tgt 存活到本环。旧路径 mock
+          // 物化把路由走内容的惰性空模板落位入树：dpuTplFor 已置形再被 k329
+          // bulk apply 二次 region 清＝已随流落位的补丁内容被空内容覆盖抹除
+          //（probe T1 终态 `<div> content</div>` 实证）；旗未置形（tag 跨
+          // chunk regex 双 miss）＝空模板残留。本臂把截尾形按「已收口」处理，
+          // 内容保留、marker 摘除，与 pop 达成路径同语义。abort 门（r1b）／
+          // 锚死守卫（k476）由 k438TplForPatchS 自带；返回假（锚死判死）落
+          // 下方既有豁免/整装链保持 abort 面。
+          // https://github.com/WICG/declarative-partial-updates
+          if (cfRec.streamTgt && k438TplForPatchS(cfFid, cfRec)) continue;
           // k358：top-level DSR 形不豁免（同 flushStashesS 嵌套门——plain 形
           // 物化面）。
           if (mockHasDsrS(cfRec.mock) && cfRec.plc && (cfRec.plc.parent || cfRec.plc.foster)) continue;
