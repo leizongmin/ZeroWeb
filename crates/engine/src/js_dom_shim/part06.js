@@ -6454,6 +6454,17 @@
   };
   // spec：CSSStyleSheet 不可函数调用（必须 new）。
   try { Object.defineProperty(globalThis.CSSStyleSheet, 'prototype', { value: globalThis.CSSStyleSheet.prototype, writable: false, enumerable: false, configurable: false }); } catch (_eProto) {}
+  // @@toStringTag（WebIDL interface prototype object：Object.prototype.toString
+  // 取原型链 tag——csp style-src-injected-inline-style-allowed-with-content-hash
+  // assert_class_string(styleEl.sheet, "CSSStyleSheet") 判据面；原型链品牌只有
+  // instanceof，缺 tag 时类串恒 "[object Object]"）。
+  // https://heycam.github.io/webidl/#interface-prototype-object
+  if (typeof Symbol === 'function' && Symbol.toStringTag) {
+    try {
+      Object.defineProperty(globalThis.CSSStyleSheet.prototype, Symbol.toStringTag, {
+        value: 'CSSStyleSheet', writable: false, enumerable: false, configurable: true });
+    } catch (_eTtg) {}
+  }
   // R5271b：StyleSheet 基接口——CSSOM 链 CSSStyleSheet extends StyleSheet；
   // `style.sheet instanceof StyleSheet`（LinkStyle.html「must return StyleSheet
   // object」案钉定）。纯 brand 面：无自有成员（spec StyleSheet 的 type/ownerNode
