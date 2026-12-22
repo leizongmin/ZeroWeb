@@ -780,14 +780,28 @@
   // 刀k324 尾合并 settle（交付毕无显式 close 流终）：源尾续流→EOF 弹栈→face
   // 执行尾脚本→流终记账。withheld 不回挂——静态尾已被重解析产物取代（原体
   // 扣留节点丢弃，重解析 fresh 元素免双执行）。
+  // 刀sdw4（wptfyi-network Step B 续）：终轮 face 前移到 EOF 之前、done 后移到
+  // 走查毕——重喂源尾的 inline 脚本在本走查段同步执行，其 document.write 是
+  // parser 执行中的合法写入（spec：write 追加解析输入流，产物 script 按
+  // parser-inserted 治理）。旧序两处断链：① done 先置→写入门拒绝落旧缓冲路
+  // 物化 inert（v6 判据面 done=true 零 gate）；② EOF/close/drop 先行→走查期
+  // 写入喂死流（v9 判据面 fed 推进零产物零泵）。产物 script 经 srcQueue 链泵
+  // 照常 gate/fetch/SPV。st.settling 防重入（走查期重入 settle/close 双喂源尾
+  // ——旧 done-first 形的防双走语义由本守卫承接）；EOF 弹栈余量（尾未闭标记
+  // 等）在走查毕补物化，不再回走查面（尾 inline 已全部执行毕，spec 流序EOF
+  // 后无脚本执行点）。
+  // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-write-steps
   var sessTailMergeSettle = function (st) {
-    if (st.done) return;
-    st.done = true;
+    if (st.done || st.settling) return;
+    st.settling = true;
     try {
       if (st.tailMerge && st.tailMerge.src && st.tailMerge.src.length > 0) {
         procPayload(st, feedPay(st, st.tailMerge.src));
       }
     } catch (_eSessTmF) {}
+    try {
+      if (typeof globalThis.__zwDocWriteRunFace === 'function') globalThis.__zwDocWriteRunFace();
+    } catch (_eSessTmF2) {}
     var fin = '';
     try {
       fin = (typeof globalThis.__zw_html_stream_close === 'function')
@@ -797,9 +811,7 @@
     if (typeof globalThis.__zw_html_stream_drop === 'function') {
       try { globalThis.__zw_html_stream_drop(st.sid); } catch (_eSessTmD) {}
     }
-    try {
-      if (typeof globalThis.__zwDocWriteRunFace === 'function') globalThis.__zwDocWriteRunFace();
-    } catch (_eSessTmF2) {}
+    st.done = true;
     st.withheld = null;
     // 流终记账（SessClose 同款 teardown——tailMerge 页 settle 即流终）。
     globalThis.__zwDwS = null;
@@ -838,7 +850,9 @@
   // 会话流内容已逐写物化不再整缓冲重放）。
   globalThis.__zwDocWriteSessClose = function () {
     var st = stGet();
-    if (!st || st.done) return false;
+    // 刀sdw4：st.settling＝尾合并 settle 喂入期——重入 close 会双喂源尾（旧
+    // done-first 形由 settle 先置 done 挡住，喂入前置后改由本守卫承接）。
+    if (!st || st.done || st.settling) return false;
     st.done = true;
     var buf = globalThis.__zwDocWriteBuffer;
     if (typeof buf === 'string' && buf.length > st.fed) {
