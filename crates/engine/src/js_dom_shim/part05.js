@@ -26282,6 +26282,139 @@
     if (c && (c === 'paint' || c === 'layout' || c === 'content' || c === 'strict')) return true;
     return false;
   }
+  // 刀k512 family① A 组（shadow-dom offsetParent-across-shadow-boundaries）：
+  // slotted-light（shadow host 的 light 子节点且被分配进其 shadow 树 slot）上下文
+  // 对象的 flat-tree walk。cssom-view #dom-htmlelement-offsetparent step2 沿 flat
+  // tree parent 走；既有 walk 树父即 host（js_dom_bridge element_parent 跳
+  // ShadowRoot 穿界），shadow 树内 positioned 祖先与 fixed containing block 全被
+  // 跳过——页面脸 #9,10（fixed 目标＋transform wrapper）期望 container 得 null、
+  // #11,12（树内 fixed div 且无 establisher）期望 null 得 container。WPT 页
+  //（rniwa/WebKit）编码的是 WebKit 语义：shadow 树节点对 slotted-light 上下文
+  // 不作为 offsetParent 返回，仅用于判定——① noCB 毒性臂：链上含 position:fixed
+  // shadow 树祖先且全链无 fPCB 建立者（transform/perspective/filter/contain）→
+  // null；② 上下文对象 fixed 且链上有建立者（elementInFpcb）→ light 链 positioned
+  // 祖先恢复候选。树内目标 #1-4/#19,20（C 组 rect 刀域）本刀不触：gate 无 slot
+  // 匹配或根为 shadow root 时退回旧 walk，输出与旧 walk 同（rect 缺口维持 F）。
+  // https://drafts.csswg.org/cssom-view-1/#dom-htmlelement-offsetparent
+  // https://dom.spec.whatwg.org/#concept-shadow-including-inclusive-ancestor
+  // gate 返回 { chain, hostSel, hostHandle }（chain＝shadow 段 slot→root 直挂子
+  // 的 handle 序链）或 null（不进门）。
+  // shadow 内部上下文（根为 shadow root）排除——#11,12 的 fixed div 树父恰是
+  // host 且其 shadow 树含 slot，mode-blind 查找会误吞；assignedSlot 接口面带
+  // closed mode 门而 flat tree 无 mode 语义，故此处自建 mode-blind 查找。
+  function _zwOffsetSlottedFlatStart(sel, handle) {
+    try {
+      if (!sel && !handle) return null;
+      var self0 = sel ? _wrapSelector(sel) : _wrapHandle(handle);
+      if (typeof __zwRootIsShadowRoot === 'function' && __zwRootIsShadowRoot(self0)) return null;
+      var par = (typeof _parentNodeFor === 'function') ? _parentNodeFor(sel, handle, true) : null;
+      if (!par && handle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+        var _nplS = _zwNodeParent[String(handle)];
+        if (_nplS) {
+          if (_nplS.parentSel) {
+            par = _wrapSelector(_nplS.parentSel);
+          } else if (_nplS.parentHandle && !(_fragmentHandles && _fragmentHandles[_nplS.parentHandle])) {
+            var _k512faceS = (typeof _zwPageFaceOf === 'function') ? _zwPageFaceOf(_nplS.parentHandle) : undefined;
+            par = (_k512faceS !== undefined) ? _k512faceS : _wrapHandle(_nplS.parentHandle);
+          }
+        }
+      }
+      if (!par) return null;
+      var hostSel = par.__zwSelector || null;
+      var hostHandle = par.__zwHandle || null;
+      if (!hostSel && !hostHandle) return null;
+      var rootH = (typeof __zwShadowRootForHost === 'function') ? __zwShadowRootForHost(par) : null;
+      if (!rootH || typeof _shadowHandleMeta === 'undefined' || !_shadowHandleMeta[rootH]) return null;
+      if (_shadowHandleMeta[rootH].slotAssignment === 'manual') return null;
+      var slotName = '';
+      try {
+        var _k512sn = (typeof _zwAttrInstNullNsRead === 'function') ? _zwAttrInstNullNsRead(_elKey(sel, handle), 'slot') : undefined;
+        slotName = (_k512sn === null) ? '' : (_k512sn !== undefined ? _k512sn
+          : ((handle && typeof __zw_get_attr_handle === 'function') ? (__zw_get_attr_handle(handle, 'slot') || '')
+            : ((sel && typeof __zw_get_attr === 'function') ? (__zw_get_attr(sel, 'slot') || '') : '')));
+      } catch (_eK512Sn) { slotName = ''; }
+      var slot = (typeof __zwFindSlotInHandleShadow === 'function') ? __zwFindSlotInHandleShadow(rootH, slotName) : null;
+      if (!slot) return null;
+      var slotHandle = slot.__zwHandle || null;
+      if (!slotHandle) return null;
+      // shadow 树内父映射（solo r3 断点实证：R51 反链对「shadow 树顶→ShadowRoot」
+      // 层缺失，逐 hop 不可行）——从 rootHandle 沿 _handleChildren DFS 建树，再沿
+      // 父映射自 slot 上行到 root 直挂子，shadow 段整链一次取齐。light 段（host
+      // 起）仍走 _parentNodeFor/R51（老 walk 同链，反链覆盖）。
+      var chain = [];
+      var pmap = {};
+      var stack = (_handleChildren[rootH] ? _handleChildren[rootH].slice() : []);
+      var g2 = 0;
+      while (stack.length && g2++ < 512) {
+        var nd = stack.shift();
+        if (!nd) continue;
+        var ph = nd.__zwHandle;
+        var kk = (ph && _handleChildren[ph]) ? _handleChildren[ph] : [];
+        for (var qi = 0; qi < kk.length; qi++) {
+          var ch = kk[qi];
+          if (ch && ch.__zwHandle) { pmap[ch.__zwHandle] = ph; stack.push(ch); }
+        }
+      }
+      var cur = slotHandle;
+      var g3 = 0;
+      while (cur && pmap[cur] && g3++ < 64) { chain.push(cur); cur = pmap[cur]; }
+      chain.push(cur);
+      return { chain: chain, hostSel: hostSel, hostHandle: hostHandle };
+    } catch (_eK512Start) { return null; }
+  }
+  // slotted-light flat walk：shadow 段直接消费 gate 预建链 st.chain（slot→…→root
+  // 直挂子，handle 序），仅累积 noCB 毒性与 establisher 判定（WebKit 不向
+  // slotted-light 上下文返回 shadow 树节点）；light 段自 host（gate 树父＝穿界点）
+  // 起按旧 walk 候选规则 hop（_parentNodeFor＋R51 反链——light 域反链在，host 自身
+  // 先评）。命中节点/noCB/body fallback 统一在循环外裁决（毒性臂优先——ED step2.1
+  // 在 fixed 祖先步即判 null，与后续候选无关；WebKit 对 open shadow 同样触发，
+  // 页面 #11,12 open/closed 双证）。
+  function _zwOffsetParentSelFlat(sel, handle, st) {
+    var guard = 0;
+    var isFixed = _zwOffsetGcs(sel, handle, 'position') === 'fixed';
+    var sawFixedShadow = false;
+    var sawEstablisher = false;
+    var i;
+    for (i = 0; i < st.chain.length && guard++ < 64; i++) {
+      if (_zwOffsetGcs(null, st.chain[i], 'position') === 'fixed') sawFixedShadow = true;
+      if (_zwOffsetCbEstablisher(null, st.chain[i])) sawEstablisher = true;
+    }
+    var curSel = st.hostSel;
+    var curHandle = st.hostHandle;
+    var hitWrap = null;
+    while ((curSel || curHandle) && guard++ < 64) {
+      var pTag = _realTag(curSel, curHandle);
+      if (pTag !== 'BODY') {
+        var cand = false;
+        if (!isFixed || sawEstablisher) {
+          var pos = _zwOffsetGcs(curSel, curHandle, 'position');
+          if (pos && pos !== 'static') cand = true;
+        }
+        if (!cand && _zwOffsetCbEstablisher(curSel, curHandle)) cand = true;
+        if (!cand && (pTag === 'TD' || pTag === 'TH' || pTag === 'TABLE')) cand = true;
+        if (cand) { hitWrap = (curSel ? _wrapSelector(curSel) : _wrapHandle(curHandle)); break; }
+      }
+      var par = (typeof _parentNodeFor === 'function') ? _parentNodeFor(curSel, curHandle, true) : null;
+      if (!par && curHandle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+        var _nplF = _zwNodeParent[String(curHandle)];
+        if (_nplF) {
+          if (_nplF.parentSel) {
+            par = _wrapSelector(_nplF.parentSel);
+          } else if (_nplF.parentHandle && !(_fragmentHandles && _fragmentHandles[_nplF.parentHandle])) {
+            var _k512faceF = (typeof _zwPageFaceOf === 'function') ? _zwPageFaceOf(_nplF.parentHandle) : undefined;
+            par = (_k512faceF !== undefined) ? _k512faceF : _wrapHandle(_nplF.parentHandle);
+          }
+        }
+      }
+      if (!par) break;
+      curSel = par.__zwSelector || null;
+      curHandle = par.__zwHandle || null;
+    }
+    // noCB 毒性臂：shadow 链含 fixed 且全链无 fPCB 建立者 → null（#11,12）。
+    if (sawFixedShadow && !sawEstablisher) return null;
+    if (hitWrap) return hitWrap;
+    return isFixed ? null : _wrapSelector('body');
+  }
   // 返回：命中祖先元素 wrapper（positioned / CB 建立者 / td/th/table 祖先；无命中
   // 回落 canonical body wrapper——恒裸名 'body' 键，与旧 'body' 串契约同形）、null
   //（fixed 且无 CB 建立者——offsetParent null）。walk 经 _parentNodeFor 全解
@@ -26289,7 +26422,10 @@
   //（createElement 产物无 sel）旧实现 raw __zw_parent(sel) 首 hop 恒 miss/空转落
   // body（刀k339 定谳：flexbox abspos 012/013 整页 P→0 根因，offsetTop 误为
   // 文档绝对 y；k214 前 handle-only 双方 rect 恒零时 offsetTop=0−0 假绿）。
+  // 刀k512：slotted-light 上下文先走 flat walk（上注），其余路径逐字节不变。
   function _zwOffsetParentSel(sel, handle) {
+    var _k512Flat = _zwOffsetSlottedFlatStart(sel, handle);
+    if (_k512Flat) return _zwOffsetParentSelFlat(sel, handle, _k512Flat);
     var curSel = sel || null;
     var curHandle = handle || null;
     var guard = 0;
