@@ -662,11 +662,19 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
 
     // Position in-flow children (stored in items vector)
     for (index, item) in items.iter_mut().enumerate() {
+        // 刀 k38389（勘形期取号 k38388；css-align-3 §12.8 + css-grid-1 §12）：content-distribution
+        // （space-between/around/evenly）把自由空间分配在轨道之间，不归任何轨道；
+        // item 的 grid area 以其跨过的末条轨道自身 extent（offset+base_size）收边，
+        // 不得吃进尾线哨兵携带的下一轨对齐偏移（否则首轨区域吞并 distributed gap，
+        // item 被拉伸——grid-justify-content-distribution-001 "width expected 20
+        // but got 280"）。normal/center 下带整体平移、尾线哨兵位＝末轨末缘，恒等。
+        let last_row_idx = item.row_indexes.end as usize - 1;
+        let last_col_idx = item.column_indexes.end as usize - 1;
         let grid_area = Rect {
             top: rows[item.row_indexes.start as usize + 1].offset,
-            bottom: rows[item.row_indexes.end as usize].offset,
+            bottom: rows[last_row_idx].offset + rows[last_row_idx].base_size,
             left: columns[item.column_indexes.start as usize + 1].offset,
-            right: columns[item.column_indexes.end as usize].offset,
+            right: columns[last_col_idx].offset + columns[last_col_idx].base_size,
         };
         let baseline_shim = if item.baseline_last_flavor {
             // 刀 k383㉟：flush-end 线（见上方预表注）——shim 仍作顶 margin 进
