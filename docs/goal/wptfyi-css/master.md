@@ -3,6 +3,7 @@
 > - 近期 `k383` 长尾刀（`k383㊵ +2P`、`k383㊶ +6P`）单刀收益过低。**暂停 `<20P` 的单页长尾精修**（真回归止血刀不在此限）。
 > - **优先事项（按 ROI 排序）**：
 >   1. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
+>   - **12-22 勘形修订（k38397/k38398）**：css-text 缺口已被语料波关闭，真残差 **449F**（k38398，対端 k38399 修 text-transform 170F）；**css-backgrounds** 周跑 0/674＝css-face-b 撞 job_timeout 截断（拆片已修，下轮周跑自动恢复 ~2,621P 位），真计分面 65 文件 3,434 子测・残差 **813F**（k38397 census；语料 hash 级完整无语料缺口）；selectors 已由 k38392-95 收割；css-transforms 尚未勘形（同法可测）。扩面含义修正：周跑 covered 面＝通过子集，增长＝「周跑执行恢复＋修引擎 F→P」，纯 fetch 不加分。
 > - **原优先事项 1「回退止血」已闭合（12-19 落地，12-21 HEAD 复验销账）**：回退 −1,038＝CI 机器慢化 90s 页预算截断（995fe891d 归因，非引擎回归），止血刀 `e3f1ca2ae` 三分片 `script_timeout: 600s` 已落库——**watch：12-26 周报核对三页 n 恢复满额**（color-hsl 3,753 满额位）；真回归 −9＝⑭ c95de2fda 引入，R6940-43 四刀治愈，12-21 HEAD solo 复验三页态与刀收账逐位恒等（pos16 13P/5F・through-absolute 5P/1F・spanner 2P/0F，k38357）。
 
 **2026-12-22 23:4x · 刀 k38397 勘形收账＝css-backgrounds 计分面定谳（无码面）＝周跑 0/674 覆盖＝css-face-b 撞 job_timeout 截断（拆片已修，下轮周跑自动恢复），真计分面 65 文件 3,434 子测・HEAD 本地 2,621P/813F＝下刀 k38400（longhand gCS 空串/canonical 序列化面 ~138F）**
