@@ -2,9 +2,16 @@
 > **方向纠偏（2026-12-21 更新，P0 — 立即生效）**
 > - 近期 `k383` 长尾刀（`k383㊵ +2P`、`k383㊶ +6P`）单刀收益过低。**暂停 `<20P` 的单页长尾精修**（真回归止血刀不在此限）。
 > - **优先事项（按 ROI 排序）**：
->   1. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
+>   1. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数；**12-23 k38403 已勘形：787 页 16,331 子测 2,342F，baseline-alignment 595F 最大同质族＝修复刀 k38404**）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 >   - **12-22 勘形修订（k38397/k38398）**：css-text 缺口已被语料波关闭，真残差 **449F**（k38398，対端 k38399 修 text-transform 170F）；**css-backgrounds** 周跑 0/674＝css-face-b 撞 job_timeout 截断（拆片已修，下轮周跑自动恢复 ~2,621P 位），真计分面 65 文件 3,434 子测・残差 **813F**（k38397 census；语料 hash 级完整无语料缺口；12-23 k38400 background 写读刀后计分面 **2,745P/689F，−124F 零 P2F**，残差 689F＝computed 通路域另刀）；selectors 已由 k38392-95 收割；css-transforms 已勘形（12-23 k38401）：112 页 5,531 子测 **4,199P/1,329F/3T**，animation 插值/合成 ~1,085F 主域（下刀 k38402 插值族）。扩面含义修正：周跑 covered 面＝通过子集，增长＝「周跑执行恢复＋修引擎 F→P」，纯 fetch 不加分。
 > - **原优先事项 1「回退止血」已闭合（12-19 落地，12-21 HEAD 复验销账）**：回退 −1,038＝CI 机器慢化 90s 页预算截断（995fe891d 归因，非引擎回归），止血刀 `e3f1ca2ae` 三分片 `script_timeout: 600s` 已落库——**watch：12-26 周报核对三页 n 恢复满额**（color-hsl 3,753 满额位）；真回归 −9＝⑭ c95de2fda 引入，R6940-43 四刀治愈，12-21 HEAD solo 复验三页态与刀收账逐位恒等（pos16 13P/5F・through-absolute 5P/1F・spanner 2P/0F，k38357）。
+
+**2026-12-23 03:0x · 刀 k38403 收账＝css-grid 勘形 census 定谳（无码面）＝787 页 16,331 子测 13,989P/2,342F，baseline-alignment 595F 最大同质族＝修复刀 k38404（taffy grid 零 baseline 支持）**
+
+- census（证据 `.acceptance/wptfyi-css/k38403/`，脚本=k38397/k38401 配方逐字＋nohup setsid detached）：START 02:46:22 head=fc5169bec bin=9c5256b3（provenance 承 k38401 claim 核）→ DONE 02:55:49（9m27s）RC=1（失败在案约定）JSON 3.54MB 787 页全量（css-grid 顶层 116 文件＋全子目录树）。recon `recon-k38403.py`（k38401 形转置）＋族谱聚合双跑在案。
+- 族谱定谳：**baseline-alignment 595F（25%）＝最大同质族**，71 页——intrinsic-size 001-006 共 184F（itemsBaseline 容器本征宽＋item 对位断言）、align-baseline-flex/fieldset ~66F、min-contribution baseline-shim 31F、grid-baseline-004 18F、vertical/mixed writing-mode 子集等；根因勘形＝`crates/taffy-local/src/grid/` grep baseline **零命中＝grid baseline 对齐整体缺位**（容器本征尺寸不收 item baseline 参与贡献、baseline 对位项不定位、shim min-contribution 规则缺），三症状同源。次族：grid-lanes-items-sizing 246F・percentage 205F・intrinsic-sizing 134F・resolved-values-api 76F・repeat/auto-fill 57F・subgrid 41F・orthogonal 31F；余 953F＝`#` 元素级长尾（数百页每页零星，非单根因，留给后续逐族刀）。
+- **修复刀 k38404**（认领 `.acceptance/wptfyi-css/k38403/CLAIM-k38404.md`）：taffy-local grid baseline 参与实现——item 首基线提取＋同轨道 baseline 组共享＋本征轨道尺寸 baseline 偏移贡献（css-align-3 baseline participation／css-grid-1 item alignment 交互）＋align-self:baseline 对位；首期 row grid itemsBaseline 主面（intrinsic-size 001-006＋shim＋flex 页 ~250F 潜力），writing-mode 混合/fieldset 特例分期。对照注记：k38394 RL 镜像刀已在 baseline-affects-intrinsic-size 翻 4+4（vrl 面部分通路），非全量缺位。
+- 撞号仲裁注记（第三演）：本刀初认 k38402，k38401 流收账 fc5169bec（02:45:04 推送）先手声明「下刀 k38402＝transform 插值族」——本刀 fetch 滞后未及见；按 pushed 史让号，目录/脚本/哨兵全量更名 k38403（首跑 2 分钟弃置），CLAIM 附全记。上轮 CONTINUE 线声明的 background computed 通路刀（+4-6P）按 P0 <20P 暂停线不入刀，残差留 k38400 收账条。
 
 **2026-12-23 02:4x · 刀 k38401 收账＝css-transforms 勘形 census 定谳（无码面）＝112 页 5,531 子测 4,199P/1,329F/3T，animation 域 ~1,085F（82%）＝下刀 k38402 transform 插值族 ~626F**
 
