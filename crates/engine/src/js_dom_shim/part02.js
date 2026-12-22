@@ -15296,7 +15296,8 @@
         _zwEvSetM(ev, 'target', s);
         var ls = s._zwPermListeners && s._zwPermListeners.change;
         if (ls) {
-          for (var i = 0; i < ls.length; i++) { try { ls[i].call(s, ev); } catch (_eL) {} }
+          var snap = ls.slice();
+          for (var i = 0; i < snap.length; i++) { try { snap[i].call(s, ev); } catch (_eL) {} }
         }
         if (typeof s._zwPermOnChange === 'function') {
           try { s._zwPermOnChange.call(s, ev); } catch (_eO) {}

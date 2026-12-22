@@ -17,6 +17,7 @@ mod runner;
 mod runner_text_metrics;
 mod test262_worker_host;
 mod testharness;
+mod testharness_accname;
 mod testharness_console;
 mod testharness_cookies;
 mod testharness_cookiestore;
@@ -24,13 +25,16 @@ mod testharness_css_corpus;
 mod testharness_dnd;
 mod testharness_editing_corpus;
 mod testharness_fileapi;
+mod testharness_gamepad;
 mod testharness_html_infra;
 mod testharness_html_rendering;
 mod testharness_html_semantics;
 mod testharness_mathml;
 mod testharness_media_capabilities;
+mod testharness_mediasession;
 mod testharness_notifications;
 mod testharness_page_state;
+mod testharness_permissions;
 mod testharness_pointerlock;
 mod testharness_py_routes;
 mod testharness_scheduler;
@@ -97,6 +101,10 @@ Commands:
   testharness-notifications  Run imported notifications/ testharness cases (WHATWG Notifications API)
   testharness-media-capabilities  Run imported media-capabilities/ testharness cases (W3C Media Capabilities API)
   testharness-speech-api  Run imported speech-api/ testharness cases (W3C Web Speech API)
+  testharness-accname  Run imported accname/ testharness cases (W3C AccName 1.2)
+  testharness-permissions  Run imported permissions/ testharness cases (W3C Permissions API)
+  testharness-mediasession  Run imported mediasession/ testharness cases (W3C Media Session API)
+  testharness-gamepad  Run imported gamepad/ testharness cases (W3C Gamepad API)
   testharness-wasm  Run pinned WebAssembly (wasm/jsapi) window testharness cases (page-wasm goal M1 / DC-1)
   testharness-wasm-core  Run imported wasm/core + wasm/webapi testharness corpus
                        (wasm-compat goal M1 / DC-2)
@@ -612,6 +620,18 @@ fn run_main() {
         }),
         "testharness-speech-api" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_speech_api::run_speech_api_cases(wpt_root, filter)
+        }),
+        "testharness-accname" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_accname::run_accname_cases(wpt_root, filter)
+        }),
+        "testharness-permissions" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_permissions::run_permissions_cases(wpt_root, filter)
+        }),
+        "testharness-mediasession" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_mediasession::run_mediasession_cases(wpt_root, filter)
+        }),
+        "testharness-gamepad" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_gamepad::run_gamepad_cases(wpt_root, filter)
         }),
         "testharness-wasm" => cmd_testharness_wasm(&options, filter.as_deref()),
         "testharness-wasm-core" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {

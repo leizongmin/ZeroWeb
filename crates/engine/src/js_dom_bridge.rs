@@ -9061,6 +9061,17 @@ pub fn generate_js_dom_shim() -> &'static str {
         // 自包含 IIFE，[Exposed=Window]（SpeechRecognition 族受 [SecureContext] 门控）。
         // https://webaudio.github.io/web-speech-api/
         s.push_str(include_str!("js_dom_shim/part26-speech-api.js"));
+        // part27（2026-12-22）：WICG Storage Buckets API（StorageBucketManager / StorageBucket /
+        // navigator.storageBuckets），[SecureContext]，Window 与 DedicatedWorker 双暴露。
+        // https://wicg.github.io/storage-buckets/
+        s.push_str(include_str!("js_dom_shim/part27-storage-buckets.js"));
+        // part28（2026-12-22）：W3C WAI-ARIA 1.2 / HTML-AAM 1.0 / AccName 1.2 角色与命名计算，
+        // 提供 __zwComputedRole 并增强 __zwComputedLabel。
+        // https://w3c.github.io/aria/ / https://w3c.github.io/accname/
+        s.push_str(include_str!("js_dom_shim/part28-a11y-role-accname.js"));
+        // part29（2026-12-22）：W3C Media Session API、Gamepad API 与 Permissions WebIDL 规整。
+        // https://w3c.github.io/mediasession/ / https://w3c.github.io/gamepad/ / https://w3c.github.io/permissions/
+        s.push_str(include_str!("js_dom_shim/part29-mediasession-gamepad.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

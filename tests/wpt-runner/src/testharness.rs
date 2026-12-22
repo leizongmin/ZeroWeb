@@ -4835,8 +4835,8 @@ pub const PRELOAD_SUBDIRS: &[&str] = &["preload"];
 /// 反射已实现（part01 R5009 片 e），预期高通过。
 pub const WAI_ARIA_SUBDIRS: &[&str] = &["wai-aria", "wai-aria/aria-actions", "wai-aria/role"];
 
-/// storage corpus 顶层目录（buckets/ 暂未实现 StorageBucketManager）。
-const STORAGE_CORPUS_SUBDIRS: &[&str] = &["storage"];
+/// storage corpus 目录（含 storage/buckets Storage Buckets API）。
+const STORAGE_CORPUS_SUBDIRS: &[&str] = &["storage", "storage/buckets"];
 
 /// referrer-policy/gen 生成簇不可测形态按名排除（wptfyi-network DC-2 分片二，
 /// security_case_skipped 同口径）——gen 页文件名前缀即子资源形态（helper 驱动，
@@ -4938,12 +4938,12 @@ pub fn run_storage_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, 
 fn storage_case_skipped(relative: &str, source: &str) -> bool {
     let name = relative.rsplit('/').next().unwrap_or(relative);
     if relative.contains("/resources/")
-        || relative.contains("/buckets/")
         || name.ends_with("-manual.html")
         || name.ends_with("-manual.https.html")
         || name.ends_with("-ref.html")
         || name.contains("-crash")
         || name.contains("opaque-origin")
+        || name.contains("detached-iframe")
         || name.starts_with("partitioned-estimate-usage-details-")
         || name == "inherited-origin.https.window.js"
     {
@@ -14948,6 +14948,7 @@ fn unsupported_testdriver_dependencies(source: &str) -> Vec<String> {
             && name != "delete_all_cookies"
             && name != "bidi"
             && name != "get_computed_label"
+            && name != "get_computed_role"
             && !dependencies.contains(&name)
         {
             dependencies.push(name);
@@ -17444,6 +17445,17 @@ const TESTDRIVER_STUB: &str = r#"<script>
       if (!element || typeof globalThis.__zwComputedLabel !== 'function') return Promise.resolve('');
       try {
         return Promise.resolve(String(globalThis.__zwComputedLabel(element) || ''));
+      } catch (e) {
+        return Promise.reject(e);
+      }
+    },
+    // WAI-ARIA 1.2 / HTML-AAM 1.0：get_computed_role——转发 shim `__zwComputedRole`
+    //（wai-aria/role aria-utils.js verifyRolesBySelector / assignAndVerifyRolesByRoleNames）。
+    // https://w3c.github.io/aria/#role_definitions
+    get_computed_role: function(element) {
+      if (!element || typeof globalThis.__zwComputedRole !== 'function') return Promise.resolve('');
+      try {
+        return Promise.resolve(String(globalThis.__zwComputedRole(element) || ''));
       } catch (e) {
         return Promise.reject(e);
       }

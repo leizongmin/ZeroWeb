@@ -336,9 +336,11 @@ shards:
       resource-timing navigation-timing event-timing longtask-timing
       hr-time performance-timeline user-timing web-animations server-timing
       scheduler notifications media-capabilities speech-api
+      accname permissions mediasession gamepad
     fetch: >-
       fetch-wpt-performance-api fetch-wpt-timing-animation fetch-wpt-scheduler
       fetch-wpt-notifications fetch-wpt-media-capabilities fetch-wpt-speech-api
+      fetch-wpt-accname fetch-wpt-permissions fetch-wpt-mediasession fetch-wpt-gamepad
     fetch_scripts: ""
     time_limit: 3600
   - name: misc

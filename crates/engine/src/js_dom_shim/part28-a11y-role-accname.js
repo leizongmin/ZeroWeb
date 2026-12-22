@@ -1,0 +1,580 @@
+// ============================================================================
+// part28-a11y-role-accname.js — W3C WAI-ARIA 1.2 / HTML-AAM 1.0 / AccName 1.2
+// https://w3c.github.io/aria/
+// https://w3c.github.io/html-aam/
+// https://w3c.github.io/accname/
+// ============================================================================
+// 提供 test_driver.get_computed_role 后端 `globalThis.__zwComputedRole(el)`，
+// 并增强 `globalThis.__zwComputedLabel(el)`（在兼容既有 k236/k237 aria-labelledby /
+// ariaLabelledByElements / <label> 路径的基础上补齐 aria-label、host-language、
+// embedded control、name-from-content 与 tooltip 计算）。
+(function () {
+  // WAI-ARIA 1.2 具体非抽象角色集合（https://w3c.github.io/aria/#role_definitions）
+  var CONCRETE_ROLES = {
+    'alert': true, 'alertdialog': true, 'application': true, 'article': true,
+    'banner': true, 'blockquote': true, 'button': true, 'caption': true,
+    'cell': true, 'checkbox': true, 'code': true, 'columnheader': true,
+    'combobox': true, 'complementary': true, 'contentinfo': true, 'definition': true,
+    'deletion': true, 'dialog': true, 'directory': true, 'document': true,
+    'emphasis': true, 'feed': true, 'figure': true, 'form': true,
+    'generic': true, 'grid': true, 'gridcell': true, 'group': true,
+    'heading': true, 'img': true, 'image': true, 'insertion': true,
+    'link': true, 'list': true, 'listbox': true, 'listitem': true,
+    'log': true, 'main': true, 'mark': true, 'marquee': true,
+    'math': true, 'menu': true, 'menubar': true, 'menuitem': true,
+    'menuitemcheckbox': true, 'menuitemradio': true, 'meter': true, 'navigation': true,
+    'none': true, 'note': true, 'option': true, 'paragraph': true,
+    'presentation': true, 'progressbar': true, 'radio': true, 'radiogroup': true,
+    'region': true, 'row': true, 'rowgroup': true, 'rowheader': true,
+    'scrollbar': true, 'search': true, 'searchbox': true, 'separator': true,
+    'slider': true, 'spinbutton': true, 'status': true, 'strong': true,
+    'subscript': true, 'suggestion': true, 'superscript': true, 'switch': true,
+    'tab': true, 'table': true, 'tablist': true, 'tabpanel': true,
+    'term': true, 'textbox': true, 'time': true, 'timer': true,
+    'toolbar': true, 'tooltip': true, 'tree': true, 'treegrid': true,
+    'treeitem': true,
+    // Graphics ARIA / DPUB-ARIA 常见具体角色
+    'graphics-document': true, 'graphics-object': true, 'graphics-symbol': true,
+    'doc-abstract': true, 'doc-acknowledgments': true, 'doc-afterword': true,
+    'doc-appendix': true, 'doc-backlink': true, 'doc-biblioentry': true,
+    'doc-bibliography': true, 'doc-biblioref': true, 'doc-chapter': true,
+    'doc-colophon': true, 'doc-conclusion': true, 'doc-cover': true,
+    'doc-credit': true, 'doc-credits': true, 'doc-dedication': true,
+    'doc-endnote': true, 'doc-endnotes': true, 'doc-epigraph': true,
+    'doc-epilogue': true, 'doc-errata': true, 'doc-example': true,
+    'doc-footnote': true, 'doc-foreword': true, 'doc-glossary': true,
+    'doc-glossref': true, 'doc-index': true, 'doc-introduction': true,
+    'doc-noteref': true, 'doc-notice': true, 'doc-pagebreak': true,
+    'doc-pagefooter': true, 'doc-pageheader': true, 'doc-pagelist': true,
+    'doc-part': true, 'doc-preface': true, 'doc-prologue': true,
+    'doc-pullquote': true, 'doc-qna': true, 'doc-subtitle': true,
+    'doc-tip': true, 'doc-toc': true
+  };
+
+  // 禁止命名的角色（https://w3c.github.io/aria/#namefromprohibited）
+  var NAME_PROHIBITED_ROLES = {
+    'caption': true, 'code': true, 'deletion': true, 'emphasis': true,
+    'generic': true, 'insertion': true, 'mark': true, 'none': true,
+    'paragraph': true, 'presentation': true, 'strong': true,
+    'subscript': true, 'suggestion': true, 'superscript': true
+  };
+
+  // 允许 Name From Content 的角色（https://w3c.github.io/aria/#namefromcontent）
+  var NAME_FROM_CONTENT_ROLES = {
+    'button': true, 'cell': true, 'checkbox': true, 'columnheader': true,
+    'gridcell': true, 'heading': true, 'link': true, 'menuitem': true,
+    'menuitemcheckbox': true, 'menuitemradio': true, 'option': true,
+    'radio': true, 'row': true, 'rowheader': true, 'switch': true,
+    'tab': true, 'tooltip': true, 'treeitem': true, 'doc-backlink': true,
+    'doc-biblioref': true, 'doc-glossref': true, 'doc-noteref': true
+  };
+
+  // 禁止被 role="presentation"/"none" 覆盖的全局 ARIA 属性检查
+  var GLOBAL_ARIA_ATTRS = [
+    'aria-atomic', 'aria-busy', 'aria-controls', 'aria-current',
+    'aria-describedby', 'aria-description', 'aria-details', 'aria-dropeffect',
+    'aria-flowto', 'aria-grabbed', 'aria-haspopup', 'aria-hidden',
+    'aria-keyshortcuts', 'aria-label', 'aria-labelledby', 'aria-live',
+    'aria-owns', 'aria-relevant', 'aria-roledescription'
+  ];
+
+  // HTML-AAM 1.0 简单标签→隐式角色映射表（https://w3c.github.io/html-aam/#html-element-role-mappings）
+  var TAG_SIMPLE_ROLE = {
+    'article': 'article',
+    'aside': 'complementary',
+    'blockquote': 'blockquote',
+    'button': 'button',
+    'caption': 'caption',
+    'code': 'code',
+    'datalist': 'listbox',
+    'dd': 'definition',
+    'del': 'deletion',
+    'details': 'group',
+    'dfn': 'term',
+    'dialog': 'dialog',
+    'em': 'emphasis',
+    'fieldset': 'group',
+    'figure': 'figure',
+    'h1': 'heading', 'h2': 'heading', 'h3': 'heading',
+    'h4': 'heading', 'h5': 'heading', 'h6': 'heading',
+    'hgroup': 'group',
+    'hr': 'separator',
+    'html': 'document',
+    'ins': 'insertion',
+    'main': 'main',
+    'mark': 'mark',
+    'math': 'math',
+    'menu': 'list',
+    'meter': 'meter',
+    'nav': 'navigation',
+    'ol': 'list',
+    'optgroup': 'group',
+    'option': 'option',
+    'output': 'status',
+    'p': 'paragraph',
+    'progress': 'progressbar',
+    's': 'deletion',
+    'search': 'search',
+    'strong': 'strong',
+    'sub': 'subscript',
+    'summary': 'button',
+    'sup': 'superscript',
+    'svg': 'graphics-document',
+    'table': 'table',
+    'tbody': 'rowgroup',
+    'textarea': 'textbox',
+    'tfoot': 'rowgroup',
+    'thead': 'rowgroup',
+    'time': 'time',
+    'tr': 'row',
+    'ul': 'list',
+    'div': 'generic',
+    'span': 'generic',
+    'b': 'generic',
+    'i': 'generic',
+    'u': 'generic',
+    'pre': 'generic',
+    'q': 'generic',
+    'samp': 'generic',
+    'small': 'generic',
+    'bdi': 'generic',
+    'bdo': 'generic',
+    'data': 'generic'
+  };
+
+  function _tag(el) {
+    if (!el || !el.tagName) return '';
+    return String(el.tagName).toLowerCase();
+  }
+
+  function _attr(el, name) {
+    try {
+      var v = el.getAttribute(name);
+      return v === null || v === undefined ? null : String(v);
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  function _hasAttr(el, name) {
+    try {
+      return Boolean(el.hasAttribute(name));
+    } catch (_e) {
+      return _attr(el, name) !== null;
+    }
+  }
+
+  function _hasAccessibleNameFromAttr(el) {
+    var al = _attr(el, 'aria-label');
+    if (al && al.trim() !== '') return true;
+    var alb = _attr(el, 'aria-labelledby');
+    if (alb && alb.trim() !== '') return true;
+    var t = _attr(el, 'title');
+    if (t && t.trim() !== '') return true;
+    return false;
+  }
+
+  function _isFocusable(el) {
+    var ti = _attr(el, 'tabindex');
+    if (ti !== null && ti.trim() !== '' && !isNaN(Number(ti))) return true;
+    if (_hasAttr(el, 'contenteditable') && _attr(el, 'contenteditable') !== 'false') return true;
+    var tag = _tag(el);
+    if ((tag === 'a' || tag === 'area') && _hasAttr(el, 'href')) return true;
+    if ((tag === 'button' || tag === 'input' || tag === 'select' || tag === 'textarea') && !_hasAttr(el, 'disabled')) {
+      return !(tag === 'input' && (_attr(el, 'type') || '').toLowerCase() === 'hidden');
+    }
+    return false;
+  }
+
+  function _hasGlobalAria(el) {
+    for (var i = 0; i < GLOBAL_ARIA_ATTRS.length; i++) {
+      var v = _attr(el, GLOBAL_ARIA_ATTRS[i]);
+      if (v !== null && v.trim() !== '') return true;
+    }
+    return false;
+  }
+
+  function _ancestorHasTag(el, tagsMap) {
+    var cur = el ? el.parentElement : null;
+    while (cur) {
+      if (tagsMap[_tag(cur)]) return cur;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  function _implicitRole(el) {
+    var tag = _tag(el);
+    if (!tag) return '';
+    if (tag === 'a' || tag === 'area') {
+      return _hasAttr(el, 'href') ? 'link' : 'generic';
+    }
+    if (tag === 'img') {
+      var alt = _attr(el, 'alt');
+      if (alt === '' && !_hasGlobalAria(el) && !_isFocusable(el)) return 'none';
+      return 'img';
+    }
+    if (tag === 'input') {
+      var type = (_attr(el, 'type') || 'text').toLowerCase();
+      if (type === 'button' || type === 'image' || type === 'reset' || type === 'submit') return 'button';
+      if (type === 'checkbox') return 'checkbox';
+      if (type === 'radio') return 'radio';
+      if (type === 'range') return 'slider';
+      if (type === 'number') return 'spinbutton';
+      if (type === 'search') return _hasAttr(el, 'list') ? 'combobox' : 'searchbox';
+      if (type === 'text' || type === 'tel' || type === 'url' || type === 'email' || type === '') {
+        return _hasAttr(el, 'list') ? 'combobox' : 'textbox';
+      }
+      if (type === 'hidden') return '';
+      return 'textbox';
+    }
+    if (tag === 'select') {
+      var mult = _hasAttr(el, 'multiple');
+      var sz = parseInt(_attr(el, 'size') || '1', 10);
+      return (mult || (sz > 1)) ? 'listbox' : 'combobox';
+    }
+    if (tag === 'header' || tag === 'footer') {
+      var sectioning = { 'article': true, 'aside': true, 'main': true, 'nav': true, 'section': true };
+      if (_ancestorHasTag(el, sectioning)) return 'generic';
+      return tag === 'header' ? 'banner' : 'contentinfo';
+    }
+    if (tag === 'section') {
+      return _hasAccessibleNameFromAttr(el) ? 'region' : 'generic';
+    }
+    if (tag === 'form') {
+      return _hasAccessibleNameFromAttr(el) ? 'form' : 'generic';
+    }
+    if (tag === 'address') {
+      return 'group';
+    }
+    if (tag === 'li') {
+      return 'listitem';
+    }
+    if (tag === 'td') {
+      var tbl = _ancestorHasTag(el, { 'table': true });
+      if (tbl) {
+        var tr = (_attr(tbl, 'role') || '').trim().toLowerCase();
+        if (tr === 'grid' || tr === 'treegrid') return 'gridcell';
+      }
+      return 'cell';
+    }
+    if (tag === 'th') {
+      var scope = (_attr(el, 'scope') || '').toLowerCase();
+      if (scope === 'row' || scope === 'rowgroup') return 'rowheader';
+      return 'columnheader';
+    }
+    if (Object.prototype.hasOwnProperty.call(TAG_SIMPLE_ROLE, tag)) {
+      return TAG_SIMPLE_ROLE[tag];
+    }
+    return '';
+  }
+
+  function _computedRole(el) {
+    if (!el || typeof el !== 'object') return '';
+    // 1. 显式 role 属性（WAI-ARIA 1.2 §role attribute：按空白切分取首个合法具体角色）
+    var rawRole = _attr(el, 'role');
+    if (rawRole !== null && rawRole.trim() !== '') {
+      var tokens = rawRole.trim().split(/\s+/);
+      for (var i = 0; i < tokens.length; i++) {
+        var tok = tokens[i].toLowerCase();
+        if (!CONCRETE_ROLES[tok]) continue;
+        // image 为 img 的同义角色（ARIA 1.3）
+        if (tok === 'image') tok = 'img';
+        // Presentational Role Conflict Resolution (https://w3c.github.io/aria/#conflict_resolution_presentation_none)
+        if (tok === 'presentation' || tok === 'none') {
+          if (_isFocusable(el) || _hasGlobalAria(el)) {
+            return _implicitRole(el);
+          }
+          return 'none';
+        }
+        return tok;
+      }
+    }
+    return _implicitRole(el);
+  }
+
+  globalThis.__zwComputedRole = function (elOrSel) {
+    try {
+      var el = (elOrSel && typeof elOrSel === 'object')
+        ? elOrSel
+        : (globalThis.document ? globalThis.document.querySelector(String(elOrSel || '')) : null);
+      if (!el || typeof el !== 'object') return '';
+      return _computedRole(el);
+    } catch (_e) {
+      return '';
+    }
+  };
+
+  // ==========================================================================
+  // AccName 1.2 完整计算（增强 globalThis.__zwComputedLabel）
+  // https://w3c.github.io/accname/
+  // ==========================================================================
+  var _prevComputedLabel = typeof globalThis.__zwComputedLabel === 'function'
+    ? globalThis.__zwComputedLabel
+    : null;
+
+  function _normalizeWs(str) {
+    // AccName 仅折叠/裁剪 ASCII 空白（\t \n \r \f space），保留 NBSP (\u00A0)
+    return String(str || '')
+      .replace(/[\t\n\r\f ]+/g, ' ')
+      .replace(/^[\t\n\r\f ]+|[\t\n\r\f ]+$/g, '');
+  }
+
+  function _isHidden(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (_hasAttr(el, 'hidden')) return true;
+    var ah = _attr(el, 'aria-hidden');
+    if (ah && ah.toLowerCase() === 'true') return true;
+    try {
+      if (el.style) {
+        if (el.style.display === 'none' || el.style.visibility === 'hidden') return true;
+      }
+      if (typeof globalThis.getComputedStyle === 'function') {
+        var cs = globalThis.getComputedStyle(el);
+        if (cs) {
+          if (cs.display === 'none' || cs.visibility === 'hidden') return true;
+        }
+      }
+    } catch (_e) {}
+    return false;
+  }
+
+  function _computeAccName(node, visited, inLabelledBy, isRoot) {
+    if (!node || typeof node !== 'object') return '';
+    if (node.nodeType === 3) {
+      return String(node.nodeValue || '');
+    }
+    if (node.nodeType !== 1) return '';
+
+    // 防止循环引用
+    if (visited.indexOf(node) !== -1) return '';
+
+    // Step 2A: 隐藏节点不贡献名称（除非是直接被 aria-labelledby 引用的节点或其后代）
+    if (!inLabelledBy && _isHidden(node)) return '';
+
+    var role = _computedRole(node);
+    var tag = _tag(node);
+    var nextVisited = visited.concat([node]);
+
+    // Step 2B: aria-labelledby（仅根节点或非已在 labelledby 递归内时生效）
+    if (!inLabelledBy) {
+      var lb = _attr(node, 'aria-labelledby');
+      if (lb && lb.trim() !== '') {
+        var ids = lb.trim().split(/\s+/);
+        var parts = [];
+        for (var i = 0; i < ids.length; i++) {
+          var ref = globalThis.document ? globalThis.document.getElementById(ids[i]) : null;
+          if (!ref) continue;
+          // 允许自引用（ref === node）：跳过 2B 直接继续 2C/2D/2F
+          var refVisited = (ref === node) ? visited : nextVisited;
+          var txt = _computeAccName(ref, refVisited, true, false);
+          if (txt) parts.push(txt);
+        }
+        var joined = _normalizeWs(parts.join(' '));
+        if (joined !== '') return joined;
+      }
+      // 保留 k236 ariaLabelledByElements（Shadow DOM / reflection 路径）
+      if (isRoot && _prevComputedLabel) {
+        var arr = null;
+        try { arr = node.ariaLabelledByElements; } catch (_eA) {}
+        if (Array.isArray(arr) && arr.length > 0) {
+          var prevRes = _prevComputedLabel(node);
+          if (prevRes) return prevRes;
+        }
+      }
+    }
+
+    // Step 2C: aria-label（禁止命名角色在根处忽略 aria-label）
+    var ariaLabel = _attr(node, 'aria-label');
+    if (ariaLabel !== null && ariaLabel.trim() !== '') {
+      if (!isRoot || !NAME_PROHIBITED_ROLES[role]) {
+        return _normalizeWs(ariaLabel);
+      }
+    }
+
+    // Step 2D: Host language label
+    // (1) img / area / input[type=image] 的 alt 属性
+    if (tag === 'img' || tag === 'area' || (tag === 'input' && (_attr(node, 'type') || '').toLowerCase() === 'image')) {
+      var alt = _attr(node, 'alt');
+      if (alt !== null) {
+        if (alt.trim() !== '') return _normalizeWs(alt);
+        if (alt === '') return '';
+      }
+    }
+    // (2) input[type=button|submit|reset] 的 value（或默认 Submit/Reset）
+    if (tag === 'input') {
+      var itype = (_attr(node, 'type') || 'text').toLowerCase();
+      if (itype === 'button' || itype === 'submit' || itype === 'reset') {
+        var val = _attr(node, 'value');
+        if (val !== null && val.trim() !== '') return _normalizeWs(val);
+        if (itype === 'submit') return 'Submit';
+        if (itype === 'reset') return 'Reset';
+      }
+      // (3) 关联 <label>（for= 或祖先包裹）
+      if (isRoot) {
+        var lblText = _collectHtmlLabels(node, nextVisited);
+        if (lblText !== '') return lblText;
+      }
+    }
+    if (isRoot && (tag === 'textarea' || tag === 'select' || tag === 'meter' || tag === 'output' || tag === 'progress')) {
+      var ctrlLbl = _collectHtmlLabels(node, nextVisited);
+      if (ctrlLbl !== '') return ctrlLbl;
+    }
+    if (tag === 'fieldset') {
+      var kids = node.children || [];
+      for (var fi = 0; fi < kids.length; fi++) {
+        if (_tag(kids[fi]) === 'legend') {
+          var lt = _collectSubtreeText(kids[fi], nextVisited, inLabelledBy);
+          if (lt) return _normalizeWs(lt);
+          break;
+        }
+      }
+    }
+    if (tag === 'table') {
+      var tkids = node.children || [];
+      for (var ti = 0; ti < tkids.length; ti++) {
+        if (_tag(tkids[ti]) === 'caption') {
+          var ct = _collectSubtreeText(tkids[ti], nextVisited, inLabelledBy);
+          if (ct) return _normalizeWs(ct);
+          break;
+        }
+      }
+    }
+    if (tag === 'figure') {
+      var fkids = node.children || [];
+      for (var gi = 0; gi < fkids.length; gi++) {
+        if (_tag(fkids[gi]) === 'figcaption') {
+          var ft = _collectSubtreeText(fkids[gi], nextVisited, inLabelledBy);
+          if (ft) return _normalizeWs(ft);
+          break;
+        }
+      }
+    }
+
+    // Step 2E: Embedded control（当不是根节点、处于计算父级文本内容过程中）
+    if (!isRoot) {
+      if (tag === 'input') {
+        var etype = (_attr(node, 'type') || 'text').toLowerCase();
+        if (etype === 'text' || etype === 'search' || etype === 'tel' || etype === 'url' || etype === 'email' || etype === 'number' || etype === 'range') {
+          var ev = node.value !== undefined && node.value !== '' ? String(node.value) : (_attr(node, 'value') || '');
+          if (ev.trim() !== '') return _normalizeWs(ev);
+        }
+      } else if (tag === 'textarea') {
+        var tv = node.value !== undefined && node.value !== '' ? String(node.value) : String(node.textContent || '');
+        if (tv.trim() !== '') return _normalizeWs(tv);
+      } else if (tag === 'select') {
+        var opts = node.querySelectorAll ? node.querySelectorAll('option') : (node.options || []);
+        var selOpt = null;
+        for (var oi = 0; oi < opts.length; oi++) {
+          if (opts[oi].selected || _hasAttr(opts[oi], 'selected')) { selOpt = opts[oi]; break; }
+        }
+        if (!selOpt && opts.length > 0) selOpt = opts[0];
+        if (selOpt) {
+          return _normalizeWs(selOpt.text || selOpt.textContent || '');
+        }
+      } else if (role === 'textbox') {
+        var tbv = _normalizeWs(node.textContent || '');
+        if (tbv !== '') return tbv;
+      } else if (role === 'combobox' || role === 'listbox') {
+        var selEl = node.querySelector ? node.querySelector('[aria-selected="true"]') : null;
+        if (selEl) {
+          var st = _normalizeWs(selEl.textContent || '');
+          if (st !== '') return st;
+        }
+        var cv = _attr(node, 'value') || (node.value !== undefined ? String(node.value) : '');
+        if (cv.trim() !== '') return _normalizeWs(cv);
+      } else if (role === 'slider' || role === 'spinbutton' || role === 'progressbar' || role === 'meter') {
+        var vt = _attr(node, 'aria-valuetext') || _attr(node, 'aria-valuenow');
+        if (vt) return _normalizeWs(vt);
+      }
+    }
+
+    // Step 2F: Name from content（对根节点仅当角色允许 nameFrom:contents，或非根节点递归拼接）
+    var allowContent = !isRoot || inLabelledBy || Boolean(NAME_FROM_CONTENT_ROLES[role]) ||
+      tag === 'label' || tag === 'legend' || tag === 'figcaption' || tag === 'caption' || tag === 'summary';
+    if (allowContent) {
+      var subText = _collectSubtreeText(node, nextVisited, inLabelledBy);
+      var norm = _normalizeWs(subText);
+      if (norm !== '') return norm;
+    }
+
+    // Step 2I: Tooltip（title 属性，以及文本类控件的 placeholder 回退）
+    var title = _attr(node, 'title');
+    if (title !== null && title.trim() !== '') {
+      if (!isRoot || !NAME_PROHIBITED_ROLES[role] || tag === 'abbr') {
+        return _normalizeWs(title);
+      }
+    }
+    if (isRoot && (tag === 'input' || tag === 'textarea')) {
+      var ph = _attr(node, 'placeholder');
+      if (ph !== null && ph.trim() !== '') return _normalizeWs(ph);
+    }
+
+    return '';
+  }
+
+  function _collectHtmlLabels(ctrl, visited) {
+    var labels = [];
+    // 1. 经 document 树序收集 label[for=id] 与包裹祖先 <label>
+    var id = _attr(ctrl, 'id');
+    var allLabels = globalThis.document ? globalThis.document.querySelectorAll('label') : [];
+    for (var i = 0; i < allLabels.length; i++) {
+      var l = allLabels[i];
+      var f = _attr(l, 'for');
+      if (f !== null) {
+        if (id && f === id) labels.push(l);
+      } else if (typeof l.contains === 'function' && l.contains(ctrl)) {
+        labels.push(l);
+      }
+    }
+    if (labels.length === 0) return '';
+    var parts = [];
+    for (var j = 0; j < labels.length; j++) {
+      var txt = _collectSubtreeText(labels[j], visited.concat([ctrl]), false);
+      if (txt) parts.push(txt);
+    }
+    return _normalizeWs(parts.join(' '));
+  }
+
+  function _collectSubtreeText(el, visited, inLabelledBy) {
+    var out = '';
+    var kids = el.childNodes || [];
+    for (var i = 0; i < kids.length; i++) {
+      var child = kids[i];
+      if (child.nodeType === 3) {
+        out += String(child.nodeValue || '');
+      } else if (child.nodeType === 1) {
+        if (visited.indexOf(child) !== -1) continue;
+        if (!inLabelledBy && _isHidden(child)) continue;
+        var ctag = _tag(child);
+        if (ctag === 'script' || ctag === 'style' || ctag === 'template') continue;
+        var piece = _computeAccName(child, visited, inLabelledBy, false);
+        if (piece) {
+          var isBlockOrCtrl = (ctag === 'div' || ctag === 'p' || ctag === 'li' || ctag === 'br' ||
+            ctag === 'h1' || ctag === 'h2' || ctag === 'h3' || ctag === 'h4' || ctag === 'h5' || ctag === 'h6' ||
+            ctag === 'input' || ctag === 'select' || ctag === 'textarea');
+          if (out && !/[\t\n\r\f ]$/.test(out) && !/^[\t\n\r\f ]/.test(piece) && isBlockOrCtrl) {
+            out += ' ';
+          }
+          out += piece;
+          if (isBlockOrCtrl && !/[\t\n\r\f ]$/.test(out)) {
+            out += ' ';
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  globalThis.__zwComputedLabel = function (elOrSel) {
+    try {
+      var el = (elOrSel && typeof elOrSel === 'object')
+        ? elOrSel
+        : (globalThis.document ? globalThis.document.querySelector(String(elOrSel || '')) : null);
+      if (!el || typeof el !== 'object') return '';
+      return _computeAccName(el, [], false, true);
+    } catch (_e) {
+      return _prevComputedLabel ? _prevComputedLabel(elOrSel) : '';
+    }
+  };
+})();

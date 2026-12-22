@@ -11,7 +11,7 @@ WPT_DATA="${REPO_ROOT}/tests/wpt-runner/wpt-data"
 WPT_REV="c154e12b61df783fb65da501f1b414c4a35db3bb"
 
 SENTINEL="${WPT_DATA}/storage/.full-fetched-v1-${WPT_REV}"
-if [[ -f "${SENTINEL}" && -s "${WPT_DATA}/resources/testharness.js" && -s "${WPT_DATA}/interfaces/storage.idl" && "${FORCE:-0}" != "1" ]]; then
+if [[ -f "${SENTINEL}" && -s "${WPT_DATA}/resources/testharness.js" && -s "${WPT_DATA}/interfaces/storage.idl" && -s "${WPT_DATA}/interfaces/storage-buckets.idl" && "${FORCE:-0}" != "1" ]]; then
   echo "Storage corpus already present (WPT ${WPT_REV}); FORCE=1 to refetch"
   exit 0
 fi
@@ -25,6 +25,7 @@ SUPPORT_FILES=(
   "common/get-host-info.sub.js"
   "common/subset-tests.js"
   "interfaces/storage.idl"
+  "interfaces/storage-buckets.idl"
   "interfaces/fs.idl"
   "interfaces/html.idl"
   "interfaces/dom.idl"

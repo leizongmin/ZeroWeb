@@ -31999,6 +31999,48 @@
       configurable: true,
       get: _wnMcGet,
     });
+    // WICG Storage Buckets API（[SecureContext] WorkerNavigator.prototype.storageBuckets）
+    if (globalThis.isSecureContext === true) {
+      var _wnSbGet = function () {
+        if (!(this instanceof WorkerNavigator)) throw new TypeError('Illegal invocation');
+        if (!this._zwWorkerStorageBuckets && typeof globalThis.__zwCreateStorageBucketManager === 'function') {
+          Object.defineProperty(this, '_zwWorkerStorageBuckets', {
+            value: globalThis.__zwCreateStorageBucketManager(),
+            writable: false, enumerable: false, configurable: false
+          });
+        }
+        return this._zwWorkerStorageBuckets || (globalThis.navigator ? globalThis.navigator.storageBuckets : undefined);
+      };
+      try {
+        Object.defineProperty(_wnSbGet, 'name',
+          { value: 'get storageBuckets', writable: false, enumerable: false, configurable: true });
+      } catch (_eWnsN) {}
+      Object.defineProperty(WorkerNavigator.prototype, 'storageBuckets', {
+        enumerable: true,
+        configurable: true,
+        get: _wnSbGet,
+      });
+    }
+    // W3C Permissions API（WorkerNavigator.prototype.permissions）
+    var _wnPermGet = function () {
+      if (!(this instanceof WorkerNavigator)) throw new TypeError('Illegal invocation');
+      if (!this._zwWorkerPermissions && typeof globalThis.__zwCreatePermissions === 'function') {
+        Object.defineProperty(this, '_zwWorkerPermissions', {
+          value: globalThis.__zwCreatePermissions(),
+          writable: false, enumerable: false, configurable: false
+        });
+      }
+      return this._zwWorkerPermissions || (globalThis.navigator ? globalThis.navigator.permissions : undefined);
+    };
+    try {
+      Object.defineProperty(_wnPermGet, 'name',
+        { value: 'get permissions', writable: false, enumerable: false, configurable: true });
+    } catch (_eWnpN) {}
+    Object.defineProperty(WorkerNavigator.prototype, 'permissions', {
+      enumerable: true,
+      configurable: true,
+      get: _wnPermGet,
+    });
   })();
   // 刀135：接口原型 @@toStringTag（Stringification of self.navigator 断言面——
   // class string 期望 [object WorkerNavigator]）。
@@ -33184,6 +33226,7 @@
       'FileSystemWritableFileStream', 'StorageManager', 'Lock', 'LockManager',
       'Scheduler', 'TaskController', 'TaskSignal', 'TaskPriorityChangeEvent',
       'Notification', 'MediaCapabilities',
+      'StorageBucketManager', 'StorageBucket', 'Permissions', 'PermissionStatus',
       'ServiceWorker', 'ServiceWorkerRegistration', 'ServiceWorkerContainer',
       'NavigationPreloadManager',
       'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure',
@@ -33330,6 +33373,40 @@
           { value: _zwWNotifProto, writable: false, enumerable: false, configurable: false });
       } catch (_eWnPr) {}
       wctx.Notification = _zwWNotifCtor;
+    }
+    // WICG Storage Buckets API：StorageBucket.prototype.persist() 为 [Exposed=Window]，
+    // Worker 侧用 sibling 构造器与原型移除 persist 成员，确保 idlharness-worker.https.any.worker.js 完整通过。
+    if (typeof wctx.StorageBucket === 'function') {
+      var _zwWSbShared = wctx.StorageBucket;
+      var _zwWSbCtor = function StorageBucket() {
+        throw new TypeError('Illegal constructor');
+      };
+      try {
+        Object.defineProperty(_zwWSbCtor, 'length', { value: 0, writable: false, enumerable: false, configurable: true });
+      } catch (_eWsbL) {}
+      var _zwWSbProto = Object.create(Object.getPrototypeOf(_zwWSbShared.prototype));
+      var _zwWSbNames = Object.getOwnPropertyNames(_zwWSbShared.prototype);
+      for (var _zwWsbi = 0; _zwWsbi < _zwWSbNames.length; _zwWsbi++) {
+        if (_zwWSbNames[_zwWsbi] === 'persist') continue;
+        try {
+          Object.defineProperty(_zwWSbProto, _zwWSbNames[_zwWsbi],
+            Object.getOwnPropertyDescriptor(_zwWSbShared.prototype, _zwWSbNames[_zwWsbi]));
+        } catch (_eWsbP) {}
+      }
+      var _zwWSbSyms = Object.getOwnPropertySymbols(_zwWSbShared.prototype);
+      for (var _zwWsbj = 0; _zwWsbj < _zwWSbSyms.length; _zwWsbj++) {
+        try {
+          Object.defineProperty(_zwWSbProto, _zwWSbSyms[_zwWsbj],
+            Object.getOwnPropertyDescriptor(_zwWSbShared.prototype, _zwWSbSyms[_zwWsbj]));
+        } catch (_eWsbS) {}
+      }
+      try {
+        Object.defineProperty(_zwWSbProto, 'constructor',
+          { value: _zwWSbCtor, writable: true, enumerable: false, configurable: true });
+        Object.defineProperty(_zwWSbCtor, 'prototype',
+          { value: _zwWSbProto, writable: false, enumerable: false, configurable: false });
+      } catch (_eWsbC) {}
+      wctx.StorageBucket = _zwWSbCtor;
     }
     // 刀k295（wptfyi-html）F6：worker 世界 Atomics 影子——主域 wait 已 wrap（window
     // agent [[CanBlock]] false 对 SAB 抛 TypeError，part01 Atomics.wait 臂），worker
@@ -33483,6 +33560,7 @@
       'FileSystemWritableFileStream', 'FileSystemSyncAccessHandle', 'StorageManager', 'Lock', 'LockManager',
       'Scheduler', 'TaskController', 'TaskSignal', 'TaskPriorityChangeEvent',
       'Notification', 'MediaCapabilities',
+      'StorageBucketManager', 'StorageBucket', 'Permissions', 'PermissionStatus',
       'ServiceWorker', 'ServiceWorkerRegistration', 'ServiceWorkerContainer',
       'NavigationPreloadManager',
       'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure',
