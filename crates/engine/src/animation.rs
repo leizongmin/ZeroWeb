@@ -523,6 +523,13 @@ fn resolve_keyframe_keywords(
                     && let Some(resolved) = serialize_text_shadow_resolved(v, style)
                 {
                     *value = resolved;
+                } else if name.eq_ignore_ascii_case("box-shadow")
+                    && let Some(resolved) = serialize_box_shadow_resolved(v, style)
+                {
+                    // 刀 k38388：box-shadow 同门（css-backgrounds-3 §6.1 缺色 =
+                    // currentColor；font-relative 长度同门，见
+                    // [`serialize_box_shadow_resolved`]）。
+                    *value = resolved;
                 } else if v.eq_ignore_ascii_case("revert")
                     && let Some(resolved) = zero_style_system::inheritance::ua_revert_endpoint_value(style, name)
                 {
@@ -2068,18 +2075,35 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
                         )
                     };
                     let n = fl.len().max(tl.len());
+                    // 刀 k38388（css-backgrounds-3 §6.1.1 <shadow># 插值语义，语料
+                    // got 级实证）：①对应层对 inset 旗标失配（两侧均实层）→ **整列表**
+                    // 离散翻转（yellow/green→inset 双层对 t=0.3 期望 from 全表形、
+                    // t=0.6 期望 to 全表形，非逐层混合）；②短列表以透明零阴影垫层
+                    //（none ≡ 空表），垫层 inset 旗标取对侧对应层——垫层参与逐分量
+                    // lerp（透明端经 [`lerp_color`] 预乘通道，t=1 出全透明列表形
+                    // 非 none，与 CT 完成态例外臂同契约）。
+                    let real_mismatch = (0..n).any(|i| match (fl.get(i), tl.get(i)) {
+                        (Some(f), Some(t2)) => f.inset != t2.inset,
+                        _ => false,
+                    });
+                    if real_mismatch {
+                        if t >= 0.5 {
+                            to.to_string()
+                        } else {
+                            from.to_string()
+                        }
+                    } else {
                     (0..n)
                         .map(|i| {
-                            let (fc, fx, fy, fb, fs, fi) = layer(fl.get(i));
-                            let (tc, tx, ty, tb, ts, ti) = layer(tl.get(i));
-                            if fi != ti {
-                                // inset 关键字失配层非插值域（css-backgrounds-3
-                                // <shadow> 组合语义）→ 该层 t≥0.5 翻 to 形。
-                                return fmt(if t >= 0.5 {
-                                    (tc, tx, ty, tb, ts, ti)
-                                } else {
-                                    (fc, fx, fy, fb, fs, fi)
-                                });
+                            let fo = fl.get(i);
+                            let to_l = tl.get(i);
+                            let (fc, fx, fy, fb, fs, mut fi) = layer(fo);
+                            let (tc, tx, ty, tb, ts, ti) = layer(to_l);
+                            // 垫层（from 侧越界）继承 counterpart inset 旗标（输出
+                            // 恒取 fi，两侧后处理恒等；to 侧垫层零值不占 inset 槽
+                            // ——失配对已在整表离散门先行拦下）。
+                            if fo.is_none() {
+                                fi = ti;
                             }
                             fmt((
                                 lerp_color(fc, tc, t),
@@ -2094,6 +2118,7 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
                         })
                         .collect::<Vec<_>>()
                         .join(", ")
+                    }
                 }
                 _ if t >= 0.5 => to.to_string(),
                 _ => from.to_string(),
@@ -3486,7 +3511,20 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
             if zero_css_parser::values::parse_box_shadow_list(from, false).is_some()
                 && zero_css_parser::values::parse_box_shadow_list(to, false).is_some() =>
         {
-            Some(interpolate_property_value(property, from, to, t))
+            // 刀 k38388：对应层对 inset 旗标失配（两侧均实层）＝非插值对
+            //（css-transitions-1 §starting-of-transitions——严格门 None＝plain
+            // CT 不启动过渡静态跳终值，语料 plain-CT t<0.5 期望 to 形实证；
+            // allow-discrete 豁免登记走求值端既有离散翻转分支）。层差垫层
+            //（none/短列表）不在拒收域——垫层语义属插值臂（css-backgrounds-3
+            // §6.1.1），登记照常。
+            let fl = zero_css_parser::values::parse_box_shadow_list(from, false).unwrap();
+            let tl = zero_css_parser::values::parse_box_shadow_list(to, false).unwrap();
+            let n = fl.len().min(tl.len());
+            if (0..n).any(|i| fl[i].inset != tl[i].inset) {
+                None
+            } else {
+                Some(interpolate_property_value(property, from, to, t))
+            }
         }
         "text-shadow"
             if zero_css_parser::values::parse_text_shadow_list(from, false).is_some()
@@ -6181,6 +6219,66 @@ fn serialize_text_shadow_resolved(value: &str, style: &ComputedStyle) -> Option<
     )
 }
 
+// 刀 k38388（wptfyi-css，2026-12-22）：box-shadow 端点预解析——
+// [`serialize_text_shadow_resolved`] 同构（css-backgrounds-3 §6.1 <color>? 缺省
+// = currentColor，parse 期缺色层已填 `ColorValue::CurrentColor`；插值臂无元素
+// 上下文，keyframe 装载时以元素 computed color 定死）。重写门 = 任一层含
+// currentColor ∪ 含任一非 Px 长度（em/rem/vw 族——插值臂 px() 以 16px 近似
+// FIXME(box-shadow-em)，语料页 font-size:3px 实证须真字号；非 Px 臂内恒 0 化）。
+// 序列化契约与 computed_style::box_shadow_to_css 同（color-first、format_num
+// 4 长度、inset 后缀）。
+fn serialize_box_shadow_resolved(value: &str, style: &ComputedStyle) -> Option<String> {
+    use zero_css_parser::values::{ColorValue, LengthValue};
+    let list = zero_css_parser::values::parse_box_shadow_list(value, false)?;
+    let needs_ctx = |lv: &LengthValue| !matches!(lv, LengthValue::Px(_));
+    let has_cc = list.iter().any(|l| {
+        matches!(l.color, ColorValue::CurrentColor)
+            || needs_ctx(&l.offset_x)
+            || needs_ctx(&l.offset_y)
+            || needs_ctx(&l.blur_radius)
+            || needs_ctx(&l.spread_radius)
+    });
+    if !has_cc {
+        return None;
+    }
+    let color_str = |c: &ColorValue| -> String {
+        let resolved = crate::resolve_color_current(c, &style.color);
+        if resolved.a == 255 {
+            format!("rgb({}, {}, {})", resolved.r, resolved.g, resolved.b)
+        } else {
+            format!(
+                "rgba({}, {}, {}, {:.2})",
+                resolved.r,
+                resolved.g,
+                resolved.b,
+                resolved.a as f64 / 255.0
+            )
+        }
+    };
+    Some(
+        list.iter()
+            .map(|l| {
+                let len = |lv: &LengthValue| -> String {
+                    crate::js_dom_bridge::computed_style::format_num(
+                        zero_style_system::property::apply_advanced::resolve_effect_length(lv, style) as f64,
+                        "px",
+                    )
+                };
+                format!(
+                    "{} {} {} {} {}{}",
+                    color_str(&l.color),
+                    len(&l.offset_x),
+                    len(&l.offset_y),
+                    len(&l.blur_radius),
+                    len(&l.spread_radius),
+                    if l.inset { " inset" } else { "" },
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", "),
+    )
+}
+
 // ── AnimationClock 实现 ───────────────────────────────────────────────
 
 impl AnimationClock {
@@ -6289,6 +6387,15 @@ impl AnimationClock {
                     if p_value.trim().eq_ignore_ascii_case("revert")
                         && let Some(resolved) = zero_style_system::inheritance::ua_revert_endpoint_value(ua_ctx, p_name)
                     {
+                        *p_value = resolved;
+                    } else if p_name.eq_ignore_ascii_case("box-shadow")
+                        && let Some(resolved) = serialize_box_shadow_resolved(p_value, ua_ctx)
+                    {
+                        // 刀 k38388：WAAPI 通道 box-shadow 端点同解析（css-backgrounds-3
+                        // §6.1 缺色 = currentColor / font-relative 字号定死；装载窗
+                        // underlying=None 不走 [`resolve_keyframe_keywords`] 预处理，
+                        // 首咨询补解析——revert 同合同先例，幂等：解析后端点全 Px
+                        // 显色，重读恒等）。
                         *p_value = resolved;
                     }
                 }

@@ -1443,6 +1443,12 @@ fn query_core(
                     | "row-rule-inset-cap-end"
                     | "row-rule-inset-junction-start"
                     | "row-rule-inset-junction-end"
+                    // 刀 k38388（wptfyi-css，2026-12-22）：box-shadow at(1) 期望插值
+                    // 臂列表形——to=none 对插值垫层出全透明列表（css-backgrounds-3
+                    // §6.1.1 短列表垫层语义），echo 级联形 `none` 欠垫层位（语料
+                    // to-none t=1 实证）；臂 fmt 与 box_shadow_to_css 同构、t=1 数值
+                    // 恒等，非 none 对零扰动。
+                    | "box-shadow"
             )
         {
             return None;
