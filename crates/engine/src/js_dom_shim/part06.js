@@ -32997,6 +32997,19 @@
       //（receiverProxy = 页面持有 proxy——R52 identity 保持），bubble 上行 doc/win
       //（document watcher 双达 + e.target = 被阻止元素）。解析失败/无 key → document 站。
       var tgtEl = null;
+      // 刀rpcsp-attr：attr 站 key 直传（检查点现场 sel/handle）——元素站派发，target
+      // proxy 由 _dispatchWithBubble _makeProxy 重建（语料断言面 violation.target.id
+      // 为属性读，不涉 identity 保持；receiverProxy null → 重建 proxy 承载）。
+      if ((f.targetKeySel !== undefined && f.targetKeySel !== null)
+        || (f.targetKeyHandle !== undefined && f.targetKeyHandle !== null)) {
+        var _tkSel = (f.targetKeySel === undefined || f.targetKeySel === null) ? null : f.targetKeySel;
+        var _tkHandle = (f.targetKeyHandle === undefined || f.targetKeyHandle === null) ? null : f.targetKeyHandle;
+        if (_tkSel || _tkHandle) {
+          var okTk = _dispatchWithBubble(_elKey(_tkSel, _tkHandle), _tkHandle ? null : _tkSel,
+            _tkHandle, ev, undefined, null);
+          return okTk ? 'ok' : 'prevented';
+        }
+      }
       if (f.targetSelector !== undefined && f.targetSelector !== null) {
         try { tgtEl = document.querySelector(f.targetSelector) || null; } catch (_eSpvT3) { tgtEl = null; }
       } else if (f.targetTag !== undefined && f.targetTag !== null) {
@@ -33027,6 +33040,37 @@
     } catch (_eSpv) {
       return 'error';
     }
+  };
+  // 刀rpcsp-attr：attr 站 SPV 即派 helper——宿主 `__zwCspAttrAllowed` 阻断打包回传
+  //（'0\x1fdirective\x1fpolicy\x1fblockedURI[\\x1fsample]'，sample 段宿主按
+  // report-sample 门控预裁）解包派 securitypolicyviolation，setTimeout(0) task
+  // 队列载体（刀㉖：监听注册在 promise_test 体的语料依赖 task 序，同步派发先于
+  // 注册即全数丢失）。sel/handle 为检查点现场元素 key（元素站 target；皆空 →
+  // 派发器 doc 站回落）。'0\x1f' 前缀判定：'1' 放行串静默（零派发）。
+  globalThis.__zwAttrSpvFromPacked = function (packed, sel, handle) {
+    try {
+      if (typeof packed !== 'string' || packed.indexOf('0\x1f') !== 0) return;
+      var pk = packed.split('\x1f');
+      var eff = pk[1] || '', pol = pk[2] || '', blk = pk[3] || '';
+      var smp = (pk.length > 4 && pk[4] != null) ? pk[4] : '';
+      var tks = (sel === undefined || sel === null) ? null : sel;
+      var tkh = (handle === undefined || handle === null) ? null : handle;
+      setTimeout(function () {
+        try {
+          if (typeof __zw_dispatch_securitypolicyviolation !== 'function') return;
+          __zw_dispatch_securitypolicyviolation({
+            documentURI: (globalThis.location && globalThis.location.href) || '',
+            effectiveDirective: eff,
+            originalPolicy: pol,
+            blockedURI: blk,
+            sample: smp,
+            targetKeySel: tks,
+            targetKeyHandle: tkh,
+            disposition: 'enforce'
+          });
+        } catch (_eAspD) {}
+      }, 0);
+    } catch (_eAsp) {}
   };
   // M3 扩批（2026-09-02，fixture-mounted 播放切片）：time-marches-on 钩子——宿主播放泵
   // 每 tick 调用，按**真值媒体时钟**推进全部 TextTrack 的 cue 调度（spec

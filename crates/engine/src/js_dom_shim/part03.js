@@ -29776,14 +29776,17 @@
     if (!code) { _onHandlers[key][type] = false; _zwK266SlotSet(key, type, null); return; } // 查无 → 缓存 false（getter 返 null）＋清槽（R134 置 undefined 后新 attr 为空体）
     var fn = null;
     // security-hardening M2-s7：script-src-attr 检查点——处理器编译前按内容 hash 判定
-    //（unsafe-hashes 语义；`__zwCspAttrAllowed` 回调入队 violation）；阻止 → 缓存
+    //（unsafe-hashes 语义；`__zwCspAttrAllowed` 回调打包回传，检查点解包即派）；阻止 → 缓存
     // false（视为无 handler——dispatchEvent/click 均不触发）。回调未注册（CSP 关）→
     // 恒放行零变更。编译窗 `__zwAttrClear` 标记放行通道（Function Proxy 对标记窗口内
     // 构造走 attr 语义——shim 编译壳 with(document){with(this){...}} 不改变 hash 判定
     // 基准：此处以**未包装的属性原文**判）。
-    if (typeof __zwCspAttrAllowed === 'function' && __zwCspAttrAllowed(code) !== '1') {
+    var _zwAttrRes = (typeof __zwCspAttrAllowed === 'function') ? __zwCspAttrAllowed(code) : '1';
+    if (_zwAttrRes !== '1') {
       _onHandlers[key][type] = false;
       _zwK266SlotSet(key, type, null);
+      // 刀rpcsp-attr：attr 阻断即派 SPV（宿主打包回传解包，key 直传元素站）
+      if (typeof __zwAttrSpvFromPacked === 'function') __zwAttrSpvFromPacked(_zwAttrRes, sel, handle);
       return;
     }
     // 刀k267：编译壳三形——①window-form：body/frameset 的 Window-forwarding 类型，
@@ -36876,8 +36879,8 @@
     var inlineCode = node.getAttribute && node.getAttribute('onclick');
     if (inlineCode) {
       var _zwAttrOk = (typeof __zwCspAttrAllowed !== 'function')
-        || __zwCspAttrAllowed(inlineCode) === '1';
-      if (_zwAttrOk) {
+        ? '1' : __zwCspAttrAllowed(inlineCode);
+      if (_zwAttrOk === '1') {
         try {
           globalThis.__zwAttrClear = true;
           var fn152 = new __zwNativeFunction('event', 'with(document) { with(this) { ' + inlineCode + ' } }');
@@ -36885,6 +36888,12 @@
           try { _zwCallHandlerDocBase(fn152, node, ev); } catch (_e152i) {}
           globalThis.__zwAttrClear = false;
         } catch (_e152c) { globalThis.__zwAttrClear = false; }
+      } else {
+        // 刀rpcsp-attr：click 面 attr 阻断即派 SPV（元素本体提取 key）
+        var _nSel155 = null, _nHandle155 = null;
+        try { _nSel155 = node.__zwSelector || null; } catch (_e155s) {}
+        try { _nHandle155 = node.__zwHandle || null; } catch (_e155h) {}
+        if (typeof __zwAttrSpvFromPacked === 'function') __zwAttrSpvFromPacked(_zwAttrOk, _nSel155, _nHandle155);
       }
     }
     // click 派发（本地 listener + 上行 parentNode 链由 dispatchEvent 处理）。
@@ -37472,8 +37481,8 @@
             var _r519Code = null;
             try { _r519Code = node.getAttribute ? node.getAttribute('on' + t) : null; } catch (_e519a) { _r519Code = null; }
             if (typeof _r519Code === 'string' && _r519Code) {
-              var _r519Ok = (typeof __zwCspAttrAllowed !== 'function') || __zwCspAttrAllowed(_r519Code) === '1';
-              if (_r519Ok) {
+              var _r519Ok = (typeof __zwCspAttrAllowed !== 'function') ? '1' : __zwCspAttrAllowed(_r519Code);
+              if (_r519Ok === '1') {
                 try {
                   _zwEvSetM(ev, 'currentTarget', node);
                   _zwEvSetM(ev, 'eventPhase', _s8EffPhase);
@@ -37482,6 +37491,12 @@
                   try { _zwCallHandlerDocBase(_f519, node, ev); } catch (_e519i) {}
                   globalThis.__zwAttrClear = false;
                 } catch (_e519c) { globalThis.__zwAttrClear = false; }
+              } else {
+                // 刀rpcsp-attr：activation 面 attr 阻断即派 SPV（元素本体提取 key）
+                var _nSel519 = null, _nHandle519 = null;
+                try { _nSel519 = node.__zwSelector || null; } catch (_e519s) {}
+                try { _nHandle519 = node.__zwHandle || null; } catch (_e519h) {}
+                if (typeof __zwAttrSpvFromPacked === 'function') __zwAttrSpvFromPacked(_r519Ok, _nSel519, _nHandle519);
               }
             }
           }

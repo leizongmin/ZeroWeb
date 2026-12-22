@@ -7147,14 +7147,21 @@
         }
         if (_zwBl341) {
           var _zwBlOk341 = (typeof __zwCspAttrAllowed !== 'function')
-            || __zwCspAttrAllowed(String(_zwBl341)) === '1';
-          if (_zwBlOk341) {
+            ? '1' : __zwCspAttrAllowed(String(_zwBl341));
+          if (_zwBlOk341 === '1') {
             globalThis.__zwAttrClear = true;
             try {
               new __zwNativeFunction('event', 'parent',
                 'with(document) { with(this) { ' + _zwBl341 + ' } }')
                 .call(entry.doc.body, new Event('load'), entry.win.parent);
             } finally { globalThis.__zwAttrClear = false; }
+          } else {
+            // 刀rpcsp-attr：body onload attr 阻断即派 SPV（body 元素提取 key；
+            // iframe 文档 body 无 key → helper 内 null → doc 站回落）
+            var _bSel341 = null, _bHandle341 = null;
+            try { _bSel341 = entry.doc.body.__zwSelector || null; } catch (_e341s) {}
+            try { _bHandle341 = entry.doc.body.__zwHandle || null; } catch (_e341h) {}
+            if (typeof __zwAttrSpvFromPacked === 'function') __zwAttrSpvFromPacked(_zwBlOk341, _bSel341, _bHandle341);
           }
         }
       } catch (_eS341bl) {}

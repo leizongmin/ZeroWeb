@@ -6787,7 +6787,6 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                 // 内容 hash 经 is_script_attr_allowed 判定（unsafe-hashes 语义）；允许 →
                 // 走真实 Function（shim 处理器求值桥），阻止 → violation（script-src-attr）
                 // + EvalError。
-                let attr_violations = std::sync::Arc::clone(&self.pending_csp_connect_violations);
                 let attr_ctx = self.security_context.clone();
                 sandbox.register_callback(
                     "__zwCspAttrAllowed",
@@ -6796,19 +6795,33 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                         match attr_ctx.check_script_attr(code) {
                             None => "1".to_string(),
                             Some(violation) => {
-                                if let Ok(mut queue) = attr_violations.lock() {
-                                    queue.push(PendingCspStyleViolation {
-                                        effective_directive: violation.effective_directive,
-                                        blocked_uri: violation.blocked_uri,
-                                        original_policy: violation.original_policy,
-                                        target_tag: String::new(),
-                                        target_ordinal: usize::MAX,
-                                        target_selector: None,
-                                        link_error: None,
-                                        style_error: false,
-                                    });
-                                }
-                                "0".to_string()
+                                // 刀rpcsp-attr：违规打包回传 shim 即派——旧入队
+                                // pending_csp_connect_violations 形两处断链：①该队列只在
+                                // page_scripts_initialized 轮尾一次排水，attr 编译发生在
+                                // 事件后置轮（img error → handler 编译）永不排水＝刀
+                                // rpcsp-cs 同形；②队目无 target（target_tag 空/selector
+                                // None），语料断言 violation.target 站元素。'0\x1f' 前缀
+                                // 打包 directive/policy/blockedURI/sample，shim 检查点解包
+                                // 即派（非 '1' 判定形各检查点照旧阻断，零变化）。sample =
+                                // policy 含 'report-sample' → handler 前按 CSP3
+                                // §create-violation-for-inline-script 取 40 字符，否则空串
+                                //（script-sample no-opt-in 断言面）。
+                                let wants_sample = violation
+                                    .original_policy
+                                    .split_whitespace()
+                                    .any(|t| t.trim_end_matches(';') == "'report-sample'");
+                                let sample = if wants_sample {
+                                    code.chars().take(40).collect::<String>()
+                                } else {
+                                    String::new()
+                                };
+                                format!(
+                                    "0\x1f{}\x1f{}\x1f{}\x1f{}",
+                                    violation.effective_directive,
+                                    violation.original_policy,
+                                    violation.blocked_uri,
+                                    sample
+                                )
                             }
                         }
                     }),
