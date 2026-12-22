@@ -1047,6 +1047,127 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             super::keyword_extras::inherit_into(parent, &mut child.keyword_extras, property);
             true
         }
+        // 刀 k38379（wptfyi-css，2026-12-22）：非继承属性显式 `inherit` 关键字拷臂
+        // 补全——css-cascade-4 §7.1：`inherit` ＝「父计算值」，与属性是否继承无关。
+        // 此前 24 属性缺臂落 `_ => false` no-op（槽保初值）：interpolation-testcommon
+        // `from: 'inherit'` transitions 通道（setup 写内联 from 值→computed 采样）
+        // 端点塌初值，from 0px→20px 形 lerp 全挂（探针 zw-probe-inherit79{,b,c,d}
+        // 定谳；k38353 数值族同谱系）。全部非继承属性 → 隐式继承填充循环（只走
+        // is_inherited 白名单）不可达，本臂只服务显式关键字声明，零隐式漂移。
+        // <https://drafts.csswg.org/css-cascade-4/#default>
+        "backdrop-filter" => {
+            child.backdrop_filter = parent.backdrop_filter.clone();
+            true
+        }
+        "border-image-outset" => {
+            child.border_image_outset = parent.border_image_outset.clone();
+            true
+        }
+        "border-image-slice" => {
+            child.border_image_slice = parent.border_image_slice.clone();
+            true
+        }
+        "border-image-width" => {
+            child.border_image_width = parent.border_image_width.clone();
+            true
+        }
+        // border-radius 简写 css-wide 声明经 expand_shorthands 展开到四角长手
+        // （探针 79d：border-radius: inherit 全角塌 0px＝展开已达、长手缺臂实证）。
+        "border-top-left-radius" => {
+            child.border_top_left_radius = parent.border_top_left_radius.clone();
+            true
+        }
+        "border-top-right-radius" => {
+            child.border_top_right_radius = parent.border_top_right_radius.clone();
+            true
+        }
+        "border-bottom-right-radius" => {
+            child.border_bottom_right_radius = parent.border_bottom_right_radius.clone();
+            true
+        }
+        "border-bottom-left-radius" => {
+            child.border_bottom_left_radius = parent.border_bottom_left_radius.clone();
+            true
+        }
+        "clip-path" => {
+            child.clip_path = parent.clip_path.clone();
+            true
+        }
+        "column-gap" => {
+            child.column_gap = parent.column_gap.clone();
+            true
+        }
+        // corner shape 8 长手单角拷（物理 TL/TR/BR/BL ＋ 逻辑别名同 apply_advanced
+        // CS-1 分组映射；`with_corner` 升 PerCorner、仅取父同角，子其余角声明不动）。
+        "corner-top-left-shape" | "corner-start-start-shape" => {
+            child.corner_shape = child.corner_shape.with_corner(0, parent.corner_shape.corner(0));
+            true
+        }
+        "corner-top-right-shape" | "corner-start-end-shape" => {
+            child.corner_shape = child.corner_shape.with_corner(1, parent.corner_shape.corner(1));
+            true
+        }
+        "corner-bottom-right-shape" | "corner-end-end-shape" => {
+            child.corner_shape = child.corner_shape.with_corner(2, parent.corner_shape.corner(2));
+            true
+        }
+        "corner-bottom-left-shape" | "corner-end-start-shape" => {
+            child.corner_shape = child.corner_shape.with_corner(3, parent.corner_shape.corner(3));
+            true
+        }
+        "filter" => {
+            child.filter = parent.filter.clone();
+            true
+        }
+        "grid-template-columns" => {
+            child.grid_template_columns = parent.grid_template_columns.clone();
+            true
+        }
+        "grid-template-rows" => {
+            child.grid_template_rows = parent.grid_template_rows.clone();
+            true
+        }
+        "opacity" => {
+            child.opacity = parent.opacity;
+            true
+        }
+        "perspective" => {
+            child.perspective = parent.perspective.clone();
+            true
+        }
+        "perspective-origin" => {
+            child.perspective_origin_x = parent.perspective_origin_x.clone();
+            child.perspective_origin_y = parent.perspective_origin_y.clone();
+            true
+        }
+        "rotate" => {
+            child.individual_rotate = parent.individual_rotate.clone();
+            true
+        }
+        "row-gap" => {
+            child.row_gap = parent.row_gap.clone();
+            true
+        }
+        "scale" => {
+            child.individual_scale = parent.individual_scale.clone();
+            true
+        }
+        "shape-image-threshold" => {
+            child.shape_image_threshold = parent.shape_image_threshold;
+            true
+        }
+        "shape-margin" => {
+            child.shape_margin = parent.shape_margin.clone();
+            true
+        }
+        "shape-outside" => {
+            child.shape_outside = parent.shape_outside.clone();
+            true
+        }
+        "translate" => {
+            child.individual_translate = parent.individual_translate.clone();
+            true
+        }
         _ => false,
     }
 }
@@ -2675,6 +2796,33 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         // 移除槽位即回 initial（串化臂缺省回 keyword_extra_initial 关键字；
         // link-parameters 无初值形落裸 ''）。`all` 简写展开经 cascade KP 循环
         // 同达本臂。
+        // 刀 k38379：corner shape 单角长手复位（显式 initial/unset 路径）——
+        // 四角矩阵该角回 Round（初值；≡superellipse(1)），其余三角声明不动；
+        // 与 inherit 臂同分组映射。此前单角长手落 `_ => false` no-op。
+        "corner-top-left-shape" | "corner-start-start-shape" => {
+            style.corner_shape = style
+                .corner_shape
+                .with_corner(0, zero_css_parser::values::CornerShapeKind::Round);
+            true
+        }
+        "corner-top-right-shape" | "corner-start-end-shape" => {
+            style.corner_shape = style
+                .corner_shape
+                .with_corner(1, zero_css_parser::values::CornerShapeKind::Round);
+            true
+        }
+        "corner-bottom-right-shape" | "corner-end-end-shape" => {
+            style.corner_shape = style
+                .corner_shape
+                .with_corner(2, zero_css_parser::values::CornerShapeKind::Round);
+            true
+        }
+        "corner-bottom-left-shape" | "corner-end-start-shape" => {
+            style.corner_shape = style
+                .corner_shape
+                .with_corner(3, zero_css_parser::values::CornerShapeKind::Round);
+            true
+        }
         _ if super::keyword_extras::is_keyword_extra(property) => {
             super::keyword_extras::reset(style, property);
             true
