@@ -5,6 +5,14 @@
 >   1. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 > - **原优先事项 1「回退止血」已闭合（12-19 落地，12-21 HEAD 复验销账）**：回退 −1,038＝CI 机器慢化 90s 页预算截断（995fe891d 归因，非引擎回归），止血刀 `e3f1ca2ae` 三分片 `script_timeout: 600s` 已落库——**watch：12-26 周报核对三页 n 恢复满额**（color-hsl 3,753 满额位）；真回归 −9＝⑭ c95de2fda 引入，R6940-43 四刀治愈，12-21 HEAD solo 复验三页态与刀收账逐位恒等（pos16 13P/5F・through-absolute 5P/1F・spanner 2P/0F，k38357）。
 
+**2026-12-22 13:0x · 刀 k38388 slice-2 收账＝background-size 逐层插值全链五站修复＝bg-size 页 **264F 全收**，census84b 池 recon **F2P=420 P2F=71**（P2F 全聚 corner-shape 页 flaky，同 bin ×3 复跑 146/147/131P ±8 已证非归因）＝commit **f51445803**（已推 fcab19211..f51445803）**
+
+- 四站死点（k88e 中间代法证：registry+插值臂到位但 264F 全没动→ZW_BOUNDARY-Q 直证 tick raw 串正确产出「12.5px 12.5px, 7.5px 7.5px」→追出下游三站）：①registry TRANSITIONABLE_PROPERTIES 缺名（127→128）②animation.rs 无插值臂＝`interpolate_background_size`（css-backgrounds-3 §3.9 repeatable list：层数不齐 LCM 循环补齐＋层形镜像——单值层保单值形、TwoValue 逐轴 Auto 恒等/同型 lerp 负外推钳 0/auto↔auto 恒等/数字↔auto 跨型失配、cover↔contain 失配；任一层失配＝整表 None）＋宽松离散翻转臂＋strict 真探针臂（失配对 None＝CT 拒登记静态跳终值；mask-position 恒 Some 委托形不可用——普通 CT 失配键 at(0.3) 期望恒 to 直证）③apply_single_property 无写达臂（tick 产物静默丢弃→canonicalize ser1==ser0→gCS 回落静态值级联）＝委托 apply_advanced bg-size 多层臂④shim ④ 门 `_zwPosList` 豁免族缺名——层数失配键被整串单位 multiset 误杀不注册（ZW_BOUNDARY-REG 十族全注册唯 LCM 键族缺席直证，刀 A1b position 族同形）＋eased==1.0 完成态例外清单缺名——CT at(1) echo 级联 3 层 vs 期望 LCM 6 层补齐形（box-shadow 先例同形）。
+- 三通道行为矩阵勘形在案：CT 普通＝strict 门真探针；CT allow-discrete＝discrete_flag 豁免登记宽松臂；CA/WA＝不经 strict 门宽松臂（NOTES-pool-recon.md slice-2 段）。
+- 验证：k88g solo bg-size 264F→0F 全收；守面 box-shadow 104F/bg-position A1c/A1d 既有臂零扰动；maketest 红形恒等（neighbor_forms_unaffected 三代账在账）＋reftest 724/725 恒等（svg-width-auto-height-definite-flex-zw-001 同名同形）；clippy 干净；fmt 零 diff；guard PASS（3 文件 +104/−2）。
+- 対端对账：k38385 CLAIM ①面 bg-size 26F（inherit 端点子集）与本刀交集＝同页 inherit 键——本刀勘形实证端点物化已在（initial→auto、inherit→父值、neutral→当前值），inherit 键随本臂收绿；CLAIM-k38388.md 已追记。
+- 下刀行＝slice-3 border ~160F（列表 LCM 类同族）→ slice-4 background-image 226F（gradient 深水区）；备选按纠偏优先级。
+
 **2026-12-22 12:3x · 刀 k38390 收账＝shim offset 通道身份拉真——id 突变后 offsetParent walk 断链修复＝732 页池终树 census **F2P=8 P2F=0 键集恒等**（1983P/1414F→1991P/1406F）＝commit **040af1ac3**（已推）**
 
 - 病①真形勘误（k38381 NOTES「rect registry 失明」定性修正）：walk 三通道身份分裂——父跳走排除视图（id/name 变更刻意不重放，callbacks.rs `with_query_view_doc` 注），gCS/rect 通道走活语义（同 turn 改名后旧 `#id` 恒 miss）→ `_zwOffsetParentSel` walk 拿旧 id 找 gCS/rect 全空 → 跳过 positioned 臂落 canonical body、offsetLeft/Top 回退文档绝对值。diag 五轮取证（T/U/V/N/S/Q/R 臂）在 `.acceptance/wptfyi-css/k38390/NOTES-k38390.md`。
