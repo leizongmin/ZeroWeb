@@ -1021,7 +1021,7 @@ fn left_click_page_link_navigates_in_multiprocess_mode() {
     loop {
         app.poll_tab_fetch();
         let url = app.shell.tab(first).and_then(|tab| tab.url());
-        if url.as_deref() == Some(expected) {
+        if url == Some(expected) {
             break;
         }
         assert!(
