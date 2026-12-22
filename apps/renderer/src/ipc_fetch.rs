@@ -25,10 +25,50 @@ struct InflightEntry {
     request_url: String,
 }
 
+/// 已完成的子资源网络时序样本（供 Resource Timing 转发给页面 JS）。
+pub struct ResourceTimingSample {
+    pub url: String,
+    pub resource_type: &'static str,
+    pub initiator_type: &'static str,
+    pub start_epoch_ms: f64,
+    pub end_epoch_ms: f64,
+    pub protocol: String,
+    pub status: u16,
+    pub encoded_body_size: u64,
+}
+
+fn epoch_ms_now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+        * 1000.0
+}
+
+fn initiator_type_for(resource_type: &str) -> &'static str {
+    match resource_type {
+        "document" => "navigation",
+        "style" | "stylesheet" => "link",
+        "script" => "script",
+        "image" | "img" => "img",
+        "font" => "css",
+        "media" => "video",
+        "prefetch" => "link",
+        _ => "fetch",
+    }
+}
+
+struct InflightTiming {
+    start_epoch_ms: f64,
+    resource_type: &'static str,
+}
+
 /// 进行中的 IPC fetch（request_id → 完成通道）。
 pub struct InflightIpcFetches {
     pending: HashMap<u64, InflightEntry>,
     document_url: Option<String>,
+    started: HashMap<u64, InflightTiming>,
+    completed_timings: Vec<ResourceTimingSample>,
 }
 
 impl InflightIpcFetches {
@@ -37,6 +77,8 @@ impl InflightIpcFetches {
         Self {
             pending: HashMap::new(),
             document_url: None,
+            started: HashMap::new(),
+            completed_timings: Vec::new(),
         }
     }
 
@@ -44,6 +86,13 @@ impl InflightIpcFetches {
     pub fn clear(&mut self) {
         self.pending.clear();
         self.document_url = None;
+        self.started.clear();
+        self.completed_timings.clear();
+    }
+
+    /// 取出并清空已完成的网络时序样本。
+    pub fn take_resource_timings(&mut self) -> Vec<ResourceTimingSample> {
+        std::mem::take(&mut self.completed_timings)
     }
 
     /// 若 `msg` 为匹配的 [`FetchResponse`]，完成对应接收端并返回 `true`。
@@ -76,6 +125,11 @@ impl InflightIpcFetches {
         {
             self.document_url = Some(final_url.clone());
         }
+        let protocol = headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("x-zero-protocol"))
+            .map(|(_, value)| value.clone())
+            .unwrap_or_default();
         if let InflightReply::StreamBytes {
             tx,
             body: mut collected,
@@ -91,12 +145,30 @@ impl InflightIpcFetches {
                     },
                 );
             } else {
+                let total = collected.len() + body.len();
                 deliver_reply(InflightReply::StreamBytes { tx, body: collected }, *status_code, body);
+                self.record_timing(*request_id, request_url, *status_code, protocol, total);
             }
             return true;
         }
         deliver_reply(reply, *status_code, body);
+        self.record_timing(*request_id, request_url, *status_code, protocol, body.len());
         true
+    }
+
+    fn record_timing(&mut self, request_id: u64, url: String, status: u16, protocol: String, body_len: usize) {
+        if let Some(timing) = self.started.remove(&request_id) {
+            self.completed_timings.push(ResourceTimingSample {
+                url,
+                resource_type: timing.resource_type,
+                initiator_type: initiator_type_for(timing.resource_type),
+                start_epoch_ms: timing.start_epoch_ms,
+                end_epoch_ms: epoch_ms_now(),
+                protocol,
+                status,
+                encoded_body_size: body_len as u64,
+            });
+        }
     }
 
     /// 取出最近完成的主文档最终 URL。
@@ -216,6 +288,13 @@ impl<'a> IpcAsyncFetchHost<'a> {
             }),
         };
         self.outbound.send(msg).map_err(|e| format!("IPC 发送失败: {e}"))?;
+        self.inflight.started.insert(
+            request_id,
+            InflightTiming {
+                start_epoch_ms: epoch_ms_now(),
+                resource_type: meta.resource_type,
+            },
+        );
         self.inflight.pending.insert(
             request_id,
             InflightEntry {
@@ -508,6 +587,48 @@ mod tests {
         assert!(inflight.try_complete(&retry_final));
         assert_eq!(retry_rx.try_recv().unwrap().unwrap(), b"complete");
         assert!(inflight.pending.is_empty());
+    }
+
+    #[test]
+    fn completed_fetch_records_resource_timing_sample() {
+        let mut inflight = InflightIpcFetches::new();
+        let (tx, rx) = channel();
+        inflight.pending.insert(
+            51,
+            InflightEntry {
+                reply: InflightReply::Text(tx),
+                request_url: "https://example.com/app.js".into(),
+            },
+        );
+        inflight.started.insert(
+            51,
+            InflightTiming {
+                start_epoch_ms: 1000.0,
+                resource_type: "script",
+            },
+        );
+        let msg = IpcMessage {
+            id: 0,
+            kind: IpcMessageKind::FetchResponse(FetchResponseParams {
+                request_id: 51,
+                status_code: 200,
+                headers: vec![("X-Zero-Protocol".into(), "h2".into())],
+                body: b"console.log(1)".to_vec(),
+            }),
+        };
+        assert!(inflight.try_complete(&msg));
+        assert_eq!(rx.try_recv().unwrap().unwrap(), "console.log(1)");
+        let samples = inflight.take_resource_timings();
+        assert_eq!(samples.len(), 1);
+        assert_eq!(samples[0].url, "https://example.com/app.js");
+        assert_eq!(samples[0].resource_type, "script");
+        assert_eq!(samples[0].initiator_type, "script");
+        assert_eq!(samples[0].protocol, "h2");
+        assert_eq!(samples[0].status, 200);
+        assert_eq!(samples[0].encoded_body_size, 14);
+        assert_eq!(samples[0].start_epoch_ms, 1000.0);
+        assert!(samples[0].end_epoch_ms >= samples[0].start_epoch_ms);
+        assert!(inflight.take_resource_timings().is_empty());
     }
 
     #[test]

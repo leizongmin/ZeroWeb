@@ -440,6 +440,16 @@ impl AsyncPageLoad {
         self.defer_noncritical_fetches = defer;
     }
 
+    /// 主文档及渲染阻塞资源是否已收口可发 load 里程碑（延迟加载的 lazy 图片、
+    /// 后台字体/重绘不阻塞 load）。
+    pub fn ready_for_load_event(&self) -> bool {
+        self.stage == PageLoadStage::Complete
+            && !self.budget_pending
+            && self.render_session.is_none()
+            && self.img_pending.is_empty()
+            && self.resource_pending.is_empty()
+    }
+
     /// 是否仍在加载。
     pub fn is_active(&self) -> bool {
         if self.stage == PageLoadStage::Failed {
@@ -1945,6 +1955,7 @@ mod tests {
     /// unicode-range 文本侧只取渲染可见文本：脚本/样式/注释里的码点不命中分片子集。
     #[test]
     fn font_fetch_unicode_range_ignores_script_and_style_text() {
+        let _env_lock = ENV_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let html = r#"<html><head><style>
             @font-face { font-family: Subset; src: url(visible.woff); unicode-range: U+2605-2606; }
             @font-face { font-family: Subset; src: url(scriptonly.woff); unicode-range: U+2607-2608; }

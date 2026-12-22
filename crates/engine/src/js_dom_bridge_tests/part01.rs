@@ -1801,6 +1801,43 @@ fn test_performance_now_e2e() {
 }
 
 #[test]
+fn test_navigation_and_resource_timing_host_bridge() {
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    sandbox
+        .execute(
+            "__zwPerfResetForNavigation(1000);\
+             __zwPerfRecordResource('https://x.test/a.js','script',1100,1250,\
+               {nextHopProtocol:'h2',encodedBodySize:12,decodedBodySize:12,transferSize:12,responseStatus:200});\
+             __zwPerfSetNavigationTiming({fetchStart:1000,responseStart:1020,responseEnd:1030,\
+               domInteractive:1100,domContentLoadedEventStart:1100,domContentLoadedEventEnd:1100,\
+               domComplete:1900,loadEventStart:1900,loadEventEnd:1900,protocol:'h2',\
+               transferSize:100,encodedBodySize:100,decodedBodySize:100,responseStatus:200});",
+        )
+        .unwrap();
+    let ok = sandbox
+        .execute(
+            "(function(){\
+               var rs = performance.getEntriesByType('resource');\
+               var nav = performance.getEntriesByType('navigation');\
+               return rs.length === 1 && rs[0].name === 'https://x.test/a.js' &&\
+                 rs[0].startTime === 100 && rs[0].duration === 150 && rs[0].nextHopProtocol === 'h2' &&\
+                 nav.length === 1 && nav[0].domContentLoadedEventEnd === 100 &&\
+                 nav[0].loadEventEnd === 900 && nav[0].nextHopProtocol === 'h2' &&\
+                 performance.timing.fetchStart === 0 && performance.timing.loadEventEnd === 900 &&\
+                 performance.timeOrigin === 1000;\
+             })()",
+        )
+        .unwrap();
+    assert_eq!(ok.value, "true");
+}
+
+#[test]
 fn test_atob_btoa_crypto_randomuuid_r2770() {
     // R2770：atob/btoa（Base64）+ crypto.randomUUID（UUID v4）。纯 JS（shim），无 host 回调。
     // probe 确认 V8 不提供这些 Web API（全 undefined）。btoa 对 >255（非 Latin-1）抛；atob 容错；

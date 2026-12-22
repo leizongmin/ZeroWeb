@@ -210,6 +210,72 @@ impl FramePublishState {
     }
 }
 
+fn epoch_ms_now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+        * 1000.0
+}
+
+/// 当前文档的 Navigation Timing 采集状态（epoch 毫秒，发射时由 shim 换算为相对值）。
+#[derive(Default)]
+struct NavigationTimingState {
+    nav_start_epoch_ms: f64,
+    fetch_start_epoch_ms: f64,
+    response_start_epoch_ms: f64,
+    response_end_epoch_ms: f64,
+    dom_loading_epoch_ms: f64,
+    dom_interactive_epoch_ms: f64,
+    dcl_event_epoch_ms: f64,
+    dom_complete_epoch_ms: f64,
+    load_event_start_epoch_ms: f64,
+    load_event_end_epoch_ms: f64,
+    protocol: String,
+    encoded_body_size: u64,
+    decoded_body_size: u64,
+    status: u16,
+}
+
+impl NavigationTimingState {
+    fn begin(now: f64) -> Self {
+        Self {
+            nav_start_epoch_ms: now,
+            fetch_start_epoch_ms: now,
+            dom_loading_epoch_ms: now,
+            ..Default::default()
+        }
+    }
+
+    fn js_update(&self) -> String {
+        let values = serde_json::json!({
+            "navigationStart": self.nav_start_epoch_ms,
+            "fetchStart": self.fetch_start_epoch_ms,
+            "domainLookupStart": self.fetch_start_epoch_ms,
+            "domainLookupEnd": self.fetch_start_epoch_ms,
+            "connectStart": self.fetch_start_epoch_ms,
+            "connectEnd": self.fetch_start_epoch_ms,
+            "secureConnectionStart": 0.0,
+            "requestStart": self.fetch_start_epoch_ms,
+            "responseStart": self.response_start_epoch_ms,
+            "responseEnd": self.response_end_epoch_ms,
+            "domLoading": self.dom_loading_epoch_ms,
+            "domInteractive": self.dom_interactive_epoch_ms,
+            "domContentLoadedEventStart": self.dcl_event_epoch_ms,
+            "domContentLoadedEventEnd": self.dcl_event_epoch_ms,
+            "domComplete": self.dom_complete_epoch_ms,
+            "loadEventStart": self.load_event_start_epoch_ms,
+            "loadEventEnd": self.load_event_end_epoch_ms,
+            "protocol": self.protocol,
+            "transferSize": self.encoded_body_size,
+            "encodedBodySize": self.encoded_body_size,
+            "decodedBodySize": self.decoded_body_size,
+            "responseStatus": self.status,
+        });
+        format!("try{{if(globalThis.__zwPerfSetNavigationTiming)__zwPerfSetNavigationTiming({values})}}catch(_e){{}};")
+    }
+}
+
 /// 进行中的分阶段页面加载（异步 tick，不阻塞 IPC 消息循环）。
 struct PendingLoad {
     load: AsyncPageLoad,
@@ -219,6 +285,9 @@ struct PendingLoad {
     emit_load_complete: bool,
     /// DCL 里程碑（样式应用、图片/字体未齐）是否已上报——每次加载至多一次。
     dcl_sent: bool,
+    /// 协议层 NavigationCommitted/LoadComplete 是否已上报（lazy 图片/字体继续
+    /// 加载时不重复上报，避免 load 事件无限推迟或重复）。
+    load_complete_emitted: bool,
 }
 
 /// M2-S1b（compositor-animation-continuity）：renderer 侧合成动画导出状态——
@@ -590,6 +659,8 @@ pub(crate) struct RendererRuntime {
     pre_document_scripts: Vec<String>,
     /// 进行中的非阻塞 IPC fetch（request_id → Receiver 完成端）。
     inflight_fetches: InflightIpcFetches,
+    /// 当前文档 Navigation Timing 采集状态。
+    nav_timing: Option<NavigationTimingState>,
     /// K1（T98）：持久化图片批量取回状态——publish 的 resolve 非阻塞收取已到达
     /// 缺图响应，其余由主循环 tick 收齐后触发重发布（渐进 pop-in）；导航复位。
     image_batch: crate::ipc_image_batch::ImageBatchState,
@@ -904,6 +975,7 @@ impl RendererRuntime {
             last_mutation_drain: None,
             pre_document_scripts: Vec::new(),
             inflight_fetches: InflightIpcFetches::new(),
+            nav_timing: None,
             image_batch: crate::ipc_image_batch::ImageBatchState::default(),
             stub_network: false,
             stub_fetch_responses: HashMap::new(),
@@ -1148,6 +1220,29 @@ impl RendererRuntime {
             );
             // t8o：收尾里程碑已派发——其后 load 完成的迟到事件走 drain 点立即派发。
             self.page_load_finish_dispatched = true;
+            let now = epoch_ms_now();
+            self.mark_navigation_milestone("domInteractive", now);
+            self.mark_navigation_milestone("domComplete", now);
+            self.flush_navigation_timing();
+            // 脚本阶段收尾与 finish_page_load 的 window load 对齐发协议 LoadComplete，
+            // 不再让图片/字体等后续资源增长把 load 事件无限推迟（lazy/字体仍后台加载）。
+            let pending_url = self.pending_load.as_mut().and_then(|pending| {
+                if pending.emit_load_complete && !pending.load_complete_emitted {
+                    pending.load_complete_emitted = true;
+                    Some(pending.page_url.clone())
+                } else {
+                    None
+                }
+            });
+            if let Some(page_url) = pending_url {
+                self.send_regular(IpcMessageKind::NavigationCommitted(NavigationCommittedParams {
+                    url: page_url.clone(),
+                    navigation_epoch: self.navigation_epoch,
+                }))?;
+                self.send_regular(IpcMessageKind::LoadComplete)?;
+                self.reclaim_sched.arm(std::time::Instant::now());
+                tracing::info!("页面渲染完成: {page_url}");
+            }
         }
         Ok(true)
     }
@@ -2760,6 +2855,81 @@ return JSON.stringify({{action:action,name:name,val:val}});\
                 }
             }
         }
+        self.flush_resource_timings();
+    }
+
+    fn begin_navigation_timing(&mut self) {
+        let now = epoch_ms_now();
+        self.nav_timing = Some(NavigationTimingState::begin(now));
+        let _ = self.js_worker.submit_script_priority(&format!(
+            "try{{if(globalThis.__zwPerfResetForNavigation)__zwPerfResetForNavigation({now})}}catch(_e){{}};"
+        ));
+    }
+
+    fn mark_navigation_milestone(&mut self, field: &str, now: f64) {
+        let Some(state) = self.nav_timing.as_mut() else {
+            return;
+        };
+        match field {
+            "domInteractive" => {
+                state.dom_interactive_epoch_ms = now;
+                state.dcl_event_epoch_ms = now;
+            }
+            "domComplete" => {
+                state.dom_complete_epoch_ms = now;
+                state.load_event_start_epoch_ms = now;
+                state.load_event_end_epoch_ms = now;
+            }
+            _ => {}
+        }
+    }
+
+    fn flush_navigation_timing(&self) {
+        if let Some(state) = &self.nav_timing {
+            let _ = self.js_worker.submit_script_priority(&state.js_update());
+        }
+    }
+
+    fn flush_resource_timings(&mut self) {
+        let samples = self.inflight_fetches.take_resource_timings();
+        if samples.is_empty() {
+            return;
+        }
+        let mut script = String::new();
+        let mut nav_updated = false;
+        for sample in samples {
+            if sample.resource_type == "document" {
+                if let Some(state) = self.nav_timing.as_mut() {
+                    state.response_start_epoch_ms = sample.end_epoch_ms;
+                    state.response_end_epoch_ms = sample.end_epoch_ms;
+                    state.protocol = sample.protocol.clone();
+                    state.encoded_body_size = sample.encoded_body_size;
+                    state.decoded_body_size = sample.encoded_body_size;
+                    state.status = sample.status;
+                }
+                nav_updated = true;
+                continue;
+            }
+            let meta = serde_json::json!({
+                "nextHopProtocol": sample.protocol,
+                "encodedBodySize": sample.encoded_body_size,
+                "decodedBodySize": sample.encoded_body_size,
+                "transferSize": sample.encoded_body_size,
+                "responseStatus": sample.status,
+            });
+            let name = serde_json::to_string(&sample.url).unwrap_or_else(|_| "\"\"".into());
+            let initiator = serde_json::to_string(sample.initiator_type).unwrap_or_else(|_| "\"other\"".into());
+            script.push_str(&format!(
+                "try{{if(globalThis.__zwPerfRecordResource)__zwPerfRecordResource({name},{initiator},{},{},{meta})}}catch(_e){{}};",
+                sample.start_epoch_ms, sample.end_epoch_ms
+            ));
+        }
+        if !script.is_empty() {
+            let _ = self.js_worker.submit_script_priority(&script);
+        }
+        if nav_updated {
+            self.flush_navigation_timing();
+        }
     }
 
     /// K1（T98）：推进持久化图片批量取回——非阻塞收取已到达的缺图响应；新收齐
@@ -3041,6 +3211,19 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         }
 
         let stage = pending.load.stage();
+        if pending.emit_load_complete && !pending.load_complete_emitted && pending.load.ready_for_load_event() {
+            pending.load_complete_emitted = true;
+            self.sync_cached_html_from_webview();
+            self.try_publish_progress(true)?;
+            let page_url = pending.page_url.clone();
+            self.send_regular(IpcMessageKind::NavigationCommitted(NavigationCommittedParams {
+                url: page_url.clone(),
+                navigation_epoch: self.navigation_epoch,
+            }))?;
+            self.send_regular(IpcMessageKind::LoadComplete)?;
+            self.reclaim_sched.arm(std::time::Instant::now());
+            tracing::info!("页面渲染完成: {page_url}");
+        }
         if publish_after {
             self.sync_cached_html_from_webview();
             tracing::info!(url = %pending.page_url, stage = ?stage, "progressive paint publish");
@@ -3130,7 +3313,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
 
         self.sync_cached_html_from_webview();
         self.try_publish_progress(true)?;
-        if emit_complete {
+        if emit_complete && !pending.load_complete_emitted {
             self.send_regular(IpcMessageKind::NavigationCommitted(NavigationCommittedParams {
                 url: page_url.clone(),
                 navigation_epoch: self.navigation_epoch,
@@ -3562,6 +3745,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         // 未知 request_id 落主循环 dispatch 忽略臂）。
         self.image_batch.reset();
         self.js_worker.reset_document_state();
+        self.begin_navigation_timing();
         if push_history {
             self.push_history(&page_url);
         }
@@ -3585,6 +3769,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             run_scripts_after: true,
             emit_load_complete: send_complete,
             dcl_sent: false,
+            load_complete_emitted: false,
         })
     }
 
@@ -3609,6 +3794,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             run_scripts_after: false,
             emit_load_complete: false,
             dcl_sent: false,
+            load_complete_emitted: false,
         })?;
         self.send(IpcMessageKind::TitleChanged("加载失败".to_string()))
     }
@@ -3699,6 +3885,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         self.image_batch.reset();
         let nav_i_reset = nav_trace_t0();
         self.js_worker.reset_document_state();
+        self.begin_navigation_timing();
         let nav_i_send = nav_trace_t0();
         self.push_history(&params.url);
         self.send_regular(IpcMessageKind::NavigationStarted(NavigationStartedParams {
@@ -3773,6 +3960,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
                 run_scripts_after: true,
                 emit_load_complete: true,
                 dcl_sent: false,
+                load_complete_emitted: false,
             });
             return r;
         }
@@ -3783,6 +3971,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             run_scripts_after: true,
             emit_load_complete: true,
             dcl_sent: false,
+            load_complete_emitted: false,
         })
     }
 
@@ -5075,6 +5264,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
                 }
                 Ok(Some(DeferredCommand::Message(msg))) => {
                     if self.inflight_fetches.try_complete(&msg) {
+                        self.flush_resource_timings();
                         continue;
                     }
                     nav_t_disp = nav_trace_t0();
