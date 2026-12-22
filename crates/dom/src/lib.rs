@@ -30,6 +30,7 @@ mod mutation;
 mod node;
 mod parser;
 mod query;
+mod query_attr;
 mod range;
 mod serializer;
 mod stream_session;

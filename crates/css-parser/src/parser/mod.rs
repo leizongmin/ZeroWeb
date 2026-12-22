@@ -2539,14 +2539,13 @@ impl<'a> Parser<'a> {
                 AttributeMatcher::Substring(val)
             }
             _ => {
-                // 未知匹配器，跳到 ]
+                // 刀k38395：name 位后既非运算符亦非 `]` ＝ junk（`[foo i]`、
+                // `[i foo='bar']` 首段残 i、`[foo/**/i]` 注释剥后同形）——
+                // selectors-4 §attribute-selectors 文法 name 位后仅运算符或
+                // `]`。旧返 Some(Exists) 把 junk 名漏成存在判定＝qSA 不抛 /
+                // CSSOM 误收规则。整段弃（None → 调用方丢整条规则）。
                 self.skip_to_rbracket();
-                return Some(AttributeSelector {
-                    name,
-                    namespace,
-                    matcher: AttributeMatcher::Exists,
-                    case: AttrCaseModifier::Default,
-                });
+                return None;
             }
         };
 
@@ -2557,9 +2556,15 @@ impl<'a> Parser<'a> {
         self.skip_whitespace();
         let case = self.consume_attr_case_flag();
         self.skip_whitespace();
-        if matches!(self.peek(), Token::RBracket) {
-            self.advance();
+        if !matches!(self.peek(), Token::RBracket) {
+            // 刀k38395：flag 位后必须紧接 `]`（selectors-4 §attribute-selectors：
+            // value 后至多一个 flag ident 随后 `]`）——`[foo='bar' i {}]`、
+            // `{i}`、`{} i`、`[] i`、`1i`、`'i'`、url(i) 族 junk 形整条选择器
+            // 非法（旧静默吞残余返 Some ＝ 误收规则/qSA 不抛）。
+            self.skip_to_rbracket();
+            return None;
         }
+        self.advance();
         Some(AttributeSelector {
             name,
             namespace,

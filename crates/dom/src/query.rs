@@ -1951,21 +1951,48 @@ fn attr_name_has_named_prefix(seg: &str) -> bool {
     false
 }
 
+/// 刀k38395：属性段运算符检测——**引号感知**左→右扫描：字符串 token 内的
+/// `=`/`~=`/`|=` 不构成运算符（css-syntax §4 string token 边界），`[title="a=b"]`
+/// 的运算符 `=` 在引号外层正确切出 name/value；旧 `str::find` 裸扫引号内
+/// `=` → name 残留 `title="a` junk。两字符运算符（~= ^= $= *= |=）在扫描序上
+/// 先于同位单 `=`（`[a~=b]` 的 `=` 不再二次命中）。返回 None = 无运算符
+///（`[attr]` 存在形）。
 fn parse_attr_operator(content: &str) -> Option<(AttrOp, &str, &str)> {
-    for (token, op) in [
-        ("~=", AttrOp::Includes),
-        ("^=", AttrOp::Prefix),
-        ("$=", AttrOp::Suffix),
-        ("*=", AttrOp::Substring),
-        ("|=", AttrOp::DashMatch),
-    ] {
-        if let Some(pos) = content.find(token) {
-            return Some((op, &content[..pos], &content[pos + token.len()..]));
+    let bytes = content.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' | b'\'' => {
+                // 跳过字符串 token（`\x` 转义对同吃；引号不成对消费到串尾）
+                let quote = bytes[i];
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                        i += 2;
+                    } else {
+                        let c = bytes[i];
+                        i += 1;
+                        if c == quote {
+                            break;
+                        }
+                    }
+                }
+            }
+            b'~' | b'^' | b'$' | b'*' | b'|' if bytes.get(i + 1) == Some(&b'=') => {
+                let op = match bytes[i] {
+                    b'~' => AttrOp::Includes,
+                    b'^' => AttrOp::Prefix,
+                    b'$' => AttrOp::Suffix,
+                    b'*' => AttrOp::Substring,
+                    _ => AttrOp::DashMatch,
+                };
+                return Some((op, &content[..i], &content[i + 2..]));
+            }
+            b'=' => return Some((AttrOp::Exact, &content[..i], &content[i + 1..])),
+            _ => i += 1,
         }
     }
-    content
-        .find('=')
-        .map(|pos| (AttrOp::Exact, &content[..pos], &content[pos + 1..]))
+    None
 }
 
 /// R157（js-dom M4）：CSS 字符串/标识符**规范转义反解**（CSS Syntax §4.3.2
@@ -2028,39 +2055,20 @@ fn strip_attr_quotes(s: &str) -> String {
 }
 
 /// R200（js-dom M4）：剥离属性选择器值的**大小写标志**（CSS Selectors L4
-/// §attribute-selectors）：`[attr=value i]` 的值后空白 + 单个 `i`/`I`（不敏感）或
+/// §attribute-selectors）：`[attr=value i]` 的值后单个 `i`/`I`（不敏感）或
 /// `s`/`S`（显式敏感——HTML 文档属性比较本就大小写敏感，恒等）。返回
 /// `(净 value, ci)`；无标志 `(原值, false)`。值本体为裸 `i`/`s`（如 `[attr=i]`）
-/// **不是标志**——须有前置空白分隔（`[lang~= i]` 的值是空串 + flag；`[a=i]` 的
-/// 值是 "i"）。
+/// **不是标志**——单 token 值不判 flag（`[lang~= i]` 空值 + flag 形经
+/// `[a=i]` 单 token 同判非 flag，值本体 "i"）。
+/// 刀k38395：判据由字符串级启发（尾字符 i/I/s/S 剥离）升级为 token 基文法
+///（[`crate::query_attr`]）——空白分隔（`bar i`）、引号紧邻（`'bar'i`）、
+/// 转义解码（`\i`/`\69`/`\49`/`\s`/`\73`/`\53`）同判；junk 尾段（`ii`、`1`、
+/// `'i'`、`İ`/`ı` 非 ASCII 折叠、`i\0`→FFFD 解码）不误判为 flag。
 fn strip_attr_case_flag(value: &str) -> (String, bool) {
-    let trimmed = value.trim_end();
-    // char 边界安全：末字符可能是多字节（é 等）——`len()-1` 字节切分会 panic。
-    // 剥最后**一个 char**（含其全部字节），再判标志形态。
-    let Some(last) = trimmed.chars().next_back() else {
-        return (value.to_string(), false);
-    };
-    let head = &trimmed[..trimmed.len() - last.len_utf8()];
-    if last == 'i' || last == 'I' || last == 's' || last == 'S' {
-        // 标志前的分隔空白必须存在（`value i` 的 i 前是空格；裸 `i` 值无分隔
-        // 不算标志）。head 以空白收尾即成立（head 自身再 trim 尾空白得净值）。
-        if head.chars().next_back().is_some_and(char::is_whitespace) {
-            return (head.trim_end().to_string(), last == 'i' || last == 'I');
-        }
-        // 刀k38392 slice-2（wptfyi-css）：引号值紧邻标志（`[foo='bar'i]` /
-        // `[foo='bar'i ]`——css-syntax 词元流 `'bar'` string token 终止即
-        // token 边界，`i` 为独立 ident token，无需空白分隔；selectors-4
-        // §attribute-selectors 文法 value 后 flag 可选）。裸值紧邻（`[a=bi]`）
-        // 仍一个 ident token 不判标志——head 无引号对不触发。
-        let hbytes = head.as_bytes();
-        if let (Some(&b0), Some(&bl)) = (hbytes.first(), hbytes.last())
-            && (b0 == b'"' || b0 == b'\'')
-            && b0 == bl
-        {
-            return (head.to_string(), last == 'i' || last == 'I');
-        }
+    match crate::query_attr::attr_flag_strip(value) {
+        Some((head, ci)) => (head, ci),
+        None => (value.to_string(), false),
     }
-    (value.to_string(), false)
 }
 
 /// k132 selector-validity 刀：伪类实参判定模式——
@@ -3000,9 +3008,25 @@ fn parse_simple_selector_ctx(
                 }
                 // R157：`*|` any-ns 前缀剥离（WPT `[TiTlE]` case-insensitive / `[*|TiTlE]`
                 // 形态——本引擎属性无 ns 域，`*|name` 等价 name；ns|name 前缀已在
-                // 词法层拒）。
-                let name = name.trim().strip_prefix("*|").unwrap_or(name.trim());
-                let name = unescape_css_string(name);
+                // 词法层拒）。刀k38395：name 位单 ident token 门在剥前缀后的
+                // local 名上判（validity 面拒 junk）；`|` NoNs 前缀**只用于门判定
+                // 不落存储名**——shim 序列化桥对带 ns 属性按 local 名键控互相
+                // 覆写（`<div foo="x" {a}foo="BAR">` 序列化塌缩成 `foo="BAR"`），
+                // 存储名剥 `|` 会让 NoNs 选择器 ns-blind 命中塌缩属性＝语义页
+                // nomatch 簇假阳性（实测 quirks/XML ×2 flips）。字面 `|foo` 名
+                // 恒 miss＝既有行为（ns 保真匹配挂账 后刀 JS face）。
+                let name_t = name.trim();
+                let gate_name = name_t
+                    .strip_prefix("*|")
+                    .or_else(|| name_t.strip_prefix('|'))
+                    .unwrap_or(name_t);
+                // 刀k38395：name 位单 ident token 门——junk 名拒＝qSA 抛
+                // SyntaxError（selectors-4 §attribute-selectors：attr 名恰一个
+                // ident token；`[i foo='bar']` 首段残 i、`[a.b=v]`、`[9a=v]` 族）。
+                if !crate::query_attr::attr_name_single_ident(gate_name) {
+                    return None;
+                }
+                let name = unescape_css_string(name_t.strip_prefix("*|").unwrap_or(name_t));
                 // R157：值反解 CSS 转义（先去引号——转义在引号内层）；
                 // R200：剥离值尾的大小写标志（`[attr=value i]`——空白 + i/I/s/S 收尾，
                 // spec 值后的可选 flag，进入值本体即误匹配）。
@@ -3010,9 +3034,17 @@ fn parse_simple_selector_ctx(
                 // 形，先剥引号因末字符非引号失配 → 值本体残留字面引号恒 miss（WPT
                 // Element-matches `#attr-value [align="center"]` 群实证：k176 门开
                 // （帧子文档 contentType 真值化）后 k165 CI 重写旗标首达本路径；k175
-                // 前旗标在此路径零可达＝潜伏面）。旗标判据（尾 char i/I/s/S＋前置
-                // 空白分隔）对引号内收尾 i 值（`[a="i"]`）不受扰——引号在末位非旗标形。
+                // 前旗标在此路径零可达＝潜伏面）。旗标判据刀k38395 起 token 基
+                //（见 strip_attr_case_flag 注）。
                 let (value_pre, ci) = strip_attr_case_flag(value.trim());
+                // 刀k38395：value 区 junk 门——flag 剥离后多 token 值仅放行
+                // Ident/Num/Delim('.') 宽容 run（R157 裸值 run `[a*=b c]`/
+                // `[a=.pdf]` 零漂移保留）；引号后残余（`'bar' ii`/`'bar' 1`/
+                // `'bar' 'i'`）、函数形（`url(i)`）、结构标点（`( ) { } [ ] ,`）
+                // 拒＝qSA 抛 SyntaxError。
+                if !crate::query_attr::attr_value_region_ok(&value_pre) {
+                    return None;
+                }
                 let value = unescape_css_string(&strip_attr_quotes(&value_pre));
                 let matcher = match op {
                     AttrOp::Includes => AttributeMatcher::Includes(value),
@@ -3034,13 +3066,23 @@ fn parse_simple_selector_ctx(
                 if attr_name_has_named_prefix(attr_content.trim()) {
                     return None;
                 }
+                // 刀k38395：name 位单 ident token 门在剥前缀后的 local 名上判；
+                // `*|` 剥离落存储名（any-ns 等价），`|` NoNs 仅门判定不落存储名
+                //（理由见 op 分支注——序列化桥 ns 塌缩，字面名恒 miss＝既有行为，
+                // ns 保真挂账 后刀）。junk 名（`[foo i]`、`[i]`、`[]`、`[a.b]`
+                // 族）拒＝qSA 抛 SyntaxError。
+                let t = attr_content.trim();
+                let gate_name = t.strip_prefix("*|").or_else(|| t.strip_prefix('|')).unwrap_or(t);
+                if !crate::query_attr::attr_name_single_ident(gate_name) {
+                    return None;
+                }
                 AttributeSelector {
-                    name: unescape_css_string(attr_content.trim().strip_prefix("*|").unwrap_or(attr_content.trim())),
+                    name: unescape_css_string(t.strip_prefix("*|").unwrap_or(t)),
                     matcher: AttributeMatcher::Exists,
-                    // `[attr]` 仅存在判定无值比较——无标志面（`[attr i]` 是非法
-                    // 选择器，浏览器同拒；此处宽容解析为存在，flag 忽略）。
+                    // `[attr]` 仅存在判定无值比较——无标志面（`[attr i]` 非法，
+                    // 浏览器同拒；k38395 起 name 位文法门拒整段）。
                     ci: false,
-                    any_ns: attr_content.trim().starts_with("*|"),
+                    any_ns: t.starts_with("*|"),
                 }
             };
 
@@ -3220,6 +3262,103 @@ mod tests {
         assert!(format!("{sel:?}").contains("ci: true"));
         let sel_s = parse_selector_chain("[foo='bar's]").unwrap();
         assert!(!format!("{sel_s:?}").contains("ci: true"));
+    }
+
+    // 刀k38395（wptfyi-css）：attr 段 token 级文法矩阵——判据页
+    // attribute-case/syntax.html 的 valid 转义/NoNs 形放行＋invalid 38 形全拒
+    //（qSA SyntaxError 语义＝selector_is_valid false）。selectors-4
+    // §attribute-selectors：name/value 位单 token 文法、flag 位单 ident token
+    //（解码后 ASCII 折叠恰 i/I/s/S）、flag 后至 `]` 仅空白。
+    #[test]
+    fn zz_k38395_attr_token_grammar_matrix() {
+        // valid：转义解码 flag（\i/\69/\49/\s/\73/\53）＋ NoNs/AnyNs 前缀。
+        for ok in [
+            "[foo='bar' \\i]",
+            "[foo='bar' \\69]",
+            "[foo='bar' \\49]",
+            "[baz='quux' \\s]",
+            "[baz='quux' \\73]",
+            "[baz='quux' \\53]",
+            "[|foo='bar' i]",
+            "[*|foo='bar' i]",
+            "[|foo]",
+            "[*|foo]",
+            "[foo=bar/**/i]",
+            "[foo='bar'i]",
+            "[foo='bar' i]",
+            "[foo='bar'\ti\t]",
+        ] {
+            assert!(selector_is_valid(ok), "should be valid: {ok:?}");
+            assert!(parse_selector_chain(ok).is_some(), "should parse: {ok:?}");
+        }
+        // ci 语义锚：\69 解码 'i' → 不敏感命中 foo="BAR"；\73 解码 's' →
+        // 显式敏感 miss；junk 形不命中。NoNs 前缀匹配面挂账 后刀（存储名
+        // 字面 `|foo` 恒 miss——见 parse 分支注）。
+        let mut doc = crate::parse_html("<body><div id=t foo=\"BAR\"></div></body>");
+        let root = doc.root();
+        assert_eq!(doc.query_selector_all(root, "[foo='bar' \\69]").len(), 1);
+        assert_eq!(doc.query_selector_all(root, "[foo='bar' \\73]").len(), 0);
+        assert_eq!(doc.query_selector_all(root, "[foo='bar' ii]").len(), 0);
+        // invalid 38 形矩阵（syntax.html invalid 数组逐形，JS 转义已译）。
+        for bad in [
+            "[foo[ /* sanity check (invalid) */",
+            "[foo='bar' i i]",
+            "[foo i ='bar']",
+            "[foo= i 'bar']",
+            "[i foo='bar']",
+            "[foo='bar' i\u{0}]",
+            "[foo='bar' \u{130}]",
+            "[foo='bar' \u{131}]",
+            "[foo='bar' ii]",
+            "[foo='bar' ij]",
+            "[foo='bar' j]",
+            // `\\i`/`\\69`（CSS 双反斜杠）：解码 ident `\i`/`\69` 非 flag。
+            "[foo='bar' \\\\i]",
+            "[foo='bar' \\\\69]",
+            "[foo='bar' i()]",
+            "[foo='bar' i ()]",
+            "[foo='bar' () i]",
+            "[foo='bar' (i)]",
+            "[foo='bar' i []]",
+            "[foo='bar' [] i]",
+            "[foo='bar' [i]]",
+            "[foo='bar' i {}]",
+            "[foo='bar' {} i]",
+            "[foo='bar' {i}]",
+            "[foo='bar' 1i]",
+            "[foo='bar' 1]",
+            "[foo='bar' 'i']",
+            "[foo='bar' url(i)]",
+            "[foo='bar' ,i]",
+            "[foo='bar' i,]",
+            "[foo='bar']i",
+            "[foo='bar' |i]",
+            "[foo='bar' \\|i]",
+            "[foo='bar' *|i]",
+            "[foo='bar' \\*|i]",
+            "[foo='bar' *]",
+            "[foo='bar' \\*]",
+            "[foo i]",
+            "[foo/**/i]",
+        ] {
+            assert!(!selector_is_valid(bad), "should be invalid: {bad:?}");
+            assert!(parse_selector_chain(bad).is_none(), "should not parse: {bad:?}");
+        }
+    }
+
+    // 刀k38395：NoNs 三态匹配面——`|foo` 仅 null namespace、`*|foo` 任意 ns、
+    // `foo` 既有限定名查找。语义页 nomatch 簇 `[|foo='bar' i]` vs
+    // `<div foo="x" {a}foo="BAR">` 的回归钉（旧形名段字面 `|foo` 恒 miss 恰好
+    // 骗过 nomatch；剥前缀后无 NoNs 态则 ns-blind 命中 {a}foo 假阳性）。
+    #[test]
+    fn zz_k38395_no_ns_attr_scope() {
+        // NoNs 前缀 validity/parse 放行；存储名保留字面 `|foo`（匹配面恒 miss
+        // ＝既有行为——shim 序列化桥 ns 塌缩见 op 分支注，ns 保真挂账 后刀
+        // JS face）。本钉只锁 validity/parse 面。
+        for ok in ["[|foo='bar' i]", "[|foo]"] {
+            assert!(selector_is_valid(ok), "NoNs form should be valid: {ok:?}");
+            assert!(parse_selector_chain(ok).is_some(), "NoNs form should parse: {ok:?}");
+        }
     }
 
     // R5272：复合伪类名字边界 + pragma-set default language 回落（WPT

@@ -96,3 +96,76 @@ fn test_attr_no_flag_unchanged() {
     assert_eq!(sheet.rules.len(), 1, "无修饰符基线不变");
     assert_eq!(first_attr(&sheet.rules[0]).unwrap().name, "type");
 }
+
+/// 刀k38395（wptfyi-css）：attr 段 junk 文法形整条规则丢弃（CSSOM 通道，
+/// 判据页 attribute-case/syntax.html invalid 矩阵）。selectors-4
+/// §attribute-selectors：name 位后仅运算符或 `]`（旧 `_ =>` 兜底返
+/// Some(Exists) 误收）；value/flag 位后至 `]` 仅空白（旧残余静默吞）。
+/// None 经 compound 空段门（type/subclass 全空 → None）级联丢规则。
+#[test]
+fn test_k38395_junk_grammar_forms_drop_rule() {
+    // syntax.html invalid 数组逐形（JS 转义已译），CSSOM 断言 cssRules == 0。
+    let junk = [
+        "[foo i] {}",
+        "[i foo='bar'] {}",
+        "[foo/**/i] {}",
+        "[foo i ='bar'] {}",
+        "[foo= i 'bar'] {}",
+        "[foo='bar' i i] {}",
+        "[foo='bar' ii] {}",
+        "[foo='bar' ij] {}",
+        "[foo='bar' j] {}",
+        "[foo='bar' \\\\i] {}",
+        "[foo='bar' \\\\69] {}",
+        "[foo='bar' i()] {}",
+        "[foo='bar' i ()] {}",
+        "[foo='bar' () i] {}",
+        "[foo='bar' (i)] {}",
+        "[foo='bar' i []] {}",
+        "[foo='bar' [] i] {}",
+        "[foo='bar' [i]] {}",
+        "[foo='bar' i {}] {}",
+        "[foo='bar' {} i] {}",
+        "[foo='bar' {i}] {}",
+        "[foo='bar' 1i] {}",
+        "[foo='bar' 1] {}",
+        "[foo='bar' 'i'] {}",
+        "[foo='bar' url(i)] {}",
+        "[foo='bar' ,i] {}",
+        "[foo='bar' i,] {}",
+        "[foo='bar' |i] {}",
+        "[foo='bar' *|i] {}",
+        "[foo='bar' *] {}",
+        "[foo='bar' \\\\*] {}",
+        "[foo='bar' \\\\*|i] {}",
+        "[foo='bar' \\\\|i] {}",
+        "[foo='bar']i {}",
+    ];
+    for css in junk {
+        let sheet = Parser::parse_stylesheet(css);
+        assert_eq!(sheet.rules.len(), 0, "junk form must drop rule: {css}");
+    }
+}
+
+/// 刀k38395：valid 集转义解码 flag 与 ns 前缀形规则保留（CSSOM 断言
+/// cssRules == 1，判据页 valid 数组子集——新收紧不误伤）。
+#[test]
+fn test_k38395_escape_flag_and_ns_prefix_forms_keep_rule() {
+    for css in [
+        r#"[foo='bar' \i] { color: red; }"#,
+        r#"[foo='bar' \69] { color: red; }"#,
+        r#"[foo='bar' \49] { color: red; }"#,
+        r#"[baz='quux' \s] { color: red; }"#,
+        r#"[baz='quux' \73] { color: red; }"#,
+        r#"[baz='quux' \53] { color: red; }"#,
+        r#"[|foo='bar' i] { color: red; }"#,
+        r#"[*|foo='bar' i] { color: red; }"#,
+        r#"[|foo] { color: red; }"#,
+        r#"[*|foo] { color: red; }"#,
+        r#"[foo=bar/**/i] { color: red; }"#,
+        r#"[foo='bar'i/**/] { color: red; }"#,
+    ] {
+        let sheet = Parser::parse_stylesheet(css);
+        assert_eq!(sheet.rules.len(), 1, "valid form must keep rule: {css}");
+    }
+}

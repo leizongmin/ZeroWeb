@@ -950,11 +950,13 @@ fn test_parse_attribute_number_value() {
 
 #[test]
 fn test_parse_attribute_unknown_matcher() {
-    // 未知匹配器 → 回退到 Exists
+    // 刀k38395（wptfyi-css）：name 位后非运算符非 `]` ＝ junk——selectors-4
+    // §attribute-selectors 文法整条选择器非法，规则丢弃（旧回退 Exists 误收
+    // ＝qSA 不抛 / CSSOM 误留规则；判据页 attribute-case/syntax.html invalid
+    // 矩阵 `[foo i]` 族 driving）。
     let css = "[data-test?] { color: red; }";
     let stylesheet = Parser::parse_stylesheet(css);
-    // 应该能解析出一些规则
-    assert!(!stylesheet.rules.is_empty());
+    assert!(stylesheet.rules.is_empty(), "junk after attr name must drop rule");
 }
 
 // ═══════════════════════════════════════════════════════════════════════
