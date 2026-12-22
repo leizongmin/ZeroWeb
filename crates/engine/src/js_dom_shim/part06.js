@@ -24588,6 +24588,18 @@
     highlightsFromPoint: function (x, y, options) {
       x = Number(x); y = Number(y);
       var shadowOk = (options && options.shadowRoots) ? options.shadowRoots : [];
+      // Highlight API §highlightsFromPoint：options.shadowRoots 条目须全为
+      // ShadowRoot，否则抛 TypeError（先于任何命中检测——语料 throw 脸对
+      // [非SR] 单条目与 [SR,非SR] 混合条目双形同门）。谓词与下方 shadowRoots
+      // 剔除门同源（nodeType 11＋host）。
+      // https://drafts.csswg.org/css-highlight-api-1/#dom-css-highlights-highlightsfrompoint
+      for (var sri = 0; sri < shadowOk.length; sri++) {
+        var srcand = shadowOk[sri];
+        if (!srcand || srcand.nodeType !== 11 || srcand.host == null) {
+          throw new TypeError(
+            'shadowRoots must only contain ShadowRoot objects');
+        }
+      }
       var entries = [];
       for (var i = _zwHlRegistry.length - 1; i >= 0; i--) {
         var hl = _zwHlRegistry[i].hl;
