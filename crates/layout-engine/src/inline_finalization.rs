@@ -2763,6 +2763,62 @@ fn backfill_phasea_orphan_boxes(
     if !gate_on {
         return;
     }
+    // k520（CSS2 §9.2.1.1 匿名块盒）：R109 block-mixed **匿名块片段盒**自身（借宿主
+    // 容器 node_id，fragment_node_ids = 本段 inline 项）——其片段项**无 taffy 节点**
+    //（tree.rs segments 消费按段建匿名叶，项只入 fragment_registry），且片段盒自身
+    // 管线无人建项盒：compute_final scoped IFC 只走存储门（非 pure-Ahem 直接
+    // store-gate return）、R3770/R4499 的 6.5 片段臂只增高度、paint Path B 只画行。
+    // ⇒ eligible inline 项（span/a/i 等纯文本包裹层）既无 LayoutBox 也无 rect 快照
+    // 条目 → gBCR 0×0、hit-test/elementFromPoint/caret 全链不可见（probe6 P1 实证：
+    // `<div>​<span>abcd</span><div></div>efg</div>` 的 span 0×0、点选穿到容器）。
+    // 与上方 R4490 宿主跳过互补：宿主（fragment_node_ids=None）的 eligible 子由**本
+    // 片段盒臂**承接，宿主自身不建（旧宿主 IFC bbox 是 stale 几何）。此处复用本盒
+    // 已跑的 fragment-scoped IFC——片段项为 childless inline 时 collect_inline_items
+    // 扁平化 TextRun.node_id = **项元素自身**（collect_items 扁平路径），取其片段
+    // bbox 并集建 proxy 子盒 + paint_skip 登记（R2197 orphan 同款：文本/背景已由
+    // 片段 IFC 绘制，跳过防双绘；hit-test/rect 快照经盒树遍历自然见之）。
+    if root.is_r109_block_mixed && root.fragment_node_ids.is_some() {
+        let frag_ids = root.fragment_node_ids.clone().unwrap_or_default();
+        // 片段项无 per-item taffy（与宿主 ≥2 门语义不同源），单个 eligible 项同样回填。
+        for orphan_id in frag_ids
+            .into_iter()
+            .filter(|&c| crate::tree::phasea_multi_inline_eligible(doc, styles, c))
+        {
+            let mut min_x = f32::MAX;
+            let mut min_y = f32::MAX;
+            let mut max_x = f32::MIN;
+            let mut max_y = f32::MIN;
+            let mut found = false;
+            for line in &inline_ctx.lines {
+                for frag in &line.runs {
+                    if frag.node_id == orphan_id {
+                        found = true;
+                        let fx = frag.x;
+                        let fy = line.y + frag.y;
+                        min_x = min_x.min(fx);
+                        min_y = min_y.min(fy);
+                        max_x = max_x.max(fx + frag.width);
+                        max_y = max_y.max(fy + frag.height);
+                    }
+                }
+            }
+            if !found {
+                // 无文本片段（空元素/atomic 归 R2156 提升臂）：无几何可回填，跳过。
+                continue;
+            }
+            root.children.push(LayoutBox {
+                node_id: Some(orphan_id),
+                x: min_x,
+                y: min_y,
+                width: (max_x - min_x).max(0.0),
+                height: (max_y - min_y).max(0.0),
+                // proxy 盒只服务 hit-test/rect 快照/struct-check，paint 经 paint_skip 跳过。
+                ..Default::default()
+            });
+            paint_skip.insert(orphan_id);
+        }
+        return;
+    }
     // R4490：R109 拆分/块混排宿主跳过——其 eligible inline 子是 **R109 片段项**（由匿名
     // 块片段盒的片段 IFC 渲染 + sync_inline_child_boxes_from_ifc 在片段盒内建正确行位
     // 盒），不是 Phase A 跳 taffy 的 orphan。旧路径仍按宿主 IFC 扫描——该 IFC 把全部

@@ -461,7 +461,18 @@ fn fill_rect_from_layout_box(
     let box_x = abs_x + box_node.x;
     let box_y = abs_y + reported_y;
     if let Some(id) = box_node.node_id {
-        map.insert(node_id_to_u64(id), (box_x, box_y, box_node.width, reported_h));
+        // k520（CSSOM View §3 getBoundingClientRect rect 快照直填路径）：block-mixed
+        // 匿名块片段盒**借用宿主容器 node_id**（taffy_to_dom 映射，r109.rs 同域注释），
+        // pre-order 先序下会 last-write-wins 覆写容器盒自身条目——宿主 gBCR 高/位置
+        // 退化为末位片段段（probe6：容器 36px 条目被末段 18px 段覆写）。容器条目恒
+        // 由容器盒先序写入，片段盒跳过写表即可；split inline 片段的 dom_id = 元素
+        // 自身、is_r109_block_mixed 为 false（r109.rs 收缩门同谓词），不进本域，
+        // 片段 last-write-wins 语义不变。
+        // https://www.w3.org/TR/cssom-view-1/#extensions-to-the-element-interface
+        let anon_block_mixed_fragment = box_node.is_r109_block_mixed && box_node.fragment_node_ids.is_some();
+        if !anon_block_mixed_fragment {
+            map.insert(node_id_to_u64(id), (box_x, box_y, box_node.width, reported_h));
+        }
     }
     let (child_x, child_y) = child_origin(box_node, box_x, abs_y + box_node.y);
     for child in &box_node.children {
