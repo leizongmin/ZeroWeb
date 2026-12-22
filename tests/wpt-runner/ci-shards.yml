@@ -139,10 +139,11 @@ shards:
     time_limit: 7200
     job_timeout: 210
   - name: storage
-    suites: "webstorage cookies cache-storage fs fileapi web-locks"
+    suites: "webstorage cookies cache-storage fs fileapi web-locks cookiestore"
     fetch: >-
       fetch-wpt-webstorage fetch-wpt-cookies
       fetch-wpt-cache-storage fetch-wpt-fs fetch-wpt-fileapi fetch-wpt-web-locks
+      fetch-wpt-cookiestore
     fetch_scripts: ""
     time_limit: 3600
   # 2026-12-19：net-api 开启 .any.js dedicated worker 变体（run_net_api_cases
@@ -334,7 +335,8 @@ shards:
     suites: >-
       resource-timing navigation-timing event-timing longtask-timing
       hr-time performance-timeline user-timing web-animations server-timing
-    fetch: "fetch-wpt-performance-api fetch-wpt-timing-animation"
+      scheduler
+    fetch: "fetch-wpt-performance-api fetch-wpt-timing-animation fetch-wpt-scheduler"
     fetch_scripts: ""
     time_limit: 3600
   - name: misc
@@ -385,16 +387,24 @@ shards:
     time_limit: 3600
     job_timeout: 120
   - name: css-face-b
+    # 2026-12-22 止血拆片（同 css-face-a）：原 css-face-b 将 script_timeout=600000
+    # 施加于全部 6 套件（仅 css-fonts 的 test_font_family_parsing / font-weight-interpolation
+    # 需要 600s），导致 run 50949836648 整片撞 3600s 超时红。拆出 css-fonts 独享 600s，
+    # css-face-b 保留其余 5 套件并恢复缺省 script_timeout。
     suites: >-
-      css-typed-om css-fonts css-shapes css-anchor-position
+      css-typed-om css-shapes css-anchor-position
       css-masking css-backgrounds
     fetch: "fetch-wpt-css-testharness-b"
     fetch_scripts: ""
-    # 2026-12-19 止血提额（同 css-face-a）：test_font_family_parsing n=1653
-    # 90s 截断、font-weight-interpolation 早杀（face-b 时长 +17~26%）。
-    script_timeout: 600000
     time_limit: 3600
     job_timeout: 210
+  - name: css-fonts
+    suites: "css-fonts"
+    fetch: "fetch-wpt-css-testharness-b"
+    fetch_scripts: ""
+    script_timeout: 600000
+    time_limit: 3600
+    job_timeout: 120
   - name: css-face-c
     suites: "css-motion css-grid css-text"
     fetch: "fetch-wpt-css-testharness-c"

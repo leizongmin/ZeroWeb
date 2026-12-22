@@ -166,3 +166,69 @@ pub(crate) fn route_cookies_set_py(
     headers.push(("Set-Cookie".into(), cookie));
     Some(Ok(cookies_json_response(req, 200, headers, "{\"success\": true}")))
 }
+
+/// `cookiestore/resources/cookie_helper.py` 臂——WPT Cookie Store HTTP 往返辅助端点：
+/// - `GET`：回显请求 `Cookie` 头为 `cookie=<urlencoded>`；
+/// - `POST`：解析 query/form 中的 `set-cookie=` 参数，附带 `Set-Cookie` 响应头并
+///   回显 `set-cookie=<urlencoded>`（CRLF 分隔）。
+///
+/// https://github.com/web-platform-tests/wpt/blob/c154e12b61/cookiestore/resources/cookie_helper.py
+pub(crate) fn route_cookiestore_cookie_helper_py(
+    _ctx: &PyEndpointCtx,
+    _clean: &str,
+    path_part: &str,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
+    let query = path_part.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let query = query.split('#').next().unwrap_or(query);
+    let mut combined = query.to_string();
+    if req.method.eq_ignore_ascii_case("POST")
+        && let Some(ref body_str) = req.body
+        && !body_str.is_empty()
+    {
+        if !combined.is_empty() {
+            combined.push('&');
+        }
+        combined.push_str(body_str);
+    }
+    let mut charset = "utf-8".to_string();
+    let mut set_cookies: Vec<String> = Vec::new();
+    for pair in combined.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        let key = percent_encoding::percent_decode_str(&k.replace('+', " "))
+            .decode_utf8_lossy()
+            .to_string();
+        let val = percent_encoding::percent_decode_str(&v.replace('+', " "))
+            .decode_utf8_lossy()
+            .to_string();
+        if key == "charset" && !val.is_empty() {
+            charset = val.to_ascii_lowercase();
+        } else if key == "set-cookie" {
+            set_cookies.push(val);
+        }
+    }
+    // Python `urllib.parse.quote(s, '')` 对齐：RFC 3986 unreserved（A-Za-z0-9-_.~）不编码。
+    const PY_QUOTE_SET: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'_')
+        .remove(b'.')
+        .remove(b'~');
+    let mut headers: Vec<(String, String)> = vec![("content-type".into(), format!("text/plain; charset={charset}"))];
+    let mut lines: Vec<String> = Vec::new();
+    if req.method.eq_ignore_ascii_case("POST") {
+        for sc in set_cookies {
+            let enc = percent_encoding::utf8_percent_encode(&sc, PY_QUOTE_SET).to_string();
+            headers.push(("Set-Cookie".into(), sc));
+            lines.push(format!("set-cookie={enc}"));
+        }
+    } else if let Some((_, cookie_val)) = req.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case("cookie")) {
+        let enc = percent_encoding::utf8_percent_encode(cookie_val, PY_QUOTE_SET).to_string();
+        lines.push(format!("cookie={enc}"));
+    }
+    let body = lines.join("\r\n");
+    headers.push(("content-length".into(), body.len().to_string()));
+    Some(Ok(cookies_json_response(req, 200, headers, &body)))
+}

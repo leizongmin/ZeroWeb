@@ -675,14 +675,26 @@
     // 步骤 20：新 cookie 继承旧 cookie 的 creation-time → 检索序保持首设位置）；
     // 过期 → 仅删除。
     var key = name + '\n' + domain + '\n' + cookiePath;
+    var _csNotif = globalThis.__zwCookieJarBridge && globalThis.__zwCookieJarBridge._notify;
     for (var ji = 0; ji < _zwCookieJar.length; ji++) {
       if (_zwCookieJar[ji].key !== key) continue;
-      if (expiry !== null && expiry <= now) { _zwCookieJar.splice(ji, 1); return; }
+      if (expiry !== null && expiry <= now) {
+        var _rmCk = _zwCookieJar.splice(ji, 1)[0];
+        if (_csNotif && !_rmCk.httpOnly) _csNotif([], [{ name: _rmCk.name }]);
+        return;
+      }
+      var _oldCk = _zwCookieJar[ji];
       _zwCookieJar[ji] = { key: key, name: name, value: value, domain: domain, hostOnly: hostOnly, path: cookiePath, secure: secure, httpOnly: httpOnlyAttr, expiry: expiry };
+      if (_csNotif && !httpOnlyAttr && (_oldCk.value !== value || _oldCk.expiry !== expiry || _oldCk.secure !== secure)) {
+        _csNotif([{ name: name, value: value }], []);
+      }
       return;
     }
     if (expiry !== null && expiry <= now) return;
     _zwCookieJar.push({ key: key, name: name, value: value, domain: domain, hostOnly: hostOnly, path: cookiePath, secure: secure, httpOnly: httpOnlyAttr, expiry: expiry });
+    if (_csNotif && !httpOnlyAttr) {
+      _csNotif([{ name: name, value: value }], []);
+    }
   }
 
   // document.cookie setter 入口（non-HTTP API——scope 取 document.location）。
@@ -740,6 +752,23 @@
   try {
     globalThis._zwCookieSetFromWs = _zwCookieSetFromWs;
     globalThis._zwCookieHeaderForUrl = _zwCookieHeaderForUrl;
+    var _zwCkChangeListeners = [];
+    Object.defineProperty(globalThis, '__zwCookieJarBridge', {
+      value: {
+        getJar: function () { return _zwCookieJar; },
+        domainMatch: _zwCookieDomainMatch,
+        pathMatch: _zwCookiePathMatch,
+        defaultPath: _zwCookieDefaultPath,
+        isSecureContext: _zwCookieIsSecureContext,
+        onChange: _zwCkChangeListeners,
+        _notify: function (changed, deleted) {
+          for (var i = 0; i < _zwCkChangeListeners.length; i++) {
+            try { _zwCkChangeListeners[i](changed, deleted); } catch (_eCkN) {}
+          }
+        }
+      },
+      writable: true, enumerable: false, configurable: true
+    });
   } catch (_eWsCkBridge) {}
 
   // —— RFC 6265bis §5.6 检索（document.cookie getter）：过期清除 + httpOnly/secure/

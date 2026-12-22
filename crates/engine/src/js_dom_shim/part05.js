@@ -32867,6 +32867,24 @@
     wctx.location = wctx.location || new WorkerLocation(main._resolvedScriptUrl, _zwK132IfaceBrand);
     wctx.WorkerNavigator = WorkerNavigator;
     wctx.navigator = new WorkerNavigator(_zwK132IfaceBrand);
+    // WICG Prioritized Task Scheduling（https://wicg.github.io/scheduling-apis/）：
+    // worker 独立 [Replaceable] scheduler 实例。
+    if (typeof globalThis.__zwCreateScheduler === 'function') {
+      var _workerScheduler = globalThis.__zwCreateScheduler();
+      var _wSchedGet = function () { return _workerScheduler; };
+      var _wSchedSet = function (v) {
+        Object.defineProperty(this, 'scheduler', {
+          value: v, writable: true, enumerable: true, configurable: true
+        });
+      };
+      try {
+        Object.defineProperty(_wSchedGet, 'name', { value: 'get scheduler', configurable: true });
+        Object.defineProperty(_wSchedSet, 'name', { value: 'set scheduler', configurable: true });
+      } catch (_eWsn) {}
+      Object.defineProperty(wctx, 'scheduler', {
+        enumerable: true, configurable: true, get: _wSchedGet, set: _wSchedSet
+      });
+    }
     // M2（workers-compat DC-2）：worker 全局接口面补齐（interface-objects 001/002
     // 断言 self.<I> own property——with(self) 透传不满足 own property 判定）。
     // window shim 已有构造器镜像直挂；IDB* 族镜像（IndexedDB 在 worker 可用面，
@@ -32928,6 +32946,7 @@
       'WebAssembly',
       'FileSystemHandle', 'FileSystemFileHandle', 'FileSystemDirectoryHandle',
       'FileSystemWritableFileStream', 'StorageManager', 'Lock', 'LockManager',
+      'Scheduler', 'TaskController', 'TaskSignal', 'TaskPriorityChangeEvent',
       'ServiceWorker', 'ServiceWorkerRegistration', 'ServiceWorkerContainer',
       'NavigationPreloadManager',
       'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure',
@@ -33178,6 +33197,7 @@
       'WebAssembly',
       'FileSystemHandle', 'FileSystemFileHandle', 'FileSystemDirectoryHandle',
       'FileSystemWritableFileStream', 'FileSystemSyncAccessHandle', 'StorageManager', 'Lock', 'LockManager',
+      'Scheduler', 'TaskController', 'TaskSignal', 'TaskPriorityChangeEvent',
       'ServiceWorker', 'ServiceWorkerRegistration', 'ServiceWorkerContainer',
       'NavigationPreloadManager',
       'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure',

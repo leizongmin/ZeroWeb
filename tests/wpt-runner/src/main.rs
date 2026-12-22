@@ -19,6 +19,7 @@ mod test262_worker_host;
 mod testharness;
 mod testharness_console;
 mod testharness_cookies;
+mod testharness_cookiestore;
 mod testharness_css_corpus;
 mod testharness_dnd;
 mod testharness_editing_corpus;
@@ -30,6 +31,7 @@ mod testharness_mathml;
 mod testharness_page_state;
 mod testharness_pointerlock;
 mod testharness_py_routes;
+mod testharness_scheduler;
 mod testharness_svg;
 mod testharness_test262;
 mod testharness_wasm_core;
@@ -87,6 +89,8 @@ Commands:
   testharness-cache-storage  Run pinned CacheStorage window testharness cases
   testharness-fs  Run pinned File System (OPFS) window testharness cases (storage-opfs goal M1)
   testharness-web-locks  Run imported web-locks/ testharness cases (W3C Web Locks API)
+  testharness-cookiestore  Run imported cookiestore/ testharness cases (W3C Cookie Store API)
+  testharness-scheduler  Run imported scheduler/ testharness cases (Prioritized Task Scheduling API)
   testharness-wasm  Run pinned WebAssembly (wasm/jsapi) window testharness cases (page-wasm goal M1 / DC-1)
   testharness-wasm-core  Run imported wasm/core + wasm/webapi testharness corpus
                        (wasm-compat goal M1 / DC-2)
@@ -587,6 +591,12 @@ fn run_main() {
         "testharness-fs" => cmd_testharness_fs(&options, filter.as_deref()),
         "testharness-web-locks" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_web_locks::run_web_locks_cases(wpt_root, filter)
+        }),
+        "testharness-cookiestore" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_cookiestore::run_cookiestore_cases(wpt_root, filter)
+        }),
+        "testharness-scheduler" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_scheduler::run_scheduler_cases(wpt_root, filter)
         }),
         "testharness-wasm" => cmd_testharness_wasm(&options, filter.as_deref()),
         "testharness-wasm-core" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {

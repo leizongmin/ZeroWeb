@@ -227,6 +227,13 @@ fn py_routes() -> &'static [PyRoute] {
             matches: PyRouteMatch::Exact("cookies/resources/set.py"),
             handle: route_cookies_set_py,
         },
+        PyRoute {
+            matches: PyRouteMatch::Custom(|clean, _| {
+                clean == "cookiestore/resources/cookie_helper.py"
+                    || clean.starts_with("cookiestore/resources/cookie_helper.py/")
+            }),
+            handle: route_cookiestore_cookie_helper_py,
+        },
         // 刀fetch-metadata（wptfyi-network DC-2 fetch/api 余量分片首刀）——
         // fetch/metadata/resources/ 端点族（活引用集 record-headers.py/echo-as
         // -json.py/record-header.py；键前缀响应形与暂缓臂记账见 metadata_net.rs

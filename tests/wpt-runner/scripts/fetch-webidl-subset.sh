@@ -21,9 +21,9 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 WPT_DATA="${REPO_ROOT}/tests/wpt-runner/wpt-data"
 WPT_REV="92cf24df3e2ae47139c3c9b94fc05fb6ba369225"
 
-# 幂等：webidl corpus 首批标记已就位且非空即跳过。
+# 幂等：webidl corpus 与独立运行所需的 resources 支撑资产均就位即跳过。
 W_SENTINEL="${WPT_DATA}/webidl/ecmascript-binding/constructors.html"
-if [[ -f "${W_SENTINEL}" && "${FORCE:-0}" != "1" ]]; then
+if [[ -f "${W_SENTINEL}" && -s "${WPT_DATA}/resources/testharness.js" && -s "${WPT_DATA}/resources/idlharness.js" && -s "${WPT_DATA}/resources/WebIDLParser.js" && "${FORCE:-0}" != "1" ]]; then
   echo "webidl corpus subset already present (WPT ${WPT_REV}); FORCE=1 to refetch"
   exit 0
 fi
@@ -36,7 +36,11 @@ git init -q "${TMP}/wpt"
 git -C "${TMP}/wpt" remote add origin https://github.com/web-platform-tests/wpt.git
 git -C "${TMP}/wpt" sparse-checkout set --no-cone \
   "webidl/**" \
-  "interfaces/webidl.idl"
+  "interfaces/webidl.idl" \
+  "resources/testharness.js" \
+  "resources/testharnessreport.js" \
+  "resources/idlharness.js" \
+  "resources/webidl2/lib/webidl2.js"
 git -C "${TMP}/wpt" fetch --filter=blob:none --depth 1 --no-tags origin "${WPT_REV}" 2>&1 | tail -1
 checkout_ok=0
 for attempt in 1 2 3 4 5; do
@@ -52,7 +56,7 @@ if [[ "${checkout_ok}" != "1" ]]; then
   exit 1
 fi
 
-mkdir -p "${WPT_DATA}/interfaces"
+mkdir -p "${WPT_DATA}/interfaces" "${WPT_DATA}/resources/webidl2/lib"
 for path in webidl interfaces/webidl.idl; do
   if [[ -e "${TMP}/wpt/${path}" ]]; then
     rm -rf "${WPT_DATA:?}/${path}"
@@ -63,5 +67,14 @@ for path in webidl interfaces/webidl.idl; do
     exit 1
   fi
 done
+for rel in resources/testharness.js resources/testharnessreport.js resources/idlharness.js resources/webidl2/lib/webidl2.js; do
+  if [[ ! -s "${WPT_DATA}/${rel}" && -s "${TMP}/wpt/${rel}" ]]; then
+    mkdir -p "$(dirname "${WPT_DATA}/${rel}")"
+    cp "${TMP}/wpt/${rel}" "${WPT_DATA}/${rel}"
+  fi
+done
+if [[ ! -s "${WPT_DATA}/resources/WebIDLParser.js" && -s "${WPT_DATA}/resources/webidl2/lib/webidl2.js" ]]; then
+  cp "${WPT_DATA}/resources/webidl2/lib/webidl2.js" "${WPT_DATA}/resources/WebIDLParser.js"
+fi
 
 echo "webidl corpus subset fetched (WPT ${WPT_REV})"

@@ -9002,6 +9002,16 @@ pub fn generate_js_dom_shim() -> &'static str {
         // 自包含 IIFE，[SecureContext] 门禁，Window 与 DedicatedWorker 双暴露（part05.js 镜像）。
         // https://w3c.github.io/web-locks/
         s.push_str(include_str!("js_dom_shim/part21-weblocks.js"));
+        // part22（2026-12-22）：W3C Cookie Store API（CookieStore / CookieChangeEvent /
+        // CookieStoreManager / window.cookieStore），自包含 IIFE，[SecureContext] 门禁，
+        // 复用 part06.js __zwCookieJarBridge 共享 cookie jar。
+        // https://cookiestore.spec.whatwg.org/
+        s.push_str(include_str!("js_dom_shim/part22-cookiestore.js"));
+        // part23（2026-12-22）：WICG Prioritized Task Scheduling API（Scheduler /
+        // TaskController / TaskSignal / TaskPriorityChangeEvent / self.scheduler），
+        // 自包含 IIFE，Window 与 DedicatedWorker 双暴露（part05.js 镜像）。
+        // https://wicg.github.io/scheduling-apis/
+        s.push_str(include_str!("js_dom_shim/part23-scheduler.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

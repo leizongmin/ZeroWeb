@@ -4639,6 +4639,8 @@ pub fn run_webidl_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, V
         &[],
         CorpusRunOptions {
             window_forms: true,
+            worker_variants: true,
+            window_lane_by_meta: true,
             ..CorpusRunOptions::default()
         },
     )

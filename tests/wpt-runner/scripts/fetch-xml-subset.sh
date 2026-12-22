@@ -18,9 +18,9 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 WPT_DATA="${REPO_ROOT}/tests/wpt-runner/wpt-data"
 WPT_REV="92cf24df3e2ae47139c3c9b94fc05fb6ba369225"
 
-# 幂等：xml 顶层语料标记已就位且非空即跳过。
+# 幂等：xml 顶层语料与独立运行所需的 testharness.js 均就位即跳过。
 W_SENTINEL="${WPT_DATA}/xml/xml-bom.html"
-if [[ -f "${W_SENTINEL}" && "${FORCE:-0}" != "1" ]]; then
+if [[ -f "${W_SENTINEL}" && -s "${WPT_DATA}/resources/testharness.js" && "${FORCE:-0}" != "1" ]]; then
   echo "xml corpus subset already present (WPT ${WPT_REV}); FORCE=1 to refetch"
   exit 0
 fi
@@ -32,7 +32,10 @@ trap 'rm -rf "${TMP}"' EXIT
 # `/`），xslt/ 子树天然排除。
 git init -q "${TMP}/wpt"
 git -C "${TMP}/wpt" remote add origin https://github.com/web-platform-tests/wpt.git
-git -C "${TMP}/wpt" sparse-checkout set --no-cone "xml/*"
+git -C "${TMP}/wpt" sparse-checkout set --no-cone \
+  "xml/*" \
+  "resources/testharness.js" \
+  "resources/testharnessreport.js"
 git -C "${TMP}/wpt" fetch --filter=blob:none --depth 1 --no-tags origin "${WPT_REV}" 2>&1 | tail -1
 checkout_ok=0
 for attempt in 1 2 3 4 5; do
@@ -49,7 +52,12 @@ if [[ "${checkout_ok}" != "1" ]]; then
 fi
 
 rm -rf "${WPT_DATA:?}/xml"
-mkdir -p "${WPT_DATA}"
+mkdir -p "${WPT_DATA}/resources"
 cp -R "${TMP}/wpt/xml" "${WPT_DATA}/xml"
+for rel in resources/testharness.js resources/testharnessreport.js; do
+  if [[ ! -s "${WPT_DATA}/${rel}" && -s "${TMP}/wpt/${rel}" ]]; then
+    cp "${TMP}/wpt/${rel}" "${WPT_DATA}/${rel}"
+  fi
+done
 echo "copied xml (top-level $(find "${WPT_DATA}/xml" -maxdepth 1 -type f | wc -l) files)"
 echo "xml corpus subset fetched (WPT ${WPT_REV})"
