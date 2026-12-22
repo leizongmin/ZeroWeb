@@ -3997,15 +3997,26 @@ fn orthog_reverse_extent_child(
                     .map(|f| f.y + f.height)
                     .fold(0.0_f32, f32::max);
                 if extent.is_finite() && extent > 0.5 {
-                    let new_content = extent.min((avail_border - frame_v).max(0.0));
-                    if (new_content + frame_v - c.height).abs() > 0.5 {
-                        c.height = new_content + frame_v;
-                        c.content_height = new_content;
-                    }
-                    // 2¹⁹ paint 通道标记仅定宽（Px）域：折列域（width Auto/关键字，
-                    // R5471/宽度臂写 Σ 列宽）ref 画的就是多列，标记单列反而毁 002。
-                    if matches!(s.width, LengthValue::Px(_)) {
-                        unconstrained.insert(id);
+                    let content_avail = (avail_border - frame_v).max(0.0);
+                    // 勘验刀 2026-12-23（css-sizing-3 §5.2 fit-content 语义）：
+                    // 覆写仅限约束真绑定域（extent > 可用）——INFINITY 单列量测
+                    // 是 max-content 口径，与折列域（2⁵/R5471 宽度臂折列语义）在
+                    // 无绑定形分歧：span_text_img_mixed_extent 竖排 p（avail=
+                    // ICB 600 不绑定）曾被单列值 65.2 覆写折列健康值 47.6
+                    //（oracle 45.11 带 [44,51]，勘验刀破点归因刀⑨ 22a24e205）。
+                    // rk520 全矩阵长文本 extent ≫ 可用恒绑定，本门不影响刀⑨
+                    // 域；短内容 + taffy junk 大值无绑定残留 FIXME 另勘。
+                    if extent > content_avail {
+                        let new_content = extent.min(content_avail);
+                        if (new_content + frame_v - c.height).abs() > 0.5 {
+                            c.height = new_content + frame_v;
+                            c.content_height = new_content;
+                        }
+                        // 2¹⁹ paint 通道标记仅定宽（Px）域：折列域（width Auto/关键字，
+                        // R5471/宽度臂写 Σ 列宽）ref 画的就是多列，标记单列反而毁 002。
+                        if matches!(s.width, LengthValue::Px(_)) {
+                            unconstrained.insert(id);
+                        }
                     }
                 }
             }
