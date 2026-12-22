@@ -3137,6 +3137,120 @@
             return _attachShadow(String(_k197vsh), null, init);
           }
         }
+        // 刀k520b（wptfyi-dom shadow-dom caretPositionFromPoint #6 闭式 SR 链）：
+        // setHTMLUnsafe 产物宿主（无 `__zwViewSel` 槽的 k197 群之外）此前落轻量根
+        // ——JS 域 mock childNodes splice 无 parentNode 接线（探针 zz-k521-probe1
+        // D1：span.parentNode＝parse body 幻影，DeriveSel climb 断于 SR 边界不产
+        // `@p:`）且无 engine 物化通道（AttachShadow wire 缺席）→ 影内后代无盒
+        //（gBCR 0x0）→ closed-SR caret 链全断。现派生 light 结构形 selector 改派
+        // `_attachShadow(sel, null, init, hostMock)`：_shadowHandles/_shadowRoots
+        // 登记＋AttachShadow wire＋handle 域 SR wrapper（setHTMLUnsafe 走
+        // `_zwSetHtmlUnsafeImpl` 物化写链＋childNode 接线，D5/D6 对照实证）全通。
+        // sel 派生＝**镜像祖先印记前缀 + 产物位次段**：上行首个带 engine canonical
+        // `__zwSelector` 字符串印记的元素（container='#container'/body='body'/
+        // html='html'，r10/r11 D7 双跑实证）用印记作全局前缀（印记＝engine 自产
+        // canonical 形，apply 侧 `find_by_selector` 直解析）；印记祖先与宿主之间的
+        // pending setHTMLUnsafe 产物段用本地元素位次（`tag:nth-child(pos)`、pos＝
+        // 1-based 元素序——mock 与 engine 物化 children 同序，p0=1/hostX=2 探针
+        // 实证；末段 `:nth-child(` 形同 k197 viewSel 语法，part05 safelist 末段
+        // 正则直接取 tag 免 `_zwTagFast` live-doc 读——r4 探针 id 形 safelist 误杀
+        // 实证不走）。#6 形产出 `'#container > div:nth-child(1)'`。纯位次全链
+        //（r6 初版）依赖 html/body 段 mock 位次＝engine 位次的域差脆面，弃。
+        // 锚门＝climb 命中印记祖先（或达 document）才改派（detached 树保持轻量根
+        // 零变化）；SR 边界（影树内宿主）不属本臂。
+        // v2 收窄门（battery v1 GATE-FAIL 归因，NEW-F=2563，judge/wc.* 面集）：
+        // 改派臂仅 **closed** 模式生效——open/modeless 保持轻量根（R179 同构）零变化。
+        // v1 全模式改派过捕 open 域：reference-target/property-reflection-
+        // imperative-setup 2537F（open 影内 setup 查影内元素得 null→innerHTML
+        // 抛，leg-post-wc 判据消息恒 `Cannot set properties of null (setting
+        // 'innerHTML')`，PRE 2700P/0F→POST 0P/2537F）＋ownerdocument-001/002
+        // 与 test-005 24F（shadow-tree 元素 ownerDocument 身份翻转）＋
+        // declarative-shadow-dom-opt-in 2F；caret 页 closed 治愈链不受影响
+        //（sd GONE-F=1 即 caret closed 脸治愈，TARGET 14P/0F）。
+        var _k521closed = !!(init && init.mode === 'closed');
+        var _k521segs = [];
+        var _k521anchored = false;
+        var _k521cur = this;
+        for (var _k521g = 0; _k521cur && _k521g < 64; _k521g++) {
+          var _k521mir = null;
+          try {
+            var _k521mv = _k521cur.__zwSelector;
+            if (typeof _k521mv === 'string' && _k521mv) _k521mir = _k521mv;
+          } catch (_eK521mr) {}
+          if (_k521mir) {
+            _k521segs.unshift(_k521mir);
+            _k521anchored = true;
+            break;
+          }
+          var _k521tag = '';
+          try {
+            _k521tag = String(_k521cur.localName || _k521cur.nodeName || '').toLowerCase();
+          } catch (_eK521tg) { break; }
+          if (!_k521tag) break;
+          var _k521pn = null;
+          try { _k521pn = _k521cur.parentNode; } catch (_eK521pn) { break; }
+          var _k521pos = 1;
+          if (_k521pn) {
+            try {
+              var _k521kids = _k521pn.childNodes;
+              var _k521els = 0;
+              for (var _k521i = 0; _k521i < _k521kids.length; _k521i++) {
+                if (_k521kids[_k521i] === _k521cur) break;
+                var _k521kd = _k521kids[_k521i];
+                if (_k521kd && _k521kd.nodeType === 1) _k521els++;
+              }
+              _k521pos = _k521els + 1;
+            } catch (_eK521cn) {}
+          }
+          _k521segs.unshift(_k521tag + ':nth-child(' + _k521pos + ')');
+          if (!_k521pn) break; // detached 树不锚定，保持轻量根零变化
+          if (_k521pn.nodeType === 9 || _k521pn === globalThis.document) {
+            _k521anchored = true;
+            break;
+          }
+          if (_k521pn.nodeType !== 1) break; // SR 边界/fragment 不在本臂
+          _k521cur = _k521pn;
+        }
+        if (_k521closed && _k521anchored && _k521segs.length && typeof _attachShadow === 'function') {
+          var _k521sel = _k521segs.join(' > ');
+          var _k521stamped = false;
+          try { _k521stamped = !!this.__zwK520bShadow; } catch (_eK521st) {}
+          if (_k521stamped) {
+            // 同元素二次 attach（spec：命令式根恒 NotSupportedError）——走标准
+            // sel 键面交注册表抛，不重试（探针 r5 双挂形）。
+            return _attachShadow(_k521sel, null, init, this);
+          }
+          try { this.__zwK520bShadow = 1; } catch (_eK521sm) {}
+          var _k521sr = null;
+          try {
+            _k521sr = _attachShadow(_k521sel, null, init, this);
+          } catch (_eK521ah) {
+            // 位置键碰撞（不同元素先后占同位——container.setHTMLUnsafe 换代产物，
+            // r5 探针 T4 host3 形）：注册表键＝_elKey(sel,handle) 纯位置串无代际，
+            // 误抛 NotSupportedError（真 DOM 对换代 host3 应成功）。换**逐元素
+            // token handle** 重试：key 变 '@k520b-n' 独一无二且代际感知；wire 与
+            // safelist/tag 仍走 sel（part05 `if (sel)` 分支，token 不入引擎）。
+            // token 未入 _nsHandles → namespace/safelist 判定同 null 臂。
+            var _k521msg = '';
+            try { _k521msg = String(_eK521ah && _eK521ah.message || ''); } catch (_eK521ms) {}
+            if (_k521msg.indexOf('already hosts a shadow tree') < 0) throw _eK521ah;
+            var _k521tok = 'k520b-' + ((globalThis.__zk520bSeq = (globalThis.__zk520bSeq || 0) + 1));
+            _k521sr = _attachShadow(_k521sel, _k521tok, init, this);
+          }
+          // 刀k520b 身份双桥：宿主 mock 直引用经 meta.hostMock（part04 host trap
+          // 回执——sr.host===宿主 spec 语义与 caret `srs[i].host===el` 门对齐；
+          // `_makeProxy(hostSel, null)` 产物是与 light mock 域无身份交的 sel 键
+          // wrapper，T5 三域失配实证）＋宿主→SR WeakMap（part06 k518 树遍历下钻
+          // 臂——bare mock 无 `__zwSelector`/`__zwHandle` 印记（D7 实证），
+          // `__zw_shadow_root_of` 的 `_elKey` 反查必 miss）。
+          try {
+            if (_k521sr && typeof WeakMap === 'function') {
+              globalThis.__zwK520bHostSR = globalThis.__zwK520bHostSR || new WeakMap();
+              if (globalThis.__zwK520bHostSR) globalThis.__zwK520bHostSR.set(this, _k521sr);
+            }
+          } catch (_eK521wm) {}
+          return _k521sr;
+        }
         // WC-M3 切片 7（spec attach a shadow root step 1）：host namespace 非 HTML →
         // NotSupportedError（轻量路径宿主经 namespaceURI 读；无该属性/null/'' 回落
         // HTML ns——sel 世界 proxy 的 namespaceURI 可为空串，非真 null ns 印记）。

@@ -12203,7 +12203,11 @@
   //（`__zw_create_document_fragment`）建 root——appendChild/innerHTML/childNodes 经 fragment 机制工作；
   // shadow 内容**不渲染**（渲染管线走 flat dom_html，不遍历 shadow 树——fidelity defer，同 detached fragment）。
   // 返 ShadowRoot proxy（nodeType 11 / nodeName '#shadow-root' / host / mode，经 _shadowHandles 标识）。
-  function _attachShadow(sel, handle, init) {
+  // 刀k520b：可选第 4 参 hostMock——命令式 sel 形注册（setHTMLUnsafe 产物宿主）
+  // 的宿主 JS 对象直引用，入 meta 供 part04 host trap 回执（sr.host 返宿主本体，
+  // 替代与 light mock 域无身份交的 `_makeProxy(hostSel, hostHandle)` sel 键
+  // wrapper）。既有调用面（k197/R179/声明式转登）不传 → null → 零行为变化。
+  function _attachShadow(sel, handle, init, hostMock) {
     var key = _elKey(sel, handle);
     // s173：声明式根缺登记时先 consult 镜像——已物化 host 的二次 attach 须在此
     // NotSupportedError 拦截（engine attach_shadow 对已挂根 Err 会整批 apply 报错）。
@@ -12366,7 +12370,7 @@
     // engine attach_shadow wire 暂不携带，engine 树 getHTML/序列化回写面后续切片。
     // https://dom.spec.whatwg.org/#dictdef-shadowrootinit
     var _rtInit = (init.referenceTarget == null) ? null : String(init.referenceTarget);
-    _shadowHandleMeta[rootHandle] = { hostSel: sel, hostHandle: handle, mode: mode, slotAssignment: slotAssignment,
+    _shadowHandleMeta[rootHandle] = { hostSel: sel, hostHandle: handle, hostMock: hostMock || null, mode: mode, slotAssignment: slotAssignment,
       delegatesFocus: delegatesFocus, clonable: clonable180, serializable: serializable180,
       referenceTarget: _rtInit,
       // 刀117b（spec attach a shadow root 步「attached internals 非空时置 available-to-

@@ -5029,6 +5029,14 @@
         // ShadowRoot 专用属性（R2926）：host = 宿主元素 proxy；mode = 'open'/'closed'。
         if (isShadow && prop === 'host') {
           var _sm = _shadowHandleMeta[handle];
+          // 刀k520b：命令式 sel 形注册（setHTMLUnsafe 产物宿主）经 meta.hostMock
+          // 回执宿主 JS 对象本体——`_makeProxy(hostSel, null)` 产物是与 light mock
+          // 域无身份交的 sel 键 wrapper（探针 T5 三域失配实证），caret 域
+          // `srs[i].host===el` 门、efp retarget 的 SR→host 跳与 spec sr.host===
+          // 宿主语义都断。hostMock 仅由刀k520b 改派臂写入，既有注册面 meta 无
+          // 此键 → 零行为变化。
+          // https://dom.spec.whatwg.org/#dom-shadowroot-host
+          if (_sm && _sm.hostMock) return _sm.hostMock;
           return _sm ? _makeProxy(_sm.hostSel, _sm.hostHandle) : null;
         }
         if (isShadow && prop === 'mode') {

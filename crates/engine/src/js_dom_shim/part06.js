@@ -31055,6 +31055,13 @@
     var sr = null;
     try { sr = (typeof globalThis.__zw_shadow_root_of === 'function') ? globalThis.__zw_shadow_root_of(el) : null; } catch (_e518s) {}
     if (!sr) { try { sr = el.shadowRoot || null; } catch (_e518sr2) {} }
+    // 刀k520b：sel 形改派注册（setHTMLUnsafe 产物宿主——bare mock 无
+    // `__zwSelector`/`__zwHandle` 印记，`__zw_shadow_root_of` 的 `_elKey` 反查
+    // 两域皆 miss）经宿主→SR WeakMap 直查补臂。仅刀k520b 改派臂写入该表，
+    // 既有注册面零进入 → 既有 efp 行为零变化。
+    if (!sr && globalThis.__zwK520bHostSR) {
+      try { sr = globalThis.__zwK520bHostSR.get(el) || null; } catch (_eK520bwm) {}
+    }
     if (sr && sr !== el) _zwEfp518Walk(sr, out, texts, depth + 1);
     try {
       // r4：childNodes 遍历（children 元素 only 漏 text）——元素递归＋非空白
