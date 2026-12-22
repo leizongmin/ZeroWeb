@@ -1,5 +1,28 @@
 # DOM 与 Shadow DOM控制面
 
+**2026-12-22 13:xx · 刀k511 template-for region end 配对栈式化——mc 四族 48 脸
+治愈零回归（engine 06996371e 已推）**：DPU `<?end>` 配对语义 spec 定谳三句（WICG
+declarative-partial-updates：`<?end>` 关最近 open `<?start>` 不看名；`<?end>` 无
+name 属性、语料 `<?end name="a">` 的 name 被忽略；start 匹配下一个未配对 `<?end>`
+兄弟或父元素闭合，unclosed 延伸）。刀面两处：D1 part15c-dpu.js `_dpuFindTarget`
+region end 界定改栈式（`_k511depth`：start 形任何名压栈、end 关栈顶、depth-0 即
+配对界；活 PI＋降级 comment 双通道）；D2 part15-positional.js `k438FindMarkerS`
+同款（`_k511dep`，stream 面仅活 PI）；单层与旧线性首扫逐点重合，unclosed 延伸臂
+不变。判读（scripts/k511-battery.sh 六腿双臂对拍＋mc 单页）：mc GONE=48 NEW=0
+（armA 326/88/0 census 基线逐位复现→armB 374/40/0）；tf 宽域电池 GONEF=48
+NEWF=0、pages 99/99＋判定行 1668/1668 逐位、Timeout 页集恒等（T=2 同页）；正交域
+trusted-types／dom/ranges NEW=0。GONE 48＝四族×5 通道×3 变体 45＋四族 stream
+1chunk 3（k508 已治 206 脸两臂同绿不显影自洽）。电池 r1 abort 双雷（双 worktree
+语料 readdir 序不同→页预算截断分叉；cp freeze 撞在跑 bin ETXTBSY）已归档，r2 修正
+＝两臂统一语料场＋页集 multiset 恒等门＋mc 页存在门。tt/rng「A 残 B 全」红利
+2842 行全 A-only（净 HEAD 流面 close 终局 abort 令重页断言中断、D2 栈式化转
+「已收口」页活展开全；与 k508-r2 挂账 14 行同族域，k508-r2 落库后红利面收敛即
+机制验证探针），rng 两臂形制错位对拍无效由门拦截，域零涉不阻塞收账。残池挂账
+k513：only-start 18 脸 spec 正文未覆盖（需 Chromium prototype 取证）＋stream
+孤儿 14＋Unclosed-s&e 2＋四族 stream 2/4chunk 6。字节绑定：落库 blob md5
+p15c=43a0ef62/p15p=94cc3e0d 与发射判读锚逐字节相同。证据
+evidence/k511-battery/battery-summary.md（r1 双雷 aborted-r1/RATIONALE.md）。
+
 **2026-12-22 12:4x · 刀k510 domxpath 残池 10F 三脸全收——10F→0F 零回归**：脸1 evaluate
 scalar 请求 node-set 型缺 TypeError 门（6F）；脸2 XML 命名空间记账四层根因（tokenizer
 前缀声明不消费＋converter 剥 qualified name＋attr 合成无 in-scope 上溯＋fn 库
