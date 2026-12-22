@@ -133,6 +133,19 @@ fetch_raw "xhr/idlharness.any.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 fetch_raw "websockets/idlharness.any.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 goals_fetch_idlharness fetch referrer-policy html dom url streams xhr websockets
 
+# 共享 /common/ 依赖：url-constructor/url-setters/a-element 依赖 subset-tests-by-key.js，
+# fetch/streams/xhr/websockets 大量用例依赖 utils.js 与 get-host-info.sub.js；
+# 此前 CI 干净 checkout 缺失这些文件导致 url/ 单域掉 3,612 个已通过子测试。
+for _cf in \
+  "common/subset-tests-by-key.js" \
+  "common/subset-tests.js" \
+  "common/utils.js" \
+  "common/get-host-info.sub.js" \
+  "common/gc.js" \
+  "common/sab.js"; do
+  fetch_raw "${_cf}" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+done
+
 goals_fetch_all
 goals_inventory
 goals_next_steps "${GOAL}"

@@ -285,10 +285,12 @@ _VARIANT_RULES = [
 
 
 def variant_candidates(path: str) -> list[str]:
+    base, sep, query = path.partition("?")
+    q = f"?{query}" if sep else ""
     for suffix, variants in _VARIANT_RULES:
-        if path.endswith(suffix):
-            stem = path[: -len(suffix)]
-            return [stem + variant for variant in variants]
+        if base.endswith(suffix):
+            stem = base[: -len(suffix)]
+            return [stem + variant + q for variant in variants]
     return []
 
 
@@ -829,11 +831,15 @@ def resolve_to_universe(
     for candidate in variant_candidates(name):
         if candidate in universe:
             return candidate
+    if name in universe:
+        return name
     if sliced_index:
         for candidate in variant_candidates(name):
             if candidate in sliced_index:
                 return candidate
-    return name if name in universe else None
+        if name in sliced_index:
+            return name
+    return None
 
 
 def build_sliced_totals(summaries: dict[str, dict]) -> dict[str, dict]:
@@ -1696,6 +1702,21 @@ def run_self_test() -> None:
             "goals/lib.sh": "04067ce9c7c2165e71ad7d0dde10a4c5cb394a83",
         }, rows
 
+    assert variant_candidates("/dom/idlharness.window.js?exclude=Node") == [
+        "/dom/idlharness.window.html?exclude=Node",
+    ]
+    assert variant_candidates("/IndexedDB/structured-clone.any.js?1-20") == [
+        "/IndexedDB/structured-clone.any.html?1-20",
+        "/IndexedDB/structured-clone.any.worker.html?1-20",
+    ]
+    assert variant_candidates("/IndexedDB/structured-clone.any.worker.js?1-20") == [
+        "/IndexedDB/structured-clone.any.worker.html?1-20",
+    ]
+    assert resolve_to_universe(
+        "/url/a-element.html",
+        {"/url/a-element.html?include=file": 100},
+        {"/url/a-element.html": {"paths": ["/url/a-element.html?include=file"], "total": 100}},
+    ) == "/url/a-element.html"
     print("self-test: 全部通过")
 
 

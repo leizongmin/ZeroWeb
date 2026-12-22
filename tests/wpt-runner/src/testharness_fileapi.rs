@@ -70,9 +70,6 @@ pub(crate) fn fileapi_case_skipped(relative: &str, source: &str) -> bool {
         || source.contains("window.open")
         || source.contains("new Worker(")
         || source.contains("importScripts(")
-        || source.contains("ReadableStream")
-        || source.contains("getReader(")
-        || source.contains("pipeTo(")
         || source.contains(".py")
 }
 
@@ -105,15 +102,22 @@ pub fn run_fileapi_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, 
             }
             let file_name = entry.file_name().to_string_lossy().to_string();
             let is_html = file_name.ends_with(".html");
-            // .window.js 与 .any.js 同为 window 变体形态（webstorage 通道先例——
-            // any_js_window_wrapper 内联执行，META script 依赖自动解析）。
+            // .window.js 与 .any.js 走 window 变体；.any.js 额外按 dedicated_worker_variant
+            // 跑 .any.worker.js 腿，standalone .worker.js 同样走 dedicated worker 通道。
             let is_window_js = file_name.ends_with(".window.js");
             let is_any_js = file_name.ends_with(".any.js");
-            if !is_html && !is_window_js && !is_any_js {
+            let is_worker_js = file_name.ends_with(".worker.js") && !file_name.ends_with(".any.worker.js");
+            if !is_html && !is_window_js && !is_any_js && !is_worker_js {
                 continue;
             }
             let relative = format!("{subdir}/{file_name}");
-            if filter.is_some_and(|filter| !relative.contains(filter)) {
+            let worker_relative =
+                is_any_js.then(|| format!("{subdir}/{}", file_name.replace(".any.js", ".any.worker.js")));
+            let run_primary = filter.is_none_or(|f| relative.contains(f));
+            let run_worker = worker_relative
+                .as_deref()
+                .is_some_and(|w| filter.is_none_or(|f| w.contains(f)));
+            if !run_primary && !run_worker {
                 continue;
             }
             let Ok(source) = read_corpus_to_string(&path) else {
@@ -122,19 +126,40 @@ pub fn run_fileapi_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, 
             if fileapi_case_skipped(&relative, &source) {
                 continue;
             }
-            let results = if is_html {
-                run_testharness_html_inner(
+            if run_primary {
+                let results = if is_html {
+                    run_testharness_html_inner(
+                        wpt_root,
+                        &relative,
+                        &source,
+                        &harness_source,
+                        &[],
+                        corpus_case_timeout(),
+                    )
+                } else if is_worker_js {
+                    crate::testharness_workers::run_any_js_dedicated_case_as(
+                        wpt_root,
+                        &relative,
+                        &relative,
+                        &harness_source,
+                    )
+                } else {
+                    run_any_js_window_case(wpt_root, &relative, &source, &harness_source)
+                };
+                cases.push((relative.clone(), results));
+            }
+            if let Some(worker_key) = worker_relative
+                && run_worker
+                && crate::testharness_workers::dedicated_worker_variant(&source)
+            {
+                let results = crate::testharness_workers::run_any_js_dedicated_case_as(
                     wpt_root,
-                    &relative,
-                    &source,
+                    &worker_key,
+                    &worker_key,
                     &harness_source,
-                    &[],
-                    corpus_case_timeout(),
-                )
-            } else {
-                run_any_js_window_case(wpt_root, &relative, &source, &harness_source)
-            };
-            cases.push((relative, results));
+                );
+                cases.push((worker_key, results));
+            }
         }
     }
     cases.sort_by(|a, b| a.0.cmp(&b.0));

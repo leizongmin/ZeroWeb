@@ -355,18 +355,32 @@ shards:
   # time_limit 为 per-suite 限时：本地单进程实测最大 grid 169s，
   # ×2 系数 + 余量取 3600 覆盖全部（耗时只按实跑计）。
   - name: css-face-a
+    # 2026-12-22 止血拆片：原 css-face-a 将 script_timeout=600000 施加于全部 6 套件
+    # （仅 css-color 的 color-computed-hsl 需要 600s），导致 selectors 慢页按 600s
+    # 计费在 run 50803123084 撞 3600s 硬顶被杀、selectors 整域归零（0/6,371）。
+    # 拆出 css-color（独享 script_timeout=600000，CI ~8min）与 css-selectors（缺省
+    # script_timeout，独立预算），css-face-a 保留其余 4 套件并用缺省 script_timeout。
     suites: >-
-      css-values selectors css-color css-align css-sizing
-      css-transforms
+      css-values css-align css-sizing css-transforms
     fetch: "fetch-wpt-css-testharness-a"
     fetch_scripts: ""
-    # 2026-12-19 止血提额（DC-3 周账 12-15→12-18 预算翻转）：color-computed-hsl
-    # 单页本地 HEAD 实测 3,753P/~190s 墙钟（90s 缺省恒截断，周差 −448 即两周
-    # 都在截）——CI 机器 +17~53% 慢投影 222~291s，300s 余量不足，取 600s
-    # （mb-decode/form-encode 同款；预算只按实际页耗时消费，无空转成本）。
+    time_limit: 3600
+    job_timeout: 180
+  - name: css-color
+    suites: "css-color"
+    fetch: "fetch-wpt-css-testharness-a"
+    fetch_scripts: ""
+    # color-computed-hsl 单页本地实测 3,753P/~190s 墙钟，CI 波动需 600s 预算；
+    # 独享分片避免 600s 放大其他 CSS 套件的慢页耗时（CI 实测 ~8min）。
     script_timeout: 600000
     time_limit: 3600
-    job_timeout: 210
+    job_timeout: 120
+  - name: css-selectors
+    suites: "selectors"
+    fetch: "fetch-wpt-css-testharness-a"
+    fetch_scripts: ""
+    time_limit: 3600
+    job_timeout: 120
   - name: css-face-b
     suites: >-
       css-typed-om css-fonts css-shapes css-anchor-position

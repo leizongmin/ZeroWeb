@@ -32,7 +32,11 @@ GOAL="fileapi-compat"
 DIRS=( "FileAPI" "FileAPI/url/resources" "FileAPI/BlobURL/resources" )
 
 GOAL_PULL_ANY_JS=1
+GOAL_PULL_WORKER_JS=1
 goals_fetch_all
+for _cf in "common/utils.js" "common/get-host-info.sub.js" "common/subset-tests.js" "common/gc.js"; do
+  fetch_raw "${_cf}" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+done
 fetch_raw "FileAPI/idlharness.any.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 goals_fetch_idlharness FileAPI dom html url
 goals_inventory
