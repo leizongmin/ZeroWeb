@@ -1,8 +1,8 @@
 // Matcher nth/has/container/supports 扩展测试
 use super::super::*;
 use zero_css_parser::ast::{
-    AttrCaseModifier, AttributeMatcher, AttributeSelector, ComplexSelector, CompoundSelector, NthPattern,
-    PseudoClassSelector, Selector, SubclassSelector, TypeSelector,
+    AttrCaseModifier, AttrNamespace, AttributeMatcher, AttributeSelector, ComplexSelector, CompoundSelector,
+    NthPattern, PseudoClassSelector, Selector, SubclassSelector, TypeSelector,
 };
 use zero_dom::Document;
 
@@ -398,6 +398,7 @@ fn test_attribute_exact_match() {
                 CompoundSelector {
                     type_selector: Some(TypeSelector::Tag("input".to_string())),
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "type".to_string(),
                         matcher: AttributeMatcher::Exact("text".to_string()),
                         case: AttrCaseModifier::Default,
@@ -424,6 +425,7 @@ fn test_attribute_exists() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "data-test".to_string(),
                         matcher: AttributeMatcher::Exists,
                         case: AttrCaseModifier::Default,
@@ -450,6 +452,7 @@ fn test_attribute_no_match() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "id".to_string(),
                         matcher: AttributeMatcher::Exists,
                         case: AttrCaseModifier::Default,

@@ -17,10 +17,10 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use zero_css_parser::ast::{
-    AttrCaseModifier, AttributeMatcher, AttributeSelector, Combinator, ComplexSelector, CompoundSelector,
-    PseudoClassSelector, Selector, SubclassSelector, TypeSelector,
+    AttrCaseModifier, AttrNamespace, AttributeMatcher, AttributeSelector, Combinator, ComplexSelector,
+    CompoundSelector, PseudoClassSelector, Selector, SubclassSelector, TypeSelector,
 };
-use zero_dom::{Document, NodeId, NodeKind};
+use zero_dom::{AttrNsScope, Document, NodeId, NodeKind};
 
 // ── 祖先链键摘要预过滤（P-g2b）─────────────────────────────────────────
 // 真站形态（g18 诊断，github.com 快照 525KB html + 3.4MB 外部 CSS）：每次样式
@@ -354,9 +354,26 @@ fn matches_class(doc: &Document, element: NodeId, cls: &str) -> bool {
 /// 检查属性选择器是否匹配。
 fn matches_attribute(doc: &Document, element: NodeId, attr: &AttributeSelector) -> bool {
     // P11：零拷贝属性读取 + 零分配比较（每元素×候选选择器高频路径）。
-    let value = match doc.get_attribute_str(element, &attr.name) {
-        Some(v) => v,
-        None => return false,
+    // k38393：ns 显式前缀形（CSS Namespaces §css-attr-selectors）经 dom
+    // AttrNsScope 单点查找；`Bare` 旧形限定名查找语义不变（any-ns 缺省语义
+    // FIXME 挂账）。
+    let value = match &attr.namespace {
+        AttrNamespace::Bare => match doc.get_attribute_str(element, &attr.name) {
+            Some(v) => v,
+            None => return false,
+        },
+        AttrNamespace::AnyNs => match doc.get_attribute_ns(element, &attr.name, AttrNsScope::AnyNs) {
+            Some(v) => v,
+            None => return false,
+        },
+        AttrNamespace::NoNs => match doc.get_attribute_ns(element, &attr.name, AttrNsScope::NoNs) {
+            Some(v) => v,
+            None => return false,
+        },
+        AttrNamespace::Url(u) => match doc.get_attribute_ns(element, &attr.name, AttrNsScope::Url(u)) {
+            Some(v) => v,
+            None => return false,
+        },
     };
 
     // CSS Selectors Level 4 §6.3：大小写修饰符三态。

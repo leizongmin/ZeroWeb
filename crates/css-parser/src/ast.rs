@@ -501,11 +501,30 @@ pub enum AttrCaseModifier {
     Insensitive,
 }
 
+/// 属性选择器命名空间前缀形态（CSS Namespaces §css-attr-selectors；类型选择器
+/// R3757 [`TypeSelector::Namespaced`] 同构——前缀在解析期经样式表 `@namespace`
+/// 声明表解析为 URL，未注册前缀使整条选择器非法）。
+/// <https://www.w3.org/TR/css-namespaces/#css-attr-selectors>
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttrNamespace {
+    /// `[attr]` 无前缀——既有限定名查找语义不变（Selectors 4 any-ns 缺省语义
+    /// FIXME 挂账，改动面收敛显式前缀形，k38393）。
+    Bare,
+    /// `*|attr` 显式任意命名空间（按 **local name** 对任意 ns 属性命中）。
+    AnyNs,
+    /// `|attr` 显式无命名空间（null namespace——仅命中无 ns 声明的属性）。
+    NoNs,
+    /// `prefix|attr` 已注册前缀——`@namespace` 解析出的命名空间 URL。
+    Url(String),
+}
+
 /// 属性选择器。
 #[derive(Debug, Clone)]
 pub struct AttributeSelector {
-    /// 属性名。
+    /// 属性名（ns 前缀剥离后的 local name）。
     pub name: String,
+    /// 命名空间前缀形态。
+    pub namespace: AttrNamespace,
     /// 匹配操作。
     pub matcher: AttributeMatcher,
     /// Selectors Level 4 大小写修饰符（缺省 / `i` / `s`）。

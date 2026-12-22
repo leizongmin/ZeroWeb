@@ -21,4 +21,5 @@ mod tests_6_document;
 mod tests_7_parser;
 mod tests_8_coverage;
 mod tests_9_query_coverage;
+mod tests_k38393_attr_ns;
 mod tests_range;

@@ -1,8 +1,8 @@
 // Test file split from matcher.rs — core selector matching tests
 use super::super::*;
 use zero_css_parser::ast::{
-    AttrCaseModifier, AttributeMatcher, AttributeSelector, Combinator, ComplexSelector, CompoundSelector, NthPattern,
-    PseudoClassSelector, Selector, SubclassSelector, TypeSelector,
+    AttrCaseModifier, AttrNamespace, AttributeMatcher, AttributeSelector, Combinator, ComplexSelector,
+    CompoundSelector, NthPattern, PseudoClassSelector, Selector, SubclassSelector, TypeSelector,
 };
 use zero_dom::Document;
 
@@ -208,6 +208,7 @@ fn test_matches_attribute_selector() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "id".to_string(),
                         matcher: AttributeMatcher::Exists,
                         case: AttrCaseModifier::Default,
@@ -226,6 +227,7 @@ fn test_matches_attribute_selector() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "id".to_string(),
                         matcher: AttributeMatcher::Exact("main".to_string()),
                         case: AttrCaseModifier::Default,
@@ -246,6 +248,7 @@ fn attr_selector(name: &str, matcher: AttributeMatcher) -> Selector {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: name.to_string(),
                         matcher,
                         case: AttrCaseModifier::Default,
@@ -316,6 +319,7 @@ fn attr_selector_ci(name: &str, matcher: AttributeMatcher) -> Selector {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: name.to_string(),
                         matcher,
                         case: AttrCaseModifier::Insensitive,
@@ -375,6 +379,7 @@ fn attr_selector_cs(name: &str, matcher: AttributeMatcher) -> Selector {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: name.to_string(),
                         matcher,
                         case: AttrCaseModifier::Sensitive,
@@ -463,6 +468,7 @@ fn test_matches_attribute_legacy_ci_html_namespace_only() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "type".to_string(),
                         matcher: AttributeMatcher::Exact("foo".to_string()),
                         case: AttrCaseModifier::Default,
@@ -490,6 +496,7 @@ fn test_matches_attribute_legacy_ci_html_namespace_only() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "type".to_string(),
                         matcher: AttributeMatcher::Exact("FOO".to_string()),
                         case: AttrCaseModifier::Default,

@@ -2,8 +2,8 @@
 use super::super::*;
 use super::core::*;
 use zero_css_parser::ast::{
-    AttrCaseModifier, AttributeMatcher, AttributeSelector, Combinator, ComplexSelector, CompoundSelector,
-    PseudoClassSelector, Selector, SubclassSelector, TypeSelector,
+    AttrCaseModifier, AttrNamespace, AttributeMatcher, AttributeSelector, Combinator, ComplexSelector,
+    CompoundSelector, PseudoClassSelector, Selector, SubclassSelector, TypeSelector,
 };
 use zero_dom::Document;
 
@@ -534,6 +534,7 @@ fn test_attribute_includes_match() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "class".to_string(),
                         matcher: AttributeMatcher::Includes("bar".to_string()),
                         case: AttrCaseModifier::Default,

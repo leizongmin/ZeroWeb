@@ -8,7 +8,7 @@ use super::super::*;
 use super::helpers::*;
 use crate::matcher::matches_selector;
 use zero_css_parser::ast::{
-    AttrCaseModifier, AttributeMatcher, AttributeSelector, Combinator, CompoundSelector, NthPattern,
+    AttrCaseModifier, AttrNamespace, AttributeMatcher, AttributeSelector, Combinator, CompoundSelector, NthPattern,
     PseudoClassSelector, Selector, SubclassSelector, TypeSelector,
 };
 
@@ -408,6 +408,7 @@ fn test_attribute_exists_match() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "id".to_string(),
                         matcher: AttributeMatcher::Exists,
                         case: AttrCaseModifier::Default,
@@ -429,6 +430,7 @@ fn test_attribute_exact_match() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "id".to_string(),
                         matcher: AttributeMatcher::Exact("main".to_string()),
                         case: AttrCaseModifier::Default,
@@ -451,6 +453,7 @@ fn test_attribute_includes_match() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "class".to_string(),
                         matcher: AttributeMatcher::Includes("text".to_string()),
                         case: AttrCaseModifier::Default,

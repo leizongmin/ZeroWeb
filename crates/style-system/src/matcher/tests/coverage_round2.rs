@@ -2,9 +2,9 @@
 
 use super::super::*;
 use zero_css_parser::ast::{
-    AttrCaseModifier, AttributeMatcher, AttributeSelector, Combinator, ComplexSelector, CompoundSelector,
-    ContainerCondition, ContainerRule, ContainerSizeCondition, Declaration, LayerRule, NthPattern, PseudoClassSelector,
-    PseudoElementSelector, Rule, Selector, StyleRule, SubclassSelector, TypeSelector,
+    AttrCaseModifier, AttrNamespace, AttributeMatcher, AttributeSelector, Combinator, ComplexSelector,
+    CompoundSelector, ContainerCondition, ContainerRule, ContainerSizeCondition, Declaration, LayerRule, NthPattern,
+    PseudoClassSelector, PseudoElementSelector, Rule, Selector, StyleRule, SubclassSelector, TypeSelector,
 };
 use zero_css_parser::media_query::{
     MediaContext, MediaType, PointerValue, PrefersColorSchemeValue, ReducedMotionValue,
@@ -1280,6 +1280,7 @@ fn test_attribute_selector_missing_attr() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "data-missing".to_string(),
                         matcher: AttributeMatcher::Exists,
                         case: AttrCaseModifier::Default,

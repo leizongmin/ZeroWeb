@@ -1,9 +1,9 @@
 // 覆盖率提升测试 — matcher/mod.rs 中未覆盖的分支
 use super::super::*;
 use zero_css_parser::ast::{
-    AttrCaseModifier, AttributeMatcher, AttributeSelector, Combinator, ComplexSelector, CompoundSelector,
-    ContainerCondition, ContainerRule, ContainerSizeCondition, NthPattern, PseudoClassSelector, PseudoElementSelector,
-    Selector, SubclassSelector, SupportsCondition, TypeSelector,
+    AttrCaseModifier, AttrNamespace, AttributeMatcher, AttributeSelector, Combinator, ComplexSelector,
+    CompoundSelector, ContainerCondition, ContainerRule, ContainerSizeCondition, NthPattern, PseudoClassSelector,
+    PseudoElementSelector, Selector, SubclassSelector, SupportsCondition, TypeSelector,
 };
 use zero_css_parser::media_query::{
     MediaContext, MediaType, PointerValue, PrefersColorSchemeValue, ReducedMotionValue,
@@ -841,6 +841,7 @@ fn test_attribute_dash_match() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "lang".to_string(),
                         matcher: AttributeMatcher::DashMatch("en".to_string()),
                         case: AttrCaseModifier::Default,
@@ -874,6 +875,7 @@ fn test_attribute_value_html_legacy_ci_list() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "lang".to_string(),
                         matcher,
                         case: AttrCaseModifier::Default,
@@ -906,6 +908,7 @@ fn test_attribute_value_html_legacy_ci_list() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "title".to_string(),
                         matcher,
                         case: AttrCaseModifier::Default,
@@ -937,6 +940,7 @@ fn test_attribute_prefix_match() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "data-x".to_string(),
                         matcher: AttributeMatcher::Prefix("hello".to_string()),
                         case: AttrCaseModifier::Default,
@@ -961,6 +965,7 @@ fn test_attribute_suffix_match() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "href".to_string(),
                         matcher: AttributeMatcher::Suffix(".html".to_string()),
                         case: AttrCaseModifier::Default,
@@ -985,6 +990,7 @@ fn test_attribute_substring_match() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "title".to_string(),
                         matcher: AttributeMatcher::Substring("lo wo".to_string()),
                         case: AttrCaseModifier::Default,

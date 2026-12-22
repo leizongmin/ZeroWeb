@@ -230,6 +230,7 @@ fn test_specificity_attribute() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "type".to_string(),
                         matcher: AttributeMatcher::Exact("text".to_string()),
                         case: AttrCaseModifier::Default,

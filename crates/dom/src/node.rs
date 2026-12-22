@@ -80,6 +80,19 @@ pub struct DocumentData {
 
 // ── ElementData ─────────────────────────────────────────────────────
 
+/// ns 感知属性查找范围（k38393，CSS Namespaces §css-attr-selectors 属性选择器
+/// 匹配面——css-parser `AttrNamespace` 显式前缀形经 style-system mapper 映射到此
+/// 单点枚举；dom 保持 css 类型无关）。生命周期参数借住查询侧 ns URL，零拷贝。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttrNsScope<'a> {
+    /// `*|attr`——按 local name 对任意 ns 命中。
+    AnyNs,
+    /// `|attr`——仅 null namespace。
+    NoNs,
+    /// `prefix|attr` 解析形——命名空间 URL 相等。
+    Url(&'a str),
+}
+
 /// 元素节点数据。
 #[derive(Debug, Clone)]
 pub struct ElementData {
@@ -298,6 +311,25 @@ impl ElementData {
         self.attributes
             .iter()
             .any(|a| any_ns_local_eq(a.name.local.as_ref(), &name))
+    }
+
+    /// ns 感知零拷贝属性查找（k38393，CSS Namespaces §css-attr-selectors 属性选择器
+    /// 匹配面——style-system matcher 经此单点分派，避免逐 crate 重复 attr 遍历）。
+    /// `AnyNs` 同 [`Self::get_attribute_any_ns`] 语义；`NoNs` 仅 null namespace
+    ///（HTML 解析属性与 `setAttributeNS("", …)`——[`Self::set_attribute`] 存储形
+    /// `Namespace::from("")`）；`Url(u)` 要求命名空间 URL 相等。local 比对沿用
+    /// [`Self::attr_name_effective`]（HTML 查询名 ASCII 小写）＋[`any_ns_local_eq`]
+    /// guard 域拆分。
+    pub fn get_attribute_ns<'a>(&self, name: &str, scope: AttrNsScope<'a>) -> Option<&str> {
+        let name = self.attr_name_effective(name);
+        self.attributes
+            .iter()
+            .find(|a| match scope {
+                AttrNsScope::AnyNs => any_ns_local_eq(a.name.local.as_ref(), &name),
+                AttrNsScope::NoNs => a.name.ns.is_empty() && any_ns_local_eq(a.name.local.as_ref(), &name),
+                AttrNsScope::Url(u) => &*a.name.ns == u && any_ns_local_eq(a.name.local.as_ref(), &name),
+            })
+            .map(|a| &*a.value)
     }
 
     /// 获取所有属性名。

@@ -1,8 +1,9 @@
 // Matcher module - uncovered paths test
 use super::super::*;
 use zero_css_parser::ast::{
-    AttrCaseModifier, AttributeMatcher, AttributeSelector, Combinator, ComplexSelector, CompoundSelector,
-    ContainerRule, ContainerSizeCondition, NthPattern, PseudoClassSelector, Selector, SubclassSelector, TypeSelector,
+    AttrCaseModifier, AttrNamespace, AttributeMatcher, AttributeSelector, Combinator, ComplexSelector,
+    CompoundSelector, ContainerRule, ContainerSizeCondition, NthPattern, PseudoClassSelector, Selector,
+    SubclassSelector, TypeSelector,
 };
 use zero_css_parser::media_query::{
     MediaContext, MediaType, PointerValue, PrefersColorSchemeValue, ReducedMotionValue,
@@ -93,6 +94,7 @@ fn test_multiple_subclass_selectors() {
                         SubclassSelector::Class("foo".to_string()),
                         SubclassSelector::Class("bar".to_string()),
                         SubclassSelector::Attribute(AttributeSelector {
+                            namespace: AttrNamespace::Bare,
                             name: "data-x".to_string(),
                             matcher: AttributeMatcher::Exact("y".to_string()),
                             case: AttrCaseModifier::Default,
@@ -291,6 +293,7 @@ fn test_attribute_includes() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "class".to_string(),
                         matcher: AttributeMatcher::Includes("bar".to_string()),
                         case: AttrCaseModifier::Default,
@@ -318,6 +321,7 @@ fn test_attribute_includes_no_match() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "class".to_string(),
                         matcher: AttributeMatcher::Includes("bar".to_string()),
                         case: AttrCaseModifier::Default,
@@ -1022,6 +1026,7 @@ fn test_attribute_dash_match() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "lang".to_string(),
                         matcher: AttributeMatcher::DashMatch("en".to_string()),
                         case: AttrCaseModifier::Default,
@@ -1049,6 +1054,7 @@ fn test_attribute_prefix() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "data-test".to_string(),
                         matcher: AttributeMatcher::Prefix("value".to_string()),
                         case: AttrCaseModifier::Default,
@@ -1076,6 +1082,7 @@ fn test_attribute_suffix() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "href".to_string(),
                         matcher: AttributeMatcher::Suffix(".html".to_string()),
                         case: AttrCaseModifier::Default,
@@ -1103,6 +1110,7 @@ fn test_attribute_substring() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "class".to_string(),
                         matcher: AttributeMatcher::Substring("high".to_string()),
                         case: AttrCaseModifier::Default,

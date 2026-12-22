@@ -108,6 +108,7 @@ mod k226_calc_nesting_simplify_tests;
 mod kc5r133_part_parse;
 mod lang_list;
 mod mixin_apply;
+mod ns_prefix_attr;
 mod nth_invalid;
 mod nth_of_selector;
 mod null_handling;

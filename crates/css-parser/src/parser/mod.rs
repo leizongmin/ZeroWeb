@@ -2440,11 +2440,40 @@ impl<'a> Parser<'a> {
     fn consume_attribute_selector(&mut self) -> Option<AttributeSelector> {
         self.skip_whitespace();
 
-        // 属性名
-        let name = match self.peek().clone() {
-            Token::Ident(n) => {
+        // 命名空间前缀形态（k38393，CSS Namespaces §css-attr-selectors——类型选择器
+        // R3757 同构：`*|name` 任意 ns、`|name` null ns、`prefix|name` 经
+        // `namespace_prefixes` 解析期绑定，未注册前缀整条选择器非法（返回 None，
+        // 调用方丢整条规则）。`|=`/`*=` 等运算符词法层已是独立 token（DashMatch/
+        // SubstringMatch），此处 Delim('|')/Delim('*') 必为前缀分隔非运算符。
+        // Ident 首段仅在紧随 Delim('|') 时作前缀，否则即属性名（Bare 形）。
+        let (namespace, name) = match self.peek().clone() {
+            Token::Delim('*') => {
                 self.advance();
-                n
+                if !matches!(self.peek(), Token::Delim('|')) {
+                    self.skip_to_rbracket();
+                    return None;
+                }
+                self.advance();
+                (AttrNamespace::AnyNs, self.consume_attr_local_name()?)
+            }
+            Token::Delim('|') => {
+                self.advance();
+                (AttrNamespace::NoNs, self.consume_attr_local_name()?)
+            }
+            Token::Ident(p) => {
+                self.advance();
+                if matches!(self.peek(), Token::Delim('|')) {
+                    self.advance();
+                    match self.namespace_prefixes.get(&p).cloned() {
+                        Some(url) => (AttrNamespace::Url(url), self.consume_attr_local_name()?),
+                        None => {
+                            self.skip_to_rbracket();
+                            return None;
+                        }
+                    }
+                } else {
+                    (AttrNamespace::Bare, p)
+                }
             }
             _ => {
                 // 跳到 ] 并返回 None
@@ -2462,6 +2491,7 @@ impl<'a> Parser<'a> {
                 self.advance();
                 return Some(AttributeSelector {
                     name,
+                    namespace,
                     matcher: AttributeMatcher::Exists,
                     case: AttrCaseModifier::Default,
                 });
@@ -2513,6 +2543,7 @@ impl<'a> Parser<'a> {
                 self.skip_to_rbracket();
                 return Some(AttributeSelector {
                     name,
+                    namespace,
                     matcher: AttributeMatcher::Exists,
                     case: AttrCaseModifier::Default,
                 });
@@ -2529,7 +2560,26 @@ impl<'a> Parser<'a> {
         if matches!(self.peek(), Token::RBracket) {
             self.advance();
         }
-        Some(AttributeSelector { name, matcher, case })
+        Some(AttributeSelector {
+            name,
+            namespace,
+            matcher,
+            case,
+        })
+    }
+
+    /// 消耗 ns 前缀后的属性 local name（k38393）——非 Ident 即选择器段非法。
+    fn consume_attr_local_name(&mut self) -> Option<String> {
+        match self.peek().clone() {
+            Token::Ident(n) => {
+                self.advance();
+                Some(n)
+            }
+            _ => {
+                self.skip_to_rbracket();
+                None
+            }
+        }
     }
 
     /// Selectors Level 4：消耗属性选择器值后可选的大小写修饰符（`i`/`s`）。

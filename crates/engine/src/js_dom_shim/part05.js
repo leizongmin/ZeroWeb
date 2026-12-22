@@ -14606,11 +14606,13 @@
   function _parseAttrInner(inner) {
     // 刀k392（wptfyi-dom）：`[*|attr]` 任意命名空间前缀（CSS Namespaces §attribute
     // selectors——语料 sanitizer-javascript-url「retains xlink:href」fallback 实证；
-    // 限定名 xlink:href 的 local=href 命中）。仅接 `*|` any-ns 形；`ns|attr` 限定
-    // 前缀形维持既有 unsupported 语义（该组静默跳过，不抛）。
+    // 限定名 xlink:href 的 local=href 命中）。刀k38393：`|attr` null-ns 形（仅命中
+    // 无 ns 声明的属性）；`ns|attr` 限定前缀形维持既有 unsupported 语义（qSA 无
+    // @namespace 声明上下文，未声明前缀=非法选择器由上层抛）。
     // https://www.w3.org/TR/css-namespaces/#css-attr-selectors
     var anyNs = /^\s*\*\|/.test(inner);
-    var body = anyNs ? inner.replace(/^\s*\*\|/, '') : inner;
+    var noNs = !anyNs && /^\s*\|/.test(inner);
+    var body = anyNs ? inner.replace(/^\s*\*\|/, '') : (noNs ? inner.replace(/^\s*\|/, '') : inner);
     var m = body.match(/^\s*([\w:-]+)\s*(?:([~|^$*]?=)\s*(.*?))?\s*$/);
     if (!m) return null;
     var val = m[3];
@@ -14620,44 +14622,16 @@
       // 空白分隔；selectors-4 §attribute-selectors 文法 value 后 flag 可选）。裸值
       // 紧邻（`[a=bi]`）仍一个 ident token 不判——head 无引号对不触发。
       var am = val.match(/^(["'])(.*)\1([iIsS])$/);
-      if (am) return { name: m[1], op: m[2] || null, val: am[2], flag: am[3].toLowerCase(), anyNs: anyNs };
+      if (am) return { name: m[1], op: m[2] || null, val: am[2], flag: am[3].toLowerCase(), anyNs: anyNs, noNs: noNs };
       val = String(val).replace(/^['"]|['"]$/g, '');
       var fm = val.match(/^(.*?)\s+([iIsS])$/);
-      if (fm) { val = fm[1].replace(/^['"]|['"]$/g, ''); return { name: m[1], op: m[2] || null, val: val, flag: fm[2].toLowerCase(), anyNs: anyNs }; }
+      if (fm) { val = fm[1].replace(/^['"]|['"]$/g, ''); return { name: m[1], op: m[2] || null, val: val, flag: fm[2].toLowerCase(), anyNs: anyNs, noNs: noNs }; }
     }
-    return { name: m[1], op: m[2] || null, val: val == null ? '' : val, flag: null, anyNs: anyNs };
+    return { name: m[1], op: m[2] || null, val: val == null ? '' : val, flag: null, anyNs: anyNs, noNs: noNs };
   }
-  function _matchAttrOf(p, a) {
-    if (a.anyNs) {
-      // 刀k392：any-ns 按 local name 命中（attributes 枚举；localName 缺席回落
-      // 限定名 `prefix:local` 冒号后段——mock 世界属性 name 恒在）。Exists 形与
-      // 值运算符形同路（值运算符消费 local 命中条目的 getAttribute 值）。
-      var k392local = String(a.name);
-      var k392as = _hSafe(function () { return p.attributes; }, null);
-      if (k392as && k392as.length) {
-        for (var k392i = 0; k392i < k392as.length; k392i++) {
-          var k392at = k392as[k392i];
-          if (!k392at) continue;
-          var k392ln = _hSafe(function () { return k392at.localName; }, null);
-          if (k392ln == null) {
-            var k392n = String(_hSafe(function () { return k392at.name; }, ''));
-            var k392c = k392n.lastIndexOf(':');
-            k392ln = k392c >= 0 ? k392n.slice(k392c + 1) : k392n;
-          }
-          if (String(k392ln) === k392local) {
-            if (a.op === null) return true;
-            var k392hit = { name: String(_hSafe(function () { return k392at.name; }, '')), op: a.op, val: a.val, flag: a.flag, anyNs: false };
-            return _matchAttrOf(p, k392hit);
-          }
-        }
-      }
-      return false;
-    }
-    var av = _hAttrOf(p, a.name);
-    if (a.op === null) return av != null;
-    if (av == null) return false;
-    // R299：`i` 标志——值比较双侧 ASCII 小写（`s` 恒等已由精确比较覆盖）。
-    var v = String(av);
+  // k38393：属性值运算符比较单点（any-ns/null-ns 命中条目值与 qualified 查找值
+  // 同路）。R299：`i` 标志——值比较双侧 ASCII 小写（`s` 恒等已由精确比较覆盖）。
+  function _zwAttrOpMatch(v, a) {
     var val = a.flag === 'i' ? a.val.toLowerCase() : a.val;
     if (a.flag === 'i') v = v.toLowerCase();
     switch (a.op) {
@@ -14672,6 +14646,64 @@
       case '*=': return val !== '' && v.indexOf(val) >= 0;
     }
     return false;
+  }
+  function _matchAttrOf(p, a) {
+    if (a.anyNs) {
+      // 刀k392：any-ns 按 local name 命中（attributes 枚举；localName 缺席回落
+      // 限定名 `prefix:local` 冒号后段——mock 世界属性 name 恒在）。刀k38393：值
+      // 运算符直接比对 local 命中**条目自身值**——旧形经 getAttribute(限定名) 回查
+      // 取首条同名条目值，多实例同 local 异 ns fixture（{a}foo=x {b}foo=bar）恒取
+      // 首条 x 值恒失配（attribute-case semantics 页 [*|foo='bar' s] 探针实证）。
+      var k392local = String(a.name);
+      var k392as = _hSafe(function () { return p.attributes; }, null);
+      if (k392as && k392as.length) {
+        for (var k392i = 0; k392i < k392as.length; k392i++) {
+          var k392at = k392as[k392i];
+          if (!k392at) continue;
+          var k392ln = _hSafe(function () { return k392at.localName; }, null);
+          if (k392ln == null) {
+            var k392n = String(_hSafe(function () { return k392at.name; }, ''));
+            var k392c = k392n.lastIndexOf(':');
+            k392ln = k392c >= 0 ? k392n.slice(k392c + 1) : k392n;
+          }
+          if (String(k392ln) === k392local) {
+            if (a.op === null) return true;
+            var k392av = _hSafe(function () { return k392at.value; }, null);
+            if (k392av != null && _zwAttrOpMatch(String(k392av), a)) return true;
+            // k38393：值失配继续扫余条目——any-ns 语义＝任一同 local 条目值命中即
+            // 匹配（spec any-ns 值运算符）；首条失配即整判 false 是旧形同病。
+          }
+        }
+      }
+      return false;
+    }
+    if (a.noNs) {
+      // 刀k38393：`|attr` null-ns——仅命中无 ns 声明的属性（slice-3 条目
+      // namespaceURI 为空且无 prefix；HTML 词法属性无印记同真）。
+      var k393as = _hSafe(function () { return p.attributes; }, null);
+      if (k393as && k393as.length) {
+        for (var k393i = 0; k393i < k393as.length; k393i++) {
+          var k393at = k393as[k393i];
+          if (!k393at) continue;
+          var k393ns = _hSafe(function () { return k393at.namespaceURI; }, null);
+          if (k393ns != null && k393ns !== '') continue;
+          var k393pfx = _hSafe(function () { return k393at.prefix; }, null);
+          if (k393pfx != null) continue;
+          var k393n = String(_hSafe(function () { return k393at.name; }, ''));
+          if (k393n === String(a.name)) {
+            if (a.op === null) return true;
+            var k393av = _hSafe(function () { return k393at.value; }, null);
+            if (k393av == null) return false;
+            return _zwAttrOpMatch(String(k393av), a);
+          }
+        }
+      }
+      return false;
+    }
+    var av = _hAttrOf(p, a.name);
+    if (a.op === null) return av != null;
+    if (av == null) return false;
+    return _zwAttrOpMatch(String(av), a);
   }
   // s81（html-semantics M2）：id 改名同 turn 查询可见性——querySelector/querySelectorAll/
   // matches/closest 的 id 约束双臂补偿（R125 的查询读面半边；gEBI 双向消费已落在

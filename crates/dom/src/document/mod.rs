@@ -1253,6 +1253,15 @@ impl Document {
         })
     }
 
+    /// ns 感知零拷贝属性查找（k38393，[`ElementData::get_attribute_ns`] 的
+    /// Document 级形——style-system matcher 样式匹配路径）。
+    pub fn get_attribute_ns<'a>(&self, id: NodeId, name: &str, scope: crate::node::AttrNsScope<'a>) -> Option<&str> {
+        self.nodes.get(id).and_then(|n| match &n.kind {
+            NodeKind::Element(elem) => elem.get_attribute_ns(name, scope),
+            _ => None,
+        })
+    }
+
     /// 设置元素节点的属性值。
     pub fn set_attribute(&mut self, id: NodeId, name: &str, value: &str) {
         let old_value = self.get_attribute(id, name);

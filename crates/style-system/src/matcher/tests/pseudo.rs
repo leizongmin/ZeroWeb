@@ -2,8 +2,8 @@
 use super::super::*;
 use super::core::*;
 use zero_css_parser::ast::{
-    AttrCaseModifier, AttributeMatcher, AttributeSelector, Combinator, ComplexSelector, CompoundSelector,
-    PseudoClassSelector, Selector, SubclassSelector, TypeSelector,
+    AttrCaseModifier, AttrNamespace, AttributeMatcher, AttributeSelector, Combinator, ComplexSelector,
+    CompoundSelector, PseudoClassSelector, Selector, SubclassSelector, TypeSelector,
 };
 use zero_dom::{Document, NodeId};
 
@@ -210,6 +210,7 @@ fn test_attribute_dash_match() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "lang".to_string(),
                         matcher: AttributeMatcher::DashMatch("en".to_string()),
                         case: AttrCaseModifier::Default,
@@ -240,6 +241,7 @@ fn test_attribute_prefix_match() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "data-type".to_string(),
                         matcher: AttributeMatcher::Prefix("button".to_string()),
                         case: AttrCaseModifier::Default,
@@ -270,6 +272,7 @@ fn test_attribute_suffix_match() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "href".to_string(),
                         matcher: AttributeMatcher::Suffix("/page".to_string()),
                         case: AttrCaseModifier::Default,
@@ -300,6 +303,7 @@ fn test_attribute_substring_match() {
                 CompoundSelector {
                     type_selector: None,
                     subclass_selectors: vec![SubclassSelector::Attribute(AttributeSelector {
+                        namespace: AttrNamespace::Bare,
                         name: "href".to_string(),
                         matcher: AttributeMatcher::Substring("example".to_string()),
                         case: AttrCaseModifier::Default,
