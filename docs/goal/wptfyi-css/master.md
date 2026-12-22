@@ -5,6 +5,12 @@
 >   1. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 > - **原优先事项 1「回退止血」已闭合（12-19 落地，12-21 HEAD 复验销账）**：回退 −1,038＝CI 机器慢化 90s 页预算截断（995fe891d 归因，非引擎回归），止血刀 `e3f1ca2ae` 三分片 `script_timeout: 600s` 已落库——**watch：12-26 周报核对三页 n 恢复满额**（color-hsl 3,753 满额位）；真回归 −9＝⑭ c95de2fda 引入，R6940-43 四刀治愈，12-21 HEAD solo 复验三页态与刀收账逐位恒等（pos16 13P/5F・through-absolute 5P/1F・spanner 2P/0F，k38357）。
 
+**2026-12-22 16:3x · 刀 k38392 slice-1 发射＝css-selectors 高分母扩面勘形（无码面）＝全目录 baseline census 在飞**
+
+- 认领：`css/selectors` 套件（纠偏优先级 1 高分母扩面；CLAIM-k38392.md 磁盘在案）——engine animation 池 slice 系（対端 k38388 迭代中）与 css-grid 渲染流刀系（k38386/89/91）零交叠。
+- census：单进程目录跑 `testharness-selectors`（**legacy 名无 `css-` 前缀**——首次发射 `Unknown command` 即死于名，usage 面核对后改名重发），`ZW_CORPUS_CASE_TIMEOUT_SECS=60`，test-guard（per-proc 6G/total 10G/wall 14400s）包裹，flock 单例 `.flock-k38392-census`，bin＝k88j bin 恒等复用（md5 7a072ea9＝HEAD face `cargo build --release -p zero-wpt-runner` 产物，target/ 现驻 reftest 代 ef175e73 与 census 代不同链不混用）；母分母 668 页（名称级过滤，content 级 testharness 筛减由 runner 谓词执行）；sentinel `CENSUS-K38392A-DONE`，证据 `.acceptance/wptfyi-css/k38392/`。
+- 下刀：census 完成（估 1.5-3h）后 recon 失败家族（页级 Fail 聚类），按最大同质族定码面刀靶；备选 transforms/text 池同法。
+
 **2026-12-22 16:3x · 刀 k38388 slice-3 刀B 收账＝radius 两值对逐轴插值＋写达 x/y 槽＋shim ④ 门豁免＝radius 页 census 口径 **29F→0F（两套件同内容页 29×2=58 F2P 零 P2F）**，census117 页级 recon **F2P=58 P2F=0 键集恒等**（corner-shape flaky 页净 −4 在噪声带不计）＝commit **1215ae740**（已推 a540653b3..1215ae740）**
 
 - 刀域（3 文件 +121/−44：animation.rs＋style-system/property/apply.rs＋js_dom_shim/part03.js）：①interpolate_border_radius_lp 两值对重写——端点 len∈{1,2} 受理（单值端点复制两轴）、逐轴独立 lerp、px↔% 零值端点 crossing 门产 `calc(Npx + M%)`、两轴同值折叠单值串、t==1 echo to 端点（承刀A 语义）②写达臂新辅助 apply_radius_anim_longhand——两值串拆 x/y 槽，经 pub 化 set_radius_y_slot（style-system apply.rs :3070 `fn`→`pub fn`，property/mod.rs+lib.rs 既有 re-export 链直达）写达 radius 四长手 x/y 双槽③shim `_zwMixable` 豁免清单加 radius 四长手——④ 门整串单位 multiset 误杀 `'10px'`↔`'100%'` 对不登记（slice-2 bg-size `_zwPosList` 同形先例），引擎插值臂+写达臂已在位兜真语义。
