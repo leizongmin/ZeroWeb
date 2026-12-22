@@ -2065,6 +2065,12 @@ pub struct ScriptElementCsp {
     /// https://w3c.github.io/webappsec-csp/#source-list-hash-matching-algorithm
     /// https://html.spec.whatwg.org/multipage/infrastructure.html#child-text-content
     pub raw_text: Option<String>,
+    /// 刀sdprop2（wptfyi-network Step B）：`integrity` 属性原文（SRI metadata，空格
+    /// 分隔多 hash；缺失/空 → None）。CSP3 §6.6.2.3：hash source 可匹配 script 元素
+    /// 的 integrity 属性（外链 script 的 hash 匹配无须取回响应体）——strict-dynamic
+    /// 丢弃语义下 integrity 匹配是外链唯一 hash 放行道（hashes 语料 SRI 子测）。
+    /// https://w3c.github.io/webappsec-csp/#match-element-to-source-list
+    pub integrity: Option<String>,
 }
 
 /// 提取每个 `<script>` 元素的 CSP 检查点输入（nonce + harness 标记 + 内联投递
@@ -2089,6 +2095,10 @@ pub fn extract_script_csp_info(html: &str) -> Vec<ScriptElementCsp> {
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty()),
             raw_text: doc.child_text_content(script_id),
+            integrity: doc
+                .get_attribute(script_id, "integrity")
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty()),
         })
         .collect()
 }
@@ -3002,31 +3012,36 @@ mod tests {
                     nonce: Some("abc".to_string()),
                     zw_harness: false,
                     inlined_src: None,
-                    raw_text: Some(String::new())
+                    raw_text: Some(String::new()),
+                    integrity: None
                 },
                 super::ScriptElementCsp {
                     nonce: None,
                     zw_harness: false,
                     inlined_src: None,
-                    raw_text: Some("{\"x\":1}".to_string())
+                    raw_text: Some("{\"x\":1}".to_string()),
+                    integrity: None
                 },
                 super::ScriptElementCsp {
                     nonce: None,
                     zw_harness: true,
                     inlined_src: None,
-                    raw_text: Some("alert(1)".to_string())
+                    raw_text: Some("alert(1)".to_string()),
+                    integrity: None
                 },
                 super::ScriptElementCsp {
                     nonce: None,
                     zw_harness: false,
                     inlined_src: None,
-                    raw_text: Some(String::new())
+                    raw_text: Some(String::new()),
+                    integrity: None
                 },
                 super::ScriptElementCsp {
                     nonce: None,
                     zw_harness: false,
                     inlined_src: Some("support/helper.js".to_string()),
-                    raw_text: Some("var x=1;".to_string())
+                    raw_text: Some("var x=1;".to_string()),
+                    integrity: None
                 },
             ],
             "nonce + harness 标记 + 内联投递原始 src + child text content 原文按全量 script 文档序对齐（含非 JS type 占位）"

@@ -5104,21 +5104,36 @@ impl WebView {
                     // connect-src（connect 面只覆盖 fetch/XHR/WS/beacon/eventsource）。
                     // 语料 trusted-types-report-only 实证：connect-src 'none' 页动态
                     // script.src 后设取归错门 → 违规假阳性破坏 csp-violations helper
-                    // 收集契约。检查类别替换而非跳过（信任边界不移除）；nonce 缺席
-                    //（wire 无元素 nonce 槽）＝无 nonce 放行面近似，FIXME 后续补槽。
+                    // 收集契约。检查类别替换而非跳过（信任边界不移除）；元素 nonce
+                    // 槽已补（刀sdprop2 wire arg 15）。
                     // https://www.w3.org/TR/CSP3/#directive-script-src-elem
                     let is_script_lane = args.get(12).is_some_and(|value| value == "script");
                     // 刀sdprop：wire arg 13 = 创建者信任态（shim s110 臂按
                     // document.currentScript 非空快照——HTML spec 传播锚＝当前
                     // 正在运行的经典脚本；被 CSP 阻止的脚本不会成为 currentScript）。
                     let creator_trusted = args.get(13).is_some_and(|value| value == "1");
+                    // 刀sdprop2：wire arg 14 = parser-inserted 态——document.write
+                    // 产物 script 经动态 prepare 面取回（spec：写入时 parser 在执行
+                    // → 元素 parser-inserted），strict-dynamic 丢弃语义必须按
+                    // parser-inserted 判（传播不救 parser-inserted）。普通动态臂
+                    //（createElement/appendChild）旗标缺席 → false 同旧。
+                    // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-write-steps
+                    let parser_inserted_lane = args.get(14).is_some_and(|value| value == "1");
+                    // 刀sdprop2：wire arg 15 = 元素 nonce 槽（刀㉖ FIXME 补槽）——
+                    // nonce 源匹配的外链 script 不受源清单限制（double_policy 语料：
+                    // strict-dynamic 政策 1 传播放行＋nonce-only 政策 2 nonce 放行
+                    // 交汇；''＝缺席 → None）。
+                    // https://w3c.github.io/webappsec-csp/#match-element-to-source-list
+                    let lane_nonce = args.get(15).map(String::as_str).filter(|value| !value.is_empty());
                     if connect_csp_active && !is_navigation {
                         let abs = zero_engine::resolve_document_url(&page_url, &url);
                         let check_result = match connect_csp_ctx.as_ref() {
                             // 动态外链（createElement/appendChild 形）＝非
-                            // parser-inserted（刀sdprop 传播分支）。
+                            // parser-inserted（刀sdprop 传播分支）；document.write
+                            // 产物携 parser-inserted 旗标（刀sdprop2 wire arg 14）；
+                            // 元素 nonce 槽（刀sdprop2 wire arg 15）。
                             Some(ctx) if is_script_lane => {
-                                ctx.check_script(None, None, Some(&abs), false, creator_trusted)
+                                ctx.check_script(lane_nonce, None, Some(&abs), parser_inserted_lane, creator_trusted)
                             }
                             Some(ctx) => ctx.check_connect(&abs),
                             None => None,
@@ -5653,6 +5668,35 @@ impl WebView {
                     }
                 }),
             );
+            // 刀sdprop2：module 动态臂 script-src 检查桥（shim part03 `_msArm355`
+            // 臂首调用——appendChild/document.write 形 module script 元素取回走
+            // `__zw_compile_module` host 通道，不经 classic script lane fetch，此前
+            // 零 CSP 检查点）。返 '1' 放行；阻止返打包违规
+            // `"0\u{1f}<directive>\u{1f}<policy>\u{1f}<blockedURI>"`（与 inline 桥同
+            // 契约），shim 侧入 setTimeout(0) FIFO 派发＋module fail 臂（error 事件）。
+            // 无政策时 check_script 返 None 恒放行（零路径变化）。
+            // https://w3c.github.io/webappsec-csp/#directive-script-src-elem
+            let csp_module_ctx = self.security_context.clone();
+            let csp_module_page_url = self.page_url_wire.clone();
+            sandbox.register_callback(
+                "__zwCspScriptSrcCheck",
+                Box::new(move |args: &[String]| -> String {
+                    let nonce = args.first().map(String::as_str).unwrap_or("");
+                    let url = args.get(1).map(String::as_str).unwrap_or("");
+                    let parser_inserted = args.get(2).is_some_and(|value| value == "1");
+                    let creator_trusted = args.get(3).is_some_and(|value| value == "1");
+                    let nonce_opt = if nonce.is_empty() { None } else { Some(nonce) };
+                    let base_url = csp_module_page_url.lock().map(|url| url.clone()).unwrap_or_default();
+                    let abs = zero_engine::resolve_document_url(&base_url, url);
+                    match csp_module_ctx.check_script(nonce_opt, None, Some(&abs), parser_inserted, creator_trusted) {
+                        None => "1".to_string(),
+                        Some(violation) => format!(
+                            "0\u{1f}{}\u{1f}{}\u{1f}{}",
+                            violation.effective_directive, violation.original_policy, violation.blocked_uri
+                        ),
+                    }
+                }),
+            );
             // s250：__zw_compile_inline_module（动态内联 module prepare）——shim 动态
             // 插入 type=module 内联脚本（s109 FIXME 收口）按静态面同链编译：属性校验
             //（s105）→ 静态 import 收集（s107 带属性）→ 依赖图递归（is_dep=true，s103
@@ -5956,10 +6000,24 @@ impl WebView {
                     Some(src) => {
                         let base = self.current_url.as_deref().unwrap_or("about:blank");
                         let abs = resolve_document_url(base, src);
+                        // 刀sdprop2：外链 integrity 属性作 CSP hash 源（CSP3
+                        // §6.6.2.3 hash source 可匹配 script 元素 integrity 属性，
+                        // 外链无须取回响应体）——strict-dynamic 丢弃语义下 integrity
+                        // 匹配是外链唯一 hash 放行道（hashes 语料 SRI 子测）。取
+                        // metadata 首个 hash 的 b64 部分（check_script hash 位 =
+                        // 裸 b64，算法前缀由 csp.rs 拼装比对）。FIXME(sdprop2)：
+                        // 多 hash metadata 逐一匹配未做（语料单 hash 形）。
+                        // https://w3c.github.io/webappsec-csp/#match-element-to-source-list
+                        let integrity_hash = info
+                            .and_then(|i| i.integrity.as_deref())
+                            .and_then(|meta| meta.split_whitespace().next())
+                            .and_then(|expr| expr.splitn(2, '-').nth(1))
+                            .filter(|b64| !b64.is_empty());
                         // 静态解析/script 单元＝parser-inserted（document.write 注入
                         // 同形）；无创建者执行栈。strict-dynamic 分支落 nonce/丢弃
                         // 语义（刀sdprop）。
-                        self.security_context.check_script(nonce, None, Some(&abs), true, false)
+                        self.security_context
+                            .check_script(nonce, integrity_hash, Some(&abs), true, false)
                     }
                     None => {
                         // 内联 hash（CSP source-list hash matching：hash 源 = 元素

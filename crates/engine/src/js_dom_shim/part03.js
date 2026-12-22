@@ -8868,6 +8868,56 @@
         // 先于其 waiter——waiter settle 时入队随遍历序）。
         _zwQueueEntry355(_msEntry250);
         setTimeout(function () {
+          // 刀sdprop2：module 动态臂 CSP script-src 检查（此前 `__zw_compile_module`
+          // host 通道零检查点——classic 臂有 script lane fetch 门，module 臂旁路）。
+          // appendChild/document.write 形 module 元素取回前的元素面判定：nonce／
+          // parser-inserted（写面副本标记，part06）／创建者信任快照。阻断：SPV 即时
+          // 派发（inline 桥同契约 \u001f 四段，setTimeout(0) FIFO）＋module fail 臂
+          //（error 事件）＋同 URL waiter 同 fail（s346 join 语义：阻断失败同取回
+          // 失败——HTTP 失败不入 module map）。无回调/异常 → 恒放行零路径变化。
+          var _msCsp250 = '1';
+          try {
+            if (typeof globalThis.__zwCspScriptSrcCheck === 'function') {
+              var _msCspN250 = '';
+              try {
+                _msCspN250 = (typeof __zw_get_attr_lw === 'function')
+                  ? String(__zw_get_attr_lw(_msEl250, 'nonce') || '')
+                  : String((_msEl250.getAttribute && _msEl250.getAttribute('nonce')) || '');
+              } catch (_eMsN250) {}
+              _msCsp250 = String(globalThis.__zwCspScriptSrcCheck(
+                _msCspN250, _msUrl250,
+                _msEl250.__zwCspParserInserted === true ? '1' : '0',
+                _msEl250.__zwCspCreatorTrusted === true ? '1' : '0'
+              ) || '1');
+            }
+          } catch (_eMsCsp250) { _msCsp250 = '1'; }
+          if (_msCsp250.charAt(0) === '0') {
+            var _msCspP250 = _msCsp250.split('\u001f');
+            setTimeout(function () {
+              try {
+                var duC250 = '';
+                try { duC250 = String(globalThis.document && globalThis.document.documentURI || ''); } catch (_eDuC250) {}
+                globalThis.__zw_dispatch_securitypolicyviolation({
+                  documentURI: duC250,
+                  effectiveDirective: _msCspP250[1] || 'script-src-elem',
+                  violatedDirective: _msCspP250[1] || 'script-src-elem',
+                  originalPolicy: _msCspP250[2] || '',
+                  blockedURI: _msCspP250[3] || _msUrl250,
+                  disposition: 'enforce'
+                });
+              } catch (_eCspV250) {}
+            }, 0);
+            delete _mmMap346[_msUrl250];
+            var _mwFail250 = _mmWait346[_msUrl250];
+            delete _mmWait346[_msUrl250];
+            _zwDynModuleFail346(_msEl250, _msEntry250);
+            if (_mwFail250) {
+              for (var _mwFi250 = 0; _mwFi250 < _mwFail250.length; _mwFi250++) {
+                _zwDynModuleFail346(_mwFail250[_mwFi250].el, _mwFail250[_mwFi250].entry);
+              }
+            }
+            return;
+          }
           var _msR250 = '';
           try {
             _msR250 = String(globalThis.__zw_compile_module(_msUrl250, _msBase250, '') || '');
@@ -9016,6 +9066,19 @@
       // https://w3c.github.io/webappsec-csp/#strict-dynamic-usage
       globalThis.__zwScriptFetchCreatorTrusted =
         (function () { try { return el96.__zwCspCreatorTrusted === true; } catch (_eSd) { return false; } })();
+      // 刀sdprop2：parser-inserted 快照（fetch wire arg 14）——document.write 产物
+      // script 经本面取回（写面副本挂 `__zwCspParserInserted`，part06）；普通动态臂
+      //（createElement/appendChild）无标记 → false。strict-dynamic 丢弃语义按
+      // parser-inserted 判（传播不救 parser-inserted，CSP3 §strict-dynamic-usage）。
+      globalThis.__zwScriptFetchParserInserted =
+        (function () { try { return el96.__zwCspParserInserted === true; } catch (_ePi) { return false; } })();
+      // 刀sdprop2：元素 nonce 槽快照（fetch wire arg 15）——appendChild 形元素
+      // nonce 属性原文（''＝缺席）。CSP3：nonce 源匹配的外链 script 不受源清单
+      // 限制（double_policy 语料：strict-dynamic 政策 1 传播放行＋nonce-only
+      // 政策 2 nonce 放行交汇面）。
+      // https://w3c.github.io/webappsec-csp/#match-element-to-source-list
+      globalThis.__zwScriptFetchNonce =
+        (function () { try { return String(el96.getAttribute('nonce') || ''); } catch (_eNn) { return ''; } })();
       // k270：classic script 取回通道旗标——fetch() 同步段置位/清位（part01
       // s153/s247 同型，快照进闭包）。spec fetch a classic script request mode
       // 'no-cors'——跨源无 ACAO 照常取回执行（旧臂 mode 'cors' 走 CORS 门，

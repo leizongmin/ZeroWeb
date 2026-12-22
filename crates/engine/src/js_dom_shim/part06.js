@@ -15263,6 +15263,12 @@
               // s114：xlink:href 回退形补 src（门 url 读 child.src/
               // getAttribute('src')；src 在场时透传已带，仅回退形落此重写）。
               var _dwsCopy = globalThis.__zwDocWriteBuildCopy(_dwsEl, _dwsSrc);
+              // 刀sdprop2：写面产物 parser-inserted 快照——document.write 写入时
+              // parser 在执行，产物 script 元素（classic/module 皆然）按 spec 是
+              // parser-inserted：strict-dynamic 丢弃语义阻断（传播不救）。标记随
+              // 副本经 prepare 面（classic fetch 旗标段/module 臂检查块读快照）。
+              // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-write-steps
+              try { _dwsCopy.__zwCspParserInserted = true; } catch (_eDwPi) {}
               var _dwsSlot = _dwsWm;
               try {
                 if (typeof globalThis._zwPrepareSrcScript === 'function') {

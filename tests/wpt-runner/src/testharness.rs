@@ -4231,19 +4231,40 @@ fn security_case_skipped(relative: &str, source: &str) -> bool {
 /// 刀rpcsp-tt2（wptfyi-network（二十六）根 B）：script-src trusted_types_eval
 /// 三页簇解锁——eval 门 TT enforce/RO/CSP face＋source-file 溯源成熟后
 /// （刀㉙/刀㊾/rpcsp-tt），without/report_only 6F＋2 脸 pending 与 with_require
-/// 无政策伪过均为交付缺席面；strict-dynamic/sri_hash 缺口面维持收窄逐簇解锁。
+/// 无政策伪过均为交付缺席面；strict-dynamic 族刀sdprop2 整族开闸（modulepreload
+/// 页维持收窄——信任语义未实现）；sri_hash 缺口面维持收窄逐簇解锁。
 fn inject_csp_sidecar_meta_gen_http_rp(root: &Path, page_relative: &str, source: &str) -> String {
     if !(page_relative.starts_with("content-security-policy/gen/top.http-rp/")
         || page_relative.starts_with("content-security-policy/script-src/script-src-trusted_types_eval")
         // 刀rpsde（wptfyi-network DC-2 strict-dynamic×eval）：两 eval 判据页精确
         // 开闸——sidecar CSP `script-src 'strict-dynamic' 'nonce-dummy'` 此前零
         // 投递（enforced_csp 空 → eval 门空转，`eval(...)` 不抛＝assert_throws_js
-        // F 根因）。不整族开闸的硬理由：同政策 meta 兄弟页 strict_dynamic_meta_tag
-        // 的 appendChild 传播面 F 实证引擎 strict-dynamic 传播缺口在案——整族
-        // 开闸会把 non_parser_inserted 等「无政策下平凡过」的 allowed 面翻红。
-        // 传播缺口修复前逐页评估（与 215 sidecar 放大面既有挂账同口径）。
+        // F 根因）。
+        // 刀sdprop（wptfyi-network DC-2）：strict-dynamic 传播＋丢弃语义落地后整族
+        // 开闸（刀rpsde 时传播缺口在案故收窄两页）——parser_inserted（document.write
+        // parser-inserted 快照 wire arg 14）、module 动态臂门（__zwCspScriptSrcCheck）、
+        // 外链 integrity hash（CSP3 §6.6.2.3）随本刀齐备。modulepreload 页维持收窄：
+        // `<link rel=modulepreload>` 信任传递语义未实现（开闸后「modulepreloaded
+        // module is allowed」判据出真 F，净信号为负）——挂账随 modulepreload 实现。
+        // https://w3c.github.io/webappsec-csp/#strict-dynamic-usage
         || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_eval.html"
-        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_new_function.html")
+        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_new_function.html"
+        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_and_unsafe_eval_eval.html"
+        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_and_unsafe_eval_new_function.html"
+        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_discard_source_expressions.html"
+        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_double_policy_different_nonce.html"
+        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_double_policy_honor_source_expressions.sub.html"
+        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_double_policy_report_only.html"
+        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_hashes.html"
+        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_in_img-src.html"
+        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_javascript_uri.html"
+        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_non_parser_inserted.html"
+        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_non_parser_inserted_incorrect_nonce.html"
+        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_non_parser_inserted_module.html"
+        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_parser_inserted.html"
+        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_parser_inserted_correct_nonce.html"
+        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_parser_inserted_module.html"
+        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_parser_inserted_module_empty_hash.html")
     {
         return source.to_string();
     }
@@ -17673,10 +17694,11 @@ mod tests {
         assert!(injected.contains(
             r#"<meta http-equiv="Content-Security-Policy-Report-Only" content="require-trusted-types-for 'script';">"#
         ));
-        // 同目录非簇页（strict-dynamic 缺口面）维持收窄：前缀门先回，sidecar 不读。
+        // 同目录非簇页（刀sdprop2 后维持收窄＝modulepreload 信任语义未实现页）
+        // 前缀门先回，sidecar 不读。
         let untouched = inject_csp_sidecar_meta_gen_http_rp(
             &root,
-            "content-security-policy/script-src/script-src-strict_dynamic_eval.html",
+            "content-security-policy/script-src/script-src-strict_dynamic_modulepreload_parser_inserted_module.html",
             &source,
         );
         assert_eq!(untouched, source);
