@@ -1147,12 +1147,10 @@ pub fn register_dom_callbacks(
                 });
                 let node_id = match node_id {
                     Some(id) => Some(id),
-                    None => {
-                        with_query_view_doc(&rs_html, &rs_mut, |doc, _| {
-                            super::computed_style_cache::walk_view_path(doc, steps_json)
-                                .map(crate::hit_test::node_id_to_u64)
-                        })
-                    }
+                    None => with_query_view_doc(&rs_html, &rs_mut, |doc, _| {
+                        super::computed_style_cache::walk_view_path(doc, steps_json)
+                            .map(crate::hit_test::node_id_to_u64)
+                    }),
                 };
                 if let Some(nid) = node_id {
                     let hit = rect_snapshot
