@@ -19528,10 +19528,83 @@
         if (_de221 && _c221 === _de221) { _elInDoc = true; break; }
         try { _c221 = _c221.parentNode; } catch (_eUp221b) { break; }
       }
-      if (_elCut || !_elInDoc) return null;
-      var t = _zwCeFormById117(attr, el);
-      if (t && typeof t === 'object' && !_cutContains(t)) {
-        return t; // _zwCeFormById117 已保证 tag === FORM
+      if (_elCut) return null;
+      // 刀k502 分域（HTML §4.10.18.3 reset the form owner 步3/步4）：
+      // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#reset-the-form-owner
+      // 主文档连接 → 步3 文档树序首个 id 匹配（任意标签，FORM 门——k222 重复 id
+      // 树序语义保留，blocker 钉形补上，`_zwCeFormById117` 的 FORM-only 走查 +
+      // gEBI last-wins 兜底不能承载）；shadow 树（断根 nodeType 11＋host）→ 步3
+      // 该树内首个 id 匹配（form-attribute-tree-mutations test3 钉面）；真
+      // disconnected → 步4 最近 form 祖先（无 id 查找，test5/6/7 钉面）。cutEl
+      // 语境维持摘后仿真（命中对象在摘除子树内 → null）。
+      if (_elInDoc) {
+        var t502 = (typeof globalThis.__zwFormFirstIdAnyTag502 === 'function')
+          ? globalThis.__zwFormFirstIdAnyTag502(attr) : null;
+        if (t502 && typeof t502 === 'object' && !_cutContains(t502)) {
+          var tg502 = '';
+          try { tg502 = String(t502.tagName || '').toUpperCase(); } catch (_eTg502) { tg502 = ''; }
+          if (tg502 === 'FORM') return t502;
+        }
+        return null;
+      }
+      var _top502 = el, _g502 = 0;
+      while (_top502 && _g502++ < 64) {
+        var _p502 = null;
+        try { _p502 = _top502.parentNode; } catch (_eP502) { break; }
+        if (!_p502) break;
+        _top502 = _p502;
+      }
+      var _sr502 = false;
+      try { _sr502 = !!(_top502 && _top502.nodeType === 11 && _top502.host); } catch (_eSr502) { _sr502 = false; }
+      if (_sr502) {
+        // 刀k502：shadow 域步3 只在 shadow-including connected（host 链到文档）
+        // 时成立——host 断连即 spec disconnected → 落步4 祖先臂（test4「The
+        // shadow host is disconnected」钉面）。
+        var _srHostIn502 = false;
+        try {
+          for (var _hc502 = _top502.host; _hc502; ) {
+            var _hn502 = 0;
+            try { _hn502 = _hc502.nodeType; } catch (_eHn502) { break; }
+            if (_hn502 === 9 || _hc502 === globalThis.document) { _srHostIn502 = true; break; }
+            var _hp502 = null;
+            try { _hp502 = _hc502.parentNode; } catch (_eHp502) { break; }
+            if (!_hp502) break;
+            _hc502 = _hp502;
+          }
+        } catch (_eSh502) { _srHostIn502 = false; }
+        if (_srHostIn502) {
+          // 刀k502：shadow 域步3 经 shadow root qSA 解析（canonical wrap 通道与
+          // root.querySelector 同源——物化 wrap 异身份 r2 定谳；[id=…] 任意标签＋
+          // 文档序首个＝spec 步3）。
+          var _shHit502 = null;
+          try {
+            var _q502b = _top502.querySelectorAll('[id="' +
+              String(attr).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]');
+            if (_q502b && _q502b.length) _shHit502 = _q502b.item ? _q502b.item(0) : _q502b[0];
+          } catch (_e502qb) { _shHit502 = null; }
+          // 刀k502：同 live 树门（墓碑链）——pending 移除子树同题（test4
+          // form.remove() 钉面）。
+          if (_shHit502 && typeof _zwK502SameLiveTree === 'function') {
+            try { if (!_zwK502SameLiveTree(_shHit502, el)) _shHit502 = null; } catch (_e502lt3) {}
+          }
+          if (_shHit502 && !_cutContains(_shHit502)) {
+            var _shTg502 = '';
+            try { _shTg502 = String(_shHit502.tagName || '').toUpperCase(); } catch (_eSg502) { _shTg502 = ''; }
+            if (_shTg502 === 'FORM') return _shHit502;
+          }
+          return null;
+        }
+        // host 断连：落下方步4 祖先臂。
+      }
+      // 步4：最近 form 祖先（与下方无 attr 臂同形；祖先链穿 cutEl 即摘后离树）。
+      var cur502 = el, h502 = 0;
+      while (cur502 && h502++ < 64) {
+        if (cur502 === cutEl) return null;
+        try { cur502 = cur502.parentNode; } catch (_eU502) { return null; }
+        if (!cur502 || typeof cur502 !== 'object') return null;
+        var tg502b = '';
+        try { tg502b = String(cur502.tagName || '').toUpperCase(); } catch (_eTg502b) { tg502b = ''; }
+        if (tg502b === 'FORM') return cur502;
       }
       return null;
     }
@@ -32470,23 +32543,126 @@
     }
     return false;
   }
-  // s391：指针关联 reset-on-move 门（HTML §4.10.18.3 to reset the form owner）——
-  // 控件自解析后未被脚本移动才认指针关联：live parent 选择器章与解析期 parent
-  // 选择器（`__zw_parse_form_parent` 桥）不一致 = 控件经 insertion/removing/
-  // moving steps（HTML 元素插入/移除/移动步）重置，非祖先 foster 关联不满足
-  // 「owner 是变更后最近 form 祖先」早退条件 → 失效。detached（parent null）同判
-  //（removing steps 重置，Chrome 实测 remove() 后 .form 为 null）。桥不可用/
-  // 异常不设门保守沿用旧行为（同 s390b 门风格）。已知近似：移走再移回同一 parent
-  //（spec 恒 null，此处指针复活）——语料未触达，全树 sweep join 把关。
-  function _zwParseParentUnmoved(proxy, sel) {
-    if (!sel || typeof __zw_parse_form_parent !== 'function') return true;
-    try {
-      var pp = null;
-      try { pp = proxy.parentNode; } catch (_ePpu) { return true; }
-      var liveSel = (pp && pp.__zwSelector) || '';
-      return !!liveSel && liveSel === __zw_parse_form_parent(sel);
-    } catch (_ePpu2) { return true; }
+  // 刀k502：步3 命中与控件同 live 树判据——沿 hit 祖先链逐级查 R125 移除墓碑
+  //（`_zwRemovedSels`）。pending 移除不断开 parentNode 槽（stale 父），live 根
+  // parentNode 比较失效；祖先链命中墓碑即 hit 位于已移除子树（不同树）。控件侧
+  // 链无墓碑即判同树（保守：无 sel 键域的 wrap 视同同树，语料无此形）。
+  function _zwK502SameLiveTree(hit, node) {
+    for (var c = hit, g = 0; c && g++ < 64; ) {
+      if (_zwK502NodeRemoved(c)) return false;
+      var p = null;
+      try { p = c.parentNode; } catch (_eK502sp) { return true; }
+      if (!p) break;
+      c = p;
+    }
+    return true;
   }
+  // 刀k502：单节点移除态判据——四源并查（键域异形与 identity 记账各承一面）：
+  // ① R125 墓碑（sel 直查 + k403 handle 锚定全键域——墓碑键 `_r125Sel` 可异于
+  // `__zwSelector`）；② pending-removed identity Set（本 turn 移除、host apply
+  // 前窗口）；③ 对冲消零 WeakSet（add+remove 未落 host）；④ R86 handle 移除标
+  //（`_zwMarkRemovedHandle` 面——remove() handle 臂只落本表，parsed 物化 proxy
+  // 自摘走此臂，radio reset 页 sweep 结算依赖）。
+  function _zwK502NodeRemoved(c) {
+    var s = null, h = null;
+    try { s = c.__zwSelector || null; } catch (_e502s1) { s = null; }
+    try { h = c.__zwHandle != null ? String(c.__zwHandle) : null; } catch (_e502s2) { h = null; }
+    if (s && typeof _zwIsRemoved === 'function' && _zwIsRemoved(s)) return true;
+    if (h != null && typeof _zwRemovedKeysByHandle !== 'undefined' && _zwRemovedKeysByHandle[h]) return true;
+    if (h != null && typeof _zwRemovedHandles !== 'undefined' && _zwRemovedHandles[h]) return true;
+    try {
+      if (typeof _zwPendingRemovedSet !== 'undefined' && _zwPendingRemovedSet &&
+          typeof _zwPendingRemovedSet.has === 'function' && _zwPendingRemovedSet.has(c)) return true;
+    } catch (_e502s3) {}
+    try { if (typeof _zwHCDeadHas === 'function' && _zwHCDeadHas(c)) return true; } catch (_e502s4) {}
+    return false;
+  }
+  // 刀k502：解析期 form 指针 reset 标记（双 sel 键集）。HTML §4.10.18.3
+  // reset-the-form-owner 步3/4 是**无条件重算**（attr+connected→id 域；否则最近
+  // form 祖先，可能 null），触发面＝被移节点**自身的** insertion/removing/
+  // moving steps（祖先携带移动不触发——fallback 面控件随表移动保留解析关联；
+  // 控件自身移出/table_3 面与 FORM 自身移除/reinsert 重插复活面均重置）。
+  // 据此双集替换 s391 父链比对门（父链对祖先携带移动同样变链，过宽）：
+  // ① selfMoved＝listed 控件（button/input/select/textarea/object/output/
+  //    fieldset）自身直接插/拔 → 指针臂跳过，落祖先臂（= 步4 重算结果）；
+  // ② formMoved＝FORM 自身直接插/拔 → 指针目标断绝（重插不恢复，
+  //    form-removal-resets「Reinserting a removed form does not restore the
+  //    association」钉面）。
+  // sel 字符串键（__zwSelector 身份章，写读两侧同键域，免 wrap 身份依赖）；
+  // 只记 listed/FORM 直插直拔，集合有界。写入侧＝part04 appendChild/insertBefore/
+  // removeChild/自摘 remove 的 sel 臂经 __zwK502MarkDirectMove 钩；读取侧＝
+  // _zwFormGet 与 get trap 指针臂 Has 查询。attr 变更步触发的重算（步3/4）不走
+  // 本表——attr 臂自身即重算，与 s433 章门衔接（失效通道避开 _zwFormAttrEpoch）。
+  // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#reset-the-form-owner
+  var _zwK502SelfMoved502 = new Set();
+  var _zwK502FormMoved502 = new Set();
+  globalThis.__zwK502SelfMovedAdd = function (sel) {
+    if (sel) try { _zwK502SelfMoved502.add(String(sel)); } catch (_eSmaA) {}
+  };
+  globalThis.__zwK502SelfMovedHas = function (sel) {
+    if (!sel) return false;
+    try { return _zwK502SelfMoved502.has(String(sel)); } catch (_eSmaH) { return false; }
+  };
+  globalThis.__zwK502FormMovedAdd = function (sel) {
+    if (sel) try { _zwK502FormMoved502.add(String(sel)); } catch (_efmA) {}
+  };
+  globalThis.__zwK502FormMovedHas = function (sel) {
+    if (!sel) return false;
+    try { return _zwK502FormMoved502.has(String(sel)); } catch (_efmH) { return false; }
+  };
+  // 刀k502 写入侧统一钩（part04 四个 sel 变更站点调用）：被**直接**插/拔的元素
+  // 自身按 listed/FORM 分集记账。非 sel 章（runtime createElement 产物）无解析
+  // 指针条目，不记；非 listed 非FORM（div/table 等）自身移动不触发 reset，不记。
+  globalThis.__zwK502MarkDirectMove = function (el) {
+    if (!el || el.nodeType !== 1) return;
+    var tag = '';
+    try { tag = String(el.localName || '').toLowerCase(); } catch (_eMdmT) { return; }
+    var s = null;
+    try { s = el.__zwSelector || null; } catch (_eMdmS) { return; }
+    if (!s) return;
+    if (tag === 'form') { globalThis.__zwK502FormMovedAdd(s); return; }
+    if (tag === 'input' || tag === 'select' || tag === 'textarea' || tag === 'button'
+        || tag === 'object' || tag === 'output' || tag === 'fieldset') {
+      globalThis.__zwK502SelfMovedAdd(s);
+    }
+  };
+  // 刀k502：connected 步3 树序首个 id 匹配走查（任意标签）。消费方＝FACE 臂
+  //（_zwCeFormOwner117 in-doc 分支）；trap 臂走 engine getElementById（树序首个，
+  // R4006 门面），plain 臂走自有 _k502FirstIdAnyTag，均不经此。不走查缓存：
+  // M 域 plain id 直写（`_zwIdSet`）不翻任何既有章（`_zwFormAttrEpoch` 是 s433
+  // FORM 具名集合章，plain 直写臂 bump 会 mid-read 触发 `_formControls` 重建，
+  // form_attribute.html insertBefore 钉面 P2F 实证）——stamp 缓存对 plain 变更
+  // 恒显新鲜，服务旧 hit 的毒化形已实证，故每次现走 O(doc)；FACE `.form` 读
+  // 非热路径。
+  globalThis.__zwFormFirstIdAnyTag502 = function (id) {
+    var hit = null;
+    (function scan(nd) {
+      if (hit || !nd) return;
+      if (nd.nodeType === 1) {
+        try { if (nd.getAttribute('id') === id) { hit = nd; return; } } catch (_e502s) {}
+      }
+      // r6 定谳：childNodes 优先——`.children` 通道对结构 mutation 视图滞后
+      //（form_attribute insertBefore(form2, form1) 后仍按旧序命中 form1，
+      //  7 笔 P2F 现场），childNodes 是 live 结构（findForm 同通道）。
+      var raw = null;
+      try { raw = nd.childNodes; } catch (_e502s3) { raw = null; }
+      var k = null;
+      if (raw && typeof raw.length === 'number') {
+        k = [];
+        for (var ci = 0; ci < raw.length; ci++) {
+          if (raw[ci] && raw[ci].nodeType === 1) k.push(raw[ci]);
+        }
+      } else {
+        try { k = nd.children; } catch (_e502s2) { k = null; }
+      }
+      if (!k || typeof k.length !== 'number') k = [];
+      for (var i = 0; i < k.length; i++) {
+        scan(k[i]);
+        if (hit) return;
+      }
+    })(globalThis.document);
+    return hit;
+  };
   function _realTag(sel, handle) {
     // R-baidu3：批量 tag 缓存命中（part05 _zwTagCache——getElementsByTagName('*')
     // 枚举时经 __zw_query_all_tagged 灌入）。印章 = (apply 代际, pending 记账长度)，
@@ -34871,6 +35047,22 @@
     if (n.toLowerCase() === 'open' || n.toLowerCase() === 'name') {
       try { _r4100Had = node.hasAttribute(n); } catch (_e44100a) { _r4100Had = null; }
     }
+    // 刀k502：radio owner 实变 sweep 快照（写入前捕旧 owner——plain 通道与 trap
+    // setAttribute 同口径）。①form attr 变更面（INPUT）；②FORM id 变值 mass 面。
+    var _ln502 = n.toLowerCase();
+    var _k502PlainRadioOld = undefined;
+    if (_ln502 === 'form' && String(node.tagName || '').toUpperCase() === 'INPUT') {
+      try { _k502PlainRadioOld = node.form; } catch (_e502pr) { _k502PlainRadioOld = undefined; }
+    }
+    var _k502PlainIdSnap = null;
+    if (_ln502 === 'id' && String(node.tagName || '').toUpperCase() === 'FORM'
+        && typeof _zwK502FormIdRadios502 === 'function') {
+      try {
+        var _oi502 = null;
+        try { _oi502 = node.getAttribute('id'); } catch (_e502pi) {}
+        _k502PlainIdSnap = _zwK502OwnerSweepPre502(_zwK502FormIdRadios502(_oi502, sv));
+      } catch (_e502pj) {}
+    }
     // 刀k279：s197 旧 fieldset disabled 同步 unfocus 撤除（M 域写后共享尾，IDL
     // `.disabled=` 与 setAttribute 双通道同经此口）——focus fixup rule 在 update the
     // rendering 跑（whatwg/html#8321 异步化），由 RO 派发尾 `_zwFocusFixupRun` 统一
@@ -34897,10 +35089,26 @@
       var ln117 = n.toLowerCase();
       if (ln117 === 'form') {
         try { _zwCeFormAssocNotify117(node); } catch (_e117at) {}
-      } else if (ln117 === 'id' && _ceFaceLiveEls117.length) {
-        var tg117 = '';
-        try { tg117 = String(node.tagName || '').toUpperCase(); } catch (_e117tg) {}
-        if (tg117 === 'FORM') { try { _zwCeSweepFormOwners117(null); } catch (_e117sw) {} }
+        // 刀k502：owner 实变才排他 sweep（同值写 owner 不变空转——「current
+        // value」钉面）。
+        if (_k502PlainRadioOld !== undefined) {
+          try {
+            var _nf502 = node.form;
+            if (_nf502 !== _k502PlainRadioOld && typeof _zwRadioUncheckGroupOthers === 'function') {
+              _zwRadioUncheckGroupOthers(node);
+            }
+          } catch (_e502pr2) {}
+        }
+      } else if (ln117 === 'id') {
+        if (_ceFaceLiveEls117.length) {
+          var tg117 = '';
+          try { tg117 = String(node.tagName || '').toUpperCase(); } catch (_e117tg) {}
+          if (tg117 === 'FORM') { try { _zwCeSweepFormOwners117(null); } catch (_e117sw) {} }
+        }
+        // 刀k502：FORM id 变值 mass sweep（owner 实变者）。
+        if (_k502PlainIdSnap && typeof _zwK502OwnerSweepPost502 === 'function') {
+          try { _zwK502OwnerSweepPost502(_k502PlainIdSnap); } catch (_e502pk) {}
+        }
       }
       // 刀k223：disabled 内容属性写 → 本元素 notify（registry 无关——直构/未登记
       // FACE 面首观察与变迁面，zz-k223-a P1 定谳）＋全局重扫（fieldset 链传染面；
@@ -37238,29 +37446,106 @@
       }
       return null;
     }
-    if (formId) return findForm(root);
-    for (var ancestor = node.parentNode; ancestor; ancestor = ancestor.parentNode) {
-      if (isTplNode(ancestor)) break;
-      if (ancestor.nodeType === 1 && ancestor.localName === 'form') return ancestor;
+    // 刀k502：树序首个 id 匹配元素（任意标签——spec 步3「first element in tree
+    // order whose ID is the value of the form content attribute」；首个匹配非
+    // form element 即断，不继续搜）。根可为 document/shadow root（nodeType≠1
+    // 只走子）。childNodes 优先（plain 局部槽移除即同步、proxy 走 canonical
+    // 物化通道——r5 定谳 `.children` 通道视图滞后且物化 wrap 异身份），缺
+    // childNodes 视图回落 children。
+    function _k502FirstIdAnyTag(cur, id) {
+      if (!cur) return null;
+      if (cur.nodeType === 1) {
+        try { if (cur.getAttribute('id') === id) return cur; } catch (_eK502w) {}
+      }
+      var kids = null;
+      var raw502 = null;
+      try { raw502 = cur.childNodes; } catch (_eK502k) { raw502 = null; }
+      if (raw502 && typeof raw502.length === 'number') {
+        kids = [];
+        for (var ci502 = 0; ci502 < raw502.length; ci502++) {
+          if (raw502[ci502] && raw502[ci502].nodeType === 1) kids.push(raw502[ci502]);
+        }
+      } else {
+        try { kids = cur.children; } catch (_eK502k2) { kids = null; }
+      }
+      if (!kids || typeof kids.length !== 'number') kids = [];
+      for (var i = 0; i < kids.length; i++) {
+        var f = _k502FirstIdAnyTag(kids[i], id);
+        if (f) return f;
+      }
+      return null;
     }
+    // 刀k502 attr 分支 live 模型（HTML §4.10.18.3 to reset the form owner 步3/步4）：
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#reset-the-form-owner
+    // 步3 门＝listed＋有 form 内容属性＋connected：文档树序首个 id 匹配（任意标签）
+    // 是 form element 才关联，否则 null（不继续搜、无 gEBI last-wins 兜底）；
+    // disconnected → 步4 只走最近 form 祖先（下方祖先臂），不做 id 查找
+    // （form_owner_and_table root.remove() 后 input2 → null 钉面）。
+    // R5196 保持：template content 树内同树 id 匹配仍关联（FORM-only 既有语义）。
+    if (formId && isTplNode(root)) return findForm(root);
+    if (formId) {
+      var k502Conn = false;
+      for (var k502Cn = root; k502Cn; k502Cn = k502Cn.parentNode) {
+        if (k502Cn.nodeType === 9 || k502Cn === globalThis.document) { k502Conn = true; break; }
+      }
+      // 刀k502 shadow 树域（spec connected 含 shadow-including 树——步3 在控件
+      // 所在树内解析）：root 是 shadow root（nodeType 11＋host）→ 该树内首个 id
+      // 匹配（any-tag＋FORM 门，form-attribute-tree-mutations test3 钉面）。
+      var k502Shadow = false;
+      if (!k502Conn) {
+        try { k502Shadow = !!(root && root.nodeType === 11 && root.host); } catch (_eK502sh) { k502Shadow = false; }
+      }
+      // 刀k502：自身链墓碑门——pending 移除不清 parentNode 槽，上判 connected
+      // 沿 stale 链升至 document 误走步3；链上命中墓碑即 spec disconnected
+      //（removing steps 同步生效），跳过步3 id 域落步4 祖先臂（radio reset 页
+      //「Disconnecting a subtree」sweep 结算面同径）。
+      var k502Detached502 = false;
+      if (typeof _zwK502SameLiveTree === 'function') {
+        try { k502Detached502 = !_zwK502SameLiveTree(node, node); } catch (_eK502dt) { k502Detached502 = false; }
+      }
+      if ((k502Conn || k502Shadow) && !k502Detached502) {
+        // r6 定谳：单一文档域 childNodes 走查即正道——plain 局部槽（container
+        // childNodes 移除即同步，zz-k502-diag r4 len=6 实证）与 proxy canonical
+        // 物化（HEAD findForm 同通道，form_attribute 93P 钉面）都走 childNodes；
+        // r5 曾试 plain 本地根优先＋bare 拒收——`.children` 通道视图滞后致
+        // form_attribute 7 笔 P2F（identity 断），且本地子树命中可遮文档树序更早
+        // 匹配（步3 全局树序语义），已撤。
+        // 旧 FIXME（pending 移除 stale 链误走步3）已由上方墓碑门修复。
+        var k502Hit = _k502FirstIdAnyTag(root, formId);
+        return k502Hit && k502Hit.localName === 'form' ? k502Hit : null;
+      }
+    }
+    // 刀k502（r10）：指针臂前移到祖先爬升之前——form owner 是存储槽，祖先携带
+    // 移动不触发 reset，指针存续；正常嵌套控件指针＝祖先同元素序无关，foster
+    // 面指针≠祖先时 spec 要求指针胜（trap 臂同款定谳，r10 probe 铁证）。
     // 解析期 form 元素指针兜底（HTML §13.2.4.4 form element pointer，host 侧表
     // `__zw_parse_form_owner`）：祖行走不可达的坏标记位——表格 foster-parented
     // `<form>`（form 是 table 兄弟，input 在 td 内祖先链无 form）与被隐式闭合
     // `<form>` 的指针残留（`</div>` 弹栈不清指针，后续兄弟控件仍关联）。
     // html5ever 对 template 内容不上报（§13.2.6.1 step 21 非 template 内容约束），
     // R5196 不越界面维持；form= 属性已在上方 findForm 判定，本桥仅补指针位。
-    if (typeof __zw_parse_form_owner === 'function') {
+    // 指针臂只承载解析期关联（spec reset-the-form-owner 无指针臂）——有 form
+    // 内容属性的控件经步3/步4 解析，不落本臂（旧码 attr 案已提前返回，可达面等价）。
+    if (!formId && typeof __zw_parse_form_owner === 'function') {
       try {
         var _pfoSel = __zw_parse_form_owner(node.__zwSelector || '');
-        if (_pfoSel) {
-          // s391 reset-on-move 门（HTML §4.10.18.3 to reset the form owner）：
-          // 指针关联只在控件未移动时成立，见 _zwParseParentUnmoved。
-          if (!_zwParseParentUnmoved(node, node.__zwSelector || '')) return null;
+        // 刀k502 reset 标记门：控件自身或 FORM 自身直接插/拔（写入侧＝part04
+        // 四 sel 站点 __zwK502MarkDirectMove 钩）即重置——落下方祖先臂重算
+        //（步4）；祖先携带移动不触发。
+        if (_pfoSel &&
+            !(typeof __zwK502SelfMovedHas === 'function' &&
+              __zwK502SelfMovedHas(node.__zwSelector || '')) &&
+            !(typeof __zwK502FormMovedHas === 'function' &&
+              __zwK502FormMovedHas(_pfoSel))) {
           return (typeof _zwQueryWrapIdentity === 'function')
             ? _zwQueryWrapIdentity(_pfoSel)
             : ((typeof _wrapSelector === 'function') ? _wrapSelector(_pfoSel) : null);
         }
       } catch (_ePfo) {}
+    }
+    for (var ancestor = node.parentNode; ancestor; ancestor = ancestor.parentNode) {
+      if (isTplNode(ancestor)) break;
+      if (ancestor.nodeType === 1 && ancestor.localName === 'form') return ancestor;
     }
     return null;
   }
@@ -37598,18 +37883,51 @@
   function _zwIdSet(v) {
     var sv = v == null ? '' : String(v);
     var attrs = this[_zwAttrsSlotKey];
-    _zwMElQIdxInvalidate(this);
-    // T84（R3 RF2）：M 域 plain 产物 IDL `.id=` 直写臂补登 named 候选集——
-    // 本臂属性槽直写不经 setAttribute（`_naTail` 不可达），下钻臂/noWire 槽/
-    // CE-hit plain 返回持有的解析产物事后 `.id=` 授名后 `_zwNACollectMatches`
-    // 候选集扫不到（基础全量扫描经同槽 getAttribute 可命中）。两写端尾调
-    // `_zwPANameMark`，非 pending 元素由其 pending 闸滤除（构造期 `snap.id`
-    // 重赋值同经本 setter，彼时未入 pending 集，闸即空转）。`.name=` 无 plain
-    // accessor（原型面访问器经 setAttribute 已覆盖），id 是唯一 IDL 直写面。
-    // 登记点契约见 `_zwPANamedPending` 声明。
+    // 刀k502（wptfyi-html radio-form-owner-reset「Setting the form's ID to its
+    // current value does not disassociate a radio」）：同值写 no-op——失效与重登记
+    // 只在值实际变化时执行。同值写会清 `_zwNodeIdx`/`_zwQWrapMap` 沿祖缓存，后续
+    // form owner / getElementById 解析重新物化出第二 wrapper（zz-k502-diag 定谳：
+    // `form.id=` 同值写后 `input.form === form` 恒等断裂，新对象无 __zwSelector 且
+    // 与 gEBI 同源），radio 断言 `associated.form === form` 直接炸。规范语义同值
+    // setAttribute 无可观察状态变化（本槽直写臂不发 MO 记录，无行为面）。
+    // https://html.spec.whatwg.org/multipage/dom.html#reflecting-content-attributes-in-idl-attributes
     for (var i = 0; i < attrs.length; i++) {
-      if (attrs[i].name === 'id') { attrs[i].value = sv; _zwPANameMark(this); return; }
+      if (attrs[i].name === 'id') {
+        // T84（R3 RF2）：M 域 plain 产物 IDL `.id=` 直写臂补登 named 候选集——
+        // 本臂属性槽直写不经 setAttribute（`_naTail` 不可达），下钻臂/noWire 槽/
+        // CE-hit plain 返回持有的解析产物事后 `.id=` 授名后 `_zwNACollectMatches`
+        // 候选集扫不到（基础全量扫描经同槽 getAttribute 可命中）。两写端尾调
+        // `_zwPANameMark`，非 pending 元素由其 pending 闸滤除（构造期 `snap.id`
+        // 重赋值同经本 setter，彼时未入 pending 集，闸即空转）。`.name=` 无 plain
+        // accessor（原型面访问器经 setAttribute 已覆盖），id 是唯一 IDL 直写面。
+        // 登记点契约见 `_zwPANamedPending` 声明。
+        if (attrs[i].value === sv) return;
+        _zwMElQIdxInvalidate(this);
+        // k502：M 域 plain id 直写**不 bump `_zwFormAttrEpoch`**——该章是 s433 FORM
+        // 具名集合缓存章（part03:54xxx `_fnSet`），plain `.id=` 直写历史上不进其
+        // 失效面（s433 bump 点＝part04 setAttribute trap 6194/6715＋part05 反射写
+        // 1471）。k502 走查缓存章共用此变量，但 plain 直写臂 bump 会 mid-read 触发
+        // `_formControls` 重建（宿主往返 replay pending），form_attribute.html
+        // insertBefore 钉面 P2F 实证——同步语义由 `_zwMElQIdxInvalidate`＋named
+        // struct hook 承担，此处维持 HEAD 不变量。
+        // 刀k502：FORM id 变值 mass sweep 快照（写入前捕旧 owner，IDL 直写通道与
+        // setAttribute 同口径）。
+        var _k502IdSetSnap = null;
+        if (String(this.tagName || '').toUpperCase() === 'FORM'
+            && typeof _zwK502FormIdRadios502 === 'function') {
+          try {
+            _k502IdSetSnap = _zwK502OwnerSweepPre502(_zwK502FormIdRadios502(attrs[i].value, sv));
+          } catch (_e502pl) {}
+        }
+        attrs[i].value = sv;
+        if (_k502IdSetSnap && typeof _zwK502OwnerSweepPost502 === 'function') {
+          try { _zwK502OwnerSweepPost502(_k502IdSetSnap); } catch (_e502pm) {}
+        }
+        _zwPANameMark(this);
+        return;
+      }
     }
+    _zwMElQIdxInvalidate(this);
     attrs.push({ name: 'id', value: sv });
     _zwPANameMark(this);
   }
@@ -53593,14 +53911,34 @@ return e;
               var formAttr = handle
                 ? __zw_get_attr_handle(handle, 'form')
                 : (sel ? (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'form') : __zw_get_attr(sel, 'form')) : '');
-              if (hasFormAttr) {
+              // 刀k502：自身链墓碑门——pending 移除不清 parentNode 槽，下方 fRoot
+              // 上行沿 stale 链升至 document 误判 connected 走步3；链上命中墓碑即
+              // spec disconnected（removing steps 同步生效），跳过步3 id 域落步4
+              // 祖先臂（radio reset 页「Disconnecting a subtree」sweep 结算面：
+              // attr 指向的 id 在文档仍可解析时 stale 链使 owner 恒旧、sweep 判
+              // owner 不变不触发）。空值臂保持原 null 语义不动。
+              var _k502Detached502 = false;
+              if (typeof _zwK502SameLiveTree === 'function') {
+                try { _k502Detached502 = !_zwK502SameLiveTree(proxy, proxy); } catch (_e502sd) { _k502Detached502 = false; }
+              }
+              if (hasFormAttr && formAttr && _k502Detached502) {
+                // disconnected → 步4 祖先臂（下方，attr 不参与）。
+              } else if (hasFormAttr) {
                 if (formAttr) {
                   // R4005：form attr 关联的 id 匹配域是**控件所在树**（spec reset the
                   // form owner——树内树序首个 id 匹配的 form 元素），非 document 全局：
                   // 控件随 form 出文档（detached 树）时 detached form 仍是 owner（WPT
                   // "not in the document but has the form attribute set"）。① root 上行
-                  // 遇 document → 树即主文档 → getElementById（树序首个，R4006 门面）；
-                  // ② detached 根 → 根子树树序扫（pre-order DFS 首个 id 匹配）。
+                  // 遇 document → 树即主文档 → 树序首个 id 匹配（刀k502 全局走查，每次现走
+                  // 无缓存，任意标签＋FORM 门——gEBI 不能承载 detached 域差异与
+                  // blocker 钉形 form_attribute「non-form element with same ID ...
+                  // does not have a form owner」）；② shadow 树根（nodeType 11＋host）
+                  // → 控件所在 shadow 树内树序扫（R4005 扫描语义收编为 spec 步3 域）；
+                  // ③ 真 disconnected（detached 元素根）→ 不做 id 查找，步4 只走祖先
+                  //（下方祖先臂——form_owner_and_table root.remove() 后 input2 → null、
+                  // form-attribute-tree-mutations test1 同树兄弟 input/form#owner →
+                  // null；「not in the document」钉面 fixture 控件在 form1 内，祖先臂
+                  // 同样承载）。
                   // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#reset-the-form-owner
                   var fRoot = proxy, fRootIsDoc = false;
                   for (var frh = 0; frh < 64; frh++) {
@@ -53611,21 +53949,29 @@ return e;
                     fRoot = fpar;
                   }
                   var fHit = null;
+                  var fRootIsShadow502 = false;
+                  if (!fRootIsDoc) {
+                    try { fRootIsShadow502 = !!(fRoot && fRoot.nodeType === 11 && fRoot.host); } catch (_e502sr) { fRootIsShadow502 = false; }
+                  }
                   if (fRootIsDoc) {
-                    if (globalThis.document && globalThis.document.getElementById) {
-                      fHit = globalThis.document.getElementById(formAttr);
-                    }
-                  } else {
-                    (function _r4005ScanId(nd) {
-                      if (fHit || !nd || nd.nodeType !== 1) return;
-                      try { if (nd.getAttribute('id') === formAttr) { fHit = nd; return; } } catch (_eS1) {}
-                      var fk = null;
-                      try { fk = nd.children; } catch (_eS2) {}
-                      if (fk) for (var fki = 0; fki < fk.length; fki++) {
-                        _r4005ScanId(fk[fki]);
-                        if (fHit) return;
-                      }
-                    })(fRoot);
+                    fHit = (typeof globalThis.__zwFormFirstIdAnyTag502 === 'function')
+                      ? globalThis.__zwFormFirstIdAnyTag502(formAttr) : null;
+                  } else if (fRootIsShadow502) {
+                    // 刀k502：shadow 域步3 经 shadow root qSA 解析（canonical wrap
+                    // 通道与 root.querySelector 同源——shadow childNodes 物化 wrap
+                    // 异身份，r2「expected form but got form」定谳）；[id=…] 任意
+                    // 标签＋文档序首个＝spec 步3。
+                    try {
+                      var _q502 = fRoot.querySelectorAll('[id="' +
+                        String(formAttr).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]');
+                      if (_q502 && _q502.length) fHit = _q502.item ? _q502.item(0) : _q502[0];
+                    } catch (_e502q) { fHit = null; }
+                  }
+                  // 刀k502：同 live 树门（墓碑链）——pending 移除子树在宿主视图仍
+                  // 可见，链上命中墓碑即 miss（attr-mutations test1 outside input、
+                  // test2 移除后 outside input 钉面）。
+                  if (fHit && typeof _zwK502SameLiveTree === 'function') {
+                    try { if (!_zwK502SameLiveTree(fHit, proxy)) fHit = null; } catch (_e502lt) {}
                   }
                   if (fHit && String(fHit.tagName || '').toUpperCase() === 'FORM') return fHit;
                   // DC-2 切片 2（矩阵 form 行，ReflectsHostReadOnly / IsNull 二态）：@form
@@ -53634,8 +53980,12 @@ return e;
                   var _fRtT = null;
                   try { _fRtT = _zwRtResolveTarget(fHit); } catch (_eFrRt) { _fRtT = null; }
                   if (_fRtT && String(_fRtT.tagName || '').toUpperCase() === 'FORM') return fHit;
+                  // 刀k502：connected/shadow 步3 未中即 null（无祖先回落）；真
+                  // disconnected 落下方祖先臂（步4）。
+                  if (fRootIsDoc || fRootIsShadow502) return null;
+                } else {
+                  return null;
                 }
-                return null;
               }
               // R4005（M2 切片 17）：祖先上行改走 JS 视图 parentNode——旧 `_ancestorChain`
               // （host `__zw_parent`）两缺口：① sel 子 append 后 host mutation 异步
@@ -53649,6 +53999,47 @@ return e;
               // 内 form element pointer 为 null——WHATWG#12257，
               // WPT fragment-parse-form-in-template 'inputs[0].form' 期望 null）。
               // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-owner
+              // s390：解析期 form 元素指针兜底（HTML §13.2.4.4）——覆盖表格
+              // foster-parented `<form>`（form 是 table 兄弟非控件祖先）与被隐式闭合
+              // `<form>` 的指针残留。handle-only proxy（动态 createElement 产物）无
+              // 解析期条目，查表恒空不误关联。
+              // s390b 同树门（HTML §13.2.6.1 step 21：关联要求 intendedParent 与指针
+              // form 同树）——引擎视图是原始标记重解析（解析期脚本效应只在 JS 视图），
+              // 桥查表无法感知「脚本解析中途移除指针 form」（WPT
+              // form_owner_and_table_2 面），门放 shim 侧：owner wrap 与控件 proxy
+              // 的 live 根不同树即不关联（detached owner 根 = 自身 ≠ 控件根）。
+              // 刀k502：指针臂只承载解析期关联——有 form 内容属性的控件经步3/步4
+              // 解析，不落本臂（旧码 attr 案已提前返回，可达面等价）。
+              // 刀k502（r10）：指针臂**前移到祖先爬升之前**——form owner 是存储槽
+              //（spec stored owner），只有 reset 触发面（自身直接插/拔/attr 变更）
+              // 才重算；祖先携带移动（fallback 面 `outerForm.append(table)` 后 JS
+              // 视图链上出现新 form 祖先）不触发 reset，指针存续。旧序祖先爬升先行
+              // 会把移动后的新 form 祖先当步4 重算结果提前返回，盖掉存续指针
+              //（r10 probe 铁证：移后 chain 含 FORM、指针臂失手返匿名 form）。
+              // 正常嵌套控件指针＝祖先同元素，序无关；foster 面指针≠祖先时 spec
+              // 要求指针胜（§13.2.6.1 step 21 关联不看祖先）。
+              if (sel && !hasFormAttr && typeof __zw_parse_form_owner === 'function') {
+                try {
+                  var _pfoSel = __zw_parse_form_owner(sel);
+                  // 刀k502 reset 标记门：控件自身或 FORM 自身经直接插/拔（写入侧
+                  // ＝part04 四 sel 站点 __zwK502MarkDirectMove 钩）即重置，指针
+                  // 不再服务——落下方祖先臂重算（步4）；祖先携带移动不触发
+                  //（fallback 面控件随表移动保留解析关联）。s391 父链比对门已废：
+                  // 父链对祖先携带移动同样变链，过宽误杀保留面。
+                  if (_pfoSel && typeof _zwLiveTreeRoot === 'function' &&
+                      !(typeof globalThis.__zwK502SelfMovedHas === 'function' &&
+                        globalThis.__zwK502SelfMovedHas(sel)) &&
+                      !(typeof globalThis.__zwK502FormMovedHas === 'function' &&
+                        globalThis.__zwK502FormMovedHas(_pfoSel))) {
+                    var _pfoOwner = (typeof _zwQueryWrapIdentity === 'function')
+                      ? _zwQueryWrapIdentity(_pfoSel)
+                      : ((typeof _wrapSelector === 'function') ? _wrapSelector(_pfoSel) : null);
+                    if (_pfoOwner && _zwLiveTreeRoot(_pfoOwner) === _zwLiveTreeRoot(proxy)) {
+                      return _pfoOwner;
+                    }
+                  }
+                } catch (_ePfoTrap) {}
+              }
               var fnode = proxy;
               for (var fhops = 0; fhops < 64 && fnode; fhops++) {
                 var fChainTag = '';
@@ -53656,31 +54047,6 @@ return e;
                 if (fChainTag === 'FORM') return fnode;
                 if (fChainTag === 'TEMPLATE') break;
                 try { fnode = fnode.parentNode; } catch (_eFp) { break; }
-              }
-              // s390：解析期 form 元素指针兜底（HTML §13.2.4.4）——本地 form 属性与
-              // 祖先两路落空后查指针侧表，覆盖表格 foster-parented `<form>`（form 是
-              // table 兄弟非控件祖先）与被隐式闭合 `<form>` 的指针残留。handle-only
-              // proxy（动态 createElement 产物）无解析期条目，查表恒空不误关联。
-              // s390b 同树门（HTML §13.2.6.1 step 21：关联要求 intendedParent 与指针
-              // form 同树）——引擎视图是原始标记重解析（解析期脚本效应只在 JS 视图），
-              // 桥查表无法感知「脚本解析中途移除指针 form」（WPT
-              // form_owner_and_table_2 面），门放 shim 侧：owner wrap 与控件 proxy
-              // 的 live 根不同树即不关联（detached owner 根 = 自身 ≠ 控件根）。
-              if (sel && typeof __zw_parse_form_owner === 'function') {
-                try {
-                  var _pfoSel = __zw_parse_form_owner(sel);
-                  if (_pfoSel && typeof _zwLiveTreeRoot === 'function') {
-                    var _pfoOwner = (typeof _zwQueryWrapIdentity === 'function')
-                      ? _zwQueryWrapIdentity(_pfoSel)
-                      : ((typeof _wrapSelector === 'function') ? _wrapSelector(_pfoSel) : null);
-                    // s391 reset-on-move 门（HTML §4.10.18.3）：控件被脚本移动
-                    //（含 removed）即指针关联重置，见 _zwParseParentUnmoved。
-                    if (_pfoOwner && _zwLiveTreeRoot(_pfoOwner) === _zwLiveTreeRoot(proxy)
-                        && _zwParseParentUnmoved(proxy, sel)) {
-                      return _pfoOwner;
-                    }
-                  }
-                } catch (_ePfoTrap) {}
               }
             } catch (_e) {}
             return null;

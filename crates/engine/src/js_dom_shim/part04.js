@@ -6149,6 +6149,25 @@
             //（_reflectedTypeEnum 读 attr——写入后读即新值）。写后应用见 set_attr 之后。
             var _r3901OldTy = (n === 'type' && _zwTagFast(sel, handle) === 'INPUT')
               ? _reflectedTypeEnum(sel, handle) : null;
+            // 刀k502：form 内容属性变更步的 radio 快照（写入前捕旧 owner——
+            // 落定后 owner 实变才排他 sweep 新组，radio-form-owner 主面）。
+            var _k502RadioOldForm = null;
+            var _k502RadioTrack = (n === 'form' && _zwTagFast(sel, handle) === 'INPUT');
+            if (_k502RadioTrack) {
+              try { _k502RadioOldForm = proxy.form; } catch (_eK502ro) { _k502RadioTrack = false; }
+            }
+            // 刀k502：FORM id 变值 mass sweep 快照（写入前收 form attr 引用旧/新 id
+            // 的 radio 旧 owner——落定后 owner 实变者 sweep，reset 页「Changing the
+            // ID target」面）。
+            var _k502FormIdSnap = null;
+            if (n === 'id' && _zwTagFast(sel, handle) === 'FORM'
+                && typeof _zwK502FormIdRadios502 === 'function') {
+              try {
+                var _k502OldIdA = null;
+                try { _k502OldIdA = _ce_attrValue(sel, handle, 'id'); } catch (_eK502oi) {}
+                _k502FormIdSnap = _zwK502OwnerSweepPre502(_zwK502FormIdRadios502(_k502OldIdA, v));
+              } catch (_eK502fs) {}
+            }
             // s70：IMG/SOURCE 相关属性写入前旧值捕获（crossorigin/referrerpolicy 状态
             // 枚举比对消费；名称门先行零成本跳过——同 set trap 头预捕获口径）。
             var _zw5277SetPre;
@@ -6193,6 +6212,16 @@
             // part03 声明处注记——setAttribute 通道与 IDL 反射通道同口径失效）。
             if ((n === 'name' || n === 'id') && typeof _zwFormAttrEpoch === 'number') {
               _zwFormAttrEpoch++;
+            }
+            // 刀k502：form attr 变更落定后 owner 实变才 sweep（同值写/同解析写
+            // owner 不变自然空转——reset 页「current value」两钉面）。
+            if (_k502RadioTrack) {
+              try {
+                var _k502RadioNewForm = proxy.form;
+                if (_k502RadioNewForm !== _k502RadioOldForm && typeof _zwRadioUncheckGroupOthers === 'function') {
+                  _zwRadioUncheckGroupOthers(proxy);
+                }
+              } catch (_eK502rs) {}
             }
             // 刀k279：s197 旧 fieldset disabled 同步 unfocus 撤除（setAttribute 通道）
             // ——focus fixup rule 在 update the rendering 跑（whatwg/html#8321 异步
@@ -6362,6 +6391,11 @@
             // ② handle 元素重挂 pending-ID 索引新键（与 .id= setter 对称——appendChild
             // 后 setAttribute('id') 改名，WPT "update id attribute via setAttribute"）。
             if (n === 'id') {
+              // 刀k502：FORM id 变值落定后 mass sweep（owner 实变者——同值写/同解析
+              // 写空转）。
+              if (_k502FormIdSnap && typeof _zwK502OwnerSweepPost502 === 'function') {
+                try { _zwK502OwnerSweepPost502(_k502FormIdSnap); } catch (_eK502fp) {}
+              }
               if (!handle && globalThis._zwIdOverrideSet) globalThis._zwIdOverrideSet(key, v);
               if (handle && v && typeof _zwPAIdAdd === 'function') _zwPAIdAdd(proxy);
               // R297：JS 原值缓存同步（同 .id= setter——lone surrogate 的 id 须原值
@@ -12284,6 +12318,9 @@
               // removed 重插形活读空、回捕逻辑保旧（helper 头注）。
               _zwK263SnapshotContentBeforeDetach(child);
               try { __zw_insert_adjacent_sel_element(sel, 'beforeend', _r334WireChildSel); } catch (_e334w) {}
+              // 刀k502：直接插入自身的 insertion steps 触发 form owner 重置
+              //（HTML §4.10.18.3——祖先携带移动不触发，只记被插节点自身）。
+              try { if (typeof globalThis.__zwK502MarkDirectMove === 'function') globalThis.__zwK502MarkDirectMove(child); } catch (_eK502dm) {}
               try {
                 // 尾簇 6c：wire 落点记录——up 内变异 post-up 结算的目标身份（本 turn
                 // 内宿主布局滞后，几何命中测试不可见——zwprobe-attach [hit=null] 实证）。
@@ -12410,6 +12447,10 @@
             // https://dom.spec.whatwg.org/#concept-node-pre-insert
             if (child && !child.__zwHandle && handle && !sel
                 && (child.__zwSelector || child.nodeType === 1 || child.nodeType === 3)) {
+              // 刀k502：move-in 是被插节点自身的 insertion steps（HTML
+              // §4.10.18.3 reset 触发面）——runtime 容器 appendChild(parsed form/
+              // 控件) 面（form-removal-resets append-move）。
+              try { if (typeof globalThis.__zwK502MarkDirectMove === 'function') globalThis.__zwK502MarkDirectMove(child); } catch (_eK502dm2) {}
               var _mvOldSel = null, _mvOldHandle = null;
               try {
                 var _mvOp = child.parentNode;
@@ -14190,8 +14231,23 @@
                 _zwK260SnapshotAttrsBeforeRemove(child, _r125Sel);
                 _zwK263SnapshotContentBeforeDetach(child);
               }
+              // 刀k502：被移子树 radio owner 快照（removing steps 重算后 owner 实变
+              // 者 sweep——reset 页「Disconnecting a subtree reassociates…」面）。
+              var _k502RmSnap = null;
+              try {
+                if (child.querySelectorAll && typeof _zwK502OwnerSweepPre502 === 'function') {
+                  var _k502rl = child.querySelectorAll('input[type="radio"]');
+                  if (_k502rl && _k502rl.length) _k502RmSnap = _zwK502OwnerSweepPre502(_k502rl);
+                }
+              } catch (_eK502rp) {}
               try { if (typeof __zw_remove === 'function') __zw_remove(_r125Wire); } catch (_eR125r) {}
               _zwMarkRemoved(_r125Sel, child && child.__zwHandle, _zwK411SigOf(child));
+              // 刀k502：被移节点自身的 removing steps 触发 form owner 重置
+              //（HTML §4.10.18.3——FORM 直拔断指针、listed 控件直拔落祖先臂）。
+              try { if (typeof globalThis.__zwK502MarkDirectMove === 'function') globalThis.__zwK502MarkDirectMove(child); } catch (_eK502dm4) {}
+              if (_k502RmSnap && typeof _zwK502OwnerSweepPost502 === 'function') {
+                try { _zwK502OwnerSweepPost502(_k502RmSnap); } catch (_eK502rq) {}
+              }
               // d61（wptfyi-editing T1 dead-anchor，2026-11-19）：摘挂 wire 章 stamp——
               // CE 域线章重算后摘挂键（`父 > tag:nth-child(k)`）与身份章分叉；同批
               // 摘→重插（join 移动面）的回插 child_selector 若仍用身份章，引擎 R361
@@ -14609,6 +14665,8 @@
               try {
                 if (_r334bTarget) __zw_insert_adjacent_sel_element(_r334bTarget, _r334bPos, _r334bWireChildSel);
                 else __zw_insert_adjacent_sel_element(sel, 'beforeend', _r334bWireChildSel);
+                // 刀k502：insertBefore 平行 trap 的直接插入臂（appendChild R334 同款）。
+                try { if (typeof globalThis.__zwK502MarkDirectMove === 'function') globalThis.__zwK502MarkDirectMove(newNode); } catch (_eK502dm3) {}
               } catch (_e334bw) {
                 // T68（吞错显式化）：宿主 wire 失败不中断 DOM 操作语义（JS 侧
                 // `_zwSelPendingParent`/record 记账继续，spec pre-insert 的视图变更不
@@ -16289,13 +16347,42 @@
                 }
               }
             }
+            // 刀k502：handle 臂 sweep 结算延后到公共尾 R86 墓碑落定之后（臂内即时
+            // 结算时 tombstone 未置、owner 重读仍 connected，fired=0 伪空转——
+            // zz-k502-fc 探针实证）。
+            var _k502RmSweepSnap = null;
             if (handle && _r9mId) {
+              // 刀k502：handle+#id wire 自摘同款（removing steps 语义与 sel 臂同径
+              //——快照先于移除、结算后置公共尾）。
+              var _k502HiSnap = null;
+
+              try {
+                if (ceSelf.querySelectorAll && typeof _zwK502OwnerSweepPre502 === 'function') {
+                  var _k502hil = ceSelf.querySelectorAll('input[type="radio"]');
+                  if (_k502hil && _k502hil.length) _k502HiSnap = _zwK502OwnerSweepPre502(_k502hil);
+                }
+              } catch (_eK502hiq) {}
               __zw_remove('#' + _r9mId);
+              _k502RmSweepSnap = _k502HiSnap;
+              try { if (typeof globalThis.__zwK502MarkDirectMove === 'function') globalThis.__zwK502MarkDirectMove(ceSelf); } catch (_eK502dm7) {}
             } else if (handle) {
+              // 刀k502：handle 臂自摘同款——parsed 物化 proxy 带 handle 走本臂
+              //（zz-k502-fc rmKind=h__n19 定谳；sel 自摘臂 sweep 不达，reset 页
+              //「Disconnecting a subtree」面失 sweep 的根因）。快照先于移除，
+              // 结算后置公共尾（R86 墓碑落定后 owner 重读才见祖先回退）。
+              var _k502HmSnap = null;
+              try {
+                if (ceSelf.querySelectorAll && typeof _zwK502OwnerSweepPre502 === 'function') {
+                  var _k502hl = ceSelf.querySelectorAll('input[type="radio"]');
+                  if (_k502hl && _k502hl.length) _k502HmSnap = _zwK502OwnerSweepPre502(_k502hl);
+                }
+              } catch (_eK502hq) {}
               if (_r5356ElIdx >= 0) {
                 try { __zw_remove_child_at(_r5356ElPs, String(_r5356ElIdx)); } catch (_e5356Rca) {}
               }
               __zw_remove_handle(handle);
+              _k502RmSweepSnap = _k502HmSnap;
+              try { if (typeof globalThis.__zwK502MarkDirectMove === 'function') globalThis.__zwK502MarkDirectMove(ceSelf); } catch (_eK502dm6) {}
             } else {
               // 刀k260：自摘 remove() 的 sel 形发射点（真实页 popover-focus L165
               // `popover.remove()` 路由）——摘挂 wire 发射前同落 attr 快照（helper
@@ -16321,10 +16408,24 @@
               if (_k261Wire === sel) {
                 _k261Wire = _zwK429FreshIdWire(ceSelf, _k261Wire) || _k261Wire;
               }
+              // 刀k502：自摘子树 radio owner 快照（R125 直拔同款，remove() 面触发）。
+              // 先于 k260/k263 预摘快照——k263 内容预摘可能改动子树视图使 qSA 空。
+              var _k502SmSnap = null;
+              try {
+                if (ceSelf.querySelectorAll && typeof _zwK502OwnerSweepPre502 === 'function') {
+                  var _k502sl = ceSelf.querySelectorAll('input[type="radio"]');
+                  if (_k502sl && _k502sl.length) _k502SmSnap = _zwK502OwnerSweepPre502(_k502sl);
+                }
+              } catch (_eK502sq) {}
               _zwK260SnapshotAttrsBeforeRemove(ceSelf, sel);
               _zwK263SnapshotContentBeforeDetach(ceSelf);
               __zw_remove(_k261Wire);
               _zwMarkRemoved(sel, handle, _zwK411SigOf(ceSelf));
+              // 刀k502：自摘自身的 removing steps 同触发（remove() 面，R125 直拔同款）。
+              try { if (typeof globalThis.__zwK502MarkDirectMove === 'function') globalThis.__zwK502MarkDirectMove(ceSelf); } catch (_eK502dm5) {}
+              if (_k502SmSnap && typeof _zwK502OwnerSweepPost502 === 'function') {
+                try { _zwK502OwnerSweepPost502(_k502SmSnap); } catch (_eK502sr) {}
+              }
               try { ceSelf.__zwLastRemoveWireSel = _k261Wire; } catch (_eK261s) {}
             }
             // WAB2-M3-s2：移除子树含全屏元素 → fullscreenElement 同步置 null + 异步 change
@@ -16345,6 +16446,11 @@
             } catch (_e140rm) {}
             // R86：handle 移除标记（迭代器 order 扫描跳过）+ 迭代器 retarget 通知。
             if (handle && typeof _zwMarkRemovedHandle === 'function') _zwMarkRemovedHandle(handle);
+            // 刀k502：handle 臂 sweep 结算——tombstone 落定后 owner 重读即见
+            // disconnected 祖先回退，owner 实变者排他 sweep（radio reset 页面）。
+            if (_k502RmSweepSnap && typeof _zwK502OwnerSweepPost502 === 'function') {
+              try { _zwK502OwnerSweepPost502(_k502RmSweepSnap); } catch (_eK502hr2) {}
+            }
             if (globalThis._zwNotifyIteratorsRemove) {
               try { globalThis._zwNotifyIteratorsRemove(ceSelf); } catch (_e86m) {}
             }
@@ -16799,6 +16905,15 @@
             // 收 Text/Comment/PI / 非 Document 收 Document/DocumentType → 同错）。先于插入。
             _zwValidatePreInsert(sel, handle, arguments);
             var added = _appendVariadic(sel, handle, arguments);
+            // 刀k502：重插墓碑清除（appendChild R86 臂同款——variadic append 专路
+            // 不经 appendChild trap 尾，remove 后 re-append 的节点被 stale 墓碑压死，
+            // tree-mutations test4「target form is reinserted」面 internals.form 恒
+            // null，zz-k502-fc t4.umNh 不含该柄实证）。k403 节点锚定全键域。
+            if (typeof _zwUnmarkRemovedNode === 'function') {
+              for (var _k502ai = 0; _k502ai < added.length; _k502ai++) {
+                if (added[_k502ai]) { try { _zwUnmarkRemovedNode(added[_k502ai]); } catch (_eK502um3) {} }
+              }
+            }
             if (added.length > 0) {
               _mo_notify(sel, handle, { type: 'childList', addedNodes: added, removedNodes: [] });
               // R2994 connectedCallback：新增子按父连接态传播（text 节点非元素，_ceApplyConn 内安全跳过）。
@@ -23373,8 +23488,22 @@
           // snapshot.
           // https://dom.spec.whatwg.org/#dom-nonelementparentnode-getelementbyid
           if (typeof _zwPAIdRemove === 'function') _zwPAIdRemove(proxy);
+          // 刀k502：FORM .id= 直写臂 mass sweep 快照（写入前收旧 owner——IDL 通道
+          // 与 setAttribute('id') 同口径，reset 页「Changing the ID target」经此臂）。
+          var _k502IdlFormSnap = null;
+          if (_zwTagFast(sel, handle) === 'FORM' && idv !== ''
+              && typeof _zwK502FormIdRadios502 === 'function') {
+            try {
+              var _k502OldIdB = null;
+              try { _k502OldIdB = _ce_attrValue(sel, handle, 'id'); } catch (_eK502oj) {}
+              _k502IdlFormSnap = _zwK502OwnerSweepPre502(_zwK502FormIdRadios502(_k502OldIdB, idv));
+            } catch (_eK502ft) {}
+          }
           if (handle) __zw_set_attr_handle(handle, 'id', idv);
           else __zw_set_attr(sel, 'id', idv);
+          if (_k502IdlFormSnap && typeof _zwK502OwnerSweepPost502 === 'function') {
+            try { _zwK502OwnerSweepPost502(_k502IdlFormSnap); } catch (_eK502fu) {}
+          }
           if (typeof _zwPAIdAdd === 'function') _zwPAIdAdd(proxy);
           // R125 对称臂（s79，R5279）：IDL `.id=` 路径与 setAttribute('id') 同记
           // sel-based 覆盖表——host 快照不反映同批 id 变更，缺登记使同 execute 的

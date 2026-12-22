@@ -2451,6 +2451,66 @@
     } catch (_e131sw) {}
   }
 
+  // 刀k502（wptfyi-html radio-form-owner 族）：form owner 变更面的 radio 组
+  // sweep 触发对——spec §4.10.5.1.16 现象 3「the element's form owner changes」：
+  // owner 实变且 checkedness true 才排他 sweep（_zwRadioUncheckGroupOthers 内部
+  // 再验 checked）。两段式：pre 在属性写入/移除落定**前**收 [radio, 旧 owner]
+  // 快照，post 在落定**后**对 owner 实变者 sweep。同值写/同解析写（owner 不变）
+  // 自然空转——reset 页「Setting the form attribute to its current value…」
+  // 「Setting the form's ID to its current value…」两钉面免门。
+  // https://html.spec.whatwg.org/multipage/input.html#radio-button-state
+  function _zwK502OwnerSweepPre502(radios) {
+    var snap = [];
+    if (!radios) return snap;
+    for (var i = 0; i < radios.length; i++) {
+      var r = radios[i];
+      if (!r || r.nodeType !== 1) continue;
+      var f = null;
+      try { f = r.form; } catch (_e502pf) { continue; }
+      snap.push([r, f]);
+    }
+    return snap;
+  }
+  function _zwK502OwnerSweepPost502(snap) {
+    if (!snap) return;
+    for (var i = 0; i < snap.length; i++) {
+      var r = snap[i][0], of = snap[i][1];
+      var nf = null;
+      try { nf = r.form; } catch (_e502qf) { continue; }
+      if (nf !== of && typeof _zwRadioUncheckGroupOthers === 'function') {
+        try { _zwRadioUncheckGroupOthers(r); } catch (_e502qw) {}
+      }
+    }
+  }
+  // FORM id 变值 mass sweep 的候选收集——form 内容属性引用旧/新 id 的 radio
+  //（跨树关联，document 级枚举；转义 \ 与 " 防 attr selector 注入）。
+  function _zwK502FormIdRadios502(oldId, newId) {
+    var out = [];
+    try {
+      var parts = [];
+      if (oldId && String(oldId) !== String(newId)) {
+        parts.push('input[type="radio"][form="' + String(oldId).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]');
+      }
+      if (newId != null && newId !== '') {
+        parts.push('input[type="radio"][form="' + String(newId).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]');
+      }
+      if (!parts.length || typeof document.querySelectorAll !== 'function') return out;
+      // 逗号并集 selector 在 shim qSA 无支持（zz-k502-fc 实证 doc.comma=0 而单段
+      // formA=1）——逐段查询后拼装，同元素双段命中去重。
+      for (var pi502 = 0; pi502 < parts.length; pi502++) {
+        var list = document.querySelectorAll(parts[pi502]);
+        for (var i = 0; i < list.length; i++) {
+          var dup502 = false;
+          for (var dj502 = 0; dj502 < out.length; dj502++) {
+            if (out[dj502] === list[i]) { dup502 = true; break; }
+          }
+          if (!dup502) out.push(list[i]);
+        }
+      }
+    } catch (_e502fir) {}
+    return out;
+  }
+
   // js-dom M3 R100：query 返回点的 identity 反查——命中的唯一选择器若属于
   // createElement 建立的 handle 节点（mutation 应用后 host 把 handle→selector
   // 倒置 merge 进持久表，经 `__zw_handle_for_selector` 反查），则包装回**原
@@ -6411,6 +6471,11 @@
           if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_wc5Rm) {} }
           _zwSafePush(shadow.childNodes, c);
           _zwK91Set(c, 'parentNode',  shadow);
+          // 刀k502：重插墓碑清除（R86/R87 同款语义——light shadow 臂此前无 unmark，
+          // remove 后 re-append 的节点被 `_zwRemovedHandles` stale 墓碑压死，
+          // tree-mutations test4「target form is reinserted」面 internals.form 恒
+          // null）。k403 节点锚定全键域与 part04 append/insert 臂同径。
+          try { if (typeof _zwUnmarkRemovedNode === 'function') _zwUnmarkRemovedNode(c); } catch (_eK502um) {}
           // 刀k202：跨文档插入 adopt 盖印移至 CE 派发后（位次教训同 part03 臂注——
           // 先章后 hook 使 adoptedCallback 旧域检测 old==new 跳派发）。
 
@@ -6467,6 +6532,8 @@
           if (c.parentNode && c.parentNode.removeChild) { try { c.parentNode.removeChild(c); } catch (_wc5Rm2) {} }
           shadow.childNodes.splice(_wc5Idx, 0, c);
           _zwK91Set(c, 'parentNode',  shadow);
+          // 刀k502：重插墓碑清除（appendChild 臂同款，R87 恢复段对称面）。
+          try { if (typeof _zwUnmarkRemovedNode === 'function') _zwUnmarkRemovedNode(c); } catch (_eK502um2) {}
           // 刀k202：跨文档插入 adopt 盖印（spec concept-node-insert step 1，上方注）。
           _k202Adopt(c, _k202HostDoc());
           return c;
@@ -26390,17 +26457,22 @@
           for (var hi = 0; hi < arr.length; hi++) {
             var keep = arr[hi] && _zwPendingRemoved.indexOf(arr[hi]) === -1
                 && (!fcFormRoot || _zwLiveTreeRoot(arr[hi]) === fcFormRoot);
-            // s391 reset-on-move 门（HTML §4.10.18.3 to reset the form owner）：
-            // host 列表按解析期侧表收集，控件被脚本移出后指针关联失效，须退出
-            // elements/named items（WPT form_owner_and_table_3 面的收集侧镜像）。
-            // 门只作用于指针关联条目：form= 属性关联移动后经重解析保留（owner 复原
-            // 等值不位移），live 祖先链命中 form 的条目走祖先关联移动无关——两者
-            // 免门防误伤。桥不可用/异常不设门，保守沿用旧行为（同 s390b 风格）。
+            // 刀k502 reset 标记门（s391 父链比对门的收集侧镜像同废同换——父链对
+            // 祖先携带移动同样变链，过宽误杀 fallback 保留面）：host 列表按解析期
+            // 侧表收集，指针关联条目经控件自身或 FORM 自身直接插/拔（写入侧＝
+            // part04 四 sel 站点 __zwK502MarkDirectMove 钩）即重置，退出
+            // elements/named items。门只作用于指针关联条目：form= 属性关联移动后
+            // 经重解析保留（owner 复原等值不位移），live 祖先链命中 form 的条目走
+            // 祖先关联移动无关——两者免门防误伤。桥不可用/异常不设门，保守沿用
+            // 旧行为（同 s390b 风格）。
             if (keep) {
               var kAttr = null;
               try { kAttr = arr[hi].getAttribute('form'); } catch (_eKf) {}
               if ((kAttr === null || kAttr === '') && !_zwLiveFormAncestor(arr[hi])) {
-                keep = _zwParseParentUnmoved(arr[hi], arr[hi].__zwSelector || '');
+                keep = !(typeof globalThis.__zwK502SelfMovedHas === 'function'
+                    && globalThis.__zwK502SelfMovedHas(arr[hi].__zwSelector || ''))
+                    && !(typeof globalThis.__zwK502FormMovedHas === 'function'
+                    && globalThis.__zwK502FormMovedHas(sel || ''));
               }
             }
             if (keep) push(arr[hi]);
