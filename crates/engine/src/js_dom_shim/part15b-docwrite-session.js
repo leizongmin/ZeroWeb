@@ -344,6 +344,13 @@
           copyK = (typeof globalThis.__zwDocWriteBuildCopy === 'function')
             ? globalThis.__zwDocWriteBuildCopy(live, sessSrcK) : null;
         } catch (_eSessBcK) { copyK = null; }
+        // 刀sdprop3（wptfyi-network Step B 续）：会话写流产物 parser-inserted 盖章
+        // ——document.write 写入时 parser 在执行，产物 script 元素（classic/module
+        // 皆然、defer/async 变体同语义）按 spec 是 parser-inserted：strict-dynamic
+        // 丢弃语义阻断（传播不救）。章随副本经 _zwPrepareSrcScript 门（classic
+        // fetch 旗标段/module 臂检查块读快照；part06 显式写面同章刀sdprop2）。
+        // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-write-steps
+        try { if (copyK) copyK.__zwCspParserInserted = true; } catch (_eSessPiK) {}
         try { live.__zwFragNoExec = true; } catch (_eSessFsSt2) {}
         if (!placeStash(st, body, live, rec, plc)) return;
         st.liveMap[fid] = live;
