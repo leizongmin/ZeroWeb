@@ -4840,18 +4840,83 @@ fn aspect_ratio_str(ratio: Option<f32>, wh: Option<(f32, f32)>, auto: bool) -> S
 fn transform_matrix_to_css(t: &TransformValue) -> String {
     match t {
         TransformValue::None => "none".to_string(),
-        TransformValue::List(fns) => match transform_list_matrix_2d(fns) {
-            Some([a, b, c, d, e, f]) => format!(
-                "matrix({}, {}, {}, {}, {}, {})",
-                css_matrix_num(a),
-                css_matrix_num(b),
-                css_matrix_num(c),
-                css_matrix_num(d),
-                css_matrix_num(e),
-                css_matrix_num(f),
-            ),
-            None => fns.iter().map(transform_function_to_css).collect::<Vec<_>>().join(" "),
-        },
+        TransformValue::List(fns) => {
+            // k38406：含 3D 函数的列表先走整列表 4×4 连乘 + 2D 投影可逆性判别
+            //（[`transform_matrix_face_composed`]）；纯 2D 列表 / % 混合回落维持
+            // 函数级 2D 乘积口径（[`transform_list_matrix_2d`]）。
+            if let Some(s) = transform_matrix_face_composed(fns) {
+                s
+            } else {
+                match transform_list_matrix_2d(fns) {
+                    Some([a, b, c, d, e, f]) => format!(
+                        "matrix({}, {}, {}, {}, {}, {})",
+                        css_matrix_num(a),
+                        css_matrix_num(b),
+                        css_matrix_num(c),
+                        css_matrix_num(d),
+                        css_matrix_num(e),
+                        css_matrix_num(f),
+                    ),
+                    None => fns.iter().map(transform_function_to_css).collect::<Vec<_>>().join(" "),
+                }
+            }
+        }
+    }
+}
+
+/// 3D 变换函数集合（css-transforms-2 §3D transform functions）：gCS matrix face
+/// 需整列表 4×4 连乘的函数（[`transform_matrix_face_composed`] 分流判定）。
+/// % 混合形（`TranslateMixed` 族）不入集合——无 4×4 语义，维持旧链回落。
+fn is_3d_transform_function(f: &TransformFunction) -> bool {
+    // scaleZ 不入集合：diag(1,1,sz) 对 x/y 2D 投影恒等（R3832 恒等臂），
+    // 入集合会把纯 2D 列表误入 4×4 全精度域（css-transforms-1 scaleZ 2D 投影）。
+    matches!(
+        f,
+        TransformFunction::RotateX(_)
+            | TransformFunction::RotateY(_)
+            | TransformFunction::Rotate3d(_, _, _, _)
+            | TransformFunction::Translate3d(_, _, _)
+            | TransformFunction::Scale3d(_, _, _)
+            | TransformFunction::Matrix3d(_)
+            | TransformFunction::Perspective(_)
+    )
+}
+
+/// k38406：含 3D 函数的 transform 列表 gCS matrix face——整列表 4×4 连乘后按
+/// **2D 投影可逆性**判别输出形（css-transforms-1 #transform-property resolved
+/// value；Chromium 观测：rotateX(60deg) → `matrix(1, 0, 0, 0.5, 0, 0)`、
+/// rotateX(90deg) → `matrix3d(...)`）。w 行恒定且投影 det 非零 → 六元组
+/// `matrix(...)`（z 行列分量降维丢弃）；透视面（w 行非恒定）或奇异投影
+///（如 rotateX(90)，det=cos90→0）→ `matrix3d(...)` 全展开。
+///
+/// 纯 2D 列表返 None 不入本链（函数级 2D 乘积 [`transform_list_matrix_2d`]
+/// 口径不动，零漂移）；任一函数无 4×4 语义（% 混合形与 3D 函数同列表）→
+/// None 落回旧链。旧链的 rotateX/rotateY 函数级投影臂仍作 % 混合回落可达，
+/// 但纯 3D 列表不再经它（A2 膜 61F 根因：函数级投影把 `[rotateX(20),
+/// rotateX(40)]` 乘成 cos20·cos40，列表级连乘 R(20)·R(40)=R(60) 才是规范语义）。
+fn transform_matrix_face_composed(fns: &[TransformFunction]) -> Option<String> {
+    if !fns.iter().any(is_3d_transform_function) {
+        return None;
+    }
+    let flat = crate::animation::transform_compose::list_matrix4_flat(fns)?;
+    // w 行恒定（无透视除法）才可降维：第 4 列前三分量（列主序 flat[3/7/11]）
+    // 为零且 flat[15]==1；否则矩阵带透视面，保持 3D 形。
+    let w_row_flat = flat[3] == 0.0 && flat[7] == 0.0 && flat[11] == 0.0 && flat[15] == 1.0;
+    // 投影六元组取法与 [`crate::paint::transform::matrix3d_2d_projection`] 同：
+    //(a, b, c, d, e, f) = (M11, M21, M12, M22, tx, ty)（列主序 flat 下标 0/1/4/5/12/13）。
+    let (a, b, c, d, e, f) = (flat[0], flat[1], flat[4], flat[5], flat[12], flat[13]);
+    if w_row_flat && (a * d - b * c).abs() > 1e-9 {
+        Some(format!(
+            "matrix({}, {}, {}, {}, {}, {})",
+            css_matrix_num(a),
+            css_matrix_num(b),
+            css_matrix_num(c),
+            css_matrix_num(d),
+            css_matrix_num(e),
+            css_matrix_num(f),
+        ))
+    } else {
+        Some(transform_function_to_css(&TransformFunction::Matrix3d(Box::new(flat))))
     }
 }
 
@@ -4930,11 +4995,15 @@ pub(crate) fn transform_list_matrix_2d(fns: &[TransformFunction]) -> Option<[f64
             // scaleZ 的 2D 投影恒等（渲染侧 R3832 同口径）。
             TransformFunction::ScaleZ(_) => (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
             TransformFunction::Skew(ax, ay) => {
+                // css-transforms-1 §skew：skew(ax, ay) = matrix(1, tan(ay),
+                // tan(ax), 1 + tan(ax)·tan(ay))——skewX(ax) 后 skewY(ay) 真积
+                // （旧实现 d=1 丢交叉项，skew(10,20) 静态形 d=1 ≠ 真积 1.06，
+                // accumulate 配对面 got/expected 两侧失配 k38406）。
                 let tan_ax = css_quant(finite_or_zero(*ax)).to_radians().tan();
                 let tan_ay = ay
                     .map(|v| css_quant(finite_or_zero(v)).to_radians().tan())
                     .unwrap_or(0.0);
-                (1.0, tan_ay, tan_ax, 1.0, 0.0, 0.0)
+                (1.0, tan_ay, tan_ax, 1.0 + tan_ax * tan_ay, 0.0, 0.0)
             }
             // rotateX/rotateY 轴投影（渲染侧 R3833 同口径：rotX(θ) → scaleY 投影形）。
             TransformFunction::RotateX(deg) => {
@@ -8687,9 +8756,98 @@ mod k239_transform_matrix_gcs_tests {
             transform_matrix_to_css(&lst(vec![TransformFunction::TranslateMixed(50.0, true, 0.0, false)])),
             "matrix(1, 0, 0, 1, 0, 0)"
         );
-        // 真 3D 形回落函数列表（维持既有行为）。
+        // k38406：rotate3d(1,0,0,45)=rotateX(45) 走整列表 4×4 连乘，投影
+        //（1,0,0,cos45）det=cos45≠0 非奇异 → matrix()（X 膜方向：可降维不保 3D）。
         let s = transform_matrix_to_css(&lst(vec![TransformFunction::Rotate3d(1.0, 0.0, 0.0, 45.0)]));
-        assert_eq!(s, "rotate3d(1, 0, 0, 45deg)");
+        let inner = s
+            .strip_prefix("matrix(")
+            .and_then(|r| r.strip_suffix(')'))
+            .expect("matrix shell");
+        let p: Vec<f64> = inner.split(", ").map(|x| x.parse::<f64>().expect("number")).collect();
+        assert_eq!(p.len(), 6, "{s}");
+        assert!(
+            (p[3] - (45.0_f64).to_radians().cos()).abs() < 1e-12,
+            "d=cos45: {}",
+            p[3]
+        );
+    }
+
+    /// k38406 A2 膜钉测：含 3D 函数列表 gCS matrix face 走整列表 4×4 连乘投影
+    ///（css-transforms-1 #transform-property resolved value）。函数级 2D 投影旧
+    /// 口径把 `[rotateX(20), rotateX(40)]` 乘成 d=cos20·cos40=0.7198；列表级
+    /// 连乘 R(20)·R(40)=R(60) 投影 d=cos60=0.5（compositing census 61F 根因）。
+    #[test]
+    fn gcs_matrix_face_3d_list_composes_list_level_matrix() {
+        let lst = |fs: Vec<TransformFunction>| zero_css_parser::values::TransformValue::List(fs);
+        let parts = |s: &str| -> Vec<f64> {
+            s.strip_prefix("matrix(")
+                .and_then(|r| r.strip_suffix(')'))
+                .expect("matrix shell")
+                .split(", ")
+                .map(|p| p.parse::<f64>().expect("number"))
+                .collect()
+        };
+        let p = parts(&transform_matrix_to_css(&lst(vec![
+            TransformFunction::RotateX(20.0),
+            TransformFunction::RotateX(40.0),
+        ])));
+        assert_eq!(p.len(), 6, "同轴 rotateX 列表投影为 2D matrix 形: {p:?}");
+        assert!(
+            (p[3] - (60.0_f64).to_radians().cos()).abs() < 1e-12,
+            "d=cos(60): {}",
+            p[3]
+        );
+        // 异轴混合列表也走列表级：R_x(20)·R_y(40) 投影 b=M21=sin20·sin40（函数级
+        // 投影此位恒 0——区分点）。
+        let p = parts(&transform_matrix_to_css(&lst(vec![
+            TransformFunction::RotateX(20.0),
+            TransformFunction::RotateY(40.0),
+        ])));
+        let expect_b = (20.0_f64).to_radians().sin() * (40.0_f64).to_radians().sin();
+        assert!((p[1] - expect_b).abs() < 1e-12, "b=M21 列表级连乘: {}", p[1]);
+        assert!((p[3] - (20.0_f64).to_radians().cos()).abs() < 1e-12, "d=M22: {}", p[3]);
+    }
+
+    /// k38406 X 膜钉测：奇异投影降不出可逆 2D（rotateX(90) det=cos90→0）与透视
+    /// 面（w 行非恒定）保持 `matrix3d(...)` 全展开（Chromium 观测：underlying
+    /// [rotateX(90deg)] add translate 序列 expected matrix3d，got matrix 26F 根因）。
+    #[test]
+    fn gcs_matrix_face_singular_or_perspective_keeps_matrix3d() {
+        let lst = |fs: Vec<TransformFunction>| zero_css_parser::values::TransformValue::List(fs);
+        // rotateX(90)：投影 (1,0,0,cos90→0) det≈6e-17 判奇异 → matrix3d 全展开
+        //（m22≈0、m23=−1、m32=+1 列主序 flat 位 a6/a7/a10）。
+        let s = transform_matrix_to_css(&lst(vec![TransformFunction::RotateX(90.0)]));
+        let inner = s
+            .strip_prefix("matrix3d(")
+            .and_then(|r| r.strip_suffix(')'))
+            .expect("matrix3d shell");
+        let p: Vec<f64> = inner.split(", ").map(|x| x.parse::<f64>().expect("number")).collect();
+        assert_eq!(p.len(), 16, "{s}");
+        assert!(p[5].abs() < 1e-12, "a6=M21=cos90≈0: {}", p[5]);
+        assert!((p[6] - 1.0).abs() < 1e-12, "a7=M31=sin90: {}", p[6]);
+        assert!((p[9] + 1.0).abs() < 1e-12, "a10=M22=−sin90: {}", p[9]);
+        // perspective：w 行非恒定 → matrix3d。
+        let s = transform_matrix_to_css(&lst(vec![TransformFunction::Perspective(10.0)]));
+        assert!(s.starts_with("matrix3d("), "透视面保持 3D 形: {s}");
+    }
+
+    /// k38406 零漂移钉测：R5191 可投影 matrix3d 列表新链与旧链同值
+    //（transform3d-matrix3d-002 oracle：scaleZ/z 平移投影丢弃后与 ref 一致）。
+    #[test]
+    fn gcs_matrix_face_r5191_proactable_matrix3d_unchanged() {
+        let lst = |fs: Vec<TransformFunction>| zero_css_parser::values::TransformValue::List(fs);
+        let s = transform_matrix_to_css(&lst(vec![TransformFunction::Matrix3d(Box::new([
+            1.0, 0.0, 0.0, 0.0, //
+            0.0, 2.0, 0.0, 0.0, //
+            0.0, 0.0, 3.0, 0.0, //
+            4.0, 5.0, 6.0, 1.0,
+        ]))]));
+        let inner = s
+            .strip_prefix("matrix(")
+            .and_then(|r| r.strip_suffix(')'))
+            .expect("matrix shell");
+        let p: Vec<f64> = inner.split(", ").map(|x| x.parse::<f64>().expect("number")).collect();
+        assert_eq!(p, vec![1.0, 0.0, 0.0, 2.0, 4.0, 5.0], "R5191 投影零漂移");
     }
 }
 

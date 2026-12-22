@@ -3308,3 +3308,60 @@ fn test_round_rect_nonfinite_and_dompoint_nan_r56() {
         "被忽略的 roundRect 不破坏后续路径（(50,25) 仍在矩形路径内）"
     );
 }
+
+// k38406 钉测：computedStyleMap transform computed 面走 'csm' 口径直呼保
+// 函数列表形（css-transforms-2 computed value = as specified；WPT
+// transform-interpolation-computed-value 期望 perspective(4px) 函数形），
+// gCS resolved 面仍 matrix3d（cssom-1 resolved value）。handle 元素
+//（createElement 产物）路由实证。
+#[test]
+fn k38406_csm_transform_computed_face_function_form() {
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body></body></html>".to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+
+    sandbox.execute(
+        "var d = document.createElement('div');\
+         document.body.appendChild(d);\
+         var anim = d.animate({transform: ['perspective(10px)', 'perspective(2.5px)']}, 2000);\
+         anim.pause(); anim.currentTime = 1000;\
+         globalThis.__sel = String(d.__zwSelector || '');\
+         globalThis.__hdl = String(d.__zwHandle || '');\
+         globalThis.__plain = String(globalThis.getComputedStyle(d).getPropertyValue('transform') || '');\
+         globalThis.__csmSel = (d.__zwSelector && typeof __zw_get_computed_style === 'function') ? String(__zw_get_computed_style(d.__zwSelector, 'transform', 'csm') || '') : '<nosel>';\
+         globalThis.__csmHdl = (d.__zwHandle && typeof __zw_get_computed_style_by_handle === 'function') ? String(__zw_get_computed_style_by_handle(d.__zwHandle, 'transform', 'csm') || '') : '<nohdl>';\
+         var mv = d.computedStyleMap().get('transform');\
+         globalThis.__map = mv ? mv.toString() : '<null>';",
+    ).unwrap();
+    assert_eq!(sandbox.execute("__hdl").unwrap().value, "__n0", "动态元素 handle 身份");
+    // gCS resolved 面 matrix3d（k239 matrix face；perspective w 行非恒 → 全展开）。
+    assert_eq!(
+        sandbox.execute("__plain").unwrap().value,
+        "matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -0.25, 0, 0, 0, 1)",
+        "gCS resolved 口径 matrix3d 形（插值倒数 lerp 10px→2.5px at 0.5 = 4px）"
+    );
+    // 'csm' 口径直呼 + computedStyleMap 面：动画中插值保函数形。
+    assert_eq!(
+        sandbox.execute("__csmHdl").unwrap().value,
+        "perspective(4px)",
+        "csm 口径动画 consult 串保函数列表形（不走 k239 matrix 升形）"
+    );
+    assert_eq!(
+        sandbox.execute("__map").unwrap().value,
+        "perspective(4px)",
+        "computedStyleMap().get('transform') computed 函数形"
+    );
+}

@@ -376,16 +376,25 @@ fn slerp_axis_angle(fa: ([f64; 3], f64), ga: ([f64; 3], f64), t: f64) -> ([f64; 
 
 /// perspective() 倒数插值（css-transforms-1；WPT `100px↔25px` at(0.5)=`40px`、
 /// `100px↔none` at(0.5)=`200px`）。none 承载 +∞（1/d = 0）；一侧 d=0 退化线性
-///（WPT `0px↔3px` at(0.5)=`1.5px`）；结果 d≤0 → None（调用方剔除该函数）。
+///（WPT `0px↔3px` at(0.5)=`1.5px`）。
 fn lerp_perspective(d0: f64, d1: f64, t: f64) -> Option<f64> {
-    // 倒数分支覆盖「正有限」与「含 none(+∞)」（1/∞ = 0 参与 lerp）；含 d=0 走线性。
-    let d = if (d0 > 0.0 || d0.is_infinite()) && (d1 > 0.0 || d1.is_infinite()) {
+    if (d0 > 0.0 || d0.is_infinite()) && (d1 > 0.0 || d1.is_infinite()) {
+        // 正有限/∞ 对：倒数插值。倒数和 < 0（外插越过深度零点，WPT
+        // `perspective(10px)↔perspective(1px)` at(−1) 期望仅 translateZ 保留）→
+        // None（调用方剔除该函数）；= 0（none↔none 双 +∞）→ +∞ 即 `perspective(none)`
+        //（computed-value 页期望面）；小正深度外插由 matrix face 1px 钳收口。
         let inv = |x: f64| if x.is_infinite() { 0.0 } else { 1.0 / x };
-        1.0 / crate::animation::lerp(inv(d0), inv(d1), t)
+        let inv_d = crate::animation::lerp(inv(d0), inv(d1), t);
+        (inv_d >= 0.0).then_some(1.0 / inv_d)
     } else {
-        crate::animation::lerp(d0, d1, t)
-    };
-    (d > 0.0 && !d.is_nan()).then_some(d)
+        // 含 0（或负）端点退化线性；结果深度钳 1px 下限（css-transforms-1
+        // perspective()；Blink kPerspectiveDepthMinimum 混入插值结果）。k38406
+        // 勘形：`perspective(0px)↔perspective(0px)` at(0.5)（双侧深度 +∞）期望
+        // `perspective(1px)`——旧 d≤0 → None 剔除该函数投影成 2D identity，
+        // 静态面 matrix3d 真积后两侧失配（verify-reftests P2F 2 键）。
+        let d = crate::animation::lerp(d0, d1, t);
+        (!d.is_nan()).then_some(d.max(1.0))
+    }
 }
 
 /// 同种函数逐参数插值；异种/3D 失配 → 外层 `None`（离散回退）。
@@ -937,5 +946,24 @@ mod tests {
             interpolate_transform_value("translateX(100px)", "translateY(200px)", 0.25, false),
             None
         );
+    }
+
+    #[test]
+    fn test_lerp_perspective_reciprocal_linear_floor_domains() {
+        // 正有限对：倒数插值（WPT 100px↔25px at(0.5)=40px）。
+        assert_eq!(lerp_perspective(100.0, 25.0, 0.5), Some(40.0));
+        // 含 0 端点退化线性（WPT 0px↔3px at(0.5)=1.5px），不受 1px 下限影响。
+        assert_eq!(lerp_perspective(0.0, 3.0, 0.5), Some(1.5));
+        // 双 0（深度 +∞）内点 → 1px 下限钳（Blink kPerspectiveDepthMinimum；
+        // verify-reftests perspective(0px)↔perspective(0px) at(0.5) 期望 perspective(1px)）。
+        assert_eq!(lerp_perspective(0.0, 0.0, 0.5), Some(1.0));
+        // 外插倒数和变号 → None（剔除该函数；WPT 10px↔1px at(−1) 期望仅 translateZ）。
+        assert_eq!(lerp_perspective(10.0, 1.0, -1.0), None);
+        // 外插小正深度（WPT 1px↔10px at(−1) 倒数和 1.9 → 0.526px 原样返回，
+        // matrix face 侧 1px 钳收口）。
+        let d = lerp_perspective(1.0, 10.0, -1.0).expect("正深度");
+        assert!((d - 1.0 / 1.9).abs() < 1e-12, "got {d}");
+        // 双 ∞（perspective(none) 对）→ +∞ 原样（csm 面 `perspective(none)` 期望）。
+        assert_eq!(lerp_perspective(f64::INFINITY, f64::INFINITY, 0.5), Some(f64::INFINITY));
     }
 }

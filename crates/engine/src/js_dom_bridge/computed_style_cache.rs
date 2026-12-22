@@ -1281,6 +1281,11 @@ pub(super) fn computed_style_by_handle(
     // 'cascade' 透传）——置空 consult/echo_style，后续 used-value echo 与动画
     // consult/fold 链全跳，落 computed 直读串（保 %/auto/min-content 形）。
     cascade: bool,
+    // k38406：csm 口径（computedStyleMap computed 面，shim part10 transform 臂
+    // 第三参 'csm' 透传）——动画 consult 保留且保函数列表形（css-transforms-2
+    // computed value = as specified；不走 k239 gCS matrix 升形），静态侧与
+    // cascade 同落 computed 串化。
+    csm: bool,
 ) -> String {
     // G1b（handle 通道 gCS used-value echo，2026-11-21）：pending 闭包在函数体
     // 开头物化一次——视图槽 ensure 与尾部 echo 臂（[`used_size_for_handle`]→
@@ -1501,7 +1506,13 @@ pub(super) fn computed_style_by_handle(
                             )
                         });
                     // k239：transform 咨询串 gCS 读面 matrix 升形（分通道补面）。
-                    let c = super::computed_style::gcs_face_transform_override(prop, c);
+                    // k38406：csm 口径跳过升形——computedStyleMap computed 面保
+                    // 函数列表形（css-transforms-2 computed value = as specified）。
+                    let c = if csm {
+                        c
+                    } else {
+                        super::computed_style::gcs_face_transform_override(prop, c)
+                    };
                     match c {
                         // k180：折叠集关键字 ∪ calc-size() 形（后者需该元素 prop
                         // 有折叠域端点对在场——PURE 离散端点串（r72 归类 14 键）
@@ -1538,12 +1549,27 @@ pub(super) fn computed_style_by_handle(
                 };
                 (
                     // k377：cascade 口径置空 consult/echo_style——串化保持
-                    // computed 直读（见函数签名注）。
+                    // computed 直读（见函数签名注）。k38406：csm 口径保留
+                    // consult（函数列表形即 csm 面）。
                     if cascade { None } else { consult },
                     if cascade { None } else { echo_style },
                     // k239：gCS 读面分通道（transform matrix face；内部通道仍
                     // 走共享串化器函数列表 canonical）。
-                    super::computed_style::serialize_gcs_property_with_sibling(s, prop, sibling),
+                    // k38406：cascade 口径串化走 computed 函数列表 canonical
+                    //（[`serialize_computed_property_with_sibling`]）——旧实现
+                    // 借 gcs 版串化器，对 transform 特判 matrix face，underlying
+                    // 预读物化成 2D 投影矩阵（rotateX(20deg)→matrix(1,0,0,cos20,
+                    // 0,0)=scaleY(cos20) 有损），引擎 compose add 拼接后帧插值
+                    // got=cos20·cos(40+20t)（compositing census A2 膜 61F 根因；
+                    // k38362 shim 注释意图即「cascade 直读 computed 函数列表
+                    // 原形」，实现与注释不符）。非 transform 属性两串化器恒等
+                    //（gcs 版仅 transform 特判、其余 fallthrough 同函数）零漂移。
+                    // csm 静态侧同 computed 直读口径。
+                    if cascade || csm {
+                        super::computed_style::serialize_computed_property_with_sibling(s, prop, sibling)
+                    } else {
+                        super::computed_style::serialize_gcs_property_with_sibling(s, prop, sibling)
+                    },
                 )
             }
             None => (None, None, String::new()),
@@ -5740,6 +5766,7 @@ mod k75_post_drain_handle_seed_tests {
             Some(&fwd),
             || m.clone(),
             false,
+            false,
         );
         publish_forward_handle_map(None);
         assert_eq!(out, "rgb(255, 0, 0)", "窗口 OnHandle 写 latest-wins 落烘焙节点");
@@ -5762,6 +5789,7 @@ mod k75_post_drain_handle_seed_tests {
             None,
             Some(&fwd),
             || m.clone(),
+            false,
             false,
         );
         publish_forward_handle_map(None);

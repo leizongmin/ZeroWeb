@@ -3358,6 +3358,13 @@ pub fn register_dom_callbacks(
             // 折 0px——height-composition 16F、height-interpolation neutral
             // 3F 根因）。与 'floor'（CSM 截断形）、伪元素形互斥同参位。
             let cascade_form = args.get(2).map(|s| s == "cascade").unwrap_or(false);
+            // k38406：第三参 `'csm'`＝computedStyleMap computed 面口径（part10
+            // Typed OM transform 臂直呼）——动画 consult 串保函数列表形（
+            // css-transforms-2 computed value = as specified；不走 k239 gCS
+            // matrix 升形——gCS resolved 口径 matrix 形不合 Typed OM reify），
+            // 静态侧落 computed 串化。与 'floor'/'cascade' 同参位互斥。
+            // https://drafts.css-houdini.org/css-typed-om-1/#reify-a-stylepropertyvalue
+            let csm_form = args.get(2).map(|s| s == "csm").unwrap_or(false);
             // k133（CSSOM-1 §dom-window-getcomputedstyle 第二参透传）：第三参伪元素形
             // 与 kc5r105 'floor' 形互斥双语义分派。命中名单 → 读取 originating
             // element 伪元素存储槽投影（serialize_pseudo_element_property），其余伪
@@ -3489,6 +3496,17 @@ pub fn register_dom_callbacks(
                         // 臂 ENTRIES 已锚 start 不再消费 parent。
                         super::cssa_registry::query_override_for_sel(sel, prop, style, None, *sibling)
                     });
+                // k38406：'csm' 口径早退——动画 consult 串保函数列表形，静态侧
+                // 落 computed 串化（computedStyleMap computed 面，见上方第三参注）。
+                if csm_form {
+                    return consult
+                        .or_else(|| {
+                            Some(super::computed_style::serialize_computed_property_with_sibling(
+                                style, prop, *sibling,
+                            ))
+                        })
+                        .unwrap_or_default();
+                }
                 // k239：transform 咨询串 gCS 读面 matrix 升形（分通道补面）。
                 let consult = super::computed_style::gcs_face_transform_override(prop, consult);
                 // k268：动画 consult 串 % 涉 inset（定位元素）used 绝对化——
@@ -3791,6 +3809,16 @@ pub fn register_dom_callbacks(
                     || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
                 )
             });
+            // k38406：'csm' 口径早退（cache-miss 臂镜像，语义同 cache-hit 臂注）。
+            if csm_form {
+                return consult
+                    .or_else(|| {
+                        Some(super::computed_style::serialize_computed_property_with_sibling(
+                            &entry.0, prop, entry.1,
+                        ))
+                    })
+                    .unwrap_or_default();
+            }
             // k239：transform 咨询串 gCS 读面 matrix 升形（分通道补面）。
             let consult = super::computed_style::gcs_face_transform_override(prop, consult);
             // k268：动画 consult 串 % 涉 inset（定位元素）used 绝对化（同
@@ -4247,6 +4275,9 @@ pub fn register_dom_callbacks(
             // sizing 六属性）——normalize_pseudo_element_arg 名单制不收该串，
             // 与伪元素形天然互斥。
             let cascade_form = args.get(2).map(|s| s == "cascade").unwrap_or(false);
+            // k38406：第三参 'csm' 形（computedStyleMap computed 面，part10
+            // transform 臂）——语义见 [`computed_style_by_handle`] csm 参数注。
+            let csm_form = args.get(2).map(|s| s == "csm").unwrap_or(false);
             // k135（css-shadow innerHTML 物化子元素 gCS 读形）：第四参 shadow 地址
             //（`"<rootHandle>:<childOrdinal>"` 单跳，shim handle 臂随读上传；伪元素
             // 无参读形以空串占位第三参）——shim innerHTML 物化产物是 detached 双子
@@ -4277,6 +4308,7 @@ pub fn register_dom_callbacks(
                 Some(&*forward),
                 || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
                 cascade_form,
+                csm_form,
             )
         }),
     );

@@ -4001,6 +4001,23 @@ return Ctor;
           if (text !== '') return text;
         }
       }
+      // 刀 k38406：transform computed 面走 'csm' 口径直呼——css-transforms-2
+      // computed value = as specified 函数列表，computedStyleMap reify
+      // CSSFunctionValue 期望函数形（含动画中插值面）；gCS 串通道是 resolved
+      // matrix 形（cssom-1 §resolved value 特例），translate/perspective 键恒
+      // 失配（WPT transform-interpolation-computed-value 直证）。selector 元素
+      // 走 __zw_get_computed_style 第三参 'csm'；handle 元素（createElement
+      // 产物）走 by_handle 同参位；两通道皆空回落 gCS 串通道。
+      if (q === 'transform') {
+        var selT = el && el.__zwSelector;
+        if (selT && typeof __zw_get_computed_style === 'function') {
+          try { text = String(__zw_get_computed_style(selT, q, 'csm') || ''); } catch (_eT) { text = ''; }
+          if (text !== '') return text;
+        } else if (el && el.__zwHandle && typeof __zw_get_computed_style_by_handle === 'function') {
+          try { text = String(__zw_get_computed_style_by_handle(el.__zwHandle, q, 'csm') || ''); } catch (_eTh) { text = ''; }
+          if (text !== '') return text;
+        }
+      }
       try { text = String(globalThis.getComputedStyle(el).getPropertyValue(q) || ''); } catch (_eG) { text = ''; }
     }
     return text;

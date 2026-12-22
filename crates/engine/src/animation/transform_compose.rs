@@ -5,7 +5,7 @@
 //!
 //! 语义（WPT 期望实证锁定）：
 //! - `transform` add = 列表拼接（§15：Vb 追加到 Va）；accumulate = 逐位配对合并
-//!   （恒等函数垫齐）：translate 族分量和、scale 族一基和（s_u+s_f−1）、rotate 族
+//!   （缺位函数原样保留——恒等垫齐累加 ≡ 自身）：translate 族分量和、scale 族一基和（s_u+s_f−1）、rotate 族
 //!   平行轴角度和 / 异轴四元数积（页注释「addition of underlying angles …
 //!   identical to concatenating」）、skew 同形角度和、matrix/matrix3d/perspective()
 //!   → 矩阵分解加法；任一对不可合并 → 整列表矩阵分解加法；不可逆（分解失败）
@@ -47,7 +47,7 @@ use zero_css_parser::values::{
     parse_individual_translate, parse_transform,
 };
 
-use super::transform_interp::{identity_of, parse_rotate_endpoint, rotation_view};
+use super::transform_interp::{parse_rotate_endpoint, rotation_view};
 use crate::js_dom_bridge::computed_style::{format_num, transform_function_to_css, transform_to_css};
 
 /// 4×4 行主序矩阵：`M[i][j]` = m_(i+1)(j+1)；与 matrix3d flat 列主序互转见
@@ -101,23 +101,20 @@ fn compose_transform_list(op: &AnimationCompositionValue, u: &str, v: &str) -> O
     Some(transform_to_css(&TransformValue::List(out)))
 }
 
-/// accumulate 逐位配对合并（恒等垫齐）；任一对不可合并 → 整列表矩阵分解加法；
-/// 分解失败（不可逆）→ None（replace 回落）。
+/// accumulate 逐位配对合并（单侧缺位函数原样保留）；任一对不可合并 → 整列表
+/// 矩阵分解加法；分解失败（不可逆）→ None（replace 回落）。
 fn accumulate_lists(uf: &[Tf], vf: &[Tf]) -> Option<Vec<Tf>> {
     let len = uf.len().max(vf.len());
-    let pad = |list: &[Tf]| -> Vec<Option<Tf>> {
-        let mut out: Vec<Option<Tf>> = list.iter().map(|f| Some(f.clone())).collect();
-        out.resize(len, None);
-        out
-    };
-    let us = pad(uf);
-    let vs = pad(vf);
     let mut merged: Vec<Tf> = Vec::with_capacity(len);
     for i in 0..len {
-        let m = match (&us[i], &vs[i]) {
+        let m = match (uf.get(i), vf.get(i)) {
             (Some(f), Some(g)) => merge_pair(f, g),
-            // 缺位侧补对侧恒等：identity_of 同型恒等（none 位 = 全缺 → none）。
-            (Some(f), None) | (None, Some(f)) => identity_of(f),
+            // 单侧缺位：函数原样保留——恒等对侧累加恒等价于函数自身
+            // （css-transforms-2 §15 accumulate 恒等垫齐语义；WPT translate/
+            // rotate-composition 混合列表期望 underlying rotate/skew 原样）。
+            // k38406 勘形：缺位臂原误推 identity_of(f) 恒等替换原函数。
+            (Some(f), None) | (None, Some(f)) => Some(f.clone()),
+            // i < len = max(双侧长度) 保证至少一侧 Some；臂为穷尽性要求。
             (None, None) => continue,
         };
         match m {
@@ -425,6 +422,15 @@ fn mat4_to_flat(m: &Mat4) -> [f64; 16] {
     flat
 }
 
+/// 函数列表 → matrix3d flat（16 分量，列主序约定同 `Tf::Matrix3d`）。任一函数无
+/// 4×4 语义（% 混合形）→ `None`。`pub(crate)` 供 gCS matrix face 整列表 3D 连乘
+/// 尾投影复用（k38406：compositing census A2 膜——rotateX 列表按函数级 2D 投影
+/// 连乘得 cos20·cos40=0.72，列表级 4×4 连乘后投影得 cos(60)=0.5，后者是
+/// css-transforms-1 #transform-property resolved value 与 Chromium 观测口径）。
+pub(crate) fn list_matrix4_flat(fns: &[Tf]) -> Option<[f64; 16]> {
+    Some(mat4_to_flat(&matrix4_of_list(fns)?))
+}
+
 fn mat4_mul(a: &Mat4, b: &Mat4) -> Mat4 {
     let mut out = [[0.0; 4]; 4];
     for i in 0..4 {
@@ -437,7 +443,7 @@ fn mat4_mul(a: &Mat4, b: &Mat4) -> Mat4 {
 
 /// 单函数 → 4×4。rotate3d 按列向量约定 Rodrigues（rotX/rotY/rotZ 三组符号事实
 /// 单测锁定）；rotate 零长轴 = 恒等（css-transforms-2 rotate3d 零向量语义）；
-/// perspective(d≤0) = 恒等；translate % 槽无盒尺寸 → None。
+/// perspective 深度钳 1px 下限（d≤0 一并钳入）；translate % 槽无盒尺寸 → None。
 fn fn_matrix4(f: &Tf) -> Option<Mat4> {
     let mut m = mat4_identity();
     // 平移 = 第 4 列 M[0..2][3]（flat a13/a14/a15；WPT rotX90·translate
@@ -522,9 +528,12 @@ fn fn_matrix4(f: &Tf) -> Option<Mat4> {
             m[1][1] = 1.0 + tax * tay;
         }
         Tf::Perspective(d) => {
-            if *d <= 0.0 {
-                return Some(mat4_identity()); // none/零深 = 恒等
-            }
+            // 1px 深度下限（css-transforms-1 perspective()；Blink 同域钳制
+            // kPerspectiveDepthMinimum）：更小深度与 d≤0 一并钳 1px（WPT
+            // verify-reftests perspective(0.1px) 期望 m34=−1 而非 −10；
+            // perspective(0px) 静态面（from==to 过渡不启动 → from 原样串化，
+            // css-transitions-1 §starting-of-transitions）期望 m34=−1 而非恒等）。
+            let d = d.max(1.0);
             m[3][2] = -1.0 / d; // a12（perspective 行）
         }
         Tf::Matrix(a, b, c, d, e, f2) => {
@@ -1012,6 +1021,30 @@ mod tests {
         (a - b).abs() < 1e-6
     }
 
+    // WPT transform-translate-composition.html accumulate 混合列表：underlying
+    // 缺位函数（rotate(90deg)）原样保留，配对 translate 逐位累加。
+    #[test]
+    fn accumulate_mixed_list_unmatched_function_preserved() {
+        // translateX(100px) rotate(90deg) ⊕ₐ translateX(200px)
+        // = translateX(300px) rotate(90deg)（at=1，页 L155 期望族）。
+        assert_eq!(
+            compose(
+                true,
+                "transform",
+                "translateX(100px) rotate(90deg)",
+                "translateX(200px)"
+            )
+            .as_deref(),
+            Some("translate3d(300px, 0px, 0px) rotate(90deg)")
+        );
+        // rotate(45deg) skew(10deg, 20deg) ⊕ₐ rotate(225deg)（at=1，页 L160）：
+        // rotate 逐位累加 45+225=270，skew 缺位保留。
+        assert_eq!(
+            compose(true, "transform", "rotate(45deg) skew(10deg, 20deg)", "rotate(225deg)").as_deref(),
+            Some("rotate3d(0, 0, 1, 270deg) skew(10deg, 20deg)")
+        );
+    }
+
     /// 矩阵约定锚：rotZ/rotX/rotY 六组符号事实（WPT rotX(90) flat 直证）。
     #[test]
     fn fn_matrix4_rotation_sign_facts() {
@@ -1236,5 +1269,19 @@ mod tests {
         assert!(mat4_decompose(&m).is_none());
         let sing = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         assert!(mat2_decompose(sing).is_none());
+    }
+
+    #[test]
+    fn fn_matrix4_perspective_depth_floor() {
+        // 深度下限 1px：0.1px / 0 / 负深度一并钳 → m34 = −1（k38406 勘形——
+        // verify-reftests perspective(0px) 静态面（过渡不启动 from 串化）期望
+        // matrix3d m34=−1 而非恒等）。
+        for d in [0.1_f64, 0.0, -5.0] {
+            let m = fn_matrix4(&Tf::Perspective(d)).unwrap();
+            assert_eq!(m[3][2], -1.0, "d={d} m34={}", m[3][2]);
+        }
+        // 正常深度不钳：10px → m34 = −0.1。
+        let m = fn_matrix4(&Tf::Perspective(10.0)).unwrap();
+        assert!((m[3][2] - (-0.1)).abs() < 1e-12, "m34={}", m[3][2]);
     }
 }
