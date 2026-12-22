@@ -12722,7 +12722,12 @@
       if (_zwPrevFrag && _zwPrevFrag.nodes && typeof _zwPAIdRemove === 'function') {
         for (var _uOi = 0; _uOi < _zwPrevFrag.nodes.length; _uOi++) {
           var _uOn = _zwPrevFrag.nodes[_uOi];
-          if (_uOn && _uOn.nodeType === 1) { try { _zwPAIdRemove(_uOn); } catch (_eUOr) {} }
+          if (_uOn && _uOn.nodeType === 1) {
+            try { _zwPAIdRemove(_uOn); } catch (_eUOr) {}
+            // 刀k519：teardown 对称拆 tag 索引（下方登记臂同批生命周期——整体替换
+            // 语义下旧批种子滞留 `_zwPendByTag`＝tag 查询 stale 命中旧批）。
+            if (typeof _zwPendTagUnreg === 'function') { try { _zwPendTagUnreg(_uOn); } catch (_eUOt) {} }
+          }
         }
       }
       // 刀k239：深 id 拆账对称臂——k239 深层挂账记条目 `deepIds`，整体替换语义下
@@ -12733,6 +12738,15 @@
         for (var _uOi2 = 0; _uOi2 < _zwPrevFrag.deepIds.length; _uOi2++) {
           var _uOn2 = _zwPrevFrag.deepIds[_uOi2];
           if (_uOn2 && _uOn2.nodeType === 1) { try { _zwPAIdRemove(_uOn2); } catch (_eUOr2) {} }
+        }
+      }
+      // 刀k519：深批 tag 索引拆账——`deepTags` 收批内全部深层元素（含无 id 者，
+      // 与 id 无关的 tag 查询域同口径）；id'd 条目已在 deepIds 循环拆 by-id，此处
+      // 幂等补 tag 侧。
+      if (_zwPrevFrag && _zwPrevFrag.deepTags && typeof _zwPendTagUnreg === 'function') {
+        for (var _uOi3 = 0; _uOi3 < _zwPrevFrag.deepTags.length; _uOi3++) {
+          var _uOn3 = _zwPrevFrag.deepTags[_uOi3];
+          if (_uOn3 && _uOn3.nodeType === 1) { try { _zwPendTagUnreg(_uOn3); } catch (_eUOr3) {} }
         }
       }
       _zwRegisterFragEl(_makeProxy(sel, handle), handle, sel, _uAdded.slice());
@@ -12768,6 +12782,14 @@
         // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-sethtmlunsafe
         // https://html.spec.whatwg.org/multipage/dom.html#dom-nonelementparentnode-getelementbyid
         var _uDeepIds = [];
+        // 刀k519（wptfyi-dom caretPositionFromPoint ⑫）：深批 **tag 索引**挂账——
+        // 既有挂账只喂 by-id（k239），`_zwPendByTag` per-tag 索引（R145 纯 tag 兜底的
+        // 唯一登记源，part05 台账 `_zwPendTagReg`）与 `_zwPendingAdded` 林都不收
+        // setHTMLUnsafe 产物 → `document.querySelector('span')` 对同 turn plain
+        // 子树恒 null（探针实证 docQS=null 而 cQS/`#id`/gEBI 三通）。tag 查询域与
+        // id 无关：批内**全部**深层元素登记（`_uDeepTags` 全收，teardown 对称拆）。
+        // 生命周期与 by-id 挂账同源（换代 clear＋teardown 拆＋R145 墓碑门）。
+        var _uDeepTags = [];
         var _uDeepWalk = function (_ndW) {
           var _kcW = null;
           try { _kcW = _ndW.childNodes; } catch (_eWk) { return; }
@@ -12775,6 +12797,8 @@
           for (var _wiW = 0; _wiW < _kcW.length; _wiW++) {
             var _wnW = _kcW[_wiW];
             if (!_wnW || _wnW.nodeType !== 1) continue;
+            if (typeof _zwPendTagReg === 'function') { try { _zwPendTagReg(_wnW); } catch (_eWtr) {} }
+            _uDeepTags.push(_wnW);
             var _widW = '';
             try { _widW = _wnW.id != null ? String(_wnW.id) : ''; } catch (_eWid) { _widW = ''; }
             if (_widW) {
@@ -12796,6 +12820,8 @@
           if (!_uPn.__zwHandle && !_uPn.__zwSelector && !_uPn._zwSelPendingParent) {
             try { _uPn._zwSelPendingParent = { parentSel: sel, parentHandle: null, nextSibling: null }; } catch (_eUPl) {}
           }
+          // 刀k519：顶层产物 tag 索引登记（teardown 由 `nodes` 循环对称拆——上方）。
+          if (typeof _zwPendTagReg === 'function') { try { _zwPendTagReg(_uPn); } catch (_eUPtr) {} }
           var _uPid = '';
           try { _uPid = _uPn.id != null ? String(_uPn.id) : ''; } catch (_eUPi) { _uPid = ''; }
           if (_uPid) {
@@ -12841,10 +12867,13 @@
           // `_uPid` 臂登记，DFS 自子面起）。
           _uDeepWalk(_uPn);
         }
-        // 深条目落条目 `deepIds`——A-DC2s2 teardown 拆账挂点（entry 由上方
-        // `_zwRegisterFragEl` 本调用新立）。
+        // 深条目落条目 `deepIds`/`deepTags`——A-DC2s2 teardown 拆账挂点（entry 由上方
+        // `_zwRegisterFragEl` 本调用新立；`deepTags` 为刀k519 tag 索引拆账集）。
         var _uEntry239 = (typeof _zwTextElsBySel === 'object' && _zwTextElsBySel) ? _zwTextElsBySel.get(sel) : null;
-        if (_uEntry239) { try { _uEntry239.deepIds = _uDeepIds; } catch (_eEn239) {} }
+        if (_uEntry239) {
+          try { _uEntry239.deepIds = _uDeepIds; } catch (_eEn239) {}
+          try { _uEntry239.deepTags = _uDeepTags; } catch (_eEn239t) {}
+        }
       }
       // 刀㊽（sanitizer-api，2026-11-27）：**parse 期 CE 升级钩子**——setHTMLUnsafe
       // 与 safe setHTML 漏斗（`__zwSanBridge.setHtmlUnsafeImpl` 同一 impl）的解析

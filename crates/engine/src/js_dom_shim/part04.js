@@ -2471,7 +2471,12 @@
                 if (_tcL) return _tcL;
                 return _childNodeList(sel, handle);
               }
-              return _childNodeList(sel, handle);
+              // 刀k519（wptfyi-dom caretPositionFromPoint）：sel+handle 形态（种子代理
+              // 元素）旧传 handle → _childNodeList 走无 pending 的快照分支，setHTMLUnsafe
+              // 的 plain 子不可见 → `container.textContent` 恒 ''（页 charW=Infinity）。
+              // 与 R140 childNodes getter 同口径：sel 在场传 null handle 走 base+overlay
+              // 融合视图（聚合只读文本不依赖 identity，无 R140 的 wrapHandle 身份面）。
+              return _childNodeList(sel, sel ? null : handle);
             })();
             // R3260 第 2 版：innerText ≠ textContent。用渲染感知收集器（排除隐藏/脚本/样式/模板，
             // 替换元素取 value，<br>/block 换行）。收集器返回非 null 即有效；助手缺位时回落 textContent。
@@ -2604,6 +2609,23 @@
           if ((_tcK263Live == null || _tcK263Live === '') && typeof _zwK263SnapOf === 'function') {
             var _tcK263s = _zwK263SnapOf(key, 'text');
             if (_tcK263s != null) return _tcK263s;
+          }
+          // 刀k519（wptfyi-dom caretPositionFromPoint）：sel-only 形态（种子代理无
+          // handle，探针实证 `c.sel="#container" c.h=null`）setHTMLUnsafe 的 plain
+          // 子树只落 pending 融合视图，host 写链三读（fused/lw/快照）全空 →
+          // `container.textContent` 恒 ''（页 charW=Infinity → cp null）。host 读空时
+          // 回落 R81 同款聚合（handle 臂同语义）：沿 _childNodeList(sel, null) 融合
+          // 子视图递归拼接字符数据后代；空子树原样回落零变化。
+          if (_tcK263Live == null || _tcK263Live === '') {
+            var _tcK519Kids = (typeof _childNodeList === 'function') ? _childNodeList(sel, null) : [];
+            var _tcK519Out = '';
+            for (var _tcK519i = 0; _tcK519i < _tcK519Kids.length; _tcK519i++) {
+              var _tcK519n = _tcK519Kids[_tcK519i];
+              if (!_tcK519n) continue;
+              if (_tcK519n.nodeType === 3 || _tcK519n.nodeType === 4) _tcK519Out += String(_tcK519n.nodeValue != null ? _tcK519n.nodeValue : (_tcK519n.data != null ? _tcK519n.data : ''));
+              else if (_tcK519n.nodeType === 1 && typeof _tcK519n.textContent === 'string') _tcK519Out += _tcK519n.textContent;
+            }
+            if (_tcK519Out !== '') return _tcK519Out;
           }
           return _tcK263Live;
         }

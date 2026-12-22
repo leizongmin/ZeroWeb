@@ -10650,14 +10650,42 @@
     // The final Document object is installed in this module; expose the live
     // Window Location here rather than on the bootstrap placeholder.
     get location() { return globalThis.location; },
-    // R34xx：caretPositionFromPoint(x, y)——命中注册文本元素字形（index-from-offset
-    // 的 DOM 对照侧，0 基几何；未命中 → null）。
-    caretPositionFromPoint: function (x, y) {
-      if (typeof _zwCaretFromPoint !== 'function') return null;
-      try {
-        var hit = _zwCaretFromPoint(+x || 0, +y || 0);
-        return hit ? { offsetNode: hit.offsetNode, offset: hit.offset } : null;
-      } catch (_e) { return null; }
+    // 刀k519（cssom-view caretPositionFromPoint shadowRoots，2026-12-23）：重写为
+    // 视口域命中/retarget 内核（`_zwCaretLocate`，机具见 part06 尾
+    // _zwCaretFromPoint 邻域）——R34xx 注册表域（`_zwTextEls`）只服务注册文本
+    // 元素，shadowRoots 参数（cssom-view-1 #dom-document-caretpositionfrompoint）
+    // 与 SR 内命中/retarget 落点（shadow host 父锚 `(parentNode, childIndex)`）无
+    // 承载面。3 参 WebIDL：optional CaretPositionFromPointOptions dict——非
+    // null/undefined 非对象抛 TypeError；shadowRoots sequence 元素非 ShadowRoot
+    // 抛 TypeError。A 臂接口对象 CaretPosition（instanceof/offsetNode/offset/
+    // getClientRect）随 `_zwCaretPositionMake` 工厂。命中链：引擎 elementFromPoint
+    // （影域坐标 retarget 至 host——zz-k519-probe4 T4 oracle 实证）→ 传入 SR 逐层
+    // 深入（closed SR 不经 host.shadowRoot，按 host===sr.host 匹配 srs）→ 文本级
+    // advance 路由 / form 控件元素级（input 单行、textarea cols 折行）/ retarget
+    // 落点。未命中 → null。
+    // https://www.w3.org/TR/cssom-view-1/#dom-document-caretpositionfrompoint
+    caretPositionFromPoint: function (x, y, options) {
+      var srs = null;
+      if (options !== undefined && options !== null) {
+        if (typeof options !== 'object') throw new TypeError('parameter options is not an object');
+        var list = options.shadowRoots;
+        if (list !== undefined && list !== null) {
+          srs = [];
+          for (var i = 0; i < list.length; i++) {
+            var sr = list[i];
+            if (!sr || sr.nodeType !== 11) throw new TypeError('shadowRoots member is not a ShadowRoot');
+            srs.push(sr);
+          }
+        }
+      }
+      if (typeof _zwCaretLocate !== 'function') {
+        if (typeof _zwCaretFromPoint !== 'function') return null;
+        try {
+          var hit = _zwCaretFromPoint(+x || 0, +y || 0);
+          return hit ? _zwCaretPositionMake(hit.offsetNode, hit.offset) : null;
+        } catch (_eK519old) { return null; }
+      }
+      try { return _zwCaretLocate(+x || 0, +y || 0, srs); } catch (_eK519cp) { return null; }
     },
     querySelector: function(sel) {
       // 刀176：主文档 own 查询面身份臂（create-operation-function step 2.1.2.1——
@@ -34900,6 +34928,430 @@ function _zwCaretFromPoint(x, y) {
     return { offsetNode: e.node, offset: cnt };
   }
   return null;
+}
+
+// ── 刀k519（cssom-view caretPositionFromPoint shadowRoots）机具域 ───────────
+// A 臂：CaretPosition 接口对象。spec 无页面构造器（Illegal constructor），
+// 实例仅经 `_zwCaretPositionMake` 工厂（Object.create 原型链 → instanceof 面）。
+// offsetNode/offset 只读；getClientRect 返 caret 光标盒 DOMRect
+//（cssom-view-1 #dom-caretposition-getclientrect）。
+// https://www.w3.org/TR/cssom-view-1/#caretposition
+function _zwCaretPositionMake(node, offset, rect) {
+  var p = Object.create(globalThis.CaretPosition ? globalThis.CaretPosition.prototype : null);
+  try {
+    Object.defineProperty(p, 'offsetNode', { value: node === undefined ? null : node, enumerable: true, configurable: true });
+    Object.defineProperty(p, 'offset', { value: typeof offset === 'number' ? offset : 0, enumerable: true, configurable: true });
+    Object.defineProperty(p, 'getClientRect', { value: function () {
+      try {
+        var r = p.__zwRect;
+        return new DOMRect(r && r.length === 4 ? r[0] : 0, r && r.length === 4 ? r[1] : 0, r && r.length === 4 ? r[2] : 0, r && r.length === 4 ? r[3] : 0);
+      } catch (_e) { return new DOMRect(0, 0, 0, 0); }
+    }, enumerable: true, configurable: true });
+    p.__zwRect = rect || null;
+  } catch (_e) {}
+  return p;
+}
+(function () {
+  if (globalThis.CaretPosition) return;
+  var CaretPosition = function () { throw new TypeError('Illegal constructor'); };
+  CaretPosition.prototype.getClientRect = function () {
+    try {
+      var r = this.__zwRect;
+      return new DOMRect(r && r.length === 4 ? r[0] : 0, r && r.length === 4 ? r[1] : 0, r && r.length === 4 ? r[2] : 0, r && r.length === 4 ? r[3] : 0);
+    } catch (_e) { return new DOMRect(0, 0, 0, 0); }
+  };
+  globalThis.CaretPosition = CaretPosition;
+})();
+
+// C 臂机具 1：开放域深入——区域判据：候选元素的区域 = 自身盒 ∪ 其 SR 子树
+// 内容盒（**无条件几何并**——SR 内容渲染在 host 位置，host 自身盒高 0（引擎
+// 空插槽 host 盒不涨，zz-k519-probe7 host-only 784x0）且未开放内层的兄弟在
+// 布局上移后可能与点同行带——纯盒包含两形全断（⑫⑬⑭ 探针形）；开放性只在
+// **定位递归**层判（未开放 SR 不递归其内容，停在该 host 作 retarget 锚——
+// ⑬ 期望 offsetNode=outerShadowRoot）。
+// 刀k519 r5（probe10 定谳）：SR 对象可达面统一枚举——spec 里 SR **不是**
+// host 的 light child（childNodes 找 nodeType 11 全链断：嵌套形元素层 SR 递归
+// 从未生效），open 形走 `host.shadowRoot` getter、closed 形只在传入 srs
+//（host 匹配）可达。三消费点（Region 并集/Deepest 递归/入口穿透）同源。
+function _zwCPSROf(el, srs) {
+  var out = [];
+  try {
+    var sr = el.shadowRoot;
+    if (sr && sr.nodeType === 11) out.push(sr);
+  } catch (_e519sr) {}
+  if (srs) {
+    for (var i = 0; i < srs.length; i++) {
+      var h = null;
+      try { h = srs[i].host; } catch (_e519sh) { h = null; }
+      if (h === el && out.indexOf(srs[i]) < 0) out.push(srs[i]);
+    }
+  }
+  return out;
+}
+
+function _zwCPRegion(el, srs, depth) {
+  var lo = Infinity, hi = -Infinity, vt = Infinity, vb = -Infinity;
+  var r = null;
+  try { r = el.getBoundingClientRect(); } catch (_e) {}
+  if (r && r.width >= 0 && r.height >= 0) { lo = r.left; hi = r.right; vt = r.top; vb = r.bottom; }
+  if ((depth || 0) < 8) {
+    var ownSrs = _zwCPSROf(el, srs);
+    for (var si0 = 0; si0 < ownSrs.length; si0++) {
+      // 刀k519 r5：区域只并入「本次已开放」SR 子树（∈srs 或承载 ∈srs 后代）——
+      // 未传入 SR 内容对命中不可见，host 区域保持自身盒（probe10 几何：cpOuter 形
+      // innerHost 零高盒不含点 → 命中落到 world）。
+      if (srs.indexOf(ownSrs[si0]) < 0 && !_zwCPHasOpenDescendant(ownSrs[si0], srs, 0)) continue;
+      var skids = null;
+      try { skids = ownSrs[si0].childNodes; } catch (_e519rk) {}
+      if (!skids) continue;
+      for (var j = 0; j < skids.length; j++) {
+        var m = skids[j];
+        if (!m || m.nodeType !== 1) continue;
+        var sr2 = _zwCPRegion(m, srs, (depth || 0) + 1);
+        if (sr2) { if (sr2[0] < lo) lo = sr2[0]; if (sr2[1] > hi) hi = sr2[1]; if (sr2[2] < vt) vt = sr2[2]; if (sr2[3] > vb) vb = sr2[3]; }
+      }
+    }
+  }
+  if (lo === Infinity) return null;
+  return [lo, hi, vt, vb];
+}
+// 刀k519 r5：SR 内容子树区域并集（隐藏覆盖判定用——不管 ∈srs 与否，取全部元素
+// 子区域；srs 只作 Region 内层开放门参数传递）。
+function _zwCPSRContentRect(sr, srs) {
+  var lo = Infinity, hi = -Infinity, vt = Infinity, vb = -Infinity;
+  var kids = null;
+  try { kids = sr.childNodes; } catch (_e519cr) { return null; }
+  if (!kids) return null;
+  for (var i = 0; i < kids.length; i++) {
+    var m = kids[i];
+    if (!m || m.nodeType !== 1) continue;
+    var r2 = _zwCPRegion(m, srs, 1);
+    if (r2) { if (r2[0] < lo) lo = r2[0]; if (r2[1] > hi) hi = r2[1]; if (r2[2] < vt) vt = r2[2]; if (r2[3] > vb) vb = r2[3]; }
+  }
+  if (lo === Infinity) return null;
+  return [lo, hi, vt, vb];
+}
+// SR 子树内是否含 ∈srs 的后代 ShadowRoot（穿透判定，⑫ 形）。
+function _zwCPHasOpenDescendant(sr, srs, depth) {
+  if ((depth || 0) > 8) return false;
+  var kids2 = null;
+  try { kids2 = sr.childNodes; } catch (_e) { return false; }
+  if (!kids2) return false;
+  for (var i9 = 0; i9 < kids2.length; i9++) {
+    var n9 = kids2[i9];
+    if (!n9) continue;
+    if (n9.nodeType === 11 && srs.indexOf(n9) >= 0) return true;
+    // 刀k519 r5：元素子层的 SR 经 _zwCPSROf 枚举（childNodes 找 nodeType 11 断面）。
+    var n9srs = (n9.nodeType === 1 && typeof _zwCPSROf === 'function') ? _zwCPSROf(n9, srs) : [];
+    for (var j9 = 0; j9 < n9srs.length; j9++) {
+      if (srs.indexOf(n9srs[j9]) >= 0) return true;
+      if (_zwCPHasOpenDescendant(n9srs[j9], srs, (depth || 0) + 1)) return true;
+    }
+    if (n9.childNodes && _zwCPHasOpenDescendant(n9, srs, (depth || 0) + 1)) return true;
+  }
+  return false;
+}
+function _zwCPDeepest(root, x, y, srs) {
+  var best = null;
+  var kids = null;
+  try { kids = root.childNodes; } catch (_e) { return null; }
+  if (!kids) return null;
+  for (var i = 0; i < kids.length; i++) {
+    var n = kids[i];
+    if (!n || n.nodeType !== 1) continue;
+    var reg = _zwCPRegion(n, srs, 0);
+    if (!reg) continue;
+    if (x < reg[0] || x > reg[1] || y < reg[2] || y > reg[3]) continue;
+    // 定位递归：开放 SR（∈ srs）才递归其内容；未传 SR 但其子树含传入 SR 时
+    // 穿透到达（spec：shadowRoots 是「额外开放」集合——⑫ 只传 inner、外层
+    // outer 未传仍须到达 inner 内容，WPT 断言面；⑬ 内层未传且无传入后代则停
+    // 在该层 host 作 retarget 锚）。
+    // 刀k519 r4（probe10 定谳）：SR 链命中**短路返回**——嵌套形 outer root 里
+    // innerHost（SR 内容盒）与 world div 同位重叠（innerHost 零高折叠、world 顶
+    // 到同 y），树序后位的普通候选旧 `best = deeper || n` 逐轮覆盖把 SR 内容命中
+    // 偷成 world 文本（cpOuter/cpBoth got "world" 实证形）。flat tree 命中语义：
+    // 影子内容渲染在 host 位置，同位 light 候选不可越其上。
+    var deeper = null;
+    // 刀k519 r5：SR 链命中经 _zwCPSROf 枚举（host.shadowRoot getter + srs host
+    // 匹配）——childNodes 找 nodeType 11 全断（SR 非 light child，spec 面）。
+    var nSrs = (typeof _zwCPSROf === 'function') ? _zwCPSROf(n, srs) : [];
+    for (var k519 = 0; k519 < nSrs.length; k519++) {
+      var sk = nSrs[k519];
+      if (srs && srs.indexOf(sk) >= 0) {
+        var d2 = _zwCPDeepest(sk, x, y, srs);
+        if (d2) { deeper = d2; break; }
+      } else if (srs && srs.length && _zwCPHasOpenDescendant(sk, srs, 0)) {
+        var d4 = _zwCPDeepest(sk, x, y, srs);
+        if (d4) { deeper = d4; break; }
+      }
+    }
+    if (deeper) return deeper;
+    // 刀k519 r4：边界候选——区域含点、有 SR 子但深入链断（SR ∉ srs 且无 ∈srs
+    // 后代）→ 命中停在该层 host 的父内位置（spec shadow retarget：cpOuter 期望
+    // offsetNode=outerShadowRoot offset=innerHost 子索引；cp0 无 srs 同形一路退到
+    // container）。retarget 形对象由定位段直接终局消费（标记位 __zwCpRetarget）。
+    // 边界候选不吸收同位普通候选（SR 内容命中资格高于 light 候选），树序取先。
+    // 刀k519 r5：有 SR 子（_zwCPSROf 非空）但深入链断 → retarget 锚。
+    var _k519HasSR = nSrs.length > 0;
+    if (_k519HasSR) {
+      var _k519Par = null, _k519Idx = -1;
+      try {
+        _k519Par = n.parentNode;
+        var pk = _k519Par.childNodes;
+        for (var pi = 0; pi < pk.length; pi++) if (pk[pi] === n) { _k519Idx = pi; break; }
+      } catch (_e) {}
+      if (_k519Par && _k519Idx >= 0) return { __zwCpRetarget: true, node: _k519Par, offset: _k519Idx, el: n };
+    }
+    if (!best) {
+      try {
+        if (n.childNodes && n.childNodes.length) {
+          var d3 = _zwCPDeepest(n, x, y, srs);
+          if (d3) { best = d3; continue; }
+        }
+      } catch (_e) {}
+    }
+    if (!best) {
+      // 刀k519 r5：命中候选与「未传入 SR 隐藏内容」同位覆盖时标记跳过文本路由，
+      // retarget 锚=**隐藏内容 host 本身**（hEl）——树根子边界 (parentNode,
+      // indexOf(host))。三形实证统一：cpOuter 锚 innerHost（outerSR kids 含空白
+      // 文本子，indexOf=1 = WPT 期望 off）；cp0 锚 outerHost（container off 1）；
+      // ⑩ 锚 host（container off 1）。命中元素 world 只是视觉顶层，不是锚。
+      var _k519Hidden = false, _k519Host = null;
+      if (srs && srs.length) {
+        for (var k519h = 0; k519h < kids.length && !_k519Hidden; k519h++) {
+          var hEl = kids[k519h];
+          if (!hEl || hEl === n || hEl.nodeType !== 1) continue;
+          var hSrs = _zwCPSROf(hEl, srs);
+          for (var k519j = 0; k519j < hSrs.length; k519j++) {
+            if (srs.indexOf(hSrs[k519j]) >= 0) continue;
+            var hr = _zwCPSRContentRect(hSrs[k519j], srs);
+            if (hr && x >= hr[0] && x <= hr[1] && y >= hr[2] && y <= hr[3]) { _k519Hidden = true; _k519Host = hEl; break; }
+          }
+        }
+      }
+      best = _k519Hidden ? { __zwCpSkipText: true, node: _k519Host } : n;
+    }
+  }
+  return best;
+}
+
+// C 臂机具 2：文本级 advance 路由——非空白直接文本子（单文本子形；多文本子取
+// 首个，FIXME 混排多子行级路由）。字形中点规则（同 _zwCaretFromPoint/count：
+// 中点 < x 的字形数——字形间隙返边界索引）；等宽近似 charW = rect.width /
+// textContent.length（目标页 Ahem 等宽 + inline 盒=文本盒同款；非等宽 FIXME）。
+// text-align 内缩不扩（FIXME：center/right 对齐面）。
+function _zwCPTextOffset(el, x, y) {
+  var kids = null;
+  try { kids = el.childNodes; } catch (_e) { return null; }
+  if (!kids) return null;
+  var text = null;
+  for (var i = 0; i < kids.length; i++) {
+    var n = kids[i];
+    if (!n || n.nodeType !== 3) continue;
+    var t = '';
+    try { t = String(n.data != null ? n.data : n.textContent || ''); } catch (_e) { continue; }
+    if (!/\S/.test(t)) continue;
+    text = n;
+    break;
+  }
+  if (!text) return null;
+  var r = null;
+  try { r = el.getBoundingClientRect(); } catch (_e) { return null; }
+  if (!r || !(r.width > 0) || !(r.height > 0)) return null;
+  if (y < r.top || y > r.bottom || x < r.left - 1) return null;
+  var len = 0;
+  try { len = String(el.textContent || '').length; } catch (_e) { return null; }
+  if (len <= 0) return null;
+  var charW = r.width / len;
+  if (!(charW > 0)) return null;
+  var off = Math.floor((x - r.left) / charW);
+  if (off < 0) off = 0;
+  if (off > len) off = len;
+  return { node: text, offset: off, rect: [r.left + off * charW, r.top, 0, r.height] };
+}
+
+// C 臂机具 3：form 控件元素级 offset——input 单行（value 内 advance clamp）、
+// textarea cols/rows 折行（\n 断 + cols 硬断；y→显示行、x→行内 offset；AHem
+// 等宽近似 charW=fontSize、行高 lineHeight 首选 computed 回落 fontSize）。
+// FIXME(replaced-elements)：input 滚动偏移/方向 rtl 面不扩。
+function _zwCPFormControlOffset(el, tag, x, y) {
+  var r = null;
+  try { r = el.getBoundingClientRect(); } catch (_e) {}
+  if (!r || !(r.width > 0) || !(r.height > 0)) return null;
+  var val = '';
+  try { val = String(el.value != null ? el.value : ''); } catch (_e) {}
+  var fontSize = 16, lineHeight = 16;
+  try {
+    var cs = (typeof getComputedStyle === 'function') ? getComputedStyle(el) : null;
+    var fs = cs ? parseInt(String(cs.fontSize || ''), 10) : NaN;
+    if (fs > 0) fontSize = fs;
+    var lh = cs ? parseFloat(String(cs.lineHeight || ''), 10) : NaN;
+    if (lh > 0) lineHeight = lh; else lineHeight = fontSize;
+  } catch (_e) {}
+  var rows = 2, cols = 20;
+  try { rows = parseInt(el.getAttribute('rows') || '', 10) || 2; } catch (_e) {}
+  try { cols = parseInt(el.getAttribute('cols') || '', 10) || 20; } catch (_e) {}
+  if (rows < 1) rows = 1;
+  if (cols < 1) cols = 1;
+  // 刀k519：textarea 行高以引擎渲染盒反推（height/rows——UA 默认字体下引擎盒
+  // 46x64、gCS lineHeight normal→NaN 回落 fontSize=16 与渲染行距错位，caret
+  // bottom 断言挂；盒反推 = 与页面读到的 rect 几何同源）。
+  if (r.height > 0 && rows > 0) lineHeight = r.height / rows;
+  var caretX = r.left, caretY = r.top, caretH = lineHeight;
+  var off = 0;
+  if (tag === 'input') {
+    // 单行：value advance clamp（x 超 advance clamp 到末端——拖过行尾语义）。
+    var charW = fontSize * 0.6;
+    off = charW > 0 ? Math.floor((x - r.left) / charW) : 0;
+    if (off < 0) off = 0;
+    if (off > val.length) off = val.length;
+    caretX = r.left + off * charW;
+    caretY = r.top;
+    caretH = r.height;
+    return { offset: off, rect: [caretX, caretY, 0, caretH] };
+  }
+  // textarea：折行表（\n 断 + cols 硬断；start = 每显示行全局起始 index）。
+  var lines = [];
+  var segStart = 0;
+  for (var i = 0; i < val.length; ) {
+    var nl = val.indexOf('\n', i);
+    var segEnd = nl < 0 ? val.length : nl;
+    var seg = val.slice(i, segEnd);
+    for (var c = 0; c < seg.length; c += cols) {
+      lines.push({ start: segStart + c, len: Math.min(cols, seg.length - c) });
+    }
+    if (nl < 0) { segStart = segEnd; break; }
+    // \n 是断行标记不占视觉行（"12345678\n…" 显示行 [1234][5678][9012…]——
+    // brk 空行会令 y→行索引错位）；串尾 \n 的终止空行保留。
+    segStart = nl + 1;
+    i = nl + 1;
+    if (i === val.length) lines.push({ start: i, len: 0 });
+  }
+  if (!lines.length) lines.push({ start: 0, len: 0 });
+  // y→显示行（rows 裁剪显示域；滚动偏移不扩 FIXME）。
+  var ri = lineHeight > 0 ? Math.floor((y - r.top) / lineHeight) : 0;
+  var visRows = Math.min(lines.length, rows);
+  if (ri < 0) ri = 0;
+  if (ri > visRows - 1) ri = visRows - 1;
+  var line = lines[ri];
+  // 行内 offset：中点规则 floor；brk 行（\n 落点）clamp 0。
+  var inOff = 0;
+  if (line.len > 0) {
+    inOff = Math.floor((x - r.left) / fontSize);
+    if (inOff < 0) inOff = 0;
+    if (inOff > line.len) inOff = line.len;
+  }
+  off = line.start + inOff;
+  if (off > val.length) off = val.length;
+  caretX = r.left + inOff * fontSize;
+  caretY = r.top + ri * lineHeight;
+  caretH = lineHeight;
+  return { offset: off, rect: [caretX, caretY, 0, caretH] };
+}
+
+// C 臂编排：视口点 → CaretPosition。命中链（见 document.caretPositionFromPoint
+// 注）：注册域前置（R34xx 行为保形——命中注册文本元素逐位旧语义）→ 引擎
+// elementFromPoint（影域 retarget host oracle）→ 传入 SR 逐层深入（closed 由
+// srs 表 host===sr.host 匹配）→ 文本级 / form 控件级 / retarget 落点
+// `(parentNode, childIndex)`——spec：命中内容在未开放 SR 内经引擎 retarget 落
+// host，host 无可定位文本时 caret 锚 host 的树位置（⑨⑩⑪⑬ 断言形
+// offsetNode=container/outerShadowRoot、offset=子索引）。
+function _zwCaretLocate(x, y, srs) {
+  if (!isFinite(x) || !isFinite(y)) return null;
+  srs = srs || [];
+  // 注册域前置（R34xx 保形）。
+  try {
+    if (typeof _zwCaretFromPoint === 'function') {
+      var reg = _zwCaretFromPoint(x, y);
+      if (reg) return _zwCaretPositionMake(reg.offsetNode, reg.offset);
+    }
+  } catch (_eReg) {}
+  var el = null;
+  // FIXME(k519 r5)：body 起点区域遍历入口在 ⑧⑨⑩⑪ 形翻红 4（8P→5P，efp 入口
+  // 稳态回滚）——区域判据的 light 域深入与 efp retarget 语义在 form 控件形竞
+  // 争，efp 入口保 8P/6F。⑫⑬ 嵌套深入（efp 返回 SR 内元素）与 body 入口两形
+  // 一起下轮重设计（NOTICE k519 r5 待办）。
+  try { el = (typeof document.elementFromPoint === 'function') ? document.elementFromPoint(x, y) : null; } catch (_e) { el = null; }
+  if (!el) return null;
+  // 传入 SR 逐层深入。
+  var guard = 0;
+  while (guard++ < 16) {
+    var open = null;
+    for (var si = 0; si < srs.length; si++) {
+      var h = null;
+      try { h = srs[si].host; } catch (_e) { h = null; }
+      if (h === el) { open = srs[si]; break; }
+    }
+    // 刀k519 r4（probe10 定谳）：嵌套穿透入口——cpInner 形 efp=outerHost 而
+    // srs=[innerSR]（innerSR.host=innerHost ≠ efp 宿主），旧入口只认「host===el
+    // 的 ∈srs SR」→ 穿透链在 outer 未传层断掉，cpInner 退化成 retarget container。
+    // 扩展：el 的子 SR 不∈srs 但子树含 ∈srs 后代（_zwCPHasOpenDescendant）时同进
+    // ——入口链沿「未传但承载传入内容」的中间层下钻（spec shadowRoots 额外开放
+    // 集合语义；∈srs 主臂原样在前，稳态形零变化）。
+    if (!open) {
+      // 刀k519 r5：el 自有 SR 经 _zwCPSROf 枚举（childNodes 找 nodeType 11 断面）。
+      var _k519elSrs = (typeof _zwCPSROf === 'function') ? _zwCPSROf(el, srs) : [];
+      for (var ei519 = 0; ei519 < _k519elSrs.length; ei519++) {
+        var es = _k519elSrs[ei519];
+        if (srs.length && (srs.indexOf(es) >= 0 || _zwCPHasOpenDescendant(es, srs, 0))) { open = es; break; }
+      }
+    }
+    if (!open) break;
+    var deeper = _zwCPDeepest(open, x, y, srs);
+    if (!deeper || deeper === el) break;
+    // 刀k519 r4：边界候选 retarget 形（Deepest 产出）直接终局——node/offset 已是
+    // 「未传入 SR 边界 host 的父内位置」（cpOuter 期望 outerShadowRoot offset 1）。
+    if (deeper.__zwCpRetarget) { el = deeper; break; }
+    el = deeper;
+  }
+  // 定位：form 控件元素级。
+  // 刀k519 r4：Deepest 边界候选 retarget 形终局（node=父、offset=子索引已由边界
+  // 层产出；rect 取边界 host 自身盒的左缘竖线——与末段 retarget rect 同形）。
+  if (el && el.__zwCpRetarget) {
+    var _k519rr = null;
+    try { _k519rr = el.el.getBoundingClientRect(); } catch (_eRt519) { _k519rr = null; }
+    return _zwCaretPositionMake(el.node, el.offset, _k519rr ? [_k519rr.left, _k519rr.top, 0, _k519rr.height] : null);
+  }
+  var tag = '';
+  try { tag = String(el.tagName || '').toLowerCase(); } catch (_e) {}
+  if (tag === 'input' || tag === 'textarea') {
+    var fc = _zwCPFormControlOffset(el, tag, x, y);
+    if (fc) return _zwCaretPositionMake(el, fc.offset, fc.rect);
+  }
+  // 刀k519 r5：Deepest 隐藏同位覆盖标记（__zwCpSkipText）终局——跳过文本路由，
+  // 落 (parentNode, childIndex) 树根边界（cpOuter 期望 outerShadowRoot off 1 =
+  // indexOf(world)；rect 取命中元素盒左缘竖线，同 retarget 形）。
+  if (el && el.__zwCpSkipText && el.node) {
+    var _k519bw = el.node;
+    var _k519bpar = null, _k519bidx = -1;
+    try {
+      _k519bpar = _k519bw.parentNode;
+      var _k519bk = _k519bpar.childNodes;
+      for (var _k519bi = 0; _k519bi < _k519bk.length; _k519bi++) if (_k519bk[_k519bi] === _k519bw) { _k519bidx = _k519bi; break; }
+    } catch (_e519bw) {}
+    if (_k519bpar && _k519bidx >= 0) {
+      var _k519brr = null;
+      try { _k519brr = _k519bw.getBoundingClientRect(); } catch (_e519brr) { _k519brr = null; }
+      return _zwCaretPositionMake(_k519bpar, _k519bidx, _k519brr ? [_k519brr.left, _k519brr.top, 0, _k519brr.height] : null);
+    }
+  }
+  // 文本级。
+  var to = _zwCPTextOffset(el, x, y);
+  if (to) return _zwCaretPositionMake(to.node, to.offset, to.rect);
+  // retarget 落点：(parentNode, childIndex)。
+  var par = null;
+  try { par = el.parentNode; } catch (_e) { par = null; }
+  if (!par) return null;
+  var idx = -1;
+  try {
+    var kids = par.childNodes;
+    for (var i2 = 0; i2 < kids.length; i2++) if (kids[i2] === el) { idx = i2; break; }
+  } catch (_e) {}
+  if (idx < 0) return null;
+  var rr = null;
+  try { rr = el.getBoundingClientRect(); } catch (_e) { rr = null; }
+  var crect = rr ? [rr.left, rr.top, 0, rr.height] : null;
+  return _zwCaretPositionMake(par, idx, crect);
 }
 // selection-compat M2 拖选切片：**文档级 caret 命中**（视口 CSS 像素 → 文本节点 +
 // offset）——Actions 拖选（mousedown/mousemove 默认动作）构建文本选区的命中底座。
