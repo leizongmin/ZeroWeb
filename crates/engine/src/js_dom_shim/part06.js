@@ -15580,6 +15580,43 @@
                 }
                 _dwsExecText = _dwsConv;
               }
+              // 刀cspmeta：写流 inline 求值 CSP 门——spec prepare-a-script
+              // 「Should element's inline behavior be blocked by Content Security
+              // Policy?」document.write 产物 script 按 spec 是 parser-inserted
+              //（刀sdprop2/sdprop3 同语义盖章），此前该车道零检查点＝default-src/
+              // default-src-inline-blocked 第二缺口（write 注入内联逃检执行——
+              // probe-meta1 assert_unreached 'FAIL inline script from document.write
+              // ran' 定谳）。检查文本＝TT 门变换后执行体（part03 刀㊘ 同契约）；
+              // nonce 取元素内容属性；parser-inserted='1'（strict-dynamic 丢弃语义
+              // ——写流内联无 nonce 恒阻）、creator='0'（写面无传播锚）。阻止：置
+              // done 不执行＋violation 入 setTimeout(0) task FIFO 派发（part03
+              // 刀㊘ 同队列同契约——csp-violations helper 保序断言面）。
+              // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+              if (typeof globalThis.__zwCspInlineScriptAllowed === 'function') {
+                var _dwsNcsp = '';
+                try { _dwsNcsp = String(_dwsEl.getAttribute('nonce') || ''); } catch (_eDwNcsp) {}
+                var _dwsVcsp = String(globalThis.__zwCspInlineScriptAllowed(_dwsNcsp, _dwsExecText, '0', '1'));
+                if (_dwsVcsp !== '1') {
+                  _dwsDone[_dwsWm] = true;
+                  var _dwsPcsp = _dwsVcsp.split('\u001f');
+                  setTimeout(function () {
+                    try {
+                      var duW = '';
+                      try { duW = String(globalThis.document && globalThis.document.documentURI || ''); } catch (_eDuW) {}
+                      globalThis.__zw_dispatch_securitypolicyviolation({
+                        documentURI: duW,
+                        effectiveDirective: _dwsPcsp[1] || 'script-src-elem',
+                        violatedDirective: _dwsPcsp[1] || 'script-src-elem',
+                        originalPolicy: _dwsPcsp[2] || '',
+                        blockedURI: _dwsPcsp[3] || 'inline',
+                        disposition: 'enforce'
+                      });
+                    } catch (_eDwVcsp) {}
+                  }, 0);
+                  _dwsWm++;
+                  continue;
+                }
+              }
               _dwsDone[_dwsWm] = true;
               if (!_dwsThrowaway) globalThis.__zwDocWriteEvalSlot = _dwsWm;
               // 刀㉙返修三f（k29 配置 D/E solo 面包屑判读）：写面执行体走间接

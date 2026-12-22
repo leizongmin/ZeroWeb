@@ -11,12 +11,12 @@ use zero_engine::{
     BudgetAdvance, BudgetedRenderSession, DomEventDetail, DomMutation, HandleRebindOutcome, MediaType, PipelineTimings,
     PrefersColorSchemeValue, RenderPipeline, RenderResult, extract_css_image_urls, extract_first_csp_meta_end,
     extract_html_style_text, extract_img_srcs, extract_meta_csp_policies, extract_page_scripts_sched,
-    extract_script_credentials, extract_script_csp_info, extract_script_first_code_lines,
-    extract_script_referrer_policies, extract_script_source_positions, extract_style_attribute_elements_csp,
-    extract_style_elements_csp, extract_stylesheet_link_anchors, generate_js_dom_shim, image_resource_key,
-    register_dom_callbacks, resolve_document_url, script_classic_catch_tail, script_clear_current_script,
-    script_dispatch_dom_event, script_dispatch_img_event, script_dispatch_link_event, script_dispatch_script_event,
-    script_dispatch_script_event_by_ordinal, script_dispatch_securitypolicyviolation,
+    extract_script_before_csp_meta_flags, extract_script_credentials, extract_script_csp_info,
+    extract_script_first_code_lines, extract_script_referrer_policies, extract_script_source_positions,
+    extract_style_attribute_elements_csp, extract_style_elements_csp, extract_stylesheet_link_anchors,
+    generate_js_dom_shim, image_resource_key, register_dom_callbacks, resolve_document_url, script_classic_catch_tail,
+    script_clear_current_script, script_dispatch_dom_event, script_dispatch_img_event, script_dispatch_link_event,
+    script_dispatch_script_event, script_dispatch_script_event_by_ordinal, script_dispatch_securitypolicyviolation,
     script_dispatch_style_event_by_ordinal, script_module_cache_probe, script_module_entry_precheck,
     script_module_eval_error_report, script_report_module_failure, script_report_module_failure_cached,
     script_set_current_script,
@@ -4499,31 +4499,44 @@ impl WebView {
         // security-hardening M2-s1：文档 CSP 装配（kill-switch `csp_enforcement`，
         // default off → 生产零变更）。装配按文档执行序派生（cached_html 纯函数），
         // 与下方逐脚本 nonce 取值同源同序（extract 家族同一枚举口径）。
-        // FIXME(M2-s2): meta 政策的 spec「插入点」语义（meta 前的脚本不受约束）在
-        // 「全解析后统一执行脚本」的管线形态下不可分——全文档生效近似。
-        let (script_csp_info, script_positions, script_first_code_lines) = if self.config.csp_enforcement {
-            let policies = extract_meta_csp_policies(&delivery_html);
-            self.security_context.set_document_csp(&policies);
-            // 位置表：runner 覆盖面优先（harness 内联扭曲行号——见 config 字段注记），
-            // 否则从 cached_html 自算（装配后文档即投递文档）。
-            let positions = self
-                .config
-                .csp_script_positions
-                .clone()
-                .unwrap_or_else(|| extract_script_source_positions(&delivery_html));
-            // k270（s336 报告位置保真）：内容首非空白字符文档行表——catch 片行号
-            // 偏移基（内联脚本 V8 message 行 = trim 后内容坐标，加本表值 − 1 =
-            // 文档行）。runner 覆盖面优先（原始 case 源坐标——harness 内联扭曲装配
-            // 后文档行号，同 positions 口径），否则从 cached_html 自算。
-            let first_code_lines = self
-                .config
-                .csp_script_first_code_lines
-                .clone()
-                .unwrap_or_else(|| extract_script_first_code_lines(&delivery_html));
-            (extract_script_csp_info(&delivery_html), positions, first_code_lines)
-        } else {
-            (Vec::new(), Vec::new(), Vec::new())
-        };
+        // M2-s2 FIXME 脚本车道已收口（刀cspmeta）：meta 政策「插入点」作用域按
+        // before_csp_meta 旗标逐脚本豁免（script 车道；style 车道刀rpcsp-ss 同语义
+        // 已收——见 gate_style_attributes）。残 FIXME：多 meta 链式作用域（meta1 后
+        // meta2 前元素应只受 meta1 约束）仍近似全链（语料单 meta 形态无差异面，
+        // 见 extract_first_csp_meta_end 注）。
+        let (script_csp_info, script_positions, script_first_code_lines, script_before_csp_meta) =
+            if self.config.csp_enforcement {
+                let policies = extract_meta_csp_policies(&delivery_html);
+                self.security_context.set_document_csp(&policies);
+                // 位置表：runner 覆盖面优先（harness 内联扭曲行号——见 config 字段注记），
+                // 否则从 cached_html 自算（装配后文档即投递文档）。
+                let positions = self
+                    .config
+                    .csp_script_positions
+                    .clone()
+                    .unwrap_or_else(|| extract_script_source_positions(&delivery_html));
+                // k270（s336 报告位置保真）：内容首非空白字符文档行表——catch 片行号
+                // 偏移基（内联脚本 V8 message 行 = trim 后内容坐标，加本表值 − 1 =
+                // 文档行）。runner 覆盖面优先（原始 case 源坐标——harness 内联扭曲装配
+                // 后文档行号，同 positions 口径），否则从 cached_html 自算。
+                let first_code_lines = self
+                    .config
+                    .csp_script_first_code_lines
+                    .clone()
+                    .unwrap_or_else(|| extract_script_first_code_lines(&delivery_html));
+                (
+                    extract_script_csp_info(&delivery_html),
+                    positions,
+                    first_code_lines,
+                    // 刀cspmeta：meta 插入点作用域旗标（序号对齐 script_csp_info——同
+                    // 一 delivery_html 同一解析器同一文档序）。政策装配唯一喂源是上方
+                    // extract_meta_csp_policies（header 面缺席），meta 缺席 = 空 vec =
+                    // 恒不豁免，无越界豁免面。
+                    extract_script_before_csp_meta_flags(&delivery_html),
+                )
+            } else {
+                (Vec::new(), Vec::new(), Vec::new(), Vec::new())
+            };
         // s268（html-semantics）：script 元素级 referrerpolicy（module 静态 import 图
         // 的取回 Referer 策略通道——fetcher 契约无策略形参，s124 `__zw_lp` 同法以内部
         // 标记查询参数穿入）。与 CSP info 同为序号对齐 sidecar（全 script 元素文档序
@@ -5754,7 +5767,17 @@ impl WebView {
                     // parser-inserted（createElement+textContent/appendChild）。
                     // https://w3c.github.io/webappsec-csp/#strict-dynamic-usage
                     let creator_trusted = args.get(2).is_some_and(|value| value == "1");
-                    match csp_inline_ctx.check_script(nonce_opt, hash.as_deref(), None, false, creator_trusted) {
+                    // 刀cspmeta：wire arg 3 = parser-inserted 快照（document.write
+                    // 写流产物 parse 期物化——刀sdprop2/3 同语义盖章面）。缺席 =
+                    // '0' = 旧契约（动态 prepare 臂三参调用语义不变）。
+                    let parser_inserted = args.get(3).is_some_and(|value| value == "1");
+                    match csp_inline_ctx.check_script(
+                        nonce_opt,
+                        hash.as_deref(),
+                        None,
+                        parser_inserted,
+                        creator_trusted,
+                    ) {
                         None => "1".to_string(),
                         Some(violation) => format!(
                             "0\u{1f}{}\u{1f}{}\u{1f}{}",
@@ -6139,7 +6162,16 @@ impl WebView {
             // 投递内联页面脚本（data-zw-inlined + data-inline 原始 src，s261）不豁免
             // ——按原始 src 走外链 URL 检查路径（真浏览器对外链脚本的源匹配语义），
             // 不按内联 hash 路径误判。
-            let csp_violation = if csp_active && !script_csp_info.get(script_index).is_some_and(|i| i.zw_harness) {
+            // 刀cspmeta：meta 插入点作用域豁免（CSP3 §meta-element）——meta 前
+            // 解析的 parser-inserted script 不受该 meta 政策约束，照常执行（
+            // default-src/default-src-inline-blocked 判据面：meta 前 SPV listener
+            // 注册 inline 必须放行）。旗标表空/缺位 = 无 meta 或非 enforcement
+            // 路径，恒不豁免。
+            // https://www.w3.org/TR/CSP3/#delivery-html-meta-element
+            let csp_violation = if csp_active
+                && !script_csp_info.get(script_index).is_some_and(|i| i.zw_harness)
+                && !script_before_csp_meta.get(script_index).copied().unwrap_or(false)
+            {
                 let info = script_csp_info.get(script_index);
                 let nonce = info.and_then(|i| i.nonce.as_deref());
                 let external_src = match &script {

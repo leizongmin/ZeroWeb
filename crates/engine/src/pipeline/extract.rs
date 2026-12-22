@@ -2042,6 +2042,90 @@ pub fn extract_first_csp_meta_end(html: &str) -> Option<usize> {
     None
 }
 
+/// 提取每个 `<script>` 元素是否位于首个生效 CSP meta **之前**（刀cspmeta——
+/// meta 政策插入点作用域，M2-s2 FIXME 脚本车道收口）。true = script 开标签起点
+/// 在首个生效 CSP meta 开标签结束位（[`extract_first_csp_meta_end`]）之前 → 该
+/// parser-inserted script 不受该 meta 政策约束（CSP3 §meta-element 政策注入时
+/// 机：meta 只治理其插入**之后**解析的元素——default-src/default-src-inline-blocked
+/// 判据面：meta 前注册 SPV listener 的 inline 必须放行，否则页面收不到任何违规）。
+///
+/// 序号口径 = 原文 `<script` 元素开标签出现序，与 [`extract_script_csp_info`] 的
+/// DOM 全量 script 序号对齐。扫描按 HTML tokenizer 语义做内容感知：script/style
+/// raw text 与注释内的 `<script` 字面量不计（投递面 harness 块内联整份
+/// testharness.js 源，其 JS 注释含 `<script>` 字面量——朴素 find 扫描把它计入，
+/// 旗标表多一项且其后序号整体前移，body inline 读到 harness 注释项 true＝误豁免
+/// 逃检，probe-meta2 定谳）。残差：attribute value/template 内容含 `<script` 等
+/// 病态形态仍可能错位（同 [`extract_script_source_positions`] 口径注记）。
+/// 无 CSP meta → 空 vec（宿主侧缺位恒不豁免——政策装配唯一喂源是 meta 提取，
+/// header 面缺席无越界豁免风险）。
+/// https://www.w3.org/TR/CSP3/#delivery-html-meta-element
+/// https://html.spec.whatwg.org/multipage/parsing.html#script-data-state
+pub fn extract_script_before_csp_meta_flags(html: &str) -> Vec<bool> {
+    let Some(meta_end) = extract_first_csp_meta_end(html) else {
+        return Vec::new();
+    };
+    let lower = html.to_ascii_lowercase();
+    let mut flags = Vec::new();
+    let mut cursor = 0usize;
+    loop {
+        let window = &lower[cursor..];
+        // 顶层面取最先出现者：script/style 开标签或注释起点。
+        let next = [
+            window.find("<script").map(|r| (r, 's')),
+            window.find("<style").map(|r| (r, 'y')),
+            window.find("<!--").map(|r| (r, 'c')),
+        ]
+        .into_iter()
+        .flatten()
+        .min_by_key(|(r, _)| *r);
+        let Some((rel, kind)) = next else {
+            break;
+        };
+        let lt = cursor + rel;
+        if kind == 'c' {
+            // 注释体无元素开标签：跳到 "-->" 之后（`<!--` 本身不含 '>'，注释体
+            // 内的 '>' 不构成开标签界——必须走闭合序列，不得复用开标签 '>' 扫描）。
+            cursor = match lower[lt + 4..].find("-->") {
+                Some(rc) => lt + 4 + rc + 3,
+                None => lower.len(),
+            };
+            continue;
+        }
+        let Some(rel_gt) = lower[lt..].find('>') else {
+            break;
+        };
+        if kind == 's' {
+            flags.push(lt < meta_end);
+        }
+        // raw text 体内不再有元素开标签：跳到闭合标签 '>' 之后（引号内 '>' 病态
+        // 形态同 extract_script_source_positions 注；闭合名后随字母数字非闭合标签
+        // ——`</scriptx` 不终止 raw text，tokenizer end-tag 名全等语义）。闭合找
+        // 不到（文档截断）→ 扫描毕。
+        let close = if kind == 's' { "</script" } else { "</style" };
+        let body_at = lt + rel_gt + 1;
+        let mut search_at = body_at;
+        let close_at = loop {
+            let Some(rc) = lower[search_at..].find(close) else {
+                break usize::MAX;
+            };
+            let at = search_at + rc;
+            let after = lower[at + close.len()..].chars().next();
+            if !after.is_some_and(|c| c.is_ascii_alphanumeric()) {
+                break at;
+            }
+            search_at = at + close.len();
+        };
+        if close_at == usize::MAX {
+            break;
+        }
+        cursor = match lower[close_at..].find('>') {
+            Some(cgt) => close_at + cgt + 1,
+            None => lower.len(),
+        };
+    }
+    flags
+}
+
 /// 单个 `<script>` 元素的 CSP 检查点输入面（security-hardening M2-s1）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScriptElementCsp {
@@ -2574,9 +2658,9 @@ fn attr_value_span_from_open_tag(open_tag: &str, name: &str) -> Option<(usize, u
 mod tests {
     use super::{
         MediaResourceElementKind, PageScript, extract_media_resources, extract_meta_csp_policies,
-        extract_page_scripts_indexed, extract_script_csp_info, extract_script_referrer_policies,
-        extract_script_source_positions, extract_style_attribute_elements_csp, extract_style_elements_csp,
-        open_tag_has_attr, script_effective_base_urls,
+        extract_page_scripts_indexed, extract_script_before_csp_meta_flags, extract_script_csp_info,
+        extract_script_referrer_policies, extract_script_source_positions, extract_style_attribute_elements_csp,
+        extract_style_elements_csp, open_tag_has_attr, script_effective_base_urls,
     };
 
     const BASE_PAGE: &str = "https://wpt.test/a/b/page.html";
@@ -3065,6 +3149,79 @@ mod tests {
         assert!(!infos[scripts[2].1].zw_harness);
         assert_eq!(scripts[3].1, 4);
         assert!(infos[scripts[3].1].inlined_src.is_some());
+    }
+
+    /// meta 插入点作用域旗标（刀cspmeta）：首个生效 CSP meta 前的 script → true
+    ///（不受该政策约束——meta 前注册 SPV listener 的 inline 必须放行），之后的
+    /// script → false；无 CSP meta → 空 vec（宿主侧缺位恒不豁免）。
+    /// https://www.w3.org/TR/CSP3/#delivery-html-meta-element
+    #[test]
+    fn extract_script_before_csp_meta_flags_cspmeta() {
+        // default-src/default-src-inline-blocked 形态：listener 在 meta 前、body
+        // 脚本在 meta 后。
+        let html = "<html><head>\
+            <script>var t = 1;</script>\
+            <meta http-equiv=\"content-security-policy\" content=\"default-src 'self';\">\
+            </head><body>\
+            <script>window.zwBodyRan = true;</script>\
+            </body></html>";
+        assert_eq!(
+            extract_script_before_csp_meta_flags(html),
+            vec![true, false],
+            "meta 前 listener 旗标 true（豁免）；meta 后 body 脚本 false（受治理）"
+        );
+        // 无 CSP meta → 空 vec（无豁免面——header 政策面缺席无越界豁免）。
+        assert_eq!(
+            extract_script_before_csp_meta_flags("<html><script>a()</script></html>"),
+            Vec::<bool>::new()
+        );
+        // 政策 meta 在场但为非 CSP http-equiv → 同无 meta。
+        let non_csp = "<html><head><meta http-equiv=\"refresh\" content=\"1\">\
+            </head><body><script>b()</script></body></html>";
+        assert_eq!(extract_script_before_csp_meta_flags(non_csp), Vec::<bool>::new());
+        // raw text 内容感知（probe-meta2 判据形）：meta 前 inline 脚本体含
+        // `<script>` 字面量（harness 块内联 testharness.js 源的 JS 注释同形）——
+        // 字面量不计元素，旗标表保持 2 项（body 旗标读本体位，不读字面量位）。
+        let literal = "<html><head>\
+            <script>/* doc: first <script> tag in page */ var s = \"<script>\";</script>\
+            <meta http-equiv=\"content-security-policy\" content=\"default-src 'self';\">\
+            </head><body>\
+            <script>window.zwBodyRan = true;</script>\
+            </body></html>";
+        assert_eq!(
+            extract_script_before_csp_meta_flags(literal),
+            vec![true, false],
+            "脚本体 `<script>` 字面量不计元素——body 旗标不被字面量前移误豁免"
+        );
+        // 注释体与 style raw text 内的字面量同不计；`</scriptx` 非闭合标签不终止
+        // raw text（tokenizer end-tag 名全等）。
+        let rawtext = "<html><head>\
+            <!-- probe note <script> literal -->\
+            <style>p::before { content: \"<script>\"; }</style>\
+            <script>var t = \"</scriptx> stays open\"; a();</script>\
+            <meta http-equiv=\"content-security-policy\" content=\"default-src 'self';\">\
+            </head><body>\
+            <script>u();</script>\
+            </body></html>";
+        assert_eq!(
+            extract_script_before_csp_meta_flags(rawtext),
+            vec![true, false],
+            "注释/style raw text 字面量不计元素；</scriptx 不终止 raw text"
+        );
+        // meta 前 style 块（真元素）不进 script 旗标表，meta 前/后 script 各归位。
+        let with_style = "<html><head>\
+            <style>c()</style>\
+            <script>d();</script>\
+            <meta http-equiv=\"content-security-policy\" content=\"default-src 'self';\">\
+            <style>e()</style>\
+            </head><body>\
+            <script>f();</script>\
+            </body></html>";
+        assert_eq!(
+            extract_script_before_csp_meta_flags(with_style),
+            vec![true, false],
+            "style 元素不占 script 旗标序号"
+        );
     }
 
     /// script 元素级 referrerpolicy 提取（html-semantics s268）：全量 script 文档序
