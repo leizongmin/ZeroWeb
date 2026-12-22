@@ -1071,6 +1071,19 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             child.border_image_width = parent.border_image_width.clone();
             true
         }
+        // 刀 k38384（wptfyi-css，2026-12-22）：border-image-source/repeat 显式
+        // inherit 拷臂——k38380 批落了 outset/slice/width 三槽，source/repeat
+        // 两槽漏缺（探针 84：child[inherit] 恒 "none"＝拷臂缺席实证；
+        // css-backgrounds-3 §border-image-source Inherited: no，显式关键字仍
+        // 无条件拷贝，同批口径）。<https://drafts.csswg.org/css-backgrounds-3/#border-image-source>
+        "border-image-source" => {
+            child.border_image_source = parent.border_image_source.clone();
+            true
+        }
+        "border-image-repeat" => {
+            child.border_image_repeat = parent.border_image_repeat.clone();
+            true
+        }
         // border-radius 简写 css-wide 声明经 expand_shorthands 展开到四角长手
         // （探针 79d：border-radius: inherit 全角塌 0px＝展开已达、长手缺臂实证）。
         "border-top-left-radius" => {

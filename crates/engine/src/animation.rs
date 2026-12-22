@@ -1606,6 +1606,11 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         | "padding-bottom"
         | "padding-left"
         | "column-gap"
+        // 刀 k38384（wptfyi-css，2026-12-22）：row-gap 同臂补缺——css-align-3
+        // §row-gap 与 column-gap 同文法 <length-percentage [0,∞]>，此前清单
+        // 缺名＝通用臂不达（CT 跳终值/CA 恒 underlying，row-gap 页 124F）。
+        // <https://drafts.csswg.org/css-align-3/#row-gap-property>
+        | "row-gap"
         | "border-top-left-radius"
         | "border-top-right-radius"
         | "border-bottom-left-radius"
@@ -3266,6 +3271,11 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         | "padding-left"
         | "font-size"
         | "column-gap"
+        // 刀 k38384：row-gap strict 同臂（css-align-3 §row-gap）——strict None
+        // ＝CT 登记拒（TRANSITIONABLE_PROPERTIES 同批补名），px 端点对线性
+        // 插值、负外推产物 apply 写臂钳 0（同批）。
+        // <https://drafts.csswg.org/css-align-3/#row-gap-property>
+        | "row-gap"
         | "border-top-left-radius"
         | "border-top-right-radius"
         | "border-bottom-left-radius"
@@ -7983,9 +7993,32 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
             }
         }
         // https://drafts.csswg.org/css-multicol-1/#cg
-        "column-gap" => {
-            if let Some((v, u)) = parse_len_pct_val(value) {
-                style.column_gap = if u == "%" {
+        // 刀 k38384（wptfyi-css，2026-12-22）：①row-gap 同臂（此前无臂＝动画值
+        // 永不写达计算样式，CA 恒 underlying、row-gap 页 124F 根因之一）；②
+        // auto/normal 关键字端点——CA/WA 翻转 t<0.5 须把 resolver 串化产物
+        // （column-gap initial→"auto"）写进槽位，静态 parse 口径镜像（apply.rs：
+        // column-gap normal→Auto、row-gap normal→Px(0)）；③负外推钳 0——
+        // css-align-3 gap 值域 <length-percentage [0,∞]>（column-gap 页
+        // inherit@1.5 got "-15px" 实证），同 border-width 刀 k38349 写臂钳法。
+        "column-gap" | "row-gap" => {
+            let is_column = name == "column-gap";
+            let slot = if is_column {
+                &mut style.column_gap
+            } else {
+                &mut style.row_gap
+            };
+            if value.eq_ignore_ascii_case("normal") {
+                *slot = if is_column {
+                    LengthValue::Auto
+                } else {
+                    LengthValue::Px(0.0)
+                };
+            } else if is_column && value.eq_ignore_ascii_case("auto") {
+                // gap 值域无 auto；此臂只接 resolver initial 串化产物。
+                *slot = LengthValue::Auto;
+            } else if let Some((v, u)) = parse_len_pct_val(value) {
+                let v = v.max(0.0);
+                *slot = if u == "%" {
                     LengthValue::Percentage(v)
                 } else {
                     LengthValue::Px(v)

@@ -328,7 +328,7 @@ fn cancel_disqualified_entries(
 /// [`register_property_if_changed`] strict 门，清单内属性若 strict 臂缺席恒
 /// REG-STRICT 拒（不启动），但显式声明位仍会进管辖（无害冗余）；新增名须与
 /// animation.rs strict 臂同批核对（r80 刀 R2 八名同批）。
-const TRANSITIONABLE_PROPERTIES: [&str; 126] = [
+const TRANSITIONABLE_PROPERTIES: [&str; 127] = [
     // 刀 k175（wptfyi-css，2026-11-29）：grid-template-columns/rows plain 面
     // 登记——css-grid-1 §7.4 by computed value（同构轨列表真插值 strict 臂
     // [`crate::animation::interpolate_track_lists_strict`]；异构对 strict None
@@ -369,6 +369,11 @@ const TRANSITIONABLE_PROPERTIES: [&str; 126] = [
     "border-bottom-left-radius",
     "border-bottom-right-radius",
     "column-gap",
+    // 刀 k38384（wptfyi-css，2026-12-22）：row-gap 登记名补缺（css-align-3
+    // §row-gap，与 column-gap 同臂同文法）——缺名＝登记拒恒跳终值（neutral
+    // 行 got 40px 实证）。strict 臂 animation.rs 同批在位（清单 ⊆ strict 臂
+    // 全集不变量）。<https://drafts.csswg.org/css-align-3/#row-gap-property>
+    "row-gap",
     "box-shadow",
     "text-decoration-color",
     "transform-origin",
@@ -500,15 +505,6 @@ const TRANSITIONABLE_PROPERTIES: [&str; 126] = [
     // 恒跳终值（k38359 缺名根因同形）。
     // <https://www.w3.org/TR/css-text-3/#text-align-last-property>
     "text-align-last",
-    // 刀 k38387（wptfyi-css，2026-12-22）：text-justify 离散登记（css-text-4
-    // #propdef-text-justify animation type: discrete——全离散五值关键字族，
-    // 仅 allow-discrete 可过渡（css-transitions-2 §transition-behavior-property）。
-    // 缺名＝`all` 通配 allow-discrete 位不入管辖→过渡不启动恒跳终值
-    //（text-justify-interpolation 页 CT-AD(all) 15F t<0.5 恒 to 值根因，
-    // k38374 text-align-last/k38384 border-image 同形同位）。named 显式名位
-    // 经归并门豁免照常启动，plain 面清单不变。
-    // <https://drafts.csswg.org/css-text-4/#propdef-text-justify>
-    "text-justify",
     // wptfyi-css 刀 A3：text-shadow 阴影列表插值（css-text-decor-3 §text-shadow
     // interpolation——逐层 length/color 组件 lerp，层差零阴影补齐，none ≡ 空表）。
     "text-shadow",
@@ -579,7 +575,7 @@ const TRANSITIONABLE_PROPERTIES: [&str; 126] = [
 /// mask-image 此前 A/B 定谳不入 [`TRANSITIONABLE_PROPERTIES`]（plain 面端点跨块
 /// 陈旧），allow-discrete 面按本表显式接入——plain 面清单不变。
 /// <https://drafts.fxtf.org/css-masking-1/#the-mask-image>
-const DISCRETE_TRANSITIONABLE: [&str; 35] = [
+const DISCRETE_TRANSITIONABLE: [&str; 37] = [
     // 刀 k377（wptfyi-css，2026-12-14）：css-sizing-3 #box-sizing-prop
     // animation type: discrete——仅 allow-discrete 可过渡（css-transitions-2
     // §transition-behavior-property）。显式名单位本就照常登记（清单门豁免），
@@ -675,6 +671,25 @@ const DISCRETE_TRANSITIONABLE: [&str; 35] = [
     // ser1==ser0 回落静态终值，named AD from 侧 got 恒 to 勘形）。
     // <https://drafts.csswg.org/css-text-3/#text-align-last-property>
     "text-align-last",
+    // 刀 k38387（wptfyi-css，2026-12-22）：text-justify 离散登记（css-text-4
+    // #propdef-text-justify animation type: discrete——全离散五值关键字族，
+    // 仅 allow-discrete 可过渡（css-transitions-2 §transition-behavior-property）。
+    // 缺名＝`all` 通配 allow-discrete 位不入管辖→过渡不启动恒跳终值
+    //（text-justify-interpolation 页 CT-AD(all) 15F t<0.5 恒 to 值根因，
+    // k38374 text-align-last/k38384 border-image 同形同位）。named 显式名位
+    // 经归并门豁免照常启动，plain 面清单不变。
+    // <https://drafts.csswg.org/css-text-4/#propdef-text-justify>
+    "text-justify",
+    // 刀 k38384（wptfyi-css，2026-12-22）：border-image-source/repeat 离散-only
+    // 补入（css-backgrounds-3 §3.4/§3.9——url/关键字对不可插值，animation type
+    // discrete 面，仅 allow-discrete 可过渡）。刀 B1 只落了 outset/slice/width
+    // 三插值槽，source/repeat 缺席＝`all` 通配 allow-discrete 位不入管辖（named
+    // 显式名位经归并门豁免照常启动）——bIS 两页 CT-AD(all) 16F/页 t<0.5 恒 to
+    // 值根因（solo84 实证 got orange expected aqua）。本表仅 allow_discrete 位
+    // 并入管辖，plain 面清单不变（零 plain 通道回归面）。
+    // <https://drafts.csswg.org/css-backgrounds-3/#border-image-source>
+    "border-image-source",
+    "border-image-repeat",
 ];
 
 /// 单属性登记（显式声明与 `all` 通配展开共用）：duration≤0 / 端点空串同值 /
