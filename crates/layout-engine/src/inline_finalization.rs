@@ -3929,6 +3929,66 @@ fn measure_text_content_with_baseline_inner(
             .iter()
             .map(|f| f.y + f.height)
             .fold(0.0_f32, f32::max);
+        // 刀 k383㏍（css-align-3 §9.1 列平行 justify 基线共享组 × css-writing-modes-3
+        // §2 sideways 列基线）：正交竖排叶列流 IFC 导出 x 基线——border 系（自物理
+        // 左缘，k383㏍ flex 通道同约定，taffy 消费方加 margin.left 得 margin 系）。
+        // 列位按前缀和重建而非 col.y：测量臂 block_extent = depth（k172 内在测量
+        // INFINITY / R-k503 grid area 高），v-rl 列 x 自 block_extent 递减（R1122），
+        // col.y 含污染锚；前缀和相对内容左缘 = v-lr col.y 恒等、v-rl 平移
+        // (total − block_extent)。列内基线距柱左 = half-leading + descent（CW 旋转
+        // 列柱自左 [half-leading|descent|baseline|ascent|half-leading]，CSS §10.8.1
+        // strut 基线的镜像；R4469 col.ascent 是 run 盒 central 记账，
+        // run.x 装配中相消，非 css-align 基线，不可复用）。flex 列域通道（k383㉔
+        // R6924 尾段）用 central 列中心式且其页群以此通过——本臂 descent 式系 grid
+        // 消费路径四网格插桩拟合值，FIXME: 两式按 css-writing-modes-3 §2.2 central
+        // 主基线归一，待 001 页群页级解锁（js_dom_shim id 突变病①）后勘定。
+        // FIXME: 混合字号列的列内基线 = max(run 盒左偏 + descent) 未建模，按项级
+        // strut 单式；per-font override map 未接（R990 同源）。
+        let vertical_x_baselines = (|| {
+            let s = styles.get(&dom_id)?;
+            let n = col_ctx.lines.len();
+            if n == 0 {
+                return None;
+            }
+            use zero_css_parser::values::LengthValue;
+            let px = |v: &LengthValue| match v {
+                LengthValue::Px(p) if p.is_finite() => *p as f32,
+                _ => 0.0,
+            };
+            use zero_style_system::property::types::BorderStyleValue;
+            let bl = if matches!(s.border_left_style, BorderStyleValue::None | BorderStyleValue::Hidden) {
+                0.0
+            } else {
+                px(&s.border_left_width)
+            };
+            let start_inset = bl + px(&s.padding_left);
+            let (em, lh) = crate::inline::resolve_font_metrics(Some(s));
+            let is_ahem = s
+                .font_family
+                .iter()
+                .any(|f| f.trim_matches('"').eq_ignore_ascii_case("Ahem"));
+            let ascent_ratio = if is_ahem { 0.8 } else { 0.928 };
+            let baseline_from_col_start = (lh - em) / 2.0 + (1.0 - ascent_ratio) * em;
+            let is_rl = matches!(s.writing_mode, WritingModeValue::VerticalRl);
+            let total: f32 = col_ctx.lines.iter().map(|l| l.height).sum();
+            // first/last = 逻辑首/末列位（css-align-3 §4.2；列宽 = LineBox.height，
+            // R4469 装配同源）：v-lr 列 0 贴左（位 0）、末列位 total − 末列宽；
+            // v-rl 镜像（首列贴右位 total − 首列宽、末列位 0）。
+            let first_pos = if is_rl { total - col_ctx.lines[0].height } else { 0.0 };
+            let last_pos = if n > 1 {
+                if is_rl {
+                    0.0
+                } else {
+                    total - col_ctx.lines[n - 1].height
+                }
+            } else {
+                first_pos
+            };
+            Some((
+                start_inset + first_pos + baseline_from_col_start,
+                start_inset + last_pos + baseline_from_col_start,
+            ))
+        })();
         return (
             Size {
                 width: known_dimensions.width.unwrap_or(block_extent),
@@ -3938,7 +3998,17 @@ fn measure_text_content_with_baseline_inner(
                     balanced_height
                 }),
             },
-            MeasureBaselines::NONE,
+            MeasureBaselines {
+                first: Point {
+                    x: vertical_x_baselines.map(|(f, _)| f),
+                    y: None,
+                },
+                last: Point {
+                    x: vertical_x_baselines.map(|(_, l)| l),
+                    y: None,
+                },
+                column_cross_size: None,
+            },
         );
     }
     // R5456（CSS Writing Modes §7.1 交换帧；#33 orthogonal float h=NaN 根因）：

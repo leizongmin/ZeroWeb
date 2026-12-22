@@ -114,6 +114,9 @@ fn start_side_physical_y(vertical: bool, rtl: bool) -> bool {
 }
 
 /// Align and size a grid item into it's final position
+/// 刀 k383㏍：`baseline_shim_inline`——列平行基线 shim，作用同额外左 margin
+///（css-grid-1 §11.5.1 Inline 轴镜像），参与 X 定位与可用宽缩减。
+#[allow(clippy::too_many_arguments)]
 pub(super) fn align_and_position_item(
     tree: &mut impl LayoutGridContainer,
     node: NodeId,
@@ -121,6 +124,7 @@ pub(super) fn align_and_position_item(
     grid_area: Rect<f32>,
     container_alignment_styles: InBothAbsAxis<Option<AlignItems>>,
     baseline_shim: f32,
+    baseline_shim_inline: f32,
     direction: Direction,
     container_vertical_wm: bool,
 ) -> (Size<f32>, f32, f32) {
@@ -197,7 +201,7 @@ pub(super) fn align_and_position_item(
         style.margin().map(|margin| margin.resolve_to_option(grid_area_size.width, |val, basis| tree.calc(val, basis)));
 
     let grid_area_minus_item_margins_size = Size {
-        width: grid_area_size.width.maybe_sub(margin.left).maybe_sub(margin.right),
+        width: grid_area_size.width.maybe_sub(margin.left).maybe_sub(margin.right) - baseline_shim_inline,
         height: grid_area_size.height.maybe_sub(margin.top).maybe_sub(margin.bottom) - baseline_shim,
     };
 
@@ -323,7 +327,7 @@ pub(super) fn align_and_position_item(
         position,
         inset_horizontal,
         margin.horizontal_components(),
-        0.0,
+        baseline_shim_inline,
         direction,
         self_x_direction,
     );

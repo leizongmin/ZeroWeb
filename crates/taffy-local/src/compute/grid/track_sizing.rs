@@ -326,6 +326,7 @@ pub(super) fn track_sizing_algorithm<Tree: LayoutPartialTree>(
     items: &mut [GridItem],
     get_track_size_estimate: fn(&GridTrack, Option<f32>, &Tree) -> Option<f32>,
     has_baseline_aligned_item: bool,
+    has_justify_baseline_item: bool,
 ) {
     // 11.4 Initialise Track sizes
     // Initialize each track’s base size and growth limit.
@@ -333,8 +334,8 @@ pub(super) fn track_sizing_algorithm<Tree: LayoutPartialTree>(
     initialize_track_sizes(tree, axis_tracks, percentage_basis);
 
     // 11.5.1 Shim item baselines
-    if has_baseline_aligned_item {
-        resolve_item_baselines(tree, axis, items, inner_node_size);
+    if has_baseline_aligned_item || has_justify_baseline_item {
+        resolve_item_baselines(tree, axis, items, inner_node_size, has_baseline_aligned_item, has_justify_baseline_item);
     }
 
     // If all tracks have base_size = growth_limit, then skip the rest of this function.
@@ -507,11 +508,16 @@ fn initialize_track_sizes(
 }
 
 /// 11.5.1 Shim baseline-aligned items so their intrinsic size contributions reflect their baseline alignment.
+/// 刀 k383㏍：`has_justify_baseline_item` 臂——列平行（justify-items/justify-self:
+/// baseline）基线共享组沿 Inline 轴解析（css-align-3 §9.2 列向共享组 × css-grid-1
+/// §11.5.1 shim；仅 Inline 轨道 sizing pass 传真旗）。
 fn resolve_item_baselines(
     tree: &mut impl LayoutPartialTree,
     axis: AbstractAxis,
     items: &mut [GridItem],
     inner_node_size: Size<Option<f32>>,
+    has_align_baseline_item: bool,
+    has_justify_baseline_item: bool,
 ) {
     // Sort items by track in the other axis (row) start position so that we can iterate items in groups which
     // are in the same track in the other axis (row)
@@ -520,7 +526,7 @@ fn resolve_item_baselines(
 
     // Iterate over grid rows
     let mut remaining_items = &mut items[0..];
-    while !remaining_items.is_empty() {
+    while !remaining_items.is_empty() && has_align_baseline_item {
         // Get the row index of the current row
         let current_row = remaining_items[0].placement(other_axis).start;
 
@@ -592,6 +598,94 @@ fn resolve_item_baselines(
         // Compute the baseline shim for each item in the row
         for item in row_items.iter_mut() {
             item.baseline_shim = row_max_baseline - item.baseline.unwrap_or(0.0);
+        }
+    }
+
+    // 刀 k383㏍：列平行基线共享组（css-align-3 §9.2 列向共享组；仅 Inline 轨道
+    // sizing pass 传真旗到达）。组按列分；组内按 first 基线贴侧分侧（§9.2
+    // facing）：横排项合成基线贴 inline-start（§9.1，margin 系 0），与 v-lr
+    // 正交项（first 行柱贴 start 侧）共享 start 侧组；v-rl 项 first 行柱贴 end
+    // 侧自成一组（001 v-lr 臂横排项入组、003 v-rl 臂横排项 fallback start 零
+    // 移位联立实证）。侧组参与项 ≤1 时基线对齐 no-op（同行组规则）。
+    // FIXME(css-align-3 §4.2): last baseline 列组未建模，first 通道近似。
+    if has_justify_baseline_item {
+        items.sort_by_key(|item| item.placement(AbstractAxis::Inline).start);
+
+        let mut remaining_items = &mut items[0..];
+        while !remaining_items.is_empty() {
+            // Get the column index of the current column
+            let current_column = remaining_items[0].placement(AbstractAxis::Inline).start;
+
+            // Find the item index of the first item that is in a different column (or None if we've reached the end)
+            let next_column_first_item = remaining_items
+                .iter()
+                .position(|item| item.placement(AbstractAxis::Inline).start != current_column);
+
+            let column_items = if let Some(index) = next_column_first_item {
+                let (column_items, tail) = remaining_items.split_at_mut(index);
+                remaining_items = tail;
+                column_items
+            } else {
+                let column_items = remaining_items;
+                remaining_items = &mut [];
+                column_items
+            };
+
+            // 侧别分桶（横排/v-lr → start 侧；v-rl → end 侧）
+            let start_side: Vec<usize> =
+                (0..column_items.len()).filter(|&i| !column_items[i].vertical_writing_mode_rl).collect();
+            let end_side: Vec<usize> =
+                (0..column_items.len()).filter(|&i| column_items[i].vertical_writing_mode_rl).collect();
+
+            for side in [start_side, end_side] {
+                let side_baseline_item_count = side
+                    .iter()
+                    .filter(|&&i| {
+                        matches!(
+                            column_items[i].justify_self.keyword,
+                            AlignItemsKeyword::Baseline | AlignItemsKeyword::LastBaseline
+                        )
+                    })
+                    .count();
+                if side_baseline_item_count <= 1 {
+                    continue;
+                }
+
+                // Compute the baselines of all items in the side group
+                for &i in side.iter() {
+                    let measured_size_and_baselines = tree.perform_child_layout(
+                        column_items[i].node,
+                        Size::NONE,
+                        inner_node_size,
+                        Size::MIN_CONTENT,
+                        SizingMode::InherentSize,
+                        Line::FALSE,
+                    );
+
+                    // X 基线（margin 系）：正交项取导出值（border 系）+ 左 margin；
+                    // 横排项无导出 → inline-start 边合成（0.0）。
+                    column_items[i].baseline_x = Some(
+                        measured_size_and_baselines.first_baselines.x.unwrap_or(0.0)
+                            + column_items[i]
+                                .margin
+                                .left
+                                .resolve_or_zero(inner_node_size.width, |val, basis| tree.calc(val, basis)),
+                    );
+                }
+
+                // Compute the max baseline of all items in the side group
+                let column_max_baseline = side
+                    .iter()
+                    .map(|&i| column_items[i].baseline_x.unwrap_or(0.0))
+                    .max_by(|a, b| a.total_cmp(b))
+                    .unwrap();
+
+                // Compute the baseline shim for each item in the side group
+                for &i in side.iter() {
+                    column_items[i].baseline_shim_inline =
+                        column_max_baseline - column_items[i].baseline_x.unwrap_or(0.0);
+                }
+            }
         }
     }
 }

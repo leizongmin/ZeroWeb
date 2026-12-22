@@ -67,6 +67,17 @@ pub(in super::super) struct GridItem {
     /// 刀 k383㉟：基线测量时的项高（§11.5.1 同次测量），flush-end 线距
     /// max(h − d_last) 计算输入。
     pub baseline_measured_height: f32,
+    /// 刀 k383㏍：项块流右→左（true = vertical-rl；横排与 vertical-lr 均为
+    /// false）——列平行基线共享组侧别判定：first 行柱贴 end 侧的正交项自成
+    /// 一组，不与横排项（合成基线贴 inline-start，css-align-3 §9.1）及 v-lr
+    /// 项（first 柱贴 start 侧）共享。
+    pub vertical_writing_mode_rl: bool,
+    /// 刀 k383㏍：项 first 基线（X 轴，margin 系）——列平行共享组导出值；
+    /// 未导出（横排项）为 `None`，按 inline-start 边合成（margin 系 0）。
+    pub baseline_x: Option<f32>,
+    /// 刀 k383㏍：列平行基线 shim，作用同额外左 margin（css-grid-1 §11.5.1
+    /// Inline 轴镜像；css-align-3 §9.3 逐项对齐步）。
+    pub baseline_shim_inline: f32,
 
     /// The item's definite row-start and row-end (same as `row` field, except in a different coordinate system)
     /// (as indexes into the Vec<GridTrack> stored in a grid's AbstractAxisTracks)
@@ -133,6 +144,9 @@ impl GridItem {
             baseline_shim: 0.0,
             baseline_last_flavor: false,
             baseline_measured_height: 0.0,
+            vertical_writing_mode_rl: style.grid_vertical_writing_mode_rl(),
+            baseline_x: None,
+            baseline_shim_inline: 0.0,
             row_indexes: Line { start: 0, end: 0 }, // Properly initialised later
             column_indexes: Line { start: 0, end: 0 }, // Properly initialised later
             crosses_flexible_row: false,            // Properly initialised later
@@ -419,7 +433,8 @@ impl GridItem {
         tree: &impl LayoutPartialTree,
     ) -> Size<f32> {
         Rect {
-            left: self.margin.left.resolve_or_zero(Some(0.0), |val, basis| tree.calc(val, basis)),
+            left: self.margin.left.resolve_or_zero(Some(0.0), |val, basis| tree.calc(val, basis))
+                + self.baseline_shim_inline,
             right: self.margin.right.resolve_or_zero(Some(0.0), |val, basis| tree.calc(val, basis)),
             top: self.margin.top.resolve_or_zero(inner_node_width, |val, basis| tree.calc(val, basis))
                 + self.baseline_shim,

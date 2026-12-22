@@ -333,6 +333,11 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     let has_baseline_aligned_item = items
         .iter()
         .any(|item| matches!(item.align_self.keyword, AlignItemsKeyword::Baseline | AlignItemsKeyword::LastBaseline));
+    // 刀 k383㏍：列平行（justify-items/justify-self: baseline*）基线共享组旗
+    //（css-align-3 §9.2）——Inline 轨道 sizing 与 rerun 传真旗，Block 轴仍 false。
+    let has_justify_baseline_item = items
+        .iter()
+        .any(|item| matches!(item.justify_self.keyword, AlignItemsKeyword::Baseline | AlignItemsKeyword::LastBaseline));
 
     // Run track sizing algorithm for Inline axis
     track_sizing_algorithm(
@@ -351,6 +356,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
             track.max_track_sizing_function.definite_value(parent_size, |val, basis| tree.calc(val, basis))
         },
         has_baseline_aligned_item,
+        has_justify_baseline_item,
     );
     let initial_column_sum = columns.iter().map(|track| track.base_size).sum::<f32>();
     inner_node_size.width = inner_node_size.width.or_else(|| initial_column_sum.into());
@@ -372,6 +378,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         &mut items,
         |track: &GridTrack, _, _| Some(track.base_size),
         false, // TODO: Support baseline alignment in the vertical axis
+        false, // 刀 k383㏍：列平行基线组仅在 Inline pass 解析，shim 存量消费
     );
     let initial_row_sum = rows.iter().map(|track| track.base_size).sum::<f32>();
     inner_node_size.height = inner_node_size.height.or_else(|| initial_row_sum.into());
@@ -496,6 +503,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
             &mut items,
             |track: &GridTrack, _, _| Some(track.base_size),
             has_baseline_aligned_item,
+            has_justify_baseline_item,
         );
 
         // Row sizing must be re-run (once) if:
@@ -558,6 +566,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
                 &mut items,
                 |track: &GridTrack, _, _| Some(track.base_size),
                 false, // TODO: Support baseline alignment in the vertical axis
+                false, // 刀 k383㏍：列平行基线组仅在 Inline pass 解析，shim 存量消费
             );
         }
     }
@@ -679,6 +688,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
             grid_area,
             container_alignment_styles,
             baseline_shim,
+            item.baseline_shim_inline,
             direction,
             grid_vertical_wm,
         );
@@ -779,6 +789,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
                 grid_area,
                 container_alignment_styles,
                 0.0,
+                0.0, // 刀 k383㏍：abspos 项不参与列平行基线组
                 direction,
                 grid_vertical_wm,
             );
