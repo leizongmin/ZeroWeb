@@ -1862,7 +1862,27 @@
           get: function () {
             var v;
             try { v = this[slotKey]; } catch (_e115g) { return null; }
-            return v === undefined ? null : v;
+            if (v !== undefined) return v;
+            // M-domain / detached parsed element content-attribute fallback compilation
+            // (https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-content-attributes).
+            if (this && this.nodeType === 1
+                && (!this.ownerDocument || this.ownerDocument === globalThis.document)
+                && typeof this.getAttribute === 'function') {
+              var _attr115 = null;
+              try { _attr115 = this.getAttribute(prop); } catch (_e115a) {}
+              if (typeof _attr115 === 'string') {
+                var _fn115 = null;
+                try {
+                  _fn115 = new Function('event', 'with(document){with(this){\n' + _attr115 + '\n}}');
+                } catch (_e115f) { _fn115 = null; }
+                try {
+                  Object.defineProperty(this, slotKey,
+                    { value: _fn115, writable: true, enumerable: false, configurable: true });
+                } catch (_e115c) {}
+                return _fn115;
+              }
+            }
+            return null;
           },
           set: function (fn) {
             var v = typeof fn === 'function' ? fn : null;
@@ -1882,6 +1902,12 @@
     }
     if (globalThis.SVGElement && globalThis.SVGElement.prototype) {
       _gehTargets.push(globalThis.SVGElement.prototype);
+    }
+    if (globalThis.MathMLElement && globalThis.MathMLElement.prototype) {
+      if (typeof globalThis.Element === 'function') {
+        try { Object.setPrototypeOf(globalThis.MathMLElement, globalThis.Element); } catch (_eMmlP) {}
+      }
+      _gehTargets.push(globalThis.MathMLElement.prototype);
     }
     if (globalThis.Document && globalThis.Document.prototype) {
       _gehTargets.push(globalThis.Document.prototype);

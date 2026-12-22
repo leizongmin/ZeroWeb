@@ -482,8 +482,8 @@ shards:
     fetch_scripts: ""
     time_limit: 5400
   - name: render
-    suites: "svg webgl"
-    fetch: "fetch-wpt-svg fetch-wpt-webgl"
+    suites: "svg webgl mathml"
+    fetch: "fetch-wpt-svg fetch-wpt-webgl fetch-wpt-mathml"
     fetch_scripts: ""
     time_limit: 5400
   - name: service-workers

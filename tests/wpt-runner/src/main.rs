@@ -26,6 +26,7 @@ mod testharness_fileapi;
 mod testharness_html_infra;
 mod testharness_html_rendering;
 mod testharness_html_semantics;
+mod testharness_mathml;
 mod testharness_page_state;
 mod testharness_pointerlock;
 mod testharness_py_routes;
@@ -97,6 +98,7 @@ Commands:
                        (window + dedicated-worker variants, workers-compat goal)
   testharness-svg  Run imported svg/ testharness cases (SVG document model,
                        svg-compat goal M1 / DC-1)
+  testharness-mathml  Run imported mathml/ testharness cases (MathML Core DOM/IDL/relations)
   testharness-cookies  Run imported cookies (document.cookie semantics) window testharness
                        cases (cookies-compat goal M1 / DC-1)
   testharness-console  Run pinned console corpus (namespace/label-conversion/format-tolerance)
@@ -626,6 +628,9 @@ fn run_main() {
         }),
         "testharness-svg" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_svg::run_svg_cases(wpt_root, filter)
+        }),
+        "testharness-mathml" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_mathml::run_mathml_cases(wpt_root, filter)
         }),
         "testharness-cookies" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_cookies::run_cookies_cases(wpt_root, filter)

@@ -6847,14 +6847,82 @@
       }, undefined);
     };
   }
-  // svg-compat M2 S1：MathMLElement 构造器（此前仅 part05 iframe window 名单转发、
-  // realm 内未定义——R80 非 HTML ns 回落 Element.prototype 使 `instanceof
-  // MathMLElement` 恒 false）。spec：MathMLElement → Element，MathML 元素接口
-  // 单一（unknown 元素亦 MathMLElement）。
+  // svg-compat M2 S1 + MathML Core WebIDL（https://w3c.github.io/mathml-core/#dom-and-javascript）：
+  // MathMLElement : Element，MathMLAnchorElement : MathMLElement（href/target 反射）。
+  // 接口对象不可直接构造、原型链继承 Element、prototype 不可写、全局不可枚举。
   if (!globalThis.MathMLElement) {
-    globalThis.MathMLElement = new Function('return function MathMLElement() {}')();
-    globalThis.MathMLElement.prototype = Object.create(
+    var _zwMathMLElement = function MathMLElement() {
+      throw new TypeError('Illegal constructor');
+    };
+    if (typeof globalThis.Element === 'function') {
+      Object.setPrototypeOf(_zwMathMLElement, globalThis.Element);
+    }
+    var _zwMathMLProto = Object.create(
       globalThis.Element && globalThis.Element.prototype ? globalThis.Element.prototype : globalThis.Object.prototype);
+    Object.defineProperty(_zwMathMLProto, 'constructor', {
+      value: _zwMathMLElement, writable: true, enumerable: false, configurable: true
+    });
+    if (typeof Symbol === 'function' && Symbol.toStringTag) {
+      Object.defineProperty(_zwMathMLProto, Symbol.toStringTag, {
+        value: 'MathMLElement', writable: false, enumerable: false, configurable: true
+      });
+    }
+    Object.defineProperty(_zwMathMLElement, 'prototype', {
+      value: _zwMathMLProto, writable: false, enumerable: false, configurable: false
+    });
+    Object.defineProperty(globalThis, 'MathMLElement', {
+      value: _zwMathMLElement, writable: true, enumerable: false, configurable: true
+    });
+  }
+  if (!globalThis.MathMLAnchorElement) {
+    var _zwMathMLAnchorElement = function MathMLAnchorElement() {
+      throw new TypeError('Illegal constructor');
+    };
+    Object.setPrototypeOf(_zwMathMLAnchorElement, globalThis.MathMLElement);
+    var _zwMathMLAnchorProto = Object.create(globalThis.MathMLElement.prototype);
+    Object.defineProperty(_zwMathMLAnchorProto, 'constructor', {
+      value: _zwMathMLAnchorElement, writable: true, enumerable: false, configurable: true
+    });
+    if (typeof Symbol === 'function' && Symbol.toStringTag) {
+      Object.defineProperty(_zwMathMLAnchorProto, Symbol.toStringTag, {
+        value: 'MathMLAnchorElement', writable: false, enumerable: false, configurable: true
+      });
+    }
+    var _maHrefGet = function () {
+      if (!(this instanceof _zwMathMLAnchorElement)) throw new TypeError('Illegal invocation');
+      var v = typeof this.getAttribute === 'function' ? this.getAttribute('href') : null;
+      if (v == null) return '';
+      try { return new URL(v, globalThis.location && globalThis.location.href ? globalThis.location.href : 'http://localhost/').href; } catch (_eMaH) { return String(v); }
+    };
+    var _maHrefSet = function (v) {
+      if (!(this instanceof _zwMathMLAnchorElement)) throw new TypeError('Illegal invocation');
+      if (typeof this.setAttribute === 'function') this.setAttribute('href', String(v));
+    };
+    Object.defineProperty(_maHrefGet, 'name', { value: 'get href', configurable: true });
+    Object.defineProperty(_maHrefSet, 'name', { value: 'set href', configurable: true });
+    Object.defineProperty(_zwMathMLAnchorProto, 'href', {
+      enumerable: true, configurable: true, get: _maHrefGet, set: _maHrefSet
+    });
+    var _maTargetGet = function () {
+      if (!(this instanceof _zwMathMLAnchorElement)) throw new TypeError('Illegal invocation');
+      var v = typeof this.getAttribute === 'function' ? this.getAttribute('target') : null;
+      return v == null ? '' : String(v);
+    };
+    var _maTargetSet = function (v) {
+      if (!(this instanceof _zwMathMLAnchorElement)) throw new TypeError('Illegal invocation');
+      if (typeof this.setAttribute === 'function') this.setAttribute('target', String(v));
+    };
+    Object.defineProperty(_maTargetGet, 'name', { value: 'get target', configurable: true });
+    Object.defineProperty(_maTargetSet, 'name', { value: 'set target', configurable: true });
+    Object.defineProperty(_zwMathMLAnchorProto, 'target', {
+      enumerable: true, configurable: true, get: _maTargetGet, set: _maTargetSet
+    });
+    Object.defineProperty(_zwMathMLAnchorElement, 'prototype', {
+      value: _zwMathMLAnchorProto, writable: false, enumerable: false, configurable: false
+    });
+    Object.defineProperty(globalThis, 'MathMLAnchorElement', {
+      value: _zwMathMLAnchorElement, writable: true, enumerable: false, configurable: true
+    });
   }
   // svg-compat M2 S1：SVG localName → 接口名映射（getPrototypeOf 路由，R11
   // __zwHtmlTagIface 先例）。表键全小写：SVG localName 大小写敏感但元素名单内
@@ -6899,7 +6967,7 @@
   globalThis.__zwMathTagIface = {
     math: 1, mi: 1, mn: 1, mo: 1, ms: 1, mtext: 1, mrow: 1, mfrac: 1,
     msub: 1, msup: 1, msubsup: 1, munder: 1, mover: 1, munderover: 1,
-    mmultiscripts: 1, mtable: 1, mtr: 1, mtd: 1, mlabeledtr: 1, mspace: 1,
+    mmultiscripts: 1, mprescripts: 1, menclose: 1, mtable: 1, mtr: 1, mtd: 1, mlabeledtr: 1, mspace: 1,
     mstyle: 1, merror: 1, mpadded: 1, mphantom: 1, mroot: 1, msqrt: 1,
     maction: 1, semantics: 1, annotation: 1, 'annotation-xml': 1,
   };
@@ -52321,6 +52389,21 @@ return e;
             return function () { return '[object ' + _leafTag2p + ']'; };
           }
           var _aPrimTag = _zwTagFast(sel, handle);
+          var _aPrimLo = _aPrimTag.toLowerCase();
+          if (handle && typeof _nsHandles !== 'undefined' && _nsHandles[handle]
+              && _nsHandles[handle].namespace === 'http://www.w3.org/1998/Math/MathML') {
+            var _mQp = String(_nsHandles[handle].qualifiedName || _aPrimLo);
+            var _mCp = _mQp.indexOf(':');
+            var _mLp = _mCp >= 0 ? _mQp.slice(_mCp + 1) : _mQp;
+            var _mIfaceP = _mLp === 'a' ? 'MathMLAnchorElement' : 'MathMLElement';
+            return function () { return '[object ' + _mIfaceP + ']'; };
+          }
+          if ((_aPrimLo === 'a' || (globalThis.__zwMathTagIface && globalThis.__zwMathTagIface[_aPrimLo]))
+              && typeof _zwSelNs === 'function'
+              && _zwSelNs(sel, handle) === 'http://www.w3.org/1998/Math/MathML') {
+            var _mIfacePs = _aPrimLo === 'a' ? 'MathMLAnchorElement' : 'MathMLElement';
+            return function () { return '[object ' + _mIfacePs + ']'; };
+          }
           if (_aPrimTag === 'A' || _aPrimTag === 'AREA') {
             return function () {
               try { return String((this && this.href) || ''); } catch (_eWsaP) { return ''; }
@@ -52348,6 +52431,21 @@ return e;
             return function () { return '[object ' + _leafTag2t + ']'; };
           }
           var _aStrTag = _zwTagFast(sel, handle);
+          var _aStrLo = _aStrTag.toLowerCase();
+          if (handle && typeof _nsHandles !== 'undefined' && _nsHandles[handle]
+              && _nsHandles[handle].namespace === 'http://www.w3.org/1998/Math/MathML') {
+            var _mQt = String(_nsHandles[handle].qualifiedName || _aStrLo);
+            var _mCt = _mQt.indexOf(':');
+            var _mLt = _mCt >= 0 ? _mQt.slice(_mCt + 1) : _mQt;
+            var _mIfaceT = _mLt === 'a' ? 'MathMLAnchorElement' : 'MathMLElement';
+            return function () { return '[object ' + _mIfaceT + ']'; };
+          }
+          if ((_aStrLo === 'a' || (globalThis.__zwMathTagIface && globalThis.__zwMathTagIface[_aStrLo]))
+              && typeof _zwSelNs === 'function'
+              && _zwSelNs(sel, handle) === 'http://www.w3.org/1998/Math/MathML') {
+            var _mIfaceTs = _aStrLo === 'a' ? 'MathMLAnchorElement' : 'MathMLElement';
+            return function () { return '[object ' + _mIfaceTs + ']'; };
+          }
           if (_aStrTag === 'A' || _aStrTag === 'AREA') {
             return function () {
               // R5273（html-semantics M2 切片 66）：WebIDL es-stringifier step 2 品牌检查
@@ -52408,7 +52506,22 @@ return e;
             } catch (_e113Ht) {}
           }
           if (!_rawTag113) _rawTag113 = _zwTagFast(sel, handle);
-          var _tagIf = globalThis.__zwHtmlTagIface && globalThis.__zwHtmlTagIface[_rawTag113.toLowerCase()];
+          // MathML Core 接口名（https://w3c.github.io/mathml-core/#dom-and-javascript）：
+          // MathML 命名空间下 <a> 为 MathMLAnchorElement，其余均为 MathMLElement。
+          var _rawTag113Lo = _rawTag113.toLowerCase();
+          if (handle && typeof _nsHandles !== 'undefined' && _nsHandles[handle]
+              && _nsHandles[handle].namespace === 'http://www.w3.org/1998/Math/MathML') {
+            var _mQ113 = String(_nsHandles[handle].qualifiedName || _rawTag113);
+            var _mC113 = _mQ113.indexOf(':');
+            var _mL113 = _mC113 >= 0 ? _mQ113.slice(_mC113 + 1) : _mQ113;
+            return _mL113 === 'a' ? 'MathMLAnchorElement' : 'MathMLElement';
+          }
+          if ((_rawTag113Lo === 'a' || (globalThis.__zwMathTagIface && globalThis.__zwMathTagIface[_rawTag113Lo]))
+              && typeof _zwSelNs === 'function'
+              && _zwSelNs(sel, handle) === 'http://www.w3.org/1998/Math/MathML') {
+            return _rawTag113Lo === 'a' ? 'MathMLAnchorElement' : 'MathMLElement';
+          }
+          var _tagIf = globalThis.__zwHtmlTagIface && globalThis.__zwHtmlTagIface[_rawTag113Lo];
           if (_tagIf) return _tagIf;
           if (typeof globalThis.__zwCeValidName === 'function' && globalThis.__zwCeValidName(_rawTag113)) return 'HTMLElement';
           return 'HTMLUnknownElement';
@@ -54894,15 +55007,25 @@ return e;
           var rtc = _reflectedAttrs[key];
           if (rtc && Object.prototype.hasOwnProperty.call(rtc, 'tabindex')) return rtc['tabindex'];
           var tiraw = handle ? __zw_get_attr_handle(handle, 'tabindex') : __zw_get_attr(sel, 'tabindex');
-          // R5006 M3 片 c：命中后 `| 0` 归一（WebIDL long Int32 转换——"-0" 反射为
-          // +0）；NaN 保持（native-focusability 默认链不断——旧回归实证）。
-          var tin = parseInt(tiraw, 10);
-          if (!isNaN(tin)) return tin | 0;
+          // https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-integers
+          // WebIDL long 反射要求合法带符号 32 位整数（[-2147483648, 2147483647]），超界回退默认值。
+          var tim = tiraw != null ? /^[\t\n\f\r ]*([+-]?[0-9]+)/.exec(String(tiraw)) : null;
+          if (tim) {
+            var tin = Number(tim[1]);
+            if (tin >= -2147483648 && tin <= 2147483647) return tin | 0;
+          }
           var titag = _zwTagFast(sel, handle);
           if (titag === 'BUTTON' || titag === 'INPUT' || titag === 'SELECT' || titag === 'TEXTAREA' || titag === 'SUMMARY') return 0;
           if (titag === 'A' || titag === 'AREA') {
             var tihref = handle ? __zw_has_attr_handle(handle, 'href') : __zw_has_attr(sel, 'href');
             if (tihref === '1') return 0;
+            // MathML Core <a> 默认 tabIndex 为 0（https://w3c.github.io/mathml-core/#the-a-element）。
+            if (titag === 'A') {
+              var tiNs = (handle && typeof _nsHandles !== 'undefined' && _nsHandles[handle])
+                ? _nsHandles[handle].namespace
+                : (typeof _zwSelNs === 'function' ? _zwSelNs(sel, handle) : '');
+              if (tiNs === 'http://www.w3.org/1998/Math/MathML') return 0;
+            }
           }
           var ticeHas = handle ? __zw_has_attr_handle(handle, 'contenteditable') : __zw_has_attr(sel, 'contenteditable');
           if (ticeHas === '1') {

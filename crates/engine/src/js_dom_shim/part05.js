@@ -2114,6 +2114,12 @@
               return _gp.SVGElement.prototype;
             }
             if (_nsgp === 'http://www.w3.org/1998/Math/MathML' && _gp.MathMLElement && _gp.MathMLElement.prototype) {
+              var _mathQ = String(_nsHandles[handle].qualifiedName || '');
+              var _mathC = _mathQ.indexOf(':');
+              var _mathL = _mathC >= 0 ? _mathQ.slice(_mathC + 1) : _mathQ;
+              if (_mathL === 'a' && _gp.MathMLAnchorElement && _gp.MathMLAnchorElement.prototype) {
+                return _gp.MathMLAnchorElement.prototype;
+              }
               return _gp.MathMLElement.prototype;
             }
             return _gp.Element.prototype;
@@ -2249,6 +2255,14 @@
               var _psvgI = _gp.__zwSvgTagIface[_ifaceTag];
               if (_gp[_psvgI] && _gp[_psvgI].prototype) return _gp[_psvgI].prototype;
               return _gp.SVGElement.prototype;
+            }
+            if (_ifaceTag === 'a' && _gp.MathMLAnchorElement && _gp.MathMLAnchorElement.prototype) {
+              var _mathANs = (handle && typeof _nsHandles !== 'undefined' && _nsHandles[handle])
+                ? _nsHandles[handle].namespace
+                : _zwSelNs(sel, handle);
+              if (_mathANs === 'http://www.w3.org/1998/Math/MathML') {
+                return _gp.MathMLAnchorElement.prototype;
+              }
             }
           } else if (_gp.__zwMathTagIface && _gp.__zwMathTagIface[_ifaceTag] && _gp.MathMLElement && _gp.MathMLElement.prototype) {
             var _mathNsV = (handle && typeof _nsHandles !== 'undefined' && _nsHandles[handle])
@@ -9841,6 +9855,7 @@
       HTMLElement: globalThis.HTMLElement,
       SVGElement: globalThis.SVGElement,
       MathMLElement: globalThis.MathMLElement,
+      MathMLAnchorElement: globalThis.MathMLAnchorElement,
       Document: globalThis.Document,
       // R295（js-dom M4）：Text/Comment 的 **per-realm 构造器**（spec WebIDL
       // 「node constructor 的 ownerDocument = 该 realm 的 document」——WPT
