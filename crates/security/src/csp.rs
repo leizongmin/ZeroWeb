@@ -232,10 +232,14 @@ impl ParsedOriginExpr {
         {
             return false;
         }
-        if let Some((ps, pe)) = self.port
-            && Some(&raw[ps..pe]) != url_port
-        {
-            return false;
+        if let Some((ps, pe)) = self.port {
+            let expr_port = &raw[ps..pe];
+            // CSP3 §match-request-to-source-list port-part：`*` 通配任意端口
+            //（含 URL 缺省端口省略形）；数字端口按串相等。
+            // https://www.w3.org/TR/CSP3/#match-request-to-source-list
+            if expr_port != "*" && Some(expr_port) != url_port {
+                return false;
+            }
         }
         if let Some((path_s, path_e)) = self.path {
             let expr_path = &raw[path_s..path_e];

@@ -9094,6 +9094,13 @@
       // https://w3c.github.io/webappsec-csp/#match-element-to-source-list
       globalThis.__zwScriptFetchNonce =
         (function () { try { return String(el96.getAttribute('nonce') || ''); } catch (_eNn) { return ''; } })();
+      // 刀sridom：元素 integrity 元数据槽快照（fetch wire arg 16）——内容属性
+      // 原值（同下方 _zwInit96.integrity 读入口径）。CSP3 §match-element-to-source-list
+      // integrity 放行道：全部 parsed hash 命中政策 hash 源时外链放行（宿主侧
+      // unsupported 算法解析期丢弃）。
+      // https://www.w3.org/TR/SRI/#parse-metadata
+      globalThis.__zwScriptFetchIntegrity =
+        (function () { try { return String(el96.getAttribute('integrity') || ''); } catch (_eItg) { return ''; } })();
       // k270：classic script 取回通道旗标——fetch() 同步段置位/清位（part01
       // s153/s247 同型，快照进闭包）。spec fetch a classic script request mode
       // 'no-cors'——跨源无 ACAO 照常取回执行（旧臂 mode 'cors' 走 CORS 门，

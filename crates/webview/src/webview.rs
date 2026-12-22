@@ -5235,7 +5235,22 @@ impl WebView {
                             // 产物携 parser-inserted 旗标（刀sdprop2 wire arg 14）；
                             // 元素 nonce 槽（刀sdprop2 wire arg 15）。
                             Some(ctx) if is_script_lane => {
-                                ctx.check_script(lane_nonce, None, Some(&abs), parser_inserted_lane, creator_trusted)
+                                // 刀sridom：wire arg 16 = 元素 integrity 元数据——
+                                // 外链 integrity 放行道候选（全部 parsed 表达式，
+                                // unsupported 算法解析期丢弃；''＝缺席 → 空候选落
+                                // URL 源匹配）。
+                                // https://w3c.github.io/webappsec-csp/#match-element-to-source-list
+                                let lane_integrity = args
+                                    .get(16)
+                                    .map(|meta| integrity_hash_candidates(meta))
+                                    .unwrap_or_default();
+                                ctx.check_script_hashes(
+                                    lane_nonce,
+                                    &lane_integrity,
+                                    Some(&abs),
+                                    parser_inserted_lane,
+                                    creator_trusted,
+                                )
                             }
                             Some(ctx) => ctx.check_connect(&abs),
                             None => None,
@@ -6197,24 +6212,22 @@ impl WebView {
                     Some(src) => {
                         let base = self.current_url.as_deref().unwrap_or("about:blank");
                         let abs = resolve_document_url(base, src);
-                        // 刀sdprop2：外链 integrity 属性作 CSP hash 源（CSP3
-                        // §6.6.2.3 hash source 可匹配 script 元素 integrity 属性，
-                        // 外链无须取回响应体）——strict-dynamic 丢弃语义下 integrity
-                        // 匹配是外链唯一 hash 放行道（hashes 语料 SRI 子测）。取
-                        // metadata 首个 hash 的 b64 部分（check_script hash 位 =
-                        // 裸 b64，算法前缀由 csp.rs 拼装比对）。FIXME(sdprop2)：
-                        // 多 hash metadata 逐一匹配未做（语料单 hash 形）。
+                        // 刀sridom：外链 integrity 属性作 CSP hash 候选（CSP3
+                        // §match-element-to-source-list integrity 放行道，外链无须
+                        // 取回响应体）——候选 = metadata 全部 parsed 表达式（SRI
+                        // grammar：空白分隔 `alg-b64`，unsupported 算法解析期丢弃，
+                        // 空候选 = 无放行道落 URL 源匹配）。
                         // https://w3c.github.io/webappsec-csp/#match-element-to-source-list
-                        let integrity_hash = info
+                        // https://w3c.github.io/webappsec-sri/#integrity-metadata
+                        let integrity_hashes = info
                             .and_then(|i| i.integrity.as_deref())
-                            .and_then(|meta| meta.split_whitespace().next())
-                            .and_then(|expr| expr.split_once('-').map(|x| x.1))
-                            .filter(|b64| !b64.is_empty());
+                            .map(integrity_hash_candidates)
+                            .unwrap_or_default();
                         // 静态解析/script 单元＝parser-inserted（document.write 注入
                         // 同形）；无创建者执行栈。strict-dynamic 分支落 nonce/丢弃
                         // 语义（刀sdprop）。
                         self.security_context
-                            .check_script(nonce, integrity_hash, Some(&abs), true, false)
+                            .check_script_hashes(nonce, &integrity_hashes, Some(&abs), true, false)
                     }
                     None => {
                         // 内联 hash（CSP source-list hash matching：hash 源 = 元素
@@ -10813,6 +10826,25 @@ fn collect_module_deps_recursive(
 /// `algo-digest` 列表，任一项命中即通过；algo 大小写不敏感（sha256/sha384/sha512，
 /// corpus sha384 单项）。digest 选项（`?XX`）与 classic 外链脚本面未建模（FIXME）。
 /// https://w3c.github.io/webappsec-subresource-integrity/#verify-integrity-metadata-algorithm
+/// integrity 元数据 hash 候选解析（刀sridom，SRI grammar）——空白分隔
+/// `alg-b64` 表达式取裸 b64；unsupported 算法（sha256/384/512 外）解析期丢弃
+///（SRI §parse metadata：不识别的算法不入候选，「matching plus unsupported
+/// integrity」语料判据）；空 b64 表达式丢弃。候选供 CSP integrity 放行道
+///（[`SecurityContext::check_script_hashes`]）全量匹配判定。
+/// https://w3c.github.io/webappsec-sri/#parse-metadata
+fn integrity_hash_candidates(meta: &str) -> Vec<&str> {
+    meta.split_whitespace()
+        .filter_map(|expr| match expr.split_once('-') {
+            Some((alg, b64))
+                if matches!(alg.to_ascii_lowercase().as_str(), "sha256" | "sha384" | "sha512") && !b64.is_empty() =>
+            {
+                Some(b64)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 fn integrity_metadata_matches(source: &str, attr: &str) -> bool {
     use sha2::Digest;
     let bytes = source.as_bytes();

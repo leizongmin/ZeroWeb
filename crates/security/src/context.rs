@@ -147,8 +147,11 @@ impl SecurityContext {
     }
 
     /// 多 hash 候选变体（刀cspwild-hashalg）——语义同 [`Self::check_script`]，
-    /// inline hash 判定按候选列表任一命中放行（CSP3 §match-list-of-hashes）。
+    /// inline hash 判定按候选列表任一命中放行（CSP3 §match-list-of-hashes）；
+    /// 外链候选作 integrity 放行道（刀sridom：全部命中政策 hash 源放行，否则
+    /// 回落 URL 源匹配）。
     /// https://w3c.github.io/webappsec-csp/#inline-behaviors-allowed
+    /// https://w3c.github.io/webappsec-csp/#match-element-to-source-list
     pub fn check_script_hashes(
         &self,
         nonce: Option<&str>,
@@ -181,8 +184,18 @@ impl SecurityContext {
             }
             let allowed = match resolved_url {
                 Some(url) => {
-                    // 外链：nonce 匹配不受源清单限制，否则走 script-src-elem URL 源匹配。
+                    // 外链：nonce 匹配不受源清单限制；integrity 放行道（刀sridom，
+                    // CSP3 §match-element-to-source-list——元素 integrity 元数据
+                    // 全部 parsed hash 命中政策 hash 源时放行、无须 URL 源匹配；
+                    // 部分命中/空候选回落 URL 检查——crossorigin-allowed-host 语料
+                    // 判据：integrity 失配不夺 URL 在场放行）；否则走
+                    // script-src-elem URL 源匹配。
+                    // https://w3c.github.io/webappsec-csp/#match-element-to-source-list
                     nonce.is_some_and(|n| policy.is_inline_script_allowed(Some(n), None))
+                        || (!inline_hashes.is_empty()
+                            && inline_hashes
+                                .iter()
+                                .all(|h| policy.is_inline_allowed_in_elem_chain(None, Some(h))))
                         || policy.is_script_element_allowed(url, self.page_origin.as_ref())
                 }
                 // 内联：nonce/hash/unsafe-inline 任一命中即放行（spec inline 判定）。

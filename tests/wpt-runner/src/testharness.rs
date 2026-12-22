@@ -4264,7 +4264,13 @@ fn inject_csp_sidecar_meta_gen_http_rp(root: &Path, page_relative: &str, source:
         || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_parser_inserted.html"
         || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_parser_inserted_correct_nonce.html"
         || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_parser_inserted_module.html"
-        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_parser_inserted_module_empty_hash.html")
+        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_parser_inserted_module_empty_hash.html"
+        // 刀sridom（wptfyi-network DC-2）：sri_hash 两页解锁（「sri_hash 缺口面
+        // 维持收窄逐簇解锁」本簇收口）——integrity 放行道（check_script_hashes
+        // 外链候选全量命中）、源端口 `*` 通配、s116 扁平化子域恢复
+        //（apply_wpt_substitutions_for_page）三缺口齐备，12 判据面可达。
+        || page_relative == "content-security-policy/default-src/default-src-sri_hash.sub.html"
+        || page_relative == "content-security-policy/script-src/script-src-sri_hash.sub.html")
     {
         return source.to_string();
     }
@@ -7624,6 +7630,21 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
 /// location token，序不敏感）。
 pub(crate) fn apply_wpt_substitutions_for_page(source: &str, scheme: &str, authority: &str, path: &str) -> String {
     let path = path.split(['?', '#']).next().unwrap_or(path);
+    // 刀sridom：sri_hash 两页 {{domains[www]}} 恢复子域字面量——上游 wptserve
+    // domains[www] = www.<host> 子域（页源注释：故意 www 形使 URL 源检查可区分
+    // integrity 放行道；s116 的「同 {{host}}」扁平化令该判别面坍缩——CSP 源值
+    // 等于页 origin，URL 检查恒允许＝no integrity / partially matching 两臂恒
+    // 执行）。恢复后源值 www1.wpt.test 与页 origin wpt.test 可区分；取上游
+    // www1.（非字面 www.）因 host 别名集窄收 wpt.test+www1.wpt.test
+    //（testharness_cookies.rs:158），跨源臂 fetch 须可路由。只动本两页路径，
+    // s116 其余 token 页零变化。
+    let source_owned;
+    let source = if path.ends_with("sri_hash.sub.html") {
+        source_owned = source.replace("{{domains[www]}}", "www1.wpt.test");
+        source_owned.as_str()
+    } else {
+        source
+    };
     let hostname = authority.split(':').next().unwrap_or(authority);
     let explicit_port = authority.split_once(':').map(|(_, port)| port.to_string());
     let default_port = if scheme == "https" { "443" } else { "80" };

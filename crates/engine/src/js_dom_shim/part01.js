@@ -11546,6 +11546,12 @@
       // 元素面 nonce 匹配（''＝缺席→宿主 None）。
       var _zwSfcNonce = String(globalThis.__zwScriptFetchNonce || '');
       globalThis.__zwScriptFetchNonce = null;
+      // 刀sridom：元素 integrity 元数据一次性捕获（同 slot 口径）——wire arg 16
+      // 传宿主外链 integrity 放行道候选（CSP3 §match-element-to-source-list，
+      // unsupported 算法宿主侧解析期丢弃）。
+      // https://www.w3.org/TR/SRI/#parse-metadata
+      var _zwSfiItg = String(globalThis.__zwScriptFetchIntegrity || '');
+      globalThis.__zwScriptFetchIntegrity = null;
       // s153：stylesheet 内部取回通道快照（调用窗旗标在 fetch() 同步段读定，
       // 闭包捕获后 trickle/delay 等 setTimeout 异步取回臂同样豁免 CORS 检查）。
       var _zwSsChannel = _zwStylesheetChannelDepth > 0;
@@ -13009,10 +13015,13 @@
             // 刀sdprop：index 13 = 创建者信任态（strict-dynamic 传播锚快照）。
             // 刀sdprop2：index 14 = parser-inserted 态（document.write 产物快照）；
             // index 15 = 元素 nonce 槽（script-src nonce 源匹配，''＝缺席）。
+            // 刀sridom：index 16 = 元素 integrity 元数据（外链 integrity 放行道
+            // 候选，''＝缺席）。
             _zwSflHint,
             _zwSfcTrusted ? '1' : '',
             _zwSfcParser ? '1' : '',
-            _zwSfcNonce
+            _zwSfcNonce,
+            _zwSfiItg
           );
           // R34xx：同步返回契约——headless/testharness 宿主（webview fetch_handler）同步返 wire；
           // 浏览器异步路径（fetch_bridge）返 "" → no-op（__zwResolveCallback 后到，双 settle 由

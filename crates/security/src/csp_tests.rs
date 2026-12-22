@@ -324,6 +324,18 @@ fn test_is_script_element_allowed() {
 }
 
 #[test]
+fn test_is_script_element_allowed_port_wildcard() {
+    // CSP3 port-part `*`：任意端口匹配（含缺省端口省略形）——`host:*` 形源值
+    //（刀sridom sri_hash 语料 `{{domains[www]}}:*`）此前端口字面比对恒不匹配。
+    // https://www.w3.org/TR/CSP3/#match-request-to-source-list
+    let csp = ContentSecurityPolicy::parse("script-src scripts.example.com:*");
+    assert!(csp.is_script_element_allowed("https://scripts.example.com:8443/app.js", None));
+    assert!(csp.is_script_element_allowed("https://scripts.example.com/app.js", None));
+    let csp = ContentSecurityPolicy::parse("script-src scripts.example.com:8443");
+    assert!(!csp.is_script_element_allowed("https://scripts.example.com/app.js", None));
+}
+
+#[test]
 fn test_is_script_element_allowed_fallback() {
     let csp = ContentSecurityPolicy::parse("default-src https://example.com");
     assert!(csp.is_script_element_allowed("https://example.com/script.js", None));

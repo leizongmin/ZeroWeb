@@ -72,6 +72,58 @@ fn check_script_external_self_sh1_m2s1() {
     );
 }
 
+/// 外链 integrity 放行道（刀sridom，sri_hash 语料判据）：integrity 元数据全部
+/// parsed hash 命中政策 hash 源 → 无须 URL 源匹配放行；部分命中/失配/无候选
+/// 回落 URL 源检查——URL 在场（源清单命中）时 integrity 失配不夺放行。
+#[test]
+fn check_script_external_integrity_lane_sridom() {
+    let mut ctx = SecurityContext::new();
+    ctx.set_page_origin("https://wpt.test/csp/sri_hash.html");
+    ctx.set_document_csp(&[
+        "default-src www1.wpt.test:* 'nonce-dummy' 'sha256-wIc3=' 'ShA256-L7/UQ=' 'sha512-rYCV='".to_string(),
+    ]);
+    // 页 origin 不在源清单（源 = www1 子域）→ 无候选外链阻断（no integrity 臂）。
+    assert!(
+        ctx.check_script_hashes(None, &[], Some("https://wpt.test/x.js"), true, false)
+            .is_some()
+    );
+    // 全部候选命中政策 hash 源 → 放行道（matching / multiple matching 臂）。
+    assert!(
+        ctx.check_script_hashes(None, &["L7/UQ="], Some("https://wpt.test/x.js"), true, false)
+            .is_none()
+    );
+    assert!(
+        ctx.check_script_hashes(None, &["L7/UQ=", "rYCV="], Some("https://wpt.test/x.js"), true, false)
+            .is_none()
+    );
+    // 部分命中 → 不走放行道，URL 检查阻断（partially matching 臂）。
+    assert!(
+        ctx.check_script_hashes(None, &["L7/UQ=", "xyz"], Some("https://wpt.test/x.js"), true, false)
+            .is_some()
+    );
+    // 全失配 → URL 检查阻断（mismatched 臂）。
+    assert!(
+        ctx.check_script_hashes(None, &["xyz"], Some("https://wpt.test/x.js"), true, false)
+            .is_some()
+    );
+    // URL 源在场（源清单命中）→ integrity 失配/无候选均不夺放行
+    //（crossorigin mismatched/no integrity but allowed host 臂）。
+    assert!(
+        ctx.check_script_hashes(None, &["xyz"], Some("https://www1.wpt.test/x.js"), true, false)
+            .is_none()
+    );
+    assert!(
+        ctx.check_script_hashes(None, &[], Some("https://www1.wpt.test/x.js"), true, false)
+            .is_none()
+    );
+    // 源端口 `*` 通配（CSP3 §match-request-to-source-list port-part）：任意端口
+    //（含显式非默认端口）与缺省端口省略形均匹配。
+    assert!(
+        ctx.check_script_hashes(None, &[], Some("https://www1.wpt.test:8000/x.js"), true, false)
+            .is_none()
+    );
+}
+
 /// 多政策并集：任一阻止即阻止（spec CSP3 multiple-policies）；全放行才放行。
 #[test]
 fn check_script_multiple_policies_union_sh1_m2s1() {
