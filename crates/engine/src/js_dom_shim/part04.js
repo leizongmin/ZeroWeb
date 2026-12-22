@@ -17569,15 +17569,63 @@
                   _iahHPHandle = _iahHParent.__zwHandle || null;
                 }
               } catch (_eIahHp0) { _iahHPSel = null; _iahHPHandle = null; }
+              // 刀imgkick：自容器位（beforeend/afterbegin）解析产物 img 面 t8r
+              // 物化——_zwFragmentAdded 产物是 plain _zwMEl 视图（img 无 handle
+              // 身份），per-kid appendChild 落 plain 视图后 img 装载链（attr
+              // setter → SelectionQueue/RunUpdate）、resource state 读面
+              //（complete/naturalWidth）、onerror attr 编译/CSP attr 站全链
+              // 不可达（CSP strict-dynamic parser_inserted insertAdjacentHTML
+              // 子测 pending 根因，probe7 定谳：@handle 事件已入 PE 排空但
+              // plain 视图键推导永不命中 @handle 态表）。innerHTML setter
+              // handle 域同位走 t8r _wcRebuildAsHandle 物化（createElement 重建
+              // ＋attrs setAttribute 回放——attr setter 天然触发装载链），本臂
+              // 对齐：**仅含 IMG 的顶层产物**物化（img 需求面最小门），物化
+              // wrapper 经 appendChild/insertBefore 走标准动态插入路由；非 img
+              // 产物维持 plain 视图既有 accepted 形态零位移（全量物化 A/B
+              // 实证 handle 对 handle insertBefore 参照路径 domparsing
+              // testPositions afterbegin 2 面 P→F——plain 视图 M 域插路径是
+              // 既有契约，不随本刀切换）；兄弟位（宿主核原子落位引擎树已解析，
+              // 视图补偿代理）不物化不双建。ctxReg 缺省 undefined＝缺省域。
+              // https://html.spec.whatwg.org/multipage/images.html#relevant-mutations
+              var _iahHMat = null;
+              if ((_iahHPos === 'beforeend' || _iahHPos === 'afterbegin')
+                  && _iahHAdded && _iahHAdded.length && typeof _wcRebuildAsHandle === 'function') {
+                var _iahHImgIn = function (_iahHn) {
+                  if (!_iahHn || _iahHn.nodeType !== 1) return false;
+                  if (String(_iahHn.tagName || '').toUpperCase() === 'IMG') return true;
+                  var _iahHkc = null;
+                  try { _iahHkc = _iahHn.childNodes; } catch (_eIahHki) { return false; }
+                  if (_iahHkc) for (var _iahHki = 0; _iahHki < _iahHkc.length; _iahHki++) {
+                    if (_iahHImgIn(_iahHkc[_iahHki])) return true;
+                  }
+                  return false;
+                };
+                for (var _iahHmi = 0; _iahHmi < _iahHAdded.length; _iahHmi++) {
+                  var _iahHmk = _iahHAdded[_iahHmi];
+                  if (_iahHmk && _iahHmk.nodeType === 1 && _iahHImgIn(_iahHmk)) {
+                    if (!_iahHMat) {
+                      _iahHMat = _iahHAdded.slice(0, _iahHmi);
+                    }
+                    var _iahHmw = _wcRebuildAsHandle(_iahHmk);
+                    // t8r 返修（N1）同款分流：物化失败子未经 createElement 构造，
+                    // CE upgrade 仍走下方 attach（成功 wrapper 由 ctor 构造不再
+                    // 升级——attach 参数按 `_iahHMat[i] !== 源 且有 handle` 判）。
+                    _iahHMat.push(_iahHmw);
+                  } else if (_iahHMat) {
+                    _iahHMat.push(_iahHmk);
+                  }
+                }
+              }
+              var _iahHIns = _iahHMat || _iahHAdded;
               if (_iahHPos === 'beforeend') {
-                for (var _iahHi = 0; _iahHi < _iahHAdded.length; _iahHi++) {
-                  if (_iahHAdded[_iahHi]) _iahHSelf.appendChild(_iahHAdded[_iahHi]);
+                for (var _iahHi = 0; _iahHi < _iahHIns.length; _iahHi++) {
+                  if (_iahHIns[_iahHi]) _iahHSelf.appendChild(_iahHIns[_iahHi]);
                 }
               } else if (_iahHPos === 'afterbegin') {
                 var _iahHFc = null;
                 try { _iahHFc = _iahHSelf.firstChild; } catch (_eIahHf) { _iahHFc = null; }
-                for (var _iahHj = 0; _iahHj < _iahHAdded.length; _iahHj++) {
-                  if (_iahHAdded[_iahHj]) _iahHSelf.insertBefore(_iahHAdded[_iahHj], _iahHFc);
+                for (var _iahHj = 0; _iahHj < _iahHIns.length; _iahHj++) {
+                  if (_iahHIns[_iahHj]) _iahHSelf.insertBefore(_iahHIns[_iahHj], _iahHFc);
                 }
               } else if (_iahHParent && _iahHPSel && typeof globalThis.__zw_insert_adjacent_html_on_handle === 'function') {
                 // dc2-s10k33（刀㉝）：兄弟位（beforebegin/afterend）宿主原子落位——旧
@@ -17640,9 +17688,21 @@
               // WC-M3 切片 8 第十二小步（web-components goal）：逐个 appendChild/insertBefore
               // 落位走 R81 轻量子入 registry 分支（无 CE 构造）——解析产物补 CE 构造/连接
               //（WPT reactions 'insertAdjacentHTML on Element' handle 容器簇 got [] 根因）。
+              // 刀imgkick：attach 参数产物级分流——物化成功 wrapper 已由
+              // createElement ctor 构造（rebuild 内 registry 命中即构造）不得再
+              // 升级（t8r N1 同款）；物化失败子与未物化 plain 产物照旧交 attach。
               if (typeof globalThis.__zwCeAttachForAdded === 'function') {
+                var _iahHCeArg = _iahHAdded;
+                if (_iahHMat) {
+                  _iahHCeArg = [];
+                  for (var _iahHci = 0; _iahHci < _iahHAdded.length; _iahHci++) {
+                    var _iahHcv = _iahHMat[_iahHci];
+                    if (_iahHcv && _iahHcv !== _iahHAdded[_iahHci] && _iahHcv.__zwHandle) continue;
+                    _iahHCeArg.push(_iahHAdded[_iahHci]);
+                  }
+                }
                 try {
-                  globalThis.__zwCeAttachForAdded(_iahHAdded, _ceParentConnected(null, handle));
+                  globalThis.__zwCeAttachForAdded(_iahHCeArg, _ceParentConnected(null, handle));
                 } catch (_eCeIah2) {}
               }
               // 刀k385b：政策通道 runScripts 执行臂（handle-only 容器——createElement
@@ -17651,7 +17711,9 @@
               if (_iaRsk385b === true && globalThis.__zwSanBridge
                   && typeof globalThis.__zwSanBridge.unsafePostWrite === 'function') {
                 try {
-                  globalThis.__zwSanBridge.unsafePostWrite(null, _iahHAdded || [], true, sel, handle);
+                  // 刀imgkick：自容器位政策执行臂走树成员（物化 wrapper 携
+                  // __zwFragNoExec 解章），兄弟位 plain 全量不变。
+                  globalThis.__zwSanBridge.unsafePostWrite(null, _iahHMat || _iahHAdded || [], true, sel, handle);
                 } catch (_eIa385bH) {}
               }
               return undefined;
