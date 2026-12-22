@@ -6963,6 +6963,11 @@
       // 刀rpframe：帧响应 Referrer-Policy 原文落帧 doc 槽（http-rp 交付——
       // _zwRunIframeScripts gen 帧政策门解析消费；空串缺席零触碰）。
       try { if (_zwFrameRpRaw) entry.doc._zwRPHttpRaw = _zwFrameRpRaw; } catch (_eFrameRp) {}
+      // 刀evframe（wptfyi-network DC-2 unsafe-eval iframe 面）：帧响应 CSP 头
+      // 原文落帧 doc 槽（网络交付帧自有政策容器——刀rpframe/刀㊹b 同判，不继承
+      // 父容器；_zwMakeIframeWin 的帧 eval 门解析消费；空串缺席零触碰，srcdoc/
+      // about: 等本地 scheme 不落网络交付通道故恒空）。
+      try { if (_zwFrameCspRaw) entry.doc._zwCSPHttpRaw = _zwFrameCspRaw; } catch (_eFrameCsp) {}
       // https://html.spec.whatwg.org/multipage/dom.html#dom-document-referrer
       // s431（html-semantics M2 切片 431）：aux 上下文（form target=_blank 提交）
       // flags.referrer 预置——noreferrer 导航致 ''（form-submission-target reltester
