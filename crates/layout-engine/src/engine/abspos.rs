@@ -2381,7 +2381,19 @@ fn fix_abspos_inline_static_position_walk(
                     (frame, child.node_id.and_then(|id| anchors.get(&id)))
                 && anchor_container == container
             {
-                if x_all_auto {
+                // R5414（CSS2 §10.3.7 static position x 域）：块级 abspos 静态位 x =
+                // 容器内容缘（块流 cursor，taffy 默认 content_box_left 已对）——行内
+                // 光标锚是 inline-level 假想盒语义（R5166 line-breaking-019 域）。
+                // block-in-inline 单 IFC 模型（§9.2.1.1）phantom 行把行内游标 x 灌进
+                // 锚记录（abspos-007：块级 abspos x=136 应 8，与后续 in-flow 块兄弟
+                // 落位错位、红条整面露出），本门剥除该覆写。s426 declared-inline
+                // 例外：假想盒仍处行内流（§9.7），光标锚保留——与 R5227 pass 的
+                // declared-inline 豁免门镜像（fix_abspos_static_after_inline_content）。
+                if x_all_auto
+                    && (!child.is_block_level
+                        || (style.display_blockified_from_inline_level
+                            && crate::inline::oof_anchor_declared_inline_enabled()))
+                {
                     let ml = resolve_abspos_real_length(&style.margin_left, &style.font_size, 0.0, 0.0).unwrap_or(0.0);
                     // R5224（CSS2 §10.3.7 static position × css-position-3 §4.1）：rtl 容器
                     // 行首锚镜像——锚 x 是行构建期 LTR 物理光标（行内镜像/对齐前推进值），
