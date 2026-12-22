@@ -500,6 +500,15 @@ const TRANSITIONABLE_PROPERTIES: [&str; 126] = [
     // 恒跳终值（k38359 缺名根因同形）。
     // <https://www.w3.org/TR/css-text-3/#text-align-last-property>
     "text-align-last",
+    // 刀 k38387（wptfyi-css，2026-12-22）：text-justify 离散登记（css-text-4
+    // #propdef-text-justify animation type: discrete——全离散五值关键字族，
+    // 仅 allow-discrete 可过渡（css-transitions-2 §transition-behavior-property）。
+    // 缺名＝`all` 通配 allow-discrete 位不入管辖→过渡不启动恒跳终值
+    //（text-justify-interpolation 页 CT-AD(all) 15F t<0.5 恒 to 值根因，
+    // k38374 text-align-last/k38384 border-image 同形同位）。named 显式名位
+    // 经归并门豁免照常启动，plain 面清单不变。
+    // <https://drafts.csswg.org/css-text-4/#propdef-text-justify>
+    "text-justify",
     // wptfyi-css 刀 A3：text-shadow 阴影列表插值（css-text-decor-3 §text-shadow
     // interpolation——逐层 length/color 组件 lerp，层差零阴影补齐，none ≡ 空表）。
     "text-shadow",
@@ -570,7 +579,7 @@ const TRANSITIONABLE_PROPERTIES: [&str; 126] = [
 /// mask-image 此前 A/B 定谳不入 [`TRANSITIONABLE_PROPERTIES`]（plain 面端点跨块
 /// 陈旧），allow-discrete 面按本表显式接入——plain 面清单不变。
 /// <https://drafts.fxtf.org/css-masking-1/#the-mask-image>
-const DISCRETE_TRANSITIONABLE: [&str; 34] = [
+const DISCRETE_TRANSITIONABLE: [&str; 35] = [
     // 刀 k377（wptfyi-css，2026-12-14）：css-sizing-3 #box-sizing-prop
     // animation type: discrete——仅 allow-discrete 可过渡（css-transitions-2
     // §transition-behavior-property）。显式名单位本就照常登记（清单门豁免），
