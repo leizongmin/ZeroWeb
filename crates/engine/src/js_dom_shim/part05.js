@@ -26680,6 +26680,95 @@
     try { walkFs(root); } catch (_eFsW) {}
     return out;
   }
+  // 刀k504（wptfyi-html）：named items img 回退的解析交付门——img sel 的解析全局
+  // 序 ≤ 当前 ceiling script 的全局序才算已交付（表构建见 part06
+  // __zw_stamp_parser_scripts k504 扩表注）。ceiling 非激活（-1，deferred/交付毕/
+  // 非阻塞窗）短路全开；表缺（无脚本页未 stamp）fail-open 同 s365 判据；sel 不在
+  // 表内＝写流等动态产物即时可见放行。
+  function _zwK504DeliveredSel(sel) {
+    if (typeof globalThis.__zwParseCeiling !== 'number' || globalThis.__zwParseCeiling < 0) return true;
+    var _ord = globalThis.__zwParseAllSelOrder;
+    var _so = globalThis.__zwParseScriptGlobalOrder;
+    if (!_ord || !_so) return true;
+    var _g = _ord[String(sel)];
+    if (_g == null) return true;
+    var _cg = _so[globalThis.__zwParseCeiling];
+    if (_cg == null) return true;
+    return _g <= _cg;
+  }
+  // 刀k504：shim 同步域 form 子树降爬（named items 步骤2 owner 判定②臂）——
+  // childNodes 记账含 pending 移动（同步脚本内 append/append 后立即可见），规避
+  // 宿主快照应用滞后与 proxy 身份域错配（outerForm 是 createElement handle
+  // proxy、img 爬升链是快照 sel wrapper，_zwSameNode raw 身份跨域恒 false——
+  // removal-resets 页「now associated with its nearest ancestor form」钉面）。
+  function _zwK504SubtreeHasImg(node, imgSel, depth) {
+    if (!node || depth > 64) return false;
+    var kids = null;
+    try { kids = node.childNodes; } catch (_eK504sk) { return false; }
+    if (!kids || typeof kids.length !== 'number') return false;
+    for (var i = 0; i < kids.length; i++) {
+      var k = kids[i];
+      if (!k || k.nodeType !== 1) continue;
+      var ks = null;
+      try { ks = k.__zwSelector || null; } catch (_eK504ks) {}
+      if (ks && ks === imgSel) return true;
+      if (_zwK504SubtreeHasImg(k, imgSel, depth + 1)) return true;
+    }
+    return false;
+  }
+  // 刀k504：img 的连接态门（named items 步骤2 指针臂前置）——img 在 detached 树
+  // （root 非文档）时解析期指针失效。spec 侧：create-an-element step 21 的关联以
+  // 元素与 form 同树为域，元素物化于 detached 子树（祖先先被拔出再解析，本引擎
+  // 全解析先行形态下指针表残留跨树记录）时 owner 为 null；连接态断开亦触发
+  // form owner 重置。判定＝img wrapper root 爬升到 document 即 connected（纯
+  // parentNode 链，不并用 k502 墓碑门——appendChild 同 turn 移动的 pending
+  // 记账会误报 disconnected，见函数内注）。FIXME：shadow 树域（connected 含 shadow-including 树）与 iframe
+  // 子文档域未覆盖，corpus 无钉面；模板 contents 域 img 经本门恒断（spec：contents
+  // 是独立树，form owner 关联不越界——R5196 同源，行为随门对齐）。
+  // https://html.spec.whatwg.org/multipage/parsing.html#create-an-element-for-the-token
+  function _zwK504ImgConnected(imgW) {
+    try {
+      // 纯 root 爬升（parentNode 链到 document）。不走 k502 墓碑门：appendChild
+      // 移动的内部 remove+insert 记账在 host apply 前落 pending 窗口，同行 turn
+      // 的 named 查询会被误判 disconnected（diag7 实证：移动后爬升链仍到
+      // #document 而墓碑门 false——removal-resets「keeps the parser association」
+      // 钉面）。detached 树 img（reparented 页 img2） parentNode 链断于 null，
+      // 本爬升即判 false，无需墓碑信号。
+      var cur = imgW, guard = 0;
+      while (cur && guard < 512) {
+        if (cur.nodeType === 9 || cur === globalThis.document) return true;
+        cur = cur.parentNode;
+        guard++;
+      }
+    } catch (_eK504cc) {}
+    return false;
+  }
+  // 刀k504：img 的 form owner 是否为当前 form（named items 步骤2 判定，布尔）。
+  // ① 指针臂（解析期关联，k502 门同款语义——html5ever form_associatable 已含 img，
+  // 指针侧表对 img 有记录）：img 连接态门（上方）通过且 img/FORM 均无直接插拔重置
+  // 标记时按指针比对返回；指针目标非本 form → false（form owner 是存储槽，祖先
+  // 包含不推翻——removal-resets 页「moving the table into another form keeps the
+  // parser association」钉面：table 移入 outerForm 后 img 指针仍指原 form，
+  // outerForm 子树含 img 但 owner 未变）。
+  // ② 指针缺失、被 k502 重置标记挡（form.remove() 的 removing steps 步骤4 重置）
+  // 或 img disconnected（上方连接态门）→ 最近祖先语义：shim 同步域子树包含判定
+  //（上方 _zwK504SubtreeHasImg——布尔近似，嵌套 form 的最近祖先选择不分辨，
+  // corpus 无钉面）。
+  function _zwK504ImgOwnerIsForm(imgSel, formSel, formW, imgW) {
+    try {
+      if (typeof __zw_parse_form_owner === 'function') {
+        var _pfo = __zw_parse_form_owner(imgSel || '');
+        if (_pfo) {
+          var _selfMoved = (typeof __zwK502SelfMovedHas === 'function')
+            && __zwK502SelfMovedHas(imgSel || '');
+          var _formMoved = (typeof __zwK502FormMovedHas === 'function')
+            && __zwK502FormMovedHas(_pfo);
+          if (!_selfMoved && !_formMoved && _zwK504ImgConnected(imgW)) return _pfo === formSel;
+        }
+      }
+    } catch (_eK504pfo) {}
+    try { return !!_zwK504SubtreeHasImg(formW, imgSel, 0); } catch (_eK504c) { return false; }
+  }
   function _zwFormNamedLookup(lsel, lhandle, name) {
     var list = _formControls(lsel, lhandle);
     var hits = [];
@@ -26687,11 +26776,47 @@
       var c = list[i];
       if (!c) continue;
       try {
+        // 刀k504：解析交付门——解析位在阻塞脚本执行点之后的解析产物尚未物化进
+        // DOM，named lookup 不得命中（form-named-items-non-descendant 页
+        // lookupsBeforeAssociation 的 input 钉面：script 内 lookup 不得见其后
+        // 解析位的 listed 控件）。sel 不在解析序表＝动态产物（append 等，即时
+        // 可见）放行；门本身 ceiling 非激活/表缺时短路全开（part05 helper 注）。
+        var _k504hs = null;
+        try { _k504hs = c.__zwSelector || null; } catch (_eK504hs) {}
+        if (_k504hs && !_zwK504DeliveredSel(_k504hs)) continue;
         if (c.id === name
             || (c.getAttribute && c.getAttribute('name') === name)) {
           _zwSafePush(hits, c);
         }
       } catch (_eFNL) {}
+    }
+    // 刀k504：spec dom-form-nameditem 步骤2——listed 无命中时回退 owner=form 的
+    // img（named items 第二优先级；img 是 form-associated 但非 listed，不在
+    // _formControls，单独枚举）。枚举＝宿主快照 __zw_query_all('img')（文档序即
+    // 树序）×解析交付门（k504，解析位在阻塞脚本执行点之后的 img 未物化）×owner
+    // 判定（指针臂/contains 臂）×id/name 匹配。命中后走 ③ 通用路径（单命中返
+    // 元素＋写 past names map 步骤5；多命中 RadioNodeList 缓存同 listed 面）。
+    // 动态 append 的 img 不在宿主快照（FIXME 同 _zwPendingAdded 形态缺口，corpus
+    // 无案）；④ past 回查的 listed 复核不含 img——img 改名后旧名按 spec 步骤3 应
+    // 仍可命中，FIXME 挂账（removal-resets 面恰好需要复核 miss 给 undefined，
+    // 语义自洽）。
+    // https://html.spec.whatwg.org/multipage/forms.html#dom-form-nameditem
+    if (hits.length === 0 && typeof __zw_query_all === 'function') {
+      try {
+        var _k504ImgSels = String(__zw_query_all('img') || '').split('|').filter(Boolean);
+        var _k504FormW = lsel ? _wrapSelector(lsel) : _makeProxy(null, lhandle);
+        for (var _k504i = 0; _k504i < _k504ImgSels.length; _k504i++) {
+          var _k504ImgSel = _k504ImgSels[_k504i];
+          if (!_zwK504DeliveredSel(_k504ImgSel)) continue;
+          var _k504ImgW = (typeof _wrapSelector === 'function') ? _wrapSelector(_k504ImgSel) : null;
+          if (!_k504ImgW) continue;
+          if (!_zwK504ImgOwnerIsForm(_k504ImgSel, lsel, _k504FormW, _k504ImgW)) continue;
+          var _k504Id = null, _k504Nm = null;
+          try { _k504Id = _k504ImgW.id; } catch (_eK504id) {}
+          try { _k504Nm = _k504ImgW.getAttribute('name'); } catch (_eK504nm) {}
+          if (_k504Id === name || _k504Nm === name) _zwSafePush(hits, _k504ImgW);
+        }
+      } catch (_eK504img) {}
     }
     if (hits.length === 1) return hits[0];
     if (hits.length > 1) {

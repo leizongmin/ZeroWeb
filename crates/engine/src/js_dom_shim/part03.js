@@ -32838,9 +32838,33 @@
     var s = null;
     try { s = el.__zwSelector || null; } catch (_eMdmS) { return; }
     if (!s) return;
-    if (tag === 'form') { globalThis.__zwK502FormMovedAdd(s); return; }
+    if (tag === 'form') {
+      globalThis.__zwK502FormMovedAdd(s);
+      // 刀k504：form 直拔触发 form-associated 全集 owner 重置（HTML removing
+      // steps）——named items 集合门缓存须失效。此前重建以指针存续语义把 img 名
+      // 挡在「指针目标非本 form」的 form（如移入的新祖先 form）集合外；remove 后
+      // owner 重置落最近祖先，img 名须立即可 named 命中（removal-resets 页
+      //「now associated with its nearest ancestor form」钉面：outerForm.pic 首读
+      // 建集合时 img 指针指原 form → 名不在集合，form.remove() 后缓存不翻则门
+      // 恒挡）。量级：form 插拔低频，全翻后下次 named 读各一次全量重建可接受。
+      // https://html.spec.whatwg.org/multipage/forms.html#form-element-removing-steps
+      try {
+        if (typeof _zwFormNamedSet === 'object' && _zwFormNamedSet) {
+          for (var _k504mk in _zwFormNamedSet) {
+            var _k504ms = _zwFormNamedSet[_k504mk];
+            if (_k504ms) _k504ms.stale = true;
+          }
+        }
+      } catch (_eK504mk) {}
+      return;
+    }
+    // 刀k504：img 分集——img 是 form-associated（HTML #category-listed 上方
+    // form-associated 集含 img），直插直拔同样触发 form owner 重置（removing
+    // steps 对全体 form-associated element 生效）；named items 步骤2 的指针臂
+    // 重置门（part05 _zwK504ImgOwnerIsForm）依赖本记账（named-items 页
+    //「Removing an img ... removes it from the form's named items」钉面）。
     if (tag === 'input' || tag === 'select' || tag === 'textarea' || tag === 'button'
-        || tag === 'object' || tag === 'output' || tag === 'fieldset') {
+        || tag === 'object' || tag === 'output' || tag === 'fieldset' || tag === 'img') {
       globalThis.__zwK502SelfMovedAdd(s);
     }
   };
@@ -54992,6 +55016,29 @@ return e;
                     var _fnnm = _fnc.getAttribute ? _fnc.getAttribute('name') : null;
                     if (_fnnm) _fns0[_fnnm] = 1;
                   } catch (_efnq) {}
+                }
+                // 刀k504：named items 步骤2 的 img 名并入集合门——img 是
+                // form-associated 但非 listed（HTML #category-listed），不在
+                // _formControls；不并入则 ③ 集合门把 img 名挡在 lookup 外，
+                // 步骤2 回退死码（named-items-non-descendant/reparented/
+                // removal-resets 三页 6F 同根）。枚举过解析交付门＋owner 判定；
+                // live 语义由步骤2 逐次枚举承担（本集合只作门），img 插拔后
+                // 残留名放行一次无害。rename 面：img name/id 写走通用 attr 臂
+                // bump `_zwFormAttrEpoch`（part04:6213/part05:1490），纪元翻新
+                // 即全量重建并入新名。
+                // https://html.spec.whatwg.org/multipage/forms.html#dom-form-nameditem
+                if (typeof __zw_query_all === 'function') {
+                  var _k504ImgSels0 = String(__zw_query_all('img') || '').split('|').filter(Boolean);
+                  var _k504FormW0 = sel ? _wrapSelector(sel) : _makeProxy(null, handle);
+                  for (var _k504j0 = 0; _k504j0 < _k504ImgSels0.length; _k504j0++) {
+                    var _k504ImgSel0 = _k504ImgSels0[_k504j0];
+                    if (!_zwK504DeliveredSel(_k504ImgSel0)) continue;
+                    var _k504ImgW0 = (typeof _wrapSelector === 'function') ? _wrapSelector(_k504ImgSel0) : null;
+                    if (!_k504ImgW0) continue;
+                    if (!_zwK504ImgOwnerIsForm(_k504ImgSel0, sel, _k504FormW0, _k504ImgW0)) continue;
+                    try { var _k504Id0 = _k504ImgW0.id; if (_k504Id0) _fns0[_k504Id0] = 1; } catch (_eK504id0) {}
+                    try { var _k504Nm0 = _k504ImgW0.getAttribute('name'); if (_k504Nm0) _fns0[_k504Nm0] = 1; } catch (_eK504nm0) {}
+                  }
                 }
                 _fnSet.s = _fns0;
               } finally {

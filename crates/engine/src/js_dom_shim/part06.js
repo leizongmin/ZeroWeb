@@ -18209,6 +18209,36 @@
       }
       globalThis.__zwParseScriptSelMap = _s365Map;
     } catch (_s365tbl) { globalThis.__zwParseScriptSelMap = null; }
+    // 刀k504（wptfyi-html）：全元素解析序表＋script 全局序表——FORM named items 的
+    // img 回退枚举（part05 _zwFormNamedLookup 步骤2）的解析交付门。spec 流式解析：
+    // 解析位在阻塞脚本执行点之后的元素尚未物化进 DOM，named lookup 不得命中
+    //（form-named-items-non-descendant lookupsBeforeAssociation 钉面）。本引擎全
+    // 解析先行的交付形态下宿主快照恒全量，script 专属序号表（上方 _s365Map）不含
+    // img——按全局文档序判前后：img sel 全局序 ≤ ceiling script 全局序才放行。
+    // ceiling（script 文档序＝gET('*') 枚举中的出现序，同文档序空间）经 script
+    // 全局序表换算。生命周期与 __zwParseScriptSelMap 同批：阶段起点重建；ceiling
+    // =-1 窗外门全开不消费表（part05 门函数短路），宿主复位点无需清表。写流产物
+    // 不在本快照域（阶段起点快照边界）→ sel 不在表内放行，判据三分同上方 s365 表。
+    // 大页面一次 O(n) 全量枚举（gET('*') R-baidu3 快道缓存复用），每文档一次。
+    // https://html.spec.whatwg.org/multipage/parsing.html#script-parser-executing
+    try {
+      var _k504All = globalThis.document.getElementsByTagName('*');
+      var _k504Order = {};
+      var _k504ScriptOrder = [];
+      for (var _k504i = 0; _k504i < _k504All.length; _k504i++) {
+        var _k504El = _k504All[_k504i];
+        if (!_k504El || _k504El.__zwSelector == null || _k504El.__zwSelector === '') continue;
+        _k504Order[String(_k504El.__zwSelector)] = _k504i;
+        if (String(_k504El.localName || _k504El.nodeName || '').toLowerCase() === 'script') {
+          _k504ScriptOrder.push(_k504i);
+        }
+      }
+      globalThis.__zwParseAllSelOrder = _k504Order;
+      globalThis.__zwParseScriptGlobalOrder = _k504ScriptOrder;
+    } catch (_k504tbl) {
+      globalThis.__zwParseAllSelOrder = null;
+      globalThis.__zwParseScriptGlobalOrder = null;
+    }
     // 刀⑲ R521（trusted-types）：TT enforcement 页解析投递 script 身份快照
     //（spec #enforcement-in-scripts——parser 创建的 script text 可信；static
     // type=unknown SVG script 摘 type 后经动态臂重 prepare 时按快照等值判可信
