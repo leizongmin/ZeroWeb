@@ -9841,6 +9841,7 @@
   //   单发不循环（detached 重查再 bail 即放弃）。
   var _zwSsFiredMap = {};   // identity key → 最后一次发起取回的解析 URL
   var _zwSsRetryDone = {};  // identity key → 重查已排程（单发）
+  var _zwIconCspFiredMap = {}; // 刀iconspv：identity key → icon CSP 检查已检（单发）
   var _zwPreloadCache = {}; // s155：identity key → preload 取回完成的解析 URL（rel 转换复用）
   var _zwSsCspBlockMark = {}; // 刀rpcsp-ss3：key|abs → CSP 门已阻（插入/apply 双臂重入防重复 SPV+error）
   // s158（html-semantics M2 切片 158）：外链 CSS 活链路——link rel/href 状态 ↔ 级联。
@@ -10834,6 +10835,7 @@
       var _ssIsSheet = false;
       var _ssIsPreload = false;
       var _ssIsPrefetch = false;
+      var _ssIsIcon = false;
       // s158：rel 分词收敛到 spec ASCII whitespace 集（`_zwLinkRelTokens`，与重算
       // 遍历共用；原 `\s+` 含 \v 误命中 tokenization 案面单 token）。
       var _ssParts = _zwLinkRelTokens(_ssRel);
@@ -10841,6 +10843,32 @@
         if (_ssParts[_ssI] === 'stylesheet') _ssIsSheet = true;
         else if (_ssParts[_ssI] === 'preload') _ssIsPreload = true;
         else if (_ssParts[_ssI] === 'prefetch') _ssIsPrefetch = true;
+        else if (_ssParts[_ssI] === 'icon') _ssIsIcon = true;
+      }
+      // 刀iconspv：icon 车道 CSP 检查点——favicon fetch 按 CSP img-src/default-src
+      // 源匹配（CSP3 §6.7.2.2 destination image），复用 `__zwCspImgCheck` 宿主桥
+      //（resolve abs → check_image → violation 入共享队列 [document 站]，run 尾
+      // 排水派 SPV——动态 createElement link 车道此前零检查点＝icon-blocked 语料
+      // t_spv 恒挂页级 T）。桥缺席（CSP 关/旧宿主）恒零变更；icon-allowed 挂
+      // unreached_func listener——检查通过零派发即零事件（误派即 P→F）。位置包同
+      // img 臂（本语料无行列断言，捕获门控 CSP 关零开销）。FIXME: 阻断臂 link
+      // error 事件未派（语料 onload/onerror 均赋值时自调 done，无事件判据页）。
+      // https://html.spec.whatwg.org/multipage/links.html#link-type-icon
+      if (_ssIsIcon && typeof __zwCspImgCheck === 'function') {
+        // 单发印记（同 _zwSsRetryDone 口径）：detached href 臂排程的 s154 重查与
+        // 插入臂对同一元素各触发一次本函数——同 link 双检＝阻断面双 SPV（spec 每
+        // 次被阻取回一报，引擎重查非第二次取回）。键空（裸 elObj 形）跳印记按原
+        // 形检。FIXME: href 变更重检未镜像（spec rel 前取回按 href 现值，语料无
+        // 变更页）。
+        var _icKey = _ssKey != null ? _ssKey : (handle != null ? 'h:' + handle : null);
+        if (_icKey == null || !_zwIconCspFiredMap[_icKey]) {
+          if (_icKey != null) _zwIconCspFiredMap[_icKey] = true;
+          var _icHref = _ssReadAttr('href');
+          if (_icHref) {
+            var _icPos = (typeof globalThis.__zwSpvPosPack === 'function') ? globalThis.__zwSpvPosPack() : '';
+            __zwCspImgCheck(_icHref, '', _icPos);
+          }
+        }
       }
       if (!_ssIsSheet && !_ssIsPreload && !_ssIsPrefetch) {
         // s158 移除臂：rel 离开 stylesheet/preload 词集且身份在册（overlay 或取回

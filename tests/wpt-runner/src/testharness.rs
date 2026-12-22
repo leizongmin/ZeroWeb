@@ -13197,6 +13197,11 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
                 let _ = reg.audio_advance_all(now_ms);
             }
         }
+        // 刀iconspv：CSP pending 面轮询点补排水——DCL/load/计时器相位的动态资源
+        // 检查 push（icon-blocked 语料：DCL listener createElement link icon →
+        // `__zwCspImgCheck` 落队）落 run 尾单次消费块之后（rpcsp-ss3 恒丢形），
+        // probe 读取前补收派发使 t_spv 可达。队列空零开销 no-op。
+        webview.drain_pending_csp_events();
         let probe = match take_probe(&mut webview, &mut td_refresh_ver, partial_results.len()) {
             Ok(probe) => probe,
             Err(error) => {

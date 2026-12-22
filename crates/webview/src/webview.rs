@@ -7420,24 +7420,61 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
             );
         }
         self.page_scripts_initialized = true;
-        // security-hardening M2-s2：被 CSP 阻止的 markup img 在**页面脚本之后**统一
-        // 派发 error（onerror 语义）——上游 error 于文档序内触发，页面此前注册的
-        // 测试句柄（如 img-src-none-blocks 的 t1.step）须已就位；fetch 阶段 sandbox
-        // 未装，故延后至此。
+        // security-hardening M2-s2/s3/s5 ＋刀iconspv：CSP pending 面统一收口点——
+        // 排水体抽 [`Self::drain_pending_csp_events`]（runner 等待轮询双点消费同体）。
+        self.drain_pending_csp_events();
+        let pending = {
+            let guard = self.shared_mutations.lock().unwrap_or_else(|e| e.into_inner());
+            guard.len() > self.applied_mutations
+        };
+        if pending {
+            // M3-S9：DOM 变更直接应用到活 DOM（pipeline.cached_doc），不再回写 HTML 重 parse
+            //（旧路径 apply_mutations_to_html → load_html 全量重建，大页面 parse 占 ~30%）。
+            // repaint 后返回新 HTML 快照同步 cached_html（DOM 查询消费的快照须与活 DOM 一致）。
+            // R100：共享队列游标尾部（见 apply_pending_shared_mutations 文档）。
+            self.apply_pending_shared_mutations()?;
+        } else {
+            // P1b L1b（R3108）：polyfill 无变更，但 native 绑定可能已直改 live doc → 检测并重渲染
+            //（helper 内部比对 live-doc vs cached_html；一致则 no-op）。返回最新 cached_html 快照。
+            // event-loop-spec M2：gate 扩 quickjs（同 execute_script 注记）。
+            #[cfg(any(feature = "v8", feature = "quickjs"))]
+            self.sync_render_after_native_dom();
+        }
+        // performance-api-compat M2-S1：页面脚本执行完 = 初始脚本任务边界（mutation 应用路径同）。
+        self.drain_long_task_entries();
+        // s108：strict 首错聚合返回——收尾段（CSP img/violation 派发、mutation 应用）
+        // 已全部执行，抛错不影响其运行；Err 仅承载错误信息供 runner 防假绿短路判定。
+        // 聚合判定须在**两条**收尾分支汇合后的单一出口：旧 !pending 早退 return Ok
+        // 绕过聚合——无 DOM 变更的纯断言页（execution-timing 主体形态）首错被静默吞掉。
+        if let Some(e) = first_strict_error {
+            return Err(WebViewError::Script(e));
+        }
+        Ok(self.cached_html.clone())
+    }
+
+    /// CSP pending 面统一排水（security-hardening M2-s2/s3/s5 ＋刀iconspv）：
+    /// ①被阻止的 markup img——error 事件（onerror 语义：上游 error 于文档序内
+    /// 触发，页面测试句柄须已就位；fetch 阶段 sandbox 未装故延后）＋ SPV document
+    /// 站同点派发（刀imgwild：report-blocked-data-uri 断言 violatedDirective，
+    /// icon-blocked / img-src-targeting / none-blocks-css-background-image 断言
+    /// target document + blockedURI）；静态 markup 无脚本帧 → 位置 0/None。
+    /// ②style 面（元素站）+ connect 面（document 站）violation + link/style error
+    /// 事件统一派发。
+    ///
+    /// 消费点双置：[`Self::run_page_scripts`] 尾（初始相位，单次）＋ runner 等待
+    /// 轮询每轮（刀iconspv：DCL/load/计时器相位的动态资源检查 push——icon-blocked
+    /// 语料在 DCL listener createElement link icon → `__zwCspImgCheck` 落队——
+    /// 落 run 尾消费块之后即 rpcsp-ss3 判例的恒丢形，轮询点补收使 t_spv 可达）。
+    /// 队列空为零开销 no-op；已派发条目消费即出队（不重派）。
+    pub fn drain_pending_csp_events(&mut self) {
         let csp_img_blocks = std::mem::take(&mut self.pending_csp_img_blocks);
         if !csp_img_blocks.is_empty() {
-            let sandbox = self
-                .js_sandbox
-                .as_mut()
-                .ok_or_else(|| WebViewError::Script("no js sandbox".to_string()))?;
+            let Some(sandbox) = self.js_sandbox.as_mut() else {
+                return;
+            };
             let doc_uri = self.current_url.clone().unwrap_or_else(|| "about:blank".to_string());
             for block in &csp_img_blocks {
                 let _ = sandbox.execute(&script_dispatch_img_event(&block.url, "error"));
-                // 刀imgwild：SPV document 站同点派发（静态 markup img 此前只有 error
-                // 事件——report-blocked-data-uri 断言 violatedDirective、icon-blocked /
-                // img-src-targeting / none-blocks-css-background-image 断言 target
-                // document + blockedURI）；位置面静态 markup 无脚本帧 → 0/None（同
-                // style/connect 排水侧 document 站形）。
                 let _ = sandbox.execute(&script_dispatch_securitypolicyviolation(
                     usize::MAX,
                     &doc_uri,
@@ -7451,9 +7488,6 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                 ));
             }
         }
-        // security-hardening M2-s3/s5：style 面（元素站）+ connect 面（document 站）
-        // CSP violation + link error 事件统一派发——页面脚本已执行（listener/测试句柄
-        // 就位）。
         let connect_violations = std::mem::take(
             &mut *self
                 .pending_csp_connect_violations
@@ -7466,10 +7500,9 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
             v
         };
         if !style_violations.is_empty() {
-            let sandbox = self
-                .js_sandbox
-                .as_mut()
-                .ok_or_else(|| WebViewError::Script("no js sandbox".to_string()))?;
+            let Some(sandbox) = self.js_sandbox.as_mut() else {
+                return;
+            };
             for item in &style_violations {
                 if let Some(href) = &item.link_error {
                     let _ = sandbox.execute(&script_dispatch_link_event(href, "error"));
@@ -7508,33 +7541,6 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                 let _ = sandbox.execute(&snippet);
             }
         }
-        let pending = {
-            let guard = self.shared_mutations.lock().unwrap_or_else(|e| e.into_inner());
-            guard.len() > self.applied_mutations
-        };
-        if pending {
-            // M3-S9：DOM 变更直接应用到活 DOM（pipeline.cached_doc），不再回写 HTML 重 parse
-            //（旧路径 apply_mutations_to_html → load_html 全量重建，大页面 parse 占 ~30%）。
-            // repaint 后返回新 HTML 快照同步 cached_html（DOM 查询消费的快照须与活 DOM 一致）。
-            // R100：共享队列游标尾部（见 apply_pending_shared_mutations 文档）。
-            self.apply_pending_shared_mutations()?;
-        } else {
-            // P1b L1b（R3108）：polyfill 无变更，但 native 绑定可能已直改 live doc → 检测并重渲染
-            //（helper 内部比对 live-doc vs cached_html；一致则 no-op）。返回最新 cached_html 快照。
-            // event-loop-spec M2：gate 扩 quickjs（同 execute_script 注记）。
-            #[cfg(any(feature = "v8", feature = "quickjs"))]
-            self.sync_render_after_native_dom();
-        }
-        // performance-api-compat M2-S1：页面脚本执行完 = 初始脚本任务边界（mutation 应用路径同）。
-        self.drain_long_task_entries();
-        // s108：strict 首错聚合返回——收尾段（CSP img/violation 派发、mutation 应用）
-        // 已全部执行，抛错不影响其运行；Err 仅承载错误信息供 runner 防假绿短路判定。
-        // 聚合判定须在**两条**收尾分支汇合后的单一出口：旧 !pending 早退 return Ok
-        // 绕过聚合——无 DOM 变更的纯断言页（execution-timing 主体形态）首错被静默吞掉。
-        if let Some(e) = first_strict_error {
-            return Err(WebViewError::Script(e));
-        }
-        Ok(self.cached_html.clone())
     }
 
     /// 向页面元素派发 DOM 事件（M2：如 click/submit），触发页面注册的
