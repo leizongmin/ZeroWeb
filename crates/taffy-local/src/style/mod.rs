@@ -1410,6 +1410,14 @@ impl<S: CheapCloneStr> GridItemStyle for Style<S> {
     fn justify_self(&self) -> Option<AlignSelf> {
         self.justify_self
     }
+    #[inline(always)]
+    fn grid_vertical_writing_mode(&self) -> bool {
+        self.vertical_writing_mode
+    }
+    #[inline(always)]
+    fn grid_vertical_writing_mode_rl(&self) -> bool {
+        self.vertical_writing_mode_rl
+    }
 }
 
 #[cfg(feature = "grid")]
@@ -1429,6 +1437,14 @@ impl<T: GridItemStyle> GridItemStyle for &'_ T {
     #[inline(always)]
     fn justify_self(&self) -> Option<AlignSelf> {
         (*self).justify_self()
+    }
+    #[inline(always)]
+    fn grid_vertical_writing_mode(&self) -> bool {
+        (*self).grid_vertical_writing_mode()
+    }
+    #[inline(always)]
+    fn grid_vertical_writing_mode_rl(&self) -> bool {
+        (*self).grid_vertical_writing_mode_rl()
     }
 }
 

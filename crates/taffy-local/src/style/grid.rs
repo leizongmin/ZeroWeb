@@ -258,6 +258,22 @@ pub trait GridItemStyle: CoreStyle {
         Default::default()
     }
 
+    /// 刀 k38380（css-writing-modes-3）：本 item 处于垂直书写模式。self-start/
+    /// self-end 按 item 自身书写模式求行首物理侧（css-align-3 §4.1）。默认 false
+    /// （横排）。engine converter 按自身 writing-mode 置位。
+    #[inline(always)]
+    fn grid_vertical_writing_mode(&self) -> bool {
+        false
+    }
+
+    /// 刀 k38380（css-writing-modes-3 §2）：本 item 为 vertical-rl（块流右→左），
+    /// false = vertical-lr 或横排。与 [`GridItemStyle::grid_vertical_writing_mode`]
+    /// 联合读，仅在前者为真时有意义。默认 false。
+    #[inline(always)]
+    fn grid_vertical_writing_mode_rl(&self) -> bool {
+        false
+    }
+
     /// How this node should be aligned in the cross/block axis
     /// Falls back to the parents [`AlignItems`] if not set
     #[inline(always)]

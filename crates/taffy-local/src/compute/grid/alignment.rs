@@ -97,6 +97,22 @@ pub(super) fn align_tracks(
     });
 }
 
+/// 盒在物理 X 轴的行首侧（false=左，true=右）。横排＝行内首（ltr 左/rtl 右）；
+/// 竖排＝块流首（css-writing-modes-3 §6：vertical-rl 右、vertical-lr 左）。
+fn start_side_physical_x(vertical: bool, vertical_rl: bool, rtl: bool) -> bool {
+    if vertical {
+        vertical_rl
+    } else {
+        rtl
+    }
+}
+
+/// 盒在物理 Y 轴的行首侧（false=上，true=下）。横排＝块流首（恒上）；
+/// 竖排＝行内首（css-writing-modes-3 §7.1：direction rtl 下/ltr 上）。
+fn start_side_physical_y(vertical: bool, rtl: bool) -> bool {
+    vertical && rtl
+}
+
 /// Align and size a grid item into it's final position
 pub(super) fn align_and_position_item(
     tree: &mut impl LayoutGridContainer,
@@ -106,6 +122,7 @@ pub(super) fn align_and_position_item(
     container_alignment_styles: InBothAbsAxis<Option<AlignItems>>,
     baseline_shim: f32,
     direction: Direction,
+    container_vertical_wm: bool,
 ) -> (Size<f32>, f32, f32) {
     let grid_area_size = Size { width: grid_area.right - grid_area.left, height: grid_area.bottom - grid_area.top };
 
@@ -240,6 +257,36 @@ pub(super) fn align_and_position_item(
     // Clamp size by min and max width/height
     let Size { width, height } = Size { width, height }.maybe_clamp(min_size, max_size);
 
+    // css-align-3 §4.1：self-start/self-end 以 alignment subject（item）自身
+    // 书写模式 + direction 求行首物理侧，再与容器同一物理边对齐（Start/End
+    // 则是容器流相对）。抽象轴帧（x=容器行内轴、y=容器块轴；竖排容器经
+    // converter 轴交换 x=物理Y）下，把 item 与容器行首侧的物理同异编码为
+    // 方向旗：Ltr=同侧（语义同 Start/End）、Rtl=对侧（镜像）。
+    let item_vertical = style.grid_vertical_writing_mode();
+    let item_vertical_rl = style.grid_vertical_writing_mode_rl();
+    let item_rtl = style.direction().is_rtl();
+    let container_rtl = direction.is_rtl();
+    let (self_x_direction, self_y_direction) = if container_vertical_wm {
+        // 竖排容器：taffy x=物理Y（行内轴）、y=物理X（块轴）。engine extract
+        // 轴交换为无镜像直换（x=taffy.y / y=taffy.x，RL 镜像仅 R6922 flex 根
+        // 臂）——y 轴 START 原语恒冲物理左缘，故与物理左缘（false）比较。
+        let x_same = start_side_physical_y(item_vertical, item_rtl) == container_rtl;
+        let y_same = !start_side_physical_x(item_vertical, item_vertical_rl, item_rtl);
+        (
+            if x_same { Direction::Ltr } else { Direction::Rtl },
+            if y_same { Direction::Ltr } else { Direction::Rtl },
+        )
+    } else {
+        // 横排容器：taffy x=物理X（行内轴）、y=物理Y（块轴，START 原语恒冲
+        // 物理上缘）。
+        let x_same = start_side_physical_x(item_vertical, item_vertical_rl, item_rtl) == container_rtl;
+        let y_same = !start_side_physical_y(item_vertical, item_rtl);
+        (
+            if x_same { Direction::Ltr } else { Direction::Rtl },
+            if y_same { Direction::Ltr } else { Direction::Rtl },
+        )
+    };
+
     // Layout node
     drop(style);
 
@@ -278,6 +325,7 @@ pub(super) fn align_and_position_item(
         margin.horizontal_components(),
         0.0,
         direction,
+        self_x_direction,
     );
     let (y, y_margin) = align_item_within_area(
         Line { start: grid_area.top, end: grid_area.bottom },
@@ -288,6 +336,7 @@ pub(super) fn align_and_position_item(
         margin.vertical_components(),
         baseline_shim,
         Direction::Ltr,
+        self_y_direction,
     );
 
     let scrollbar_size = Size {
@@ -336,6 +385,7 @@ pub(super) fn align_item_within_area(
     margin: Line<Option<f32>>,
     baseline_shim: f32,
     direction: Direction,
+    self_direction: Direction,
 ) -> (f32, Line<f32>) {
     // Calculate grid area dimension in the axis
     let non_auto_margin = Line { start: margin.start.unwrap_or(0.0) + baseline_shim, end: margin.end.unwrap_or(0.0) };
@@ -357,11 +407,8 @@ pub(super) fn align_item_within_area(
     let alignment_based_offset = match alignment_keyword {
         // TODO: Add support for baseline alignment. For now we treat it as "start".
         AlignItemsKeyword::Start
-        // FIXME(css-align-3 §3.4)：grid in-flow self-start/self-end 按 item 自身
-        // 书写模式求轴未建模，降级同 Start/End（abspos 静态位臂精确解析）。
         // 刀 k383⑱：last baseline 同 start 降级（grid 基线共享通道未建；
         // FIXME(css-align-3 §4.2) grid last-baseline 参与通道）。
-        | AlignItemsKeyword::SelfStart
         | AlignItemsKeyword::FlexStart
         | AlignItemsKeyword::Baseline
         | AlignItemsKeyword::LastBaseline
@@ -372,7 +419,37 @@ pub(super) fn align_item_within_area(
                 resolved_margin.start
             }
         }
-        AlignItemsKeyword::End | AlignItemsKeyword::SelfEnd | AlignItemsKeyword::FlexEnd => {
+        // css-align-3 §4.1：self-start 与 alignment subject 的行首物理边对齐，
+        // self-end 与其行尾物理边对齐——item 行首侧与容器行首侧同边时语义同
+        // Start/End（self_direction Ltr），对边时镜像（Rtl）。item 侧求取见
+        // align_and_position_item（css-writing-modes-3 §6/§7.1）。
+        AlignItemsKeyword::SelfStart => {
+            if !self_direction.is_rtl() {
+                if direction.is_rtl() {
+                    grid_area_size - resolved_size - resolved_margin.end
+                } else {
+                    resolved_margin.start
+                }
+            } else if direction.is_rtl() {
+                resolved_margin.start
+            } else {
+                grid_area_size - resolved_size - resolved_margin.end
+            }
+        }
+        AlignItemsKeyword::SelfEnd => {
+            if !self_direction.is_rtl() {
+                if direction.is_rtl() {
+                    resolved_margin.start
+                } else {
+                    grid_area_size - resolved_size - resolved_margin.end
+                }
+            } else if direction.is_rtl() {
+                grid_area_size - resolved_size - resolved_margin.end
+            } else {
+                resolved_margin.start
+            }
+        }
+        AlignItemsKeyword::End | AlignItemsKeyword::FlexEnd => {
             if direction.is_rtl() {
                 resolved_margin.start
             } else {

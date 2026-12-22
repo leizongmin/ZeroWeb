@@ -320,7 +320,10 @@ for line in sys.stdin:
     if len(parts) < 2:
         continue
     path = parts[1].strip()
-    if path.endswith((".html", ".htm", ".css", ".headers", ".js", ".json", ".xml", ".xhtml", ".svg")):
+    # 图片资产同列入清单：testharness 用 <img>  intrinsic 尺寸、reftest 用图
+    # 比对，缺图即 404→0 尺寸静默翻红（s227 形），必须随 pin 一并拉齐。
+    if path.endswith((".html", ".htm", ".css", ".headers", ".js", ".json", ".xml", ".xhtml", ".svg",
+                      ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".avif")):
         sys.stdout.write(f"{parts[0]} {prefix}/{path}\n")' "${dir}" \
     > "${WORK_DIR}/filtered.txt"; then
     echo "  ${dir}: 递归清单/分流失败——跳过，稍后重跑续拉" >&2
