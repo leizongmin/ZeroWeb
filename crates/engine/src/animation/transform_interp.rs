@@ -8,8 +8,8 @@
 //! - 旋转族跨形按轴配对（rotate/rotateX/rotateY/rotateZ/rotate3d）：同轴线性角、
 //!   异轴 raw quaternion slerp（无最短路径归一）；
 //! - perspective 倒数插值（1/lerp(1/d0,1/d1)，none=∞），结果 ≤0 → 函数从输出剔除；
-//! - matrix ↔ matrix 走规范 2D unmatrix 分解（translation/scale/angle + 残差 2×2
-//!   各分量 lerp 后按 R(θ)·S·M 重组），非可逆矩阵无法分解 → 离散；
+//! - matrix ↔ matrix 走 2D Gram-Schmidt 列分解（θ/sx/sy/shear 分量 lerp 后按
+//!   R(θ)·Shear·S 重组，k38402 起 shear 面不再拒离散），非可逆/秩退化 → 离散；
 //! - `none` 一侧展开为对侧函数序列的恒等对应；
 //! - 同长列表咨询通道逐位 matrix 回退（gate 通道不进，007 教训）；matrix3d 4×4
 //!   分解挂账 → 离散；
@@ -559,11 +559,15 @@ fn lerp_function(f: &Tf, g: &Tf, t: f64) -> Option<Option<Tf>> {
     }))
 }
 
-/// matrix ↔ matrix 规范 2D 分解插值（css-transforms-1 §13.2：#decomposing-a-2d-matrix、
-/// #interpolation-of-decomposed-2d-matrix-values、#recomposing-to-a-2d-matrix）。
-/// 分解前提 = 矩阵可被 R(θ)·S·M（残差恒等）无损重构——纯 rotate/scale/translate 组合
-/// 恰好残差恒等；含 shear（斜切耦合进矩阵）时规范分解对重构不可逆（端点无法还原），
-/// 拒绝插值 → `None`（离散，保持端点语义）。非可逆（轴长 0）同拒。
+/// matrix ↔ matrix 2D 分解插值。参数化 = R(θ)·Shear(sh)·S(sx, sy)（列向量、
+/// 列主序 matrix(a,b,c,d)：M 列1 = sx·R·e1 纯净，列2 含 shear 自由度）——
+/// Gram-Schmidt 列分解（css-transforms-1 §13.2 #decomposing-a-2d-matrix +
+/// Chromium/Skia 4×4 分解的 2D 投影，skew = 列2 投影/正交分量）。k38402：旧实现
+/// 把「残差恒等」当分解守卫，含 shear/非均匀 scale 的对（WPT
+/// transform-interpolation-005 `matrix(1,0,0,7)↔matrix(7,0,1,1)` 族）被拒离散
+/// 跳端点（126F）——shear 现作为独立分量参与 lerp（at(0.5) expected
+/// `matrix(4,0,2,4)`：c = lerp(sh_a,sh_b,t)·lerp(sy_a,sy_b,t) 三家对齐实证）。
+/// 非可逆（轴长 0）与秩退化（列2 ∥ 列1，shear 完全吸收）→ `None` 离散。
 #[allow(clippy::too_many_arguments)]
 fn lerp_matrix(
     aa: f64,
@@ -580,12 +584,14 @@ fn lerp_matrix(
     bf: f64,
     t: f64,
 ) -> Option<Tf> {
-    let (mut ar0x, mut ar0y, mut ar1x, mut ar1y) = (aa, ab, ac, ad);
     let (atx, aty) = (ae, af);
-    let (mut s0a, mut s1a) = (ar0x.hypot(ar0y), ar1x.hypot(ar1y));
+    let (btx, bty) = (be, bf);
+    // --- A 端分解：θ 从列1（(a,b)）读（shear 不污染列1），列2 去旋转后
+    // (sh·k, k) 形提 shear；flip 符号随 sx（列1）/sy（列2 去旋转 y 分量）自然携带。
+    let (mut s0a, mut s1a) = (aa.hypot(ab), ac.hypot(ad));
     // 行列式 < 0 → 镜像：翻转单位向量点积较小的轴（规范 flip 步骤）。
-    if ar0x * ar1y - ar0y * ar1x < 0.0 {
-        if ar0x < ar1y {
+    if aa * ad - ab * ac < 0.0 {
+        if aa < ad {
             s0a = -s0a;
         } else {
             s1a = -s1a;
@@ -594,22 +600,21 @@ fn lerp_matrix(
     if s0a == 0.0 || s1a == 0.0 {
         return None;
     }
-    ar0x /= s0a;
-    ar0y /= s0a;
-    ar1x /= s1a;
-    ar1y /= s1a;
-    let mut angle_a = ar0y.atan2(ar0x);
-    let (am11, am12, am21, am22) = unrotate_rows(ar0x, ar0y, ar1x, ar1y, &mut angle_a);
-    // 残差恒等守卫：shear 耦合使残差偏离恒等（分解不可逆）→ 离散。
-    if (am11 - 1.0).abs() > 1e-9 || am12.abs() > 1e-9 || am21.abs() > 1e-9 || (am22 - 1.0).abs() > 1e-9 {
+    let mut angle_a = (ab / s0a).atan2(aa / s0a).to_degrees();
+    let (cs_a, sn_a) = (angle_a.to_radians().cos(), angle_a.to_radians().sin());
+    // 列2 单位向量去旋转（R(−θ)）；flip 已把 det 归正 → y 分量 > 0。
+    let (c2ax, c2ay) = (ac / s1a, ad / s1a);
+    let a2x = cs_a * c2ax + sn_a * c2ay;
+    let a2y = -sn_a * c2ax + cs_a * c2ay;
+    if a2y.abs() < 1e-12 {
         return None;
     }
+    let sh_a = a2x / a2y;
+    let sy_a = s1a * a2y;
 
-    let (mut br0x, mut br0y, mut br1x, mut br1y) = (ba, bb, bc, bd);
-    let (btx, bty) = (be, bf);
-    let (mut s0b, mut s1b) = (br0x.hypot(br0y), br1x.hypot(br1y));
-    if br0x * br1y - br0y * br1x < 0.0 {
-        if br0x < br1y {
+    let (mut s0b, mut s1b) = (ba.hypot(bb), bc.hypot(bd));
+    if ba * bd - bb * bc < 0.0 {
+        if ba < bd {
             s0b = -s0b;
         } else {
             s1b = -s1b;
@@ -618,21 +623,23 @@ fn lerp_matrix(
     if s0b == 0.0 || s1b == 0.0 {
         return None;
     }
-    br0x /= s0b;
-    br0y /= s0b;
-    br1x /= s1b;
-    br1y /= s1b;
-    let mut angle_b = br0y.atan2(br0x);
-    let (bm11, bm12, bm21, bm22) = unrotate_rows(br0x, br0y, br1x, br1y, &mut angle_b);
-    if (bm11 - 1.0).abs() > 1e-9 || bm12.abs() > 1e-9 || bm21.abs() > 1e-9 || (bm22 - 1.0).abs() > 1e-9 {
+    let mut angle_b = (bb / s0b).atan2(ba / s0b).to_degrees();
+    let (cs_b, sn_b) = (angle_b.to_radians().cos(), angle_b.to_radians().sin());
+    let (c2bx, c2by) = (bc / s1b, bd / s1b);
+    let b2x = cs_b * c2bx + sn_b * c2by;
+    let b2y = -sn_b * c2bx + cs_b * c2by;
+    if b2y.abs() < 1e-12 {
         return None;
     }
+    let sh_b = b2x / b2y;
+    let sy_b = s1b * b2y;
 
-    // 插值预处理（规范）：x/y 轴交叉翻转 → 转为未翻转旋转；0° 归一为 360° 后
-    // 走最短路径。
-    if (s0a < 0.0 && s1b < 0.0) || (s1a < 0.0 && s0b < 0.0) {
-        s0a = -s0a;
-        s1a = -s1a;
+    // 插值预处理（规范）：x/y 轴交叉翻转 → 双端 scale 取负 + 角度 ±180° 补偿
+    //（R(θ±180)·S(−sx,−sy)·Shear(sh) ≡ R(θ)·S(sx,sy)·Shear(sh)，sh 不动）。
+    let (mut sx_a, mut sy_a) = (s0a, sy_a);
+    if (sx_a < 0.0 && sy_b < 0.0) || (sy_a < 0.0 && s0b < 0.0) {
+        sx_a = -sx_a;
+        sy_a = -sy_a;
         angle_a += if angle_a < 0.0 { 180.0 } else { -180.0 };
     }
     if angle_a == 0.0 {
@@ -649,18 +656,20 @@ fn lerp_matrix(
         }
     }
 
-    // 各分量线性插值（残差恒等守卫下 m11..m22 恒为 (1,0,0,1)，重组退化为
-    // R(angle)·diag(s0, s1)）。
-    let s0 = crate::animation::lerp(s0a, s0b, t);
-    let s1 = crate::animation::lerp(s1a, s1b, t);
+    // 各分量线性插值：sx/sy/sh/θ/tx/ty（css-transforms-1
+    // #interpolation-of-decomposed-2d-matrix-values：分量逐一 lerp）。
+    let sx = crate::animation::lerp(sx_a, s0b, t);
+    let sy = crate::animation::lerp(sy_a, sy_b, t);
+    let sh = crate::animation::lerp(sh_a, sh_b, t);
     let angle = crate::animation::lerp(angle_a, angle_b, t);
     let tx = crate::animation::lerp(atx, btx, t);
     let ty = crate::animation::lerp(aty, bty, t);
 
-    // 重组（#recomposing-to-a-2d-matrix）：线性部分 = M·R(angle)·S（规范 post-multiply
-    // 语义；残差恒等守卫下 M = I，即 R(angle)·diag(s0, s1)），平移列 = M·t = t
-    //（R/S post-multiply 不触碰平移列）。|sin|<1e-9 吸收 360°/0° 三角函数舍入尾差，
-    // 避免序列化出现 1e-16 级噪声（渲染不可见，仅数值整洁）。
+    // 重组（R(θ)·Shear(sh)·S(sx, sy)，列主序）：列1 = sx·(cs, sn) 纯净；
+    // 列2 = sy·(sh·cs − sn, sh·sn + cs)。sh = 0 严格退化为 R(θ)·diag(sx, sy)
+    //（与旧残差恒等实现逐位同形，纯 rotate/scale/translate 对零漂移）。
+    // |sin|<1e-9 吸收 360°/0° 三角函数舍入尾差，避免序列化出现 1e-16 级噪声
+    //（渲染不可见，仅数值整洁）。
     let rad = angle.to_radians();
     let (cs, sn) = {
         let (c, s) = (rad.cos(), rad.sin());
@@ -669,29 +678,11 @@ fn lerp_matrix(
             if s.abs() < 1e-9 { 0.0 } else { s },
         )
     };
-    let a = cs * s0;
-    let b = sn * s0;
-    let c = -sn * s1;
-    let d = cs * s1;
+    let a = cs * sx;
+    let b = sn * sx;
+    let c = sy * (sh * cs - sn);
+    let d = sy * (sh * sn + cs);
     Some(Tf::Matrix(a, b, c, d, tx, ty))
-}
-
-/// 去旋转：按 -angle 旋转行对（规范 unrotate 步骤），返回残差 (m11, m12, m21, m22)，
-/// 并把 angle 转为度。angle 为 0 时残差 = 当前行对（规范 if(angle) 跳过）。
-fn unrotate_rows(r0x: f64, r0y: f64, r1x: f64, r1y: f64, angle: &mut f64) -> (f64, f64, f64, f64) {
-    if *angle != 0.0 {
-        let sn = -r0y;
-        let cs = r0x;
-        let (m11, m12, m21, m22) = (r0x, r0y, r1x, r1y);
-        let n0x = cs * m11 + sn * m21;
-        let n0y = cs * m12 + sn * m22;
-        let n1x = -sn * m11 + cs * m21;
-        let n1y = -sn * m12 + cs * m22;
-        *angle = angle.to_degrees();
-        (n0x, n0y, n1x, n1y)
-    } else {
-        (r0x, r0y, r1x, r1y)
-    }
 }
 
 #[cfg(test)]
@@ -812,14 +803,39 @@ mod tests {
 
     #[test]
     fn test_endpoints_round_trip() {
-        // rotate(30°)·scale(1.5,2)·translate(15,25) 组合（残差恒等）：端点插值
-        // 序列化后与原值同语义（format_num 三位小数舍入内）。
+        // rotate(30°)·scale(1.5,2)·translate(15,25) 组合：端点插值序列化后与
+        // 原值同语义（format_num 三位小数舍入内）。
         let from = "matrix(1.299038105676658,0.75,-1,1.7320508075688774,-5.514428414850132,54.551270189221935)";
         let to = "matrix(2,0,0,2,0,0)";
         assert_eq!(interp(from, to, 0.0).unwrap(), normalize(from));
         assert_eq!(interp(from, to, 1.0).unwrap(), normalize(to));
-        // 含 shear 的矩阵（列非正交，分解不可逆）→ 离散，端点语义不被破坏。
-        assert_eq!(interp("matrix(1,0.5,0,1,0,0)", "matrix(2,0,0,2,0,0)", 0.5), None);
+        // k38402：含 shear 的矩阵（列非正交）→ R(θ)·Shear·S 分解线性插值，
+        // 不再离散跳端点（css-transforms-1 §13.2 Gram-Schmidt 列分解）。
+        assert_eq!(
+            interp("matrix(1,0.5,0,1,0,0)", "matrix(2,0,0,2,0,0)", 0.5),
+            Some("matrix(1.51731, 0.358189, 0.0196232, 1.49162, 0, 0)".to_string())
+        );
+    }
+
+    #[test]
+    fn test_matrix_shear_lerp_wpt_005() {
+        // k38402 钉测：css-transforms interpolation 005 页 Chromium aligned 数值。
+        // `matrix(1,0,0,7)↔matrix(7,0,1,1)` at(0.5)：c = lerp(sh)·lerp(sy) = 0.5·4，
+        // 旧残差守卫离散跳端点（got from/to）。
+        assert_eq!(
+            interp("matrix(1,0,0,7,0,0)", "matrix(7,0,1,1,0,0)", 0.5),
+            Some("matrix(4, 0, 2, 4, 0, 0)".to_string())
+        );
+        // at(-1) 外域线性外推不钳。
+        assert_eq!(
+            interp("matrix(1,0,0,7,0,0)", "matrix(7,0,1,1,0,0)", -1.0),
+            Some("matrix(-5, 0, -13, 13, 0, 0)".to_string())
+        );
+        // none 端点展开恒等列表后同走 lerp_matrix（组 4 形）。
+        assert_eq!(
+            interp("none", "matrix(7,0,2,2,6,0)", 0.25),
+            Some("matrix(2.5, 0, 0.3125, 1.25, 1.5, 0)".to_string())
+        );
     }
 
     /// 端点经插值序列化后与原值同语义（规范化空白）。
