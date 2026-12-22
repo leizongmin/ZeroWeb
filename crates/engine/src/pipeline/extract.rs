@@ -1687,33 +1687,121 @@ pub fn extract_used_font_families(css: &str) -> UsedFontFamilies {
     out
 }
 
-/// 文档是否含加载后出现字体使用的动态来源（`<script>` 元素或任一元素的 `style` 属性）。
+/// 文档是否含加载后字体使用的动态来源（脚本里实际出现字体 API 调用）。
 ///
-/// 使用即取门禁族维度的启用前提：两者皆无时，「CSS 文本静态提取的族名集合」才可信。
-/// 有脚本或内联样式属性时，页面可在加载后经 `el.style.fontFamily`、canvas `ctx.font`、
-/// 动态注入节点等途径引用任何已声明 face，静态提取不可见——族维度跳过整体停用；
-/// unicode-range 维度不受影响（其文本侧 [`extract_html_text`] 已含脚本字面量近似）。
+/// 使用即取门禁族维度的启用前提：静态 CSS（外链样式表 + inline `<style>` +
+/// `extract_html_style_text` 收集的 `style` 属性）提取的族名集合才可信。脚本仅含
+/// 业务逻辑、不触碰字体 API 时静态提取仍有效——现代页普遍有脚本，仅凭存在
+/// `<script>` 停用族维度会让 CJK 分片子集字体全量抓取。内联脚本文本出现
+/// `fontFamily` / `@font-face` / `FontFace` / `document.fonts` / `style.font` /
+/// `setProperty` / `ctx.font` 等字体 API 时判为动态来源（静态不可见，族维度停用）。
+/// 外部脚本内容静态不可见，此判定不覆盖经外链脚本注入字体引用的页面（`// FIXME:`
+/// 渲染触发懒抓取后续补齐）；静态 `style` 属性已纳入族名提取，不构成动态来源。
+/// unicode-range 维度不受影响（其文本侧 [`extract_html_text`] 取渲染文本）。
 pub fn html_has_dynamic_font_sources(html: &str) -> bool {
     let doc = zero_dom::parse_html(html);
-    if !doc.get_elements_by_tag_name("script").is_empty() {
-        return true;
-    }
-    doc.get_elements_by_tag_name_ns(None, "*")
+    doc.get_elements_by_tag_name("script").into_iter().any(|script_id| {
+        let Some(text) = doc.text_content(script_id) else {
+            return false;
+        };
+        let lower = text.to_ascii_lowercase();
+        [
+            "fontfamily",
+            "font-face",
+            "fontface",
+            "document.fonts",
+            "setproperty",
+            ".font=",
+            ".font =",
+            "ctx.font",
+            "context.font",
+        ]
         .iter()
-        .any(|&elem| doc.get_attribute(elem, "style").is_some())
+        .any(|needle| lower.contains(needle))
+    })
 }
 
-/// 提取 HTML 文档全部文本（`Node::textContent` 递归语义：含 `<script>`/`<style>`/注释文本）。
+/// 元素 inline `style` 是否声明 `display: none`（按 `;` 分声明做字面判定；CSS 转义或
+/// 注释包裹的写法不识别——方向保守：漏判隐藏只是多收文本，不丢可见文本）。
+fn inline_style_hides_element(style: &str) -> bool {
+    style.split(';').any(|declaration| {
+        let Some((property, value)) = declaration.split_once(':') else {
+            return false;
+        };
+        if !property.trim().eq_ignore_ascii_case("display") {
+            return false;
+        }
+        let value = value.trim();
+        let value = value
+            .strip_suffix("!important")
+            .or_else(|| value.strip_suffix("!IMPORTANT"))
+            .unwrap_or(value)
+            .trim();
+        value.eq_ignore_ascii_case("none")
+    })
+}
+
+/// 提取 HTML 文档的**可见文本**（跳过不参与页面渲染的节点）。
 ///
 /// 使用即取字体抓取门禁的「文本」侧输入：unicode-range 把 face 限制到码点区间
 /// （CSS Fonts Level 4 §4，https://drafts.csswg.org/css-fonts-4/#unicode-range-desc），
-/// 文本无任一码点落入区间的子集永不参与匹配。取全文而非渲染文本属**保守过近似**：
-/// display:none 文本、脚本字符串字面量（动态注入内容最常见来源）一并纳入命中判定，
-/// 换取「静态文本命中 ⇒ 动态同文字体可用」的下界保证——本切片无渲染触发的懒抓取
-/// 路径（后续切片），漏抓方向必须封死。
+/// 文本无任一码点落入区间的子集永不参与匹配。
+///
+/// 只收渲染可见文本：`<script>`/`<style>`/`<noscript>`/`<template>`/`<title>` 的内容、
+/// 注释与 `hidden`/`display:none` 子树不参与页面文本渲染，不计入命中——现代页的内联脚本
+/// 常含大量文案/词典/模板字符串，纳入会把 unicode-range 分片字体全量拉下。动态插入的
+/// 新文本本切片无渲染触发懒抓取路径（`// FIXME:` 后续切片补），取舍见提交说明。
 pub fn extract_html_text(html: &str) -> String {
+    fn collect(doc: &zero_dom::Document, node: zero_dom::NodeId, out: &mut String) {
+        let Some(data) = doc.get(node) else {
+            return;
+        };
+        match &data.kind {
+            zero_dom::NodeKind::Text(text) => out.push_str(&text.content),
+            zero_dom::NodeKind::Comment(_)
+            | zero_dom::NodeKind::ProcessingInstruction(_)
+            | zero_dom::NodeKind::DocumentType(_) => {}
+            zero_dom::NodeKind::Element(elem) => {
+                let tag = elem.local_name();
+                // https://html.spec.whatwg.org/multipage/rendering.html#the-page
+                // 渲染无关/不渲染元素（脚本、样式、模板、noscript 回退、文档标题）整棵跳过。
+                if tag.eq_ignore_ascii_case("script")
+                    || tag.eq_ignore_ascii_case("style")
+                    || tag.eq_ignore_ascii_case("noscript")
+                    || tag.eq_ignore_ascii_case("template")
+                    || tag.eq_ignore_ascii_case("title")
+                {
+                    return;
+                }
+                // https://html.spec.whatwg.org/multipage/interaction.html#the-hidden-attribute
+                if elem.has_attribute("hidden") {
+                    return;
+                }
+                // https://drafts.csswg.org/css-display/#the-display-properties
+                if elem
+                    .get_attribute("style")
+                    .is_some_and(|style| inline_style_hides_element(&style))
+                {
+                    return;
+                }
+                for &child in &data.children {
+                    collect(doc, child, out);
+                }
+            }
+            zero_dom::NodeKind::Document(_)
+            | zero_dom::NodeKind::DocumentFragment
+            | zero_dom::NodeKind::ShadowRoot(_) => {
+                for &child in &data.children {
+                    collect(doc, child, out);
+                }
+            }
+        }
+    }
+
     let doc = zero_dom::parse_html(html);
-    doc.text_content(doc.root()).unwrap_or_default()
+    let mut out = String::new();
+    collect(&doc, doc.root(), &mut out);
+    out
 }
 
 /// 将 CSS feature settings 转为字体整形层输入。

@@ -65,7 +65,66 @@ pub(super) struct CompletedFetch {
     pub(super) net_request_id: String,
     pub(super) network_enabled: bool,
     pub(super) origin_url: String,
+    pub(super) resource_type: &'static str,
+    pub(super) protocol: String,
     pub(super) outcome: Result<zero_net::HttpResponse, zero_net::NetError>,
+}
+
+/// 每个 origin 最近一次网络事务协商出的真实协议——用于缓存命中/共享调度合并的
+/// 响应补齐 `protocol`（首个网络响应写入；无记录时回落 http/1.1）。
+static ORIGIN_PROTOCOLS: std::sync::LazyLock<Mutex<std::collections::HashMap<String, String>>> =
+    std::sync::LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+
+fn origin_key(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url).ok()?;
+    let host = parsed.host_str()?;
+    Some(format!(
+        "{}://{}:{}",
+        parsed.scheme(),
+        host,
+        parsed.port_or_known_default().unwrap_or(0)
+    ))
+}
+
+fn resolve_response_protocol(origin_url: &str, reported: &str) -> String {
+    let key = origin_key(origin_url);
+    let mut map = ORIGIN_PROTOCOLS.lock().unwrap_or_else(|e| e.into_inner());
+    if !reported.is_empty() && reported != "unknown" && reported != "cancelled" {
+        if let Some(key) = key {
+            map.insert(key, reported.to_string());
+        }
+        return reported.to_string();
+    }
+    if let Some(found) = key.and_then(|k| map.get(&k).cloned()) {
+        return found;
+    }
+    "http/1.1".to_string()
+}
+
+/// renderer 资源类型 hint → CDP `Network.*` 事件 `type` 字段。
+fn cdp_resource_type(resource_type: &str) -> &'static str {
+    match resource_type {
+        "document" => "Document",
+        "style" | "stylesheet" => "Stylesheet",
+        "script" => "Script",
+        "image" | "img" => "Image",
+        "font" => "Font",
+        "media" => "Media",
+        "prefetch" => "Prefetch",
+        _ => "Other",
+    }
+}
+
+/// 本地优先级 → CDP `request.initialPriority` 枚举。
+fn cdp_priority_name(priority: zero_net::FetchPriority) -> &'static str {
+    match priority {
+        zero_net::FetchPriority::CRITICAL => "VeryHigh",
+        zero_net::FetchPriority::HIGH => "High",
+        zero_net::FetchPriority::MEDIUM => "Medium",
+        zero_net::FetchPriority::LOW => "Low",
+        zero_net::FetchPriority::IDLE => "VeryLow",
+        _ => "Medium",
+    }
 }
 
 /// Page.addScriptToEvaluateOnNewDocument 登记的注入脚本。
@@ -495,7 +554,7 @@ fn submit_network_with_cache(
     request_headers: &[(String, String)],
     conditional_headers: Vec<(String, String)>,
     may_store: bool,
-) -> Result<zero_net::HttpResponse, zero_net::NetError> {
+) -> Result<(zero_net::HttpResponse, String), zero_net::NetError> {
     let mut network_headers = request_headers.to_vec();
     for (name, value) in conditional_headers {
         if !network_headers
@@ -506,7 +565,7 @@ fn submit_network_with_cache(
         }
     }
     let (priority, _) = zero_net::FetchPriority::from_fetch_headers(request_headers, url);
-    let (rx, _telemetry, _owns) = zero_net::PerOriginFetchScheduler::submit_shared_with_key_headers_and_telemetry(
+    let (rx, telemetry, _owns) = zero_net::PerOriginFetchScheduler::submit_shared_with_key_headers_and_telemetry(
         scheduler,
         url.to_string(),
         url.to_string(),
@@ -518,7 +577,13 @@ fn submit_network_with_cache(
         .recv()
         .map_err(|error| zero_net::NetError::Network(format!("fetch scheduler channel: {error}")))
         .and_then(|result| result.map_err(zero_net::NetError::Network));
-    finalize_network_response_with_cache(cache, url, request_headers, may_store, result)
+    // 调度器在回传结果后紧接着发送实际协商协议 telemetry；取不到时回落空串，
+    // 由 CDP 层决定显示（不伪造 http/1.1）。
+    let protocol = telemetry
+        .recv_timeout(std::time::Duration::from_millis(50))
+        .map(|t| t.protocol)
+        .unwrap_or_default();
+    finalize_network_response_with_cache(cache, url, request_headers, may_store, result).map(|resp| (resp, protocol))
 }
 
 #[cfg(not(test))]
@@ -674,7 +739,8 @@ impl HeadlessSession {
             IpcMessageKind::FetchObserved(params) => {
                 if self.network_enabled {
                     let frame_id = self.active_frame_id().unwrap_or_default();
-                    let request_id = format!("zw-net-{}", params.seq);
+                    // 独立前缀避免与 proxy_fetch 的 zw-net-N 序号空间冲突。
+                    let request_id = format!("zw-obs-{}", params.seq);
                     let document_url = self
                         .shell
                         .active_tab()
@@ -730,7 +796,7 @@ impl HeadlessSession {
                                     "fromServiceWorker": false,
                                     "fromPrefetchCache": false,
                                     "encodedDataLength": 0,
-                                    "protocol": "http/1.1",
+                                    "protocol": resolve_response_protocol(&params.url, ""),
                                 },
                                 "timestamp": now(),
                             }),
@@ -831,7 +897,7 @@ impl HeadlessSession {
         let mut headers = params.headers;
         // 资源面（document/子资源）来自 renderer 显式 `x-zero-resource-type`，缺失时
         // 按 URL 推断——file:// 范围策略按面分级（见下方 file:// 臂）。
-        let (_, resource_type) = zero_net::FetchPriority::from_fetch_headers(&headers, &params.url);
+        let (priority, resource_type) = zero_net::FetchPriority::from_fetch_headers(&headers, &params.url);
         // Renderer routing hints are browser-internal metadata, never origin request headers.
         headers.retain(|(name, _)| !name.to_ascii_lowercase().starts_with("x-zero-"));
         if let Some(parsed) = &parsed_url {
@@ -850,8 +916,11 @@ impl HeadlessSession {
             headers.push(("User-Agent".to_string(), ua.clone()));
         }
 
-        // Network 事件源（Network.enable 门控）：requestWillBeSent
-        let net_request_id = format!("zw-net-{}", self.next_request_id);
+        // Network 事件源（Network.enable 门控）：requestWillBeSent。requestId 每次
+        // 自增唯一（此前忘记递增导致大量请求共用一个 id，CDP 时间线按 id 合并）。
+        let net_seq = self.next_request_id;
+        self.next_request_id = self.next_request_id.wrapping_add(1).max(1);
+        let net_request_id = format!("zw-net-{net_seq}");
         let frame_id = self.active_frame_id();
         if self.network_enabled {
             let request_headers: serde_json::Map<String, Value> = headers
@@ -879,13 +948,13 @@ impl HeadlessSession {
                         "method": params.method,
                         "headers": request_headers,
                         "mixedContentType": "none",
-                        "initialPriority": "High",
+                        "initialPriority": cdp_priority_name(priority),
                         "referrerPolicy": "strict-origin-when-cross-origin",
                     },
                     "timestamp": wall_time,
                     "wallTime": wall_time,
                     "initiator": { "type": "other" },
-                    "type": "Document",
+                    "type": cdp_resource_type(resource_type),
                 }),
             ));
         }
@@ -937,6 +1006,8 @@ impl HeadlessSession {
                     net_request_id,
                     network_enabled,
                     origin_url: params.url,
+                    resource_type,
+                    protocol: String::new(),
                     outcome,
                 })?;
                 return Ok(());
@@ -947,6 +1018,8 @@ impl HeadlessSession {
                 net_request_id,
                 network_enabled,
                 origin_url: params.url,
+                resource_type,
+                protocol: String::new(),
                 outcome,
             })?;
             return Ok(());
@@ -965,7 +1038,7 @@ impl HeadlessSession {
         let spawn = std::thread::Builder::new()
             .name("headless-fetch".into())
             .spawn(move || {
-                let outcome = if via_scheduler {
+                let (outcome, protocol) = if via_scheduler {
                     // T25：GET 无 body 请求接入进程级共享 HTTP 缓存（与 GUI 路径
                     // ResourceLoader::submit/submit_network 同构，webview/fetch_proxy/
                     // net_pool/headless 共用同一份）——此前 headless 代理 fetch 零缓存
@@ -988,9 +1061,9 @@ impl HeadlessSession {
                             .expect("headless HTTP cache lock")
                             .lookup(&job_url, &job_headers)
                     };
-                    match lookup {
+                    let submitted: Result<(zero_net::HttpResponse, String), zero_net::NetError> = match lookup {
                         zero_net::CacheLookup::Hit(cached) if !request_no_cache => {
-                            Ok(cached_response_into_http_response(cached))
+                            Ok((cached_response_into_http_response(cached), String::new()))
                         }
                         zero_net::CacheLookup::Hit(_) => {
                             // 请求侧 no-cache：新鲜命中也须再验证后方可复用。
@@ -1020,6 +1093,10 @@ impl HeadlessSession {
                         zero_net::CacheLookup::Miss => {
                             submit_network_with_cache(&cache, &scheduler, &job_url, &job_headers, Vec::new(), may_store)
                         }
+                    };
+                    match submitted {
+                        Ok((response, protocol)) => (Ok(response), protocol),
+                        Err(error) => (Err(error), String::new()),
                     }
                 } else {
                     let outcome = http.send(HttpRequest {
@@ -1032,13 +1109,15 @@ impl HeadlessSession {
                     // RFC 9111 §4.4：非安全方法成功响应失效目标 URI（含同源
                     // Location/Content-Location），防止后续 GET 复用陈旧条目。
                     invalidate_after_unsafe_response(&zero_net::shared_http_cache(), &job_method, &job_url, &outcome);
-                    outcome
+                    (outcome, String::new())
                 };
                 let _ = outcome_tx.send(CompletedFetch {
                     request_id,
                     net_request_id: net_request_id_clone,
                     network_enabled,
                     origin_url: job_url,
+                    resource_type,
+                    protocol,
                     outcome,
                 });
             });
@@ -1059,6 +1138,8 @@ impl HeadlessSession {
                 net_request_id,
                 network_enabled,
                 origin_url: params.url,
+                resource_type,
+                protocol: String::new(),
                 outcome,
             })?;
         }
@@ -1086,8 +1167,11 @@ impl HeadlessSession {
             net_request_id,
             network_enabled,
             origin_url,
+            resource_type,
+            protocol,
             outcome,
         } = completion;
+        let protocol = resolve_response_protocol(&origin_url, &protocol);
         // document 面 fetch 收口：锚定最近服务文档（redirect 后以最终 response.url
         // 为准）。与 GUI fetch_proxy drain 的 document-response 钩子同款。
         let served_document = self.doc_fetch_inflight.remove(&request_id);
@@ -1128,18 +1212,29 @@ impl HeadlessSession {
                         .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
                         .map(|(_, v)| v.clone())
                         .unwrap_or_default();
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs_f64();
                     self.pending_network_events.push((
                         "Network.responseReceived".to_string(),
                         serde_json::json!({
                             "requestId": net_request_id,
                             "frameId": frame_id,
+                            "type": cdp_resource_type(resource_type),
                             "response": {
                                 "url": response.url,
                                 "status": response.status_code,
                                 "statusText": "",
                                 "headers": response_headers,
                                 "mimeType": mime_type,
+                                "protocol": protocol,
+                                "fromDiskCache": false,
+                                "fromServiceWorker": false,
+                                "fromPrefetchCache": false,
+                                "encodedDataLength": response.body.len(),
                             },
+                            "timestamp": now,
                         }),
                     ));
                     // S17：dataReceived（body 一次性到达语义——proxy_fetch 同步取回完整
@@ -1159,11 +1254,19 @@ impl HeadlessSession {
                     ));
                     self.pending_network_events.push((
                         "Network.loadingFinished".to_string(),
-                        serde_json::json!({ "requestId": net_request_id }),
+                        serde_json::json!({
+                            "requestId": net_request_id,
+                            "timestamp": now,
+                            "encodedDataLength": response.body.len(),
+                        }),
                     ));
                 }
+                // 实际协商协议经内部响应头回传 renderer（ipc_fetch 提取给 Resource
+                // Timing 元数据后丢弃，不进入页面可见响应头）。
+                let mut wire_headers = response.headers;
+                wire_headers.push(("x-zero-protocol".to_string(), protocol));
                 self.renderer
-                    .send_fetch_response(request_id, response.status_code, response.headers, response.body)
+                    .send_fetch_response(request_id, response.status_code, wire_headers, response.body)
             }
             Err(error) => {
                 if network_enabled {
@@ -1171,6 +1274,7 @@ impl HeadlessSession {
                         "Network.loadingFailed".to_string(),
                         serde_json::json!({
                             "requestId": net_request_id,
+                            "type": cdp_resource_type(resource_type),
                             "errorText": error.to_string(),
                             "canceled": false,
                         }),
@@ -2104,6 +2208,31 @@ mod tests {
                 zero_net::CacheLookup::Miss
             ),
             "safe methods and error responses must not invalidate"
+        );
+    }
+
+    #[test]
+    fn cdp_helpers_map_resource_types_and_priorities() {
+        assert_eq!(cdp_resource_type("document"), "Document");
+        assert_eq!(cdp_resource_type("style"), "Stylesheet");
+        assert_eq!(cdp_resource_type("script"), "Script");
+        assert_eq!(cdp_resource_type("image"), "Image");
+        assert_eq!(cdp_resource_type("font"), "Font");
+        assert_eq!(cdp_resource_type("media"), "Media");
+        assert_eq!(cdp_resource_type("other"), "Other");
+        assert_eq!(cdp_priority_name(zero_net::FetchPriority::CRITICAL), "VeryHigh");
+        assert_eq!(cdp_priority_name(zero_net::FetchPriority::MEDIUM), "Medium");
+        assert_eq!(cdp_priority_name(zero_net::FetchPriority::IDLE), "VeryLow");
+    }
+
+    #[test]
+    fn origin_protocol_cache_backfills_missing_protocol() {
+        let url = "https://protocol-cache.example/a.js";
+        assert_eq!(resolve_response_protocol(url, "h2"), "h2");
+        assert_eq!(resolve_response_protocol(url, ""), "h2");
+        assert_eq!(
+            resolve_response_protocol("https://unknown-origin.example/x", ""),
+            "http/1.1"
         );
     }
 }

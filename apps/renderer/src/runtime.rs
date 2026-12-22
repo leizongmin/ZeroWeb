@@ -210,6 +210,72 @@ impl FramePublishState {
     }
 }
 
+fn epoch_ms_now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+        * 1000.0
+}
+
+/// 当前文档的 Navigation Timing 采集状态（epoch 毫秒，发射时由 shim 换算为相对值）。
+#[derive(Default)]
+struct NavigationTimingState {
+    nav_start_epoch_ms: f64,
+    fetch_start_epoch_ms: f64,
+    response_start_epoch_ms: f64,
+    response_end_epoch_ms: f64,
+    dom_loading_epoch_ms: f64,
+    dom_interactive_epoch_ms: f64,
+    dcl_event_epoch_ms: f64,
+    dom_complete_epoch_ms: f64,
+    load_event_start_epoch_ms: f64,
+    load_event_end_epoch_ms: f64,
+    protocol: String,
+    encoded_body_size: u64,
+    decoded_body_size: u64,
+    status: u16,
+}
+
+impl NavigationTimingState {
+    fn begin(now: f64) -> Self {
+        Self {
+            nav_start_epoch_ms: now,
+            fetch_start_epoch_ms: now,
+            dom_loading_epoch_ms: now,
+            ..Default::default()
+        }
+    }
+
+    fn js_update(&self) -> String {
+        let values = serde_json::json!({
+            "navigationStart": self.nav_start_epoch_ms,
+            "fetchStart": self.fetch_start_epoch_ms,
+            "domainLookupStart": self.fetch_start_epoch_ms,
+            "domainLookupEnd": self.fetch_start_epoch_ms,
+            "connectStart": self.fetch_start_epoch_ms,
+            "connectEnd": self.fetch_start_epoch_ms,
+            "secureConnectionStart": 0.0,
+            "requestStart": self.fetch_start_epoch_ms,
+            "responseStart": self.response_start_epoch_ms,
+            "responseEnd": self.response_end_epoch_ms,
+            "domLoading": self.dom_loading_epoch_ms,
+            "domInteractive": self.dom_interactive_epoch_ms,
+            "domContentLoadedEventStart": self.dcl_event_epoch_ms,
+            "domContentLoadedEventEnd": self.dcl_event_epoch_ms,
+            "domComplete": self.dom_complete_epoch_ms,
+            "loadEventStart": self.load_event_start_epoch_ms,
+            "loadEventEnd": self.load_event_end_epoch_ms,
+            "protocol": self.protocol,
+            "transferSize": self.encoded_body_size,
+            "encodedBodySize": self.encoded_body_size,
+            "decodedBodySize": self.decoded_body_size,
+            "responseStatus": self.status,
+        });
+        format!("try{{if(globalThis.__zwPerfSetNavigationTiming)__zwPerfSetNavigationTiming({values})}}catch(_e){{}};")
+    }
+}
+
 /// 进行中的分阶段页面加载（异步 tick，不阻塞 IPC 消息循环）。
 struct PendingLoad {
     load: AsyncPageLoad,
@@ -219,6 +285,9 @@ struct PendingLoad {
     emit_load_complete: bool,
     /// DCL 里程碑（样式应用、图片/字体未齐）是否已上报——每次加载至多一次。
     dcl_sent: bool,
+    /// 协议层 NavigationCommitted/LoadComplete 是否已上报（lazy 图片/字体继续
+    /// 加载时不重复上报，避免 load 事件无限推迟或重复）。
+    load_complete_emitted: bool,
 }
 
 /// M2-S1b（compositor-animation-continuity）：renderer 侧合成动画导出状态——
@@ -524,6 +593,9 @@ pub(crate) struct RendererRuntime {
     last_published_title: Option<String>,
     /// 事务内发布是否允许补抓图片资源。
     pending_frame_network_fetch: bool,
+    /// 焦点变化触发的整页重绘待办：先处理已排队的输入（mouseup/click），队列空闲
+    /// 或导航重置时再处理（对齐主流浏览器不在 mousedown 里同步整页重排/重绘阻塞点击）。
+    pending_focus_repaint: bool,
     /// 导航历史栈。
     history: Vec<String>,
     /// 当前历史索引。
@@ -587,6 +659,8 @@ pub(crate) struct RendererRuntime {
     pre_document_scripts: Vec<String>,
     /// 进行中的非阻塞 IPC fetch（request_id → Receiver 完成端）。
     inflight_fetches: InflightIpcFetches,
+    /// 当前文档 Navigation Timing 采集状态。
+    nav_timing: Option<NavigationTimingState>,
     /// K1（T98）：持久化图片批量取回状态——publish 的 resolve 非阻塞收取已到达
     /// 缺图响应，其余由主循环 tick 收齐后触发重发布（渐进 pop-in）；导航复位。
     image_batch: crate::ipc_image_batch::ImageBatchState,
@@ -871,6 +945,7 @@ impl RendererRuntime {
             pending_frame_title: None,
             last_published_title: None,
             pending_frame_network_fetch: false,
+            pending_focus_repaint: false,
             history: Vec::new(),
             history_index: 0,
             deferred_inbound: VecDeque::new(),
@@ -900,6 +975,7 @@ impl RendererRuntime {
             last_mutation_drain: None,
             pre_document_scripts: Vec::new(),
             inflight_fetches: InflightIpcFetches::new(),
+            nav_timing: None,
             image_batch: crate::ipc_image_batch::ImageBatchState::default(),
             stub_network: false,
             stub_fetch_responses: HashMap::new(),
@@ -1144,6 +1220,29 @@ impl RendererRuntime {
             );
             // t8o：收尾里程碑已派发——其后 load 完成的迟到事件走 drain 点立即派发。
             self.page_load_finish_dispatched = true;
+            let now = epoch_ms_now();
+            self.mark_navigation_milestone("domInteractive", now);
+            self.mark_navigation_milestone("domComplete", now);
+            self.flush_navigation_timing();
+            // 脚本阶段收尾与 finish_page_load 的 window load 对齐发协议 LoadComplete，
+            // 不再让图片/字体等后续资源增长把 load 事件无限推迟（lazy/字体仍后台加载）。
+            let pending_url = self.pending_load.as_mut().and_then(|pending| {
+                if pending.emit_load_complete && !pending.load_complete_emitted {
+                    pending.load_complete_emitted = true;
+                    Some(pending.page_url.clone())
+                } else {
+                    None
+                }
+            });
+            if let Some(page_url) = pending_url {
+                self.send_regular(IpcMessageKind::NavigationCommitted(NavigationCommittedParams {
+                    url: page_url.clone(),
+                    navigation_epoch: self.navigation_epoch,
+                }))?;
+                self.send_regular(IpcMessageKind::LoadComplete)?;
+                self.reclaim_sched.arm(std::time::Instant::now());
+                tracing::info!("页面渲染完成: {page_url}");
+            }
         }
         Ok(true)
     }
@@ -1159,7 +1258,8 @@ impl RendererRuntime {
             return Ok(());
         };
 
-        const SCRIPT_PREFETCH_PARALLEL: usize = 4;
+        // 与外链脚本同源连接数（每源 6）一致，减少大量外链脚本串行等待。
+        const SCRIPT_PREFETCH_PARALLEL: usize = 6;
         let _changed = if self.stub_network {
             let mut host = StubAsyncFetchHost::default();
             prefetch.tick(&mut host, SCRIPT_PREFETCH_PARALLEL)
@@ -1171,7 +1271,18 @@ impl RendererRuntime {
             prefetch.tick(&mut host, SCRIPT_PREFETCH_PARALLEL)
         };
 
-        if prefetch.is_active() {
+        // 预取可与样式表并行，但脚本执行必须等文档样式与首帧就绪（StyledPaint 之后），
+        // 且不能在文档仍在抓取阶段执行。预取先完成时保留缓存等门控打开。
+        let styles_ready = match self.pending_load.as_ref() {
+            Some(pending) => matches!(
+                pending.load.stage(),
+                zero_webview::PageLoadStage::StyledPaint
+                    | zero_webview::PageLoadStage::FetchingImages
+                    | zero_webview::PageLoadStage::Complete
+            ),
+            None => true,
+        };
+        if prefetch.is_active() || !styles_ready {
             self.pending_script_prefetch = Some(prefetch);
             return Ok(());
         }
@@ -2459,7 +2570,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         };
         if !self.javascript_enabled {
             // 失焦清除焦点环需要新帧（对照 focus_via_tab 先例）。
-            self.rerender_publish_webview()?;
+            self.schedule_focus_repaint();
             return Ok(());
         }
         let url = self.current_url.as_deref().unwrap_or("about:blank").to_string();
@@ -2491,8 +2602,21 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         }
         // 失焦清除焦点环需要新帧——不止页面回调改 DOM 时（对照 focus_via_tab 先例）。
         let _ = changed;
-        self.rerender_publish_webview()?;
+        self.schedule_focus_repaint();
         Ok(())
+    }
+
+    /// 标记焦点环/失焦重绘待办（下一轮空闲时执行，避免同步整页 reload 阻塞点击输入）。
+    fn schedule_focus_repaint(&mut self) {
+        self.pending_focus_repaint = true;
+    }
+
+    /// 处理挂起的焦点重绘；主循环仅在无待处理输入时调用。
+    fn flush_pending_focus_repaint(&mut self) -> Result<(), String> {
+        if !std::mem::take(&mut self.pending_focus_repaint) {
+            return Ok(());
+        }
+        self.rerender_publish_webview()
     }
 
     /// P1a change-on-blur：获焦——若 `selector` 是文本输入，建立 retained 值基线并派发 'focus'。
@@ -2510,7 +2634,9 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             // 焦点转移不改 DOM、不产生样式失效——不主动重发布则合成器沿用旧帧，
             // 点击聚焦的 UA 焦点环/插入 caret 不会出现（对照 focus_via_tab；HTML
             // https://html.spec.whatwg.org/multipage/interaction.html#focus-visible-heuristic）。
-            self.rerender_publish_webview()?;
+            // 重绘延后到输入队列空闲：mousedown 聚焦链接时同步 reload 整页会把
+            // 紧随其后的 mouseup/click 导航延迟到整页重排/重绘之后（大页秒级）。
+            self.schedule_focus_repaint();
         }
         if zero_engine::is_text_input(&self.cached_html, selector) {
             let val = self
@@ -2650,7 +2776,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             self.sync_webview_focus_owner();
             // 焦点转移不改 DOM、不产生样式失效——不主动重发布则合成器沿用旧帧，
             // UA 键盘焦点环不会出现（键盘焦点必须可见，HTML §6.6.1 焦点反馈）。
-            self.rerender_publish_webview()?;
+            self.schedule_focus_repaint();
         }
         Ok(())
     }
@@ -2728,6 +2854,81 @@ return JSON.stringify({{action:action,name:name,val:val}});\
                     tracing::warn!("Failed to publish redirected document URL: {error}");
                 }
             }
+        }
+        self.flush_resource_timings();
+    }
+
+    fn begin_navigation_timing(&mut self) {
+        let now = epoch_ms_now();
+        self.nav_timing = Some(NavigationTimingState::begin(now));
+        let _ = self.js_worker.submit_script_priority(&format!(
+            "try{{if(globalThis.__zwPerfResetForNavigation)__zwPerfResetForNavigation({now})}}catch(_e){{}};"
+        ));
+    }
+
+    fn mark_navigation_milestone(&mut self, field: &str, now: f64) {
+        let Some(state) = self.nav_timing.as_mut() else {
+            return;
+        };
+        match field {
+            "domInteractive" => {
+                state.dom_interactive_epoch_ms = now;
+                state.dcl_event_epoch_ms = now;
+            }
+            "domComplete" => {
+                state.dom_complete_epoch_ms = now;
+                state.load_event_start_epoch_ms = now;
+                state.load_event_end_epoch_ms = now;
+            }
+            _ => {}
+        }
+    }
+
+    fn flush_navigation_timing(&self) {
+        if let Some(state) = &self.nav_timing {
+            let _ = self.js_worker.submit_script_priority(&state.js_update());
+        }
+    }
+
+    fn flush_resource_timings(&mut self) {
+        let samples = self.inflight_fetches.take_resource_timings();
+        if samples.is_empty() {
+            return;
+        }
+        let mut script = String::new();
+        let mut nav_updated = false;
+        for sample in samples {
+            if sample.resource_type == "document" {
+                if let Some(state) = self.nav_timing.as_mut() {
+                    state.response_start_epoch_ms = sample.end_epoch_ms;
+                    state.response_end_epoch_ms = sample.end_epoch_ms;
+                    state.protocol = sample.protocol.clone();
+                    state.encoded_body_size = sample.encoded_body_size;
+                    state.decoded_body_size = sample.encoded_body_size;
+                    state.status = sample.status;
+                }
+                nav_updated = true;
+                continue;
+            }
+            let meta = serde_json::json!({
+                "nextHopProtocol": sample.protocol,
+                "encodedBodySize": sample.encoded_body_size,
+                "decodedBodySize": sample.encoded_body_size,
+                "transferSize": sample.encoded_body_size,
+                "responseStatus": sample.status,
+            });
+            let name = serde_json::to_string(&sample.url).unwrap_or_else(|_| "\"\"".into());
+            let initiator = serde_json::to_string(sample.initiator_type).unwrap_or_else(|_| "\"other\"".into());
+            script.push_str(&format!(
+                "try{{if(globalThis.__zwPerfRecordResource)__zwPerfRecordResource({name},{initiator},{},{},{meta})}}catch(_e){{}};",
+                sample.start_epoch_ms, sample.end_epoch_ms
+            ));
+        }
+        if !script.is_empty() {
+            let _ = self.js_worker.submit_script_priority(&script);
+        }
+        if nav_updated {
+            self.flush_navigation_timing();
         }
     }
 
@@ -3010,6 +3211,19 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         }
 
         let stage = pending.load.stage();
+        if pending.emit_load_complete && !pending.load_complete_emitted && pending.load.ready_for_load_event() {
+            pending.load_complete_emitted = true;
+            self.sync_cached_html_from_webview();
+            self.try_publish_progress(true)?;
+            let page_url = pending.page_url.clone();
+            self.send_regular(IpcMessageKind::NavigationCommitted(NavigationCommittedParams {
+                url: page_url.clone(),
+                navigation_epoch: self.navigation_epoch,
+            }))?;
+            self.send_regular(IpcMessageKind::LoadComplete)?;
+            self.reclaim_sched.arm(std::time::Instant::now());
+            tracing::info!("页面渲染完成: {page_url}");
+        }
         if publish_after {
             self.sync_cached_html_from_webview();
             tracing::info!(url = %pending.page_url, stage = ?stage, "progressive paint publish");
@@ -3017,12 +3231,14 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             self.try_publish_progress(false)?;
         }
 
-        // 脚本可在样式和首帧可用后执行；不能因与页面功能无关的图片/字体请求而延后。
+        // 页面脚本预取尽早启动：HTML 一到就与样式表并行抓取（预加载扫描器语义），
+        // 不再等 StyledPaint；实际执行仍等在 tick_script_prefetch 的样式/首帧门控。
         // https://html.spec.whatwg.org/multipage/parsing.html#the-end
         if pending.run_scripts_after
             && matches!(
                 stage,
-                zero_webview::PageLoadStage::StyledPaint
+                zero_webview::PageLoadStage::FetchingStylesheets
+                    | zero_webview::PageLoadStage::StyledPaint
                     | zero_webview::PageLoadStage::FetchingImages
                     | zero_webview::PageLoadStage::Complete
             )
@@ -3097,7 +3313,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
 
         self.sync_cached_html_from_webview();
         self.try_publish_progress(true)?;
-        if emit_complete {
+        if emit_complete && !pending.load_complete_emitted {
             self.send_regular(IpcMessageKind::NavigationCommitted(NavigationCommittedParams {
                 url: page_url.clone(),
                 navigation_epoch: self.navigation_epoch,
@@ -3118,7 +3334,10 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         Ok(())
     }
 
-    fn start_pending_load(&mut self, pending: PendingLoad) -> Result<(), String> {
+    fn start_pending_load(&mut self, mut pending: PendingLoad) -> Result<(), String> {
+        // renderer 自行编排：字体/图片等非关键资源等页面脚本预取/执行完成后再发起，
+        // 避免其占满同源连接而拖慢页面脚本（renderer 在 tick_pending_load 中显式触发）。
+        pending.load.set_defer_noncritical_fetches(true);
         self.pending_load = Some(pending);
         self.tick_pending_load()
     }
@@ -3526,6 +3745,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         // 未知 request_id 落主循环 dispatch 忽略臂）。
         self.image_batch.reset();
         self.js_worker.reset_document_state();
+        self.begin_navigation_timing();
         if push_history {
             self.push_history(&page_url);
         }
@@ -3549,6 +3769,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             run_scripts_after: true,
             emit_load_complete: send_complete,
             dcl_sent: false,
+            load_complete_emitted: false,
         })
     }
 
@@ -3573,6 +3794,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             run_scripts_after: false,
             emit_load_complete: false,
             dcl_sent: false,
+            load_complete_emitted: false,
         })?;
         self.send(IpcMessageKind::TitleChanged("加载失败".to_string()))
     }
@@ -3650,6 +3872,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         self.pending_frame_title = None;
         self.last_published_title = None;
         self.pending_frame_network_fetch = false;
+        self.pending_focus_repaint = false;
         self.pending_load = None;
         self.pending_script_prefetch = None;
         // 动态脚本队列随导航释放（同 run_staged_load：Sender 被 inflight_fetches.clear()
@@ -3662,6 +3885,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         self.image_batch.reset();
         let nav_i_reset = nav_trace_t0();
         self.js_worker.reset_document_state();
+        self.begin_navigation_timing();
         let nav_i_send = nav_trace_t0();
         self.push_history(&params.url);
         self.send_regular(IpcMessageKind::NavigationStarted(NavigationStartedParams {
@@ -3736,6 +3960,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
                 run_scripts_after: true,
                 emit_load_complete: true,
                 dcl_sent: false,
+                load_complete_emitted: false,
             });
             return r;
         }
@@ -3746,6 +3971,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             run_scripts_after: true,
             emit_load_complete: true,
             dcl_sent: false,
+            load_complete_emitted: false,
         })
     }
 
@@ -3845,6 +4071,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             .store(self.navigation_epoch, std::sync::atomic::Ordering::Relaxed);
         self.document_generation = self.document_generation.wrapping_add(1).max(1);
         self.last_published_title = None;
+        self.pending_focus_repaint = false;
         // P1a change-on-blur：加载新 HTML 清焦点状态。
         self.form_controls.clear();
         self.interaction.clear();
@@ -5002,7 +5229,20 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             // T36/H3 仪拍：recv 等待（含 16ms 空闲轮询）与派发分段时刻标。
             let nav_t_recv = nav_trace_t0();
             let mut nav_t_disp: Option<std::time::Instant> = None;
-            let recv_result = self.recv_next_or_timeout(LOAD_TICK_INTERVAL);
+            // 焦点重绘待办：先处理已排队的输入消息（mouseup/click 导航可先于重绘），
+            // 队列空闲时才做整页 reload（导航重置会清掉待办，避免重绘旧页）。
+            let recv_result = if self.pending_focus_repaint {
+                match self.recv_next_or_timeout(Duration::ZERO) {
+                    Ok(Some(cmd)) => Ok(Some(cmd)),
+                    Ok(None) => {
+                        self.flush_pending_focus_repaint()?;
+                        self.recv_next_or_timeout(LOAD_TICK_INTERVAL)
+                    }
+                    Err(e) => Err(e),
+                }
+            } else {
+                self.recv_next_or_timeout(LOAD_TICK_INTERVAL)
+            };
             // T104 G2：任到消息即活动沿（idle trim 静默重锚；含 inflight 换手臂）。
             if matches!(recv_result, Ok(Some(_))) {
                 idle_trim.note_activity();
@@ -5024,6 +5264,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
                 }
                 Ok(Some(DeferredCommand::Message(msg))) => {
                     if self.inflight_fetches.try_complete(&msg) {
+                        self.flush_resource_timings();
                         continue;
                     }
                     nav_t_disp = nav_trace_t0();

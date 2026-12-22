@@ -28,7 +28,7 @@ impl FetchPriority {
             "style" | "stylesheet" => Self::CRITICAL,
             "script" => Self::HIGH,
             "font" => Self::HIGH,
-            "image" | "img" => Self::MEDIUM,
+            "image" | "img" | "media" => Self::MEDIUM,
             "prefetch" => Self::LOW,
             "preconnect" | "dns-prefetch" => Self::IDLE,
             _ => Self::MEDIUM,
@@ -60,6 +60,7 @@ impl FetchPriority {
                     "script" => "script",
                     "font" => "font",
                     "image" | "img" => "image",
+                    "media" => "media",
                     "prefetch" => "prefetch",
                     _ => "other",
                 };
@@ -118,8 +119,20 @@ pub fn infer_resource_type_from_url(url: &str) -> &'static str {
         || lower.ends_with(".gif")
         || lower.ends_with(".webp")
         || lower.ends_with(".svg")
+        || lower.ends_with(".avif")
+        || lower.ends_with(".bmp")
+        || lower.ends_with(".ico")
     {
         "image"
+    } else if lower.ends_with(".mp4")
+        || lower.ends_with(".webm")
+        || lower.ends_with(".mp3")
+        || lower.ends_with(".ogg")
+        || lower.ends_with(".wav")
+        || lower.ends_with(".m4a")
+        || lower.ends_with(".m3u8")
+    {
+        "media"
     } else {
         "other"
     }
@@ -155,6 +168,16 @@ mod tests {
     }
 
     // ── R3384：infer_resource_type_from_url 测试加固 + fragment 修复回归 ──
+
+    #[test]
+    fn infer_resource_type_recognizes_media_and_avif() {
+        assert_eq!(infer_resource_type_from_url("https://x/a.AVIF"), "image");
+        assert_eq!(infer_resource_type_from_url("https://x/v.mp4?x=1"), "media");
+        let headers = vec![("X-Zero-Resource-Type".into(), "media".into())];
+        let (priority, rt) = FetchPriority::from_fetch_headers(&headers, "https://x/v");
+        assert_eq!(rt, "media");
+        assert_eq!(priority, FetchPriority::MEDIUM);
+    }
 
     #[test]
     fn infer_resource_type_extensions_case_insensitive() {

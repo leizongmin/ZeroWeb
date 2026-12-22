@@ -2661,6 +2661,115 @@
   };
   _perfEntries.push(_zwNavTimingEntry);
 
+  // ── 宿主导航/资源时序桥（Navigation Timing L2 / Resource Timing）──
+  // 宿主以 epoch 毫秒上报真实网络/生命周期时刻，此处统一换算为相对 timeOrigin 的
+  // DOMHighResTimeStamp（https://w3c.github.io/hr-time/#dom-domhighrestimestamp）。
+  function _zwPerfRelativeMs(epochMs) {
+    var st = _mainPerfState;
+    var v = Number(epochMs);
+    if (!isFinite(v) || v <= 0) return 0;
+    if (st.originEpoch === null) {
+      st.originEpoch = v;
+      _perfOriginEpoch = v;
+    }
+    return Math.max(0, v - st.originEpoch);
+  }
+  function _zwPerfResetNavigationEntry() {
+    var zeroLists = [_zwRtNumAttrs, _zwNtNumAttrs];
+    for (var li = 0; li < zeroLists.length; li++) {
+      var list = zeroLists[li];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] === 'redirectCount') continue;
+        _zwNavTimingEntry['_' + list[i]] = 0;
+      }
+    }
+    for (var si = 0; si < _zwRtStrAttrs.length; si++) {
+      _zwNavTimingEntry['_' + _zwRtStrAttrs[si]] = '';
+    }
+    _zwNavTimingEntry._initiatorType = 'navigation';
+    _zwNavTimingEntry._type = 'navigate';
+    _zwNavTimingEntry._redirectCount = 0;
+    _zwNavTimingEntry._startTime = 0;
+    _zwNavTimingEntry._duration = 0;
+    var t = _mainPerfState.timing;
+    if (t) {
+      for (var k = 0; k < _zwPerfTimingKeys.length; k++) {
+        if (_zwPerfTimingKeys[k] !== 'navigationStart') t['_' + _zwPerfTimingKeys[k]] = 0;
+      }
+    }
+  }
+  globalThis.__zwPerfResetForNavigation = function (navStartEpochMs) {
+    var v = Number(navStartEpochMs);
+    var origin = (isFinite(v) && v > 0) ? v : (Date.now() - _perfNow());
+    _mainPerfState.originEpoch = origin;
+    _perfOriginEpoch = origin;
+    for (var k in _perfMarks) {
+      if (Object.prototype.hasOwnProperty.call(_perfMarks, k)) delete _perfMarks[k];
+    }
+    _perfEntries.length = 0;
+    _zwPerfResetNavigationEntry();
+    _perfEntries.push(_zwNavTimingEntry);
+  };
+  globalThis.__zwPerfRecordResource = function (name, initiatorType, startEpochMs, endEpochMs, meta) {
+    var start = _zwPerfRelativeMs(startEpochMs);
+    var end = _zwPerfRelativeMs(endEpochMs);
+    _zwEmitResourceTimingIn(_mainPerfState, String(name), String(initiatorType || 'other'), start,
+      end >= start ? end : start, meta || null);
+  };
+  globalThis.__zwPerfSetNavigationTiming = function (values) {
+    var v = values || {};
+    var st = _mainPerfState;
+    var nav = _zwNavTimingEntry;
+    var t = st.timing;
+    function rel(name) { return _zwPerfRelativeMs(v[name]); }
+    var fetchStart = rel('fetchStart');
+    var domainStart = rel('domainLookupStart') || fetchStart;
+    var domainEnd = rel('domainLookupEnd') || domainStart;
+    var connectStart = rel('connectStart') || domainEnd;
+    var connectEnd = rel('connectEnd') || connectStart;
+    var requestStart = rel('requestStart') || connectEnd;
+    var responseStart = rel('responseStart') || requestStart;
+    var responseEnd = rel('responseEnd') || responseStart;
+    var domLoading = rel('domLoading') || fetchStart;
+    var domInteractive = rel('domInteractive') || responseEnd;
+    var dclStart = rel('domContentLoadedEventStart') || domInteractive;
+    var dclEnd = rel('domContentLoadedEventEnd') || dclStart;
+    var domComplete = rel('domComplete') || dclEnd;
+    var loadStart = rel('loadEventStart') || domComplete;
+    var loadEnd = rel('loadEventEnd') || loadStart;
+    if (t) {
+      t._unloadEventStart = 0; t._unloadEventEnd = 0;
+      t._redirectStart = 0; t._redirectEnd = 0;
+      t._fetchStart = fetchStart;
+      t._domainLookupStart = domainStart; t._domainLookupEnd = domainEnd;
+      t._connectStart = connectStart; t._connectEnd = connectEnd;
+      t._secureConnectionStart = 0;
+      t._requestStart = requestStart; t._responseStart = responseStart; t._responseEnd = responseEnd;
+      t._domLoading = domLoading; t._domInteractive = domInteractive;
+      t._domContentLoadedEventStart = dclStart; t._domContentLoadedEventEnd = dclEnd;
+      t._domComplete = domComplete;
+      t._loadEventStart = loadStart; t._loadEventEnd = loadEnd;
+    }
+    nav._startTime = 0;
+    nav._unloadEventStart = 0; nav._unloadEventEnd = 0;
+    nav._redirectStart = 0; nav._redirectEnd = 0;
+    nav._fetchStart = fetchStart;
+    nav._domainLookupStart = domainStart; nav._domainLookupEnd = domainEnd;
+    nav._connectStart = connectStart; nav._connectEnd = connectEnd;
+    nav._secureConnectionStart = 0;
+    nav._requestStart = requestStart; nav._responseStart = responseStart; nav._responseEnd = responseEnd;
+    nav._domInteractive = domInteractive;
+    nav._domContentLoadedEventStart = dclStart; nav._domContentLoadedEventEnd = dclEnd;
+    nav._domComplete = domComplete;
+    nav._loadEventStart = loadStart; nav._loadEventEnd = loadEnd;
+    nav._duration = Math.max(domComplete, loadEnd, responseEnd);
+    nav._nextHopProtocol = v.protocol ? String(v.protocol) : '';
+    nav._transferSize = Number(v.transferSize) || 0;
+    nav._encodedBodySize = Number(v.encodedBodySize) || 0;
+    nav._decodedBodySize = Number(v.decodedBodySize) || 0;
+    nav._responseStatus = Number(v.responseStatus) || 0;
+  };
+
   // ── Paint Timing 最小面 ──
   // https://w3c.github.io/paint-timing/#sec-PerformancePaintTiming
   function PerformancePaintTiming() {

@@ -6976,15 +6976,54 @@ mod font_face_extract_tests {
         }
     }
 
-    /// extract_html_text：取文档全部文本（含 `<script>`/`<style>` 内容）。
+    /// extract_html_text：只收渲染可见文本，跳过脚本/样式/注释/隐藏子树。
     #[test]
-    fn extract_html_text_collects_full_document_text() {
-        let html = r#"<html><head><style>.x{color:red}</style></head>
-            <body><p>latin only</p><script>var s="Привет";</script></body></html>"#;
+    fn extract_html_text_collects_visible_text_only() {
+        let html = r#"<html><head><title>head title</title><style>.x{content:"css-only-text"}</style></head>
+            <body>
+                <p>latin only</p>
+                <script>var s="Привет";</script>
+                <!-- comment text -->
+                <template><span>template text</span></template>
+                <noscript><p>noscript text</p></noscript>
+                <div hidden>hidden attr text</div>
+                <div style="color: red; display: none !important">hidden style text</div>
+                <div style="display:inline">visible style text</div>
+            </body></html>"#;
         let text = extract_html_text(html);
-        assert!(text.contains("latin only"), "{text:?}");
-        // 脚本字符串字面量纳入（动态注入内容的静态命中来源，见函数文档保守过近似）。
-        assert!(text.contains("Привет"), "{text:?}");
+        for expected in ["latin only", "visible style text"] {
+            assert!(text.contains(expected), "可见文本应纳入 {expected:?}: {text:?}");
+        }
+        for skipped in [
+            "head title",
+            "css-only-text",
+            "Привет",
+            "comment text",
+            "template text",
+            "noscript text",
+            "hidden attr text",
+            "hidden style text",
+        ] {
+            assert!(!text.contains(skipped), "非渲染文本不应纳入 {skipped:?}: {text:?}");
+        }
+    }
+
+    /// html_has_dynamic_font_sources：只有脚本实际触达字体 API 才算动态来源；
+    /// 静态 style 属性与不含字体 API 的普通脚本不构成动态来源。
+    #[test]
+    fn html_has_dynamic_font_sources_requires_font_api_in_script() {
+        assert!(!html_has_dynamic_font_sources(
+            r#"<html><body><p style="font-family: InlineFont">hi</p></body></html>"#
+        ));
+        assert!(!html_has_dynamic_font_sources(
+            r#"<html><body><p>hi</p><script>window.data = { count: 1 };</script></body></html>"#
+        ));
+        assert!(html_has_dynamic_font_sources(
+            r#"<html><body><script>document.body.style.fontFamily = "X";</script></body></html>"#
+        ));
+        assert!(html_has_dynamic_font_sources(
+            r#"<html><body><script>const f = new FontFace("X", "url(x.woff2)"); document.fonts.add(f);</script></body></html>"#
+        ));
     }
 
     /// @import URL 提取（`url()` 与 bare string 两种形式，按序，媒体查询忽略）。
