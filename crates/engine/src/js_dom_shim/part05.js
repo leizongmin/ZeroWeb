@@ -28617,6 +28617,9 @@
       }
       var inv = null, n = el, guard = 0;
       while (n && guard++ < 64) {
+        // document 不是 invoker；读到 document 代理即停（避免 document.localName 首次
+        // 触发文档代理初始化，大页上聚焦事件凭空多出百毫秒级开销）。
+        if (typeof document !== 'undefined' && n === document) break;
         if (_isInvokerEl(n)) {
           var t = _resolveTarget(n);
           if (t) { inv = n; break; }

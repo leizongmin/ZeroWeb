@@ -253,6 +253,15 @@ impl V8ReleaseSource {
 /// 1=response / 2=finished|failed；seq 三阶段关联。
 pub type FetchObservedRecord = (u8, u64, String, String, u16, u64);
 
+/// 最近一次提交给 worker 的 DOM 快照身份（供优先通道快照去重；html 内容直接与
+/// worker 共享槽 `dom_html` 比对，不保留第二份 HTML 副本）。
+#[derive(Clone)]
+struct DomSnapshotIdentity {
+    url: String,
+    external_css_rev: u64,
+    external_css_entries_rev: u64,
+}
+
 /// 渲染进程 JS worker 句柄。
 pub struct RendererJsWorker {
     cmd_tx: Sender<JsWorkerCommand>,
@@ -358,6 +367,14 @@ pub struct RendererJsWorker {
     /// 优先队列尚未被 worker 消费。receiver 就绪（worker 侧 Reset 臂清队后回信）即「复位
     /// 落定」，见 [`Self::document_reset_settled`]。
     pending_document_reset: Arc<std::sync::Mutex<Option<mpsc::Receiver<()>>>>,
+    /// 外部样式表版本：`set_external_css` 实际改写时递增（与槽同锁，版本与内容一致）。
+    external_css_rev: Arc<AtomicU64>,
+    /// 外链样式条目版本：`set_external_css_entries` 实际改写时递增。
+    external_css_entries_rev: Arc<AtomicU64>,
+    /// 最近一次提交给 worker 的 DOM 快照身份（url/样式版本，html 直接与 `dom_html`
+    /// 比对）——`set_dom_snapshot_priority` 命中同快照时跳过多余快照命令，避免
+    /// mousedown/mouseup/click 三次全量重装 DOM。
+    last_dom_snapshot: Arc<std::sync::Mutex<Option<DomSnapshotIdentity>>>,
     /// T9（perf-mem M2b）：是否已有页面/文档载荷命令提交过 worker（Execute 族 /
     /// ExecuteModule / SetDomSnapshot 任一通道置位）。首次提交前 worker 尚处启动工厂态
     /// （QuickJS context + shim 刚建、无任何旧文档命令可清），`reset_document_state`
@@ -635,6 +652,9 @@ impl RendererJsWorker {
             cmd_seq,
             external_css: Arc::default(),
             external_css_entries: Arc::default(),
+            external_css_rev: Arc::default(),
+            external_css_entries_rev: Arc::default(),
+            last_dom_snapshot: Arc::default(),
             join: Some(join),
             executor,
             prio_executor,
@@ -955,6 +975,7 @@ impl RendererJsWorker {
             && slot.as_str() != css
         {
             *slot = css.to_string();
+            self.external_css_rev.fetch_add(1, Ordering::Release);
         }
     }
 
@@ -966,6 +987,28 @@ impl RendererJsWorker {
             .unwrap_or_default()
     }
 
+    /// 外部 CSS 钉版 + 版本号（版本与钉版内容同锁读取）。
+    fn pin_external_css(&self) -> (std::sync::Arc<str>, u64) {
+        match self.external_css.lock() {
+            Ok(css) => (Arc::from(css.as_str()), self.external_css_rev.load(Ordering::Acquire)),
+            Err(_) => (Arc::default(), self.external_css_rev.load(Ordering::Acquire)),
+        }
+    }
+
+    /// 外链样式条目钉版 + 版本号（版本与钉版内容同锁读取）。
+    fn pin_external_css_entries(&self) -> (std::sync::Arc<Vec<(String, String)>>, u64) {
+        match self.external_css_entries.lock() {
+            Ok(entries) => (
+                std::sync::Arc::new(entries.clone()),
+                self.external_css_entries_rev.load(Ordering::Acquire),
+            ),
+            Err(_) => (
+                std::sync::Arc::default(),
+                self.external_css_entries_rev.load(Ordering::Acquire),
+            ),
+        }
+    }
+
     /// s177：更新当前外链结构化条目（webview `external_css_entries`，runtime 同步
     /// 咽喉推入，与 [`Self::set_external_css`] 同点）。不立即下发——由下一次
     /// `set_dom_snapshot` 钉版随命令进 worker。空表 = 清空（快照臂回落 blob 通道）。
@@ -974,6 +1017,7 @@ impl RendererJsWorker {
             && *slot != entries
         {
             *slot = entries;
+            self.external_css_entries_rev.fetch_add(1, Ordering::Release);
         }
     }
 
@@ -994,13 +1038,15 @@ impl RendererJsWorker {
         // 放行」的 best-effort 惯用法；首文档无旧页回调积压，屏障不变式已足够。
         let first_document = !self.document_started.swap(true, Ordering::Relaxed);
         let (reply_tx, reply_rx) = std::sync::mpsc::channel();
+        let (external_css, external_css_rev) = self.pin_external_css();
+        let (external_css_entries, external_css_entries_rev) = self.pin_external_css_entries();
         if self
             .cmd_tx
             .send(JsWorkerCommand::SetDomSnapshot {
                 html: html.to_string(),
                 url: url.to_string(),
-                external_css: self.pinned_external_css(),
-                external_css_entries: self.pinned_external_css_entries(),
+                external_css,
+                external_css_entries,
                 reply: Some(reply_tx),
                 seq: self.cmd_seq.fetch_add(1, Ordering::Relaxed),
             })
@@ -1008,6 +1054,7 @@ impl RendererJsWorker {
         {
             return;
         }
+        self.record_dom_snapshot(url, external_css_rev, external_css_entries_rev);
         // t2-pb1 fix#21：有界等待快照应用——后续优先通道派发（fix#12 生命周期
         // fire-and-forget）依赖快照已生效：body onload 反射按页 URL 去重，抢跑一次
         // （快照尚在普通通道、worker 忙于 bootstrap/旧臂）即整页反射被去重丢弃，
@@ -1035,21 +1082,61 @@ impl RendererJsWorker {
         }
     }
 
+    /// 记录最近一次提交给 worker 的 DOM 快照身份。
+    fn record_dom_snapshot(&self, url: &str, external_css_rev: u64, external_css_entries_rev: u64) {
+        if let Ok(mut slot) = self.last_dom_snapshot.lock() {
+            *slot = Some(DomSnapshotIdentity {
+                url: url.to_string(),
+                external_css_rev,
+                external_css_entries_rev,
+            });
+        }
+    }
+
     /// t2-pb1 fix#9：优先通道快照——与 [`Self::set_dom_snapshot`] 同命令，入优先队列。
     /// 供自动化求值路径与 `execute_script_direct_priority` 成对使用（同通道 FIFO 保持
     /// 快照先于执行的顺序），使宿主求值不被页面回调积压（普通队列）挡住。
+    ///
+    /// 快照内容（html/url/外部样式版本）与最近一次已提交快照一致时跳过下发：worker 侧
+    /// DOM 已是同一文档态（上一帧发布或上一事件已应用），每次 mousedown/mouseup/click
+    /// 重复全量重装 DOM 会把普通链接点击拖到数百毫秒至秒级（对齐主流浏览器即时响应）。
     pub fn set_dom_snapshot_priority(&self, html: &str, url: &str) {
         // T9（perf-mem M2b）：优先通道快照同为文档提交——置位首文档踪迹（fire-and-forget
         // 通道本无 reply 等待可跳）。
         self.document_started.store(true, Ordering::Relaxed);
+        let css_guard = self.external_css.lock().unwrap_or_else(|e| e.into_inner());
+        let entries_guard = self.external_css_entries.lock().unwrap_or_else(|e| e.into_inner());
+        let css_rev = self.external_css_rev.load(Ordering::Acquire);
+        let entries_rev = self.external_css_entries_rev.load(Ordering::Acquire);
+        let snapshot_applied = self
+            .dom_html
+            .try_lock()
+            .map(|current| current.as_str() == html)
+            .unwrap_or(false);
+        {
+            let last = self.last_dom_snapshot.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(last) = last.as_ref()
+                && snapshot_applied
+                && last.url == url
+                && last.external_css_rev == css_rev
+                && last.external_css_entries_rev == entries_rev
+            {
+                return;
+            }
+        }
+        let external_css: std::sync::Arc<str> = Arc::from(css_guard.as_str());
+        let external_css_entries = std::sync::Arc::new(entries_guard.clone());
+        drop(css_guard);
+        drop(entries_guard);
         let _ = self.prio_tx.send(JsWorkerCommand::SetDomSnapshot {
             html: html.to_string(),
             url: url.to_string(),
-            external_css: self.pinned_external_css(),
-            external_css_entries: self.pinned_external_css_entries(),
+            external_css,
+            external_css_entries,
             reply: None,
             seq: self.cmd_seq.fetch_add(1, Ordering::Relaxed),
         });
+        self.record_dom_snapshot(url, css_rev, entries_rev);
     }
 
     /// t-g2b R4：组装自动化求值的提交时快照（html/url + 外部 CSS 钉版）——与
@@ -1126,6 +1213,10 @@ impl RendererJsWorker {
     pub fn reset_document_state(&self) {
         if let Ok(mut mutations) = self.mutations.lock() {
             mutations.clear();
+        }
+        // 文档复位后 worker 侧 DOM 由新文档快照重建——快照去重缓存失效。
+        if let Ok(mut snapshot) = self.last_dom_snapshot.lock() {
+            *snapshot = None;
         }
         // R-baidu3：drain 代际递增——查询视图增量链（query_view_entry prev_base）
         // 只在本批（无 drain）内成立。

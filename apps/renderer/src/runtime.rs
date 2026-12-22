@@ -524,6 +524,9 @@ pub(crate) struct RendererRuntime {
     last_published_title: Option<String>,
     /// 事务内发布是否允许补抓图片资源。
     pending_frame_network_fetch: bool,
+    /// 焦点变化触发的整页重绘待办：先处理已排队的输入（mouseup/click），队列空闲
+    /// 或导航重置时再处理（对齐主流浏览器不在 mousedown 里同步整页重排/重绘阻塞点击）。
+    pending_focus_repaint: bool,
     /// 导航历史栈。
     history: Vec<String>,
     /// 当前历史索引。
@@ -871,6 +874,7 @@ impl RendererRuntime {
             pending_frame_title: None,
             last_published_title: None,
             pending_frame_network_fetch: false,
+            pending_focus_repaint: false,
             history: Vec::new(),
             history_index: 0,
             deferred_inbound: VecDeque::new(),
@@ -2459,7 +2463,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         };
         if !self.javascript_enabled {
             // 失焦清除焦点环需要新帧（对照 focus_via_tab 先例）。
-            self.rerender_publish_webview()?;
+            self.schedule_focus_repaint();
             return Ok(());
         }
         let url = self.current_url.as_deref().unwrap_or("about:blank").to_string();
@@ -2491,8 +2495,21 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         }
         // 失焦清除焦点环需要新帧——不止页面回调改 DOM 时（对照 focus_via_tab 先例）。
         let _ = changed;
-        self.rerender_publish_webview()?;
+        self.schedule_focus_repaint();
         Ok(())
+    }
+
+    /// 标记焦点环/失焦重绘待办（下一轮空闲时执行，避免同步整页 reload 阻塞点击输入）。
+    fn schedule_focus_repaint(&mut self) {
+        self.pending_focus_repaint = true;
+    }
+
+    /// 处理挂起的焦点重绘；主循环仅在无待处理输入时调用。
+    fn flush_pending_focus_repaint(&mut self) -> Result<(), String> {
+        if !std::mem::take(&mut self.pending_focus_repaint) {
+            return Ok(());
+        }
+        self.rerender_publish_webview()
     }
 
     /// P1a change-on-blur：获焦——若 `selector` 是文本输入，建立 retained 值基线并派发 'focus'。
@@ -2510,7 +2527,9 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             // 焦点转移不改 DOM、不产生样式失效——不主动重发布则合成器沿用旧帧，
             // 点击聚焦的 UA 焦点环/插入 caret 不会出现（对照 focus_via_tab；HTML
             // https://html.spec.whatwg.org/multipage/interaction.html#focus-visible-heuristic）。
-            self.rerender_publish_webview()?;
+            // 重绘延后到输入队列空闲：mousedown 聚焦链接时同步 reload 整页会把
+            // 紧随其后的 mouseup/click 导航延迟到整页重排/重绘之后（大页秒级）。
+            self.schedule_focus_repaint();
         }
         if zero_engine::is_text_input(&self.cached_html, selector) {
             let val = self
@@ -2650,7 +2669,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             self.sync_webview_focus_owner();
             // 焦点转移不改 DOM、不产生样式失效——不主动重发布则合成器沿用旧帧，
             // UA 键盘焦点环不会出现（键盘焦点必须可见，HTML §6.6.1 焦点反馈）。
-            self.rerender_publish_webview()?;
+            self.schedule_focus_repaint();
         }
         Ok(())
     }
@@ -3650,6 +3669,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         self.pending_frame_title = None;
         self.last_published_title = None;
         self.pending_frame_network_fetch = false;
+        self.pending_focus_repaint = false;
         self.pending_load = None;
         self.pending_script_prefetch = None;
         // 动态脚本队列随导航释放（同 run_staged_load：Sender 被 inflight_fetches.clear()
@@ -3845,6 +3865,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             .store(self.navigation_epoch, std::sync::atomic::Ordering::Relaxed);
         self.document_generation = self.document_generation.wrapping_add(1).max(1);
         self.last_published_title = None;
+        self.pending_focus_repaint = false;
         // P1a change-on-blur：加载新 HTML 清焦点状态。
         self.form_controls.clear();
         self.interaction.clear();
@@ -5002,7 +5023,20 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             // T36/H3 仪拍：recv 等待（含 16ms 空闲轮询）与派发分段时刻标。
             let nav_t_recv = nav_trace_t0();
             let mut nav_t_disp: Option<std::time::Instant> = None;
-            let recv_result = self.recv_next_or_timeout(LOAD_TICK_INTERVAL);
+            // 焦点重绘待办：先处理已排队的输入消息（mouseup/click 导航可先于重绘），
+            // 队列空闲时才做整页 reload（导航重置会清掉待办，避免重绘旧页）。
+            let recv_result = if self.pending_focus_repaint {
+                match self.recv_next_or_timeout(Duration::ZERO) {
+                    Ok(Some(cmd)) => Ok(Some(cmd)),
+                    Ok(None) => {
+                        self.flush_pending_focus_repaint()?;
+                        self.recv_next_or_timeout(LOAD_TICK_INTERVAL)
+                    }
+                    Err(e) => Err(e),
+                }
+            } else {
+                self.recv_next_or_timeout(LOAD_TICK_INTERVAL)
+            };
             // T104 G2：任到消息即活动沿（idle trim 静默重锚；含 inflight 换手臂）。
             if matches!(recv_result, Ok(Some(_))) {
                 idle_trim.note_activity();
