@@ -5697,6 +5697,30 @@ impl WebView {
                     }
                 }),
             );
+            // 刀rpjsnav：javascript: URL 导航求值 CSP 门（shim `_navAnchorNavigate`
+            // javascript: 臂调用——锚激活共享面）——`check_javascript_url` 导航型
+            // inline 判定（hash 需 'unsafe-hashes' 在场放行、nonce 不适用导航面；
+            // hash 输入＝整条 URL 串含 scheme 前缀——语料 'sha256-l0Wx...' =
+            // sha256("javascript:navigated();")）。返 '1' 放行；阻止返打包违规
+            // `"0\u{1f}<directive>\u{1f}<policy>\u{1f}<blockedURI>"`（与 inline 桥同
+            // 契约），shim `__zwAttrSpvFromPacked` setTimeout(0) FIFO 派发。无政策
+            // 恒放行（零路径变化）。
+            // https://html.spec.whatwg.org/multipage/nav-history-apis.html#javascript-protocol
+            // https://w3c.github.io/webappsec-csp/#should-block-inline
+            let csp_jsurl_ctx = self.security_context.clone();
+            sandbox.register_callback(
+                "__zwCspJsUrlAllowed",
+                Box::new(move |args: &[String]| -> String {
+                    let url = args.first().map(String::as_str).unwrap_or("");
+                    match csp_jsurl_ctx.check_javascript_url(url) {
+                        None => "1".to_string(),
+                        Some(violation) => format!(
+                            "0\u{1f}{}\u{1f}{}\u{1f}{}",
+                            violation.effective_directive, violation.original_policy, violation.blocked_uri
+                        ),
+                    }
+                }),
+            );
             // s250：__zw_compile_inline_module（动态内联 module prepare）——shim 动态
             // 插入 type=module 内联脚本（s109 FIXME 收口）按静态面同链编译：属性校验
             //（s105）→ 静态 import 收集（s107 带属性）→ 依赖图递归（is_dep=true，s103
@@ -6011,7 +6035,7 @@ impl WebView {
                         let integrity_hash = info
                             .and_then(|i| i.integrity.as_deref())
                             .and_then(|meta| meta.split_whitespace().next())
-                            .and_then(|expr| expr.splitn(2, '-').nth(1))
+                            .and_then(|expr| expr.split_once('-').map(|x| x.1))
                             .filter(|b64| !b64.is_empty());
                         // 静态解析/script 单元＝parser-inserted（document.write 注入
                         // 同形）；无创建者执行栈。strict-dynamic 分支落 nonce/丢弃

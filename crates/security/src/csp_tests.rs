@@ -654,3 +654,63 @@ fn test_host_source_exact_path_segment_boundary() {
     // query 不参与 path 匹配（CSP3 §6.6.2.6）。
     assert!(csp.is_resource_allowed("script", "http://a.example.com:8000/resources/testharness.js?x=1", None));
 }
+
+// ---- 刀rpjsnav：javascript: URL 导航 inline 检查（unsafe-hashes/javascript_src_
+// denied_*-href 语料判据：hash 需 'unsafe-hashes' 在场、nonce 不适用导航面；
+// hash 输入＝整条 URL 串含 scheme 前缀——'sha256-l0Wx...' =
+// sha256("javascript:navigated();")）----
+
+#[test]
+fn test_javascript_url_unsafe_hashes_allows_matching_hash() {
+    // allowed-href 形：'unsafe-hashes' + 匹配 hash → 放行。
+    let csp = ContentSecurityPolicy::parse(
+        "script-src 'unsafe-hashes' 'nonce-abc' 'sha256-l0Wxf12cHMZT6UQ2zsQ7AcFSb6Y198d37Ki8zWITecM='",
+    );
+    assert!(csp.is_javascript_url_allowed(Some("l0Wxf12cHMZT6UQ2zsQ7AcFSb6Y198d37Ki8zWITecM=")));
+}
+
+#[test]
+fn test_javascript_url_missing_unsafe_hashes_blocks_matching_hash() {
+    // denied_missing_unsafe_hashes-href 形：nonce 源在场 + 匹配 hash、缺
+    // 'unsafe-hashes' → 仍阻（导航面 nonce 不构成放行）。
+    let csp =
+        ContentSecurityPolicy::parse("script-src 'nonce-abc' 'sha256-l0Wxf12cHMZT6UQ2zsQ7AcFSb6Y198d37Ki8zWITecM='");
+    assert!(!csp.is_javascript_url_allowed(Some("l0Wxf12cHMZT6UQ2zsQ7AcFSb6Y198d37Ki8zWITecM=")));
+}
+
+#[test]
+fn test_javascript_url_wrong_hash_blocks() {
+    // denied_wrong_hash-href 形：'unsafe-hashes' 在场但 hash 不匹配 → 阻。
+    let csp = ContentSecurityPolicy::parse(
+        "script-src 'unsafe-hashes' 'nonce-abc' 'sha256-wrongwrongwrongwrongwrongwrongwrongwrongwro='",
+    );
+    assert!(!csp.is_javascript_url_allowed(Some("l0Wxf12cHMZT6UQ2zsQ7AcFSb6Y198d37Ki8zWITecM=")));
+}
+
+#[test]
+fn test_javascript_url_unsafe_inline_allows() {
+    let csp = ContentSecurityPolicy::parse("script-src 'unsafe-inline'");
+    assert!(csp.is_javascript_url_allowed(Some("does-not-matter")));
+}
+
+#[test]
+fn test_javascript_url_elem_chain_fallback() {
+    // 元素面链：显式 script-src-elem 首取；无任一 script 指令回 default-src。
+    let csp = ContentSecurityPolicy::parse(
+        "script-src-elem 'unsafe-hashes' 'sha256-l0Wxf12cHMZT6UQ2zsQ7AcFSb6Y198d37Ki8zWITecM='",
+    );
+    assert!(csp.is_javascript_url_allowed(Some("l0Wxf12cHMZT6UQ2zsQ7AcFSb6Y198d37Ki8zWITecM=")));
+    let csp_default = ContentSecurityPolicy::parse(
+        "default-src 'unsafe-hashes' 'sha256-l0Wxf12cHMZT6UQ2zsQ7AcFSb6Y198d37Ki8zWITecM='",
+    );
+    assert!(csp_default.is_javascript_url_allowed(Some("l0Wxf12cHMZT6UQ2zsQ7AcFSb6Y198d37Ki8zWITecM=")));
+    let csp_style_only = ContentSecurityPolicy::parse("style-src 'unsafe-hashes'");
+    assert!(csp_style_only.is_javascript_url_allowed(Some("l0Wxf12cHMZT6UQ2zsQ7AcFSb6Y198d37Ki8zWITecM=")));
+}
+
+#[test]
+fn test_javascript_url_no_directive_allows() {
+    // 无 script/default-src 指令（如独立 frame-ancestors 政策）→ 放行。
+    let csp = ContentSecurityPolicy::parse("frame-ancestors 'self'");
+    assert!(csp.is_javascript_url_allowed(Some("anything")));
+}

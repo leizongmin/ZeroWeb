@@ -13338,6 +13338,25 @@
     var _s4uTrim = _s4uRaw.replace(/^[\t\n\f\r ]+/, '');
     if (_s4uTrim.length >= 11 && _s4uTrim.slice(0, 11).toLowerCase() === 'javascript:') {
       var _s4uBody = _s4uTrim.slice(11);
+      // 刀rpjsnav（wptfyi-network 四十挂账）：javascript: URL 导航求值 CSP 门——
+      // spec javascript: evaluations 的 inline 判定步（CSP3 navigation 型）：
+      // hash 源匹配仅在政策含 'unsafe-hashes' 时放行、nonce 不适用导航面（语料
+      // denied_missing_unsafe_hashes-href 判据：'nonce-abc' + 匹配 hash 仍须阻）；
+      // hash 输入＝整条 URL 串含 scheme 前缀（语料 'sha256-l0Wx...' =
+      // sha256("javascript:navigated();")）。宿主桥返打包违规
+      // `"0\u001f<directive>\u001f<policy>\u001f<blockedURI>"`（同 inline 桥契约）
+      // 经 __zwAttrSpvFromPacked setTimeout(0) task FIFO 派发（listener 在 click
+      // 前注册——异步派发可达）；桥缺席（旧宿主/钉测直驱）零路径变化。
+      // https://html.spec.whatwg.org/multipage/nav-history-apis.html#javascript-protocol
+      // https://w3c.github.io/webappsec-csp/#should-block-inline
+      if (typeof globalThis.__zwCspJsUrlAllowed === 'function') {
+        var _s4uJsC = '1';
+        try { _s4uJsC = String(globalThis.__zwCspJsUrlAllowed(_s4uTrim)); } catch (_eS4uJsC) { _s4uJsC = '1'; }
+        if (_s4uJsC !== '1') {
+          if (typeof __zwAttrSpvFromPacked === 'function') __zwAttrSpvFromPacked(_s4uJsC, null, null);
+          return;
+        }
+      }
       // 刀㉙：体求值走 __zwNativeEval（同 _navLocationJavascript 臂注记）。
       _defer(function () { try { (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)(_s4uBody); } catch (_eS4uJs) {} });
       return;

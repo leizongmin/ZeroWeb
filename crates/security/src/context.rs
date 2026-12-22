@@ -401,6 +401,31 @@ impl SecurityContext {
         None
     }
 
+    /// javascript: URL 导航检查点（刀rpjsnav）。
+    ///
+    /// 多政策并集语义同 [`Self::check_script`]：任一政策阻止即返回该政策的
+    /// [`CspViolation`]；无文档级 CSP → 放行。`url` 为 javascript: URL 串**原文**
+    /// （hash 输入＝整条 URL 含 scheme 前缀——语料判据 'sha256-l0Wx...' =
+    /// sha256("javascript:navigated();")）；`unsafe-inline`/`'unsafe-hashes'`+hash
+    /// 语义经 [`ContentSecurityPolicy::is_javascript_url_allowed`]（nonce 不适用
+    /// 导航面）。blockedURI 恒 "inline"（导航型 inline 判定无 URL 源——语料断言
+    /// `blockedURI === 'inline'`）；directive 上报 [`ContentSecurityPolicy::
+    /// effective_script_directive`]（script-src-elem 口径——语料断言面）。
+    /// https://w3c.github.io/webappsec-csp/#should-block-inline
+    pub fn check_javascript_url(&self, url: &str) -> Option<CspViolation> {
+        let hash = crate::csp::script_hash_sha256_base64(url);
+        for (policy, original) in &self.enforced_csp {
+            if !policy.is_javascript_url_allowed(Some(&hash)) {
+                return Some(CspViolation {
+                    effective_directive: policy.effective_script_directive().to_string(),
+                    blocked_uri: "inline".to_string(),
+                    original_policy: original.clone(),
+                });
+            }
+        }
+        None
+    }
+
     /// 设置当前页面源（用于混合内容检测和 CSP）。
     pub fn set_page_origin(&mut self, url: &str) {
         self.page_origin = Origin::parse(url).ok();

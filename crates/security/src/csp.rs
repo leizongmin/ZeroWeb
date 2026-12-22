@@ -1130,6 +1130,49 @@ impl ContentSecurityPolicy {
         false
     }
 
+    /// javascript: URL 导航 inline 检查（刀rpjsnav）。
+    ///
+    /// 回退顺序：script-src-elem → script-src → default-src（元素面链——语料断言
+    /// `violatedDirective === "script-src-elem"`）。`unsafe-inline`/`*` 放行；hash
+    /// 匹配仅在政策含 `'unsafe-hashes'` 时生效；**nonce 不参与**——导航型 inline
+    /// 判定无元素 nonce 可携（unsafe-hashes/javascript_src_denied_missing_unsafe_
+    /// hashes-href 语料判据：`'nonce-abc'` 源在场 + 匹配 hash 仍须阻）。hash 输入
+    /// 由调用方按整条 URL 串计算（含 scheme 前缀——语料 `'sha256-l0Wx...'` =
+    /// sha256("javascript:navigated();")）。
+    /// https://w3c.github.io/webappsec-csp/#should-block-inline
+    pub fn is_javascript_url_allowed(&self, hash: Option<&str>) -> bool {
+        let directive = self
+            .find_directive("script-src-elem")
+            .or_else(|| self.find_directive("script-src"))
+            .or_else(|| self.find_directive("default-src"));
+
+        let Some(directive) = directive else {
+            return true;
+        };
+
+        if directive.values.iter().any(|v| v == "'unsafe-inline'" || v == "*") {
+            return true;
+        }
+
+        let allow_hashes = directive.values.iter().any(|v| v == "'unsafe-hashes'");
+
+        if allow_hashes && let Some(h) = hash {
+            for alg in ["sha256", "sha384", "sha512"] {
+                let hash_quoted = format!("'{alg}-{h}'");
+                let hash_bare = format!("{alg}-{h}");
+                if directive
+                    .values
+                    .iter()
+                    .any(|v| v.eq_ignore_ascii_case(&hash_quoted) || v.eq_ignore_ascii_case(&hash_bare))
+                {
+                    return true;
+                }
+            }
+        }
+
+        false
+    }
+
     /// 检查 style-src-attr（内联 style 属性）。
     ///
     /// 回退顺序：style-src-attr → style-src → default-src。
