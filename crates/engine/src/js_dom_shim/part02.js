@@ -8193,7 +8193,37 @@
       }
       var parentNs = stack.length > 1 ? stack[stack.length - 1].namespaceURI : null;
       var el = new _zwXmlNode(1, name);
-      el.namespaceURI = ('xmlns' in attrs) ? attrs['xmlns'] : parentNs;
+      // 刀k510 脸2：前缀元素 in-scope namespace 解析（spec REC-xml-names #scoping
+      // /#nsc-ns-finality——前缀绑定由元素及祖先的 xmlns:pfx 声明构成；'xml' 前缀
+      // 预声明。旧形只继承默认 xmlns（前缀声明不消费→前缀元素 ns 恒随 parentNs＝
+      // domxpath fns-name-related「namespace-uri(./*[1])」expected
+      // http://example.com/alpha got "" 根因之一）。attrs 原样保留（xml/retain_*
+      // 语料钉 xmlns 属性保留，不受影响）；无前缀分支既有语义零变化。
+      var _k510ci = name.indexOf(':');
+      if (_k510ci > 0) {
+        var _k510pfx = name.slice(0, _k510ci);
+        if (_k510pfx === 'xml') {
+          el.namespaceURI = 'http://www.w3.org/XML/1998/namespace';
+        } else {
+          // in-scope 集含元素自身 start tag 声明（REC-xml-names #scoping——
+          // `<p:e xmlns:p="u"/>` 自身声明先命中；domparsing XMLSerializer
+          // 「drops element prefix」子测 NEW-F 实证缺此步 ns=null）。
+          var _k510sa0 = Object.prototype.hasOwnProperty.call(attrs, 'xmlns:' + _k510pfx) ? attrs : null;
+          for (var _k510si = stack.length - 1; _k510si >= 0 && _k510sa0 == null; _k510si--) {
+            var _k510sa = stack[_k510si] && stack[_k510si]._attrs;
+            if (_k510sa && Object.prototype.hasOwnProperty.call(_k510sa, 'xmlns:' + _k510pfx)) {
+              _k510sa0 = _k510sa;
+              break;
+            }
+          }
+          if (_k510sa0) {
+            var _k510v = _k510sa0['xmlns:' + _k510pfx];
+            el.namespaceURI = (_k510v == null || _k510v === '') ? null : String(_k510v);
+          }
+        }
+      } else {
+        el.namespaceURI = ('xmlns' in attrs) ? attrs['xmlns'] : parentNs;
+      }
       el._attrs = attrs;
       if (el.namespaceURI === _ZW_XML_XHTML_NS && el.localName === 'template') {
         el._content = new _zwXmlNode(11, '#document-fragment');

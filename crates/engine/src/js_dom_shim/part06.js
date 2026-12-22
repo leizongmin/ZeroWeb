@@ -2497,6 +2497,37 @@
           if (pfx === 'xlink') nsUri = 'http://www.w3.org/1999/xlink';
           else if (pfx === 'xml') nsUri = 'http://www.w3.org/XML/1998/namespace';
           else if (pfx === 'xmlns') nsUri = 'http://www.w3.org/2000/xmlns/';
+          else {
+            // 刀k510 脸2：属性 ns 按 in-scope 声明上溯（XPath data model §5.4
+            // ——属性节点 ns＝其前缀在上下文内的绑定；固定表只覆盖 HTML 调整形
+            // xlink/xml/xmlns，XML 前缀须查 ownerElement 祖先链 xmlns:pfx 声明
+            // ＝fns-name-related「namespace-uri(./*[1]/@*)」expected
+            // http://example.com/gamma got "" 根因。查空继续上溯到根，未命中
+            // 保持 ''（＝数据模型未声明前缀 ns null，fn 层返 '' 同旧形）。
+            // 祖先属性两形兼容：_attrs map（_zwParseEl/_zwXmlNode）＋attributes
+            // 数组（_zwMEl 工厂形——k363 seed 树元素无 _attrs map，r1 探针
+            // ATTRNS=[] 空脸实证）。
+            for (var _k510an = el, _k510d = 0; _k510an && _k510d < 64 && nsUri === ''; _k510d++, _k510an = _zxParent(_k510an)) {
+              var _k510aa = _k510an._attrs;
+              if (_k510aa && Object.prototype.hasOwnProperty.call(_k510aa, 'xmlns:' + pfx)) {
+                var _k510av = _k510aa['xmlns:' + pfx];
+                nsUri = (_k510av == null || _k510av === '') ? '' : String(_k510av);
+                break;
+              }
+              var _k510al = _k510an.attributes;
+              if (_k510al && typeof _k510al.length === 'number') {
+                for (var _k510ai = 0; _k510ai < _k510al.length; _k510ai++) {
+                  var _k510ae = _k510al[_k510ai];
+                  var _k510anm = _k510ae && (_k510ae.name != null ? _k510ae.name : _k510ae.nodeName);
+                  if (_k510anm === 'xmlns:' + pfx) {
+                    var _k510av2 = _k510ae.value != null ? _k510ae.value : _k510ae.nodeValue;
+                    nsUri = (_k510av2 == null || _k510av2 === '') ? '' : String(_k510av2);
+                    break;
+                  }
+                }
+              }
+            }
+          }
         }
         out.push({ nodeType: 2, name: nm, nodeName: nm, value: v, nodeValue: v, ownerElement: el, localName: local, namespaceURI: nsUri });
       }
@@ -2861,6 +2892,15 @@
   function _zxEvalPath(ast, ctx) {
     var start;
     if (ast.abs) {
+      // 刀k510 脸3：detached 属性（ownerElement 缺席）abs 路径 → 空集。XPath 1.0
+      // data model §5.1——属性节点附于 owner element；`createAttribute` 产物的
+      // owner 链断、无 root node 可达，真浏览器 `/`/`//` 均选空（WPT domxpath
+      // absolute-location-path-attribute-context 末脸 assert [] 实证）。
+      // `_zxRootOf` 无从分辨（`_zxParent` 链空即自返），起点门在此；
+      // id() 走 ownerDocument 语义（:2948）不经此处，不同脸。
+      if (ctx.node && ctx.node.nodeType === 2 && !ctx.node.ownerElement) {
+        return { t: 'ns', v: [] };
+      }
       start = _zxRootOf(ctx.node);
     } else {
       start = ctx.node;
@@ -2976,7 +3016,14 @@
         if (!node) return { t: 's', v: '' };
         var nt = node.nodeType;
         if (fn === 'namespace-uri') {
-          if (nt !== 1) return { t: 's', v: '' };
+          // 刀k510 脸2：attr(2) 与 element(1) 有 expanded-name（spec §4.3
+          // namespace-uri——「If the argument node-set is empty or the first node
+          // does not have an expanded-name, an empty string is returned」；
+          // data model §4.1 属性节点 expanded-name 含 ns URI＝_zxAttrNodes 合成面
+          // namespaceURI 字段）。旧形 nt!==1 一刀切把 attr 误杀——walk 上溯已
+          // 命中而 fn 层最后米丢弃（fns-name-related「namespace-uri(./*[1]/@*)」
+          // expected http://example.com/gamma got "" 根因之二）。
+          if (nt !== 1 && nt !== 2) return { t: 's', v: '' };
           try { return { t: 's', v: String(node.namespaceURI || '') }; } catch (_eU) { return { t: 's', v: '' }; }
         }
         if (nt === 2) {
@@ -3139,6 +3186,13 @@
       // ANY_TYPE → 自然类型报告：ns→4（UNORDERED_NODE_ITERATOR——iterateNext 可用，
       // document.tentative toArray 形；旧子集报 6 无守卫形升级）；scalar 各归其型。
       t = val.t === 'ns' ? 4 : (val.t === 'n' ? 1 : (val.t === 's' ? 2 : 3));
+    }
+    // 刀k510 脸1：scalar 表达式请求 node-set 结果型（4-9）→ TypeError。旧形静默
+    // 返 0 长节点集（WPT domxpath evaluate-non-node-set-result-type 六型全红实证；
+    // 现行浏览器行为＝TypeError，XPath 1.0 §3.3 的 TYPE_ERR=XPathException 已被
+    // 浏览器 WebIDL 化弃用；语料锚 jsdom#4147）。ANY_TYPE(0)/scalar 型 1-3 不进。
+    if (val.t !== 'ns' && t >= 4 && t <= 9) {
+      throw new TypeError("Failed to execute 'evaluate': The expression result is not a node set and cannot be converted to the requested result type.");
     }
     var snap = [], single = null, numv = NaN, strv = '', boolv = false;
     if (val.t === 'ns') {

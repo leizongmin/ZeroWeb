@@ -23430,8 +23430,16 @@
     }
     if (xn.nodeType !== 1) return null; // doctype——documentElement 子域不出现
     var at = xn._attrs || {};
-    var snap = { tag: String(xn.localName || ''), ns: xn.namespaceURI,
-      attrs: at, preserveCase: true };
+    // 刀k510 脸2：seed 树元素保 qualified name——旧 snap.tag＝localName 把前缀
+    // 剥落（tokenizer 树 nodeName 全名/localName 已拆前缀；`<alpha:beta>` 产物
+    // tagName 恒 "beta"＝domxpath fns-name-related「name(./*[1])」expected
+    // "alpha:beta" got "beta" 根因，且序列化丢前缀）。tag＝全名（XML 大小写
+    // 敏感 preserveCase 原样），local＝拆前缀名（_zwMEl localName 消费——
+    // spec DOM tagName=qualified / localName=prefix-stripped 双面）。
+    var _k510nm = String(xn.nodeName == null ? '' : xn.nodeName);
+    var _k510lci = _k510nm.indexOf(':');
+    var snap = { tag: _k510nm, local: _k510lci >= 0 ? _k510nm.slice(_k510lci + 1) : _k510nm,
+      ns: xn.namespaceURI, attrs: at, preserveCase: true };
     if (at.id != null) snap.id = at.id;
     if (at['class'] != null) snap.cls = at['class'];
     var node = _zwMEl(snap, parent);
@@ -39078,11 +39086,16 @@
     var attrs = [];
     var sa = snap.attrs || {};
     for (var k in sa) { if (Object.prototype.hasOwnProperty.call(sa, k)) attrs.push({ name: k, value: sa[k] }); }
+    // 刀k510 脸2：qualified tag 的 localName 拆前缀（snap.local 供给——k363 XML
+    // seed 转换臂消费；缺席回落 tag＝既有调用面零变化。spec DOM：tagName＝
+    // qualified name、localName＝prefix-stripped，双面分离）。
+    // https://dom.spec.whatwg.org/#dom-element-tagname
+    var local = (snap.local != null && snap.local !== '') ? String(snap.local) : tag;
     var node = {
       nodeType: 1,
       tagName: _mUp,
       nodeName: _mUp,
-      localName: tag,
+      localName: local,
       id: snap.id || '',
       className: snap.cls || '',
       // R125：spec dom-node-nodenamespace —— 元素的 namespaceURI（HTML 解析产物 = HTML ns；

@@ -1,5 +1,16 @@
 # DOM 与 Shadow DOM控制面
 
+**2026-12-22 12:4x · 刀k510 domxpath 残池 10F 三脸全收——10F→0F 零回归**：脸1 evaluate
+scalar 请求 node-set 型缺 TypeError 门（6F）；脸2 XML 命名空间记账四层根因（tokenizer
+前缀声明不消费＋converter 剥 qualified name＋attr 合成无 in-scope 上溯＋fn 库
+namespace-uri `nt!==1` 一刀切误杀属性节点，3F）；脸3 detached attr 绝对路径 `/` 自返
+（1F）。刀面五处三文件（part02/03/06）。solo 门 domxpath 全域 34 页 ×3 判读 P=1166
+F=0 T=0（GONE-F=10 NEW-F=0，页集恒等 comm 零差异）；邻域门 xml 13F/domparsing 22F
+恒等零扰动（r2 期 tokenizer 缺自身声明在 XMLSerializer 「drops element prefix」显影
+NEW-F=1，补 REC-xml-names #scoping 自声明命中后收回）。双门绑定 bin 8299cf5c 恒等。
+证据 evidence/2026-12-22-k510-domxpath-three-face.md。part06 hunk 域与 k512 侦察
+不相交（NOTICE-k512 已声明）。
+
 **2026-12-22 11:4x · k508 postland 组合门闭案——链闭环（核验席）**：rebase 折叠态（8ff8d0a82 含 Web Locks/k502/k503 来件 hunk）按 k493 先例跑组合 solo 门：build 5678813d（marker 29）bin 恒等，mc×3 326/88/0＝r1d 判读态精确复现，domparsing 3474/22/2＋ttypes 2949/23/18 census 恒等，ranges F/T 面集对 census comm 全零；ranges P 43624→43211（−413）逐页对账定位为单页 `Range-mutations-dataChange.html` 行数抖动（1788→1291，余 67 页恒等，k507 勘误同页），非回归。证据 evidence/k508-solo/verify-postland-composition.txt。k508 全链（六刀面→四轮迭代→battery r2 JUDGE-PASS→落库→组合闭案）收口；残池 mc 88F＝靶二 72＋stream 跨 chunk 16 待 k508-r2 分轮。
 
 **2026-12-22 11:2x · k512 认领——shadow 命中/几何池 80F（pair A 谱系续轮）**：k509/k510/k511 席位已占（TT-timeout 池/domxpath/靶二配对），本席按残池顺位认领 shadow-dom 池：elementsFromPoint retargeting 组装 41F＋caretPositionFromPoint API 面 14F＋offsetParent shadow 树几何 13F＋散点 12F（k507 census shadow 21/80/0）。三 API 均有实现（part06 ×19/×6、part04/05、element_from_point.rs）＝行为缺口非缺 API；三子族根因预计分立，逐族探针定谳后分刀。part06 有 k510 席 XPath WIP（~2497/2861/3140，hunk 域不相交），侦察窗不动该域。声明见 NOTICE-k512-shadow-hittest-seat.md；侦察先行，预案成形前不构建不落笔。
