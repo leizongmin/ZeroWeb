@@ -26673,8 +26673,16 @@
           // 写臂 normal 施值臂（Px(0)+旗标置位）＋canonicalize 往返
           // letter_spacing_to_css 串化。
           // https://drafts.csswg.org/css-text-3/#letter-spacing-property
+          // 刀k38387（wptfyi-css，2026-12-22）：text-justify 裸 'auto' 端点豁免
+          // ——③ 门对 auto↔{inter-word,inter-character} 端点对置 unsafe 不注册
+          //（text-justify-interpolation 页 WAAPI 残 8F 全 t≥0.5 got 恒
+          // underlying 'auto'＝门独病法证形，distribute→none 等非 auto 对 WA
+          // 全 Pass＝引擎离散链无恙；k38374/k38375 同形）。引擎链在位：tick 通用
+          // 离散翻转臂（css-values-4 §8.5.6 ≥0.5→to）＋apply 写达臂 k38351
+          // 委托表含 text-justify＋canonicalize 串化（枚举五值全）。
+          // https://drafts.csswg.org/css-text-4/#propdef-text-justify
           if ((/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
-               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order|fit-tolerance|flow-tolerance|text-align-last|letter-spacing|word-spacing)$/.test(_zwWaapiPropKebab(_zgk)) ||
+               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order|fit-tolerance|flow-tolerance|text-align-last|letter-spacing|word-spacing|text-justify)$/.test(_zwWaapiPropKebab(_zgk)) ||
                  (/^(width|height|min-width|max-width|min-height|max-height)$/.test(_zwWaapiPropKebab(_zgk)) &&
                   /^(auto|fit-content|min-content|max-content|stretch|none)$/.test(_zgvT))))) {
             _zwUnsafe = true; break;
