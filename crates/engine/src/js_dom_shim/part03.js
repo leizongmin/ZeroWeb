@@ -39226,6 +39226,13 @@
       tagName: _mUp,
       nodeName: _mUp,
       localName: local,
+      // 刀k513（xml 残池 eol 脸）：元素 nodeValue 恒 null——spec dom-node-nodevalue
+      // 「node type: Element → null」；缺字段读面得 undefined，
+      // eol-normalization 腿「assert_equals(d.documentElement.nodeValue, null)
+      // // element node」脸 expected null got undefined。唯一存在性探测
+      // （part06 序列化 v6m）null 与 undefined 同落 data 回落臂，行为等价。
+      // https://dom.spec.whatwg.org/#dom-node-nodevalue
+      nodeValue: null,
       id: snap.id || '',
       className: snap.cls || '',
       // R125：spec dom-node-nodenamespace —— 元素的 namespaceURI（HTML 解析产物 = HTML ns；

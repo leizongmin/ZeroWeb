@@ -6646,7 +6646,13 @@
       _k116Walk(node);
     }
     // rewire 读字段为 live 树视图（mutation 后 body.innerHTML 等反映变更）。
-    Object.defineProperty(self, 'innerHTML', { get: function () { return node.innerHTML; }, configurable: true });
+    // 刀k513-r4：own innerHTML accessor 已带 set 臂（XML 文档元素 k388 嫁接
+    // ——parseFromString 期 install）时保留不盖——get-only 重定义会剥走 XML
+    // set 语义（k513 set 臂内部首触物化即经此处）。
+    var _k513IhOwn = Object.getOwnPropertyDescriptor(self, 'innerHTML');
+    if (!(_k513IhOwn && _k513IhOwn.set)) {
+      Object.defineProperty(self, 'innerHTML', { get: function () { return node.innerHTML; }, configurable: true });
+    }
     Object.defineProperty(self, 'outerHTML', { get: function () { return node.outerHTML; }, configurable: true });
     Object.defineProperty(self, 'textContent', { get: function () { return node.textContent; }, configurable: true });
     Object.defineProperty(self, 'getAttribute', { value: function (n) { return node.getAttribute(n); }, configurable: true });
@@ -6655,6 +6661,13 @@
     return node;
   }
   globalThis._zwParseElAdoptMTree = _zwParseElAdoptMTree;
+  // 刀k513-r4（xml 残池 eol 脸）：元素 nodeValue 恒 null——spec dom-node-nodevalue
+  // 「node type: Element → null」；薄包装缺读面得 undefined，
+  // eol-normalization「Complex EOL sequences」脸 assert_equals(nodeValue, null)
+  // expected null got undefined。DOMParser 产物元素（_zwParseEl）统一覆盖；
+  // 文本/注释视图节点走 _zwMText/_zwMComment 各自工厂不受影响。
+  // https://dom.spec.whatwg.org/#dom-node-nodevalue
+  Object.defineProperty(_zwParseEl.prototype, 'nodeValue', { get: function () { return null; }, configurable: true });
   Object.defineProperty(_zwParseEl.prototype, 'childNodes', { get: function () { return this._ensureMutTree().childNodes; }, configurable: true });
   Object.defineProperty(_zwParseEl.prototype, 'children', { get: function () { return this._ensureMutTree().children; }, configurable: true });
   Object.defineProperty(_zwParseEl.prototype, 'firstChild', { get: function () { return this._ensureMutTree().firstChild; }, configurable: true });
@@ -7712,6 +7725,10 @@
     Object.defineProperty(n, 'innerHTML', {
       configurable: true,
       get: function () {
+        // 刀k513-r4：薄包装（DOMParser 文档元素）物化后委托 mut 根序列化器
+        // （adopt rewire 读面同义——转义口径一致；XHR/createElement 产物无
+        // _mtree 零变化）。
+        try { if (n._mtree && n._mtree.innerHTML != null) return n._mtree.innerHTML; } catch (_e513g) {}
         var _k388s = '';
         var _k388k = n.childNodes || [];
         for (var _k388gi = 0; _k388gi < _k388k.length; _k388gi++) {
@@ -7746,8 +7763,40 @@
           v = String(globalThis.__zwTtSinkValue('TrustedHTML', v == null ? '' : v,
             'Element innerHTML'));
         }
+        // 刀k513（xml 残池 surrogate 双脸）：XML fragment 解析语境——旧形
+        // _zwFragmentAdded() 无 host 走 HTML body context **完整文档解析**，
+        // '🔥' 产物 kids=[HEAD,BODY] 两元素（探针实证 textContent=''）；spec
+        // XML 文档 innerHTML 走 XML fragment parsing algorithm（DOM Parsing）
+        // ——_zwXmlParseDoc 直收 fragment（无根 text/元素直入 doc.childNodes，
+        // 实体解码/CDATA 段同管线）。
+        // wf-Legalchar 门（REC-xml #wf-Legalchar——Char 集不含代理区 D800-DFFF
+        // 及 #x0-#x8/#xB/#xC/#xE-#x1F）：孤代理/非法控制符 → SyntaxError
+        // （xml-innerHTML-unpaired-surrogate「Lone high surrogate」钉；旧形经
+        // fragment 管线静默 � 替换不抛）。parseFromString 宽容替换臂
+        // （k468 语料钉）不在此路——setter 与文档解析语义分立。
+        // https://www.w3.org/TR/REC-xml/#wf-Legalchar
+        var _k513s = String(v == null ? '' : v);
+        if (!_zwXmlCharOk116(_k513s)) {
+          throw new DOMException('XML fragment contains characters not allowed by XML 1.0 (wf-Legalchar)', 'SyntaxError');
+        }
+        // 刀k513-r4：先物化再写（薄包装 _ensureMutTree——set 后 childNodes/
+        // textContent 读面统一走活树；k363 种子产物已物化零开销）。host 锚 mut
+        // 根 MEl（seed 转换器 children parent 同锚——kid.parentNode 指向树内
+        // 身份；XHR/createElement 产物无 _ensureMutTree 回落 n＝原语义不变）。
+        var _k513mt = (n && typeof n._ensureMutTree === 'function') ? n._ensureMutTree() : n;
         var _k388kids = [];
-        try { _k388kids = _zwFragmentAdded(String(v == null ? '' : v)); } catch (_e388p) { _k388kids = []; }
+        try {
+          // includePi=true（k304 seed 同参——PI 转换臂消费；text 实体解码同管线）。
+          var _k513raw = (_zwXmlParseDoc(_k513s, true).childNodes) || [];
+          for (var _k513ci = 0; _k513ci < _k513raw.length; _k513ci++) {
+            // tokenizer 树（_zwXmlNode 形）→ MEl 视图节点（k363 seed 同一转换器
+            // ——text/comment/CDATA/PI/element 五型覆盖，doctype 返 null 跳过）。
+            // 嫁接进活树的必须是 MEl 形（outerHTML/children/get 面消费字段），
+            // 原始树直挂＝读面断链。
+            var _k513mel = _zwK363XmlToMEl(_k513raw[_k513ci], _k513mt);
+            if (_k513mel) _k388kids.push(_k513mel);
+          }
+        } catch (_e388p) { _k388kids = []; }
         var _k388old = (n.childNodes || []).slice();
         n.childNodes.length = 0;
         if (!n.children) _zwK91Set(n, 'children', []);
@@ -7760,7 +7809,7 @@
           if (!_k388c2) continue;
           n.childNodes.push(_k388c2);
           if (_k388c2.nodeType === 1) n.children.push(_k388c2);
-          try { _zwK91Set(_k388c2, 'parentNode', n); } catch (_e388pl) {}
+          try { _zwK91Set(_k388c2, 'parentNode', _k513mt); } catch (_e388pl) {}
         }
       },
     });
@@ -8645,7 +8694,21 @@
             _skipWs();
             if (_readQ() === null) { res.err = 'malformed SYSTEM id'; return false; }
           } else { res.err = 'malformed ENTITY declaration'; return false; }
+          // 刀k513（xml 残池 attlist 脸）：NDATA 可选消费——实体声明文法
+          // [75] EntityDef ::= EntityValue | (ExternalID NDataDecl?)
+          // [16] NDataDecl ::= S 'NDATA' S Name（仅外部实体可带）。旧形
+          // `<!ENTITY fixedDoc SYSTEM "fix.txt" NDATA txt>` 在 NDATA 处撞
+          // `src[i] !== '>'` 报 malformed ENTITY declaration → parsererror，
+          // attlist-defaults 腿 ENTITY/ENTITIES/#FIXED 三脸全死。记法名只
+          // 消费不登记（记法表无读面消费——与 SYSTEM/PUBLIC id 同弃）。
+          // https://www.w3.org/TR/REC-xml/#NT-EntityDef
           _skipWs();
+          if (src.slice(i, i + 5) === 'NDATA') {
+            i += 5;
+            _skipWs();
+            if (!_readName()) { res.err = 'malformed NDATA notation name'; return false; }
+            _skipWs();
+          }
           if (src[i] !== '>') { res.err = 'malformed ENTITY declaration'; return false; }
           i++;
           continue;
@@ -9231,6 +9294,15 @@
               && typeof globalThis._zwK363XmlSeedMutTree === 'function') {
             try { globalThis._zwK363XmlSeedMutTree(_r186root, html, (_wf114 && _wf114.cdTok) || undefined); } catch (_eK363seed) {}
           }
+          // 刀k513-r4（xml 残池 innerHTML 脸）：XML mime 文档元素 innerHTML
+          // accessor 嫁接（k388 同款 set 臂——TT sink → wf-Legalchar 门 → XML
+          // fragment 解析；置 seed 后＝defineProperty 盖 adopt rewire get-only
+          // 臂，set 语义胜出）。旧形薄包装无描述符＝赋值静默落 own 属性 no-op
+          // （unpaired-surrogate「did not throw」＋valid pair textContent 恒空
+          // 双脸根因；k388 嫁接只盖 createElement/XHR 产物，documentElement
+          // 不经该路径）。text/html 零变化。
+          // https://w3c.github.io/DOM-Parsing/#dom-element-innerhtml
+          try { _zwXmlElemGraftK388(_r186root); } catch (_eK513degr) {}
         }
       } else {
         d.documentElement = null;
