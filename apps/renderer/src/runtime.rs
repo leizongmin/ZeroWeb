@@ -1163,7 +1163,8 @@ impl RendererRuntime {
             return Ok(());
         };
 
-        const SCRIPT_PREFETCH_PARALLEL: usize = 4;
+        // 与外链脚本同源连接数（每源 6）一致，减少大量外链脚本串行等待。
+        const SCRIPT_PREFETCH_PARALLEL: usize = 6;
         let _changed = if self.stub_network {
             let mut host = StubAsyncFetchHost::default();
             prefetch.tick(&mut host, SCRIPT_PREFETCH_PARALLEL)
@@ -1175,7 +1176,18 @@ impl RendererRuntime {
             prefetch.tick(&mut host, SCRIPT_PREFETCH_PARALLEL)
         };
 
-        if prefetch.is_active() {
+        // 预取可与样式表并行，但脚本执行必须等文档样式与首帧就绪（StyledPaint 之后），
+        // 且不能在文档仍在抓取阶段执行。预取先完成时保留缓存等门控打开。
+        let styles_ready = match self.pending_load.as_ref() {
+            Some(pending) => matches!(
+                pending.load.stage(),
+                zero_webview::PageLoadStage::StyledPaint
+                    | zero_webview::PageLoadStage::FetchingImages
+                    | zero_webview::PageLoadStage::Complete
+            ),
+            None => true,
+        };
+        if prefetch.is_active() || !styles_ready {
             self.pending_script_prefetch = Some(prefetch);
             return Ok(());
         }
@@ -3036,12 +3048,14 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             self.try_publish_progress(false)?;
         }
 
-        // 脚本可在样式和首帧可用后执行；不能因与页面功能无关的图片/字体请求而延后。
+        // 页面脚本预取尽早启动：HTML 一到就与样式表并行抓取（预加载扫描器语义），
+        // 不再等 StyledPaint；实际执行仍等在 tick_script_prefetch 的样式/首帧门控。
         // https://html.spec.whatwg.org/multipage/parsing.html#the-end
         if pending.run_scripts_after
             && matches!(
                 stage,
-                zero_webview::PageLoadStage::StyledPaint
+                zero_webview::PageLoadStage::FetchingStylesheets
+                    | zero_webview::PageLoadStage::StyledPaint
                     | zero_webview::PageLoadStage::FetchingImages
                     | zero_webview::PageLoadStage::Complete
             )
@@ -3137,7 +3151,10 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         Ok(())
     }
 
-    fn start_pending_load(&mut self, pending: PendingLoad) -> Result<(), String> {
+    fn start_pending_load(&mut self, mut pending: PendingLoad) -> Result<(), String> {
+        // renderer 自行编排：字体/图片等非关键资源等页面脚本预取/执行完成后再发起，
+        // 避免其占满同源连接而拖慢页面脚本（renderer 在 tick_pending_load 中显式触发）。
+        pending.load.set_defer_noncritical_fetches(true);
         self.pending_load = Some(pending);
         self.tick_pending_load()
     }

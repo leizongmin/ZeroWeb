@@ -191,10 +191,11 @@ pub fn live_fontface_enabled() -> bool {
 ///
 /// kill-switch：关闭后 `begin_font_fetch` 回退「声明即取」（抓取全部 `@font-face` source），
 /// 供真实站点回退定位。开启时门禁做两个维度的跳过，且各自有保守停用条件——族维度
-/// 仅在静态提取可信时启用（文档无 `<script>`/`style` 属性动态来源，且无 var() 污染
-/// 声明）；unicode-range 维度与渲染侧 `ZW_FONT_UNICODE_RANGE` 开关配对（见
-/// [`font_unicode_range_gate_enabled`]）。读取方式与 [`live_fontface_enabled`] 一致；
-/// 调用点为每页一次的加载路径，非逐节点热路径。
+/// 仅在静态提取可信时启用（脚本不触达字体 API 且无 var() 污染声明；静态
+/// inline `style` 属性已纳入族名提取）；unicode-range 维度与渲染侧
+/// `ZW_FONT_UNICODE_RANGE` 开关配对（见 [`font_unicode_range_gate_enabled`]），文本侧
+/// 取渲染可见文本（跳过脚本/样式/注释/隐藏子树）。读取方式与
+/// [`live_fontface_enabled`] 一致；调用点为每页一次的加载路径，非逐节点热路径。
 pub fn font_use_gate_enabled() -> bool {
     match std::env::var("ZW_FONT_USE_GATE") {
         Ok(v) => v != "0" && !v.eq_ignore_ascii_case("false"),
@@ -243,8 +244,8 @@ fn front_pending_decided(pending: &mut [(String, Receiver<Result<String, String>
 /// 使用即取门禁的每页输入快照（`begin_font_fetch` 边界构造一次，不进逐 face 循环——
 /// 环境变量与文档解析均只读一次）。
 struct FontUseGate {
-    /// 族维度是否启用：文档无 `<script>`/`style` 属性动态来源时 `true`（否则 JS 可在
-    /// 加载后引用任何已声明族，静态提取不可信）。
+    /// 族维度是否启用：脚本未触达字体 API 时 `true`（否则 JS 可在加载后引用任何
+    /// 已声明族，静态提取不可信）。
     family_dimension: bool,
     used: zero_engine::UsedFontFamilies,
     page_text: String,
@@ -279,6 +280,11 @@ pub struct AsyncPageLoad {
     document_rx: Option<Receiver<Result<String, String>>>,
     render_session: Option<BudgetedRenderSession>,
     budget_pending: bool,
+    /// 宿主自行编排非关键资源（字体/图片）抓取时机：`true` 时加载器不在样式表完成点
+    /// 自动发起，改由宿主在页面脚本预取/执行完成后调用 [`Self::begin_noncritical_fetches`]。
+    /// renderer 置位（脚本优先，不让字体/图片占满同源连接）；tab worker 默认 `false`
+    /// 维持自动推进。
+    defer_noncritical_fetches: bool,
     last_error: Option<String>,
     /// 子资源 fetch/decode 失败记录，供宿主派发 window error 事件。
     failed_resources: Vec<FailedResource>,
@@ -328,6 +334,7 @@ impl AsyncPageLoad {
             document_rx: None,
             render_session: None,
             budget_pending: false,
+            defer_noncritical_fetches: false,
             last_error: None,
             failed_resources: Vec::new(),
             resource_element_events: Vec::new(),
@@ -413,6 +420,7 @@ impl AsyncPageLoad {
             document_rx: None,
             render_session: None,
             budget_pending: true,
+            defer_noncritical_fetches: false,
             last_error: None,
             failed_resources: Vec::new(),
             resource_element_events: Vec::new(),
@@ -424,6 +432,12 @@ impl AsyncPageLoad {
     /// `StyledPaint` 即文档已解析且样式已应用，图片/字体可继续加载）。
     pub fn stage(&self) -> PageLoadStage {
         self.stage
+    }
+
+    /// 由宿主控制字体/图片抓取时机：启用后样式就绪只进入 `StyledPaint`，非关键资源
+    /// 等宿主的页面脚本阶段结束后显式调用 [`Self::begin_noncritical_fetches`] 启动。
+    pub fn set_defer_noncritical_fetches(&mut self, defer: bool) {
+        self.defer_noncritical_fetches = defer;
     }
 
     /// 是否仍在加载。
@@ -733,6 +747,9 @@ impl AsyncPageLoad {
                 match self.stage {
                     // 留在 FirstPaint，由 tick() 调用 begin_stylesheet_fetch。
                     PageLoadStage::FirstPaint => {}
+                    // 宿主延后非关键抓取时，StyledPaint 由 `begin_image_fetch` 收口
+                    //（此时字体/图片尚未发起，不能提前把加载器判 Complete）。
+                    PageLoadStage::StyledPaint if self.defer_noncritical_fetches => {}
                     PageLoadStage::StyledPaint | PageLoadStage::FetchingImages
                         if self.css_pending.is_empty()
                             && self.img_pending.is_empty()
@@ -789,11 +806,17 @@ impl AsyncPageLoad {
                 .push((abs.clone(), host.fetch_text_meta(&abs, ResourceFetchMeta::STYLESHEET)));
         }
         if self.css_pending.is_empty() {
-            // R2408+ slice 2：无外链 CSS 也须抓 @font-face（含 inline `<style>` 声明）。
-            // 旧版仅经 poll_stylesheets（FetchingStylesheets 阶段）调用 begin_font_fetch，
-            // 致纯 inline @font-face 页（无 <link>）从不抓字体。
-            self.begin_font_fetch(host);
-            self.begin_image_fetch(webview, host);
+            if self.defer_noncritical_fetches {
+                // 无外链 CSS：样式已随 HTML 首帧应用，停在 StyledPaint 等宿主在页面
+                // 脚本完成后统一发起字体/图片抓取。
+                self.stage = PageLoadStage::StyledPaint;
+            } else {
+                // R2408+ slice 2：无外链 CSS 也须抓 @font-face（含 inline `<style>` 声明）。
+                // 旧版仅经 poll_stylesheets（FetchingStylesheets 阶段）调用 begin_font_fetch，
+                // 致纯 inline @font-face 页（无 <link>）从不抓字体。
+                self.begin_font_fetch(host);
+                self.begin_image_fetch(webview, host);
+            }
         } else {
             tracing::info!(
                 url = %self.url,
@@ -879,13 +902,16 @@ impl AsyncPageLoad {
             *changed = true;
             // T32：styled 带起点同走连续推进（整带收敛进本 tick，消 3 个 tick 边界等待）。
             let _ = self.advance_session_contiguous(webview, budget_ms);
-            self.begin_font_fetch(host);
+            if !self.defer_noncritical_fetches {
+                self.begin_font_fetch(host);
+            }
         }
     }
 
-    /// 样式和阻塞脚本完成后才开始非关键图片抓取，避免其占满同源连接而饿死页面脚本。
+    /// 页面脚本预取/执行完成后才开始非关键字体与图片抓取，避免其占满同源连接而饿死页面脚本。
     pub fn begin_noncritical_fetches(&mut self, webview: &mut WebView, host: &mut dyn AsyncFetchHost) {
         if self.stage == PageLoadStage::StyledPaint {
+            self.begin_font_fetch(host);
             self.begin_image_fetch(webview, host);
         }
     }
@@ -906,13 +932,14 @@ impl AsyncPageLoad {
         // 声明而从未被引用 / 范围与全文零交集的 face 不再抓取（MDN 等现代页按语言子集
         // 声明 5-10 个 face，旧「声明即取」全部下载）。
         //
-        // 族维度仅在静态提取可信时启用：文档含 `<script>` 或 `style` 属性（JS 可在加载后
-        // 经 el.style.fontFamily / canvas ctx.font / 动态注入引用任何已声明族，静态提取
-        // 不可见）或存在 var() 污染声明（computed value 阶段替换，静态解析不到最终族名）
-        // 时停用——宁多抓勿漏抓。语义保留：data: face 豁免（无网络成本且 canvas
-        // `ctx.font` 按族名直取已注册 face，使用点可能不经 CSS 声明）；FontFace.load()
-        // 显式加载走 runtime `__zw_load_font` 独立路径不经此处；unicode-range 子集选择在
-        // 抓取后的 FontLoader 匹配层不变。
+        // 族维度仅在静态提取可信时启用：脚本触达字体 API（el.style.fontFamily /
+        // canvas ctx.font / FontFace / document.fonts 等动态引用，静态提取不可见）或
+        // 存在 var() 污染声明（computed value 阶段替换，静态解析不到最终族名）时停用
+        // ——宁多抓勿漏抓；静态 inline `style` 属性的字体声明已经
+        // extract_html_style_text 纳入 css/used 提取，不单独触发停用。语义保留：data:
+        // face 豁免（无网络成本且 canvas `ctx.font` 按族名直取已注册 face，使用点可能
+        // 不经 CSS 声明）；FontFace.load() 显式加载走 runtime `__zw_load_font` 独立路径
+        // 不经此处；unicode-range 子集选择在抓取后的 FontLoader 匹配层不变。
         let gate = if font_use_gate_enabled() {
             self.html.as_ref().map(|html| FontUseGate {
                 family_dimension: !zero_engine::html_has_dynamic_font_sources(html),
@@ -1834,13 +1861,13 @@ mod tests {
         );
     }
 
-    /// D2 保守收紧：文档含 `<script>` 时族维度停用——JS 可在加载后引用任何已声明族
-    /// （el.style.fontFamily / canvas ctx.font / 动态注入），静态提取不可见，未被引用的
-    /// face 照常抓取（渲染触发懒抓取路径本切片未实现，见提交说明）。
+    /// 普通脚本不含字体 API 时不构成动态字体来源：族维度照常启用，未引用 face 跳过。
     #[test]
-    fn font_fetch_keeps_unreferenced_family_when_document_has_scripts() {
+    fn font_fetch_skips_unreferenced_family_for_script_without_font_api() {
         let html = r#"<html><head><style>
             @font-face { font-family: UnusedFont; src: url(unused.woff); }
+            @font-face { font-family: UsedFont; src: url(used.woff); }
+            p { font-family: UsedFont; }
             </style></head><body><p>hello</p><script>var injected = 1;</script></body></html>"#;
         let mut load = AsyncPageLoad::from_html("https://example.com/", html.to_string());
         let mut wv = WebView::new(WebViewConfig::default());
@@ -1849,19 +1876,23 @@ mod tests {
             let _ = load.tick(&mut wv, &mut host, 500.0);
         }
         assert!(
-            host.calls.iter().any(|u| u.ends_with("unused.woff")),
-            "含 <script> 时族维度停用，未被静态引用的 face 照常抓取: {:?}",
+            !host.calls.iter().any(|u| u.ends_with("unused.woff")),
+            "脚本不触达字体 API 时未引用 face 应跳过: {:?}",
+            host.calls
+        );
+        assert!(
+            host.calls.iter().any(|u| u.ends_with("used.woff")),
+            "静态引用 face 照常抓取: {:?}",
             host.calls
         );
     }
 
-    /// D2 保守收紧（style 属性变体）：任一元素带 `style` 属性时族维度停用——JS 可经
-    /// `el.style.fontFamily` 写入引用，静态提取不可见。
+    /// 脚本触达字体 API（style.fontFamily）→ 族维度停用，未引用 face 照常抓取。
     #[test]
-    fn font_fetch_keeps_unreferenced_family_when_style_attribute_present() {
+    fn font_fetch_keeps_unreferenced_family_when_script_uses_font_api() {
         let html = r#"<html><head><style>
             @font-face { font-family: UnusedFont; src: url(unused.woff); }
-            </style></head><body><p style="color: red">hello</p></body></html>"#;
+            </style></head><body><p>hello</p><script>document.body.style.fontFamily = "UnusedFont";</script></body></html>"#;
         let mut load = AsyncPageLoad::from_html("https://example.com/", html.to_string());
         let mut wv = WebView::new(WebViewConfig::default());
         let mut host = MockFetchHost::new().with_bytes(vec![1, 2, 3]);
@@ -1870,7 +1901,74 @@ mod tests {
         }
         assert!(
             host.calls.iter().any(|u| u.ends_with("unused.woff")),
-            "含 style 属性时族维度停用，未被静态引用的 face 照常抓取: {:?}",
+            "脚本触达字体 API 时族维度停用，未被静态引用的 face 照常抓取: {:?}",
+            host.calls
+        );
+    }
+
+    /// 静态 `style` 属性不构成动态来源：无脚本时族维度照常启用，未引用 face 跳过；
+    /// inline style 的 `font-family` 引用经 extract_html_style_text 被族名提取覆盖。
+    #[test]
+    fn font_fetch_style_attribute_does_not_disable_family_gate() {
+        let html = r#"<html><head><style>
+            @font-face { font-family: UnusedFont; src: url(unused.woff); }
+            @font-face { font-family: UsedFont; src: url(used.woff); }
+            @font-face { font-family: InlineFont; src: url(inline.woff); }
+            p { font-family: UsedFont; }
+            </style></head><body>
+            <p style="color: red">hello</p>
+            <span style="font-family: InlineFont">inline</span>
+            </body></html>"#;
+        let mut load = AsyncPageLoad::from_html("https://example.com/", html.to_string());
+        let mut wv = WebView::new(WebViewConfig::default());
+        let mut host = MockFetchHost::new().with_bytes(vec![1, 2, 3]);
+        while load.is_active() {
+            let _ = load.tick(&mut wv, &mut host, 500.0);
+        }
+        assert!(
+            !host.calls.iter().any(|u| u.ends_with("unused.woff")),
+            "静态 style 属性不停用族维度，未引用 face 应跳过: {:?}",
+            host.calls
+        );
+        assert!(
+            host.calls.iter().any(|u| u.ends_with("used.woff")),
+            "CSS 引用的 face 应抓取: {:?}",
+            host.calls
+        );
+        assert!(
+            host.calls.iter().any(|u| u.ends_with("inline.woff")),
+            "inline style 声明的族引用应纳入使用侧提取: {:?}",
+            host.calls
+        );
+    }
+
+    /// unicode-range 文本侧只取渲染可见文本：脚本/样式/注释里的码点不命中分片子集。
+    #[test]
+    fn font_fetch_unicode_range_ignores_script_and_style_text() {
+        let html = r#"<html><head><style>
+            @font-face { font-family: Subset; src: url(visible.woff); unicode-range: U+2605-2606; }
+            @font-face { font-family: Subset; src: url(scriptonly.woff); unicode-range: U+2607-2608; }
+            p { font-family: Subset; }
+            </style></head><body>
+            <p>★</p>
+            <script>var s = "☇";</script>
+            <div hidden>☇</div>
+            <div style="display: none">☇</div>
+            </body></html>"#;
+        let mut load = AsyncPageLoad::from_html("https://example.com/", html.to_string());
+        let mut wv = WebView::new(WebViewConfig::default());
+        let mut host = MockFetchHost::new().with_bytes(vec![1, 2, 3]);
+        while load.is_active() {
+            let _ = load.tick(&mut wv, &mut host, 500.0);
+        }
+        assert!(
+            host.calls.iter().any(|u| u.ends_with("visible.woff")),
+            "可见文本命中的 unicode-range 分片应抓取: {:?}",
+            host.calls
+        );
+        assert!(
+            !host.calls.iter().any(|u| u.ends_with("scriptonly.woff")),
+            "仅出现在脚本/隐藏节点的码点不应触发分片抓取: {:?}",
             host.calls
         );
     }
@@ -1903,8 +2001,8 @@ mod tests {
     /// TV-02：unicode-range 端点为闭区间（CSS Fonts 4 §4.5 "inclusive start and end
     /// codepoints"）——文本命中区间端点的 face 抓取；文本在区间外的不抓取；非法 range
     /// 使整条声明被忽略 → face 视为无范围限制照常抓取。区间取 U+26xx 避开文档全部
-    /// ASCII 字符（extract_html_text 含 `<style>` 文本，族名/描述符字母不得落入区间）。
-    /// 依赖 `ZW_FONT_UNICODE_RANGE` 默认值，经 ENV_TEST_LOCK 串行。
+    /// ASCII 字符（即便文本侧含样式文本也不得落入区间）。依赖 `ZW_FONT_UNICODE_RANGE`
+    /// 默认值，经 ENV_TEST_LOCK 串行。
     #[test]
     fn font_fetch_unicode_range_endpoints_inclusive_and_invalid_range_unrestricted() {
         let _env_lock = ENV_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -2087,6 +2185,51 @@ mod tests {
         assert_eq!(host.calls.len(), 2);
         assert!(host.calls.iter().any(|u| u.ends_with("i1.png")));
         assert!(host.calls.iter().any(|u| u.ends_with("i2.png")));
+    }
+
+    /// 宿主延后模式：样式就绪后停在 StyledPaint，字体/图片不在自动路径发起，直到
+    /// 宿主脚本阶段结束后显式调用 begin_noncritical_fetches。
+    #[test]
+    fn deferred_noncritical_fetches_wait_for_host_trigger() {
+        let html = r#"<html><head><style>
+            @font-face { font-family: DeferredFont; src: url(deferred.woff); }
+            p { font-family: DeferredFont; }
+            </style></head><body><p>hi</p><img src="deferred.png"></body></html>"#;
+        let mut load = AsyncPageLoad::from_html("https://example.com/", html.to_string());
+        load.set_defer_noncritical_fetches(true);
+        let mut wv = WebView::new(WebViewConfig::default());
+        let mut host = MockFetchHost::new().with_bytes(vec![1, 2, 3]);
+        for _ in 0..10 {
+            let _ = load.tick(&mut wv, &mut host, 500.0);
+            if load.stage() == PageLoadStage::StyledPaint && !load.budget_pending {
+                break;
+            }
+        }
+        assert_eq!(load.stage(), PageLoadStage::StyledPaint, "延后模式应停在 StyledPaint");
+        for _ in 0..3 {
+            let _ = load.tick(&mut wv, &mut host, 500.0);
+        }
+        assert!(
+            host.calls.is_empty(),
+            "宿主未触发前不得自动抓取字体/图片: {:?}",
+            host.calls
+        );
+        assert!(load.is_active(), "延后模式下非关键资源未启动不得判完成");
+
+        load.begin_noncritical_fetches(&mut wv, &mut host);
+        while load.is_active() {
+            let _ = load.tick(&mut wv, &mut host, 500.0);
+        }
+        assert!(
+            host.calls.iter().any(|u| u.ends_with("deferred.woff")),
+            "触发后应抓取字体: {:?}",
+            host.calls
+        );
+        assert!(
+            host.calls.iter().any(|u| u.ends_with("deferred.png")),
+            "触发后应抓取图片: {:?}",
+            host.calls
+        );
     }
 
     #[test]
