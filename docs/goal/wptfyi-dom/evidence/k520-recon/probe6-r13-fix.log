@@ -1,0 +1,339 @@
+[k520] container dom_id=NodeId(14v1) inline_r109=false block_mixed=true segments=3
+[k520]   seg[0] Inline items=[NodeId(15v1)] ws_only=false
+[k520]   seg[1] Block node=NodeId(17v1)
+[k520]   seg[2] Inline items=[NodeId(18v1)] ws_only=false
+[k520] container dom_id=NodeId(20v1) inline_r109=false block_mixed=true segments=2
+[k520]   seg[0] Block node=NodeId(21v1)
+[k520]   seg[1] Inline items=[NodeId(22v1)] ws_only=false
+[k520] measure anon=NodeId(4294967301) ctx=NodeId(16v1) items=[NodeId(15v1)] chain=[NodeId(16v1), NodeId(15v1), NodeId(14v1), NodeId(5v1), NodeId(3v1), NodeId(1v1)] host=Some(NodeId(14v1))
+[k520] measure frag-hit anon=NodeId(4294967301) host=NodeId(14v1) size=Size { width: 784.0, height: 18.0 }
+[k520] measure anon=NodeId(4294967303) ctx=NodeId(18v1) items=[NodeId(18v1)] chain=[NodeId(18v1), NodeId(14v1), NodeId(5v1), NodeId(3v1), NodeId(1v1)] host=Some(NodeId(14v1))
+[k520] measure frag-hit anon=NodeId(4294967303) host=NodeId(14v1) size=Size { width: 784.0, height: 18.0 }
+[k520] measure anon=NodeId(4294967306) ctx=NodeId(22v1) items=[NodeId(22v1)] chain=[NodeId(22v1), NodeId(20v1), NodeId(5v1), NodeId(3v1), NodeId(1v1)] host=Some(NodeId(20v1))
+[k520] measure frag-hit anon=NodeId(4294967306) host=NodeId(20v1) size=Size { width: 784.0, height: 18.0 }
+[k520cf] enter node=Some(NodeId(14v1)) y=0.0 h=18.0 ch=18.0 items=Some([NodeId(15v1)])
+[k520cf] enter node=Some(NodeId(14v1)) y=18.0 h=18.0 ch=18.0 items=Some([NodeId(18v1)])
+[k520cf] enter node=Some(NodeId(20v1)) y=0.0 h=18.0 ch=18.0 items=Some([NodeId(22v1)])
+[k520box] d0 node=Some(NodeId(3v1)) y=0.0 h=88.0 frag=None bm=false split=false layout=0
+[k520box] d1 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d1 node=Some(NodeId(5v1)) y=8.0 h=72.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=Some(NodeId(14v1)) y=0.0 h=36.0 frag=None bm=true split=false layout=0
+[k520box] d3 node=Some(NodeId(14v1)) y=0.0 h=18.0 frag=Some(1) bm=true split=false layout=0
+[k520box] d4 node=Some(NodeId(15v1)) y=-2.2 h=18.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(17v1)) y=18.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(14v1)) y=18.0 h=18.0 frag=Some(1) bm=true split=false layout=0
+[k520box] d2 node=Some(NodeId(20v1)) y=36.0 h=18.0 frag=None bm=true split=false layout=0
+[k520box] d3 node=Some(NodeId(21v1)) y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(20v1)) y=0.0 h=18.0 frag=Some(1) bm=true split=false layout=0
+[k520box] d2 node=Some(NodeId(24v1)) y=54.0 h=18.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(25v1)) y=0.0 h=18.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520end] d0 node=Some(NodeId(3v1)) y=0.0 h=88.0 frag=None bm=false layout=0
+[k520end] d1 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d1 node=Some(NodeId(5v1)) y=8.0 h=72.0 frag=None bm=false layout=0
+[k520end] d2 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d2 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d2 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d2 node=Some(NodeId(14v1)) y=0.0 h=36.0 frag=None bm=true layout=0
+[k520end] d3 node=Some(NodeId(14v1)) y=0.0 h=18.0 frag=Some(1) bm=true layout=0
+[k520end] d4 node=Some(NodeId(15v1)) y=-2.2 h=18.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(17v1)) y=18.0 h=0.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(14v1)) y=18.0 h=18.0 frag=Some(1) bm=true layout=0
+[k520end] d2 node=Some(NodeId(20v1)) y=36.0 h=18.0 frag=None bm=true layout=0
+[k520end] d3 node=Some(NodeId(21v1)) y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(20v1)) y=0.0 h=18.0 frag=Some(1) bm=true layout=0
+[k520end] d2 node=Some(NodeId(24v1)) y=54.0 h=18.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(25v1)) y=0.0 h=18.0 frag=None bm=false layout=0
+[k520end] d2 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520hit] d0 node=Some(NodeId(3v1)) y=0.0 h=88.0 frag=None
+[k520hit] d1 node=None y=0.0 h=0.0 frag=None
+[k520hit] d1 node=Some(NodeId(5v1)) y=8.0 h=72.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520hit] d2 node=Some(NodeId(14v1)) y=0.0 h=36.0 frag=None
+[k520hit] d3 node=Some(NodeId(14v1)) y=0.0 h=18.0 frag=Some(1)
+[k520hit] d4 node=Some(NodeId(15v1)) y=-2.2 h=18.0 frag=None
+[k520hit] d3 node=Some(NodeId(17v1)) y=18.0 h=0.0 frag=None
+[k520hit] d3 node=Some(NodeId(14v1)) y=18.0 h=18.0 frag=Some(1)
+[k520hit] d2 node=Some(NodeId(20v1)) y=36.0 h=18.0 frag=None
+[k520hit] d3 node=Some(NodeId(21v1)) y=0.0 h=0.0 frag=None
+[k520hit] d3 node=Some(NodeId(20v1)) y=0.0 h=18.0 frag=Some(1)
+[k520hit] d2 node=Some(NodeId(24v1)) y=54.0 h=18.0 frag=None
+[k520hit] d3 node=Some(NodeId(25v1)) y=0.0 h=18.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520] container dom_id=NodeId(14v1) inline_r109=false block_mixed=true segments=3
+[k520]   seg[0] Inline items=[NodeId(15v1)] ws_only=false
+[k520]   seg[1] Block node=NodeId(17v1)
+[k520]   seg[2] Inline items=[NodeId(18v1)] ws_only=false
+[k520] container dom_id=NodeId(20v1) inline_r109=false block_mixed=true segments=2
+[k520]   seg[0] Block node=NodeId(21v1)
+[k520]   seg[1] Inline items=[NodeId(22v1)] ws_only=false
+[k520] measure anon=NodeId(4294967301) ctx=NodeId(16v1) items=[NodeId(15v1)] chain=[NodeId(16v1), NodeId(15v1), NodeId(14v1), NodeId(5v1), NodeId(3v1), NodeId(1v1)] host=Some(NodeId(14v1))
+[k520] measure frag-hit anon=NodeId(4294967301) host=NodeId(14v1) size=Size { width: 784.0, height: 18.0 }
+[k520] measure anon=NodeId(4294967303) ctx=NodeId(18v1) items=[NodeId(18v1)] chain=[NodeId(18v1), NodeId(14v1), NodeId(5v1), NodeId(3v1), NodeId(1v1)] host=Some(NodeId(14v1))
+[k520] measure frag-hit anon=NodeId(4294967303) host=NodeId(14v1) size=Size { width: 784.0, height: 18.0 }
+[k520] measure anon=NodeId(4294967306) ctx=NodeId(22v1) items=[NodeId(22v1)] chain=[NodeId(22v1), NodeId(20v1), NodeId(5v1), NodeId(3v1), NodeId(1v1)] host=Some(NodeId(20v1))
+[k520] measure frag-hit anon=NodeId(4294967306) host=NodeId(20v1) size=Size { width: 784.0, height: 18.0 }
+[k520cf] enter node=Some(NodeId(14v1)) y=0.0 h=18.0 ch=18.0 items=Some([NodeId(15v1)])
+[k520cf] enter node=Some(NodeId(14v1)) y=18.0 h=18.0 ch=18.0 items=Some([NodeId(18v1)])
+[k520cf] enter node=Some(NodeId(20v1)) y=0.0 h=18.0 ch=18.0 items=Some([NodeId(22v1)])
+[k520box] d0 node=Some(NodeId(3v1)) y=0.0 h=88.0 frag=None bm=false split=false layout=0
+[k520box] d1 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d1 node=Some(NodeId(5v1)) y=8.0 h=72.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=Some(NodeId(14v1)) y=0.0 h=36.0 frag=None bm=true split=false layout=0
+[k520box] d3 node=Some(NodeId(14v1)) y=0.0 h=18.0 frag=Some(1) bm=true split=false layout=0
+[k520box] d4 node=Some(NodeId(15v1)) y=-2.2 h=18.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(17v1)) y=18.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(14v1)) y=18.0 h=18.0 frag=Some(1) bm=true split=false layout=0
+[k520box] d2 node=Some(NodeId(20v1)) y=36.0 h=18.0 frag=None bm=true split=false layout=0
+[k520box] d3 node=Some(NodeId(21v1)) y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(20v1)) y=0.0 h=18.0 frag=Some(1) bm=true split=false layout=0
+[k520box] d2 node=Some(NodeId(24v1)) y=54.0 h=18.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(25v1)) y=0.0 h=18.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520end] d0 node=Some(NodeId(3v1)) y=0.0 h=88.0 frag=None bm=false layout=0
+[k520end] d1 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d1 node=Some(NodeId(5v1)) y=8.0 h=72.0 frag=None bm=false layout=0
+[k520end] d2 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d2 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d2 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d2 node=Some(NodeId(14v1)) y=0.0 h=36.0 frag=None bm=true layout=0
+[k520end] d3 node=Some(NodeId(14v1)) y=0.0 h=18.0 frag=Some(1) bm=true layout=0
+[k520end] d4 node=Some(NodeId(15v1)) y=-2.2 h=18.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(17v1)) y=18.0 h=0.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(14v1)) y=18.0 h=18.0 frag=Some(1) bm=true layout=0
+[k520end] d2 node=Some(NodeId(20v1)) y=36.0 h=18.0 frag=None bm=true layout=0
+[k520end] d3 node=Some(NodeId(21v1)) y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(20v1)) y=0.0 h=18.0 frag=Some(1) bm=true layout=0
+[k520end] d2 node=Some(NodeId(24v1)) y=54.0 h=18.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(25v1)) y=0.0 h=18.0 frag=None bm=false layout=0
+[k520end] d2 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520hit] d0 node=Some(NodeId(3v1)) y=0.0 h=88.0 frag=None
+[k520hit] d1 node=None y=0.0 h=0.0 frag=None
+[k520hit] d1 node=Some(NodeId(5v1)) y=8.0 h=72.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520hit] d2 node=Some(NodeId(14v1)) y=0.0 h=36.0 frag=None
+[k520hit] d3 node=Some(NodeId(14v1)) y=0.0 h=18.0 frag=Some(1)
+[k520hit] d4 node=Some(NodeId(15v1)) y=-2.2 h=18.0 frag=None
+[k520hit] d3 node=Some(NodeId(17v1)) y=18.0 h=0.0 frag=None
+[k520hit] d3 node=Some(NodeId(14v1)) y=18.0 h=18.0 frag=Some(1)
+[k520hit] d2 node=Some(NodeId(20v1)) y=36.0 h=18.0 frag=None
+[k520hit] d3 node=Some(NodeId(21v1)) y=0.0 h=0.0 frag=None
+[k520hit] d3 node=Some(NodeId(20v1)) y=0.0 h=18.0 frag=Some(1)
+[k520hit] d2 node=Some(NodeId(24v1)) y=54.0 h=18.0 frag=None
+[k520hit] d3 node=Some(NodeId(25v1)) y=0.0 h=18.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520hit] d0 node=Some(NodeId(3v1)) y=0.0 h=88.0 frag=None
+[k520hit] d1 node=None y=0.0 h=0.0 frag=None
+[k520hit] d1 node=Some(NodeId(5v1)) y=8.0 h=72.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520hit] d2 node=Some(NodeId(14v1)) y=0.0 h=36.0 frag=None
+[k520hit] d3 node=Some(NodeId(14v1)) y=0.0 h=18.0 frag=Some(1)
+[k520hit] d4 node=Some(NodeId(15v1)) y=-2.2 h=18.0 frag=None
+[k520hit] d3 node=Some(NodeId(17v1)) y=18.0 h=0.0 frag=None
+[k520hit] d3 node=Some(NodeId(14v1)) y=18.0 h=18.0 frag=Some(1)
+[k520hit] d2 node=Some(NodeId(20v1)) y=36.0 h=18.0 frag=None
+[k520hit] d3 node=Some(NodeId(21v1)) y=0.0 h=0.0 frag=None
+[k520hit] d3 node=Some(NodeId(20v1)) y=0.0 h=18.0 frag=Some(1)
+[k520hit] d2 node=Some(NodeId(24v1)) y=54.0 h=18.0 frag=None
+[k520hit] d3 node=Some(NodeId(25v1)) y=0.0 h=18.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520] container dom_id=NodeId(14v1) inline_r109=false block_mixed=true segments=3
+[k520]   seg[0] Inline items=[NodeId(15v1)] ws_only=false
+[k520]   seg[1] Block node=NodeId(17v1)
+[k520]   seg[2] Inline items=[NodeId(18v1)] ws_only=false
+[k520] container dom_id=NodeId(20v1) inline_r109=false block_mixed=true segments=2
+[k520]   seg[0] Block node=NodeId(21v1)
+[k520]   seg[1] Inline items=[NodeId(22v1)] ws_only=false
+[k520] container dom_id=NodeId(31v1) inline_r109=false block_mixed=true segments=3
+[k520]   seg[0] Inline items=[NodeId(32v1)] ws_only=false
+[k520]   seg[1] Block node=NodeId(34v1)
+[k520]   seg[2] Inline items=[NodeId(35v1)] ws_only=false
+[k520] measure anon=NodeId(4294967301) ctx=NodeId(16v1) items=[NodeId(15v1)] chain=[NodeId(16v1), NodeId(15v1), NodeId(14v1), NodeId(5v1), NodeId(3v1), NodeId(1v1)] host=Some(NodeId(14v1))
+[k520] measure frag-hit anon=NodeId(4294967301) host=NodeId(14v1) size=Size { width: 784.0, height: 18.0 }
+[k520] measure anon=NodeId(4294967303) ctx=NodeId(18v1) items=[NodeId(18v1)] chain=[NodeId(18v1), NodeId(14v1), NodeId(5v1), NodeId(3v1), NodeId(1v1)] host=Some(NodeId(14v1))
+[k520] measure frag-hit anon=NodeId(4294967303) host=NodeId(14v1) size=Size { width: 784.0, height: 18.0 }
+[k520] measure anon=NodeId(4294967306) ctx=NodeId(22v1) items=[NodeId(22v1)] chain=[NodeId(22v1), NodeId(20v1), NodeId(5v1), NodeId(3v1), NodeId(1v1)] host=Some(NodeId(20v1))
+[k520] measure frag-hit anon=NodeId(4294967306) host=NodeId(20v1) size=Size { width: 784.0, height: 18.0 }
+[k520] measure anon=NodeId(4294967311) ctx=NodeId(33v1) items=[NodeId(32v1)] chain=[NodeId(33v1), NodeId(32v1), NodeId(31v1), NodeId(5v1), NodeId(3v1), NodeId(1v1)] host=Some(NodeId(31v1))
+[k520] measure frag-hit anon=NodeId(4294967311) host=NodeId(31v1) size=Size { width: 784.0, height: 18.0 }
+[k520] measure anon=NodeId(4294967313) ctx=NodeId(35v1) items=[NodeId(35v1)] chain=[NodeId(35v1), NodeId(31v1), NodeId(5v1), NodeId(3v1), NodeId(1v1)] host=Some(NodeId(31v1))
+[k520] measure frag-hit anon=NodeId(4294967313) host=NodeId(31v1) size=Size { width: 784.0, height: 18.0 }
+[k520cf] enter node=Some(NodeId(14v1)) y=0.0 h=18.0 ch=18.0 items=Some([NodeId(15v1)])
+[k520cf] enter node=Some(NodeId(14v1)) y=18.0 h=18.0 ch=18.0 items=Some([NodeId(18v1)])
+[k520cf] enter node=Some(NodeId(20v1)) y=0.0 h=18.0 ch=18.0 items=Some([NodeId(22v1)])
+[k520cf] enter node=Some(NodeId(31v1)) y=0.0 h=18.0 ch=18.0 items=Some([NodeId(32v1)])
+[k520cf] enter node=Some(NodeId(31v1)) y=18.0 h=18.0 ch=18.0 items=Some([NodeId(35v1)])
+[k520box] d0 node=Some(NodeId(3v1)) y=0.0 h=124.0 frag=None bm=false split=false layout=0
+[k520box] d1 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d1 node=Some(NodeId(5v1)) y=8.0 h=108.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=Some(NodeId(14v1)) y=0.0 h=36.0 frag=None bm=true split=false layout=0
+[k520box] d3 node=Some(NodeId(14v1)) y=0.0 h=18.0 frag=Some(1) bm=true split=false layout=0
+[k520box] d4 node=Some(NodeId(15v1)) y=-2.2 h=18.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(17v1)) y=18.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(14v1)) y=18.0 h=18.0 frag=Some(1) bm=true split=false layout=0
+[k520box] d2 node=Some(NodeId(20v1)) y=36.0 h=18.0 frag=None bm=true split=false layout=0
+[k520box] d3 node=Some(NodeId(21v1)) y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(20v1)) y=0.0 h=18.0 frag=Some(1) bm=true split=false layout=0
+[k520box] d2 node=Some(NodeId(24v1)) y=54.0 h=18.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(25v1)) y=0.0 h=18.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=Some(NodeId(31v1)) y=72.0 h=36.0 frag=None bm=true split=false layout=0
+[k520box] d3 node=Some(NodeId(31v1)) y=0.0 h=18.0 frag=Some(1) bm=true split=false layout=0
+[k520box] d4 node=Some(NodeId(32v1)) y=-2.2 h=18.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(34v1)) y=18.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(31v1)) y=18.0 h=18.0 frag=Some(1) bm=true split=false layout=0
+[k520end] d0 node=Some(NodeId(3v1)) y=0.0 h=124.0 frag=None bm=false layout=0
+[k520end] d1 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d1 node=Some(NodeId(5v1)) y=8.0 h=108.0 frag=None bm=false layout=0
+[k520end] d2 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d2 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d2 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d2 node=Some(NodeId(14v1)) y=0.0 h=36.0 frag=None bm=true layout=0
+[k520end] d3 node=Some(NodeId(14v1)) y=0.0 h=18.0 frag=Some(1) bm=true layout=0
+[k520end] d4 node=Some(NodeId(15v1)) y=-2.2 h=18.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(17v1)) y=18.0 h=0.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(14v1)) y=18.0 h=18.0 frag=Some(1) bm=true layout=0
+[k520end] d2 node=Some(NodeId(20v1)) y=36.0 h=18.0 frag=None bm=true layout=0
+[k520end] d3 node=Some(NodeId(21v1)) y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(20v1)) y=0.0 h=18.0 frag=Some(1) bm=true layout=0
+[k520end] d2 node=Some(NodeId(24v1)) y=54.0 h=18.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(25v1)) y=0.0 h=18.0 frag=None bm=false layout=0
+[k520end] d2 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d2 node=Some(NodeId(31v1)) y=72.0 h=36.0 frag=None bm=true layout=0
+[k520end] d3 node=Some(NodeId(31v1)) y=0.0 h=18.0 frag=Some(1) bm=true layout=0
+[k520end] d4 node=Some(NodeId(32v1)) y=-2.2 h=18.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(34v1)) y=18.0 h=0.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(31v1)) y=18.0 h=18.0 frag=Some(1) bm=true layout=0
+[k520hit] d0 node=Some(NodeId(3v1)) y=0.0 h=124.0 frag=None
+[k520hit] d1 node=None y=0.0 h=0.0 frag=None
+[k520hit] d1 node=Some(NodeId(5v1)) y=8.0 h=108.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520hit] d2 node=Some(NodeId(14v1)) y=0.0 h=36.0 frag=None
+[k520hit] d3 node=Some(NodeId(14v1)) y=0.0 h=18.0 frag=Some(1)
+[k520hit] d4 node=Some(NodeId(15v1)) y=-2.2 h=18.0 frag=None
+[k520hit] d3 node=Some(NodeId(17v1)) y=18.0 h=0.0 frag=None
+[k520hit] d3 node=Some(NodeId(14v1)) y=18.0 h=18.0 frag=Some(1)
+[k520hit] d2 node=Some(NodeId(20v1)) y=36.0 h=18.0 frag=None
+[k520hit] d3 node=Some(NodeId(21v1)) y=0.0 h=0.0 frag=None
+[k520hit] d3 node=Some(NodeId(20v1)) y=0.0 h=18.0 frag=Some(1)
+[k520hit] d2 node=Some(NodeId(24v1)) y=54.0 h=18.0 frag=None
+[k520hit] d3 node=Some(NodeId(25v1)) y=0.0 h=18.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520hit] d2 node=Some(NodeId(31v1)) y=72.0 h=36.0 frag=None
+[k520hit] d3 node=Some(NodeId(31v1)) y=0.0 h=18.0 frag=Some(1)
+[k520hit] d4 node=Some(NodeId(32v1)) y=-2.2 h=18.0 frag=None
+[k520hit] d3 node=Some(NodeId(34v1)) y=18.0 h=0.0 frag=None
+[k520hit] d3 node=Some(NodeId(31v1)) y=18.0 h=18.0 frag=Some(1)
+[k520] container dom_id=NodeId(14v1) inline_r109=false block_mixed=true segments=3
+[k520]   seg[0] Inline items=[NodeId(15v1)] ws_only=false
+[k520]   seg[1] Block node=NodeId(17v1)
+[k520]   seg[2] Inline items=[NodeId(18v1)] ws_only=false
+[k520] container dom_id=NodeId(20v1) inline_r109=false block_mixed=true segments=2
+[k520]   seg[0] Block node=NodeId(21v1)
+[k520]   seg[1] Inline items=[NodeId(22v1)] ws_only=false
+[k520] container dom_id=NodeId(31v1) inline_r109=false block_mixed=true segments=3
+[k520]   seg[0] Inline items=[NodeId(32v1)] ws_only=false
+[k520]   seg[1] Block node=NodeId(34v1)
+[k520]   seg[2] Inline items=[NodeId(35v1)] ws_only=false
+[k520] measure anon=NodeId(4294967301) ctx=NodeId(16v1) items=[NodeId(15v1)] chain=[NodeId(16v1), NodeId(15v1), NodeId(14v1), NodeId(5v1), NodeId(3v1), NodeId(1v1)] host=Some(NodeId(14v1))
+[k520] measure frag-hit anon=NodeId(4294967301) host=NodeId(14v1) size=Size { width: 784.0, height: 18.0 }
+[k520] measure anon=NodeId(4294967303) ctx=NodeId(18v1) items=[NodeId(18v1)] chain=[NodeId(18v1), NodeId(14v1), NodeId(5v1), NodeId(3v1), NodeId(1v1)] host=Some(NodeId(14v1))
+[k520] measure frag-hit anon=NodeId(4294967303) host=NodeId(14v1) size=Size { width: 784.0, height: 18.0 }
+[k520] measure anon=NodeId(4294967306) ctx=NodeId(22v1) items=[NodeId(22v1)] chain=[NodeId(22v1), NodeId(20v1), NodeId(5v1), NodeId(3v1), NodeId(1v1)] host=Some(NodeId(20v1))
+[k520] measure frag-hit anon=NodeId(4294967306) host=NodeId(20v1) size=Size { width: 784.0, height: 18.0 }
+[k520] measure anon=NodeId(4294967311) ctx=NodeId(33v1) items=[NodeId(32v1)] chain=[NodeId(33v1), NodeId(32v1), NodeId(31v1), NodeId(5v1), NodeId(3v1), NodeId(1v1)] host=Some(NodeId(31v1))
+[k520] measure frag-hit anon=NodeId(4294967311) host=NodeId(31v1) size=Size { width: 784.0, height: 18.0 }
+[k520] measure anon=NodeId(4294967313) ctx=NodeId(35v1) items=[NodeId(35v1)] chain=[NodeId(35v1), NodeId(31v1), NodeId(5v1), NodeId(3v1), NodeId(1v1)] host=Some(NodeId(31v1))
+[k520] measure frag-hit anon=NodeId(4294967313) host=NodeId(31v1) size=Size { width: 784.0, height: 18.0 }
+[k520cf] enter node=Some(NodeId(14v1)) y=0.0 h=18.0 ch=18.0 items=Some([NodeId(15v1)])
+[k520cf] enter node=Some(NodeId(14v1)) y=18.0 h=18.0 ch=18.0 items=Some([NodeId(18v1)])
+[k520cf] enter node=Some(NodeId(20v1)) y=0.0 h=18.0 ch=18.0 items=Some([NodeId(22v1)])
+[k520cf] enter node=Some(NodeId(31v1)) y=0.0 h=18.0 ch=18.0 items=Some([NodeId(32v1)])
+[k520cf] enter node=Some(NodeId(31v1)) y=18.0 h=18.0 ch=18.0 items=Some([NodeId(35v1)])
+[k520box] d0 node=Some(NodeId(3v1)) y=0.0 h=124.0 frag=None bm=false split=false layout=0
+[k520box] d1 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d1 node=Some(NodeId(5v1)) y=8.0 h=108.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=Some(NodeId(14v1)) y=0.0 h=36.0 frag=None bm=true split=false layout=0
+[k520box] d3 node=Some(NodeId(14v1)) y=0.0 h=18.0 frag=Some(1) bm=true split=false layout=0
+[k520box] d4 node=Some(NodeId(15v1)) y=-2.2 h=18.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(17v1)) y=18.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(14v1)) y=18.0 h=18.0 frag=Some(1) bm=true split=false layout=0
+[k520box] d2 node=Some(NodeId(20v1)) y=36.0 h=18.0 frag=None bm=true split=false layout=0
+[k520box] d3 node=Some(NodeId(21v1)) y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(20v1)) y=0.0 h=18.0 frag=Some(1) bm=true split=false layout=0
+[k520box] d2 node=Some(NodeId(24v1)) y=54.0 h=18.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(25v1)) y=0.0 h=18.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=None y=0.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d2 node=Some(NodeId(31v1)) y=72.0 h=36.0 frag=None bm=true split=false layout=0
+[k520box] d3 node=Some(NodeId(31v1)) y=0.0 h=18.0 frag=Some(1) bm=true split=false layout=0
+[k520box] d4 node=Some(NodeId(32v1)) y=-2.2 h=18.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(34v1)) y=18.0 h=0.0 frag=None bm=false split=false layout=0
+[k520box] d3 node=Some(NodeId(31v1)) y=18.0 h=18.0 frag=Some(1) bm=true split=false layout=0
+[k520end] d0 node=Some(NodeId(3v1)) y=0.0 h=124.0 frag=None bm=false layout=0
+[k520end] d1 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d1 node=Some(NodeId(5v1)) y=8.0 h=108.0 frag=None bm=false layout=0
+[k520end] d2 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d2 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d2 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d2 node=Some(NodeId(14v1)) y=0.0 h=36.0 frag=None bm=true layout=0
+[k520end] d3 node=Some(NodeId(14v1)) y=0.0 h=18.0 frag=Some(1) bm=true layout=0
+[k520end] d4 node=Some(NodeId(15v1)) y=-2.2 h=18.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(17v1)) y=18.0 h=0.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(14v1)) y=18.0 h=18.0 frag=Some(1) bm=true layout=0
+[k520end] d2 node=Some(NodeId(20v1)) y=36.0 h=18.0 frag=None bm=true layout=0
+[k520end] d3 node=Some(NodeId(21v1)) y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(20v1)) y=0.0 h=18.0 frag=Some(1) bm=true layout=0
+[k520end] d2 node=Some(NodeId(24v1)) y=54.0 h=18.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(25v1)) y=0.0 h=18.0 frag=None bm=false layout=0
+[k520end] d2 node=None y=0.0 h=0.0 frag=None bm=false layout=0
+[k520end] d2 node=Some(NodeId(31v1)) y=72.0 h=36.0 frag=None bm=true layout=0
+[k520end] d3 node=Some(NodeId(31v1)) y=0.0 h=18.0 frag=Some(1) bm=true layout=0
+[k520end] d4 node=Some(NodeId(32v1)) y=-2.2 h=18.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(34v1)) y=18.0 h=0.0 frag=None bm=false layout=0
+[k520end] d3 node=Some(NodeId(31v1)) y=18.0 h=18.0 frag=Some(1) bm=true layout=0
+[k520hit] d0 node=Some(NodeId(3v1)) y=0.0 h=124.0 frag=None
+[k520hit] d1 node=None y=0.0 h=0.0 frag=None
+[k520hit] d1 node=Some(NodeId(5v1)) y=8.0 h=108.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520hit] d2 node=Some(NodeId(14v1)) y=0.0 h=36.0 frag=None
+[k520hit] d3 node=Some(NodeId(14v1)) y=0.0 h=18.0 frag=Some(1)
+[k520hit] d4 node=Some(NodeId(15v1)) y=-2.2 h=18.0 frag=None
+[k520hit] d3 node=Some(NodeId(17v1)) y=18.0 h=0.0 frag=None
+[k520hit] d3 node=Some(NodeId(14v1)) y=18.0 h=18.0 frag=Some(1)
+[k520hit] d2 node=Some(NodeId(20v1)) y=36.0 h=18.0 frag=None
+[k520hit] d3 node=Some(NodeId(21v1)) y=0.0 h=0.0 frag=None
+[k520hit] d3 node=Some(NodeId(20v1)) y=0.0 h=18.0 frag=Some(1)
+[k520hit] d2 node=Some(NodeId(24v1)) y=54.0 h=18.0 frag=None
+[k520hit] d3 node=Some(NodeId(25v1)) y=0.0 h=18.0 frag=None
+[k520hit] d2 node=None y=0.0 h=0.0 frag=None
+[k520hit] d2 node=Some(NodeId(31v1)) y=72.0 h=36.0 frag=None
+[k520hit] d3 node=Some(NodeId(31v1)) y=0.0 h=18.0 frag=Some(1)
+[k520hit] d4 node=Some(NodeId(32v1)) y=-2.2 h=18.0 frag=None
+[k520hit] d3 node=Some(NodeId(34v1)) y=18.0 h=0.0 frag=None
+[k520hit] d3 node=Some(NodeId(31v1)) y=18.0 h=18.0 frag=Some(1)
+Pass shadow-dom/zz-k520-probe6.html :: P1 static [span,div,text] leading span box
+Pass shadow-dom/zz-k520-probe6.html :: P2 static [div,text] container height
+Pass shadow-dom/zz-k520-probe6.html :: P3 static [span] box
+Pass shadow-dom/zz-k520-probe6.html :: P4 appendChild [span,div,text] leading span box

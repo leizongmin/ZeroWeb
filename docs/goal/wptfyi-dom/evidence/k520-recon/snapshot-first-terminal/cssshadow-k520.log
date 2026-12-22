@@ -1,0 +1,484 @@
+Pass css/css-shadow/css-scoping-shadow-dynamic-remove-style-detached.html :: Invalidation of style data while ShadowRoot is disconnected.
+Fail css/css-shadow/font-face-001.html :: @font-face applies in the shadow tree
+  assert_equals: expected 160 but got 0
+Fail css/css-shadow/font-face-002.html :: @font-face from the document applies in the shadow tree
+  assert_equals: expected 160 but got 0
+Fail css/css-shadow/font-face-003.html :: @font-face from document applies to :host
+  assert_equals: expected 160 but got 80
+Fail css/css-shadow/font-face-004.html :: @font-face from document applies to a slotted element
+  assert_equals: expected 160 but got 80
+Fail css/css-shadow/font-face-005.html :: @font-face should not leak out of shadow tree.
+  assert_equals: expected 160 but got 0
+Fail css/css-shadow/font-face-006.html :: @font-face from document applies to to :host::before/::after.
+  assert_greater_than: expected a number greater than 160 but got 0
+Fail css/css-shadow/font-face-007.html :: @font-face from shadow applies to :host
+  assert_equals: expected 160 but got 80
+Fail css/css-shadow/font-face-008.html :: @font-face from shadow applies to a slotted element
+  assert_equals: expected 160 but got 80
+Fail css/css-shadow/font-face-009.html :: @font-face from shadow applies to to :host::before/::after.
+  assert_greater_than: expected a number greater than 160 but got 0
+Pass css/css-shadow/has-slotted-changing-001.html :: empty node is blue
+Pass css/css-shadow/has-slotted-changing-001.html :: setting innerHTML to whitespace invalidates and becomes green, then empty string becomes blue
+Pass css/css-shadow/has-slotted-changing-001.html :: calling replaceChildren invalidates and becomes green, emptying with replaceChildren becomes blue
+Pass css/css-shadow/has-slotted-changing-001.html :: calling append invalidates and becomes green
+Pass css/css-shadow/has-slotted-changing-001.html :: calling replaceChildren(textnode) invalidates and becomes green
+Pass css/css-shadow/has-slotted-changing-002.html :: empty node is blue
+Pass css/css-shadow/has-slotted-changing-002.html :: manually assigning a text node is green, emptying assignment is blue
+Pass css/css-shadow/has-slotted-changing-002.html :: manually assigning a Element is green, emptying assignment is blue
+Pass css/css-shadow/has-slotted-flattened-changing.html :: :has-slotted invalidates across two nested shadow roots without reading assignedNodes()
+Pass css/css-shadow/has-slotted-flattened-changing.html :: :has-slotted invalidates when nested slot fallback content changes
+Pass css/css-shadow/has-slotted-flattened-changing.html :: :has-slotted invalidates when nested slot is renamed
+Pass css/css-shadow/has-slotted-flattened-changing.html :: :has-slotted invalidates across three nested shadow roots
+Fail css/css-shadow/has-slotted-functional-changing-001.tentative.html :: Changing content targetting :has-slotted(...) and :has-slotted through a single shadow root
+  assert_equals: expected "rgb(0, 255, 0)" but got "rgb(0, 0, 255)"
+Fail css/css-shadow/has-slotted-functional-changing-002.tentative.html :: Changing content targetting :has-slotted(...) through a single shadow root
+  assert_equals: expected "rgb(0, 255, 0)" but got "rgb(255, 0, 255)"
+Fail css/css-shadow/has-slotted-functional-changing-003.tentative.html :: Changing content targetting :has-slotted(...) and :has-slotted through multiple shadow roots
+  assert_equals: expected "rgb(0, 255, 0)" but got "rgb(0, 0, 255)"
+Fail css/css-shadow/has-slotted-functional-changing-004.tentative.html :: Changing content targetting :has-slotted(...) through a single shadow root
+  assert_equals: expected "rgb(0, 255, 0)" but got "rgb(255, 0, 255)"
+Pass css/css-shadow/has-slotted-manual-assignment.html :: :has-slotted does not match or querySelector with no manual assigned nodes
+Pass css/css-shadow/has-slotted-manual-assignment.html :: :has-slotted does not match or querySelector with no manual assigned nodes - 2
+Pass css/css-shadow/has-slotted-manual-assignment.html :: :has-slotted does match when a child is manually assigned
+Pass css/css-shadow/has-slotted-manual-assignment.html :: :has-slotted no longer matches when no children become manually assigned
+Pass css/css-shadow/has-slotted-query-selector.html :: :has-slotted does not match or querySelector when there are no assigned nodes
+Pass css/css-shadow/has-slotted-query-selector.html :: :has-slotted must match/querySelector when an element is assigned
+Pass css/css-shadow/has-slotted-query-selector.html :: :has-slotted does not when child nodes are replaced
+Pass css/css-shadow/has-slotted-query-selector.html :: :has-slotted must match/querySelector when a text node is assigned
+Pass css/css-shadow/has-slotted-query-selector.html :: :has-slotted does not match or querySelector when there are no assigned nodes (flattened)
+Pass css/css-shadow/has-slotted-query-selector.html :: :has-slotted must match/querySelector when an element is assigned (flattened)
+Pass css/css-shadow/has-slotted-query-selector.html :: :has-slotted does not when child nodes are replaced (flattened)
+Pass css/css-shadow/has-slotted-query-selector.html :: :has-slotted must match/querySelector when a text node is assigned (flattened)
+Pass css/css-shadow/host-context-parsing.html :: ":host-context(.a)" should be a valid selector
+Pass css/css-shadow/host-context-parsing.html :: ":host-context(div.a)" should be a valid selector
+Pass css/css-shadow/host-context-parsing.html :: ":host-context" should be an invalid selector
+Pass css/css-shadow/host-context-parsing.html :: ":host-context()" should be an invalid selector
+Pass css/css-shadow/host-context-parsing.html :: ":host-context(.a, .b)" should be an invalid selector
+Pass css/css-shadow/host-context-parsing.html :: ":host-context(.a + .b)" should be an invalid selector
+Pass css/css-shadow/host-context-parsing.html :: ":host-context(.a + .b, #c > #d)" should be an invalid selector
+Pass css/css-shadow/host-descendant-invalidation.html :: CSS Test: element style is correctly updated for rule with :host
+Fail css/css-shadow/host-dom-001.html :: CSS Test: :host in DOM APIs
+  assert_true: :host should match from within the shadow tree expected true got false
+Pass css/css-shadow/host-functional-descendant-invalidation.html :: CSS Test: element style is correctly updated for rule with :host(..)
+Pass css/css-shadow/host-in-host-context-selector.html :: CSS Scoping: :host-context(:host)
+Pass css/css-shadow/host-in-host-selector.html :: CSS Scoping: :host(:host)
+Pass css/css-shadow/host-is-featureless.html :: CSS Scoping: Shadow host is featureless
+Pass css/css-shadow/host-parsing.html :: ":host" should be a valid selector
+Pass css/css-shadow/host-parsing.html :: ":host(.a)" should be a valid selector
+Pass css/css-shadow/host-parsing.html :: ":host(div.a)" should be a valid selector
+Pass css/css-shadow/host-parsing.html :: ":host()" should be an invalid selector
+Pass css/css-shadow/host-parsing.html :: ":host(.a, .b)" should be an invalid selector
+Pass css/css-shadow/host-parsing.html :: ":host(.a + .b)" should be an invalid selector
+Pass css/css-shadow/host-parsing.html :: ":host(.a + .b, #c > #d)" should be an invalid selector
+Fail css/css-shadow/hover-invalidates-slotted-descendant.html :: Ancestor :hover invalidates a descendant slotted into a shadow tree
+  assert_equals: content turns green while its slotted ancestor is hovered expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+Fail css/css-shadow/idlharness.html :: idl_test setup
+  promise_test: Unhandled rejection with value: object "Error fetching /interfaces/css-shadow.idl."
+Fail css/css-shadow/keyframes-001.html :: @keyframes applies in the shadow tree
+  assert_equals: expected 1 but got 0
+Pass css/css-shadow/keyframes-002.html :: @keyframes from the document should apply in the shadow tree
+Fail css/css-shadow/keyframes-003.html :: @keyframes applies to the shadow host
+  assert_equals: expected 1 but got 0
+Fail css/css-shadow/keyframes-004.html :: @keyframes in shadow tree applies to the slotted element
+  assert_equals: expected 1 but got 0
+Pass css/css-shadow/keyframes-005.html :: @keyframes should not leak out of the shadow tree.
+Fail css/css-shadow/keyframes-006.html :: @keyframes applies to the shadow host
+  assert_equals: expected "rgb(255, 0, 0)" but got "rgb(0, 0, 255)"
+Pass css/css-shadow/nth-child-of-invalidation-across-slots.html :: light DOM siblings (control)
+Pass css/css-shadow/nth-child-of-invalidation-across-slots.html :: host children in one slot (control)
+Pass css/css-shadow/nth-child-of-invalidation-across-slots.html :: later sibling in another slot, with flush
+Pass css/css-shadow/nth-child-of-invalidation-across-slots.html :: later sibling in another slot, without flush
+Pass css/css-shadow/nth-child-of-invalidation-across-slots.html :: later sibling in another slot, class removed, with flush
+Pass css/css-shadow/part/all-hosts.html :: ::part with host selector styles in first host
+Pass css/css-shadow/part/all-hosts.html :: ::part with host selector styles in second host
+Pass css/css-shadow/part/both-part-and-exportparts.html :: ::part() rules match elements having both @part and @exportparts
+Pass css/css-shadow/part/chaining-invalid-selector.html :: ::part cannot be chained to reach elements in the inner host
+Pass css/css-shadow/part/chaining-invalid-selector.html :: Chained ::part selectors are dropped
+Pass css/css-shadow/part/complex-matching.html :: Complex selector for host works
+Pass css/css-shadow/part/complex-non-matching.html :: Non-matching complex selector for host does not style
+Pass css/css-shadow/part/different-host.html :: Part is not styled when host is not selected
+Fail css/css-shadow/part/double-forward.html :: Part in inner host is forwarded through the middle host for styling by document style sheet
+  assert_equals: expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+Fail css/css-shadow/part/exportparts-multiple.html :: Forwarding part under multiple names should work
+  assert_equals: color should be green from ::part(inner-part-alias) rule expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+Pass css/css-shadow/part/grouping-with-checked.html :: Styles applied to ::part(...)
+Pass css/css-shadow/part/grouping-with-checked.html :: Styles applied to ::part(...):checked
+Pass css/css-shadow/part/grouping-with-checked.html :: Styles applied via grouped selector including matched ::part(...):checked
+Pass css/css-shadow/part/grouping-with-checked.html :: Styles applied via grouped selector including unmatched ::part(...):checked
+Pass css/css-shadow/part/grouping-with-disabled.html :: Styles applied to ::part(...)
+Pass css/css-shadow/part/grouping-with-disabled.html :: Styles applied to ::part(...):disabled
+Pass css/css-shadow/part/grouping-with-disabled.html :: Styles applied via grouped selector including matched ::part(...):disabled
+Pass css/css-shadow/part/grouping-with-disabled.html :: Styles applied via grouped selector including unmatched ::part(...):disabled
+Pass css/css-shadow/part/host-part-001.html :: :host::part works
+Fail css/css-shadow/part/host-part-002.html :: :host::part has correct cascading behavior
+  assert_equals: :host::part() selectors are overridden by later selectors with same encapsulation context and specificity expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+Pass css/css-shadow/part/host-part-003.html :: :host::part() should only match when the part is in the same tree as the rule
+Pass css/css-shadow/part/host-part-nesting.html :: :host::part works in nesting
+Pass css/css-shadow/part/host-stylesheet.html :: Part in selected host is not styled by ::part in a stylesheet inside the host
+Pass css/css-shadow/part/inner-host.html :: Part in outer host is styled by document style sheet
+Pass css/css-shadow/part/inner-host.html :: Part in inner host is not styled by document style sheet
+Pass css/css-shadow/part/interaction-with-pseudo-elements.html :: ::before in selected host is styled
+Pass css/css-shadow/part/interaction-with-pseudo-elements.html :: ::after in selected host is styled
+Pass css/css-shadow/part/interaction-with-pseudo-elements.html :: ::placeholder in selected host is styled
+Pass css/css-shadow/part/interaction-with-pseudo-elements.html :: ::selection in selected host is styled
+Pass css/css-shadow/part/interaction-with-pseudo-elements.html :: ::first-line in selected host is styled
+Pass css/css-shadow/part/interaction-with-pseudo-elements.html :: ::first-letter in selected host is styled
+Fail css/css-shadow/part/invalidation-change-exportparts-forward.html :: Part in selected host changed color
+  assert_not_equals: got disallowed value "rgb(0, 128, 0)"
+Fail css/css-shadow/part/invalidation-change-part-name-forward.html :: Part in selected host changed color
+  assert_not_equals: got disallowed value "rgb(0, 128, 0)"
+Fail css/css-shadow/part/invalidation-change-part-name-idl-domtokenlist.html :: Part in selected host changed color via part IDL DOMTokenList attribute.
+  Cannot read properties of undefined (reading 'remove')
+Fail css/css-shadow/part/invalidation-change-part-name-idl-setter.html :: Part in selected host changed color via part IDL attribute setter.
+  assert_equals: expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+Pass css/css-shadow/part/invalidation-change-part-name.html :: Part in selected host changed color
+Fail css/css-shadow/part/invalidation-complex-selector-forward.html :: Part in selected host changed color
+  assert_not_equals: got disallowed value "rgb(0, 128, 0)"
+Pass css/css-shadow/part/invalidation-complex-selector.html :: Part in selected host changed color
+Timeout css/css-shadow/part/invalidation-part-pseudo.html :: css/css-shadow/part/invalidation-part-pseudo.html
+  testharness completed without reporting registered tests (state={"loaded":true,"pending":1,"phase":4,"tests":1})
+Pass css/css-shadow/part/multiple-parts.html :: Double-part in selected host is styled
+Pass css/css-shadow/part/multiple-parts.html :: Single-part-1 in selected host is not styled
+Pass css/css-shadow/part/multiple-parts.html :: Single-part-2 in selected host is not styled
+Pass css/css-shadow/part/multiple-scopes.html :: successful test setup
+Fail css/css-shadow/part/multiple-scopes.html :: exported part selector matches from outer scope
+  assert_equals: expected "7px" but got "2px"
+Fail css/css-shadow/part/multiple-scopes.html :: non-exported part selector does not match from outer scope
+  assert_equals: expected "rgb(0, 0, 0)" but got "rgb(118, 118, 118)"
+Fail css/css-shadow/part/multiple-scopes.html :: pseudo-element selector alone does not match from outer scope
+  assert_equals: expected "double" but got "solid"
+Fail css/css-shadow/part/multiple-scopes.html :: exported part selector (for outer scope) does not match from middle scope
+  assert_equals: expected "3px" but got "2px"
+Fail css/css-shadow/part/multiple-scopes.html :: correct part selector matches from middle scope
+  assert_equals: expected "rgb(0, 255, 0)" but got "rgb(118, 118, 118)"
+Fail css/css-shadow/part/multiple-scopes.html :: pseudo-element selector alone does not match from middle scope
+  assert_equals: expected "double" but got "solid"
+Fail css/css-shadow/part/multiple-scopes.html :: selector with ::part(exported name) does not match from inner scope that exports the part
+  assert_equals: expected "3px" but got "2px"
+Fail css/css-shadow/part/multiple-scopes.html :: selector with ::part(original name) does not match from inner scope that exports the part
+  assert_equals: expected "rgb(0, 0, 0)" but got "rgb(118, 118, 118)"
+Fail css/css-shadow/part/multiple-scopes.html :: pseudo-element selector alone matches from inner scope
+  assert_equals: expected "double" but got "solid"
+Pass css/css-shadow/part/part-mutation-pseudo.html :: Part in selected host changed color
+Fail css/css-shadow/part/part-name-idl.html :: Access to .part returns an empty DOMTokenList.
+  Cannot read properties of undefined (reading 'length')
+Fail css/css-shadow/part/part-name-idl.html :: Multiple names give a DOMTokenList with multiple entries.
+  Cannot read properties of undefined (reading 'length')
+Fail css/css-shadow/part/part-name-idl.html :: DOMTokenList created by access is persisted.
+  Cannot read properties of undefined (reading 'length')
+Fail css/css-shadow/part/part-name-idl.html :: Changes in DOMTokenList are refected in attribute.
+  Cannot read properties of undefined (reading 'length')
+Fail css/css-shadow/part/precedence-part-vs-part.html :: Style from document overrides style from outer CE
+  assert_equals: expected "rgb(0, 128, 0)" but got "rgb(0, 0, 255)"
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):active" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):active-view-transition" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):active-view-transition-type(mytype)" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):any-link" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):autofill" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):checked" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):default" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):defined" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):dir(ltr)" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):disabled" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):enabled" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):focus" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):focus-visible" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):focus-within" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):fullscreen" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):future" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):hover" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):indeterminate" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):in-range" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):invalid" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):lang(en)" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):link" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):modal" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):open" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):optional" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):out-of-range" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):past" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):paused" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):picture-in-picture" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):placeholder-shown" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):playing" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):popover-open" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):read-only" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):read-write" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):required" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):state(mystate)" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):target" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):user-invalid" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):user-valid" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):valid" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):visited" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):xr-overlay" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):left" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):right" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):first" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):empty" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):first-child" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):first-of-type" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):last-child" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):last-of-type" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):nth-child(1)" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):nth-last-child(1)" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):nth-last-of-type(1)" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):nth-of-type(1)" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):only-child" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):only-of-type" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):host" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):host-context(:hover)" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):has(p)" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):has(:hover)" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):scope" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):not(:hover)" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):is(:hover)" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):where(:hover)" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):not(:first-child)" should be an invalid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):is(:first-child)" should be a valid selector
+Pass css/css-shadow/part/pseudo-classes-after-part.html :: "::part(mypart):where(:first-child)" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::part(anotherpart)" should be an invalid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::notarealpseudoelement" should be an invalid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::after" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::backdrop" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::before" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::cue" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::details-content" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::file-selector-button" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::first-letter" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::first-line" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::grammar-error" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::highlight(myhighlight)" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::marker" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::placeholder" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::search-text" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::selection" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::spelling-error" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::target-text" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::view-transition" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::view-transition-group(*)" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::view-transition-image-pair(*)" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::view-transition-new(*)" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: "::part(mypart)::view-transition-old(*)" should be a valid selector
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: computed style for ::part()::after
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: computed style for ::part()::backdrop
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: computed style for ::part()::before
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: computed style for ::part()::details-content
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: computed style for ::part()::file-selector-button
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: computed style for ::part()::first-letter
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: computed style for ::part()::first-line
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: computed style for ::part()::grammar-error
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: computed style for ::part()::highlight(myhighlight)
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: computed style for ::part()::placeholder
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: computed style for ::part()::search-text
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: computed style for ::part()::selection
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: computed style for ::part()::spelling-error
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: computed style for ::part()::target-text
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: ::part styles with ::part(mypart)::after {
+                  display: block;
+                  content: "";
+                  height: 77px;
+                } and <div part='mypart'></div>
+Pass css/css-shadow/part/pseudo-elements-after-part.html :: ::part styles with ::part(mypart)::before {
+                  display: block;
+                  content: "";
+                  height: 46px;
+                } and <div part='mypart'></div>
+Fail css/css-shadow/part/pseudo-elements-after-part.html :: ::part styles with ::part(mypart)::details-content {
+                  height: 371px;
+                } and <details part='mypart'><summary style="height:47px">summary</summary>details</details>
+  assert_equals: expected 418 but got 65
+Fail css/css-shadow/part/pseudo-elements-after-part.html :: ::part styles with ::part(mypart)::file-selector-button {
+                  height: 94px;
+                  padding: 0;
+                  margin: 0;
+                  border: none;
+                  appearance: none;
+                } and <input type=file part=mypart>
+  assert_equals: expected 94 but got 0
+Fail css/css-shadow/part/pseudo-elements-after-part.html :: ::part styles with ::part(mypart) {
+                  font: 20px/1 Ahem;
+                }
+                ::part(mypart)::first-letter {
+                  font-size: 86px;
+                } and <div part=mypart>X<br>X</div>
+  assert_equals: expected 106 but got 36
+Fail css/css-shadow/part/pseudo-elements-after-part.html :: ::part styles with ::part(mypart) {
+                  font: 20px/1 Ahem;
+                }
+                ::part(mypart)::first-line {
+                  font-size: 86px;
+                } and <div part=mypart>X<br>X</div>
+  assert_equals: expected 106 but got 40
+Fail css/css-shadow/part/pseudo-elements-after-part.html :: ::part styles with ::part(mypart)::marker {
+                  font: 63px/1.0 Ahem;
+                  content: "X";
+                } and <li style="list-style-position: inside" part="mypart"></li>
+  assert_equals: expected 63 but got 18
+Fail css/css-shadow/part/serialization.html :: Escape start parenthesis in ::part name.
+  assert_equals: expected "::part(\\(foo)" but got "::part((foo)"
+Fail css/css-shadow/part/serialization.html :: Escape start space in ::part name.
+  assert_equals: expected "::part(bar\\ )" but got "::part(bar )"
+Pass css/css-shadow/part/serialization.html :: Collapse spaces in ::part names list.
+Fail css/css-shadow/part/simple-forward-shorthand.html :: Part in inner host is forwarded, under the same name, for styling by document style sheet
+  assert_equals: expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+Fail css/css-shadow/part/simple-forward.html :: Part in inner host is forwarded for styling by document style sheet
+  assert_equals: expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+Pass css/css-shadow/part/simple-important-important.html :: Part in selected host is styled
+Pass css/css-shadow/part/simple-important-inline.html :: Part in selected host is not styled
+Pass css/css-shadow/part/simple-important.html :: Part in selected host is styled
+Pass css/css-shadow/part/simple-inline.html :: Part in selected host is styled
+Pass css/css-shadow/part/simple.html :: Part in selected host is styled
+Pass css/css-shadow/part/style-sharing.html :: Part in selected host does not incorrectly share style with non-part
+Fail css/css-shadow/scope-pseudo-in-shadow.html :: :scope does not match in shadow root
+  assert_equals: expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+Pass css/css-shadow/shadow-cascade-order-001.html :: A1. document vs ::slotted, document rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: A2. document vs :host, document rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: A3. document vs inline, inline rule should win for open mode.
+Fail css/css-shadow/shadow-cascade-order-001.html :: A4. ::slotted vs :host, earlier in tree-of-trees rule should win for open mode.
+  assert_equals: A4. ::slotted vs :host, earlier in tree-of-trees rule should win expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+Pass css/css-shadow/shadow-cascade-order-001.html :: A5. ::slotted vs inline, inline rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: A6. :host vs inline, inline rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: B1. document with !important vs ::slotted, document rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: B2. document with !important vs :host, document rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: B3. document vs inline with !important, inline rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: B4. ::slotted  with !important vs :host, earlier in tree-of-trees rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: B5. ::slotted vs inline with !important, inline rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: B6. :host vs inline with !important, inline rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: C1. document vs ::slotted with !important, ::slotted rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: C2. document vs :host with !important, :host rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: C3. document with !important vs inline, document rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: C4. ::slotted vs :host with !important, later in tree-of-trees rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: C5. ::slotted with !important vs inline, ::slotted rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: C6. :host with !important vs inline, :host rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: D1. document vs ::slotted both with !important, ::slotted rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: D2. document vs :host both with !important, :host rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: D3. document vs inline both with !important, inline rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: D4. ::slotted vs :host both with !important, later in tree-of-trees rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: D5. ::slotted vs inline both with !important, ::slotted rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: D6. :host vs inline both with !important, :host rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: E1. all style applied, inline rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: E2. all styles with !important applied, rule in the last tree-of-trees should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: A1. document vs ::slotted, document rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: A2. document vs :host, document rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: A3. document vs inline, inline rule should win for closed mode.
+Fail css/css-shadow/shadow-cascade-order-001.html :: A4. ::slotted vs :host, earlier in tree-of-trees rule should win for closed mode.
+  assert_equals: A4. ::slotted vs :host, earlier in tree-of-trees rule should win expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+Pass css/css-shadow/shadow-cascade-order-001.html :: A5. ::slotted vs inline, inline rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: A6. :host vs inline, inline rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: B1. document with !important vs ::slotted, document rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: B2. document with !important vs :host, document rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: B3. document vs inline with !important, inline rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: B4. ::slotted  with !important vs :host, earlier in tree-of-trees rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: B5. ::slotted vs inline with !important, inline rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: B6. :host vs inline with !important, inline rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: C1. document vs ::slotted with !important, ::slotted rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: C2. document vs :host with !important, :host rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: C3. document with !important vs inline, document rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: C4. ::slotted vs :host with !important, later in tree-of-trees rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: C5. ::slotted with !important vs inline, ::slotted rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: C6. :host with !important vs inline, :host rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: D1. document vs ::slotted both with !important, ::slotted rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: D2. document vs :host both with !important, :host rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: D3. document vs inline both with !important, inline rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: D4. ::slotted vs :host both with !important, later in tree-of-trees rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: D5. ::slotted vs inline both with !important, ::slotted rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: D6. :host vs inline both with !important, :host rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: E1. all style applied, inline rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: E2. all styles with !important applied, rule in the last tree-of-trees should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: F1. document vs others, document (the first rule in tree-of-trees order) rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: F2. document with !important vs others, document rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: F3. document vs ::slotted with !important, important rule should win for open mode.
+Fail css/css-shadow/shadow-cascade-order-001.html :: F4. document vs ::slotted with !important, important rule should win for open mode.
+  assert_equals: F4. document vs ::slotted with !important, important rule should win expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+Pass css/css-shadow/shadow-cascade-order-001.html :: F5. document vs :host with !important, important rule should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: F6. all rules with !important, the last rule in tree-of-trees should win for open mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: F1. document vs others, document (the first rule in tree-of-trees order) rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: F2. document with !important vs others, document rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: F3. document vs ::slotted with !important, important rule should win for closed mode.
+Fail css/css-shadow/shadow-cascade-order-001.html :: F4. document vs ::slotted with !important, important rule should win for closed mode.
+  assert_equals: F4. document vs ::slotted with !important, important rule should win expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+Pass css/css-shadow/shadow-cascade-order-001.html :: F5. document vs :host with !important, important rule should win for closed mode.
+Pass css/css-shadow/shadow-cascade-order-001.html :: F6. all rules with !important, the last rule in tree-of-trees should win for closed mode.
+Pass css/css-shadow/shadow-host-removal-invalidation.html :: :host rules are properly invalidated when stylesheets are removed
+Fail css/css-shadow/shadow-host-style-sharing.html :: Different CascadeData must block sharing despite being same element type
+  assert_equals: Must be blue, not red expected "rgb(0, 0, 255)" but got "rgb(0, 0, 0)"
+Pass css/css-shadow/shadow-host-style-sharing.html :: Same :host rules but different inherited styles
+Fail css/css-shadow/shadow-host-style-sharing.html :: :host with class selector should not share across different classes
+  assert_equals: expected "rgb(255, 0, 0)" but got "rgba(0, 0, 0, 0)"
+Fail css/css-shadow/shadow-host-style-sharing.html :: :host with attribute selector should not share across different attributes
+  assert_equals: expected "rgb(255, 255, 255)" but got "rgb(0, 0, 0)"
+Pass css/css-shadow/shadow-host-style-sharing.html :: Same CascadeData but different inline styles should not share
+Fail css/css-shadow/shadow-host-style-sharing.html :: Same :host rules but different CascadeData should prevent sharing
+  assert_equals: expected "rgb(255, 0, 0)" but got "rgb(0, 0, 0)"
+Pass css/css-shadow/shadow-multiple-links.html :: Multiple stylesheets with the same href in a ShadowRoot should not assert or crash
+Pass css/css-shadow/shadow-reassign-dynamic-003.html :: Initial computed color.
+Pass css/css-shadow/shadow-reassign-dynamic-003.html :: Computed color after re-slotting.
+Pass css/css-shadow/shadow-shared-style-cache-001.html :: Shared style invalidation with removals
+Pass css/css-shadow/sibling-invalidation-across-slots.html :: Descendant of next sibling in a different slot
+Pass css/css-shadow/sibling-invalidation-across-slots.html :: Next sibling in a different slot
+Pass css/css-shadow/sibling-invalidation-across-slots.html :: Descendant of next sibling in a slot deeper in the shadow tree
+Pass css/css-shadow/sibling-invalidation-across-slots.html :: Descendant of subsequent sibling, with an element in a third slot in between
+Pass css/css-shadow/sibling-invalidation-across-slots.html :: Descendant of next sibling in a different slot, via :has()
+Pass css/css-shadow/sibling-invalidation-across-slots.html :: Next sibling in a different slot, via :has()
+Pass css/css-shadow/sibling-invalidation-across-slots.html :: Descendant of next sibling in a different slot, with other pending style changes outside the host
+Pass css/css-shadow/sibling-invalidation-across-slots.html :: Descendant of next sibling in a different slot, with other pending style changes in the same slot
+Pass css/css-shadow/sibling-invalidation-across-slots.html :: Next sibling in the same slot, via :has(), removing the :has() subject
+Pass css/css-shadow/sibling-invalidation-across-slots.html :: Next sibling in the same slot, via :has() with a sibling in a different slot
+Pass css/css-shadow/sibling-invalidation-across-slots.html :: Next sibling in a different slot, without a layout flush
+Pass css/css-shadow/sibling-invalidation-across-slots.html :: Descendant of next sibling in a different slot, through nested slots, with other pending style changes in the same slot
+Pass css/css-shadow/sibling-invalidation-across-slots.html :: Descendant of next sibling in a different slot, with other pending style changes in the shadow tree
+Pass css/css-shadow/slot-non-html-display-value.html :: Non-HTML slot elements shouldn't be display: contents by default.
+Pass css/css-shadow/slotted-invalidation.html :: CSS Test: Style invalidation for ::slotted()
+Pass css/css-shadow/slotted-link.html :: Check that we match :link and not :visited for slotted anchor.
+Pass css/css-shadow/slotted-matches.html :: ::slotted() doesn't reveal the presence of shadow DOM via matches()
+Fail css/css-shadow/slotted-nested-slot-reassignment-invalidation.html :: Reassigning an intermediate <slot> invalidates ::slotted() on its assigned element
+  assert_equals: initial nested ::slotted(*) style applies expected "rgb(255, 0, 0)" but got "rgba(0, 0, 0, 0)"
+Fail css/css-shadow/slotted-nested.html :: Slotted matches rules against the slot in the right tree
+  assert_equals: expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+Pass css/css-shadow/slotted-nested.html :: Style invalidation works correctly for nested slots
+Pass css/css-shadow/slotted-parsing.html :: "::slotted" should be an invalid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted()" should be an invalid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*).class" should be an invalid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*)#id {}" should be an invalid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*)[attr]" should be an invalid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*):host" should be an invalid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*):host(div)" should be an invalid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*):has(span)" should be an invalid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*):hover" should be an invalid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*):read-only" should be an invalid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*)::slotted(*)" should be an invalid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*)::before::slotted(*)" should be an invalid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*) span" should be an invalid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*)" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(div)" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted([attr]:hover)" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(:not(.a))" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*):is()" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*):is(:hover)" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*):is(#id)" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*):where()" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*):where(:hover)" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*):where(#id)" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*):where(::before)" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*)::before" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*)::after" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*)::details-content" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*)::file-selector-button" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*)::placeholder" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*)::marker" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(select)::picker(select)" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*)::picker-icon" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*)::scroll-marker-group" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*)::scroll-marker" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*)::scroll-button(up)" should be a valid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*)::first-line" should be an invalid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*)::first-letter" should be an invalid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(*)::selection" should be an invalid selector
+Pass css/css-shadow/slotted-parsing.html :: "::slotted(select)::picker" should be an invalid selector
+Fail css/css-shadow/slotted-slot.html :: Check that ::slotted does not match slot elements
+  assert_equals: expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+Fail css/css-shadow/slotted-user-agent-part-invalidation.html :: CSS Test: Style invalidation for ::slotted() combined with user-agent pseudo-elements
+  assert_equals: initial ::slotted(details)::details-content style applies expected "rgb(255, 0, 0)" but got "rgb(0, 0, 0)"
+Fail css/css-shadow/stylesheet-title-002.html :: Title attribute in stylesheets not in the document tree is ignored
+  Cannot read properties of undefined (reading 'length')

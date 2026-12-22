@@ -1,0 +1,26 @@
+Pass shadow-dom/zz-k520-probe1.html :: T1 jsHost+jsSpan has box
+Pass shadow-dom/zz-k520-probe1.html :: T2 parseHost+parseSpan has box
+Pass shadow-dom/zz-k520-probe1.html :: T3 parseHost+jsSpan has box
+Pass shadow-dom/zz-k520-probe1.html :: T4 jsHost+parseSpan has box
+Pass shadow-dom/zz-k520-probe1.html :: T5 lightDOM parseSpan has box
+Fail shadow-dom/zz-k520-probe1.html :: T6 caret into parser-host SR
+  assert_true: T6 caret@parserSR rect=8,62,98.40001x18 offsetNode=#text offset=0 h6r=DIV@k520h6 rect=8,62,784x18 expected true got false
+Pass shadow-dom/zz-k520-probe2.html :: C1 closed SR span rect+caret
+Pass shadow-dom/zz-k520-probe2.html :: C2 closed SR querySelector rect
+Pass shadow-dom/zz-k520-probe2.html :: C3 open imperative SR caret route
+Pass shadow-dom/zz-k520-probe2.html :: C4 light precedence with DSR srs
+Pass shadow-dom/zz-k520-probe3.html :: D1 face1 closed SR full assertions
+Pass shadow-dom/zz-k520-probe3.html :: D2 multi-node no-DSR light span box
+Pass shadow-dom/zz-k520-probe3.html :: D3 multi-node with-DSR light span box
+Fail shadow-dom/zz-k520-probe3.html :: D6 static container face1 identity
+  assert_true: D6 staticContainer sp=SPAN(0,0,0x0) ident=null off=null node=null expected true got null
+Pass shadow-dom/zz-k520-probe4.html :: R3 single-node control same-turn box
+Fail shadow-dom/zz-k520-probe4.html :: R1 static container: same-turn vs post-yield span box
+  assert_true: R1 staticContainer sp sameTurn=(0,0,0x0) postYield=(0,0,0x0) hostSel=html:nth-of-type(1) > body:nth-of-type(1) > div:nth-of-type(1) > div:n spSel=body:nth-of-type(1) > span:nth-of-type(1) directHost=8,26,784,0 directCont=8,8,784,36 gEBIisH=true hostKids=0 spText=hello, world expected true got false
+Pass shadow-dom/zz-k520-probe4.html :: R2 JS container multi-node: same-turn vs post-yield light span box
+Pass shadow-dom/zz-k520-probe5.html :: S4 JS container face1 control: climb trace
+Pass shadow-dom/zz-k520-probe5.html :: S1 static container face2 light span boxes
+Pass shadow-dom/zz-k520-probe5.html :: S2 JS container face2: engine-side structure post-yield
+Fail shadow-dom/zz-k520-probe5.html :: S3 static container face1: climb trace of SR span
+  assert_true: S3 staticCont face1 sp=(0,0,0x0) trace=1:SPAN > 1:BODY sel=body:nth-of-type(1) > span:nth-of-type(1) hostDirect=8,62,784,0 hostTrace=1:DIV > 1:DIV > 1:BODY > 1:HTML selHost=#k5h3 expected true got false
+Pass shadow-dom/zz-k520-probe5.html :: S5 engine view matrix

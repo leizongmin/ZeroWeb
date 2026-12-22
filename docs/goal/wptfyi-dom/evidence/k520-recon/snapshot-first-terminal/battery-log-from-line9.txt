@@ -1,0 +1,7 @@
+RUN wcpre rc=1 lines=21313
+PRE-DONE 06:43:49 wc=21313 css=389（csspre 为 attempt-2 复用腿）
+POST-wc-DONE 06:44:23 wc=21151（attempt-2 孤儿腿 exe=POST bin 已核）
+RUN cssshadow rc=1 lines=389
+JUDGE wc NEW-F=0 GONE-F=0 NEW-tout=0
+JUDGE css NEW-F=0 GONE-F=0 NEW-tout=0
+BATTERY-PASS 06:45:45

@@ -1,0 +1,8 @@
+fafe4aa6001bca94ea3a0635dbe7ebf4  docs/goal/wptfyi-dom/evidence/k520-recon/snapshot-first-terminal/css.new.f
+fafe4aa6001bca94ea3a0635dbe7ebf4  docs/goal/wptfyi-dom/evidence/k520-recon/snapshot-first-terminal/css.old.f
+38f849f8b1853e9787c559eff44a19b8  docs/goal/wptfyi-dom/evidence/k520-recon/snapshot-first-terminal/wc.new.f
+38f849f8b1853e9787c559eff44a19b8  docs/goal/wptfyi-dom/evidence/k520-recon/snapshot-first-terminal/wc.old.f
+ce4a70601c89cfce800c183cbd051f12  docs/goal/wptfyi-dom/evidence/k520-recon/snapshot-first-terminal/css.new.t
+ce4a70601c89cfce800c183cbd051f12  docs/goal/wptfyi-dom/evidence/k520-recon/snapshot-first-terminal/css.old.t
+fa4ddcb85ec83e74c0a66083497b2ee3  docs/goal/wptfyi-dom/evidence/k520-recon/snapshot-first-terminal/wc.new.t
+fa4ddcb85ec83e74c0a66083497b2ee3  docs/goal/wptfyi-dom/evidence/k520-recon/snapshot-first-terminal/wc.old.t

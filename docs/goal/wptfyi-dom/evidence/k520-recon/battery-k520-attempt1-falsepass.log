@@ -1,0 +1,9 @@
+k520 battery start 05:54:27 PRE=f9c4010581fc8afb9517d77998df6506 POST=f5b639dac8b3053b874b6383ec5a631f
+RUN wcpre rc=2 lines=0
+RUN csspre rc=2 lines=0
+PRE-DONE 05:54:27 wc= css=
+RUN wc rc=2 lines=0
+JUDGE wc NEW-F=0 GONE-F=0 NEW-tout=0
+RUN cssshadow rc=2 lines=0
+JUDGE css NEW-F=0 GONE-F=0 NEW-tout=0
+BATTERY-PASS 05:54:27

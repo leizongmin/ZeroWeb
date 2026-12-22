@@ -1,0 +1,4 @@
+Pass shadow-dom/zz-k520-probe6.html :: P1 static [span,div,text] leading span box
+Pass shadow-dom/zz-k520-probe6.html :: P2 static [div,text] container height
+Pass shadow-dom/zz-k520-probe6.html :: P3 static [span] box
+Pass shadow-dom/zz-k520-probe6.html :: P4 appendChild [span,div,text] leading span box

@@ -1,0 +1,15 @@
+k520 battery start 05:55:08 PRE=f9c4010581fc8afb9517d77998df6506 POST=f5b639dac8b3053b874b6383ec5a631f
+RUN wcpre rc=1 lines=0
+RUN csspre rc=1 lines=389
+PRE-DONE 05:56:59 wc=0
+0 css=389
+BATTERY-ABORT: lock held 06:03:30
+BATTERY-ABORT: lock wait timeout 06:14:20
+k520 battery v2 resume 06:20:26 PRE=f9c4010581fc8afb9517d77998df6506 POST=f5b639dac8b3053b874b6383ec5a631f
+RUN wcpre rc=1 lines=21313
+PRE-DONE 06:43:49 wc=21313 css=389（csspre 为 attempt-2 复用腿）
+POST-wc-DONE 06:44:23 wc=21151（attempt-2 孤儿腿 exe=POST bin 已核）
+RUN cssshadow rc=1 lines=389
+JUDGE wc NEW-F=0 GONE-F=0 NEW-tout=0
+JUDGE css NEW-F=0 GONE-F=0 NEW-tout=0
+BATTERY-PASS 06:45:45
