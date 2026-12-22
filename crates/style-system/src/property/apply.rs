@@ -3067,7 +3067,7 @@ fn parse_radius_two_axis(
 /// 半径 = 同声明值重按高解析，消费侧按声明值直读无哨兵分支；原 Px(0) 哨兵使
 /// `50%` 于槽位存在时垂直轴误 0）；显式 `h 0` 的 Some(Px(0)) 与哨兵不再歧义。
 /// 双侧皆缺省零分配（None 常态零开销——ComputedStyle 每节点一份，R3867 帧体量纪律）。
-fn set_radius_y_slot(style: &mut ComputedStyle, index: usize, ry: Option<LengthValue>, rx_declared: &LengthValue) {
+pub fn set_radius_y_slot(style: &mut ComputedStyle, index: usize, ry: Option<LengthValue>, rx_declared: &LengthValue) {
     match (ry, style.border_radius_y.as_mut()) {
         (None, None) => {}
         (ry, Some(slot)) => slot[index] = ry.unwrap_or_else(|| rx_declared.clone()),

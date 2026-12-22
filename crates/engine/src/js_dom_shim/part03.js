@@ -26850,7 +26850,18 @@
             // k328/k338 同形）。引擎 tick 臂 interpolate_tolerance_lp px/% 独立 lerp
             // 产 calc 混合形（css-values-4 §8.5.6 interpolation-calc），帧间单位串
             // 不约束插值性，WAAPI 登记放行（web-animations-1 §5.5）。
-            _zup === 'fit-tolerance' || _zup === 'flow-tolerance';
+            _zup === 'fit-tolerance' || _zup === 'flow-tolerance' ||
+            // 刀k38388 slice-3 刀B（wptfyi-css，2026-12-22）：border-*-radius 四
+            // 长手 LP 跨型/两值端点对豁免——④ 整串单位 multiset 误杀 px↔% 对
+            //（'10px' ↔ '100%' px ≠ % → 不登记 → WAAPI 全 at 恒 underlying
+            // '10px '，border-radius-interpolation 页 WA 残 6F＝门独病法证形：
+            // CSSA 同端点组引擎跨型臂全 Pass＝引擎链无恙，k233d/k338/TOL 同形）。
+            // 引擎 tick 臂 interpolate_border_radius_lp 跨型轴产 calc 混合形＋
+            // 两值对逐轴 lerp（css-backgrounds-3 §5.5 椭圆双轴），帧间单位串不
+            // 约束插值性，WAAPI 登记放行（web-animations-1 §5.5 animate keyframe
+            // 处理）。
+            _zup === 'border-top-left-radius' || _zup === 'border-top-right-radius' ||
+            _zup === 'border-bottom-right-radius' || _zup === 'border-bottom-left-radius';
           // 刀 A1b（css-masking/animations R3，2026-11-18）：position 族逗号列表
           //（mask/background/object-position，css-masking-1 §5.3 文法同 bg-position）
           // 帧间**层数失配**（2 层→1/3 层）被 ④ 整串单位 multiset 误杀——

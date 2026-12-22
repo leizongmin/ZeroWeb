@@ -5086,19 +5086,7 @@ fn interpolate_text_indent_lp(from: &str, to: &str, t: f64) -> Option<String> {
 fn interpolate_border_radius_lp(from: &str, to: &str, t: f64) -> Option<String> {
     let fp = split_top_ws(from);
     let tp = split_top_ws(to);
-    if fp.len() != 1 || tp.len() != 1 {
-        return None;
-    }
-    let (fpx, fpc) = parse_lp_terms(fp[0])?;
-    let (tpx, tpc) = parse_lp_terms(tp[0])?;
-    if !fpx.is_finite() || !tpx.is_finite() || !fpc.is_finite() || !tpc.is_finite() {
-        return None;
-    }
-    // 跨型判定：一侧纯 px（% 系数 0 且 px 非零）另一侧纯 %（镜像同判）。零值
-    // 端点（'0'/'0%'）两侧系数全零不入（留原臂纯域串化）。
-    let crossing = (fpc == 0.0 && fpx != 0.0 && tpx == 0.0 && tpc != 0.0)
-        || (fpx == 0.0 && fpc != 0.0 && tpc == 0.0 && tpx != 0.0);
-    if !crossing {
+    if fp.is_empty() || fp.len() > 2 || tp.is_empty() || tp.len() > 2 {
         return None;
     }
     // 完成态端点（eased 精确 1.0——createEasing(1) bezier y(0.5)=1.0）：完成
@@ -5109,9 +5097,51 @@ fn interpolate_border_radius_lp(from: &str, to: &str, t: f64) -> Option<String> 
     if t == 1.0 {
         return Some(to.to_string());
     }
-    let px = lerp(fpx, tpx, t);
-    let pct = lerp(fpc, tpc, t);
-    Some(format!("calc({}px + {}%)", js_trim_num(px), js_trim_num(pct)))
+    // 刀B（wptfyi-css，2026-12-22）：两值对端点受理——<h-radius> <v-radius>?
+    // len∈{1,2}（css-backgrounds-3 §5.5 椭圆角双轴；单值端点复制两轴同值——
+    // 语料组8 '20px'→'10px 30px' 锚 t=0.3 期望 '17px 23px' 逐轴独立 lerp）。
+    // 刀A 域（len 1×1 跨型 px↔%）不变——crossing 判定下沉轴级。
+    let mut fa = [(0.0f64, 0.0f64); 2];
+    let mut ta = [(0.0f64, 0.0f64); 2];
+    for (i, tok) in fp.iter().enumerate() {
+        fa[i] = parse_lp_terms(tok)?;
+    }
+    if fp.len() == 1 {
+        fa[1] = fa[0];
+    }
+    for (i, tok) in tp.iter().enumerate() {
+        ta[i] = parse_lp_terms(tok)?;
+    }
+    if tp.len() == 1 {
+        ta[1] = ta[0];
+    }
+    // 轴级独立 lerp＋跨型判定（一侧纯 px 非零另一侧纯 % 非零产 px 先序恒
+    // 混合 calc 形；同型对纯域串化——镜像 [`interpolate_lp_token_strict`]
+    // 逐 token 口径；零值端点两侧系数全零留纯域）。
+    let mut segs = [String::new(), String::new()];
+    for i in 0..2 {
+        let (fpx, fpc) = fa[i];
+        let (tpx, tpc) = ta[i];
+        let crossing = (fpc == 0.0 && fpx != 0.0 && tpx == 0.0 && tpc != 0.0)
+            || (fpx == 0.0 && fpc != 0.0 && tpc == 0.0 && tpx != 0.0);
+        let px = lerp(fpx, tpx, t);
+        let pct = lerp(fpc, tpc, t);
+        segs[i] = if crossing {
+            format!("calc({}px + {}%)", js_trim_num(px), js_trim_num(pct))
+        } else if fpc == 0.0 && tpc == 0.0 {
+            format_px_num(px)
+        } else if fpx == 0.0 && tpx == 0.0 {
+            format!("{:.2}%", pct)
+        } else {
+            render_lp_terms(px, pct)
+        };
+    }
+    // 两轴产物恒等折叠单值（css-backgrounds-3 §5.1 等值单写——语料组8 t=0
+    // 期望 '20px' 单值形锚；异值两值串 `rx ry`）。
+    if segs[0] == segs[1] {
+        return Some(segs[0].clone());
+    }
+    Some(format!("{} {}", segs[0], segs[1]))
 }
 
 /// 刀 k38388 slice-3：radius 写臂端点解析（[`parse_lp_anim_value`] 受理 +
@@ -5123,6 +5153,35 @@ fn parse_radius_anim_value(value: &str) -> Option<LengthValue> {
         Some(LengthValue::Percentage(n)) => Some(LengthValue::Percentage(n.max(0.0))),
         other => other,
     }
+}
+
+/// 刀 k38388 slice-3 刀B：radius 长手写臂两值串受理——`<h-radius> <v-radius>?`
+///（css-backgrounds-3 §5.5；单值写水平槽＋垂直槽该角同步水平声明值副本
+///（[`zero_style_system::set_radius_y_slot`] None 语义——覆盖此前两值声明
+/// 残留，声明语义单值=两轴同值）；两值逐轴 parse 写水平槽＋垂直槽。钳 0
+/// 同 [`parse_radius_anim_value`]（[0,∞] 值域负外推钳）。写达失败槽位不动
+///（回落方向）。解析每 token 独立——任一轴失败整串弃（半写保护）。
+fn apply_radius_anim_longhand(style: &mut ComputedStyle, index: usize, value: &str) {
+    let parts = split_top_ws(value);
+    let parsed = match parts.len() {
+        1 => parse_radius_anim_value(parts[0]).map(|rx| (rx, None)),
+        2 => match (parse_radius_anim_value(parts[0]), parse_radius_anim_value(parts[1])) {
+            (Some(rx), Some(ry)) => Some((rx, Some(ry))),
+            _ => None,
+        },
+        _ => None,
+    };
+    let Some((rx, ry)) = parsed else {
+        return;
+    };
+    let slots = match index {
+        0 => &mut style.border_top_left_radius,
+        1 => &mut style.border_top_right_radius,
+        2 => &mut style.border_bottom_right_radius,
+        _ => &mut style.border_bottom_left_radius,
+    };
+    *slots = rx.clone();
+    zero_style_system::set_radius_y_slot(style, index, ry, &rx);
 }
 
 /// 刀 STRETCH-FUNC（css-sizing-4 §funcdef-width-stretch）：stretch() 内参
@@ -8253,26 +8312,10 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         // <length-percentage [0,∞]>，border-width k38349 同款写臂钳法；Calc
         // 混合形不解析钳位挂账 FIXME）。
         // https://drafts.csswg.org/css-backgrounds-3/#border-radius
-        "border-top-left-radius" => {
-            if let Some(v) = parse_radius_anim_value(value) {
-                style.border_top_left_radius = v;
-            }
-        }
-        "border-top-right-radius" => {
-            if let Some(v) = parse_radius_anim_value(value) {
-                style.border_top_right_radius = v;
-            }
-        }
-        "border-bottom-right-radius" => {
-            if let Some(v) = parse_radius_anim_value(value) {
-                style.border_bottom_right_radius = v;
-            }
-        }
-        "border-bottom-left-radius" => {
-            if let Some(v) = parse_radius_anim_value(value) {
-                style.border_bottom_left_radius = v;
-            }
-        }
+        "border-top-left-radius" => apply_radius_anim_longhand(style, 0, value),
+        "border-top-right-radius" => apply_radius_anim_longhand(style, 1, value),
+        "border-bottom-right-radius" => apply_radius_anim_longhand(style, 2, value),
+        "border-bottom-left-radius" => apply_radius_anim_longhand(style, 3, value),
         // https://drafts.csswg.org/css-multicol-1/#cg
         // 刀 k38384（wptfyi-css，2026-12-22）：①row-gap 同臂（此前无臂＝动画值
         // 永不写达计算样式，CA 恒 underlying、row-gap 页 124F 根因之一）；②
@@ -15385,8 +15428,9 @@ mod tests {
 
     /// 刀 k38388 slice-3 钉（wptfyi-css）：border-*-radius LP 跨型对——px 先序
     /// 恒混合 calc 形（`calc(Npx + M%)`，零 % 项保留、负 % 项加号形、负 px 项
-    /// 裸数形）、eased==1.0 完成态 echo to 裸形（at(1) 期望 '100%'）、同型对/
-    /// 两 token 对 None 委托 fallback（css-backgrounds-3 §3.6 语料锚形）。
+    /// 裸数形）、eased==1.0 完成态 echo to 裸形（at(1) 期望 '100%'）；刀B 两值
+    /// 对逐轴 lerp（单值端点复制两轴、两轴产物恒等折叠单值、t==1 echo to 原
+    /// 串）（css-backgrounds-3 §3.6/§5.5 语料锚形）。
     #[test]
     fn test_k38388_radius_lp_cross_type_forms() {
         assert_eq!(
@@ -15409,10 +15453,32 @@ mod tests {
             interpolate_border_radius_lp("10px", "100%", 1.0),
             Some("100%".to_string())
         );
-        // 同型对与两 token 对不入（fallback interpolate_lp_token_strict 原路）。
-        assert_eq!(interpolate_border_radius_lp("20px", "10px", 0.5), None);
-        assert_eq!(interpolate_border_radius_lp("20px", "10px 30px", 0.5), None);
-        assert_eq!(interpolate_border_radius_lp("0px", "0%", 0.5), None);
+        // 刀B：两值对逐轴（语料组8 锚）；单值端点复制两轴；两轴恒等折叠单值。
+        assert_eq!(
+            interpolate_border_radius_lp("20px", "10px 30px", 0.3),
+            Some("17.00px 23.00px".to_string())
+        );
+        assert_eq!(
+            interpolate_border_radius_lp("20px", "10px 30px", 0.0),
+            Some("20.00px".to_string())
+        );
+        assert_eq!(
+            interpolate_border_radius_lp("20px", "10px 30px", -2.0),
+            Some("40.00px 0.00px".to_string())
+        );
+        assert_eq!(
+            interpolate_border_radius_lp("20px", "10px 30px", 1.0),
+            Some("10px 30px".to_string())
+        );
+        assert_eq!(
+            interpolate_border_radius_lp("20px", "10px", 0.5),
+            Some("15.00px".to_string())
+        );
+        // 零值端点两侧全零不入跨型（纯域串化同 fallback 形恒等零漂移）。
+        assert_eq!(
+            interpolate_border_radius_lp("0px", "0%", 0.5),
+            Some("0.00px".to_string())
+        );
     }
 
     /// 刀 k265b 集成钉（wptfyi-css）：`--` composite 族全链——ANIMCOMP `--` 准入
