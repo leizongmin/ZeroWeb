@@ -328,7 +328,7 @@ fn cancel_disqualified_entries(
 /// [`register_property_if_changed`] strict 门，清单内属性若 strict 臂缺席恒
 /// REG-STRICT 拒（不启动），但显式声明位仍会进管辖（无害冗余）；新增名须与
 /// animation.rs strict 臂同批核对（r80 刀 R2 八名同批）。
-const TRANSITIONABLE_PROPERTIES: [&str; 128] = [
+const TRANSITIONABLE_PROPERTIES: [&str; 132] = [
     // 刀 k175（wptfyi-css，2026-11-29）：grid-template-columns/rows plain 面
     // 登记——css-grid-1 §7.4 by computed value（同构轨列表真插值 strict 臂
     // [`crate::animation::interpolate_track_lists_strict`]；异构对 strict None
@@ -410,6 +410,16 @@ const TRANSITIONABLE_PROPERTIES: [&str; 128] = [
     "border-right-width",
     "border-bottom-width",
     "border-left-width",
+    // 刀k38388 slice-3 刀C（wptfyi-css，2026-12-22）：border-*-color 四长手入
+    // 管辖（css-backgrounds-3 §4.3 `<color>` animatable as color）——此前 gate
+    // skip＝CT named 车道 border-top-color 过渡永不登记（white→orange 纯色对
+    // 恒 got=to 实证；`all` 通配 governing 同表缺名）。值臂＝strict/lenient
+    // 色对通道（rgb() gCS 计算串端点）。
+    // <https://drafts.csswg.org/css-backgrounds-3/#border-color-properties>
+    "border-top-color",
+    "border-right-color",
+    "border-bottom-color",
+    "border-left-color",
     "bottom",
     "clip-path",
     "color",

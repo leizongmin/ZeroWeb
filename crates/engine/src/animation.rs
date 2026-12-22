@@ -1521,6 +1521,15 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // 对中程近似，CT 通道 gCS 读点已解析不受影响）。
         | "stroke-color"
         | "stop-color" => {
+            // 刀k38388 slice-3 刀C：border-color 简写列表端点臂——多段端点对
+            // shorthand 复制四边逐边插值（css-backgrounds-3 §4.3；此前整串
+            // parse_color 垃圾解析落黑，border-color-interpolation 页 CT/CA/WA
+            // 列表组根因）。单段对走既有单色臂零漂移。
+            if property == "border-color"
+                && let Some(v) = interpolate_border_color_list_lenient(from, to, t)
+            {
+                return v;
+            }
             let from_c = parse_color(from);
             let to_c = parse_color(to);
             // 刀 k38388 slice-1b：`color()` 函数形端点对走 OKLab 插值空间
@@ -3300,6 +3309,14 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         // <https://drafts.fxtf.org/fill-stroke/#stroke-color>
         | "stroke-color"
         | "stop-color" => {
+            // 刀k38388 slice-3 刀C：border-color 简写列表端点 strict 臂——多段端点
+            // 对逐段 parse_color_strict 全 Some 才受理（gCS `rgb()` 计算串域），
+            // shorthand 复制四边逐边 lerp；任一段拒收 → None 拒登记（静态跳终值）。
+            if property == "border-color"
+                && let Some(v) = interpolate_border_color_list_strict(from, to, t)
+            {
+                return Some(v);
+            }
             let from_c = parse_color_strict(from)?;
             let to_c = parse_color_strict(to)?;
             let (r, g, b, a) = lerp_color(from_c, to_c, t);
@@ -4311,6 +4328,130 @@ fn parse_color_strict(s: &str) -> Option<Rgba> {
     let b = parts[2].parse::<f64>().ok()?;
     let a = if n == 4 { parts[3].parse::<f64>().ok()? } else { 1.0 };
     Some((r, g, b, a))
+}
+
+/// 刀k38388 slice-3 刀C：顶层空白分段（括号深度 0 处切分）——border-color
+/// 简写列表端点拆段（`rgb(20, 30, 40) rgb(40, 50, 60)` → 两段；函数形内逗号
+/// 空格不切）。空串/仅空白 → None。
+fn split_color_list_top_level(s: &str) -> Option<Vec<&str>> {
+    let s = s.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let mut out: Vec<&str> = Vec::new();
+    let mut depth = 0usize;
+    let mut start = None::<usize>;
+    for (i, ch) in s.char_indices() {
+        match ch {
+            '(' => {
+                depth += 1;
+                if start.is_none() {
+                    start = Some(i);
+                }
+            }
+            ')' => {
+                depth = depth.saturating_sub(1);
+            }
+            c if c.is_whitespace() && depth == 0 => {
+                if let Some(st) = start.take() {
+                    out.push(&s[st..i]);
+                }
+            }
+            _ => {
+                if start.is_none() {
+                    start = Some(i);
+                }
+            }
+        }
+    }
+    if let Some(st) = start {
+        out.push(&s[st..]);
+    }
+    if out.is_empty() { None } else { Some(out) }
+}
+
+/// 刀k38388 slice-3 刀C：border-color 简写 1-4 值复制到四边（css-backgrounds-3
+/// §4.3 shorthand replication：1 值四边同、2 值 top/bottom=A right/left=B、
+/// 3 值 top=A right/left=B bottom=C、4 值原序 top right bottom left）。
+/// 段数 >4 / 空表 → None。
+fn replicate_border_sides<T: Clone>(segs: &[T]) -> Option<[T; 4]> {
+    match segs {
+        [a] => Some([a.clone(), a.clone(), a.clone(), a.clone()]),
+        [a, b] => Some([a.clone(), b.clone(), a.clone(), b.clone()]),
+        [a, b, c] => Some([a.clone(), b.clone(), c.clone(), b.clone()]),
+        [a, b, c, d] => Some([a.clone(), b.clone(), c.clone(), d.clone()]),
+        _ => None,
+    }
+}
+
+/// 刀k38388 slice-3 刀C：插值侧单色串化——alpha==1 走 `rgb(r, g, b)`、否则
+/// `rgba(r, g, b, a)`（对齐 [`crate::js_dom_bridge::computed_style`] color_to_css
+/// 计算值形；apply 臂 parse_color 双形受理，gCS 读点经色槽串化归一终形）。
+fn format_side_color(c: Rgba) -> String {
+    let (r, g, b, a) = c;
+    if (a - 1.0).abs() < f64::EPSILON {
+        format!(
+            "rgb({}, {}, {})",
+            r.clamp(0.0, 255.0).round() as u8,
+            g.clamp(0.0, 255.0).round() as u8,
+            b.clamp(0.0, 255.0).round() as u8
+        )
+    } else {
+        format!(
+            "rgba({}, {}, {}, {:.2})",
+            r.clamp(0.0, 255.0).round() as u8,
+            g.clamp(0.0, 255.0).round() as u8,
+            b.clamp(0.0, 255.0).round() as u8,
+            a.clamp(0.0, 1.0)
+        )
+    }
+}
+
+/// 刀k38388 slice-3 刀C：border-color 简写列表端点 strict 插值（css-backgrounds-3
+/// §4.3 可插值 as color）。两端点顶层空白分段逐段 [`parse_color_strict`]（gCS
+/// `rgb()` 计算串域）全 Some 才受理；1-4 值 shorthand 复制四边逐边 sRGB lerp，
+/// 四值空格连接输出。任一段不可解析 / 段数 >4 → None（非可插值对拒登记，
+/// css-transitions-1 §starting-of-transitions）。双侧单段返回 None——整串单色
+/// 走既有单色臂零漂移。
+fn interpolate_border_color_list_strict(from: &str, to: &str, t: f64) -> Option<String> {
+    let fs = split_color_list_top_level(from)?;
+    let ts = split_color_list_top_level(to)?;
+    if fs.len() == 1 && ts.len() == 1 {
+        return None;
+    }
+    let fp: Option<Vec<Rgba>> = fs.iter().map(|s| parse_color_strict(s)).collect();
+    let tp: Option<Vec<Rgba>> = ts.iter().map(|s| parse_color_strict(s)).collect();
+    let f4 = replicate_border_sides(&fp?)?;
+    let t4 = replicate_border_sides(&tp?)?;
+    Some(
+        f4.iter()
+            .zip(t4.iter())
+            .map(|(f, tv)| format_side_color(lerp_color(*f, *tv, t)))
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
+/// 刀k38388 slice-3 刀C：border-color 简写列表端点宽松插值——CT 求值端
+///（transition_registry `query_core`）与 CSSA/WAAPI tick 通道共享
+/// [`interpolate_property_value`] 色臂；端点为声明原文或 gCS 合成串。分段逐段
+/// [`parse_color`]（命名色/函数形宽松域）→ 复制四边逐边 lerp。单段对返回 None
+/// 走既有单色臂零漂移。
+fn interpolate_border_color_list_lenient(from: &str, to: &str, t: f64) -> Option<String> {
+    let fs = split_color_list_top_level(from)?;
+    let ts = split_color_list_top_level(to)?;
+    if fs.len() == 1 && ts.len() == 1 {
+        return None;
+    }
+    let f4 = replicate_border_sides(&fs.iter().map(|s| parse_color(s)).collect::<Vec<_>>())?;
+    let t4 = replicate_border_sides(&ts.iter().map(|s| parse_color(s)).collect::<Vec<_>>())?;
+    Some(
+        f4.iter()
+            .zip(t4.iter())
+            .map(|(f, tv)| format_side_color(lerp_color(*f, *tv, t)))
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
 }
 
 /// filter 函数列表插值（filter-effects-1 #animation）。
@@ -8132,17 +8273,44 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         // （important-prop 边框面根因：keyframe green 落不了盘，元素 `border:10px
         // solid red` 持位）。
         "border-color" => {
-            let (r, g, b, a) = parse_color(value);
-            let c = ColorValue::Rgba(
-                r.clamp(0.0, 255.0).round() as u8,
-                g.clamp(0.0, 255.0).round() as u8,
-                b.clamp(0.0, 255.0).round() as u8,
-                (a.clamp(0.0, 1.0) * 255.0).round() as u8,
-            );
-            style.border_top_color = c.clone();
-            style.border_right_color = c.clone();
-            style.border_bottom_color = c.clone();
-            style.border_left_color = c;
+            // 刀k38388 slice-3 刀C（css-backgrounds-3 §4.3）：简写列表形 1-4 值
+            // 顶层空白分段逐段解析、shorthand replication 逐边写达——此前整串
+            // parse_color 单色域垃圾解析落黑四边同色（border-color-interpolation
+            // 页列表组 got 黑根因）。复制失配（>4 段）落单色既有臂零漂移。
+            let list = split_color_list_top_level(value)
+                .filter(|segs| segs.len() > 1)
+                .map(|segs| {
+                    segs.iter()
+                        .map(|s| {
+                            let (r, g, b, a) = parse_color(s);
+                            ColorValue::Rgba(
+                                r.clamp(0.0, 255.0).round() as u8,
+                                g.clamp(0.0, 255.0).round() as u8,
+                                b.clamp(0.0, 255.0).round() as u8,
+                                (a.clamp(0.0, 1.0) * 255.0).round() as u8,
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .and_then(|cs| replicate_border_sides(&cs));
+            if let Some([tc, rc, bc, lc]) = list {
+                style.border_top_color = tc;
+                style.border_right_color = rc;
+                style.border_bottom_color = bc;
+                style.border_left_color = lc;
+            } else {
+                let (r, g, b, a) = parse_color(value);
+                let c = ColorValue::Rgba(
+                    r.clamp(0.0, 255.0).round() as u8,
+                    g.clamp(0.0, 255.0).round() as u8,
+                    b.clamp(0.0, 255.0).round() as u8,
+                    (a.clamp(0.0, 1.0) * 255.0).round() as u8,
+                );
+                style.border_top_color = c.clone();
+                style.border_right_color = c.clone();
+                style.border_bottom_color = c.clone();
+                style.border_left_color = c;
+            }
         }
         // https://drafts.csswg.org/css-backgrounds-3/#the-border-color
         // https://drafts.csswg.org/css-backgrounds-3/#the-border-width
@@ -15478,6 +15646,98 @@ mod tests {
         assert_eq!(
             interpolate_border_radius_lp("0px", "0%", 0.5),
             Some("0.00px".to_string())
+        );
+    }
+
+    /// 刀 k38388 slice-3 刀C 钉（wptfyi-css）：border-color 简写列表端点——多段
+    /// 端点对 shorthand 复制四边逐边 sRGB lerp（css-backgrounds-3 §4.3）；单段对
+    /// 不入列表臂（既有单色臂零漂移）；strict 域 named 色段拒收 / 段数 >4 →
+    /// None（非可插值对拒登记）；apply 臂多段端点复制四边逐槽写达。
+    #[test]
+    fn test_k38388_border_color_list_forms() {
+        // 两段对 shorthand 复制（2 值 top/bottom=A right/left=B）；输出恒四边
+        // 计算形（gCS border-color 四槽串化口径），t=0 端点值保持。
+        assert_eq!(
+            interpolate_property_value(
+                "border-color",
+                "rgb(20, 30, 40) rgb(40, 50, 60)",
+                "rgb(40, 50, 60) rgb(20, 30, 40)",
+                0.0
+            ),
+            "rgb(20, 30, 40) rgb(40, 50, 60) rgb(20, 30, 40) rgb(40, 50, 60)"
+        );
+        // t=0.5 双侧对穿（各边 lerp 交会同色）。
+        assert_eq!(
+            interpolate_property_value(
+                "border-color",
+                "rgb(20, 30, 40) rgb(40, 50, 60)",
+                "rgb(40, 50, 60) rgb(20, 30, 40)",
+                0.5
+            ),
+            "rgb(30, 40, 50) rgb(30, 40, 50) rgb(30, 40, 50) rgb(30, 40, 50)"
+        );
+        // 1↔4 段对：单段端点复制四边逐边 lerp。
+        assert_eq!(
+            interpolate_property_value(
+                "border-color",
+                "rgb(0, 0, 0)",
+                "rgb(10, 20, 30) rgb(30, 40, 50) rgb(50, 60, 70) rgb(70, 80, 90)",
+                0.5
+            ),
+            "rgb(5, 10, 15) rgb(15, 20, 25) rgb(25, 30, 35) rgb(35, 40, 45)"
+        );
+        // strict 域同对（gCS `rgb()` 计算串端点）。
+        assert_eq!(
+            interpolate_property_value_strict(
+                "border-color",
+                "rgb(0, 0, 0)",
+                "rgb(10, 20, 30) rgb(30, 40, 50) rgb(50, 60, 70) rgb(70, 80, 90)",
+                0.5
+            ),
+            Some("rgb(5, 10, 15) rgb(15, 20, 25) rgb(25, 30, 35) rgb(35, 40, 45)".to_string())
+        );
+        // strict 域 named 色段拒收（parse_color_strict 文法域 rgb/rgba 函数形）。
+        assert_eq!(
+            interpolate_property_value_strict("border-color", "red rgb(0, 0, 0)", "rgb(1, 2, 3) rgb(4, 5, 6)", 0.5),
+            None
+        );
+        // strict 域段数 >4 → None（非可插值对拒登记）。
+        assert_eq!(
+            interpolate_property_value_strict(
+                "border-color",
+                "rgb(0, 0, 0) rgb(0, 0, 0) rgb(0, 0, 0) rgb(0, 0, 0) rgb(0, 0, 0)",
+                "rgb(10, 10, 10)",
+                0.5
+            ),
+            None
+        );
+        // 单段对不入列表臂（既有单色臂零漂移——串形承既有单色臂 rgba 计算形）。
+        assert_eq!(
+            interpolate_property_value("border-color", "rgb(0, 0, 0)", "rgb(10, 20, 30)", 0.5),
+            "rgba(5, 10, 15, 1.00)"
+        );
+        // alpha 路径：premultiplied 空间插值（css-color-4 §12.4——全透明端点
+        // unpremultiply 后色分量取 to 侧）；alpha==1 段按 format_side_color 折
+        // `rgb(...)` 计算形。
+        assert_eq!(
+            interpolate_property_value(
+                "border-color",
+                "rgba(0, 0, 0, 0) rgba(0, 0, 0, 1)",
+                "rgba(100, 100, 100, 1)",
+                0.5
+            ),
+            "rgba(100, 100, 100, 0.50) rgb(50, 50, 50) rgba(100, 100, 100, 0.50) rgb(50, 50, 50)"
+        );
+        // apply 臂：多段端点复制四边逐槽写达（2 值 top/bottom=A right/left=B）。
+        let mut style = zero_style_system::ComputedStyle::default();
+        apply_single_property("border-color", "rgb(1, 2, 3) rgb(4, 5, 6)", &mut style);
+        assert_eq!(
+            style.border_top_color,
+            zero_css_parser::values::ColorValue::Rgba(1, 2, 3, 255)
+        );
+        assert_eq!(
+            style.border_left_color,
+            zero_css_parser::values::ColorValue::Rgba(4, 5, 6, 255)
         );
     }
 
