@@ -7777,7 +7777,10 @@
         // https://www.w3.org/TR/REC-xml/#wf-Legalchar
         var _k513s = String(v == null ? '' : v);
         if (!_zwXmlCharOk116(_k513s)) {
-          throw new DOMException('XML fragment contains characters not allowed by XML 1.0 (wf-Legalchar)', 'SyntaxError');
+          // 刀k513-r6：R384 形（globalThis 优先——词法 `new DOMException` 落 shim
+          // 闭包构造器，assert_throws_dom 判「wrong global」，R9/R382/R384 先例，
+          // dom/abort/reason-constructor 同机制已绿）。
+          throw new (globalThis.DOMException || DOMException)('XML fragment contains characters not allowed by XML 1.0 (wf-Legalchar)', 'SyntaxError');
         }
         // 刀k513-r4：先物化再写（薄包装 _ensureMutTree——set 后 childNodes/
         // textContent 读面统一走活树；k363 种子产物已物化零开销）。host 锚 mut
