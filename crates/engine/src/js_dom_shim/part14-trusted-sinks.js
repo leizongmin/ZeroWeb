@@ -429,6 +429,77 @@
       return '';
     }
   };
+  // 刀rpvpos（wptfyi-network 四十二）：SPV 位置归因捕获——走 `new Error().stack`
+  // 取首个非 shim 帧（与 _zwTtViolation 栈形判例同源）：http 帧 = 外链页脚本
+  //（sourceURL s336 面，文件坐标不换算）；行号 < 5000 匿名帧 = 内联页脚本帧
+  //（trim 后编译源坐标，k270 同基换算 doc 行）。无页帧（timer/宿主触发面）→
+  // null。5000 shim/页界线理论误判域同 _zwTtViolation 注记（退化旧形，不致错归）。
+  globalThis.__zwSpvCallerPos = function () {
+    try {
+      var lines = String(new Error().stack || '').split('\n');
+      for (var i = 0; i < lines.length; i++) {
+        var mh = lines[i].match(/(https?:\/\/[^()\s]+):(\d+):(\d+)/);
+        if (mh) return { external: true, file: mh[1], line: Number(mh[2]), col: Number(mh[3]) };
+        var ma = lines[i].match(/<anonymous>:(\d+):(\d+)/);
+        if (ma && Number(ma[1]) < 5000) return { external: false, line: Number(ma[1]), col: Number(ma[2]) };
+      }
+    } catch (_eSpc42) {}
+    return null;
+  };
+  // 刀rpvpos：列回移——V8 setter 调用帧列 = 赋值 `=` 位置（node 实证
+  // `o.x = 1` 报 col 9）；语料靶形 = 赋值 LHS 起点（block-image 断言 col 5 即
+  // `i.src=` 的 `i`）。按车道源文本（`__zwSpvLaneSrc`——宿主静态道 set /
+  // part03 动态外链窗快照）取捕获行，`=` 位左扫标识符/dot 链回移；行文不在场
+  // 或 `=` 位失配（非赋值触发面）原列返回。
+  var _zwSpvLhsCol = function (lineText, col) {
+    if (typeof lineText !== 'string' || !(col > 0) || lineText.charAt(col - 1) !== '=') return col;
+    var k = col - 1;
+    while (k > 0 && (lineText.charAt(k - 1) === ' ' || lineText.charAt(k - 1) === '\t')) k--;
+    var e = k;
+    while (e > 0) {
+      var c = lineText.charAt(e - 1);
+      if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c === '_' || c === '$' || c === '.') e--;
+      else break;
+    }
+    return e === k ? col : e + 1;
+  };
+  // 刀rpvpos：位置包——检查点现场捕获 + 换算一次成形，打包
+  // `file\u001fL\u001fC`（file 空 = 内联页脚本——宿主 sourceFile 缺省回落
+  // documentURI；外链帧 file = 脚本 URL、L/C 文件坐标）。三臂：
+  //   ① http 帧（外链脚本 sourceURL s336 命名形）→ file = 帧 URL；
+  //   ② 小行号匿名帧 + `__zwActiveScriptUrl` 执行窗槽在场（part03 动态取回
+  //      体 eval 形无 sourceURL 命名——匿名帧行列即脚本自身文件坐标）→
+  //      file = 槽 URL；
+  //   ③ 其余匿名帧 = 内联页脚本 → 宿主 `__zwSpvLineBase` 回调换算 doc 行
+  //     （k270 catch_doc_line_base 同源基）。
+  // 换算必须在捕获窗同步做（violation 派发走 setTimeout(0) task，任务窗内
+  // lane base 已漂）。无帧 → ''（宿主 0/0 缺省，旧形零漂移）。
+  // https://w3c.github.io/webappsec-csp/#create-violation-for-global
+  globalThis.__zwSpvPosPack = function () {
+    try {
+      var p = globalThis.__zwSpvCallerPos ? globalThis.__zwSpvCallerPos() : null;
+      if (!p) return '';
+      var line = p.line;
+      var col = p.col;
+      try {
+        var src = globalThis.__zwSpvLaneSrc;
+        if (typeof src === 'string' && src !== '') {
+          var lt = src.split('\n')[line - 1];
+          col = _zwSpvLhsCol(lt, col);
+        }
+      } catch (_eSls42) {}
+      if (p.external) return String(p.file) + '\u001f' + line + '\u001f' + col;
+      var asu = globalThis.__zwActiveScriptUrl;
+      if (typeof asu === 'string' && asu !== '') return String(asu) + '\u001f' + line + '\u001f' + col;
+      var base = 0;
+      try {
+        if (typeof globalThis.__zwSpvLineBase === 'function') base = Number(globalThis.__zwSpvLineBase()) || 0;
+      } catch (_eSpb42) {}
+      return '\u001f' + (line + base) + '\u001f' + col;
+    } catch (_eSpp42) {
+      return '';
+    }
+  };
   var _zwTtViolation = function (sinkName, sample, originalPolicy, disposition, directive, blockedURI, srcOverride, posAdj) {
     try {
       if (typeof globalThis.__zw_dispatch_securitypolicyviolation !== 'function') return;
@@ -465,21 +536,61 @@
           }
           var _vA = _vLines[_vI].match(/<anonymous>:(\d+):(\d+)/);
           if (_vA && Number(_vA[1]) < 5000) {
-            if (_vWantAnon && !_vAnon) {
+            // 刀rpvpos：恒记录首个小行号匿名帧——override 面（溯源域）语义不变
+            //（rel 行列直用）；非 override 面（CSP eval 编译域）按 lane base 换算
+            // doc 行列（下方捕获窗定形）。
+            if (!_vAnon) {
               _vAnon = { line: Number(_vA[1]), col: Number(_vA[2]) };
             }
             break;
           }
         }
       } catch (_eVLoc) {}
+      // 刀rpvpos：行/列捕获窗定形——violation 派发走 setTimeout(0) task，任务窗
+      // 内宿主 lane base 已漂，doc 行换算不得延后。http 帧（外链）＝文件坐标
+      // 原值；override 面（溯源域）＝rel 行列原值（语料 source-file-blob/data
+      // ln=3/col=17 形）；非 override 面＋匿名帧＝rel + `__zwSpvLineBase()` 基
+      //（语料 blockeduri-eval 断言 doc 行 15/列 13 靶形）；无帧维持 undefined
+      //（派发侧 `|| 0`/documentURI 回落，旧形零漂移）。列扣插桩偏移（posAdj）
+      // 两分支同式。
+      var _vLine = undefined;
+      var _vCol = undefined;
+      if (_vLoc) {
+        _vLine = _vLoc.line;
+        _vCol = _vLoc.col;
+      } else if (_vAnon) {
+        if (_vWantAnon) {
+          _vLine = _vAnon.line;
+        } else {
+          var _vBase = 0;
+          try {
+            if (typeof globalThis.__zwSpvLineBase === 'function') _vBase = Number(globalThis.__zwSpvLineBase()) || 0;
+          } catch (_eVb42) {}
+          _vLine = _vAnon.line + _vBase;
+        }
+        _vCol = Math.max(1, _vAnon.col - (typeof posAdj === 'number' ? posAdj : 0));
+      }
       // 刀㉖：违规派发按 CSP spec §report-violation 入 **task** 队列（setTimeout 0
       // 载体，非微任务）——语料 Count/listener 面把监听注册在 promise_test 体
       // （harness promise_tests 微任务链），同步派发先于注册即全数丢失；
       // setTimeout 任务晚于全部微任务 → 监听就绪后按排队序送达（Chrome 同构）。
       // 参数现值闭包捕获（政策原文不随任务窗漂移）。
       var dir = directive == null || directive === '' ? 'require-trusted-types-for' : String(directive);
+      // 刀rpvpos：sample 面值按 'report-sample' 选择性纳入（CSP3 §6.7.2
+      // report-violation——sample 仅政策含该 token 时携带；语料
+      // script-sample-no-opt-in eval()-alikes 断言 ''，script-sample.html
+      // opt-in 页维持原值；style-sample 两页同门）。token 判定
+      // split_whitespace 带尾分号（三十九判例——trim 尾分号后比较）。
+      var _vRs = false;
+      try {
+        var _vToks = String(originalPolicy == null ? '' : originalPolicy).split(/\s+/);
+        for (var _vTi = 0; _vTi < _vToks.length; _vTi++) {
+          if (_vToks[_vTi].replace(/;+$/, '') === "'report-sample'") { _vRs = true; break; }
+        }
+      } catch (_eVrs42) {}
       var body = sinkName ? String(sinkName) + '|' + _zwTtClipSample(sample == null ? '' : String(sample))
         : _zwTtClipSample(sample == null ? '' : String(sample));
+      if (!_vRs) body = '';
       setTimeout(function () {
         try {
           var du = '';
@@ -493,12 +604,10 @@
             // 右移 offset——posAdj 即 `(q2+1)-i` 扫描时点差，native 帧列还原
             // eval 调用点列）。http 帧在场（pragma 命名形）行/列仍以帧为准。
             sourceFile: srcOverride !== undefined ? srcOverride : (_vLoc ? _vLoc.file : undefined),
-            lineNumber: _vLoc ? _vLoc.line
-              : (_vWantAnon && _vAnon ? _vAnon.line : undefined),
-            columnNumber: _vLoc ? _vLoc.col
-              : (_vWantAnon && _vAnon
-                ? Math.max(1, _vAnon.col - (typeof posAdj === 'number' ? posAdj : 0))
-                : undefined),
+            // 刀rpvpos：位置字段捕获窗定形（上方 _vLine/_vCol——任务窗内 lane
+            // base 已漂，不在此换算）。
+            lineNumber: _vLine,
+            columnNumber: _vCol,
             effectiveDirective: dir,
             violatedDirective: dir,
             originalPolicy: originalPolicy == null ? '' : String(originalPolicy),

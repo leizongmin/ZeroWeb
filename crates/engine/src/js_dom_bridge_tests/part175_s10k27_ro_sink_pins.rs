@@ -7,6 +7,9 @@
 // violation sample 更新为「sink 名|40 单元截断值」形（spec TT §violation
 // record），本文件相应断言随之改带前缀。刀㉘（s10k28）sink 面 blockedURI
 // 更新为 'trusted-types-sink'（spec TT §violation record），blocked 断言随之。
+// 刀rpvpos（2026-12-22）：sample 按 'report-sample' opt-in 选择性纳入（CSP3
+// §6.7.2 report-violation，语料 script-sample.html 页形）——三 meta 补 token
+// 保 sample 断言面。
 //
 // 钉面（sink 管道全链真生效——host DOM 携 CSP meta，镜像语料 harness 语境；
 // 违规派发为 task（setTimeout 0，CSP3 §report-violation task 语义）→ 记录式
@@ -73,7 +76,7 @@ fn test_s10k27_ro_no_default_policy_pins() {
     sandbox.execute(S10K27_TIMER_STUB_JS).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
-        "<html><head><meta http-equiv=\"Content-Security-Policy-Report-Only\" content=\"require-trusted-types-for 'script';\"><title>k27ro</title></head><body></body></html>".to_string(),
+        "<html><head><meta http-equiv=\"Content-Security-Policy-Report-Only\" content=\"require-trusted-types-for 'script' 'report-sample';\"><title>k27ro</title></head><body></body></html>".to_string(),
     ));
     let page_url: Arc<Mutex<String>> =
         Arc::new(Mutex::new("https://wpt.test/trusted-types/pins-k27-ro.html".to_string()));
@@ -135,7 +138,7 @@ fn test_s10k27_ro_default_policy_pins() {
     sandbox.execute(S10K27_TIMER_STUB_JS).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
-        "<html><head><meta http-equiv=\"Content-Security-Policy-Report-Only\" content=\"require-trusted-types-for 'script';\"><title>k27rod</title></head><body></body></html>".to_string(),
+        "<html><head><meta http-equiv=\"Content-Security-Policy-Report-Only\" content=\"require-trusted-types-for 'script' 'report-sample';\"><title>k27rod</title></head><body></body></html>".to_string(),
     ));
     let page_url: Arc<Mutex<String>> =
         Arc::new(Mutex::new("https://wpt.test/trusted-types/pins-k27-rod.html".to_string()));
@@ -196,7 +199,7 @@ fn test_s10k27_enforced_default_policy_pins() {
     sandbox.execute(S10K27_TIMER_STUB_JS).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
-        "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"require-trusted-types-for 'script';\"><title>k27enf</title></head><body></body></html>".to_string(),
+        "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"require-trusted-types-for 'script' 'report-sample';\"><title>k27enf</title></head><body></body></html>".to_string(),
     ));
     let page_url: Arc<Mutex<String>> =
         Arc::new(Mutex::new("https://wpt.test/trusted-types/pins-k27-enf.html".to_string()));
@@ -265,7 +268,7 @@ fn test_s10k27_policy_direct_call_wrapper_pins() {
     sandbox.execute(S10K27_TIMER_STUB_JS).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
-        "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"require-trusted-types-for 'script';\"><title>k27dc</title></head><body></body></html>".to_string(),
+        "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"require-trusted-types-for 'script' 'report-sample';\"><title>k27dc</title></head><body></body></html>".to_string(),
     ));
     let page_url: Arc<Mutex<String>> =
         Arc::new(Mutex::new("https://wpt.test/trusted-types/pins-k27-dc.html".to_string()));

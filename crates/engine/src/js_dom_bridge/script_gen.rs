@@ -972,8 +972,11 @@ if(__zwEl)__zwEl.dispatchEvent(new Event('{esc_ty}'));}}catch(_e){{}}}})()"
 /// 调 shim 全局 `__zw_dispatch_securitypolicyviolation`（part06.js：`_makeEvent` 事件 +
 /// 字段自有属性 + document 站 `_dispatchWithBubble`，AT_TARGET tgt='doc' + bubble 上行
 /// window——document/window watcher 双达；native 构造实例过不了 shim 站内检查，实测
-/// R2-s1 探针，故事件形态走 shim 侧）。lineNumber/columnNumber 本切片未定位
-///（FIXME M2-s2：extract 侧携带源位置），置 0。字段经 [`escape_js_string`] 安全嵌入。
+/// R2-s1 探针，故事件形态走 shim 侧）。line/column 刀rpvpos 起由调用方携带源位置
+///（静态面 = script_positions 表；运行时面 = shim 捕获包解析值），缺省 0。`source_file`
+/// 为 Some 时透传 `sourceFile`（缺省 shim 侧回落 documentURI）；`status_code` 语料
+/// 锚定（blocked 元素取报 200，其余面 0）。字段经 [`escape_js_string`] 安全嵌入。
+#[allow(clippy::too_many_arguments)]
 pub fn script_dispatch_securitypolicyviolation(
     script_ordinal: usize,
     document_uri: &str,
@@ -982,11 +985,16 @@ pub fn script_dispatch_securitypolicyviolation(
     blocked_uri: &str,
     line: u32,
     column: u32,
+    source_file: Option<&str>,
+    status_code: u16,
 ) -> String {
     let esc_doc_uri = escape_js_string(document_uri);
     let esc_directive = escape_js_string(effective_directive);
     let esc_policy = escape_js_string(original_policy);
     let esc_blocked = escape_js_string(blocked_uri);
+    let src_field = source_file
+        .map(|f| format!(",sourceFile:'{}'", escape_js_string(f)))
+        .unwrap_or_default();
     format!(
         "(function(){{try{{\
 if(typeof __zw_dispatch_securitypolicyviolation!=='function')return;\
@@ -996,7 +1004,7 @@ documentURI:'{esc_doc_uri}',\
 effectiveDirective:'{esc_directive}',\
 originalPolicy:'{esc_policy}',\
 blockedURI:'{esc_blocked}',\
-lineNumber:{line},columnNumber:{column}}});\
+lineNumber:{line},columnNumber:{column},statusCode:{status_code}{src_field}}});\
 }}catch(_eSpv){{}}}})()"
     )
 }

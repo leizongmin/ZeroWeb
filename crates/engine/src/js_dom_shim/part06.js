@@ -33130,7 +33130,9 @@
       // CSP3 §report-the-violation 为 'report'，enforce 面 'enforce'。
       ev.sample = f.sample == null ? '' : String(f.sample);
       ev.disposition = f.disposition == null || f.disposition === '' ? 'enforce' : String(f.disposition);
-      ev.statusCode = 0;
+      // 刀rpvpos：statusCode 透传（宿主 img 运行时面置 200——语料锚定近似，
+      // blocked 元素取报脸面无真响应、runner 恒 200 服役形；其余面缺省 0 旧形）。
+      ev.statusCode = f.statusCode || 0;
       ev.lineNumber = f.lineNumber || 0;
       ev.columnNumber = f.columnNumber || 0;
       // M2-s2/s3 元素站 target（targeting corpus 语义）：targetTag+targetOrdinal（s3
@@ -33189,7 +33191,7 @@
   // 队列载体（刀㉖：监听注册在 promise_test 体的语料依赖 task 序，同步派发先于
   // 注册即全数丢失）。sel/handle 为检查点现场元素 key（元素站 target；皆空 →
   // 派发器 doc 站回落）。'0\x1f' 前缀判定：'1' 放行串静默（零派发）。
-  globalThis.__zwAttrSpvFromPacked = function (packed, sel, handle) {
+  globalThis.__zwAttrSpvFromPacked = function (packed, sel, handle, pos) {
     try {
       if (typeof packed !== 'string' || packed.indexOf('0\x1f') !== 0) return;
       var pk = packed.split('\x1f');
@@ -33197,6 +33199,17 @@
       var smp = (pk.length > 4 && pk[4] != null) ? pk[4] : '';
       var tks = (sel === undefined || sel === null) ? null : sel;
       var tkh = (handle === undefined || handle === null) ? null : handle;
+      // 刀rpvpos：位置包第 4 参（`file\u001fL\u001fC`——file 空 = 内联页脚本，
+      // sourceFile 缺省回落 documentURI；外链帧 file 直用。L/C 捕获窗已按 lane
+      // base 换算/文件坐标定形）。缺省（既有三参调用方）→ undefined，派发侧
+      // `|| 0`/documentURI 回落旧形零漂移。
+      var _aspSrc, _aspLine, _aspCol;
+      if (typeof pos === 'string' && pos !== '') {
+        var _aspPk = pos.split('\x1f');
+        _aspSrc = _aspPk[0] || undefined;
+        _aspLine = Number(_aspPk[1]) || 0;
+        _aspCol = Number(_aspPk[2]) || 0;
+      }
       setTimeout(function () {
         try {
           if (typeof __zw_dispatch_securitypolicyviolation !== 'function') return;
@@ -33206,6 +33219,9 @@
             originalPolicy: pol,
             blockedURI: blk,
             sample: smp,
+            sourceFile: _aspSrc,
+            lineNumber: _aspLine || 0,
+            columnNumber: _aspCol || 0,
             targetKeySel: tks,
             targetKeyHandle: tkh,
             disposition: 'enforce'

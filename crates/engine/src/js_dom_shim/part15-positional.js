@@ -217,7 +217,11 @@
           // knife1 RO 臂）。
           if (_roK495) {
             if (typeof globalThis.__zwTtViolation === 'function') {
-              try { globalThis.__zwTtViolation(sinkName, '', '', 'report'); } catch (_eK495V) {}
+              // 刀rpvpos：originalPolicy 传 RO 政策原文（sample 按 CSP3 §6.7.2
+              // 'report-sample' opt-in 选择性纳入，须落在被查政策文本内）。
+              try { globalThis.__zwTtViolation(sinkName, '',
+                typeof globalThis.__zwTtCspState === 'function' ? globalThis.__zwTtCspState().roPolicy : '',
+                'report'); } catch (_eK495V) {}
             }
             return { options: options, viaPolicy: false };
           }
@@ -231,7 +235,11 @@
           // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
           // https://github.com/w3c/trusted-types/issues/615
           if (typeof globalThis.__zwTtViolation === 'function') {
-            try { globalThis.__zwTtViolation(sinkName, '', '', 'enforce'); } catch (_eK385V) {}
+            // 刀rpvpos：originalPolicy 传 enforcePolicy 原文（同其他 sink 面；
+            // sample 按 CSP3 §6.7.2 'report-sample' opt-in 选择性纳入）。
+            try { globalThis.__zwTtViolation(sinkName, '',
+              typeof globalThis.__zwTtCspState === 'function' ? globalThis.__zwTtCspState().enforcePolicy : '',
+              'enforce'); } catch (_eK385V) {}
           }
           throw new TypeError("Failed to execute '" + sinkName
             + "': The provided options have not been vetted by a Trusted Types policy.");
@@ -248,7 +256,10 @@
       // 不吞回调异常，enforced 臂同形）。
       if (_roK495) {
         if (typeof globalThis.__zwTtViolation === 'function') {
-          try { globalThis.__zwTtViolation(sinkName, '', '', 'report'); } catch (_eK495N) {}
+          // 刀rpvpos：originalPolicy 传 RO 政策原文（同上 unvetted RO 臂）。
+          try { globalThis.__zwTtViolation(sinkName, '',
+            typeof globalThis.__zwTtCspState === 'function' ? globalThis.__zwTtCspState().roPolicy : '',
+            'report'); } catch (_eK495N) {}
         }
         return { options: {}, viaPolicy: false };
       }

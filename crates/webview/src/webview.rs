@@ -496,6 +496,16 @@ struct PendingCspStyleViolation {
     ///（按 target_tag/target_ordinal 元素站派发——module 语义，普通 style 阻断
     /// 无 error 面；同元素双臂违规只在首个入队条目置位，防 error 双派）。
     style_error: bool,
+    /// 刀rpvpos：SPV 位置归因（doc 行列 + sourceFile 覆盖）——img 运行时面经
+    /// shim 捕获包解析（lane base 换算后 doc 行列 / 外链帧文件坐标）；其余面
+    /// 0/None（派发侧 `|| 0`/documentURI 缺省回落旧形）。
+    line: u32,
+    column: u32,
+    source_file: Option<String>,
+    /// 刀rpvpos：statusCode 面值——blocked 元素取报 200（语料锚定近似：取报
+    /// 脸面无真响应，runner 恒 200 服役形；FIXME: 真实响应状态随 fetch 管线
+    /// 接入）；其余面 0（旧形）。
+    status_code: u16,
 }
 
 /// t8k：webview 进程内 WS 宿主的 connect-src 门（security-hardening M2-s5 同位——
@@ -525,6 +535,10 @@ impl zero_engine::ws_bridge::WsHost for CspGateWsHost {
                     target_selector: None,
                     link_error: None,
                     style_error: false,
+                    line: 0,
+                    column: 0,
+                    source_file: None,
+                    status_code: 0,
                 });
             }
             self.emitter.emit(
@@ -762,6 +776,13 @@ pub struct WebView {
     /// security-hardening M2-s5：connect 面被阻止 violation 共享队列（Arc——`__zw_fetch`
     /// 回调为 'static 闭包，运行期推入；run 尾统一元素站/document 站派发）。
     pending_csp_connect_violations: std::sync::Arc<std::sync::Mutex<Vec<PendingCspStyleViolation>>>,
+    /// 刀rpvpos：SPV 位置归因 lane base——run_page_scripts 交付循环按当前执行的
+    /// inline 脚本 first_code_line−1 置位（k270 catch_doc_line_base 同源换算基；
+    /// 外链/module/runner data-inline 投递形清零——行号属脚本自身文件坐标不换
+    /// 算）。shim 捕获窗经 `__zwSpvLineBase` 回调同步读。Arc+Atomic：shim 回调
+    /// 闭包不能借 &mut self；base 只在脚本同步执行窗精确（跨脚本存留不回零，
+    /// timer/promise 窗触发按最后车道近似——corpus 位置面均为同步体）。
+    csp_lane_line_base: std::sync::Arc<std::sync::atomic::AtomicI64>,
     /// 来源页 URL（导航前的 current_url；`document.referrer` 读，sync 到 pipeline）。
     referrer: Option<String>,
     /// 页面标题。
@@ -1023,6 +1044,7 @@ impl WebView {
             pending_csp_img_blocks: Vec::new(),
             pending_csp_style_violations: Vec::new(),
             pending_csp_connect_violations: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            csp_lane_line_base: std::sync::Arc::new(std::sync::atomic::AtomicI64::new(0)),
             csp_blocked_style_ordinals: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
             declarative_css_modules: std::sync::Arc::new(Vec::new()),
             referrer: None,
@@ -1262,6 +1284,10 @@ impl WebView {
                     // 双臂违规 error 双派。shim 侧 load 派发对被阻序号静默（s162
                     // 尾扫跳过），error 所有权归本派发面。
                     style_error: first_of_element,
+                    line: 0,
+                    column: 0,
+                    source_file: None,
+                    status_code: 0,
                 });
                 first_of_element = false;
             }
@@ -1378,6 +1404,10 @@ impl WebView {
                     target_selector: None,
                     link_error: None,
                     style_error: false,
+                    line: 0,
+                    column: 0,
+                    source_file: None,
+                    status_code: 0,
                 },
             ));
         }
@@ -2062,6 +2092,10 @@ impl WebView {
                     target_selector: None,
                     link_error: Some(fetch_url.clone()),
                     style_error: false,
+                    line: 0,
+                    column: 0,
+                    source_file: None,
+                    status_code: 0,
                 });
                 continue;
             }
@@ -4822,6 +4856,15 @@ impl WebView {
         let img_csp_ctx = self.config.csp_enforcement.then(|| self.security_context.clone());
         let img_page_url = std::sync::Arc::clone(&self.page_url_wire);
         let img_violations = std::sync::Arc::clone(&self.pending_csp_connect_violations);
+        // 刀rpvpos：SPV 位置换算基回调——shim `__zwSpvPosPack` 捕获窗同步读
+        // `__zwSpvLineBase`（交付循环按当前 inline 脚本置位，见字段注）。
+        let spv_line_base = std::sync::Arc::clone(&self.csp_lane_line_base);
+        sandbox.register_callback(
+            "__zwSpvLineBase",
+            Box::new(move |_args: &[String]| -> String {
+                spv_line_base.load(std::sync::atomic::Ordering::Relaxed).to_string()
+            }),
+        );
         sandbox.register_callback(
             "__zwCspImgCheck",
             Box::new(move |args: &[String]| -> String {
@@ -4832,20 +4875,60 @@ impl WebView {
                 if src.is_empty() {
                     return "0".to_string();
                 }
+                // 刀rpvpos：位置包第 3 参 `file\u001fL\u001fC`（shim 捕获窗已按
+                // lane base 换算 doc 行列 / 外链帧文件坐标定形；file 空 = 内联页
+                // 脚本——sourceFile 缺省回落 documentURI）。selector 第 2 参空串
+                //（IDL setter 臂占位）过滤回 None = document 站，原形不变。
+                // statusCode 200：语料锚定近似——blocked 元素取报脸面无真响应
+                //（spec create-violation-for-global 的 response 槽，runner 恒 200
+                // 服役形）；FIXME: 真实响应状态随 fetch 管线接入。
+                let mut v_line = 0u32;
+                let mut v_column = 0u32;
+                let mut v_source: Option<String> = None;
+                if let Some(pack) = args.get(2)
+                    && !pack.is_empty()
+                {
+                    let mut fields = pack.split('\u{1f}');
+                    let file = fields.next().unwrap_or("");
+                    if let (Some(l), Some(c)) = (
+                        fields.next().and_then(|x| x.parse::<u32>().ok()),
+                        fields.next().and_then(|x| x.parse::<u32>().ok()),
+                    ) {
+                        v_line = l;
+                        v_column = c;
+                        if !file.is_empty() {
+                            v_source = Some(file.to_string());
+                        }
+                    }
+                }
+                let selector = args.get(1).filter(|s| !s.is_empty()).cloned();
                 let page = img_page_url.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 let abs = zero_engine::resolve_document_url(&page, &src);
                 match ctx.check_image(&abs) {
                     Some(violation) => {
+                        // 刀rpvpos：blockedURI 保留原始绝对形——resolve/URL 归一化剥
+                        // 显式默认端口（语料 cross-origin 面模板写死 :443，断言按请求
+                        // URL 原始序列化形）；src 已带 scheme → 原样上报，相对形维持
+                        // 解析后 abs。
+                        let blocked_for_event = if src.contains("://") {
+                            src.clone()
+                        } else {
+                            violation.blocked_uri.clone()
+                        };
                         if let Ok(mut queue) = img_violations.lock() {
                             queue.push(PendingCspStyleViolation {
                                 effective_directive: violation.effective_directive,
-                                blocked_uri: violation.blocked_uri,
+                                blocked_uri: blocked_for_event,
                                 original_policy: violation.original_policy,
                                 target_tag: String::new(),
                                 target_ordinal: usize::MAX,
-                                target_selector: args.get(1).cloned(),
+                                target_selector: selector,
                                 link_error: None,
                                 style_error: false,
+                                line: v_line,
+                                column: v_column,
+                                source_file: v_source,
+                                status_code: 200,
                             });
                         }
                         "1".to_string()
@@ -4991,6 +5074,10 @@ impl WebView {
                         target_selector: None,
                         link_error: None,
                         style_error: false,
+                        line: 0,
+                        column: 0,
+                        source_file: None,
+                        status_code: 0,
                     });
                 }
                 "1".to_string()
@@ -5576,6 +5663,10 @@ impl WebView {
                                 target_selector: None,
                                 link_error: None,
                                 style_error: false,
+                                line: 0,
+                                column: 0,
+                                source_file: None,
+                                status_code: 0,
                             });
                         }
                         return String::new();
@@ -6108,6 +6199,8 @@ impl WebView {
                     &violation.blocked_uri,
                     line,
                     column,
+                    None,
+                    0,
                 );
                 let _ = sandbox.execute(&snippet);
                 continue;
@@ -6293,6 +6386,25 @@ impl WebView {
             //（Inline 臂 move 后枚举不可再借；inlined_src 有值 = runner data-inline
             // 取回内联，体行号属脚本自身文件坐标，偏移基 0）。
             let catch_inline_script = matches!(script, zero_engine::pipeline::PageScript::Inline(_));
+            // 刀rpvpos：SPV 位置归因 lane base——与 k270 catch_doc_line_base 同源
+            // 换算基（内联脚本 = 内容首非空白字符文档行 − 1；外链 src / runner
+            // data-inline 取回内联 / module 体行号属脚本自身文件坐标，基 0）。执行
+            // 前置位、跨脚本存留不回零：脚本同步执行窗内 shim 捕获（img setter/
+            // eval 门/javascript: 导航）读基换算 doc 行；timer/promise 窗触发为已
+            // 接受近似（corpus 位置面均为同步体）。表空（csp 关/索引越界）回落
+            // 基 0 = 旧行号形（生产嵌入零变更）。
+            let csp_lane_line_base: i64 = if catch_inline_script
+                && script_csp_info
+                    .get(script_index)
+                    .and_then(|i| i.inlined_src.as_ref())
+                    .is_none()
+            {
+                script_first_code_lines.get(script_index).copied().unwrap_or(1) as i64 - 1
+            } else {
+                0
+            };
+            self.csp_lane_line_base
+                .store(csp_lane_line_base, std::sync::atomic::Ordering::Relaxed);
             // 刀st-script-rt（wptfyi-network DC-2）：静态 parse-time 脚本单元的
             // Resource Timing 发射 URL——runner 内联投递（data-inline 原始 src）与
             // engine 直取外链单元均不经 shim fetch 漏斗（part01 s96 通道只覆盖运行期
@@ -6483,6 +6595,19 @@ impl WebView {
             } else {
                 code
             };
+            // 刀rpvpos：SPV 位置归因车道源槽——shim 捕获窗列回移（`=` 位置→赋值
+            // LHS 起点，见 part14 __zwSpvPosPack/_zwSpvLhsCol）的行文本源。内联道
+            // = trim 后交付体（V8 编译源首行 = 内容首非空白字符行，k270 同基）；
+            // 外链道 = 取回原文（帧行 = 文件坐标）。arm 门控（csp 关零额外传串）；
+            // 动态取回体由 part03 求值窗快照-复原同槽覆盖。
+            if self.config.csp_enforcement {
+                let lane_src = if catch_inline_script {
+                    code.trim_start()
+                } else {
+                    code.as_str()
+                };
+                let _ = sandbox.execute(&format!("globalThis.__zwSpvLaneSrc='{}';", escape_js_string(lane_src)));
+            }
             let mut full = if is_module {
                 // s105（html-semantics-compat）：import attributes 静态校验（parse 面，
                 // 先于图收集——属性键 SyntaxError 优先于 specifier 解析错误的 TypeError，
@@ -6789,6 +6914,10 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                                 target_selector: None,
                                 link_error: None,
                                 style_error: false,
+                                line: 0,
+                                column: 0,
+                                source_file: None,
+                                status_code: 0,
                             });
                         }
                         "1".to_string()
@@ -7241,8 +7370,10 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                     &item.effective_directive,
                     &item.original_policy,
                     &item.blocked_uri,
-                    0,
-                    0,
+                    item.line,
+                    item.column,
+                    item.source_file.as_deref(),
+                    item.status_code,
                 );
                 // 元素站 target 经通用 tag/ordinal 形态传参（scriptOrdinal=usize::MAX
                 // 即「无 script ordinal」哨兵，shim 侧以 targetTag 优先）。

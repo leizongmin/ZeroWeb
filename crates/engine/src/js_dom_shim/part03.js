@@ -5830,7 +5830,12 @@
     // 返回 '1'）：跳过 fetch 链、延迟派 error（onerror 语义）。回调未注册
     //（CSP 关）→ 恒放行零变更。CSP 臂保持既有 _defer 直派语义（不进闸门队列
     // ——violation 事件时序面独立）。
-    if (_imSrc && typeof __zwCspImgCheck === 'function' && __zwCspImgCheck(_imSrc) === '1') {
+    // 刀rpvpos：SPV 位置归因包第 3 参（捕获窗栈走页帧→lane base 换算 doc 行列，
+    // 见 __zwSpvPosPack——语料 block-image 断言 line 25/col 5 即本臂 `i.src=`
+    // 调用点）。selector 形参占位空串（宿主按空过滤回 document 站，原形不变）。
+    // 捕获门控在 CSP 检查将发时（栈捕获有成本，CSP 关零开销）。
+    var _imCspPos = (_imSrc && typeof __zwCspImgCheck === 'function' && typeof globalThis.__zwSpvPosPack === 'function') ? globalThis.__zwSpvPosPack() : '';
+    if (_imSrc && typeof __zwCspImgCheck === 'function' && __zwCspImgCheck(_imSrc, '', _imCspPos) === '1') {
       _defer(function () {
         _dispatchWithBubble(key, sel, handle, globalThis.__zwImgMakeEvent5277('error'));
       });
@@ -8467,6 +8472,14 @@
     try {
       globalThis.__zwActiveScriptUrl = abs;
     } catch (_eAsuSet109) {}
+    // 刀rpvpos：SPV 位置归因车道源槽——动态取回体 eval 形（无 sourceURL 命名）
+    // 匿名帧列回移的源文本（`__zwSpvPosPack` 读）。快照-复原与 asu 槽同窗幂等
+    //（求值窗内检查点捕获读本体；timer/微任务尾随窗已复原 = 读 stale 静态道
+    // 槽，为已接受近似）。
+    var prevLaneSrc42 = '__zwSpvLaneSrc' in globalThis ? globalThis.__zwSpvLaneSrc : undefined;
+    try {
+      globalThis.__zwSpvLaneSrc = _code || '';
+    } catch (_eLsS42) {}
     // s97：写入脚本执行面求值窗标记——外链槽位由 part06 面经
     // `__zwDocWritePendingSlot` 挂链，求值窗内嵌套 write 的面从本槽位下一
     // 槽起走即时 pass（插入点语义：嵌套写入内联在当前外链求值窗内同步
@@ -8559,6 +8572,8 @@
       else globalThis.__zwActiveScriptRp = prevRp;
       if (prevAsu === undefined) { try { delete globalThis.__zwActiveScriptUrl; } catch (_eAsuD109) {} }
       else { try { globalThis.__zwActiveScriptUrl = prevAsu; } catch (_eAsuR109) {} }
+      if (prevLaneSrc42 === undefined) { try { delete globalThis.__zwSpvLaneSrc; } catch (_eLsD42) {} }
+      else { try { globalThis.__zwSpvLaneSrc = prevLaneSrc42; } catch (_eLsR42) {} }
     }
     try { _elx.dispatchEvent(new Event('load')); } catch (_eS96l) {}
     if (typeof _cb === 'function') { try { _cb(); } catch (_eS97cb1) {} }

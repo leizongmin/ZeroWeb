@@ -6333,7 +6333,12 @@
             // 放行零变更。
             if (n === 'src' && typeof _realTag === 'function' && _zwTagFast(sel, handle) === 'IMG') {
               var _cspSrc = String(v == null ? '' : v);
-              if (_cspSrc && typeof __zwCspImgCheck === 'function' && __zwCspImgCheck(_cspSrc, sel) === '1') {
+              // 刀rpvpos：SPV 位置归因包第 3 参（语料 block-image-from-script
+              // 断言 sourceFile=外链注入脚本 URL + 行列双接受形——外链帧文件
+              // 坐标直用，见 __zwSpvPosPack）。捕获门控在 CSP 检查将发时
+              //（栈捕获有成本，CSP 关零开销）。
+              var _cspPos = (_cspSrc && typeof __zwCspImgCheck === 'function' && typeof globalThis.__zwSpvPosPack === 'function') ? globalThis.__zwSpvPosPack() : '';
+              if (_cspSrc && typeof __zwCspImgCheck === 'function' && __zwCspImgCheck(_cspSrc, sel, _cspPos) === '1') {
                 try {
                   var _cspAbs = _cspSrc;
                   try { if (typeof _zwResolveFetchUrl === 'function') _cspAbs = _zwResolveFetchUrl(_cspSrc); } catch (_eCspR) {}

@@ -13359,6 +13359,22 @@
         }
       }
     }
+    // 刀rpvpos（wptfyi-network 四十二）：javascript: 导航求值 CSP 门——同
+    // _navAnchorNavigate 臂（刀rpjsnav 形）：宿主桥 inline 判定（hash 仅
+    // 'unsafe-hashes' 在场放行），阻止 → 打包违规经 __zwAttrSpvFromPacked
+    // setTimeout(0) task FIFO 派发（第 4 参位置包——location.href 赋值页调用
+    // 点 doc 行列，语料 linenumber.tentative 断言 e.lineNumber=18 靶形；赋值
+    // 点同步窗内捕获）。桥缺席（旧宿主/钉测直驱）零路径变化。
+    // https://w3c.github.io/webappsec-csp/#should-block-inline
+    if (typeof globalThis.__zwCspJsUrlAllowed === 'function') {
+      var _ljPosPack = (typeof globalThis.__zwSpvPosPack === 'function') ? globalThis.__zwSpvPosPack() : '';
+      var _ljCspC = '1';
+      try { _ljCspC = String(globalThis.__zwCspJsUrlAllowed(_ljTrim)); } catch (_eLjCsp) { _ljCspC = '1'; }
+      if (_ljCspC !== '1') {
+        if (typeof __zwAttrSpvFromPacked === 'function') __zwAttrSpvFromPacked(_ljCspC, null, null, _ljPosPack);
+        return true;
+      }
+    }
     // 刀㉙：体求值走 __zwNativeEval（间接原生快照）——SHIMW eval 门只拦页面
     // 显式 eval 面；javascript: 体执行由 location sink 门负责（同 part01:4xxx
     // javascript: 臂注记），经门会给 enforced+default-policy 页二次 default
@@ -13425,10 +13441,13 @@
       // https://html.spec.whatwg.org/multipage/nav-history-apis.html#javascript-protocol
       // https://w3c.github.io/webappsec-csp/#should-block-inline
       if (typeof globalThis.__zwCspJsUrlAllowed === 'function') {
+        // 刀rpvpos：位置包（锚激活页调用点 doc 行列——捕获窗同步，见
+        // __zwSpvPosPack）随打包违规派发。
+        var _s4uPos = (typeof globalThis.__zwSpvPosPack === 'function') ? globalThis.__zwSpvPosPack() : '';
         var _s4uJsC = '1';
         try { _s4uJsC = String(globalThis.__zwCspJsUrlAllowed(_s4uTrim)); } catch (_eS4uJsC) { _s4uJsC = '1'; }
         if (_s4uJsC !== '1') {
-          if (typeof __zwAttrSpvFromPacked === 'function') __zwAttrSpvFromPacked(_s4uJsC, null, null);
+          if (typeof __zwAttrSpvFromPacked === 'function') __zwAttrSpvFromPacked(_s4uJsC, null, null, _s4uPos);
           return;
         }
       }

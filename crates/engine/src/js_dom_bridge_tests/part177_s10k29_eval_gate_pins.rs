@@ -28,20 +28,24 @@
 // 先经 `__zwEvalArgTransform` 变换再执行（语料字节流镜像）。门体 fresh parse
 // 分派与 armed 旗标无关，未 armed 页变换透传＝原生语义；MaybeInstall 显式
 // 触发行保留（armed 形装置幂等面）。
+// 刀rpvpos（2026-12-22）：sample 按 'report-sample' opt-in 选择性纳入（CSP3
+// §6.7.2，语料 script-sample.html `script-src … 'report-sample'` 页形）——
+// 四 meta 补 token 保 sample 断言面（TT face 读 enforcePolicy 文本、CSP face
+// 读 scriptSrcPolicy 文本，token 须落在被查政策内）。
 
 /// TT 执法页（无 default policy 面＋Function 编译门派发面共用）。
 const S10K29_TT_PAGE_HTML: &str = "<html><head>\
-  <meta http-equiv=\"Content-Security-Policy\" content=\"require-trusted-types-for 'script'\">\
+  <meta http-equiv=\"Content-Security-Policy\" content=\"require-trusted-types-for 'script' 'report-sample'\">\
   <title>k29eval</title></head><body></body></html>";
 
 /// TT 执法＋default policy 行为开关页（identity/null/mutate 三态翻转变量）。
 const S10K29_TT_DEFAULT_PAGE_HTML: &str = "<html><head>\
-  <meta http-equiv=\"Content-Security-Policy\" content=\"require-trusted-types-for 'script'\">\
+  <meta http-equiv=\"Content-Security-Policy\" content=\"require-trusted-types-for 'script' 'report-sample'\">\
   <title>k29evaldef</title></head><body></body></html>";
 
 /// CSP-only 页（script-src 无 unsafe-eval、无 TT——CSP face 面）。
 const S10K29_CSP_PAGE_HTML: &str = "<html><head>\
-  <meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'nonce-pin'\">\
+  <meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'nonce-pin' 'report-sample'\">\
   <title>k29evalcsp</title></head><body></body></html>";
 
 /// 无 meta 页（返修三晚到 meta 形态：meta 在首个装置钩子调用之后同同步块
@@ -194,7 +198,7 @@ fn test_s10k29_eval_gate_late_meta_pins() {
   // 二次钩子调用应装——返修三 parseCsp 直调臂指纹重扫见后到 meta；返修二
   // memo 版此处读 stale false 不装（残 8F 复现点）。
   document.head.insertAdjacentHTML('beforeend',
-    '<meta http-equiv="Content-Security-Policy" content="require-trusted-types-for \'script\'">');
+    '<meta http-equiv="Content-Security-Policy" content="require-trusted-types-for \'script\' \'report-sample\'">');
   globalThis.__zwMaybeInstallEvalGate && globalThis.__zwMaybeInstallEvalGate();
   var e1 = '';
   try {{ eval('globalThis.__zzK29LM = 1;'); }} catch (ex) {{ e1 = ex && ex.constructor && ex.constructor.name; }}
@@ -388,14 +392,14 @@ fn test_s10k29_eval_gate_csp_pins() {
   if (v[0].sample !== '1 + 1') return 'FAIL:v0.sample(' + v[0].sample + ')';
   if (v[0].disp !== 'enforce') return 'FAIL:v0.disp(' + v[0].disp + ')';
   if (v[0].blocked !== 'eval') return 'FAIL:v0.blocked(' + v[0].blocked + ')';
-  if (v[0].op !== "script-src 'nonce-pin'") return 'FAIL:v0.op(' + v[0].op + ')';
+  if (v[0].op !== "script-src 'nonce-pin' 'report-sample'") return 'FAIL:v0.op(' + v[0].op + ')';
   if (v[1].dir !== 'script-src') return 'FAIL:v1.dir(' + v[1].dir + ')';
   if (v[1].sample !== '2 + 2') return 'FAIL:v1.sample(' + v[1].sample + ')';
   // v2＝meta 兜底面（宿主回调删除后）——same shape，originalPolicy 仍 meta 原文。
   if (v[2].dir !== 'script-src') return 'FAIL:v2.dir(' + v[2].dir + ')';
   if (v[2].sample !== '3 + 3') return 'FAIL:v2.sample(' + v[2].sample + ')';
   if (v[2].blocked !== 'eval') return 'FAIL:v2.blocked(' + v[2].blocked + ')';
-  if (v[2].op !== "script-src 'nonce-pin'") return 'FAIL:v2.op(' + v[2].op + ')';
+  if (v[2].op !== "script-src 'nonce-pin' 'report-sample'") return 'FAIL:v2.op(' + v[2].op + ')';
   return 'PASS';
 })()"#,
     ) {

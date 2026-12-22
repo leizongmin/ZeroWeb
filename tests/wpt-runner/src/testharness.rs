@@ -12884,6 +12884,8 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
                     &violation.blocked_uri,
                     0,
                     0,
+                    None,
+                    0,
                 ));
                 continue;
             }

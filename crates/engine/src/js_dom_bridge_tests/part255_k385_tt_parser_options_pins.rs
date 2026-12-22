@@ -18,6 +18,9 @@
 // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-parser-options-algorithm
 // https://github.com/w3c/trusted-types/issues/615
 // https://github.com/whatwg/html/pull/12495
+// 刀rpvpos（2026-12-22）：sample 按 'report-sample' opt-in 选择性纳入（CSP3
+// §6.7.2）——k385 meta 补 token 保 A 组 options 违规 sample 形断言面
+// （「sink 名|」空载荷）。
 
 /// 刀k385 钉共用沙箱装配——CSP enforced 种子＋记录式定时器 stub
 /// （part175 同款：违规派发 setTimeout(0) task，`__zw_fire` 手动驱动）。
@@ -44,7 +47,7 @@ macro_rules! k385_sandbox {
         let mutations = Arc::new(Mutex::new(Vec::<DomMutation>::new()));
         let dom_html = Arc::new(Mutex::new(
             "<html><head><meta http-equiv=\"Content-Security-Policy\" \
-             content=\"require-trusted-types-for 'script'\"><title>k385</title></head>\
+             content=\"require-trusted-types-for 'script' 'report-sample'\"><title>k385</title></head>\
              <body><div id=\"k385page\"></div></body></html>"
                 .to_string(),
         ));
