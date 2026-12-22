@@ -4474,8 +4474,12 @@ fn test_cssom_inline_style_csstext_quoted_semicolon_t49fix() {
     // ③ 注释内分号不切分（`color: red /* ; */ ; background: blue` → 双声明，注释原文并入值）；
     // ④ 字符串内转义引号 `\"` 不闭合字符串（content: "say \"a;b\"" 整值保留）。
     // length 断言取读侧现形：readDeclValue/propNames 维持朴素切分（基线即有边界），
-    // 注释残段 '*/' 计入名集 → length=3（基线原文落库同输入同形——非本片回归；
-    // Blink 注释感知解析为 2，与逐属性读回截断并列为读侧已知限制披露）。
+    // 注释残段 '*/' 计入名集。k38400 起 background 简写 CSSOM 写面展开落库
+    //（WPT css-backgrounds/parsing/background-shorthand* 判官形）→ 展开形
+    // 8 长手 + color + 注释残段 = length=10（Blink 注释感知解析为 2、逐属性
+    // 计数与逐属性读回截断并列为读侧已知限制披露）；cssText 读侧经家族折叠
+    // 重组仍回单简写形（url 引号形整值往返）。getAttribute('style') 同步现
+    // 展开存储形（attr 通道序列化域，同 gap/transition 简写展开落库先例）。
     // https://www.w3.org/TR/css-syntax-3/#comment-diagram（注释跨 `;`）
     // https://www.w3.org/TR/css-syntax-3/#string-token-diagram（字符串内 `\` 转义）
     use std::sync::{Arc, Mutex};
@@ -4519,7 +4523,7 @@ fn test_cssom_inline_style_csstext_quoted_semicolon_t49fix() {
     // 整案对照：单断言全量 dump——失败即全部实际形态一次可见。
     assert_eq!(
         sandbox.execute("JSON.stringify(globalThis.__res)").unwrap().value,
-        r##"{"urlDataUri":"background: url(\"data:image/png;base64,AAA\");","urlDataUriAttr":"background: url(\"data:image/png;base64,AAA\");","contentSemi":"content: \"a;b\";","commentSemi":"color: red /* ; */; background: blue;","commentSemiLen":3,"commentSemiBg":"blue","escapedQuote":"content: \"say \\\"a;b\\\"\";","afterReset":"color: navy;"}"##,
+        r##"{"urlDataUri":"background: url(\"data:image/png;base64,AAA\");","urlDataUriAttr":"background-color: transparent; background-image: url(\"data:image/png;base64,AAA\"); background-repeat: repeat; background-position: 0% 0%; background-attachment: scroll; background-clip: border-box; background-origin: padding-box; background-size: auto;","contentSemi":"content: \"a;b\";","commentSemi":"color: red /* ; */; background: blue;","commentSemiLen":10,"commentSemiBg":"blue","escapedQuote":"content: \"say \\\"a;b\\\"\";","afterReset":"color: navy;"}"##,
         "T49 返修 DF-2 cssText 引号/注释感知切分全案（url 引号形 + content 引号形整值往返 + 注释分号不切 + 转义引号）"
     );
 }

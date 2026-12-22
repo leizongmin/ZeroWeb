@@ -868,7 +868,60 @@ pub(crate) fn gap_rule_shorthand_expand_json(prop: &str, value: &str) -> String 
 /// style attribute 原文域（`n: v; n2: v2` 形）→ 声明列表（名 ASCII lowercase、
 /// 值剥 `!important`——gap/transition 两族读重组站共享解析）。
 pub(crate) fn style_attr_decls(raw: &str) -> Vec<StyleDecl> {
-    raw.split(';')
+    // T49 DF-2 同源保真（Rust 侧，k38400 background 重组站现形）：引号形值内
+    // `;`、注释内 `;`、括号内 `;` 不切分——`url("data:image/png;base64,AAA")`
+    // 整值保留（css-syntax-3 string/comment/url token；JS 侧 _parseDeclarations
+    // 同语义，基线朴素切分仅 JS propNames 读侧已知限制披露保留）。
+    // https://www.w3.org/TR/css-syntax-3/#string-token-diagram
+    // https://www.w3.org/TR/css-syntax-3/#comment-diagram
+    let mut segs: Vec<&str> = Vec::new();
+    let mut start = 0usize;
+    let mut quote: Option<u8> = None;
+    let mut escaped = false;
+    let mut in_comment = false;
+    let mut depth = 0i32;
+    let bytes = raw.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_comment {
+            if b == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                in_comment = false;
+                i += 2;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'"' | b'\'' => quote = Some(b),
+            b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                in_comment = true;
+                i += 1;
+            }
+            b'(' => depth += 1,
+            b')' if depth > 0 => depth -= 1,
+            b';' if depth == 0 => {
+                segs.push(&raw[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    segs.push(&raw[start..]);
+    segs.into_iter()
         .filter_map(|seg| {
             let seg = seg.trim();
             if seg.is_empty() {
