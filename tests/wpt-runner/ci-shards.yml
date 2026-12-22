@@ -14,7 +14,7 @@ shards:
   # aggregate 连带 skip）→ 拆 sec/render 两分片（run 40505731836）。
   - name: syntax-dom
     suites: "html-syntax dom"
-    fetch: "fetch-wpt-html-syntax fetch-wpt-html-webappapis fetch-wpt-html-browsers-window fetch-wpt-html-semantics-complement fetch-wpt-html-semantics-root fetch-wpt-html-deep-leaves fetch-wpt-html-focus fetch-wpt-html-syntax-dat fetch-wpt-dom fetch-wpt-html-postpin fetch-wpt-html-postpin2 fetch-wpt-html-editing fetch-wpt-html-interaction-focusreset"
+    fetch: "fetch-wpt-html-syntax fetch-wpt-html-webappapis fetch-wpt-html-browsers-window fetch-wpt-html-semantics-complement fetch-wpt-html-semantics-root fetch-wpt-html-deep-leaves fetch-wpt-html-focus fetch-wpt-html-syntax-dat fetch-wpt-dom fetch-wpt-html-postpin fetch-wpt-html-postpin2 fetch-wpt-html-postpin3 fetch-wpt-html-editing fetch-wpt-html-interaction-focusreset"
     fetch_scripts: ""
     # 2026-12-17 刀k421（批三十七）：补 fetch-wpt-html-editing（70 脚本）——
     # html/editing UNCLAIMED 面通道扩张（十根：activation/editing-0 六叶/focus

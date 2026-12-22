@@ -6616,6 +6616,10 @@ pub const HTML_SYNTAX_CORPUS_SUBDIRS: &[&str] = &[
     "html/syntax/parsing/template/clearing-the-stack-back-to-a-given-context",
     "html/syntax/parsing/template/creating-an-element-for-the-token",
     "html/syntax/parsing-html-fragments",
+    // wptfyi-html DC-2 批四十（刀k507）：parsing-xml-fragments 上游在树（aligned
+    // rev 378208ebc4 innerHTML-already-started.html），扫描根未列——73 脚本波三
+    // 拉取，1 文件入账。
+    "html/syntax/parsing-xml-fragments",
     "html/syntax/serializing-html-fragments",
     "html/syntax/serializing-xml-fragments",
     "html/syntax/speculative-charset",
@@ -6647,6 +6651,10 @@ pub const HTML_SYNTAX_CORPUS_SUBDIRS: &[&str] = &[
     "html/webappapis/dynamic-markup-insertion/opening-the-input-stream",
     "html/webappapis/dynamic-markup-insertion/the-innerhtml-property",
     "html/webappapis/dynamic-markup-insertion/the-outerhtml-property",
+    // wptfyi-html DC-2 批四十（刀k507）：webappapis 顶层 events 域（与
+    // scripting/events 异名同域计分面——event-handler 环境实例化 2 文件，73 脚本
+    // 波三拉取），扫描根未列补收。
+    "html/webappapis/events",
     "html/webappapis/microtask-queuing",
     "html/webappapis/scripting",
     "html/webappapis/scripting/event-loops",
@@ -6841,6 +6849,9 @@ pub const HTML_SYNTAX_CORPUS_SUBDIRS: &[&str] = &[
     "html/editing/editing-0/contenteditable",
     "html/editing/editing-0/making-entire-documents-editable-the-designmode-idl-attribute",
     "html/editing/editing-0/spelling-and-grammar-checking",
+    // wptfyi-html DC-2 批四十（刀k507）：custom-dictionary 子叶（secure-context
+    // tentative 1 文件，73 脚本波三拉取）——flat 扫描单层不达子目录，显式加收。
+    "html/editing/editing-0/spelling-and-grammar-checking/custom-dictionary",
     "html/editing/editing-0/writing-suggestions",
     "html/editing/focus/focus-management",
     "html/editing/focus/sequential-focus-navigation-and-the-tabindex-attribute",
