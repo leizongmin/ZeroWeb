@@ -3752,6 +3752,91 @@ impl LayoutEngine {
                     child.x = content_w - child.x - child.width;
                 }
             }
+            // 刀 k38394（css-writing-modes-3 §7.1 + css-align-3 #content-distribution）：
+            // own-vertical-rl grid 行序镜像——k38391 转置域（父 htb＋自身竖排＋grid
+            // 容器＋非 R6922 zone）内 taffy 行轴（转置帧 Y 槽＝物理 X）按 LR 语义分
+            // 布，而 vertical-rl 块流右→左：流内 item x 镜像到内容盒对称位（margin
+            // box 镜像式见循环内注释；上方 R6922 flex 根镜像臂同构，taffy flexbox
+            // RTL 臂 contribution_location 同形）。镜像纯几何（track 指派/尺寸/gap/
+            // 分布值集均轴对称），abspos/fixed 由 fix_vertical_mode_abs_pos 通道接管
+            // 不在此翻。域较 tree.rs grid_space_transpose 窄：仅 definite width 容器
+            //＋逐项 track-fill 门（下方两处门内注释），tree.rs 无需同步该窄化（转
+            // 置输入域不变，本臂纯输出几何）。
+            // 子面：direction:rtl 行内轴（物理 Y）镜像由 converter direction 直进
+            // taffy（converter/mod.rs DirectionValue 映射）＋taffy grid rtl 臂在转置
+            // 帧内吸收，不在此臂。
+            if own_writing_mode == WritingModeValue::VerticalRl
+                && matches!(parent_writing_mode, WritingModeValue::HorizontalTb)
+                && !parent_is_r6922_flex_root
+                && matches!(
+                    computed.map(|s| &s.display),
+                    Some(DisplayValue::Grid | DisplayValue::InlineGrid)
+                )
+                // definite width 门（k38394 solo-c 归因）：auto/fit-content 宽容器
+                // 的 taffy 宽本身 junk（margin-auto-rl-001 extract w=0，harness 读数
+                // 由下游 extent 消费者重建），镜像 x 会翻转其重建结果
+                //（grid-item-margin-auto-columns-rows-vertical-rl-001 4P→4F 实证）；
+                // 全部 F2P 案容器均 Px 声明宽（400/300/200px），窄门保赢家面。
+                && declared_width_px.is_some()
+                // kill-switch（惯例同族）：=0 逐字节还原无镜像行为。短路链末位，
+                // 仅竖排 grid 节点触达，不逐节点常读（bench-gate 同律）。
+                && std::env::var("ZW_K38394_MIRROR").as_deref() != Ok("0")
+            {
+                let content_w = (width - border_left - border_right - padding_left - padding_right).max(0.0);
+                // 逐项 align 门（census 归因 k38394）：显式块轴对齐（start/end/
+                // self-*/baseline 族）的 item x 由 css-align-3 §5.2 子自身轴语义解
+                // 析——LR 转置帧＋tree.rs 子样式翻译已与 WPT 期望一致（
+                // grid-self-alignment vrl 段 24 案、grid-align-baseline 族、
+                // grid-align-baseline-flex-002 align-items: first baseline 基线全绿
+                // 实证），全项镜像把它们翻到错误侧（census P2F=62 主因）。镜像仅
+                // 作用于 align-content 轨道分布决定的 track-fill 项（auto/normal/
+                // stretch/center——center 镜像不变式，与轨道镜像保持一致）。Auto 项
+                // 按容器 align-items 解析（显式非 normal 随显式对齐跳过）。
+                let container_align = computed.map(|c| &c.align_items);
+                for child in &mut children_boxes {
+                    if child.is_absolute || child.is_fixed || !matches!(child.float, FloatValue::None) {
+                        continue;
+                    }
+                    let aligned = child
+                        .node_id
+                        .and_then(|id| styles.get(&id))
+                        .map(|s| match (&s.align_self, container_align) {
+                            (zero_css_parser::values::AlignmentValue::Auto, Some(ca))
+                                if !matches!(
+                                    ca,
+                                    zero_css_parser::values::AlignmentValue::Auto
+                                        | zero_css_parser::values::AlignmentValue::Normal
+                                ) =>
+                            {
+                                !matches!(
+                                    ca,
+                                    zero_css_parser::values::AlignmentValue::Stretch
+                                        | zero_css_parser::values::AlignmentValue::Center
+                                )
+                            }
+                            (a, _) => !matches!(
+                                a,
+                                zero_css_parser::values::AlignmentValue::Auto
+                                    | zero_css_parser::values::AlignmentValue::Normal
+                                    | zero_css_parser::values::AlignmentValue::Stretch
+                                    | zero_css_parser::values::AlignmentValue::Center
+                            ),
+                        })
+                        .unwrap_or(true);
+                    if aligned {
+                        continue;
+                    }
+                    // margin box 镜像（margin 槽物理语义）：镜像 margin box 边缘后按
+                    // 物理 margin 重取 border box——x' = cw − (x + w + mr) + ml。零
+                    // margin 退化纯几何式；非对称 margin 项（如
+                    // grid-items-minimum-width-vertical-rl-002 width60+marginRight10）
+                    // 若按纯几何式位移会越出内容盒右缘（margin 槽仍挂物理右侧），
+                    // 下游 R5474 族 extent 消费者（ortho_wfix_content_extent
+                    // max(x+w+mr)）据此把容器宽重写成 90（taffy 真值 80）——本式保证
+                    // 镜像后 margin box 仍在 [0, cw] 内，extent 消费者值不变。
+                    child.x = content_w - child.x - child.width - child.margin_right + child.margin_left;
+                }
+            }
             // R6922G5（css-align-3 §9.2 + css-flexbox-1 §8.3/§9.4）：zone row 族根的
             // 基线共享组定位——GEN5 模型（chrome 四探针勘形 2026-12-12，
             // .acceptance/wptfyi-css/k341/gen5/）：① 参与项按兼容性分组，兼容类 ≡
