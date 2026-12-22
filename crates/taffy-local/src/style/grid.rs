@@ -226,6 +226,14 @@ pub trait GridContainerStyle: CoreStyle {
         false
     }
 
+    /// 刀 k38391（css-writing-modes-3 §7.1）：本 grid 容器 taffy 空间槽为物理帧且
+    /// 自身竖排——grid compute 内做空间轴转置（详见 [`crate::style::Style::
+    /// grid_space_transpose`] 字段文档）。默认 false（横排或已转置一致帧）。
+    #[inline(always)]
+    fn grid_space_transpose(&self) -> bool {
+        false
+    }
+
     /// Get a grid item's row or column placement depending on the axis passed
     #[inline(always)]
     fn grid_template_tracks(&self, axis: AbsoluteAxis) -> Option<Self::TemplateTrackList<'_>> {

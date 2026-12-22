@@ -4719,6 +4719,17 @@ fn build_subtree(
     // 注意：此轴交换仅影响布局盒的几何位置。文本字符的垂直排列（逐字竖排）
     // 和字符旋转由 paint 层的 GlyphPrimitive.rotation 字段控制。
     let is_vertical = parent_writing_mode.is_vertical_block_flow();
+    // 刀 k38391（css-writing-modes-3 §7.1）：own-vertical grid 物理帧空间转置门。
+    // 父横排（本节点未进 converter 交换帧，taffy 空间槽＝物理轴）＋自身竖排＋
+    // grid 容器＋非 R6922 免交换域：taffy grid compute 内部做空间轴转置（行/块
+    // 轴读物理宽槽）并在输出侧逆转置——否则行轴自由空间吃物理高槽（vertical-lr
+    // space-between 第二行 offsetLeft 260 应 360）。R6922 zone 内子树物理 CSS 直入
+    // taffy（免交换臂），转置门抑制保持既有帧；竖排父交换帧内的 grid 已转置一致
+    // （converter 交换），同样不置位。
+    taffy_style.grid_space_transpose = !parent_writing_mode.is_vertical_block_flow()
+        && !parent_in_r6922_zone
+        && computed.writing_mode.is_vertical_block_flow()
+        && matches!(computed.display, DisplayValue::Grid | DisplayValue::InlineGrid);
     // R6922（css-flexbox-1 §5.1 + css-writing-modes-3 §7.1）：正交 flex 根物理帧域——
     // 根已按物理帧翻译方向（下方 R6922 臂），其 **整棵 item 子树** 保持物理 CSS 直接
     // 进 taffy（honest column 帧）：域旗随 build 递归传播（读 build 父链，contents

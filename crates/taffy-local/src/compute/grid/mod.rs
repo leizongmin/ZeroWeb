@@ -152,6 +152,51 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         }
     }
 
+    // 刀 k38391（css-writing-modes-3 §7.1）：own-vertical grid 物理帧空间转置。
+    // engine 对「自身竖排＋父横排」grid 容器不做输入/输出帧交换（tree.rs 谓词置
+    // 旗），而 taffy grid 内部本按转置语义运行：行向量（块轴）落 taffy Y 槽＝物理
+    // X，列向量（行内轴）落 taffy X 槽＝物理 Y——子树经 converter 交换帧已一致
+    // （k38380 起 item 侧通道同约定）。容器自身的可用空间/尺寸槽此前仍按物理喂入
+    // ：行轴自由空间吃物理高槽（vertical-lr space-between 第二行 x=260 应 360、
+    // space-around 首行 55 应 80；探针 probe_dist_vertical 双臂实证），此处把空间
+    // 槽组整体转置，输出侧（下方三处 LayoutOutput）逆转置回物理帧。上方
+    // ComputeSize 短路读物理 outer_node_size 返回，天然物理帧无需处理。
+    // scrollbar gutter 物理轴（物理水平滚动预留）转置后落错槽——竖排＋滚动容器
+    // 无语料驱动 FIXME(k38391)。基线导出值仍取转置帧 y_position（既有通道口径，
+    // 引擎消费侧未做轴还原 FIXME(k38391)）。
+    let grid_space_transpose = style.grid_space_transpose();
+    // Size 槽对调（w↔h）；Rect 转置（top↔left、bottom↔right＝行内轴槽收物理
+    // 纵向 inset、块轴槽收物理横向 inset）。
+    fn transpose_size<T>(s: Size<T>) -> Size<T> {
+        Size { width: s.height, height: s.width }
+    }
+    fn transpose_rect<T>(r: Rect<T>) -> Rect<T> {
+        Rect { top: r.left, bottom: r.right, left: r.top, right: r.bottom }
+    }
+    let (content_box_inset, padding, border) = if grid_space_transpose {
+        (transpose_rect(content_box_inset), transpose_rect(padding), transpose_rect(border))
+    } else {
+        (content_box_inset, padding, border)
+    };
+    let padding_border_size = if grid_space_transpose { transpose_size(padding_border_size) } else { padding_border_size };
+    let (min_size, max_size, preferred_size) = if grid_space_transpose {
+        (transpose_size(min_size), transpose_size(max_size), transpose_size(preferred_size))
+    } else {
+        (min_size, max_size, preferred_size)
+    };
+    let (known_dimensions, available_space, available_grid_space, outer_node_size, mut inner_node_size) =
+        if grid_space_transpose {
+            (
+                transpose_size(known_dimensions),
+                transpose_size(available_space),
+                transpose_size(available_grid_space),
+                transpose_size(outer_node_size),
+                transpose_size(inner_node_size),
+            )
+        } else {
+            (known_dimensions, available_space, available_grid_space, outer_node_size, inner_node_size)
+        };
+
     // 绝对定位子元素不是 grid item：不参与摆放、不创建隐式轨道
     // （css-grid-1 §9 abspos/positioned-grid-items-should-not-create-implicit-tracks；
     // display:none 子元素同理不占格）。轨道数估算迭代必须与下方
@@ -409,7 +454,10 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
 
     // If only the container's size has been requested
     if run_mode == RunMode::ComputeSize {
-        return LayoutOutput::from_outer_size(container_border_box);
+        // 刀 k38391：输出侧逆转置回物理帧（engine 对自身盒不做 extract 交换）。
+        let output_border_box =
+            if grid_space_transpose { transpose_size(container_border_box) } else { container_border_box };
+        return LayoutOutput::from_outer_size(output_border_box);
     }
 
     // 7. Resolve percentage track base sizes
@@ -600,7 +648,10 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
 
     // If only the container's size has been requested
     if run_mode == RunMode::ComputeSize {
-        return LayoutOutput::from_outer_size(container_border_box);
+        // 刀 k38391：输出侧逆转置（同上）。
+        let output_border_box =
+            if grid_space_transpose { transpose_size(container_border_box) } else { container_border_box };
+        return LayoutOutput::from_outer_size(output_border_box);
     }
 
     // 8. Track Alignment
@@ -823,7 +874,10 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
 
     // If there are not items then return just the container size (no baseline)
     if items.is_empty() {
-        return LayoutOutput::from_outer_size(container_border_box);
+        // 刀 k38391：输出侧逆转置（同上方两处 ComputeSize 早退）。
+        let output_border_box =
+            if grid_space_transpose { transpose_size(container_border_box) } else { container_border_box };
+        return LayoutOutput::from_outer_size(output_border_box);
     }
 
     // Determine the grid container baseline(s) (css-grid-1 §9.2 Baseline Export).
@@ -869,9 +923,18 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     let grid_container_last_baseline =
         last_item.y_position + last_item.last_baseline.or(last_item.baseline).unwrap_or(last_fallback_d);
 
+    // 刀 k38391：输出侧逆转置回物理帧（尺寸与内容贡献两槽；基线仍转置帧口径，
+    // 见入口注记 FIXME(k38391)）。
+    let output_border_box =
+        if grid_space_transpose { transpose_size(container_border_box) } else { container_border_box };
+    let output_content_size_contribution = if grid_space_transpose {
+        transpose_size(item_content_size_contribution)
+    } else {
+        item_content_size_contribution
+    };
     let mut layout_output = LayoutOutput::from_sizes_and_baselines(
-        container_border_box,
-        item_content_size_contribution,
+        output_border_box,
+        output_content_size_contribution,
         Point { x: None, y: Some(grid_container_first_baseline) },
     );
     layout_output.last_baselines = Point { x: None, y: Some(grid_container_last_baseline) };

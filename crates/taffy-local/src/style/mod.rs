@@ -469,6 +469,12 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     ///（块流右→左），false = vertical-lr 或横排。与 [`Style::vertical_writing_mode`]
     /// 联合读，仅在后者为真时有意义。
     pub vertical_writing_mode_rl: bool,
+    /// 刀 k38391（css-writing-modes-3 §7.1）：本 grid 容器的 taffy 空间槽为物理帧
+    ///（父横排，converter 未做轴交换）且自身竖排——grid compute 据此在内部做空间
+    /// 轴转置（块轴/行读物理宽槽、行内轴/列读物理高槽），输出侧逆转置回物理帧。
+    /// engine tree.rs 按谓词置位（父 htb＋自身 vertical＋display grid＋非 R6922
+    /// 免交换域）；竖排父交换帧内的 grid 已转置一致，不置位。默认 false。
+    pub grid_space_transpose: bool,
     /// ZW R6922（css-writing-modes-3 §5.2 + §7.1）：正交 flex/grid 根（htb 父块 +
     /// vertical 写向 flex 容器，taffy 物理帧翻译臂置位）。块布局不得把父 stretch
     /// 宽当 known 传下——正交子盒块轴 extent = fit-content，column 族翻译后主轴
@@ -661,6 +667,7 @@ impl<S: CheapCloneStr> Style<S> {
         direction: Direction::Ltr,
         vertical_writing_mode: false,
         vertical_writing_mode_rl: false,
+        grid_space_transpose: false,
         orthogonal_flex_root: false,
         zone_align_baseline_last: false,
         line_clamp_max_lines: None,
@@ -1282,6 +1289,11 @@ impl<S: CheapCloneStr> GridContainerStyle for Style<S> {
     }
 
     #[inline(always)]
+    fn grid_space_transpose(&self) -> bool {
+        self.grid_space_transpose
+    }
+
+    #[inline(always)]
     #[cfg(feature = "grid")]
     fn grid_template_areas(&self) -> Option<Self::GridTemplateAreas<'_>> {
         Some(self.grid_template_areas.iter().cloned())
@@ -1388,6 +1400,10 @@ impl<T: GridContainerStyle> GridContainerStyle for &'_ T {
     fn grid_vertical_writing_mode(&self) -> bool {
         (*self).grid_vertical_writing_mode()
     }
+    #[inline(always)]
+    fn grid_space_transpose(&self) -> bool {
+        (*self).grid_space_transpose()
+    }
 }
 
 #[cfg(feature = "grid")]
@@ -1477,6 +1493,7 @@ mod tests {
             direction: Default::default(),
             vertical_writing_mode: false,
             vertical_writing_mode_rl: false,
+            grid_space_transpose: false,
             orthogonal_flex_root: false,
             zone_align_baseline_last: false,
             line_clamp_max_lines: None,
