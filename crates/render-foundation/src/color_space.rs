@@ -11,7 +11,10 @@ use crate::primitive::{GradientColorSpace, HueMethod};
 
 // ── sRGB 传递函数（CSS Color 4）────────────────────────────────────────
 
-fn srgb_decode(c: f64) -> f64 {
+/// sRGB 传递函数解码（gamma EOTF 逆向，css-color-4 §8.2 传递函数）。pub 供
+/// engine 动画颜色端点对 OKLab 插值复用（刀 k38388 slice-1b）。
+/// <https://drafts.csswg.org/css-color-4/#color-value>
+pub fn srgb_decode(c: f64) -> f64 {
     if c <= 0.04045 {
         c / 12.92
     } else {
@@ -19,7 +22,9 @@ fn srgb_decode(c: f64) -> f64 {
     }
 }
 
-fn srgb_encode(c: f64) -> f64 {
+/// sRGB 传递函数编码（gamma OETF，css-color-4 §8.2 传递函数）。pub 供
+/// engine 动画颜色端点对 OKLab 插值复用（刀 k38388 slice-1b）。
+pub fn srgb_encode(c: f64) -> f64 {
     if c <= 0.0031308 {
         c * 12.92
     } else {
@@ -101,7 +106,10 @@ fn lab_to_srgb_u8(l: f64, a: f64, b: f64) -> (u8, u8, u8) {
 
 // ── OKLab / OKLCH（CSS Color 4 §10.4 线性 LMS）─────────────────────────
 
-fn oklab_to_linear_srgb(l: f64, a: f64, b: f64) -> (f64, f64, f64) {
+/// OKLab → 线性 sRGB（css-color-4 §10.4 线性 LMS 逆向）。pub 供 engine 动画
+/// 颜色端点对 OKLab 插值复用（刀 k38388 slice-1b）。
+/// <https://drafts.csswg.org/css-color-4/#ok-lab>
+pub fn oklab_to_linear_srgb(l: f64, a: f64, b: f64) -> (f64, f64, f64) {
     let l_ = l + 0.3963377774 * a + 0.2158037573 * b;
     let m_ = l - 0.1055613458 * a - 0.0638541728 * b;
     let s_ = l - 0.0894841775 * a - 1.2914855480 * b;
@@ -115,7 +123,9 @@ fn oklab_to_linear_srgb(l: f64, a: f64, b: f64) -> (f64, f64, f64) {
     )
 }
 
-fn linear_srgb_to_oklab(lr: f64, lg: f64, lb: f64) -> (f64, f64, f64) {
+/// 线性 sRGB → OKLab（css-color-4 §10.4 线性 LMS）。pub 供 engine 动画颜色
+/// 端点对 OKLab 插值复用（刀 k38388 slice-1b）。
+pub fn linear_srgb_to_oklab(lr: f64, lg: f64, lb: f64) -> (f64, f64, f64) {
     let l_ = (0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb).cbrt();
     let m_ = (0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb).cbrt();
     let s_ = (0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb).cbrt();

@@ -6438,7 +6438,15 @@ fn box_shadow_to_css(shadows: &[BoxShadowComputedValue], element_color: &ColorVa
     shadows
         .iter()
         .map(|s| {
-            let color = color_to_css(&crate::resolve_color_current(&s.color, element_color));
+            // 刀 k38388 slice-1b：color() 函数形 gCS 序列化保真（css-color-4 §9.1
+            // computed 值不坍缩 legacy rgb，color 属性臂同口径）——CT 登记端点
+            // 串保 color( 形，插值臂 OKLab 分流可达；非 ColorFunction 仍经
+            // currentcolor 解析（既有 rgb/命名形序列化零扰动）。
+            // <https://drafts.csswg.org/css-color-4/#serializing-color-protocol>
+            let color = match &s.color {
+                ColorValue::ColorFunction(f) => color_function_to_css(f),
+                _ => color_to_css(&crate::resolve_color_current(&s.color, element_color)),
+            };
             let inset = if s.inset { " inset" } else { "" };
             format!(
                 "{color} {} {} {} {}{inset}",

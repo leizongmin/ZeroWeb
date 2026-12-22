@@ -1523,7 +1523,14 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         | "stop-color" => {
             let from_c = parse_color(from);
             let to_c = parse_color(to);
-            let (r, g, b, a) = lerp_color(from_c, to_c, t);
+            // 刀 k38388 slice-1b：`color()` 函数形端点对走 OKLab 插值空间
+            //（css-color-4 §12.3 默认插值空间；rgb 形端点对保持 sRGB gamma
+            // lerp——语料 rgb↔rgb 中间 t 无键检验，零扰动）。
+            let (r, g, b, a) = if from.contains("color(") || to.contains("color(") {
+                lerp_color_oklab(from_c, to_c, t)
+            } else {
+                lerp_color(from_c, to_c, t)
+            };
             format!(
                 "rgba({}, {}, {}, {:.2})",
                 r.clamp(0.0, 255.0).round() as u8,
@@ -2105,8 +2112,21 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
                             if fo.is_none() {
                                 fi = ti;
                             }
+                            // 刀 k38388 slice-1b：`color()` 函数形端点层颜色槽走
+                            // OKLab 插值空间（css-color-4 §12.3 默认插值空间；
+                            // rgb/命名形保持 sRGB gamma lerp 零扰动）。
+                            // <https://drafts.csswg.org/css-color-4/#interpolation-space>
+                            let cfn = |l: Option<&BoxShadowValue>| -> bool {
+                                l.map(|s| matches!(s.color, ColorValue::ColorFunction(_)))
+                                    .unwrap_or(false)
+                            };
+                            let lerped = if cfn(fo) || cfn(to_l) {
+                                lerp_color_oklab(fc, tc, t)
+                            } else {
+                                lerp_color(fc, tc, t)
+                            };
                             fmt((
-                                lerp_color(fc, tc, t),
+                                lerped,
                                 lerp(fx, tx, t),
                                 lerp(fy, ty, t),
                                 // blur 非负域钳 0（css-backgrounds-3 <length [0,∞]>，
@@ -6166,6 +6186,38 @@ fn lerp_color(from: Rgba, to: Rgba, t: f64) -> Rgba {
         }
     };
     (chan(from.0, to.0), chan(from.1, to.1), chan(from.2, to.2), a)
+}
+
+// 刀 k38388 slice-1b（wptfyi-css，2026-12-22）：`color()` 函数形端点对的 OKLab
+// 插值臂（css-color-4 §12.3「默认插值空间 OKLab」——`color(srgb 0 0 0)` 对
+// `color(srgb 1 1 1)` at 0.3 期望 oklab L=0.3→sRGB rgb(46,46,46)，sRGB gamma
+// 空间 lerp 出 rgb(77,77,77)＝box-shadow-interpolation 页 24F 根因）。alpha 沿
+// [`lerp_color`] 预乘语义（透明端分量槽 0）。rgb 形端点对保持 sRGB gamma lerp
+//（`lerp_color`）——语料 rgb↔rgb 中间 t 无键检验，双口径共存零扰动。
+// <https://drafts.csswg.org/css-color-4/#interpolation-space>
+fn lerp_color_oklab(from: Rgba, to: Rgba, t: f64) -> Rgba {
+    use zero_render_foundation::color_space::{linear_srgb_to_oklab, oklab_to_linear_srgb, srgb_decode, srgb_encode};
+    let to_oklab = |c: Rgba| -> (f64, f64, f64) {
+        let (lr, lg, lb) = (
+            srgb_decode(c.0 / 255.0),
+            srgb_decode(c.1 / 255.0),
+            srgb_decode(c.2 / 255.0),
+        );
+        linear_srgb_to_oklab(lr, lg, lb)
+    };
+    let a = lerp(from.3, to.3, t).clamp(0.0, 1.0);
+    let (l0, a0, b0) = to_oklab(from);
+    let (l1, a1, b1) = to_oklab(to);
+    let chan = |f0: f64, t1: f64| -> f64 {
+        if a <= 1e-6 {
+            0.0
+        } else {
+            lerp(f0 * from.3, t1 * to.3, t) / a
+        }
+    };
+    let (lr, lg, lb) = oklab_to_linear_srgb(chan(l0, l1).clamp(0.0, 1.0), chan(a0, a1), chan(b0, b1));
+    let enc = |v: f64| -> f64 { (srgb_encode(v.clamp(0.0, 1.0)) * 255.0).round() };
+    (enc(lr), enc(lg), enc(lb), a)
 }
 
 // 刀 A3r（wptfyi-css，2026-11-18）：shadow 列表端点内嵌 currentcolor 的 start
