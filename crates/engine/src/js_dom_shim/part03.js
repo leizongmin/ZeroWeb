@@ -42236,7 +42236,24 @@
       }
       return _zwMText(_k381dv, parent);
     }
-    if (entry.k === 'C') return _zwMComment(String(entry.v == null ? '' : entry.v), parent);
+    if (entry.k === 'C') {
+      // 刀k508：PI 升级对齐（R123/k332 守卫同款——`_zwMBuildNode` k==='C' 臂
+      // :41390 镜像）。`_zwMBuildDeepEntry` 消费面（ccf part06:18946、template
+      // contents part03:41438/part02:6471）此前裸 comment 降级＝parse/ccf 通道
+      // tail 脸序列化形错（multiple-cases 语料 expected `<?marker name=""?>`
+      // PI 形，innerHTML/iframe/stream tail 脸已绿即活形正确性对照）。
+      // '?' 壳/裸 '?'（lit 占位）保回 comment（:41393-41397 回归守卫同源）。
+      var _k508cv = String(entry.v == null ? '' : entry.v);
+      if (_k508cv.charAt(0) === '?') {
+        var _k508in = _k508cv.slice(1, _k508cv.charAt(_k508cv.length - 1) === '?' ? -1 : undefined);
+        var _k508sp = _k508in.indexOf(' ');
+        if ((_k508sp > 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_k508in.slice(0, _k508sp)))
+            || (_k508sp < 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_k508in))) {
+          return _zwMPiFromBogus(_k508cv, parent);
+        }
+      }
+      return _zwMComment(_k508cv, parent);
+    }
     // 属性经工厂 attrs 映射直灌（镜像 `_zwMBuildDeepTreeNode` 深臂同款消费形态，
     // id/cls 同浅快照喂 IDL 反射字段）——解析产物不走 setAttribute 语义：attribute
     // 写尾（R4100 details open/name 互斥、slot name slotchange 队列）会在构造期逐
@@ -45904,6 +45921,18 @@ return e;
                 try { if (_k121Entry.win && _k121Entry.win.customElements) _k121NewDoc._zwCERegistry = _k121Entry.win.customElements; } catch (_eK121Ce) {}
                 try { if (doc._zwFrameFlags44b && !_k121NewDoc._zwFrameFlags44b) _k121NewDoc._zwFrameFlags44b = doc._zwFrameFlags44b; } catch (_eK121Fl) {}
                 _k121Entry.doc = _k121NewDoc;
+                // 刀k508：iframe close 重建面 DPU 接线——流含 template[for] 时对
+                // 重建 doc scoped bulk 应用（k121 重建此前无 DPU＝multiple-cases
+                // iframe 通道 63 脸残池；重建体 marker 活 PI 形已受
+                // `_dpuFindTarget` nodeType 7 支持，tail 脸已绿零涉）。script
+                // 执行前应用（spec parse 期；流内 script 重执行在其后既有序不变）。
+                // https://github.com/WICG/declarative-partial-updates
+                if (/<template[^>]*\sfor\s*=/i.test(_k121Stream)
+                    && typeof globalThis.__zwDpuApplyScoped === 'function') {
+                  try {
+                    globalThis.__zwDpuApplyScoped(_k121NewDoc.body || _k121NewDoc, _k121NewDoc);
+                  } catch (_eK508if) {}
+                }
                 // 流内 script 经 44b 通道对新 doc 执行（同 write 臂门形：
                 // sandbox 无 allow-scripts 不执行——trust boundary 不简化）。
                 try {

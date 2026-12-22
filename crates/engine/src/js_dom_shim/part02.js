@@ -5888,6 +5888,26 @@
     }
   };
 
+  // 刀k508：thin-doc 快照 outer 串 PI 形重写（armed 门）——host Rust 快照把
+  // `<?target data?>` 降级 bogus comment 序列化（JSON 词表 E/T/C 无 PI），
+  // 语料 tail 脸期望 PI 形（`<?marker name=""?>`）。仅重写 `<!--?Name …?-->`
+  // 形（R123 同守卫：target Name 文法＋可选尾问号），armed thin doc 域内生效，
+  // 真注释碰撞取舍同 R123 注。info 浅拷贝不毒化 wrap 缓存键对象。
+  globalThis._zwK508PiFormInfo = function (info) {
+    if (!info || typeof info.outer !== 'string') return info;
+    // 变换＝剥 bogus-comment 壳（Rust 序列化 PI＝comment data `?…?`：`<!--?end ?-->`）
+    // 还原 PI 串形 `<?end ?>`——尾 `?` 属 data 不属终止符（补 `?>` 会产
+    // `<?end ??>` off-by-one，mc parse 通道 tail/stray/replace-inner 33 脸实证）。
+    var out = info.outer.replace(
+      /<!--\?([A-Za-z_:][-A-Za-z0-9_:.]*[\s\S]*?)-->/g,
+      function (_m, rest) { return '<?' + rest + '>'; });
+    if (out === info.outer) return info;
+    var c = {};
+    for (var k in info) c[k] = info[k];
+    c.outer = out;
+    return c;
+  };
+
   function _zwParseEl(info) {
     info = info || {};
     var tag = info.tag || '';
@@ -7193,6 +7213,14 @@
   // DOMParser 解析出的 Document（只读）。querySelector/getElementById/body 经 host 回调重解析。
   function _zwParsedDoc(html) {
     this._html = html;
+    // 刀k508：DPU armed 门（F2 thin-doc PI 形重写开关）——源串含 template[for]
+    // 才开（querySelector/All 构造点消费）；非 armed thin doc 零变化。
+    // 刀k508-r1c：W-parse 应用后 one-shot 强制臂——region 全消费时模板已摘，
+    // applied 串无 template[for]＝源串检测盲区（stray/replace-inner 等
+    // marker-kept 脸 27 张裸 comment 形实证）；W-parse 置旗本构造消费。
+    this.__zwDpuArmed = /<template[^>]*\sfor\s*=/i.test(String(html == null ? '' : html))
+      || globalThis._zwK508ForceArmNext === true;
+    globalThis._zwK508ForceArmNext = false;
     _zwK91Set(this, 'nodeType',  9);
     _zwK91Set(this, 'nodeName',  '#document');
     this.__zwThinDoc110 = true;
@@ -7378,7 +7406,8 @@
     // 同口径——快照 OPTION 邻接面 index/form 经根 html 行前缀解析祖先链，
     // matches 亦获文档上下文组合器面；此前产物无 `_zwRootHtml`，ownerDocument
     // 回落主 document，文档内祖先解析无通道）。
-    var _e = _zwParseElIfaceChain(new _zwParseEl(arr[0]));
+    var _k508i0 = this.__zwDpuArmed ? _zwK508PiFormInfo(arr[0]) : arr[0];
+    var _e = _zwParseElIfaceChain(new _zwParseEl(_k508i0));
     try { _e._zwRootHtml = this._html; } catch (_eS244rh) {}
     // 刀k361（wptfyi-dom）：doc 级产物 ownerDocument 域章——spec 查询产物的 node
     // document 即源文档（B2：DOMParser 文档 target.ownerDocument 断言＋流式物化
@@ -7404,7 +7433,8 @@
     for (var i = 0; i < arr.length; i++) {
       var e = this._zwDocWrapGet(arr[i]);
       if (e) { out.push(e); continue; }
-      e = _zwParseElIfaceChain(new _zwParseEl(arr[i]));
+      var _k508iI = this.__zwDpuArmed ? _zwK508PiFormInfo(arr[i]) : arr[i];
+      e = _zwParseElIfaceChain(new _zwParseEl(_k508iI));
       try { e._zwRootHtml = this._html; } catch (_eS244rh2) {}
       // 刀k361：doc 级产物域章（querySelector 同注）。
       try { e._zwOwnerDoc = this; } catch (_eK361od2) {}
@@ -9021,6 +9051,38 @@
       } else {
         html = _zwXmlNorm114(html, _wf114);
       }
+    }
+    // 刀k508：parse 通道 DPU 预应用——text/html 且源串含 template[for] 时经
+    // 主管线机械整流应用后回串（multiple-cases parse 通道 69 脸残池；matched
+    // 脸清 marker，tail 脸 no-op 且 PI 形序列化＝`_zwMSerialize` nodeType 7 分支）。
+    // 快照架构只读不可 mutating——应用走一次性 mock 树 roundtrip
+    //（_zwMBuildBodyTree body 语境；k329 detached 写流面同款机械）。
+    // TT sink 已先行（:8984 既有序保持）；XML mime 不进；armed 门由构造器
+    // 对**应用后串**再判（tail 脸 applied 串仍含 template[for] → armed →
+    // F2 重写闭环 Rust 再解析的 comment 降级）。
+    // FIXME: body 语境 roundtrip 对含 html/head/body 标签的整文档输入折叠结构
+    //（fragment 语义）——当前语料 parse 通道输入全片段（multiple-cases wrapped
+    // 形），整文档 template[for] 输入无钉面，后补全文档语境臂。
+    // https://github.com/WICG/declarative-partial-updates
+    if (_mt110 === 'text/html' && typeof _zwMBuildBodyTree === 'function'
+        && typeof _zwMSerialize === 'function'
+        && typeof globalThis.__zwDpuApplyScoped === 'function'
+        && /<template[^>]*\sfor\s*=/i.test(html)) {
+      try {
+        var _k508mock = _zwMBuildBodyTree(html, '', false);
+        globalThis.__zwDpuApplyScoped(_k508mock, null);
+        var _k508out = '';
+        var _k508mk = (_k508mock && _k508mock.childNodes) || [];
+        for (var _k508mi = 0; _k508mi < _k508mk.length; _k508mi++) {
+          try { _k508out += _zwMSerialize(_k508mk[_k508mi]); } catch (_eK508ms) {}
+        }
+        if (_k508out) {
+          html = _k508out;
+          // 刀k508-r1c：应用成功置 one-shot armed 旗（region 全消费＝模板摘除
+          // 后源串检测盲区，构造器消费复位）。
+          globalThis._zwK508ForceArmNext = true;
+        }
+      } catch (_eK508pre) {}
     }
     var d = new _zwParsedDoc(html);
     // 刀k466（wptfyi-dom 族J 尾面）：创建时点 domain 快照落槽（原型 getter 读

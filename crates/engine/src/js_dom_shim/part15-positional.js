@@ -2175,6 +2175,39 @@
         // https://github.com/WICG/declarative-partial-updates
         if (recB.streamTgt) {
           k438QueueUpgradeS([mkB]);
+          // 刀k508：streamed finalize marker 摘除——区域内容已随流落位（E op
+          // streamTgt 改道），`</template>` 收口须摘 start PI＋end 界（spec
+          // markers removed；probe r2 got `<div>New content<?start name="p"?></div>`
+          // ＝仅缺本清扫）。k476 start-tag 臂留 PI 作流式游标 ref，本点摘除；
+          // ref＝(endRef||pi) 先摘 ref；残余 start PI 补摘限恒等原锚
+          //（刀k508-r1d——流内容内嵌 start PI 是重锚不摘，见 :2200 恒等门）。
+          // displaced 族锚死已由 :2168
+          // _p15AnchorDead 守卫返 false，不进本臂。
+          // 刀k508-r1b：abort 再入守卫——abort() 置旗（deferred k387AbortReq／
+          // immediate abortSeen，:2235 同款对偶）后 markers 须保留（spec abort
+          // 语义；domparsing stream-html-reentrancy foster-parented CE 案
+          // 3F＝无守卫时本摘除吞 abort 面实证）。
+          // https://github.com/WICG/declarative-partial-updates
+          if (st.k387AbortReq !== true && st.abortSeen !== true) {
+            try {
+              var _k508rf = recB.streamTgt && recB.streamTgt.ref;
+              if (_k508rf && _k508rf.parentNode) {
+                _k508rf.parentNode.removeChild(_k508rf);
+              }
+              var _k508for = mockAttrS(mkB, 'for');
+              if (_k508for != null && _k508for !== '') {
+                var _k508tg = k438FindMarkerS(st.container, _k508for);
+                // 刀k508-r1d：补摘仅限残余原锚（pi===streamTgt.pi 恒等）——流内容
+                // 内嵌 start PI 物化进区后是下一轮 streamed update 的重锚，无差别
+                // 首中补摘会双 PI 全灭→后续 update 锚未命中模板落惰性原形
+                //（stream-append-has-invalidation 重靶案，电池 NEWF=1 实证）。
+                if (_k508tg && _k508tg.pi && _k508tg.pi === recB.streamTgt.pi
+                  && _k508tg.pi.parentNode === _k508tg.parent) {
+                  _k508tg.parent.removeChild(_k508tg.pi);
+                }
+              }
+            } catch (_eK508sw) {}
+          }
           delete st.pendStash[fidB];
           return true;
         }
@@ -2974,7 +3007,10 @@
                 var fidsK476 = {};
                 fidsK476[fidS] = true;
                 st.pendStash[fidS] = { mock: mockS, root: true, plc: { foster: fosterS, parent: parentS }, fids: fidsK476,
-                  streamTgt: { parent: tgtK476.parent, ref: (tgtK476.kind === 'region') ? (tgtK476.endRef || tgtK476.pi) : tgtK476.pi } };
+                  // 刀k508-r1d：pi＝原锚 start PI——finalize 补摘恒等门凭据
+                  //（流内容内嵌 start PI 物化进区后是下一轮 streamed update 重锚，
+                  // 与原锚恒等比较才可摘；stream-append-has-invalidation 案）。
+                  streamTgt: { parent: tgtK476.parent, pi: tgtK476.pi, ref: (tgtK476.kind === 'region') ? (tgtK476.endRef || tgtK476.pi) : tgtK476.pi } };
                 st.pendOrder.push(fidS);
                 return true;
               }

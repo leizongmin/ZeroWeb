@@ -19255,6 +19255,16 @@
               try { if (!built.ownerDocument) _zwK91Set(built, 'ownerDocument',  doc); } catch (_eCcfOd) {}
               _zwSafePush(frag.childNodes, built);
             }
+            // 刀k508：ccf 通道 DPU 接线——解析产物含 template[for] 时 scoped
+            // bulk 应用（multiple-cases ccf 通道 69 脸残池；F1 升级后 frag 内
+            // marker＝PI 视图，`_dpuFindTarget` nodeType 7 臂直达；frag 顶层
+            // plain 节点清扫经 k506 三通道互备）。regex 预门同 part04 形。
+            // https://github.com/WICG/declarative-partial-updates
+            if (frag.childNodes.length
+                && /<template[^>]*\sfor\s*=/i.test(String(markup == null ? '' : markup))
+                && typeof globalThis.__zwDpuApplyScoped === 'function') {
+              try { globalThis.__zwDpuApplyScoped(frag, doc); } catch (_eK508ccf) {}
+            }
             // 刀k462（wptfyi-dom 族J）：unclosed script already-started 章——spec
             // #parsing-main-incdata EOF token 步（current node 是 script → set
             // already started true），HTML fragment parsing 继承（
