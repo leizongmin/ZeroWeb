@@ -6704,6 +6704,10 @@ pub const HTML_SYNTAX_CORPUS_SUBDIRS: &[&str] = &[
     "html/semantics/permission-element",
     "html/semantics/permission-element/camera",
     "html/semantics/permission-element/geolocation-element",
+    // wptfyi-html DC-2 批三十九（刀k506）：icon-only 为上游 post-pin 新增目录
+    //（pin 31597693 树无，aligned rev 378208ebc4 在树 5 文件——72 脚本波面拉取），
+    // flat 扫描不列不扫，与 permission-icon 并存。
+    "html/semantics/permission-element/icon-only",
     "html/semantics/permission-element/install",
     "html/semantics/permission-element/microphone",
     "html/semantics/permission-element/permission-icon",
