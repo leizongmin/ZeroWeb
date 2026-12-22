@@ -8,7 +8,7 @@
 **2026-12-22 16:3x · 刀 k38392 slice-1 发射＝css-selectors 高分母扩面勘形（无码面）＝全目录 baseline census 在飞**
 
 - 认领：`css/selectors` 套件（纠偏优先级 1 高分母扩面；CLAIM-k38392.md 磁盘在案）——engine animation 池 slice 系（対端 k38388 迭代中）与 css-grid 渲染流刀系（k38386/89/91）零交叠。
-- census：单进程目录跑 `testharness-selectors`（**legacy 名无 `css-` 前缀**——首次发射 `Unknown command` 即死于名，usage 面核对后改名重发），`ZW_CORPUS_CASE_TIMEOUT_SECS=60`，test-guard（per-proc 6G/total 10G/wall 14400s）包裹，flock 单例 `.flock-k38392-census`，bin＝k88j bin 恒等复用（md5 7a072ea9＝HEAD face `cargo build --release -p zero-wpt-runner` 产物，target/ 现驻 reftest 代 ef175e73 与 census 代不同链不混用）；母分母 668 页（名称级过滤，content 级 testharness 筛减由 runner 谓词执行）；sentinel `CENSUS-K38392A-DONE`，证据 `.acceptance/wptfyi-css/k38392/`。
+- census：逐页跑 `testharness-selectors`（**legacy 名无 `css-` 前缀**——首次发射 dir-run 单进程死于 `Unknown command`；改名重发后勘形 dir-run 输出全量缓到进程退出（fd offset 恒 0），guard 杀树即全丢——改 census84/k88j 逐页配方 v2：每页 `timeout 90` 外墙钟＋`PAGE-RC` 行单页隔离，flock 单例 `.flock-k38392-census`，bin＝k88j bin 恒等复用（md5 7a072ea9＝HEAD face `cargo build --release -p zero-wpt-runner` 产物，target/ 现驻 reftest 代 ef175e73 与 census 代不同链不混用）；母分母 668 页（名称级过滤，content 级 testharness 筛减由 runner 谓词执行）；sentinel `CENSUS-K38392B-DONE`，证据 `.acceptance/wptfyi-css/k38392/`。
 - 下刀：census 完成（估 1.5-3h）后 recon 失败家族（页级 Fail 聚类），按最大同质族定码面刀靶；备选 transforms/text 池同法。
 
 **2026-12-22 16:3x · 刀 k38388 slice-3 刀B 收账＝radius 两值对逐轴插值＋写达 x/y 槽＋shim ④ 门豁免＝radius 页 census 口径 **29F→0F（两套件同内容页 29×2=58 F2P 零 P2F）**，census117 页级 recon **F2P=58 P2F=0 键集恒等**（corner-shape flaky 页净 −4 在噪声带不计）＝commit **1215ae740**（已推 a540653b3..1215ae740）**
