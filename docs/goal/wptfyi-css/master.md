@@ -12,6 +12,14 @@
 - **下刀**：text-justify-interpolation 23F（k38374 离散登记三件套模板）或 hyphen-no-interpolation 17F 同构；其后 inherit 拷臂第二轮 ~202F・corner keyword 串形＋`from [initial]` 端点面・高分母扩面（css-grid/css-selectors/css-transforms）按纠偏优先级。
 - **rebase 后哨兵**：upstream 38b5b02c3（tests/wpt-runner FileAPI/net-api/CI 分片面，零交叠 css-text 执行路径与 wpt-data 语料）吸收后 TI-comp・letter-spacing-interpolation 双页哨兵复跑 0F/0F＝翻转在组合树保持；r2 全池账（单因子 bin e2f371d7）为准不复跑。
 
+**2026-12-22 09:3x · 刀 k38385 勘形（无码面）＝inherit 拷臂第二轮 pre-recon＝census79b2 202F inherit 端点残键四面分解＋flaky 页先验协议**
+
+- **账源**：k38380 census79b2 残 F 键含 inherit 端点子集＝13 属性 202F，与 k38380 条目下刀②估数逐项吻合。**四面分解（通道×属性分布，详表在 CLAIM-k38385.md）**：①全通道端点面≈90F（border-spacing 22・background-size 26・offset-path 24・list-style-image 18——inherit 端点全通道红＝style-system `inherit_property` 缺拷臂，k38380 同构续集）；②CT 专用过渡面≈64F（border-top-color 20・fill 10・caret-color 12＝transition_registry.rs 零命中缺名嫌疑＋row-gap 22——**row-gap 为 k38380 P2F 哨**：inherit.rs:1148 arm 已落库而 CT 通道键仍红，但 row-gap 在 transition_registry.rs:376/animation.rs:1613・3278・8003 均在册＝机制未定位，CT「from neutral」键同红＝CT 通道 face 非端点 face）；③CA/WA 端点面（border-left-width 20＝CT 过 CA/WA 红，CSSOM 写面解析在而 keyframe 端点臂缺——与 k38384 animation.rs 端点域相邻，划入彼域勿动）；④离散允许面≈38F（border-image-source・background-image・mask-image，k38374 allow-discrete 模板族）。accent-color/outline-color 各 6＝中点插值面非端点面。
+- **P0 方法论发现**：row-gap 页同 bin（k80a ac6a35a4）双 solo 分钟级矛盾（CA 通道 1P/38F ↔ neutral 键 Pass）＝时序 flaky 页嫌疑（corner 页同签名）；**inherit 残账单样本不可直接入刀——先稳定性后实施**。stab 腿在飞：19 页 ×6 轮（k80a bin，flock 单例 `.flock-k38385-stab`，stdin 防吞 `< /dev/null`），只采跨轮稳定键定实施域。
+- **协调**：k38385 取号（pushed 史＋本地目录双查零占用）；対端在飞四刀（k38381 taffy grid 基线／k38382 shim composite／k38383 text-justify／k38384 animation.rs 端点）均与本刀 style-system inherit 域正交。
+- **证据**：`.acceptance/wptfyi-css/k38385/`（CLAIM 四面分解表・stab-k38385.sh/log・stab-pages.txt）。
+- **下刀**：stab 收敛后①面（全通道端点 90F）为 style-system 拷臂实施候选；②面 CT 机制定位后单列；③④面归 k38384/k38374 族。
+
 **2026-12-22 08:5x · 刀 k38381 候选勘形（无码面）＝grid alignment 基线族起手＝justify-items baseline 列共享组×列轨道内在尺寸缺口定谳**
 
 - **病形（探针 bin k80a；6 页全键红＝对端 k38379 分簇 dense 单族 168F）**：`css/css-grid/layout-algorithm/baseline-alignment-affects-intrinsic-size-001..006.html`（在 layout-algorithm/ 子目录非 alignment/）逐键全红；`.itemsBaseline`＝align+justify **双 baseline**（alignment.css:272）；单列 4×1 网格列宽＝max(组基线位 P−项 X 基线距＋margin-box)——g1 112＝i3 24+12+70+6、g2 165＝i1 60+12+87+6（got 98/110＝无 shift 的 max margin-box）；offset-y 全=行首+margin-top（align 轴单例行回退 start＝taffy 现行 `row_baseline_item_count<=1 continue` 对 align 轴正确保留）；grid3 vRL item1 offsetLeft expected 12 got **253**＝独立错位病形（基线导出/摆放错轴）。
