@@ -26242,7 +26242,12 @@
   // https://drafts.csswg.org/cssom-view-1/#dom-htmlelement-offsetparent
   // 双形 gCS 读（handle 优先，miss 回落 sel 通道；clientHeight border 臂同口径）：
   // parsed 祖先走 sel 通道，handle-only 祖先走 handle 通道（k214 反解级联真值）。
+  // 刀k38390：sel 先经 _zwOffsetRekey 身份拉真（下注）——walk 父跳 sel 出自排除视图
+  //（id/name 变更刻意不重放，callbacks.rs with_query_view_doc 注），而 gCS 通道活
+  // 语义已见改名（同 turn `.id=` 后旧 `#id` 恒 miss）——不拉真则定位祖先 gCS 恒空
+  //（css-grid baseline-alignment-affects-intrinsic-size-001..006 页级病①根因）。
   function _zwOffsetGcs(s, h, p) {
+    s = _zwOffsetRekey(s);
     if (h && typeof __zw_get_computed_style_by_handle === 'function') {
       try {
         var _hv = __zw_get_computed_style_by_handle(h, p);
@@ -26251,6 +26256,20 @@
     }
     if (s && typeof __zw_get_computed_style === 'function') return __zw_get_computed_style(s, p);
     return '';
+  }
+  // 刀k38390：offset 通道 sel 身份拉真——纯 `#id` 形（无复合段）经 s81 `_zwIdCurOfSel`
+  // lw 通道读现 id（同 turn 改名可见），sel 与现 id 异即重键 `#`+现 id。上游分歧面：
+  // 父跳解析走排除视图（改名不重放 → 旧 `#grid1` 仍可解析），gCS/rect 通道走活语义
+  //（改名生效 → 旧 `#grid1` miss）——两通道间不拉真则 walk 拿着旧 id 找 gCS/rect 全空
+  // → offsetParent 落 body、offsetLeft/Top 回退文档绝对值。非 `#` 形态（tag/class/
+  // structural/compound）不改：对 id 改名免疫或陈旧面无语料钉不扩大；lw 读链缺席/
+  // null（含改名清 id 面）保持原 sel＝host 行为。
+  function _zwOffsetRekey(sel) {
+    if (!sel || sel.charAt(0) !== '#') return sel;
+    if (!/^#[\w-]+$/.test(String(sel))) return sel;
+    var cur = _zwIdCurOfSel(sel);
+    if (cur == null || cur === '' || cur === sel.slice(1)) return sel;
+    return '#' + cur;
   }
   function _zwOffsetCbEstablisher(pSel, pHandle) {
     var t = _zwOffsetGcs(pSel, pHandle, 'transform');
@@ -26343,7 +26362,10 @@
         return Math.round(axis === 'left' ? r.x : r.y);
       }
     }
-    var opRect = _zwLayoutRectTrap(opWrap.__zwSelector || null, opWrap.__zwHandle || null);
+    // 刀k38390：opRect 身份拉真（_zwOffsetGcs 同病）——walk 返的 wrapper sel 出自
+    // 排除视图，rect 通道活语义（改名后旧 #id miss）→ 不拉真恒回退文档绝对值。
+    var _opSelRk = _zwOffsetRekey(opWrap.__zwSelector || null);
+    var opRect = _zwLayoutRectTrap(_opSelRk, opWrap.__zwHandle || null);
     if (!opRect) return axis === 'left' ? r.x : r.y;
     var opBorder = parseFloat(_zwOffsetGcs(opWrap.__zwSelector || null, opWrap.__zwHandle || null, axis === 'left' ? 'border-left-width' : 'border-top-width'));
     if (!isFinite(opBorder)) opBorder = 0;
