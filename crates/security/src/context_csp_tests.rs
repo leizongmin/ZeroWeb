@@ -89,11 +89,14 @@ fn check_script_multiple_policies_union_sh1_m2s1() {
     assert_eq!(v.effective_directive, "script-src-elem");
     assert_eq!(v.original_policy, "script-src 'unsafe-inline' 'self'");
     // 内联：政策 1 放行（unsafe-inline）、政策 2 阻止（default-src 'self' 无
-    // unsafe-inline/nonce）→ 阻止，effectiveDirective 落 default-src。
+    // unsafe-inline/nonce）→ 阻止。effectiveDirective 上报 "script-src-elem"
+    //（刀cspattr：CSP3 §6.4 script 元素检查的 effective directive 映射
+    // script-src-elem，default-src 仅作源回退——script-src-1_10 /
+    // default-src-inline-blocked corpus 断言 script-src-elem）。
     let v = ctx
         .check_script(None, None, None, true, false)
         .expect("second policy must block inline");
-    assert_eq!(v.effective_directive, "default-src");
+    assert_eq!(v.effective_directive, "script-src-elem");
     assert_eq!(v.original_policy, "default-src 'self'");
     // 同源外链两政策均放行。
     assert!(

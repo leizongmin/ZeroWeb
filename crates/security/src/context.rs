@@ -137,7 +137,13 @@ impl SecurityContext {
         parser_inserted: bool,
         creator_trusted: bool,
     ) -> Option<CspViolation> {
-        self.check_script_hashes(nonce, inline_hash.as_slice(), resolved_url, parser_inserted, creator_trusted)
+        self.check_script_hashes(
+            nonce,
+            inline_hash.as_slice(),
+            resolved_url,
+            parser_inserted,
+            creator_trusted,
+        )
     }
 
     /// 多 hash 候选变体（刀cspwild-hashalg）——语义同 [`Self::check_script`]，

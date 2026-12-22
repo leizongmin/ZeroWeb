@@ -600,7 +600,19 @@ impl ContentSecurityPolicy {
     /// 不同 script——单 sha256 入参使 sha384/sha512 放行面恒失配误拦）。
     /// 任一候选 × 任一算法命中即放行。
     pub fn is_inline_script_allowed_hashes(&self, nonce: Option<&str>, hashes: &[&str]) -> bool {
-        let directive = self.find_directive_index_or_default("script-src");
+        // 指令选取同 [`Self::is_script_element_allowed`] 元素面链（CSP3 §6.7.2.4
+        // should script element be blocked：script-src-elem 首取 → script-src →
+        // default-src；内联 script 也是 script 元素——script-src-elem 双指令语料
+        // script-src-elem-blocked-attr-allowed 断言 violatedDirective ===
+        // 'script-src-elem'）。刀cspattr 前仅取 script-src 车道：双指令政策
+        // `script-src-elem …; script-src …` 下 inline 面误走 script-src 判
+        // （elem-allowed-src-blocked 误拦 nonce=def inline ＝误派 SPV；
+        // elem-blocked 两页漏拦＝SPV 缺失页级 Timeout）。
+        // https://w3c.github.io/webappsec-csp/#should-block-script
+        let directive = self
+            .find_directive_index("script-src-elem")
+            .or_else(|| self.find_directive_index("script-src"))
+            .or_else(|| self.find_directive_index("default-src"));
 
         let Some(directive) = directive else {
             return true;
@@ -1122,14 +1134,14 @@ impl ContentSecurityPolicy {
     ///
     /// **元素面口径**（同 [`Self::effective_style_directive`]——script-blocked 族
     /// corpus 断言 `violatedDirective === "script-src-elem"`）：显式 script-src-elem /
-    /// script-src 均上报 "script-src-elem"（元素/内联加载面），仅 default-src 回退
-    /// 时上报 "default-src"。
+    /// script-src 均上报 "script-src-elem"（元素/内联加载面）。default-src 回退也
+    /// 上报 "script-src-elem"（刀cspattr：CSP3 §6.4 determine violation effective
+    /// directive——script 元素检查的 effective directive 映射 script-src-elem，
+    /// default-src 仅作源回退不改上报名；script-src-1_10 / default-src-inline-
+    /// blocked 语料断言 script-src-elem，corpus 无 script 面 default-src 上报判据）。
+    /// https://w3c.github.io/webappsec-csp/#effective-directive
     pub fn effective_script_directive(&self) -> &'static str {
-        if self.find_directive("script-src-elem").is_some() || self.find_directive("script-src").is_some() {
-            "script-src-elem"
-        } else {
-            "default-src"
-        }
+        "script-src-elem"
     }
 
     /// 获取 report-uri 指令值（CSP 违规报告地址）。

@@ -5816,6 +5816,49 @@ impl WebView {
                     }
                 }),
             );
+            // security-hardening M2-s7：script-src-attr 面——new Function 构造的处理器
+            // 内容 hash 经 is_script_attr_allowed 判定（unsafe-hashes 语义）；允许 →
+            // 走真实 Function（shim 处理器求值桥），阻止 → violation（script-src-attr）
+            // + EvalError。刀cspattr：注册点自 eval_wrap_active 块内迁出（旧形 eval
+            // 放行政策——`*` 经 is_eval_allowed 放行＝snapshot None——整块不执行，
+            // attr 门恒缺位：script-src-1_2 `script-src *;` handler 逃检＋无 SPV，
+            // probe-attr3 RAN:true SPVS:[] 定谳）。
+            let attr_ctx = self.security_context.clone();
+            sandbox.register_callback(
+                "__zwCspAttrAllowed",
+                Box::new(move |args: &[String]| -> String {
+                    let code = args.first().map(String::as_str).unwrap_or("");
+                    match attr_ctx.check_script_attr(code) {
+                        None => "1".to_string(),
+                        Some(violation) => {
+                            // 刀rpcsp-attr：违规打包回传 shim 即派——旧入队
+                            // pending_csp_connect_violations 形两处断链：①该队列只在
+                            // page_scripts_initialized 轮尾一次排水，attr 编译发生在
+                            // 事件后置轮（img error → handler 编译）永不排水＝刀
+                            // rpcsp-cs 同形；②队目无 target（target_tag 空/selector
+                            // None），语料断言 violation.target 站元素。'0\x1f' 前缀
+                            // 打包 directive/policy/blockedURI/sample，shim 检查点解包
+                            // 即派（非 '1' 判定形各检查点照旧阻断，零变化）。sample =
+                            // policy 含 'report-sample' → handler 前按 CSP3
+                            // §create-violation-for-inline-script 取 40 字符，否则空串
+                            //（script-sample no-opt-in 断言面）。
+                            let wants_sample = violation
+                                .original_policy
+                                .split_whitespace()
+                                .any(|t| t.trim_end_matches(';') == "'report-sample'");
+                            let sample = if wants_sample {
+                                code.chars().take(40).collect::<String>()
+                            } else {
+                                String::new()
+                            };
+                            format!(
+                                "0\x1f{}\x1f{}\x1f{}\x1f{}",
+                                violation.effective_directive, violation.original_policy, violation.blocked_uri, sample
+                            )
+                        }
+                    }
+                }),
+            );
             // s250：__zw_compile_inline_module（动态内联 module prepare）——shim 动态
             // 插入 type=module 内联脚本（s109 FIXME 收口）按静态面同链编译：属性校验
             //（s105）→ 静态 import 收集（s107 带属性）→ 依赖图递归（is_dep=true，s103
@@ -6109,7 +6152,10 @@ impl WebView {
                 // root-absolute（页相对解析使检查 URL 路径翻倍）；页相对外链 src
                 // 原样（真 attr 形已按文档基正确）。
                 let inlined_src = info.and_then(|i| i.inlined_src.as_deref()).map(|src| {
-                    if src.contains("://") || src.starts_with('/') {
+                    // data: src 豁免同上方 k269 S11 形（刀cspattr：s261 归一漏
+                    // data: 面——`/`+ 前缀把 data: src join 成同源路径 URL，
+                    // `script-src 'self'` 恰匹配＝script-src-1_10 data: 脚本逃检）。
+                    if src.contains("://") || src.starts_with('/') || src.starts_with("data:") {
                         src.to_string()
                     } else {
                         format!("/{src}")
@@ -6955,49 +7001,6 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                 // 安装——包装在位会退化页面直接 eval 语义，WPT Range 框架
                 // strict 闭包 eval 域）。
                 let _ = sandbox.execute("globalThis.__zwInstallEvalGate&&globalThis.__zwInstallEvalGate();");
-                // security-hardening M2-s7：script-src-attr 面——new Function 构造的处理器
-                // 内容 hash 经 is_script_attr_allowed 判定（unsafe-hashes 语义）；允许 →
-                // 走真实 Function（shim 处理器求值桥），阻止 → violation（script-src-attr）
-                // + EvalError。
-                let attr_ctx = self.security_context.clone();
-                sandbox.register_callback(
-                    "__zwCspAttrAllowed",
-                    Box::new(move |args: &[String]| -> String {
-                        let code = args.first().map(String::as_str).unwrap_or("");
-                        match attr_ctx.check_script_attr(code) {
-                            None => "1".to_string(),
-                            Some(violation) => {
-                                // 刀rpcsp-attr：违规打包回传 shim 即派——旧入队
-                                // pending_csp_connect_violations 形两处断链：①该队列只在
-                                // page_scripts_initialized 轮尾一次排水，attr 编译发生在
-                                // 事件后置轮（img error → handler 编译）永不排水＝刀
-                                // rpcsp-cs 同形；②队目无 target（target_tag 空/selector
-                                // None），语料断言 violation.target 站元素。'0\x1f' 前缀
-                                // 打包 directive/policy/blockedURI/sample，shim 检查点解包
-                                // 即派（非 '1' 判定形各检查点照旧阻断，零变化）。sample =
-                                // policy 含 'report-sample' → handler 前按 CSP3
-                                // §create-violation-for-inline-script 取 40 字符，否则空串
-                                //（script-sample no-opt-in 断言面）。
-                                let wants_sample = violation
-                                    .original_policy
-                                    .split_whitespace()
-                                    .any(|t| t.trim_end_matches(';') == "'report-sample'");
-                                let sample = if wants_sample {
-                                    code.chars().take(40).collect::<String>()
-                                } else {
-                                    String::new()
-                                };
-                                format!(
-                                    "0\x1f{}\x1f{}\x1f{}\x1f{}",
-                                    violation.effective_directive,
-                                    violation.original_policy,
-                                    violation.blocked_uri,
-                                    sample
-                                )
-                            }
-                        }
-                    }),
-                );
             } else {
                 // 刀㉙返修：eval 门决策回调非阻塞复位——SHIMW 门持久读本回调，
                 // 前一 eval-blocked 脚本注册的 '1' 桩不复位会跨脚本/跨导航泄漏
