@@ -1625,10 +1625,22 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // 缺名＝通用臂不达（CT 跳终值/CA 恒 underlying，row-gap 页 124F）。
         // <https://drafts.csswg.org/css-align-3/#row-gap-property>
         | "row-gap"
+        // 刀 k38388 slice-3（wptfyi-css，2026-12-22）：radius 四长手自 LP 通用
+        // 臂拆出——单 token px↔% 跨型对产 px 先序恒混合 calc 形（css-backgrounds-3
+        // §3.6 <length-percentage [0,∞]>；语料 border-radius 页锚 at(0)
+        // 'calc(10px + 0%)' 零 % 项保留、at(-0.3) 'calc(13px + -30%)' 负 % 项
+        // 加号形——[`render_lp_terms`] 负 % 减号形/零项短路不匹配本域，text-indent
+        // % 先序亦镜像）；同型/两 token 对 fallback 委托 [`interpolate_lp_token_strict`]
+        // 原路（纯 px 形/两值形既有绿面零扰动）。
+        // <https://drafts.csswg.org/css-backgrounds-3/#border-radius-properties>
         | "border-top-left-radius"
         | "border-top-right-radius"
         | "border-bottom-left-radius"
-        | "border-bottom-right-radius"
+        | "border-bottom-right-radius" => match interpolate_border_radius_lp(from, to, t) {
+            Some(v) => v,
+            None => interpolate_lp_token_strict(from, to, t)
+                .unwrap_or_else(|| if t >= 0.5 { to.to_string() } else { from.to_string() }),
+        },
         // 刀 k38349（wptfyi-css，2026-12-19）：border-width 四长手 LP 臂——
         // strict 同批（consult/tick 委托本臂；负外推产物 apply 写臂钳 0）。
         // https://drafts.csswg.org/css-backgrounds-3/#border-width
@@ -5060,6 +5072,59 @@ fn interpolate_text_indent_lp(from: &str, to: &str, t: f64) -> Option<String> {
     })
 }
 
+/// 刀 k38388 slice-3（wptfyi-css，2026-12-22）：border-*-radius 四长手 LP
+/// 插值——仅接管「两端均为单 token 且一侧纯 px 一侧纯 %」的跨型对，产 px
+/// 先序恒混合 calc 形 `calc(Npx + M%)`（css-backgrounds-3 §3.6
+/// <length-percentage [0,∞]>；语料 border-radius 页锚 at(0) 'calc(10px + 0%)'
+/// 零 % 项保留、at(-0.3) 'calc(13px + -30%)' 负 % 项加号形、at(1.5)
+/// 'calc(-5px + 150%)' 负 px 项裸数形——css-values-4 §10.5 本域 canonical 与
+/// [`render_lp_terms`] 负 % 减号形/零项短路形不同）。同型（px↔px/%↔%）、
+/// calc 端点、两 token 对一律 None → 调用方 fallback [`interpolate_lp_token_strict`]
+/// 原路（既有绿面零扰动）。写达端 px/% 负外推产物由 apply 写臂钳 0
+///（[0,∞] 值域，k38349 border-width 同批先例）。
+/// <https://drafts.csswg.org/css-backgrounds-3/#border-radius-properties>
+fn interpolate_border_radius_lp(from: &str, to: &str, t: f64) -> Option<String> {
+    let fp = split_top_ws(from);
+    let tp = split_top_ws(to);
+    if fp.len() != 1 || tp.len() != 1 {
+        return None;
+    }
+    let (fpx, fpc) = parse_lp_terms(fp[0])?;
+    let (tpx, tpc) = parse_lp_terms(tp[0])?;
+    if !fpx.is_finite() || !tpx.is_finite() || !fpc.is_finite() || !tpc.is_finite() {
+        return None;
+    }
+    // 跨型判定：一侧纯 px（% 系数 0 且 px 非零）另一侧纯 %（镜像同判）。零值
+    // 端点（'0'/'0%'）两侧系数全零不入（留原臂纯域串化）。
+    let crossing = (fpc == 0.0 && fpx != 0.0 && tpx == 0.0 && tpc != 0.0)
+        || (fpx == 0.0 && fpc != 0.0 && tpc == 0.0 && tpx != 0.0);
+    if !crossing {
+        return None;
+    }
+    // 完成态端点（eased 精确 1.0——createEasing(1) bezier y(0.5)=1.0）：完成
+    // 后样式=keyframe to 端点原值不经 blend 串化（css-animations-1
+    // §animations——语料组7 at(1) 期望 '100%' 裸形 vs blend(1) 恒 calc 混合
+    // 形；transition_registry 求值端 eased==1.0 跳施值同语义镜像）。t==0 不
+    // echo——at(0) 期望 'calc(10px + 0%)' blend 形（active-phase 早期）。
+    if t == 1.0 {
+        return Some(to.to_string());
+    }
+    let px = lerp(fpx, tpx, t);
+    let pct = lerp(fpc, tpc, t);
+    Some(format!("calc({}px + {}%)", js_trim_num(px), js_trim_num(pct)))
+}
+
+/// 刀 k38388 slice-3：radius 写臂端点解析（[`parse_lp_anim_value`] 受理 +
+/// [0,∞] 负值钳 0；Calc 混合形不解析钳位挂账 FIXME——计算值负号依赖百分比
+/// 解析环境，gCS 层保形）。
+fn parse_radius_anim_value(value: &str) -> Option<LengthValue> {
+    match parse_lp_anim_value(value) {
+        Some(LengthValue::Px(n)) => Some(LengthValue::Px(n.max(0.0))),
+        Some(LengthValue::Percentage(n)) => Some(LengthValue::Percentage(n.max(0.0))),
+        other => other,
+    }
+}
+
 /// 刀 STRETCH-FUNC（css-sizing-4 §funcdef-width-stretch）：stretch() 内参
 /// 解析——`stretch( <length-percentage [0,∞]> )` 外壳剥除后内参走
 /// [`parse_lp_terms`] 双 term 分解（'100px'/'20%'/两 term calc 形）；空内参
@@ -8181,41 +8246,31 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         // transform-origin/box-shadow 委托 style-system apply_advanced（双 LP 槽 /
         // [`parse_box_shadow_list`] 全槽映射同文法单点）；text-decoration-color
         // 写色槽（rgb()/rgba() 产形经 parse_color，同 color 臂形）。
+        // 刀 k38388 slice-3（wptfyi-css，2026-12-22）：写臂扩 parse_lp_anim_value
+        //（Px|Percentage|Calc 槽，inset 臂 k268 同款 gate）——LP 通用臂产 calc
+        // 混合串此前 parse_len_pct_val 失败槽位不动（tick 产物静默丢弃＝CT/CA
+        // 跨型键全 t 红主因）；负外推产物钳 0（css-backgrounds-3 §3.6
+        // <length-percentage [0,∞]>，border-width k38349 同款写臂钳法；Calc
+        // 混合形不解析钳位挂账 FIXME）。
         // https://drafts.csswg.org/css-backgrounds-3/#border-radius
         "border-top-left-radius" => {
-            if let Some((v, u)) = parse_len_pct_val(value) {
-                style.border_top_left_radius = if u == "%" {
-                    LengthValue::Percentage(v)
-                } else {
-                    LengthValue::Px(v)
-                };
+            if let Some(v) = parse_radius_anim_value(value) {
+                style.border_top_left_radius = v;
             }
         }
         "border-top-right-radius" => {
-            if let Some((v, u)) = parse_len_pct_val(value) {
-                style.border_top_right_radius = if u == "%" {
-                    LengthValue::Percentage(v)
-                } else {
-                    LengthValue::Px(v)
-                };
+            if let Some(v) = parse_radius_anim_value(value) {
+                style.border_top_right_radius = v;
             }
         }
         "border-bottom-right-radius" => {
-            if let Some((v, u)) = parse_len_pct_val(value) {
-                style.border_bottom_right_radius = if u == "%" {
-                    LengthValue::Percentage(v)
-                } else {
-                    LengthValue::Px(v)
-                };
+            if let Some(v) = parse_radius_anim_value(value) {
+                style.border_bottom_right_radius = v;
             }
         }
         "border-bottom-left-radius" => {
-            if let Some((v, u)) = parse_len_pct_val(value) {
-                style.border_bottom_left_radius = if u == "%" {
-                    LengthValue::Percentage(v)
-                } else {
-                    LengthValue::Px(v)
-                };
+            if let Some(v) = parse_radius_anim_value(value) {
+                style.border_bottom_left_radius = v;
             }
         }
         // https://drafts.csswg.org/css-multicol-1/#cg
@@ -15326,6 +15381,38 @@ mod tests {
             interpolate_text_indent_lp("calc(0% + 0px)", "100px", 0.0),
             Some("calc(0% + 0px)".to_string())
         );
+    }
+
+    /// 刀 k38388 slice-3 钉（wptfyi-css）：border-*-radius LP 跨型对——px 先序
+    /// 恒混合 calc 形（`calc(Npx + M%)`，零 % 项保留、负 % 项加号形、负 px 项
+    /// 裸数形）、eased==1.0 完成态 echo to 裸形（at(1) 期望 '100%'）、同型对/
+    /// 两 token 对 None 委托 fallback（css-backgrounds-3 §3.6 语料锚形）。
+    #[test]
+    fn test_k38388_radius_lp_cross_type_forms() {
+        assert_eq!(
+            interpolate_border_radius_lp("10px", "100%", 0.3),
+            Some("calc(7px + 30%)".to_string())
+        );
+        assert_eq!(
+            interpolate_border_radius_lp("10px", "100%", 0.0),
+            Some("calc(10px + 0%)".to_string())
+        );
+        assert_eq!(
+            interpolate_border_radius_lp("10px", "100%", -0.3),
+            Some("calc(13px + -30%)".to_string())
+        );
+        assert_eq!(
+            interpolate_border_radius_lp("10px", "100%", 1.5),
+            Some("calc(-5px + 150%)".to_string())
+        );
+        assert_eq!(
+            interpolate_border_radius_lp("10px", "100%", 1.0),
+            Some("100%".to_string())
+        );
+        // 同型对与两 token 对不入（fallback interpolate_lp_token_strict 原路）。
+        assert_eq!(interpolate_border_radius_lp("20px", "10px", 0.5), None);
+        assert_eq!(interpolate_border_radius_lp("20px", "10px 30px", 0.5), None);
+        assert_eq!(interpolate_border_radius_lp("0px", "0%", 0.5), None);
     }
 
     /// 刀 k265b 集成钉（wptfyi-css）：`--` composite 族全链——ANIMCOMP `--` 准入

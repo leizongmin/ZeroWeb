@@ -1122,10 +1122,16 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         // k166 已在（下方 border 簇区，四边聚合＋CSSOM 最短形）——本刀补齐的是
         // strict/lenient 插值臂＋apply 写臂（k166 读臂缺席论勘形有误，重复臂已
         // 摘除；死简写三通道登记端点/合成读出同串化器，格式一致由构造保证）。
-        "border-top-left-radius" => length(&style.border_top_left_radius),
-        "border-top-right-radius" => length(&style.border_top_right_radius),
-        "border-bottom-right-radius" => length(&style.border_bottom_right_radius),
-        "border-bottom-left-radius" => length(&style.border_bottom_left_radius),
+        // 刀 k38388 slice-3（wptfyi-css，2026-12-22）：radius 四长手读点走
+        // 域内串化——动画跨型产物 Calc 混合形输出 px 先序 `calc(Npx + M%)`
+        // （css-backgrounds-3 §3.6 computed；语料页锚 at(0) 'calc(10px + 0%)'
+        // 零 % 项保留、at(-0.3) 'calc(13px + -30%)' 负 % 项加号形；length 族
+        // [`calc_computed_to_css`] % 先序/零项丢弃 canonical 与本域镜像不同，
+        // 仅本四读点使用）。纯值槽（Px/Percentage）零扰动原路。
+        "border-top-left-radius" => radius_len_to_css(&style.border_top_left_radius, font_size_px),
+        "border-top-right-radius" => radius_len_to_css(&style.border_top_right_radius, font_size_px),
+        "border-bottom-right-radius" => radius_len_to_css(&style.border_bottom_right_radius, font_size_px),
+        "border-bottom-left-radius" => radius_len_to_css(&style.border_bottom_left_radius, font_size_px),
         // ── 刀 CS-1（css-borders-4 §corner-shaping）：corner 族 computed 串化 ──
         // shape 全折叠 superellipse 数值形（round=se(1)/scoop=se(-1)/bevel=se(0)/
         // squircle=se(2)/square=se(infinity)/notch=se(-infinity)——语料
@@ -3526,6 +3532,49 @@ fn position_len_to_css(lv: &LengthValue, font_size_px: f64) -> String {
             if pct_sum == 0.0 && terms.iter().any(|t| matches!(t, CompTerm::Px(_))) {
                 let px_terms: Vec<CompTerm> = terms.into_iter().filter(|t| matches!(t, CompTerm::Px(_))).collect();
                 return format_calc_terms_impl(&px_terms, false);
+            }
+        }
+    }
+    length_to_css(lv, font_size_px)
+}
+
+/// 刀 k38388 slice-3：border-*-radius 域内长度串化——Calc 混合形项化提取
+/// px/% 双系数后输出 px 先序 `calc(Npx + M%)` 形（css-backgrounds-3 §3.6
+/// computed；语料 border-radius 页锚 at(0) 'calc(10px + 0%)' 零 % 项保留、
+/// at(-0.3) 'calc(13px + -30%)' 负 % 项加号形——[`calc_computed_to_css`]
+/// length 族 % 先序/零项丢弃 canonical 与本域镜像不同）。非 Calc 槽/项化
+/// 失败原路 [`length_to_css`]（静态纯值零扰动）。
+fn radius_len_to_css(lv: &LengthValue, font_size_px: f64) -> String {
+    if let LengthValue::Calc(expr) = lv {
+        let (gcs_vw, gcs_vh) = super::computed_style_cache::gcs_viewport_dims();
+        let ctx = CalcContext {
+            font_size: Some(font_size_px),
+            root_font_size: Some(16.0),
+            viewport_width: Some(gcs_vw),
+            viewport_height: Some(gcs_vh),
+            x_height: Some(font_size_px * 0.8),
+            ch_width: Some(font_size_px),
+            sibling_ordinal: None,
+            sibling_count: None,
+            ..Default::default()
+        };
+        if let Some(terms) = calc_terms(expr, &ctx) {
+            let px: f64 = terms
+                .iter()
+                .filter_map(|t| match *t {
+                    CompTerm::Px(v) => Some(v),
+                    _ => None,
+                })
+                .sum();
+            let pct: f64 = terms
+                .iter()
+                .filter_map(|t| match *t {
+                    CompTerm::Pct(v) => Some(v),
+                    _ => None,
+                })
+                .sum();
+            if terms.iter().all(|t| matches!(t, CompTerm::Px(_) | CompTerm::Pct(_))) {
+                return format!("calc({}px + {}%)", format_num(px, ""), format_num(pct, ""));
             }
         }
     }
