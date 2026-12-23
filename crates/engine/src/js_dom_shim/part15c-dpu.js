@@ -149,6 +149,19 @@
   function _dpuEnsureCollected() {
     var doc = globalThis.document;
     if (!doc) return null;
+    // 快速路径：无任何 <template> 元素时不存在可应用的 declarative partial
+    // updates 模板，跳过全树 DFS/stamp（现代大页每 script 边界 O(n) walk 的
+    // DOM 代理访问是脚本执行前的固定成本；有模板才走完整收集）。
+    var templates = null;
+    try {
+      templates = (typeof doc.getElementsByTagName === 'function') ? doc.getElementsByTagName('template') : null;
+    } catch (_eDpuTpl) {
+      templates = null;
+    }
+    if (templates && templates.length === 0) {
+      _state = { collected: true, list: [] };
+      return _state;
+    }
     var counter = 0;
     var list = [];
     _state = { collected: true, list: list };

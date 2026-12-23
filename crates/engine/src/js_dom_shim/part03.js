@@ -32143,6 +32143,19 @@
   function _zwDetailsCollect4100(root) {
     var out = [];
     try {
+      // 文档根快速路径：直接走宿主 tag 查询，避免整树递归 childNodes 走查
+      //（现代大页每个导航 url_changed 快照都要收集 details，O(n) 代理访问很重）。
+      var doc4100 = (typeof document !== 'undefined') ? document : null;
+      if (doc4100 && (root === doc4100 || root === doc4100.documentElement)
+          && typeof doc4100.getElementsByTagName === 'function') {
+        var details4100 = doc4100.getElementsByTagName('details');
+        if (details4100) {
+          for (var di4100 = 0; di4100 < details4100.length; di4100++) {
+            if (details4100[di4100]) out.push(details4100[di4100]);
+          }
+          return out;
+        }
+      }
       (function walk(n) {
         if (!n || typeof n !== 'object') return;
         var nt = 0;

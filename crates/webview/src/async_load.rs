@@ -953,7 +953,10 @@ impl AsyncPageLoad {
         let gate = if font_use_gate_enabled() {
             self.html.as_ref().map(|html| FontUseGate {
                 family_dimension: !zero_engine::html_has_dynamic_font_sources(html),
-                used: zero_engine::extract_used_font_families(&css),
+                used: zero_engine::extract_used_font_families_in_context(
+                    &css,
+                    &zero_css_parser::media_query::MediaContext::new(1280.0, 800.0),
+                ),
                 page_text: zero_engine::extract_html_text(html),
             })
         } else {

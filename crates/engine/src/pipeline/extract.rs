@@ -1613,69 +1613,131 @@ fn value_references_var(value: &str) -> bool {
 /// var() 在 computed value 阶段替换、静态提取解析不到最终族名，且 `parse_font_family`
 /// 对含 `(` 的值整声明拒绝——连逗号列表中的合法兄弟族名也会丢，必须在解析前检测。
 pub fn extract_used_font_families(css: &str) -> UsedFontFamilies {
+    extract_used_font_families_in_context(css, &zero_css_parser::media_query::MediaContext::new(1280.0, 800.0))
+}
+
+/// 带视口媒体上下文的 [`extract_used_font_families`]：非匹配 `@media` 块不收集；
+/// 同一选择器列表内后声明（或更高 `!important` 优先）的 font-family/font 简写
+/// 覆盖先前声明，被覆盖的族名不计入使用侧（避免被 media/级联覆盖的回退字体触发抓取）。
+pub fn extract_used_font_families_in_context(
+    css: &str,
+    media_ctx: &zero_css_parser::media_query::MediaContext,
+) -> UsedFontFamilies {
     use zero_css_parser::ast::{AtRuleBody, Rule};
 
-    fn push_family_value(value: &str, out: &mut HashSet<String>) {
+    fn push_family_value(value: &str, out: &mut Vec<String>) {
         for entry in zero_style_system::parse_font_family(value) {
             let name = zero_style_system::font_family_unquote(&entry)
                 .trim()
                 .to_ascii_lowercase();
-            if !name.is_empty() {
-                out.insert(name);
+            if !name.is_empty() && !out.contains(&name) {
+                out.push(name);
             }
         }
     }
 
-    fn collect_declarations(declarations: &[zero_css_parser::ast::Declaration], out: &mut UsedFontFamilies) {
+    fn declaration_families(declaration: &zero_css_parser::ast::Declaration) -> Option<Vec<String>> {
+        let prop = declaration.property.trim();
+        let is_family = prop.eq_ignore_ascii_case("font-family");
+        let is_shorthand = prop.eq_ignore_ascii_case("font");
+        if !is_family && !is_shorthand {
+            return None;
+        }
+        let mut families = Vec::new();
+        if is_family {
+            push_family_value(&declaration.value, &mut families);
+        } else {
+            // `font` 简写第五位即 font-family；展开复用 style-system 单源实现。
+            for (expanded_prop, expanded_value, _, _) in zero_style_system::expand_shorthands(&[(
+                prop.to_string(),
+                declaration.value.clone(),
+                declaration.important,
+                (0, 0, 0),
+            )]) {
+                if expanded_prop == "font-family" {
+                    push_family_value(&expanded_value, &mut families);
+                }
+            }
+        }
+        Some(families)
+    }
+
+    struct FontDeclaration {
+        selector: String,
+        families: Vec<String>,
+        important: bool,
+    }
+
+    fn collect_keyframe_declarations(declarations: &[zero_css_parser::ast::Declaration], out: &mut UsedFontFamilies) {
         for decl in declarations {
-            let prop = decl.property.trim();
-            let is_family = prop.eq_ignore_ascii_case("font-family");
-            let is_shorthand = prop.eq_ignore_ascii_case("font");
-            if !is_family && !is_shorthand {
+            if declaration_families(decl).is_none() {
                 continue;
             }
-            // var() 间接引用静态不可解析——该声明视为「可能引用任何已声明族」。
             if value_references_var(&decl.value) {
                 out.unresolvable_reference = true;
                 continue;
             }
-            if is_family {
-                push_family_value(&decl.value, &mut out.families);
-            } else {
-                // `font` 简写第五位即 font-family；展开复用 style-system 单源实现。
-                for (expanded_prop, expanded_value, _, _) in zero_style_system::expand_shorthands(&[(
-                    prop.to_string(),
-                    decl.value.clone(),
-                    decl.important,
-                    (0, 0, 0),
-                )]) {
-                    if expanded_prop == "font-family" {
-                        push_family_value(&expanded_value, &mut out.families);
-                    }
+            if let Some(families) = declaration_families(decl) {
+                for family in families {
+                    out.families.insert(family);
                 }
             }
         }
     }
 
-    fn walk(rules: &[Rule], out: &mut UsedFontFamilies) {
+    fn walk(
+        rules: &[Rule],
+        media_ctx: &zero_css_parser::media_query::MediaContext,
+        out: &mut UsedFontFamilies,
+        declarations: &mut Vec<FontDeclaration>,
+    ) {
         for rule in rules {
             match rule {
-                Rule::Style(style) => collect_declarations(&style.declarations, out),
+                Rule::Style(style) => {
+                    let selector = format!("{:?}", style.selectors);
+                    for decl in &style.declarations {
+                        let Some(families) = declaration_families(decl) else {
+                            continue;
+                        };
+                        let families = if value_references_var(&decl.value) {
+                            out.unresolvable_reference = true;
+                            Vec::new()
+                        } else {
+                            families
+                        };
+                        declarations.push(FontDeclaration {
+                            selector: selector.clone(),
+                            families,
+                            important: decl.important,
+                        });
+                    }
+                }
                 Rule::Keyframes(keyframes) => {
                     for block in &keyframes.keyframes {
-                        collect_declarations(&block.declarations, out);
+                        collect_keyframe_declarations(&block.declarations, out);
                     }
                 }
-                // 条件块不求值全展开（保守过近似）；@font-face 自身的 font-family 是
-                // 声明名，不属于「使用」。
                 Rule::At(at_rule) => {
                     if let AtRuleBody::Block(inner) = &at_rule.body {
-                        walk(inner, out);
+                        if at_rule.name.eq_ignore_ascii_case("media") {
+                            let Some(queries) = zero_css_parser::media_query::parse_media_query(&at_rule.prelude)
+                            else {
+                                continue;
+                            };
+                            if queries
+                                .iter()
+                                .any(|query| zero_css_parser::media_query::evaluate_media_query(query, media_ctx))
+                            {
+                                walk(inner, media_ctx, out, declarations);
+                            }
+                        } else {
+                            walk(inner, media_ctx, out, declarations);
+                        }
                     }
                 }
-                Rule::Layer(layer) => walk(&layer.rules, out),
-                Rule::Supports(supports) => walk(&supports.rules, out),
-                Rule::Container(container) => walk(&container.rules, out),
+                Rule::Layer(layer) => walk(&layer.rules, media_ctx, out, declarations),
+                Rule::Supports(supports) => walk(&supports.rules, media_ctx, out, declarations),
+                Rule::Container(container) => walk(&container.rules, media_ctx, out, declarations),
                 _ => {}
             }
         }
@@ -1683,7 +1745,27 @@ pub fn extract_used_font_families(css: &str) -> UsedFontFamilies {
 
     let stylesheet = zero_css_parser::Parser::parse_stylesheet(css);
     let mut out = UsedFontFamilies::default();
-    walk(&stylesheet.rules, &mut out);
+    let mut declarations = Vec::new();
+    walk(&stylesheet.rules, media_ctx, &mut out, &mut declarations);
+
+    // 同选择器列表级联覆盖（单选择器精确匹配近似）：逆序应用，important 胜普通，
+    // 同重要性后声明胜。仅用于使用侧过近似的收紧；跨不同选择器的依赖仍全部保留。
+    let mut seen_selector: HashSet<String> = HashSet::new();
+    let mut important_seen: HashSet<String> = HashSet::new();
+    for declaration in declarations.into_iter().rev() {
+        if seen_selector.contains(&declaration.selector)
+            && (important_seen.contains(&declaration.selector) || !declaration.important)
+        {
+            continue;
+        }
+        seen_selector.insert(declaration.selector.clone());
+        if declaration.important {
+            important_seen.insert(declaration.selector);
+        }
+        for family in declaration.families {
+            out.families.insert(family);
+        }
+    }
     out
 }
 
@@ -1959,11 +2041,12 @@ pub fn extract_html_style_text(html: &str) -> String {
         // [`extract_html_css_image_urls`] 逐块 EOF 边界，见其文档。
         out.push_str("\n/* ) */\n");
     }
-    for attr in &inline_attrs {
+    for (index, attr) in inline_attrs.iter().enumerate() {
         // 使用即取字体门禁（extract_used_font_families）按样式表语法解析该文本——声明必须
         // 位于规则块内，故属性值包一层中性选择器块（对 url() 文本扫描无影响；逐属性独立
-        // 块还隔离了单个属性内不配对花括号的跨属性吞噬）。
-        out.push_str("zw-inline{");
+        // 块还隔离了单个属性内不配对花括号的跨属性吞噬）。选择器按属性序号唯一化，
+        // 避免级联覆盖判定把不同元素的 inline 字体声明误当同一选择器互相覆盖。
+        out.push_str(&format!("zw-inline-{index}{{"));
         out.push_str(attr);
         out.push_str("}\n");
     }

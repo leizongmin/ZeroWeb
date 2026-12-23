@@ -6904,8 +6904,33 @@ mod font_face_extract_tests {
         );
     }
 
-    /// extract_used_font_families：条件块（@media/@supports/@layer/@container）不求值全部
-    /// 展开——门禁侧输入取保守过近似，条件不成立的声明也计入「可能被使用」。
+    /// extract_used_font_families_in_context：非匹配 @media 不计入；同选择器后声明
+    /// （同重要性或更高 !important）覆盖先前 font-family 声明。
+    #[test]
+    fn extract_used_font_families_media_and_cascade_override() {
+        let css = r#"
+            html,body { font-family: PingFang SC, HarmonyOS_Regular, sans-serif !important; }
+            @media (max-resolution: 1dppx) {
+                html,body { font-family: -apple-system, Microsoft YaHei, sans-serif !important; }
+            }
+            @media (max-width: 100px) { .narrow { font-family: NarrowFont; } }
+            .keep { font-family: KeepFont; }
+        "#;
+        let ctx = zero_css_parser::media_query::MediaContext::new(1280.0, 800.0);
+        let used = extract_used_font_families_in_context(css, &ctx);
+        assert!(used.may_reference("microsoft yahei"), "{used:?}");
+        assert!(
+            !used.may_reference("harmonyos_regular"),
+            "被同级 !important 覆盖的族不应计入: {used:?}"
+        );
+        assert!(
+            !used.may_reference("narrowfont"),
+            "未匹配 @media 的声明不应计入: {used:?}"
+        );
+        assert!(used.may_reference("keepfont"));
+    }
+
+    /// extract_used_font_families：条件块（@supports/@layer/@container）保守展开。
     #[test]
     fn extract_used_font_families_walks_conditional_blocks_unconditionally() {
         let css = r#"
