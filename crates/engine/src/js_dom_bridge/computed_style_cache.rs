@@ -2050,11 +2050,13 @@ fn ensure_handle_view_slot_from(
             // OPTIMIZATION：同基座/同 CSS 源的链式追加且仅含样式相关 mutation 时，复用
             // 上一代 styles 做变更子树级联，避免每次 gBCR/gCS 新代都全文档重算（bilibili
             // 单次全量约 150–300ms）。结构/shadow/样式表脏仍走全量兜底。
-            if chained && !runner_showing_active && scopes.is_empty() {
-                if let Some(changed) = incremental_changes.take() {
-                    super::computed_style::compute_styles_for_doc_incremental(&doc, &sheets, &changed, &mut styles);
-                    incremental_done = true;
-                }
+            if chained
+                && !runner_showing_active
+                && scopes.is_empty()
+                && let Some(changed) = incremental_changes.take()
+            {
+                super::computed_style::compute_styles_for_doc_incremental(&doc, &sheets, &changed, &mut styles);
+                incremental_done = true;
             }
             if !incremental_done {
                 let (new_styles, new_sheets, new_scopes) =
