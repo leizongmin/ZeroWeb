@@ -232,3 +232,65 @@ pub(crate) fn route_cookiestore_cookie_helper_py(
     headers.push(("content-length".into(), body.len().to_string()));
     Some(Ok(cookies_json_response(req, 200, headers, &body)))
 }
+
+/// `cookies/resources/cookie.py` 臂——`httpCookieTest` 置位通道（上游 1:1；随
+/// wptfyi-network DC-2 iframe 漏斗刀入册，摘除前账见模块头注记）。`?set=<json>`：
+/// JSON string 或 array → 每条一枚 `Set-Cookie` 头（raw 管道无属性改写）；
+/// `?location=<url>`：追加 `Location` 返 302 体 `{"redirect": true}`；两臂可并存
+/// （Set-Cookie 头先于 Location——上游 append 序）；缺省 200 体
+/// `{"success": true}`。底座头 `setNoCacheAndCORSHeaders`＝
+/// [`cookies_cors_json_headers`] 1:1。query 解析＝wptserve `parse_qsl` 语义：
+/// raw 串先按 `&`/`;` 分对（docstring 注明的分号分裂面）、`+`→空格、再逐值
+/// percent 解码；语料侧 helper 经 encodeURIComponent+JSON.stringify 全转义，
+/// 两序对合法值等价，按上游序取。json.loads 失败＝非字符串/数组元素同判——
+/// 上游 500 形走 Err 网络错误腿（调用方 catch 臂可见，不静默缺头）。
+/// https://github.com/web-platform-tests/wpt/blob/315976933870/cookies/resources/cookie.py
+pub(crate) fn route_cookies_cookie_py(
+    _ctx: &PyEndpointCtx,
+    _clean: &str,
+    path_part: &str,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
+    let query = path_part.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let query = query.split('#').next().unwrap_or(query);
+    let mut set_value: Option<String> = None;
+    let mut location_value: Option<String> = None;
+    for pair in query.split(['&', ';']) {
+        let (key, raw) = pair.split_once('=').unwrap_or((pair, ""));
+        let value = percent_encoding::percent_decode_str(&raw.replace('+', " "))
+            .decode_utf8_lossy()
+            .to_string();
+        match key {
+            "set" => set_value = Some(value),
+            "location" => location_value = Some(value),
+            _ => {}
+        }
+    }
+    let mut headers = cookies_cors_json_headers(req);
+    if let Some(set_param) = set_value {
+        let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&set_param) else {
+            return Some(Err("cookie.py: set param is not valid JSON".into()));
+        };
+        let mut cookies: Vec<String> = Vec::new();
+        match parsed {
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    let Some(cookie) = item.as_str() else {
+                        return Some(Err("cookie.py: set array contains non-string item".into()));
+                    };
+                    cookies.push(cookie.to_string());
+                }
+            }
+            serde_json::Value::String(single) => cookies.push(single),
+            _ => return Some(Err("cookie.py: set param is not a JSON string or array".into())),
+        }
+        for cookie in cookies {
+            headers.push(("Set-Cookie".into(), cookie));
+        }
+    }
+    if let Some(location) = location_value {
+        headers.push(("Location".into(), location));
+        return Some(Ok(cookies_json_response(req, 302, headers, "{\"redirect\": true}")));
+    }
+    Some(Ok(cookies_json_response(req, 200, headers, "{\"success\": true}")))
+}

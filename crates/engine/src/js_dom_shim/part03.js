@@ -45800,8 +45800,24 @@ return e;
         var _rsK463 = this.__zwRsK463;
         return (_rsK463 === 'loading' || _rsK463 === 'interactive') ? _rsK463 : 'complete';
       },
-      get cookie() { return ''; },
-      set cookie(_v) { /* cookie-averse：setter 无效果 */ },
+      // 刀ckfunnel（wptfyi-network DC-2 cookies iframe 漏斗刀，2026-12-23）：帧活
+      // 文档（__zwLiveCookieDoc 标记——part05 _zwMakeIframeDoc 盖）走真 jar 读写面
+      //（part06 globalThis._zwCookieDocScope{Get,Set} 跨段桥，scope 按帧 _zwURL
+      // 求值——echo-cookie.html 漏斗 default-path 读回依赖面）；detached/
+      // cookie-averse 文档维持 ''/no-op（document-cookie.html spec 面不变）。
+      // https://html.spec.whatwg.org/multipage/dom.html#cookie-averse-document
+      get cookie() {
+        if (this.__zwLiveCookieDoc && typeof globalThis._zwCookieDocScopeGet === 'function') {
+          return globalThis._zwCookieDocScopeGet(this);
+        }
+        return '';
+      },
+      set cookie(v) {
+        if (this.__zwLiveCookieDoc && typeof globalThis._zwCookieDocScopeSet === 'function') {
+          globalThis._zwCookieDocScopeSet(v, this);
+        }
+        /* cookie-averse：其余 setter 无效果 */
+      },
       // js-dom M4 R79：`doc.doctype`（WPT common.js `foreignDoctype = foreignDoc.doctype`——
       // createHTMLDocument 的 doctype 缺省 html；appendChild(doctype) 后 parentNode=doc 进链）。
       // 惰性绑定（字面量求值期 doc 未赋值完毕）。

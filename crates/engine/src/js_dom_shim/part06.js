@@ -698,14 +698,10 @@
   }
 
   // document.cookie setter 入口（non-HTTP API——scope 取 document.location）。
-  function _zwCookieSetFromDocument(raw) {
-    var loc = globalThis.location || {};
-    _zwCookieStoreSet(raw, {
-      host: String(loc.hostname || '').toLowerCase(),
-      requestPath: String(loc.pathname || '/'),
-      secureContext: _zwCookieIsSecureContext(),
-      viaHttpApi: false,
-    });
+  function _zwCookieSetFromDocument(raw, docThis) {
+    // 刀ckfunnel：帧文档写面同读面按文档 scope 求值（默认路径从帧 URL 派生）；
+    // 主文档 docThis 缺席走原路径零漂移。
+    _zwCookieStoreSet(raw, _zwCookieDocScope(docThis || null));
   }
 
   // WS 101 响应 Set-Cookie 存储入口（M5-S3，HTTP API——request-uri = 连接 URL，
@@ -749,9 +745,13 @@
 
   // M5-S3：WS 段位于本文件 IIFE（止于下方 `})();`）之外的独立闭包，不可直引本闭包
   // 成员——挂 globalThis 桥接（part03 _zwFireTracksAdded 跨段口同款）。
+  // 刀ckfunnel：文档面读写跨段口（part03 plain 工厂 cookie 访问器——帧活文档臂按
+  // 标记走真 jar，detached/cookie-averse 文档维持 ''/no-op 语义）。
   try {
     globalThis._zwCookieSetFromWs = _zwCookieSetFromWs;
     globalThis._zwCookieHeaderForUrl = _zwCookieHeaderForUrl;
+    globalThis._zwCookieDocScopeGet = _zwCookieVisibleString;
+    globalThis._zwCookieDocScopeSet = _zwCookieSetFromDocument;
     var _zwCkChangeListeners = [];
     Object.defineProperty(globalThis, '__zwCookieJarBridge', {
       value: {
@@ -771,27 +771,59 @@
     });
   } catch (_eWsCkBridge) {}
 
+  // 刀ckfunnel（wptfyi-network DC-2 cookies iframe 漏斗刀，2026-12-23）：读写 scope
+  // 按**目标文档**求值——单 isolate 共享全局下 `globalThis.location` 恒主文档，帧
+  // 文档（echo-cookie.html 漏斗 /cookies/resources/ 读回）此前误用主文档 location
+  // 过滤＝default-path cookie 恒不可见（set-expecting defaultPath 案 got '' 形）。
+  // 主文档读面（docThis === globalThis.document）逐字节走原路径零漂移；帧文档仅取
+  // http(s) 绝对 URL 臂（about:srcdoc/about:blank 落回主文档语义＝继承面不变）。
+  //   https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis#section-5.6
+  function _zwCookieDocScope(docThis) {
+    var loc = globalThis.location || {};
+    var secure = _zwCookieIsSecureContext();
+    if (docThis && docThis !== globalThis.document && docThis._zwURL) {
+      try {
+        var _ckUrl = new URL(String(docThis._zwURL), loc.href || undefined);
+        if (/^https?:$/i.test(_ckUrl.protocol)) {
+          loc = { hostname: _ckUrl.hostname, pathname: _ckUrl.pathname };
+          secure = _ckUrl.protocol.toLowerCase() !== 'http:';
+        }
+      } catch (_eCkDocLoc) {}
+    }
+    return {
+      host: String(loc.hostname || '').toLowerCase(),
+      requestPath: String(loc.pathname || '/'),
+      secureContext: secure,
+    };
+  }
+
   // —— RFC 6265bis §5.6 检索（document.cookie getter）：过期清除 + httpOnly/secure/
   // domain/path 可见性过滤，创建序拼接 "name=value; …"。
-  function _zwCookieVisibleString() {
-    var loc = globalThis.location || {};
-    var host = String(loc.hostname || '').toLowerCase();
-    var requestPath = String(loc.pathname || '/');
-    var secureContext = _zwCookieIsSecureContext();
+  function _zwCookieVisibleString(docThis) {
+    var scope = _zwCookieDocScope(docThis);
+    var host = scope.host;
+    var requestPath = scope.requestPath;
+    var secureContext = scope.secureContext;
     var now = Date.now();
     var parts = [];
     for (var i = _zwCookieJar.length - 1; i >= 0; i--) {
       var c = _zwCookieJar[i];
       if (c.expiry !== null && c.expiry <= now) { _zwCookieJar.splice(i, 1); continue; }
     }
+    var hits = [];
     for (var vi = 0; vi < _zwCookieJar.length; vi++) {
       var ck = _zwCookieJar[vi];
       if (ck.httpOnly) continue;
       if (ck.secure && !secureContext) continue;
       if (!_zwCookieDomainMatch(host, ck.domain, ck.hostOnly)) continue;
       if (!_zwCookiePathMatch(requestPath, ck.path)) continue;
-      parts.push(ck.name + '=' + ck.value);
+      hits.push(ck);
     }
+    // 刀ckfunnel：检索序＝长路径优先，同长度创建序（bis §5.6；jar 数组序即创建序，
+    // 稳定排序同长度保位——WS 握手检索 _zwCookieHeaderForUrl 同款既有序）。
+    //   https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis#section-5.6
+    hits.sort(function (a, b) { return String(b.path || '').length - String(a.path || '').length; });
+    for (var hi = 0; hi < hits.length; hi++) parts.push(hits[hi].name + '=' + hits[hi].value);
     return parts.join('; ');
   }
 
@@ -17167,7 +17199,9 @@
     // / 覆盖保留创建序 / 可见性过滤）。**已知限制**：in-JS jar（不接真 cookie jar /
     // 不随 fetch 发送——网络/origin 集成属 host-layer defer）。
     get cookie() {
-      return _zwCookieVisibleString();
+      // 刀ckfunnel：传 this——帧文档读面按帧 URL 求值可见性（_zwCookieVisibleString
+      // 注记；主文档 this===globalThis.document 走原路径零漂移）。
+      return _zwCookieVisibleString(this);
     },
     set cookie(str) {
       _zwCookieSetFromDocument(str);

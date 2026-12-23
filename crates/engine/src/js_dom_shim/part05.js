@@ -3429,6 +3429,13 @@
     // 树提升路径序列化——docEl innerHTML 双 title 即此根因）。doc.title 读面不
     // 变（headEl 无 title 后全树走查同落空，getter 恒 ''）。
     var doc = _makeDetachedDocument(undefined);
+    // 刀ckfunnel（wptfyi-network DC-2 cookies iframe 漏斗刀，2026-12-23）：帧文档
+    // 带 browsing context＝活 cookie 文档（HTML spec cookie-averse 文档是
+    // implementation-createHTMLDocument/doctype 等无上下文档；iframe/object/embed
+    // 导航产物在此工厂建——标记后 plain 工厂 cookie 访问器走真 jar 面，读 scope
+    // 按帧 _zwURL 求值）。未标记的 detached 产物维持 ''/no-op。
+    //   https://html.spec.whatwg.org/multipage/dom.html#cookie-averse-document
+    try { doc.__zwLiveCookieDoc = true; } catch (_eCkLive) {}
     var _r115WinRef = null; // defaultView 槽（_zwMakeIframeWin 建后回填）
     doc._zwMarkup = String(markup || '');
     // 刀k460（wptfyi-dom s1 B）：iframe 文档 quirks 模式按源串 DOCTYPE 判——

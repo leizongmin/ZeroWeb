@@ -872,3 +872,72 @@ pub(crate) fn route_promise_access_control(
         body_bytes: Some(BODY.as_bytes().to_vec()),
     }))
 }
+
+/// `/resources/testdriver.js`（及 `-vendor.js`）嵌套文档文件臂——wptfyi-network
+/// DC-2 cookies iframe 漏斗刀随附（misc 面）。runner 的 `TESTDRIVER_STUB` 仅经
+/// script 标签原位替换覆盖**顶层**页（`replace_script_source_fidelity`）；嵌套
+/// 文档（cookie 漏斗 `echo-cookie.html` 等运行时 iframe）经网络取本路径，语料
+/// 无此文件＝404——`test_driver`/`setTestContextUsingRootWindow` 双缺，嵌套面
+/// `expireCookies()` ReferenceError→漏斗 Promise 永挂（B 探针 30s Timeout 形）。
+/// 本臂按嵌套面最小语义出 JS 文件：`setTestContextUsingRootWindow` no-op＋
+/// `test_driver.set_test_context` no-op（echo-cookie `expireCookies()` 经
+/// `setTestContextUsingRootWindow()` 必经此调用——缺臂＝TypeError→漏斗永挂，
+/// 上游语义为改道命令目标 window，本 runner 命令本就在调用页语境执行＝同语义）
+/// ＋`test_driver.delete_all_cookies` 转发页域 jar 清钩 `__zwDeleteAllCookies`。
+/// 守卫按**缺面补齐**不整体早退：共享 realm（同页 iframe 与顶层同一 JS 全局）
+/// 时顶层 stub 已装 `test_driver`，只补其缺失面；分 realm（帧独立 global）时
+/// 全量装配，`__zwDeleteAllCookies` 经 `window.top` 解析顶层钩。其余 testdriver
+/// 命令（click/send_keys 等）嵌套面无活引用不展开——嵌套调用方 Unsupported 面
+/// TypeError（此前 ReferenceError）同形失败不翻账。
+const RESOURCES_TESTDRIVER_STUB_JS: &str = r#"(function () {
+  if (typeof globalThis.setTestContextUsingRootWindow !== 'function') {
+    globalThis.setTestContextUsingRootWindow = function () {};
+  }
+  var td = (typeof globalThis.test_driver === 'object' && globalThis.test_driver) || null;
+  if (!td) {
+    td = {};
+    try { globalThis.test_driver = td; } catch (e) { return; }
+  }
+  if (typeof td.set_test_context !== 'function') {
+    td.set_test_context = function (context) {};
+  }
+  if (typeof td.delete_all_cookies === 'function') return;
+  function zwTdRootHook(name) {
+    try {
+      var top = (typeof window.top === 'object' && window.top) || window;
+      if (top && typeof top[name] === 'function') return top[name];
+    } catch (e) {}
+    return globalThis[name];
+  }
+  td.delete_all_cookies = function () {
+    var hook = zwTdRootHook('__zwDeleteAllCookies');
+    if (typeof hook !== 'function') {
+      return Promise.reject(new Error('testdriver delete_all_cookies is not supported'));
+    }
+    try {
+      hook();
+      return Promise.resolve();
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  };
+})();
+"#;
+
+/// 嵌套文档 testdriver 文件臂——路径与体见 [`RESOURCES_TESTDRIVER_STUB_JS`] 注。
+pub(crate) fn route_resources_testdriver_stub(
+    _ctx: &PyEndpointCtx,
+    _clean: &str,
+    _path_part: &str,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
+    let mut headers = vec![("Content-Type".into(), "text/javascript".into())];
+    wpt_add_fetch_metadata(&mut headers, req, 200);
+    Some(Ok(zero_engine::fetch_bridge::FetchResponse {
+        status: 200,
+        status_text: "OK".to_string(),
+        headers,
+        body: RESOURCES_TESTDRIVER_STUB_JS.to_string(),
+        body_bytes: Some(RESOURCES_TESTDRIVER_STUB_JS.as_bytes().to_vec()),
+    }))
+}

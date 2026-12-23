@@ -227,6 +227,19 @@ fn py_routes() -> &'static [PyRoute] {
             matches: PyRouteMatch::Exact("cookies/resources/set.py"),
             handle: route_cookies_set_py,
         },
+        // wptfyi-network DC-2 iframe 漏斗刀——cookie.py 复活（httpCookieTest 置位
+        // 通道；语义注记见 cookies_net.rs route_cookies_cookie_py）。
+        PyRoute {
+            matches: PyRouteMatch::Exact("cookies/resources/cookie.py"),
+            handle: route_cookies_cookie_py,
+        },
+        // wptfyi-network DC-2 iframe 漏斗刀——/resources/testdriver(-vendor).js
+        // 嵌套文档文件臂（顶层页走 TESTDRIVER_STUB 标签替换不经本臂；嵌套面
+        // 语义注记见 misc.rs route_resources_testdriver_stub）。
+        PyRoute {
+            matches: PyRouteMatch::Exacts(&["resources/testdriver.js", "resources/testdriver-vendor.js"]),
+            handle: route_resources_testdriver_stub,
+        },
         PyRoute {
             matches: PyRouteMatch::Custom(|clean, _| {
                 clean == "cookiestore/resources/cookie_helper.py"

@@ -17598,6 +17598,16 @@ const TESTDRIVER_STUB: &str = r#"<script>
       }
       return Promise.resolve();
     },
+    // wptfyi-network DC-2 cookies iframe 漏斗刀（2026-12-23）：set_test_context——
+    // 上游语义是改道后续命令的目标 window；本 runner 命令本就在调用页语境执行
+    //（单页共享 realm，delete_all_cookies 等操作面即调用页 in-JS store）→ no-op
+    // 即同语义。活引用：echo-cookie.html `expireCookies()` 经
+    // `setTestContextUsingRootWindow()`（cookies/resources/cookie-test.js）必经
+    // 此调用——缺臂＝TypeError→漏斗 Promise 永挂（httpCookieTest 整案 30s
+    // Timeout 旧形）；html top-navigating 族与 editing editor-test-utils 同名
+    // 活引用一并解挂。
+    //   https://github.com/web-platform-tests/wpt/blob/315976933870/resources/testdriver.js
+    set_test_context: function(context) {},
     // cookies-compat M1（2026-10-12）：delete_all_cookies——清空页面 cookie store，不经宿主
     // 命令队列（无宿主 cookie jar 语义，操作面就是 shim 的 in-JS store）。转发 shim
     // `__zwDeleteAllCookies` 钩子（domCookieTest 每子测试前后清 jar——exact-match 序列化

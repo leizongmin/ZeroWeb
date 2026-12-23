@@ -23,12 +23,13 @@
 //! 腿转可执行（domain-attribute-*、secure/set-from-http.https）。
 //!
 //! `httpCookieTest` 面（cookie.py 置位通道）经 B 探针整案 30s Timeout 定谳
-//! **维持标记性 Fail**：pinned helper 清理与读回深度依赖 iframe 漏斗
-//! （getAndExpireCookiesForDefaultPathTest → echo-cookie.html load →
-//! contentWindow.getCookies；`defaultPath=true` 默认参读回语义必须
-//! path-matched iframe，DOM 车道不可替代）——`cookie.py` 端点臂随此面摘除，
-//! 挂 iframe 漏斗刀（解码明细见 evidence）。`httpRedirectCookieTest` 维持
-//! 标记性 Fail（[`HEADER_DRIVEN_OVERRIDE`]，message 注名精确阻塞面）。
+//! **维持标记性 Fail**（2026-12-12 旧账：iframe 漏斗三缺——漏斗管道、cookie.py
+//! 端点臂、嵌套文档 testdriver）。wptfyi-network DC-2 **iframe 漏斗刀**
+//! （2026-12-23）三缺补齐后回撤覆盖复活真身：漏斗管道由 rp gen 帧族刀
+//!（rptag2/3/4 主世界 iframe 导航机制）承载，`cookie.py` 端点臂与嵌套文档
+//! testdriver 文件臂见 [`crate::testharness_py_routes`]（cookies_net／misc
+//! 注记）。`httpRedirectCookieTest` 维持标记性 Fail
+//!（[`HEADER_DRIVEN_OVERRIDE`]，message 注名精确阻塞面）。
 //!
 //! **fetch 车道 Cookie 附着刀**（2026-12-12）解禁 `set_prefixed_cookie_via_http_test`
 //! 真身：请求侧附着＝part01 s383 判据推广（credentials include 或同源 →
@@ -41,9 +42,9 @@
 //!
 //! 仍挂账的传输域（goal Mission 排除面延续记账）：SameSite 读取上下文
 //! （Lax/Strict 判据）未建模（jar 不存该属性，samesite/ 目录排除维持）；
-//! 重定向中间跳响应头对 JS 不可见（R115 漏斗，settle 消费只接首跳与终跳）；
-//! iframe 漏斗（frame 树管道）。跨源附着按 include 判据已可达（host-only
-//! jar 语义照常判）。
+//! 重定向中间跳响应头对 JS 不可见（R115 漏斗，settle 消费只接首跳与终跳；
+//! `httpRedirectCookieTest` 面随此挂账）。跨源附着按 include 判据已可达
+//!（host-only jar 语义照常判）。
 //!
 //! 运行环境前提差异：runner 恒 `https://wpt.test`（`isSecureContext === true`）——
 //! 上游非安全上下文前提案（文件含 "Non-secure" 期望的 `.html` 非 https 变体）前提
@@ -82,17 +83,19 @@ const HELPER_COOKIE_HELPER: &str = "/cookies/resources/cookie-helper.sub.js";
 const HELPER_TESTHARNESS_HELPERS: &str = "/cookies/resources/testharness-helpers.js";
 
 /// 传输域/重定向漏斗面标记性 Fail 的精确阻塞面 message（`zw-static-corpus:`
-/// 前缀＝基线分类键，不可改）。两个 helper 的阻塞面各别注名：
-/// - `httpCookieTest`：**iframe 漏斗**——pinned helper 的清理与断言读回都走
-///   `getAndExpireCookiesForDefaultPathTest()`（createElement iframe 载
-///   echo-cookie.html → load 事件 → `contentWindow.getCookies()`）；且
-///   `defaultPath=true`（默认参）读回语义必须 path-matched iframe——cookie 的
-///   default-path 来自 cookie.py 请求 URI（/cookies/resources/），主文档
-///   path 不匹配，DOM 车道 `document.cookie` 替代不成立（runner frame 树管道
-///   既有挂账）。
+/// 前缀＝基线分类键，不可改）。helper 阻塞面注名：
 /// - `httpRedirectCookieTest`：redirect-hop Set-Cookie 可见性（R115 漏斗中间
 ///   跳响应头对 JS 不可见——settle 消费只接首跳与终跳）＋同一 iframe 漏斗
 ///   （读回走 getAndExpireCookiesForRedirectTest postMessage iframe 链）。
+///
+/// `httpCookieTest` 已随 wptfyi-network DC-2 **iframe 漏斗刀**（2026-12-23）
+/// 回撤覆盖复活真身：清理与读回漏斗（`getAndExpireCookiesForDefaultPathTest`
+/// → echo-cookie.html load → `contentWindow.getCookies`）、`cookie.py` 置位
+/// 端点（[`crate::testharness_py_routes::cookies_net`]）与嵌套文档
+/// testdriver 文件臂（[`crate::testharness_py_routes::misc`]）三件齐备；
+/// `defaultPath=true` 读回语义＝path-matched iframe（jar default-path 来自
+/// cookie.py 请求 URI `/cookies/resources/`，主文档 path 不匹配，DOM 车道
+/// 不可替代）。
 ///
 /// `set_prefixed_cookie_via_http_test` 已随 fetch 车道 Cookie 附着刀解禁
 /// （真身 helper 直跑）；`set_prefixed_cookie_via_dom_test` 维持 M2 的仅 DOM
@@ -103,11 +106,6 @@ const HEADER_DRIVEN_OVERRIDE: &str = r#"
     return promise_test(function() {
       assert_true(false, reason);
     }, name);
-  }
-  if (typeof window.httpCookieTest === 'function') {
-    window.httpCookieTest = function(cookie, expected, name) {
-      return zwSkipHeaderDriven(name, 'zw-static-corpus: httpCookieTest needs iframe funnel (echo-cookie.html cleanup + path-matched readback) — frame tree pipeline pending');
-    };
   }
   if (typeof window.httpRedirectCookieTest === 'function') {
     window.httpRedirectCookieTest = function(cookie, expected, name) {
