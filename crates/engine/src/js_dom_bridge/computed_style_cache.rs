@@ -1872,7 +1872,7 @@ fn ensure_handle_view_slot_from(
             let mut styles: HashMap<NodeId, ComputedStyle> = HashMap::new();
             let mut sheets: Vec<Stylesheet> = Vec::new();
             let mut scopes: Vec<ShadowScopeStylesheets> = Vec::new();
-            let mut incremental_changes: Option<Vec<NodeId>> = None;
+            let mut incremental_plan: Option<HandleViewChangeSet> = None;
             let mut chained = false;
             if let Some(prev_v) = chain_prev_v {
                 let delta = pending_from(prev_v);
@@ -1920,7 +1920,7 @@ fn ensure_handle_view_slot_from(
                             }
                         }
                     }
-                    incremental_changes = collect_handle_view_changes(&doc, slice, &nodes);
+                    incremental_plan = collect_handle_view_changes(&doc, slice, &nodes);
                     let _ = super::apply_dom_mutations_full(&mut doc, slice, None, Some(&mut nodes), None, None);
                     chained = true;
                 } else {
@@ -2053,8 +2053,12 @@ fn ensure_handle_view_slot_from(
             if chained
                 && !runner_showing_active
                 && scopes.is_empty()
-                && let Some(changed) = incremental_changes.take()
+                && let Some(plan) = incremental_plan.take()
+                && let Some((changed, removed)) = finalize_handle_view_changes(&doc, &nodes, plan)
             {
+                for nid in removed {
+                    styles.remove(&nid);
+                }
                 super::computed_style::compute_styles_for_doc_incremental(&doc, &sheets, &changed, &mut styles);
                 incremental_done = true;
             }
@@ -2143,14 +2147,90 @@ fn strip_synthetic_pseudo_nodes(doc: &mut zero_dom::Document, styles: &mut HashM
     }
 }
 
-/// handle 视图链式追加的增量样式输入：仅接受不改变节点集合/样式表/文档 scheme 的
-/// 常见样式相关 mutation；遇到结构、样式表、shadow 或未知变体返回 `None` 走全量兜底。
+/// handle 视图链式追加的增量更新计划：apply 前在旧视图 doc 上解析可定位的目标/父/被移除
+/// 子树，apply 后再经 nodes 表收口本批新建句柄并复查插入子树是否携带 style/meta。
+#[derive(Default)]
+struct HandleViewChangeSet {
+    changed: Vec<NodeId>,
+    deferred_targets: Vec<String>,
+    inserted_handle_roots: Vec<String>,
+    inserted_node_roots: Vec<NodeId>,
+    removed: Vec<NodeId>,
+}
+
+fn _hv_is_element(doc: &Document, nid: Option<NodeId>) -> Option<bool> {
+    let nid = nid?;
+    doc.get(nid).map(|n| matches!(&n.kind, zero_dom::NodeKind::Element(_)))
+}
+
+fn _hv_is_connected(doc: &Document, nid: NodeId) -> bool {
+    let root = doc.root();
+    let mut cur = Some(nid);
+    let mut guard = 0usize;
+    while let Some(id) = cur {
+        if id == root {
+            return true;
+        }
+        guard += 1;
+        if guard > 4096 {
+            return false;
+        }
+        cur = doc.parent_node(id);
+    }
+    false
+}
+
+fn _hv_is_connected_element(doc: &Document, nid: NodeId) -> bool {
+    matches!(doc.get(nid).map(|n| &n.kind), Some(zero_dom::NodeKind::Element(_))) && _hv_is_connected(doc, nid)
+}
+
+fn _hv_push_changed(doc: &Document, out: &mut Vec<NodeId>, nid: NodeId) {
+    if _hv_is_connected_element(doc, nid) {
+        out.push(nid);
+    }
+}
+
+fn _hv_collect_removed_subtree(doc: &Document, root: NodeId, removed: &mut Vec<NodeId>) -> bool {
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get(id) else { continue };
+        if let zero_dom::NodeKind::Element(e) = &node.kind {
+            let ln = e.local_name();
+            if ln == "style" || ln == "meta" {
+                return false;
+            }
+        }
+        removed.push(id);
+        stack.extend(node.children.iter().copied());
+    }
+    true
+}
+
+fn _hv_subtree_has_style_or_meta(doc: &Document, root: NodeId) -> bool {
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get(id) else { continue };
+        if let zero_dom::NodeKind::Element(e) = &node.kind {
+            let ln = e.local_name();
+            if ln == "style" || ln == "meta" {
+                return true;
+            }
+        }
+        stack.extend(node.children.iter().copied());
+    }
+    false
+}
+
+/// handle 视图链式追加的增量样式输入：接受样式/属性/文本、handle 族与常见结构
+/// append/insert/remove 变体；apply 前在旧视图解析旧父/旧子树与样式面脏（style/meta/
+/// shadow），apply 后收口新建句柄、扫描插入子树是否携带 style/meta，并剔除已删/脱离
+/// 节点与互为祖先的重复变更点。遇到样式表/未知变体/无法定位的旧树返回 `None` 走全量兜底。
 fn collect_handle_view_changes(
     doc: &Document,
     slice: &[DomMutation],
     nodes: &HashMap<String, NodeId>,
-) -> Option<Vec<NodeId>> {
-    let mut changed = Vec::new();
+) -> Option<HandleViewChangeSet> {
+    let mut plan = HandleViewChangeSet::default();
     for m in slice {
         match m {
             DomMutation::SetAttr { selector, .. }
@@ -2159,51 +2239,248 @@ fn collect_handle_view_changes(
             | DomMutation::RemoveStyle { selector, .. }
             | DomMutation::SetText { selector, .. } => {
                 let nid = super::find_by_selector(doc, selector)?;
-                if is_style_or_meta(doc, nid)
-                    || !matches!(doc.get(nid).map(|n| &n.kind), Some(zero_dom::NodeKind::Element(_)))
-                {
+                if is_style_or_meta(doc, nid) || !_hv_is_element(doc, Some(nid))? {
                     return None;
                 }
-                changed.push(nid);
+                _hv_push_changed(doc, &mut plan.changed, nid);
             }
-            DomMutation::SetChildText { parent_selector, .. } | DomMutation::RemoveChildAt { parent_selector, .. } => {
+            DomMutation::SetChildText { parent_selector, .. } => {
                 let nid = super::find_by_selector(doc, parent_selector)?;
-                if is_style_or_meta(doc, nid)
-                    || !matches!(doc.get(nid).map(|n| &n.kind), Some(zero_dom::NodeKind::Element(_)))
-                {
+                if is_style_or_meta(doc, nid) || !_hv_is_element(doc, Some(nid))? {
                     return None;
                 }
-                changed.push(nid);
+                _hv_push_changed(doc, &mut plan.changed, nid);
+            }
+            DomMutation::RemoveChildAt {
+                parent_selector,
+                child_index,
+            } => {
+                let nid = super::find_by_selector(doc, parent_selector)?;
+                if is_style_or_meta(doc, nid) || !_hv_is_element(doc, Some(nid))? {
+                    return None;
+                }
+                _hv_push_changed(doc, &mut plan.changed, nid);
+                if let Some(&child) = doc.child_nodes(nid).get(*child_index) {
+                    if !_hv_collect_removed_subtree(doc, child, &mut plan.removed) {
+                        return None;
+                    }
+                }
             }
             DomMutation::SetAttrOnHandle { handle, .. }
             | DomMutation::RemoveAttrOnHandle { handle, .. }
             | DomMutation::SetTextOnHandle { handle, .. }
             | DomMutation::SetStyleOnHandle { handle, .. }
             | DomMutation::RemoveStyleOnHandle { handle, .. } => {
-                let nid = *nodes.get(handle)?;
-                if is_style_or_meta(doc, nid)
-                    || !matches!(doc.get(nid).map(|n| &n.kind), Some(zero_dom::NodeKind::Element(_)))
-                {
+                let Some(&nid) = nodes.get(handle) else {
+                    plan.deferred_targets.push(handle.clone());
+                    continue;
+                };
+                if is_style_or_meta(doc, nid) {
                     return None;
                 }
-                changed.push(nid);
+                if _hv_is_element(doc, Some(nid))? {
+                    _hv_push_changed(doc, &mut plan.changed, nid);
+                } else if let Some(p) = doc.parent_node(nid) {
+                    if is_style_or_meta(doc, p) {
+                        return None;
+                    }
+                    _hv_push_changed(doc, &mut plan.changed, p);
+                }
+            }
+            DomMutation::InsertAdjacentText { selector, .. } => {
+                let nid = super::find_by_selector(doc, selector)?;
+                if is_style_or_meta(doc, nid) || !_hv_is_element(doc, Some(nid))? {
+                    return None;
+                }
+                _hv_push_changed(doc, &mut plan.changed, nid);
+                if let Some(p) = doc.parent_node(nid) {
+                    if is_style_or_meta(doc, p) {
+                        return None;
+                    }
+                    _hv_push_changed(doc, &mut plan.changed, p);
+                }
+            }
+            DomMutation::AppendChild {
+                parent_selector,
+                child_handle,
+            }
+            | DomMutation::InsertBefore {
+                parent_selector,
+                child_handle,
+                ..
+            }
+            | DomMutation::InsertChildAt {
+                parent_selector,
+                child_handle,
+                ..
+            } => {
+                let p = super::find_by_selector(doc, parent_selector)?;
+                if is_style_or_meta(doc, p) || !_hv_is_element(doc, Some(p))? {
+                    return None;
+                }
+                _hv_push_changed(doc, &mut plan.changed, p);
+                if let Some(&c) = nodes.get(child_handle)
+                    && let Some(op) = doc.parent_node(c)
+                {
+                    _hv_push_changed(doc, &mut plan.changed, op);
+                }
+                plan.inserted_handle_roots.push(child_handle.clone());
+            }
+            DomMutation::AppendChildByHandle {
+                parent_handle,
+                child_handle,
+            }
+            | DomMutation::InsertBeforeByHandle {
+                parent_handle,
+                child_handle,
+                ..
+            }
+            | DomMutation::InsertBeforeByHandleHandle {
+                parent_handle,
+                child_handle,
+                ..
+            } => {
+                plan.deferred_targets.push(parent_handle.clone());
+                if let Some(&c) = nodes.get(child_handle)
+                    && let Some(op) = doc.parent_node(c)
+                {
+                    _hv_push_changed(doc, &mut plan.changed, op);
+                }
+                plan.inserted_handle_roots.push(child_handle.clone());
+            }
+            DomMutation::Remove { selector } => {
+                let t = super::find_by_selector(doc, selector)?;
+                let p = doc.parent_node(t)?;
+                if is_style_or_meta(doc, p) || !_hv_is_element(doc, Some(p))? {
+                    return None;
+                }
+                _hv_push_changed(doc, &mut plan.changed, p);
+                if !_hv_collect_removed_subtree(doc, t, &mut plan.removed) {
+                    return None;
+                }
+            }
+            DomMutation::RemoveHandle { handle } => {
+                if let Some(&t) = nodes.get(handle)
+                    && _hv_is_connected(doc, t)
+                {
+                    let p = doc.parent_node(t)?;
+                    if is_style_or_meta(doc, p) || !_hv_is_element(doc, Some(p))? {
+                        return None;
+                    }
+                    _hv_push_changed(doc, &mut plan.changed, p);
+                    if !_hv_collect_removed_subtree(doc, t, &mut plan.removed) {
+                        return None;
+                    }
+                }
+            }
+            DomMutation::SetInnerHtmlOnHandle { handle, .. } => {
+                if let Some(&t) = nodes.get(handle) {
+                    if is_style_or_meta(doc, t) || !_hv_is_element(doc, Some(t))? {
+                        return None;
+                    }
+                    _hv_push_changed(doc, &mut plan.changed, t);
+                    for c in doc.child_nodes(t) {
+                        if !_hv_collect_removed_subtree(doc, c, &mut plan.removed) {
+                            return None;
+                        }
+                    }
+                    plan.inserted_node_roots.push(t);
+                } else {
+                    plan.deferred_targets.push(handle.clone());
+                    plan.inserted_handle_roots.push(handle.clone());
+                }
+            }
+            DomMutation::BindHandleByPath { .. } | DomMutation::BindHandleToSel { .. } => {}
+            DomMutation::CreateElement { tag, .. } => {
+                if tag.eq_ignore_ascii_case("style") || tag.eq_ignore_ascii_case("meta") {
+                    return None;
+                }
+            }
+            DomMutation::CreateElementNS { qualified_name, .. } => {
+                let local = qualified_name.rsplit(':').next().unwrap_or("");
+                if local.eq_ignore_ascii_case("style") || local.eq_ignore_ascii_case("meta") {
+                    return None;
+                }
             }
             DomMutation::SetFormValue { .. }
             | DomMutation::SetFormComposition { .. }
             | DomMutation::FocusChanged { .. }
             | DomMutation::FocusChangedInShadow { .. }
-            | DomMutation::CreateElement { .. }
-            | DomMutation::CreateElementNS { .. }
             | DomMutation::CreateTextNode { .. }
             | DomMutation::CreateComment { .. }
             | DomMutation::CreateProcessingInstruction { .. }
-            | DomMutation::CreateDocumentFragment { .. } => {}
+            | DomMutation::CreateDocumentFragment { .. }
+            | DomMutation::StyleFlushBarrier => {}
             _ => return None,
+        }
+    }
+    Some(plan)
+}
+
+/// apply 后收口 handle 视图增量变更：解析本批新建句柄、扫描插入子树 style/meta、
+/// 过滤已删/未连接节点、合并互为祖先的变更点（祖先子树重算已覆盖后代），返回
+/// `(changed, removed)`；样式表/插入子树含 style/meta 时返回 `None` 走全量兜底。
+fn finalize_handle_view_changes(
+    doc: &Document,
+    nodes: &HashMap<String, NodeId>,
+    mut plan: HandleViewChangeSet,
+) -> Option<(Vec<NodeId>, Vec<NodeId>)> {
+    let mut changed = Vec::new();
+    for nid in plan.changed.drain(..) {
+        if _hv_is_connected_element(doc, nid) && !is_style_or_meta(doc, nid) {
+            changed.push(nid);
+        }
+    }
+    for h in plan.deferred_targets {
+        let Some(&nid) = nodes.get(&h) else { continue };
+        if is_style_or_meta(doc, nid) {
+            return None;
+        }
+        if _hv_is_element(doc, Some(nid))? {
+            if _hv_is_connected(doc, nid) {
+                changed.push(nid);
+            }
+        } else if _hv_is_connected(doc, nid)
+            && let Some(p) = doc.parent_node(nid)
+        {
+            if is_style_or_meta(doc, p) {
+                return None;
+            }
+            _hv_push_changed(doc, &mut changed, p);
+        }
+    }
+    for h in plan.inserted_handle_roots {
+        let Some(&nid) = nodes.get(&h) else { continue };
+        if _hv_is_connected(doc, nid) && _hv_subtree_has_style_or_meta(doc, nid) {
+            return None;
+        }
+    }
+    for nid in plan.inserted_node_roots {
+        if _hv_is_connected(doc, nid) && _hv_subtree_has_style_or_meta(doc, nid) {
+            return None;
         }
     }
     changed.sort_unstable();
     changed.dedup();
-    Some(changed)
+    let top: std::collections::HashSet<NodeId> = changed.iter().copied().collect();
+    let mut out = Vec::with_capacity(changed.len());
+    for &nid in &changed {
+        let mut cur = doc.parent_node(nid);
+        let mut covered = false;
+        while let Some(p) = cur {
+            if top.contains(&p) {
+                covered = true;
+                break;
+            }
+            cur = doc.parent_node(p);
+        }
+        if !covered {
+            out.push(nid);
+        }
+    }
+    plan.removed.sort_unstable();
+    plan.removed.dedup();
+    Some((out, plan.removed))
 }
 
 thread_local! {
