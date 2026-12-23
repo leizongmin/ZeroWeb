@@ -5083,6 +5083,48 @@ impl WebView {
                 }
             }),
         );
+        // 刀fsredirect（wptfyi-network）：frame-src report-only 检查点快照
+        //（`__zwCspFrameSrcCheckReportOnly` 原生回调：RO meta 政策对导航 URL 同构
+        // 判定但不阻止装载——violation 由 shim 以 disposition='report' 派发；
+        // frame-src-redirect.html 语料案 1/2 判据面：RO 政策 frame-src http://foo.test
+        // 对首跳与重定向终跳各派一 violation，页 waitForViolation 判
+        // originalPolicy + blockedURI origin）。契约同 `__zwCspFrameSrcCheck`
+        //（'1\u{1f}dir\u{1f}policy\u{1f}blockedURI' / '0'），第二参为 RO meta 串
+        //（\u001e join）。快照随文档代际更新（同 frame-src 检查快照口径）。
+        // https://www.w3.org/TR/CSP3/#report-only
+        let frame_ro_csp_ctx = self.config.csp_enforcement.then(|| self.security_context.clone());
+        let frame_ro_page_url = std::sync::Arc::clone(&self.page_url_wire);
+        sandbox.register_callback(
+            "__zwCspFrameSrcCheckReportOnly",
+            Box::new(move |args: &[String]| -> String {
+                let Some(ctx) = frame_ro_csp_ctx.as_ref() else {
+                    return "0".to_string();
+                };
+                let src = args.first().cloned().unwrap_or_default();
+                if src.is_empty() {
+                    return "0".to_string();
+                }
+                let ro_policies: Vec<String> = args
+                    .get(1)
+                    .map(|packed| {
+                        packed
+                            .split('\u{1e}')
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let page = frame_ro_page_url.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let abs = zero_engine::resolve_document_url(&page, &src);
+                match ctx.check_frame_report_only_with_meta_policies(&abs, &ro_policies) {
+                    Some(violation) => format!(
+                        "1\u{1f}{}\u{1f}{}\u{1f}{}",
+                        violation.effective_directive, violation.original_policy, violation.blocked_uri
+                    ),
+                    None => "0".to_string(),
+                }
+            }),
+        );
         // 刀baseuri：base-uri 检查点快照（`__zwCspBaseUriCheck` 原生回调：resolve
         // abs → check_base_uri → 阻止 violation 入共享 connect 队列 [document 站
         //——`<base>` 车道无元素站判据] + '1'，放行 '0'；shim `_zwDocBaseURL` 阻断

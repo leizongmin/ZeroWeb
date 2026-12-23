@@ -7861,6 +7861,12 @@ pub(crate) fn apply_wpt_substitutions(source: &str) -> String {
         .replace("{{domains[www]}}", "wpt.test")
         .replace("{{domains[www1]}}", "www1.wpt.test")
         .replace("{{domains[www2]}}", "www2.wpt.test")
+        // 刀fsredirect：i18n host token（frame-src/redirect 页 helper
+        // generateCrossOriginRedirectFrame 的 redirect 目标——wptserve domains
+        // 常量集 Unicode 键，punycode ASCII 形＝合法 URL host 且与 wpt.test
+        // 跨源（host 段不同）。此前字面残留令 target 解析 Invalid URL（页内
+        // generateCrossOriginRedirectFrame 即抛，三案全 pending 页级 Timeout）。
+        .replace("{{domains[天気の良い日]}}", "xn--n8j6ds53lwwkrqhv28a.wpt.test")
         .replace("{{hosts[alt][]}}", "alt.wpt.test")
         .replace("{{hosts[alt][www]}}", "www1.alt.wpt.test")
         .replace("{{hosts[alt][www2]}}", "www2.alt.wpt.test")

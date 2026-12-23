@@ -8532,6 +8532,87 @@
     });
   }
 
+  // 刀fsredirect（wptfyi-network）：frame-src 政策面扫描（enforce＋report-only
+  // 两列表分开收集）——检查臂首跳判定与重定向终跳判定共用同一现行 meta 政策
+  // 快照（head meta 在单次装载过程中不变）。RO 面来自 sidecar
+  // Content-Security-Policy-Report-Only 的 meta 转注入（runner 载荷通道，
+  // testharness `inject_csp_sidecar_meta`）与页面内 Report-Only meta 同款
+  //（CSP3 §meta-element 插入即生效）。返回 '\u001e' join 串（宿主逐条 parse）。
+  // https://www.w3.org/TR/CSP3/#meta-element
+  //   https://www.w3.org/TR/CSP3/#report-only
+  function _zwFrameSrcScanPolicies() {
+    var _fspEnforce = '', _fspRo = '';
+    try {
+      var _fspHead = globalThis.document && globalThis.document.head;
+      var _fspList = _fspHead ? _fspHead.getElementsByTagName('meta') : null;
+      if (_fspList) {
+        for (var _fspI = 0; _fspI < _fspList.length; _fspI++) {
+          var _fspHe = '';
+          try { _fspHe = String(_fspList[_fspI].getAttribute('http-equiv') || '').toLowerCase(); } catch (_eFspHe) {}
+          var _fspIsRo = _fspHe === 'content-security-policy-report-only';
+          if (_fspHe !== 'content-security-policy' && !_fspIsRo) continue;
+          var _fspCt = '';
+          try { _fspCt = String(_fspList[_fspI].getAttribute('content') || '').trim(); } catch (_eFspCt) {}
+          if (!_fspCt) continue;
+          if (_fspIsRo) _fspRo += (_fspRo ? '\u001e' : '') + _fspCt;
+          else _fspEnforce += (_fspEnforce ? '\u001e' : '') + _fspCt;
+        }
+      }
+    } catch (_eFspMs) {}
+    return [_fspEnforce, _fspRo];
+  }
+  // 刀fsredirect：violation 派发小工（首跳/终跳共用）——setTimeout(0) task FIFO
+  // 派主 document 站（刀㊘ 同队列契约；回调为同步原生栈不能重入执行 JS）。
+  // disposition 按政面语义：enforce 阻止 / report-only 上报（CSP3 §report-violation）。
+  function _zwFrameSrcDispatchViolation(pk, disposition) {
+    setTimeout(function () {
+      try {
+        if (typeof globalThis.__zw_dispatch_securitypolicyviolation === 'function') {
+          globalThis.__zw_dispatch_securitypolicyviolation({
+            effectiveDirective: pk[1] || 'frame-src',
+            violatedDirective: pk[1] || 'frame-src',
+            originalPolicy: pk[2] || '',
+            blockedURI: pk[3] || '',
+            disposition: disposition,
+            statusCode: 200
+          });
+        }
+      } catch (_eFsSpv) {}
+    }, 0);
+  }
+  // 刀fsredirect：重定向终跳 frame-src 重判（CSP3 导航响应检查——重定向后按
+  // **最终 URL** 重新过导航检查；首跳已判 request 阶段，无重定向时 final==首跳
+  // 幂等零产出）。enforce 阻止臂：帧保持既有文档（cache previous 恢复同首跳
+  // 阻止臂）、不派 load、派 disposition='enforce' violation、返回弃用 entry
+  //（state='loading' 永不 settle＝调用方以非空返回值提前收口）。RO 臂：照常
+  // 装载，只派 disposition='report' violation（返回 null）。返回 null＝放行。
+  // https://www.w3.org/TR/CSP3/#should-block-navigation-response
+  function _zwFrameSrcFinalCheck(frameKey, prev, finalUrl, fsPolicies) {
+    if (!finalUrl || typeof globalThis.__zwCspFrameSrcCheck !== 'function') return null;
+    var _fsfMetas = fsPolicies[0], _fsfRos = fsPolicies[1];
+    // RO 上报先于 enforce 判定——两政面独立并行（frame-src-redirect 案 2：终跳
+    // 被 enforce 阻止的同时 RO 仍上报；阻止臂提前收口会短路 RO 上报面）。
+    if (_fsfRos && typeof globalThis.__zwCspFrameSrcCheckReportOnly === 'function') {
+      var _fsfRoChk = '0';
+      try { _fsfRoChk = String(globalThis.__zwCspFrameSrcCheckReportOnly(finalUrl, _fsfRos)); } catch (_eFsfRo) { _fsfRoChk = '0'; }
+      if (_fsfRoChk.indexOf('1') === 0) {
+        _zwFrameSrcDispatchViolation(_fsfRoChk.split('\u001f'), 'report');
+      }
+    }
+    var _fsfChk = '0';
+    try { _fsfChk = String(globalThis.__zwCspFrameSrcCheck(finalUrl, _fsfMetas)); } catch (_eFsfChk) { _fsfChk = '0'; }
+    if (_fsfChk.indexOf('1') === 0) {
+      _zwFrameSrcDispatchViolation(_fsfChk.split('\u001f'), 'enforce');
+      if (prev) {
+        _iframeDocCache[frameKey] = prev;
+      } else {
+        delete _iframeDocCache[frameKey];
+      }
+      return { blocked: true };
+    }
+    return null;
+  }
+
   function _zwLoadIframeEntry(frameKey, rawSrc, flags) {
     // 刀fscheck：previous 先存（cache 覆盖前）——blocked 臂恢复帧既有文档。
     var _fsPrev = _iframeDocCache[frameKey] || null;
@@ -8584,39 +8665,14 @@
       // 动态插入 head 的 CSP meta（frame-src-same-document-meta 语料面）在快照
       // 外（CSP3 §meta-element 插入即生效）——扫描现行 meta 政策串 \u001e join
       // 作第二参，宿主逐条 parse 并入并集判（_zwCspSandboxScan 同款扫描形）。
-      var _fsMetas = '';
-      try {
-        var _fsHead = globalThis.document && globalThis.document.head;
-        var _fsMetaList = _fsHead ? _fsHead.getElementsByTagName('meta') : null;
-        if (_fsMetaList) {
-          for (var _fsMi = 0; _fsMi < _fsMetaList.length; _fsMi++) {
-            var _fsHe = '';
-            try { _fsHe = String(_fsMetaList[_fsMi].getAttribute('http-equiv') || '').toLowerCase(); } catch (_eFsHe) {}
-            if (_fsHe !== 'content-security-policy') continue;
-            var _fsCt = '';
-            try { _fsCt = String(_fsMetaList[_fsMi].getAttribute('content') || '').trim(); } catch (_eFsCt) {}
-            if (_fsCt) _fsMetas += (_fsMetas ? '\u001e' : '') + _fsCt;
-          }
-        }
-      } catch (_eFsMs) {}
+      // 刀fsredirect：Report-Only meta 同面收集（第二元），首跳 RO 判在 enforce
+      // 判通过后照跑——RO 违规只上报不阻止装载（CSP3 §report-only）。
+      var _fsPol = _zwFrameSrcScanPolicies();
+      var _fsMetas = _fsPol[0], _fsRos = _fsPol[1];
       var _fsChk = '0';
       try { _fsChk = String(globalThis.__zwCspFrameSrcCheck(_fsAbs, _fsMetas)); } catch (_eFsChk) { _fsChk = '0'; }
       if (_fsChk.indexOf('1') === 0) {
-        var _fsPk = _fsChk.split('\u001f');
-        setTimeout(function () {
-          try {
-            if (typeof globalThis.__zw_dispatch_securitypolicyviolation === 'function') {
-              globalThis.__zw_dispatch_securitypolicyviolation({
-                effectiveDirective: _fsPk[1] || 'frame-src',
-                violatedDirective: _fsPk[1] || 'frame-src',
-                originalPolicy: _fsPk[2] || '',
-                blockedURI: _fsPk[3] || '',
-                disposition: 'enforce',
-                statusCode: 200
-              });
-            }
-          } catch (_eFsSpv) {}
-        }, 0);
+        _zwFrameSrcDispatchViolation(_fsChk.split('\u001f'), 'enforce');
         // 帧保持既有文档：cache 恢复 previous（无 previous＝首载阻止，键回删——
         // contentWindow/contentDocument null 近似 initial about:blank 空窗）。
         // 返回弃用的本装载 entry（cache 外孤儿、永不 settle）——调用方 settle
@@ -8627,6 +8683,13 @@
           delete _iframeDocCache[frameKey];
         }
         return _r115Entry;
+      }
+      if (_fsRos && typeof globalThis.__zwCspFrameSrcCheckReportOnly === 'function') {
+        var _fsRoChk = '0';
+        try { _fsRoChk = String(globalThis.__zwCspFrameSrcCheckReportOnly(_fsAbs, _fsRos)); } catch (_eFsRo) { _fsRoChk = '0'; }
+        if (_fsRoChk.indexOf('1') === 0) {
+          _zwFrameSrcDispatchViolation(_fsRoChk.split('\u001f'), 'report');
+        }
       }
     }
     // 刀㊸（wptfyi-dom s10k43）face B：data:/blob: src 先截臂——host `__zw_fetch`
@@ -8726,6 +8789,11 @@
           // 刀rptag4：重算终值回写 flags.referrer（entry.flags 同对象——finish
           // doc._zwReferrer 随取值）；undefined＝无重算面零触碰。
           try { if (typeof _r115Followed[2] === 'string') flags.referrer = _r115Followed[2]; } catch (_eRp4w) {}
+          // 刀fsredirect：重定向终跳 frame-src 重判（CSP3 导航响应检查——按最终
+          // URL；enforce 阻止臂恢复 cache 后提前收口＝entry 不 finish 无 load）。
+          // 政策面复用检查臂扫描（var 函数作用域；门未跑时补扫）。
+          var _fsfPol = _fsPol || _zwFrameSrcScanPolicies();
+          if (_zwFrameSrcFinalCheck(frameKey, _fsPrev, _r115Followed[0], _fsfPol)) return _r115Entry;
           _zwFinishIframeEntry(_r115Entry, frameKey, _r115Followed[0], _r115Followed[1]);
         } else {
           // Async host path: WebView/browser will resolve this key via __zwResolveCallback.
@@ -8739,7 +8807,12 @@
               (flags && flags.headersWire) || '',
               (flags && flags.body) || '', flags);
             try { if (typeof _r115FW[2] === 'string') flags.referrer = _r115FW[2]; } catch (_eRp4wa) {}
-            _zwFinishIframeEntry(_r115Entry, frameKey, _r115FW[0], _r115FW[1]);
+            // 刀fsredirect：异步臂同型终跳重判（browser 异步宿主路径；blocked 臂
+            // 恢复 cache 后不 finish＝entry 永不 settle，callback 无返回值消费）。
+            var _fsfPol2 = _fsPol || _zwFrameSrcScanPolicies();
+            if (!_zwFrameSrcFinalCheck(frameKey, _fsPrev, _r115FW[0], _fsfPol2)) {
+              _zwFinishIframeEntry(_r115Entry, frameKey, _r115FW[0], _r115FW[1]);
+            }
           };
         }
       } catch (_e115f) {
