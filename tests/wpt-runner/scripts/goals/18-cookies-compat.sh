@@ -13,7 +13,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib.sh"
 
 GOAL="cookies-compat"
-DIRS=( "cookies" )
+# cookies/attributes/resources/：httpRedirectCookieTest 漏斗跳目标页族＋嵌套读回
+# 脚本（wptfyi-network DC-2 cookies redirect-hop 刀）——嵌套子资源走静态盘面不进
+# py 路由分派（run2 探针定谳），语料缺面必须落盘；fetch_dir_html 对该目录一次
+# Contents 列表＋两层递归恰覆盖（path/ 与 pathfakeout/ 各一层）。
+DIRS=( "cookies" "cookies/attributes/resources" )
 
 goals_fetch_all
 goals_inventory

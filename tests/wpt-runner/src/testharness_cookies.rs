@@ -84,9 +84,16 @@ const HELPER_TESTHARNESS_HELPERS: &str = "/cookies/resources/testharness-helpers
 
 /// 传输域/重定向漏斗面标记性 Fail 的精确阻塞面 message（`zw-static-corpus:`
 /// 前缀＝基线分类键，不可改）。helper 阻塞面注名：
-/// - `httpRedirectCookieTest`：redirect-hop Set-Cookie 可见性（R115 漏斗中间
-///   跳响应头对 JS 不可见——settle 消费只接首跳与终跳）＋同一 iframe 漏斗
-///   （读回走 getAndExpireCookiesForRedirectTest postMessage iframe 链）。
+/// - `httpRedirectCookieTest` 已随 wptfyi-network DC-2 **cookies redirect-hop
+///   刀**（2026-12-23）回撤覆盖复活真身：中跳 Set-Cookie 消费＝part01
+///   redirect 循环体 raw wire 臂（`_zwConsumeResponseSetCookieFromWire`，
+///   显式 Path 属性与请求 URI 无关）＋读回 iframe 漏斗（
+///   `getAndExpireCookiesForRedirectTest` postMessage 链）。跳目标页族与
+///   `path-redirect-shared.js` 语料缺面走 fetch 脚本补齐（18 号脚本 DIRS 扩
+///   `cookies/attributes/resources`——嵌套子资源供给＝静态盘面，py 路由分派
+///   只达文档导航与顶层 fetch，不达嵌套子资源；run2 探针定谳）＋嵌套
+///   testdriver 经嵌套 HTML 标签替换内联 stub（`setTestContextUsingRootWindow`/
+///   `delete_all_cookies` 转发 `__zwDeleteAllCookies` jar 清钩）。
 ///
 /// `httpCookieTest` 已随 wptfyi-network DC-2 **iframe 漏斗刀**（2026-12-23）
 /// 回撤覆盖复活真身：清理与读回漏斗（`getAndExpireCookiesForDefaultPathTest`
@@ -102,16 +109,6 @@ const HELPER_TESTHARNESS_HELPERS: &str = "/cookies/resources/testharness-helpers
 /// 面替换（DOM 腿可执行、list.py 回执腿传输域排除）。
 const HEADER_DRIVEN_OVERRIDE: &str = r#"
 ;(function() {
-  function zwSkipHeaderDriven(name, reason) {
-    return promise_test(function() {
-      assert_true(false, reason);
-    }, name);
-  }
-  if (typeof window.httpRedirectCookieTest === 'function') {
-    window.httpRedirectCookieTest = function(cookie, expected, name) {
-      return zwSkipHeaderDriven(name, 'zw-static-corpus: redirect-hop Set-Cookie visibility not executable (iframe funnel readback + mid-hop headers pending frame tree pipeline)');
-    };
-  }
   // 混合案（cookies-compat M2，2026-10-12）：set_prefixed_cookie_via_dom_test =
   // DOM 腿（document.cookie 写入 + DOM 可见性断言——可执行）+ list.py 服务端回执腿
   // （传输域排除）。替换为**仅 DOM 面计分**版本：assert_dom_cookie 语义逐字保留

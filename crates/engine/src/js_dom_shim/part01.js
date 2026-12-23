@@ -12622,6 +12622,16 @@
             return;
           }
           if (loc && hopCount < 20) {
+            // 刀path-redirect（wptfyi-network DC-2）：**中跳 Set-Cookie 消费**——
+            // HTTP-redirect fetch 每跳响应的 Set-Cookie 按该跳请求 URL（hopUrl，
+            // 显式 Path 属性与请求 URI 无关）入 jar，先于下一跳发放（下一跳请求
+            // 的 Cookie 头按已入 jar 附着；真实浏览器逐响应处理 Set-Cookie，
+            // cookies/attributes/path-redirect 漏斗案的中跳置位面）。credentials
+            // omit 不消费（尾跳消费同门）。注：曾拟经 finishHop 承载——该函数
+            // 零调用点（settleFetch 递归结构取代），消费臂落本分支。
+            //   https://fetch.spec.whatwg.org/#http-network-fetch（Set-Cookie 逐
+            //   响应处理；HTTP-redirect fetch 每 hop 递归主 fetch）
+            if (credentials !== 'omit') _zwConsumeResponseSetCookieFromWire(raw, hopUrl);
             // 每跳 CORS 门控（跨源重定向响应本身须过 cors check——fetch spec）。
             // 请求 origin 在先序跳已 opaque → 按 `null` 比对（#cors-check 步骤 4）。
             try {
