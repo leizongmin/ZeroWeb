@@ -2017,11 +2017,60 @@
       };
       // 刀k438：PI data 的 name 文法（part15c _dpuPiName 同式——大小写敏感键名、
       // 双/单引号/裸值三形；本单元不可跨引 _dpu* 私名，逐字镜像）。
+      // 刀k532：严格伪属性文法镜像（part15c _dpuPiAttrs/_dpuPiName 同体——重复
+      // 名/裸名/非 XML Name 名/无空白紧贴/junk 前后缀/引号未闭合整 data 报错；
+      // 前缀剥＋变异尾问号剥同制），stream 面畸形 marker 与静态面同口径。
+      var k438PiAttrsS = function (sD) {
+        var attrsD = {};
+        var iD = 0;
+        var nD = sD.length;
+        var guardD = 0;
+        var wsReD = /\s/;
+        var nameStartReD = /[A-Za-z_:]/;
+        var nameChReD = /[A-Za-z0-9._:\-]/;
+        while (iD < nD) {
+          if (++guardD > 200) return null;
+          while (iD < nD && wsReD.test(sD.charAt(iD))) iD++;
+          if (iD >= nD) break;
+          if (!nameStartReD.test(sD.charAt(iD))) return null;
+          var jD = iD + 1;
+          while (jD < nD && nameChReD.test(sD.charAt(jD))) jD++;
+          var nmD = sD.slice(iD, jD);
+          iD = jD;
+          while (iD < nD && wsReD.test(sD.charAt(iD))) iD++;
+          if (sD.charAt(iD) !== '=') return null;
+          iD++;
+          while (iD < nD && wsReD.test(sD.charAt(iD))) iD++;
+          var qD = sD.charAt(iD);
+          var valD;
+          if (qD === '"' || qD === "'") {
+            var kD = sD.indexOf(qD, iD + 1);
+            if (kD < 0) return null;
+            valD = sD.slice(iD + 1, kD);
+            iD = kD + 1;
+          } else {
+            var k2D = iD;
+            while (k2D < nD && !wsReD.test(sD.charAt(k2D)) && sD.charAt(k2D) !== '?') k2D++;
+            if (k2D === iD) return null;
+            valD = sD.slice(iD, k2D);
+            iD = k2D;
+          }
+          if (Object.prototype.hasOwnProperty.call(attrsD, nmD)) return null;
+          attrsD[nmD] = valD;
+          if (iD < nD && !wsReD.test(sD.charAt(iD))) return null;
+        }
+        return attrsD;
+      };
       var k438PiNameS = function (dataD) {
         var sD = String(dataD == null ? '' : dataD);
-        var mD = /(?:^|\s)name\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s?]+))/.exec(sD);
-        if (!mD) return undefined;
-        return mD[1] !== undefined ? mD[1] : (mD[2] !== undefined ? mD[2] : mD[3]);
+        if (sD.length > 1 && sD.charAt(sD.length - 1) === '?') sD = sD.slice(0, -1);
+        var mPD = /^\?(start|marker|end)(?=[\s])/.exec(sD);
+        if (mPD) sD = sD.slice(mPD[0].length);
+        else if (/^\?(start|marker|end)$/.test(sD)) sD = '';
+        var attrsD = k438PiAttrsS(sD);
+        if (!attrsD) return undefined;
+        return Object.prototype.hasOwnProperty.call(attrsD, 'name')
+          ? attrsD['name'] : undefined;
       };
       // 刀k438：活树 marker 走查器（scoped 域＝st.container，mirror part15c
       // _dpuFindTarget 活 PI 路径减 tplSeen——模板未入树＝全容器树序首个同名
@@ -2216,14 +2265,16 @@
               }
               var _k508for = mockAttrS(mkB, 'for');
               if (_k508for != null && _k508for !== '') {
-                var _k508tg = k438FindMarkerS(st.container, _k508for);
-                // 刀k508-r1d：补摘仅限残余原锚（pi===streamTgt.pi 恒等）——流内容
-                // 内嵌 start PI 物化进区后是下一轮 streamed update 的重锚，无差别
-                // 首中补摘会双 PI 全灭→后续 update 锚未命中模板落惰性原形
-                //（stream-append-has-invalidation 重靶案，电池 NEWF=1 实证）。
-                if (_k508tg && _k508tg.pi && _k508tg.pi === recB.streamTgt.pi
-                  && _k508tg.pi.parentNode === _k508tg.parent) {
-                  _k508tg.parent.removeChild(_k508tg.pi);
+                // 刀k532：残余原锚直摘（spec「markers removed at template
+                // close」——摘对象 = 本模板 start-tag 时锚定的 streamTgt.pi 本体，
+                // 不经同名首中重找）。旧 k508-r1d 形 = find 首中 + pi===streamTgt.pi
+                // 恒等守卫——补内容内嵌同名 PI（multiTpl `X<?marker name="b">`）
+                // 物化进区后树序先于原锚，find 返回内容 PI、恒等守卫恒假＝原锚
+                // 逃逸存活（got `XY<?marker name="b"?> content`；r1d 防的重靶
+                // 误摘不复发：直摘对象是原锚本体，内容重锚节点不在此列）。
+                var _k508pi = recB.streamTgt.pi;
+                if (_k508pi && _k508pi.parentNode) {
+                  try { _k508pi.parentNode.removeChild(_k508pi); } catch (_eK532sw) {}
                 }
               }
             } catch (_eK508sw) {}

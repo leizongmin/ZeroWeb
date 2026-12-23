@@ -79,19 +79,80 @@
   //（part06 __zw_stamp_parser_scripts）每阶段复位；首应用钩子惰性收集。
   var _state = null;
 
+  // ── PI data 伪属性严格文法（刀k532）────────────────────────────────────
+  // 文法（template-for-malformed-marker / template-for-marker-malformed-
+  // attributes 语料 + Chrome --enable-experimental-web-platform-features 实测
+  // 矩阵定谳）：data = 空白分隔伪属性序列；伪属性 = Name S* '=' S* Value。
+  // Name 须 XML Name 形（ASCII 近似：[A-Za-z_:] 起始、[A-Za-z0-9._:-] 续——
+  // `1x`/`-x`/`><lol` 起始即错）；Value 须带引号（"…"/'…'）或 k329 裸值形
+  // （非空白非问号非空序列——corpus stream-append-positional `name=content`
+  // 面保持；Chrome 严格拒裸值但语料该脸期望命中＝前瞻形，从语料）；'=' 两侧
+  // 空白可（Chrome 实测 name = "p" 命中）；伪属性间必须恰有空白
+  //（`name="n"other="1"` 无空白＝错）。任一畸形（重复名、裸名无值、非 XML
+  // Name 名、 junk 前后缀、引号未闭合）→ 整 data 报错返 null＝无 name 不匹配
+  //（duplicate/trailing-junk/leading-junk/no-space/duplicate-on-start 六脸 +
+  // createProcessingInstruction `name="a" ><lol` 族四脸）。额外良构伪属性
+  //（任意 XML Name 名＋带值）不阻止匹配（well-formed 控制脸）。
+  function _dpuPiAttrs(s) {
+    var attrs = {};
+    var i = 0;
+    var n = s.length;
+    var guard = 0;
+    var wsRe = /\s/;
+    var nameStartRe = /[A-Za-z_:]/;
+    var nameChRe = /[A-Za-z0-9._:\-]/;
+    while (i < n) {
+      if (++guard > 200) return null;
+      while (i < n && wsRe.test(s.charAt(i))) i++;
+      if (i >= n) break;
+      if (!nameStartRe.test(s.charAt(i))) return null;
+      var j = i + 1;
+      while (j < n && nameChRe.test(s.charAt(j))) j++;
+      var name = s.slice(i, j);
+      i = j;
+      while (i < n && wsRe.test(s.charAt(i))) i++;
+      if (s.charAt(i) !== '=') return null; // 裸名无值＝junk
+      i++;
+      while (i < n && wsRe.test(s.charAt(i))) i++;
+      var q = s.charAt(i);
+      var val;
+      if (q === '"' || q === "'") {
+        var k = s.indexOf(q, i + 1);
+        if (k < 0) return null; // 引号未闭合
+        val = s.slice(i + 1, k);
+        i = k + 1;
+      } else {
+        // k329 裸值形：止于空白/问号（降级 comment 尾问号不吞），非空。
+        var k2 = i;
+        while (k2 < n && !wsRe.test(s.charAt(k2)) && s.charAt(k2) !== '?') k2++;
+        if (k2 === i) return null; // `name=` 空裸值
+        val = s.slice(i, k2);
+        i = k2;
+      }
+      if (Object.prototype.hasOwnProperty.call(attrs, name)) return null; // 重复名
+      attrs[name] = val;
+      // 伪属性间必须空白或串尾（`name="n"other="1"` 紧贴＝错）。
+      if (i < n && !wsRe.test(s.charAt(i))) return null;
+    }
+    return attrs;
+  }
+
   // ── PI data 的 name 属性解析（大小写敏感——`Name=`/`NAME=` 不计）──────
-  // 值支持双/单引号；无名返回 undefined（无名 marker 不参与命名匹配）。
+  // 前缀 regime：主解析流/变异重建 PI 与降级 comment data 带 `?target ` 前缀
+  //（zz-k303-c/r1 实证），JS 流/innerHTML 解析 PI data 无前缀（zz-k327 p5）、
+  // DOM API data 原样可含 '>'——前缀剥后同文法。变异期尾问号剥一枚
+  //（`?>` 终结符残留；引号值尾 `?` 不受扰——`name="p?"` 尾字符是引号）。
+  // 无名（裸 target、无 name 伪属性、文法错）返回 undefined（不参与命名匹配）。
   function _dpuPiName(data) {
     var s = String(data == null ? '' : data);
-    // k329：裸值形补收——流面模板内容 `<?marker name=content?>`（corpus
-    // stream-append-positional-pseudo-class-invalidation 写体）经流解析产
-    // 无引号 data `name=content`；旧文法只收引号值＝迁移 marker 恒 miss
-    //（zz-k329 b3 探针定谳：迭代 1 引号静态 PI 可命中、迭代 2+ 裸值迁移
-    // PI 恒漏＝模板不消费）。引号形优先不动；裸值止于空白/`?`（降级
-    // comment 形尾问号不吞）。
-    var m = /(?:^|\s)name\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s?]+))/.exec(s);
-    if (!m) return undefined;
-    return m[1] !== undefined ? m[1] : (m[2] !== undefined ? m[2] : m[3]);
+    if (s.length > 1 && s.charAt(s.length - 1) === '?') s = s.slice(0, -1);
+    var m = /^\?(start|marker|end)(?=[\s])/.exec(s);
+    if (m) s = s.slice(m[0].length);
+    else if (/^\?(start|marker|end)$/.test(s)) s = '';
+    var attrs = _dpuPiAttrs(s);
+    if (!attrs) return undefined;
+    return Object.prototype.hasOwnProperty.call(attrs, 'name')
+      ? attrs['name'] : undefined;
   }
 
   // ── 降级 end 界识别：无 data 裸 PI 即位降级为 comment（nodeType 8）────
