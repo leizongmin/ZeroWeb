@@ -29260,7 +29260,22 @@
     // stream 反射（spec dom-mediastreamaudiodestinationnode-stream——readonly）。
     Object.defineProperty(node, 'stream', {
       get: function () {
-        if (!node._zwStream) node._zwStream = { _zwIsMediaStream: true };
+        if (!node._zwStream) {
+          if (typeof globalThis.MediaStream === 'function' && globalThis.__zwWebRtcInternal &&
+              typeof globalThis.__zwWebRtcInternal.createTrack === 'function') {
+            var _waTrack = globalThis.__zwWebRtcInternal.createTrack({
+              kind: 'audio',
+              label: 'MediaStreamAudioDestinationNode'
+            });
+            var _waStream = new globalThis.MediaStream([_waTrack]);
+            try {
+              Object.defineProperty(_waStream, '_zwIsMediaStream', { value: true, configurable: true });
+            } catch (_eWaMs) {}
+            node._zwStream = _waStream;
+          } else {
+            node._zwStream = { _zwIsMediaStream: true };
+          }
+        }
         return node._zwStream;
       },
       configurable: true,

@@ -9154,6 +9154,13 @@ pub fn generate_js_dom_shim() -> &'static str {
         s.push_str(include_str!("js_dom_shim/part35-webcodecs-core.js"));
         s.push_str(include_str!("js_dom_shim/part36-webcodecs-video.js"));
         s.push_str(include_str!("js_dom_shim/part37-webcodecs-codecs.js"));
+        // part38 + part39 + part40（2026-12-23）：W3C Media Capture and Streams（MediaStream /
+        // MediaStreamTrack / MediaDevices）与 W3C WebRTC 1.0 / WebRTC Stats / Encoded Transform。
+        // https://w3c.github.io/mediacapture-main/ ; https://w3c.github.io/webrtc-pc/
+        s.push_str(include_str!("js_dom_shim/part38-mediastream.js"));
+        s.push_str(include_str!("js_dom_shim/part39-webrtc-core.js"));
+        s.push_str(include_str!("js_dom_shim/part40-webrtc-pc.js"));
+        s.push_str(include_str!("js_dom_shim/part41-webrtc-ext.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

@@ -881,7 +881,68 @@
           // 直至已知）。audio 元素无视频轨，不在此分支（resourceTag==='VIDEO' gate）。
           // https://html.spec.whatwg.org/multipage/media.html#dom-video-videowidth
           if (resourceTag === 'VIDEO' && (prop === 'videoWidth' || prop === 'videoHeight')) {
-            return resourceState ? (resourceState[prop === 'videoWidth' ? 'width' : 'height'] | 0) : 0;
+            var _rsDim = resourceState ? (resourceState[prop === 'videoWidth' ? 'width' : 'height'] | 0) : 0;
+            if (_rsDim > 0) return _rsDim;
+            var _soV = (_ms && _ms.srcObject) || null;
+            if (_soV && typeof _soV.getVideoTracks === 'function') {
+              var _vts = _soV.getVideoTracks();
+              if (_vts && _vts.length > 0 && typeof _vts[0].getSettings === 'function') {
+                var _vs = _vts[0].getSettings();
+                var _vd = prop === 'videoWidth' ? (_vs && _vs.width) : (_vs && _vs.height);
+                if (typeof _vd === 'number' && _vd > 0) return _vd | 0;
+              }
+            }
+            return 0;
+          }
+          if (prop === 'srcObject') {
+            return (_ms && _ms.srcObject !== undefined) ? _ms.srcObject : null;
+          }
+          if (resourceTag === 'VIDEO' && prop === 'requestVideoFrameCallback') {
+            return function requestVideoFrameCallback(cb) {
+              if (typeof cb !== 'function') throw new TypeError('requestVideoFrameCallback requires a callback');
+              var st = _mediaState[key] || (_mediaState[key] = {});
+              var hid = ((st._rvfcSeq | 0) + 1);
+              st._rvfcSeq = hid;
+              var tmr = setTimeout(function () {
+                if (st._rvfcCancelled && st._rvfcCancelled[hid]) return;
+                var w = 640, h = 480;
+                if (st.srcObject && typeof st.srcObject.getVideoTracks === 'function') {
+                  var vts = st.srcObject.getVideoTracks();
+                  if (vts && vts.length > 0 && typeof vts[0].getSettings === 'function') {
+                    var s0 = vts[0].getSettings();
+                    if (s0 && s0.width > 0) w = s0.width;
+                    if (s0 && s0.height > 0) h = s0.height;
+                  }
+                }
+                var now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+                st._rvfcFrames = (st._rvfcFrames | 0) + 1;
+                try {
+                  cb(now, {
+                    presentationTime: now,
+                    expectedDisplayTime: now + 16.6,
+                    width: w,
+                    height: h,
+                    mediaTime: (st._rvfcFrames | 0) / 30,
+                    presentedFrames: st._rvfcFrames | 0
+                  });
+                } catch (_eRvfc) {}
+              }, 0);
+              if (!st._rvfcTimers) st._rvfcTimers = {};
+              st._rvfcTimers[hid] = tmr;
+              return hid;
+            };
+          }
+          if (resourceTag === 'VIDEO' && prop === 'cancelVideoFrameCallback') {
+            return function cancelVideoFrameCallback(hid) {
+              var st = _mediaState[key];
+              if (!st) return;
+              if (!st._rvfcCancelled) st._rvfcCancelled = {};
+              st._rvfcCancelled[hid] = true;
+              if (st._rvfcTimers && st._rvfcTimers[hid]) {
+                try { clearTimeout(st._rvfcTimers[hid]); } catch (_eCr) {}
+                delete st._rvfcTimers[hid];
+              }
+            };
           }
           // 切片 5b：currentTime 真值——桥已接通的元素从 Rust VideoPlayer 读
           // （spec 媒体时间轴秒）；否则保持 headless 镜像值（零回归）。
@@ -1459,7 +1520,31 @@
           // still outside the current media pipeline.
           if (prop === 'captureStream') {
             return function () {
-              var track = {
+              var track;
+              var _cw = _zwCanvasDim(sel, handle, 'width', 300);
+              var _ch = _zwCanvasDim(sel, handle, 'height', 150);
+              if (typeof globalThis.MediaStream === 'function' && globalThis.__zwWebRtcInternal &&
+                  typeof globalThis.__zwWebRtcInternal.createTrack === 'function') {
+                track = globalThis.__zwWebRtcInternal.createTrack({
+                  kind: 'video',
+                  label: 'Canvas',
+                  settings: { width: _cw, height: _ch, aspectRatio: _cw / (_ch || 1) }
+                });
+                try {
+                  Object.defineProperty(track, '_zwSourceCanvas', {
+                    value: _makeProxy(sel, handle),
+                    writable: true,
+                    enumerable: false,
+                    configurable: true
+                  });
+                  Object.defineProperty(track, '__zwServiceWorkerMessageErrorTransfer', {
+                    value: true,
+                    configurable: true
+                  });
+                } catch (_eSwT) {}
+                return new globalThis.MediaStream([track]);
+              }
+              track = {
                 kind: 'video',
                 id: 'canvas-track-' + Math.random().toString(36).slice(2),
                 label: 'Canvas',
@@ -21516,6 +21601,36 @@
         // setter 永不可达（写落 expando、校验/下发全失）。仅本属性名走原型 setter
         // 派发（own accessor 命中以 proxy 为 this；普通元素原型链无此名 → 常规
         // expando 语义不变）。R98 同款 while 原型走查形态。
+        if (p === 'srcObject') {
+          var _soTag = _zwTagFast(sel, handle);
+          if (_soTag === 'AUDIO' || _soTag === 'VIDEO') {
+            if (value !== null && value !== undefined && typeof value !== 'object') {
+              throw new TypeError("Failed to set the 'srcObject' property on 'HTMLMediaElement': The provided value is not of type 'MediaProvider'.");
+            }
+            var _soSt = _mediaState[key] || (_mediaState[key] = {});
+            _soSt.srcObject = value === undefined ? null : value;
+            if (value && typeof value.getTracks === 'function') {
+              var _soEl = _makeProxy(sel, handle);
+              setTimeout(function () {
+                if (_soSt.srcObject !== value) return;
+                _soSt.readyState = 4;
+                _soSt.networkState = 1;
+                var _soEvs = ['loadstart', 'loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough'];
+                for (var _si = 0; _si < _soEvs.length; _si++) {
+                  try { _soEl.dispatchEvent(new Event(_soEvs[_si])); } catch (_eSoe) {}
+                }
+                if (_soEl.autoplay) {
+                  _soSt.paused = false;
+                  try { _soEl.dispatchEvent(new Event('play')); } catch (_eSop) {}
+                  try { _soEl.dispatchEvent(new Event('playing')); } catch (_eSpg) {}
+                }
+              }, 0);
+            } else {
+              _soSt.readyState = 0;
+            }
+            return true;
+          }
+        }
         if (p === 'adoptedStyleSheets') {
           var _asrSChain = null;
           try { _asrSChain = Object.getPrototypeOf(_makeProxy(sel, handle)); } catch (_eAsrSp) { _asrSChain = null; }

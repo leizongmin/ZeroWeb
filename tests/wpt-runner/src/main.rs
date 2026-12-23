@@ -49,6 +49,7 @@ mod testharness_webcodecs;
 mod testharness_webcrypto;
 mod testharness_webmessaging;
 mod testharness_webnn;
+mod testharness_webrtc;
 mod testharness_workers;
 mod testharness_xhtml_syntax;
 mod wpt_file_loader;
@@ -126,6 +127,12 @@ Commands:
   testharness-ambient-light  Run imported ambient-light/ testharness cases (W3C Ambient Light Sensor)
   testharness-webnn  Run imported webnn/ testharness cases (W3C Web Neural Network API)
   testharness-webcodecs Run imported webcodecs/ testharness cases (W3C WebCodecs API)
+  testharness-webrtc-core Run non-RTCPeerConnection-* slice of webrtc/
+  testharness-webrtc-pc Run RTCPeerConnection-* slice of webrtc/
+  testharness-webrtc-stats Run imported webrtc-stats/ testharness cases
+  testharness-webrtc-encoded-transform Run imported webrtc-encoded-transform/ testharness cases
+  testharness-webrtc-ext Run imported webrtc-{extensions,svc,ice,identity}/ testharness cases
+  testharness-mediacapture-streams Run imported mediacapture-streams/ testharness cases
   testharness-wasm  Run pinned WebAssembly (wasm/jsapi) window testharness cases (page-wasm goal M1 / DC-1)
   testharness-wasm-core  Run imported wasm/core + wasm/webapi testharness corpus
                        (wasm-compat goal M1 / DC-2)
@@ -704,6 +711,24 @@ fn run_main() {
         }),
         "testharness-webcodecs" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webcodecs::run_webcodecs_cases(wpt_root, filter)
+        }),
+        "testharness-webrtc-core" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_webrtc::run_webrtc_core_cases(wpt_root, filter)
+        }),
+        "testharness-webrtc-pc" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_webrtc::run_webrtc_pc_cases(wpt_root, filter)
+        }),
+        "testharness-webrtc-stats" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_webrtc::run_webrtc_stats_cases(wpt_root, filter)
+        }),
+        "testharness-webrtc-encoded-transform" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_webrtc::run_webrtc_encoded_transform_cases(wpt_root, filter)
+        }),
+        "testharness-webrtc-ext" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_webrtc::run_webrtc_ext_cases(wpt_root, filter)
+        }),
+        "testharness-mediacapture-streams" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_webrtc::run_mediacapture_streams_cases(wpt_root, filter)
         }),
         "testharness-wasm" => cmd_testharness_wasm(&options, filter.as_deref()),
         "testharness-wasm-core" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {

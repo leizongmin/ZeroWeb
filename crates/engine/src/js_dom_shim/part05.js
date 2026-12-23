@@ -18159,6 +18159,29 @@
     // Minimal canvas capture stream surface. The synthetic video track is not
     // deserializable in Service Worker globals and is converted to messageerror.
     el.captureStream = function () {
+      var _cw = (el && (el.width | 0)) || 300;
+      var _ch = (el && (el.height | 0)) || 150;
+      if (typeof globalThis.MediaStream === 'function' && globalThis.__zwWebRtcInternal &&
+          typeof globalThis.__zwWebRtcInternal.createTrack === 'function') {
+        var _ct = globalThis.__zwWebRtcInternal.createTrack({
+          kind: 'video',
+          label: 'Canvas',
+          settings: { width: _cw, height: _ch, aspectRatio: _cw / (_ch || 1) }
+        });
+        try {
+          Object.defineProperty(_ct, '_zwSourceCanvas', {
+            value: el,
+            writable: true,
+            enumerable: false,
+            configurable: true
+          });
+          Object.defineProperty(_ct, '__zwServiceWorkerMessageErrorTransfer', {
+            value: true,
+            configurable: true
+          });
+        } catch (_eSwT2) {}
+        return new globalThis.MediaStream([_ct]);
+      }
       var track = {
         kind: 'video',
         id: 'canvas-track-' + Math.random().toString(36).slice(2),
@@ -21427,6 +21450,13 @@
         throw new TypeError('drawImage: missing image source');
       }
       var a = arguments;
+      // HTMLVideoElement with MediaStream srcObject backed by canvas.captureStream()
+      if (image && image.srcObject && typeof image.srcObject.getVideoTracks === 'function') {
+        var _vidTrks = image.srcObject.getVideoTracks();
+        if (_vidTrks && _vidTrks.length > 0 && _vidTrks[0]._zwSourceCanvas) {
+          image = _vidTrks[0]._zwSourceCanvas;
+        }
+      }
       // WebCodecs VideoFrame 源（https://www.w3.org/TR/webcodecs/#videoframe-interface）
       if (image && image._zwIsVideoFrame && typeof image._zwGetBitmapWire === 'function') {
         if (image._closed) {
@@ -33644,6 +33674,9 @@
       'AudioDecoder', 'AudioEncoder', 'VideoDecoder', 'VideoEncoder',
       'EncodedAudioChunk', 'EncodedVideoChunk', 'AudioData', 'VideoFrame',
       'VideoColorSpace', 'ImageDecoder', 'ImageTrackList', 'ImageTrack',
+      'MediaStreamTrack', 'OverconstrainedError', 'RTCDataChannel',
+      'RTCEncodedVideoFrame', 'RTCEncodedAudioFrame',
+      'SFrameEncryptorStream', 'SFrameDecryptorStream', 'SFrameTransformErrorEvent',
       'ServiceWorker', 'ServiceWorkerRegistration', 'ServiceWorkerContainer',
       'NavigationPreloadManager',
       'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure',
@@ -33652,6 +33685,13 @@
     for (var wi = 0; wi < _zwWorkerInterfaces.length; wi++) {
       var iname = _zwWorkerInterfaces[wi];
       if (globalThis[iname] !== undefined && wctx[iname] === undefined) wctx[iname] = globalThis[iname];
+    }
+    if (globalThis.__zwWebRtcInternal && globalThis.__zwWebRtcInternal.workerOnlyInterfaces) {
+      var _wrWo = globalThis.__zwWebRtcInternal.workerOnlyInterfaces;
+      var _wrWoKeys = Object.keys(_wrWo);
+      for (var _wrWi = 0; _wrWi < _wrWoKeys.length; _wrWi++) {
+        if (wctx[_wrWoKeys[_wrWi]] === undefined) wctx[_wrWoKeys[_wrWi]] = _wrWo[_wrWoKeys[_wrWi]];
+      }
     }
     // 刀k470-x（wptfyi-net xhr/idl）：worker 脸 XMLHttpRequest 独立构造器形——
     // responseXML 为 [Exposed=Window]（https://xhr.spec.whatwg.org/#dom-xmlhttprequest-responsexml），
@@ -33982,6 +34022,9 @@
       'AudioDecoder', 'AudioEncoder', 'VideoDecoder', 'VideoEncoder',
       'EncodedAudioChunk', 'EncodedVideoChunk', 'AudioData', 'VideoFrame',
       'VideoColorSpace', 'ImageDecoder', 'ImageTrackList', 'ImageTrack',
+      'MediaStreamTrack', 'OverconstrainedError', 'RTCDataChannel',
+      'RTCEncodedVideoFrame', 'RTCEncodedAudioFrame',
+      'SFrameEncryptorStream', 'SFrameDecryptorStream', 'SFrameTransformErrorEvent',
       'ServiceWorker', 'ServiceWorkerRegistration', 'ServiceWorkerContainer',
       'NavigationPreloadManager',
       'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure',
@@ -34779,12 +34822,14 @@
         + 'var Worker=self.Worker;'
         + 'var fetch=self.fetch.bind(self);'
         + 'var onmessage;'
+        + 'var onrtctransform;'
         + 'with(self){'
         + scriptSrc
         + (_zwToplevelFns.length
           ? '\n;try{for(var __zwTi=0;__zwTi<' + JSON.stringify(_zwToplevelFns) + '.length;__zwTi++){var __zwFn=' + JSON.stringify(_zwToplevelFns) + '[__zwTi];if(self[__zwFn]===undefined){try{self[__zwFn]=eval(__zwFn);}catch(_eZwFn){}}}}catch(_eZwFnAll){}'
           : '')
-        + '\n;if(typeof onmessage==="function")self.onmessage=onmessage;}';
+        + '\n;if(typeof onmessage==="function")self.onmessage=onmessage;'
+        + '\n;if(typeof onrtctransform==="function")self.onrtctransform=onrtctransform;}';
       // M2：解析/运行时分离（worker-processing-model）——`new Function` 构造抛
       // （脚本语法错）→ fetch/parse 失败分支：Worker 对象 error 事件为**普通 Event**
       //（非 ErrorEvent、无 message/filename init、不派 worker 全局事件——
@@ -34838,6 +34883,7 @@
           });
         } catch (_e447wx) {}
         // spec：worker 顶层级 this === self（run-a-worker/001「postMessage(this===self)」面）。
+        try { Object.defineProperty(main, '_zwWorkerCtx', { value: wctx, writable: true, enumerable: false, configurable: true }); } catch (_eWctxRef) {}
         workerFn.call(wctx, wctx);
         // SharedWorker / ServiceWorker 生命周期连接事件：
         // - SharedWorkerGlobalScope 派发 connect MessageEvent（source/ports = workerPort），
@@ -35577,8 +35623,12 @@
       var vIsOc = typeof OffscreenCanvas === 'function' && vitem instanceof OffscreenCanvas;
       var vIsWc = (typeof globalThis.VideoFrame === 'function' && vitem instanceof globalThis.VideoFrame)
         || (typeof globalThis.AudioData === 'function' && vitem instanceof globalThis.AudioData);
-      if (!vitem || typeof vitem !== 'object' || (!vIsPort && !vIsBuf && !vIsBmp && !vIsOc && !vIsWc)) {
+      var vIsDc = (typeof globalThis.RTCDataChannel === 'function' && vitem instanceof globalThis.RTCDataChannel);
+      if (!vitem || typeof vitem !== 'object' || (!vIsPort && !vIsBuf && !vIsBmp && !vIsOc && !vIsWc && !vIsDc)) {
         throw new _cloneDE('Failed to execute \'postMessage\': Value at index ' + vi + ' does not have a transferable type.', 'DataCloneError');
+      }
+      if (vIsDc && (vitem._detached || vitem._readyState === 'closed')) {
+        throw new _cloneDE('Failed to execute \'postMessage\': RTCDataChannel at index ' + vi + ' cannot be transferred.', 'DataCloneError');
       }
       if (vIsWc && vitem._closed) {
         throw new _cloneDE('Failed to execute \'postMessage\': WebCodecs object at index ' + vi + ' is closed.', 'DataCloneError');
@@ -35645,6 +35695,11 @@
         if ((typeof globalThis.VideoFrame === 'function' && item instanceof globalThis.VideoFrame)
             || (typeof globalThis.AudioData === 'function' && item instanceof globalThis.AudioData)) {
           if (typeof item.close === 'function') item.close();
+          continue;
+        }
+        if (typeof globalThis.RTCDataChannel === 'function' && item instanceof globalThis.RTCDataChannel) {
+          item._detached = true;
+          item._readyState = 'closed';
           continue;
         }
         if (item instanceof ArrayBuffer && typeof item.transfer === 'function') {

@@ -700,3 +700,21 @@ shards:
     filter: "webcodecs/audio-decoder|webcodecs/audioDecoder|webcodecs/audio-encoder|webcodecs/video-decoder|webcodecs/videoDecoder|webcodecs/video-encoder|webcodecs/image-|webcodecs/imagedecoder|webcodecs/full-cycle|webcodecs/reconfiguring|webcodecs/temporal|webcodecs/per-frame"
     result_tag: codec
     time_limit: 3600
+  # 2026-12-23：W3C WebRTC 1.0 + Stats + Encoded Transform + MediaCapture Streams
+  # （~3,852 子测分母），拆 webrtc-core / webrtc-pc / webrtc-extra 三分片并行跑，
+  # 单分片本地 <5min、RSS <800MB，避免单分片长尾超时。
+  - name: webrtc-core
+    suites: "webrtc-core"
+    fetch: "fetch-wpt-webrtc"
+    fetch_scripts: ""
+    time_limit: 3600
+  - name: webrtc-pc
+    suites: "webrtc-pc"
+    fetch: "fetch-wpt-webrtc"
+    fetch_scripts: ""
+    time_limit: 3600
+  - name: webrtc-extra
+    suites: "webrtc-stats webrtc-encoded-transform webrtc-ext mediacapture-streams"
+    fetch: "fetch-wpt-webrtc"
+    fetch_scripts: ""
+    time_limit: 3600
