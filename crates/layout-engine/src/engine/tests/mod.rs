@@ -1302,6 +1302,7 @@ mod rk518_stretch_flex_grid_item_pin;
 /// 线程化分离（css-flexbox-1 §9.9）。
 mod rk519_flex_container_intrinsic_pin;
 
+mod morning_footer_flex_tests;
 /// rk521 刀㉑ flex-basis:content 主轴槽探针——content 基 item 声明主轴 size 视为
 /// auto（§7.2.2 + §9.2.2.B），tree build 清 taffy 主轴 size 槽落 §9.2.2.E
 /// max-content base（row/column 双向；WPT flexbox-flex-basis-content-001a/b 锚形）。
