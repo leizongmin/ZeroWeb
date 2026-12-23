@@ -3,7 +3,8 @@
 //! 宿主（webview `fetch_image_subresources` / reftest harness
 //! `extract_image_metrics`）同步抓取＋解码子资源后，把**确定失败**的图像 src
 //! 哈希集发布到线程内槽；inline collect 的 `input type=image` broken 基线臂
-//! （[`crate::inline::collect_items`] `form_widget_atomic_baseline`）消费。
+//! （[`crate::inline::collect_items`] `form_widget_atomic_baseline`）以及
+//! 失败 `<img>` 的 alt 回退盒（[`crate::broken_img_alt`]）消费。
 //!
 //! 安全门（勘形注 2026-12-24）：只有抓取失败 / 解码失败的**定谳** URL 入槽；
 //! 未抓取（脚本注入 src 等）与解码中的 pending 形态不入槽——消费臂对槽外
@@ -46,7 +47,17 @@ pub(crate) fn image_src_hash(src: &str) -> u64 {
 
 /// 消费臂一步查询：src 原始串是否在当前失败集内。
 pub(crate) fn image_state_hash_slot_contains(src: &str) -> bool {
+    broken_image_src_contains(src)
+}
+
+/// 宿主与 paint 共用：markup 原始 src 是否已定谳失败。
+pub fn broken_image_src_contains(src: &str) -> bool {
     broken_image_src_hashes().contains(&image_src_hash(src))
+}
+
+/// 图像 src 槽键。发布侧与消费侧须用同一 markup 原始串。
+pub fn image_src_hash_key(src: &str) -> u64 {
+    image_src_hash(src)
 }
 
 #[cfg(test)]

@@ -746,10 +746,23 @@ impl LayoutEngine {
         &mut self,
         doc: &Document,
         styles: &HashMap<NodeId, ComputedStyle>,
-        img_intrinsic_sizes: HashMap<NodeId, (f32, f32)>,
+        mut img_intrinsic_sizes: HashMap<NodeId, (f32, f32)>,
         img_intrinsic_ratios: HashMap<NodeId, f32>,
         img_intrinsic_no_ratio: HashMap<NodeId, (Option<f32>, Option<f32>)>,
     ) -> LayoutResult {
+        // HTML 渲染 §images-3：失败且带 alt 的 img 按图标+alt 文本给固有尺寸。
+        crate::broken_img_alt::fill_broken_img_alt_intrinsic_sizes(
+            doc,
+            styles,
+            &mut img_intrinsic_sizes,
+            &img_intrinsic_ratios,
+            &img_intrinsic_no_ratio,
+            crate::broken_img_alt::BrokenImgFontCtx {
+                advance: self.advance_source.as_ref(),
+                resolver: self.font_resolver.as_deref(),
+                metrics: self.font_metric_provider.as_ref(),
+            },
+        );
         // R695 复用副本：build_layout_tree_with_r109 按值取走 img_intrinsic_sizes，
         // 此处保留一份供 apply_indefinite_percent_height_to_auto 为替换元素补设固有尺寸。
         let mut intrinsic_for_r695 = img_intrinsic_sizes.clone();

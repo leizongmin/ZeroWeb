@@ -1378,8 +1378,17 @@ pub(super) fn extract_broken_input_image_hashes(
     html: &str,
     image_cache: &mut ImageCache,
 ) -> std::collections::HashSet<u64> {
+    extract_broken_image_hashes(html, image_cache)
+}
+
+/// 同步解码后仍未入缓存的 `<img>` / `<input type=image>` src 哈希集。
+///
+/// 缓存缺席即抓取或解码失败定谳。键 = trim 后 markup 原始串 djb2，与
+/// layout-engine `image_state` 消费侧同串。pending（尚未抓取）不会出现在
+/// 本表：reftest / product-smoke 在布局前已经跑完 `build_image_cache`。
+pub(super) fn extract_broken_image_hashes(html: &str, image_cache: &mut ImageCache) -> std::collections::HashSet<u64> {
     let mut broken = std::collections::HashSet::new();
-    for url in extract_input_image_srcs(html) {
+    for url in extract_img_srcs(html).into_iter().chain(extract_input_image_srcs(html)) {
         let key = ImageKey::new(simple_hash(&url));
         if image_cache.get(&key).is_none() {
             broken.insert(simple_hash(&url));

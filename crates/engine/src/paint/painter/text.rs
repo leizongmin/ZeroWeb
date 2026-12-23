@@ -1161,6 +1161,13 @@ impl super::Painter {
         let decoded_size = self
             .get_image_size(image_hash)
             .map(|(w, h)| (w / content_density as f32, h / content_density as f32));
+        // HTML 渲染 §images-3：失败且带 alt 的 img 画裂图图标和 alt，不发空图像图元。
+        if decoded_size.is_none()
+            && matches!(&node.kind, NodeKind::Element(elem) if elem.local_name() == "img")
+            && self.paint_broken_img_alt(box_node, abs_x, abs_y, style, doc, node_id)
+        {
+            return;
+        }
         let (intrinsic_w, intrinsic_h) = get_img_intrinsic_size(node, decoded_size, container_w, container_h);
 
         let (img_x, img_y, img_w, img_h) = compute_object_fit_rect(
