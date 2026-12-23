@@ -4312,7 +4312,15 @@ fn inject_csp_sidecar_meta_gen_http_rp(root: &Path, page_relative: &str, source:
         // 外链候选全量命中）、源端口 `*` 通配、s116 扁平化子域恢复
         //（apply_wpt_substitutions_for_page）三缺口齐备，12 判据面可达。
         || page_relative == "content-security-policy/default-src/default-src-sri_hash.sub.html"
-        || page_relative == "content-security-policy/script-src/script-src-sri_hash.sub.html")
+        || page_relative == "content-security-policy/script-src/script-src-sri_hash.sub.html"
+        // 刀fscheck（wptfyi-network）：frame-src 三页 sidecar 开闸——导航检查门
+        // （`__zwCspFrameSrcCheck`）落地后政策头通道补上即可达（same-document
+        // 两判据页依赖 sidecar `frame-src 'none'` 政策；redirect 页另有 i18n
+        // host token 未替换缺口挂账，注入不回退其账面）。
+        || page_relative == "content-security-policy/frame-src/frame-src-same-document.sub.html"
+        || page_relative == "content-security-policy/frame-src/frame-src-same-document-meta.sub.html"
+        || page_relative == "content-security-policy/frame-src/frame-src-redirect.html"
+        || page_relative == "content-security-policy/frame-src/frame-src-sandboxed-allowed.html")
     {
         return source.to_string();
     }
@@ -7863,6 +7871,10 @@ pub(crate) fn apply_wpt_substitutions(source: &str) -> String {
         // 同可注册域（wpt.test）——site 判定 same-site 臂的物理前提；TLS fixture
         // 叶证书 `*.wpt.test` 通配覆盖（ws_fixture SAN 面含 www./alt. 变体）。
         .replace("{{hosts[][www]}}", "www.wpt.test")
+        // 刀fscheck：www1 子域——frame-src 语料（blocked-path-matching 等）模板用
+        // {{hosts[][www1]}}（wptserve hosts 常量集同族），此前字面残留令 iframe src
+        // 与断言值携畸形 host（URL 解析失效 + Origin 序列化 Err 臂回落全 URL 形）。
+        .replace("{{hosts[][www1]}}", "www1.wpt.test")
         .replace("{{hosts[][www2]}}", "www2.wpt.test")
         .replace("{{hosts[][]}}", "wpt.test")
         // 端口值对齐上游 /common/get-host-info.js 真值（http [8000,8081]、https

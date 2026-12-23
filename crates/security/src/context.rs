@@ -71,6 +71,32 @@ pub struct CspViolation {
     pub original_policy: String,
 }
 
+/// frame-src 阻止面的 blockedURI 序列化（刀fscheck）——navigation 面按 origin
+/// 序列化形上报（scheme://host[:port]，default port 剥除；解析失败回落原 URL；
+/// 非 http(s) 仅 scheme 名）——chromium oracle 定谳形（见 [`SecurityContext::
+/// check_frame`] 注）。
+fn frame_blocked_uri(resolved_url: &str) -> String {
+    if resolved_url.starts_with("http://") || resolved_url.starts_with("https://") {
+        match crate::origin::Origin::parse(resolved_url) {
+            Ok(o) => {
+                let default_port = match o.scheme.as_str() {
+                    "https" => 443,
+                    "http" => 80,
+                    _ => 0,
+                };
+                if o.port != 0 && o.port != default_port {
+                    format!("{}://{}:{}", o.scheme, o.host, o.port)
+                } else {
+                    format!("{}://{}", o.scheme, o.host)
+                }
+            }
+            Err(_) => resolved_url.to_string(),
+        }
+    } else {
+        resolved_url.split(':').next().unwrap_or_default().to_string()
+    }
+}
+
 impl SecurityContext {
     /// 创建新的安全上下文。
     pub fn new() -> Self {
@@ -397,6 +423,82 @@ impl SecurityContext {
                     },
                     blocked_uri,
                     original_policy: original.clone(),
+                });
+            }
+        }
+        None
+    }
+
+    /// frame-src 导航检查点（刀fscheck，wptfyi-network）——子 navigable 装载车道
+    ///（iframe/frame 元素 src 引发的导航；shim `_zwLoadIframeEntry` 臂经宿主回调
+    /// `__zwCspFrameSrcCheck` 调本检查）。
+    ///
+    /// 多政策并集语义同 [`Self::check_media`]；无 frame-src/child-src/default-src
+    /// 的政策不约束（源匹配回退序 frame-src → child-src → default-src 见
+    /// [`ContentSecurityPolicy::is_frame_allowed`]）。blockedURI 为 **origin 序列化
+    /// 形**（scheme://host[:port]，default port 剥除；local scheme 仅 scheme 名）——
+    /// chromium oracle 定谳（2026-12-24，headless file: 页 frame-src 政策 blocked
+    /// 帧实测 blockedURI=`https://www1.wpt.test:8444` 无 path，语料
+    /// frame-src-blocked-path-matching 案 2/3 断言同形）。
+    /// https://www.w3.org/TR/CSP3/#directive-frame-src
+    pub fn check_frame(&self, resolved_url: &str) -> Option<CspViolation> {
+        for (policy, original) in &self.enforced_csp {
+            if !policy.has_directive("frame-src")
+                && !policy.has_directive("child-src")
+                && !policy.has_directive("default-src")
+            {
+                continue;
+            }
+            if !policy.is_frame_allowed(resolved_url, self.page_origin.as_ref()) {
+                return Some(CspViolation {
+                    effective_directive: if policy.has_directive("frame-src") {
+                        "frame-src".to_string()
+                    } else if policy.has_directive("child-src") {
+                        "child-src".to_string()
+                    } else {
+                        "default-src".to_string()
+                    },
+                    blocked_uri: frame_blocked_uri(resolved_url),
+                    original_policy: original.clone(),
+                });
+            }
+        }
+        None
+    }
+
+    /// frame-src 检查＋运行期 meta 政策并集（刀fscheck：`frame-src-same-document-meta`
+    /// 语料面——动态插入 head 的 `<meta http-equiv>` 政策在宿主 `enforced_csp`
+    /// 交付时快照之外（CSP3 §meta-element：meta 插入即解析生效），shim 检查臂
+    /// 扫描现行 meta 政策随回调传入，此处逐条 parse 并入并集判——任一阻止即
+    /// 阻止；快照政策先行照判（多政策并集语义同 [`Self::check_frame`]）。
+    /// https://www.w3.org/TR/CSP3/#meta-element
+    pub fn check_frame_with_meta_policies(&self, resolved_url: &str, meta_policies: &[String]) -> Option<CspViolation> {
+        if let Some(v) = self.check_frame(resolved_url) {
+            return Some(v);
+        }
+        let origin = self.page_origin.as_ref();
+        for raw in meta_policies {
+            if raw.is_empty() {
+                continue;
+            }
+            let policy = ContentSecurityPolicy::parse(raw);
+            if !policy.has_directive("frame-src")
+                && !policy.has_directive("child-src")
+                && !policy.has_directive("default-src")
+            {
+                continue;
+            }
+            if !policy.is_frame_allowed(resolved_url, origin) {
+                return Some(CspViolation {
+                    effective_directive: if policy.has_directive("frame-src") {
+                        "frame-src".to_string()
+                    } else if policy.has_directive("child-src") {
+                        "child-src".to_string()
+                    } else {
+                        "default-src".to_string()
+                    },
+                    blocked_uri: frame_blocked_uri(resolved_url),
+                    original_policy: raw.clone(),
                 });
             }
         }

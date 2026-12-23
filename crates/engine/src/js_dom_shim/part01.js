@@ -8533,6 +8533,8 @@
   }
 
   function _zwLoadIframeEntry(frameKey, rawSrc, flags) {
+    // 刀fscheck：previous 先存（cache 覆盖前）——blocked 臂恢复帧既有文档。
+    var _fsPrev = _iframeDocCache[frameKey] || null;
     flags = _zwIframeSandboxFlags(frameKey, flags);
     var _r115Entry = { doc: null, win: null, state: 'loading', history: [], flags: flags };
     _iframeDocCache[frameKey] = _r115Entry;
@@ -8558,6 +8560,74 @@
       _zwFinishIframeEntry(_r115Entry, frameKey, 'about:blank',
         '200\x1fOK\x1fcontent-type\x1etext/html\x1e\x1f');
       return _r115Entry;
+    }
+    // 刀fscheck（wptfyi-network）：frame-src 导航检查门——CSP3 导航请求检查
+    //（「Should navigation request be blocked by Content Security Policy?」）
+    // 之前零检查点＝frame-src 指令完全不执法（语料 frame-src-blocked-path-matching
+    // 三案根因：blocked URL 实际装载成功 → load 事件反复派发成环 + 案 2/3 期望
+    // 的 violation 永不产生）。宿主回调 `__zwCspFrameSrcCheck`（'0'=放行；
+    // '1\u001f<directive>\u001f<policy>\u001f<blockedURI>'=阻止，media 门同契约）
+    // 解包后：帧保持当前文档（cache previous entry 不覆盖——spec 阻止的导航不
+    // 替换 nested document）、不派 load（FIXME: chromium oracle 实测 blocked 帧
+    // 仍派 load（2026-12-24），此处防护性省略避免装载环重入——语料三案断言全走
+    // violation，无 load 依赖）、violation 入 setTimeout(0) task FIFO 派主
+    // document 站（刀㊘ 同队列契约；回调为同步原生栈不能重入执行 JS）。
+    // srcdoc/about:blank 先截臂在本门之前放行（initial about:blank / about:srcdoc
+    // 捷径不跑导航检查）。blockedURI 已由宿主按 origin 序列化形上报（chromium
+    // oracle 同形）。
+    // https://www.w3.org/TR/CSP3/#directive-frame-src
+    if (_r115Src && _r115Src.indexOf('javascript:') !== 0
+        && typeof globalThis.__zwCspFrameSrcCheck === 'function') {
+      var _fsAbs = _r115Src;
+      try { _fsAbs = _zwResolveIframeSrc(_r115Src); } catch (_eFsAbs) { _fsAbs = _r115Src; }
+      // 刀fscheck：运行期 meta 政策随回调——宿主 enforced_csp 是交付时快照，
+      // 动态插入 head 的 CSP meta（frame-src-same-document-meta 语料面）在快照
+      // 外（CSP3 §meta-element 插入即生效）——扫描现行 meta 政策串 \u001e join
+      // 作第二参，宿主逐条 parse 并入并集判（_zwCspSandboxScan 同款扫描形）。
+      var _fsMetas = '';
+      try {
+        var _fsHead = globalThis.document && globalThis.document.head;
+        var _fsMetaList = _fsHead ? _fsHead.getElementsByTagName('meta') : null;
+        if (_fsMetaList) {
+          for (var _fsMi = 0; _fsMi < _fsMetaList.length; _fsMi++) {
+            var _fsHe = '';
+            try { _fsHe = String(_fsMetaList[_fsMi].getAttribute('http-equiv') || '').toLowerCase(); } catch (_eFsHe) {}
+            if (_fsHe !== 'content-security-policy') continue;
+            var _fsCt = '';
+            try { _fsCt = String(_fsMetaList[_fsMi].getAttribute('content') || '').trim(); } catch (_eFsCt) {}
+            if (_fsCt) _fsMetas += (_fsMetas ? '\u001e' : '') + _fsCt;
+          }
+        }
+      } catch (_eFsMs) {}
+      var _fsChk = '0';
+      try { _fsChk = String(globalThis.__zwCspFrameSrcCheck(_fsAbs, _fsMetas)); } catch (_eFsChk) { _fsChk = '0'; }
+      if (_fsChk.indexOf('1') === 0) {
+        var _fsPk = _fsChk.split('\u001f');
+        setTimeout(function () {
+          try {
+            if (typeof globalThis.__zw_dispatch_securitypolicyviolation === 'function') {
+              globalThis.__zw_dispatch_securitypolicyviolation({
+                effectiveDirective: _fsPk[1] || 'frame-src',
+                violatedDirective: _fsPk[1] || 'frame-src',
+                originalPolicy: _fsPk[2] || '',
+                blockedURI: _fsPk[3] || '',
+                disposition: 'enforce',
+                statusCode: 200
+              });
+            }
+          } catch (_eFsSpv) {}
+        }, 0);
+        // 帧保持既有文档：cache 恢复 previous（无 previous＝首载阻止，键回删——
+        // contentWindow/contentDocument null 近似 initial about:blank 空窗）。
+        // 返回弃用的本装载 entry（cache 外孤儿、永不 settle）——调用方 settle
+        // 收口钩挂其上不触发＝无 load 派发（环断根，FIXME 见门头注）。
+        if (_fsPrev) {
+          _iframeDocCache[frameKey] = _fsPrev;
+        } else {
+          delete _iframeDocCache[frameKey];
+        }
+        return _r115Entry;
+      }
     }
     // 刀㊸（wptfyi-dom s10k43）face B：data:/blob: src 先截臂——host `__zw_fetch`
     // 是 http(s) 桥：data:/blob: 落 fetch 分支无 wire 永挂 pending（data 帧

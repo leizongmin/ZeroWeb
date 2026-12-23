@@ -1095,6 +1095,13 @@ pub fn ensure_v8_initialized() {
                 "ZW_V8_MAX_SEMI_SPACE_MB 不可解析为非负整数，忽略（不注入 semi-space 上限 flag）"
             ),
         }
+        // 刀fs-heap-prof（wptfyi-network）：诊断门——env 直透 V8 flags（堆分配
+        // 采样等离线取证用；默认不设＝零行为）。平台初始化前注入、全 isolate 可见。
+        if let Ok(extra) = std::env::var("ZW_V8_FLAGS") {
+            if !extra.is_empty() {
+                v8::V8::set_flags_from_string(&extra);
+            }
+        }
         let platform = v8::new_default_platform(0, false).make_shared();
         // SAFETY: V8平台初始化在进程生命周期内只调用一次，
         // 且在所有Isolate创建之前完成。

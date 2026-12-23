@@ -5037,6 +5037,52 @@ impl WebView {
                 }
             }),
         );
+        // 刀fscheck（wptfyi-network）：frame-src 导航检查点快照（`__zwCspFrameSrcCheck`
+        // 原生回调：resolve abs → check_frame → 阻止返 '1\u{1f}<directive>\u{1f}
+        // <policy>\u{1f}<blockedURI>'（media 门同契约），放行 '0'——shim
+        // `_zwLoadIframeEntry` 检查臂即时派 violation + 帧保持既有文档不派 load
+        //（此前零检查点＝frame-src 指令完全不执法，语料 frame-src-blocked-path-matching
+        // 三案根因）。快照随文档代际更新（同 media/connect 检查快照口径）。
+        // https://www.w3.org/TR/CSP3/#directive-frame-src
+        let frame_csp_check_ctx = self.config.csp_enforcement.then(|| self.security_context.clone());
+        let frame_csp_check_page_url = std::sync::Arc::clone(&self.page_url_wire);
+        sandbox.register_callback(
+            "__zwCspFrameSrcCheck",
+            Box::new(move |args: &[String]| -> String {
+                let Some(ctx) = frame_csp_check_ctx.as_ref() else {
+                    return "0".to_string();
+                };
+                let src = args.first().cloned().unwrap_or_default();
+                if src.is_empty() {
+                    return "0".to_string();
+                }
+                // 刀fscheck：第二参＝shim 扫描的现行 meta 政策串（\u001e join——
+                // 动态插入 head 的 CSP meta 在交付时 enforced_csp 快照外，并入
+                // check_frame_with_meta_policies 并集判）。
+                let meta_policies: Vec<String> = args
+                    .get(1)
+                    .map(|packed| {
+                        packed
+                            .split('\u{1e}')
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let page = frame_csp_check_page_url
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                let abs = zero_engine::resolve_document_url(&page, &src);
+                match ctx.check_frame_with_meta_policies(&abs, &meta_policies) {
+                    Some(violation) => format!(
+                        "1\u{1f}{}\u{1f}{}\u{1f}{}",
+                        violation.effective_directive, violation.original_policy, violation.blocked_uri
+                    ),
+                    None => "0".to_string(),
+                }
+            }),
+        );
         // 刀baseuri：base-uri 检查点快照（`__zwCspBaseUriCheck` 原生回调：resolve
         // abs → check_base_uri → 阻止 violation 入共享 connect 队列 [document 站
         //——`<base>` 车道无元素站判据] + '1'，放行 '0'；shim `_zwDocBaseURL` 阻断
