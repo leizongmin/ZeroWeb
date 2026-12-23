@@ -1473,6 +1473,15 @@ fn query_core(
                     // 实证）；臂 fmt 与 gCS 序列化同构、t=1 数值恒等，层数齐对
                     // 零扰动。box-shadow 先例同形。
                     | "background-size"
+                    // 刀 k38415（wptfyi-css，2026-12-23）：transform at(1) 期望插值
+                    // 臂 none≡identity 展开形（css-transforms-2 §2 identity
+                    // transform function／§14 特规）——none 端点对插值终值 =
+                    // 恒等矩阵，echo 级联形 `none` 欠展开位（transform-interpolation-
+                    // 005 CT `matrix→none at(1)` expected matrix(1,0,0,1,0,0) got
+                    // none 实证）；非 none 对插值臂 t=1 与 echo 经 gCS matrix face
+                    // 同串化通道恒等零扰动。box-shadow 先例同形。登记端 strict 门
+                    //（:981）已滤离散对，异常臂只对可插值对生效。
+                    | "transform"
             )
         {
             return None;

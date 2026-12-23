@@ -562,12 +562,14 @@ fn matrix4_of_list(fns: &[Tf]) -> Option<Mat4> {
     Some(m)
 }
 
-/// 4×4 分解结果（§13.1.1；perspective 行恒零——非零分解 `None` fail-closed）。
+/// 4×4 分解结果（css-transforms-2 §13.1.1；k38415 起 perspective 行按 spec 提取）。
 struct Decomp {
     translation: [f64; 3],
     scale: [f64; 3],
     skew: [f64; 3],
     quat: [f64; 4],
+    /// spec §13.1.1 perspective 四分量（p·U = 底行重构；恒等分解 = `[0,0,0,1]`）。
+    perspective: [f64; 4],
 }
 
 /// quaternion → 3×3（列向量约定；与 [`fn_matrix4`] rotate3d 同式）。
@@ -598,10 +600,35 @@ fn mat4_decompose(m: &Mat4) -> Option<Decomp> {
     if !m[3][3].is_finite() || m[3][3] == 0.0 {
         return None;
     }
-    // perspective 行非零（a4/a8/a12）→ 不解（fail-closed；语料 perspective
-    // 对走 pairwise 倒数通道）。
+    // spec §13.1.1 步骤 1：全矩阵按 m[3][3] 归一（CSS 函数矩阵恒 m[3][3]=1，
+    // 归一为 no-op；守 spec 步骤防外域矩阵）。
+    if m[3][3] != 1.0 {
+        let mut n = *m;
+        for r in &mut n {
+            for v in r.iter_mut() {
+                *v /= m[3][3];
+            }
+        }
+        return mat4_decompose(&n);
+    }
+    // perspective 提取（k38415，css-transforms-2 §13.1.1「First, isolate
+    // perspective」）：底行（a4/a8/a12）非零时 p = rhs·U⁻¹（U = 底行清零、
+    // m[3][3]=1 的同矩阵），满足 P·U = M（P = 恒等矩阵底行替换为 p）；
+    // U 奇异 → None fail-closed。此前 fail-closed 拒解底行非零矩阵，
+    // perspective 对只能走 pairwise 倒数通道，none↔matrix3d(perspective) 无
+    // 通道可用（transform-interpolation-005 116F 主面）。
+    let mut perspective = [0.0f64, 0.0, 0.0, 1.0];
     if m[3][0] != 0.0 || m[3][1] != 0.0 || m[3][2] != 0.0 {
-        return None;
+        let mut u = *m;
+        u[3][0] = 0.0;
+        u[3][1] = 0.0;
+        u[3][2] = 0.0;
+        u[3][3] = 1.0;
+        let uinv = mat4_inverse(&u)?;
+        let rhs = [m[3][0], m[3][1], m[3][2], m[3][3]];
+        for j in 0..4 {
+            perspective[j] = (0..4).map(|k| rhs[k] * uinv[k][j]).sum();
+        }
     }
     let mut row = [[0.0f64; 3]; 3];
     for i in 0..3 {
@@ -669,6 +696,7 @@ fn mat4_decompose(m: &Mat4) -> Option<Decomp> {
         scale,
         skew,
         quat,
+        perspective,
     };
     rotation_roundtrip(&row, &d.quat).then_some(d)
 }
@@ -679,6 +707,36 @@ fn scale3(a: [f64; 3], s: f64) -> [f64; 3] {
 
 fn sub3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+/// 4×4 高斯-若尔当求逆（spec §13.1.1 perspective 分解步）；奇异 → None。
+fn mat4_inverse(m: &Mat4) -> Option<Mat4> {
+    let mut a = *m;
+    let mut inv = mat4_identity();
+    for col in 0..4 {
+        let pivot = (col..4).find(|r| a[*r][col].abs() > 1e-12)?;
+        if pivot != col {
+            a.swap(pivot, col);
+            inv.swap(pivot, col);
+        }
+        let d = a[col][col];
+        for j in 0..4 {
+            a[col][j] /= d;
+            inv[col][j] /= d;
+        }
+        for r in 0..4 {
+            if r != col {
+                let f = a[r][col];
+                if f != 0.0 {
+                    for j in 0..4 {
+                        a[r][j] -= f * a[col][j];
+                        inv[r][j] -= f * inv[col][j];
+                    }
+                }
+            }
+        }
+    }
+    Some(inv)
 }
 
 /// quaternion → 旋转矩阵并回校正交行；不符 → false（外层 decompose fail-closed）。
@@ -707,6 +765,13 @@ fn mat4_recompose(d: &Decomp) -> Mat4 {
     m[0][3] = d.translation[0];
     m[1][3] = d.translation[1];
     m[2][3] = d.translation[2];
+    // spec §13.1.3 apply perspective：perspective 先入恒等矩阵、后续旋转/skew/
+    // scale 右乘——等价于底行 = p·U（U = D·R·Sk·S·T 合成，底行恒 [0,0,0,1]）。
+    // 替换式写 p 会在非单位 scale 下丢乘（scaleZ(2) 对 m34 −0.001t ≠ 期望
+    // −0.002t，transform-interpolation-001 at(1) P2F 勘形）。
+    for j in 0..4 {
+        m[3][j] = (0..4).map(|k| d.perspective[k] * m[k][j]).sum();
+    }
     m
 }
 
@@ -739,6 +804,13 @@ fn decomp_add(a: &Decomp, b: &Decomp) -> Decomp {
         ],
         skew: [a.skew[0] + b.skew[0], a.skew[1] + b.skew[1], a.skew[2] + b.skew[2]],
         quat,
+        // §15 one-based 仅 m44（= perspective[3]）；前三分量算术加。
+        perspective: [
+            a.perspective[0] + b.perspective[0],
+            a.perspective[1] + b.perspective[1],
+            a.perspective[2] + b.perspective[2],
+            a.perspective[3] + b.perspective[3] - 1.0,
+        ],
     }
 }
 
@@ -796,6 +868,12 @@ fn decomp_lerp(a: &Decomp, b: &Decomp, t: f64) -> Decomp {
             lerp(a.skew[2], b.skew[2]),
         ],
         quat: quat_slerp(&a.quat, &b.quat, t),
+        perspective: [
+            lerp(a.perspective[0], b.perspective[0]),
+            lerp(a.perspective[1], b.perspective[1]),
+            lerp(a.perspective[2], b.perspective[2]),
+            lerp(a.perspective[3], b.perspective[3]),
+        ],
     }
 }
 
@@ -1269,11 +1347,20 @@ mod tests {
         assert!(approx(out[1][3], 0.0));
     }
 
-    /// perspective 行 / 零尺度（不可逆）→ 分解 None → compose None（replace 回落）。
+    /// perspective 行 k38415 起按 spec §13.1.1 提取（roundtrip 还原原矩阵）；
+    /// 零尺度（不可逆）仍 mat2 分解 None（replace 回落）。
     #[test]
     fn non_invertible_falls_back_to_none() {
         let m = matrix4_of_list(&[Tf::Perspective(10.0)]).unwrap();
-        assert!(mat4_decompose(&m).is_none());
+        let d = mat4_decompose(&m).expect("perspective(10px) decomposes per spec §13.1.1");
+        assert!((d.perspective[2] - (-0.1)).abs() < 1e-12, "p={:?}", d.perspective);
+        assert!(approx(d.perspective[3], 1.0), "p={:?}", d.perspective);
+        let back = mat4_recompose(&d);
+        for i in 0..4 {
+            for j in 0..4 {
+                assert!(approx(m[i][j], back[i][j]), "[{i}][{j}] {} vs {}", m[i][j], back[i][j]);
+            }
+        }
         let sing = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         assert!(mat2_decompose(sing).is_none());
     }

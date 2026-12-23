@@ -11,8 +11,8 @@
 //! - matrix ↔ matrix 走 2D Gram-Schmidt 列分解（θ/sx/sy/shear 分量 lerp 后按
 //!   R(θ)·Shear·S 重组，k38402 起 shear 面不再拒离散），非可逆/秩退化 → 离散；
 //! - `none` 一侧展开为对侧函数序列的恒等对应；
-//! - 同长列表咨询通道逐位 matrix 回退（gate 通道不进，007 教训）；matrix3d 4×4
-//!   分解挂账 → 离散；
+//! - 同长列表咨询通道逐位 matrix 回退（gate 通道不进，007 教训）；matrix3d 对
+//!   k38415 起按 §14 特规走 4×4 分解插值（gate/consult 同进，spec 级可插值对）；
 //! - 异构列表（长度不匹配）→ 离散。
 
 use zero_css_parser::values::{TransformFunction as Tf, TransformValue, parse_transform};
@@ -236,7 +236,7 @@ fn is_2d_function(f: &Tf) -> bool {
     )
 }
 
-/// 对侧函数序列的恒等对应列表；无恒等语义的函数（perspective/matrix3d）→ `None`。
+/// 对侧函数序列的恒等对应列表；无恒等语义的函数（perspective）→ `None`。
 fn identity_list(fns: &[Tf]) -> Option<Vec<Tf>> {
     fns.iter().map(identity_of).collect()
 }
@@ -270,8 +270,18 @@ pub(crate) fn identity_of(f: &Tf) -> Option<Tf> {
         // 恒等旋转复用对侧轴 → 与 rotate3d 配对走同轴线性角（WPT `none→rotate3d(0,1,0,450deg)`
         // at(0.25)=`rotate3d(0, 1, 0, 112.5deg)`）。
         Tf::Rotate3d(x, y, z, _) => Tf::Rotate3d(*x, *y, *z, 0.0),
-        // perspective 恒等 = ∞（倒数 1/d = 0）；matrix3d 恒等分解挂账 → 离散。
-        Tf::Perspective(_) | Tf::Matrix3d(_) => return None,
+        // perspective 恒等 = ∞（倒数 1/d = 0；Tf::Perspective 载荷无 ∞ 形，
+        // 挂账——perspective 对走 pairwise 倒数通道）。
+        Tf::Perspective(_) => return None,
+        // k38415：matrix3d 恒等 = 4×4 单位阵（css-transforms-2 §2 identity
+        // transform function）——none↔matrix3d 展开后按 §14 特规走 4×4 分解
+        // 插值（此前返 None → 全离散，transform-interpolation-005 116F 主面）。
+        Tf::Matrix3d(_) => Tf::Matrix3d(Box::new([
+            1.0, 0.0, 0.0, 0.0, //
+            0.0, 1.0, 0.0, 0.0, //
+            0.0, 0.0, 1.0, 0.0, //
+            0.0, 0.0, 0.0, 1.0,
+        ])),
     })
 }
 
@@ -412,6 +422,19 @@ fn lerp_function(f: &Tf, g: &Tf, t: f64) -> Option<Option<Tf>> {
     }
     if t == 1.0 {
         return Some(Some(g.clone()));
+    }
+    // k38415：matrix3d 对特规（css-transforms-2 #interpolation-of-transform-functions
+    // 「Special rules apply to <matrix()>, <matrix3d()> and <perspective()>」）
+    // ——先转 4×4 矩阵再按 §13.1 分解插值。此前无臂落 `_ => None` 全离散
+    //（transform-interpolation-005 116F 主面）。
+    if let (Tf::Matrix3d(..), Tf::Matrix3d(..)) = (f, g) {
+        let fs = transform_to_css(&TransformValue::List(vec![f.clone()]));
+        let gs = transform_to_css(&TransformValue::List(vec![g.clone()]));
+        let s = super::transform_compose::interpolate_transform_3d(&fs, &gs, t)?;
+        return match parse_transform(&s) {
+            Some(TransformValue::List(mut l)) if l.len() == 1 => Some(Some(l.pop().unwrap())),
+            _ => None,
+        };
     }
     // 旋转族统一轴判先行（rotate/rotateX/rotateY/rotateZ/rotate3d 跨形配对）。
     if let (Some(fa), Some(ga)) = (rotation_view(f), rotation_view(g)) {
@@ -804,15 +827,16 @@ mod tests {
 
     #[test]
     fn test_3d_functions_discrete() {
-        // k38358r2：translateZ 进逐参插值（css-transforms-1 §interpolation-of-transform-functions）；
-        // matrix3d ↔ none 仍离散（unmatrix 未实现，挂账）。
+        // k38358r2：translateZ 进逐参插值（css-transforms-1 §interpolation-of-transform-functions）。
         assert_eq!(
             interp("translateZ(10px)", "translateZ(20px)", 0.5),
             Some("translate3d(0px, 0px, 15px)".to_string())
         );
+        // k38415：matrix3d ↔ none 按 §14 特规走 4×4 分解插值（恒等对中点 =
+        // 恒等；真 2D 结果保 matrix() 形）。
         assert_eq!(
             interp("matrix3d(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1)", "none", 0.5),
-            None
+            Some("matrix(1, 0, 0, 1, 0, 0)".to_string())
         );
     }
 

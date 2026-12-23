@@ -213,10 +213,19 @@ impl TransitionClock {
                     property: transition.property.clone(),
                     duration: transition.duration,
                 });
-                // 过渡完成，使用目标值
+                // 过渡完成帧：持插值终值而非 raw 目标（css-transitions-1
+                // §3 completion 与 css-transforms-2 §2.1 resolved value——
+                // none 端点按恒等展开后插值端点 = 恒等矩阵，gCS matrix face
+                // 折 matrix() 形；推 raw `to_value` 会回跳底层值，
+                // transform-interpolation-005 CT at(1) 4 键勘形）。
                 props.push(InterpolatedProperty {
                     name: transition.property.clone(),
-                    value: transition.to_value.clone(),
+                    value: interpolate_property_value(
+                        &transition.property,
+                        &transition.from_value,
+                        &transition.to_value,
+                        1.0,
+                    ),
                 });
             } else {
                 // 应用 timing function
