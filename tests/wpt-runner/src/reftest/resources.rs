@@ -25,6 +25,12 @@ pub(super) fn extract_img_srcs(html: &str) -> Vec<String> {
     zero_engine::extract_img_srcs(html)
 }
 
+/// 刀k530：`<input type=image>` src 属性值（零引擎 `extract_input_image_srcs`
+/// 转发——同 [`extract_img_srcs`] 转发纪律）。
+pub(super) fn extract_input_image_srcs(html: &str) -> Vec<String> {
+    zero_engine::extract_input_image_srcs(html)
+}
+
 /// 从 HTML 中提取所有 `<video src="...">` 的 URL（media-playback M1b）。
 ///
 /// 形态与 [`extract_img_srcs`] 相同（逐标签扫描 + 引号感知）；`src` 属性由
@@ -1034,6 +1040,10 @@ pub(super) fn build_image_cache(html: &str, base_dir: Option<&Path>) -> ImageCac
     all_urls.extend(extract_css_urls(html));
     // R3995：object/embed/applet 的 data=/src= 资源与 img 同链路解码进缓存。
     all_urls.extend(extract_replaced_resource_srcs(html));
+    // 刀k530：input type=image src 一并解码进缓存（此前 input-image 不解码——
+    // working 条目无消费方零行为面；缓存缺席 = broken 定谳，extract_broken_
+    // input_image_hashes 据此产失败集，未解码的工作图不得误判 broken）。
+    all_urls.extend(extract_input_image_srcs(html));
     // R4569：video poster 帧（HTML §4.8.6）——静态图与 img 同链路解码进缓存，
     // paint_video_element 无可播帧时回退绘制。
     let posters = extract_video_posters(html);
@@ -1357,6 +1367,25 @@ pub(super) fn extract_image_sizes(
     html: &str,
 ) -> std::collections::HashMap<u64, (f32, f32)> {
     extract_image_metrics(image_cache, html).0
+}
+
+/// 刀k530：`<input type=image>` src 中确定失败（抓取/解码后未入缓存）者的
+/// markup 原始串哈希集（layout-engine broken-image 基线臂安全门——槽只收
+/// 定谳失败；build_image_cache 已把 input-image src 一并解码，缓存缺席即
+/// 失败定谳，working 图不受误判）。键 = trim 后原始串 djb2（simple_hash 同式，
+/// 与 layout-engine `image_state::image_src_hash` 同串同哈希）。
+pub(super) fn extract_broken_input_image_hashes(
+    html: &str,
+    image_cache: &mut ImageCache,
+) -> std::collections::HashSet<u64> {
+    let mut broken = std::collections::HashSet::new();
+    for url in extract_input_image_srcs(html) {
+        let key = ImageKey::new(simple_hash(&url));
+        if image_cache.get(&key).is_none() {
+            broken.insert(simple_hash(&url));
+        }
+    }
+    broken
 }
 
 #[cfg(test)]

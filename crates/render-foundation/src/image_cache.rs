@@ -2493,18 +2493,22 @@ pub fn decode_data_uri_bytes(src: &str) -> Result<Vec<u8>, String> {
     };
     let header = &src[..comma];
     let payload = &src[comma + 1..];
+    // fetch spec data URL processor：先对 payload percent-decode，再按 `;base64`
+    // 参数 forgiving-base64 解码（顺序不可倒置——上游语料 `data:image/png;base64,…%2B…%3D`
+    // 的编码字符不经 percent-decode 不构成合法 base64 字母表，解码恒失败）。
+    // https://fetch.spec.whatwg.org/#data-url-processor
+    let decoded = percent_decode_bytes(payload);
     let bytes = if header.split(';').any(|part| part.eq_ignore_ascii_case("base64")) {
         use base64::Engine;
-        // forgiving-base64 decode（fetch spec data URL processor）：先剥离 ASCII 空白再解码。
-        // HTML 属性值可携带换行（长 base64 折行），STANDARD 引擎对空白字节直接报错——
+        // forgiving-base64 decode：剥离 ASCII 空白后解码。HTML 属性值可携带换行
+        // （长 base64 折行），STANDARD 引擎对空白字节直接报错——
         // flex-aspect-ratio-img-row-016 的 data URI src 内嵌换行即致图像整体解码失败。
-        // https://fetch.spec.whatwg.org/#data-url-processor
-        let stripped: Vec<u8> = payload.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+        let stripped: Vec<u8> = decoded.into_iter().filter(|b| !b.is_ascii_whitespace()).collect();
         base64::engine::general_purpose::STANDARD
             .decode(&stripped)
             .map_err(|e| format!("data URI base64 解码失败: {e}"))?
     } else {
-        percent_decode_bytes(payload)
+        decoded
     };
     Ok(bytes)
 }
@@ -3278,6 +3282,30 @@ mod decode_tests {
     #[test]
     fn decode_data_uri_missing_comma_is_err() {
         assert!(decode_data_uri("data:image/png;base64").is_err());
+    }
+
+    /// 刀k530：percent-encoded base64 payload 先 percent-decode 再 base64 解码
+    /// （fetch spec data URL processor 顺序）。上游语料
+    /// `data:image/png;base64,…%2B…%3D`（`+`/`=` 的编码形）在旧顺序下 base64
+    /// 直接失败——WPT baseline-alignment image-with-src 行以此 src 构造。
+    #[test]
+    fn decode_data_uri_percent_encoded_base64_png() {
+        use base64::Engine;
+        let png = red_2x2_png();
+        let raw = base64::engine::general_purpose::STANDARD.encode(&png);
+        // 把 `+`/`=` percent-encode 成 %2B/%3D，复刻语料形态。
+        let encoded: String = raw
+            .bytes()
+            .map(|b| match b {
+                b'+' => "%2B".to_string(),
+                b'=' => "%3D".to_string(),
+                other => (other as char).to_string(),
+            })
+            .collect();
+        let src = format!("data:image/png;base64,{encoded}");
+        let img = decode_data_uri(&src).expect("percent-encoded base64 PNG should decode");
+        assert_eq!(img.width, 2);
+        assert_eq!(img.height, 2);
     }
 
     /// 4×3 纯绿 SVG（含 `<?xml` 声明）栅格化往返：断言绿色主导 + alpha=255。

@@ -10,13 +10,14 @@ use zero_engine::animation::compositor_export::ExportedAnimationDeclaration;
 use zero_engine::{
     BudgetAdvance, BudgetedRenderSession, DomEventDetail, DomMutation, HandleRebindOutcome, MediaType, PipelineTimings,
     PrefersColorSchemeValue, RenderPipeline, RenderResult, extract_css_image_urls, extract_first_csp_meta_end,
-    extract_html_style_text, extract_img_srcs, extract_meta_csp_policies, extract_page_scripts_sched,
-    extract_script_before_csp_meta_flags, extract_script_credentials, extract_script_csp_info,
-    extract_script_first_code_lines, extract_script_referrer_policies, extract_script_source_positions,
-    extract_style_attribute_elements_csp, extract_style_elements_csp, extract_stylesheet_link_anchors,
-    generate_js_dom_shim, image_resource_key, register_dom_callbacks, resolve_document_url, script_classic_catch_tail,
-    script_clear_current_script, script_dispatch_dom_event, script_dispatch_img_event, script_dispatch_link_event,
-    script_dispatch_script_event, script_dispatch_script_event_by_ordinal, script_dispatch_securitypolicyviolation,
+    extract_html_style_text, extract_img_srcs, extract_input_image_srcs, extract_meta_csp_policies,
+    extract_page_scripts_sched, extract_script_before_csp_meta_flags, extract_script_credentials,
+    extract_script_csp_info, extract_script_first_code_lines, extract_script_referrer_policies,
+    extract_script_source_positions, extract_style_attribute_elements_csp, extract_style_elements_csp,
+    extract_stylesheet_link_anchors, generate_js_dom_shim, image_resource_key, register_dom_callbacks,
+    resolve_document_url, script_classic_catch_tail, script_clear_current_script, script_dispatch_dom_event,
+    script_dispatch_img_event, script_dispatch_link_event, script_dispatch_script_event,
+    script_dispatch_script_event_by_ordinal, script_dispatch_securitypolicyviolation,
     script_dispatch_style_event_by_ordinal, script_module_cache_probe, script_module_entry_precheck,
     script_module_eval_error_report, script_report_module_failure, script_report_module_failure_cached,
     script_set_current_script,
@@ -2230,7 +2231,15 @@ impl WebView {
         // 按绝对 URL 解析后 `image_resource_key` 入 image_sizes/ratios/no_ratio/cache，
         // painter 改后亦按 `image_resource_key(url, document_url)` 查找，端到端一致。
         let srcs = extract_img_srcs(html);
-        let mut all_urls: Vec<&String> = srcs.iter().chain(css_image_urls.iter()).collect();
+        // 刀k530：input type=image src 一并进抓取面（此前 input-image 不抓取不解码
+        // ——layout-engine broken-image 基线臂的失败定谳集由此产生；解码成功条目
+        // 无消费方（build_img_intrinsic_tables/painter 均不走 input），零行为面）。
+        let input_image_srcs = extract_input_image_srcs(html);
+        let mut all_urls: Vec<&String> = srcs
+            .iter()
+            .chain(input_image_srcs.iter())
+            .chain(css_image_urls.iter())
+            .collect();
         all_urls.sort();
         all_urls.dedup();
         let mut image_sizes = HashMap::new();
@@ -2238,7 +2247,12 @@ impl WebView {
         let mut image_no_ratio = HashMap::new();
         // R3906：自然位图尺寸（含 ratio-only SVG），paint 层 border-image 9-slice 用。
         let mut image_natural_sizes = HashMap::new();
+        // 刀k530：抓取/解码确定失败的 src 原始串哈希集（槽键 = markup 原始串
+        // djb2，与 layout-engine `image_state::image_src_hash` 同串同哈希——
+        // `image_resource_key(src, None)` 对未解析串即 trim 后 djb2）。
+        let mut broken_src_hashes = std::collections::HashSet::new();
         if all_urls.is_empty() {
+            zero_layout_engine::image_state::set_broken_image_src_hashes(std::sync::Arc::new(broken_src_hashes));
             return (image_sizes, image_ratios, image_no_ratio, image_natural_sizes);
         }
         let base = url::Url::parse(base_url).ok();
@@ -2275,6 +2289,8 @@ impl WebView {
                         blocked_uri,
                         original_policy: violation.original_policy,
                     });
+                    // 刀k530：CSP 阻止 = 永不加载 = broken 定谳（键 = markup 原始串）。
+                    broken_src_hashes.insert(image_resource_key(src, None));
                     continue;
                 }
             }
@@ -2296,6 +2312,8 @@ impl WebView {
                         Ok((d, anim)) => (d, anim, image_resource_key(src, None), false),
                         Err(e) => {
                             tracing::warn!("data: URI image decode failed: {e}");
+                            // 刀k530：data: 解码失败 = broken 定谳（键 = markup 原始串）。
+                            broken_src_hashes.insert(image_resource_key(src, None));
                             continue;
                         }
                     }
@@ -2315,6 +2333,8 @@ impl WebView {
                             ResourceCheckResult::Upgraded(upgraded) => upgraded,
                             ResourceCheckResult::Blocked(reason) => {
                                 tracing::warn!("mixed content blocked image {abs}: {reason}");
+                                // 刀k530：mixed-content 阻止 = 永不加载 = broken 定谳。
+                                broken_src_hashes.insert(image_resource_key(src, None));
                                 continue;
                             }
                         }
@@ -2343,6 +2363,8 @@ impl WebView {
                                 Some(bytes) => bytes,
                                 None => {
                                     tracing::warn!("image {abs} fetch failed");
+                                    // 刀k530：fetch 失败 = broken 定谳（键 = markup 原始串）。
+                                    broken_src_hashes.insert(image_resource_key(src, None));
                                     continue;
                                 }
                             };
@@ -2350,6 +2372,8 @@ impl WebView {
                                 Ok((img, anim)) => (img, anim, key_hash, false),
                                 Err(e) => {
                                     tracing::warn!("image {abs} decode failed (PNG/JPEG/WebP): {e}");
+                                    // 刀k530：位图解码失败 = broken 定谳（键 = markup 原始串）。
+                                    broken_src_hashes.insert(image_resource_key(src, None));
                                     continue;
                                 }
                             }
@@ -2381,6 +2405,9 @@ impl WebView {
                 insert_image_decoded(&mut self.image_cache, key, img, anim);
             }
         }
+        // 刀k530：失败定谳集发布（空集同样发布——每次页面装载重发布，防上一页
+        // 残留跨页污染；线程内槽，发布与消费同 webview 主线程）。
+        zero_layout_engine::image_state::set_broken_image_src_hashes(std::sync::Arc::new(broken_src_hashes));
         (image_sizes, image_ratios, image_no_ratio, image_natural_sizes)
     }
 

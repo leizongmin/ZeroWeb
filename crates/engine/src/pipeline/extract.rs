@@ -774,6 +774,28 @@ pub fn extract_img_srcs(html: &str) -> Vec<String> {
     srcs
 }
 
+/// 刀k530：`<input type=image>` 的 `src` 属性值（trim 后非空者）——宿主抓取/
+/// 解码失败定谳集（layout-engine broken-image 基线臂安全门）的提取面。与
+/// `extract_img_srcs` 同 trim 纪律（键 = markup 原始串哈希，消费侧
+/// layout-engine `image_state::image_src_hash` 同串同哈希）。
+pub fn extract_input_image_srcs(html: &str) -> Vec<String> {
+    let doc = zero_dom::parse_html(html);
+    let mut srcs = Vec::new();
+    for input_id in doc.get_elements_by_tag_name("input") {
+        if doc
+            .get_attribute(input_id, "type")
+            .is_some_and(|t| t.eq_ignore_ascii_case("image"))
+            && let Some(src) = doc.get_attribute(input_id, "src")
+        {
+            let src = src.trim();
+            if !src.is_empty() {
+                srcs.push(src.to_string());
+            }
+        }
+    }
+    srcs
+}
+
 /// `<img>` 子资源（含 lazy 标记）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImgResource {

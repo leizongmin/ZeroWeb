@@ -690,6 +690,10 @@ fn render_with_layout_inner(
     let image_cache = std::sync::Arc::new(std::sync::Mutex::new(build_image_cache(html, base_dir)));
     let (image_sizes, image_ratios, image_no_ratio, image_natural_sizes, image_solid_colors) = {
         let mut guard = image_cache.lock().unwrap_or_else(|e| e.into_inner());
+        // 刀k530：input-image 失败定谳集发布（线程内槽，reftest 渲染与桥区
+        // 消费同线程；build_image_cache 已把 input-image src 解码，缺席 = 定谳）。
+        let broken = crate::reftest::resources::extract_broken_input_image_hashes(html, &mut guard);
+        zero_layout_engine::image_state::set_broken_image_src_hashes(std::sync::Arc::new(broken));
         extract_image_metrics(&mut guard, html)
     };
 

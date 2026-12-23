@@ -9,6 +9,7 @@ license.workspace = true
 zero-css-parser = { workspace = true }
 zero-dom = { workspace = true }
 zero-engine = { workspace = true }
+zero-layout-engine = { workspace = true }
 zero-runtime-config = { workspace = true }
 zero-page-runtime = { workspace = true }
 zero-media = { workspace = true }
