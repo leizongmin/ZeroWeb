@@ -53121,6 +53121,22 @@ return e;
     this._zwProxy = null;
     this._zwAdoptVer = -1;
     this._zwAdoptOn = false;
+    this._zwLeaf = 0;
+    this._zwNonCfg = null;
+    this._zwTOwn = null;
+  }
+  // OPTIMIZATION（bilibili get trap 热路径）：节点种类（shadow/fragment/comment/text/PI）
+  // 由 handle 决定且创建后不变。旧实现每次 get body 入口与每次 nodeType 读都查 5 张表
+  // （字典键控读，KeyedLoadIC_Megamorphic 主源之一）；per-handler 惰性缓存一份位掩码。
+  // 2=shadow 4=fragment 8=comment 16=text 32=PI 1=普通元素。
+  function _zwLeafCodeFor(handle) {
+    if (!handle) return 1;
+    if (_shadowHandles[handle]) return 2;
+    if (_fragmentHandles[handle]) return 4;
+    if (_commentHandles[handle]) return 8;
+    if (_textHandles[handle]) return 16;
+    if (_piHandles[handle]) return 32;
+    return 1;
   }
   // FV/命名属性预置表提升为模块常量（旧每次 proxy 新建字面量 + 逐 tag concat）：只读。
   var _zwFvProps = ['validity', 'validationMessage', 'willValidate', 'checkValidity',
@@ -53262,11 +53278,15 @@ return e;
         if (prop === '__zwIsText' || prop === '__zwChildIndex') return undefined;
         // bilibili 节点类型读 843k 次：值类型与收养坐标无关，wrapper 顶部直答。
         if (prop === 'nodeType') {
-          var _ntHandle = this._zwHandle;
-          if (!_ntHandle) return 1;
-          return (_shadowHandles[_ntHandle] || _fragmentHandles[_ntHandle]) ? 11
-            : (_piHandles[_ntHandle] ? 7 : (_commentHandles[_ntHandle] ? 8
-              : (_textHandles[_ntHandle] ? 3 : 1)));
+          // OPTIMIZATION：与 get body 共享 per-handler 叶子种类位掩码缓存，
+          // nodeType 重复读（bilibili 843k）只做一次位测试，不再查 5 张表。
+          var _ntCode = this._zwLeaf;
+          if (!_ntCode) {
+            _ntCode = _zwLeafCodeFor(this._zwHandle);
+            this._zwLeaf = _ntCode;
+          }
+          return (_ntCode & 6) ? 11
+            : ((_ntCode & 32) ? 7 : ((_ntCode & 8) ? 8 : ((_ntCode & 16) ? 3 : 1)));
         }
         var _zwH = this, sel = _zwH._zwSel, handle = _zwH._zwHandle, key = _zwH._zwKey, proxy = _zwH._zwProxy;
         // T79（shim 热路径，2026-11-18）：get trap 级 per-proxy **方法 memo**——
@@ -53313,13 +53333,30 @@ return e;
             if (_k233f) { _k233sel = _k233f; _k233key = _k233f; }
           }
         }
-        // OPTIMIZATION（bilibili 热读 `_zwPaGen`/`__zwMatRef`/`_zwSig3k`/`__v_raw` 等
+        // OPTIMIZATION（bilibili 热读 `_zwPaGen`/`__zwMatRef`/`__zwSig3k`/`__v_raw` 等
         // 下划线前缀 expando，每读原需穿过 7k 行 get body 才到 expando 臂）：CE 未定义
         // 时下划线键无 DOM 反射分支/用户原型 accessor 冲突，先查 expando 命中即返。
         if (typeof prop === 'string' && prop.charCodeAt(0) === 95 && _ce_registry_gen === 0) {
           var _exFast = _expando[_k233key];
           if (_exFast && Object.prototype.hasOwnProperty.call(_exFast, prop)) {
             return _exFast[prop];
+          }
+          // OPTIMIZATION（bilibili 热探针 `n.__zwMatRef`/`n.__zwSig3k`/Vue `__v_*`）：
+          // 缺失的 `__*` / `_zw*` 键旧路径要顺序穿过整套 get body、末尾再走原型链
+          // getOwnPropertyDescriptor 走查（每元素循环 × 390k+ 次）。非 CE 页下这些命名
+          // 空间的缺失键只能落到 Object.prototype 遗留 `__*` 方法（排除）或用户自定义
+          // 原型（`_zwUserProto` 命中时回落旧路径）；target 自有键由 defineProperty
+          // trap 登记 `_zwTOwn` 守卫，行为等价。
+          // https://dom.spec.whatwg.org/#interface-element
+          if (prop.length > 1
+              && (prop.charCodeAt(1) === 95
+                  || (prop.charCodeAt(1) === 122 && prop.charCodeAt(2) === 119))) {
+            if (prop !== '__proto__' && prop !== '__defineGetter__' && prop !== '__defineSetter__'
+                && prop !== '__lookupGetter__' && prop !== '__lookupSetter__'
+                && !(_zwH._zwTOwn && _zwH._zwTOwn[prop] === 1)
+                && !(typeof _zwUserProto !== 'undefined' && _zwUserProto[_k233key])) {
+              return undefined;
+            }
           }
         }
         var _zwHit = _zwMemo[prop];
@@ -53334,10 +53371,15 @@ return e;
         // 物不入 memo（语义=改动前逐读现算），接口合成函数（addEventListener 等）
         // 不打标、memo 身份稳定收益保留。finally 保栈完整：载体抛错不泄漏帧（异常
         // 照旧透传，memo 写随跳过）。
+        var _zwLeaf = _zwH._zwLeaf;
+        if (!_zwLeaf) {
+          _zwLeaf = _zwLeafCodeFor(handle);
+          _zwH._zwLeaf = _zwLeaf;
+        }
         _zwDynMarks.push(false);
         var _zwVal;
         try {
-          _zwVal = _zwTrapGetBodyRef(_k233sel, handle, _k233key, proxy, _t, prop, sel);
+          _zwVal = _zwTrapGetBodyRef(_k233sel, handle, _k233key, proxy, _t, prop, sel, _zwLeaf);
         } finally {
           var _zwDyn = _zwDynMarks.pop();
           if (typeof _zwVal === 'function' && !_zwDyn) {
@@ -53352,7 +53394,7 @@ return e;
           // 刀k233：第 7 参 `_zwSelFrozen`＝wrapper 层的原冻结 sel（收养注入时与
           // 第 1 参 fresh 分叉；未收养两参同值，行为零变化）——`__zwSelector` 内部
           // 键恒返冻结章（身份域不变式，见 get trap wrapper 刀k233 注）。
-          _zwTrapGetBodyRef = function (sel, handle, key, proxy, _t, prop, _zwSelFrozen) {
+          _zwTrapGetBodyRef = function (sel, handle, key, proxy, _t, prop, _zwSelFrozen, _zwLF) {
         // R351（js-dom M4）：**shim 内部键顶部短路**——`__zwHandle`/`__zwSelector` 是
         // shim 私有锚定键（adjust 扫描、identity 桥、testdriver stub 的高频读取面）。
         // 此前它们落在 R98 分支（每字符串属性读先付 `Object.getPrototypeOf(_makeProxy(..))`
@@ -53486,11 +53528,15 @@ return e;
         // localName 178k、namespaceURI 60k）：这些值属性不参与 memo，原实现每次穿过
         // 7.7k 行顺序属性分支才命中（StrictEqual_WithEmbeddedFeedback 主源）。前置
         // 同一分支体（CE 用户 accessor 已在上方优先派发，语义不变），命中即返回。
-        var isFrag = handle && _fragmentHandles[handle];
-        var isShadow = handle && _shadowHandles[handle];
-        var isComment = handle && _commentHandles[handle];
-        var isText = handle && _textHandles[handle];
-        var isPI = handle && _piHandles[handle];
+        // OPTIMIZATION（bilibili get trap 热路径）：叶子种类位掩码由 wrapper 的
+        // per-handler 缓存传入（原来每 get body 都查 5 张 handle 表 = 5 次字典键控读）；
+        // 2=shadow 4=fragment 8=comment 16=text 32=PI。按位取出的数值在后续所有
+        // 真值/条件位运算中与旧 boolean 等价。
+        var isFrag = _zwLF & 4;
+        var isShadow = _zwLF & 2;
+        var isComment = _zwLF & 8;
+        var isText = _zwLF & 16;
+        var isPI = _zwLF & 32;
         if (prop === 'tagName') {
           if (handle && _nsHandles[handle]) {
             var _nsh = _nsHandles[handle];

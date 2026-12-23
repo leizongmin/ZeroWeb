@@ -1942,38 +1942,62 @@
         // TypeError「invisible property」；defineProperty(form, k,
         // {configurable:false}) 经 default trap 落 target 后读描述符即触发。
         // WPT form-nameditem non-configurable expando 案描述符面）。
-        try {
-          var _fndD = Object.getOwnPropertyDescriptor(_t, prop);
-          if (_fndD && _fndD.configurable === false) return _fndD;
-        } catch (_efndD) {}
+        // OPTIMIZATION（bilibili gOPD 热路径）：target own non-configurable 只在
+        // defineProperty trap 写入 configurable:false 时可能出现；per-handler 惰性
+        // 记录下这类键（_zwNonCfg），普通键省略每次 Object.getOwnPropertyDescriptor
+        // 原生调用；FORM/SELECT 省份判定只算一次 tag（旧实现三次 _zwTagFast）。
+        var _ncD = _zwH._zwNonCfg;
+        if (_ncD && _ncD[prop] === 1) {
+          try {
+            var _fndD = Object.getOwnPropertyDescriptor(_t, prop);
+            if (_fndD && _fndD.configurable === false) return _fndD;
+          } catch (_efndD) {}
+        }
         var _exD = _expando[key];
         if (_exD && Object.prototype.hasOwnProperty.call(_exD, prop)) {
           return { value: _exD[prop], writable: true, enumerable: true, configurable: true };
         }
-        // S185（html-semantics M2）：FORM indexed 属性描述符（legacy platform object
-        // supported property indices——WPT form-indexed-element「delete an indexed
-        // property name should never work」gOPD 面：{value, writable:false,
-        // enumerable:true, configurable:true}）。索引臂先于 named（WebIDL
-        // #LegacyPlatformObjectGetOwnProperty 序）；越界 canonical 落 named 臂（控制
-        // id/name 为同串数字串的面）。R26 成本：仅 canonical 数字串进 _formControls，
-        // 非索引键零新增调用。
-        // https://heycam.github.io/webidl/#LegacyPlatformObjectGetOwnProperty
-        if (typeof prop === 'string' && prop !== ''
-            && _zwTagFast(sel, handle) === 'FORM' && _zwIsCanonicalIndex(prop)) {
-          var _fcD = _formControls(sel, handle);
-          var _nD = Number(prop);
-          if (_nD < _fcD.length) {
-            return { value: _fcD[_nD], writable: false, enumerable: true, configurable: true };
+        if (typeof prop !== 'string' || prop === '') return undefined;
+        var _gpTag = _zwTagFast(sel, handle);
+        if (_gpTag === 'FORM') {
+          // S185（html-semantics M2）：FORM indexed 属性描述符（legacy platform object
+          // supported property indices——WPT form-indexed-element「delete an indexed
+          // property name should never work」gOPD 面：{value, writable:false,
+          // enumerable:true, configurable:true}）。索引臂先于 named（WebIDL
+          // #LegacyPlatformObjectGetOwnProperty 序）；越界 canonical 落 named 臂（控制
+          // id/name 为同串数字串的面）。R26 成本：仅 canonical 数字串进 _formControls，
+          // 非索引键零新增调用。
+          // https://heycam.github.io/webidl/#LegacyPlatformObjectGetOwnProperty
+          if (_zwIsCanonicalIndex(prop)) {
+            var _fcD = _formControls(sel, handle);
+            var _nD = Number(prop);
+            if (_nD < _fcD.length) {
+              return { value: _fcD[_nD], writable: false, enumerable: true, configurable: true };
+            }
           }
-        }
-        // 刀178（GetOwnProperty「indexed property getters and setters」＋DefineOwnProperty
-        //「indexed property setter support」desc 断言面）：SELECT indexed setter 接口——
-        // in-range canonical 索引 desc {value: option, writable:true, enumerable:true,
-        // configurable:true}（spec [[GetOwnProperty]] indexed-with-setter 形；越界 undefined
-        // ——空 select gOPD('0') undefined 断言）。FORM 同位臂既有（上方，writable:false）。
-        // https://webidl.spec.whatwg.org/#es-legacy-platform-object-getownproperty
-        if (typeof prop === 'string' && prop !== ''
-            && _zwTagFast(sel, handle) === 'SELECT' && _zwIsCanonicalIndex(prop)) {
+          // s137：FORM named property 描述符——legacy named getter 语义：value =
+          // 元素/RadioNodeList 集合、writable:false（仅 getter）、enumerable:false
+          //（[LegacyUnenumerableNamedProperties]——ownKeys 不含、for-in 不可见）、
+          // configurable:true（defineProperty 可覆写→需 false 臂配合，见下）。
+          // s433 退役 fix#19c 三名排除：[OverrideBuiltins] 下具名属性为 own（named
+          // properties object 位于接口原型之上遮蔽内建——p08 断言面），具名控件在场时
+          // gOPD(form,'reset') 返 named 描述符（真实浏览器 gOPD(form,'reset') 无具名
+          // 控件时是原型方法 own 描述符 undefined 同形保留）。WPT form-nameditem 三案
+          // 描述符断言（value/writable/configurable/enumerable 逐字段）。
+          // https://heycam.github.io/webidl/#LegacyPlatformObjectGetOwnProperty
+          if (prop !== 'item' && prop !== 'namedItem') {
+            var _fnhD = _zwFormNamedLookup(sel, handle, prop);
+            if (_fnhD !== null) {
+              return { value: _fnhD, writable: false, enumerable: false, configurable: true };
+            }
+          }
+        } else if (_gpTag === 'SELECT' && _zwIsCanonicalIndex(prop)) {
+          // 刀178（GetOwnProperty「indexed property getters and setters」＋DefineOwnProperty
+          //「indexed property setter support」desc 断言面）：SELECT indexed setter 接口——
+          // in-range canonical 索引 desc {value: option, writable:true, enumerable:true,
+          // configurable:true}（spec [[GetOwnProperty]] indexed-with-setter 形；越界 undefined
+          // ——空 select gOPD('0') undefined 断言）。FORM 同位臂既有（上方，writable:false）。
+          // https://webidl.spec.whatwg.org/#es-legacy-platform-object-getownproperty
           var _k178SelOpts = null;
           try { _k178SelOpts = _zwListOfOptions(sel, handle); } catch (_eK178so) {}
           if (_k178SelOpts) {
@@ -1983,24 +2007,7 @@
             }
           }
         }
-        // s137：FORM named property 描述符——legacy named getter 语义：value =
-        // 元素/RadioNodeList 集合、writable:false（仅 getter）、enumerable:false
-        //（[LegacyUnenumerableNamedProperties]——ownKeys 不含、for-in 不可见）、
-        // configurable:true（defineProperty 可覆写→需 false 臂配合，见下）。
-        // s433 退役 fix#19c 三名排除：[OverrideBuiltins] 下具名属性为 own（named
-        // properties object 位于接口原型之上遮蔽内建——p08 断言面），具名控件在场时
-        // gOPD(form,'reset') 返 named 描述符（真实浏览器 gOPD(form,'reset') 无具名
-        // 控件时是原型方法 own 描述符 undefined 同形保留）。WPT form-nameditem 三案
-        // 描述符断言（value/writable/configurable/enumerable 逐字段）。
-        // https://heycam.github.io/webidl/#LegacyPlatformObjectGetOwnProperty
-        if (typeof prop === 'string' && prop !== ''
-            && _zwTagFast(sel, handle) === 'FORM'
-            && prop !== 'item' && prop !== 'namedItem') {
-          var _fnhD = _zwFormNamedLookup(sel, handle, prop);
-          if (_fnhD !== null) {
-            return { value: _fnhD, writable: false, enumerable: false, configurable: true };
-          }
-        }
+        return undefined;
         // k157（wptfyi-html，2026-12-04）：M2-S202 旧 legend/option form 合成 own
         // accessor 描述符臂删除——WebIDL attribute 落接口原型非实例 own，合成 own 面
         // 使 idlharness「must inherit property form with the proper type」
@@ -2048,7 +2055,16 @@
           // 退役 fix#19c 三名排除（具名 reset/requestSubmit/submit 控件同 non-writable）。
           return false;
         }
-        try { Object.defineProperty(_t, prop, desc); return true; } catch (_efdp) { return false; }
+        try {
+          Object.defineProperty(_t, prop, desc);
+          if (!_zwH._zwTOwn) _zwH._zwTOwn = {};
+          _zwH._zwTOwn[prop] = 1;
+          if (!desc || desc.configurable !== true) {
+            if (!_zwH._zwNonCfg) _zwH._zwNonCfg = {};
+            _zwH._zwNonCfg[prop] = 1;
+          }
+          return true;
+        } catch (_efdp) { return false; }
       },
       deleteProperty: function(_t, prop) {
         var _zwH = this, sel = _zwH._zwSel, handle = _zwH._zwHandle, key = _zwH._zwKey;
