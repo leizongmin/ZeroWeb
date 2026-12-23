@@ -16,13 +16,56 @@ use zero_render_foundation::font::TextDirection;
 use zero_render_foundation::geometry::Rect;
 use zero_render_foundation::image_cache::ImageKey;
 use zero_render_foundation::primitive::{
-    GlyphPrimitive, ImagePrimitive, LineCap, LineStyle, StrokePrimitive, TextControlBoundary,
+    GlyphPrimitive, ImagePrimitive, LineCap, LineStyle, RoundedRectPrimitive, StrokePrimitive, TextControlBoundary,
 };
 use zero_style_system::property::types::BorderStyleValue;
 use zero_style_system::{
     CaretColorComputedValue, CaretShapeComputedValue, ComputedStyle, MixBlendModeComputedValue, TabSizeValue,
     TextEmphasisPositionValue, TextEmphasisStyleValue, TextOverflowValue, TextTransformValue, WhiteSpaceValue,
 };
+
+/// 单行 inline 片段背景：声明了非零 `border-radius` 时发圆角矩形。
+///
+/// Phase A 多 inline 会把标签收成 orphan，LayoutBox 进 `paint_skip`，盒级
+/// `paint_background` 走不到。片段路径旧实现一律 `add_fill`，morning.work
+/// 多标签行的 `.item-tag { border-radius: 3px }` 因此画成直角。
+/// 多行 slice 仍按行矩形：完整圆角属于整盒，不能套到每一行。
+/// CSS Backgrounds 3 §5.5 corner clipping.
+/// https://www.w3.org/TR/css-backgrounds-3/#corner-clipping
+fn paint_inline_fragment_background(
+    primitives: &mut zero_render_foundation::primitive::RenderPrimitives,
+    style: &ComputedStyle,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    color: Color,
+    apply_radius: bool,
+) {
+    if apply_radius && w > 0.0 && h > 0.0 {
+        let radii = super::super::helpers::BorderRadiusSpec::from_style_with_box(style, w, h);
+        if !radii.is_zero() {
+            let rx4 = radii.rx4();
+            if radii.ry != rx4 {
+                let poly = super::super::helpers::rounded_corner_polygon_in_box(x, y, w, h, rx4, radii.ry);
+                let flat: Vec<f32> = poly.into_iter().flat_map(|(px, py)| [px, py]).collect();
+                primitives.add_path_fill(flat, color);
+            } else {
+                primitives.add_rounded_rect(RoundedRectPrimitive {
+                    rect: Rect::new(x, y, w, h),
+                    color,
+                    top_left_radius: radii.top_left,
+                    top_right_radius: radii.top_right,
+                    bottom_right_radius: radii.bottom_right,
+                    bottom_left_radius: radii.bottom_left,
+                });
+            }
+            return;
+        }
+    }
+    primitives.add_fill(Rect::new(x, y, w, h), color);
+}
+
 /// 多行/orphan inline 的片段边框按 border-style 施画。
 ///
 /// 旧路径一律 `add_fill`，`dashed`/`dotted` 被画成实心条。单行盒走
@@ -3633,9 +3676,19 @@ impl super::Painter {
                                         (content_y + $frag_y + ty, line_h)
                                     };
                                     if has_bg {
-                                        self.primitives.add_fill(
-                                            Rect::new(bg_x, bg_y, bg_w, bg_h),
+                                        // 单行整盒（含 Phase A orphan 标签）才套圆角；
+                                        // 多行或拆成多段的行内背景保持矩形，避免每段各自圆角。
+                                        let apply_radius = !r4332_is_multi_line
+                                            && (r4332_whole_box || (r5299_band_first && r5299_band_last));
+                                        paint_inline_fragment_background(
+                                            &mut self.primitives,
+                                            owner_style,
+                                            bg_x,
+                                            bg_y,
+                                            bg_w,
+                                            bg_h,
                                             color_value_to_render(&owner_style.background_color),
+                                            apply_radius,
                                         );
                                     }
                                     // R5270 选区行高亮 fill：与元素 bg 同 rect（同站 = 画于其
