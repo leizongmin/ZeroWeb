@@ -1305,3 +1305,6 @@ mod rk519_flex_container_intrinsic_pin;
 /// auto（§7.2.2 + §9.2.2.B），tree build 清 taffy 主轴 size 槽落 §9.2.2.E
 /// max-content base（row/column 双向；WPT flexbox-flex-basis-content-001a/b 锚形）。
 mod rk521_flex_basis_content_pin;
+
+/// morning article：pre 内块级 code 长高后，后续兄弟须保留折叠 margin。
+mod morning_pre_grow_margin_tests;
