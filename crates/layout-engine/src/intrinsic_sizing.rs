@@ -1970,6 +1970,11 @@ fn block_intrinsic_width_ex(
     let mut block_max = 0.0f32;
     // k231 kill-switch hoist（R4407 每盒 env 扫描不耐受先例——函数级一次）。
     let k231_on = std::env::var("ZW_K231_KW_CONTRIB").as_deref() != Ok("0");
+    // k38407：叶型行内级原子盒 shrink-to-fit 豁免开关（taffy block 同名 kill-switch
+    // `ZW_INLINE_LEVEL_FIT_CONTENT` 的引擎侧镜像）——豁免生效时 width:auto 原子
+    // inline 子在占位趟按 available 逐词折列，max-content 贡献须真测量（下方
+    // R5310 推广臂）。
+    let k38407_on = std::env::var("ZW_INLINE_LEVEL_FIT_CONTENT").as_deref() != Ok("0");
     // R1431 L3②：spanner-aware multicol intrinsic sizing 须区分 spanner / 非 spanner block 子。
     // `nonspanner_block_max` = 非 column-span:all block 子 intrinsic max（multicol 列内容宽）；
     // `spanner_max` = column-span:all 子 intrinsic max（spanner 跨全宽驱动宽度）。`block_max`
@@ -2075,7 +2080,16 @@ fn block_intrinsic_width_ex(
                 }
             } else if !min_mode
                 && std::env::var("ZW_IB_INTRINSIC_RECURSE").as_deref() != Ok("0")
-                && child.width <= 0.5
+                && (child.width <= 0.5
+                    // k38407：豁免生效时 width:auto 原子 inline 子在占位趟（width:
+                    // max-content 容器 converter 塌 0）被按 available 逐词折列——
+                    // child.width = min-content 列宽 > 0，旧塌 0 探测失察 → 容器
+                    // max-content 误取折列宽（p116 div 63→44 实证）。auto 宽子的
+                    // max-content 贡献本就是内容真测量（css-sizing-3 §5.1，R5310
+                    // 语义推广：collapse 与否不影响递归结果，仅增探针趟递归成本，
+                    // 原子叶有界）。定宽/替换子不在此列（child.width 已是正确
+                    // 贡献，R5310 契约与 bench 结论不变）。
+                    || (k38407_on && child_style.is_some_and(|s| matches!(s.width, LengthValue::Auto))))
                 && child_style.is_some_and(|s| {
                     matches!(
                         s.display,

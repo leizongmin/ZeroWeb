@@ -51,6 +51,14 @@ static FLOAT_REPLAY_FIRST_MT: std::sync::LazyLock<bool> =
 static FLOAT_STALE_FRAME_BAND_SKIP: std::sync::LazyLock<bool> =
     std::sync::LazyLock::new(|| std::env::var("ZW_FLOAT_STALE_FRAME_BAND_SKIP").as_deref() != Ok("0"));
 
+/// k38407（css-sizing-3 §5.2 × CSS2 §10.3.9）：float 收缩臂残差带（|Δ|∈(0.01,0.5]）
+/// 放行开关——行内级原子盒 shrink-to-fit 豁免（taffy block 门①域）生效后 taffy 已
+/// 按内容定宽，像素取整残差须回写未取整测量真值（详情见收缩臂注释）。
+/// `ZW_INLINE_LEVEL_FIT_CONTENT=0` 回退 R6921 原域，default-on。LazyLock 进程级
+/// 缓存——收缩 walk 逐盒调用，逐盒 env::var 不耐受（R4407 先例）。
+static INLINE_LEVEL_FIT_CONTENT: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var("ZW_INLINE_LEVEL_FIT_CONTENT").as_deref() != Ok("0"));
+
 pub(crate) fn adjust_float_positions(
     box_node: &mut LayoutBox,
     doc: &zero_dom::Document,
@@ -1583,7 +1591,20 @@ pub(crate) fn shrink_inline_blocks_to_content(
                     false
                 } else if width_keyword {
                     (shrink_border_box - box_node.width).abs() > 0.5
-                } else if shrink_border_box + 0.5 < box_node.width {
+                // k38407：叶型行内级原子盒 shrink-to-fit 豁免（ZW_INLINE_LEVEL_FIT_CONTENT，
+                // taffy block 门①域含 inline-flex/grid R6921 同形）生效后 taffy 已按内容
+                // 定宽，round_layout 像素取整残差 |Δ|≤0.5 落进本臂 ±0.5 迟滞被吞——
+                // exact-fit 容器（t_zchip nav 内容 257.6 内 chips 取整 138+120=258）行断
+                // 翻转、6.5 IFC 竖排实证。回写未取整测量真值，IFC 行形与 taffy 度量
+                // 同源（OFF 世界本值经既有大 Δ 腿落账）。仅取整残差带 |Δ|∈(0.01,0.5]
+                // 放行（上界排除真 min/max 内容差——0 宽 float 内多词盒 min-content 折列
+                // 宽 10 vs max-content 30 的单向收缩语义不得被本臂翻成 grow；Δ≤0.01 视
+                // 为双测量源末位噪声，维持迟滞不动）。
+                } else if shrink_border_box + 0.5 < box_node.width
+                    || (*INLINE_LEVEL_FIT_CONTENT
+                        && (shrink_border_box - box_node.width).abs() > 0.01
+                        && (shrink_border_box - box_node.width).abs() <= 0.5)
+                {
                     true
                 } else if ib_grow_target > box_node.width + 0.5 {
                     write_w = ib_grow_target;

@@ -1257,9 +1257,10 @@ fn apply_replaced_element_sizing(
     // taffy grid 的 size suggestion 钳与 replaced 指定 % 贡献钳（track_sizing clamp）
     // 对 img 均不生效——width:100% img 在 200px auto 轨道贡献 500 而非
     // min(200, 500) = 200（grid-minimum-size-grid-items-021）。
-    if tag == "img" {
-        taffy_style.item_is_replaced = true;
-    }
+    // k38407（CSS2 §10.3.2）：旗标扩为全替换元素置位（原仅 img）——taffy block
+    // 行内级叶盒 shrink-to-fit 豁免（k38407 门②）须排除替换元素：width:auto =
+    // 固有尺寸链（本函数下游写入定值），非内容收缩适配（§10.3.9 限 non-replaced）。
+    taffy_style.item_is_replaced = true;
 
     // R4005 Slice 1（css-flexbox §9.9.1.1 specified size suggestion + §9.9.2
     // automatic minimum）：replaced flex item 的 CSS main/cross size 为**可解析

@@ -92,6 +92,14 @@ pub trait BlockItemStyle: CoreStyle {
         false
     }
 
+    /// ZW k38407（CSS2 §10.3.2）：该 item 为替换元素（img/iframe/canvas/video/
+    /// embed/object/applet/audio）——width:auto 走固有尺寸链，行内级叶盒
+    /// shrink-to-fit 豁免（k38407）须排除（§10.3.9 限 non-replaced）。默认非替换。
+    #[inline(always)]
+    fn item_is_replaced(&self) -> bool {
+        false
+    }
+
     /// ZW R6921：该 item 为行内级 flex/grid 容器（inline-flex/inline-grid 块化前
     /// 原始 display）——块布局不把父 stretch 宽当 known 传下（CSS2 §10.3.5
     /// fit-content），防 flex/grid 对齐 free_space 基与 fit-content 缩盒脱钩。
