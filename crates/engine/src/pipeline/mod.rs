@@ -1489,7 +1489,11 @@ impl RenderPipeline {
 
         // 1. 解析 HTML → DOM
         let parse_start = Instant::now();
-        let mut doc = zero_dom::parse_html(html);
+        // 刀k522：渲染管线 doc＝活树序列化的 re-parse 视图——selectedcontent 回退面
+        // 关闭（判据见 [`zero_dom::parse_html_query_view`]；本 doc 经
+        // `cached_doc_shared` 发布为 LIVE_QUERY_DOC，回退面重施会把 AAA/瞬态序列化
+        // 形态下已结账的 sc 清空，live-first 查询与活树相悖）。
+        let mut doc = zero_dom::parse_html_query_view(html);
         // 刀k448：XML 文档形态旗标下推（语言解析 `element_language` 分流消费——
         // XML 形态 `xml:lang` 全 ns 生效；HTML 形态 per-node ns 规则）。默认关零变化。
         if self.xml_form {
@@ -2092,7 +2096,11 @@ impl RenderPipeline {
 
         // 1. 解析 HTML → DOM
         let parse_start = Instant::now();
-        let mut doc = zero_dom::parse_html(html);
+        // 刀k522：渲染管线 doc＝活树序列化的 re-parse 视图——selectedcontent 回退面
+        // 关闭（判据见 [`zero_dom::parse_html_query_view`]；本 doc 经
+        // `cached_doc_shared` 发布为 LIVE_QUERY_DOC，回退面重施会把 AAA/瞬态序列化
+        // 形态下已结账的 sc 清空，live-first 查询与活树相悖）。
+        let mut doc = zero_dom::parse_html_query_view(html);
         // 刀k448：XML 文档形态旗标下推（语言解析 `element_language` 分流消费——
         // XML 形态 `xml:lang` 全 ns 生效；HTML 形态 per-node ns 规则）。默认关零变化。
         if self.xml_form {

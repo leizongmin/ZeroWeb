@@ -340,7 +340,10 @@ fn with_query_view_doc_mode<R>(
             }
             let parse_start = std::time::Instant::now();
             let base = html.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            let doc = parse_html(&base);
+            // 刀k522：视图 re-parse 走 selectedcontent 回退面关闭变体（判据见
+            // [`zero_dom::parse_html_query_view`]——活树 sc 终态已落盘序列化，
+            // 回退面重施会在 AAA/瞬态形态清空 sc 使视图与活树相悖）。
+            let doc = zero_dom::parse_html_query_view(&base);
             let cost = parse_start.elapsed();
             QUERY_REPARSE.with(|slot| {
                 slot.borrow_mut()

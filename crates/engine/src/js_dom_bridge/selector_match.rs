@@ -2,7 +2,7 @@
 //! `element.matches()` / `closest()` / 元素子树 querySelector(All) / children / sibling / parent
 //! 选择器（经 `__zw_matches` / `__zw_closest` / `__zw_query_*_sub` / `__zw_children` 等回调）。
 //! `use super::*` 复用父模块 find_by_selector / unique_selector_for_node / element_parent /
-//! json_str（子模块可访祖先私有项）+ zero_dom::parse_html。pub 函数经 `pub use selector_match::*`
+//! json_str（子模块可访祖先私有项）+ zero_dom::parse_html_query_view。pub 函数经 `pub use selector_match::*`
 //! 重导出，register_dom_callbacks 调用点零改动。
 
 use super::*;
@@ -13,7 +13,7 @@ use zero_dom::NodeId;
 pub fn element_matches_test_selector(html: &str, elem_sel: &str, test_sel: &str) -> bool {
     // M2-S196：字符串路径逐次现 parse（快照初态无按压态）——字符串路径自注按压态
     //（[`sync_active_state`] 幂等覆盖）；视图路径改由 [`with_query_view_doc`] 各臂注入。
-    let mut doc = parse_html(html);
+    let mut doc = zero_dom::parse_html_query_view(html);
     sync_active_state(&mut doc);
     element_matches_test_selector_doc(&doc, elem_sel, test_sel)
 }
@@ -43,7 +43,7 @@ pub fn element_matches_test_selector_doc(doc: &zero_dom::Document, elem_sel: &st
 /// → shim `el.closest()`（返元素 proxy 或 null）。
 pub fn closest_matching_selector(html: &str, elem_sel: &str, test_sel: &str) -> String {
     // M2-S196：同 `element_matches_test_selector`——字符串路径自注按压态。
-    let mut doc = parse_html(html);
+    let mut doc = zero_dom::parse_html_query_view(html);
     sync_active_state(&mut doc);
     closest_matching_selector_doc(&doc, elem_sel, test_sel)
 }
@@ -139,7 +139,7 @@ fn replace_scope_tokens(selector: &str, scope_sel: &str) -> String {
 /// 返其唯一选择器；无匹配返空串。区别于文档作用域的 [`query_match_selector`]。供
 /// `__zw_query_match_sub` 回调 → shim 元素 `el.querySelector()`。
 pub fn query_match_in_subtree(html: &str, elem_sel: &str, selector: &str) -> String {
-    let doc = parse_html(html);
+    let doc = zero_dom::parse_html_query_view(html);
     query_match_in_subtree_doc(&doc, elem_sel, selector)
 }
 
@@ -197,7 +197,7 @@ fn resolve_subtree_scope(doc: &Document, root: NodeId, sel_raw: &str) -> String 
 /// 返 `|` 分隔的唯一选择器串；无匹配返空串。区别于文档作用域的 [`query_all_selector_list`]。
 /// 供 `__zw_query_all_sub` 回调 → shim 元素 `el.querySelectorAll()`。
 pub fn query_all_in_subtree(html: &str, elem_sel: &str, selector: &str) -> String {
-    let doc = parse_html(html);
+    let doc = zero_dom::parse_html_query_view(html);
     query_all_in_subtree_doc(&doc, elem_sel, selector)
 }
 
@@ -221,7 +221,7 @@ pub fn query_all_in_subtree_doc(doc: &Document, elem_sel: &str, selector: &str) 
 /// 元素的**元素子**（跳过文本/注释）唯一选择器，`|` 分隔；无返空串。供 `__zw_element_children`
 /// 回调 → shim `el.children` / `firstElementChild` / `lastElementChild` / `childElementCount`。
 pub fn element_children_selectors(html: &str, elem_sel: &str) -> String {
-    let doc = parse_html(html);
+    let doc = zero_dom::parse_html_query_view(html);
     element_children_selectors_doc(&doc, elem_sel)
 }
 
@@ -243,7 +243,7 @@ pub fn element_children_selectors_doc(doc: &Document, elem_sel: &str) -> String 
 /// elem_sel 不解析返 `|`（两空）。供 `__zw_element_siblings` 回调 → shim `previousElementSibling`
 /// / `nextElementSibling`。
 pub fn element_sibling_selectors(html: &str, elem_sel: &str) -> String {
-    let doc = parse_html(html);
+    let doc = zero_dom::parse_html_query_view(html);
     element_sibling_selectors_doc(&doc, elem_sel)
 }
 
@@ -281,7 +281,7 @@ pub fn element_sibling_selectors_doc(doc: &Document, elem_sel: &str) -> String {
 /// elem_sel 不解析）返空串。供 `__zw_parent` 回调 → shim `el.parentNode` / `el.parentElement`
 ///（修正旧 stub 对嵌套元素恒返 body 的 bug）。复用 [`element_parent`]。
 pub fn parent_selector_for(html: &str, elem_sel: &str) -> String {
-    let doc = parse_html(html);
+    let doc = zero_dom::parse_html_query_view(html);
     parent_selector_for_doc(&doc, elem_sel)
 }
 

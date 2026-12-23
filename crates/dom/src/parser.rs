@@ -57,6 +57,21 @@ pub fn parse_html_with_scripting_unmaterialized(html: &str, scripting_enabled: b
     doc
 }
 
+/// 查询视图 re-parse 专用入口（物化声明式根＋跳过解析末 selectedcontent 回退面）。
+///
+/// 语义底座：活树序列化（cached html）的 selectedcontent 内容已由**源文档解析期**
+/// pop 钩（[`selectedcontent::maybe_clone_on_option_pop`]）结账——克隆终态或清空
+/// 终态都已落盘序列化。视图 re-parse 对该序列化重跑解析末回退面
+///（[`selectedcontent::initialize_selects`]）会在 AAA/瞬态序列化形态（option 已
+/// 被 adoption-agency 搬出 select 子树、sc 持 pop 时点克隆）按「无选中 option」
+/// 清空 sc——视图内容与活树相悖，序列化→parse→序列化保恒被破（WPT
+/// customizable-select selectedcontent-parser-removal-csp-strict-dynamic 五测
+/// `TypeError: null.parentNode` 根因，刀k522）。
+/// pop 钩面照常施用（option 在场时克隆行为与源解析一致）。
+pub fn parse_html_query_view(html: &str) -> Document {
+    parse_html_with_builder_impl(html, true, true, false)
+}
+
 /// HTML 片段解析（spec `html-fragment-parsing-algorithm`）——以 `(namespace, local_name)` 标识的
 /// context 元素，用 html5ever `parse_fragment` 解析。返回的 `Document` 结构为 `Document > html（合成
 /// 包裹）> [片段节点]`，供 innerHTML/outerHTML setter 按目标元素 context 正确解析
@@ -490,6 +505,11 @@ struct DomBuilderInner {
     /// 出栈时刻快照，批量面重施会毁掉 AAA 搬移后的 pop 状态）。finish 后在
     /// [`DomBuilder::into_document`] 消费，不搬移进 Document。
     selectedcontent_pop_fired: Vec<NodeId>,
+    /// 刀k522（wptfyi-html）：解析末 selectedcontent 回退面施行使能（默认 true）。
+    /// 查询视图 re-parse 关闭——活树序列化的 sc 内容已由解析期 pop 钩结账，AAA/
+    /// 瞬态序列化形态下 option 不在 select 子树，回退面会按「无选中 option」清空
+    /// sc，视图与活树相悖（序列化→parse→序列化保恒被破）。
+    selectedcontent_fallback: bool,
 }
 
 /// k360：移动账条目（`to`＝事件时 token 序锚——创建 op 以 `ord` 计数，M op 取
@@ -528,6 +548,7 @@ impl DomBuilder {
                 stream_move_first_parent: HashMap::new(),
                 san_unwrap: None,
                 selectedcontent_pop_fired: Vec::new(),
+                selectedcontent_fallback: true,
             }),
         }
     }
@@ -539,6 +560,16 @@ impl DomBuilder {
     pub fn with_san_unwrap(san_unwrap: SanUnwrapCfg) -> Self {
         let b = Self::new();
         b.inner.borrow_mut().san_unwrap = Some(san_unwrap);
+        b
+    }
+
+    /// 刀k522（wptfyi-html）：关闭解析末 selectedcontent 回退面的构建器变体——
+    /// 查询视图 re-parse 专用（语义与判据见
+    /// [`parse_html_query_view`] 与 [`DomBuilderInner::selectedcontent_fallback`]）。
+    /// 常规解析走 [`Self::new`]（回退面照常施用）。
+    pub fn without_selectedcontent_fallback() -> Self {
+        let b = Self::new();
+        b.inner.borrow_mut().selectedcontent_fallback = false;
         b
     }
 
@@ -740,7 +771,12 @@ impl DomBuilder {
         // [`selectedcontent::maybe_clone_on_option_pop`]）的回退面：pop 已结账的
         // select 逐个跳过（`selectedcontent_pop_fired` 账本，随 from_builder_parts
         // 部分搬移后 inner 仍持有）。判据与 spec 差异见 selectedcontent.rs 模块文档。
-        selectedcontent::initialize_selects(&mut doc, &inner.selectedcontent_pop_fired);
+        // 刀k522：查询视图 re-parse 关闭（opt-out 见
+        // [`DomBuilderInner::selectedcontent_fallback`]——AAA/瞬态序列化形态下
+        // option 不在 select 子树，回退面清空 sc 使视图与活树相悖）。
+        if inner.selectedcontent_fallback {
+            selectedcontent::initialize_selects(&mut doc, &inner.selectedcontent_pop_fired);
+        }
         // 检测 XHTML 文档（DOCTYPE public_id 含 "XHTML"），置位 content_is_xml 供
         // style-system matcher 按大小写敏感语义处理属性值选择器（CSS Selectors §6.3）。
         doc.detect_and_set_content_is_xml();
@@ -1519,6 +1555,17 @@ impl TreeSink for DomBuilder {
 /// 物化开关（真实文档路径 true；视图路径 false——opt-in 语义见
 /// [`parse_html_with_scripting_unmaterialized`]）。
 fn parse_html_with_builder(html: &str, scripting_enabled: bool, declarative_shadows: bool) -> Document {
+    parse_html_with_builder_impl(html, scripting_enabled, declarative_shadows, true)
+}
+
+/// 刀k522：解析管线本体（`sc_fallback`＝解析末 selectedcontent 回退面行使，
+/// 语义与判据见 [`parse_html_query_view`]）。
+fn parse_html_with_builder_impl(
+    html: &str,
+    scripting_enabled: bool,
+    declarative_shadows: bool,
+    sc_fallback: bool,
+) -> Document {
     use html5ever::driver::ParseOpts;
     use tendril::TendrilSink;
 
@@ -1531,7 +1578,11 @@ fn parse_html_with_builder(html: &str, scripting_enabled: bool, declarative_shad
     let html: &str = prepassed.as_ref();
 
     let encoding_label = sniff_meta_charset(html);
-    let builder = DomBuilder::new();
+    let builder = if sc_fallback {
+        DomBuilder::new()
+    } else {
+        DomBuilder::without_selectedcontent_fallback()
+    };
     let mut opts = ParseOpts::default();
     // R5001 M3 片 a：scripting 旗标进树构造（html5ever TreeBuilderOpts.scripting_enabled
     // ——noscript 解析形态分流：enabled = raw text，disabled = markup）。
