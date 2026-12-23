@@ -284,6 +284,41 @@ impl FontLoader {
         self.family_aliases.insert(alias.to_string());
     }
 
+    /// 把尚未安装的平台族名映射到已加载 face，不记为 `@font-face` alias。
+    ///
+    /// Chrome/Linux 会把缺失的 `"Segoe UI"` 交给 fontconfig，本环境落到 Noto Sans。
+    /// 平台替身必须留在系统字体路径：若走 [`Self::register_family_alias`]，metric map
+    /// 会把它标成 webfont，dormant 行高度量也会误开。
+    fn register_platform_family_alias(&mut self, alias: &str, font_id: u32) {
+        let ids = self.family_map.entry(alias.to_string()).or_default();
+        if !ids.contains(&font_id) {
+            ids.push(font_id);
+        }
+    }
+
+    /// 缺失族名按本机已加载目标族补齐 Regular/Bold face。
+    ///
+    /// 目标族未加载、或替身族已经作为真实字体出现时保持原样。
+    fn alias_missing_family_to_loaded(&mut self, missing: &str, target: &str) {
+        if self.family_map.contains_key(missing) {
+            return;
+        }
+        let Some(ids) = self.family_map.get(target).cloned() else {
+            return;
+        };
+        for id in ids {
+            self.register_platform_family_alias(missing, id);
+        }
+    }
+
+    /// Linux：未安装的 `"Segoe UI"` 接到已加载的 Noto Sans，对齐 fontconfig/Chrome。
+    pub fn register_unavailable_family_substitutes(&mut self) {
+        #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+        {
+            self.alias_missing_family_to_loaded("Segoe UI", "Noto Sans");
+        }
+    }
+
     /// 根据 ID 获取 fontdue 字体；首次调用时才展开该 face 的 glyph 轮廓。
     pub fn get(&self, id: u32) -> Option<&fontdue::Font> {
         self.fontdue_font(id).ok()
