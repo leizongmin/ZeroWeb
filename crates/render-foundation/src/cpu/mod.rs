@@ -916,10 +916,11 @@ fn fill_rect(fb: &mut FrameBuffer, fill: &FillPrimitive, scale: f32) {
 
 /// 光栅化圆角矩形 — 对每个像素判断是否在圆角矩形内。
 fn fill_rounded_rect(fb: &mut FrameBuffer, rr: &RoundedRectPrimitive, scale: f32) {
-    let left = (rr.rect.left() * scale).floor().max(0.0) as u32;
-    let top = (rr.rect.top() * scale).floor().max(0.0) as u32;
-    let right = (rr.rect.right() * scale).ceil().min(fb.width as f32) as u32;
-    let bottom = (rr.rect.bottom() * scale).ceil().min(fb.height as f32) as u32;
+    // 外扩 1px：分数边和圆角过渡带落在 floor/ceil 盒之外时仍要写入 coverage。
+    let left = ((rr.rect.left() * scale) - 1.0).floor().max(0.0) as u32;
+    let top = ((rr.rect.top() * scale) - 1.0).floor().max(0.0) as u32;
+    let right = ((rr.rect.right() * scale) + 1.0).ceil().min(fb.width as f32) as u32;
+    let bottom = ((rr.rect.bottom() * scale) + 1.0).ceil().min(fb.height as f32) as u32;
 
     if left >= right || top >= bottom {
         return;
@@ -938,24 +939,78 @@ fn fill_rounded_rect(fb: &mut FrameBuffer, rr: &RoundedRectPrimitive, scale: f32
     // 与 fill_rect 一致的 alpha 处理：不透明直接 set_pixel，半透明 blend_pixel
     // 与背景合成。旧实现硬编码 alpha=255 + set_pixel，致 rgba() 半透明圆角背景
     //（如 morning.work .item-tag 的 var(--color-primary-alpha-05)）被渲染为实色。
-    let src_a = rr.color.a as f32 / 255.0;
-
+    // 圆角与分数边按 1px 线性 coverage 混合，避免 morning.work 行内 `code` 芯片
+    // 的 4px 角被硬切成阶梯，看起来比方框更方。
     for y in top..bottom {
         let fy = y as f32 + 0.5;
         for x in left..right {
             let fx = x as f32 + 0.5;
-
-            if !is_inside_rounded_rect(fx, fy, x0, y0, x1, y1, tl_r, tr_r, br_r, bl_r) {
+            let coverage = rounded_rect_coverage(fx, fy, x0, y0, x1, y1, tl_r, tr_r, br_r, bl_r);
+            if coverage <= 0.0 {
                 continue;
             }
-
-            if src_a >= 1.0 {
+            let alpha = (coverage * 255.0).round() as u8;
+            if alpha == 0 {
+                continue;
+            }
+            if alpha == 255 && rr.color.a == 255 {
                 fb.set_pixel(x, y, [rr.color.r, rr.color.g, rr.color.b, 255]);
-            } else if src_a > 0.0 {
-                blend_pixel(fb, x, y, rr.color, 255);
+            } else if rr.color.a > 0 {
+                blend_pixel(fb, x, y, rr.color, alpha);
             }
         }
     }
+}
+
+/// 圆角矩形有符号距离：负值在盒内。四角半径可不同，按象限取对应半径。
+#[allow(clippy::too_many_arguments)]
+fn rounded_rect_signed_distance(
+    fx: f32,
+    fy: f32,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    tl_r: f32,
+    tr_r: f32,
+    br_r: f32,
+    bl_r: f32,
+) -> f32 {
+    let cx = (x0 + x1) * 0.5;
+    let cy = (y0 + y1) * 0.5;
+    let radius = if fx < cx {
+        if fy < cy { tl_r } else { bl_r }
+    } else if fy < cy {
+        tr_r
+    } else {
+        br_r
+    }
+    .max(0.0);
+    let half_w = ((x1 - x0) * 0.5).max(0.0);
+    let half_h = ((y1 - y0) * 0.5).max(0.0);
+    let radius = radius.min(half_w).min(half_h);
+    let qx = (fx - cx).abs() - (half_w - radius);
+    let qy = (fy - cy).abs() - (half_h - radius);
+    let outside = qx.max(0.0).hypot(qy.max(0.0));
+    let inside = qx.max(qy).min(0.0);
+    outside + inside - radius
+}
+
+/// 像素中心到圆角矩形的 1px 线性 coverage。整数对齐的直边保持 0/1。
+#[allow(clippy::too_many_arguments)]
+fn rounded_rect_coverage(
+    fx: f32,
+    fy: f32,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    tl_r: f32,
+    tr_r: f32,
+    br_r: f32,
+    bl_r: f32,
+) -> f32 {
+    (0.5 - rounded_rect_signed_distance(fx, fy, x0, y0, x1, y1, tl_r, tr_r, br_r, bl_r)).clamp(0.0, 1.0)
 }
 
 /// 判断像素 (fx, fy) 是否在圆角矩形内。

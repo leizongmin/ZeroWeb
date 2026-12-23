@@ -1965,12 +1965,13 @@ impl GpuRenderer {
             let uv = (-1.0f32, -1.0f32);
             let make_v =
                 |x: f32, y: f32| -> [f32; 16] { [x, y, uv.0, uv.1, cr, cg, cb, ca, l, t, right, b, tl, tr, br, bl] };
-            let v0 = make_v(l, t);
-            let v1 = make_v(right, t);
-            let v2 = make_v(l, b);
-            let v3 = make_v(right, t);
-            let v4 = make_v(right, b);
-            let v5 = make_v(l, b);
+            // 外扩 1px，让圆角和分数边的 coverage 过渡带能进光栅。
+            let v0 = make_v(l - 1.0, t - 1.0);
+            let v1 = make_v(right + 1.0, t - 1.0);
+            let v2 = make_v(l - 1.0, b + 1.0);
+            let v3 = make_v(right + 1.0, t - 1.0);
+            let v4 = make_v(right + 1.0, b + 1.0);
+            let v5 = make_v(l - 1.0, b + 1.0);
             for v in [&v0, &v1, &v2, &v3, &v4, &v5] {
                 verts.extend_from_slice(v);
             }

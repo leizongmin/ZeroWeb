@@ -14,6 +14,8 @@ mod css_unpainted;
 mod effects;
 mod effects_visual;
 mod helpers;
+/// 文章行内 code 芯片盒级与 orphan 片段背景都须带 4px 圆角。
+mod inline_code_chip_radius_tests;
 mod inline_dashed_border_tests;
 /// 单行 orphan inline 片段背景须消费 border-radius（morning.work 多标签行）。
 mod inline_fragment_bg_radius_tests;
