@@ -248,6 +248,8 @@ pub(crate) fn identity_of(f: &Tf) -> Option<Tf> {
         Tf::Translate(_, _) => Tf::Translate(0.0, 0.0),
         Tf::TranslateMixed(_, txp, _, typ) => Tf::TranslateMixed(0.0, *txp, 0.0, *typ),
         Tf::Translate3dMixed(..) => Tf::Translate3dMixed(0.0, false, 0.0, false, 0.0),
+        // k38408：calc 混合槽恒等（全零——z 槽零值折叠 canonical）。
+        Tf::TranslateCalc(..) => Tf::TranslateCalc(0.0, 0.0, 0.0, 0.0, 0.0),
         Tf::TranslateXMixed(_, pct) => Tf::TranslateXMixed(0.0, *pct),
         Tf::TranslateYMixed(_, pct) => Tf::TranslateYMixed(0.0, *pct),
         Tf::TranslateX(_) => Tf::TranslateX(0.0),
@@ -503,6 +505,15 @@ fn lerp_function(f: &Tf, g: &Tf, t: f64) -> Option<Option<Tf>> {
                 crate::animation::lerp(*az, *bz, t),
             )
         }
+        // k38408：calc 混合槽形逐项 lerp（(px,pct) 双项载体无同型约束，全值域
+        // 可插；端点零项折叠复现端点形）。
+        (Tf::TranslateCalc(ax, ap, ay, ayp, az), Tf::TranslateCalc(bx, bp, by, byp, bz)) => Tf::TranslateCalc(
+            crate::animation::lerp(*ax, *bx, t),
+            crate::animation::lerp(*ap, *bp, t),
+            crate::animation::lerp(*ay, *by, t),
+            crate::animation::lerp(*ayp, *byp, t),
+            crate::animation::lerp(*az, *bz, t),
+        ),
         (Tf::TranslateXMixed(av, ap), Tf::TranslateXMixed(bv, bp)) => {
             if ap != bp {
                 return None;

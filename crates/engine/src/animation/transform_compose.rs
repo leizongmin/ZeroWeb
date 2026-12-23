@@ -459,6 +459,10 @@ fn fn_matrix4(f: &Tf) -> Option<Mat4> {
         Tf::TranslateMixed(..) | Tf::TranslateXMixed(..) | Tf::TranslateYMixed(..) | Tf::Translate3dMixed(..) => {
             return None;
         }
+        // k38408：calc 混合槽 % 项无盒尺寸 → None（同 Mixed 族语义）。
+        Tf::TranslateCalc(..) => {
+            return None;
+        }
         Tf::TranslateX(x) => set_translate(&mut m, *x, 0.0, 0.0),
         Tf::TranslateY(y) => set_translate(&mut m, 0.0, *y, 0.0),
         Tf::Translate3d(x, y, z) => set_translate(&mut m, *x, *y, *z),
@@ -893,37 +897,40 @@ fn compose_scale_property(accumulate: bool, u: &str, v: &str) -> Option<String> 
     Some(ser)
 }
 
-/// `translate` 属性 add/accumulate = 逐槽加（px/% 独立 term；z 槽恒 px；
-/// translate 无一基参数两 op 同义）。`calc` 混合叶 parse 层拒 → None（挂账）。
+/// `translate` 属性 add/accumulate = 逐槽项和（px/% 独立 term；z 槽恒 px；
+/// translate 无一基参数两 op 同义）。calc 混合叶（TranslateCalc，k38408）逐槽
+/// (px, pct) 双项承载，项和后 render_lp_terms 同串化器。
 fn compose_translate_property(u: &str, v: &str) -> Option<String> {
-    let axes = |s: &str| -> Option<[(f64, bool); 3]> {
+    // 纯型槽 (v, is_pct) → (px, pct) 项展开。
+    let unpack = |v: f64, pct: bool| -> (f64, f64) { if pct { (0.0, v) } else { (v, 0.0) } };
+    let axes = |s: &str| -> Option<[(f64, f64); 3]> {
         if s.trim().eq_ignore_ascii_case("none") {
-            return Some([(0.0, false); 3]);
+            return Some([(0.0, 0.0); 3]);
         }
         match parse_individual_translate(s)? {
-            Tf::Translate(x, y) => Some([(x, false), (y, false), (0.0, false)]),
-            Tf::TranslateMixed(x, xp, y, yp) => Some([(x, xp), (y, yp), (0.0, false)]),
-            Tf::Translate3d(x, y, z) => Some([(x, false), (y, false), (z, false)]),
-            Tf::Translate3dMixed(x, xp, y, yp, z) => Some([(x, xp), (y, yp), (z, false)]),
+            Tf::Translate(x, y) => Some([(x, 0.0), (y, 0.0), (0.0, 0.0)]),
+            Tf::TranslateMixed(x, xp, y, yp) => Some([(unpack(x, xp)), (unpack(y, yp)), (0.0, 0.0)]),
+            Tf::Translate3d(x, y, z) => Some([(x, 0.0), (y, 0.0), (z, 0.0)]),
+            Tf::Translate3dMixed(x, xp, y, yp, z) => Some([(unpack(x, xp)), (unpack(y, yp)), (z, 0.0)]),
+            Tf::TranslateCalc(tpx, tpc, tpy, typc, tz) => Some([(tpx, tpc), (tpy, typc), (tz, 0.0)]),
             _ => None,
         }
     };
     let a = axes(u)?;
     let b = axes(v)?;
-    // 同 flag 同型直加（px+px / %+%）；异 flag calc 混形（`calc(Npx ± P%)`
-    // canonical，LP 插值臂同串化器）。
-    let slot = |x: (f64, bool), y: (f64, bool)| -> Option<String> {
-        if x.1 == y.1 {
-            return Some(if x.1 {
-                format!("{}%", super::format_interp_num(x.0 + y.0))
-            } else {
-                format!("{}px", super::format_interp_num(x.0 + y.0))
-            });
+    // 逐槽项和（px+px / %+% 独立累积；零项折叠纯型直出，混合形
+    // `calc(Npx ± P%)` canonical——LP 插值臂同串化器）。
+    let slot = |x: (f64, f64), y: (f64, f64)| -> String {
+        let (px, pct) = (x.0 + y.0, x.1 + y.1);
+        if pct == 0.0 {
+            return format!("{}px", super::format_interp_num(px));
         }
-        let (px, pct) = if x.1 { (y.0, x.0) } else { (x.0, y.0) };
-        Some(super::render_lp_terms(px, pct))
+        if px == 0.0 {
+            return format!("{}%", super::format_interp_num(pct));
+        }
+        super::render_lp_terms(px, pct)
     };
-    let mut out = vec![slot(a[0], b[0])?, slot(a[1], b[1])?];
+    let mut out = vec![slot(a[0], b[0]), slot(a[1], b[1])];
     let sz = a[2].0 + b[2].0;
     if sz.abs() > 1e-9 {
         out.push(format!("{}px", super::format_interp_num(sz)));

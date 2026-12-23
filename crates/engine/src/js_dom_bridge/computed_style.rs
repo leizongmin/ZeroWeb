@@ -4985,6 +4985,11 @@ pub(crate) fn transform_list_matrix_2d(fns: &[TransformFunction]) -> Option<[f64
                 if *txp { 0.0 } else { finite_or_zero(*tx) },
                 if *typ { 0.0 } else { finite_or_zero(*ty) },
             ),
+            // k38408：translate 属性 calc 混合槽 2D 投影（px 项直入，% 项无
+            // rect 不可绝对化 → 0 同 TranslateMixed % 语义；z 分量不入）。
+            TransformFunction::TranslateCalc(tpx, _tpc, tpy, _typc, _tz) => {
+                (1.0, 0.0, 0.0, 1.0, finite_or_zero(*tpx), finite_or_zero(*tpy))
+            }
             TransformFunction::TranslateXMixed(tx, txp) => {
                 (1.0, 0.0, 0.0, 1.0, if *txp { 0.0 } else { finite_or_zero(*tx) }, 0.0)
             }
@@ -7395,6 +7400,24 @@ pub(crate) fn individual_transform_to_css(f: &TransformFunction) -> String {
                 )
             }
         }
+        // k38408：translate 属性 calc 混合槽 canonical（lp_len 零项折叠纯 px/%，
+        // 混合形 calc 双项；尾 0 折叠同 Translate3dMixed）。
+        Tf::TranslateCalc(tpx, tpc, tpy, typc, tz) => {
+            if n(tz) == 0.0 {
+                if n(tpy) == 0.0 && n(typc) == 0.0 {
+                    lp_len(n(tpx), n(tpc))
+                } else {
+                    format!("{} {}", lp_len(n(tpx), n(tpc)), lp_len(n(tpy), n(typc)))
+                }
+            } else {
+                format!(
+                    "{} {} {}",
+                    lp_len(n(tpx), n(tpc)),
+                    lp_len(n(tpy), n(typc)),
+                    format_num(n(tz), "px")
+                )
+            }
+        }
         Tf::Scale(sx, sy) => match sy {
             Some(sy) if n(sy) != n(sx) => {
                 format!("{} {}", format_num(n(sx), ""), format_num(n(sy), ""))
@@ -7477,6 +7500,14 @@ pub(crate) fn transform_function_to_css(f: &TransformFunction) -> String {
             mixed_len(*ty, *typ),
             format_num(*tz, "px")
         ),
+        // k38408：translate 属性 calc 混合槽不进函数列表；穷尽臂同 Translate3dMixed
+        // 先例按 translate3d 形序列化（xy lp_len 双项保真，z px）。
+        Tf::TranslateCalc(tpx, tpc, tpy, typc, tz) => format!(
+            "translate3d({}, {}, {})",
+            lp_len(*tpx, *tpc),
+            lp_len(*tpy, *typc),
+            format_num(*tz, "px")
+        ),
         // k38358r2：perspective(none) 承载 +∞（倒数插值恒等），函数面串化回 none。
         Tf::Perspective(d) if d.is_infinite() => "perspective(none)".to_string(),
         Tf::Rotate3d(x, y, z, angle) => format!(
@@ -7519,6 +7550,21 @@ fn mixed_len(v: f64, is_pct: bool) -> String {
     } else {
         format_num(v, "px")
     }
+}
+
+/// translate 属性 calc 槽 length-percentage 串化（k38408）：零项折叠纯 px/%
+///（css-values-4 §10.11 computed canonical 零项丢弃语义）；混合形
+/// `calc(Apx ± B%)`（engine 插值臂 animation::render_lp_terms 同形，双方经
+/// parse→存→gCS 往返同构）。
+fn lp_len(px: f64, pct: f64) -> String {
+    if pct == 0.0 {
+        return format_num(px, "px");
+    }
+    if px == 0.0 {
+        return format_num(pct, "%");
+    }
+    let sign = if pct < 0.0 { " - " } else { " + " };
+    format!("calc({}{}{})", format_num(px, "px"), sign, format_num(pct.abs(), "%"))
 }
 
 #[cfg(test)]

@@ -167,6 +167,7 @@ fn transform_function_3d_matrix(f: &TransformFunction) -> [f32; 9] {
         TransformFunction::Translate(_, _)
         | TransformFunction::TranslateMixed(_, _, _, _)
         | TransformFunction::Translate3dMixed(_, _, _, _, _)
+        | TransformFunction::TranslateCalc(_, _, _, _, _)
         | TransformFunction::TranslateXMixed(_, _)
         | TransformFunction::TranslateYMixed(_, _)
         | TransformFunction::TranslateX(_)
@@ -410,6 +411,13 @@ pub fn compute_transform_matrix_with_ref_box(
                 };
                 (1.0, 0.0, 0.0, 1.0, fx, fy)
             }
+            // k38408：translate 属性 calc 混合槽 2D 投影（px 项直入、% 项按
+            // border-box rect 求值；z 分量不入 2D 矩阵，同 Translate3dMixed）。
+            TransformFunction::TranslateCalc(tpx, tpc, tpy, typc, _) => {
+                let fx = *tpx as f32 + rect.size.width * (*tpc as f32) / 100.0;
+                let fy = *tpy as f32 + rect.size.height * (*typc as f32) / 100.0;
+                (1.0, 0.0, 0.0, 1.0, fx, fy)
+            }
             TransformFunction::TranslateXMixed(tx, _) => {
                 (1.0, 0.0, 0.0, 1.0, rect.size.width * (*tx as f32) / 100.0, 0.0)
             }
@@ -544,6 +552,13 @@ pub fn compute_transform_matrix_with_ref_box(
                     } else {
                         *ty as f32
                     };
+                    (1.0, 0.0, 0.0, 1.0, fx, fy)
+                }
+                // k38408：translate 属性 calc 混合槽 2D 投影（px 项直入、% 项按
+                // border-box rect 求值；z 分量不入 2D 矩阵，同 Translate3dMixed）。
+                TransformFunction::TranslateCalc(tpx, tpc, tpy, typc, _) => {
+                    let fx = *tpx as f32 + rect.size.width * (*tpc as f32) / 100.0;
+                    let fy = *tpy as f32 + rect.size.height * (*typc as f32) / 100.0;
                     (1.0, 0.0, 0.0, 1.0, fx, fy)
                 }
                 TransformFunction::TranslateXMixed(tx, _) => {

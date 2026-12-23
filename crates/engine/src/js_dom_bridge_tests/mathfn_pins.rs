@@ -49,7 +49,10 @@ fn mathfn_idl_write_and_gcs_read_pins() {
         // k301 钉；混 px+% 有限维持拒收（parse 期无 reference box 不可绝对化）；
         // NaN fail-closed。
         ("scale", "scale", "calc(sign(50%) * 180)", "none"),
-        ("translate", "translate", "calc(10px + 50%)", "none"),
+        // k38408：混 px+% 有限形改受理——(px, pct) 双项载体延后 paint 期按
+        // border-box 绝对化（parse 期不再拒收；WPT translate-composition/
+        // interpolation 语料驱动，gCS 双项 canonical 形直出）。
+        ("translate", "translate", "calc(10px + 50%)", "calc(10px + 50%)"),
         ("translate", "translate", "calc(NaN * 100%)", "none"),
     ];
     for (prop, js_prop, v, want) in cases {

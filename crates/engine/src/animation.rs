@@ -3598,25 +3598,61 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         // 刀 A3：畸形端点对恒 None（同上臂形）。
         "text-shadow" | "box-shadow" => None,
         "translate" => {
-            // k38358r2（css-transforms-2 #translate-property）：≤3 槽逐槽同单位
-            // 插值；缺位补 0（pad 单位随对侧同槽——none↔`8px 80% 800px` at(-1)
-            // 期望 `-8px -80% -800px`）；`none` 端点 = 全零（双 none → "none"）；
-            // 输出去尾 0。关键字/calc 端点 None（非插值对，离散面）。
-            let parse_slot = |s: &str| -> Option<(f64, String)> {
-                if let Some(v) = s.strip_suffix('%') {
-                    return v.trim().parse::<f64>().ok().map(|v| (v, "%".to_string()));
+            // k38358r2（css-transforms-2 #translate-property）：≤3 槽逐槽插值；
+            // 缺位补 0（pad 随对侧同槽项——none↔`8px 80% 800px` at(-1) 期望
+            // `-8px -80% -800px`）；`none` 端点 = 全零（双 none → "none"）；输出
+            // 尾零槽折叠。k38408：槽值换 (px, pct) 项对——`calc(Apx ± B%)` 混合
+            // 叶经 [`parse_lp_terms`] calc 臂受理（静态 parse 侧
+            // parse_lp_slot_terms 同界），px↔% 异型槽对按项插值（端点零项折叠
+            // 自动复现端点形）；em/rem/vw/vh 与关键字端点维持 None（离散面）。
+            // 槽解析带型别标（k38408r2：0 值项保型——`0%` 槽 % 形直出、none
+            // 端点补位随对侧型；translate-interpolation `0px 0%` 语料锚）。
+            // 型别：0 = 纯 px，1 = 纯 %，2 = calc 混形。
+            let parse_slot = |s: &str| -> Option<(f64, f64, u8)> {
+                let t = s.trim();
+                if let Some(v) = t.strip_suffix('%') {
+                    return v.trim().parse::<f64>().ok().map(|v| (0.0, v, 1u8));
                 }
-                s.strip_suffix("px").and_then(|v| v.trim().parse::<f64>().ok()).map(|v| (v, "px".to_string()))
+                if let Some(v) = parse_px_strict(t) {
+                    return Some((v, 0.0, 0));
+                }
+                if t == "0" {
+                    return Some((0.0, 0.0, 0));
+                }
+                // calc 混合叶（仅 calc 形入门——非 calc 形维持离散零漂移）。
+                if t.starts_with("calc(") {
+                    return parse_lp_terms(t).map(|(px, pct)| (px, pct, 2u8));
+                }
+                None
             };
-            let expand3 = |v: &str| -> Option<[Option<(f64, String)>; 3]> {
-                let toks: Vec<&str> = v.split_whitespace().collect();
+            let expand3 = |v: &str| -> Option<[Option<(f64, f64, u8)>; 3]> {
+                // 括号感知分词：calc 叶内空白不切槽。
+                let mut toks: Vec<&str> = Vec::new();
+                let mut depth = 0usize;
+                let mut start = 0usize;
+                for (i, ch) in v.char_indices() {
+                    match ch {
+                        '(' => depth += 1,
+                        ')' => depth = depth.saturating_sub(1),
+                        c if c.is_whitespace() && depth == 0 => {
+                            if start < i {
+                                toks.push(&v[start..i]);
+                            }
+                            start = i + c.len_utf8();
+                        }
+                        _ => {}
+                    }
+                }
+                if start < v.len() {
+                    toks.push(&v[start..]);
+                }
                 if toks.len() > 3 {
                     return None;
                 }
                 if toks.first() == Some(&"none") {
                     return if toks.len() == 1 { Some([None, None, None]) } else { None };
                 }
-                let mut slots: [Option<(f64, String)>; 3] = [None, None, None];
+                let mut slots: [Option<(f64, f64, u8)>; 3] = [None, None, None];
                 for (i, tok) in toks.iter().enumerate() {
                     slots[i] = Some(parse_slot(tok)?);
                 }
@@ -3627,24 +3663,43 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
             if fs.iter().all(|s| s.is_none()) && ts.iter().all(|s| s.is_none()) {
                 return Some("none".to_string());
             }
-            let mut vals: Vec<(f64, String)> = Vec::with_capacity(3);
+            let mut vals: Vec<(f64, f64, u8)> = Vec::with_capacity(3);
+            // 槽型合并：任一 calc / px↔% 跨型 → calc 形；同型保持；补位槽随
+            // 对侧型（`none`→`8px 80% 800px` at(0) 期望 `0px 0%`——slot2 % 形）。
             for i in 0..3 {
-                match (fs[i].clone(), ts[i].clone()) {
-                    (Some((fv, fu)), Some((tv, tu))) => {
-                        if fu != tu {
-                            return None;
-                        }
-                        vals.push((lerp(fv, tv, t), fu));
+                match (fs[i], ts[i]) {
+                    (Some((fpx, fpc, ft)), Some((tpx, tpc, tt))) => {
+                        let typ = if ft == 2 || tt == 2 || ft != tt { 2 } else { ft };
+                        vals.push((lerp(fpx, tpx, t), lerp(fpc, tpc, t), typ));
                     }
-                    (Some((fv, fu)), None) => vals.push((lerp(fv, 0.0, t), fu)),
-                    (None, Some((tv, tu))) => vals.push((lerp(0.0, tv, t), tu)),
+                    (Some((fpx, fpc, ft)), None) => vals.push((lerp(fpx, 0.0, t), lerp(fpc, 0.0, t), ft)),
+                    (None, Some((tpx, tpc, tt))) => vals.push((lerp(0.0, tpx, t), lerp(0.0, tpc, t), tt)),
                     (None, None) => continue,
                 }
             }
-            while vals.len() > 1 && vals.last().is_some_and(|(v, u)| *v == 0.0 && u == "px") {
+            // 尾零槽折叠（两分量皆零且非 % 型——显式 `0%` 槽保型不折，同静态
+            // gCS canonical `0px 0%` 双槽形）。
+            while vals.len() > 1 && vals.last().is_some_and(|(px, pct, typ)| *px == 0.0 && *pct == 0.0 && *typ != 1) {
                 vals.pop();
             }
-            Some(vals.iter().map(|(v, u)| format!("{v:.2}{u}")).collect::<Vec<_>>().join(" "))
+            // 槽串化按型别：Px/Pct 零值保型直出（`0px`/`0%`）；calc 型零项
+            // px 先序（css-values-4 canonical 零项），非零混形 calc。
+            let slot_css = |(px, pct, typ): (f64, f64, u8)| -> String {
+                match typ {
+                    0 => format!("{}px", js_trim_num(px)),
+                    1 => format!("{}%", js_trim_num(pct)),
+                    _ => {
+                        if pct.abs() < 1e-9 {
+                            format!("{}px", js_trim_num(px))
+                        } else if px.abs() < 1e-9 {
+                            format!("{}%", js_trim_num(pct))
+                        } else {
+                            render_lp_terms(px, pct)
+                        }
+                    }
+                }
+            };
+            Some(vals.iter().map(|s| slot_css(*s)).collect::<Vec<_>>().join(" "))
         }
         "rotate" => {
             // k38358r2（css-transforms-2 #rotate-property）：轴角端点 raw quaternion

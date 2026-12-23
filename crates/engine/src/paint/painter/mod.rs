@@ -8249,6 +8249,16 @@ pub(crate) fn transform_value_to_svg(
                 }
                 format!("translate({x} {y})")
             }
+            // k38408：translate 属性 calc 混合槽 SVG 位图路径 2D 投影（px 项直入、
+            // % 项按 transform-box 参考框换算，R4098 同保守降级；z 分量不入）。
+            Tf::TranslateCalc(tpx, tpc, tpy, typc, _) => {
+                let x = pct(*tpx as f32, false, ref_w) + pct(*tpc as f32, true, ref_w);
+                let y = pct(*tpy as f32, false, ref_h) + pct(*typc as f32, true, ref_h);
+                if x == 0.0 && y == 0.0 {
+                    continue;
+                }
+                format!("translate({x} {y})")
+            }
             Tf::TranslateX(tx) => format!("translate({tx} 0)"),
             Tf::TranslateY(ty) => format!("translate(0 {ty})"),
             Tf::TranslateXMixed(tx, txp) => {

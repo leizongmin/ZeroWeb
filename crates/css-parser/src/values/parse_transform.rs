@@ -448,6 +448,14 @@ pub enum TransformFunction {
     /// xy 含 `%` 且声明含第三值时使用（纯 px 3 值走 [`Translate3d`](TransformFunction::Translate3d)）。
     /// 仅 individual `translate` 属性承载；transform 函数列表不产此变体。
     Translate3dMixed(f64, bool, f64, bool, f64),
+    /// translate 属性 calc 混合槽形（k38408，css-values-4 §10.5 calc 混和形）：
+    /// xy 槽任一为有限混 px+% 双项叶（`calc(Apx ± B%)`）时整值承载。
+    /// `(tx_px, tx_pct, ty_px, ty_pct, tz_px)`——% 项 parse 期无 reference box
+    /// 不可绝对化，双项载体保真（paint 期按 border-box 求值）；z 槽仍纯
+    /// <length>。仅 individual `translate` 属性承载（同
+    /// [`TransformFunction::Translate3dMixed`] 约定）；transform 函数列表不产
+    /// 此变体。
+    TranslateCalc(f64, f64, f64, f64, f64),
     /// translateX(tx) tx 为百分比。
     TranslateXMixed(f64, bool),
     /// translateY(ty) ty 为百分比。
@@ -628,6 +636,7 @@ pub fn is_flat_plane_function(f: &TransformFunction) -> bool {
             | TransformFunction::TranslateXMixed(_, _)
             | TransformFunction::TranslateYMixed(_, _)
             | TransformFunction::Translate3d(_, _, _)
+            | TransformFunction::TranslateCalc(_, _, _, _, _)
             | TransformFunction::Rotate(_)
             | TransformFunction::RotateZ(_)
             | TransformFunction::Scale(_, _)
@@ -636,6 +645,65 @@ pub fn is_flat_plane_function(f: &TransformFunction) -> bool {
             | TransformFunction::Skew(_, _)
             | TransformFunction::Matrix(_, _, _, _, _, _)
     )
+}
+
+/// translate 属性槽 length-percentage 项（k38408）：纯 px/%（[`parse_len_or_pct`]
+/// 原臂，`0%` 等 % 型字面保真——translate-parsing-computed `100px 0%` 语料）
+/// 或有限混 px+% calc 二项叶——`calc(A ± B)` 顶层恰两异型 term（px/% 各
+/// 一），op ∈ {+,-}；乘法/同型/嵌套函数不入门 fail-closed（css-values-4 §10.5
+/// calc 混和形计算语法；与 engine 插值臂 animation::parse_lp_terms calc 分支
+/// 同界）。calc 叶零项折叠为 Pure canonical（`calc(50px + 0%)` ≡ `50px`）。
+/// https://drafts.csswg.org/css-values-4/#calc-notation
+enum LpSlot {
+    /// 纯型单值：(数值, 是否 %)。
+    Pure(f64, bool),
+    /// calc 混合双项：(px, %)，两项均非零。
+    CalcMixed(f64, f64),
+}
+
+fn parse_lp_slot_terms(s: &str) -> Option<LpSlot> {
+    if let Some((v, pct)) = parse_len_or_pct(s, None) {
+        return Some(LpSlot::Pure(v, pct));
+    }
+    let t = s.trim();
+    let inner = t.strip_prefix("calc(")?.strip_suffix(')')?.trim();
+    // 叶内无嵌套括号（嵌套数学函数/嵌套 calc 不入门）。
+    if inner.contains('(') || inner.contains(')') {
+        return None;
+    }
+    let mut terms = inner.split_whitespace();
+    let a = terms.next()?;
+    let op = terms.next()?;
+    let b = terms.next()?;
+    if terms.next().is_some() {
+        return None;
+    }
+    let term = |x: &str| -> Option<(f64, bool)> {
+        if let Some(num) = x.strip_suffix('%') {
+            let v: f64 = num.trim().parse().ok()?;
+            return v.is_finite().then_some((v, true));
+        }
+        let v = parse_translate_length_number(x, None)?;
+        v.is_finite().then_some((v, false))
+    };
+    let (av, ap) = term(a)?;
+    let (bv, bp) = term(b)?;
+    if ap == bp || !matches!(op, "+" | "-") {
+        return None;
+    }
+    let (px, pct) = if ap { (bv, av) } else { (av, bv) };
+    let px = if op == "-" { -px } else { px };
+    if !px.is_finite() || !pct.is_finite() {
+        return None;
+    }
+    // 零项折叠归 Pure canonical（同项丢弃语义，双零 calc 落 Simple(0,false)）。
+    Some(if pct == 0.0 {
+        LpSlot::Pure(px, false)
+    } else if px == 0.0 {
+        LpSlot::Pure(pct, true)
+    } else {
+        LpSlot::CalcMixed(px, pct)
+    })
 }
 
 /// R4201（css-transforms-2 §individual-transforms）：`translate` 属性值解析——
@@ -651,14 +719,15 @@ pub fn parse_individual_translate(value: &str) -> Option<TransformFunction> {
         return None;
     }
     // R5193 字号归一仅限 transform 属性级联应用点；individual 属性维持数值直通（无驱动案）。
-    let (tx, txp) = parse_len_or_pct(parts.first()?, None)?;
-    let (ty, typ) = match parts.get(1) {
-        Some(s) => parse_len_or_pct(s, None)?,
-        None => (0.0, false),
+    let tx = parse_lp_slot_terms(parts.first()?)?;
+    let ty = match parts.get(1) {
+        Some(s) => parse_lp_slot_terms(s)?,
+        None => LpSlot::Pure(0.0, false),
     };
     // 第三值 = Z（css-transforms-2 #translate-property：z 槽仅 <length>，% 非法）。
     // k38358r2：z 分量不再丢弃——纯 px 三值承载 Translate3d；xy 含 % 三值承载
-    // Translate3dMixed（插值/gCS canonical 面，k38358 translate-interpolation 语料驱动）。
+    // Translate3dMixed（插值/gCS canonical 面，k38358 translate-interpolation 语料驱动）；
+    // xy 任一 calc 混合叶承载 TranslateCalc（k38408，translate-composition 语料驱动）。
     let z = match parts.get(2) {
         Some(s) => {
             let (zv, zp) = parse_len_or_pct(s, None)?;
@@ -669,12 +738,50 @@ pub fn parse_individual_translate(value: &str) -> Option<TransformFunction> {
         }
         None => None,
     };
-    Some(match (txp, typ, z) {
-        (false, false, None) => TransformFunction::Translate(tx, ty),
-        (false, false, Some(tz)) => TransformFunction::Translate3d(tx, ty, tz),
-        (txp, typ, None) => TransformFunction::TranslateMixed(tx, txp, ty, typ),
-        (txp, typ, Some(tz)) => TransformFunction::Translate3dMixed(tx, txp, ty, typ, tz),
-    })
+    // 槽形态：Simple 纯型单值（% 型字面保真）/ Mixed 混 px+% 双项。xy 任一
+    // Mixed → 整值 TranslateCalc（Simple 槽按 flag 展开 (v,0)/(0,v)）；
+    // 单值 calc 叶零项折叠后走原变体映射（`calc(50px + 0%)` ≡ `50px`）。
+    enum Slot {
+        Simple(f64, bool),
+        Mixed(f64, f64),
+    }
+    let slot = |t: LpSlot| -> Slot {
+        match t {
+            LpSlot::Pure(v, pct) => Slot::Simple(v, pct),
+            LpSlot::CalcMixed(px, pct) => Slot::Mixed(px, pct),
+        }
+    };
+    match (slot(tx), slot(ty), z) {
+        (Slot::Simple(tx, txp), Slot::Simple(ty, typ), z) => match (txp, typ, z) {
+            (false, false, None) => Some(TransformFunction::Translate(tx, ty)),
+            (false, false, Some(tz)) => Some(TransformFunction::Translate3d(tx, ty, tz)),
+            (txp, typ, None) => Some(TransformFunction::TranslateMixed(tx, txp, ty, typ)),
+            (txp, typ, Some(tz)) => Some(TransformFunction::Translate3dMixed(tx, txp, ty, typ, tz)),
+        },
+        (tx, ty, z) => {
+            let ext = |s: Slot| -> (f64, f64) {
+                match s {
+                    Slot::Simple(v, pct) => {
+                        if pct {
+                            (0.0, v)
+                        } else {
+                            (v, 0.0)
+                        }
+                    }
+                    Slot::Mixed(px, pct) => (px, pct),
+                }
+            };
+            let (tx_px, tx_pct) = ext(tx);
+            let (ty_px, ty_pct) = ext(ty);
+            Some(TransformFunction::TranslateCalc(
+                tx_px,
+                tx_pct,
+                ty_px,
+                ty_pct,
+                z.unwrap_or(0.0),
+            ))
+        }
+    }
 }
 
 /// R4201：`rotate` 属性值解析——`none | <angle> | [x|y|z|<number>{3}] && <angle>`。
@@ -1497,7 +1604,8 @@ fn parse_len_or_pct(s: &str, font_size_px: Option<f64>) -> Option<(f64, bool)> {
         // ±∞ 落 px（∞%×任意有限 reference box ≡ ±∞px 数学恒真，无需盒
         // 真值；gcs format_num i64 饱和出有限读数）；NaN 拒（fail-closed，
         // 语料无 NaN translate 行）。混 px+% 有限形不入门（parse 期无
-        // reference box 不可绝对化，维持既有拒收零漂移）。
+        // reference box 不可绝对化；individual translate 槽经
+        // [`parse_lp_slot_terms`] calc 二项叶通道双项承载）。
         // https://drafts.csswg.org/css-transforms-2/#individual-transforms
         if let Some(expr) = parse_math_function(s) {
             if let Some(v) = super::types::eval_pct_dimension_tree_value(&expr, font_size_px, None) {
