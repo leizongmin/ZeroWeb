@@ -18223,8 +18223,13 @@
         var el = els[i];
         if (!el) continue;
         try {
-          if (!el.getAttribute || !_zwIsHTMLNamespace(el)) continue;
+          // OPTIMIZATION：named access 只可能命中五类元素；先用已缓存的 tagName 过滤，
+          // 避免对 div/span/a 等绝大多数元素逐次 getAttribute(name/id) 走两次 proxy trap
+          // 与宿主读（bilibili document 属性 miss 路径实测 20 万级调用）。
           var tag = String(el.localName || el.tagName || '').toLowerCase();
+          if (tag !== 'embed' && tag !== 'form' && tag !== 'iframe'
+              && tag !== 'img' && tag !== 'object') continue;
+          if (!el.getAttribute || !_zwIsHTMLNamespace(el)) continue;
           var nm = el.getAttribute('name');
           var idv = el.getAttribute('id');
           var hit = nm === v
