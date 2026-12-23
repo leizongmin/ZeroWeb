@@ -880,6 +880,8 @@ impl LayoutEngine {
                     inline_fonts,
                     // R4332：并入 run-in 前缀参与测量（后继块内容高含前缀首行）。
                     r109.run_in_prepended.get(&dom_id).copied(),
+                    // 刀k531：taffy 侧生效固有比（img 叶 content 高传送）。
+                    _style.aspect_ratio,
                 );
                 let leaf_base = leaf_first_baseline_border_relative(styles, dom_id, baselines);
                 (size, leaf_base)
@@ -1345,6 +1347,8 @@ impl LayoutEngine {
                         &intrinsic_for_r695,
                         inline_fonts,
                         r109.run_in_prepended.get(&dom_id).copied(),
+                        // 刀k531：taffy 侧生效固有比（img 叶 content 高传送）。
+                        _style.aspect_ratio,
                     );
                     (size, leaf_first_baseline_border_relative(styles, dom_id, baselines))
                 },
@@ -1440,6 +1444,8 @@ impl LayoutEngine {
                         inline_fonts,
                         // R4332：并入 run-in 前缀参与测量（后继块内容高含前缀首行）。
                         r109.run_in_prepended.get(&dom_id).copied(),
+                        // 刀k531：taffy 侧生效固有比（img 叶 content 高传送）。
+                        _style.aspect_ratio,
                     );
                     (size, leaf_first_baseline_border_relative(styles, dom_id, baselines))
                 },
@@ -2610,6 +2616,8 @@ impl LayoutEngine {
                     inline_fonts,
                     // R4332：并入 run-in 前缀参与测量（后继块内容高含前缀首行）。
                     cached.r109.run_in_prepended.get(&dom_id).copied(),
+                    // 刀k531：taffy 侧生效固有比（img 叶 content 高传送）。
+                    _style.aspect_ratio,
                 );
                 (size, leaf_first_baseline_border_relative(styles, dom_id, baselines))
             },

@@ -188,6 +188,44 @@ pub(crate) fn quirks_pct_height_basis(
     None
 }
 
+/// 刀k531：替换元素百分比 height 的包含块高度定值判定（CSS2 §10.5 严格语义）。
+///
+/// 从最近祖先向上爬：height 定值（`resolve_tree_definite_real_length` Some）→ 定值；
+/// height 百分比 → 对其父链递归同规则；height auto/关键字 → **立即不定值**（CSS2
+/// §10.5「containing block height depends on content」——与 R5346 quirks walk 的
+/// 「auto 高 CB 不阻断解析」是两种语义，勿复用）；穿 table 域返回 false（单元格
+/// 高度模型不同，% 高在表域维持既有行为零扰动）。
+fn replaced_cb_height_definite(doc: &Document, styles: &HashMap<NodeId, ComputedStyle>, start: NodeId) -> bool {
+    fn walk(doc: &Document, styles: &HashMap<NodeId, ComputedStyle>, start: NodeId, depth: usize) -> Option<bool> {
+        if depth > 32 {
+            return Some(false);
+        }
+        let mut cur = start;
+        while let Some(p) = doc.parent_node(cur) {
+            cur = p;
+            if let Some(node) = doc.get(p)
+                && let NodeKind::Element(e) = &node.kind
+                && matches!(
+                    e.local_name(),
+                    "table" | "td" | "th" | "tr" | "thead" | "tbody" | "tfoot"
+                )
+            {
+                return Some(false);
+            }
+            let Some(s) = styles.get(&p) else { continue };
+            if let LengthValue::Percentage(_) = &s.height {
+                return walk(doc, styles, p, depth + 1);
+            }
+            if resolve_tree_definite_real_length(&s.height, s).is_some() {
+                return Some(true);
+            }
+            return Some(false);
+        }
+        Some(false)
+    }
+    walk(doc, styles, start, 0).unwrap_or(false)
+}
+
 /// R4163：computed 样式的水平 frame（左右 border + padding）——border-box 解析宽扣减
 /// content 宽用。CSS2 §8 box model；replaced ratio 配对维度修正（replaced-element-031）。
 /// R5332：sizing.rs flex stretch 目标（容器 content box cross）同用。
@@ -991,6 +1029,31 @@ fn apply_replaced_element_sizing(
         _ => (false, false),
     };
 
+    // 刀k531（CSS2 §10.5 visudet#propdef-height）：包含块高度由内容决定时，百分比
+    // height 计算为 auto。此前 converter 把 hint `height:100%` 原样写 taffy
+    // percent(1.0)，taffy 对 auto 高父（不定值）解析不出 → 替换叶盒落 content 尺寸
+    //（usvg 伪位图 100×100 / 0），固有尺寸链（intrinsic 150 / 比传送 / default
+    // object size）整体旁路——svg-in-img-percentage 70F 即此形（cssH=Percentage
+    // + 容器 auto 高）。折算 auto 后既有 auto 侧链路接管；后续各臂的 height-auto
+    // 判定按 `height_pct_auto` 并入（下方逐一接线）。范围门：非绝对/固定定位
+    //（§10.5 明文排除 abs-pos，R4018 abspos % hint 面不动）；非 flex/grid item
+    //（flexbox/grid 有自身 % cross 语义与 R4996/R4163 面，taffy 域不动）；表域
+    // 链不分摊（helper 返 false）。kill-switch `ZW_REPLACED_PCT_H_AUTO=0`。
+    let parent_display_flex_grid = doc.parent_node(dom_id).and_then(|p| styles.get(&p)).is_some_and(|ps| {
+        matches!(
+            ps.display,
+            DisplayValue::Flex | DisplayValue::InlineFlex | DisplayValue::Grid | DisplayValue::InlineGrid
+        )
+    });
+    let height_pct_auto = std::env::var("ZW_REPLACED_PCT_H_AUTO").as_deref() != Ok("0")
+        && matches!(computed.height, LengthValue::Percentage(_))
+        && !matches!(computed.position, PositionValue::Absolute | PositionValue::Fixed)
+        && !parent_display_flex_grid
+        && !replaced_cb_height_definite(doc, styles, dom_id);
+    if height_pct_auto {
+        taffy_style.size.height = taffy::style::Dimension::auto();
+    }
+
     // 仅处理有 DOM 关联的元素
     let node_data = match doc.get(dom_id) {
         Some(n) => n,
@@ -1411,7 +1474,9 @@ fn apply_replaced_element_sizing(
                 )
             };
             let css_w_auto = is_w_autoish(&computed.width);
-            let css_h_auto = is_w_autoish(&computed.height);
+            // k531：height % 经 §10.5 auto 折算（height_pct_auto）与关键字同类——
+            // 双 auto 固有尺寸臂按 auto 侧接管。
+            let css_h_auto = is_w_autoish(&computed.height) || height_pct_auto;
             if computed.aspect_ratio.is_none() && (css_w_auto || css_h_auto) {
                 taffy_style.aspect_ratio = Some(w / h);
             }
@@ -1677,13 +1742,22 @@ fn apply_replaced_element_sizing(
                 // aspect_ratio（从 decoded intrinsic 比），否则替换元素 cross 维 = 0（img-row-010
                 // 200×0；img-row-011 等）。仅 CSS aspect-ratio 未设 + 至少一侧 auto + decoded
                 // intrinsic 可用时。kill-switch ZW_SVG_ATTR_AR=0。
-                if (matches!(computed.width, LengthValue::Auto) || matches!(computed.height, LengthValue::Auto))
+                // k531：height % 经 §10.5 auto 折算入本条件；比源缺 sizes（ratio-only SVG
+                // 无确定固有维，svg-in-img-percentage viewBox 形）时落 img_intrinsic_ratios
+                //（CSS §10.3.2 ratio-only 信号）——D 案 taffy 比传送 h = w/r = 200。
+                if (matches!(computed.width, LengthValue::Auto)
+                    || matches!(computed.height, LengthValue::Auto)
+                    || height_pct_auto)
                     && !noratio_img
                     && std::env::var("ZW_SVG_ATTR_AR").as_deref() != Ok("0")
-                    && let Some(&(iw, ih)) = img_intrinsic_sizes.get(&dom_id)
-                    && ih > 0.0
                 {
-                    taffy_style.aspect_ratio = Some(iw / ih);
+                    let decoded_ratio = match img_intrinsic_sizes.get(&dom_id) {
+                        Some(&(iw, ih)) if ih > 0.0 => Some(iw / ih),
+                        _ => img_intrinsic_ratios.get(&dom_id).copied().filter(|&r| r > 0.0),
+                    };
+                    if let Some(r) = decoded_ratio {
+                        taffy_style.aspect_ratio = Some(r);
+                    }
                 }
                 // s283：img 免 attr 直写——width 属性经 presentational hint 进级联，
                 // computed Auto = 作者已覆盖；auto 态改注入固有宽（同 `_` 臂
@@ -1714,8 +1788,17 @@ fn apply_replaced_element_sizing(
                 //（SVG 无比不传送：width-only → 高 150，同 shim natural dims w-only
                 // → (w,150) 口径；https://html.spec.whatwg.org/multipage/rendering.html#
                 // replaced-elements 的 default object size 300×150 另半轴）。
-                if noratio_img && matches!(computed.height, LengthValue::Auto) {
-                    taffy_style.size.height = taffy::style::Dimension::length(crate::svg_default_size::SVG_DEFAULT_H);
+                // k531：height % 经 §10.5 auto 折算同入本臂（height:100% + 容器 auto 高
+                // → height auto → 无比不传送 → default 150）。no_ratio 真维高优先
+                //（svg height attr 200 abs → NoRatio{None,Some(200)} → 高 200；对称臂
+                // s292 L1 同口径——sizes 表此形态的 usvg pixmap 高不得经 default 压扁）。
+                if noratio_img && (matches!(computed.height, LengthValue::Auto) || height_pct_auto) {
+                    let noratio_h = img_intrinsic_no_ratio
+                        .get(&dom_id)
+                        .and_then(|&(_, nh)| nh)
+                        .filter(|&h| h > 0.0);
+                    taffy_style.size.height =
+                        taffy::style::Dimension::length(noratio_h.unwrap_or(crate::svg_default_size::SVG_DEFAULT_H));
                 }
             } else if matches!(computed.width, LengthValue::Auto) {
                 if tag != "img" {
@@ -1736,18 +1819,26 @@ fn apply_replaced_element_sizing(
                 && std::env::var("ZW_NORATIO_ATTR_GUARD").as_deref() != Ok("0");
             if computed.aspect_ratio.is_none() {
                 // R2172：对称——SVG unitless height attr 须补设 aspect_ratio（见上分支注释）。
-                if (matches!(computed.width, LengthValue::Auto) || matches!(computed.height, LengthValue::Auto))
+                // k531：比源缺 sizes 时落 img_intrinsic_ratios（同上分支注记）。
+                if (matches!(computed.width, LengthValue::Auto)
+                    || matches!(computed.height, LengthValue::Auto)
+                    || height_pct_auto)
                     && !noratio_img
                     && std::env::var("ZW_SVG_ATTR_AR").as_deref() != Ok("0")
-                    && let Some(&(iw, ih)) = img_intrinsic_sizes.get(&dom_id)
-                    && ih > 0.0
                 {
-                    taffy_style.aspect_ratio = Some(iw / ih);
+                    let decoded_ratio = match img_intrinsic_sizes.get(&dom_id) {
+                        Some(&(iw, ih)) if ih > 0.0 => Some(iw / ih),
+                        _ => img_intrinsic_ratios.get(&dom_id).copied().filter(|&r| r > 0.0),
+                    };
+                    if let Some(r) = decoded_ratio {
+                        taffy_style.aspect_ratio = Some(r);
+                    }
                 }
                 // s283：img 免 attr 直写——height 属性经 presentational hint 进级联，
                 // computed Auto = 作者已覆盖；auto 态改注入固有高（同上臂注记）。
                 // https://html.spec.whatwg.org/multipage/rendering.html#dimension-attributes
-                if matches!(computed.height, LengthValue::Auto) {
+                // k531：height % auto 折算同入。
+                if matches!(computed.height, LengthValue::Auto) || height_pct_auto {
                     if tag != "img" {
                         taffy_style.size.height = taffy::style::Dimension::length(h.max(1.0));
                     } else if noratio_img
@@ -1768,7 +1859,7 @@ fn apply_replaced_element_sizing(
                 if noratio_img && matches!(computed.width, LengthValue::Auto) {
                     taffy_style.size.width = taffy::style::Dimension::length(crate::svg_default_size::SVG_DEFAULT_W);
                 }
-            } else if matches!(computed.height, LengthValue::Auto) {
+            } else if matches!(computed.height, LengthValue::Auto) || height_pct_auto {
                 if tag != "img" {
                     taffy_style.size.height = taffy::style::Dimension::length(h.max(1.0));
                 } else if let Some(&(_, ih)) = img_intrinsic_sizes.get(&dom_id)
@@ -1800,7 +1891,9 @@ fn apply_replaced_element_sizing(
             if let Some(&(w_opt, h_opt)) = img_intrinsic_no_ratio.get(&dom_id) {
                 no_ratio_fired = true;
                 let width_auto = matches!(computed.width, LengthValue::Auto);
-                let height_auto = matches!(computed.height, LengthValue::Auto);
+                // k531：height % 经 §10.5 auto 折算与 auto 同类——双 auto default
+                // object size 臂接管（svg-in-img-percentage A/C/F 形）。
+                let height_auto = matches!(computed.height, LengthValue::Auto) || height_pct_auto;
                 // 不设 aspect_ratio（no-ratio）
                 if width_auto && height_auto {
                     // R5411（css-flexbox §9.4 align-stretch + CSS2 §10.3.2）：flex item 的
@@ -1949,7 +2042,7 @@ fn apply_replaced_element_sizing(
                 let height_auto = matches!(
                     computed.height,
                     LengthValue::Auto | LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
-                );
+                ) || height_pct_auto;
                 // R325：CSS §10 替换元素——仅当【恰好一侧为 auto】时才用固有宽高比推导该 auto 侧。
                 // 两侧都显式时【不得】设 aspect_ratio，否则 taffy 会强制比例，把显式 height
                 // 拉到 width 比例（如 <img style="width:200px;height:50px"> 渲染成 200×200
@@ -2333,7 +2426,10 @@ fn apply_replaced_element_sizing(
                     // taffy 从显式侧推 auto 侧；auto+auto 用 default object size 300×150（ratio=2
                     // 时自洽，其他 ratio 仍 300×150——auto+auto ratio-only 的 chromium 精确 size
                     // 如 container-width×ratio 属 §10.3.2 "should" 未定义，此处保守 default）。
-                    if computed.aspect_ratio.is_none() && (width_auto || height_auto) {
+                    // k531：height % 经 §10.5 auto 折算入注入门（CSS §10.3.2 固有比传送：
+                    // width % 定宽 + 折算 auto 高 → 高 = w/ratio，svg-in-img-percentage
+                    // face A；width attr 定值形已由 (Some,None) 臂 R2172 同条件覆盖）。
+                    if computed.aspect_ratio.is_none() && (width_auto || height_auto || height_pct_auto) {
                         taffy_style.aspect_ratio = Some(ratio);
                     }
                     if width_auto && height_auto {

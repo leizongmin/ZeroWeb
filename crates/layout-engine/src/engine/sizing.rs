@@ -3689,56 +3689,87 @@ impl LayoutEngine {
                                         && let Some(&tid) = dom_to_taffy.get(&id)
                                         && let Ok(mut st) = taffy_tree.style(tid).cloned()
                                     {
-                                        st.size.height = taffy::style::Dimension::auto();
-                                        // R3795（css-sizing-4 §4.1 + bugzilla 1918576）：%
-                                        // height compute-to-auto 的叶盒，shrink-to-fit CB
-                                        //（width:min/max/fit-content——block-aspect-ratio-058
-                                        // `.outer{width:min-content; max-height:100px}` 内
-                                        // `.target{height:100%; aspect-ratio:1/1}`）下第一趟
-                                        // cross 是可用宽伪影（784），taffy 经 aspect_ratio 反推
-                                        // main → 784×784 红满屏（chromium 不 transfer，应
-                                        // content 0）。清 aspect_ratio 阻断。definite CB
-                                        //（030 width:100px → child 拉伸 cross 100 definite，走
-                                        // 上方 Some 分支不重写）保留 ar 供 transferred（100×100
-                                        // ✓）。仅叶盒 + 非替换（替换元素 ar 供固有尺寸回退）。
-                                        // R5064（css-sizing-4 §5.2 transferred size 只作用于
-                                        // **auto** 尺寸——height:100% 是百分比声明，computed 值非
-                                        // auto，%→auto 重写后不得经 stretch 宽反推 main；
-                                        // flex-aspect-ratio-042：all:unset button height:100%
-                                        // + ar 1 + min-height:50px，CB（flex item 宽 100）下
-                                        // stretch 宽 100 被 block.rs derive 成高 100（应 content
-                                        // 0 → min 地板 50，ref 100×100）→ 本臂叶盒一律清 ar，
-                                        // 不再限 intrinsic CB。kill-switch
-                                        // `ZW_PCT_AUTO_AR_CLEAR=0` 回退 R3795 门。
-                                        let pct_ar_clear = std::env::var("ZW_PCT_AUTO_AR_CLEAR").as_deref() != Ok("0");
-                                        let clear_ar = if pct_ar_clear {
-                                            // R5064：CB 宽 CSS 明确 → 保留（030 transfer ✓）；
-                                            // content-derived/intrinsic CB → 清除（042/R3795）。
-                                            !cb_width_definite_css
-                                        } else {
-                                            cb_width_intrinsic
-                                        };
-                                        if clear_ar && b.children.is_empty() && !b.is_replaced {
-                                            st.aspect_ratio = None;
-                                        }
-                                        // 替换元素补设固有绝对尺寸：taffy 需要绝对值才能
-                                        // 在两侧 auto 时定尺寸（aspect_ratio 只够推导比例）。
-                                        if b.is_replaced
-                                            && let Some(&(iw, ih)) = img_intrinsic_sizes.get(&id)
-                                        {
-                                            let iw = iw.max(1.0);
-                                            let ih = ih.max(1.0);
-                                            if matches!(s.width, LengthValue::Auto) {
-                                                st.size.width = taffy::style::Dimension::length(iw);
+                                        // 刀k531（CSS2 §10.5 + css-sizing-3 §intrinsic-sizes）：树构建
+                                        // （apply_replaced_element_sizing）已解析的 height 不覆写——
+                                        // length＝已定值（height % §10.5 折算后固有维/default object
+                                        // size 臂写入），auto＝ratio 语义（auto+ar，taffy ar 地板传送）。
+                                        // 此二态再补设会以 usvg pixmap 冒充固有维覆写正确解；**转换
+                                        // 本身同害**：%→auto 后叶盒经 MaxContent 链 content 测量，
+                                        // R5329 img 臂回 img_intrinsic_sizes（usvg pixmap）——同一
+                                        // 伪固有维换通道再泄漏（300×150 默认对象尺寸/ComputedIntrinsic
+                                        // 400 双态实测皆被 pixmap 高 100/25 覆写）。故替换元素
+                                        // pre=length 时整体跳过转换与补设，保留树构建解
+                                        //（即 §10.3.2/§10.6.2 替换元素 auto 高回退的树构建编码）。
+                                        // 仅当转换前仍是未解析的 %/calc（taffy 层无树构建解）时转换
+                                        // ＋补设——flex/grid item % 高与 canvas attr 固有回退（R2016）
+                                        // 转换前亦为 percent，基线行为零变化。kill-switch 随
+                                        // `ZW_REPLACED_PCT_H_AUTO=0` 整体回退树构建折算与本门。
+                                        let k531_gate_active =
+                                            std::env::var("ZW_REPLACED_PCT_H_AUTO").as_deref() != Ok("0");
+                                        let height_unresolved = k531_gate_active
+                                            && !st.size.height.is_auto()
+                                            && st.size.height.tag() != taffy::style::CompactLength::LENGTH_TAG;
+                                        let keep_replaced_resolved = k531_gate_active
+                                            && b.is_replaced
+                                            && st.size.height.tag() == taffy::style::CompactLength::LENGTH_TAG;
+                                        if !keep_replaced_resolved {
+                                            st.size.height = taffy::style::Dimension::auto();
+                                            // R3795（css-sizing-4 §4.1 + bugzilla 1918576）：%
+                                            // height compute-to-auto 的叶盒，shrink-to-fit CB
+                                            //（width:min/max/fit-content——block-aspect-ratio-058
+                                            // `.outer{width:min-content; max-height:100px}` 内
+                                            // `.target{height:100%; aspect-ratio:1/1}`）下第一趟
+                                            // cross 是可用宽伪影（784），taffy 经 aspect_ratio 反推
+                                            // main → 784×784 红满屏（chromium 不 transfer，应
+                                            // content 0）。清 aspect_ratio 阻断。definite CB
+                                            //（030 width:100px → child 拉伸 cross 100 definite，走
+                                            // 上方 Some 分支不重写）保留 ar 供 transferred（100×100
+                                            // ✓）。仅叶盒 + 非替换（替换元素 ar 供固有尺寸回退）。
+                                            // R5064（css-sizing-4 §5.2 transferred size 只作用于
+                                            // **auto** 尺寸——height:100% 是百分比声明，computed 值非
+                                            // auto，%→auto 重写后不得经 stretch 宽反推 main；
+                                            // flex-aspect-ratio-042：all:unset button height:100%
+                                            // + ar 1 + min-height:50px，CB（flex item 宽 100）下
+                                            // stretch 宽 100 被 block.rs derive 成高 100（应 content
+                                            // 0 → min 地板 50，ref 100×100）→ 本臂叶盒一律清 ar，
+                                            // 不再限 intrinsic CB。kill-switch
+                                            // `ZW_PCT_AUTO_AR_CLEAR=0` 回退 R3795 门。
+                                            let pct_ar_clear =
+                                                std::env::var("ZW_PCT_AUTO_AR_CLEAR").as_deref() != Ok("0");
+                                            let clear_ar = if pct_ar_clear {
+                                                // R5064：CB 宽 CSS 明确 → 保留（030 transfer ✓）；
+                                                // content-derived/intrinsic CB → 清除（042/R3795）。
+                                                !cb_width_definite_css
+                                            } else {
+                                                cb_width_intrinsic
+                                            };
+                                            if clear_ar && b.children.is_empty() && !b.is_replaced {
+                                                st.aspect_ratio = None;
                                             }
-                                            st.size.height = taffy::style::Dimension::length(ih);
-                                            if st.aspect_ratio.is_none() {
-                                                st.aspect_ratio = Some(iw / ih);
+                                            // 替换元素补设固有绝对尺寸：taffy 需要绝对值才能
+                                            // 在两侧 auto 时定尺寸（aspect_ratio 只够推导比例）。
+                                            // k531：树构建已解（length/auto+ar）不补设，见上方
+                                            // height_unresolved 注。
+                                            if b.is_replaced
+                                                && height_unresolved
+                                                && let Some(&(iw, ih)) = img_intrinsic_sizes.get(&id)
+                                            {
+                                                let iw = iw.max(1.0);
+                                                let ih = ih.max(1.0);
+                                                if matches!(s.width, LengthValue::Auto) {
+                                                    st.size.width = taffy::style::Dimension::length(iw);
+                                                }
+                                                st.size.height = taffy::style::Dimension::length(ih);
+                                                if st.aspect_ratio.is_none() {
+                                                    st.aspect_ratio = Some(iw / ih);
+                                                }
                                             }
+                                            let _ = taffy_tree.set_style(tid, st);
+                                            let _ = taffy_tree.mark_dirty(tid);
+                                            changed = true;
                                         }
-                                        let _ = taffy_tree.set_style(tid, st);
-                                        let _ = taffy_tree.mark_dirty(tid);
-                                        changed = true;
+                                        // keep 臂：树构建解已定（length），首趟布局即其值——
+                                        // 不写不 dirty，零重跑。
                                     }
                                     // 现为 auto（内容决定）→ 子元素 CB 不明确。
                                     my_definite = None;

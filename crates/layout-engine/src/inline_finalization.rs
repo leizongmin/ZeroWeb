@@ -3169,6 +3169,9 @@ pub(crate) fn measure_text_content_with_baseline(
     // R4332：本容器首行并入的 run-in 元素（r109.run_in_prepended 注册表查询结果）——
     // 测量 IFC 须前置收集其 inline 内容（否则后继块少算一行，见 IFC 构造处注释）。
     run_in_prepended: Option<NodeId>,
+    // 刀k531（css-sizing-4 §5.2）：taffy 侧生效固有比（树构建 R2172/发布 ratios
+    // 注入或 CSS aspect-ratio）——img 叶 content 高测量传送高所需（见 inner 臂）。
+    taffy_ar: Option<f32>,
 ) -> (Size<f32>, MeasureBaselines) {
     let __probe_t = crate::layout_probe::stage_start();
     let __probe_r = measure_text_content_with_baseline_inner(
@@ -3180,6 +3183,7 @@ pub(crate) fn measure_text_content_with_baseline(
         img_intrinsic_sizes,
         inline_fonts,
         run_in_prepended,
+        taffy_ar,
     );
     crate::layout_probe::note_measure(__probe_t);
     __probe_r
@@ -3198,6 +3202,8 @@ fn measure_text_content_with_baseline_inner(
     // R4332：本容器首行并入的 run-in 元素（r109.run_in_prepended 注册表查询结果）——
     // 测量 IFC 须前置收集其 inline 内容（否则后继块少算一行，见 IFC 构造处注释）。
     run_in_prepended: Option<NodeId>,
+    // 刀k531：taffy 侧生效固有比（同 pub fn 注）。
+    taffy_ar: Option<f32>,
 ) -> (Size<f32>, MeasureBaselines) {
     let font_metric_provider = inline_fonts.metric_provider;
     let advance_source = inline_fonts.advance_source;
@@ -3506,6 +3512,25 @@ fn measure_text_content_with_baseline_inner(
         });
         let explicit_h = known_dimensions.height.or_else(|| {
             if measuring_content_h {
+                // 刀k531（css-sizing-3 §intrinsic-sizes / css-sizing-4 §5.2）：img 叶
+                // content 高测量在已知定宽＋生效固有比下先报**传送高**（transferred
+                // size = width/ratio）——块容器 auto 高链经 MaxContent 测子叶，R5329
+                // 的 pixmap 高回退（usvg 伪固有）把 viewBox-only/ComputedIntrinsic
+                // 形的传送高塌成 0 或 100（svg-in-img-percentage face ③）。CIS
+                // （contain:size 替代固有尺寸）仍最优先（R4008 语义不变）。
+                if let (Some(w), Some(r)) = (known_dimensions.width, taffy_ar)
+                    && r.is_finite()
+                    && r > 0.0
+                    && matches!(
+                        doc.get(dom_id).map(|node| &node.kind),
+                        Some(NodeKind::Element(e)) if e.local_name() == "img"
+                    )
+                {
+                    if let Some(cis) = cis_intrinsic(cis_h) {
+                        return Some(cis);
+                    }
+                    return Some(w / r);
+                }
                 // R5329：对称 width——column flex/grid 的 min-content 高测量取固有高。
                 return cis_intrinsic(cis_h).or(replaced_leaf_intrinsic.map(|(_, h)| h));
             }
@@ -4594,6 +4619,7 @@ pub(crate) fn measure_text_content(
     inline_fonts: InlineFontContext<'_>,
     run_in_prepended: Option<NodeId>,
 ) -> Size<f32> {
+    // 刀k531：无 taffy style 语境（intrinsic 宽测量面）→ ar=None，传送臂不触发。
     measure_text_content_with_baseline(
         doc,
         styles,
@@ -4603,6 +4629,7 @@ pub(crate) fn measure_text_content(
         img_intrinsic_sizes,
         inline_fonts,
         run_in_prepended,
+        None,
     )
     .0
 }
