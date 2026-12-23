@@ -51,6 +51,7 @@ pub fn run_notifications_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(St
         CorpusRunOptions {
             extra_forms: true,
             worker_variants: true,
+            extended_worker_variants: true,
             window_lane_by_meta: true,
             ..CorpusRunOptions::default()
         },

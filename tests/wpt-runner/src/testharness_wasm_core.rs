@@ -187,6 +187,26 @@ pub fn run_wasm_core_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String
             );
             cases.push((worker_key, results));
         }
+        if relative.ends_with(".any.js") && crate::testharness_workers::shared_worker_variant(&source) {
+            let shared_key = relative.replacen(".any.js", ".any.sharedworker.js", 1);
+            let results = crate::testharness_workers::run_any_js_shared_case_as(
+                wpt_root,
+                &shared_key,
+                &shared_key,
+                &harness_source,
+            );
+            cases.push((shared_key, results));
+        }
+        if relative.ends_with(".any.js") && crate::testharness_workers::service_worker_variant(&source) {
+            let service_key = relative.replacen(".any.js", ".any.serviceworker.js", 1);
+            let results = crate::testharness_workers::run_any_js_service_case_as(
+                wpt_root,
+                &service_key,
+                &service_key,
+                &harness_source,
+            );
+            cases.push((service_key, results));
+        }
     }
     cases
 }

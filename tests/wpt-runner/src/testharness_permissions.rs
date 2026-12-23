@@ -39,6 +39,7 @@ pub fn run_permissions_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(Stri
         CorpusRunOptions {
             extra_forms: true,
             worker_variants: true,
+            extended_worker_variants: true,
             window_lane_by_meta: true,
             ..CorpusRunOptions::default()
         },

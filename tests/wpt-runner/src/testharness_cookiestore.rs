@@ -49,6 +49,7 @@ pub fn run_cookiestore_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(Stri
         CorpusRunOptions {
             extra_forms: true,
             worker_variants: false,
+            extended_worker_variants: true,
             window_lane_by_meta: true,
             ..CorpusRunOptions::default()
         },

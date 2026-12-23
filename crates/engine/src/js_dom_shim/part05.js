@@ -32977,7 +32977,7 @@
     var _k133ThisBad = function (t) {
       return t !== undefined && t !== null && t !== globalThis &&
         t !== wctx &&
-        !(t instanceof globalThis.DedicatedWorkerGlobalScope);
+        !(typeof globalThis.WorkerGlobalScope === 'function' && t instanceof globalThis.WorkerGlobalScope);
     };
     // postMessage：minOverloadLength＝1（双 overload message 必参——字面量形参 2
     // 翻「property has wrong .length」断言）。
@@ -33099,10 +33099,83 @@
           { value: 'DedicatedWorkerGlobalScope', configurable: true });
       }
     } catch (_eK132dgs) {}
-    try { Object.setPrototypeOf(wctx, globalThis.DedicatedWorkerGlobalScope.prototype); } catch (_e) {}
-    wctx.EventTarget = globalThis.EventTarget;
-    wctx.WorkerGlobalScope = globalThis.WorkerGlobalScope;
-    wctx.DedicatedWorkerGlobalScope = globalThis.DedicatedWorkerGlobalScope;
+    if (!globalThis.SharedWorkerGlobalScope) {
+      // https://html.spec.whatwg.org/multipage/workers.html#sharedworkerglobalscope
+      globalThis.SharedWorkerGlobalScope = function SharedWorkerGlobalScope() {
+        throw new TypeError('Illegal constructor');
+      };
+      globalThis.SharedWorkerGlobalScope.prototype = Object.create(globalThis.WorkerGlobalScope.prototype);
+      globalThis.SharedWorkerGlobalScope.prototype.constructor = globalThis.SharedWorkerGlobalScope;
+      try {
+        if (typeof Symbol === 'function' && Symbol.toStringTag) {
+          Object.defineProperty(globalThis.SharedWorkerGlobalScope.prototype, Symbol.toStringTag,
+            { value: 'SharedWorkerGlobalScope', configurable: true });
+        }
+      } catch (_eSwgsTag) {}
+      Object.setPrototypeOf(globalThis.SharedWorkerGlobalScope, globalThis.WorkerGlobalScope);
+      Object.defineProperty(globalThis.SharedWorkerGlobalScope, 'prototype',
+        { writable: false, enumerable: false, configurable: false });
+    }
+    if (!globalThis.ServiceWorkerGlobalScope) {
+      // https://w3c.github.io/ServiceWorker/#serviceworkerglobalscope-interface
+      globalThis.ServiceWorkerGlobalScope = function ServiceWorkerGlobalScope() {
+        throw new TypeError('Illegal constructor');
+      };
+      globalThis.ServiceWorkerGlobalScope.prototype = Object.create(globalThis.WorkerGlobalScope.prototype);
+      globalThis.ServiceWorkerGlobalScope.prototype.constructor = globalThis.ServiceWorkerGlobalScope;
+      try {
+        if (typeof Symbol === 'function' && Symbol.toStringTag) {
+          Object.defineProperty(globalThis.ServiceWorkerGlobalScope.prototype, Symbol.toStringTag,
+            { value: 'ServiceWorkerGlobalScope', configurable: true });
+        }
+      } catch (_eSvwgsTag) {}
+      Object.setPrototypeOf(globalThis.ServiceWorkerGlobalScope, globalThis.WorkerGlobalScope);
+      Object.defineProperty(globalThis.ServiceWorkerGlobalScope, 'prototype',
+        { writable: false, enumerable: false, configurable: false });
+    }
+    var _zwScopeKind = (options && typeof options === 'object' && options.__zwScope)
+      ? String(options.__zwScope)
+      : 'dedicated';
+    if (_zwScopeKind === 'shared') {
+      try { Object.setPrototypeOf(wctx, globalThis.SharedWorkerGlobalScope.prototype); } catch (_e) {}
+      try { delete wctx.postMessage; } catch (_eDpm) {}
+      if (options && options.name != null) _k133NameVal = String(options.name);
+      wctx.onconnect = null;
+      wctx.EventTarget = globalThis.EventTarget;
+      wctx.WorkerGlobalScope = globalThis.WorkerGlobalScope;
+      wctx.SharedWorkerGlobalScope = globalThis.SharedWorkerGlobalScope;
+    } else if (_zwScopeKind === 'service') {
+      try { Object.setPrototypeOf(wctx, globalThis.ServiceWorkerGlobalScope.prototype); } catch (_e) {}
+      try { delete wctx.postMessage; } catch (_eDpm2) {}
+      wctx.oninstall = null;
+      wctx.onactivate = null;
+      wctx.onfetch = null;
+      wctx.skipWaiting = function skipWaiting() { return Promise.resolve(); };
+      wctx.clients = {
+        matchAll: function matchAll() { return Promise.resolve([]); },
+        claim: function claim() { return Promise.resolve(); },
+        get: function get() { return Promise.resolve(undefined); },
+        openWindow: function openWindow() { return Promise.resolve(null); },
+      };
+      wctx.registration = {
+        scope: (wctx.location && wctx.location.origin ? wctx.location.origin + '/' : '/'),
+        active: null,
+        installing: null,
+        waiting: null,
+        update: function update() { return Promise.resolve(); },
+        unregister: function unregister() { return Promise.resolve(true); },
+        showNotification: function showNotification() { return Promise.resolve(); },
+        getNotifications: function getNotifications() { return Promise.resolve([]); },
+      };
+      wctx.EventTarget = globalThis.EventTarget;
+      wctx.WorkerGlobalScope = globalThis.WorkerGlobalScope;
+      wctx.ServiceWorkerGlobalScope = globalThis.ServiceWorkerGlobalScope;
+    } else {
+      try { Object.setPrototypeOf(wctx, globalThis.DedicatedWorkerGlobalScope.prototype); } catch (_e) {}
+      wctx.EventTarget = globalThis.EventTarget;
+      wctx.WorkerGlobalScope = globalThis.WorkerGlobalScope;
+      wctx.DedicatedWorkerGlobalScope = globalThis.DedicatedWorkerGlobalScope;
+    }
     main._context = wctx;
     // R34xx（G6）：worker 全局暴露（OffscreenCanvas 等 canvas 构造器——worker 测试用）。
     wctx.OffscreenCanvas = globalThis.OffscreenCanvas;
@@ -34482,7 +34555,7 @@
       // 赋值面不被覆盖；块内/嵌套声明不扫）。行首深度近似：{} 深度 0 的行才算。
       var _zwToplevelFns = _zwCollectTopLevelFunctionNames(scriptSrc);
       var body = _zwWorkerExposeBareGlobalCode()
-        + 'var postMessage=self.postMessage.bind(self);'
+        + (typeof wctx.postMessage === 'function' ? 'var postMessage=self.postMessage.bind(self);' : '')
         + 'var importScripts=self.importScripts;'
         + 'var __zwImportTracked=self.__zwImportTracked;'
         + 'var location=self.location;'
@@ -34549,6 +34622,26 @@
         } catch (_e447wx) {}
         // spec：worker 顶层级 this === self（run-a-worker/001「postMessage(this===self)」面）。
         workerFn.call(wctx, wctx);
+        // SharedWorker / ServiceWorker 生命周期连接事件：
+        // - SharedWorkerGlobalScope 派发 connect MessageEvent（source/ports = workerPort），
+        //   供 testharness SharedWorkerTestEnvironment 接入消息端口回传子测试结果。
+        // - ServiceWorkerGlobalScope 派发 install Event 与 {type:'connect'} MessageEvent，
+        //   供 testharness ServiceWorkerTestEnvironment 完成 on_all_loaded 并回传子测试结果。
+        if (_zwScopeKind === 'shared' && options && options.__zwWorkerPort) {
+          var _swP = options.__zwWorkerPort;
+          if (typeof _swP.start === 'function') { try { _swP.start(); } catch (_eSwps) {} }
+          var _swConnEv = new MessageEvent('connect', { data: '', source: _swP, ports: [_swP] });
+          try { wctx.dispatchEvent(_swConnEv); } catch (_eSwce) {}
+          if (typeof wctx.onconnect === 'function') {
+            try { wctx.onconnect(_swConnEv); } catch (_eSwoc) {}
+          }
+        } else if (_zwScopeKind === 'service' && options && options.__zwWorkerPort) {
+          var _svP = options.__zwWorkerPort;
+          if (typeof _svP.start === 'function') { try { _svP.start(); } catch (_eSvps) {} }
+          try { wctx.dispatchEvent(new Event('install')); } catch (_eSvin) {}
+          var _svConnEv = new MessageEvent('message', { data: { type: 'connect' }, source: _svP, ports: [_svP] });
+          try { wctx.dispatchEvent(_svConnEv); } catch (_eSvme) {}
+        }
       } catch (e) {
         main._reportError(e);
       } finally {
@@ -34820,15 +34913,18 @@
     if (typeof globalThis.__zwTtBypassNextSink === 'function') {
       globalThis.__zwTtBypassNextSink();
     }
-    var core = new Worker(_zwSwUrlStr, undefined, undefined);
-    this._zwSharedCore = core;
-    // .port 配对（MessageChannel 同款 _other 互连；worker 侧端暂由核心承载——
-    // FIXME 同上真共享语义）。
+    // .port 配对（MessageChannel 同款 _other 互连；通过 __zwScope:'shared' 传入
+    // SharedWorkerGlobalScope，在脚本求值后派发 connect 事件激活 onconnect/testharness）。
     var pagePort = new MessagePort();
     var workerPort = new MessagePort();
     pagePort._other = workerPort;
     workerPort._other = pagePort;
-    this.port = pagePort;
+    Object.defineProperty(this, '_zwPort', { value: pagePort, writable: false, enumerable: false, configurable: true });
+    var _swName = (typeof name === 'string')
+      ? name
+      : (name && typeof name === 'object' && name.name != null ? String(name.name) : '');
+    var core = new Worker(_zwSwUrlStr, { __zwScope: 'shared', __zwWorkerPort: workerPort, name: _swName }, undefined);
+    this._zwSharedCore = core;
     var self = this;
     // 核心事件镜像：message → 实例＋port 双投（SharedWorker 页面侧惯例收
     // port.onmessage；testharness fetch_tests_from_worker 挂实例层），
@@ -34870,10 +34966,10 @@
   // 静默。
   Object.defineProperty(SharedWorker.prototype, 'port', {
     // k148：品牌门（idlharness「getting property on prototype object must throw
-    // TypeError」接棒断言面）——实例 own port 恒影蔽，本原型 getter 只接非实例。
+    // TypeError」接棒断言面）——实例通过非枚举 `_zwPort` 槽返回配对 MessagePort。
     get: function () {
       if (!(this instanceof globalThis.SharedWorker)) throw new TypeError('Illegal invocation');
-      return null;
+      return this._zwPort || null;
     },
     enumerable: true, configurable: true,
   });

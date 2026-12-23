@@ -278,8 +278,13 @@ def normalize_path(path: str) -> str:
 # 注意 wpt.fyi 对 .js 源名也可能有 s='S' 的占位条目（浏览器未执行源文件），
 # 真实结果在变体上，因此带变体规则的路径永远变体优先、exact 兜底。
 _VARIANT_RULES = [
+    (".any.sharedworker.js", (".any.sharedworker.html",)),
+    (".any.serviceworker.js", (".any.serviceworker.html",)),
+    (".any.worker.js", (".any.worker.html",)),
     (".any.js", (".any.html", ".any.worker.html")),
     (".window.js", (".window.html",)),
+    (".sharedworker.js", (".sharedworker.html",)),
+    (".serviceworker.js", (".serviceworker.html",)),
     (".worker.js", (".worker.html",)),
 ]
 
@@ -1711,6 +1716,12 @@ def run_self_test() -> None:
     ]
     assert variant_candidates("/IndexedDB/structured-clone.any.worker.js?1-20") == [
         "/IndexedDB/structured-clone.any.worker.html?1-20",
+    ]
+    assert variant_candidates("/urlpattern/urlpattern.any.sharedworker.js") == [
+        "/urlpattern/urlpattern.any.sharedworker.html",
+    ]
+    assert variant_candidates("/urlpattern/urlpattern.any.serviceworker.js") == [
+        "/urlpattern/urlpattern.any.serviceworker.html",
     ]
     assert resolve_to_universe(
         "/url/a-element.html",

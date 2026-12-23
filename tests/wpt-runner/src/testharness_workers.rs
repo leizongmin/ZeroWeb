@@ -150,6 +150,24 @@ pub(crate) fn dedicated_worker_variant(source: &str) -> bool {
             .any(|global| global == "worker" || global == "dedicatedworker")
 }
 
+/// `.any.js` 源是否生成上游 `.any.sharedworker.html` SharedWorker 变体腿
+/// （仅当 `// META: global=` 显式包含 `worker` 或 `sharedworker`；无 META 缺省只跑 window+dedicated）。
+pub(crate) fn shared_worker_variant(source: &str) -> bool {
+    let globals = wpt_meta_globals(source);
+    globals
+        .iter()
+        .any(|global| global == "worker" || global == "sharedworker")
+}
+
+/// `.any.js` 源是否生成上游 `.any.serviceworker.html` ServiceWorker 变体腿
+/// （仅当 `// META: global=` 显式包含 `worker` 或 `serviceworker`；无 META 缺省只跑 window+dedicated）。
+pub(crate) fn service_worker_variant(source: &str) -> bool {
+    let globals = wpt_meta_globals(source);
+    globals
+        .iter()
+        .any(|global| global == "worker" || global == "serviceworker")
+}
+
 /// `.any.js` dedicated 变体 wrapper 源合成（M2 worker harness 通道）——上游
 /// serve.py ClassicWorkerHandler 同构：GLOBAL flags + importScripts testharness +
 /// META script 依赖 + 语料正文 + done()。语料正文**内嵌**（非
@@ -262,6 +280,45 @@ pub(crate) fn run_any_js_dedicated_case_as(
         "<!doctype html><meta charset=\"utf-8\">\
          <script src=\"/resources/testharness.js\"></script>\
          <script>fetch_tests_from_worker(new Worker('/{worker_url}'));</script>"
+    );
+    run_testharness_html_inner(wpt_root, case_key, &page, harness_source, &[], corpus_case_timeout())
+}
+
+/// `.any.js` SharedWorker 变体执行：上报 `.any.sharedworker.js` 键（对账映射
+/// `.any.sharedworker.html` 分母变体），经 `new SharedWorker('/{worker_url}')`
+/// 启动 `SharedWorkerGlobalScope` 并经 `fetch_tests_from_worker` 聚合结果。
+pub(crate) fn run_any_js_shared_case_as(
+    wpt_root: &Path,
+    case_key: &str,
+    worker_url: &str,
+    harness_source: &str,
+) -> Vec<HarnessSubtestResult> {
+    let page = format!(
+        "<!doctype html><meta charset=\"utf-8\">\
+         <script src=\"/resources/testharness.js\"></script>\
+         <script>fetch_tests_from_worker(new SharedWorker('/{worker_url}'));</script>"
+    );
+    run_testharness_html_inner(wpt_root, case_key, &page, harness_source, &[], corpus_case_timeout())
+}
+
+/// `.any.js` ServiceWorker 变体执行：上报 `.any.serviceworker.js` 键（对账映射
+/// `.any.serviceworker.html` 分母变体），在 `ServiceWorkerGlobalScope` 内执行测试并经
+/// `MessageChannel` 端口连接 `fetch_tests_from_worker` 聚合结果。
+pub(crate) fn run_any_js_service_case_as(
+    wpt_root: &Path,
+    case_key: &str,
+    worker_url: &str,
+    harness_source: &str,
+) -> Vec<HarnessSubtestResult> {
+    let page = format!(
+        "<!doctype html><meta charset=\"utf-8\">\
+         <script src=\"/resources/testharness.js\"></script>\
+         <script>\
+           var __zwSwChan = new MessageChannel();\
+           fetch_tests_from_worker(__zwSwChan.port2);\
+           __zwSwChan.port2.start();\
+           new Worker('/{worker_url}', {{ __zwScope: 'service', __zwWorkerPort: __zwSwChan.port1 }});\
+         </script>"
     );
     run_testharness_html_inner(wpt_root, case_key, &page, harness_source, &[], corpus_case_timeout())
 }

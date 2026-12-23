@@ -36,6 +36,7 @@ pub fn run_media_capabilities_cases(wpt_root: &Path, filter: Option<&str>) -> Ve
         CorpusRunOptions {
             extra_forms: true,
             worker_variants: true,
+            extended_worker_variants: true,
             window_lane_by_meta: true,
             ..CorpusRunOptions::default()
         },

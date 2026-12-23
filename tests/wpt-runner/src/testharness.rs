@@ -2497,6 +2497,7 @@ pub fn run_indexeddb_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String
         CorpusRunOptions {
             extra_forms: true,
             worker_variants: true,
+            extended_worker_variants: true,
             window_lane_by_meta: true,
             any_js_variants: true,
             ..CorpusRunOptions::default()
@@ -2641,6 +2642,7 @@ pub fn run_fs_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<H
         CorpusRunOptions {
             extra_forms: true,
             worker_variants: true,
+            extended_worker_variants: true,
             window_lane_by_meta: true,
             ..CorpusRunOptions::default()
         },
@@ -2921,6 +2923,26 @@ pub fn run_compression_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(Stri
             );
             cases.push((worker_key, worker_results));
         }
+        if crate::testharness_workers::shared_worker_variant(&case_source) {
+            let shared_key = relative.replacen(".any.js", ".any.sharedworker.js", 1);
+            let shared_results = crate::testharness_workers::run_any_js_shared_case_as(
+                wpt_root,
+                &shared_key,
+                &shared_key,
+                &harness_source,
+            );
+            cases.push((shared_key, shared_results));
+        }
+        if crate::testharness_workers::service_worker_variant(&case_source) {
+            let service_key = relative.replacen(".any.js", ".any.serviceworker.js", 1);
+            let service_results = crate::testharness_workers::run_any_js_service_case_as(
+                wpt_root,
+                &service_key,
+                &service_key,
+                &harness_source,
+            );
+            cases.push((service_key, service_results));
+        }
     }
     cases.sort_by(|a, b| a.0.cmp(&b.0));
     cases
@@ -3036,6 +3058,26 @@ pub fn run_webgl_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Ve
                 &harness_source,
             );
             cases.push((worker_key, worker_results));
+        }
+        if crate::testharness_workers::shared_worker_variant(&case_source) {
+            let shared_key = relative.replacen(".any.js", ".any.sharedworker.js", 1);
+            let shared_results = crate::testharness_workers::run_any_js_shared_case_as(
+                wpt_root,
+                &shared_key,
+                &shared_key,
+                &harness_source,
+            );
+            cases.push((shared_key, shared_results));
+        }
+        if crate::testharness_workers::service_worker_variant(&case_source) {
+            let service_key = relative.replacen(".any.js", ".any.serviceworker.js", 1);
+            let service_results = crate::testharness_workers::run_any_js_service_case_as(
+                wpt_root,
+                &service_key,
+                &service_key,
+                &harness_source,
+            );
+            cases.push((service_key, service_results));
         }
     }
     cases.sort_by(|a, b| a.0.cmp(&b.0));
@@ -4618,6 +4660,7 @@ pub fn run_urlpattern_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(Strin
         CorpusRunOptions {
             extra_forms: true,
             worker_variants: true,
+            extended_worker_variants: true,
             window_lane_by_meta: true,
             ..CorpusRunOptions::default()
         },
@@ -4646,6 +4689,7 @@ pub fn run_webidl_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, V
         CorpusRunOptions {
             window_forms: true,
             worker_variants: true,
+            extended_worker_variants: true,
             window_lane_by_meta: true,
             ..CorpusRunOptions::default()
         },
@@ -4927,6 +4971,7 @@ pub fn run_storage_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, 
         CorpusRunOptions {
             extra_forms: true,
             worker_variants: true,
+            extended_worker_variants: true,
             window_lane_by_meta: true,
             ..CorpusRunOptions::default()
         },
@@ -6190,6 +6235,12 @@ pub(crate) struct CorpusRunOptions {
     /// 腿，上报 `.any.worker.js` 键（gap 对账映射 `.any.worker.html` 分母变体）——
     /// 默认关，各通道既有账分母不动。
     pub(crate) worker_variants: bool,
+    /// 开启 `.any.js` 的 SharedWorker (`.any.sharedworker.js`) 与 ServiceWorker
+    /// (`.any.serviceworker.js`) 变体腿（仅对 `META: global=` 显式含 `worker` /
+    /// `sharedworker` / `serviceworker` 的源生效）。默认关，不改变既有分片预算。
+    pub(crate) extended_worker_variants: bool,
+    /// 可选路径前缀门控：仅 `relative.starts_with(prefix)` 的源跑 `extended_worker_variants`。
+    pub(crate) extended_worker_prefix: Option<&'static str>,
     /// wptfyi-html DC-2 批三十二（html worker lane）：`.any.js` window 腿按
     /// `META: global=` 分道（[`crate::testharness_workers::workers_any_js_lane`]
     /// 同判定）——dedicatedworker-only/sharedworker/serviceworker-only 源不跑
@@ -6311,6 +6362,11 @@ pub(crate) fn run_any_js_corpus_subdirs_with_helpers_variants(
                     // dedicated worker 腿，上报 `.any.worker.js` 键（对账映射
                     // `.any.worker.html` 分母变体）。分道判定（缺省双变体 /
                     // worker token 语义）见 [`crate::testharness_workers::dedicated_worker_variant`]。
+                    let ext_allowed = options.extended_worker_variants
+                        && file_name.ends_with(".any.js")
+                        && options
+                            .extended_worker_prefix
+                            .is_none_or(|pfx| relative.starts_with(pfx));
                     if options.worker_variants
                         && file_name.ends_with(".any.js")
                         && crate::testharness_workers::dedicated_worker_variant(&source)
@@ -6324,11 +6380,40 @@ pub(crate) fn run_any_js_corpus_subdirs_with_helpers_variants(
                         );
                         cases.push((worker_key, results));
                     }
+                    if ext_allowed && crate::testharness_workers::shared_worker_variant(&source) {
+                        let shared_key = relative.replacen(".any.js", ".any.sharedworker.js", 1);
+                        let results = crate::testharness_workers::run_any_js_shared_case_as(
+                            wpt_root,
+                            &shared_key,
+                            &shared_key,
+                            &harness_source,
+                        );
+                        cases.push((shared_key, results));
+                    }
+                    if ext_allowed && crate::testharness_workers::service_worker_variant(&source) {
+                        let service_key = relative.replacen(".any.js", ".any.serviceworker.js", 1);
+                        let results = crate::testharness_workers::run_any_js_service_case_as(
+                            wpt_root,
+                            &service_key,
+                            &service_key,
+                            &harness_source,
+                        );
+                        cases.push((service_key, results));
+                    }
                 } else {
+                    let ext_allowed = options.extended_worker_variants
+                        && file_name.ends_with(".any.js")
+                        && options
+                            .extended_worker_prefix
+                            .is_none_or(|pfx| relative.starts_with(pfx));
                     let worker_lane = options.worker_variants
                         && file_name.ends_with(".any.js")
                         && crate::testharness_workers::dedicated_worker_variant(&source);
+                    let shared_lane = ext_allowed && crate::testharness_workers::shared_worker_variant(&source);
+                    let service_lane = ext_allowed && crate::testharness_workers::service_worker_variant(&source);
                     let worker_base = relative.replacen(".any.js", ".any.worker.js", 1);
+                    let shared_base = relative.replacen(".any.js", ".any.sharedworker.js", 1);
+                    let service_base = relative.replacen(".any.js", ".any.serviceworker.js", 1);
                     for variant in &any_variants {
                         if window_lane {
                             let case_v = format!("{relative}{variant}");
@@ -6344,6 +6429,26 @@ pub(crate) fn run_any_js_corpus_subdirs_with_helpers_variants(
                                 &harness_source,
                             );
                             cases.push((worker_v, results_v));
+                        }
+                        if shared_lane {
+                            let shared_v = format!("{shared_base}{variant}");
+                            let results_v = crate::testharness_workers::run_any_js_shared_case_as(
+                                wpt_root,
+                                &shared_v,
+                                &shared_v,
+                                &harness_source,
+                            );
+                            cases.push((shared_v, results_v));
+                        }
+                        if service_lane {
+                            let service_v = format!("{service_base}{variant}");
+                            let results_v = crate::testharness_workers::run_any_js_service_case_as(
+                                wpt_root,
+                                &service_v,
+                                &service_v,
+                                &harness_source,
+                            );
+                            cases.push((service_v, results_v));
                         }
                     }
                 }
@@ -6473,6 +6578,9 @@ pub fn run_net_api_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, 
             // 等 `.any.js` 源的 `.any.worker.html` 分母由此入账）。配套 ci-shards.yml
             // 将 net-api 从 net 分片拆出独立预算，避免拉长 net 7 套件总墙钟。
             worker_variants: true,
+            // streams/* 的 SharedWorker + ServiceWorker 变体高收益接入，不扩至 fetch/websockets。
+            extended_worker_variants: true,
+            extended_worker_prefix: Some("streams/"),
             // runner-net-infra M2（D4）：net-api 通道对 websockets 子树开 wss 变体
             // 枚举（最小分母——其余 corpus 分母不动，见 loop 内 ws_wss_enumeration）。
             ws_wss_variants: true,
@@ -6515,6 +6623,7 @@ pub fn run_encoding_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String,
         &[],
         CorpusRunOptions {
             worker_variants: true,
+            extended_worker_variants: true,
             // wptfyi-runtime DC-2（encoding iframe 面）：`.window.js` 形态开（
             // net-api M1a 门同款）——encoding 域仅 4 源（unsupported-labels /
             // single-byte-decoder-iframe / streams/realms / streams/invalid-realm），
@@ -8769,12 +8878,20 @@ fn wpt_data_script_fetcher_with_stash(
         // 包装 relative 用 worker 路径（location 面走该名）。裸 `.any.js` 请求仍收
         // （importScripts 直引语料、 Window lane 之外的既有抓取面不变）。
         let (worker_relative, file_relative): (&str, Option<String>) =
-            if let Some(base) = clean.strip_suffix(".any.worker.js") {
+            if let Some(base) = clean.strip_suffix(".any.sharedworker.js") {
+                (clean, Some(format!("{base}.any.js")))
+            } else if let Some(base) = clean.strip_suffix(".any.serviceworker.js") {
+                (clean, Some(format!("{base}.any.js")))
+            } else if let Some(base) = clean.strip_suffix(".any.worker.js") {
                 (clean, Some(format!("{base}.any.js")))
             } else {
                 (clean, None)
             };
-        if worker_relative.ends_with(".any.js") || worker_relative.ends_with(".any.worker.js") {
+        if worker_relative.ends_with(".any.js")
+            || worker_relative.ends_with(".any.worker.js")
+            || worker_relative.ends_with(".any.sharedworker.js")
+            || worker_relative.ends_with(".any.serviceworker.js")
+        {
             let fetch_path = file_relative.as_deref().unwrap_or(worker_relative);
             let case_bytes =
                 std::fs::read(root.join(fetch_path)).map_err(|e| format!("script fetch failed: {fetch_path} ({e})"))?;
