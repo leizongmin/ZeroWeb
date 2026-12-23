@@ -22540,9 +22540,9 @@
               && _pnd._zwSelPendingParent.inViewReplay
               && !_pnd._zwSelPendingParent.noWire) continue;
           // R54：构建期并入同款主文档过滤（走 `_zwNodeParent` 挂载记账链——append 当时写入，
-          // 不断链；detached/foreign 容器根无链 → false）。scoped 桶条目已在桶内（父匹配），
-          // 跳过 in-doc 门以保 detached 作用域容器（R120 WPT 形态）可并入。
-          if (!(_r333Cand !== _zwPendingAdded) && _pnd && _pnd.__zwHandle && !_zwMutationInDoc(null, _pnd.__zwHandle)) continue;
+          // 不断链；detached/foreign 容器根无链 → false；noShadow=true 不穿透 shadow 边界）。
+          // scoped 桶条目已在桶内（父匹配），跳过 in-doc 门以保 detached 作用域容器（R120 WPT 形态）可并入。
+          if (!(_r333Cand !== _zwPendingAdded) && _pnd && _pnd.__zwHandle && !_zwMutationInDoc(null, _pnd.__zwHandle, true)) continue;
           // 刀k373d（wptfyi-dom stream）：构建期并入补 R382 ghost 门。流物化 script
           //（k377 章 handle）的桶条目在 wire 落宿主＋apply 换代后是幽灵：overlay
           // merge（childNodes 路径）有 R382 跨代际＋host 真含摘位，本构建期并入无
@@ -23853,10 +23853,11 @@
   //    guard 8→24：每级 plain 爬升各耗一跳。
   // 过滤只作用于**并入**（detached/foreign 容器子树不进文档级集合——spec：getElementsByTagName
   // 只返主文档节点）；els 快照基线与 removed 剔除路径完全不动（R50 own-props 语义零影响）。
-  function _zwMutationInDoc(mutSel, mutHandle) {
+  function _zwMutationInDoc(mutSel, mutHandle, noShadow) {
     var s = mutSel || null, h = mutHandle || null, guard = 0;
     while (guard++ < 24) {
       if (s) {
+        if (noShadow && typeof s === 'string' && s.indexOf('zwsh') === 0) return false;
         if (s === 'html' || s === 'body' || s === 'head') return true;
         if (typeof __zw_contains === 'function') {
           try { if (__zw_contains('html', s) === '1') return true; } catch (_e) {}
@@ -23869,8 +23870,13 @@
       // _shadowHandleMeta 有宿主身份 → 跳宿主续爬：连接门语义是「连接到文档」，
       // shadow 子树经宿主连接成立（spec connected：shadow-including tree 走宿主链）。
       // https://dom.spec.whatwg.org/#concept-tree-connected
+      // noShadow=true（https://dom.spec.whatwg.org/#in-a-document-tree）：文档树级
+      // live HTMLCollection 与 Window named access 不得穿透 shadow 边界——既符合规范
+      // 封装语义，又避免已移除 shadow host 的 shadow 子树永久滞留全局 live collection
+      // 引发后续每次 appendChild O(N²) 退化（shadow-dom/declarative/gethtml.html）。
       var _mdMeta = _shadowHandleMeta ? _shadowHandleMeta[h] : null;
       if (_mdMeta) {
+        if (noShadow) return false;
         if (_mdMeta.hostSel) { s = _mdMeta.hostSel; h = null; continue; }
         if (_mdMeta.hostHandle) { h = _mdMeta.hostHandle; continue; }
         return false;
@@ -24252,9 +24258,9 @@
         _zwPAGen++;
       }
     }
-    // R54：本批挂载点非主文档（detached/foreign 容器）→ 子树不并入文档级 live collection
-    //（els 泄漏源；els 快照基线与 removed 剔除路径不动）。
-    var _r54InDoc = _zwMutationInDoc(mutSel, mutHandle);
+    // R54：本批挂载点非主文档树（detached/foreign/shadow 容器）→ 子树不并入文档级 live collection
+    //（els 泄漏源；els 快照基线与 removed 剔除路径不动）。noShadow=true 严守 document tree 边界。
+    var _r54InDoc = _zwMutationInDoc(mutSel, mutHandle, true);
     for (var i = 0; i < _zwLiveCollections.length; i++) {
       var lc = _zwLiveCollections[i];
       // slice32（RP-3）：同名新集合重装（换代/重装）后旧 NA 集合停维护。

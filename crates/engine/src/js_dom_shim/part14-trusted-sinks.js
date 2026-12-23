@@ -136,10 +136,22 @@
       // 无涉）。修＝head 臂失败或空收获时回落 doc 根重扫（`doc.head || doc`
       // 本意——head 不可用面取根；meta 递归发现不受层位限制）。
       // https://w3c.github.io/trusted-types/dist/spec/#enforcement-or-report-only
-      var metas40 = null;
-      try { metas40 = (doc.head || doc).getElementsByTagName('meta'); } catch (_e40h) { metas40 = null; }
+      // OPTIMIZATION: 内部 CSP <meta> 枚举优先用静态 querySelectorAll('meta')，避免每次
+      // setHTMLUnsafe/innerHTML/sink 检查向全局 _zwLiveCollections 永久注册活集合导致
+      // 大页（shadow-dom/declarative/gethtml.html 7,259 测、editing/run）O(N²) 超时。
+      var _zwReadMetaList = function (root) {
+        if (!root) return null;
+        if (typeof root.querySelectorAll === 'function') {
+          try { return root.querySelectorAll('meta'); } catch (_eQm) {}
+        }
+        if (typeof root.getElementsByTagName === 'function') {
+          try { return root.getElementsByTagName('meta'); } catch (_eGm) {}
+        }
+        return null;
+      };
+      var metas40 = _zwReadMetaList(doc.head || doc);
       if ((!metas40 || metas40.length === 0) && doc.head) {
-        try { metas40 = doc.getElementsByTagName('meta'); } catch (_e40d) { metas40 = null; }
+        metas40 = _zwReadMetaList(doc);
       }
       if (metas40) for (var i40 = 0; i40 < metas40.length; i40++) {
         var he40 = '', co40 = '';
@@ -221,7 +233,11 @@
       } else {
         try {
           var _cspMetaRoot = docFp.head || docFp;
-          var metasFp = _cspMetaRoot.getElementsByTagName('meta');
+          // OPTIMIZATION: 静态 querySelectorAll('meta')，不向 _zwLiveCollections 注册活集合，
+          // 消除 setHTMLUnsafe/innerHTML 高频调用的 O(N²) 退化（语义与 gETN('meta') 相同）。
+          var metasFp = (typeof _cspMetaRoot.querySelectorAll === 'function')
+            ? _cspMetaRoot.querySelectorAll('meta')
+            : _cspMetaRoot.getElementsByTagName('meta');
           var partsFp = [];
           for (var iFp = 0; iFp < metasFp.length; iFp++) {
             var heFp = '', coFp = '';
@@ -236,7 +252,10 @@
     if (_cspCache !== null && (_cspFpNoDoc || fp === _cspCacheFp)) return _cspCache;
     var state = { enforced: false, hasList: false, lists: [], allowDuplicates: false, reportOnly: false, roPolicy: '', enforcePolicy: '', listPolicy: '', scriptSrcPolicy: '', scriptSrcHasUnsafeEval: false, scriptSrcHasTrustedTypesEval: false, upgradeInsecure: false };
     try {
-      var metas = (globalThis.document.head || globalThis.document).getElementsByTagName('meta');
+      var _cspParseRoot = globalThis.document.head || globalThis.document;
+      var metas = (typeof _cspParseRoot.querySelectorAll === 'function')
+        ? _cspParseRoot.querySelectorAll('meta')
+        : _cspParseRoot.getElementsByTagName('meta');
       for (var i = 0; i < metas.length; i++) {
         var he = '';
         try { he = String(metas[i].getAttribute('http-equiv') || '').toLowerCase(); } catch (_e1) {}

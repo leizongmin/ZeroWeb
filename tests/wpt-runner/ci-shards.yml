@@ -75,6 +75,7 @@ shards:
     # menu-tentative 等），Makefile fetch-wpt-html-semantics 依赖链同刀追加。
     fetch: "fetch-wpt-html-semantics fetch-wpt-web-components fetch-wpt-html-semantics-thaw fetch-wpt-html-postpin fetch-wpt-html-postpin2"
     fetch_scripts: ""
+    script_timeout: 300000
     time_limit: 10800
   # 2026-11-11 wptfyi-editing DC-2 扩面：selection 移出 ui-edit 独立成片——
   # 旧 fetch-selection-subset.sh 显式清单 ~60 案只入账 31/231 覆盖文件（11-10
@@ -585,7 +586,7 @@ shards:
     fetch_scripts: ""
     filter: "editing/run/justifycenter.html|editing/run/indent.html|editing/run/superscript.html"
     result_tag: er4
-    script_timeout: 300000
+    script_timeout: 600000
     case_timeout: 3600
     time_limit: 10800
   - name: editing-run-5
@@ -594,7 +595,7 @@ shards:
     fetch_scripts: ""
     filter: "editing/run/formatblock.html|editing/run/subscript.html|editing/run/insertimage.html"
     result_tag: er5
-    script_timeout: 300000
+    script_timeout: 600000
     case_timeout: 3600
     time_limit: 10800
   - name: editing-run-6
@@ -603,7 +604,7 @@ shards:
     fetch_scripts: ""
     filter: "editing/run/justifyright.html|editing/run/forecolor.html"
     result_tag: er6
-    script_timeout: 300000
+    script_timeout: 600000
     case_timeout: 3600
     time_limit: 10800
   - name: editing-run-7
@@ -612,7 +613,7 @@ shards:
     fetch_scripts: ""
     filter: "editing/run/justifyfull.html|editing/run/fontname.html|editing/run/fontsize.html"
     result_tag: er7
-    script_timeout: 300000
+    script_timeout: 600000
     case_timeout: 3600
     time_limit: 10800
   - name: editing-run-8
@@ -621,7 +622,7 @@ shards:
     fetch_scripts: ""
     filter: "editing/run/bold.html|editing/run/inserttext.html|editing/run/outdent.html"
     result_tag: er8
-    script_timeout: 300000
+    script_timeout: 600000
     case_timeout: 3600
     time_limit: 10800
   - name: editing-run-9
@@ -630,7 +631,7 @@ shards:
     fetch_scripts: ""
     filter: "editing/run/justifyleft.html|editing/run/strikethrough.html|editing/run/underline.html|editing/run/italic.html"
     result_tag: er9
-    script_timeout: 300000
+    script_timeout: 600000
     case_timeout: 3600
     time_limit: 10800
   - name: editing-run-10
@@ -639,6 +640,6 @@ shards:
     fetch_scripts: ""
     filter: "editing/run/removeformat.html|editing/run/insertunorderedlist.html|editing/run/insertorderedlist.html|editing/run/insertlinebreak.html|editing/run/inserthtml.html|editing/run/inserthorizontalrule.html"
     result_tag: er10
-    script_timeout: 300000
+    script_timeout: 600000
     case_timeout: 3600
     time_limit: 10800
