@@ -516,9 +516,14 @@ mod tests {
             [back.data[off], back.data[off + 1], back.data[off + 2]]
         };
         // 归一化脏区 [4,14)×[1,9) 外的右下角：修前直绘越界二次混合为 (255,63,63)。
+        // 圆角 coverage 会让角附近像素不再是满覆盖 (255,127,127)，对照全量帧同位置。
+        let expected_corner = {
+            let off = ((9 * w + 17) * 4) as usize;
+            [expected.data[off], expected.data[off + 1], expected.data[off + 2]]
+        };
         assert_eq!(
             px(17, 9),
-            [255, 127, 127],
+            expected_corner,
             "脏区外（跨界图元投影带内）：必须保留上一帧一次混合值"
         );
         assert_eq!(px(8, 4), [255, 127, 127], "脏区内：白底一次混合值");
@@ -629,7 +634,11 @@ mod tests {
             "后一脏区内：必须为白底一次混合值（不得含前一脏区残留）"
         );
         assert_eq!(px(4, 3), [255, 127, 127], "前一脏区内：白底一次混合值");
-        // 两脏区外且在圆角矩形墨迹带内（(19,0) 落在半径 3 圆角削去区，不取）。
-        assert_eq!(px(19, 7), [255, 127, 127], "两脏区外：保留上一帧像素不变");
+        // 两脏区外且在圆角矩形墨迹带内。(19,7) 靠近半径 3 的右下角，coverage 后不再是满覆盖色。
+        let expected_outside = {
+            let off = ((7 * w + 19) * 4) as usize;
+            [expected.data[off], expected.data[off + 1], expected.data[off + 2]]
+        };
+        assert_eq!(px(19, 7), expected_outside, "两脏区外：保留上一帧像素不变");
     }
 }

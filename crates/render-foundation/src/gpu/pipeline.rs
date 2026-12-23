@@ -69,8 +69,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4f {
 /// WGSL 着色器 — 圆角矩形渲染
 ///
 /// 顶点格式：15 个 float = [x, y, u, v, r, g, b, rect_l, rect_t, rect_r, rect_b, tl_r, tr_r, br_r, bl_r]
-/// 片段着色器对每个像素做圆角检测：在四个角的扇形区域内，计算像素到角中心的距离，
-/// 若距离大于半径则 discard。
+/// 片段着色器按圆角矩形有符号距离算 1px coverage，过渡带写入半透明，避免硬切圆角。
 pub const ROUNDED_RECT_SHADER: &str = r#"
 struct Uniforms {
     screen_width: f32,
@@ -127,49 +126,30 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4f {
     let br_r = in.radii_br_bl.x;
     let bl_r = in.radii_br_bl.y;
 
-    // 判断像素是否在某个角的扇形区域内
-    // 左上角
-    let tl_cx = l + tl_r;
-    let tl_cy = t + tl_r;
-    if (px < tl_cx && py < tl_cy && tl_r > 0.0) {
-        let dx = px - tl_cx;
-        let dy = py - tl_cy;
-        if (dx * dx + dy * dy > tl_r * tl_r) {
-            discard;
-        }
+    let cx = (l + r) * 0.5;
+    let cy = (t + b) * 0.5;
+    var radius = br_r;
+    if (px < cx && py < cy) {
+        radius = tl_r;
+    } else if (px >= cx && py < cy) {
+        radius = tr_r;
+    } else if (px < cx && py >= cy) {
+        radius = bl_r;
     }
-    // 右上角
-    let tr_cx = r - tr_r;
-    let tr_cy = t + tr_r;
-    if (px > tr_cx && py < tr_cy && tr_r > 0.0) {
-        let dx = px - tr_cx;
-        let dy = py - tr_cy;
-        if (dx * dx + dy * dy > tr_r * tr_r) {
-            discard;
-        }
+    radius = max(radius, 0.0);
+    let half_w = max((r - l) * 0.5, 0.0);
+    let half_h = max((b - t) * 0.5, 0.0);
+    radius = min(radius, min(half_w, half_h));
+    let qx = abs(px - cx) - (half_w - radius);
+    let qy = abs(py - cy) - (half_h - radius);
+    let outside = length(vec2f(max(qx, 0.0), max(qy, 0.0)));
+    let inside = min(max(qx, qy), 0.0);
+    let sdf = outside + inside - radius;
+    let coverage = clamp(0.5 - sdf, 0.0, 1.0);
+    if (coverage <= 0.0) {
+        discard;
     }
-    // 右下角
-    let br_cx = r - br_r;
-    let br_cy = b - br_r;
-    if (px > br_cx && py > br_cy && br_r > 0.0) {
-        let dx = px - br_cx;
-        let dy = py - br_cy;
-        if (dx * dx + dy * dy > br_r * br_r) {
-            discard;
-        }
-    }
-    // 左下角
-    let bl_cx = l + bl_r;
-    let bl_cy = b - bl_r;
-    if (px < bl_cx && py > bl_cy && bl_r > 0.0) {
-        let dx = px - bl_cx;
-        let dy = py - bl_cy;
-        if (dx * dx + dy * dy > bl_r * bl_r) {
-            discard;
-        }
-    }
-
-    return in.color;
+    return vec4f(in.color.rgb, in.color.a * coverage);
 }
 "#;
 

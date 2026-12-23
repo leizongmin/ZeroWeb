@@ -1845,9 +1845,57 @@ fn rounded_rect_with_all_corners() {
     let center = fb.get_pixel(30, 30);
     assert_eq!(center, [0, 255, 0, 255], "center should be green");
 
-    // 角落（在圆角半径外）应该是白色
+    // 圆角外侧应接近背景白；1px coverage 允许角上有浅过渡，但不能填成实心绿。
     let corner = fb.get_pixel(12, 12);
-    assert_eq!(corner, [255, 255, 255, 255], "corner should be white (outside radius)");
+    assert!(
+        corner[0] > 240 && corner[1] > 240 && corner[2] > 240,
+        "corner should stay near white outside the curve, got {corner:?}"
+    );
+}
+
+/// 4px 圆角矩形的角像素必须是背景与填充之间的过渡色。
+///
+/// morning.work 文章 `code { border-radius: 4px }` 芯片旧光栅只做硬判定，
+/// 角上从页底直接跳到 `#efecea`，看起来比方框更方。coverage 混合后，
+/// 曲线穿过的像素应落在两端颜色之间。
+#[test]
+fn rounded_rect_corner_antialiases_against_background() {
+    let mut primitives = RenderPrimitives::new();
+    primitives.rounded_rects.push(RoundedRectPrimitive {
+        rect: Rect::new(10.0, 10.0, 40.0, 20.0),
+        color: Color::rgb(239, 236, 234),
+        top_left_radius: 4.0,
+        top_right_radius: 4.0,
+        bottom_right_radius: 4.0,
+        bottom_left_radius: 4.0,
+    });
+    let font_loader = FontLoader::new();
+    let mut glyph_cache = GlyphCache::new(64);
+    let fb = render_full_scene(
+        60,
+        40,
+        1.0,
+        &primitives,
+        &font_loader,
+        &mut glyph_cache,
+        None,
+        &[],
+        &[],
+        &[],
+        &[],
+    );
+    let center = fb.get_pixel(30, 20);
+    assert_eq!(center, [239, 236, 234, 255], "chip center should stay solid fill");
+    let mut saw_blend = false;
+    for y in 10..15 {
+        for x in 10..15 {
+            let px = fb.get_pixel(x, y);
+            if px != [255, 255, 255, 255] && px != [239, 236, 234, 255] {
+                saw_blend = true;
+            }
+        }
+    }
+    assert!(saw_blend, "4px corner should blend into the background");
 }
 
 /// pill 形圆角矩形（四角半径 = 半边长，如徽章 `border-radius` 收缩后的 used value）
@@ -1886,9 +1934,12 @@ fn rounded_rect_pill_half_size_radius_fills() {
         [232, 234, 237, 255],
         "pill center should be #e8eaed, got {center:?}"
     );
-    // 圆角外侧象限应保持背景白（收缩半径的曲线真实生效）
+    // 圆角外侧象限应接近背景白；coverage 过渡不能把曲线外填成实心。
     let outside = fb.get_pixel(12, 12);
-    assert_eq!(outside, [255, 255, 255, 255], "outside pill curve should stay white");
+    assert!(
+        outside[0] > 240 && outside[1] > 240 && outside[2] > 240,
+        "outside pill curve should stay near white, got {outside:?}"
+    );
 }
 
 /// 半透明圆角矩形背景必须按 alpha 与底色合成，不能硬编码 alpha=255 渲染为实色。
