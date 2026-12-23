@@ -953,7 +953,11 @@ where
 
             let Some((furthest_block_index, furthest_block)) = maybe_furthest_block else {
                 // 10.
-                self.open_elems.borrow_mut().truncate(fmt_elem_stack_index);
+                // 刀k510：truncate → 逐元素 `self.pop()` 漏斗（自顶向下，弹出集合
+                // 与 truncate(格式化元素栈位) 一致；`sink.pop` 通知面依赖）。
+                while self.open_elems.borrow().len() > fmt_elem_stack_index {
+                    self.pop();
+                }
                 self.active_formatting.borrow_mut().remove(fmt_elem_index);
                 return;
             };
@@ -1011,12 +1015,18 @@ where
                     self.position_in_active_formatting(&node)
                         .map(|position| self.active_formatting.borrow_mut().remove(position));
                     self.open_elems.borrow_mut().remove(node_index);
+                    // 刀k510：出栈通知走 sink.pop（option maybe-clone 钩依赖；
+                    // 新版 spec「remove an element from the stack of open elements」
+                    // 语义面含 finish parsing the children 侧效——通知对齐）。
+                    self.sink.pop(&node);
                     continue;
                 }
 
                 let Some(node_formatting_index) = self.position_in_active_formatting(&node) else {
                     // 13.6.
                     self.open_elems.borrow_mut().remove(node_index);
+                    // 刀k510：同 13.5——出栈通知走 sink.pop。
+                    self.sink.pop(&node);
                     continue;
                 };
 
@@ -1474,17 +1484,20 @@ where
     //§ END
 
     // Pop elements until the current element is in the set.
+    // 刀k510：逐元素改走 `self.pop()` 漏斗——`sink.pop` 通知面（zero-dom option
+    // 出栈 maybe-clone 钩依赖；原裸弹栈静默旁路，html5ever#712 同型缺口）。
     fn pop_until_current<TagSet>(&self, tag_set: TagSet)
     where
         TagSet: Fn(ExpandedName) -> bool,
     {
         while !self.current_node_in(&tag_set) {
-            self.open_elems.borrow_mut().pop();
+            self.pop();
         }
     }
 
     // Pop elements until an element from the set has been popped.  Returns the
     // number of elements popped.
+    // 刀k510：同 [`Self::pop_until_current`]——逐元素 `self.pop()` 漏斗化。
     fn pop_until<P>(&self, pred: P) -> usize
     where
         P: Fn(ExpandedName) -> bool,
@@ -1492,13 +1505,13 @@ where
         let mut n = 0;
         loop {
             n += 1;
-            match self.open_elems.borrow_mut().pop() {
-                None => break,
-                Some(elem) => {
-                    if pred(self.sink.elem_name(&elem).expanded()) {
-                        break;
-                    }
-                },
+            let Some(elem) = self.open_elems.borrow().last().cloned() else {
+                break;
+            };
+            let matched = pred(self.sink.elem_name(&elem).expanded());
+            self.pop();
+            if matched {
+                break;
             }
         }
         n
@@ -1889,7 +1902,11 @@ where
             // mis-nested tags
             self.unexpected(&tag);
         }
-        self.open_elems.borrow_mut().truncate(match_idx);
+        // 刀k510：truncate → 逐元素 `self.pop()` 漏斗（自顶向下，弹出集合与
+        // truncate(match_idx) 一致；`sink.pop` 通知面——option maybe-clone 钩）。
+        while self.open_elems.borrow().len() > match_idx {
+            self.pop();
+        }
     }
 
     fn handle_misnested_a_tags(&self, tag: &Tag) {

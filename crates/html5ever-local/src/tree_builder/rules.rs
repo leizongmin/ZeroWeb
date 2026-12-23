@@ -500,7 +500,12 @@ where
 
                     // FIXME: can we get here in the fragment case?
                     // What to do with the first element then?
-                    self.open_elems.borrow_mut().truncate(1);
+                    // 刀k510：truncate → 逐元素 `self.pop()` 漏斗（frameset_ok 门下
+                    // `<body><option><frameset>` 形 option 仍在栈，`sink.pop` 通知
+                    // 面依赖；弹出集合与 truncate(1) 一致）。
+                    while self.open_elems.borrow().len() > 1 {
+                        self.pop();
+                    }
                     self.insert_element_for(tag);
                     self.mode.set(InsertionMode::InFrameset);
                     ProcessResult::Done
@@ -695,30 +700,14 @@ where
                     }
                     ProcessResult::Done
                 },
-                // FIXME: This branch does not exist like this in the specification, because it should run for
-                // implicitly closed option tags too. See https://github.com/servo/html5ever/issues/712.
+                // 刀k510：上游 #712 半补丁退役（原臂在 process_end_tag_in_body 后
+                // 补发 maybe_clone_an_option_into_selectedcontent，且注释自陈与 spec
+                // 结构不符——隐式闭合不触达）。process_end_tag_in_body 的
+                // implied/truncate 出栈已全路改走 sink.pop 漏斗（zero-dom 侧
+                // TreeSink::pop 直调 maybe-clone），显式与隐式闭合同路，此处保留臂
+                // 仅为稳定路由，避免落入泛化 end tag 臂的路径歧义。
                 Token::Tag(tag @ tag!(</option>)) => {
-                    let option_in_stack = self
-                        .open_elems
-                        .borrow()
-                        .iter()
-                        .find(|elem| self.html_elem_named(elem, local_name!("option")))
-                        .cloned();
-
                     self.process_end_tag_in_body(tag);
-
-                    if let Some(option) = option_in_stack {
-                        if !self
-                            .open_elems
-                            .borrow()
-                            .iter()
-                            .any(|elem| self.sink.same_node(elem, &option))
-                        {
-                            self.sink
-                                .maybe_clone_an_option_into_selectedcontent(&option);
-                        }
-                    }
-
                     ProcessResult::Done
                 },
 
@@ -1727,7 +1716,12 @@ where
                                 }]);
                             }
                         }
-                        self.open_elems.borrow_mut().truncate(stack_idx);
+                        // 刀k510：truncate → 逐元素 `self.pop()` 漏斗（HTML 集成点
+                        // 内 option 可在栈上，`sink.pop` 通知面依赖；自顶向下同
+                        // truncate 语义）。
+                        while self.open_elems.borrow().len() > stack_idx {
+                            self.pop();
+                        }
                         return ProcessResult::Done;
                     }
 

@@ -484,6 +484,12 @@ struct DomBuilderInner {
     /// 经 [`DomBuilder::with_san_unwrap`] 注入；常规解析 None 零成本）。pop 时命中
     /// 目标执行「子就地提升＋目标摘除」splice（R2），与流式移动账互斥 opt-in。
     san_unwrap: Option<SanUnwrapCfg>,
+    /// 刀k510（wptfyi-html）：解析期 option 出栈 maybe-clone 已结账 select 账本
+    /// （[`selectedcontent::maybe_clone_on_option_pop`] 落账；回退面
+    /// [`selectedcontent::initialize_selects`] 逐 select 跳过凭据——pop 面子树为
+    /// 出栈时刻快照，批量面重施会毁掉 AAA 搬移后的 pop 状态）。finish 后在
+    /// [`DomBuilder::into_document`] 消费，不搬移进 Document。
+    selectedcontent_pop_fired: Vec<NodeId>,
 }
 
 /// k360：移动账条目（`to`＝事件时 token 序锚——创建 op 以 `ord` 计数，M op 取
@@ -521,6 +527,7 @@ impl DomBuilder {
                 stream_move_pending_remove: HashMap::new(),
                 stream_move_first_parent: HashMap::new(),
                 san_unwrap: None,
+                selectedcontent_pop_fired: Vec::new(),
             }),
         }
     }
@@ -728,6 +735,12 @@ impl DomBuilder {
         if let Some(meta) = inner.token_meta {
             doc.set_token_meta(meta);
         }
+        // s324/k510（selectedcontent 初始化）：解析末单遍重建 select 的 enabled
+        // selectedcontent 后代内容快照——k510 起为 pop 钩面（TreeSink::pop 直调
+        // [`selectedcontent::maybe_clone_on_option_pop`]）的回退面：pop 已结账的
+        // select 逐个跳过（`selectedcontent_pop_fired` 账本，随 from_builder_parts
+        // 部分搬移后 inner 仍持有）。判据与 spec 差异见 selectedcontent.rs 模块文档。
+        selectedcontent::initialize_selects(&mut doc, &inner.selectedcontent_pop_fired);
         // 检测 XHTML 文档（DOCTYPE public_id 含 "XHTML"），置位 content_is_xml 供
         // style-system matcher 按大小写敏感语义处理属性值选择器（CSS Selectors §6.3）。
         doc.detect_and_set_content_is_xml();
@@ -975,10 +988,19 @@ impl TreeSink for DomBuilder {
 
     // k358（wptfyi-dom）：流式会话 pop 落账（树构建器弹出开元素＝元素**完成**点
     // ——pop 日志仅 opt-in 会话构建器记录，常规解析零成本）。默认实现 no-op 同。
+    // 刀k510（wptfyi-html）：option 出栈时刻结账 selectedcontent 克隆——spec
+    // 「When an option element is popped off the stack of open elements of an HTML
+    // parser or XML parser, the user agent must run maybe clone an option into
+    // selectedcontent」（漏斗覆盖面见 selectedcontent.rs 模块文档时点段；非 option
+    // 仅一次元素名匹配，零结构开销）。
+    // https://html.spec.whatwg.org/multipage/form-elements.html#maybe-clone-an-option-into-a-selectedcontent
     fn pop(&self, node: &Self::Handle) {
         let mut inner = self.inner.borrow_mut();
         if let Some(log) = inner.stream_pop_log.as_mut() {
             log.push(*node);
+        }
+        if selectedcontent::is_html_option(&inner, *node) {
+            selectedcontent::maybe_clone_on_option_pop(&mut inner, *node);
         }
     }
 
@@ -1516,9 +1538,6 @@ fn parse_html_with_builder(html: &str, scripting_enabled: bool, declarative_shad
     opts.tree_builder.scripting_enabled = scripting_enabled;
     let parser = html5ever::parse_document(builder, opts);
     let mut doc = parser.one(html);
-    // s324（selectedcontent 初始化）：解析后单遍重建 select 的 enabled
-    // selectedcontent 后代内容快照（时点等价与 spec 差异判据见模块文档）。
-    selectedcontent::initialize_selects(&mut doc);
     // s168：声明式 Shadow DOM 重建——序列化面（serializer ShadowRoot 分支）以
     // `<template shadowrootmode>` 形态落盘，此处解析后还原为 ShadowRoot 节点，
     // drain 重序列化 → 视图重放回环闭合。spec 声明式 shadow DOM：

@@ -339,7 +339,8 @@ fn with_query_view_doc_mode<R>(
                 return f(stale_doc, true);
             }
             let parse_start = std::time::Instant::now();
-            let doc = parse_html(&html.lock().unwrap_or_else(|e| e.into_inner()));
+            let base = html.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let doc = parse_html(&base);
             let cost = parse_start.elapsed();
             QUERY_REPARSE.with(|slot| {
                 slot.borrow_mut()
