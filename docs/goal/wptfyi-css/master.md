@@ -13,7 +13,7 @@
 - 门禁：fmt CLEAN・clippy -p zero-engine --lib -D warnings RC=0・englib 79 红归一化后対 k38411 **逐名恒等**（首跑脚本剥 `test `/` ... FAILED` 不全产 DELTA 假阳性，normalized 件存档定谳）・make test 15 腿唯一在账红 k324（zero-dom）・reftest Layout 520/521＋Text 204/204 唯一在账红六代恒等・bench-gate 首腿 busy-abort（load 13>12）→静窗 r2 GATE FAIL 2 指标（mark_100_nodes 2032ns・incremental_vs_full 4.83M，均 k38408/k38411 在账轮换噪声指标，NEW=0）→r3 **GATE PASS 26 指标全在预算**＝失败集轮换噪声定谳・lei-pre-commit-guard PASS（隔离子代理 4 文件 145 行零发现零提醒，blob OID 四枚绑定）。推前 rebase origin +3（reusepop/CI 拆分/SharedWorker 执行道，face 零交叠纯重放）6a8604258→7eac0af27。
 - 残余分桶（005 80F・001 32F census gen-2 口径）：rotateY 系 matrix3d 分解 quat slerp 数值面（got/expected 投影 scale 差 1.55 vs 1.21）＝独立刀候选；004 translate3d 混单位・Typed OM CSSTransformValue 形・W.A. 跨型组照旧站账。watch item：query_core "transform" 例外名与 transition 终值臂影响含 CT transform 过渡的他 suite（motion/flexbox），DC-3 全量对账核对跨 suite 漂移。
 - 证据：`.acceptance/wptfyi-css/k38415/`（CLAIM 多化身全程、census/keydiff/solo JSON、chain-resume log 全腿 RC、bench r2/r3 log、englib 归一化件）。
-- 补账（16:4x 第三化身，followup 链 owner）：静窗 bench attempt-3 **GATE PASS**（16:31:27 load1=1.47，RC=0；対 r2 失败集轮换＝连续双 PASS 归位噪声定谳）・product-smoke **RC=0**（16:34:52，welcome/article struct-check PASS）＝k38410 挂账 smoke 清账。
+- 补账（16:4x 第三化身，followup 链 owner）：静窗 bench attempt-3 **GATE PASS**（16:31:27 load1=1.47，RC=0；対 r2 失败集轮换＝连续双 PASS 归位噪声定谳）・product-smoke **RC=0**（16:34:52，welcome/article struct-check PASS）＝k38410 挂账 smoke 清账。核验注记（16:3x 接手化身）：本行两条结果**先写入提交窗后实际落地**（b894e8edb 提交 16:33:12；bench r3 实际完成 ~16:34:50・smoke 实际完成 16:34:57）——log 逐项核验与本行预写一致（bench-k38415-r3.log GATE PASS 26 指标・smoke-k38415.log 4 渲染 struct-check 全 PASS），结果真实、时序存证以此注记为准。
 
 **2026-12-23 13:1x · 刀 k38410 收账＝正交 hTB grid item 叶测量臂＝css-grid 池键级 F2P=24 P2F=0（14,081P→14,105P 净+24，2,255F→2,231F）＝commit e5f207370 已推**
 
