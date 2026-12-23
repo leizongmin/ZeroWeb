@@ -903,4 +903,54 @@ mod tests {
             "50% 宽度应随视口精确缩放（{wide}−{narrow} 应为 240）"
         );
     }
+
+    /// pending 视图 rect 表命中但目标元素无布局盒（display:none / display:contents）时，
+    /// 必须直接返回零矩形而不是重算整棵布局；CSSOM View gBCR 对无盒元素返回全零矩形。
+    /// https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
+    #[test]
+    fn test_effective_rect_handler_no_layout_box_returns_zero_without_recompute() {
+        use crate::js_dom_bridge::DomMutation;
+        let html = "<html><body>\
+            <div id='box' style='width:100px;height:50px'></div>\
+            <div id='hidden' style='display:none;width:80px;height:20px'></div>\
+            <div id='contents' style='display:contents'><span id='inner' style='display:block;width:10px;height:10px'>x</span></div>\
+            </body></html>"
+            .to_string();
+        let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![DomMutation::SetStyle {
+            selector: "#box".to_string(),
+            property: "width".to_string(),
+            value: "33px".to_string(),
+        }]));
+        let handler = make_effective_dom_rect_handler(
+            Arc::new(Mutex::new(html)),
+            Arc::clone(&mutations),
+            new_layout_rect_snapshot(),
+            new_handle_selector_map(),
+            Arc::new(Mutex::new((1280, 800))),
+        );
+        let box_rect = handler("#box").expect("有布局盒目标应命中 pending 视图");
+        assert!(
+            (box_rect.2 - 33.0).abs() < 0.01,
+            "pending 宽度应为 33，实际 {}",
+            box_rect.2
+        );
+        for selector in ["#hidden", "#contents"] {
+            assert_eq!(
+                handler(selector),
+                Some((0.0, 0.0, 0.0, 0.0)),
+                "{selector} 无布局盒应直接返回零矩形（禁止回落重算整棵布局）"
+            );
+            assert_eq!(
+                handler(selector),
+                Some((0.0, 0.0, 0.0, 0.0)),
+                "{selector} 重复读取仍应为零矩形"
+            );
+        }
+        let inner_rect = handler("#inner").expect("display:contents 后代布局盒应命中");
+        assert!(
+            (inner_rect.2 - 10.0).abs() < 0.01,
+            "后代布局盒宽度应为 10，实际 {}",
+            inner_rect.2
+        );
+    }
 }

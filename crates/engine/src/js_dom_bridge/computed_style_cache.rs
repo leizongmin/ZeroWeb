@@ -5953,24 +5953,29 @@ pub(crate) fn pending_view_selector_rect(
             return None;
         }
         let key = crate::hit_test::node_id_to_u64(nid);
-        // rect 表命中 → O(1) 查表。
+        // rect 表命中 → O(1) 查表。有效表内无此 NodeId = 元素无布局盒（display:none/
+        // display:contents 等），gBCR 规格几何为零；按命中返回零矩形，不得回落重算整棵
+        // 布局（否则每次无盒目标的 gBCR 都重新布局+填表，装载期秒级成本）。
+        // https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
         let cached = HANDLE_RECT_CACHE.with(|cell| {
-            cell.borrow()
-                .as_ref()
-                .filter(|(ch, cg, cv, cvg, cap, cw, cht, cc, ca, ce, cse, _)| {
-                    ch == html
-                        && *cg == drain_gen
-                        && *cv == style_version
-                        && *cvg == view_gen
-                        && *cap == applied
-                        && *cw == vw_raw
-                        && *cht == vh_raw
-                        && Arc::ptr_eq(cc, &css)
-                        && Arc::ptr_eq(ca, &adopted)
-                        && Arc::ptr_eq(ce, &entries)
-                        && Arc::ptr_eq(cse, &shadow_entries)
-                })
-                .and_then(|(_, _, _, _, _, _, _, _, _, _, _, map)| map.get(&key).copied())
+            let guard = cell.borrow();
+            let (ch, cg, cv, cvg, cap, cw, cht, cc, ca, ce, cse, map) = guard.as_ref()?;
+            if ch == html
+                && *cg == drain_gen
+                && *cv == style_version
+                && *cvg == view_gen
+                && *cap == applied
+                && *cw == vw_raw
+                && *cht == vh_raw
+                && Arc::ptr_eq(cc, &css)
+                && Arc::ptr_eq(ca, &adopted)
+                && Arc::ptr_eq(ce, &entries)
+                && Arc::ptr_eq(cse, &shadow_entries)
+            {
+                Some(map.get(&key).copied().unwrap_or((0.0, 0.0, 0.0, 0.0)))
+            } else {
+                None
+            }
         });
         if cached.is_some() {
             return cached;
@@ -5980,6 +5985,7 @@ pub(crate) fn pending_view_selector_rect(
         let store = crate::rect_bridge::new_layout_rect_snapshot();
         crate::hit_test::fill_layout_rect_snapshot_from_root(doc, &layout.root, &store);
         let map = store.lock().ok()?.clone();
+        let rect = map.get(&key).copied().unwrap_or((0.0, 0.0, 0.0, 0.0));
         HANDLE_RECT_CACHE.with(|cell| {
             *cell.borrow_mut() = Some((
                 html.to_string(),
@@ -5996,11 +6002,7 @@ pub(crate) fn pending_view_selector_rect(
                 map,
             ));
         });
-        HANDLE_RECT_CACHE.with(|cell| {
-            cell.borrow()
-                .as_ref()
-                .and_then(|(_, _, _, _, _, _, _, _, _, _, _, map)| map.get(&key).copied())
-        })
+        Some(rect)
     })
 }
 
