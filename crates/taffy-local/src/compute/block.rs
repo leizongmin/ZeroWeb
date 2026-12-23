@@ -47,6 +47,14 @@ static TABLE_MARGIN_END_ISOLATE: std::sync::LazyLock<bool> =
 static ABSPOS_AUTO_H_PCT_BASE: std::sync::LazyLock<bool> =
     std::sync::LazyLock::new(|| std::env::var("ZW_ABSPOS_AUTO_H_PCT_BASE").as_deref() != Ok("0"));
 
+/// k38407（css-sizing-3 §5.2 × CSS2 §10.3.9）：叶型行内级原子盒（inline-block
+/// 族）免收父块 stretch known 宽——width:auto = shrink-to-fit =
+/// min(max(min-content, available), max-content)，非父块 fill。豁免仅
+/// PerformLayout（摆放域）且排除替换元素（§10.3.2 固有尺寸链）。
+///（kill-switch `ZW_INLINE_LEVEL_FIT_CONTENT=0` 回退 R6921 原域，default-on）。
+static INLINE_LEVEL_FIT_CONTENT: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var("ZW_INLINE_LEVEL_FIT_CONTENT").as_deref() != Ok("0"));
+
 /// ZW R5416（CSS2 §8.3.1）：纯行内级子容器父子塌穿禁用开关（kill-switch
 /// `ZW_INLINE_CHILD_NO_COLLAPSE=0` 回退旧行为，default-on）。
 static INLINE_CHILD_NO_COLLAPSE: std::sync::LazyLock<bool> =
@@ -250,6 +258,12 @@ struct BlockItem {
     /// 侧已块化 Block）。其垂直 margin 不并入父容器塌穿集——父容器全部 in-flow
     /// item 均行内级时父子塌穿整体禁用。
     is_inline_level: bool,
+
+    /// ZW k38407（CSS2 §10.3.2）：替换元素（img/iframe/canvas/video/embed/object/
+    /// applet/audio，tree.rs apply_replaced_element_sizing 置位）——width:auto 走
+    /// 固有尺寸链，不行内级叶盒 shrink-to-fit 豁免（§10.3.9 shrink-to-fit 限
+    /// non-replaced；kill-switch 世界 R5078=0 的 iframe 旧 stretch 域亦靠此保持）。
+    is_replaced: bool,
 
     /// ZW R6921：该 item 为行内级 flex/grid 容器（inline-flex/inline-grid 块化前
     /// 原始 display）。不把父块流 stretch 宽当 known 传下（CSS2 §10.3.5 收缩适配
@@ -963,6 +977,7 @@ fn generate_item_list(
                 margins_isolated: child_style.margins_isolated(),
                 margins_end_isolated: child_style.margins_end_isolated(),
                 is_inline_level: child_style.item_is_inline_level(),
+                is_replaced: child_style.item_is_replaced(),
                 is_inline_flex_grid: child_style.item_is_inline_flex_grid(),
                 is_orthogonal_flex_grid: child_style.item_is_orthogonal_flex_grid(),
                 pct_base_height: child_pct_h,
@@ -1364,7 +1379,38 @@ fn perform_final_layout_on_in_flow_children(
             // §10.3.5 收缩适配 fit-content）——stretch known 与宿主 fit-content
             // 缩盒脱钩时 flex/grid 对齐 free_space 基失真（inline-flexbox-wrap-
             // vertically-width-calculation 实证 known 784 ≠ used 110）。
-            if item.is_inline_flex_grid {
+            // ZW k38407：扩为叶型行内级原子盒（inline-block 族，R5416 同标记）——
+            // CSS2 §10.3.9 width:auto = shrink-to-fit，非父块 stretch fill。
+            // stretch known 直接喂进 measure 闭包 known.width → 行内级原子盒在窄
+            // 容器（0 宽 float）测 0 宽、宽容器测容器宽（white-space-intrinsic-size
+            // -021 narrow 78 案全 0；`<p>` 内空白 inline-block 拉伸 800 实证）。
+            // available_space 仍传 Definite(stretch_width) 作 IFC 折行约束，
+            // measured_width 诚实量出 fit-content（溢出词整词落行，extent 不钳）。
+            // 仅叶（child_count==0，纯 inline 内容含扁平内联元素子）——容器型
+            // 原子盒（块级元素子，如正交 vertical-rl 子树宿主）的 taffy generic
+            // intrinsic 不走引擎竖排 extent 机制（vertical_block_extent_
+            // intrinsic_width 链以 stretch 世界为输入），收窄豁免保持旧域
+            // （R5467 定深硬断行 4 列 80 实证，FIXME: 容器型待竖排感知内容测宽）。
+            // 仅 PerformLayout（门①，p116/t_zchip 本征探针锚定 ComputeSize 旧域）
+            // 且非替换元素（门②，R5078=0 iframe stretch 域/p116 img 链）。
+            if item.is_inline_flex_grid
+                || (item.is_inline_level
+                    // k38407 门①：豁免限 PerformLayout（最终摆放域）——ComputeSize
+                    // 本征测量通道（p116 max-content 容器探针、t_zchip flex base 探针）
+                    // 依赖 stretch known 旧域，行内级叶盒以 min-content 贡献污染祖先
+                    // 本征宽（div max-content 63→36 实证）。
+                    && run_mode == RunMode::PerformLayout
+                    && *INLINE_LEVEL_FIT_CONTENT
+                    // k38407 门②：替换元素排除（CSS2 §10.3.2 width:auto = 固有尺寸
+                    // 链；§10.3.9 shrink-to-fit 限 non-replaced）。
+                    && !item.is_replaced
+                    // 门⓪：仅 stretch 供宽域（style width 无定值）——显式/min/max-width
+                    // 原子盒 known 已定值，置 None 会打掉定尺走内容测量（r5396 钉测
+                    // inline-block width:16px 空原子被量 0、行内文本孤儿门翻转实证；
+                    // §10.3.9 shrink-to-fit 语义本就以 auto 宽为前提）。
+                    && item.size.width.is_none()
+                    && tree.child_count(item.node_id) == 0)
+            {
                 known_dimensions.width = None;
             }
             // ZW R6922（css-writing-modes-3 §5.2 + §7.1）：正交 flex/grid 根同免
@@ -1485,14 +1531,30 @@ fn perform_final_layout_on_in_flow_children(
             #[cfg(not(feature = "float_layout"))]
             let clear_pos = 0.0;
 
+            // ZW k38407：叶型行内级原子盒 shrink-to-fit 臂标记——known.width 已被上方
+            // 豁免置 None，available 矩形放全余宽，子布局自测 fit-content 宽返回。
+            let inline_s2f = item.is_in_same_bfc
+                && item.is_inline_level
+                && *INLINE_LEVEL_FIT_CONTENT
+                && known_dimensions.width.is_none();
             let item_layout = if item.is_in_same_bfc {
-                let width = known_dimensions
-                    .width
-                    .expect("Same-bfc child will always have defined width due to stretch sizing");
+                let width = if inline_s2f {
+                    0.0
+                } else {
+                    known_dimensions
+                        .width
+                        .expect("Same-bfc child will always have defined width due to stretch sizing")
+                };
 
                 // TODO: account for auto margins
                 let inset_left = item_non_auto_margin.left + content_box_inset.left;
-                let inset_right = container_outer_width - width - inset_left;
+                // s2f 盒可用矩形延伸到 BFC 右缘（right inset 0）——shrink-to-fit 的
+                // available = 包含块余宽（css-sizing-3 §5.2），非预设宽。
+                let inset_right = if inline_s2f {
+                    0.0
+                } else {
+                    container_outer_width - width - inset_left
+                };
                 let insets = [inset_left, inset_right];
 
                 // Compute child layout
@@ -1525,7 +1587,13 @@ fn perform_final_layout_on_in_flow_children(
             // Expand auto margins to fill available space
             // Note: Vertical auto-margins for relatively positioned block items simply resolve to 0.
             // See: https://www.w3.org/TR/CSS21/visudet.html#abs-non-replaced-width
-            let free_x_space = f32_max(0.0, stretch_width - final_size.width);
+            // k38407：叶型行内级盒 auto margin 恒 0（CSS2 §10.3.9）——s2f 收缩后自由空
+            // 间不参与 auto margin 分配（否则 inline-block margin:auto 被块级居中）。
+            let free_x_space = if inline_s2f {
+                0.0
+            } else {
+                f32_max(0.0, stretch_width - final_size.width)
+            };
             let x_axis_auto_margin_size = {
                 let auto_margin_count = item_margin.left.is_none() as u8 + item_margin.right.is_none() as u8;
                 if auto_margin_count > 0 {

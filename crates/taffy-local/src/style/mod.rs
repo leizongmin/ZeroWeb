@@ -1000,6 +1000,13 @@ impl<S: CheapCloneStr> BlockItemStyle for Style<S> {
         self.item_is_inline_level
     }
 
+    /// ZW k38407：替换元素标记（CSS2 §10.3.2 固有尺寸链，engine tree.rs
+    /// apply_replaced_element_sizing 置位）。
+    #[inline(always)]
+    fn item_is_replaced(&self) -> bool {
+        self.item_is_replaced
+    }
+
     /// ZW R6921：行内级 flex/grid 容器标记（inline-flex/inline-grid 块化前原始
     /// display）——块布局对其免传父 stretch known 宽（CSS2 §10.3.5 fit-content）。
     #[inline(always)]
@@ -1053,6 +1060,11 @@ impl<T: BlockItemStyle> BlockItemStyle for &'_ T {
     #[inline(always)]
     fn item_is_inline_level(&self) -> bool {
         (*self).item_is_inline_level()
+    }
+
+    #[inline(always)]
+    fn item_is_replaced(&self) -> bool {
+        (*self).item_is_replaced()
     }
 
     #[inline(always)]

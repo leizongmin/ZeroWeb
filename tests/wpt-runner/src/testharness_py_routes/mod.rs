@@ -1020,6 +1020,13 @@ fn py_routes() -> &'static [PyRoute] {
             matches: PyRouteMatch::Exact("html/infrastructure/urls/resolving-urls/query-encoding/resources/stash.py"),
             handle: route_query_encoding_stash,
         },
+        // 刀wildpath（wptfyi-network DC-2）：CSP support resource.py——上游恒
+        // ACAO `*` JSON 端点（wildcard-host-and-port 三源 cors 臂依赖；臂注见
+        // misc::route_csp_support_resource）。
+        PyRoute {
+            matches: PyRouteMatch::Exact("content-security-policy/support/resource.py"),
+            handle: route_csp_support_resource,
+        },
         PyRoute {
             matches: PyRouteMatch::Exact(
                 "html/infrastructure/urls/resolving-urls/query-encoding/resources/css-tmpl.py",
