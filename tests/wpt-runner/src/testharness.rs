@@ -5128,6 +5128,15 @@ pub(crate) fn run_any_js_window_case(
     let case_dir = Path::new(relative).parent().unwrap_or_else(|| Path::new(""));
     let mut support_sources = Vec::new();
     for script in wpt_meta_scripts(relative, source) {
+        // testdriver.js / testdriver-vendor.js / testdriver-actions.js are provided directly by
+        // prepare_harness_html's built-in stub; inlining upstream testdriver.js would trigger false
+        // unsupported-API detection on its unused method declarations.
+        if script == "/resources/testdriver.js"
+            || script == "/resources/testdriver-vendor.js"
+            || script == "/resources/testdriver-actions.js"
+        {
+            continue;
+        }
         let support_path = if let Some(root_relative) = script.strip_prefix('/') {
             wpt_root.join(root_relative)
         } else {
@@ -14949,6 +14958,10 @@ fn unsupported_testdriver_dependencies(source: &str) -> Vec<String> {
             && name != "bidi"
             && name != "get_computed_label"
             && name != "get_computed_role"
+            && name != "create_virtual_sensor"
+            && name != "update_virtual_sensor"
+            && name != "remove_virtual_sensor"
+            && name != "get_virtual_sensor_information"
             && !dependencies.contains(&name)
         {
             dependencies.push(name);
@@ -17460,6 +17473,23 @@ const TESTDRIVER_STUB: &str = r#"<script>
         return Promise.reject(e);
       }
     },
+    // W3C Generic Sensor API virtual sensor driver hooks (https://w3c.github.io/sensors/#automation)
+    create_virtual_sensor: function(sensorType, sensorParams) {
+      if (!globalThis.__zwVirtualSensors) return Promise.reject(new Error('virtual sensor unsupported'));
+      return globalThis.__zwVirtualSensors.create(sensorType, sensorParams);
+    },
+    update_virtual_sensor: function(sensorType, reading) {
+      if (!globalThis.__zwVirtualSensors) return Promise.reject(new Error('virtual sensor unsupported'));
+      return globalThis.__zwVirtualSensors.update(sensorType, reading);
+    },
+    remove_virtual_sensor: function(sensorType) {
+      if (!globalThis.__zwVirtualSensors) return Promise.reject(new Error('virtual sensor unsupported'));
+      return globalThis.__zwVirtualSensors.remove(sensorType);
+    },
+    get_virtual_sensor_information: function(sensorType) {
+      if (!globalThis.__zwVirtualSensors) return Promise.reject(new Error('virtual sensor unsupported'));
+      return globalThis.__zwVirtualSensors.getInfo(sensorType);
+    },
     // console-compat M2 切片 2（2026-10-14）：bidi.log.entry_added——页内 console 观测
     // 通道（WebDriver BiDi log.entryAdded 的 runner 等价面）。`on` 把 handler 注册进
     // shim `__zwConsoleBidiListeners`（`_zwConsoleEmit` 逐条目派发
@@ -17468,6 +17498,23 @@ const TESTDRIVER_STUB: &str = r#"<script>
     // shim 未加载（极老宿主）→ on 仍可注册（派发面自守卫）。
     // https://w3c.github.io/webdriver-bidi/#log-entryAdded
     bidi: {
+      permissions: {
+        set_permission: function(params) {
+          if (typeof globalThis.__zwSetPermission !== 'function') {
+            return Promise.reject(new Error('testdriver bidi.permissions.set_permission is not supported'));
+          }
+          var desc = params && params.descriptor;
+          return globalThis.__zwSetPermission(desc && desc.name, params && params.state);
+        }
+      },
+      emulation: {
+        set_geolocation_override: function(params) {
+          if (typeof globalThis.__zwSetGeolocationOverride !== 'function') {
+            return Promise.resolve();
+          }
+          return globalThis.__zwSetGeolocationOverride(params);
+        }
+      },
       log: {
         entry_added: {
           subscribe: function() {

@@ -17,11 +17,13 @@ mod runner;
 mod runner_text_metrics;
 mod test262_worker_host;
 mod testharness;
+mod testharness_aam;
 mod testharness_accname;
 mod testharness_console;
 mod testharness_cookies;
 mod testharness_cookiestore;
 mod testharness_css_corpus;
+mod testharness_device_apis;
 mod testharness_dnd;
 mod testharness_editing_corpus;
 mod testharness_fileapi;
@@ -105,6 +107,21 @@ Commands:
   testharness-permissions  Run imported permissions/ testharness cases (W3C Permissions API)
   testharness-mediasession  Run imported mediasession/ testharness cases (W3C Media Session API)
   testharness-gamepad  Run imported gamepad/ testharness cases (W3C Gamepad API)
+  testharness-html-aam  Run imported html-aam/ testharness cases (W3C HTML-AAM 1.0)
+  testharness-dpub-aam  Run imported dpub-aam/ testharness cases (W3C DPUB-AAM)
+  testharness-svg-aam  Run imported svg-aam/ testharness cases (W3C SVG-AAM)
+  testharness-js-builtins  Run imported js/builtins/ testharness cases (ECMAScript Builtins)
+  testharness-badging  Run imported badging/ testharness cases (W3C Badging API)
+  testharness-geolocation  Run imported geolocation/ testharness cases (W3C Geolocation API)
+  testharness-screen-wake-lock  Run imported screen-wake-lock/ testharness cases (W3C Screen Wake Lock API)
+  testharness-battery-status  Run imported battery-status/ testharness cases (W3C Battery Status API)
+  testharness-screen-orientation  Run imported screen-orientation/ testharness cases (W3C Screen Orientation API)
+  testharness-generic-sensor  Run imported generic-sensor/ testharness cases (W3C Generic Sensor API)
+  testharness-accelerometer  Run imported accelerometer/ testharness cases (W3C Accelerometer)
+  testharness-magnetometer  Run imported magnetometer/ testharness cases (W3C Magnetometer)
+  testharness-orientation-sensor  Run imported orientation-sensor/ testharness cases (W3C Orientation Sensor)
+  testharness-gyroscope  Run imported gyroscope/ testharness cases (W3C Gyroscope)
+  testharness-ambient-light  Run imported ambient-light/ testharness cases (W3C Ambient Light Sensor)
   testharness-wasm  Run pinned WebAssembly (wasm/jsapi) window testharness cases (page-wasm goal M1 / DC-1)
   testharness-wasm-core  Run imported wasm/core + wasm/webapi testharness corpus
                        (wasm-compat goal M1 / DC-2)
@@ -632,6 +649,51 @@ fn run_main() {
         }),
         "testharness-gamepad" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_gamepad::run_gamepad_cases(wpt_root, filter)
+        }),
+        "testharness-html-aam" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_aam::run_html_aam_cases(wpt_root, filter)
+        }),
+        "testharness-dpub-aam" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_aam::run_dpub_aam_cases(wpt_root, filter)
+        }),
+        "testharness-svg-aam" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_aam::run_svg_aam_cases(wpt_root, filter)
+        }),
+        "testharness-js-builtins" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_aam::run_js_builtins_cases(wpt_root, filter)
+        }),
+        "testharness-badging" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_device_apis::run_badging_cases(wpt_root, filter)
+        }),
+        "testharness-geolocation" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_device_apis::run_geolocation_cases(wpt_root, filter)
+        }),
+        "testharness-screen-wake-lock" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_device_apis::run_screen_wake_lock_cases(wpt_root, filter)
+        }),
+        "testharness-battery-status" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_device_apis::run_battery_status_cases(wpt_root, filter)
+        }),
+        "testharness-screen-orientation" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_device_apis::run_screen_orientation_cases(wpt_root, filter)
+        }),
+        "testharness-generic-sensor" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_device_apis::run_generic_sensor_cases(wpt_root, filter)
+        }),
+        "testharness-accelerometer" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_device_apis::run_accelerometer_cases(wpt_root, filter)
+        }),
+        "testharness-magnetometer" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_device_apis::run_magnetometer_cases(wpt_root, filter)
+        }),
+        "testharness-orientation-sensor" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_device_apis::run_orientation_sensor_cases(wpt_root, filter)
+        }),
+        "testharness-gyroscope" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_device_apis::run_gyroscope_cases(wpt_root, filter)
+        }),
+        "testharness-ambient-light" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_device_apis::run_ambient_light_cases(wpt_root, filter)
         }),
         "testharness-wasm" => cmd_testharness_wasm(&options, filter.as_deref()),
         "testharness-wasm-core" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {

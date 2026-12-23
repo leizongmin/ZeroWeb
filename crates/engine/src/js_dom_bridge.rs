@@ -9072,6 +9072,14 @@ pub fn generate_js_dom_shim() -> &'static str {
         // part29（2026-12-22）：W3C Media Session API、Gamepad API 与 Permissions WebIDL 规整。
         // https://w3c.github.io/mediasession/ / https://w3c.github.io/gamepad/ / https://w3c.github.io/permissions/
         s.push_str(include_str!("js_dom_shim/part29-mediasession-gamepad.js"));
+        // part30（2026-12-23）：W3C Badging / Geolocation / Screen Wake Lock / Battery Status / Screen Orientation API。
+        // https://w3c.github.io/badging/ / https://w3c.github.io/geolocation/ / https://w3c.github.io/screen-wake-lock/
+        // https://w3c.github.io/battery/ / https://w3c.github.io/screen-orientation/
+        s.push_str(include_str!("js_dom_shim/part30-device-apis.js"));
+        // part31（2026-12-23）：W3C Generic Sensor API 与具体传感器（Accelerometer / Gyroscope /
+        // Magnetometer / OrientationSensor / AmbientLightSensor）及虚拟传感器后端。
+        // https://w3c.github.io/sensors/
+        s.push_str(include_str!("js_dom_shim/part31-sensors.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

@@ -91,6 +91,7 @@
     'del': 'deletion',
     'details': 'group',
     'dfn': 'term',
+    'dt': 'term',
     'dialog': 'dialog',
     'em': 'emphasis',
     'fieldset': 'group',
@@ -129,17 +130,7 @@
     'tr': 'row',
     'ul': 'list',
     'div': 'generic',
-    'span': 'generic',
-    'b': 'generic',
-    'i': 'generic',
-    'u': 'generic',
-    'pre': 'generic',
-    'q': 'generic',
-    'samp': 'generic',
-    'small': 'generic',
-    'bdi': 'generic',
-    'bdo': 'generic',
-    'data': 'generic'
+    'span': 'generic'
   };
 
   function _tag(el) {
@@ -168,9 +159,50 @@
     var al = _attr(el, 'aria-label');
     if (al && al.trim() !== '') return true;
     var alb = _attr(el, 'aria-labelledby');
-    if (alb && alb.trim() !== '') return true;
+    if (alb && alb.trim() !== '') {
+      var ids = alb.trim().split(/\s+/);
+      for (var i = 0; i < ids.length; i++) {
+        var ref = globalThis.document ? globalThis.document.getElementById(ids[i]) : null;
+        if (ref) {
+          var txt = _computeAccName(ref, [el], true, false);
+          if (txt && txt.trim() !== '') return true;
+        }
+      }
+    }
     var t = _attr(el, 'title');
     if (t && t.trim() !== '') return true;
+    return false;
+  }
+
+  function _svgChildTitleText(el) {
+    var kids = el ? (el.children || []) : [];
+    for (var i = 0; i < kids.length; i++) {
+      if (_tag(kids[i]) === 'title') {
+        var txt = _normalizeWs(kids[i].textContent || '');
+        if (txt !== '') return txt;
+      }
+    }
+    return '';
+  }
+
+  function _isSvgElement(el) {
+    if (!el) return false;
+    if (el.namespaceURI && String(el.namespaceURI).indexOf('svg') !== -1) return true;
+    var t = _tag(el);
+    if (t === 'svg') return true;
+    if (t === 'circle' || t === 'ellipse' || t === 'g' || t === 'line' || t === 'path' ||
+        t === 'polygon' || t === 'polyline' || t === 'rect' || t === 'use' || t === 'image' ||
+        t === 'foreignobject' || t === 'symbol' || t === 'text' || t === 'tspan') {
+      return Boolean(_ancestorHasTag(el, { 'svg': true }));
+    }
+    return false;
+  }
+
+  function _hasSvgName(el) {
+    if (_hasAccessibleNameFromAttr(el)) return true;
+    if (_svgChildTitleText(el) !== '') return true;
+    var xt = _attr(el, 'xlink:title');
+    if (xt && xt.trim() !== '') return true;
     return false;
   }
 
@@ -206,8 +238,43 @@
   function _implicitRole(el) {
     var tag = _tag(el);
     if (!tag) return '';
+    // SVG-AAM 1.0 (https://w3c.github.io/svg-aam/#mapping_role_table)
+    if (_isSvgElement(el)) {
+      if (tag === 'svg') return 'graphics-document';
+      if (tag === 'a') return (_hasAttr(el, 'href') || _hasAttr(el, 'xlink:href')) ? 'link' : 'generic';
+      if (tag === 'image') return (_hasSvgName(el) || _isFocusable(el) || _hasGlobalAria(el)) ? 'img' : 'none';
+      if (tag === 'g') return (_hasSvgName(el) || _isFocusable(el) || _hasGlobalAria(el)) ? 'group' : 'generic';
+      if (tag === 'circle' || tag === 'ellipse' || tag === 'line' || tag === 'path' ||
+          tag === 'polygon' || tag === 'polyline' || tag === 'rect' || tag === 'use') {
+        return (_hasSvgName(el) || _isFocusable(el) || _hasGlobalAria(el)) ? 'graphics-symbol' : 'none';
+      }
+      if (tag === 'foreignobject') return (_hasSvgName(el) || _isFocusable(el) || _hasGlobalAria(el)) ? 'group' : 'generic';
+      if (tag === 'text') return 'generic';
+      return '';
+    }
     if (tag === 'a' || tag === 'area') {
       return _hasAttr(el, 'href') ? 'link' : 'generic';
+    }
+    if (tag === 'aside') {
+      // HTML-AAM el-aside (https://w3c.github.io/html-aam/#el-aside):
+      // scoped to body or main -> complementary; nested in sectioning content -> generic unless named
+      var curA = el.parentElement;
+      while (curA) {
+        var ptA = _tag(curA);
+        if (ptA === 'article' || ptA === 'aside' || ptA === 'nav') {
+          return _hasAccessibleNameFromAttr(el) ? 'complementary' : 'generic';
+        }
+        if (ptA === 'section') {
+          if (_hasAccessibleNameFromAttr(curA)) {
+            return _hasAccessibleNameFromAttr(el) ? 'complementary' : 'generic';
+          }
+          // Un-named section: per HTML-AAM, aside nested in sectioning content without accessible name -> generic
+          return _hasAccessibleNameFromAttr(el) ? 'complementary' : 'generic';
+        }
+        if (ptA === 'main' || ptA === 'body') break;
+        curA = curA.parentElement;
+      }
+      return 'complementary';
     }
     if (tag === 'img') {
       var alt = _attr(el, 'alt');
@@ -217,7 +284,7 @@
     if (tag === 'input') {
       var type = (_attr(el, 'type') || 'text').toLowerCase();
       if (type === 'button' || type === 'image' || type === 'reset' || type === 'submit') return 'button';
-      if (type === 'checkbox') return 'checkbox';
+      if (type === 'checkbox') return _hasAttr(el, 'switch') ? 'switch' : 'checkbox';
       if (type === 'radio') return 'radio';
       if (type === 'range') return 'slider';
       if (type === 'number') return 'spinbutton';
@@ -226,6 +293,10 @@
         return _hasAttr(el, 'list') ? 'combobox' : 'textbox';
       }
       if (type === 'hidden') return '';
+      if (type === 'color' || type === 'date' || type === 'datetime-local' ||
+          type === 'file' || type === 'month' || type === 'time' || type === 'week') {
+        return '';
+      }
       return 'textbox';
     }
     if (tag === 'select') {
@@ -235,7 +306,16 @@
     }
     if (tag === 'header' || tag === 'footer') {
       var sectioning = { 'article': true, 'aside': true, 'main': true, 'nav': true, 'section': true };
-      if (_ancestorHasTag(el, sectioning)) return 'generic';
+      var ancHf = el.parentElement;
+      while (ancHf) {
+        var atHf = _tag(ancHf);
+        var arHf = (_attr(ancHf, 'role') || '').trim().toLowerCase();
+        if (sectioning[atHf] || arHf === 'article' || arHf === 'complementary' ||
+            arHf === 'main' || arHf === 'navigation' || arHf === 'region') {
+          return 'generic';
+        }
+        ancHf = ancHf.parentElement;
+      }
       return tag === 'header' ? 'banner' : 'contentinfo';
     }
     if (tag === 'section') {
@@ -247,21 +327,72 @@
     if (tag === 'address') {
       return 'group';
     }
+    if (tag === 'dir') {
+      return 'list';
+    }
     if (tag === 'li') {
-      return 'listitem';
+      var lp = el.parentElement;
+      var lpt = lp ? _tag(lp) : '';
+      var lpr = lp ? (_attr(lp, 'role') || '').trim().toLowerCase() : '';
+      if (lpr === 'none' || lpr === 'presentation') return 'generic';
+      if (lpt === 'ul' || lpt === 'ol' || lpt === 'menu' || lpt === 'dir' || lpr === 'list') return 'listitem';
+      return 'generic';
+    }
+    if (tag === 'summary') {
+      var sp = el.parentElement;
+      if (sp && _tag(sp) === 'details') {
+        var skids = sp.children || [];
+        for (var ski = 0; ski < skids.length; ski++) {
+          if (_tag(skids[ski]) === 'summary') {
+            return skids[ski] === el ? 'button' : 'generic';
+          }
+        }
+      }
+      return 'generic';
     }
     if (tag === 'td') {
       var tbl = _ancestorHasTag(el, { 'table': true });
       if (tbl) {
         var tr = (_attr(tbl, 'role') || '').trim().toLowerCase();
+        if (tr === 'none' || tr === 'presentation') return 'generic';
         if (tr === 'grid' || tr === 'treegrid') return 'gridcell';
       }
       return 'cell';
     }
     if (tag === 'th') {
+      var tblH = _ancestorHasTag(el, { 'table': true });
+      if (tblH) {
+        var trH = (_attr(tblH, 'role') || '').trim().toLowerCase();
+        if (trH === 'none' || trH === 'presentation') return 'generic';
+      }
       var scope = (_attr(el, 'scope') || '').toLowerCase();
       if (scope === 'row' || scope === 'rowgroup') return 'rowheader';
+      if (scope === 'col' || scope === 'colgroup') return 'columnheader';
+      // HTML-AAM: th in a row containing only th cells -> columnheader; otherwise if first cell/no sibling th -> rowheader
+      var trEl = el.parentElement;
+      if (trEl && _tag(trEl) === 'tr') {
+        var hasTd = false;
+        var rowKids = trEl.children || [];
+        for (var rki = 0; rki < rowKids.length; rki++) {
+          if (_tag(rowKids[rki]) === 'td') { hasTd = true; break; }
+        }
+        if (hasTd) return 'rowheader';
+      }
       return 'columnheader';
+    }
+    if (tag === 'tr' || tag === 'thead' || tag === 'tbody' || tag === 'tfoot') {
+      var tblR = _ancestorHasTag(el, { 'table': true });
+      if (tblR) {
+        var trR = (_attr(tblR, 'role') || '').trim().toLowerCase();
+        if (trR === 'none' || trR === 'presentation') return 'generic';
+      }
+    }
+    if (tag === 'caption') {
+      var cp = el.parentElement;
+      if (!cp || _tag(cp) !== 'table') return 'generic';
+      var cpr = (_attr(cp, 'role') || '').trim().toLowerCase();
+      if (cpr === 'none' || cpr === 'presentation') return 'generic';
+      return 'caption';
     }
     if (Object.prototype.hasOwnProperty.call(TAG_SIMPLE_ROLE, tag)) {
       return TAG_SIMPLE_ROLE[tag];
@@ -325,6 +456,8 @@
     if (_hasAttr(el, 'hidden')) return true;
     var ah = _attr(el, 'aria-hidden');
     if (ah && ah.toLowerCase() === 'true') return true;
+    // HTML-AAM: <area> elements inside <map> have UA display:none yet remain accessible
+    if (_tag(el) === 'area') return false;
     try {
       if (el.style) {
         if (el.style.display === 'none' || el.style.visibility === 'hidden') return true;
@@ -393,13 +526,33 @@
     }
 
     // Step 2D: Host language label
+    // (0) SVG-AAM: child <title> element & xlink:title (https://w3c.github.io/svg-aam/#mapping_additional_nd)
+    if (_isSvgElement(node)) {
+      var svgTitle = _svgChildTitleText(node);
+      if (svgTitle !== '') return svgTitle;
+      var xlinkTitle = _attr(node, 'xlink:title');
+      if (xlinkTitle !== null && xlinkTitle.trim() !== '') return _normalizeWs(xlinkTitle);
+    }
     // (1) img / area / input[type=image] 的 alt 属性
     if (tag === 'img' || tag === 'area' || (tag === 'input' && (_attr(node, 'type') || '').toLowerCase() === 'image')) {
       var alt = _attr(node, 'alt');
       if (alt !== null) {
         if (alt.trim() !== '') return _normalizeWs(alt);
-        if (alt === '') return '';
+        if (alt === '' && tag !== 'input') return '';
       }
+      if (tag === 'input' && (_attr(node, 'type') || '').toLowerCase() === 'image') {
+        var imgVal = _attr(node, 'value');
+        if (imgVal !== null && imgVal.trim() !== '') return _normalizeWs(imgVal);
+        var imgTitle = _attr(node, 'title');
+        if (imgTitle !== null && imgTitle.trim() !== '') return _normalizeWs(imgTitle);
+        if (alt === '') return '';
+        return 'Submit Query';
+      }
+    }
+    // (1b) optgroup label attribute (HTML-AAM)
+    if (tag === 'optgroup') {
+      var ogLbl = _attr(node, 'label');
+      if (ogLbl !== null && ogLbl.trim() !== '') return _normalizeWs(ogLbl);
     }
     // (2) input[type=button|submit|reset] 的 value（或默认 Submit/Reset）
     if (tag === 'input') {
@@ -416,7 +569,7 @@
         if (lblText !== '') return lblText;
       }
     }
-    if (isRoot && (tag === 'textarea' || tag === 'select' || tag === 'meter' || tag === 'output' || tag === 'progress')) {
+    if (isRoot && (tag === 'textarea' || tag === 'select' || tag === 'meter' || tag === 'output' || tag === 'progress' || tag === 'button')) {
       var ctrlLbl = _collectHtmlLabels(node, nextVisited);
       if (ctrlLbl !== '') return ctrlLbl;
     }
@@ -515,18 +668,24 @@
 
   function _collectHtmlLabels(ctrl, visited) {
     var labels = [];
-    // 1. 经 document 树序收集 label[for=id] 与包裹祖先 <label>
     var id = _attr(ctrl, 'id');
-    var allLabels = globalThis.document ? globalThis.document.querySelectorAll('label') : [];
-    for (var i = 0; i < allLabels.length; i++) {
-      var l = allLabels[i];
-      var f = _attr(l, 'for');
-      if (f !== null) {
-        if (id && f === id) labels.push(l);
-      } else if (typeof l.contains === 'function' && l.contains(ctrl)) {
-        labels.push(l);
+    // Walk DOM tree directly via childNodes/children rather than document.querySelectorAll('label')
+    // to avoid duplicate entries when innerHTML-inserted labels appear in both snapshot and pending views.
+    function _walkLabels(node) {
+      if (!node || node.nodeType !== 1) return;
+      if (_tag(node) === 'label') {
+        var f = _attr(node, 'for');
+        if (f !== null) {
+          if (id && f === id) labels.push(node);
+        } else if (typeof node.contains === 'function' && node.contains(ctrl)) {
+          labels.push(node);
+        }
       }
+      var ch = node.children || [];
+      for (var i = 0; i < ch.length; i++) _walkLabels(ch[i]);
     }
+    var root = (globalThis.document && (globalThis.document.body || globalThis.document.documentElement)) || null;
+    if (root) _walkLabels(root);
     if (labels.length === 0) return '';
     var parts = [];
     for (var j = 0; j < labels.length; j++) {

@@ -643,3 +643,16 @@ shards:
     script_timeout: 600000
     case_timeout: 3600
     time_limit: 10800
+  # 2026-12-23 Batch 8：HTML-AAM / DPUB-AAM / SVG-AAM 与 js/builtins 纯 JS 套件。
+  - name: aam-js
+    suites: "html-aam dpub-aam svg-aam js-builtins"
+    fetch: "fetch-wpt-aam fetch-wpt-js-builtins"
+    fetch_scripts: ""
+    time_limit: 3600
+  # 2026-12-23 Batch 8：W3C 设备 API（badging/geolocation/wake-lock/battery/screen-orientation）
+  # 与 Generic Sensor 家族（generic-sensor/accelerometer/magnetometer/orientation-sensor/gyroscope/ambient-light）。
+  - name: device-sensors
+    suites: "badging geolocation screen-wake-lock battery-status screen-orientation generic-sensor accelerometer magnetometer orientation-sensor gyroscope ambient-light"
+    fetch: "fetch-wpt-device-sensors"
+    fetch_scripts: ""
+    time_limit: 3600
