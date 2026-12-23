@@ -2127,7 +2127,74 @@
               } catch (_eSwD) {}
             }
           }
+          // 刀inh-img（wptfyi-network，2026-12-24）：子帧文档 img settle 驱动点①
+          // ——settle 相位逐 entry.doc 扫描（页 load 前写入的子帧 img 由本点承载；
+          // 页 load 后等待窗写入由 part05 R206b appendChild 出口点②承接——
+          // loadStep5275 重试循环窗后退出，本函数不再被调，探针实测）。
+          try {
+            var _inhCache2 = (typeof _iframeDocCache !== 'undefined') ? _iframeDocCache : null;
+            for (var _inhK2 in _inhCache2) {
+              var _inhE2 = _inhCache2[_inhK2];
+              if (_inhE2 && _inhE2.doc) _zwInhImgSettleDoc(_inhE2.doc);
+            }
+          } catch (_eInhSweep2) {}
         };
+        // 刀inh-img helper（点①②共享体，globalThis 挂载跨 part 可见——点②
+        // 在 part05 R206b 出口）：单帧文档 img settle——detached 树子帧
+        //（about:blank 写入/blob/data/srcdoc）的 img 游离于顶页扫描（document 只
+        // 覆盖顶页）与 mutation hook（detached 无宿主桥）之外，装载检查永不驱动
+        // ＝CSP 继承 img blocked 断言永等（history-iframe 家族 8 案页级 T 单根；
+        // 探针定谳：同 URL 顶页 img ctl-blocked 即派、子帧 img complete=false 4s
+        // 无终态）。
+        // - CSP 门：`__zwCspImgCheck` 按顶页策略判定（spec 策略容器继承——本地
+        //   scheme 帧继承 initiator 容器策略，帧文档无自有 CSP 时容器策略即生效
+        //   策略；帧自有 meta CSP 并集语义 FIXME 挂账）。
+        // - 派发：detached 元素无 dispatchEvent 体系（_zwMEl plain 对象），编译
+        //   执行 onerror/onload 内容属性（on* 原型 getter fallback 已对子帧元素
+        //   可编译——ownerDocument 回落主 document 门放行；with(this) 绑帧元素、
+        //   with(document) 绑帧 doc，top 自由变量落 globalThis 与帧语境同值）。
+        //   error 事件 setTimeout 0 异步派（spec update-the-image-data 错误事件
+        //   异步；runner timer 通道等待窗运转探针已证）。
+        // - 非 blocked → _zwAvailableImages 命中登记 load；miss 保守维持 pending
+        //   （子帧 img fetch 臂后续刀）。
+        // 幂等：img 元素盖 `_zwInhImgDone` 印（MEl plain 对象 own 属性承载；
+        // appendChild 重复触发/settle 100ms 重跑不重派）。
+        // https://html.spec.whatwg.org/multipage/browsers.html#policy-containers
+        globalThis.__zwInhImgSettleDoc = function (doc) {
+          try {
+            if (!doc || typeof doc.querySelectorAll !== 'function') return;
+            var _inhImgs = doc.querySelectorAll('img');
+            for (var _inhIi = 0; _inhImgs && _inhIi < _inhImgs.length; _inhIi++) {
+              var _inhIm = _inhImgs[_inhIi];
+              if (!_inhIm || _inhIm._zwInhImgDone) continue;
+              var _inhRaw = '';
+              try { _inhRaw = String(_inhIm.getAttribute('src') || ''); } catch (_eInhA) {}
+              _inhIm._zwInhImgDone = true;
+              if (!_inhRaw) continue;
+              var _inhAbs = _inhRaw;
+              try { _inhAbs = new globalThis.URL(_inhRaw, doc.baseURI).href; } catch (_eInhU) {}
+              var _inhType = null;
+              if (typeof __zwCspImgCheck === 'function' && __zwCspImgCheck(_inhAbs, '', '') === '1') {
+                _inhType = 'error';
+              } else {
+                var _inhAv = (globalThis._zwAvailableImages || {})[_inhAbs];
+                if (_inhAv) _inhType = 'load';
+              }
+              if (!_inhType) continue;
+              var _inhH = '';
+              try { _inhH = String(_inhIm.getAttribute(_inhType === 'error' ? 'onerror' : 'onload') || ''); } catch (_eInhH) {}
+              if (!_inhH) continue;
+              setTimeout((function (_imInh, _hInh, _tInh) {
+                return function () {
+                  try {
+                    var _fInh = new Function('event', 'with(document){with(this){\n' + _hInh + '\n}}');
+                    _fInh.call(_imInh, { type: _tInh });
+                  } catch (_eInhRun) {}
+                };
+              })(_inhIm, _inhH, _inhType), 0);
+            }
+          } catch (_eInhSweep) {}
+        }
         // media-audio M3 第十八批补（2026-09-04）：createElementNS(HTMLNS,'iframe')
         // 形态的 iframe——host tag store 对 ns handle 为空（CreateElementNS 不入
         // _realTag 读的 tag 表，探针实证 __zw_get_tag_handle 返 ''）→ 恒 gate miss

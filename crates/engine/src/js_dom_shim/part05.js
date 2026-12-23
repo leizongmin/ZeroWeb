@@ -5046,6 +5046,14 @@
           if (c && c.nodeType === 1 && String(c.tagName || '').toUpperCase() === 'SCRIPT') {
             _zwRunIframeDynamicScript(doc, c);
           }
+          // 刀inh-img 驱动点②：帧文档 body 动态插入后的 img settle——页 load 后
+          // 等待窗的写入（history-iframe 语料 write_img_to_about_blank 在
+          // promise_test 等待期 contentDocument.body.appendChild）在相位①（settle
+          // 每 100ms 重跑）窗外，此处按插入事件驱动。全 doc 扫描幂等（`_zwInhImgDone`
+          // 印）——div 子树载 img 与帧内脚本直 append img 两形同覆盖。
+          if (c && c.nodeType === 1 && typeof globalThis.__zwInhImgSettleDoc === 'function') {
+            globalThis.__zwInhImgSettleDoc(doc);
+          }
         } catch (_e206btr) {}
         return _r206bR;
       };
