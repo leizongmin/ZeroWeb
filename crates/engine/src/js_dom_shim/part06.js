@@ -196,11 +196,12 @@
     // collectAll 模式的对象身份去重（无 handle/id 的解析产物字符串键 null，
     // seenD 拦不住同对象重访——QSA 收集面双计防线，调用方合并处另有身份 Set）。
     var seenObjD = collectAll ? new Set() : null;
+    var inDocCacheD = new Map();
     for (var di = 0; di < _zwPendingAdded.length; di++) {
       var rootD = _zwPendingAdded[di];
       if (!rootD || rootD.nodeType !== 1) continue;
       if (_zwHCDeadSet && _zwHCDeadSet.has(rootD)) continue;
-      try { if (!_zwPendingNodeInDoc(rootD)) continue; } catch (_ePd) { continue; }
+      try { if (!_zwPendingNodeInDoc(rootD, inDocCacheD)) continue; } catch (_ePd) { continue; }
       var stkD = [rootD];
       while (stkD.length) {
         var ndD = stkD.pop();
@@ -10719,13 +10720,13 @@
   // R125 gEBI（R5001 片 a）既有形态：无身份节点改用 R3254-K3/R304 挂载槽
   // `_zwSelPendingParent` 的 parentSel/parentHandle 作锚点爬升判定。带槽 =
   // 已记账到 in-doc 挂载点的解析产物；createElement 孤儿无槽，R346 排除语义不变。
-  function _zwPendingNodeInDoc(nd) {
+  function _zwPendingNodeInDoc(nd, inDocCache) {
     var sel = nd.__zwSelector || null, h = nd.__zwHandle || null;
-    if (sel || h) return !!_zwMutationInDoc(sel, h);
+    if (sel || h) return !!_zwMutationInDoc(sel, h, undefined, inDocCache);
     var pl = nd._zwSelPendingParent;
     if (pl) {
-      if (pl.parentSel && _zwMutationInDoc(pl.parentSel, null)) return true;
-      if (pl.parentHandle && _zwMutationInDoc(null, pl.parentHandle)) return true;
+      if (pl.parentSel && _zwMutationInDoc(pl.parentSel, null, undefined, inDocCache)) return true;
+      if (pl.parentHandle && _zwMutationInDoc(null, pl.parentHandle, undefined, inDocCache)) return true;
     }
     // editing-compat M2：槽只打在 fragment **顶层**视图（setter 侧 R304 打点）——
     // 深层解析子（≥2 级，如 `<div><div contenteditable>` 的内层）无槽无身份，
@@ -10737,7 +10738,7 @@
       try { anc = anc.parentNode; } catch (_eppid) { return false; }
     }
     if (anc && (anc.__zwSelector || anc.__zwHandle)) {
-      return !!_zwMutationInDoc(anc.__zwSelector || null, anc.__zwHandle || null);
+      return !!_zwMutationInDoc(anc.__zwSelector || null, anc.__zwHandle || null, undefined, inDocCache);
     }
     return false;
   }
@@ -18216,28 +18217,51 @@
       }
       return false;
     }
-    function _namedSnapshot(v) {
+    // OPTIMIZATION（bilibili 探针：_namedSnapshot 全表扫 tagName 触发 5 万+ 宿主
+    // __zw_get_tag）：把五类可命名元素及其 name/id/树内判定按宿主视图戳缓存——
+    // 文档 named 属性 miss 时只扫缓存候选（通常个位数），不再逐次遍历全部元素
+    // 走代理 tagName/getAttribute。结构或属性 mutation 会改变视图戳/pending 代际，
+    // 命中即重建，语义与每次全扫一致。
+    var _namedCandKey = null;
+    var _namedCandList = null;
+    function _namedCandidates() {
+      var key = '';
+      try {
+        var st = (typeof __zw_dom_view_stamp === 'function') ? String(__zw_dom_view_stamp() || '') : '';
+        key = st + '\x1e'
+          + ((typeof _zwApplyGeneration === 'function') ? _zwApplyGeneration() : 0) + '\x1e'
+          + ((typeof _zwPAGen !== 'undefined') ? _zwPAGen : 0) + '\x1e'
+          + ((typeof _zwPendingRemoved !== 'undefined' && _zwPendingRemoved) ? _zwPendingRemoved.length : 0);
+      } catch (_eNCk) { key = ''; }
+      if (key && _namedCandKey === key && _namedCandList) return _namedCandList;
       var els, out = [];
-      try { els = _zwDocAllElements(); } catch (_eNS) { return out; }
+      try { els = _zwDocAllElements(); } catch (_eNCl) { return out; }
       for (var i = 0; i < els.length; i++) {
         var el = els[i];
         if (!el) continue;
         try {
-          // OPTIMIZATION：named access 只可能命中五类元素；先用已缓存的 tagName 过滤，
-          // 避免对 div/span/a 等绝大多数元素逐次 getAttribute(name/id) 走两次 proxy trap
-          // 与宿主读（bilibili document 属性 miss 路径实测 20 万级调用）。
           var tag = String(el.localName || el.tagName || '').toLowerCase();
           if (tag !== 'embed' && tag !== 'form' && tag !== 'iframe'
               && tag !== 'img' && tag !== 'object') continue;
           if (!el.getAttribute || !_zwIsHTMLNamespace(el)) continue;
           var nm = el.getAttribute('name');
           var idv = el.getAttribute('id');
-          var hit = nm === v
-            && (tag === 'embed' || tag === 'form' || tag === 'iframe' || tag === 'img' || tag === 'object');
-          if (!hit && tag === 'img' && idv === v && nm) hit = true;
-          if (!hit && tag === 'object' && idv === v) hit = true;
-          if (hit && _zwNamedInTree(el)) out.push(el);
-        } catch (_eNS2) {}
+          if (!_zwNamedInTree(el)) continue;
+          out.push({ tag: tag, nm: nm, idv: idv, el: el });
+        } catch (_eNCi) {}
+      }
+      _namedCandKey = key;
+      _namedCandList = out;
+      return out;
+    }
+    function _namedSnapshot(v) {
+      var cands = _namedCandidates(), out = [];
+      for (var i = 0; i < cands.length; i++) {
+        var c = cands[i];
+        var hit = c.nm === v;
+        if (!hit && c.tag === 'img' && c.idv === v && c.nm) hit = true;
+        if (!hit && c.tag === 'object' && c.idv === v) hit = true;
+        if (hit) out.push(c.el);
       }
       return out;
     }
@@ -34437,6 +34461,10 @@ function _zwIdlOwnMask(obj) {
       return Reflect.getOwnPropertyDescriptor(t, p);
     },
     get: function (t, p, receiver) {
+      // OPTIMIZATION（bilibili 属性读采样）：`_` 前缀内部键（__zwHandle/__zwSelector/
+      // __zwIsText/__zwMatRef）在下方 K176 外部 receiver 门与函数门控均因
+      // `p.charAt(0) !== '_'` 被排除，恒等 `t[p]`；顶部直返免多次字符串检查。
+      if (typeof p === 'string' && p.charCodeAt(0) === 95) return t[p];
       // 刀176：外来 receiver 身份门（attribute-getter step 1.1.2.1）——派生/
       // Proxy 接收者沿原型链经本 trap 解析（receiver ∉ {本代理, 裸 target}），
       // armed 后走描述符链走查，命中访问器（get/set）即抛 TypeError——WPT

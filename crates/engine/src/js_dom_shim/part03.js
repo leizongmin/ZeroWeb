@@ -32900,6 +32900,18 @@
   // 8192 清空只损性能不损语义（epoch 内 handle↔元素绑定稳定，spec tagName 不可变，
   // https://dom.spec.whatwg.org/#dom-element-tagname）。
   var _zwP39HandleSeen = new Map();
+  // OPTIMIZATION（bilibili 探针 `__zw_get_tag_handle` 6 万次）：handle 权威 tag 章——
+  // 仅存宿主 `__zw_get_tag_handle` / R100 反查命中的正值（handle 单调不复用且
+  // tagName 不可变，spec https://dom.spec.whatwg.org/#dom-element-tagname），跨
+  // epoch 持久；负缓存/DIV 兜底仍走每 epoch 清空的 `_zwP39HandleSeen`，不改变
+  // 「宿主缺席窗不落负值」语义（r155 两钉）。
+  var _zwHandleTagFinal = new Map();
+  function _zwHandleTagFinalSet(h, t) {
+    try {
+      if (_zwHandleTagFinal.size >= 65536) _zwHandleTagFinal.clear();
+      _zwHandleTagFinal.set(String(h), String(t));
+    } catch (_eHtfS) {}
+  }
   function _zwH39SeenSet(h, t) {
     try {
       if (_zwP39HandleSeen.size >= 8192) _zwP39HandleSeen.clear();
@@ -33460,14 +33472,31 @@
       }
       // 刀127：handle 章读取（创建印章之后——印章权威优先，命中不再落章）。
       try {
+        var _hFv = _zwHandleTagFinal.get(String(handle));
+        if (_hFv != null) return String(_hFv);
+      } catch (_eHtfG) {}
+      try {
         var _h39v = _zwP39HandleSeen.get(String(handle));
         if (_h39v != null) return String(_h39v);
       } catch (_e127hl) {}
     }
     if (handle && typeof __zw_get_tag_handle === 'function') {
+      // OPTIMIZATION：handle 权威正值（创建印章/final 章）与 sel 路径同行——sel
+      // 在 host 快照 miss（pending/新元素 sel+handle 同体）时旧实现跳进 handle 宿主
+      // 查询，bilibili gOPD 路径 10 万次 `__zw_get_tag_handle` 主源；handle 章命中即返。
+      try {
+        if (globalThis._zwHandleCreateTag) {
+          var _hctFast2 = globalThis._zwHandleCreateTag[String(handle)];
+          if (_hctFast2) return _zwAsciiUpper(String(_hctFast2));
+        }
+      } catch (_eHctFast2) {}
+      try {
+        var _hFv2 = _zwHandleTagFinal.get(String(handle));
+        if (_hFv2 != null) return String(_hFv2);
+      } catch (_eHtfG2) {}
       try {
         var ht = __zw_get_tag_handle(handle);
-        if (ht) { var _h39u = _zwAsciiUpper(ht); _zwH39SeenSet(handle, _h39u); return _h39u; }
+        if (ht) { var _h39u = _zwAsciiUpper(ht); _zwH39SeenSet(handle, _h39u); _zwHandleTagFinalSet(handle, _h39u); return _h39u; }
       } catch (_e) {}
     }
     // js-dom M3 R100：跨 execute 的 handle 元素（已应用入文档，当前 execute 的
@@ -33478,7 +33507,7 @@
         var _r100s = _r100SelOfHandle(handle);
         if (_r100s && typeof __zw_get_tag === 'function') {
           var rt = __zw_get_tag(_r100s);
-          if (rt) { var _h39r = _zwAsciiUpper(rt); _zwH39SeenSet(handle, _h39r); return _h39r; }
+          if (rt) { var _h39r = _zwAsciiUpper(rt); _zwH39SeenSet(handle, _h39r); _zwHandleTagFinalSet(handle, _h39r); return _h39r; }
         }
       } catch (_e100t) {}
     }

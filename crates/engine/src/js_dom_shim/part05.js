@@ -15288,9 +15288,67 @@
   // 比较器天然走新序）。ES2019+ sort 稳定＝host 快照序保底（比较器 0 返回不扰动）。
   function _zwK242ResortProxies(list) {
     if (!list || list.length < 2 || typeof _zwDocPosCmp !== 'function') return list;
+    // OPTIMIZATION（bilibili 属性读采样：排序比较器占 __zwSelector 读约 8%）：
+    // 旧每次比较都重读 a/b.__zwSelector、重新沿 __zw_parent 爬两串祖先链、每次
+    // 重取 _childNodeList 并逐子读 __zwSelector。改为单次排序内缓存 sel/祖先链/
+    // 父→子序索引，比较器只做字符串数组与索引比较，语义与 `_zwDocPosCmp` 恒等。
+    var _selOf = new Map();
+    var _chainOf = new Map();
+    var _kidsIdxOf = new Map();
+    var _resolveSel = function (x) {
+      if (!x) return x;
+      if (typeof x !== 'object' && typeof x !== 'function') {
+        return x.__zwSelector || x;
+      }
+      if (_selOf.has(x)) return _selOf.get(x);
+      var s2 = null;
+      try { s2 = x.__zwSelector || x; } catch (_eK242s) { s2 = x; }
+      _selOf.set(x, s2);
+      return s2;
+    };
+    var _chainFor = function (s3) {
+      if (_chainOf.has(s3)) return _chainOf.get(s3);
+      var c3 = [];
+      try {
+        for (var n3 = s3; n3 && c3.length < 64; n3 = __zw_parent(n3)) c3.unshift(n3);
+      } catch (_eK242c) { c3 = null; }
+      _chainOf.set(s3, c3);
+      return c3;
+    };
+    var _kidIdxFor = function (parentSel, childSel) {
+      var idxMap = _kidsIdxOf.get(parentSel);
+      if (idxMap === undefined) {
+        idxMap = new Map();
+        try {
+          var ks3 = _childNodeList(parentSel, null) || [];
+          for (var k3 = 0; k3 < ks3.length; k3++) {
+            var ch3 = ks3[k3] && ks3[k3].__zwSelector;
+            if (ch3 !== undefined && ch3 !== null && !idxMap.has(ch3)) idxMap.set(ch3, k3);
+          }
+        } catch (_eK242k) {}
+        _kidsIdxOf.set(parentSel, idxMap);
+      }
+      var r3 = idxMap.get(childSel);
+      return r3 === undefined ? -1 : r3;
+    };
     return list.slice().sort(function (a, b) {
       if (!a || !b) return 0;
-      return _zwDocPosCmp(a, b);
+      if (a === b) return 0;
+      var as = _resolveSel(a), bs = _resolveSel(b);
+      if (!as || !bs || as === bs || typeof __zw_parent !== 'function') return 0;
+      var ac = _chainFor(as), bc = _chainFor(bs);
+      if (!ac || !bc) return 0;
+      var ci = 0;
+      while (ci < ac.length && ci < bc.length && ac[ci] === bc[ci]) ci++;
+      if (ci === 0) return 0;
+      if (ci === ac.length) return -1;
+      if (ci === bc.length) return 1;
+      try {
+        var ia = _kidIdxFor(ac[ci - 1], ac[ci]);
+        var ib = _kidIdxFor(ac[ci - 1], bc[ci]);
+        if (ia < 0 || ib < 0) return 0;
+        return ia - ib;
+      } catch (_eK242d) { return 0; }
     });
   }
   // s82（html-semantics M2）：handle 形元素（createElement/fragment 产物，
@@ -22854,6 +22912,18 @@
     Object.defineProperty(arr, String(i), { value: v, writable: true, enumerable: true, configurable: true });
     return arr;
   }
+  // OPTIMIZATION（bilibili 属性读采样：集合构建去重循环是 __zwHandle/__zwSelector
+  // 读主源之一）：节点集合身份键统一提取（handle → MatRef.handle → sel），供 Set 去重。
+  function _zwCollNodeKey(x) {
+    try {
+      if (!x) return null;
+      if (x.__zwHandle != null) return 'h:' + x.__zwHandle;
+      var _mr = x.__zwMatRef;
+      if (_mr && _mr.__zwHandle != null) return 'h:' + _mr.__zwHandle;
+      if (x.__zwSelector) return 's:' + x.__zwSelector;
+    } catch (_eCnk) {}
+    return null;
+  }
   function _zwMakeCollection(arr, htmlCollection, liveSpec) {
     var a = arr || [];
     if (htmlCollection) {
@@ -22890,6 +22960,13 @@
         } else {
           _r333Cand = _zwPendingAdded;
         }
+        // OPTIMIZATION（bilibili 属性读采样）：并入去重键集合一次构建——旧实现对每个
+        // pending 候选 × 全部 els 逐元素重读 proxy `__zwHandle`/`__zwSelector`，大集合
+        // （getElementsByTagName 全量）下是 O(N×M) proxy trap；Set 后 O(N+M)。
+        var _k493ElsKeys = null;
+        var _k493RemKeys = null;
+        var _k493ElsSeen = null;
+        var _k493DocCache = new Map();
         for (var _pa = 0; _pa < _r333Cand.length; _pa++) {
           var _pnd = _r333Cand[_pa];
           // 刀127：墓碑跳过——消零节点已从活性面剔除（R52），不得再并入集合视图
@@ -22913,7 +22990,7 @@
           // R54：构建期并入同款主文档过滤（走 `_zwNodeParent` 挂载记账链——append 当时写入，
           // 不断链；detached/foreign 容器根无链 → false；noShadow=true 不穿透 shadow 边界）。
           // scoped 桶条目已在桶内（父匹配），跳过 in-doc 门以保 detached 作用域容器（R120 WPT 形态）可并入。
-          if (!(_r333Cand !== _zwPendingAdded) && _pnd && _pnd.__zwHandle && !_zwMutationInDoc(null, _pnd.__zwHandle, true)) continue;
+          if (!(_r333Cand !== _zwPendingAdded) && _pnd && _pnd.__zwHandle && !_zwMutationInDoc(null, _pnd.__zwHandle, true, _k493DocCache)) continue;
           // 刀k373d（wptfyi-dom stream）：构建期并入补 R382 ghost 门。流物化 script
           //（k377 章 handle）的桶条目在 wire 落宿主＋apply 换代后是幽灵：overlay
           // merge（childNodes 路径）有 R382 跨代际＋host 真含摘位，本构建期并入无
@@ -22953,45 +23030,42 @@
           // 2 项集合 spread 得 4——dup 发生在本并入循环，非 getter 融合）。MatRef 桥
           // 身份对齐同 handle 双表示；同册 removed 条目（整体替换 replaced 产物）不再
           // 并入。真不相连双表示（无共享身份）不触发，零行为漂移。
-          var _k493Pid = null;
-          try {
-            if (_pnd && _pnd.__zwHandle != null) _k493Pid = 'h:' + _pnd.__zwHandle;
-            else if (_pnd && _pnd.__zwMatRef && _pnd.__zwMatRef.__zwHandle != null) _k493Pid = 'h:' + _pnd.__zwMatRef.__zwHandle;
-            else if (_pnd && _pnd.__zwSelector) _k493Pid = 's:' + _pnd.__zwSelector;
-          } catch (_e493pid) { _k493Pid = null; }
+          var _k493Pid = _zwCollNodeKey(_pnd);
           if (_k493Pid != null) {
-            var _k493Dup = false;
-            for (var _k493ei = 0; _k493ei < els.length; _k493ei++) {
-              var _k493eid = null;
-              try {
+            if (_k493ElsKeys === null) {
+              _k493ElsKeys = new Set();
+              _k493ElsSeen = new Set();
+              for (var _k493ei = 0; _k493ei < els.length; _k493ei++) {
                 var _k493ex = els[_k493ei];
-                if (_k493ex && _k493ex.__zwHandle != null) _k493eid = 'h:' + _k493ex.__zwHandle;
-                else if (_k493ex && _k493ex.__zwMatRef && _k493ex.__zwMatRef.__zwHandle != null) _k493eid = 'h:' + _k493ex.__zwMatRef.__zwHandle;
-                else if (_k493ex && _k493ex.__zwSelector) _k493eid = 's:' + _k493ex.__zwSelector;
-              } catch (_e493eid) { _k493eid = null; }
-              if (_k493eid != null && _k493eid === _k493Pid) { _k493Dup = true; break; }
-            }
-            if (!_k493Dup) {
+                _k493ElsSeen.add(_k493ex);
+                var _k493ek = _zwCollNodeKey(_k493ex);
+                if (_k493ek != null) _k493ElsKeys.add(_k493ek);
+              }
+              _k493RemKeys = new Set();
               for (var _k493ri = 0; _k493ri < _k262Rem.length; _k493ri++) {
-                var _k493rid = null;
-                try {
-                  var _k493rx = _k262Rem[_k493ri];
-                  if (_k493rx === _pnd) { _k493rid = _k493Pid; }
-                  else if (_k493rx && _k493rx.__zwHandle != null) _k493rid = 'h:' + _k493rx.__zwHandle;
-                  else if (_k493rx && _k493rx.__zwMatRef && _k493rx.__zwMatRef.__zwHandle != null) _k493rid = 'h:' + _k493rx.__zwMatRef.__zwHandle;
-                  else if (_k493rx && _k493rx.__zwSelector) _k493rid = 's:' + _k493rx.__zwSelector;
-                } catch (_e493rid) { _k493rid = null; }
-                if (_k493rid != null && _k493rid === _k493Pid) { _k493Dup = true; break; }
+                var _k493rx = _k262Rem[_k493ri];
+                if (_k493rx === _pnd) { _k493RemKeys.add(_k493Pid); continue; }
+                var _k493rk = _zwCollNodeKey(_k493rx);
+                if (_k493rk != null) _k493RemKeys.add(_k493rk);
               }
             }
-            if (_k493Dup) continue;
+            if (_k493ElsKeys.has(_k493Pid) || _k493RemKeys.has(_k493Pid)) continue;
           }
           var _pm = false;
           try { _pm = liveSpec.matches(_pnd); } catch (_e) { _pm = false; }
           if (_pm) {
-            var _pd2 = false;
-            for (var _pj = 0; _pj < els.length; _pj++) if (els[_pj] === _pnd) { _pd2 = true; break; }
-            if (!_pd2) _zwSafePush(els, _pnd);
+            if (_k493ElsSeen === null) {
+              _k493ElsSeen = new Set();
+              for (var _pj0 = 0; _pj0 < els.length; _pj0++) _k493ElsSeen.add(els[_pj0]);
+            }
+            if (!_k493ElsSeen.has(_pnd)) {
+              _zwSafePush(els, _pnd);
+              _k493ElsSeen.add(_pnd);
+              if (_k493ElsKeys !== null) {
+                var _k493nk = _zwCollNodeKey(_pnd);
+                if (_k493nk != null) _k493ElsKeys.add(_k493nk);
+              }
+            }
           }
         }
       }
@@ -24224,16 +24298,25 @@
   //    guard 8→24：每级 plain 爬升各耗一跳。
   // 过滤只作用于**并入**（detached/foreign 容器子树不进文档级集合——spec：getElementsByTagName
   // 只返主文档节点）；els 快照基线与 removed 剔除路径完全不动（R50 own-props 语义零影响）。
-  function _zwMutationInDoc(mutSel, mutHandle, noShadow) {
+  function _zwMutationInDoc(mutSel, mutHandle, noShadow, inDocCache) {
     var s = mutSel || null, h = mutHandle || null, guard = 0;
     while (guard++ < 24) {
       if (s) {
         if (noShadow && typeof s === 'string' && s.indexOf('zwsh') === 0) return false;
         if (s === 'html' || s === 'body' || s === 'head') return true;
-        if (typeof __zw_contains === 'function') {
-          try { if (__zw_contains('html', s) === '1') return true; } catch (_e) {}
+        // OPTIMIZATION（bilibili 探针 `__zw_contains` 17–25 万次）：同一次同步查询/
+        // 构建内多个候选共享同一父 sel；调用方传局部 Map 时同 sel 只问宿主一次
+        //（同步段视图不变，无跨调用陈旧面）。
+        if (inDocCache) {
+          var _icHit = inDocCache.get(s);
+          if (_icHit !== undefined) return _icHit;
         }
-        return false;
+        var _icRes = false;
+        if (typeof __zw_contains === 'function') {
+          try { if (__zw_contains('html', s) === '1') _icRes = true; } catch (_e) {}
+        }
+        if (inDocCache) inDocCache.set(s, _icRes);
+        return _icRes;
       }
       if (!h) return false;
       // s168（html-semantics M2）：shadow root 爬升臂——shadow 树内元素的父链终点
@@ -28177,11 +28260,12 @@
     // 同 turn 文档级枚举唯一可见面。handle 父槽条目保留——handle 空间内容不进视图回放，
     // 全局并入是其唯一文档级可见面。
     if (typeof _zwPendingAdded !== 'undefined' && _zwPendingAdded) {
+      var _pdDocCache = new Map();
       for (var p = 0; p < _zwPendingAdded.length; p++) {
         var _pd119 = _zwPendingAdded[p];
         // 刀127：墓碑跳过（数组占位保留，活性面已剔）。
         if (_pd119 && _zwHCDeadSet && _zwHCDeadSet.has(_pd119)) continue;
-        if (_pd119 && _pd119.__zwHandle && !_zwMutationInDoc(null, _pd119.__zwHandle)) continue;
+        if (_pd119 && _pd119.__zwHandle && !_zwMutationInDoc(null, _pd119.__zwHandle, false, _pdDocCache)) continue;
         if (_pd119 && !_pd119.__zwHandle && !_pd119.__zwSelector
             && _pd119._zwSelPendingParent && _pd119._zwSelPendingParent.parentSel
             && _pd119._zwSelPendingParent.inViewReplay
