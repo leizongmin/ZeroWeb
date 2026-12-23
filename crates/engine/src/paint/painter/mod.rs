@@ -3362,17 +3362,13 @@ impl Painter {
                     )
                     && !box_node.is_absolute
                     && !box_node.is_fixed
-                    // R4332：多行判据 = content_height > 1.5×**最大 run 行高**（非 1.5×fs）——
-                    // line-height 撑大的单行 span（bidi-003 line-height:3em）不算多行，
-                    // 保留 box-level border-box 绘制；真跨行（行高之和 > 1.5 行）才抑制。
-                    && box_node.content_height
-                        > inline_fs_px.max(
-                            box_node
-                                .text_node_line_heights
-                                .values()
-                                .copied()
-                                .fold(0.0_f32, f32::max),
-                        ) * 1.5
+                    // R4332/R5296：多行判据与背景门、fragment 边框门共用 ml_gate_lh。
+                    // 流内 span 的 text_node_line_heights 为空；只比 1.5×fs 会把
+                    // line-height>1.5 的单行 inline（morning strong/a 为 1.75）误判多行，
+                    // box-level 边框被抑制，而 fragment 门仍按自身 line-height 不触发，
+                    // 虚线/实线底边整段消失。
+                    // https://www.w3.org/TR/CSS22/visuren.html#inline-boxes
+                    && box_node.content_height > ml_gate_lh * 1.5
                     && doc.is_some_and(|d| text::has_direct_paintable_text(d, node_id, Some(styles)));
                 // R5171：单行 inline box-level 装饰改按内容区锚定 border-box（未抑制时
                 // box-level 是唯一施画者；多行无记录值、定位盒不参与，保持树几何）。
@@ -4341,17 +4337,34 @@ impl Painter {
                     )
                     && !box_node.is_absolute
                     && !box_node.is_fixed
-                    // R4332：多行判据 = content_height > 1.5×**最大 run 行高**（非 1.5×fs）——
-                    // line-height 撑大的单行 span（bidi-003 line-height:3em）不算多行，
-                    // 保留 box-level border-box 绘制；真跨行（行高之和 > 1.5 行）才抑制。
+                    // R4332/R5296：与背景门同一 line-height 阈值。流内 inline 的
+                    // text_node_line_heights 为空时，1.5×fs 会把 line-height>1.5 的单行
+                    // 盒误判多行，底边框既不走 box-level 也不走 fragment。
+                    // https://www.w3.org/TR/CSS22/visuren.html#inline-boxes
                     && box_node.content_height
-                        > inline_fs_px.max(
-                            box_node
-                                .text_node_line_heights
-                                .values()
-                                .copied()
-                                .fold(0.0_f32, f32::max),
-                        ) * 1.5
+                        > inline_fs_px.max(if self.inline_bg_ml_gate_enabled {
+                            let own_lh = match &style.line_height {
+                                LineHeightValue::Normal => inline_fs_px * 1.2,
+                                LineHeightValue::Number(n) => inline_fs_px * (*n as f32),
+                                LineHeightValue::Length(l) => {
+                                    zero_style_system::computed::resolve_length(
+                                        l,
+                                        inline_fs_px as f64,
+                                        None,
+                                        None,
+                                    ) as f32
+                                }
+                            };
+                            own_lh.max(
+                                box_node
+                                    .text_node_line_heights
+                                    .values()
+                                    .copied()
+                                    .fold(0.0_f32, f32::max),
+                            )
+                        } else {
+                            0.0
+                        }) * 1.5
                     && doc.is_some_and(|d| text::has_direct_paintable_text(d, node_id, Some(styles)));
                 // R5171：单行 inline box-level 装饰改按内容区锚定 border-box（同
                 // paint_node_in_rect——box-level 未抑制时是唯一施画者；多行无记录值、

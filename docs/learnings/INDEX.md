@@ -5,13 +5,16 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（426）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（430）
 
 - 2026-12-23 [Solo 门锚 PRE-knife census 对刀内净回退盲——须 P 地板＋F 上限双向门锚 best-so-far](bugs/2026-12/2026-12-23-solo-gate-census-anchor-blind-to-intrade-regression.md) — engine
 - 2026-12-23 [shim fetch scheme dispatch 对 data:/blob: 直解绕过 host CSP 检查门](bugs/2026-12/2026-12-23-shim-fetch-scheme-dispatch-bypasses-host-csp-gate.md) — engine,security,webview
 - 2026-12-23 [交付面 raw 扫描计数 script raw text 内的标签字面量，与 DOM 枚举错位一侧](bugs/2026-12/2026-12-23-raw-scan-tag-literals-inside-script-rawtext-shift-sidecar-alignment.md) — engine, webview
 - 2026-12-23 [shim 跨闭包段直引私有名被 catch 吞——修复静默退化为旧路径同形](bugs/2026-12/2026-12-23-js-dom-shim-cross-closure-silent-degradation.md) — engine
+- 2026-12-23 [单行 inline 边框门必须与背景门共用 line-height 阈值](bugs/2026-12/2026-12-23-inline-border-gate-must-share-line-height-threshold.md) — zero-engine
+- 2026-12-23 [product-smoke 的 CJK 回退必须覆盖生产环境已有的系统字体](bugs/2026-12/2026-12-23-harness-cjk-fallback-must-match-production-paths.md) — tests/wpt-runner, render-foundation
 - 2026-12-23 [Gate 探针判据锚值必须锚 oracle 真值——锚被静默改成刀前坏值即假绿通道](bugs/2026-12/2026-12-23-gate-criteria-anchor-oracle-truth.md) — zero-webview, tests/wpt-runner
+- 2026-12-23 [电池腿继承 flock fd 臂死后台仍持锁](bugs/2026-12/2026-12-23-fd-inherited-flock-orphan-leg-lock.md) — scripts,tests/wpt-runner
 - 2026-12-23 [电池 judge 排除正则单侧施用产生幻 GONE——删页基线残留冒充治愈](bugs/2026-12/2026-12-23-battery-judge-exclusion-asymmetry-phantom-gone.md) — engine
 - 2026-12-22 [隔离环境归因双伪影——worktree 语料缺口假红与共享树快照 bin 烘焙他席在飞 WIP](bugs/2026-12/2026-12-22-worktree-battery-corpus-gap-and-sibling-wip-bin-contamination.md) — wpt-runner, engineering-process
 - 2026-12-22 [TT 违规 originalPolicy 必须传被查政策原文，空串 defeats sample 门](bugs/2026-12/2026-12-22-tt-violation-originalpolicy-carries-checked-policy.md) — engine
@@ -435,9 +438,10 @@
 - 2026-07-29 [reftest-upstream 大目录触发 test-guard OOM 杀进程（fail-list 捕获空致误判）](bugs/2026-07/2026-07-29-reftest-upstream-large-dir-testguard-oom.md) — tests/wpt-runner（cmd_reftest_upstream）, scripts/test-guard.rs（OOM 包裹器）
 - 2026-07-25 [product-smoke 输出 PNG 路径陷阱（stale 文件致假 bug 误判）](bugs/2026-07/2026-07-25-product-smoke-png-stale-trap.md) — tests/wpt-runner（cmd_product_smoke）, legacy/product smoke 诊断流程
 
-## Patterns — 可复用代码模式与最佳实践（71）
+## Patterns — 可复用代码模式与最佳实践（72）
 
 - 2026-12-23 [探针断言读变量绑定层可能假读：host trace 多层交叉定谳](patterns/2026-12/2026-12-23-probe-var-closure-false-reading-host-trace.md) — engine,webview
+- 2026-12-23 [电池 PRE bin 纯度 solo 锚验与落库组合态补盖](patterns/2026-12/2026-12-23-battery-pre-bin-purity-solo-anchor.md) — tests/wpt-runner
 - 2026-12-22 [census 页镜像结构：90s 截断前缀的 ×2 外推与 flaky 双向差排除](patterns/2026-12/2026-12-22-census-page-mirror-prefix-extrapolation.md) — wpt-runner
 - 2026-12-21 [窄窗腿判决低估全语料累积效应——计划量只能用 census 全量口径](patterns/2026-12/2026-12-21-narrow-window-verdicts-undercount-full-corpus-effect.md) — testing, zero-wpt-runner
 - 2026-12-21 [帧工厂 plain 元素能力缺口按 own-face 桥接补齐](patterns/2026-12/2026-12-21-frame-plain-element-capability-bridge.md) — engine

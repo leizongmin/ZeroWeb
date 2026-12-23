@@ -2733,10 +2733,16 @@ capture-oracle: fetch-wpt-data
 # 用法：make product-smoke        调整阈值：make product-smoke MAX_DIFF=22
 WELCOME_HTML := apps/browser/assets/welcome.html
 WELCOME_ORACLE := docs/goal/rendering-compat/evidence/product-static/welcome-chromium.png
+MORNING_ARTICLE_HTML := apps/browser/assets/morning-work/article.html
+MORNING_ARTICLE_ORACLE := docs/goal/rendering-compat/evidence/product-static/morning-article-chromium.png
+MORNING_INDEX_HTML := apps/browser/assets/morning-work/index.html
+MORNING_INDEX_ORACLE := docs/goal/rendering-compat/evidence/product-static/morning-index-chromium.png
 PRODUCT_ORACLE_SCRIPT := tests/wpt-runner/scripts/product-oracle-shot.mjs
 product-smoke-oracle: target-disk-guard target/test-guard
 	@test -d tests/wpt-runner/scripts/node_modules/puppeteer-core || (echo "Error: puppeteer-core is missing; run 'npm ci --prefix tests/wpt-runner/scripts' first."; exit 2)
 	./target/test-guard -- node $(PRODUCT_ORACLE_SCRIPT) --root apps/browser/assets --html welcome.html --out $(WELCOME_ORACLE) --width 800 --height 600
+	./target/test-guard -- node $(PRODUCT_ORACLE_SCRIPT) --root apps/browser/assets --html morning-work/article.html --out $(MORNING_ARTICLE_ORACLE) --width 800 --height 1600
+	./target/test-guard -- node $(PRODUCT_ORACLE_SCRIPT) --root apps/browser/assets --html morning-work/index.html --out $(MORNING_INDEX_ORACLE) --width 1280 --height 900
 
 FORM_VISUAL_ROOT := .acceptance/artifacts/form-chrome-visual-parity-2026-08-13
 FORM_VISUAL_ORACLE ?= $(FORM_VISUAL_ROOT)/screenshots/chrome-800x720-gray.png
@@ -2763,6 +2769,8 @@ product-smoke: target-disk-guard target/test-guard zero-wpt-runner-release
 	# 表单流畅度门禁：固定尺寸 value-only 输入不得重新 parse/style/layout，且每次最多发布一帧。
 	./target/test-guard --time-limit 900 -- bash scripts/run-form-input-perf.sh
 	@test -f $(WELCOME_ORACLE) || (echo "Error: missing $(WELCOME_ORACLE); run 'make product-smoke-oracle' and commit the generated oracle."; exit 2)
+	@test -f $(MORNING_ARTICLE_ORACLE) || (echo "Error: missing $(MORNING_ARTICLE_ORACLE); run 'make product-smoke-oracle' and commit the generated oracle."; exit 2)
+	@test -f $(MORNING_INDEX_ORACLE) || (echo "Error: missing $(MORNING_INDEX_ORACLE); run 'make product-smoke-oracle' and commit the generated oracle."; exit 2)
 	# DC-13 desktop（800px）：欢迎页 vs chromium Oracle diff≤20% + 结构门。--struct-check 含
 	# sibling-overlap + collapsed-container + **text-concatenation**（R109 inline-ownership 守，
 	# DC-13 line 325「sibling card/link/shortcut 文本不串联」）。计数断言覆盖 line 324 桌面须验证的
@@ -2773,7 +2781,11 @@ product-smoke: target-disk-guard target/test-guard zero-wpt-runner-release
 	# pre/code 块在位（lang-bash:1，line 326 pre/code 独立背景换行）。struct-check 含 concat 守
 	# nav/title/date/tag badge 不串联 + 正文段落不压一行 + table 不塌缩。morning 故意缺 cc_unavailable
 	# 图测 alt 回退 → 不启用 --check-img-visibility（否则误报）。
-	./target/test-guard -- ./target/release/zero-wpt-runner product-smoke apps/browser/assets/morning-work/article.html --base-dir apps/browser/assets/morning-work --struct-check --expect-class article:1 --expect-class item-tag:3 --expect-class lang-bash:1
+	# Chrome 像素门拦住缺字、虚线底边和芯片盒；--require-cjk 避免 struct-check 在缺字时假绿。
+	# 本机实测 article 4.63%、index 7.07%（channel≤8, radius 1）。缺字页此前约 18.6%，阈值 12 留余量。
+	./target/test-guard -- ./target/release/zero-wpt-runner product-smoke $(MORNING_ARTICLE_HTML) --base-dir apps/browser/assets/morning-work --oracle $(MORNING_ARTICLE_ORACLE) --width 800 --height 1600 --channel-diff 8 --pixel-radius 1 --max-diff $(or $(MORNING_MAX_DIFF),12) --require-cjk --struct-check --expect-class article:1 --expect-class item-tag:3 --expect-class lang-bash:1
+	# 首页长标题在 1280px 下应保持一行，并与 Chrome oracle 对照。
+	./target/test-guard -- ./target/release/zero-wpt-runner product-smoke $(MORNING_INDEX_HTML) --base-dir apps/browser/assets/morning-work --oracle $(MORNING_INDEX_ORACLE) --width 1280 --height 900 --channel-diff 8 --pixel-radius 1 --max-diff $(or $(MORNING_MAX_DIFF),12) --require-cjk --struct-check --expect-class item-title:30 --expect-lines item-title:1
 	# DC-13 goal line 322：窄屏 viewport（375px）结构门——窄宽逼长段落换行，暴露桌面宽不触发的
 	# 重叠（R1498 morning @375 `<p>` 长高重叠后续 `<table>` 即此门抓到）。无 oracle（窄屏 oracle
 	# 未抓），仅 struct-check 退码 3。--expect-class article:1 守 R1499 labels 修复（disqus

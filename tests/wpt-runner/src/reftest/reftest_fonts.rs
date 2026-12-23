@@ -105,6 +105,12 @@ fn build_base_font_loader() -> FontLoader {
         PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
         PathBuf::from("/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc"),
         PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"),
+        // 与 render-foundation `platform_fallback_font_paths` 对齐：本机常见只有
+        // NotoSansSC / 文泉驿，没有 NotoSansCJK 时 harness 不能把中文画成缺字。
+        PathBuf::from("/usr/share/fonts/truetype/noto/NotoSansSC-Regular.otf"),
+        PathBuf::from("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc"),
+        PathBuf::from("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"),
+        PathBuf::from("/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf"),
         PathBuf::from("/System/Library/Fonts/Hiragino Sans GB.ttc"),
     ]);
     let cjk_face_index = std::env::var("ZW_CJK_FACE_INDEX")
@@ -117,7 +123,19 @@ fn build_base_font_loader() -> FontLoader {
     }
     for path in &cjk_font_paths {
         if let Ok(data) = std::fs::read(path) {
-            if let Ok(id) = loader.load_font_at_index(&data, cjk_face_index) {
+            // NotoSansCJK 集合的 SC face 由 ZW_CJK_FACE_INDEX 选择（生产默认 2）。
+            // 文泉驿 / 冬青 / Droid 不是同一集合，固定 face 0，避免 face index 2 加载失败。
+            let face_index = if path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name == "NotoSansCJK-Regular.ttc")
+                || std::env::var_os("ZW_CJK_FONT_PATH").as_deref() == Some(path.as_os_str())
+            {
+                cjk_face_index
+            } else {
+                0
+            };
+            if let Ok(id) = loader.load_font_at_index(&data, face_index) {
                 fallback_ids.push(id);
             }
             // R4373：monospace 通用族 face——NotoSansCJK-Regular.ttc face 7 =
@@ -150,6 +168,44 @@ fn build_base_font_loader() -> FontLoader {
     }
 
     loader
+}
+
+/// 判断已加载字体链能否为 `ch` 提供非 `.notdef` 字形。
+///
+/// product-smoke 用它拦住「结构检查通过、中文却整页缺字」的假绿。
+pub(crate) fn loader_covers_char(loader: &FontLoader, ch: char) -> bool {
+    let chain = loader.fallback_chain();
+    if chain.is_empty() {
+        return false;
+    }
+    loader
+        .shape_text_cached_with_font_ids(
+            chain,
+            &ch.to_string(),
+            16.0,
+            zero_render_foundation::font::TextDirection::LeftToRight,
+            &[],
+        )
+        .is_some_and(|glyphs| glyphs.iter().any(|glyph| glyph.glyph_id != 0))
+}
+
+/// 页面文本里第一个需要 CJK 字体的字符。没有这类字符时返回 `None`。
+pub(crate) fn first_cjk_char(text: &str) -> Option<char> {
+    text.chars().find(|ch| {
+        matches!(
+            *ch,
+            '\u{2E80}'..='\u{2EFF}'
+                | '\u{2F00}'..='\u{2FDF}'
+                | '\u{3040}'..='\u{30FF}'
+                | '\u{3100}'..='\u{312F}'
+                | '\u{31A0}'..='\u{31BF}'
+                | '\u{3400}'..='\u{4DBF}'
+                | '\u{4E00}'..='\u{9FFF}'
+                | '\u{AC00}'..='\u{D7AF}'
+                | '\u{F900}'..='\u{FAFF}'
+                | '\u{FF66}'..='\u{FF9D}'
+        )
+    })
 }
 
 /// CHMETRIC：从同源 FontLoader 派生 style-system 进程级度量映射
@@ -442,6 +498,32 @@ mod feature_tests {
         assert_ne!(normal, condensed);
         assert_eq!(resolver.get("StretchLato"), Some(&normal));
         assert_eq!(resolver.get("StretchLato:stretch=750"), Some(&condensed));
+    }
+
+    #[test]
+    fn harness_cjk_fallback_covers_han_when_a_cjk_font_is_installed() {
+        let installed = [
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansSC-Regular.otf",
+            "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+            "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+            "/System/Library/Fonts/Hiragino Sans GB.ttc",
+        ]
+        .iter()
+        .any(|path| Path::new(path).is_file());
+        if !installed && std::env::var_os("ZW_CJK_FONT_PATH").is_none() {
+            return;
+        }
+        let loader = create_font_loader();
+        assert!(
+            loader_covers_char(&loader, '中'),
+            "harness CJK fallback must cover U+4E2D when a CJK font is installed"
+        );
+        assert_eq!(first_cjk_char("Fedora 三指"), Some('三'));
+        assert_eq!(first_cjk_char("Fedora"), None);
     }
 
     #[test]
