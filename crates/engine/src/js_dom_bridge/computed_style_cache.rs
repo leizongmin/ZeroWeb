@@ -1316,6 +1316,7 @@ pub fn clear_generation_cache() {
     //（pipeline `clear_sel_renames` 同契约）。
     GCS_ID_RENAMES.with(|cell| cell.borrow_mut().clear());
     HANDLE_VIEW_CACHE.with(|cell| *cell.borrow_mut() = None);
+    HANDLE_VIEW_BASE.with(|cell| *cell.borrow_mut() = None);
     HANDLE_RECT_CACHE.with(|cell| *cell.borrow_mut() = None);
     GEN_RECT_CACHE.with(|cell| *cell.borrow_mut() = None);
     GRID_RESOLVED_CACHE.with(|cell| *cell.borrow_mut() = None);
@@ -1346,6 +1347,140 @@ type HandleViewSlot = (
     Vec<Stylesheet>,
     Vec<ShadowScopeStylesheets>,
 );
+
+/// 同一 `(html, css, adopted, entries, shadow_entries, viewport)` 的基线样式快照：
+/// 仅存 parse(html) 后的全文档级联结果（不含合成伪元素/固有尺寸覆盖），供重复 reset 场景
+/// 免去全量 parse+cascade，改为重解析同 HTML（NodeId 确定性一致）+ 增量 apply pending。
+struct HandleViewBase {
+    html: String,
+    css: Arc<str>,
+    adopted: Arc<str>,
+    entries: Arc<Vec<(String, String)>>,
+    shadow_entries: Arc<Vec<(String, String, String)>>,
+    vw_raw: u32,
+    vh_raw: u32,
+    styles: HashMap<NodeId, ComputedStyle>,
+    sheets: Vec<Stylesheet>,
+}
+
+thread_local! {
+    static HANDLE_VIEW_BASE: RefCell<Option<HandleViewBase>> = const { RefCell::new(None) };
+}
+
+fn _hv_store_base(
+    html: &str,
+    css: &Arc<str>,
+    adopted: &Arc<str>,
+    entries: &Arc<Vec<(String, String)>>,
+    shadow_entries: &Arc<Vec<(String, String, String)>>,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    sheets: &[Stylesheet],
+) {
+    let (vw_raw, vh_raw) = PENDING_VIEWPORT.with(|slot| *slot.borrow());
+    let base = HandleViewBase {
+        html: html.to_string(),
+        css: Arc::clone(css),
+        adopted: Arc::clone(adopted),
+        entries: Arc::clone(entries),
+        shadow_entries: Arc::clone(shadow_entries),
+        vw_raw,
+        vh_raw,
+        styles: styles.clone(),
+        sheets: sheets.to_vec(),
+    };
+    HANDLE_VIEW_BASE.with(|cell| *cell.borrow_mut() = Some(base));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn _hv_rebuild_from_base(
+    html: &str,
+    applied: usize,
+    style_version: usize,
+    css: &Arc<str>,
+    adopted: &Arc<str>,
+    entries: &Arc<Vec<(String, String)>>,
+    shadow_entries: &Arc<Vec<(String, String, String)>>,
+    pending_from: &mut impl FnMut(usize) -> Vec<DomMutation>,
+) -> Option<(
+    Document,
+    HashMap<String, NodeId>,
+    HashMap<NodeId, ComputedStyle>,
+    Vec<Stylesheet>,
+    Vec<ShadowScopeStylesheets>,
+    (Vec<NodeId>, Vec<NodeId>),
+)> {
+    let showing_active =
+        RUNNER_POPOVER_SHOWING_SELECTORS.with(|slot| slot.borrow().as_ref().is_some_and(|s| !s.is_empty()));
+    if showing_active {
+        return None;
+    }
+    let (vw_raw, vh_raw) = PENDING_VIEWPORT.with(|slot| *slot.borrow());
+    let (mut styles, sheets) = HANDLE_VIEW_BASE.with(|cell| {
+        let slot = cell.borrow();
+        let base = slot.as_ref()?;
+        if base.html != html
+            || base.vw_raw != vw_raw
+            || base.vh_raw != vh_raw
+            || !Arc::ptr_eq(&base.css, css)
+            || !Arc::ptr_eq(&base.adopted, adopted)
+            || !Arc::ptr_eq(&base.entries, entries)
+            || !Arc::ptr_eq(&base.shadow_entries, shadow_entries)
+        {
+            return None;
+        }
+        Some((base.styles.clone(), base.sheets.clone()))
+    })?;
+    let scopes = Vec::new();
+    let mut doc = parse_html(html);
+    let mut nodes: HashMap<String, NodeId> = HashMap::new();
+    let m = pending_from(0);
+    let end = style_version.min(m.len());
+    if end < style_version {
+        return None;
+    }
+    let start = applied.min(end);
+    let slice = &m[start..end];
+    if !slice.is_empty() {
+        #[cfg(feature = "script-runtime")]
+        {
+            let mut need: Vec<&str> = Vec::new();
+            for mm in slice {
+                let h = match mm {
+                    DomMutation::SetStyleOnHandle { handle, .. }
+                    | DomMutation::RemoveStyleOnHandle { handle, .. }
+                    | DomMutation::SetAttrOnHandle { handle, .. }
+                    | DomMutation::RemoveAttrOnHandle { handle, .. }
+                    | DomMutation::SetTextOnHandle { handle, .. }
+                    | DomMutation::SetInnerHtmlOnHandle { handle, .. }
+                    | DomMutation::SetInnerHtmlOnHandleUnsafe { handle, .. }
+                    | DomMutation::RemoveHandle { handle, .. } => Some(handle),
+                    _ => None,
+                }
+                .filter(|h| !nodes.contains_key(h.as_str()) && !need.contains(&h.as_str()));
+                if let Some(h) = h {
+                    need.push(h);
+                }
+            }
+            if !need.is_empty() {
+                let fwd = super::callbacks::sel_handle_map_snapshot();
+                let fmap = fwd.lock().unwrap_or_else(|e| e.into_inner());
+                for h in need {
+                    if let Some(nid) = fmap.get(h).and_then(|sel| super::find_by_selector(&doc, sel)) {
+                        nodes.insert(h.to_string(), nid);
+                    }
+                }
+            }
+        }
+        let plan = collect_handle_view_changes(&doc, slice, &nodes, &sheets)?;
+        let _ = super::apply_dom_mutations_full(&mut doc, slice, None, Some(&mut nodes), None, None);
+        let (changed, removed) = finalize_handle_view_changes(&doc, &nodes, plan)?;
+        for nid in &removed {
+            styles.remove(nid);
+        }
+        return Some((doc, nodes, styles, sheets, scopes, (changed, removed)));
+    }
+    Some((doc, nodes, styles, sheets, scopes, (Vec::new(), Vec::new())))
+}
 
 thread_local! {
     /// s161（html-semantics M2）：动态元素 handle 视图槽——`(html 快照, drain 代际,
@@ -1891,7 +2026,30 @@ fn ensure_handle_view_slot_from(
             let mut incremental_plan: Option<HandleViewChangeSet> = None;
             let mut incremental_ready: Option<(Vec<NodeId>, Vec<NodeId>)> = None;
             let mut chained = false;
-            if let Some(prev_v) = chain_prev_v {
+            let mut base_eligible = false;
+            let base_rebuild = if chain_prev_v.is_none() {
+                _hv_rebuild_from_base(
+                    html,
+                    applied,
+                    style_version,
+                    &css,
+                    &adopted,
+                    &entries,
+                    &shadow_entries,
+                    &mut pending_from,
+                )
+            } else {
+                None
+            };
+            if let Some((b_doc, b_nodes, b_styles, b_sheets, b_scopes, b_ready)) = base_rebuild {
+                doc = b_doc;
+                nodes = b_nodes;
+                styles = b_styles;
+                sheets = b_sheets;
+                scopes = b_scopes;
+                incremental_ready = Some(b_ready);
+                chained = true;
+            } else if let Some(prev_v) = chain_prev_v {
                 let delta = pending_from(prev_v);
                 let expected = style_version - prev_v;
                 if delta.len() >= expected {
@@ -2003,6 +2161,11 @@ fn ensure_handle_view_slot_from(
             if !chained {
                 let m = pending_from(0);
                 let start = applied.min(m.len());
+                base_eligible = start <= style_version
+                    && style_version <= m.len()
+                    && m[start..style_version]
+                        .iter()
+                        .all(|mm| matches!(mm, DomMutation::StyleFlushBarrier));
                 let prefix_has_shadow = m[..start].iter().any(|mm| {
                     matches!(
                         mm,
@@ -2128,10 +2291,19 @@ fn ensure_handle_view_slot_from(
                     None
                 };
                 if let Some((changed, removed)) = resolved {
-                    for nid in removed {
-                        styles.remove(&nid);
+                    if !changed.is_empty() || !removed.is_empty() {
+                        for nid in removed {
+                            styles.remove(&nid);
+                        }
+                        if !changed.is_empty() {
+                            super::computed_style::compute_styles_for_doc_incremental(
+                                &doc,
+                                &sheets,
+                                &changed,
+                                &mut styles,
+                            );
+                        }
                     }
-                    super::computed_style::compute_styles_for_doc_incremental(&doc, &sheets, &changed, &mut styles);
                     incremental_done = true;
                 }
             }
@@ -2141,6 +2313,9 @@ fn ensure_handle_view_slot_from(
                 styles = new_styles;
                 sheets = new_sheets;
                 scopes = new_scopes;
+            }
+            if base_eligible && !runner_showing_active && scopes.is_empty() {
+                _hv_store_base(html, &css, &adopted, &entries, &shadow_entries, &styles, &sheets);
             }
             // k178（css-pseudo-1 §2.1 盒生成 × CSSOM resolved value）：handle 视图槽
             // 同相伪元素盒注入——生产渲染管线每帧 inject_pseudo_text_nodes（渲染前同
