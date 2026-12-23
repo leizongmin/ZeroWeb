@@ -7137,6 +7137,33 @@
       _zwSyncIframeWindowHistory(entry);
       _zwObserveIframeWindowClient(entry, frameKey, url);
       try { entry.win.__r206State = entry.state; } catch (_eR206m) {}
+      // 刀reusepop（wptfyi-network DC-2）：window.open companion stub 属性转发——
+      // opener 在 open() 返回后写入 stub 的属性（window-reuse-unsandboxed
+      // `w.testProperty = "test"`）按 initial about:blank → 首次导航 Window 复用
+      // 语义在装载文档脚本执行前 diff 复制到 entry.win（登记见 part01b open 返回
+      // 点；baseKeys 快照差集＝opener 写入面，stub 内置字段不覆盖；entry.win 上
+      // aux 预置 own accessor（几何/barprop）赋值静默失败无碍）。一次性消登记。
+      // sandboxed 臂不复用（window-reuse-sandboxed 负向断言 undefined——CSP
+      // sandbox 头＝sandboxing flags 非空，spec 复用条款排除面）。
+      // https://html.spec.whatwg.org/multipage/nav-history-apis.html#initialise-the-document-object
+      try {
+        var _zwReuseSandboxed = _zwFrameCspRaw
+          && /(^|;)\s*sandbox[\s;]/i.test(_zwFrameCspRaw);
+        var _zwStubProps = (!_zwReuseSandboxed && typeof globalThis.__zwAuxOpenStubProps === 'object')
+          ? globalThis.__zwAuxOpenStubProps[frameKey] : null;
+        if (_zwStubProps && _zwStubProps.stub) {
+          var _zwKeys = Object.keys(_zwStubProps.stub);
+          for (var _zpI = 0; _zpI < _zwKeys.length; _zpI++) {
+            var _zpK = _zwKeys[_zpI];
+            if (_zwStubProps.baseKeys.indexOf(_zpK) !== -1) continue;
+            try {
+              var _zpD = Object.getOwnPropertyDescriptor(_zwStubProps.stub, _zpK);
+              if (_zpD && 'value' in _zpD) entry.win[_zpK] = _zpD.value;
+            } catch (_zpCp) {}
+          }
+          delete globalThis.__zwAuxOpenStubProps[frameKey];
+        }
+      } catch (_eReuseCp) {}
       try { _zwRunIframeScripts(entry.win, entry.doc, body, url, entry.flags); } catch (_eR206s) {}
       // s341（html-semantics M2 切片 341）：子文档 body `onload` 事件处理器内容
       // 属性——spec load 事件路径含 body 元素（window → document → body），真浏览器

@@ -1912,6 +1912,24 @@
         } catch (_e290hi) {}
         _zwOpenWin.Window = _zwWin290;
       } catch (_e290win) {}
+      // 刀reusepop（wptfyi-network DC-2）：window-reuse-unsandboxed 语料链——
+      // opener 侧在 open() 返回后对 stub 写入的属性（`w.testProperty = "test"`）
+      // 须在装载文档脚本执行前可见（HTML spec：initial about:blank → 首次导航
+      // **Window 对象复用**；此前 companion stub 与装载 entry win 两对象脱节＝
+      // popup 读 window.testProperty undefined）。此处快照 stub 成型 key 集登记
+      //（_zwAuxKey 键；blank 首开无 entry 不登记），part01 finish 管线在
+      // _zwRunIframeScripts 前按 diff 复制到 entry.win（一次性消登记——后续导航
+      // 不再复制，对齐复用语义仅 initial 面）。
+      // https://html.spec.whatwg.org/multipage/nav-history-apis.html#initialise-the-document-object
+      try {
+        if (_zwAuxKey != null) {
+          if (!globalThis.__zwAuxOpenStubProps) globalThis.__zwAuxOpenStubProps = {};
+          globalThis.__zwAuxOpenStubProps[_zwAuxKey] = {
+            stub: _zwOpenWin,
+            baseKeys: Object.keys(_zwOpenWin)
+          };
+        }
+      } catch (_eReuseReg) {}
       return _zwOpenWin;
     } catch (_eOpen) {
       // 刀k292（wptfyi-html）：URL parse failure 的 SyntaxError 须穿透本函数级
