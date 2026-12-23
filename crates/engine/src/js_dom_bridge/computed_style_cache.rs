@@ -1937,7 +1937,7 @@ fn ensure_handle_view_slot_from(
                             }
                         }
                     }
-                    incremental_plan = collect_handle_view_changes(&doc, slice, &nodes);
+                    incremental_plan = collect_handle_view_changes(&doc, slice, &nodes, &sheets);
                     let _ = super::apply_dom_mutations_full(&mut doc, slice, None, Some(&mut nodes), None, None);
                     chained = true;
                 } else {
@@ -1976,6 +1976,7 @@ fn ensure_handle_view_slot_from(
                         prev_v,
                         &mut prev_doc,
                         &mut prev_nodes,
+                        &prev_sheets,
                         html,
                         style_version,
                         &mut pending_from,
@@ -2262,6 +2263,104 @@ fn _hv_push_changed(doc: &Document, out: &mut Vec<NodeId>, nid: NodeId) {
     }
 }
 
+/// 取（或计算）当前样式表集的结构突变敏感度：同一收集调用内多个 append 共用一次扫描。
+fn _hv_sensitivity(
+    cached: &mut Option<zero_style_system::StructuralMutationSensitivity>,
+    sheets: &[Stylesheet],
+) -> zero_style_system::StructuralMutationSensitivity {
+    if let Some(s) = *cached {
+        return s;
+    }
+    let s = zero_style_system::structural_mutation_sensitivity(sheets);
+    *cached = Some(s);
+    s
+}
+
+/// 追加到父节点末尾时，旧末尾元素（`:last-child`/`:only-child`）与旧末尾同类型元素
+/// （`:last-of-type`/`:only-of-type`）可能失配，先纳入 changed 再按最终树重算。
+fn _hv_add_append_tail_siblings(
+    doc: &Document,
+    parent: NodeId,
+    sens: zero_style_system::StructuralMutationSensitivity,
+    plan: &mut HandleViewChangeSet,
+) {
+    if !sens.last_child && !sens.last_of_type {
+        return;
+    }
+    let children = doc.child_nodes(parent);
+    if sens.last_child {
+        for &c in children.iter().rev() {
+            if _hv_is_element(doc, Some(c)) == Some(true) {
+                _hv_push_changed(doc, &mut plan.changed, c);
+                break;
+            }
+        }
+    }
+    if sens.last_of_type {
+        let mut last_by_tag: Vec<(String, NodeId)> = Vec::new();
+        for &c in &children {
+            let Some(zero_dom::NodeKind::Element(e)) = doc.get(c).map(|n| &n.kind) else {
+                continue;
+            };
+            let tag = e.local_name().to_string();
+            if let Some(entry) = last_by_tag.iter_mut().find(|(t, _)| *t == tag) {
+                entry.1 = c;
+            } else {
+                last_by_tag.push((tag, c));
+            }
+        }
+        for (_, nid) in last_by_tag {
+            _hv_push_changed(doc, &mut plan.changed, nid);
+        }
+    }
+}
+
+/// 判断父节点 `from_index` 起是否只剩非元素节点（文本/注释/处理指令）——插入/追加
+/// 在该位置对元素兄弟序等价于 append 到末尾。
+fn _hv_tail_are_non_elements(doc: &Document, parent: NodeId, from_index: usize) -> bool {
+    let children = doc.child_nodes(parent);
+    children
+        .iter()
+        .skip(from_index)
+        .all(|&c| _hv_is_element(doc, Some(c)) != Some(true))
+}
+
+/// 尝试把新/游离子节点 append 优化为仅重算新节点子树与受影响的旧末尾兄弟：
+/// 返回 `Some(true)` = 已按优化计划记账；`Some(false)` = 调用方走保守父节点子树
+/// 重算（已有连接子节点被移动/存在 force_parent 规则）；`None` = 父节点非法
+/// （style/meta 或非元素）整批回退。
+fn _hv_plan_append(
+    doc: &Document,
+    parent: Option<NodeId>,
+    child_handle: &str,
+    nodes: &HashMap<String, NodeId>,
+    sens: zero_style_system::StructuralMutationSensitivity,
+    plan: &mut HandleViewChangeSet,
+) -> Option<bool> {
+    if let Some(p) = parent
+        && (is_style_or_meta(doc, p) || !_hv_is_element(doc, Some(p))?)
+    {
+        return None;
+    }
+    if sens.force_parent {
+        return Some(false);
+    }
+    if let Some(&c) = nodes.get(child_handle)
+        && _hv_is_connected(doc, c)
+    {
+        return Some(false);
+    }
+    if let Some(p) = parent
+        && _hv_is_connected(doc, p)
+        && _hv_is_element(doc, Some(p))?
+    {
+        _hv_add_append_tail_siblings(doc, p, sens, plan);
+    }
+    plan.deferred_targets.push(child_handle.to_string());
+    plan.inserted_handle_roots.push(child_handle.to_string());
+    Some(true)
+}
+
 fn _hv_collect_removed_subtree(doc: &Document, root: NodeId, removed: &mut Vec<NodeId>) -> bool {
     let mut stack = vec![root];
     while let Some(id) = stack.pop() {
@@ -2301,8 +2400,10 @@ fn collect_handle_view_changes(
     doc: &Document,
     slice: &[DomMutation],
     nodes: &HashMap<String, NodeId>,
+    sheets: &[Stylesheet],
 ) -> Option<HandleViewChangeSet> {
     let mut plan = HandleViewChangeSet::default();
+    let mut sens_cache: Option<zero_style_system::StructuralMutationSensitivity> = None;
     for m in slice {
         match m {
             DomMutation::SetAttr { selector, .. }
@@ -2375,20 +2476,63 @@ fn collect_handle_view_changes(
             DomMutation::AppendChild {
                 parent_selector,
                 child_handle,
-            }
-            | DomMutation::InsertBefore {
-                parent_selector,
-                child_handle,
-                ..
-            }
-            | DomMutation::InsertChildAt {
-                parent_selector,
-                child_handle,
-                ..
             } => {
                 let p = super::find_by_selector(doc, parent_selector)?;
                 if is_style_or_meta(doc, p) || !_hv_is_element(doc, Some(p))? {
                     return None;
+                }
+                let sens = _hv_sensitivity(&mut sens_cache, sheets);
+                if !_hv_plan_append(doc, Some(p), child_handle, nodes, sens, &mut plan)? {
+                    _hv_push_changed(doc, &mut plan.changed, p);
+                    if let Some(&c) = nodes.get(child_handle)
+                        && let Some(op) = doc.parent_node(c)
+                    {
+                        _hv_push_changed(doc, &mut plan.changed, op);
+                    }
+                    plan.inserted_handle_roots.push(child_handle.clone());
+                }
+            }
+            DomMutation::InsertBefore {
+                parent_selector,
+                child_handle,
+                ref_selector,
+            } => {
+                let p = super::find_by_selector(doc, parent_selector)?;
+                if is_style_or_meta(doc, p) || !_hv_is_element(doc, Some(p))? {
+                    return None;
+                }
+                let trailing = super::find_by_selector(doc, ref_selector)
+                    .filter(|&r| doc.parent_node(r) == Some(p))
+                    .and_then(|r| doc.child_nodes(p).iter().position(|&c| c == r))
+                    .is_some_and(|idx| _hv_tail_are_non_elements(doc, p, idx));
+                if trailing {
+                    let sens = _hv_sensitivity(&mut sens_cache, sheets);
+                    if _hv_plan_append(doc, Some(p), child_handle, nodes, sens, &mut plan)? {
+                        continue;
+                    }
+                }
+                _hv_push_changed(doc, &mut plan.changed, p);
+                if let Some(&c) = nodes.get(child_handle)
+                    && let Some(op) = doc.parent_node(c)
+                {
+                    _hv_push_changed(doc, &mut plan.changed, op);
+                }
+                plan.inserted_handle_roots.push(child_handle.clone());
+            }
+            DomMutation::InsertChildAt {
+                parent_selector,
+                child_handle,
+                child_index,
+            } => {
+                let p = super::find_by_selector(doc, parent_selector)?;
+                if is_style_or_meta(doc, p) || !_hv_is_element(doc, Some(p))? {
+                    return None;
+                }
+                if _hv_tail_are_non_elements(doc, p, *child_index) {
+                    let sens = _hv_sensitivity(&mut sens_cache, sheets);
+                    if _hv_plan_append(doc, Some(p), child_handle, nodes, sens, &mut plan)? {
+                        continue;
+                    }
                 }
                 _hv_push_changed(doc, &mut plan.changed, p);
                 if let Some(&c) = nodes.get(child_handle)
@@ -2401,24 +2545,84 @@ fn collect_handle_view_changes(
             DomMutation::AppendChildByHandle {
                 parent_handle,
                 child_handle,
-            }
-            | DomMutation::InsertBeforeByHandle {
-                parent_handle,
-                child_handle,
-                ..
-            }
-            | DomMutation::InsertBeforeByHandleHandle {
-                parent_handle,
-                child_handle,
-                ..
             } => {
-                plan.deferred_targets.push(parent_handle.clone());
-                if let Some(&c) = nodes.get(child_handle)
-                    && let Some(op) = doc.parent_node(c)
-                {
-                    _hv_push_changed(doc, &mut plan.changed, op);
+                let parent_opt = nodes.get(parent_handle).copied();
+                let sens = _hv_sensitivity(&mut sens_cache, sheets);
+                if !_hv_plan_append(doc, parent_opt, child_handle, nodes, sens, &mut plan)? {
+                    plan.deferred_targets.push(parent_handle.clone());
+                    if let Some(&c) = nodes.get(child_handle)
+                        && let Some(op) = doc.parent_node(c)
+                    {
+                        _hv_push_changed(doc, &mut plan.changed, op);
+                    }
+                    plan.inserted_handle_roots.push(child_handle.clone());
                 }
-                plan.inserted_handle_roots.push(child_handle.clone());
+            }
+            DomMutation::InsertBeforeByHandle {
+                parent_handle,
+                child_handle,
+                ref_selector,
+            } => {
+                let mut optimized = false;
+                if let Some(&p) = nodes.get(parent_handle)
+                    && _hv_is_connected(doc, p)
+                    && _hv_is_element(doc, Some(p))?
+                {
+                    let trailing = super::find_by_selector(doc, ref_selector)
+                        .filter(|&r| doc.parent_node(r) == Some(p))
+                        .and_then(|r| doc.child_nodes(p).iter().position(|&c| c == r))
+                        .is_some_and(|idx| _hv_tail_are_non_elements(doc, p, idx));
+                    if trailing {
+                        let sens = _hv_sensitivity(&mut sens_cache, sheets);
+                        if _hv_plan_append(doc, Some(p), child_handle, nodes, sens, &mut plan)? {
+                            optimized = true;
+                        }
+                    }
+                }
+                if !optimized {
+                    plan.deferred_targets.push(parent_handle.clone());
+                    if let Some(&c) = nodes.get(child_handle)
+                        && let Some(op) = doc.parent_node(c)
+                    {
+                        _hv_push_changed(doc, &mut plan.changed, op);
+                    }
+                    plan.inserted_handle_roots.push(child_handle.clone());
+                }
+            }
+            DomMutation::InsertBeforeByHandleHandle {
+                parent_handle,
+                child_handle,
+                ref_handle,
+            } => {
+                let mut optimized = false;
+                if let Some(&p) = nodes.get(parent_handle)
+                    && _hv_is_connected(doc, p)
+                    && _hv_is_element(doc, Some(p))?
+                {
+                    let trailing = nodes.get(ref_handle).is_some_and(|&r| {
+                        doc.parent_node(r) == Some(p)
+                            && doc
+                                .child_nodes(p)
+                                .iter()
+                                .position(|&c| c == r)
+                                .is_some_and(|idx| _hv_tail_are_non_elements(doc, p, idx))
+                    });
+                    if trailing {
+                        let sens = _hv_sensitivity(&mut sens_cache, sheets);
+                        if _hv_plan_append(doc, Some(p), child_handle, nodes, sens, &mut plan)? {
+                            optimized = true;
+                        }
+                    }
+                }
+                if !optimized {
+                    plan.deferred_targets.push(parent_handle.clone());
+                    if let Some(&c) = nodes.get(child_handle)
+                        && let Some(op) = doc.parent_node(c)
+                    {
+                        _hv_push_changed(doc, &mut plan.changed, op);
+                    }
+                    plan.inserted_handle_roots.push(child_handle.clone());
+                }
             }
             DomMutation::Remove { selector } => {
                 let t = super::find_by_selector(doc, selector)?;
@@ -2569,6 +2773,7 @@ fn _hv_prune_changed(doc: &Document, mut changed: Vec<NodeId>) -> Vec<NodeId> {
 fn _hv_apply_drain_slice(
     doc: &mut Document,
     nodes: &mut HashMap<String, NodeId>,
+    sheets: &[Stylesheet],
     slice: &[DomMutation],
     changed_acc: &mut Vec<NodeId>,
     removed_acc: &mut Vec<NodeId>,
@@ -2576,7 +2781,7 @@ fn _hv_apply_drain_slice(
     if slice.is_empty() {
         return Some(());
     }
-    let plan = collect_handle_view_changes(doc, slice, nodes)?;
+    let plan = collect_handle_view_changes(doc, slice, nodes, sheets)?;
     let _ = super::apply_dom_mutations_full(doc, slice, None, Some(nodes), None, None);
     let (changed, removed) = finalize_handle_view_changes(doc, nodes, plan)?;
     changed_acc.extend(changed);
@@ -2592,6 +2797,7 @@ fn sync_handle_view_drain(
     prev_v: usize,
     doc: &mut Document,
     nodes: &mut HashMap<String, NodeId>,
+    sheets: &[Stylesheet],
     html: &str,
     style_version: usize,
     pending_from: &mut impl FnMut(usize) -> Vec<DomMutation>,
@@ -2625,14 +2831,14 @@ fn sync_handle_view_drain(
         } else {
             &rec.mutations[..]
         };
-        _hv_apply_drain_slice(doc, nodes, slice, &mut changed, &mut removed)?;
+        _hv_apply_drain_slice(doc, nodes, sheets, slice, &mut changed, &mut removed)?;
     }
     let m = pending_from(0);
     let end = style_version.min(m.len());
     if end < style_version {
         return None;
     }
-    _hv_apply_drain_slice(doc, nodes, &m[..end], &mut changed, &mut removed)?;
+    _hv_apply_drain_slice(doc, nodes, sheets, &m[..end], &mut changed, &mut removed)?;
     let changed = _hv_prune_changed(doc, changed);
     removed.sort_unstable();
     removed.dedup();

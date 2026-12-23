@@ -9190,6 +9190,105 @@ fn stylesheet_cache_safe(stylesheets: &[Stylesheet]) -> bool {
     stylesheets.iter().all(|s| rules_cache_safe(&s.rules))
 }
 
+/// 增量级联对结构追加/插入的敏感度。
+///
+/// 子节点追加到父元素末尾时，新节点子树之外只有 `:last-child` / `:last-of-type`
+/// 族的旧末尾兄弟可能改变匹配；`force_parent` 表示存在按尾部计数的 `:nth-last-*`、
+/// `:has()`、容器查询/容器单位或 tree-counting 等依赖，调用方须保守重算父节点子树。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StructuralMutationSensitivity {
+    /// 需要保守重算父节点整棵子树（尾部计数/容器/树计数等）。
+    pub force_parent: bool,
+    /// 存在 `:last-child` / `:only-child` 选择器（追加后旧末元素失配）。
+    pub last_child: bool,
+    /// 存在 `:last-of-type` / `:only-of-type` 选择器（追加后旧末同类型失配）。
+    pub last_of_type: bool,
+}
+
+/// 扫描样式表集合，返回子节点追加时的增量级联结构敏感度。
+pub fn structural_mutation_sensitivity(stylesheets: &[Stylesheet]) -> StructuralMutationSensitivity {
+    let mut s = StructuralMutationSensitivity::default();
+    for sheet in stylesheets {
+        if stylesheet_has_has_selector(&sheet.rules) || stylesheet_has_tree_counting(&sheet.rules) {
+            s.force_parent = true;
+        }
+        scan_structural_sensitivity_rules(&sheet.rules, &mut s);
+    }
+    s
+}
+
+fn scan_structural_sensitivity_rules(rules: &[zero_css_parser::ast::Rule], s: &mut StructuralMutationSensitivity) {
+    use zero_css_parser::ast::{AtRuleBody, Rule};
+    for rule in rules {
+        match rule {
+            Rule::Style(st) => {
+                for sel in &st.selectors {
+                    scan_structural_sensitivity_selector(sel, s);
+                }
+                for decl in &st.declarations {
+                    if computed::declaration_has_container_unit(&decl.value) {
+                        s.force_parent = true;
+                    }
+                }
+            }
+            Rule::At(at) => {
+                if let AtRuleBody::Block(nested) = &at.body {
+                    scan_structural_sensitivity_rules(nested, s);
+                }
+            }
+            Rule::Layer(layer) => scan_structural_sensitivity_rules(&layer.rules, s),
+            Rule::Supports(sup) => scan_structural_sensitivity_rules(&sup.rules, s),
+            Rule::Container(c) => {
+                s.force_parent = true;
+                scan_structural_sensitivity_rules(&c.rules, s);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn scan_structural_sensitivity_selector(sel: &zero_css_parser::ast::Selector, s: &mut StructuralMutationSensitivity) {
+    use zero_css_parser::ast::{PseudoClassSelector as Pc, SubclassSelector};
+    for (compound, _) in &sel.complex.parts {
+        for sub in &compound.subclass_selectors {
+            if let SubclassSelector::PseudoClass(pc) = sub {
+                match pc {
+                    Pc::Simple(name) => match name.as_str() {
+                        "last-child" | "only-child" => s.last_child = true,
+                        "last-of-type" | "only-of-type" => s.last_of_type = true,
+                        "nth-last-child" | "nth-last-of-type" => s.force_parent = true,
+                        _ => {}
+                    },
+                    Pc::NthLastChild(_) | Pc::NthLastOfType(_) => s.force_parent = true,
+                    Pc::Has(_) => s.force_parent = true,
+                    Pc::Not(v) | Pc::Is(v) | Pc::Where(v) => {
+                        for child in v {
+                            scan_structural_sensitivity_selector(child, s);
+                        }
+                    }
+                    Pc::NthChildOf(_, v) => {
+                        for child in v {
+                            scan_structural_sensitivity_selector(child, s);
+                        }
+                    }
+                    Pc::NthLastChildOf(_, v) => {
+                        s.force_parent = true;
+                        for child in v {
+                            scan_structural_sensitivity_selector(child, s);
+                        }
+                    }
+                    Pc::Host(Some(v)) | Pc::HostContext(v) => {
+                        for child in v {
+                            scan_structural_sensitivity_selector(child, s);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
 /// R4124/R4127：从元素的 computed style 构造容器链条目（最近查询容器信息）。
 ///
 /// content 尺寸静态推导：显式 Px 声明（Px 即 content，BorderBox 减可解析框），否则
