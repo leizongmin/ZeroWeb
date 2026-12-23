@@ -1720,6 +1720,7 @@ pub fn generate_dom_api_polyfill() -> String {
 
   // IntersectionObserverEntry constructor
   globalThis.IntersectionObserverEntry = function(init) {
+    init = init || {};
     this.time = init.time || 0;
     this.rootBounds = init.rootBounds || null;
     this.boundingClientRect = init.boundingClientRect || null;
@@ -1728,6 +1729,15 @@ pub fn generate_dom_api_polyfill() -> String {
     this.target = init.target || null;
     this.intersectionRatio = init.intersectionRatio || 0;
   };
+  // 原型默认值（spec 属性定义在 prototype；页面 polyfill 能力门
+  // `"intersectionRatio" in IntersectionObserverEntry.prototype` 依赖原型链存在性）。
+  globalThis.IntersectionObserverEntry.prototype.time = 0;
+  globalThis.IntersectionObserverEntry.prototype.rootBounds = null;
+  globalThis.IntersectionObserverEntry.prototype.boundingClientRect = null;
+  globalThis.IntersectionObserverEntry.prototype.intersectionRect = null;
+  globalThis.IntersectionObserverEntry.prototype.isIntersecting = false;
+  globalThis.IntersectionObserverEntry.prototype.intersectionRatio = 0;
+  globalThis.IntersectionObserverEntry.prototype.target = null;
 
   // ── ResizeObserver Stub ──
   // Provides ResizeObserver with observe/unobserve/disconnect.
@@ -1755,6 +1765,10 @@ pub fn generate_dom_api_polyfill() -> String {
     this.target = target;
     this.contentRect = contentRect || { x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0 };
   };
+  // 原型默认值（同 IntersectionObserverEntry，页面 polyfill 能力门
+  // `"contentRect" in ResizeObserverEntry.prototype` 依赖原型链存在性）。
+  globalThis.ResizeObserverEntry.prototype.target = null;
+  globalThis.ResizeObserverEntry.prototype.contentRect = null;
 
   // DOMRectReadOnly stub (used by ResizeObserver)
   globalThis.DOMRectReadOnly = function(x, y, width, height) {

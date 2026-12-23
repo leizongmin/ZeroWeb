@@ -1399,14 +1399,15 @@
     var present, raw;
     if (handle) {
       present = typeof __zw_has_attr_handle === 'function' && __zw_has_attr_handle(handle, 'popover') === '1';
+      if (!present) return null;
       raw = __zw_get_attr_handle(handle, 'popover');
     } else {
       present = typeof __zw_has_attr_lw === 'function'
         ? (__zw_has_attr_lw(sel, 'popover') === '1')
         : (typeof __zw_has_attr === 'function' && __zw_has_attr(sel, 'popover') === '1');
+      if (!present) return null; // 无属性 → no popover state（missing value default）
       raw = typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'popover') : __zw_get_attr(sel, 'popover');
     }
-    if (!present) return null; // 无属性 → no popover state（missing value default）
     var _pvLow = String(raw).toLowerCase();
     // 刀117：spec enumerated 三 default——missing→No Popover、invalid→Manual、
     // **empty value→Auto**（裸 `popover` 属性＝auto 态，html/popover.html#the-popover-attribute
@@ -1464,7 +1465,6 @@
       var _pvKeyS = _pvKey;
       try { if (typeof _zwPvStableKey === 'function') _pvKeyS = _zwPvStableKey(_pvKey, handle, sel); } catch (_ePvHbs) {}
       if (_pvKeyS !== _pvKey && _zwTopLayer[_pvKeyS]) return false;
-      if (_zwReadPopover(sel, handle) === null) return false; // 非 popover 元素
       // 刀k314：dialog[open] 豁免——spec UA 规则本体第三否定件（刀168 落地时挂账
       // 残面，见上函数注记）。`<dialog popover open>` 静态 open 形（未 showPopover、
       // 非 showing）不落隐藏态探针：open 属性在场 → R3290 dialog[open] display:block
@@ -16584,6 +16584,20 @@
     this.target = init.target || null;
     this.intersectionRatio = init.intersectionRatio || 0;
   };
+  // 原型默认值（spec 属性定义在 IntersectionObserverEntry.prototype，实例构造时写 own props 遮蔽）。
+  // 页面 polyfill 能力门（`"IntersectionObserver" in window &&
+  // "IntersectionObserverEntry" in window && "intersectionRatio" in
+  // IntersectionObserverEntry.prototype`）依赖原型链存在性；缺此项会触发 bilibili 等
+  // 页面自带的 IO polyfill 覆盖本实现——polyfill 对所有目标反复 gBCR/gCS，实测单个
+  // debounce tick 420ms-1.5s、累积触发 30s 看门狗终止（阻塞 worker 与 Runtime.evaluate）。
+  // https://w3c.github.io/IntersectionObserver/#intersectionobserverentry
+  globalThis.IntersectionObserverEntry.prototype.time = 0;
+  globalThis.IntersectionObserverEntry.prototype.rootBounds = null;
+  globalThis.IntersectionObserverEntry.prototype.boundingClientRect = null;
+  globalThis.IntersectionObserverEntry.prototype.intersectionRect = null;
+  globalThis.IntersectionObserverEntry.prototype.isIntersecting = false;
+  globalThis.IntersectionObserverEntry.prototype.intersectionRatio = 0;
+  globalThis.IntersectionObserverEntry.prototype.target = null;
 
   // ── P1a Slice 3：ResizeObserver（JS 侧，复用 gBCR layout-rect snapshot）──
   // 镜像 IntersectionObserver：纯 JS，`observe()` 排队 initial notification，经 `_defer`
@@ -16707,6 +16721,14 @@
     this.contentBoxSize = init.contentBoxSize || null;
     this.devicePixelContentBoxSize = init.devicePixelContentBoxSize || null;
   };
+  // 原型默认值（同 IntersectionObserverEntry：polyfill 能力门 `"contentRect" in
+  // ResizeObserverEntry.prototype` 依赖原型链存在性）。
+  // https://drafts.csswg.org/resize-observer/#resizeobserverentry
+  globalThis.ResizeObserverEntry.prototype.target = null;
+  globalThis.ResizeObserverEntry.prototype.contentRect = null;
+  globalThis.ResizeObserverEntry.prototype.borderBoxSize = null;
+  globalThis.ResizeObserverEntry.prototype.contentBoxSize = null;
+  globalThis.ResizeObserverEntry.prototype.devicePixelContentBoxSize = null;
 
   // P1a Slice 2b：host render（snapshot 已填真实 rect）后调本函数，对每个活跃 observer 调
   // `_schedule()` 复算——IO `_crossed`（threshold 越界）/ RO size-diff 仅在变化时派发，故收敛。

@@ -1326,7 +1326,6 @@ thread_local! {
             Arc<str>,
             Arc<Vec<(String, String)>>,
             Arc<Vec<(String, String, String)>>,
-            bool,
             Document,
             HashMap<String, NodeId>,
             HashMap<NodeId, ComputedStyle>,
@@ -1810,9 +1809,10 @@ fn ensure_handle_view_slot(
 
 /// [`ensure_handle_view_slot`] 的增量切片版本。
 ///
-/// // OPTIMIZATION: 同代际（html/drain_gen/view_gen/applied/CSS 源未变且未注入伪元素节点）
-/// // 下队列只追加（`style_version > prev_v >= applied`）时，原地复用缓存 `(doc, nodes)`，
-/// // 仅克隆并重放新增区间 `[prev_v..style_version)`，消除单 turn 高频 `setAttribute` +
+/// // OPTIMIZATION: 同代际（html/drain_gen/view_gen/applied/CSS 源未变）下队列只
+/// // 追加（`style_version > prev_v >= applied`）时，原地复用缓存 `(doc, nodes)`：
+/// // 先剥离上一代注入的合成伪元素节点恢复纯文档树，再仅克隆并重放新增区间
+/// // `[prev_v..style_version)`，消除单 turn 高频 `setAttribute` +
 /// // `getBoundingClientRect` 导致的 O(N²) 队列全量克隆与重解析（如 WPT
 /// // `svg/interact/scripted/pointer-events-fill-stroke-hittest.html` 8,910 子测）。
 fn ensure_handle_view_slot_from(
@@ -1845,22 +1845,19 @@ fn ensure_handle_view_slot_from(
         if same {
             return;
         }
-        let chain_prev_v = slot
-            .as_ref()
-            .and_then(|(h, g, v, vg, ap, c, a, e, se, had_pseudo, ..)| {
-                (!had_pseudo
-                    && h == html
-                    && *g == drain_gen
-                    && *v < style_version
-                    && *v >= applied
-                    && *vg == view_gen
-                    && *ap == applied
-                    && **c == *css
-                    && **a == *adopted
-                    && **e == *entries
-                    && **se == *shadow_entries)
-                    .then_some(*v)
-            });
+        let chain_prev_v = slot.as_ref().and_then(|(h, g, v, vg, ap, c, a, e, se, ..)| {
+            (h == html
+                && *g == drain_gen
+                && *v < style_version
+                && *v >= applied
+                && *vg == view_gen
+                && *ap == applied
+                && **c == *css
+                && **a == *adopted
+                && **e == *entries
+                && **se == *shadow_entries)
+                .then_some(*v)
+        });
         {
             let mut doc;
             let mut nodes: HashMap<String, NodeId>;
@@ -1869,10 +1866,14 @@ fn ensure_handle_view_slot_from(
                 let delta = pending_from(prev_v);
                 let expected = style_version - prev_v;
                 if delta.len() >= expected {
-                    let (_, _, _, _, _, _, _, _, _, _, prev_doc, prev_nodes, _) =
+                    let (_, _, _, _, _, _, _, _, _, prev_doc, prev_nodes, _) =
                         slot.take().expect("chain_prev_v implies entry");
                     doc = prev_doc;
                     nodes = prev_nodes;
+                    // 伪元素替身不属于文档树（CSS Pseudo-Elements §1）；剥离上一代合成
+                    // 节点后再重放/级联，保证选择器位次与重建路径一致且不累积重复替身。
+                    // https://www.w3.org/TR/css-pseudo-4/#generating-pseudo-elements
+                    strip_synthetic_pseudo_nodes(&mut doc);
                     let slice = &delta[..expected];
                     #[cfg(feature = "script-runtime")]
                     {
@@ -2038,9 +2039,7 @@ fn ensure_handle_view_slot_from(
             // k178-probe.html 静态臂 selector 通道已翻绿实证双槽分治）。styles 同步入
             // 槽（zw-pseudo 样式条目 = 伪元素槽 clone）；serializer/handle 面按
             // synthetic 标记排除（R1307 既有排除面，JS 零泄漏）。
-            let pre_pseudo_nodes = doc.node_count();
             crate::pipeline::inject_pseudo_text_nodes(&mut doc, &mut styles, &sheets);
-            let had_pseudo = doc.node_count() != pre_pseudo_nodes;
             apply_intrinsic_size_overrides(&doc, &mut styles);
             // CSSA 声明式 keyframes 喂入（wptfyi-css 刀 E，2026-11-17）——视图槽
             // 重建与代际槽同口径（handle 通道 createElement 动态元素 gCS 走本槽，
@@ -2049,6 +2048,9 @@ fn ensure_handle_view_slot_from(
             // `@property` at-rule 注册喂入（刀 ATP R2：同槽同口径，漏喂则 CSS 源
             // 注册属性对 gCS typed 串化/动画插值不可见）。
             super::registered_properties::note_stylesheets(&sheets);
+            // 视图 doc 仅作级联/布局缓存，从不交付 MutationObserver；重放与合成伪元素
+            // 注入持续记账会使链式复用下 pending 记录随 style_version 累积，丢弃。
+            let _ = doc.take_mutation_records();
             *slot = Some((
                 html.to_string(),
                 drain_gen,
@@ -2059,13 +2061,36 @@ fn ensure_handle_view_slot_from(
                 adopted,
                 entries,
                 shadow_entries,
-                had_pseudo,
                 doc,
                 nodes,
                 styles,
             ));
         }
     });
+}
+
+/// 剥离视图 doc 中上一代 [`crate::pipeline::inject_pseudo_text_nodes`] 注入的合成伪元素
+/// 节点（[`zero_dom::NodeData::synthetic`] 为真的子树根）：`remove_child` 只摘根节点，
+/// 合成子树随根脱离树不再参与后续选择器匹配与级联；随后重建路径重新计算样式并重新注入
+/// 最新伪元素替身，行为与全量重建等价。
+///
+/// 伪元素不属于文档树：https://www.w3.org/TR/css-pseudo-4/#generating-pseudo-elements
+fn strip_synthetic_pseudo_nodes(doc: &mut zero_dom::Document) {
+    let mut stack = vec![doc.root()];
+    let mut roots: Vec<(zero_dom::NodeId, zero_dom::NodeId)> = Vec::new();
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get(id) else { continue };
+        if node.synthetic {
+            if let Some(parent) = node.parent {
+                roots.push((parent, id));
+            }
+            continue;
+        }
+        stack.extend(node.children.iter().copied());
+    }
+    for (parent, child) in roots {
+        let _ = doc.remove_child(parent, child);
+    }
 }
 
 thread_local! {
@@ -4746,7 +4771,7 @@ pub(super) fn pending_view_handle_rect(
     ensure_handle_view_slot(html, drain_gen, style_version, view_gen, applied, pending);
     HANDLE_VIEW_CACHE.with(|view_cell| {
         let view = view_cell.borrow();
-        let (h, g, v, vg, ap, c, a, e, se, _, doc, nodes, styles) = view.as_ref()?;
+        let (h, g, v, vg, ap, c, a, e, se, doc, nodes, styles) = view.as_ref()?;
         // 防御键比对（视图槽换代竞态理论上同线程同步不可达；键漂移即弃读不误供给）。
         if h != html
             || *g != drain_gen
@@ -4834,7 +4859,7 @@ pub(super) fn pending_view_handle_rect(
 pub(super) fn handle_view_stale_rect(handle: &str) -> Option<(f32, f32, f32, f32)> {
     HANDLE_VIEW_CACHE.with(|view_cell| {
         let view = view_cell.borrow();
-        let (h, g, v, vg, ap, _, _, _, _, _, doc, nodes, styles) = view.as_ref()?;
+        let (h, g, v, vg, ap, _, _, _, _, doc, nodes, styles) = view.as_ref()?;
         let nid = *nodes.get(handle)?;
         // 范围门：仅 shadow-internal（祖先链含 ShadowRoot 节点；depth 守卫对齐
         // shadow_address resolve 上限口径）。
@@ -4923,7 +4948,7 @@ pub(super) fn pending_view_selector_rect(
     ensure_handle_view_slot_from(html, drain_gen, style_version, view_gen, applied, pending_from);
     HANDLE_VIEW_CACHE.with(|view_cell| {
         let view = view_cell.borrow();
-        let (h, g, v, vg, ap, c, a, e, se, _, doc, _, styles) = view.as_ref()?;
+        let (h, g, v, vg, ap, c, a, e, se, doc, _, styles) = view.as_ref()?;
         // 防御键比对（视图槽换代竞态理论上同线程同步不可达；键漂移即弃读不误供给）。
         if h != html
             || *g != drain_gen
@@ -5095,7 +5120,7 @@ pub(super) fn pending_view_path_rect(
     ensure_handle_view_slot_from(html, drain_gen, style_version, view_gen, applied, pending_from);
     HANDLE_VIEW_CACHE.with(|view_cell| {
         let view = view_cell.borrow();
-        let (h, g, v, vg, ap, c, a, e, se, _, doc, _, styles) = view.as_ref()?;
+        let (h, g, v, vg, ap, c, a, e, se, doc, _, styles) = view.as_ref()?;
         // 防御键比对（同 selector 版——键漂移即弃读不误供给）。
         if h != html
             || *g != drain_gen
@@ -5213,7 +5238,7 @@ pub(crate) fn with_pending_view_rects_for_handle<T>(
     ensure_handle_view_slot(html, drain_gen, style_version, view_gen, applied, pending);
     HANDLE_VIEW_CACHE.with(|view_cell| {
         let view = view_cell.borrow();
-        let (h, g, v, vg, ap, c, a, e, se, _, doc, nodes, styles) = view.as_ref()?;
+        let (h, g, v, vg, ap, c, a, e, se, doc, nodes, styles) = view.as_ref()?;
         if h != html
             || *g != drain_gen
             || *v != style_version

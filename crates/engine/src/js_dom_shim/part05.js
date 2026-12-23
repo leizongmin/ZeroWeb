@@ -6142,6 +6142,41 @@
     var win = null;
     try { win = (doc.defaultView) || globalThis.__zwActiveIframeWin || null; } catch (_eRt3iw) {}
     if (!win || typeof win.fetch !== 'function') return;
+    function applyWire(wire) {
+      if (!wire || wire.indexOf(';') < 0) {
+        try { el.dispatchEvent(_makeEvent('error', {})); } catch (_eRt3ee) {}
+        return;
+      }
+      var dims = wire.substring(0, wire.indexOf(';')).split(':');
+      var w = parseInt(dims[0], 10) || 0;
+      var h = parseInt(dims[1], 10) || 0;
+      try {
+        var table = globalThis.__zwImgWireByUrl5277 = globalThis.__zwImgWireByUrl5277 || {};
+        table[abs] = wire;
+        var avail = globalThis._zwAvailableImages = globalThis._zwAvailableImages || {};
+        avail[abs] = { width: w, height: h, corsOk: true };
+        if (typeof globalThis._zwOwnDef === 'function') {
+          globalThis._zwOwnDef(el, 'naturalWidth', w);
+          globalThis._zwOwnDef(el, 'naturalHeight', h);
+          globalThis._zwOwnDef(el, 'width', w);
+          globalThis._zwOwnDef(el, 'height', h);
+          globalThis._zwOwnDef(el, 'clientWidth', w);
+          globalThis._zwOwnDef(el, 'clientHeight', h);
+        }
+      } catch (_eRt3reg) {}
+      try { el.dispatchEvent(_makeEvent('load', {})); } catch (_eRt3el) {}
+    }
+    // 同 URL 已 settle：复用 wire（spec available images list——同源更新不重取/重解码），
+    // load 仍异步派发（微任务，保持调用方同步观察不到 load）。
+    var cached = '';
+    try {
+      var ct = globalThis.__zwImgWireByUrl5277;
+      if (ct && ct[abs]) cached = String(ct[abs]);
+    } catch (_eRt3cache) {}
+    if (cached) {
+      Promise.resolve().then(function () { applyWire(cached); });
+      return;
+    }
     try {
       win.fetch(abs).then(function (res) { return res.blob(); }).then(function (blob) {
         var wire = '';
@@ -6154,28 +6189,7 @@
             wire = String(__zw_canvas_op('0', 'decodeImageBitmap', 'data:' + mime + ';base64,' + btoa(bin)));
           }
         } catch (_eRt3dec) { wire = ''; }
-        if (!wire || wire.indexOf(';') < 0) {
-          try { el.dispatchEvent(_makeEvent('error', {})); } catch (_eRt3ee) {}
-          return;
-        }
-        var dims = wire.substring(0, wire.indexOf(';')).split(':');
-        var w = parseInt(dims[0], 10) || 0;
-        var h = parseInt(dims[1], 10) || 0;
-        try {
-          var table = globalThis.__zwImgWireByUrl5277 = globalThis.__zwImgWireByUrl5277 || {};
-          table[abs] = wire;
-          var avail = globalThis._zwAvailableImages = globalThis._zwAvailableImages || {};
-          avail[abs] = { width: w, height: h, corsOk: true };
-          if (typeof globalThis._zwOwnDef === 'function') {
-            globalThis._zwOwnDef(el, 'naturalWidth', w);
-            globalThis._zwOwnDef(el, 'naturalHeight', h);
-            globalThis._zwOwnDef(el, 'width', w);
-            globalThis._zwOwnDef(el, 'height', h);
-            globalThis._zwOwnDef(el, 'clientWidth', w);
-            globalThis._zwOwnDef(el, 'clientHeight', h);
-          }
-        } catch (_eRt3reg) {}
-        try { el.dispatchEvent(_makeEvent('load', {})); } catch (_eRt3el) {}
+        applyWire(wire);
       }, function (_eRt3fe) {
         try { el.dispatchEvent(_makeEvent('error', {})); } catch (_eRt3ee2) {}
       });
@@ -25200,12 +25214,26 @@
   }
   // 候选名推导（与 `_zwNAElemMatches` 安装口径同源）：id 面全元素、name 面仅
   // embed/form/img/object（空值不取；iframe 不入面）。
+  // OPTIMIZATION：named-access 候选名读取直连宿主 attr 回调——原 `el.getAttribute(name)`
+  // 经元素 proxy get trap 全量走查（并曾触发 popover 探针），每次插入批的 id/name 读被
+  // 放大成多次宿主往返（bilibili 插入循环 30s 看门狗栈实证）。无身份平面对象回落原路径。
+  function _zwAttrDirect36(el, name) {
+    try {
+      var h36 = el.__zwHandle;
+      if (h36) return __zw_get_attr_handle(h36, name);
+      var s36 = el.__zwSelector;
+      if (s36 != null) {
+        return typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(s36, name) : __zw_get_attr(s36, name);
+      }
+    } catch (_e36ad) {}
+    try { return el.getAttribute(name); } catch (_e36ag) { return ''; }
+  }
   function _zwNACandidateName(el) {
     if (!el || el.nodeType !== 1) return null;
     var idv36 = null, nmv36 = null;
-    try { idv36 = el.getAttribute('id'); } catch (_e36ci) {}
+    idv36 = _zwAttrDirect36(el, 'id');
     if (idv36) return idv36;
-    try { nmv36 = el.getAttribute('name'); } catch (_e36cn) {}
+    nmv36 = _zwAttrDirect36(el, 'name');
     if (!nmv36) return null;
     var tn36 = '';
     try { tn36 = String(el.tagName || ''); } catch (_e36ct) {}
@@ -25413,12 +25441,18 @@
   // 无意义；播种后的新增必经本面（两挂点与 bump 同漏斗：part01 _mo_notify childList
   // 尾叫 + _zwNAAttrChanged/__zw_mo_notify_native attributes 臂）。
   function _zwNPONoteIfr(el) {
-    var nmN = null;
-    try { nmN = el.getAttribute('name'); } catch (_eNn) { return; }
-    if (!nmN) return;
+    // OPTIMIZATION：先判 tag（纯 JS/本地表），非 iframe 早退——原末尾判 tag 前先对每个
+    // 插入元素付一次 name attr 宿主读（插入批被放大成宿主回调洪峰）。
     var tgN = '';
-    try { tgN = String(el.tagName || ''); } catch (_eNt) { return; }
-    if (tgN.toUpperCase() !== 'IFRAME') return;
+    try {
+      if (el.__zwSelector != null || el.__zwHandle != null) {
+        if (typeof _realTag === 'function') tgN = _realTag(el.__zwSelector, el.__zwHandle);
+      }
+      if (!tgN) tgN = String(el.tagName || '');
+    } catch (_eNt) { return; }
+    if (!tgN || tgN.toUpperCase() !== 'IFRAME') return;
+    var nmN = _zwAttrDirect36(el, 'name');
+    if (!nmN) return;
     try {
       if (globalThis.__zwNPO && globalThis.__zwNPO.namedIfrCount !== null) globalThis.__zwNPO.namedIfrCount++;
     } catch (_eNc) {}
@@ -27328,6 +27362,24 @@
         }
       }
     } catch (_eK504pfo) {}
+    // OPTIMIZATION：最近祖先回退改从 img 上行做祖先判定（form 是否在 img 祖先链上）——
+    // 原 `_zwK504SubtreeHasImg` 按 childNodes 递归扫整棵 form 子树、每个节点付多次代理
+    // 属性读（bilibili 页面 named lookup 循环放大成数千万次 trap/30s 看门狗）。同身份域
+    // （sel↔sel / handle↔handle）父链已含 pending mutation 视图（`__zw_parent` /
+    // `_zwNodeParent`），O(depth) 判定；仅跨身份域（createElement handle form 包快照
+    // sel img，见 `_zwK504SubtreeHasImg` 注）保留 legacy 子树扫描。
+    try {
+      if (imgW && (formW || formSel)) {
+        var _fH = formW ? formW.__zwHandle : null;
+        var _fS = formW ? formW.__zwSelector : formSel;
+        var _imgS = imgW.__zwSelector || imgSel || null;
+        var _imgH = imgW.__zwHandle || null;
+        if ((_fH || _fS) && (_imgS || _imgH) && (!!_fH === !!_imgH)) {
+          var _formNode = formW || { __zwSelector: formSel, __zwHandle: null };
+          return _zwIsAncestorOf(_formNode, _imgS, _imgH);
+        }
+      }
+    } catch (_eK504anc) {}
     try { return !!_zwK504SubtreeHasImg(formW, imgSel, 0); } catch (_eK504c) { return false; }
   }
   function _zwFormNamedLookup(lsel, lhandle, name) {

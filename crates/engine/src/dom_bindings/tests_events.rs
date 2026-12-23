@@ -305,3 +305,51 @@ fn native_dispatch_skips_listener_removed_during_dispatch_r3170() {
         "l1;l2;"
     );
 }
+
+/// s424（siteopt bilibili r1）：native Event 构造函数注册不覆盖页面已装载的 shim 构造器。
+/// shim `_makeEvent`/`_zwEvD` 事件引擎依赖 shim Event.prototype 的 _zwEvD 私有槽；native
+/// 覆盖后 `new Event('x').type` 变 undefined（旧实现实测派发期 inline handler 编译抛
+/// TypeError，事件监听失配、脚本 load 永不 settle）。保留既有同名函数全局；未预定义时
+/// native 路径仍安装自身构造器。
+#[test]
+fn native_install_preserves_existing_shim_event_ctors_s424() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    zero_script_sandbox::ensure_v8_initialized();
+    let dom = Rc::new(RefCell::new(zero_dom::parse_html("<div id='a'></div>")));
+    let isolate = &mut v8::Isolate::new(Default::default());
+    let out;
+    {
+        v8::scope!(let scope, isolate);
+        let context = v8::Context::new(scope, Default::default());
+        let scope = &mut v8::ContextScope::new(scope, context);
+        let pre = v8::String::new(
+            scope,
+            "globalThis.Event = function ShimEvent() {};\
+             globalThis.CustomEvent = function ShimCustomEvent() {};",
+        )
+        .unwrap();
+        let compiled = v8::Script::compile(scope, pre, None).unwrap();
+        compiled.run(scope).unwrap();
+        super::install_dom_bindings(scope, context, Rc::clone(&dom));
+        let check = v8::String::new(
+            scope,
+            "String(globalThis.Event.name === 'ShimEvent')\
+             + '|' + String(globalThis.CustomEvent.name === 'ShimCustomEvent')\
+             + '|' + String(typeof globalThis.MouseEvent)",
+        )
+        .unwrap();
+        let compiled = v8::Script::compile(scope, check, None).unwrap();
+        out = compiled
+            .run(scope)
+            .unwrap()
+            .to_string(scope)
+            .unwrap()
+            .to_rust_string_lossy(scope);
+    }
+    super::gc::test_helpers::reset_for_test();
+    assert_eq!(
+        out, "true|true|function",
+        "已有 shim Event/CustomEvent 保留；未预定义的 MouseEvent 仍走 native 构造器"
+    );
+}

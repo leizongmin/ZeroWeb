@@ -4,7 +4,7 @@
 //! composite/image-data wire）。纯 zero_canvas/zero_render_foundation 类型，无 DOM/选择器依赖。
 //! pub canvas_context_op 经 `pub use canvas::*` 重导出，register_dom_callbacks 调用点零改动。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 /// Canvas host 注册表：上下文表 + 渐变表 + Path2D 表。
 ///
@@ -34,6 +34,46 @@ pub struct CanvasRegistry {
     pub next_path_id: u64,
     /// path id → Path2D（R3306）。
     pub paths: HashMap<u64, zero_canvas::Path2D>,
+    /// decodeImageBitmap 结果缓存（源 data URI → wire）。纯字节解码、无文档域状态，
+    /// 跨导航保留；有界 FIFO 防重复解码同图（bilibili 轮播/封面重复 3-6 次 ≈ 1.2s）。
+    decode_wire_cache: DecodeWireCache,
+}
+
+/// decodeImageBitmap 有界结果缓存：逐条与总量上限防 wire 串（RGBA 文本）撑爆内存。
+#[derive(Default)]
+struct DecodeWireCache {
+    entries: HashMap<String, (String, usize)>,
+    order: VecDeque<String>,
+    bytes: usize,
+}
+
+impl DecodeWireCache {
+    const MAX_ENTRIES: usize = 64;
+    const MAX_BYTES: usize = 8 * 1024 * 1024;
+    const MAX_ENTRY_BYTES: usize = 2 * 1024 * 1024;
+
+    fn get(&self, src: &str) -> Option<&str> {
+        self.entries.get(src).map(|(wire, _)| wire.as_str())
+    }
+
+    fn insert(&mut self, src: &str, wire: &str) {
+        let entry_bytes = src.len() + wire.len();
+        if entry_bytes > Self::MAX_ENTRY_BYTES || self.entries.contains_key(src) {
+            return;
+        }
+        while !self.order.is_empty()
+            && (self.entries.len() >= Self::MAX_ENTRIES || self.bytes + entry_bytes > Self::MAX_BYTES)
+        {
+            if let Some(old) = self.order.pop_front()
+                && let Some((_, old_bytes)) = self.entries.remove(&old)
+            {
+                self.bytes = self.bytes.saturating_sub(old_bytes);
+            }
+        }
+        self.entries.insert(src.to_owned(), (wire.to_owned(), entry_bytes));
+        self.order.push_back(src.to_owned());
+        self.bytes += entry_bytes;
+    }
 }
 
 impl CanvasRegistry {
@@ -47,6 +87,7 @@ impl CanvasRegistry {
             grad_refs: HashMap::new(),
             next_path_id: 1,
             paths: HashMap::new(),
+            decode_wire_cache: DecodeWireCache::default(),
             font_loader: std::sync::Arc::new(std::sync::Mutex::new(
                 zero_render_foundation::font::loader::FontLoader::new(),
             )),
@@ -524,7 +565,10 @@ pub fn canvas_context_op(reg: &mut CanvasRegistry, handle: &str, op: &str, args:
         // 无 ctx 依赖（纯解码），handle 忽略。
         "decodeImageBitmap" => {
             let src = arg(0);
-            match zero_render_foundation::image_cache::decode_data_uri(src) {
+            if let Some(cached) = reg.decode_wire_cache.get(src) {
+                return cached.to_owned();
+            }
+            let out = match zero_render_foundation::image_cache::decode_data_uri(src) {
                 Ok(img) => encode_image_wire(&img.pixels, img.width, img.height),
                 // 刀k368：解码失败不再冒充合法零尺寸 wire——旧 Err 臂返 "0:0;"，与
                 // R56h 合法零尺寸解码（SVG width=0 → Ok(img 0×0)）同形，shim 侧
@@ -536,7 +580,11 @@ pub fn canvas_context_op(reg: &mut CanvasRegistry, handle: &str, op: &str, args:
                 // 解码图像 → broken + error 事件；合法零尺寸语义走 Ok 臂不变）。
                 //   https://html.spec.whatwg.org/multipage/images.html#updating-the-image-data
                 Err(_) => "!zwdecfail".into(),
+            };
+            if !out.starts_with("!zwdecfail") {
+                reg.decode_wire_cache.insert(src, &out);
             }
+            out
         }
         "setFillStyle" => {
             if let Some(ctx) = reg.contexts.get_mut(&hid()) {
@@ -1918,6 +1966,42 @@ mod tests {
             let s = serialize_alpha(a);
             assert!(!s.is_empty(), "a={a}");
         }
+    }
+
+    /// decodeImageBitmap 结果缓存：同 data URI 复用 wire；失败标记不缓存；条目上限淘汰。
+    #[test]
+    fn test_decode_image_bitmap_wire_cache_reuses_and_stays_bounded() {
+        let mut reg = CanvasRegistry::new();
+        let uri = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2' height='1'%3E%3Crect width='2' height='1' fill='red'/%3E%3C/svg%3E";
+        let first = canvas_context_op(&mut reg, "0", "decodeImageBitmap", &[uri.into()]);
+        assert_ne!(first, "!zwdecfail");
+        assert!(first.starts_with("2:1;"), "wire 尺寸前缀: {first}");
+        assert_eq!(reg.decode_wire_cache.entries.len(), 1);
+        let second = canvas_context_op(&mut reg, "0", "decodeImageBitmap", &[uri.into()]);
+        assert_eq!(first, second);
+        assert_eq!(reg.decode_wire_cache.entries.len(), 1);
+
+        let bad = canvas_context_op(
+            &mut reg,
+            "0",
+            "decodeImageBitmap",
+            &["data:image/png;base64,AAAA".into()],
+        );
+        assert_eq!(bad, "!zwdecfail");
+        assert_eq!(reg.decode_wire_cache.entries.len(), 1, "失败标记不入缓存");
+
+        let mut cache = DecodeWireCache::default();
+        for i in 0..DecodeWireCache::MAX_ENTRIES + 4 {
+            cache.insert(&format!("k{i}"), "1:1;0,0,0,0");
+        }
+        assert_eq!(cache.entries.len(), DecodeWireCache::MAX_ENTRIES);
+        assert!(!cache.entries.contains_key("k0"));
+        assert!(
+            cache
+                .entries
+                .contains_key(&format!("k{}", DecodeWireCache::MAX_ENTRIES + 3))
+        );
+        assert!(cache.bytes <= DecodeWireCache::MAX_BYTES);
     }
 
     #[test]

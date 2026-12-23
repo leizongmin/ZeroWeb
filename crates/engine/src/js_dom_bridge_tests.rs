@@ -795,4 +795,5 @@ include!("js_dom_bridge_tests/part266_k421_writingsuggestions_pins.rs");
 include!("js_dom_bridge_tests/part267_k422_editing_reflection_pins.rs");
 include!("js_dom_bridge_tests/part268_k425_beforematch_reveal_pins.rs");
 // k38347：CSS.supports 通道通用简写值文法臂（展开 oracle 同 @supports 通道）。
+include!("js_dom_bridge_tests/part112_s424_observer_entry_proto.rs");
 include!("js_dom_bridge_tests/part269_k38347_shorthand_value_supports_pins.rs");

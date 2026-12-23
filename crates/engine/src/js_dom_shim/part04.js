@@ -20460,7 +20460,9 @@
         // _zwPvHiddenByState 注——UA display:none 规则不在级联，布局真值盒对
         // isElementVisible 探针假阳性；此处按 showing 态补探针真值，不动布局）。
         // https://html.spec.whatwg.org/multipage/rendering.html#is-rendered-with-popover-hiding-style
-        var _pvGeoHide = (typeof _zwPvHiddenByState === 'function') && _zwPvHiddenByState(sel, handle);
+        // OPTIMIZATION：无盒探针只服务下方几何属性臂——原在 trap 入口对每次任意属性读
+        // 无条件调用（每读 1-2 次宿主 has-attr/get-attr），页帧高频属性访问被放大成宿主
+        // 回调洪峰（bilibili 元素属性循环 30s 看门狗实证）。改为仅在几何分支内按需求值。
         if (prop === 'getBoundingClientRect') {
           return function() {
             // 刀169：门判定**在函数体内 per-call 重评**（非 trap 期）——T79 memo 按
@@ -20544,7 +20546,7 @@
         // content-box（缺 border 数据，此处≈offset，近似）；offsetTop/Left 应相对 offsetParent（此处
         // 相对 viewport，顶层元素精确、嵌套近似）——近似对 visibility/sizing 检查足够。
         if (prop === 'offsetWidth' || prop === 'clientWidth') {
-          if (_pvGeoHide) return 0; // 刀168：无盒语义（先于根元素 viewport 臂）
+          if (typeof _zwPvHiddenByState === 'function' && _zwPvHiddenByState(sel, handle)) return 0; // 刀168：无盒语义（先于根元素 viewport 臂）
           var r = _zwLayoutRectTrap(sel, handle);
           // 根元素（html）clientWidth = viewport 宽（CSSOM View spec；shim 布局 rect 根盒
           // 宽即 viewport 宽，此处恒等，显式化以免 rect 未命中时返 0）。
@@ -20625,7 +20627,7 @@
           return r ? r.w : 0;
         }
         if (prop === 'offsetHeight' || prop === 'clientHeight') {
-          if (_pvGeoHide) return 0; // 刀168：无盒语义（先于根元素 viewport 臂）
+          if (typeof _zwPvHiddenByState === 'function' && _zwPvHiddenByState(sel, handle)) return 0; // 刀168：无盒语义（先于根元素 viewport 臂）
           // 根元素（html）clientHeight = viewport 高而非内容高（CSSOM View spec；shim 布局
           // rect 的根盒高是内容高，直读使 `documentElement.clientHeight` 失去 viewport
           // 语义——intersection-observer/empty-root-margin 断言 rootBounds.bottom ==
@@ -20681,14 +20683,14 @@
           return r ? r.h : 0;
         }
         if (prop === 'offsetTop') {
-          if (_pvGeoHide) return 0; // 刀168：无盒语义（display:none 无 offsetParent）
+          if (typeof _zwPvHiddenByState === 'function' && _zwPvHiddenByState(sel, handle)) return 0; // 刀168：无盒语义（display:none 无 offsetParent）
           // CSSOM View spec 化：相对 offsetParent padding edge，round 最近整数
           //（_zwOffsetOffset 内含回落 viewport 近似的兼容臂）。
           var r = _zwLayoutRectTrap(sel, handle);
           return _zwOffsetOffset(sel, handle, r, 'top');
         }
         if (prop === 'offsetLeft') {
-          if (_pvGeoHide) return 0; // 刀168：无盒语义
+          if (typeof _zwPvHiddenByState === 'function' && _zwPvHiddenByState(sel, handle)) return 0; // 刀168：无盒语义
           var r = _zwLayoutRectTrap(sel, handle);
           return _zwOffsetOffset(sel, handle, r, 'left');
         }

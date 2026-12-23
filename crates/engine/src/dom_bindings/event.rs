@@ -158,16 +158,28 @@ fn attach_event_constants(scope: &mut v8::PinScope, tmpl: v8::Local<v8::Function
 }
 
 /// 取构造器 FunctionTemplate 的 function + 注册为全局 `name`。
+///
+/// 已有同名函数全局（js_dom_shim part05 的 shim 事件构造器先于 native install 装载）时保留
+/// shim 实现：shim `_makeEvent`/`_zwEvD` 事件引擎依赖 shim Event.prototype 的 accessor
+/// （type/bubbles/...），native 覆盖后 `_makeEvent` 产物经 native 原型读不到 `_zwEvD` 槽
+/// （`event.type` 为 undefined）——派发期 inline handler 编译报 TypeError、页面事件监听
+/// 全失配（bilibili 动态脚本 load 永不 settle → 长时间微任务风暴）。bootstrap 序
+/// 「native 先 shim 后」本就让 shim 构造器最终生效，这里保持同一终态；无既有全局
+///（native 独立路径/单测）才安装 native 构造器（SecurityPolicyViolationEvent shim 未定义
+/// 仍走 native）。
 fn register_ctor(
     scope: &mut v8::PinScope,
     global: v8::Local<v8::Object>,
     name: &str,
     tmpl: v8::Local<v8::FunctionTemplate>,
 ) {
-    let Some(f) = tmpl.get_function(scope) else {
+    let Some(key) = v8::String::new(scope, name) else {
         return;
     };
-    let Some(key) = v8::String::new(scope, name) else {
+    if global.get(scope, key.into()).is_some_and(|v| v.is_function()) {
+        return;
+    }
+    let Some(f) = tmpl.get_function(scope) else {
         return;
     };
     let _ = global.set(scope, key.into(), f.into());

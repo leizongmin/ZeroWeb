@@ -128,3 +128,49 @@ fn test_s421_pending_handle_rect_embed_geometry() {
     mutations.lock().unwrap().clear();
     assert_eq!(read(&mut sandbox, "__n9001"), "EMPTY", "drain 后 handle 回落空串");
 }
+
+/// 增量链伪元素替换：同一 turn 内动态元素连续写样式并读几何（跨 style_version）
+/// 走 handle 视图槽增量重放时，先剥离上一代合成伪元素节点（`NodeData::synthetic`）
+/// 再级联重注入，避免旧伪元素/文本残留累积影响与全量重建等价的布局几何。
+/// 伪元素不属于文档树：https://www.w3.org/TR/css-pseudo-4/#generating-pseudo-elements
+#[test]
+fn test_s421_pending_handle_rect_pseudo_chain_replaces_synthetics() {
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    crate::js_dom_bridge::publish_mut_applied_cursor(0);
+    let config = zero_script_sandbox::SandboxConfig { persistent_context: true, ..Default::default() };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(Vec::new()));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><head><style>\
+         .p::before { content: \"b\"; display: block; background: red; height: 20px; }\
+         .p::after { content: \"a\"; display: block; background: red; height: 30px; }\
+         .q::before { content: \"c\"; display: block; background: red; height: 40px; }\
+         </style></head><body></body></html>"
+            .to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("https://example.com/page".to_string()));
+    let canvas_registry: Arc<Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        Arc::new(Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    crate::js_dom_bridge::set_pending_layout_viewport(800, 600);
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+    let r = sandbox
+        .execute(
+            r#"
+            var d = document.createElement('div');
+            d.className = 'p';
+            document.body.appendChild(d);
+            var out = [];
+            out.push(d.offsetHeight);
+            d.className = 'q';
+            out.push(d.offsetHeight);
+            d.className = 'r';
+            out.push(d.offsetHeight);
+            out.join(',')
+            "#,
+        )
+        .unwrap()
+        .value;
+    assert_eq!(r, "50,40,0", "p 伪盒 20+30；q 仅 40；r 无伪元素应为 0（旧替身须剥离），实际 {r:?}");
+}
