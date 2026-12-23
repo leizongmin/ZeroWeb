@@ -2627,7 +2627,8 @@ pub fn apply_dom_mutations_full(
                 // 沿 persistent/fresh 全链继承）。直绑缺失/已死回落 drain 时解析旧形。
                 let bound = ADOPT_NODE_BY_HANDLE
                     .with(|t| t.borrow().get(&handle).copied())
-                    .map(crate::hit_test::node_id_from_u64)
+                    .filter(|(instance, _)| *instance == doc.instance_id())
+                    .map(|(_, node)| crate::hit_test::node_id_from_u64(node))
                     .filter(|id| doc.get(*id).is_some());
                 match bound.or_else(|| find_by_selector(doc, &selector)) {
                     Some(node) => {
@@ -2639,7 +2640,7 @@ pub fn apply_dom_mutations_full(
                             let nid = crate::hit_test::node_id_to_u64(node);
                             ADOPT_NODE_BY_HANDLE.with(|t| {
                                 let mut map = t.borrow_mut();
-                                map.entry(handle.clone()).or_insert(nid);
+                                map.entry(handle.clone()).or_insert((doc.instance_id(), nid));
                             });
                         }
                         handles.insert(handle, node);
@@ -3649,7 +3650,11 @@ thread_local! {
     /// drain 之间兄弟结构变更后 `find_by_selector(冻结章)` 按位次命中挪位占位元素，
     /// 错 NodeId 沿 persistent/fresh/reanchor 全链继承）。reanchor（reparse 换代）
     /// 按新代 NodeId 重建，dead 摘除与 ADOPT_FROZEN_BY_NODE 同臂。
-    static ADOPT_NODE_BY_HANDLE: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
+    /// handle → (服务 Document 实例号, NodeId u64)。直绑只在同代 Document 有效：
+    /// NodeId 是 slotmap 下标，跨 reparse（每帧/结构 apply 新 Document）同下标会指向
+    /// 另一个节点；跨代沿用会把收养 handle 绑到无关元素（bilibili 页 qSA 收养后
+    /// `document.images` 元素解析成 DIV/SPAN、fresh 选择器指向轮播圆点等错乱）。
+    static ADOPT_NODE_BY_HANDLE: RefCell<HashMap<String, (u64, u64)>> = RefCell::new(HashMap::new());
     /// 当前 fresh canonical → 冻结章（反查归一表；当 `__zw_parent` 或 set trap 注入的
     /// fresh 坐标回流到 `_makeProxy` / `_wrapSelector` 时，归一到原冻结 proxy 维持
     /// `===` / `parentElement === host` 身份不变式）。
@@ -3703,7 +3708,12 @@ fn adopt_rebuild_frozen_by_fresh() {
 /// drain 时解析旧形）。
 /// 返回 handle；拒绝返空串。
 #[cfg(feature = "script-runtime")]
-pub(crate) fn adopt_register_sel(m: &Mutex<Vec<DomMutation>>, sel: &str, node: Option<zero_dom::NodeId>) -> String {
+pub(crate) fn adopt_register_sel(
+    m: &Mutex<Vec<DomMutation>>,
+    sel: &str,
+    node: Option<zero_dom::NodeId>,
+    node_doc_instance: u64,
+) -> String {
     if sel.is_empty() || sel.starts_with("zwsh") || sel.contains(',') {
         return String::new();
     }
@@ -3734,8 +3744,10 @@ pub(crate) fn adopt_register_sel(m: &Mutex<Vec<DomMutation>>, sel: &str, node: O
     // 刀k320：注册点直绑（见函数头注）。只记新注册（重复注册上方早退）。
     if let Some(node) = node {
         ADOPT_NODE_BY_HANDLE.with(|t| {
-            t.borrow_mut()
-                .insert(handle.clone(), crate::hit_test::node_id_to_u64(node))
+            t.borrow_mut().insert(
+                handle.clone(),
+                (node_doc_instance, crate::hit_test::node_id_to_u64(node)),
+            )
         });
     }
     if let Ok(mut q) = m.lock() {
@@ -3793,7 +3805,8 @@ pub(crate) fn adopt_after_apply(
             // drain 节点（旧形）。
             let reg = ADOPT_NODE_BY_HANDLE
                 .with(|n| n.borrow().get(handle).copied())
-                .map(crate::hit_test::node_id_from_u64)
+                .filter(|(instance, _)| *instance == doc.instance_id())
+                .map(|(_, node)| crate::hit_test::node_id_from_u64(node))
                 .filter(|id| doc.get(*id).is_some());
             let Some(node) = reg.or_else(|| handles.get(handle).copied()) else {
                 // 未绑定（注册后一直未 drain 成功）：保留注册与既有 fresh 值，
@@ -3862,7 +3875,10 @@ pub(crate) fn adopt_after_apply(
 /// 移除——收养保持未绑定态，注入不触发），零额外 `query_selector` 走查（大 DOM 页
 /// 每 reparse O(收养数) 次 O(doc) 查询是可感回归，popover-invoking-attribute 1401
 /// 键页 90s 超时实证）。
-pub(crate) fn adopt_reanchor_after_reparse(reanchored: &[(String, String, Option<zero_dom::NodeId>)]) {
+pub(crate) fn adopt_reanchor_after_reparse(
+    doc_instance: u64,
+    reanchored: &[(String, String, Option<zero_dom::NodeId>)],
+) {
     if !adopt_active() {
         return;
     }
@@ -3885,7 +3901,7 @@ pub(crate) fn adopt_reanchor_after_reparse(reanchored: &[(String, String, Option
             ADOPT_FROZEN_BY_NODE.with(|t| t.borrow_mut().insert(crate::hit_test::node_id_to_u64(*id), frozen));
             ADOPT_NODE_BY_HANDLE.with(|t| {
                 t.borrow_mut()
-                    .insert(handle.clone(), crate::hit_test::node_id_to_u64(*id))
+                    .insert(handle.clone(), (doc_instance, crate::hit_test::node_id_to_u64(*id)))
             });
             ADOPT_FRESH_BY_HANDLE.with(|t| t.borrow_mut().insert(handle.clone(), sel.clone()));
         } else {
@@ -3952,10 +3968,7 @@ pub fn adopt_frozen_sel_for_node(node_u64: u64) -> Option<String> {
 /// 同 doc 代（runner 每脚本/dispatch 入口发布 LIVE_QUERY_DOC），窗内一致性由
 /// 「同代快照内生产＋消费」保持。
 pub fn adopt_live_sel_for_handle(handle: &str) -> String {
-    let node = ADOPT_NODE_BY_HANDLE
-        .with(|t| t.borrow().get(handle).copied())
-        .map(crate::hit_test::node_id_from_u64);
-    let Some(node) = node else {
+    let Some((instance, node)) = ADOPT_NODE_BY_HANDLE.with(|t| t.borrow().get(handle).copied()) else {
         return String::new();
     };
     // 刀k320：live doc 经 callbacks 模块既有 LIVE_QUERY_DOC 槽快照（每脚本/
@@ -3964,6 +3977,10 @@ pub fn adopt_live_sel_for_handle(handle: &str) -> String {
         return String::new();
     };
     let doc = doc_rc.borrow();
+    if instance != doc.instance_id() {
+        return String::new();
+    }
+    let node = crate::hit_test::node_id_from_u64(node);
     if doc.get(node).is_none() {
         return String::new();
     }
@@ -6088,10 +6105,27 @@ pub fn element_contains(html: &str, container_sel: &str, other_sel: &str) -> boo
 
 /// [`element_contains`] 的 doc 版（`with_query_doc` 缓存——js-dom R52）。
 pub fn element_contains_doc(doc: &Document, container_sel: &str, other_sel: &str) -> bool {
-    let Some(container) = find_by_selector(doc, container_sel) else {
+    element_contains_doc_with(
+        doc,
+        find_by_selector(doc, container_sel),
+        find_by_selector(doc, other_sel),
+    )
+}
+
+/// [`element_contains_doc`] 的视图代 memo 变体（`__zw_contains` 热路径）。
+pub fn element_contains_doc_cached(doc: &Document, ctx: UniqSelCtx, container_sel: &str, other_sel: &str) -> bool {
+    element_contains_doc_with(
+        doc,
+        find_by_selector_cached(doc, ctx, container_sel),
+        find_by_selector_cached(doc, ctx, other_sel),
+    )
+}
+
+fn element_contains_doc_with(doc: &Document, container: Option<NodeId>, other: Option<NodeId>) -> bool {
+    let Some(container) = container else {
         return false;
     };
-    let Some(mut cur) = find_by_selector(doc, other_sel) else {
+    let Some(mut cur) = other else {
         return false;
     };
     loop {

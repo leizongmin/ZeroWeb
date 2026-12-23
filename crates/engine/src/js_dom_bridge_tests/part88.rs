@@ -596,3 +596,62 @@ fn img_sweep_selection_density_r5277() {
         "(c) broken 无 width/height 属性 → IDL 0（broken intrinsic 0 非 UA icon 300/150）、naturalWidth 0、error 派发"
     );
 }
+
+/// 钉：同 URL 重复 relevant mutation 的 image fetch 合并——每个 run 仍独立解析
+/// Blob/位图，但底层 fetch 只发一次（bilibili picture 多 source 重复 revalidate）。
+#[test]
+fn img_inflight_fetch_coalesces_same_url_r5277() {
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+
+    let mut sandbox = V8Sandbox::with_config(zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    })
+    .unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> =
+        Arc::new(Mutex::new("<html><body></body></html>".to_string()));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("https://zero.test/coalesce".to_string()));
+    let canvas_registry: Arc<Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        Arc::new(Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+    sandbox
+        .execute(
+            "globalThis.innerWidth = 800; globalThis.innerHeight = 600;\
+             globalThis.__zwReadyState = 'complete';\
+             globalThis.devicePixelRatio = 1;\
+             globalThis._zwAvailableImages = {};\
+             globalThis.__fetchN = 0;\
+             globalThis.fetch = function (u) {\
+               globalThis.__fetchN++;\
+               return Promise.resolve({\
+                 ok: true, status: 200, url: String(u), type: 'basic',\
+                 blob: function () { return Promise.resolve({ size: 4, type: 'image/png' }); }\
+               });\
+             };\
+             globalThis.createImageBitmap = function () {\
+               return Promise.resolve({ width: 10, height: 10, close: function () {} });\
+             };\
+             var img = document.createElement('img');\
+             document.body.appendChild(img);\
+             globalThis.__im = img;\
+             img.setAttribute('src', 'u.png');\
+             globalThis.__zwImgRevalidate5277(img.__zwSelector, img.__zwHandle);",
+        )
+        .unwrap();
+    for _ in 0..6 {
+        sandbox.execute("0;").unwrap();
+    }
+    assert_eq!(
+        sandbox.execute("globalThis.__fetchN").unwrap().value,
+        "1",
+        "same-URL concurrent image runs share one underlying fetch"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__im.naturalWidth").unwrap().value,
+        "10",
+        "coalesced blob still settles the image"
+    );
+}

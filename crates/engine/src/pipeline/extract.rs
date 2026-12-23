@@ -732,7 +732,15 @@ pub fn extract_img_srcs(html: &str) -> Vec<String> {
         }
     }
     // s70：picture `source` srcset 候选（picture 选中面的 source 分支）。
+    // 宿主解码器不支持的 MIME（如 image/avif）跳过：候选入缓存前须能解码，
+    // 否则失败候选不进 image_cache，每次 publish 重发同一批请求（bilibili 图片风暴）。
     for source_id in doc.get_elements_by_tag_name("source") {
+        if doc
+            .get_attribute(source_id, "type")
+            .is_some_and(|t| !source_type_supported(&t))
+        {
+            continue;
+        }
         if let Some(srcset) = doc.get_attribute(source_id, "srcset") {
             push_srcset_candidates(&srcset, &mut srcs);
         }
@@ -1332,7 +1340,12 @@ fn collect_fragment_imgs(doc: &zero_dom::Document, id: zero_dom::NodeId, srcs: &
             if let Some(srcset) = doc.get_attribute(child, "srcset") {
                 push_srcset_candidates(&srcset, srcs);
             }
-        } else if is_source && let Some(srcset) = doc.get_attribute(child, "srcset") {
+        } else if is_source
+            && doc
+                .get_attribute(child, "type")
+                .is_none_or(|t| source_type_supported(&t))
+            && let Some(srcset) = doc.get_attribute(child, "srcset")
+        {
             push_srcset_candidates(&srcset, srcs);
         }
         collect_fragment_imgs(doc, child, srcs);
@@ -3677,6 +3690,30 @@ mod tests {
         assert!(!source_type_supported("text/plain"));
         assert!(!source_type_supported("noslash"));
         assert!(!source_type_supported("image/"));
+    }
+
+    #[test]
+    fn extract_img_srcs_skips_unsupported_source_mime() {
+        use crate::extract_img_srcs;
+        let html = r#"<picture>
+            <source srcset="cover.avif" type="image/avif">
+            <source srcset="cover.webp" type="image/webp">
+            <img src="cover.jpg">
+        </picture>
+        <template><picture>
+            <source srcset="tpl.avif" type="image/avif">
+            <source srcset="tpl.webp" type="image/webp">
+            <img src="tpl.jpg">
+        </picture></template>"#;
+        let srcs = extract_img_srcs(html);
+        assert!(srcs.contains(&"cover.webp".to_string()));
+        assert!(srcs.contains(&"cover.jpg".to_string()));
+        assert!(srcs.contains(&"tpl.webp".to_string()));
+        assert!(srcs.contains(&"tpl.jpg".to_string()));
+        assert!(
+            !srcs.iter().any(|src| src.ends_with(".avif")),
+            "unsupported source type must not be prefetched: {srcs:?}"
+        );
     }
 
     #[test]

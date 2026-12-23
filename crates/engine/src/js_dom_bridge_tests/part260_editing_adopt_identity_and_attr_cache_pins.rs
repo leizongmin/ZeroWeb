@@ -23,8 +23,8 @@ fn editing_adopt_reverse_identity_and_detached_pruning() {
     let host_sel = "div";
     let child_sel = "html:nth-child(1) > body:nth-child(2) > div:nth-child(1) > div:nth-child(1)";
     let q = Mutex::new(Vec::<DomMutation>::new());
-    let host_h = adopt_register_sel(&q, host_sel, None);
-    let child_h = adopt_register_sel(&q, child_sel, None);
+    let host_h = adopt_register_sel(&q, host_sel, None, 0);
+    let child_h = adopt_register_sel(&q, child_sel, None, 0);
     assert!(!host_h.is_empty());
     assert!(!child_h.is_empty());
 
@@ -72,12 +72,42 @@ fn editing_adopt_reverse_identity_and_detached_pruning() {
     );
 
     // reparse 消失（id=None）同样全表修剪。
-    adopt_reanchor_after_reparse(&[(host_h, String::new(), None)]);
+    adopt_reanchor_after_reparse(doc.instance_id(), &[(host_h, String::new(), None)]);
     assert_eq!(adopt_fresh_sel_for(host_sel), "");
     assert_eq!(
         adopt_frozen_sel_for_fresh("html:nth-child(1) > body:nth-child(2) > div:nth-child(1)"),
         ""
     );
+    adopt_reset_for_new_page();
+}
+
+#[test]
+fn adopt_direct_binding_does_not_retarget_node_id_in_another_document() {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    adopt_reset_for_new_page();
+    let doc1 = zero_dom::parse_html("<!doctype html><html><body><div id=b></div></body></html>");
+    let frozen = "html:nth-child(1) > body:nth-child(2) > div:nth-child(1)";
+    let node1 = find_by_selector(&doc1, frozen).expect("b in doc1");
+    let q = Mutex::new(Vec::<DomMutation>::new());
+    let h = adopt_register_sel(&q, frozen, Some(node1), doc1.instance_id());
+    assert!(!h.is_empty());
+    assert_eq!(adopt_fresh_sel_for(frozen), "");
+
+    // 新 Document 的 slotmap NodeId 下标与旧代独立：旧代 #b 的 NodeId 在新代可能指向
+    // 无关元素。收养直绑带实例号，跨代不得沿用，只能回落到本代 drain 绑定节点。
+    let doc2 = zero_dom::parse_html(
+        "<!doctype html><html><body><div id=wrong></div><div id=b></div></body></html>",
+    );
+    let node2 = find_by_selector(&doc2, "#b").expect("b in doc2");
+    let mut handles = HashMap::new();
+    handles.insert(h.clone(), node2);
+    let mut hs = HashMap::new();
+    hs.insert(h.clone(), "#b".to_string());
+    adopt_after_apply(&doc2, &handles, &hs);
+    assert_eq!(adopt_fresh_sel_for(frozen), "#b");
+    assert_eq!(adopt_frozen_sel_for_fresh("#wrong"), "");
     adopt_reset_for_new_page();
 }
 
@@ -130,7 +160,7 @@ fn editing_make_proxy_reverse_adopt_identity_preserves_parent_equality() {
     let host_node = find_by_selector(&doc, "html:nth-child(1) > body:nth-child(2) > div:nth-child(1)")
         .expect("host node");
     let q = Mutex::new(Vec::<DomMutation>::new());
-    let host_h = adopt_register_sel(&q, "div", None);
+    let host_h = adopt_register_sel(&q, "div", None, 0);
     let mut handles = HashMap::new();
     handles.insert(host_h.clone(), host_node);
     let mut hs = HashMap::new();

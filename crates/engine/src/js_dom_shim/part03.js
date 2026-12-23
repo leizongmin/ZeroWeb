@@ -6230,8 +6230,8 @@
           // s275：fetch 启动即消费冻结请求——此后视口面走正常选源（restart
           // 语义），在飞/已终态图由视口 helper 的 state/在飞 skip 兜底。
           try { if (globalThis._zwImgDeferredReq5277) delete globalThis._zwImgDeferredReq5277[_imKey]; } catch (_e5277dfc) {}
+          var _imBlobP = null;
           try {
-            if (_imXoRaw == null) _zwImgNoCorsChannelDepth++;
             // 刀mixed-2：img 取回车道分流——picture 父形入阻止窗（语料
             // picture-tag 全臂期望 blocked，blockable 面），裸 img/srcset 形
             // 入豁免窗（part01 混合门升级臂——optionally-blockable autoupgrade）。
@@ -6240,26 +6240,44 @@
               var _imPar5277 = _makeProxy(sel, handle).parentElement || null;
               _imPicMixed = !!(_imPar5277 && _zw5277Tag(_imPar5277) === 'PICTURE');
             } catch (_e5277pic) {}
-            if (_imPicMixed) _zwPicMixedGateDepth++; else _zwImgMixedGateDepth++;
-            try { _imFetchP = fetch(_imSrc, _imRpInit); } finally { if (_imPicMixed) _zwPicMixedGateDepth--; else _zwImgMixedGateDepth--; if (_imXoRaw == null) _zwImgNoCorsChannelDepth--; }
+            // OPTIMIZATION: relevant mutation 重复触发的同 URL image fetch 合并成一次
+            // 底层请求（同一包/多重入均消费同一不可变 Blob，各 run 仍独立保代纪语义）。
+            // 不合并时 bilibili picture 多 source/重复 revalidate 会让同 URL 并发 3–6 次网络请求。
+            var _imFetchKey = _imSrc + '\x1f' + (_imXoRaw == null ? 'u' : String(_imXoRaw))
+              + '\x1f' + String(_imRpRaw || '') + '\x1f' + (_imPicMixed ? 'p' : 'i');
+            var _imBlobTable = globalThis.__zwImgFetchBlob5277 = globalThis.__zwImgFetchBlob5277 || {};
+            _imBlobP = _imBlobTable[_imFetchKey] || null;
+            if (!_imBlobP) {
+              if (_imXoRaw == null) _zwImgNoCorsChannelDepth++;
+              if (_imPicMixed) _zwPicMixedGateDepth++; else _zwImgMixedGateDepth++;
+              try { _imFetchP = fetch(_imSrc, _imRpInit); } finally { if (_imPicMixed) _zwPicMixedGateDepth--; else _zwImgMixedGateDepth--; if (_imXoRaw == null) _zwImgNoCorsChannelDepth--; }
+              _imBlobP = _imFetchP.then(function (resp) {
+                // s288：HTTP 状态不门槛 img load——spec update the image data 的响应处理只
+                // 门槛网络错误，非网络错误响应按体解码决断（404 + 可解码体亦 available，
+                // 404-response-with-actual-image-data 断言面；体解码失败仍由
+                // createImageBitmap reject → _imFail）。网络错误判据 = status 0（fetch 网络
+                // 错误/abort/opaque 过滤响应零状态，ok:false + status:0 同形；__zwfr wire
+                // 的真实 HTTP 响应恒 ≥200）——维持 _imFail 面不变。
+                // https://html.spec.whatwg.org/multipage/images.html#updating-the-image-data
+                if (!resp.ok && !resp.status) return { resp: resp, netError: true };
+                return resp.blob().then(function (blob) { return { resp: resp, blob: blob }; });
+              });
+              _imBlobTable[_imFetchKey] = _imBlobP;
+              _imBlobP.then(
+                function () { delete _imBlobTable[_imFetchKey]; },
+                function () { delete _imBlobTable[_imFetchKey]; });
+            }
           } catch (_eImgChan) {
             _imInflightEnd();
             _imFail();
             return;
           }
-          _imFetchP.then(function (resp) {
+          _imBlobP.then(function (pkg) {
             if (_imEpochStale()) { _imInflightEnd(); return; }
-            // s288：HTTP 状态不门槛 img load——spec update the image data 的响应处理只
-            // 门槛网络错误，非网络错误响应按体解码决断（404 + 可解码体亦 available，
-            // 404-response-with-actual-image-data 断言面；体解码失败仍由
-            // createImageBitmap reject → _imFail）。网络错误判据 = status 0（fetch 网络
-            // 错误/abort/opaque 过滤响应零状态，ok:false + status:0 同形；__zwfr wire
-            // 的真实 HTTP 响应恒 ≥200）——维持 _imFail 面不变。
-            // https://html.spec.whatwg.org/multipage/images.html#updating-the-image-data
-            if (!resp.ok && !resp.status) { _imFail(); return; }
-            resp.blob().then(function (blob) {
-              if (_imEpochStale()) { _imInflightEnd(); return; }
-              createImageBitmap(blob).then(function (bm) {
+            if (!pkg || pkg.netError) { _imFail(); return; }
+            var resp = pkg.resp;
+            var blob = pkg.blob;
+            createImageBitmap(blob).then(function (bm) {
                 if (_imEpochStale()) { _imInflightEnd(); return; }
                 // R56h：手动 settle（handle 元素）——_zwSettleResourceSelector 只收
                 // sel（new Image() 的 handle-based 元素 sel 为 null → key 不匹配
@@ -6351,7 +6369,6 @@
                 }
               });
             }, function (e) { if (_imEpochStale()) { _imInflightEnd(); return; } _imFail(e); });
-          }, function (e) { if (_imEpochStale()) { _imInflightEnd(); return; } _imFail(e); });
           } catch (_eImgStable) { _imInflightEnd(); _imFail(); }
         });
       } catch (_e) {
@@ -53091,7 +53108,12 @@ return e;
         // "Cannot convert undefined or null to object"，native parity 全量回归
         //（CI smoke 21 例；R290 引入，二分定位）。`_zwNodeConsts &&` 短路保持
         // R290 前行为（native 路径 shim proxy 常量名回落 undefined，零回归）。
-        if (typeof prop === 'string' && _zwNodeConsts && Object.prototype.hasOwnProperty.call(_zwNodeConsts, prop)) {
+        // OPTIMIZATION（bilibili get trap 热路径）：Node 常量键全为大写且长度 ≥9
+        //（ELEMENT_NODE/TEXT_NODE/DOCUMENT_POSITION_*）；先按此窄门排除常规小写属性读，
+        // 免每次字符串属性读都付 hasOwnProperty 调用/哈希查找。
+        if (typeof prop === 'string' && prop.length >= 9
+            && prop.charCodeAt(0) >= 65 && prop.charCodeAt(0) <= 90
+            && _zwNodeConsts && Object.prototype.hasOwnProperty.call(_zwNodeConsts, prop)) {
           return _zwNodeConsts[prop];
         }
         // js-dom M3 R98：CE 用户类**首层原型** accessor getter 优先（先于 shim 反射属性分支）。
@@ -53105,7 +53127,10 @@ return e;
         // 'getElementsByTagNameNS' 读被过宽 accessor 派发破坏的回归教训）。symbol key 不入
         //（R98 set 的 symbol expando 走 R3042 读）。getter 异常吞返 undefined（loose，与 R93
         // 链回落行为一致）。
-        if (typeof prop === 'string' && prop.length > 0) {
+        // OPTIMIZATION（bilibili get trap 热路径）：registry 为空（_ce_registry_gen=0）
+        // 时首层原型不可能命中 custom element accessor——跳过每字符串属性读的
+        // _zwR98ProtoMemoFor Map 查找；首次 customElements.define 后 gen 非零恢复原链。
+        if (typeof prop === 'string' && prop.length > 0 && _ce_registry_gen) {
           // S1e：memo 化（见 _zwR98ProtoMemoFor 注）——每读 78µs 的一次性 proxy 构造 +
           // getPrototypeOf trap 走查 + getName 注册表查，塌缩为一次 Map 查。
           var _r98m = _zwR98ProtoMemoFor(sel, handle, key);

@@ -1837,10 +1837,10 @@ fn ensure_handle_view_slot_from(
                     && *v == style_version
                     && *vg == view_gen
                     && *ap == applied
-                    && **c == *css
-                    && **a == *adopted
-                    && **e == *entries
-                    && **se == *shadow_entries
+                    && Arc::ptr_eq(c, &css)
+                    && Arc::ptr_eq(a, &adopted)
+                    && Arc::ptr_eq(e, &entries)
+                    && Arc::ptr_eq(se, &shadow_entries)
         );
         if same {
             return;
@@ -1852,11 +1852,11 @@ fn ensure_handle_view_slot_from(
                 && *v >= applied
                 && *vg == view_gen
                 && *ap == applied
-                && **c == *css
-                && **a == *adopted
-                && **e == *entries
-                && **se == *shadow_entries)
-                .then_some(*v)
+                && Arc::ptr_eq(c, &css)
+                && Arc::ptr_eq(a, &adopted)
+                && Arc::ptr_eq(e, &entries)
+                && Arc::ptr_eq(se, &shadow_entries))
+            .then_some(*v)
         });
         {
             let mut doc;
@@ -2447,10 +2447,10 @@ fn gen_rect_for_selector(
                         && *v == style_version
                         && *w == vw_raw
                         && *ht == vh_raw
-                        && **c == *css
-                        && **a == *adopted
-                        && **e == *entries
-                        && **se == *shadow_entries
+                        && Arc::ptr_eq(c, &css)
+                        && Arc::ptr_eq(a, &adopted)
+                        && Arc::ptr_eq(e, &entries)
+                        && Arc::ptr_eq(se, &shadow_entries)
                 })
                 .and_then(|(_, _, _, _, _, _, _, _, _, map)| map.get(&key).copied())
         });
@@ -2518,10 +2518,10 @@ pub(crate) fn with_generation_rects_for_selector<T>(
                         && *v == style_version
                         && *w == vw_raw
                         && *ht == vh_raw
-                        && **c == *css
-                        && **a == *adopted
-                        && **e == *entries
-                        && **se == *shadow_entries
+                        && Arc::ptr_eq(c, &css)
+                        && Arc::ptr_eq(a, &adopted)
+                        && Arc::ptr_eq(e, &entries)
+                        && Arc::ptr_eq(se, &shadow_entries)
                 })
                 .map(|(_, _, _, _, _, _, _, _, _, map)| map.clone())
         });
@@ -2911,10 +2911,10 @@ pub(crate) fn grid_resolved_for_selector(
                         && *v == style_version
                         && *w == vw_raw
                         && *ht == vh_raw
-                        && **c == *css
-                        && **a == *adopted
-                        && **e == *entries
-                        && **se == *shadow_entries
+                        && Arc::ptr_eq(c, &css)
+                        && Arc::ptr_eq(a, &adopted)
+                        && Arc::ptr_eq(e, &entries)
+                        && Arc::ptr_eq(se, &shadow_entries)
                 })
                 .and_then(|(_, _, _, _, _, _, _, _, _, map)| map.get(&key).cloned())
         });
@@ -2937,10 +2937,10 @@ pub(crate) fn grid_resolved_for_selector(
                     && *v == style_version
                     && *w == vw_raw
                     && *ht == vh_raw
-                    && **c == *css
-                    && **a == *adopted
-                    && **e == *entries
-                    && **se == *shadow_entries
+                    && Arc::ptr_eq(c, &css)
+                    && Arc::ptr_eq(a, &adopted)
+                    && Arc::ptr_eq(e, &entries)
+                    && Arc::ptr_eq(se, &shadow_entries)
             })
         }) {
             return;
@@ -4800,10 +4800,10 @@ pub(super) fn pending_view_handle_rect(
                         && *cap == applied
                         && *cw == vw_raw
                         && *cht == vh_raw
-                        && **cc == *css
-                        && **ca == *adopted
-                        && **ce == *entries
-                        && **cse == *shadow_entries
+                        && Arc::ptr_eq(cc, &css)
+                        && Arc::ptr_eq(ca, &adopted)
+                        && Arc::ptr_eq(ce, &entries)
+                        && Arc::ptr_eq(cse, &shadow_entries)
                 })
                 .and_then(|(_, _, _, _, _, _, _, _, _, _, _, map)| map.get(&key).copied())
         });
@@ -5009,10 +5009,10 @@ pub(super) fn pending_view_selector_rect(
                         && *cap == applied
                         && *cw == vw_raw
                         && *cht == vh_raw
-                        && **cc == *css
-                        && **ca == *adopted
-                        && **ce == *entries
-                        && **cse == *shadow_entries
+                        && Arc::ptr_eq(cc, &css)
+                        && Arc::ptr_eq(ca, &adopted)
+                        && Arc::ptr_eq(ce, &entries)
+                        && Arc::ptr_eq(cse, &shadow_entries)
                 })
                 .and_then(|(_, _, _, _, _, _, _, _, _, _, _, map)| map.get(&key).copied())
         });
@@ -5162,10 +5162,10 @@ pub(super) fn pending_view_path_rect(
                         && *cap == applied
                         && *cw == vw_raw
                         && *cht == vh_raw
-                        && **cc == *css
-                        && **ca == *adopted
-                        && **ce == *entries
-                        && **cse == *shadow_entries
+                        && Arc::ptr_eq(cc, &css)
+                        && Arc::ptr_eq(ca, &adopted)
+                        && Arc::ptr_eq(ce, &entries)
+                        && Arc::ptr_eq(cse, &shadow_entries)
                 })
                 .and_then(|(_, _, _, _, _, _, _, _, _, _, _, map)| map.get(&key).copied())
         });
@@ -5264,10 +5264,10 @@ pub(crate) fn with_pending_view_rects_for_handle<T>(
                     && *cap == applied
                     && *cw == vw_raw
                     && *cht == vh_raw
-                    && **cc == *css
-                    && **ca == *adopted
-                    && **ce == *entries
-                    && **cse == *shadow_entries
+                    && Arc::ptr_eq(cc, &css)
+                    && Arc::ptr_eq(ca, &adopted)
+                    && Arc::ptr_eq(ce, &entries)
+                    && Arc::ptr_eq(cse, &shadow_entries)
             });
             if !fresh {
                 let mut engine = zero_layout_engine::LayoutEngine::new(vw, vh);
@@ -5301,10 +5301,10 @@ pub(crate) fn with_pending_view_rects_for_handle<T>(
                         && *cap == applied
                         && *cw == vw_raw
                         && *cht == vh_raw
-                        && **cc == *css
-                        && **ca == *adopted
-                        && **ce == *entries
-                        && **cse == *shadow_entries
+                        && Arc::ptr_eq(cc, &css)
+                        && Arc::ptr_eq(ca, &adopted)
+                        && Arc::ptr_eq(ce, &entries)
+                        && Arc::ptr_eq(cse, &shadow_entries)
                 })
                 .and_then(|(_, _, _, _, _, _, _, _, _, _, _, map)| f(doc, styles, nid, map))
         })
@@ -5326,7 +5326,7 @@ pub(crate) fn generation_cache_matches(html: &str, drain_gen: usize, style_versi
     GENERATION_CACHE.with(|cell| {
         matches!(
             &*cell.borrow(),
-            Some((h, g, v, .., c, a, e, se, _)) if h == html && *g == drain_gen && *v == style_version && **c == *css && **a == *adopted && **e == *entries && **se == *shadow_entries
+            Some((h, g, v, .., c, a, e, se, _)) if h == html && *g == drain_gen && *v == style_version && Arc::ptr_eq(c, &css) && Arc::ptr_eq(a, &adopted) && Arc::ptr_eq(e, &entries) && Arc::ptr_eq(se, &shadow_entries)
         )
     })
 }
@@ -5397,7 +5397,7 @@ pub fn with_cached_document_styles<T>(
             let mut slot = cell.borrow_mut();
             let same_gen = matches!(
                 &*slot,
-                Some((h, g, v, .., c, a, e, se, _)) if h == html && *g == drain_gen && *v == style_version && **c == *css && **a == *adopted && **e == *entries && **se == *shadow_entries
+                Some((h, g, v, .., c, a, e, se, _)) if h == html && *g == drain_gen && *v == style_version && Arc::ptr_eq(c, &css) && Arc::ptr_eq(a, &adopted) && Arc::ptr_eq(e, &entries) && Arc::ptr_eq(se, &shadow_entries)
             );
             if !same_gen {
                 #[cfg(test)]

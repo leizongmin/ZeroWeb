@@ -1124,9 +1124,10 @@ pub fn register_dom_callbacks(
                 let style_version = rs_mut.lock().map(|l| l.len()).unwrap_or(0);
                 let applied_cursor = MUT_APPLIED_CURSOR.with(|cursor| cursor.get()).min(style_version);
                 let showing_stale = super::computed_style_cache::runner_showing_rect_face_stale();
-                if (style_version > applied_cursor || showing_stale)
-                    && let Some((x, y, w, h)) = super::computed_style_cache::pending_view_path_rect(
-                        &rs_html.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                if style_version > applied_cursor || showing_stale {
+                    let html_guard = rs_html.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some((x, y, w, h)) = super::computed_style_cache::pending_view_path_rect(
+                        &html_guard,
                         MUT_DRAIN_GEN.load(Ordering::Relaxed),
                         style_version,
                         DOM_VIEW_GEN.load(Ordering::Relaxed),
@@ -1136,9 +1137,9 @@ pub fn register_dom_callbacks(
                             let g = rs_mut.lock().unwrap_or_else(|e| e.into_inner());
                             g[from.min(g.len())..].to_vec()
                         },
-                    )
-                {
-                    return format!("{x},{y},{w},{h}");
+                    ) {
+                        return format!("{x},{y},{w},{h}");
+                    }
                 }
                 let node_id = LIVE_QUERY_DOC.with(|slot| {
                     slot.borrow()
@@ -1180,21 +1181,21 @@ pub fn register_dom_callbacks(
             // 路径快照承载，本臂只在 pending 窗口生效。
             // https://drafts.csswg.org/cssom-view/#ref-for-getboundingclientrect
             if sel.starts_with("__n") {
-                let snap = rs_html.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                let mlist = rs_mut.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                let style_version = mlist.len();
+                let snap_guard = rs_html.lock().unwrap_or_else(|e| e.into_inner());
+                let mlist_guard = rs_mut.lock().unwrap_or_else(|e| e.into_inner());
+                let style_version = mlist_guard.len();
                 let drain_gen = MUT_DRAIN_GEN.load(Ordering::Relaxed);
                 let view_gen = DOM_VIEW_GEN.load(Ordering::Relaxed);
                 let applied = MUT_APPLIED_CURSOR.with(|cursor| cursor.get()).min(style_version);
                 if style_version > applied
                     && let Some((x, y, w, h)) = super::computed_style_cache::pending_view_handle_rect(
-                        &snap,
+                        &snap_guard,
                         drain_gen,
                         style_version,
                         view_gen,
                         applied,
                         sel,
-                        || mlist.clone(),
+                        || (*mlist_guard).clone(),
                     )
                 {
                     return format!("{x},{y},{w},{h}");
@@ -1237,9 +1238,10 @@ pub fn register_dom_callbacks(
             // `refresh_runtime_state` 后门关（mark_runner_showing_snapshot_synced
             // ——快照恢复权威）。
             let showing_stale = super::computed_style_cache::runner_showing_rect_face_stale();
-            if (style_family_only || showing_stale)
-                && let Some((x, y, w, h)) = super::computed_style_cache::pending_view_selector_rect(
-                    &rs_html.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            if style_family_only || showing_stale {
+                let html_guard = rs_html.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some((x, y, w, h)) = super::computed_style_cache::pending_view_selector_rect(
+                    &html_guard,
                     MUT_DRAIN_GEN.load(Ordering::Relaxed),
                     style_version,
                     DOM_VIEW_GEN.load(Ordering::Relaxed),
@@ -1249,9 +1251,9 @@ pub fn register_dom_callbacks(
                         let g = rs_mut.lock().unwrap_or_else(|e| e.into_inner());
                         g[from.min(g.len())..].to_vec()
                     },
-                )
-            {
-                return format!("{x},{y},{w},{h}");
+                ) {
+                    return format!("{x},{y},{w},{h}");
+                }
             }
             // selector → NodeId：live doc 优先（进程内 webview 常驻发布），
             // miss 回落查询快照 re-parse（与 __zw_query_match 同源逻辑）。
@@ -1289,9 +1291,10 @@ pub fn register_dom_callbacks(
                             // https://drafts.csswg.org/cssom-view/#ref-for-getboundingclientrect
                             let style_version = rs_mut.lock().map(|l| l.len()).unwrap_or(0);
                             let applied_cursor = MUT_APPLIED_CURSOR.with(|cursor| cursor.get()).min(style_version);
-                            if style_version > applied_cursor
-                                && let Some((x, y, w, h)) = super::computed_style_cache::pending_view_selector_rect(
-                                    &rs_html.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                            if style_version > applied_cursor {
+                                let html_guard = rs_html.lock().unwrap_or_else(|e| e.into_inner());
+                                if let Some((x, y, w, h)) = super::computed_style_cache::pending_view_selector_rect(
+                                    &html_guard,
                                     MUT_DRAIN_GEN.load(Ordering::Relaxed),
                                     style_version,
                                     DOM_VIEW_GEN.load(Ordering::Relaxed),
@@ -1301,9 +1304,9 @@ pub fn register_dom_callbacks(
                                         let g = rs_mut.lock().unwrap_or_else(|e| e.into_inner());
                                         g[from.min(g.len())..].to_vec()
                                     },
-                                )
-                            {
-                                return format!("{x},{y},{w},{h}");
+                                ) {
+                                    return format!("{x},{y},{w},{h}");
+                                }
                             }
                             return String::new();
                         }
@@ -1464,11 +1467,13 @@ pub fn register_dom_callbacks(
             // 变更后的位次错绑：find_by_selector 按挪位后树解析＝占位元素）。live
             // doc 未发布 / 选择器在活 doc miss（pending 结构变更未落盘的动态元素）
             // → None 回落 drain 时解析旧形，lenient 零回归。
-            let node = LIVE_QUERY_DOC.with(|slot| slot.borrow().clone()).and_then(|doc| {
-                let doc = doc.borrow();
-                crate::js_dom_bridge::find_by_selector(&doc, &sel)
-            });
-            crate::js_dom_bridge::adopt_register_sel(&m, &sel, node)
+            let (node, doc_instance) = LIVE_QUERY_DOC
+                .with(|slot| slot.borrow().clone())
+                .map_or((None, 0), |doc| {
+                    let doc = doc.borrow();
+                    (crate::js_dom_bridge::find_by_selector(&doc, &sel), doc.instance_id())
+                });
+            crate::js_dom_bridge::adopt_register_sel(&m, &sel, node, doc_instance)
         }),
     );
     sandbox.register_callback(
@@ -3079,13 +3084,16 @@ pub fn register_dom_callbacks(
     );
 
     let html = Arc::clone(dom_html);
+    let m = Arc::clone(mutations);
     sandbox.register_callback(
         "__zw_contains",
         Box::new(move |args| {
             let container_sel = args.first().map(String::from).unwrap_or_default();
             let other_sel = args.get(1).map(String::from).unwrap_or_default();
-            let snap = html.lock().unwrap_or_else(|e| e.into_inner());
-            if with_query_doc_live_aware(&snap, true, |doc| element_contains_doc(doc, &container_sel, &other_sel)) {
+            if with_query_view_doc(&html, &m, |doc, served_stale| {
+                let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
+                element_contains_doc_cached(doc, ctx, &container_sel, &other_sel)
+            }) {
                 "1".into()
             } else {
                 "0".into()
@@ -3100,7 +3108,10 @@ pub fn register_dom_callbacks(
         "__zw_parent",
         Box::new(move |args| {
             let elem_sel = args.first().map(String::from).unwrap_or_default();
-            with_query_view_doc(&html, &m, |doc, _| parent_selector_for_doc(doc, &elem_sel))
+            with_query_view_doc(&html, &m, |doc, served_stale| {
+                let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
+                parent_selector_for_doc_cached(doc, ctx, &elem_sel)
+            })
         }),
     );
 

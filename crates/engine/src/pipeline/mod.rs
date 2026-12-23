@@ -2895,7 +2895,7 @@ impl RenderPipeline {
                 }
                 // 刀k233：收养表随 slotmap 换代重锚（adopt_after_apply 产出的反查表
                 // 键是旧代 NodeId，换代后全灭）；消费上方已解析命中，零额外走查。
-                crate::js_dom_bridge::adopt_reanchor_after_reparse(&reanchored);
+                crate::js_dom_bridge::adopt_reanchor_after_reparse(doc.instance_id(), &reanchored);
             }
             // 剥除 reparse 输入标记——渲染 doc 不携带引擎内部 attr。
             if !marker_hits.is_empty() {
@@ -3068,7 +3068,7 @@ impl RenderPipeline {
             }
             // 刀k233：收养表随 slotmap 换代重锚（批量窗内 adopt_after_apply 产出的
             // 反查表键是旧代 NodeId，换代后全灭）；消费上方已解析命中，零额外走查。
-            crate::js_dom_bridge::adopt_reanchor_after_reparse(&reanchored);
+            crate::js_dom_bridge::adopt_reanchor_after_reparse(doc.instance_id(), &reanchored);
             Self::restore_animations_after_reparse(&mut self.animation_clock, &doc, rescued_anims);
         }
         self.restore_form_control_values(retained);

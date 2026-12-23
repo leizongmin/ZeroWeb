@@ -287,7 +287,31 @@ pub fn parent_selector_for(html: &str, elem_sel: &str) -> String {
 
 /// [`parent_selector_for`] 的 doc 版（`with_query_doc` 缓存——js-dom R52）。
 pub fn parent_selector_for_doc(doc: &Document, elem_sel: &str) -> String {
-    let Some(node) = find_by_selector(doc, elem_sel) else {
+    parent_selector_for_doc_with(
+        doc,
+        elem_sel,
+        |sel| find_by_selector(doc, sel),
+        |node| unique_selector_for_node(doc, node),
+    )
+}
+
+/// 视图代 memo 变体：节点/父选择器物化均走 `find_by_selector_cached` /
+/// `unique_selector_for_node_cached`，重复 parentNode 读塌缩为表查。
+pub fn parent_selector_for_doc_cached(doc: &Document, ctx: UniqSelCtx, elem_sel: &str) -> String {
+    parent_selector_for_doc_with(
+        doc,
+        elem_sel,
+        |sel| find_by_selector_cached(doc, ctx, sel),
+        |node| unique_selector_for_node_cached(doc, ctx, node),
+    )
+}
+
+fn parent_selector_for_doc_with<F, U>(doc: &Document, elem_sel: &str, find: F, uniq: U) -> String
+where
+    F: Fn(&str) -> Option<NodeId>,
+    U: Fn(NodeId) -> Option<String>,
+{
+    let Some(node) = find(elem_sel) else {
         return String::new();
     };
     element_parent(doc, node)
@@ -310,7 +334,7 @@ pub fn parent_selector_for_doc(doc: &Document, elem_sel: &str) -> String {
             // s176 读写通道同命名空间，[`find_by_selector`] 单漏斗可解析）。嵌套
             // shadow 内容回落不着（[shadow_content_entry_selector] 守卫）→ 空串，
             // 与本模块 shadow 定位边界一致。
-            unique_selector_for_node(doc, p).or_else(|| shadow_content_entry_selector(doc, p))
+            uniq(p).or_else(|| shadow_content_entry_selector(doc, p))
         })
         .unwrap_or_default()
 }
