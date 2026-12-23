@@ -19703,6 +19703,19 @@
       // 旗标后自然恢复参扫。
       // https://html.spec.whatwg.org/multipage/custom-elements.html#form-associated-custom-element
       try { if (se.__zwCeFaceDis117 === true) continue; } catch (_eK222skip) {}
+      // 刀k522（wptfyi-dom 族①）：cut 子树成员跳过——其 owner 派发由本 walk
+      // per-element 臂在各自 dcb 入队位携带 cut 语境排入反应队列（k522 队列化），
+      // 保持 disconnected→formAssociated(null) 成对树序；sweep（登记序）抢先
+      // 同步派发会把该对拆散（callback-order 容器双 control 形实证）。cutEl=null
+      //（FORM 摘除重扫）无 cut 域零变化。
+      if (cutEl != null) {
+        var _sc522 = se, _sg522 = 0, _ic522 = false;
+        while (_sc522 && _sg522++ < 64) {
+          if (_sc522 === cutEl) { _ic522 = true; break; }
+          try { _sc522 = _sc522.parentNode; } catch (_e522sw) { break; }
+        }
+        if (_ic522) continue;
+      }
       try { _zwCeFormAssocNotify117(se, cutEl); } catch (_eSw117d) {}
     }
   }
@@ -19938,8 +19951,13 @@
       // disconnected → 步4 最近 form 祖先（无 id 查找，test5/6/7 钉面）。cutEl
       // 语境维持摘后仿真（命中对象在摘除子树内 → null）。
       if (_elInDoc) {
+        // 刀k522（wptfyi-dom 族① P7/P8）：枚举跳过摘除子树成员续扫——首命中∈cut
+        // 即 return null 丢掉后续 id 匹配（重复 id 双 form 摘其一，外部 form=id
+        // 引用者错派 null：form-associated-callback-form-attribute-removal 实证
+        // expected ["second"] got ["null"]）。摘后树仿真语义与 cutEl 分域一致：
+        // cut 内候选视同已移除，首存活命中仍走下方 FORM 门。
         var t502 = (typeof globalThis.__zwFormFirstIdAnyTag502 === 'function')
-          ? globalThis.__zwFormFirstIdAnyTag502(attr) : null;
+          ? globalThis.__zwFormFirstIdAnyTag502(attr, cutEl) : null;
         if (t502 && typeof t502 === 'object' && !_cutContains(t502)) {
           var tg502 = '';
           try { tg502 = String(t502.tagName || '').toUpperCase(); } catch (_eTg502) { tg502 = ''; }
@@ -24588,7 +24606,17 @@
           }
           // 刀117d：连接转移 form owner 派发（append into form → [form]；innerHTML
           // 解析树内升级已在 _ceRunCtor 尾派发，此处重入由 seen 门吸收）。
-          if (!_ceAO) { try { _zwCeFormAssocNotify117(node); } catch (_e117cn) {} }
+          // 刀k522（wptfyi-dom 族①）：改反应队列入队——spec formAssociated 本以
+          // custom element callback reaction 排队（HTML #form-associated-custom-
+          // elements），同步直发致 connected 恒后置（callback-order insert 形
+          // 实证）。同元素队列 k246 保序：上站 connected reaction 入队之后即排
+          // 其尾；owner 解析移至 drain 时（外层 op 尾终态，单 op 语义等价），
+          // 升级尾重入仍由 seen 门在 drain 时吸收。
+          if (!_ceAO) {
+            _ceRQEnqueue(key, node, (function (_n) {
+              return function () { try { _zwCeFormAssocNotify117(_n); } catch (_e522ci) {} };
+            })(node));
+          }
           // 刀k223：连接面 disabled 首观察/移入 disabled fieldset → true（重入 seen 门吸收）。
           if (!_ceAO) { try { _zwCeFormDisabledNotify117(node); } catch (_e223cn) {} }
         } else if (!connected && was) {
@@ -24623,7 +24651,13 @@
           }
           // 刀117d：断开 owner 派发（walk 根粒度全局重扫在函数首部——本处只管
           // 本元素；cut=node 预 unlink 语境仿真摘后态）。
-          try { _zwCeFormAssocNotify117(node, node); } catch (_e117dn) {}
+          // 刀k522（wptfyi-dom 族①）：改反应队列入队——dcb reaction 入队之后同
+          // 元素 FIFO 即排其后（callback-order remove 形实证 disconnected 恒
+          // formAssociated(null) 前置）；cut 语境闭包快照（cut=node 字面量与
+          // drain 时树态无关，摘后仿真恒 null 臂）。
+          _ceRQEnqueue(key, node, (function (_n) {
+            return function () { try { _zwCeFormAssocNotify117(_n, _n); } catch (_e522cd) {} };
+          })(node));
         }
         // 刀k223：插入面 disabled 重观察（root 粒度）——connected 臂只覆盖
         // connected 树插入；detached 树内 append 进 disabled fieldset 链
@@ -33178,12 +33212,24 @@
   // form_attribute.html insertBefore 钉面 P2F 实证）——stamp 缓存对 plain 变更
   // 恒显新鲜，服务旧 hit 的毒化形已实证，故每次现走 O(doc)；FACE `.form` 读
   // 非热路径。
-  globalThis.__zwFormFirstIdAnyTag502 = function (id) {
+  globalThis.__zwFormFirstIdAnyTag502 = function (id, skipEl) {
+    // 刀k522：可选 skipEl（正在摘除的子树根）——子树内 id 命中视同已移除，续扫
+    // 取首个存活命中（摘后树仿真）；缺省 undefined 语义与单参调用完全一致
+    //（trap 臂等既有单参消费方零行为变化）。
     var hit = null;
+    function _inSkip522(t) {
+      if (skipEl == null) return false;
+      var c = t, g = 0;
+      while (c && g++ < 64) {
+        if (c === skipEl) return true;
+        try { c = c.parentNode; } catch (_e522sk) { return false; }
+      }
+      return false;
+    }
     (function scan(nd) {
       if (hit || !nd) return;
       if (nd.nodeType === 1) {
-        try { if (nd.getAttribute('id') === id) { hit = nd; return; } } catch (_e502s) {}
+        try { if (nd.getAttribute('id') === id && !_inSkip522(nd)) { hit = nd; return; } } catch (_e502s) {}
       }
       // r6 定谳：childNodes 优先——`.children` 通道对结构 mutation 视图滞后
       //（form_attribute insertBefore(form2, form1) 后仍按旧序命中 form1，
