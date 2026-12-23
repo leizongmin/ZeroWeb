@@ -10950,19 +10950,28 @@
       set: function (v) {
         'use strict';
         _zwK175Recv(this);
-        var _cur = _k175Loc && _k175Loc.href ? String(_k175Loc.href) : 'about:blank';
+        // 刀k175set（wptfyi-network inheritance 簇）：跨源读者写面——片段判读先读
+        // location.href GET 过 _zwLocGateFA，跨源读者（spec 跨源 Location 允许面
+        // ＝href 写/assign/replace 导航面、标量读恒拒）GET 即抛 SecurityError 使
+        // SET 整体抛。GET 抛时跳过 fragment-only 判定直落 href setter（iframeLocation
+        // href 写侧无跨源门＝子发起导航放行形）；同源读者 GET 成功判定形零变化。
+        // https://html.spec.whatwg.org/multipage/nav-history-apis.html#allowed-locations
+        var _cur = '';
+        try { _cur = _k175Loc && _k175Loc.href ? String(_k175Loc.href) : 'about:blank'; } catch (_eK175xo) { _cur = ''; }
         var _next = iframeResolveHistoryUrl(v);
-        try {
-          if (typeof globalThis.URL === 'function') {
-            var _uCur = new globalThis.URL(_cur), _uNext = new globalThis.URL(_next);
-            if (_uCur.origin === _uNext.origin && _uCur.pathname === _uNext.pathname &&
-                _uCur.search === _uNext.search) {
-              _k175Loc.hash = _uNext.hash; // fragment-only → 同文档片段导航（M3-S2 hash 写侧）
-              return;
+        if (_cur) {
+          try {
+            if (typeof globalThis.URL === 'function') {
+              var _uCur = new globalThis.URL(_cur), _uNext = new globalThis.URL(_next);
+              if (_uCur.origin === _uNext.origin && _uCur.pathname === _uNext.pathname &&
+                  _uCur.search === _uNext.search) {
+                _k175Loc.hash = _uNext.hash; // fragment-only → 同文档片段导航（M3-S2 hash 写侧）
+                return;
+              }
             }
-          }
-        } catch (_eK175lu) {}
-        _k175Loc.href = v; // 跨文档 → 子发起导航（M3 href 写侧）
+          } catch (_eK175lu) {}
+        }
+        _k175Loc.href = v; // 跨文档/跨源 → 子发起导航（M3 href 写侧）
       }
     });
     // screen：realm 单例转发主窗（同 realm 单实例，T66 face；readonly）
@@ -11100,6 +11109,21 @@
         _r70HasW = false;
       };
       try {
+        // 刀xo-dispatch（wptfyi-network inheritance 簇 hop1 根因）：帧 win 事件派发窗
+        // incumbent 章槽——s382 脚本窗只罩脚本求值体，load/message 等异步派发的帧页
+        // handler 语境章已复位，帧自身 location 读落 _zwLocGateFA 宿主文档兜底链被
+        // 误判跨源读者（alt 子帧 onload 读 location.search 抛 SecurityError＝
+        // history-iframe 跨源案 hop1 ready 永不到的根因，探针 v8 三 getter 全抛
+        // 实锤）。置位/复原与 win.postMessage 刀㊸ queueMicrotask 同形：章窗＝
+        // listener 与 on* invoke 全程（含 inactive 早退臂，finally 兜底）。本方法
+        // 只存在于帧 win（_zwMakeIframeWin 工厂），顶页派发走 EventTarget 原型
+        // 路径零漂移；门首检（active 帧键同代直通）即得帧自身读放行，读者解析
+        // 落 active.document 章＝真 incumbent 文档（嵌套帧 sibling 读比宿主文档
+        // 兜底更贴 spec「脚本所在文档」）。
+        // https://html.spec.whatwg.org/multipage/webappapis.html#incumbent-settings-object
+        var _zwIncW43 = globalThis.__zwActiveIframeWin, _zwIncD43 = globalThis.__zwActiveIframeDoc;
+        globalThis.__zwActiveIframeWin = win;
+        globalThis.__zwActiveIframeDoc = doc;
         // 刀k439：帧 win dispatchEvent self 门——win 失活（superseded/destroyed/
         // entry 换装）即 listener 与 on* handler 全跳（WPT not-fully-active
         // 「Window of a removed iframe」count 0 面；dispatch 返回值维持 true）。
@@ -11145,6 +11169,8 @@
           if (_r70OnH) _r70Dis();
         }
       } finally {
+        globalThis.__zwActiveIframeWin = _zwIncW43;
+        globalThis.__zwActiveIframeDoc = _zwIncD43;
         globalThis.event = previousEvent;
         try { delete event._zwOuterEvent; } catch (_e372d70b) {}
       }
