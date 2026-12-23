@@ -444,6 +444,21 @@ fn subtree_extent(box_node: &LayoutBox, abs_x: f32, abs_y: f32, max_r: &mut f32,
     }
 }
 
+/// 直接由 `LayoutBox` 根填充 rect snapshot：跳过高测试缓存构建（节点/父子/hidden/
+/// pe_none 表与 layout 根 clone），仅做 rect 遍历与 SVG 形状覆盖。供 pending 视图
+/// 等只消费矩形、不做命中的热路径复用。
+pub fn fill_layout_rect_snapshot_from_root(
+    doc: &Document,
+    layout_root: &LayoutBox,
+    snapshot: &crate::rect_bridge::LayoutRectSnapshot,
+) {
+    if let Ok(mut map) = snapshot.lock() {
+        map.clear();
+        fill_rect_from_layout_box(layout_root, 0.0, 0.0, &mut map);
+        crate::hit_test_svg::svg_shape_rects_from_layout(doc, layout_root, 0.0, 0.0, &mut map);
+    }
+}
+
 /// `LayoutBox` 递归填充 rect snapshot（`fill_layout_rect_snapshot` 的内部实现，直接走 LayoutBox 避 clone）。
 fn fill_rect_from_layout_box(
     box_node: &LayoutBox,

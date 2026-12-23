@@ -2466,9 +2466,8 @@ fn gen_rect_for_selector(
         }
         // miss → 布局（渲染管线同相位）+ rect 填表（生产渲染同语义，s421 同形）。
         let layout = compute_bridge_layout(doc, styles, (vw_raw as f32, vh_raw as f32));
-        let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
         let store = crate::rect_bridge::new_layout_rect_snapshot();
-        cache.fill_layout_rect_snapshot(&store);
+        crate::hit_test::fill_layout_rect_snapshot_from_root(doc, &layout.root, &store);
         let Ok(guard) = store.lock() else {
             return;
         };
@@ -2536,9 +2535,8 @@ pub(crate) fn with_generation_rects_for_selector<T>(
             None => {
                 // miss → 布局（渲染管线同相位）+ rect 填表（生产渲染同语义，s421 同形）。
                 let layout = compute_bridge_layout(doc, styles, (vw_raw as f32, vh_raw as f32));
-                let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
                 let store = crate::rect_bridge::new_layout_rect_snapshot();
-                cache.fill_layout_rect_snapshot(&store);
+                crate::hit_test::fill_layout_rect_snapshot_from_root(doc, &layout.root, &store);
                 let Ok(guard) = store.lock() else {
                     return;
                 };
@@ -4524,9 +4522,8 @@ fn fold_inherit_used_px(
     let pstyle = styles.get(&pid)?;
     let (vw_raw, vh_raw) = PENDING_VIEWPORT.with(|slot| *slot.borrow());
     let layout = compute_bridge_layout(doc, styles, (vw_raw as f32, vh_raw as f32));
-    let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
     let store = crate::rect_bridge::new_layout_rect_snapshot();
-    cache.fill_layout_rect_snapshot(&store);
+    crate::hit_test::fill_layout_rect_snapshot_from_root(doc, &layout.root, &store);
     let rect = store.lock().ok()?.get(&crate::hit_test::node_id_to_u64(pid)).copied()?;
     used_size_from_border_box_px(rect, prop, pstyle)
 }
@@ -4692,9 +4689,8 @@ fn fold_sizing_value_layout_px(
     let mut modified = styles.clone();
     modified.insert(nid, st.clone());
     let layout = compute_bridge_layout(doc, &modified, (vw_raw as f32, vh_raw as f32));
-    let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, &modified);
     let store = crate::rect_bridge::new_layout_rect_snapshot();
-    cache.fill_layout_rect_snapshot(&store);
+    crate::hit_test::fill_layout_rect_snapshot_from_root(doc, &layout.root, &store);
     let rect = store.lock().ok()?.get(&crate::hit_test::node_id_to_u64(nid)).copied()?;
     used_size_from_border_box_px(rect, prop, &st)
 }
@@ -4818,9 +4814,8 @@ pub(super) fn pending_view_handle_rect(
         }
         // miss → 视图布局（渲染管线同相位）+ rect 填表（生产渲染同语义）。
         let layout = compute_bridge_layout(doc, styles, (vw, vh));
-        let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
         let store = crate::rect_bridge::new_layout_rect_snapshot();
-        cache.fill_layout_rect_snapshot(&store);
+        crate::hit_test::fill_layout_rect_snapshot_from_root(doc, &layout.root, &store);
         let map = store.lock().ok()?.clone();
         HANDLE_RECT_CACHE.with(|cell| {
             *cell.borrow_mut() = Some((
@@ -5027,9 +5022,8 @@ pub(super) fn pending_view_selector_rect(
         }
         // miss → 视图布局（渲染管线同相位）+ rect 填表（生产渲染同语义）。
         let layout = compute_bridge_layout(doc, styles, (vw, vh));
-        let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
         let store = crate::rect_bridge::new_layout_rect_snapshot();
-        cache.fill_layout_rect_snapshot(&store);
+        crate::hit_test::fill_layout_rect_snapshot_from_root(doc, &layout.root, &store);
         let map = store.lock().ok()?.clone();
         HANDLE_RECT_CACHE.with(|cell| {
             *cell.borrow_mut() = Some((
@@ -5180,9 +5174,8 @@ pub(super) fn pending_view_path_rect(
         }
         // miss → 视图布局（渲染管线同相位）+ rect 填表（同 selector 版尾段）。
         let layout = compute_bridge_layout(doc, styles, (vw, vh));
-        let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
         let store = crate::rect_bridge::new_layout_rect_snapshot();
-        cache.fill_layout_rect_snapshot(&store);
+        crate::hit_test::fill_layout_rect_snapshot_from_root(doc, &layout.root, &store);
         let map = store.lock().ok()?.clone();
         HANDLE_RECT_CACHE.with(|cell| {
             *cell.borrow_mut() = Some((
@@ -5278,9 +5271,8 @@ pub(crate) fn with_pending_view_rects_for_handle<T>(
             if !fresh {
                 let mut engine = zero_layout_engine::LayoutEngine::new(vw, vh);
                 let layout = engine.compute(doc, styles);
-                let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
                 let store = crate::rect_bridge::new_layout_rect_snapshot();
-                cache.fill_layout_rect_snapshot(&store);
+                crate::hit_test::fill_layout_rect_snapshot_from_root(doc, &layout.root, &store);
                 let map = store.lock().ok()?.clone();
                 *cell.borrow_mut() = Some((
                     html.to_string(),
