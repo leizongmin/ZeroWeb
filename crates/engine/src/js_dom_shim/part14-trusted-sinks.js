@@ -92,6 +92,46 @@
   // 回落主文档 meta 扫描＝继承语义零变化。读窗＝`__zwActiveIframeDoc` 槽位
   //（R206 执行窗／s339 注册窗／刀㊸ 帧消息派发窗／刀㊹b write 执行窗四处同键）。
   var _zwTtPerDocCsp44b = typeof WeakMap === 'function' ? new WeakMap() : null;
+  // OPTIMIZATION: 内部 CSP <meta> 枚举优先走静态 querySelectorAll('meta')（Rust 原生子树
+  // 查询、零 _zwLiveCollections 活集合注册，避免 gethtml.html 7,259 测 O(N²) 超时）；
+  // 当页面脚本覆写 RegExp.prototype 原型方法（如 test262 Symbol.split/last-index-exceeds-str-size.js
+  // 覆写 exec 导致选择器解析死循环 OOM）或节点无 qSA 时，回退纯 DOM 树遍历（零 RegExp、零活集合）。
+  var _zwNativeRegExpExec = RegExp.prototype.exec;
+  var _zwNativeRegExpTest = RegExp.prototype.test;
+  var _zwNativeRegExpMatch = typeof Symbol === 'function' && Symbol.match ? RegExp.prototype[Symbol.match] : null;
+  var _zwNativeRegExpReplace = typeof Symbol === 'function' && Symbol.replace ? RegExp.prototype[Symbol.replace] : null;
+  var _zwNativeRegExpSplit = typeof Symbol === 'function' && Symbol.split ? RegExp.prototype[Symbol.split] : null;
+  var _zwCollectMetas = function (root) {
+    if (!root) return [];
+    var _reIntact = false;
+    try {
+      _reIntact = RegExp.prototype.exec === _zwNativeRegExpExec
+        && RegExp.prototype.test === _zwNativeRegExpTest
+        && (!_zwNativeRegExpMatch || RegExp.prototype[Symbol.match] === _zwNativeRegExpMatch)
+        && (!_zwNativeRegExpReplace || RegExp.prototype[Symbol.replace] === _zwNativeRegExpReplace)
+        && (!_zwNativeRegExpSplit || RegExp.prototype[Symbol.split] === _zwNativeRegExpSplit);
+    } catch (_eRe) { _reIntact = false; }
+    if (_reIntact && typeof root.querySelectorAll === 'function') {
+      try { return root.querySelectorAll('meta'); } catch (_eQm) {}
+    }
+    var out = [];
+    var stack = [root];
+    while (stack.length > 0) {
+      var cur = stack.pop();
+      var child = cur && cur.firstChild;
+      var kids = [];
+      while (child) {
+        if (child.nodeType === 1) {
+          var ln = child.localName || child.tagName || '';
+          if (ln === 'meta' || ln === 'META') out.push(child);
+          if (child.firstChild) kids.push(child);
+        }
+        child = child.nextSibling;
+      }
+      for (var ki = kids.length - 1; ki >= 0; ki--) stack.push(kids[ki]);
+    }
+    return out;
+  };
   var _zwTtPerDocState44b = function () {
     if (!_zwTtPerDocCsp44b) return null;
     var ad = null;
@@ -136,22 +176,9 @@
       // 无涉）。修＝head 臂失败或空收获时回落 doc 根重扫（`doc.head || doc`
       // 本意——head 不可用面取根；meta 递归发现不受层位限制）。
       // https://w3c.github.io/trusted-types/dist/spec/#enforcement-or-report-only
-      // OPTIMIZATION: 内部 CSP <meta> 枚举优先用静态 querySelectorAll('meta')，避免每次
-      // setHTMLUnsafe/innerHTML/sink 检查向全局 _zwLiveCollections 永久注册活集合导致
-      // 大页（shadow-dom/declarative/gethtml.html 7,259 测、editing/run）O(N²) 超时。
-      var _zwReadMetaList = function (root) {
-        if (!root) return null;
-        if (typeof root.querySelectorAll === 'function') {
-          try { return root.querySelectorAll('meta'); } catch (_eQm) {}
-        }
-        if (typeof root.getElementsByTagName === 'function') {
-          try { return root.getElementsByTagName('meta'); } catch (_eGm) {}
-        }
-        return null;
-      };
-      var metas40 = _zwReadMetaList(doc.head || doc);
-      if ((!metas40 || metas40.length === 0) && doc.head) {
-        metas40 = _zwReadMetaList(doc);
+      var metas40 = _zwCollectMetas(doc.head || doc);
+      if (metas40.length === 0 && doc.head) {
+        metas40 = _zwCollectMetas(doc);
       }
       if (metas40) for (var i40 = 0; i40 < metas40.length; i40++) {
         var he40 = '', co40 = '';
@@ -233,11 +260,8 @@
       } else {
         try {
           var _cspMetaRoot = docFp.head || docFp;
-          // OPTIMIZATION: 静态 querySelectorAll('meta')，不向 _zwLiveCollections 注册活集合，
-          // 消除 setHTMLUnsafe/innerHTML 高频调用的 O(N²) 退化（语义与 gETN('meta') 相同）。
-          var metasFp = (typeof _cspMetaRoot.querySelectorAll === 'function')
-            ? _cspMetaRoot.querySelectorAll('meta')
-            : _cspMetaRoot.getElementsByTagName('meta');
+          // OPTIMIZATION: 纯 DOM 遍历枚举 <meta>，零活集合注册、零 RegExp 调用（防 exec 覆写 OOM）。
+          var metasFp = _zwCollectMetas(_cspMetaRoot);
           var partsFp = [];
           for (var iFp = 0; iFp < metasFp.length; iFp++) {
             var heFp = '', coFp = '';
@@ -253,9 +277,7 @@
     var state = { enforced: false, hasList: false, lists: [], allowDuplicates: false, reportOnly: false, roPolicy: '', enforcePolicy: '', listPolicy: '', scriptSrcPolicy: '', scriptSrcHasUnsafeEval: false, scriptSrcHasTrustedTypesEval: false, upgradeInsecure: false };
     try {
       var _cspParseRoot = globalThis.document.head || globalThis.document;
-      var metas = (typeof _cspParseRoot.querySelectorAll === 'function')
-        ? _cspParseRoot.querySelectorAll('meta')
-        : _cspParseRoot.getElementsByTagName('meta');
+      var metas = _zwCollectMetas(_cspParseRoot);
       for (var i = 0; i < metas.length; i++) {
         var he = '';
         try { he = String(metas[i].getAttribute('http-equiv') || '').toLowerCase(); } catch (_e1) {}
