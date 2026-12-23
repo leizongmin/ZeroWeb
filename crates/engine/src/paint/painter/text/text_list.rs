@@ -776,6 +776,25 @@ fn text_marker_strut_baseline_offset(box_node: &LayoutBox, style: &ComputedStyle
     (strut_lh - dominant_fs).max(0.0) / 2.0 + dominant_fs * ratio
 }
 
+/// 几何 marker 对齐用的首行行高。优先用 layout 写进 li 的片段行高，与文本
+/// marker 的 strut 同源；没有片段时回退 [`marker_line_height`]。
+///
+/// CSS Lists 3 要求 marker 跟首行对齐：
+/// https://drafts.csswg.org/css-lists-3/#marker-position
+/// 多行 `li` 不能拿整盒高度，否则圆点会落到后续行。
+fn marker_first_line_height(box_node: &LayoutBox, style: &ComputedStyle, font_size: f32) -> f32 {
+    let strut_lh = box_node
+        .text_node_line_heights
+        .values()
+        .copied()
+        .fold(0.0_f32, f32::max);
+    if strut_lh > 0.0 {
+        strut_lh
+    } else {
+        marker_line_height(style, font_size)
+    }
+}
+
 /// marker 的 resolved line-height（px）——strut 镜像与 R4375 基线同步共用。
 fn marker_line_height(style: &ComputedStyle, font_size: f32) -> f32 {
     match &style.line_height {
@@ -1490,6 +1509,12 @@ impl super::super::Painter {
                 })
         };
         let text_marker_baseline_y = marker_y + strut_baseline_offset.max(glyph_baseline.unwrap_or(0.0));
+        // disc/circle/square 画在首行行盒垂直中线。旧式 `marker_y + 0.3em` 不计
+        // line-height 的半行距，`line-height: 1.75` 时圆点贴在行顶。
+        // Chrome 文章列表与 `line-height: 1.75` 探针里，disc 中心落在 28px 行盒中点。
+        // https://drafts.csswg.org/css-lists-3/#marker-position
+        // https://www.w3.org/TR/CSS22/visudet.html#line-height
+        let geometric_marker_cy = marker_y + marker_first_line_height(box_node, style, font_size) / 2.0;
 
         // R4323：提前测量 inside marker 步进宽度（原尾部块提升为 helper）。LTR 行为
         // 不变（paint_text 于本函数完成后消费 map）；RTL（水平书写模式）inside 的
@@ -1593,7 +1618,7 @@ impl super::super::Painter {
                 self.primitives.add_rounded_rect(RoundedRectPrimitive::uniform(
                     Rect::new(
                         actual_marker_x,
-                        marker_y + font_size * 0.3 - marker_size / 2.0,
+                        geometric_marker_cy - marker_size / 2.0,
                         marker_size,
                         marker_size,
                     ),
@@ -1606,7 +1631,7 @@ impl super::super::Painter {
                 // 旧 add_stroke（length=width=marker_size + Round cap）实为 2:1 胶囊（椭圆），
                 // 非圆。改用 PathStroke 多边形（24 点圆周）描真圆，line_width 细（~0.2em）。
                 let cx = actual_marker_x + marker_size / 2.0;
-                let cy = marker_y + font_size * 0.3;
+                let cy = geometric_marker_cy;
                 let radius = marker_size / 2.0;
                 let line_w = (marker_size * 0.2).max(1.0);
                 let steps = 24;
@@ -1622,7 +1647,7 @@ impl super::super::Painter {
                 self.primitives.add_fill(
                     Rect::new(
                         actual_marker_x,
-                        marker_y + font_size * 0.3 - marker_size / 2.0,
+                        geometric_marker_cy - marker_size / 2.0,
                         marker_size,
                         marker_size,
                     ),
