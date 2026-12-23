@@ -168,11 +168,13 @@ impl ParsedOriginExpr {
         let qh = authority_raw.find(['?', '#']);
         let slash = authority_raw.find('/');
         // CSP3 §6.6.2.5 host-source grammar：authority 到 path-part 止，path-part
-        // 不含 `?#`（先行即非法形）。path 支持限 `://` 带 scheme 的源表达式——
-        // 无 scheme 的 path 形（"/foo" 等）同旧实现回退整串相等。
+        // 不含 `?#`（先行即非法形）。path-part 对带/不带 scheme 的 host-source
+        // 同法解析（`*:*/path`、`example.com/path`——grammar 的 scheme-part 本就
+        // 可选）；'/' 起头的纯 path 源不在 host-source 语法内，同旧实现回退整串
+        // 相等（authority 空 = slash 位于 authority 首）。
         // https://www.w3.org/TR/CSP3/#grammardef-host-source
         let (authority, path) = match slash {
-            Some(p) if auth_start > 0 && qh.is_none_or(|q| q > p) => {
+            Some(p) if p > 0 && qh.is_none_or(|q| q > p) => {
                 let end = expr[auth_start + p + 1..]
                     .find(['?', '#'])
                     .map(|e| auth_start + p + 1 + e)
@@ -211,10 +213,10 @@ impl ParsedOriginExpr {
     }
 
     /// 匹配资源 URL——非源表达式形式（host 为 None）/ URL 非 http(s) → 整串相等
-    /// 回退；否则 host 大小写不敏感精确相等 + 可选 scheme/port 约束 + 可选
-    /// path-part 前缀匹配（CSP3 §6.6.2.6 path matching：URL 路径等于表达式路径，
-    /// 或以其为前缀且分段边界成立——表达式以 '/' 结尾前缀即可，否则前缀后须紧
-    /// 跟 '/'）。
+    /// 回退；否则 host 大小写不敏感精确相等（裸 `*` host-part 通配例外，CSP3
+    /// §match-host-part）+ 可选 scheme/port 约束 + 可选 path-part 前缀匹配
+    /// （CSP3 §6.6.2.6 path matching：URL 路径等于表达式路径，或以其为前缀且
+    /// 分段边界成立——表达式以 '/' 结尾前缀即可，否则前缀后须紧跟 '/'）。
     /// https://www.w3.org/TR/CSP3/#path-matching
     fn matches(&self, values: &[String], url: &str) -> bool {
         let raw = &values[self.value_idx];
@@ -224,7 +226,12 @@ impl ParsedOriginExpr {
         let Some((url_scheme, url_host, url_port)) = ContentSecurityPolicy::split_url_origin(url) else {
             return raw == url;
         };
-        if !url_host.eq_ignore_ascii_case(&raw[hs..he]) {
+        // CSP3 §match-host-part：host-part 裸 `*` 通配任意 host——`*:*` 带路径的
+        // host-source（如 `*:*/path`）不落「表达式恰为 `*`」快捷路径，host-part
+        // 判定步单独放行，path/port 约束照常参与（wildcard-host-and-port 语料
+        // 判据面；此前精确相等恒不匹配＝允许臂整簇假拦）。
+        // https://www.w3.org/TR/CSP3/#match-host-part
+        if &raw[hs..he] != "*" && !url_host.eq_ignore_ascii_case(&raw[hs..he]) {
             return false;
         }
         if let Some((ss, se)) = self.scheme
@@ -239,6 +246,15 @@ impl ParsedOriginExpr {
             // `:08000` 与 `:8000` 相等，此前串相等假拦 base-uri-allow-leading-zero-port）。
             // https://www.w3.org/TR/CSP3/#match-request-to-source-list
             if expr_port != "*" && !url_port.is_some_and(|up| ContentSecurityPolicy::port_parts_equal(expr_port, up)) {
+                return false;
+            }
+        } else if let Some(up) = url_port {
+            // 表达式缺省 port-part＝隐式 scheme 缺省端口（`www.example.com` 只
+            // 匹配 :80/:443 形 URL，不匹配显式非缺省端口——generic-0_10_1
+            // implicit-port 判据面；此前无端口约束恒匹配）。
+            // https://www.w3.org/TR/CSP3/#match-request-to-source-list
+            let default_port = if url_scheme == "https" { "443" } else { "80" };
+            if !ContentSecurityPolicy::port_parts_equal(default_port, up) {
                 return false;
             }
         }
@@ -1167,14 +1183,13 @@ impl ContentSecurityPolicy {
 
     /// 返回 image 检查实际生效的指令名（security-hardening M2-s2）。
     ///
-    /// 与 [`Self::is_image_allowed`] 的回退顺序一致（img-src → default-src），供违规
-    /// 事件的 `effectiveDirective` 字段如实上报。
+    /// 恒 "img-src"（刀wildpath：generic-0_1-img-src 判据面）——CSP3 §6.4 determine
+    /// violation's effective directive 按请求 destination 映射（img → img-src），与
+    /// 政策内是否显式含 img-src 无关：default-src 级联阻止图片仍上报 leaf 名（script
+    /// 面同形先例＝default-src-inline-blocked 语料断言 script-src-elem）。
+    /// https://www.w3.org/TR/CSP3/#procedure-determine-the-effective-directive
     pub fn effective_image_directive(&self) -> &'static str {
-        if self.find_directive("img-src").is_some() {
-            "img-src"
-        } else {
-            "default-src"
-        }
+        "img-src"
     }
 
     /// 返回 script 元素检查实际生效的指令名（security-hardening M2-s1/s4）。

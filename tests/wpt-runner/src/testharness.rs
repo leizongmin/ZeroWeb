@@ -5815,6 +5815,22 @@ fn csp_frame_ancestors_case_uses_http_page(case_name: &str) -> bool {
     case_name.starts_with("content-security-policy/frame-ancestors/")
 }
 
+/// 刀wildpath（wptfyi-network DC-2）：CSP generic 目录页锚 http :8000——
+/// connect-src/style-src/frame-ancestors 同先例，目录页 scheme 无关（上游
+/// wptserve 双变体服役形，wpt.fyi 口径 http 服役形）。目录页 wildcard 族
+/// 判据 URL 用 `location.hostname + ':' + location.port` 或
+/// `{{ports[http][N]}}` 拼 http 子资源（generic-0_8 `*.{{host}}:{{ports[http][0]}}`
+/// 政策 + `http://www.{{host}}:8000` 脚本、generic-0_9 `{{host}}:*` 政策 +
+/// `http://{{host}}:8081` 脚本、directive-name `http://{{domains[www1]}}:8000`
+/// 图、siblingPath `protocol://www1.<host>:<port>` 图）：缺省 https 无端口锚下
+/// location.port='' 拼出空端口 URL 且 https 页对 http 子资源先吃 shim
+/// mixed-content 门（探针 probe-wildpath4 `ev=abso:error,www:error,rel:load
+/// spv=none` 判谳——CSP 门零触达，blocked 脸恒无 violation、allowed 脸恒
+/// error）。http :8000 锚下混合门退出，script-src/img-src 门接管执法面。
+fn csp_generic_case_uses_http_page(case_name: &str) -> bool {
+    case_name.starts_with("content-security-policy/generic/")
+}
+
 /// 刀srcdoc：base-uri_iframe_sandbox 页锚端口化谓词——页锚 wpt.test:8000
 ///（页内判据 `{{location[scheme]}}://{{domains[]}}:{{ports[http][0]}}/base/`
 /// （meta 政策与 srcdoc 子文档 base href 同 token 形）与断言
@@ -7561,6 +7577,7 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         || csp_connect_src_case_uses_http_page(case_name)
         || csp_style_src_case_uses_http_page(case_name)
         || csp_frame_ancestors_case_uses_http_page(case_name)
+        || csp_generic_case_uses_http_page(case_name)
         || navigator_secure_context_case_uses_http_page(case_name)
         || self_origin_case_uses_http_page(case_name)
         || timing_case_uses_http_page(case_name)
@@ -7618,6 +7635,11 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         // 刀fa：frame-ancestors 目录 :8000 锚——www1:8081 跨源子帧与 http 页面
         // 非 mixed，SAMEORIGIN_ORIGIN 替换值与页锚 origin 同口（谓词注释见
         // csp_frame_ancestors_case_uses_http_page）。
+        "wpt.test:8000"
+    } else if csp_generic_case_uses_http_page(case_name) {
+        // 刀wildpath：generic 目录 :8000 锚——location.port 拼接的 wildcard 族
+        // 判据 URL 与 {{ports[http][0]}} 替换值同口（谓词注释见
+        // csp_generic_case_uses_http_page）。
         "wpt.test:8000"
     } else if csp_baseuri_iframe_case_uses_ported_origin(case_name) {
         // 刀srcdoc：base-uri_iframe_sandbox 页锚 :8000（谓词注释见

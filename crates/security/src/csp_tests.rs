@@ -885,3 +885,64 @@ fn test_inline_hash_multi_algorithm_cspwild() {
     assert!(ctx_sd.check_script_hashes(None, &[&h384], None, true, false).is_none());
     assert!(ctx_sd.check_script_hashes(None, &[&h256], None, true, false).is_some());
 }
+
+// ==== 刀wildpath（2026-12-23）：pathed host-source 语义三钉面 ====
+// 语料判据页：source-list-wildcard-host-and-port.https.sub.html（`*:*` 带
+// path 政策三源允许臂）、generic-0_10_1（缺省 port-part 隐式缺省端口）、
+// generic-0_2_3/0_8（无 scheme host-source 带 path 解析）。
+// https://www.w3.org/TR/CSP3/#grammardef-host-source
+// https://www.w3.org/TR/CSP3/#match-host-part
+// https://www.w3.org/TR/CSP3/#match-request-to-source-list
+
+#[test]
+fn test_wildcard_host_and_port_pathed_cspwildpath() {
+    // `*:*/path`（无 scheme host-source 带 path）host-part 裸 `*` 通配任意
+    // host、port-part `*` 通配任意端口，path-part 照常约束（此前 parse 对
+    // 无 scheme 带路径形整串相等回退 + host 精确相等恒假＝允许臂整簇假拦）。
+    let csp = ContentSecurityPolicy::parse("connect-src *:*/content-security-policy/support/resource.py");
+    assert!(csp.is_resource_allowed(
+        "connect",
+        "https://wpt.test:8444/content-security-policy/support/resource.py?same-origin",
+        None
+    ));
+    assert!(csp.is_resource_allowed(
+        "connect",
+        "https://wpt.test:8443/content-security-policy/support/resource.py?other-port",
+        None
+    ));
+    assert!(csp.is_resource_allowed(
+        "connect",
+        "https://alt.wpt.test:8444/content-security-policy/support/resource.py?other-host",
+        None
+    ));
+    // path 不符仍拦。
+    assert!(!csp.is_resource_allowed("connect", "https://wpt.test:8443/common/blank.html", None));
+}
+
+#[test]
+fn test_implicit_default_port_only_cspwildpath() {
+    // 缺省 port-part＝隐式 scheme 缺省端口：host-only 源只匹配 :80/:443 形
+    // URL，显式非缺省端口仍拦。
+    let csp = ContentSecurityPolicy::parse("script-src 'self' www.wpt.test");
+    assert!(csp.is_resource_allowed("script", "http://www.wpt.test/x.js", None));
+    assert!(!csp.is_resource_allowed("script", "http://www.wpt.test:8081/x.js", None));
+    let csp_https = ContentSecurityPolicy::parse("script-src www.wpt.test");
+    assert!(csp_https.is_resource_allowed("script", "https://www.wpt.test/x.js", None));
+    assert!(!csp_https.is_resource_allowed("script", "https://www.wpt.test:8444/x.js", None));
+}
+
+#[test]
+fn test_schemeless_pathed_host_source_cspwildpath() {
+    // 无 scheme host-source 带 path：`example.com/path` 按 host+port+path
+    // 解析（host 精确、缺省端口、path 前缀边界）；'/' 起头纯 path 源维持
+    // 整串相等回退。
+    let csp = ContentSecurityPolicy::parse("img-src example.com/images/");
+    assert!(csp.is_resource_allowed("img", "http://example.com/images/a.png", None));
+    // 缺省 scheme-part＝http/https 双匹配（CSP3 §6.7.2.4）。
+    // https://www.w3.org/TR/CSP3/#match-scheme
+    assert!(csp.is_resource_allowed("img", "https://example.com/images/a.png", None));
+    assert!(csp.is_resource_allowed("img", "http://example.com/images/sub/b.png", None));
+    assert!(!csp.is_resource_allowed("img", "http://example.com:8080/images/a.png", None));
+    assert!(!csp.is_resource_allowed("img", "http://evil.com/images/a.png", None));
+    assert!(!csp.is_resource_allowed("img", "http://example.com/other/a.png", None));
+}

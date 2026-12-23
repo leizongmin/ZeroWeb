@@ -815,6 +815,34 @@ pub(crate) fn route_query_encoding_resource(
     }
 }
 
+/// 刀wildpath（wptfyi-network DC-2）：CSP support 目录 resource.py 端点——上游
+/// content-security-policy/support/resource.py 1:1（恒 ACAO `*` + JSON 体，
+/// 查询串不参与分派；Content-Type 为 wptserve .py 缺省 text/plain）。消费面
+/// wildcard-host-and-port `*:*/path` 政策页三源臂（own/other-port/other-host）
+/// connect-src 放行后的 cors 跨源取回依赖本 ACAO——静态回退此前把 .py 源码当
+/// 体交付且无 ACAO，允许臂 fetch 恒 TypeError；体内容语料不断言（fetch 仅须
+/// resolve，assert_no_csp_event_for_url + Promise.all 面）。
+pub(crate) fn route_csp_support_resource(
+    _ctx: &PyEndpointCtx,
+    _clean: &str,
+    _path_part: &str,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
+    const BODY: &str = "{ \"result\": \"success\" }";
+    let mut headers = vec![
+        ("Content-Type".to_string(), "text/plain".to_string()),
+        ("Access-Control-Allow-Origin".to_string(), "*".to_string()),
+    ];
+    wpt_add_fetch_metadata(&mut headers, req, 200);
+    Some(Ok(zero_engine::fetch_bridge::FetchResponse {
+        status: 200,
+        status_text: "OK".to_string(),
+        headers,
+        body: BODY.to_string(),
+        body_bytes: Some(BODY.as_bytes().to_vec()),
+    }))
+}
+
 /// 刀k271：unhandled-promise-rejections 跨域面端点 support/promise-access-control.py
 /// 臂——上游 wptserve 端点 1:1（pin 31597693 blob cf8ed5e4）：Content-Type
 /// application/javascript 恒定；`allow` 查询参缺省 false，非 false 时附 ACAO *

@@ -292,6 +292,27 @@ fn check_image_img_src_sh1_m2s2() {
     assert!(ctx.check_image("https://evil.test/a.png").is_none());
 }
 
+/// 刀wildpath（wptfyi-network DC-2）：default-src 级联阻止图片上报 leaf 指令名——
+/// CSP3 §6.4 按请求 destination 映射（img → img-src），与政策是否显式含 img-src
+/// 无关（generic-0_1-img-src 语料断言 violatedDirective === "img-src"，政策仅
+/// `default-src 'self' 'unsafe-inline'`；script 面同形先例＝default-src-inline-
+/// blocked 断言 script-src-elem）。同源臂经 default-src 级联放行。
+/// https://www.w3.org/TR/CSP3/#procedure-determine-the-effective-directive
+#[test]
+fn check_image_default_src_cascade_reports_img_src_cspwildpath() {
+    let mut ctx = SecurityContext::new();
+    ctx.set_page_origin("http://wpt.test:8000/csp/case.html");
+    ctx.set_document_csp(&["default-src 'self' 'unsafe-inline'".to_string()]);
+    // 跨源（www1）臂：default-src 级联阻止，effectiveDirective=img-src。
+    let v = ctx
+        .check_image("http://www1.wpt.test:8000/csp/support/fail.png")
+        .expect("default-src cascade must block cross-origin img");
+    assert_eq!(v.effective_directive, "img-src");
+    assert_eq!(v.original_policy, "default-src 'self' 'unsafe-inline'");
+    // 同源臂：default-src 级联放行（语料 onload 臂面）。
+    assert!(ctx.check_image("http://wpt.test:8000/csp/support/pass.png").is_none());
+}
+
 /// style 元素检查点（security-hardening M2-s3）：inline nonce 放行 + 无 nonce 阻止 +
 /// 外链 URL 源匹配（style-src corpus 形态）。
 #[test]
