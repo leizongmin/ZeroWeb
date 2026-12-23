@@ -182,6 +182,26 @@ fn test_base_uri_no_directive() {
     assert!(csp.is_base_uri_allowed("https://example.com/base", None));
 }
 
+// 刀baseuri：port-part 剥前导零（CSP3 §match-request-to-source-list——policy
+// `:08000` 放行 URL `:8000`，base-uri-allow-leading-zero-port 语料判据；此前
+// 串相等假拦）。含 host-source path-part 形与 'self' 邻近面零漂移。
+#[test]
+fn test_base_uri_leading_zero_port_baseuri() {
+    let csp = ContentSecurityPolicy::parse("base-uri https://example.com:08000/");
+    assert!(csp.is_base_uri_allowed("https://example.com:8000/", None));
+    // 反向：URL 带零、表达式不带。
+    let csp2 = ContentSecurityPolicy::parse("base-uri https://example.com:8000/");
+    assert!(csp2.is_base_uri_allowed("https://example.com:08000/", None));
+    // 全零形归 "0"。
+    let csp3 = ContentSecurityPolicy::parse("base-uri https://example.com:0000/");
+    assert!(csp3.is_base_uri_allowed("https://example.com:0/", None));
+    // 不等端口仍拦。
+    assert!(!csp2.is_base_uri_allowed("https://example.com:8080/", None));
+    // 裸 wildcard 域 + 端口（wildcard_idxs 桶 → port_part_matches 同款剥零）。
+    let csp4 = ContentSecurityPolicy::parse("base-uri *.example.com:0443");
+    assert!(csp4.is_base_uri_allowed("https://sub.example.com:443/", None));
+}
+
 #[test]
 fn test_form_action_allowed() {
     let csp = ContentSecurityPolicy::parse("form-action 'self'");

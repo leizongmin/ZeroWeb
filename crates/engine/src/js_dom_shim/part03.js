@@ -15439,6 +15439,21 @@
           var _pbParsed = JSON.parse(_pbJ);
           var _pbHref = _pbParsed && _pbParsed.href ? String(_pbParsed.href) : fallback;
           if (/^(data|javascript):/i.test(_pbHref)) return fallback;
+          // 刀baseuri：base-uri 政策门（CSP3 §directive-base-uri——候选基 URL 不
+          // 匹配即回落 fallback 并派 SPV，host 桥入共享队列 run 尾/轮询排水；桥
+          // 缺席/CSP 关零路径变化）。逐元素阻断印记防惰性 getter 按读重查重报
+          //（spec 每次基变更一报，首判后印记恒回落）。FIXME: href 变更重检未镜像
+          //（语料无变更页）。
+          // https://www.w3.org/TR/CSP3/#directive-base-uri
+          if (typeof __zwCspBaseUriCheck === 'function') {
+            var _pbBlocked = false;
+            try { _pbBlocked = _pb.__zwBaseUriCspBlocked === true; } catch (_ePbB) {}
+            if (!_pbBlocked && __zwCspBaseUriCheck(_pbHref) !== '0') {
+              try { _pb.__zwBaseUriCspBlocked = true; } catch (_ePbB2) {}
+              _pbBlocked = true;
+            }
+            if (_pbBlocked) return fallback;
+          }
           return _pbHref;
         }
       }
@@ -15468,6 +15483,19 @@
         // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#document-base-url
         var _bHref = parsed && parsed.href ? String(parsed.href) : fallback;
         if (/^(data|javascript):/i.test(_bHref)) return fallback;
+        // 刀baseuri：base-uri 政策门（同 pending 臂——CSP3 §directive-base-uri，
+        // 逐元素阻断印记；阻断回落 fallback base URL ＝ document.baseURI 反射
+        // 页面 URL，语料 deny 断言面）。
+        // https://www.w3.org/TR/CSP3/#directive-base-uri
+        if (typeof __zwCspBaseUriCheck === 'function') {
+          var _bBlocked = false;
+          try { _bBlocked = bases[i].__zwBaseUriCspBlocked === true; } catch (_eBb) {}
+          if (!_bBlocked && __zwCspBaseUriCheck(_bHref) !== '0') {
+            try { bases[i].__zwBaseUriCspBlocked = true; } catch (_eBb2) {}
+            _bBlocked = true;
+          }
+          if (_bBlocked) return fallback;
+        }
         return _bHref;
       }
     } catch (_eDb) {}

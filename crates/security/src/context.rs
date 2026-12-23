@@ -229,6 +229,25 @@ impl SecurityContext {
         None
     }
 
+    /// base-uri 检查点（刀baseuri）——`<base href>` 文档基 URL 车道。
+    ///
+    /// 多政策并集语义同 [`Self::check_image`]。`base-uri` 不回退 default-src
+    ///（[`CspPolicy::is_base_uri_allowed`] 无指令即放行）；blockedURI 为候选基
+    /// URL 解析后绝对形（语料 base-uri-deny 断言 `https://www2.wpt.test:8000/` 全形）。
+    /// https://www.w3.org/TR/CSP3/#directive-base-uri
+    pub fn check_base_uri(&self, resolved_url: &str) -> Option<CspViolation> {
+        for (policy, original) in &self.enforced_csp {
+            if !policy.is_base_uri_allowed(resolved_url, self.page_origin.as_ref()) {
+                return Some(CspViolation {
+                    effective_directive: "base-uri".to_string(),
+                    blocked_uri: resolved_url.to_string(),
+                    original_policy: original.clone(),
+                });
+            }
+        }
+        None
+    }
+
     /// style 元素检查点（security-hardening M2-s3）。
     ///
     /// 多政策并集语义同 [`Self::check_script`]。inline `<style>`：`nonce` 为元素

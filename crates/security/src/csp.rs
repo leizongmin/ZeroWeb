@@ -235,9 +235,10 @@ impl ParsedOriginExpr {
         if let Some((ps, pe)) = self.port {
             let expr_port = &raw[ps..pe];
             // CSP3 §match-request-to-source-list port-part：`*` 通配任意端口
-            //（含 URL 缺省端口省略形）；数字端口按串相等。
+            //（含 URL 缺省端口省略形）；数字端口剥前导零后比对（刀baseuri——
+            // `:08000` 与 `:8000` 相等，此前串相等假拦 base-uri-allow-leading-zero-port）。
             // https://www.w3.org/TR/CSP3/#match-request-to-source-list
-            if expr_port != "*" && Some(expr_port) != url_port {
+            if expr_port != "*" && !url_port.is_some_and(|up| ContentSecurityPolicy::port_parts_equal(expr_port, up)) {
                 return false;
             }
         }
@@ -597,15 +598,28 @@ impl ContentSecurityPolicy {
         }
     }
 
+    /// 端口串剥前导零归一（CSP3 §match-request-to-source-list port-part——数字
+    /// 端口比对前两侧剥零；全零形归 "0"）。
+    /// https://www.w3.org/TR/CSP3/#match-request-to-source-list
+    fn normalize_port_part(port: &str) -> &str {
+        let trimmed = port.trim_start_matches('0');
+        if trimmed.is_empty() { "0" } else { trimmed }
+    }
+
+    /// 两端口串剥前导零后相等（数字端口语义比对，刀baseuri 同款）。
+    fn port_parts_equal(a: &str, b: &str) -> bool {
+        Self::normalize_port_part(a) == Self::normalize_port_part(b)
+    }
+
     /// URL 端口与源表达式数字端口比对（CSP3 §match-request-to-source-list
-    /// port-part）：URL 缺省端口按 scheme 默认端口补齐后串相等。
+    /// port-part）：URL 缺省端口按 scheme 默认端口补齐后剥零比对。
     /// https://www.w3.org/TR/CSP3/#match-request-to-source-list
     fn port_part_matches(url: &str, port: &str) -> bool {
         match Self::split_url_origin(url) {
-            Some((_, _, Some(url_port))) => url_port == port,
+            Some((_, _, Some(url_port))) => Self::port_parts_equal(url_port, port),
             Some((scheme, _, None)) => {
                 let default = if scheme == "https" { "443" } else { "80" };
-                default == port
+                Self::port_parts_equal(default, port)
             }
             None => false,
         }

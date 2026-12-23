@@ -5010,6 +5010,52 @@ impl WebView {
                 }
             }),
         );
+        // 刀baseuri：base-uri 检查点快照（`__zwCspBaseUriCheck` 原生回调：resolve
+        // abs → check_base_uri → 阻止 violation 入共享 connect 队列 [document 站
+        //——`<base>` 车道无元素站判据] + '1'，放行 '0'；shim `_zwDocBaseURL` 阻断
+        // 回落 fallback base URL——语料 base-uri-deny 断言 blockedURI 全形 +
+        // violatedDirective）。契约同 `__zwCspImgCheck`（'1'=违规已入队，'0'=放行）。
+        // 快照随文档代际更新（同 media/connect 检查快照口径）。
+        // https://www.w3.org/TR/CSP3/#directive-base-uri
+        let baseuri_csp_ctx = self.config.csp_enforcement.then(|| self.security_context.clone());
+        let baseuri_page_url = std::sync::Arc::clone(&self.page_url_wire);
+        let baseuri_violations = std::sync::Arc::clone(&self.pending_csp_connect_violations);
+        sandbox.register_callback(
+            "__zwCspBaseUriCheck",
+            Box::new(move |args: &[String]| -> String {
+                let Some(ctx) = baseuri_csp_ctx.as_ref() else {
+                    return "0".to_string();
+                };
+                let href = args.first().cloned().unwrap_or_default();
+                if href.is_empty() {
+                    return "0".to_string();
+                }
+                let page = baseuri_page_url.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let abs = zero_engine::resolve_document_url(&page, &href);
+                match ctx.check_base_uri(&abs) {
+                    Some(v) => {
+                        if let Ok(mut queue) = baseuri_violations.lock() {
+                            queue.push(PendingCspStyleViolation {
+                                effective_directive: v.effective_directive,
+                                blocked_uri: v.blocked_uri,
+                                original_policy: v.original_policy,
+                                target_tag: String::new(),
+                                target_ordinal: usize::MAX,
+                                target_selector: None,
+                                link_error: None,
+                                style_error: false,
+                                line: 0,
+                                column: 0,
+                                source_file: None,
+                                status_code: 200,
+                            });
+                        }
+                        "1".to_string()
+                    }
+                    None => "0".to_string(),
+                }
+            }),
+        );
         // 刀fa：frame-ancestors 检查点（`__zwCspFrameCheck` 原生回调：args =
         // [子响应 CSP 头原文, childUrl, 祖先链 origin \x1f 拼串, childSandboxed]——
         // 子政策即席 `ContentSecurityPolicy::parse`（网络交付帧为自有政策容器，刀㊹b
