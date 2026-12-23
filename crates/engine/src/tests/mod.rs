@@ -1,6 +1,7 @@
 //! engine 模块的集成测试。
 
 mod badge_pill_background_tests;
+mod broken_img_alt;
 mod color;
 mod composite;
 mod dirty;

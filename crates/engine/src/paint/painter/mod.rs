@@ -4,6 +4,7 @@
 //! 边框、效果、文本等子模块通过 `impl Painter` 扩展。
 
 mod border;
+mod broken_img_alt;
 mod collapse_phase;
 mod controls;
 mod effects;

@@ -18,6 +18,7 @@
 
 pub mod aspect_ratio_transfer;
 pub mod bfc_root_displace;
+mod broken_img_alt;
 pub mod converter;
 pub mod dirty;
 pub mod engine;
