@@ -1037,6 +1037,27 @@ impl RendererJsWorker {
         // （普通队列 FIFO + 优先命令屏障扫描），reply 等待本身即为「worker 忙臂时超时
         // 放行」的 best-effort 惯用法；首文档无旧页回调积压，屏障不变式已足够。
         let first_document = !self.document_started.swap(true, Ordering::Relaxed);
+        // 同快照去重：上一提交已应用到 worker 且 html/url/外部 CSS 版本均未变时直接
+        // 返回，避免空闲帧发布/observer tick 每帧重发全量 HTML 并同步等待回执
+        // （页面回调长臂时白等 250-500ms）。仅当 worker 侧 dom_html 已是同一内容
+        //（快照已落地）才跳过，未落地/超时窗仍照常提交。
+        let css_rev = self.external_css_rev.load(Ordering::Acquire);
+        let entries_rev = self.external_css_entries_rev.load(Ordering::Acquire);
+        let snapshot_applied = self
+            .dom_html
+            .try_lock()
+            .map(|current| current.as_str() == html)
+            .unwrap_or(false);
+        if snapshot_applied {
+            let last = self.last_dom_snapshot.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(last) = last.as_ref()
+                && last.url == url
+                && last.external_css_rev == css_rev
+                && last.external_css_entries_rev == entries_rev
+            {
+                return;
+            }
+        }
         let (reply_tx, reply_rx) = std::sync::mpsc::channel();
         let (external_css, external_css_rev) = self.pin_external_css();
         let (external_css_entries, external_css_entries_rev) = self.pin_external_css_entries();
