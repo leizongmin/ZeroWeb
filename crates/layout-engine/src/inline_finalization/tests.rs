@@ -335,8 +335,18 @@ fn inline_block_position_reuse_is_complete_and_fail_closed() {
     assert!(root.children[0].x > 0.0);
     assert!(root.children[0].y < stale_y);
 
+    // 刀k529 slice2（CSS2 §9.2.2 atomic inline-level）：inline-flex/grid/table 直子
+    // 与 inline-block 同为原子行内级盒、行位同源 IFC 行盒，sync 不再对 display
+    // 非_inlineBlock 整体 bail——display 翻 InlineFlex 后 sync 照常完成（幂等，x/y
+    // 维持首趟值）；refresh 仍 false（inline-block 专属度量刷新臂）。
     styles.get_mut(&inline_block).unwrap().display = DisplayValue::InlineFlex;
     assert!(!context.refresh_reused_inline_block_metrics(&doc, &styles, &final_sizes));
+    assert!(sync_inline_block_positions_from_ifc(&mut root, &context, &doc, &styles));
+    assert!(root.children[0].x > 0.0);
+    assert!(root.children[0].y < stale_y);
+    // fail-closed 臂保留给非原子行内级（块级子不参与行位同步）：display 翻 Block
+    // 后 sync 整体 bail。
+    styles.get_mut(&inline_block).unwrap().display = DisplayValue::Block;
     assert!(!sync_inline_block_positions_from_ifc(
         &mut root, &context, &doc, &styles
     ));

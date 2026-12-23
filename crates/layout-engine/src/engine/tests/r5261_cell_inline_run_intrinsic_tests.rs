@@ -7,8 +7,10 @@
 //! ① 列宽逐子取 max = 单图宽（20px），行内逐图折行；
 //! ② cell 内容行位同步走 remeasure 复用臂，全 baseline 门把 va≠baseline 原子 run
 //!    拒之门外，img 滞留 taffy 块堆叠位。
-//! run 只在 DOM 相邻盒子间累积：`<br>` 强制断行、间隔文本节点均断 run
-//!（该形态 max-content 语义是 max 而非和）。
+//! run 在同一假设行内累积：`<br>` 强制断行断 run；run 内间隔**直接文本节点**
+//! 计单行 advance 续 run（刀k529 slice2，css-sizing-3 max-content——无软换行机会
+//! 的单行内容必须完整入列宽，baseline-alignment ref row1 span+原子恰差 space 宽
+//! 仍折行实证面）；非文本元素间隔保守断链。
 
 use crate::engine::LayoutEngine;
 use crate::types::LayoutBox;
@@ -81,15 +83,17 @@ fn r5261_br_breaks_inline_run() {
     );
 }
 
-/// 间隔文本节点断 run（保守：不求和也不低于旧 max 语义）。
+/// 间隔文本节点计单行 advance 续 run（刀k529 slice2，css-sizing-3 max-content：
+/// 「x」无软换行机会，单行内容完整入列宽——20 + adv(x)≈8.8 + 20 = 48.8；v1 保守
+/// 断链漏计间隔，span+原子恰差间隔宽仍折行）。
 #[test]
-fn r5261_text_gap_breaks_inline_run() {
+fn r5261_text_gap_joins_inline_run_with_advance() {
     let w = cell_width(
         r#"<html><body style="margin:0"><table><tr><td style="padding:0"><img style="width:20px;height:20px">x<img style="width:20px;height:20px"></td></tr></table></body></html>"#,
     );
     assert!(
-        (w - 20.0).abs() < 0.5,
-        "R5261: 文本间隔断 run，列宽 = 单图 max 20，实际 {w}"
+        (w - 48.8).abs() < 0.5,
+        "R5261: 文本间隔续 run，列宽 = 20+adv(x)+20 ≈ 48.8，实际 {w}"
     );
 }
 

@@ -816,34 +816,26 @@ pub(crate) fn compute_cell_intrinsic_width_impl(
     let mut has_explicit_child = false;
 
     // R5261（CSS2 §17.5.2 cell max-content + css-sizing-3 §max-content inline 轴求和）：
-    // 连续 inline 级显式宽子共享同一行盒，列宽贡献 = run **求和**而非逐子 max——
-    // img-swatch 参照表形态（`<td><img>×9</td>`，border-conflict-element-001d/001e）
-    // 旧 max 致列宽 = 单图宽（20px），行内逐图折行成竖条。run 只在 DOM **相邻**
-    // 盒子间累积（间隔任意 DOM 节点即断：文本/`<br>` 强制断行/contents 穿透均不
-    // 应求和——`<img><br><img>` 的 max-content 语义是 max 而非和）；abspos/fixed
-    // 不入 run（脱流），落既有分支。
-    let cell_dom_index: HashMap<NodeId, usize> = cell_box
-        .node_id
-        .map(|id| {
-            doc.child_nodes(id)
-                .into_iter()
-                .enumerate()
-                .map(|(i, c)| (c, i))
-                .collect()
-        })
-        .unwrap_or_default();
-    let dom_adjacent = |a: &LayoutBox, b: &LayoutBox| -> bool {
-        match (a.node_id, b.node_id) {
-            (Some(x), Some(y)) => cell_dom_index
-                .get(&x)
-                .is_some_and(|&i| cell_dom_index.get(&y) == Some(&(i + 1))),
-            _ => false,
-        }
-    };
+    // 同一假设行内的 inline 级贡献共享一个 run，列宽贡献 = run **求和**而非逐子
+    // max——img-swatch 参照表形态（`<td><img>×9</td>`，border-conflict-element-
+    // 001d/001e）旧 max 致列宽 = 单图宽（20px），行内逐图折行成竖条。刀k529 起 run
+    // 成员扩为三类：显式宽原子（width+margin，v1 面）、非显式宽 inline 级盒（DOM
+    // max-content——R1153「span 实际宽由 IFC 决定」的过测顾虑在 max-content 语义
+    // 下不成立，列宽本应容纳其单行内容；laid-out 宽兜底防度量缺径回 0）、run 内
+    // 间隔直接文本节点（单行 advance——空白间隔也占行宽，漏计则 span+原子恰差
+    // space 宽仍折行：baseline-alignment ref row1 实证）。断链仅限：`<br>` 强制
+    // 断行、块级子、脱流（abspos/fixed）子与非文本元素间隔（contents 穿透保守
+    // 断——`<img><br><img>` 的 max-content 语义是 max 而非和）。显式 width cell
+    // 的 min-content floor 趟（R364b）语义为词级拆分下限，非显式宽 inline 盒不
+    // 入 run（落通用臂），显式宽原子维持 v1 求和。
+    let cell_dom_children: Vec<NodeId> = cell_box.node_id.map(|id| doc.child_nodes(id)).unwrap_or_default();
+    let cell_dom_index: HashMap<NodeId, usize> = cell_dom_children.iter().enumerate().map(|(i, c)| (*c, i)).collect();
+    let cell_style = cell_box.node_id.and_then(|id| styles.get(&id));
     let mut inline_run_sum = 0.0f32;
     let mut inline_run_active = false;
+    let mut last_run_dom_idx: Option<usize> = None;
 
-    for (child_idx, child) in cell_box.children.iter().enumerate() {
+    for child in cell_box.children.iter() {
         // 检查子元素是否有显式 CSS width
         let child_has_explicit_width = child
             .node_id
@@ -867,14 +859,89 @@ pub(crate) fn compute_cell_intrinsic_width_impl(
                 )
             })
             .unwrap_or(false);
+        // R5345（css-sizing-3 §5 intrinsic sizing）：百分比（及 min/max/fit-content）
+        // 指定宽在固有测量中按 auto 解析——块级 % 宽子的列宽贡献 = 内容 max-content
+        // （R4028 递归），而非 post-taffy 对可用宽解析的拉伸值（blocks-025：td 内
+        // div width:20% 旧读 152px 拉伸宽撑爆列/表，cell 空带漏出表底色）。
+        // definite 判据与 R4568 box_content_max_width_inner 块支同源
+        //（resolve_intrinsic_real_length：Percentage/MinContent/MaxContent/FitContent
+        // → None）。
+        let child_width_definite = child
+            .node_id
+            .and_then(|id| styles.get(&id))
+            .map(|s| crate::intrinsic_sizing::resolve_intrinsic_real_length(&s.width, s).is_some())
+            .unwrap_or(false);
 
-        if child_has_explicit_width && child_is_inline_level && !child.is_absolute && !child.is_fixed {
-            if inline_run_active && !dom_adjacent(&cell_box.children[child_idx - 1], child) {
+        // 刀k529 slice2 追修（css-sizing-3 §5 max-content 强制断行机会）：`<br>` 盒
+        // 不入 run 且强制断链——br 的 laid-out 宽是行盒整行可用宽（taffy 拉伸至可用
+        // 宽 800），作成员会把 `<img><br><img>` 两图列宽撑到 840（r5261_br 实证）；
+        // max-content 语义 br = 硬断行机会，两图各占行，列宽 = 单图 max。
+        let child_is_br = child.node_id.and_then(|id| doc.get(id)).is_some_and(
+            |n| matches!(&n.kind, zero_dom::NodeKind::Element(e) if e.local_name().eq_ignore_ascii_case("br")),
+        );
+        if child_is_br {
+            if inline_run_active {
                 content_width = content_width.max(inline_run_sum);
                 inline_run_sum = 0.0;
+                inline_run_active = false;
+                last_run_dom_idx = None;
             }
-            // 同一 run 的 inline 级子：outer width 求和（taffy 忠实保留显式宽）
-            inline_run_sum += child.width + child.margin_left + child.margin_right;
+            continue;
+        }
+        // 刀k529 slice2：inline 级子统一入 run（成员三类见上方 R5261 注释）；floor
+        // 趟仅显式 definite 宽原子维持 v1 求和，其余落通用臂。
+        let child_joins_run = child_is_inline_level
+            && !child.is_absolute
+            && !child.is_fixed
+            && (!for_explicit_floor || (child_has_explicit_width && child_width_definite));
+        if child_joins_run {
+            // 断链判定：上一成员与本子之间的 cell 直接 DOM 子必须全为文本节点
+            //（其单行 advance 计入 run）；`<br>`/非文本元素间隔断链。首成员或不在
+            // cell 直接子清单的提升/合成盒（contents 穿透子）不判间隔，直接续 run。
+            // css-sizing-3 §5 两趟语义分野：可折叠空白间隔是**软换行机会**——
+            // min-content（floor 趟，R364b）须**全取**换行机会断链（absolute-tables-
+            // 015：td 内两 100px inline-block 空白间隔，floor 求和 200+ 越过
+            // min-content 下限假红实证）；max-content 趟不取软机会，空白 advance
+            // 计入 run（baseline-alignment ref row1 span+原子恰差 space 宽仍折行
+            // 实证面）。
+            if let Some(li) = last_run_dom_idx {
+                let cur_idx = child.node_id.and_then(|id| cell_dom_index.get(&id)).copied();
+                let mut run_broken = false;
+                match cur_idx {
+                    Some(ci) if ci > li => {
+                        for gap_idx in li + 1..ci {
+                            let Some(gap_id) = cell_dom_children.get(gap_idx) else {
+                                run_broken = true;
+                                break;
+                            };
+                            match doc.get(*gap_id).map(|n| &n.kind) {
+                                Some(zero_dom::NodeKind::Text(_)) if !for_explicit_floor => {
+                                    let adv = direct_text_node_advance(*gap_id, cell_style, doc, inline_fonts);
+                                    inline_run_sum += adv;
+                                }
+                                _ => {
+                                    run_broken = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    _ => run_broken = true,
+                }
+                if run_broken {
+                    content_width = content_width.max(inline_run_sum);
+                    inline_run_sum = 0.0;
+                }
+            }
+            last_run_dom_idx = child.node_id.and_then(|id| cell_dom_index.get(&id).copied());
+            // 成员贡献：显式 definite 宽原子 outer width（taffy 忠实保留显式宽）；
+            // 其余（auto / R5345 %→auto）取 DOM 级 max-content 与 laid-out 宽较大者
+            let member_width = if child_has_explicit_width && child_width_definite {
+                child.width
+            } else {
+                crate::intrinsic_sizing::box_content_max_width(child, doc, styles).max(child.width)
+            };
+            inline_run_sum += member_width + child.margin_left + child.margin_right;
             inline_run_active = true;
             has_explicit_child = true;
             continue;
@@ -893,19 +960,6 @@ pub(crate) fn compute_cell_intrinsic_width_impl(
         if cell_intrinsic_oof_skip_enabled() && (child.is_absolute || child.is_fixed) {
             continue;
         }
-
-        // R5345（css-sizing-3 §5 intrinsic sizing）：百分比（及 min/max/fit-content）
-        // 指定宽在固有测量中按 auto 解析——块级 % 宽子的列宽贡献 = 内容 max-content
-        // （R4028 递归），而非 post-taffy 对可用宽解析的拉伸值（blocks-025：td 内
-        // div width:20% 旧读 152px 拉伸宽撑爆列/表，cell 空带漏出表底色）。
-        // definite 判据与 R4568 box_content_max_width_inner 块支同源
-        //（resolve_intrinsic_real_length：Percentage/MinContent/MaxContent/FitContent
-        // → None）；inline 级 run 臂维持旧径（R5261 契约面不动）。
-        let child_width_definite = child
-            .node_id
-            .and_then(|id| styles.get(&id))
-            .map(|s| crate::intrinsic_sizing::resolve_intrinsic_real_length(&s.width, s).is_some())
-            .unwrap_or(false);
 
         if child_has_explicit_width && child_width_definite {
             // 有显式 width 的子元素：使用其 outer width（taffy 忠实保留显式宽）
@@ -1073,6 +1127,64 @@ pub(crate) fn compute_cell_intrinsic_width_impl(
 /// 仅遍历 cell 的 DOM 直接子节点中的文本节点（非全后代），用 cell 的 font 度量。
 /// 用于 `compute_cell_intrinsic_width` 补测 cell 直接文本（box_content_max_width 漏测的非叶
 /// 直接文本）。返回 0 = 无直接文本。
+/// 刀k529 slice2（css-tables §17.5.2 cell max-content 行级求和）：cell 直接文本
+/// 节点（run 内间隔）的单行 advance。复用 R3278-F shaped 通道（LTR + 水平书写、
+/// 未禁用时，字体上下文取 cell 样式——直接文本继承 cell 字体），回退 R1001 的
+/// fragment_inline_max_width 单节点口径。
+fn direct_text_node_advance(
+    node_id: NodeId,
+    cell_style: Option<&ComputedStyle>,
+    doc: &zero_dom::Document,
+    inline_fonts: crate::inline_finalization::InlineFontContext<'_>,
+) -> f32 {
+    use zero_dom::NodeKind;
+    let Some(NodeKind::Text(text)) = doc.get(node_id).map(|n| &n.kind) else {
+        return 0.0;
+    };
+    let Some(style) = cell_style else {
+        return 0.0;
+    };
+    if matches!(
+        (style.direction.clone(), style.writing_mode.clone()),
+        (
+            zero_style_system::DirectionValue::Ltr,
+            zero_style_system::WritingModeValue::HorizontalTb
+        )
+    ) && std::env::var("ZW_TABLE_SHAPED_INTRINSIC").as_deref() != Ok("0")
+        && let (Some(source), Some(resolver)) = (inline_fonts.advance_source, inline_fonts.resolver)
+    {
+        let text = crate::inline::collapse_whitespace(&text.content);
+        let font_ids = crate::font_resolution::resolve_font_ids_for_style(
+            resolver,
+            &style.font_family,
+            &style.font_weight,
+            &style.font_style,
+            style.font_stretch,
+        );
+        let (font_size, _) = crate::inline::resolve_font_metrics(Some(style));
+        let is_ahem = style
+            .font_family
+            .iter()
+            .any(|family| family.trim_matches('"').eq_ignore_ascii_case("Ahem"));
+        let letter_spacing = match style.letter_spacing {
+            zero_style_system::property::types::LengthValue::Px(value) => value as f32,
+            _ => 0.0,
+        };
+        // https://drafts.csswg.org/css-sizing-3/#intrinsic-sizes（R3278-F 同口径）
+        return source.measure_text_with_font_context(
+            &text,
+            &font_ids,
+            font_size,
+            is_ahem,
+            &style.font_size_adjust,
+            &style.font_variation_settings,
+        ) + letter_spacing * text.chars().count() as f32;
+    }
+    // 回退走 R4367 线程本地真实 advance（fragment_inline_max_width 的 R5034 行缘
+    // 折叠语义会把孤立空白节点记 0，run 内间隔空白须计宽）
+    crate::intrinsic_sizing::text_node_inline_advance(&text.content, style)
+}
+
 fn cell_direct_text_width(
     cell_box: &LayoutBox,
     styles: &HashMap<NodeId, ComputedStyle>,

@@ -52,6 +52,32 @@ pub fn publish_intrinsic_font_context(advance: crate::inline::AdvanceSourceHandl
 }
 
 /// intrinsic 文本测量：真实 advance 源优先，未注入回落 estimate。
+/// 刀k529 slice2（css-tables §17.5.2 cell max-content 行级求和）：文本节点在
+/// **行内中位**（run 内间隔）的 advance 口径——R5034 行缘折叠语义会把孤立空白
+/// 节点记 0，cell run 内间隔空白须入账（漏计则 span+原子恰差 space 宽仍折行，
+/// baseline-alignment ref row1 实证）。collapse 臂走 R4367 真实 advance 源
+///（未注入回落 estimate_char_width，空格 0.25em 非零）。
+pub(crate) fn text_node_inline_advance(content: &str, style: &ComputedStyle) -> f32 {
+    let (font_size, _) = crate::inline::resolve_font_metrics(Some(style));
+    let is_ahem = style
+        .font_family
+        .iter()
+        .any(|f| f.trim_matches('"').eq_ignore_ascii_case("Ahem"));
+    let font_id = intrinsic_font_id(Some(style));
+    let preserve = matches!(
+        style.white_space,
+        WhiteSpaceValue::Pre | WhiteSpaceValue::PreWrap | WhiteSpaceValue::BreakSpaces
+    );
+    let text = if preserve {
+        std::borrow::Cow::Borrowed(content)
+    } else {
+        std::borrow::Cow::Owned(crate::inline::collapse_whitespace(content))
+    };
+    text.chars()
+        .map(|ch| measure_intrinsic_char(ch, font_id, font_size, is_ahem))
+        .sum()
+}
+
 fn measure_intrinsic_char(ch: char, font_id: Option<u32>, font_size: f32, is_ahem: bool) -> f32 {
     INTRINSIC_ADVANCE.with(|cell| {
         cell.borrow().as_ref().map_or_else(

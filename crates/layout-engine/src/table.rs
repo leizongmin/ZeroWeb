@@ -1880,6 +1880,21 @@ fn compute_column_widths_inner(
         //（否则每列都撑到全宽，列总和溢出表宽）。无论 table 本身 width 是否 auto，
         // auto 单元格都不应用 cell_box.width 作为下限。
         let w = if css_width_auto || cell_box.width < 2.0 {
+            // 刀k529 slice2（css-sizing-3 §5 min-content + css-tables-3 §3.4.3 列下限）：
+            // taffy 退化（width:0 abspos 表把 cell 塌到 <2px）且 cell 自身指定**非 auto**
+            // 宽（% 宽 spec_px None → css_width_auto false）时，列贡献取 R364b floor 趟
+            //（min-content：软换行机会全取、空白间隔断链）——表 used width 不得低于
+            // min-content（absolute-tables-015：td width:100% + 两 100px inline-block
+            // 空白间隔，normal 趟求和 200 撑表致 span 并排假红；v1 空白恒断链在本路径
+            // 与 floor 趟等价）。css_width_auto cell（width:0px 按 <2 判 auto）维持
+            // normal 趟——v1 退化 auto cell 非显宽子落 95% 臂弃权后走整盒 max-content
+            // 度量，与 normal 趟同域。
+            // kill-switch `ZW_CELL_DEGEN_MINC=0` 回退 normal 趟。
+            let contribution = if css_width_auto || std::env::var("ZW_CELL_DEGEN_MINC").as_deref() == Ok("0") {
+                intrinsic
+            } else {
+                compute_cell_intrinsic_width_impl(cell_box, styles, doc, inline_fonts, true, viv_slot_depth)
+            };
             // R4027/R4028（CSS2 §17.6.2）：collapse 模式列宽是「边框中心间距」语义——
             // auto cell 贡献 = border-box − ½(bl+br)。与 de-stretch 同一 kill-switch
             // （paint 端边框定位未跟进前，半宽列宽单独启用会错位边框带——
@@ -1893,11 +1908,11 @@ fn compute_column_widths_inner(
             // border-box − 整 (bl+br)（content+padding 域），半宽在 Pass 1/2 内与
             // row_local_lines 配对注入（见 R5285 row_local_lines 块）。
             if winner_center_col {
-                (intrinsic - (cell_box.border_left + cell_box.border_right)).max(0.0)
+                (contribution - (cell_box.border_left + cell_box.border_right)).max(0.0)
             } else if is_collapsed_border && std::env::var("ZW_CELL_INTRINSIC_DESTRETCH").as_deref() != Ok("0") {
-                (intrinsic - (cell_box.border_left + cell_box.border_right) / 2.0).max(0.0)
+                (contribution - (cell_box.border_left + cell_box.border_right) / 2.0).max(0.0)
             } else {
-                intrinsic
+                contribution
             }
         } else {
             // 显式 width 单元格。border-collapse 模式下 td 的 width 是 content-box，

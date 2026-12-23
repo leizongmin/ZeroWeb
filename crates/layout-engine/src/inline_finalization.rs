@@ -1192,6 +1192,30 @@ pub(crate) fn build_inline_relpos_shift_map(
 /// R5232：盒 x 由「自身名下 fragments min_x 推导」收紧为 min(自身推导, 子孙内容
 /// 首缘推导)——`owner_ancestors` = [`build_inline_owner_ancestor_map`] 产物；传空
 /// 映射 = 维持自身推导（R5232 前行为，供单测/诊断）。
+/// 刀k529 slice2（CSS2 §9.2.2 atomic inline-level）：盒树构造把 InlineFlex/
+/// InlineGrid/InlineTable 一并标 `is_block_level`（engine.rs 布局容器路由需要），
+/// 但未浮动时它们是行内流参与者（atomic inline-level，与 inline-block 同域）。
+/// R5215 混排门/纯 inline 容器判定的「阻断子」判据须按样式 display 修正，否则含
+/// inline-grid/flex/table 直接子的容器被误判混排而跳过全部行位同步
+///（baseline-alignment-and-overflow ref cell 实证：fake-input-text 滞留 taffy
+/// 块堆叠位，span 独占 strut 行 offsetTop 0）。浮动子不在此列——块化语义
+///（CSS2 §9.5 float blockification）由各调用点的 float 臂自管。
+fn nonfloated_atomic_inline_child(c: &LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) -> bool {
+    matches!(c.float, FloatValue::None)
+        && c.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+            matches!(
+                s.display,
+                DisplayValue::InlineFlex | DisplayValue::InlineGrid | DisplayValue::InlineTable
+            )
+        })
+}
+
+/// R5215 门/纯 inline 容器判定的混排阻断判据：块级流内子（浮动子按 CSS2 §9.5
+/// 块化语义计阻断；未浮动的 atomic inline-level 子按上函数豁免）。
+fn mixing_block_child(c: &LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) -> bool {
+    c.is_block_level && !c.is_absolute && !c.is_fixed && !nonfloated_atomic_inline_child(c, styles)
+}
+
 pub(crate) fn sync_inline_child_boxes_from_ifc_with_ancestors(
     box_node: &mut LayoutBox,
     inline_ctx: &InlineFormattingContext,
@@ -1203,10 +1227,7 @@ pub(crate) fn sync_inline_child_boxes_from_ifc_with_ancestors(
         std::sync::LazyLock::new(|| std::env::var("ZW_INLINE_FRAG_POS").as_deref() != Ok("0"));
     let frag_pos_on = *FRAG_POS_ON;
     let content_area_dormant_on = *CONTENT_AREA_DORMANT_ON;
-    let pure_inline_container = !box_node
-        .children
-        .iter()
-        .any(|c| c.is_block_level && !c.is_absolute && !c.is_fixed);
+    let pure_inline_container = !box_node.children.iter().any(|c| mixing_block_child(c, styles));
 
     struct FragAgg {
         line_y: f32,
@@ -1779,7 +1800,19 @@ fn sync_inline_block_positions_from_ifc(
         if !is_atomic {
             continue;
         }
-        if !matches!(display, Some(DisplayValue::InlineBlock)) {
+        // 刀k529（CSS2 §9.2.2 atomic inline-level；whatwg/html#5065 判例面）：
+        // inline-flex/grid/table 直子与 inline-block 同为原子行内级盒，行位同源
+        // IFC 行盒——不再整函数 bail。bail 保留给缺原子片段（下方 find）与
+        // replaced-inline display:inline 退化臂。
+        if !matches!(
+            display,
+            Some(
+                DisplayValue::InlineBlock
+                    | DisplayValue::InlineFlex
+                    | DisplayValue::InlineGrid
+                    | DisplayValue::InlineTable
+            )
+        ) {
             return false;
         }
         let Some(fragment) = fragments
@@ -4951,10 +4984,15 @@ fn remeasure_text_with_float_exclusions_inner(
             // apply_inline_block_float_avoidance 承担，行盒高/盒同步双双跳过。
             // kill-switch 同 `ZW_R5215_ATOMIC_FLOW=0`。
             let r5215_mixed_container = std::env::var("ZW_R5215_ATOMIC_FLOW").as_deref() != Ok("0")
-                && box_node
-                    .children
-                    .iter()
-                    .any(|c| c.is_block_level && !c.is_absolute && !c.is_fixed && matches!(c.float, FloatValue::None));
+                && box_node.children.iter().any(|c| {
+                    c.is_block_level
+                            && !c.is_absolute
+                            && !c.is_fixed
+                            && matches!(c.float, FloatValue::None)
+                            // 刀k529 slice2：未浮动 atomic inline-level 子是行内参与者，
+                            // 不构成混排阻断（见 nonfloated_atomic_inline_child 文档）。
+                            && !nonfloated_atomic_inline_child(c, styles)
+                });
 
             // 存储 IFC 片段中各文本节点的 font_size，供 paint 系统计算基线偏移
             store_font_sizes_from_ifc(&inline_ctx, box_node, doc, styles);
@@ -6794,10 +6832,7 @@ pub(crate) fn remeasure_inline_only_containers(
         // 堆叠位正确）。fallback 臂**不进 claim 集**——claim 使 step 10 跳过该容器，
         // 而 step 10 以终局容器宽重跑 IFC 定位（6.5 时点容器宽未终定），非 table
         // 容器须维持该纠正；TableCell 由 step 8 定格、step 10 本就跳过，6.5 行位即终态。
-        let pure_inline_container = !box_node
-            .children
-            .iter()
-            .any(|c| c.is_block_level && !c.is_absolute && !c.is_fixed);
+        let pure_inline_container = !box_node.children.iter().any(|c| mixing_block_child(c, styles));
         // r5053：刷新臂同样**限纯 inline 容器**——混排容器的存储 IFC 单一连续行流是
         // 伪行（R5215 语义，与上方注释同域），refresh 自 line_y=0 重排会丢失段前
         // 块级子占据的高度（body>p+inline-block div 实证 div y 34→0），sync 覆写 +

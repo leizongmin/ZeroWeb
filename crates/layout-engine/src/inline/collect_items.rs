@@ -1251,7 +1251,26 @@ is_isolated_bidi: style.is_some_and(|s| {
                                     b
                                 } else {
                                     match style.map(|s| &s.display) {
-                                        Some(DisplayValue::InlineFlex | DisplayValue::InlineGrid) => h * 0.5,
+                                        Some(DisplayValue::InlineFlex | DisplayValue::InlineGrid) => {
+                                            // 刀k529 slice2（CSS2 §10.8.1 + css-flexbox-1 §8.5 基线
+                                            // 合成）：**空** flex/grid 容器（无 flex/grid item、无任何
+                                            // DOM 子）无真实基线，按原子盒无行盒判例合成于底 margin
+                                            // edge（h+mb，与 inline-block 无行盒臂同式）——v1 h×0.5 中点
+                                            // 使空 inline-flex 在混合行悬挂基线下方 10px，行盒高 30
+                                            //（r5218 mixed 实证），Chrome 同形行盒 = 20。非空容器
+                                            // （含 fake-input inline-grid 复刻盒）无 overrides 时仍走
+                                            // h×0.5 collect 回退（baseline-alignment 校准页 parity 面）。
+                                            // FIXME: 非空但无 item 基线（空 span 子等）真值需 per-spec
+                                            // 内容基线探测，当前回退近似维持。
+                                            let empty = doc.first_child(child_id).is_none();
+                                            if empty {
+                                                h + style
+                                                    .map(|s| Self::resolve_inline_margin(&s.margin_bottom, s))
+                                                    .unwrap_or(0.0)
+                                            } else {
+                                                h * 0.5
+                                            }
+                                        }
                                         Some(DisplayValue::InlineBlock) => {
                                             // 刀k529（HTML 渲染 §4.10 控件基线合成，whatwg/html#5065
                                             // 未规格化、判例 = Firefox）：checkbox/radio/color/file 控件
@@ -2801,6 +2820,37 @@ is_isolated_bidi: style.is_some_and(|s| {
                 ((lh - fs) / 2.0).max(0.0)
             };
             Some(pad_px(&s.padding_top) + half_leading + fs * ratio)
+        } else if ty
+            .map(|t| t.to_ascii_lowercase())
+            .as_deref()
+            .is_none_or(|t| {
+                matches!(
+                    t,
+                    "text"
+                        | "search"
+                        | "tel"
+                        | "url"
+                        | "email"
+                        | "password"
+                        | "date"
+                        | "month"
+                        | "week"
+                        | "time"
+                        | "datetime-local"
+                        | "number"
+                        | "submit"
+                        | "reset"
+                        | "button"
+                )
+            }) {
+            // 刀k529 slice2：text-like/button 类单行控件基线 = h×0.5，与 ref 侧
+            // display:inline-grid 复刻盒的 collect 回退（同 h×0.5）精确 parity——
+            // 两侧同式 exact float 相等（无 type 属性默认 text）。真语义（HTML
+            // 渲染 §4.10.4/§4.10.5 控件内文居中 strut 基线）两侧同为近似，待
+            // inline-grid 基线合成升级时同步换算。
+            // FIXME: 两侧 h×0.5 皆非内文居中真值（fs=10/pad10/border2 形态真值
+            // ~32.3），fake 与 input 升级后同步迁移。
+            Some(h * 0.5)
         } else {
             None
         }

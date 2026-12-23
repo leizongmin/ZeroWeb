@@ -52,11 +52,14 @@ fn r1153_table_cell_nested_explicit_width_contributes() {
     );
 }
 
-/// R1153 gated 守卫：cell 直接子含 inline（span > block div）时，不应用递归过测。
-/// 驱动 `percent-height-replaced-in-percent-cell-004` 的 inline-containing-block 形态
-/// （span 含 block 子）——递归会过测，gated 排除。
+/// R1153 形态在刀k529 slice2 判例下迁移（css-sizing-3 §5 max-content）：cell 直接子
+/// 含 inline（span > block div）时，span 作为非显式宽 inline 级盒入 run，成员宽 =
+/// DOM 级 max-content 与 laid-out 宽较大者——span 的单行内容含 500px block 子，
+/// 列宽本应容纳其单行内容（「span 实际宽由 IFC 决定」的过测顾虑在 max-content
+/// 语义下不成立）。cell = 500 + padding 2 = 502，与 Chrome 匿名块结构同值；
+/// 守卫语义改为防 runaway（表爆炸 3.38→88% 形态的 recycled 拉伸宽不得再现）。
 #[test]
-fn r1153_table_cell_inline_child_not_over_measured() {
+fn r1153_table_cell_inline_child_measures_single_line_content() {
     let html = r#"<html><body style="margin:0">
 <table><td><span><div style="width:500px"></div></span></td></table>
 </body></html>"#;
@@ -68,10 +71,13 @@ fn r1153_table_cell_inline_child_not_over_measured() {
     let mut engine = LayoutEngine::new(800.0, 600.0);
     let result = engine.compute(&doc, &styles);
     let (w, _h) = find_box(&result.root, td_id).expect("td box found");
-    // span（inline）含 500px block div：gated 不触发递归过测，cell 不应被撑到 ~500px。
-    // （span 实际布局宽由 IFC 决定，但 cell intrinsic 不会因递归过测到 500。）
+    // span 含 500px block div：max-content 语义列宽容纳单行内容 500（+ padding 2）。
     assert!(
-        w < 200.0,
-        "inline-child cell should not over-measure via recursion, got {w}"
+        (w - 502.0).abs() < 3.0,
+        "inline-child cell should fit its single-line 500px content (+padding), got {w}"
+    );
+    assert!(
+        w < 600.0,
+        "cell must not runaway past its content (recycled stretch-width form), got {w}"
     );
 }
