@@ -4064,6 +4064,11 @@ fn shift_siblings_after_ifc_grow_inner(
     let mut prev_plain = false;
     let mut prev_atomic_inline = false;
     let mut prev_margin_bottom: f32 = 0.0;
+    let mut prev_declared_margin_bottom: f32 = 0.0;
+    // 前序 in-flow 兄弟在本 pass 递归里是否长高。只有长高后才把块级 next 的目标
+    // 从 border 底改回折叠 margin；未长高时保持 0，避免把 clearance 已吸收的
+    // margin 再推开。
+    let mut prev_grew = false;
     // R5330：本盒是否为 column 方向 flex 容器——其 flex-grid item 子的主轴（height）由
     // flex 算法定尺，递归下钻时对这类子传入豁免信号（非 item 子/row 容器不受影响）。
     let self_is_column_flex = box_node.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
@@ -4241,13 +4246,21 @@ fn shift_siblings_after_ifc_grow_inner(
             // R57（M3）：next 为 inline-level（IFC 定位不含块级 margin）时，prev 的
             // margin-bottom 计入重叠目标（canvas 跟在 p 后：p 底 78 + mb 16 → canvas
             // 应在 94 而非 78，2d.reset.render.global_composite_operation oracle A/B）。
-            // block-level next 不加——其 margin_bottom 字段可能是塌穿/泄漏的折叠值
-            //（r1316 clearance containment 的 140px 泄漏 margin），已计入自身位置。
+            // 前序盒 IFC/回填长高后，后续兄弟的旧 y 仍按长高前的 border 底定位。
+            // 块级 next 的 margin 本已计入自身 y；若只把重叠收到 `pb`，长高量会把
+            // 已折叠的兄弟 margin 吃掉（morning article：`pre > code > span` 长高后
+            // 下一段 `p` 的 margin-top 变成 0）。仅当 prev 在本 pass 内长高时，块级
+            // 目标改为声明 margin 的折叠值 max(prev.declared_mb, next.declared_mt)。
+            // 不用 used margin_bottom：r1316 clearance 的泄漏链会把已含入父高的
+            // margin 再加一次。prev 未长高时保持 0，clearance 吸收的 margin 不动。
+            // https://www.w3.org/TR/CSS22/box.html#collapsing-margins
             // 重叠目标统一为 `pb + margin_target`（无论是否重叠都按此目标移位——
             // 独立 else-if 会在首分支已移过时被跳过，margin 丢失）。
             let next_inline_level = !child.is_block_level && !child.is_absolute && !child.is_fixed;
             let margin_target = if next_inline_level {
                 prev_margin_bottom.max(0.0)
+            } else if prev_grew {
+                prev_declared_margin_bottom.max(child.declared_margin_top).max(0.0)
             } else {
                 0.0
             };
@@ -4269,6 +4282,7 @@ fn shift_siblings_after_ifc_grow_inner(
                 }
             }
         }
+        let height_before_grow = child.height;
         shift_siblings_after_ifc_grow_inner(
             child,
             styles,
@@ -4277,10 +4291,12 @@ fn shift_siblings_after_ifc_grow_inner(
             parent_backfill,
         );
         if shift_active {
+            prev_grew = child.height > height_before_grow + 0.5;
             prev_bottom = Some(child.y + child.height);
             prev_plain = is_plain_real_block(child);
             prev_atomic_inline = is_atomic_inline_box(child);
             prev_margin_bottom = child.margin_bottom;
+            prev_declared_margin_bottom = child.declared_margin_bottom;
         }
         // R1743：累计最大 in-flow **block-level** 子盒底边 + 负 margin 检测（递归后子 height
         // 已终态）。仅 block-level 子（CSS §10.6.3 auto-height 块的内容高由 block-level in-flow
