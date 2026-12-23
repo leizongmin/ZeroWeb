@@ -53254,19 +53254,21 @@ return e;
         return false;
       },
       get: function(_t, prop) {
-        var _zwH = this, sel = _zwH._zwSel, handle = _zwH._zwHandle, key = _zwH._zwKey, proxy = _zwH._zwProxy;
         // OPTIMIZATION（bilibili 7M 次属性读中 4.5M 为内部锚定键）：内部键直答，
-        // 免每读 target 槽/memo/adopt/动态标记栈全套 wrapper 开销。
-        if (prop === '__zwHandle') return handle;
-        if (prop === '__zwSelector') return sel;
+        // 免每次先读 handler 的 sel/handle/key/proxy 四槽再走 target 槽/memo/adopt/
+        // 动态标记栈全套 wrapper 开销。
+        if (prop === '__zwHandle') return this._zwHandle;
+        if (prop === '__zwSelector') return this._zwSel;
         if (prop === '__zwIsText' || prop === '__zwChildIndex') return undefined;
         // bilibili 节点类型读 843k 次：值类型与收养坐标无关，wrapper 顶部直答。
         if (prop === 'nodeType') {
-          if (!handle) return 1;
-          return (_shadowHandles[handle] || _fragmentHandles[handle]) ? 11
-            : (_piHandles[handle] ? 7 : (_commentHandles[handle] ? 8
-              : (_textHandles[handle] ? 3 : 1)));
+          var _ntHandle = this._zwHandle;
+          if (!_ntHandle) return 1;
+          return (_shadowHandles[_ntHandle] || _fragmentHandles[_ntHandle]) ? 11
+            : (_piHandles[_ntHandle] ? 7 : (_commentHandles[_ntHandle] ? 8
+              : (_textHandles[_ntHandle] ? 3 : 1)));
         }
+        var _zwH = this, sel = _zwH._zwSel, handle = _zwH._zwHandle, key = _zwH._zwKey, proxy = _zwH._zwProxy;
         // T79（shim 热路径，2026-11-18）：get trap 级 per-proxy **方法 memo**——
         // micro-bench 定谳（run.md §409 / evidence/t79-op079-result.md）：热方法每读
         // 重建闭包+重走全 trap 链（~0.85µs/读；页续体单 DOM op 15-20 次读 = 59µs

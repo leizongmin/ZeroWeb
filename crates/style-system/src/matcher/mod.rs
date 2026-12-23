@@ -1720,25 +1720,26 @@ fn eval_container_cond_one(
     rule_name: &Option<String>,
     ctx: &ContainerContext,
 ) -> bool {
-    // k160（css-contain-3 §container size queries）：unknown 污染语义——条件树
-    // 任意位置出现 unknown（general-enclosed/未知特性/轴未受支持/值不可解析）
-    // 即整查询 unknown → 不匹配；`or` 链含 unknown 亦整体不应用（`((width) or
-    // (unknown))` ≠ true），`not` 包裹不解救（`not unknown` 仍不匹配）。
-    // 既有 Unknown/And/Not 臂 false 传播天然兼容本守卫；Or 短路（false or
-    // true = true）是唯一泄漏面，由整树守卫封堵。driving:
-    // query-evaluation.html unknown×or 四键（((unknown) or (width) or
-    // (width)) 等，上游期望 false）＋k160 修订 unsupported-axis 5 键
-    //（尺寸叶 ctx 级 unknown 经 [`size_cond_unknown`] 入本守卫）。
+    // OPTIMIZATION：unknown 污染守卫只对整棵树做一次；And/Or/Named 递归子节点
+    // 已由根守卫覆盖（整树无 unknown 才进入 eval_node），避免每层重复遍历条件树。
     if cond_has_unknown(condition, ctx) {
         return false;
     }
+    eval_container_cond_node(condition, rule_name, ctx)
+}
+
+fn eval_container_cond_node(
+    condition: &zero_css_parser::ast::ContainerCondition,
+    rule_name: &Option<String>,
+    ctx: &ContainerContext,
+) -> bool {
     // k160 修订（css-conditional-5 §container-queries）：带段名条件——段名覆盖
     // rule_name 递归（style() 域按段名查链上具名容器；comma-separated-invalidation
     // `--container style(--container: yes)` 第二段此前按 rule_name=None 走
     // nearest-custom 通道错配容器）。其余维度（unknown/段内组合）由递归重入
     // 入口守卫/各臂承载。
     if let zero_css_parser::ast::ContainerCondition::Named(seg_name, inner) = condition {
-        return eval_container_cond_one(inner, &Some(seg_name.clone()), ctx);
+        return eval_container_cond_node(inner, &Some(seg_name.clone()), ctx);
     }
     {
         // css-contain-3 §container queries：`not (...)` 前缀否定——解包计数取反
@@ -1842,7 +1843,7 @@ fn eval_container_cond_one(
         // and；unknown 半按既有惯例 false 传播（1205 区同语义）；not 包裹形
         // 经 negated_outer 尾取反（`not (a and b)` ＝ 两半 and 后取反）。
         if let zero_css_parser::ast::ContainerCondition::And(l, r) = condition {
-            let both = eval_container_cond_one(l, rule_name, ctx) && eval_container_cond_one(r, rule_name, ctx);
+            let both = eval_container_cond_node(l, rule_name, ctx) && eval_container_cond_node(r, rule_name, ctx);
             return both != negated_outer;
         }
 
@@ -1850,7 +1851,7 @@ fn eval_container_cond_one(
         // 入口污染守卫整体 false（见 cond_has_unknown）；not 包裹形经
         // negated_outer 尾取反。
         if let zero_css_parser::ast::ContainerCondition::Or(l, r) = condition {
-            let any = eval_container_cond_one(l, rule_name, ctx) || eval_container_cond_one(r, rule_name, ctx);
+            let any = eval_container_cond_node(l, rule_name, ctx) || eval_container_cond_node(r, rule_name, ctx);
             return any != negated_outer;
         }
 
