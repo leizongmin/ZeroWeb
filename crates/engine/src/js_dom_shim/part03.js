@@ -24630,9 +24630,18 @@
           // 其尾；owner 解析移至 drain 时（外层 op 尾终态，单 op 语义等价），
           // 升级尾重入仍由 seen 门在 drain 时吸收。
           if (!_ceAO) {
-            _ceRQEnqueue(key, node, (function (_n) {
-              return function () { try { _zwCeFormAssocNotify117(_n); } catch (_e522ci) {} };
-            })(node));
+            // 刀k522 r2：FACE 适用门（enqueue 前置）——#760「回调存在性检查先于
+            // 调度」同款不变量（HTML #enqueue-a-custom-element-callback-reaction）：
+            // 非 form-associated 元素不入队不注册键，否则嵌套 op 尾排空把键连坐
+            // 进调度列表，outer op pending lifecycle job 被提前派发
+            //（enqueue-custom-element-callback-reactions-inside-another-callback
+            // T4/T6 形实证）；适用元素保持队列化（callback-order 治愈序不变）。
+            var _g522fa = _zwCeResolveEntry117(node);
+            if (_g522fa && _g522fa.formAssociated) {
+              _ceRQEnqueue(key, node, (function (_n) {
+                return function () { try { _zwCeFormAssocNotify117(_n); } catch (_e522ci) {} };
+              })(node));
+            }
           }
           // 刀k223：连接面 disabled 首观察/移入 disabled fieldset → true（重入 seen 门吸收）。
           if (!_ceAO) { try { _zwCeFormDisabledNotify117(node); } catch (_e223cn) {} }
@@ -24672,9 +24681,14 @@
           // 元素 FIFO 即排其后（callback-order remove 形实证 disconnected 恒
           // formAssociated(null) 前置）；cut 语境闭包快照（cut=node 字面量与
           // drain 时树态无关，摘后仿真恒 null 臂）。
-          _ceRQEnqueue(key, node, (function (_n) {
-            return function () { try { _zwCeFormAssocNotify117(_n, _n); } catch (_e522cd) {} };
-          })(node));
+          // 刀k522 r2：FACE 适用门（同插入臂——#760 前提门；非 FACE 元素不入队
+          // 不注册键，T2 形嵌套 remove 嵌套排空连坐 pending connected 实证）。
+          var _g522fd = _zwCeResolveEntry117(node);
+          if (_g522fd && _g522fd.formAssociated) {
+            _ceRQEnqueue(key, node, (function (_n) {
+              return function () { try { _zwCeFormAssocNotify117(_n, _n); } catch (_e522cd) {} };
+            })(node));
+          }
         }
         // 刀k223：插入面 disabled 重观察（root 粒度）——connected 臂只覆盖
         // connected 树插入；detached 树内 append 进 disabled fieldset 链
