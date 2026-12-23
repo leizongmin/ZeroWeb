@@ -3486,10 +3486,40 @@
               var names = (typeof __zw_attr_names_handle === 'function' ? __zw_attr_names_handle(handle) : '');
               var attrStr = '';
               var _k48HasIsAttr = false;
+              // 刀 k38412 续：handle 域 style 属性序列化投影——CSSOM 写落 style
+              // 存储（journal），attr 层可缺席；序列化取 latest-wins 读投影
+              //（journal replay）并折简写（cssom-1 §serialize a CSS declaration
+              // block，与 cssText/outerHTML plain 臂同一规范形——border-shorthands/
+              // border-style-length 判官形 'border-top: 1px solid …;'）。投影空且
+              // attr 层亦缺席 → 不发射（零漂移）；折叠未命中回落投影原文。
+              var _k48StyleSer = '';
+              var _k48StyleSeen = false;
+              try {
+                if (typeof __zw_get_style_lw_handle === 'function') {
+                  var _k48StyleRaw = String(__zw_get_style_lw_handle(handle) || '');
+                  if (_k48StyleRaw) {
+                    _k48StyleSer = _k48StyleRaw;
+                    if (typeof _zwCssTextParseFold === 'function') {
+                      try {
+                        var _k48Fold = _zwCssTextParseFold(_k48StyleRaw);
+                        if (_k48Fold) _k48StyleSer = _zwSerializeDecls(_k48Fold);
+                      } catch (_eK48Fold) { /* 折叠失败投影原文 */ }
+                    }
+                  }
+                }
+              } catch (_eK48Style) { _k48StyleSer = ''; }
               if (names) {
                 names.split('|').filter(Boolean).forEach(function(n) {
                   if (n === 'is') _k48HasIsAttr = true;
-                  var v = typeof __zw_get_attr_handle === 'function' ? __zw_get_attr_handle(handle, n) : '';
+                  // 刀 k38412 续：style 属性取 lw 投影折叠形（见 _k48StyleSer 注）。
+                  var v;
+                  if (n === 'style') {
+                    _k48StyleSeen = true;
+                    if (!_k48StyleSer) return; // 投影空且 attr 无值 → 不发射空 style
+                    v = _k48StyleSer;
+                  } else {
+                    v = typeof __zw_get_attr_handle === 'function' ? __zw_get_attr_handle(handle, n) : '';
+                  }
                   // R123：对齐 Rust escape_html 全集（& " < > U+00A0）——sel 路径（__zw_get_outer_html
                   // Rust 序列化）已转 < >，handle 路径旧只转 & " 双路径分歧；WPT PI-attributes
                   // check-attribute-value 簇要求 element.outerHTML 提取值与 PI data（同款转义）相等。
@@ -3500,6 +3530,13 @@
                     .replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/ /g, '&nbsp;');
                   attrStr += ' ' + n + '="' + esc + '"';
                 });
+              }
+              // 刀 k38412 续：style 存储有声明而 attr 层缺席（CSSOM 写未 apply）
+              // → 补发射折叠形（Chromium style 属性单值）。
+              if (!_k48StyleSeen && _k48StyleSer) {
+                attrStr += ' style="' + String(_k48StyleSer)
+                  .replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+                  .replace(/</g, '&lt;').replace(/>/g, '&gt;') + '"';
               }
               // 刀㊽（sanitizer-api，2026-11-28）：is 值再物化（handle 域序列化面）——
               // spec：is 属性不驻 DOM（hasAttribute/getAttribute 面 false/null）但创建

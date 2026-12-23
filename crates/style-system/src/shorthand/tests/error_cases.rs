@@ -471,6 +471,35 @@ fn test_negative_width_invalidates_border_shorthand() {
 }
 
 #[test]
+/// css-borders-4 <line-width> hairline 关键字（border-width-hairline.html
+/// test_valid_value 判官形）：border/border-width 简写受理；hairline 与长度
+/// 同槽判重（两 width 组件整声明非法）。
+/// https://drafts.csswg.org/css-borders-4/#valdef-line-width-hairline
+fn test_hairline_width_keyword() {
+    // border 全写：hairline 归 width 槽（缺省分量落初值）。
+    let full = expand_one("border", "hairline dotted green", false, (0, 0, 1));
+    assert_eq!(full.len(), 12);
+    assert_eq!(full[0].1, "hairline"); // top-width
+    assert_eq!(full[1].1, "dotted"); // top-style
+    assert_eq!(full[2].1, "green"); // top-color
+
+    // border-width 轴 rect：混合长度与 hairline。
+    let rect = expand_one("border-width", "5px hairline", false, (0, 0, 1));
+    assert_eq!(rect.len(), 4);
+    assert_eq!(rect[0].1, "5px");
+    assert_eq!(rect[1].1, "hairline");
+
+    // 单值 rect：四边全 hairline。
+    let one = expand_one("border-width", "hairline", false, (0, 0, 1));
+    assert_eq!(one.len(), 4);
+    assert!(one.iter().all(|(_, v, _, _)| v == "hairline"));
+
+    // 重复 width 组件（hairline + 长度）整声明非法。
+    let dup = expand_one("border", "hairline 1px solid", false, (0, 0, 1));
+    assert!(dup.is_empty(), "重复 width 组件须整声明非法，实际 {dup:?}");
+}
+
+#[test]
 /// border 仅 width
 fn test_border_width_only() {
     let result = expand_one("border", "2px", false, (0, 0, 1));

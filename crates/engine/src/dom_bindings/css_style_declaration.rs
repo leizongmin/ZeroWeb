@@ -720,6 +720,13 @@ pub(crate) fn gap_rule_shorthand_expand_json(prop: &str, value: &str) -> String 
     if prop.eq_ignore_ascii_case("background") {
         return super::background_cssom::background_shorthand_expand_json(value);
     }
+    // 刀 k38412：border 家族共用本站（css-backgrounds-3 §border-shorthands——
+    // transition/mask 臂同型；家族判定/展开/自清兜底见分派函数域块，展开/
+    // 读重组单源 [`super::border_cssom`]。`border` 全写另发 border-image 五槽
+    // 初值复位对，单边简写不复位——style.length 非关联长手记账判官形）。
+    if let Some(json) = super::border_cssom::border_family_expand_json(prop, value) {
+        return json;
+    }
     // 刀 TS：transition 家族共用本站（shim T50 写面 miss 兜底链任意名直达，
     // 本站内分派——font 臂回调内分派先例同型，免共享文件 callbacks.rs 编辑）。
     if prop.eq_ignore_ascii_case("transition") {

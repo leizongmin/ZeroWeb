@@ -21,6 +21,8 @@ pub(crate) mod anchor_props;
 // background 批次（wptfyi-css k38400）：`__zw_style_shorthand_expand`/
 // `__zw_style_shorthand_reconstruct` 分派臂同源复用——crate 内可见即可。
 pub(crate) mod background_cssom;
+// border 批次（wptfyi-css k38412 F-A）：border 家族简写展开/读重组单源。
+pub(crate) mod border_cssom;
 pub(crate) mod css_style_declaration;
 mod custom_elements;
 mod dataset;

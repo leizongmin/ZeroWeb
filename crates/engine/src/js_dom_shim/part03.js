@@ -35024,7 +35024,20 @@
     var _r174EmptyNs = false;
     try { _r174EmptyNs = !node.namespaceURI; } catch (_e174n) {}
     if (_r174EmptyNs) attrStr += ' data-zw-empty-ns=""';
-    for (var i = 0; i < node.attributes.length; i++) attrStr += ' ' + node.attributes[i].name + '="' + _zwMEscapeAttr(node.attributes[i].value) + '"';
+    for (var i = 0; i < node.attributes.length; i++) {
+      var _msAN = node.attributes[i].name, _msAV = node.attributes[i].value;
+      // 刀 k38412 续：style 属性序列化折简写（cssom-1 §serialize a CSS
+      // declaration block——outerHTML 的 style 属性值与 cssText 同一规范形，
+      // border-shorthands/border-style-length 判官形 'border: 1px solid red;'
+      //）。折叠未命中/回调缺席回落原文（零漂移）。
+      if (_msAN === 'style' && typeof _zwCssTextParseFold === 'function') {
+        try {
+          var _msFold = _zwCssTextParseFold(_msAV);
+          if (_msFold) _msAV = _zwSerializeDecls(_msFold);
+        } catch (_eStyleFold) { /* 折叠失败原文透传 */ }
+      }
+      attrStr += ' ' + _msAN + '="' + _zwMEscapeAttr(_msAV) + '"';
+    }
     if (_ZW_VOID_TAGS[tag]) return '<' + tag + attrStr + '>';
     var inner = '';
     // k298 修正：TEMPLATE contents 驻 `_zwTplContentKids` 槽（childNodes 空——part03
@@ -38867,12 +38880,32 @@
   // 家族名生效——'grid: …; grid-template-rows: 20px' 混写形 longhand 落位、
   // 域外重复声明 echo 语义不变。at 声明（@apply）与 `--` 自定义属性不参与。
   function _zwCssTextParseExpand(text) {
+    // 刀 k38412 续：cssText 块内 pending-substitution 丢弃（css-variables-1 §3
+    // ——块内后位家族员写清前位 var() 家族简写声明，与 setProperty 逐声明
+    // 语义同形；border 家族域。style-border-shorthand-var 判官形：
+    // 'border: var(...); border-width: …' → pending border 声明被清）。
+    // https://drafts.csswg.org/css-variables-1/#pending-substitution-values
+    var _zwBfShorthand = function (nm) {
+      return nm === 'border' || /^border-(width|style|color|top|right|bottom|left|image)$/.test(nm);
+    };
     var decls = _parseDeclarations(String(text == null ? '' : text));
     var out = [];
     var famNames = {};
     for (var i = 0; i < decls.length; i++) {
       var d = decls[i];
       if (d.at || !d.name || d.name.charAt(0) === '-') { out.push(d); continue; }
+      var dLow = d.name.toLowerCase();
+      if (_zwBfShorthand(dLow) || /^border-(top|right|bottom|left)-(width|style|color)$/.test(dLow)
+          || /^border-image-(source|slice|width|outset|repeat)$/.test(dLow)) {
+        var keptP = [];
+        for (var pj = 0; pj < out.length; pj++) {
+          var po = out[pj];
+          if (!po.at && po.name && _zwBfShorthand(po.name.toLowerCase())
+              && /var\s*\(/i.test(po.value) && po.name.toLowerCase() !== dLow) continue;
+          keptP.push(po);
+        }
+        out = keptP;
+      }
       var pri = _styleValueAndPriority(d.value);
       var core = pri.value;
       var expanded = null;
@@ -39089,8 +39122,29 @@
     }
     var sn = groups.n, si = groups.i, k;
     for (k in si) delete sn[k];
+    // 刀 k38412 续：border-image-* 五长手复位对吸收候选（css-backgrounds-3
+    // §border-image 全写复位语义——写臂展开落五长手非 `border-image` 简写名，
+    // 槽位模型不收 → 此前读面折叠认不出、cssText 残五复位声明）。吸收门：
+    // 五槽全在列＋全初值（none/100%/1/0/stretch）＋全 non-important；任一
+    // 偏差不吸收（逐声明透传零丢失，ord 覆盖序保真）。
+    var IMG5 = ['border-image-source', 'border-image-slice', 'border-image-width', 'border-image-outset', 'border-image-repeat'];
+    var IMG5_INIT = ['none', '100%', '1', '0', 'stretch'];
+    var img5Absorb = false;
+    if (foldable['border']) {
+      var img5Seen = {}, img5Imp = 0;
+      for (i = 0; i < decls.length; i++) {
+        d = decls[i];
+        if (d.at || !d.name) continue;
+        n = d.name.toLowerCase();
+        var i5 = IMG5.indexOf(n);
+        if (i5 < 0) continue;
+        if (/!\s*important\s*$/i.test(d.value)) { img5Imp++; continue; }
+        img5Seen[n] = String(d.value).replace(/!\s*important\s*$/i, '').trim().toLowerCase() === IMG5_INIT[i5];
+      }
+      img5Absorb = img5Imp === 0 && IMG5.every(function (nm5) { return img5Seen[nm5] === true; });
+    }
     // 组内家族折叠表示（返回 {decls: [...], firstOrd: 最小槽序}）
-    function famRepr(fam, g) {
+    function famRepr(fam, g, isImp) {
       var keys = [], kn;
       for (kn in g) keys.push(kn);
       if (!keys.length) return { decls: [], firstOrd: 0 };
@@ -39164,6 +39218,11 @@
         cv.push(g[ck] ? g[ck].value : null);
       }
       var img = g['border-image'] ? g['border-image'].value : null;
+      // 刀 k38412 续：border-image-* 五长手复位对吸收（css-backgrounds-3
+      // §border 全写复位语义——写臂展开落五长手非 `border-image` 简写名，
+      // 槽位模型不收、此前折臂认不出 → cssText 残五复位声明）。important
+      // 组不吸收 non-important 复位（不跨组升权）。
+      var imgReset = img === 'none' || (!isImp && img5Absorb);
       var uniform = false, uVal = null;
       if (full) {
         uniform = true;
@@ -39171,11 +39230,12 @@
           if (wv[q2] !== wv[0] || sv[q2] !== sv[0] || cv[q2] !== cv[0]) { uniform = false; break; }
         }
       }
-      if (full && uniform && img === 'none') {
-        // image 'none'（border reset 语义）吸收进 border 简写，不单列
+      if (full && uniform && imgReset) {
+        // image 'none'（border reset 语义，简写名或五长手复位形）吸收进
+        // border 简写，不单列
         uVal = _zwPhysJoinWsc(wv[0], sv[0], cv[0]);
         var bd = [{ name: 'border', value: uVal }];
-        return { decls: bd, firstOrd: Math.min.apply(null, keys.map(function (kn2) { return g[kn2].ord; })) };
+        return { decls: bd, firstOrd: Math.min.apply(null, keys.map(function (kn2) { return g[kn2].ord; })), dropImg5: !isImp && img5Absorb && img === null };
       }
       if (full) {
         var bdecls = [
@@ -39184,36 +39244,69 @@
           { name: 'border-color', value: _zwPhysCollapse(cv) }
         ];
         if (img !== null) bdecls.push({ name: 'border-image', value: img });
-        return { decls: bdecls, firstOrd: Math.min.apply(null, keys.map(function (kn3) { return g[kn3].ord; })) };
+        else if (imgReset) bdecls.push({ name: 'border-image', value: 'none' });
+        return { decls: bdecls, firstOrd: Math.min.apply(null, keys.map(function (kn3) { return g[kn3].ord; })), dropImg5: !isImp && img5Absorb && img === null };
       }
-      // ③ 侧不完整：完整侧折叠＋残留槽逐槽
+      // ③ 侧不完整：轴全 4 槽折 `border-<axis>` 形（shorthand-values
+      // 'border-width: 1px;' Chromium 钉形）→ 完整侧折 `border-<side>` 形
+      // → 残留槽逐槽透传（T6 钉形）。
       var pd = [];
       var firstO = null;
+      var usedSlot = {};
+      var axes = ['width', 'style', 'color'];
+      for (var ax = 0; ax < 3; ax++) {
+        var axVals = [], axFull = true;
+        for (q2 = 0; q2 < 4; q2++) {
+          var aq = g['border-' + sides[q2] + '-' + axes[ax]];
+          if (!aq) { axFull = false; break; }
+          axVals.push(aq.value);
+        }
+        if (axFull) {
+          for (q2 = 0; q2 < 4; q2++) {
+            usedSlot['border-' + sides[q2] + '-' + axes[ax]] = true;
+            var aq2 = g['border-' + sides[q2] + '-' + axes[ax]];
+            if (firstO === null || aq2.ord < firstO) firstO = aq2.ord;
+          }
+          pd.push({ name: 'border-' + axes[ax], value: _zwPhysCollapse(axVals) });
+        }
+      }
       for (q2 = 0; q2 < 4; q2++) {
         var sd2 = sides[q2];
-        var wq = g['border-' + sd2 + '-width'], sq = g['border-' + sd2 + '-style'], cq = g['border-' + sd2 + '-color'];
+        var wq = usedSlot['border-' + sd2 + '-width'] ? null : g['border-' + sd2 + '-width'];
+        var sq = usedSlot['border-' + sd2 + '-style'] ? null : g['border-' + sd2 + '-style'];
+        var cq = usedSlot['border-' + sd2 + '-color'] ? null : g['border-' + sd2 + '-color'];
         if (wq && sq && cq) {
           pd.push({ name: 'border-' + sd2, value: _zwPhysJoinWsc(wq.value, sq.value, cq.value) });
-          if (firstO === null) firstO = Math.min(wq.ord, sq.ord, cq.ord);
-        } else {
-          ['width', 'style', 'color'].forEach(function (part2) {
-            var sl3 = g['border-' + sd2 + '-' + part2];
-            if (sl3) {
-              pd.push({ name: 'border-' + sd2 + '-' + part2, value: sl3.value });
-              if (firstO === null) firstO = sl3.ord;
-            }
-          });
+          usedSlot['border-' + sd2 + '-width'] = true;
+          usedSlot['border-' + sd2 + '-style'] = true;
+          usedSlot['border-' + sd2 + '-color'] = true;
+          var mO = Math.min(wq.ord, sq.ord, cq.ord);
+          if (firstO === null || mO < firstO) firstO = mO;
+        }
+      }
+      for (q2 = 0; q2 < 4; q2++) {
+        var sd3 = sides[q2];
+        for (var ax3 = 0; ax3 < 3; ax3++) {
+          var key3 = 'border-' + sd3 + '-' + axes[ax3];
+          if (usedSlot[key3]) continue;
+          var sl3 = g[key3];
+          if (sl3) {
+            pd.push({ name: key3, value: sl3.value });
+            if (firstO === null || sl3.ord < firstO) firstO = sl3.ord;
+          }
         }
       }
       if (img !== null) {
         pd.push({ name: 'border-image', value: img });
         if (firstO === null) firstO = g['border-image'].ord;
+      } else if (imgReset) {
+        pd.push({ name: 'border-image', value: 'none' });
       }
-      return pd.length ? { decls: pd, firstOrd: firstO } : null;
+      return pd.length ? { decls: pd, firstOrd: firstO, dropImg5: !isImp && img5Absorb && img === null } : null;
     }
     var reprs = {}, haveRepr = false;
     for (fam in foldable) {
-      var rn = famRepr(fam, sn), ri = famRepr(fam, si);
+      var rn = famRepr(fam, sn, false), ri = famRepr(fam, si, true);
       if (rn === null || ri === null) return null;
       reprs[fam] = { n: rn, i: ri };
       if (rn.decls.length || ri.decls.length) haveRepr = true;
@@ -39221,6 +39314,10 @@
     if (!haveRepr) return null;
     // 装配：原文顺序——折叠家族在组内首槽位落折叠声明（家族声明全吸收）；
     // 非家族/未折叠声明原位透传（值含 priority 原样）；i 组表示尾随（T6）。
+    // 刀 k38412 续：border 臂吸收形下五 border-image-* 复位长手一并弃
+    // （img5Absorb 门已在入口保证全初值全 non-important，简写 none 状态
+    // 已由折叠表示承载）。
+    var borderDrop5 = !!(reprs['border'] && reprs['border'].n && reprs['border'].n.dropImg5);
     var out = [], absorbed = {}, fi;
     for (i = 0; i < decls.length; i++) {
       d = decls[i];
@@ -39231,6 +39328,7 @@
         continue;
       }
       if (!d.at && d.name && foldable[_zwPhysFamilyOf(d.name.toLowerCase())]) continue;
+      if (borderDrop5 && !d.at && d.name && IMG5.indexOf(d.name.toLowerCase()) >= 0) continue;
       out.push(d);
     }
     for (fi = 0; fi < famOrder.length; fi++) {
@@ -39390,7 +39488,44 @@
           && typeof globalThis.__zw_style_shorthand_reconstruct === 'function') {
         return String(globalThis.__zw_style_shorthand_reconstruct(readRaw(), 'background'));
       }
+      // 刀 k38412：border 家族简写读旁路（css-backgrounds-3 §border-shorthands
+      // serialization + cssom-1 shorthand serialization）——同 background 臂：
+      // 宿主回调整体裁决（组件四槽折叠 + 初值分量省略 + css-wide/var 裁决 +
+      // 非法残形空值语义），空串按 spec 空值语义直返。border-image*/radius/
+      // collapse 等邻名不匹配（raw 回显零漂移）。quickjs 腿回调恒空串（v8
+      // 门控惯例，background 臂同口径）。
+      var _bdN = _styleDeclName(name);
+      // 刀 k38412 续：border-image 名入读旁路——五 border-image-* 长手全初值
+      // → 'none'（css-backgrounds-3 §border-image serialization，border-style-
+      // length/border-shorthands 判官形）；宿主臂空串＝本名声明/部分态 raw
+      // echo 域契约（border_cssom「JS 回退 raw echo」），旁路仅收非空结果、
+      // 空串落通用 raw echo 路径（border-image-valid 全值域判官形）。
+      var _bdFam = (/^border(-(width|style|color))?$/.test(_bdN) || /^border-(top|right|bottom|left)$/.test(_bdN)
+          || _bdN === 'border-image')
+          && typeof globalThis.__zw_style_shorthand_reconstruct === 'function';
+      if (_bdFam) {
+        var _biR = String(globalThis.__zw_style_shorthand_reconstruct(readRaw(), _bdN));
+        // 刀 k38412 续（hairline 回归修）：旁路全家族空串→通用 raw echo 路径——
+        // reconstruct 槽值集外 token（border-width-hairline 'hairline' 判官形：
+        // base2 base 稳定 P/face 双 bin 稳定 F）与非复位形部分态不得吞读面；
+        // quickjs 腿回调恒空串亦靠此回退保 base 语义。
+        if (_biR) return _biR;
+      }
       var v = readDeclValue(name);
+      // 刀 k38412 收敛修（仲裁定谳，CLAIM-extension 23:0x）：reconstruct 空值
+      // 语义直返门——本名残形 shorthand-invalid（展开失败走通用 raw 存储的
+      // 'auto'/'-1px' 形）与边间不均不可串化态不得经通用 raw echo 显给 getter，
+      // 回退仅保 CSS-wide 单关键字与 var() pending 两形（css-cascade-5 回显契约
+      // ＋ pending-substitution token 流；关键词集与宿主 border_cssom
+      // CSS_WIDE_KEYWORDS 六成员单源同形）。Chromium parse 期弃声明 getter 空
+      // 值同形；border-width-invalid `'-1px' should not set` 判官 13 键 driving。
+      // 旗标以 reconstruct 回调注册为前提，未注册宿主零漂移。
+      // https://drafts.csswg.org/cssom-1/#serialize-a-css-declaration-block
+      if (_bdFam && v != null) {
+        var _bdG = _styleValueAndPriority(v).value;
+        if (!/^(initial|inherit|unset|revert|revert-layer|default)$/i.test(_bdG.trim())
+            && _bdG.indexOf('var(') < 0) return '';
+      }
       if (v != null) {
         var _rpV = _styleValueAndPriority(v).value;
         // 刀 NUM-SER 读臂（cssom-1 §serializing CSS values）——IDL getter/
@@ -39461,6 +39596,35 @@
       // https://www.w3.org/TR/cssom-1/#the-cssstyledeclaration-interface
       // https://www.w3.org/TR/css-style-attr/#parsing
       var v = String(value == null ? '' : value).trim();
+      // 刀 k38412 续：pending-substitution 简写声明丢弃（css-variables-1 §3
+      // 组件写清 pending 简写；cssom §set property——border 家族域：存储域中
+      // 值含 var() 的家族简写声明不可代入分解、槽位模型无法承载 → 写任一家
+      // 族员时整体丢弃。style-border-shorthand-var/border-shorthand-keyword
+      // 三引擎判官形：border var 回显 → borderWidth 组件写清掉 pending
+      // border；borderBottom var → borderColor 组件写清掉 pending
+      // border-bottom（getter 空串）。非 var 简写（css-wide raw 形）槽位模型
+      // 已承载（覆盖门混合关键字空串语义），不丢弃；remove 空值写非组件写
+      // 不触发。
+      // https://drafts.csswg.org/css-variables-1/#pending-substitution-values
+      var pendDrop = null;
+      var wantLower = want.toLowerCase();
+      if (v !== '' && !custom
+          && (wantLower === 'border' || /^border-(width|style|color|top|right|bottom|left|image)$/.test(wantLower)
+              || /^border-(top|right|bottom|left)-(width|style|color)$/.test(wantLower)
+              || /^border-image-(source|slice|width|outset|repeat)$/.test(wantLower))) {
+        var pSegs = readRaw().split(';');
+        for (var pi = 0; pi < pSegs.length; pi++) {
+          var pColon = pSegs[pi].indexOf(':');
+          if (pColon < 0) continue;
+          var pName = pSegs[pi].slice(0, pColon).trim().toLowerCase();
+          var pVal = pSegs[pi].slice(pColon + 1).trim();
+          if (pName === wantLower || !/var\s*\(/i.test(pVal)) continue;
+          if (pName === 'border' || /^border-(width|style|color|top|right|bottom|left|image)$/.test(pName)) {
+            if (!pendDrop) pendDrop = {};
+            pendDrop[pName] = true;
+          }
+        }
+      }
       if (v !== '' && !custom) {
         var pri = _styleValueAndPriority(v);
         var core = _zwNormalizeDeclValue(pri.value, want);
@@ -39502,6 +39666,8 @@
                 if (gColon < 0) { if (gSeg.trim()) gOut.push(gSeg.trim() + ';'); continue; }
                 var gName = gSeg.slice(0, gColon).trim().toLowerCase();
                 if (gName && (gName in gDrop)) continue;
+                // 刀 k38412 续：var-pending 家族简写声明一并丢弃
+                if (pendDrop && gName && (gName in pendDrop)) continue;
                 gOut.push(gSeg.trim() + ';');
               }
               for (var gi2 = 0; gi2 < gDecls.length; gi2++) {
@@ -39545,6 +39711,8 @@
             if (gFamDrop[gfi][0] === gDl) { keep = false; break; }
           }
         }
+        // 刀 k38412 续：var-pending 家族简写声明一并丢弃
+        if (keep && pendDrop && !custom && (dname.toLowerCase() in pendDrop)) keep = false;
         if (keep) out.push(decl.trim() + ';');
       }
       // T52：值参 trim 后回拼（IDL set trap 此前原文透传落库两侧空白，与 setProperty
@@ -52024,6 +52192,24 @@ return e;
           && typeof globalThis.__zw_style_shorthand_reconstruct === 'function') {
         return String(globalThis.__zw_style_shorthand_reconstruct(readRaw(), 'background'));
       }
+      // 刀 k38412：border 家族简写读旁路（css-backgrounds-3 §border-shorthands
+      // serialization）——同 _zwMStyleProxy 面 background 臂：宿主回调整体裁决
+      //（组件四槽折叠 + 初值分量省略 + css-wide/var 裁决 + 非法残形空值语义），
+      // 空串按 spec 空值语义直返。border-image*/radius/collapse 等邻名不匹配
+      //（raw 回显零漂移）。quickjs 腿回调恒空串（惯例同上）。
+      var _bdN2 = _styleDeclName(name);
+      // 刀 k38412 续：border-image 名入读旁路（同 M-proxy 面 border 臂——五长
+      // 手全初值 → 'none'；宿主臂空串＝raw echo 域契约，旁路仅收非空结果、
+      // 空串落通用 raw echo 路径）。
+      var _bdFam2 = (/^border(-(width|style|color))?$/.test(_bdN2) || /^border-(top|right|bottom|left)$/.test(_bdN2)
+          || _bdN2 === 'border-image')
+          && typeof globalThis.__zw_style_shorthand_reconstruct === 'function';
+      if (_bdFam2) {
+        var _biR2 = String(globalThis.__zw_style_shorthand_reconstruct(readRaw(), _bdN2));
+        // 刀 k38412 续（hairline 回归修）：同 M-proxy 面——空串落通用 raw echo
+        // 路径，槽值集外 token 与部分态不吞读面（quickjs 腿同靠此回退）。
+        if (_biR2) return _biR2;
+      }
       if (_styleDeclName(name) === 'position-try') {
         var tO = readLonghand('position-try-order');
         var tF = readLonghand('position-try-fallbacks');
@@ -52034,7 +52220,19 @@ return e;
         );
       }
       var lv = readLonghand(name);
-      if (lv) return lv;
+      if (lv) {
+        // 刀 k38412 收敛修：reconstruct 空值语义直返门（M-proxy 面 border 臂
+        // 同款——残形 shorthand-invalid 与不可串化态按 spec getter 空值直返，
+        // 回退仅保 CSS-wide 单关键字/var() 两形；关键词集与宿主
+        // CSS_WIDE_KEYWORDS 六成员单源同形；未注册宿主零漂移）。
+        // https://drafts.csswg.org/cssom-1/#serialize-a-css-declaration-block
+        if (_bdFam2) {
+          var _bdG2 = _styleValueAndPriority(lv).value;
+          if (!/^(initial|inherit|unset|revert|revert-layer|default)$/i.test(_bdG2.trim())
+              && _bdG2.indexOf('var(') < 0) return '';
+        }
+        return lv;
+      }
       // wptfyi-css css-gaps 刀 D inline 站：gap-rule/inset 简写读重组——直接声明
       // miss 时宿主回调从名单 longhand 重组 specified 串（canonical `10px 20px /
       // 10px 20px` 全形 / 全等塌缩单值 / 双轴等值模型，bidirectional-shorthands
@@ -52221,6 +52419,41 @@ return e;
         // https://drafts.csswg.org/cssom-1/#the-cssstyledeclaration-interface
         if (!_zwSetPropSkipValidate && core !== '' && typeof __zw_validate_decl_value === 'function'
             && __zw_validate_decl_value(prop, core) === 'false') return;
+        // 刀 k38412 续：pending-substitution 简写声明丢弃（同 M-proxy 面
+        // writeDecl——css-variables-1 §3 组件写清 pending 简写；border 家族域。
+        // 宿主存储域逐名空值清除（R3211 remove 语义）。style-border-shorthand-
+        // var/border-shorthand-keyword 三引擎判官形：borderBottom var →
+        // borderColor 组件写清掉 pending border-bottom（getter 空串）；border
+        // var → borderWidth 组件写清掉 pending border）。非 var 简写槽位模型
+        // 已承载（css-wide 混合空串语义），不丢弃；remove 空值写不触发。
+        // https://drafts.csswg.org/css-variables-1/#pending-substitution-values
+        var _pdDrop = null;
+        {
+          var _pdLow = String(prop || '').toLowerCase();
+          if (core !== ''
+              && (_pdLow === 'border' || /^border-(width|style|color|top|right|bottom|left|image)$/.test(_pdLow)
+                  || /^border-(top|right|bottom|left)-(width|style|color)$/.test(_pdLow)
+                  || /^border-image-(source|slice|width|outset|repeat)$/.test(_pdLow))) {
+            var _pdSegs = String(readRaw() || '').split(';');
+            for (var _pdi = 0; _pdi < _pdSegs.length; _pdi++) {
+              var _pdColon = _pdSegs[_pdi].indexOf(':');
+              if (_pdColon < 0) continue;
+              var _pdName = _pdSegs[_pdi].slice(0, _pdColon).trim().toLowerCase();
+              var _pdVal = _pdSegs[_pdi].slice(_pdColon + 1).trim();
+              if (_pdName === _pdLow || !/var\s*\(/i.test(_pdVal)) continue;
+              if (_pdName === 'border' || /^border-(width|style|color|top|right|bottom|left|image)$/.test(_pdName)) {
+                if (!_pdDrop) _pdDrop = [];
+                _pdDrop.push(_pdName);
+              }
+            }
+          }
+          if (_pdDrop) {
+            for (var _pdj = 0; _pdj < _pdDrop.length; _pdj++) {
+              if (handle) __zw_set_style_handle(handle, _pdDrop[_pdj], '');
+              else __zw_set_style(sel, _pdDrop[_pdj], '');
+            }
+          }
+        }
         // wptfyi-css css-gaps 刀 D inline 站（kd-inline-station T50）：gap-rule/
         // inset 简写家族展开落名单 longhand（cssom-1 简写语义 + test_shorthand_value
         // style.length 记账——简写键不占声明位，Chromium cssText 同形态）。宿主回调

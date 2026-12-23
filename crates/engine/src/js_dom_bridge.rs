@@ -8536,6 +8536,33 @@ fn decl_supported(style: &mut zero_style_system::ComputedStyle, prop: &str, val:
     ) {
         return zero_style_system::validate_decl_value(&prop.to_ascii_lowercase(), val);
     }
+    // 刀 k38412：border 家族简写 supports 门前置（transition/mask/flex 臂同型
+    // ——known_properties 注册表只列长手，尾门对简写名恒假；支持性 = 简写可
+    // 展开，expand_shorthands border 家族臂文法单源——缺省分量/重复组件/负
+    // 宽度/未知 token 裁决全经该文法；css-wide 关键字值由上方置顶臂先截）。
+    // driving: css-backgrounds parsing border-shorthand.html＋border-{width,
+    // style,color}-shorthand.html unrelated-longhands 子测（test_shorthand_value
+    // `CSS.supports` 前置门断言）。
+    // <https://drafts.csswg.org/css-backgrounds-3/#border-shorthands>
+    if matches!(
+        prop.to_ascii_lowercase().as_str(),
+        "border"
+            | "border-width"
+            | "border-style"
+            | "border-color"
+            | "border-top"
+            | "border-right"
+            | "border-bottom"
+            | "border-left"
+    ) {
+        return !zero_style_system::expand_shorthands(&[(
+            prop.to_ascii_lowercase(),
+            val.to_string(),
+            false,
+            (0, 0, 0),
+        )])
+        .is_empty();
+    }
     // 刀 GRID-TEMPLATE-EXPAND：`grid`/`grid-template` 简写 supports 门前置
     //（k365 place 臂同型——known_properties 注册表只列长手，尾门对简写名恒假；
     // 文法面由写面展开同一解析单点 expand_grid_template_shorthand 裁决

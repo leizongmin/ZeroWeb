@@ -6594,6 +6594,15 @@ pub fn register_dom_callbacks(
                 if prop.eq_ignore_ascii_case("font") {
                     return crate::dom_bindings::css_style_declaration::font_shorthand_reconstruct_from_style(raw);
                 }
+                // 刀 k38412：border 家族简写读重组（background 臂对偶面——
+                // shorthand/valid/invalid 页 `getPropertyValue('border[-width|
+                // -style|-color|-side]')` 断言通道；组件折叠 + 初值分量省略 +
+                // css-wide/var 裁决 + 非法残形空值语义单源
+                // [`dom_bindings::border_cssom`]）。
+                let bd = crate::dom_bindings::border_cssom::border_family_reconstruct_from_style(raw, prop);
+                if !bd.is_empty() {
+                    return bd;
+                }
                 String::new()
             }
             #[cfg(not(feature = "v8"))]

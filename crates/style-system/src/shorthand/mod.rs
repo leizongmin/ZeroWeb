@@ -1385,7 +1385,13 @@ fn parse_rect_values_with(value: &str, is_valid: fn(&str) -> bool) -> Option<(&s
 }
 
 fn is_border_width_rect_value(value: &str) -> bool {
-    if value.eq_ignore_ascii_case("thin") || value.eq_ignore_ascii_case("medium") || value.eq_ignore_ascii_case("thick")
+    // hairline（css-borders-4 <line-width>）与 thin/medium/thick 同关键字域；
+    // border/border-side 简写臂侧见 parse_border_shorthand hairline 分支。
+    // https://drafts.csswg.org/css-borders-4/#valdef-line-width-hairline
+    if value.eq_ignore_ascii_case("thin")
+        || value.eq_ignore_ascii_case("medium")
+        || value.eq_ignore_ascii_case("thick")
+        || value.eq_ignore_ascii_case("hairline")
     {
         return true;
     }
@@ -1719,6 +1725,18 @@ fn parse_border_shorthand(value: &str) -> Option<BorderShorthand> {
             }
             seen_style = true;
             style = part.to_string();
+        } else if part.eq_ignore_ascii_case("hairline") {
+            // css-borders-4 <line-width> 新增 hairline 关键字（hairline < thin <
+            // medium < thick；border-width-hairline.html test_valid_value 判官形
+            // ——border/border-{,side} 简写须受理）。归 width 槽，重复判重同
+            // width；border-width/逻辑轴 rect 臂同关键字见
+            // [`is_border_width_rect_value`]（文法单源两侧同步）。
+            // https://drafts.csswg.org/css-borders-4/#valdef-line-width-hairline
+            if seen_width {
+                return None;
+            }
+            seen_width = true;
+            width = part.to_string();
         } else if looks_like_length(part) {
             // R5090（CSS2 §8.5.2 <line-width> = <length [0,∞]>）：负宽度使整个简写
             // 非法，整声明忽略——旧实现接受负值展开，`border: red solid -1px` 的
