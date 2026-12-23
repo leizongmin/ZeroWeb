@@ -1037,9 +1037,18 @@ fn test_document_cookie_r2786() {
             .value
             .contains("token=a=b=c")
     );
-    // 无 name=value（无 '=' 串）→ 忽略，不影响存储。
+    // 刀ckjar（2026-12-23）：无 '=' 串 → nameless 形存储（bis §5.6 name-value 解析
+    // ——name 空、value 取整段裁 WSP；读回仅 value 不带 '='，Chrome 同形；WPT
+    // cookies name.html/value.html 判据面）。
     sandbox.execute("document.cookie = 'justtext'").unwrap();
-    assert!(!sandbox.execute("document.cookie").unwrap().value.contains("justtext"));
+    assert_eq!(
+        sandbox
+            .execute("document.cookie.split('; ').pop()")
+            .unwrap()
+            .value,
+        "justtext",
+        "nameless 读回仅 value 不带 '='"
+    );
 }
 
 #[test]
@@ -3421,11 +3430,17 @@ fn test_document_cookie_semantics_c2k() {
         "HTAB 在 name 内豁免，原样存储"
     );
 
-    // 无 '=' 或空 name → 忽略。
+    // 刀ckjar（2026-12-23）：无 '=' 或空 name → nameless 形（bis §5.6——name 空、
+    // value 取整段；同空 name 互覆，读回仅 value 不带 '='；WPT name.html 判据面，
+    // `=empty` 覆盖 `novalue` 后存 "empty"）。
     sandbox.execute("__zwDeleteAllCookies()").unwrap();
     sandbox.execute("document.cookie = 'novalue'").unwrap();
     sandbox.execute("document.cookie = '=empty'").unwrap();
-    assert_eq!(sandbox.execute("document.cookie").unwrap().value, "");
+    assert_eq!(
+        sandbox.execute("document.cookie").unwrap().value,
+        "empty",
+        "nameless 同名覆盖，读回仅 value 不带 '='"
+    );
 
     // expires：过去拒收，未来保留（RFC 1123 cookie-date）。
     sandbox.execute("__zwDeleteAllCookies()").unwrap();

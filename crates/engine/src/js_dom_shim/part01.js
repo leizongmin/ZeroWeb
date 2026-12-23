@@ -9513,6 +9513,23 @@
     }
     return found == null ? '' : String(found);
   }
+  // wire→Headers fill 值合法性预检（刀ckjar，2026-12-23）。Headers append 校验对
+  // 非法值抛 TypeError（headers-errors JS-init 车道判据）；网络车道 wire 值为字节
+  // 序列文本（fetch spec 头值字节序列）——>0xFF（UTF-8 CJK）与裸 LF/CR 在真 HTTP
+  // 头车道不可达（帧化禁裸换行），不剥离则 Response 构造抛 → 整响应 throw-tag
+  // 化（charset.html 6 案 CJK Set-Cookie 恰触发：ST=0 全页错误形，漏斗曾随之
+  // 空转）。Headers 可观测面静默剥离维持旧行为（语料零判据读回）；漏斗消费走
+  // raw wire（_zwConsumeResponseSetCookieFromWire）不受影响。NUL 不达此处——
+  // wire 解析先发 header-value-nul 网络错误。
+  //   https://fetch.spec.whatwg.org/#concept-header-list-decode-split
+  function _zwWirePairFillable(v) {
+    var s = String(v == null ? '' : v);
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c > 0xFF || c === 0x0A || c === 0x0D) return false;
+    }
+    return true;
+  }
   // 旧 / 错误路径：body 为裸文本（status 200）或 `__zw_fetch_error:` 前缀（ok:false）。增 headers:{}（向后兼容）。
   // net-api M2：错误 wire 的 tag（`__zw_fetch_error:` 后段）挂 `__zwFetchErrorTag`——
   // 同步 XHR 对特定错误（响应头 NUL）须同步抛 NetworkError（xhr.spec send handle
@@ -9540,29 +9557,44 @@
     };
   }
   // cookies 传输刀（wptfyi-network DC-2，2026-12-12）：HTTP 响应 Set-Cookie 逐条
-  // 入页域 jar（消费腿，与请求侧 `_zwCookieHeaderForUrl` 附着腿成对）。raw 值经
-  // getSetCookie 特例取（R3222 response guard 挡 get/has/迭代、不挡该特例）——
-  // 须在 filtered-response 应用前消费（真实浏览器于 HTTP-network fetch 存储，
-  // opaque 过滤后头已不可达）。连接 URL 按 `_zwCookieSetFromWs` 协议门 1:1 合成
-  //（https:→wss: / http:→ws:；host/path 取生效跳 URL——request-uri 语义，
-  // default-path 由路径派生）；viaHttpApi=true＝HTTP-facing 存储（HttpOnly 按
-  // bis §5.3 置位，WS 握手 M5-S3 同形）。无 jar 桥/空值静默 no-op（无 cookie
-  // 写面通道零漂移）。中跳（redirect 循环体）消费未接线——挂 httpRedirectCookieTest
-  // 面（R115 中跳头对 JS 不可见同族）。
-  // FIXME: redirect 循环体中跳 Set-Cookie 消费（httpRedirectCookieTest 解锁腿）。
-  function _zwConsumeResponseSetCookie(response, effUrl) {
-    if (!response || !response.headers ||
-        typeof response.headers.getSetCookie !== 'function' ||
+  // 入页域 jar（消费腿，与请求侧 `_zwCookieHeaderForUrl` 附着腿成对）。刀ckjar
+  //（2026-12-23）消费面从 Response.headers.getSetCookie() 降到 raw wire 头对——
+  // Headers fill 的 ByteString 值校验（码点 >0xFF 非法、裸 LF/CR 非法，append 内
+  // 静默丢）先于 getSetCookie 显影，CJK charset 头（charset.html 6 案 got '' 形）
+  // 与含 LF 值在 Headers 层已不可达。spec 层级不变：HTTP-network fetch 于 Headers
+  // API 显影前存储 Set-Cookie（须在 filtered-response 应用前消费——opaque 过滤后
+  // 头已不可达）。值边界按 HTTP 行框架语义在首个裸 LF/CR 截断（本地 chromium
+  // oracle 判据——bare-LF 头行按行终止符处理，name-ctl 0x0A 案 Chrome 读回
+  // `test10` 非 RFC 9110 空格替换形；value.html「ignore value after LF」同判；
+  // NUL 值不达此处——wire 解析先发 header-value-nul 网络错误，ctl 0x00 案
+  // allowFetchFailure 免断言面保持）。
+  //   https://fetch.spec.whatwg.org/#http-network-fetch
+  function _zwConsumeResponseSetCookieFromWire(raw, effUrl) {
+    if (typeof raw !== 'string' || raw.indexOf('__zwfr:') !== 0 ||
         typeof globalThis._zwCookieSetFromWs !== 'function') return;
-    var scl;
-    try { scl = response.headers.getSetCookie(); } catch (_eScGet) { return; }
-    if (!scl || !scl.length) return;
+    var rest = raw.slice(7);
+    var p1 = rest.indexOf('\x1f');
+    var p2 = p1 >= 0 ? rest.indexOf('\x1f', p1 + 1) : -1;
+    var p3 = p2 >= 0 ? rest.indexOf('\x1f', p2 + 1) : -1;
+    if (p1 < 0 || p2 < 0 || p3 < 0) return;
+    var pairs = rest.slice(p2 + 1, p3).split('\x1e');
+    // NUL 网络错误门镜像（_makeResponseFromWire 同判——raw wire 不经其错误改写，
+    // 头表含 NUL 即 network error，HTTP-network fetch 失败不达存储步）。
+    //   https://fetch.spec.whatwg.org/#http-network-fetch
+    for (var ni = 1; ni < pairs.length; ni += 2) {
+      if (String(pairs[ni]).indexOf('\0') >= 0) return;
+    }
     var synthUrl = String(effUrl || '').replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:');
     if (!synthUrl) return;
-    for (var i = 0; i < scl.length; i++) {
-      try { globalThis._zwCookieSetFromWs(String(scl[i]), synthUrl); } catch (_eScSet) {}
+    for (var i = 0; i + 1 < pairs.length; i += 2) {
+      if (String(pairs[i]).toLowerCase() !== 'set-cookie') continue;
+      var ckRaw = _zwWireUnescape(pairs[i + 1]);
+      var nl = ckRaw.search(/[\n\r]/);
+      if (nl >= 0) ckRaw = ckRaw.slice(0, nl);
+      try { globalThis._zwCookieSetFromWs(ckRaw, synthUrl); } catch (_eScSet) {}
     }
   }
+  // FIXME: redirect 循环体中跳 Set-Cookie 消费（httpRedirectCookieTest 解锁腿）。
 
   // 刀xhre-sprn2：wire 响应构造旁路旗标——网络响应不经 Response 构造器的
   // status ∈ [200,599] RangeError 校验（fetch spec：RangeError 仅施于 JS 构造器
@@ -9649,9 +9681,11 @@
       if (!Object.prototype.hasOwnProperty.call(headers, _hwK)) continue;
       var _hwV = headers[_hwK];
       if (Array.isArray(_hwV)) {
-        for (var _hwI = 0; _hwI < _hwV.length; _hwI++) _wirePairs.push([_hwK, _hwV[_hwI]]);
+        for (var _hwI = 0; _hwI < _hwV.length; _hwI++) {
+          if (_zwWirePairFillable(_hwV[_hwI])) _wirePairs.push([_hwK, _hwV[_hwI]]);
+        }
       } else {
-        _wirePairs.push([_hwK, _hwV]);
+        if (_zwWirePairFillable(_hwV)) _wirePairs.push([_hwK, _hwV]);
       }
     }
     _zwResponseCtorFromWire = true;
@@ -12293,7 +12327,7 @@
           // 响应 Set-Cookie 被忽略不入 jar；cookies.any「Omit mode: no cookie is
           // stored」面——omit 存 e=5 后 include 查 x-request-cookie 缺席）。
           //   https://fetch.spec.whatwg.org/#http-fetch
-          if (credentials !== 'omit') _zwConsumeResponseSetCookie(response, hopUrl || url);
+          if (credentials !== 'omit') _zwConsumeResponseSetCookieFromWire(raw, hopUrl || url);
           if (typeof globalThis.__zwServiceWorkerFetchSettled === 'function') {
             try { globalThis.__zwServiceWorkerFetchSettled(); } catch (_eSwFetchSettled) {}
           }
@@ -12365,7 +12399,7 @@
           }
           // credentials omit 不消费 Set-Cookie（finishFetch 同门——跳链中跳
           // Set-Cookie 同样被忽略；cookies.any omit 双腿面同形）。
-          if (credentials !== 'omit') _zwConsumeResponseSetCookie(response, hopUrl);
+          if (credentials !== 'omit') _zwConsumeResponseSetCookieFromWire(raw, hopUrl);
           if (typeof globalThis.__zwServiceWorkerFetchSettled === 'function') {
             try { globalThis.__zwServiceWorkerFetchSettled(); } catch (_eSwFetchSettled) {}
           }

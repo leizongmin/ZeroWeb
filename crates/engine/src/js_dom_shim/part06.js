@@ -601,10 +601,33 @@
     var pair = semi < 0 ? cookieString : cookieString.slice(0, semi);
     var unparsed = semi < 0 ? '' : cookieString.slice(semi + 1);
     var eq = pair.indexOf('=');
-    if (eq < 0) return; // 无 '=' → 忽略整条
-    var name = pair.slice(0, eq).trim();
-    var value = pair.slice(eq + 1).trim();
-    if (!name) return;
+    var name, value;
+    if (eq >= 0) {
+      name = pair.slice(0, eq).trim();
+      value = pair.slice(eq + 1).trim();
+    } else {
+      // 刀ckjar（wptfyi-network DC-2 cookies jar 语义刀，2026-12-23）：nameless
+      // 形（bis §5.6 name-value 解析——无 '=' 时 name 空、value 取整段首段裁 WSP；
+      // 读回序列化仅 value 不带 '='，Chrome 同形）。
+      //   https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis#section-5.6
+      name = '';
+      value = pair.trim();
+    }
+    // 空 name 且空 value 忽略整条（`=`、``、`; bar`、纯 WSP/TAB——name.html/
+    // invalid.html ignore 面；eq 分支 `=` 与裸名分支空串同落此门，具名空 value
+    // `test22=` 照常存储）。
+    if (!name && !value) return;
+    // nameless 冒充前缀门（bis §5.6——空 name 时 value 大小写不敏感 __Secure-/
+    // __Host- 起头忽略整条；`=__Secure-abc=123` eq 形与 `__Secure-abc` 裸名形同
+    // 门，name.html impersonate 面）。具名前缀门走下方 §4.1.3。
+    if (!name) {
+      var _ckLv = value.toLowerCase();
+      if (_ckLv.indexOf('__secure-') === 0 || _ckLv.indexOf('__host-') === 0) return;
+    }
+    // 尺寸门（bis §5.6——name+value 合计超 4096 字节忽略整条；size/name-and-value
+    // .html 4096 恰等存储/4097 拒收面）。FIXME: bis 按字节计，此处按 UTF-16
+    // length，ASCII 语料等价；多字节尺寸语义待字节级判据再收。
+    if (name.length + value.length > 4096) return;
     // 属性解析（bis §5.7：值两侧 WSP 裁剪；Expires/Max-Age/Domain/Path/Secure 语义，
     // 未知属性忽略——attributes-ctl 的 "Sec\ture" 尾随 tab 裁剪后须仍识别为 Secure）。
     var expires = null, maxAge = null, domainAttr = null, pathAttr = null, secure = false, httpOnlyAttr = false;
@@ -619,11 +642,15 @@
         var parsed = _zwCookieParseDate(avalue);
         if (!isNaN(parsed)) expires = parsed;
       } else if (aname === 'max-age') {
-        if (/^-?\d+$/.test(avalue)) maxAge = parseInt(avalue, 10);
+        // 刀ckjar：属性值超 1024 字节忽略该属性（bis §5.7；attributes.www.sub——
+        // path/domain/max-age 1025 拒收、1024 恰等有效面；同名属性逐个独立判定，
+        // 后续有效值照常覆盖）。
+        //   https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis#section-5.7
+        if (avalue.length <= 1024 && /^-?\d+$/.test(avalue)) maxAge = parseInt(avalue, 10);
       } else if (aname === 'domain') {
-        if (avalue) domainAttr = avalue.replace(/^\./, '').toLowerCase();
+        if (avalue && avalue.length <= 1024) domainAttr = avalue.replace(/^\./, '').toLowerCase();
       } else if (aname === 'path') {
-        pathAttr = avalue;
+        if (avalue.length <= 1024) pathAttr = avalue;
       } else if (aname === 'secure') {
         secure = true;
       } else if (aname === 'httponly') {
@@ -739,7 +766,7 @@
     }
     hits.sort(function (a, b) { return b.path.length - a.path.length; });
     var out = [];
-    for (var hi = 0; hi < hits.length; hi++) out.push(hits[hi].name + '=' + hits[hi].value);
+    for (var hi = 0; hi < hits.length; hi++) out.push(hits[hi].name ? hits[hi].name + '=' + hits[hi].value : hits[hi].value);
     return out.join('; ');
   }
 
@@ -823,7 +850,9 @@
     // 稳定排序同长度保位——WS 握手检索 _zwCookieHeaderForUrl 同款既有序）。
     //   https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis#section-5.6
     hits.sort(function (a, b) { return String(b.path || '').length - String(a.path || '').length; });
-    for (var hi = 0; hi < hits.length; hi++) parts.push(hits[hi].name + '=' + hits[hi].value);
+    // 读回序列化 nameless 仅 value 不带 '='（刀ckjar——`Set-Cookie: =test16` 读回
+    // `test16` 形，name.html/value.html 面；bis 序列文未单列空 name 形，Chrome 同判）。
+    for (var hi = 0; hi < hits.length; hi++) parts.push(hits[hi].name ? hits[hi].name + '=' + hits[hi].value : hits[hi].value);
     return parts.join('; ');
   }
 
