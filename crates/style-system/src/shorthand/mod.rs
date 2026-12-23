@@ -778,38 +778,23 @@ fn expand_one(property: &str, value: &str, important: bool, specificity: (u32, u
         // ── flex ──
         "flex" => expand_flex(value, important, specificity),
 
-        // ── flex-flow: <flex-direction> || <flex-wrap> ──
-        // CSS Flexbox §5.1: 当 flex-flow 省略一个组件时，缺失组件应设为初始值
-        // (flex-direction: row, flex-wrap: nowrap)。始终同时输出两个子属性，
+        // ── flex-flow: <'flex-direction'> || <'flex-wrap'> ──
+        // css-flexbox-2 §5.3：`||` 分量按引用文法单元连续匹配（css-values-3
+        // §comb || ——wrap 分量内部 token 序列不可跨分量交错），解析单源
+        // [`zero_css_parser::values::parse_flex_flow`]：wrap 分量含 balance
+        //（刀 k38416，随 §5.2 longhand 文法），nowrap 与 balance 互斥。
+        // 缺省分量落初值（direction row / wrap nowrap），始终同时输出两个子属性，
         // 确保简写正确覆盖之前的长写属性值。
         "flex-flow" => {
             if matches_css_wide_keyword(value) {
                 return wide_keyword_to_longhands(value, &["flex-direction", "flex-wrap"], important, specificity);
             }
-            let mut direction = None;
-            let mut wrap = None;
-            let parts: Vec<&str> = value.split_whitespace().collect();
-            if parts.is_empty() {
+            let Some(parsed) = zero_css_parser::values::parse_flex_flow(value) else {
                 return vec![];
-            }
-            for token in parts {
-                if matches!(token, "row" | "row-reverse" | "column" | "column-reverse") {
-                    if direction.is_some() {
-                        return vec![];
-                    }
-                    direction = Some(token);
-                } else if matches!(token, "nowrap" | "wrap" | "wrap-reverse") {
-                    if wrap.is_some() {
-                        return vec![];
-                    }
-                    wrap = Some(token);
-                } else {
-                    return vec![];
-                }
-            }
+            };
             vec![
-                mk("flex-direction", direction.unwrap_or("row")),
-                mk("flex-wrap", wrap.unwrap_or("nowrap")),
+                mk("flex-direction", parsed.direction.as_token()),
+                mk("flex-wrap", &parsed.wrap.to_css_shortest()),
             ]
         }
 

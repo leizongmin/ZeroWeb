@@ -386,6 +386,36 @@ fn test_flex_flow_rejects_invalid_or_duplicate_components() {
     assert_eq!(result[1].1, "wrap");
 }
 
+// ── 刀 k38416（css-flexbox-2 §5.3）：flex-flow 随 §5.2 longhand 文法识 balance ──
+#[test]
+fn test_flex_flow_balance_components() {
+    // balance 单独出现按 wrap+balance；longhand 落最短形（初值 wrap 省略）
+    let result = expand_one("flex-flow", "balance", false, (0, 0, 1));
+    assert_eq!(result[0].0, "flex-direction");
+    assert_eq!(result[0].1, "row");
+    assert_eq!(result[1].0, "flex-wrap");
+    assert_eq!(result[1].1, "balance");
+
+    // `wrap balance` 归一最短形；`column balance wrap`——wrap 分量连续跨 balance
+    //（css-values-3 §comb || 引用式分量连续匹配）
+    let result = expand_one("flex-flow", "wrap balance", false, (0, 0, 1));
+    assert_eq!(result[0].1, "row");
+    assert_eq!(result[1].1, "balance");
+    let result = expand_one("flex-flow", "column balance wrap", false, (0, 0, 1));
+    assert_eq!(result[0].1, "column");
+    assert_eq!(result[1].1, "balance");
+
+    // wrap-reverse 分量非初值，最短形保留
+    let result = expand_one("flex-flow", "wrap-reverse balance", false, (0, 0, 1));
+    assert_eq!(result[1].1, "wrap-reverse balance");
+
+    // nowrap 与 balance 互斥（nowrap 不在 §5.2 || 组内）→ 整值非法
+    assert!(expand_one("flex-flow", "nowrap balance", false, (0, 0, 1)).is_empty());
+    assert!(expand_one("flex-flow", "nowrap row balance", false, (0, 0, 1)).is_empty());
+    // 引用式分量连续性：wrap 组合体被 direction token 打断 → 整值非法
+    assert!(expand_one("flex-flow", "wrap row balance", false, (0, 0, 1)).is_empty());
+}
+
 #[test]
 fn test_flex_wide_keyword_inherit() {
     let result = expand_one("flex", "inherit", false, (0, 0, 1));

@@ -467,7 +467,9 @@ pub fn parse_flex_direction(value: &str) -> Option<FlexDirectionValue> {
 ///
 /// css-flexbox-2 §5.2 grammar `nowrap | [ wrap | wrap-reverse ] || balance`（刀 k38414）：
 /// `||` 允许 wrap 关键字与 balance 任意顺序组合（`wrap balance` / `balance wrap` /
-/// `wrap-reverse balance` 等）；balance 单独出现按 wrap＋balance。
+/// `wrap-reverse balance` 等）；balance 单独出现按 wrap＋balance。`nowrap` 不在
+/// `||` 组内、与 balance 互斥——`nowrap balance` 整值非法（刀 k38416，
+/// WPT css-flexbox-2 flex-wrap-invalid oracle）。
 pub fn parse_flex_wrap(value: &str) -> Option<FlexWrapParsed> {
     let mut wrap: Option<FlexWrapValue> = None;
     let mut balance = false;
@@ -481,12 +483,67 @@ pub fn parse_flex_wrap(value: &str) -> Option<FlexWrapParsed> {
             _ => return None,
         }
     }
+    if balance && wrap == Some(FlexWrapValue::Nowrap) {
+        // nowrap｜balance 互斥（§5.2 grammar nowrap 分支不在 || 组内）
+        return None;
+    }
     if !balance && wrap.is_none() {
         return None;
     }
     Some(FlexWrapParsed {
         wrap: wrap.unwrap_or(FlexWrapValue::Wrap),
         balance,
+    })
+}
+
+/// 解析 CSS flex-flow 简写值。
+///
+/// css-flexbox-2 §5.3 grammar `<'flex-direction'> || <'flex-wrap'>`（刀 k38416）。
+/// `||` 的分量按引用文法单元连续匹配（css-values-3 §comb || ：分量内部 token
+/// 序列不可跨分量交错）——`wrap row balance` 中 `<'flex-wrap'>` 只能连续吞
+/// `wrap`（余 `row balance` 非 direction）或 `balance`（余 `row wrap` 同理），
+/// 故整值非法。算法：枚举连续子串试 [`parse_flex_wrap`]，余 token 须为空或
+/// 单个 direction 关键字；两分量皆可省略——wrap 分量空窗口（纯 direction 形）
+/// 兜底在后。方向省略按初值 row，wrap 省略按初值 nowrap。
+pub fn parse_flex_flow(value: &str) -> Option<FlexFlowParsed> {
+    let lowered = value.trim().to_ascii_lowercase();
+    let tokens: Vec<&str> = lowered.split_whitespace().collect();
+    if tokens.is_empty() {
+        return None;
+    }
+    for start in 0..tokens.len() {
+        for end in (start + 1)..=tokens.len() {
+            let window = tokens[start..end].join(" ");
+            let Some(wrap) = parse_flex_wrap(&window) else {
+                continue;
+            };
+            let rest: Vec<&str> = tokens[..start].iter().chain(tokens[end..].iter()).copied().collect();
+            match rest.as_slice() {
+                [] => {
+                    return Some(FlexFlowParsed {
+                        direction: FlexDirectionValue::Row,
+                        wrap,
+                    });
+                }
+                [d] => {
+                    let Some(direction) = parse_flex_direction(d) else {
+                        continue;
+                    };
+                    return Some(FlexFlowParsed { direction, wrap });
+                }
+                _ => continue,
+            }
+        }
+    }
+    // wrap 分量空窗口：纯 direction 形（`column` 等单关键字，§5.3 `||` 分量可省略）；
+    // wrap 省略按初值 nowrap（§5.2「If neither are specified…」balance 例外外的初值）
+    let direction = parse_flex_direction(&lowered)?;
+    Some(FlexFlowParsed {
+        direction,
+        wrap: FlexWrapParsed {
+            wrap: FlexWrapValue::Nowrap,
+            balance: false,
+        },
     })
 }
 

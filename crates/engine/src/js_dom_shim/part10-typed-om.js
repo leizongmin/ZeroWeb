@@ -2529,7 +2529,8 @@ return Ctor;
     'flex-direction':['row','row-reverse','column','column-reverse'],
     'flex-grow':['<number>'],
     'flex-shrink':['<number>'],
-    'flex-wrap':['nowrap','wrap','wrap-reverse'],
+    // 刀 k38416（css-flexbox-2 §5.2）：balance 随 longhand 文法入表
+    'flex-wrap':['nowrap','wrap','wrap-reverse','balance'],
     'float':['left','right','none'],
     'flood-color':['currentcolor'],
     'flood-opacity':['<number>','<percentage>'],

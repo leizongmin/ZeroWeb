@@ -14,10 +14,10 @@ use zero_css_parser::values::{
     AnimationPlayStateValue, AnimationRangeShape, AnimationRangeSide, BackgroundEdge, BoxSizingValue, CalcContext,
     CalcExpr, CalcMixItem, CalcMixWeight, CalcOp, ClearValue, ClipPathRadius, ClipPathValue, ColorFunctionSpec,
     ColorHueMethod, ColorInterpolation, ColorInterpolationSpace, ColorMixSpace, ColorValue, ConicGradient,
-    ContentListItem, FlexDirectionValue, FlexWrapValue, FloatValue, FontStyleValue, FontWeightValue, GradientColorStop,
-    GradientDirection, LengthValue, ListStylePositionValue, ListStyleTypeValue, OverflowValue, PolygonFillRule,
-    PositionValue, RadialGradient, RadialShape, RadialSize, RelativeColorFunc, StepPosition, TimingFunctionValue,
-    TransformFunction, TransformValue, UnaryMathOp, VisibilityValue, eval_calc_with_context,
+    ContentListItem, FlexDirectionValue, FlexWrapParsed, FloatValue, FontStyleValue, FontWeightValue,
+    GradientColorStop, GradientDirection, LengthValue, ListStylePositionValue, ListStyleTypeValue, OverflowValue,
+    PolygonFillRule, PositionValue, RadialGradient, RadialShape, RadialSize, RelativeColorFunc, StepPosition,
+    TimingFunctionValue, TransformFunction, TransformValue, UnaryMathOp, VisibilityValue, eval_calc_with_context,
     parse_animation_range_side, parse_calc, parse_length, range_offset_elides,
 };
 use zero_dom::{Document, NodeId, NodeKind, parse_html};
@@ -1458,17 +1458,16 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         // ── font 简写（R2761）── style/weight/stretch/size/line-height/family CSSOM 重组。
         "font" => font_shorthand_to_css(style, font_size_px),
         "flex-direction" => flex_direction_str(&style.flex_direction),
-        // 刀 k38414（css-flexbox-2 §5.2）：balance 修饰随 computed 值透出
-        //（|| 组合 canonical 序 = wrap 分量前、balance 后；balance 单独出现经
-        // parse 归一为 wrap+balance，此处统一发 "wrap balance" 形）。flex-flow
-        // 简写不含 balance（§5.3），串化走 [`flex_wrap_str`] 原形。
-        "flex-wrap" => {
-            let mut s = flex_wrap_str(&style.flex_wrap);
-            if style.flex_wrap_balanced {
-                s.push_str(" balance");
-            }
-            s
+        // 刀 k38414/k38416（css-flexbox-2 §5.2）：balance 修饰随 computed 值透出。
+        // CSSOM 串化按最短形（cssom-1 §serialize-a-css-value 惯例＋Chromium oracle
+        // 实证）：balance 蕴含 wrap，wrap 分量为初值时省略——`balance`/`wrap balance`
+        // →"balance"、`wrap-reverse balance`→"wrap-reverse balance"；`nowrap balance`
+        // 文法非法（nowrap 不在 || 组内），apply 期整值丢弃落初值 "nowrap"。
+        "flex-wrap" => FlexWrapParsed {
+            wrap: style.flex_wrap.clone(),
+            balance: style.flex_wrap_balanced,
         }
+        .to_css_shortest(),
         // 刀 k38414（css-flexbox-2 §6.1）：flex-line-count 计算值 = 指定整数。
         "flex-line-count" => style.flex_line_count.to_string(),
         "justify-content" => alignment_str(&style.justify_content),
@@ -1515,12 +1514,18 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         "animation-timeline" => style.animation_timeline.clone(),
         "flex-basis" => flex_basis_str(&style.flex_basis, font_size_px),
         // ── flex / flex-flow 简写（R2754）── flex="<grow> <shrink> <basis>"（恒 3 段）；
-        // flex-flow="<direction> <wrap>"（恒 2 段）。Chromium oracle 锚定（flex:1→"1 1 0%"）。
+        // flex-flow="<direction> <wrap>"（恒 2 段，wrap 分量按 k38416 最短形——
+        // Chromium oracle：`column wrap balance`→"column balance"、`balance`→"row
+        // balance"、direction/wrap 初值段均恒发）。Chromium oracle 锚定（flex:1→"1 1 0%"）。
         "flex" => flex_shorthand_to_css(&style.flex_basis, font_size_px, style.flex_grow, style.flex_shrink),
         "flex-flow" => format!(
             "{} {}",
             flex_direction_str(&style.flex_direction),
-            flex_wrap_str(&style.flex_wrap)
+            FlexWrapParsed {
+                wrap: style.flex_wrap.clone(),
+                balance: style.flex_wrap_balanced
+            }
+            .to_css_shortest()
         ),
         "aspect-ratio" => aspect_ratio_str(style.aspect_ratio, style.aspect_ratio_wh, style.aspect_ratio_auto),
         // ── transform（R2715）── CSS Transforms L1/L2 计算值 = 函数列表（Chromium 返 resolved matrix，diverge）。
@@ -4609,15 +4614,6 @@ fn flex_direction_str(d: &FlexDirectionValue) -> String {
         FlexDirectionValue::RowReverse => "row-reverse",
         FlexDirectionValue::Column => "column",
         FlexDirectionValue::ColumnReverse => "column-reverse",
-    }
-    .to_string()
-}
-
-fn flex_wrap_str(w: &FlexWrapValue) -> String {
-    match w {
-        FlexWrapValue::Nowrap => "nowrap",
-        FlexWrapValue::Wrap => "wrap",
-        FlexWrapValue::WrapReverse => "wrap-reverse",
     }
     .to_string()
 }

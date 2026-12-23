@@ -1278,6 +1278,41 @@ fn test_get_computed_style_composite() {
     );
 }
 
+// ── 刀 k38416（css-flexbox-2 §5.2/§5.3）：flex-wrap balance 修饰 gCS 最短形串化
+// ＋flex-flow 简写识 balance。串化形逐项 Chromium oracle 实证（headless 实测，
+// 2026-12-24）：`flex-wrap: balance`/`wrap balance`→"balance"、`wrap-reverse
+// balance`→"wrap-reverse balance"、`nowrap balance` 文法非法落初值 "nowrap"；
+// flex-flow 恒 2 段（direction 恒发＋wrap 分量最短形），`column wrap balance`
+// →"column balance"、`balance`→"row balance"、非法整值落 "row nowrap"。
+#[test]
+fn test_get_computed_style_flex_wrap_balance_k38416() {
+    let html = "<html><body>\
+        <div id=\"a\" style=\"display: flex; flex-wrap: balance\"></div>\
+        <div id=\"b\" style=\"display: flex; flex-wrap: wrap balance\"></div>\
+        <div id=\"c\" style=\"display: flex; flex-wrap: wrap-reverse balance\"></div>\
+        <div id=\"d\" style=\"display: flex; flex-wrap: nowrap balance\"></div>\
+        <div id=\"e\" style=\"display: flex; flex-flow: column wrap balance\"></div>\
+        <div id=\"f\" style=\"display: flex; flex-flow: balance\"></div>\
+        <div id=\"g\" style=\"display: flex; flex-flow: wrap row balance\"></div>\
+        </body></html>";
+
+    assert_eq!(computed_style_property(html, "#a", "flex-wrap"), "balance");
+    assert_eq!(computed_style_property(html, "#b", "flex-wrap"), "balance");
+    assert_eq!(
+        computed_style_property(html, "#c", "flex-wrap"),
+        "wrap-reverse balance"
+    );
+    assert_eq!(computed_style_property(html, "#d", "flex-wrap"), "nowrap");
+
+    assert_eq!(computed_style_property(html, "#e", "flex-flow"), "column balance");
+    assert_eq!(computed_style_property(html, "#e", "flex-wrap"), "balance");
+    assert_eq!(computed_style_property(html, "#e", "flex-direction"), "column");
+    assert_eq!(computed_style_property(html, "#f", "flex-flow"), "row balance");
+    // wrap 组合体被 direction token 打断（`||` 引用式分量连续性）→ 整值非法落初值
+    assert_eq!(computed_style_property(html, "#g", "flex-flow"), "row nowrap");
+    assert_eq!(computed_style_property(html, "#g", "flex-wrap"), "nowrap");
+}
+
 #[test]
 fn test_get_computed_style_numeric_special() {
     // R2711：getComputedStyle 数值/special 族（flex-grow/flex-shrink/order/flex-basis/aspect-ratio）。

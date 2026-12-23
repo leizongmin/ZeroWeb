@@ -694,13 +694,56 @@ pub enum FlexWrapValue {
 /// css-flexbox-2 §5.2：flex-wrap 解析产物——grammar `nowrap | [ wrap | wrap-reverse ] || balance`
 /// 的 wrap 分量加 balance 修饰位（刀 k38414）。`balance` 单独出现按 wrap＋balance
 ///（§5.2「If neither are specified, it behaves as if wrap was specified」）；
-/// `nowrap balance` 语法合法但 §5.2 nowrap＝单行，布局侧以 nowrap 分量为准。
+/// `nowrap` 与 `balance` 互斥（nowrap 不在 `||` 组内；刀 k38416 按
+/// css-flexbox-2 WPT flex-wrap-invalid oracle 收紧拒绝）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct FlexWrapParsed {
     /// wrap 分量（balance 单独出现时为 [`FlexWrapValue::Wrap`]）。
     pub wrap: FlexWrapValue,
     /// 值中是否出现 `balance` 关键字。
     pub balance: bool,
+}
+
+impl FlexWrapParsed {
+    /// CSSOM 最短形串化（cssom-1 §serialize-a-css-value shorthand 惯例＋
+    /// Chromium oracle，刀 k38416）：balance 蕴含 wrap，wrap 分量为初值时
+    /// 省略——`balance`→"balance"、`wrap balance`→"balance"、
+    /// `wrap-reverse balance`→"wrap-reverse balance"。
+    pub fn to_css_shortest(&self) -> String {
+        let mut parts: Vec<&str> = Vec::with_capacity(2);
+        match self.wrap {
+            FlexWrapValue::Wrap if self.balance => {}
+            FlexWrapValue::Wrap => parts.push("wrap"),
+            FlexWrapValue::WrapReverse => parts.push("wrap-reverse"),
+            FlexWrapValue::Nowrap => parts.push("nowrap"),
+        }
+        if self.balance {
+            parts.push("balance");
+        }
+        parts.join(" ")
+    }
+}
+
+/// css-flexbox-2 §5.3：flex-flow 解析产物——grammar
+/// `<'flex-direction'> || <'flex-wrap'>`（刀 k38416）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct FlexFlowParsed {
+    /// direction 分量（省略时按初值 row）。
+    pub direction: FlexDirectionValue,
+    /// wrap 分量（balance 归一并省略 wrap 初值见 [`FlexWrapParsed::to_css_shortest`]）。
+    pub wrap: FlexWrapParsed,
+}
+
+impl FlexDirectionValue {
+    /// §5.2 canonical token。
+    pub fn as_token(&self) -> &'static str {
+        match self {
+            FlexDirectionValue::Row => "row",
+            FlexDirectionValue::RowReverse => "row-reverse",
+            FlexDirectionValue::Column => "column",
+            FlexDirectionValue::ColumnReverse => "column-reverse",
+        }
+    }
 }
 
 /// CSS justify-content / align-items 值。

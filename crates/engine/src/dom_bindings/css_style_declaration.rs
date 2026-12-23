@@ -756,6 +756,16 @@ pub(crate) fn gap_rule_shorthand_expand_json(prop: &str, value: &str) -> String 
     if prop.eq_ignore_ascii_case("flex") {
         return flex_shorthand_expand_json(value);
     }
+    // 刀 k38416：flex-flow 简写共用本站（k212 flex 臂同型——shim 写面 miss 兜底
+    // 链任意名直达，本站内分派）。合法值经 expand_shorthands 展开落双长手
+    //（flex-direction＋flex-wrap；§5.3 `||` 文法含 balance，k38414 挂账承接）；
+    // var()/CSS-wide 让位返空串（简写名 raw 存储，级联 resolve 臂解析）；
+    // 非法值返 `flex-flow:""` 清键（长手不动——Chromium invalid setter 保留
+    // 前值），不走通用 raw 存储路径（垃圾声明同 k212 域）。
+    // https://drafts.csswg.org/css-flexbox-2/#flex-flow-property
+    if prop.eq_ignore_ascii_case("flex-flow") {
+        return flex_flow_shorthand_expand_json(value);
+    }
     // 刀 k365：place-* 家族共用本站（shim 写面 miss 兜底链任意名直达——
     // transition/mask/animation-range 臂同型）。严格文法单源 style-system
     // [`place_shorthand_parse`]（轴组件集 + legacy 对 + first baseline
@@ -991,6 +1001,13 @@ pub(crate) fn gap_rule_shorthand_reconstruct_from_style(raw: &str, prop: &str) -
     if prop.eq_ignore_ascii_case("text-wrap") {
         return text_wrap_shorthand_reconstruct(raw);
     }
+    // 刀 k38416：flex-flow 简写读重组（写面展开臂对偶——shim readProp 本名
+    // miss 通用兜底回调直达；css-flexbox-2 balance 族 flex-flow-valid 页
+    // `getPropertyValue('flex-flow')` canonical 串化断言通道）。
+    // https://drafts.csswg.org/css-flexbox-2/#flex-flow-property
+    if prop.eq_ignore_ascii_case("flex-flow") {
+        return flex_flow_shorthand_reconstruct(raw);
+    }
     // 刀 CS-1：corner 家族读重组共用本站（写面展开臂对偶——简写 getter 串化）。
     if let Some(v) = corner_family_reconstruct(raw, prop) {
         return v;
@@ -1172,6 +1189,52 @@ fn text_wrap_shorthand_reconstruct(raw: &str) -> String {
         return String::new();
     };
     zero_style_system::property::serialize_text_wrap_shorthand(&mv, &sv)
+}
+
+/// 刀 k38416：flex-flow 简写读重组（[`flex_flow_shorthand_expand_json`]
+/// 对偶面——shim readProp 本名 miss 后从双长手声明重组）。双长手声明齐备
+/// 才可重组（缺任一 → 空串——CSSOM 简写 getter 空值语义）；css-wide/var()
+/// 原文域由本名声明直读先行（不落本臂）；长手经文法 parse 失败 → 空串
+///（非法原文不重组）。inline 串化按 cssom-1 §serialize-a-css-shorthand
+/// 初值分量省略（Chromium oracle 实证 2026-12-24）：wrap 分量初值 nowrap
+/// → 恒发 direction（`row nowrap`→"row"、`nowrap`→"row"、`column nowrap`
+/// →"column"）；wrap 非初值 → direction 初值 row 省略（`wrap balance`→
+/// "balance"、`balance`→"balance"、`wrap`→"wrap"、`column wrap`→
+/// "column wrap"、`column wrap-reverse balance`→全形）。
+/// https://drafts.csswg.org/cssom-1/#serialize-a-css-shorthand
+fn flex_flow_shorthand_reconstruct(raw: &str) -> String {
+    let decls = style_attr_decls(raw);
+    let get = |name: &str| -> Option<String> {
+        let mut found = None;
+        for d in &decls {
+            if d.prop.eq_ignore_ascii_case(name) {
+                if d.value.is_empty() {
+                    return None;
+                }
+                found = Some(d.value.clone());
+            }
+        }
+        found
+    };
+    let (Some(d), Some(w)) = (get("flex-direction"), get("flex-wrap")) else {
+        return String::new();
+    };
+    let (Some(dir), Some(wrap)) = (
+        zero_css_parser::values::parse_flex_direction(&d),
+        zero_css_parser::values::parse_flex_wrap(&w),
+    ) else {
+        return String::new();
+    };
+    let shortest = wrap.to_css_shortest();
+    if wrap.wrap == zero_css_parser::values::FlexWrapValue::Nowrap {
+        // wrap 初值省略：direction 恒发（初值 row 不省——`nowrap`→"row"）
+        dir.as_token().to_string()
+    } else if dir == zero_css_parser::values::FlexDirectionValue::Row {
+        // direction 初值省略
+        shortest
+    } else {
+        format!("{} {}", dir.as_token(), shortest)
+    }
 }
 
 /// kc5r87：overflow 家族值（简写 getter 折叠重组／longhand getter 拆槽）。
@@ -2386,6 +2449,39 @@ fn flex_shorthand_expand_json(value: &str) -> String {
     let expanded = zero_style_system::expand_shorthands(&[("flex".to_string(), value.to_string(), false, (0, 0, 0))]);
     if expanded.is_empty() {
         return serde_json::to_string(&[("flex".to_string(), "")]).unwrap_or_default();
+    }
+    let pairs: Vec<(String, String)> = expanded.into_iter().map(|(p, v, _, _)| (p, v)).collect();
+    serde_json::to_string(&pairs).unwrap_or_default()
+}
+
+/// flex-flow 简写 inline 通道展开（[`flex_shorthand_expand_json`] 同型＋
+/// [`text_wrap_shorthand_expand_json`] css-wide/var() gate 同门）：§5.3
+/// `<'flex-direction'> || <'flex-wrap'>` 展开落双长手 JSON 对（wrap 分量
+/// 最短形——balance 蕴含 wrap、初值省略，k38416）。空值 = 双长手清声明
+///（remove 语义）；css-wide/var() 让位返空串（简写名 raw 存储，级联
+/// resolve 臂解析——Chromium `style.flexFlow='inherit'` 原文落键同形）；
+/// 非法值 → `flex-flow:""` 清键（长手不动，不走 shim 兜底通用写路径）。
+/// 文法单源 style-system `expand_shorthands`（parse_flex_flow）。
+/// https://drafts.csswg.org/css-flexbox-2/#flex-flow-property
+fn flex_flow_shorthand_expand_json(value: &str) -> String {
+    let v = value.trim();
+    if v.is_empty() {
+        let pairs: Vec<(String, &str)> = ["flex-direction", "flex-wrap"]
+            .iter()
+            .map(|n| ((*n).to_string(), ""))
+            .collect();
+        return serde_json::to_string(&pairs).unwrap_or_default();
+    }
+    if v.contains("var(")
+        || ["inherit", "initial", "unset", "revert", "revert-layer"]
+            .iter()
+            .any(|k| v.eq_ignore_ascii_case(k))
+    {
+        return String::new();
+    }
+    let expanded = zero_style_system::expand_shorthands(&[("flex-flow".to_string(), v.to_string(), false, (0, 0, 0))]);
+    if expanded.is_empty() {
+        return serde_json::to_string(&[("flex-flow".to_string(), String::new())]).unwrap_or_default();
     }
     let pairs: Vec<(String, String)> = expanded.into_iter().map(|(p, v, _, _)| (p, v)).collect();
     serde_json::to_string(&pairs).unwrap_or_default()
@@ -4213,5 +4309,85 @@ mod knife_k212_flex_cssom_tests {
         assert_eq!(flex_shorthand_expand_json("stretch 1 2"), r#"[["flex",""]]"#);
         assert_eq!(flex_shorthand_expand_json("1 bogus auto"), r#"[["flex",""]]"#);
         assert_eq!(flex_shorthand_expand_json("1 0 bogus"), r#"[["flex",""]]"#);
+    }
+}
+
+/// ── 刀 k38416：flex-flow inline 写读面（css-flexbox-2 §5.3）──────────
+/// 串化形逐项 Chromium oracle 实证（headless 2026-12-24，css-flexbox-2
+/// balance 族 flex-flow-valid/invalid 页判官）。
+#[cfg(test)]
+mod k38416_flex_flow_cssom_tests {
+    use super::*;
+
+    #[test]
+    fn test_flex_flow_expand_json_k38416() {
+        // balance 单独出现：direction 落初值 row、wrap 落最短形
+        assert_eq!(
+            flex_flow_shorthand_expand_json("balance"),
+            r#"[["flex-direction","row"],["flex-wrap","balance"]]"#
+        );
+        // 任意序组合＋wrap 分量连续匹配；非法 nowrap|balance 互斥随 longhand 文法
+        assert_eq!(
+            flex_flow_shorthand_expand_json("column wrap-reverse balance"),
+            r#"[["flex-direction","column"],["flex-wrap","wrap-reverse balance"]]"#
+        );
+        assert_eq!(
+            flex_flow_shorthand_expand_json("balance wrap row"),
+            r#"[["flex-direction","row"],["flex-wrap","balance"]]"#
+        );
+        // wrap 分量省略落初值 nowrap
+        assert_eq!(
+            flex_flow_shorthand_expand_json("column"),
+            r#"[["flex-direction","column"],["flex-wrap","nowrap"]]"#
+        );
+        assert_eq!(
+            flex_flow_shorthand_expand_json("wrap row balance"),
+            r#"[["flex-flow",""]]"#
+        );
+        assert_eq!(
+            flex_flow_shorthand_expand_json("nowrap balance"),
+            r#"[["flex-flow",""]]"#
+        );
+        // css-wide/var() 让位返空串（简写名 raw 存储）
+        assert_eq!(flex_flow_shorthand_expand_json("inherit"), "");
+        assert_eq!(flex_flow_shorthand_expand_json("var(--x)"), "");
+        // 空值 = 双长手清名单
+        assert_eq!(
+            flex_flow_shorthand_expand_json(""),
+            r#"[["flex-direction",""],["flex-wrap",""]]"#
+        );
+    }
+
+    #[test]
+    fn test_flex_flow_reconstruct_k38416() {
+        // wrap 初值 nowrap：direction 恒发（`row nowrap`→"row"、`column nowrap`→"column"）
+        assert_eq!(
+            flex_flow_shorthand_reconstruct("flex-direction: row; flex-wrap: nowrap"),
+            "row"
+        );
+        assert_eq!(
+            flex_flow_shorthand_reconstruct("flex-direction: column; flex-wrap: nowrap"),
+            "column"
+        );
+        // wrap 非初值：direction 初值 row 省略
+        assert_eq!(
+            flex_flow_shorthand_reconstruct("flex-direction: row; flex-wrap: balance"),
+            "balance"
+        );
+        assert_eq!(
+            flex_flow_shorthand_reconstruct("flex-direction: row; flex-wrap: wrap"),
+            "wrap"
+        );
+        assert_eq!(
+            flex_flow_shorthand_reconstruct("flex-direction: column; flex-wrap: balance"),
+            "column balance"
+        );
+        assert_eq!(
+            flex_flow_shorthand_reconstruct("flex-direction: row-reverse; flex-wrap: wrap-reverse balance"),
+            "row-reverse wrap-reverse balance"
+        );
+        // 缺任一长手 → 空串（CSSOM 简写 getter 空值语义）
+        assert_eq!(flex_flow_shorthand_reconstruct("flex-direction: row"), "");
+        assert_eq!(flex_flow_shorthand_reconstruct(""), "");
     }
 }

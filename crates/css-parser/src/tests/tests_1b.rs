@@ -479,6 +479,89 @@ fn test_parse_flex_wrap_all() {
     assert_eq!(parse_flex_wrap("unknown"), None);
     assert_eq!(parse_flex_wrap("balance balance"), None);
     assert_eq!(parse_flex_wrap("wrap nowrap"), None);
+    // k38416：nowrap 不在 §5.2 `||` 组内、与 balance 互斥（flex-wrap-invalid oracle）
+    assert_eq!(parse_flex_wrap("nowrap balance"), None);
+    assert_eq!(parse_flex_wrap("balance nowrap"), None);
+}
+
+#[test]
+/// 测试 flex-flow 简写解析（k38416 css-flexbox-2 §5.3 `<'flex-direction'> || <'flex-wrap'>`）
+fn test_parse_flex_flow() {
+    // 单分量：wrap 侧（含 balance 组合）
+    assert_eq!(
+        parse_flex_flow("wrap"),
+        Some(FlexFlowParsed {
+            direction: FlexDirectionValue::Row,
+            wrap: FlexWrapParsed {
+                wrap: FlexWrapValue::Wrap,
+                balance: false
+            }
+        })
+    );
+    assert_eq!(
+        parse_flex_flow("balance"),
+        Some(FlexFlowParsed {
+            direction: FlexDirectionValue::Row,
+            wrap: FlexWrapParsed {
+                wrap: FlexWrapValue::Wrap,
+                balance: true
+            }
+        })
+    );
+    // 单分量：direction 侧（wrap 分量省略按初值 nowrap，§5.3 简写缺省分量
+    // 落 longhand 初值——`flex-flow: column` 计算侧 `column nowrap`）
+    assert_eq!(
+        parse_flex_flow("column"),
+        Some(FlexFlowParsed {
+            direction: FlexDirectionValue::Column,
+            wrap: FlexWrapParsed {
+                wrap: FlexWrapValue::Nowrap,
+                balance: false
+            }
+        })
+    );
+    // 双分量任意序；wrap 分量连续匹配（`balance wrap row` 的 wrap 窗口跨 balance）
+    assert_eq!(
+        parse_flex_flow("row-reverse wrap"),
+        Some(FlexFlowParsed {
+            direction: FlexDirectionValue::RowReverse,
+            wrap: FlexWrapParsed {
+                wrap: FlexWrapValue::Wrap,
+                balance: false
+            }
+        })
+    );
+    assert_eq!(
+        parse_flex_flow("balance wrap row"),
+        Some(FlexFlowParsed {
+            direction: FlexDirectionValue::Row,
+            wrap: FlexWrapParsed {
+                wrap: FlexWrapValue::Wrap,
+                balance: true
+            }
+        })
+    );
+    assert_eq!(
+        parse_flex_flow("column wrap-reverse balance"),
+        Some(FlexFlowParsed {
+            direction: FlexDirectionValue::Column,
+            wrap: FlexWrapParsed {
+                wrap: FlexWrapValue::WrapReverse,
+                balance: true
+            }
+        })
+    );
+    // 引用式分量连续性：wrap 组合体被 direction token 打断 → 整值非法
+    assert_eq!(parse_flex_flow("wrap row balance"), None);
+    assert_eq!(parse_flex_flow("balance column wrap"), None);
+    // nowrap｜balance 互斥随简写收紧
+    assert_eq!(parse_flex_flow("nowrap balance"), None);
+    assert_eq!(parse_flex_flow("nowrap row balance"), None);
+    // 重复/越界 token
+    assert_eq!(parse_flex_flow("nowrap row nowrap"), None);
+    assert_eq!(parse_flex_flow("column wrap column"), None);
+    assert_eq!(parse_flex_flow("unknown"), None);
+    assert_eq!(parse_flex_flow(""), None);
 }
 
 #[test]
