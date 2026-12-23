@@ -26965,7 +26965,19 @@
             // 约束插值性，WAAPI 登记放行（web-animations-1 §5.5 animate keyframe
             // 处理）。
             _zup === 'border-top-left-radius' || _zup === 'border-top-right-radius' ||
-            _zup === 'border-bottom-right-radius' || _zup === 'border-bottom-left-radius';
+            _zup === 'border-bottom-right-radius' || _zup === 'border-bottom-left-radius' ||
+            // 刀k38409（wptfyi-css，2026-12-23）：translate 槽数/单位失配端点对
+            // 豁免——④ 整串单位 multiset 误杀（'0px' px×1 ≠ '-100px -50px 100px'
+            // px×3；'480px 400px 320px' px×3 ≠ '240% 160%' %×2）→ 不登记 → WAAPI
+            // 全 at 恒 underlying（translate-interpolation 页 WA 残 18F＝门独病
+            // 法证形：CSSA/CT 通道同端点组引擎逐槽插值全 Pass＝引擎链无恙，
+            // k233d/k179/k328/k338/TOL/k38388 slice-3 同形）。引擎 tick 臂
+            // interpolate_property_value translate strict 前置委托（k38408
+            // LpSlot/TranslateCalc 型别标——槽缺位补位随对侧型、px↔% 异型槽对
+            // 项插值产 calc 混合形），帧间单位串不约束插值性，WAAPI 登记放行
+            //（css-transforms-2 #translate-property 逐槽 length-percentage 插值、
+            // web-animations-1 §5.5 animate keyframe 处理）。
+            _zup === 'translate';
           // 刀 A1b（css-masking/animations R3，2026-11-18）：position 族逗号列表
           //（mask/background/object-position，css-masking-1 §5.3 文法同 bg-position）
           // 帧间**层数失配**（2 层→1/3 层）被 ④ 整串单位 multiset 误杀——
