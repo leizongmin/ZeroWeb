@@ -77,6 +77,10 @@ pub struct GcsDrainRecord {
 
 static DRAIN_RECORDS: Mutex<VecDeque<Arc<GcsDrainRecord>>> = Mutex::new(VecDeque::new());
 
+/// handle 视图槽专用的 drain 记录队列：与 [`DRAIN_RECORDS`] 同期发布同一记录，独立
+/// 消费避免选择器槽先消费后 handle 槽失去同步机会（两槽缓存独立、生命周期不同）。
+static HANDLE_DRAIN_RECORDS: Mutex<VecDeque<Arc<GcsDrainRecord>>> = Mutex::new(VecDeque::new());
+
 /// 链容量（drop-oldest 兜底）：两次 gCS 探针之间 drain 可连续发布多批（github 水
 /// 合期结构性写风暴），链必须从槽当前代起连续衔接才可增量 replay；超限丢最老批 →
 /// 链断 → 全量 parse 兜底（正确性不变）。`Arc<str>` 共享页面串（相邻批 old/new 同
@@ -692,6 +696,12 @@ pub fn publish_gcs_drain_record(old_html: &str, new_html: &str, mutations: &[Dom
         mutations: mutations.to_vec(),
     });
     if let Ok(mut records) = DRAIN_RECORDS.lock() {
+        records.push_back(Arc::clone(&record));
+        while records.len() > DRAIN_RECORDS_CAP {
+            records.pop_front();
+        }
+    }
+    if let Ok(mut records) = HANDLE_DRAIN_RECORDS.lock() {
         records.push_back(record);
         while records.len() > DRAIN_RECORDS_CAP {
             records.pop_front();
@@ -1315,7 +1325,27 @@ pub fn clear_generation_cache() {
     if let Ok(mut records) = DRAIN_RECORDS.lock() {
         records.clear();
     }
+    if let Ok(mut records) = HANDLE_DRAIN_RECORDS.lock() {
+        records.clear();
+    }
 }
+
+type HandleViewSlot = (
+    String,
+    usize,
+    usize,
+    usize,
+    usize,
+    Arc<str>,
+    Arc<str>,
+    Arc<Vec<(String, String)>>,
+    Arc<Vec<(String, String, String)>>,
+    Document,
+    HashMap<String, NodeId>,
+    HashMap<NodeId, ComputedStyle>,
+    Vec<Stylesheet>,
+    Vec<ShadowScopeStylesheets>,
+);
 
 thread_local! {
     /// s161（html-semantics M2）：动态元素 handle 视图槽——`(html 快照, drain 代际,
@@ -1324,24 +1354,7 @@ thread_local! {
     /// [`GENERATION_CACHE`] 同架构（host 回调仅 js worker 单线程执行，thread_local
     /// 规避 `Document` 非 `Send`），独立成槽：静态路径不重放 handle 链（R51c），两
     /// 视图 doc 内容不同，不得互占。
-    static HANDLE_VIEW_CACHE: RefCell<
-        Option<(
-            String,
-            usize,
-            usize,
-            usize,
-            usize,
-            Arc<str>,
-            Arc<str>,
-            Arc<Vec<(String, String)>>,
-            Arc<Vec<(String, String, String)>>,
-            Document,
-            HashMap<String, NodeId>,
-            HashMap<NodeId, ComputedStyle>,
-            Vec<Stylesheet>,
-            Vec<ShadowScopeStylesheets>,
-        )>,
-    > = const { RefCell::new(None) };
+    static HANDLE_VIEW_CACHE: RefCell<Option<HandleViewSlot>> = const { RefCell::new(None) };
 }
 
 /// s161：动态元素（`createElement` 产物，`__zwHandle` 身份，无 `__zwSelector`）的
@@ -1876,6 +1889,7 @@ fn ensure_handle_view_slot_from(
             let mut sheets: Vec<Stylesheet> = Vec::new();
             let mut scopes: Vec<ShadowScopeStylesheets> = Vec::new();
             let mut incremental_plan: Option<HandleViewChangeSet> = None;
+            let mut incremental_ready: Option<(Vec<NodeId>, Vec<NodeId>)> = None;
             let mut chained = false;
             if let Some(prev_v) = chain_prev_v {
                 let delta = pending_from(prev_v);
@@ -1925,6 +1939,57 @@ fn ensure_handle_view_slot_from(
                     }
                     incremental_plan = collect_handle_view_changes(&doc, slice, &nodes);
                     let _ = super::apply_dom_mutations_full(&mut doc, slice, None, Some(&mut nodes), None, None);
+                    chained = true;
+                } else {
+                    doc = parse_html(html);
+                    nodes = HashMap::new();
+                }
+            } else if let Some(prev_slot) = slot.take() {
+                let (
+                    prev_html,
+                    _prev_g,
+                    prev_v,
+                    _prev_vg,
+                    prev_ap,
+                    prev_css,
+                    prev_adopted,
+                    prev_entries,
+                    prev_se,
+                    mut prev_doc,
+                    mut prev_nodes,
+                    mut prev_styles,
+                    prev_sheets,
+                    prev_scopes,
+                ) = prev_slot;
+                let can_sync = prev_ap == 0
+                    && applied == 0
+                    && Arc::ptr_eq(&prev_css, &css)
+                    && Arc::ptr_eq(&prev_adopted, &adopted)
+                    && Arc::ptr_eq(&prev_entries, &entries)
+                    && Arc::ptr_eq(&prev_se, &shadow_entries)
+                    && prev_scopes.is_empty();
+                let mut synced = None;
+                if can_sync {
+                    strip_synthetic_pseudo_nodes(&mut prev_doc, &mut prev_styles);
+                    if let Some((changed, removed)) = sync_handle_view_drain(
+                        &prev_html,
+                        prev_v,
+                        &mut prev_doc,
+                        &mut prev_nodes,
+                        html,
+                        style_version,
+                        &mut pending_from,
+                    ) {
+                        synced = Some((changed, removed));
+                    }
+                }
+                if let Some((changed, removed)) = synced {
+                    doc = prev_doc;
+                    nodes = prev_nodes;
+                    styles = prev_styles;
+                    sheets = prev_sheets;
+                    scopes = prev_scopes;
+                    incremental_ready = Some((changed, removed));
                     chained = true;
                 } else {
                     doc = parse_html(html);
@@ -2053,17 +2118,21 @@ fn ensure_handle_view_slot_from(
             // OPTIMIZATION：同基座/同 CSS 源的链式追加且仅含样式相关 mutation 时，复用
             // 上一代 styles 做变更子树级联，避免每次 gBCR/gCS 新代都全文档重算（bilibili
             // 单次全量约 150–300ms）。结构/shadow/样式表脏仍走全量兜底。
-            if chained
-                && !runner_showing_active
-                && scopes.is_empty()
-                && let Some(plan) = incremental_plan.take()
-                && let Some((changed, removed)) = finalize_handle_view_changes(&doc, &nodes, plan)
-            {
-                for nid in removed {
-                    styles.remove(&nid);
+            if chained && !runner_showing_active && scopes.is_empty() {
+                let resolved = if let Some(ready) = incremental_ready.take() {
+                    Some(ready)
+                } else if let Some(plan) = incremental_plan.take() {
+                    finalize_handle_view_changes(&doc, &nodes, plan)
+                } else {
+                    None
+                };
+                if let Some((changed, removed)) = resolved {
+                    for nid in removed {
+                        styles.remove(&nid);
+                    }
+                    super::computed_style::compute_styles_for_doc_incremental(&doc, &sheets, &changed, &mut styles);
+                    incremental_done = true;
                 }
-                super::computed_style::compute_styles_for_doc_incremental(&doc, &sheets, &changed, &mut styles);
-                incremental_done = true;
             }
             if !incremental_done {
                 let (new_styles, new_sheets, new_scopes) =
@@ -2463,6 +2532,16 @@ fn finalize_handle_view_changes(
             return None;
         }
     }
+    let out = _hv_prune_changed(doc, changed);
+    plan.removed.sort_unstable();
+    plan.removed.dedup();
+    Some((out, plan.removed))
+}
+
+/// 增量变更点收口：保留最终文档中仍连接的元素，去重并剪掉被祖先变更点子树重算
+/// 覆盖的后代变更点。
+fn _hv_prune_changed(doc: &Document, mut changed: Vec<NodeId>) -> Vec<NodeId> {
+    changed.retain(|&nid| _hv_is_connected_element(doc, nid) && !is_style_or_meta(doc, nid));
     changed.sort_unstable();
     changed.dedup();
     let top: std::collections::HashSet<NodeId> = changed.iter().copied().collect();
@@ -2481,9 +2560,83 @@ fn finalize_handle_view_changes(
             out.push(nid);
         }
     }
-    plan.removed.sort_unstable();
-    plan.removed.dedup();
-    Some((out, plan.removed))
+    out
+}
+
+/// handle 视图 drain 记录同步的逐批 apply：pre-apply 收集增量计划 → 权威 applier
+/// 推进视图 doc（持久 nodes 表）→ post-apply 收口 changed/removed。任一阶段不支持
+/// 返回 `None` 让调用方回退全量 parse+cascade。
+fn _hv_apply_drain_slice(
+    doc: &mut Document,
+    nodes: &mut HashMap<String, NodeId>,
+    slice: &[DomMutation],
+    changed_acc: &mut Vec<NodeId>,
+    removed_acc: &mut Vec<NodeId>,
+) -> Option<()> {
+    if slice.is_empty() {
+        return Some(());
+    }
+    let plan = collect_handle_view_changes(doc, slice, nodes)?;
+    let _ = super::apply_dom_mutations_full(doc, slice, None, Some(nodes), None, None);
+    let (changed, removed) = finalize_handle_view_changes(doc, nodes, plan)?;
+    changed_acc.extend(changed);
+    removed_acc.extend(removed);
+    Some(())
+}
+
+/// 用 [`HANDLE_DRAIN_RECORDS`] 衔接链把 handle 视图槽从旧 `html` 推进到当前 `html`，
+/// 再重放当前 drain 代 pending 队列 `[0..style_version)`；全部批次经增量收集/收口，
+/// 任一记录断链、批次含不支持变体或样式面写回返回 `None` 走全量重建兜底。
+fn sync_handle_view_drain(
+    old_html: &str,
+    prev_v: usize,
+    doc: &mut Document,
+    nodes: &mut HashMap<String, NodeId>,
+    html: &str,
+    style_version: usize,
+    pending_from: &mut impl FnMut(usize) -> Vec<DomMutation>,
+) -> Option<(Vec<NodeId>, Vec<NodeId>)> {
+    let chain: Vec<Arc<GcsDrainRecord>> = {
+        let mut records = HANDLE_DRAIN_RECORDS.lock().ok()?;
+        let start = records.iter().position(|r| r.old_html.as_ref() == old_html)?;
+        for j in start..records.len().saturating_sub(1) {
+            if records[j].new_html.as_ref() != records[j + 1].old_html.as_ref() {
+                return None;
+            }
+        }
+        if records.back()?.new_html.as_ref() != html {
+            return None;
+        }
+        let chain: Vec<_> = records.drain(start..).collect();
+        records.clear();
+        chain
+    };
+    if chain.is_empty() {
+        return None;
+    }
+    let mut changed = Vec::new();
+    let mut removed = Vec::new();
+    for (idx, rec) in chain.iter().enumerate() {
+        let slice: &[DomMutation] = if idx == 0 {
+            if prev_v > rec.mutations.len() {
+                return None;
+            }
+            &rec.mutations[prev_v..]
+        } else {
+            &rec.mutations[..]
+        };
+        _hv_apply_drain_slice(doc, nodes, slice, &mut changed, &mut removed)?;
+    }
+    let m = pending_from(0);
+    let end = style_version.min(m.len());
+    if end < style_version {
+        return None;
+    }
+    _hv_apply_drain_slice(doc, nodes, &m[..end], &mut changed, &mut removed)?;
+    let changed = _hv_prune_changed(doc, changed);
+    removed.sort_unstable();
+    removed.dedup();
+    Some((changed, removed))
 }
 
 thread_local! {
