@@ -1297,8 +1297,12 @@
         var hN = h == null, sN = s == null, lN = l == null;
         var anyNone2 = hN || sN || lN;
         var hV = (hN || h !== h) ? 0 : h;
-        var sV = (sN || s !== s) ? 0 : Math.min(100, Math.max(0, s));
-        var lV = (lN || l !== l) ? 0 : Math.min(100, Math.max(0, l));
+        // S/L 计算值保形不钳（css-color-4 超出 gamut 分量保留——RT 往返语料
+        // 'hsl(from lch(none 20 180) h s l)' → 'hsl(339.80326134 266.58541811%)'
+        // 再声明后 srcComps 须复现同值，钳制即断往返）；rgb 投影出 gamut 由
+        // 序列化输出端钳（_zwCCSerialLegacyRgb）。
+        var sV = (sN || s !== s) ? 0 : s;
+        var lV = (lN || l !== l) ? 0 : l;
         var rgb = _zwCCHslToRgb(hV, sV / 100, lV / 100);
         // srcBare：S/L 槽 % 语法跟随（css-color-4 computed 序列化 echo 输入形
         // ——'hsl(120 80% none)' → '% 形'、RT 'hsl(270 50 none)' → 裸形；
@@ -1315,8 +1319,10 @@
         var h2N = h2 == null, wN = w == null, bN = b == null;
         var anyNone3 = h2N || wN || bN;
         var h2V = (h2N || h2 !== h2) ? 0 : h2;
-        var wV = (wN || w !== w) ? 0 : Math.min(100, Math.max(0, w));
-        var bV = (bN || b !== b) ? 0 : Math.min(100, Math.max(0, b));
+        // W/B 保形不钳（同 hsl 臂——RT 语料 'hwb(none -5.9528854% 86.900168%)'
+        // 往返须复现；_zwCCHwbToRgb 含 w+b≥1 等比归一，负 w 不在此处钳）。
+        var wV = (wN || w !== w) ? 0 : w;
+        var bV = (bN || b !== b) ? 0 : b;
         var rgb2 = _zwCCHwbToRgb(h2V, wV / 100, bV / 100);
         // srcBare：W/B 槽 % 语法跟随（同 hsl 臂——数组槽位 = [wBare, bBare]）。
         return { kind: 'rgb', rgb: rgb2,

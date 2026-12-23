@@ -255,8 +255,11 @@
     if (isNaN(w)) w = 0;
     if (isNaN(b)) b = 0;
     h = ((h % 360) + 360) % 360;
-    w = fr(Math.max(0, Math.min(100, w)) / 100);
-    b = fr(Math.max(0, Math.min(100, b)) / 100);
+    // 上界不钳：灰分支 w+b≥1 按原始值等比（css-color-4 §10——语料 hwb(0
+    // 200% 100%) → rgb(170, 170, 170) 钉，钳后 100/200 比例错出 128）；下界
+    // 钳 0（负 w/b 无语料行，保旧径）。>100% 必落灰分支，非灰径不变。
+    w = fr(Math.max(0, w) / 100);
+    b = fr(Math.max(0, b) / 100);
     if (w + b >= 1) {
       var g8 = Math.round(w / (w + b) * 255);
       return [g8, g8, g8];
