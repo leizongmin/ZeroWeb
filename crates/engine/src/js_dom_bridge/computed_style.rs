@@ -1458,7 +1458,19 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         // ── font 简写（R2761）── style/weight/stretch/size/line-height/family CSSOM 重组。
         "font" => font_shorthand_to_css(style, font_size_px),
         "flex-direction" => flex_direction_str(&style.flex_direction),
-        "flex-wrap" => flex_wrap_str(&style.flex_wrap),
+        // 刀 k38414（css-flexbox-2 §5.2）：balance 修饰随 computed 值透出
+        //（|| 组合 canonical 序 = wrap 分量前、balance 后；balance 单独出现经
+        // parse 归一为 wrap+balance，此处统一发 "wrap balance" 形）。flex-flow
+        // 简写不含 balance（§5.3），串化走 [`flex_wrap_str`] 原形。
+        "flex-wrap" => {
+            let mut s = flex_wrap_str(&style.flex_wrap);
+            if style.flex_wrap_balanced {
+                s.push_str(" balance");
+            }
+            s
+        }
+        // 刀 k38414（css-flexbox-2 §6.1）：flex-line-count 计算值 = 指定整数。
+        "flex-line-count" => style.flex_line_count.to_string(),
         "justify-content" => alignment_str(&style.justify_content),
         "align-items" => alignment_str(&style.align_items),
         "align-self" => alignment_str(&style.align_self),

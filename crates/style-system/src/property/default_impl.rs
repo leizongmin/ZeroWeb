@@ -198,6 +198,8 @@ impl Default for ComputedStyle {
             // Flexbox
             flex_direction: FlexDirectionValue::Row,
             flex_wrap: FlexWrapValue::Nowrap,
+            flex_wrap_balanced: false,
+            flex_line_count: 1,
             justify_content: AlignmentValue::FlexStart,
             align_items: AlignmentValue::Stretch,
             align_self: AlignmentValue::Auto,

@@ -1946,7 +1946,13 @@ mod tests {
             parse_flex_direction("ROW-REVERSE"),
             Some(FlexDirectionValue::RowReverse)
         );
-        assert_eq!(parse_flex_wrap("WRAP-REVERSE"), Some(FlexWrapValue::WrapReverse));
+        assert_eq!(
+            parse_flex_wrap("WRAP-REVERSE"),
+            Some(FlexWrapParsed {
+                wrap: FlexWrapValue::WrapReverse,
+                balance: false
+            })
+        );
         assert_eq!(parse_alignment("SPACE-BETWEEN"), Some(AlignmentValue::SpaceBetween));
         assert_eq!(parse_box_sizing("BORDER-BOX"), Some(BoxSizingValue::BorderBox));
         assert_eq!(parse_visibility("COLLAPSE"), Some(VisibilityValue::Collapse));
@@ -2021,9 +2027,34 @@ mod tests {
 
     #[test]
     fn test_parse_flex_wrap_all() {
-        assert_eq!(parse_flex_wrap("nowrap"), Some(FlexWrapValue::Nowrap));
-        assert_eq!(parse_flex_wrap("wrap"), Some(FlexWrapValue::Wrap));
-        assert_eq!(parse_flex_wrap("wrap-reverse"), Some(FlexWrapValue::WrapReverse));
+        assert_eq!(
+            parse_flex_wrap("nowrap"),
+            Some(FlexWrapParsed {
+                wrap: FlexWrapValue::Nowrap,
+                balance: false
+            })
+        );
+        assert_eq!(
+            parse_flex_wrap("wrap"),
+            Some(FlexWrapParsed {
+                wrap: FlexWrapValue::Wrap,
+                balance: false
+            })
+        );
+        assert_eq!(
+            parse_flex_wrap("wrap-reverse"),
+            Some(FlexWrapParsed {
+                wrap: FlexWrapValue::WrapReverse,
+                balance: false
+            })
+        );
+        assert_eq!(
+            parse_flex_wrap("balance"),
+            Some(FlexWrapParsed {
+                wrap: FlexWrapValue::Wrap,
+                balance: true
+            })
+        );
     }
 
     // ── parse_alignment ─────────────────────────────────────────────────

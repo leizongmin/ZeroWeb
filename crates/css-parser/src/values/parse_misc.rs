@@ -464,13 +464,37 @@ pub fn parse_flex_direction(value: &str) -> Option<FlexDirectionValue> {
 }
 
 /// 解析 CSS flex-wrap 属性值。
-pub fn parse_flex_wrap(value: &str) -> Option<FlexWrapValue> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "nowrap" => Some(FlexWrapValue::Nowrap),
-        "wrap" => Some(FlexWrapValue::Wrap),
-        "wrap-reverse" => Some(FlexWrapValue::WrapReverse),
-        _ => None,
+///
+/// css-flexbox-2 §5.2 grammar `nowrap | [ wrap | wrap-reverse ] || balance`（刀 k38414）：
+/// `||` 允许 wrap 关键字与 balance 任意顺序组合（`wrap balance` / `balance wrap` /
+/// `wrap-reverse balance` 等）；balance 单独出现按 wrap＋balance。
+pub fn parse_flex_wrap(value: &str) -> Option<FlexWrapParsed> {
+    let mut wrap: Option<FlexWrapValue> = None;
+    let mut balance = false;
+    for token in value.trim().to_ascii_lowercase().split_whitespace() {
+        match token {
+            "nowrap" if wrap.is_none() => wrap = Some(FlexWrapValue::Nowrap),
+            "wrap" if wrap.is_none() => wrap = Some(FlexWrapValue::Wrap),
+            "wrap-reverse" if wrap.is_none() => wrap = Some(FlexWrapValue::WrapReverse),
+            "balance" if !balance => balance = true,
+            // 重复或未知 token：按整值非法（css-values §comb ||）
+            _ => return None,
+        }
     }
+    if !balance && wrap.is_none() {
+        return None;
+    }
+    Some(FlexWrapParsed {
+        wrap: wrap.unwrap_or(FlexWrapValue::Wrap),
+        balance,
+    })
+}
+
+/// css-flexbox-2 §6.1 flex-line-count 属性值：`<integer [1,∞]>`（刀 k38414）。
+/// 范围标注为合法性约束，越界整值（0/负）按整值非法。
+pub fn parse_flex_line_count(value: &str) -> Option<u32> {
+    let n: u32 = value.trim().parse().ok()?;
+    (n >= 1).then_some(n)
 }
 
 /// 解析 CSS justify-content / align-items / align-self 属性值。

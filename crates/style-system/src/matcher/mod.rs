@@ -2741,6 +2741,8 @@ fn is_property_supported(property: &str, value: &str) -> bool {
         "box-sizing" => parse_box_sizing(trimmed).is_some(),
         "flex-direction" => parse_flex_direction(trimmed).is_some(),
         "flex-wrap" => parse_flex_wrap(trimmed).is_some(),
+        // k38414（css-flexbox-2 §6.1）：flex-line-count <integer [1,∞]>
+        "flex-line-count" => zero_css_parser::values::parse_flex_line_count(trimmed).is_some(),
         // https://www.w3.org/TR/css-flexbox-1/#flex-grow-property
         "flex-grow" | "flex-shrink" => trimmed.parse::<f64>().is_ok_and(|v| v.is_finite() && v >= 0.0),
         "flex-basis" => crate::property::parse_flex_basis(trimmed).is_some(),

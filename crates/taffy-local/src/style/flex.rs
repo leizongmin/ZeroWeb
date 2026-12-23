@@ -15,6 +15,22 @@ pub trait FlexboxContainerStyle: CoreStyle {
         Style::<Self::CustomIdent>::DEFAULT.flex_wrap
     }
 
+    /// 刀 k38414（css-flexbox-2 §5.2）：`flex-wrap` 值含 `balance` 修饰——多行容器
+    /// 线长均衡（§9.3 balancing line count + §9.7 SSE 最小划分）。仅 `flex_wrap`
+    /// 为 Wrap/WrapReverse 的容器消费；并行旗不占 FlexWrap 变体位。
+    #[inline(always)]
+    fn flex_wrap_balance(&self) -> bool {
+        Style::<Self::CustomIdent>::DEFAULT.flex_wrap_balance
+    }
+
+    /// 刀 k38414（css-flexbox-2 §6.1）：flex-line-count 行数下限（initial 1）。
+    /// balance 容器：平衡线数 = max(贪心行数, 本值)（项数从上钳制）；非 balance
+    /// multi-line 容器：仅参与交叉轴可用空间调整。
+    #[inline(always)]
+    fn flex_line_count(&self) -> u32 {
+        Style::<Self::CustomIdent>::DEFAULT.flex_line_count
+    }
+
     /// How large should the gaps between items in a grid or flex container be?
     #[inline(always)]
     fn gap(&self) -> Size<LengthPercentage> {

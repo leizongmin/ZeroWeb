@@ -868,6 +868,14 @@ pub struct ComputedStyle {
     /// （flexbox-safe-overflow-position-006：「align-self:safe has no effect on -webkit-box」）。
     pub legacy_webkit_box_flex: bool,
 
+    /// css-flexbox-2 §5.2：flex-wrap 胜出值含 `balance` 修饰（刀 k38414）。wrap 分量存
+    /// `flex_wrap`（balance 单独出现时为 Wrap）；legacy `-webkit-box` 容器不消费
+    ///（webkit-box-no-balance：flex-wrap 不适用 legacy box）。
+    pub flex_wrap_balanced: bool,
+    /// css-flexbox-2 §6.1 flex-line-count：balance 行数下限（刀 k38414）。仅 multi-line
+    /// flex 容器生效；initial 1。
+    pub flex_line_count: u32,
+
     // ── Background Image / Position / Repeat / Size / Attachment ──
     /// background-image 属性（支持多图层，CSS 规范渲染顺序为逆序）。
     pub background_image: Vec<BackgroundImageComputedValue>,

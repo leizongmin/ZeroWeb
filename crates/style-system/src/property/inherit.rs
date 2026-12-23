@@ -1711,6 +1711,12 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         }
         "flex-wrap" => {
             style.flex_wrap = default_style.flex_wrap;
+            style.flex_wrap_balanced = false;
+            true
+        }
+        // k38414（css-flexbox-2 §6.1）：非继承属性 initial 重置
+        "flex-line-count" => {
+            style.flex_line_count = 1;
             true
         }
         "justify-content" => {

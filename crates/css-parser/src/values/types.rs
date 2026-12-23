@@ -691,6 +691,18 @@ pub enum FlexWrapValue {
     WrapReverse,
 }
 
+/// css-flexbox-2 §5.2：flex-wrap 解析产物——grammar `nowrap | [ wrap | wrap-reverse ] || balance`
+/// 的 wrap 分量加 balance 修饰位（刀 k38414）。`balance` 单独出现按 wrap＋balance
+///（§5.2「If neither are specified, it behaves as if wrap was specified」）；
+/// `nowrap balance` 语法合法但 §5.2 nowrap＝单行，布局侧以 nowrap 分量为准。
+#[derive(Debug, Clone, PartialEq)]
+pub struct FlexWrapParsed {
+    /// wrap 分量（balance 单独出现时为 [`FlexWrapValue::Wrap`]）。
+    pub wrap: FlexWrapValue,
+    /// 值中是否出现 `balance` 关键字。
+    pub balance: bool,
+}
+
 /// CSS justify-content / align-items 值。
 #[derive(Debug, Clone, PartialEq)]
 pub enum AlignmentValue {

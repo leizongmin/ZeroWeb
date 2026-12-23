@@ -423,12 +423,62 @@ fn test_parse_flex_direction_all() {
 }
 
 #[test]
-/// 测试所有 FlexWrapValue 变体
+/// 测试所有 FlexWrapValue 变体与 balance 组合（k38414 css-flexbox-2 §5.2）
 fn test_parse_flex_wrap_all() {
-    assert_eq!(parse_flex_wrap("nowrap"), Some(FlexWrapValue::Nowrap));
-    assert_eq!(parse_flex_wrap("wrap"), Some(FlexWrapValue::Wrap));
-    assert_eq!(parse_flex_wrap("wrap-reverse"), Some(FlexWrapValue::WrapReverse));
+    assert_eq!(
+        parse_flex_wrap("nowrap"),
+        Some(FlexWrapParsed {
+            wrap: FlexWrapValue::Nowrap,
+            balance: false
+        })
+    );
+    assert_eq!(
+        parse_flex_wrap("wrap"),
+        Some(FlexWrapParsed {
+            wrap: FlexWrapValue::Wrap,
+            balance: false
+        })
+    );
+    assert_eq!(
+        parse_flex_wrap("wrap-reverse"),
+        Some(FlexWrapParsed {
+            wrap: FlexWrapValue::WrapReverse,
+            balance: false
+        })
+    );
+    // balance 单独出现按 wrap＋balance（§5.2 behaves as if wrap）
+    assert_eq!(
+        parse_flex_wrap("balance"),
+        Some(FlexWrapParsed {
+            wrap: FlexWrapValue::Wrap,
+            balance: true
+        })
+    );
+    assert_eq!(
+        parse_flex_wrap("wrap balance"),
+        Some(FlexWrapParsed {
+            wrap: FlexWrapValue::Wrap,
+            balance: true
+        })
+    );
+    assert_eq!(
+        parse_flex_wrap("BALANCE WRAP"),
+        Some(FlexWrapParsed {
+            wrap: FlexWrapValue::Wrap,
+            balance: true
+        })
+    );
+    assert_eq!(
+        parse_flex_wrap("wrap-reverse balance"),
+        Some(FlexWrapParsed {
+            wrap: FlexWrapValue::WrapReverse,
+            balance: true
+        })
+    );
+    // 重复 token / 未组合关键字的裸值非法
     assert_eq!(parse_flex_wrap("unknown"), None);
+    assert_eq!(parse_flex_wrap("balance balance"), None);
+    assert_eq!(parse_flex_wrap("wrap nowrap"), None);
 }
 
 #[test]

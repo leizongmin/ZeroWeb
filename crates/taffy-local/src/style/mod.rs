@@ -598,6 +598,16 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// Should elements wrap, or stay in a single line?
     #[cfg(feature = "flexbox")]
     pub flex_wrap: FlexWrap,
+    /// 刀 k38414（css-flexbox-2 §5.2）：`flex-wrap` 值含 `balance` 修饰——多行容器
+    /// 线长均衡（§9.7 SSE 最小划分）。并行旗不占 FlexWrap 变体位，sideways-lr 的
+    /// Wrap↔WrapReverse 换槽不受影响。仅 `is_wrap` 容器消费。
+    #[cfg(feature = "flexbox")]
+    pub flex_wrap_balance: bool,
+    /// 刀 k38414（css-flexbox-2 §6.1）：flex-line-count 行数下限（initial 1）——
+    /// balance 容器平衡线数取 max(贪心行数, 本值)（项数从上钳制）；非 balance
+    /// multi-line 容器仅参与 §6.1 交叉轴可用空间调整。
+    #[cfg(feature = "flexbox")]
+    pub flex_line_count: u32,
 
     // Flexbox item properties
     /// Sets the initial main axis size of the item
@@ -712,6 +722,10 @@ impl<S: CheapCloneStr> Style<S> {
         flex_direction: FlexDirection::Row,
         #[cfg(feature = "flexbox")]
         flex_wrap: FlexWrap::NoWrap,
+        #[cfg(feature = "flexbox")]
+        flex_wrap_balance: false,
+        #[cfg(feature = "flexbox")]
+        flex_line_count: 1,
         #[cfg(feature = "flexbox")]
         flex_grow: 0.0,
         #[cfg(feature = "flexbox")]
@@ -1114,6 +1128,14 @@ impl<S: CheapCloneStr> FlexboxContainerStyle for Style<S> {
         self.flex_wrap
     }
     #[inline(always)]
+    fn flex_wrap_balance(&self) -> bool {
+        self.flex_wrap_balance
+    }
+    #[inline(always)]
+    fn flex_line_count(&self) -> u32 {
+        self.flex_line_count
+    }
+    #[inline(always)]
     fn gap(&self) -> Size<LengthPercentage> {
         self.gap
     }
@@ -1148,6 +1170,14 @@ impl<T: FlexboxContainerStyle> FlexboxContainerStyle for &'_ T {
     #[inline(always)]
     fn flex_wrap(&self) -> FlexWrap {
         (*self).flex_wrap()
+    }
+    #[inline(always)]
+    fn flex_wrap_balance(&self) -> bool {
+        (*self).flex_wrap_balance()
+    }
+    #[inline(always)]
+    fn flex_line_count(&self) -> u32 {
+        (*self).flex_line_count()
     }
     #[inline(always)]
     fn gap(&self) -> Size<LengthPercentage> {
@@ -1516,6 +1546,10 @@ mod tests {
             flex_direction: Default::default(),
             #[cfg(feature = "flexbox")]
             flex_wrap: Default::default(),
+            #[cfg(feature = "flexbox")]
+            flex_wrap_balance: false,
+            #[cfg(feature = "flexbox")]
+            flex_line_count: 1,
             #[cfg(any(feature = "flexbox", feature = "grid"))]
             align_items: Default::default(),
             #[cfg(any(feature = "flexbox", feature = "grid"))]

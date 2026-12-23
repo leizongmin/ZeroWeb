@@ -4118,6 +4118,7 @@ pub(crate) fn flex_row_intrinsic_width(
     // 步 4/5：item = base + 因子×fraction，钳 max floored by min（§10.4 序＋§4.5 地板），
     // 容器 = 最大线 Σ(item + margin) + gaps + frame。
     let dbg = std::env::var("ZW_FLEX_INTRINSIC_DBG").as_deref() == Ok("1");
+    let mut outer_sizes: Vec<f32> = Vec::with_capacity(items.len());
     let mut sum = 0.0f32;
     for (it, frac) in items.iter().zip(&fracs) {
         let raw = match frac {
@@ -4138,6 +4139,32 @@ pub(crate) fn flex_row_intrinsic_width(
             );
         }
         sum += size_bb + it.ml + it.mr;
+        outer_sizes.push(size_bb + it.ml + it.mr);
+    }
+    // 刀 k38414（css-flexbox-2 §6.1×§9.9）：balance 容器 max-content 主尺寸 =
+    // flex-line-count 平衡划分（§9.7，indefinite 目标 = total/N）后最大线宽。
+    // min-content 臂不走（上方 min_mode 早退 = 最大 item，balance-line-count-intrinsic-002
+    // 基线 0.00% 保持）。FIXME(spec-undefined)：css-flexbox-2 未定义 intrinsic×balance
+    // 组合，Chromium oracle 形为准（WPT balance-line-count-intrinsic 族）。
+    if items.len() > 1
+        && std::env::var("ZW_FLEX_WRAP_BALANCE").as_deref() != Ok("0")
+        && let Some(container_style) = box_node.node_id.and_then(|id| styles.get(&id))
+        && container_style.flex_wrap_balanced
+    {
+        let n = (container_style.flex_line_count as usize).min(items.len());
+        if n > 1
+            && let Some(splits) =
+                balance_partition_intrinsic(&outer_sizes, n, outer_sizes.iter().sum::<f32>() / n as f32, gap)
+        {
+            let mut widest = 0.0f32;
+            let mut start = 0usize;
+            for &end in &splits {
+                let extent: f32 = outer_sizes[start..end].iter().sum::<f32>() + gap * (end - start - 1) as f32;
+                widest = widest.max(extent);
+                start = end;
+            }
+            return Some(widest + frame);
+        }
     }
     Some(sum + gap * (items.len() - 1) as f32 + frame)
 }
@@ -4162,6 +4189,9 @@ pub(crate) fn flex_column_intrinsic_width(
 ) -> Option<f32> {
     let mut max = 0.0f32;
     let mut count = 0usize;
+    // k38414：balance 臂收集面——item cross 贡献＋definite 主轴（高）尺寸
+    let mut crosses: Vec<f32> = Vec::new();
+    let mut definite_mains: Vec<Option<f32>> = Vec::new();
     for child in &box_node.children {
         if child.is_absolute || child.is_fixed {
             continue;
@@ -4208,6 +4238,14 @@ pub(crate) fn flex_column_intrinsic_width(
                 c
             };
             let base = v + ml + mr;
+            crosses.push(base);
+            // 主轴（垂直）definite 尺寸：height Px ＋纵向 frame（无 definite → None，
+            // balance 臂跳过该容器——FIXME(spec)：indefinite 主轴划分目标未定义）
+            let vframe = child.padding_top + child.padding_bottom + child.border_top + child.border_bottom;
+            definite_mains.push(
+                cs.and_then(|s| resolve_intrinsic_real_length(&s.height, s))
+                    .map(|h| h + vframe),
+            );
             if base > max {
                 max = base;
             }
@@ -4217,7 +4255,115 @@ pub(crate) fn flex_column_intrinsic_width(
         return None;
     }
     let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
+    // 刀 k38414（css-flexbox-2 §6.1×§9.9）：balance 列容器 max-content cross 尺寸 =
+    // 按 item 主轴尺寸平衡划分 N 列后 Σ(每列最大 cross)＋cross gap×(N−1)。
+    // FIXME(spec-undefined)：同 row 臂注——intrinsic×balance 组合以 Chromium oracle 形为准。
+    if count > 1
+        && std::env::var("ZW_FLEX_WRAP_BALANCE").as_deref() != Ok("0")
+        && let Some(container_style) = box_node.node_id.and_then(|id| styles.get(&id))
+        && container_style.flex_wrap_balanced
+    {
+        let n = (container_style.flex_line_count as usize).min(count);
+        if n > 1 && definite_mains.iter().all(|m| m.is_some()) {
+            let sizes: Vec<f32> = definite_mains.iter().map(|m| m.unwrap().max(0.0)).collect();
+            if let Some(splits) = balance_partition_intrinsic(&sizes, n, sizes.iter().sum::<f32>() / n as f32, 0.0) {
+                let cross_gap =
+                    resolve_intrinsic_real_length(&container_style.column_gap, container_style).unwrap_or(0.0);
+                let mut sum_cross = 0.0f32;
+                let mut start = 0usize;
+                for &end in &splits {
+                    let widest_line = crosses[start..end].iter().cloned().fold(0.0f32, f32::max);
+                    sum_cross += widest_line;
+                    start = end;
+                }
+                return Some(sum_cross + cross_gap * (n - 1) as f32 + frame);
+            }
+        }
+    }
     Some(max + frame)
+}
+
+/// 刀 k38414（css-flexbox-2 §9.7 intrinsic 域镜像，taffy-local balance_partition 同算法）：
+/// 连续划分 `n_lines` 行最小化 Σ(line_size − target)²。行尺寸 = Σ item 尺寸＋行内
+/// gap（物理行宽口径，balance-005 ref 像素证）；indefinite 无界（无单 item 溢出豁免）；
+/// zero-size 边界 item 归前行（§9.7）；平局取 line 1 items 最多（§9.7 tie-break）。
+/// 返回各行终点（绝对独占索引，升序）；不可行时 None。
+fn balance_partition_intrinsic(sizes: &[f32], n_lines: usize, target: f32, gap: f32) -> Option<Vec<usize>> {
+    let n = sizes.len();
+    if n_lines == 0 || n < n_lines {
+        return None;
+    }
+
+    let mut prefix = Vec::with_capacity(n + 1);
+    prefix.push(0.0f32);
+    for &size in sizes {
+        prefix.push(prefix[prefix.len() - 1] + size);
+    }
+
+    let line_size = |i: usize, j: usize| -> f32 { prefix[j] - prefix[i] + gap * (j - i - 1) as f32 };
+    let line_cost = |i: usize, j: usize| -> f32 {
+        let d = line_size(i, j) - target;
+        d * d
+    };
+
+    let inf = f32::INFINITY;
+    let stride = n + 1;
+    let mut g = vec![inf; (n_lines + 1) * stride];
+    let idx = |k: usize, i: usize| k * stride + i;
+    g[idx(0, n)] = 0.0;
+    for k in 1..=n_lines {
+        for i in (0..=(n - k)).rev() {
+            let mut best = inf;
+            for j in (i + 1)..=(n - (k - 1)) {
+                let rest = g[idx(k - 1, j)];
+                if rest.is_infinite() {
+                    continue;
+                }
+                let cost = line_cost(i, j) + rest;
+                if cost < best {
+                    best = cost;
+                }
+            }
+            g[idx(k, i)] = best;
+        }
+    }
+    let opt = g[idx(n_lines, 0)];
+    if opt.is_infinite() {
+        return None;
+    }
+
+    // §9.7 平局：等 SSE 时逐行贪心取最大 j
+    let eps = (opt.abs() + 1.0) * 1e-4;
+    let mut splits = Vec::with_capacity(n_lines);
+    let (mut i, mut k) = (0usize, n_lines);
+    while k > 0 {
+        let budget = g[idx(k, i)];
+        let mut chosen = i + 1;
+        for j in (i + 1)..=(n - (k - 1)) {
+            let rest = g[idx(k - 1, j)];
+            if !rest.is_infinite() && line_cost(i, j) + rest <= budget + eps {
+                chosen = j;
+            }
+        }
+        splits.push(chosen);
+        i = chosen;
+        k -= 1;
+    }
+
+    // §9.7 边界规则：行首 zero-size item 归前行行尾（indefinite 无界，恒可并）；
+    // 守卫行 li 至少留 1 item（划分须全行非空）
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for li in 1..splits.len() {
+            if sizes[splits[li - 1]] == 0.0 && splits[li - 1] + 1 < splits[li] {
+                splits[li - 1] += 1;
+                changed = true;
+            }
+        }
+    }
+
+    Some(splits)
 }
 
 /// 计算一个 **grid 容器**的固有宽度（max-content 主尺寸）。

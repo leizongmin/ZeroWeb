@@ -842,6 +842,15 @@ pub fn computed_style_to_taffy(
         },
         flex_direction: convert_flex_direction(&style.flex_direction),
         flex_wrap: convert_flex_wrap(&style.flex_wrap),
+        // k38414（css-flexbox-2 §5.2）：balance 修饰走 taffy 并行旗（FlexWrap 三变体
+        // 不动，R6922 sideways-lr 的 Wrap↔WrapReverse 换槽不受影响）。门：balance 隐含
+        // multi-line，nowrap 单行无平衡对象；legacy -webkit-box 不适用 flex-wrap
+        //（webkit-box-no-balance：`flex-wrap:balance doesn't apply to a -webkit-box`）。
+        flex_wrap_balance: style.flex_wrap_balanced
+            && !matches!(style.flex_wrap, FlexWrapValue::Nowrap)
+            && !style.legacy_webkit_box_flex,
+        // k38414（css-flexbox-2 §6.1）：flex-line-count 行数下限，仅 multi-line 消费
+        flex_line_count: style.flex_line_count.max(1),
         flex_basis: if collapsed
             && (std::env::var("ZW_VC_NONFLEX_STRUT").as_deref() == Ok("0") || (style.flex_grow as f32) > 0.0)
         {

@@ -2122,7 +2122,17 @@ pub fn apply_property_value_with_quirks(
         }
         "flex-wrap" => {
             if let Some(v) = values::parse_flex_wrap(value) {
-                style.flex_wrap = v;
+                style.flex_wrap = v.wrap;
+                // k38414（css-flexbox-2 §5.2）：balance 修饰位随同一声明原子置位
+                style.flex_wrap_balanced = v.balance;
+                return true;
+            }
+        }
+        // k38414（css-flexbox-2 §6.1）：flex-line-count = <integer [1,∞]>，
+        // balance 行数下限；仅 multi-line flex 容器消费
+        "flex-line-count" => {
+            if let Some(n) = values::parse_flex_line_count(value) {
+                style.flex_line_count = n;
                 return true;
             }
         }

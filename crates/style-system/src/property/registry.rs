@@ -196,6 +196,8 @@ impl PropertyRegistry {
             // Flexbox
             "flex-direction" => Some(FlexDirection(FlexDirectionValue::Row)),
             "flex-wrap" => Some(FlexWrap(FlexWrapValue::Nowrap)),
+            // k38414（css-flexbox-2 §6.1）：flex-line-count <integer [1,∞]>，initial 1
+            "flex-line-count" => Some(Number(1.0)),
             "justify-content" => Some(Alignment(AlignmentValue::FlexStart)),
             "align-items" => Some(Alignment(AlignmentValue::Stretch)),
             "align-self" => Some(Alignment(AlignmentValue::Auto)),
@@ -971,6 +973,9 @@ impl PropertyRegistry {
             "text-fit",
             "flex-direction",
             "flex-wrap",
+            // k38414（css-flexbox-2 §6.1）：flex-line-count 注册面（CSS.supports
+            // 前置门＋decl_supported 尾门＋initial_value 完备性）
+            "flex-line-count",
             "justify-content",
             "align-items",
             "align-self",

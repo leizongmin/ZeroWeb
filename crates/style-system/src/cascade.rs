@@ -283,6 +283,7 @@ const ENUM_KEYWORD_PROPS: &[&str] = &[
     "box-sizing",
     "flex-direction",
     "flex-wrap",
+    "flex-line-count",
     "column-count",
 ];
 
@@ -295,8 +296,8 @@ const ENUM_KEYWORD_PROPS: &[&str] = &[
 /// 级联结果→初值/继承，与旧行为一致。
 fn is_invalid_enum_value(property: &str, value: &str) -> bool {
     use zero_css_parser::values::{
-        parse_box_sizing, parse_clear, parse_column_count, parse_display, parse_flex_direction, parse_flex_wrap,
-        parse_float, parse_overflow, parse_position, parse_visibility,
+        parse_box_sizing, parse_clear, parse_column_count, parse_display, parse_flex_direction, parse_flex_line_count,
+        parse_flex_wrap, parse_float, parse_overflow, parse_position, parse_visibility,
     };
     if !ENUM_KEYWORD_PROPS.contains(&property) {
         return false;
@@ -323,6 +324,9 @@ fn is_invalid_enum_value(property: &str, value: &str) -> bool {
         "box-sizing" => parse_box_sizing(v).is_none(),
         "flex-direction" => parse_flex_direction(v).is_none(),
         "flex-wrap" => parse_flex_wrap(v).is_none(),
+        // k38414（css-flexbox-2 §6.1）：flex-line-count 须为 ≥1 整数，非法值级联期
+        // 丢弃（同 R2066 column-count 口径：防后到非法声明覆盖前到合法值）。
+        "flex-line-count" => parse_flex_line_count(v).is_none(),
         // R2066：column-count 须为 auto 或正整数（CSS Multicol §3）。
         // 非法值（-1 / 2.1 等）须在级联时按未声明处理——否则后到的非法声明因 order 更高
         // 胜出，apply 阶段 parse_column_count 返 None 不赋值，column_count 回退初值 Auto，

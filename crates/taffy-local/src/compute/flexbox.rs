@@ -27,6 +27,18 @@ use super::common::content_size::compute_content_size_contribution;
 static FLEX_INTRINSIC_MAIN_PROBE: std::sync::LazyLock<bool> =
     std::sync::LazyLock::new(|| std::env::var("ZW_FLEX_INTRINSIC_MAIN_PROBE").as_deref() != Ok("0"));
 
+/// 刀 k38414（css-flexbox-2 §5.2/§9.3/§9.7）：`flex-wrap: balance` 线平衡
+///（balance 修饰＋flex-line-count 行数下限；kill-switch `ZW_FLEX_WRAP_BALANCE=0`
+/// 回退，default-on）。
+static FLEX_WRAP_BALANCE: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var("ZW_FLEX_WRAP_BALANCE").as_deref() != Ok("0"));
+
+// k38414 刀面指纹（flex-wrap: balance 线平衡通道：§9.3 平衡行数计数＋§9.7 SSE
+// 最小划分）：bin 内 grep -a 可验。
+#[used]
+#[allow(dead_code)]
+static K38414_FLEXBALANCE_FACE: [u8; 29] = *b"ZW-K38414-FLEXBALANCE-FACE-01";
+
 // k383⑰ 刀面指纹（flex 容器首基线：§8.5 反向视觉首选择＋内容合成＋去双计）：
 // bin 内 grep -a 可验。
 #[used]
@@ -183,6 +195,11 @@ struct AlgoConstants {
     is_wrap: bool,
     /// Is the wrap direction inverted
     is_wrap_reverse: bool,
+    /// 刀 k38414（css-flexbox-2 §5.2）：`balance` 修饰位（§9.3/§9.7 线平衡，
+    /// 仅多行容器消费；含 kill-switch 与离场门）
+    flex_wrap_balance: bool,
+    /// 刀 k38414（css-flexbox-2 §6.1）：flex-line-count（≥1，initial 1）
+    flex_line_count: u32,
 
     /// The item's min_size style
     min_size: Size<Option<f32>>,
@@ -630,6 +647,10 @@ fn compute_constants(
     let is_column = dir.is_column();
     let is_wrap = matches!(style.flex_wrap(), FlexWrap::Wrap | FlexWrap::WrapReverse);
     let is_wrap_reverse = style.flex_wrap() == FlexWrap::WrapReverse;
+    // 刀 k38414：balance 门（converter 已按 nowrap/legacy box 离场；此处挂
+    // kill-switch 与多行语义，nowrap 容器自然不消费）
+    let flex_wrap_balance = style.flex_wrap_balance() && *FLEX_WRAP_BALANCE;
+    let flex_line_count = style.flex_line_count().max(1);
 
     let aspect_ratio = style.aspect_ratio();
     let margin = style
@@ -687,6 +708,8 @@ fn compute_constants(
         is_column,
         is_wrap,
         is_wrap_reverse,
+        flex_wrap_balance,
+        flex_line_count,
         min_size: style
             .min_size()
             .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
@@ -1223,6 +1246,28 @@ fn collect_flex_lines<'a>(
             // If we're sizing under a max-content constraint then the flex items will never wrap
             // (at least for now - future extensions to the CSS spec may add provisions for forced wrap points)
             AvailableSpace::MaxContent => {
+                // 刀 k38414（css-flexbox-2 §9.3＋§9.7）：balance 容器内在主轴尺寸按
+                // flex-line-count 平衡划分——max-content 约束下贪心行数恒 1，故
+                // N = clamp(flex-line-count, [1, item 数])（§9.3）。无 definite
+                // inner main，行不可行性只剩非空性（§9.7 溢出豁免不适用）。
+                // FIXME(spec-undefined): §9.7 目标基于 definite inner main；
+                // indefinite 链目标取 total/N（方差最小化），css-flexbox-2 未定义。
+                if constants.flex_wrap_balance && flex_items.len() > 1 && constants.flex_line_count > 1 {
+                    let main_axis_gap = constants.gap.main(constants.dir);
+                    let sizes: Vec<f32> = flex_items
+                        .iter()
+                        .map(|child| child.hypothetical_outer_size.main(constants.dir).max(0.0))
+                        .collect();
+                    let n_target =
+                        usize::try_from(constants.flex_line_count).unwrap_or(usize::MAX).clamp(1, flex_items.len());
+                    let total: f32 = sizes.iter().sum();
+                    let target = total / n_target as f32;
+                    if n_target > 1 {
+                        if let Some(splits) = balance_partition(&sizes, n_target, target, None, main_axis_gap) {
+                            return balance_build_lines(flex_items, &splits);
+                        }
+                    }
+                }
                 let mut lines = new_vec_with_capacity(1);
                 lines.push(FlexLine {
                     items: flex_items.as_mut_slice(),
@@ -1251,6 +1296,33 @@ fn collect_flex_lines<'a>(
                 let mut lines = new_vec_with_capacity(1);
                 let mut flex_items = &mut flex_items[..];
                 let main_axis_gap = constants.gap.main(constants.dir);
+
+                // 刀 k38414（css-flexbox-2 §9.3 balancing line count＋§9.7 Balancing
+                // Flex Items）：balance 容器先按 §9.1 收集规则以 item 外假想主尺寸
+                // （floor 0）贪心计行数（非平衡），N = max(贪心行数, flex-line-count)
+                // 再钳制 ≤ item 数；以最小 Σ(line_size − inner main)² 连续划分建行。
+                if constants.flex_wrap_balance && flex_items.len() > 1 {
+                    let sizes: Vec<f32> = flex_items
+                        .iter()
+                        .map(|child| child.hypothetical_outer_size.main(constants.dir).max(0.0))
+                        .collect();
+                    let greedy = balance_greedy_line_count(&sizes, main_axis_available_space, main_axis_gap);
+                    let n_target = usize::try_from(constants.flex_line_count)
+                        .unwrap_or(usize::MAX)
+                        .max(greedy)
+                        .clamp(1, flex_items.len());
+                    if n_target > 1 {
+                        if let Some(splits) = balance_partition(
+                            &sizes,
+                            n_target,
+                            main_axis_available_space,
+                            Some(main_axis_available_space),
+                            main_axis_gap,
+                        ) {
+                            return balance_build_lines(flex_items, &splits);
+                        }
+                    }
+                }
 
                 while !flex_items.is_empty() {
                     // Find index of the first item in the next line
@@ -1281,6 +1353,153 @@ fn collect_flex_lines<'a>(
             }
         }
     }
+}
+
+/// 刀 k38414（css-flexbox-2 §9.3）：平衡行数计数基准——以非平衡贪心（§9.1 收集
+/// 语义，item 尺寸 floor 0）布行计数。调用方保证 `sizes` 非空。
+fn balance_greedy_line_count(sizes: &[f32], available: f32, gap: f32) -> usize {
+    let mut count = 1usize;
+    let mut line_length = sizes.first().copied().unwrap_or(0.0);
+    for &size in &sizes[1..] {
+        if line_length + gap + size > available {
+            count += 1;
+            line_length = size;
+        } else {
+            line_length += gap + size;
+        }
+    }
+    count
+}
+
+/// 刀 k38414（css-flexbox-2 §9.7 Balancing Flex Items）：把连续 items 划分为
+/// `n_lines` 条非空行，最小化 Σ(line_size − target)²。行尺寸 = Σ item 外假想主
+/// 尺寸（floor 0）＋行内 gap；`max_line` 约束下多 item 行不得超出（单 item 行
+/// 豁免，§9.7）；§9.7 平局规则取 line 1 items 最多、其次 line 2…；§9.7 边界
+/// 规则把行首 zero-size item 归前行行尾（前行并入后溢出则保留）。
+/// 返回各行终点（绝对独占索引，升序，末项 = sizes.len()）；划分不可行时 None。
+/// FIXME(spec-undefined)：§9.7 行尺寸是否含 gap 未定义，取物理行宽（含 gap）；
+/// 边界规则的严格语义（合法划分集上 SSE 最小）以贪心归一近似——语料行为一致。
+fn balance_partition(sizes: &[f32], n_lines: usize, target: f32, max_line: Option<f32>, gap: f32) -> Option<Vec<usize>> {
+    let n = sizes.len();
+    if n_lines == 0 || n < n_lines {
+        return None;
+    }
+
+    let mut prefix = new_vec_with_capacity(n + 1);
+    prefix.push(0.0f32);
+    for &size in sizes {
+        prefix.push(prefix[prefix.len() - 1] + size);
+    }
+
+    let line_size = |i: usize, j: usize| -> f32 { prefix[j] - prefix[i] + gap * (j - i - 1) as f32 };
+    let line_cost = |i: usize, j: usize| -> f32 {
+        let d = line_size(i, j) - target;
+        d * d
+    };
+    let line_feasible = |i: usize, j: usize| -> bool {
+        if j <= i {
+            return false;
+        }
+        match max_line {
+            Some(max) if j - i > 1 => line_size(i, j) <= max,
+            _ => true,
+        }
+    };
+
+    // 后缀 DP：g[k][i] = items[i..] 划成 k 行的最小 Σ(line−target)²（∞=不可行）
+    let inf = f32::INFINITY;
+    let stride = n + 1;
+    let mut g = new_vec_with_capacity((n_lines + 1) * stride);
+    for _ in 0..(n_lines + 1) * stride {
+        g.push(inf);
+    }
+    let idx = |k: usize, i: usize| k * stride + i;
+    g[idx(0, n)] = 0.0;
+    for k in 1..=n_lines {
+        for i in (0..=(n - k)).rev() {
+            let mut best = inf;
+            for j in (i + 1)..=(n - (k - 1)) {
+                if !line_feasible(i, j) {
+                    continue;
+                }
+                let rest = g[idx(k - 1, j)];
+                if rest.is_infinite() {
+                    continue;
+                }
+                let cost = line_cost(i, j) + rest;
+                if cost < best {
+                    best = cost;
+                }
+            }
+            g[idx(k, i)] = best;
+        }
+    }
+    let opt = g[idx(n_lines, 0)];
+    if opt.is_infinite() {
+        return None;
+    }
+
+    // §9.7 平局：等 SSE 时逐行贪心取最大 j（= 本行 items 最多，行序先 line 1）
+    let eps = (opt.abs() + 1.0) * 1e-4;
+    let mut splits = new_vec_with_capacity(n_lines);
+    let (mut i, mut k) = (0usize, n_lines);
+    while k > 0 {
+        let budget = g[idx(k, i)];
+        let mut chosen = i + 1;
+        for j in (i + 1)..=(n - (k - 1)) {
+            if !line_feasible(i, j) {
+                continue;
+            }
+            let rest = g[idx(k - 1, j)];
+            if rest.is_infinite() {
+                continue;
+            }
+            if line_cost(i, j) + rest <= budget + eps {
+                chosen = j;
+            }
+        }
+        splits.push(chosen);
+        i = chosen;
+        k -= 1;
+    }
+
+    // §9.7 边界规则：行首 zero-size item 归前行行尾，除非前行并入后溢出；
+    // 守卫行 li 至少留 1 item（划分须全行非空）
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for li in 1..splits.len() {
+            let line_start = splits[li - 1];
+            if sizes[line_start] != 0.0 || line_start + 1 >= splits[li] {
+                continue;
+            }
+            let prev_start = if li >= 2 { splits[li - 2] } else { 0 };
+            let fits = match max_line {
+                None => true,
+                Some(max) => line_size(prev_start, line_start + 1) <= max,
+            };
+            if fits {
+                splits[li - 1] += 1;
+                changed = true;
+            }
+        }
+    }
+
+    Some(splits)
+}
+
+/// 刀 k38414：按平衡划分终点（绝对独占索引）建 [`FlexLine`] 序列（§9.7 划分产出）。
+fn balance_build_lines<'a>(flex_items: &'a mut [FlexItem], splits: &[usize]) -> Vec<FlexLine<'a>> {
+    let mut lines = new_vec_with_capacity(splits.len());
+    let mut rest: &'a mut [FlexItem] = flex_items;
+    let mut consumed = 0usize;
+    for &end in splits.iter() {
+        let (line_items, tail) = rest.split_at_mut(end - consumed);
+        lines.push(FlexLine { items: line_items, cross_size: 0.0, offset_cross: 0.0 });
+        rest = tail;
+        consumed = end;
+    }
+    lines
 }
 
 /// Determine the container's main size (if not already known)
