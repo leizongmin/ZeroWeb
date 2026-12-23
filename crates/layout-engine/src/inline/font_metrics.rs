@@ -227,6 +227,8 @@ impl FontMetricProvider for FontLoader {
 pub struct FontMetricMap {
     map: FontFamilyMetricMap,
     line_metrics_enabled: bool,
+    /// 默认产品路径：显式族名用真实行度量，generic / 未解析族仍走常数比。
+    explicit_line_metrics: bool,
 }
 
 impl FontMetricMap {
@@ -235,6 +237,20 @@ impl FontMetricMap {
         Self {
             map,
             line_metrics_enabled,
+            explicit_line_metrics: false,
+        }
+    }
+
+    /// 产品默认：`line-height:normal` 对 first available 的显式族名读取真实度量。
+    ///
+    /// generic 族（`sans-serif` 等）和未解析列表仍回退常数比，避免把 welcome 这类
+    /// 已对齐页面重新推进 R2393 的全量 hhea 路径。`ZW_PERFONT_LINEHEIGHT=1` 仍打开
+    /// 含 generic 的全量路径；`=0` 关闭本默认。
+    pub fn with_explicit_platform_metrics(map: FontFamilyMetricMap) -> Self {
+        Self {
+            map,
+            line_metrics_enabled: false,
+            explicit_line_metrics: true,
         }
     }
 }
@@ -257,19 +273,50 @@ impl FontMetricMap {
             })
             .or_else(|| map.values().min_by_key(|m| m.font_id))
     }
+
+    /// CSS 列表里第一个已加载族。generic 关键字表示作者要的是通用族默认，不取 hhea。
+    /// 未命中时不回退主字体，保持常数 `line-height:normal`。
+    ///
+    /// https://drafts.csswg.org/css-fonts-4/#first-available-font
+    /// https://drafts.csswg.org/css-inline-3/#valdef-line-height-normal
+    fn explicit_family_metrics<'a>(
+        family: &[String],
+        map: &'a FontFamilyMetricMap,
+    ) -> Option<&'a zero_render_foundation::font::FontFamilyMetrics> {
+        let metrics = family.iter().find_map(|fam| {
+            let bare = fam.trim_matches('"').trim_matches('\'');
+            map.get(bare)
+                .or_else(|| map.iter().find(|(k, _)| k.eq_ignore_ascii_case(bare)).map(|(_, v)| v))
+                .map(|metrics| (bare, metrics))
+        })?;
+        if zero_render_foundation::font::is_generic_family_keyword(metrics.0) {
+            return None;
+        }
+        Some(metrics.1)
+    }
 }
 
 impl FontMetricProvider for FontMetricMap {
     fn line_metrics(&self, font_family: &[String], size: f32) -> Option<LineMetrics> {
-        if !self.line_metrics_enabled {
-            return self.downloaded_line_metrics(font_family, size);
+        if self.line_metrics_enabled {
+            let metrics = Self::resolve_family_metrics(font_family, &self.map)?;
+            return Some(rounded_line_metrics(LineMetrics {
+                ascent: metrics.ascent * size,
+                descent: metrics.descent * size,
+                line_gap: metrics.line_gap * size,
+            }));
         }
-        let metrics = Self::resolve_family_metrics(font_family, &self.map)?;
-        Some(rounded_line_metrics(LineMetrics {
-            ascent: metrics.ascent * size,
-            descent: metrics.descent * size,
-            line_gap: metrics.line_gap * size,
-        }))
+        // https://drafts.csswg.org/css-inline-3/#valdef-line-height-normal
+        if self.explicit_line_metrics
+            && let Some(metrics) = Self::explicit_family_metrics(font_family, &self.map)
+        {
+            return Some(rounded_line_metrics(LineMetrics {
+                ascent: metrics.ascent * size,
+                descent: metrics.descent * size,
+                line_gap: metrics.line_gap * size,
+            }));
+        }
+        self.downloaded_line_metrics(font_family, size)
     }
 
     fn downloaded_line_metrics(&self, font_family: &[String], size: f32) -> Option<LineMetrics> {
@@ -762,6 +809,39 @@ mod tests {
                 descent: -4.0,
                 line_gap: 2.0,
             })
+        );
+    }
+
+    #[test]
+    fn explicit_platform_metrics_use_named_family_but_not_generic() {
+        let mut named = family_metrics(1.0);
+        named.line_gap = 0.0;
+        named.ascent = 1.069;
+        named.descent = -0.293;
+        let mut generic = family_metrics(1.0);
+        generic.font_id = 3;
+        generic.ascent = 0.9;
+        generic.descent = -0.2;
+        generic.line_gap = 0.0;
+        let entries =
+            std::collections::HashMap::from([("Segoe UI".to_string(), named), ("sans-serif".to_string(), generic)]);
+        let provider = FontMetricMap::with_explicit_platform_metrics(entries);
+        let named_family = ["\"Segoe UI\"".to_string(), "sans-serif".to_string()];
+        let metrics = provider
+            .line_metrics(&named_family, 17.6)
+            .expect("explicit Segoe UI metrics");
+        assert_eq!(metrics.ascent, 19.0);
+        assert_eq!(metrics.descent, -5.0);
+        assert_eq!(metrics.line_gap, 0.0);
+        assert!(
+            provider.line_metrics(&["sans-serif".to_string()], 17.6).is_none(),
+            "generic sans-serif must keep the constant normal ratio"
+        );
+        assert!(
+            provider
+                .line_metrics(&["Missing Face".to_string(), "sans-serif".to_string()], 17.6)
+                .is_none(),
+            "first available generic after a missing name must keep the constant ratio"
         );
     }
 

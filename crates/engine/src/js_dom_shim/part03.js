@@ -52022,6 +52022,29 @@ return e;
     }
     return out.length ? out.join(' ') : '';
   }
+  // 刀csp-clone（wptfyi-network DC-2）：CSSOM 写臂 style 内容属性同步物化——
+  // cssom-1 §update style attribute：IDL setter/setProperty/removeProperty/简写
+  // 展开各臂变更即时串化回写元素 style attribute（Chromium 活体
+  // `el.style.color='red'` 后 getAttribute('style') 即 'color: red;'）。此前只
+  // cssText 臂（_k182Write）落真属性，IDL 写面 attr 恒 null/陈值——cloneNode
+  // 拷不到声明、CSP 页克隆链全灭（inline-style-allowed-while-cloning-objects
+  // 11 案根因；probe5 定谳：SetAttr 通道落 journal 后克隆源 NamedNodeMap lw
+  // 视图即见，克隆随带/克隆 CSSOM/computed 全链自动点亮）。文本 = 各写臂尾
+  // CeSync 同一 _zwStyleAttrText(readRaw()) 串化形；通道 = _k182Write 既有
+  // __zw_set_attr[_handle]（raw host 回调直推 journal，无 JS 层 MO/CE 二次
+  // 派发——_k182Write 先例；泵 apply 端 SetAttr 尾覆盖 per-prop SetStyle，
+  // latest-wins 幂等）。CSSOM 源写不经 parse 期 style-src-attr 门
+  //（webview gate_style_attributes 只站属性本体——spec 豁免，CSSOM 置样式
+  // 不受 style-src-attr 约束；克隆体属性拷贝同豁免）。
+  // https://drafts.csswg.org/cssom-1/#update-style-attribute
+  function _zwStyleSyncAttrWrite(sel, handle, raw) {
+    var text = _zwStyleAttrText(raw);
+    if (handle) {
+      if (typeof __zw_set_attr_handle === 'function') __zw_set_attr_handle(handle, 'style', text);
+    } else if (typeof __zw_set_attr === 'function') {
+      __zw_set_attr(sel, 'style', text);
+    }
+  }
   // style 写汇点派发：新值 text 由调用方传（_zwStyleAttrText(readRaw())
   // store 写臂 / 串行化文本 cssText 臂）；old 取影子，缺位回落真属性
   //（absent → null，spec old/new null 表 absent；cssText 真写臂传 pre-attr
@@ -52346,6 +52369,7 @@ return e;
         } else {
           return; // 无声明可摘 = no-op
         }
+        _zwStyleSyncAttrWrite(sel, handle, readRaw());
         _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style', oldValue: _k198MoOld });
         _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()), _k198Pre);
         return;
@@ -52379,6 +52403,7 @@ return e;
             delete ptSh['position-try-order'];
             delete ptSh['position-try-fallbacks'];
           }
+          _zwStyleSyncAttrWrite(sel, handle, readRaw());
           _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style', oldValue: _k198MoOld });
           _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()), _k198Pre);
           return;
@@ -52396,6 +52421,7 @@ return e;
               delete ptSh2['position-try-order'];
               delete ptSh2['position-try-fallbacks'];
             }
+            _zwStyleSyncAttrWrite(sel, handle, readRaw());
             _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style', oldValue: _k198MoOld });
             _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()), _k198Pre);
             return;
@@ -52478,6 +52504,7 @@ return e;
                 if (handle) __zw_set_style_handle(handle, gDecls[gi][0], gv);
                 else __zw_set_style(sel, gDecls[gi][0], gv);
               }
+              _zwStyleSyncAttrWrite(sel, handle, readRaw());
               _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style', oldValue: _k198MoOld });
               _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()), _k198Pre);
               return;
@@ -52501,6 +52528,7 @@ return e;
       }
       if (handle) __zw_set_style_handle(handle, prop, v);
       else __zw_set_style(sel, prop, v);
+      _zwStyleSyncAttrWrite(sel, handle, readRaw());
       _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style', oldValue: _k198MoOld });
       _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()), _k198Pre);
     };
@@ -52678,6 +52706,7 @@ return e;
                 __zw_remove_style(sel, 'position-try-order');
                 __zw_remove_style(sel, 'position-try-fallbacks');
               }
+              _zwStyleSyncAttrWrite(sel, handle, readRaw());
               _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style', oldValue: _k198MoOld });
               _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()), _k198Pre);
               return prev;
@@ -52708,6 +52737,7 @@ return e;
             } else if (!handle && typeof __zw_remove_style === 'function') {
               __zw_remove_style(sel, prop);
             }
+            _zwStyleSyncAttrWrite(sel, handle, readRaw());
             _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style', oldValue: _k198MoOld });
             _zwStyleCeSyncDeferred(sel, handle, _zwStyleAttrText(readRaw()), _k198Pre);
             return prev;
