@@ -125,6 +125,29 @@ pub(crate) fn background_reconstruct_from_style(raw: &str, prop: &str) -> String
     if shorthand_invalid {
         return String::new();
     }
+    // 刀csp-clone（wptfyi-network DC-2）：零 background 家族声明 → 简写读空值语义
+    //——raw 无任何 background 长手/简写声明时（如 `color: red` 单声明块），简写
+    // getter 返空串（CSSOM §serialize：无声明可串化；Chromium 活体
+    // `cssText='color: red'` 后 background getter 为 ""，corpus
+    // inline-style-allowed-while-cloning-objects 子测 12 判官形）。既有 'none'
+    // 占位形（下方 parts.is_empty 臂）只服务**已声明**槽的全初值层（multi-layer
+    // 中位判官形），零声明面不发射层位。position 投影（position_only）维持既有形
+    //（该车道本刀无判据，不扩面）。
+    // https://drafts.csswg.org/css-backgrounds-3/#background
+    if !position_only
+        && slots.color.is_none()
+        && slots.image.is_none()
+        && slots.repeat.is_none()
+        && slots.position.is_none()
+        && slots.position_x.is_none()
+        && slots.position_y.is_none()
+        && slots.size.is_none()
+        && slots.attachment.is_none()
+        && slots.clip.is_none()
+        && slots.origin.is_none()
+    {
+        return String::new();
+    }
     let resolved = resolve_slots(&slots);
     // 任一槽含 var() → specified 面不可串化（token 流无简写整体形）。
     if resolved.iter().any(|(_, v)| v.contains("var(")) {

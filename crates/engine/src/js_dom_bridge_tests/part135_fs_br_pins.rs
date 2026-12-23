@@ -102,10 +102,13 @@ pin("fc-T", "forecolor", "#0000FF", "true");
         "选区端点须保持 foo@0..bar@3: {}",
         snap_str
     );
-    // 反向钉：forecolor T 形 br 仍裹进 span color 载体（录形 data/forecolor.js:38）
+    // 反向钉：forecolor T 形 br 仍裹进 span color 载体（录形 data/forecolor.js:38；
+    // 载体 style 串化取 CSSOM 规范形 `color: rgb(0, 0, 255);`——刀csp-clone 起
+    // CSSOM 写臂即时物化 style attribute（cssom-1 §update style attribute），
+    // 录形旧内部拼接无空格无尾分号形态随之退役，Chromium 同规范形）
     assert!(
         snap_str.contains("<br></span></p>")
-            && snap_str.contains(r#"color:rgb(0, 0, 255)\\\"><br>"#),
+            && snap_str.contains(r#"color: rgb(0, 0, 255);\\\"><br>"#),
         "forecolor 反向钉不符（br 须仍裹载体）: {}",
         snap_str
     );
