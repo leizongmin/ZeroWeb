@@ -26826,10 +26826,25 @@
         // 保形透传（k283 同形），引擎 ② 混合臂端点预合成消费。
         // https://drafts.csswg.org/css-text-3/#text-indent-property
         var _zwIsSp = _zp === 'text-indent' || _zp === 'letter-spacing' || _zp === 'word-spacing';
-        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && !_zwIsOp && !_zwIsTx && !_zwIsSp && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
+        // 刀k38411（wptfyi-css，2026-12-23）：css-backgrounds composition 九长手
+        // 入引擎合成分类——border-image 三长手与 mask-border 三长手同文法同解析器
+        //（逐槽同型求和，animation.rs 域门＋compose 三臂＋换道名单已备）、
+        // border-*-radius 四长手 LP 对逐轴加法、background-position/size 逐层
+        // (px, pct) 系数加法。shim 分类面此前不含 → _zwComposeAddKeyframes 白名单
+        // 拒 → unsafe 不登记 → WAAPI composition 臂 got 恒 underlying（CSSA 同面
+        // 部分 Pass＝引擎链无恙唯 shim 门独病法证形，k283/k38362 同构）。混合 op
+        // 帧族（composition 页 chain replace↔add）走 _zwMbMixed 帧级 composite
+        // 保形透传（k283 同形），引擎 ② 混合臂端点预合成消费。
+        // https://drafts.csswg.org/css-backgrounds-3/#border-image
+        var _zwIsBg = _zp === 'border-image-slice' || _zp === 'border-image-width' ||
+          _zp === 'border-image-outset' || _zp === 'border-top-left-radius' ||
+          _zp === 'border-top-right-radius' || _zp === 'border-bottom-left-radius' ||
+          _zp === 'border-bottom-right-radius' || _zp === 'background-position' ||
+          _zp === 'background-size';
+        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && !_zwIsOp && !_zwIsTx && !_zwIsSp && !_zwIsBg && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
         var _u = _ops[0];
         for (var _oi = 1; _oi < _ops.length; _oi++) { if (_ops[_oi] !== _u) { _u = ''; break; } }
-        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs || _zwIsPal || _zwIsOp || _zwIsTx || _zwIsSp) && _u === '') { _zwMbMixed = true; continue; }
+        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs || _zwIsPal || _zwIsOp || _zwIsTx || _zwIsSp || _zwIsBg) && _u === '') { _zwMbMixed = true; continue; }
         if (_u !== 'add' && _u !== 'accumulate') { _zwEngOk = false; break; }
         if (_zwUniOp === '') { _zwUniOp = _u; }
         else if (_zwUniOp !== _u) { _zwEngOk = false; break; }
@@ -26860,7 +26875,18 @@
               // 刀k38382：text-indent und 预读同走 cascade 口径——underlying
               // % 形（'100%'/'50%'）须保 % 原形交引擎 compose 臂逐 term 相加
               //（k377 sizing 先例同面；gCS 默认口径若折叠 % 项则 add 代数丢项）。
-              _zp2 === 'text-indent') ? 'cascade' : null;
+              _zp2 === 'text-indent' ||
+              // 刀k38411：css-backgrounds composition 九长手 und 预读同走
+              // cascade 口径——background-position 'top 20% left 40%'、
+              // background-size '40px 40px'/auto、border-*-radius 两值对、
+              // border-image-* 带 fill 槽形须保原形交引擎 compose 臂逐层/逐
+              // 槽相加（k377 sizing 先例同面；gCS 默认口径折叠关键字/% 则
+              // add 代数丢项）。
+              _zp2 === 'border-image-slice' || _zp2 === 'border-image-width' ||
+              _zp2 === 'border-image-outset' || _zp2 === 'border-top-left-radius' ||
+              _zp2 === 'border-top-right-radius' || _zp2 === 'border-bottom-left-radius' ||
+              _zp2 === 'border-bottom-right-radius' || _zp2 === 'background-position' ||
+              _zp2 === 'background-size') ? 'cascade' : null;
             _zwEngUnd[_zp2] = (sel ? __zw_get_computed_style(String(sel), _zp2, _zwUndCascade)
               : (typeof __zw_get_computed_style_by_handle === 'function'
                 ? __zw_get_computed_style_by_handle(String(handle), _zp2, _zwUndCascade) : '')) || '';

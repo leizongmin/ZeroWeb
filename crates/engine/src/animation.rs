@@ -1185,6 +1185,238 @@ pub(crate) fn compose_animation_value(
             }
             _ => animated.to_string(),
         },
+        // 刀 k38411（wptfyi-css，2026-12-23）：border-image 三长手 composition
+        // 逐槽同型求和（web-animations-1 §5.4.4 addition + css-backgrounds-3
+        // §border-image-*——文法/值域与 mask-border 三长手同源（同一解析器单源
+        // [`parse_border_image_slice`]/[`parse_border_image_width`]/
+        // [`parse_border_image_outset`]），臂体逐字镜像刀 MB 三臂：box4 展开
+        // 逐槽 Number+Number / Percent+Percent / px+Px 同型相加，值域非负钳 0
+        //（slice fill 槽匹配门同款）；任一槽型失配或端点解析失败 → replace
+        // 回落 animated 原文。串化走 gCS 同款 [`format_num`] + [`box4_str_min`]。
+        "border-image-slice" => match (parse_border_image_slice(u), parse_border_image_slice(animated)) {
+            (Some(us), Some(an)) if us.fill == an.fill => {
+                let slot = |a: &BorderImageSliceComponent, b: &BorderImageSliceComponent| -> Option<String> {
+                    match (a, b) {
+                        (BorderImageSliceComponent::Number(x), BorderImageSliceComponent::Number(y)) => Some(
+                            crate::js_dom_bridge::computed_style::format_num((*x as f64 + *y as f64).max(0.0), ""),
+                        ),
+                        (BorderImageSliceComponent::Percent(x), BorderImageSliceComponent::Percent(y)) => Some(
+                            crate::js_dom_bridge::computed_style::format_num((*x as f64 + *y as f64).max(0.0), "%"),
+                        ),
+                        _ => None,
+                    }
+                };
+                let slots = [
+                    slot(&us.top, &an.top),
+                    slot(&us.right, &an.right),
+                    slot(&us.bottom, &an.bottom),
+                    slot(&us.left, &an.left),
+                ];
+                let ss: Vec<String> = slots.into_iter().flatten().collect();
+                if ss.len() == 4 {
+                    let mut out = crate::js_dom_bridge::computed_style::box4_str_min(&ss[0], &ss[1], &ss[2], &ss[3]);
+                    if us.fill {
+                        out.push_str(" fill");
+                    }
+                    out
+                } else {
+                    animated.to_string()
+                }
+            }
+            _ => animated.to_string(),
+        },
+        "border-image-width" => match (parse_border_image_width(u), parse_border_image_width(animated)) {
+            (Some(uw), Some(aw)) => {
+                let slot = |a: &BorderImageWidthComponent, b: &BorderImageWidthComponent| -> Option<String> {
+                    match (a, b) {
+                        (BorderImageWidthComponent::Number(x), BorderImageWidthComponent::Number(y)) => Some(
+                            crate::js_dom_bridge::computed_style::format_num((*x as f64 + *y as f64).max(0.0), ""),
+                        ),
+                        (BorderImageWidthComponent::Percent(x), BorderImageWidthComponent::Percent(y)) => Some(
+                            crate::js_dom_bridge::computed_style::format_num((*x as f64 + *y as f64).max(0.0), "%"),
+                        ),
+                        (
+                            BorderImageWidthComponent::Length(LengthValue::Px(x)),
+                            BorderImageWidthComponent::Length(LengthValue::Px(y)),
+                        ) => Some(crate::js_dom_bridge::computed_style::format_num(
+                            (*x + *y).max(0.0),
+                            "px",
+                        )),
+                        _ => None,
+                    }
+                };
+                let slots = [
+                    slot(&uw.top, &aw.top),
+                    slot(&uw.right, &aw.right),
+                    slot(&uw.bottom, &aw.bottom),
+                    slot(&uw.left, &aw.left),
+                ];
+                let ss: Vec<String> = slots.into_iter().flatten().collect();
+                if ss.len() == 4 {
+                    crate::js_dom_bridge::computed_style::box4_str_min(&ss[0], &ss[1], &ss[2], &ss[3])
+                } else {
+                    animated.to_string()
+                }
+            }
+            _ => animated.to_string(),
+        },
+        "border-image-outset" => match (parse_border_image_outset(u), parse_border_image_outset(animated)) {
+            (Some(uo), Some(ao)) => {
+                let slot = |a: &BorderImageOutsetComponent, b: &BorderImageOutsetComponent| -> Option<String> {
+                    match (a, b) {
+                        (BorderImageOutsetComponent::Number(x), BorderImageOutsetComponent::Number(y)) => Some(
+                            crate::js_dom_bridge::computed_style::format_num((*x as f64 + *y as f64).max(0.0), ""),
+                        ),
+                        (
+                            BorderImageOutsetComponent::Length(LengthValue::Px(x)),
+                            BorderImageOutsetComponent::Length(LengthValue::Px(y)),
+                        ) => Some(crate::js_dom_bridge::computed_style::format_num(
+                            (*x + *y).max(0.0),
+                            "px",
+                        )),
+                        _ => None,
+                    }
+                };
+                let slots = [
+                    slot(&uo.top, &ao.top),
+                    slot(&uo.right, &ao.right),
+                    slot(&uo.bottom, &ao.bottom),
+                    slot(&uo.left, &ao.left),
+                ];
+                let ss: Vec<String> = slots.into_iter().flatten().collect();
+                if ss.len() == 4 {
+                    crate::js_dom_bridge::computed_style::box4_str_min(&ss[0], &ss[1], &ss[2], &ss[3])
+                } else {
+                    animated.to_string()
+                }
+            }
+            _ => animated.to_string(),
+        },
+        // 刀 k38411：border-*-radius 四长手逐轴 LP 加法（web-animations-1 §5.4.4
+        // addition + css-backgrounds-3 §5.5 `<h-radius> <v-radius>?` as length-
+        // percentage pair）——单值端点复制两轴（[`interpolate_border_radius_lp`]
+        // 同法），逐轴 [`parse_lp_terms`] 双 term 相加（[`render_lp_terms`]
+        // canonical 串形），两轴产物恒等折叠单值（§5.1 等值单写）。任一轴解析
+        // 拒（关键字/calc 非 LP 叶）→ animated 原样（§5.4.4 不可加回落）。
+        // <https://drafts.csswg.org/css-backgrounds-3/#border-radius-properties>
+        "border-top-left-radius"
+        | "border-top-right-radius"
+        | "border-bottom-left-radius"
+        | "border-bottom-right-radius" => {
+            let axis = |toks: &[&str]| -> Option<[(f64, f64); 2]> {
+                let v = parse_lp_terms(toks.first()?)?;
+                Some([v, if toks.len() == 2 { parse_lp_terms(toks[1])? } else { v }])
+            };
+            let (ua, va) = match (axis(&split_top_ws(u)), axis(&split_top_ws(animated))) {
+                (Some(a), Some(b)) => (a, b),
+                _ => return animated.to_string(),
+            };
+            let s0 = render_lp_terms(ua[0].0 + va[0].0, ua[0].1 + va[0].1);
+            let s1 = render_lp_terms(ua[1].0 + va[1].0, ua[1].1 + va[1].1);
+            if s0 == s1 { s0 } else { format!("{} {}", s0, s1) }
+        }
+        // 刀 k38411：background-position 逐层 <position> 加法（web-animations-1
+        // §5.4.4 + css-backgrounds-3 §background-position as position list）——
+        // 两侧 [`parse_background_position_list`] + [`mask_pos_layer`] 关键字/
+        // EdgeOffset/calc 归一为 (pct, px) 系数（right/bottom 缘 100%−偏移口径
+        // 同 A1d），underlying 层循环广播至 addend 层数（css-backgrounds-3 §3.9
+        // repeatable list 语义），逐轴 (pct, px) 双 term 相加；含 % 项 pct 先序
+        // calc 形（A1d canonical——[`mask_pos_fmt`] 同构）、纯 px 项 px 形、
+        // 纯 % 项 % 形。任一层解析拒 → animated 原样。
+        "background-position" => {
+            use zero_css_parser::values::parse_background_position_list;
+            let (ul, vl) = match (
+                parse_background_position_list(u),
+                parse_background_position_list(animated),
+            ) {
+                (Some(a), Some(b)) => (a, b),
+                _ => return animated.to_string(),
+            };
+            let um: Option<Vec<(MaskPosComp, MaskPosComp)>> = ul.iter().map(mask_pos_layer).collect();
+            let vm: Option<Vec<(MaskPosComp, MaskPosComp)>> = vl.iter().map(mask_pos_layer).collect();
+            let (um, vm) = match (um, vm) {
+                (Some(a), Some(b)) => (a, b),
+                _ => return animated.to_string(),
+            };
+            let fmt_comp = |(pct, px, has_pct): MaskPosComp| -> String {
+                if !has_pct {
+                    return format!("{:.2}px", px);
+                }
+                if px.abs() < 1e-9 {
+                    return format!("{:.2}%", pct);
+                }
+                if px < 0.0 {
+                    format!("calc({:.2}% - {:.2}px)", pct, -px)
+                } else {
+                    format!("calc({:.2}% + {:.2}px)", pct, px)
+                }
+            };
+            let n = um.len().max(vm.len());
+            let mut out: Vec<String> = Vec::with_capacity(n);
+            for i in 0..n {
+                let (uc, vc) = (&um[i % um.len()], &vm[i % vm.len()]);
+                let x = (uc.0.0 + vc.0.0, uc.0.1 + vc.0.1, uc.0.2 || vc.0.2);
+                let y = (uc.1.0 + vc.1.0, uc.1.1 + vc.1.1, uc.1.2 || vc.1.2);
+                out.push(format!("{} {}", fmt_comp(x), fmt_comp(y)));
+            }
+            out.join(", ")
+        }
+        // 刀 k38411：background-size 逐层 <bg-size> 加法（web-animations-1 §5.4.4
+        // + css-backgrounds-3 §background-size as size list）——两侧
+        // [`parse_background_size_list`]，underlying 层循环广播至 addend 层数；
+        // 层内单值/两值层逐轴 (px, pct) 双 term 相加（[`mask_pos_comp_calc`] 吸收
+        // math 叶），跨型轴产 px 先序 calc 混合形（[`render_lp_terms`]——语料
+        // `calc( 50px + 0%)` 锚）；Auto/Cover/Contain 端点不可加 → animated
+        // 原样（§5.4.4 不可加回落）。任一层解析拒 → animated 原样。
+        "background-size" => {
+            use zero_css_parser::values::{BackgroundSizeValue as B, BgSizeComponent, parse_background_size_list};
+            let (ul, vl) = match (parse_background_size_list(u), parse_background_size_list(animated)) {
+                (Some(a), Some(b)) => (a, b),
+                _ => return animated.to_string(),
+            };
+            let comp = |c: &BgSizeComponent| -> Option<(f64, f64)> {
+                match c {
+                    BgSizeComponent::Length(v) => Some((*v as f64, 0.0)),
+                    BgSizeComponent::Percent(v) => Some((0.0, *v as f64)),
+                    BgSizeComponent::Calc(e) => mask_pos_comp_calc(e).map(|(p, x, _)| (x, p)),
+                    _ => None,
+                }
+            };
+            let single = |v: &B| -> Option<(f64, f64)> {
+                match v {
+                    B::Length(x) => Some((*x as f64, 0.0)),
+                    B::Percent(x) => Some((0.0, *x as f64)),
+                    B::Calc(e) => mask_pos_comp_calc(e).map(|(p, x, _)| (x, p)),
+                    _ => None,
+                }
+            };
+            let axis_add = |a: &BgSizeComponent, b: &BgSizeComponent| -> Option<String> {
+                let (apx, apc) = comp(a)?;
+                let (bpx, bpc) = comp(b)?;
+                Some(render_lp_terms(apx + bpx, apc + bpc))
+            };
+            let layer_add = |a: &B, b: &B| -> Option<String> {
+                match (a, b) {
+                    (B::TwoValue(fw, fh), B::TwoValue(tw, th)) => {
+                        Some(format!("{} {}", axis_add(fw, tw)?, axis_add(fh, th)?))
+                    }
+                    _ => {
+                        let (apx, apc) = single(a)?;
+                        let (bpx, bpc) = single(b)?;
+                        Some(render_lp_terms(apx + bpx, apc + bpc))
+                    }
+                }
+            };
+            let n = ul.len().max(vl.len());
+            let mut out: Vec<String> = Vec::with_capacity(n);
+            for i in 0..n {
+                match layer_add(&ul[i % ul.len()], &vl[i % vl.len()]) {
+                    Some(s) => out.push(s),
+                    None => return animated.to_string(),
+                }
+            }
+            out.join(", ")
+        }
         // 刀 k38359：transform 族 composition（css-transforms-2 §15 addition /
         // accumulation + §13.1 4×4 分解 + web-animations-1 §5.4.4）——transform
         // 列表拼接/逐位合并、rotate 平行轴角度和/异轴四元数积、scale 乘法/一基
@@ -6214,11 +6446,45 @@ fn interpolate_background_size(from: &str, to: &str, t: f64) -> Option<String> {
         let num =
             |a: f32, b: f32, unit: &str| format!("{}{}", format_interp_num(lerp(a as f64, b as f64, t).max(0.0)), unit);
         let axis = |fa: &BgSizeComponent, ta: &BgSizeComponent| -> Option<String> {
+            // 刀 k38411：跨型 px↔%/calc 轴 (px, pct) 系数 lerp（css-backgrounds-3
+            // §3.9 as length-percentage 对——composition 合成端点 calc 混合形
+            // 语料锚）。任一侧含 % 叶 → 全程保 calc 双 term 形（标量折叠使
+            // expected 'calc(50px + 0%)' 失配成裸 '50px'——solo -0.25 位实证）；
+            // 负外推不钳（computed 值层面无钳——at(1.25) 'calc(-10px + 120%)'
+            // 实证）；纯 px calc 叶对保持 px 标量形。
+            let tup = |c: &BgSizeComponent| -> Option<(f64, f64, bool)> {
+                match c {
+                    BgSizeComponent::Length(v) => Some((*v as f64, 0.0, false)),
+                    BgSizeComponent::Percent(v) => Some((0.0, *v as f64, true)),
+                    BgSizeComponent::Calc(e) => mask_pos_comp_calc(e),
+                    _ => None,
+                }
+            };
             match (fa, ta) {
                 (BgSizeComponent::Auto, BgSizeComponent::Auto) => Some("auto".to_string()),
                 (BgSizeComponent::Length(a), BgSizeComponent::Length(b)) => Some(num(*a, *b, "px")),
                 (BgSizeComponent::Percent(a), BgSizeComponent::Percent(b)) => Some(num(*a, *b, "%")),
-                _ => None,
+                _ => {
+                    let (fpx, fpc, fpct) = tup(fa)?;
+                    let (tpx, tpc, tpct) = tup(ta)?;
+                    let px = lerp(fpx, tpx, t);
+                    let pct = lerp(fpc, tpc, t);
+                    if !fpct && !tpct {
+                        return Some(format!("{}px", format_interp_num(px)));
+                    }
+                    // 结果 px==0 → 纯 % 形（语料 at(1) '100%' 锚——端点归位落
+                    // 纯标量串）；px≠0 → calc 双 term 形（pct=0 也保留——语料
+                    // at(-0.25) 'calc(50px + 0%)' 锚）。
+                    if px.abs() < 1e-9 {
+                        return Some(format!("{:.2}%", pct));
+                    }
+                    let seg = if pct < 0.0 {
+                        format!(" - {:.2}%", -pct)
+                    } else {
+                        format!(" + {:.2}%", pct)
+                    };
+                    Some(format!("calc({:.2}px{})", px, seg))
+                }
             }
         };
         match (f, tv) {
@@ -7041,6 +7307,21 @@ impl AnimationClock {
                             | "translate"
                             | "perspective"
                             | "perspective-origin"
+                            // 刀 k38411：css-backgrounds composition 九长手准入
+                            //（web-animations-1 §5.4.4 addition）——border-image
+                            // 三长手与 mask-border 三长手同文法同解析器（逐槽
+                            // 同型求和）、border-*-radius 四长手 LP 对逐轴加法、
+                            // background-position/size 逐层 (px, pct) 系数加法，
+                            // 见 [`compose_animation_value`] 同名臂/不可加回落。
+                            | "border-image-slice"
+                            | "border-image-width"
+                            | "border-image-outset"
+                            | "border-top-left-radius"
+                            | "border-top-right-radius"
+                            | "border-bottom-left-radius"
+                            | "border-bottom-right-radius"
+                            | "background-position"
+                            | "background-size"
                     ))
                 {
                     continue; // 域外：无定义加法 → replace 回落（规范退化语义）
@@ -7127,6 +7408,24 @@ impl AnimationClock {
                             | "translate"
                             | "perspective"
                             | "perspective-origin"
+                            // 刀 k38411：css-backgrounds composition 九长手同换道
+                            // ——合成端点（U ⊕ 端点，[`compose_animation_value`]
+                            // 同名臂）走既有插值通道（border-image 三长手 B1 共享
+                            // 臂、radius LP 臂、background-position A1c
+                            // [`mix_mask_position`]、background-size k38388
+                            // [`interpolate_background_size`]——跨型轴 k38411 calc
+                            // 系数 lerp）。不入 post-compose：非负钳 0/逐槽同型
+                            // 门/层广播必须端点级（同 mask-border v3 / sizing 六
+                            // 长手先例）。
+                            | "border-image-slice"
+                            | "border-image-width"
+                            | "border-image-outset"
+                            | "border-top-left-radius"
+                            | "border-top-right-radius"
+                            | "border-bottom-left-radius"
+                            | "border-bottom-right-radius"
+                            | "background-position"
+                            | "background-size"
                     ) || pname.starts_with("--")
                     {
                         // 刀 k265b：registered custom property 同 v3 换道——端点
