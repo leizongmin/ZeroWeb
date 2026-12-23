@@ -9203,6 +9203,8 @@ pub struct StructuralMutationSensitivity {
     pub last_child: bool,
     /// 存在 `:last-of-type` / `:only-of-type` 选择器（追加后旧末同类型失配）。
     pub last_of_type: bool,
+    /// 存在 `:empty` 选择器（追加/移除文本节点或增删元素子会改变父元素匹配）。
+    pub empty: bool,
 }
 
 /// 扫描样式表集合，返回子节点追加时的增量级联结构敏感度。
@@ -9256,6 +9258,7 @@ fn scan_structural_sensitivity_selector(sel: &zero_css_parser::ast::Selector, s:
                     Pc::Simple(name) => match name.as_str() {
                         "last-child" | "only-child" => s.last_child = true,
                         "last-of-type" | "only-of-type" => s.last_of_type = true,
+                        "empty" => s.empty = true,
                         "nth-last-child" | "nth-last-of-type" => s.force_parent = true,
                         _ => {}
                     },

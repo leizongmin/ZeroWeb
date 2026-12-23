@@ -2329,10 +2329,26 @@ fn _hv_tail_are_non_elements(doc: &Document, parent: NodeId, from_index: usize) 
 /// 返回 `Some(true)` = 已按优化计划记账；`Some(false)` = 调用方走保守父节点子树
 /// 重算（已有连接子节点被移动/存在 force_parent 规则）；`None` = 父节点非法
 /// （style/meta 或非元素）整批回退。
+fn _hv_handle_is_non_element(
+    doc: &Document,
+    nodes: &HashMap<String, NodeId>,
+    handle: &str,
+    created_non_elements: &std::collections::HashSet<String>,
+) -> bool {
+    if created_non_elements.contains(handle) {
+        return true;
+    }
+    if let Some(&nid) = nodes.get(handle) {
+        return _hv_is_element(doc, Some(nid)) == Some(false);
+    }
+    false
+}
+
 fn _hv_plan_append(
     doc: &Document,
     parent: Option<NodeId>,
     child_handle: &str,
+    is_non_element: bool,
     nodes: &HashMap<String, NodeId>,
     sens: zero_style_system::StructuralMutationSensitivity,
     plan: &mut HandleViewChangeSet,
@@ -2349,6 +2365,12 @@ fn _hv_plan_append(
         && _hv_is_connected(doc, c)
     {
         return Some(false);
+    }
+    if is_non_element {
+        if sens.empty {
+            return Some(false);
+        }
+        return Some(true);
     }
     if let Some(p) = parent
         && _hv_is_connected(doc, p)
@@ -2404,6 +2426,7 @@ fn collect_handle_view_changes(
 ) -> Option<HandleViewChangeSet> {
     let mut plan = HandleViewChangeSet::default();
     let mut sens_cache: Option<zero_style_system::StructuralMutationSensitivity> = None;
+    let mut created_non_elements: std::collections::HashSet<String> = std::collections::HashSet::new();
     for m in slice {
         match m {
             DomMutation::SetAttr { selector, .. }
@@ -2457,7 +2480,10 @@ fn collect_handle_view_changes(
                     if is_style_or_meta(doc, p) {
                         return None;
                     }
-                    _hv_push_changed(doc, &mut plan.changed, p);
+                    let sens = _hv_sensitivity(&mut sens_cache, sheets);
+                    if sens.empty || sens.force_parent {
+                        _hv_push_changed(doc, &mut plan.changed, p);
+                    }
                 }
             }
             DomMutation::InsertAdjacentText { selector, .. } => {
@@ -2482,7 +2508,8 @@ fn collect_handle_view_changes(
                     return None;
                 }
                 let sens = _hv_sensitivity(&mut sens_cache, sheets);
-                if !_hv_plan_append(doc, Some(p), child_handle, nodes, sens, &mut plan)? {
+                let non_el = _hv_handle_is_non_element(doc, &nodes, child_handle, &created_non_elements);
+                if !_hv_plan_append(doc, Some(p), child_handle, non_el, &nodes, sens, &mut plan)? {
                     _hv_push_changed(doc, &mut plan.changed, p);
                     if let Some(&c) = nodes.get(child_handle)
                         && let Some(op) = doc.parent_node(c)
@@ -2507,7 +2534,8 @@ fn collect_handle_view_changes(
                     .is_some_and(|idx| _hv_tail_are_non_elements(doc, p, idx));
                 if trailing {
                     let sens = _hv_sensitivity(&mut sens_cache, sheets);
-                    if _hv_plan_append(doc, Some(p), child_handle, nodes, sens, &mut plan)? {
+                    let non_el = _hv_handle_is_non_element(doc, &nodes, child_handle, &created_non_elements);
+                    if _hv_plan_append(doc, Some(p), child_handle, non_el, &nodes, sens, &mut plan)? {
                         continue;
                     }
                 }
@@ -2530,7 +2558,8 @@ fn collect_handle_view_changes(
                 }
                 if _hv_tail_are_non_elements(doc, p, *child_index) {
                     let sens = _hv_sensitivity(&mut sens_cache, sheets);
-                    if _hv_plan_append(doc, Some(p), child_handle, nodes, sens, &mut plan)? {
+                    let non_el = _hv_handle_is_non_element(doc, &nodes, child_handle, &created_non_elements);
+                    if _hv_plan_append(doc, Some(p), child_handle, non_el, &nodes, sens, &mut plan)? {
                         continue;
                     }
                 }
@@ -2548,7 +2577,8 @@ fn collect_handle_view_changes(
             } => {
                 let parent_opt = nodes.get(parent_handle).copied();
                 let sens = _hv_sensitivity(&mut sens_cache, sheets);
-                if !_hv_plan_append(doc, parent_opt, child_handle, nodes, sens, &mut plan)? {
+                let non_el = _hv_handle_is_non_element(doc, &nodes, child_handle, &created_non_elements);
+                if !_hv_plan_append(doc, parent_opt, child_handle, non_el, &nodes, sens, &mut plan)? {
                     plan.deferred_targets.push(parent_handle.clone());
                     if let Some(&c) = nodes.get(child_handle)
                         && let Some(op) = doc.parent_node(c)
@@ -2574,7 +2604,8 @@ fn collect_handle_view_changes(
                         .is_some_and(|idx| _hv_tail_are_non_elements(doc, p, idx));
                     if trailing {
                         let sens = _hv_sensitivity(&mut sens_cache, sheets);
-                        if _hv_plan_append(doc, Some(p), child_handle, nodes, sens, &mut plan)? {
+                        let non_el = _hv_handle_is_non_element(doc, &nodes, child_handle, &created_non_elements);
+                        if _hv_plan_append(doc, Some(p), child_handle, non_el, &nodes, sens, &mut plan)? {
                             optimized = true;
                         }
                     }
@@ -2609,7 +2640,8 @@ fn collect_handle_view_changes(
                     });
                     if trailing {
                         let sens = _hv_sensitivity(&mut sens_cache, sheets);
-                        if _hv_plan_append(doc, Some(p), child_handle, nodes, sens, &mut plan)? {
+                        let non_el = _hv_handle_is_non_element(doc, &nodes, child_handle, &created_non_elements);
+                        if _hv_plan_append(doc, Some(p), child_handle, non_el, &nodes, sens, &mut plan)? {
                             optimized = true;
                         }
                     }
@@ -2678,13 +2710,15 @@ fn collect_handle_view_changes(
                     return None;
                 }
             }
+            DomMutation::CreateTextNode { handle, .. }
+            | DomMutation::CreateComment { handle, .. }
+            | DomMutation::CreateProcessingInstruction { handle, .. } => {
+                created_non_elements.insert(handle.clone());
+            }
             DomMutation::SetFormValue { .. }
             | DomMutation::SetFormComposition { .. }
             | DomMutation::FocusChanged { .. }
             | DomMutation::FocusChangedInShadow { .. }
-            | DomMutation::CreateTextNode { .. }
-            | DomMutation::CreateComment { .. }
-            | DomMutation::CreateProcessingInstruction { .. }
             | DomMutation::CreateDocumentFragment { .. }
             | DomMutation::StyleFlushBarrier => {}
             _ => return None,
