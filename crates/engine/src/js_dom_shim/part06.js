@@ -18563,7 +18563,6 @@
     //（下方刀107' 补偿块）。
     if (_zwCurrentScriptIdx >= 0) {
       try {
-        var _s95Scripts = globalThis.document.getElementsByTagName('script');
         // 刀107' 位移补偿：解析期序表 s365 `__zwParseScriptSelMap`（宿主页面脚本阶段
         // 起点、执行位移发生前构建的全量 sel→文档序表，webview.rs stamp 入口投递）
         // 按 idx 反查 sel，再在活列表内按该 sel 自身定位。活列表被执行期 removed
@@ -18571,26 +18570,45 @@
         // 按 sel 直查判不了后代）或动态产物混入前移时，按自身 sel 定位对两类位移
         // 都免疫。无表（阶段起点无投递脚本）或未命中回落原下标行为。命中元素再验
         // removed 标记（防错位命中移除残留，双保险）。
+        // OPTIMIZATION：bilibili 首页 20 个 classic 脚本逐次调用本入口，旧路径每次
+        // `getElementsByTagName('script')` 枚举全部元素 + 重建 live 表 + 遍历 sel 表
+        //（probe 20 次约 105ms）。stamp 建表时同批保存 idx→sel 与 sel→element，
+        // 解析期脚本直达对应 wrapper；miss/动态产物才回落 live 列表路径。
         var _s95El = null;
         var _k107Map = globalThis.__zwParseScriptSelMap;
+        var _k107Resolved = false;
         if (_k107Map && typeof _k107Map === 'object') {
-          var _k107Live = {};
-          for (var _k107li = 0; _k107li < _s95Scripts.length; _k107li++) {
-            var _k107le = _s95Scripts[_k107li];
-            if (_k107le && _k107le.__zwSelector != null) {
-              _k107Live[String(_k107le.__zwSelector)] = _k107li;
-            }
+          var _k107SelByIdx = globalThis.__zwParseScriptSelByIdx;
+          var _k107ElBySel = globalThis.__zwParseScriptElBySel;
+          var _k107FastSel = _k107SelByIdx && _zwCurrentScriptIdx < _k107SelByIdx.length
+            ? _k107SelByIdx[_zwCurrentScriptIdx] : null;
+          if (_k107FastSel && _k107ElBySel && _k107ElBySel[_k107FastSel]) {
+            _s95El = _k107ElBySel[_k107FastSel];
+            _k107Resolved = true;
           }
-          for (var _k107ms in _k107Map) {
-            if (Object.prototype.hasOwnProperty.call(_k107Map, _k107ms)
-                && _k107Map[_k107ms] === _zwCurrentScriptIdx
-                && _k107Live[_k107ms] != null) {
-              _s95El = _s95Scripts[_k107Live[_k107ms]];
-              break;
+          if (!_k107Resolved) {
+            var _s95Scripts = globalThis.document.getElementsByTagName('script');
+            var _k107Live = {};
+            for (var _k107li = 0; _k107li < _s95Scripts.length; _k107li++) {
+              var _k107le = _s95Scripts[_k107li];
+              if (_k107le && _k107le.__zwSelector != null) {
+                _k107Live[String(_k107le.__zwSelector)] = _k107li;
+              }
             }
+            for (var _k107ms in _k107Map) {
+              if (Object.prototype.hasOwnProperty.call(_k107Map, _k107ms)
+                  && _k107Map[_k107ms] === _zwCurrentScriptIdx
+                  && _k107Live[_k107ms] != null) {
+                _s95El = _s95Scripts[_k107Live[_k107ms]];
+                break;
+              }
+            }
+            if (!_s95El) _s95El = _s95Scripts[_zwCurrentScriptIdx];
           }
+        } else {
+          var _s95ScriptsFallback = globalThis.document.getElementsByTagName('script');
+          _s95El = _s95ScriptsFallback[_zwCurrentScriptIdx];
         }
-        if (!_s95El) _s95El = _s95Scripts[_zwCurrentScriptIdx];
         if (_s95El && typeof _zwIsRemovedNode === 'function' && _zwIsRemovedNode(_s95El)) _s95El = null;
         // 刀107'：前沿身份快照（消费方：part01 钳制 `_moClampRecordToParseFrontier` +
         // 边界补回放 `_moReplayFrontierAdvance`）。
@@ -18663,14 +18681,25 @@
     try {
       var _s365Scripts = globalThis.document.getElementsByTagName('script');
       var _s365Map = {};
+      var _s365SelByIdx = new Array(_s365Scripts.length);
+      var _s365ElBySel = {};
       for (var _s365i = 0; _s365i < _s365Scripts.length; _s365i++) {
         var _s365El = _s365Scripts[_s365i];
         if (_s365El && _s365El.__zwSelector != null && _s365El.__zwSelector !== '') {
-          _s365Map[String(_s365El.__zwSelector)] = _s365i;
+          var _s365Sel = String(_s365El.__zwSelector);
+          _s365Map[_s365Sel] = _s365i;
+          _s365SelByIdx[_s365i] = _s365Sel;
+          _s365ElBySel[_s365Sel] = _s365El;
         }
       }
       globalThis.__zwParseScriptSelMap = _s365Map;
-    } catch (_s365tbl) { globalThis.__zwParseScriptSelMap = null; }
+      globalThis.__zwParseScriptSelByIdx = _s365SelByIdx;
+      globalThis.__zwParseScriptElBySel = _s365ElBySel;
+    } catch (_s365tbl) {
+      globalThis.__zwParseScriptSelMap = null;
+      globalThis.__zwParseScriptSelByIdx = null;
+      globalThis.__zwParseScriptElBySel = null;
+    }
     // 刀k504（wptfyi-html）：全元素解析序表＋script 全局序表——FORM named items 的
     // img 回退枚举（part05 _zwFormNamedLookup 步骤2）的解析交付门。spec 流式解析：
     // 解析位在阻塞脚本执行点之后的元素尚未物化进 DOM，named lookup 不得命中

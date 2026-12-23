@@ -27,11 +27,12 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - `encode_image_wire` 与 `encode_body_bytes` 预分配容量并手写十进制输出；`_zwDecodeBytesPrefix` 改为单遍计数加单遍解析；Blob 转 binary string 按 8192 字节分块并调用 `String.fromCharCode.apply`。
 - Proxy handler 陷阱函数提升到共享原型，每个 handler 只保存 `sel` / `handle` / `key` / `proxy` 与收养缓存状态。get trap 顶部直答内部键与 `nodeType`，在 custom element registry 为空时提前读下划线 expando，并为 `tagName` / `localName` / `namespaceURI` / `ownerDocument` / `parentNode` / `parentElement` / `childNodes` 增加前置分支。
 - computed style 的 modal/popover 状态在集合未变时只更新代际键，不再克隆和覆盖 `Vec`。
+- `zero-script-sandbox::es_module` 内的模块注册表与图遍历集合改用 `hashbrown` 默认快速哈希，避免每次模块解析对 URL 做 SipHash；`__zw_stamp_parser_scripts` 额外保存 idx→sel 与 sel→element 索引，`__zw_set_current_script` 的解析期脚本直接命中索引，动态或未命中情形保留旧的 live 列表回落。
 
 ## 验证
 
 - `cargo fmt --all -- --check`、`git diff --check` 通过。
 - `test_lazy_image_bitmap_materializes_on_consume` 覆盖惰性位图在 `drawImage`、`createPattern`、`createImageBitmap` 克隆和 `structuredClone` 四种消费面的像素与回填行为。
-- 定向测试通过：`test_canvas_create_image_bitmap*`（5 项）、`test_canvas_ctx2d_pattern_r3085`、`test_m3_imagebitmap_faces`、`fetch_bridge::tests`（12 项）、`test_computed_style_cache_reuse_composition`、`test_get_computed_style_cache_invalidation`、`img_inflight_fetch_coalesces_same_url_r5277`。
+- 定向测试通过：`test_canvas_create_image_bitmap*`（5 项）、`test_canvas_ctx2d_pattern_r3085`、`test_m3_imagebitmap_faces`、`fetch_bridge::tests`（12 项）、`test_computed_style_cache_reuse_composition`、`test_get_computed_style_cache_invalidation`、`img_inflight_fetch_coalesces_same_url_r5277`、`es_module::tests`（149 项）、`test_document_current_script_classic_r3258`、`test_document_current_script_module_null_r3258` 与 `s10k20` 4 项。
 - bilibili 同轮 fresh profile（3 次有效页面，`doc >= 100KB` 且 `pinia === 'object'`）：`loadMs` 8219 / 11833 / 11799，`dclMs` 690 / 1043 / 1069，请求数 137 / 146 / 161；同轮 Chrome 159 四次 `loadMs` 2230 / 954 / 577 / 709（`doc ~34KB`）。当前首屏仍主要卡在文档脚本执行到首次业务 fetch 之间的主线程同步阶段（约 8–13 秒后才发起业务请求），图片下载本身只占约 4 秒且与 `load` 并发。
 - 未决：多条脚本在初始文档脚本加载后 8–13 秒才发起后续 chunk 请求；下一步需要拆分该同步区间的脚本执行、样式重算与布局成本，并做同条件 A/B 对照。

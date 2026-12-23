@@ -15,7 +15,9 @@
 #[cfg(any(feature = "v8", feature = "quickjs"))]
 use crate::SandboxConfig;
 use crate::ScriptError;
-use std::collections::{HashMap, HashSet};
+use hashbrown::{HashMap, HashSet};
+use std::collections::HashMap as StdHashMap;
+use std::collections::HashSet as StdHashSet;
 
 use crate::import_map::{ImportMap, ImportMapResolution};
 
@@ -376,7 +378,7 @@ pub fn compile_dependency_iife_deferred(specifier: &str, registry: &ModuleRegist
 pub fn module_parse_failure_owner(
     entry: Option<&str>,
     registry: &ModuleRegistry,
-    recorded_failures: &HashSet<String>,
+    recorded_failures: &StdHashSet<String>,
     parse_check: &mut dyn FnMut(&str) -> Result<(), String>,
 ) -> Option<String> {
     let mut recorded = None;
@@ -2883,12 +2885,12 @@ pub fn module_source_has_top_level_await(source: &str) -> bool {
 // 全局单线程 isolate 语义：转换层纯文本操作不执行 JS，无嵌套重入；set 即全量
 // 替换，异常路径残留由下次 set 覆盖。
 thread_local! {
-    static TLA_OVERRIDES: std::cell::RefCell<Option<HashMap<String, bool>>> =
+    static TLA_OVERRIDES: std::cell::RefCell<Option<StdHashMap<String, bool>>> =
         const { std::cell::RefCell::new(None) };
 }
 
 /// 注入动态面 TLA 探针预判定表（V8 窗内调用；空表等同 clear）。
-pub fn set_tla_overrides(map: HashMap<String, bool>) {
+pub fn set_tla_overrides(map: StdHashMap<String, bool>) {
     TLA_OVERRIDES.with(|cell| *cell.borrow_mut() = Some(map));
 }
 
@@ -3823,7 +3825,7 @@ mod tests {
         };
         // ① parse 失败优先于既有记录（recorded 只挂 root = 模拟旧入口键记账残留）：
         // postorder [dep_ok, dep_bad, root]，dep_bad 命中即返、root 记录不探测。
-        let recorded: HashSet<String> = ["https://z.test/root.js".to_string()].into_iter().collect();
+        let recorded: StdHashSet<String> = ["https://z.test/root.js".to_string()].into_iter().collect();
         let mut checks = 0usize;
         let mut stub_count = |unit: &str| {
             checks += 1;
@@ -3837,7 +3839,7 @@ mod tests {
         );
         assert_eq!(checks, 2, "dep_ok+dep_bad 两次校验即返");
         // ② 无 parse 失败：回落首个既有记录键（求值序——dep_ok 先于 root）。
-        let recorded2: HashSet<String> = ["https://z.test/dep_ok.js".to_string()].into_iter().collect();
+        let recorded2: StdHashSet<String> = ["https://z.test/dep_ok.js".to_string()].into_iter().collect();
         let mut all_ok = |_: &str| Ok::<(), String>(());
         let owner2 = module_parse_failure_owner(Some("https://z.test/root.js"), &registry, &recorded2, &mut all_ok);
         assert_eq!(
@@ -3846,8 +3848,12 @@ mod tests {
             "回落候选取求值序首记录键"
         );
         // ③ 全无 → None（调用方回落旧记账臂）。
-        let owner3 =
-            module_parse_failure_owner(Some("https://z.test/root.js"), &registry, &HashSet::new(), &mut all_ok);
+        let owner3 = module_parse_failure_owner(
+            Some("https://z.test/root.js"),
+            &registry,
+            &StdHashSet::new(),
+            &mut all_ok,
+        );
         assert_eq!(owner3, None, "无 parse 失败无记录 → 扫描不达");
     }
 
@@ -4062,7 +4068,10 @@ mod tests {
             "无覆写表时退扫描器（深度门漏检裸块，现状保守面）"
         );
         assert!(module_tla_at("a.js", "await 1;"), "无覆写表时扫描器命中顶层 await");
-        set_tla_overrides(HashMap::from([("a.js".to_string(), true), ("b.js".to_string(), false)]));
+        set_tla_overrides(StdHashMap::from([
+            ("a.js".to_string(), true),
+            ("b.js".to_string(), false),
+        ]));
         assert!(
             module_tla_at("a.js", "export const a = 1;"),
             "表命中（true）优先于扫描器——键判定，源仅作 fallback"
