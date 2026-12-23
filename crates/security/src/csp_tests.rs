@@ -75,6 +75,30 @@ fn test_is_resource_allowed_wildcard_domain() {
     assert!(!csp.is_resource_allowed("script", "https://notexample.com/script.js", None));
 }
 
+/// 刀wildpath-2（wptfyi-network DC-2）：wildcard 域源缺省 port-part＝隐式 scheme
+/// 缺省端口——`*.example.com`（无端口）只匹配 :80/:443 形 URL，不匹配显式非缺省
+/// 端口（此前 `None => true` 对 :8080/:8444 恒放行＝执法过松）；与 ParsedOriginExpr
+/// 桶缺省端口规则（刀wildpath ③）同形收口。URL 无端口形（已是缺省）恒匹配。
+/// 语料 wildcard 4 页全带显式端口不受影响（零位移收窄）。
+/// https://www.w3.org/TR/CSP3/#match-request-to-source-list
+#[test]
+fn test_wildcard_domain_implicit_default_port_cspwildpath() {
+    // http 形：:80 匹配、:8081 拦。
+    let csp = ContentSecurityPolicy::parse("img-src *.wpt.test");
+    assert!(csp.is_image_allowed("http://www.wpt.test/support/pass.png", None));
+    assert!(csp.is_image_allowed("http://www.wpt.test:80/support/pass.png", None));
+    assert!(!csp.is_image_allowed("http://www.wpt.test:8081/support/pass.png", None));
+    // https 形：:443 匹配、:8444 拦。
+    assert!(csp.is_image_allowed("https://www.wpt.test/support/pass.png", None));
+    assert!(csp.is_image_allowed("https://www.wpt.test:443/support/pass.png", None));
+    assert!(!csp.is_image_allowed("https://www.wpt.test:8444/support/pass.png", None));
+    // `:*` 通配臂不受影响（任意端口仍放行）。
+    let star = ContentSecurityPolicy::parse("img-src *.wpt.test:*");
+    assert!(star.is_image_allowed("https://www.wpt.test:8444/support/pass.png", None));
+    // 前导零端口剥零归一（刀baseuri 同款）。
+    assert!(csp.is_image_allowed("http://www.wpt.test:0080/support/pass.png", None));
+}
+
 #[test]
 fn test_is_resource_allowed_wildcard_domain_port_imgwild() {
     // 刀imgwild：`*.domain:port` 形此前整串进 host suffix 判定（`.wpt.test:8000`

@@ -608,7 +608,19 @@ impl ContentSecurityPolicy {
             return false;
         }
         match expr_port {
-            None => true,
+            // 表达式缺省 port-part＝隐式 scheme 缺省端口（`*.example.com` 只匹配
+            // :80/:443 形 URL，不匹配显式非缺省端口——刀wildpath-2：与
+            // ParsedOriginExpr 桶缺省端口规则同形收口，防 wildcard 车道执法过松；
+            // 语料 wildcard 4 页全带显式端口不受影响）。非 http(s) URL 不可达
+            // （extract_host 已 None 短路）。
+            // https://www.w3.org/TR/CSP3/#match-request-to-source-list
+            None => match Self::split_url_origin(url) {
+                Some((scheme, _, Some(url_port))) => {
+                    let default_port = if scheme == "https" { "443" } else { "80" };
+                    Self::port_parts_equal(default_port, url_port)
+                }
+                _ => true,
+            },
             Some("*") => true,
             Some(port) => Self::port_part_matches(url, port),
         }
