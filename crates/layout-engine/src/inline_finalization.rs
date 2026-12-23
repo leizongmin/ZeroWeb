@@ -4067,6 +4067,113 @@ fn measure_text_content_with_baseline_inner(
             },
         );
     }
+    // 刀 k38410（css-writing-modes-3 §7.1 + css-align-3 §9.5 baseline-export）：
+    // 正交 htb grid item 叶——父竖排 grid 容器内自身 htb 的 in-flow 块级叶。
+    // R4431 挂账「orthogonal（htb 子于 vrl 父）IFC 帧语义未接」的 grid item 面：
+    // 主路径按父取向跑竖排 IFC，横排内容的行盒基线失配（first_baseline 恒
+    // Some(0) 形），item 叶 first_baselines 导出只剩 inset 档，transposed grid
+    // 的 justify-baseline 换轴臂（k38410）深度退化 margin no-op（baseline-
+    // alignment-affects-intrinsic-size-005 族 offsets 恒 10 实证）。修 = R5456
+    // 同形：按自身取向横排 IFC 重排，返回交换帧转置口径（taffy w = 物理 Y
+    // extent / taffy h = 物理 X extent，与 item 叶既有转置帧约定一致），基线
+    // 走交换帧 x 通道（taffy x = 物理纵向）＝ border-top + padding-top + 首行
+    // 基线（内容系）——k383㉔ x 通道「导出侧已 border 系」同约定，R5338
+    // wrapper 对 x 透传不叠加。单字形内容与旧路径逐位同值（1em 方形
+    // advance = 行高）；多字形内容由父写向伪口径转正为自身取向真实行分布。
+    // 仅 intrinsic/baseline 测量进门（Min/MaxContent；基线测量与轨道固有供血
+    // 均此域，Definite 终局测量维持旧链不触，免多行换行宽轴错配扩散）。
+    // 域门收窄：父 display Grid/InlineGrid 且写向竖排、自身 htb 块级 in-flow
+    //（flex 正交域归 R6922 zone 机制，float/abs 归 R5456/R5994 臂，direction
+    // rtl 豁免同 R-k503 FIXME 挂账）。FIXME: bare-text 匿名项在 NodeKind::Text
+    // 早退臂（MeasureBaselines::NONE）不进门；含 inline-block 子叶的原子行基线
+    // 参与同 R5456 缺口。kill-switch `ZW_ORTHO_HTB_GRID_ITEM_MEASURE=0`。
+    let ortho_htb_grid_item_measure = !own_vertical
+        && is_vertical
+        && !in_r6922_zone
+        && matches!(
+            available_space.width,
+            AvailableSpace::MinContent | AvailableSpace::MaxContent
+        )
+        && doc
+            .parent_node(dom_id)
+            .and_then(|pid| styles.get(&pid))
+            .is_some_and(|s| {
+                matches!(
+                    s.writing_mode,
+                    WritingModeValue::VerticalRl | WritingModeValue::VerticalLr
+                ) && matches!(s.display, DisplayValue::Grid | DisplayValue::InlineGrid)
+            })
+        && styles.get(&dom_id).is_some_and(|s| {
+            !matches!(
+                s.display,
+                DisplayValue::Inline | DisplayValue::None | DisplayValue::InlineBlock
+            ) && matches!(s.float, zero_css_parser::values::FloatValue::None)
+                && !matches!(
+                    s.position,
+                    zero_css_parser::values::PositionValue::Absolute | zero_css_parser::values::PositionValue::Fixed
+                )
+                && matches!(s.direction, zero_style_system::DirectionValue::Ltr)
+        })
+        && std::env::var("ZW_ORTHO_HTB_GRID_ITEM_MEASURE").as_deref() != Ok("0");
+    if ortho_htb_grid_item_measure {
+        let mut ortho_ctx = InlineFormattingContext::new(width).with_vertical(false);
+        ortho_ctx = configure_inline_fonts(ortho_ctx, inline_fonts, false);
+        ortho_ctx.layout(doc, dom_id, styles);
+        let phys_y_extent = if ortho_ctx.lines.is_empty() {
+            let (fs, lh) = crate::inline::resolve_font_metrics(styles.get(&dom_id));
+            lh.max(fs)
+        } else {
+            ortho_ctx.total_height()
+        };
+        let phys_x_extent = ortho_ctx
+            .all_fragments()
+            .iter()
+            .map(|f| f.x + f.width)
+            .fold(0.0_f32, f32::max);
+        // 首行基线（内容系）叠加 border-top + padding-top 成 border 系，导出交换
+        // 帧 x 通道（R6923 border-style 闸与 R5338 y 通道同源；k383㉔ x 通道
+        // 「导出侧已 border 系」同约定，wrapper 透传）。无字形首行不导出，维持
+        // taffy 合成基线（R5338 主路径同门）。
+        let ortho_first_baseline = ortho_ctx.lines.first().filter(|line| {
+            line.runs.iter().any(|f| {
+                f.text.chars().any(|c| !c.is_whitespace()) || (f.font_size == 0.0 && (f.width > 0.0 || f.height > 0.0))
+            })
+        });
+        let ortho_first_baseline = ortho_first_baseline.map(|line| {
+            use zero_css_parser::values::LengthValue;
+            use zero_style_system::property::types::BorderStyleValue;
+            let px = |v: &LengthValue| match v {
+                LengthValue::Px(p) if p.is_finite() => *p as f32,
+                _ => 0.0,
+            };
+            let s = styles.get(&dom_id);
+            let bt = s
+                .map(|s| {
+                    if matches!(s.border_top_style, BorderStyleValue::None | BorderStyleValue::Hidden) {
+                        0.0
+                    } else {
+                        px(&s.border_top_width)
+                    }
+                })
+                .unwrap_or(0.0);
+            let pt = s.map(|s| px(&s.padding_top)).unwrap_or(0.0);
+            bt + pt + line.y + line.baseline_y
+        });
+        return (
+            Size {
+                width: known_dimensions.width.unwrap_or(phys_y_extent),
+                height: known_dimensions.height.unwrap_or(phys_x_extent),
+            },
+            MeasureBaselines {
+                first: Point {
+                    x: ortho_first_baseline,
+                    y: None,
+                },
+                last: Point::NONE,
+                column_cross_size: None,
+            },
+        );
+    }
     // R5456（CSS Writing Modes §7.1 交换帧；#33 orthogonal float h=NaN 根因）：
     // 父 vertical（is_vertical）而自身 horizontal-tb 的正交收缩叶（float / abs
     // 收窄——块级正交子 fill 语义不变，FIXME 有驱动案再扩 inline-block/块级）。
