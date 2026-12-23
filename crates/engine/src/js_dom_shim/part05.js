@@ -29604,8 +29604,22 @@
         if (_inSubtreeOf(el, _recs[_gi2].tgt)) { _leaveProcess(_recs[_gi2]); return; }
       }
     };
+    // 刀k524：UA 机器侧真 target 通道（spec DOM §2.9 retargeting——document capture
+    // 站的 event.target 为 shadow-adjusted target（跨界 retarget 后的宿主），此前
+    // 派发侧 body/html 站 adj=null 复位泄漏裸 target＝本机器隐式依赖。派发侧已修
+    // 正（part03 sel 域持续 adj + capture 虚站 apply），机器经 composedPath()[0]
+    // 取未 retarget 真元（spec 认可通道；闭树剪枝首元=边界宿主——语料无闭树
+    // invoker 面，FIXME: 闭树 invoker 需 UA 内部管道）。
+    // https://dom.spec.whatwg.org/#retargeting
+    var _trueTarget = function (e) {
+      try {
+        var cp = e.composedPath ? e.composedPath() : null;
+        if (cp && cp.length) return cp[0];
+      } catch (_eCp524) {}
+      return e.target;
+    };
     var _onOver = function (e) {
-      try { _enterCandidate(e.target, true); } catch (_eO) {}
+      try { _enterCandidate(_trueTarget(e), true); } catch (_eO) {}
     };
     // 刀k220：focusin 独立入口——interest 无 hover 门（焦点恒开；explainer 键盘
     // 模型，focus-enters-menulist 断言面）。
@@ -29619,10 +29633,10 @@
       // helper、autofocus 无执行器路径）无旗不挡。v1 ESC latch 表全量腿负收益
       //（P2F ×5 keyboard-behavior，清臂依赖 focusout 时序）已回滚。
       try { if (globalThis.__zwFocusStepsBypass) return; } catch (_eF335) {}
-      try { _enterCandidate(e.target, false); } catch (_eF220) {}
+      try { _enterCandidate(_trueTarget(e), false); } catch (_eF220) {}
     };
     var _onOut = function (e) {
-      try { _leaveCandidate(e.target); } catch (_eO2) {}
+      try { _leaveCandidate(_trueTarget(e)); } catch (_eO2) {}
     };
     var ensure = function () {
       if (_installed) return;

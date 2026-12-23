@@ -31084,12 +31084,22 @@
         } catch (_e108sx) {}
         if (_r114SelHost) {
           _r114SelCrossed = true;
-          chain.push({ sel: p, adjStation: true });
+          chain.push({ sel: p, adj: _r114SelAdj, adjStation: true });
+        } else if (_r114SelAdj) {
+          // 刀k524：跨界站之上的站持续携带 shadow-adjusted target（spec DOM §2.9
+          // retargeting——host 站之上 body/html/document/window 各站 sat 恒 = host；
+          // 此前纯字符串站 adj=null → _r114ApplyAdj 逐站复位回原始 target＝
+          // pointer-event-retargeting-leak bubbling face 泄漏根因。handle 分支
+          // `_r114Adj` 同语义持续携带（31290/31301），两域对称）。
+          chain.push({ sel: p, adj: _r114SelAdj, adjStation: false });
         } else {
           chain.push(p);
         }
         cur = p;
       }
+      // 刀k524：sel 域 post-dispatch target 镜像（handle 分支 `_r114PostAdj` 同位——
+      // spec dispatch 末步 target = 最外站 sat；此前 sel 域恒回原始 target）。
+      _r114PostAdj = _r114SelAdj;
     } else if (targetHandle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
       // 数 target 自身的 shadow 嵌套层数（在内层 shadow → 深度 ≥1，window.event 语义用）。
       var _r114H = targetHandle, _r114D = 0, _r114Guard = 0;
@@ -31340,7 +31350,17 @@
       var _r114Hd = targetHandle, _r114Gd = 0;
       while (_r114Hd && _r114Gd++ < 64) {
         var _r114Md = typeof _shadowHandleMeta !== 'undefined' ? _shadowHandleMeta[_r114Hd] : null;
-        if (_r114Md) { _r114Hd = _r114Md.hostHandle; continue; }
+        if (_r114Md) {
+          // 刀k524：hostSel 形宿主臂——live 元素宿主（getElementById 产物）无 handle
+          // 身份（`hostHandle` 空），此前爬链仅 hostHandle 臂即断＝shadow 内容
+          // dispatch 恒判 detached → doc/win 虚站缺 → window listener 零触发
+          //（zz-k524-p1/p5 root cause）。hostSel 直查连入文档，与 walk 的 hostSel
+          // 站出口（`_r114HostSel` 臂）对称。
+          if (_r114Md.hostSel && typeof __zw_contains === 'function') {
+            try { inDoc = __zw_contains('html', _r114Md.hostSel) === '1'; } catch (_e524id) {}
+          }
+          _r114Hd = _r114Md.hostHandle; continue;
+        }
         var _r114Ld = (typeof _zwNodeParent !== 'undefined' && _zwNodeParent) ? _zwNodeParent[_r114Hd] : null;
         if (!_r114Ld) break;
         if (_r114Ld.parentSel) {
@@ -31450,6 +31470,25 @@
       // 预写 target（Document）全程保持。
       if (!event || event._zwTargetOverride === undefined) { try { _zwEvSetM(event, 'target', _adjT); } catch (_e8t1) {} }
       try { _zwEvSetM(event, 'srcElement', _adjT); } catch (_e8t2) {}
+      // 刀k524：coalesced/predicted 克隆 target 与容器逐站一致（PE spec coalesced
+      // 事件「target 与容器一致」——克隆于构造时刻冻结 value 不随站 retarget，窗口站
+      // 读 getCoalescedEvents() 时 target 仍为构造值＝pointer-event-retargeting-leak
+      // `${api}() target` 断言面。克隆 target 槽为 defineProperty configurable 影子
+      //（part06 尾簇 19），可重写）。
+      try {
+        var _clQ524 = event && event._zwCoalescedEvents;
+        if (_clQ524 && _clQ524.length) {
+          for (var _clI524 = 0; _clI524 < _clQ524.length; _clI524++) {
+            try { Object.defineProperty(_clQ524[_clI524], 'target', { value: _adjT, configurable: true }); } catch (_ecl524) {}
+          }
+        }
+        var _pdQ524 = event && event._zwPredictedEvents;
+        if (_pdQ524 && _pdQ524.length) {
+          for (var _pdI524 = 0; _pdI524 < _pdQ524.length; _pdI524++) {
+            try { Object.defineProperty(_pdQ524[_pdI524], 'target', { value: _adjT, configurable: true }); } catch (_epd524) {}
+          }
+        }
+      } catch (_e524cl) {}
       if (entry.rel) {
         try { event.relatedTarget = entry.rel; } catch (_e8rel) {}
       }
@@ -31511,6 +31550,15 @@
 
       // ① capture 阶段：root→target 方向（window → document → chain 反序），祖先派发 capture-only。
       if (!globalThis.__zw_no_capture) {
+        // 刀k524：win/doc capture 虚站的 shadow-adjusted target（spec invoke 每站 sat
+        // 改写——window/document 为 path 最外站，sat = 最外元素站 adj＝跨界 retarget
+        // 后的 host。虚站派发在 elem 站逐站 apply 之前、event.target 尚为 dispatch
+        // 入口原始值＝capturing face 泄漏（pointer-event-retargeting-leak capturing
+        // 4F 根因半面）。elem 站 apply 自带逐站复位，无需事后还原。
+        if (chain.length > 0) {
+          var _r114OuterEntry = _r114Entry(chain[chain.length - 1]);
+          if (_r114OuterEntry.adj) _r114ApplyAdj(_r114OuterEntry);
+        }
         if (passWin && winObj) {
           _dispatchToListeners(htmlKey, event, 'capture', winObj, 'win', asyncDrain);
           if (bubbleStopped()) return !event._defaultPrevented;
