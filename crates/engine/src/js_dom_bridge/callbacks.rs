@@ -3722,78 +3722,109 @@ pub fn register_dom_callbacks(
             //（[`with_cached_document_styles_lazy`]）——代际命中时主函数不消费 mutations，
             // 热 path 不再每 miss 付全队列 clone；换代分支闭包内 clone 后即释放锁，
             // 重算不持 mutation 锁（语义同前）。
-            let hit = with_cached_document_styles_lazy(
-                &snap,
-                doc_drain_gen,
-                style_version,
-                || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
-                |doc, styles| {
-                    // 刀k436：cascade find 走重锚键（同第四参注——章键在改名后恒
-                    // miss，槽 doc 重放已把 id 落盘到新键）。
-                    find_by_selector(doc, lookup_sel).and_then(|node| {
-                        styles.get(&node).map(|style| {
-                            let sibling = Some(zero_style_system::sibling_position(doc, node));
-                            // CSS Transition 登记（wptfyi-css Transition 通道刀，
-                            // 2026-11-16）：前值取 per-identity 最近 gCS 观测
-                            //（css-transitions §2 before-change style；per-selector
-                            // map 换代即清，会被 harness 两阶段穿插读清掉前值——
-                            // per-identity 快照只在本元素读点更新，穿插写零干扰）。
-                            // 登记期严格门过滤非插值对，echo 池零扰动。
-                            // r80 刀 R2 锚定保留读（View 通道同批）→ 刀k314 锚滞留
-                            // 修复收口：锚**无条件**前移（每次观测＝样式变化事件，
-                            // css-transitions-1 §2 before-change style＝上一事件值，
-                            // <https://drafts.csswg.org/css-transitions-1/#before-change-style>）。
-                            // 机制未确立读保留的旧判据（tp 空冻结）由 registry
-                            // EARLY-EQ 回退臂复刻 outcome（末次观测被 to-read 推到
-                            // 目标态时回退 PREV_STYLE 前一观测；properties-value
-                            // 「must not be target value after start」防线不破），
-                            // calc-size 锚滞留形（discard 观测被冻结丢弃 → from
-                            // 错代）由前移臂修复。首次读存种子。
-                            if let Some(prev) =
-                                super::transition_registry::peek_last_style(super::transition_registry::World::Gen, sel)
-                            {
-                                let _ = super::transition_registry::register_from_style_change(
-                                    super::transition_registry::World::Gen,
-                                    sel,
-                                    &prev,
-                                    style,
-                                    doc,
-                                    node,
-                                );
-                                super::transition_registry::take_last_style(
-                                    super::transition_registry::World::Gen,
-                                    sel,
-                                );
-                                super::transition_registry::store_last_style(
-                                    super::transition_registry::World::Gen,
-                                    sel,
-                                    style,
-                                );
+            let compute_lookup = |doc: &zero_dom::Document,
+                                  styles: &std::collections::HashMap<
+                zero_dom::NodeId,
+                zero_style_system::ComputedStyle,
+            >| {
+                // 刀k436：cascade find 走重锚键（同第四参注——章键在改名后恒
+                // miss，槽 doc 重放已把 id 落盘到新键）。
+                find_by_selector(doc, lookup_sel).and_then(|node| {
+                    styles.get(&node).map(|style| {
+                        let sibling = Some(zero_style_system::sibling_position(doc, node));
+                        // CSS Transition 登记（wptfyi-css Transition 通道刀，
+                        // 2026-11-16）：前值取 per-identity 最近 gCS 观测
+                        //（css-transitions §2 before-change style；per-selector
+                        // map 换代即清，会被 harness 两阶段穿插读清掉前值——
+                        // per-identity 快照只在本元素读点更新，穿插写零干扰）。
+                        // 登记期严格门过滤非插值对，echo 池零扰动。
+                        // r80 刀 R2 锚定保留读（View 通道同批）→ 刀k314 锚滞留
+                        // 修复收口：锚**无条件**前移（每次观测＝样式变化事件，
+                        // css-transitions-1 §2 before-change style＝上一事件值，
+                        // <https://drafts.csswg.org/css-transitions-1/#before-change-style>）。
+                        // 机制未确立读保留的旧判据（tp 空冻结）由 registry
+                        // EARLY-EQ 回退臂复刻 outcome（末次观测被 to-read 推到
+                        // 目标态时回退 PREV_STYLE 前一观测；properties-value
+                        // 「must not be target value after start」防线不破），
+                        // calc-size 锚滞留形（discard 观测被冻结丢弃 → from
+                        // 错代）由前移臂修复。首次读存种子。
+                        if let Some(prev) =
+                            super::transition_registry::peek_last_style(super::transition_registry::World::Gen, sel)
+                        {
+                            let _ = super::transition_registry::register_from_style_change(
+                                super::transition_registry::World::Gen,
+                                sel,
+                                &prev,
+                                style,
+                                doc,
+                                node,
+                            );
+                            super::transition_registry::take_last_style(super::transition_registry::World::Gen, sel);
+                            super::transition_registry::store_last_style(
+                                super::transition_registry::World::Gen,
+                                sel,
+                                style,
+                            );
+                        } else {
+                            super::transition_registry::store_last_style(
+                                super::transition_registry::World::Gen,
+                                sel,
+                                style,
+                            );
+                        }
+                        (
+                            // k133：伪元素读取投影同命中路径口径。
+                            if let Some(pseudo) = &pseudo_elt {
+                                serialize_pseudo_element_property(style, pseudo, prop, sibling).unwrap_or_default()
                             } else {
-                                super::transition_registry::store_last_style(
-                                    super::transition_registry::World::Gen,
-                                    sel,
-                                    style,
-                                );
-                            }
-                            (
-                                // k133：伪元素读取投影同命中路径口径。
-                                if let Some(pseudo) = &pseudo_elt {
-                                    serialize_pseudo_element_property(style, pseudo, prop, sibling).unwrap_or_default()
-                                } else {
-                                    // k239：gCS 读面分通道（transform matrix face）。
-                                    super::computed_style::serialize_gcs_property_with_sibling(style, prop, sibling)
-                                },
-                                (style.clone(), sibling),
-                                // 刀 K1：父元素 computed 快照（animation-name 写入
-                                // bump style_version 清 map → start 锚定恒落本
-                                // miss 路径，此处 doc+styles 在场可解析）。
-                                doc.parent_node(node).and_then(|pid| styles.get(&pid)).cloned(),
-                            )
-                        })
+                                // k239：gCS 读面分通道（transform matrix face）。
+                                super::computed_style::serialize_gcs_property_with_sibling(style, prop, sibling)
+                            },
+                            (style.clone(), sibling),
+                            // 刀 K1：父元素 computed 快照（animation-name 写入
+                            // bump style_version 清 map → start 锚定恒落本
+                            // miss 路径，此处 doc+styles 在场可解析）。
+                            doc.parent_node(node).and_then(|pid| styles.get(&pid)).cloned(),
+                        )
                     })
-                },
-            );
+                })
+            };
+            let applied_cursor = MUT_APPLIED_CURSOR.with(|cursor| cursor.get()).min(style_version);
+            let hit = if style_version > applied_cursor {
+                match super::computed_style_cache::try_with_pending_view_styles(
+                    &snap,
+                    doc_drain_gen,
+                    style_version,
+                    cur_view_gen,
+                    applied_cursor,
+                    |from| {
+                        let full = m.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                        if from == 0 {
+                            full
+                        } else {
+                            full[from.min(full.len())..].to_vec()
+                        }
+                    },
+                    &compute_lookup,
+                ) {
+                    Some(fast) => fast,
+                    None => with_cached_document_styles_lazy(
+                        &snap,
+                        doc_drain_gen,
+                        style_version,
+                        || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                        |doc, styles| compute_lookup(doc, styles),
+                    ),
+                }
+            } else {
+                with_cached_document_styles_lazy(
+                    &snap,
+                    doc_drain_gen,
+                    style_version,
+                    || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                    |doc, styles| compute_lookup(doc, styles),
+                )
+            };
             let Some((value, entry, parent_style)) = hit else {
                 return String::new();
             };

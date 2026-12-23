@@ -6271,6 +6271,43 @@ pub(crate) fn with_pending_view_rects_for_handle<T>(
 ///
 /// `pub(crate)`：rect 桥 pending 布局缓存（rect_bridge `RECT_LAYOUT_CACHE`）复用本谓词
 /// 校验其槽值仍对应当前代际——css/adopted/外链条目分量的键语义由本函数单点维护。
+/// selector gCS pending 窗口复用 handle 视图槽的增量 doc/styles：与 handle gCS 和
+/// pending gBCR 共享同一视图槽，避免每次 selector gCS miss 都经选择器槽全量
+/// parse+cascade（handle/结构突变在 pending 窗口内由增量更新推进）。槽键失配返回
+/// `None`，调用方回落 [`with_cached_document_styles_lazy`] 原路径。
+pub(crate) fn try_with_pending_view_styles<T>(
+    html: &str,
+    drain_gen: usize,
+    style_version: usize,
+    view_gen: usize,
+    applied: usize,
+    pending_from: impl FnMut(usize) -> Vec<DomMutation>,
+    f: &impl Fn(&Document, &HashMap<NodeId, ComputedStyle>) -> T,
+) -> Option<T> {
+    ensure_handle_view_slot_from(html, drain_gen, style_version, view_gen, applied, pending_from);
+    let css = active_external_css();
+    let adopted = active_adopted_css();
+    let entries = active_external_css_entries();
+    let shadow_entries = active_shadow_css_entries();
+    HANDLE_VIEW_CACHE.with(|view_cell| {
+        let view = view_cell.borrow();
+        let (h, g, v, vg, ap, c, a, e, se, doc, _, styles, _, _) = view.as_ref()?;
+        if h != html
+            || *g != drain_gen
+            || *v != style_version
+            || *vg != view_gen
+            || *ap != applied
+            || **c != *css
+            || **a != *adopted
+            || **e != *entries
+            || **se != *shadow_entries
+        {
+            return None;
+        }
+        Some(f(doc, styles))
+    })
+}
+
 pub(crate) fn generation_cache_matches(html: &str, drain_gen: usize, style_version: usize) -> bool {
     let css = active_external_css();
     let adopted = active_adopted_css();
