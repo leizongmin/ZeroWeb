@@ -112,6 +112,7 @@ pub fn load_platform_fonts() -> PlatformFonts {
     if loader.fallback_chain().is_empty() {
         tracing::warn!("No CJK fallback font found; set ZW_CJK_FONT_PATH or ZW_CJK_FONT_DIR before starting ZeroWeb");
     }
+    loader.register_unavailable_family_substitutes();
 
     PlatformFonts {
         loader,
@@ -421,6 +422,16 @@ mod tests {
                 Some("Liberation Sans"),
                 "sans-serif generic must resolve to Liberation Sans (chromium Arial alias), got {:?}",
                 family_of("sans-serif")
+            );
+        }
+        if std::path::Path::new("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf").exists()
+            && !std::path::Path::new("/usr/share/fonts/truetype/msttcorefonts/SegoeUI.ttf").exists()
+        {
+            assert_eq!(
+                family_of("Segoe UI").as_deref(),
+                Some("Noto Sans"),
+                "missing Segoe UI must substitute Noto Sans like fontconfig, got {:?}",
+                family_of("Segoe UI")
             );
         }
         let cjk_ttc = std::path::Path::new("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc");

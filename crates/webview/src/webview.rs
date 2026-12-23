@@ -905,7 +905,7 @@ pub struct WebView {
     /// CSS font-family → font_id，供 paint 解析 font-weight 粗体 face。
     font_resolver: std::collections::HashMap<String, u32>,
     /// per-family 行度量与 `ex`/`ch` aspect 映射。字体相对单位默认启用；
-    /// line-height 仍由 `ZW_PERFONT_LINEHEIGHT=1` 激活。
+    /// `line-height:normal` 默认对显式族名使用真实度量。
     font_metric_map: zero_render_foundation::font::FontFamilyMetricMap,
     /// 用户颜色方案偏好。
     prefers_color_scheme: PrefersColorSchemeValue,
@@ -3339,7 +3339,7 @@ impl WebView {
     /// 设置 per-family 行度量与字体相对单位映射。
     ///
     /// 由宿主从 `FontLoader::build_line_metric_map()` 构建并传入。`ex`/`ch` 默认下推；
-    /// `ZW_PERFONT_LINEHEIGHT=1` 仅控制 line-height:normal 的真实度量 provider。
+    /// `line-height:normal` 默认消费显式族名的真实度量。
     pub fn set_font_metric_map(&mut self, map: zero_render_foundation::font::FontFamilyMetricMap) {
         self.font_metric_map = map.clone();
         self.pipeline.set_font_metric_map(map);

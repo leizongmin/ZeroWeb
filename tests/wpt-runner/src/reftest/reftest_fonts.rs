@@ -91,6 +91,28 @@ fn build_base_font_loader() -> FontLoader {
         }
     }
 
+    // Chrome/Linux 把 morning 首页栈首族 "Segoe UI" 替换成 Noto Sans。harness 原先不载
+    // 该 face，first available font 会落到 Helvetica/Arial → Liberation Sans，行盒偏矮。
+    for path in [
+        PathBuf::from("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"),
+        PathBuf::from("/usr/share/fonts/opentype/noto/NotoSans-Regular.ttf"),
+    ] {
+        if let Ok(data) = std::fs::read(&path) {
+            let _ = loader.load_font(&data);
+            break;
+        }
+    }
+    for path in [
+        PathBuf::from("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"),
+        PathBuf::from("/usr/share/fonts/opentype/noto/NotoSans-Bold.ttf"),
+    ] {
+        if let Ok(data) = std::fs::read(&path) {
+            let _ = loader.load_font(&data);
+            break;
+        }
+    }
+    loader.register_unavailable_family_substitutes();
+
     // 加载 CJK 字体（Noto Sans CJK）并加入回退链——主字体缺 CJK 字形时回退到此，
     // 使中文/日文/韩文字符可渲染（DC-13 welcome.html 等含 CJK 文本的真实页面）。
     let cjk_font_dir = std::env::var_os("ZW_CJK_FONT_DIR").map(PathBuf::from);
