@@ -32963,8 +32963,20 @@
   // https://dom.spec.whatwg.org/#dom-element-tagname；章内 handle/sel↔元素绑定稳定）。
   var _zwTagSeenFast = {};
   var _zwTagSeenFastN = 0;
+  // OPTIMIZATION（bilibili 热值读）：tagName/localName/namespaceURI 的最终值缓存——每次
+  // 读都经 `_zwSelNs`（epoch 同步+缓存章检查）再转 `_zwTagFast`/`_zwForeignTagRawOf`，
+  // HTML 元素也被迫走一遍 ns 判定；最终值在 P39 epoch 内稳定（spec tagName/
+  // namespaceURI 对同一元素不可变，sel↔元素绑定仅在记账/apply 换代变化，见 epoch
+  // 清空钩子 `_zwTagSeenFastClear`）。宿主回调缺席窗（测试注册序）读写均关闭，避免
+  // 钉死启发式值；收养文档坐标在场时关闭，回落原 adopting 链。
+  var _zwTagNameSeenFast = {};
+  var _zwLocalNameSeenFast = {};
+  var _zwNamespaceSeenFast = {};
   function _zwTagSeenFastClear() {
     _zwTagSeenFast = {};
+    _zwTagNameSeenFast = {};
+    _zwLocalNameSeenFast = {};
+    _zwNamespaceSeenFast = {};
     _zwTagSeenFastN = 0;
   }
   function _zwTagFast(sel, handle) {
@@ -53240,6 +53252,14 @@ return e;
     return _rt;
   }
   function _zwFastTagNameOf(sel, handle, leaf) {
+    if (leaf & 62) return undefined;
+    var _tnKey = handle || sel;
+    var _tnOn = _tnKey != null && typeof __zw_get_tag === 'function'
+      && !globalThis.__zwAdoptDocBySel && !globalThis.__zwAdoptDocByHandle;
+    if (_tnOn) {
+      var _tnHit = _zwTagNameSeenFast[_tnKey];
+      if (_tnHit !== undefined) return _tnHit;
+    }
     if (handle && _nsHandles[handle]) {
       var _nsh = _nsHandles[handle];
       var _r120q = _nsh.qualifiedName;
@@ -53249,12 +53269,22 @@ return e;
         _r120up += (_uc >= 'A' && _uc <= 'Z') ? _uc : (_uc >= 'a' && _uc <= 'z')
           ? String.fromCharCode(_uc.charCodeAt(0) - 32) : _uc;
       }
-      return _nsh.htmlUpper ? _r120up : _r120q;
+      var _tnNsRes = _nsh.htmlUpper ? _r120up : _r120q;
+      if (_tnOn) {
+        if (++_zwTagSeenFastN >= 100000) _zwTagSeenFastClear();
+        _zwTagNameSeenFast[_tnKey] = _tnNsRes;
+      }
+      return _tnNsRes;
     }
-    if (leaf & 62) return undefined;
     if (_zwSelNs(sel, handle)) {
       var _r5000t = _zwForeignTagRawOf(sel);
-      if (_r5000t) return _r5000t;
+      if (_r5000t) {
+        if (_tnOn) {
+          if (++_zwTagSeenFastN >= 100000) _zwTagSeenFastClear();
+          _zwTagNameSeenFast[_tnKey] = _r5000t;
+        }
+        return _r5000t;
+      }
     }
     try {
       var _k442tnDoc = null;
@@ -53289,17 +53319,49 @@ return e;
       if (_k442tnDoc && typeof _k442tnDoc.contentType === 'string'
           && _k442tnDoc.contentType !== 'text/html') {
         var _k442tnFast = String(_zwTagFast(sel, handle) || '');
-        if (_k442tnFast) return _k442tnFast.toLowerCase();
+        if (_k442tnFast) {
+          var _tnLow = _k442tnFast.toLowerCase();
+          if (_tnOn) {
+            if (++_zwTagSeenFastN >= 100000) _zwTagSeenFastClear();
+            _zwTagNameSeenFast[_tnKey] = _tnLow;
+          }
+          return _tnLow;
+        }
       }
     } catch (_eK442tn) {}
-    return _zwTagFast(sel, handle);
+    var _tnFinal = _zwTagFast(sel, handle);
+    if (_tnOn) {
+      if (++_zwTagSeenFastN >= 100000) _zwTagSeenFastClear();
+      _zwTagNameSeenFast[_tnKey] = _tnFinal;
+    }
+    return _tnFinal;
   }
   function _zwFastLocalNameOf(sel, handle, leaf) {
     if (leaf & 62) return undefined;
-    if (handle && _nsHandles[handle]) return _nsLocal(_nsHandles[handle].qualifiedName);
+    var _lnKey = handle || sel;
+    var _lnOn = _lnKey != null && typeof __zw_get_tag === 'function'
+      && !globalThis.__zwAdoptDocBySel && !globalThis.__zwAdoptDocByHandle;
+    if (_lnOn) {
+      var _lnHit = _zwLocalNameSeenFast[_lnKey];
+      if (_lnHit !== undefined) return _lnHit;
+    }
+    if (handle && _nsHandles[handle]) {
+      var _lnNsRes = _nsLocal(_nsHandles[handle].qualifiedName);
+      if (_lnOn) {
+        if (++_zwTagSeenFastN >= 100000) _zwTagSeenFastClear();
+        _zwLocalNameSeenFast[_lnKey] = _lnNsRes;
+      }
+      return _lnNsRes;
+    }
     if (_zwSelNs(sel, handle)) {
       var _r5000ln = _zwForeignTagRawOf(sel);
-      if (_r5000ln) return _r5000ln;
+      if (_r5000ln) {
+        if (_lnOn) {
+          if (++_zwTagSeenFastN >= 100000) _zwTagSeenFastClear();
+          _zwLocalNameSeenFast[_lnKey] = _r5000ln;
+        }
+        return _r5000ln;
+      }
     }
     var _ln = _zwTagFast(sel, handle);
     var _lnOut = '';
@@ -53307,14 +53369,29 @@ return e;
       var _lnc = _ln.charAt(_lni);
       _lnOut += (_lnc >= 'A' && _lnc <= 'Z') ? String.fromCharCode(_lnc.charCodeAt(0) + 32) : _lnc;
     }
+    if (_lnOn) {
+      if (++_zwTagSeenFastN >= 100000) _zwTagSeenFastClear();
+      _zwLocalNameSeenFast[_lnKey] = _lnOut;
+    }
     return _lnOut;
   }
   function _zwFastNamespaceURIOf(sel, handle, leaf) {
     if (handle && _nsHandles[handle]) return _nsHandles[handle].namespace;
     if (leaf & 62) return undefined;
+    var _nsKey = handle || sel;
+    var _nsOn = _nsKey != null && typeof __zw_get_tag === 'function'
+      && !globalThis.__zwAdoptDocBySel && !globalThis.__zwAdoptDocByHandle;
+    if (_nsOn) {
+      var _nsHit = _zwNamespaceSeenFast[_nsKey];
+      if (_nsHit !== undefined) return _nsHit;
+    }
     var _r5000nsg = _zwSelNs(sel, handle);
-    if (_r5000nsg) return _r5000nsg;
-    return 'http://www.w3.org/1999/xhtml';
+    var _nsRes = _r5000nsg || 'http://www.w3.org/1999/xhtml';
+    if (_nsOn) {
+      if (++_zwTagSeenFastN >= 100000) _zwTagSeenFastClear();
+      _zwNamespaceSeenFast[_nsKey] = _nsRes;
+    }
+    return _nsRes;
   }
   // FV/命名属性预置表提升为模块常量（旧每次 proxy 新建字面量 + 逐 tag concat）：只读。
   var _zwFvProps = ['validity', 'validationMessage', 'willValidate', 'checkValidity',
