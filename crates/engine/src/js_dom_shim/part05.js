@@ -3502,7 +3502,11 @@
         get pathname() { var u = dParsed(); return u ? u.pathname : ''; },
         get search() { var u = dParsed(); return u ? u.search : ''; },
         get hash() { var u = dParsed(); return u ? u.hash : ''; },
-        get origin() { var u = dParsed(); return u ? u.origin : 'null'; },
+        // 刀inh-origin：子帧文档 origin 走文档推导（spec 帧文档 origin 继承——
+        // about:blank/srcdoc 继承容器、blob: 取工厂 origin；URL origin 对本地
+        // scheme 恒 'null'＝srcdoc 子帧自报失真根因）。
+        // https://html.spec.whatwg.org/multipage/browsers.html#concept-document-origin
+        get origin() { return _zwDocOriginFA(doc, dHref(), null, null, 0); },
         toString: function () { return this.href; },
       };
     })();
@@ -7970,6 +7974,64 @@
     return scriptSrc || defaultSrc;
   }
 
+  // 刀inh-origin（wptfyi-network DC-2 inheritance 簇）：文档 origin 推导——URL
+  // origin 对本地 scheme 恒 'null'（URL spec：非 special scheme origin opaque），
+  // 同源父帧读/写子帧 location 被 _zwLocGateFA 误判跨源（history-iframe 8F 根因：
+  // 初始 about:blank 帧 `contentWindow.location =` 同源导航写经 K175 setter 片段
+  // 判读 _k175Loc.href GET 落门即抛；srcdoc 子帧自报 origin 'null' 同根）。
+  // spec 帧文档 origin（html.spec.whatwg.org/multipage/browsers.html
+  // #concept-document-origin）：
+  // - sandbox 无 allow-same-origin → opaque 'null'（trust boundary 不简化）
+  // - about:blank / about:srcdoc → 容器（宿主文档链上溯）origin
+  // - blob:<origin>/ → 工厂 origin（FileAPI blob URL origin = path origin）
+  // - data: / javascript: → opaque 'null'
+  // - 其余 → URL origin
+  // 容器缺面（懒建 no-src entry 无 _zwFrameEl 印）经 _proxyCache[frameKey] 回落
+  //（iframeLocation set href 同源取帧元素先例）。顶页/无印 doc 走 URL 推导零漂移。
+  function _zwDocOriginFA(docObj, urlStr, containerEl, flags, depth) {
+    var s = String(urlStr || '');
+    var fl = flags || null;
+    if (!fl && docObj) {
+      try {
+        var _inhK = docObj.__zwFrameKey439 || docObj._zwOwnerFrameKey;
+        var _inhE = (_inhK && typeof _iframeDocCache !== 'undefined') ? _iframeDocCache[String(_inhK)] : null;
+        fl = _inhE && _inhE.flags ? _inhE.flags : null;
+        if (!containerEl && _inhE) {
+          containerEl = _inhE._zwFrameEl || ((_inhE.flags && _inhE.flags.__zwFrameEl) || null) ||
+            ((typeof _proxyCache !== 'undefined' && _proxyCache[String(_inhK)]) || null);
+        }
+      } catch (_eInh0) {}
+    }
+    if (fl && fl.sandboxed && !fl.allowSameOrigin) return 'null';
+    if (s.indexOf('about:blank') === 0 || s === 'about:srcdoc') {
+      if (!containerEl && fl && fl.__zwFrameEl) containerEl = fl.__zwFrameEl;
+      var hostDoc = null;
+      try {
+        var _inhH = containerEl ? containerEl.ownerDocument : null;
+        if (_inhH) hostDoc = _inhH;
+        else if (fl && fl.__zwParentWin && fl.__zwParentWin.document && !fl.__zwParentWin.__zwFrameKey439) {
+          hostDoc = fl.__zwParentWin.document; // 容器为非帧 doc（顶页发起）
+        }
+      } catch (_eInh1) {}
+      if (hostDoc && (depth || 0) < 8) {
+        // 宿主 doc URL 槽：帧 doc（嵌套帧宿主）有 _zwURL 章；顶页 doc 无槽——
+        // depth 0 回落 _zwCurrentHref()（gate readerU 同源机制）。深度 >0 无槽
+        // 恒 'null'（保守：不跨无印文档猜同源）。
+        var _inhHu = null;
+        try { _inhHu = hostDoc._zwURL ? String(hostDoc._zwURL) : null; } catch (_eInhU) {}
+        if (!_inhHu && (depth || 0) === 0) { try { _inhHu = _zwCurrentHref(); } catch (_eInhC) {} }
+        if (_inhHu) return _zwDocOriginFA(hostDoc, _inhHu, null, null, (depth || 0) + 1);
+      }
+      return 'null';
+    }
+    if (s.indexOf('data:') === 0 || s.indexOf('javascript:') === 0) return 'null';
+    if (s.indexOf('blob:') === 0) {
+      var _inhM = /^([^\/?#]+:\/\/[^\/?#]*)\//.exec(s.slice(5));
+      var _inhR = _inhM ? _inhM[1] : 'null';
+      return _inhR;
+    }
+    try { return new globalThis.URL(s, s).origin || 'null'; } catch (_eInh2) { return 'null'; }
+  }
   function _zwMakeIframeWin(doc, frameKey, flags, previousWin) {
     flags = flags || {};
     // 刀㊹b（wptfyi-dom s10k44b）face W：sandbox 旗标落 doc 槽——document.write
@@ -8451,29 +8513,40 @@
         // 保留为窄兜底）。无兜底时 reader 退化 _zwCurrentHref()＝顶页地址，跨源中页
         //（www1）读同源孙帧被误判跨源＝nested allow 面 F 根因。顶层帧 ownerDocument
         // ＝顶页 doc（_zwURL 同值）→ 既有形零漂移。
+        var _faEntry = (typeof _iframeDocCache !== 'undefined')
+          ? _iframeDocCache[String(frameKey || '')] : null;
         var readerU = (active && active.document && active.document._zwURL)
           ? String(active.document._zwURL) : null;
+        var readerDoc = (readerU != null && active && active.document) ? active.document : null;
         if (readerU == null) {
-          var _faEntry = (typeof _iframeDocCache !== 'undefined')
-            ? _iframeDocCache[String(frameKey || '')] : null;
           var _faEl = null;
           try { _faEl = _faEntry ? ((_faEntry._zwFrameEl || (_faEntry.flags && _faEntry.flags.__zwFrameEl)) || null) : null; } catch (_eFaElG) { _faEl = null; }
           var _faDoc = null;
           try { _faDoc = _faEl ? (_faEl.ownerDocument || null) : null; } catch (_eFaOw) { _faDoc = null; }
           if (_faDoc && _faDoc._zwURL) {
             readerU = String(_faDoc._zwURL);
+            readerDoc = _faDoc;
           }
         }
         if (readerU == null) {
           var _faParent = ((_faEntry && _faEntry.flags) ? _faEntry.flags.__zwParentWin : null);
           if (_faParent && _faParent.document && _faParent.document._zwURL) {
             readerU = String(_faParent.document._zwURL);
+            readerDoc = _faParent.document;
           }
         }
         if (readerU == null) readerU = _zwCurrentHref();
+        // 刀inh-origin：origin 比对改走文档 origin 推导（_zwDocOriginFA）——URL
+        // origin 对 about:blank/srcdoc/blob 恒 'null'，同源容器读/写子帧 location
+        // 被误判跨源（history-iframe 8F 根因）。readerDoc 缺席＝顶页异步语境，
+        // 顶页 http(s) 走 URL 推导零漂移。
         var fk = 'null', rk = 'null';
-        try { fk = new globalThis.URL(frameU, frameU).origin; } catch (_eFAf) {}
-        try { rk = new globalThis.URL(readerU, readerU).origin; } catch (_eFAr) {}
+        try {
+          var _faCnt = _faEntry ? ((_faEntry._zwFrameEl || (_faEntry.flags && _faEntry.flags.__zwFrameEl)) || null) : null;
+          if (!_faCnt) { try { _faCnt = _proxyCache[String(frameKey || '')] || null; } catch (_eFaCt2) {} }
+          fk = _zwDocOriginFA(doc, frameU, _faCnt, flags, 0);
+        } catch (_eFAf) {}
+        try { rk = _zwDocOriginFA(readerDoc, readerU, null, null, 0); } catch (_eFAr) {}
         if (fk !== rk) {
           throw new (globalThis.DOMException || Error)(
             'Blocked a frame with origin "null" from accessing a cross-origin frame.',
@@ -8542,7 +8615,14 @@
             try { globalThis.__zwPushJointHistoryEntry(frameKey, next); } catch (_eJointPush) {}
           }
         },
-        get origin() { _zwLocGateFA(); var u = parsed(); return u ? u.origin : 'null'; },
+        // 刀inh-origin：origin 读走文档 origin 推导（URL origin 对本地 scheme 恒
+        // 'null'——srcdoc/about:blank 子帧自报 origin 失真根因）。
+        get origin() {
+          _zwLocGateFA();
+          var _orCnt = null;
+          try { _orCnt = doc ? null : (_proxyCache[String(frameKey || '')] || null); } catch (_eOrC) {}
+          return _zwDocOriginFA(doc, href(), _orCnt, flags, 0);
+        },
         assign: function (v) {
           this.href = v;
         },
@@ -11052,7 +11132,9 @@
       var origin = '';
       try {
         var _faPmU = win.document && win.document._zwURL;
-        if (_faPmU) origin = new globalThis.URL(String(_faPmU), String(_faPmU)).origin;
+        // 刀inh-origin：同走文档 origin 推导（srcdoc/about:blank 子帧 targetOrigin
+        // 校验用 URL origin 恒 'null' 失真）。
+        if (_faPmU) origin = _zwDocOriginFA(win.document, String(_faPmU), null, null, 0);
       } catch (_eFaPm) { origin = ''; }
       var sourceOrigin = globalThis.location && globalThis.location.origin || '';
       var t = targetOrigin == null ? '*' : String(targetOrigin);
