@@ -232,19 +232,28 @@ shards:
     # 19800 先例同口径）；14400s+setup ~20min=260min < 静态 360min 顶。
     time_limit: 14400
     job_timeout: 260
-  - name: test262-builtins
+  # 2026-12-23：run 51229834458 实证单分片 test262-builtins 22,920 案在 2h17m 处触
+  # test-guard 单进程 6GB RSS 顶（6,358,268 KB > 6,291,456 KB）被杀 → third_party 跌 44%
+  # 拦住周报回写。按一级子目录首字母精确无重叠拆为 a/b 两片（各 ~11k 案，峰值 RSS 减半、
+  # 墙钟减半），消除 OOM 风险并加速整体对账。
+  - name: test262-builtins-a
     suites: "test262"
     fetch: "fetch-wpt-test262"
     fetch_scripts: ""
-    filter: "third_party/test262/test/built-ins"
-    result_tag: builtins
-    # 气球修复后健康面无 CI 完跑观测：健康代 CI 实测 6,670–8,038s（run
-    # 45494445571/45517085385/45536569566，11-24/25），run 46040008041 带修复
-    # 恰 9000s 死于守卫、无内存行（本地同语料修复后实测 12,522s）。19800 =
-    # GH job 级静态顶 360min 扣 setup 余量（上限非预留，超配零成本）；
-    # job_timeout 340 < 既有最大 350。
-    time_limit: 19800
-    job_timeout: 340
+    filter: >-
+      third_party/test262/test/built-ins/A|third_party/test262/test/built-ins/B|third_party/test262/test/built-ins/D|third_party/test262/test/built-ins/E|third_party/test262/test/built-ins/F|third_party/test262/test/built-ins/G|third_party/test262/test/built-ins/I|third_party/test262/test/built-ins/J|third_party/test262/test/built-ins/M|third_party/test262/test/built-ins/N|third_party/test262/test/built-ins/O|third_party/test262/test/built-ins/P|third_party/test262/test/built-ins/d|third_party/test262/test/built-ins/e|third_party/test262/test/built-ins/g|third_party/test262/test/built-ins/i|third_party/test262/test/built-ins/p
+    result_tag: builtins-a
+    time_limit: 14400
+    job_timeout: 260
+  - name: test262-builtins-b
+    suites: "test262"
+    fetch: "fetch-wpt-test262"
+    fetch_scripts: ""
+    filter: >-
+      third_party/test262/test/built-ins/R|third_party/test262/test/built-ins/S|third_party/test262/test/built-ins/T|third_party/test262/test/built-ins/U|third_party/test262/test/built-ins/W|third_party/test262/test/built-ins/u
+    result_tag: builtins-b
+    time_limit: 14400
+    job_timeout: 260
   - name: test262-misc
     suites: "test262"
     fetch: "fetch-wpt-test262"
