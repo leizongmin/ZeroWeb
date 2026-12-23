@@ -26446,9 +26446,17 @@
     // 一快照真盒（flush 后动态节点 host 全可见＝NodeId 确定性；detached/display:
     // none 查询 miss 自然回落零盒语义不变）。slice14「真实布局 rect 优先」既定
     // 语义对 handle-only 人口延伸，页面 API 无新面。
+    // 刀k528（rendering baseline-alignment-and-overflow 簇）：表结构族（td/th/
+    // tr/table/thead/tbody/tfoot）与容器 tag 同性质——无 attr 期望几何面，cloneNode
+    // 动态行 span/td 的 offsetParent/offsetTop 需真盒（CSSOM View §offsetParent/
+    // §offsettop：offsetTop 相对 offsetParent padding edge）。门外裸 handle 落
+    // drain 后零盒 → _zwOffsetOffset !opRect 兜底返未取整绝对坐标（观测 .72 小数
+    // 位＋逐行 +80 漂移单根）。
     try {
       var _tag214 = String(typeof _realTag === 'function' ? (_realTag(null, handle) || '') : '').toLowerCase();
-      if ((_tag214 === 'button' || _tag214 === 'div' || _tag214 === 'span' || _tag214 === 'a')
+      if ((_tag214 === 'button' || _tag214 === 'div' || _tag214 === 'span' || _tag214 === 'a'
+        || _tag214 === 'td' || _tag214 === 'th' || _tag214 === 'tr'
+        || _tag214 === 'table' || _tag214 === 'thead' || _tag214 === 'tbody' || _tag214 === 'tfoot')
         && typeof __zw_selector_for_handle === 'function') {
         var _sel214 = __zw_selector_for_handle(String(handle));
         if (_sel214) return _sel214;
