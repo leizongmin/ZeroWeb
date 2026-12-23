@@ -20,6 +20,8 @@ mod inline_fragment_bg_radius_tests;
 mod interaction_indicators;
 /// 几何列表标记对齐首行行盒中线（morning.work 文章 `line-height: 1.75`）。
 mod list_marker_line_align_tests;
+/// collapse 表 overflow:hidden + border-radius 须圆整外框（morning.work 文章表）。
+mod morning_table_overflow_radius_tests;
 mod r2311_background_multilayer_tests;
 mod r3818_canvas_bg_anchor_tests;
 mod r3997_ifc_ar_transfer;
