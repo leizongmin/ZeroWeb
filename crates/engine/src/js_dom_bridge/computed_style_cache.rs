@@ -57,7 +57,7 @@ use super::{
     DomMutation,
     computed_style::{
         apply_inline_style_overrides, apply_intrinsic_size_overrides,
-        compute_document_styles_with_inline_overrides_css, compute_styles_for_doc, serialize_pseudo_element_property,
+        compute_document_styles_with_inline_overrides_css, serialize_pseudo_element_property,
     },
 };
 use crate::pipeline::collect_stylesheets_with_parsed_external;
@@ -1335,6 +1335,8 @@ thread_local! {
             Document,
             HashMap<String, NodeId>,
             HashMap<NodeId, ComputedStyle>,
+            Vec<Stylesheet>,
+            Vec<ShadowScopeStylesheets>,
         )>,
     > = const { RefCell::new(None) };
 }
@@ -1414,7 +1416,7 @@ pub(super) fn computed_style_by_handle(
     // display 门过的读付此成本；其余读零 clone）。
     let (consult, echo_style, fallback) = HANDLE_VIEW_CACHE.with(|cell| {
         let binding = cell.borrow();
-        let Some((.., doc, nodes, styles)) = binding.as_ref() else {
+        let Some((.., doc, nodes, styles, _, _)) = binding.as_ref() else {
             return (None, None, String::new());
         };
         let nid = {
@@ -1867,19 +1869,26 @@ fn ensure_handle_view_slot_from(
         {
             let mut doc;
             let mut nodes: HashMap<String, NodeId>;
+            let mut styles: HashMap<NodeId, ComputedStyle> = HashMap::new();
+            let mut sheets: Vec<Stylesheet> = Vec::new();
+            let mut scopes: Vec<ShadowScopeStylesheets> = Vec::new();
+            let mut incremental_changes: Option<Vec<NodeId>> = None;
             let mut chained = false;
             if let Some(prev_v) = chain_prev_v {
                 let delta = pending_from(prev_v);
                 let expected = style_version - prev_v;
                 if delta.len() >= expected {
-                    let (_, _, _, _, _, _, _, _, _, prev_doc, prev_nodes, _) =
+                    let (_, _, _, _, _, _, _, _, _, prev_doc, prev_nodes, prev_styles, prev_sheets, prev_scopes) =
                         slot.take().expect("chain_prev_v implies entry");
                     doc = prev_doc;
                     nodes = prev_nodes;
+                    styles = prev_styles;
+                    sheets = prev_sheets;
+                    scopes = prev_scopes;
                     // 伪元素替身不属于文档树（CSS Pseudo-Elements §1）；剥离上一代合成
                     // 节点后再重放/级联，保证选择器位次与重建路径一致且不累积重复替身。
                     // https://www.w3.org/TR/css-pseudo-4/#generating-pseudo-elements
-                    strip_synthetic_pseudo_nodes(&mut doc);
+                    strip_synthetic_pseudo_nodes(&mut doc, &mut styles);
                     let slice = &delta[..expected];
                     #[cfg(feature = "script-runtime")]
                     {
@@ -1911,6 +1920,7 @@ fn ensure_handle_view_slot_from(
                             }
                         }
                     }
+                    incremental_changes = collect_handle_view_changes(&doc, slice, &nodes);
                     let _ = super::apply_dom_mutations_full(&mut doc, slice, None, Some(&mut nodes), None, None);
                     chained = true;
                 } else {
@@ -2034,7 +2044,25 @@ fn ensure_handle_view_slot_from(
                     .collect();
                 doc.set_popover_showing(ids);
             }
-            let (mut styles, sheets) = compute_styles_for_doc(&doc, &css);
+            let runner_showing_active = RUNNER_POPOVER_SHOWING_SELECTORS
+                .with(|slot| slot.borrow().as_ref().is_some_and(|sels| !sels.is_empty()));
+            let mut incremental_done = false;
+            // OPTIMIZATION：同基座/同 CSS 源的链式追加且仅含样式相关 mutation 时，复用
+            // 上一代 styles 做变更子树级联，避免每次 gBCR/gCS 新代都全文档重算（bilibili
+            // 单次全量约 150–300ms）。结构/shadow/样式表脏仍走全量兜底。
+            if chained && !runner_showing_active && scopes.is_empty() {
+                if let Some(changed) = incremental_changes.take() {
+                    super::computed_style::compute_styles_for_doc_incremental(&doc, &sheets, &changed, &mut styles);
+                    incremental_done = true;
+                }
+            }
+            if !incremental_done {
+                let (new_styles, new_sheets, new_scopes) =
+                    super::computed_style::compute_styles_for_doc_full(&doc, &css);
+                styles = new_styles;
+                sheets = new_sheets;
+                scopes = new_scopes;
+            }
             // k178（css-pseudo-1 §2.1 盒生成 × CSSOM resolved value）：handle 视图槽
             // 同相伪元素盒注入——生产渲染管线每帧 inject_pseudo_text_nodes（渲染前同
             // 相位），本槽此前缺同相注入 → used-value echo/gen rect 的布局面无
@@ -2070,6 +2098,8 @@ fn ensure_handle_view_slot_from(
                 doc,
                 nodes,
                 styles,
+                sheets,
+                scopes,
             ));
         }
     });
@@ -2081,22 +2111,97 @@ fn ensure_handle_view_slot_from(
 /// 最新伪元素替身，行为与全量重建等价。
 ///
 /// 伪元素不属于文档树：https://www.w3.org/TR/css-pseudo-4/#generating-pseudo-elements
-fn strip_synthetic_pseudo_nodes(doc: &mut zero_dom::Document) {
+fn strip_synthetic_pseudo_nodes(doc: &mut zero_dom::Document, styles: &mut HashMap<NodeId, ComputedStyle>) {
     let mut stack = vec![doc.root()];
     let mut roots: Vec<(zero_dom::NodeId, zero_dom::NodeId)> = Vec::new();
+    let mut stale_styles: Vec<NodeId> = Vec::new();
     while let Some(id) = stack.pop() {
         let Some(node) = doc.get(id) else { continue };
         if node.synthetic {
             if let Some(parent) = node.parent {
                 roots.push((parent, id));
             }
+            // 合成子树可能含多级节点；styles 同步剔除，避免增量重算后残留伪元素样式。
+            let mut sub = vec![id];
+            while let Some(sid) = sub.pop() {
+                stale_styles.push(sid);
+                if let Some(snode) = doc.get(sid) {
+                    sub.extend(snode.children.iter().copied());
+                }
+            }
             continue;
         }
         stack.extend(node.children.iter().copied());
     }
+    for id in stale_styles {
+        styles.remove(&id);
+    }
     for (parent, child) in roots {
         let _ = doc.remove_child(parent, child);
     }
+}
+
+/// handle 视图链式追加的增量样式输入：仅接受不改变节点集合/样式表/文档 scheme 的
+/// 常见样式相关 mutation；遇到结构、样式表、shadow 或未知变体返回 `None` 走全量兜底。
+fn collect_handle_view_changes(
+    doc: &Document,
+    slice: &[DomMutation],
+    nodes: &HashMap<String, NodeId>,
+) -> Option<Vec<NodeId>> {
+    let mut changed = Vec::new();
+    for m in slice {
+        match m {
+            DomMutation::SetAttr { selector, .. }
+            | DomMutation::RemoveAttr { selector, .. }
+            | DomMutation::SetStyle { selector, .. }
+            | DomMutation::RemoveStyle { selector, .. }
+            | DomMutation::SetText { selector, .. } => {
+                let nid = super::find_by_selector(doc, selector)?;
+                if is_style_or_meta(doc, nid)
+                    || !matches!(doc.get(nid).map(|n| &n.kind), Some(zero_dom::NodeKind::Element(_)))
+                {
+                    return None;
+                }
+                changed.push(nid);
+            }
+            DomMutation::SetChildText { parent_selector, .. } | DomMutation::RemoveChildAt { parent_selector, .. } => {
+                let nid = super::find_by_selector(doc, parent_selector)?;
+                if is_style_or_meta(doc, nid)
+                    || !matches!(doc.get(nid).map(|n| &n.kind), Some(zero_dom::NodeKind::Element(_)))
+                {
+                    return None;
+                }
+                changed.push(nid);
+            }
+            DomMutation::SetAttrOnHandle { handle, .. }
+            | DomMutation::RemoveAttrOnHandle { handle, .. }
+            | DomMutation::SetTextOnHandle { handle, .. }
+            | DomMutation::SetStyleOnHandle { handle, .. }
+            | DomMutation::RemoveStyleOnHandle { handle, .. } => {
+                let nid = *nodes.get(handle)?;
+                if is_style_or_meta(doc, nid)
+                    || !matches!(doc.get(nid).map(|n| &n.kind), Some(zero_dom::NodeKind::Element(_)))
+                {
+                    return None;
+                }
+                changed.push(nid);
+            }
+            DomMutation::SetFormValue { .. }
+            | DomMutation::SetFormComposition { .. }
+            | DomMutation::FocusChanged { .. }
+            | DomMutation::FocusChangedInShadow { .. }
+            | DomMutation::CreateElement { .. }
+            | DomMutation::CreateElementNS { .. }
+            | DomMutation::CreateTextNode { .. }
+            | DomMutation::CreateComment { .. }
+            | DomMutation::CreateProcessingInstruction { .. }
+            | DomMutation::CreateDocumentFragment { .. } => {}
+            _ => return None,
+        }
+    }
+    changed.sort_unstable();
+    changed.dedup();
+    Some(changed)
 }
 
 thread_local! {
@@ -4773,7 +4878,7 @@ pub(super) fn pending_view_handle_rect(
     ensure_handle_view_slot(html, drain_gen, style_version, view_gen, applied, pending);
     HANDLE_VIEW_CACHE.with(|view_cell| {
         let view = view_cell.borrow();
-        let (h, g, v, vg, ap, c, a, e, se, doc, nodes, styles) = view.as_ref()?;
+        let (h, g, v, vg, ap, c, a, e, se, doc, nodes, styles, _, _) = view.as_ref()?;
         // 防御键比对（视图槽换代竞态理论上同线程同步不可达；键漂移即弃读不误供给）。
         if h != html
             || *g != drain_gen
@@ -4860,7 +4965,7 @@ pub(super) fn pending_view_handle_rect(
 pub(super) fn handle_view_stale_rect(handle: &str) -> Option<(f32, f32, f32, f32)> {
     HANDLE_VIEW_CACHE.with(|view_cell| {
         let view = view_cell.borrow();
-        let (h, g, v, vg, ap, _, _, _, _, doc, nodes, styles) = view.as_ref()?;
+        let (h, g, v, vg, ap, _, _, _, _, doc, nodes, styles, _, _) = view.as_ref()?;
         let nid = *nodes.get(handle)?;
         // 范围门：仅 shadow-internal（祖先链含 ShadowRoot 节点；depth 守卫对齐
         // shadow_address resolve 上限口径）。
@@ -4949,7 +5054,7 @@ pub(super) fn pending_view_selector_rect(
     ensure_handle_view_slot_from(html, drain_gen, style_version, view_gen, applied, pending_from);
     HANDLE_VIEW_CACHE.with(|view_cell| {
         let view = view_cell.borrow();
-        let (h, g, v, vg, ap, c, a, e, se, doc, _, styles) = view.as_ref()?;
+        let (h, g, v, vg, ap, c, a, e, se, doc, _, styles, _, _) = view.as_ref()?;
         // 防御键比对（视图槽换代竞态理论上同线程同步不可达；键漂移即弃读不误供给）。
         if h != html
             || *g != drain_gen
@@ -5120,7 +5225,7 @@ pub(super) fn pending_view_path_rect(
     ensure_handle_view_slot_from(html, drain_gen, style_version, view_gen, applied, pending_from);
     HANDLE_VIEW_CACHE.with(|view_cell| {
         let view = view_cell.borrow();
-        let (h, g, v, vg, ap, c, a, e, se, doc, _, styles) = view.as_ref()?;
+        let (h, g, v, vg, ap, c, a, e, se, doc, _, styles, _, _) = view.as_ref()?;
         // 防御键比对（同 selector 版——键漂移即弃读不误供给）。
         if h != html
             || *g != drain_gen
@@ -5237,7 +5342,7 @@ pub(crate) fn with_pending_view_rects_for_handle<T>(
     ensure_handle_view_slot(html, drain_gen, style_version, view_gen, applied, pending);
     HANDLE_VIEW_CACHE.with(|view_cell| {
         let view = view_cell.borrow();
-        let (h, g, v, vg, ap, c, a, e, se, doc, nodes, styles) = view.as_ref()?;
+        let (h, g, v, vg, ap, c, a, e, se, doc, nodes, styles, _, _) = view.as_ref()?;
         if h != html
             || *g != drain_gen
             || *v != style_version

@@ -132,6 +132,20 @@ pub(super) fn compute_styles_for_doc(
     doc: &Document,
     css: &str,
 ) -> (HashMap<NodeId, ComputedStyle>, Vec<zero_css_parser::Stylesheet>) {
+    let (styles, sheets, _) = compute_styles_for_doc_full(doc, css);
+    (styles, sheets)
+}
+
+/// 同 [`compute_styles_for_doc`] 但一并返回 shadow 作用域表与样式表列表，供 handle 视图槽
+/// 保存并在链式增量重算时复用。
+pub(super) fn compute_styles_for_doc_full(
+    doc: &Document,
+    css: &str,
+) -> (
+    HashMap<NodeId, ComputedStyle>,
+    Vec<zero_css_parser::Stylesheet>,
+    Vec<zero_style_system::ShadowScopeStylesheets>,
+) {
     // t-g2b impl-010：级联段细分诊断（ZW_INNERTEXT_STAGE_MS 门控，OnceLock 边界
     // 快照）。g30 live 定谳 cascade 段 6.6-7.5s 为主项、css_bytes=6.6MB（本地 3.4MB
     // 档 debug 23s 复现）——细分 memo（external sheet 命中克隆/未命中解析+克隆）/
@@ -216,7 +230,22 @@ pub(super) fn compute_styles_for_doc(
             t_all.elapsed().as_millis()
         );
     }
-    (styles, sheets)
+    (styles, sheets, scopes)
+}
+
+/// handle 视图链式追加时复用上一代 `styles` 做变更子树级联（样式表集未变、
+/// 无 shadow 作用域由调用方保证）。
+pub(super) fn compute_styles_for_doc_incremental(
+    doc: &Document,
+    sheets: &[zero_css_parser::Stylesheet],
+    changed: &[NodeId],
+    styles: &mut HashMap<NodeId, ComputedStyle>,
+) {
+    let (vw, vh) = super::computed_style_cache::gcs_viewport_dims();
+    let mut sys = take_persisted_style_system();
+    sys.set_viewport(vw, vh);
+    sys.compute_styles_incremental(doc, sheets, changed, styles);
+    stash_style_system(sys);
 }
 
 /// t-g2b R6：innerText 批量样式记录流——子树全元素 display/visibility 一次宿主
