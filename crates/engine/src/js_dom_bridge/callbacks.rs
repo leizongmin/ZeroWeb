@@ -4377,7 +4377,10 @@ pub fn register_dom_callbacks(
                 pseudo_elt.as_deref(),
                 shadow_addr,
                 Some(&*forward),
-                || m.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                |from| {
+                    let g = m.lock().unwrap_or_else(|e| e.into_inner());
+                    g[from.min(g.len())..].to_vec()
+                },
                 cascade_form,
                 csm_form,
             )

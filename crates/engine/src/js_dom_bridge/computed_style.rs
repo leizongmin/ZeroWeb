@@ -496,14 +496,7 @@ pub(super) fn compute_document_styles_with_inline_overrides_css(
     // 可解析，批内 s80 记账（链键 = R45 改写后键，追链逐跳重验）供后续增量 suffix
     // 同章键突变追链（重建后 suffix 落空面）。
     let mut k436_renames: HashMap<String, String> = HashMap::new();
-    let _ = super::apply_dom_mutations_full(
-        &mut doc,
-        mutations,
-        None,
-        Some(&mut nodes),
-        None,
-        Some(&mut k436_renames),
-    );
+    super::apply_dom_mutations_view(&mut doc, mutations, &mut nodes, Some(&mut k436_renames));
     super::computed_style_cache::merge_gcs_id_renames(k436_renames);
     let t_apply = t_all.elapsed() - t_parse;
     let t0 = std::time::Instant::now();

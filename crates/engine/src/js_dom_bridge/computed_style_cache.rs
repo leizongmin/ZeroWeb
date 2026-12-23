@@ -1472,7 +1472,7 @@ fn _hv_rebuild_from_base(
             }
         }
         let plan = collect_handle_view_changes(&doc, slice, &nodes, &sheets)?;
-        let _ = super::apply_dom_mutations_full(&mut doc, slice, None, Some(&mut nodes), None, None);
+        super::apply_dom_mutations_view(&mut doc, slice, &mut nodes, None);
         let (changed, removed) = finalize_handle_view_changes(&doc, &nodes, plan)?;
         for nid in &removed {
             styles.remove(nid);
@@ -1539,7 +1539,7 @@ pub(super) fn computed_style_by_handle(
     pseudo: Option<&str>,
     shadow_addr: Option<&str>,
     forward: Option<&Mutex<HashMap<String, String>>>,
-    pending: impl FnOnce() -> Vec<DomMutation>,
+    mut pending_from: impl FnMut(usize) -> Vec<DomMutation>,
     // k377：cascade 口径（WAAPI und 预读专用，shim part03 sizing 六属性第三参
     // 'cascade' 透传）——置空 consult/echo_style，后续 used-value echo 与动画
     // consult/fold 链全跳，落 computed 直读串（保 %/auto/min-content 形）。
@@ -1550,15 +1550,10 @@ pub(super) fn computed_style_by_handle(
     // cascade 同落 computed 串化。
     csm: bool,
 ) -> String {
-    // G1b（handle 通道 gCS used-value echo，2026-11-21）：pending 闭包在函数体
-    // 开头物化一次——视图槽 ensure 与尾部 echo 臂（[`used_size_for_handle`]→
-    // [`pending_view_handle_rect`] 转手）两处消费。队列空（gCS 热读常态）clone
-    // 零成本。OPTIMIZATION: 惰性物化（OnceCell 形）留后续——热 path 实测有
-    // mutation 的 turn 占比低，先保语义简单。
-    let pending_vec = pending();
-    ensure_handle_view_slot(html, drain_gen, style_version, view_gen, applied, || {
-        pending_vec.clone()
-    });
+    // OPTIMIZATION：pending 按 offset 惰性取后缀，视图槽同键命中时不克隆队列；
+    // 链式增量仅克隆新增尾段，避免每次 handle gCS 都复制整条 pending 队列
+    //（bilibili 装载期队列上千条，重复全量 clone 单次 20–150ms）。
+    ensure_handle_view_slot_from(html, drain_gen, style_version, view_gen, applied, &mut pending_from);
     // 三 consult + echo 门预判 + 静态串化 fallback 全在 borrow 内算定——G1b：
     // echo 本体（[`used_size_for_handle`]→[`pending_view_handle_rect`]）须在
     // 本 borrow 释放后跑，否则 ensure/rect 表填段 borrow_mut 撞本读 borrow
@@ -1859,7 +1854,7 @@ pub(super) fn computed_style_by_handle(
             style_version,
             view_gen,
             applied,
-            || pending_vec.clone(),
+            || pending_from(0),
         )
     });
     // k282：动画 consult 串 origin 族盒解析升形（selector 通道镜像）——cssa/
@@ -1878,7 +1873,7 @@ pub(super) fn computed_style_by_handle(
             style_version,
             view_gen,
             applied,
-            || pending_vec.clone(),
+            || pending_from(0),
         )
     });
     consult
@@ -1893,7 +1888,7 @@ pub(super) fn computed_style_by_handle(
                     style_version,
                     view_gen,
                     applied,
-                    || pending_vec.clone(),
+                    || pending_from(0),
                 )
             })
         })
@@ -1914,7 +1909,7 @@ pub(super) fn computed_style_by_handle(
                     style_version,
                     view_gen,
                     applied,
-                    || pending_vec.clone(),
+                    || pending_from(0),
                 )
             })
         })
@@ -1935,7 +1930,7 @@ pub(super) fn computed_style_by_handle(
                     style_version,
                     view_gen,
                     applied,
-                    || pending_vec.clone(),
+                    || pending_from(0),
                 )
             })
         })
@@ -2096,7 +2091,7 @@ fn ensure_handle_view_slot_from(
                         }
                     }
                     incremental_plan = collect_handle_view_changes(&doc, slice, &nodes, &sheets);
-                    let _ = super::apply_dom_mutations_full(&mut doc, slice, None, Some(&mut nodes), None, None);
+                    super::apply_dom_mutations_view(&mut doc, slice, &mut nodes, None);
                     chained = true;
                 } else {
                     doc = parse_html(html);
@@ -2191,8 +2186,8 @@ fn ensure_handle_view_slot_from(
                     // 同批失配面与 drain 路径一致，不掩盖 applier 真 bug（warn 通道在
                     // applier 内部）。两段调用共用 nodes 持久表：切片注册的 handle 供
                     // 窗口段解析（applier 入口从 persistent_nodes 预植 ephemeral 表）。
-                    let _ = super::apply_dom_mutations_full(&mut doc, &forest, None, Some(&mut nodes), None, None);
-                    let _ = super::apply_dom_mutations_full(&mut doc, &m[start..], None, Some(&mut nodes), None, None);
+                    super::apply_dom_mutations_view(&mut doc, &forest, &mut nodes, None);
+                    super::apply_dom_mutations_view(&mut doc, &m[start..], &mut nodes, None);
                 } else {
                     // s168（html-semantics M2）：attachShadow 已应用前缀 × 基座未携声明式
                     // shadow → 全量重放。游标发布与基座换代非配对的宿主形态（testharness
@@ -2260,7 +2255,7 @@ fn ensure_handle_view_slot_from(
                     // 权威全量 applier：Err = 批内失配（已 apply 前缀保留）——视图近似，
                     // 同批失配面与 drain 路径一致，不掩盖 applier 真 bug（warn 通道在
                     // applier 内部）。
-                    let _ = super::apply_dom_mutations_full(&mut doc, &m[start..], None, Some(&mut nodes), None, None);
+                    super::apply_dom_mutations_view(&mut doc, &m[start..], &mut nodes, None);
                 }
             }
             // s168：compute_styles_for_doc 为三通道共汇点——shadow 条目融合在其内部。
@@ -2991,7 +2986,7 @@ fn _hv_apply_drain_slice(
         return Some(());
     }
     let plan = collect_handle_view_changes(doc, slice, nodes, sheets)?;
-    let _ = super::apply_dom_mutations_full(doc, slice, None, Some(nodes), None, None);
+    super::apply_dom_mutations_view(doc, slice, nodes, None);
     let (changed, removed) = finalize_handle_view_changes(doc, nodes, plan)?;
     changed_acc.extend(changed);
     removed_acc.extend(removed);
@@ -6893,7 +6888,7 @@ mod k75_post_drain_handle_seed_tests {
             None,
             None,
             Some(&fwd),
-            || m.clone(),
+            |from| m[from.min(m.len())..].to_vec(),
             false,
             false,
         );
@@ -6917,7 +6912,7 @@ mod k75_post_drain_handle_seed_tests {
             None,
             None,
             Some(&fwd),
-            || m.clone(),
+            |from| m[from.min(m.len())..].to_vec(),
             false,
             false,
         );

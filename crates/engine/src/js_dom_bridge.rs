@@ -1918,9 +1918,81 @@ pub fn apply_dom_mutations_full(
     mutations: &[DomMutation],
     persistent: Option<&HashMap<String, String>>,
     persistent_nodes: Option<&mut HashMap<String, NodeId>>,
+    detached: Option<&mut DetachedNodeStash>,
+    sel_renames: Option<&mut HashMap<String, String>>,
+) -> Result<HashMap<String, String>, String> {
+    apply_dom_mutations_impl(
+        doc,
+        mutations,
+        persistent,
+        persistent_nodes,
+        detached,
+        sel_renames,
+        true,
+    )
+}
+
+/// 视图槽/查询缓存重放专用：[`apply_dom_mutations_full`] 跳过返回的 handle→唯一
+/// selector 全表重算（结果本即忽略；持久表含数百至千余 handle 时逐 handle
+/// `unique_selector_for_node` 扫描单次 25–150ms）。
+/// `persistent_nodes`/`sel_renames` 语义与 full 版一致。
+pub(crate) fn apply_dom_mutations_view(
+    doc: &mut Document,
+    mutations: &[DomMutation],
+    persistent_nodes: &mut HashMap<String, NodeId>,
+    sel_renames: Option<&mut HashMap<String, String>>,
+) {
+    let _ = apply_dom_mutations_impl(doc, mutations, None, Some(persistent_nodes), None, sel_renames, false);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_dom_mutations_impl(
+    doc: &mut Document,
+    mutations: &[DomMutation],
+    persistent: Option<&HashMap<String, String>>,
+    mut persistent_nodes: Option<&mut HashMap<String, NodeId>>,
     mut detached: Option<&mut DetachedNodeStash>,
     mut sel_renames: Option<&mut HashMap<String, String>>,
+    collect_handle_selectors: bool,
 ) -> Result<HashMap<String, String>, String> {
+    // adopt 反查/新鲜 selector 只在选择器可观察面变化时需要重建：结构变更，
+    // id/class/name/target 属性写，或新增收养绑定。纯样式/文本/其他属性批
+    //（及 StyleFlushBarrier）不得逐 handle 重算 unique_selector（装载期单批 25–150ms）。
+    let mut adopt_dirty = false;
+    match mutations {
+        _ if collect_handle_selectors => {}
+        _ => {
+            for m in mutations {
+                match m {
+                    DomMutation::StyleFlushBarrier
+                    | DomMutation::SetFormValue { .. }
+                    | DomMutation::SetFormComposition { .. }
+                    | DomMutation::FocusChanged { .. }
+                    | DomMutation::FocusChangedInShadow { .. }
+                    | DomMutation::SetStyle { .. }
+                    | DomMutation::RemoveStyle { .. }
+                    | DomMutation::SetStyleOnHandle { .. }
+                    | DomMutation::RemoveStyleOnHandle { .. }
+                    | DomMutation::SetText { .. }
+                    | DomMutation::SetTextOnHandle { .. } => {}
+                    DomMutation::SetAttr { name, .. }
+                    | DomMutation::RemoveAttr { name, .. }
+                    | DomMutation::SetAttrOnHandle { name, .. }
+                    | DomMutation::RemoveAttrOnHandle { name, .. } => {
+                        if matches!(name.as_str(), "id" | "class" | "name" | "target") {
+                            adopt_dirty = true;
+                            break;
+                        }
+                    }
+                    _ => {
+                        adopt_dirty = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    let collect_selectors = collect_handle_selectors || (adopt_dirty && adopt_active());
     let mut handles: HashMap<String, NodeId> = HashMap::new();
     // js-dom M3 R100：NodeId 持久表（优先解析层）——查到即**预植**进本批 ephemeral map，
     // 使全部 `*OnHandle` 变体按常规路径解析（无 selector 翻译的 SetTextOnHandle 等
@@ -3558,25 +3630,30 @@ pub fn apply_dom_mutations_full(
     // P1a gBCR path A：为本次 batch 创建的每个 handle 算唯一稳定选择器（歧义者跳过）。
     // 供 RectBridge handler 解析 handle-identity（`__n{n}`）→ selector → NodeId → rect。
     let mut handle_selectors: HashMap<String, String> = HashMap::new();
-    for (handle, node) in &handles {
-        // R346：**游离节点不产出 selector**——createElement-only（从未 append）的节点
-        // 不在文档树中，无法被任何文档选择器寻址；若此处为游离节点发 tag 选择器
-        //（stable_selector 恒返回裸 tag，query_selector_all 从 root 走不含游离节点 →
-        // matches.len()==1 成立——以「文档里恰好一个同名元素」误判「自己可被寻址」），
-        // selector_handle_map['button'] 会被游离 handle 占据并覆盖后到的真实元素映射
-        //（HashMap 迭代序随机 → 谁后写谁赢 → 同一用例多次运行结果分裂）。游离节点的
-        // handle 仍入 persistent 表（下一块），经 handle 直达路径照常可写。
-        if doc.get(*node).is_some()
-            && doc.get(*node).is_some_and(|n| n.parent.is_some())
-            && let Some(sel) = unique_selector_for_node(doc, *node)
-        {
-            handle_selectors.insert(handle.clone(), sel);
+    if collect_selectors {
+        // S1d cached 变体：同一文档 token 只建一次 DocUniqIndex（600+ handle 逐节点
+        // uncached DFS 唯一性查询单批 25–150ms；索引一次构建后逐节点 O(1)/轻量查）。
+        let uniq_ctx = UniqSelCtx::new(0, doc.instance_id(), 0, 0, doc.content_rev());
+        for (handle, node) in &handles {
+            // R346：**游离节点不产出 selector**——createElement-only（从未 append）的节点
+            // 不在文档树中，无法被任何文档选择器寻址；若此处为游离节点发 tag 选择器
+            //（stable_selector 恒返回裸 tag，query_selector_all 从 root 走不含游离节点 →
+            // matches.len()==1 成立——以「文档里恰好一个同名元素」误判「自己可被寻址」），
+            // selector_handle_map['button'] 会被游离 handle 占据并覆盖后到的真实元素映射
+            //（HashMap 迭代序随机 → 谁后写谁赢 → 同一用例多次运行结果分裂）。游离节点的
+            // handle 仍入 persistent 表（下一块），经 handle 直达路径照常可写。
+            if doc.get(*node).is_some()
+                && doc.get(*node).is_some_and(|n| n.parent.is_some())
+                && let Some(sel) = unique_selector_for_node_cached(doc, uniq_ctx, *node)
+            {
+                handle_selectors.insert(handle.clone(), sel);
+            }
         }
     }
     // 45 号 M1：shadow 树内 focus() 的铸造地址走保留键出表（见 [`FOCUS_SELECTOR_KEY`]）
     //——真实 handle 键为数字串形态，本键不与任何 handle 反查冲突；runner/renderer
     // 消费方按键名读取后走 selector 字符串通道（`focused_selector`）。
-    if let Some(zwsh) = focus_shadow_sel {
+    if collect_selectors && let Some(zwsh) = focus_shadow_sel {
         handle_selectors.insert(FOCUS_SELECTOR_KEY.to_string(), zwsh);
     }
 
@@ -3584,7 +3661,9 @@ pub fn apply_dom_mutations_full(
     // selector 重算结果重建 NodeId 反查/fresh 表并修剪死绑定。须在 R100 merge-back
     // 之前或之后皆可（只读 handles/handle_selectors，不改动两表）；挂此处紧邻
     // selector 集齐点。
-    adopt_after_apply(doc, &handles, &handle_selectors);
+    if collect_handle_selectors || adopt_dirty {
+        adopt_after_apply(doc, &handles, &handle_selectors);
+    }
 
     // js-dom M3 R100：回填 NodeId 持久表——本批 ephemeral handles（含从持久表预植的
     // 存活条目）中**节点仍存活**者全量 merge（文本节点等无唯一选择器的 handle 也覆盖
@@ -3788,6 +3867,7 @@ pub(crate) fn adopt_after_apply(
     if ADOPT_FROZEN_BY_HANDLE.with(|t| t.borrow().is_empty()) {
         return;
     }
+    let uniq_ctx = UniqSelCtx::new(0, doc.instance_id(), 0, 0, doc.content_rev());
     ADOPT_FROZEN_BY_NODE.with(|t| t.borrow_mut().clear());
     // 刀k316（wptfyi-html）：fresh 表不再随拍整表清空——条目是 handle→canonical
     // 串（无 NodeId 引用），跨拍存续；此前清空后仅回填本批 `handles` 命中者，
@@ -3828,7 +3908,7 @@ pub(crate) fn adopt_after_apply(
             let drain_matches = reg.is_none() || handles.get(handle) == reg.as_ref();
             if let Some(fresh) = handle_selectors.get(handle).filter(|_| drain_matches) {
                 ADOPT_FRESH_BY_HANDLE.with(|f| f.borrow_mut().insert(handle.clone(), fresh.clone()));
-            } else if let Some(sel) = unique_selector_for_node(doc, node) {
+            } else if let Some(sel) = unique_selector_for_node_cached(doc, uniq_ctx, node) {
                 ADOPT_FRESH_BY_HANDLE.with(|f| f.borrow_mut().insert(handle.clone(), sel));
             } else {
                 // 节点在册但本批未产出 selector（游离节点/无唯一选择器）：fresh 保
