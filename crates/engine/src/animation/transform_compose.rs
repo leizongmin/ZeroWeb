@@ -594,8 +594,10 @@ fn quat_to_rotation_matrix(q: &[f64; 4]) -> [[f64; 3]; 3] {
     ]
 }
 
-/// spec §13.1.1 分解：行正交化（r_i = M[i][0..2]）+ scale/skew 提取 + quaternion
-/// 提取（spec 公式 + 转置读符号修正；roundtrip 仍失配 → None fail-closed）。
+/// spec §13.1.1 分解：CSS 实参列正交化（spec「row[i]」即 matrix3d 第 i 个
+/// 实参三元组＝数学列，k38419 勘形——math 行字面抽取对 R·S 形给畸变
+/// scale/skew/quat，rotY·scale 端点插值全 face）+ scale/skew 提取 +
+/// quaternion 提取（列约定公式；roundtrip 仍失配 → None fail-closed）。
 fn mat4_decompose(m: &Mat4) -> Option<Decomp> {
     if !m[3][3].is_finite() || m[3][3] == 0.0 {
         return None;
@@ -632,7 +634,7 @@ fn mat4_decompose(m: &Mat4) -> Option<Decomp> {
     }
     let mut row = [[0.0f64; 3]; 3];
     for i in 0..3 {
-        row[i] = [m[i][0], m[i][1], m[i][2]];
+        row[i] = [m[0][i], m[1][i], m[2][i]];
     }
     let mut scale = [0.0f64; 3];
     let mut skew = [0.0f64; 3];
@@ -666,7 +668,7 @@ fn mat4_decompose(m: &Mat4) -> Option<Decomp> {
     }
     skew[1] /= scale[2];
     skew[2] /= scale[2];
-    // 坐标系翻转（det<0）：scale 与行同翻（scale(-1,1) 形承载）。
+    // 坐标系翻转（det<0）：scale 与三元组同翻（scale(-1,1) 形承载）。
     let pdum = cross3(row[1], row[2]);
     if dot3(row[0], pdum) < 0.0 {
         for (i, r) in row.iter_mut().enumerate() {
@@ -676,7 +678,17 @@ fn mat4_decompose(m: &Mat4) -> Option<Decomp> {
             }
         }
     }
-    // quaternion 提取（spec 公式；符号修正按 spec_row[i][j] = M[j][i] 转置读）。
+    // GS 三元组为 R 的数学列；转置回列向量约定嵌套形（R_col[i][j] = C[j][i]）
+    // 供 quaternion 提取与 roundtrip 按列约定自洽消费（k38419）。
+    let mut rot = [[0.0f64; 3]; 3];
+    for i in 0..3 {
+        for j in 0..3 {
+            rot[i][j] = row[j][i];
+        }
+    }
+    let row = rot;
+    // quaternion 提取（列约定 Shepperd 公式；符号修正方向与 quat_to_rotation_
+    // matrix 列形输出配对，rx90/rz90 单测锁定）。
     let q0 = 0.5 * (1.0 + row[0][0] - row[1][1] - row[2][2]).max(0.0).sqrt();
     let q1 = 0.5 * (1.0 - row[0][0] + row[1][1] - row[2][2]).max(0.0).sqrt();
     let q2 = 0.5 * (1.0 - row[0][0] - row[1][1] + row[2][2]).max(0.0).sqrt();
@@ -739,27 +751,28 @@ fn mat4_inverse(m: &Mat4) -> Option<Mat4> {
     Some(inv)
 }
 
-/// quaternion → 旋转矩阵并回校正交行；不符 → false（外层 decompose fail-closed）。
+/// quaternion → 旋转矩阵并回校（列约定形）；不符 → false（外层 decompose fail-closed）。
 fn rotation_roundtrip(row: &[[f64; 3]; 3], q: &[f64; 4]) -> bool {
     let r = quat_to_rotation_matrix(q);
     (0..3).all(|i| (0..3).all(|j| (r[i][j] - row[i][j]).abs() < 1e-6))
 }
 
-/// spec §13.1.3 recompose：`M3 = D·R`，D 下三角 `[[s0,0,0],[s1·k0,s1,0],
-/// [s2·k1,s2·k2,s2]]`（skew/scale 折叠；roundtrip 单测锁定）。
+/// spec §13.1.3 recompose：`M3 = R·U`，U 上三角 `[[s0,s1·k0,s2·k1],
+/// [0,s1,s2·k2],[0,0,s2]]`（列约定，k38419——与 decompose 列抽取镜像；
+/// roundtrip 单测锁定）。
 fn mat4_recompose(d: &Decomp) -> Mat4 {
     let r = quat_to_rotation_matrix(&d.quat);
-    let mut dmat = [[0.0f64; 3]; 3];
+    let mut umat = [[0.0f64; 3]; 3];
     for i in 0..3 {
-        dmat[i][i] = d.scale[i];
+        umat[i][i] = d.scale[i];
     }
-    dmat[1][0] = d.scale[1] * d.skew[0];
-    dmat[2][0] = d.scale[2] * d.skew[1];
-    dmat[2][1] = d.scale[2] * d.skew[2];
+    umat[0][1] = d.scale[1] * d.skew[0];
+    umat[0][2] = d.scale[2] * d.skew[1];
+    umat[1][2] = d.scale[2] * d.skew[2];
     let mut m = mat4_identity();
     for i in 0..3 {
         for j in 0..3 {
-            m[i][j] = (0..3).map(|k| dmat[i][k] * r[k][j]).sum();
+            m[i][j] = (0..3).map(|k| r[i][k] * umat[k][j]).sum();
         }
     }
     m[0][3] = d.translation[0];
@@ -1179,7 +1192,7 @@ mod tests {
     }
 
     /// 4×4 roundtrip：rotZ(±45)/rotY(±45)/rotX(90)/scale(-1,1)/复合 skew·scale·
-    /// rot·translate（符号修正转置读 + flip 分支 + 下三角 D·R）。
+    /// rot·translate（列约定符号修正 + flip 分支 + 上三角 R·U，k38419）。
     #[test]
     fn mat4_roundtrip() {
         let cases: Vec<Vec<Tf>> = vec![
