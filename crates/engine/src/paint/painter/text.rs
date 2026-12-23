@@ -15,11 +15,63 @@ use zero_render_foundation::color::Color;
 use zero_render_foundation::font::TextDirection;
 use zero_render_foundation::geometry::Rect;
 use zero_render_foundation::image_cache::ImageKey;
-use zero_render_foundation::primitive::{GlyphPrimitive, ImagePrimitive, TextControlBoundary};
+use zero_render_foundation::primitive::{
+    GlyphPrimitive, ImagePrimitive, LineCap, LineStyle, StrokePrimitive, TextControlBoundary,
+};
+use zero_style_system::property::types::BorderStyleValue;
 use zero_style_system::{
     CaretColorComputedValue, CaretShapeComputedValue, ComputedStyle, MixBlendModeComputedValue, TabSizeValue,
     TextEmphasisPositionValue, TextEmphasisStyleValue, TextOverflowValue, TextTransformValue, WhiteSpaceValue,
 };
+/// 多行/orphan inline 的片段边框按 border-style 施画。
+///
+/// 旧路径一律 `add_fill`，`dashed`/`dotted` 被画成实心条。单行盒走
+/// `paint_borders`，样式正确；跨行后改由本路径接手，morning 折行链接会丢虚线。
+/// https://www.w3.org/TR/css-backgrounds-3/#border-style
+fn paint_inline_fragment_border(
+    primitives: &mut zero_render_foundation::primitive::RenderPrimitives,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    horizontal: bool,
+    style: &BorderStyleValue,
+    color: Color,
+) {
+    if w <= 0.0 || h <= 0.0 {
+        return;
+    }
+    match style {
+        BorderStyleValue::None | BorderStyleValue::Hidden => {}
+        BorderStyleValue::Dashed | BorderStyleValue::Dotted => {
+            let (x1, y1, x2, y2, thickness) = if horizontal {
+                (x, y + h / 2.0, x + w, y + h / 2.0, h)
+            } else {
+                (x + w / 2.0, y, x + w / 2.0, y + h, w)
+            };
+            primitives.add_stroke(StrokePrimitive {
+                x1,
+                y1,
+                x2,
+                y2,
+                width: thickness,
+                color,
+                style: if matches!(style, BorderStyleValue::Dotted) {
+                    LineStyle::Dotted
+                } else {
+                    LineStyle::Dashed
+                },
+                cap: if matches!(style, BorderStyleValue::Dotted) {
+                    LineCap::Round
+                } else {
+                    LineCap::Square
+                },
+            });
+        }
+        _ => primitives.add_fill(Rect::new(x, y, w, h), color),
+    }
+}
+
 /// R4443：ZW_DEBUG_GLYPHS 探针开关（OnceLock 缓存，热路径零 env::var 开销——
 /// block_layout_1000_elements bench +39% 实证 env::var 逐次调用开销）。
 fn glyph_probe_enabled() -> bool {
@@ -3631,7 +3683,16 @@ impl super::Painter {
                                         } else {
                                             color_value_to_render(&owner_style.border_top_color)
                                         };
-                                        self.primitives.add_fill(Rect::new(strip_x, strip_top, strip_w, bt_w), c);
+                                        paint_inline_fragment_border(
+                                            &mut self.primitives,
+                                            strip_x,
+                                            strip_top,
+                                            strip_w,
+                                            bt_w,
+                                            true,
+                                            &owner_style.border_top_style,
+                                            c,
+                                        );
                                     }
                                     if bb_w > 0.0 {
                                         let c = if matches!(owner_style.border_bottom_color, ColorValue::CurrentColor) {
@@ -3644,7 +3705,16 @@ impl super::Painter {
                                         } else {
                                             legacy_line_top + line_h + pad_bot
                                         };
-                                        self.primitives.add_fill(Rect::new(strip_x, strip_y, strip_w, bb_w), c);
+                                        paint_inline_fragment_border(
+                                            &mut self.primitives,
+                                            strip_x,
+                                            strip_y,
+                                            strip_w,
+                                            bb_w,
+                                            true,
+                                            &owner_style.border_bottom_style,
+                                            c,
+                                        );
                                     }
                                     // 竖边：整盒几何——左竖边仅首片段、右竖边仅末片段；纵跨 =
                                     // 整盒高（内容区锚，R5120/R5297）+ 垂直 pad + 顶/底边框
@@ -3662,13 +3732,14 @@ impl super::Painter {
                                             } else {
                                                 color_value_to_render(&owner_style.border_left_color)
                                             };
-                                            self.primitives.add_fill(
-                                                Rect::new(
-                                                    r5297_band_min_x - pad_left - bl_w,
-                                                    box_top - pad_top - bt_w,
-                                                    bl_w,
-                                                    box_h + pad_top + pad_bot + bt_w + bb_w,
-                                                ),
+                                            paint_inline_fragment_border(
+                                                &mut self.primitives,
+                                                r5297_band_min_x - pad_left - bl_w,
+                                                box_top - pad_top - bt_w,
+                                                bl_w,
+                                                box_h + pad_top + pad_bot + bt_w + bb_w,
+                                                false,
+                                                &owner_style.border_left_style,
                                                 c,
                                             );
                                         }
@@ -3681,13 +3752,14 @@ impl super::Painter {
                                             } else {
                                                 color_value_to_render(&owner_style.border_right_color)
                                             };
-                                            self.primitives.add_fill(
-                                                Rect::new(
-                                                    r5297_band_max_end + pad_right,
-                                                    box_top - pad_top - bt_w,
-                                                    br_w,
-                                                    box_h + pad_top + pad_bot + bt_w + bb_w,
-                                                ),
+                                            paint_inline_fragment_border(
+                                                &mut self.primitives,
+                                                r5297_band_max_end + pad_right,
+                                                box_top - pad_top - bt_w,
+                                                br_w,
+                                                box_h + pad_top + pad_bot + bt_w + bb_w,
+                                                false,
+                                                &owner_style.border_right_style,
                                                 c,
                                             );
                                         }

@@ -14,6 +14,7 @@ mod css_unpainted;
 mod effects;
 mod effects_visual;
 mod helpers;
+mod inline_dashed_border_tests;
 mod interaction_indicators;
 mod r2311_background_multilayer_tests;
 mod r3818_canvas_bg_anchor_tests;

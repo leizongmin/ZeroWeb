@@ -86,6 +86,8 @@ docs/goal/archive/*/evidence/*
 !docs/goal/rendering-compat/evidence/product-static/
 docs/goal/rendering-compat/evidence/product-static/*
 !docs/goal/rendering-compat/evidence/product-static/welcome-chromium.png
+!docs/goal/rendering-compat/evidence/product-static/morning-article-chromium.png
+!docs/goal/rendering-compat/evidence/product-static/morning-index-chromium.png
 # 例外：WPT 趋势基线（绝对数，weekly CI 自动记录并提交回 main——趋势数据应入库）
 !docs/goal/rendering-compat/evidence/wpt-trends/
 # 例外：Makefile 与 fetch 脚本硬依赖的 WPT 资产清单（*.tsv）

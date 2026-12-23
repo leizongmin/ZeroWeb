@@ -3090,6 +3090,9 @@ fn cmd_product_smoke(args: &[String]) {
     // 检查。仅对「所有图片都应可见」的 fixture 启用——morning 含故意缺失图（cc_unavailable），
     // 通用 gate 会误报。
     let mut check_img_visibility = false;
+    // 页面含 CJK 时，要求 harness 字体链能给出非 .notdef 字形。缺字时 struct-check
+    // 仍可能 PASS，像素门也会把缺字页当成另一种布局。
+    let mut require_cjk = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -3169,6 +3172,9 @@ fn cmd_product_smoke(args: &[String]) {
             "--struct-check" => {
                 struct_check = true;
             }
+            "--require-cjk" => {
+                require_cjk = true;
+            }
             "--expect-class" => {
                 // --expect-class <class>:<min-count>（可重复），结构计数断言。
                 i += 1;
@@ -3236,6 +3242,17 @@ fn cmd_product_smoke(args: &[String]) {
             std::process::exit(1);
         }
     };
+
+    if require_cjk && let Some(ch) = reftest::reftest_fonts::first_cjk_char(&html) {
+        let loader = reftest::reftest_fonts::create_font_loader();
+        if !reftest::reftest_fonts::loader_covers_char(&loader, ch) {
+            eprintln!(
+                "product-smoke missing CJK glyph: U+{:04X} is not covered by the harness fallback chain",
+                ch as u32
+            );
+            std::process::exit(2);
+        }
+    }
 
     let config = reftest::ReftestConfig {
         viewport_width: width,
