@@ -51994,6 +51994,13 @@ return e;
     if (_zwRawHandleKey(handle)) { _zwRawByHandle.set(handle, map); return; }
     _zwRawBySel.set(sel, map);
   }
+  // 刀 k38417：color-mix/contrast-color/相对色 from 形原文影子门。宿主声明读
+  // 面把 mix 实参/RCS origin 折叠成 legacy rgb（值等价、结构有损）——插值空
+  // 间 hue/饱和度精度丢失（'color-mix(in hsl, hsl(180 0 50%))' 经 rgb 往返
+  // hue 归零；RCS origin 'hsl(180 0.001% 50%)' 折叠后 s 变 0.78%），computed
+  // 需原文建模。归一 echo 未变形也须存——getPropertyValue 读回的是宿主折叠
+  // 形而非存储文本。none 臂（写点 != core 门）语义不变。
+  var _zwColorCtxRawRe = /(^|[^\w-])(color-mix|contrast-color)\(|\(\s*from\s/i;
 
   // 刀 OM-16 A 臂：style 写面 CEReactions 影子派发（css-typed-om-1
   // §stylepropertymap-set/delete/clear/append → HTML custom-elements
@@ -52595,9 +52602,10 @@ return e;
         // 须存——分量语法（% vs 裸）在 core 已不可逆，computed none 保形只能从
         // 原值恢复（WPT color-computed-hsl/hwb 'hsl(120 80% none)' 群 2026-11-11
         // 实证；旧 `!/none/i.test(core)` 条件把该群排除在影子外，computed 读裸
-        // decl 丢 %）；其余形态清条目。
+        // decl 丢 %）。mix/contrast/相对色 from 形无 none 也存（k38417 门，
+        // _zwColorCtxRawRe 注释块——宿主读面折叠有损）；其余形态清条目。
         var shadow = _zwRawStyleGet(sel, handle);
-        if (pri.value !== core && /none/i.test(pri.value)) {
+        if ((pri.value !== core && /none/i.test(pri.value)) || _zwColorCtxRawRe.test(pri.value)) {
           if (!shadow) { shadow = {}; _zwRawStyleSet(sel, handle, shadow); }
           shadow[prop] = pri.value;
         } else if (shadow) {

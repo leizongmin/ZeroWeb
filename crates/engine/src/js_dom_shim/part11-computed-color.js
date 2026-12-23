@@ -611,23 +611,40 @@
 
   // ============ oklab 换算（css-color-4 § oklab）============
 
-  var _zwCCOkM1 = [[0.8190184432116, 0.3619062562801, -0.1288737826116], [0.0329836539704, 0.9292868468966, 0.0361446681696], [0.0481773015662, 0.2642395249444, 0.6335478258137]];
-  var _zwCCOkM2 = [[0.2104542553, 0.7936177850, -0.0040720468], [1.9779984951, -2.4285922050, 0.4505937099], [0.0259040371, 0.7827717662, -0.8086757660]];
+  // 前/逆向均走 Lin-sRGB↔LMS 直接发表矩阵（Blink 内部链同构——语料近灰
+  // 8 位锚实证：'hwb(from oklch(0.8 0.0000041 180) h w b)' want color(srgb
+  // 0.74319598 0.74320974 0.74320633) 逐位吻合；经 XYZ 间接链的雅可比在近
+  // 灰方向放大 C 噪声 ~2 倍，翻转 §12.4 powerless w+b 99.999% 阈值与 oklch
+  // 4e-6 边界）。OkM2 b 行发表 10 位字面行和 3.73e-8≠0，违背「灰 b 必为
+  // 0」的数学要求——尾元按行和归零修正，否则 C≤1e-4 时行和噪声污染 atan2
+  // 方向 ~0.03°（语料锚 'oklch(from hwb(180 99.96% 0%) l c h)' h want
+  // 197.15662501 / 'oklch(from lch(20 0.01 180) l c h)' h want 179.50905119
+  // 判定）。
+  var _zwCCOkM1s = [[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]];
+  var _zwCCOkM1si = [[4.0767416621, -3.3077115913, 0.2309699292], [-1.2684380046, 2.6097574011, -0.3413193965], [-0.0041960865, -0.7034186147, 1.7076147010]];
+  var _zwCCOkM2 = [[0.2104542553, 0.7936177850, -0.0040720468], [1.9779984951, -2.4285922050, 0.4505937099], [0.0259040371, 0.7827717662, -0.8086758033]];
   var _zwCCOkM2i = [[1, 0.3963377774, 0.2158037573], [1, -0.1055613458, -0.0638541728], [1, -0.0894841775, -1.2914855480]];
-  // 官方 XYZ↔LMS 矩阵直接作用在绝对 D65 XYZ 上（css-color-4 § oklab，
-  // D65 白点互映核验：M1·white→(1,1,1)，M1i·(1,1,1)→white）。
+  // 官方 XYZ↔oklab 逆矩阵直接作用在绝对 D65 XYZ 上（css-color-4 § oklab，
+  // D65 白点互映核验：M1i·(1,1,1)→white）。
   var _zwCCOkM1i = [[1.2270138535, -0.5577999757, 0.2812561490], [-0.0405801784, 1.1122568696, -0.0716767866], [-0.0763812845, -0.4214819784, 1.5861632204]];
-  // OkM1/OkM2 数值真逆（Gauss-Jordan，13 位字面；f64 往返 ~1e-15）。发表逆
-  // 精度实证：OkM1i 松（与真逆偏差 7.6e-4，链内致 e-5 级输出噪声）、OkM2i
-  // 本系真逆（偏差 5.5e-8）。仅嵌套 relative-out 原生直转臂消费——发表逆
-  // （OkM1i/OkM2i）仍供序列化投影面（8 位语料锚按发表常数判定，全局换
-  // 真逆会漂锚）。
+  // OkM1t/OkM2t：XYZ↔oklab 数值真逆对（Gauss-Jordan，13 位字面；f64 往返
+  // ~1e-15），仅嵌套 relative-out oklab→xyz 原生直转臂消费。发表逆精度实
+  // 证：OkM1i 松（与真逆偏差 7.6e-4，链内致 e-5 级输出噪声）、OkM2i 本系
+  // 真逆（偏差 5.5e-8）。发表逆（OkM2i/OkM1i）供解析 rgb 投影与序列化投影
+  // 面（8 位语料锚按发表常数判定，全局换真逆漂锚）。
   var _zwCCOkM1t = [[1.226885850081, -0.5578177139334, 0.2813924209634], [-0.04057593472673, 1.112286907645, -0.07171110613332], [-0.07637352998276, -0.4214930601520, 1.586923891347]];
   var _zwCCOkM2t = [[0.999999998451, 0.396337792174, 0.215803758061], [1.00000000888, -0.105561342324, -0.0638541747717], [1.00000005467, -0.089484182095, -1.29148553786]];
-  function _zwCCXyzToOklab(xyz) {
-    var lms = _zwCCMatVec(_zwCCOkM1, xyz);
-    var lp = Math.cbrt(lms[0]), mp = Math.cbrt(lms[1]), sp = Math.cbrt(lms[2]);
-    return _zwCCMatVec(_zwCCOkM2, [lp, mp, sp]);
+  // 正向：线性 sRGB → oklab（css-color-4 oklab 转换代码 Lin_sRGB_to_LMS →
+  // cbrt → LMS_to_OKLab 直链）。
+  function _zwCCLinSrgbToOklab(lin) {
+    var lms = _zwCCMatVec(_zwCCOkM1s, lin);
+    return _zwCCMatVec(_zwCCOkM2, [Math.cbrt(lms[0]), Math.cbrt(lms[1]), Math.cbrt(lms[2])]);
+  }
+  // 逆向：oklab → 线性 sRGB（OKLab_to_LMS' 发表逆 → 立方 → LMS_to_Lin_sRGB
+  // 发表逆直链；近灰 8 位语料 rgb 锚逐位判定）。
+  function _zwCCOklabToLinSrgb(lab) {
+    var lms = _zwCCMatVec(_zwCCOkM2i, lab);
+    return _zwCCMatVec(_zwCCOkM1si, [lms[0] * lms[0] * lms[0], lms[1] * lms[1] * lms[1], lms[2] * lms[2] * lms[2]]);
   }
   function _zwCCOklabToXyz(lab) {
     var lms = _zwCCMatVec(_zwCCOkM2i, lab);
@@ -676,6 +693,16 @@
   function _zwCCRgbToHwb(r, g, b) {
     var hsl = _zwCCRgbToHsl(r, g, b);
     return [hsl[0], Math.min(r, g, b), 1 - Math.max(r, g, b)];
+  }
+  // 域外 rgb→hsl（css-color-4 §outside-gamut 转换口径）：l 出 [0,1] 时
+  // s=C/(1−|2L−1|) 为负 → Chrome 报 (h+180, −s)。往返精确：pure(h+180)
+  // = 白−pure(h)，m′=l+c/2 恰抵消（语料锚 hsl(339.80326134 266.58541811% none)）。
+  // 仅用于 hsl 转换调用点；hwb 不翻转（翻转反转 pure 方向毁重建，
+  // 语料 'hwb(from oklch(none 0.2 180) h w b)' 锚）。
+  function _zwCCRgbToHslOog(r, g, b) {
+    var v = _zwCCRgbToHsl(r, g, b);
+    if (v[1] < 0) { v[0] = (v[0] + 180) % 360; v[1] = -v[1]; }
+    return v;
   }
 
   // ============ 分量 spec ============
@@ -1317,16 +1344,12 @@
         var labC = isPolar ? [L, C, H] : [L, C, B];
         // rgb 投影（mix/origin 消费面）。
         var labAbs = isPolar ? [L, C * Math.cos(H * Math.PI / 180), C * Math.sin(H * Math.PI / 180)] : [L, C, B];
-        // rgb 投影 oklab 族走数值真逆（OkM1t/OkM2t 13 位——f64 往返 ~1e-15）：
-        // 发表逆 OkM1i 对真逆偏差 7.6e-4，域外语料 1e-4 容差下 r/b 通道超差
-        //（'rgb(from oklab(1 0.365 -0.16) r g b)' want 1.59297 got 1.5930931
-        // 实证）；Chrome 内部链与真逆一致（预期值逐位复核）。自形序列化面
-        //（_zwCCOklabToXyz）保发表常数口径不变——该面 8 位语料锚按发表
-        // 常数判定，全局换真逆漂锚。
-        var xyz = isOk
-          ? _zwCCMatVec(_zwCCOkM1t, _zwCCMatVec(_zwCCOkM2t, labAbs).map(function (q) { return q * q * q; }))
-          : _zwCCMatVec(_zwCCD50toD65, _zwCCLabToXyz(labAbs));
-        var lin = _zwCCFromXyz65('srgb', xyz);
+        // rgb 投影 oklab 族走 Lin-sRGB↔LMS 直接发表逆（Blink 内部链同构——
+        // 近灰 8 位语料 rgb 锚逐位吻合；经 XYZ 间接链在近灰方向雅可比失真
+        // ~2 倍，翻转 §12.4 阈值判定，见 _zwCCOklabToLinSrgb 注）。
+        var lin = isOk
+          ? _zwCCOklabToLinSrgb(labAbs)
+          : _zwCCFromXyz65('srgb', _zwCCMatVec(_zwCCD50toD65, _zwCCLabToXyz(labAbs)));
         var rgb3 = [_zwCCLinToSrgb(lin[0]), _zwCCLinToSrgb(lin[1]), _zwCCLinToSrgb(lin[2])];
         // own 形：lab 族 computed 保自形（'lab(50% 20 -30)' → 'lab(50 20 -30)'，
         // 不投 legacy rgb——round-trip 与 Chrome 序列化口径，同 color() 自形）。
@@ -1427,9 +1450,119 @@
     return h1 + t * d;
   }
 
+  // css-color-4 §12.4 类比通道类别表（XYZ 三刺激 = 超饱和 RGB：x↔r、y↔g、
+  // z↔b；hwb 的 w/b 在其他空间无类比）。
+  function _zwCCChanCat(space) {
+    if (space === 'lab' || space === 'oklab') return ['L', 'a', 'b'];
+    if (space === 'lch' || space === 'oklch') return ['L', 'C', 'H'];
+    if (space === 'hsl') return ['H', 'C', 'L'];
+    if (space === 'hwb') return ['H', null, null];
+    return ['R', 'G', 'B']; // rgb/srgb/predefined/xyz 族
+  }
+
+  // 类比分量 carry（css-color-4 §12.4）：单分量类别逐一对应；双方去掉
+  // 「对方有类比」分量后的剩余集合，源集合全缺 → 目标集合全缺（full-set
+  // 规则由类别表天然覆盖：rgb 类别 {R,G,B} 在 hsl/lab 中均无类比 → 源集合
+  // = 全体）。carry 在 powerless 处理之前识别（规范顺序）。
+  function _zwCCAnalogCarry(srcSpace, srcNone, tgtSpace) {
+    var sc = _zwCCChanCat(srcSpace), tc = _zwCCChanCat(tgtSpace);
+    var out = [false, false, false], i, j;
+    var srcSet = [], tgtSet = [];
+    for (i = 0; i < 3; i++) {
+      var has = false, has2 = false;
+      for (j = 0; j < 3; j++) {
+        if (sc[i] != null && sc[i] === tc[j]) has = true;
+        if (tc[i] != null && tc[i] === sc[j]) has2 = true;
+      }
+      if (!has) srcSet.push(i);
+      if (!has2) tgtSet.push(i);
+    }
+    if (srcSet.length) {
+      var any = false, all = true;
+      for (i = 0; i < srcSet.length; i++) {
+        if (srcNone[srcSet[i]]) any = true; else all = false;
+      }
+      if (any && all) for (i = 0; i < tgtSet.length; i++) out[tgtSet[i]] = true;
+    }
+    for (i = 0; i < 3; i++) {
+      for (j = 0; j < 3; j++) {
+        if (sc[i] != null && sc[i] === tc[j] && srcNone[i]) out[j] = true;
+      }
+    }
+    return out;
+  }
+
+  // 转换型 powerless→missing（css-color-4 §12.4：跨空间转换时按目标空间
+  // 满量程 ε 判据推导，hue missing + colorfulness 归零——0<C≤ε 区间仅去
+  // 噪声；hsl/hwb 坐标 0..1 域）。语料边界行逐项钉值：hsl 0.001% none /
+  // 0.0011% 有定；hwb w+b 99.999% none（含端点，等比归一补满 100）/
+  // 99.96% 有定；lch 0.0015 none / 0.00151 有定；oklch 4e-6 none / 4.1e-6
+  // 有定（oklch 目标侧判据按 Lin-sRGB 直接换算链的 C 值成立——经 XYZ 间接
+  // 链 C 噪声 ~2 倍会翻转 4e-6 边界，见 _zwCCLinSrgbToOklab 注）。
+  function _zwCCApplyPowerless(kind, comps, none) {
+    if (kind === 'hsl') {
+      if (comps[1] <= 1e-5) { none[0] = true; comps[1] = 0; }
+      // l 恰 0/1（浮点噪声带）→ hue powerless；绝对值形——域外 l<0 或 l>1
+      // 色相有定（'hsl(from lch(0 20 180) h s l)' want color(srgb …) 实证，
+      // 裸比较形对负 l 恒真）。
+      else if (Math.abs(comps[2]) <= 1e-9 || Math.abs(comps[2] - 1) <= 1e-9) none[0] = true;
+    } else if (kind === 'hwb') {
+      var wb = comps[1] + comps[2];
+      // 1e-12 浮点容差：w+b 语料端点 99.999% 的 f64 和 = 0.99998999999999993
+      //（距下一边界 99.998% 尚有 1e-5，容差不外溢）。
+      if (wb >= 1 - 1e-5 - 1e-12) {
+        none[0] = true;
+        if (wb > 0) { comps[1] = comps[1] / wb; comps[2] = comps[2] / wb; }
+      }
+    } else if (kind === 'lch') {
+      if (comps[1] <= 0.0015) { none[2] = true; comps[1] = 0; }
+    } else if (kind === 'oklch') {
+      if (comps[1] <= 4e-6) { none[2] = true; comps[1] = 0; }
+    }
+    return none;
+  }
+
+  // 源记录 none 旗标抽取（mix 侧与 origin 跨空间 carry 共用）：srcComps/
+  // srcKind（解析形）、own 形（comps 'none' 串）、relative-out 形（none 数组）。
+  function _zwCCSrcNoneFlags(rr) {
+    if (rr.srcKind && rr.srcComps) {
+      return { kind: rr.srcKind, none: rr.srcComps.map(function (c) { return c === 'none'; }) };
+    }
+    if (rr.kind === 'relative-out') return { kind: rr.space, none: (rr.none || [false, false, false]).slice() };
+    if (rr.kind === 'own' && rr.comps && (rr.fn || rr.space)) {
+      return { kind: rr.fn || rr.space, none: rr.comps.map(function (c) { return c === 'none'; }) };
+    }
+    return null;
+  }
+
+  // 源侧转换前 powerless 识别（css-color-4 §12.4：carry 在 powerless 处理
+  // 之前，源空间 ε 判据先行——lch 源 C≤0.0015 → h missing 且 C 归零灰化
+  // 后续转换，语料 'hsl(from lch(20 0.0015 180) h calc(s * 1000) l)' want
+  // 'hsl(none 0% …)' 锚）。grey = 派生命中 → 源消色，调用方将 rgb 均值
+  // 灰化使转换值精确归零。hsl/hwb 源坐标 % 域 → 折算 0..1 复用判定。
+  function _zwCCSrcDerive(rr) {
+    var src = _zwCCSrcNoneFlags(rr);
+    if (!src) return null;
+    var kind = src.kind, comps = null;
+    if (rr.srcKind === kind && rr.srcComps) {
+      comps = rr.srcComps.map(function (c) { return c === 'none' ? 0 : Number(c); });
+    } else if (rr.kind === 'relative-out' && rr.space === kind && rr.comps) {
+      comps = rr.comps.map(Number);
+    } else if (rr.kind === 'own' && (rr.fn === kind || rr.space === kind) && rr.comps) {
+      comps = rr.comps.map(function (c) { return c === 'none' ? 0 : Number(c); });
+    }
+    if (!comps) return src;
+    if (kind === 'hsl' || kind === 'hwb') comps = [comps[0], comps[1] / 100, comps[2] / 100];
+    var ai = (kind === 'lch' || kind === 'oklch') ? 2 : 0;
+    var before = src.none[ai];
+    _zwCCApplyPowerless(kind, comps, src.none);
+    src.grey = !before && src.none[ai];
+    return src;
+  }
+
   // 混合侧坐标 + none 掩码：同空间原生坐标直取（免 rgb 往返投影精度损失）；
-  // rgb 投影时无彩色 → hue none（css-color-4 powerless hue：hsl s=0 或明度
-  // 0/1、hwb w+b≥1、lch/oklch C=0），供 mix 缺通道 carry-over。
+  // 跨空间转换按 css-color-4 §12.4 派生（源侧 powerless 识别 + 类比 carry +
+  // 目标侧 ε 判定），供 mix 缺通道 carry-over。
   function _zwCCMixSide(rr, space) {
     var none = [false, false, false], chans = [];
     var ownComps = null;
@@ -1449,48 +1582,87 @@
       }
       return { chans: chans, none: none };
     }
+    // 同族极↔直跨形直转（lab↔lch / oklab↔oklch；_zwCCOriginInSpace 同规注）：
+    // rgb 往返把 b=0 的极角经负噪声推到 360（语料 'color-mix(in lch, lab(none
+    // 10 none))' want 'lch(none 10 0)' 实证）。群组 carry（全 none 才传 none）
+    // 与 L 位携带同规；C/H powerless 另由 §12.4 ε 判据写入。
+    if (rr.srcComps
+        && ((rr.srcKind === 'lab' && space === 'lch') || (rr.srcKind === 'lch' && space === 'lab')
+          || (rr.srcKind === 'oklab' && space === 'oklch') || (rr.srcKind === 'oklch' && space === 'oklab'))) {
+      var fc = [], fn2 = [false, false, false];
+      for (var fi = 0; fi < 3; fi++) {
+        if (rr.srcComps[fi] === 'none') { fn2[fi] = true; fc.push(0); }
+        else fc.push(Number(rr.srcComps[fi]));
+      }
+      var srcPolar = rr.srcKind === 'lch' || rr.srcKind === 'oklch';
+      var on2 = [fn2[0], fn2[1] && fn2[2], fn2[1] && fn2[2]];
+      var outc;
+      if (!srcPolar) {
+        var fc2 = Math.sqrt(fc[1] * fc[1] + fc[2] * fc[2]);
+        var fh = Math.atan2(fc[2], fc[1]) * 180 / Math.PI;
+        if (fh < 0) fh += 360;
+        outc = [fc[0], fc2, fh];
+        _zwCCApplyPowerless(space, outc, on2);
+      } else {
+        outc = [fc[0], fc[1] * Math.cos(fc[2] * Math.PI / 180), fc[1] * Math.sin(fc[2] * Math.PI / 180)];
+      }
+      for (var fj = 0; fj < 3; fj++) if (on2[fj]) none[fj] = true;
+      return { chans: outc, none: none };
+    }
     var rgb = rr.rgb || [0, 0, 0];
+    var srcD = _zwCCSrcDerive(rr);
+    if (srcD && srcD.grey) {
+      // 源侧派生命中 → 源消色：rgb 均值灰化使转换值精确归零（wobbly
+      // 投影 s≈2e-5 会让 hsl s 槽残留 '0.002%'，语料 calc 面要求精确 0）。
+      var gm = (rgb[0] + rgb[1] + rgb[2]) / 3;
+      rgb = [gm, gm, gm];
+    }
+    var carry = srcD ? _zwCCAnalogCarry(srcD.kind, srcD.none, space) : [false, false, false];
+    var k;
+    for (k = 0; k < 3; k++) if (carry[k]) none[k] = true;
     if (space === 'srgb') return { chans: rgb.slice(), none: none };
     if (space === 'hsl') {
-      var v = _zwCCRgbToHsl(rgb[0], rgb[1], rgb[2]);
-      // powerless hue 判据 = 真消色（css-color-4 §hsl：s=0 或 l 恰 0/1）。
-      // s<0 / l 出 [0,1] 是域外转换（s=C/(1−|2L−1|) 域外为负）——色相有定，
-      // 不坍缩 none：语料 'color-mix(in hsl, lab(100 104.3 -50.9) 100%)' want
-      // color(srgb 1.59343 …)（h=311.2 参与回读展开），none 化致 hsl(none …)
-      // 自形保形分支失真（mix-out-of-gamut 2F 实证）。
-      none[0] = Math.abs(v[1]) <= 1e-9 || Math.abs(v[2]) <= 1e-9 || Math.abs(v[2] - 1) <= 1e-9;
+      var v = _zwCCRgbToHslOog(rgb[0], rgb[1], rgb[2]);
+      // 域外 rgb→hsl 按 §outside-gamut 口径 (h+180, −s) 翻转（_zwCCRgbToHslOog）
+      // ——色相有定，不坍缩 none：语料 'color-mix(in hsl, lab(100 104.3 -50.9)
+      // 100%)' want color(srgb 1.59343 …)（h=311.2 参与回读展开）；powerless
+      // 按 §12.4 目标侧 ε 推导（s≤1e-5 或 l 恰 0/1 浮点噪声）。
+      _zwCCApplyPowerless('hsl', v, none);
       return { chans: [v[0], v[1] * 100, v[2] * 100], none: none };
     }
     if (space === 'hwb') {
       var v2 = _zwCCRgbToHwb(rgb[0], rgb[1], rgb[2]);
-      none[0] = v2[1] + v2[2] >= 1 - 1e-9;
+      _zwCCApplyPowerless('hwb', v2, none);
       return { chans: [v2[0], v2[1] * 100, v2[2] * 100], none: none };
     }
     if (space === 'lab' || space === 'lch') {
       var lab = _zwCCXyzToLab(_zwCCMatVec(_zwCCD65toD50, _zwCCToXyz65('srgb', _zwCCToLin('srgb', rgb))));
-      // 灰色 snap：白/黑/灰 a=b=0（Chrome lab 口径，roundtrip 噪声会污染
-      // C 与 hue carry）。阈值 1e-3：矩阵链灰噪声实测 ≤1.4e-4，语料最小
-      // 真彩色通道差 ≥1.3e-2，两侧各留一个数量级。
-      if (Math.max(Math.abs(rgb[0] - rgb[1]), Math.abs(rgb[1] - rgb[2])) < 1e-3) lab = [lab[0], 0, 0];
+      // 消色不 snap：lab a/b 灰噪声（~1.4e-4）在 fuzzy 容差内，而 rgb 差
+      // <1e-3 的旧灰 snap 会吞真彩色——语料 'lch(from hwb(180 99.96% 0%)
+      // l c h)' want C 0.037（rgb 差 4e-4 落旧 snap 区间）实证。lch 的 hue
+      // carry 由 §12.4 C≤0.0015 派生（_zwCCApplyPowerless）承担。
       if (space === 'lch') {
         var C = Math.sqrt(lab[1] * lab[1] + lab[2] * lab[2]);
         var h = Math.atan2(lab[2], lab[1]) * 180 / Math.PI;
         if (h < 0) h += 360;
-        none[2] = C <= 1e-9;
-        return { chans: [lab[0], C, h], none: none };
+        var lc = [lab[0], C, h];
+        _zwCCApplyPowerless('lch', lc, none);
+        return { chans: lc, none: none };
       }
       return { chans: lab.slice(), none: none };
     }
     if (space === 'oklab' || space === 'oklch') {
-      var ok = _zwCCXyzToOklab(_zwCCToXyz65('srgb', _zwCCToLin('srgb', rgb)));
-      var gray2 = Math.max(Math.abs(rgb[0] - rgb[1]), Math.abs(rgb[1] - rgb[2])) < 1e-3;
-      if (gray2) ok = [ok[0], 0, 0];
+      // Lin-sRGB→LMS→cbrt→OKLab 直接链（_zwCCLinSrgbToOklab 注）；消色不
+      // snap（同 lab 臂注）——灰 a/b 在直接链下精确 0（OkM2 行和归零），
+      // 近灰 hue carry 由 §12.4 C≤4e-6 派生承担。
+      var ok = _zwCCLinSrgbToOklab(_zwCCToLin('srgb', rgb));
       if (space === 'oklch') {
         var C2 = Math.sqrt(ok[1] * ok[1] + ok[2] * ok[2]);
         var h2 = Math.atan2(ok[2], ok[1]) * 180 / Math.PI;
         if (h2 < 0) h2 += 360;
-        none[2] = C2 <= 1e-9;
-        return { chans: [ok[0], C2, h2], none: none };
+        var oc = [ok[0], C2, h2];
+        _zwCCApplyPowerless('oklch', oc, none);
+        return { chans: oc, none: none };
       }
       return { chans: ok.slice(), none: none };
     }
@@ -1613,13 +1785,15 @@
       // hsl/hwb 通道双 none 或结果 alpha none → 自函数保形（数字不带 %，
       // Chrome computed 口径：'hsl(60 40 40 / none)'、'hsl(none none none)'）。
       if ((anyNone || bothANone) && (ast.space === 'hsl' || ast.space === 'hwb')) {
-        return { kind: 'rgb', rgb: lin, alpha: alpha, aNone: bothANone, hasNone: true, srcBare: true,
+        // srcBare false：mix none 形输出 % 语法（语料 'hsl(none 10.1% 40.2%)'；
+        // 裸形仅 RT echo 输入声明面 srcBare 数组形）。
+        return { kind: 'rgb', rgb: lin, alpha: alpha, aNone: bothANone, hasNone: true, srcBare: false,
           srcComps: [outNone[0] ? 'none' : out[0], outNone[1] ? 'none' : out[1], outNone[2] ? 'none' : out[2]],
           srcKind: ast.space };
       }
       // 其余（含 srgb anyNone）→ 'color(srgb ...)' 函数形（Chrome computed
       // 口径：mix 输出插值空间函数形，非 legacy rgb；8 位数字 0..1 值）。
-      return { kind: 'colormix', space: 'srgb', comps: lin, none: outNone, alpha: alpha, rgb: lin.slice() };
+      return { kind: 'colormix', space: 'srgb', comps: lin, none: outNone, alpha: alpha, aNone: bothANone, rgb: lin.slice() };
     }
     if (ast.space === 'lab' || ast.space === 'lch' || ast.space === 'oklab' || ast.space === 'oklch') {
       return { kind: 'labmix', space: ast.space, coords: out, none: outNone, alpha: alpha, aNone: bothANone,
@@ -1645,14 +1819,14 @@
     if (!r || (!r.rgb)) return null;
     var alphaNone = r.aNone === true || r.alpha === 'none';
     var alphaVal = alphaNone ? 0 : r.alpha;
-    var isPol = space === 'lch' || space === 'oklch';
-    // Chrome lch/oklch origin 口径（语料实证，与 hsl/hwb 相反）：
-    // 'lch(from lch(none none none) l c h)' → 'lch(0 0 0)'——none 通道引用归 0
-    // 不传播；'/ alpha' 引 none origin → '/ 0'——alphaNone 不传播。
+    // none 通道旗标与 alphaNone 全空间一致透传（css-color-5 none 通道传播；
+    // 2025-12 wpt.fyi 快照刷新后 Blink 口径反转——'lch(from lch(none none none)
+    // l c h)' → 'lch(none none none)'、'/ alpha' 引 none origin → '/ none'，
+    // 旧 lch/oklch 归零特例已废除，语料实证）。
     var origNone = function (flags) {
-      return isPol ? [false, false, false] : (flags || [false, false, false]).slice();
+      return (flags || [false, false, false]).slice();
     };
-    var origAlphaNone = function () { return isPol ? false : alphaNone; };
+    var origAlphaNone = function () { return alphaNone; };
     // 原生坐标直取（嵌套 relative/alpha 同空间——免 rgb 往返投影精度损失，
     // oklch hue 往返漂移数度实证）；none 通道旗标沿 origin 透传（css-color-5：
     // 关键字引用 none 通道 → 输出 none）。
@@ -1699,6 +1873,39 @@
       }
       return { channels: nc, alpha: alphaVal, alphaNone: origAlphaNone(), none: origNone(nn) };
     }
+    // 同族极↔直跨形直转（lab↔lch / oklab↔oklch；css-color-5 §relative
+    // colors 转换按源空间分量直接计算）：rgb 往返给 C/hue 引入 e-5 级噪声，
+    // 并把 b=0 的极角经负噪声推到 360（语料 'lch(from lab(none 10 none)
+    // l c h)' want C 10 h 0 精确、'oklch(from oklab(0.5 0.1 none) l c h)'
+    // want C 0.1 h 0 实证）。none 按 0 参与计算（css-color-5 none 解析），
+    // 仅 L 位携带 none（a/b 与 C/H 非同目，具体性由极坐标计算与 §12.4 ε
+    // 判据决定——语料 b none → h 0 具体值锚）。
+    if (r.srcComps
+        && ((r.srcKind === 'lab' && space === 'lch') || (r.srcKind === 'lch' && space === 'lab')
+          || (r.srcKind === 'oklab' && space === 'oklch') || (r.srcKind === 'oklch' && space === 'oklab'))) {
+      var fc = [], fn2 = [false, false, false];
+      for (var fi = 0; fi < 3; fi++) {
+        if (r.srcComps[fi] === 'none') { fn2[fi] = true; fc.push(0); }
+        else fc.push(Number(r.srcComps[fi]));
+      }
+      var srcPolar = r.srcKind === 'lch' || r.srcKind === 'oklch';
+      var outc;
+      // 群组 carry（_zwCCAnalogCarry 同规）：C/H 由 a/b 群组计算 → 全 none
+      // 才传 none（'lch(from lab(50 none none) l c h)' want 'lch(50 none
+      // none)'、b 单 none → h 0 具体值锚）；反向 a/b ← C/H 群组同构。
+      // L 位按目携带。C/H powerless 另由 §12.4 ε 判据写入。
+      var on2 = [fn2[0], fn2[1] && fn2[2], fn2[1] && fn2[2]];
+      if (!srcPolar && (space === 'lch' || space === 'oklch')) {
+        var fc2 = Math.sqrt(fc[1] * fc[1] + fc[2] * fc[2]);
+        var fh = Math.atan2(fc[2], fc[1]) * 180 / Math.PI;
+        if (fh < 0) fh += 360;
+        outc = [fc[0], fc2, fh];
+        _zwCCApplyPowerless(space, outc, on2);
+      } else if (srcPolar) {
+        outc = [fc[0], fc[1] * Math.cos(fc[2] * Math.PI / 180), fc[1] * Math.sin(fc[2] * Math.PI / 180)];
+      } else outc = fc.slice();
+      return { channels: outc, alpha: alphaVal, alphaNone: origAlphaNone(), none: origNone(on2) };
+    }
     // 嵌套 relative-out oklab 族跨空间原生直转（css-color-5 nested relative；
     // 语料 'color(from oklab(from color(xyz-d50 0.99 0.88 0.77) l a b)
     // xyz-d50 x y z)' 精确 0.99 断言）：rgb 投影往返链经 OkM1i 发表松逆
@@ -1717,10 +1924,25 @@
       return { channels: xv, alpha: alphaVal, alphaNone: origAlphaNone(), none: origNone(r.none) };
     }
     var rgb = r.rgb;
+    var srcD = _zwCCSrcDerive(r);
+    if (srcD && srcD.grey) {
+      // 源侧派生命中 → rgb 均值灰化（同 _zwCCMixSide——转换值精确归零）。
+      var gm = (rgb[0] + rgb[1] + rgb[2]) / 3;
+      rgb = [gm, gm, gm];
+    }
+    var carry = srcD ? _zwCCAnalogCarry(srcD.kind, srcD.none, space) : [false, false, false];
     var channels, convNone = [false, false, false];
     if (space === 'srgb') channels = rgb.slice();
-    else if (space === 'hsl') { var v = _zwCCRgbToHsl(rgb[0], rgb[1], rgb[2]); channels = [v[0], v[1] * 100, v[2] * 100]; }
-    else if (space === 'hwb') { var v2 = _zwCCRgbToHwb(rgb[0], rgb[1], rgb[2]); channels = [v2[0], v2[1] * 100, v2[2] * 100]; }
+    else if (space === 'hsl') {
+      var v = _zwCCRgbToHslOog(rgb[0], rgb[1], rgb[2]);
+      _zwCCApplyPowerless('hsl', v, convNone);
+      channels = [v[0], v[1] * 100, v[2] * 100];
+    }
+    else if (space === 'hwb') {
+      var v2 = _zwCCRgbToHwb(rgb[0], rgb[1], rgb[2]);
+      _zwCCApplyPowerless('hwb', v2, convNone);
+      channels = [v2[0], v2[1] * 100, v2[2] * 100];
+    }
     else if (space === 'lab' || space === 'lch') {
       var lab = _zwCCXyzToLab(_zwCCMatVec(_zwCCD65toD50, _zwCCToXyz65('srgb', _zwCCToLin('srgb', rgb))));
       if (space === 'lch') {
@@ -1728,19 +1950,23 @@
         var hl = Math.atan2(lab[2], lab[1]) * 180 / Math.PI;
         if (hl < 0) hl += 360;
         var cl = Math.sqrt(lab[1] * lab[1] + lab[2] * lab[2]);
-        // 转换型消色（C=0，如 display-p3 黑 → lch）→ hue none（语料
+        // 转换型消色按 §12.4 ε 推导（C≤0.0015 → hue none + C 归零；语料
         // 'lch(from color(display-p3 0 0 0) l c h)' → 'lch(0 0 none)'）。
-        convNone[2] = cl <= 1e-9;
-        channels = [lab[0], cl, hl];
+        var lc = [lab[0], cl, hl];
+        _zwCCApplyPowerless('lch', lc, convNone);
+        channels = lc;
       } else channels = lab.slice();
     } else if (space === 'oklab' || space === 'oklch') {
-      var ok = _zwCCXyzToOklab(_zwCCToXyz65('srgb', _zwCCToLin('srgb', rgb)));
+      // Lin-sRGB 直接链（_zwCCLinSrgbToOklab 注）；oklch 目标侧 §12.4 ε
+      // 判据按该链 C 值成立（4e-6 边界两侧语料行实证）。
+      var ok = _zwCCLinSrgbToOklab(_zwCCToLin('srgb', rgb));
       if (space === 'oklch') {
         var hh = Math.atan2(ok[2], ok[1]) * 180 / Math.PI;
         if (hh < 0) hh += 360;
         var ck = Math.sqrt(ok[1] * ok[1] + ok[2] * ok[2]);
-        convNone[2] = ck <= 1e-9;
-        channels = [ok[0], ck, hh];
+        var ocn = [ok[0], ck, hh];
+        _zwCCApplyPowerless('oklch', ocn, convNone);
+        channels = ocn;
       } else channels = ok.slice();
     } else {
       // 跨空间（color() 目标）：FromXyz65 出线性，按空间 gamma 编码
@@ -1749,7 +1975,9 @@
       var xyz2 = _zwCCToXyz65('srgb', _zwCCToLin('srgb', rgb));
       channels = _zwCCFromLin(space, _zwCCFromXyz65(space, xyz2));
     }
-    return { channels: channels, alpha: alphaVal, alphaNone: origAlphaNone(), none: isPol ? convNone : [false, false, false] };
+    var ki;
+    for (ki = 0; ki < 3; ki++) if (carry[ki]) convNone[ki] = true;
+    return { channels: channels, alpha: alphaVal, alphaNone: alphaNone, none: convNone };
   }
 
   function _zwCCEvalRel(expr, kws, channels, scale, alphaVal, el) {
@@ -1837,11 +2065,11 @@
           if (xmap[sp.chan] != null) idx = xmap[sp.chan];
         }
         if (idx < 0) return null;
-        // origin 同通道为 none → 输出 none（css-color-5 none 通道传播）；
-        // color() 目标例外：none 一律消解为 0，序列化不携带 none
-        // （css-color-4 无 none 通道概念，Chrome 实证——语料 color() 目标面）。
+        // origin 同通道为 none → 输出 none（css-color-5 none 通道传播；
+        // 2025-12 快照刷新后 color() 目标同样传播——语料
+        // 'color(from color(srgb none none none) srgb r g b)' want
+        // 'color(srgb none none none)'，旧消解为 0 特例已废除）。
         if (orig.none && orig.none[idx]) {
-          if (ast.fn === 'color') { out.push(0); continue; }
           outNone[i] = true; out.push(0); continue;
         }
         out.push(orig.channels[idx]);
@@ -1879,12 +2107,10 @@
     if (ast.alpha.none) alphaOut = 'none';
     else if (ast.alpha.omitted) alphaOut = orig.alphaNone ? 'none' : orig.alpha; // 缺省槽 = origin alpha
     else if (ast.alpha.chan != null) {
-      // 'alpha' 关键字取 origin alpha；origin alpha none 的消解随目标形：
-      // color() 目标换算消解为零（语料 'color(from color(srgb ... / none)
-      // srgb r g b / alpha)' want '/ 0'）；同语法目标（legacy rgb/hsl/hwb/
-      // lab 族）none 传播（语料 'rgb(from rgb(20% 40% 60% / none) r g b /
-      // alpha)' want '/ none'）。
-      if (ast.alpha.chan === 'alpha') alphaOut = orig.alphaNone ? (ast.fn === 'color' ? 0 : 'none') : orig.alpha;
+      // 'alpha' 关键字取 origin alpha；origin alpha none 全目标形一致传播
+      // （css-color-5 none alpha 传播；2025-12 快照刷新后 color() 目标同样
+      // '/ none'，旧消解为 0 特例已废除，语料实证）。
+      if (ast.alpha.chan === 'alpha') alphaOut = orig.alphaNone ? 'none' : orig.alpha;
       else {
         // 通道关键字 alpha：取 origin 在目标 fn 数值域的通道值 clamp [0,1]
         // （语料：color() '/ r'=0.7；lab '/ a'=20→1 无后缀；oklab '/ a'=0.2；
@@ -2017,9 +2243,11 @@
     return 'color(' + space + ' ' + parts.join(' ') + (a ? ' / ' + a : '') + ')';
   }
 
-  // 相对色输出：hsl/hwb 带 none（通道或 alpha）→ 自形裸数字（语料
-  // 'hsl(270 50 none)'/'hwb(270 20 40 / none)'；全数值形仍 color(srgb)，
-  // 与 mix 序列化规则同构）；srgb 族目标 → color(srgb)；lab 族 → 自形。
+  // 相对色输出：hsl/hwb 带 none（通道或 alpha）→ 自形 % 语法（css-color-4
+  // 现代语法 computed 序列化恒 %；语料 'hsl(339.80326134 266.58541811% none)'、
+  // 'hwb(none 50% 50%)'；裸形仅 RT echo 输入声明面，见解析 srcBare 数组形；
+  // 全数值形仍 color(srgb)，与 mix 序列化规则同构）；srgb 族目标 →
+  // color(srgb)；lab 族 → 自形。
   function _zwCCSerialRelative(out) {
     var space = out.space;
     var aNone = out.alpha === 'none';
@@ -2029,8 +2257,8 @@
         var srcComps = [];
         for (var k = 0; k < 3; k++) srcComps.push(out.none[k] ? 'none' : out.comps[k]);
         return space === 'hsl'
-          ? _zwCCSerialHslNone(srcComps, aNone ? null : out.alpha, aNone, true)
-          : _zwCCSerialHwbNone(srcComps, aNone ? null : out.alpha, aNone, true);
+          ? _zwCCSerialHslNone(srcComps, aNone ? null : out.alpha, aNone, false)
+          : _zwCCSerialHwbNone(srcComps, aNone ? null : out.alpha, aNone, false);
       }
     }
     if (space === 'srgb' || space === 'hsl' || space === 'hwb') {

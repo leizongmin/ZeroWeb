@@ -851,3 +851,13 @@ html/webappapis/system-state-and-capabilities/the-navigator-object/plugins-and-m
 html/semantics/scripting-1/the-script-element/microtasks/resources/evaluation-order-2.1.mjs 315976933870b34d6ea30e3f6643403edae678ba 2026-11-07 M2-S335-asset
 html/semantics/scripting-1/the-script-element/microtasks/resources/evaluation-order-3.1.mjs 315976933870b34d6ea30e3f6643403edae678ba 2026-11-07 M2-S335-asset
 html/semantics/scripting-1/the-script-element/microtasks/resources/evaluation-order-4.1.mjs 315976933870b34d6ea30e3f6643403edae678ba 2026-11-07 M2-S335-asset
+# 2026-12-24 刀k38417 css-color testharness 语料上游刷新（curated repo v1.10 陈旧面换装上游 master）：
+# 7 案 filecmp DIFF 后整档换装，none/powerless/color-function/contrast/out-of-gamut/testcommon 对 d32bff2f95 全等不换。
+# pin rev = d32bff2f9521a06f27e1b4b357b652933a99c503（wpt master 2026-12-23T17:52:37Z；wpt.fyi chrome159 对账 run 同代）。
+css/css-color/parsing/color-computed-relative-color.html d32bff2f9521a06f27e1b4b357b652933a99c503 2026-12-24 k38417
+css/css-color/parsing/color-computed-hsl.html d32bff2f9521a06f27e1b4b357b652933a99c503 2026-12-24 k38417
+css/css-color/parsing/color-computed-hwb.html d32bff2f9521a06f27e1b4b357b652933a99c503 2026-12-24 k38417
+css/css-color/parsing/color-computed-lab.html d32bff2f9521a06f27e1b4b357b652933a99c503 2026-12-24 k38417
+css/css-color/parsing/color-computed-rgb.html d32bff2f9521a06f27e1b4b357b652933a99c503 2026-12-24 k38417
+css/css-color/parsing/alpha-color-computed.html d32bff2f9521a06f27e1b4b357b652933a99c503 2026-12-24 k38417
+css/css-color/parsing/color-computed-color-mix-function.html d32bff2f9521a06f27e1b4b357b652933a99c503 2026-12-24 k38417
