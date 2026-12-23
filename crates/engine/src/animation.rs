@@ -8553,6 +8553,27 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         | "stroke-color" => {
             zero_style_system::property::apply::apply_property_value(style, name, value);
         }
+        // 刀 k38423（wptfyi-css，2026-12-24）：backgrounds 离散族动画写达臂——
+        // background-image 除 cross-fade/gradient 插值（css-images-4 §3）外
+        // animation type: discrete（css-backgrounds-3 §animation），attachment/
+        // clip/origin/repeat 同表 discrete 面；离散 50% 翻转由插值站默认臂产出
+        //（css-values-4 §8.5.6，边界 ≥ 0.5 → to）。apply_advanced 静态臂全表
+        // 受理（parse_background_image_layers 等），此前无臂＝tick 翻转值走
+        // `_ => {}` 静默丢弃 → gCS 专用串化臂读未写槽回落级联端点（CT-AD
+        // t<0.5 恒 to 值、CSSA/WAAPI t≥0.5 恒 from 值：background-image-
+        // interpolation CT-AD/CSSA/WAAPI 翻转腿、discrete-no-interpolation
+        // 14F/性 勘形；border-image-repeat 写达臂在列 42/42 全过＝机制阳性
+        // 对照）。端点 CSS-wide keyword 已由 start 期
+        // [`resolve_keyframe_keywords`] 展开为串化值，本臂只收文法串。委托
+        // 既有 apply 拒收槽位不动＝宁缺勿错，k177/k38351 臂同契约。
+        // <https://drafts.csswg.org/css-backgrounds-3/#background>
+        | "background-image"
+        | "background-attachment"
+        | "background-clip"
+        | "background-origin"
+        | "background-repeat" => {
+            zero_style_system::property::apply::apply_property_value(style, name, value);
+        }
         // 刀 k177 追刀：flex-basis 值域非负（css-flexbox-1 §7.2.2
         // `<length-percentage>`，负值无效）——负外推产物（at(-0.3) '-30.00px'）
         // 被 parse_flex_basis 拒 → 槽位不动 → 级联显终值（flex-basis-interpolation

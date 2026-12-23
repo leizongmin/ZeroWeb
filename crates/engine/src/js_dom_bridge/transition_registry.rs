@@ -592,7 +592,7 @@ const TRANSITIONABLE_PROPERTIES: [&str; 132] = [
 /// mask-image 此前 A/B 定谳不入 [`TRANSITIONABLE_PROPERTIES`]（plain 面端点跨块
 /// 陈旧），allow-discrete 面按本表显式接入——plain 面清单不变。
 /// <https://drafts.fxtf.org/css-masking-1/#the-mask-image>
-const DISCRETE_TRANSITIONABLE: [&str; 37] = [
+const DISCRETE_TRANSITIONABLE: [&str; 42] = [
     // 刀 k377（wptfyi-css，2026-12-14）：css-sizing-3 #box-sizing-prop
     // animation type: discrete——仅 allow-discrete 可过渡（css-transitions-2
     // §transition-behavior-property）。显式名单位本就照常登记（清单门豁免），
@@ -707,6 +707,23 @@ const DISCRETE_TRANSITIONABLE: [&str; 37] = [
     // <https://drafts.csswg.org/css-backgrounds-3/#border-image-source>
     "border-image-source",
     "border-image-repeat",
+    // 刀 k38423（wptfyi-css，2026-12-24）：backgrounds 离散族五属性补入
+    //（css-backgrounds-3 §animation——background-image 除 cross-fade/gradient
+    // 插值（css-images-4 §3）外 discrete、attachment/clip/origin/repeat 同表
+    // discrete 面，仅 allow-discrete 可过渡，css-transitions-2
+    // §transition-behavior-property）。apply 写达臂 k38423 同批接通
+    //（animation.rs apply_single_property 委托 apply_property_value）——
+    // 此前 `all` 通配 allow-discrete 位不入管辖＝background-image-interpolation
+    // CT-AD(all) t<0.5 恒 to 值、discrete-no-interpolation 'all'+AD 3F/性
+    // 根因（named 显式名位经归并门豁免照常启动）。plain 面清单不变（零
+    // plain 通道回归面；background-blend-mode 同表 discrete 但现全过，
+    // 本刀不触碰）。
+    // <https://drafts.csswg.org/css-backgrounds-3/#background>
+    "background-image",
+    "background-attachment",
+    "background-clip",
+    "background-origin",
+    "background-repeat",
 ];
 
 /// 单属性登记（显式声明与 `all` 通配展开共用）：duration≤0 / 端点空串同值 /
