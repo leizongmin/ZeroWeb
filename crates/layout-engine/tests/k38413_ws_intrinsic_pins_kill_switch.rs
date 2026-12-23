@@ -1,0 +1,121 @@
+//! k38413 kill-switch 负证：四开关 `=0` 逐臂回退旧语义。
+//! - `ZW_WS_BREAKSPACES_MEASURE_PRESERVE=0`：纯空白 break-spaces 盒空叶 0 宽；
+//! - `ZW_WS_HANG_EXTENT_EXCLUDE=0`：悬挂越界空白计入测量宽；
+//! - `ZW_WS_BREAKSPACES_SPACE_GLUE=0`：preserve 分词空格独立成词（断点在空格前）；
+//! - `ZW_WS_PSEUDO_FLATTEN_WS=0`：flatten run \A 按宿主继承折叠（nowrap 丢断行）。
+//!
+//! 独立 bin 设置 env（Rust 2024 `unsafe { std::env::set_var }`，LazyLock 首读前
+//! 生效，测试并行进程隔离）。
+
+use zero_layout_engine::{LayoutEngine, LayoutResult};
+
+type StyleMap = std::collections::HashMap<zero_dom::NodeId, zero_style_system::ComputedStyle>;
+type InjectFn = dyn Fn(&mut zero_dom::Document, &mut StyleMap);
+
+fn layout_with_styles(inner: &str, inject: Option<&InjectFn>) -> (LayoutResult, zero_dom::Document) {
+    let html = format!(r#"<html><body style="margin:0">{}</body>"#, inner);
+    let mut doc = zero_dom::parse_html(&html);
+    let mut sys = zero_style_system::StyleSystem::new();
+    sys.set_viewport(800.0, 600.0);
+    let mut styles = sys.compute_styles(&doc, &[]);
+    if let Some(f) = inject {
+        f(&mut doc, &mut styles);
+    }
+    let mut engine = LayoutEngine::new(800.0, 600.0);
+    let result: LayoutResult = engine.compute(&doc, &styles);
+    (result, doc)
+}
+
+fn find_width_height(r: &LayoutResult, doc: &zero_dom::Document, id: &str) -> (f32, f32) {
+    fn walk<'a>(
+        b: &'a zero_layout_engine::types::LayoutBox,
+        id: &str,
+        doc: &zero_dom::Document,
+    ) -> Option<&'a zero_layout_engine::types::LayoutBox> {
+        if b.node_id
+            .is_some_and(|nid| doc.get_attribute(nid, "id").as_deref() == Some(id))
+        {
+            return Some(b);
+        }
+        b.children.iter().find_map(|c| walk(c, id, doc))
+    }
+    let b = walk(&r.root, id, doc).unwrap_or_else(|| panic!("#{id} 在树"));
+    (b.width, b.height)
+}
+
+#[test]
+fn kill_switch_a_breakspaces_measure_preserve() {
+    // SAFETY: 测试进程独占，先于任何布局调用（LazyLock 首读前）设置。
+    unsafe { std::env::set_var("ZW_WS_BREAKSPACES_MEASURE_PRESERVE", "0") };
+    let (r, doc) = layout_with_styles(
+        r#"<div style="float:left;width:0;font:10px/1 Ahem"><div id="a" style="display:inline-block;white-space:break-spaces"> </div></div>"#,
+        None,
+    );
+    let (w, _) = find_width_height(&r, &doc, "a");
+    assert!((w - 0.0).abs() <= 0.5, "开关 A=0：空叶 0 宽（旧语义），got {w}");
+}
+
+#[test]
+fn kill_switch_b_hang_extent_exclude() {
+    unsafe { std::env::set_var("ZW_WS_HANG_EXTENT_EXCLUDE", "0") };
+    let (r, doc) = layout_with_styles(
+        r#"<div style="float:left;width:0;font:10px/1 Ahem"><div id="a" style="display:inline-block;white-space:pre-wrap"> </div></div>"#,
+        None,
+    );
+    let (w, _) = find_width_height(&r, &doc, "a");
+    assert!(
+        (w - 10.0).abs() <= 0.5,
+        "开关 B=0：悬挂空格计 min-content（旧语义 10），got {w}"
+    );
+}
+
+#[test]
+fn kill_switch_c_breakspaces_space_glue() {
+    unsafe { std::env::set_var("ZW_WS_BREAKSPACES_SPACE_GLUE", "0") };
+    let (r, doc) = layout_with_styles(
+        r#"<div style="float:left;width:0;font:10px/1 Ahem"><div id="a" style="display:inline-block;white-space:break-spaces">X É</div></div>"#,
+        None,
+    );
+    let (w, _) = find_width_height(&r, &doc, "a");
+    assert!(
+        (w - 10.0).abs() <= 0.5,
+        "开关 C=0：空格独立词形断点在前（旧语义 10），got {w}"
+    );
+}
+
+#[test]
+fn kill_switch_e_pseudo_flatten_ws() {
+    unsafe { std::env::set_var("ZW_WS_PSEUDO_FLATTEN_WS", "0") };
+    let inject = |doc: &mut zero_dom::Document, styles: &mut StyleMap| {
+        fn find_xbr(doc: &zero_dom::Document, id: zero_dom::NodeId) -> Option<zero_dom::NodeId> {
+            if let Some(node) = doc.get(id) {
+                if matches!(&node.kind, zero_dom::NodeKind::Element(e) if e.name.local == *"x-br") {
+                    return Some(id);
+                }
+                for c in doc.child_nodes(id) {
+                    if let Some(hit) = find_xbr(doc, c) {
+                        return Some(hit);
+                    }
+                }
+            }
+            None
+        }
+        let xbr = find_xbr(doc, doc.root()).expect("x-br 在树");
+        let nl = doc.create_text_node("\n");
+        let _ = doc.append_child(xbr, nl);
+        let pseudo_style = zero_style_system::ComputedStyle {
+            white_space: zero_style_system::WhiteSpaceValue::PreLine,
+            ..Default::default()
+        };
+        styles.insert(nl, pseudo_style);
+    };
+    let (r, doc) = layout_with_styles(
+        r#"<div style="float:left;width:0;font:10px/1 Ahem"><div id="t" style="display:inline-block;white-space:nowrap">X <x-br></x-br>É</div></div>"#,
+        Some(&inject),
+    );
+    let (_, h) = find_width_height(&r, &doc, "t");
+    assert!(
+        (h - 10.0).abs() <= 0.5,
+        "开关 E=0：\\A 按容器 nowrap 折叠单行（旧语义 H10），got {h}"
+    );
+}

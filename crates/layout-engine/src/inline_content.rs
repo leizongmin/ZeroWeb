@@ -66,11 +66,18 @@ pub(crate) fn has_inline_content(doc: &Document, styles: &HashMap<NodeId, Comput
 /// 上下文：CSS Text 3 §3 preserve 模式保留空白序列，纯 tab/空格 div 是有内容的
 ///（IFC 产出保留空白行盒），measure 误判「无 inline 内容」走空叶分支回报 0 宽 →
 /// taffy 给 float/intrinsic 尺寸 0（active-selection-063 float 盒整缺实证）。
+/// k38413：break-spaces 同 preserve 族（空白占宽、非折叠，css-text-4
+/// §white-space）——纯空白 break-spaces div 同误判 0 宽（ws021 narrow/wide
+/// break-spaces wrap/nowrap 纯空白案 got 0 应 10/20）。
+/// kill-switch `ZW_WS_BREAKSPACES_MEASURE_PRESERVE=0`（default-on）回退两门。
 pub(crate) fn has_preserved_ws_text(doc: &Document, styles: &HashMap<NodeId, ComputedStyle>, dom_id: NodeId) -> bool {
-    let preserve = matches!(
-        styles.get(&dom_id).map(|s| &s.white_space),
-        Some(WhiteSpaceValue::Pre | WhiteSpaceValue::PreWrap)
-    );
+    static BREAKSPACES_MEASURE: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("ZW_WS_BREAKSPACES_MEASURE_PRESERVE").as_deref() != Ok("0"));
+    let preserve = match styles.get(&dom_id).map(|s| &s.white_space) {
+        Some(WhiteSpaceValue::Pre | WhiteSpaceValue::PreWrap) => true,
+        Some(WhiteSpaceValue::BreakSpaces) => *BREAKSPACES_MEASURE,
+        _ => false,
+    };
     preserve
         && doc.child_nodes(dom_id).iter().any(|child_id| {
             matches!(

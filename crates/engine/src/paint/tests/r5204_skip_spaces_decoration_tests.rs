@@ -125,8 +125,13 @@ text-decoration-color:blue;{skip}\">   ABCDEF   </div>\
     let none_result = render("");
     let none_prims = none_result.primitives();
     let none = blue_underline_rects(none_prims);
-    // 无 skip 时装饰按词片段分段（空白各自成段），取整线极值。
-    assert!(none.len() >= 7, "无 skip 应含 3 前导 + 文本 + 3 尾随段, got {none:?}");
+    // 无 skip 时装饰按词片段分段（空白各自成段），取整线极值。k38413 起 pre 语义
+    // 词尾空格贴入词片段（"ABCDEF␣" 一段），分段 3 前导 + 1 文本 + 2 尾随 = 6；
+    // 几何覆盖不变（下方面积/两端裁剪断言仍按整线极值核对）。
+    assert!(
+        none.len() >= 6,
+        "无 skip 应含 3 前导 + 文本(含贴空格) + 尾随段, got {none:?}"
+    );
     let right = |r: &Rect| r.origin.x + r.size.width;
     let none_left = none.iter().map(|r| r.origin.x).fold(f32::INFINITY, f32::min);
     let none_right = none.iter().map(right).fold(f32::NEG_INFINITY, f32::max);

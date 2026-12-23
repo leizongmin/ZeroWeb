@@ -279,6 +279,19 @@ pub(super) fn select_options_suppress() -> bool {
     selected(*VALUE, || default_on("ZW_SELECT_SUPPRESS_OPTIONS"))
 }
 
+/// k38413（css-text-4 §white-space break-spaces × css-sizing-3 min-content）：
+/// preserve 分词的空格贴**前单元**（"X␣␣É"→["X␣","␣","É"]，断点在空格后）——
+/// 旧独立 " " 词形让 MinContent 贪心在空格**前**落界，"X␣" 被拆 → min-content
+/// 虚低（ws021 narrow break-spaces 内容案：'X ' 20 应 20 恰过、'X É' got 10 应
+/// 20）。仅 run 显式 `ws_override` 判定为 break-spaces 语义（preserve＋可断行＋
+/// 非悬挂）时贴；None-override 回退 run（容器级标志近似/直接构造 IFC）与
+/// pre-wrap 悬挂空格维持独立词形（悬挂剔除面归 k38413 测量臂）。default-on；
+/// `ZW_WS_BREAKSPACES_SPACE_GLUE=0` 回退独立词形。
+pub(super) fn ws_breakspaces_space_glue() -> bool {
+    static VALUE: LazyLock<bool> = LazyLock::new(|| default_on("ZW_WS_BREAKSPACES_SPACE_GLUE"));
+    selected(*VALUE, || default_on("ZW_WS_BREAKSPACES_SPACE_GLUE"))
+}
+
 fn opt_in(name: &str) -> bool {
     std::env::var(name).as_deref() == Ok("1")
 }

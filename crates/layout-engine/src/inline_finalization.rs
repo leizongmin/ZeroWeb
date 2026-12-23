@@ -505,10 +505,16 @@ pub(crate) fn resolve_balance_for_ifc(style: Option<&ComputedStyle>) -> bool {
 /// 修 `<pre>`/pre-wrap 容器测量行数。kill-switch `ZW_MEASURE_PRESERVE=0` 关闭（恢复 R645 行为）。
 pub(crate) fn resolve_preserve_for_ifc_measure(style: Option<&ComputedStyle>) -> bool {
     use zero_style_system::property::types::WhiteSpaceValue;
-    matches!(
-        style.map(|s| &s.white_space).unwrap_or(&WhiteSpaceValue::Normal),
-        WhiteSpaceValue::Pre | WhiteSpaceValue::PreWrap
-    )
+    // k38413：break-spaces 同 preserve 族（空白占宽非折叠，css-text-4 §white-space）
+    // ——测量 IFC 不传 preserve 时纯空白 break-spaces 叶 collect 折叠丢宽（ws021
+    // narrow/wide 纯空白案 got 0 应 10/20）。kill-switch
+    // `ZW_WS_BREAKSPACES_MEASURE_PRESERVE=0`（default-on）回退（与
+    // has_preserved_ws_text 同名开关双门同关）。
+    static BREAKSPACES_MEASURE: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("ZW_WS_BREAKSPACES_MEASURE_PRESERVE").as_deref() != Ok("0"));
+    let ws = style.map(|s| &s.white_space).unwrap_or(&WhiteSpaceValue::Normal);
+    matches!(ws, WhiteSpaceValue::Pre | WhiteSpaceValue::PreWrap)
+        || (*BREAKSPACES_MEASURE && matches!(ws, WhiteSpaceValue::BreakSpaces))
 }
 
 /// R1935：measure 期是否在 `\n` 处强制断行（pre-line，与 layout 派生一致）。
@@ -3681,11 +3687,48 @@ fn measure_text_content_with_baseline_inner(
     inline_ctx = configure_inline_fonts(inline_ctx, inline_fonts, false);
     inline_ctx.layout(doc, dom_id, styles);
 
-    let measured_width = inline_ctx
-        .all_fragments()
-        .iter()
-        .map(|fragment| fragment.x + fragment.width)
-        .fold(0.0_f32, f32::max);
+    // k38413（css-text-3 §5 phase-2 hang × css-sizing-3 §5.2 shrink-to-fit）：
+    // 剔除「悬挂越界」空白片段的右缘贡献——pre-wrap 空格词经 R4370 hang 臂原位
+    // 放置，右缘越出行宽约束（x+width > 约束+ε）且 run 本可软换行（非 no_wrap）：
+    // 该空格不计入 IFC 测量宽（css-text-3 §7.1 行尾空白悬挂不影响行盒宽；shrink-
+    // to-fit 的 min-content 腿因此不含悬挂空格，ws021 narrow preserve wrap 系
+    // '␣'/'␣␣' got 10/20 应 0、'X␣␣É' got 30 应 10）。nowrap（no_wrap=true）无软
+    // 换行机会，越界空格是内容真实 advance（preserve nowrap 系空格计宽 PASS 依赖），
+    // 不剔；MaxContent/宽约束下空格不越界照常计入（max-content 空格计宽、wide
+    // preserve wrap 系 PASS 依赖）。判据统一为**右缘越界**（x+width > 约束+ε）：
+    // ① hang_trailing run 的全空白词（贴前单元成词的 "X␣" 非全空白不剔；break-spaces
+    // 无 hang 旗标不剔，空格真实占宽逐格换行）；② 越界的零宽书签片段（x-br flatten
+    // run \n 消费后的空串词——div83 形态：hang 空格推进 current_x 后的书签位把右缘
+    // 毒化到空格后。div179 wide 形态书签 x=20 不越界，且它是 "X␣" 行右缘的**唯一
+    // 记录**（空格词经 flatten 吞并为书签位），必须保留 → 判据只能收窄到越界）。
+    // k38407 叶型原子盒 s2f 探针喂 Definite(stretch)（0 容器即 Definite(0)），本剔除
+    // 使其回落 W_min。
+    // kill-switch `ZW_WS_HANG_EXTENT_EXCLUDE=0`（default-on）回退。
+    static HANG_EXTENT_EXCLUDE: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("ZW_WS_HANG_EXTENT_EXCLUDE").as_deref() != Ok("0"));
+    let measured_width = if *HANG_EXTENT_EXCLUDE {
+        inline_ctx
+            .all_fragments()
+            .iter()
+            .map(|fragment| {
+                let overflows = fragment.x + fragment.width > width + 0.5;
+                let hanging_ws = overflows
+                    && fragment.ws_override.is_some_and(|ws| ws.hang_trailing && !ws.no_wrap)
+                    && fragment.text.chars().all(char::is_whitespace);
+                if (fragment.width <= 0.0 && overflows) || hanging_ws {
+                    0.0
+                } else {
+                    fragment.x + fragment.width
+                }
+            })
+            .fold(0.0_f32, f32::max)
+    } else {
+        inline_ctx
+            .all_fragments()
+            .iter()
+            .map(|fragment| fragment.x + fragment.width)
+            .fold(0.0_f32, f32::max)
+    };
 
     let full_total = inline_ctx.total_height();
     // R1433：layout-time balance 高度——balance multicol 容器在 taffy 测量期就返回均衡列高

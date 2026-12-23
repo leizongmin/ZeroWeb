@@ -3483,17 +3483,22 @@ impl InlineFormattingContext {
     /// - 默认模式：按空白字符分割，每个单词追加尾部空格。
     ///   CJK 字符每个单独作为一个"单词"（CSS 规范要求 normal 模式下 CJK 允许任意断行）。
     fn split_into_words(&self, text: &str, is_ahem: bool) -> Vec<String> {
-        self.split_into_words_with_ws(text, is_ahem, self.preserve_whitespace, self.break_at_newline)
+        self.split_into_words_with_ws(text, is_ahem, self.preserve_whitespace, self.break_at_newline, false)
     }
 
     /// R3778：run 级 white-space 版本——inline 子元素声明的 pre/nowrap 等不再丢失
     ///（容器级标志近似使 span 包裹的 pre 代码块折叠成一行，line-clamp-014 类）。
+    ///
+    /// k38413：`glue_space_after` = 本 run 依 **pre/break-spaces 语义**贴空格（调用
+    /// 点由 run 显式 `ws_override` 判定：preserve＋非悬挂；r5449 形 None-override
+    /// run——直接构造 IFC/回退路径——不贴，维持独立词形旧词形）。
     fn split_into_words_with_ws(
         &self,
         text: &str,
         is_ahem: bool,
         preserve_whitespace: bool,
         break_at_newline: bool,
+        glue_space_after: bool,
     ) -> Vec<String> {
         // R4206（CSS Text 3 §4.1 + CSS2 §9.2.1.1）：空文本运行产出零词条——
         // 空 inline 元素（如 `<span></span>`）在 preserve/pre-line 模式下不得经
@@ -3536,6 +3541,15 @@ impl InlineFormattingContext {
         };
         if preserve_whitespace {
             // 保留空白字符序列：不折叠空格，保留换行符作为强制换行点
+            // k38413（css-text-4 break-spaces）：break-spaces 语义 run 空格贴前单元——
+            // 断点在空格**后**（chromium："X␣" 不可再拆，"X␣␣É"→["X␣","␣","É"]）。
+            // 旧独立 " " 词形让 MinContent 贪心在空格前落界（"X␣" 被拆）→ min-content
+            // 虚低（ws021 narrow break-spaces 'X É' got 10 应 20）。判定走调用点显式
+            // `ws_override`（None-override 回退路径/直接构造 IFC 钉测维持独立词形；
+            // r5449/r1338 形 pre-wrap 家族悬挂空格不受影响）。pre-wrap 悬挂空格维持
+            // 独立词形（悬挂剔除面归测量臂）；pre no_wrap 不断行不贴。
+            // kill-switch `ZW_WS_BREAKSPACES_SPACE_GLUE=0`（default-on）回退独立词形。
+            let glue_space_after_unit = runtime_flags::ws_breakspaces_space_glue() && glue_space_after;
             let mut result = Vec::new();
             for (i, segment) in forced_breaks.iter().enumerate() {
                 if i > 0 {
@@ -3567,12 +3581,18 @@ impl InlineFormattingContext {
                         }
                         result.push("\t".to_string());
                     } else if ch == ' ' {
-                        if !current_word.is_empty() {
-                            result.push(current_word.clone());
-                            current_word.clear();
+                        if glue_space_after_unit && !current_word.is_empty() {
+                            // 空格贴前单元成词（词内含空格 advance，断点在其后）
+                            current_word.push(ch);
+                            result.push(std::mem::take(&mut current_word));
+                        } else {
+                            if !current_word.is_empty() {
+                                result.push(current_word.clone());
+                                current_word.clear();
+                            }
+                            // 空格也作为独立片段以保留空白（承载词间间距与多空格序列）
+                            result.push(" ".to_string());
                         }
-                        // 空格也作为独立片段以保留空白（承载词间间距与多空格序列）
-                        result.push(" ".to_string());
                     } else if runtime_flags::uax14_ba_break()
                         && is_uax14_break_after(ch)
                         && !segment_chars.peek().is_some_and(|&next| is_uax14_lb13_ex(next))

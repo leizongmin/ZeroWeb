@@ -156,7 +156,16 @@ impl InlineFormattingContext {
             } else {
                 0.0
             };
-            let words = self.split_into_words_with_ws(&run.text, run.is_ahem_font, run_preserve, run_break_at_newline);
+            // k38413：本臂上方 preserve run 早退（:147）；贴空格判定走 run 显式
+            // `ws_override`（preserve＋非悬挂＝pre/break-spaces 语义行；None-override
+            // 回退 run 维持独立词形，r5449 钉测承）。
+            let words = self.split_into_words_with_ws(
+                &run.text,
+                run.is_ahem_font,
+                run_preserve,
+                run_break_at_newline,
+                run.ws_override.is_some_and(|ws| ws.preserve && !ws.hang_trailing),
+            );
             if words.is_empty() {
                 if run.text.is_empty() {
                     // 空 inline：零 advance（几何不参与断行），仅复位折叠连续性语义。

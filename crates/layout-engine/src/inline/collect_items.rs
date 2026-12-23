@@ -1691,8 +1691,18 @@ is_isolated_bidi: style.is_some_and(|s| {
         // R4376：旗标每次 collect 读一次（同 collect_inline_items hoist 口径）。
         let glyph_verticals_enabled = runtime_flags::fallback_line_metrics();
         let style = styles.get(&child_id);
-        let run_ws = style
-            .map(Self::run_white_space)
+        // k38413：flatten run 的 run 级 white-space 须看**子树文本节点自身**条目——
+        // R5081 伪元素注入形态（::before/::after content 文本节点挂伪元素自身样式）
+        // 经 text_content 并入本 run，旧读元素自身 ComputedStyle（伪宿主继承容器旗标）
+        // → preserve-breaks ::before 的 \A 断行 identity 丢失（ws021 div82/178：
+        // collapse nowrap 容器 "X <x-br>É" H10 应 20——容器级 nowrap 兜底的兄弟案
+        // 84/85/86/88 全 PASS，唯容器 nowrap+collapse 丢强制断行）。
+        // 混合形态（注入节点 + 普通 DOM 文本并存）不适用保持元素级
+        //（FIXME: phase-2 按文本节点拆 run——同 IFC 白空格旗标容器级近似债务）。
+        // kill-switch `ZW_WS_PSEUDO_FLATTEN_WS=0`（default-on）回退元素级。
+        let run_ws = self
+            .flatten_text_node_ws(doc, child_id, styles)
+            .or_else(|| style.map(Self::run_white_space))
             .or_else(|| self.ws_overrides.get(&child_id).copied());
         let run_preserves = run_ws.map_or(self.preserve_whitespace, |ws| ws.preserve);
         // R4402：注音排除泛化到任意元素的扁平化收集——rt/rp/rtc 是 display:none 域的
@@ -2028,6 +2038,71 @@ is_isolated_bidi: style.is_some_and(|s| {
                     .unwrap_or_else(|| self.isolated_bidi_overrides.contains(&child_id)),
 
             }))
+        }
+    }
+
+    /// k38413：flatten 子树文本节点自身 white-space 条目探测（R5081 注入形态）。
+    ///
+    /// 子树含 ≥1 文本节点且**全部**文本节点带自身条目（layout IFC：styles 映射键 =
+    /// 元素 + 注入伪元素文本节点，普通 DOM 文本节点无条目；paint Path B：空 styles
+    /// 走 `ws_overrides` 键）→ 返回首个条目的 run 旗标；任一文本节点无条目（混合
+    /// 形态）→ None（回退元素级解析，折叠语义不跨旗标混用）。深度限 32 同
+    /// subtree_boundary_char 口径。
+    fn flatten_text_node_ws(
+        &self,
+        doc: &Document,
+        elem_id: NodeId,
+        styles: &HashMap<NodeId, ComputedStyle>,
+    ) -> Option<crate::inline::RunWhiteSpace> {
+        static PSEUDO_FLATTEN_WS: std::sync::LazyLock<bool> =
+            std::sync::LazyLock::new(|| std::env::var("ZW_WS_PSEUDO_FLATTEN_WS").as_deref() != Ok("0"));
+        if !*PSEUDO_FLATTEN_WS {
+            return None;
+        }
+        fn walk(
+            doc: &Document,
+            node_id: NodeId,
+            styles: &HashMap<NodeId, ComputedStyle>,
+            ws_overrides: &crate::NodeIdMap<crate::inline::RunWhiteSpace>,
+            run_ws_of: fn(&ComputedStyle) -> crate::inline::RunWhiteSpace,
+            first: &mut Option<crate::inline::RunWhiteSpace>,
+            depth: usize,
+        ) -> bool {
+            if depth > 32 {
+                return false;
+            }
+            for &child in &doc.child_nodes(node_id) {
+                match doc.get(child).map(|n| &n.kind) {
+                    Some(NodeKind::Text(t)) if !t.content.is_empty() => {
+                        match styles
+                            .get(&child)
+                            .map(run_ws_of)
+                            .or_else(|| ws_overrides.get(&child).copied())
+                        {
+                            Some(ws) => {
+                                if first.is_none() {
+                                    *first = Some(ws);
+                                }
+                            }
+                            None => return false,
+                        }
+                    }
+                    Some(NodeKind::Element(_))
+                        if !walk(doc, child, styles, ws_overrides, run_ws_of, first, depth + 1) =>
+                    {
+                        return false;
+                    }
+                    Some(NodeKind::Element(_)) => {}
+                    _ => {}
+                }
+            }
+            true
+        }
+        let mut first = None;
+        if walk(doc, elem_id, styles, &self.ws_overrides, Self::run_white_space, &mut first, 0) {
+            first
+        } else {
+            None
         }
     }
 

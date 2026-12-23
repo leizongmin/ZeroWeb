@@ -246,11 +246,18 @@ impl InlineFormattingContext {
                     let has_leading_collapsible_space =
                         !run_preserve && run.text.chars().next().is_some_and(is_collapsible_ws);
                     // 按字符类别逐字符估算宽度，替代统一 0.6 倍近似
+                    // k38413：贴空格判定走 run 显式 `ws_override`（preserve＋非悬挂＝
+                    // pre/break-spaces 语义行；None-override 回退 run——容器级标志
+                    // 近似——维持独立词形，r5449 钉测承）。
+                    let run_glue_space_after = run
+                        .ws_override
+                        .is_some_and(|ws| ws.preserve && !ws.hang_trailing);
                     let words = self.split_into_words_with_ws(
                         source_cursor.visual_text(),
                         run.is_ahem_font,
                         run_preserve,
                         run_break_at_newline,
+                        run_glue_space_after,
                     );
 
                     // 空 inline 元素：文本为空但 line-height + padding + border 仍需贡献到行盒高度
