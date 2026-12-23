@@ -32912,6 +32912,14 @@
       _zwHandleTagFinal.set(String(h), String(t));
     } catch (_eHtfS) {}
   }
+  // OPTIMIZATION（bilibili 探针 `__zw_get_tag_handle` 11.6 万次、99% 空结果）：
+  // handle-keyed tag 快道按 apply 代际持久——P39 epoch 每次 pending 记账都清空旧 dict，
+  // 同一批空结果 handle 在无 apply 的窗内被反复打宿主；按 apply 代际复用 tag 结果
+  // （含 DIV/空 fallback），apply 换代后重新探测（宿主 sel_handle_map 可能已发布）。
+  var _zwTagSeenHandleGen = -1;
+  var _zwTagSeenHandleFast = {};
+  var _zwHandleHostMissGen = -1;
+  var _zwHandleHostMiss = new Set();
   function _zwH39SeenSet(h, t) {
     try {
       if (_zwP39HandleSeen.size >= 8192) _zwP39HandleSeen.clear();
@@ -32962,6 +32970,15 @@
   function _zwTagFast(sel, handle) {
     var k = handle || sel;
     if (k == null) return '';
+    if (handle) {
+      var _thg = (typeof _zwApplyGeneration === 'function') ? _zwApplyGeneration() : 0;
+      if (_zwTagSeenHandleGen !== _thg) {
+        _zwTagSeenHandleGen = _thg;
+        _zwTagSeenHandleFast = {};
+      }
+      var _thv = _zwTagSeenHandleFast[handle];
+      if (_thv !== undefined) return _thv;
+    }
     var v = _zwTagSeenFast[k];
     if (v !== undefined) return v;
     var t = '';
@@ -32978,8 +32995,12 @@
     // 的伪真值，r155 两钉即此形：诊断 hastag/ghastag 双 undefined、HOSTLOG:never、
     // 注册后 STAGE:host:head@head 同作用域命中——两个计算窗分裂实证）。
     if (typeof __zw_get_tag === 'function') {
-      if (++_zwTagSeenFastN >= 100000) _zwTagSeenFastClear();
+      if (++_zwTagSeenFastN >= 100000) {
+        _zwTagSeenFastClear();
+        _zwTagSeenHandleFast = {};
+      }
       _zwTagSeenFast[k] = t;
+      if (handle) _zwTagSeenHandleFast[handle] = t;
     }
     return t;
   }
@@ -33494,10 +33515,19 @@
         var _hFv2 = _zwHandleTagFinal.get(String(handle));
         if (_hFv2 != null) return String(_hFv2);
       } catch (_eHtfG2) {}
-      try {
-        var ht = __zw_get_tag_handle(handle);
-        if (ht) { var _h39u = _zwAsciiUpper(ht); _zwH39SeenSet(handle, _h39u); _zwHandleTagFinalSet(handle, _h39u); return _h39u; }
-      } catch (_e) {}
+      var _hmGen = (typeof _zwApplyGeneration === 'function') ? _zwApplyGeneration() : 0;
+      if (_zwHandleHostMissGen !== _hmGen) {
+        _zwHandleHostMissGen = _hmGen;
+        _zwHandleHostMiss = new Set();
+      }
+      var _hmKey = String(handle);
+      if (!_zwHandleHostMiss.has(_hmKey)) {
+        try {
+          var ht = __zw_get_tag_handle(handle);
+          if (ht) { var _h39u = _zwAsciiUpper(ht); _zwH39SeenSet(handle, _h39u); _zwHandleTagFinalSet(handle, _h39u); return _h39u; }
+          _zwHandleHostMiss.add(_hmKey);
+        } catch (_e) {}
+      }
     }
     // js-dom M3 R100：跨 execute 的 handle 元素（已应用入文档，当前 execute 的
     // mutations 队列不含其 CreateElement 记录）——经持久反查表锚回 selector 再查

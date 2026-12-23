@@ -197,11 +197,30 @@
     // seenD 拦不住同对象重访——QSA 收集面双计防线，调用方合并处另有身份 Set）。
     var seenObjD = collectAll ? new Set() : null;
     var inDocCacheD = new Map();
+    var pdEpochCache = null;
+    try {
+      if (typeof _zwP39EpochSync === 'function') _zwP39EpochSync();
+      if (typeof _zwP39Epoch === 'object' && _zwP39Epoch) {
+        pdEpochCache = _zwP39Epoch._zwPdCache || (_zwP39Epoch._zwPdCache = new Map());
+      }
+    } catch (_ePdEc) { pdEpochCache = null; }
     for (var di = 0; di < _zwPendingAdded.length; di++) {
       var rootD = _zwPendingAdded[di];
       if (!rootD || rootD.nodeType !== 1) continue;
       if (_zwHCDeadSet && _zwHCDeadSet.has(rootD)) continue;
-      try { if (!_zwPendingNodeInDoc(rootD, inDocCacheD)) continue; } catch (_ePd) { continue; }
+      if (pdEpochCache) {
+        var _pdEHit = pdEpochCache.get(rootD);
+        if (_pdEHit === 1) { /* in-doc cached */ }
+        else if (_pdEHit === 0) continue;
+        else {
+          var _pdEOk = false;
+          try { _pdEOk = !!_zwPendingNodeInDoc(rootD, inDocCacheD); } catch (_ePdE) { _pdEOk = false; }
+          pdEpochCache.set(rootD, _pdEOk ? 1 : 0);
+          if (!_pdEOk) continue;
+        }
+      } else {
+        try { if (!_zwPendingNodeInDoc(rootD, inDocCacheD)) continue; } catch (_ePd) { continue; }
+      }
       var stkD = [rootD];
       while (stkD.length) {
         var ndD = stkD.pop();
