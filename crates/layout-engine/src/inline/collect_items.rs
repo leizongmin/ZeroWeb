@@ -1253,22 +1253,34 @@ is_isolated_bidi: style.is_some_and(|s| {
                                     match style.map(|s| &s.display) {
                                         Some(DisplayValue::InlineFlex | DisplayValue::InlineGrid) => h * 0.5,
                                         Some(DisplayValue::InlineBlock) => {
-                                            // CSS §10.8.1：inline-block 基线 = 其最后 in-flow 行盒基线；
-                                            // 但「无 in-flow 行盒」或 overflow != visible 时基线 = 底 margin edge
-                                            // （h + margin-bottom）。adjust_inline_block_positions 早于
-                                            // compute_final_inline_layouts，无法读 IB 自身行盒；「空元素（无 DOM
-                                            // 子节点）」必无行盒可静态判定，overflow 值亦可从计算样式直接读取。
-                                            let no_line_boxes = doc.first_child(child_id).is_none();
-                                            let clips = style.is_some_and(|s| {
-                                                !matches!(s.overflow_x, OverflowValue::Visible)
-                                                    || !matches!(s.overflow_y, OverflowValue::Visible)
-                                            });
-                                            if no_line_boxes || clips {
-                                                h + style
-                                                    .map(|s| Self::resolve_inline_margin(&s.margin_bottom, s))
-                                                    .unwrap_or(0.0)
+                                            // 刀k529（HTML 渲染 §4.10 控件基线合成，whatwg/html#5065
+                                            // 未规格化、判例 = Firefox）：checkbox/radio/color/file 控件
+                                            // 原子基线按控件语义合成，优先于下方替换回退（overflow 三态
+                                            // 同基线——控件裁剪不改变基线语义，与 img 替换盒不同）。
+                                            if let Some(b) =
+                                                self.form_widget_atomic_baseline(elem_data, child_id, style, h)
+                                            {
+                                                b
                                             } else {
-                                                h
+                                                // CSS §10.8.1：inline-block 基线 = 其最后 in-flow 行盒基线；
+                                                // 但「无 in-flow 行盒」或 overflow != visible 时基线 = 底 margin edge
+                                                // （h + margin-bottom）。adjust_inline_block_positions 早于
+                                                // compute_final_inline_layouts，无法读 IB 自身行盒；「空元素（无 DOM
+                                                // 子节点）」必无行盒可静态判定，overflow 值亦可从计算样式直接读取。
+                                                let no_line_boxes = doc.first_child(child_id).is_none();
+                                                let clips = style.is_some_and(|s| {
+                                                    !matches!(s.overflow_x, OverflowValue::Visible)
+                                                        || !matches!(s.overflow_y, OverflowValue::Visible)
+                                                });
+                                                if no_line_boxes || clips {
+                                                    h + style
+                                                        .map(|s| {
+                                                            Self::resolve_inline_margin(&s.margin_bottom, s)
+                                                        })
+                                                        .unwrap_or(0.0)
+                                                } else {
+                                                    h
+                                                }
                                             }
                                         }
                                         _ => h, // inline-table: 基线在底部
@@ -2724,6 +2736,73 @@ is_isolated_bidi: style.is_some_and(|s| {
             // R4228（css-text-4 #letter-spacing）：百分比相对 used font-size。
             LengthValue::Percentage(p) => font_size * (*p as f32 / 100.0),
             other => zero_style_system::computed::resolve_length(other, font_size as f64, None, None) as f32,
+        }
+    }
+
+    /// 刀k529（HTML 渲染 §4.10 控件基线合成；whatwg/html#5065 未规格化，判例 =
+    /// Firefox，校准页 rendering/widgets/baseline-alignment-and-overflow）：checkbox/
+    /// radio/color/file 控件原子行内盒的基线（相对 border-box 顶）。返回 None 走
+    /// collect 既有回退（底 margin edge / 盒高）。overflow 三态同基线——控件裁剪
+    /// 不改变基线语义，与替换盒不同。
+    fn form_widget_atomic_baseline(
+        &self,
+        elem: &zero_dom::ElementData,
+        node_id: NodeId,
+        style: Option<&ComputedStyle>,
+        h: f32,
+    ) -> Option<f32> {
+        use zero_style_system::property::types::AppearanceComputedValue;
+        use zero_style_system::property::types::BorderStyleValue;
+        let s = style?;
+        if elem.local_name() != "input" {
+            return None;
+        }
+        let pad_px = |v: &LengthValue| resolve_inline_block_dimension(v, s, false);
+        let bw_px = |v: &LengthValue, st: &BorderStyleValue| -> f32 {
+            if matches!(st, BorderStyleValue::None | BorderStyleValue::Hidden) {
+                0.0
+            } else {
+                pad_px(v)
+            }
+        };
+        let ty_owned = elem.get_attribute("type");
+        let ty = ty_owned.as_deref();
+        if ty.is_some_and(|t| t.eq_ignore_ascii_case("checkbox"))
+            || ty.is_some_and(|t| t.eq_ignore_ascii_case("radio"))
+        {
+            // appearance:auto：基线 = content-box 底边（= h − 底 border/padding）。
+            // appearance:none 保持替换语义（底 margin edge），ref 用负 margin-bottom
+            // img 复刻该差异（HTML 渲染 §4.10.5/§4.10.7 checkbox/radio 判例）。
+            if !matches!(s.appearance, AppearanceComputedValue::Auto) {
+                return None;
+            }
+            Some(h - bw_px(&s.border_bottom_width, &s.border_bottom_style) - pad_px(&s.padding_bottom))
+        } else if ty.is_some_and(|t| t.eq_ignore_ascii_case("color")) {
+            // color：基线 = border-box 底边（ref = 内嵌 block img 的 button，其
+            // collect 回退即盒高，同值）。HTML 渲染 §4.10.8 color 判例。
+            Some(h)
+        } else if ty.is_some_and(|t| t.eq_ignore_ascii_case("file")) {
+            // file：基线 = padding 顶 + 内容首行 strut 基线（R4380 探针同口径：
+            // fs/line-height 走 resolve_font_metrics_with_provider，ascent 比例走
+            // R990 override 表；strut 半行距分支与 mod.rs 容器 strut 一致）。
+            // HTML 渲染 §4.10.9 file 判例「内含 button 可影响基线」——本引擎控件
+            // 未子树化，用首行 strut 近似。
+            // FIXME: 校准 ref 为无 border inline-block，本臂不含 border 偏移；完整
+            // 内文基线需 file 控件内容子树化后走 R4380 探针。
+            let (fs, lh) = resolve_font_metrics_with_provider(Some(s), self.font_metric_provider.as_ref());
+            let is_ahem = s
+                .font_family
+                .iter()
+                .any(|f| f.trim_matches('"').eq_ignore_ascii_case("Ahem"));
+            let ratio = ascent_ratio_lookup(&self.ascent_ratio_overrides, node_id, is_ahem);
+            let half_leading = if runtime_flags::strut_neg_leading() {
+                (lh - fs) / 2.0
+            } else {
+                ((lh - fs) / 2.0).max(0.0)
+            };
+            Some(pad_px(&s.padding_top) + half_leading + fs * ratio)
+        } else {
+            None
         }
     }
 
