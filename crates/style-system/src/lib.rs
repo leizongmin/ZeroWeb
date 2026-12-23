@@ -2913,6 +2913,115 @@ impl StyleSystem {
         {
             ua_decl_inputs.push(("display".to_string(), "none".to_string(), true, (0, 0, 0), None));
         }
+        // 刀k527（wptfyi-html rendering resets 簇）：HTML 渲染规范 UA 样式表表单控件
+        // 文本/盒面规则——此前缺失 → 控件继承父级作者值（resets 页 #tests 容器置 5px/
+        // uppercase 等非初值，控件 computed letter-spacing/word-spacing/line-height/
+        // text-indent 吃 5px、text-transform 吃 uppercase、text-shadow 吃继承串；
+        // WPT resets.html 228F 主簇＝期望 initial 派生值）。注入面逐条对齐规范
+        // UA 样式表（选择器展开为代码臂——`i` 限定符按 ASCII 大小写不敏感匹配）：
+        // ① `input, select, button, textarea` 六文本属性 initial（继承断开）；
+        // ② `input, select, textarea { text-align: initial }`；
+        // ③ `input[type=reset i]/[button i]/[submit i], button { text-align: center }`；
+        // ④ `input[type=radio i]/[checkbox i]/[reset i]/[button i]/[submit i]/[color i]/
+        //    [search i], select, button { box-sizing: border-box }`；
+        // ⑤ `input:not([type=range i], [type=checkbox i], [type=radio i]) { overflow:
+        //    clip; overflow-clip-margin: 0 }`；
+        // ⑥ `input[type=image i] { overflow-clip-margin: content-box }`（与⑤同特异性
+        //    (0,1,1)，规范样式表源序在后胜出——代码臂按互斥分支表达）；
+        // ⑦ `marquee { overflow: hidden; text-align: initial }`；
+        // ⑧ `table { box-sizing: border-box }` + `table { text-indent: initial }`。
+        // UA 优先级 (0,0,0)，作者声明可覆盖；inherited 作者值对元素自身 UA 声明无效
+        // （级联继承层恒低于命中声明）。display: inline-block 控件组走
+        // `ua_default_display` 既有臂不重复注入；`input[type=hidden i]` display:none
+        // !important 为 r2s1 上臂。
+        // https://html.spec.whatwg.org/multipage/rendering.html#form-controls
+        // https://html.spec.whatwg.org/multipage/rendering.html#the-css-user-agent-style-sheet-and-presentational-hints
+        // https://html.spec.whatwg.org/multipage/rendering.html#flow-content-3
+        // https://html.spec.whatwg.org/multipage/rendering.html#tables
+        if pseudo.is_none() && is_html_ns && tag_name.is_some() {
+            let tag = tag_name.as_deref().unwrap_or_default();
+            let input_type = doc.get_attribute(element, "type").map(|v| v.to_ascii_lowercase());
+            let is_buttonish_input = input_type
+                .as_deref()
+                .is_some_and(|t| t == "reset" || t == "button" || t == "submit");
+            let is_boxing_input = input_type.as_deref().is_some_and(|t| {
+                t == "radio"
+                    || t == "checkbox"
+                    || t == "reset"
+                    || t == "button"
+                    || t == "submit"
+                    || t == "color"
+                    || t == "search"
+            });
+            // ① 六文本属性 initial——继承断开面（text 属性族 + text-shadow）。
+            if matches!(tag, "input" | "select" | "button" | "textarea") {
+                for prop in [
+                    "letter-spacing",
+                    "word-spacing",
+                    "line-height",
+                    "text-transform",
+                    "text-indent",
+                    "text-shadow",
+                ] {
+                    ua_decl_inputs.push((prop.to_string(), "initial".to_string(), false, (0, 0, 0), None));
+                }
+            }
+            // ②③ 文本对齐——文本类 initial（start），按钮三型 center（同特异性按臂序
+            // 后推覆盖，镜像规范样式表源序）。
+            if matches!(tag, "input" | "select" | "textarea") {
+                ua_decl_inputs.push(("text-align".to_string(), "initial".to_string(), false, (0, 0, 0), None));
+            }
+            if tag == "button" || is_buttonish_input {
+                ua_decl_inputs.push(("text-align".to_string(), "center".to_string(), false, (0, 0, 0), None));
+            }
+            // ④ 盒模型——七控件型 input + select + button border-box。
+            if tag == "select" || tag == "button" || is_boxing_input {
+                ua_decl_inputs.push((
+                    "box-sizing".to_string(),
+                    "border-box".to_string(),
+                    false,
+                    (0, 0, 0),
+                    None,
+                ));
+            }
+            // ⑤⑥ 溢出裁剪——文本类 input clip + clip-margin 0px；image 型 clip-margin
+            // content-box（⑤排除 range/checkbox/radio，⑥在此之上覆盖 clip-margin）。
+            if tag == "input" {
+                let not_clip_exempt = input_type
+                    .as_deref()
+                    .is_some_and(|t| t != "range" && t != "checkbox" && t != "radio");
+                if not_clip_exempt {
+                    ua_decl_inputs.push(("overflow".to_string(), "clip".to_string(), false, (0, 0, 0), None));
+                    ua_decl_inputs.push((
+                        "overflow-clip-margin".to_string(),
+                        if input_type.as_deref() == Some("image") {
+                            "content-box".to_string()
+                        } else {
+                            "0px".to_string()
+                        },
+                        false,
+                        (0, 0, 0),
+                        None,
+                    ));
+                }
+            }
+            // ⑦ marquee——滚动域溢出隐藏 + 文本对齐断开。
+            if tag == "marquee" {
+                ua_decl_inputs.push(("overflow".to_string(), "hidden".to_string(), false, (0, 0, 0), None));
+                ua_decl_inputs.push(("text-align".to_string(), "initial".to_string(), false, (0, 0, 0), None));
+            }
+            // ⑧ table——盒模型 border-box + 缩进断开。
+            if tag == "table" {
+                ua_decl_inputs.push((
+                    "box-sizing".to_string(),
+                    "border-box".to_string(),
+                    false,
+                    (0, 0, 0),
+                    None,
+                ));
+                ua_decl_inputs.push(("text-indent".to_string(), "initial".to_string(), false, (0, 0, 0), None));
+            }
+        }
         if let Some(ref tag) = tag_name
             && is_html_ns
             && let Some(display) = ua_default_display(tag)
@@ -6238,11 +6347,18 @@ impl StyleSystem {
         let author_definite_width = expanded_with_layer
             .iter()
             .any(|(p, v, ..)| (p == "width" || p == "inline-size") && !v.trim().eq_ignore_ascii_case("auto"));
+        // k527：border-box 门按作者级联判——UA 层规范 border-box（HTML rendering
+        // UA 样式表表单控件臂，本文件注入）origin 最低且语义等同 Chromium UA sheet
+        // 自带形态（校准即在其下测得），不关传送；resolved.box_sizing 在 UA 注入后
+        // 对控件恒 BorderBox，不能作门。
+        let author_border_box = expanded_with_layer
+            .iter()
+            .any(|(p, v, ..)| p == "box-sizing" && v.trim().eq_ignore_ascii_case("border-box"));
         if tag_name.as_deref() == Some("select")
             && std::env::var("ZW_SELECT_SUPPRESS_OPTIONS").as_deref() != Ok("0")
             && std::env::var("ZW_SELECT_AR_TRANSFER").as_deref() != Ok("0")
             && !author_definite_width
-            && !matches!(resolved.box_sizing, property::types::BoxSizingValue::BorderBox)
+            && !author_border_box
         {
             let transferred = match resolved.aspect_ratio.filter(|&r| r > 0.0) {
                 Some(ratio) => match resolved.height {
@@ -6282,7 +6398,9 @@ impl StyleSystem {
         if pseudo.is_none()
             && matches!(tag_name.as_deref(), Some("input") | Some("textarea"))
             && std::env::var("ZW_FORM_INTRINSIC_FONT").as_deref() != Ok("0")
-            && !matches!(resolved.box_sizing, property::types::BoxSizingValue::BorderBox)
+            // k527 同 R5049 门：作者级 border-box 才关固有合成（UA 层规范 border-box
+            // 只落七控件型 input，text-like 的 search 仍须合成——见上方 author_border_box）。
+            && !author_border_box
         {
             let is_input = tag_name.as_deref() == Some("input");
             let text_like = !is_input || {
