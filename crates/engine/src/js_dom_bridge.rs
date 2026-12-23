@@ -9080,6 +9080,12 @@ pub fn generate_js_dom_shim() -> &'static str {
         // Magnetometer / OrientationSensor / AmbientLightSensor）及虚拟传感器后端。
         // https://w3c.github.io/sensors/
         s.push_str(include_str!("js_dom_shim/part31-sensors.js"));
+        // part33 + part32 + part34（2026-12-23）：W3C Web Neural Network (WebNN) API（ML / MLContext /
+        // MLGraphBuilder / MLOperand / MLGraph / MLTensor + CPU 算子执行引擎）。
+        // https://www.w3.org/TR/webnn/
+        s.push_str(include_str!("js_dom_shim/part33-webnn-ops.js"));
+        s.push_str(include_str!("js_dom_shim/part32-webnn.js"));
+        s.push_str(include_str!("js_dom_shim/part34-webnn-builder.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

@@ -7527,25 +7527,25 @@ pub(crate) fn any_js_window_wrapper(path: &str, support: &[(&str, &str)], case_s
     // idlharness 接口成员测试的 obj 表达式依赖它（如 dom.idl Node 面的
     // `document.querySelector("[id]").attributes[0]`，缺元素时求值抛
     // "Cannot read properties of null"＝75 行 obj-eval 集中假败）。
-    let mut source = String::new();
+    let mut script_tags = String::new();
     for (name, script) in support {
-        let script = apply_wpt_substitutions(script);
-        source.push_str(&format!("// source: {name}\n{script}\n"));
+        let script = apply_wpt_substitutions(script).replace("</script", "<\\/script");
+        script_tags.push_str(&format!("<script>// source: {name}\n{script}\n</script>"));
     }
     let case_source = apply_wpt_substitutions(case_source);
-    source.push_str(&format!("// source: {path}\n{case_source}"));
-    let source = source.replace("</script", "<\\/script");
     let timeout_meta = if wpt_js_has_long_timeout(&case_source) {
         "<meta name=\"timeout\" content=\"long\">"
     } else {
         ""
     };
+    let case_escaped = case_source.replace("</script", "<\\/script");
+    script_tags.push_str(&format!("<script>// source: {path}\n{case_escaped}</script>"));
     format!(
         "<!doctype html><meta charset=\"utf-8\">{timeout_meta}\
          <script src=\"/resources/testharness.js\"></script>\
          <script src=\"/resources/testharnessreport.js\"></script>\
          <div id=log></div>\
-         <script>{source}</script>"
+         {script_tags}"
     )
 }
 

@@ -32151,6 +32151,26 @@
         configurable: true,
         get: _wnSbGet,
       });
+      // W3C WebNN API（[SecureContext, SameObject] WorkerNavigator.prototype.ml）
+      var _wnMlGet = function () {
+        if (!(this instanceof WorkerNavigator)) throw new TypeError('Illegal invocation');
+        if (!this._zwWorkerML && typeof globalThis.__zwCreateML === 'function') {
+          Object.defineProperty(this, '_zwWorkerML', {
+            value: globalThis.__zwCreateML(),
+            writable: false, enumerable: false, configurable: false
+          });
+        }
+        return this._zwWorkerML || (globalThis.navigator ? globalThis.navigator.ml : undefined);
+      };
+      try {
+        Object.defineProperty(_wnMlGet, 'name',
+          { value: 'get ml', writable: false, enumerable: false, configurable: true });
+      } catch (_eWnMlN) {}
+      Object.defineProperty(WorkerNavigator.prototype, 'ml', {
+        enumerable: true,
+        configurable: true,
+        get: _wnMlGet,
+      });
     }
     // W3C Permissions API（WorkerNavigator.prototype.permissions）
     var _wnPermGet = function () {
@@ -33431,6 +33451,7 @@
       'Scheduler', 'TaskController', 'TaskSignal', 'TaskPriorityChangeEvent',
       'Notification', 'MediaCapabilities',
       'StorageBucketManager', 'StorageBucket', 'Permissions', 'PermissionStatus',
+      'ML', 'MLContext', 'MLGraph', 'MLOperand', 'MLTensor', 'MLGraphBuilder',
       'ServiceWorker', 'ServiceWorkerRegistration', 'ServiceWorkerContainer',
       'NavigationPreloadManager',
       'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure',
@@ -33765,6 +33786,7 @@
       'Scheduler', 'TaskController', 'TaskSignal', 'TaskPriorityChangeEvent',
       'Notification', 'MediaCapabilities',
       'StorageBucketManager', 'StorageBucket', 'Permissions', 'PermissionStatus',
+      'ML', 'MLContext', 'MLGraph', 'MLOperand', 'MLTensor', 'MLGraphBuilder',
       'ServiceWorker', 'ServiceWorkerRegistration', 'ServiceWorkerContainer',
       'NavigationPreloadManager',
       'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure',

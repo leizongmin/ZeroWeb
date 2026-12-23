@@ -668,3 +668,19 @@ shards:
     fetch: "fetch-wpt-device-sensors"
     fetch_scripts: ""
     time_limit: 3600
+  # 2026-12-23：W3C WebNN API（webnn/ 618 变体文件，14,544 子测分母），按 root+validation 与
+  # conformance 拆双分片并行跑，单分片本地 <3min、CI <15min。
+  - name: webnn-val
+    suites: "webnn"
+    fetch: "fetch-wpt-webnn"
+    fetch_scripts: ""
+    filter: "webnn/idlharness|webnn/helper-validation|webnn/validation_tests/"
+    result_tag: val
+    time_limit: 3600
+  - name: webnn-conf
+    suites: "webnn"
+    fetch: "fetch-wpt-webnn"
+    fetch_scripts: ""
+    filter: "webnn/conformance_tests/"
+    result_tag: conf
+    time_limit: 3600

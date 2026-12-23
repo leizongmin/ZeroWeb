@@ -47,6 +47,7 @@ mod testharness_wasm_core;
 mod testharness_web_locks;
 mod testharness_webcrypto;
 mod testharness_webmessaging;
+mod testharness_webnn;
 mod testharness_workers;
 mod testharness_xhtml_syntax;
 mod wpt_file_loader;
@@ -122,6 +123,7 @@ Commands:
   testharness-orientation-sensor  Run imported orientation-sensor/ testharness cases (W3C Orientation Sensor)
   testharness-gyroscope  Run imported gyroscope/ testharness cases (W3C Gyroscope)
   testharness-ambient-light  Run imported ambient-light/ testharness cases (W3C Ambient Light Sensor)
+  testharness-webnn  Run imported webnn/ testharness cases (W3C Web Neural Network API)
   testharness-wasm  Run pinned WebAssembly (wasm/jsapi) window testharness cases (page-wasm goal M1 / DC-1)
   testharness-wasm-core  Run imported wasm/core + wasm/webapi testharness corpus
                        (wasm-compat goal M1 / DC-2)
@@ -694,6 +696,9 @@ fn run_main() {
         }),
         "testharness-ambient-light" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_device_apis::run_ambient_light_cases(wpt_root, filter)
+        }),
+        "testharness-webnn" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_webnn::run_webnn_cases(wpt_root, filter)
         }),
         "testharness-wasm" => cmd_testharness_wasm(&options, filter.as_deref()),
         "testharness-wasm-core" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
