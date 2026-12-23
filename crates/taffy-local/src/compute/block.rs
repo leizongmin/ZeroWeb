@@ -55,6 +55,11 @@ static ABSPOS_AUTO_H_PCT_BASE: std::sync::LazyLock<bool> =
 static INLINE_LEVEL_FIT_CONTENT: std::sync::LazyLock<bool> =
     std::sync::LazyLock::new(|| std::env::var("ZW_INLINE_LEVEL_FIT_CONTENT").as_deref() != Ok("0"));
 
+/// 替换元素百分比 max-width 的 min-content 贡献（kill-switch
+/// `ZW_REPLACED_PCT_MAX_WIDTH=0` 回退：不定宽时仍用固有 definite 宽）。
+static REPLACED_PCT_MAX_WIDTH: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var("ZW_REPLACED_PCT_MAX_WIDTH").as_deref() != Ok("0"));
+
 /// ZW R5416（CSS2 §8.3.1）：纯行内级子容器父子塌穿禁用开关（kill-switch
 /// `ZW_INLINE_CHILD_NO_COLLAPSE=0` 回退旧行为，default-on）。
 static INLINE_CHILD_NO_COLLAPSE: std::sync::LazyLock<bool> =
@@ -264,6 +269,10 @@ struct BlockItem {
     /// 固有尺寸链，不行内级叶盒 shrink-to-fit 豁免（§10.3.9 shrink-to-fit 限
     /// non-replaced；kill-switch 世界 R5078=0 的 iframe 旧 stretch 域亦靠此保持）。
     is_replaced: bool,
+
+    /// 替换元素的 max-width 是百分比。不定宽 min-content 下该百分比循环，
+    /// 不能把 R2428 写入的固有 definite 宽直接当作贡献。
+    max_width_is_percent: bool,
 
     /// ZW R6921：该 item 为行内级 flex/grid 容器（inline-flex/inline-grid 块化前
     /// 原始 display）。不把父块流 stretch 宽当 known 传下（CSS2 §10.3.5 收缩适配
@@ -978,6 +987,8 @@ fn generate_item_list(
                 margins_end_isolated: child_style.margins_end_isolated(),
                 is_inline_level: child_style.item_is_inline_level(),
                 is_replaced: child_style.item_is_replaced(),
+                max_width_is_percent: child_style.max_size().width.tag()
+                    == crate::style::CompactLength::PERCENT_TAG,
                 is_inline_flex_grid: child_style.item_is_inline_flex_grid(),
                 is_orthogonal_flex_grid: child_style.item_is_orthogonal_flex_grid(),
                 pct_base_height: child_pct_h,
@@ -1041,17 +1052,36 @@ fn determine_content_based_container_width(
             .margin
             .resolve_or_zero(available_space.width.into_option(), |val, basis| tree.calc(val, basis))
             .horizontal_axis_sum();
-        let width = known_dimensions.width.unwrap_or_else(|| {
+        // 不定宽 + 替换元素 + 百分比 max-width：固有 definite 宽不是 min-content
+        // 下限。改走测量，由叶测量在 MinContent 下回报 0。
+        // https://drafts.csswg.org/css-sizing-3/#percentage-sizing
+        let cyclic_replaced_max = *REPLACED_PCT_MAX_WIDTH
+            && item.is_replaced
+            && item.max_width_is_percent
+            && matches!(available_width, AvailableSpace::MinContent);
+        let width = if cyclic_replaced_max {
             tree.measure_child_size(
                 item.node_id,
-                known_dimensions,
+                Size { width: None, height: known_dimensions.height },
                 Size::NONE,
                 available_space.map_width(|w| w.maybe_sub(item_x_margin_sum)),
-                SizingMode::InherentSize,
+                SizingMode::ContentSize,
                 crate::AbsoluteAxis::Horizontal,
                 Line::TRUE,
             )
-        });
+        } else {
+            known_dimensions.width.unwrap_or_else(|| {
+                tree.measure_child_size(
+                    item.node_id,
+                    known_dimensions,
+                    Size::NONE,
+                    available_space.map_width(|w| w.maybe_sub(item_x_margin_sum)),
+                    SizingMode::InherentSize,
+                    crate::AbsoluteAxis::Horizontal,
+                    Line::TRUE,
+                )
+            })
+        };
 
         let width = f32_max(width, item.padding_border_sum.width) + item_x_margin_sum;
 

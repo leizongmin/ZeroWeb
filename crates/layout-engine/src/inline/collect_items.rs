@@ -1219,6 +1219,23 @@ is_isolated_bidi: style.is_some_and(|s| {
                             let definite_zero_h = style.is_some_and(|s| {
                                 matches!(s.height, LengthValue::Px(v) if v.is_finite() && v <= 0.0)
                             });
+                            // canvas 等替换行内盒同样受百分比 max-width 约束。
+                            if is_replaced_inline
+                                && let Some(s) = style
+                            {
+                                let attr_w = Self::parse_html_dimension_attr(elem_data.get_attribute("width"));
+                                let attr_h = Self::parse_html_dimension_attr(elem_data.get_attribute("height"));
+                                let ratio = s.aspect_ratio.filter(|r| *r > 0.0).or_else(|| {
+                                    (attr_w > 0.0 && attr_h > 0.0).then_some(attr_w / attr_h)
+                                });
+                                crate::replaced_pct_max::clamp_ifc_replaced_percent_max_width(
+                                    &mut w,
+                                    &mut h,
+                                    s,
+                                    self.container_width,
+                                    ratio,
+                                );
+                            }
                             if (w > 0.0 && h > 0.0) || (w > 0.0 && definite_zero_h) {
                                 // R5317（CSS2 §10.3.2）＋R5467 缺陷 2¹³（CSS2 §10.8.1）：
                                 // 原子参排尺寸 = border box。本臂 CSS w/h 为 content 尺寸，
@@ -1424,6 +1441,23 @@ is_isolated_bidi: style.is_some_and(|s| {
                             {
                                 w = iw;
                                 h = ih;
+                            }
+                            // 百分比 max-width：min-content（容器宽 0）贡献 0；定宽容器
+                            // 钳 used 宽，高度 auto 时按固有比回传。
+                            // https://drafts.csswg.org/css2/#min-max-widths
+                            if let Some(s) = styles.get(&child_id) {
+                                let ratio = s.aspect_ratio.filter(|r| *r > 0.0).or_else(|| {
+                                    self.img_intrinsic_sizes.get(&child_id).and_then(|&(iw, ih)| {
+                                        (iw > 0.0 && ih > 0.0).then_some(iw / ih)
+                                    })
+                                });
+                                crate::replaced_pct_max::clamp_ifc_replaced_percent_max_width(
+                                    &mut w,
+                                    &mut h,
+                                    s,
+                                    self.container_width,
+                                    ratio,
+                                );
                             }
                             if w > 0.0 && h > 0.0 {
                                 let img_style = styles.get(&child_id);

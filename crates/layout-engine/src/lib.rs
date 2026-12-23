@@ -44,6 +44,7 @@ mod node_id_map;
 pub mod print_pagination;
 pub mod quirks_body_fill;
 pub mod r109;
+pub(crate) mod replaced_pct_max;
 pub(crate) mod svg_default_size;
 pub mod table;
 pub mod table_anon_cell;

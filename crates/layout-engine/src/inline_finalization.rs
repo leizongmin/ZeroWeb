@@ -3495,6 +3495,16 @@ fn measure_text_content_with_baseline_inner(
         };
         let explicit_w = known_dimensions.width.or_else(|| {
             if measuring_content_w {
+                // 百分比 max-width 在不定宽 min-content 下循环：width:auto 的替换叶
+                // 贡献 0，flex 才能按 flex 比例收缩，而不是被固有宽撑住。
+                // MaxContent 仍回固有宽。显式 width 不走此臂（R5329 specified suggestion）。
+                // https://drafts.csswg.org/css-sizing-3/#percentage-sizing
+                if matches!(available_space.width, AvailableSpace::MinContent)
+                    && crate::replaced_pct_max::replaced_pct_max_width_enabled()
+                    && style.is_some_and(crate::replaced_pct_max::cyclic_percent_max_width)
+                {
+                    return Some(0.0);
+                }
                 // R4008：仅 contain:size（CIS 替代固有尺寸）参与 content 测量；
                 // 无 containment 时显式 width 不回填（min-size:auto 的 content
                 // suggestion 须为纯内容宽——flex-shrink-001 族回归守卫）。

@@ -2118,6 +2118,14 @@ impl LayoutEngine {
             &intrinsic_for_r695,
             &mut final_inline_context,
         );
+        // 百分比 max-width 钳宽后的替换盒高度回传。须在 IFC 回写宽高之后，否则
+        // fragment 会把固有高盖回去。kill-switch 见 replaced_pct_max。
+        crate::replaced_pct_max::apply_replaced_percent_max_width_boxes(
+            &mut root_box,
+            doc,
+            styles,
+            &intrinsic_for_r695,
+        );
         layout_probe::stage_end(layout_probe::StageId::WalkPhaseA, __probe_wp);
 
         // 12.0a R5467 缺陷 2¹⁶（css-writing-modes-3 §7.1 viv）：vertical-in-vertical
