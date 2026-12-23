@@ -374,6 +374,31 @@ pub fn make_effective_dom_rect_handler(
         let vw = if vw_raw == 0 { 1280.0 } else { vw_raw as f32 };
         let vh = if vh_raw == 0 { 800.0 } else { vh_raw as f32 };
         let drain_gen = crate::js_dom_bridge::MUT_DRAIN_GEN.load(std::sync::atomic::Ordering::Relaxed);
+        // pending 布局视口与 handler 同源（webview 路径注册期已同步；renderer worker 经
+        // SetViewportHint/本处同步，保证视图槽级联与 rect 布局用同一视口）。
+        crate::js_dom_bridge::set_pending_layout_viewport(vw_raw, vh_raw);
+        // 优先走 handle 视图槽的增量/分代视图 + rect 缓存：与 gCS handle 通道共享同一
+        // 视图 doc/styles，pending 句柄/结构写按增量级联或 drain 记录推进，避免每次
+        // gBCR 都经选择器槽全量 parse+cascade + 整文档 layout。img/CV 等被视图槽排除
+        // 的目标返回 None，继续走下方原有 selector 槽布局路径保持语义不变。
+        let view_gen = crate::js_dom_bridge::DOM_VIEW_GEN.load(std::sync::atomic::Ordering::Relaxed);
+        if let Some(rect) = crate::js_dom_bridge::pending_view_selector_rect(
+            &html,
+            drain_gen,
+            mlen,
+            view_gen,
+            applied,
+            &selector,
+            |from| {
+                mutations
+                    .lock()
+                    .ok()
+                    .map(|g| g[from.min(g.len())..].to_vec())
+                    .unwrap_or_default()
+            },
+        ) {
+            return Some(rect);
+        }
         RECT_LAYOUT_CACHE.with(|slot| {
             {
                 let s = slot.borrow();

@@ -3044,6 +3044,7 @@ fn js_worker_main(
                 if let Ok(mut cell) = rect_viewport.lock() {
                     *cell = (width, height);
                 }
+                zero_engine::js_dom_bridge::set_pending_layout_viewport(width, height);
                 let guard = format!(
                     "if (typeof __zw_user_resize === 'function' && (globalThis.innerWidth !== {width} || globalThis.innerHeight !== {height})) __zw_user_resize({width}, {height});"
                 );

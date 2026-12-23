@@ -5469,7 +5469,7 @@ pub(super) fn handle_view_stale_rect(handle: &str) -> Option<(f32, f32, f32, f32
 /// 快照路径旧行为零回归）；s284 clone-img attr 期望面同由窗口门收窄——drain 后 img
 /// 几何仍由快照承载。
 /// https://drafts.csswg.org/cssom-view/#ref-for-getboundingclientrect
-pub(super) fn pending_view_selector_rect(
+pub(crate) fn pending_view_selector_rect(
     html: &str,
     drain_gen: usize,
     style_version: usize,
