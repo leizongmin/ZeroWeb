@@ -1345,7 +1345,10 @@
         // Cartesian a/b 可负可超界不 clamp（css-color-4：lab() a/b 无界；仅
         // polar C 非负）——'lab(50 -160 160)' 保负值语料锚。
         var C = (cN2 || Cs !== Cs) ? 0 : (isPolar ? Math.max(0, Cs) : Cs);
-        var H = (hN3 || Hs !== Hs) ? 0 : (Hs == null ? 0 : ((Hs % 360) + 360) % 360);
+        // hue NaN/±∞ → 0（css-color-4 powerless hue；corpus
+        // 'lch(50 10 calc(±infinity))' → 'lch(50 10 0)' 锚——±∞ 经 mod 360
+        // 产生 NaN，须在钳制前归零）。
+        var H = (hN3 || Hs !== Hs || !isFinite(Hs)) ? 0 : ((Hs % 360) + 360) % 360;
         var B = (bN4 || Bs !== Bs) ? 0 : Bs;
         var labC = isPolar ? [L, C, H] : [L, C, B];
         // rgb 投影（mix/origin 消费面）。
@@ -2255,6 +2258,11 @@
     var parts = [];
     for (var i = 0; i < 3; i++) {
       if (srcComps[i] === 'none') { parts.push('none'); continue; }
+      // 极坐标 C 槽无上界，±∞ 保形（css-values-4 §8.3 calc 序列化；corpus
+      // 'lch(50 calc(infinity) 0)' → 'lch(50 calc(infinity) 0)' 锚；a/b 无界
+      // 同规。L 槽有界、H 槽 powerless 已在 resolve 臂钳定，不以 ±∞ 到达）。
+      if (srcComps[i] === Infinity) { parts.push('calc(infinity)'); continue; }
+      if (srcComps[i] === -Infinity) { parts.push('calc(-infinity)'); continue; }
       // L/C/hue 8 位（round-trip 同精度）：hue 走 echo——store 声明面对 decimal
       // hue 已 echo（part11-color.js lab 族 hue echo），8 位回显幂等保 RT
       //（corpus '33.690066'/'73.3386' 双锚：rad 输入声明面折 6 位 decimal 后
