@@ -53203,6 +53203,34 @@ return e;
   // 分支）。逻辑须与 get body 同名分支保持一致（body 仍服务 CE 非空路径）。
   // https://dom.spec.whatwg.org/#dom-element-tagname
   // https://dom.spec.whatwg.org/#dom-node-namespaceuri
+  // OPTIMIZATION（bilibili 探针 `__zw_get_tag` 2.7 万次/12s，svg/path 占约 2.1 万）：非
+  // HTML ns 元素（sel-based 的 SVG/MathML）tagName/localName 返回宿主 local_name 原值，
+  // 不折叠大写。旧实现在 `_zwSelNs` 非空分支每次直调 `__zw_get_tag` 宿主往返；改为先查
+  // 批量 payload 的 raw tag 表（`_zwTagCache` 新鲜章，同 `__zw_query_all_tagged` 灌入的
+  // host 原值）与 epoch 级 `_zwP39TagSeen`，miss 才问宿主并回填 epoch 章。`_zwSelNs` 调用前
+  // 已过 `_zwP39EpochSync`，章内 sel↔元素绑定稳定，语义同 _realTag 的 P39r2 章。
+  function _zwForeignTagRawOf(sel) {
+    if (!sel) return '';
+    var _sk = String(sel);
+    try {
+      if (_zwTagCache && _zwTagCache.gen === _zwApplyGeneration()
+          && _zwTagCache.added === _zwPAGen
+          && _zwTagCache.removed === _zwPendingRemoved.length) {
+        var _ct = _zwTagCache.map.get(_sk);
+        if (_ct) return String(_ct);
+      }
+    } catch (_eFrtC) {}
+    try {
+      var _st = _zwP39TagSeen.get(_sk);
+      if (_st) return String(_st);
+    } catch (_eFrtS) {}
+    var _rt = '';
+    try { _rt = String(__zw_get_tag(_sk) || ''); } catch (_eFrtH) {}
+    if (_rt) {
+      try { _zwP39TagSeen.set(_sk, _rt); } catch (_eFrtW) {}
+    }
+    return _rt;
+  }
   function _zwFastTagNameOf(sel, handle, leaf) {
     if (handle && _nsHandles[handle]) {
       var _nsh = _nsHandles[handle];
@@ -53217,8 +53245,7 @@ return e;
     }
     if (leaf & 62) return undefined;
     if (_zwSelNs(sel, handle)) {
-      var _r5000t = '';
-      try { _r5000t = String(__zw_get_tag(sel) || ''); } catch (_e5000t) {}
+      var _r5000t = _zwForeignTagRawOf(sel);
       if (_r5000t) return _r5000t;
     }
     try {
@@ -53262,12 +53289,11 @@ return e;
   function _zwFastLocalNameOf(sel, handle, leaf) {
     if (leaf & 62) return undefined;
     if (handle && _nsHandles[handle]) return _nsLocal(_nsHandles[handle].qualifiedName);
-    var _ln = _zwTagFast(sel, handle);
     if (_zwSelNs(sel, handle)) {
-      var _r5000ln = '';
-      try { _r5000ln = String(__zw_get_tag(sel) || ''); } catch (_e5000ln) {}
+      var _r5000ln = _zwForeignTagRawOf(sel);
       if (_r5000ln) return _r5000ln;
     }
+    var _ln = _zwTagFast(sel, handle);
     var _lnOut = '';
     for (var _lni = 0; _lni < _ln.length; _lni++) {
       var _lnc = _ln.charAt(_lni);
