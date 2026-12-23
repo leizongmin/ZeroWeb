@@ -15,6 +15,14 @@
 - 环境事件挂账：RUST_MIN_STACK="16M" 瞬态注入致定向腿编译段死两跑（rustc 探针拒收 M 后缀形，unset/33554432/16777216 全复现＝无条件注入；PATH 包裹 rustc dump 证 cargo env 传递正确），~09:12 自愈成因未定位（疑并发化身干扰），transcript 在案；脚本钉字节形 `16777216`（Makefile 33554432 同形先例）。
 - 残差站账：842F 中残 4F＝C 组 CT initial 端点（静态 fold 'initial'→"0px" vs 动画终值 "none"，CSS-wide keyword parse 面另刀）；余 838F 同 k38406 分桶（matrix3d 4×4 域・compositing・none 端点・gCS null/inline-value）。下刀候选：C 组 initial 端点机制勘形，或按 IMPORTANT 块转 css-grid 块轴基线行高族 96F／595F 余量勘形。
 
+**2026-12-23 09:2x · 刀 k38409 收账＝translate 属性 WAAPI ④单位 multiset 门豁免（k38408 残 5 P2F 止血＋同机制扩面 13）＝css-transforms 全池 112 页 5,531 子测 4,668P→4,686P，F2P=18 P2F=0 零回归＝commit 3be793ce8**
+
+- 法证形与修面：translate-interpolation 残 22F 三组中 A 组 12F（1↔3 槽失配 `0px↔-100px -50px 100px`）＋B 组 6F（px↔% 跨型 `480px 400px 320px↔240% 160%`，含 k38408 残 5 P2F——a6 下双错相消巧合绿现形）全部 W.A. 车道独红、CT/CSSA 同端点组全 Pass＝引擎链无恙唯 shim ④ 门（k233d/k179/k328/k338/TOL/k38388 slice-3 同形）。④ 门按帧端点单位 multiset 失配拒登记（px×1≠px×3、px×3≠%×2）→ W.A. 动画 inert → got 恒 underlying；`_zwMixable` 豁免链追加 `_zup === 'translate'` 单点放行（JS-only 零 .rs），引擎 translate strict 前置委托臂（k38408 LpSlot/TranslateCalc 型别标）原生承接槽缺位补位随对侧型与 px↔% calc 混形插值，帧间单位串不约束插值性（css-transforms-2 #translate-property、web-animations-1 §5.5）。
+- 验证：solo translate-interpolation **404P/4F**（残 C 组 initial 端点 4 键＝静态 fold "0px" vs 动画终值 "none" 独立机制挂账）；census 対 k38408 census6 基线 **F2P=18 P2F=0 missing=0 extra=0** 键集恒定；対 a6 累计 **F2P=70 P2F=0 净+65**（4,621P→4,686P）。共享树窗口证据链（CLAIM `.acceptance/wptfyi-css/k38409/`）：T1（b010e7ab3+face，bin c996dcde）census 全绿后推前 rebase origin +3（peer aadc4e8ee k510・23e5d1bf0 字体/DPU 同文件 part03.js 零交叠自动合并・9c0488ffc renderer 域），T2 重建 bin 0e9ff9d7 solo 逐位恒等＋census2 対 T1 **逐键零漂移**闭合双树证据链。
+- 门禁：fmt CLEAN・clippy -p zero-engine --lib -D warnings・make test lib 红名集 76＝在账 74 逐名恒等＋2 名 HEAD 漂移红（`test_cache_api_storage_buckets_namespace_and_delete`・`test_gamepad_event_constructor_r150`；face stash A/B 定谳红不因本 face，来源疑似 348e5835c feat 批次，挂账）・bench-gate 跳过（JS-only 零 .rs 性能面，quality-gates 按实际影响）・lei-pre-commit-guard PASS（子代理隔离扫描，blob 180552f7 零发现零提醒）。
+- 环境事件挂账：RUST_MIN_STACK="16M" 瞬态注入窗口（~09:0x-09:12）致定向 lib 腿编译段死两跑（rustc 探针拒收 M 后缀＝RC=2 零 FAILED 行形态）；字节形 16777216 后稳定且 ~09:12 自愈，成因未定位（transcript/CLAIM 在案）——后续腿配方 RUST_MIN_STACK 一律字节形。
+- 残差站账 842F：C 组 4F（CT initial 端点，独立机制）＋余 838F 同 k38408/k38406 分桶（matrix3d 4×4 域・compositing E2/A2・none 端点 20F・gCS null/inline-value 等）。下刀候选：C 组 initial 端点 4 键机制勘形，或按 IMPORTANT 优先级转 css-grid 块轴基线行高族 96F／baseline-alignment 595F 族余量勘形。
+
 **2026-12-23 09:0x · 刀 k38404 收账＝shim offset 通道 rect 双臂读（drain 态视图劈叉治愈 id 突变页 offsetLeft 文档绝对化）＝css-grid 全池 census F2P=88 P2F=0 零回归＝commit 783151658（k38408 推窗带上 origin）**
 
 - 根因链（D2/D3/D4 三轮插桩定谳，CLAIM `.acceptance/wptfyi-css/k38403/CLAIM-k38404.md`）：k38390 对 rect 通道的 rekey 在同 turn（未 drain）窗把可解析的排除视图旧 sel 换成恒 miss 的现值 sel → `_zwOffsetOffset` opRect null → viewport 回落 → offsetLeft/Top 文档绝对化；drain 后窗语义反转（k38390 驱动案）＝rect 通道视图语义随 drain 态劈叉。判据页拓扑勘误两演（1 列×4 行非 4 列；期望模型成立，taffy/grid 无罪）后五臂探针隔离钉域到 js_dom_shim。
