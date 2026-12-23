@@ -3018,7 +3018,7 @@ fn parse_shadow_length(raw: &str) -> Option<LengthValue> {
     None
 }
 
-fn shadow_length_is_valid(raw: &str, value: &LengthValue, allow_negative: bool) -> bool {
+pub(crate) fn shadow_length_is_valid(raw: &str, value: &LengthValue, allow_negative: bool) -> bool {
     if matches!(
         raw.trim().to_ascii_lowercase().as_str(),
         "thin" | "medium" | "thick" | "auto" | "min-content" | "max-content" | "fit-content"

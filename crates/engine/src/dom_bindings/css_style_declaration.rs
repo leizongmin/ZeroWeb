@@ -720,6 +720,19 @@ pub(crate) fn gap_rule_shorthand_expand_json(prop: &str, value: &str) -> String 
     if prop.eq_ignore_ascii_case("background") {
         return super::background_cssom::background_shorthand_expand_json(value);
     }
+    // 刀 k38420：box-shadow 单属性写面门（css-backgrounds-3 §box-shadow——
+    // background 臂同型分派；无长手族，自身占声明位——Chromium 槽模型）。
+    // 严格文法＋canonical 串化单源 css-parser box_shadow_decl（% 全拒/长度
+    // 单连跑 {2,4}/负 blur 裸值拒 calc 豁免/色首 inset 尾/裸 0 → 0px）。非法
+    // 值返 `box-shadow:""` 清键（flex-flow 臂同型——invalid setter 语义，
+    // test_invalid_value getPropertyValue=="" 判官通道）；var()/CSS-wide 让位
+    // 返空串（简写名 raw 存储，级联 resolve 臂解析）。此前无臂 → shim 兜底
+    // 返空串 → 原文透传落 'box-shadow' 键（box-shadow-invalid 61F＋
+    // box-shadow-valid 29F 根因）。
+    // https://drafts.csswg.org/css-backgrounds-3/#box-shadow
+    if prop.eq_ignore_ascii_case("box-shadow") {
+        return super::box_shadow_cssom::box_shadow_shorthand_expand_json(value);
+    }
     // 刀 k38412：border 家族共用本站（css-backgrounds-3 §border-shorthands——
     // transition/mask 臂同型；家族判定/展开/自清兜底见分派函数域块，展开/
     // 读重组单源 [`super::border_cssom`]。`border` 全写另发 border-image 五槽

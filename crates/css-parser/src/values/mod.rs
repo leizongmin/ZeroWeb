@@ -5,6 +5,7 @@
 pub mod anchor;
 pub mod anchor_area;
 pub mod attr;
+pub mod box_shadow_decl;
 pub mod calc_mix;
 pub mod calc_stop_gates;
 pub mod color;
