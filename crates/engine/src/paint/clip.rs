@@ -709,29 +709,161 @@ pub fn clip_images_to_rounded_rect(
     }
 }
 
-/// R5201（CSS Overflow 3 §3 裁剪区域圆角）：对快照之后新增、矩形截断后触及
-/// clip_rect 圆角角的 fill 图元改写为圆角矩形图元——先经
-/// clip_all_primitives_to_rect 截断，每角仅当 fill 两条邻边与裁剪边逐位重合时
-/// 承接该角半径（此时角区弧线与裁剪区圆角弧逐位一致）；未触及角的 fill 保持
-/// 矩形。draw_order 原位换槽（R4539 惯用法：尾部追加后 pop 回填原 op 槽位），
-/// 绘制顺序不变；原 fill 清零防 legacy 分桶路径双绘。
+/// 点是否落在 clip_rect 的圆角矩形内（四角按对应半径做四分之一圆判定）。
+fn point_in_rounded_clip(px: f32, py: f32, clip: &Rect, radii: [f32; 4]) -> bool {
+    if px < clip.left() - 0.01 || px > clip.right() + 0.01 || py < clip.top() - 0.01 || py > clip.bottom() + 0.01 {
+        return false;
+    }
+    let corners = [
+        (
+            radii[0],
+            clip.left() + radii[0],
+            clip.top() + radii[0],
+            px < clip.left() + radii[0],
+            py < clip.top() + radii[0],
+        ),
+        (
+            radii[1],
+            clip.right() - radii[1],
+            clip.top() + radii[1],
+            px > clip.right() - radii[1],
+            py < clip.top() + radii[1],
+        ),
+        (
+            radii[2],
+            clip.right() - radii[2],
+            clip.bottom() - radii[2],
+            px > clip.right() - radii[2],
+            py > clip.bottom() - radii[2],
+        ),
+        (
+            radii[3],
+            clip.left() + radii[3],
+            clip.bottom() - radii[3],
+            px < clip.left() + radii[3],
+            py > clip.bottom() - radii[3],
+        ),
+    ];
+    for (r, cx, cy, in_x, in_y) in corners {
+        if r > 0.0 && in_x && in_y {
+            let dx = px - cx;
+            let dy = py - cy;
+            if dx * dx + dy * dy > r * r + 0.01 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// 轴对齐矩形是否完全落在圆角裁剪区内。凸裁剪区上只需四角在内。
+fn fill_inside_rounded_clip(r: &Rect, clip: &Rect, radii: [f32; 4]) -> bool {
+    point_in_rounded_clip(r.left(), r.top(), clip, radii)
+        && point_in_rounded_clip(r.right(), r.top(), clip, radii)
+        && point_in_rounded_clip(r.right(), r.bottom(), clip, radii)
+        && point_in_rounded_clip(r.left(), r.bottom(), clip, radii)
+}
+
+/// 顺时针凸多边形内：边 A→B 的内侧为叉积 ≥ 0。
+fn clip_convex_inside(ax: f32, ay: f32, bx: f32, by: f32, px: f32, py: f32) -> bool {
+    (bx - ax) * (py - ay) - (by - ay) * (px - ax) >= -1e-4
+}
+
+fn clip_segment_intersect(px: f32, py: f32, qx: f32, qy: f32, ax: f32, ay: f32, bx: f32, by: f32) -> (f32, f32) {
+    let dx = qx - px;
+    let dy = qy - py;
+    let ex = bx - ax;
+    let ey = by - ay;
+    let den = dx * ey - dy * ex;
+    if den.abs() < 1e-6 {
+        return (qx, qy);
+    }
+    let t = ((ax - px) * ey - (ay - py) * ex) / den;
+    (px + t * dx, py + t * dy)
+}
+
+/// Sutherland–Hodgman：把矩形与顺时针圆角裁剪多边形求交。
+fn clip_rect_to_convex_polygon(rect: &Rect, polygon: &[(f32, f32)]) -> Vec<(f32, f32)> {
+    if polygon.len() < 3 || rect.size.width <= 0.0 || rect.size.height <= 0.0 {
+        return Vec::new();
+    }
+    let mut output = vec![
+        (rect.left(), rect.top()),
+        (rect.right(), rect.top()),
+        (rect.right(), rect.bottom()),
+        (rect.left(), rect.bottom()),
+    ];
+    for i in 0..polygon.len() {
+        if output.is_empty() {
+            break;
+        }
+        let (ax, ay) = polygon[i];
+        let (bx, by) = polygon[(i + 1) % polygon.len()];
+        let input = output;
+        output = Vec::with_capacity(input.len() + 1);
+        let mut prev = input[input.len() - 1];
+        for &cur in &input {
+            let cur_in = clip_convex_inside(ax, ay, bx, by, cur.0, cur.1);
+            let prev_in = clip_convex_inside(ax, ay, bx, by, prev.0, prev.1);
+            if cur_in {
+                if !prev_in {
+                    output.push(clip_segment_intersect(prev.0, prev.1, cur.0, cur.1, ax, ay, bx, by));
+                }
+                output.push(cur);
+            } else if prev_in {
+                output.push(clip_segment_intersect(prev.0, prev.1, cur.0, cur.1, ax, ay, bx, by));
+            }
+            prev = cur;
+        }
+    }
+    output
+}
+
+fn replace_fill_draw_op(primitives: &mut RenderPrimitives, fill_index: usize) {
+    use zero_render_foundation::primitive::DrawOp;
+    if let Some(pos) = primitives
+        .draw_order
+        .iter()
+        .position(|op| matches!(op, DrawOp::Fill(j) if *j == fill_index))
+        && let Some(tail) = primitives.draw_order.pop()
+    {
+        primitives.draw_order[pos] = tail;
+    }
+}
+
+/// R5201（CSS Overflow 3 §3 裁剪区域圆角）：对快照之后新增、矩形截断后的 fill
+/// 施加圆角裁剪。触及裁剪角且半径装得进 fill 自身时，改写为圆角矩形（R5201
+/// 原路径：子内容铺满裁剪窗）。1px 边框条或内缩的单元格背景装不下裁剪半径，
+/// 或只切入角区但不与两边重合时，改为与圆角多边形求交后发 path_fill。
+/// draw_order 原位换槽（R4539），原 fill 清零防双绘。
 /// 图片由 clip_images_to_rounded_rect 另行处理（crop 窗口 + 逐像素剔除，
-/// R5155）；glyph/渐变/阴影的圆角剔除无案面，FIXME 案驱动再接。
+/// R5155）；glyph/渐变仍案驱动。
+/// https://www.w3.org/TR/css-overflow-3/#corner-clipping
 pub fn clip_fills_to_rounded_rect(
     primitives: &mut RenderPrimitives,
     from: &PrimitiveCounts,
     clip_rect: &Rect,
     radii: [f32; 4],
 ) {
-    use zero_render_foundation::primitive::{DrawOp, RoundedRectPrimitive};
+    use zero_render_foundation::primitive::RoundedRectPrimitive;
 
     if radii[0] <= 0.0 && radii[1] <= 0.0 && radii[2] <= 0.0 && radii[3] <= 0.0 {
         return;
     }
-    for i in from.fills..primitives.fills.len() {
-        // 截断后的 fill ⊆ clip_rect；邻边与裁剪边重合（截断为直接赋值，逐位
-        // 相等；0.01 容差兜无截断恰好重合形态）→ 该角落在裁剪区圆角角上。
+    let clip_poly = crate::paint::helpers::rounded_corner_polygon_in_box(
+        clip_rect.origin.x,
+        clip_rect.origin.y,
+        clip_rect.size.width,
+        clip_rect.size.height,
+        radii,
+        radii,
+    );
+    let fill_end = primitives.fills.len();
+    for i in from.fills..fill_end {
         let r = primitives.fills[i].rect;
+        if r.size.width <= 0.0 || r.size.height <= 0.0 {
+            continue;
+        }
         let coincide = |a: f32, b: f32| (a - b).abs() < 0.01;
         let corner_radii = [
             if coincide(r.left(), clip_rect.left()) && coincide(r.top(), clip_rect.top()) {
@@ -755,26 +887,34 @@ pub fn clip_fills_to_rounded_rect(
                 0.0
             },
         ];
-        if corner_radii[0] <= 0.0 && corner_radii[1] <= 0.0 && corner_radii[2] <= 0.0 && corner_radii[3] <= 0.0 {
+        let touches_corner =
+            corner_radii[0] > 0.0 || corner_radii[1] > 0.0 || corner_radii[2] > 0.0 || corner_radii[3] > 0.0;
+        let radii_fit = corner_radii
+            .iter()
+            .all(|&cr| cr <= r.size.width + 0.01 && cr <= r.size.height + 0.01);
+        if touches_corner && radii_fit {
+            let color = primitives.fills[i].color;
+            primitives.add_rounded_rect(RoundedRectPrimitive {
+                rect: r,
+                color,
+                top_left_radius: corner_radii[0],
+                top_right_radius: corner_radii[1],
+                bottom_right_radius: corner_radii[2],
+                bottom_left_radius: corner_radii[3],
+            });
+            primitives.fills[i].rect = Rect::ZERO;
+            replace_fill_draw_op(primitives, i);
             continue;
         }
+        if fill_inside_rounded_clip(&r, clip_rect, radii) {
+            continue;
+        }
+        let clipped = clip_rect_to_convex_polygon(&r, &clip_poly);
         let color = primitives.fills[i].color;
-        primitives.add_rounded_rect(RoundedRectPrimitive {
-            rect: r,
-            color,
-            top_left_radius: corner_radii[0],
-            top_right_radius: corner_radii[1],
-            bottom_right_radius: corner_radii[2],
-            bottom_left_radius: corner_radii[3],
-        });
         primitives.fills[i].rect = Rect::ZERO;
-        if let Some(pos) = primitives
-            .draw_order
-            .iter()
-            .position(|op| matches!(op, DrawOp::Fill(j) if *j == i))
-            && let Some(tail) = primitives.draw_order.pop()
-        {
-            primitives.draw_order[pos] = tail;
+        if clipped.len() >= 3 {
+            primitives.add_path_fill(clipped.into_iter().flat_map(|(x, y)| [x, y]).collect(), color);
+            replace_fill_draw_op(primitives, i);
         }
     }
 }
@@ -1489,6 +1629,43 @@ mod tests {
         clip_fills_to_rounded_rect(&mut z, &from_z, &clip, [0.0; 4]);
         assert!(z.rounded_rects.is_empty(), "全零半径不应改写");
         assert_eq!(z.fills[1].rect, clip, "全零半径应保持 fill 原样");
+    }
+
+    /// 1px 边框条装不下裁剪半径，不能改写成 8px 圆角矩形；应与圆角多边形求交。
+    #[test]
+    fn clip_fills_thin_border_strip_uses_rounded_polygon() {
+        let clip = Rect::new(0.0, 0.0, 40.0, 40.0);
+        let mut p = RenderPrimitives::new();
+        let from = PrimitiveCounts::snapshot(&p);
+        p.add_fill(Rect::new(0.0, 0.0, 40.0, 1.0), Color::rgb(216, 220, 224));
+        clip_fills_to_rounded_rect(&mut p, &from, &clip, [8.0; 4]);
+        assert!(
+            p.rounded_rects.is_empty(),
+            "1px 条带不应承接 8px 圆角矩形改写，got {:?}",
+            p.rounded_rects
+        );
+        assert_eq!(p.fills[0].rect, Rect::ZERO, "原 1px fill 应清零");
+        assert_eq!(p.path_fills.len(), 1, "条带应裁成圆角 path_fill");
+        let xs: Vec<f32> = p.path_fills[0].vertices.iter().step_by(2).copied().collect();
+        let min_x = xs.iter().copied().fold(f32::MAX, f32::min);
+        assert!(min_x > 1.0, "顶边条带左端应被圆角切掉，min_x={min_x}");
+    }
+
+    /// 内缩于裁剪边的 fill 若切入圆角，也要裁掉角外部分。
+    #[test]
+    fn clip_fills_inset_fill_clips_rounded_corners() {
+        let clip = Rect::new(0.0, 0.0, 40.0, 40.0);
+        let mut p = RenderPrimitives::new();
+        let from = PrimitiveCounts::snapshot(&p);
+        p.add_fill(Rect::new(1.0, 1.0, 38.0, 38.0), Color::rgb(242, 239, 235));
+        clip_fills_to_rounded_rect(&mut p, &from, &clip, [8.0; 4]);
+        assert_eq!(p.fills[0].rect, Rect::ZERO, "切入圆角的内缩 fill 应清零");
+        assert_eq!(p.path_fills.len(), 1, "内缩 fill 应裁成圆角 path_fill");
+        let verts = &p.path_fills[0].vertices;
+        let has_square_corner = verts
+            .chunks(2)
+            .any(|c| (c[0] - 1.0).abs() < 0.01 && (c[1] - 1.0).abs() < 0.01);
+        assert!(!has_square_corner, "裁后 path 不应再含内缩 fill 的方角 (1,1)");
     }
 
     /// R5430：零模糊 outset 阴影承接 clip 圆角——extent（rect±spread+offset）邻边

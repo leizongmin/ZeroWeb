@@ -594,7 +594,7 @@ struct DeferredPositioned<'a> {
     abs_x: f32,
     abs_y: f32,
     clip_rect: Option<Rect>,
-    /// R5255：随 clip_rect 同源携带的 shaped clip edge 半径（R5201，仅 clip 轴）。
+    /// R5255：随 clip_rect 同源携带的 shaped clip edge 半径（R5201）。
     /// 迟延 positioned/变换子此前只承接矩形补裁，圆角裁剪边漏成方角。
     clip_radii: Option<[f32; 4]>,
     /// R5472（仅 floats 收集项）：宿主块 NodeId（直接父盒）——flush 后 splice 目标
@@ -738,9 +738,8 @@ fn node_containment_clips(box_node: &LayoutBox, styles: &HashMap<NodeId, Compute
 /// 区域 = padding box 的圆角形状——四角半径取 border-box 百分比解析 + 相邻收缩
 /// （css-backgrounds-3 §5.5）后扣减对应边 border 宽 clamp 0（与 border.rs 背景内
 /// 圈公式一致）。返回 None = 无圆角（矩形裁剪，既有行为）。
-/// R5201：overflow:clip + border-radius 的 fill 圆角裁剪已由 overflow_clip_radii
-/// 接通（hidden 面待 backdrop-filter 祖先裁剪域，见该函数注）；图片/glyph/渐变/
-/// 阴影仍案驱动。
+/// R5201：overflow + border-radius 的 fill 圆角裁剪已由 overflow_clip_radii
+/// 接通；图片/glyph/渐变/阴影仍案驱动。
 /// FIXME: 椭圆双轴（border-radius 斜杠垂直半径）未消费，单 r 模型与绘制端
 /// fill_rounded_rect 一致。
 fn paint_containment_clip_radii(box_node: &LayoutBox, style: &ComputedStyle) -> Option<[f32; 4]> {
@@ -1150,10 +1149,9 @@ fn overflow_clip_rect(box_node: &LayoutBox, abs_x: f32, abs_y: f32, containment_
 /// 外扩为负），角半径 = clamp0(规格半径 − max(dx_x, dx_y))（R5155 邻边收缩同族；
 /// clip 轴裁剪边 = 基准盒 ± margin，等价于 padding-box 半径 + spread）。单轴 clip
 /// 时另一轴 ±1e5 无界，dx 取 max 自然落到有界轴。
-/// gate = 任一轴为 `clip`（§3 shaped edge 的定义域）。`hidden` 轴 Chromium 同样圆整，
-/// 但 corpus 的 backdrop-filter 祖先裁剪对（backdrop-filter-nested-border-radius-clip
-/// ±3）此刻绿依赖 hidden 方形裁剪——backdrop 采样未接祖先圆角裁剪（filter-effects
-/// 域挂账），hidden 面待该域接通后放开（案驱动）。无规格半径或四角全零 → None。
+/// gate = 任一轴非 `visible`（hidden/scroll/auto/clip 都会裁后代）。Chromium 对
+/// `overflow: hidden` 同样按 border-radius 圆整裁剪边；morning.work 文章表
+/// `border-radius: 8px; overflow: hidden` 走这条共享路径。无规格半径或四角全零 → None。
 /// FIXME: 椭圆双轴（border-radius 斜杠垂直半径）未消费，单 r 模型与绘制端
 /// fill_rounded_rect 一致。
 fn overflow_clip_radii(
@@ -1163,10 +1161,10 @@ fn overflow_clip_radii(
     abs_x: f32,
     abs_y: f32,
 ) -> Option<[f32; 4]> {
-    // R5201：仅 clip 轴（hidden 面/backdrop-filter 祖先裁剪域挂账——R5365 A/B 实证
-    // hidden 接账会扰动 backdrop-filter 快照输入：backdrop-filter-nested-border-
-    // radius-clip 对 0.11% 回归，待 backdrop 域专项再接）。
-    if box_node.overflow_x != OverflowClip::Clip && box_node.overflow_y != OverflowClip::Clip {
+    // CSS Overflow 3 §3：裁剪轴的 overflow clip edge 随 border-radius 圆整。
+    // hidden/scroll 与 clip 在 Chromium 上同样圆整；仅 visible 不裁后代。
+    let clips = |o: OverflowClip| o != OverflowClip::Visible;
+    if !clips(box_node.overflow_x) && !clips(box_node.overflow_y) {
         return None;
     }
     let bw = box_node.border_left
@@ -3568,12 +3566,12 @@ impl Painter {
                     radii,
                 );
             }
-            // R5201：overflow 裁剪圆角——触及裁剪角的 fill 改写圆角矩形（CSS
-            // Overflow 3 §3 shaped clip edge，gate 见 overflow_clip_radii：仅 clip
-            // 轴；hidden 面/backdrop-filter 祖先裁剪域挂账）。仅 fill：图片面
-            //（attachment local 背景图 post-snapshot 发射与 border_shape 圆角双裁
-            // 冲突，attachment-local-clipping-image-6 实证 10.62% 整块差）/glyph/
-            // 渐变/阴影仍案驱动。
+            // R5201：overflow 裁剪圆角——触及裁剪角的 fill 改写圆角矩形，装不下
+            // 半径或只切入角区的 fill 与圆角多边形求交（CSS Overflow 3 §3）。
+            // 仅 fill：图片面（attachment local 背景图 post-snapshot 发射与
+            // border_shape 圆角双裁冲突，attachment-local-clipping-image-6 实证
+            // 10.62% 整块差）/glyph/渐变仍案驱动。阴影由 clip_shadows_to_rounded_rect
+            // 承接零模糊外扩环。
             if let Some(node_id) = box_node.node_id
                 && let Some(style) = styles.get(&node_id)
                 && let Some(radii) = overflow_clip_radii(box_node, style, &clip_rect, abs_x, abs_y)

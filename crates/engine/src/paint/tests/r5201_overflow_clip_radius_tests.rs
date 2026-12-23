@@ -1,4 +1,4 @@
-//! R5201（CSS Overflow 3 §3 裁剪区域圆角）：overflow:hidden/clip + border-radius
+//! R5201（CSS Overflow 3 §3 裁剪区域圆角）：overflow 非 visible + border-radius
 //! 的子内容圆角裁剪——触及裁剪边的 fill 改写圆角矩形（clip edge 形如外 box-shadow
 //! spread，csswg #7103）。driving: overflow-clip-margin-border-radius-002
 //! （5 子案 clip 尺寸全对、独缺角部圆整 0.53%）。
