@@ -748,6 +748,22 @@
   // 精修目标，但纯 JS Proxy 缓存即可达成，无需 rusty_v8 对象绑定）。proxy 无状态（仅委托
   // host 回调），缓存安全；key 复用 `_elKey`（@handle / sel），与 _listenerStore 同生命周期。
   var _proxyCache = {};
+  // OPTIMIZATION：proxy 对象 → 原始 handle/sel 的牌子（`_makeProxy` 构造点登记）。
+  // 高频内部循环（如 R155 sweep 逐子扫描）需读 handle 时不触发 proxy get trap。
+  var _zwProxyHandleOf = new WeakMap();
+  var _zwProxySelOf = new WeakMap();
+  function _zwProxyHandleFast(p) {
+    if (!p || (typeof p !== 'object' && typeof p !== 'function')) return undefined;
+    var h = _zwProxyHandleOf.get(p);
+    if (h !== undefined) return h;
+    return p.__zwHandle;
+  }
+  function _zwProxySelFast(p) {
+    if (!p || (typeof p !== 'object' && typeof p !== 'function')) return undefined;
+    var s = _zwProxySelOf.get(p);
+    if (s !== undefined) return s;
+    return p.__zwSelector;
+  }
   // R4005（html-semantics M2 切片 17）：消零 purge 复活旁表（key → WeakRef(proxy)）。
   // R52 的 `_proxyCache` 定点清理（内存泄漏修复）使同 turn append+remove 节点的强
   // 缓存条目消失；页面仍持有的原 proxy 之后经 `_wrapHandle`/`_parentNodeFor` 重铸出

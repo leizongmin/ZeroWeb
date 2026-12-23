@@ -34347,6 +34347,26 @@
   // 刀127：R155 sweep 结果 memo（正负皆存），按 `_zwParentLinkGen` 结构代际失效。
   var _zwR155Memo = {};
   var _zwR155MemoGen = -1;
+  var _zwR155Index = null;
+  // OPTIMIZATION：selector 域 parentNode/parentElement 解析结果 proxy 缓存（与
+  // `_zwParentLinkCache` 同 `_zwParentLinkGen` 树代际失效），重复读免 `_makeProxy`
+  // 路径与宿主往返。
+  var _zwParentProxyCache = { gen: -1, map: new Map() };
+  function _parentNodeResolve(sel, handle, key) {
+    if (handle && _shadowHandles[handle]) return null;
+    try {
+      var _ePnPending = null;
+      var _ePnEx = _expando[key];
+      if (_ePnEx && _ePnEx._zwSelPendingParent) _ePnPending = _ePnEx._zwSelPendingParent;
+      if (_ePnPending && _ePnPending.parentSel
+          && typeof _zwIsRemoved === 'function' && _zwIsRemoved(sel)) {
+        _ePnPending = null;
+      }
+      if (_ePnPending && _ePnPending.parentSel) return _wrapSelector(_ePnPending.parentSel);
+      if (_ePnPending && _ePnPending.parentHandle) return _makeProxy(null, _ePnPending.parentHandle);
+    } catch (_eEPnP) {}
+    return _parentNodeFor(sel, handle);
+  }
   function _parentNodeFor(sel, handle, elementOnly) {
     // R34xx：本地移除标记优先——remove() 后（mutation 未应用）parentNode 返 null。
     if (_zwIsRemoved(sel)) return null;
@@ -34358,11 +34378,36 @@
     // html 的 parentElement 恒 null（zeroweb-regression-guard 2026-08-17 发现）。
     if (sel === 'html') return elementOnly ? null : (globalThis.document || null);
     if (sel && typeof __zw_parent === 'function') {
+      // OPTIMIZATION：复用树代际 parent 关系缓存（同 `_ancestorChain` 的
+      // `_zwParentLinkCache`/`_zwParentLinkGen`）：重复 parentNode/parentElement 读
+      // 免每次宿主 `__zw_parent` 往返与旧 proxy 重建；结构变更/apply/reset 统一 bump 清表。
+      var _pnCache = _zwParentLinkCache;
+      if (_pnCache.gen !== _zwParentLinkGen) {
+        _pnCache.gen = _zwParentLinkGen;
+        _pnCache.map.clear();
+      }
+      var _pnMap = _pnCache.map;
+      var _pnPx = _zwParentProxyCache;
+      if (_pnPx.gen !== _zwParentLinkGen) {
+        _pnPx.gen = _zwParentLinkGen;
+        _pnPx.map.clear();
+      }
+      var _pnPxHit = _pnPx.map.get(sel);
+      if (_pnPxHit !== undefined) return _pnPxHit;
+      if (_pnMap.has(sel)) {
+        var _pnHit = _pnMap.get(sel) || '';
+        var _pnRes = _pnHit ? _wrapSelector(_pnHit) : null;
+        _pnPx.map.set(sel, _pnRes);
+        return _pnRes;
+      }
+      var p = '';
       try {
-        var p = __zw_parent(sel);
-        if (p) return _wrapSelector(p);
-        return null; // 未命中 → 无元素父
+        p = __zw_parent(sel) || '';
       } catch (_e) { return null; }
+      _pnMap.set(sel, p);
+      var _pnRes2 = p ? _wrapSelector(p) : null;
+      _pnPx.map.set(sel, _pnRes2);
+      return _pnRes2; // 未命中 → 无元素父
     }
     // js-dom M4 R51：handle-only 节点先查 child→parent 反向链（_zwNodeParent，_mo_notify
     // childList 汇流点记账）。命中 sel 父 → _wrapSelector（与快照查询同 proxy 缓存，identity
@@ -34436,24 +34481,34 @@
         if (_zwR155MemoGen !== _zwParentLinkGen) {
           _zwR155MemoGen = _zwParentLinkGen;
           _zwR155Memo = {};
+          _zwR155Index = null;
         }
         var _r155m = _zwR155Memo[handle];
         if (_r155m === undefined) {
-          for (var _r155ph in _handleChildren) {
-            if (!Object.prototype.hasOwnProperty.call(_handleChildren, _r155ph)) continue;
-            var _r155pk = _handleChildren[_r155ph];
-            if (!_r155pk) continue;
-            for (var _r155pi = 0; _r155pi < _r155pk.length; _r155pi++) {
-              var _r155pc = _r155pk[_r155pi];
-              if (_r155pc && _r155pc.__zwHandle === handle) {
-                var _r155pp = _wrapHandle(_r155ph);
-                if (_r155pp) {
-                  _zwR155Memo[handle] = _r155ph;
-                  if (_r155pp.__zwSelector) return _wrapSelector(_r155pp.__zwSelector);
-                  return _r155pp;
+          // OPTIMIZATION：每树代际至多扫 `_handleChildren` 一次，构建 childHandle→parentHandle
+          // 索引；后续 handle O(1) 命中。旧实现每个未命中 handle 全量重扫且逐 child 读
+          // `.__zwHandle` 触发 proxy get trap（bilibili 装载期 __zwHandle 6M 读主源）。
+          if (_zwR155Index === null) {
+            _zwR155Index = Object.create(null);
+            for (var _r155ph in _handleChildren) {
+              if (!Object.prototype.hasOwnProperty.call(_handleChildren, _r155ph)) continue;
+              var _r155pk = _handleChildren[_r155ph];
+              if (!_r155pk) continue;
+              for (var _r155pi = 0; _r155pi < _r155pk.length; _r155pi++) {
+                var _r155ch = _zwProxyHandleFast(_r155pk[_r155pi]);
+                if (_r155ch != null && _zwR155Index[_r155ch] === undefined) {
+                  _zwR155Index[_r155ch] = _r155ph;
                 }
-                // wrap 失败（≈不发生）：继续扫保持原语义，不落 memo
               }
+            }
+          }
+          var _r155phHit = _zwR155Index[handle];
+          if (_r155phHit !== undefined) {
+            var _r155pp = _wrapHandle(_r155phHit);
+            if (_r155pp) {
+              _zwR155Memo[handle] = _r155phHit;
+              if (_r155pp.__zwSelector) return _wrapSelector(_r155pp.__zwSelector);
+              return _r155pp;
             }
           }
           _zwR155Memo[handle] = null; // miss 已证——同代内后续查询免全扫
@@ -53544,6 +53599,9 @@ return e;
             : ((_ntCode & 32) ? 7 : ((_ntCode & 8) ? 8 : ((_ntCode & 16) ? 3 : 1)));
         }
         var _zwH = this, sel = _zwH._zwSel, handle = _zwH._zwHandle, key = _zwH._zwKey, proxy = _zwH._zwProxy;
+        // OPTIMIZATION：parentNode 纯读高频（bilibili 装载期 13 万+ 次）：直入缓存
+        // 解析函数，绕开 memo/body 全链；pending parent/shadow/树代际语义同 body 分支。
+        if (prop === 'parentNode') return _parentNodeResolve(sel, handle, key);
         // T79（shim 热路径，2026-11-18）：get trap 级 per-proxy **方法 memo**——
         // micro-bench 定谳（run.md §409 / evidence/t79-op079-result.md）：热方法每读
         // 重建闭包+重走全 trap 链（~0.85µs/读；页续体单 DOM op 15-20 次读 = 59µs
@@ -53924,22 +53982,7 @@ return e;
           return _styleProxy(sel, handle);
         }
         if (prop === 'parentNode') {
-          if (handle && _shadowHandles[handle]) return null;
-          try {
-            var _ePnPending = null;
-            var _ePnEx = _expando[key];
-            if (_ePnEx && _ePnEx._zwSelPendingParent) _ePnPending = _ePnEx._zwSelPendingParent;
-            if (!_ePnPending) {
-              try { _ePnPending = this._zwSelPendingParent || null; } catch (_eEPnT) {}
-            }
-            if (_ePnPending && _ePnPending.parentSel
-                && typeof _zwIsRemoved === 'function' && _zwIsRemoved(sel)) {
-              _ePnPending = null;
-            }
-            if (_ePnPending && _ePnPending.parentSel) return _wrapSelector(_ePnPending.parentSel);
-            if (_ePnPending && _ePnPending.parentHandle) return _makeProxy(null, _ePnPending.parentHandle);
-          } catch (_eEPnP) {}
-          return _parentNodeFor(sel, handle);
+          return _parentNodeResolve(sel, handle, key);
         }
         if (prop === 'parentElement') {
           try {

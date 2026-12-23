@@ -2365,6 +2365,8 @@
     }
     var _zwHandler = new _zwProxyHandler(sel, handle, key);
     var proxy = new Proxy(_fvTarget, _zwHandler);
+    try { _zwProxyHandleOf.set(proxy, handle == null ? null : handle); } catch (_ePhWm) {}
+    try { _zwProxySelOf.set(proxy, sel == null ? null : sel); } catch (_ePsWm) {}
     _zwHandler._zwProxy = proxy;
     // 刀176：wire 家族真平台对象身份登记（k176 注册表咽喉——本函数尾＝全部
     // wire proxy 产品的唯一缓存回写点；invalid-this-value 门用）。
@@ -22968,10 +22970,12 @@
   function _zwCollNodeKey(x) {
     try {
       if (!x) return null;
-      if (x.__zwHandle != null) return 'h:' + x.__zwHandle;
+      var _cnH = _zwProxyHandleFast(x);
+      if (_cnH != null) return 'h:' + _cnH;
       var _mr = x.__zwMatRef;
       if (_mr && _mr.__zwHandle != null) return 'h:' + _mr.__zwHandle;
-      if (x.__zwSelector) return 's:' + x.__zwSelector;
+      var _cnS = _zwProxySelFast(x);
+      if (_cnS != null) return 's:' + _cnS;
     } catch (_eCnk) {}
     return null;
   }
@@ -23020,6 +23024,8 @@
         var _k493DocCache = new Map();
         for (var _pa = 0; _pa < _r333Cand.length; _pa++) {
           var _pnd = _r333Cand[_pa];
+          var _pndH = _zwProxyHandleFast(_pnd);
+          var _pndS = _zwProxySelFast(_pnd);
           // 刀127：墓碑跳过——消零节点已从活性面剔除（R52），不得再并入集合视图
           //（数组因墓碑化保留占位；桶条目无墓碑，印记检查恒假零成本）。
           if (_pnd && _zwHCDeadSet && _zwHCDeadSet.has(_pnd)) continue;
@@ -23034,14 +23040,14 @@
           // len 1→0）。判据仍要求无 handle/sel + parentSel + 非 noWire：handle 空间
           // 内容不进视图回放，全局并入是其唯一查询可见面。scoped 集合不适用：其枚举
           // 源是 shim 融合视图（无视图回放），补偿代理是内容唯一可见面。
-          if (_r333Cand === _zwPendingAdded && _pnd && !_pnd.__zwHandle && !_pnd.__zwSelector
+          if (_r333Cand === _zwPendingAdded && _pnd && !_pndH && !_pndS
               && _pnd._zwSelPendingParent && _pnd._zwSelPendingParent.parentSel
               && _pnd._zwSelPendingParent.inViewReplay
               && !_pnd._zwSelPendingParent.noWire) continue;
           // R54：构建期并入同款主文档过滤（走 `_zwNodeParent` 挂载记账链——append 当时写入，
           // 不断链；detached/foreign 容器根无链 → false；noShadow=true 不穿透 shadow 边界）。
           // scoped 桶条目已在桶内（父匹配），跳过 in-doc 门以保 detached 作用域容器（R120 WPT 形态）可并入。
-          if (!(_r333Cand !== _zwPendingAdded) && _pnd && _pnd.__zwHandle && !_zwMutationInDoc(null, _pnd.__zwHandle, true, _k493DocCache)) continue;
+          if (!(_r333Cand !== _zwPendingAdded) && _pnd && _pndH && !_zwMutationInDoc(null, _pndH, true, _k493DocCache)) continue;
           // 刀k373d（wptfyi-dom stream）：构建期并入补 R382 ghost 门。流物化 script
           //（k377 章 handle）的桶条目在 wire 落宿主＋apply 换代后是幽灵：overlay
           // merge（childNodes 路径）有 R382 跨代际＋host 真含摘位，本构建期并入无
@@ -23064,13 +23070,13 @@
           // 判据同维护器双刀：host 已无＋反链已无＝死条目不并入；真 pending
           // （反链在）不触发＝R333 可见性语义保真。
           // https://dom.spec.whatwg.org/#concept-node-children
-          if (_pnd && _pnd.__zwHandle && typeof _zwHandleInHostSnapshot === 'function') {
+          if (_pnd && _pndH && typeof _zwHandleInHostSnapshot === 'function') {
             var _k373dAge = (_pnd._zwPaGen != null) ? _pnd._zwPaGen : _pnd._zwPaGen45;
             var _k373dCross = _k373dAge != null
               && _k373dAge !== (typeof _zwApplyGeneration === 'function' ? _zwApplyGeneration() : 0);
-            var _k373dInHost = _zwHandleInHostSnapshot(_pnd.__zwHandle);
+            var _k373dInHost = _zwHandleInHostSnapshot(_pndH);
             var _k373dLink = (typeof _zwNodeParent !== 'undefined' && _zwNodeParent)
-              ? _zwNodeParent[_pnd.__zwHandle] : null;
+              ? _zwNodeParent[_pndH] : null;
             if ((_k373dInHost && (_k373dCross || _k373dAge == null))
                 || (!_k373dInHost && !_k373dLink)) continue;
           }
@@ -24821,19 +24827,20 @@
         for (var _k373dE = 0; _k373dE < _k373dCur.length; _k373dE++) {
           var _k373dM = _k373dCur[_k373dE];
           var _k373dGhost = false;
-          if (_k373dM && _k373dM.__zwHandle) {
+          var _k373dMH = _zwProxyHandleFast(_k373dM);
+          if (_k373dM && _k373dMH) {
             var _k373dAgeM = (_k373dM._zwPaGen != null) ? _k373dM._zwPaGen : _k373dM._zwPaGen45;
             var _k373dCrossM = _k373dAgeM != null
               && _k373dAgeM !== (typeof _zwApplyGeneration === 'function' ? _zwApplyGeneration() : 0);
             var _k373dInHostM = (typeof _zwHandleInHostSnapshot === 'function')
-              ? _zwHandleInHostSnapshot(_k373dM.__zwHandle) : false;
+              ? _zwHandleInHostSnapshot(_k373dMH) : false;
             // 双向 ghost 判据：① host 真含（跨代际或无章）＝桶条目 pending 前提
             // 已破的幽灵；② host 已无＋反链已清（replaceChildren/move 清
             // `_zwNodeParent`，removed 记账的宿主 wrapper 与集合内桶条目 identity
             // 异不被 remFlat 清）＝跨子测滞留的死条目。真 pending（反链在＋
             // host 未含）双不命中＝可见性保真。
             var _k373dLinkM = (typeof _zwNodeParent !== 'undefined' && _zwNodeParent)
-              ? _zwNodeParent[_k373dM.__zwHandle] : null;
+              ? _zwNodeParent[_k373dMH] : null;
             _k373dGhost = (_k373dInHostM && (_k373dCrossM || _k373dAgeM == null))
               || (!_k373dInHostM && !_k373dLinkM);
           }
@@ -27975,7 +27982,7 @@
   // 创建点均须 stamp（part01c move/wrap 流曾漏网，同刀补印）。
   function _zwNonElNodeEntry(el) {
     try {
-      var h = el ? el.__zwHandle : null;
+      var h = (typeof _zwProxyHandleFast === 'function') ? _zwProxyHandleFast(el) : (el ? el.__zwHandle : null);
       if (h != null) {
         if (_textHandles && _textHandles[h]) return true;
         if (_commentHandles && _commentHandles[h]) return true;
@@ -28012,7 +28019,7 @@
         var _se = els[_si];
         // s433：身份判定同主循环（proxy 恒元素；wrapper own nodeType 直读安全）。
         var _sIsEl = false;
-        try { _sIsEl = (_se && ((_se.__zwSelector != null) || (_se.__zwHandle != null))); } catch (_eSis) { _sIsEl = false; }
+        try { _sIsEl = (_se && ((_zwProxySelFast(_se) != null) || (_zwProxyHandleFast(_se) != null))); } catch (_eSis) { _sIsEl = false; }
         if (_se && (_sIsEl || _se.nodeType === 1) && !_zwNonElNodeEntry(_se)) _zwSafePush(outStar, _se);
       }
       return outStar;
@@ -28035,7 +28042,9 @@
       // 调用（WPT window-named-properties-object 7F＝harness get_script_url 的
       // gETB('script') 上报路径二次 crash 实证）。空洞条目跳过＝'*' 快道既有口径。
       var _fIsEl = false;
-      try { _fIsEl = (el && ((el.__zwSelector != null) || (el.__zwHandle != null))); } catch (_eFie) { _fIsEl = false; }
+      var _fH = _zwProxyHandleFast(el);
+      var _fS = _zwProxySelFast(el);
+      try { _fIsEl = (el && ((_fS != null) || (_fH != null))); } catch (_eFie) { _fIsEl = false; }
       if (!el || (!_fIsEl && el.nodeType !== 1)) continue;
       // s433 补门：身份通过≠元素——handle 空间 text/comment/PI wrapper（_zwNonElNodeEntry
       // 三表判读）。空 nsWant + '*' localName 恒真下 ns 读 null → ''=='' 放行（WPT
@@ -28051,7 +28060,7 @@
       // FORM gate（FORM 恒 HTML ns），proxy 回落无毒化面。payload miss（同 turn
       // pending 代理等）回落 proxy 读——现状行为，残余毒化窗口同 turn 级，挂账。
       var _fSel = null;
-      try { _fSel = el.__zwSelector || null; } catch (_eFs) { _fSel = null; }
+      try { _fSel = _fS || null; } catch (_eFs) { _fSel = null; }
       var _fTag = null;
       var _fNs = null;
       if (_fSel != null && _zwTagCache && _zwSelNsCache) {
@@ -28124,9 +28133,9 @@
           // wrapper tagName 经 htmlUpper 烘焙（HTML 文档创建时大写），移入 XML 文档
           // 后 spec 的 tagName 须为 qualifiedName 原值（'a' 保持 'a'），精确比较以
           // 原值为准（change-document-HTMLNess 断言 3：XML 语义下 n1[a] 不被 'A' 命中）。
-          if (el && el.__zwHandle && typeof _nsHandles !== 'undefined'
-              && _nsHandles[el.__zwHandle]) {
-            qn = _nsHandles[el.__zwHandle].qualifiedName;
+          if (_fH && typeof _nsHandles !== 'undefined'
+              && _nsHandles[_fH]) {
+            qn = _nsHandles[_fH].qualifiedName;
           }
           var qnCmp = isHtml ? _zwAsciiLower(String(qn)) : String(qn);
           if (qnCmp !== (isHtml ? inputLower : String(input))) continue;
@@ -28220,9 +28229,9 @@
       // 同款——FORM named-first 下控件名恰为 nodeType 时 proxy 读返回控件对象，快照
       // 段条目被误滤）。proxy 产物构造上恒元素；wrapper own 属性直读安全。
       var _pIsEl = false;
-      try { _pIsEl = (el.__zwSelector != null) || (el.__zwHandle != null); } catch (_ePie) { _pIsEl = false; }
+      try { _pIsEl = (_zwProxySelFast(el) != null) || (_zwProxyHandleFast(el) != null); } catch (_ePie) { _pIsEl = false; }
       if (!el || _zwNonElNodeEntry(el) || (!_pIsEl && el.nodeType !== 1)) return;
-      var k = el.__zwSelector || el.__zwHandle;
+      var k = _zwProxySelFast(el) || _zwProxyHandleFast(el);
       if (k && seen.has(k)) return;
       if (k) seen.set(k, true);
       _zwSafePush(out, el);

@@ -230,7 +230,10 @@
           seenObjD.add(ndD);
         }
         var kkD = null;
-        try { kkD = ndD.__zwHandle ? ('@' + ndD.__zwHandle) : (ndD.id ? ('id:' + ndD.id) : null); } catch (_ePkD) {}
+        try {
+          var _hD = _zwProxyHandleFast(ndD);
+          kkD = _hD ? ('@' + _hD) : (ndD.id ? ('id:' + ndD.id) : null);
+        } catch (_ePkD) {}
         if (kkD) { if (seenD[kkD]) continue; seenD[kkD] = 1; }
         var hitD = false;
         try { hitD = matchFn(ndD); } catch (_ePmD) {}
@@ -12699,6 +12702,11 @@
       // createElementNS "empty string namespace" 断言；EmptyNs 匹配经序列化
       // 标记协议覆盖）。保持 `|| null` 语义。
       if (handle) _nsHandles[handle] = { qualifiedName: _q, namespace: (_nsStr || null), htmlUpper: _htmlUpper };
+      // OPTIMIZATION：createElementNS 产物同样盖创建 tag 印章——`_r155Skip` 据此跳过
+      // 父反链缺失时的 O(_handleChildren) 全扫（SVG 图标/foreign 元素 parentNode 热读）。
+      try {
+        (globalThis._zwHandleCreateTag = globalThis._zwHandleCreateTag || {})[handle] = String(_loc);
+      } catch (_eHctNs) {}
       // s9-registries 刀①：createElementNS 第三参 {customElementRegistry} 关联 slot
       //（getter 断言面；非 HTML ns 按 spec 不升级。定义走查升级面——registries/
       // Document-createElementNS「upgrade candidate ... upgraded when the element is
@@ -34541,6 +34549,10 @@ function _zwIdlOwnMask(obj) {
       return v;
     },
   });
+  try {
+    _zwProxyHandleOf.set(_k94proxy, (function () { var h = _zwProxyHandleFast(obj); return h == null ? null : h; })());
+    _zwProxySelOf.set(_k94proxy, (function () { var s = _zwProxySelFast(obj); return s == null ? null : s; })());
+  } catch (_e94wm) {}
   if (!_zwIdlMaskRev) _zwIdlMaskRev = new WeakMap();
   _zwIdlMaskRev.set(_k94proxy, obj);
   // 刀176：mask 家族真平台对象身份登记（k176 注册表咽喉——doctype/主文档
