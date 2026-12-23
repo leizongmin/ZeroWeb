@@ -18845,6 +18845,11 @@
       if (src._closed === true || (src.width | 0) <= 0 || (src.height | 0) <= 0) return null;
       return String(src._zwBitmapWire);
     }
+    if (src._zwIsVideoFrame && typeof src._zwGetBitmapWire === 'function') {
+      if (src._closed === true) return null;
+      var vfWire = src._zwGetBitmapWire('srgb');
+      return vfWire ? String(vfWire) : null;
+    }
     // Blob：有 _parts + size（instanceof Blob 或 duck-type）。字节 → base64 data URI → host decodeImageBitmap。
     var isBlob = src instanceof Blob || (src._parts !== undefined && typeof src.size === 'number');
     if (isBlob) {
@@ -21327,6 +21332,26 @@
         throw new TypeError('drawImage: missing image source');
       }
       var a = arguments;
+      // WebCodecs VideoFrame 源（https://www.w3.org/TR/webcodecs/#videoframe-interface）
+      if (image && image._zwIsVideoFrame && typeof image._zwGetBitmapWire === 'function') {
+        if (image._closed) {
+          throw _zwDomException('drawImage: VideoFrame is closed', 'InvalidStateError');
+        }
+        var vfCs = this._cs === 'display-p3' ? 'display-p3' : 'srgb';
+        var vfWireDraw = image._zwGetBitmapWire(vfCs);
+        if (!vfWireDraw) return;
+        if (a.length === 3) {
+          __zw_canvas_op(h, 'drawImage', vfWireDraw, String(a[1]), String(a[2]), vfCs);
+        } else if (a.length === 5) {
+          __zw_canvas_op(h, 'drawImageScaled', vfWireDraw,
+            String(a[1]), String(a[2]), String(a[3]), String(a[4]), vfCs);
+        } else if (a.length === 9) {
+          __zw_canvas_op(h, 'drawImageSliced', vfWireDraw,
+            String(a[1]), String(a[2]), String(a[3]), String(a[4]),
+            String(a[5]), String(a[6]), String(a[7]), String(a[8]), vfCs);
+        }
+        return;
+      }
       // ImageBitmap 源（R3309 createImageBitmap 产物）：直接用其 wire 串调 drawImage host op。
       if (image && image._zwBitmapWire && !image._closed) {
         var bmw = image.width | 0;
@@ -33519,6 +33544,9 @@
       'Notification', 'MediaCapabilities',
       'StorageBucketManager', 'StorageBucket', 'Permissions', 'PermissionStatus',
       'ML', 'MLContext', 'MLGraph', 'MLOperand', 'MLTensor', 'MLGraphBuilder',
+      'AudioDecoder', 'AudioEncoder', 'VideoDecoder', 'VideoEncoder',
+      'EncodedAudioChunk', 'EncodedVideoChunk', 'AudioData', 'VideoFrame',
+      'VideoColorSpace', 'ImageDecoder', 'ImageTrackList', 'ImageTrack',
       'ServiceWorker', 'ServiceWorkerRegistration', 'ServiceWorkerContainer',
       'NavigationPreloadManager',
       'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure',
@@ -33854,6 +33882,9 @@
       'Notification', 'MediaCapabilities',
       'StorageBucketManager', 'StorageBucket', 'Permissions', 'PermissionStatus',
       'ML', 'MLContext', 'MLGraph', 'MLOperand', 'MLTensor', 'MLGraphBuilder',
+      'AudioDecoder', 'AudioEncoder', 'VideoDecoder', 'VideoEncoder',
+      'EncodedAudioChunk', 'EncodedVideoChunk', 'AudioData', 'VideoFrame',
+      'VideoColorSpace', 'ImageDecoder', 'ImageTrackList', 'ImageTrack',
       'ServiceWorker', 'ServiceWorkerRegistration', 'ServiceWorkerContainer',
       'NavigationPreloadManager',
       'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure',
@@ -35447,8 +35478,13 @@
       // OffscreenCanvas」成功转移 + 「non-transferable platform object」对 Blob 拒绝）。
       var vIsBmp = typeof ImageBitmap === 'function' && vitem instanceof ImageBitmap;
       var vIsOc = typeof OffscreenCanvas === 'function' && vitem instanceof OffscreenCanvas;
-      if (!vitem || typeof vitem !== 'object' || (!vIsPort && !vIsBuf && !vIsBmp && !vIsOc)) {
+      var vIsWc = (typeof globalThis.VideoFrame === 'function' && vitem instanceof globalThis.VideoFrame)
+        || (typeof globalThis.AudioData === 'function' && vitem instanceof globalThis.AudioData);
+      if (!vitem || typeof vitem !== 'object' || (!vIsPort && !vIsBuf && !vIsBmp && !vIsOc && !vIsWc)) {
         throw new _cloneDE('Failed to execute \'postMessage\': Value at index ' + vi + ' does not have a transferable type.', 'DataCloneError');
+      }
+      if (vIsWc && vitem._closed) {
+        throw new _cloneDE('Failed to execute \'postMessage\': WebCodecs object at index ' + vi + ' is closed.', 'DataCloneError');
       }
       // M3-S1b：OffscreenCanvas 已 detach 再转移拒绝（spec transfer 步 is-detached
       // check 抛 DataCloneError——校验先于本调用 postMessage 的 detach 步，故此处
@@ -35509,6 +35545,11 @@
         if (_zwIsMessagePort(item)) continue;
         // 位图转移后关闭源（spec transfer 步 neuter 近似——原 bitmap 不可再转移）。
         if (typeof ImageBitmap === 'function' && item instanceof ImageBitmap) { item._closed = true; continue; }
+        if ((typeof globalThis.VideoFrame === 'function' && item instanceof globalThis.VideoFrame)
+            || (typeof globalThis.AudioData === 'function' && item instanceof globalThis.AudioData)) {
+          if (typeof item.close === 'function') item.close();
+          continue;
+        }
         if (item instanceof ArrayBuffer && typeof item.transfer === 'function') {
           item.transfer();
         } else {

@@ -10907,6 +10907,12 @@
       var _ibc = new ImageBitmap(val._zwBitmapWire || '');
       seen.set(val, _ibc); return _ibc;
     }
+    // W3C WebCodecs [Serializable] / [Transferable]（VideoFrame / AudioData / Encoded*Chunk）
+    // https://www.w3.org/TR/webcodecs/#serialization-and-transfer
+    if (val && typeof val._zwWebCodecsClone === 'function') {
+      var _wcc = val._zwWebCodecsClone(false);
+      seen.set(val, _wcc); return _wcc;
+    }
     // workers-compat M3：OffscreenCanvas 克隆保持类型（spec serialize OffscreenCanvas
     // 情形——迁移位图所有权；battery transfer 面只查 width/height）。
     // FIXME: 位图像素未随迁（重建为空白画布，仅尺寸保真）——需 host 侧 canvas 快照

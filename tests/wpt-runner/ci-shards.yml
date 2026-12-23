@@ -684,3 +684,19 @@ shards:
     filter: "webnn/conformance_tests/"
     result_tag: conf
     time_limit: 3600
+  # 2026-12-23：W3C WebCodecs API（webcodecs/ ~360 变体文件，4,778 子测分母），按帧/基础类型与
+  # 编解码器双分片并行跑，控制单分片内存与时长。
+  - name: webcodecs-frame
+    suites: "webcodecs"
+    fetch: "fetch-wpt-webcodecs"
+    fetch_scripts: ""
+    filter: "webcodecs/idlharness|webcodecs/videoFrame-|webcodecs/videoColorSpace|webcodecs/audio-data|webcodecs/encoded-|webcodecs/chunk-|webcodecs/transfering"
+    result_tag: frame
+    time_limit: 3600
+  - name: webcodecs-codec
+    suites: "webcodecs"
+    fetch: "fetch-wpt-webcodecs"
+    fetch_scripts: ""
+    filter: "webcodecs/audio-decoder|webcodecs/audioDecoder|webcodecs/audio-encoder|webcodecs/video-decoder|webcodecs/videoDecoder|webcodecs/video-encoder|webcodecs/image-|webcodecs/imagedecoder|webcodecs/full-cycle|webcodecs/reconfiguring|webcodecs/temporal|webcodecs/per-frame"
+    result_tag: codec
+    time_limit: 3600

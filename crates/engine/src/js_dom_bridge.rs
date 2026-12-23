@@ -9086,6 +9086,13 @@ pub fn generate_js_dom_shim() -> &'static str {
         s.push_str(include_str!("js_dom_shim/part33-webnn-ops.js"));
         s.push_str(include_str!("js_dom_shim/part32-webnn.js"));
         s.push_str(include_str!("js_dom_shim/part34-webnn-builder.js"));
+        // part35 + part36 + part37（2026-12-23）：W3C WebCodecs API（VideoColorSpace / EncodedAudioChunk /
+        // EncodedVideoChunk / AudioData / VideoFrame / AudioDecoder / AudioEncoder / VideoDecoder /
+        // VideoEncoder / ImageDecoder / ImageTrackList / ImageTrack）。
+        // https://www.w3.org/TR/webcodecs/
+        s.push_str(include_str!("js_dom_shim/part35-webcodecs-core.js"));
+        s.push_str(include_str!("js_dom_shim/part36-webcodecs-video.js"));
+        s.push_str(include_str!("js_dom_shim/part37-webcodecs-codecs.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }
