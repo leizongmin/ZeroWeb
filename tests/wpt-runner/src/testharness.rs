@@ -5815,6 +5815,18 @@ fn csp_frame_ancestors_case_uses_http_page(case_name: &str) -> bool {
     case_name.starts_with("content-security-policy/frame-ancestors/")
 }
 
+/// 刀srcdoc：base-uri_iframe_sandbox 页锚端口化谓词——页锚 wpt.test:8000
+///（页内判据 `{{location[scheme]}}://{{domains[]}}:{{ports[http][0]}}/base/`
+/// （meta 政策与 srcdoc 子文档 base href 同 token 形）与断言
+/// `location.origin + '/base/'` 同口：上游 wptserve 页 origin 与
+/// {{ports[http][0]}} 替换值同源（csp_connect_src 刀rpcsp-cs :8000 锚先例）；
+/// 缺省 else 锚 wpt.test 无端口 → expected/got origin 撕裂恒败）。scheme
+/// 维持 https（{{location[scheme]}} 双臂同 token——自洽面只依赖 origin 全等，
+/// scheme 绝对值不参与断言）。
+fn csp_baseuri_iframe_case_uses_ported_origin(case_name: &str) -> bool {
+    case_name.ends_with("base-uri/base-uri_iframe_sandbox.sub.html")
+}
+
 /// net-api 六 corpus 共用运行面筛减规则（fetch 脚本头注释同域，双保险）：
 /// - `*/resources/`（helper 资产——fetch/api/resources、xhr/resources、url/resources、
 ///   eventsource/resources、streams/resources 等，META script / inline 消费不按案跑）
@@ -7607,6 +7619,11 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         // 非 mixed，SAMEORIGIN_ORIGIN 替换值与页锚 origin 同口（谓词注释见
         // csp_frame_ancestors_case_uses_http_page）。
         "wpt.test:8000"
+    } else if csp_baseuri_iframe_case_uses_ported_origin(case_name) {
+        // 刀srcdoc：base-uri_iframe_sandbox 页锚 :8000（谓词注释见
+        // csp_baseuri_iframe_case_uses_ported_origin——页 origin 与子文档判据
+        // {{ports[http][0]}} 替换值同口）。
+        "wpt.test:8000"
     } else if net_api_case_uses_http_page(case_name)
         || origin_api_case_uses_http_page(case_name)
         || self_origin_case_uses_http_page(case_name)
@@ -7662,6 +7679,19 @@ pub(crate) fn apply_wpt_substitutions_for_page(source: &str, scheme: &str, autho
         // （[strip_wpt_host_prefix] 与图片 fetcher 同批），跨源替换面其余 token 页
         // 零变化。
         source_owned = source.replace("{{domains[www]}}", "www.wpt.test");
+        source_owned.as_str()
+    } else if path.ends_with("base-uri/base-uri_iframe_sandbox.sub.html") {
+        // 刀srcdoc：base-uri_iframe_sandbox {{domains[]}} 恢复上游当前 host 展开
+        //（wptserve domains[] = 页 host）——runner 静态表无 [] 键（s116 扁平化未
+        // 收录），token 字面残留令 meta 政策源值与 srcdoc 子文档 `<base>` href
+        // 同落 `https://{{domains[]}}:8000/…` 字面形：`__zw_parse_url` 对字面
+        // host 解析失败 → 子文档基 URL 恒回落容器（probe 定谳 Q|bases=1 + BU|
+        // 容器页 URL；test1 expected `location.origin + '/base/'` 落空）。恢复后
+        // 政策源值与候选基 URL 同为 `https://wpt.test:8000/base/` 真形（配合页
+        // 锚端口化 csp_baseuri_iframe_case_uses_ported_origin——csp_connect_src
+        // 刀rpcsp-cs :8000 锚先例）。只动本页路径，{{domains[]}} 全语料字面残留
+        // 面（deny-url-encoded-host 字面 mismatch 语义等）零变化。
+        source_owned = source.replace("{{domains[]}}", "wpt.test");
         source_owned.as_str()
     } else {
         source

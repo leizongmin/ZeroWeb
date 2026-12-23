@@ -5056,6 +5056,34 @@ impl WebView {
                 }
             }),
         );
+        // 刀srcdoc：srcdoc 子文档 base-uri 门打包回传（`__zwCspBaseUriCheckPacked`
+        // 原生回调：check_base_uri 直判 shim 传入的解析候选全形（'0\x1f<directive>
+        // \x1f<policy>\x1f<blockedURI>'，attr/inline 桥同契约），'1' = 放行。无宿主
+        // 队列——violation 由 shim 在子站派发（frame win 直派，
+        // _zwDispatchFrameSpvFromPacked），主文档排水面零触碰（spec
+        // report-the-violation：violation document = 子文档，父站不达）。srcdoc
+        // 文档继承父政策容器（enforced_csp 快照即父政策，HTML spec
+        // initialize-a-document）；网络交付帧自有政策容器不走此门（shim 侧 srcdoc
+        // URL 判）。无政策时 check_base_uri 返 None 恒放行（零路径变化）。
+        // https://www.w3.org/TR/CSP3/#directive-base-uri
+        // https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialize-a-document
+        let srcdocbase_csp_ctx = self.security_context.clone();
+        sandbox.register_callback(
+            "__zwCspBaseUriCheckPacked",
+            Box::new(move |args: &[String]| -> String {
+                let href = args.first().cloned().unwrap_or_default();
+                if href.is_empty() {
+                    return "1".to_string();
+                }
+                match srcdocbase_csp_ctx.check_base_uri(&href) {
+                    Some(v) => format!(
+                        "0\u{1f}{}\u{1f}{}\u{1f}{}",
+                        v.effective_directive, v.original_policy, v.blocked_uri
+                    ),
+                    None => "1".to_string(),
+                }
+            }),
+        );
         // 刀fa：frame-ancestors 检查点（`__zwCspFrameCheck` 原生回调：args =
         // [子响应 CSP 头原文, childUrl, 祖先链 origin \x1f 拼串, childSandboxed]——
         // 子政策即席 `ContentSecurityPolicy::parse`（网络交付帧为自有政策容器，刀㊹b

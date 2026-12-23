@@ -3334,6 +3334,84 @@
   var _zwSiblingBaseCache = new Map();
   globalThis._zwSiblingBaseInvalidateAll = function () { _zwSiblingBaseCache.clear(); };
 
+  // 刀srcdoc（wptfyi-network 51）：srcdoc 子文档 document.baseURI——spec 文档基
+  // URL 算法（步 1：URL == about:srcdoc → 回落容器文档的文档基 URL；步 3-5：首个
+  // 带 href 的 base 元素对 fallback 解析，解析失败／data:/javascript: 立即回落，
+  // R5270 主站同款）。此前走 _makeDetachedDocument 刀92 getter 直返 doc._zwURL
+  //（'about:srcdoc' 原文）——子文档 `<base>` 元素不可见，base-uri_iframe_sandbox
+  // 双测 assert 落空（test1 期望子 base 解析值、test2 期望容器基 URL）。容器回落
+  // 沿 defaultView.__zwParentWin 链读容器 document.baseURI（主文档 proxy 即
+  // _zwDocBaseURL spec 值；子容器递归即本函数；8 层上限同 __zwContainerDocUrl
+  // 形，链断回落容器 URL helper）。CSP 门：srcdoc 文档继承父政策容器（HTML spec
+  // initialize-a-document），`__zwCspBaseUriCheckPacked` 打包回传（'0\x1fbase-uri
+  // \x1f<policy>\x1f<blockedURI>'，无宿主队列——SPV 在子站派发，不走主文档排水）
+  // 阻断回落 fallback 并向子 win 派发 securitypolicyviolation（blockedURI=解析
+  // 全形，语料 child listener 断言面）。逐元素印记防重报（主站 刀baseuri 同款）。
+  // 网络交付帧为自有政策容器（宿主快照不适用）——本函数仅 srcdoc 判后进入，
+  // 其余子文档维持 刀92 既有面（FIXME: 帧自有政策的 base-uri 执法道未跟踪）。
+  // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#document-base-url
+  globalThis.__zwSrcdocBaseURL = function (doc) {
+    var fallback = '';
+    try {
+      var w = null;
+      try { w = doc.defaultView || globalThis.__zwParentWin || null; } catch (_eSbDv) {}
+      for (var hop = 0; hop < 8 && w; hop++) {
+        var pw = null;
+        try { pw = w.__zwParentWin || null; } catch (_eSbPw) {}
+        if (!pw) break;
+        var cb = '';
+        try { cb = String(pw.document && pw.document.baseURI || ''); } catch (_eSbCb) {}
+        if (cb) { fallback = cb; break; }
+        w = pw;
+      }
+      if (!fallback) {
+        // 容器链不可达（win 未物化/孤立树）——容器 URL 兜底（about:srcdoc 的基
+        // URL 语义仍指容器，非自身 srcdoc URL）。
+        try {
+          fallback = String(typeof __zwContainerDocUrl === 'function' ? __zwContainerDocUrl(doc) : (doc._zwURL || 'about:blank'));
+        } catch (_eSbFb) { fallback = 'about:blank'; }
+      }
+    } catch (_eSbFb2) { fallback = 'about:blank'; }
+    try {
+      if (typeof doc.querySelectorAll !== 'function') return fallback;
+      var bases = doc.querySelectorAll('base');
+      for (var i = 0; i < bases.length; i++) {
+        // spec「first base element in tree order that has an href attribute」
+        //——缺 href 的 base 元素跳过（主站快照臂同判）。
+        var has = false;
+        try { has = typeof bases[i].hasAttribute === 'function' && bases[i].hasAttribute('href'); } catch (_eSb0) {}
+        if (!has) continue;
+        var raw = '';
+        try { raw = bases[i].getAttribute('href'); } catch (_eSb1) { return fallback; }
+        if (typeof __zw_parse_url !== 'function') return fallback;
+        var j = __zw_parse_url(String(raw), fallback);
+        if (!j) return fallback; // frozen base URL 解析失败 → fallback base URL
+        var parsed = JSON.parse(j);
+        var _bHref = parsed && parsed.href ? String(parsed.href) : fallback;
+        // R5270 同款：解析 scheme data/javascript → 立即返 fallback。
+        if (/^(data|javascript):/i.test(_bHref)) return fallback;
+        // CSP 门（srcdoc 继承面）——打包回传阻断派发子站 SPV。
+        // https://www.w3.org/TR/CSP3/#directive-base-uri
+        if (typeof globalThis.__zwCspBaseUriCheckPacked === 'function') {
+          var _bBlocked = false;
+          try { _bBlocked = bases[i].__zwBaseUriCspBlocked === true; } catch (_eSb2) {}
+          if (!_bBlocked) {
+            var _sdPk = '';
+            try { _sdPk = String(globalThis.__zwCspBaseUriCheckPacked(_bHref)); } catch (_eSbPk) { _sdPk = '1'; }
+            if (_sdPk.indexOf('0\x1f') === 0) {
+              try { bases[i].__zwBaseUriCspBlocked = true; } catch (_eSb3) {}
+              _bBlocked = true;
+              _zwDispatchFrameSpvFromPacked(doc.defaultView || null, doc, _sdPk);
+            }
+          }
+          if (_bBlocked) return fallback;
+        }
+        return _bHref;
+      }
+    } catch (_eSbWalk) {}
+    return fallback;
+  };
+
   // js-dom M4 R115：iframe 子文档构建——静态 `<iframe src>` 用例族（Document-createElement /
   // case / createElementNS 等经 `/common/dummy.xml|.xhtml` 取 XML/XHTML 文档）。src 经
   // fetch（testharness runner 的 wpt.test 虚拟根服务 wpt-data 文件）同步?——fetch 是 Promise，
@@ -3440,6 +3518,24 @@
       Object.defineProperty(_zwK138DocLocDesc.set, 'name',
         { value: 'set location', writable: false, enumerable: false, configurable: true });
     } catch (_eDocLocDef) {}
+    // 刀srcdoc：子文档 baseURI srcdoc 面升级——spec 文档基 URL 算法（容器基 URL
+    // 回落 + 自有 base 元素解析 + base-uri 政策门，见 __zwSrcdocBaseURL）。其余
+    // 子文档（about:blank/网络交付）维持 _makeDetachedDocument 刀92 既有读面
+    //（doc._zwURL 直返）零漂移。
+    // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#document-base-url
+    try {
+      Object.defineProperty(doc, 'baseURI', {
+        configurable: true, enumerable: true,
+        get: function () {
+          try {
+            var _sdU = String(doc._zwURL || '');
+            if (_sdU === 'about:srcdoc') return globalThis.__zwSrcdocBaseURL(doc);
+            if (doc._zwURL) return String(doc._zwURL);
+          } catch (_eK92bu3) {}
+          return 'about:blank';
+        },
+      });
+    } catch (_eSdBU) {}
     // R141（js-dom M4）：`<meta charset>` → 文档编码归一化（WPT
     // Document-characterSet-normalization-1/2 654 subtest——iframe 子文档的
     // characterSet/inputEncoding/charset 期望 WHATWG encoding label 表归一化后的

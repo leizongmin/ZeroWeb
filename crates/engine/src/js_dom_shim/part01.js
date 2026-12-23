@@ -7480,6 +7480,42 @@
   // 进单个 Function（共享变量环境：common.js var 与 inline 脚本 eval 同链），形参
   // window/self/parent/top/document/location 绑 iframe win/doc。末尾执行
   // `<body onload=...>` 的处理器名（若 win 上已定义）。
+  // 刀srcdoc（wptfyi-network 51）：子站 SPV 派发 helper——宿主阻断打包回传
+  //（'0\x1f<directive>\x1f<policy>\x1f<blockedURI>'，inline/base-uri 桥同契约）
+  // 解包构建 securitypolicyviolation event（part06 主站派发器同字段面），直派
+  // **帧 win**（win.dispatchEvent 走 win._et_listeners 注册表——子页
+  // window.addEventListener 注册面直达）。spec report-the-violation：violation
+  // document = 违规元素的 node document = srcdoc 子文档——主文档站/父 iframe
+  // 元素 listener 不达（srcdoc-doesnt-bypass 语料期望恰 1 条 log 的承载面）。
+  // setTimeout(0) task FIFO 载体（刀㉖同口径：listener 注册在先段脚本内的语料
+  // 依赖 task 序）。win 缺席/失活静默（失活帧 dispatchEvent self 门自拒）。
+  // https://www.w3.org/TR/CSP3/#report-violation
+  function _zwDispatchFrameSpvFromPacked(win, doc, packed) {
+    try {
+      if (!win || typeof win.dispatchEvent !== 'function') return;
+      var pk = String(packed || '').split('\x1f');
+      var eff = pk[1] || '';
+      if (!eff) return;
+      var duW = '';
+      try { duW = String(doc._zwURL || 'about:srcdoc'); } catch (_eSdDu) {}
+      var ev = _makeEvent('securitypolicyviolation', { bubbles: true, cancelable: false });
+      ev.documentURI = duW;
+      ev.referrer = '';
+      ev.effectiveDirective = eff;
+      ev.violatedDirective = eff;
+      ev.originalPolicy = pk[2] || '';
+      ev.blockedURI = pk[3] || '';
+      ev.sourceFile = duW;
+      ev.sample = '';
+      ev.disposition = 'enforce';
+      ev.statusCode = 200;
+      ev.lineNumber = 0;
+      ev.columnNumber = 0;
+      setTimeout(function () {
+        try { win.dispatchEvent(ev); } catch (_eSdWinV) {}
+      }, 0);
+    } catch (_eSdV) {}
+  }
   function _zwRunIframeScripts(win, doc, body, pageUrl, flags, opts44b) {
     try {
       // 刀㊹b（wptfyi-dom s10k44b）：force 臂——write-into-finished-doc 执行链
@@ -7557,6 +7593,16 @@
     } catch (_eFramePol36) {}
     var parts = [];
     var partSrcs = [];
+    // 刀srcdoc：srcdoc 子文档内联脚本 CSP 继承门——srcdoc 文档继承父政策容器
+    //（HTML spec initialize-a-document），此前子文档内联段合并执行零检查点＝
+    // srcdoc-doesnt-bypass-script-src 的 non-nonce 段逃检执行根因。检查契约与
+    // part06 刀cspmeta 写流门同形（nonce 取元素内容属性、parser_inserted='1'、
+    // creator='0'）；阻断段不并 parts ＋ SPV 派发子 win（_zwDispatchFrameSpvFromPacked）。
+    // 非 srcdoc 子文档（网络交付自有政策容器）不落门（FIXME: 帧响应 CSP 的 script
+    // 执法道未跟踪）。宿主 check_script 无政策时返 None 恒放行（非 CSP 页零路径变化）。
+    // https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialize-a-document
+    var _zwSdCsp36 = doc && String(doc._zwURL || '') === 'about:srcdoc'
+      && typeof globalThis.__zwCspInlineScriptAllowed === 'function';
     // s340（iframe 子文档 credentials 穿面）：每段 script 元素 `crossorigin` 推导
     // 的 credentials mode 槽（'include'=use-credentials / ''=缺省 same-origin），
     // 与 partSrcs 同索引对齐——合并体每段前置复位行 + 注册包装体执行窗恢复读出端
@@ -7609,6 +7655,18 @@
         // testharness 段。
         var inlM = /\bdata-inline\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
         var isrc = inlM ? (inlM[2] != null ? inlM[2] : (inlM[3] != null ? inlM[3] : (inlM[4] || ''))) : '';
+        // 刀srcdoc：inline 桥门（见 _zwSdCsp36）——阻断段不并 parts，SPV 派发子 win。
+        // nonce 提取三引号形同 src 提取（语料 `nonce='abc'` 单引号面）。
+        if (_zwSdCsp36) {
+          var _sdNm = /\bnonce\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
+          var _sdN = _sdNm ? (_sdNm[2] != null ? _sdNm[2] : (_sdNm[3] != null ? _sdNm[3] : (_sdNm[4] || ''))) : '';
+          var _sdV = '1';
+          try { _sdV = String(globalThis.__zwCspInlineScriptAllowed(_sdN, code, '0', '1')); } catch (_eSdCsp) { _sdV = '1'; }
+          if (_sdV.indexOf('0\x1f') === 0) {
+            _zwDispatchFrameSpvFromPacked(win, doc, _sdV);
+            continue;
+          }
+        }
         parts.push(code); partSrcs.push(isrc); partCreds.push(_zwCredFromAttrs206(attrs)); partRaws.push(String(m[0]));
       }
     }
