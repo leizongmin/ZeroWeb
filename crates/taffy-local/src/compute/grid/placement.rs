@@ -85,6 +85,8 @@ pub(super) fn place_grid_items<'a, S, ChildIter>(
     children_iter: impl Fn() -> ChildIter,
     direction: Direction,
     grid_auto_flow: GridAutoFlow,
+    grid_is_lanes: bool,
+    grid_lanes_fit_tolerance_zero: bool,
     align_items: AlignItems,
     justify_items: AlignItems,
     named_line_resolver: &NamedLineResolver<<S as CoreStyle>::CustomIdent>,
@@ -225,6 +227,8 @@ pub(super) fn place_grid_items<'a, S, ChildIter>(
                 grid_position,
                 direction,
                 explicit_col_count,
+                grid_is_lanes,
+                grid_lanes_fit_tolerance_zero,
             );
 
             // Record item
@@ -351,6 +355,8 @@ fn place_indefinitely_positioned_item(
     grid_position: (OriginZeroLine, OriginZeroLine),
     direction: Direction,
     explicit_col_count: u16,
+    grid_is_lanes: bool,
+    grid_lanes_fit_tolerance_zero: bool,
 ) -> (Line<OriginZeroLine>, Line<OriginZeroLine>) {
     let primary_axis = auto_flow.primary_axis();
     let secondary_axis = primary_axis.other_axis();
@@ -364,6 +370,7 @@ fn place_indefinitely_positioned_item(
     let has_definite_primary_axis_position = primary_placement_style.is_definite();
     let primary_axis_grid_start_line = cell_occupancy_matrix.track_counts(primary_axis).implicit_start_line();
     let primary_axis_grid_end_line = cell_occupancy_matrix.track_counts(primary_axis).implicit_end_line();
+    let primary_axis_explicit_track_count = cell_occupancy_matrix.track_counts(primary_axis).explicit;
     let secondary_axis_grid_start_line = cell_occupancy_matrix.track_counts(secondary_axis).implicit_start_line();
     let secondary_axis_grid_end_line = cell_occupancy_matrix.track_counts(secondary_axis).implicit_end_line();
     let primary_start_position =
@@ -424,6 +431,18 @@ fn place_indefinitely_positioned_item(
         // Item does not have any fixed axis, so we search along the primary axis until we hit the end of the already
         // existent tracks, and then we reset the primary axis back to zero and increment the secondary axis index.
         // We continue in this vein until we find a space that the item fits in.
+        //
+        // css-grid-3 (grid-lanes): a `display: grid-lanes` container auto-places items side by side along a single
+        // lane band only while the primary axis has no explicit tracks, so the primary-axis search is not bounded
+        // by the implicit-grid size (no wrapping; WPT grid-lanes/items/row-minimum-size-grid-items-002/003 — the
+        // empty sibling stretches to the shared auto row only if both items stay in one row band). When the
+        // container declares explicit primary-axis tracks the css-grid-1 §8.5 step 4 bound applies unchanged
+        // (items wrap within the explicit track and stretch to it; WPT column-minimum-size-grid-items-002/003).
+        // Plain `display: grid` keeps the bound unconditionally (e.g. a 4x1 plain grid with no explicit tracks
+        // wraps every auto item into a single column, per WPT grid-align-baseline/baseline-alignment pages).
+        // So does a lanes container whose fit-tolerance resolves to the strict zero form
+        // (`fit-tolerance: 0` ⇒ tie threshold 0 ⇒ strict per-track placement, css-grid-3 §4.2;
+        // WPT grid-lanes/track-sizing/auto-repeat/ pages expect one item per track, i.e. the §8.5 wrap).
         loop {
             let primary_span = resolve_indefinite_grid_span(primary_idx, primary_span, primary_axis_is_reversed);
             let secondary_span =
@@ -431,11 +450,14 @@ fn place_indefinitely_positioned_item(
 
             // If the primary index is out of bounds, then increment the secondary index and reset the primary
             // index back to the start of the grid
-            let primary_out_of_bounds = if primary_axis_is_reversed {
-                primary_span.start < primary_axis_grid_start_line
-            } else {
-                primary_span.end > primary_axis_grid_end_line
-            };
+            let primary_out_of_bounds = (!grid_is_lanes
+                || primary_axis_explicit_track_count > 0
+                || grid_lanes_fit_tolerance_zero)
+                && (if primary_axis_is_reversed {
+                    primary_span.start < primary_axis_grid_start_line
+                } else {
+                    primary_span.end > primary_axis_grid_end_line
+                });
             if primary_out_of_bounds {
                 secondary_idx = advance_position(secondary_idx, secondary_axis_is_reversed);
                 primary_idx = primary_start_position;
@@ -545,6 +567,8 @@ mod tests {
                 children_iter,
                 Direction::Ltr,
                 flow,
+                /* grid_is_lanes = */ false,
+                /* grid_lanes_fit_tolerance_zero = */ false,
                 AlignSelf::START,
                 AlignSelf::START,
                 // TODO: actually test named line resolution
