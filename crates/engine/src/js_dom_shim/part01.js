@@ -7219,6 +7219,20 @@
       try {
         if (entry.win && typeof entry.win.dispatchEvent === 'function') {
           entry.win.dispatchEvent(new Event('load'));
+          // 刀xo-pageshow（缺口①）：帧窗 load 后 pageshow 派发——spec 页面装载
+          // 步在 load 事件后向 Window fire pageshow（PageTransitionEvent，
+          // persisted=false；headless 无 bfcache 恢复面）。引擎 pageshow 面此前
+          // 只有顶页 doc listener 首注册懒派发一次（R2931），帧窗零派发＝帧页
+          // body onpageshow handler 永不跑（v10/v11 实锤＝blob/data/srcdoc 案
+          // payload 链断点）。派发走帧窗 win.dispatchEvent——刀xo-dispatch 章窗
+          // 内 handler 以帧文档为 incumbent（帧自身 location 读放行）。
+          // https://html.spec.whatwg.org/multipage/document-lifecycle.html#page-load-processing-steps
+          try {
+            var _psXo = (typeof globalThis.PageTransitionEvent === 'function')
+              ? new globalThis.PageTransitionEvent('pageshow', { persisted: false })
+              : new Event('pageshow');
+            entry.win.dispatchEvent(_psXo);
+          } catch (_ePsXo) {}
         }
       } catch (_eR206l) {}
       _zwFlushIframeSettledCallbacks(entry);
@@ -7554,6 +7568,43 @@
     // sandbox 指令集无 allow-scripts → 子文档脚本禁跑（sandbox-ascii-case-insensitive
     // subtest 2「no scripts should run in the iframe」断言面——child postMessage 不得发生）。
     if (flags && flags.sandboxed && !flags.allowScripts) return;
+    // 刀xo-pageshow（wptfyi-network inheritance 簇 hop2 面缺口②）：帧页 body on*
+    // 内容属性反射——top 页反射走 __zw_begin_script（宿主每脚本执行钩），帧页
+    // 合并体执行不经 begin_script＝帧窗 on* 槽恒空（v11 实锤：body onpageshow
+    // 于 globalThis 与帧 win 双槽皆 null，手动 pageshow 派发无 handler 响应＝
+    // blob payload add_image 永不跑）。此处按 raw body 标签属性直提编译落帧 win
+    // 槽（提取形与 s341 onload 专用道同型；s341 已自处理 load——本反射跳过
+    // load 防双触；onerror 用 OnErrorEventHandler legacy 五参形，k268 同）。
+    // CSP：内容属性 handler 属 script-src-attr 面——__zwCspAttrAllowed 门与
+    // s341 同源（blocked 置 null 不注册；s341 的 SPV 道依赖 DOM 印章，raw 提取
+    // 时点无元素键故省——FIXME: 帧 body attr 阻断 SPV 道未接）。编译错误置
+    // null（k272 语义）。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-content-attributes
+    try {
+      var _zwBmXo = /<body\b([^>]*)>/i.exec(String(body || ''));
+      var _zwBaXo = _zwBmXo ? String(_zwBmXo[1] || '') : '';
+      if (_zwBaXo) {
+        for (var _zwTiXo = 0; _zwTiXo < _BODY_WIN_HANDLER_TYPES.length; _zwTiXo++) {
+          var _zwTtXo = _BODY_WIN_HANDLER_TYPES[_zwTiXo];
+          if (_zwTtXo === 'load') continue; // s341 专用道防双触
+          var _zwAmXo = new RegExp('(^|\\s)on' + _zwTtXo + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))', 'i').exec(_zwBaXo);
+          if (!_zwAmXo) continue;
+          var _zwAvXo = _zwAmXo[2] != null ? _zwAmXo[2] : (_zwAmXo[3] != null ? _zwAmXo[3] : _zwAmXo[4]);
+          if (_zwAvXo == null) continue;
+          var _zwOkXo = (typeof __zwCspAttrAllowed !== 'function') ? '1' : __zwCspAttrAllowed(String(_zwAvXo));
+          if (_zwOkXo !== '1') { try { win['on' + _zwTtXo] = null; } catch (_eXoBl) {} continue; }
+          try {
+            // with(this) 基（s341 同型）：dispatch 点 handler.call(win, event)——
+            // this=帧 win，裸页面声明（payload `function add_image()` 落帧 win，
+            // v12 实锤 cw.add_image=function 而 globalThis undefined）经 with(win)
+            // 解析；document 亦帧文档。全局词法裸编译不可达帧作用域。
+            win['on' + _zwTtXo] = new __zwNativeFunction(
+              _zwTtXo === 'error' ? 'event, source, lineno, colno, error' : 'event',
+              'with(this) { ' + String(_zwAvXo) + ' }');
+          } catch (_eXoCmp) { try { win['on' + _zwTtXo] = null; } catch (_eXoCmp2) {} }
+        }
+      }
+    } catch (_eBodyReflXo) {}
     // 刀rpframe（wptfyi-network DC-2 iframe/srcdoc 源上下文通道）：gen
     // document.py 模板帧自有政策容器落册——meta 交付（%(meta)s 注入）与帧响应
     // Referrer-Policy 头（doc._zwRPHttpRaw）解析出帧政策；帧内 fetch/XHR 的

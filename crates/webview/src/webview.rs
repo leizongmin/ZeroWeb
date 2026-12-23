@@ -5010,6 +5010,42 @@ impl WebView {
                 }
             }),
         );
+        // 刀xo-pageshow（wptfyi-network）：帧自有 meta 政策 img 检查点快照
+        //（`__zwCspImgCheckMeta` 原生回调：第二参＝shim 扫描的现行帧 meta 政策串
+        //（\u{1e} join，同 `__zwCspFrameSrcCheck` 形）→ check_image_with_meta_policies
+        // 并集判，阻止 '1' / 放行 '0'——blob/data/srcdoc 帧 settle 臂专用；
+        // violation 事件面（SPV 派发）不走本回调 FIXME 挂账）。
+        // https://www.w3.org/TR/CSP3/#meta-element
+        let img_meta_csp_ctx = self.config.csp_enforcement.then(|| self.security_context.clone());
+        let img_meta_page_url = std::sync::Arc::clone(&self.page_url_wire);
+        sandbox.register_callback(
+            "__zwCspImgCheckMeta",
+            Box::new(move |args: &[String]| -> String {
+                let Some(ctx) = img_meta_csp_ctx.as_ref() else {
+                    return "0".to_string();
+                };
+                let src = args.first().cloned().unwrap_or_default();
+                if src.is_empty() {
+                    return "0".to_string();
+                }
+                let meta_policies: Vec<String> = args
+                    .get(1)
+                    .map(|packed| {
+                        packed
+                            .split('\u{1e}')
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let page = img_meta_page_url.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let abs = zero_engine::resolve_document_url(&page, &src);
+                match ctx.check_image_with_meta_policies(&abs, &meta_policies) {
+                    Some(_) => "1".to_string(),
+                    None => "0".to_string(),
+                }
+            }),
+        );
         // 刀rpcsp-media：media-src 检查点快照（`__zwCspMediaCheck` 原生回调：resolve
         // abs → check_media → 阻止返 '1\u{1f}dir\u{1f}policy\u{1f}blockedURI'，放行
         // '0'——shim 媒体装载车道即时派 violation + error settle，runner 静态车道同查

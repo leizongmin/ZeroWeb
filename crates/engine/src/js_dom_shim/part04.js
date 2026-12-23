@@ -2160,30 +2160,59 @@
         // 幂等：img 元素盖 `_zwInhImgDone` 印（MEl plain 对象 own 属性承载；
         // appendChild 重复触发/settle 100ms 重跑不重派）。
         // https://html.spec.whatwg.org/multipage/browsers.html#policy-containers
-        globalThis.__zwInhImgSettleDoc = function (doc) {
+        // 刀xo-pageshow：单元素 settle 提取——k120 换树臂/blob 臂 appendChild
+        // 出口对 IMG 插入直判（deep 树 qsa 对动态 createElement+append 的 img
+        // 恒 0——v15 探针实证，doc 级扫描不达）。幂等印同 `_zwInhImgDone`。
+        globalThis.__zwInhImgSettleEl = function (_inhIm, doc) {
           try {
-            if (!doc || typeof doc.querySelectorAll !== 'function') return;
-            var _inhImgs = doc.querySelectorAll('img');
-            for (var _inhIi = 0; _inhImgs && _inhIi < _inhImgs.length; _inhIi++) {
-              var _inhIm = _inhImgs[_inhIi];
-              if (!_inhIm || _inhIm._zwInhImgDone) continue;
-              var _inhRaw = '';
-              try { _inhRaw = String(_inhIm.getAttribute('src') || ''); } catch (_eInhA) {}
-              _inhIm._zwInhImgDone = true;
-              if (!_inhRaw) continue;
-              var _inhAbs = _inhRaw;
-              try { _inhAbs = new globalThis.URL(_inhRaw, doc.baseURI).href; } catch (_eInhU) {}
-              var _inhType = null;
-              if (typeof __zwCspImgCheck === 'function' && __zwCspImgCheck(_inhAbs, '', '') === '1') {
-                _inhType = 'error';
-              } else {
-                var _inhAv = (globalThis._zwAvailableImages || {})[_inhAbs];
-                if (_inhAv) _inhType = 'load';
+            if (!_inhIm || _inhIm.nodeType !== 1
+                || String(_inhIm.tagName || '').toUpperCase() !== 'IMG') return;
+            if (_inhIm._zwInhImgDone) return;
+            var _inhRaw = '';
+            try { _inhRaw = String(_inhIm.getAttribute('src') || ''); } catch (_eInhA) {}
+            // 刀xo-pageshow：JS 属性形兜底——帧内脚本 `img.src = url` 赋值走
+            // own 属性不入 attr 表（blob/data payload add_image 形），attr 读空
+            // 时回落元素 src 属性值。
+            if (!_inhRaw) {
+              try {
+                var _inhSrcP = _inhIm.src;
+                if (typeof _inhSrcP === 'string' && _inhSrcP) _inhRaw = _inhSrcP;
+              } catch (_eInhSp) {}
+            }
+            _inhIm._zwInhImgDone = true;
+            if (!_inhRaw) return;
+            var _inhAbs = _inhRaw;
+            try { _inhAbs = new globalThis.URL(_inhRaw, (doc && doc.baseURI) || globalThis.document.baseURI).href; } catch (_eInhU) {}
+            // 刀xo-pageshow：帧文档自有 meta CSP 政策串扫描（CSP3 §meta-element——
+            // blob/data/srcdoc 帧自携 meta 即该帧生效政策；宿主 enforced_csp 快照
+            // 只持顶页页面对，帧 meta 在外——扫串随 `__zwCspImgCheckMeta` 并集判，
+            // 同 `__zwCspFrameSrcCheck` 契约形）。
+            var _inhMetaPacked = '';
+            try {
+              var _inhMetas = doc.getElementsByTagName('meta');
+              for (var _inhMi = 0; _inhMetas && _inhMi < _inhMetas.length; _inhMi++) {
+                var _inhHe = '';
+                try { _inhHe = String(_inhMetas[_inhMi].getAttribute('http-equiv') || '').toLowerCase(); } catch (_eInhHe) {}
+                if (_inhHe !== 'content-security-policy') continue;
+                var _inhCt = '';
+                try { _inhCt = String(_inhMetas[_inhMi].getAttribute('content') || '').trim(); } catch (_eInhCt) {}
+                if (_inhCt) _inhMetaPacked += (_inhMetaPacked ? '\u001e' : '') + _inhCt;
               }
-              if (!_inhType) continue;
-              var _inhH = '';
-              try { _inhH = String(_inhIm.getAttribute(_inhType === 'error' ? 'onerror' : 'onload') || ''); } catch (_eInhH) {}
-              if (!_inhH) continue;
+            } catch (_eInhMs) {}
+            var _inhType = null;
+            if (_inhMetaPacked && typeof globalThis.__zwCspImgCheckMeta === 'function'
+                && globalThis.__zwCspImgCheckMeta(_inhAbs, _inhMetaPacked) === '1') {
+              _inhType = 'error';
+            } else if (typeof __zwCspImgCheck === 'function' && __zwCspImgCheck(_inhAbs, '', '') === '1') {
+              _inhType = 'error';
+            } else {
+              var _inhAv = (globalThis._zwAvailableImages || {})[_inhAbs];
+              if (_inhAv) _inhType = 'load';
+            }
+            if (!_inhType) return;
+            var _inhH = '';
+            try { _inhH = String(_inhIm.getAttribute(_inhType === 'error' ? 'onerror' : 'onload') || ''); } catch (_eInhH) {}
+            if (_inhH) {
               setTimeout((function (_imInh, _hInh, _tInh) {
                 return function () {
                   try {
@@ -2192,6 +2221,29 @@
                   } catch (_eInhRun) {}
                 };
               })(_inhIm, _inhH, _inhType), 0);
+              return;
+            }
+            // 刀xo-pageshow：JS 属性形 handler（帧内脚本 `img.onload = fn` 函数
+            // 赋值）——无 attr 字符串可编译，函数对象直调（箭头闭包自携帧语境，
+            // this 绑元素对齐 attr 形 with(this) 语义）。
+            try {
+              var _inhFn = _inhIm[_inhType === 'error' ? 'onerror' : 'onload'];
+              if (typeof _inhFn === 'function') {
+                setTimeout((function (_imInh2, _fInh2, _tInh2) {
+                  return function () {
+                    try { _fInh2.call(_imInh2, { type: _tInh2 }); } catch (_eInhRun2) {}
+                  };
+                })(_inhIm, _inhFn, _inhType), 0);
+              }
+            } catch (_eInhFn) {}
+          } catch (_eInhEl) {}
+        };
+        globalThis.__zwInhImgSettleDoc = function (doc) {
+          try {
+            if (!doc || typeof doc.querySelectorAll !== 'function') return;
+            var _inhImgs = doc.querySelectorAll('img');
+            for (var _inhIi = 0; _inhImgs && _inhIi < _inhImgs.length; _inhIi++) {
+              globalThis.__zwInhImgSettleEl(_inhImgs[_inhIi], doc);
             }
           } catch (_eInhSweep) {}
         }

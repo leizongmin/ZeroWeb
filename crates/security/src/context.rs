@@ -255,6 +255,35 @@ impl SecurityContext {
         None
     }
 
+    /// img-src 检查＋运行期 meta 政策并集（刀xo-pageshow，wptfyi-network）——本地
+    /// scheme 帧（blob/data/srcdoc）文档自有 `<meta http-equiv>` 政策（CSP 继承
+    /// 语料 hop2 形：payload 携 meta img-src 'none' 即该帧生效策略）在宿主
+    /// `enforced_csp` 交付快照之外（CSP3 §meta-element：meta 插入即解析生效），
+    /// shim settle 臂扫描现行帧 meta 政策随回调传入，此处逐条 parse 并入并集判
+    ///（任一阻止即阻止；快照政策照判——并集语义同
+    /// [`Self::check_frame_with_meta_policies`]）。
+    /// https://www.w3.org/TR/CSP3/#meta-element
+    pub fn check_image_with_meta_policies(&self, resolved_url: &str, meta_policies: &[String]) -> Option<CspViolation> {
+        if let Some(v) = self.check_image(resolved_url) {
+            return Some(v);
+        }
+        let origin = self.page_origin.as_ref();
+        for raw in meta_policies {
+            if raw.is_empty() {
+                continue;
+            }
+            let policy = ContentSecurityPolicy::parse(raw);
+            if !policy.is_image_allowed(resolved_url, origin) {
+                return Some(CspViolation {
+                    effective_directive: policy.effective_image_directive().to_string(),
+                    blocked_uri: resolved_url.to_string(),
+                    original_policy: raw.clone(),
+                });
+            }
+        }
+        None
+    }
+
     /// base-uri 检查点（刀baseuri）——`<base href>` 文档基 URL 车道。
     ///
     /// 多政策并集语义同 [`Self::check_image`]。`base-uri` 不回退 default-src

@@ -5051,6 +5051,11 @@
           // promise_test 等待期 contentDocument.body.appendChild）在相位①（settle
           // 每 100ms 重跑）窗外，此处按插入事件驱动。全 doc 扫描幂等（`_zwInhImgDone`
           // 印）——div 子树载 img 与帧内脚本直 append img 两形同覆盖。
+          if (c && c.nodeType === 1 && String(c.tagName || '').toUpperCase() === 'IMG'
+              && typeof globalThis.__zwInhImgSettleEl === 'function') {
+            // 刀xo-pageshow：IMG 插入直判（qsa 对动态插入恒漏——v15 实证）
+            globalThis.__zwInhImgSettleEl(c, doc);
+          }
           if (c && c.nodeType === 1 && typeof globalThis.__zwInhImgSettleDoc === 'function') {
             globalThis.__zwInhImgSettleDoc(doc);
           }
@@ -5324,6 +5329,13 @@
                       && typeof _zwRunIframeDynamicScript === 'function') {
                     _zwRunIframeDynamicScript(doc, c);
                   }
+                  // 刀xo-pageshow：换树臂 img settle 重挂（R206b 点②读旧 body
+                  // 视图被本 defineProperty 替换后失效；blob/data 臂 add_image
+                  // 动态 append img 走本出口单元素直判）。
+                  if (c && c.nodeType === 1 && String(c.tagName || '').toUpperCase() === 'IMG'
+                      && typeof globalThis.__zwInhImgSettleEl === 'function') {
+                    globalThis.__zwInhImgSettleEl(c, doc);
+                  }
                 } catch (_eK120ds) {}
                 return _k120r;
               };
@@ -5512,6 +5524,11 @@
                     if (c && c.nodeType === 1 && String(c.tagName || '').toUpperCase() === 'SCRIPT'
                         && typeof _zwRunIframeDynamicScript === 'function') {
                       _zwRunIframeDynamicScript(doc, c);
+                    }
+                    // 刀xo-pageshow：重建臂 img settle 同形重挂（同首建臂）。
+                    if (c && c.nodeType === 1 && String(c.tagName || '').toUpperCase() === 'IMG'
+                        && typeof globalThis.__zwInhImgSettleEl === 'function') {
+                      globalThis.__zwInhImgSettleEl(c, doc);
                     }
                   } catch (_eK120ds2) {}
                   return _k120r2;
