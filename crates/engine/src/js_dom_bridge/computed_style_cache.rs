@@ -1197,8 +1197,11 @@ fn finish_generation_update(
     // 视口与全量路径同源（g49：pending 视图布局 viewport 真值，未接线回落 1280×800）。
     let (vw, vh) = gcs_viewport_dims();
     sys.set_viewport(vw, vh);
+    if sheets_dirty {
+        sys.invalidate_incremental_sheet_cache();
+    }
     if slot.10.is_empty() {
-        sys.compute_styles_incremental(&slot.3, &slot.5, &changed, &mut slot.4);
+        sys.compute_styles_incremental_cached(&slot.3, &slot.5, &changed, &mut slot.4);
     } else {
         // s168：shadow 作用域在场时禁增量——增量通道对 shadow 包含节点走文档表
         //（commit 1 退化门语义），per-scope 表会被文档表污染。shadow 页换代走全量

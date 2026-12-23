@@ -436,6 +436,41 @@ fn parse_positive_finite_html_dimension_attr(value: &str) -> Option<f32> {
     value.trim().parse::<f32>().ok().filter(|n| n.is_finite() && *n >= 1.0)
 }
 
+/// 增量样式通道的样式表派生分析缓存（规则分桶索引、@media 命中表、伪元素/缓存安全
+/// 旗标、`@property`/`@font-feature-values`/`@function` 注册表）。键由调用方管理的
+/// 失效序号 + stylesheets 切片地址/长度 + 上下文版本组成，样式表集合被重建或替换时
+/// 调用方须调用 [`StyleSystem::invalidate_incremental_sheet_cache`]。
+struct IncrementalSheetAnalysis {
+    sheets_ptr: usize,
+    sheets_len: usize,
+    context_version: u64,
+    serial: u64,
+    has_has: bool,
+    rule_index: matcher::StylesheetIndex,
+    registered_properties: HashMap<String, RegisteredProperty>,
+    font_feature_values: FontFeatureValuesRegistry,
+    custom_functions: HashMap<String, FunctionRule>,
+    has_pseudo_rules: bool,
+    has_scroll_button_rules: bool,
+    has_selection_rules: bool,
+    has_first_letter_rules: bool,
+    has_first_line_rules: bool,
+    has_marker_rules: bool,
+    other_pseudo_keys: Vec<Box<str>>,
+    tree_counting_active: bool,
+    random_active: bool,
+    cache_safe: bool,
+}
+
+impl IncrementalSheetAnalysis {
+    fn matches(&self, stylesheets: &[Stylesheet], context_version: u64, serial: u64) -> bool {
+        self.sheets_ptr == stylesheets.as_ptr() as usize
+            && self.sheets_len == stylesheets.len()
+            && self.context_version == context_version
+            && self.serial == serial
+    }
+}
+
 /// 样式系统，负责为文档中的元素计算样式。
 ///
 /// 整合选择器匹配、级联、继承和计算值生成。
@@ -518,6 +553,13 @@ pub struct StyleSystem {
     /// s220：`@property` 注册表代数——每次从样式表重建自增，作 gather 组合缓存
     /// 键的一部分（注册表内容变化后旧组合条目自然失效，容量上界内惰性逐出）。
     registered_properties_gen: u64,
+    /// 增量样式通道的样式表派生分析缓存（见 [`IncrementalSheetAnalysis`]）；仅由
+    /// [`Self::compute_styles_incremental_cached`] 使用，样式表重建时经
+    /// [`Self::invalidate_incremental_sheet_cache`] 作废。保留少量条目（选择器槽与
+    /// handle 视图槽各自样式表集合可交替命中，避免单条目抖动重建）。
+    incremental_sheet_cache: Vec<IncrementalSheetAnalysis>,
+    /// 样式表分析缓存失效序号（每次作废自增，防指针复用假命中）。
+    sheet_cache_serial: u64,
 }
 
 /// 进程级字体相对单位度量映射（CHMETRIC：三通道单一口径的兜底注入点）。
@@ -574,6 +616,8 @@ impl StyleSystem {
             },
             custom_gather_cache: Vec::new(),
             registered_properties_gen: 0,
+            incremental_sheet_cache: Vec::new(),
+            sheet_cache_serial: 0,
         };
         // CHMETRIC：进程级度量兜底注入——独立 StyleSystem 通道（engine gCS
         // `compute_styles_for_doc` 每次 `new()`、pending view 现算布局、全量兜底）
@@ -602,6 +646,15 @@ impl StyleSystem {
     /// 增量入口因 `:has()` 退化为全量的累计次数（DC-2 审计，只增不减）。
     pub fn incremental_has_fallback_count(&self) -> u64 {
         self.incremental_has_fallbacks
+    }
+
+    /// 作废增量样式通道的样式表派生分析缓存。
+    ///
+    /// 调用方在样式表集合被重建/替换后调用（规则索引与 `@media` 命中表不可跨
+    /// 不同样式表集合复用）；失效序号递增，防已释放切片地址被新切片复用时假命中。
+    pub fn invalidate_incremental_sheet_cache(&mut self) {
+        self.incremental_sheet_cache.clear();
+        self.sheet_cache_serial = self.sheet_cache_serial.wrapping_add(1);
     }
 
     /// 设置视口尺寸。
@@ -783,6 +836,7 @@ impl StyleSystem {
         stylesheets: &[Stylesheet],
         shadow_scopes: &[ShadowScopeStylesheets],
     ) -> HashMap<NodeId, ComputedStyle> {
+        self.invalidate_incremental_sheet_cache();
         // t-g2b impl-010：DFS 细分诊断门控初始化+累积器复位（OnceLock 边界快照，
         // learning #9）。
         let dfs_diag = *DFS_DIAG_ON.get_or_init(|| std::env::var("ZW_INNERTEXT_STAGE_MS").is_ok());
@@ -1039,7 +1093,43 @@ impl StyleSystem {
         changed: &[NodeId],
         styles: &mut HashMap<NodeId, ComputedStyle>,
     ) {
-        let has_has = stylesheets.iter().any(|s| stylesheet_has_has_selector(&s.rules));
+        self.invalidate_incremental_sheet_cache();
+        self.compute_styles_incremental_impl(doc, stylesheets, changed, styles, false);
+    }
+
+    /// 同 [`Self::compute_styles_incremental`]，但复用并缓存随样式表集合不变的派生
+    /// 分析（规则分桶索引、`@media` 命中表、伪元素/缓存安全旗标与 at-rule 注册表）。
+    /// 调用方须在样式表集合重建/替换后调用 [`Self::invalidate_incremental_sheet_cache`]，
+    /// 且调用期间保持 slice 内容与地址不变。
+    pub fn compute_styles_incremental_cached(
+        &mut self,
+        doc: &Document,
+        stylesheets: &[Stylesheet],
+        changed: &[NodeId],
+        styles: &mut HashMap<NodeId, ComputedStyle>,
+    ) {
+        self.compute_styles_incremental_impl(doc, stylesheets, changed, styles, true);
+    }
+
+    fn compute_styles_incremental_impl(
+        &mut self,
+        doc: &Document,
+        stylesheets: &[Stylesheet],
+        changed: &[NodeId],
+        styles: &mut HashMap<NodeId, ComputedStyle>,
+        use_cache: bool,
+    ) {
+        let cache_pos = if use_cache {
+            self.incremental_sheet_cache
+                .iter()
+                .position(|c| c.matches(stylesheets, self.context_version, self.sheet_cache_serial))
+        } else {
+            None
+        };
+        let has_has = match cache_pos {
+            Some(pos) => self.incremental_sheet_cache[pos].has_has,
+            None => stylesheets.iter().any(|s| stylesheet_has_has_selector(&s.rules)),
+        };
         if has_has {
             // OPTIMIZATION：零变更代跳过 :has() 全量兜底。changed 空 = 后缀重放
             // 零条目（文档未变），且调用方 finish_generation_update 仅在 sheets
@@ -1092,11 +1182,19 @@ impl StyleSystem {
             *styles = self.compute_styles(doc, stylesheets);
             return;
         }
-        self.registered_properties = build_registered_properties(stylesheets);
-        // s220：注册表重建即换代——gather 组合缓存旧条目按键失配惰性逐出。
-        self.registered_properties_gen = self.registered_properties_gen.wrapping_add(1);
-        self.font_feature_values = collect_font_feature_values(stylesheets);
-        self.custom_functions = collect_custom_functions(stylesheets);
+        let cache_hit = cache_pos.is_some();
+        let mut prepared = if let Some(pos) = cache_pos {
+            self.incremental_sheet_cache.remove(pos)
+        } else {
+            self.build_incremental_sheet_analysis(stylesheets)
+        };
+        self.registered_properties.clone_from(&prepared.registered_properties);
+        if !cache_hit {
+            // s220：注册表换代——gather 组合缓存旧条目按键失配惰性逐出。
+            self.registered_properties_gen = self.registered_properties_gen.wrapping_add(1);
+        }
+        self.font_feature_values.clone_from(&prepared.font_feature_values);
+        self.custom_functions.clone_from(&prepared.custom_functions);
         // k131 Face C：增量路径无 shadow 作用域输入——清空 shadow @function 表
         //（上轮全量遗留的表键为旧代 NodeId，跨代错树查表毒化；文档表链＝
         // Face C 前形态）。
@@ -1104,41 +1202,20 @@ impl StyleSystem {
         // k131：增量路径容器链快照同批清空（同 scope_fn_tables 换代口径）。
         self.container_chain_snapshots = HashMap::new();
         let quirks_mode = doc.quirks_mode();
-        let has_pseudo_rules = stylesheets.iter().any(|s| stylesheet_has_pseudo_rules(&s.rules));
-        let has_scroll_button_rules = stylesheets.iter().any(|s| stylesheet_has_scroll_button_rules(&s.rules));
-        // R5054：`::selection` 规则在页扫描——通用元素 owner 伪样式存储的零成本门禁
-        //（无规则页逐元素伪计算跳过；≡ has_scroll_button_rules S10 同型）。
-        let has_selection_rules = stylesheets.iter().any(|s| stylesheet_has_selection_rules(&s.rules));
-        // P-g2b：first-letter/first-line/marker 门禁（增量链走伪挂载同路径，同款）。
-        let has_first_letter_rules = stylesheets
-            .iter()
-            .any(|s| stylesheet_has_pseudo_element_rules(&s.rules, "first-letter"));
-        let has_first_line_rules = stylesheets
-            .iter()
-            .any(|s| stylesheet_has_pseudo_element_rules(&s.rules, "first-line"));
-        let has_marker_rules = stylesheets
-            .iter()
-            .any(|s| stylesheet_has_pseudo_element_rules(&s.rules, "marker"));
-        // k136：异种伪元素检索键页扫描（S10/R5054 同型；增量路径无 shadow 并集——
-        // 与 has_pseudo_rules 同口径单表）。
-        let mut other_pseudo_keys: Vec<Box<str>> = Vec::new();
-        for s in stylesheets {
-            stylesheet_other_pseudo_keys(&s.rules, &mut other_pseudo_keys);
-        }
-        // g19：树计数规则页禁用 style_cache（同键兄弟序数敏感共享毒化——
-        // compute_styles_with_shadow 全量入口同款；CSS Values 5 §tree-counting）。
-        let tree_counting_active = stylesheets.iter().any(|s| stylesheet_has_tree_counting(&s.rules));
-        // g21：random 求值规则页同禁 style_cache（g19 同型——seed 含元素标识）。
-        let random_active = stylesheets.iter().any(|s| stylesheet_has_random(&s.rules));
-        let cache_safe = !tree_counting_active && !random_active && stylesheet_cache_safe(stylesheets);
+        let has_pseudo_rules = prepared.has_pseudo_rules;
+        let has_scroll_button_rules = prepared.has_scroll_button_rules;
+        let has_selection_rules = prepared.has_selection_rules;
+        let has_first_letter_rules = prepared.has_first_letter_rules;
+        let has_first_line_rules = prepared.has_first_line_rules;
+        let has_marker_rules = prepared.has_marker_rules;
+        let cache_safe = prepared.cache_safe;
         let delay_parent_insert = std::env::var("ZW_STYLE_DELAY_PARENT_INSERT").as_deref() != Ok("0");
         let mut style_cache: std::collections::HashMap<std::rc::Rc<StyleKey>, ComputedStyle> =
             std::collections::HashMap::new();
-        // P124：增量路径同样预计算 @media 命中表。
-        let media_ctx = self.media_ctx_for();
-        let rule_index = matcher::build_stylesheet_index_with_media(stylesheets, media_ctx.as_ref());
         // P-g2b：增量路径同款摘要装填（changed 子树重算同样走祖先链组合器匹配）。
         let _pass_summaries = matcher::install_pass_ancestor_summaries(doc);
+        let rule_index = &prepared.rule_index;
+        let other_pseudo_keys = &prepared.other_pseudo_keys;
         for &nid in changed {
             // 祖先链（父级及以上）单节点重算 → 恢复父 style + custom 继承链。
             let mut chain: Vec<NodeId> = Vec::new();
@@ -1162,7 +1239,7 @@ impl StyleSystem {
                     doc,
                     cid,
                     stylesheets,
-                    &rule_index,
+                    rule_index,
                     parent_style.as_ref(),
                     &parent_custom,
                     quirks_mode,
@@ -1179,7 +1256,7 @@ impl StyleSystem {
                     cid,
                     node_data,
                     stylesheets,
-                    &rule_index,
+                    rule_index,
                     parent_style.as_ref(),
                     &mut s,
                     quirks_mode,
@@ -1189,7 +1266,7 @@ impl StyleSystem {
                     has_first_letter_rules,
                     has_first_line_rules,
                     has_marker_rules,
-                    &other_pseudo_keys,
+                    other_pseudo_keys,
                     // s168：增量路径无 shadow 作用域输入（shadow 封闭/宿主面变更入口
                     // 已退全量，见 :813 与 :732 注释）——伪元素 shadow 段在此不可达。
                     None,
@@ -1225,7 +1302,7 @@ impl StyleSystem {
                 doc,
                 nid,
                 stylesheets,
-                &rule_index,
+                rule_index,
                 parent_style.as_ref(),
                 &parent_custom,
                 styles,
@@ -1236,7 +1313,7 @@ impl StyleSystem {
                 has_first_letter_rules,
                 has_first_line_rules,
                 has_marker_rules,
-                &other_pseudo_keys,
+                other_pseudo_keys,
                 cache_safe,
                 &mut style_cache,
                 delay_parent_insert,
@@ -1248,9 +1325,64 @@ impl StyleSystem {
                 self.container_chain.pop();
             }
         }
+        if use_cache {
+            if self.incremental_sheet_cache.len() >= 2 {
+                self.incremental_sheet_cache.remove(0);
+            }
+            self.incremental_sheet_cache.push(prepared);
+        }
         // K3 探针（T105）：增量出口同 flush——残账不跨调用（退化全量分支已在上游
         // compute_styles 内 flush，此处只覆盖增量子树重算路径）。
         probe::flush(doc, stylesheets);
+    }
+
+    /// 构建增量样式通道的样式表派生分析（规则索引、`@media` 命中表、伪元素/缓存
+    /// 安全旗标与 at-rule 注册表）；由 [`Self::compute_styles_incremental_cached`] 在
+    /// 缓存未命中时调用。
+    fn build_incremental_sheet_analysis(&self, stylesheets: &[Stylesheet]) -> IncrementalSheetAnalysis {
+        let has_has = stylesheets.iter().any(|s| stylesheet_has_has_selector(&s.rules));
+        let mut other_pseudo_keys: Vec<Box<str>> = Vec::new();
+        for s in stylesheets {
+            stylesheet_other_pseudo_keys(&s.rules, &mut other_pseudo_keys);
+        }
+        let has_pseudo_rules = stylesheets.iter().any(|s| stylesheet_has_pseudo_rules(&s.rules));
+        let has_scroll_button_rules = stylesheets.iter().any(|s| stylesheet_has_scroll_button_rules(&s.rules));
+        let has_selection_rules = stylesheets.iter().any(|s| stylesheet_has_selection_rules(&s.rules));
+        let has_first_letter_rules = stylesheets
+            .iter()
+            .any(|s| stylesheet_has_pseudo_element_rules(&s.rules, "first-letter"));
+        let has_first_line_rules = stylesheets
+            .iter()
+            .any(|s| stylesheet_has_pseudo_element_rules(&s.rules, "first-line"));
+        let has_marker_rules = stylesheets
+            .iter()
+            .any(|s| stylesheet_has_pseudo_element_rules(&s.rules, "marker"));
+        let tree_counting_active = stylesheets.iter().any(|s| stylesheet_has_tree_counting(&s.rules));
+        let random_active = stylesheets.iter().any(|s| stylesheet_has_random(&s.rules));
+        let cache_safe = !tree_counting_active && !random_active && stylesheet_cache_safe(stylesheets);
+        let media_ctx = self.media_ctx_for();
+        let rule_index = matcher::build_stylesheet_index_with_media(stylesheets, media_ctx.as_ref());
+        IncrementalSheetAnalysis {
+            sheets_ptr: stylesheets.as_ptr() as usize,
+            sheets_len: stylesheets.len(),
+            context_version: self.context_version,
+            serial: self.sheet_cache_serial,
+            has_has,
+            rule_index,
+            registered_properties: build_registered_properties(stylesheets),
+            font_feature_values: collect_font_feature_values(stylesheets),
+            custom_functions: collect_custom_functions(stylesheets),
+            has_pseudo_rules,
+            has_scroll_button_rules,
+            has_selection_rules,
+            has_first_letter_rules,
+            has_first_line_rules,
+            has_marker_rules,
+            other_pseudo_keys,
+            tree_counting_active,
+            random_active,
+            cache_safe,
+        }
     }
 
     /// s168：节点是否处于 shadow 树内（父链含 ShadowRoot）——增量退化门用。

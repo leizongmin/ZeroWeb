@@ -244,7 +244,7 @@ pub(super) fn compute_styles_for_doc_incremental(
     let (vw, vh) = super::computed_style_cache::gcs_viewport_dims();
     let mut sys = take_persisted_style_system();
     sys.set_viewport(vw, vh);
-    sys.compute_styles_incremental(doc, sheets, changed, styles);
+    sys.compute_styles_incremental_cached(doc, sheets, changed, styles);
     stash_style_system(sys);
 }
 
