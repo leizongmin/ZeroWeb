@@ -26,7 +26,7 @@ pub fn color_value_to_render(color: &ColorValue) -> Color {
 /// `background-color: currentColor` 应取元素 `color`，非黑色）。若元素 color 本身未解析仍为
 /// CurrentColor（`color: currentColor` 罕见，须 cascade 解析继承色），回落黑色（旧行为）。
 ///
-/// `ColorValue::Mix`（color-mix）的两分量 currentColor 也按 `element_color` 递归解析后插值，
+/// `ColorValue::Mix`（color-mix）的各分量 currentColor 也按 `element_color` 递归解析后插值，
 /// 故 `background-color: inherit` 透传的 Mix 在子元素按其自身 color 重解析 currentColor
 ///（driving: color-mix-currentcolor-001）。
 pub fn resolve_color_current(color: &ColorValue, element_color: &ColorValue) -> Color {
@@ -36,46 +36,24 @@ pub fn resolve_color_current(color: &ColorValue, element_color: &ColorValue) -> 
             other => color_value_to_render(other),
         },
         ColorValue::Mix(spec) => {
-            let c1 = resolve_color_current(&spec.c1.color, element_color);
-            let c2 = resolve_color_current(&spec.c2.color, element_color);
+            let colors: Vec<Color> = spec
+                .sides
+                .iter()
+                .map(|s| resolve_color_current(&s.color, element_color))
+                .collect();
+            let pcts: Vec<Option<f64>> = spec.sides.iter().map(|s| s.percentage).collect();
             match spec.space {
-                ColorMixSpace::Srgb => mix_srgb(c1, spec.c1.percentage, c2, spec.c2.percentage),
-                ColorMixSpace::SrgbLinear => mix_cartesian(
-                    c1,
-                    spec.c1.percentage,
-                    c2,
-                    spec.c2.percentage,
-                    srgb_u8_to_srgb_linear,
-                    srgb_linear_to_srgb_u8,
-                ),
-                ColorMixSpace::Lch => mix_lch(c1, spec.c1.percentage, c2, spec.c2.percentage, spec.hue),
-                ColorMixSpace::Lab => mix_cartesian(
-                    c1,
-                    spec.c1.percentage,
-                    c2,
-                    spec.c2.percentage,
-                    srgb_u8_to_lab,
-                    lab_to_srgb_u8,
-                ),
-                ColorMixSpace::OkLab => mix_cartesian(
-                    c1,
-                    spec.c1.percentage,
-                    c2,
-                    spec.c2.percentage,
-                    srgb_u8_to_oklab,
-                    oklab_to_srgb_u8,
-                ),
-                ColorMixSpace::OkLch => mix_oklch(c1, spec.c1.percentage, c2, spec.c2.percentage, spec.hue),
-                ColorMixSpace::Xyz => mix_cartesian(
-                    c1,
-                    spec.c1.percentage,
-                    c2,
-                    spec.c2.percentage,
-                    srgb_u8_to_xyz,
-                    xyz_to_srgb_u8,
-                ),
+                ColorMixSpace::Srgb => mix_srgb(&colors, &pcts),
+                ColorMixSpace::SrgbLinear => {
+                    mix_cartesian(&colors, &pcts, srgb_u8_to_srgb_linear, srgb_linear_to_srgb_u8)
+                }
+                ColorMixSpace::Lch => mix_lch(&colors, &pcts, spec.hue),
+                ColorMixSpace::Lab => mix_cartesian(&colors, &pcts, srgb_u8_to_lab, lab_to_srgb_u8),
+                ColorMixSpace::OkLab => mix_cartesian(&colors, &pcts, srgb_u8_to_oklab, oklab_to_srgb_u8),
+                ColorMixSpace::OkLch => mix_oklch(&colors, &pcts, spec.hue),
+                ColorMixSpace::Xyz => mix_cartesian(&colors, &pcts, srgb_u8_to_xyz, xyz_to_srgb_u8),
                 // R3907：`in hsl` 极坐标插值（H 按 hue method、S/L 线性）。
-                ColorMixSpace::Hsl => mix_hsl(c1, spec.c1.percentage, c2, spec.c2.percentage, spec.hue),
+                ColorMixSpace::Hsl => mix_hsl(&colors, &pcts, spec.hue),
             }
         }
         // RCS 非 identity：先按元素色解析 origin（currentColor → 元素色），再按函数通道语义计算。
@@ -149,12 +127,82 @@ fn contrast_color_of(c: Color) -> Color {
     }
 }
 
-/// `color-mix(in srgb, c1 [p1], c2 [p2])` 的 sRGB 插值（CSS Color 5 §12.2）。
+/// N 参 color-mix 权重准备（css-color-5 §color-mix normalization，2026-12-24 corpus 定谳；
+/// 与 computed-color shim `_zwCCResolveMix` 同规则）。
 ///
-/// sRGB 色彩空间 gamma-encoded 线性插值（premultiplied alpha）。百分比默认：双省略=50/50，
-/// 单省略=100-另一；和≠100 时按比例归一化到 100%，sum<100 则 alpha ×= sum/100。
-fn mix_srgb(c1: Color, p1: Option<f64>, c2: Color, p2: Option<f64>) -> Color {
-    let m = mix_srgb_f64(c1, p1, c2, p2);
+/// 输入各侧百分比（0-100 域，None=省略侧）。返回 `(通道权重 Σ=1, alpha_mult)`：
+/// 两参形保留既有配对语义（单省略=100−对侧、双省略=50/50）；N≥3：显式和 > 100 →
+/// 缺省侧 0（和归一）；0 < 和 ≤ 100 → 缺省侧均摊余量（显式 0% 保 0）；和 = 0
+/// 全缺省 → 等权 1/N；和 = 0 全显式 0% → Chromium 折叠特例（通道权重逐对 50/50
+/// 折叠模拟，alpha 权重保持显式 0）。alpha_mult = (alpha 权重和/100).min(1)。
+/// <https://drafts.csswg.org/css-color-5/#color-mix>
+fn mix_weights(pcts: &[Option<f64>]) -> (Vec<f64>, f64) {
+    let n = pcts.len();
+    let mut alpha_w: Vec<f64> = Vec::with_capacity(n);
+    let mut fold = false;
+    if n == 2 {
+        match (pcts[0], pcts[1]) {
+            (Some(a), Some(b)) => {
+                alpha_w.push(a);
+                alpha_w.push(b);
+            }
+            (Some(a), None) => {
+                alpha_w.push(a);
+                alpha_w.push(100.0 - a);
+            }
+            (None, Some(b)) => {
+                alpha_w.push(100.0 - b);
+                alpha_w.push(b);
+            }
+            (None, None) => {
+                alpha_w.push(50.0);
+                alpha_w.push(50.0);
+            }
+        }
+    } else {
+        let s_sum: f64 = pcts.iter().flatten().sum();
+        let miss_cnt = pcts.iter().filter(|p| p.is_none()).count();
+        if s_sum > 100.0 || (miss_cnt == 0 && s_sum > 0.0) {
+            alpha_w.extend(pcts.iter().map(|p| p.unwrap_or(0.0)));
+        } else if miss_cnt > 0 {
+            // 0 < 和 ≤ 100（含和 = 0 全缺省）：缺省侧均摊余量。
+            let share = (100.0 - s_sum) / miss_cnt as f64;
+            alpha_w.extend(pcts.iter().map(|p| p.unwrap_or(share)));
+        } else {
+            fold = true;
+        }
+    }
+    let aw_sum: f64 = alpha_w.iter().sum();
+    let alpha_mult = (aw_sum / 100.0).min(1.0);
+    let ch_w = if fold {
+        // 折叠特例通道权重：[0.5, 0.5] 起，每加一侧既有减半 + push 0.5
+        //（3 色 → 1/4·1/4·1/2；n=1 单侧 0% → 全权重、alpha_mult=0）。
+        if n == 1 {
+            vec![1.0]
+        } else {
+            let mut w = vec![0.5, 0.5];
+            for _ in 2..n {
+                for x in w.iter_mut() {
+                    *x *= 0.5;
+                }
+                w.push(0.5);
+            }
+            w
+        }
+    } else if aw_sum > 0.0 {
+        alpha_w.iter().map(|w| w / aw_sum).collect()
+    } else {
+        vec![1.0 / n as f64; n]
+    };
+    (ch_w, alpha_mult)
+}
+
+/// `color-mix(in srgb, …)` 的 sRGB 插值（CSS Color 5 §12.2）。
+///
+/// sRGB 色彩空间 gamma-encoded 线性插值（premultiplied alpha），权重归一与折叠特例见
+/// [`mix_weights`]。
+fn mix_srgb(colors: &[Color], pcts: &[Option<f64>]) -> Color {
+    let m = mix_srgb_f64(colors, pcts);
     Color::rgba(
         m[0].round().clamp(0.0, 255.0) as u8,
         m[1].round().clamp(0.0, 255.0) as u8,
@@ -164,132 +212,106 @@ fn mix_srgb(c1: Color, p1: Option<f64>, c2: Color, p2: Option<f64>) -> Color {
 }
 
 /// sRGB 混合 f64 核（0-255 RGB + 0-1 alpha 域，不量化）：computed 串化
-/// color(srgb f64) 保真消费（computed_style [`color_computed_to_css`] 刀 B）；
-/// [`mix_srgb`] 在其上量化 u8。百分比归一/premultiplied 插值（CSS Color §12.2）
+/// color(srgb f64) 保真消费（computed_style [`color_computed_to_css`]）；
+/// [`mix_srgb`] 在其上量化 u8。权重归一/premultiplied 插值（CSS Color §12.2）
 /// 与量化版同式。
-pub(crate) fn mix_srgb_f64(c1: Color, p1: Option<f64>, c2: Color, p2: Option<f64>) -> [f64; 4] {
-    let (p1, p2) = match (p1, p2) {
-        (Some(a), Some(b)) => (a, b),
-        (Some(a), None) => (a, 100.0 - a),
-        (None, Some(b)) => (100.0 - b, b),
-        (None, None) => (50.0, 50.0),
-    };
-    let sum = p1 + p2;
-    if sum <= 0.0 {
-        return [0.0, 0.0, 0.0, 0.0]; // 两端 0% → 全透明
+pub(crate) fn mix_srgb_f64(colors: &[Color], pcts: &[Option<f64>]) -> [f64; 4] {
+    let (ch_w, alpha_mult) = mix_weights(pcts);
+    let mut pr = 0.0;
+    let mut pg = 0.0;
+    let mut pb = 0.0;
+    let mut pa = 0.0;
+    for (c, w) in colors.iter().zip(ch_w.iter()) {
+        let a = f64::from(c.a) / 255.0;
+        pr += f64::from(c.r) * a * w;
+        pg += f64::from(c.g) * a * w;
+        pb += f64::from(c.b) * a * w;
+        pa += a * w;
     }
-    let alpha_mult = (sum / 100.0).min(1.0);
-    let w1 = p1 / sum;
-    let w2 = p2 / sum;
-    let a1 = c1.a as f64 / 255.0;
-    let a2 = c2.a as f64 / 255.0;
-    let pr = c1.r as f64 * a1 * w1 + c2.r as f64 * a2 * w2;
-    let pg = c1.g as f64 * a1 * w1 + c2.g as f64 * a2 * w2;
-    let pb = c1.b as f64 * a1 * w1 + c2.b as f64 * a2 * w2;
-    let pa = a1 * w1 + a2 * w2;
     let final_a = (pa * alpha_mult).clamp(0.0, 1.0);
-    if final_a <= 0.0 || pa <= 0.0 {
-        return [0.0, 0.0, 0.0, 0.0];
+    if pa <= 0.0 {
+        return [0.0, 0.0, 0.0, final_a]; // 全透明侧：通道无意义
     }
-    [pr / pa, pg / pa, pb / pa, final_a] // un-premultiply（0-255 域）
+    [pr / pa, pg / pa, pb / pa, final_a] // un-premultiply（0-255 域；折叠特例 a=0 通道保真）
 }
 
-/// `color-mix(in lch [<method> hue], c1 [p1], c2 [p2])` 的 LCH 极坐标插值（CSS Color 4）。
+/// `color-mix(in lch [<method> hue], …)` 的 LCH 极坐标插值（CSS Color 4）。
 ///
-/// 两色转 CIE LCH-D50，L/C 线性插值、h 色相按 method 插值（默认短弧），再回转 sRGB。
-/// 百分比归一化同 srgb；alpha 独立线性插值。driving: css-color color-mix-percents-01/02。
-fn mix_lch(c1: Color, p1: Option<f64>, c2: Color, p2: Option<f64>, hue: ColorHueMethod) -> Color {
-    let (p1, p2) = match (p1, p2) {
-        (Some(a), Some(b)) => (a, b),
-        (Some(a), None) => (a, 100.0 - a),
-        (None, Some(b)) => (100.0 - b, b),
-        (None, None) => (50.0, 50.0),
-    };
-    let sum = p1 + p2;
-    if sum <= 0.0 {
-        return Color::rgba(0, 0, 0, 0);
+/// 各侧转 CIE LCH-D50，L/C 按 N 参通道权重线性、h 色相按 method 顺序折返插值
+///（复用 gradient 的 `interp_hue`，R2381），再回转 sRGB；alpha 独立加权。
+/// driving: css-color color-mix-percents-01/02。
+fn mix_lch(colors: &[Color], pcts: &[Option<f64>], hue: ColorHueMethod) -> Color {
+    let (ch_w, alpha_mult) = mix_weights(pcts);
+    let mut l = 0.0;
+    let mut ch = 0.0;
+    let mut h_acc: Option<f64> = None;
+    let mut w_acc = 0.0;
+    let mut pa = 0.0;
+    for (c, w) in colors.iter().zip(ch_w.iter()) {
+        let (l_i, c_i, h_i) = srgb_u8_to_lch(c.r, c.g, c.b);
+        l += l_i * w;
+        ch += c_i * w;
+        // 色相顺序折返插值（css-color-4/5 N 参形；两参形 t = 对侧权重，同既有语义）。
+        h_acc = Some(match h_acc {
+            None => h_i,
+            Some(ha) => interp_hue(ha, h_i, w / (w_acc + w), map_hue_method(hue)),
+        });
+        w_acc += w;
+        pa += f64::from(c.a) / 255.0 * w;
     }
-    let alpha_mult = (sum / 100.0).min(1.0);
-    let w2 = p2 / sum; // w1 = 1 - w2
-    let (l1, ch1, h1) = srgb_u8_to_lch(c1.r, c1.g, c1.b);
-    let (l2, ch2, h2) = srgb_u8_to_lch(c2.r, c2.g, c2.b);
-    let l = l1 + (l2 - l1) * w2;
-    let c = ch1 + (ch2 - ch1) * w2;
-    // 色相按 method 插值（复用 gradient 的 interp_hue，R2381）。
-    let h = interp_hue(h1, h2, w2, map_hue_method(hue));
-    let (r, g, b) = lch_to_srgb_u8(l, c, h);
-    // alpha 独立线性插值（premultiplied 权重同 srgb；不透明时 alpha_mult=1）。
-    let a1 = c1.a as f64 / 255.0;
-    let a2 = c2.a as f64 / 255.0;
-    let pa = a1 * (1.0 - w2) + a2 * w2;
+    let (r, g, b) = lch_to_srgb_u8(l, ch, h_acc.unwrap_or(0.0));
     let final_a = (pa * alpha_mult).clamp(0.0, 1.0);
     Color::rgba(r, g, b, (final_a * 255.0).round().clamp(0.0, 255.0) as u8)
 }
 
-/// 笛卡尔色彩空间（`in lab` / `in oklab`）color-mix 插值（R2376，CSS Color 4 §12）。
+/// 笛卡尔色彩空间（`in lab` / `in oklab` / `in srgb-linear` / `in xyz`）color-mix 插值
+///（R2376，CSS Color 4 §12）。
 ///
-/// L/a/b 三通道独立线性插值，回转 sRGB；百分比归一化 + alpha 独立线性插值（同 mix_lch
-/// 极坐标版）。`to_space`/`from_space` 注入转换闭包，lab/oklab 共用本函数体。
+/// 三通道按 N 参通道权重独立线性插值，回转 sRGB；alpha 独立加权（同极坐标版）。
+/// `to_space`/`from_space` 注入转换闭包，lab/oklab/xyz/srgb-linear 共用本函数体。
 fn mix_cartesian(
-    c1: Color,
-    p1: Option<f64>,
-    c2: Color,
-    p2: Option<f64>,
+    colors: &[Color],
+    pcts: &[Option<f64>],
     to_space: impl Fn(u8, u8, u8) -> (f64, f64, f64),
     from_space: impl Fn(f64, f64, f64) -> (u8, u8, u8),
 ) -> Color {
-    let (p1, p2) = match (p1, p2) {
-        (Some(a), Some(b)) => (a, b),
-        (Some(a), None) => (a, 100.0 - a),
-        (None, Some(b)) => (100.0 - b, b),
-        (None, None) => (50.0, 50.0),
-    };
-    let sum = p1 + p2;
-    if sum <= 0.0 {
-        return Color::rgba(0, 0, 0, 0);
+    let (ch_w, alpha_mult) = mix_weights(pcts);
+    let mut acc = [0.0f64; 3];
+    let mut pa = 0.0;
+    for (c, w) in colors.iter().zip(ch_w.iter()) {
+        let (a, b, c3) = to_space(c.r, c.g, c.b);
+        acc[0] += a * w;
+        acc[1] += b * w;
+        acc[2] += c3 * w;
+        pa += f64::from(c.a) / 255.0 * w;
     }
-    let alpha_mult = (sum / 100.0).min(1.0);
-    let w2 = p2 / sum; // w1 = 1 - w2
-    let (l1, a1, b1) = to_space(c1.r, c1.g, c1.b);
-    let (l2, a2, b2) = to_space(c2.r, c2.g, c2.b);
-    let l = l1 + (l2 - l1) * w2;
-    let a = a1 + (a2 - a1) * w2;
-    let b = b1 + (b2 - b1) * w2;
-    let (r, g, b) = from_space(l, a, b);
-    // alpha 独立线性插值（premultiplied 权重同 srgb；不透明时 alpha_mult=1）。
-    let a1 = c1.a as f64 / 255.0;
-    let a2 = c2.a as f64 / 255.0;
-    let pa = a1 * (1.0 - w2) + a2 * w2;
+    let (r, g, b) = from_space(acc[0], acc[1], acc[2]);
     let final_a = (pa * alpha_mult).clamp(0.0, 1.0);
     Color::rgba(r, g, b, (final_a * 255.0).round().clamp(0.0, 255.0) as u8)
 }
 
-/// `color-mix(in oklch [<method> hue], c1 [p1], c2 [p2])` 的 OKLCH 极坐标插值（CSS Color 4 §12）。
+/// `color-mix(in oklch [<method> hue], …)` 的 OKLCH 极坐标插值（CSS Color 4 §12）。
 ///
-/// 与 `mix_lch` 同构（L/C 线性、h 色相按 method 插值），仅换用 OKLab 系转换。
-fn mix_oklch(c1: Color, p1: Option<f64>, c2: Color, p2: Option<f64>, hue: ColorHueMethod) -> Color {
-    let (p1, p2) = match (p1, p2) {
-        (Some(a), Some(b)) => (a, b),
-        (Some(a), None) => (a, 100.0 - a),
-        (None, Some(b)) => (100.0 - b, b),
-        (None, None) => (50.0, 50.0),
-    };
-    let sum = p1 + p2;
-    if sum <= 0.0 {
-        return Color::rgba(0, 0, 0, 0);
+/// 与 `mix_lch` 同构（L/C 线性、h 色相顺序折返插值），仅换用 OKLab 系转换。
+fn mix_oklch(colors: &[Color], pcts: &[Option<f64>], hue: ColorHueMethod) -> Color {
+    let (ch_w, alpha_mult) = mix_weights(pcts);
+    let mut l = 0.0;
+    let mut ch = 0.0;
+    let mut h_acc: Option<f64> = None;
+    let mut w_acc = 0.0;
+    let mut pa = 0.0;
+    for (c, w) in colors.iter().zip(ch_w.iter()) {
+        let (l_i, c_i, h_i) = srgb_u8_to_oklch(c.r, c.g, c.b);
+        l += l_i * w;
+        ch += c_i * w;
+        h_acc = Some(match h_acc {
+            None => h_i,
+            Some(ha) => interp_hue(ha, h_i, w / (w_acc + w), map_hue_method(hue)),
+        });
+        w_acc += w;
+        pa += f64::from(c.a) / 255.0 * w;
     }
-    let alpha_mult = (sum / 100.0).min(1.0);
-    let w2 = p2 / sum; // w1 = 1 - w2
-    let (l1, ch1, h1) = srgb_u8_to_oklch(c1.r, c1.g, c1.b);
-    let (l2, ch2, h2) = srgb_u8_to_oklch(c2.r, c2.g, c2.b);
-    let l = l1 + (l2 - l1) * w2;
-    let c = ch1 + (ch2 - ch1) * w2;
-    // 色相按 method 插值（复用 gradient 的 interp_hue，R2381）。
-    let h = interp_hue(h1, h2, w2, map_hue_method(hue));
-    let (r, g, b) = oklch_to_srgb_u8(l, c, h);
-    let a1 = c1.a as f64 / 255.0;
-    let a2 = c2.a as f64 / 255.0;
-    let pa = a1 * (1.0 - w2) + a2 * w2;
+    let (r, g, b) = oklch_to_srgb_u8(l, ch, h_acc.unwrap_or(0.0));
     let final_a = (pa * alpha_mult).clamp(0.0, 1.0);
     Color::rgba(r, g, b, (final_a * 255.0).round().clamp(0.0, 255.0) as u8)
 }
@@ -305,33 +327,30 @@ fn map_hue_method(h: ColorHueMethod) -> HueMethod {
     }
 }
 
-/// `color-mix(in hsl, c1 [p1], c2 [p2])` 的 HSL 极坐标插值（CSS Color 4 §12.4，R3907）。
+/// `color-mix(in hsl, …)` 的 HSL 极坐标插值（CSS Color 4 §12.4，R3907）。
 ///
-/// H 按 hue method 短弧插值（`interp_hue`）、S/L 线性；alpha 独立线性插值 + 百分比
-/// 归一化（sum<100 时 alpha ×= sum/100），语义与 mix_lch/mix_oklch 一致。gamma-encoded
-/// HSL 分量直接插值（premultiplied 权重同 srgb）。
-fn mix_hsl(c1: Color, p1: Option<f64>, c2: Color, p2: Option<f64>, hue: ColorHueMethod) -> Color {
-    let (p1, p2) = match (p1, p2) {
-        (Some(a), Some(b)) => (a, b),
-        (Some(a), None) => (a, 100.0 - a),
-        (None, Some(b)) => (100.0 - b, b),
-        (None, None) => (50.0, 50.0),
-    };
-    let sum = p1 + p2;
-    if sum <= 0.0 {
-        return Color::rgba(0, 0, 0, 0);
+/// H 按 hue method 顺序折返插值（`interp_hue`）、S/L 按 N 参通道权重线性；alpha 独立加权，
+/// 语义与 mix_lch/mix_oklch 一致。gamma-encoded HSL 分量直接插值（premultiplied 权重同
+/// srgb）。
+fn mix_hsl(colors: &[Color], pcts: &[Option<f64>], hue: ColorHueMethod) -> Color {
+    let (ch_w, alpha_mult) = mix_weights(pcts);
+    let mut h_acc: Option<f64> = None;
+    let mut s = 0.0;
+    let mut l = 0.0;
+    let mut w_acc = 0.0;
+    let mut pa = 0.0;
+    for (c, w) in colors.iter().zip(ch_w.iter()) {
+        let (h_i, s_i, l_i) = rgba_to_hsl(c.r, c.g, c.b);
+        h_acc = Some(match h_acc {
+            None => h_i,
+            Some(ha) => interp_hue(ha, h_i, w / (w_acc + w), map_hue_method(hue)),
+        });
+        s += s_i * w;
+        l += l_i * w;
+        w_acc += w;
+        pa += f64::from(c.a) / 255.0 * w;
     }
-    let alpha_mult = (sum / 100.0).min(1.0);
-    let w2 = p2 / sum;
-    let (h1, s1, l1) = rgba_to_hsl(c1.r, c1.g, c1.b);
-    let (h2, s2, l2) = rgba_to_hsl(c2.r, c2.g, c2.b);
-    let h = interp_hue(h1, h2, w2, map_hue_method(hue));
-    let s = s1 + (s2 - s1) * w2;
-    let l = l1 + (l2 - l1) * w2;
-    let rgb = hsla_to_rgba(h, s, l, 1.0);
-    let a1 = c1.a as f64 / 255.0;
-    let a2 = c2.a as f64 / 255.0;
-    let pa = a1 * (1.0 - w2) + a2 * w2;
+    let rgb = hsla_to_rgba(h_acc.unwrap_or(0.0), s, l, 1.0);
     let final_a = (pa * alpha_mult).clamp(0.0, 1.0);
     Color::rgba(rgb.r, rgb.g, rgb.b, (final_a * 255.0).round().clamp(0.0, 255.0) as u8)
 }
@@ -735,14 +754,16 @@ fn test_resolve_color_mix() {
     use zero_css_parser::values::{ColorHueMethod, ColorMixComponent, ColorMixSpace, ColorMixSpec};
     // mix(green 50%, green) = green（001 场景：currentColor 在子元素按 green 解析）
     let both_green = ColorValue::Mix(Box::new(ColorMixSpec {
-        c1: ColorMixComponent {
-            color: ColorValue::Rgba(0, 128, 0, 255),
-            percentage: Some(50.0),
-        },
-        c2: ColorMixComponent {
-            color: ColorValue::CurrentColor,
-            percentage: None,
-        },
+        sides: vec![
+            ColorMixComponent {
+                color: ColorValue::Rgba(0, 128, 0, 255),
+                percentage: Some(50.0),
+            },
+            ColorMixComponent {
+                color: ColorValue::CurrentColor,
+                percentage: None,
+            },
+        ],
         space: ColorMixSpace::Srgb,
         hue: ColorHueMethod::Shorter,
     }));
@@ -756,14 +777,16 @@ fn test_resolve_color_mix() {
 
     // mix(red 50%, green) = rgb(128, 64, 0)
     let mix_rg = ColorValue::Mix(Box::new(ColorMixSpec {
-        c1: ColorMixComponent {
-            color: ColorValue::Rgba(255, 0, 0, 255),
-            percentage: Some(50.0),
-        },
-        c2: ColorMixComponent {
-            color: ColorValue::Rgba(0, 128, 0, 255),
-            percentage: Some(50.0),
-        },
+        sides: vec![
+            ColorMixComponent {
+                color: ColorValue::Rgba(255, 0, 0, 255),
+                percentage: Some(50.0),
+            },
+            ColorMixComponent {
+                color: ColorValue::Rgba(0, 128, 0, 255),
+                percentage: Some(50.0),
+            },
+        ],
         space: ColorMixSpace::Srgb,
         hue: ColorHueMethod::Shorter,
     }));
@@ -781,14 +804,16 @@ fn test_resolve_color_mix_lab_oklab_oklch() {
     // red 50% ↔ blue 50% → 介于两端、非黑、非红、非蓝
     let mk = |space| {
         ColorValue::Mix(Box::new(ColorMixSpec {
-            c1: ColorMixComponent {
-                color: ColorValue::Rgba(255, 0, 0, 255),
-                percentage: Some(50.0),
-            },
-            c2: ColorMixComponent {
-                color: ColorValue::Rgba(0, 0, 255, 255),
-                percentage: Some(50.0),
-            },
+            sides: vec![
+                ColorMixComponent {
+                    color: ColorValue::Rgba(255, 0, 0, 255),
+                    percentage: Some(50.0),
+                },
+                ColorMixComponent {
+                    color: ColorValue::Rgba(0, 0, 255, 255),
+                    percentage: Some(50.0),
+                },
+            ],
             space,
             hue: ColorHueMethod::Shorter,
         }))
@@ -808,14 +833,16 @@ fn test_resolve_color_mix_lab_oklab_oklch() {
     // 同色 mix = 该色（identity，四空间均成立）
     let mk_same = |space| {
         ColorValue::Mix(Box::new(ColorMixSpec {
-            c1: ColorMixComponent {
-                color: ColorValue::Rgba(0, 128, 0, 255),
-                percentage: Some(50.0),
-            },
-            c2: ColorMixComponent {
-                color: ColorValue::Rgba(0, 128, 0, 255),
-                percentage: Some(50.0),
-            },
+            sides: vec![
+                ColorMixComponent {
+                    color: ColorValue::Rgba(0, 128, 0, 255),
+                    percentage: Some(50.0),
+                },
+                ColorMixComponent {
+                    color: ColorValue::Rgba(0, 128, 0, 255),
+                    percentage: Some(50.0),
+                },
+            ],
             space,
             hue: ColorHueMethod::Shorter,
         }))
@@ -1040,7 +1067,7 @@ fn test_mix_lch_purple_plum() {
     let purple = Color::rgb(128, 0, 128);
     let plum = Color::rgb(221, 160, 221);
     // 50%/50%（双省略也归一为 50/50）
-    let r = mix_lch(purple, Some(50.0), plum, Some(50.0), ColorHueMethod::Shorter);
+    let r = mix_lch(&[purple, plum], &[Some(50.0), Some(50.0)], ColorHueMethod::Shorter);
     // WPT ref：≈ (175, 92, 174)。矩阵精度容差 ±4/通道。
     assert!(
         (r.r as i32 - 175).abs() <= 4 && (r.g as i32 - 92).abs() <= 4 && (r.b as i32 - 174).abs() <= 4,
@@ -1050,13 +1077,13 @@ fn test_mix_lch_purple_plum() {
         r.b
     );
     // 百分比省略归一化（purple, plum → 50/50）应等价
-    let r2 = mix_lch(purple, None, plum, None, ColorHueMethod::Shorter);
+    let r2 = mix_lch(&[purple, plum], &[None, None], ColorHueMethod::Shorter);
     assert_eq!((r2.r, r2.g, r2.b), (r.r, r.g, r.b), "省略百分比应等价 50/50");
     assert_eq!(r.a, 255, "两端不透明 → alpha 255");
     // 色相短弧：red↔yellow（0°↔60°）应走短弧 30°→橙色，非长弧走 210°
     let red = Color::rgb(255, 0, 0);
     let yellow = Color::rgb(255, 255, 0);
-    let ry = mix_lch(red, Some(50.0), yellow, Some(50.0), ColorHueMethod::Shorter);
+    let ry = mix_lch(&[red, yellow], &[Some(50.0), Some(50.0)], ColorHueMethod::Shorter);
     assert!(
         (ry.r as i32 - 255).abs() <= 5 && ry.g > 80,
         "red↔yellow 短弧→橙色，实际 ({},{},{})",
@@ -1073,8 +1100,8 @@ fn test_mix_lch_hue_method_longer_vs_shorter() {
     use zero_css_parser::values::ColorHueMethod;
     let red = Color::rgb(255, 0, 0);
     let lime = Color::rgb(0, 255, 0);
-    let shorter = mix_lch(red, Some(50.0), lime, Some(50.0), ColorHueMethod::Shorter);
-    let longer = mix_lch(red, Some(50.0), lime, Some(50.0), ColorHueMethod::Longer);
+    let shorter = mix_lch(&[red, lime], &[Some(50.0), Some(50.0)], ColorHueMethod::Shorter);
+    let longer = mix_lch(&[red, lime], &[Some(50.0), Some(50.0)], ColorHueMethod::Longer);
     // 短弧 red↔lime 中点偏黄/橙（r、g 都高）；长弧绕远路经洋红/蓝（b 明显高于短弧）。
     assert_ne!(
         (shorter.r, shorter.g, shorter.b),

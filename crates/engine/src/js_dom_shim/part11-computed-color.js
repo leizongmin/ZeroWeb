@@ -1707,21 +1707,44 @@
       rr.push(rz);
       ms.push(_zwCCMixSide(rz, ast.space));
     }
-    // 权重：两参形缺省侧 = 100% − 对侧；N 参形缺省等权 1；显式和 ≠ 1 →
-    // 通道插值前归一（css-color-5 § color-mix normalization）；和 0 → 等分。
+    // 权重：两参形缺省侧 = 100% − 对侧；N(≥3) 参形（css-color-5 § color-mix
+    // normalization，2026-12-24 corpus 定谳）：显式和 > 1 → 缺省侧 0（和归一，
+    // 'red 60%, green, blue 50%' → 60/110·0/50/110）；0 < 和 ≤ 1 → 缺省侧均摊
+    // 余量、显式 0% 保 0（'red 0%, green 0%, blue 50%' → 0/0/0.5）；和 = 0
+    // 全缺省 → 等权 1/N（'red, green, blue, white'）；和 = 0 全显式 0% →
+    // Chromium 折叠特例：通道权重按逐对 50/50 折叠模拟（3 色 → 1/4·1/4·1/2），
+    // alpha 权重保持显式 0（wts 不动，仅覆盖 was）。
+    // <https://drafts.csswg.org/css-color-5/#color-mix>
     var wts = [];
     for (i = 0; i < n; i++) wts.push(ast.sides[i].w);
+    var foldMix = false;
     if (n === 2) {
       if (wts[0] == null && wts[1] == null) { wts[0] = 0.5; wts[1] = 0.5; }
       else if (wts[0] == null) wts[0] = 1 - wts[1];
       else if (wts[1] == null) wts[1] = 1 - wts[0];
     } else {
-      for (i = 0; i < n; i++) if (wts[i] == null) wts[i] = 1;
+      var sSum = 0, missCnt = 0;
+      for (i = 0; i < n; i++) { if (wts[i] == null) missCnt++; else sSum += wts[i]; }
+      if (sSum > 1) {
+        for (i = 0; i < n; i++) if (wts[i] == null) wts[i] = 0;
+      } else if (missCnt > 0) {
+        var share = (1 - sSum) / missCnt;
+        for (i = 0; i < n; i++) if (wts[i] == null) wts[i] = share;
+      } else if (sSum === 0) {
+        foldMix = true;
+      }
     }
     var W = 0;
     for (i = 0; i < n; i++) W += wts[i];
     var was = [];
     for (i = 0; i < n; i++) was.push(W > 0 ? wts[i] / W : 1 / n);
+    if (foldMix) {
+      was = [0.5, 0.5];
+      for (i = 2; i < n; i++) {
+        for (var kf = 0; kf < i; kf++) was[kf] *= 0.5;
+        was.push(0.5);
+      }
+    }
     // alpha none 环形取后继首个非 none 侧（css-color-5 carry-over）；
     // 全 none → 结果 alpha none。
     var avs = [];
@@ -3186,12 +3209,16 @@
       for (var ui = 0; ui < sides.length; ui++) allParts.push(colTxt(sides[ui]));
       body = allParts.join(', ');
     } else {
-      // 部分未指定 → 未指定侧均分剩余（'red 50%, green, blue'→25%/25% 锚）。
+      // 部分未指定（css-color-5 §color-mix normalization，2026-12-24 corpus
+      // 定谳，与 _zwCCResolveMix 同规则）：显式和 > 1 → 缺省侧 0%（'red 60%,
+      // green, blue 50%' → 60/0/50/110 归一锚）；和 ≤ 1 → 未指定侧均分剩余
+      //（'red 50%, green, blue'→25%/25% 锚）。旧无门控 fill 在和 > 1 时产出
+      // 负 %（'green -10%'）→ 写面回读拒、host 计算面负权重错值。
       // 全体权重序列（补全后）= 均匀缺省（各 1/n）→ 全省略（重建一致——
       // 'red 50%, blue' 双省、'red 100%' 单参省、'red, green, blue' 全省锚）；
       // 否则显式侧逐侧保留输出（'70% red, 50% blue' 全保留、'red 0%' 单参
       // 保留、'red 75%, blue 75%' 双保留锚）。
-      var wmiss = nMissing > 0 ? (1 - wsum) / nMissing : 0;
+      var wmiss = wsum > 1 ? 0 : (nMissing > 0 ? (1 - wsum) / nMissing : 0);
       var uniform = true;
       for (var vi = 0; vi < sides.length; vi++) {
         var wv = sides[vi].w == null ? wmiss : sides[vi].w;

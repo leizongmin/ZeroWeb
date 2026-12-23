@@ -1824,21 +1824,41 @@ fn test_parse_color_mix_srgb() {
     let c = super::super::parse_color("color-mix(in srgb, currentColor 50%, green)").unwrap();
     match c {
         ColorValue::Mix(spec) => {
-            assert!(matches!(spec.c1.color, ColorValue::CurrentColor));
-            assert_eq!(spec.c1.percentage, Some(50.0));
+            assert_eq!(spec.sides.len(), 2);
+            assert!(matches!(spec.sides[0].color, ColorValue::CurrentColor));
+            assert_eq!(spec.sides[0].percentage, Some(50.0));
             // green 在 parse_color 阶段已解析为 Rgba(0,128,0)
-            assert!(matches!(spec.c2.color, ColorValue::Rgba(0, 128, 0, 255)));
-            assert_eq!(spec.c2.percentage, None); // 第二分量省略 → None（100-50 在 paint 算）
+            assert!(matches!(spec.sides[1].color, ColorValue::Rgba(0, 128, 0, 255)));
+            assert_eq!(spec.sides[1].percentage, None); // 第二分量省略 → None（权重在求值侧归一）
             assert_eq!(spec.space, ColorMixSpace::Srgb);
         }
         other => panic!("应为 Mix，实际: {:?}", other),
     }
+    // N≥3 变参形（css-color-5；driving: color-computed-color-mix-function N 参行——
+    // 旧硬编码两分量致 N≥3 整值拒收 → inline 声明丢弃黑默认）。
+    let c4 = super::super::parse_color("color-mix(in srgb, red 60%, green, white, blue 50%)").unwrap();
+    match c4 {
+        ColorValue::Mix(spec) => {
+            assert_eq!(spec.sides.len(), 4, "四分量应逐段解析");
+            assert!(matches!(spec.sides[0].color, ColorValue::Rgba(255, 0, 0, 255)));
+            assert_eq!(spec.sides[0].percentage, Some(60.0));
+            assert_eq!(spec.sides[1].percentage, None);
+            assert!(matches!(spec.sides[2].color, ColorValue::Rgba(255, 255, 255, 255)));
+            assert_eq!(spec.sides[3].percentage, Some(50.0));
+        }
+        other => panic!("四参应为 Mix，实际: {:?}", other),
+    }
+    // 单参形合法（N ≥ 1）。
+    assert!(matches!(
+        super::super::parse_color("color-mix(in srgb, red 0%)"),
+        Some(ColorValue::Mix(ref s)) if s.sides.len() == 1
+    ));
     // R2273：in lch 解析为 Mix(space=Lch)。
     let lch = super::super::parse_color("color-mix(in lch, purple, plum)").unwrap();
     match lch {
         ColorValue::Mix(spec) => {
             assert_eq!(spec.space, ColorMixSpace::Lch);
-            assert!(matches!(spec.c1.color, ColorValue::Rgba(128, 0, 128, 255))); // purple
+            assert!(matches!(spec.sides[0].color, ColorValue::Rgba(128, 0, 128, 255))); // purple
         }
         other => panic!("in lch 应为 Mix，实际: {:?}", other),
     }

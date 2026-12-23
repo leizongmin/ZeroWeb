@@ -780,12 +780,14 @@ fn split_top_level_ws(s: &str) -> Vec<&str> {
     out
 }
 
-/// 解析 `color-mix(in <space> [<method> hue], <c1> [<p1>], <c2> [<p2>])`（CSS Color 4）。
+/// 解析 `color-mix(in <space> [<method> hue], <c1> [<p1>], <c2> [<p2>] [, …])`
+///（CSS Color 5 变参形；两参形为 N=2 特例）。
 ///
 /// 支持 srgb/srgb-linear/lab/lch/oklab/oklch/xyz 空间；极坐标空间（lch/oklch）额外接受
-/// 色相插值法（shorter/longer/increasing/decreasing hue，默认 shorter）。分量 `<color> [<百分比>]`，
-/// 百分比省略按 spec 默认（双省略=50/50）。currentColor 保留未解析（paint 时按元素色解析）。
-/// driving: color-mix-currentcolor-001。
+/// 色相插值法（shorter/longer/increasing/decreasing hue，默认 shorter）。分量
+/// `<color> [<百分比>]`，顶层逗号分隔 N 段（N ≥ 1），百分比省略按 spec 归一
+///（css-color-5 §color-mix normalization；权重展开在求值侧）。currentColor 保留未解析
+///（paint 时按元素色解析）。driving: color-computed-color-mix-function N 参行。
 fn parse_color_mix(value: &str) -> Option<ColorValue> {
     let start = value.find('(')?;
     let end = value.rfind(')')?;
@@ -795,13 +797,23 @@ fn parse_color_mix(value: &str) -> Option<ColorValue> {
     let space = inner[..first_comma].trim();
     let (mix_space, hue) = parse_color_mix_space(space)?;
     let rest = inner[first_comma + 1..].trim();
-    // 顶层逗号分隔两分量
-    let second_comma = top_level_byte_index(rest, b',')?;
-    let c1 = parse_color_mix_component(rest[..second_comma].trim())?;
-    let c2 = parse_color_mix_component(rest[second_comma + 1..].trim())?;
+    // 顶层逗号分隔 N 分量（尾逗号使末段为空 → 段解析失败整体 None）
+    let mut sides = Vec::new();
+    let mut seg = rest;
+    loop {
+        match top_level_byte_index(seg, b',') {
+            Some(idx) => {
+                sides.push(parse_color_mix_component(seg[..idx].trim())?);
+                seg = seg[idx + 1..].trim();
+            }
+            None => {
+                sides.push(parse_color_mix_component(seg)?);
+                break;
+            }
+        }
+    }
     Some(ColorValue::Mix(Box::new(ColorMixSpec {
-        c1,
-        c2,
+        sides,
         space: mix_space,
         hue,
     })))

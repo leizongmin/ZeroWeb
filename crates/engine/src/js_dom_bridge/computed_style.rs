@@ -2439,12 +2439,15 @@ fn color_to_css(c: &zero_render_foundation::color::Color) -> String {
 fn color_computed_to_css(c: &ColorValue, element_color: &ColorValue) -> String {
     match c {
         ColorValue::ColorFunction(f) if f.space.as_ref() == "srgb" => color_function_to_css(f),
-        ColorValue::Mix(spec) if spec.space == ColorMixSpace::Srgb => color_srgb_form_to_css(crate::mix_srgb_f64(
-            crate::resolve_color_current(&spec.c1.color, element_color),
-            spec.c1.percentage,
-            crate::resolve_color_current(&spec.c2.color, element_color),
-            spec.c2.percentage,
-        )),
+        ColorValue::Mix(spec) if spec.space == ColorMixSpace::Srgb => {
+            let colors: Vec<zero_render_foundation::color::Color> = spec
+                .sides
+                .iter()
+                .map(|s| crate::resolve_color_current(&s.color, element_color))
+                .collect();
+            let pcts: Vec<Option<f64>> = spec.sides.iter().map(|s| s.percentage).collect();
+            color_srgb_form_to_css(crate::mix_srgb_f64(&colors, &pcts))
+        }
         ColorValue::RelativeColor(spec) if spec.func == RelativeColorFunc::Rgb => {
             let origin = crate::resolve_color_current(&spec.origin, element_color);
             color_srgb_form_to_css(crate::resolve_relative_color_rgb_f64(spec, origin))
