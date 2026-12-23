@@ -455,7 +455,7 @@
       if (src._zwBitmapUnclean) {
         throw WC.domErr('VideoFrame: cross-origin ImageBitmap', 'SecurityError');
       }
-      var parsedBm = _parseBitmapWire(src._zwBitmapWire);
+      var parsedBm = _parseBitmapWire(_zwBitmapWireOf(src));
       if (!parsedBm) {
         throw WC.domErr('VideoFrame: unusable ImageBitmap', 'InvalidStateError');
       }
@@ -527,9 +527,13 @@
       }
       var imgWire = '';
       try {
-        if (globalThis.__zwImgWireByUrl5277 && imgSrc) {
-          var abs = new URL(imgSrc, (globalThis.location && globalThis.location.href) || 'http://localhost/').href;
-          if (globalThis.__zwImgWireByUrl5277[abs]) imgWire = String(globalThis.__zwImgWireByUrl5277[abs]);
+        if (imgSrc) {
+          if (typeof globalThis.__zwImgWireByUrl5277 === 'object' && globalThis.__zwImgWireByUrl5277) {
+            var abs = new URL(imgSrc, (globalThis.location && globalThis.location.href) || 'http://localhost/').href;
+            if (globalThis.__zwImgWireByUrl5277[abs]) {
+              imgWire = _zwMaterializeWire(String(globalThis.__zwImgWireByUrl5277[abs]));
+            }
+          }
         }
       } catch (_eW) {}
       if (!imgWire && typeof __zw_get_image_wire === 'function' && imgSrc) {

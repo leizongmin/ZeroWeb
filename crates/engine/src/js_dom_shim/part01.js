@@ -11041,10 +11041,26 @@
   // 供 _makeResponseFromWire 把二进制 response body 还原为字节，response.blob()/arrayBuffer() 取保真字节。
   function _zwDecodeBytesPrefix(wire) {
     var rest = wire.slice(11); // strip '__zw_bytes:'
-    if (!rest) return new Uint8Array(0);
-    var parts = rest.split(',');
-    var arr = new Uint8Array(parts.length);
-    for (var i = 0; i < parts.length; i++) arr[i] = parseInt(parts[i], 10) & 0xFF;
+    var n = rest.length;
+    if (!n) return new Uint8Array(0);
+    // OPTIMIZATION：CSV 十进制手写单遍计数+二遍解析（旧 split(',') 逐 token 字符串 + parseInt，
+    // bilibili 图片响应 30–80KB 字节 → 数百 KB wire，每图微任务解析在 Resolve 回调主成本内）。
+    var count = 1;
+    for (var ci = 0; ci < n; ci++) {
+      if (rest.charCodeAt(ci) === 44) count++;
+    }
+    var arr = new Uint8Array(count);
+    var idx = 0, val = 0;
+    for (var i = 0; i < n; i++) {
+      var c = rest.charCodeAt(i);
+      if (c === 44) {
+        arr[idx++] = val & 0xFF;
+        val = 0;
+      } else if (c >= 48 && c <= 57) {
+        val = val * 10 + (c - 48);
+      }
+    }
+    arr[idx] = val & 0xFF;
     return arr;
   }
 

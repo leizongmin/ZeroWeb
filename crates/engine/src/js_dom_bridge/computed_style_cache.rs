@@ -363,10 +363,15 @@ fn apply_runner_modal_state(
     }
     // selector 解析对 stale 容忍（dialog 已移除等）→ 解析不出的项静默落空，与
     // pipeline inject_modal_state 的 filter_map 同语义。
-    let ids: Vec<NodeId> = sels
-        .iter()
-        .filter_map(|sel| slot.3.query_selector(slot.3.root(), sel))
-        .collect();
+    let ids: Vec<NodeId> = if sels.is_empty() {
+        Vec::new()
+    } else {
+        sels.iter()
+            .filter_map(|sel| slot.3.query_selector(slot.3.root(), sel))
+            .collect()
+    };
+    // OPTIMIZATION：状态未变（bilibili 常态：无 modal 或 gCS 读前 style_version 已翻新）只更新
+    // 代际键，不重建/覆盖 slot doc 的 Vec——旧实现每次 gCS 都 to_vec + clone + set。
     // s377：modal 态变化须反映进 slot styles——showModal/close 的 open 属性 SetAttr
     // 非 style 类 mutation，finish_generation_update 的增量 compute changed 集不含
     // dialog → styles 停在注入前旧态（dialog-overlay「Computed overlay on open
@@ -375,14 +380,13 @@ fn apply_runner_modal_state(
     // 旧∪新 modal 集∪后代定向重算（:modal UA decl 变 dialog 本体 computed；
     // visibility 注入经继承面波及后代）。shadow scopes 在场走全量兜底（同
     // finish_generation_update 退化门语义）。
-    let prev: Vec<NodeId> = slot.3.modal_dialogs().to_vec();
-    let state_changed = prev != ids;
-    slot.3.set_modal_dialogs(ids.clone());
-    APPLIED_RUNNER_MODAL_KEY.with(|cell| *cell.borrow_mut() = key);
-    if !state_changed {
+    if ids.as_slice() == slot.3.modal_dialogs() {
+        APPLIED_RUNNER_MODAL_KEY.with(|cell| *cell.borrow_mut() = key);
         return;
     }
-    let mut modal_changed = prev;
+    let mut modal_changed = slot.3.modal_dialogs().to_vec();
+    slot.3.set_modal_dialogs(ids.clone());
+    APPLIED_RUNNER_MODAL_KEY.with(|cell| *cell.borrow_mut() = key);
     modal_changed.extend(ids.iter().copied());
     modal_changed.sort_unstable();
     modal_changed.dedup();
@@ -510,18 +514,20 @@ fn apply_runner_popover_showing_state(
     }
     // selector 解析对 stale 容忍（popover 已移除等）→ 解析不出的项静默落空，与
     // pipeline inject_popover_state 的 filter_map 同语义。
-    let ids: Vec<NodeId> = sels
-        .iter()
-        .filter_map(|sel| slot.3.query_selector(slot.3.root(), sel))
-        .collect();
-    let prev: Vec<NodeId> = slot.3.popover_showing().to_vec();
-    let state_changed = prev != ids;
-    slot.3.set_popover_showing(ids.clone());
-    APPLIED_RUNNER_POPOVER_KEY.with(|cell| *cell.borrow_mut() = key);
-    if !state_changed {
+    let ids: Vec<NodeId> = if sels.is_empty() {
+        Vec::new()
+    } else {
+        sels.iter()
+            .filter_map(|sel| slot.3.query_selector(slot.3.root(), sel))
+            .collect()
+    };
+    if ids.as_slice() == slot.3.popover_showing() {
+        APPLIED_RUNNER_POPOVER_KEY.with(|cell| *cell.borrow_mut() = key);
         return;
     }
-    let mut showing_changed = prev;
+    let mut showing_changed = slot.3.popover_showing().to_vec();
+    slot.3.set_popover_showing(ids.clone());
+    APPLIED_RUNNER_POPOVER_KEY.with(|cell| *cell.borrow_mut() = key);
     showing_changed.extend(ids.iter().copied());
     showing_changed.sort_unstable();
     showing_changed.dedup();

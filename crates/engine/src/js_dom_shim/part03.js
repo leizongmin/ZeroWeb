@@ -6277,7 +6277,12 @@
             if (!pkg || pkg.netError) { _imFail(); return; }
             var resp = pkg.resp;
             var blob = pkg.blob;
-            createImageBitmap(blob).then(function (bm) {
+            var _imBmP = null;
+            try {
+              if (typeof _zwImgCreateBitmapLazy5277 === 'function') _imBmP = _zwImgCreateBitmapLazy5277(blob);
+            } catch (_eImLazy) { _imBmP = null; }
+            if (!_imBmP) _imBmP = createImageBitmap(blob);
+            _imBmP.then(function (bm) {
                 if (_imEpochStale()) { _imInflightEnd(); return; }
                 // R56h：手动 settle（handle 元素）——_zwSettleResourceSelector 只收
                 // sel（new Image() 的 handle-based 元素 sel 为 null → key 不匹配
@@ -53104,6 +53109,31 @@ return e;
   // 调用点 megamorphic，trap 路径整体反优化——B2 渲染 200× 回退）。get trap 的
   // memo miss 一跳本函数（原 trap 体逐字保真）。
   var _zwTrapGetBodyRef = null;
+  // OPTIMIZATION（bilibili get trap 热路径）：proxy handler 陷阱函数提升为共享原型、
+  // 每 proxy 只建轻量 state 对象——旧实现每次 `_makeProxy` 的对象字面量新建 10 个
+  // 闭包 + carrier IIFE（FastNewClosure/GC 主源之一）。陷阱内以 `this._zw*` 读回
+  // 本 proxy 参数（Proxy 规范 Call(trap, handler, ...) 的 this 恒为 handler）。
+  var _zwProxyHandlerProto = null;
+  function _zwProxyHandler(sel, handle, key) {
+    this._zwSel = sel;
+    this._zwHandle = handle;
+    this._zwKey = key;
+    this._zwProxy = null;
+    this._zwAdoptVer = -1;
+    this._zwAdoptOn = false;
+  }
+  // FV/命名属性预置表提升为模块常量（旧每次 proxy 新建字面量 + 逐 tag concat）：只读。
+  var _zwFvProps = ['validity', 'validationMessage', 'willValidate', 'checkValidity',
+                    'reportValidity', 'setCustomValidity'];
+  var _zwInNamesBase = ['ariaActiveDescendantElement', 'ariaControlsElements', 'ariaDescribedByElements',
+    'ariaDetailsElements', 'ariaErrorMessageElements', 'ariaFlowToElements', 'ariaLabelledByElements',
+    'ariaOwnsElements', 'anchorElement', 'commandForElement', 'popoverTargetElement'];
+  var _zwInNamesCbi = _zwInNamesBase.concat(['interestForElement']);
+  var _zwInNamesLabel = _zwInNamesCbi.concat(['htmlFor', 'control', 'form']);
+  var _zwInNamesTemplate = _zwInNamesCbi.concat(['htmlFor']);
+  var _zwInNamesOutput = _zwInNamesCbi.concat(['htmlFor', 'form']);
+  var _zwInNamesForm = _zwInNamesCbi.concat(['form']);
+  var _zwInNamesInput = _zwInNamesCbi.concat(['form', 'list']);
   // T79 F1 返修（2026-11-18，PR #310 双首轮 F1/DF-01）：get trap memo 动态面禁缓存
   // 标记栈——载体（原 trap 体）内可变 function 面（on* handler 重指派/R3042 expando
   // 覆盖与删除/R93 原型走查含 CE 方法猴子补丁/R95 constructor/ShadowRoot accessor）
@@ -53172,10 +53202,8 @@ return e;
     // 预置属性**（webview 页面脚本路径的 `in` 不调 has trap——实测——走 target
     // 默认；get 仍走 trap 返回实时计算值）。
     var _fvTarget = {};
-    var _fvProps = ['validity', 'validationMessage', 'willValidate', 'checkValidity',
-                    'reportValidity', 'setCustomValidity'];
-    for (var _vi = 0; _vi < _fvProps.length; _vi++) {
-      try { Object.defineProperty(_fvTarget, _fvProps[_vi], { configurable: true, value: undefined }); } catch (_e) {}
+    for (var _vi = 0; _vi < _zwFvProps.length; _vi++) {
+      try { Object.defineProperty(_fvTarget, _zwFvProps[_vi], { configurable: true, value: undefined }); } catch (_e) {}
     }
     // DC-2 切片 2（WPT shadow-dom/reference-target property-reflection 三矩阵注册门
     // `reflected_property in createElement(type)`）：R57 实证——webview 页面脚本路径的
@@ -53188,33 +53216,32 @@ return e;
     // 每代理 +12~15 次，非热路径。
     var _inTag = '';
     try { _inTag = String(_zwTagFast(sel, handle) || '').toUpperCase(); } catch (_eInTag) { _inTag = ''; }
-    var _inNames = ['ariaActiveDescendantElement', 'ariaControlsElements', 'ariaDescribedByElements',
-      'ariaDetailsElements', 'ariaErrorMessageElements', 'ariaFlowToElements', 'ariaLabelledByElements',
-      'ariaOwnsElements', 'anchorElement', 'commandForElement', 'popoverTargetElement'];
+    var _inNames = _zwInNamesBase;
     // 刀k208（wptfyi-html）：interestForElement `in` 门收窄到 A/AREA/BUTTON（IDL 归属
     // 三接口；input-invalid「interestForElement should not be available on input」钉面
     // ——原 DC-2 全元素预置把 input 的 `in` 泄成 true）。getter/setter trap 臂同轴
     // 收窄（part04 同刀注）。
-    if (_inTag === 'A' || _inTag === 'AREA' || _inTag === 'BUTTON' || _inTag === 'MENUITEM') { _inNames.push('interestForElement'); } // 刀k209：menuitem 同门
-    if (_inTag === 'LABEL') { _inNames.push('htmlFor', 'control', 'form'); }
-    else if (_inTag === 'TEMPLATE') { _inNames.push('htmlFor'); }
-    else if (_inTag === 'OUTPUT') { _inNames.push('htmlFor', 'form'); }
-    else if (_inTag === 'LEGEND' || _inTag === 'OPTION') { _inNames.push('form'); }
+    if (_inTag === 'A' || _inTag === 'AREA' || _inTag === 'BUTTON' || _inTag === 'MENUITEM') _inNames = _zwInNamesCbi; // 刀k209：menuitem 同门
+    if (_inTag === 'LABEL') { _inNames = _zwInNamesLabel; }
+    else if (_inTag === 'TEMPLATE') { _inNames = _zwInNamesTemplate; }
+    else if (_inTag === 'OUTPUT') { _inNames = _zwInNamesOutput; }
+    else if (_inTag === 'LEGEND' || _inTag === 'OPTION') { _inNames = _zwInNamesForm; }
     // 刀k469（wptfyi-html）：RANGEGROUP 入 form 反射 `in` 门（listed form-associated；
     // rangegroup-element 语料 `'form' in group` 钉面，FIELDSET 同款）。
     else if (_inTag === 'BUTTON' || _inTag === 'FIELDSET' || _inTag === 'INPUT' || _inTag === 'OBJECT'
-          || _inTag === 'SELECT' || _inTag === 'TEXTAREA' || _inTag === 'RANGEGROUP') { _inNames.push('form'); }
-    if (_inTag === 'INPUT') { _inNames.push('list'); }
+          || _inTag === 'SELECT' || _inTag === 'TEXTAREA' || _inTag === 'RANGEGROUP') { _inNames = _zwInNamesForm; }
+    if (_inTag === 'INPUT') { _inNames = _zwInNamesInput; }
     for (var _ini = 0; _ini < _inNames.length; _ini++) {
       try { Object.defineProperty(_fvTarget, _inNames[_ini], { configurable: true, value: undefined }); } catch (_e) {}
     }
     // T79（shim 热路径，2026-11-18）：get trap 体载体引用——**调用时读模块级
-    // `_zwTrapGetBodyRef`**（carrier IIFE 在 handler 字面量求值时回填，即本调用
-    // 的 new Proxy 实参内）。勿在 _makeProxy 体内做局部值捕获：首个 proxy 创建时
+    // `_zwTrapGetBodyRef`**（carrier IIFE 在 handler 原型首次构造时回填，即本调用的
+    // new Proxy 实参内）。勿在 _makeProxy 体内做局部值捕获：首个 proxy 创建时
     // 回填尚未发生，捕获值钉死 null → 该 proxy 全属性读 TypeError（s36 NA 动态
     // 注册静默全灭 21 测试，run43 判别）。模块变量回填后恒同一函数对象 → miss
     // 调用点仍 monomorphic（run8 megamorphic 反优化教训见 _zwTrapGetBodyRef 处）。
-    var proxy = new Proxy(_fvTarget, {
+    if (_zwProxyHandlerProto === null) {
+      _zwProxyHandlerProto = {
       has: function(_t, prop) {
         // R129 注：本键在 handler 字面量中**后被 part05 的 has 键覆盖**（JS 对象字面量
         // 重复键后者胜——拼接后同一 Proxy handler）——生效实现见 part05（expando +
@@ -53227,6 +53254,19 @@ return e;
         return false;
       },
       get: function(_t, prop) {
+        var _zwH = this, sel = _zwH._zwSel, handle = _zwH._zwHandle, key = _zwH._zwKey, proxy = _zwH._zwProxy;
+        // OPTIMIZATION（bilibili 7M 次属性读中 4.5M 为内部锚定键）：内部键直答，
+        // 免每读 target 槽/memo/adopt/动态标记栈全套 wrapper 开销。
+        if (prop === '__zwHandle') return handle;
+        if (prop === '__zwSelector') return sel;
+        if (prop === '__zwIsText' || prop === '__zwChildIndex') return undefined;
+        // bilibili 节点类型读 843k 次：值类型与收养坐标无关，wrapper 顶部直答。
+        if (prop === 'nodeType') {
+          if (!handle) return 1;
+          return (_shadowHandles[handle] || _fragmentHandles[handle]) ? 11
+            : (_piHandles[handle] ? 7 : (_commentHandles[handle] ? 8
+              : (_textHandles[handle] ? 3 : 1)));
+        }
         // T79（shim 热路径，2026-11-18）：get trap 级 per-proxy **方法 memo**——
         // micro-bench 定谳（run.md §409 / evidence/t79-op079-result.md）：热方法每读
         // 重建闭包+重走全 trap 链（~0.85µs/读；页续体单 DOM op 15-20 次读 = 59µs
@@ -53257,11 +53297,27 @@ return e;
         // ——k242 adjust 扫描/R100 登记等 shim 记账消费面零变化）。
         var _k233sel = sel, _k233key = key, _k233gen = -1;
         if (!handle && globalThis.__zwAdoptKeys) {
-          var _k233r = globalThis.__zwAdoptKeys[key];
-          if (_k233r !== undefined) {
+          // OPTIMIZATION：收养集合按全局版本号缓存于 handler（旧每 get trap 都做
+          // `__zwAdoptKeys[key]` 字典键查，bilibili 数百万读的 KeyedLoad 主源）；
+          // 新收养登记时 `__zwAdoptVer` 递增，逐 handler 懒惰重查一次。
+          var _av = globalThis.__zwAdoptVer | 0;
+          if (_zwH._zwAdoptVer !== _av) {
+            _zwH._zwAdoptOn = globalThis.__zwAdoptKeys[key] !== undefined;
+            _zwH._zwAdoptVer = _av;
+          }
+          if (_zwH._zwAdoptOn) {
             _k233gen = globalThis.__zwAdoptGen();
             var _k233f = globalThis.__zwAdoptFreshFor(key, _k233gen);
             if (_k233f) { _k233sel = _k233f; _k233key = _k233f; }
+          }
+        }
+        // OPTIMIZATION（bilibili 热读 `_zwPaGen`/`__zwMatRef`/`_zwSig3k`/`__v_raw` 等
+        // 下划线前缀 expando，每读原需穿过 7k 行 get body 才到 expando 臂）：CE 未定义
+        // 时下划线键无 DOM 反射分支/用户原型 accessor 冲突，先查 expando 命中即返。
+        if (typeof prop === 'string' && prop.charCodeAt(0) === 95 && _ce_registry_gen === 0) {
+          var _exFast = _expando[_k233key];
+          if (_exFast && Object.prototype.hasOwnProperty.call(_exFast, prop)) {
+            return _exFast[prop];
           }
         }
         var _zwHit = _zwMemo[prop];
@@ -53422,6 +53478,161 @@ return e;
                 try { return _r98GDesc.get.call(_makeProxy(sel, handle)); } catch (_e98gc) { return undefined; }
               }
             }
+          }
+        }
+        // OPTIMIZATION（bilibili 属性读热路径：7M 读中 nodeType 843k、tagName 283k、
+        // localName 178k、namespaceURI 60k）：这些值属性不参与 memo，原实现每次穿过
+        // 7.7k 行顺序属性分支才命中（StrictEqual_WithEmbeddedFeedback 主源）。前置
+        // 同一分支体（CE 用户 accessor 已在上方优先派发，语义不变），命中即返回。
+        var isFrag = handle && _fragmentHandles[handle];
+        var isShadow = handle && _shadowHandles[handle];
+        var isComment = handle && _commentHandles[handle];
+        var isText = handle && _textHandles[handle];
+        var isPI = handle && _piHandles[handle];
+        if (prop === 'tagName') {
+          if (handle && _nsHandles[handle]) {
+            var _nsh = _nsHandles[handle];
+            // R120：ASCII uppercase（spec ascii-uppercase——仅 A-Z；Unicode toUpperCase
+            // 会把 'ä'→'Ä'，WPT case.js non-ASCII 名期望 tagName 保持 'ä'）。
+            var _r120q = _nsh.qualifiedName;
+            var _r120up = '';
+            for (var _u = 0; _u < _r120q.length; _u++) {
+              var _uc = _r120q.charAt(_u);
+              _r120up += (_uc >= 'A' && _uc <= 'Z') ? _uc : (_uc >= 'a' && _uc <= 'z')
+                ? String.fromCharCode(_uc.charCodeAt(0) - 32) : _uc;
+            }
+            return _nsh.htmlUpper ? _r120up : _r120q;
+          }
+          if (isFrag || isShadow || isComment || isText || isPI) return undefined;
+          // R5000：foreign ns 元素 tagName = qualifiedName 原值（非 ASCII 大写）。
+          if (_zwSelNs(sel, handle)) {
+            var _r5000t = '';
+            try { _r5000t = String(__zw_get_tag(sel) || ''); } catch (_e5000t) {}
+            if (_r5000t) return _r5000t;
+          }
+          // _k442NSGate（site 8）：当前文档 contentType 非 html 时 tagName 返
+          // qualifiedName 小写形（spec tagName getter——HTML 文档 ASCII 大写、否则
+          // 原样；xhtml/foreign ns 元素走上方 R5000 原值臂）。
+          // https://dom.spec.whatwg.org/#dom-element-tagname
+          try {
+            var _k442tnDoc = null;
+            if (handle && globalThis.__zwAdoptDocByHandle
+                && Object.prototype.hasOwnProperty.call(globalThis.__zwAdoptDocByHandle, String(handle))) {
+              _k442tnDoc = globalThis.__zwAdoptDocByHandle[String(handle)];
+            } else if (!handle && sel && globalThis.__zwAdoptDocBySel
+                && Object.prototype.hasOwnProperty.call(globalThis.__zwAdoptDocBySel, String(sel))) {
+              _k442tnDoc = globalThis.__zwAdoptDocBySel[String(sel)];
+            }
+            if (!_k442tnDoc && handle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+              var _k442tnLink = _zwNodeParent[String(handle)];
+              if (_k442tnLink && _k442tnLink.plainParent
+                  && !_k442tnLink.parentSel && !_k442tnLink.parentHandle) {
+                var _k442tnCur = _k442tnLink.plainParent, _k442tnG = 0;
+                while (_k442tnCur && _k442tnG++ < 64) {
+                  if (_k442tnCur.nodeType === 9) { _k442tnDoc = _k442tnCur; break; }
+                  try {
+                    var _k442tnOd = _k442tnCur.ownerDocument;
+                    if (_k442tnOd && _k442tnOd.nodeType === 9) { _k442tnDoc = _k442tnOd; break; }
+                  } catch (_eK442tnOd) {}
+                  try { _k442tnCur = _k442tnCur.parentNode; } catch (_eK442tnUp) { break; }
+                }
+                if (_k442tnDoc && _k442tnDoc !== globalThis.document) {
+                  try {
+                    if (!globalThis.__zwAdoptDocByHandle) globalThis.__zwAdoptDocByHandle = {};
+                    globalThis.__zwAdoptDocByHandle[String(handle)] = _k442tnDoc;
+                  } catch (_eK442tnWt) {}
+                }
+              }
+            }
+            if (_k442tnDoc && typeof _k442tnDoc.contentType === 'string'
+                && _k442tnDoc.contentType !== 'text/html') {
+              var _k442tnFast = String(_zwTagFast(sel, handle) || '');
+              if (_k442tnFast) return _k442tnFast.toLowerCase();
+            }
+          } catch (_eK442tn) {}
+          return _zwTagFast(sel, handle);
+        }
+        if (prop === 'localName') {
+          if (isFrag || isShadow || isComment || isText || isPI) return undefined;
+          if (handle && _nsHandles[handle]) return _nsLocal(_nsHandles[handle].qualifiedName);
+          var _ln = _zwTagFast(sel, handle);
+          if (_zwSelNs(sel, handle)) {
+            var _r5000ln = '';
+            try { _r5000ln = String(__zw_get_tag(sel) || ''); } catch (_e5000ln) {}
+            if (_r5000ln) return _r5000ln;
+          }
+          var _lnOut = '';
+          for (var _lni = 0; _lni < _ln.length; _lni++) {
+            var _lnc = _ln.charAt(_lni);
+            _lnOut += (_lnc >= 'A' && _lnc <= 'Z') ? String.fromCharCode(_lnc.charCodeAt(0) + 32) : _lnc;
+          }
+          return _lnOut;
+        }
+        if (prop === 'namespaceURI') {
+          if (handle && _nsHandles[handle]) return _nsHandles[handle].namespace;
+          if (isFrag || isShadow || isComment || isText || isPI) return undefined;
+          var _r5000nsg = _zwSelNs(sel, handle);
+          if (_r5000nsg) return _r5000nsg;
+          return 'http://www.w3.org/1999/xhtml';
+        }
+        if (prop === 'ownerDocument') {
+          if (handle && globalThis.__zwAdoptDocByHandle && Object.prototype.hasOwnProperty.call(globalThis.__zwAdoptDocByHandle, String(handle))) {
+            return globalThis.__zwAdoptDocByHandle[String(handle)] || undefined;
+          }
+          if (!handle && sel && globalThis.__zwAdoptDocBySel && Object.prototype.hasOwnProperty.call(globalThis.__zwAdoptDocBySel, String(sel))) {
+            return globalThis.__zwAdoptDocBySel[String(sel)] || undefined;
+          }
+          return globalThis.document;
+        }
+        if (prop === 'id') {
+          if (Object.prototype.hasOwnProperty.call(_zwRawIds, key)) return _zwRawIds[key];
+          return handle
+            ? __zw_get_attr_handle(handle, 'id')
+            : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'id') : __zw_get_attr(sel, 'id'));
+        }
+        if (prop === 'style') {
+          var _eStOwnG = null;
+          try { _eStOwnG = Object.getOwnPropertyDescriptor(_t, 'style'); } catch (_eEStG) { _eStOwnG = null; }
+          if (_eStOwnG) {
+            _zwNoMemoMark();
+            if (_eStOwnG.get) return _eStOwnG.get.call(_makeProxy(sel, handle));
+            return _eStOwnG.value;
+          }
+          return _styleProxy(sel, handle);
+        }
+        if (prop === 'parentNode') {
+          if (handle && _shadowHandles[handle]) return null;
+          try {
+            var _ePnPending = null;
+            var _ePnEx = _expando[key];
+            if (_ePnEx && _ePnEx._zwSelPendingParent) _ePnPending = _ePnEx._zwSelPendingParent;
+            if (!_ePnPending) {
+              try { _ePnPending = this._zwSelPendingParent || null; } catch (_eEPnT) {}
+            }
+            if (_ePnPending && _ePnPending.parentSel
+                && typeof _zwIsRemoved === 'function' && _zwIsRemoved(sel)) {
+              _ePnPending = null;
+            }
+            if (_ePnPending && _ePnPending.parentSel) return _wrapSelector(_ePnPending.parentSel);
+            if (_ePnPending && _ePnPending.parentHandle) return _makeProxy(null, _ePnPending.parentHandle);
+          } catch (_eEPnP) {}
+          return _parentNodeFor(sel, handle);
+        }
+        if (prop === 'parentElement') {
+          try {
+            var _ePeEx = _expando[key];
+            var _ePe = (_ePeEx && _ePeEx._zwSelPendingParent) || this._zwSelPendingParent || null;
+            if (_ePe && _ePe.parentHandle && !_ePe.parentSel) return null;
+          } catch (_eEPe) {}
+          return _parentNodeFor(sel, handle, true);
+        }
+        if (prop === 'childNodes') {
+          var _eCnCache = globalThis._zwLiveNLCache;
+          if (_eCnCache && _eCnCache[key]) {
+            try {
+              if (typeof _eCnCache[key].__zwRefresh === 'function') _eCnCache[key].__zwRefresh();
+            } catch (_eECnRf) {}
+            return _eCnCache[key];
           }
         }
         // QuickJS Proxy ToPrimitive 差异（2026-08-08）：V8 对 get(Symbol.toPrimitive)

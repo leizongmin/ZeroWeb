@@ -1665,6 +1665,7 @@
       // 非 expando 落 default（`prop in _t` / target 自身键 [] / undefined）——real reflected/special 属性经 get trap
       // 读但非 target own，`'id' in el` 仍 false（pre-existing，documented）。has/ownKeys 不变量：target {} 无 own → 无约束。
       has: function(_t, prop) {
+        var _zwH = this, sel = _zwH._zwSel, handle = _zwH._zwHandle, key = _zwH._zwKey, proxy = _zwH._zwProxy;
         var _exH = _expando[key];
         if (_exH && Object.prototype.hasOwnProperty.call(_exH, prop)) return true;
         // R129（js-dom M4）：`'remove' in textNode` 等 CharacterData/ChildNode 方法存在性
@@ -1913,6 +1914,7 @@
         return prop in _t;
       },
       ownKeys: function() {
+        var _zwH = this, sel = _zwH._zwSel, handle = _zwH._zwHandle, key = _zwH._zwKey;
         // 刀178（GetOwnProperty「indexed property getters and setters」Object.keys 面）：
         // SELECT indexed setter 接口——indices 升序在前（enumerable:true 进 Object.keys），
         // expando store 随后去重。FORM/其他标签保持 expando-only 既有形零漂移。
@@ -1934,6 +1936,7 @@
         return _k178Keys;
       },
       getOwnPropertyDescriptor: function(_t, prop) {
+        var _zwH = this, sel = _zwH._zwSel, handle = _zwH._zwHandle, key = _zwH._zwKey;
         // s137（html-semantics M2）：target own non-configurable 如实上报（proxy
         // invariant——gOPD trap 对 target non-configurable own 报 undefined →
         // TypeError「invisible property」；defineProperty(form, k,
@@ -2016,6 +2019,7 @@
       // 报 false（WPT new-name2 案 sloppy delete false / strict TypeError 面）。
       // https://heycam.github.io/webidl/#LegacyPlatformObjectGetOwnProperty
       defineProperty: function(_t, prop, desc) {
+        var _zwH = this, sel = _zwH._zwSel, handle = _zwH._zwHandle, key = _zwH._zwKey;
         // 刀178（DefineOwnProperty「indexed property setter support」）：SELECT canonical
         // 索引——accessor desc → false（引擎 TypeError）；data desc → invoke indexed
         // setter（经 options 集合 set trap 同一实现——R3908 append/replace 语义，flags
@@ -2047,6 +2051,7 @@
         try { Object.defineProperty(_t, prop, desc); return true; } catch (_efdp) { return false; }
       },
       deleteProperty: function(_t, prop) {
+        var _zwH = this, sel = _zwH._zwSel, handle = _zwH._zwHandle, key = _zwH._zwKey;
         // ① target own non-configurable → false（proxy invariant：不可报已删；
         // WPT new-name2 案 sloppy delete → false / strict → TypeError 面）。
         try {
@@ -2093,6 +2098,7 @@
       // **安全**：getPrototypeOf 仅影响 `instanceof` / `Object.getPrototypeOf` / 解构原型查找，不影响 get/set（属性读
       // 仍走 get trap）。返构造器缺失时回落 Object.prototype（零回归）。
       getPrototypeOf: function(_t) {
+        var _zwH = this, sel = _zwH._zwSel, handle = _zwH._zwHandle, key = _zwH._zwKey, proxy = _zwH._zwProxy;
         var _gp = globalThis;
         // R128：用户原型优先（`Object.setPrototypeOf(el, proto)` 经 setPrototypeOf trap
         // 存入 _zwUserProto——WPT Node-cloneNode "Node with custom prototype" 的
@@ -2328,6 +2334,7 @@
       // 且 getPrototypeOf 不读 target（类型推导），用户原型被静默丢弃。存储到
       // _zwUserProto（getPrototypeOf 优先返回）；null/undefined 清除（恢复推导）。
       setPrototypeOf: function (_t, v) {
+        var _zwH = this, key = _zwH._zwKey;
         try {
           if (v == null) delete _zwUserProto[key];
           else _zwUserProto[key] = v;
@@ -2337,7 +2344,12 @@
         } catch (_e128sp) { return false; }
         return true;
       }
-    });
+    };
+      _zwProxyHandler.prototype = _zwProxyHandlerProto;
+    }
+    var _zwHandler = new _zwProxyHandler(sel, handle, key);
+    var proxy = new Proxy(_fvTarget, _zwHandler);
+    _zwHandler._zwProxy = proxy;
     // 刀176：wire 家族真平台对象身份登记（k176 注册表咽喉——本函数尾＝全部
     // wire proxy 产品的唯一缓存回写点；invalid-this-value 门用）。
     try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(proxy); } catch (_eK176mp) {}
@@ -2688,6 +2700,7 @@
         if (_k233h) {
           if (!globalThis.__zwAdoptKeys) globalThis.__zwAdoptKeys = {};
           globalThis.__zwAdoptKeys[sel] = 1;
+          globalThis.__zwAdoptVer = ((globalThis.__zwAdoptVer | 0) + 1);
         }
       } catch (_eK233a) {}
     }
@@ -2699,6 +2712,7 @@
   // 集（null = 页面零收养，trap wrapper 单比较快路径）；__zwAdoptFreshCache：
   // sel → {g: 代际, f: fresh 串}（'' = 未绑定/未刷新——注入不触发）。
   globalThis.__zwAdoptKeys = null;
+  globalThis.__zwAdoptVer = 0;
   globalThis.__zwAdoptFreshCache = null;
   globalThis.__zwAdoptGen = function () {
     try {
@@ -6143,6 +6157,7 @@
     try { win = (doc.defaultView) || globalThis.__zwActiveIframeWin || null; } catch (_eRt3iw) {}
     if (!win || typeof win.fetch !== 'function') return;
     function applyWire(wire) {
+      wire = _zwMaterializeWire(wire);
       if (!wire || wire.indexOf(';') < 0) {
         try { el.dispatchEvent(_makeEvent('error', {})); } catch (_eRt3ee) {}
         return;
@@ -18768,14 +18783,33 @@
   // workers-compat M3：ImageBitmap 升级为全局接口类（此前为裸对象——battery
   // 「instanceof ImageBitmap」ReferenceError；HTML spec ImageBitmap 可序列化且
   // 不可构造（无 constructor WebIDL 面），wire 内参仅内部工厂使用）。
-  function ImageBitmap(wire) {
+  function _zwBytesToBinaryString(bytes) {
+    var n = bytes.length;
+    if (!n) return '';
+    var CH = 8192;
+    if (n <= CH) return String.fromCharCode.apply(null, bytes);
+    var parts = [];
+    for (var off = 0; off < n; off += CH) {
+      var end = Math.min(off + CH, n);
+      var sub = typeof bytes.subarray === 'function' ? bytes.subarray(off, end) : bytes.slice(off, end);
+      parts.push(String.fromCharCode.apply(null, sub));
+    }
+    return parts.join('');
+  }
+  function ImageBitmap(wire, lazyW, lazyH) {
     if (typeof wire !== 'string') {
       throw new TypeError("Failed to construct 'ImageBitmap': Illegal constructor.");
     }
-    var dim = String(wire).split(';')[0] || '';
-    var parts = dim.split(':');
-    var bw = parseInt(parts[0], 10) || 0;
-    var bh = parseInt(parts[1], 10) || 0;
+    var bw = 0, bh = 0;
+    if (typeof lazyW === 'number' && typeof lazyH === 'number') {
+      bw = lazyW | 0;
+      bh = lazyH | 0;
+    } else {
+      var dim = String(wire).split(';')[0] || '';
+      var parts = dim.split(':');
+      bw = parseInt(parts[0], 10) || 0;
+      bh = parseInt(parts[1], 10) || 0;
+    }
     this._zwBitmapWire = String(wire);
     this.width = bw;
     this.height = bh;
@@ -18792,16 +18826,77 @@
   // host `__zw_get_image_wire`（image_cache 快照/现场抓取——非 fetch 通道 settle
   // 的静态图源既有链零位移）。相对形 key 按文档基 URL 解析对齐 settle 键。
   //   https://html.spec.whatwg.org/multipage/images.html#the-list-of-available-images
+  // OPTIMIZATION：img 装载路径的位图升格——host 只解码尺寸（decodeImageBitmapMeta），
+  // ImageBitmap 持有 `__zwlazy:<dataURI>`；canvas drawImage/createPattern 等真正消费
+  // 位图时由 _zwImgSourceWire5277 / _zwImageBitmapSourceToWire 物化 RGBA wire（仍走同一
+  // decodeImageBitmap host 解码，语义与直接 createImageBitmap 一致）。避免每张
+  // 976×550 图片生成/跨 V8 复制 >10MB 十进制串并在 JS 堆长期驻留。
+  // `__zwlazy:` 的 data URI 只含不可变源字节；以下两个 helper 统一物化与回填。
+  function _zwMaterializeWire(wire) {
+    var s = String(wire == null ? '' : wire);
+    if (s.indexOf('__zwlazy:') !== 0) return s;
+    try {
+      if (typeof __zw_canvas_op === 'function') {
+        return String(__zw_canvas_op('0', 'decodeImageBitmap', s.slice(9)));
+      }
+    } catch (_eMatLz) {}
+    return '';
+  }
+  function _zwBitmapWireOf(src) {
+    if (!src || src._closed === true) return '';
+    var raw = String(src._zwBitmapWire || '');
+    var full = _zwMaterializeWire(raw);
+    if (full && full.indexOf('!zwdecfail') !== 0) src._zwBitmapWire = full;
+    return full;
+  }
   function _zwImgSourceWire5277(imgSrc) {
     var raw = String(imgSrc == null ? '' : imgSrc);
     try {
       var table = globalThis.__zwImgWireByUrl5277;
       if (table && raw) {
         var key = (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(raw)) ? raw : _zwResolveFetchUrl(raw);
-        if (table[key]) return String(table[key]);
+        if (table[key]) {
+          var tw = String(table[key]);
+          if (tw.indexOf('__zwlazy:') === 0) {
+            var lzFull = _zwMaterializeWire(tw);
+            if (lzFull && lzFull.indexOf('!zwdecfail') !== 0) table[key] = lzFull;
+            tw = lzFull;
+          }
+          return tw;
+        }
       }
     } catch (_eWireLk) {}
     return (typeof __zw_get_image_wire === 'function') ? String(__zw_get_image_wire(raw)) : '';
+  }
+  function _zwImgCreateBitmapLazy5277(blob) {
+    try {
+      if (typeof __zw_canvas_op !== 'function' || typeof ImageBitmap !== 'function') return null;
+      // page/测试替换 createImageBitmap（自定义/自动 fallback）时不得绕过其语义。
+      if (typeof globalThis.createImageBitmap !== 'function' || globalThis.createImageBitmap.__zwShimCIB !== true) return null;
+      var bytes = _zw_blobBytes(blob);
+      if (!bytes || bytes.length === 0) {
+        var _exE = _zwDomException('createImageBitmap: source 解码失败', 'InvalidStateError');
+        _exE._zwDecodeFail = true;
+        return Promise.reject(_exE);
+      }
+      var bin = _zwBytesToBinaryString(bytes);
+      var mime = (blob && blob.type && String(blob.type).indexOf('image/') === 0) ? String(blob.type) : 'image/png';
+      var uri = 'data:' + mime + ';base64,' + btoa(bin);
+      var meta = String(__zw_canvas_op('0', 'decodeImageBitmapMeta', uri));
+      if (!meta || meta.indexOf('!zwdecfail') === 0) {
+        var _exF = _zwDomException('createImageBitmap: source 解码失败', 'InvalidStateError');
+        _exF._zwDecodeFail = true;
+        return Promise.reject(_exF);
+      }
+      var mp = meta.split(':');
+      var w = parseInt(mp[0], 10) || 0;
+      var h = parseInt(mp[1], 10) || 0;
+      var bm = new ImageBitmap('__zwlazy:' + uri, w, h);
+      if (w <= 0 || h <= 0) {
+        return Promise.reject(_zwDomException('createImageBitmap: 解码失败（零尺寸）', 'InvalidStateError'));
+      }
+      return Promise.resolve(bm);
+    } catch (_eLazyCreate) { return null; }
   }
   globalThis.ImageBitmap = globalThis.ImageBitmap || ImageBitmap;
   ImageBitmap.prototype.close = function () {
@@ -18843,7 +18938,7 @@
     // https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-createimagebitmap
     if (src._zwBitmapWire !== undefined) {
       if (src._closed === true || (src.width | 0) <= 0 || (src.height | 0) <= 0) return null;
-      return String(src._zwBitmapWire);
+      return _zwBitmapWireOf(src);
     }
     if (src._zwIsVideoFrame && typeof src._zwGetBitmapWire === 'function') {
       if (src._closed === true) return null;
@@ -18856,8 +18951,7 @@
       if (typeof __zw_canvas_op !== 'function') return null;
       var bytes = _zw_blobBytes(src);
       if (!bytes || bytes.length === 0) return null;
-      var bin = '';
-      for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      var bin = _zwBytesToBinaryString(bytes);
       var mime = (src.type && src.type.indexOf('image/') === 0) ? src.type : 'image/png';
       var uri = 'data:' + mime + ';base64,' + btoa(bin);
       return String(__zw_canvas_op('0', 'decodeImageBitmap', uri));
@@ -19194,6 +19288,7 @@
         return bm;
       });
     };
+    try { globalThis.createImageBitmap.__zwShimCIB = true; } catch (_eMarkCIB) {}
   }
   // R3312：OffscreenCanvas（HTML spec，Done Criteria §3 Tier 3）——主线程离屏 canvas。
   // `new OffscreenCanvas(w, h)` 构造（非 DOM，镜像 standalone _zwMakeCanvas 模式）+ getContext('2d') +
@@ -20796,7 +20891,7 @@
       } else if (image && image._zwBitmapWire) {
         // R34xx：ImageBitmap 源（createImageBitmap 产物——offscreen worker 的
         // fetch+createImageBitmap 路径）直接用其 wire 串。
-        wire = String(image._zwBitmapWire);
+        wire = _zwBitmapWireOf(image);
         // s420：源 origin-clean 旗标传播——createImageBitmap 已捕获（img 源按
         // src 判跨域、canvas 源继承 ctx 旗标，part05 `_zwBitmapUnclean` 写点），
         // pattern 使用面（fillStyle/strokeStyle 设值）同污染（spec：源 not
@@ -21354,6 +21449,8 @@
       }
       // ImageBitmap 源（R3309 createImageBitmap 产物）：直接用其 wire 串调 drawImage host op。
       if (image && image._zwBitmapWire && !image._closed) {
+        var bmWire = _zwBitmapWireOf(image);
+        if (!bmWire) return;
         var bmw = image.width | 0;
         var bmh = image.height | 0;
         if (bmw <= 0 || bmh <= 0) return;
@@ -21361,7 +21458,7 @@
         // false 则设画布 origin-clean false；security 源经 createImageBitmap 捕获）。
         if (image._zwBitmapUnclean) this._zwUnclean = true;
         if (a.length === 3) {
-          __zw_canvas_op(h, 'drawImage', image._zwBitmapWire, String(a[1]), String(a[2]),
+          __zw_canvas_op(h, 'drawImage', bmWire, String(a[1]), String(a[2]),
             image._zwBitmapCs || 'srgb');
           // R34xx：float16 上下文 + float16 位图 → 记录原始浮点像素覆盖层
           //（createImageBitmap.srgb.rgba.float16 越界值往返——u8 缓冲无法存 2/-1）。
@@ -21369,11 +21466,11 @@
             this._f16Overlay = { x: a[1] | 0, y: a[2] | 0, w: bmw, h: bmh, data: image._zwBitmapF16 };
           }
         } else if (a.length === 5) {
-          __zw_canvas_op(h, 'drawImageScaled', image._zwBitmapWire,
+          __zw_canvas_op(h, 'drawImageScaled', bmWire,
             String(a[1]), String(a[2]), String(a[3]), String(a[4]),
             image._zwBitmapCs || 'srgb');
         } else if (a.length === 9) {
-          __zw_canvas_op(h, 'drawImageSliced', image._zwBitmapWire,
+          __zw_canvas_op(h, 'drawImageSliced', bmWire,
             String(a[1]), String(a[2]), String(a[3]), String(a[4]),
             String(a[5]), String(a[6]), String(a[7]), String(a[8]),
             image._zwBitmapCs || 'srgb');

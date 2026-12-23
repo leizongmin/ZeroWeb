@@ -37,6 +37,9 @@ pub struct CanvasRegistry {
     /// decodeImageBitmap 结果缓存（源 data URI → wire）。纯字节解码、无文档域状态，
     /// 跨导航保留；有界 FIFO 防重复解码同图（bilibili 轮播/封面重复 3-6 次 ≈ 1.2s）。
     decode_wire_cache: DecodeWireCache,
+    /// decodeImageBitmapMeta 缓存（源 data URI → `"w:h"`）：img 装载仅需尺寸，
+    /// 不生成 RGBA 文本 wire（同图 976×550 十进制串 >10MB，是图片回调主成本）。
+    decode_meta_cache: DecodeMetaCache,
 }
 
 /// decodeImageBitmap 有界结果缓存：逐条与总量上限防 wire 串（RGBA 文本）撑爆内存。
@@ -76,6 +79,42 @@ impl DecodeWireCache {
     }
 }
 
+/// decodeImageBitmapMeta 有界缓存（只存极小 `"w:h"` 串，键为 data URI）。
+#[derive(Default)]
+struct DecodeMetaCache {
+    entries: HashMap<String, String>,
+    order: VecDeque<String>,
+    bytes: usize,
+}
+
+impl DecodeMetaCache {
+    const MAX_ENTRIES: usize = 128;
+    const MAX_BYTES: usize = 8 * 1024 * 1024;
+
+    fn get(&self, src: &str) -> Option<&str> {
+        self.entries.get(src).map(String::as_str)
+    }
+
+    fn insert(&mut self, src: &str, meta: &str) {
+        let entry_bytes = src.len() + meta.len();
+        if self.entries.contains_key(src) {
+            return;
+        }
+        while !self.order.is_empty()
+            && (self.entries.len() >= Self::MAX_ENTRIES || self.bytes + entry_bytes > Self::MAX_BYTES)
+        {
+            if let Some(old) = self.order.pop_front()
+                && let Some(old_val) = self.entries.remove(&old)
+            {
+                self.bytes = self.bytes.saturating_sub(old.len() + old_val.len());
+            }
+        }
+        self.entries.insert(src.to_owned(), meta.to_owned());
+        self.order.push_back(src.to_owned());
+        self.bytes += entry_bytes;
+    }
+}
+
 impl CanvasRegistry {
     /// 创建空注册表。
     pub fn new() -> Self {
@@ -88,6 +127,7 @@ impl CanvasRegistry {
             next_path_id: 1,
             paths: HashMap::new(),
             decode_wire_cache: DecodeWireCache::default(),
+            decode_meta_cache: DecodeMetaCache::default(),
             font_loader: std::sync::Arc::new(std::sync::Mutex::new(
                 zero_render_foundation::font::loader::FontLoader::new(),
             )),
@@ -467,15 +507,30 @@ fn parse_image_data_wire(s: &str) -> zero_canvas::ImageData {
 
 /// RGBA 像素 → canvas ImageData 线串 `"w:h;r,g,b,a,..."`（getImageData 对偶格式，R3309 createImageBitmap）。
 /// 供 drawImage 系列（经 `parse_image_data_wire` 反向解析）消费。与 getImageData 输出端编码逻辑一致。
+fn push_u8_decimal(out: &mut String, b: u8) {
+    if b >= 100 {
+        out.push((b / 100 + b'0') as char);
+        out.push((b / 10 % 10 + b'0') as char);
+        out.push((b % 10 + b'0') as char);
+    } else if b >= 10 {
+        out.push((b / 10 + b'0') as char);
+        out.push((b % 10 + b'0') as char);
+    } else {
+        out.push((b + b'0') as char);
+    }
+}
+
 fn encode_image_wire(pixels: &[u8], width: u32, height: u32) -> String {
-    let mut out = format!("{}:{};", width, height);
-    let mut first = true;
-    for b in pixels {
-        if !first {
+    let mut out = String::with_capacity(16 + pixels.len() * 4);
+    out.push_str(&width.to_string());
+    out.push(':');
+    out.push_str(&height.to_string());
+    out.push(';');
+    for (i, &b) in pixels.iter().enumerate() {
+        if i > 0 {
             out.push(',');
         }
-        first = false;
-        out.push_str(&b.to_string());
+        push_u8_decimal(&mut out, b);
     }
     out
 }
@@ -563,6 +618,23 @@ pub fn canvas_context_op(reg: &mut CanvasRegistry, handle: &str, op: &str, args:
         //（PNG/JPEG/WebP/SVG 统一解码），输出 wire 串 `"w:h;r,g,b,a,..."`（getImageData 对偶格式，
         // drawImage 经 parse_image_data_wire 消费）。解码失败返 `"0:0;"`（JS 侧据尺寸 0 判失败 reject）。
         // 无 ctx 依赖（纯解码），handle 忽略。
+        // 仅尺寸变体：img 装载只需 width/height；跳过 encode_image_wire 的逐像素十进制
+        // 大串（976×550 → 2.1M 槽 → >10MB 字符串经 V8 边界/JS 持有，是图片加载回调主耗时）。
+        // 画布真正消费位图像素时由 JS 延迟调 decodeImageBitmap 物化，语义不变。
+        "decodeImageBitmapMeta" => {
+            let src = arg(0);
+            if let Some(cached) = reg.decode_meta_cache.get(src) {
+                return cached.to_owned();
+            }
+            let out = match zero_render_foundation::image_cache::decode_data_uri(src) {
+                Ok(img) => format!("{}:{}", img.width, img.height),
+                Err(_) => "!zwdecfail".into(),
+            };
+            if !out.starts_with("!zwdecfail") {
+                reg.decode_meta_cache.insert(src, &out);
+            }
+            out
+        }
         "decodeImageBitmap" => {
             let src = arg(0);
             if let Some(cached) = reg.decode_wire_cache.get(src) {

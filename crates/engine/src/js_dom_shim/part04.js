@@ -4862,13 +4862,7 @@
         }
         // DocumentFragment handle（nodeType 11 / '#document-fragment'）/ Comment（nodeType 8 / '#comment'）/
         // Text（nodeType 3 / '#text'）——均为 create 句柄无 selector，经 handle set 区别于普通元素句柄。
-        var isFrag = handle && _fragmentHandles[handle];
-        var isShadow = handle && _shadowHandles[handle];
-        var isComment = handle && _commentHandles[handle];
-        var isText = handle && _textHandles[handle];
-        var isPI = handle && _piHandles[handle];
         // R376（js-dom M4/DC-3）：**Element 反射族不对 text/comment/PI handle 暴露**——
-        // spec 这些 IDL 成员在 Element（text 的 proto 链无此名，`in` 与直读均 undefined；
         // WPT dom/historical "Node member must be removed" 全族：attributes/namespaceURI/
         // prefix/localName/hasAttributes/isSupported 对 text/doc/doctype 期望 undefined；
         // 旧 proxy get trap 对任意 handle 服务元素反射面 → text 直读得对象/null）。
@@ -21502,6 +21496,7 @@
         return _zwTrapGetBodyRef;
       })(),
       set: function(_t, prop, value, receiver) {
+        var _zwH = this, sel = _zwH._zwSel, handle = _zwH._zwHandle, key = _zwH._zwKey, proxy = _zwH._zwProxy;
         var p = String(prop);
         // 刀k233（wptfyi-html）：收养坐标注入（set trap 面）——与 get trap wrapper
         // 同源判定（__zwAdoptKeys + __zwAdoptFreshFor 代际缓存）。set 与 get 共享

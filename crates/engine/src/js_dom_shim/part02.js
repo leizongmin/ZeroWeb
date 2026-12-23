@@ -10904,7 +10904,17 @@
     // 位图内容复制为独立实例；battery 三案「instanceof ImageBitmap」+ transfer 面同参）。
     // wire 串复制即像素快照复制（wire 为不可变编码）。
     if (typeof ImageBitmap === 'function' && val instanceof ImageBitmap) {
-      var _ibc = new ImageBitmap(val._zwBitmapWire || '');
+      var _ibLazy = String(val._zwBitmapWire || '');
+      var _ibFull = (typeof _zwMaterializeWire === 'function') ? _zwMaterializeWire(_ibLazy) : _ibLazy;
+      var _ibc;
+      if (_ibFull && _ibFull.indexOf('!zwdecfail') !== 0) {
+        _ibc = new ImageBitmap(String(_ibFull));
+      } else if (_ibLazy.indexOf('__zwlazy:') === 0) {
+        // 物化不可用时保留惰性源与尺寸（同上下文仍可消费）；有解密环境走上面的快照复制。
+        _ibc = new ImageBitmap(_ibLazy, val.width | 0, val.height | 0);
+      } else {
+        _ibc = new ImageBitmap(_ibFull);
+      }
       seen.set(val, _ibc); return _ibc;
     }
     // W3C WebCodecs [Serializable] / [Transferable]（VideoFrame / AudioData / Encoded*Chunk）

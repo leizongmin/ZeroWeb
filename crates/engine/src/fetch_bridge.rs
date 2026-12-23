@@ -186,12 +186,22 @@ impl Drop for FetchLaunchGuard {
 
 /// 编码字节为 `__zw_bytes:` + csv-decimal wire（供测试对称 + 文档）。空字节 → 仅前缀。
 pub fn encode_body_bytes(bytes: &[u8]) -> String {
-    let mut s = String::from(BYTES_PREFIX);
-    for (i, b) in bytes.iter().enumerate() {
+    let mut s = String::with_capacity(BYTES_PREFIX.len() + bytes.len() * 4);
+    s.push_str(BYTES_PREFIX);
+    for (i, &b) in bytes.iter().enumerate() {
         if i > 0 {
             s.push(',');
         }
-        s.push_str(&b.to_string());
+        if b >= 100 {
+            s.push((b / 100 + b'0') as char);
+            s.push((b / 10 % 10 + b'0') as char);
+            s.push((b % 10 + b'0') as char);
+        } else if b >= 10 {
+            s.push((b / 10 + b'0') as char);
+            s.push((b % 10 + b'0') as char);
+        } else {
+            s.push((b + b'0') as char);
+        }
     }
     s
 }

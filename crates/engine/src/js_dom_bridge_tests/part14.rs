@@ -3365,3 +3365,93 @@ fn k38406_csm_transform_computed_face_function_form() {
         "computedStyleMap().get('transform') computed 函数形"
     );
 }
+
+/// 惰性 ImageBitmap（img 装载只解码尺寸，wire 以 `__zwlazy:<dataURI>` 持有）在
+/// 真正被画布消费/克隆时必须物化回完整 RGBA wire：drawImage、createPattern、
+/// createImageBitmap(bitmap) 与 structuredClone 四条消费面均保持像素语义。
+#[test]
+fn test_lazy_image_bitmap_materializes_on_consume() {
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body><canvas id='dst' width='6' height='6'></canvas></body></html>".to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+
+    sandbox
+        .execute(
+            "var RED_PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';\
+             var uri = 'data:image/png;base64,' + RED_PNG_B64;\
+             var bm = new ImageBitmap('__zwlazy:' + uri, 1, 1);\
+             globalThis.__lazyW = String(bm.width);\
+             globalThis.__lazyIsLazy = String(bm._zwBitmapWire.indexOf('__zwlazy:') === 0);\
+             var ctx = document.getElementById('dst').getContext('2d');\
+             ctx.drawImage(bm, 0, 0);\
+             var p1 = ctx.getImageData(0, 0, 1, 1).data;\
+             globalThis.__drawPixel = String(p1[0] + ',' + p1[1] + ',' + p1[2]);\
+             globalThis.__afterDrawLazy = String(bm._zwBitmapWire.indexOf('__zwlazy:') === 0);\
+             var pat = ctx.createPattern(new ImageBitmap('__zwlazy:' + uri, 1, 1), 'repeat');\
+             ctx.fillStyle = pat;\
+             ctx.fillRect(2, 2, 1, 1);\
+             var p2 = ctx.getImageData(2, 2, 1, 1).data;\
+             globalThis.__patPixel = String(p2[0] + ',' + p2[1] + ',' + p2[2]);\
+             createImageBitmap(new ImageBitmap('__zwlazy:' + uri, 1, 1)).then(function (bm2) {\
+               ctx.drawImage(bm2, 3, 3);\
+               var p3 = ctx.getImageData(3, 3, 1, 1).data;\
+               globalThis.__cibPixel = String(p3[0] + ',' + p3[1] + ',' + p3[2]);\
+               globalThis.__cibOk = 'ok';\
+             }, function (e) { globalThis.__cibOk = 'reject:' + String(e && e.name); });\
+             var sc = structuredClone(new ImageBitmap('__zwlazy:' + uri, 1, 1));\
+             ctx.drawImage(sc, 4, 4);\
+             var p4 = ctx.getImageData(4, 4, 1, 1).data;\
+             globalThis.__clonePixel = String(p4[0] + ',' + p4[1] + ',' + p4[2]);",
+        )
+        .unwrap();
+    sandbox.execute("globalThis.__noop = 1;").unwrap();
+    sandbox.execute("globalThis.__noop = 2;").unwrap();
+    assert_eq!(sandbox.execute("globalThis.__lazyW").unwrap().value, "1");
+    assert_eq!(
+        sandbox.execute("globalThis.__lazyIsLazy").unwrap().value,
+        "true",
+        "构造后保持惰性 wire"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__drawPixel").unwrap().value,
+        "255,0,0",
+        "drawImage 消费惰性位图时物化并绘制红色像素"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__afterDrawLazy").unwrap().value,
+        "false",
+        "drawImage 物化后回填完整 wire 缓存"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__patPixel").unwrap().value,
+        "255,0,0",
+        "createPattern 消费惰性位图时物化"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__cibOk").unwrap().value,
+        "ok"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__cibPixel").unwrap().value,
+        "255,0,0",
+        "createImageBitmap(惰性 bitmap) 克隆像素"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__clonePixel").unwrap().value,
+        "255,0,0",
+        "structuredClone(惰性 bitmap) 保持可绘制像素"
+    );
+}
