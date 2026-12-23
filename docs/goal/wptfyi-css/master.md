@@ -2,9 +2,17 @@
 > **方向纠偏（2026-12-21 更新，P0 — 立即生效）**
 > - 近期 `k383` 长尾刀（`k383㊵ +2P`、`k383㊶ +6P`）单刀收益过低。**暂停 `<20P` 的单页长尾精修**（真回归止血刀不在此限）。
 > - **优先事项（按 ROI 排序）**：
->   1. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数；**12-23 k38403 已勘形：787 页 16,331 子测 2,342F，baseline-alignment 595F 最大同质族＝修复刀 k38404**）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
+>   1. **高分母 testharness 扩面**：优先扩大覆盖率低的 CSS 大套件——`css/css-grid`（12-18 快照缺口 6,267；12-20 本地 testharness 腿实测残差 **2,827F**＝渲染流 abspos 收割后，k38354 伴随底数；**12-23 k38403 已勘形：787 页 16,331 子测 2,342F，baseline-alignment 595F 最大同质族＝修复刀 k38404**；**12-23 k38404 已落库（783151658）：offset 通道 rect 双臂读，common 域 F2P=88 P2F=0＝2,342F→2,254F，残差 96F＝块轴基线行高另根因**）、`css/css-text`（377/2,097，缺口 **3,660**）、`css/selectors`（300/863，缺口 **3,318**）、`css/css-transforms`（112/939，缺口 **3,115**）。
 >   - **12-22 勘形修订（k38397/k38398）**：css-text 缺口已被语料波关闭，真残差 **449F**（k38398，対端 k38399 修 text-transform 170F）；**css-backgrounds** 周跑 0/674＝css-face-b 撞 job_timeout 截断（拆片已修，下轮周跑自动恢复 ~2,621P 位），真计分面 65 文件 3,434 子测・残差 **813F**（k38397 census；语料 hash 级完整无语料缺口；12-23 k38400 background 写读刀后计分面 **2,745P/689F，−124F 零 P2F**，残差 689F＝computed 通路域另刀）；selectors 已由 k38392-95 收割；css-transforms 已勘形＋插值族已收割（12-23 k38401 勘形/k38402 修复刀）：112 页 5,531 子测 **4,199P/1,329F/3T → 4,285P/1,243F**（k38402 matrix Gram-Schmidt 分解插值 F2P=86 零 P2F；残差 1,243F＝none 端点语义 20F＋matrix3d 4×4 域＋compositing ~255F＋gCS null/inline-value 等）。扩面含义修正：周跑 covered 面＝通过子集，增长＝「周跑执行恢复＋修引擎 F→P」，纯 fetch 不加分。
 > - **原优先事项 1「回退止血」已闭合（12-19 落地，12-21 HEAD 复验销账）**：回退 −1,038＝CI 机器慢化 90s 页预算截断（995fe891d 归因，非引擎回归），止血刀 `e3f1ca2ae` 三分片 `script_timeout: 600s` 已落库——**watch：12-26 周报核对三页 n 恢复满额**（color-hsl 3,753 满额位）；真回归 −9＝⑭ c95de2fda 引入，R6940-43 四刀治愈，12-21 HEAD solo 复验三页态与刀收账逐位恒等（pos16 13P/5F・through-absolute 5P/1F・spanner 2P/0F，k38357）。
+
+**2026-12-23 09:0x · 刀 k38404 收账＝shim offset 通道 rect 双臂读（drain 态视图劈叉治愈 id 突变页 offsetLeft 文档绝对化）＝css-grid 全池 census F2P=88 P2F=0 零回归＝commit 783151658（k38408 推窗带上 origin）**
+
+- 根因链（D2/D3/D4 三轮插桩定谳，CLAIM `.acceptance/wptfyi-css/k38403/CLAIM-k38404.md`）：k38390 对 rect 通道的 rekey 在同 turn（未 drain）窗把可解析的排除视图旧 sel 换成恒 miss 的现值 sel → `_zwOffsetOffset` opRect null → viewport 回落 → offsetLeft/Top 文档绝对化；drain 后窗语义反转（k38390 驱动案）＝rect 通道视图语义随 drain 态劈叉。判据页拓扑勘误两演（1 列×4 行非 4 列；期望模型成立，taffy/grid 无罪）后五臂探针隔离钉域到 js_dom_shim。
+- 修：`_zwOffsetOffset` rect 双臂读——rekey sel 先（drain 后窗）→ miss 回落原排除视图 sel（同 turn 窗）→ 再 miss 回落 handle/k214 身份臂 → 全 miss 才 viewport 回落。JS-only 零 .rs（fmt/clippy/make test 不适用，k38390 先例口径），census 池即回归网。
+- 验证：判据页 001/002 solo 48/48 全翻绿；探针 A-E 五臂隔离（A/C/E PASS・B PASS・D=精确复现 49/207/322/430 塌形）；css-grid 全池 census（801 页 23,599 子测，含探针页不计账）対 k38403 基线键级：common 16,331 键 **F2P=88 P2F=0**（001/002 各 44，13,989P→14,077P）＝池 2,342F→2,254F；only-new 6,476 全为 probe-k38404* 探针页（已出语料，证据 `.acceptance/wptfyi-css/k38404/` probes 11 JSON＋11 HTML）。
+- 门禁（共享树窗口证据链）：本刀双腿首发撞对流 k38408 TranslateCalc WIP 编译红（E0004 中间态非本刀面，`gates-k38404.log` 在案）；k38408 落库后其门禁全链跑在含本刀码面树上——engine lib 双臂 base=f43694d2 红名集 74 名逐名恒等、reftest Layout 520/521＋Text 204/204 唯一在账红六代恒等、census6 bin「pre-rebase head d52736466＝k38404+face 树」4,668P——两腿按同树证据收账；k38408 自账 census F2P=52 P2F=5 与本刀域不相交互证。
+- 家族残差站账：003/004/005/006(la) 各 24F＝height 块轴基线行高（003 连 auto-auto 都挂 expected 104 got 92＝align-items: baseline 对行尺寸贡献缺口，k383⑱/k383㉟ block 轴域）＝**96F 另根因**不入本刀；595F 族余量（~331F 真布局缺口）照旧分账。下刀候选：块轴基线行高族 96F 勘形，或 595F 余量勘形。
 
 **2026-12-23 08:3x · 刀 k38408 收账＝translate 属性 calc 槽静态折叠膜③＋engine 三通路型别标（双错相消揭穿勘形三演）＝css-transforms 全池 112 页 5,531 子测 4,621P→4,668P，F2P=52 P2F=5 净+47＝commit 052976fa2**
 
