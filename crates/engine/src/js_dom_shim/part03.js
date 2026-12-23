@@ -53167,6 +53167,91 @@ return e;
     if (_piHandles[handle]) return 32;
     return 1;
   }
+  // OPTIMIZATION（bilibili 热值属性）：tagName/localName/namespaceURI 抽成 wrapper 直答
+  // helper——CE registry 为空时无用户原型 accessor 优先，wrapper 在 memo/dyn-mark/载体
+  // 调用之前直接返回（跳过每次读的 memo 查表、动态标记栈、try/finally 与 body 前导
+  // 分支）。逻辑须与 get body 同名分支保持一致（body 仍服务 CE 非空路径）。
+  // https://dom.spec.whatwg.org/#dom-element-tagname
+  // https://dom.spec.whatwg.org/#dom-node-namespaceuri
+  function _zwFastTagNameOf(sel, handle, leaf) {
+    if (handle && _nsHandles[handle]) {
+      var _nsh = _nsHandles[handle];
+      var _r120q = _nsh.qualifiedName;
+      var _r120up = '';
+      for (var _u = 0; _u < _r120q.length; _u++) {
+        var _uc = _r120q.charAt(_u);
+        _r120up += (_uc >= 'A' && _uc <= 'Z') ? _uc : (_uc >= 'a' && _uc <= 'z')
+          ? String.fromCharCode(_uc.charCodeAt(0) - 32) : _uc;
+      }
+      return _nsh.htmlUpper ? _r120up : _r120q;
+    }
+    if (leaf & 62) return undefined;
+    if (_zwSelNs(sel, handle)) {
+      var _r5000t = '';
+      try { _r5000t = String(__zw_get_tag(sel) || ''); } catch (_e5000t) {}
+      if (_r5000t) return _r5000t;
+    }
+    try {
+      var _k442tnDoc = null;
+      if (handle && globalThis.__zwAdoptDocByHandle
+          && Object.prototype.hasOwnProperty.call(globalThis.__zwAdoptDocByHandle, String(handle))) {
+        _k442tnDoc = globalThis.__zwAdoptDocByHandle[String(handle)];
+      } else if (!handle && sel && globalThis.__zwAdoptDocBySel
+          && Object.prototype.hasOwnProperty.call(globalThis.__zwAdoptDocBySel, String(sel))) {
+        _k442tnDoc = globalThis.__zwAdoptDocBySel[String(sel)];
+      }
+      if (!_k442tnDoc && handle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+        var _k442tnLink = _zwNodeParent[String(handle)];
+        if (_k442tnLink && _k442tnLink.plainParent
+            && !_k442tnLink.parentSel && !_k442tnLink.parentHandle) {
+          var _k442tnCur = _k442tnLink.plainParent, _k442tnG = 0;
+          while (_k442tnCur && _k442tnG++ < 64) {
+            if (_k442tnCur.nodeType === 9) { _k442tnDoc = _k442tnCur; break; }
+            try {
+              var _k442tnOd = _k442tnCur.ownerDocument;
+              if (_k442tnOd && _k442tnOd.nodeType === 9) { _k442tnDoc = _k442tnOd; break; }
+            } catch (_eK442tnOd) {}
+            try { _k442tnCur = _k442tnCur.parentNode; } catch (_eK442tnUp) { break; }
+          }
+          if (_k442tnDoc && _k442tnDoc !== globalThis.document) {
+            try {
+              if (!globalThis.__zwAdoptDocByHandle) globalThis.__zwAdoptDocByHandle = {};
+              globalThis.__zwAdoptDocByHandle[String(handle)] = _k442tnDoc;
+            } catch (_eK442tnWt) {}
+          }
+        }
+      }
+      if (_k442tnDoc && typeof _k442tnDoc.contentType === 'string'
+          && _k442tnDoc.contentType !== 'text/html') {
+        var _k442tnFast = String(_zwTagFast(sel, handle) || '');
+        if (_k442tnFast) return _k442tnFast.toLowerCase();
+      }
+    } catch (_eK442tn) {}
+    return _zwTagFast(sel, handle);
+  }
+  function _zwFastLocalNameOf(sel, handle, leaf) {
+    if (leaf & 62) return undefined;
+    if (handle && _nsHandles[handle]) return _nsLocal(_nsHandles[handle].qualifiedName);
+    var _ln = _zwTagFast(sel, handle);
+    if (_zwSelNs(sel, handle)) {
+      var _r5000ln = '';
+      try { _r5000ln = String(__zw_get_tag(sel) || ''); } catch (_e5000ln) {}
+      if (_r5000ln) return _r5000ln;
+    }
+    var _lnOut = '';
+    for (var _lni = 0; _lni < _ln.length; _lni++) {
+      var _lnc = _ln.charAt(_lni);
+      _lnOut += (_lnc >= 'A' && _lnc <= 'Z') ? String.fromCharCode(_lnc.charCodeAt(0) + 32) : _lnc;
+    }
+    return _lnOut;
+  }
+  function _zwFastNamespaceURIOf(sel, handle, leaf) {
+    if (handle && _nsHandles[handle]) return _nsHandles[handle].namespace;
+    if (leaf & 62) return undefined;
+    var _r5000nsg = _zwSelNs(sel, handle);
+    if (_r5000nsg) return _r5000nsg;
+    return 'http://www.w3.org/1999/xhtml';
+  }
   // FV/命名属性预置表提升为模块常量（旧每次 proxy 新建字面量 + 逐 tag concat）：只读。
   var _zwFvProps = ['validity', 'validationMessage', 'willValidate', 'checkValidity',
                     'reportValidity', 'setCustomValidity'];
@@ -53386,6 +53471,26 @@ return e;
                 && !(typeof _zwUserProto !== 'undefined' && _zwUserProto[_k233key])) {
               return undefined;
             }
+          }
+        }
+        // OPTIMIZATION：CE registry 为空时热值属性/缓存命中 childNodes wrapper 直答。
+        if (_ce_registry_gen === 0 && (prop === 'tagName' || prop === 'localName' || prop === 'namespaceURI')) {
+          var _fvLeaf = _zwH._zwLeaf;
+          if (!_fvLeaf) {
+            _fvLeaf = _zwLeafCodeFor(handle);
+            _zwH._zwLeaf = _fvLeaf;
+          }
+          if (prop === 'tagName') return _zwFastTagNameOf(_k233sel, handle, _fvLeaf);
+          if (prop === 'localName') return _zwFastLocalNameOf(_k233sel, handle, _fvLeaf);
+          return _zwFastNamespaceURIOf(_k233sel, handle, _fvLeaf);
+        }
+        if (prop === 'childNodes') {
+          var _fvCn = globalThis._zwLiveNLCache;
+          if (_fvCn && _fvCn[_k233key]) {
+            try {
+              if (typeof _fvCn[_k233key].__zwRefresh === 'function') _fvCn[_k233key].__zwRefresh();
+            } catch (_eFvCn) {}
+            return _fvCn[_k233key];
           }
         }
         var _zwHit = _zwMemo[prop];
