@@ -4,7 +4,8 @@
 //! composite/image-data wire）。纯 zero_canvas/zero_render_foundation 类型，无 DOM/选择器依赖。
 //! pub canvas_context_op 经 `pub use canvas::*` 重导出，register_dom_callbacks 调用点零改动。
 
-use std::collections::{HashMap, VecDeque};
+use hashbrown::HashMap;
+use std::collections::VecDeque;
 
 /// Canvas host 注册表：上下文表 + 渐变表 + Path2D 表。
 ///

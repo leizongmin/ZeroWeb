@@ -311,6 +311,8 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         in_flow_children_iter,
         direction,
         style.grid_auto_flow(),
+        style.grid_is_lanes(),
+        style.grid_lanes_fit_tolerance_zero(),
         align_items.unwrap_or(AlignItems::STRETCH),
         justify_items.unwrap_or(AlignItems::STRETCH),
         &name_resolver,

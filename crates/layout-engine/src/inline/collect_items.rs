@@ -2820,6 +2820,32 @@ is_isolated_bidi: style.is_some_and(|s| {
                 ((lh - fs) / 2.0).max(0.0)
             };
             Some(pad_px(&s.padding_top) + half_leading + fs * ratio)
+        } else if ty.is_some_and(|t| t.eq_ignore_ascii_case("image")) {
+            // 刀k530（HTML 渲染 §images-3，whatwg/html#5065 判例 = Firefox）：
+            // broken（load-failed 定谳——宿主抓取/解码失败集槽，见
+            // image_state 模块安全门）input-image 显示 alt 文本，基线 = 内容
+            // 首行 strut 基线（file 臂同式口径；ref 侧 inline-block 内文行同源
+            // exact parity）。working image / 槽外未知（含 decode-pending）返回
+            // None 落下方替换盒底缘回退（CSS2 §10.8.1）——working input-image
+            // 行（baseline-alignment image-with-src 六案）现状即此臂且绿。
+            let broken = elem
+                .get_attribute("src")
+                .is_some_and(|src| crate::image_state::image_state_hash_slot_contains(&src));
+            broken.then(|| {
+                let (fs, lh) =
+                    resolve_font_metrics_with_provider(Some(s), self.font_metric_provider.as_ref());
+                let is_ahem = s
+                    .font_family
+                    .iter()
+                    .any(|f| f.trim_matches('"').eq_ignore_ascii_case("Ahem"));
+                let ratio = ascent_ratio_lookup(&self.ascent_ratio_overrides, node_id, is_ahem);
+                let half_leading = if runtime_flags::strut_neg_leading() {
+                    (lh - fs) / 2.0
+                } else {
+                    ((lh - fs) / 2.0).max(0.0)
+                };
+                pad_px(&s.padding_top) + half_leading + fs * ratio
+            })
         } else if ty
             .map(|t| t.to_ascii_lowercase())
             .as_deref()

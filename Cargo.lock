@@ -8155,6 +8155,7 @@ name = "zero-style-system"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "hashbrown 0.17.1",
  "serde",
  "slotmap",
  "thiserror 2.0.18",
@@ -8207,6 +8208,7 @@ dependencies = [
  "zero-css-parser",
  "zero-dom",
  "zero-engine",
+ "zero-layout-engine",
  "zero-media",
  "zero-net",
  "zero-page-runtime",

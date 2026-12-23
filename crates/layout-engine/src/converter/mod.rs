@@ -31,6 +31,14 @@ pub(crate) fn container_type_contain_enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var("ZW_CONTAINER_TYPE_CONTAIN").as_deref() != Ok("0"))
 }
 
+/// k38417 kill-switch 读取（进程级缓存）：`ZW_GRID_LANES_NOWRAP=0` 回退纯
+/// css-grid-1 §8.5 语义（grid-lanes 容器与其他容器同门）。热路径与
+/// [`container_type_contain_enabled`] 同款 OnceLock 单读。
+pub(crate) fn zw_grid_lanes_nowrap_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("ZW_GRID_LANES_NOWRAP").as_deref() != Ok("0"))
+}
+
 /// R5153（css-contain-5 §3.1 query container containment）：container-type 蕴含
 /// containment——`size` 型施加 layout+style+**size**、`inline-size` 型施加
 /// layout+style+**inline-size**。布局尺寸化消费点按「声明 contain ∪ container-type
@@ -271,6 +279,18 @@ pub fn computed_style_to_taffy(
         // 块方向接线属垂直域独立刀面。
         vertical_writing_mode: style.writing_mode.is_vertical_block_flow(),
         vertical_writing_mode_rl: style.writing_mode.is_block_flow_rl(),
+        // css-grid-3（grid-lanes）：display: grid-lanes 在 display 枚举层映射 Grid、
+        // canonical 串存 display_lanes_canonical（k383⑭）——placement 据此在无显式
+        // 主轴轨且 fit-tolerance 非严格零形时走单一 lane 带并排语义；有显式主轴轨、
+        // fit-tolerance 零形（§4.2 tie threshold 0＝逐轨严格放置）与 display:grid 均
+        // 保 css-grid-1 §8.5 step 4 回绕（column-minimum-size 页期望显式列内回绕
+        // stretch、track-sizing/auto-repeat 族期望逐轨堆叠，实证）。
+        // kill-switch `ZW_GRID_LANES_NOWRAP=0` 回退纯 §8.5 语义。
+        grid_is_lanes: style.display_lanes_canonical.is_some() && zw_grid_lanes_nowrap_enabled(),
+        // fit-tolerance 零形判定按 parse_grid_lanes_tolerance 规范化串：'0'/'0px'/
+        // '-0px' → '0px'，'0%' 原样；normal/infinite/正长/%/calc 形不属零形
+        // （calc 求零形需字体上下文，parked k38418）。
+        grid_lanes_fit_tolerance_zero: matches!(style.fit_tolerance.as_deref(), Some("0px") | Some("0%")),
         overflow: taffy::geometry::Point {
             x: convert_overflow_computed(&overflow_x_computed, &style.overflow_x),
             y: convert_overflow_computed(&overflow_y_computed, &style.overflow_y),

@@ -27,6 +27,7 @@ pub mod flex_table_baseline;
 pub mod float_positioning;
 pub mod font_resolution;
 mod form_layout;
+pub mod image_state;
 pub mod inline;
 pub mod inline_block_split;
 mod inline_content;

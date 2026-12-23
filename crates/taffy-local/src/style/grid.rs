@@ -234,6 +234,23 @@ pub trait GridContainerStyle: CoreStyle {
         false
     }
 
+    /// css-grid-3（grid-lanes）：本容器为 `display: grid-lanes`——无显式主轴轨时
+    /// 自动放置沿单一 lane 带并排排布（不按 css-grid-1 §8.5 step 4 回绕）；有显式
+    /// 主轴轨时消费端保 §8.5 回绕（显式列内 stretch，column-minimum-size 页实证）。
+    /// 默认 false（display:grid 字面 §8.5 语义：无显式主轴轨时隐式界为 1，逐项回绕）。
+    #[inline(always)]
+    fn grid_is_lanes(&self) -> bool {
+        false
+    }
+
+    /// css-grid-3（grid-lanes）§4.2：fit-tolerance 解析为严格零形（tie threshold 0）
+    /// ——自动放置不容差地逐轨取最短，placement 对这类容器保 css-grid-1 §8.5 step 4
+    /// 回绕界（WPT grid-lanes/track-sizing/auto-repeat 族实证）。默认 false。
+    #[inline(always)]
+    fn grid_lanes_fit_tolerance_zero(&self) -> bool {
+        false
+    }
+
     /// Get a grid item's row or column placement depending on the axis passed
     #[inline(always)]
     fn grid_template_tracks(&self, axis: AbsoluteAxis) -> Option<Self::TemplateTrackList<'_>> {

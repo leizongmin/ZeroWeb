@@ -12,8 +12,9 @@ pub(crate) mod style_range;
 /// 按**样式规则**回滚需要规则身份；同规则声明在级联重选中一体排除）。
 pub(crate) type MatchingDecl = (String, String, bool, (u32, u32, u32), Option<usize>, u32);
 
+use hashbrown::{HashMap as FastHashMap, HashSet as FastHashSet};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use zero_css_parser::ast::{
@@ -37,11 +38,11 @@ use zero_dom::{AttrNsScope, Document, NodeId, NodeKind};
 struct NodeKeySet {
     /// 严格祖先+自身的 tag 名（ASCII 小写，与 `matches_type` 的
     /// `local_name.eq_ignore_ascii_case` 语义对齐）。
-    tags: HashSet<String>,
+    tags: FastHashSet<String>,
     /// id 属性值（精确串，与 `matches_id` 一致）。
-    ids: HashSet<String>,
+    ids: FastHashSet<String>,
     /// class token（精确串，与 `matches_class` 一致）。
-    classes: HashSet<String>,
+    classes: FastHashSet<String>,
 }
 
 impl NodeKeySet {
@@ -93,7 +94,7 @@ impl NodeKeySet {
 
 /// 全文档节点 → 祖先链键摘要表（pass 级，`install_pass_ancestor_summaries` 构建）。
 struct AncestorSummaries {
-    nodes: HashMap<NodeId, Rc<NodeKeySet>>,
+    nodes: FastHashMap<NodeId, Rc<NodeKeySet>>,
 }
 
 thread_local! {
@@ -115,7 +116,7 @@ impl Drop for PassSummariesGuard {
 /// pass 入口装填：一次全文档 DFS 构建每节点祖先链键摘要。构建成本 O(节点 ×
 /// 链上键数)，远低于其节省的逐候选祖先遍历（g18：github 快照 ~3ms vs cascade 17s）。
 pub(crate) fn install_pass_ancestor_summaries(doc: &Document) -> PassSummariesGuard {
-    let mut nodes = HashMap::new();
+    let mut nodes = FastHashMap::new();
     let mut stack = vec![(doc.root(), Rc::new(NodeKeySet::default()))];
     while let Some((nid, parent_set)) = stack.pop() {
         let node = match doc.get(nid) {
@@ -4063,11 +4064,11 @@ fn matches_selector_for_pseudo(doc: &Document, element: NodeId, selector: &Selec
 #[derive(Default)]
 struct RuleListBuckets {
     /// 最右含 `#id`（无更高优先级键时）：id → 候选 (规则下标, 选择器下标)。
-    ids: std::collections::HashMap<String, Vec<(usize, usize)>>,
+    ids: FastHashMap<String, Vec<(usize, usize)>>,
     /// 最右含 `.class`（无 `#id` 主键时）：class → 候选。
-    classes: std::collections::HashMap<String, Vec<(usize, usize)>>,
+    classes: FastHashMap<String, Vec<(usize, usize)>>,
     /// 最右含 type selector tag（无 id/class 主键时）：tag（小写）→ 候选。
-    tagged: std::collections::HashMap<String, Vec<(usize, usize)>>,
+    tagged: FastHashMap<String, Vec<(usize, usize)>>,
     /// 无 id/class/tag 主键 → 任意元素候选。
     universal: Vec<(usize, usize)>,
     /// P-g2b 第二级：右端键 × 祖先提示复合桶。两级键（外层提示 → 内层右端），
@@ -4084,7 +4085,7 @@ struct RuleListBuckets {
     /// [`selector_univ_hint`]，键语义与 [`selector_hint_keys`] 同（名称 FNV
     /// 压缩，碰撞只多尝试不漏候选）。普查（p_g2b_univ_hint_census，github.com
     /// 快照）：平桶 930 条中 411 条可提取提示，真页投影候选 343→42（-87.5%）。
-    univ_hinted: std::collections::HashMap<HintKey, Vec<(usize, usize)>>,
+    univ_hinted: FastHashMap<HintKey, Vec<(usize, usize)>>,
     /// P-g2b 刀 6a（t-g2b impl-010）：右端直属属性需求桶（单级：属性名键 → 候选）。
     /// `[hidden]`/`[type=text]`/`[aria-x]` 形状——右端 compound 直属某 `Attribute`
     /// 子类时该属性名存在是匹配必要条件（无该属性 ⇒ 该 compound 必失败），元素侧
@@ -4096,7 +4097,7 @@ struct RuleListBuckets {
     /// 与 `univ_hinted`/`universal` 互斥（每选择器恰进一桶）；判据见
     /// [`selector_univ_attr`]。普查（p_g2b_univ_hint_census，github.com 快照，
     /// 刀 5 后剩余平桶 519 条）：attr_sub=271（52%）。
-    univ_attr: std::collections::HashMap<u64, Vec<(usize, usize)>>,
+    univ_attr: FastHashMap<u64, Vec<(usize, usize)>>,
 }
 
 /// 带内层规则表的块（@media/@layer/@supports/@container）的预建索引。
@@ -4140,12 +4141,12 @@ struct RuleListIndex {
     /// 基础名桶内，裁决域不变，语义逐点一致）。此前单桶混装全部伪元素尾：
     /// github.com ~1150 条 `:before/:after/:placeholder/:selection` 规则使零
     /// 规则探针（scroll-button/first-letter/first-line）每元素白付全桶候选成本。
-    pseudo_by_tail: std::collections::HashMap<String, RuleListBuckets>,
+    pseudo_by_tail: FastHashMap<String, RuleListBuckets>,
     /// 规则下标 → 内层块索引（@media/@layer/@supports/@container 有内层规则的规则）。
-    nested: std::collections::HashMap<usize, NestedBlock>,
+    nested: FastHashMap<usize, NestedBlock>,
     /// P124：@media 规则下标 → 命中预计算（`build_stylesheet_index_with_media`
     /// 按渲染期 media_ctx 填充；空表 = 未预计算，collect_from_rules 回退现场求值）。
-    media_hits: std::collections::HashMap<usize, bool>,
+    media_hits: FastHashMap<usize, bool>,
     /// P124：含伪元素尾选择器的顶层规则下标（升序）——pseudo pass 候选门。
     pseudo_rule_set: Vec<usize>,
     /// P124：候选驱动走查需访问的规则下标（升序）——嵌套块（@media/@layer/
@@ -4231,7 +4232,7 @@ fn fnv1a64_ascii_lower(bytes: &[u8]) -> u64 {
 /// 两级 hinted 桶：外层提示键 → 内层右端键 → 候选。查询侧祖先链边走边探外层
 ///（hints 未去重，重复只多一次外层 miss），命中才探内层 rkeys——探测次数从
 /// rkeys×hints 全积（github ~900 对/元素）降到 ~外层枚举+命中×rkeys（~340）。
-type HintedBuckets = std::collections::HashMap<HintKey, std::collections::HashMap<HintKey, Vec<(usize, usize)>>>;
+type HintedBuckets = FastHashMap<HintKey, FastHashMap<HintKey, Vec<(usize, usize)>>>;
 
 /// 右端主键 → hinted 桶键（名称压缩为 u64）。
 /// `RightmostKey::None`（无主键）返 None——提示桶只收有主键的选择器。
@@ -4355,8 +4356,8 @@ fn build_rule_list_index(rules: &[zero_css_parser::ast::Rule]) -> RuleListIndex 
     let mut buckets = RuleListBuckets::default();
     // P124 追加、P-g2b 分区：伪元素尾规则的镜像桶（pseudo pass 候选源，
     // 见 RuleListIndex.pseudo_by_tail）。
-    let mut pseudo_by_tail: std::collections::HashMap<String, RuleListBuckets> = std::collections::HashMap::new();
-    let mut nested = std::collections::HashMap::new();
+    let mut pseudo_by_tail: FastHashMap<String, RuleListBuckets> = FastHashMap::new();
+    let mut nested: FastHashMap<usize, NestedBlock> = FastHashMap::new();
     let mut pseudo_rule_set: Vec<usize> = Vec::new();
     for (ri, rule) in rules.iter().enumerate() {
         // 带内层规则表的块随走查预建子索引（@media 另预解析查询）。
@@ -4527,7 +4528,7 @@ fn build_rule_list_index(rules: &[zero_css_parser::ast::Rule]) -> RuleListIndex 
         buckets,
         pseudo_by_tail,
         nested,
-        media_hits: std::collections::HashMap::new(),
+        media_hits: FastHashMap::new(),
         pseudo_rule_set,
         walk_ris,
     }
@@ -4783,7 +4784,7 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
 
 /// hinted 两级桶的内层右端键探测：命中桶拼接候选（源码序由调用方终排序统一保证）。
 fn probe_hinted_inner(
-    inner: &std::collections::HashMap<HintKey, Vec<(usize, usize)>>,
+    inner: &FastHashMap<HintKey, Vec<(usize, usize)>>,
     rkeys: &[HintKey],
     candidates: &mut Vec<(usize, usize)>,
 ) {

@@ -475,6 +475,20 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// engine tree.rs 按谓词置位（父 htb＋自身 vertical＋display grid＋非 R6922
     /// 免交换域）；竖排父交换帧内的 grid 已转置一致，不置位。默认 false。
     pub grid_space_transpose: bool,
+    /// css-grid-3（grid-lanes）：本容器为 `display: grid-lanes`——无显式主轴轨时
+    /// 自动放置沿单一 lane 带并排排布，不按 css-grid-1 §8.5 step 4 的隐式主轴轨数
+    /// 回绕（WPT grid-lanes/items/row-minimum-size-grid-items-002/003 期望并排共享
+    /// 行带；display:grid 同结构 4x1 页期望逐项回绕成单列，互斥实证）；有显式主轴轨
+    /// 时 placement 保 §8.5 回绕（column-minimum-size-002/003 期望显式列内 stretch，
+    /// 互斥实证）。converter 按 display_lanes_canonical 置位（kill-switch
+    /// `ZW_GRID_LANES_NOWRAP=0`）。默认 false。
+    pub grid_is_lanes: bool,
+    /// css-grid-3（grid-lanes）§4.2 fit-tolerance 严格零形（`'0'/'0px'/'-0px'` parse
+    /// 规范化 `'0px'`、`'0%'` 原样；normal/infinite/正长/calc 不属零形）：tie threshold
+    /// 0 ＝自动放置不容差地逐轨取最短（WPT grid-lanes/track-sizing/auto-repeat 族与
+    /// grid-placement/fit-tolerance 页实证），placement 对这类容器保 css-grid-1 §8.5
+    /// step 4 回绕界。converter 按 fit_tolerance 解析串置位。默认 false。
+    pub grid_lanes_fit_tolerance_zero: bool,
     /// ZW R6922（css-writing-modes-3 §5.2 + §7.1）：正交 flex/grid 根（htb 父块 +
     /// vertical 写向 flex 容器，taffy 物理帧翻译臂置位）。块布局不得把父 stretch
     /// 宽当 known 传下——正交子盒块轴 extent = fit-content，column 族翻译后主轴
@@ -678,6 +692,8 @@ impl<S: CheapCloneStr> Style<S> {
         vertical_writing_mode: false,
         vertical_writing_mode_rl: false,
         grid_space_transpose: false,
+        grid_is_lanes: false,
+        grid_lanes_fit_tolerance_zero: false,
         orthogonal_flex_root: false,
         zone_align_baseline_last: false,
         line_clamp_max_lines: None,
@@ -1336,6 +1352,16 @@ impl<S: CheapCloneStr> GridContainerStyle for Style<S> {
     }
 
     #[inline(always)]
+    fn grid_is_lanes(&self) -> bool {
+        self.grid_is_lanes
+    }
+
+    #[inline(always)]
+    fn grid_lanes_fit_tolerance_zero(&self) -> bool {
+        self.grid_lanes_fit_tolerance_zero
+    }
+
+    #[inline(always)]
     #[cfg(feature = "grid")]
     fn grid_template_areas(&self) -> Option<Self::GridTemplateAreas<'_>> {
         Some(self.grid_template_areas.iter().cloned())
@@ -1446,6 +1472,14 @@ impl<T: GridContainerStyle> GridContainerStyle for &'_ T {
     fn grid_space_transpose(&self) -> bool {
         (*self).grid_space_transpose()
     }
+    #[inline(always)]
+    fn grid_is_lanes(&self) -> bool {
+        (*self).grid_is_lanes()
+    }
+    #[inline(always)]
+    fn grid_lanes_fit_tolerance_zero(&self) -> bool {
+        (*self).grid_lanes_fit_tolerance_zero()
+    }
 }
 
 #[cfg(feature = "grid")]
@@ -1536,6 +1570,8 @@ mod tests {
             vertical_writing_mode: false,
             vertical_writing_mode_rl: false,
             grid_space_transpose: false,
+            grid_is_lanes: false,
+            grid_lanes_fit_tolerance_zero: false,
             orthogonal_flex_root: false,
             zone_align_baseline_last: false,
             line_clamp_max_lines: None,
