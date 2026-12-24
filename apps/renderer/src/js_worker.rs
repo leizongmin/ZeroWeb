@@ -71,6 +71,15 @@ pub(crate) fn io_rect_batch_enabled() -> bool {
     !matches!(std::env::var("ZW_IO_RECT_BATCH").as_deref(), Ok("0"))
 }
 
+/// S-A.0 原生路由实验面开关（native-dom-routing-rfc §5 S-A）：`ZW_NATIVE_ROUTE=1`
+/// 时 shim 装载后置 `globalThis.__ZW_NATIVE_ROUTE = 1`——shim 引导臂据此外布原生
+/// document 单例引用（`__zwNativeDoc`，escape-hatch `__zw_native_get_document`），
+/// 供双臂 pin 测试与路由量测量。**不改变任何生产读/写面**（`document` 全局仍为
+/// shim proxy）；默认关零变化（opt-in 门控，非 kill-switch 语义）。
+pub(crate) fn native_route_enabled() -> bool {
+    std::env::var("ZW_NATIVE_ROUTE").as_deref() == Ok("1")
+}
+
 /// P1a 事件循环 slice 1（R2713b）：帧驱动 rAF 开关。默认 on（P9b 产品默认翻转：rAF 停摆
 /// 消除）——shim rAF 注册队列，render 后 `tick_observers` 调 `__zw_raf_tick` 派发；
 /// `ZW_RAF_FRAME_DRIVEN=0/false/off` 显式 opt-out 回落同步 stub，用于诊断与对照测量
@@ -2709,6 +2718,12 @@ fn js_worker_main(
     if let Err(e) = sandbox.execute(shim) {
         tracing::error!("JS DOM shim init failed: {e}");
     }
+    // S-A.0（native-dom-routing-rfc §5 S-A）：原生路由实验面 flag——shim 引导臂据此
+    // 外布原生 document 单例引用（`__zwNativeDoc`）。默认关零变化；context 重建的
+    // 重装载处同款（下方 ResetDocumentState 臂）。
+    if native_route_enabled() {
+        let _ = sandbox.execute("globalThis.__ZW_NATIVE_ROUTE = 1;");
+    }
     // ②C'（renderer 信任边界 ②）：非测试模式在页面脚本前删除 `__zw*` 特权 mutator 页面
     // 可见全局（counter-plugin；shim 定义保留、内部消费闭包化）。测试模式（runner/自动
     // 化派生链 env）跳过，testdriver stub 钩子原样。context 重建的重装载处同款（下方）。
@@ -3272,6 +3287,10 @@ fn js_worker_main(
                     }
                     if let Err(e) = sandbox.execute(generate_js_dom_shim()) {
                         tracing::error!("JS DOM shim reinit failed after document reset: {e}");
+                    }
+                    // S-A.0：原生路由实验面 flag 随 shim 重装载重置（同 bootstrap）。
+                    if native_route_enabled() {
+                        let _ = sandbox.execute("globalThis.__ZW_NATIVE_ROUTE = 1;");
                     }
                     // ②C'：context 重建重新定义钩子全局，counter-plugin 须随每次 shim 装载
                     // 再执行（同 bootstrap）。

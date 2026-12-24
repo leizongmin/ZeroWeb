@@ -1,0 +1,147 @@
+// S-A.0 原生路由实验面钉测（native-dom-routing-rfc §5 S-A）。
+//
+// 覆盖：①默认关（无 `__ZW_NATIVE_ROUTE`）→ shim 外零新增全局（零变化守卫）；
+// ②置位后 `__zwNativeDoc` = 原生 document 单例（escape-hatch
+// `__zw_native_get_document`），documentElement/body/title/readyState 读面与 shim
+// `document` 双臂对照；③原生对象身份面（native `__zwHandle` 缺席——身份桥未建，
+// S-C 切片盘点项）。
+
+/// 双环境测试基座：原生绑定 install → shim 装载 → 可选 flag 置位。
+fn s_native_route_setup(with_route_flag: bool) -> V8Sandbox {
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    // 原生绑定先装（镜像 js_worker bootstrap 顺序：install → shim → flag）。
+    let html = "<html><body><p>hi</p></body></html>".to_string();
+    let installed = sandbox.install_native_bindings(Box::new(move |scope, ctx| {
+        crate::dom_bindings::install_dom_bindings_from_html(scope, ctx, &html);
+    }));
+    assert!(installed, "原生绑定 install 须成功（persistent context）");
+    // 标准 DOM 回调注册（shim trap 的 `__zw_get_attr` 等 wire 依赖，part01:1118 同款）。
+    let mutations: std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+    let dom_html: std::sync::Arc<std::sync::Mutex<String>> =
+        std::sync::Arc::new(std::sync::Mutex::new("<html><body><p>hi</p></body></html>".to_string()));
+    let page_url: std::sync::Arc<std::sync::Mutex<String>> =
+        std::sync::Arc::new(std::sync::Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    crate::js_dom_bridge::register_dom_callbacks(
+        &mut sandbox,
+        &mutations,
+        &dom_html,
+        &page_url,
+        &canvas_registry,
+        None,
+    );
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    if with_route_flag {
+        sandbox.execute("globalThis.__ZW_NATIVE_ROUTE = 1;").unwrap();
+        // flag 在 shim 装载后置位——worker 生产路径 shim 引导臂自读；测试面手动重触
+        // 同一引导臂语义（part01c 尾外布臂为幂等表达式，重执行即生效）。
+        sandbox
+            .execute(
+                "if (globalThis.__ZW_NATIVE_ROUTE === 1 && typeof __zw_native_get_document === 'function') {\
+                   globalThis.__zwNativeDoc = __zw_native_get_document();\
+                 }",
+            )
+            .unwrap();
+    }
+    sandbox
+}
+
+#[test]
+fn test_native_route_default_off_zero_change() {
+    let mut sandbox = s_native_route_setup(false);
+    assert_eq!(
+        sandbox.execute("typeof globalThis.__zwNativeDoc").unwrap().value,
+        "undefined",
+        "默认关：不外布原生引用"
+    );
+    assert_eq!(
+        sandbox.execute("typeof globalThis.__ZW_NATIVE_ROUTE").unwrap().value,
+        "undefined"
+    );
+    // shim document 读面照常。
+    assert_eq!(
+        sandbox.execute("document.body.tagName").unwrap().value,
+        "BODY"
+    );
+}
+
+#[test]
+fn test_native_route_doc_dual_arm_faces() {
+    let mut sandbox = s_native_route_setup(true);
+    assert_eq!(
+        sandbox.execute("typeof globalThis.__zwNativeDoc").unwrap().value,
+        "object",
+        "置位后外布原生 document 单例引用"
+    );
+    // documentElement tagName 双臂对照。
+    assert_eq!(
+        sandbox
+            .execute(
+                "__zwNativeDoc.documentElement.tagName + '|' + document.documentElement.tagName"
+            )
+            .unwrap()
+            .value,
+        "HTML|HTML"
+    );
+    // body tagName 双臂对照。
+    assert_eq!(
+        sandbox
+            .execute("__zwNativeDoc.body.tagName + '|' + document.body.tagName")
+            .unwrap()
+            .value,
+        "BODY|BODY"
+    );
+    // title/id 读面（R3160/R3158 accessor 直读 vs shim wire——空值双臂等值）。
+    assert_eq!(
+        sandbox
+            .execute("__zwNativeDoc.title + '|' + document.title")
+            .unwrap()
+            .value,
+        "|"
+    );
+    assert_eq!(
+        sandbox
+            .execute("__zwNativeDoc.body.id + '|' + document.body.id")
+            .unwrap()
+            .value,
+        "|"
+    );
+    // readyState 元数据面（compatMode 不入双臂——shim 侧无 DOCTYPE 恒 CSS1Compat
+    // 简化 vs 原生 quirks 判定，非本切片对齐面）。
+    assert_eq!(
+        sandbox.execute("__zwNativeDoc.readyState").unwrap().value,
+        "complete"
+    );
+    // 单例身份：两次获取同一对象（mod.rs 身份缓存契约）。
+    assert_eq!(
+        sandbox
+            .execute("__zwNativeDoc === __zw_native_get_document()")
+            .unwrap()
+            .value,
+        "true"
+    );
+}
+
+#[test]
+fn test_native_route_native_obj_identity_face() {
+    // ③原生对象身份面盘点（G4 前置）：原生元素无 shim `__zwHandle`/`__zwSelector`
+    //（身份桥未建——S-C 切片盘点项）；nodeType/tagName accessor 直读可用。
+    let mut sandbox = s_native_route_setup(true);
+    assert_eq!(
+        sandbox
+            .execute(
+                "var nel = __zwNativeDoc.body.firstChild;\
+                 typeof nel.__zwHandle + '|' + typeof nel.__zwSelector + '|' + nel.nodeType + '|' + nel.tagName"
+            )
+            .unwrap()
+            .value,
+        "undefined|undefined|1|P"
+    );
+}

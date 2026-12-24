@@ -3107,3 +3107,12 @@
       return null;
     }
   };
+
+// S-A.0（native-dom-routing-rfc §5 S-A）：`__ZW_NATIVE_ROUTE` 实验面——宿主置位后
+// 外布原生 document 单例引用（`__zw_native_get_document`，escape-hatch 注册面见
+// dom_bindings/mod.rs）。仅新增 `__zwNativeDoc` 只读引用，不改变任何生产读/写面
+//（document 全局仍为 shim proxy）；双臂 pin 测试与路由量测量消费。置于最后装载
+// 的 part01c 尾——保证 `document` 全局已定型。
+if (globalThis.__ZW_NATIVE_ROUTE === 1 && typeof __zw_native_get_document === 'function') {
+  globalThis.__zwNativeDoc = __zw_native_get_document();
+}
