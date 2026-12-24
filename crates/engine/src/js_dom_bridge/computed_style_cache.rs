@@ -3210,7 +3210,7 @@ fn collect_handle_view_changes(
                 if !nodes.get(child_handle).is_some_and(|&c| _hv_is_connected(doc, c)) {
                     // 参考节点为批内新建 handle（旧视图查不到）：apply 后按最终子序定位，
                     // 仅重算新子树与受影响兄弟，避免把父容器整棵子树推入 changed。
-                    defer_view_insert(doc, &mut plan, p, &child_handle);
+                    defer_view_insert(doc, &mut plan, p, child_handle);
                     continue;
                 }
                 _hv_push_changed(doc, &mut plan.changed, p);
@@ -3254,7 +3254,7 @@ fn collect_handle_view_changes(
                     continue;
                 }
                 if !nodes.get(child_handle).is_some_and(|&c| _hv_is_connected(doc, c)) {
-                    defer_view_insert(doc, &mut plan, p, &child_handle);
+                    defer_view_insert(doc, &mut plan, p, child_handle);
                     continue;
                 }
                 _hv_push_changed(doc, &mut plan.changed, p);
@@ -3330,7 +3330,7 @@ fn collect_handle_view_changes(
                     if let Some(p) = resolved_parent
                         && !nodes.get(child_handle).is_some_and(|&c| _hv_is_connected(doc, c))
                     {
-                        defer_view_insert(doc, &mut plan, p, &child_handle);
+                        defer_view_insert(doc, &mut plan, p, child_handle);
                     } else {
                         plan.deferred_targets.push(parent_handle.clone());
                         if let Some(&c) = nodes.get(child_handle)
@@ -3391,7 +3391,7 @@ fn collect_handle_view_changes(
                     if let Some(p) = resolved_parent
                         && !nodes.get(child_handle).is_some_and(|&c| _hv_is_connected(doc, c))
                     {
-                        defer_view_insert(doc, &mut plan, p, &child_handle);
+                        defer_view_insert(doc, &mut plan, p, child_handle);
                     } else {
                         plan.deferred_targets.push(parent_handle.clone());
                         if let Some(&c) = nodes.get(child_handle)

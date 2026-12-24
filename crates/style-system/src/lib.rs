@@ -1093,7 +1093,7 @@ impl StyleSystem {
         // kill-switch `ZW_STYLE_KEY_ATTR=0` 回退两态。
         let var_eligible =
             shared_clean && self.registered_properties.is_empty() && js_registered_properties_snapshot().is_empty();
-        let style_key_mode = resolve_style_key_mode(base_safe, var_eligible, stylesheets, &shadow_scopes);
+        let style_key_mode = resolve_style_key_mode(base_safe, var_eligible, stylesheets, shadow_scopes);
         let style_key_attr_names = if matches!(
             style_key_mode,
             StyleKeyCacheMode::WithAttrs | StyleKeyCacheMode::WithVars
@@ -2543,7 +2543,7 @@ impl StyleSystem {
                             // 两放宽模式父恒可键（任意元素入键）→ unkeyed 恒 0；
                             // 防御分支保留 chain_hash（模式组合约束由调用方保证）。
                             let unkeyed = if parent_key.is_some() { 0 } else { chain_hash };
-                            let mut k = StyleKey::from_element_with_attrs(
+                            let k = StyleKey::from_element_with_attrs(
                                 e,
                                 names,
                                 if sibling_pos_in_key {
@@ -9797,17 +9797,18 @@ fn rules_attr_key_safe(rules: &[zero_css_parser::ast::Rule]) -> bool {
                                 | SubclassSelector::Attribute(_) => {}
                                 // 逻辑伪类参数走子选择器门（参数内属性选择器键依赖
                                 // 由 WithAttrs 属性值闭合；参数内伪类/兄弟组合器仍禁）。
-                                SubclassSelector::PseudoClass(pc) => match pc {
+                                SubclassSelector::PseudoClass(
                                     zero_css_parser::ast::PseudoClassSelector::Not(v)
                                     | zero_css_parser::ast::PseudoClassSelector::Is(v)
                                     | zero_css_parser::ast::PseudoClassSelector::Where(v)
-                                    | zero_css_parser::ast::PseudoClassSelector::NthChildOf(_, v) => {
-                                        if !pseudo_arg_attr_key_safe(v) {
-                                            return false;
-                                        }
+                                    | zero_css_parser::ast::PseudoClassSelector::NthChildOf(_, v),
+                                ) => {
+                                    // 逻辑伪类参数走子选择器门（参数内属性选择器键依赖
+                                    // 由 WithAttrs 属性值闭合；参数内伪类/兄弟组合器仍禁）。
+                                    if !pseudo_arg_attr_key_safe(v) {
+                                        return false;
                                     }
-                                    _ => return false,
-                                },
+                                }
                                 _ => return false,
                             }
                         }
@@ -9869,17 +9870,16 @@ fn collect_sel_attr_names(sel: &zero_css_parser::ast::Selector, out: &mut std::c
                 SubclassSelector::Attribute(a) => {
                     out.insert(a.name.to_ascii_lowercase());
                 }
-                SubclassSelector::PseudoClass(pc) => match pc {
+                SubclassSelector::PseudoClass(
                     zero_css_parser::ast::PseudoClassSelector::Not(v)
                     | zero_css_parser::ast::PseudoClassSelector::Is(v)
                     | zero_css_parser::ast::PseudoClassSelector::Where(v)
-                    | zero_css_parser::ast::PseudoClassSelector::NthChildOf(_, v) => {
-                        for child in v {
-                            collect_sel_attr_names(child, out);
-                        }
+                    | zero_css_parser::ast::PseudoClassSelector::NthChildOf(_, v),
+                ) => {
+                    for child in v {
+                        collect_sel_attr_names(child, out);
                     }
-                    _ => {}
-                },
+                }
                 _ => {}
             }
         }
@@ -10091,15 +10091,8 @@ fn stylesheet_has_positional_pseudo(stylesheets: &[Stylesheet]) -> bool {
                         Pc::NthChild(_) | Pc::NthLastChild(_) | Pc::NthOfType(_) | Pc::NthLastOfType(_) => {
                             return true;
                         }
-                        Pc::NthChildOf(_, v) => {
-                            if v.iter().any(sel_has) {
-                                return true;
-                            }
-                        }
-                        Pc::Not(v) | Pc::Is(v) | Pc::Where(v) => {
-                            if v.iter().any(sel_has) {
-                                return true;
-                            }
+                        Pc::NthChildOf(_, v) | Pc::Not(v) | Pc::Is(v) | Pc::Where(v) if v.iter().any(sel_has) => {
+                            return true;
                         }
                         _ => {}
                     }

@@ -7625,7 +7625,7 @@ fn address_pill_layout_degrades_gracefully_on_narrow_windows() {
     app.physical_size = (656, 768);
     let (_, _, w_narrow, _) = app.address_bar_layout_for_test();
     assert!(
-        w_narrow >= 0.0 && w_narrow < 120.0,
+        (0.0..120.0).contains(&w_narrow),
         "窄窗口下药丸宽度应钳制为非负且低于显示阈值: w={w_narrow}"
     );
 }
