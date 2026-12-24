@@ -147,6 +147,66 @@ pub fn set_pending_attr_read_source(
     });
 }
 
+/// S-C.0（native-dom-routing-rfc §6.2）：原生写面的 mutation 记录漏斗——原生
+/// `setAttribute`/`removeAttribute` 写入本地 DOM 源后，经此把等价 `DomMutation`
+/// 追加进共享队列（renderer drain apply 的消费契约与 shim 写面完全一致）。未注入
+/// （webview live-doc 路径/单测）→ 原生写保持本地语义零变化。
+pub fn set_mutation_record_sink(mutations: std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>) {
+    MUTATION_RECORD_SINK.with(|slot| {
+        *slot.borrow_mut() = Some(mutations);
+    });
+}
+
+/// 记录一条 mutation（漏斗未注入 → 不记录，返回 false）。
+fn record_mutation(mu: crate::js_dom_bridge::DomMutation) -> bool {
+    MUTATION_RECORD_SINK.with(|slot| {
+        let guard = slot.borrow();
+        match guard.as_ref() {
+            Some(m) => {
+                m.lock().unwrap_or_else(|e| e.into_inner()).push(mu);
+                true
+            }
+            None => false,
+        }
+    })
+}
+
+thread_local! {
+    static MUTATION_RECORD_SINK:
+        std::cell::RefCell<
+            Option<std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>>,
+        > = const { std::cell::RefCell::new(None) };
+}
+
+/// S-C.0 原生写记录：锚定元素（唯一选择器可派生）→ selector 域变体记录；未锚定
+/// （createElement 产物等——handle 域属 S-C.1 盘点项）→ 不记录（本地语义，限制入档）。
+fn record_attr_write(node: zero_dom::NodeId, name: &str, value: Option<&str>) -> bool {
+    let sel = with_dom(|d| crate::js_dom_bridge::unique_selector_for_node(d, node))
+        .flatten()
+        .filter(|s| !s.is_empty());
+    let Some(sel) = sel else { return false };
+    match value {
+        Some(v) => record_mutation(crate::js_dom_bridge::DomMutation::SetAttr {
+            selector: sel,
+            name: name.to_string(),
+            value: v.to_string(),
+        }),
+        None => record_mutation(crate::js_dom_bridge::DomMutation::RemoveAttr {
+            selector: sel,
+            name: name.to_string(),
+        }),
+    }
+}
+
+/// S-C.0 原生写记录：reflected 属性 setter 面（id 除外——身份属性由 drain 侧
+/// id_map 更新，同 shim；attr-fresh 视图排除 id/name 重放的限制与此一致）。
+fn record_reflected_attr_write(node: zero_dom::NodeId, attr: &str, value: Option<&str>) -> bool {
+    if attr == "id" {
+        return false;
+    }
+    record_attr_write(node, attr, value)
+}
+
 /// 源借用（未注入 → None——webview 路径/单测回落快照读零变化）。
 pub(crate) fn with_pending_attr_read_source<R>(
     f: impl FnOnce(
@@ -372,6 +432,8 @@ fn write_reflected_attr(
         local_value_to_string(scope, value)
     };
     with_dom_mut(|d| d.set_attribute(id, attr, &val));
+    // S-C.0：reflected setter 写记录（id 除外——身份属性补偿链权威）。
+    record_reflected_attr_write(id, attr, Some(&val));
 }
 
 // ── R3155 tabIndex 反射 long 属性（spec HTML `tabindex` content ↔ `tabIndex` IDL long）──
@@ -959,6 +1021,8 @@ pub(super) fn native_set_attribute_invoke(
     // S5d：mutation 前读 oldVal + tag（custom 元素才需派发；非 custom tag 仍读但 JS 侧 registry 查询过滤）。
     let (old_val, tag) = super::custom_elements::read_attr_change_context(id, &name);
     with_dom_mut(|d| d.set_attribute(id, &name, &value));
+    // S-C.0：写记录（selector 域 mutation——renderer drain apply 消费契约同 shim 写面）。
+    record_attr_write(id, &name, Some(&value));
     super::custom_elements::notify_attribute_change(scope, id, &name, old_val.as_deref(), Some(&value), tag.as_deref());
 }
 
@@ -979,6 +1043,8 @@ pub(super) fn native_remove_attribute_invoke(
     // S5d：mutation 前读 oldVal + tag（remove newVal=null）。
     let (old_val, tag) = super::custom_elements::read_attr_change_context(id, &name);
     with_dom_mut(|d| d.remove_attribute(id, &name));
+    // S-C.0：移除记录（RemoveAttr 变体——布尔属性存在性语义与 shim RemoveAttrOnHandle 同族）。
+    record_attr_write(id, &name, None);
     super::custom_elements::notify_attribute_change(scope, id, &name, old_val.as_deref(), None, tag.as_deref());
 }
 

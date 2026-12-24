@@ -97,7 +97,7 @@ pub fn reset_native_state() {
 
 // S-B.0（native-dom-routing-rfc §5.1 B-0）：pending-aware attr 读源注入面
 //（element.rs 定义，本层 re-export 供 js_worker bootstrap 注入）。
-pub use element::set_pending_attr_read_source;
+pub use element::{set_mutation_record_sink, set_pending_attr_read_source};
 
 /// 线程局部绑定状态代际（R384，js-dom M5）——每次 [`reset_native_state`] 递增。
 ///

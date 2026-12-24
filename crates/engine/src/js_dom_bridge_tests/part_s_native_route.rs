@@ -41,6 +41,8 @@ fn s_native_route_setup(with_route_flag: bool) -> V8Sandbox {
     );
     // S-B.0 源注入：pending-aware attr 读源（element.rs read_reflected_attr 消费）。
     crate::dom_bindings::set_pending_attr_read_source(dom_html.clone(), mutations.clone());
+    // S-C.0 源注入：原生写面 mutation 记录漏斗（native set/removeAttribute → 队列）。
+    crate::dom_bindings::set_mutation_record_sink(mutations.clone());
     // flag 先于 shim 装载置位（镜像生产：worker bootstrap 置位 → shim Execute 臂自读），
     // part01c 尾引导臂（`__zwNativeDoc` 外布 + `__zwNativeWireGetAttr` 混合分派骨架）
     // 随 shim 装载自然生效。
@@ -132,6 +134,43 @@ fn test_native_route_doc_dual_arm_faces() {
             .unwrap()
             .value,
         "fv|true"
+    );
+    // S-C.0 原生写面：原生 setAttribute 记录 selector 域 mutation——双臂验证（记录
+    // 与 shim 写面等值；id 名由 drain 侧 id_map 权威，原生写 id 不记录）。
+    assert_eq!(
+        sandbox
+            .execute(
+                "var nel = __zwNativeDoc.body;\
+                 nel.setAttribute('data-native', 'nv');\
+                 nel.getAttribute('data-native')"
+            )
+            .unwrap()
+            .value,
+        "nv"
+    );
+    // 原生写后 R3030：attr-fresh 视图 consult 命中（原生 'nv' ✓）。shim 读 pre-drain
+    // 恒 null——lw override 按 selector **字符串相等**匹配（shim 复合 sel ≠ unique
+    // sel，身份域边界既定设计）；post-drain 经 find_by_selector 收敛一致（S-C.1
+    // drain 模拟钉面挂账）。
+    assert_eq!(
+        sandbox
+            .execute(
+                "__zwNativeDoc.body.getAttribute('data-native') + '|' + document.body.getAttribute('data-native')"
+            )
+            .unwrap()
+            .value,
+        "nv|null"
+    );
+    // 原生 removeAttribute 记录 RemoveAttr 变体（null-for-absent）。
+    assert_eq!(
+        sandbox
+            .execute(
+                "nel.removeAttribute('data-native');\
+                 String(nel.getAttribute('data-native'))"
+            )
+            .unwrap()
+            .value,
+        "null"
     );
     // documentElement tagName 双臂对照。
     assert_eq!(

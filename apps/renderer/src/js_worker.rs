@@ -2620,6 +2620,10 @@ fn js_worker_main(
         std::sync::Arc::clone(&dom_html),
         std::sync::Arc::clone(&mutations),
     );
+    // S-C.0（native-dom-routing-rfc §6.2）：原生写面 mutation 记录漏斗注入——原生
+    // setAttribute/removeAttribute 写经 `record_attr_write` 以 unique selector 域
+    // DomMutation 入队（renderer drain apply 消费契约同 shim 写面）。
+    zero_engine::dom_bindings::set_mutation_record_sink(std::sync::Arc::clone(&mutations));
     let indexed_db_bridge = zero_engine::IndexedDbBridge::new(indexed_db_handler);
     indexed_db_bridge.register(&mut *sandbox, &page_url);
     if let Some(client) = service_worker_client {
