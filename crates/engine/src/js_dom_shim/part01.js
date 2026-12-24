@@ -2366,6 +2366,26 @@
       try { if (!p.isConnected) contained = true; } catch (_ePvDhic) {}
       // 刀k265：'@h' 槽元素已断连（remove 步内恒真）——isConnected 收容判定兜住
       // sel/handle 跨族 contains 假阴；连带清掉历史孤儿槽（k264 级联的滞留 A 槽形）。
+      if (!contained && k.charAt(0) === '@') {
+        // 刀k539（wptfyi-html）：'@h' 槽 stale proxy 分裂脑补判——remove 步内宿主未
+        // 应用，缓存槽 proxy 的身份三判（恒等/contains/isConnected）在 sel 形 remove
+        // 下可全漏：R5247 handle 反查＋_zwNodeParent 反链不随 sel 章清 → ic 恒真 →
+        // showing 态泄漏（popover-focus L165 remove→re-append 后 show EARLY-RETURN
+        // 级联＝k539 定谳面，repro5 trace dh k=@__n0 psel= same=false ct=false
+        // ic=true act=SKIP）。缓存判失败时收养 live 代理重判同三臂：live 身份与移除
+        // 根同元素或已断连 → 收容出册；无关根（cleanup remove）重判仍不收容 → 维持
+        // SKIP 零误伤。spec removing steps：子树含 showing popover → hide-popover
+        // (fireEvents=false)。
+        // https://html.spec.whatwg.org/multipage/popover.html#removing-steps
+        var _k539p2 = null;
+        try { _k539p2 = _zwPvAdoptLiveProxy(k); } catch (_eK539Ad) { _k539p2 = null; }
+        if (_k539p2 && _k539p2 !== p) {
+          var _k539c2 = false;
+          try { _k539c2 = (_k539p2 === removedRoot) || !!(removedRoot.contains && removedRoot.contains(_k539p2)); } catch (_eK539C2) {}
+          try { if (!_k539p2.isConnected) _k539c2 = true; } catch (_eK539I2) {}
+          if (_k539c2) contained = true;
+        }
+      }
       if (!contained) continue;
       delete _zwTopLayer[k];
       _zwPvCleanupMode(k);
