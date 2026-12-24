@@ -30732,6 +30732,27 @@
     _classCache[key] = v;
     return v;
   }
+  // S-A.2'（perf-mem bilibili 装载轮，7M 读 census 同款前置）：className 值臂解析器
+  //——深臂与前置臂共享体（SVG ns SameObject 门 + _readClass 缓存读）。前置臂见
+  // _zwTrapGetBodyRef 值属性块（namespaceURI 后），深臂已删（同函数同语义）。
+  function _zwClassNameResolve(key, sel, handle, proxy) {
+    if (_zwIsSvgNsEl(sel, handle)) {
+      var _svCls = _zwSvgClsCache[key];
+      if (!_svCls) {
+        _svCls = new _zwSvgAnimatedStringCtor();
+        var _svRead = function () { return _readClass(key, sel, handle); };
+        Object.defineProperty(_svCls, 'baseVal', {
+          get: _svRead,
+          set: function (v) { proxy.setAttribute('class', String(v)); },
+          configurable: true
+        });
+        Object.defineProperty(_svCls, 'animVal', { get: _svRead, configurable: true });
+        _zwSvgClsCache[key] = _svCls;
+      }
+      return _svCls;
+    }
+    return _readClass(key, sel, handle);
+  }
   // js-dom M4 R46：class attribute 是否缺失（_readClass 对缺失返 ''——与 present-empty 不可分）。
   // remove 到空集且原缺失时不写不 notify（remove 不得创建空属性）。
   function _readClassRaw(_key, sel, handle) {
@@ -56205,6 +56226,10 @@ return e;
           if (_r5000nsg) return _r5000nsg;
           return 'http://www.w3.org/1999/xhtml';
         }
+        // className 值臂前置（S-A.2'，census 前置刀同款——7M 读中 className 为框架
+        // 密集读且深臂原在 2600+ 行分支链尾）。语义与原深臂逐位一致（_zwClassNameResolve
+        // 共享体：SVG ns SameObject 门 + _readClass 缓存读）。
+        if (prop === 'className') return _zwClassNameResolve(key, sel, handle, proxy);
         if (prop === 'ownerDocument') {
           if (handle && globalThis.__zwAdoptDocByHandle && Object.prototype.hasOwnProperty.call(globalThis.__zwAdoptDocByHandle, String(handle))) {
             return globalThis.__zwAdoptDocByHandle[String(handle)] || undefined;
@@ -58648,43 +58673,8 @@ return e;
           return _styleProxy(sel, handle);
         }
         if (prop === 'classList') return _classListProxy(sel, handle);
-        if (prop === 'className') {
-          // SVG className IDL（spec SVG2
-          // https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedString
-          // https://svgwg.org/svg2-draft/types.html#__svg__SVGElement__className）：
-          // SVG ns 元素返 [SameObject] SVGAnimatedString（baseVal/animVal live reflect
-          // class 属性）；HTML 元素维持 string
-          //（https://html.spec.whatwg.org/multipage/dom.html#dom-classname）。
-          // ns 判定经 _zwIsSvgNsEl（handle 型 _nsHandles + sel 型 R5000 epoch memo）。
-          // SameObject 经 per-key 缓存（`el.className === el.className`，spec [SameObject]
-          // 扩展属性）。
-          if (_zwIsSvgNsEl(sel, handle)) {
-            var _svCls = _zwSvgClsCache[key];
-            if (!_svCls) {
-              _svCls = new _zwSvgAnimatedStringCtor();
-              var _svRead = function () { return _readClass(key, sel, handle); };
-              // 刀㊳（wptfyi-dom，trusted-types svg-script-set-href className 4F）：
-              // baseVal 补**反射写 setter**（旧仅 getter＝赋值 sloppy 静默落空——
-              // 语料 className.baseVal 串/TT 值断言读回＋class 内容属性；旧 FIXME
-              // 账）。写走元素自身 setAttribute('class') 全管线（_classCache 同步
-              // part04 setAttribute class 分支、R122 实例层、MO record、CE
-              // attributeChangedCallback）——TT 面无涉（class 非属性 sink，part14
-              // 表无 class 条目，TT 实例经 String 化入管线）。animVal 维持只读
-              //（spec SVGAnimatedString.animVal readonly——accessor 缺 setter 即
-              // sloppy 静默/strict TypeError 语义）。
-              // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedString__baseVal
-              Object.defineProperty(_svCls, 'baseVal', {
-                get: _svRead,
-                set: function (v) { proxy.setAttribute('class', String(v)); },
-                configurable: true
-              });
-              Object.defineProperty(_svCls, 'animVal', { get: _svRead, configurable: true });
-              _zwSvgClsCache[key] = _svCls;
-            }
-            return _svCls;
-          }
-          return _readClass(key, sel, handle);
-        }
+        // className 值臂已前移至 R98 门后值属性块（_zwClassNameResolve 共享体——
+        // 7M 读 census 前置刀同款；本处原深臂已删，同函数同语义零行为差）。
         // SVGAElement.target（spec SVG1.1 IDL InterfaceSVGAElement——[SameObject]
         // readonly SVGAnimatedString；svgstring-animation-1 面）。SVG ns a 专用
         //（HTML a/area 的 target 维持 reflected string）。get trap 中间分支直答
