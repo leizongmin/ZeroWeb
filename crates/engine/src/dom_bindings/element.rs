@@ -843,6 +843,10 @@ fn name_to_attr(scope: &mut v8::PinScope, name: v8::Local<v8::Name>) -> String {
 
 /// `getAttribute(name)`：读 internal slot NodeId → `Document::get_attribute`。
 /// spec `dom-element-getattribute`：缺省/非 Element → `null`。
+///
+/// S-B 扩展（native-dom-routing-rfc §5.1 B-0）：非身份属性名经 attr-fresh 视图
+/// consult（pending overlay 集成——shim 写后 drain 前读到 pending 值）。身份属性
+/// id 与 consult 未命中（视图无此元素/属性）回落快照读（null 语义不变）。
 pub(super) fn native_get_attribute_invoke(
     scope: &mut v8::PinScope,
     args: v8::FunctionCallbackArguments,
@@ -853,6 +857,28 @@ pub(super) fn native_get_attribute_invoke(
         return;
     };
     let name = string_arg(scope, &args, 0);
+    // S-B：非身份属性名 pending consult（read_reflected_attr 同族语义；null-for-absent
+    // 与快照路径一致）。
+    if name != "id" {
+        let sel = with_dom(|d| crate::js_dom_bridge::unique_selector_for_node(d, id))
+            .flatten()
+            .filter(|s| !s.is_empty());
+        if let Some(sel) = sel {
+            let consulted =
+                with_pending_attr_read_source(|h, m| crate::js_dom_bridge::attr_fresh_attr_read(h, m, &sel, &name));
+            if let Some(tri) = consulted {
+                match tri {
+                    Some(v) => {
+                        if let Some(s) = v8::String::new(scope, &v) {
+                            rv.set(s.into());
+                        }
+                    }
+                    None => rv.set(v8::null(scope).into()),
+                }
+                return;
+            }
+        }
+    }
     let val = with_dom(|d| d.get_attribute(id, &name)).flatten();
     match val {
         Some(v) => {

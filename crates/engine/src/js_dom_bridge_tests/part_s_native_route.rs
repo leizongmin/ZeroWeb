@@ -101,6 +101,25 @@ fn test_native_route_doc_dual_arm_faces() {
             .value,
         "|"
     );
+    // S-B 通用 API 面：getAttribute 经同一 consult（非 id 名 pending-aware）。
+    assert_eq!(
+        sandbox
+            .execute(
+                "document.body.setAttribute('data-x', 'pending-val');\
+                 __zwNativeDoc.body.getAttribute('data-x') + '|' + document.body.getAttribute('data-x')"
+            )
+            .unwrap()
+            .value,
+        "pending-val|pending-val"
+    );
+    // absent 属性 null-for-absent 语义不变（快照回落面）。
+    assert_eq!(
+        sandbox
+            .execute("String(__zwNativeDoc.body.getAttribute('nonexistent'))")
+            .unwrap()
+            .value,
+        "null"
+    );
     // documentElement tagName 双臂对照。
     assert_eq!(
         sandbox
