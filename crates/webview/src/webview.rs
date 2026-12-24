@@ -2256,6 +2256,53 @@ impl WebView {
             return (image_sizes, image_ratios, image_no_ratio, image_natural_sizes);
         }
         let base = url::Url::parse(base_url).ok();
+        // OPTIMIZATION: 图像子资源原先逐个同步 resource_get（每图阻塞等待网络），
+        // bilibili 首页 50+ 图串行等待约 2.5s；网络未命中项先统一向 ResourceLoader
+        // 提交（并发在途），再按提交序收结果并解码，语义与逐图同步取回一致。
+        #[allow(clippy::type_complexity)]
+        fn record_decoded_image(
+            image_cache: &mut ImageCache,
+            image_sizes: &mut HashMap<u64, (f32, f32)>,
+            image_ratios: &mut HashMap<u64, f32>,
+            image_no_ratio: &mut HashMap<u64, (Option<f32>, Option<f32>)>,
+            image_natural_sizes: &mut HashMap<u64, (f32, f32)>,
+            key_hash: u64,
+            img: ImageData,
+            anim: Option<AnimationData>,
+            from_cache: bool,
+        ) {
+            let key = ImageKey::new(key_hash);
+            // R717：ratio-only SVG（%-dim / viewBox-only）无确定固有尺寸，仅有 viewBox 比——
+            // 进 image_ratios，**不**进 image_sizes（任何确定 size 都会被 taffy 当作固有高度，
+            // 阻止 flex ratio-derivation）。no-ratio SVG（CSS §10.3.2，width/height 非双绝对且
+            // 无 viewBox）进 image_no_ratio（真实固有维，布局不设 aspect_ratio）——亦保留在
+            // image_sizes 供背景图 background-size:auto 读 pixmap 尺寸。其余图像走 image_sizes。
+            image_natural_sizes.insert(key_hash, (img.size().width, img.size().height));
+            if let Some(ratio) = img.intrinsic_ratio() {
+                image_ratios.insert(key_hash, ratio);
+            } else {
+                // R1438：一维 abs + 另一维缺失 + viewBox 的 SVG，usvg pixmap 对缺失维用原始
+                // viewBox 值（bogus），须用计算的 computed_intrinsic 覆盖 pixmap 用于 image_sizes。
+                let (w, h) = img
+                    .computed_intrinsic()
+                    .unwrap_or((img.width as f32, img.height as f32));
+                image_sizes.insert(key_hash, (w, h));
+                if let Some(dims) = img.no_ratio_intrinsic() {
+                    image_no_ratio.insert(key_hash, dims);
+                }
+            }
+            // s310：缓存 dedup 命中不重插（get 已刷 LRU 面且重插会冻结动画条目）。
+            if !from_cache {
+                insert_image_decoded(image_cache, key, img, anim);
+            }
+        }
+        struct PendingNetworkImage<'a> {
+            src: &'a String,
+            abs: String,
+            key_hash: u64,
+            rx: mpsc::Receiver<zero_net::FetchJobResult>,
+        }
+        let mut pending_network_images: Vec<PendingNetworkImage> = Vec::new();
         for src in &all_urls {
             // security-hardening M2-s2：markup img CSP 检查点（img-src/default-src 源
             // 匹配，data: URI 原样受检）。被阻止 src 不 fetch/不入缓存；error 事件在
@@ -2294,115 +2341,160 @@ impl WebView {
                     continue;
                 }
             }
-            // R1987：data: URI（PNG/JPEG/WebP/SVG，base64 或 url-encoded）→ decode_data_uri 直接
-            // 解码（in-scope img 子资源，goal line 118 SVG-as-img；render-foundation 共用按 magic
-            // 分派）。data: 非相对，key = image_resource_key(src)（与 painter 查找一致：data: 经
-            // is_non_relative_href 原样保留）。失败仅 warn 不阻断（与 HTTP fetch 失败同，宽松降级）。
-            // s310：(首帧, 动画时间线, 来自缓存)——动画感知装载；from_cache 置位时
-            // 尾部不重插（重插会以 animation: None 覆写动画条目并冻结活跃帧）。
-            let (img, anim, key_hash, from_cache): (ImageData, Option<AnimationData>, u64, bool) =
-                if src.starts_with("data:") {
-                    // R1987：data: URI（PNG/JPEG/WebP/SVG，base64 或 url-encoded）→ 直接
-                    // 解码（in-scope img 子资源，goal line 118 SVG-as-img）。s310：动画
-                    // 感知解码（data: 恒进程内，动画 GIF/WebP 携带时间线）。data: 非相对，
-                    // key = image_resource_key(src)（与 painter 查找一致：data: 经
-                    // is_non_relative_href 原样保留）。失败仅 warn 不阻断（与 HTTP fetch
-                    // 失败同，宽松降级）。
-                    match decode_data_uri_animation(src) {
-                        Ok((d, anim)) => (d, anim, image_resource_key(src, None), false),
-                        Err(e) => {
-                            tracing::warn!("data: URI image decode failed: {e}");
-                            // 刀k530：data: 解码失败 = broken 定谳（键 = markup 原始串）。
-                            broken_src_hashes.insert(image_resource_key(src, None));
-                            continue;
-                        }
+            if src.starts_with("data:") {
+                match decode_data_uri_animation(src) {
+                    Ok((img, anim)) => {
+                        record_decoded_image(
+                            &mut self.image_cache,
+                            &mut image_sizes,
+                            &mut image_ratios,
+                            &mut image_no_ratio,
+                            &mut image_natural_sizes,
+                            image_resource_key(src, None),
+                            img,
+                            anim,
+                            false,
+                        );
                     }
-                } else {
-                    let abs = match base.as_ref().and_then(|b| b.join(src).ok()) {
-                        Some(u) => u.to_string(),
-                        None => src.to_string(),
-                    };
-                    // security-hardening M3：img Mixed Content 检查点（可选阻塞型——HTTPS
-                    // 页面 HTTP 图片自动升级 HTTPS 后抓取；阻塞/HSTS 判定同走
-                    // check_resource_url）。缓存键仍按 markup 可见的原始 abs（painter 按
-                    // 原始 src 解析查找，升级键会失配）。spec
-                    // https://w3c.github.io/webappsec-mixed-content/#should-block-fetch。
-                    let fetch_url = if self.config.mixed_content_enforcement {
-                        match self.security_context.check_resource_url(&abs, "img") {
-                            ResourceCheckResult::Allow => abs.clone(),
-                            ResourceCheckResult::Upgraded(upgraded) => upgraded,
-                            ResourceCheckResult::Blocked(reason) => {
-                                tracing::warn!("mixed content blocked image {abs}: {reason}");
-                                // 刀k530：mixed-content 阻止 = 永不加载 = broken 定谳。
-                                broken_src_hashes.insert(image_resource_key(src, None));
-                                continue;
-                            }
-                        }
-                    } else {
-                        abs.clone()
-                    };
-                    // 性能门禁优化 S5（2026-08-08）：ImageCache 命中即跳过网络——DOM 变更后
-                    // reload_html_after_script 每次全页同步重抓图片（webview.rs:452 每图
-                    // 全新 TCP+TLS，UI 线程阻塞）是「日志资源请求不断」的最大来源。
-                    let key_hash = image_resource_key(&abs, None);
-                    match self.image_cache.get(&ImageKey::new(key_hash)) {
-                        Some(cached) => (cached.clone(), None, key_hash, true),
-                        None => {
-                            // R34xx：headless/testharness 路径经 image_source_fetcher 本地提供
-                            //（wpt-data 文件映射）；None → 回退 HTTP 网络。
-                            let fetched =
-                                self.image_source_fetcher
-                                    .as_ref()
-                                    .and_then(|f| f(&fetch_url))
-                                    .or_else(|| {
-                                        self.resource_get(&fetch_url, FetchPriority::MEDIUM, "image")
-                                            .ok()
-                                            .map(|resp| resp.body)
-                                    });
-                            let bytes = match fetched {
-                                Some(bytes) => bytes,
-                                None => {
-                                    tracing::warn!("image {abs} fetch failed");
-                                    // 刀k530：fetch 失败 = broken 定谳（键 = markup 原始串）。
-                                    broken_src_hashes.insert(image_resource_key(src, None));
-                                    continue;
-                                }
-                            };
-                            match decode_image_with_animation(&bytes) {
-                                Ok((img, anim)) => (img, anim, key_hash, false),
-                                Err(e) => {
-                                    tracing::warn!("image {abs} decode failed (PNG/JPEG/WebP): {e}");
-                                    // 刀k530：位图解码失败 = broken 定谳（键 = markup 原始串）。
-                                    broken_src_hashes.insert(image_resource_key(src, None));
-                                    continue;
-                                }
-                            }
-                        }
+                    Err(e) => {
+                        tracing::warn!("data: URI image decode failed: {e}");
+                        // 刀k530：data: 解码失败 = broken 定谳（键 = markup 原始串）。
+                        broken_src_hashes.insert(image_resource_key(src, None));
+                    }
+                }
+                continue;
+            }
+            let abs = match base.as_ref().and_then(|b| b.join(src).ok()) {
+                Some(u) => u.to_string(),
+                None => src.to_string(),
+            };
+            // security-hardening M3：img Mixed Content 检查点（可选阻塞型——HTTPS
+            // 页面 HTTP 图片自动升级 HTTPS 后抓取；阻塞/HSTS 判定同走
+            // check_resource_url）。缓存键仍按 markup 可见的原始 abs（painter 按
+            // 原始 src 解析查找，升级键会失配）。spec
+            // https://w3c.github.io/webappsec-mixed-content/#should-block-fetch。
+            let fetch_url = if self.config.mixed_content_enforcement {
+                match self.security_context.check_resource_url(&abs, "img") {
+                    ResourceCheckResult::Allow => abs.clone(),
+                    ResourceCheckResult::Upgraded(upgraded) => upgraded,
+                    ResourceCheckResult::Blocked(reason) => {
+                        tracing::warn!("mixed content blocked image {abs}: {reason}");
+                        // 刀k530：mixed-content 阻止 = 永不加载 = broken 定谳。
+                        broken_src_hashes.insert(image_resource_key(src, None));
+                        continue;
+                    }
+                }
+            } else {
+                abs.clone()
+            };
+            // 性能门禁优化 S5（2026-08-08）：ImageCache 命中即跳过网络——DOM 变更后
+            // reload_html_after_script 每次全页同步重抓图片（webview.rs:452 每图
+            // 全新 TCP+TLS，UI 线程阻塞）是「日志资源请求不断」的最大来源。
+            let key_hash = image_resource_key(&abs, None);
+            if let Some(cached) = self.image_cache.get(&ImageKey::new(key_hash)).cloned() {
+                record_decoded_image(
+                    &mut self.image_cache,
+                    &mut image_sizes,
+                    &mut image_ratios,
+                    &mut image_no_ratio,
+                    &mut image_natural_sizes,
+                    key_hash,
+                    cached,
+                    None,
+                    true,
+                );
+                continue;
+            }
+            // R34xx：headless/testharness 路径经 image_source_fetcher 本地提供
+            //（wpt-data 文件映射）；None → 回退 HTTP 网络。
+            if let Some(bytes) = self.image_source_fetcher.as_ref().and_then(|f| f(&fetch_url)) {
+                match decode_image_with_animation(&bytes) {
+                    Ok((img, anim)) => {
+                        record_decoded_image(
+                            &mut self.image_cache,
+                            &mut image_sizes,
+                            &mut image_ratios,
+                            &mut image_no_ratio,
+                            &mut image_natural_sizes,
+                            key_hash,
+                            img,
+                            anim,
+                            false,
+                        );
+                    }
+                    Err(e) => {
+                        tracing::warn!("image {abs} decode failed (PNG/JPEG/WebP): {e}");
+                        // 刀k530：位图解码失败 = broken 定谳（键 = markup 原始串）。
+                        broken_src_hashes.insert(image_resource_key(src, None));
+                    }
+                }
+                continue;
+            }
+            if is_file_url(&fetch_url) {
+                let bytes = match self.http_client.get(&fetch_url) {
+                    Ok(resp) => resp.body,
+                    Err(_) => {
+                        tracing::warn!("image {abs} fetch failed");
+                        broken_src_hashes.insert(image_resource_key(src, None));
+                        continue;
                     }
                 };
-            let key = ImageKey::new(key_hash);
-            // R717：ratio-only SVG（%-dim / viewBox-only）无确定固有尺寸，仅有 viewBox 比——
-            // 进 image_ratios，**不**进 image_sizes（任何确定 size 都会被 taffy 当作固有高度，
-            // 阻止 flex ratio-derivation）。no-ratio SVG（CSS §10.3.2，width/height 非双绝对且
-            // 无 viewBox）进 image_no_ratio（真实固有维，布局不设 aspect_ratio）——亦保留在
-            // image_sizes 供背景图 background-size:auto 读 pixmap 尺寸。其余图像走 image_sizes。
-            image_natural_sizes.insert(key_hash, (img.size().width, img.size().height));
-            if let Some(ratio) = img.intrinsic_ratio() {
-                image_ratios.insert(key_hash, ratio);
-            } else {
-                // R1438：一维 abs + 另一维缺失 + viewBox 的 SVG，usvg pixmap 对缺失维用原始
-                // viewBox 值（bogus），须用计算的 computed_intrinsic 覆盖 pixmap 用于 image_sizes。
-                let (w, h) = img
-                    .computed_intrinsic()
-                    .unwrap_or((img.width as f32, img.height as f32));
-                image_sizes.insert(key_hash, (w, h));
-                if let Some(dims) = img.no_ratio_intrinsic() {
-                    image_no_ratio.insert(key_hash, dims);
+                match decode_image_with_animation(&bytes) {
+                    Ok((img, anim)) => {
+                        record_decoded_image(
+                            &mut self.image_cache,
+                            &mut image_sizes,
+                            &mut image_ratios,
+                            &mut image_no_ratio,
+                            &mut image_natural_sizes,
+                            key_hash,
+                            img,
+                            anim,
+                            false,
+                        );
+                    }
+                    Err(e) => {
+                        tracing::warn!("image {abs} decode failed (PNG/JPEG/WebP): {e}");
+                        broken_src_hashes.insert(image_resource_key(src, None));
+                    }
                 }
+                continue;
             }
-            // s310：缓存 dedup 命中不重插（get 已刷 LRU 面且重插会冻结动画条目）。
-            if !from_cache {
-                insert_image_decoded(&mut self.image_cache, key, img, anim);
+            let request = ResourceRequest::get(&fetch_url, FetchPriority::MEDIUM)
+                .with_destination("image")
+                .with_timeout_secs(self.http_client.timeout_secs);
+            let rx = ResourceLoader::shared().submit(request);
+            pending_network_images.push(PendingNetworkImage { src, abs, key_hash, rx });
+        }
+        for pending in pending_network_images {
+            let bytes = match pending.rx.recv().ok().and_then(|res| res.ok()).map(|resp| resp.body) {
+                Some(bytes) => bytes,
+                None => {
+                    tracing::warn!("image {} fetch failed", pending.abs);
+                    // 刀k530：fetch 失败 = broken 定谳（键 = markup 原始串）。
+                    broken_src_hashes.insert(image_resource_key(pending.src, None));
+                    continue;
+                }
+            };
+            match decode_image_with_animation(&bytes) {
+                Ok((img, anim)) => {
+                    record_decoded_image(
+                        &mut self.image_cache,
+                        &mut image_sizes,
+                        &mut image_ratios,
+                        &mut image_no_ratio,
+                        &mut image_natural_sizes,
+                        pending.key_hash,
+                        img,
+                        anim,
+                        false,
+                    );
+                }
+                Err(e) => {
+                    tracing::warn!("image {} decode failed (PNG/JPEG/WebP): {e}", pending.abs);
+                    // 刀k530：位图解码失败 = broken 定谳（键 = markup 原始串）。
+                    broken_src_hashes.insert(image_resource_key(pending.src, None));
+                }
             }
         }
         // 刀k530：失败定谳集发布（空集同样发布——每次页面装载重发布，防上一页

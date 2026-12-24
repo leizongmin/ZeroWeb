@@ -365,3 +365,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 匹配热路径两类分配：①`:first-child`/`:last-child`/`:nth-child`/`:nth-of-type`/`:empty`/`:has()` 等每次调用 `Document::child_nodes` 克隆整段 `Vec<NodeId>`；②祖先链预过滤 `chain_key_set` 每次 `Rc` 克隆，`compound_impossible_on_chain` 每次 `to_ascii_lowercase` 分配 tag 字符串。
 - 新增 `Document::children_slice` 零拷贝借用并在 matcher 伪类/`:has()` 遍历改用；`chain_key_set` 改为借用闭包 `chain_impossible_on_chain`；tag 已小写时直接 `HashSet::contains(&str)`。
 - 验证：`zero-style-system --lib matcher` 512 项通过（`test_property_supported_*` 2 项既有基线失败）；`cargo fmt --all -- --check` 通过；同页探针 K3 `wall 46.8→47.2ms`、`match 22.5→22.6ms`（页面变体带内）；fresh profile bilibili 3 次 `loadMs` 5862 / 6060 / 5906 ms（中位 5906ms，els 1177–1223 变体）。
+
+## 追加：脚本批量边界图像子资源并发抓取
+
+- 用临时分段日志（`ZW_SCRIPT_PHASE_LOG`，已还原）拆解导航脚本阶段：`phase_enter scripts=19`，`loop_ms≈3927`、`end_script_batch_ms≈1918`（另一轮 2668ms）。`end_script_batch` 内部 `render_after_deferred_batch` 仅 ~127ms（其中 `render_html` 116ms），但 `after_images` 一步耗时 ~2497ms——`fetch_image_subresources` 对 bilibili 首页 50+ 张图逐个调用同步 `resource_get`（每图阻塞网络往返）串行等待。
+- 改为两阶段：逐 URL 完成 CSP/mixed-content/data:/ImageCache/image_source_fetcher/本地文件等同步判定后，把 HTTP 图片请求统一先 `ResourceLoader::shared().submit(...)` 提交并发在途，再按提交序 `recv()` 收结果并解码入表；失败/broken 定谳语义与逐图路径一致。
+- 验证：`zero-webview --lib image` 16 项通过（`proxy_mode_decodes_png_correctly` 为既有环境失败：无法启动 image-decoder 进程），`test_reload_html_uses_cached_image_without_refetch` 等图像相关用例通过；`cargo fmt --all -- --check` 通过；fresh profile bilibili 3 次 `loadMs` 5140 / 4894 / 5126 ms（中位 5126ms，前轮 5906ms，els 1177–1233 变体）。
