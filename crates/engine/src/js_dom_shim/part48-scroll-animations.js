@@ -5,15 +5,12 @@
 // implementation unchanged.
 (function () {
   'use strict';
-
   if (typeof globalThis.ScrollTimeline === 'function') return;
-
   var OrigAnimation = globalThis.Animation;
   var OrigKeyframeEffect = globalThis.KeyframeEffect;
   var CSSUnitValueCtor = globalThis.CSSUnitValue || null;
   var CSSUnitValueProto = CSSUnitValueCtor ? CSSUnitValueCtor.prototype : null;
   var CSSNumericCtor = globalThis.CSSNumericValue || null;
-
   function _typeErr(msg) { return new TypeError(String(msg)); }
   defErr();
   function defErr() {}
@@ -187,7 +184,6 @@
   globalThis.__zwScrollAnimScrollSize = function (el, kind) {
     try { return _scrollSize(el, kind); } catch (_eSs) { return 0; }
   };
-
   function _isScrollContainer(el) {
     if (!_isElement(el) || !_isConnected(el)) return false;
     var disp = _computed(el, 'display').toLowerCase();
@@ -364,7 +360,6 @@
       endOffset: targetPos + targetSize - startSide
     };
   }
-
   function _setProto(ctor, name, parentProto, parentCtor, length) {
     try { Object.setPrototypeOf(ctor.prototype, parentProto || Object.prototype); } catch (_e1) {}
     try { Object.setPrototypeOf(ctor, parentCtor || Function.prototype); } catch (_e2) {}
@@ -387,7 +382,6 @@
       throw _typeErr("Failed to execute '" + name + "': Illegal invocation");
     }
   }
-
   // ---------- AnimationTimeline base (if absent) ----------
   var AnimationTimelineCtor = globalThis.AnimationTimeline;
   if (typeof AnimationTimelineCtor !== 'function') {
@@ -405,7 +399,6 @@
       }
     }
   } catch (_eLinkDt) {}
-
   function _defaultScrollSource() {
     try {
       var doc = globalThis.document;
@@ -457,7 +450,6 @@
     enumerable: true, configurable: true
   });
   _expose('ScrollTimeline', ScrollTimeline);
-
   function ViewTimeline(options) {
     if (!(this instanceof ViewTimeline)) throw _typeErr("Failed to construct 'ViewTimeline': Please use the 'new' operator.");
     if (arguments.length < 1 || options === undefined || options === null || typeof options !== 'object') {
@@ -505,7 +497,7 @@
     if (!lay) return null;
     if (!(lay.viewport > 0)) return _pct(0);
     var range = lay.endOffset - lay.startOffset;
-    if (!(range > 0)) return _pct(0);
+    if (!(range > 0)) return null;
     var off = lay.axis === 'x';
     var scroller = lay.scroller;
     var scrollOff = 0;
@@ -528,7 +520,7 @@
         var lay = _viewTimelineLayout(tl);
         if (!lay) return null;
         var range = lay.endOffset - lay.startOffset;
-        if (!(range > 0)) return 0;
+        if (!(range > 0)) return null;
         var off = lay.axis === 'x';
         var sc = lay.scroller;
         var scrollOff = 0;
@@ -539,7 +531,6 @@
       return _scrollTimelineTimePct(tl);
     } catch (_eTt) { return null; }
   }
-
   // ---------- Scroll animation state & Animation patching ----------
   var _scrollAnims = [];
   function _isScrollAnim(anim) {
@@ -859,7 +850,6 @@
           _updateOneScrollAnim(this);
           return;
         }
-
         curDesc.set.call(this, v);
       },
       enumerable: true, configurable: true
@@ -1273,7 +1263,6 @@
     }
     return undefined;
   };
-
   // ---------- Animation EventTarget methods / scroll even triggers ----------
   function _animETInit(a) {
     if (!a._zwAnimListeners) a._zwAnimListeners = {};
@@ -1336,7 +1325,6 @@
       return !ev.defaultPrevented;
     };
   }
-
   // Prevent the legacy immediate-finish microtask from finishing scroll animations.
   try {
     var _origFinishNow = OrigAnimation.prototype._finishNow;
@@ -1347,7 +1335,6 @@
       };
     }
   } catch (_eFnGuard) {}
-
   // ---------- Effect timing computation for scroll-linked animations ----------
   function _scaledTime(v) {
     if (v === undefined || v === null) return 0;
@@ -1571,6 +1558,12 @@
     if (rn === 'contain') return [tp - vp + ts + ei, tp - si];
     if (rn === 'entry' || rn === 'entry-crossing') return [tp - vp + ei, tp - vp + ts + ei];
     if (rn === 'exit' || rn === 'exit-crossing') return [tp - si, tp + ts - si];
+    if (rn === 'scroll') {
+      var scp = lay.scroller, phy = lay.axis;
+      var fsz = _scrollSize(scp, phy === 'x' ? 'width' : 'height');
+      var csz = phy === 'x' ? (Number(scp.clientWidth) || 0) : (Number(scp.clientHeight) || 0);
+      return [0, Math.max(0, fsz - csz)];
+    }
     return [lay.startOffset, lay.endOffset];
   }
   function _rangeOffsetPx(off, span, vp) {
@@ -1793,11 +1786,13 @@
       return _origRaf.apply(this, args);
     };
   }
-
   // ---------- Element.animate hook for scroll timelines ----------
   function _rangePublic(raw, parsed) {
     if (raw === 'normal') return 'normal';
-    if (typeof raw === 'string') return raw;
+    if (typeof raw === 'string') {
+      if (parsed && parsed.rangeName) return { rangeName: parsed.rangeName, offset: parsed.offset };
+      return raw;
+    }
     if (raw && typeof raw === 'object' && parsed) {
       var out = {};
       if (raw.rangeName !== undefined && raw.rangeName !== null) out.rangeName = String(raw.rangeName);
@@ -1812,7 +1807,7 @@
       var s = v.trim();
       if (!s) throw _typeErr('Invalid range');
       if (/^normal$/i.test(s)) return { rangeName: 'normal', offset: null };
-      var m = /^(cover|contain|entry|exit|entry-crossing|exit-crossing)\s*(.*)$/.exec(s);
+      var m = /^(cover|contain|entry|exit|entry-crossing|exit-crossing|scroll)\s*(.*)$/.exec(s);
       if (!m) {
         if (/^calc\(/i.test(s) || /^-?(?:\d+\.?\d*|\.\d+)(?:%|px|in|cm|mm|pt|pc)$/i.test(s)) {
           return { rangeName: null, offset: _rangeOffsetValue(s, vp) };
@@ -1832,7 +1827,7 @@
         return { rangeName: null, offset: _rangeOffsetValue(v, vp) };
       }
       var rn = (v.rangeName !== undefined && v.rangeName !== null) ? String(v.rangeName) : null;
-      if (rn && !/^(cover|contain|entry|exit|entry-crossing|exit-crossing)$/.test(rn)) throw _typeErr('Invalid range name');
+      if (rn && !/^(cover|contain|entry|exit|entry-crossing|exit-crossing|scroll)$/.test(rn)) throw _typeErr('Invalid range name');
       var off = (v.offset !== undefined && v.offset !== null) ? _rangeOffsetValue(v.offset, vp) : null;
       return { rangeName: rn, offset: off };
     }
@@ -1842,7 +1837,14 @@
     if (typeof v === 'string') {
       if (/em|rem|vh|vw|vmin|vmax|ex|ch/i.test(v)) throw _typeErr('Relative units are not supported');
       var s = v.trim();
-      if (/^calc\(/i.test(s)) return s;
+      if (/^calc\(/i.test(s)) {
+        var ce = s.replace(/^calc\(/i, '').replace(/\)$/i, '');
+        if (/^[\d\s+\-*/()%.]+$/.test(ce)) {
+          var cev = ce.replace(/(-?(?:\d+\.?\d*|\.\d+))%/g, function (_m, n0) { return '(' + Number(n0) + ')'; });
+          try { var cnum = (new Function('return (' + cev + ');'))(); if (typeof cnum === 'number' && isFinite(cnum)) return _pct(cnum); } catch (_eCp) {}
+        }
+        return s;
+      }
       if (/%$/.test(s)) {
         var n = parseFloat(s);
         if (!isFinite(n)) throw _typeErr('Invalid offset');
@@ -1933,7 +1935,6 @@
     anim.play();
     return anim;
   };
-
   // Validate KeyframeEffect constructor timing values (progress-based WPT checks).
   try {
     if (typeof OrigKeyframeEffect === 'function' && globalThis.KeyframeEffect === OrigKeyframeEffect) {

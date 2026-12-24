@@ -9298,6 +9298,8 @@ pub fn generate_js_dom_shim() -> &'static str {
         s.push_str(include_str!("js_dom_shim/part48-scroll-animations.js"));
         // part49（2026-12-24）：W3C Scroll-driven Animations timeline-offset keyframes。
         s.push_str(include_str!("js_dom_shim/part49-scroll-keyframes.js"));
+        // part50（2026-12-24）：ScrollTimeline writing-mode currentTime / ViewTimeline.getCurrentTime。
+        s.push_str(include_str!("js_dom_shim/part50-scroll-timeline-api.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }
