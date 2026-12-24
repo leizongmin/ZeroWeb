@@ -7802,7 +7802,26 @@ pub fn style_from_mutations_lw(mutations: &[DomMutation], handle: &str) -> Strin
 /// 主解析失败后走 [`url_idna::pc_lenient_parse`] IgnoreInvalidPunycode 回退（见
 /// `url_idna.rs` 模块文档；仅绝对特殊 scheme 输入参与，期望失败面维持 TypeError）。
 #[cfg(feature = "script-runtime")]
+thread_local! {
+    /// `__zw_parse_url` 纯函数结果备忘：`(input, base)` → 组件 JSON 串。bilibili 装载期
+    /// 同一 `https://www.bilibili.com/` 反复解析 4k+ 次；有界表（≤256 项，长串不入表）
+    /// 命中原样克隆结果，未命中计算后回填，纯函数无上下文态无 stale 面。
+    static PARSE_URL_MEMO: RefCell<HashMap<(String, String), String>> = RefCell::new(HashMap::new());
+}
+
+#[cfg(feature = "script-runtime")]
 pub(crate) fn parse_url_to_json(input: &str, base: Option<&str>) -> String {
+    let base_key = base.unwrap_or("");
+    let cacheable = input.len().saturating_add(base_key.len()) <= 4096;
+    let key = if cacheable {
+        let k = (input.to_string(), base_key.to_string());
+        if let Some(hit) = PARSE_URL_MEMO.with(|slot| slot.borrow().get(&k).cloned()) {
+            return hit;
+        }
+        Some(k)
+    } else {
+        None
+    };
     let result = match base.filter(|b| !b.is_empty()) {
         Some(base_str) => match url::Url::parse(&zw_opaque_space_normalize(base_str)) {
             Ok(base_url) => url::Url::options()
@@ -7812,13 +7831,23 @@ pub(crate) fn parse_url_to_json(input: &str, base: Option<&str>) -> String {
         },
         None => url::Url::parse(&zw_opaque_space_normalize(input)),
     };
-    match result {
+    let out = match result {
         Ok(u) => serialize_url(&u),
         Err(_) => url_idna::pc_lenient_parse(input)
             .and_then(|(u, rescues)| url_idna::pc_patch_components(url_idna::serialize_url_components(&u)?, &rescues))
             .map(|c| url_idna::components_to_json(&c))
             .unwrap_or_default(),
+    };
+    if let Some(k) = key {
+        PARSE_URL_MEMO.with(|slot| {
+            let mut map = slot.borrow_mut();
+            if map.len() >= 256 {
+                map.clear();
+            }
+            map.insert(k, out.clone());
+        });
     }
+    out
 }
 
 // `Url` → JSON 组件串：serialize_url 自 url_idna 导入（文件头 use 块）——

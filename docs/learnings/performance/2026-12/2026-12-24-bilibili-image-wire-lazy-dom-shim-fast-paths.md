@@ -250,3 +250,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 探针 detail（els 928，8,320 次 / 44.4ms）显示 `__zw_get_tag` 仍为热回调：大量 selectors 为 `html`、`div.container`、`main.bili-feed4-layout`、`body.win` 等显式 type selector，而 `_realTag` 在 tag/epoch 章未命中时仍打宿主 `__zw_get_tag`。
 - `part03.js` 的 `_realTag` 增加首段 type selector 自证快路（ASCII ident token 后接 `.`/`[`/`:`/组合器/空白或串尾；`#id` 边界、`ns|tag`、`.class`/`[attr]`/`*`/伪类/转义开头不命中）：tag 由 CSS Selectors 4 §3.1 type selector 语义自证，直接 ASCII 大写返回；其余 sel/handle 仍走原 `_zwTagCache`/`_zwP39TagSeen`/`__zw_get_tag` 权威链。
 - 验证：5.2 秒探针（els 1224）`__zw_get_tag` 384 次 0.9ms（对照前一轮 els 928 的 8,349 次 42.9ms；探针宿主日总回调 730ms，页面变体不同不作跨轮横比）。`zero-engine --lib tag` 59 项通过；剩余 3 项失败（P39 `realtag_stamp_mismatch...`、`tag_authority_evolution...`、`pipeline_inline::test_inline_style_tag_hidden_in_layout`）在 clean HEAD 同样复现（`p39` 过滤基线 4 项失败），非本轮引入。
+
+## 追加：`__zw_parse_url` 纯函数结果备忘
+
+- 探针 detail（els 1221）显示 `__zw_parse_url` 5,774 次 17.0ms，其中 4,192 次重复解析 `https://www.bilibili.com/`（空 base，9.5ms）+ 473 次同 URL（带自身 base，1.1ms）；`parse_url_to_json` 为纯函数，重复解析占大头。
+- `js_dom_bridge.rs` 新增线程局部 `PARSE_URL_MEMO`（`(input, base)` → 组件 JSON，容量 256，总长 >4096 不入表）；命中直接克隆结果，未命中计算后回填，解析失败/IDNA 回落语义不变。`zero-engine --lib r2780` 2 项 URL setter/解析测试通过。
+- 验证：5.2 秒探针（els 1209）`__zw_parse_url` 4,925 次 6.5ms（对照前 5,774 次 17.0ms，减少约 10.5ms）；该轮宿主总回调 615ms（页面变体/耗时不作跨轮横比）。
