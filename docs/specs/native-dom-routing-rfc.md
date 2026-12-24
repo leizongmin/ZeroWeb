@@ -116,6 +116,44 @@ page: el.someUnmigratedProp
 
 **复测**（同批双跑 bilibili 6s）：route OFF 3136 ticks vs ON **3040 ticks——+31% 劣化消除**（loadAt 双腿 2762/2770 几乎一致，els 2246/1641 为页面加载完成度轮次差异）。全量失败集核验：112 基线 + 2 animation（远端基线漂移，HEAD~1 已证）零新回归；native_route 3/3 全绿。
 
+## §6. S-C 设计稿 + 战略重估（2026-12-25，基于全部否证数据）
+
+### §6.1 装载窗成本终版分解（全部经签名级/探针实测）
+
+| 分项 | 量 | 状态 |
+|---|---|---|
+| 网络/抓取 | ~0.5s | h2 并发正常，已近极限 |
+| 页面 bundle 执行 | ~1.1-1.6s | 页面代码本体 + wire/trap 税；wire 已 memo 化（gBCR/gCS），陷阱快路已前置 |
+| settle 尾 | ~0.65s | 回调执行 + 最终重渲染带，架构节奏 |
+| 渲染帧（7 帧 style+layout+paint） | ~730ms | mutationrender 全量管线 |
+| 逐操作 DOM 读税残余 | ~100-200ms | shim 级缓存后残余（原生 accessor 2-3x 已验证但未路由到生产读面） |
+
+**关键否证链**：S-A.2 flip（shim 缓存快于路由）、getAttribute flip（20/20 持平——本地属性表已服务）、route ON 写风暴（memo 全量失效 +31%，已修）、逐读 wire 的 id 读（pending 视图既定设计）。结论：**shim 层的读面优化空间已收敛殆尽**（缓存+前置+快路三重已到位），25-30x 税的兑现需要原生对象成为页面可见主对象（S-C 全量）或 V8 级工程（代码缓存/快照）。
+
+### §6.2 S-C 树变更面设计（若继续原生路由路线）
+
+**目标**：原生对象获得写面（setAttribute/removeAttribute/textContent/appendChild/insertBefore/removeChild），写经 DomMutation 队列记录（与 shim 写面同契约），使原生对象成为完整 DOM 表面——这是原生对象替代 shim proxy 成为页面可见对象的前提。
+
+**切片分解**：
+- **S-C.0 写面盘点与首批**（~2 天）：setAttribute/removeAttribute/hasAttribute/getAttributeNames + style 写（cssStyleDeclaration 已有原生面）→ DomMutation 记录（SetAttr/RemoveAttr 变体复用）。验收：双臂 pin（shim 写 vs native 写产生逐字段相同 DomMutation）+ drain record 消费方回归。
+- **S-C.1 树操作**（~3 天）：appendChild/insertBefore/removeChild/innerHTML——结构 mutation 记录（InsertAdjacentHtml/SetInnerHtml/Remove 变体）+ pending-apply overlay 兼容（R51c/R334 身份链）。验收：live collection/`===` 身份钉面 + drain record。
+- **S-C.2 身份桥扩展**（~2 天）：原生对象增 `__zwHandle`/`__zwSelector` 等价槽（get_or_create 时从 handle_selector_map 反查或铸造），过渡期 shim 机制（CE/MO/监听器 store）可经身份桥双通。验收：CE attributeChangedCallback/MO 记录双通钉面。
+- **S-C.3 flip 评估**（~1 天）：S-A.2 flip 臂在完整写面下重评（此时原生读+写全通，flip 不再有「读原生写 shim」的混合态）。验收：bilibili 全载 A/B ≥4 对。
+
+### §6.3 战略重估（诚实量化）
+
+完成 S-C 全部切片（~10-15 天工程）后的**现实收益上限**：装载窗逐操作读税残余 ~100-200ms + 装载后持续 CPU 差的份额（953k 陷阱入口×~100ns ≈ 100ms 级）——**合计 ~200-300ms，仍在 ±150ms 散布带边缘**。3.3s 差距的主体（bundle 执行 1.6s vs Chrome 0.2s 级）不在本路线射程内——那需要 V8 代码缓存/快照工程（引擎级，另一维度）。
+
+**三条路径对比**（供决策）：
+| 路径 | 工程量 | 预期 loadMs | 风险 |
+|---|---|---|---|
+| A. 原生路由完成（S-C 全量） | ~10-15 天 | ~200-300ms（散布带边缘） | 行为面低估（R1） |
+| B. V8 代码缓存/启动快照 | 数周，引擎级 | bundle 执行 1.6→0.5s 级（~1s） | V8 API 深水区 |
+| C. 双布局合并（worker 桥复用渲染管线布局） | ~1-2 周 | 渲染帧 CPU 降（loadMs 间接） | 管线耦合 |
+
+**推荐**：若以 loadMs 收敛为唯一目标，B（V8 代码缓存）是唯一 ~1s 级杠杆，但工程性质为引擎深水区；A/C 均为渐进改良。当前默认关的 route 通道与全部测量基建可复用于任一路径。
+
+
 
 
 
