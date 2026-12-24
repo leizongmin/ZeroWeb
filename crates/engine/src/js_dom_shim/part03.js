@@ -26081,7 +26081,7 @@
           if (dir === 'alternate') directed = even ? frac : 1 - frac;
           else directed = even ? 1 - frac : frac;
         }
-        progress = (frac === 0 && overall > 0) ? 1 : directed;
+        progress = (isAfter && frac === 0 && overall > 0 && iterations !== 0) ? 1 : directed;
         if (isAfter) {
           if (iterations === 0) currentIteration = Math.floor(t.iterationStart);
           else currentIteration = Math.ceil(t.iterationStart + iterations) - 1;
@@ -26091,6 +26091,9 @@
       }
     }
 
+    if (progress !== null) {
+      progress = _zwEvalEasing(t.easing, progress);
+    }
     // §4.9.2 相位命名。
     var phase;
     if (localTime === null) phase = 'idle';
@@ -26238,6 +26241,41 @@
     return null;
   }
   function _zwIsValidEasing(e) { return _zwCanonicalEasing(e) !== null; }
+  function _zwCubicBezier(x, x1, y1, x2, y2) {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    var xForT = function (t) { var omt = 1 - t; return 3 * omt * omt * t * x1 + 3 * omt * t * t * x2 + t * t * t; };
+    var yForT = function (t) { var omt = 1 - t; return 3 * omt * omt * t * y1 + 3 * omt * t * t * y2 + t * t * t; };
+    var lo = 0, hi = 1;
+    for (var i = 0; i < 40; i++) {
+      var mid = (lo + hi) / 2;
+      if (x < xForT(mid)) hi = mid; else lo = mid;
+    }
+    return yForT((lo + hi) / 2);
+  }
+  function _zwEvalEasing(e, p) {
+    var s = _zwCanonicalEasing(typeof e === 'string' ? e : 'linear') || 'linear';
+    if (s === 'linear') return p;
+    if (s === 'ease') return _zwCubicBezier(p, 0.25, 0.1, 0.25, 1);
+    if (s === 'ease-in') return _zwCubicBezier(p, 0.42, 0, 1, 1);
+    if (s === 'ease-out') return _zwCubicBezier(p, 0, 0, 0.58, 1);
+    if (s === 'ease-in-out') return _zwCubicBezier(p, 0.42, 0, 0.58, 1);
+    var m = /^cubic-bezier\(([^()]*)\)$/.exec(s);
+    if (m) {
+      var ns = m[1].split(',').map(function (v) { return Number(v.trim()); });
+      if (ns.length === 4) return _zwCubicBezier(p, ns[0], ns[1], ns[2], ns[3]);
+    }
+    m = /^steps\((\d+)(?:,\s*(start|end|jump-start|jump-end|jump-none|jump-both))?\)$/.exec(s);
+    if (m) {
+      var n = Number(m[1]), kw = m[2] || 'end';
+      if (n <= 0) return p;
+      if (kw === 'start' || kw === 'jump-start') return Math.min(1, Math.floor(p * n + 1) / n);
+      if (kw === 'jump-both') return Math.min(1, Math.floor(p * n + 1) / (n + 1));
+      if (kw === 'jump-none') return n > 1 ? Math.min(1, Math.floor(p * n) / (n - 1)) : p;
+      return Math.min(1, Math.floor(p * n) / n);
+    }
+    return p;
+  }
 
   function _zwParseOffsetValue(v) {
     if (v === null || v === undefined) return null;
@@ -26530,52 +26568,59 @@
     }
   };
   KeyframeEffect.prototype.updateTiming = function (options) {
-    if (options != null && typeof options === 'object') {
-      // 数值校验（gBadDelayValues / gBadIterationStart / gBadIterations 簇）：
-      // delay/endDelay 须有限；iterationStart/iterations 须有限且 >= 0（NaN/±Infinity
-      // /负值 → TypeError）；duration 负值 → TypeError。
-      var nv;
-      if (options.delay != null) {
-        nv = Number(options.delay);
-        if (isNaN(nv) || nv === Infinity || nv === -Infinity) {
-          throw new TypeError('delay must be a finite number');
-        }
+    if (options == null || typeof options !== 'object') return this.getTiming();
+    var t = this._timing;
+    var updates = {};
+    function _finite(name, v) {
+      var n = Number(v);
+      if (isNaN(n) || n === Infinity || n === -Infinity) throw new TypeError(name + ' must be a finite number');
+      return n;
+    }
+    if (options.delay !== undefined) updates.delay = _finite('delay', options.delay);
+    if (options.endDelay !== undefined) updates.endDelay = _finite('endDelay', options.endDelay);
+    if (options.iterationStart !== undefined) {
+      var isv = _finite('iterationStart', options.iterationStart);
+      if (isv < 0) throw new TypeError('iterationStart must be >= 0');
+      updates.iterationStart = isv;
+    }
+    if (options.iterations !== undefined) {
+      var iv = Number(options.iterations);
+      if (isNaN(iv) || iv < 0 || iv === -Infinity) throw new TypeError('iterations must be non-negative');
+      updates.iterations = iv;
+    }
+    if (options.duration !== undefined) {
+      if (typeof options.duration === 'string') {
+        if (options.duration !== 'auto') throw new TypeError('Invalid duration');
+        updates.duration = 'auto';
+      } else {
+        var dv = Number(options.duration);
+        if (isNaN(dv) || dv < 0 || dv === -Infinity) throw new TypeError('duration must be non-negative');
+        updates.duration = dv;
       }
-      if (options.endDelay != null) {
-        nv = Number(options.endDelay);
-        if (isNaN(nv) || nv === Infinity || nv === -Infinity) {
-          throw new TypeError('endDelay must be a finite number');
-        }
-      }
-      if (options.iterationStart != null) {
-        nv = Number(options.iterationStart);
-        if (isNaN(nv) || nv === Infinity || nv === -Infinity || nv < 0) {
-          throw new TypeError('iterationStart must be a finite number >= 0');
-        }
-      }
-      if (options.iterations != null) {
-        nv = Number(options.iterations);
-        if (isNaN(nv) || nv === Infinity || nv === -Infinity || nv < 0) {
-          throw new TypeError('iterations must be a finite number >= 0');
-        }
-      }
-      if (options.duration != null && options.duration !== 'auto') {
-        nv = Number(options.duration);
-        if (isNaN(nv) || nv < 0) {
-          throw new TypeError('duration must be a non-negative number');
-        }
-      }
-      // css-animations-2 §updateTiming：显式设置过的字段不再与 animation-* 属性
-      // 同步（错误抛出在全部赋值之前——上抛调用零字段落 _zwOvr）。
-      var ovr = this._timing._zwOvr || (this._timing._zwOvr = {});
-      if (options.delay != null) { this._timing.delay = Number(options.delay); ovr.delay = 1; }
-      if (options.endDelay != null) { this._timing.endDelay = Number(options.endDelay); ovr.endDelay = 1; }
-      if (options.fill != null) { this._timing.fill = String(options.fill); ovr.fill = 1; }
-      if (options.iterationStart != null) { this._timing.iterationStart = Number(options.iterationStart); ovr.iterationStart = 1; }
-      if (options.iterations != null) { this._timing.iterations = Number(options.iterations); ovr.iterations = 1; }
-      if (options.duration != null) { this._timing.duration = (options.duration === 'auto') ? 'auto' : Number(options.duration); ovr.duration = 1; }
-      if (options.direction != null) { this._timing.direction = String(options.direction); ovr.direction = 1; }
-      if (options.easing != null) { this._timing.easing = String(options.easing); ovr.easing = 1; }
+    }
+    if (options.fill !== undefined) {
+      var fv = String(options.fill);
+      if (['none', 'forwards', 'backwards', 'both', 'auto'].indexOf(fv) < 0) throw new TypeError('Invalid fill');
+      updates.fill = fv;
+    }
+    if (options.direction !== undefined) {
+      var dirv = String(options.direction);
+      if (['normal', 'reverse', 'alternate', 'alternate-reverse'].indexOf(dirv) < 0) throw new TypeError('Invalid direction');
+      updates.direction = dirv;
+    }
+    if (options.easing !== undefined) {
+      var ev = _zwCanonicalEasing(String(options.easing));
+      if (ev === null) throw new TypeError('Invalid easing');
+      updates.easing = ev;
+    }
+    if (options.playbackRate !== undefined) {
+      updates.playbackRate = _finite('playbackRate', options.playbackRate);
+    }
+    var ovr = t._zwOvr || (t._zwOvr = {});
+    for (var k in updates) {
+      if (!Object.prototype.hasOwnProperty.call(updates, k)) continue;
+      t[k] = updates[k];
+      ovr[k] = 1;
     }
     return this.getTiming();
   };
