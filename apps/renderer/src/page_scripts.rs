@@ -1399,9 +1399,12 @@ pub(crate) fn apply_recorded_mutations(ctx: &mut PageScriptContext<'_>, html: &s
 /// js_worker context 的 globalThis 上置位；engine 测试手写的旧形态 bump 模拟串
 /// 不含置位，engine 纯测试环境恒并语义不受扰。
 fn notify_shim_apply_generation(ctx: &mut PageScriptContext<'_>) {
-    let _ = ctx.js_worker.execute_script_direct_bounded(
+    // OPTIMIZATION：不放等待——bump 脚本入普通 FIFO（与执行序一致，页面回调积压时
+    // 紧随其后异步消费，不再阻塞 renderer 主循环 200ms；bilibili 装载期多处 apply
+    // 实测单次等满 180-210ms）。导航复位按 seq 清扫滞留命令语义不变（bounded_wait
+    // 钉 2/4 的「超时后滞留补执行 / reset 丢弃」契约保持）。
+    let _ = ctx.js_worker.submit_script(
         "if (typeof globalThis.__zw_apply_generation_bump === 'function') { globalThis.__zwHostApplyBumpSeen = true; globalThis.__zw_apply_generation_bump(); }",
-        std::time::Duration::from_millis(200),
     );
 }
 

@@ -383,3 +383,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 批量收尾的图片网络等待仍是主成本：脚本循环 `loop_ms≈1975` 后 `end_script_batch_ms≈1006`，其中 `render_after_deferred_batch` ~123ms，`before_images→after_images` 占 ~832ms（网络 32 图 last-done ~850ms，解码 188ms）。图片由页面脚本经 DOM 变更注入，批量模式此前跳过每次 apply 的图片扫描，直到收尾才提交请求。
 - WebView 新增 `batch_image_prefetch: HashMap<fetch_url, mpsc::Receiver<FetchJobResult>>`：`apply_dom_mutations_and_render` 批量臂在拿到新 html 快照后立即 `prefetch_image_subresources_async`（与 `fetch_image_subresources` 同口径的 CSP / mixed-content / data: / ImageCache / image_source_fetcher / 本地文件判定后提交 HTTP 请求，不等待）；`fetch_image_subresources` 优先 `remove` 复用同一在途接收端，未命中才新提交；批量开始/中止/收尾与早退清空残留表。
 - 验证：`zero-webview --lib image` 16 项通过（`proxy_mode_decodes_png_correctly` 既有环境失败），`zero-webview --lib script_batch` 通过；`cargo fmt --all -- --check` 通过；fresh profile bilibili 3 次 `loadMs` 4220 / 4157 / 4178 ms（中位 4178ms，前轮 5006ms；页面变体 els 1612–2271）。
+
+## 追加：apply 代际 bump 通知改为非阻塞 FIFO 提交
+
+- 脚本阶段临时分段落盘（`ZW_SCRIPT_PHASE_LOG`，已还原）显示 `notify_shim_apply_generation` 在每次有 DOM 变更的 apply 后执行 `__zw_apply_generation_bump`，页面异步回调积压时 `execute_script_direct_bounded` 等满 200ms 才放行：加载期多次 apply 分别等待 182ms、210ms、30ms、76ms，合计约 500ms，期间 renderer 主循环被阻塞。
+- `apps/renderer/src/page_scripts.rs` 的 `notify_shim_apply_generation` 改用 `submit_script`（普通 FIFO fire-and-forget）：bump 命令仍按既有提交顺序入队并执行，worker 忙时不再同步等待；导航复位按 seq 清扫滞留命令的语义不变（`bounded_wait_tests` 中滞留补执行与 reset 丢弃钉保持通过）。
+- 验证：`zero-renderer --lib page_scripts::` 55 通过、5 项既有基线失败（`finish_page_load_batches_and_dedupes_link_events_p102` 等，同 clean HEAD）；`bounded_wait_tests` 4 项、`page_script_apply_bumps_shim_apply_generation_s34` 通过；`cargo fmt --all -- --check` 通过；fresh profile bilibili 3 次有效 `loadMs` 4008 / 3873 / 3873 ms（中位数 3873ms，前轮 4178ms；els 2097/1622/1801）。
