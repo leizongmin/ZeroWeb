@@ -1000,3 +1000,49 @@ fn test_incremental_styles_match_full_after_change() {
         "green"
     );
 }
+
+/// 增量多 changed 共享祖先链：链缓存（style/custom/container）复用后仍与全量逐值一致。
+#[test]
+fn test_incremental_multi_changed_chain_cache_matches_full() {
+    use zero_css_parser::Parser as CssParser;
+
+    let html = r#"<html><body>
+        <div id="a" style="color:red; --x: 2px"><span class="c">s1</span></div>
+        <div id="b"><p style="color:blue">p</p><span class="c">s2</span></div>
+        <section id="s"><div class="c">x</div></section>
+    </body></html>"#;
+    let css = r#"
+        .c { font-size: calc(10px + var(--x, 0px)); }
+        #a .c { color: inherit; }
+        #b p { margin: 5px; }
+        div::before { content: "pre"; }
+    "#;
+    let mut doc = zero_dom::parse_html(html);
+    let stylesheets = vec![CssParser::parse_stylesheet(css)];
+    let mut sys = StyleSystem::new();
+    sys.set_viewport(800.0, 600.0);
+    let full = sys.compute_styles(&doc, &stylesheets);
+
+    let a = doc.query_selector(doc.root(), "#a").expect("#a");
+    let bp = doc.query_selector(doc.root(), "#b p").expect("#b p");
+    doc.set_attribute(a, "style", "color:green; --x: 7px");
+    doc.set_attribute(bp, "style", "color:purple");
+
+    let mut incr = full.clone();
+    let mut sys2 = StyleSystem::new();
+    sys2.set_viewport(800.0, 600.0);
+    sys2.compute_styles_incremental(&doc, &stylesheets, &[a, bp], &mut incr);
+    let full2 = sys.compute_styles(&doc, &stylesheets);
+
+    assert_eq!(full2.len(), incr.len(), "map size");
+    for (nid, style) in &full2 {
+        let got = incr.get(nid).expect("incremental has node");
+        assert_eq!(style.color, got.color, "node {nid:?} color");
+        assert_eq!(style.font_size, got.font_size, "node {nid:?} font-size");
+        assert_eq!(style.display, got.display, "node {nid:?} display");
+    }
+    assert_eq!(
+        incr.get(&a).expect("#a").color,
+        zero_css_parser::values::ColorValue::Rgba(0, 128, 0, 255)
+    );
+}

@@ -163,3 +163,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - V8 `--prof` 意式采样顶列 `_r140Refresh`：每次 `childNodes`/live NodeList 读取都 `_childNodeList` 重建融合视图并 O(N) 同步承载数组；无变更代际时重复读同列表仍反复遍历。`_r140Refresh` 增加 `(XPathDocRev, applyGeneration, ParentLinkGen, pendingAdded.length, pendingRemoved.length)` 五元快照短路，`_zwLiveNLSync` 钩子调用时强制清快照重算，保持 childList/本地文本/apply 换代后的 live 语义。
 - 定向测试通过：`live_childnodes`、`htmlcollection`（4）、`child_nodes`（6）、`parent_node`（10）、`get_elements_by_tag_name`（7）、`first_child`、`next_sibling`；`node target\assemble_shim.cjs` + `node --check target\shim_check.js` 通过。`collection` 过滤中 `test_t8g_npo_iframe_scan_no_collection_leak` 失败与本次改动无交集（基线既有）。
 - bilibili 两次 3 轮有效 fresh profile（重页面变体，els 2264–2325、imgs 38–41、req 202–207）：前一轮 6423/6014/6431（中位 6423），后一轮 5967/6106/6374（中位 6106ms）；同轮页面体量显著大于上一节 5990ms 轮（els 1380–1675），跨轮不可直接横比。
+
+## 追加：增量级联多 changed 共享祖先链缓存
+
+- 临时诊断（写 `target/stylediag.log`，已移除）显示增量样式调用中多 changed 批次（30 项/24 项/9 项）花费 31–40ms，其中祖先链样式重算占主体且重复；单 changed 大子树批次仍 62–78ms。`compute_styles_incremental_impl` 在单次调用内对非嵌套 changed 集缓存祖先链 `(ComputedStyle, CustomProperties, ContainerEntry)`，命中时复用并恢复 `custom_properties`/`container_chain` 状态；changed 存在祖先-后代嵌套时禁用缓存保持原语义。
+- 新增 `test_incremental_multi_changed_chain_cache_matches_full` 验证两个 changed 节点共享祖先链时增量结果与全量 `compute_styles` 逐节点一致；`zero-style-system` incremental 过滤 15 项、`zero-engine` generation_cache 13 项通过；`cargo fmt --all`、`git diff --check` 通过。
+- 诊断显示多 changed 批次缓存命中 332/276/97 次（30/24/9 项批次），comp 仍约 29–40ms；单 changed 大容器子树重算约 78ms，为后续样式匹配主体目标。
