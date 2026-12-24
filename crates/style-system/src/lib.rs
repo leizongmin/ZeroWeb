@@ -457,7 +457,11 @@ struct IncrementalSheetAnalysis {
     has_first_line_rules: bool,
     has_marker_rules: bool,
     other_pseudo_keys: Vec<Box<str>>,
+    // FIXME(style-gate): 只写字段——判定已折入 `cache_safe`（1055/1516 局部量），
+    // 结构体副无读者；peer lane 后续接线或删除，`expect` 在读取时自动失效提醒。
+    #[expect(dead_code)]
     tree_counting_active: bool,
+    #[expect(dead_code)]
     random_active: bool,
     cache_safe: bool,
 }
@@ -1281,7 +1285,7 @@ impl StyleSystem {
             return;
         }
         let cache_hit = cache_pos.is_some();
-        let mut prepared = if let Some(pos) = cache_pos {
+        let prepared = if let Some(pos) = cache_pos {
             self.incremental_sheet_cache.remove(pos)
         } else {
             self.build_incremental_sheet_analysis(stylesheets)
@@ -1636,12 +1640,12 @@ impl StyleSystem {
             && !(has_marker_rules && pseudo_node_tag.eq_ignore_ascii_case("li"))
             && other_pseudo_keys.is_empty()
             && computed.scroll_marker_group.is_none()
-            && parent_style.map_or(true, |p| p.scroll_marker_group.is_none())
+            && parent_style.is_none_or(|p| p.scroll_marker_group.is_none())
             && !pseudo_node_tag.eq_ignore_ascii_case("input")
             && !pseudo_node_tag.eq_ignore_ascii_case("textarea")
             && doc.shadow_root(node).is_none()
             && doc.assigned_slot(node).is_none()
-            && doc.get_attribute_str(node, "part").map_or(true, |v| v.is_empty())
+            && doc.get_attribute_str(node, "part").is_none_or(|v| v.is_empty())
         {
             // OPTIMIZATION：本页仅含全局 before/after reset 类伪规则时，整块伪元素
             // 处理（含 elem_style 大对象克隆、容器条目、custom 快照）结果恒零存储；
@@ -1733,7 +1737,7 @@ impl StyleSystem {
             let pseudo_ba_skip = if !is_q
                 && doc.shadow_root(node).is_none()
                 && doc.assigned_slot(node).is_none()
-                && doc.get_attribute_str(node, "part").map_or(true, |v| v.is_empty())
+                && doc.get_attribute_str(node, "part").is_none_or(|v| v.is_empty())
             {
                 let media_ctx = match (self.viewport_width, self.viewport_height) {
                     (Some(w), Some(h)) => {
