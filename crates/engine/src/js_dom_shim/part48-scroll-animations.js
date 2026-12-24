@@ -169,8 +169,7 @@
       }
     }
     walk(el, 0);
-    var padLeft = _borderPx(el, 'left');
-    var padTop = _borderPx(el, 'top');
+    var padLeft = _borderPx(el, 'left'), padTop = _borderPx(el, 'top');
     var sw = Math.max(clientW, maxRight - (r.left + padLeft));
     var sh = Math.max(clientH, maxBottom - (r.top + padTop));
     // Include scroll offset if layout rect ignores active scroll position.
@@ -337,13 +336,13 @@
         if (raw && raw !== 'auto') {
           var mm = /^(-?(?:\d+\.?\d*|\.\d+))(px|%)$/i.exec(raw);
           if (mm) return mm[2] === '%' ? Number(mm[1]) * viewport / 100 : Number(mm[1]);
-          var mm2 = _computed(scroller, props[pi].indexOf('inline') >= 0 ? 'scroll-padding-inline' : 'scroll-padding-block');
-          if (mm2) {
-            var toks = mm2.split(/\s+/);
-            var pick = side === 'start' ? toks[0] : (toks[1] || toks[0]);
-            var res = /^(-?(?:\d+\.?\d*|\.\d+))(px|%)$/i.exec(pick || '');
-            if (res) return res[2] === '%' ? Number(res[1]) * viewport / 100 : Number(res[1]);
-          }
+        }
+        var mm2 = (pi === 0) ? _computed(scroller, physical === 'x' ? 'scroll-padding-inline' : 'scroll-padding-block') : '';
+        if (mm2 && mm2 !== 'auto') {
+          var toks = mm2.split(/\s+/);
+          var pick = side === 'start' ? toks[0] : (toks[1] || toks[0]);
+          var res = /^(-?(?:\d+\.?\d*|\.\d+))(px|%)$/i.exec(pick || '');
+          if (res) return res[2] === '%' ? Number(res[1]) * viewport / 100 : Number(res[1]);
         }
       }
       return 0;
@@ -575,6 +574,28 @@
     anim._zwPendingRate = null;
     anim._zwPauseHoldCur = null;
     anim._zwHoldCur = null;
+    if (anim._zwRangeStart === undefined) {
+      anim._zwRangeStart = { rangeName: 'normal', offset: null };
+      anim._zwRangeEnd = { rangeName: 'normal', offset: null };
+      anim._zwRangeStartRaw = 'normal';
+      anim._zwRangeEndRaw = 'normal';
+    }
+    if (!Object.prototype.hasOwnProperty.call(anim, 'rangeStart')) {
+      var _mkRng = function (which) {
+        return {
+          get: function () { return _rangePublic(which === 'start' ? this._zwRangeStartRaw : this._zwRangeEndRaw, which === 'start' ? this._zwRangeStart : this._zwRangeEnd); },
+          set: function (v) {
+            var parsed = _parseRangeOption(v, 0);
+            if (which === 'start') { this._zwRangeStart = parsed; this._zwRangeStartRaw = v; }
+            else { this._zwRangeEnd = parsed; this._zwRangeEndRaw = v; }
+            _updateOneScrollAnim(this);
+          },
+          enumerable: true, configurable: true
+        };
+      };
+      try { Object.defineProperty(anim, 'rangeStart', _mkRng('start')); } catch (_eRs1) {}
+      try { Object.defineProperty(anim, 'rangeEnd', _mkRng('end')); } catch (_eRe1) {}
+    }
     try {
       var _pr0 = (typeof anim.playbackRate === 'number') ? anim.playbackRate : 1;
       anim._zwPlaybackRate = _pr0;
@@ -1049,7 +1070,8 @@
     var cur = null;
     if (this._playState === 'running' || this._playState === 'paused') cur = _curNum(this);
     if (cur == null) {
-      cur = this._zwCurExplicit != null ? this._zwCurExplicit : (tl == null ? null : 0);
+      var rp = (typeof this._zwPlaybackRate === 'number' && isFinite(this._zwPlaybackRate)) ? this._zwPlaybackRate : 1;
+      cur = this._zwCurExplicit != null ? this._zwCurExplicit : (tl == null ? null : (rp < 0 ? 100 - tl : (rp === 0 ? 0 : tl)));
     }
     this._cancelled = false;
     this._zwPauseHoldCur = cur;
@@ -1068,6 +1090,11 @@
     var wasIdle = this._playState === 'idle' && !this._pending;
     var err = _domErr('AbortError', 'The animation was cancelled.');
     if (!wasIdle) _rejectScrollPromises(this, err);
+    try {
+      var tgC = (this._effect && this._effect._timing && this._effect._timing.target) || this._zwTarget || null;
+      _restoreScrollEffectStyle(this, tgC);
+      this._zwOrigInlineStyle = {};
+    } catch (_eCrs) {}
     this._cancelled = true;
     this._playState = 'idle';
     this._zwHoldCur = null;
@@ -1365,6 +1392,13 @@
     var t = eff && eff._timing;
     if (!t) return null;
     var cur = _curNum(anim);
+    var rawCur = cur;
+    if (anim._playState === 'finished' && anim._zwHoldCur == null) {
+      var rc = _rawCurNum(anim);
+      if (rc != null) rawCur = rc;
+    }
+    var rg = _animRangeCoords(anim) || { start: 0, end: 100, span: 100 };
+    var rangeSpan = (isFinite(rg.span) && rg.span > 0) ? rg.span : 100;
     var rawDelay = Number(t.delay) || 0;
     var rawEndDelay = Number(t.endDelay) || 0;
     var iterations = (t.iterations === undefined) ? 1 : Number(t.iterations);
@@ -1375,19 +1409,19 @@
       duration = 0;
       activeDuration = 0;
       var d0tot = rawDelay + rawEndDelay;
-      var d0scale = (isFinite(rawDurVal) && rawDurVal > 0 && rawDurVal + d0tot > 0) ? (100 / (rawDurVal + d0tot)) : 1;
+      var d0scale = (isFinite(rawDurVal) && rawDurVal > 0 && rawDurVal + d0tot > 0) ? (rangeSpan / (rawDurVal + d0tot)) : 1;
       delay = rawDelay * d0scale;
       endDelay = rawEndDelay * d0scale;
     } else if (isNaN(rawDurVal) || rawDurVal === Infinity) {
-      activeDuration = 100;
-      duration = 100 / iterations;
-      var atot = 100 + (isFinite(rawDurVal) ? rawDelay : 0) + (isFinite(rawDurVal) ? rawEndDelay : 0);
-      var ascale = (atot > 0) ? (100 / atot) : 1;
+      activeDuration = rangeSpan;
+      duration = rangeSpan / iterations;
+      var atot = rangeSpan + (isFinite(rawDurVal) ? rawDelay : 0) + (isFinite(rawDurVal) ? rawEndDelay : 0);
+      var ascale = (atot > 0) ? (rangeSpan / atot) : 1;
       delay = (isFinite(rawDurVal) ? rawDelay : 0) * ascale;
       endDelay = (isFinite(rawDurVal) ? rawEndDelay : 0) * ascale;
     } else {
       var total = rawDurVal * iterations + rawDelay + rawEndDelay;
-      var scale = (total > 0) ? (100 / total) : 1;
+      var scale = (total > 0) ? (rangeSpan / total) : 1;
       duration = rawDurVal * scale;
       activeDuration = duration * iterations;
       delay = rawDelay * scale;
@@ -1403,19 +1437,22 @@
     };
     var endTime = Math.max(delay + activeDuration + endDelay, 0);
     var fill = (t.fill === 'auto') ? 'none' : t.fill;
-    var localTime = cur;
+    var localTime = (rawCur != null ? rawCur : cur) - rg.start;
     var activeTime = null;
+    var activeEnd = delay + activeDuration;
+    var inclusiveEnd = rawEndDelay <= 0 && _scrollSourceAtEnd(anim._timeline);
     if (localTime < delay) {
       if (fill === 'backwards' || fill === 'both') activeTime = 0;
-    } else if (localTime < delay + activeDuration) {
-      activeTime = localTime - delay;
+    } else if (localTime < activeEnd || (localTime === activeEnd && inclusiveEnd)) {
+      activeTime = Math.min(localTime - delay, activeDuration);
+      if (activeTime < 0) activeTime = 0;
     } else {
       if (fill === 'forwards' || fill === 'both') activeTime = activeDuration;
     }
     var progress = null, currentIteration = null;
     if (activeTime !== null) {
+      var isAfter = (localTime > activeEnd) || (localTime === activeEnd && !inclusiveEnd);
       var overall;
-      var isAfter = (localTime >= delay + activeDuration);
       var floatIter = iterations + (t.iterationStart || 0);
       if (localTime < delay) overall = t.iterationStart || 0;
       else if (isAfter) overall = floatIter;
@@ -1441,7 +1478,7 @@
     if (progress !== null) progress = _evalEasing(easingNorm, progress);
     var phase = 'idle';
     if (localTime < delay) phase = 'before';
-    else if (localTime < delay + activeDuration) phase = 'active';
+    else if (localTime < activeEnd || (localTime === activeEnd && inclusiveEnd)) phase = 'active';
     else phase = 'after';
     return {
       startTime: _pct(0),
@@ -1466,11 +1503,16 @@
     var origUpdateTiming = OrigKeyframeEffect.prototype.updateTiming;
     OrigKeyframeEffect.prototype.updateTiming = function (opts) {
       var a = this && this._timing && this._timing._animation;
-      if (a && _isScrollAnim(a) && opts && typeof opts === 'object' && opts.easing != null) {
-        var copy = {};
-        for (var k in opts) { if (Object.prototype.hasOwnProperty.call(opts, k)) copy[k] = opts[k]; }
-        copy.easing = _normalizeEasing(opts.easing);
-        var r = origUpdateTiming.call(this, copy);
+      if (a && _isScrollAnim(a)) {
+        var r;
+        if (opts && typeof opts === 'object' && opts.easing != null) {
+          var copy = {};
+          for (var k in opts) { if (Object.prototype.hasOwnProperty.call(opts, k)) copy[k] = opts[k]; }
+          copy.easing = _normalizeEasing(opts.easing);
+          r = origUpdateTiming.call(this, copy);
+        } else {
+          r = origUpdateTiming.apply(this, arguments);
+        }
         _updateOneScrollAnim(a);
         return r;
       }
@@ -1525,49 +1567,113 @@
   function _rangeOffsetPx(off, span, vp) {
     if (off == null) return 0;
     if (typeof off === 'number') return off;
+    if (typeof off === 'string') return _rangeOffsetTextPx(off, span);
     if (off && typeof off === 'object') {
       if (CSSUnitValueCtor && off instanceof CSSUnitValueCtor) {
         var u = String(off._zwOmUnit || off.unit || '').toLowerCase();
-        if (u === 'percent') return Number(off._zwOmValue) * span / 100;
-        if (u === 'px') return Number(off._zwOmValue);
-        try { return Number(off.to('px')._zwOmValue); } catch (_eRo1) {}
+        var val = (typeof off._zwOmValue === 'number') ? off._zwOmValue : Number(off.value);
+        if (u === 'percent') return val * span / 100;
+        if (u === 'px') return val;
+        try { var c = off.to('px'); return Number(typeof c._zwOmValue === 'number' ? c._zwOmValue : c.value); } catch (_eRo1) {}
+        return _toPxNumber(off, vp || 0);
       }
       if (typeof off._zwOmValue === 'number') {
         var u2 = String(off._zwOmUnit || '').toLowerCase();
         if (u2 === 'percent') return off._zwOmValue * span / 100;
         return _toPxNumber(off, vp || 0);
       }
-      var str = String(off);
-      if (/%/.test(str)) {
-        var expr = str.replace(/^calc\(/i, '').replace(/\)$/i, '');
-        expr = expr.replace(/(-?(?:\d+\.?\d*|\.\d+))%/g, function (_m0, n0) { return '(' + (Number(n0) * span / 100) + ')'; });
-        expr = expr.replace(/(-?(?:\d+\.?\d*|\.\d+))(px|in|cm|mm|pt|pc)/gi, function (_m1, n1, u3) {
-          u3 = u3.toLowerCase();
-          var factor = u3 === 'px' ? 1 : u3 === 'in' ? 96 : u3 === 'cm' ? 96 / 2.54 : u3 === 'mm' ? 96 / 25.4 : u3 === 'pt' ? 96 / 72 : u3 === 'pc' ? 16 : 1;
-          return '(' + (Number(n1) * factor) + ')';
-        });
-        if (/^[\d\s+\-*/().]+$/.test(expr)) {
-          try { var res = (new Function('return (' + expr + ');'))(); if (isFinite(res)) return res; } catch (_eRo2) {}
-        }
-      }
+      return _rangeOffsetTextPx(String(off), span);
     }
     return 0;
   }
-  function _viewRangePx(anim) {
-    var lay = _viewTimelineLayout(anim._timeline);
-    if (!lay) return null;
-    var rs = anim._zwRangeStart, re = anim._zwRangeEnd;
-    var baseS = _rangeBasePx(lay, rs && rs.rangeName);
-    var baseE = _rangeBasePx(lay, re && re.rangeName);
-    var spanS = baseS[1] - baseS[0];
-    var spanE = baseE[1] - baseE[0];
-    var s = baseS[0] + _rangeOffsetPx(rs && rs.offset, spanS, lay.viewport);
-    var e = baseE[0] + _rangeOffsetPx(re && re.offset, spanE, lay.viewport);
-    var sc = lay.scroller;
-    var scrollOff = 0;
-    try { scrollOff = lay.axis === 'x' ? (Number(sc.scrollLeft) || 0) : (Number(sc.scrollTop) || 0); } catch (_eScR) {}
-    if (lay.axis === 'x' && _axisInverted(sc, 'x')) scrollOff = -scrollOff;
-    return { start: s, end: e, scroll: scrollOff, lay: lay };
+  function _rangeOffsetTextPx(text, span) {
+    var str = String(text).trim();
+    if (/em|rem|vh|vw|vmin|vmax|ex|ch/i.test(str)) throw _typeErr('Relative units are not supported');
+    var expr = str.replace(/^calc\(/i, '').replace(/\)$/i, '');
+    // Evaluate simple sign() helpers used by CSS calc() range tests.
+    var guard = 0;
+    while (/sign\(/i.test(expr) && guard++ < 8) {
+      expr = expr.replace(/sign\(([^()]*)\)/gi, function (_m, inner) {
+        var sub = _rangeOffsetTextPx(inner, span);
+        return String(sub > 0 ? 1 : (sub < 0 ? -1 : 0));
+      });
+    }
+    expr = expr.replace(/(-?(?:\d+\.?\d*|\.\d+))%/g, function (_m0, n0) { return '(' + (Number(n0) * span / 100) + ')'; });
+    expr = expr.replace(/(-?(?:\d+\.?\d*|\.\d+))(px|in|cm|mm|pt|pc)/gi, function (_m1, n1, u3) {
+      u3 = u3.toLowerCase();
+      var factor = u3 === 'px' ? 1 : u3 === 'in' ? 96 : u3 === 'cm' ? 96 / 2.54 : u3 === 'mm' ? 96 / 25.4 : u3 === 'pt' ? 96 / 72 : u3 === 'pc' ? 16 : 1;
+      return '(' + (Number(n1) * factor) + ')';
+    });
+    if (/^[\d\s+\-*/().]+$/.test(expr)) {
+      try { var res = (new Function('return (' + expr + ');'))(); if (isFinite(res)) return res; } catch (_eRo2) {}
+    }
+    throw _typeErr('Invalid range offset');
+  }
+  function _scrollSourceAtEnd(tl) {
+    try {
+      var src = tl && tl.source;
+      if (!src || !_isElement(src) || !_isConnected(src)) return false;
+      var physical = (tl instanceof ViewTimeline) ? ((_viewTimelineLayout(tl) || {}).axis) : _resolveAxisName(src, tl._zwAxis || 'block');
+      if (!physical) return false;
+      var size = physical === 'x' ? _scrollSize(src, 'width') : _scrollSize(src, 'height');
+      var client = physical === 'x' ? (Number(src.clientWidth) || 0) : (Number(src.clientHeight) || 0);
+      var max = size - client, off = physical === 'x' ? (Number(src.scrollLeft) || 0) : (Number(src.scrollTop) || 0);
+      if (physical === 'x' && _axisInverted(src, 'x')) off = -off;
+      return max > 0 && off >= max - 1;
+    } catch (_eAtEnd) { return false; }
+  }
+  function _animRangeCoords(anim) {
+    var tl = anim && anim._timeline;
+    var rs = anim && anim._zwRangeStart;
+    var re = anim && anim._zwRangeEnd;
+    if (tl instanceof ViewTimeline) {
+      var lay = _viewTimelineLayout(tl);
+      if (!lay) return { start: 0, end: 100, span: 100 };
+      var cover = lay.endOffset - lay.startOffset;
+      if (!(cover > 0)) return { start: 0, end: 100, span: 100 };
+      var baseS = _rangeBasePx(lay, (rs && rs.rangeName) || 'normal');
+      var baseE = _rangeBasePx(lay, (re && re.rangeName) || 'normal');
+      var ps = baseS[0] + ((rs && rs.offset != null) ? _rangeOffsetPx(rs.offset, baseS[1] - baseS[0], lay.viewport) : 0);
+      var pe = (re && re.offset != null) ? baseE[0] + _rangeOffsetPx(re.offset, baseE[1] - baseE[0], lay.viewport) : baseE[1];
+      var sPct = ((ps - lay.startOffset) / cover) * 100;
+      var ePct = ((pe - lay.startOffset) / cover) * 100;
+      return { start: sPct, end: ePct, span: ePct - sPct };
+    }
+    var fullPx = 0;
+    try {
+      var source = tl && tl.source;
+      if (source && _isElement(source) && _isConnected(source)) {
+        var ph = _resolveAxisName(source, tl._zwAxis || 'block');
+        var sz = ph === 'x' ? _scrollSize(source, 'width') : _scrollSize(source, 'height');
+        var cl = ph === 'x' ? (Number(source.clientWidth) || 0) : (Number(source.clientHeight) || 0);
+        fullPx = sz - cl;
+      }
+    } catch (_eArPx) {}
+    if (!(fullPx > 0)) fullPx = 1;
+    var sOff = (rs && rs.offset != null) ? _rangeOffsetPx(rs.offset, fullPx, 0) : 0;
+    var eOff = (re && re.offset != null) ? _rangeOffsetPx(re.offset, fullPx, 0) : fullPx;
+    var sP = (sOff / fullPx) * 100;
+    var eP = (eOff / fullPx) * 100;
+    return { start: sP, end: eP, span: eP - sP };
+  }
+  function _rememberInlineStyle(anim, target, prop) {
+    if (!anim._zwOrigInlineStyle) anim._zwOrigInlineStyle = {};
+    if (Object.prototype.hasOwnProperty.call(anim._zwOrigInlineStyle, prop)) return;
+    var val = '', pri = '';
+    try { val = target.style.getPropertyValue(prop) || ''; pri = target.style.getPropertyPriority(prop) || ''; } catch (_eRs) {}
+    anim._zwOrigInlineStyle[prop] = { value: val, priority: pri };
+  }
+  function _restoreScrollEffectStyle(anim, target) {
+    var map = anim._zwOrigInlineStyle;
+    if (!map || !target || !target.style) return;
+    for (var prop in map) {
+      if (!Object.prototype.hasOwnProperty.call(map, prop)) continue;
+      var orig = map[prop];
+      try {
+        if (orig.value) target.style.setProperty(prop, orig.value, orig.priority);
+        else target.style.removeProperty(prop);
+      } catch (_eRest) {}
+    }
   }
   function _applyScrollEffect(anim) {
     var eff = anim._effect;
@@ -1580,16 +1686,10 @@
     try { kfs = eff._keyframes; } catch (_eK) {}
     if (!Array.isArray(kfs) || !kfs.length) return;
     var p = timing.progress;
-    if (anim._timeline instanceof ViewTimeline && (anim._zwRangeStart || anim._zwRangeEnd)) {
-      var vr = _viewRangePx(anim);
-      if (vr && vr.end > vr.start + 1e-9) {
-        p = (vr.scroll - vr.start) / (vr.end - vr.start);
-        if (p < 0) p = 0;
-        if (p > 1) p = 1;
-        timing.progress = p;
-      }
+    if (p == null) {
+      _restoreScrollEffectStyle(anim, target);
+      return;
     }
-    if (p == null) return;
     var kf0 = null, kf1 = null;
     for (var i = 0; i < kfs.length; i++) {
       var k = kfs[i] || {};
@@ -1613,7 +1713,9 @@
       if (b && typeof b === 'object' && b.value != null) b = b.value;
       if (a === undefined) continue;
       var val = _interpScalar(a, b, local);
-      try { target.style.setProperty(_kebabProp(prop), String(val)); } catch (_eSetP) {}
+      var kprop = _kebabProp(prop);
+      _rememberInlineStyle(anim, target, kprop);
+      try { target.style.setProperty(kprop, String(val)); } catch (_eSetP) {}
     }
   }
   function _finishDeferred(anim) {
@@ -1684,6 +1786,17 @@
   }
 
   // ---------- Element.animate hook for scroll timelines ----------
+  function _rangePublic(raw, parsed) {
+    if (raw === 'normal') return 'normal';
+    if (typeof raw === 'string') return raw;
+    if (raw && typeof raw === 'object' && parsed) {
+      var out = {};
+      if (raw.rangeName !== undefined && raw.rangeName !== null) out.rangeName = String(raw.rangeName);
+      if (parsed.offset !== null && parsed.offset !== undefined) out.offset = parsed.offset;
+      return out;
+    }
+    return raw;
+  }
   function _parseRangeOption(v, vp) {
     if (v === undefined || v === null) return null;
     if (typeof v === 'string') {
@@ -1691,7 +1804,12 @@
       if (!s) throw _typeErr('Invalid range');
       if (/^normal$/i.test(s)) return { rangeName: 'normal', offset: null };
       var m = /^(cover|contain|entry|exit|entry-crossing|exit-crossing)\s*(.*)$/.exec(s);
-      if (!m) throw _typeErr('Invalid range name');
+      if (!m) {
+        if (/^calc\(/i.test(s) || /^-?(?:\d+\.?\d*|\.\d+)(?:%|px|in|cm|mm|pt|pc)$/i.test(s)) {
+          return { rangeName: null, offset: _rangeOffsetValue(s, vp) };
+        }
+        throw _typeErr('Invalid range name');
+      }
       var rest = (m[2] || '').trim();
       if (!rest) return { rangeName: m[1], offset: null };
       if (/em|rem|vh|vw|vmin|vmax|ex|ch/i.test(rest)) throw _typeErr('Relative units are not supported');
@@ -1715,6 +1833,7 @@
     if (typeof v === 'string') {
       if (/em|rem|vh|vw|vmin|vmax|ex|ch/i.test(v)) throw _typeErr('Relative units are not supported');
       var s = v.trim();
+      if (/^calc\(/i.test(s)) return s;
       if (/%$/.test(s)) {
         var n = parseFloat(s);
         if (!isFinite(n)) throw _typeErr('Invalid offset');
@@ -1737,7 +1856,7 @@
         try { var conv = v.to('px'); return _px(Number(conv._zwOmValue)); } catch (_eConv) {}
         return _px(_toPxNumber(v, vp || 0));
       }
-      if (/%/.test(text)) return v;
+      if (/%/.test(text) || /^calc\(/i.test(text)) return v;
       try {
         var pxv = _toPxNumber(v, vp || 0);
         return _px(pxv);
@@ -1783,22 +1902,11 @@
       anim._zwRangeEnd = rangeEnd;
       anim._zwRangeStartRaw = rangeStartRaw;
       anim._zwRangeEndRaw = rangeEndRaw;
-      var toPublicRange = function (raw, parsed) {
-        if (raw === 'normal') return 'normal';
-        if (typeof raw === 'string') return raw;
-        if (raw && typeof raw === 'object' && parsed) {
-          var out = {};
-          if (raw.rangeName !== undefined && raw.rangeName !== null) out.rangeName = String(raw.rangeName);
-          if (parsed.offset !== null && parsed.offset !== undefined) out.offset = parsed.offset;
-          return out;
-        }
-        return raw;
-      };
       var rangeProp = function (which) {
         return {
           get: function () {
-            if (which === 'start') return toPublicRange(this._zwRangeStartRaw, this._zwRangeStart);
-            return toPublicRange(this._zwRangeEndRaw, this._zwRangeEnd);
+            if (which === 'start') return _rangePublic(this._zwRangeStartRaw, this._zwRangeStart);
+            return _rangePublic(this._zwRangeEndRaw, this._zwRangeEnd);
           },
           set: function (v) {
             var parsed = _parseRangeOption(v, 0);
