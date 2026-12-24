@@ -277,7 +277,7 @@ fn matches_selector_recursive(
 
 /// 检查元素是否匹配复合选择器。
 fn matches_compound(doc: &Document, element: NodeId, compound: &CompoundSelector) -> bool {
-    // 检查类型选择器
+    // 检查类型选择器（Universal 亦要求节点为元素——matches_type 内统一裁决）
     if let Some(type_sel) = &compound.type_selector
         && !matches_type(doc, element, type_sel)
     {
@@ -881,6 +881,15 @@ fn element_tag_name(doc: &Document, element: NodeId) -> Option<String> {
     }
 }
 
+/// 零分配标签名借用：nth-of-type / first/last-of-type 热路径循环逐兄弟比较时避免
+/// 每兄弟 `to_ascii_lowercase` 堆分配（tag 比较统一走 `eq_ignore_ascii_case`）。
+fn element_local_name<'a>(doc: &'a Document, element: NodeId) -> Option<&'a str> {
+    match &doc.get(element)?.kind {
+        zero_dom::NodeKind::Element(e) => Some(e.local_name()),
+        _ => None,
+    }
+}
+
 /// `:checked` 匹配（HTML §4.15）：静态 HTML 下 checkedness/selectedness 由布尔属性决定。
 /// 匹配 `<input type="checkbox"|"radio" checked>`（默认 type=text 不匹配）与
 /// `<option selected>`；其他元素不匹配。
@@ -1118,9 +1127,8 @@ fn visited_self_match_enabled() -> bool {
 
 /// 检查元素是否是同类型中的第一个。
 fn is_first_of_type(doc: &Document, element: NodeId) -> bool {
-    let tag = match element_tag_name(doc, element) {
-        Some(t) => t,
-        None => return false,
+    let Some(tag) = element_local_name(doc, element) else {
+        return false;
     };
     let parent = match doc.parent_node(element) {
         Some(p) => p,
@@ -1131,8 +1139,8 @@ fn is_first_of_type(doc: &Document, element: NodeId) -> bool {
     // 找到第一个同类型的兄弟
     for &child in children {
         if is_element(doc, child)
-            && let Some(child_tag) = element_tag_name(doc, child)
-            && child_tag == tag
+            && let Some(child_tag) = element_local_name(doc, child)
+            && child_tag.eq_ignore_ascii_case(tag)
         {
             return child == element;
         }
@@ -1142,9 +1150,8 @@ fn is_first_of_type(doc: &Document, element: NodeId) -> bool {
 
 /// 检查元素是否是同类型中的最后一个。
 fn is_last_of_type(doc: &Document, element: NodeId) -> bool {
-    let tag = match element_tag_name(doc, element) {
-        Some(t) => t,
-        None => return false,
+    let Some(tag) = element_local_name(doc, element) else {
+        return false;
     };
     let parent = match doc.parent_node(element) {
         Some(p) => p,
@@ -1155,8 +1162,8 @@ fn is_last_of_type(doc: &Document, element: NodeId) -> bool {
     // 找到最后一个同类型的兄弟
     for &child in children.iter().rev() {
         if is_element(doc, child)
-            && let Some(child_tag) = element_tag_name(doc, child)
-            && child_tag == tag
+            && let Some(child_tag) = element_local_name(doc, child)
+            && child_tag.eq_ignore_ascii_case(tag)
         {
             return child == element;
         }
@@ -1166,9 +1173,8 @@ fn is_last_of_type(doc: &Document, element: NodeId) -> bool {
 
 /// 检查元素是否匹配 nth-of-type 模式。
 fn matches_nth_of_type(doc: &Document, element: NodeId, pattern: &zero_css_parser::ast::NthPattern) -> bool {
-    let tag = match element_tag_name(doc, element) {
-        Some(t) => t,
-        None => return false,
+    let Some(tag) = element_local_name(doc, element) else {
+        return false;
     };
     let parent = match doc.parent_node(element) {
         Some(p) => p,
@@ -1180,8 +1186,8 @@ fn matches_nth_of_type(doc: &Document, element: NodeId, pattern: &zero_css_parse
     let mut index = 0;
     for &child in children {
         if is_element(doc, child)
-            && let Some(child_tag) = element_tag_name(doc, child)
-            && child_tag == tag
+            && let Some(child_tag) = element_local_name(doc, child)
+            && child_tag.eq_ignore_ascii_case(tag)
         {
             index += 1;
             if child == element {
@@ -1194,9 +1200,8 @@ fn matches_nth_of_type(doc: &Document, element: NodeId, pattern: &zero_css_parse
 
 /// 检查元素是否匹配 nth-last-of-type 模式（从末尾计数）。
 fn matches_nth_last_of_type(doc: &Document, element: NodeId, pattern: &zero_css_parser::ast::NthPattern) -> bool {
-    let tag = match element_tag_name(doc, element) {
-        Some(t) => t,
-        None => return false,
+    let Some(tag) = element_local_name(doc, element) else {
+        return false;
     };
     let parent = match doc.parent_node(element) {
         Some(p) => p,
@@ -1208,8 +1213,8 @@ fn matches_nth_last_of_type(doc: &Document, element: NodeId, pattern: &zero_css_
     let mut index = 0;
     for &child in children.iter().rev() {
         if is_element(doc, child)
-            && let Some(child_tag) = element_tag_name(doc, child)
-            && child_tag == tag
+            && let Some(child_tag) = element_local_name(doc, child)
+            && child_tag.eq_ignore_ascii_case(tag)
         {
             index += 1;
             if child == element {
@@ -4408,11 +4413,38 @@ fn selector_univ_attr(selector: &Selector) -> Option<u64> {
     })
 }
 
+/// 直接子类伪类恒不匹配（静态级联无指针/交互信号：`matches_pseudo_class` 对
+/// hover/active/focus-visible/autofill 恒返 false）。选择器任一复合直接含此类
+/// 伪类则整条选择器永不匹配，构建索引时直接跳过——省去每次全量/增量匹配对
+/// 此类候选的桶枚举与尝试。`:not(:hover)` 等嵌套在伪类参数内的形态不在此列，
+/// 仍由精确匹配裁决。
+fn subclass_never_matches_direct(sub: &SubclassSelector) -> bool {
+    matches!(
+        sub,
+        SubclassSelector::PseudoClass(PseudoClassSelector::Simple(name))
+            if matches!(
+                name.as_str(),
+                "hover" | "active" | "focus-visible" | "autofill" | "-webkit-autofill"
+            )
+    )
+}
+
+fn selector_never_matches(selector: &Selector) -> bool {
+    selector
+        .complex
+        .parts
+        .iter()
+        .any(|(compound, _)| compound.subclass_selectors.iter().any(subclass_never_matches_direct))
+}
+
 /// 选择器入桶（平桶与 hinted 镜像共用）：有右端主键且有祖先提示 → hinted 复合
 /// 桶；右端无主键但有祖先提示 → univ_hinted 单级桶；否则按主键进平桶（无主键
 /// 无提示 → universal）。每选择器恰进一桶（hinted/univ_hinted 与平桶互斥）→
 /// 候选无重复不变。
 fn push_selector_bucket(b: &mut RuleListBuckets, selector: &Selector, pair: (usize, usize)) {
+    if selector_never_matches(selector) {
+        return;
+    }
     if let Some((right, hint)) = selector_hint_keys(selector) {
         b.hinted.entry(hint).or_default().entry(right).or_default().push(pair);
         return;
@@ -4564,14 +4596,15 @@ fn build_rule_list_index(rules: &[zero_css_parser::ast::Rule]) -> RuleListIndex 
                 || p.starts_with("--")
         });
         for (si, selector) in style_rule.selectors.iter().enumerate() {
-            // P-g2b 第二级：有祖先提示 → hinted 复合桶；否则平桶（见
-            // push_selector_bucket——两域互斥，候选无重复不变）。
-            push_selector_bucket(&mut buckets, selector, (ri, si));
+            let tail = selector_pseudo_element(selector);
+            // 伪元素尾选择器在常规元素匹配（matches_selector）恒不命中，不入主桶
+            // （旧实现双入主桶+镜像桶，主 pass 每元素白枚举候选后由精确匹配拒绝）；
+            // 仅入对应伪元素尾镜像桶供伪元素 pass 收集。
+            if tail.is_none() {
+                push_selector_bucket(&mut buckets, selector, (ri, si));
+            }
             // P-g2b：仅伪元素尾选择器入分区桶（键 = 尾名基础名，函数伪元素去参）。
-            // 同规则多选择器异尾各自入桶（(ri, si) 精确到选择器）。无尾选择器不进
-            // 任何分区桶——旧镜像桶对它们白收（matches_selector_for_pseudo 尾判
-            // selector_pseudo_element=None 恒 reject），候选集不变。
-            if let Some(tail) = selector_pseudo_element(selector) {
+            if let Some(tail) = tail {
                 let key = match tail.split_once('(') {
                     Some((base, _)) => base,
                     None => tail.as_str(),
@@ -4678,7 +4711,7 @@ fn fill_media_hits(
         nested,
         media_hits,
         pseudo_rule_set: _,
-        walk_ris: _,
+        walk_ris,
     } = idx;
     for (ri, block) in nested.iter_mut() {
         let hit = match block.media_queries.as_deref() {
@@ -4709,6 +4742,17 @@ fn fill_media_hits(
             fill_media_hits(&mut block.index, inner_rules, media_ctx);
         }
     }
+    // 本轮 media_ctx 已判定不命中的 @media 块从候选走查列表剔除：collect_from_rules
+    // 每元素遍历 walk_ris 时无需再对恒 false 的媒体块做查表/匹配；未命中媒体块原本
+    // 就不下钻（不产生层注册/候选），剔除后源码序与层序语义不变。
+    walk_ris.retain(|&ri| {
+        !(matches!(
+            &rules[ri],
+            zero_css_parser::ast::Rule::At(at_rule)
+                if at_rule.name.eq_ignore_ascii_case("media")
+                    && matches!(at_rule.body, zero_css_parser::ast::AtRuleBody::Block(_))
+        ) && media_hits.get(&ri).copied() == Some(false))
+    });
 }
 
 /// 嵌套块规则的内层规则表（@media/@supports 的 At-Block 与 @layer/@container）。

@@ -8,8 +8,9 @@
 //!    ZW_P11_FIXTURE_CSS 指向真实 CSS 时打印桶大小分布与候选数样本。
 
 use crate::matcher::{
-    ContainerContext, HintKey, MatchingDecl, StylesheetIndex, build_stylesheet_index, collect_from_rules,
-    collect_matching_declarations_with_media, collect_pseudo_declarations_with_media, fnv1a64,
+    ContainerContext, HintKey, MatchingDecl, StylesheetIndex, build_stylesheet_index,
+    build_stylesheet_index_with_media, collect_from_rules, collect_matching_declarations_with_media,
+    collect_pseudo_declarations_with_media, fnv1a64,
 };
 use zero_css_parser::media_query::{
     MediaContext, MediaType, PointerValue, PrefersColorSchemeValue, ReducedMotionValue,
@@ -313,8 +314,9 @@ div > span { color: blue; }
     let sheets = vec![sheet];
     let index = build_stylesheet_index(&sheets);
 
-    // 桶形状：顶层 hinted 外层（提示键）恰四键（wrap/hov/w2 class 提示、div tag
-    // 提示——id 右端同挂 w2 提示下）；sibling、:not、裸 id 前置不入 hinted。
+    // 桶形状：顶层 hinted 外层（提示键）恰三键（wrap/w2 class 提示、div tag 提示
+    // ——id 右端同挂 w2 提示下）；`.hov:hover .item` 含直接恒不匹配伪类 :hover，
+    // 索引构建即跳过（`.hov` 不进 hinted）；sibling、:not、裸 id 前置不入 hinted。
     // 键名称域为 FNV-1a 压缩（t-g2b impl-010 刀 1），构造与实现同函数。
     let top = &index.sheets[0].buckets;
     let hk = |kind: u8, name: &str| -> HintKey { (kind, fnv1a64(name.as_bytes())) };
@@ -325,19 +327,19 @@ div > span { color: blue; }
             ks
         },
         {
-            let mut ks = vec![hk(b'c', "wrap"), hk(b'c', "hov"), hk(b'c', "w2"), hk(b't', "div")];
+            let mut ks = vec![hk(b'c', "wrap"), hk(b'c', "w2"), hk(b't', "div")];
             ks.sort();
             ks
         },
         "顶层 hinted 提示键集漂移: {:?}",
         top.hinted.keys().collect::<Vec<_>>()
     );
-    // 同键三候选：`.wrap .item` / `.wrap > .item`，外加 `.wrap .item::before`
-    // 的主体（伪元素尾选择器按既有行为同入主桶，仅桶域随提示平移——常规 pass
-    // 由精确匹配拒绝，语义不变）。两级键：外层提示 → 内层右端。
+    // 同键两候选：`.wrap .item` / `.wrap > .item`；`.wrap .item::before` 伪元素尾
+    // 选择器只入 before 镜像桶、不入常规主桶（matches_selector 对伪元素尾恒 reject）。
+    // 两级键：外层提示 → 内层右端。
     assert_eq!(
         top.hinted[&hk(b'c', "wrap")][&hk(b'c', "item")].len(),
-        3,
+        2,
         "同键候选数漂移"
     );
     // 伪元素尾镜像桶同吃 hinted 形状。
@@ -643,9 +645,9 @@ s + * { color: gray; }
     let sheets = vec![sheet];
     let index = build_stylesheet_index(&sheets);
 
-    // 桶形状：univ_hinted 外层恰六键——w/a/y class 提示 + body/form/div tag
-    // 提示；sibling（`s + *`）、attr 前置（`[hidden] *`）、:is 前置、前置
-    // universal（`* *`）留平桶（恰四条）。
+    // 桶形状：univ_hinted 外层恰五键——w/a/y class 提示 + body/form tag
+    // 提示；`div *::before` 伪元素尾选择器只入 before 镜像桶不入常规主桶；sibling
+    // （`s + *`）、attr 前置（`[hidden] *`）、:is 前置、前置 universal（`* *`）留平桶（恰四条）。
     let top = &index.sheets[0].buckets;
     let hk = |kind: u8, name: &str| -> HintKey { (kind, fnv1a64(name.as_bytes())) };
     assert_eq!(
@@ -661,7 +663,6 @@ s + * { color: gray; }
                 hk(b'c', "y"),
                 hk(b't', "body"),
                 hk(b't', "form"),
-                hk(b't', "div"),
             ];
             ks.sort();
             ks
@@ -809,7 +810,7 @@ p[lang] { color: pink; }
     let index = build_stylesheet_index(&sheets);
 
     // 桶形状：univ_attr 键域恰四——hidden/type/data-x/aria-expanded（小写化）；
-    // 平桶恰四——:is/:where 参数形态、前置 universal 伪元素、裸星。
+    // 平桶恰三——:is/:where 参数形态、裸星（`*::before` 只入 before 镜像桶）。
     let top = &index.sheets[0].buckets;
     let ak = |name: &str| super::super::fnv1a64_ascii_lower(name.as_bytes());
     assert_eq!(
@@ -825,7 +826,7 @@ p[lang] { color: pink; }
         },
         "univ_attr 键域不符"
     );
-    assert_eq!(top.universal.len(), 4, "平桶应恰留四条无属性需求选择器");
+    assert_eq!(top.universal.len(), 3, "平桶应恰留三条无属性需求选择器");
     assert!(
         top.univ_attr.get(&ak("hidden")).is_some_and(|v| v.len() == 2),
         "[hidden] 与 [hidden][disabled]（首个属性键）应同入 hidden 键"
@@ -876,4 +877,43 @@ p[lang] { color: pink; }
     assert!(!has(span, "color", "purple"), "span 无 .p/.q 应排除 :is");
     assert!(has(p_el, "color", "pink"), "p[lang] 应在 p[lang] 命中（tagged 桶路径）");
     assert!(has(div_h, "outline", "none"), "裸星平桶候选应对全部元素命中");
+}
+
+#[test]
+fn never_matching_direct_pseudos_are_excluded_and_not_forms_preserved() {
+    let css = ".item:hover { color: rgb(1, 2, 3); } \
+        .item:not(:hover) { color: rgb(4, 5, 6); } \
+        .item:focus-visible { background: rgb(7, 8, 9); }";
+    let sheets = vec![Parser::parse_stylesheet(css)];
+    let index = build_stylesheet_index(&sheets);
+    let doc = parse_html("<html><body><span class=\"item\">x</span></body></html>");
+    let els = elements_by_tags(&doc, &["span"]);
+    assert_eq!(els.len(), 1);
+    for el in els {
+        let indexed = collect_matching_declarations_with_media(&doc, el, &sheets, &index, None, None);
+        let full = full_scan(&doc, el, &sheets, None, None, None);
+        assert_eq!(
+            indexed, full,
+            "跳过 :hover 等永不匹配选择器后索引结果须与全量逐声明一致"
+        );
+        assert!(indexed.iter().any(|(p, v, ..)| p == "color" && v == "rgb(4, 5, 6)"));
+        assert!(!indexed.iter().any(|(p, ..)| p == "background"));
+    }
+}
+
+#[test]
+fn media_miss_walk_ris_pruned_preserves_indexed_equivalence() {
+    let css = "@media (min-width: 5000px) { .item { color: rgb(1, 2, 3); } } \
+        .item { color: rgb(4, 5, 6); }";
+    let sheets = vec![Parser::parse_stylesheet(css)];
+    let ctx = media_ctx();
+    let index = build_stylesheet_index_with_media(&sheets, Some(&ctx));
+    let doc = parse_html("<html><body><span class=\"item\">x</span></body></html>");
+    for el in elements_by_tags(&doc, &["span"]) {
+        let indexed = collect_matching_declarations_with_media(&doc, el, &sheets, &index, Some(&ctx), None);
+        let full = full_scan(&doc, el, &sheets, Some(&ctx), None, None);
+        assert_eq!(indexed, full, "未命中 @media 的 walk_ris 剪枝后索引结果须与全量一致");
+        assert!(indexed.iter().any(|(p, v, ..)| p == "color" && v == "rgb(4, 5, 6)"));
+        assert!(!indexed.iter().any(|(_, v, ..)| v == "rgb(1, 2, 3)"));
+    }
 }

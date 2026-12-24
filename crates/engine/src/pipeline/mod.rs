@@ -4776,6 +4776,53 @@ fn parse_shadow_scoped_sheets(texts: Vec<(u32, String)>, doc_defs: &zero_css_par
         .collect()
 }
 
+/// 文档样式表 parse 记忆缓存（线程局部）：`parse_sheets_with_doc_mixins` 在无
+/// `@mixin` 文档（defs 空）逐表重建，外链条目交错通道与 `<style>` 内联表每次全量
+/// 重解析——bilibili 393KB 外链 CSS 单次 parse ≈39ms、clone ≈2.8ms，而整套
+/// stylesheet 列表每代/每帧重建（compute_styles_for_doc_full、renderer 帧），
+/// 命中缓存只付浅 AST 克隆。按文本逐字节相等确认（不依赖哈希，零碰撞风险），
+/// 条目数与文本总字节双上限防无界驻留；超限或文本过大不入缓存。
+const SHEET_PARSE_CACHE_MAX_ENTRIES: usize = 8;
+const SHEET_PARSE_CACHE_MAX_TEXT_BYTES: usize = 4 * 1024 * 1024;
+
+thread_local! {
+    static PARSED_SHEET_TEXT_CACHE: RefCell<Vec<(String, Stylesheet)>> = const { RefCell::new(Vec::new()) };
+}
+
+fn parse_stylesheet_cached(text: &str) -> Stylesheet {
+    let cached = PARSED_SHEET_TEXT_CACHE.with(|cell| {
+        let cache = cell.borrow();
+        cache
+            .iter()
+            .rev()
+            .find(|(cached_text, _)| cached_text.as_str() == text)
+            .map(|(_, sheet)| sheet.clone())
+    });
+    if let Some(sheet) = cached {
+        return sheet;
+    }
+    let sheet = zero_css_parser::Parser::parse_stylesheet(text);
+    if text.len() <= SHEET_PARSE_CACHE_MAX_TEXT_BYTES {
+        PARSED_SHEET_TEXT_CACHE.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            let mut total_bytes: usize = cache.iter().map(|(t, _)| t.len()).sum();
+            while !cache.is_empty()
+                && (cache.len() >= SHEET_PARSE_CACHE_MAX_ENTRIES
+                    || total_bytes + text.len() > SHEET_PARSE_CACHE_MAX_TEXT_BYTES)
+            {
+                if let Some((old, _)) = cache.first() {
+                    total_bytes = total_bytes.saturating_sub(old.len());
+                } else {
+                    break;
+                }
+                cache.remove(0);
+            }
+            cache.push((text.to_string(), sheet.clone()));
+        });
+    }
+    sheet
+}
+
 /// k116：表文本序列（文档序位次）→ 文档级 `@mixin` 聚合 → 逐表携注册 parse。
 /// 聚合空（全文档无 `@mixin`）逐表回落单程 [`Parser::parse_stylesheet`]（逐位
 /// 旧形）；`pre_parsed` = blob 路径 memo 形的首表（外部 css）已解析结果——沿用
@@ -4796,7 +4843,7 @@ fn parse_sheets_with_doc_mixins(texts: Vec<(u32, String)>, mut pre_parsed: Optio
             continue;
         }
         let sheet = if defs.is_empty() {
-            zero_css_parser::Parser::parse_stylesheet(&text)
+            parse_stylesheet_cached(&text)
         } else {
             zero_css_parser::Parser::parse_stylesheet_with_mixins(&text, &defs, order)
         };
@@ -7766,5 +7813,18 @@ mod k116_mixin_cross_sheet_tests {
             _ => false,
         });
         assert!(expanded, "base 表应含导入域展开产物（div color: green）");
+    }
+
+    #[test]
+    fn parsed_stylesheet_cache_hits_and_isolates_clones() {
+        PARSED_SHEET_TEXT_CACHE.with(|cell| cell.borrow_mut().clear());
+        let css = ".a { color: red; }";
+        let mut first = parse_stylesheet_cached(css);
+        assert_eq!(first.rules.len(), 1);
+        first.rules.clear();
+        let second = parse_stylesheet_cached(css);
+        assert_eq!(second.rules.len(), 1, "缓存命中须返回克隆，调用方清空不影响缓存");
+        let other = parse_stylesheet_cached(".b { color: blue; }");
+        assert_eq!(other.rules.len(), 1, "不同文本不得误用上一表");
     }
 }
