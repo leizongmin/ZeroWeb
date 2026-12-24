@@ -56356,6 +56356,14 @@ return e;
         // className 值臂前置（S-A.2'，census 前置刀同款——7M 读中 className 为框架
         // 密集读且深臂原在 2600+ 行分支链尾）。语义与原深臂逐位一致（_zwClassNameResolve
         // 共享体：SVG ns SameObject 门 + _readClass 缓存读）。
+        // S-C.3 flip 重评（§5.2 否证后的条件修正重评）：_classCache **miss** 时经原
+        // 生 accessor consult（attr-fresh 视图 + accessor memo，S-B.0 通道）替代 wire
+        // 往返——命中臂不动零影响；SVG SameObject 排除（回落深臂）；CE accessor 已在
+        // R98 门派发不受影响；route OFF 时 flip 条件假、直落下方原臂零变化。
+        if (prop === 'className' && globalThis.__ZW_NATIVE_ROUTE === 1 && !_zwIsSvgNsEl(sel, handle) && globalThis.__zwNativeElFor) {
+          var _sc3nel = (sel && sel.length) ? globalThis.__zwNativeElFor(sel) : null;
+          if (_sc3nel) return _sc3nel.className;
+        }
         if (prop === 'className') return _zwClassNameResolve(key, sel, handle, proxy);
         // S-A.2' getAttribute 路由 flip（native-dom-routing-rfc §5.2——通用 API 面，
         // 无 shim 级缓存竞争=原生 consult 赢面）：`__ZW_NATIVE_ROUTE` 门控下经原生
