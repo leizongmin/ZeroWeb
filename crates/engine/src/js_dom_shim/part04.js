@@ -23716,9 +23716,6 @@
                   globalThis.__zwDocWritePendingSlot = -1;
                   globalThis.__zwDocWriteEvalSlot = -1;
                   globalThis.__zwDocWriteDoneSlots = {};
-                  globalThis.__zwDocWriteDeferQueue = [];
-                  globalThis.__zwDocWriteDeferArmed = false;
-                  globalThis.__zwDocWriteDeferDrained = false;
                   globalThis.__zwDocWriteNestedQueue = [];
                   globalThis.__zwDocWriteNestedBusy = false;
                   globalThis.__zwDocWriteNestedMark = {};

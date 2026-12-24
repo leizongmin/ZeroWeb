@@ -333,13 +333,13 @@
       } catch (_eSessSrcK) { sessSrcK = ''; }
       if (sessSrcK.replace(/^[\t\n\x0C\r ]+|[\t\n\x0C\r ]+$/g, '') !== '') {
         // 刀k541（wptfyi-html）：写入 defer 外链改道——spec：parser-inserted
-        // defer 外链解析期并行取回、the-end 相位依文档序执行（先于 DCL）。
-        // 会话链泵（下方 srcQueue/pumpSrc）无 defer 分类，defer 写入按阻塞链
-        // 执行抢在后续页面内联脚本前（096 got 形）。改道镜像 part06 写面 s114
-        // 臂：立即发起取回（在飞计数挂 load 等待），代码到齐入 FIFO 队；排水
-        // 投 `__zwSchedRegister('defer')` 单元（interactive 后排水、同任务派
-        // DCL；取回晚于排水立即补执行）。async 在场维持阻塞链泵既有口径；
-        // nomodule/type blocked 不改道（链泵既有门）。
+        // defer 外链解析期并行取回（prepare-the-script-element 插入时发起）、
+        // the-end 相位依文档序执行（先于 DCL）。会话链泵（下方 srcQueue/pumpSrc）
+        // 无 defer 分类，defer 写入按阻塞链执行抢在后续页面内联脚本前（096 got
+        // 形）。改道镜像 part06 写面 s114 臂：写时建副本写时取回（全 prepare
+        // 面），求值经 s110 队列哨位压到 `__zwSchedRegister('defer')` 排水相位
+        //（interactive 后排水、同任务派 DCL；刀xmsp9 形——臂内注）。async 在场
+        // 维持阻塞链泵既有口径；nomodule/type blocked 不改道（链泵既有门）。
         // https://html.spec.whatwg.org/multipage/scripting.html#the-end
         var _dwDefK541 = false, _dwAsyK541 = false;
         try { _dwDefK541 = sessAttrsK ? sessAttrsK['defer'] !== undefined : false; } catch (_eSessDefK) {}
@@ -352,35 +352,70 @@
                 && globalThis._zwScriptTypeClassify(live) === 'blocked');
           } catch (_eSessDefBk) {}
           if (!_dwDefBlkK541) {
-            if (!globalThis.__zwDocWriteDeferQueue) globalThis.__zwDocWriteDeferQueue = [];
-            globalThis._zwScriptFetchInFlight = (globalThis._zwScriptFetchInFlight || 0) + 1;
-            fetch(sessSrcK).then(function (_r541) {
-              if (!_r541.ok && _r541.status) throw new Error('HTTP ' + _r541.status);
-              return _r541.text();
-            }).then(function (_code541) {
-              globalThis._zwScriptFetchInFlight = Math.max(0, (globalThis._zwScriptFetchInFlight || 0) - 1);
-              globalThis.__zwDocWriteDeferQueue.push(_code541);
-              if (globalThis.__zwDocWriteDeferDrained === true) {
-                try { (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _code541); } catch (_eSessDq541) {}
-              }
-            }).catch(function () {
-              globalThis._zwScriptFetchInFlight = Math.max(0, (globalThis._zwScriptFetchInFlight || 0) - 1);
-            });
-            if (!globalThis.__zwDocWriteDeferArmed) {
-              globalThis.__zwDocWriteDeferArmed = true;
-              globalThis.__zwSchedRegister('defer', 0, function () {
-                globalThis.__zwDocWriteDeferDrained = true;
-                var _dwQ541 = globalThis.__zwDocWriteDeferQueue || [];
-                for (var _dwQi541 = 0; _dwQi541 < _dwQ541.length; _dwQi541++) {
-                  try { (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _dwQ541[_dwQi541]); } catch (_eSessDu541) {}
+            // 刀xmsp9（wptfyi-network）：改道执行形（镜像 part06 写面 s114 臂同刀）
+            // ——写时建 handle 域副本（属性快照，先行于 place——k301 返修②同序：
+            // place 落位 R368 盖 handle 章后 BuildCopy 守卫恒假）盖 parser-inserted
+            // 快照章，**写时**走 _zwPrepareSrcScript 全 prepare 面（script 车道
+            // check_script 门＝strict-dynamic SPV 派发、classic/module 管线、执行窗
+            // currentScript）。取回发起自写时（spec prepare-the-script-element 于
+            // 插入时发起 fetch）；求值压到 defer 排水相位：副本按 s110 表登记
+            // force-async=false 入 in-order FIFO，gate 调用前押永不就绪哨位 entry
+            // 封队头（settle 排水头阻塞停车＝不提前求值），排水单元移哨位后
+            // _zwDrainInOrderScriptQueue 放行（多写入序＝哨位序）。旧裸 fetch＋代码
+            // 串队＋裸 eval 排水无 CSP 检查点且 currentScript 恒 null
+            //（strict-dynamic parser-inserted 两页 defer 双测页级 Timeout 根因）。
+            // FIXME(spec-gap): 解析中止面哨位滞留队列（part06 同形）。
+            // https://html.spec.whatwg.org/multipage/scripting.html#the-end
+            var copyK541 = null;
+            try {
+              copyK541 = (typeof globalThis.__zwDocWriteBuildCopy === 'function')
+                ? globalThis.__zwDocWriteBuildCopy(live, sessSrcK) : null;
+            } catch (_eSessBcK541) { copyK541 = null; }
+            // 刀sdprop3：会话写流产物 parser-inserted 盖章（document.write 写入时
+            // parser 在执行——strict-dynamic 丢弃语义阻断；章随副本经 prepare 面
+            // 车道检查读快照；part06 刀sdprop2 同契约）。
+            // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-write-steps
+            try { if (copyK541) copyK541.__zwCspParserInserted = true; } catch (_eSessPiK541) {}
+            // s110：副本登记 force-async=false（parser-inserted defer 同 s95 投递
+            // 臂口径）——gate 据此入 in-order FIFO（异步直执臂不查哨位）。
+            // https://html.spec.whatwg.org/multipage/scripting.html#concept-script-force-async
+            try {
+              if (copyK541 && copyK541.__zwHandle != null && typeof _elKey === 'function') {
+                var _faKeyK541 = _elKey(copyK541.__zwSelector, copyK541.__zwHandle);
+                if (_faKeyK541 != null) {
+                  if (!globalThis._zwScriptForceAsync) globalThis._zwScriptForceAsync = {};
+                  globalThis._zwScriptForceAsync[_faKeyK541] = false;
                 }
-                globalThis.__zwDocWriteDeferQueue = [];
+              }
+            } catch (_eSessFaK541) {}
+            if (copyK541 && typeof globalThis._zwPrepareSrcScript === 'function') {
+              // 哨位 entry：永不就绪——封队头使 settle 排水停车（取回先行不提前
+              // 求值）；排水单元移哨位后放行（part06 s114 臂同形）。
+              var _sentinelK541 = { ready: false, failed: false, code: '', url: '', el: null, cb: null };
+              try {
+                if (!globalThis._zwInOrderScriptQueue) globalThis._zwInOrderScriptQueue = [];
+                globalThis._zwInOrderScriptQueue.push(_sentinelK541);
+              } catch (_eSessSqK541) {}
+              globalThis.__zwSchedRegister('defer', 0, function () {
+                try {
+                  var _qiK541 = globalThis._zwInOrderScriptQueue;
+                  if (_qiK541) {
+                    var _siK541 = _qiK541.indexOf(_sentinelK541);
+                    if (_siK541 >= 0) _qiK541.splice(_siK541, 1);
+                  }
+                  if (typeof globalThis._zwDrainInOrderScriptQueue === 'function') {
+                    globalThis._zwDrainInOrderScriptQueue();
+                  }
+                } catch (_eSessDr541) {}
               });
+              try {
+                globalThis._zwPrepareSrcScript(copyK541, function () {});
+              } catch (_eSessPwK541) {}
             }
           }
           // 落位原体盖 already-started 章（同下方 src 分支面）：章先于落位——
           // 引擎插入臂对入树 script 自动执行（096 双执行定谳：无章则插入臂
-          // rogue prepare 取回 ev-slot=-1 一次＋defer 队排水一次）。
+          // rogue prepare 取回 ev-slot=-1 一次＋改道单元排水一次）。
           try { live.__zwFragNoExec = true; } catch (_eSessFsSt3K) {}
           if (!placeStash(st, body, live, rec, plc)) return;
           st.liveMap[fid] = live;

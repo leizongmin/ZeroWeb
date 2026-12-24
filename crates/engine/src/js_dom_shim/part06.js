@@ -15598,10 +15598,6 @@
       globalThis.__zwDocWritePendingSlot = -1;
       globalThis.__zwDocWriteEvalSlot = -1;
       globalThis.__zwDocWriteDoneSlots = {};
-      // s114：defer 改道面记账同步重置（新写流独立——队/布防旗/排水旗不复用）。
-      globalThis.__zwDocWriteDeferQueue = [];
-      globalThis.__zwDocWriteDeferArmed = false;
-      globalThis.__zwDocWriteDeferDrained = false;
       // s352：嵌套链记账同步重置（新写流独立——队/在途旗/标记/消费/槽位计数/分界）。
       globalThis.__zwDocWriteNestedQueue = [];
       globalThis.__zwDocWriteNestedBusy = false;
@@ -15807,16 +15803,13 @@
                 continue;
               }
               // s114（html-semantics M2 切片 114）：写入 defer 外链改道——spec：
-              // parser-inserted defer 外链解析期并行取回、the-end 相位依文档序执行
-              //（先于 DCL）。既有阻塞链（下方）取回即执行，写面无插入点时序，defer
-              // 直走会早于后续页面内联脚本（096 got 形）。改道：立即发起取回（并行
-              // 语义；s110 在飞计数挂 load 等待），代码到齐入 FIFO 队；排水投
-              // `__zwSchedRegister('defer')` 单元（runner 生命周期 interactive 后
-              // 排水、同任务派 DCL——spec the-end 序）。取回晚于排水（慢源）立即补
-              // 执行；流后段 defer 写入（interactive 后，语料无此形）不再被排水——
-              // FIXME(spec-gap): 多 defer 写入按取回完成序近似写入序；interactive
-              // 后注册的排水单元无二次布防。
-              // async 属性在场仍走既有阻塞链（写面 async 语义既有口径）；
+              // parser-inserted defer 外链解析期并行取回（prepare-the-script-element
+              // 插入时发起）、the-end 相位依文档序执行（先于 DCL）。既有阻塞链
+              //（下方）取回即执行，写面无插入点时序，defer 直走会早于后续页面内联
+              // 脚本（096 got 形）。改道：写时建副本写时取回（全 prepare 面），求值
+              // 经 s110 队列哨位压到 `__zwSchedRegister('defer')` 排水相位（runner
+              // 生命周期 interactive 后排水、同任务派 DCL——spec the-end 序；臂内
+              // 注）。async 属性在场仍走既有阻塞链（写面 async 语义既有口径）；
               // `__zwSchedRegister` 缺席（非 runner 环境）不改道，维持阻塞链。
               // https://html.spec.whatwg.org/multipage/scripting.html#the-end
               if (_dwsIsDefer && !_dwsIsAsync && typeof globalThis.__zwSchedRegister === 'function') {
@@ -15827,31 +15820,78 @@
                       && globalThis._zwScriptTypeClassify(_dwsEl) === 'blocked');
                 } catch (_eS114db) {}
                 if (!_dwsDeferBlocked) {
-                  if (!globalThis.__zwDocWriteDeferQueue) globalThis.__zwDocWriteDeferQueue = [];
-                  globalThis._zwScriptFetchInFlight = (globalThis._zwScriptFetchInFlight || 0) + 1;
-                  fetch(_dwsSrc).then(function (_r) {
-                    if (!_r.ok && _r.status) throw new Error('HTTP ' + _r.status);
-                    return _r.text();
-                  }).then(function (_code) {
-                    globalThis._zwScriptFetchInFlight = Math.max(0, (globalThis._zwScriptFetchInFlight || 0) - 1);
-                    globalThis.__zwDocWriteDeferQueue.push(_code);
-                    if (globalThis.__zwDocWriteDeferDrained === true) {
-                      try { (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _code); } catch (_eS114lf) {}
-                    }
-                  }).catch(function () {
-                    globalThis._zwScriptFetchInFlight = Math.max(0, (globalThis._zwScriptFetchInFlight || 0) - 1);
-                  });
-                  // 排水单元全局只注册一次；单元内排空 FIFO 队（多写入按完成序）。
-                  if (!globalThis.__zwDocWriteDeferArmed) {
-                    globalThis.__zwDocWriteDeferArmed = true;
-                    globalThis.__zwSchedRegister('defer', 0, function () {
-                      globalThis.__zwDocWriteDeferDrained = true;
-                      var _dwsQ = globalThis.__zwDocWriteDeferQueue || [];
-                      for (var _dwsQi = 0; _dwsQi < _dwsQ.length; _dwsQi++) {
-                        try { (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _dwsQ[_dwsQi]); } catch (_eS114dq) {}
+                  // 刀xmsp9（wptfyi-network）：改道执行形——写时建 handle 域副本
+                  //（属性快照；xlink:href 回退形 _dwsSrc 已归一 src）盖 parser-
+                  // inserted 快照章（刀sdprop2），**写时**走 _zwPrepareSrcScript
+                  // 全 prepare 面（script 车道 check_script 门＝strict-dynamic
+                  // 丢弃语义 SPV 派发、classic/module 管线、MIME/事件面）。取回
+                  // 发起自写时（spec prepare-the-script-element 于插入时发起
+                  // fetch；s355 交付窗 hold 挂起臂交付毕 flush，仍先于 defer
+                  // 排水）。求值压到 defer 排水相位：gate 调用前按 s110 表登记
+                  // 副本 force-async=false（parser-inserted defer 语义——同 s95
+                  // 投递臂口径），gate 即入 s110 in-order FIFO；再押一枚永不就绪
+                  // 哨位 entry 封队头（settle 排水头阻塞停车＝不提前求值），排水
+                  // 单元移哨位后 _zwDrainInOrderScriptQueue 放行——求值窗
+                  //（currentScript）与 the-end 文档序由 s110 队列承载（096：DCL
+                  // 监听器断言外链已入序；多写入序＝哨位序，后继写入 entry 不越
+                  // 本写入哨位）。旧形（裸 fetch＋代码串 FIFO 队＋裸 eval 排水）
+                  // 既无 CSP 检查点（无 nonce 写入恒逃检零违规）、又无执行窗
+                  //（document.currentScript 恒 null——correct_nonce 页载荷
+                  // postMessage(document.currentScript.id) 抛 TypeError 零
+                  // message；strict-dynamic parser-inserted 双页 defer 双测页级
+                  // Timeout 根因）。load 等待覆盖无缝：写时取回由车道在飞计数挂
+                  //（车道自管），求值在排水单元内同步完成（interactive 后排水、
+                  // 同任务派 DCL——spec the-end 序）。FIXME(spec-gap): 解析中止
+                  // 面哨位滞留队列（页级生命周期内无观测面）。
+                  // https://html.spec.whatwg.org/multipage/scripting.html#the-end
+                  var _dwsCopyD114 = null;
+                  try {
+                    _dwsCopyD114 = (typeof globalThis.__zwDocWriteBuildCopy === 'function')
+                      ? globalThis.__zwDocWriteBuildCopy(_dwsEl, _dwsSrc) : null;
+                  } catch (_eS114bc) { _dwsCopyD114 = null; }
+                  // 刀sdprop2：写面产物 parser-inserted 快照——document.write 写入时
+                  // parser 在执行，产物 script 元素（classic/module 皆然）按 spec 是
+                  // parser-inserted：strict-dynamic 丢弃语义阻断（传播不救）。章随
+                  // 副本经 prepare 面车道检查读快照（gate 同步段快照，写时调用＝
+                  // 写时快照）。
+                  // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-write-steps
+                  try { if (_dwsCopyD114) _dwsCopyD114.__zwCspParserInserted = true; } catch (_eS114pi) {}
+                  // s110：副本登记 force-async=false（parser-inserted defer 同 s95
+                  // 投递臂口径）——gate 据此入 in-order FIFO（异步直执臂不查哨位）。
+                  // https://html.spec.whatwg.org/multipage/scripting.html#concept-script-force-async
+                  try {
+                    if (_dwsCopyD114 && _dwsCopyD114.__zwHandle != null
+                      && typeof _elKey === 'function') {
+                      var _faKeyD114 = _elKey(_dwsCopyD114.__zwSelector, _dwsCopyD114.__zwHandle);
+                      if (_faKeyD114 != null) {
+                        if (!globalThis._zwScriptForceAsync) globalThis._zwScriptForceAsync = {};
+                        globalThis._zwScriptForceAsync[_faKeyD114] = false;
                       }
-                      globalThis.__zwDocWriteDeferQueue = [];
+                    }
+                  } catch (_eS114fa) {}
+                  if (_dwsCopyD114 && typeof globalThis._zwPrepareSrcScript === 'function') {
+                    // 哨位 entry：永不就绪——封队头使 settle 排水停车（取回先行
+                    // 不提前求值）；排水单元移哨位后放行（头阻塞语义见 s110 注）。
+                    var _dwsSentinel114 = { ready: false, failed: false, code: '', url: '', el: null, cb: null };
+                    try {
+                      if (!globalThis._zwInOrderScriptQueue) globalThis._zwInOrderScriptQueue = [];
+                      globalThis._zwInOrderScriptQueue.push(_dwsSentinel114);
+                    } catch (_eS114sq) {}
+                    globalThis.__zwSchedRegister('defer', 0, function () {
+                      try {
+                        var _qi114 = globalThis._zwInOrderScriptQueue;
+                        if (_qi114) {
+                          var _si114 = _qi114.indexOf(_dwsSentinel114);
+                          if (_si114 >= 0) _qi114.splice(_si114, 1);
+                        }
+                        if (typeof globalThis._zwDrainInOrderScriptQueue === 'function') {
+                          globalThis._zwDrainInOrderScriptQueue();
+                        }
+                      } catch (_eS114dr) {}
                     });
+                    try {
+                      globalThis._zwPrepareSrcScript(_dwsCopyD114, function () {});
+                    } catch (_eS114pw) {}
                   }
                 }
                 _dwsWm++;
