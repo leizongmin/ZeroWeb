@@ -11,6 +11,8 @@
 
 use crate::encoding::extract_a_character_encoding_from_a_meta_element;
 use crate::interface::Quirks;
+// 刀k533：honor 门调 TokenSink::adjusted_current_node_is_template_element（实现在 TreeBuilder）。
+use crate::tokenizer::TokenSink;
 use crate::tokenizer::states::{Rawtext, Rcdata, ScriptData};
 use crate::tokenizer::TagKind::{EndTag, StartTag};
 use crate::tree_builder::tag_sets::*;
@@ -291,12 +293,30 @@ where
                                 // Step 8.1.1. Insert an element at the adjusted insertion location with template.
                                 // Pop the current template element created in step 2 first.
                                 self.pop();
+                                // 刀k533：非空 for 属性判定须在 tag 被 insert 消费前完成。
+                                let k533_patch_tpl = tag
+                                    .attrs
+                                    .iter()
+                                    .any(|a| a.name.local == local_name!("for") && !a.value.is_empty());
                                 let tpl_re = self.insert_element_for(tag);
-                                self.k438_tpl_pops.borrow_mut().push(tpl_re);
+                                self.k438_tpl_pops.borrow_mut().push(tpl_re.clone());
+                                if k533_patch_tpl {
+                                    self.k533_tpl_for.borrow_mut().push(tpl_re);
+                                }
                             }
                         } else {
+                            // 刀k533：template[for] 补模板入册（tokenizer CDATA 门与
+                            // InBody 自闭合容留共用；`</template>` 臂清除）。
+                            // https://github.com/whatwg/html/pull/13389
+                            let k533_patch_tpl = tag
+                                .attrs
+                                .iter()
+                                .any(|a| a.name.local == local_name!("for") && !a.value.is_empty());
                             let tpl_p = self.insert_element_for(tag);
-                            self.k438_tpl_pops.borrow_mut().push(tpl_p);
+                            self.k438_tpl_pops.borrow_mut().push(tpl_p.clone());
+                            if k533_patch_tpl {
+                                self.k533_tpl_for.borrow_mut().push(tpl_p);
+                            }
                         }
 
                         ProcessResult::Done
@@ -328,6 +348,11 @@ where
                             // 期释放；刀k476 全模板入册＝plain 流式臂 pop 送达）。
                             if let Some(k438_tpl) = k438_tpl {
                                 self.k438_tpl_pops
+                                    .borrow_mut()
+                                    .retain(|h| !self.sink.same_node(h, &k438_tpl));
+                                // 刀k533：for 补模板随闭合清除（k476 全模板 k438 入册
+                                // ＝在册 for 模板必命中上面扫描）。
+                                self.k533_tpl_for
                                     .borrow_mut()
                                     .retain(|h| !self.sink.same_node(h, &k438_tpl));
                                 self.sink.pop(&k438_tpl);
@@ -1004,6 +1029,19 @@ where
                 Token::Tag(tag @ tag!(<>)) => {
                     if self.opts.scripting_enabled && tag.name == local_name!("noscript") {
                         self.parse_raw_data(tag, Rawtext)
+                    } else if tag.self_closing && self.adjusted_current_node_is_template_element()
+                    {
+                        // 刀k533：template[for] 补内容首层未知元素自闭合容留——
+                        // patch 内容按补靶 ns 文法解析，外来元素自闭合被承认；
+                        // HTML 预解析吞并斜杠会使后续兄弟嵌入该元素
+                        // （template-for-namespace breakout 脸）。仅 wildcard
+                        // default 臂（未知元素）容留，known/void/rawtext 各专臂
+                        // 不受扰；test 13 的 g 内自闭合 circle 因 current 为 g
+                        // 不命中，维持嵌套。
+                        // https://github.com/whatwg/html/pull/13389
+                        self.reconstruct_active_formatting_elements();
+                        self.insert_and_pop_element_for(tag);
+                        ProcessResult::DoneAckSelfClosing
                     } else {
                         self.reconstruct_active_formatting_elements();
                         self.insert_element_for(tag);

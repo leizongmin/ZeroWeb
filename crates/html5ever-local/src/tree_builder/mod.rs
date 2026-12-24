@@ -147,6 +147,13 @@ pub struct TreeBuilder<Handle, Sink> {
     /// `</template>` 闭合点补发 sink.pop。
     k438_tpl_pops: RefCell<Vec<Handle>>,
 
+    /// 刀k533：template[for] 补模板（DPU patch 目标）在册句柄——start-tag 臂
+    /// 按非空 for 属性入册，`</template>` 闭合点清除。tokenizer CDATA 注释
+    /// 门与 InBody 未知元素自闭合容留共用此册；plain 模板不入册＝两门维持
+    /// 基线行为。markup5ever TreeSink 无属性读通道，句柄集合是唯一载体。
+    /// https://github.com/whatwg/html/pull/13389
+    k533_tpl_for: RefCell<Vec<Handle>>,
+
     /// Pending table character tokens.
     pending_table_text: RefCell<Vec<(SplitStatus, StrTendril)>>,
 
@@ -223,6 +230,7 @@ where
             orig_mode: Cell::new(None),
             template_modes: Default::default(),
             k438_tpl_pops: Default::default(),
+            k533_tpl_for: Default::default(),
             pending_table_text: Default::default(),
             quirks_mode: Cell::new(quirks_mode),
             doc_handle,
@@ -266,6 +274,7 @@ where
             orig_mode: Cell::new(None),
             template_modes,
             k438_tpl_pops: Default::default(),
+            k533_tpl_for: Default::default(),
             pending_table_text: Default::default(),
             quirks_mode: Cell::new(quirks_mode),
             doc_handle,
@@ -728,6 +737,27 @@ where
     fn adjusted_current_node_present_but_not_in_html_namespace(&self) -> bool {
         !self.open_elems.borrow().is_empty()
             && *self.sink.elem_name(&self.adjusted_current_node()).ns() != ns!(html)
+    }
+
+    // 刀k533：template-for 内容 CDATA 保真门——adjusted current node 是
+    // template[for] 补模板（k533_tpl_for 在册；内容解析期模板恒在开元素栈
+    // 顶）时进入全幅 CDATA 注释状态，发射 data `[CDATA[...]]` 的可逆注释形
+    // 供 DPU patch 通道逆重建外来靶 CDATA 文本；plain 模板不入册＝CDATA
+    // 维持 bogus 注释基线。for 属性判定由 start-tag 臂入册承担（TreeSink
+    // 无属性读通道）。 https://github.com/whatwg/html/pull/13389
+    fn adjusted_current_node_is_template_element(&self) -> bool {
+        if self.open_elems.borrow().is_empty() {
+            return false;
+        }
+        let node = self.adjusted_current_node();
+        let name = self.sink.elem_name(&node);
+        if !(*name.ns() == ns!(html) && *name.local_name() == local_name!("template")) {
+            return false;
+        }
+        self.k533_tpl_for
+            .borrow()
+            .iter()
+            .any(|h| self.sink.same_node(h, &node))
     }
 }
 

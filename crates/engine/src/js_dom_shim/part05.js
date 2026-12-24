@@ -7322,6 +7322,19 @@
                   try { ct213 = _r365Reg.get(tg213); } catch (_e213g) { ct213 = null; }
                   if (typeof ct213 === 'function') _ceRunCtor(ct213, n, true); // 刀k245：innerHTML 整子树解析面失败回退 unknown
                 }
+                // 刀k533（wptfyi-html template-for customized built-in fragment 脸）：
+                // is 属性 customized built-in 升级——R365/k213 原只认 hyphen tag 名，
+                // `<template is='frag-template'>`（tag 无连字符）永不升级。is 值查
+                // registry（spec definition lookup by is value）；autonomous 元素
+                // 不带 is（hyphen tag 名臂已覆盖），非 hyphen tag 才进本臂防双构造。
+                // https://html.spec.whatwg.org/multipage/custom-elements.html#upgrades
+                var is213 = '';
+                try { is213 = String((n.getAttribute && n.getAttribute('is')) || ''); } catch (_e213is) { is213 = ''; }
+                if (is213 && tg213.indexOf('-') < 0) {
+                  var ct213is = null;
+                  try { ct213is = _r365Reg.get(is213); } catch (_e213isg) { ct213is = null; }
+                  if (typeof ct213is === 'function') _ceRunCtor(ct213is, n, true); // 刀k245：innerHTML 解析面失败回退 unknown
+                }
               } catch (_e213w) {}
               var sub213 = null;
               try { sub213 = n.childNodes; } catch (_e213w2) { sub213 = null; }
@@ -7331,6 +7344,18 @@
               try { _k213Walk(kids[_k213u]); } catch (_eK213u) {}
             }
           }
+          // 刀k533（wptfyi-html template-for fragment 脸）：工厂 innerHTML 通道 DPU
+          // 接线——主文档 k329 陷阱对偶面，R181 setter 此前无管道（marker 活 PI 形
+          // 留存，unknown-is 模板永不补挂）。升级扫描后对挂载容器 scoped 应用；
+          // docOverride＝解析子归属文档（节点归属随目标域）。registered-is 模板由
+          // part15c 门跳过（手动 apply QC9 同形实证）。
+          // https://github.com/WICG/declarative-partial-updates
+          try {
+            if (/<template[^>]*\sfor\s*=/i.test(String(v == null ? '' : v))
+                && typeof globalThis.__zwDpuApplyScoped === 'function') {
+              globalThis.__zwDpuApplyScoped(el, _r365EffDoc);
+            }
+          } catch (_e533F) {}
         },
       });
       Object.defineProperty(el, 'firstChild', {

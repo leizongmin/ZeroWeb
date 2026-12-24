@@ -134,4 +134,15 @@ pub trait TokenSink {
     fn adjusted_current_node_present_but_not_in_html_namespace(&self) -> bool {
         false
     }
+
+    /// ZeroWeb engine extension (刀k533): whether the adjusted current node is
+    /// an HTML `template` element. When true, `<![CDATA[` inside the template
+    /// is consumed as a full CDATA span and emitted as a comment with data
+    /// `[CDATA[...]]` instead of a bogus comment truncated at the first `>`,
+    /// so the declarative partial updates patch channel can reconstruct
+    /// foreign-target CDATA text from the serialized template content.
+    /// https://github.com/whatwg/html/pull/13389
+    fn adjusted_current_node_is_template_element(&self) -> bool {
+        false
+    }
 }

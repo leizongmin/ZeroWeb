@@ -1716,6 +1716,15 @@ impl<Sink: TokenSink> Tokenizer<Sink> {
                     {
                         go!(self: clear_temp; to CdataSection);
                     }
+                    // 刀k533：template-for 内容的 CDATA 保真面——current node 是
+                    // HTML template 时整段吃到 `]]>`，发射 data `[CDATA[...]]`
+                    // 的注释（可逆形），供 DPU patch 通道重建外来靶 CDATA 文本。
+                    // https://github.com/whatwg/html/pull/13389
+                    if self.sink.adjusted_current_node_is_template_element()
+                        && eat_exact!(self, input, "[CDATA[")
+                    {
+                        go!(self: clear_comment; append_comment "[CDATA["; to TemplateCdataComment);
+                    }
                     self.bad_char_error();
                     self.current_comment_from_pi.set(false);
                     go!(self: clear_comment; to BogusComment);
@@ -1749,6 +1758,31 @@ impl<Sink: TokenSink> Tokenizer<Sink> {
                         go!(self: to Data);
                     },
                     _ => go!(self: push_temp ']'; push_temp ']'; reconsume CdataSection),
+                }
+            },
+
+            // 刀k533：template-for 内容 CDATA 保真（MarkupDeclarationOpen 臂注释）。
+            // 注释形 data 需逐字保留 `[CDATA[` 后的全部字节（含终止符 `]]`），
+            // 供 DPU 通道 regex `\[CDATA\[([\s\S]*?)\]\]-->` 逆重建；括号在转移
+            // 时入 data，End 态的额外 `]` 亦为内容，`>` 不再补推。
+            states::TemplateCdataComment => loop {
+                match get_char!(self, input) {
+                    ']' => go!(self: push_comment ']'; to TemplateCdataCommentBracket),
+                    '\0' => go!(self: push_comment '\u{fffd}'),
+                    c => go!(self: push_comment c),
+                }
+            },
+
+            states::TemplateCdataCommentBracket => match get_char!(self, input) {
+                ']' => go!(self: push_comment ']'; to TemplateCdataCommentEnd),
+                _ => go!(self: reconsume TemplateCdataComment),
+            },
+
+            states::TemplateCdataCommentEnd => loop {
+                match get_char!(self, input) {
+                    ']' => go!(self: push_comment ']'),
+                    '>' => go!(self: emit_comment; to Data),
+                    _ => go!(self: reconsume TemplateCdataComment),
                 }
             },
             //§ END
@@ -1991,6 +2025,11 @@ impl<Sink: TokenSink> Tokenizer<Sink> {
             states::CdataSectionBracket => go!(self: push_temp ']'; to CdataSection),
 
             states::CdataSectionEnd => go!(self: push_temp ']'; push_temp ']'; to CdataSection),
+
+            // 刀k533：template-for 内容 CDATA 保真——EOF 未闭合按既有注释发射。
+            states::TemplateCdataComment
+            | states::TemplateCdataCommentBracket
+            | states::TemplateCdataCommentEnd => go!(self: emit_comment; to Data),
         }
     }
 

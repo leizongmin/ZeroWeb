@@ -301,6 +301,301 @@
     return { target: m[1], data: m[2] == null ? '' : m[2] };
   }
 
+  // ── 补靶 namespace 上下文（刀k533，template-for 外来靶面）──────────────
+  // whatwg/html PR 13389 explainer「Patching into SVG and MathML」：模板内容按
+  // patch target 的 namespace 解析。SVG/MathML 普通元素＝外来上下文（tag/attr
+  // adjustments、CDATA、非 rawtext style 随 native 解析器）；SVG HTML
+  // integration point（foreignObject/desc/title）与非外来/未知 ns 靶＝HTML
+  // 上下文；MathML annotation-xml（任意 encoding）与 MathML 文本集成点
+  //（mi/mo/mn/ms/mtext）禁补（模板留 DOM、marker PI 保留）。
+  // https://github.com/WICG/declarative-partial-updates
+  function _dpuPatchCtx(parent) {
+    var ns = '';
+    try { ns = String(parent.namespaceURI || ''); } catch (_eDpuPcNs) { ns = ''; }
+    var tag = '';
+    try { tag = String(parent.localName || '').toLowerCase(); } catch (_eDpuPcTg) {}
+    if (!tag) {
+      try { tag = String(parent.nodeName || '').toLowerCase(); } catch (_eDpuPcTn) {}
+    }
+    if (!ns || ns === 'http://www.w3.org/1999/xhtml') return { kind: 'html' };
+    if (ns === 'http://www.w3.org/2000/svg') {
+      if (tag === 'foreignobject' || tag === 'desc' || tag === 'title') return { kind: 'html' };
+      return { kind: 'foreign', ns: ns, tag: tag };
+    }
+    if (ns === 'http://www.w3.org/1998/Math/MathML') {
+      if (tag === 'annotation-xml' || tag === 'mi' || tag === 'mo' ||
+          tag === 'mn' || tag === 'ms' || tag === 'mtext') return { kind: 'disallowed' };
+      return { kind: 'foreign', ns: ns, tag: tag };
+    }
+    // 其他/自定义 ns 靶（语料 custom-host example.com/ns）按 PR 语义走 HTML 解析。
+    return { kind: 'html' };
+  }
+
+  // ── 外来 breakout 开始标签预剥（刀k533）───────────────────────────────
+  // 标准 HTML breakout 集＋font color/face/size（spec foreign content
+  // 「any other start tag」表）。explainer「Foreign HTML breakout tokens」：
+  // 补根场景（最近 foreign content scope marker 是非 HTML template）breakout
+  // 被忽略——不闭合开放外来元素、子内容原位继续解析（语料 div/p/br/font 全形
+  // 钉面）。剥开始标签后交 native 真实外来 context 解析：unmatched end 标签
+  // native 层安全忽略（zz-k533-probe2 C1 定谳）故 end 一律不剥。
+  // https://github.com/WICG/declarative-partial-updates
+  function _dpuIsForeignBreakoutTag(tag, attrStr) {
+    switch (tag) {
+      case 'b': case 'big': case 'blockquote': case 'body': case 'br':
+      case 'center': case 'code': case 'dd': case 'div': case 'dl':
+      case 'dt': case 'em': case 'embed': case 'h1': case 'h2': case 'h3':
+      case 'h4': case 'h5': case 'h6': case 'head': case 'hr': case 'i':
+      case 'img': case 'li': case 'listing': case 'menu': case 'meta':
+      case 'nobr': case 'ol': case 'p': case 'pre': case 'ruby':
+      case 's': case 'small': case 'span': case 'strong': case 'strike':
+      case 'sub': case 'sup': case 'table': case 'tt': case 'u': case 'ul':
+      case 'var':
+        return true;
+      case 'font':
+        return /(?:^|\s)(color|face|size)(?:\s*=|\s|$)/i.test(attrStr);
+      default:
+        return false;
+    }
+  }
+
+  var _dpuForeignVoidSet = {
+    area: 1, base: 1, br: 1, col: 1, embed: 1, hr: 1, img: 1, input: 1,
+    link: 1, meta: 1, param: 1, source: 1, track: 1, wbr: 1
+  };
+  // HTML 上下文（IP 帧内）rawtext/RCDATA 集——内容不产标签 token，标签态扫描
+  // 跳过至配对 end（外来层 svg style 非 rawtext，native 与本扫描一致不跳）。
+  var _dpuHtmlRawtextSet = {
+    script: 1, style: 1, textarea: 1, title: 1, xmp: 1, iframe: 1,
+    noembed: 1, noframes: 1, plaintext: 1
+  };
+  // HTML integration point（外来层 HTML 规则帧）——SVG fo/desc/title；
+  // MathML 文本点 mi/mo/mn/ms/mtext（rootNs=MathML 时）。test 10 形
+  // `<mi><svg><p>` ——p 在 mi IP 帧内是合法 HTML 子元素，无 IP 帧会被
+  // breakout 剥除（p.parentElement!==mi）。annotation-xml 按 encoding 判定
+  // 不在此（ stripper 无属性通道，patch 靶在 _dpuPatchCtx 分诊）。
+  // https://html.spec.whatwg.org/multipage/parsing.html#html-integration-point
+  function _dpuIsForeignIpTag(tag, ns) {
+    if (ns === 'http://www.w3.org/2000/svg') {
+      return tag === 'foreignobject' || tag === 'desc' || tag === 'title';
+    }
+    if (ns === 'http://www.w3.org/1998/Math/MathML') {
+      return tag === 'mi' || tag === 'mo' || tag === 'mn' ||
+             tag === 'ms' || tag === 'mtext';
+    }
+    return false;
+  }
+
+  function _dpuStripForeignBreakouts(content, rootNs) {
+    if (!content || content.indexOf('<') < 0) return content;
+    var out = '';
+    var pos = 0;
+    var len = content.length;
+    var stack = []; // { tag, ip }——IP 帧计数即 foreign-ness（ipDepth===0 外来）
+    var ipDepth = 0;
+    while (pos < len) {
+      var lt = content.indexOf('<', pos);
+      if (lt < 0) { out += content.slice(pos); break; }
+      out += content.slice(pos, lt);
+      pos = lt;
+      var rest = content.slice(pos);
+      if (rest.slice(0, 4) === '<!--') {
+        var ce = content.indexOf('-->', pos + 4);
+        ce = ce < 0 ? len : ce + 3;
+        out += content.slice(pos, ce);
+        pos = ce;
+        continue;
+      }
+      if (rest.slice(0, 2) === '<!' || rest.slice(0, 2) === '<?') {
+        // DOCTYPE/CDATA 字面/PI——原样透传（native 重解析按 context 处理）。
+        var ge = content.indexOf('>', pos + 2);
+        ge = ge < 0 ? len : ge + 1;
+        out += content.slice(pos, ge);
+        pos = ge;
+        continue;
+      }
+      if (rest.charAt(1) === '/') {
+        var ee = content.indexOf('>', pos + 2);
+        if (ee < 0) { out += content.slice(pos); break; }
+        var etag = content.slice(pos + 2, ee).replace(/[\s\/].*$/, '').toLowerCase();
+        // 刀k533：breakout end 连剥——对应开始标签已被剥（不入栈），流出 end
+        // 在外来层无匹配：native 任意-other-end-tag 回 HTML 规则重放，
+        // `</p>`/`</br>` 在 button scope 无 p/br 时插幻影空 p/br（test 12
+        // childNodes 脸）。开始标签被剥故外来层栈顶不可能同名；IP 帧内
+        // （ipDepth>0）end 归 HTML 规则不剥。font end 无属性不属 breakout 集，
+        // 维持既有同名弹栈/忽略面。
+        // https://github.com/whatwg/html/pull/13389
+        if (ipDepth === 0 && etag && _dpuIsForeignBreakoutTag(etag, '') &&
+            !(stack.length && stack[stack.length - 1].tag === etag)) {
+          pos = ee + 1;
+          continue;
+        }
+        out += content.slice(pos, ee + 1);
+        pos = ee + 1;
+        // 栈回退：IP 帧内按 HTML 恢复（回退至同名）；外来层同名顶弹、余者忽略
+        //（native 外来 unmatched end 忽略——probe2 C1）。
+        if (ipDepth > 0) {
+          var hit = -1;
+          for (var bi = stack.length - 1; bi >= 0; bi--) {
+            if (stack[bi].tag === etag) { hit = bi; break; }
+          }
+          if (hit >= 0) {
+            for (var bj = stack.length - 1; bj >= hit; bj--) {
+              if (stack[bj].ip) ipDepth--;
+            }
+            stack.length = hit;
+          }
+        } else if (stack.length && stack[stack.length - 1].tag === etag) {
+          if (stack[stack.length - 1].ip) ipDepth--;
+          stack.pop();
+        }
+        continue;
+      }
+      // 开始标签解析。
+      var me = content.indexOf('>', pos + 1);
+      if (me < 0) { out += content.slice(pos); break; }
+      var rawTag = content.slice(pos + 1, me);
+      var trimmed = rawTag.replace(/\/\s*$/, '');
+      var selfClose = trimmed !== rawTag;
+      var mnm = /^\s*([^\s\/>]+)/.exec(trimmed);
+      var tag = mnm ? mnm[1].toLowerCase() : '';
+      var attrStr = mnm ? trimmed.slice(mnm[1].length) : '';
+      var inHtml = ipDepth > 0;
+      if (!inHtml && tag && _dpuIsForeignBreakoutTag(tag, attrStr)) {
+        // 剥：开始标签不入输出（开放外来元素不闭合，内容原位续解析）。
+        pos = me + 1;
+        continue;
+      }
+      out += content.slice(pos, me + 1);
+      pos = me + 1;
+      if (!tag || selfClose || _dpuForeignVoidSet[tag]) continue;
+      if (inHtml && _dpuHtmlRawtextSet[tag]) {
+        // HTML rawtext/RCDATA：内容原样透传至配对 end（plaintext 吞到尾）。
+        if (tag === 'plaintext') { out += content.slice(pos); break; }
+        var lower = content.slice(pos).toLowerCase();
+        var probe = pos;
+        var endAt = -1;
+        while (probe < len) {
+          var ci = lower.indexOf('</' + tag, probe - pos);
+          if (ci < 0) break;
+          var nxt = lower.charAt(ci + tag.length + 2);
+          if (nxt === '' || nxt === ' ' || nxt === '\t' || nxt === '\n' || nxt === '\r' || nxt === '\f' || nxt === '/' || nxt === '>') {
+            endAt = pos + ci;
+            break;
+          }
+          probe = pos + ci + 2;
+        }
+        if (endAt < 0) { out += content.slice(pos); break; }
+        out += content.slice(pos, endAt);
+        pos = endAt;
+        continue;
+      }
+      stack.push({ tag: tag, ip: !inHtml && _dpuIsForeignIpTag(tag, rootNs) });
+      if (!inHtml && stack[stack.length - 1].ip) ipDepth++;
+    }
+    return out;
+  }
+
+  // ── 外来补内容通道（刀k533）───────────────────────────────────────────
+  // 模板内容按补靶 namespace 经 host 真实 context 片段解析（`__zw_parse_html_
+  // subtree` 深条目 JSON——tag/attr adjustments、CDATA、非 rawtext style 全随
+  // native 解析器），逐条目**原生重建**（createElementNS＋attr ns setAttributeNS）。
+  // 原生重建是硬约束非优化：o 矩阵实证脱体 parse 产物（mock 节点）经 PI-ref
+  // insertBefore/replaceChild 静默不落（o2/o5）——DPU 游标恰是 marker PI。
+  // CDATA 保真形（tokenizer 刀k533 门产 `[CDATA[...]]` 全幅注释）重建字面
+  // CDATA 节，外来解析产 text（test2 svg/math 脸判据 nt=3）。
+  // FIXME(k533挂账): docOverride（detached/iframe 域）外来靶无语料钉面——工厂
+  // 跟随 docOverride（同 _dpuNativeNode），待 detached 外来形语料再定。
+  function _dpuNativeForeignEntry(entry, budget, docOverride, ctxNs) {
+    if (!entry || budget.count <= 0) return null;
+    var dn = (docOverride && typeof docOverride.createElementNS === 'function')
+      ? docOverride : globalThis.document;
+    if (entry.k === 'T') {
+      var tv = '';
+      try { tv = String(entry.v == null ? '' : entry.v); } catch (_eDpuFeT) {}
+      try { return dn.createTextNode(tv); } catch (_eDpuFeT2) { return null; }
+    }
+    if (entry.k === 'C') {
+      var cv = '';
+      try { cv = String(entry.v == null ? '' : entry.v); } catch (_eDpuFeCv) {}
+      // bogus '?' 形态转 PI 视图（_zwMBuildDeepTreeNode 同款守卫）。
+      if (cv.charAt(0) === '?') {
+        var piInner = cv.slice(1, cv.length >= 1 && cv.charAt(cv.length - 1) === '?' ? -1 : undefined);
+        var piSp = piInner.indexOf(' ');
+        if ((piSp > 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(piInner.slice(0, piSp)))
+            || (piSp < 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(piInner))) {
+          var piT = piSp > 0 ? piInner.slice(0, piSp) : piInner;
+          var piD = piSp > 0 ? piInner.slice(piSp + 1) : '';
+          try { return dn.createProcessingInstruction(piT, piD); } catch (_eDpuFeP) { return null; }
+        }
+      }
+      try { return dn.createComment(cv); } catch (_eDpuFeC) { return null; }
+    }
+    var tag = '';
+    try { tag = String(entry.tag || ''); } catch (_eDpuFeTg) {}
+    if (!tag) return null;
+    // deep 条目 ns：SVG/MathML 真实 ns；HTML ns 缺省（host 深臂约定——兜底
+    // XHTML 而非 ctxNs，IP 帧内 HTML 子元素（fo 内 td/div）ns 判据面）。
+    var ns = '';
+    try { ns = String(entry.ns || 'http://www.w3.org/1999/xhtml'); } catch (_eDpuFeNs) {}
+    if (!ns) ns = String(ctxNs || 'http://www.w3.org/1999/xhtml');
+    var el = null;
+    try { el = dn.createElementNS(ns, tag); } catch (_eDpuFeE) { return null; }
+    budget.count--;
+    var ats = Array.isArray(entry.attrs) ? entry.attrs : [];
+    for (var ai = 0; ai < ats.length && ai < 200; ai++) {
+      var s = ats[ai];
+      if (!s || !s.n) continue;
+      var av = '';
+      try { av = String(s.v == null ? '' : s.v); } catch (_eDpuFeAv) { continue; }
+      try {
+        if (s.ans != null) {
+          var aln = String(s.al != null ? s.al : s.n);
+          var qn = (s.ap != null) ? (String(s.ap) + ':' + aln) : aln;
+          el.setAttributeNS(String(s.ans), qn, av);
+        } else {
+          el.setAttribute(String(s.n), av);
+        }
+      } catch (_eDpuFeA) {}
+    }
+    var kids = Array.isArray(entry.children) ? entry.children : [];
+    for (var ci = 0; ci < kids.length; ci++) {
+      if (budget.count <= 0) break;
+      var cn = null;
+      try { cn = _dpuNativeForeignEntry(kids[ci], budget, docOverride, ns); } catch (_eDpuFeR) { cn = null; }
+      if (cn) {
+        try { el.appendChild(cn); } catch (_eDpuFeA2) {}
+      }
+    }
+    return el;
+  }
+
+  function _dpuBuildForeignNodes(tpl, pc, docOverride) {
+    var p5fn = globalThis.__zw_parse_html_subtree;
+    if (typeof p5fn !== 'function') return null;
+    var content = '';
+    try { content = String(tpl.innerHTML); } catch (_eDpuFf) { return null; }
+    // 模板内容 CDATA 保真注释 `[CDATA[...]]` → 字面 CDATA 节（序列化回环重建）。
+    content = content.replace(/<!--\[CDATA\[([\s\S]*?)\]\]-->/g, '<![CDATA[$1]]>');
+    content = _dpuStripForeignBreakouts(content, pc.ns);
+    var qk = '0';
+    try {
+      qk = (tpl.ownerDocument && tpl.ownerDocument.compatMode === 'BackCompat') ? '1' : '0';
+    } catch (_eDpuFq) {}
+    var entries = null;
+    try {
+      entries = JSON.parse(p5fn(content, 'body', String(pc.ns), '1', String(pc.tag), qk));
+    } catch (_eDpuFp) { entries = null; }
+    if (!Array.isArray(entries)) return null;
+    var budget = { count: 20000 };
+    var outNodes = [];
+    for (var i = 0; i < entries.length; i++) {
+      var nn = null;
+      try { nn = _dpuNativeForeignEntry(entries[i], budget, docOverride, pc.ns); } catch (_eDpuFeN) { nn = null; }
+      if (nn) outNodes.push(nn);
+    }
+    return outNodes;
+  }
+
   // ── 区域/点位目标解析（scoped DFS 单次遍历，target-first 位置制）─────────
   // 返回 {kind:'region', pi, parent, idx, endIdx} | {kind:'point', pi, parent, idx}
   // | null。idx = PI 在 parent.childNodes 中的即时索引（遍毕同 tick 内无其他变异
@@ -383,6 +678,12 @@
       }
       pending = { kind: 'region', pi: nd, parent: parent, idx: idx, endIdx: endIdx, endRef: endRef };
     }, 'scope', scopeRoot);
+    // 刀k533：跨树 scope——tpl 不在本 scope 树（k121 close 双树形：写入流
+    // 模板在新 doc、DOM API 写入体目标在旧 doc）时 walk 遇不到 tpl＝pending
+    // 永不提升。tpl 缺席视为位于全树之后（任何首中 marker 皆可补）；同树
+    // tplSeen 面零变化（marker 在 tpl 之后不补的 doc 序约束保持）。
+    // https://github.com/WICG/declarative-partial-updates
+    if (!hit && pending && !tplSeen) hit = pending;
     return hit;
   }
 
@@ -565,34 +866,59 @@
     var name = null;
     try { name = tpl.getAttribute('for'); } catch (_eDpuGf) { name = null; }
     if (name == null || name === '') return false;
+    // 刀k533：customized built-in（已注册 is 值）禁补——模板留 DOM、marker PI
+    // 保留（explainer「Patching」防混淆四禁之一；未注册 is 值照常补）。
+    // https://github.com/WICG/declarative-partial-updates
+    var _k533Is = '';
+    try { _k533Is = String(tpl.getAttribute('is') || ''); } catch (_eK533Is) {}
+    if (_k533Is && typeof globalThis.__zwCeResolveRegistryOf === 'function') {
+      var _k533IsReg = null;
+      try { _k533IsReg = globalThis.__zwCeResolveRegistryOf(tpl); } catch (_eK533IsR) {}
+      var _k533IsCtor = null;
+      try { _k533IsCtor = _k533IsReg ? _k533IsReg.get(_k533Is) : null; } catch (_eK533IsC) {}
+      if (typeof _k533IsCtor === 'function') return false;
+    }
     // k329：scoped 面（__zwDpuApplyScoped）显式传域——fragment/detached 树
     // 上溯 parentNode 恒 null（_dpuScopeRoot 回落 globalThis.document 会把
     // light-DOM 同名 marker 拉入搜索域＝innerHTML-ambiguous 语料钉面破形）。
     var scope = scopeOverride || _dpuScopeRoot(tpl);
     var tgt = _dpuFindTarget(scope, tpl, name);
     if (!tgt) return false;
+    // 刀k533：补靶 namespace 上下文分诊——MathML annotation-xml/文本集成点
+    // 禁补（模板留 DOM、PI 保留——test5/15 判据）；SVG/MathML 普通元素走外来
+    // 内容通道（namespace 化解析）；SVG IP/HTML/未知 ns 维持 HTML 通道。
+    var pc = _dpuPatchCtx(tgt.parent);
+    if (pc.kind === 'disallowed') return false;
     // 补内容搬运：解析期模板 content 子为 parsed-subtree 代理，insertBefore/
     // cloneNode 转植不落（k303 探针 A/B 实证）；content 视图亦无 innerHTML getter
     //（探针 E）。通道 = 脱体 tmp div `innerHTML` 解析缓冲（只作 parse 空间——
     // 挂体触发子树重建丢兄弟 PI，n7）+ 逐节点**原生重建**（o 矩阵：外来 text
     // 落位毁 PI、外来节点 replaceChild/PI-ref 不落、外来 meta 进 head 不落——
     // 原生节点全通道落位不伤 PI，k1/n6/p3/p4 实证；PI 活节点移植臂 k327）。
-    var tmp = null;
-    try {
-      tmp = (docOverride && typeof docOverride.createElement === 'function')
-        ? docOverride.createElement('div') : globalThis.document.createElement('div');
-      tmp.innerHTML = tpl.innerHTML;
-    } catch (_eDpuTp) { tmp = null; }
+    // 刀k533：外来靶改走 namespace 化通道（_dpuBuildForeignNodes——mock 节点
+    // 直插，k336 先例；HTML 通道不变）。
     var moving = [];
-    if (tmp) {
-      var tk = null;
-      try { tk = tmp.childNodes; } catch (_eDpuTk) { tk = null; }
-      if (tk && tk.length) {
-        var budget = { count: 20000 };
-        for (var i = 0; i < tk.length; i++) {
-          var nn = null;
-          try { nn = _dpuNativeNode(tk[i], budget, docOverride); } catch (_eDpuNn2) { nn = null; }
-          if (nn) moving.push(nn);
+    if (pc.kind === 'foreign') {
+      var fk = null;
+      try { fk = _dpuBuildForeignNodes(tpl, pc, docOverride); } catch (_eDpuFb) { fk = null; }
+      if (fk) moving = fk;
+    } else {
+      var tmp = null;
+      try {
+        tmp = (docOverride && typeof docOverride.createElement === 'function')
+          ? docOverride.createElement('div') : globalThis.document.createElement('div');
+        tmp.innerHTML = tpl.innerHTML;
+      } catch (_eDpuTp) { tmp = null; }
+      if (tmp) {
+        var tk = null;
+        try { tk = tmp.childNodes; } catch (_eDpuTk) { tk = null; }
+        if (tk && tk.length) {
+          var budget = { count: 20000 };
+          for (var i = 0; i < tk.length; i++) {
+            var nn = null;
+            try { nn = _dpuNativeNode(tk[i], budget, docOverride); } catch (_eDpuNn2) { nn = null; }
+            if (nn) moving.push(nn);
+          }
         }
       }
     }
@@ -781,7 +1107,11 @@
   // 与静态臂共享（跨面防双应用）；_dpuInApply 重入卫门同臂。应用体 _dpuApplyOne
   // 原样复用（native 重建插入通道；对解析树 mock 父的混合子读面 = R83
   // childNodes 融合常态）。spec: https://github.com/WICG/declarative-partial-updates
-  globalThis.__zwDpuApplyScoped = function (root, docOverride) {
+  // 刀k533：第三参 scopeOverride——目标搜索域与收集域解耦（k121 close 重建
+  // 双树形：写入流模板在新 doc、DOM API 写入体目标在旧 doc——收集 root＝
+  // 新 doc body、scope＝旧 doc body）。缺省回落 root（既有两参调用零变化）。
+  // https://github.com/WICG/declarative-partial-updates
+  globalThis.__zwDpuApplyScoped = function (root, docOverride, scopeOverride) {
     if (_dpuInApply || !root) return;
     var list = [];
     _dpuWalk(root, function (nd) {
@@ -804,7 +1134,7 @@
     _dpuInApply = true;
     try {
       for (var i = 0; i < list.length; i++) {
-        try { _dpuApplyOne(list[i], null, root, docOverride); } catch (_eK329Ap) {}
+        try { _dpuApplyOne(list[i], null, scopeOverride || root, docOverride); } catch (_eK329Ap) {}
       }
     } finally {
       _dpuInApply = false;

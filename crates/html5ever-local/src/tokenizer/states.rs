@@ -128,4 +128,16 @@ pub enum State {
     CdataSectionBracket,
     /// <https://html.spec.whatwg.org/#cdata-section-end-state>
     CdataSectionEnd,
+    /// ZeroWeb engine extension (刀k533, template-for declarative partial
+    /// updates): bogus-comment-like state that consumes a full CDATA span
+    /// (`<![CDATA[...]]>`) while the adjusted current node is an HTML
+    /// `template` element, emitting comment data `[CDATA[...]]` instead of the
+    /// spec bogus comment truncated at the first `>`. The DPU patch channel
+    /// reconstructs foreign-target CDATA text from that reversible form.
+    /// https://github.com/whatwg/html/pull/13389
+    TemplateCdataComment,
+    /// Bracket follow-up of `TemplateCdataComment`.
+    TemplateCdataCommentBracket,
+    /// End follow-up of `TemplateCdataComment`.
+    TemplateCdataCommentEnd,
 }

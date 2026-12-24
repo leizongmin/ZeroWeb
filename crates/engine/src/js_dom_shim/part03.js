@@ -14899,6 +14899,20 @@
       return el;
     } catch (_eIsc) { return null; }
   };
+  // 刀k533（wptfyi-html template-for customized built-in doc 脸）：接口 stub 生成体
+  // 的升级在途消费桥。k209 form/script wrap 与 HTMLElement 桥都在本闭包内直接读
+  // `_zwCeExisting`，而接口 stub 是 new Function 生成体——闭包变量不可达，升级在途
+  // 门返 null 后 stub 落空，derived ctor 的 this 退化为普通对象（`class X extends
+  // HTMLTemplateElement` upgrade 链 setter 探针 QE2-QE6 链实证）。桥在闭包内取走并
+  // 清位（与 HTMLElement 桥消费同形），stub 体经 globalThis 调用。
+  globalThis.__zwK533CeTake = function () {
+    if (typeof _zwCeExisting !== 'undefined' && _zwCeExisting !== null) {
+      var _k533Ce = _zwCeExisting;
+      _zwCeExisting = null;
+      return _k533Ce;
+    }
+    return null;
+  };
 
   for (var _zi = 0; _zi < _zwHtmlElementIfaces.length; _zi++) {
     var _zn = _zwHtmlElementIfaces[_zi];
@@ -14918,7 +14932,8 @@
         'if (_zwMap) { for (var _k in _zwMap) { if (Object.prototype.hasOwnProperty.call(_zwMap, _k) && _zwMap[_k] === ' + JSON.stringify(_zn) + ') { _zwTg = _k; break; } } }' +
         'if (_zwTg !== null && typeof globalThis.__zwIfaceSuperCreate === "function") {' +
         '  var _zwSup = globalThis.__zwIfaceSuperCreate(_zwTg, new.target, ' + _zn + ');' +
-        '  if (_zwSup) return _zwSup; }' +
+        '  if (_zwSup) return _zwSup; ' +
+        '  if (typeof globalThis.__zwK533CeTake === "function") { var _k533CeT = globalThis.__zwK533CeTake(); if (_k533CeT) return _k533CeT; } }' +
         '}')();
       globalThis[_zn] = _znCtor;
       // HTMLElement 自身 prototype 已建（_zwBuiltNodeChain）；其余子类 → HTMLElement.prototype。
@@ -43580,6 +43595,17 @@
         } catch (_e336p) { _k336Px = null; }
         if (_k336Px) {
           try { _k336Tag = String(_k336Px.localName || _k336Px.tagName || '').toLowerCase(); } catch (_e336t) { _k336Tag = ''; }
+          // 刀k533：annotation-xml 的 integration point 判定按 encoding 属性——
+          // createElementNS 域宿主走 _nsHandles 捷径先设 MathML ns，本门在其后补
+          // ax encoding ∈ {text/html, application/xhtml+xml} 判定清 ns 落 HTML
+          // 解析（html5ever fragment context 元素按名重建不带属性，sink IP 检查
+          // 读不到 encoding；template-for-namespace test 15 fragment 脸）。
+          // https://html.spec.whatwg.org/multipage/parsing.html#html-integration-point
+          if (_r5000ctxNs === 'http://www.w3.org/1998/Math/MathML' && _k336Tag === 'annotation-xml') {
+            var _k533axEnc = '';
+            try { _k533axEnc = String(_k336Px.getAttribute('encoding') || '').trim().toLowerCase(); } catch (_e533ax) {}
+            if (_k533axEnc === 'text/html' || _k533axEnc === 'application/xhtml+xml') _r5000ctxNs = '';
+          }
           if (!_r5000ctxNs) {
             try { _r5000ctxNsRaw = String(_k336Px.namespaceURI || ''); } catch (_e336n) { _r5000ctxNsRaw = ''; }
             if (_r5000ctxNsRaw && _r5000ctxNsRaw !== 'http://www.w3.org/1999/xhtml') {
@@ -46788,6 +46814,9 @@ return e;
                   if (typeof _k118Ctor === 'function') _ceRunCtor(_k118Ctor, n118, true); // 刀k245：写入体解析面（create-an-element-for-the-token 同步构造）失败回退 unknown
                 } catch (_eK118Ce) {}
               }
+              // 刀k533：写入体 is-attr 升级臂已撤——iframe 文档 close 走 k121 流收口
+              // 全量重建（:close 臂），写入期构造节点被重建丢弃（identity 断言面分
+              // 裂实证）；customized built-in 升级改在重建树走查承载（终态文档树）。
               var _kd118 = null;
               try { _kd118 = n118.childNodes ? n118.childNodes.slice() : null; } catch (_eK118Kd) {}
               if (_kd118) for (var _ki118 = 0; _ki118 < _kd118.length; _ki118++) if (_kd118[_ki118]) _k118Walk(_kd118[_ki118]);
@@ -46968,6 +46997,39 @@ return e;
                 try { if (_k121Entry._zwSwClientId && !_k121NewDoc._zwSwClientId) _k121NewDoc._zwSwClientId = _k121Entry._zwSwClientId; } catch (_eK121Sw) {}
                 try { if (_k121Entry.win && _k121Entry.win.customElements) _k121NewDoc._zwCERegistry = _k121Entry.win.customElements; } catch (_eK121Ce) {}
                 try { if (doc._zwFrameFlags44b && !_k121NewDoc._zwFrameFlags44b) _k121NewDoc._zwFrameFlags44b = doc._zwFrameFlags44b; } catch (_eK121Fl) {}
+                // 刀k533（wptfyi-html template-for customized built-in doc 脸）：重建树
+                // customized built-in 升级走查——k118 写入体构造在写入期节点（close
+                // 重建丢弃，identity 面分裂实证），重建树才是终态文档树（spec
+                // create-an-element-for-the-token 升级随解析产物）。只补 is-attr 臂：
+                // hyphen tag 写入体构造日志/序语义依赖写入期（k212 面不动）。
+                // https://html.spec.whatwg.org/multipage/custom-elements.html#upgrades
+                try {
+                  if (_k121NewDoc._zwCERegistry && typeof _ceRunCtor === 'function') {
+                    var _k533ReWalk = function (n533) {
+                      if (!n533 || n533.nodeType !== 1) return;
+                      try {
+                        if (_zwK119HtmlNs(n533)) {
+                          var is533 = '';
+                          try { is533 = String((n533.getAttribute && n533.getAttribute('is')) || ''); } catch (_e533isg) { is533 = ''; }
+                          if (is533) {
+                            var ctor533 = null;
+                            try { ctor533 = _k121NewDoc._zwCERegistry.get(is533); } catch (_e533isr) { ctor533 = null; }
+                            if (typeof ctor533 === 'function') _ceRunCtor(ctor533, n533, true);
+                          }
+                        }
+                      } catch (_e533rw) {}
+                      var sub533 = null;
+                      try { sub533 = n533.childNodes; } catch (_e533rw2) { sub533 = null; }
+                      if (sub533) for (var si533 = 0; si533 < sub533.length; si533++) _k533ReWalk(sub533[si533]);
+                    };
+                    var _k533ReRoot = null;
+                    try { _k533ReRoot = _k121NewDoc.documentElement || _k121NewDoc.body || _k121NewDoc; } catch (_e533rk) { _k533ReRoot = null; }
+                    if (_k533ReRoot && _k533ReRoot.childNodes) {
+                      var _k533ReKids = _k533ReRoot.childNodes.slice();
+                      for (var _ki533 = 0; _ki533 < _k533ReKids.length; _ki533++) _k533ReWalk(_k533ReKids[_ki533]);
+                    }
+                  }
+                } catch (_e533Rew) {}
                 _k121Entry.doc = _k121NewDoc;
                 // 刀k508：iframe close 重建面 DPU 接线——流含 template[for] 时对
                 // 重建 doc scoped bulk 应用（k121 重建此前无 DPU＝multiple-cases
@@ -46977,9 +47039,94 @@ return e;
                 // https://github.com/WICG/declarative-partial-updates
                 if (/<template[^>]*\sfor\s*=/i.test(_k121Stream)
                     && typeof globalThis.__zwDpuApplyScoped === 'function') {
+                  // 刀k533：close 重建身份翻转的路由章——旧 doc getElementById 经
+                  // 后继章路由到新 doc 活树（detHtml 重解析视图 ≠ ctor this 活节点，
+                  // customized built-in identity 断言面）。
+                  try { doc.__zwK533SuccessorDoc = _k121NewDoc; } catch (_e533Succ) {}
                   try {
                     globalThis.__zwDpuApplyScoped(_k121NewDoc.body || _k121NewDoc, _k121NewDoc);
                   } catch (_eK508if) {}
+                  // 刀k533：close 重建翻转 doc 身份——close 前捕获旧 doc 的测试
+                  //（template-for-namespace custom-ns/open-ax 脚本脸）经捕获引用
+                  // 读旧树；k508 只打新 doc＝旧树 template[for] 永不应用。对旧
+                  // doc body 补 scoped apply（DOM API 写入体＋写入流模板两域都在
+                  // 旧树，marker 活 PI 形受 _dpuFindTarget nodeType 7 支持）。
+                  try {
+                    globalThis.__zwDpuApplyScoped(doc.body || doc, doc);
+                  } catch (_eK533Old) {}
+                  // 刀k533：写入流模板（collection root＝新 doc body）的 marker
+                  // 目标可在旧 doc 树（DOM API 写入体），第一臂 scope＝新 doc
+                  // body 恒 miss——剩余未消费模板以旧 doc body 为 scope 补应用
+                  //（docOverride＝旧 doc，节点归属随目标域）。consumed 章防双应
+                  // 用；清扫 walk 仍限收集 root。
+                  // https://github.com/WICG/declarative-partial-updates
+                  try {
+                    globalThis.__zwDpuApplyScoped(
+                      _k121NewDoc.body || _k121NewDoc, doc, doc.body || doc);
+                  } catch (_eK533Old2) {}
+                  // 刀k533：旧/新 doc getElementById 兜底——工厂 impl 走
+                  // `[id="…"]` 属性选择器面，DOM API/原生通道写入体可 miss
+                  //（P10b：querySelector '#id' 命中、getElementById null）。
+                  // 原 impl miss 时 `#id` 树查兜底（k120 工厂同形），防重包章。
+                  try {
+                    var _k533Docs = [doc, _k121NewDoc];
+                    for (var _k533Di = 0; _k533Di < 2; _k533Di++) {
+                      var _k533D = _k533Docs[_k533Di];
+                      if (!_k533D || _k533D.__zwK533GebiWrapped) continue;
+                      var _k533Og = _k533D.getElementById;
+                      if (typeof _k533Og !== 'function') continue;
+                      // 兜底 root 取 body/documentElement 活查询（doc 级
+                      // querySelectorAll detHtml 代可 stale／缺席——probe11
+                      // QA4/QA5 分裂实证）；miss-only 语义面不变。
+                      _k533D.getElementById = (function (og, qd) {
+                        return function (id) {
+                          // 刀k533：后继活树优先路由——close 前捕获的旧 doc 引用
+                          // 走 detHtml 重解析视图（恒 ≠ ctor this 活节点，identity
+                          // 断言面）；后继 doc 活树 childNodes walk 命中即返回同
+                          // 对象（模板内容不入 childNodes，is-circle 期望 null 面
+                          // 不受影响）。
+                          try {
+                            var _k533Succ = qd.__zwK533SuccessorDoc || null;
+                            if (_k533Succ) {
+                              var _k533Wr = null;
+                              try { _k533Wr = _k533Succ.documentElement || _k533Succ.body || null; } catch (_e533S1) { _k533Wr = null; }
+                              if (_k533Wr) {
+                                var _k533Sh = null;
+                                var _k533Wid = String(id == null ? '' : id);
+                                (function _k533Wk(n) {
+                                  if (_k533Sh || !n || n.nodeType !== 1) return;
+                                  var gid = null;
+                                  try { gid = n.getAttribute ? n.getAttribute('id') : null; } catch (_e533S2) { gid = null; }
+                                  if (gid != null && String(gid) === _k533Wid) { _k533Sh = n; return; }
+                                  var sub = null;
+                                  try { sub = n.childNodes; } catch (_e533S3) { sub = null; }
+                                  if (sub) for (var wi533 = 0; wi533 < sub.length; wi533++) { _k533Wk(sub[wi533]); if (_k533Sh) return; }
+                                })(_k533Wr);
+                                if (_k533Sh) return _k533Sh;
+                              }
+                            }
+                          } catch (_e533S0) {}
+                          var hit = null;
+                          try { hit = og.call(this, id); } catch (_e533G1) { hit = null; }
+                          if (hit) return hit;
+                          try {
+                            var sel = '#' + String(id == null ? '' : id).replace(/([\\"])/g, '\\$1');
+                            var qroot = null;
+                            try { qroot = qd.body || qd.documentElement; } catch (_e533G3a) { qroot = null; }
+                            if (qroot && typeof qroot.querySelector === 'function') {
+                              hit = qroot.querySelector(sel);
+                            }
+                            if (!hit && typeof qd.querySelectorAll === 'function') {
+                              var hits = qd.querySelectorAll(sel);
+                              hit = hits && hits.length ? hits[0] : null;
+                            }
+                            return hit || null;
+                          } catch (_e533G2) { return null; }
+                        };
+                      })(_k533Og, _k533D);
+                      try { _k533D.__zwK533GebiWrapped = true; } catch (_e533G3) {}
+                    }
+                  } catch (_e533Gebi) {}
                 }
                 // 流内 script 经 44b 通道对新 doc 执行（同 write 臂门形：
                 // sandbox 无 allow-scripts 不执行——trust boundary 不简化）。
