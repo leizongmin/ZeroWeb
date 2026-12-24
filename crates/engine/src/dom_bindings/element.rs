@@ -1416,6 +1416,14 @@ pub(super) fn native_inner_html_setter(
     if let Some(Err(e)) = res {
         tracing::warn!(error = %e, "native innerHTML setter failed");
     }
+    // S-C.0 写面：selector 域 SetInnerHtml mutation 记录（与 attr 写同漏斗模式——
+    // renderer drain apply 消费契约同 shim 写面；unique selector 可解析时入队）。
+    let sel = with_dom(|d| crate::js_dom_bridge::unique_selector_for_node(d, id))
+        .flatten()
+        .filter(|s| !s.is_empty());
+    if let Some(sel) = sel {
+        record_mutation(crate::js_dom_bridge::DomMutation::SetInnerHtml { selector: sel, html });
+    }
 }
 
 /// `outerHTML` setter（spec `dom-element-outerhtml`）：值 ToString 后把元素整体替换为解析的
