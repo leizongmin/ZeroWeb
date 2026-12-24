@@ -531,6 +531,7 @@
           Object.defineProperty(proto, 'makeXRCompatible', {
             value: function makeXRCompatible() {
               if (!this) return Promise.reject(new TypeError('Illegal invocation'));
+              if (globalThis.__zwXrSpatialTrackingDisabled === true) return Promise.reject(_domErr('xr-spatial-tracking permissions policy is required.', 'SecurityError'));
               if (_glCtxLost(this)) return Promise.reject(_domErr('WebGL context is lost.', 'InvalidStateError'));
               var anyDev = false;
               try {
@@ -1335,7 +1336,7 @@
         var s = session._zwS.system._zwSessions[i];
         if (s._zwS.device === device) _endSession(s);
       }
-      _fire(session._zwS.system, 'devicechange', new Event('devicechange'));
+      if (globalThis.__zwXrSpatialTrackingDisabled !== true) _fire(session._zwS.system, 'devicechange', new Event('devicechange'));
     };
     return c;
   }
@@ -1377,7 +1378,7 @@
       device.controller = ctrl;
       st.devices.push(device);
       st.controllers.push(ctrl);
-      _fire(sys, 'devicechange', new Event('devicechange'));
+      if (globalThis.__zwXrSpatialTrackingDisabled !== true) _fire(sys, 'devicechange', new Event('devicechange'));
       return Promise.resolve(ctrl);
     };
     Object.defineProperty(sys, 'test', { value: test, writable: false, enumerable: true, configurable: true });
@@ -1414,7 +1415,7 @@
       device.connected = false;
       var sessions = sessionsForDevice();
       for (var i = 0; i < sessions.length; i++) _endSession(sessions[i]);
-      _fire(system, 'devicechange', new Event('devicechange'));
+      if (globalThis.__zwXrSpatialTrackingDisabled !== true) _fire(system, 'devicechange', new Event('devicechange'));
     };
     c.setViewerOrigin = function (transform, emulatedPosition) {
       if (transform === null || transform === undefined) throw new TypeError('setViewerOrigin requires a transform.');
@@ -1485,6 +1486,7 @@
       throw new TypeError("Failed to execute 'isSessionSupported': The provided value '" + m + "' is not a valid XRSessionMode.");
     }
     if (m === 'inline') return Promise.resolve(true);
+    if (globalThis.__zwXrSpatialTrackingDisabled === true) return Promise.reject(_domErr('xr-spatial-tracking permissions policy is required.', 'SecurityError'));
     var anyDev = false, ok = false;
     for (var i = 0; i < this._zwSystem.devices.length; i++) {
       if (this._zwSystem.devices[i].connected) anyDev = true;
@@ -1525,6 +1527,9 @@
     if (!Array.isArray(req)) req = [req];
     if (!Array.isArray(opt) && typeof opt === 'object' && typeof opt.length === 'number') opt = Array.prototype.slice.call(opt);
     if (!Array.isArray(opt)) opt = [opt];
+    if (globalThis.__zwXrSpatialTrackingDisabled === true && m !== 'inline') {
+      return Promise.reject(_domErr('xr-spatial-tracking permissions policy is required.', 'NotSupportedError'));
+    }
     var supported = chosen.supportedFeatures || [];
     var reqStr = [], optStr = [];
     for (var r = 0; r < req.length; r++) {
@@ -1532,8 +1537,14 @@
       if (supported.indexOf(rs) < 0) return Promise.reject(_domErr("Required feature '" + rs + "' is not supported.", 'NotSupportedError'));
       reqStr.push(rs);
     }
+    if (globalThis.__zwXrSpatialTrackingDisabled === true) {
+      for (var rp = 0; rp < reqStr.length; rp++) {
+        if (reqStr[rp] !== 'viewer') return Promise.reject(_domErr('xr-spatial-tracking permissions policy is required.', 'NotSupportedError'));
+      }
+    }
     for (var o = 0; o < opt.length; o++) {
       var os = String(opt[o]);
+      if (globalThis.__zwXrSpatialTrackingDisabled === true && os !== 'viewer') continue;
       optStr.push(os);
     }
     var domRoot = opts.domOverlay && opts.domOverlay.root;

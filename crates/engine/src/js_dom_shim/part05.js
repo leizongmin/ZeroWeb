@@ -19110,6 +19110,29 @@
     if (globalThis.HTMLCanvasElement && globalThis.HTMLCanvasElement.prototype) {
       try { Object.setPrototypeOf(el, globalThis.HTMLCanvasElement.prototype); } catch (_e128cp) {}
     }
+    // Canvas standalone object inherits Element.prototype.addEventListener (global registry)
+    // while EventTarget.prototype.dispatchEvent reads `_et_listeners`; align listener storage
+    // with generic EventTarget so webglcontextlost/restored listeners receive events.
+    try {
+      el.addEventListener = function (type, cb, opts) {
+        if (typeof type !== 'string' || cb == null) return;
+        _zwRequireCallback5323(cb);
+        var cap = (opts === true || (opts && opts.capture)) ? '|cap' : '';
+        var key = type + cap;
+        var map = (this._et_listeners || (this._et_listeners = {}));
+        var arr = (map[key] = map[key] || []);
+        for (var i = 0; i < arr.length; i++) if (arr[i] === cb) return;
+        arr.push(cb);
+      };
+      el.removeEventListener = function (type, cb, opts) {
+        if (typeof type !== 'string' || typeof cb !== 'function') return;
+        var cap = (opts === true || (opts && opts.capture)) ? '|cap' : '';
+        var arr = (this._et_listeners || {})[type + cap];
+        if (!arr) return;
+        var i = arr.indexOf(cb);
+        if (i >= 0) arr.splice(i, 1);
+      };
+    } catch (_eCanvasEt) {}
     // R128：cloneNode（WPT Node-cloneNode "createElement(canvas)" 断言 copy instanceof
     // HTMLCanvasElement + tagName/attributes 复制——canvas 专形节点无 get trap，旧
     // 'cloneNode is not a function'）。经 _zwMakeCanvas 重建 + 复制 width/height/属性

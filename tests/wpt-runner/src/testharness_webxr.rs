@@ -92,10 +92,22 @@ pub fn run_webxr_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Ve
             let results = if is_idl_js {
                 run_any_js_window_case(wpt_root, &relative, &source, &harness_source)
             } else {
+                let mut page_source = source;
+                let headers_rel = format!("{relative}.headers");
+                if let Ok(headers) = read_corpus_to_string(wpt_root.join(&headers_rel)) {
+                    let lower = headers.to_ascii_lowercase();
+                    if lower.contains("permissions-policy") && lower.contains("xr-spatial-tracking=()") {
+                        page_source = page_source.replacen(
+                            "<script",
+                            "<script>globalThis.__zwXrSpatialTrackingDisabled = true;</script><script",
+                            1,
+                        );
+                    }
+                }
                 run_testharness_html_inner(
                     wpt_root,
                     &relative,
-                    &source,
+                    &page_source,
                     &harness_source,
                     &[],
                     corpus_case_timeout(),
