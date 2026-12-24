@@ -28703,6 +28703,8 @@
             // WAAPI 登记放行（css-values-4 §10.5 calc 混合形插值、web-animations-1
             // §5.5 animate keyframe 处理）。
             _zup === 'text-indent' ||
+            _zup === 'letter-spacing' || _zup === 'word-spacing' ||
+            _zup === 'offset-distance' || _zup === 'flex-basis' ||
             // 刀 k179（wptfyi-css，2026-11-30）：grid-template-columns/rows
             // 轨道列表 multiset 误杀（'10px 20px 30px' px×3 ≠ '20% 30% 40px'
             // %×2px×1；轨数失配 px×3≠px×2 同拦）——该族引擎逐轨混合插值域
@@ -28963,6 +28965,36 @@
             }
           }
         } catch (_zwRemE) {}
+        // Resolve em/rem tokens (plain or inside calc()) for letter-spacing /
+        // word-spacing endpoints against the target's own font-size and root
+        // font-size so the Rust LP interpolator sees canonical px/% terms.
+        try {
+          var _zwSpProps = { 'letter-spacing': true, 'word-spacing': true, 'offset-distance': true, 'flex-basis': true, 'perspective-origin': true };
+          var _zwSpCtx0 = null;
+          var _zwSpUnitRe = /(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)(rem|em)/gi;
+          for (var _zsi = 0; _zsi < _zwSpec.kf.length; _zsi++) {
+            var _zsp = _zwSpec.kf[_zsi] && _zwSpec.kf[_zsi].p;
+            if (!_zsp) continue;
+            for (var _zsProp in _zsp) {
+              if (!_zwSpProps[_zwWaapiPropKebab(_zsProp)]) continue;
+              var _zsRaw = String(_zsp[_zsProp] || '').replace(/^\s+|\s+$/g, '');
+              if (!_zsRaw || _zsRaw.toLowerCase() === 'normal') continue;
+              if (_zwSpCtx0 === null) {
+                var _zsc = _zwFsPxContext(sel, handle);
+                var _zsOwn = (_zsc.o != null) ? _zsc.o : ((_zsc.p != null) ? _zsc.p : _zsc.r);
+                var _zsRoot = (_zsc.r != null) ? _zsc.r : _zsOwn;
+                _zwSpCtx0 = { own: _zsOwn, root: _zsRoot };
+              }
+              if (!(_zwSpCtx0.own > 0) || !(_zwSpCtx0.root > 0)) continue;
+              var _zsResolved = _zsRaw.replace(_zwSpUnitRe, function (_m, _num, _unit) {
+                var _fs = (_unit.toLowerCase() === 'rem') ? _zwSpCtx0.root : _zwSpCtx0.own;
+                var _px = _zwAnimFmtAddNum(parseFloat(_num) * _fs);
+                return _px !== null ? (_px + 'px') : _m;
+              });
+              if (_zsResolved !== _zsRaw) _zsp[_zsProp] = _zsResolved;
+            }
+          }
+        } catch (_zwSpE) {}
         // 端点合成（v3，2026-11-15 A/B 定谳）：neutral 单帧臂——interpolation
         // harness（isNeutralKeyframe）跳过中性端点，spec kf 只剩 o=1 帧；时钟
         // missing-endpoint 填 initial 值而非 underlying，at(0)/at(-0.3) 臂返回
@@ -30367,11 +30399,15 @@
   // 读父 font-size；根走 documentElement.__zwSelector 直读（rem 端点基准，
   // css-fonts-4 #font-size-prop；两路皆断 → ctx.r=null fail-closed）。
   function _zwFsPxContext(sel, handle) {
-    var ctx = { p: null, r: null };
+    var ctx = { p: null, r: null, o: null };
     var PX_RE = /^(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)px$/;
     try {
       if (sel) {
         var cur = String(sel);
+        try {
+          var mo0 = String(__zw_get_computed_style(cur, 'font-size') || '').match(PX_RE);
+          if (mo0) ctx.o = parseFloat(mo0[1]);
+        } catch (_eFso) {}
         var top = cur;
         var hops = 0;
         while (hops < 32) {
@@ -30389,6 +30425,12 @@
         var mr = String(__zw_get_computed_style(top, 'font-size') || '').match(PX_RE);
         if (mr) ctx.r = parseFloat(mr[1]);
       } else if (handle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+        try {
+          var ov0 = (typeof __zw_get_computed_style_by_handle === 'function')
+            ? String(__zw_get_computed_style_by_handle(String(handle), 'font-size') || '') : '';
+          var mo0h = ov0.match(PX_RE);
+          if (mo0h) ctx.o = parseFloat(mo0h[1]);
+        } catch (_eFsoh) {}
         var link = null;
         try { link = _zwNodeParent[String(handle)] || null; } catch (_eFsL) { link = null; }
         if (link && typeof link === 'object') {

@@ -925,10 +925,30 @@ pub(crate) fn compose_animation_value(
         // §5.4.4 不可加回落动画值）。探测锚 letter/word-spacing-composition
         // CA 线 got=lerp(addFrom,addTo,t) 缺 underlying（add 被当 replace
         // 求值＝compose 臂缺失直证）。
-        "letter-spacing" | "word-spacing" => match (parse_px_strict(u), parse_px_strict(animated)) {
-            (Some(up), Some(vp)) => format!("{}px", format_interp_num(up + vp)),
-            _ => animated.to_string(),
-        },
+        "letter-spacing" | "word-spacing" => {
+            let parse = |x: &str| -> Option<(f64, f64)> {
+                if x.trim().eq_ignore_ascii_case("normal") {
+                    Some((0.0, 0.0))
+                } else {
+                    parse_lp_terms(x)
+                }
+            };
+            match (parse(u), parse(animated)) {
+                (Some((upx, upc)), Some((vpx, vpc))) => {
+                    let (px, pct) = (upx + vpx, upc + vpc);
+                    if px.abs() < 1e-9 && pct.abs() < 1e-9 {
+                        if name.eq_ignore_ascii_case("letter-spacing") {
+                            "normal".to_string()
+                        } else {
+                            format_px_num(0.0)
+                        }
+                    } else {
+                        render_lp_terms(px, pct)
+                    }
+                }
+                _ => animated.to_string(),
+            }
+        }
         // 刀 k38375：text-indent LP 逐 term 加法＋关键字槽匹配门（css-text-3
         // §text-indent-property；web-animations-1 §5.4.4 addition）——关键字集
         //（hanging/each-line）恒等才可加，不匹配回落 animated 原样（§5.4.4
@@ -5721,21 +5741,28 @@ fn svg_presentation_anim_css(name: &str, value: &str) -> Option<String> {
 /// em/%/calc 端点任一侧拒 → None 调用方回落（strict = CT 拒登记静态跳终值
 /// css-transitions-1 §starting-of-transitions；loose = 离散翻转）。
 fn interpolate_spacing_lp(property: &str, from: &str, to: &str, t: f64) -> Option<String> {
-    let parse = |s: &str| -> Option<f64> {
-        if s.eq_ignore_ascii_case("normal") {
-            Some(0.0)
+    let parse = |s: &str| -> Option<(f64, f64)> {
+        if s.trim().eq_ignore_ascii_case("normal") {
+            Some((0.0, 0.0))
         } else {
-            parse_px_strict(s)
+            parse_lp_terms(s)
         }
     };
-    let f = parse(from)?;
-    let s = parse(to)?;
-    let v = lerp(f, s, t);
-    Some(if property.eq_ignore_ascii_case("letter-spacing") && v == 0.0 {
-        "normal".to_string()
-    } else {
-        format_px_num(v)
-    })
+    let (fpx, fpc) = parse(from)?;
+    let (tpx, tpc) = parse(to)?;
+    let px = lerp(fpx, tpx, t);
+    let pct = lerp(fpc, tpc, t);
+    Some(
+        if property.eq_ignore_ascii_case("letter-spacing") && px.abs() < 1e-9 && pct.abs() < 1e-9 {
+            "normal".to_string()
+        } else if pct.abs() < 1e-9 {
+            format_px_num(px)
+        } else if px.abs() < 1e-9 {
+            format!("{:.2}%", pct)
+        } else {
+            render_lp_terms(px, pct)
+        },
+    )
 }
 
 fn interpolate_lp_token_strict(from: &str, to: &str, t: f64) -> Option<String> {
@@ -6150,6 +6177,58 @@ fn interpolate_stretch_func(from: &str, to: &str, t: f64) -> Option<String> {
     Some(format!("stretch(calc({}%{}))", js_trim_num(pct), px_seg))
 }
 
+/// Multi-term linear `calc()` sum after JS relative-unit resolution, e.g.
+/// `calc(10px + 10px + 20%)` -> (20, 20). Only +/- of px/% (and bare 0);
+/// multiplication/nested functions return None and keep the legacy 2-term path.
+fn parse_lp_calc_sum(inner: &str) -> Option<(f64, f64)> {
+    let mut px = 0.0;
+    let mut pct = 0.0;
+    let mut sign = 1.0;
+    let mut expect_term = true;
+    for tok in inner.split_whitespace() {
+        if tok == "+" || tok == "-" {
+            if expect_term {
+                return None;
+            }
+            sign = if tok == "-" { -1.0 } else { 1.0 };
+            expect_term = true;
+            continue;
+        }
+        if !expect_term {
+            return None;
+        }
+        let mut t = tok;
+        let mut s = sign;
+        if let Some(rest) = t.strip_prefix('-') {
+            s = -s;
+            t = rest;
+        } else if let Some(rest) = t.strip_prefix('+') {
+            t = rest;
+        }
+        let (v, is_pct) = if let Some(v) = t.strip_suffix("px") {
+            (v.parse::<f64>().ok()?, false)
+        } else if let Some(v) = t.strip_suffix('%') {
+            (v.parse::<f64>().ok()?, true)
+        } else if let Some(v) = t.strip_suffix("rem") {
+            (v.parse::<f64>().ok()? * 16.0, false)
+        } else if let Some(v) = t.strip_suffix("em") {
+            (v.parse::<f64>().ok()? * 16.0, false)
+        } else if t == "0" {
+            (0.0, false)
+        } else {
+            return None;
+        };
+        if is_pct {
+            pct += s * v;
+        } else {
+            px += s * v;
+        }
+        sign = 1.0;
+        expect_term = false;
+    }
+    (!expect_term).then_some((px, pct))
+}
+
 /// 判「预合成已否受理」（与 start 泳道 [`compose_animation_value`] 同解析器同界）。
 pub(crate) fn parse_lp_terms(s: &str) -> Option<(f64, f64)> {
     let t = s.trim();
@@ -6190,6 +6269,9 @@ pub(crate) fn parse_lp_terms(s: &str) -> Option<(f64, f64)> {
         return Some((v * vh / 100.0, 0.0));
     }
     let inner = t.strip_prefix("calc(")?.strip_suffix(')')?.trim();
+    if let Some(v) = parse_lp_calc_sum(inner) {
+        return Some(v);
+    }
     // 顶层恰两 term `A <op> B`（op ∈ {+,-,*}；语料形无嵌套/min/max）。
     let mut terms = inner.split_whitespace();
     let a = terms.next()?;
@@ -10299,30 +10381,20 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
                 style.font_optical_sizing = v;
             }
         }
-        "letter-spacing" => {
-            // 刀k38375（css-text-3 §letter-spacing）：`normal` 端点施值——canonicalize
-            // apply+串化往返的输入含 LP 臂零点输出 `"normal"`（R1），此前仅
-            // parse_px_strict 臂静默拒 → ser1==ser0 → None → 回落级联终值
-            //（letter-interp at(0) got 30px/20px 三通道同根因）。normal≡0px 布局
-            // 等价（gCS echo 面 [`letter_spacing_to_css`] 恒归一），旗标随静态
-            // decl 通道同语义置位。
-            // https://drafts.csswg.org/css-text-3/#letter-spacing-property
-            if value.eq_ignore_ascii_case("normal") {
-                style.letter_spacing = LengthValue::Px(0.0);
-                style.letter_spacing_normal = true;
-            } else if let Some(px) = parse_px_strict(value) {
-                style.letter_spacing = LengthValue::Px(px);
-                style.letter_spacing_normal = false;
-            }
-        }
-        "word-spacing" => {
-            // 刀k38375（css-text-3 §word-spacing）：`normal` 端点≡0px（word-spacing
-            // 计算值无 normal 形，echo 恒 length→"0px"）。
-            // https://drafts.csswg.org/css-text-3/#word-spacing-property
-            if value.eq_ignore_ascii_case("normal") {
-                style.word_spacing = LengthValue::Px(0.0);
-            } else if let Some(px) = parse_px_strict(value) {
-                style.word_spacing = LengthValue::Px(px);
+        "letter-spacing" | "word-spacing" => {
+            // css-text-3/4 letter-spacing/word-spacing: normal | <length-percentage>.
+            // Delegate to the canonical style-system parser (normal + px/%/calc);
+            // fall back to typed LP AST for calc forms the string parser rejects.
+            if !zero_style_system::property::apply::apply_property_value(style, name, value)
+                && let Some(v @ (LengthValue::Px(_) | LengthValue::Percentage(_) | LengthValue::Calc(_))) =
+                    parse_lp_anim_value(value)
+            {
+                if name == "letter-spacing" {
+                    style.letter_spacing = v;
+                    style.letter_spacing_normal = false;
+                } else {
+                    style.word_spacing = v;
+                }
             }
         }
         "text-indent" => {
