@@ -25944,22 +25944,61 @@
   function _zwEffParseOptions(options, target) {
     var t = _zwEffBaseTiming();
     t.composite = 'replace';
+    t.iterationComposite = 'replace';
     if (target != null) t.target = target;
+    function _numNonNeg(v, label, allowInf, allowNeg) {
+      var n = Number(v);
+      if (isNaN(n) || n === -Infinity || (!allowNeg && n < 0) || (!allowInf && n === Infinity)) {
+        throw new TypeError('Invalid ' + label + ' value');
+      }
+      return n;
+    }
+    function _dur(v) {
+      if (typeof v === 'string') {
+        if (v !== 'auto') throw new TypeError('Invalid duration');
+        return 'auto';
+      }
+      var n = Number(v);
+      if (isNaN(n) || n === -Infinity || n < 0) throw new TypeError('Invalid duration');
+      return n;
+    }
     if (options != null) {
       if (typeof options === 'number') {
-        t.duration = options;
+        t.duration = _dur(options);
       } else if (typeof options === 'object') {
-        if (options.delay != null) t.delay = Number(options.delay);
-        if (options.endDelay != null) t.endDelay = Number(options.endDelay);
-        if (options.fill != null) t.fill = String(options.fill);
-        if (options.iterationStart != null) t.iterationStart = Number(options.iterationStart);
-        if (options.iterations != null) t.iterations = Number(options.iterations);
-        if (options.duration != null) t.duration = (options.duration === 'auto') ? 'auto' : Number(options.duration);
-        if (options.direction != null) t.direction = String(options.direction);
-        if (options.easing != null) t.easing = String(options.easing);
-        if (options.composite != null) t.composite = String(options.composite);
-        if (options.iterationComposite != null) t.iterationComposite = String(options.iterationComposite);
-        if (options.pseudoElement != null) t.pseudoElement = String(options.pseudoElement);
+        if (options.delay !== undefined) t.delay = _numNonNeg(options.delay, 'delay', false, true);
+        if (options.endDelay !== undefined) t.endDelay = _numNonNeg(options.endDelay, 'endDelay', false, true);
+        if (options.fill !== undefined) {
+          var fill = String(options.fill);
+          if (['none', 'forwards', 'backwards', 'both', 'auto'].indexOf(fill) < 0) throw new TypeError('Invalid fill');
+          t.fill = fill;
+        }
+        if (options.iterationStart !== undefined) t.iterationStart = _numNonNeg(options.iterationStart, 'iterationStart', false, false);
+        if (options.iterations !== undefined) t.iterations = _numNonNeg(options.iterations, 'iterations', true, false);
+        if (options.duration !== undefined) t.duration = _dur(options.duration);
+        if (options.direction !== undefined) {
+          var dir = String(options.direction);
+          if (['normal', 'reverse', 'alternate', 'alternate-reverse'].indexOf(dir) < 0) throw new TypeError('Invalid direction');
+          t.direction = dir;
+        }
+        if (options.easing !== undefined) {
+          var ea = _zwCanonicalEasing(String(options.easing));
+          if (ea === null) throw new TypeError("Invalid easing '" + String(options.easing) + "'");
+          t.easing = ea;
+        }
+        if (options.composite !== undefined) {
+          var cp = String(options.composite);
+          if (!_zwIsValidComposite(cp, false)) throw new TypeError("Invalid composite '" + cp + "'");
+          t.composite = cp;
+        }
+        if (options.iterationComposite !== undefined) {
+          var ic = String(options.iterationComposite);
+          if (ic !== 'replace' && ic !== 'accumulate') throw new TypeError('Invalid iterationComposite');
+          t.iterationComposite = ic;
+        }
+        if (options.pseudoElement !== undefined && options.pseudoElement !== null) t.pseudoElement = String(options.pseudoElement);
+      } else if (typeof options !== 'undefined') {
+        throw new TypeError('Invalid KeyframeEffect options');
       }
     }
     return t;
@@ -26082,6 +26121,8 @@
   //   （processing-002「All properties were read before throwing」断言）
   var _zwAnimatableProps = {
     'accent-color': 1,
+    'border': 1, 'border-top': 1, 'border-right': 1, 'border-bottom': 1, 'border-left': 1,
+    'background': 1, 'border-image': 1, 'flex-flow': 1, 'text-emphasis-position': 1,
     'background-color': 1, 'background-position': 1, 'background-size': 1,
     'block-size': 1, 'border-block-color': 1, 'border-block-end-color': 1,
     'border-block-end-width': 1, 'border-block-start-color': 1,
@@ -26133,44 +26174,80 @@
   };
 
   function _zwIsAnimatableProp(prop) {
+    if (typeof prop === 'string' && prop.slice(0, 2) === '--') return true;
     var v = _zwAnimatableProps[prop];
     if (v !== undefined) return !!v;
     var kebab = (typeof _stylePropName === 'function') ? _stylePropName(prop) : prop;
     return !!_zwAnimatableProps[kebab];
   }
 
-  function _zwIsValidEasing(e) {
-    if (typeof e !== 'string') return false;
-    var s = e.trim();
-    if (s === 'linear' || s === 'ease' || s === 'ease-in' || s === 'ease-out'
-      || s === 'ease-in-out' || s === 'step-start' || s === 'step-end') return true;
-    var m = s.match(/^cubic-bezier\(([^)]*)\)$/);
+  function _zwDecodeCssEscapes(str) {
+    return String(str).replace(/\\([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|\\([^\r\n\f0-9a-fA-F])/g,
+      function (m, hex, ch) {
+        if (hex) {
+          var cp = parseInt(hex, 16);
+          if (!cp || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return '\uFFFD';
+          try { return String.fromCodePoint(cp); } catch (_e) { return '\uFFFD'; }
+        }
+        return ch;
+      });
+  }
+  function _zwCanonicalEasing(e) {
+    if (typeof e !== 'string') return null;
+    var s = _zwDecodeCssEscapes(e).replace(/\/\*[\s\S]*?\*\//g, ' ').trim().toLowerCase();
+    if (!s) return null;
+    if (s === 'linear' || s === 'ease' || s === 'ease-in' || s === 'ease-out' || s === 'ease-in-out') return s;
+    if (s === 'step-start') return 'steps(1, start)';
+    if (s === 'step-end') return 'steps(1)';
+    var m = /^cubic-bezier\(([^()]*)\)$/.exec(s);
     if (m) {
       var parts = m[1].split(',');
-      if (parts.length !== 4) return false;
-      var x1 = Number(parts[0].trim());
-      var x2 = Number(parts[2].trim());
-      var y1 = Number(parts[1].trim());
-      var y2 = Number(parts[3].trim());
-      return !(isNaN(x1) || isNaN(x2) || isNaN(y1) || isNaN(y2))
-        && x1 >= 0 && x1 <= 1 && x2 >= 0 && x2 <= 1;
+      if (parts.length !== 4) return null;
+      var nums = [];
+      for (var i = 0; i < 4; i++) {
+        var raw = parts[i].trim();
+        if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(raw)) return null;
+        var n = Number(raw);
+        if (!isFinite(n)) return null;
+        nums.push(n);
+      }
+      if (nums[0] < 0 || nums[0] > 1 || nums[2] < 0 || nums[2] > 1) return null;
+      return 'cubic-bezier(' + nums.join(', ') + ')';
     }
-    m = s.match(/^steps\(([^)]*)\)$/);
+    m = /^steps\(([^()]*)\)$/.exec(s);
     if (m) {
       var sp = m[1].split(',');
-      var n = Number(sp[0].trim());
-      if (sp.length > 2) return false;
-      if (!(n >= 1)) return false;
-      if (sp.length === 2) {
-        var kw = sp[1].trim();
-        if (kw !== 'jump-start' && kw !== 'jump-end' && kw !== 'jump-none'
-          && kw !== 'jump-both' && kw !== 'start' && kw !== 'end') return false;
-      }
-      return true;
+      if (sp.length > 2) return null;
+      var nr = sp[0].trim();
+      if (!/^[+-]?\d+$/.test(nr)) return null;
+      var n = Number(nr);
+      if (!(n >= 1)) return null;
+      var kw = sp.length === 2 ? sp[1].trim() : 'end';
+      if (kw === 'end' || kw === 'jump-end') return 'steps(' + n + ')';
+      if (kw === 'start' || kw === 'jump-start') return 'steps(' + n + ', start)';
+      if (kw === 'jump-none') { if (n < 2) return null; return 'steps(' + n + ', jump-none)'; }
+      if (kw === 'jump-both') return 'steps(' + n + ', jump-both)';
+      return null;
     }
-    m = s.match(/^linear\(([^)]*)\)$/);
-    if (m) return m[1].trim().length > 0;
-    return false;
+    m = /^linear\(([^()]*)\)$/.exec(s);
+    if (m) {
+      var inner = m[1].trim();
+      if (!inner || /(?:^|,)\s*(?:,|$)/.test(inner)) return null;
+      return 'linear(' + inner.replace(/\s*,\s*/g, ', ') + ')';
+    }
+    return null;
+  }
+  function _zwIsValidEasing(e) { return _zwCanonicalEasing(e) !== null; }
+
+  function _zwParseOffsetValue(v) {
+    if (v === null || v === undefined) return null;
+    if (typeof v === 'number') return v;
+    var s = String(v).trim();
+    var m = /^calc\(([\s\S]*)\)$/i.exec(s);
+    if (m) s = m[1].trim();
+    if (/^[+-]?(?:\d+\.?\d*|\.\d+)%$/.test(s)) return Number(s.slice(0, -1)) / 100;
+    if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(s)) return Number(s);
+    return NaN;
   }
 
   function _zwIsValidComposite(v, allowAuto) {
@@ -26180,149 +26257,190 @@
   // 关键帧解析（§5.4.15 normalize）：数组形态（每项属性 dict + 可选 offset/easing/
   // composite）与 property-indexed 形态（属性 → 数组）统一展开为关键帧序列，
   // offset 缺席按均分补 computedOffset；纯 offset/easing/composite 元键不落属性。
+  function _zwKfComputedOffsets(out) {
+    var n = out.length;
+    if (n === 0) return;
+    var prevIdx = -1, prevOff = 0;
+    for (var i = 0; i < n; i++) {
+      var off = out[i].offset;
+      if (off === null || off === undefined) continue;
+      out[i].computedOffset = off;
+      if (prevIdx < 0) {
+        for (var j = 0; j < i; j++) out[j].computedOffset = off * (j / i);
+      } else {
+        var gap = i - prevIdx;
+        for (var j2 = prevIdx + 1; j2 < i; j2++) out[j2].computedOffset = prevOff + (off - prevOff) * ((j2 - prevIdx) / gap);
+      }
+      prevIdx = i; prevOff = off;
+    }
+    if (prevIdx < 0) {
+      for (var k = 0; k < n; k++) out[k].computedOffset = (n === 1) ? 1 : k / (n - 1);
+    } else {
+      var tailGap = (n - 1) - prevIdx;
+      for (var k2 = prevIdx + 1; k2 < n; k2++) {
+        out[k2].computedOffset = prevOff + (1 - prevOff) * ((k2 - prevIdx) / Math.max(tailGap, 1));
+      }
+    }
+  }
+  function _zwKfValueValid(prop, val) {
+    if (val === null || val === undefined) return false;
+    var str = String(val);
+    if (str === 'invalid') return false;
+    var cssProp = prop;
+    if (typeof prop === 'string' && prop.slice(0, 2) === '--') return true;
+    if (typeof globalThis.__zw_validate_decl_value === 'function') {
+      try {
+        if (typeof _stylePropName === 'function') cssProp = _stylePropName(prop);
+        else if (typeof _zwStylePropName === 'function') cssProp = _zwStylePropName(prop);
+      } catch (_eVp) { cssProp = prop; }
+      if (str.indexOf('var(') < 0 && str.indexOf('env(') < 0) {
+        try { if (globalThis.__zw_validate_decl_value(String(cssProp), str) === 'false') return false; } catch (_eVv) {}
+      }
+    }
+    return true;
+  }
   function _zwKfNormalize(keyframes) {
     var out = [];
-    var i;
-    var j;
-    var prop;
     var pendingError = null;
     if (keyframes == null) return out;
+    function _validateEasing(e) {
+      var c = _zwCanonicalEasing(e);
+      if (c === null) { pendingError = pendingError || new TypeError("easing '" + String(e) + "' is not a valid easing function"); return String(e); }
+      return c;
+    }
+    function _validateComposite(c, allowAuto) {
+      var s = String(c);
+      if (!_zwIsValidComposite(s, allowAuto)) { pendingError = pendingError || new TypeError("composite '" + s + "' is not valid"); }
+      return s;
+    }
     if (Array.isArray(keyframes)) {
-      var _lastOff = -1;
-      for (i = 0; i < keyframes.length; i++) {
+      var lastOff = -1;
+      for (var i = 0; i < keyframes.length; i++) {
         var src = (keyframes[i] && typeof keyframes[i] === 'object') ? keyframes[i] : {};
-        var kf = { offsets: null };
-        for (prop in src) {
+        var kf = { offset: null };
+        for (var prop in src) {
           if (!Object.prototype.hasOwnProperty.call(src, prop)) continue;
-          if (prop === 'offset' || prop === 'easing' || prop === 'composite') continue;
+          if (prop === 'offset' || prop === 'easing' || prop === 'composite' || prop === 'computedOffset') continue;
           if (!_zwIsAnimatableProp(prop)) continue;
-          kf[prop] = String(src[prop]);
+          var val = src[prop];
+          if (val === null || val === undefined) continue;
+          kf[prop] = String(val);
         }
-        kf.offset = (src.offset == null) ? null : Number(src.offset);
-        if (kf.offset != null && (isNaN(kf.offset) || kf.offset < 0 || kf.offset > 1)) {
+        var off = _zwParseOffsetValue(src.offset);
+        if (off !== null && (isNaN(off) || off < 0 || off > 1)) {
           pendingError = pendingError || new TypeError('offset must be in the range [0, 1]');
-        } else if (kf.offset != null) {
-          // https://drafts.csswg.org/web-animations-1/#processing-a-keyframes-argument
-          // Non-null offsets must be loosely sorted in ascending order.
-          if (kf.offset < _lastOff) {
-            pendingError = pendingError || new TypeError('Keyframes are not loosely sorted by offset');
-          } else {
-            _lastOff = kf.offset;
-          }
+          off = null;
+        } else if (off !== null) {
+          if (off < lastOff) pendingError = pendingError || new TypeError('Keyframes are not loosely sorted by offset');
+          else lastOff = off;
         }
-        kf.computedOffset = (kf.offset == null || isNaN(kf.offset)) ? null : kf.offset;
-        kf.easing = (src.easing != null) ? String(src.easing) : 'linear';
-        kf.composite = (src.composite != null) ? String(src.composite) : 'auto';
-        if (!_zwIsValidEasing(kf.easing)) {
-          pendingError = pendingError || new TypeError("easing '" + kf.easing + "' is not a valid easing function");
-        }
-        if (!_zwIsValidComposite(kf.composite, true)) {
-          pendingError = pendingError || new TypeError("composite '" + kf.composite + "' is not valid");
-        }
+        kf.offset = off;
+        kf.easing = src.easing === undefined || src.easing === null ? 'linear' : _validateEasing(String(src.easing));
+        kf.composite = src.composite === undefined ? 'auto' : _validateComposite(src.composite, true);
         out.push(kf);
       }
-    } else if (typeof keyframes === 'object') {
+      if (pendingError) { out.length = 0; throw pendingError; }
+      _zwKfComputedOffsets(out);
+      return out;
+    }
+    if (typeof keyframes === 'object') {
       var spans = 0;
-      for (prop in keyframes) {
-        if (!Object.prototype.hasOwnProperty.call(keyframes, prop)) continue;
-        if (prop === 'offset' || prop === 'easing' || prop === 'composite') continue;
-        if (!_zwIsAnimatableProp(prop)) continue;
-        if (Array.isArray(keyframes[prop]) && keyframes[prop].length > spans) {
-          spans = keyframes[prop].length;
-        } else if (!Array.isArray(keyframes[prop])) {
-          spans = Math.max(spans, 1);
+      for (var p in keyframes) {
+        if (!Object.prototype.hasOwnProperty.call(keyframes, p)) continue;
+        if (p === 'offset' || p === 'easing' || p === 'composite') continue;
+        if (!_zwIsAnimatableProp(p)) continue;
+        var v = keyframes[p];
+        if (Array.isArray(v)) { if (v.length > spans) spans = v.length; }
+        else spans = Math.max(spans, 1);
+      }
+      var rawEasing = keyframes.easing;
+      var easyList = null, scalarEasing = null;
+      if (Array.isArray(rawEasing)) {
+        easyList = [];
+        for (var ei = 0; ei < rawEasing.length; ei++) {
+          easyList.push(rawEasing[ei] === undefined || rawEasing[ei] === null ? 'linear' : _validateEasing(String(rawEasing[ei])));
+        }
+      } else if (rawEasing !== undefined && rawEasing !== null) {
+        scalarEasing = _validateEasing(String(rawEasing));
+      }
+      var hasCompProp = Object.prototype.hasOwnProperty.call(keyframes, 'composite') && keyframes.composite !== undefined;
+      var rawComp = keyframes.composite;
+      var compList = null, scalarComp = null;
+      if (hasCompProp) {
+        if (Array.isArray(rawComp)) {
+          compList = [];
+          for (var ci = 0; ci < rawComp.length; ci++) compList.push(_validateComposite(rawComp[ci], true));
+        } else {
+          scalarComp = _validateComposite(rawComp, true);
         }
       }
-      if (spans === 0) spans = 1;
-      var offsets = Array.isArray(keyframes.offset) ? keyframes.offset : null;
-      var easings = Array.isArray(keyframes.easing) ? keyframes.easing : null;
-      var composites = Array.isArray(keyframes.composite) ? keyframes.composite : null;
-      for (i = 0; i < spans; i++) {
-        var k2 = {};
-        for (prop in keyframes) {
-          if (!Object.prototype.hasOwnProperty.call(keyframes, prop)) continue;
-          if (prop === 'offset' || prop === 'easing' || prop === 'composite') continue;
-          if (!_zwIsAnimatableProp(prop)) continue;
-          var v = keyframes[prop];
-          if (Array.isArray(v)) {
-            var item = v[Math.min(i, v.length - 1)];
-            if (item === null || (typeof item !== 'string' && typeof item !== 'number')) {
-              pendingError = pendingError || new TypeError('keyframe property values must be strings or numbers');
-              item = '';
-            }
-            k2[prop] = String(item);
+      if (spans === 0) {
+        if (pendingError) throw pendingError;
+        return out;
+      }
+      var hasExplicitOffsets = false;
+      var offsets = null;
+      if (Array.isArray(keyframes.offset)) {
+        if (keyframes.offset.length > 0) hasExplicitOffsets = true;
+        offsets = keyframes.offset;
+      } else if (keyframes.offset !== undefined && keyframes.offset !== null) {
+        hasExplicitOffsets = true;
+        offsets = [keyframes.offset];
+      }
+      for (var fi = 0; fi < spans; fi++) out.push({ offset: null, easing: 'linear', composite: 'auto' });
+      function _applyPropFrame(frame, propName, chosen) {
+        if (chosen === null || chosen === undefined) return;
+        if (!_zwKfValueValid(propName, chosen)) return;
+        frame[propName] = String(chosen);
+      }
+      for (var prop2 in keyframes) {
+        if (!Object.prototype.hasOwnProperty.call(keyframes, prop2)) continue;
+        if (prop2 === 'offset' || prop2 === 'easing' || prop2 === 'composite') continue;
+        if (!_zwIsAnimatableProp(prop2)) continue;
+        var pv = keyframes[prop2];
+        if (Array.isArray(pv)) {
+          var mlen = pv.length;
+          if (mlen === 0) continue;
+          if (hasExplicitOffsets) {
+            for (var ai = 0; ai < spans && ai < mlen; ai++) _applyPropFrame(out[ai], prop2, pv[ai]);
+          } else if (mlen === spans) {
+            for (var aj = 0; aj < spans; aj++) _applyPropFrame(out[aj], prop2, pv[aj]);
+          } else if (mlen === 1) {
+            for (var ak = 0; ak < spans; ak++) _applyPropFrame(out[ak], prop2, pv[0]);
           } else {
-            if (v === null || (typeof v !== 'string' && typeof v !== 'number')) {
-              pendingError = pendingError || new TypeError('keyframe property values must be strings or numbers');
-              v = '';
+            for (var al = 0; al < mlen; al++) {
+              var targetIdx = (spans === 1) ? 0 : Math.round(al * (spans - 1) / (mlen - 1));
+              if (targetIdx < 0) targetIdx = 0;
+              if (targetIdx >= spans) targetIdx = spans - 1;
+              _applyPropFrame(out[targetIdx], prop2, pv[al]);
             }
-            k2[prop] = String(v);
           }
+        } else {
+          if (hasExplicitOffsets) _applyPropFrame(out[0], prop2, pv);
+          else for (var am = 0; am < spans; am++) _applyPropFrame(out[am], prop2, pv);
         }
-        var off = offsets ? offsets[i] : null;
-        if (off === undefined) off = null;
-        k2.offset = (off == null) ? null : Number(off);
-        if (k2.offset != null && (isNaN(k2.offset) || k2.offset < 0 || k2.offset > 1)) {
+      }
+      var lastOff2 = -1;
+      for (var fj = 0; fj < spans; fj++) {
+        var k2 = out[fj];
+        var off2 = null;
+        if (offsets && fj < offsets.length) off2 = _zwParseOffsetValue(offsets[fj]);
+        if (off2 !== null && (isNaN(off2) || off2 < 0 || off2 > 1)) {
           pendingError = pendingError || new TypeError('offset must be in the range [0, 1]');
+          off2 = null;
+        } else if (off2 !== null) {
+          if (off2 < lastOff2) pendingError = pendingError || new TypeError('Keyframes are not loosely sorted by offset');
+          else lastOff2 = off2;
         }
-        k2.computedOffset = (k2.offset == null || isNaN(k2.offset)) ? null : k2.offset;
-        var ea = easings ? easings[i] : undefined;
-        if (ea === undefined || ea === null) ea = 'linear';
-        k2.easing = String(ea);
-        if (!_zwIsValidEasing(k2.easing)) {
-          pendingError = pendingError || new TypeError("easing '" + k2.easing + "' is not a valid easing function");
-        }
-        var cp = composites ? composites[i] : undefined;
-        k2.composite = (cp === undefined || cp === null) ? 'auto' : String(cp);
-        if (!_zwIsValidComposite(k2.composite, true)) {
-          pendingError = pendingError || new TypeError("composite '" + k2.composite + "' is not valid");
-        }
-        out.push(k2);
+        k2.offset = off2;
+        if (easyList && easyList.length) k2.easing = easyList[fj % easyList.length];
+        else k2.easing = scalarEasing !== null ? scalarEasing : 'linear';
+        if (compList && compList.length) k2.composite = compList[fj % compList.length];
+        else k2.composite = scalarComp !== null ? scalarComp : 'auto';
       }
-      // property-indexed 顶层 easing/composite 单值形态同样校验（processing-002：
-      // { easing: invalid } 与 { easing: invalid } + animatable 属性全读后抛）。
-      if (!pendingError && keyframes.easing != null && !Array.isArray(keyframes.easing)) {
-        if (!_zwIsValidEasing(String(keyframes.easing))) {
-          pendingError = new TypeError("easing '" + keyframes.easing + "' is not a valid easing function");
-        }
-      }
-      if (!pendingError && keyframes.composite != null && !Array.isArray(keyframes.composite)) {
-        if (!_zwIsValidComposite(String(keyframes.composite), false)) {
-          pendingError = new TypeError("composite '" + keyframes.composite + "' is not valid");
-        }
-      }
-    }
-    if (pendingError) {
-      out.length = 0;
-      throw pendingError;
-    }
-    // computedOffset 均分补齐（spec §5.4.15：null offset 区间均分，末帧恒 1）。
-    var n = out.length;
-    if (n > 0) {
-      var lastAnchor = -1;
-      var gap;
-      for (i = 0; i < n; i++) {
-        if (out[i].computedOffset != null) {
-          gap = i - lastAnchor;
-          for (j = lastAnchor + 1; j < i; j++) {
-            out[j].computedOffset = (lastAnchor < 0 || out[lastAnchor].computedOffset == null)
-              ? 0
-              : out[lastAnchor].computedOffset + (out[i].computedOffset - out[lastAnchor].computedOffset) * (j - lastAnchor) / gap;
-          }
-          lastAnchor = i;
-        }
-      }
-      if (lastAnchor === -1) {
-        for (i = 0; i < n; i++) out[i].computedOffset = (n === 1) ? 1 : i / (n - 1);
-      } else {
-        gap = n - 1 - lastAnchor;
-        for (j = lastAnchor + 1; j < n; j++) {
-          out[j].computedOffset = (out[lastAnchor].computedOffset == null)
-            ? 1
-            : out[lastAnchor].computedOffset + (1 - out[lastAnchor].computedOffset) * (j - lastAnchor) / Math.max(gap, 1);
-        }
-      }
-      if (out[0].computedOffset == null) out[0].computedOffset = 0;
+      if (pendingError) { out.length = 0; throw pendingError; }
+      _zwKfComputedOffsets(out);
+      return out;
     }
     return out;
   }
