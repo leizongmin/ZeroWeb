@@ -83,6 +83,10 @@ struct JsAnimEntry {
     /// 全局方向（k321：setKeyframes 换帧端点表重算复算 flip 门需要；setKeyframes
     /// 不改 timing——spec §dom-keyframeeffect-setkeyframes 只换 keyframes）。
     direction: AnimationDirectionValue,
+    /// 注册时刻（MONOTONIC_START 基准秒）——运行态起点，避免长进程已有 elapsed 令新动画瞬完。
+    registered_at: f64,
+    /// 墙钟（Date.now）与 MONOTONIC_START 基准的偏移，用于转换 play_pause 墙钟锚。
+    wall_offset: f64,
     /// 动画创建序（shim `_zwSeq`；persist 重挂后仍按原创建序参与效果栈合成）。
     order: f64,
     /// 动画级 composite 操作（用于 opacity 跨动画动态栈合成）。
@@ -175,6 +179,12 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
     }
 
     let clock_id = id;
+    let registered_at = MONOTONIC_START.elapsed().as_secs_f64();
+    let wall_now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+    let wall_offset = wall_now - registered_at;
     let (flip_ok, flip_pairs, endpoints) = derive_anim_tables(&rule, direction.clone());
     let segments = derive_flip_segments(&rule);
     // 登记面诊断（ZW_BOUNDARY_DEBUG 门， kc5r86）：块序/归侧/flip 门形态直读——
@@ -241,6 +251,8 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
             flip_pairs,
             segments,
             direction,
+            registered_at,
+            wall_offset,
             order,
             composition,
         })
@@ -441,14 +453,18 @@ pub fn play_pause(id: u64, paused: &str, now_ms: &str) {
             }
             if paused == "1" {
                 e.paused = true;
-                // fresh pause（无 seek）：冻结于当前运行相位（无 anchor = 0 近似）。
                 if e.hold_time.is_none() {
-                    e.hold_time = Some(e.start_anchor.map_or(0.0, |a| (now - a).max(0.0)));
+                    let cur = e.start_anchor.map_or_else(
+                        || (now - e.wall_offset - e.registered_at).max(0.0),
+                        |a| (now - a).max(0.0),
+                    );
+                    e.hold_time = Some(cur);
                 }
             } else {
+                let hold = e.hold_time.take().unwrap_or(0.0);
                 e.paused = false;
-                e.hold_time = None;
-                e.start_anchor = Some(now);
+                // 恢复播放：让评估起点 = 当前墙钟时刻 - hold，续接暂停点。
+                e.start_anchor = Some(now - hold);
             }
         }
     });
@@ -623,16 +639,17 @@ fn point_fallback(e: &JsAnimEntry, name: &str, value: &str, prog: f64, open_inte
 ///（base 相关，仅咨询路径）。
 fn entry_eval_time(clock: &mut AnimationClock, e: &JsAnimEntry, now: f64) -> f64 {
     if let Some(h) = e.hold_time {
+        clock.set_start_time(e.clock_id, 0.0);
         clock.set_hold(e.clock_id, Some(h));
         h
     } else if e.paused {
+        clock.set_start_time(e.clock_id, 0.0);
         clock.set_hold(e.clock_id, Some(0.0));
         0.0
     } else {
         clock.set_hold(e.clock_id, None);
-        if let Some(a) = e.start_anchor {
-            clock.set_start_time(e.clock_id, a);
-        }
+        let start = e.start_anchor.map(|a| a - e.wall_offset).unwrap_or(e.registered_at);
+        clock.set_start_time(e.clock_id, start);
         now
     }
 }
