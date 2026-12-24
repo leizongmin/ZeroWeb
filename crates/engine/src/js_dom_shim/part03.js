@@ -26942,6 +26942,29 @@
     if (anim._zwTlSec || anim._zwAutoPlay) return anim._playState;
     return _zwAnimComputePlayState(anim);
   }
+  function _zwAnimDispatchPlaybackEvent(anim, type, ct, tl, propName) {
+    var ev = null;
+    try {
+      if (typeof globalThis.AnimationPlaybackEvent === 'function') {
+        ev = new globalThis.AnimationPlaybackEvent(type, { currentTime: ct, timelineTime: tl });
+      }
+    } catch (_eApb) { ev = null; }
+    if (!ev) {
+      try { ev = new (globalThis.Event || Event)(type); } catch (_eEv2) { ev = {}; }
+      try {
+        Object.defineProperty(ev, 'currentTime', { value: ct, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(ev, 'timelineTime', { value: tl, writable: true, enumerable: true, configurable: true });
+      } catch (_eEv3) {}
+      try { ev.type = type; } catch (_eEv4) {}
+    }
+    try {
+      if (typeof anim.dispatchEvent === 'function') anim.dispatchEvent(ev);
+    } catch (_eDisp) {}
+    var handler = anim[propName];
+    if (typeof handler === 'function') {
+      try { handler.call(anim, ev); } catch (_eHnd) {}
+    }
+  }
   function _zwAnimScheduleOnfinish(anim, ctOverride) {
     if (anim._zwTlSec || anim._zwOnfinishScheduled) return;
     anim._zwOnfinishScheduled = true;
@@ -26953,11 +26976,9 @@
     _defer(function () {
       anim._zwOnfinishScheduled = false;
       if (_zwAnimPlayStateNow(anim) !== 'finished') return;
-      if (typeof anim.onfinish === 'function') {
-        var tl = null;
-        try { tl = anim._timeline ? anim._timeline.currentTime : null; } catch (_eOfTl) { tl = null; }
-        try { anim.onfinish({ type: 'finish', target: anim, currentTime: evCt, timelineTime: tl }); } catch (_eOf) {}
-      }
+      var tlOf = null;
+      try { tlOf = anim._timeline ? anim._timeline.currentTime : null; } catch (_eOfTl) { tlOf = null; }
+      _zwAnimDispatchPlaybackEvent(anim, 'finish', evCt, tlOf, 'onfinish');
     });
   }
   function _zwAnimScheduleOncancel(anim) {
@@ -26966,13 +26987,9 @@
     _defer(function () {
       _defer(function () {
         anim._zwOncancelScheduled = false;
-        if (typeof anim.oncancel === 'function') {
-          var tl = null;
-          try { tl = anim._timeline ? anim._timeline.currentTime : null; } catch (_eOcTl) { tl = null; }
-          try {
-            anim.oncancel({ type: 'cancel', target: anim, currentTime: null, timelineTime: tl });
-          } catch (_eOc) {}
-        }
+        var tlOc = null;
+        try { tlOc = anim._timeline ? anim._timeline.currentTime : null; } catch (_eOcTl) { tlOc = null; }
+        _zwAnimDispatchPlaybackEvent(anim, 'cancel', null, tlOc, 'oncancel');
       });
     });
   }
@@ -27064,6 +27081,7 @@
     this.onremove = null;
     this._appliedProps = null;
     _zwAnimNewReady(this);
+    _zwAnimResolveReady(this);
     _zwAnimNewFinished(this);
   }
   // k173（wptfyi-dom，2026-12-04）：Animation.prototype id 真 accessor——WPT webidl
@@ -27177,7 +27195,19 @@
       dur = (d === 'auto' || d === undefined) ? 0 : d;
     }
     if (atTime !== undefined && atTime !== null) dur = Number(atTime);
+    if (!self._zwTlSec) {
+      var tlFn = null;
+      try { tlFn = self._timeline ? self._timeline.currentTime : null; } catch (_eFnTl) { tlFn = null; }
+      var rateFn = (self._playbackRate === undefined ? 1 : Number(self._playbackRate));
+      if (tlFn !== null && tlFn !== undefined && rateFn !== 0 && isFinite(rateFn)) {
+        self._startTime = Number(tlFn) - dur / rateFn;
+      }
+    }
     self.currentTime = dur;
+    if (!self._zwTlSec) {
+      self._currentTime = dur;
+      self._holdActive = true;
+    }
     self._applyEndState(false);
     _zwAnimResolveFinished(self);
     self._zwOnfinishCt = dur;
@@ -27208,6 +27238,7 @@
       ct = (rate < 0) ? effEnd : 0;
     }
     self._startTime = null;
+    self._holdActive = false;
     self._currentTime = ct;
     if (self._zwAutoPlay) {
       if (!rate) self._playState = 'running';
@@ -27244,7 +27275,7 @@
           else self._startTime = Number(tl);
         }
         _zwAnimResolveReady(self);
-        if (self._zwAutoPlay && !self._cancelled && self._playState === 'running' && !self._pendingPause) {
+        if (!reattachedNow && self._zwAutoPlay && !self._cancelled && self._playState === 'running' && !self._pendingPause) {
           _defer(function () {
             if (self._zwAutoPlay && !self._cancelled && !self._pendingPlay
                 && !self._pendingPause && self._pendingPlaybackRate == null
@@ -27339,7 +27370,8 @@
     if (!this._zwTlSec) this._pending = true;
   };
   Animation.prototype.finish = function () {
-    if (this.playbackRate === 0) {
+    var effRate = _zwAnimEffectiveRate(this);
+    if (!effRate) {
       throw new (globalThis.DOMException || DOMException || Error)('Cannot finish Animation with a zero playbackRate', 'InvalidStateError');
     }
     var timing = (this._effect && this._effect._timing) || null;
@@ -27348,10 +27380,15 @@
       var ct = _zwEffComputedTiming(timing);
       endTime = ct.endTime;
     }
-    if (!isFinite(endTime)) {
-      throw new (globalThis.DOMException || DOMException || Error)('Cannot finish Animation with an infinite endTime', 'InvalidStateError');
+    var targetTime;
+    if (effRate < 0) {
+      targetTime = 0;
+    } else {
+      if (!isFinite(endTime)) {
+        throw new (globalThis.DOMException || DOMException || Error)('Cannot finish Animation with an infinite endTime', 'InvalidStateError');
+      }
+      targetTime = endTime;
     }
-    var targetTime = (this.playbackRate < 0) ? 0 : endTime;
     this._finishNow(targetTime);
   };
   Animation.prototype.reverse = function () {
