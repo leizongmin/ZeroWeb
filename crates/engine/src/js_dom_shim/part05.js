@@ -6094,15 +6094,31 @@
   function _zwFrameElLoadBridge(c, parentEl, docHint) {
     if (!c || c.nodeType !== 1) return;
     var tag = String(c.localName || c.tagName || '').toLowerCase();
-    if (tag !== 'iframe' && tag !== 'script') return;
     var doc = null;
     try { doc = c._zwCreatorDoc || null; } catch (_eRt3d) { doc = null; }
+    // 刀xo-auxblankdoc：docHint 兜底——body/head 站调用传 doc（第三参），补
+    // innerHTML 解析子无 `_zwCreatorDoc` 印的缺口（真案 div.innerHTML img 走查
+    // 共享本 doc）。detached/createHTMLDocument docHint 无帧印不兜底＝inert doc
+    // 零触碰（既有门语义不变）。
+    if (!doc && docHint && docHint.nodeType === 9
+        && docHint._zwMarkup !== undefined) doc = docHint;
     if (!doc) return;
     // 帧印门：`_zwMarkup` 在 _zwMakeIframeDoc 创建即落（早于 entry finish/脚本执行
     // 窗）——detached/createHTMLDocument 工厂 doc 无印零触碰。
     if (doc._zwMarkup === undefined) return;
+    // 刀xo-auxblankdoc：新增三臂（inline script／img settle／容器走查）aux 门
+    // ——仅 aux entry（window.open 通道）启用；既有 iframe/script 外链臂对常规
+    // 帧 corpus 零触碰（回归面收窄到 inheritance popup 簇）。
+    var xoAux = false;
+    try {
+      var entXo0 = _iframeDocCache[String(doc._zwOwnerFrameKey || '')] || null;
+      xoAux = !!(entXo0 && entXo0.flags && entXo0.flags.aux);
+    } catch (_eXoAu0) {}
+    var stationXo = (docHint === doc);
+    if (tag !== 'iframe' && tag !== 'script' && tag !== 'img'
+        && !(stationXo && xoAux)) return;
     var conn = false;
-    if (docHint === doc) {
+    if (stationXo) {
       conn = true;
     } else {
       var anc = parentEl, g = 0;
@@ -6112,53 +6128,234 @@
       }
     }
     if (!conn) return;
-    var src = '';
-    try { src = String(c.getAttribute('src') || ''); } catch (_eRt3s) {}
-    if (!src) return;
     var docURL = (typeof globalThis.__zwContainerDocUrl === 'function')
       ? globalThis.__zwContainerDocUrl(doc) : '';
     var base = docURL
       || (typeof globalThis._zwDocBaseURL === 'function' ? globalThis._zwDocBaseURL()
         : String(globalThis.location.href || 'about:blank'));
-    var abs;
-    try { abs = new globalThis.URL(src, base).href; } catch (_eRt3u) { return; }
     var win = null;
     try { win = (doc.defaultView) || globalThis.__zwActiveIframeWin || null; } catch (_eRt3w) {}
     if (!win) return;
+    // 刀xo-auxblankdoc：帧域 inline attr 编译执行（R155 形＋R206 形参遮蔽——帧域
+    // 裸名 window/document/opener 经 with 解析到帧 win/doc；bundle global 是主域，
+    // 无遮蔽则裸名错落主窗）。aux entry opener＝finish 预置（part01 aux 预置臂）。
+    // CSP script-src-attr 门与 R155 同源；阻断静默跳过（plain 元素无 sel/handle
+    // 键——__zwAttrSpvFromPacked 不可达，SPV 面挂账 FIXME）。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-content-attributes
+    var _xoAttrExec = function (el, evType, ev) {
+      var codeXo = '';
+      try { codeXo = String(el.getAttribute('on' + evType) || ''); } catch (_eXoAg) { return; }
+      if (!codeXo) return;
+      var okXo = (typeof globalThis.__zwCspAttrAllowed !== 'function')
+        ? '1' : globalThis.__zwCspAttrAllowed(codeXo);
+      if (okXo !== '1') return;
+      try {
+        var fnXo = new globalThis.Function('event', 'window', 'document', 'opener',
+          'with(window){with(document){with(this){\n' + codeXo + '\n}}}');
+        fnXo.call(el, ev, win, doc, win.opener != null ? win.opener : null);
+      } catch (_eXoAx) {
+        try { if (typeof globalThis._zwReportListenerError === 'function') globalThis._zwReportListenerError(_eXoAx, null); } catch (_eXoRp) {}
+      }
+    };
+    // 刀xo-auxblankdoc：entry doc inline script 执行臂（真案 head.appendChild
+    // script 面——既有外链臂只走 src，inline 早退）。门：already-started 章
+    //（s118 innerHTML 产物）／k433 keyless 互斥（与 part03
+    // _zwScriptMaybeStartDynamic 成对——注册点三处消费点两处契约扩展）／type 门／
+    // nomodule／for-event／CSP inline 门（动态 prepare＝parser_inserted 0、
+    // creator 0；阻断 SPV 帧站派发）。声明导出（runInlineScripts 同形——
+    // function/var 落帧 win，后续 attr handler with(window) 可达）。
+    // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+    var _xoRunScript = function (el, allowInline) {
+      var fragXo = false;
+      try { fragXo = el.__zwFragNoExec === true; } catch (_eXoFr) {}
+      if (fragXo) return;
+      try { if (globalThis._zwK433KeylessRan && globalThis._zwK433KeylessRan.has(el)) return; } catch (_eXoK433) { return; }
+      var clsXo = '';
+      try { clsXo = (typeof _zwScriptTypeClassify === 'function') ? String(_zwScriptTypeClassify(el) || '') : ''; } catch (_eXoTy) {}
+      if (clsXo === 'blocked') return;
+      var nmXo = false;
+      try { nmXo = !!(el.hasAttribute && el.hasAttribute('nomodule')); } catch (_eXoNm) {}
+      if (nmXo) return;
+      try {
+        if (typeof globalThis._zwScriptForevBlocked === 'function'
+            && globalThis._zwScriptForevBlocked(el)) return;
+      } catch (_eXoFe) {}
+      var srcXo = '';
+      try { srcXo = String(el.getAttribute('src') || ''); } catch (_eXoSrc) {}
+      if (srcXo) {
+        // 外链臂（刀rptag3 既有形——按 el 重新解析，直 img/script append 站共用）。
+        var absXo;
+        try { absXo = new globalThis.URL(srcXo, base).href; } catch (_eXoU) { return; }
+        if (typeof win.fetch !== 'function') return;
+        try {
+          win.fetch(absXo).then(function (res) { return res.text(); }).then(function (body) {
+            var ok = false;
+            try {
+              // 形参集对齐 part01 _zwRunIframeScripts merged 体面（window/self/parent/
+              // top/document/location/navigator＋postMessage 绑帧 win）。
+              var fn = new globalThis.Function('window', 'self', 'parent', 'top', 'document',
+                'location', 'navigator', 'postMessage', String(body));
+              fn.call(win, win, win, (win.__zwParentWin || globalThis), globalThis,
+                doc, win.location, win.navigator,
+                function (msg, to) { win.postMessage(msg, to || '*'); });
+              ok = true;
+            } catch (_eRt3ev) {
+              try { if (typeof globalThis._zwReportListenerError === 'function') globalThis._zwReportListenerError(_eRt3ev, null); } catch (_eRt3rp) {}
+            }
+            try {
+              el.dispatchEvent(_makeEvent(ok ? 'load' : 'error', {}));
+            } catch (_eRt3ev2) {}
+          }, function (_eRt3fe) {
+            try { el.dispatchEvent(_makeEvent('error', {})); } catch (_eRt3ev3) {}
+          });
+        } catch (_eRt3f) {}
+        return;
+      }
+      if (!allowInline) return;
+      var codeXo = '';
+      try { codeXo = String(el.textContent || ''); } catch (_eXoTx) {}
+      if (!codeXo.replace(/^\s+|\s+$/g, '')) return;
+      var nonceXo = '';
+      try { nonceXo = String(el.getAttribute('nonce') || ''); } catch (_eXoNc) {}
+      var gateXo = '1';
+      try {
+        if (typeof globalThis.__zwCspInlineScriptAllowed === 'function') {
+          gateXo = String(globalThis.__zwCspInlineScriptAllowed(nonceXo, codeXo, '0', '0'));
+        }
+      } catch (_eXoCg) { gateXo = '1'; }
+      if (gateXo !== '1') {
+        try {
+          if (typeof _zwDispatchFrameSpvFromPacked === 'function') {
+            _zwDispatchFrameSpvFromPacked(win, doc, gateXo);
+          }
+        } catch (_eXoSpv) {}
+        return;
+      }
+      try {
+        if (!globalThis._zwK433KeylessRan) globalThis._zwK433KeylessRan = new globalThis.WeakSet();
+        globalThis._zwK433KeylessRan.add(el);
+      } catch (_eXoReg) {}
+      var fnNamesXo = [];
+      var fmXo;
+      var fnReXo = /\bfunction\s+([A-Za-z_$][0-9A-Za-z_$]*)\s*\(/g;
+      while ((fmXo = fnReXo.exec(codeXo))) fnNamesXo.push(fmXo[1]);
+      var exposeXo = '';
+      for (var xiXo = 0; xiXo < fnNamesXo.length; xiXo++) {
+        exposeXo += "\ntry { if (typeof " + fnNamesXo[xiXo] + " === 'function') window["
+          + JSON.stringify(fnNamesXo[xiXo]) + "] = " + fnNamesXo[xiXo] + "; } catch (_) {}";
+      }
+      var varExportXo = '';
+      var vmXo;
+      var vReXo = /\bvar\s+([^;]+);/g;
+      while ((vmXo = vReXo.exec(codeXo))) {
+        var psXo = String(vmXo[1]).split(',');
+        for (var viXo = 0; viXo < psXo.length; viXo++) {
+          var nmM = /^\s*([A-Za-z_$][0-9A-Za-z_$]*)/.exec(psXo[viXo]);
+          if (!nmM || fnNamesXo.indexOf(nmM[1]) >= 0) continue;
+          varExportXo += "\ntry { window[" + JSON.stringify(nmM[1]) + "] = " + nmM[1] + "; } catch (_) {}";
+        }
+      }
+      var okXo2 = false;
+      try {
+        // aux 形参：opener（s432 同门——flags.aux 时 entry finish 预置 win.opener）。
+        var auxNamesXo = [];
+        try {
+          var entXo = _iframeDocCache[String(doc._zwOwnerFrameKey || '')] || null;
+          if (entXo && entXo.flags && entXo.flags.aux) auxNamesXo = ['opener'];
+        } catch (_eXoAu) {}
+        var formalXo = ['window', 'self', 'parent', 'top', 'document', 'location',
+          'navigator', 'postMessage'].concat(auxNamesXo);
+        var fn206Xo = new globalThis.Function(formalXo.join(','),
+          'with(window){' + codeXo + exposeXo + varExportXo + '\n}');
+        var argsXo = [win, win, (win.__zwParentWin || globalThis), globalThis, doc,
+          win.location, win.navigator,
+          function (msg, to) { win.postMessage(msg, to || '*'); }];
+        for (var aiXo = 0; aiXo < auxNamesXo.length; aiXo++) {
+          argsXo.push(win.opener != null ? win.opener : null);
+        }
+        fn206Xo.apply(win, argsXo);
+        okXo2 = true;
+      } catch (_eXoEv) {
+        try { win.__zwLastIframeScriptError = String(_eXoEv && _eXoEv.message || _eXoEv); } catch (_eXoEvX) {}
+      }
+      try {
+        el.dispatchEvent(_makeEvent(okXo2 ? 'load' : 'error', {}));
+      } catch (_eXoEv2) {}
+    };
+    // 刀xo-auxblankdoc：entry doc img settle 臂——CSP 阻断 → defer error 事件＋
+    // inline attr（B 面）；放行 → 盖 `_zwCreatorDoc` 印复用工厂装载管线
+    //（fetch→decode→wire→load/error 派发，刀rptag3 面）。native 门按主页
+    // policy 判——about:blank 继承导航发起方＝opener 主页 policy（真案语义
+    // 正确）；violation 由原生队列入主页 doc 站（aux doc SPV 面挂账）。
+    var _xoRunImg = function (el) {
+      var srcI = '';
+      try { srcI = String(el.getAttribute('src') || ''); } catch (_eXoIg) {}
+      if (!srcI) return;
+      var absI;
+      try { absI = new globalThis.URL(srcI, base).href; } catch (_eXoIu) { return; }
+      var blI = '0';
+      try {
+        blI = (typeof globalThis.__zwCspImgCheck === 'function')
+          ? String(globalThis.__zwCspImgCheck(absI, '', '')) : '0';
+      } catch (_eXoIc) { blI = '0'; }
+      if (blI === '1') {
+        // spec: queue a task——error 事件异步派发（inline attr 先于 listener 面）。
+        // https://html.spec.whatwg.org/multipage/images.html#updating-the-image-data
+        Promise.resolve().then(function () {
+          try { _xoAttrExec(el, 'error', _makeEvent('error', {})); } catch (_eXoBe) {}
+          try { el.dispatchEvent(_makeEvent('error', {})); } catch (_eXoDe) {}
+        });
+        return;
+      }
+      try { if (!el._zwCreatorDoc) el._zwCreatorDoc = doc; } catch (_eXoSt) {}
+      try { _zwFrameImgSrcLoad(el); } catch (_eXoLd) {}
+    };
     if (tag === 'iframe') {
+      var src3 = '';
+      try { src3 = String(c.getAttribute('src') || ''); } catch (_eRt3s) {}
+      if (!src3) return;
+      var abs3;
+      try { abs3 = new globalThis.URL(src3, base).href; } catch (_eRt3u) { return; }
       var flags = (typeof globalThis.__zwFrameNavFlags === 'function')
-        ? globalThis.__zwFrameNavFlags(c, doc, docURL, base, abs)
+        ? globalThis.__zwFrameNavFlags(c, doc, docURL, base, abs3)
         : { referrer: '', headersWire: '' };
       if (typeof globalThis.__zw_reload_iframe === 'function') {
-        globalThis.__zw_reload_iframe(c, abs, flags);
+        globalThis.__zw_reload_iframe(c, abs3, flags);
       }
       return;
     }
-    // script 臂：异步取源求值（不阻塞 appendChild；首消息即 resolve 面——
-    // script/iframe load/error 事件仅语义补发）。
-    if (typeof win.fetch !== 'function') return;
-    try {
-      win.fetch(abs).then(function (res) { return res.text(); }).then(function (body) {
-        var ok = false;
-        try {
-          // 形参集对齐 part01 _zwRunIframeScripts merged 体面（window/self/parent/
-          // top/document/location/navigator＋postMessage 绑帧 win）。
-          var fn = new globalThis.Function('window', 'self', 'parent', 'top', 'document',
-            'location', 'navigator', 'postMessage', String(body));
-          fn.call(win, win, win, (win.__zwParentWin || globalThis), globalThis,
-            doc, win.location, win.navigator,
-            function (msg, to) { win.postMessage(msg, to || '*'); });
-          ok = true;
-        } catch (_eRt3ev) {
-          try { if (typeof globalThis._zwReportListenerError === 'function') globalThis._zwReportListenerError(_eRt3ev, null); } catch (_eRt3rp) {}
-        }
-        try {
-          c.dispatchEvent(_makeEvent(ok ? 'load' : 'error', {}));
-        } catch (_eRt3ev2) {}
-      }, function (_eRt3fe) {
-        try { c.dispatchEvent(_makeEvent('error', {})); } catch (_eRt3ev3) {}
-      });
-    } catch (_eRt3f) {}
+    if (tag === 'img') {
+      if (stationXo && xoAux) _xoRunImg(c);
+      return;
+    }
+    if (tag === 'script') {
+      var src4 = '';
+      try { src4 = String(c.getAttribute('src') || ''); } catch (_eRt3s4) {}
+      if (src4) {
+        _xoRunScript(c, false);
+      } else if (stationXo && xoAux) {
+        _xoRunScript(c, true);
+      }
+      return;
+    }
+    // 刀xo-auxblankdoc：容器插入子树走查（真案 div.innerHTML img——img 是容器
+    // 子树成员非直子；上方门已保证 stationXo && xoAux）。树序；template contents
+    // 不下钻（spec：模板内容非文档树成员——img 不 update、script 不 prepare）；
+    // iframe 子树是独立 doc 不下钻。
+    (function _xoWalk(n, depth) {
+      if (!n || depth > 32) return;
+      var ks = null;
+      try { ks = n.childNodes; } catch (_eXoWk) { return; }
+      if (!ks || typeof ks.length !== 'number') return;
+      for (var wi = 0; wi < ks.length && wi < 512; wi++) {
+        var k = ks[wi];
+        if (!k || k.nodeType !== 1) continue;
+        var kt = String(k.localName || k.tagName || '').toLowerCase();
+        if (kt === 'img') _xoRunImg(k);
+        else if (kt === 'script') _xoRunScript(k, true);
+        else if (kt !== 'iframe' && kt !== 'template') _xoWalk(k, depth + 1);
+      }
+    })(c, 0);
   }
 
   // 刀rptag3：帧 doc 工厂 img 元素 src 装载臂。img 语料契约（common.sub.js

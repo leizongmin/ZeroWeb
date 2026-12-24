@@ -45638,6 +45638,10 @@ return e;
       _r223SetParent(c, headEl);
       this.childNodes.push(c);
       _r130WireSiblings(headEl.childNodes);
+      // 刀xo-auxblankdoc：帧 doc head 站载入桥（真案 head.appendChild script——
+      // inline script 执行臂；body 站同桥形 part03:~45363，docHint=doc 直判连接；
+      // fragment 展开经本递归逐子过桥）。
+      try { if (typeof _zwFrameElLoadBridge === 'function') _zwFrameElLoadBridge(c, headEl, doc); } catch (_eXoHeb) {}
       return c;
     };
     headEl.removeChild = function (c) {
