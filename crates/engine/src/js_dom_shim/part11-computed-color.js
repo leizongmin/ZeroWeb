@@ -1396,11 +1396,14 @@
         var ar = _zwCCResolveText(ast.origin, el, depth + 1);
         if (!ar || !ar.rgb || ar.kind === 'system') return null;
         var nA;
-        if (ast.alphaSpec == null) nA = ar.alpha;
+        // 缺省槽与裸 alpha 关键字＝源 alpha 未参与计算的拷贝（css-color-5
+        // §none 通道传播：none 参与计算按 0、原样拷贝保形）——aNone 保形。
+        var arANone = ar.aNone === true || ar.alpha === 'none';
+        if (ast.alphaSpec == null) nA = arANone ? 'none' : ar.alpha;
         else if (ast.alphaSpec.none) nA = 'none';
         else if (ast.alphaSpec.chan != null) {
           if (ast.alphaSpec.chan !== 'alpha') return null;
-          nA = ar.alpha;
+          nA = arANone ? 'none' : ar.alpha;
         } else if (ast.alphaSpec.chanexpr != null) {
           var evA3 = _zwCCEvalRel(ast.alphaSpec.chanexpr, null, null, 1, ar.alpha, el);
           if (evA3 !== evA3) return null;
