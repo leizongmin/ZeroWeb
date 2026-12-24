@@ -1021,6 +1021,14 @@ impl Document {
         self.nodes.get(id).map(|n| n.children.clone()).unwrap_or_default()
     }
 
+    /// 获取节点子节点 ID 切片的零拷贝借用（按文档顺序）；节点不存在时为空切片。
+    ///
+    /// 供 CSS 选择器匹配等只读遍历热路径使用，避免 `child_nodes` 每查复制 Vec。
+    #[inline]
+    pub fn children_slice(&self, id: NodeId) -> &[NodeId] {
+        self.nodes.get(id).map(|n| n.children.as_slice()).unwrap_or(&[])
+    }
+
     /// 检查节点是否有子节点。
     pub fn has_child_nodes(&self, id: NodeId) -> bool {
         self.nodes.get(id).map(|n| n.has_children()).unwrap_or(false)

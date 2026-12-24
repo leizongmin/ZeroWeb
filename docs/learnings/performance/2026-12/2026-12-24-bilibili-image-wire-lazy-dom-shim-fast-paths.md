@@ -358,3 +358,10 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 第 4 步 gather 前有三项逐元素全表扫描：`no_own_custom`（keys `--` 判定）、`own_zwmt_active`（逐值 `contains("/* zwmt */")`）、`own_typed_registered_active`（注册属性扫描）。bilibili 多数元素无自身 `--` 声明，仍在每次样式计算对全部声明值做 `/* zwmt */` 整串查找并重复遍历 map。
 - 合并为对 `cascaded` 单趟循环：仅在键以 `--` 开头时检查 zwmt 标记与注册属性 syntax，普通声明不再付出值扫描；`parent_shareable` 判断不变。
 - 验证：`zero-style-system --lib inherit` 241 项、`var` 191 项通过；`cargo fmt --all -- --check` 通过；同页探针 K3 `wall 46.9→46.8ms`、`computed 21.4→21.2ms`（页面变体带内）；fresh profile bilibili 3 次 `loadMs` 5753 / 5797 / 5769 ms（中位 5769ms，前轮 5978ms）。
+
+## 追加：选择器匹配伪类子节点零拷贝与祖先链预过滤去分配
+
+- DFS 细分探针（`ZW_INNERTEXT_STAGE_MS` + 临时落盘，已还原）显示 bilibili 单帧 `dfs elems≈1329 elem_total≈66ms`：候选构建/排序 <1ms，`drain`（逐候选 `matches_selector`）约 33ms；候选总计 21289（universal 9375、univ_hinted 7381、hinted 3409、tagged 876、classes 279），命中率约 20.7%。
+- 匹配热路径两类分配：①`:first-child`/`:last-child`/`:nth-child`/`:nth-of-type`/`:empty`/`:has()` 等每次调用 `Document::child_nodes` 克隆整段 `Vec<NodeId>`；②祖先链预过滤 `chain_key_set` 每次 `Rc` 克隆，`compound_impossible_on_chain` 每次 `to_ascii_lowercase` 分配 tag 字符串。
+- 新增 `Document::children_slice` 零拷贝借用并在 matcher 伪类/`:has()` 遍历改用；`chain_key_set` 改为借用闭包 `chain_impossible_on_chain`；tag 已小写时直接 `HashSet::contains(&str)`。
+- 验证：`zero-style-system --lib matcher` 512 项通过（`test_property_supported_*` 2 项既有基线失败）；`cargo fmt --all -- --check` 通过；同页探针 K3 `wall 46.8→47.2ms`、`match 22.5→22.6ms`（页面变体带内）；fresh profile bilibili 3 次 `loadMs` 5862 / 6060 / 5906 ms（中位 5906ms，els 1177–1223 变体）。

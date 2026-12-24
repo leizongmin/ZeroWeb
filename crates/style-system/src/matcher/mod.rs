@@ -67,14 +67,21 @@ impl NodeKeySet {
     /// 必要条件逐键核对：tag 至多一个；id/class 各自全部要求在**同一节点**成立，
     /// 但任一键不在整条链并集 ⇒ 该键无所指节点 ⇒ 整个 compound 无可匹配祖先）。
     fn compound_impossible_on_chain(compound: &CompoundSelector, set: &NodeKeySet) -> bool {
+        // OPTIMIZATION: 摘要 tag 集合恒为 ASCII 小写；选择器 tag 已小写时直接
+        // 借用查找（旧实现每次祖先链预判都 to_ascii_lowercase 分配 String）。
+        fn contains_tag(set: &FastHashSet<String>, tag: &str) -> bool {
+            if tag.is_ascii() && !tag.bytes().any(|b| b.is_ascii_uppercase()) {
+                set.contains(tag)
+            } else {
+                set.contains(tag.to_ascii_lowercase().as_str())
+            }
+        }
         match &compound.type_selector {
-            Some(TypeSelector::Tag(tag)) if !set.tags.contains(&tag.to_ascii_lowercase()) => {
+            Some(TypeSelector::Tag(tag)) if !contains_tag(&set.tags, tag) => {
                 return true;
             }
             // 命名空间名与 tag 同键语义（R3757：name 参与分桶/匹配）。
-            Some(TypeSelector::Namespaced { name, .. })
-                if !name.is_empty() && !set.tags.contains(&name.to_ascii_lowercase()) =>
-            {
+            Some(TypeSelector::Namespaced { name, .. }) if !name.is_empty() && !contains_tag(&set.tags, name) => {
                 return true;
             }
             _ => {}
@@ -140,9 +147,19 @@ pub(crate) fn install_pass_ancestor_summaries(doc: &Document) -> PassSummariesGu
     PassSummariesGuard(prev)
 }
 
-/// 读 `current` 的祖先链摘要（含自身）。槽未装填或节点不在表 → None（旁路）。
-fn chain_key_set(current: NodeId) -> Option<Rc<NodeKeySet>> {
-    PASS_ANCESTOR_SUMMARIES.with(|slot| slot.borrow().as_ref().and_then(|s| s.nodes.get(&current).cloned()))
+/// 读 `current` 的祖先链摘要并判断 compound 是否整链不可能匹配；槽未装填或
+/// 节点不在表 → false（旁路回退原遍历）。借用求值，免每次调用克隆 Rc。
+fn chain_impossible_on_chain(current: NodeId, compound: &CompoundSelector) -> bool {
+    PASS_ANCESTOR_SUMMARIES.with(|slot| {
+        let borrowed = slot.borrow();
+        let Some(s) = borrowed.as_ref() else {
+            return false;
+        };
+        let Some(set) = s.nodes.get(&current) else {
+            return false;
+        };
+        NodeKeySet::compound_impossible_on_chain(compound, set)
+    })
 }
 
 /// 检查选择器是否匹配指定 DOM 元素。
@@ -193,9 +210,7 @@ fn matches_selector_recursive(
             // 并集（含自身——必要条件超集，误放行仅多走一次原遍历）⇒ 严格祖先
             // 全体不可匹配，O(1) 拒绝。摘要含自身故此处不会漏判「键在 current
             // 上」的形态（descendant 步本就只看严格祖先，多余命中安全）。
-            if let Some(set) = chain_key_set(current)
-                && NodeKeySet::compound_impossible_on_chain(prev_compound, &set)
-            {
+            if chain_impossible_on_chain(current, prev_compound) {
                 return false;
             }
             // 后代组合器：在任何祖先中查找匹配
@@ -213,9 +228,7 @@ fn matches_selector_recursive(
         Some(Combinator::Child) => {
             // P-g2b 同款预过滤：summary(current) ⊇ parent ∪ ancestors(parent)，
             // 必含键全缺 ⇒ 直接父不可匹配。
-            if let Some(set) = chain_key_set(current)
-                && NodeKeySet::compound_impossible_on_chain(prev_compound, &set)
-            {
+            if chain_impossible_on_chain(current, prev_compound) {
                 return false;
             }
             // 子组合器：只在直接父元素中查找
@@ -698,9 +711,9 @@ fn is_first_child(doc: &Document, element: NodeId) -> bool {
         Some(p) => p,
         None => return false,
     };
-    let children = doc.child_nodes(parent);
+    let children = doc.children_slice(parent);
     // 找到第一个元素子节点
-    for &child in &children {
+    for &child in children {
         if is_element(doc, child) {
             return child == element;
         }
@@ -714,7 +727,7 @@ fn is_last_child(doc: &Document, element: NodeId) -> bool {
         Some(p) => p,
         None => return false,
     };
-    let children = doc.child_nodes(parent);
+    let children = doc.children_slice(parent);
     // 从后往前找到最后一个元素子节点
     for &child in children.iter().rev() {
         if is_element(doc, child) {
@@ -740,14 +753,14 @@ fn is_root_element(doc: &Document, element: NodeId) -> bool {
 
 /// 检查元素是否为空（没有子元素或文本节点）。
 fn is_empty_element(doc: &Document, element: NodeId) -> bool {
-    let children = doc.child_nodes(element);
+    let children = doc.children_slice(element);
     if children.is_empty() {
         return true;
     }
     // CSS Selectors §:empty：元素无「有内容的子节点」即为空。注释、处理指令、属性、空字符串
     // 文本节点不计入；但**任何非空文本（含纯空白）**都使元素非空（WPT selectors-empty-001.xml
     // line 40 `<test6> </test6>` 在 :not(:empty) 块 → 纯空白文本使元素非空，与 Chromium 一致）。
-    for &child in &children {
+    for &child in children {
         if let Some(node) = doc.get(child) {
             match &node.kind {
                 NodeKind::Element(_) => return false,
@@ -765,11 +778,11 @@ fn matches_nth_child(doc: &Document, element: NodeId, pattern: &zero_css_parser:
         Some(p) => p,
         None => return false,
     };
-    let children = doc.child_nodes(parent);
+    let children = doc.children_slice(parent);
 
     // 计算元素在兄弟中的位置（1-indexed，只计算元素节点）
     let mut index = 0;
-    for &child in &children {
+    for &child in children {
         if is_element(doc, child) {
             index += 1;
             if child == element {
@@ -786,15 +799,16 @@ fn matches_nth_last_child(doc: &Document, element: NodeId, pattern: &zero_css_pa
         Some(p) => p,
         None => return false,
     };
-    let children = doc.child_nodes(parent);
-
-    // 收集所有元素子节点
-    let element_children: Vec<NodeId> = children.iter().copied().filter(|&c| is_element(doc, c)).collect();
+    let children = doc.children_slice(parent);
 
     // 从末尾计数（1-indexed）
-    for (i, &child) in element_children.iter().rev().enumerate() {
-        if child == element {
-            return matches_nth_pattern((i + 1) as i32, pattern);
+    let mut index = 0;
+    for &child in children.iter().rev() {
+        if is_element(doc, child) {
+            index += 1;
+            if child == element {
+                return matches_nth_pattern(index, pattern);
+            }
         }
     }
     false
@@ -821,7 +835,7 @@ fn matches_nth_child_of(
         None => return false,
     };
     let mut index = 0;
-    for &child in &doc.child_nodes(parent) {
+    for &child in doc.children_slice(parent) {
         if is_element(doc, child) && matches_any_selector(doc, child, of_selectors) {
             index += 1;
             if child == element {
@@ -846,15 +860,13 @@ fn matches_nth_last_child_of(
         Some(p) => p,
         None => return false,
     };
-    let matching: Vec<NodeId> = doc
-        .child_nodes(parent)
-        .iter()
-        .copied()
-        .filter(|&c| is_element(doc, c) && matches_any_selector(doc, c, of_selectors))
-        .collect();
-    for (i, &child) in matching.iter().rev().enumerate() {
-        if child == element {
-            return matches_nth_pattern((i + 1) as i32, pattern);
+    let mut index = 0;
+    for &child in doc.children_slice(parent).iter().rev() {
+        if is_element(doc, child) && matches_any_selector(doc, child, of_selectors) {
+            index += 1;
+            if child == element {
+                return matches_nth_pattern(index, pattern);
+            }
         }
     }
     false
@@ -1114,10 +1126,10 @@ fn is_first_of_type(doc: &Document, element: NodeId) -> bool {
         Some(p) => p,
         None => return false,
     };
-    let children = doc.child_nodes(parent);
+    let children = doc.children_slice(parent);
 
     // 找到第一个同类型的兄弟
-    for &child in &children {
+    for &child in children {
         if is_element(doc, child)
             && let Some(child_tag) = element_tag_name(doc, child)
             && child_tag == tag
@@ -1138,7 +1150,7 @@ fn is_last_of_type(doc: &Document, element: NodeId) -> bool {
         Some(p) => p,
         None => return false,
     };
-    let children = doc.child_nodes(parent);
+    let children = doc.children_slice(parent);
 
     // 找到最后一个同类型的兄弟
     for &child in children.iter().rev() {
@@ -1162,11 +1174,11 @@ fn matches_nth_of_type(doc: &Document, element: NodeId, pattern: &zero_css_parse
         Some(p) => p,
         None => return false,
     };
-    let children = doc.child_nodes(parent);
+    let children = doc.children_slice(parent);
 
     // 计算同类型兄弟中的位置（1-indexed）
     let mut index = 0;
-    for &child in &children {
+    for &child in children {
         if is_element(doc, child)
             && let Some(child_tag) = element_tag_name(doc, child)
             && child_tag == tag
@@ -1190,19 +1202,19 @@ fn matches_nth_last_of_type(doc: &Document, element: NodeId, pattern: &zero_css_
         Some(p) => p,
         None => return false,
     };
-    let children = doc.child_nodes(parent);
+    let children = doc.children_slice(parent);
 
-    // 收集同类型的元素子节点
-    let same_type: Vec<NodeId> = children
-        .iter()
-        .copied()
-        .filter(|&c| is_element(doc, c) && element_tag_name(doc, c).as_deref() == Some(tag.as_str()))
-        .collect();
-
-    // 从末尾计数（1-indexed）
-    for (i, &child) in same_type.iter().rev().enumerate() {
-        if child == element {
-            return matches_nth_pattern((i + 1) as i32, pattern);
+    // 从末尾计数（1-indexed，只数同类型元素）
+    let mut index = 0;
+    for &child in children.iter().rev() {
+        if is_element(doc, child)
+            && let Some(child_tag) = element_tag_name(doc, child)
+            && child_tag == tag
+        {
+            index += 1;
+            if child == element {
+                return matches_nth_pattern(index, pattern);
+            }
         }
     }
     false
@@ -1269,7 +1281,7 @@ fn matches_has_inner(doc: &Document, element: NodeId, selector: &Selector) -> bo
             let search_direct_children_only =
                 parts.len() >= 2 && matches!(parts[last_idx - 1].1, Some(Combinator::Child));
             if search_direct_children_only {
-                for &child in &doc.child_nodes(element) {
+                for &child in doc.children_slice(element) {
                     if is_element(doc, child) {
                         search_candidates.push(child);
                     }
@@ -1298,7 +1310,7 @@ fn matches_has_inner(doc: &Document, element: NodeId, selector: &Selector) -> bo
 
 /// 递归收集所有后代元素节点。
 fn collect_descendants(doc: &Document, element: NodeId, result: &mut Vec<NodeId>) {
-    for &child in &doc.child_nodes(element) {
+    for &child in doc.children_slice(element) {
         if is_element(doc, child) {
             result.push(child);
             collect_descendants(doc, child, result);
