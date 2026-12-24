@@ -1608,6 +1608,26 @@ fn interpolate_between_with_timing_accumulate(
 /// css-values-4 §8.5.6 离散翻转（≥0.5 → to）。t 为 eased 进度（可为 overshoot
 /// bezier 外推出域，端点臂按 ≤0/≥1 截断）。
 /// <https://drafts.csswg.org/css-contain-2/#content-visibility-animation>
+/// CSS Transitions §animation-type-visibility：若任一端 visible，则 (0,1) 区间
+/// 输出 visible、边界取对应端值；否则离散翻转（≥0.5 → to）。
+pub fn visibility_interp_value(from: &str, to: &str, t: f64) -> String {
+    let f = from.trim();
+    let v = to.trim();
+    if f.eq_ignore_ascii_case(v) {
+        return f.to_string();
+    }
+    if f.eq_ignore_ascii_case("visible") || v.eq_ignore_ascii_case("visible") {
+        if t <= 0.0 {
+            return f.to_string();
+        }
+        if t >= 1.0 {
+            return v.to_string();
+        }
+        return "visible".to_string();
+    }
+    if t >= 0.5 { v.to_string() } else { f.to_string() }
+}
+
 pub fn content_visibility_interp_value(from: &str, to: &str, t: f64) -> String {
     let f = from.trim();
     let tval = to.trim();
@@ -1762,6 +1782,7 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // driving: content-visibility-interpolation.html 42F 勘形（harness
         // easing 编码 at，eased(0.5)=at；四引擎上游 130/130 全绿锚定）。
         // <https://drafts.csswg.org/css-contain-2/#content-visibility-animation>
+        "visibility" => visibility_interp_value(from, to, t),
         "content-visibility" => content_visibility_interp_value(from, to, t),
         // 刀 k175：grid-template-columns/rows 动画车道（CSSA @keyframes 采样与
         // WAAPI sample 通道共用）——同构轨列表真插值（strict 臂委托），不可
@@ -8869,6 +8890,11 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         // ser1==ser0 恒 None 回落级联静态值；css-contain-2 §4.1 插值语义臂在
         // [`content_visibility_interp_value`]）。委托 style-system 既有解析
         //（apply.rs content-visibility 臂 parse_content_visibility）。
+        "visibility" => {
+            if let Some(v) = zero_css_parser::values::parse_visibility(value) {
+                style.visibility = v;
+            }
+        }
         "content-visibility" => {
             zero_style_system::property::apply::apply_property_value(style, name, value);
         }

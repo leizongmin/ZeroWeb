@@ -825,6 +825,10 @@ fn query_core(
 /// 0.5 半边界。同侧对（auto↔visible）不入门，维持下方离散翻转判定。
 /// <https://drafts.csswg.org/css-contain-2/#content-visibility-animation>
 fn flip_eased_adopts(from: &str, to: &str, value: &str, prog: f64, timing: &TimingFunctionValue) -> bool {
+    if from.trim().eq_ignore_ascii_case("visible") || to.trim().eq_ignore_ascii_case("visible") {
+        let eased = apply_timing_function(prog, timing);
+        return value.trim() == crate::animation::visibility_interp_value(from, to, eased).trim();
+    }
     if (from.trim() == "hidden") != (to.trim() == "hidden") {
         let eased = apply_timing_function(prog, timing);
         return value.trim() == crate::animation::content_visibility_interp_value(from, to, eased).trim();
