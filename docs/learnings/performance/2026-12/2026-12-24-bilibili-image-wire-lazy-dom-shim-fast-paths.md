@@ -518,6 +518,16 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 验证：`zero-style-system --lib attr_style_key` 6 项全绿；全量 3232 passed / 5 failed（既有基线同数）；engine `computed_style` 183 项通过；release 重建。
 - **bilibili S11 根因定谳**：CSS 含 **175 个 `+` 相邻兄弟组合器** + **4 个 `~` 通用兄弟组合器**——StyleKey 键（tag/class/id/attrs/父链）不含兄弟元素身份，`+`/`~` 引入前驱兄弟匹配依赖 → 同位置同身份键碰撞（div+div 实锤 R3804）→ **根本性排除**，不可通过白名单/键组件增量修复。所有放宽轮次（WithAttrs/WithVars/positional/PseudoElement）对 bilibili 均 Off（`style_cache_hit` 55 恒定），对其他无兄弟组合器页面是逐层真实解锁。bilibili style 税（40-105ms/帧）的正确解法是**帧间样式复用**（上一帧 styles → 下一帧增量 cascade，跳过全量 match+cascade）——这是帧相位大刀，挂账。
 
+## 追加：帧间增量样式复用架构分析与实施路径（帧相位大刀设计稿）
+
+- 当前架构：`BudgetedRenderSession` 状态机 Pending→Parse→Style→Layout→Paint→Done，每次 HTML 快照变化创建新 session，Parse 步 fresh-`parse_html`，Style 步 `compute_styles`（match+cascade 全量）。bilibili 装载期 ~7 帧 × style 40-105ms ≈ 300-700ms。
+- 数据流：JS 脚本执行 → mutations 积累 → drain → `apply_recorded_mutations` 到 live DOM → HTML 序列化快照更新 → 新 `BudgetedRenderSession`（fresh-parse 全帧）。`publish_gcs_drain_record(old_html, new_html, mutations)` 已在 drain 站发布链式记录——gCS 代际缓存消费方（`try_sync_with_drain_record`）已实现同型增量推进。
+- 最小实施路径（复用 gCS 模式）：①`advance_budgeted_render` Parse 步检查 drain record 链——若 old_html 匹配上一帧 HTML 且 new_html 匹配当前 session.html，则复用 `self.cached_doc` + `self.cached_styles` + `self.cached_stylesheets`，经 `apply_dom_mutations_view` + `compute_styles_incremental_cached` 增量推进，跳过 fresh-parse + 全量 match+cascade；②record 断链/样式表脏/树突变失败 → 回退全量（当前行为）；③完成臂写回 `cached_doc`/`cached_styles`/drain record（闭环）。
+- 关键正确性面：①drain record 的 mutations 与 HTML 序列化一致（`publish_gcs_drain_record` 由 `apply_recorded_mutations` 同点发布，序一致性由 applier 权威保障）；②NodeIds 跨 parse 代不稳定 → StyleKey 的 NodeId 无关性使 `PERSISTED_STYLE_SYSTEM` CascadeCache 跨代命中（已验证），但 `cached_doc` 的 NodeIds 必须与增量 cascade 的 changed 集 NodeIds 一致——增量路径不经 fresh-parse，NodeIds 自然稳定；③`inject_pseudo_text_nodes`/`apply_intrinsic_size_overrides`/动画时钟注册需在增量路径同样执行。
+- 预期收益：bilibili 装载期 style 40-105ms/帧 → 增量 cascade 变更子树 5-15ms/帧，节约 300-600ms；稳态帧（懒加载/轮播）同型收益。
+- 实施量评估：AsyncPageLoad 状态机 + BudgetedRenderSession Parse/Style 步改造 + drain record 管线接线 + 回退兜底 + WPT 全量回归，约 2-3 天多文件架构刀。
+
+
 
 
 ## 追加：S11 元素样式键缓存键域放宽（WithAttrs）——bilibili 判 Off 的量化定谳
