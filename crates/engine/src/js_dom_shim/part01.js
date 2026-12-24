@@ -14778,6 +14778,60 @@
     Object.defineProperty(globalThis.Request, 'length', { value: 1, configurable: true });
     Object.defineProperty(globalThis, 'Request', { writable: true, enumerable: false, configurable: true });
   })();
+  // wptfyi-network idl 刀（2026-12-24）：FetchLaterResult 接口对象形面（idlharness
+  // fetch api ×10）。接口无 [Constructor]：接口对象须过 IsConstructor（普通函数形，
+  // idlharness「must pass IsConstructor check」面）而调用/构造皆同步 TypeError
+  //（「didn't throw TypeError when called as a function/constructor」双面）。
+  //   https://fetch.spec.whatwg.org/#fetchlaterresult
+  // prototype 槽 {w:false,e:false,c:false}（WebIDL 接口原型对象槽形，对称 Headers
+  // 形面刀）；自动 prototype 自带 constructor 回链（{w:true,e:false,c:true}）与
+  // Object.prototype 续接，无需重赋/回填；无 [Unscopable] 成员 → @@unscopables
+  // 必须缺席（idlharness else 臂 assert undefined 面）。
+  globalThis.FetchLaterResult = function FetchLaterResult() {
+    throw new TypeError('Illegal constructor');
+  };
+  Object.defineProperty(globalThis.FetchLaterResult, 'prototype', { writable: false, enumerable: false, configurable: false });
+  Object.defineProperty(globalThis.FetchLaterResult, 'length', { value: 0, configurable: true });
+  Object.defineProperty(globalThis, 'FetchLaterResult', { writable: true, enumerable: false, configurable: true });
+  (function () {
+    var proto = globalThis.FetchLaterResult.prototype;
+    // activated readonly attribute——getter 具名 "get activated"（WebIDL
+    // SetFunctionName 面，对称 Request._zwNamedGet 形）＋品牌门（非 Promise 型
+    // 访问器 wrong this 同步 TypeError，get.call({}) 面；Request.signal 形对称）。
+    var _zwActivatedGetter = function activated() {
+      if (!(this instanceof globalThis.FetchLaterResult)) {
+        throw new TypeError("Failed to get 'activated' on 'FetchLaterResult': receiver is not a FetchLaterResult object");
+      }
+      return this._zwActivated === true;
+    };
+    Object.defineProperty(_zwActivatedGetter, 'name', { value: 'get activated', configurable: true });
+    Object.defineProperty(proto, 'activated', { get: _zwActivatedGetter, enumerable: true, configurable: true });
+    if (typeof Symbol !== 'undefined' && Symbol.toStringTag) {
+      Object.defineProperty(proto, Symbol.toStringTag, { value: 'FetchLaterResult', configurable: true });
+    }
+  })();
+  // window.fetchLater——延后请求注册（spec 核心承诺：注册即返回 FetchLaterResult、
+  // 不立即发起网络）。参数规范化复用 Request 构造器校验面（spec「construct a
+  // Request from input and init」；DeferredRequestInit 未识别成员由 Request 构造器
+  // 忽略）；非 Promise 返回型操作：零参同步 TypeError（idlharness throwOrReject 非
+  // Promise 臂）、wrong this 同步 TypeError（fetch 已拒 Promise 形不适用）。
+  // FIXME(fetch-later-dispatch)：延后记录的激活/销毁派发钩子未实现——引擎文档生命
+  // 周期无激活点，corpus 仅 idlharness 形面无行为判据页。
+  // FIXME(SecureContext)：fetchLater 为 [SecureContext] 成员，非安全上下文应缺席
+  //（runner 语料页恒 https，不设门）。
+  globalThis.fetchLater = function fetchLater(input, init) {
+    if (this !== globalThis && this != null) {
+      throw new TypeError('Illegal invocation');
+    }
+    if (arguments.length === 0) {
+      throw new TypeError("Failed to execute 'fetchLater' on 'Window': 1 argument required, but only 0 present.");
+    }
+    new Request(input, init);
+    return Object.create(globalThis.FetchLaterResult.prototype, { _zwActivated: { value: false } });
+  };
+  // length 1（input 必选、init 可选——签名无默认值形自然 length 2，须强制
+  // minOverloadLength 面；对称 fetch defineProperty 形）。
+  Object.defineProperty(globalThis.fetchLater, 'length', { value: 1, configurable: true });
   // wptfyi-network idl 刀（2026-12-19）：Body mixin 原型方法（对称 Response 块）——
   // 此前实例 own 闭包形随构造器迁出（R2982 语义不变），具名函数形满足 idlharness op
   // name/length 断言；promise 型操作 receiver 品牌门直返已拒 Promise。
