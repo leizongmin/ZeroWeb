@@ -153,6 +153,23 @@ page: el.someUnmigratedProp
 
 **推荐**：若以 loadMs 收敛为唯一目标，B（V8 代码缓存）是唯一 ~1s 级杠杆，但工程性质为引擎深水区；A/C 均为渐进改良。当前默认关的 route 通道与全部测量基建可复用于任一路径。
 
+### §6.4 V8 代码缓存可行性 spike 结论（2026-12-25）
+
+**API 面**：rusty_v8 150.2.0 暴露完整 code cache API ✓——`UnboundScript::create_code_cache()` / `UnboundModuleScript::create_code_cache()` / `Function::create_code_cache()`（产出 `CachedData` blob）；消费侧 `Source::new_with_cached_data(source, origin, cached_data)` + `CompileOptions::ConsumeCodeCache`；`cached_data_version_tag()` 校验。当前 `execute_with_catch` 走 `v8::Script::compile`（无 cache 路径）。
+
+**可实现方案**：
+- **内存缓存**（~1-2 天）：`execute_with_catch` 增 code hash → `CachedData` LRU（首次 EagerCompile → create_code_cache → 存 blob；后续 Source::new_with_cached_data + ConsumeCodeCache）。收益 = 同进程重复加载跳过 parse+compile。shim 自身 ~130KB/装载是最大单脚本。
+- **磁盘持久化**（~3-5 天）：blob 落盘按 content hash 键（模拟 Chrome code cache）→ 热装载跳过 parse+compile。
+
+**收益重新量化（关键修正）**：
+- **bench_batch loadMs**：fresh profile → 磁盘 code cache 冷 → **无改善**（冷装载无缓存可用）
+- **热装载**（同浏览器二次导航）：~200-300ms（parse+compile 跳过）——但 bench 不测热装载
+- **同进程重复装载**：shim ~130KB + module prelude 的 compile 免除 ≈ 数十 ms
+- **结论**：§6.3 的「~1s 级杠杆」**需要修正**——Chrome 的 537-648ms 冷装载优势来自原生 DOM（无 trap/wire/glue）而非 code cache；V8 code cache 只优化热装载 parse 时间，不缩小冷装载差距
+
+**修正后战略结论**：三条路径（A 原生路由完成/B V8 code cache/C 双布局合并）均不缩小时 bench_batch 冷装载差距。差距的主体是架构性的：每个 DOM 操作经 trap → wire → Rust 的 per-op 开销。要真正收敛需要**全量原生路由 flip**（S-C.2 身份桥 + S-C.0/S-C.1 写/读面已就位，剩余 = shim 行为面全量迁移的深水区工程）——或接受渐进改良。
+
+
 
 
 
