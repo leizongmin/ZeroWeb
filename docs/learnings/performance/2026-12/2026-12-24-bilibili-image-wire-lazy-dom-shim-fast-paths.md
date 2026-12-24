@@ -560,6 +560,15 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **代理合成税量化修正**：此前「35k×15µs≈0.5s」来自临时 wrap 直测，与 tick census 归属（14/438 样本 ≈ 48ms）矛盾一个量级——wrap 直测改变了内联/优化形态，采样归属更可信：载体税实际 ≈ 50ms 量级。真实 distributed 税 = 953k 陷阱入口 × 每入口 prologue（内部键短路/收养检查/expando 快路/memo 查）≈ 0.1-0.3s，且前几轮快路刀已收走大头；进一步压榨（值面 memo/跳转表化）预期 <0.2s，风险/收益比劣化。
 - **剩余差距的正确分解**（loadMs ~2.8s 最快值 vs Chrome 0.6-2.2s，差 ~0.6-2s）：①bundle 执行 1.6s 中页面代码本体 ~1.2s（Chrome 同付，引擎差异 ≈ V8 代码缓存/编译策略，架构级）+ 浏览器侧 slice ~0.2-0.4s（IO shim `_compute` 逐 target gBCR、rectFromSel、陷阱 prologue 残余）；②settle 尾 0.65s（突变→重渲染带→静默判定的架构节奏，可压 ~0.3s 理论面）；③抓取 0.5s 已接近 h2 极限。**无单刀 >0.5s 的安全可实施项**——下一刀需在 IO shim 逐 target gBCR 批量化（IO._compute 16 ticks + rectFromSel 17 ticks ≈ 8% 执行时间）或 settle 判定提前（脚本阶段收尾立即静默检查）中选。
 
+## 追加：干净 V8 tick 采样 + IO rect 批量化落地（loadMs 效应不可判的诚实记录）
+
+- **采样方法定谳**：`ZW_V8_FLAGS="--prof --logfile=..."` 环境钩子（v8_runtime.rs 平台初始化前注入，零代码改动）+ 无注入 bench_cdp 驱动 = 干净函数级归因。**带 probe_pre 的采样被污染**：`:28:24` 20.4% = probe initSource 第 28 行 `var s = rawNow()`（`__profWrapPre` 包装器自身）——插桩探针歪曲 JS profile ~20%，归因必须用无注入驱动。tick 处理器（`target/v8prof-attr.mjs`）：code-creation 区间二分 + tick 栈帧自内向外找首个 JS heap-code 帧（top-pc 78% 落宿主 .text = V8 内建嵌入段，不可区分）。
+- **干净归因**（271 ticks，post-3d8bb8e75）：`_io_rectFromSel` 35（12.9%）+ gCS 逐属性查询 `query :23774` 22（8.1%）+ `_zwLayoutRectTrap` 11（4.1%）+ `_zwDocAllElements` 8（3.0%）+ `_zwTrapGetBodyRef` 7（2.6%）+ `__zw_load_module` 5 + fetch wire glue ~6——**rect/gCS wire 读管线 ≈ 17-18% 为最大连贯浏览器侧 slice**；前两刀（IO root rect 预读、gETB 代际外提）已生效（gETB 62→2 ticks）。native top 78% = V8 内建+ntdll 17.3%（syscall/分配churn，无符号不可分）。
+- **IO rect 批量化落地**：RectBridge `register_batch`（`__zw_getBoundingClientRect_batch`，`\u{1f}` 分隔同序身份串，逐项调同一 handler-cell）+ js_worker 默认注册（kill-switch `ZW_IO_RECT_BATCH=0`）+ shim `_schedule` 两相循环（一相收集过文档门 target 身份与 `_compute` 内 `sel||handle` 同式，一次往返；二相按预读 rect 计算）+ `_compute` 第三参 + 宿主缺回调逐项回落。正确性：派发微任务无 DOM 变更，同 turn 布局不可变 → 批量与逐项读恒等；entries 序不变。钉测：rect_bridge batch 纯函数测 + IO e2e（批量 mock 几何 + delete-global 回落面）。
+- **A/B（同批交错 4 对，本 Session 首次按新纪律）**：ON 中位 3926（3769/3778/3926/4044）vs OFF 中位 3981（3795/3817/3981/4030），Δ=55ms **散布带内不可判**。机理修正：35 ticks 大部分是**装载后** IO 活动（懒加载轮询），load 事件不等它们——本刀的真实价值 = 全程 CPU 削减 + 为后续 IO/懒加载刀铺结构，loadMs 效应 ~0-60ms 本就低于可判阈值。
+- **基线 A/B 定谳（HEAD~1 文件交换法）**：engine 全量 4845P/111F 与 renderer 全量 388P/15F 在两代 HEAD **逐一相同**（含 `renderer_js_worker_observer_tick_refires_on_size_change`、gBCR ambiguous_tag 等 suspect 项）——全部既有基线，非本刀引入；旧记录「engine 部分 / js_worker 8 项」的基线计数过时，以本轮 111/15 为准。
+- **下一刀候选更新**：gCS 逐属性 wire 查询缓存（`query :23774` 8.1%，元素级 computed style 串按代缓存——动画钟/有效性是正确性面，需设计稿）；settle 判定提前已被 census 否证（load 前末帧 +2817 → load +2839 仅 22ms，尾巴是正当回调+重渲染带工作）。
+
 
 
 
