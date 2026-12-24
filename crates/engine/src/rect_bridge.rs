@@ -107,6 +107,44 @@ impl RectBridge {
             }),
         );
     }
+
+    /// 注册 `__zw_getBoundingClientRect_batch(identities)` 批量同步回调——IO 派发微任务
+    /// 内 N 个 target 的 rect 一次往返读（bilibili 装载轮：`_io_rectFromSel` 逐 target
+    /// host 往返为执行期最大浏览器侧切片，tick 采样 ~13%）。identities 为 [`RECT_BATCH_SEP`]
+    /// 分隔的身份串，返同序同分隔的 `"x,y,w,h"` 列表（miss 项空段 → shim 回落零 rect）。
+    /// 同步回调内逐项调同一 handler——同 turn 布局不可变（派发微任务无 DOM 变更），
+    /// 批量与逐项读恒等。shim 侧无此回调名时逐项回落（`_io_rectFromSelBatch`），零回归。
+    #[cfg(feature = "script-runtime")]
+    pub fn register_batch(&self, sandbox: &mut dyn Sandbox) {
+        let handler_cell = Arc::clone(&self.handler_cell);
+        sandbox.register_callback(
+            "__zw_getBoundingClientRect_batch",
+            Box::new(move |args: &[String]| -> String {
+                let idents = args.first().map(String::as_str).unwrap_or("");
+                if idents.is_empty() {
+                    return String::new();
+                }
+                rect_batch_string(&handler_cell, idents)
+            }),
+        );
+    }
+}
+
+/// 批量 rect 查询分隔符（`\u{1f}`——selector/handle/`@p:` JSON 身份不含原始 0x1F 字节）。
+pub(crate) const RECT_BATCH_SEP: char = '\u{1f}';
+
+/// 批量 rect 查询共享实现：idents 按 [`RECT_BATCH_SEP`] 分隔，逐项调同一 handler，
+/// 返同序同分隔的 `"x,y,w,h"` 列表（miss 项空段）。与单读回调共用 handler-cell 语义。
+fn rect_batch_string(handler_cell: &Mutex<Option<RectLookupHandler>>, idents: &str) -> String {
+    let mut out = Vec::new();
+    for ident in idents.split(RECT_BATCH_SEP) {
+        let s = match invoke_handler(handler_cell, ident) {
+            Some((x, y, w, h)) => format!("{x},{y},{w},{h}"),
+            None => String::new(),
+        };
+        out.push(s);
+    }
+    out.join(&RECT_BATCH_SEP.to_string())
 }
 
 impl Default for RectBridge {
@@ -510,6 +548,29 @@ mod tests {
         assert_eq!(bridge.lookup("__n42"), Some((0.0, 0.0, 42.0, 42.0)));
         assert_eq!(bridge.lookup("div.main"), Some((5.0, 5.0, 200.0, 100.0)));
         assert_eq!(bridge.lookup("span"), None);
+    }
+
+    /// 批量查询共享实现：`\u{1f}` 分隔身份串 → 同序 `"x,y,w,h"` 列表（miss 项空段）。
+    /// 批量回调与单读回调共用同一 handler-cell（IO 批量预读面，见 `register_batch`）。
+    #[test]
+    fn test_rect_batch_string_hit_and_miss() {
+        let bridge = RectBridge::new();
+        bridge.set_handler(Arc::new(|id: &str| {
+            if id == "__n1" {
+                Some((10.0, 20.0, 100.0, 50.0))
+            } else if id == "div.x" {
+                Some((1.0, 2.0, 3.0, 4.0))
+            } else {
+                None
+            }
+        }));
+        let out = rect_batch_string(&bridge.handler_cell, "__n1\u{1f}missing\u{1f}div.x");
+        assert_eq!(
+            out, "10,20,100,50\u{1f}\u{1f}1,2,3,4",
+            "批量返同序列表，miss 项空段（shim 回落零 rect）"
+        );
+        // 空入参由回调臂拦截（register_batch 空串即返）；此处验证单 ident 直通。
+        assert_eq!(rect_batch_string(&bridge.handler_cell, "div.x"), "1,2,3,4");
     }
 
     /// fill_layout_rect_snapshot：从 HitTestLayoutSnapshot 树填 NodeId→rect；无 node_id 的盒跳过。

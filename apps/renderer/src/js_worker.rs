@@ -65,6 +65,12 @@ pub(crate) fn real_rect_enabled() -> bool {
     !matches!(std::env::var("ZW_REAL_RECT").as_deref(), Ok("0"))
 }
 
+/// IO rect 批量读 kill-switch：默认 on；`ZW_IO_RECT_BATCH=0` 不注册
+/// `__zw_getBoundingClientRect_batch`（shim `_io_rectFromSelBatch` 逐项回落单读，零回归）。
+pub(crate) fn io_rect_batch_enabled() -> bool {
+    !matches!(std::env::var("ZW_IO_RECT_BATCH").as_deref(), Ok("0"))
+}
+
 /// P1a 事件循环 slice 1（R2713b）：帧驱动 rAF 开关。默认 on（P9b 产品默认翻转：rAF 停摆
 /// 消除）——shim rAF 注册队列，render 后 `tick_observers` 调 `__zw_raf_tick` 派发；
 /// `ZW_RAF_FRAME_DRIVEN=0/false/off` 显式 opt-out 回落同步 stub，用于诊断与对照测量
@@ -2589,6 +2595,13 @@ fn js_worker_main(
     if real_rect_enabled() {
         let rect_bridge = RectBridge::new();
         rect_bridge.register(&mut *sandbox);
+        // IO rect 批量读（perf-mem bilibili 装载轮）：`__zw_getBoundingClientRect_batch`
+        // 同步回调——IO 派发微任务内 N target 一次往返。同 turn 布局不可变（派发循环
+        // 无 DOM 变更），批量与逐项读恒等；shim 无此回调名时逐项回落零回归。
+        // kill-switch `ZW_IO_RECT_BATCH=0` 不注册（回落单读路径）。
+        if io_rect_batch_enabled() {
+            rect_bridge.register_batch(&mut *sandbox);
+        }
         // 缺陷1（M3）：pending 样式写下 worker 侧有效视图布局（CSSOM View update style and
         // layout steps——同任务 style.X= 后 gBCR 不再读渲染前旧 rect）；无 pending 时与旧纯
         // snapshot 路径逐字节一致。kill-switch `ZW_RECT_PENDING_LAYOUT=0` 整面回落旧 handler。

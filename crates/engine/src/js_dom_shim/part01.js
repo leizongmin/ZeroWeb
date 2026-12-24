@@ -17035,6 +17035,35 @@
     }
     return { x: 0, y: 0, w: 0, h: 0 };
   }
+  // OPTIMIZATION（bilibili 装载轮，tick 采样 `_io_rectFromSel` ~13% 为执行期最大
+  // 浏览器侧切片）：IO 一次派发的全部 target rect 一次 host 往返读——派发微任务内
+  // 无 DOM 变更（entries 在循环后统一投递 callback），同 turn 布局不可变，批量与
+  // 逐项读恒等。宿主缺批量回调（进程内 webview / mock 单读）或批量调用抛错时逐项
+  // 回落（语义同旧行为零回归）。
+  function _io_rectFromSelBatch(identities) {
+    var n = identities.length;
+    var out = new Array(n);
+    var batchFn = globalThis.__zw_getBoundingClientRect_batch;
+    if (typeof batchFn !== 'function') {
+      for (var i = 0; i < n; i++) out[i] = _io_rectFromSel(identities[i]);
+      return out;
+    }
+    try {
+      var parts = String(batchFn(identities.join('\u001f'))).split('\u001f');
+      for (var j = 0; j < n; j++) {
+        var s = parts[j] || '';
+        if (s.indexOf(',') >= 0) {
+          var q = s.split(',');
+          out[j] = { x: +q[0], y: +q[1], w: +q[2], h: +q[3] };
+        } else {
+          out[j] = { x: 0, y: 0, w: 0, h: 0 };
+        }
+      }
+    } catch (_e) {
+      for (var k = 0; k < n; k++) out[k] = _io_rectFromSel(identities[k]);
+    }
+    return out;
+  }
   function _io_intersect(a, b) {
     var x0 = Math.max(a.x, b.x), y0 = Math.max(a.y, b.y);
     var x1 = Math.min(a.x + a.w, b.x + b.w), y1 = Math.min(a.y + a.h, b.y + b.h);
@@ -17141,7 +17170,9 @@
   // OPTIMIZATION：`_rootBase` 由 `_schedule` 每次派发预读一次传入——旧实现每 target
   // 重读 root rect（rootSel 时逐 target 付一次 gBCR host 往返；默认 root 时逐元素
   // innerWidth/innerHeight 读）。同一派发微任务内 DOM/布局不可变，root rect 恒同值。
-  globalThis.IntersectionObserver.prototype._compute = function(id, _rootBase) {
+  // `_targetBase` 同款（bilibili 装载轮）：`_schedule` 批量预读全部 target rect 传入
+  //（`_io_rectFromSelBatch`，见 `_schedule` 注），undefined 时回落单读（直调兼容面）。
+  globalThis.IntersectionObserver.prototype._compute = function(id, _rootBase, _targetBase) {
     var t = this._targets[id];
     if (!t) return null;
     var sel = t.proxy.__zwSelector;
@@ -17160,7 +17191,8 @@
     // R2966：rootMargin 展开/收缩 root rect（% 按 root 自身维度）。零 margin（默认）原样。
     rootRect = _io_applyRootMargin(rootRect, this._rootMargins);
     // path A：sel 空（createElement 元素）时用 handle，host 查 handle→selector map 解析。
-    var targetRect = _io_rectFromSel(sel || t.proxy.__zwHandle);
+    // `_targetBase` 预读 rect 传入时直用（批量读产物，同 turn 恒等）；undefined 单读。
+    var targetRect = _targetBase !== undefined ? _targetBase : _io_rectFromSel(sel || t.proxy.__zwHandle);
     var inter = _io_intersect(targetRect, rootRect);
     var targetArea = targetRect.w * targetRect.h;
     var ratio = targetArea > 0 ? (inter.w * inter.h) / targetArea : 0;
@@ -17200,7 +17232,12 @@
       var _ioRootBase = self._rootSel
         ? _io_rectFromSel(self._rootSel)
         : { x: 0, y: 0, w: globalThis.innerWidth | 0, h: globalThis.innerHeight | 0 };
-      var entries = [];
+      // OPTIMIZATION（bilibili 装载轮）：target rect 批量预读——第一相收集通过文档
+      // 门的目标身份（与 `_compute` 内 `sel || handle` 同式），一次 host 往返取全部
+      // rect（`_io_rectFromSelBatch`，宿主缺批量回调自动逐项回落）；第二相按预读
+      // rect 计算。同微任务内 DOM/布局不可变 → 批量与逐项读恒等。
+      var _ioIds = [];
+      var _ioIdsValid = [];
       for (var id in self._targets) {
         var _t = self._targets[id];
         // 非主文档 target 跳过（event-loop-spec M1 切片 3 收尾）：spec 无渲染更新的
@@ -17210,10 +17247,17 @@
         var _od = null;
         try { _od = _t.proxy.ownerDocument; } catch (_eOd) {}
         if (_od && _od !== globalThis.document) continue;
-        var c = self._compute(id, _ioRootBase);
+        _ioIds.push(_t.proxy.__zwSelector || _t.proxy.__zwHandle);
+        _ioIdsValid.push(id);
+      }
+      var _ioRects = _io_rectFromSelBatch(_ioIds);
+      var entries = [];
+      for (var _vi = 0; _vi < _ioIdsValid.length; _vi++) {
+        var _id2 = _ioIdsValid[_vi];
+        var c = self._compute(_id2, _ioRootBase, _ioRects[_vi]);
         if (!c) continue;
         var index = self._thresholdIndex(c.ratio, c.isIntersecting);
-        if (self._crossed(id, index, c.isIntersecting)) {
+        if (self._crossed(_id2, index, c.isIntersecting)) {
           entries.push({
             time: 0,
             target: c.target,
@@ -17224,7 +17268,7 @@
             isIntersecting: c.isIntersecting,
             toJSON: function() { return this; }
           });
-          self._lastState[id] = { index: index, intersecting: c.isIntersecting };
+          self._lastState[_id2] = { index: index, intersecting: c.isIntersecting };
         }
       }
       if (entries.length > 0) {
