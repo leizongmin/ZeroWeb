@@ -909,6 +909,12 @@ pub(crate) fn canonicalize(prop: &str, raw: &str, base: &ComputedStyle, sibling:
     if matches!(prop, "width" | "height") && super::computed_style_cache::is_foldable_sizing_keyword(raw) {
         return Some(raw.trim().to_ascii_lowercase());
     }
+    // translate individual transform mixed calc form: keep interpolated calc
+    // terms (css-values-4 canonical has % first and preserves zero % term;
+    // apply+gCS would collapse `calc(0% + 200px)` to `200px`).
+    if prop == "translate" && raw.contains("calc(") {
+        return Some(raw.trim().to_string());
+    }
     // k180 定谳（r2/r3 电池 + 切片 r4/r5/r6 家族账五证，2026-11-30）：calc-size
     // 的 apply+串化路径可信域 = 单层 + 基 ∈ {any, 纯 px/% 字面} + 表达式 ∈
     // {`size` 字面, 纯字面}——r2 (kw/lp→any) 族 PF=0、probe2 at(1) 50px、b0

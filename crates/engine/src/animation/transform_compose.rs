@@ -337,6 +337,7 @@ fn is_2d_mat4(m: &Mat4) -> bool {
         && m[2][2] == 1.0
         && m[2][0] == 0.0
         && m[2][1] == 0.0
+        && m[2][3] == 0.0
         && m[3][0] == 0.0
         && m[3][1] == 0.0
         && m[3][2] == 0.0
@@ -1017,7 +1018,13 @@ fn compose_translate_property(u: &str, v: &str) -> Option<String> {
         if px == 0.0 {
             return format!("{}%", super::format_interp_num(pct));
         }
-        super::render_lp_terms(px, pct)
+        let sign = if px < 0.0 { "-" } else { "+" };
+        format!(
+            "calc({}% {} {}px)",
+            super::format_interp_num(pct),
+            sign,
+            super::format_interp_num(px.abs())
+        )
     };
     let mut out = vec![slot(a[0], b[0]), slot(a[1], b[1])];
     let sz = a[2].0 + b[2].0;

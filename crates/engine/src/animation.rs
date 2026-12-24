@@ -1855,6 +1855,11 @@ fn accumulate_iteration_atomic(name: &str, final_val: &str, cur_val: &str) -> Op
                         let mul_identity =
                             matches!(a, F::Brightness(_) | F::Contrast(_) | F::Opacity(_) | F::Saturate(_));
                         let sum = if mul_identity { va + vb - 1.0 } else { va + vb };
+                        let sum = match a {
+                            F::Grayscale(_) | F::Invert(_) | F::Opacity(_) | F::Sepia(_) => sum.clamp(0.0, 1.0),
+                            F::Brightness(_) | F::Contrast(_) | F::Saturate(_) | F::Blur(_) => sum.max(0.0),
+                            _ => sum,
+                        };
                         match a {
                             F::Blur(_) => F::Blur(sum as f32),
                             F::HueRotate(_) => F::HueRotate(sum as f32),
@@ -4350,13 +4355,16 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
                     0 => format!("{}px", js_trim_num(px)),
                     1 => format!("{}%", js_trim_num(pct)),
                     _ => {
-                        if pct.abs() < 1e-9 {
-                            format!("{}px", js_trim_num(px))
-                        } else if px.abs() < 1e-9 {
-                            format!("{}%", js_trim_num(pct))
-                        } else {
-                            render_lp_terms(px, pct)
-                        }
+                        // Mixed <length-percentage> slot: percentage term first
+                        // and retain the zero percentage term (e.g. interpolating
+                        // 0% -> 400px yields calc(0% + 200px)).
+                        let sign = if px < 0.0 { "-" } else { "+" };
+                        format!(
+                            "calc({}% {} {}px)",
+                            js_trim_num(pct),
+                            sign,
+                            js_trim_num(px.abs())
+                        )
                     }
                 }
             };
@@ -10788,6 +10796,10 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         // （ligatures/numeric/…）走不上动画覆盖面，无需臂。
         "font-family" | "font-style" | "font-stretch" | "line-height" => {
             zero_style_system::apply_property_value(style, name, value);
+        }
+        // discrete animation write for align-content (css-align-3 §4.1)
+        "align-content" => {
+            let _ = zero_style_system::property::apply_advanced::apply_advanced_property_value(style, name, value, None);
         }
         // flex-flow discrete animation output (css-flexbox-1 §flex-flow): expand
         // shorthand into direction/wrap slots (static declarations go through
