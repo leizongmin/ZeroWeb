@@ -89,9 +89,9 @@ impl BrowserApp {
         let cap_h = layout::SIDEBAR_CAP_HEIGHT * s;
         // flex spacer 的最小间隔：内容放得下时「固定」分区贴底，贴底前至少留此间隔。
         let spacer_min = 8.0 * s;
-        // macOS 一体化标题栏：顶部为 traffic lights 预留（行从其下方起绘，
-        // 该区域为窗口拖拽空白）；全屏/其他平台为 0。
-        let top_inset = self.sidebar_top_inset_for(s);
+        // 顶部留白：macOS 一体化标题栏为 traffic lights 预留（行从其下方起绘，
+        // 该区域为窗口拖拽空白）；其他平台保持 pad_v 顶边距。取二者较大值。
+        let top_inset = self.sidebar_top_inset_for(s).max(pad_v);
         let viewport_h = (height as f32 - top_inset - pad_v).max(0.0);
         let icon_size = layout::TAB_ICON_SIZE * s;
         let spinner_angle = self.chrome_anim_start.elapsed().as_secs_f32() * 3.5;
