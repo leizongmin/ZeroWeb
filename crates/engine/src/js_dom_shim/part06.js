@@ -11216,6 +11216,12 @@
           return _s81pr;
         }
       }
+      if (/^\.[A-Za-z_][\w-]*$/.test(String(sel || ''))) {
+        try {
+          var _q353All = (this && typeof this.querySelectorAll === 'function') ? this.querySelectorAll(sel) : null;
+          if (_q353All && _q353All.length) return _q353All[0];
+        } catch (_eQ353All) {}
+      }
       return null;
     },
     // R34xx：id 含特殊字符（点号等——canvas WPT 的 id="green.png"）时 '#'+id 选择器
