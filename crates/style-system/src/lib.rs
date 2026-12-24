@@ -1525,30 +1525,100 @@ impl StyleSystem {
                 Some(std::sync::Arc::clone(&elem_style.custom_properties)),
                 element_attrs_snapshot(doc, node),
             ));
-            let before = *self.compute_element_style_internal(
-                doc,
-                node,
-                stylesheets,
-                rule_index,
-                Some(&elem_style),
-                &saved_custom,
-                quirks_mode,
-                Some("before"),
-                // 45 号 M2：宿主段伪元素（`:host::before`）与 slotted 段伪元素
-                //（`::slotted(x)::before`）经 shadow_view 接线。
-                shadow_view,
-            );
-            let after = *self.compute_element_style_internal(
-                doc,
-                node,
-                stylesheets,
-                rule_index,
-                Some(&elem_style),
-                &saved_custom,
-                quirks_mode,
-                Some("after"),
-                shadow_view,
-            );
+            // OPTIMIZATION：页含任一伪元素规则即 has_pseudo_rules=true，旧路径对每元素
+            // 无条件计算 ::before/::after 两次完整伪级联（媒体/容器上下文构建 + 候选
+            // 匹配 + 大对象克隆；bilibili K3 探针 963 元素 1927 次伪计算）。先以同源
+            // 媒体/容器上下文预收双伪元素声明：仅当无 shadow/宿主/slotted/part 额外
+            // 来源、非 <q>，且双端声明都不含 content/color/background 族（含 all 与
+            // 自定义属性）时，伪样式等价早返默认值（content Normal、color 继承
+            // elem_style、bg Transparent）且不触发任何存储门，直接跳过两次伪级联；
+            // 全站 `::before,::after` reset 类（box-sizing/tap-highlight 等）即此列。
+            let pseudo_ba_skip = if !is_q
+                && doc.shadow_root(node).is_none()
+                && doc.assigned_slot(node).is_none()
+                && doc
+                    .get_attribute_str(node, "part")
+                    .map_or(true, |v| v.is_empty())
+            {
+                let media_ctx = match (self.viewport_width, self.viewport_height) {
+                    (Some(w), Some(h)) => {
+                        let mut ctx = zero_css_parser::media_query::MediaContext::new(w, h);
+                        ctx.prefers_color_scheme = self.prefers_color_scheme;
+                        ctx.media_type = self.media_type;
+                        Some(ctx)
+                    }
+                    _ => None,
+                };
+                let container_ctx = container_context_from_chain(&self.container_chain);
+                let affects_pseudo = |decls: &[matcher::MatchingDecl]| {
+                    decls.iter().any(|(prop, ..)| {
+                        let p = prop.as_str();
+                        p.eq_ignore_ascii_case("content")
+                            || p.eq_ignore_ascii_case("color")
+                            || p.eq_ignore_ascii_case("background")
+                            || p.eq_ignore_ascii_case("background-color")
+                            || p.eq_ignore_ascii_case("all")
+                            || p.starts_with("--")
+                    })
+                };
+                let before_decls = matcher::collect_pseudo_declarations_with_media(
+                    doc,
+                    node,
+                    stylesheets,
+                    rule_index,
+                    media_ctx.as_ref(),
+                    container_ctx.as_ref(),
+                    "before",
+                );
+                if affects_pseudo(&before_decls) {
+                    false
+                } else {
+                    let after_decls = matcher::collect_pseudo_declarations_with_media(
+                        doc,
+                        node,
+                        stylesheets,
+                        rule_index,
+                        media_ctx.as_ref(),
+                        container_ctx.as_ref(),
+                        "after",
+                    );
+                    !affects_pseudo(&after_decls)
+                }
+            } else {
+                false
+            };
+            let before = if pseudo_ba_skip {
+                None
+            } else {
+                Some(*self.compute_element_style_internal(
+                    doc,
+                    node,
+                    stylesheets,
+                    rule_index,
+                    Some(&elem_style),
+                    &saved_custom,
+                    quirks_mode,
+                    Some("before"),
+                    // 45 号 M2：宿主段伪元素（`:host::before`）与 slotted 段伪元素
+                    //（`::slotted(x)::before`）经 shadow_view 接线。
+                    shadow_view,
+                ))
+            };
+            let after = if pseudo_ba_skip {
+                None
+            } else {
+                Some(*self.compute_element_style_internal(
+                    doc,
+                    node,
+                    stylesheets,
+                    rule_index,
+                    Some(&elem_style),
+                    &saved_custom,
+                    quirks_mode,
+                    Some("after"),
+                    shadow_view,
+                ))
+            };
             // ::marker 伪元素（CSS Lists 3）：仅 `<li>` 计算（paint_list_marker 同 gate；
             // ZW 以 tag 名 `li` 判定 list-item，非 display:list-item）。继承自本元素 → 默认
             // color 等同本元素；仅当 ::marker 实际改变 content 或 color 时存储（省内存 +
@@ -2019,60 +2089,64 @@ impl StyleSystem {
             // R5340：单值 Counters（`content: counters(c, ".", style)`，CSS Lists 3
             // §counter-functions）同样保留——旧 gate 漏该臂致伪元素整体无生成内容
             //（counter-hebrew-nested driving；多 item List 形态经 List 臂本就保留）。
-            if matches!(
-                before.content,
-                property::types::ContentComputedValue::String(_)
-                    | property::types::ContentComputedValue::Attr(_)
-                    | property::types::ContentComputedValue::Counter { .. }
-                    | property::types::ContentComputedValue::Counters { .. }
-                    | property::types::ContentComputedValue::List(_)
-                    | property::types::ContentComputedValue::Url(_)
-            ) {
-                computed.before_pseudo = Some(Box::new(before));
-            } else if is_q
-                && matches!(before.content, property::types::ContentComputedValue::Normal)
-                && let Some((open, _)) = &q_quotes
-            {
-                let mut b = before.clone();
-                b.content = property::types::ContentComputedValue::String(open.clone());
-                computed.before_pseudo = Some(Box::new(b));
+            if let Some(before) = before {
+                if matches!(
+                    before.content,
+                    property::types::ContentComputedValue::String(_)
+                        | property::types::ContentComputedValue::Attr(_)
+                        | property::types::ContentComputedValue::Counter { .. }
+                        | property::types::ContentComputedValue::Counters { .. }
+                        | property::types::ContentComputedValue::List(_)
+                        | property::types::ContentComputedValue::Url(_)
+                ) {
+                    computed.before_pseudo = Some(Box::new(before));
+                } else if is_q
+                    && matches!(before.content, property::types::ContentComputedValue::Normal)
+                    && let Some((open, _)) = &q_quotes
+                {
+                    let mut b = before.clone();
+                    b.content = property::types::ContentComputedValue::String(open.clone());
+                    computed.before_pseudo = Some(Box::new(b));
+                }
+                // k133（css-shadow-parts §3.2.2 判据面：pseudo-elements-after-part gCS
+                // 断言读 `::part(x)::before { color }` 无 content 形）：无 content 生成
+                // 但伪样式 ≠ originating 元素样式（color 面首驱）时也存储——gCS 第二参
+                // 投影读取依赖存储槽（serialize_pseudo_element_property）。R3867 marker
+                // diff 门同型：无差异不存（帧体量纪律不变），layout/paint 合成门仍以
+                // content ≠ Normal 驱动（纯 color 存储不生成盒，零行为面）。
+                // k135（css-shadow-parts 同页 background 读形 `::part(x)::before
+                // { background: ... }`）：background 判据不比 elem_style——background-color
+                // 非 inherited，无规则伪计算回落 initial（Transparent）即可能与元素 UA
+                // 背景相异而误存（R5052 表单默认陷阱同型）——用 Transparent 值探针，
+                // 作者规则设非透明背景才存（R5065 selection 门先例同型）。
+                else if before.color != elem_style.color || !matches!(before.background_color, ColorValue::Transparent) {
+                    computed.before_pseudo = Some(Box::new(before));
+                }
             }
-            // k133（css-shadow-parts §3.2.2 判据面：pseudo-elements-after-part gCS
-            // 断言读 `::part(x)::before { color }` 无 content 形）：无 content 生成
-            // 但伪样式 ≠ originating 元素样式（color 面首驱）时也存储——gCS 第二参
-            // 投影读取依赖存储槽（serialize_pseudo_element_property）。R3867 marker
-            // diff 门同型：无差异不存（帧体量纪律不变），layout/paint 合成门仍以
-            // content ≠ Normal 驱动（纯 color 存储不生成盒，零行为面）。
-            // k135（css-shadow-parts 同页 background 读形 `::part(x)::before
-            // { background: ... }`）：background 判据不比 elem_style——background-color
-            // 非 inherited，无规则伪计算回落 initial（Transparent）即可能与元素 UA
-            // 背景相异而误存（R5052 表单默认陷阱同型）——用 Transparent 值探针，
-            // 作者规则设非透明背景才存（R5065 selection 门先例同型）。
-            else if before.color != elem_style.color || !matches!(before.background_color, ColorValue::Transparent) {
-                computed.before_pseudo = Some(Box::new(before));
-            }
-            if matches!(
-                after.content,
-                property::types::ContentComputedValue::String(_)
-                    | property::types::ContentComputedValue::Attr(_)
-                    | property::types::ContentComputedValue::Counter { .. }
-                    | property::types::ContentComputedValue::Counters { .. }
-                    | property::types::ContentComputedValue::List(_)
-                    | property::types::ContentComputedValue::Url(_)
-            ) {
-                computed.after_pseudo = Some(Box::new(after));
-            } else if is_q
-                && matches!(after.content, property::types::ContentComputedValue::Normal)
-                && let Some((_, close)) = &q_quotes
-            {
-                let mut a = after.clone();
-                a.content = property::types::ContentComputedValue::String(close.clone());
-                computed.after_pseudo = Some(Box::new(a));
-            }
-            // k133：after diff 门同 before（见上注；is_q 引号臂优先）。k135：background
-            // 判据同 before——Transparent 值探针（见 before 位注，不比 elem_style）。
-            else if after.color != elem_style.color || !matches!(after.background_color, ColorValue::Transparent) {
-                computed.after_pseudo = Some(Box::new(after));
+            if let Some(after) = after {
+                if matches!(
+                    after.content,
+                    property::types::ContentComputedValue::String(_)
+                        | property::types::ContentComputedValue::Attr(_)
+                        | property::types::ContentComputedValue::Counter { .. }
+                        | property::types::ContentComputedValue::Counters { .. }
+                        | property::types::ContentComputedValue::List(_)
+                        | property::types::ContentComputedValue::Url(_)
+                ) {
+                    computed.after_pseudo = Some(Box::new(after));
+                } else if is_q
+                    && matches!(after.content, property::types::ContentComputedValue::Normal)
+                    && let Some((_, close)) = &q_quotes
+                {
+                    let mut a = after.clone();
+                    a.content = property::types::ContentComputedValue::String(close.clone());
+                    computed.after_pseudo = Some(Box::new(a));
+                }
+                // k133：after diff 门同 before（见上注；is_q 引号臂优先）。k135：background
+                // 判据同 before——Transparent 值探针（见 before 位注，不比 elem_style）。
+                else if after.color != elem_style.color || !matches!(after.background_color, ColorValue::Transparent) {
+                    computed.after_pseudo = Some(Box::new(after));
+                }
             }
             // k158：伪元素 originating element 恒入链（1150 区 push 对称弹）。
             self.container_chain.pop();
