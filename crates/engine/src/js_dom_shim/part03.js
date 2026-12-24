@@ -26264,8 +26264,9 @@
   //   ∈ {replace,add,accumulate,auto}——校验在**全部属性读取之后**统一抛 TypeError
   //   （processing-002「All properties were read before throwing」断言）
   var _zwAnimatableProps = {
-    'accent-color': 1,
+    'accent-color': 1, 'align-content': 1,
     'border': 1, 'border-top': 1, 'border-right': 1, 'border-bottom': 1, 'border-left': 1,
+    'box-shadow': 1,
     'background': 1, 'border-image': 1, 'flex-flow': 1, 'text-emphasis-position': 1,
     'background-color': 1, 'background-position': 1, 'background-size': 1,
     'block-size': 1, 'border-block-color': 1, 'border-block-end-color': 1,

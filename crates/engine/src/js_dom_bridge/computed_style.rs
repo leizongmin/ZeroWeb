@@ -5027,7 +5027,7 @@ fn transform_matrix_face_composed(fns: &[TransformFunction]) -> Option<String> {
     // 投影六元组取法与 [`crate::paint::transform::matrix3d_2d_projection`] 同：
     //(a, b, c, d, e, f) = (M11, M21, M12, M22, tx, ty)（列主序 flat 下标 0/1/4/5/12/13）。
     let (a, b, c, d, e, f) = (flat[0], flat[1], flat[4], flat[5], flat[12], flat[13]);
-    if is_2d_compatible && (a * d - b * c).abs() > 1e-9 {
+    if is_2d_compatible {
         Some(format!(
             "matrix({}, {}, {}, {}, {}, {})",
             css_matrix_num(a),

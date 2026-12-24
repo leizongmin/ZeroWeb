@@ -909,6 +909,9 @@ pub(crate) fn canonicalize(prop: &str, raw: &str, base: &ComputedStyle, sibling:
     if matches!(prop, "width" | "height") && super::computed_style_cache::is_foldable_sizing_keyword(raw) {
         return Some(raw.trim().to_ascii_lowercase());
     }
+    if prop == "align-content" {
+        return Some(raw.trim().to_ascii_lowercase());
+    }
     // translate individual transform mixed calc form: keep interpolated calc
     // terms (css-values-4 canonical has % first and preserves zero % term;
     // apply+gCS would collapse `calc(0% + 200px)` to `200px`).
