@@ -292,3 +292,10 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 探针 census 显示主渲染大帧 `style_ms` 约 75–85ms；其中外部 CSS（bilibili 聚合样式文本）在各帧被重复 tokenize + parse，而 `js_dom_bridge` 的 gCS 兜底路径已有按精确 css 文本记忆化的 `memoized_external_sheet`。
 - `collect_stylesheets` 改走 `memoized_external_sheet(css)` 后传入 `collect_stylesheets_with_parsed_external`，与 gCS 路径共用同一 memo；`@mixin` 聚合非空且首表含 `@apply` 时仍由 `parse_sheets_with_doc_mixins` 的既有适用门丢弃预解析结果并重 parse，条目交错分支（entries 非空）保持原行为。
 - 验证：`zero-engine --lib mixin` 10 项通过；`cargo fmt --all -- --check` 通过；`ZW_JS_WORKER_CENSUS` 同页大帧 `style_ms` 约从 77–84ms 降到 72–83ms（约 3–4ms/帧）；fresh profile bilibili 3 次 `loadMs` 6151 / 6057 / 7122 ms（中位 6151ms，前轮 6434ms，波动带内偏正向）。
+
+## 追加：行内布局复用容器 font 度量与预解析字体列表
+
+- 临时探针（`ZW_IL_DIAG`/`ZW_MI_DIAG`，已还原）显示 bilibili 大帧 `measure1_ms ~41ms` 主要耗在约 1,100 个行内 span 的 IFC layout：每元素 setup ~16us（逐次 `font_id_for_style` 逐族解析、`resolve_font_metrics_with_provider`）、collect ~27us（每个文本 run 再次解析同 style 度量、重复 `ordered_font_ids_for_style` 逐族字体解析并分配 Vec、TextTransform None 仍分配克隆串）。
+- `inline/mod.rs` 的 `layout()` 不再无条件求 `container_font_id`（仅 line-clamp 生效臂求值）；新增 `container_metrics_captured` 标记，直接 `collect_inline_items` 单元调用不复用默认容器度量。
+- `inline/collect_items.rs`：直接文本子无自身样式时复用容器已解析的 `font_size`/strut `line_height`/`Ahem` 判定；`run_ws` 复用已取 `parent_id`；`TextTransformValue::None | MathAuto` 直接转移文本所有权免克隆；新增 `vertical_metric_font_ids`，优先用布局 pass 预解析的 `font_ids_overrides`（含多 face 有序列表），缺省才回退逐族解析。
+- 验证：`zero-layout-engine --lib r5404_first_line_lh` 3 项、`r5453` 3 项、`glyph` 3 项、`fallback` 39 项、`content_height` 10 项通过；`cargo fmt --all -- --check` 通过。clean HEAD 复现 `r5514_plain_span_block_pct_unchanged` 失败为既有基线。`ZEROWEB_LAYOUT_PROBE` 大帧（els 1275–1276）平均 `measure1_ms 41.18→10.36ms`、`compute1_ms 43.18→12.29ms`；fresh profile bilibili 3 次 `loadMs` 6006 / 6052 / 5887 ms（中位 6006ms，前轮 6151ms）。

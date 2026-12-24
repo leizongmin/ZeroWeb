@@ -410,7 +410,7 @@ impl InlineFormattingContext {
                         // 父级继承（原行为不变）。
                         let run_ws = styles
                             .get(&child_id)
-                            .or_else(|| doc.parent_node(child_id).and_then(|pid| styles.get(&pid)))
+                            .or_else(|| parent_id.and_then(|pid| styles.get(&pid)))
                             .map(Self::run_white_space)
                             .or_else(|| {
                                 // R3778：paint Path B（空 styles）——layout 期存储的 run 级
@@ -473,9 +473,17 @@ impl InlineFormattingContext {
                             // CSS Pseudo 4: generated-content text uses the computed style
                             // of its pseudo element. Normal DOM text nodes still inherit by
                             // looking at their parent element.
-                            let parent_id = doc.parent_node(child_id);
                             let style = styles.get(&child_id).or_else(|| parent_id.and_then(|pid| styles.get(&pid)));
-                            let (font_size, mut line_height) = if style.is_some() {
+                            // 直接文本子继承 IFC 容器样式：容器 setup 已解析同源
+                            // font_size/strut line-height/Ahem 判定，免对同一 ComputedStyle
+                            // 重复调用 resolve_font_metrics_with_provider 与字体族扫描。
+                            let inherited_container_style = self.container_metrics_captured
+                                && parent_id == Some(container)
+                                && styles.get(&child_id).is_none()
+                                && style.is_some();
+                            let (font_size, mut line_height) = if inherited_container_style {
+                                (self.container_font_size, self.container_strut_line_height)
+                            } else if style.is_some() {
                                 // U1b：layout IFC（有真实 styles）首消费 font_metric_provider，
                                 // 使 line-height:normal 用 per-font 真实度量。provider 缺省
                                 // （生产默认 None）时逐字节等价于 resolve_font_metrics。
@@ -577,15 +585,22 @@ impl InlineFormattingContext {
                                     .and_then(|pid| self.text_transform_overrides.get(&pid).copied())
                                     .unwrap_or(TextTransformValue::None)
                             });
-                            let text = text_transform.apply(&text);
-                            let is_ahem_font = style
-                                .map(|s| s.font_family.iter().any(|f| f.trim_matches('"').eq_ignore_ascii_case("Ahem")))
-                                .unwrap_or_else(|| {
-                                    // paint IFC（空 styles）：使用覆盖映射检测 Ahem 字体
-                                    parent_id
-                                        .and_then(|pid| self.is_ahem_overrides.get(&pid).copied())
-                                        .unwrap_or(false)
-                                });
+                            let text = match text_transform {
+                                TextTransformValue::None | TextTransformValue::MathAuto => text,
+                                other => other.apply(&text),
+                            };
+                            let is_ahem_font = if inherited_container_style {
+                                self.container_strut_is_ahem
+                            } else {
+                                style
+                                    .map(|s| s.font_family.iter().any(|f| f.trim_matches('"').eq_ignore_ascii_case("Ahem")))
+                                    .unwrap_or_else(|| {
+                                        // paint IFC（空 styles）：使用覆盖映射检测 Ahem 字体
+                                        parent_id
+                                            .and_then(|pid| self.is_ahem_overrides.get(&pid).copied())
+                                            .unwrap_or(false)
+                                    })
+                            };
                             // R4374：回退链垂直度量（glyph_ascent/glyph_descent）——layout 趟按
                             // line-height 语义归一为最终行盒贡献；paint Path B（styles 空）经
                             // glyph_verticals_overrides 复用 layout 趟结果（不用再判 normal）。
@@ -600,10 +615,7 @@ impl InlineFormattingContext {
                             // R4378：垂直度量按有序 CSS face 列表解析（多 @font-face +
                             // unicode-range 页面按 font-family 序落 face；Path B 经
                             // font_ids_overrides 复用 layout 序）。
-                            let run_font_ids = self
-                                .ordered_font_ids_for_style(style)
-                                .or_else(|| self.font_ids_overrides.get(&child_id).cloned())
-                                .unwrap_or_else(|| run_font_id.into_iter().collect());
+                            let run_font_ids = self.vertical_metric_font_ids(style, child_id, run_font_id);
                             let (glyph_ascent, glyph_descent) = match self.glyph_verticals_overrides.get(&child_id)
                             {
                                 Some(&(ga, gd)) => (ga, gd),
@@ -1997,10 +2009,7 @@ is_isolated_bidi: style.is_some_and(|s| {
                 // （ZRG 修复 A 语义），旧 shaping 风险不适用。
                 false,
             );
-            let run_font_ids = self
-                .ordered_font_ids_for_style(style)
-                .or_else(|| self.font_ids_overrides.get(&child_id).cloned())
-                .unwrap_or_else(|| run_font_id.into_iter().collect());
+            let run_font_ids = self.vertical_metric_font_ids(style, child_id, run_font_id);
             let (glyph_ascent, glyph_descent) = match self.glyph_verticals_overrides.get(&child_id) {
                 Some(&(ga, gd)) => (ga, gd),
                 None => Self::run_glyph_verticals(
@@ -2284,10 +2293,7 @@ is_isolated_bidi: style.is_some_and(|s| {
             // Path B 经 overrides 复用；门禁关闭或未注册回调时恒 0）。
             let flat_font_id =
                 self.shaping_font_id_for_style(Some(elem_id), style, is_ahem_font, letter_spacing, word_spacing, false);
-            let flat_font_ids = self
-                .ordered_font_ids_for_style(style)
-                .or_else(|| self.font_ids_overrides.get(&elem_id).cloned())
-                .unwrap_or_else(|| flat_font_id.into_iter().collect());
+            let flat_font_ids = self.vertical_metric_font_ids(style, elem_id, flat_font_id);
             let (glyph_ascent, glyph_descent) = match self.glyph_verticals_overrides.get(&elem_id) {
                 Some(&(ga, gd)) => (ga, gd),
                 None => Self::run_glyph_verticals(
@@ -2361,10 +2367,7 @@ is_isolated_bidi: style.is_some_and(|s| {
                 word_spacing,
                 false,
             );
-            let flat_font_ids = self
-                .ordered_font_ids_for_style(style)
-                .or_else(|| self.font_ids_overrides.get(&elem_id).cloned())
-                .unwrap_or_else(|| flat_font_id.into_iter().collect());
+            let flat_font_ids = self.vertical_metric_font_ids(style, elem_id, flat_font_id);
             let (glyph_ascent, glyph_descent) = match self.glyph_verticals_overrides.get(&elem_id) {
                 Some(&(ga, gd)) => (ga, gd),
                 None => Self::run_glyph_verticals(
@@ -3010,6 +3013,22 @@ is_isolated_bidi: style.is_some_and(|s| {
             return (0.0, 0.0);
         };
         crate::inline::font_metrics::glyph_verticals_contribution(ga, gd, line_height, line_height_is_normal)
+    }
+
+    /// run 垂直度量的有序 font id 列表：优先复用布局 pass 预解析覆盖
+    /// （`font_ids_overrides` 由同一 CSS font-family 序解析，含多 face 列表），
+    /// 缺省回落逐族 style 解析；仍无则单主 font_id。
+    fn vertical_metric_font_ids(
+        &self,
+        style: Option<&ComputedStyle>,
+        node_id: NodeId,
+        run_font_id: Option<u32>,
+    ) -> Vec<u32> {
+        self.font_ids_overrides
+            .get(&node_id)
+            .cloned()
+            .or_else(|| self.ordered_font_ids_for_style(style))
+            .unwrap_or_else(|| run_font_id.into_iter().collect())
     }
 
     /// R4378：run 的**有序 CSS face 列表**——元素 `font-family` 逐族 weight-aware 解析

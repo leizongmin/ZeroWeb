@@ -350,6 +350,12 @@ pub struct InlineFormattingContext {
     /// `layout()` 有容器 styles 且解析行高恰为 0 时置位，把两义分开：Path B 恒
     /// false = 旧行为，布局/绘制两侧口径一致。
     pub container_strut_lh_zero: bool,
+    /// `layout()` 是否已用容器 styles 捕获 `container_font_size` /
+    /// `container_strut_line_height` / `container_strut_is_ahem`。
+    ///
+    /// 直接调用 `collect_inline_items`（未走 `layout()` setup）时保持 false，
+    /// 文本 run 不得复用默认/陈旧容器度量。
+    pub container_metrics_captured: bool,
     /// R5492（CSS2 §9.4.2 零高行盒）：行内流「非零水平 mpb 行内部分」信号——普通块
     /// auto 高零行盒 strut/0 二分的判别载荷。§9.4.2：行盒含非零 mpb 行内部分则非
     /// 零高，容器 strut（§10.8.1，R5298 捕获）计入块高；全零 mpb 且无文本 ＝零高
@@ -595,6 +601,7 @@ impl InlineFormattingContext {
             container_font_size: DEFAULT_FONT_SIZE,
             container_strut_line_height: 0.0,
             container_strut_is_ahem: false,
+            container_metrics_captured: false,
             container_font_id: None,
             clamp_ellipsis_advance: None,
             container_strut_lh_zero: false,
@@ -1444,7 +1451,9 @@ impl InlineFormattingContext {
         self.container_strut_line_height = 0.0;
         self.container_strut_lh_zero = false;
         self.container_font_id = None;
+        self.container_metrics_captured = false;
         if let Some(style) = styles.get(&container) {
+            self.container_metrics_captured = true;
             self.container_font_size = resolve_inline_font_size_px(style);
             // R5298（CSS2 §10.8.1 strut）：捕获容器自身 used line-height + 字体 Ahem
             // 判定——strut 参与每一行盒，不再随行内 run 的 line-height max 近似。
@@ -1461,9 +1470,9 @@ impl InlineFormattingContext {
                 .font_family
                 .iter()
                 .any(|f| f.trim_matches('"').eq_ignore_ascii_case("Ahem"));
-            // R5453：容器 face id 同点捕获（weight-aware，同 `font_id_for_style`
-            // 语义）——clamp realign ellipsis advance 度量源，见字段文档。
-            self.container_font_id = self.font_id_for_style(Some(style));
+            // R5453：容器 face id 仅在 line-clamp 实际生效时求值（下方 clamp 臂），
+            // 普通容器免逐块 font-family 逐族解析。
+            self.container_font_id = None;
             // k38363：容器级 line-break 档位注入（strict/normal 驱动 CJK 子分词
             // 禁断粘合；Auto/loose 无禁断）。styles 空的 Path B 重建回落 Auto。
             self.line_break = style.line_break.clone();
@@ -1546,6 +1555,8 @@ impl InlineFormattingContext {
                 // R3784：镜像 cap 到字段（remeasure 的 clamp 点后 float 隐藏判据读
                 // `line_clamp` 作 cap；旧行为只置 clamped 不记 cap 值）。
                 self.line_clamp = Some(n);
+                // R5453：clamp realign ellipsis advance 的容器 face id 延迟到此求值。
+                self.container_font_id = self.font_id_for_style(Some(style));
                 self.apply_line_clamp_cap(n);
                 // R5342（css-overflow-4 §block-ellipsis）：ellipsis 插入自行末逐
                 // min-content 单元置换内容；**整行内容被置换**的行盒视为仅含 strut
