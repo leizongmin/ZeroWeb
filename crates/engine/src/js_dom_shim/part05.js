@@ -8594,6 +8594,16 @@
           if (_faDoc && _faDoc._zwURL) {
             readerU = String(_faDoc._zwURL);
             readerDoc = _faDoc;
+          } else if (_faDoc) {
+            // 刀xo-orgreader（wptfyi-network inheritance 跨源案）：ownerDocument
+            // 在场但无 _zwURL 槽＝顶页 doc（帧宿主 doc 必有印）——读者＝顶页语
+            // 境，回落当前装载地址（readerU 缺省臂同源机制）直接收口；**不落
+            // __zwParentWin 臂**——发起方≠访问者：history back 由帧页发起时
+            // parentWin=帧页 win（rptag2 章），顶层帧 poll 语境读者被误判成
+            // 跨源帧页＝GATE 假阳性 throw（跨源 about:blank 案第二 step_wait
+            // 根因；GATE 埋点实锤 fk=https://wpt.test rk=http://alt.wpt.test）。
+            readerU = _zwCurrentHref();
+            readerDoc = _faDoc;
           }
         }
         if (readerU == null) {
