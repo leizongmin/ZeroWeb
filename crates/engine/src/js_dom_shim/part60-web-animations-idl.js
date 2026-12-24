@@ -242,6 +242,21 @@
     if (typeof eff._timing._animation === 'object' && eff._timing._animation && typeof eff._timing._animation._zwTimingRefresh === 'function') {
       try { eff._timing._animation._zwTimingRefresh(); } catch (_eOprR) {}
     }
+    // 进度制时间线（scroll/view）：currentTime 与 effect endTime 均为百分比，
+    // overallProgress = currentTime / endTime（web-animations-2 §the-overall-progress-of-an-animation）。
+    if (this._zwScrollEnabled && typeof globalThis.__zwScrollAnimIsTimeline === 'function'
+        && globalThis.__zwScrollAnimIsTimeline(this._timeline)) {
+      var ctN = (ct && typeof ct === 'object' && typeof ct.value === 'number') ? ct.value : Number(ct);
+      var endN = 0;
+      try {
+        var pTiming = eff.getComputedTiming();
+        var et = pTiming && pTiming.endTime;
+        endN = (et && typeof et === 'object' && typeof et.value === 'number') ? et.value : Number(et);
+      } catch (_eOpT) { endN = 0; }
+      if (!isFinite(endN)) return 0;
+      if (endN === 0) return ctN < 0 ? 0 : 1;
+      return Math.min(1, Math.max(0, ctN / endN));
+    }
     var timing = eff._timing;
     var duration = (timing.duration === 'auto' || timing.duration === undefined || timing.duration === null) ? 0 : Number(timing.duration);
     var iterations = timing.iterations;

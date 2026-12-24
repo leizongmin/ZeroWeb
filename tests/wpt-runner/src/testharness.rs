@@ -5090,6 +5090,7 @@ fn run_timing_subdirs(
     subdirs: &[&str],
     filter: Option<&str>,
     case_skipped: fn(&str, &str) -> bool,
+    inject_scroll_channel: bool,
 ) -> Vec<(String, Vec<HarnessSubtestResult>)> {
     let harness_source = match read_corpus_to_string(wpt_root.join("resources/testharness.js")) {
         Ok(source) => source,
@@ -5134,11 +5135,23 @@ fn run_timing_subdirs(
             if !run_primary && !run_worker {
                 continue;
             }
-            let Ok(source) = read_corpus_to_string(&path) else {
+            let Ok(mut source) = read_corpus_to_string(&path) else {
                 continue;
             };
             if !is_idl_window_js && case_skipped(&relative, &source) {
                 continue;
+            }
+            if inject_scroll_channel
+                && (source.contains("scroll-timelines/testcommon.js")
+                    || source.contains("ScrollTimeline")
+                    || source.contains("ViewTimeline"))
+            {
+                let prelude = "<script>globalThis.__zwScrollAnimChannel=true;</script>\n";
+                source = if let Some(pos) = source.find("<script") {
+                    format!("{}{}{}", &source[..pos], prelude, &source[pos..])
+                } else {
+                    format!("{prelude}{source}")
+                };
             }
             if run_primary {
                 let results = if is_any_js || is_idl_window_js {
@@ -5294,7 +5307,7 @@ fn web_animations_case_skipped(relative: &str, source: &str) -> bool {
 /// Run the pinned upstream hr-time window subset
 /// （timing-animation-compat goal M1 / DC-1）。filter 按路径子串过滤。
 pub fn run_hr_time_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
-    run_timing_subdirs(wpt_root, HR_TIME_SUBDIRS, filter, hr_time_case_skipped)
+    run_timing_subdirs(wpt_root, HR_TIME_SUBDIRS, filter, hr_time_case_skipped, false)
 }
 
 /// Run the pinned upstream performance-timeline window subset
@@ -5308,19 +5321,26 @@ pub fn run_performance_timeline_cases(
         PERFORMANCE_TIMELINE_SUBDIRS,
         filter,
         performance_timeline_case_skipped,
+        false,
     )
 }
 
 /// Run the pinned upstream user-timing window subset
 /// （timing-animation-compat goal M1 / DC-1）。filter 按路径子串过滤。
 pub fn run_user_timing_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
-    run_timing_subdirs(wpt_root, USER_TIMING_SUBDIRS, filter, user_timing_case_skipped)
+    run_timing_subdirs(wpt_root, USER_TIMING_SUBDIRS, filter, user_timing_case_skipped, false)
 }
 
 /// Run the pinned upstream web-animations window subset
 /// （timing-animation-compat goal M1 / DC-1）。filter 按路径子串过滤。
 pub fn run_web_animations_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<HarnessSubtestResult>)> {
-    run_timing_subdirs(wpt_root, WEB_ANIMATIONS_SUBDIRS, filter, web_animations_case_skipped)
+    run_timing_subdirs(
+        wpt_root,
+        WEB_ANIMATIONS_SUBDIRS,
+        filter,
+        web_animations_case_skipped,
+        true,
+    )
 }
 
 // ── performance-api-compat goal（docs/goal/archive/performance-api-compat.md M1 / DC-1）：
