@@ -28,6 +28,7 @@ pub(crate) fn env_lock() -> std::sync::MutexGuard<'static, ()> {
 // s174（html-semantics-compat M2）：静态外链 CSS entries 化——级联文档序钉测。
 mod external_css_cascade_order;
 mod final_coverage;
+mod iframe_dynamic_height;
 mod indexed_db_owner;
 mod integration;
 // security-hardening M3：Mixed Content 分级阻止 + HSTS 响应注册（kill-switch 面）。

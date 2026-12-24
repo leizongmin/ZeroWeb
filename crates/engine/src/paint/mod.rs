@@ -5,6 +5,7 @@ mod clip;
 mod color;
 mod gradient;
 mod helpers;
+mod iframe_document;
 pub(crate) mod painter;
 pub(crate) mod svg_cross_filter_refs;
 pub(crate) mod svg_displacement_scale;
@@ -20,6 +21,10 @@ pub(crate) mod transform;
 // Re-export all public items so `pub use paint::*` in lib.rs works unchanged.
 pub use color::*;
 pub use helpers::*;
+pub use iframe_document::{
+    IframePaintDocument, clear_iframe_paint_documents, iframe_paint_collect_script, iframe_paint_documents_fingerprint,
+    set_iframe_paint_documents_json,
+};
 pub use painter::*;
 
 #[cfg(test)]

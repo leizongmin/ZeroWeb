@@ -34598,6 +34598,160 @@
     } catch (_eK174org) {}
   })();
 
+  // iframe 子文档没有可用的 documentElement.outerHTML。绘制前用与 scrollHeight
+  // 相同的 _zwMOuterHtml 序列化 live 子文档。父页跨源读不到 contentDocument，
+  // 绘制仍要子文档像素，所以仅宿主收集期间走内部 cache。
+  // 动态插入的评论 iframe 在本页上 querySelectorAll('iframe') 会漏掉，文档序改走
+  // getElementsByTagName，并带上 id/src 供绘制侧对齐。
+  // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element
+  // https://html.spec.whatwg.org/multipage/browsers.html#integration-with-the-javascript-agent-formalism
+  function _zwFrameAttr(frame, name) {
+    try {
+      if (frame && frame.getAttribute) return String(frame.getAttribute(name) || '');
+    } catch (_eAttr) {}
+    return '';
+  }
+  function _zwCacheEntryForFrame(frame) {
+    if (!frame) return null;
+    try {
+      var key = frame._zwKey;
+      if (key && _iframeDocCache[key]) return _iframeDocCache[key];
+    } catch (_eKey) {}
+    try {
+      var keys = Object.keys(_iframeDocCache);
+      var id = _zwFrameAttr(frame, 'id');
+      for (var i = 0; i < keys.length; i++) {
+        var entry = _iframeDocCache[keys[i]];
+        if (!entry) continue;
+        if (entry._zwFrameEl === frame) return entry;
+        if (id && entry._zwFrameEl && _zwFrameAttr(entry._zwFrameEl, 'id') === id) return entry;
+      }
+    } catch (_eScan) {}
+    return null;
+  }
+  function _zwPaintDocOfFrame(frame) {
+    if (!frame) return null;
+    // 跨源 iframe 的 contentDocument 对父页应为 null；即便 getter 给出初始壳文档，
+    // 绘制也要 cache 里脚本跑完的活跃文档。
+    var entry = _zwCacheEntryForFrame(frame);
+    if (entry && (entry.servedDoc || entry.doc)) return entry.servedDoc || entry.doc;
+    try { return frame.contentDocument; } catch (_eCd) { return null; }
+  }
+  // `_zwMOuterHtml` 对 iframe 轻量视图只反射 id/class，body 的 style 等属性会丢。
+  // 绘制收集走 getAttributeNames，保留内联样式和其余属性。
+  // https://html.spec.whatwg.org/multipage/parsing.html#serialising-html-fragments
+  function _zwPaintEscText(value) {
+    return String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function _zwPaintEscAttr(value) {
+    return String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  }
+  function _zwPaintAttrNames(el) {
+    var names = [];
+    try {
+      if (el && typeof el.getAttributeNames === 'function') names = el.getAttributeNames() || [];
+    } catch (_eNames) { names = []; }
+    if (names && names.length) return names;
+    try {
+      var attrs = el && el.attributes;
+      if (attrs && attrs.length) {
+        for (var i = 0; i < attrs.length; i++) {
+          if (attrs[i] && attrs[i].name) names.push(String(attrs[i].name));
+        }
+      }
+    } catch (_eAttrs) {}
+    if (!names.length && el && typeof el.getAttribute === 'function') {
+      var fallback = ['id', 'class', 'style', 'href', 'src', 'rel', 'type', 'name'];
+      for (var j = 0; j < fallback.length; j++) {
+        try {
+          if (el.getAttribute(fallback[j]) != null) names.push(fallback[j]);
+        } catch (_eFb) {}
+      }
+    }
+    return names;
+  }
+  function _zwSerializePaintNode(node, depth, rawText) {
+    if (!node || depth > 64) return '';
+    if (node.nodeType === 3 || node.nodeType === 4) {
+      var text = node.nodeValue != null ? node.nodeValue : node.data;
+      return rawText ? String(text == null ? '' : text) : _zwPaintEscText(text);
+    }
+    if (node.nodeType === 8) return '<!--' + String(node.nodeValue == null ? '' : node.nodeValue) + '-->';
+    if (node.nodeType === 9) {
+      var root = null;
+      try { root = node.documentElement; } catch (_eRoot) { root = null; }
+      if (!root) return '';
+      var html = '<html' + _zwPaintAttrString(root) + '>';
+      try { if (node.head) html += _zwSerializePaintNode(node.head, depth + 1, false); } catch (_eHead) {}
+      try { if (node.body) html += _zwSerializePaintNode(node.body, depth + 1, false); } catch (_eBody) {}
+      return html + '</html>';
+    }
+    if (node.nodeType !== 1) return '';
+    var tag = String(node.nodeName || '').toLowerCase();
+    if (!tag) return '';
+    var open = '<' + tag + _zwPaintAttrString(node) + '>';
+    if (typeof _ZW_VOID_TAGS !== 'undefined' && _ZW_VOID_TAGS[tag]) return open;
+    var inner = '';
+    var kids = null;
+    try { kids = node.childNodes; } catch (_eKids) { kids = null; }
+    var childRaw = tag === 'script' || tag === 'style' || tag === 'xmp' || tag === 'iframe' || tag === 'noembed' || tag === 'noframes' || tag === 'plaintext';
+    if (kids) {
+      for (var k = 0; k < kids.length; k++) inner += _zwSerializePaintNode(kids[k], depth + 1, childRaw);
+    }
+    return open + inner + '</' + tag + '>';
+  }
+  function _zwPaintAttrString(el) {
+    var names = _zwPaintAttrNames(el);
+    var out = '';
+    for (var i = 0; i < names.length; i++) {
+      var name = names[i];
+      if (!name) continue;
+      var value = '';
+      try { value = el.getAttribute(name); } catch (_eVal) { value = ''; }
+      out += ' ' + name + '="' + _zwPaintEscAttr(value) + '"';
+    }
+    return out;
+  }
+  function _zwHtmlOfPaintDoc(doc) {
+    if (!doc) return '';
+    try {
+      var html = _zwSerializePaintNode(doc, 0, false);
+      if (html) return html;
+    } catch (_ePaintHtml) {}
+    if (typeof _zwMOuterHtml !== 'function') return '';
+    try { return String(_zwMOuterHtml(doc) || ''); } catch (_eHtml) { return ''; }
+  }
+  globalThis.__zwSerializeIframePaintDoc = _zwHtmlOfPaintDoc;
+  function _zwBaseOfPaintDoc(doc, frame) {
+    try { if (doc && doc._zwURL) return String(doc._zwURL); } catch (_eBase) {}
+    var src = _zwFrameAttr(frame, 'src');
+    if (src) return src;
+    try { if (frame && frame.src) return String(frame.src); } catch (_eSrc) {}
+    return '';
+  }
+  function _zwWalkIframePaintDocs(doc, depth) {
+    if (!doc || depth > 3) return [];
+    var frames;
+    try { frames = doc.getElementsByTagName('iframe'); } catch (_eQ) { return []; }
+    var out = [];
+    for (var i = 0; i < frames.length; i++) {
+      var frame = frames[i];
+      var child = _zwPaintDocOfFrame(frame);
+      out.push({
+        id: _zwFrameAttr(frame, 'id'),
+        src: _zwBaseOfPaintDoc(child, frame),
+        html: _zwHtmlOfPaintDoc(child),
+        base: _zwBaseOfPaintDoc(child, frame),
+        children: _zwWalkIframePaintDocs(child, depth + 1)
+      });
+    }
+    return out;
+  }
+  globalThis.__zwCollectIframePaintDocs = function () {
+    if (globalThis.__zwIframePaintCollectArm !== 1) return '[]';
+    try { return JSON.stringify(_zwWalkIframePaintDocs(document, 0)); } catch (_eWalk) { return '[]'; }
+  };
+
 })();
 
 // ── R34xx：DOM 文本几何注册表（selection-rects / index-from-offset 的 DOM 对照侧）──

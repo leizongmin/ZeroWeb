@@ -87,8 +87,8 @@ pub struct HandleRegistryCounters {
     pub reregister_dead_target: u64,
     /// 补注册 selector 非唯一命中（editing-compat 守卫）——lenient skip。
     pub reregister_non_unique: u64,
-    /// 补注册前置守卫跳过（selector_handle_map 无该键——drain 路径该表恒空，
-    /// ledger 项天然走不到 rebind）——lenient skip。
+    /// 补注册前置守卫跳过（selector_handle_map 无该键时 ledger 项走不到
+    /// rebind）——lenient skip。
     pub reregister_guard_skip: u64,
 }
 
@@ -1212,8 +1212,45 @@ impl WebView {
         }
     }
 
+    /// 脚本执行后收集 iframe live 文档，供绘制嵌套内容。
+    ///
+    /// 父 HTML 序列化不含 `contentDocument`。收集失败或子文档尚未物化时保留已有表。
+    fn refresh_iframe_paint_documents(&mut self) {
+        let script = zero_engine::iframe_paint_collect_script();
+        let json = if let Some(ext) = self.external_script.as_ref() {
+            ext(script).ok()
+        } else if let Some(sandbox) = self.js_sandbox.as_mut() {
+            sandbox.execute(script).ok().map(|result| result.value)
+        } else {
+            None
+        };
+        if let Some(json) = json {
+            zero_engine::set_iframe_paint_documents_json(&json);
+        }
+    }
+
+    /// iframe 导航在父 DOM 不变时落定后，收集子文档并重绘。
+    ///
+    /// 父 HTML 不含 `contentDocument`。若只在父 mutation 时收集，静态 `src` iframe
+    /// 或 Disqus 这类后插入帧会停在空白盒。指纹未变时不重绘。
+    /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element
+    pub fn repaint_if_iframe_paint_documents_changed(&mut self) -> bool {
+        if self.cached_html.is_empty() {
+            return false;
+        }
+        let before = zero_engine::iframe_paint_documents_fingerprint();
+        self.refresh_iframe_paint_documents();
+        let after = zero_engine::iframe_paint_documents_fingerprint();
+        if before == after {
+            return false;
+        }
+        self.repaint_after_runtime_image_sync();
+        true
+    }
+
     /// resize / render 前把文档 URL 与图片固有尺寸同步回 pipeline。
     fn sync_pipeline_page_state(&mut self) {
+        self.refresh_iframe_paint_documents();
         self.pipeline.set_document_url(self.current_url.as_deref());
         self.pipeline.set_referrer(self.referrer.as_deref());
         if !self.cached_image_sizes.is_empty() {
@@ -1788,8 +1825,19 @@ impl WebView {
                 }
             }
         }
+        // 生产 renderer 的脚本变更走 mutation 重绘。画之前收集 live iframe 文档。
+        if !self.script_batch_active {
+            self.refresh_iframe_paint_documents();
+        }
+        // renderer drain 路径的 `selector_handle_map` 原先不参与 apply。文档换代后
+        // NodeId handle 失效，Disqus 后续 `style.height` 会被跳过，评论 iframe 停在 0。
+        // 把 ledger / 批量账里的 handle→selector 交给 persistent 翻译。
+        // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element
+        let forward = self.persistent_handle_forward();
         let (result, html_snapshot, handle_selectors) =
-            self.pipeline.render_with_dom_mutations(mutations, &self.cached_css)?;
+            self.pipeline
+                .render_with_dom_mutations_persistent(mutations, &self.cached_css, Some(&forward))?;
+        self.merge_handle_selectors(&handle_selectors);
         // slice33：apply 成功即履行 R100 失效契约（见 evict_removed_identities 文档）。
         self.evict_removed_identities(mutations, &handle_selectors);
         // R1794：只有内容 DOM 改变才刷新图片子资源。文本控件当前值由 retained 状态持有，
@@ -1878,6 +1926,8 @@ impl WebView {
         }
         self.script_batch_dirty = false;
         let html = self.cached_html.clone();
+        // 批量边界才真正重绘。iframe 可能在本批脚本里才插入或完成导航。
+        self.refresh_iframe_paint_documents();
         // T71（G1 Gap A 根修）：换代前在册快照——`render_html` 全量重建（slotmap
         // 换代，R100）清 `persistent_handle_nodes`，快照用于补注册后判定「换代导致
         // 注册表掉项」的实际掉项集（T69 §6.3 可观测性判定基础）。
@@ -3318,6 +3368,7 @@ impl WebView {
         self.current_url = Some(page_url.to_string());
         self.set_page_url_wire(page_url);
         self.set_loading(true);
+        zero_engine::clear_iframe_paint_documents();
         self.pipeline.set_document_url(Some(page_url));
         // slice37（mm-regression 根修）：文档换代清 handle→NodeId 持久表——预算渲染
         // 路径（AsyncPageLoad → advance_budgeted_render）不经过 render_html 的 slotmap
@@ -3442,6 +3493,15 @@ impl WebView {
     /// 返回当前文档中文本表单控件的 live value 覆盖表。
     pub fn form_control_value_overrides(&self) -> HashMap<String, String> {
         self.pipeline.form_control_value_overrides()
+    }
+
+    /// 测试用：按当前 HTML 重解析文档，故意不重锚 handle。
+    ///
+    /// 生产换代会清掉 NodeId handle。页面脚本仍可能拿着旧 `__n{n}` 写样式。
+    #[cfg(test)]
+    pub(crate) fn reparse_html_dropping_handles_for_test(&mut self, css: &str) {
+        let snapshot = self.cached_html.clone();
+        self.pipeline.render_html(&snapshot, css);
     }
 
     /// 同步宿主持有的页面焦点 selector，供原生控件状态外观使用。
@@ -3805,6 +3865,9 @@ impl WebView {
             };
             // R344：失败不再静默——单条坏 mutation（如跨重建失配的 handle）中止整批
             // apply 会让后续 Create/Append 全部丢失（元素凭空消失），warn 留痕供归因。
+            if !self.script_batch_active {
+                self.refresh_iframe_paint_documents();
+            }
             match self
                 .pipeline
                 .render_with_dom_mutations_persistent(subset, &self.cached_css, Some(&forward))
@@ -4377,6 +4440,8 @@ impl WebView {
         if self.apply_runtime_image_syncs() > 0 {
             self.repaint_after_runtime_image_sync();
         }
+        // iframe 导航完成通常不改父 HTML。子文档落定后须再收集并重绘。
+        let _ = self.repaint_if_iframe_paint_documents_changed();
     }
 
     fn drain_next_async_callback_if_pending(&mut self, timeout: std::time::Duration) {
@@ -4481,6 +4546,7 @@ impl WebView {
         if live_html == self.cached_html {
             return;
         }
+        self.refresh_iframe_paint_documents();
         if let Some(result) = self.pipeline.repaint_cached_viewport(&self.cached_css) {
             // repaint 只读不改 Document，live_html（repaint 前序列化）仍等于当前 DOM。
             self.cached_html = live_html;
@@ -8443,6 +8509,9 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
             }
             forward
         };
+        if !self.script_batch_active {
+            self.refresh_iframe_paint_documents();
+        }
         let applied = match self
             .pipeline
             .render_with_dom_mutations_persistent(&tail, &self.cached_css, Some(&forward))
@@ -8491,11 +8560,33 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
         Ok(())
     }
 
+    /// 汇总当前仍可用于 handle 回落的 selector。
+    ///
+    /// renderer 的 `apply_dom_mutations_and_render` 也走这张表：换代后 NodeId
+    /// 失效时，`SetStyleOnHandle` 仍能按唯一 selector 落到原 iframe。
+    fn persistent_handle_forward(&self) -> std::collections::HashMap<String, String> {
+        let mut forward = self.handle_selector_ledger.clone();
+        {
+            let sel_map = self.selector_handle_map.lock().unwrap_or_else(|e| e.into_inner());
+            for (selector, handle) in sel_map.iter() {
+                forward.insert(handle.clone(), selector.clone());
+            }
+        }
+        for (handle, selector) in &self.batch_handle_selectors {
+            forward.insert(handle.clone(), selector.clone());
+        }
+        for (handle, selector) in zero_engine::js_dom_bridge::adopt_forward_pairs() {
+            forward.entry(handle).or_insert(selector);
+        }
+        forward
+    }
+
     /// js-dom M3 R100：把 apply 返回的 handle→selector 映射 merge 进持久反查表
     /// （`selector_handle_map`，倒置）并发布正置表到 engine thread-local
     /// （`publish_forward_handle_map`——host 回调如 `__zw_get_tag_handle` 的跨
-    /// execute 回落查询源）。apply 底座两路径（`apply_mutations_subset`——flush
-    /// 与 `execute_script_with_dom` 共用；`apply_pending_shared_mutations`——
+    /// execute 回落查询源）。apply 底座三路径（`apply_dom_mutations_and_render`
+    /// 的 renderer drain、`apply_mutations_subset`——flush 与
+    /// `execute_script_with_dom` 共用；`apply_pending_shared_mutations`——
     /// pending 共享变更臂）统一走此 helper，保证任一路径建立的 handle 后续
     /// 可锚定。R145：正置镜像（`handle_selector_forward`）同批 merge——
     /// `__zw_selector_for_handle` 回调的读取源。刀k409：出版 forward 与 `fwd`
