@@ -1083,11 +1083,17 @@ impl StyleSystem {
         let base_safe = shared_clean
             && stylesheet_cache_safe(stylesheets)
             && shadow_scopes.iter().all(|s| stylesheet_cache_safe(&s.sheets));
-        // S11 键域放宽（perf-mem bilibili 装载轮）：Base 不安全但属性选择器放宽域
-        // 安全时启用 WithAttrs 键（键携引用属性值闭合属性选择器/内联/presentational
-        // 依赖）。kill-switch `ZW_STYLE_KEY_ATTR=0` 回退两态。
-        let style_key_mode = resolve_style_key_mode(base_safe, stylesheets, &shadow_scopes);
-        let style_key_attr_names = if style_key_mode == StyleKeyCacheMode::WithAttrs {
+        // S11 键域放宽（perf-mem bilibili 装载轮）：Base 不安全时按属性/var 放宽
+        // 谓词选 WithAttrs/WithVars 键。WithVars 额外门 = 注册表双空（CSS @property
+        // + JS registerProperty 镜像——注册属性引入键外初始值/继承语义）。
+        // kill-switch `ZW_STYLE_KEY_ATTR=0` 回退两态。
+        let var_eligible =
+            shared_clean && self.registered_properties.is_empty() && js_registered_properties_snapshot().is_empty();
+        let style_key_mode = resolve_style_key_mode(base_safe, var_eligible, stylesheets, &shadow_scopes);
+        let style_key_attr_names = if matches!(
+            style_key_mode,
+            StyleKeyCacheMode::WithAttrs | StyleKeyCacheMode::WithVars
+        ) {
             Some(style_key_attr_names(stylesheets))
         } else {
             None
@@ -1566,9 +1572,15 @@ impl StyleSystem {
         let random_active = stylesheets.iter().any(|s| stylesheet_has_random(&s.rules));
         let shared_clean = !tree_counting_active && !random_active;
         let cache_safe = shared_clean && stylesheet_cache_safe(stylesheets);
-        // S11 键域放宽：增量路径无 scope_fn_tables（调用方清空），shared_clean 即全门。
-        let style_key_mode = resolve_style_key_mode(cache_safe, stylesheets, &[]);
-        let style_key_attr_names = if style_key_mode == StyleKeyCacheMode::WithAttrs {
+        // S11 键域放宽：增量路径无 scope_fn_tables（调用方清空），shared_clean 即全门；
+        // WithVars 额外门 = 注册表双空（CSS 侧构建集 + JS 镜像快照）。
+        let registered = build_registered_properties(stylesheets);
+        let var_eligible = shared_clean && registered.is_empty() && js_registered_properties_snapshot().is_empty();
+        let style_key_mode = resolve_style_key_mode(cache_safe, var_eligible, stylesheets, &[]);
+        let style_key_attr_names = if matches!(
+            style_key_mode,
+            StyleKeyCacheMode::WithAttrs | StyleKeyCacheMode::WithVars
+        ) {
             style_key_attr_names(stylesheets)
         } else {
             Default::default()
@@ -1582,7 +1594,7 @@ impl StyleSystem {
             serial: self.sheet_cache_serial,
             has_has,
             rule_index,
-            registered_properties: build_registered_properties(stylesheets),
+            registered_properties: registered,
             font_feature_values: collect_font_feature_values(stylesheets),
             custom_functions: collect_custom_functions(stylesheets),
             has_pseudo_rules,
@@ -2504,20 +2516,25 @@ impl StyleSystem {
                     }
                     _ => None,
                 },
-                StyleKeyCacheMode::WithAttrs => match (&node_data.kind, key_attr_names) {
-                    (NodeKind::Element(e), Some(names)) => {
-                        // WithAttrs 父恒可键（本模式任意元素入键）→ unkeyed 恒 0；
-                        // 防御分支保留 chain_hash（模式组合约束由调用方保证）。
-                        let unkeyed = if parent_key.is_some() { 0 } else { chain_hash };
-                        Some(std::rc::Rc::new(StyleKey::from_element_with_attrs(
-                            e,
-                            names,
-                            parent_key.clone(),
-                            unkeyed,
-                        )))
+                // WithAttrs/WithVars 同键形：键域属性名集来源不同（attr 引用集 vs
+                // 同集——var 页 attr 选择器引用名同样入集，style/presentational 恒入），
+                // 键形一致即两模式间无碰撞面（页面单一模式，跨模式复用不存在）。
+                StyleKeyCacheMode::WithAttrs | StyleKeyCacheMode::WithVars => {
+                    match (&node_data.kind, key_attr_names) {
+                        (NodeKind::Element(e), Some(names)) => {
+                            // 两放宽模式父恒可键（任意元素入键）→ unkeyed 恒 0；
+                            // 防御分支保留 chain_hash（模式组合约束由调用方保证）。
+                            let unkeyed = if parent_key.is_some() { 0 } else { chain_hash };
+                            Some(std::rc::Rc::new(StyleKey::from_element_with_attrs(
+                                e,
+                                names,
+                                parent_key.clone(),
+                                unkeyed,
+                            )))
+                        }
+                        _ => None,
                     }
-                    _ => None,
-                },
+                }
             };
             let mut computed = match cache_key.as_ref().and_then(|k| style_cache.get(k).cloned()) {
                 Some(c) => {
@@ -9667,6 +9684,13 @@ enum StyleKeyCacheMode {
     Off,
     Base,
     WithAttrs,
+    /// var() 页放宽：在 WithAttrs 键域基础上允许 `--*` 声明与 `var()` 值。
+    /// 正确性论证：声明匹配 = f(元素身份键)；custom props 求值 = f(自身匹配
+    /// 声明 + 祖先求值态)，祖先求值态随祖先键递归携带 → 键链闭合全部输入。
+    /// 启用门（见 [`resolve_style_key_mode`]）：tree-counting/random/scope_fn
+    /// 共用排除 + **注册表双空**（CSS `@property` 与 JS `CSS.registerProperty`
+    /// 镜像均空——注册属性引入键外初始值/继承语义）。
+    WithVars,
 }
 
 /// [`rules_cache_safe`] 的属性选择器放宽版：`Attribute` 子类选择器入安全域
@@ -9814,6 +9838,7 @@ fn collect_sel_attr_names(sel: &zero_css_parser::ast::Selector, out: &mut std::c
 ///（门内任一命中即整体 Off，与 Base 门并集语义一致）。
 fn resolve_style_key_mode(
     base_clean: bool,
+    var_eligible: bool,
     stylesheets: &[Stylesheet],
     shadow_scopes: &[ShadowScopeStylesheets],
 ) -> StyleKeyCacheMode {
@@ -9823,15 +9848,96 @@ fn resolve_style_key_mode(
     if !*STYLE_KEY_ATTR_ENABLED {
         return StyleKeyCacheMode::Off;
     }
-    if stylesheets.iter().all(|s| rules_attr_key_safe(&s.rules))
+    let sheet_clean = stylesheets.iter().all(|s| rules_attr_key_safe(&s.rules))
         && shadow_scopes
             .iter()
-            .all(|sc| sc.sheets.iter().all(|sh| rules_attr_key_safe(&sh.rules)))
-    {
-        StyleKeyCacheMode::WithAttrs
-    } else {
-        StyleKeyCacheMode::Off
+            .all(|sc| sc.sheets.iter().all(|sh| rules_attr_key_safe(&sh.rules)));
+    if sheet_clean {
+        return StyleKeyCacheMode::WithAttrs;
     }
+    // WithVars（var() 页放宽）：声明域（--* 声明/var() 值）放开，其余排除域
+    // （兄弟组合器/伪类/伪元素/cq/@container）与 attr 门共用；var_eligible =
+    // tree-counting/random/scope_fn 排除 + 注册表双空（调用方并入）。
+    if var_eligible && rules_var_key_safe_all(stylesheets, shadow_scopes) {
+        return StyleKeyCacheMode::WithVars;
+    }
+    StyleKeyCacheMode::Off
+}
+
+/// [`rules_var_key_safe`] 的文档表 + shadow 表并集判定。
+fn rules_var_key_safe_all(stylesheets: &[Stylesheet], shadow_scopes: &[ShadowScopeStylesheets]) -> bool {
+    stylesheets.iter().all(|s| rules_var_key_safe(&s.rules))
+        && shadow_scopes
+            .iter()
+            .all(|sc| sc.sheets.iter().all(|sh| rules_var_key_safe(&sh.rules)))
+}
+
+/// [`rules_attr_key_safe`] 的 var() 页放宽版：声明域放开（--* 声明与 var() 值——
+/// 求值输入已由键链闭合，见 [`StyleKeyCacheMode::WithVars`]），其余排除域逐位同
+/// attr 门。`attr()` 函数值引用键外属性名，保守排除（含 `attr(` 即 false——误报
+/// 方向为 Off，安全）。
+fn rules_var_key_safe(rules: &[zero_css_parser::ast::Rule]) -> bool {
+    use zero_css_parser::ast::{AtRuleBody, Combinator, Rule, SubclassSelector};
+    fn selector_var_key_safe(sel: &zero_css_parser::ast::Selector) -> bool {
+        for (compound, combinator) in &sel.complex.parts {
+            if matches!(
+                combinator,
+                Some(Combinator::NextSibling) | Some(Combinator::SubsequentSibling)
+            ) {
+                return false;
+            }
+            for sub in &compound.subclass_selectors {
+                match sub {
+                    zero_css_parser::ast::SubclassSelector::PseudoClass(
+                        zero_css_parser::ast::PseudoClassSelector::Simple(name),
+                    ) if name.eq_ignore_ascii_case("root") => {}
+                    SubclassSelector::Id(_) | SubclassSelector::Class(_) | SubclassSelector::Attribute(_) => {}
+                    SubclassSelector::PseudoClass(pc) => match pc {
+                        zero_css_parser::ast::PseudoClassSelector::Not(v)
+                        | zero_css_parser::ast::PseudoClassSelector::Is(v)
+                        | zero_css_parser::ast::PseudoClassSelector::Where(v)
+                        | zero_css_parser::ast::PseudoClassSelector::NthChildOf(_, v) => {
+                            if !v.iter().all(selector_var_key_safe) {
+                                return false;
+                            }
+                        }
+                        _ => return false,
+                    },
+                    _ => return false,
+                }
+            }
+        }
+        true
+    }
+    for rule in rules {
+        match rule {
+            Rule::Style(st) => {
+                for sel in &st.selectors {
+                    if !selector_var_key_safe(sel) {
+                        return false;
+                    }
+                }
+                for decl in &st.declarations {
+                    if computed::declaration_has_container_unit(&decl.value) {
+                        return false;
+                    }
+                    if decl.value.contains("attr(") {
+                        return false;
+                    }
+                }
+            }
+            Rule::At(at) => {
+                if let AtRuleBody::Block(nested) = &at.body
+                    && !rules_var_key_safe(nested)
+                {
+                    return false;
+                }
+            }
+            Rule::Container(_) => return false,
+            _ => {}
+        }
+    }
+    true
 }
 
 /// WithAttrs 键域属性名全集：样式表引用名 ∪ style ∪ presentational 属性集。
@@ -11037,15 +11143,21 @@ mod attr_style_key_tests {
         let shadow: Vec<crate::ShadowScopeStylesheets> = Vec::new();
         // Base 不安全（attr 选择器）→ 放宽域命中 WithAttrs。
         assert_eq!(
-            resolve_style_key_mode(false, &ss, &shadow),
+            resolve_style_key_mode(false, true, &ss, &shadow),
             StyleKeyCacheMode::WithAttrs
         );
         // Base 安全 → Base（最小键优先，不放宽）。
         let ss_base = stylesheets("p.red{color:red}");
-        assert_eq!(resolve_style_key_mode(true, &ss_base, &shadow), StyleKeyCacheMode::Base);
+        assert_eq!(
+            resolve_style_key_mode(true, false, &ss_base, &shadow),
+            StyleKeyCacheMode::Base
+        );
         // 兄弟组合器页整表 Off。
         let ss_sib = stylesheets("div + div{color:red}");
-        assert_eq!(resolve_style_key_mode(false, &ss_sib, &shadow), StyleKeyCacheMode::Off);
+        assert_eq!(
+            resolve_style_key_mode(false, false, &ss_sib, &shadow),
+            StyleKeyCacheMode::Off
+        );
     }
 
     #[test]
@@ -11098,5 +11210,114 @@ mod attr_style_key_tests {
                 .unwrap_or_default()
         };
         assert_ne!(cx("#x"), cx("#y"), "first-child 兄弟位次不得串色");
+    }
+
+    // ── WithVars（var() 页放宽）钉面 ──
+
+    use super::rules_var_key_safe;
+
+    #[test]
+    fn var_key_predicate_domain() {
+        // var()/--* 声明入安全域（本放宽的核心解锁面）。
+        assert!(rules_var_key_safe(
+            &stylesheets(":root{--c:red}p{color:var(--c)}").remove(0).rules
+        ));
+        assert!(rules_var_key_safe(
+            &stylesheets("[data-t='dark']{--c:blue}body{color:var(--c)}")
+                .remove(0)
+                .rules
+        ));
+        // 排除域维持：兄弟组合器/伪类态/cq/@container/attr() 值。
+        assert!(!rules_var_key_safe(&stylesheets("div + p{color:red}").remove(0).rules));
+        assert!(!rules_var_key_safe(&stylesheets("p:hover{color:red}").remove(0).rules));
+        assert!(!rules_var_key_safe(&stylesheets("p{width:10cqw}").remove(0).rules));
+        assert!(!rules_var_key_safe(
+            &stylesheets("p{color:attr(data-x)}").remove(0).rules
+        ));
+    }
+
+    #[test]
+    fn mode_resolution_var_gate() {
+        let shadow: Vec<crate::ShadowScopeStylesheets> = Vec::new();
+        let ss_var = stylesheets(":root{--c:red}p{color:var(--c)}");
+        // var 页 + var_eligible=true → WithVars；false（如 @property 注册）→ Off。
+        assert_eq!(
+            resolve_style_key_mode(false, true, &ss_var, &shadow),
+            StyleKeyCacheMode::WithVars
+        );
+        assert_eq!(
+            resolve_style_key_mode(false, false, &ss_var, &shadow),
+            StyleKeyCacheMode::Off
+        );
+        // attr 页 var_eligible=true 仍走 WithAttrs（最小键优先）。
+        let ss_attr = stylesheets("div[data-x='1'] p.red{color:red}");
+        assert_eq!(
+            resolve_style_key_mode(false, true, &ss_attr, &shadow),
+            StyleKeyCacheMode::WithAttrs
+        );
+    }
+
+    #[test]
+    fn with_vars_custom_prop_resolution_pinned() {
+        // ① :root 自定义属性 + var() 引用 → 两树解析正确；
+        // ② 子树级自定义属性覆写（[data-t] 声明 --c）→ 分键不串色；
+        // ③ 内联 style 自定义属性（style 属性在键）→ 祖先差异分键。
+        let css = ":root{--c:rgb(0,128,0)}p.msg{color:var(--c)}[data-t='dark']{--c:rgb(0,0,128)}";
+        let html = "<html><head><style>".to_string()
+            + css
+            + "</style></head><body>"
+            + "<p class='msg' id='a'>a</p>"
+            + "<section data-t='dark'><p class='msg' id='b'>b</p></section>"
+            + "<section><p class='msg' id='c'>c</p></section>"
+            + "</body></html>";
+        let doc = parse_html(&html);
+        let sheets = stylesheets(css);
+        let mut sys = StyleSystem::default();
+        let styles = sys.compute_styles(&doc, &sheets);
+        let color = |id: &str| -> String {
+            let nid = doc.query_selector(doc.root(), id).expect(id);
+            styles
+                .get(&nid)
+                .map(|c| match c.color {
+                    ColorValue::Rgba(r, g, b, _) => format!("rgb({r},{g},{b})"),
+                    _ => format!("{:?}", c.color),
+                })
+                .unwrap_or_default()
+        };
+        assert!(color("#a") == "rgb(0,128,0)", ":root var 解析 (got {})", color("#a"));
+        assert!(
+            color("#c") == "rgb(0,128,0)",
+            "无覆写子树继承 root (got {})",
+            color("#c")
+        );
+        assert!(
+            color("#b") == "rgb(0,0,128)",
+            "data-t 覆写子树分键 (got {})",
+            color("#b")
+        );
+
+        // 内联 style 自定义属性差异 → 祖先 style 属性差异入键，不串色。
+        let css2 = "p.msg{color:var(--c)}";
+        let html2 = "<html><head><style>".to_string()
+            + css2
+            + "</style></head><body>"
+            + "<div style='--c:rgb(255,0,0)'><p class='msg' id='r'>r</p></div>"
+            + "<div style='--c:rgb(0,0,255)'><p class='msg' id='u'>u</p></div>"
+            + "</body></html>";
+        let doc2 = parse_html(&html2);
+        let sheets2 = stylesheets(css2);
+        let styles2 = sys.compute_styles(&doc2, &sheets2);
+        let color2 = |id: &str| -> String {
+            let nid = doc2.query_selector(doc2.root(), id).expect(id);
+            styles2
+                .get(&nid)
+                .map(|c| match c.color {
+                    ColorValue::Rgba(r, g, b, _) => format!("rgb({r},{g},{b})"),
+                    _ => format!("{:?}", c.color),
+                })
+                .unwrap_or_default()
+        };
+        assert!(color2("#r") == "rgb(255,0,0)", "内联 --c 红 (got {})", color2("#r"));
+        assert!(color2("#u") == "rgb(0,0,255)", "内联 --c 蓝 (got {})", color2("#u"));
     }
 }

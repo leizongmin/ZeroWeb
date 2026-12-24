@@ -491,6 +491,13 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 验证：`zero-engine --lib lazy_refresh` 2 项钉测（defer 后读前刷新内容更新 / reset 清空登记）通过；gETB 7 + live_collection 4 + current_script 系定向通过；fmt --check 通过；release 重建通过。bench A/B（同窗口文件交换）：新 4002/4091/4212 vs 旧 3999/4083/4126——统计相同（节实 ~10×15ms parse 被噪声淹没；worker 臂耗时确降，模块/子资源相位后续可用 census 复核）。tab_js_worker 同型路径未接线（挂账，bilibili 走 renderer 不受影响）。
 - 提交陷阱沉淀：①PowerShell `>` 重定向按宿主编码重写（`git show > file` 得到的是 UTF-16 重编码而非 blob 原字节，byte 级比对必须 `cmd /c` 或 node 读）；②rustfmt `newline_style=Auto` 在 Windows 把本仓 LF 源文件写成 CRLF——fmt 后过 LF 归一再提交（本轮 gc.rs 608 行假 diff 根因）。
 
+## 追加：WithVars 模式（var() 页键化）——bilibili 仍 Off 的第二门定谳（:hover/兄弟位次伪类）
+
+- 实施：`StyleKeyCacheMode::WithVars`——在 WithAttrs 键域（引用属性名 ∪ style ∪ presentational 入键 + 父键链）上放开声明域（`--*` 声明与 `var()` 值）。正确性论证入档：声明匹配 = f(元素身份键)，custom props 求值 = f(自身匹配声明 + 祖先求值态)——祖先求值态随祖先键递归携带，键链闭合全部输入。启用门 = tree-counting/random/scope_fn 排除 + **注册表双空**（CSS `@property` 构建集 + JS `CSS.registerProperty` k285 镜像快照均空——注册属性引入键外初始值/继承语义）；`attr()` 函数值保守排除。谓词 `rules_var_key_safe`：选择器域同 attr 门（逻辑伪类参数递归）+ 命名伪类白名单（仅 `:root`——位置/状态无关；:hover 态、:first-child/:nth-* 兄弟位次、:lang 键外均排除）。
+- 验证：`zero-style-system --lib attr_style_key` 6 项（原 3 + var 谓词域/模式门/`:root`+`--c` 解析、`data-t` 子树覆写分键、内联 `style='--c:...'` 祖先分键全不串色）；全量 3232 passed / 5 failed（既有基线同数）；engine `computed_style` 183、`var` 65 通过；release 重建；bilibili probe 完整加载（els 2070）。
+- **bilibili 第二门定谳**：主 CSS `:hover` 156 处（态键外）、`:last-child` 11 + `:first-child` 4（兄弟位次键外）→ 谓词排除 → 仍 Off（`style_cache_hit` 55 不动）。解 blocked 链：attr ✓（上轮）→ var ✓（本轮）→ **伪类态/兄弟位次键化**（:hover 需 state 粒度键或「per-pass 缓存下 state 常量」的引擎语义论证——per-pass style_cache 内 hover 恒定、状态变化经 settle 触发新 pass 时天然安全，但需核实引擎 hover 变更确实触发重算 pass；兄弟位次可经「sheets 含兄弟位次伪类时 own-sibling-index 入键」条件化，代价是同构兄弟不共享键）。两刀均为独立可评估项，挂账。WithVars 本身对无 hover/位次伪类的 var() 页（设计系统类站点常见形态）是真实解锁。
+
+
 ## 追加：S11 元素样式键缓存键域放宽（WithAttrs）——bilibili 判 Off 的量化定谳
 
 - 动机：装载期/稳态帧 style 40-105ms/帧，cascade 缓存已 100% 命中（k3 `ch≈1704 cm=0`）而元素样式键缓存 `style_cache_hit=0`——`stylesheet_cache_safe` 因属性选择器整表禁用。实施 `StyleKeyCacheMode` 三态（Off/Base/WithAttrs）：Base 不安全但放宽谓词（属性选择器 + `:not/:is/:where` 参数内 attr 门）安全时启用 WithAttrs——StyleKey 增 `attrs: Vec<(name,value)>` 字段（键域属性名 = 样式表属性选择器引用名 ∪ `style` ∪ presentational 17 属性集，排除 class/id 独立字段；排序后入键，Base 模式恒空与历史键逐位一致）。父链经 `parent_key` 递归携带祖先属性值；兄弟组合器/伪类（态+兄弟位次）/伪元素/`--*`/`var()`/cq/@container 排除域逐位维持。kill-switch `ZW_STYLE_KEY_ATTR=0`。
