@@ -678,6 +678,13 @@
     _scrollAnims.push(anim);
     _ensureAnimListeners(anim);
   }
+  function _rawCurNum(anim) {
+    if (!anim) return null;
+    var tl = _timelineTimeNum(anim._timeline);
+    if (tl == null || anim._zwStartVal == null) return null;
+    var rate = (typeof anim._zwPlaybackRate === 'number' && isFinite(anim._zwPlaybackRate)) ? anim._zwPlaybackRate : 1;
+    return (tl - anim._zwStartVal) * rate;
+  }
   function _curNum(anim) {
     if (!anim || anim._playState === 'idle' || anim._cancelled) return null;
     if (anim._playState === 'paused') {
@@ -685,27 +692,26 @@
     }
     if (anim._playState === 'finished') {
       if (anim._zwHoldCur != null) return anim._zwHoldCur;
-      if (anim._zwPausedCur != null && anim._zwCurExplicit != null) return anim._zwPausedCur;
-      var tl0 = _timelineTimeNum(anim._timeline);
-      if (anim._zwStartVal == null || tl0 == null) return 100;
-      var rate0 = (typeof anim._zwPlaybackRate === 'number' && isFinite(anim._zwPlaybackRate) && anim._zwPlaybackRate !== 0) ? anim._zwPlaybackRate : 1;
-      var c0 = (tl0 - anim._zwStartVal) * rate0;
-      if (c0 < 0) c0 = 0;
-      if (c0 > 100) c0 = 100;
-      return c0;
+      var rawC = _rawCurNum(anim);
+      if (rawC == null) return anim._zwStartVal == null ? 100 : 100;
+      if (rawC < 0) rawC = 0;
+      if (rawC > 100) rawC = 100;
+      return rawC;
     }
     if (anim._playState === 'running') {
       if (anim._zwReadyPending) {
         if (anim._zwCurExplicit != null) return anim._zwCurExplicit;
         return null;
       }
+      var r2 = (typeof anim._zwPlaybackRate === 'number' && isFinite(anim._zwPlaybackRate)) ? anim._zwPlaybackRate : 1;
+      if (r2 === 0) {
+        return anim._zwCurExplicit != null ? anim._zwCurExplicit : 0;
+      }
       var tl = _timelineTimeNum(anim._timeline);
       if (tl == null) return null;
-      var r2 = (typeof anim._zwPlaybackRate === 'number' && isFinite(anim._zwPlaybackRate)) ? anim._zwPlaybackRate : 1;
       if (anim._zwStartVal == null) {
         var st0 = anim._zwCurExplicit != null ? anim._zwCurExplicit : 0;
-        if (r2 === 0) anim._zwStartVal = 0;
-        else anim._zwStartVal = r2 < 0 ? (tl + 100 / (-r2)) : (tl - st0 / r2);
+        anim._zwStartVal = r2 < 0 ? (tl + 100 / (-r2)) : (tl - st0 / r2);
       }
       return (tl - anim._zwStartVal) * r2;
     }
@@ -780,7 +786,9 @@
           if (v === null || v === undefined) throw _typeErr('currentTime cannot be null for a scroll timeline animation');
           var n = _percentNumeric(v);
           if (!isFinite(n)) throw _typeErr('Invalid currentTime for progress-based timeline');
+          var rate = (typeof this._zwPlaybackRate === 'number' && isFinite(this._zwPlaybackRate)) ? this._zwPlaybackRate : 1;
           if (this._playState === 'idle' && this._zwStartVal == null) {
+            this._cancelled = false;
             this._zwCurExplicit = n;
             this._zwPausedCur = n;
             this._playState = 'paused';
@@ -788,9 +796,13 @@
           } else if (this._zwReadyPending || this._playState === 'paused') {
             this._zwCurExplicit = n;
             this._zwPausedCur = n;
+          } else if (rate === 0) {
+            this._zwCurExplicit = n;
+            this._zwPausedCur = n;
+            this._zwHoldCur = null;
+            if (this._playState === 'finished') { this._playState = 'running'; _finishDeferred(this); }
           } else {
             var tl = _timelineTimeNum(this._timeline);
-            var rate = (typeof this._zwPlaybackRate === 'number' && isFinite(this._zwPlaybackRate) && this._zwPlaybackRate !== 0) ? this._zwPlaybackRate : 1;
             if (tl == null) {
               this._playState = 'paused';
               this._zwPausedCur = n;
@@ -798,19 +810,27 @@
               this._zwStartVal = null;
               this._zwStartSet = false;
             } else {
-              if (tl != null) this._zwStartVal = tl - n / rate;
+              var wasFinished = this._playState === 'finished';
+              this._zwStartVal = tl - n / rate;
               this._zwStartSet = true;
               this._zwCurExplicit = n;
-              if (n > 100) {
+              var pastEnd = (rate > 0 && n >= 100) || (rate < 0 && n <= 0);
+              if (pastEnd) {
                 this._playState = 'finished';
-                this._zwPausedCur = n;
-                _resolveFinishedAnim(this);
+                this._zwHoldCur = n;
+                if (n !== 100 && n !== 0) _resolveFinishedAnim(this);
+                else if (wasFinished) _resolveFinishedAnim(this);
+              } else {
+                this._playState = 'running';
+                this._zwHoldCur = null;
+                if (wasFinished) _finishDeferred(this);
               }
             }
           }
           _updateOneScrollAnim(this);
           return;
         }
+
         curDesc.set.call(this, v);
       },
       enumerable: true, configurable: true
@@ -1002,8 +1022,10 @@
     }
     if (!this._zwScrollEnabled) _initScrollAnim(this);
     _ensureAnimListeners(this);
+    var wasFinishedP = this._playState === 'finished';
     this._cancelled = false;
     this._playState = 'running';
+    if (wasFinishedP) _finishDeferred(this);
     this._pending = true;
     this._zwPausePending = false;
     this._zwPausedCur = null;
@@ -1083,38 +1105,102 @@
     _updateOneScrollAnim(this);
     return undefined;
   };
+  function _dispatchAnimEvent(anim, type, curSnap, tlSnap) {
+    var ev = _trustedAnimEvent(type, anim);
+    try {
+      Object.defineProperty(ev, 'currentTime', { value: curSnap == null ? null : _pct(curSnap), enumerable: true, configurable: true });
+      Object.defineProperty(ev, 'timelineTime', { value: tlSnap == null ? null : _pct(tlSnap), enumerable: true, configurable: true });
+    } catch (_eEvProps) {}
+    _animDispatchEvent(anim, ev);
+  }
+  function _scheduleFinishEvent(anim, curSnap, tlSnap) {
+    if (anim._zwFinishEventScheduled) return;
+    anim._zwFinishEventScheduled = true;
+    var fire = function () {
+      anim._zwFinishEventScheduled = false;
+      _dispatchAnimEvent(anim, 'finish', curSnap, tlSnap);
+    };
+    if (typeof setTimeout === 'function') setTimeout(fire, 0);
+    else if (typeof Promise === 'function') Promise.resolve().then(fire);
+  }
   OrigAnimation.prototype.finish = function () {
     if (!(this._timeline instanceof ScrollTimeline)) return origFinish.apply(this, arguments);
     if (!this._zwScrollEnabled) _initScrollAnim(this);
-    if ((typeof this.playbackRate === 'number' && (this.playbackRate < 0 || this.playbackRate === 0))) {
+    var effRate = (this._zwPendingRate != null) ? this._zwPendingRate : this._zwPlaybackRate;
+    if (typeof effRate !== 'number' || !isFinite(effRate) || effRate === 0) {
       throw _domErr('InvalidStateError', 'Cannot finish Animation with a negative or zero playbackRate');
     }
+    if (this._zwPendingRate != null) {
+      this._zwPlaybackRate = this._zwPendingRate;
+      this._zwPendingRate = null;
+    }
+    var rate = this._zwPlaybackRate;
     var tl = _timelineTimeNum(this._timeline);
-    var rate = (typeof this._zwPlaybackRate === 'number' && isFinite(this._zwPlaybackRate) && this._zwPlaybackRate !== 0) ? this._zwPlaybackRate : 1;
-    if (tl != null) this._zwStartVal = tl - 100 / rate;
-    this._zwStartSet = true;
-    this._playState = 'finished';
+    var target = rate > 0 ? 100 : 0;
+    this._cancelled = false;
+    this._zwPausePending = false;
+    this._zwPausedCur = null;
     this._zwCurExplicit = null;
+    if (tl == null) {
+      if (this._pending && this._zwReadyPending) {
+        this._playState = 'finished';
+        this._zwHoldCur = 100;
+        this._zwStartVal = null;
+        this._zwStartSet = false;
+        if (this._zwFinishedResolve) {
+          var frI = this._zwFinishedResolve; this._zwFinishedResolve = null; this._zwFinishedReject = null;
+          try { frI(this); } catch (_eFrI) {}
+        }
+        return undefined;
+      }
+      this._playState = 'paused';
+      this._pending = false;
+      this._zwPausedCur = 100;
+      this._zwStartVal = null;
+      this._zwStartSet = false;
+      return undefined;
+    }
+    this._zwStartVal = tl - target / rate;
+    this._zwStartSet = true;
+    this._zwHoldCur = target;
+    this._playState = 'finished';
     this._pending = false;
     if (this._zwReadyPending && this._zwReadyResolve) {
       this._zwReadyPending = false;
       var rr = this._zwReadyResolve; this._zwReadyResolve = null; this._zwReadyReject = null;
       try { rr(this); } catch (_eRr) {}
     }
+    var curSnap = target;
+    var tlSnap = tl;
     if (this._zwFinishedResolve) {
       var fr = this._zwFinishedResolve; this._zwFinishedResolve = null; this._zwFinishedReject = null;
       try { fr(this); } catch (_eFr) {}
     }
-    try { _animDispatch(this, 'finish'); } catch (_eFev) {}
+    _scheduleFinishEvent(this, curSnap, tlSnap);
     _updateOneScrollAnim(this);
     return undefined;
   };
   OrigAnimation.prototype.reverse = function () {
     if (!(this._timeline instanceof ScrollTimeline)) return origReverse.apply(this, arguments);
-    var cur = _curNum(this);
-    this.playbackRate = -this.playbackRate;
-    if (cur != null) this._zwCurExplicit = cur;
-    this.play();
+    if (!this._zwScrollEnabled) _initScrollAnim(this);
+    var tl = _timelineTimeNum(this._timeline);
+    if (tl == null) {
+      throw _domErr('InvalidStateError', 'Cannot reverse an animation with an inactive timeline');
+    }
+    var effective = (this._zwPendingRate != null) ? this._zwPendingRate : this._zwPlaybackRate;
+    var targetRate = (effective === 0) ? 0 : -effective;
+    this._cancelled = false;
+    this._zwPendingRate = targetRate;
+    this._playState = 'running';
+    this._pending = true;
+    this._zwPausePending = false;
+    this._zwPausedCur = null;
+    this._zwHoldCur = null;
+    this._zwStartSet = false;
+    this._zwStartVal = null;
+    this._zwCurExplicit = null;
+    if (!this._zwReadyPending) _setupReadyPromise(this);
+    _resolveReadySoon(this);
     return this;
   };
   OrigAnimation.prototype.updatePlaybackRate = function (rate) {
@@ -1544,32 +1630,29 @@
       anim._zwFinishedReject = null;
       try { fr(anim); } catch (_eFrs) {}
     }
-    if (!anim._zwFinishEventScheduled) {
-      anim._zwFinishEventScheduled = true;
-      var fire = function () {
-        anim._zwFinishEventScheduled = false;
-        if (anim._playState === 'finished') _animDispatch(anim, 'finish');
-      };
-      if (typeof Promise === 'function') Promise.resolve().then(fire);
-      else setTimeout(fire, 0);
-    }
+    var curSnap = null;
+    try { curSnap = _curNum(anim); } catch (_eCs) {}
+    var tlSnap = _timelineTimeNum(anim._timeline);
+    _scheduleFinishEvent(anim, curSnap, tlSnap);
   }
   function _updateOneScrollAnim(anim) {
     if (!_isScrollAnim(anim)) return;
     if (anim._playState === 'idle' || anim._cancelled) return;
     _ensureAnimListeners(anim);
     var cur = _curNum(anim);
-    if (anim._playState === 'running' && cur != null) {
-      var rate = (typeof anim._zwPlaybackRate === 'number' && isFinite(anim._zwPlaybackRate) && anim._zwPlaybackRate !== 0) ? anim._zwPlaybackRate : 1;
+    var rate = (typeof anim._zwPlaybackRate === 'number' && isFinite(anim._zwPlaybackRate)) ? anim._zwPlaybackRate : 1;
+    if (anim._playState === 'running' && !anim._zwReadyPending && cur != null && rate !== 0) {
       if ((rate > 0 && cur >= 100) || (rate < 0 && cur <= 0)) {
         if (anim._zwStartVal == null && rate > 0) anim._zwStartVal = 0;
         anim._playState = 'finished';
-        anim._zwFinishEventScheduled = false;
+        anim._zwHoldCur = null;
         _resolveFinishedAnim(anim);
       }
-    } else if (anim._playState === 'finished' && cur != null && cur < 100 && cur > -1e9) {
-      if (anim._zwCurExplicit == null) {
+    } else if (anim._playState === 'finished' && anim._zwHoldCur == null && !anim._zwReadyPending) {
+      var rawC = _rawCurNum(anim);
+      if (rawC != null && ((rate > 0 && rawC < 100) || (rate < 0 && rawC > 0))) {
         anim._playState = 'running';
+        anim._zwHoldCur = null;
         _finishDeferred(anim);
       }
     }
