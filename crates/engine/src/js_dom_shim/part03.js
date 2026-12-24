@@ -28045,12 +28045,36 @@
   Object.defineProperty(Animation.prototype, 'effect', {
     get: function () { return this._effect; },
     set: function (v) {
-      if (this._effect && typeof this._effect === 'object' && this._effect._timing) {
-        this._effect._timing._animation = null;
+      var newEffect = (v === undefined) ? null : v;
+      var oldEffect = this._effect;
+      if (newEffect === oldEffect) return;
+      if (this._zwTlSec) {
+        if (oldEffect && typeof oldEffect === 'object' && oldEffect._timing) {
+          oldEffect._timing._animation = null;
+        }
+        this._effect = newEffect;
+        if (newEffect && typeof newEffect === 'object' && newEffect._timing) {
+          newEffect._timing._animation = this;
+        }
+        return;
       }
-      this._effect = (v === undefined) ? null : v;
-      if (this._effect && typeof this._effect === 'object' && this._effect._timing) {
-        this._effect._timing._animation = this;
+      // Web Animations §4.5.3 setting the associated effect。
+      // https://drafts.csswg.org/web-animations-1/#setting-the-associated-effect
+      if (newEffect && typeof newEffect === 'object' && newEffect._timing
+          && newEffect._timing._animation && newEffect._timing._animation !== this) {
+        try { newEffect._timing._animation.effect = null; } catch (_ePrevOwner) {}
+      }
+      var prevState = this._readyP ? _zwAnimPlayStateNow(this) : null;
+      if (oldEffect && typeof oldEffect === 'object' && oldEffect._timing
+          && oldEffect._timing._animation === this) {
+        oldEffect._timing._animation = null;
+      }
+      this._effect = newEffect;
+      if (newEffect && typeof newEffect === 'object' && newEffect._timing) {
+        newEffect._timing._animation = this;
+      }
+      if (prevState !== null && typeof this._zwSyncTimeState === 'function') {
+        this._zwSyncTimeState(prevState);
       }
     },
     configurable: true,
