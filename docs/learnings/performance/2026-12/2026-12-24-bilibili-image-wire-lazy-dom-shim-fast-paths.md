@@ -471,3 +471,11 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 验证：`zero-engine --lib computed_style_cache` 19 项通过（新增 `deferred_insert_with_unresolved_ref_handle_matches_full_without_parent_dirty`、`deferred_remove_child_at_out_of_old_range_matches_full_without_parent_dirty` 两个全量逐位对照钉测）；`s421`/`s423` pending rect 4 项通过；`cargo fmt --all -- --check` 通过；release 重建通过。
 - `probe_pre` 单轮（els 1662）：`gBCR` 230.2ms/136 次、`gCS handle` 68.5ms/6 次，与基线（223.7/80.7）同噪声带——bilibili 装载期 pending 视图最大成本是 `SetInnerHtmlOnHandle` 整容器替换（1184 节点新子树样式计算，属必要工作），本刀消除的是其余结构突变的父容器级联放大。fresh profile bilibili 6 样本 `loadMs` 3591–4306ms（中位 ~3818ms，历史同码带 3658–3991ms，无归因回归）。下一热点：页面 JS 运行时（ExecuteModule 594ms + ResolveAsyncCallback 批次 ~1.5s，V8 `--prof` 76% tick 在原生代码）。
 
+## 追加：页面 JS 运行时的 V8 tick 函数名级归因（ perf-mem 工具化 + 热点清单）
+
+- 方法：`ZW_V8_FLAGS="--prof --logfile=<abs> --prof-sampling-interval=200 --log-api"` 跑 `probe_pre` 6s（`--log-api` 本构建未编入、采样密度 flag 未生效，290 tick）。自写解析器（`target/js_prof_map.cjs`，未提交工具，同 `probe_pre` 形制）把 `code-creation`/`code-move` 建地址→函数名区间，映射 `tick` 行 vm_state=0（JS）且带栈帧的 238 tick（`node --prof-process` 因版本不匹配只解析出 11 个 JS tick；vm_state 分布证明先前「76% tick 在原生代码」实为 **JS 状态下命中内嵌 builtin/解释器地址**，即真实 JS 执行，而非自有 Rust 绑定）。
+- 函数名级 any-frame 计数（238 tick 样本）：页面 bundle（`:222` 系 `se`/`P.j.update`/`g`/`U`/`C`/`B`/`D`/`O`/`N`，Vue 运行时+业务）≈340；tslib/async glue `fulfilled` 103；shim `run` 67（归属待定）；shim `_zwFilterByTagNameNS` 62；IO shim `_compute`/`_io_rectFromSel`/`_zwLayoutRectTrap`/`_zwDocAllElements` ≈90；元素代理陷阱 `get`/`set`+`_zwTrapGetBodyRef` ≈78；`__zwResolveCallback` 41；fetch wire `_zwParseWire`/`_makeResponseFromWire` ≈15。top-of-stack 前列：匿名 wrapper 23、`IO._compute` 16、`_zwTrapGetBodyRef` 14、`_io_rectFromSel` 17、`_zwLayoutRectTrap` 10（注：probe_pre 自身的 `__zw_*` 包装器也入了采样，量级 ~25 tick）。
+- 归因结论：~1.5s「页面 JS」= ①页面 bundle 自身执行（Chrome 同样支付）；②**每次 DOM 操作的 shim 代理陷阱/过滤税**（`_zwFilterByTagNameNS`、`_zwTrapGetBodyRef`、get/set 陷阱、IO shim 每 target 逐个 gBCR）——这是与 Chrome 差距中可优化部分；③timer/fetch 异步续体 glue。code-creation 名内 `:A:B` 位置语义未解（与装配行号/脚本 id 均不符），函数名级已足够定位下一轮优化面：元素代理 `get` 陷阱与 `_zwTrapGetBodyRef` 回落链、`_zwFilterByTagNameNS` 主循环（payload 表命中时仍逐元素 4 项代际比较 + 2 次 `map.has`）、IO `_compute` 每 target 重读 root rect。
+- 工具化沉淀：`ZW_V8_FLAGS` 直透 V8 flags 已可用；`--log-api`/采样密度调参在本 v8 crate 构建无效，后续函数级计时须走 shim/绑定侧 env 门控计数器（勿再依赖 `--prof` 采样密度）。
+
+
