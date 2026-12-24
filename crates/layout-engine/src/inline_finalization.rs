@@ -3157,6 +3157,72 @@ pub(crate) fn try_measure_fragment_segment(
 /// 标记决定（taffy 三趟 compute 前由 engine 置位，pass 外调用落
 /// `measure_other`——sizing pass 借用测量等带内其他测量面），语义见
 /// `crate::layout_probe` 模块文档。
+/// measure 文本测量结果代际备忘：同一次 `compute_with_img_intrinsic` 内，同一
+/// 文本节点/约束/字体上下文（按入参指针与约束编码）重复测量直接复用结果。
+/// `engine::compute_with_img_intrinsic` 入口清空，保证跨 compute 无 stale。
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct MeasureMemoKey {
+    doc: usize,
+    styles: usize,
+    img: usize,
+    dom_id: NodeId,
+    known_w: Option<u32>,
+    known_h: Option<u32>,
+    avail_w: (u8, u32),
+    avail_h: (u8, u32),
+    run_in: Option<NodeId>,
+    taffy_ar: Option<u32>,
+    metric_provider: usize,
+    advance_source: usize,
+    resolver: usize,
+    font_overrides: usize,
+}
+
+fn measure_avail_key(v: AvailableSpace) -> (u8, u32) {
+    match v {
+        AvailableSpace::Definite(f) => (0, f.to_bits()),
+        AvailableSpace::MinContent => (1, 0),
+        AvailableSpace::MaxContent => (2, 0),
+    }
+}
+
+thread_local! {
+    static MEASURE_MEMO: std::cell::RefCell<HashMap<MeasureMemoKey, (Size<f32>, MeasureBaselines)>> =
+        std::cell::RefCell::new(HashMap::new());
+    static MEASURE_MEMO_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// 进入单次 `compute_with_img_intrinsic` 的 measure 备忘作用域（RAII 退出清零）。
+pub(crate) struct MeasureMemoGuard;
+
+pub(crate) fn measure_memo_guard() -> MeasureMemoGuard {
+    MEASURE_MEMO_DEPTH.with(|depth| {
+        let next = depth.get().saturating_add(1);
+        depth.set(next);
+        if next == 1 {
+            MEASURE_MEMO.with(|slot| slot.borrow_mut().clear());
+        }
+    });
+    MeasureMemoGuard
+}
+
+impl Drop for MeasureMemoGuard {
+    fn drop(&mut self) {
+        MEASURE_MEMO_DEPTH.with(|depth| {
+            let next = depth.get().saturating_sub(1);
+            depth.set(next);
+            if next == 0 {
+                MEASURE_MEMO.with(|slot| slot.borrow_mut().clear());
+            }
+        });
+    }
+}
+
+#[inline]
+fn measure_memo_active() -> bool {
+    MEASURE_MEMO_DEPTH.with(|depth| depth.get() > 0)
+}
+
 #[allow(clippy::too_many_arguments)] // 与被包装函数同参
 pub(crate) fn measure_text_content_with_baseline(
     doc: &Document,
@@ -3174,6 +3240,30 @@ pub(crate) fn measure_text_content_with_baseline(
     taffy_ar: Option<f32>,
 ) -> (Size<f32>, MeasureBaselines) {
     let __probe_t = crate::layout_probe::stage_start();
+    let memo_active = measure_memo_active();
+    let key = MeasureMemoKey {
+        doc: doc as *const Document as usize,
+        styles: styles as *const HashMap<NodeId, ComputedStyle> as usize,
+        img: img_intrinsic_sizes as *const HashMap<NodeId, (f32, f32)> as usize,
+        dom_id,
+        known_w: known_dimensions.width.map(f32::to_bits),
+        known_h: known_dimensions.height.map(f32::to_bits),
+        avail_w: measure_avail_key(available_space.width),
+        avail_h: measure_avail_key(available_space.height),
+        run_in: run_in_prepended,
+        taffy_ar: taffy_ar.map(f32::to_bits),
+        metric_provider: inline_fonts
+            .metric_provider
+            .map(|p| p as *const _ as usize)
+            .unwrap_or(0),
+        advance_source: inline_fonts.advance_source.map(|p| p as *const _ as usize).unwrap_or(0),
+        resolver: inline_fonts.resolver.map(|p| p as *const _ as usize).unwrap_or(0),
+        font_overrides: inline_fonts.font_overrides.map(|p| p as *const _ as usize).unwrap_or(0),
+    };
+    if memo_active && let Some(hit) = MEASURE_MEMO.with(|slot| slot.borrow().get(&key).copied()) {
+        crate::layout_probe::note_measure(__probe_t);
+        return hit;
+    }
     let __probe_r = measure_text_content_with_baseline_inner(
         doc,
         styles,
@@ -3185,6 +3275,11 @@ pub(crate) fn measure_text_content_with_baseline(
         run_in_prepended,
         taffy_ar,
     );
+    if memo_active {
+        MEASURE_MEMO.with(|slot| {
+            slot.borrow_mut().insert(key, __probe_r);
+        });
+    }
     crate::layout_probe::note_measure(__probe_t);
     __probe_r
 }

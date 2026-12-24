@@ -750,6 +750,7 @@ impl LayoutEngine {
         img_intrinsic_ratios: HashMap<NodeId, f32>,
         img_intrinsic_no_ratio: HashMap<NodeId, (Option<f32>, Option<f32>)>,
     ) -> LayoutResult {
+        let _measure_memo_guard = crate::inline_finalization::measure_memo_guard();
         // HTML 渲染 §images-3：失败且带 alt 的 img 按图标+alt 文本给固有尺寸。
         crate::broken_img_alt::fill_broken_img_alt_intrinsic_sizes(
             doc,

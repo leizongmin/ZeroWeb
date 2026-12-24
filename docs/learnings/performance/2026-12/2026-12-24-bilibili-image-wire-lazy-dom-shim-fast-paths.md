@@ -256,3 +256,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 探针 detail（els 1221）显示 `__zw_parse_url` 5,774 次 17.0ms，其中 4,192 次重复解析 `https://www.bilibili.com/`（空 base，9.5ms）+ 473 次同 URL（带自身 base，1.1ms）；`parse_url_to_json` 为纯函数，重复解析占大头。
 - `js_dom_bridge.rs` 新增线程局部 `PARSE_URL_MEMO`（`(input, base)` → 组件 JSON，容量 256，总长 >4096 不入表）；命中直接克隆结果，未命中计算后回填，解析失败/IDNA 回落语义不变。`zero-engine --lib r2780` 2 项 URL setter/解析测试通过。
 - 验证：5.2 秒探针（els 1209）`__zw_parse_url` 4,925 次 6.5ms（对照前 5,774 次 17.0ms，减少约 10.5ms）；该轮宿主总回调 615ms（页面变体/耗时不作跨轮横比）。
+
+## 追加：单次布局 compute 内文本测量备忘
+
+- 布局探针（`ZEROWEB_LAYOUT_PROBE`，`layoutprobe` 行）显示单帧 layout ~92ms 中 taffy 首趟 `measure1_ms ~45ms`（1,250 次文本/IFC 测量）、merge 轮 `measure_merge_ms ~11.7ms`（354 次）；同一次 `compute_with_img_intrinsic` 内重复约束的文本节点测量被多次重算。
+- `inline_finalization.rs` 新增线程局部 `MEASURE_MEMO`：`MeasureMemoKey` 编码 `(doc/styles/img 指针, dom_id, known_dimensions, available_space, run_in_prepended, taffy_ar, 字体上下文指针)` → `(Size, MeasureBaselines)`；`MeasureMemoGuard` RAII 仅在 `compute_with_img_intrinsic` 作用域内启用、退出清表（直接 `measure_text_content` 单测/外部调用不走缓存，无跨 compute stale）。`engine.rs` 在 compute 入口挂 guard。
+- 验证：`zero-layout-engine --lib measure` 33 项通过；`layoutprobe` 显示 big frame `measure_merge_ms 11.7→0.55ms`、`compute_merge_ms 12.5→1.2ms`，小帧 `measure_merge 0.69→0.04ms`。bilibili 3 次有效 fresh profile `loadMs` 6117 / 6188 / 7205 ms（前轮 6220 / 6421 / 6341 ms，中位 6188 vs 6341；els 1234/1224/1233）。
