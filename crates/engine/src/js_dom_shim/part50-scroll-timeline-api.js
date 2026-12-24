@@ -177,6 +177,21 @@
     _stCache.set(tl, { k: key, v: val });
     return val;
   }
+  try {
+    var _animProto = globalThis.Animation && globalThis.Animation.prototype;
+    if (_animProto && !Object.getOwnPropertyDescriptor(_animProto, 'startTime')) {
+      var _stVals = new WeakMap();
+      Object.defineProperty(_animProto, 'startTime', {
+        get: function () { return _stVals.has(this) ? _stVals.get(this) : null; },
+        set: function (v) {
+          var val = (v === undefined || v === null) ? null : Number(v);
+          _stVals.set(this, val);
+          try { if (val !== null && this._timeline === null && this._playState === 'idle') this._playState = 'running'; } catch (_eStSet) {}
+        },
+        enumerable: true, configurable: true
+      });
+    }
+  } catch (_eStWrap) {}
   if (ST && ST.prototype) {
     try {
       Object.defineProperty(ST.prototype, 'currentTime', {
