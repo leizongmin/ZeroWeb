@@ -26701,7 +26701,7 @@
       this._committed = true;
     }
   };
-  Animation.prototype._finishNow = function () {
+  Animation.prototype._finishNow = function (atTime) {
     var self = this;
     self._playState = 'finished';
     var dur = 0;
@@ -26709,6 +26709,7 @@
       var d = self._effect._timing.duration;
       dur = (d === 'auto' || d === undefined) ? 0 : d;
     }
+    if (atTime !== undefined && atTime !== null) dur = Number(atTime);
     self.currentTime = dur;
     self._applyEndState(false);
     self._resolveFinish(self);
@@ -26763,10 +26764,20 @@
     }
   };
   Animation.prototype.finish = function () {
-    if (this.playbackRate < 0) {
-      throw new (globalThis.DOMException || DOMException || Error)('Cannot finish Animation with a negative playbackRate', 'InvalidStateError');
+    if (this.playbackRate === 0) {
+      throw new (globalThis.DOMException || DOMException || Error)('Cannot finish Animation with a zero playbackRate', 'InvalidStateError');
     }
-    this._finishNow();
+    var timing = (this._effect && this._effect._timing) || null;
+    var endTime = 0;
+    if (timing) {
+      var ct = _zwEffComputedTiming(timing);
+      endTime = ct.endTime;
+    }
+    if (!isFinite(endTime)) {
+      throw new (globalThis.DOMException || DOMException || Error)('Cannot finish Animation with an infinite endTime', 'InvalidStateError');
+    }
+    var targetTime = (this.playbackRate < 0) ? 0 : endTime;
+    this._finishNow(targetTime);
   };
   Animation.prototype.reverse = function () {
     this.playbackRate = -this.playbackRate;
@@ -26774,37 +26785,195 @@
     return this;
   };
   Animation.prototype.updatePlaybackRate = function (rate) {
+    if (arguments.length < 1) throw new TypeError("Failed to execute 'updatePlaybackRate' on 'Animation': 1 argument required, but only 0 present.");
     this.playbackRate = Number(rate);
   };
   Animation.prototype.commitStyles = function () {
-    // spec：commitStyles 需要关联 target 且（finished 时）fill forwards/both，否则
-    // InvalidStateError（commitStyles.html assert_throws_dom 簇）。
-    var fill = (this._effect && this._effect._timing) ? this._effect._timing.fill : 'auto';
-    var hasTarget = !!((this._effect && this._effect._timing && this._effect._timing.target)
-      || this._sel != null || this._handle != null);
-    if (this._playState === 'finished' && !(fill === 'forwards' || fill === 'both')) {
-      throw new (globalThis.DOMException || DOMException || Error)('commitStyles: animation is finished with a fill mode that is not forwards or both', 'InvalidStateError');
+    if (!this || typeof this !== 'object' || !Object.prototype.hasOwnProperty.call(this, '_playState')) {
+      throw new TypeError('Illegal invocation');
     }
-    if (!hasTarget) {
-      throw new (globalThis.DOMException || DOMException || Error)('commitStyles: animation has no target element', 'InvalidStateError');
+    function _domFail(name, msg) {
+      var C = globalThis.DOMException || DOMException || Error;
+      return new C(msg, name);
     }
-    // 刀215：commitStyles 亦 CEReactions——_applyEndState 经 __zw_set_style_handle
-    // 声明通道写 style 内容属性（属性串已同步）但仅 MO notify，无 attributeChanged
-    // 反应。capture 形同 setAttribute 面：apply 前捕 entry/old，apply 后读回新值
-    // 派发（WPT reactions/Animation commitStyles 两面）。值恒等不豁免（spec「set an
-    // attribute value」变更步无条件；gate 只吞 absent→absent，未写属性时 old/new
-    // 双 null 自吞）。
-    var _csEntry215 = (typeof _ceEntryFor === 'function' && typeof _elKey === 'function')
-      ? _ceEntryFor(_elKey(this._sel, this._handle), this._sel, this._handle) : null;
-    var _csOld215 = _csEntry215 ? _ce_attrValue(this._sel, this._handle, 'style') : null;
-    this._applyEndState(true);
+    var eff = this._effect;
+    var timing = (eff && eff._timing) || null;
+    var target = timing && timing.target;
+    if (!target && this._sel != null && typeof _wrapSelector === 'function') {
+      try { target = _wrapSelector(String(this._sel)); } catch (_eT1) {}
+    }
+    if (!target && this._handle != null && typeof _wrapHandle === 'function') {
+      try { target = _wrapHandle(String(this._handle)); } catch (_eT2) {}
+    }
+    if (!target) throw _domFail('InvalidStateError', 'commitStyles: animation has no target element');
+    var ns = '';
+    try { ns = String(target.namespaceURI || ''); } catch (_eNs) {}
+    if (ns && ns !== 'http://www.w3.org/1999/xhtml' && ns !== 'http://www.w3.org/2000/svg') {
+      throw _domFail('NoModificationAllowedError', 'commitStyles: target element does not support style');
+    }
+    if (timing && timing.pseudoElement != null && String(timing.pseudoElement) !== '') {
+      throw _domFail('NoModificationAllowedError', 'commitStyles: target effect is a pseudo-element');
+    }
+    var connected = false;
+    try {
+      if (typeof target.isConnected === 'boolean') connected = target.isConnected;
+      else {
+        var pn = target;
+        while (pn) { if (pn === globalThis.document) { connected = true; break; } pn = pn.parentNode || null; }
+      }
+    } catch (_eConn) { connected = false; }
+    if (!connected) throw _domFail('InvalidStateError', 'commitStyles: target element is not connected');
+    function _notRendered(el) {
+      if (!el || el.nodeType !== 1) return false;
+      var d = '';
+      try { d = String(globalThis.getComputedStyle(el).getPropertyValue('display') || ''); } catch (_eDisp) {}
+      if (!d) { try { d = String(el.style && el.style.display || ''); } catch (_eDisp2) {} }
+      return d === 'none';
+    }
+    var walk = target;
+    while (walk && walk.nodeType === 1) {
+      if (_notRendered(walk)) throw _domFail('InvalidStateError', 'commitStyles: target element is not rendered');
+      walk = walk.parentElement || walk.parentNode || null;
+    }
+    var frames = (eff && Array.isArray(eff._keyframes)) ? eff._keyframes : [];
+    var props = [];
+    for (var fi = 0; fi < frames.length; fi++) {
+      var fr = frames[fi] || {};
+      for (var fp in fr) {
+        if (!Object.prototype.hasOwnProperty.call(fr, fp)) continue;
+        if (fp === 'offset' || fp === 'computedOffset' || fp === 'easing' || fp === 'composite') continue;
+        if (props.indexOf(fp) < 0) props.push(fp);
+      }
+    }
+    if (!props.length) { this._committed = true; return; }
+    function _rawFrame(useEnd) {
+      if (!frames.length) return {};
+      var best = null, bestOff = useEnd ? -Infinity : Infinity;
+      for (var i = 0; i < frames.length; i++) {
+        var ff = frames[i] || {};
+        var off = (ff.computedOffset !== undefined && ff.computedOffset !== null) ? Number(ff.computedOffset)
+          : ((ff.offset !== undefined && ff.offset !== null) ? Number(ff.offset) : null);
+        if (off === null || !isFinite(off)) continue;
+        if (useEnd ? off >= bestOff : off <= bestOff) { bestOff = off; best = ff; }
+      }
+      if (!best) best = useEnd ? frames[frames.length - 1] : frames[0];
+      var o = {};
+      for (var k in best) {
+        if (!Object.prototype.hasOwnProperty.call(best, k)) continue;
+        if (k === 'offset' || k === 'computedOffset' || k === 'easing' || k === 'composite') continue;
+        o[k] = best[k];
+      }
+      return o;
+    }
+    function _cssPropName(prop) {
+      try { if (typeof _styleDeclName === 'function') return _styleDeclName(prop); } catch (_eCssN) {}
+      return String(prop).replace(/[A-Z]/g, function (m) { return '-' + m.toLowerCase(); });
+    }
+    var logicalMap = {
+      marginInlineStart: 'marginLeft', marginInlineEnd: 'marginRight',
+      marginBlockStart: 'marginTop', marginBlockEnd: 'marginBottom',
+      paddingInlineStart: 'paddingLeft', paddingInlineEnd: 'paddingRight',
+      paddingBlockStart: 'paddingTop', paddingBlockEnd: 'paddingBottom',
+      insetInlineStart: 'left', insetInlineEnd: 'right',
+      insetBlockStart: 'top', insetBlockEnd: 'bottom',
+      inlineSize: 'width', blockSize: 'height',
+      minInlineSize: 'minWidth', maxInlineSize: 'maxWidth',
+      minBlockSize: 'minHeight', maxBlockSize: 'maxHeight',
+    };
+    var applyProps = {};
+    var useEndFrame = this.playbackRate >= 0;
+    var rawProps = _rawFrame(useEndFrame);
+    var cs = null;
+    var clone = null;
+    var akey = _elKey(this._sel, this._handle);
+    try {
+      var isFinished = (this._playState === 'finished');
+      if (isFinished) {
+        var sampleTime = this._currentTime;
+        if (sampleTime === null || sampleTime === undefined || !isFinite(Number(sampleTime))) sampleTime = 0;
+        var sel2 = (target && target.__zwSelector) || this._sel || null;
+        var hnd2 = (target && target.__zwHandle) || this._handle || null;
+        var cOpts = {
+          duration: timing.duration, delay: timing.delay || 0, endDelay: timing.endDelay || 0,
+          fill: 'forwards', iterationStart: timing.iterationStart || 0, iterations: timing.iterations,
+          direction: timing.direction || 'normal', easing: timing.easing || 'linear',
+          composite: timing.composite || 'replace', iterationComposite: timing.iterationComposite || 'replace'
+        };
+        nde: {
+          try {
+            clone = _makeAnimation(frames, cOpts, sel2, hnd2, target);
+            if (clone) {
+              clone.pause();
+              clone.currentTime = Number(sampleTime);
+            }
+          } catch (_eClone) { clone = null; }
+        }
+      }
+      try { cs = globalThis.getComputedStyle(target); } catch (_eCs) { cs = null; }
+      for (var pi = 0; pi < props.length; pi++) {
+        var prop = props[pi];
+        var mapped = logicalMap[prop] || prop;
+        var cssName = _cssPropName(mapped);
+        var raw = rawProps[prop];
+        var val = '';
+        if (prop === 'transform' && isFinished) {
+          val = (raw !== undefined && raw !== null) ? String(raw) : '';
+        } else if (prop === 'lineHeight' || prop === 'line-height') {
+          if (raw !== undefined && raw !== null && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e)?$/i.test(String(raw).trim())) val = String(raw).trim();
+        }
+        if (!val && prop.indexOf('--') === 0) {
+          if (cs) { try { val = String(cs.getPropertyValue(String(prop)) || ''); } catch (_eCv) { val = ''; } }
+          if (!val && raw !== undefined && raw !== null) val = String(raw);
+        }
+        if (!val && cs) {
+          try { val = String(cs.getPropertyValue(cssName) || ''); } catch (_eCv2) { val = ''; }
+        }
+        if (!val && raw !== undefined && raw !== null) val = String(raw);
+        if (!val) continue;
+        if ((prop === 'margin' || prop === 'padding') && cs) {
+          var sides = ['Top', 'Right', 'Bottom', 'Left'];
+          var expanded = false;
+          for (var si = 0; si < sides.length; si++) {
+            var sub = '';
+            try { sub = String(cs.getPropertyValue(prop + '-' + sides[si].toLowerCase()) || ''); } catch (_eSub) {}
+            if (sub) { applyProps[prop + sides[si]] = sub; expanded = true; }
+          }
+          if (expanded) continue;
+        }
+        applyProps[mapped] = val;
+      }
+    } finally {
+      if (clone) {
+        try { clone.cancel(); } catch (_eCc) {}
+        var ea = _elementAnimations[akey];
+        if (ea) {
+          var ci = ea.indexOf(clone);
+          if (ci >= 0) ea.splice(ci, 1);
+        }
+      }
+    }
+    // Trigger a style update only if at least one committed value differs.
+    var changed = false;
+    try {
+      var st = target.style;
+      for (var ap in applyProps) {
+        if (!Object.prototype.hasOwnProperty.call(applyProps, ap)) continue;
+        var pv = applyProps[ap];
+        var cur = '';
+        try { cur = String(st.getPropertyValue ? st.getPropertyValue(_cssPropName(ap)) : st[ap] || ''); } catch (_eCur) {}
+        if (cur === '' && st && st[ap] !== undefined && st[ap] !== null) cur = String(st[ap]);
+        if (String(cur).trim() !== String(pv).trim()) { changed = true; break; }
+      }
+    } catch (_eChk) { changed = true; }
+    if (changed) {
+      var selC = this._sel, hndC = this._handle;
+      if (target) {
+        if (target.__zwSelector) selC = target.__zwSelector;
+        if (target.__zwHandle) hndC = target.__zwHandle;
+      }
+      _applyKeyframeProps(applyProps, selC, hndC);
+    }
     this._committed = true;
-    if (_csEntry215) {
-      try {
-        var _csNew215 = _ce_attrValue(this._sel, this._handle, 'style');
-        _ce_dispatchAttrChange(_csEntry215, _makeProxy(this._sel, this._handle), 'style', _csOld215, _csNew215, null, false);
-      } catch (_e215cs) {}
-    }
   };
   Animation.prototype.persist = function () {};
   // 动画值进 gCS 刀：currentTime 改原型访问器——set 通知引擎注册表 seek（hold
@@ -26924,58 +27093,26 @@
     // border-*-width 族 B0 伪通过池（双侧空串恒等）由此保位。逐动画
     // all-or-nothing：任一 add 帧任一属性不可预合成 → 整动画维持不登记（B0 回落）。
     var _zwOptComp = (effectOptions && effectOptions.composite != null) ? String(effectOptions.composite) : '';
-    var _zwKf = keyframes;
-    // https://drafts.csswg.org/web-animations-1/#processing-a-property-indexed-keyframes-argument
-    // Expand property-indexed keyframes (including optional scalar/array offset,
-    // easing, composite) into an array of keyframes BEFORE composite/add analysis
-    // so both interpolation and add/accumulate registration paths consume array frames.
-    if (_zwKf && typeof _zwKf === 'object' && !Array.isArray(_zwKf)) {
-      var _zwPiArr = false;
-      for (var _zwPik in _zwKf) {
-        if (_zwPik === 'offset' || _zwPik === 'easing' || _zwPik === 'composite') continue;
-        if (Array.isArray(_zwKf[_zwPik])) { _zwPiArr = true; break; }
+    // Normalize via the canonical KeyframeEffect normalizer so engine registration
+    // observes the same offsets/easing/composite/value filtering as getKeyframes().
+    var _zwKfNorm0 = _zwKfNormalize(keyframes);
+    var _zwKf = _zwKfNorm0.map(function (f) {
+      var o = { offset: (f.computedOffset != null ? f.computedOffset : f.offset) };
+      for (var k in f) {
+        if (!Object.prototype.hasOwnProperty.call(f, k)) continue;
+        if (k === 'offset' || k === 'computedOffset' || k === 'easing' || k === 'composite') continue;
+        o[k] = f[k];
       }
-      if (_zwPiArr) {
-        var _zwPiSpans = 1;
-        for (var _zwPik2 in _zwKf) {
-          if (_zwPik2 === 'offset' || _zwPik2 === 'easing' || _zwPik2 === 'composite') continue;
-          if (Array.isArray(_zwKf[_zwPik2]) && _zwKf[_zwPik2].length > _zwPiSpans) _zwPiSpans = _zwKf[_zwPik2].length;
-        }
-        var _zwPiOffsets = Array.isArray(_zwKf.offset) ? _zwKf.offset : (_zwKf.offset != null ? [_zwKf.offset] : null);
-        var _zwPiEasings = Array.isArray(_zwKf.easing) ? _zwKf.easing : (_zwKf.easing != null ? [_zwKf.easing] : null);
-        var _zwPiComps = Array.isArray(_zwKf.composite) ? _zwKf.composite : (_zwKf.composite != null ? [_zwKf.composite] : null);
-        var _zwPiKf = [];
-        for (var _zwPii = 0; _zwPii < _zwPiSpans; _zwPii++) {
-          var _zwPiOff = (_zwPiOffsets && _zwPiOffsets[_zwPii] != null) ? Number(_zwPiOffsets[_zwPii])
-            : ((_zwPiSpans > 1) ? _zwPii / (_zwPiSpans - 1) : 1);
-          var _zwPiF = { offset: _zwPiOff };
-          if (_zwPiEasings && _zwPiEasings.length > 0) {
-            var _zwPiEa = _zwPiEasings[_zwPii % _zwPiEasings.length];
-            if (_zwPiEa != null) _zwPiF.easing = String(_zwPiEa);
-          }
-          if (_zwPiComps && _zwPiComps.length > 0) {
-            var _zwPiCp = _zwPiComps[_zwPii % _zwPiComps.length];
-            if (_zwPiCp != null) _zwPiF.composite = String(_zwPiCp);
-          }
-          for (var _zwPik3 in _zwKf) {
-            if (_zwPik3 === 'offset' || _zwPik3 === 'easing' || _zwPik3 === 'composite') continue;
-            var _zwPiv = _zwKf[_zwPik3];
-            var _zwPis = Array.isArray(_zwPiv) ? _zwPiv[Math.min(_zwPii, _zwPiv.length - 1)] : _zwPiv;
-            if (_zwPis === null || (typeof _zwPis !== 'string' && typeof _zwPis !== 'number')) continue;
-            _zwPiF[_zwPik3] = String(_zwPis);
-          }
-          _zwPiKf.push(_zwPiF);
-        }
-        if (_zwPiKf.length > 0) _zwKf = _zwPiKf;
-      }
-    }
-    var _zwKfArr = Array.isArray(_zwKf) ? _zwKf
-      : ((_zwKf && typeof _zwKf === 'object') ? [_zwKf] : null);
+      if (f.easing && f.easing !== 'linear') o.easing = f.easing;
+      if (f.composite && f.composite !== 'auto') o.composite = f.composite;
+      return o;
+    });
+    var _zwKfArr = Array.isArray(_zwKf) ? _zwKf : null;
     var _zwHasAdd = false;
     if (_zwKfArr) {
       for (var _aci = 0; _aci < _zwKfArr.length; _aci++) {
         var _acf = _zwKfArr[_aci] || {};
-        var _acc = (_acf.composite != null) ? String(_acf.composite) : _zwOptComp;
+        var _acc = (_acf.composite != null && _acf.composite !== 'auto') ? String(_acf.composite) : _zwOptComp;
         if (_acc === 'add' || _acc === 'accumulate') { _zwHasAdd = true; break; }
       }
     }
@@ -26993,7 +27130,7 @@
       var _zwPropOps = {};
       for (var _zi = 0; _zi < _zwKfArr.length; _zi++) {
         var _zf = _zwKfArr[_zi] || {};
-        var _zc = (_zf.composite != null) ? String(_zf.composite) : (_zwOptComp || 'replace');
+        var _zc = (_zf.composite != null && _zf.composite !== 'auto') ? String(_zf.composite) : (_zwOptComp || 'replace');
         for (var _zk in _zf) {
           if (_zk === 'offset' || _zk === 'composite' || _zk === 'easing') continue;
           (_zwPropOps[_zwWaapiPropKebab(_zk)] || (_zwPropOps[_zwWaapiPropKebab(_zk)] = [])).push(_zc);
@@ -28767,7 +28904,9 @@
     var out = [];
     for (var i = 0; i < n; i++) {
       var src = arr[i] || {};
-      var frame = { o: (src.offset != null ? Number(src.offset) : (n > 1 ? i / (n - 1) : 0)), p: {} };
+      var _kfOff = (src.offset != null) ? Number(src.offset)
+        : ((src.computedOffset != null) ? Number(src.computedOffset) : (n > 1 ? i / (n - 1) : 1));
+      var frame = { o: _kfOff, p: {} };
       // 刀 WAC：引擎合成模式保形透传帧级 composite（`c` 字段，mask-border 混合
       // op 面；Rust 合成 animation-composition 帧内声明）。其余模式维持剥除。
       for (var k in src) {
