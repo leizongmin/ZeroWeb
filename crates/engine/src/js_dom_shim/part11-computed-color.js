@@ -511,17 +511,15 @@
     return c < 0 ? -e : e;
   }
   var ET_PPR = 16 / 512;
-  // rec2020 传递函数（css-color-4 §rec2020：α=4.5β，β=0.08145；编解码须
-  // 互逆——解码指数 1/0.45≈2.2222，不能用 srgb 的 2.4）。
+  // rec2020 传递函数（css-color-4 §rec2020 Transfer function 表："gamma 2.40,
+  // from REC_BT.1886"，b=0 a=1 即纯幂函数；conversions.js lin_2020/gam_2020
+  // 按扩展域定义 sign*abs^2.4 不钳位。旧草案 BT.2020 OETF 式 α=1.0993/β=0.08145
+  // 已被规范修订废弃——语料 relative-color rec2020↔srgb 行 8 位逐位判定）。
   function _zwCC2020ToLin(c) {
-    var a = c < 0 ? -c : c;
-    var l = a < 0.08145 ? a / 4.5 : Math.pow((a + 0.0993) / 1.0993, 1 / 0.45);
-    return c < 0 ? -l : l;
+    return Math.sign(c) * Math.pow(Math.abs(c), 2.4);
   }
   function _zwCC2020ToEnc(c) {
-    var a = c < 0 ? -c : c;
-    var e = a < 0.08145 ? a * 4.5 : 1.0993 * Math.pow(a, 0.45) - 0.0993;
-    return c < 0 ? -e : e;
+    return Math.sign(c) * Math.pow(Math.abs(c), 1 / 2.4);
   }
 
   var _zwCCSpaces = {
