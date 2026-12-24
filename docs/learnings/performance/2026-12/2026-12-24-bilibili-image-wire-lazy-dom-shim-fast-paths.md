@@ -614,8 +614,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **实施**（part02.js `_zwUtf8FastDecode` + decode 非 stream 臂）：仅**全 ASCII** 响应体走快路（批量 `String.fromCharCode.apply` 8192-chunk 直组串），含多字节返 null 回落逐字节状态机（U+FFFD/fatal/long-form 排除语义逐位不变）；stream 面不走快路（跨 chunk 状态驻留不变）。
 - **A/B 三臂**（同机同协议文件交换，3MB 合成体）：①纯 ASCII：状态机 114-115ms → 快路 **44-63ms（~2x）**；②mixed 1% 多字节：escape+decodeURIComponent 全串两遍臂 122-149ms **慢于**状态机 115-119ms（首轮实现的该臂被 A/B 否证弃用）→ 回落臂 113-120ms 持平 ✓；③语义 parity 钉测 7 面（ASCII/多字节 BMP+astral/非法 non-fatal U+FFFD/overlong/截断尾/fatal throw/stream 驻留）+ 既有 streaming/legacy labels/R2771 全绿。
 - **预期 loadMs 效应**：bilibili 装载窗口 decode 税 109ms 中响应体主体为纯 ASCII JS/JSON → 减半 ≈ **-40~60ms**——签名级（decode tick 份额）可验，loadMs 仍在散布带边缘；后续按 ZW_PROF_HIGH_RES_TIMER=1 + v8prof-attr.mjs 复测 decode 份额（预期 109→~50 ticks）。
+## 追加：route ON 生产 flip 定谳——同批交错 A/B 首次可验证 loadMs 收敛 -1.1s（28%），ZW_NATIVE_ROUTE 默认 on（2026-12-25）
 
-
-
-
-
+- **A/B 实测**（bilibili 同批交错 4 OFF + 4 ON 交替，fresh profile per run，bench_cdp 同协议；第二批 4 对独立复现）：OFF 3788/4094/4271/3892（中位 3993ms）vs ON 2870/2876/2905/2897（中位 2887ms）——**Δ≈-1106ms，远超 ±150ms 散布带**，session 首次超带收敛。
+- **机理**：S-C.3 className flip 臂 + S-B.0 accessor attr-fresh consult + §5.3 增量失效 memo 组合——bilibili 框架 className 密集读（百万级/装载）从 trap→wire→Rust（~310ns/读）转原生 accessor+memo（~90ns/读），每读省 ~220ns × 百万级 ≈ 1.1s。此前 §5.2/§5.3 synthetic 否证条件已变：增量 memo 消除写风暴 +31% 劣化、写面（S-C.0/1）+身份桥（S-C.2）补全通道。
+- **生产 flip**（652d155c9）：ZW_NATIVE_ROUTE opt-in → kill-switch（=0 回退 shim 全量路径）。flip 后 bench_batch 6 有效样本 loadMs 2830-2924ms（中位 ~2887ms），对比 flip 前基线 3995ms（6 样本中位）——**基线由 ~3995ms → ~2887ms（-27.7%）**。native_route 钉测 6/6 全绿；全量失败集 102F vs 114F 前值（远端修复缩减，零新回归）。
+- **诚实边界**：收益限于 className 读路径；id 读仍走 wire、text 域/getComputedStyle 未接入——下一目标按剩余窗口签名级采样重排热点后择路。
