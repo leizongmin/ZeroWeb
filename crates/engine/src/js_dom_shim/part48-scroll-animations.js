@@ -163,7 +163,15 @@
         try { cr = c.getBoundingClientRect(); } catch (_eCr) {}
         if (cr) {
           if (cr.right > maxRight && cr.width !== 0) maxRight = cr.right;
-          if (cr.bottom > maxBottom && cr.height !== 0) maxBottom = cr.bottom;
+          if (cr.height !== 0) {
+            var bot = cr.bottom;
+            try {
+              var mb = _computed(c, 'margin-bottom');
+              var mbv = parseFloat(mb);
+              if (isFinite(mbv) && mbv > 0) bot += mbv;
+            } catch (_eMb) {}
+            if (bot > maxBottom) maxBottom = bot;
+          }
         }
         walk(c, depth + 1);
       }
@@ -922,6 +930,7 @@
           _updateOneScrollAnim(this);
         } else if (wasScroll) {
           // Preserve progress as a document-timeline millisecond currentTime.
+          try { _restoreScrollEffectStyle(this, (this._effect && this._effect._timing && this._effect._timing.target) || this._zwTarget || null); } catch (_eLsr) {}
           var dur = 1000;
           try {
             if (this._effect && this._effect._timing) {
@@ -1693,7 +1702,7 @@
     var kf0 = null, kf1 = null;
     for (var i = 0; i < kfs.length; i++) {
       var k = kfs[i] || {};
-      var off = (k.offset != null ? Number(k.offset) : (k.computedOffset != null ? Number(k.computedOffset) : null));
+      var off = (typeof k.computedOffset === 'number' && isFinite(k.computedOffset)) ? k.computedOffset : (k.offset != null ? Number(k.offset) : null);
       if (off == null) continue;
       if (off <= p + 1e-9) { kf0 = { k: k, off: off }; }
       if (off >= p - 1e-9) { kf1 = { k: k, off: off }; break; }
@@ -1887,7 +1896,7 @@
       if (k === 'timeline' || k === 'rangeStart' || k === 'rangeEnd' || k === 'id' || k === 'trigger') continue;
       timing[k] = options[k];
     }
-    var eff = new OrigKeyframeEffect(target, keyframes, timing);
+    var eff = (typeof globalThis.__zwScrollKfCreateEffect === 'function') ? globalThis.__zwScrollKfCreateEffect(target, keyframes, timing) : new OrigKeyframeEffect(target, keyframes, timing);
     var anim = new OrigAnimation(eff, tl);
     anim._zwTarget = target;
     anim._sel = sel;
@@ -1981,6 +1990,7 @@
       _expose('Animation', ScrollAwareAnimation);
     }
   } catch (_eWrap) {}
+  globalThis.__zwScrollKfGeom = { animRange: _animRangeCoords, viewLayout: _viewTimelineLayout, basePx: _rangeBasePx, parseRange: _parseRangeOption };
   // Expose constructors non-enumerably.
   _expose('ScrollTimeline', ScrollTimeline);
   _expose('ViewTimeline', ViewTimeline);

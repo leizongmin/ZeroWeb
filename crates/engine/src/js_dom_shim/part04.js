@@ -10938,6 +10938,11 @@
                 typeof globalThis.__zwScrollAnimAnimate === 'function') {
               return globalThis.__zwScrollAnimAnimate(this, keyframes, options, sel, handle);
             }
+            if (typeof globalThis.__zwScrollKfShouldHandle === 'function' &&
+                typeof globalThis.__zwScrollKfAnimate === 'function' &&
+                globalThis.__zwScrollKfShouldHandle(keyframes, options)) {
+              return globalThis.__zwScrollKfAnimate(this, keyframes, options, sel, handle);
+            }
             return _makeAnimation(keyframes, options, sel, handle, this);
           };
         }
