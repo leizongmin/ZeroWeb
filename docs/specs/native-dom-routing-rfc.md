@@ -1,0 +1,91 @@
+# RFC：原生 DOM 路由切片——页面对象接入 dom_bindings（P1b 路由延续）
+
+**版本**：v0.1 草案
+**日期**：2026-12-25
+**前置**：`docs/specs/p1b-v8-native-bindings-rfc.md`（方案 C 混合已批准实施，dom_bindings 生产化完成）；`mod.rs:11` 挂账「run_page_scripts 生产接线（live Document 共享 + V8Sandbox 上下文安装）为下一切片」
+**状态**：草案——待用户批准后按 §5 分阶段推进
+
+---
+
+## 0. 执行摘要
+
+- **一句话目标**：让页面 JS 可见的 DOM 对象从「shim proxy（get/set 陷阱 + `__zw_*` 字符串 wire）」迁移到「dom_bindings 原生对象（V8 accessor 直读 Rust DOM）」，绕开逐操作 25-30x 读取税。
+- **实测依据**（2026-12-24/25 测量基建，见 learnings 2026-12-24 文档）：
+  - 同页 CPU 差 **5.6x**（JS 线程 2.7s vs Chrome 0.48s，1ms 采样签名级）；
+  - 逐操作 DOM 读税 **25-30x**（200k 属性读 186-200ms vs Chrome 5-9ms；600k 次 `__zw_get_attr_handle` wire 铁证）；
+  - 装载期 trap 入口 953k、宿主 wire 59,843 次 ~470ms；
+  - loadMs 差距 ~3.3s（3926-3996 vs Chrome 537-648）的主体。
+- **本期范围**：设计文档 + 分阶段切片定义（§5）。**不在本期范围**：任何代码改动（每切片独立审批/实施/A/B）。
+- **核心约束**（继承 P1b RFC §0）：增量可回滚（每切片独立 revert）、测试不退化（14k+ engine 测试 + WPT dom/encoding/html 语料 + reftest）、GC 安全（weak handle + 代际校验既有机制）、单文件 ≤2000 行。
+- **诚实边界**：预计多会话工程（每切片 1-3 天）；中途任意切片停下都保持全绿可回退。
+
+## 1. 现状盘点（2026-12-25 审计）
+
+### 1.1 两个互不相通的 DOM 对象世界
+
+| 世界 | 构造 | 消费方 | 状态 |
+|---|---|---|---|
+| shim proxy | `_makeProxy`（get/set 陷阱 + 953k 入口/装载 + `__zw_*` wire） | 页面代码、shim 内部机制 | 生产唯一页面对象 |
+| dom_bindings 原生 | `install_dom_bindings` ObjectTemplate（accessor 直读 Rust DOM） | dom_bindings 自测（escape-hatch 直呼） | **已安装未路由**——`__zw_native_get_document` 等工厂全局在位，shim 零引用（仅 part03:2460 注释） |
+
+webview（webview.rs:4238）与 worker（js_worker.rs:1566）均在脚本前安装；生产路由切片（`mod.rs:11`）从未执行。
+
+### 1.2 shim proxy 承载的页面可见行为面（迁移即移植面）
+
+FORM named-first 具名门（s433）、custom elements 机制（registry/upgrade/反应器）、expando 身份（R3042 set trap symbol/own 面 dégénérescence 防护）、live collections（HTMLCollection/NodeList 融合视图 R51c/R334 pending-apply overlay）、`__zwHandle`/`__zwSelector` 身份域、继承 DOM API 全集（遍历/范围/选择/编辑…part01-06 共 ~21 万行）。**任何切片先盘点该 API 面在 shim 的实现形态，再决定原生补齐或委托回 shim。**
+
+### 1.3 装载窗口签名级归因（Stage 0 后基线，2700 ticks）
+
+JS 线程 2.7s：引擎 shim 胶水 ~30%（`_io_rectFromSelBatch` 8.1%、`get` 4.8%、`_fcKind` 3.0%、gCS query 2.9%、load_module 2.1%、陷阱 1.8%、`querySelectorAll` 1.2%…）+ 页面函数 + native top 57%（V8 内建嵌入段）+ ntdll 16.5%。TextDecoder 快路已落地（decode 消失出 top-20）。
+
+## 2. 目标架构
+
+延续 P1b **方案 C 混合**：**原生 DOM node 对象为页面可见主对象**（NodeId 内部槽 + accessor 直读），高层行为面按 §5 切片逐域补齐为原生方法/委托。shim 不删除：
+
+- shim 的**非对象面**继续服务（mutation 记录、drain record、HTML 解析管线、文本选择/编辑引擎、CSSOM 等与对象身份无关的机制）；
+- shim 的**对象行为面**逐域迁移为 dom_bindings 原生方法；未迁移域经「原生对象上的 shim 兼容槽」委托（对象携带 `__zwShimSel` 内部槽，未迁移方法首查原生、miss 后调 shim 对应 wire——**混合分派**，单 API 粒度可回退）；
+- mutation 记录契约不变：原生写入面（setter/方法）仍向 `mutations` 队列记录 `DomMutation`（renderer live-doc 同步与 drain record 依赖此契约，§4-G3）。
+
+## 3. 分派设计（混合，单 API 粒度回退）
+
+```
+page: el.className
+  → native accessor（ObjectTemplate accessor，直接读 Rust DOM）   ← 已迁移域
+page: el.someUnmigratedProp
+  → native get 缺席 → internal-slot 兼容分派
+  → shim wire __zw_<op>(sel, prop)（既有字符串桥）               ← 未迁移域
+```
+
+- 原生对象携带内部槽[1]=NodeId、槽[2]=selector 派生串（shim 兼容分派与既存 `handle_selector_map` 消费面复用）。
+- `document` 全局 = `__zw_native_get_document()` 单例（escape-hatch 已铺路，mod.rs:762）。
+- 工厂（createElement/querySelector*）为原生方法；产物即原生对象（身份经 gc.rs 既有身份映射）。
+
+## 4. 正确性门（G 系列，每切片落地门）
+
+- **G1 测试全绿**：engine 14k+（既有红基线 111F 除外，HEAD~1 交换法核对）、renderer/js_worker 基线（15F 同法）、encoding/dom 相关 WPT 语料子集不退化。
+- **G2 行为对照**：每迁移 API 配 shim-vs-native 双臂 pin 测试（同断言双通道）。
+- **G3 mutation 契约**：原生写入面记录 `DomMutation` 与 shim 写面逐字段一致（renderer apply/drain record 消费方回归）。
+- **G4 身份域**：`__zwHandle`/`__zwSelector` 桥、CE registry、expando 面在原生对象上的等价机制（先盘点后迁移）。
+- **G5 验收测量**：`ZW_PROF_HIGH_RES_TIMER=1` + `v8prof-attr.mjs` 签名级采样——每切片 A/B（≥4 对交错）：目标函数 tick 份额下降 + JS 线程总时长下降 + loadMs 方向一致；trap 入口计数（`__zwTrapGetBodyRef` 等）随迁移域递减。
+
+## 5. 分阶段切片
+
+| 切片 | 内容 | 规模 | 验收 |
+|---|---|---|---|
+| **S-A 路由开关** | worker+webview 双路径：`ZW_NATIVE_ROUTE=1` 时 shim 引导臂把 `document`/`window` 关键全局指向原生单例（未迁移面经 §3 混合分派）；默认关零变化 | ~1-2 天 | G1+G2(document 读面)；A/B 计数基线 |
+| **S-B Element 读面** | nodeType/tagName/id/className/textContent/attributes/getAttribute 系 accessor 迁移（25-30x 税主源） | ~2 天 | G2 双臂 pin；逐操作税 A/B（dom-bench.mjs 读 loop 对比） |
+| **S-C 树变更面** | appendChild/insertBefore/removeChild/childNodes/innerHTML（原生写面 + DomMutation 记录 + pending-apply overlay 兼容） | ~3 天 | G3 回归（drain record/live collection 钉面）；G4 身份域 |
+| **S-D 事件与 observers** | addEventListener/事件派发/IO-MO-RO 回调接线（对象身份从 proxy 换 native 的消费方适配） | ~3 天 | G1+G2；事件语义钉面 |
+| **S-E CE 与 forms** | custom elements registry/upgrade + FORM named-first 门（shim 最复杂行为面，最后迁） | ~3-5 天 | WPT ce/form 语料 |
+| **S-F 收尾** | 默认 flip（`ZW_NATIVE_ROUTE` 默认 1）+ shim 代理路径退役评估 | ~1 天 | 全量测试 + A/B 总验收 |
+
+## 6. 风险
+
+- **R1 行为面低估**：shim 21 万行的对象行为面逐域盘点可能超出切片估算——缓解：混合分派使未迁移域持续可用，切片可任意重排/暂停。
+- **R2 双源真值**：原生读 Rust DOM（renderer live doc 视角）与 shim 快照视角（dom_html）在 pending 窗口可能不一致——现有 `refresh_worker_native_dom_source` 惰性刷新 + `MUT_DRAIN_GEN` 语义延续；S-C 切片重点核对。
+- **R3 GC/生命周期**：既有代际校验（`state_generation`/`reset_native_state`）沿用；新增内部槽遵守 weak-handle 纪律。
+- **R4 收益兑现窗口**：对象路由的 CPU 收益主要兑现在装载后与页面框架持续运行（953k 入口/装载后轮询）；loadMs 兑现依赖 S-B 读面早于 bundle 执行峰值迁移——故 S-B 排第二。
+
+## 7. 推进方式
+
+每切片：独立分支工作 → 定向测试 + 行为对照 → 交错 A/B（G5）→ _learning 文档_记录 → guard → commit/push。切片间无强制顺序依赖（S-A → S-B 优先；S-C/D/E 依盘点结果重排）。

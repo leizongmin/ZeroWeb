@@ -604,6 +604,11 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **签名级归因**（probe_pre 插桩 run，`:28:24` 468 ticks=17.3% 为探针包装器，扣除后 ~2232 有效）：**JS 线程忙 ~2.7s（1ms 采样）vs Chrome 同窗 ~0.48s = 精确 5.6x CPU 差**。引擎 shim 胶水面合计 ~30%：`decode :33597` 109 ticks（4.0%）——**已定位 = `TextDecoder.decode()`**（blob 轴线 33597 = part02.js:1805，encoding-compat M2 host 有状态 decoder；bilibili fetch 响应体 2.9MB JS+文档+JSON 全经 shim TextDecoder→host wire 往返解码，潜在刀面：utf-8 快路/wire 直返串化）、`_fcKind` 2.7%、gCS query 2.9%、`_io_rectFromSelBatch` 3.7%（上轮批量刀在剖面可见）、`__zw_load_module` 2.1%、`_zwTrapGetBodyRef` 1.8%、set/write 2%、querySelectorAll 1.2%、`_domRectFromId`/`_childNodeList`/`_r140Refresh`/`_makeResponseFromWire`/`_zwDocAllElements`/`_makeProxy` 各 0.6-0.9%。native top 57%（V8 内建嵌入段）+ ntdll 16.5%（syscall/分配 churn）+ VCRUNTIME 5.6%。
 - **RFC 数据基座齐备**：页面函数级差距（我们 vs Chrome 同函数分布）、wire decode 热点（decode/fcKind/makeResponse ~7%）、原生路由/双布局两案的量化前置全部就位。Stage 1 候选排序更新：A) wire payload decode 通道（~110ms，避免 base64/串化或增批）；B) 原生路由切片（多周）；C) 双布局合并（多会话）。
 
+## 追加：Stage 1-A 签名验证通过 + RFC 主案入档（docs/specs/native-dom-routing-rfc.md）
+
+- **签名验证**（重建含远端 web-animations 提交，probe_pre 插桩，2693 ticks）：**`decode` 从 top-20 完全消失**（上轮 109 ticks/4.0% → <0.7%）——ASCII 快路生效。新排序：`_io_rectFromSelBatch` 219 ticks（8.1%，升为最大 shim 项——含宿主 rect 查询挂账）、`get :108653` 4.8%、`_fcKind` 3.0%、gCS query 1.8+1.4%、页面 bundle 函数（`y :222:990` 1.2%）开始进入可见区。JS 线程总时长 ~2.69s 持平（decode 削减被轮次 IO 波动稀释）。
+- **RFC 主案**（`docs/specs/native-dom-routing-rfc.md` v0.1 草案）：现状盘点（两个互不相通 DOM 对象世界）、混合分派设计（原生 accessor 已迁移域 + internal-slot 兼容分派未迁移域，单 API 粒度回退）、正确性门 G1-G5（测试全绿/双臂 pin/mutation 契约/身份域/签名级 A/B）、六切片 S-A~S-F（路由开关→Element 读面→树变更→事件 observers→CE+forms→flip），每切片独立审批实施。
+
 ## 追加：Stage 1-A 落地——TextDecoder ASCII 快路（文件交换 A/B 三臂定谳）
 
 - **实施**（part02.js `_zwUtf8FastDecode` + decode 非 stream 臂）：仅**全 ASCII** 响应体走快路（批量 `String.fromCharCode.apply` 8192-chunk 直组串），含多字节返 null 回落逐字节状态机（U+FFFD/fatal/long-form 排除语义逐位不变）；stream 面不走快路（跨 chunk 状态驻留不变）。
