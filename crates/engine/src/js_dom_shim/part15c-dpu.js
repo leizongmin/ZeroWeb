@@ -217,12 +217,28 @@
     if (typeof __zw_query_all === 'function'
         && (typeof _zwPendingAdded === 'undefined' || !_zwPendingAdded || _zwPendingAdded.length === 0)
         && (typeof _zwPendingRemoved === 'undefined' || !_zwPendingRemoved || _zwPendingRemoved.length === 0)) {
+      // OPTIMIZATION：pending 空时先问宿主原生已解析 DOM 源的 template 存在性
+      //（worker 快照换代已 parse，免 __zw_query_all('template') 按视图代际重 parse
+      // 整页；bilibili 每 script 边界约 0.9ms）。'0'=无模板直接空队列；'1'=有模板
+      // 继续下方完整收集；空串=pending 非空/无原生源回落既有视图查询。
+      var _dpuTplFast = '';
       try {
-        if (!String(__zw_query_all('template') || '')) {
-          _state = { collected: true, list: [] };
-          return _state;
+        if (typeof __zw_has_template_fast === 'function') {
+          _dpuTplFast = String(__zw_has_template_fast() || '');
         }
-      } catch (_eDpuFastTpl) {}
+      } catch (_eDpuFastTpl) { _dpuTplFast = ''; }
+      if (_dpuTplFast === '0') {
+        _state = { collected: true, list: [] };
+        return _state;
+      }
+      if (_dpuTplFast !== '1') {
+        try {
+          if (!String(__zw_query_all('template') || '')) {
+            _state = { collected: true, list: [] };
+            return _state;
+          }
+        } catch (_eDpuFastTpl) {}
+      }
     }
     // 快速路径：无任何 <template> 元素时不存在可应用的 declarative partial
     // updates 模板，跳过全树 DFS/stamp（现代大页每 script 边界 O(n) walk 的

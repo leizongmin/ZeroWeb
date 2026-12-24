@@ -18866,16 +18866,33 @@
             // 回调缺席/越界（foreign script 等边界）回落 gETB 保持原语义。
             var _s95ScriptsFallback = null;
             var _s95SelsFallback = '';
+            // OPTIMIZATION：按 idx 只取当前 script 一个唯一选择器（host query view
+            // 同源同序：query_selector_all('script') + 单项 unique_selector），免每次
+            // 生成全部 script 选择器串（bilibili 16 次调用约 20ms）。
+            var _k107UsedAt = false;
             try {
-              if (typeof __zw_query_all === 'function') {
-                _s95SelsFallback = String(__zw_query_all('script') || '');
+              if (typeof __zw_script_selector_at === 'function') {
+                _k107UsedAt = true;
+                _s95SelsFallback = String(__zw_script_selector_at(_zwCurrentScriptIdx) || '');
               }
-            } catch (_eS95Qa) { _s95SelsFallback = ''; }
+            } catch (_eS95At) { _s95SelsFallback = ''; }
+            if (!_k107UsedAt) {
+              try {
+                if (typeof __zw_query_all === 'function') {
+                  _s95SelsFallback = String(__zw_query_all('script') || '');
+                }
+              } catch (_eS95Qa) { _s95SelsFallback = ''; }
+              if (_s95SelsFallback) {
+                var _s95ListFallback = _s95SelsFallback.split('|').filter(Boolean);
+                if (_zwCurrentScriptIdx < _s95ListFallback.length) {
+                  _s95SelsFallback = String(_s95ListFallback[_zwCurrentScriptIdx]);
+                } else {
+                  _s95SelsFallback = '';
+                }
+              }
+            }
             if (_s95SelsFallback) {
-              var _s95ListFallback = _s95SelsFallback.split('|').filter(Boolean);
-              if (_zwCurrentScriptIdx < _s95ListFallback.length) {
-                try { _s95El = _wrapSelector(String(_s95ListFallback[_zwCurrentScriptIdx])); } catch (_eS95Wrap) { _s95El = null; }
-              }
+              try { _s95El = _wrapSelector(_s95SelsFallback); } catch (_eS95Wrap) { _s95El = null; }
             }
             if (!_s95El) {
               _s95ScriptsFallback = globalThis.document.getElementsByTagName('script');

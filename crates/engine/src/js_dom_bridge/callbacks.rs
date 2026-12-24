@@ -1500,6 +1500,59 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    let html = Arc::clone(&dom_html);
+    let m = Arc::clone(&mutations);
+    sandbox.register_callback(
+        "__zw_script_selector_at",
+        Box::new(move |args| {
+            let Some(index) = args.first().and_then(|s| s.trim().parse::<usize>().ok()) else {
+                return String::new();
+            };
+            // OPTIMIZATION：pending 队列为空时视图 = 已应用快照，直接复用 worker
+            // 快照换代时已解析的原生 DOM 源（refresh_worker_native_dom_source），
+            // 免 with_query_view_doc_attr_fresh 每次快照换代重 parse 170KB HTML
+            //（bilibili 16 个 classic 脚本 set_current_script 约 20ms 主源）。
+            let pending_empty = m.lock().map(|g| g.is_empty()).unwrap_or(false);
+            if pending_empty {
+                #[cfg(feature = "v8")]
+                {
+                    if let Some(sel) = crate::dom_bindings::with_native_dom(|doc| {
+                        let ctx = uniq_sel_ctx(&html, &m, doc, false);
+                        crate::js_dom_bridge::script_selector_at_doc_cached(doc, ctx, index)
+                    }) {
+                        return sel;
+                    }
+                }
+            }
+            with_query_view_doc_attr_fresh(&html, &m, |doc, served_stale| {
+                let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
+                crate::js_dom_bridge::script_selector_at_doc_cached(doc, ctx, index)
+            })
+        }),
+    );
+    // DPU 无模板快判（part15c `_dpuEnsureCollected` 热路径）：pending 为空时在已解析
+    // 原生 DOM 源上查 `<template>` 存在性——避免每 script 边界 `__zw_query_all('template')`
+    // 在视图代际换代后重 parse 整页 HTML。返回 "1"/"0"；pending 非空/原生绑定缺席返回空串
+    // 由调用方回落既有视图查询（语义逐位一致）。
+    let m = Arc::clone(&mutations);
+    sandbox.register_callback(
+        "__zw_has_template_fast",
+        Box::new(move |_args| {
+            let pending_empty = m.lock().map(|g| g.is_empty()).unwrap_or(false);
+            if pending_empty {
+                #[cfg(feature = "v8")]
+                {
+                    if let Some(has) =
+                        crate::dom_bindings::with_native_dom(|doc| doc.query_selector(doc.root(), "template").is_some())
+                    {
+                        return if has { "1".to_string() } else { "0".to_string() };
+                    }
+                }
+            }
+            String::new()
+        }),
+    );
+
     // 刀121b：同 [`__zw_query_match_sih`] 的 qSA 过滤变体（消「新旧双计」形态；
     // 分派门同 part06 注记）。
     let html = Arc::clone(dom_html);

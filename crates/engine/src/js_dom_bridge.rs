@@ -4904,6 +4904,22 @@ pub fn query_all_selector_list_doc_cached(doc: &Document, ctx: UniqSelCtx, selec
     query_all_selector_list_doc_ctx(doc, Some(ctx), selector)
 }
 
+/// `__zw_script_selector_at(index)` 回调：按 `query_selector_all("script")` 文档序
+/// 取单个 script 元素的唯一选择器（与 [`query_all_selector_list_doc_cached`] 的
+/// `query_all("script")` 输出同源同序：同一 query_selector_all、同一 ctx 缓存、
+/// 同一 `unique_selector_for_node_ctx` + `adopt_normalized_report`），仅省去其余
+/// script 的选择器生成。`__zw_set_current_script` 无解析期序表时每 classic 脚本只需
+/// 自身选择器；越界/非法下标返回空串，调用方回落 gETB 路径保持原语义。
+pub fn script_selector_at_doc_cached(doc: &Document, ctx: UniqSelCtx, index: usize) -> String {
+    let ids = doc.query_selector_all(doc.root(), "script");
+    let Some(&id) = ids.get(index) else {
+        return String::new();
+    };
+    unique_selector_for_node_ctx(doc, Some(ctx), id)
+        .map(|sel| adopt_normalized_report(id, sel))
+        .unwrap_or_default()
+}
+
 /// 刀121（wptfyi-dom s10k141 翻转窗，2026-12-02）：pending `SetInnerHtml` 窗口的
 /// 全查 stale 过滤变体——剔除被 `innerHTML=` 替换掉的旧子树命中（id 集语义见
 /// callbacks [`pending_sih_stale_ids`]），余序 doc 序不变；`stale` 空即与

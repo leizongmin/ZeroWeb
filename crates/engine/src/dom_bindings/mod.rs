@@ -132,6 +132,15 @@ pub fn refresh_dom_source_from_html(html: &str) {
     gc::set_dom_source(Rc::new(RefCell::new(zero_dom::parse_html(html))));
 }
 
+/// 在当前原生 DOM 源上执行只读闭包（未安装/已复位返回 `None`）。
+///
+/// 宿主查询回调（如 `__zw_script_selector_at`）复用 worker 快照换代时
+/// [`refresh_dom_source_from_html`] 已解析的 Document，避免 `with_query_view_doc`
+/// 在每次快照换代后再次 parse 整页 HTML。
+pub(crate) fn with_native_dom<R>(f: impl FnOnce(&zero_dom::Document) -> R) -> Option<R> {
+    gc::with_dom(f)
+}
+
 thread_local! {
     /// 见 [`state_generation`] 文档注：守护 thread_local 模板缓存的同线程代际计数。
     static NATIVE_STATE_GEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
