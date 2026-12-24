@@ -27105,6 +27105,7 @@
       if (ops !== 'finished') continue;
       if (!_zwAnimOverlap(anim, other)) continue;
       other._zwReplaced = true;
+      _zwAnimUnregisterEngine(other);
       _zwAnimScheduleOnremove(other);
     }
   }
@@ -27256,6 +27257,13 @@
       }
       return true;
     } catch (_eRAtt) { return false; }
+  }
+  function _zwAnimUnregisterEngine(anim) {
+    if (!anim) return;
+    if (anim._zwRegId != null && typeof __zw_js_anim_cancel === 'function') {
+      try { __zw_js_anim_cancel(anim._zwRegId); } catch (_eUnreg) {}
+    }
+    anim._zwRegId = null;
   }
   function _zwAnimScheduleFinishUpdate(anim) {
     if (anim._zwTlSec || anim._zwFinishUpdScheduled) return;
@@ -27417,6 +27425,7 @@
     return ct <= 0 ? 'finished' : 'running';
   }
   Animation.prototype._applyEndState = function (force) {
+    if (!force && this._zwRegId != null) return;
     var eff = this._effect;
     var end = eff && eff._endState;
     if (!end || this._committed) return;
@@ -27997,7 +28006,14 @@
     }
     this._committed = true;
   };
-  Animation.prototype.persist = function () { this._zwPersisted = true; this._zwReplaced = false; };
+  Animation.prototype.persist = function () {
+    var wasRemoved = !!this._zwReplaced;
+    this._zwPersisted = true;
+    this._zwReplaced = false;
+    if (wasRemoved && !this._zwTlSec && this._zwRegId == null && this._zwRegSpec) {
+      try { _zwAnimReattachEngine(this, this._currentTime); } catch (_ePersist) {}
+    }
+  };
   // 动画值进 gCS 刀：currentTime 改原型访问器——set 通知引擎注册表 seek（hold
   // 冻结点，ms；Web Animations §5.1 currentTime）；get 返回 held 值（含 null）。
   // 构造器/_finishNow/cancel 的 `this.currentTime = ...` 赋值经此路由，读面零漂移
