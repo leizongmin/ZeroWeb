@@ -163,6 +163,9 @@ impl BrowserApp {
             self.render_bookmarks_bar(&mut fills, &mut glyphs, width, toolbar_h, s);
         }
 
+        let chrome_fill_end = fills.len();
+        let chrome_glyph_end = glyphs.len();
+
         // 9. 页面内容区域（与工具栏无缝衔接：page_bg 直接填充到 chrome 边界）
         let chrome_top = self.chrome_top_y_for(s);
         let frame_bottom_y = self.page_frame_bottom_y_for(width, height);
@@ -201,6 +204,30 @@ impl BrowserApp {
 
         // 11. 页面内容（含滚动偏移）
         self.render_page_content(&mut fills, &mut glyphs, width, content_x, content_y, font_size, s);
+
+        // 滚动尚未被 compositor 确认时，页面字形按文档平移绘制，跨上沿的墨迹
+        // 会伸进工具栏。overlay 只重放 chrome 条带内的 fills/glyphs，挡住溢出。
+        // 确认后的视口位图已按视口裁切，不必重绘。
+        if let Some(tab_id) = self.shell.active_tab_id() {
+            let scroll = self.tab_scroll_state(tab_id);
+            let page_scrolled = scroll.x != 0.0 || scroll.y != 0.0;
+            let compositor_scroll_confirmed = self
+                .tabs
+                .snapshot(tab_id)
+                .and_then(|snapshot| snapshot.compositor_scroll)
+                .is_some_and(|(x, y)| x == scroll.x && y == scroll.y);
+            let use_compositor_viewport = !page_scrolled
+                || (crate::compositor_client::scroll_transform_enabled() && compositor_scroll_confirmed);
+            if page_scrolled && !use_compositor_viewport {
+                overlay_fills.extend(
+                    fills[..chrome_fill_end]
+                        .iter()
+                        .filter(|fill| fill.rect.origin.y + fill.rect.size.height <= chrome_top + 0.5)
+                        .cloned(),
+                );
+                overlay_glyphs.extend_from_slice(&glyphs[..chrome_glyph_end]);
+            }
+        }
 
         // 11b. 页面滚动条（overlay，始终显示于溢出时）
         self.render_page_scrollbars(

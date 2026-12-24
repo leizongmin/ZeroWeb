@@ -1368,6 +1368,28 @@ impl ImageCache {
         key
     }
 
+    /// 插入图片，并跳过已被占用的顺序键。
+    ///
+    /// compositor 位图与页面 `simple_hash(src)` 键共用同一张表。顺序键若撞上
+    /// 页面图片键，会把 `<img>` 像素盖掉。
+    pub fn insert_unique(&mut self, data: ImageData) -> ImageKey {
+        loop {
+            let key = ImageKey::new(self.next_key);
+            self.next_key = self.next_key.wrapping_add(1);
+            if self.entries.contains_key(&key) {
+                continue;
+            }
+            let entry = CacheEntry {
+                data: Arc::new(data),
+                animation: None,
+                ref_count: 1,
+                last_access_gen: self.current_gen,
+            };
+            self.entries.insert(key.clone(), entry);
+            return key;
+        }
+    }
+
     /// 使用指定的缓存键插入图片数据。
     ///
     /// 用于 reftest 场景：paint 系统通过 `simple_hash(src)` 生成 ImageKey，
@@ -4947,5 +4969,19 @@ mod s307_anim_frame_tests {
         let snap = cache.snapshot_entries();
         let snap_px = snap.get(&310).expect("快照含键").pixels.clone();
         assert_eq!(&snap_px[..8], &first_px[..8], "快照动画条目应固定首帧");
+    }
+
+    /// compositor 顺序键必须跳过已被页面 `simple_hash(src)` 占用的键，否则会盖掉 `<img>`。
+    #[test]
+    fn insert_unique_skips_occupied_sequential_keys() {
+        let mut cache = ImageCache::new(10, 1024 * 1024);
+        let page_key = ImageKey::new(0);
+        let page = ImageData::from_rgba(vec![9, 9, 9, 9], 1, 1).expect("page image");
+        let other = ImageData::from_rgba(vec![3, 3, 3, 3], 1, 1).expect("unique image");
+        cache.insert_with_key(page_key.clone(), page);
+        let unique = cache.insert_unique(other);
+        assert_ne!(unique, page_key);
+        assert_eq!(cache.get(&page_key).expect("page image").pixels[0], 9);
+        assert_eq!(cache.get(&unique).expect("unique image").pixels[0], 3);
     }
 }

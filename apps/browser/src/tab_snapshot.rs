@@ -198,13 +198,34 @@ impl TabSnapshot {
         self.image_cache.clear();
     }
 
-    /// 清除 compositor 提交、完成位图及其图片缓存，保留 legacy 页面快照。
+    /// 丢掉 compositor 位图条目，保留 renderer 注入的页面 `<img>` 像素。
+    ///
+    /// 滚动偏移尚未确认时，窗口用 `last_render` 画页面图片。提交 compositor
+    /// 帧时若清空整张缓存，回退帧会缺图，停下后再随视口位图恢复。
+    fn drop_compositor_bitmaps_from_cache(&mut self) {
+        if let Some(present) = self.compositor_present.as_ref() {
+            let key = present.image_key.clone();
+            self.image_cache.remove(&key);
+        }
+        if let Some(frame) = self.compositor_frame.as_ref() {
+            #[cfg(target_os = "linux")]
+            let placeholder = frame.gpu_direct && frame.image_key.0 == u64::MAX;
+            #[cfg(not(target_os = "linux"))]
+            let placeholder = false;
+            if !placeholder {
+                let key = frame.image_key.clone();
+                self.image_cache.remove(&key);
+            }
+        }
+    }
+
+    /// 清除 compositor 提交和完成位图，保留 legacy 页面快照与页面图片缓存。
     pub fn clear_compositor_state(&mut self) {
+        self.drop_compositor_bitmaps_from_cache();
         self.compositor_submission = None;
         self.compositor_frame = None;
         self.compositor_present = None;
         self.compositor_scroll = None;
-        self.image_cache.clear();
     }
 
     /// 是否将 `last_render` 合成到屏幕（loading 期间即使有帧也不绘制 stale 内容）。
@@ -257,8 +278,8 @@ impl TabSnapshot {
         let Ok(image) = ImageData::from_rgba(rgba, width, height) else {
             return false;
         };
-        self.image_cache.clear();
-        let image_key = self.image_cache.insert(image);
+        self.drop_compositor_bitmaps_from_cache();
+        let image_key = self.image_cache.insert_unique(image);
         self.compositor_present = None;
         self.compositor_frame = Some(CompositorFrame {
             surface_id: submission.surface_id,
@@ -301,14 +322,14 @@ impl TabSnapshot {
         }) {
             return false;
         }
-        self.image_cache.clear();
+        self.drop_compositor_bitmaps_from_cache();
         let image_key = shadow_rgba
             .and_then(|rgba| {
                 zero_render_foundation::image_cache::ImageData::from_rgba(rgba, width, height)
                     .ok()
-                    .map(|image| self.image_cache.insert(image))
+                    .map(|image| self.image_cache.insert_unique(image))
             })
-            .unwrap_or_else(|| ImageKey::new(0));
+            .unwrap_or_else(|| ImageKey::new(u64::MAX));
         self.compositor_present = None;
         self.compositor_frame = Some(CompositorFrame {
             surface_id: submission.surface_id,
@@ -350,7 +371,7 @@ impl TabSnapshot {
         if let Some(previous) = self.compositor_present.take() {
             self.image_cache.remove(&previous.image_key);
         }
-        let image_key = self.image_cache.insert(image);
+        let image_key = self.image_cache.insert_unique(image);
         self.compositor_present = Some(CompositorFrame {
             surface_id: page_surface_id,
             navigation_epoch: page.navigation_epoch,
@@ -370,6 +391,7 @@ mod tests {
     use super::*;
     use zero_render_foundation::color::Color;
     use zero_render_foundation::geometry::Rect;
+    use zero_render_foundation::image_cache::{ImageData, ImageKey};
     use zero_render_foundation::primitive::{FillPrimitive, RenderPrimitives};
 
     fn blue_render() -> PageRenderResult {
@@ -592,6 +614,83 @@ mod tests {
         assert!(snap.compositor_submission.is_none());
         assert!(snap.compositor_frame.is_none());
         assert!(snap.last_render.is_some());
+    }
+
+    /// 滚动回退要画 `last_render` 里的 `<img>`。提交 compositor 视口位图时
+    /// 不能把页面图片缓存一起清掉，否则 morning.work 的 RSS 图标会在滚动中消失。
+    #[test]
+    fn compositor_commit_keeps_page_images_for_scroll_fallback() {
+        let mut snap = TabSnapshot {
+            navigation_epoch: 3,
+            ..Default::default()
+        };
+        // 页面 `<img>` 用 `simple_hash(src)`，可能等于 compositor 顺序键起点 0。
+        let page_key = ImageKey::new(0);
+        let page_image = ImageData::from_rgba(vec![9, 8, 7, 255], 1, 1).expect("page image");
+        snap.image_cache.insert_with_key(page_key.clone(), page_image);
+
+        let submission = CompositorSubmission {
+            surface_id: 41,
+            navigation_epoch: 3,
+            frame_id: 8,
+        };
+        assert!(snap.record_compositor_submission(submission));
+        assert!(snap.commit_compositor_frame(submission, 1, 1, vec![0, 0, 255, 255], 0.0, 0.0));
+        assert_eq!(
+            snap.image_cache.get(&page_key).map(|image| image.pixels.clone()),
+            Some(vec![9, 8, 7, 255]),
+            "page image pixels must survive compositor viewport commit"
+        );
+        let first_frame_key = snap.compositor_frame.as_ref().unwrap().image_key.clone();
+        assert_ne!(first_frame_key, page_key);
+
+        assert!(snap.commit_compositor_frame(submission, 1, 1, vec![255, 0, 0, 255], 80.0, 0.0));
+        assert!(
+            snap.image_cache.get(&page_key).is_some(),
+            "replacing the compositor bitmap must not drop page images"
+        );
+        assert!(
+            snap.image_cache.get(&first_frame_key).is_none(),
+            "the previous compositor bitmap should be released"
+        );
+        let frame = snap.compositor_frame.as_ref().unwrap();
+        assert_eq!(snap.image_cache.get(&frame.image_key).unwrap().pixels, [255, 0, 0, 255]);
+
+        snap.clear_compositor_state();
+        assert!(
+            snap.image_cache.get(&page_key).is_some(),
+            "leaving compositor mode must keep page images for last_render fallback"
+        );
+    }
+
+    /// present 位图也走顺序键。若撞上页面 `simple_hash(src)`，会盖掉 `<img>`。
+    #[test]
+    fn compositor_present_keeps_page_images_when_sequential_key_collides() {
+        let mut snap = TabSnapshot {
+            navigation_epoch: 3,
+            ..Default::default()
+        };
+        let page_key = ImageKey::new(0);
+        snap.image_cache.insert_with_key(
+            page_key.clone(),
+            ImageData::from_rgba(vec![9, 8, 7, 255], 1, 1).expect("page image"),
+        );
+        let submission = CompositorSubmission {
+            surface_id: 41,
+            navigation_epoch: 3,
+            frame_id: 8,
+        };
+        assert!(snap.record_compositor_submission(submission));
+        assert!(snap.commit_compositor_frame(submission, 1, 1, vec![0, 0, 255, 255], 0.0, 0.0));
+        assert!(snap.commit_compositor_present_frame(submission.surface_id, 1, 1, vec![1, 2, 3, 255]));
+        assert_eq!(
+            snap.image_cache.get(&page_key).map(|image| image.pixels.clone()),
+            Some(vec![9, 8, 7, 255]),
+            "present bitmap must not overwrite page image pixels"
+        );
+        let present = snap.compositor_present.as_ref().unwrap();
+        assert_ne!(present.image_key, page_key);
+        assert_eq!(snap.image_cache.get(&present.image_key).unwrap().pixels, [1, 2, 3, 255]);
     }
 
     #[cfg(target_os = "linux")]
