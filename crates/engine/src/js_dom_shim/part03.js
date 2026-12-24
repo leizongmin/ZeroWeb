@@ -26897,6 +26897,10 @@
     this.playbackRate = 1;
     this._playState = 'idle';
     this._pending = false;
+    this._pendingPlay = false;
+    this._pendingPause = false;
+    this._pendingPlaybackRate = null;
+    this._zwAutoPlay = false;
     this._cancelled = false;
     this._committed = false;
     this.onfinish = null;
@@ -26932,6 +26936,57 @@
   try { Object.defineProperty(_zwAnimIdGet, 'name', { value: 'get id', configurable: true }); } catch (_eK173gn) {}
   try { Object.defineProperty(_zwAnimIdSet, 'name', { value: 'set id', configurable: true }); } catch (_eK173sn) {}
   Object.defineProperty(Animation.prototype, 'id', { get: _zwAnimIdGet, set: _zwAnimIdSet, enumerable: true, configurable: true });
+  function _zwAnimCoerceTime(v) {
+    if (v === undefined || v === null) return null;
+    if (typeof v === 'object' && typeof v._zwOmKind === 'function') {
+      if (v._zwOmKind() !== 'unit') throw new TypeError('Invalid CSSNumericValue for animation time');
+      var unit = String(v.unit || '');
+      if (unit === 's') return Number(v.value) * 1000;
+      if (unit === 'ms' || unit === 'number') return Number(v.value);
+      throw new TypeError('Invalid unit for animation time: ' + unit);
+    }
+    var n = Number(v);
+    if (n !== n) throw new TypeError('Invalid animation time');
+    return n;
+  }
+  function _zwAnimEffectEndTime(anim) {
+    var eff = anim && anim._effect;
+    if (!eff || !eff._timing) return 0;
+    try {
+      if (typeof eff._timing._animation === 'object' && eff._timing._animation
+          && typeof eff._timing._animation._zwTimingRefresh === 'function') {
+        eff._timing._animation._zwTimingRefresh();
+      }
+      var ct = _zwEffComputedTiming(eff._timing);
+      var et = ct && ct.endTime;
+      return (typeof et === 'number' && !isNaN(et)) ? et : 0;
+    } catch (_eEnd) { return 0; }
+  }
+  function _zwAnimEffectiveRate(anim) {
+    if (anim._pendingPlaybackRate != null) return Number(anim._pendingPlaybackRate);
+    var r = anim._playbackRate;
+    return (r === undefined || r === null) ? 1 : Number(r);
+  }
+  function _zwAnimComputePlayState(anim) {
+    if (anim._zwTlSec) return anim._playState;
+    var ct = null;
+    try { ct = anim.currentTime; } catch (_eCt) { ct = anim._currentTime; }
+    var hasStart = anim._startTime !== undefined && anim._startTime !== null;
+    if (anim._cancelled && ct == null && !hasStart && !anim._pendingPlay && !anim._pendingPause) return 'idle';
+    if (anim._pendingPause) return 'paused';
+    if (!anim._pendingPlay) {
+      if (!hasStart) {
+        if (ct === null || ct === undefined) return 'idle';
+        return 'paused';
+      }
+    }
+    if (ct === null || ct === undefined) return 'idle';
+    var rate = _zwAnimEffectiveRate(anim);
+    if (!rate) return 'running';
+    var end = _zwAnimEffectEndTime(anim);
+    if (rate > 0) return ct >= end ? 'finished' : 'running';
+    return ct <= 0 ? 'finished' : 'running';
+  }
   Animation.prototype._applyEndState = function (force) {
     var eff = this._effect;
     var end = eff && eff._endState;
@@ -26955,6 +27010,15 @@
   Animation.prototype._finishNow = function (atTime) {
     var self = this;
     self._playState = 'finished';
+    if (!self._zwTlSec) {
+      self._pendingPlay = false;
+      self._pendingPause = false;
+      self._pending = false;
+      if (self._pendingPlaybackRate != null) {
+        self._playbackRate = Number(self._pendingPlaybackRate);
+        self._pendingPlaybackRate = null;
+      }
+    }
     var dur = 0;
     if (self._effect && self._effect._timing) {
       var d = self._effect._timing.duration;
@@ -26970,42 +27034,103 @@
   };
   Animation.prototype.play = function () {
     var self = this;
-    if (self._playState === 'finished') {
-      // spec：重播重置 finished promise——headless 直接再走瞬间完成。
+    var rate = _zwAnimEffectiveRate(self);
+    var effEnd = _zwAnimEffectEndTime(self);
+    var ct = null;
+    try { ct = self.currentTime; } catch (_ePlCt) { ct = self._currentTime; }
+    var wasFinished = self._zwTlSec ? (self._playState === 'finished')
+      : (_zwAnimComputePlayState(self) === 'finished');
+    if (wasFinished) {
       self._finishedP = new Promise(function (r) { self._resolveFinish = r; });
       self._committed = false;
     }
     self._cancelled = false;
     self._playState = 'running';
-    self._pending = false;
-    // startTime 保持 unresolved（spec：play-pending 未 resolve）——computed 侧按 0
-    // 处理；hold time：fresh play / finished 重播 → currentTime 0（updateTiming
-    // 「animation in progress」族依赖同步 hold time 0 + 局部 delay 推进）。
-    if (self.currentTime == null || self._playState === 'finished') self.currentTime = 0;
-    if (self._playState !== 'running') self._playState = 'running';
+    self._pendingPlay = true;
+    self._pendingPause = false;
+    self._pending = true;
+    var rewound = false;
+    if (ct === null || ct === undefined
+        || (rate > 0 && ct >= effEnd) || (rate < 0 && ct <= 0)) {
+      ct = (rate < 0) ? effEnd : 0;
+      rewound = true;
+    }
+    if (!self._zwTlSec) {
+      self._startTime = null;
+      self._currentTime = ct;
+    } else if (rewound) {
+      self._currentTime = ct;
+    }
+    if (self._zwAutoPlay) {
+      if (!rate) self._playState = 'running';
+      else if (rate > 0) self._playState = (ct >= effEnd) ? 'finished' : 'running';
+      else self._playState = (ct <= 0) ? 'finished' : 'running';
+    }
     self._resolveReady(self);
-    // 动画值进 gCS 刀：play 重锚引擎注册表墙钟（running 求值 = now − anchor）。
     if (self._zwRegId != null && typeof __zw_js_anim_playpause === 'function') {
       try { __zw_js_anim_playpause(self._zwRegId, '0', String(Date.now())); } catch (_eJsPlay) {}
     }
-    // headless 瞬间完成：microtask 后 finished + onfinish + 末态持久化。
     _defer(function () {
-      if (!self._cancelled && self._playState === 'running') self._finishNow();
+      if (self._zwTlSec) return;
+      if (self._pendingPlay) {
+        self._pendingPlay = false;
+        self._pending = false;
+        if (self._pendingPlaybackRate != null) {
+          self._playbackRate = Number(self._pendingPlaybackRate);
+          self._pendingPlaybackRate = null;
+        }
+        if ((self._startTime === undefined || self._startTime === null) && self._timeline) {
+          var tl = null;
+          try { tl = self._timeline.currentTime; } catch (_eTlp) { tl = null; }
+          var r2 = (self._playbackRate === undefined ? 1 : Number(self._playbackRate));
+          if (tl !== null && tl !== undefined && r2 !== 0 && isFinite(r2)) {
+            var c2 = (self._currentTime === undefined || self._currentTime === null) ? 0 : Number(self._currentTime);
+            self._startTime = Number(tl) - c2 / r2;
+          }
+        }
+      }
+      if (self._zwAutoPlay && !self._cancelled && self._playState === 'running'
+          && !self._pendingPause) {
+        self._finishNow();
+      }
     });
   };
   Animation.prototype.pause = function () {
-    this._playState = 'paused';
-    // 动画值进 gCS 刀：pause 冻结引擎注册表求值点（fresh pause 冻结于当前相位，
-    // seek 后 hold 优先——harness「先 pause 后 seek」形态值域主通道）。
-    if (this._zwRegId != null && typeof __zw_js_anim_playpause === 'function') {
-      try { __zw_js_anim_playpause(this._zwRegId, '1', String(Date.now())); } catch (_eJsPz) {}
+    var self = this;
+    if (!self._zwTlSec) {
+      var ct = null;
+      try { ct = self.currentTime; } catch (_ePzCt) { ct = self._currentTime; }
+      if (ct !== null && ct !== undefined) self._currentTime = ct;
+      self._startTime = null;
+      self._pendingPause = true;
+      self._pendingPlay = false;
+      self._pending = true;
+      _defer(function () {
+        if (self._pendingPause) {
+          self._pendingPause = false;
+          self._pending = false;
+          self._resolveReady(self);
+        }
+      });
+    }
+    self._playState = 'paused';
+    if (self._zwRegId != null && typeof __zw_js_anim_playpause === 'function') {
+      try { __zw_js_anim_playpause(self._zwRegId, '1', String(Date.now())); } catch (_eJsPz) {}
     }
   };
   Animation.prototype.cancel = function () {
     this._cancelled = true;
     this._playState = 'idle';
-    this.currentTime = null;
-    // 动画值进 gCS 刀：cancel 移除引擎注册表条目（gCS 咨询即回落 underlying）。
+    this._pending = false;
+    this._pendingPlay = false;
+    this._pendingPause = false;
+    this._pendingPlaybackRate = null;
+    if (!this._zwTlSec) {
+      this._startTime = null;
+      this._currentTime = null;
+    } else {
+      this.currentTime = null;
+    }
     if (this._zwRegId != null && typeof __zw_js_anim_cancel === 'function') {
       try { __zw_js_anim_cancel(this._zwRegId); } catch (_eJsCxl) {}
     }
@@ -27013,6 +27138,13 @@
     if (typeof this.oncancel === 'function') {
       try { this.oncancel({ type: 'cancel', target: this }); } catch (_e) {}
     }
+  };
+  Animation.prototype.updatePlaybackRate = function (rate) {
+    if (arguments.length < 1) throw new TypeError("Failed to execute 'updatePlaybackRate' on 'Animation': 1 argument required, but only 0 present.");
+    var n = Number(rate);
+    if (n !== n || !isFinite(n)) n = 0;
+    this._pendingPlaybackRate = n;
+    if (!this._zwTlSec) this._pending = true;
   };
   Animation.prototype.finish = function () {
     if (this.playbackRate === 0) {
@@ -27034,10 +27166,6 @@
     this.playbackRate = -this.playbackRate;
     this.play();
     return this;
-  };
-  Animation.prototype.updatePlaybackRate = function (rate) {
-    if (arguments.length < 1) throw new TypeError("Failed to execute 'updatePlaybackRate' on 'Animation': 1 argument required, but only 0 present.");
-    this.playbackRate = Number(rate);
   };
   Animation.prototype.commitStyles = function () {
     if (!this || typeof this !== 'object' || !Object.prototype.hasOwnProperty.call(this, '_playState')) {
@@ -27269,14 +27397,38 @@
       return this._currentTime;
     },
     set: function (v) {
-      var nv = v == null ? null : Number(v);
-      if (nv !== null && this._startTime !== undefined && this._startTime !== null && this._timeline
+      var nv = _zwAnimCoerceTime(v);
+      if (nv === null) {
+        var hasHold = this._currentTime !== null && this._currentTime !== undefined;
+        var hasStart = this._startTime !== undefined && this._startTime !== null && this._timeline;
+        if (!this._zwTlSec && (hasHold || hasStart)) {
+          throw new TypeError('Cannot set currentTime to unresolved while current time is resolved');
+        }
+      } else if (this._startTime !== undefined && this._startTime !== null && this._timeline
           && !this._zwTlSec) {
         var tl2 = null;
         try { tl2 = this._timeline.currentTime; } catch (_eTl2) { tl2 = null; }
         var rate2 = (this._playbackRate === undefined ? 1 : Number(this._playbackRate));
         if (tl2 !== null && tl2 !== undefined && isFinite(Number(tl2)) && rate2 !== 0 && isFinite(rate2)) {
           this._startTime = Number(tl2) - nv / rate2;
+        }
+      }
+      if (!this._zwTlSec) {
+        if (this._pendingPlaybackRate != null) {
+          this._playbackRate = Number(this._pendingPlaybackRate);
+          this._pendingPlaybackRate = null;
+        }
+        if (this._pendingPlay || this._pendingPause) {
+          this._pendingPlay = false;
+          this._pendingPause = false;
+          this._pending = false;
+        }
+        if (nv !== null && this._zwAutoPlay && !this._pending) {
+          var rate3 = (this._playbackRate === undefined ? 1 : Number(this._playbackRate));
+          var end3 = _zwAnimEffectEndTime(this);
+          if (!rate3) this._playState = 'running';
+          else if (rate3 > 0) this._playState = nv >= end3 ? 'finished' : 'running';
+          else this._playState = nv <= 0 ? 'finished' : 'running';
         }
       }
       this._currentTime = nv;
@@ -27306,11 +27458,18 @@
     configurable: true,
   });
   Object.defineProperty(Animation.prototype, 'playState', {
-    get: function () { return this._playState; },
+    get: function () {
+      if (this._zwTlSec || this._zwAutoPlay) return this._playState;
+      return _zwAnimComputePlayState(this);
+    },
     configurable: true,
   });
   Object.defineProperty(Animation.prototype, 'pending', {
-    get: function () { return this._pending; },
+    get: function () {
+      if (this._zwTlSec) return this._pending;
+      return !!(this._pending || this._pendingPlay || this._pendingPause
+        || this._pendingPlaybackRate != null);
+    },
     configurable: true,
   });
   // duration：非 spec 属性（spec 走 effect.getTiming().duration）——R2965 旧形态与
@@ -27353,6 +27512,7 @@
     if (effectOptions && effectOptions.id != null) anim.id = String(effectOptions.id);
     anim._sel = sel;
     anim._handle = handle;
+    anim._zwAutoPlay = true;
     anim.play();
     var _akey = _elKey(sel, handle);
     (_elementAnimations[_akey] || (_elementAnimations[_akey] = [])).push(anim);

@@ -155,6 +155,15 @@
       if (!Object.prototype.hasOwnProperty.call(this, 'currentTime')) {
         if (nt !== null) this._currentTime = null;
         else if (hadStart) this._currentTime = prevCt;
+        if (this._pendingPlaybackRate != null) {
+          this._playbackRate = Number(this._pendingPlaybackRate);
+          this._pendingPlaybackRate = null;
+        }
+        if (this._pendingPlay || this._pendingPause) {
+          this._pendingPlay = false;
+          this._pendingPause = false;
+          this._pending = false;
+        }
       }
     }, 'set startTime', 1),
     enumerable: true, configurable: true
