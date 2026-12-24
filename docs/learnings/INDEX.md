@@ -5,10 +5,11 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（444）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（445）
 
 - 2026-12-24 [圆角矩形硬光栅会让 4px 芯片角看起来更方](bugs/2026-12/2026-12-24-rounded-rect-cpu-hard-edge-looks-square.md) — zero-render-foundation
 - 2026-12-24 [替换元素百分比 max-width 的 min-content 仍按固有宽，flex 右栏被二维码撑开](bugs/2026-12/2026-12-24-replaced-percent-max-width-flex-min-content.md) — crates/layout-engine,crates/taffy-local
+- 2026-12-24 [part28 accname 覆写层丢 k236 RT 消费子域——同名词覆写必须接住被覆写面的全部消费臂](bugs/2026-12/2026-12-24-part28-accname-override-loses-rt-consumer-domain.md) — engine
 - 2026-12-24 [part03 `in` 预置组合分支共享 base 名单——收窄默认门必须同步收窄 concat 链](bugs/2026-12/2026-12-24-part03-in-preset-combo-branch-shared-base-leak.md) — engine
 - 2026-12-24 [嵌套浮动后的空 cleared 兄弟没有把父级 auto 高度撑到浮动底](bugs/2026-12/2026-12-24-nested-float-clearfix-empty-clearance-height.md) — layout-engine
 - 2026-12-24 [iframe 文档 tag 查询零命中回落整页序列化，评论脚本赶不上默认超时](bugs/2026-12/2026-12-24-iframe-detached-query-miss-outerhtml-stall.md) — engine, tests/wpt-runner
