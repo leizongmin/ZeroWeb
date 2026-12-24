@@ -26061,11 +26061,15 @@
     var localTime = null;
     var anim = t._animation || null;
     if (anim && anim.currentTime != null) {
-      // CSS 动画槽位 startTime 为 timeline 秒、currentTime 为毫秒（shim 约定）——
-      // localTime 统一毫秒口径；构造 Animation 依调用方单位原样。
-      var st = anim.startTime;
-      if (st != null && anim._zwTlSec) st = st * 1000;
-      localTime = anim.currentTime - (st == null ? 0 : st);
+      // CSS 动画槽位 startTime 为 timeline 秒、currentTime 为毫秒（shim 约定）；
+      // 普通 Animation 的 local time 即 animation.currentTime（无需再减 startTime）。
+      if (anim._zwTlSec) {
+        var st = anim.startTime;
+        if (st != null) st = st * 1000;
+        localTime = anim.currentTime - (st == null ? 0 : st);
+      } else {
+        localTime = anim.currentTime;
+      }
     }
 
     // §4.9.2 相位边界按 endTime 裁剪后的活动区间计算；负 playbackRate 时
@@ -26958,11 +26962,17 @@
       try { ev.type = type; } catch (_eEv4) {}
     }
     try {
-      if (typeof anim.dispatchEvent === 'function') anim.dispatchEvent(ev);
-    } catch (_eDisp) {}
-    var handler = anim[propName];
-    if (typeof handler === 'function') {
-      try { handler.call(anim, ev); } catch (_eHnd) {}
+      if (typeof anim.dispatchEvent === 'function') {
+        anim.dispatchEvent(ev);
+      } else {
+        var handler = anim[propName];
+        if (typeof handler === 'function') handler.call(anim, ev);
+      }
+    } catch (_eDisp) {
+      var handler2 = anim[propName];
+      if (typeof handler2 === 'function') {
+        try { handler2.call(anim, ev); } catch (_eHnd) {}
+      }
     }
   }
   function _zwAnimScheduleOnfinish(anim, ctOverride) {
@@ -26992,6 +27002,68 @@
         _zwAnimDispatchPlaybackEvent(anim, 'cancel', null, tlOc, 'oncancel');
       });
     });
+  }
+  function _zwAnimScheduleOnremove(anim) {
+    if (anim._zwTlSec || anim._zwOnremoveScheduled) return;
+    anim._zwOnremoveScheduled = true;
+    var evCt = null;
+    try {
+      evCt = (anim._currentTime !== undefined && anim._currentTime !== null)
+        ? anim._currentTime : anim.currentTime;
+    } catch (_eRmCt) { evCt = anim._currentTime; }
+    _defer(function () {
+      anim._zwOnremoveScheduled = false;
+      if (!anim._zwReplaced) return;
+      var tl = null;
+      try { tl = anim._timeline ? anim._timeline.currentTime : null; } catch (_eRmTl) { tl = null; }
+      _zwAnimDispatchPlaybackEvent(anim, 'remove', evCt, tl, 'onremove');
+    });
+  }
+  function _zwAnimOverlap(a, b) {
+    if (!a || !b) return false;
+    if ((a._sel || null) !== (b._sel || null)) return false;
+    if ((a._handle || null) !== (b._handle || null)) return false;
+    var ta = a._effect && a._effect._timing, tb = b._effect && b._effect._timing;
+    if (!ta || !tb) return false;
+    if ((ta.pseudoElement || null) !== (tb.pseudoElement || null)) return false;
+    var kfa = a._effect._keyframes || [], kfb = b._effect._keyframes || [];
+    var pa = {}, pb = {};
+    function collect(kfs, out) {
+      for (var i = 0; i < kfs.length; i++) {
+        var fr = kfs[i] || {};
+        for (var k in fr) {
+          if (!Object.prototype.hasOwnProperty.call(fr, k)) continue;
+          if (k === 'offset' || k === 'computedOffset' || k === 'easing' || k === 'composite') continue;
+          out[k] = true;
+        }
+      }
+    }
+    collect(kfa, pa); collect(kfb, pb);
+    for (var k1 in pa) if (pb[k1]) return true;
+    // Animations with empty keyframes (e.g. null effect keyframes) overlap.
+    return Object.keys(pa).length === 0 && Object.keys(pb).length === 0;
+  }
+  function _zwAnimReplaceOlder(anim) {
+    if (!anim || anim._zwTlSec || !anim._effect || !anim._effect._timing) return;
+    var fill = anim._effect._timing.fill;
+    if (fill !== 'forwards' && fill !== 'both') return;
+    var key = _elKey(anim._sel, anim._handle);
+    if (!key || typeof _elementAnimations === 'undefined') return;
+    var arr = _elementAnimations[key] || [];
+    for (var i = 0; i < arr.length; i++) {
+      var other = arr[i];
+      if (!other || other === anim || !other._effect || !other._effect._timing) continue;
+      if (other._zwReplaced || other._zwPersisted) continue;
+      if ((other._zwSeq || 0) >= (anim._zwSeq || 0)) continue;
+      var ofill = other._effect._timing.fill;
+      if (ofill !== 'forwards' && ofill !== 'both') continue;
+      var ops = other._playState;
+      try { if (other.playState === 'finished') ops = 'finished'; } catch (_eRpPs) {}
+      if (ops !== 'finished') continue;
+      if (!_zwAnimOverlap(anim, other)) continue;
+      other._zwReplaced = true;
+      _zwAnimScheduleOnremove(other);
+    }
   }
   function _zwAnimReattachEngine(anim, ct) {
     if (!anim || !anim._zwRegSpec || typeof __zw_js_anim_register !== 'function') return false;
@@ -27212,6 +27284,7 @@
     _zwAnimResolveFinished(self);
     self._zwOnfinishCt = dur;
     _zwAnimScheduleOnfinish(self, dur);
+    _zwAnimReplaceOlder(self);
   };
   Animation.prototype.play = function () {
     var self = this;
