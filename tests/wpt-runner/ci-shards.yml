@@ -725,3 +725,9 @@ shards:
     fetch: "fetch-wpt-webusb"
     fetch_scripts: ""
     time_limit: 1800
+  # 2026-12-24：W3C WebVTT（webvtt/ API/解析 74 测试页，251 子测分母）。
+  - name: webvtt
+    suites: "webvtt"
+    fetch: "fetch-wpt-webvtt"
+    fetch_scripts: ""
+    time_limit: 900

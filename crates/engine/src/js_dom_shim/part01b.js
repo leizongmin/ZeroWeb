@@ -158,21 +158,36 @@
   //（onenter/onexit + dispatchEvent——TextTrackCue-onenter/onexit 断言面）。
   // https://w3c.github.io/webvtt/#vttcue-interface
   function VTTCue(startTime, endTime, text) {
+    if (!(this instanceof VTTCue)) {
+      throw new TypeError("Failed to construct 'VTTCue': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
+    }
+    if (arguments.length < 3) {
+      throw new TypeError("Failed to construct 'VTTCue': 3 arguments required, but only " + arguments.length + " present.");
+    }
+    var _st = Number(startTime);
+    if (isNaN(_st) || !isFinite(_st)) {
+      throw new TypeError("Failed to construct 'VTTCue': startTime must be a finite number.");
+    }
+    var _et = Number(endTime);
+    if (isNaN(_et) || _et === -Infinity) {
+      throw new TypeError("Failed to construct 'VTTCue': endTime must be a number other than -Infinity.");
+    }
     var cue = Object.create(VTTCue.prototype);
-    var _st = Number(startTime); if (isNaN(_st)) _st = 0;
-    var _et = Number(endTime); if (isNaN(_et)) _et = 0;
     cue._zwStartTime = _st;
     cue._zwEndTime = _et;
-    cue._zwText = String(text == null ? '' : text);
+    cue._zwText = String(text);
     cue._zwId = '';
     cue._zwPauseOnExit = false;
     cue._zwTrack = null;
     // WebVTT region/line 定位选项缺省面（vttcue-interface；headless 不做视觉布局，
     // 仅 IDL 存储——track-add-remove-cue / vtt-cue-float-precision 断言面）。
+    cue._zwRegion = null;
     cue._zwVertical = '';
     cue._zwSnapToLines = true;
     cue._zwLine = 'auto';
+    cue._zwLineAlign = 'start';
     cue._zwPosition = 'auto';
+    cue._zwPositionAlign = 'auto';
     cue._zwSize = 100;
     cue._zwAlign = 'center';
     globalThis._zwCueEnsureEventTarget(cue);
@@ -532,7 +547,7 @@
   });
   Object.defineProperty(VTTCue.prototype, 'text', {
     get: function () { return this._zwText; },
-    set: function (v) { this._zwText = String(v == null ? '' : v); },
+    set: function (v) { this._zwText = String(v); },
     configurable: true,
   });
   Object.defineProperty(VTTCue.prototype, 'id', {
@@ -548,6 +563,33 @@
   Object.defineProperty(VTTCue.prototype, 'track', {
     get: function () { return this._zwTrack; },
     set: function () {},
+    configurable: true,
+  });
+  Object.defineProperty(VTTCue.prototype, 'region', {
+    get: function () { return this._zwRegion === undefined ? null : this._zwRegion; },
+    set: function (v) {
+      if (v === null || v === undefined) { this._zwRegion = null; return; }
+      if (typeof globalThis.VTTRegion !== 'function' || !(v instanceof globalThis.VTTRegion)) {
+        throw new TypeError("Failed to set the 'region' property on 'VTTCue': The provided value is not of type 'VTTRegion'.");
+      }
+      this._zwRegion = v;
+    },
+    configurable: true,
+  });
+  Object.defineProperty(VTTCue.prototype, 'lineAlign', {
+    get: function () { return this._zwLineAlign || 'start'; },
+    set: function (v) {
+      var s = String(v == null ? '' : v);
+      if (s === 'start' || s === 'center' || s === 'end') this._zwLineAlign = s;
+    },
+    configurable: true,
+  });
+  Object.defineProperty(VTTCue.prototype, 'positionAlign', {
+    get: function () { return this._zwPositionAlign || 'auto'; },
+    set: function (v) {
+      var s = String(v == null ? '' : v);
+      if (s === 'line-left' || s === 'center' || s === 'line-right' || s === 'auto') this._zwPositionAlign = s;
+    },
     configurable: true,
   });
   // onenter/onexit：初值 null、赋 undefined → null（TextTrackCue-onenter/onexit 断言面）。
@@ -657,9 +699,28 @@
   // 行为为准）。
   // https://www.w3.org/TR/webvtt1/#webvtt-cue-text-parsing-rules
   var _zwCueDecodeEntities = function (raw) {
-    return String(raw)
-      .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-      .replace(/&lrm;/g, '‎').replace(/&rlm;/g, '‏').replace(/&nbsp;/g, ' ');
+    var str = String(raw);
+    if (str.indexOf('&') < 0) return str;
+    try {
+      var doc = globalThis.document;
+      if (doc && typeof doc.createElement === 'function') {
+        var div = doc.createElement('div');
+        div.innerHTML = str;
+        var txt = div.textContent;
+        if (typeof txt === 'string') return txt;
+      }
+    } catch (_eEnt) {}
+    return str
+      .replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"').replace(/&nbsp;/gi, '\u00A0')
+      .replace(/&lrm;/gi, '\u200E').replace(/&rlm;/gi, '\u200F');
+  };
+  var _zwCueNormTimestamp = function (ts) {
+    var m = /^(?:(\d+):)?([0-5]\d):([0-5]\d)\.(\d{3})$/.exec(ts);
+    if (!m) return ts;
+    var h = m[1] ? m[1] : '00';
+    if (h.length < 2) h = ('0' + h).slice(-2);
+    return h + ':' + m[2] + ':' + m[3] + '.' + m[4];
   };
   globalThis._zwCueTextToFragment = function (text) {
     var doc = globalThis.document;
@@ -668,14 +729,14 @@
     var raw = String(text == null ? '' : text);
     var i = 0, n = raw.length;
     var top = function () { return stack.length ? stack[stack.length - 1] : null; };
+    var parentEl = function () { return top() ? top().el : frag; };
     var appendText = function (seg) {
       if (!seg) return;
-      (top() ? top().el : frag).appendChild(doc.createTextNode(_zwCueDecodeEntities(seg)));
+      parentEl().appendChild(doc.createTextNode(_zwCueDecodeEntities(seg)));
     };
-    var isNameChar = function (ch) { return /[a-zA-Z\-]/.test(ch); };
-    var isClassChar = function (ch) { return ch !== '>' && ch !== '.' && !/\s/.test(ch); }; // '>' 终止 tag；'.' 分隔下一段 class
+    var isNameChar = function (ch) { return /[a-zA-Z]/.test(ch); };
+    var isClassChar = function (ch) { return ch !== '>' && ch !== '.' && ch !== '<' && !/[\t\n\f\r ]/.test(ch); };
     if (n === 0) {
-      // 空 cue：单空 Text 节点（track-cue-empty 断言面——childNodes.length===1 + data ''）。
       frag.appendChild(doc.createTextNode(''));
       return frag;
     }
@@ -683,30 +744,36 @@
       var lt = raw.indexOf('<', i);
       if (lt < 0) { appendText(raw.slice(i)); break; }
       appendText(raw.slice(i, lt));
-      // 闭合标签 '</name>'——无效形态（'</ b>' name 前空白）吞到 '>' 整体忽略；
-      // 有效但无匹配名 → 忽略闭合（内容保留）。
+      // Timestamp tag -> ProcessingInstruction(target=timestamp, data=normalized).
+      var tsMatch = /^<((?:\d+:)?[0-5]\d:[0-5]\d\.\d{3})>?/.exec(raw.slice(lt));
+      if (tsMatch) {
+        try {
+          parentEl().appendChild(doc.createProcessingInstruction('timestamp', _zwCueNormTimestamp(tsMatch[1])));
+        } catch (_ePi) {}
+        i = lt + tsMatch[0].length;
+        continue;
+      }
+      // Closing tag '</name>' — malformed/unmatched token ignored.
       if (raw.charAt(lt + 1) === '/') {
-        var j = lt + 2, name = '';
-        while (j < n && isNameChar(raw.charAt(j))) { name += raw.charAt(j); j++; }
-        var jSk = j;
-        while (jSk < n && /\s/.test(raw.charAt(jSk))) jSk++;
-        var valid = name !== '' && jSk < n && raw.charAt(jSk) === '>';
-        if (valid) {
-          for (var k = stack.length - 1; k >= 0; k--) {
-            if (stack[k].name === name) { stack.length = k; break; } // 收拢其上全部
+        var jc = lt + 2, cname = '';
+        while (jc < n && isNameChar(raw.charAt(jc))) { cname += raw.charAt(jc); jc++; }
+        while (jc < n && /[ \t\n\f\r]/.test(raw.charAt(jc))) jc++;
+        if (cname !== '' && jc < n && raw.charAt(jc) === '>') {
+          if (cname === 'ruby') {
+            if (top() && top().name === 'rt') stack.pop();
+            if (top() && top().name === 'ruby') stack.pop();
+          } else if (top() && top().name === cname) {
+            stack.pop();
           }
-          i = jSk + 1;
+          i = jc + 1;
         } else {
-          var gtX = raw.indexOf('>', lt + 2);
-          i = gtX < 0 ? n : gtX + 1;
+          var gtC = raw.indexOf('>', lt + 2);
+          i = gtC < 0 ? n : gtC + 1;
         }
         continue;
       }
-      // '<' 后空白（'< character...'）→ annotation 态（spec：空 tag 的 annotation——
-      // 无 DOM 产物），吞到下一个**原始 '>'**（实体形态不终止——entities-wrong
-      //「ends only at the next &gt;」断言面：textContent 只剩 '<' 前文本）；无 '>' →
-      // 吞到末尾。
-      if (lt + 1 >= n || /\s/.test(raw.charAt(lt + 1))) {
+      // '<' followed by whitespace / EOF -> annotation-less bogus tag: swallow to next '>'.
+      if (lt + 1 >= n || /[ \t\n\f\r]/.test(raw.charAt(lt + 1))) {
         var aEnd = raw.indexOf('>', lt + 1);
         i = aEnd < 0 ? n : aEnd + 1;
         continue;
@@ -714,68 +781,78 @@
       var p = lt + 1, name = '';
       while (p < n && isNameChar(raw.charAt(p))) { name += raw.charAt(p); p++; }
       if (name === '') {
-        // '<00:00:05.000>' timestamp 类（name 位非字母）→ 吞到 '>'（paint-on 锚点
-        // 无 DOM 产物——timestamp textContent 断言面）。
         var gtT = raw.indexOf('>', lt + 1);
         i = gtT < 0 ? n : gtT + 1;
         continue;
       }
-      var isSupported = /^(b|i|u|ruby|rt|c|v|timestamp)$/.test(name);
+      var isSupported = /^(b|i|u|ruby|rt|c|v|lang)$/.test(name);
       var hasRubyAncestor = function () {
         for (var q = stack.length - 1; q >= 0; q--) if (stack[q].name === 'ruby') return true;
         return false;
       };
       if (!isSupported) {
-        // 未知标签（<h1>/<a href>/<ul>/<img>/<video> 等）：跳到 '>'，忽略标签本身，
-        // 内容照常输出（unsupported-markup textContent 断言面）。未闭合 → 跳到末尾。
         var gt4 = raw.indexOf('>', p);
         i = gt4 < 0 ? n : gt4 + 1;
         continue;
       }
-      // class 列表（'.' 前缀连续段；字符集 = 非空白）。
+      // Classes: '.' followed by token until whitespace/'.'/'>'/'<'.
       var classes = [];
       var parseOk = true;
       var annotation = '';
-      var el = null;
       while (parseOk && p < n && raw.charAt(p) === '.') {
         p++;
         var cls = '';
         while (p < n && isClassChar(raw.charAt(p))) { cls += raw.charAt(p); p++; }
-        if (cls === '') parseOk = false;
-        else classes.push(cls);
+        if (cls === '') { parseOk = false; break; }
+        classes.push(cls);
       }
-      // annotation：class 后空白 → 剥空白后到 '>' 的段为 annotation（v → title）。
-      if (parseOk && p < n && /\s/.test(raw.charAt(p))) {
+      // Optional annotation after whitespace (valid for v/lang; ignored or classed for others).
+      if (parseOk && p < n && /[ \t\n\f\r]/.test(raw.charAt(p))) {
         var q2 = p;
-        while (q2 < n && /\s/.test(raw.charAt(q2))) q2++;
+        while (q2 < n && /[ \t\n\f\r]/.test(raw.charAt(q2))) q2++;
         var gt2 = raw.indexOf('>', q2);
         if (gt2 < 0) parseOk = false;
-        else { annotation = raw.slice(q2, gt2).replace(/\s+$/, ''); p = gt2; }
+        else { annotation = raw.slice(q2, gt2).replace(/[ \t\n\f\r]+$/, ''); p = gt2; }
       } else if (parseOk) {
-        if (raw.charAt(p) !== '>') parseOk = false; // name/class 后必须紧跟 '>'（无 annotation）
+        if (p < n && raw.charAt(p) !== '>') parseOk = false;
       }
       if (!parseOk || p >= n) {
-        // 无效起始标签（'<v&Doe Hunter>' 等——name/class/annotation 语法错）→ 整体
-        // 吞到 '>'（文本不保留——voice-bad/class-bad 断言面）。
         var gtB = raw.indexOf('>', lt + 1);
-        i = gtB < 0 ? n : gtB + 1;
+        if (gtB < 0) {
+          // Special tokenizer EOF cases observed by WPT: '<c' / '<c.' produce an empty span.
+          if (name === 'c') {
+            var eofSpan = doc.createElement('span');
+            if (classes.length) eofSpan.className = classes.join(' ');
+            parentEl().appendChild(eofSpan);
+          }
+          i = n;
+        } else {
+          i = gtB + 1;
+        }
         continue;
       }
-      if (name === 'c' || name === 'v') {
+      var el = null;
+      if (name === 'c') {
         el = doc.createElement('span');
         if (classes.length) el.className = classes.join(' ');
-        if (name === 'v' && annotation) el.title = annotation;
+      } else if (name === 'v') {
+        el = doc.createElement('span');
+        if (classes.length) el.className = classes.join(' ');
+        el.title = _zwCueDecodeEntities(annotation);
+      } else if (name === 'lang') {
+        if (!annotation) { i = p + 1; continue; }
+        el = doc.createElement('span');
+        if (classes.length) el.className = classes.join(' ');
+        el.lang = _zwCueDecodeEntities(annotation);
       } else if (name === 'rt') {
-        // rt 无 class/annotation 面（spec webvtt rt span）
-        if (!hasRubyAncestor()) { i = p + 1; continue; } // 裸 rt → 忽略标签保留内容
+        if (!hasRubyAncestor()) { i = p + 1; continue; }
         el = doc.createElement('rt');
-      } else if (name === 'timestamp') {
-        i = p + 1; continue; // paint-on 时间锚点——DOM 无产物（textContent 对拍面）
+        if (classes.length) el.className = classes.join(' ');
       } else {
-        el = doc.createElement(name); // b/i/u/ruby
-        if (classes.length) el.className = classes.join(' '); // i.larger → class="larger"（markup.vtt cues[1] 断言面）
+        el = doc.createElement(name);
+        if (classes.length) el.className = classes.join(' ');
       }
-      (top() ? top().el : frag).appendChild(el);
+      parentEl().appendChild(el);
       stack.push({ el: el, name: name });
       i = p + 1;
     }

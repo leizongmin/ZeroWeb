@@ -26480,126 +26480,201 @@
   //    文本原样）；
   // ④ 实体解码（&amp; &lt; &gt; &lrm; &rlm; &nbsp;——entities.vtt 断言面）；
   // ⑤ 时间行解析容错（小时位缺省/超 24h 小时、空格变体——timings-hour 面）。
+  function _zwVttPct(val) {
+    var m = /^(\d+(?:\.\d+)?|\.\d+)%$/.exec(val);
+    if (!m) return null;
+    var n = Number(m[1]);
+    if (!isFinite(n) || n < 0 || n > 100) return null;
+    return n;
+  }
+  function _zwVttNumber(val) {
+    if (!/^-?(?:\d+(?:\.\d+)?)$/.test(val)) return null;
+    var n = Number(val);
+    if (!isFinite(n)) return null;
+    if (n === 0) n = 0;
+    return n;
+  }
+  function _zwVttParseTimestamp(s) {
+    var m = /^(?:(\d+):)?([0-5]\d):([0-5]\d)\.(\d{3})$/.exec(String(s).trim());
+    if (!m) return NaN;
+    return (m[1] ? Number(m[1]) * 3600 : 0) + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / 1000;
+  }
+  function _zwVttLineAlignValid(v) { return v === 'start' || v === 'center' || v === 'end'; }
+  function _zwVttPosAlignValid(v) { return v === 'auto' || v === 'line-left' || v === 'center' || v === 'line-right'; }
+  function _zwVttParseTimingLine(line) {
+    var m = /^[ \t\f]*((?:\d+:)?[0-5]\d:[0-5]\d\.\d{3})[ \t\f]*-->[ \t\f]*((?:\d+:)?[0-5]\d:[0-5]\d\.\d{3})(.*)$/.exec(line);
+    if (!m) return null;
+    var st = _zwVttParseTimestamp(m[1]);
+    var et = _zwVttParseTimestamp(m[2]);
+    if (isNaN(st) || isNaN(et)) return null;
+    return { start: st, end: et, settings: m[3] };
+  }
+  function _zwVttApplyRegionBlock(regLines) {
+    var region = new globalThis.VTTRegion();
+    var id = '';
+    var tokens = [];
+    for (var li = 0; li < regLines.length; li++) {
+      var parts = String(regLines[li]).split(/[ \t\f]+/);
+      for (var pi = 0; pi < parts.length; pi++) if (parts[pi]) tokens.push(parts[pi]);
+    }
+    for (var ti = 0; ti < tokens.length; ti++) {
+      var tok = tokens[ti];
+      var ci = tok.indexOf(':');
+      if (ci <= 0) continue;
+      var name = tok.slice(0, ci);
+      var val = tok.slice(ci + 1);
+      if (name === 'id') {
+        if (val.length > 0) id = val;
+      } else if (name === 'width') {
+        var w = _zwVttPct(val);
+        if (w !== null) region.width = w;
+      } else if (name === 'lines') {
+        if (/^\d+$/.test(val)) {
+          var ln = Number(val);
+          if (isFinite(ln) && ln >= 0 && ln <= 4294967295) region.lines = ln;
+        }
+      } else if (name === 'regionanchor' || name === 'viewportanchor') {
+        var ap = val.split(',');
+        if (ap.length === 2) {
+          var ax = _zwVttPct(ap[0]);
+          var ay = _zwVttPct(ap[1]);
+          if (ax !== null && ay !== null) {
+            if (name === 'regionanchor') { region.regionAnchorX = ax; region.regionAnchorY = ay; }
+            else { region.viewportAnchorX = ax; region.viewportAnchorY = ay; }
+          }
+        }
+      } else if (name === 'scroll') {
+        if (val === 'up') region.scroll = 'up';
+      }
+    }
+    if (id.length > 0) {
+      region.id = id;
+      _zwVttRegionsMap[id] = region;
+    }
+  }
+  var _zwVttRegionsMap = Object.create(null);
+  function _zwVttApplyCueSettings(cue, settings) {
+    var toks = String(settings).split(/[ \t\f]+/);
+    for (var k = 0; k < toks.length; k++) {
+      var tok = toks[k];
+      if (!tok) continue;
+      var ci = tok.indexOf(':');
+      if (ci <= 0) continue;
+      if (tok.charAt(0) === '<') continue;
+      var name = tok.slice(0, ci);
+      var val = tok.slice(ci + 1);
+      if (name === 'align') {
+        if (val === 'start' || val === 'center' || val === 'end' || val === 'left' || val === 'right') cue.align = val;
+      } else if (name === 'vertical') {
+        if (val === 'rl' || val === 'lr') cue.vertical = val;
+      } else if (name === 'line') {
+        var lp = val.split(',');
+        var mainL = lp[0];
+        if (lp.length > 2) continue;
+        var alignL = lp.length === 2 ? lp[1] : null;
+        if (alignL !== null && !_zwVttLineAlignValid(alignL)) continue;
+        if (mainL.indexOf('%') >= 0) {
+          var pctL = _zwVttPct(mainL);
+          if (pctL === null) continue;
+          cue.line = pctL;
+          cue.snapToLines = false;
+        } else {
+          var numL = _zwVttNumber(mainL);
+          if (numL === null) continue;
+          cue.line = numL;
+          cue.snapToLines = true;
+        }
+        if (alignL !== null) cue.lineAlign = alignL;
+      } else if (name === 'position') {
+        var pp = val.split(',');
+        if (pp.length > 2) continue;
+        var pctP = _zwVttPct(pp[0]);
+        if (pctP === null) continue;
+        var alignP = pp.length === 2 ? pp[1] : null;
+        if (alignP !== null && !(alignP === 'line-left' || alignP === 'center' || alignP === 'line-right')) continue;
+        cue.position = pctP;
+        cue.positionAlign = alignP === null ? 'auto' : alignP;
+      } else if (name === 'size') {
+        var sz = _zwVttPct(val);
+        if (sz !== null) cue.size = sz;
+      } else if (name === 'region') {
+        if (val.length > 0 && Object.prototype.hasOwnProperty.call(_zwVttRegionsMap, val)) {
+          cue.region = _zwVttRegionsMap[val];
+        }
+      }
+    }
+  }
+  // Full-file WebVTT parser (with REGION blocks, strict timing lines and cue settings).
+  // https://w3c.github.io/webvtt/#webvtt-parser-algorithm
   globalThis._zwParseVtt = function (text) {
     try {
       var raw = String(text == null ? '' : text)
-        .replace(/^﻿/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+        .replace(/^\uFEFF/, '')
+        .replace(/\0/g, '\uFFFD')
+        .replace(/\r\n/g, '\n')
+        .replace(/\r/g, '\n');
       var lines = raw.split('\n');
       var i = 0;
-      // header 校验：首个非空行必须以 'WEBVTT' 开头（spec webvtt-file-header-check）。
       while (i < lines.length && lines[i] === '') i++;
-      if (i >= lines.length || lines[i].indexOf('WEBVTT') !== 0) return null;
+      if (i >= lines.length) return null;
+      var header = lines[i];
+      if (header.indexOf('WEBVTT') !== 0) return null;
+      var after = header.slice(6);
+      if (after.length > 0 && after.charAt(0) !== ' ' && after.charAt(0) !== '\t') return null;
       i++;
-      // header 尾（空行或 header 注释/元数据行直到空行）——跳到首个空行后。
+      _zwVttRegionsMap = Object.create(null);
+      // Header metadata runs until a blank line or the first timing line.
+      while (i < lines.length && lines[i] !== '' && lines[i].indexOf('-->') < 0) i++;
       var cues = [];
-      var _tParse = function (s) {
-        s = String(s).trim();
-        // spec webvtt timestamp：mm ∈ [00,59]、ss ∈ [00,59]（timings-hour-error 的
-        // '00:120:00.500' 非法——宽松正则会把 '12' 错配成时位）。'\d{2}' 前导零语义：
-        // '00'~'59' 之外拒收。
-        var m = /^(?:(\d+):)?([0-5]\d):([0-5]\d)\.(\d{3})$/.exec(s);
-        if (!m) return NaN;
-        return (m[1] ? Number(m[1]) * 3600 : 0) + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / 1000;
-      };
-      var _entities = function (s) {
-        return String(s)
-          .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-          .replace(/&lrm;/g, '‎').replace(/&rlm;/g, '‏').replace(/&nbsp;/g, ' ');
-      };
-      // entities-wrong 断言面（spec cue text `<` 起始 tag/annotation 解析）：**原始**
-      // '<' 开启 tag/annotation；tag 终点 = 原始 `>` / '&gt;'（实体解码出的 '>'——
-      // 含实体本体一起吞）/ 其余原始 '&'，三者最近者。实体解码后 '&lt;' 产生的 '<'
-      // 不是 tag 起点（entities.vtt 正例保持全文）；tag 前文本保留、tag 段全弃
-      //（headless 不建 cue DOM 树）。裸 '>' 无 '<' → 纯文本。
-      var _applySettings = function (cue, s) {
-        // cue settings：空格/制表分隔的 `name:value` 段（值可含 %）。已识别项写入
-        // VTTCue 反射面；未识别项忽略（spec 容错）。
-        // settings-bad-separation 面：**name 大小写敏感**（'Vertical:lr' 非法忽略——
-        // 不命中即跳过）、`<align:end>` 尖括号包裹段非法（'<' 前缀 token 整段跳过）、
-        // 裸 '-'/'/'/'|' 等无 ':' token 跳过。
-        var toks = String(s).split(/[\t ]+/);
-        for (var k = 0; k < toks.length; k++) {
-          var tok = toks[k];
-          if (!tok) continue;
-          var ci = tok.indexOf(':');
-          if (ci < 0) continue;
-          if (tok.indexOf('<') === 0) continue; // 尖括号包裹段——非 settings（容错）
-          var name = tok.slice(0, ci);
-          var val = tok.slice(ci + 1);
-          try {
-            if (name === 'align') { cue.align = val; }
-            else if (name === 'vertical') { cue.vertical = val; }
-            else if (name === 'line' || name === 'position') {
-              var nv = (val === 'auto') ? 'auto' : Number(String(val).replace('%', ''));
-              if (nv === nv) cue[name] = nv; // NaN 不写（保留缺省）
-            } else if (name === 'size') {
-              var sz = Number(String(val).replace('%', ''));
-              if (sz === sz) cue.size = sz;
-            }
-          } catch (_eVs) {}
-        }
-      };
       while (i < lines.length) {
         var line = lines[i];
         if (line === '') { i++; continue; }
-        var tm = line.indexOf('-->');
-        var cueId = '';
-        if (tm < 0) {
-          // 候选 id 行：**含 '-->' 不识别为 id**（cue-id-error 断言面——'-->random_id'
-          // 这样的行自身就是坏 timings 行，cue 块整体丢弃）；不含 '-->' 且下一行是
-          // timings 行时才作 id 候选。
-          if (lines[i + 1] != null && lines[i + 1].indexOf('-->') >= 0) {
-            cueId = line;
-            i++;
-            line = lines[i];
-            tm = line.indexOf('-->');
-          } else {
-            i++;
-            continue;
-          }
+        if (/^NOTE(?:[ \t]|$)/.test(line)) {
+          i++;
+          while (i < lines.length && lines[i] !== '') i++;
+          continue;
         }
-        // timings 行：**只按前两个 '-->' 分割**（settings-bad-separation 面 2——
-        // settings 里可含字面 '-->'（` --> position:50% ...`），多余的 '-->' 属
-        // settings 段）。
-        var _fst = line.indexOf('-->');
-        var _snd = line.indexOf('-->', _fst + 3);
-        var parts = [line.substring(0, _fst), line.substring(_fst + 3, _snd < 0 ? line.length : _snd), _snd < 0 ? '' : line.substring(_snd + 3)];
-        var st = _tParse(parts[0]);
-        // timings 行尾 settings：第二个 --> 段内 `HH:MM:SS.mmm` 之后的部分 + 第三段
-        //（若 settings 含字面 '-->' 则落在第三段——拼接回 settings）。
-        var rest = (parts.length > 1 ? parts[1] : '')
-          + (parts[2] ? '-->' + parts[2] : '');
-        var _tMatch = /(\d+(?::\d+)*\.\d{3})/.exec(rest);
-        var et = _tMatch ? _tParse(_tMatch[1]) : NaN;
-        var settings = _tMatch ? rest.slice(_tMatch.index + _tMatch[0].length) : '';
-        if (isNaN(st) || isNaN(et)) {
-          // 坏 timings 行：仅跳过该行（spec「cue 时戳解析失败 → 忽略该 cue」——后续行
-          // 可重新作为 cue 块起点。cue-id-error 断言面：'-->random_id' 坏行后的
-          // '00:00:00.000 --> 00:00:30.500' 起新 cue——3 条全解析）。
+        if (/^STYLE[ \t]*$/.test(line)) {
+          i++;
+          while (i < lines.length && lines[i] !== '') i++;
+          continue;
+        }
+        if (/^REGION[ \t]*$/.test(line)) {
+          i++;
+          var regLines = [];
+          var aborted = false;
+          while (i < lines.length && lines[i] !== '') {
+            if (lines[i].indexOf('-->') >= 0) aborted = true;
+            else if (!aborted) regLines.push(lines[i]);
+            i++;
+          }
+          if (!aborted) _zwVttApplyRegionBlock(regLines);
+          continue;
+        }
+        var cueId = null;
+        var timingLine = null;
+        if (line.indexOf('-->') >= 0) {
+          timingLine = line;
+        } else if (i + 1 < lines.length && lines[i + 1].indexOf('-->') >= 0) {
+          cueId = line;
+          i++;
+          timingLine = lines[i];
+        } else {
           i++;
           continue;
         }
+        var timing = _zwVttParseTimingLine(timingLine);
+        if (!timing) { i++; continue; }
         i++;
         var textLines = [];
         while (i < lines.length && lines[i] !== '') {
-          // blank-lines 面（cues-no-separation 断言——3 条 cue 期望）：cue 文本行在
-          // 空行处结束；文本行内出现**新 timings 行**（含 '-->' 且时间可解析）时结束
-          // 本 cue 开新 cue（spec cue text 不含 timings 形态）；裸非 timings 行
-          //（如无分隔的 id 行 '2'）并入上一 cue 文本（「treated like one big cue」）。
-          if (lines[i].indexOf('-->') >= 0
-              && !isNaN(_tParse(String(lines[i]).split('-->')[0]))) {
-            break;
-          }
-          textLines.push(String(lines[i]));
+          if (lines[i].indexOf('-->') >= 0) break;
+          textLines.push(lines[i]);
           i++;
         }
-        // M3 扩批 XLII：cue.text 保留 **parser 输入原文**（spec「text track cue text」
-        // ——unsupported-markup 断言 text 含 '<h1>' 原文）；markup 标签/annotation
-        // 吞并在 getCueAsHTML DOM 面处理（_zwCueTextToFragment——entities-wrong 的
-        // '<' 跨行 annotation 吞并同面）。
-        var cue = new globalThis.VTTCue(st, et, textLines.join('\n'));
-        if (cueId) cue.id = _entities(cueId);
-        if (settings) _applySettings(cue, settings);
+        var cue = new globalThis.VTTCue(timing.start, timing.end, textLines.join('\n'));
+        if (cueId !== null) cue.id = cueId;
+        if (timing.settings) _zwVttApplyCueSettings(cue, timing.settings);
         cues.push(cue);
       }
       return cues;
@@ -29556,6 +29631,37 @@
         var _failed = false;
         if (_abs.indexOf('data:text/vtt,') >= 0) {
           cues = (typeof globalThis._zwParseVttDataUrl === 'function') ? globalThis._zwParseVttDataUrl(_abs) : null;
+        } else if (_abs.indexOf('blob:') === 0
+            && typeof _zwBlobStore === 'object' && _zwBlobStore !== null
+            && Object.prototype.hasOwnProperty.call(_zwBlobStore, _abs)
+            && typeof globalThis._zwParseVtt === 'function') {
+          // WebVTT cue-text parsing tests load VTT text via Blob object URLs.
+          try {
+            var _blobVtt = _zwBlobStore[_abs];
+            var _partsVtt = (_blobVtt && _blobVtt._parts) || [];
+            var _vttText = '';
+            var _decVtt = (typeof globalThis.TextDecoder === 'function') ? new globalThis.TextDecoder('utf-8') : null;
+            for (var _vp = 0; _vp < _partsVtt.length; _vp++) {
+              var _partVtt = _partsVtt[_vp];
+              if (typeof _partVtt === 'string') { _vttText += _partVtt; continue; }
+              var _bytesVtt = null;
+              try {
+                if (_partVtt instanceof ArrayBuffer) _bytesVtt = new Uint8Array(_partVtt);
+                else if (_partVtt && _partVtt.buffer instanceof ArrayBuffer) {
+                  _bytesVtt = new Uint8Array(_partVtt.buffer, _partVtt.byteOffset || 0, _partVtt.byteLength || 0);
+                }
+              } catch (_eVb) {}
+              if (_bytesVtt) {
+                if (_decVtt) _vttText += _decVtt.decode(_bytesVtt);
+                else {
+                  var _sVtt = '';
+                  for (var _vi = 0; _vi < _bytesVtt.length; _vi++) _sVtt += String.fromCharCode(_bytesVtt[_vi]);
+                  _vttText += _sVtt;
+                }
+              }
+            }
+            cues = globalThis._zwParseVtt(_vttText);
+          } catch (_eVttBlob) { cues = null; }
         } else if ((_abs.indexOf('http://') === 0 || _abs.indexOf('https://') === 0)
             && typeof __zw_fetch === 'function'
             && typeof globalThis._zwParseVtt === 'function') {

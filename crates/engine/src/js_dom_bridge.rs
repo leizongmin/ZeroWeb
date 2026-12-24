@@ -9246,6 +9246,9 @@ pub fn generate_js_dom_shim() -> &'static str {
         // USBConnectionEvent 及传输结果类型；navigator.usb.test 虚拟设备）。
         // https://wicg.github.io/webusb/
         s.push_str(include_str!("js_dom_shim/part42-webusb.js"));
+        // part43（2026-12-24）：W3C WebVTT VTTRegion IDL（Window 暴露）。
+        // https://w3c.github.io/webvtt/#the-vttregion-interface
+        s.push_str(include_str!("js_dom_shim/part43-webvtt.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }
