@@ -2194,20 +2194,79 @@
             // 同 `__zwCspFrameSrcCheck` 契约形）。
             var _inhMetaPacked = '';
             try {
+              var _inhMspPol = function (_m) {
+                var _inhHe = '';
+                try { _inhHe = String(_m.getAttribute('http-equiv') || '').toLowerCase(); } catch (_eInhHe) {}
+                if (!_inhHe) {
+                  try { _inhHe = String(_m.httpEquiv || '').toLowerCase(); } catch (_eInhHep) {}
+                }
+                if (_inhHe !== 'content-security-policy') return '';
+                var _inhCt = '';
+                try { _inhCt = String(_m.getAttribute('content') || '').trim(); } catch (_eInhCt) {}
+                if (!_inhCt) {
+                  try { _inhCt = String(_m.content || '').trim(); } catch (_eInhCtp) {}
+                }
+                return _inhCt;
+              };
               var _inhMetas = doc.getElementsByTagName('meta');
               for (var _inhMi = 0; _inhMetas && _inhMi < _inhMetas.length; _inhMi++) {
-                var _inhHe = '';
-                try { _inhHe = String(_inhMetas[_inhMi].getAttribute('http-equiv') || '').toLowerCase(); } catch (_eInhHe) {}
-                if (_inhHe !== 'content-security-policy') continue;
-                var _inhCt = '';
-                try { _inhCt = String(_inhMetas[_inhMi].getAttribute('content') || '').trim(); } catch (_eInhCt) {}
-                if (_inhCt) _inhMetaPacked += (_inhMetaPacked ? '\u001e' : '') + _inhCt;
+                var _inhCt2 = _inhMspPol(_inhMetas[_inhMi]);
+                if (_inhCt2) _inhMetaPacked += (_inhMetaPacked ? '\u001e' : '') + _inhCt2;
+              }
+              // 刀xo-metaspv（img-src-self-unique-origin 簇）：detached 载荷文档动态
+              // append 元素不入 host 查询索引（探针实证：appendChild 后 head children
+              // 可见而 getElementsByTagName/querySelectorAll 恒 0）→ 查询零命中落
+              // children 树游走补扫（顶页查询命中时零新增面；CSP3 §meta-element——
+              // meta 插入即解析生效，与可达查询路径无关）。深/节点双上限防病态树。
+              if (!_inhMetaPacked) {
+                var _inhMspRoot = null;
+                try { _inhMspRoot = doc.documentElement || doc.head || null; } catch (_eMspR) {}
+                if (!_inhMspRoot) _inhMspRoot = doc;
+                var _inhMspMetas = [];
+                var _inhMspWalk = function (_n, _d) {
+                  try {
+                    if (!_n || _d > 24 || _inhMspMetas.length > 16) return;
+                    var _kids = null;
+                    try { _kids = _n.children || _n.childNodes; } catch (_eMspK) { return; }
+                    if (!_kids) return;
+                    for (var _ki = 0; _ki < _kids.length; _ki++) {
+                      var _k = _kids[_ki];
+                      if (!_k || _k.nodeType !== 1) continue;
+                      var _tg = '';
+                      try { _tg = String(_k.tagName || '').toUpperCase(); } catch (_eMspT) { continue; }
+                      if (_tg === 'META') { _inhMspMetas.push(_k); continue; }
+                      _inhMspWalk(_k, _d + 1);
+                    }
+                  } catch (_eMspW2) {}
+                };
+                _inhMspWalk(_inhMspRoot, 0);
+                for (var _inhMi2 = 0; _inhMi2 < _inhMspMetas.length; _inhMi2++) {
+                  var _inhCt3 = _inhMspPol(_inhMspMetas[_inhMi2]);
+                  if (_inhCt3) _inhMetaPacked += (_inhMetaPacked ? '\u001e' : '') + _inhCt3;
+                }
               }
             } catch (_eInhMs) {}
             var _inhType = null;
-            if (_inhMetaPacked && typeof globalThis.__zwCspImgCheckMeta === 'function'
-                && globalThis.__zwCspImgCheckMeta(_inhAbs, _inhMetaPacked) === '1') {
+            var _mspChk = '';
+            if (_inhMetaPacked && typeof globalThis.__zwCspImgCheckMeta === 'function') {
+              try { _mspChk = String(globalThis.__zwCspImgCheckMeta(_inhAbs, _inhMetaPacked) || ''); } catch (_eMsc) {}
+            }
+            if (_mspChk.indexOf('1') === 0) {
               _inhType = 'error';
+              // 刀xo-metaspv（wptfyi-network img-src-self-unique-origin 簇）：帧站
+              // SPV 派发（webview.rs `__zwCspImgCheckMeta` 真值收口——violation
+              // 事件面此前不走 meta 检查回调＝帧自携 meta 政策阻断时子帧 SPV 监听
+              // 永等）。宿主 packed 真值直传（'1\x1f<eff>\x1f<policy>\x1f
+              // <blockedURI>'，media/frame 门同契约形；spec
+              // create-violation-for-global 的 policy 槽取生效政策序列化）→
+              // _zwDispatchFrameSpvFromPacked（win 站 setTimeout 0＝spec queue a
+              // task 时序）。
+              // https://www.w3.org/TR/CSP3/#create-violation-for-a-global-object
+              try {
+                if (typeof _zwDispatchFrameSpvFromPacked === 'function') {
+                  _zwDispatchFrameSpvFromPacked((doc && doc.defaultView) || null, doc, _mspChk);
+                }
+              } catch (_eMsp) {}
             } else if (typeof __zwCspImgCheck === 'function' && __zwCspImgCheck(_inhAbs, '', '') === '1') {
               _inhType = 'error';
             } else {

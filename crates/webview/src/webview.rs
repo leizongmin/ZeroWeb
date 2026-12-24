@@ -5013,8 +5013,9 @@ impl WebView {
         // 刀xo-pageshow（wptfyi-network）：帧自有 meta 政策 img 检查点快照
         //（`__zwCspImgCheckMeta` 原生回调：第二参＝shim 扫描的现行帧 meta 政策串
         //（\u{1e} join，同 `__zwCspFrameSrcCheck` 形）→ check_image_with_meta_policies
-        // 并集判，阻止 '1' / 放行 '0'——blob/data/srcdoc 帧 settle 臂专用；
-        // violation 事件面（SPV 派发）不走本回调 FIXME 挂账）。
+        // 并集判，阻止返 '1\u{1f}dir\u{1f}policy\u{1f}blockedURI' / 放行 '0'——
+        // blob/data/srcdoc 帧 settle 臂专用；violation 事件面由 shim 消费 packed
+        // 真值帧站派发（刀xo-metaspv，同 media/frame 门 packed 契约形）。
         // https://www.w3.org/TR/CSP3/#meta-element
         let img_meta_csp_ctx = self.config.csp_enforcement.then(|| self.security_context.clone());
         let img_meta_page_url = std::sync::Arc::clone(&self.page_url_wire);
@@ -5041,7 +5042,10 @@ impl WebView {
                 let page = img_meta_page_url.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 let abs = zero_engine::resolve_document_url(&page, &src);
                 match ctx.check_image_with_meta_policies(&abs, &meta_policies) {
-                    Some(_) => "1".to_string(),
+                    Some(violation) => format!(
+                        "1\u{1f}{}\u{1f}{}\u{1f}{}",
+                        violation.effective_directive, violation.original_policy, violation.blocked_uri
+                    ),
                     None => "0".to_string(),
                 }
             }),

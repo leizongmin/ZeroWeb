@@ -8920,6 +8920,23 @@
         // getter 分流（非 text/html data: 载荷走 no-src 回落臂，null 语义不变）。
         _r115Entry._zwDataHtml43 = true;
         _zwFinishIframeEntry(_r115Entry, frameKey, _r115Src, _zwLocalWire43);
+        // 刀xo-metaspv（wptfyi-network img-src-self-unique-origin 簇）：data:/blob:
+        // 帧文档 parser img settle 扫——载荷 img 由解析产料直入 MEl 树（无元素工厂
+        // CSP 检查点；顶页扫描只覆盖顶页、mutation hook 于 detached 树不挂＝settle
+        // 永不驱动）。finish 内子脚本同步先跑（_zwRunIframeScripts R206 链＝帧
+        // meta 政策已在场），此处逐 img 复用 __zwInhImgSettleEl（幂等印防与动态
+        // 臂重驱）——meta 阻断臂带帧站 SPV 派发（part04 刀xo-metaspv 注）。
+        try {
+          var _mspDoc43 = _r115Entry.doc;
+          if (_mspDoc43 && typeof globalThis.__zwInhImgSettleEl === 'function') {
+            var _mspImgs43 = _mspDoc43.getElementsByTagName('img');
+            if (_mspImgs43) {
+              for (var _mspI43 = 0; _mspI43 < _mspImgs43.length; _mspI43++) {
+                try { globalThis.__zwInhImgSettleEl(_mspImgs43[_mspI43], _mspDoc43); } catch (_eMspS) {}
+              }
+            }
+          }
+        } catch (_eMspW) {}
         return _r115Entry;
       }
       _zwIframeEntryFallNoSrc43(_r115Entry, _r115Src);
