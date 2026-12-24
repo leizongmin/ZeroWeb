@@ -577,6 +577,14 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **gCS 逐属性缓存刀否证（不实施）**：插桩 run 宿主调用台账显示装载窗口内 gCS 通道几乎不用——`__zw_get_computed_style_by_handle` 仅 6 次/66.4ms，selector 通道未进 top20；8.1% ticks 为**装载后**轮询流量。按精准原则不实施（复杂度：动画采样通道先于值缓存 M2-S2a、pending 窗口内 `_zwApplyGeneration` 不 bump、CSSOM/adopted/shadow 多失效源）。
 - **单次强制布局实测**：`__zw_getBoundingClientRect` 145 次/259.6ms，**单次 max 107ms**（首触全文档强制布局）+ gCS by_handle 单次 max 66ms——布局引擎首刷与强制 style flush 是 load 窗口内最大的单点宿主成本（Chrome 同场景为增量布局，无此单点）。
 
+## 追加：Chrome CDP Profiler 对照——同页 CPU 4-8 倍差坐实（工作量诱增定谳）
+
+- **Chrome 侧剖面**（Profiler.setSamplingInterval 500µs，9s 窗，loadEventFired 505ms）：profiled wall 9014.7ms 中 **(idle) 8530.6ms = 94.6%**——Chrome 加载完 bilibili 后几乎全程睡眠。非 idle 合计 **~484ms**：(program) 119.7 + GC 12.0 + 页面函数 ~350（top：log-reporter `f` 37.1、minntaki-wasm-sdk 匿名 33.3、laputa index 10.9/9.3——单函数自时间无一超过 40ms）。
+- **我们同窗**（同协议同 URL）：JS worker 457 臂持续占用（6 大脚本臂 580→2190 连续 1.6s 墙钟）+ 渲染线程 156 次 mutationrender + 7 帧共 ~729ms——总 CPU **~3-4s，为 Chrome 的 4-8 倍**。同一段页面代码、同为 V8，CPU 差 4-8 倍 = **工作量诱增（页面在我们环境做更多次/更慢的同类工作）为主因**，非「页面代码本体不可优化」。
+- **诱增构成候选（按证据排序）**：①宿主 wire 总量 59,843 次 ~470-590ms（gBCR 145 次/259.6ms 单项最大——每次触发 pending 布局重算，load 窗口 156 次 mutationrender 互相放大）；②代理陷阱 953k 入口 × prologue ≈ 100-300ms；③异步唤醒面 308 次 ResolveAsyncCallback + promise 续体 drain glue（103 ticks）；④微任务检查点风暴（模块边界 75-95ms）。①④有既存结构，②③是 shim 架构面。
+- **下一刀排序**：A) gBCR 强制布局成本（259.6ms/145 次，单次 107ms 单点）——pending 布局重算的增量化为最大单项；B) 原生绑定覆盖审计——js_worker 已装 `install_worker_native_dom_bindings`（R384 default-on）但热路径仍走 `__zw_*` 字符串 wire（__zw_parent 20,492 次、get_attr_handle 7,650 次）——查这些算子为何未走原生通道；C) 定时器/IO 唤醒节流对照 Chrome 语义。每刀独立 A/B。
+- 工具沉淀：`target/chrome-profiler.mjs`（Profiler domain 采样 + 自时间聚合 + load 事件标记；注意 .mjs 内不能用 require——JSON 落盘改 import fs）。
+
 
 
 
