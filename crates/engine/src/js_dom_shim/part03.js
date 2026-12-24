@@ -55380,6 +55380,13 @@ return e;
             return undefined;
           };
         }
+        // Encrypted Media Extensions：HTMLMediaElement.mediaKeys / setMediaKeys（part46）。
+        if ((prop === 'mediaKeys' || prop === 'setMediaKeys')
+            && (_zwTagFast(sel, handle) === 'AUDIO' || _zwTagFast(sel, handle) === 'VIDEO')
+            && typeof globalThis._zwEmeElementProp === 'function') {
+          var _emeElVal = globalThis._zwEmeElementProp(sel, handle, prop, _elKey(sel, handle));
+          if (_emeElVal !== undefined) return _emeElVal;
+        }
         // HTMLMediaElement 方法（play/pause/load/canPlayType，R2835）——仅 AUDIO/VIDEO（_realTag gate，
         // 支持 sel + handle 两种身份——new Audio 创建的 handle-based 亦可调）。headless 无音视频设备：
         // play 返 resolved Promise（spec：HTMLMediaElement.play() 返 Promise），pause/load no-op，

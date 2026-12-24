@@ -27,6 +27,7 @@ mod testharness_css_corpus;
 mod testharness_device_apis;
 mod testharness_dnd;
 mod testharness_editing_corpus;
+mod testharness_encrypted_media;
 mod testharness_fileapi;
 mod testharness_gamepad;
 mod testharness_html_infra;
@@ -141,6 +142,7 @@ Commands:
   testharness-webvtt Run imported webvtt/ testharness cases (W3C WebVTT)
   testharness-media-recorder Run imported mediacapture-record/ testharness cases (W3C MediaStream Recording)
   testharness-ai Run imported ai/ testharness cases (Built-in AI Web APIs)
+  testharness-encrypted-media Run imported encrypted-media/ testharness cases (W3C EME Clear Key)
   testharness-wasm  Run pinned WebAssembly (wasm/jsapi) window testharness cases (page-wasm goal M1 / DC-1)
   testharness-wasm-core  Run imported wasm/core + wasm/webapi testharness corpus
                        (wasm-compat goal M1 / DC-2)
@@ -746,6 +748,9 @@ fn run_main() {
         }),
         "testharness-ai" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_ai::run_ai_cases(wpt_root, filter)
+        }),
+        "testharness-encrypted-media" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_encrypted_media::run_encrypted_media_cases(wpt_root, filter)
         }),
         "testharness-mediacapture-streams" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webrtc::run_mediacapture_streams_cases(wpt_root, filter)

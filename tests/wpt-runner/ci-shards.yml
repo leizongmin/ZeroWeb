@@ -745,3 +745,10 @@ shards:
     fetch: "fetch-wpt-ai"
     fetch_scripts: ""
     time_limit: 1800
+  # 2026-12-24：W3C Encrypted Media Extensions（encrypted-media/ Clear Key 语料，
+  # 363 子测分母；MediaKeySystemAccess/MediaKeys/MediaKeySession 状态机）。
+  - name: encrypted-media
+    suites: "encrypted-media"
+    fetch: "fetch-wpt-encrypted-media"
+    fetch_scripts: ""
+    time_limit: 1800

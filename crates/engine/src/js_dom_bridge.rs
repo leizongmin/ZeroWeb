@@ -9284,6 +9284,9 @@ pub fn generate_js_dom_shim() -> &'static str {
         // part45（2026-12-24）：Built-in AI Web APIs（Prompt/Summarizer/Writer/Rewriter/
         // Proofreader/LanguageDetector/Translator/SemanticEmbedder/DecisionModel）。
         s.push_str(include_str!("js_dom_shim/part45-ai.js"));
+        // part46（2026-12-24）：W3C Encrypted Media Extensions（Clear Key）。
+        // https://w3c.github.io/encrypted-media/
+        s.push_str(include_str!("js_dom_shim/part46-eme.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

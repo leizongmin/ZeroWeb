@@ -25419,7 +25419,7 @@
       if (_pMs.playing) entry.resolve(undefined);
       else entry.reject(new (globalThis.DOMException || Error)('play() was interrupted by pause()', 'AbortError'));
     };
-    if (typeof setTimeout === 'function') setTimeout(_pf, 0);
+    if (typeof setTimeout === 'function') setTimeout(_pf, globalThis.__zwEmeActive ? 15 : 0);
     else {
       delete _pMs.playPromise;
       entry.resolve(undefined);
@@ -25961,6 +25961,9 @@
     msObj._zwElementKey = key;
     msObj._zwAttach = { sel: sel, handle: handle, tag: tag, url: absUrl };
     ms._zwMse = msObj;
+    if (globalThis.__zwEmeActive && typeof globalThis._zwEmeOnMseAttach === 'function') {
+      try { globalThis._zwEmeOnMseAttach(absUrl, sel, handle); } catch (_eEmeAtt) {}
+    }
     // registry 登记（feed 句柄新建——load() 重跑幂等替换）；attach 前已设的显式
     // duration 随 create 清除 → 重推。
     try {
