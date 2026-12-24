@@ -340,6 +340,95 @@ fn test_ascii_whitespace_and_non_ascii_directive_drop_hdrcsp2() {
     );
 }
 
+// 刀hdrcsp3（wptfyi-network only-valid-whitespaces VT-in-value 双臂）：CSP3
+// §parse-serialized-source-list「任一源表达式解析失败 → 丢整指令」回归锁定。
+
+#[test]
+fn test_invalid_source_expression_drops_directive_hdrcsp3() {
+    let img = "https://wpt.test/content-security-policy/support/pass.png";
+    // VT (U+000B) 非 ASCII whitespace → 单 token host-source 含非法 host
+    // 字符 → 丢指令放行（本机 chromium oracle：Chrome 毒化整列表为 block-all，
+    // 该 WPT 判据面期望 fatal-drop 形放行）。
+    assert!(
+        ContentSecurityPolicy::parse("img-src http://example.com\u{b}http://example2.com")
+            .is_resource_allowed("img", img, None),
+        "VT-in-value 须按 fatal-drop 丢指令放行"
+    );
+    // fatal-drop 连坐同列表有效 token（'self' 不幸存——spec 语义非 Chrome 毒化形）。
+    assert!(
+        ContentSecurityPolicy::parse("img-src 'self' http://example.com\u{b}http://example2.com")
+            .is_resource_allowed("img", img, None),
+        "坏 token 须丢整指令，'self' 不幸存"
+    );
+    // 丢指令后回退 default-src（CSP3 §parse-serialized-policy continue 语义）。
+    let origin = crate::origin::Origin::parse("https://wpt.test").unwrap();
+    assert!(
+        ContentSecurityPolicy::parse("img-src 'bogus!'; default-src 'self'").is_resource_allowed(
+            "img",
+            img,
+            Some(&origin)
+        ),
+        "img-src 丢弃后须回退 default-src"
+    );
+    // 其余非法形 → 指令整条丢弃。
+    for (policy, why) in [
+        ("img-src 'bogus!'", "裸非法词"),
+        ("img-src 'script'", "非法关键字"),
+        ("script-src 'nonce-driver' 'nonce-abc'X", "nonce 尾随字符"),
+        ("img-src http://:8080", "空 host"),
+        ("img-src https://example.com?a=b", "host 含 ?"),
+        ("img-src http://example.com:", "空 port"),
+    ] {
+        assert!(
+            ContentSecurityPolicy::parse(policy).directives.is_empty(),
+            "{why} 须丢整指令: {policy}"
+        );
+    }
+    // 语料合法形保全（任一误判都会把现行 Pass 面翻成放行）。
+    for policy in [
+        "img-src 'trusted-types-eval'",
+        "img-src 'nonce-self'",
+        "script-src 'SHA256-abc=' 'Sha512-abc='",
+        "img-src 'sha256-fRoLYKuw-uj65N-txt0='",
+        "img-src 'nonce-noncy+/nonce='",
+        "img-src *:*/content-security-policy/support/resource.py",
+        "img-src about: blob: data:",
+        "img-src https://example.com",
+        "img-src http://*:8080/path",
+        "img-src http://[::1]:8080",
+        "base-uri https://www1%2Ewpt.test:80/",
+        "img-src http://under_score.example.com",
+        // runner 模板残留容差：{{domains[]}} 未展开形按语料既有惰性语义保留。
+        "base-uri {{location[scheme]}}://www1%2E{{domains[]}}:{{ports[http][0]}}/",
+        "frame-ancestors 'self' http://example.com",
+        "img-src http://example.com http://example2.com",
+    ] {
+        assert!(
+            !ContentSecurityPolicy::parse(policy).directives.is_empty(),
+            "语料合法形不得误判丢弃: {policy}"
+        );
+    }
+    // 非源列表指令不经本谓词（sandbox/require-trusted-types-for 值非源表达式）。
+    assert!(
+        !ContentSecurityPolicy::parse("sandbox allow-scripts 'bogus!'")
+            .directives
+            .is_empty(),
+        "sandbox 值不做源表达式校验"
+    );
+    assert!(
+        !ContentSecurityPolicy::parse("require-trusted-types-for 'script'")
+            .directives
+            .is_empty(),
+        "require-trusted-types-for 值不做源表达式校验"
+    );
+    // 有效列表仍照常阻断（放行方向翻转不得波及阻断面）。
+    assert!(
+        !ContentSecurityPolicy::parse("img-src http://example.com http://example2.com")
+            .is_resource_allowed("img", img, None),
+        "有效 host-source 列表仍须阻断 wpt.test 资源"
+    );
+}
+
 #[test]
 fn test_empty_source_list_blocks_all_r3389() {
     // 空源列表等价只含 'none'，须阻断全部（CSP §6.7.2.7）。
