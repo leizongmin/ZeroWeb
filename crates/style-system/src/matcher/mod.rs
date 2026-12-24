@@ -3084,6 +3084,65 @@ pub fn collect_matching_declarations_with_media(
     results
 }
 
+thread_local! {
+    static PSEUDO_GATE_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+struct PseudoGateOnlyGuard(bool);
+
+impl PseudoGateOnlyGuard {
+    fn enter() -> Self {
+        let prev = PSEUDO_GATE_ONLY.with(|c| c.replace(true));
+        Self(prev)
+    }
+}
+
+impl Drop for PseudoGateOnlyGuard {
+    fn drop(&mut self) {
+        PSEUDO_GATE_ONLY.with(|c| c.set(self.0));
+    }
+}
+
+/// 当前规则表/嵌套块是否对该元素存在 gate 伪元素候选（保守：不评估媒体，
+/// 任一嵌套块有候选即返回 true，交完整收集器裁定）。
+fn gate_pseudo_candidate_present(idx: &RuleListIndex, doc: &Document, element: NodeId, key: &str) -> bool {
+    if let Some(bucket) = idx.pseudo_gate_by_tail.get(key)
+        && !element_candidates(bucket, doc, element).is_empty()
+    {
+        return true;
+    }
+    idx.nested
+        .values()
+        .any(|block| gate_pseudo_candidate_present(&block.index, doc, element, key))
+}
+
+/// 只收集含伪元素存储门属性的规则声明——用于 attach_pseudo_elements 早筛；
+/// 语义等价于全量收集后再 `pseudo_decls_affect_gate`，但零点规则候选大幅减少。
+#[allow(clippy::too_many_arguments)]
+pub fn collect_pseudo_gate_declarations_with_media(
+    doc: &Document,
+    element: NodeId,
+    stylesheets: &[zero_css_parser::Stylesheet],
+    index: &StylesheetIndex,
+    media_ctx: Option<&zero_css_parser::media_query::MediaContext>,
+    container_ctx: Option<&ContainerContext>,
+    pseudo_name: &str,
+) -> Vec<MatchingDecl> {
+    let key = match pseudo_name.split_once('(') {
+        Some((base, _)) => base,
+        None => pseudo_name,
+    };
+    if !index
+        .sheets
+        .iter()
+        .any(|sheet| gate_pseudo_candidate_present(sheet, doc, element, key))
+    {
+        return Vec::new();
+    }
+    let _guard = PseudoGateOnlyGuard::enter();
+    collect_pseudo_declarations_with_media(doc, element, stylesheets, index, media_ctx, container_ctx, pseudo_name)
+}
+
 /// 从样式表中收集匹配元素指定伪元素（`::before`/`::after`）的声明。
 ///
 /// 与 [`collect_matching_declarations_with_media`] 相同，但只收集选择器尾部
@@ -4142,6 +4201,9 @@ struct RuleListIndex {
     /// github.com ~1150 条 `:before/:after/:placeholder/:selection` 规则使零
     /// 规则探针（scroll-button/first-letter/first-line）每元素白付全桶候选成本。
     pseudo_by_tail: FastHashMap<String, RuleListBuckets>,
+    /// 与 `pseudo_by_tail` 同桶结构，但仅收录声明含伪元素存储门属性的规则
+    ///（content/color/background/background-color/all/--*）——伪元素早筛专用。
+    pseudo_gate_by_tail: FastHashMap<String, RuleListBuckets>,
     /// 规则下标 → 内层块索引（@media/@layer/@supports/@container 有内层规则的规则）。
     nested: FastHashMap<usize, NestedBlock>,
     /// P124：@media 规则下标 → 命中预计算（`build_stylesheet_index_with_media`
@@ -4357,6 +4419,7 @@ fn build_rule_list_index(rules: &[zero_css_parser::ast::Rule]) -> RuleListIndex 
     // P124 追加、P-g2b 分区：伪元素尾规则的镜像桶（pseudo pass 候选源，
     // 见 RuleListIndex.pseudo_by_tail）。
     let mut pseudo_by_tail: FastHashMap<String, RuleListBuckets> = FastHashMap::new();
+    let mut pseudo_gate_by_tail: FastHashMap<String, RuleListBuckets> = FastHashMap::new();
     let mut nested: FastHashMap<usize, NestedBlock> = FastHashMap::new();
     let mut pseudo_rule_set: Vec<usize> = Vec::new();
     for (ri, rule) in rules.iter().enumerate() {
@@ -4467,6 +4530,15 @@ fn build_rule_list_index(rules: &[zero_css_parser::ast::Rule]) -> RuleListIndex 
         if is_pseudo_rule {
             pseudo_rule_set.push(ri);
         }
+        let rule_gate = style_rule.declarations.iter().any(|d| {
+            let p = d.property.as_str();
+            p.eq_ignore_ascii_case("content")
+                || p.eq_ignore_ascii_case("color")
+                || p.eq_ignore_ascii_case("background")
+                || p.eq_ignore_ascii_case("background-color")
+                || p.eq_ignore_ascii_case("all")
+                || p.starts_with("--")
+        });
         for (si, selector) in style_rule.selectors.iter().enumerate() {
             // P-g2b 第二级：有祖先提示 → hinted 复合桶；否则平桶（见
             // push_selector_bucket——两域互斥，候选无重复不变）。
@@ -4482,6 +4554,10 @@ fn build_rule_list_index(rules: &[zero_css_parser::ast::Rule]) -> RuleListIndex 
                 };
                 let mirror = pseudo_by_tail.entry(key.to_string()).or_default();
                 push_selector_bucket(mirror, selector, (ri, si));
+                if rule_gate {
+                    let gate_mirror = pseudo_gate_by_tail.entry(key.to_string()).or_default();
+                    push_selector_bucket(gate_mirror, selector, (ri, si));
+                }
             }
         }
     }
@@ -4498,7 +4574,7 @@ fn build_rule_list_index(rules: &[zero_css_parser::ast::Rule]) -> RuleListIndex 
         bucket.sort_unstable();
     }
     buckets.universal.sort_unstable();
-    for mirror in pseudo_by_tail.values_mut() {
+    for mirror in pseudo_by_tail.values_mut().chain(pseudo_gate_by_tail.values_mut()) {
         for bucket in mirror
             .ids
             .values_mut()
@@ -4527,6 +4603,7 @@ fn build_rule_list_index(rules: &[zero_css_parser::ast::Rule]) -> RuleListIndex 
     RuleListIndex {
         buckets,
         pseudo_by_tail,
+        pseudo_gate_by_tail,
         nested,
         media_hits: FastHashMap::new(),
         pseudo_rule_set,
@@ -4573,6 +4650,7 @@ fn fill_media_hits(
     let RuleListIndex {
         buckets: _,
         pseudo_by_tail: _,
+        pseudo_gate_by_tail: _,
         nested,
         media_hits,
         pseudo_rule_set: _,
@@ -5009,7 +5087,12 @@ fn collect_from_rules(
                     Some((base, _)) => base,
                     None => pseudo_name,
                 };
-                element_candidates(idx.pseudo_by_tail.get(key).unwrap_or(&empty), doc, element)
+                let table = if PSEUDO_GATE_ONLY.with(|c| c.get()) {
+                    &idx.pseudo_gate_by_tail
+                } else {
+                    &idx.pseudo_by_tail
+                };
+                element_candidates(table.get(key).unwrap_or(&empty), doc, element)
             } else {
                 element_candidates(&idx.buckets, doc, element)
             };

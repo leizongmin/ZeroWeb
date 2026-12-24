@@ -1673,7 +1673,7 @@ impl StyleSystem {
             } else {
                 None
             };
-            let before_decls = matcher::collect_pseudo_declarations_with_media(
+            let before_decls = matcher::collect_pseudo_gate_declarations_with_media(
                 doc,
                 node,
                 stylesheets,
@@ -1685,7 +1685,7 @@ impl StyleSystem {
             let skip = if pseudo_decls_affect_gate(&before_decls) {
                 false
             } else {
-                let after_decls = matcher::collect_pseudo_declarations_with_media(
+                let after_decls = matcher::collect_pseudo_gate_declarations_with_media(
                     doc,
                     node,
                     stylesheets,
@@ -1749,7 +1749,7 @@ impl StyleSystem {
                     _ => None,
                 };
                 let container_ctx = container_context_from_chain(&self.container_chain);
-                let before_decls = matcher::collect_pseudo_declarations_with_media(
+                let before_decls = matcher::collect_pseudo_gate_declarations_with_media(
                     doc,
                     node,
                     stylesheets,
@@ -1761,7 +1761,7 @@ impl StyleSystem {
                 if pseudo_decls_affect_gate(&before_decls) {
                     false
                 } else {
-                    let after_decls = matcher::collect_pseudo_declarations_with_media(
+                    let after_decls = matcher::collect_pseudo_gate_declarations_with_media(
                         doc,
                         node,
                         stylesheets,

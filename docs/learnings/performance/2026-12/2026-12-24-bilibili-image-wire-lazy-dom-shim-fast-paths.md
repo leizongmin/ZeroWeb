@@ -311,3 +311,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 临时 `SIZDIAG`（写 `ZW_PIPE_DIAG`，已还原）显示 `apply_intrinsic_content_sizing` 的 8.6ms 集中在 5 个 flex/grid 容器（其中 4 个 `width:min/max-content`），嵌套测量反复重算同一子树/子盒的 `box_content_max_width_inner`、`block_intrinsic_width_ex` 与 flex/grid intrinsic 宽度。
 - `intrinsic_sizing.rs` 新增线程局部 `INTRINSIC_WIDTH_MEMO` 与 `IntrinsicWidthMemoGuard`：`apply_intrinsic_content_sizing` 入口建立单次 pass 作用域（退出恢复外层，嵌套调用安全），按 `(&LayoutBox 指针, 函数/模式 tag)` 备忘五项 intrinsic 宽度结果；无 guard（单测、其他调用点）不启用缓存，避免跨 pass 陈旧。
 - 验证：`zero-layout-engine --lib intrinsic` 232 项、`sizing` 173 项通过；`cargo fmt --all -- --check` 通过；`SIZDIAG` 单帧 intrinsic 测量 `~8.6ms→2.4ms`；fresh profile bilibili 3 次 `loadMs` 6304 / 5960 / 6011 ms（中位 6011ms，前轮 6187ms）。
+
+## 追加：伪元素存储门早筛按门属性分桶
+
+- 临时 `SDIAG`（`ZW_PIPE_DIAG`，已还原）显示 style DFS 约 68–72ms，其中 `attach_pseudo_elements` 约 8.3ms：bilibili 含 `::before`/`::after` 规则时，每元素仍用全量伪声明收集预筛双端（含层级 map/结果 Vec/全伪规则桶），即使规则只含 reset 属性。
+- `matcher/mod.rs` 的 `RuleListIndex` 新增 `pseudo_gate_by_tail` 镜像桶，仅收录声明含 `content`/`color`/`background`/`background-color`/`all`/`--*` 的伪元素规则；新增 `collect_pseudo_gate_declarations_with_media`，先以 `gate_pseudo_candidate_present` 递归各嵌套规则表/`element_candidates` 确认该元素有任何门属性伪规则候选，否则直接返回空（不分配 layer_map/Vec、不走 collect 走查），命中时线程局部切换 gate 桶走既有完整媒体/容器/层级收集。
+- `attach_pseudo_elements` 两处 before/after 预筛改用 gate 收集。验证：`zero-style-system --lib pseudo` 75 项通过；`matcher` 512 项通过，2 项 `test_property_supported_*` 为既有基线失败；`cargo fmt --all -- --check` 通过；`SDIAG` 单帧 `attach` 约 `8.3ms→4.25ms`；fresh profile bilibili 3 次 `loadMs` 6760 / 5956 / 5940 ms（中位 5956ms，前轮 6011ms）。
