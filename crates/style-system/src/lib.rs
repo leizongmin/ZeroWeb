@@ -9507,11 +9507,13 @@ fn stylesheet_cache_safe(stylesheets: &[Stylesheet]) -> bool {
     stylesheets.iter().all(|s| rules_cache_safe(&s.rules))
 }
 
-/// 增量级联对结构追加/插入的敏感度。
+/// 增量级联对结构追加/插入与属性突变的敏感度。
 ///
 /// 子节点追加到父元素末尾时，新节点子树之外只有 `:last-child` / `:last-of-type`
 /// 族的旧末尾兄弟可能改变匹配；`force_parent` 表示存在按尾部计数的 `:nth-last-*`、
 /// `:has()`、容器查询/容器单位或 tree-counting 等依赖，调用方须保守重算父节点子树。
+/// `sibling_combinator` / `nth_of` 是属性突变轴：元素属性变更可翻转自身匹配，
+/// 依赖兄弟关系的兄弟元素匹配随之联动（k536 state-css-selector-nth-of 漂移面）。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StructuralMutationSensitivity {
     /// 需要保守重算父节点整棵子树（尾部计数/容器/树计数等）。
@@ -9522,6 +9524,13 @@ pub struct StructuralMutationSensitivity {
     pub last_of_type: bool,
     /// 存在 `:empty` 选择器（追加/移除文本节点或增删元素子会改变父元素匹配）。
     pub empty: bool,
+    /// 存在兄弟组合器（`+`/`~`）：元素属性变更翻转其对左侧复合的匹配时，
+    /// `A + B` / `A ~ B` 右侧兄弟（含 `A + B + C` 级联链后缀）须重匹配。
+    pub sibling_combinator: bool,
+    /// 存在 of 过滤树计数（`:nth-child(… of S)` / `:nth-last-child(… of S)`）：
+    /// 元素进出过滤集使其后（前向计数）/其前（反向计数）兄弟的序位漂移，
+    /// 须重匹配全部兄弟。
+    pub nth_of: bool,
 }
 
 /// 扫描样式表集合，返回子节点追加时的增量级联结构敏感度。
@@ -9567,8 +9576,11 @@ fn scan_structural_sensitivity_rules(rules: &[zero_css_parser::ast::Rule], s: &m
 }
 
 fn scan_structural_sensitivity_selector(sel: &zero_css_parser::ast::Selector, s: &mut StructuralMutationSensitivity) {
-    use zero_css_parser::ast::{PseudoClassSelector as Pc, SubclassSelector};
-    for (compound, _) in &sel.complex.parts {
+    use zero_css_parser::ast::{Combinator, PseudoClassSelector as Pc, SubclassSelector};
+    for (compound, comb) in &sel.complex.parts {
+        if matches!(comb, Some(Combinator::NextSibling | Combinator::SubsequentSibling)) {
+            s.sibling_combinator = true;
+        }
         for sub in &compound.subclass_selectors {
             if let SubclassSelector::PseudoClass(pc) = sub {
                 match pc {
@@ -9587,12 +9599,17 @@ fn scan_structural_sensitivity_selector(sel: &zero_css_parser::ast::Selector, s:
                         }
                     }
                     Pc::NthChildOf(_, v) => {
+                        // of 过滤计数对结构追加不敏感（前向计数、无后继），但对属性
+                        // 突变敏感：元素进出过滤集使其后兄弟序位漂移。
+                        s.nth_of = true;
                         for child in v {
                             scan_structural_sensitivity_selector(child, s);
                         }
                     }
                     Pc::NthLastChildOf(_, v) => {
                         s.force_parent = true;
+                        // 反向计数：属性突变使其前兄弟序位漂移。
+                        s.nth_of = true;
                         for child in v {
                             scan_structural_sensitivity_selector(child, s);
                         }

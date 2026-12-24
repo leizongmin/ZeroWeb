@@ -22549,6 +22549,13 @@
               globalThis.__zwSihLocalView = true;
               __zw_set_inner_html(sel, _ihVal);
             }
+            // 刀k536（wptfyi-html）：innerHTML= 与 setHTMLUnsafe 同一 bulk 替换写类
+            // ——引擎物化不经 _mo_notify，五元代际盲（见 part05
+            // _zwSetHtmlUnsafeImpl 写后 bump 注）。bump 不发 mutation record，
+            // 只放行 _r140 live childNodes 读闸与 XPath iterator 失效。
+            // https://dom.spec.whatwg.org/#document-mutation
+            globalThis.__zwXPathDocRev = (globalThis.__zwXPathDocRev | 0) + 1;
+            if (typeof _zwParentLinkBump === 'function') _zwParentLinkBump();
             // R5241（html-semantics M2 切片 39）：sel 模板 contents 重写失效 content
             // 子缓存——spec the-template-element：innerHTML= 重新解析 contents，同一
             // DocumentFragment 视图的子全量更替（R5196 面：同一模板三次 innerHTML=

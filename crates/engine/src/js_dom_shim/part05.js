@@ -13275,6 +13275,16 @@
       else if (_uRoutePlain280 && typeof __zw_set_inner_html === 'function') __zw_set_inner_html(sel, _uVal);
       else __zw_set_inner_html_unsafe(sel, _uVal);
     }
+    // 刀k536（wptfyi-html）：bulk HTML 替换补代际 bump——引擎物化写不经 _mo_notify
+    // 记账管道（种子挂账刻意不入 pending 桶防双计），__zwXPathDocRev/_zwParentLinkGen
+    // 五元全盲 → _r140 live childNodes 读闸门不放行，labels/K237 走查等 .childNodes
+    // 消费面读 pre-write 树（label-descendant 7 脸根因）。bump 语义与 _mo_notify
+    // childList 臂同源（spec「Document mutation invalidates iterators」——任何类型
+    // mutation 均失效；childList 形父链缓存同失效）；不发 mutation record——引擎
+    // bulk 写的 MO 记账面独立，本处只补读闸代际。
+    // https://dom.spec.whatwg.org/#document-mutation
+    globalThis.__zwXPathDocRev = (globalThis.__zwXPathDocRev | 0) + 1;
+    if (typeof _zwParentLinkBump === 'function') _zwParentLinkBump();
     // A-DC2（RT 首切片）：sel 域臂同 turn 可观测性——解析顶层代理注册**元素种子**
     //（part06 R5356b `_zwRegisterFragEl` 面，childNodes/firstElementChild/innerHTML
     // 读路径经 `_zwLocalChildNodes` 消费；R381 代际门使 apply 换代后种子自动失态，

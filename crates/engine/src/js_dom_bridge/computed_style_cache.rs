@@ -1476,7 +1476,7 @@ fn _hv_rebuild_from_base(
         }
         let plan = collect_handle_view_changes(&doc, slice, &nodes, &sheets)?;
         super::apply_dom_mutations_view(&mut doc, slice, &mut nodes, None);
-        let (changed, removed) = finalize_handle_view_changes(&doc, &nodes, plan)?;
+        let (changed, removed) = finalize_handle_view_changes(&doc, &nodes, &sheets, plan)?;
         for nid in &removed {
             styles.remove(nid);
         }
@@ -2284,7 +2284,7 @@ fn ensure_handle_view_slot_from(
                 let resolved = if let Some(ready) = incremental_ready.take() {
                     Some(ready)
                 } else if let Some(plan) = incremental_plan.take() {
-                    finalize_handle_view_changes(&doc, &nodes, plan)
+                    finalize_handle_view_changes(&doc, &nodes, &sheets, plan)
                 } else {
                     None
                 };
@@ -2395,10 +2395,17 @@ fn strip_synthetic_pseudo_nodes(doc: &mut zero_dom::Document, styles: &mut HashM
 
 /// handle 视图链式追加的增量更新计划：apply 前在旧视图 doc 上解析可定位的目标/父/被移除
 /// 子树，apply 后再经 nodes 表收口本批新建句柄并复查插入子树是否携带 style/meta。
+///
+/// `attr_changed` / `deferred_attr_targets` 追踪属性类突变（SetAttr/RemoveAttr/SetStyle
+/// 族）的目标：属性变更可翻转元素自身匹配，兄弟组合器与 of 过滤计数使其兄弟匹配联动，
+/// 收口时按敏感度扩展重算兄弟（[`_hv_expand_attr_siblings`]）；与树结构突变
+/// （append/insert/remove——已有末端兄弟/父节点机械）分列，互不扩大。
 #[derive(Default)]
 struct HandleViewChangeSet {
     changed: Vec<NodeId>,
+    attr_changed: Vec<NodeId>,
     deferred_targets: Vec<String>,
+    deferred_attr_targets: Vec<String>,
     inserted_handle_roots: Vec<String>,
     inserted_node_roots: Vec<NodeId>,
     removed: Vec<NodeId>,
@@ -2447,6 +2454,44 @@ fn _hv_sensitivity(
     let s = zero_style_system::structural_mutation_sensitivity(sheets);
     *cached = Some(s);
     s
+}
+
+/// 属性突变的兄弟联动扩展（k536）：属性变更只标目标自身时，兄弟组合器与 of 过滤
+/// 计数使兄弟元素匹配随目标属性联动而漏算——
+/// - `A + B` / `A ~ B`：目标对 A 的匹配翻转 ⇒ 其后兄弟对 B 的匹配联动
+///   （`A + B + C` 级联沿后缀传播，故扩展全部后继兄弟）；
+/// - `:nth-child(… of S)`：目标进出过滤集 ⇒ 其后（前向计数）兄弟序位漂移；
+///   `:nth-last-child(… of S)` 反向计数 ⇒ 其前兄弟序位漂移。
+/// 仅在样式表含相应形状时扩展；目标非连接元素（attr 落在已移除节点）跳过。
+/// https://drafts.csswg.org/selectors-4/#combinators
+/// https://drafts.csswg.org/selectors-4/#the-nth-child-pseudo
+fn _hv_expand_attr_siblings(
+    doc: &Document,
+    sens: zero_style_system::StructuralMutationSensitivity,
+    attr_changed: &[NodeId],
+    changed: &mut Vec<NodeId>,
+) {
+    if !sens.sibling_combinator && !sens.nth_of {
+        return;
+    }
+    for &nid in attr_changed {
+        let Some(p) = doc.parent_node(nid) else {
+            continue;
+        };
+        if !_hv_is_connected_element(doc, nid) {
+            continue;
+        }
+        let children = doc.child_nodes(p);
+        let pos = children.iter().position(|&c| c == nid).unwrap_or(0);
+        for (idx, &sib) in children.iter().enumerate() {
+            // nth_of 覆盖反向计数须扩展前驱兄弟；仅兄弟组合器时后继已足。
+            let in_front = idx < pos;
+            if in_front && !sens.nth_of {
+                continue;
+            }
+            _hv_push_changed(doc, changed, sib);
+        }
+    }
 }
 
 /// 追加到父节点末尾时，旧末尾元素（`:last-child`/`:only-child`）与旧末尾同类型元素
@@ -2612,6 +2657,10 @@ fn collect_handle_view_changes(
                     return None;
                 }
                 _hv_push_changed(doc, &mut plan.changed, nid);
+                // SetText 只影响目标自身（:empty 已随目标重算），属性面才联动兄弟。
+                if !matches!(m, DomMutation::SetText { .. }) {
+                    plan.attr_changed.push(nid);
+                }
             }
             DomMutation::SetChildText { parent_selector, .. } => {
                 let nid = super::find_by_selector(doc, parent_selector)?;
@@ -2642,6 +2691,9 @@ fn collect_handle_view_changes(
             | DomMutation::RemoveStyleOnHandle { handle, .. } => {
                 let Some(&nid) = nodes.get(handle) else {
                     plan.deferred_targets.push(handle.clone());
+                    if !matches!(m, DomMutation::SetTextOnHandle { .. }) {
+                        plan.deferred_attr_targets.push(handle.clone());
+                    }
                     continue;
                 };
                 if is_style_or_meta(doc, nid) {
@@ -2649,6 +2701,9 @@ fn collect_handle_view_changes(
                 }
                 if _hv_is_element(doc, Some(nid))? {
                     _hv_push_changed(doc, &mut plan.changed, nid);
+                    if !matches!(m, DomMutation::SetTextOnHandle { .. }) {
+                        plan.attr_changed.push(nid);
+                    }
                 } else if let Some(p) = doc.parent_node(nid) {
                     if is_style_or_meta(doc, p) {
                         return None;
@@ -2906,6 +2961,7 @@ fn collect_handle_view_changes(
 fn finalize_handle_view_changes(
     doc: &Document,
     nodes: &HashMap<String, NodeId>,
+    sheets: &[Stylesheet],
     mut plan: HandleViewChangeSet,
 ) -> Option<(Vec<NodeId>, Vec<NodeId>)> {
     let mut changed = Vec::new();
@@ -2931,6 +2987,24 @@ fn finalize_handle_view_changes(
             }
             _hv_push_changed(doc, &mut changed, p);
         }
+    }
+    // 延迟解析的属性突变目标同样纳入兄弟联动扩展（与 changed 的推送已在上一循环
+    // 完成，这里只补属性面清单；SetTextOnHandle 类不在此列——collect 已按变体过滤）。
+    for h in plan.deferred_attr_targets {
+        if let Some(&nid) = nodes.get(&h)
+            && _hv_is_element(doc, Some(nid)) == Some(true)
+            && _hv_is_connected(doc, nid)
+        {
+            plan.attr_changed.push(nid);
+        }
+    }
+    if !plan.attr_changed.is_empty() {
+        _hv_expand_attr_siblings(
+            doc,
+            zero_style_system::structural_mutation_sensitivity(sheets),
+            &plan.attr_changed,
+            &mut changed,
+        );
     }
     for h in plan.inserted_handle_roots {
         let Some(&nid) = nodes.get(&h) else { continue };
@@ -2990,7 +3064,7 @@ fn _hv_apply_drain_slice(
     }
     let plan = collect_handle_view_changes(doc, slice, nodes, sheets)?;
     super::apply_dom_mutations_view(doc, slice, nodes, None);
-    let (changed, removed) = finalize_handle_view_changes(doc, nodes, plan)?;
+    let (changed, removed) = finalize_handle_view_changes(doc, nodes, sheets, plan)?;
     changed_acc.extend(changed);
     removed_acc.extend(removed);
     Some(())

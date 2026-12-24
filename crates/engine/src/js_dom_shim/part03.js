@@ -33440,11 +33440,20 @@
   };
   function _realTag(sel, handle) {
     // OPTIMIZATION：唯一选择器以显式 type selector 开头（`html`、`div.foo`、
-    // `main#app`、`section > ...` 等）时 tag 由选择器文本自证（CSS Selectors 4 §3.1
-    // type selector），免 `__zw_get_tag` 宿主往返；`ns|tag`（`|` 边界）、`#id`/
-    // `.class`/`[attr]`/`*`/伪类开头与转义首字符不命中，仍走下方权威链。
+    // `main#app`、`script:nth-of-type(4)` 等）时 tag 由选择器文本自证（CSS
+    // Selectors 4 §3.1 type selector），免 `__zw_get_tag` 宿主往返。刀k536 两处
+    // 排除：①shadow 锚定树链 sel（`zwsh50:…|#host|#target`，zwsh 前缀/`|` 分隔——
+    // 引擎既有内部约定，见 part01/part04 同判据）首段是内部 shadow 域前缀而非
+    // 元素 tag，自证必错（reference-target label-descendant `.labels` labelable
+    // 判定被自证错 tag 打回 undefined），仍走权威链由宿主按全链解析；②**组合器/
+    // 后代空白截停**（`picture img:nth-of-type(1)`、`fancy-input input` 等）——
+    // 首段 type selector 是祖先的 tag 而非匹配元素自身（img/picture relevant-
+    // mutations 域 236 脸实证）。伪类/伪元素修饰后缀保留自证：位置形 sel
+    // （`script:nth-of-type(N)`，057 scheduler 实证）宿主权威解析不了，须由
+    // 首段 type selector 兜底。`#id`/`.class`/`[attr]`/`*`/伪类/转义开头与转义
+    // 首字符不命中，走下方权威链。
     // https://drafts.csswg.org/selectors-4/#type-selectors
-    if (sel) {
+    if (sel && sel.indexOf('zwsh') !== 0 && sel.indexOf('|') < 0) {
       var _rtc0 = sel.charCodeAt(0);
       if ((_rtc0 >= 65 && _rtc0 <= 90) || (_rtc0 >= 97 && _rtc0 <= 122)) {
         var _rti = 1, _rtn = sel.length;
@@ -33456,9 +33465,9 @@
         }
         if (_rti < _rtn) {
           var _rtb = sel.charAt(_rti);
-          if (_rtb === '.' || _rtb === '[' || _rtb === ':' || _rtb === '>'
-              || _rtb === '+' || _rtb === '~' || _rtb === ',' || _rtb === ' '
-              || _rtb === '\t' || _rtb === '\n' || _rtb === '\r') {
+          // `.class`/`[attr]`/伪类修饰自证；组合器（`>` `+` `~` `,`）与后代空白
+          // 截停——首段是祖先 tag，须落权威链由宿主按全链解析真 tag。
+          if (_rtb === '.' || _rtb === '[' || _rtb === ':') {
             return _zwAsciiUpper(sel.slice(0, _rti));
           }
         } else {
