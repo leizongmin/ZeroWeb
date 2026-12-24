@@ -5060,20 +5060,21 @@ impl StyleSystem {
         // calc 形 font 相对单位 typed 站同域，font 基依赖同缓存旁路缘由）。
         // k292：扩 <color>（分型门站同域——IACVT inherit 臂产物依赖父表，
         // gather 缓存键无本元素 IACVT 维度，同旁路缘由）。
-        let own_typed_registered_active = cascaded.iter().any(|(k, _)| {
-            k.starts_with("--")
-                && self.registered_properties.get(k).is_some_and(|reg| {
-                    matches!(
-                        reg.syntax.as_deref(),
-                        Some("<length>")
-                            | Some("<number>")
-                            | Some("<integer>")
-                            | Some("<angle>")
-                            | Some("<percentage>")
-                            | Some("<color>")
-                    )
-                })
-        });
+        let own_typed_registered_active = !self.registered_properties.is_empty()
+            && cascaded.iter().any(|(k, _)| {
+                k.starts_with("--")
+                    && self.registered_properties.get(k).is_some_and(|reg| {
+                        matches!(
+                            reg.syntax.as_deref(),
+                            Some("<length>")
+                                | Some("<number>")
+                                | Some("<integer>")
+                                | Some("<angle>")
+                                | Some("<percentage>")
+                                | Some("<color>")
+                        )
+                    })
+            });
         self.custom_properties = if parent_shareable {
             parent_custom.clone()
         } else {
@@ -5463,8 +5464,9 @@ impl StyleSystem {
         // 本站父表已除名不可见；fallback 引用环注册属性合取形未列（k287+
         // FIXME 同族）。
         // <https://drafts.csswg.org/css-variables-1/#cycles>
-        let has_var_values = self.custom_properties.values().any(|v| v.contains("var("));
-        if has_var_values && !self.registered_properties.is_empty() {
+        let has_var_values =
+            !self.registered_properties.is_empty() && self.custom_properties.values().any(|v| v.contains("var("));
+        if has_var_values {
             let nodes: Vec<String> = self
                 .custom_properties
                 .iter()
@@ -6988,81 +6990,82 @@ fn resolve_var_in_cascaded(
     custom_properties: &HashMap<String, String>,
     registered_properties: &HashMap<String, RegisteredProperty>,
 ) -> HashMap<String, String> {
-    cascaded
-        .iter()
-        .filter_map(|(k, v)| {
-            if k.starts_with("--") {
-                return Some((k.clone(), v.clone()));
-            }
-            // OPTIMIZATION: 无 env()/var()/ident() 调用的普通声明经下方完整流程仍逐值
-            // 克隆回原文并重复扫描三次；直接原样返回，语义等价。
-            if !computed::contains_env_function(v)
-                && !computed::contains_var_function(v)
-                && !crate::property::ident::has_ident_call(v)
-            {
-                return Some((k.clone(), v.clone()));
-            }
-            // k288：槽级 IACVT 裁定（css-variables-1 §3.4 invalid at
-            // computed-value time——var() 代入失败＝guaranteed-invalid → 声明
-            // 弃置＝unset 语义：继承属性自然继承父计算值（cycles 页 test5
-            // color 槽 'rgb(0,128,0)' 判例；b0 原文回写→解析失败→字段 initial
-            // 把继承属性也钉在 initial 'rgb(0,0,0)'＝本刀直靶），非继承属性
-            // 下游取 initial 同观测。
-            // k289：惰性求值函数域不进本站判死（css-values-5）——random-item
-            // 选元前不取未选分支值，分支内 var(--missing) 不构成 IACVT
-            // （random-item-unresolvable-argument 判例选中可解析项得
-            // rgb(1,2,3)）；ident() 求值需调用方注入 sibling/font 上下文
-            // （k279 语义），checked 站尾部 ident 求值 None ctx 提前判死曾把
-            // ident(sibling-index())/ident(…random()) 声明整体弃置（cv
-            // ident-function-substitution/random-computed 判例）。两域保 b0
-            // raw 直通：random-item 由下游域门（apply.rs eval_random_item_call）
-            // 选元后才代入选中分支，ident() 带上下文于消费面求值。其余值仍走
-            // checked＋弃置（var() 代入失败传播 guaranteed-invalid）。
-            // <https://drafts.csswg.org/css-variables-1/#invalid-variables>
-            // <https://drafts.csswg.org/css-values-5/#funcdef-random-item>
-            let after_env = computed::resolve_env(v).unwrap_or_else(|| v.to_string());
-            let after = if after_env.contains("random-item(") || after_env.contains("ident(") {
-                computed::resolve_env_and_var(&after_env, custom_properties)
-            } else {
-                match computed::resolve_var_checked(&after_env, custom_properties) {
-                    Some(sub) => sub,
-                    // k287：var() 代入产物 env() 残留再裁（css-env-1——自定义属
-                    // 性值内嵌 env(test, 0px) 经 var() 引入消费属性；首遍 env 先
-                    // 行只裁原文形，产物残留 env( 恒留 → 消费属性解析失败
-                    // IACVT）。无 env( 残留时二次扫描零替换原样返回（contains
-                    // 预门零代价）。
-                    // k294：缺失注册属性 initial 换入臂（css-properties-values-
-                    // api-1 §2.7「registered custom properties substitute as
-                    // their computed value」× §2.4——typed 注册属性声明值不合
-                    // syntax＝invalid at computed-value time，计算值＝注册
-                    // initial；标准属性槽消费端代入合法拿到该值。property-
-                    // cascade「注册后 color 应得 initial rgb(3,3,3)/rgb(4,4,4)」
-                    // 判例直靶——k292 typed 门删键后槽级 None 弃置＝unset 继承，
-                    // 消费端误取父值。universal 语法注册（无 initial 语义）与
-                    // 未注册缺失键不入本臂——guaranteed-invalid 传播不变
-                    // （invalid-at/universal「空串」判例域）。自定义属性消费端
-                    // 读面不经本站——传播通道不受扰。
-                    // <https://drafts.css-houdini.org/css-properties-values-api-1/#substitution-via-var>
-                    None => {
-                        let mut aug = custom_properties.clone();
-                        for (name, reg) in registered_properties {
-                            if reg.syntax.as_deref().is_some_and(|s| s.trim() != "*")
-                                && let Some(iv) = &reg.initial_value
-                            {
-                                aug.entry(name.clone()).or_insert_with(|| iv.clone());
-                            }
-                        }
-                        match computed::resolve_var_checked(&after_env, &aug) {
-                            Some(sub) => sub,
-                            None => return None,
+    // OPTIMIZATION: filter_map().collect() 的 size_hint lower=0 会让 HashMap 从零
+    // 容量反复扩容；先按输入全量预分配再 extend。
+    let mut out = HashMap::with_capacity(cascaded.len());
+    out.extend(cascaded.iter().filter_map(|(k, v)| {
+        if k.starts_with("--") {
+            return Some((k.clone(), v.clone()));
+        }
+        // OPTIMIZATION: 无 env()/var()/ident() 调用的普通声明经下方完整流程仍逐值
+        // 克隆回原文并重复扫描三次；直接原样返回，语义等价。
+        if !computed::contains_env_function(v)
+            && !computed::contains_var_function(v)
+            && !crate::property::ident::has_ident_call(v)
+        {
+            return Some((k.clone(), v.clone()));
+        }
+        // k288：槽级 IACVT 裁定（css-variables-1 §3.4 invalid at
+        // computed-value time——var() 代入失败＝guaranteed-invalid → 声明
+        // 弃置＝unset 语义：继承属性自然继承父计算值（cycles 页 test5
+        // color 槽 'rgb(0,128,0)' 判例；b0 原文回写→解析失败→字段 initial
+        // 把继承属性也钉在 initial 'rgb(0,0,0)'＝本刀直靶），非继承属性
+        // 下游取 initial 同观测。
+        // k289：惰性求值函数域不进本站判死（css-values-5）——random-item
+        // 选元前不取未选分支值，分支内 var(--missing) 不构成 IACVT
+        // （random-item-unresolvable-argument 判例选中可解析项得
+        // rgb(1,2,3)）；ident() 求值需调用方注入 sibling/font 上下文
+        // （k279 语义），checked 站尾部 ident 求值 None ctx 提前判死曾把
+        // ident(sibling-index())/ident(…random()) 声明整体弃置（cv
+        // ident-function-substitution/random-computed 判例）。两域保 b0
+        // raw 直通：random-item 由下游域门（apply.rs eval_random_item_call）
+        // 选元后才代入选中分支，ident() 带上下文于消费面求值。其余值仍走
+        // checked＋弃置（var() 代入失败传播 guaranteed-invalid）。
+        // <https://drafts.csswg.org/css-variables-1/#invalid-variables>
+        // <https://drafts.csswg.org/css-values-5/#funcdef-random-item>
+        let after_env = computed::resolve_env(v).unwrap_or_else(|| v.to_string());
+        let after = if after_env.contains("random-item(") || after_env.contains("ident(") {
+            computed::resolve_env_and_var(&after_env, custom_properties)
+        } else {
+            match computed::resolve_var_checked(&after_env, custom_properties) {
+                Some(sub) => sub,
+                // k287：var() 代入产物 env() 残留再裁（css-env-1——自定义属
+                // 性值内嵌 env(test, 0px) 经 var() 引入消费属性；首遍 env 先
+                // 行只裁原文形，产物残留 env( 恒留 → 消费属性解析失败
+                // IACVT）。无 env( 残留时二次扫描零替换原样返回（contains
+                // 预门零代价）。
+                // k294：缺失注册属性 initial 换入臂（css-properties-values-
+                // api-1 §2.7「registered custom properties substitute as
+                // their computed value」× §2.4——typed 注册属性声明值不合
+                // syntax＝invalid at computed-value time，计算值＝注册
+                // initial；标准属性槽消费端代入合法拿到该值。property-
+                // cascade「注册后 color 应得 initial rgb(3,3,3)/rgb(4,4,4)」
+                // 判例直靶——k292 typed 门删键后槽级 None 弃置＝unset 继承，
+                // 消费端误取父值。universal 语法注册（无 initial 语义）与
+                // 未注册缺失键不入本臂——guaranteed-invalid 传播不变
+                // （invalid-at/universal「空串」判例域）。自定义属性消费端
+                // 读面不经本站——传播通道不受扰。
+                // <https://drafts.css-houdini.org/css-properties-values-api-1/#substitution-via-var>
+                None => {
+                    let mut aug = custom_properties.clone();
+                    for (name, reg) in registered_properties {
+                        if reg.syntax.as_deref().is_some_and(|s| s.trim() != "*")
+                            && let Some(iv) = &reg.initial_value
+                        {
+                            aug.entry(name.clone()).or_insert_with(|| iv.clone());
                         }
                     }
+                    match computed::resolve_var_checked(&after_env, &aug) {
+                        Some(sub) => sub,
+                        None => return None,
+                    }
                 }
-            };
-            let after = computed::resolve_env(&after).unwrap_or(after);
-            Some((k.clone(), after))
-        })
-        .collect()
+            }
+        };
+        let after = computed::resolve_env(&after).unwrap_or(after);
+        Some((k.clone(), after))
+    }));
+    out
 }
 
 impl Default for StyleSystem {

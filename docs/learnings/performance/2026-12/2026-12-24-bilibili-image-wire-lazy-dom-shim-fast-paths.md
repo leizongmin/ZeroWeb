@@ -334,3 +334,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - `compute_element_style_internal` 每元素对 `resolved_cascaded` 全值运行 `contains_inherit_call` 与 `has_dashed_function_call`：旧实现分别每值 `to_ascii_lowercase().contains(...)` 分配整串、每值收集 `Vec<(usize, char)>` 后二次遍历；bilibili 1160 元素 × 多声明每帧产生十余万临时串/Vec。
 - `contains_inherit_call` 改为无分配 ASCII 大小写不敏感字节窗口扫描；`has_dashed_function_call` 改为 `--` 快筛 + `char_indices` 单趟状态扫描（保持 ident 边界、至少一字符名、`(` 尾判语义）。定向验证：`zero-style-system --lib custom_function` 49 项、`inherit` 241 项通过；`cargo fmt --all -- --check` 通过。
 - 探针（1160 元素及相邻变体）`style_ms` 仍受页面变体主导；fresh profile bilibili 3 次 `loadMs` 5955 / 6990 / 5873 ms（中位 5955ms，前轮 6000ms，最低 5873ms）。
+
+## 追加：var 解析结果表预分配与无 @property 页注册站门禁
+
+- 临时 `COMPDIAG`（`ZW_COMP_DIAG`，已还原）显示计算样式 29ms 拆分：`inherit` 12ms、`custom` 5.5ms、`xform` 4.9ms、`varres` 3.4ms、`compute` 1.2ms。
+- `resolve_var_in_cascaded` 的 `filter_map().collect()` 因 `size_hint().0 = 0` 从零容量反复扩容；改为 `HashMap::with_capacity(cascaded.len())` 后 `extend`。`compute_element_style_internal` 中 `own_typed_registered_active`、`has_var_values` 先判断 `registered_properties` 非空再扫描 cascaded/custom map，空白注册页免逐元素全表扫描。
+- 验证：`zero-style-system --lib inherit` 241 项、`var` 191 项通过；`cargo fmt --all -- --check` 通过；fresh profile bilibili 3 次 `loadMs` 6103 / 6316 / 6041 ms（中位 6103ms，页面/网络波动带内）。
