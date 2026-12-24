@@ -22,6 +22,7 @@ mod broken_img_alt;
 pub mod converter;
 pub mod dirty;
 pub mod engine;
+mod env_cache;
 mod final_ifc_reuse;
 /// R6926 flex 基线组内 table 根项真基线重对齐（k383㉝）。
 pub mod flex_table_baseline;

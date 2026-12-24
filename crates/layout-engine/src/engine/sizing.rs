@@ -222,8 +222,8 @@ impl LayoutEngine {
                 }
                 _ => false,
             };
-            let kw_min = std::env::var("ZW_WIDTH_KEYWORD_CLAMP").as_deref() != Ok("0") && kw_content(&s.min_width);
-            let kw_max = std::env::var("ZW_WIDTH_KEYWORD_CLAMP").as_deref() != Ok("0") && kw_content(&s.max_width);
+            let kw_min = crate::env_cache::default_on("ZW_WIDTH_KEYWORD_CLAMP") && kw_content(&s.min_width);
+            let kw_max = crate::env_cache::default_on("ZW_WIDTH_KEYWORD_CLAMP") && kw_content(&s.max_width);
             // R5178（css-sizing-3 §5.1 + csswg #3973）：替换元素 min/max-width content 关键字
             // ——min/max-content size = 固有比 × definite 块尺寸（transferred size），无效比退
             // 固有宽（attr/解码，replaced_intrinsic 表）。converter 把 min/max-width 关键字映射
@@ -324,7 +324,7 @@ impl LayoutEngine {
             // 原子内容（img/固定宽子）min==max 正确；文本内容 overestimate 最宽词但远优于 0 塌缩；
             // true min-content 最宽词测量独立子问题，见 intrinsic_sizing.rs:29）。table-intrinsic-size
             // 簇（固定宽 .content 子）min==max 精确命中。kill-switch ZW_MINCONTENT_BLOCK=0 回退旧行为。
-            let mincontent_block = std::env::var("ZW_MINCONTENT_BLOCK").as_deref() != Ok("0")
+            let mincontent_block = crate::env_cache::default_on("ZW_MINCONTENT_BLOCK")
                 && matches!(s.width, LengthValue::MinContent)
                 && (is_block || is_inline_block);
             // 刀⑲（css-sizing-3 §5.1 + css-flexbox-1 §9.9.1）：flex 容器自身 width:min-content
@@ -572,7 +572,7 @@ impl LayoutEngine {
             // 在走查层统一修复）。
             let stf_pin_on = is_auto_float
                 && is_block
-                && std::env::var("ZW_FLOAT_STF_PIN").as_deref() != Ok("0")
+                && crate::env_cache::default_on("ZW_FLOAT_STF_PIN")
                 // R5368 域门：仅水平书写模式——vertical-rl/srl float 的 shrink-to-fit
                 // 须轴感知测量（inline/block 轴互换），本臂 minc/maxc 按水平口径测
                 //（block-flow-direction-vrl-006 四 vertical-rl float：钉宽致字形列
@@ -828,7 +828,7 @@ impl LayoutEngine {
             taffy::geometry::Size<AvailableSpace>,
         ) -> taffy::geometry::Size<f32>,
     ) -> bool {
-        if std::env::var("ZW_HOISTED_ATOMIC_ITEM_INTRINSIC").as_deref() == Ok("0") {
+        if !crate::env_cache::default_on("ZW_HOISTED_ATOMIC_ITEM_INTRINSIC") {
             return false;
         }
         let mut changed = false;
@@ -1143,12 +1143,12 @@ impl LayoutEngine {
             taffy::geometry::Size<AvailableSpace>,
         ) -> taffy::geometry::Size<f32>,
     ) -> bool {
-        if std::env::var("ZW_BLOCK_AXIS_CONTENT_KW").as_deref() == Ok("0") {
+        if !crate::env_cache::default_on("ZW_BLOCK_AXIS_CONTENT_KW") {
             return false;
         }
         let mut changed = false;
         // k234 float shrink-to-fit 臂总开关（函数级单次 env 读，R4407 每盒扫描不耐受先例）。
-        let k234_on = std::env::var("ZW_K234_FLOAT_S2F").as_deref() != Ok("0");
+        let k234_on = crate::env_cache::default_on("ZW_K234_FLOAT_S2F");
         // 携带父链上下文：（盒，父是否垂直，父 content 内联尺寸，父 content 内联宽）。
         // 垂直盒的换行深度 = 父 content 内联尺寸（block 子 inline extent = fill 语义）——
         // 盒自身 b.height 在关键字塌缩级联下已被污染（vert-1 too-small.min-width h=238
@@ -2195,8 +2195,7 @@ impl LayoutEngine {
                     // img 被写 200×200，应 stretch 180×180）。与 tree.rs transferred-suggestion
                     // 臂同根同开关：content-box 容器原值即 content（零变化），%/不可解析形态
                     // （None）不受影响。kill-switch `ZW_FLEX_TRANSFERRED_CONTENT_CROSS=0` 回退。
-                    let content_cross_enabled =
-                        std::env::var("ZW_FLEX_TRANSFERRED_CONTENT_CROSS").as_deref() != Ok("0");
+                    let content_cross_enabled = crate::env_cache::default_on("ZW_FLEX_TRANSFERRED_CONTENT_CROSS");
                     let parent_cross_definite = if is_column {
                         resolve_sizing_definite_real_length(&ps.width, ps)
                     } else {
@@ -2441,7 +2440,7 @@ impl LayoutEngine {
                     if b.is_replaced
                         && min_main_auto
                         && cross_padding_zeroish
-                        && std::env::var("ZW_FLEX_MIN_CROSS_TRANSFER").as_deref() != Ok("0")
+                        && crate::env_cache::default_on("ZW_FLEX_MIN_CROSS_TRANSFER")
                         && let Some(min_cross) = definite_min_cross()
                         && let Ok(mut st) = taffy_tree.style(tid).cloned()
                     {
@@ -2772,7 +2771,7 @@ impl LayoutEngine {
         doc: &Document,
     ) -> bool {
         use zero_css_parser::values::{BoxSizingValue, DisplayValue, FlexDirectionValue, FlexWrapValue, LengthValue};
-        if std::env::var("ZW_FLEX_BASE_AUTHORITY").as_deref() == Ok("0") {
+        if !crate::env_cache::default_on("ZW_FLEX_BASE_AUTHORITY") {
             return false;
         }
 
@@ -2863,7 +2862,7 @@ impl LayoutEngine {
         styles: &HashMap<NodeId, ComputedStyle>,
     ) -> bool {
         use zero_css_parser::values::{DisplayValue, FlexDirectionValue, LengthValue};
-        if std::env::var("ZW_AR_AUTO_CONTENT").as_deref() == Ok("0") {
+        if !crate::env_cache::default_on("ZW_AR_AUTO_CONTENT") {
             return false;
         }
         fn walk(
@@ -2986,7 +2985,7 @@ impl LayoutEngine {
         styles: &HashMap<NodeId, ComputedStyle>,
     ) -> bool {
         use zero_css_parser::values::{DisplayValue, FlexDirectionValue, FlexWrapValue, LengthValue};
-        if std::env::var("ZW_AR_FLEX_CROSS_TRANSFER").as_deref() == Ok("0") {
+        if !crate::env_cache::default_on("ZW_AR_FLEX_CROSS_TRANSFER") {
             return false;
         }
 
@@ -3079,7 +3078,7 @@ impl LayoutEngine {
         styles: &HashMap<NodeId, ComputedStyle>,
     ) -> bool {
         use zero_css_parser::values::{DisplayValue, LengthValue};
-        if std::env::var("ZW_AR_GRID_STRETCH").as_deref() == Ok("0") {
+        if !crate::env_cache::default_on("ZW_AR_GRID_STRETCH") {
             return false;
         }
         fn walk(
@@ -3291,7 +3290,7 @@ impl LayoutEngine {
         styles: &HashMap<NodeId, ComputedStyle>,
     ) -> bool {
         use zero_css_parser::values::{DisplayValue, FlexDirectionValue, LengthValue};
-        if std::env::var("ZW_AR_CONTAINER_CROSS").as_deref() == Ok("0") {
+        if !crate::env_cache::default_on("ZW_AR_CONTAINER_CROSS") {
             return false;
         }
         if !matches!(root.writing_mode, WritingModeValue::HorizontalTb) {
@@ -3491,7 +3490,7 @@ impl LayoutEngine {
                     && matches!(s.float, FloatValue::None)
                     && !matches!(s.position, PositionValue::Absolute | PositionValue::Fixed)
                     && !parent_is_flex_grid
-                    && std::env::var("ZW_INLINE_CB_TRANSPARENT").as_deref() != Ok("0")
+                    && crate::env_cache::default_on("ZW_INLINE_CB_TRANSPARENT")
             });
 
             if let Some(s) = style.filter(|_| !self_is_inline_cb_transparent) {
@@ -3509,7 +3508,7 @@ impl LayoutEngine {
                     && is_html_attr_intrinsic_replaced
                     && cb_definite.is_none()
                     && matches!(s.height, LengthValue::Percentage(_))
-                    && std::env::var("ZW_GRID_REPLACED_PCT_INDEFINITE").as_deref() != Ok("0");
+                    && crate::env_cache::default_on("ZW_GRID_REPLACED_PCT_INDEFINITE");
                 // R4065（CSS §10.5）：abspos 元素的**own 百分比高**解析归 CB 链（不在此 pass），
                 // 但其 own **definite** 高（如 `height:400px` 的 abspos 容器）仍须传给子元素作
                 // 百分比包含块——旧 `!is_abs` gate 把整条 match 挡住，abspos 容器的定高不传播，
@@ -3561,7 +3560,7 @@ impl LayoutEngine {
                             }
                             None => {
                                 let quirk_blocked_by_flex_grid =
-                                    inside_flex_grid && std::env::var("ZW_QUIRKS_PCT_FLEX_GATE").as_deref() != Ok("0");
+                                    inside_flex_grid && crate::env_cache::default_on("ZW_QUIRKS_PCT_FLEX_GATE");
                                 // stretch 对替换元素同样生效（css-sizing-4 §7 无替换元素例外；
                                 // 驱动案 stretch-quirk-001 的 canvas/iframe 均 stretch）——
                                 // 与百分比高度臂的 is_replaced skip 不同。
@@ -3610,7 +3609,7 @@ impl LayoutEngine {
                                 // 场景 cb_through_inline=false 不写（taffy 原生解析同值，写
                                 // 反而抢在表拉伸等后续相位前定死基准——probe B 口径）。
                                 if cb_through_inline
-                                    && std::env::var("ZW_INLINE_CB_TRANSPARENT").as_deref() != Ok("0")
+                                    && crate::env_cache::default_on("ZW_INLINE_CB_TRANSPARENT")
                                     && let Some(id) = b.node_id
                                     && let Some(&tid) = dom_to_taffy.get(&id)
                                     && let Ok(mut st) = taffy_tree.style(tid).cloned()
@@ -3640,7 +3639,7 @@ impl LayoutEngine {
                                 // kill-switch：特性总闸 ZW_QUIRK_PCT_HEIGHT=0 还原 R2170 整门；
                                 // ZW_QUIRKS_PCT_FLEX_GATE=0 还原 R2170 之前行为。
                                 let quirk_blocked_by_flex_grid = inside_flex_grid
-                                    && std::env::var("ZW_QUIRKS_PCT_FLEX_GATE").as_deref() != Ok("0")
+                                    && crate::env_cache::default_on("ZW_QUIRKS_PCT_FLEX_GATE")
                                     && (quirks_nearest_definite.is_none()
                                         || parent_is_flex_grid
                                         || !crate::tree::quirks_pct_height_enabled());
@@ -3704,8 +3703,7 @@ impl LayoutEngine {
                                         // ＋补设——flex/grid item % 高与 canvas attr 固有回退（R2016）
                                         // 转换前亦为 percent，基线行为零变化。kill-switch 随
                                         // `ZW_REPLACED_PCT_H_AUTO=0` 整体回退树构建折算与本门。
-                                        let k531_gate_active =
-                                            std::env::var("ZW_REPLACED_PCT_H_AUTO").as_deref() != Ok("0");
+                                        let k531_gate_active = crate::env_cache::default_on("ZW_REPLACED_PCT_H_AUTO");
                                         let height_unresolved = k531_gate_active
                                             && !st.size.height.is_auto()
                                             && st.size.height.tag() != taffy::style::CompactLength::LENGTH_TAG;
@@ -3734,8 +3732,7 @@ impl LayoutEngine {
                                             // 0 → min 地板 50，ref 100×100）→ 本臂叶盒一律清 ar，
                                             // 不再限 intrinsic CB。kill-switch
                                             // `ZW_PCT_AUTO_AR_CLEAR=0` 回退 R3795 门。
-                                            let pct_ar_clear =
-                                                std::env::var("ZW_PCT_AUTO_AR_CLEAR").as_deref() != Ok("0");
+                                            let pct_ar_clear = crate::env_cache::default_on("ZW_PCT_AUTO_AR_CLEAR");
                                             let clear_ar = if pct_ar_clear {
                                                 // R5064：CB 宽 CSS 明确 → 保留（030 transfer ✓）；
                                                 // content-derived/intrinsic CB → 清除（042/R3795）。
@@ -3844,7 +3841,7 @@ impl LayoutEngine {
                 // kill-switch `ZW_FLEX_ITEM_DEFINITE_CB=0`。
                 if parent_is_flex_grid
                     && !grid_replaced_pct_indefinite
-                    && std::env::var("ZW_FLEX_ITEM_DEFINITE_CB").as_deref() != Ok("0")
+                    && crate::env_cache::default_on("ZW_FLEX_ITEM_DEFINITE_CB")
                     && let Some(v) = resolve_sizing_definite_real_length(&s.height, s)
                 {
                     let pb = b.padding_top + b.padding_bottom + b.border_top + b.border_bottom;

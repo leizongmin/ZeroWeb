@@ -117,7 +117,7 @@ pub(crate) fn resolve_intrinsic_real_length(value: &LengthValue, style: &Compute
         //（stretch-fit 依可用空间，intrinsic 语境不可解）——resolve_length(Stretch)
         // 落 0 曾把 max-width:stretch 变 cap=0、width:stretch 变定宽 0 贡献
         //（keyword-sizes-for-intrinsic-contributions .test 4/8/12/28/32/36 got=10 实证）。
-        LengthValue::Stretch if std::env::var("ZW_K231_KW_CONTRIB").as_deref() != Ok("0") => None,
+        LengthValue::Stretch if crate::env_cache::default_on("ZW_K231_KW_CONTRIB") => None,
         LengthValue::Px(v) if *v == f64::INFINITY => None,
         other => {
             let font_size_px = zero_style_system::computed::resolve_length(&style.font_size, 16.0, None, None);
@@ -621,7 +621,7 @@ fn inline_replaced_cyclic_pct_transfer(
     // 宽，与上方 `v + frame` 分支一致），恰加一次水平 frame；kill-switch 回退旧径不加。
     let frame = child.padding_left + child.padding_right + child.border_left + child.border_right;
     let transferred = aspect_ratio_transferred_width(s, child, main, ratio);
-    Some(if std::env::var("ZW_K5951").as_deref() != Ok("0") {
+    Some(if crate::env_cache::default_on("ZW_K5951") {
         transferred + frame
     } else {
         transferred
@@ -694,7 +694,7 @@ fn box_content_max_width_inner(
     // 越界，不在此收窄。
     if let Some(frags) = &box_node.fragment_node_ids
         && let Some(style) = box_node.node_id.and_then(|id| styles.get(&id))
-        && std::env::var("ZW_R5368_FRAG").as_deref() != Ok("0")
+        && crate::env_cache::default_on("ZW_R5368_FRAG")
     {
         // R5368：块宿主片段表可含 OOF 子——split 有意把 abspos/fixed/float 子保留为
         // 片段子节点（converter 定位路径处理，position-absolute-in-inline-* 保护），
@@ -706,7 +706,7 @@ fn box_content_max_width_inner(
         // 处理）；inline 级（Inline/inline-block/inline-flex/inline-table/inline-grid）
         // 条目保留——001/002/003 的 control 盒是 inline-block 原子，只留纯 Inline 会
         // 把原子贡献整个滤没。样式缺失保守保留（legacy 片段语境近似）。
-        let filter_oof = std::env::var("ZW_FRAGMENT_OOF_FILTER").as_deref() != Ok("0");
+        let filter_oof = crate::env_cache::default_on("ZW_FRAGMENT_OOF_FILTER");
         let inline_frags: Vec<NodeId> = if filter_oof {
             frags
                 .iter()
@@ -783,7 +783,7 @@ fn box_content_max_width_inner(
     // R4407：ZW_MIXED_BARE_TEXT 旗标 hoist（循环内每子一次 env::var → 每容器一次）。
     // R4408 开门：交错 walk 升 default-on（第七次实测 flag-on 14914 vs default 14900 =
     // 净 +14 零损失，达零新翻红 bar）；`ZW_MIXED_BARE_TEXT=0` 回退旧行为（opt-out）。
-    let mixed_walk_on = std::env::var("ZW_MIXED_BARE_TEXT").as_deref() != Ok("0");
+    let mixed_walk_on = crate::env_cache::default_on("ZW_MIXED_BARE_TEXT");
     // R5381：inline 级替换子 outer_w 臂旗标 hoist（循环内每子一次 env 扫描不耐受，
     // R4407 同款）。
     let inline_replaced_outerw = inline_replaced_outerw_enabled();
@@ -846,7 +846,7 @@ fn box_content_max_width_inner(
             // 时维持旧路径（空盒臂吞 replaced → 贡献 0）。
             let replaced_inline = child.is_replaced && inline_replaced_outerw;
             let empty_inline = !replaced_inline
-                && std::env::var("ZW_EMPTY_INLINE_WIDTH").as_deref() != Ok("0")
+                && crate::env_cache::default_on("ZW_EMPTY_INLINE_WIDTH")
                 && child
                     .node_id
                     .and_then(|cid| styles.get(&cid))
@@ -889,7 +889,7 @@ fn box_content_max_width_inner(
                 inline_sum +=
                     (child.padding_left + child.padding_right + child.border_left + child.border_right + ml + mr)
                         .max(0.0);
-            } else if std::env::var("ZW_MIXED_BARE_TEXT").as_deref() != Ok("0")
+            } else if crate::env_cache::default_on("ZW_MIXED_BARE_TEXT")
                 && child
                     .node_id
                     .and_then(|cid| styles.get(&cid))
@@ -904,7 +904,7 @@ fn box_content_max_width_inner(
                 // R1479 content-width 递归。
                 let frame = child.padding_left + child.padding_right + child.border_left + child.border_right;
                 inline_sum += (frame + ml + mr).max(0.0);
-            } else if std::env::var("ZW_INLINE_INTRINSIC_CONTENT").as_deref() != Ok("0")
+            } else if crate::env_cache::default_on("ZW_INLINE_INTRINSIC_CONTENT")
                 && child
                     .node_id
                     .and_then(|cid| styles.get(&cid))
@@ -981,7 +981,7 @@ fn box_content_max_width_inner(
                     inline_sum += w;
                 }
             } else if mixed_walk_on
-                && std::env::var("ZW_IB_DESTRETCH").as_deref() != Ok("0")
+                && crate::env_cache::default_on("ZW_IB_DESTRETCH")
                 && child.node_id.and_then(|cid| styles.get(&cid)).is_some_and(|s| {
                     matches!(
                         s.display,
@@ -1060,7 +1060,7 @@ fn box_content_max_width_inner(
                 // fallback 回真，ib_destretch_kill_switch 常驻钉）；destretch 开启时混合
                 // 形态已在上一臂被消费、到不了这里（replaced 形态仍归本臂段核算），
                 // `!mixed` 仅拦 replaced 带子形态，默认路径不变。
-                && std::env::var("ZW_IB_DESTRETCH").as_deref() != Ok("0")
+                && crate::env_cache::default_on("ZW_IB_DESTRETCH")
                 && !subtree_has_mixed_inline_content(child, styles, doc)
             {
                 // R54xx br 分段修正（else 落点）：形态门未命中的 inline-block 族纯文本
@@ -1102,7 +1102,7 @@ fn box_content_max_width_inner(
             // auto/percent 宽子维持深递归（taffy 拉伸伪影须按内容测，R1298 语境）；
             // inline 级落块支仅 R109 split wrapper（R1165 契约 = 递归匿名子，不截断）。
             // env ZW_IB_MAXW_DEFWIDTH=0 回退深递归（kill-switch，default-on）。
-            let definite_child_w = std::env::var("ZW_IB_MAXW_DEFWIDTH").as_deref() != Ok("0")
+            let definite_child_w = crate::env_cache::default_on("ZW_IB_MAXW_DEFWIDTH")
                 && !is_inline_level
                 && child
                     .node_id
@@ -1236,9 +1236,7 @@ fn box_content_max_width_inner(
                     let css_main = resolve_intrinsic_real_length(&s.height, s).map(|m| clamp_transferred_main(s, m));
                     let pct_block_clamp = matches!(s.min_height, LengthValue::Percentage(_))
                         || matches!(s.max_height, LengthValue::Percentage(_));
-                    if pct_block_clamp
-                        && !has_in_flow_child
-                        && std::env::var("ZW_AR_PCT_CLAMP_TRANSFER").as_deref() != Ok("0")
+                    if pct_block_clamp && !has_in_flow_child && crate::env_cache::default_on("ZW_AR_PCT_CLAMP_TRANSFER")
                     {
                         let vframe = box_node.padding_top
                             + box_node.padding_bottom
@@ -1269,7 +1267,7 @@ fn box_content_max_width_inner(
     // R5368（css-sizing-3 §5.1）：定宽替换语义（见 resolve_definite_intrinsic_width）。
     // include_own_width=false（R5037 content-only 口径）不参与——内容基测量本就不含
     // own_explicit。杀开关 `ZW_INTRINSIC_WIDTH_REPLACES=0` 回退旧 max(内容, 定宽)。
-    let own_definite = if std::env::var("ZW_INTRINSIC_WIDTH_REPLACES").as_deref() != Ok("0") {
+    let own_definite = if crate::env_cache::default_on("ZW_INTRINSIC_WIDTH_REPLACES") {
         own_style
             .and_then(resolve_definite_intrinsic_width)
             .filter(|_| include_own_width)
@@ -1508,7 +1506,7 @@ pub(crate) fn vertical_block_extent_intrinsic_width(
     doc: &Document,
     styles: &HashMap<NodeId, ComputedStyle>,
 ) -> Option<f32> {
-    if std::env::var("ZW_ORTHO_INTRINSIC_VERTICAL").as_deref() == Ok("0") {
+    if !crate::env_cache::default_on("ZW_ORTHO_INTRINSIC_VERTICAL") {
         return None;
     }
     let id = box_node.node_id?;
@@ -1751,7 +1749,7 @@ fn clamp_fit_content_child_contribution(
     doc: &Document,
     styles: &HashMap<NodeId, ComputedStyle>,
 ) -> f32 {
-    if std::env::var("ZW_FIT_CONTRIBUTION").as_deref() == Ok("0") {
+    if !crate::env_cache::default_on("ZW_FIT_CONTRIBUTION") {
         return raw;
     }
     let width_fit = matches!(cs.width, LengthValue::FitContent(_));
@@ -1838,7 +1836,7 @@ fn clamp_fit_content_child_contribution(
     //（fit-content-min-inline-size 链 chromium 100 定谳绿域）。显式 fit-content(arg)
     // 公式恒定不走 cyclic 分支不受此域化影响；fit-content(其他 %) 维持旧值域
     //（floor w_min / cap w_max，corpus 绿口径）。
-    let k231_on = std::env::var("ZW_K231_KW_CONTRIB").as_deref() != Ok("0");
+    let k231_on = crate::env_cache::default_on("ZW_K231_KW_CONTRIB");
     let bare_100 = |v: &LengthValue| {
         matches!(v, LengthValue::FitContent(inner)
             if matches!(inner.as_ref(), LengthValue::Percentage(p) if (*p - 100.0).abs() < f64::EPSILON))
@@ -1995,12 +1993,12 @@ fn block_intrinsic_width_ex(
     let mut inline_sum = 0.0f32;
     let mut block_max = 0.0f32;
     // k231 kill-switch hoist（R4407 每盒 env 扫描不耐受先例——函数级一次）。
-    let k231_on = std::env::var("ZW_K231_KW_CONTRIB").as_deref() != Ok("0");
+    let k231_on = crate::env_cache::default_on("ZW_K231_KW_CONTRIB");
     // k38407：叶型行内级原子盒 shrink-to-fit 豁免开关（taffy block 同名 kill-switch
     // `ZW_INLINE_LEVEL_FIT_CONTENT` 的引擎侧镜像）——豁免生效时 width:auto 原子
     // inline 子在占位趟按 available 逐词折列，max-content 贡献须真测量（下方
     // R5310 推广臂）。
-    let k38407_on = std::env::var("ZW_INLINE_LEVEL_FIT_CONTENT").as_deref() != Ok("0");
+    let k38407_on = crate::env_cache::default_on("ZW_INLINE_LEVEL_FIT_CONTENT");
     // R1431 L3②：spanner-aware multicol intrinsic sizing 须区分 spanner / 非 spanner block 子。
     // `nonspanner_block_max` = 非 column-span:all block 子 intrinsic max（multicol 列内容宽）；
     // `spanner_max` = column-span:all 子 intrinsic max（spanner 跨全宽驱动宽度）。`block_max`
@@ -2087,12 +2085,12 @@ fn block_intrinsic_width_ex(
             // 星数 float：5a.1 Σ 臂扩到 127.3 后被 adjust_float R5368 收缩臂以 preferred
             // =111.3 缩回，星数仍折行实证）。kill-switch `ZW_INLINE_REPLACED_W=0` 回退
             //（replaced 重新落 frame-only 臂，宽 0 旧口径）。
-            let inline_replaced_excluded = std::env::var("ZW_INLINE_REPLACED_W").as_deref() != Ok("0")
+            let inline_replaced_excluded = crate::env_cache::default_on("ZW_INLINE_REPLACED_W")
                 && (child.is_replaced
                     || child
                         .node_id
                         .is_some_and(|cid| crate::tree::is_replaced_element_tag(doc, cid)));
-            let is_plain_inline = std::env::var("ZW_INLINE_DOM_INTRINSIC").as_deref() != Ok("0")
+            let is_plain_inline = crate::env_cache::default_on("ZW_INLINE_DOM_INTRINSIC")
                 && !inline_replaced_excluded
                 && child_style.is_some_and(|s| matches!(s.display, DisplayValue::Inline));
             if is_plain_inline {
@@ -2105,7 +2103,7 @@ fn block_intrinsic_width_ex(
                     inline_sum += (frame + ml + mr).max(0.0);
                 }
             } else if !min_mode
-                && std::env::var("ZW_IB_INTRINSIC_RECURSE").as_deref() != Ok("0")
+                && crate::env_cache::default_on("ZW_IB_INTRINSIC_RECURSE")
                 && (child.width <= 0.5
                     // k38407：豁免生效时 width:auto 原子 inline 子在占位趟（width:
                     // max-content 容器 converter 塌 0）被按 available 逐词折列——
@@ -2284,7 +2282,7 @@ fn block_intrinsic_width_ex(
         // 门：plain block/flow-root 子 + width/height 均 auto + ratio>0 + min-height 非
         // auto（纯内容驱动的 auto 高不传递——§4.1 automatic minimum 语义）。max-height
         // 传递 cap 挂账（驱动案无 max）。kill-switch `ZW_AR_MINH_TRANSFER=0` 回退。
-        let child_intrinsic = if std::env::var("ZW_AR_MINH_TRANSFER").as_deref() == Ok("0") {
+        let child_intrinsic = if !crate::env_cache::default_on("ZW_AR_MINH_TRANSFER") {
             child_intrinsic
         } else if let Some(cs) = child_style
             && !is_flex_grid_child
@@ -2357,7 +2355,7 @@ fn block_intrinsic_width_ex(
 
     // R4355：裸文本与纯 inline 后代（span/ruby 等）的文本固有宽（见 inline 分支注）。
     // 杀开关 `ZW_INLINE_DOM_INTRINSIC=0` 整体回退（含 inline 分支的 DOM 递归）。
-    if std::env::var("ZW_INLINE_DOM_INTRINSIC").as_deref() != Ok("0") {
+    if crate::env_cache::default_on("ZW_INLINE_DOM_INTRINSIC") {
         if min_mode {
             // min 模式文本与原子盒同为独立断点——取 max 非求和。
             inline_sum = inline_sum.max(dom_inline_text_min_width(box_node, doc, styles));
@@ -2395,7 +2393,7 @@ fn block_intrinsic_width_ex(
     // R5368（css-sizing-3 §5.2）：定宽替换语义（见 resolve_definite_intrinsic_width），
     // 与 max 模式同源同开关 `ZW_INTRINSIC_WIDTH_REPLACES=0`。置臂首：后续 R5044
     // max-width 钳与本轮 min-width 地板仍按序作用其上。
-    let own_definite = if std::env::var("ZW_INTRINSIC_WIDTH_REPLACES").as_deref() != Ok("0") {
+    let own_definite = if crate::env_cache::default_on("ZW_INTRINSIC_WIDTH_REPLACES") {
         own_style
             .and_then(resolve_definite_intrinsic_width)
             .filter(|_| include_own_width)
@@ -2758,7 +2756,7 @@ pub(crate) fn text_content_min_width(node_id: NodeId, doc: &Document, styles: &H
 /// R4919：per-element 字体语境 intrinsic 测量开关（default-on；`ZW_INTRINSIC_PERFONT=0`
 /// 回退「整棵子树沿用容器 font」旧行为，供回归归因 A/B）。
 fn per_font_intrinsic_on() -> bool {
-    std::env::var("ZW_INTRINSIC_PERFONT").as_deref() != Ok("0")
+    crate::env_cache::default_on("ZW_INTRINSIC_PERFONT")
 }
 
 /// R4920（css-sizing-3 §max-content + CSS2 §10.3.5 shrink-to-fit preferred width）：
@@ -3568,7 +3566,7 @@ fn dom_inline_text_walk(
                 ) {
                     state.pending_space = false;
                     state.line_has_content = false;
-                    if std::env::var("ZW_R5368_SEG").as_deref() != Ok("0") {
+                    if crate::env_cache::default_on("ZW_R5368_SEG") {
                         segments.push(0.0);
                     }
                     continue;
@@ -3647,7 +3645,7 @@ fn dom_inline_text_walk(
                 // ruby-overhang-spaces-002 的 width:max-content 容器即此形态）。
                 if e.local_name().eq_ignore_ascii_case("ruby") {
                     let annot = crate::inline::ruby_annotation_width_text(doc, child);
-                    if !annot.is_empty() && std::env::var("ZW_RUBY_OVERHANG_MODEL").as_deref() != Ok("0") {
+                    if !annot.is_empty() && crate::env_cache::default_on("ZW_RUBY_OVERHANG_MODEL") {
                         let rs = styles.get(&child);
                         let (ruby_fs, _) = crate::inline::resolve_font_metrics(rs);
                         let ruby_ahem = rs.is_some_and(|s| {
@@ -3820,7 +3818,7 @@ pub(crate) fn flex_item_base_size(
     // float shrink-to-fit（b.width > intrinsic）不触发 → flexible item grow 到 40（应 20）。
     if let Some(s) = style {
         let collapsed = matches!(s.visibility, VisibilityValue::Collapse);
-        let nonflex_strut_off = std::env::var("ZW_VC_NONFLEX_STRUT").as_deref() == Ok("0");
+        let nonflex_strut_off = !crate::env_cache::default_on("ZW_VC_NONFLEX_STRUT");
         if collapsed && (nonflex_strut_off || (s.flex_grow as f32) > 0.0) {
             let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
             return frame;
@@ -3873,7 +3871,7 @@ fn flex_item_ar_transferred_bb(
     // k236/R5951：共享契约改返 content 宽——调用方恰加一次水平 frame；kill-switch 回退旧径不加。
     let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
     let transferred = aspect_ratio_transferred_width(s, box_node, main, ratio);
-    if std::env::var("ZW_K5951").as_deref() != Ok("0") {
+    if crate::env_cache::default_on("ZW_K5951") {
         Some(transferred + frame)
     } else {
         Some(transferred)
@@ -3898,7 +3896,7 @@ fn flex_item_ar_transferred_bb(
 fn aspect_ratio_transferred_width(s: &ComputedStyle, box_node: &LayoutBox, main: f32, ratio: f32) -> f32 {
     let frame = box_node.padding_left + box_node.padding_right + box_node.border_left + box_node.border_right;
     let transferred = main * ratio;
-    let r5951_on = std::env::var("ZW_K5951").as_deref() != Ok("0");
+    let r5951_on = crate::env_cache::default_on("ZW_K5951");
     if matches!(s.box_sizing, BoxSizingValue::BorderBox) {
         if r5951_on {
             (transferred - frame).max(0.0)
@@ -4143,7 +4141,7 @@ pub(crate) fn flex_row_intrinsic_width(
     }
     // 步 4/5：item = base + 因子×fraction，钳 max floored by min（§10.4 序＋§4.5 地板），
     // 容器 = 最大线 Σ(item + margin) + gaps + frame。
-    let dbg = std::env::var("ZW_FLEX_INTRINSIC_DBG").as_deref() == Ok("1");
+    let dbg = crate::env_cache::is_one("ZW_FLEX_INTRINSIC_DBG");
     let mut outer_sizes: Vec<f32> = Vec::with_capacity(items.len());
     let mut sum = 0.0f32;
     for (it, frac) in items.iter().zip(&fracs) {
@@ -4173,7 +4171,7 @@ pub(crate) fn flex_row_intrinsic_width(
     // 基线 0.00% 保持）。FIXME(spec-undefined)：css-flexbox-2 未定义 intrinsic×balance
     // 组合，Chromium oracle 形为准（WPT balance-line-count-intrinsic 族）。
     if items.len() > 1
-        && std::env::var("ZW_FLEX_WRAP_BALANCE").as_deref() != Ok("0")
+        && crate::env_cache::default_on("ZW_FLEX_WRAP_BALANCE")
         && let Some(container_style) = box_node.node_id.and_then(|id| styles.get(&id))
         && container_style.flex_wrap_balanced
     {
@@ -4238,7 +4236,7 @@ pub(crate) fn flex_column_intrinsic_width(
                 .map(|s| matches!(s.visibility, VisibilityValue::Collapse))
                 .unwrap_or(false);
             let v = if collapsed
-                && (std::env::var("ZW_VC_NONFLEX_STRUT").as_deref() == Ok("0")
+                && (!crate::env_cache::default_on("ZW_VC_NONFLEX_STRUT")
                     || cs.map(|s| (s.flex_grow as f32) > 0.0).unwrap_or(false))
             {
                 // R1840：flexible collapsed item 主尺寸贡献仅 frame（converter
@@ -4285,7 +4283,7 @@ pub(crate) fn flex_column_intrinsic_width(
     // 按 item 主轴尺寸平衡划分 N 列后 Σ(每列最大 cross)＋cross gap×(N−1)。
     // FIXME(spec-undefined)：同 row 臂注——intrinsic×balance 组合以 Chromium oracle 形为准。
     if count > 1
-        && std::env::var("ZW_FLEX_WRAP_BALANCE").as_deref() != Ok("0")
+        && crate::env_cache::default_on("ZW_FLEX_WRAP_BALANCE")
         && let Some(container_style) = box_node.node_id.and_then(|id| styles.get(&id))
         && container_style.flex_wrap_balanced
     {

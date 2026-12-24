@@ -661,7 +661,7 @@ fn store_inline_multicol_columns(
     // extent hints 供 paint 钳 column-rule 与判空片段；auto 高容器按
     // R905 口径以范围修正 content_height（006：row0 100＋row1 80＝180）。kill-switch
     // `ZW_NESTED_MC_ROWFILL=0`。
-    let nested_frag_h = if std::env::var("ZW_NESTED_MC_ROWFILL").as_deref() != Ok("0") {
+    let nested_frag_h = if crate::env_cache::default_on("ZW_NESTED_MC_ROWFILL") {
         (root.column_span_offsets.len() > 1)
             .then(|| root.column_span_offsets[0].5)
             .filter(|h| *h > 0.5)
@@ -2103,7 +2103,7 @@ pub(crate) fn compute_final_inline_layouts(
     // multicol-fill-auto-001 8.56%→0.00%；触发条件极窄：inline-only + auto + 明确高度 + 无 block
     // 子，welcome/legacy 不命中）。env `MULTICOL_COLUMN_FRAG=0` 可关闭作回退开关。
     if root.is_multicol {
-        let enabled = std::env::var("MULTICOL_COLUMN_FRAG").as_deref() != Ok("0");
+        let enabled = crate::env_cache::default_on("MULTICOL_COLUMN_FRAG");
         if enabled && store_inline_multicol_columns(root, doc, styles, context.inline_fonts) {
             return;
         }
@@ -2172,7 +2172,7 @@ pub(crate) fn compute_final_inline_layouts(
     let is_table_cell = matches!(style.display, DisplayValue::TableCell) || root.is_anon_table_cell;
     let is_vertical_table_cell = is_table_cell && root.writing_mode.is_vertical_block_flow();
     let cell_ifc_store_enabled =
-        is_vertical_table_cell || (is_table_cell && std::env::var("ZW_CELL_IFC_STORE").as_deref() != Ok("0"));
+        is_vertical_table_cell || (is_table_cell && crate::env_cache::default_on("ZW_CELL_IFC_STORE"));
     // R5168（CSS2 §17.2.1 匿名 cell 合成）：合成 cell（node_id 借宿主行）的行内内容
     // 已被吞并，行盒自身的 is_table_internal_with_text（DOM 直系文本判据，DOM 未变）
     // 仍为 true——若放行会以整行 DOM 跑 IFC（含真实 cell 文本，Path B 双绘）。
@@ -2201,7 +2201,7 @@ pub(crate) fn compute_final_inline_layouts(
     // IFC（line 1851），存储行盒度量正确，paint use_stored 渲染解 Phase A font_size（font-051 实证）。
     // **排除混合 inline+block 内容**（如 block-in-inline R109 inline-box-001、span+h4 multicol-
     // block-no-clip-001）：此类容器的存储路径与现 paint 重跑在匿名块/碎片化上分歧致回归。
-    if !has_text_children && std::env::var("PHASEA_STORE_EXT").as_deref() != Ok("0") {
+    if !has_text_children && crate::env_cache::default_on("PHASEA_STORE_EXT") {
         use zero_css_parser::values::DisplayValue;
         let is_inline_display = |d: &DisplayValue| {
             matches!(
@@ -2253,7 +2253,7 @@ pub(crate) fn compute_final_inline_layouts(
     // 40px 字形 16px 实证，颜色伪样式不受影响——字形颜色走 paint 期真 styles）。
     // 片段成员含文本节点或 inline 元素即放行。kill-switch `ZW_ORPHAN_FRAG_IFC=0`。
     if !has_text_children
-        && std::env::var("ZW_ORPHAN_FRAG_IFC").as_deref() != Ok("0")
+        && crate::env_cache::default_on("ZW_ORPHAN_FRAG_IFC")
         && root.fragment_node_ids.as_ref().is_some_and(|ids| {
             ids.iter().any(|&id| {
                 doc.get(id).is_some_and(|n| {
@@ -2321,11 +2321,7 @@ pub(crate) fn compute_final_inline_layouts(
         WhiteSpaceValue::PreWrap => (false, true, false),
         // pre-line：空白序列折叠（preserve_whitespace=false）但 `\n` 强制断行
         //（break_at_newline=true，CSS Text 3 §4.2）。kill-switch ZW_PRELINE_NEWLINE_BREAK=0 恢复旧行为。
-        WhiteSpaceValue::PreLine => (
-            false,
-            false,
-            std::env::var("ZW_PRELINE_NEWLINE_BREAK").as_deref() != Ok("0"),
-        ),
+        WhiteSpaceValue::PreLine => (false, false, crate::env_cache::default_on("ZW_PRELINE_NEWLINE_BREAK")),
         WhiteSpaceValue::Nowrap => (true, false, false),
         _ => (false, false, false),
     };
@@ -2666,7 +2662,7 @@ pub(crate) fn compute_final_inline_layouts(
     // 重跑）的字体/推进解析与同页真实 cell 的 stored 度量分歧（090/091 绿层推进
     // 16.9px vs 红层 16.0px，红绿叠层错排）。存 IFC 即冻结 layout 度量（R5167 cell
     // 存储臂同款），paint use_stored 重放，两层逐像素对齐。
-    let allow_non_ahem_store = (has_float_exclusions && std::env::var("ZW_FLOAT_INLINE_PAINT").as_deref() != Ok("0"))
+    let allow_non_ahem_store = (has_float_exclusions && crate::env_cache::default_on("ZW_FLOAT_INLINE_PAINT"))
         || (root.is_anon_table_cell && crate::table_anon_cell::anon_cell_wrap_enabled())
         // R5475（CSS2 §9.7 float 块化 = BFC 根）：单行 float 容器自身行盒落盘——
         // floats-149 形归因：display:inline 中间层物化 + 子 span 块化 float 后，文本行
@@ -2795,7 +2791,7 @@ fn backfill_phasea_orphan_boxes(
 ) {
     // 与 tree.rs `phasea_multi_inline_on` 同条件复算（保证只对真实触发 multi_inline_block_skip
     // 的容器回填，避免对未跳过 taffy 的容器误加孤儿盒）。
-    let gate_on = std::env::var("ZW_PHASEA_MULTI_INLINE").as_deref() != Ok("0")
+    let gate_on = crate::env_cache::default_on("ZW_PHASEA_MULTI_INLINE")
         && matches!(root.writing_mode, zero_style_system::WritingModeValue::HorizontalTb)
         && !crate::tree::container_in_multicol_context(doc, styles, container_id)
         && !crate::tree::container_has_balancing_text_wrap(styles, container_id);
@@ -3077,7 +3073,7 @@ pub(crate) fn try_measure_fragment_segment(
     available_space: Size<AvailableSpace>,
     inline_fonts: InlineFontContext<'_>,
 ) -> Option<(Size<f32>, Option<f32>)> {
-    if std::env::var("ZW_FRAGMENT_MEASURE").as_deref() == Ok("0") {
+    if !crate::env_cache::default_on("ZW_FRAGMENT_MEASURE") {
         return None;
     }
     // R5245：intrinsic 查询也按片段 IFC 测量（旧仅 Definite 宽参与，intrinsic 落回
@@ -3319,7 +3315,7 @@ fn measure_text_content_with_baseline_inner(
     // 被后继块的 IFC 前置收集渲染，自身 box 若按 DOM 文本子测量出高度，会在 taffy 流中
     // 占一行把后继块推下（run-in-basic-001：target 整体下移 19px，ref 无此盒）。判定与
     // build_subtree 分派同源（同 gate 同谓词，双路径一致）。
-    if std::env::var("ZW_RUN_IN").as_deref() != Ok("0")
+    if crate::env_cache::default_on("ZW_RUN_IN")
         && styles
             .get(&dom_id)
             .is_some_and(|s| matches!(s.display, zero_css_parser::values::DisplayValue::RunIn))
@@ -3509,7 +3505,7 @@ fn measure_text_content_with_baseline_inner(
     // selection-063 float 盒整缺实证；混合文本正常 = 下游 measure 链路无缺）。放行走
     // IFC 测量：下方 measure_preserve 链路按保留空白计宽计高（R1935/R4416 同源，tab
     // 片段 width=tab_advance 参与 extent）。ZW_MEASURE_PRESERVE=0 时同关（回退旧口径）。
-    let preserve_ws_text = std::env::var("ZW_MEASURE_PRESERVE").as_deref() != Ok("0")
+    let preserve_ws_text = crate::env_cache::default_on("ZW_MEASURE_PRESERVE")
         && crate::inline_content::has_preserved_ws_text(doc, styles, dom_id);
     // R6922（css-writing-modes-3 §7.1 + css-flexbox-1 §5.1）：正交 flex 根物理帧域
     // 判定——任一祖先为正交 flex 根（自身 vertical 写向 flex 容器且父 htb，与
@@ -3799,7 +3795,7 @@ fn measure_text_content_with_baseline_inner(
     let measure_style = styles.get(&dom_id);
     let no_wrap = resolve_no_wrap_for_ifc_measure(measure_style);
     // R1935：measure 期也传 preserve/break_at_newline（pre/pre-wrap/pre-line 容器），kill-switch 可关。
-    let measure_preserve_on = std::env::var("ZW_MEASURE_PRESERVE").as_deref() != Ok("0");
+    let measure_preserve_on = crate::env_cache::default_on("ZW_MEASURE_PRESERVE");
     let preserve = measure_preserve_on && resolve_preserve_for_ifc_measure(measure_style);
     let break_at_newline = measure_preserve_on && resolve_break_at_newline_for_ifc_measure(measure_style);
     let break_word = measure_style.is_some_and(|s| {
@@ -4034,7 +4030,7 @@ fn measure_text_content_with_baseline_inner(
             MeasureBaselines::NONE,
         );
     }
-    if std::env::var("ZW_VIV_MEASURE").as_deref() == Ok("1") && is_vertical && own_vertical {
+    if crate::env_cache::is_one("ZW_VIV_MEASURE") && is_vertical && own_vertical {
         let inline_extent = inline_ctx
             .all_fragments()
             .iter()
@@ -4137,14 +4133,14 @@ fn measure_text_content_with_baseline_inner(
         });
     if own_vertical
         && !is_vertical
-        && std::env::var("ZW_ORTHO_MEASURE").as_deref() != Ok("0")
+        && crate::env_cache::default_on("ZW_ORTHO_MEASURE")
         && (styles
             .get(&dom_id)
             .is_some_and(|s| matches!(s.display, DisplayValue::InlineBlock))
             || (ortho_intrinsic_track_measure && own_display_block_level)
             || (ortho_grid_item_definite_measure
                 && own_display_block_level
-                && std::env::var("ZW_ORTHO_GRID_ITEM_MEASURE").as_deref() != Ok("0")))
+                && crate::env_cache::default_on("ZW_ORTHO_GRID_ITEM_MEASURE")))
     {
         let css_height = styles.get(&dom_id).and_then(|s| match &s.height {
             zero_css_parser::values::LengthValue::Px(v) if v.is_finite() && *v > 0.0 => Some(*v as f32),
@@ -4320,7 +4316,7 @@ fn measure_text_content_with_baseline_inner(
                 )
                 && matches!(s.direction, zero_style_system::DirectionValue::Ltr)
         })
-        && std::env::var("ZW_ORTHO_HTB_GRID_ITEM_MEASURE").as_deref() != Ok("0");
+        && crate::env_cache::default_on("ZW_ORTHO_HTB_GRID_ITEM_MEASURE");
     if ortho_htb_grid_item_measure {
         let mut ortho_ctx = InlineFormattingContext::new(width).with_vertical(false);
         ortho_ctx = configure_inline_fonts(ortho_ctx, inline_fonts, false);
@@ -4407,7 +4403,7 @@ fn measure_text_content_with_baseline_inner(
                     zero_css_parser::values::PositionValue::Absolute | zero_css_parser::values::PositionValue::Fixed
                 )
         })
-        && std::env::var("ZW_ORTHO_HTB_MEASURE").as_deref() != Ok("0")
+        && crate::env_cache::default_on("ZW_ORTHO_HTB_MEASURE")
     {
         let mut ortho_ctx = crate::inline::InlineFormattingContext::new(width).with_vertical(false);
         ortho_ctx = configure_inline_fonts(ortho_ctx, inline_fonts, false);
@@ -4461,7 +4457,7 @@ fn measure_text_content_with_baseline_inner(
         && styles
             .get(&dom_id)
             .is_some_and(|s| matches!(s.direction, zero_style_system::DirectionValue::Ltr))
-        && std::env::var("ZW_ORTHO_VERT_MEASURE").as_deref() != Ok("0")
+        && crate::env_cache::default_on("ZW_ORTHO_VERT_MEASURE")
     {
         let css_height = styles.get(&dom_id).and_then(|s| match &s.height {
             zero_css_parser::values::LengthValue::Px(v) if v.is_finite() && *v > 0.0 => Some(*v as f32),
@@ -4537,7 +4533,7 @@ fn measure_text_content_with_baseline_inner(
                 zero_css_parser::values::PositionValue::Absolute | zero_css_parser::values::PositionValue::Fixed
             )
         })
-        && std::env::var("ZW_ABSPOS_SHRINK_TO_FIT").as_deref() != Ok("0")
+        && crate::env_cache::default_on("ZW_ABSPOS_SHRINK_TO_FIT")
     {
         return (
             Size {
@@ -4643,55 +4639,55 @@ fn measure_text_content_with_baseline_inner(
     // 可用宽（taffy leaf 层已按 known−inset 换算；intrinsic 通道走 R4437 臂
     // 早退不达此处）。kill-switch 同 R5338 链（ZW_FLEX_LEAF_BASELINE=0 全通
     // 道旁路）。FIXME: 列域垂直 writing-mode 容器（转置帧）x 基线通道未接。
-    let vertical_x_baselines =
-        if own_vertical && !ifc_vertical && std::env::var("ZW_FLEX_LEAF_BASELINE").as_deref() != Ok("0") {
-            let n = inline_ctx.lines.len();
-            if n > 0
-                && let Some(s) = measure_style
-            {
-                use zero_css_parser::values::LengthValue;
-                let px = |v: &LengthValue| match v {
-                    LengthValue::Px(p) if p.is_finite() => *p as f32,
-                    _ => 0.0,
-                };
-                use zero_style_system::property::types::BorderStyleValue;
-                let bl = if matches!(s.border_left_style, BorderStyleValue::None | BorderStyleValue::Hidden) {
-                    0.0
-                } else {
-                    px(&s.border_left_width)
-                };
-                let start_inset = bl + px(&s.padding_left);
-                let br = if matches!(s.border_right_style, BorderStyleValue::None | BorderStyleValue::Hidden) {
-                    0.0
-                } else {
-                    px(&s.border_right_width)
-                };
-                let lh = crate::inline::resolve_font_metrics(Some(s)).1;
-                // OPTIMIZATION(k383㉔)：行柱宽度 = 行高（css-writing-modes-3 §2 行柱几何
-                // 结构真值，n 柱宽 = n×lh），不取 available_space.width——flex 收集期
-                // 预演 known 携带主轴残值口径，按 taffy border-box 约定回退 inset 后
-                // 污染行柱宽（flex-align-baseline-001 div1 54 应 40 实证）。
-                // FIXME(k383㉔)：行内轴含 inline-block 子块且超行高时柱宽 > lh，此处
-                // 低估；出现失败页再挂子块 extent 通道。
-                let content_w = n as f32 * lh;
-                let half = lh / 2.0;
-                let is_rl = matches!(s.writing_mode, WritingModeValue::VerticalRl);
-                let first = start_inset + if is_rl { content_w - half } else { half };
-                let last = if n > 1 {
-                    start_inset + if is_rl { half } else { content_w - half }
-                } else {
-                    first
-                };
-                // 刀 k383㉔：物理交叉宽（border-box）随基线对同通道导出——列域锚
-                // outer 需结构真值（转置帧 size 槽是行进残值口径，不可用）。
-                let column_cross = Some(content_w + start_inset + px(&s.padding_right) + br);
-                Some((first, last, column_cross))
+    let vertical_x_baselines = if own_vertical && !ifc_vertical && crate::env_cache::default_on("ZW_FLEX_LEAF_BASELINE")
+    {
+        let n = inline_ctx.lines.len();
+        if n > 0
+            && let Some(s) = measure_style
+        {
+            use zero_css_parser::values::LengthValue;
+            let px = |v: &LengthValue| match v {
+                LengthValue::Px(p) if p.is_finite() => *p as f32,
+                _ => 0.0,
+            };
+            use zero_style_system::property::types::BorderStyleValue;
+            let bl = if matches!(s.border_left_style, BorderStyleValue::None | BorderStyleValue::Hidden) {
+                0.0
             } else {
-                None
-            }
+                px(&s.border_left_width)
+            };
+            let start_inset = bl + px(&s.padding_left);
+            let br = if matches!(s.border_right_style, BorderStyleValue::None | BorderStyleValue::Hidden) {
+                0.0
+            } else {
+                px(&s.border_right_width)
+            };
+            let lh = crate::inline::resolve_font_metrics(Some(s)).1;
+            // OPTIMIZATION(k383㉔)：行柱宽度 = 行高（css-writing-modes-3 §2 行柱几何
+            // 结构真值，n 柱宽 = n×lh），不取 available_space.width——flex 收集期
+            // 预演 known 携带主轴残值口径，按 taffy border-box 约定回退 inset 后
+            // 污染行柱宽（flex-align-baseline-001 div1 54 应 40 实证）。
+            // FIXME(k383㉔)：行内轴含 inline-block 子块且超行高时柱宽 > lh，此处
+            // 低估；出现失败页再挂子块 extent 通道。
+            let content_w = n as f32 * lh;
+            let half = lh / 2.0;
+            let is_rl = matches!(s.writing_mode, WritingModeValue::VerticalRl);
+            let first = start_inset + if is_rl { content_w - half } else { half };
+            let last = if n > 1 {
+                start_inset + if is_rl { half } else { content_w - half }
+            } else {
+                first
+            };
+            // 刀 k383㉔：物理交叉宽（border-box）随基线对同通道导出——列域锚
+            // outer 需结构真值（转置帧 size 槽是行进残值口径，不可用）。
+            let column_cross = Some(content_w + start_inset + px(&s.padding_right) + br);
+            Some((first, last, column_cross))
         } else {
             None
-        };
+        }
+    } else {
+        None
+    };
     (
         Size {
             width: width_out,
@@ -4783,7 +4779,7 @@ fn remeasure_text_with_float_exclusions_inner(
         // 用锚 y 下推 float 子 → exclusions 用正确 y 构建 → 第二遍 exclusion-aware IFC。
         // kill-switch `ZW_FLOAT_ANCHOR_Y=0` 回退。
         let mut anchor_ctx: Option<InlineFormattingContext> = None;
-        if std::env::var("ZW_FLOAT_ANCHOR_Y").as_deref() != Ok("0")
+        if crate::env_cache::default_on("ZW_FLOAT_ANCHOR_Y")
             && let Some(dom_id) = box_node.node_id
             && has_inline_content(doc, styles, dom_id)
         {
@@ -4824,7 +4820,7 @@ fn remeasure_text_with_float_exclusions_inner(
             // ——后继 pass 与 paint 路径各有自己的回填语义。kill-switch 同直接臂
             // `ZW_FLOAT_H_BACKFILL=0`。R5487：补测前移至目标计算前——级联降带 y
             // 取 prev.y+prev.h 需真高（0 高会使堆叠塌回同带）。
-            if !nested.is_empty() && std::env::var("ZW_FLOAT_H_BACKFILL").as_deref() != Ok("0") {
+            if !nested.is_empty() && crate::env_cache::default_on("ZW_FLOAT_H_BACKFILL") {
                 for nf in &mut nested {
                     if nf.height > 0.0 {
                         continue;
@@ -4958,7 +4954,7 @@ fn remeasure_text_with_float_exclusions_inner(
         // pass 与 paint 路径各有自己的回填语义），排除带据此正确参与推压判据。
         // 已有高度的 float（h>0，如 007 的 80px）不重复测量（零开销）。
         // kill-switch `ZW_FLOAT_H_BACKFILL=0` 回退（default-on）。
-        let float_h_backfill = std::env::var("ZW_FLOAT_H_BACKFILL").as_deref() != Ok("0");
+        let float_h_backfill = crate::env_cache::default_on("ZW_FLOAT_H_BACKFILL");
         let mut exclusions: Vec<FloatExclusion> = box_node
             .children
             .iter()
@@ -5115,7 +5111,7 @@ fn remeasure_text_with_float_exclusions_inner(
             // 混排时原子子盒几何交由 taffy 基线 + R5215 流参与者重定位 + 终末
             // apply_inline_block_float_avoidance 承担，行盒高/盒同步双双跳过。
             // kill-switch 同 `ZW_R5215_ATOMIC_FLOW=0`。
-            let r5215_mixed_container = std::env::var("ZW_R5215_ATOMIC_FLOW").as_deref() != Ok("0")
+            let r5215_mixed_container = crate::env_cache::default_on("ZW_R5215_ATOMIC_FLOW")
                 && box_node.children.iter().any(|c| {
                     c.is_block_level
                             && !c.is_absolute
@@ -5227,7 +5223,7 @@ fn remeasure_text_with_float_exclusions_inner(
                 || box_node.is_table_caption
                 || !matches!(box_node.overflow_x, OverflowClip::Visible)
                 || !matches!(box_node.overflow_y, OverflowClip::Visible);
-            let bfc_gate = std::env::var("ZW_IFC_AUTOHEIGHT_BFC").as_deref() != Ok("0");
+            let bfc_gate = crate::env_cache::default_on("ZW_IFC_AUTOHEIGHT_BFC");
             // R5470：行盒证据门——text_height=0（IFC 零行盒）时行盒底不可信，不得据以
             // 收窄：floats-149 的 .block 流内内容经 display:inline div 中间层物化后子
             // span 块化 float（§9.7 块化＝BFC 根），文本行合法归属 float 自身 IFC
@@ -5295,7 +5291,7 @@ fn remeasure_text_with_float_exclusions_inner(
             // float-left clear:both @y=100 被错误扩到 150（float_bottom=150）。
             // env ZW_REMEASURE_FLOAT_DEFHEIGHT=0 关闭（kill-switch，default-on）：
             // 关闭时退回旧行为（无视 is_auto_height，一律扩展）。
-            let fix_active = std::env::var("ZW_REMEASURE_FLOAT_DEFHEIGHT").as_deref() != Ok("0");
+            let fix_active = crate::env_cache::default_on("ZW_REMEASURE_FLOAT_DEFHEIGHT");
             let is_auto_height = box_node
                 .node_id
                 .and_then(|id| styles.get(&id))
@@ -5886,7 +5882,7 @@ pub(crate) fn remeasure_inline_only_containers(
     inside_float_subtree: bool,
 ) {
     // R4428 flip：default-on（A/B 净 +5 零新翻红）；`=0` kill-switch 回退。
-    let viv_remeasure = std::env::var("ZW_VIV_SIZING").as_deref() != Ok("0");
+    let viv_remeasure = crate::env_cache::default_on("ZW_VIV_SIZING");
     let own_wm = box_node.writing_mode.clone();
     let mut position_reuse: Option<(NodeId, InlineFormattingContext)> = None;
     // flex/grid 容器不走 IFC 重算——它们的子元素是 flex/grid item，
@@ -6083,7 +6079,7 @@ pub(crate) fn remeasure_inline_only_containers(
     // 旧路径（content-height-002/003：body[p + 3 个含文本 inline-block div] 整跳后原子
     // 盒失 IFC 行装配，蓝矩形断列）——行盒基线来自真实行内容，IFC 装配仍权威。
     // kill-switch 同 `ZW_R5215_ATOMIC_FLOW=0`。
-    let r5215_atomic_flow = std::env::var("ZW_R5215_ATOMIC_FLOW").as_deref() != Ok("0");
+    let r5215_atomic_flow = crate::env_cache::default_on("ZW_R5215_ATOMIC_FLOW");
     let mixed_all_replaced_inline = has_block_level_child
         && last_in_flow_is_inline_replaced
         && in_flow_children.iter().any(|c| !c.is_block_level)
@@ -6164,7 +6160,7 @@ pub(crate) fn remeasure_inline_only_containers(
     // R3992：并入态 run-in 跳过 DOM 文本 remeasure——其内容已由后继块 IFC 渲染，
     // 此处按 DOM 子重测会把单行高回填进 0 高 leaf（run-in-basic-001 target 下移 19px）。
     // 判定与 measure gate / build_subtree 分派同源。
-    let is_merged_run_in = std::env::var("ZW_RUN_IN").as_deref() != Ok("0")
+    let is_merged_run_in = crate::env_cache::default_on("ZW_RUN_IN")
         && box_node
             .node_id
             .and_then(|id| styles.get(&id))
@@ -6319,7 +6315,7 @@ pub(crate) fn remeasure_inline_only_containers(
         // 显式高度不被内容行数覆写（§10.5）。kill-switch `ZW_FLOAT_DEFINITE_H_REMEASURE=0`。
         && (matches!(style.height, LengthValue::Auto)
             || (!matches!(box_node.float, FloatValue::None)
-                && std::env::var("ZW_FLOAT_DEFINITE_H_REMEASURE").as_deref() != Ok("0")))
+                && crate::env_cache::default_on("ZW_FLOAT_DEFINITE_H_REMEASURE")))
     {
         let container_width = box_node.content_width;
         let is_vertical = matches!(
@@ -6369,7 +6365,7 @@ pub(crate) fn remeasure_inline_only_containers(
         // 1 行，容器高度塌缩（line-clamp-with-abspos-002 族：[abspos 子 + pre 直接文本]
         // 容器 4 行 128px 被测成 32px）。复用 measure 路径既有 kill-switch
         // `ZW_MEASURE_PRESERVE=0`（R1935 约定）。
-        let measure_preserve_on = std::env::var("ZW_MEASURE_PRESERVE").as_deref() != Ok("0");
+        let measure_preserve_on = crate::env_cache::default_on("ZW_MEASURE_PRESERVE");
         let preserve = measure_preserve_on && resolve_preserve_for_ifc_measure(styles.get(&dom_id));
         let break_at_newline = measure_preserve_on && resolve_break_at_newline_for_ifc_measure(styles.get(&dom_id));
         // 收集 inline-block 子元素的 LayoutBox 尺寸，供 IFC 解析百分比宽度。
@@ -6908,7 +6904,7 @@ pub(crate) fn remeasure_inline_only_containers(
     // 回收实测 −22 回归；幻影形态是整行堆叠级膨胀，远超该阈值）；③horizontal-tb；
     // ④容器 height:auto；⑤无 float 子（float 高度语义归 R699 领域）。
     // kill-switch `ZW_IFC_SHRINK_RECOVER=0` 回退（default-on）。
-    if std::env::var("ZW_IFC_SHRINK_RECOVER").as_deref() != Ok("0")
+    if crate::env_cache::default_on("ZW_IFC_SHRINK_RECOVER")
         && max_child_shrink < -0.01
         && matches!(box_node.writing_mode, WritingModeValue::HorizontalTb)
         && box_node

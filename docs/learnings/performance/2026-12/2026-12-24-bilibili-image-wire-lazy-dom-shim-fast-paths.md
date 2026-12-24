@@ -299,3 +299,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - `inline/mod.rs` 的 `layout()` 不再无条件求 `container_font_id`（仅 line-clamp 生效臂求值）；新增 `container_metrics_captured` 标记，直接 `collect_inline_items` 单元调用不复用默认容器度量。
 - `inline/collect_items.rs`：直接文本子无自身样式时复用容器已解析的 `font_size`/strut `line_height`/`Ahem` 判定；`run_ws` 复用已取 `parent_id`；`TextTransformValue::None | MathAuto` 直接转移文本所有权免克隆；新增 `vertical_metric_font_ids`，优先用布局 pass 预解析的 `font_ids_overrides`（含多 face 有序列表），缺省才回退逐族解析。
 - 验证：`zero-layout-engine --lib r5404_first_line_lh` 3 项、`r5453` 3 项、`glyph` 3 项、`fallback` 39 项、`content_height` 10 项通过；`cargo fmt --all -- --check` 通过。clean HEAD 复现 `r5514_plain_span_block_pct_unchanged` 失败为既有基线。`ZEROWEB_LAYOUT_PROBE` 大帧（els 1275–1276）平均 `measure1_ms 41.18→10.36ms`、`compute1_ms 43.18→12.29ms`；fresh profile bilibili 3 次 `loadMs` 6006 / 6052 / 5887 ms（中位 6006ms，前轮 6151ms）。
+
+## 追加：布局热路径 env 开关线程局部快照
+
+- 临时 PDIAG/LPDIAG（`ZW_PIPE_DIAG`，已还原）显示布局大帧 44–48ms 中 `apply_intrinsic_content_sizing` 约 10ms、`remeasure_text_with_float_exclusions` 约 5ms，`intrinsic_sizing.rs`/`engine/sizing.rs`/`inline_finalization.rs` 在递归/逐节点路径反复调用 `std::env::var`（Windows 每次取全局环境锁并分配字符串）。
+- 新增 `layout-engine/src/env_cache.rs`：线程局部 `HashMap` 缓存 `ZW_*` 开关首次读取（`default_on` / `is_one`），把 `intrinsic_sizing.rs` 34 处、`engine/sizing.rs` 22 处、`inline_finalization.rs` 32 处热路径 env 读取替换为查表；保留原有 LazyLock/OnceLock 静态项与动态测试入口不动。
+- 验证：`zero-layout-engine --lib intrinsic` 232 项、`float_remeasure` 2 项通过；`cargo fmt --all -- --check` 通过；`ZEROWEB_LAYOUT_PROBE` 大帧（els≥1200）平均 `measure1_ms 10.36→10.08ms`、`compute1_ms 12.29→12.14ms`；fresh profile bilibili 3 次 `loadMs` 6187 / 6184 / 6211 ms（中位 6187ms，前轮 6006ms，属页面/网络波动带；环境读取已从热点缩减）。
