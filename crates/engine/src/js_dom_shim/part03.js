@@ -26954,7 +26954,13 @@
   });
   Object.defineProperty(KeyframeEffect.prototype, 'composite', {
     get: function () { return this._timing.composite || 'replace'; },
-    set: function (v) { this._timing.composite = String(v); },
+    set: function (v) {
+      this._timing.composite = String(v);
+      var anim = this._timing._animation;
+      if (anim && anim._effect === this && typeof _zwAnimResyncComposite === 'function') {
+        try { _zwAnimResyncComposite(anim); } catch (_eCompSync) {}
+      }
+    },
     configurable: true,
   });
   Object.defineProperty(KeyframeEffect.prototype, 'iterationComposite', {
@@ -27219,6 +27225,91 @@
     if (t.composite === 'add' || t.composite === 'accumulate') spec.comp = String(t.composite);
     if (t.iterationComposite === 'accumulate') spec.ic = 'accumulate';
     try { return JSON.stringify(spec); } catch (_eSpec) { return null; }
+  }
+  // KeyframeEffect.composite 动态修改后重建引擎注册：保留帧级 composite，
+  // 未声明帧回落新的动画级 composite，并按当前 gCS 重读 underlying。
+  function _zwAnimResyncComposite(anim) {
+    if (!anim || anim._zwTlSec || typeof __zw_js_anim_register !== 'function') return false;
+    var eff = anim._effect, t = eff && eff._timing;
+    if (!t || typeof _zwWaapiSpecKeyframes !== 'function') return false;
+    var target = t.target || null;
+    var ids = _zwAnimTargetIds(target);
+    if (!ids.sel) ids.sel = anim._zwRegSel || anim._sel || null;
+    if (!ids.hnd) ids.hnd = anim._zwRegHnd || anim._handle || null;
+    if (!ids.sel && !ids.hnd) return false;
+    var srcKfs = eff._keyframes || [];
+    var kfs = [];
+    var props = [];
+    for (var i = 0; i < srcKfs.length; i++) {
+      var src = srcKfs[i] || {}, dst = {};
+      for (var k in src) {
+        if (!Object.prototype.hasOwnProperty.call(src, k)) continue;
+        if (k === 'computedOffset' || k === 'offsets') continue;
+        dst[k] = src[k];
+        if (k !== 'offset' && k !== 'computedOffset' && k !== 'easing' && k !== 'composite') {
+          var pk = _zwWaapiPropKebab(k);
+          if (props.indexOf(pk) < 0) props.push(pk);
+        }
+      }
+      kfs.push(dst);
+    }
+    if (!kfs.length) return false;
+    var oldId = anim._zwRegId;
+    if (oldId != null && typeof __zw_js_anim_cancel === 'function') {
+      try { __zw_js_anim_cancel(oldId); } catch (_eCompCancel) {}
+    }
+    anim._zwRegId = null;
+    var optComp = (t.composite === 'add' || t.composite === 'accumulate') ? String(t.composite) : '';
+    var und = {};
+    for (var pi = 0; pi < props.length; pi++) {
+      var prop = props[pi];
+      if (prop === 'opacity') { und[prop] = ''; continue; }
+      var cascade = (prop === 'width' || prop === 'height' || prop === 'max-width' ||
+        prop === 'max-height' || prop === 'min-width' || prop === 'min-height' ||
+        prop === 'flex-basis' || prop === 'offset-distance' ||
+        prop === 'filter' || prop === 'backdrop-filter' ||
+        prop === 'transform' || prop === 'rotate' || prop === 'scale' ||
+        prop === 'translate' || prop === 'perspective' || prop === 'perspective-origin' ||
+        prop === 'text-indent' ||
+        prop === 'border-image-slice' || prop === 'border-image-width' ||
+        prop === 'border-image-outset' || prop === 'border-top-left-radius' ||
+        prop === 'border-top-right-radius' || prop === 'border-bottom-left-radius' ||
+        prop === 'border-bottom-right-radius' || prop === 'background-position' ||
+        prop === 'background-size') ? 'cascade' : null;
+      try {
+        und[prop] = (ids.sel ? __zw_get_computed_style(String(ids.sel), prop, cascade)
+          : (typeof __zw_get_computed_style_by_handle === 'function'
+            ? __zw_get_computed_style_by_handle(String(ids.hnd), prop, cascade) : '')) || '';
+      } catch (_eUnd) { und[prop] = ''; }
+    }
+    var spec = {
+      kf: _zwWaapiSpecKeyframes(kfs, true),
+      dur: (typeof t.duration === 'number') ? t.duration : 0,
+      delay: Number(t.delay) || 0,
+      easing: t.easing || 'linear',
+      fill: (t.fill && t.fill !== 'auto') ? String(t.fill) : 'none',
+      iter: (t.iterations != null) ? t.iterations : 1,
+      dir: t.direction || 'normal',
+      ord: (typeof anim._zwSeq === 'number' && isFinite(anim._zwSeq)) ? anim._zwSeq : undefined,
+      und: und,
+    };
+    if (optComp) spec.comp = optComp;
+    if (t.iterationComposite === 'accumulate') spec.ic = 'accumulate';
+    var json = JSON.stringify(spec);
+    var nid = Number(__zw_js_anim_register(String(ids.sel || ''), String(ids.hnd || ''), json) || 0) || null;
+    if (!nid) return false;
+    anim._zwRegId = nid;
+    anim._zwRegSpec = json;
+    anim._zwRegKey = (ids.sel || '') + '|' + (ids.hnd || '') + '|' + (t.pseudoElement ? String(t.pseudoElement) : '');
+    anim._zwRegSel = String(ids.sel || '');
+    anim._zwRegHnd = String(ids.hnd || '');
+    anim._sel = ids.sel;
+    anim._handle = ids.hnd;
+    var ct = anim._currentTime;
+    if (ct !== undefined && ct !== null && typeof __zw_js_anim_seek === 'function') {
+      try { __zw_js_anim_seek(String(nid), String(ct)); } catch (_eCompSeek) {}
+    }
+    return true;
   }
   function _zwAnimSyncEngine(anim, ct) {
     if (!anim || anim._zwTlSec) return false;
@@ -28507,7 +28598,11 @@
         else if (_zwUniOp !== _u) { _zwEngOk = false; break; }
       }
       if (_zwEngOk && (_zwUniOp !== '' || _zwMbMixed)) {
-        _zwEngComp = _zwMbMixed ? '' : _zwUniOp;
+        // 混合 op 帧族仍需把动画级 composite 传给引擎：未声明显式 composite 的
+        // 关键帧（auto）应回落到 effect.composite，而不是默认 replace。
+        _zwEngComp = _zwMbMixed
+          ? ((_zwOptComp === 'add' || _zwOptComp === 'accumulate') ? _zwOptComp : 'replace')
+          : _zwUniOp;
         _zwEngUnd = {};
         for (var _zp2 in _zwPropOps) {
           if (_zp2 === 'opacity') { _zwEngUnd[_zp2] = ''; continue; }
@@ -29092,6 +29187,7 @@
         // https://drafts.csswg.org/web-animations-1/#keyframe-effect-computed-keyframes
         try {
           var _zwMs = { 0: true, 1: true };
+          var _zwImpSides = [];
           var _zmi;
           for (_zmi = 0; _zmi < _zwSpec.kf.length; _zmi++) {
             if (_zwSpec.kf[_zmi].o === 0) _zwMs[0] = false;
@@ -29131,9 +29227,10 @@
               }
               var _zmHas = false;
               for (var _zmK in _zmFrame.p) { _zmHas = true; break; }
-              if (_zmHas) _zwSpec.kf.push(_zmFrame);
+              if (_zmHas) { _zwSpec.kf.push(_zmFrame); _zwImpSides.push(_zmSide); }
             }
           }
+          if (_zwImpSides.length) _zwSpec.imp = _zwImpSides;
         } catch (_zwSynE) { /* 合成失败按缺端点原样登记（v2 行为） */ }
         anim._zwRegSpec = JSON.stringify(_zwSpec);
         anim._zwRegSel = String(sel || '');

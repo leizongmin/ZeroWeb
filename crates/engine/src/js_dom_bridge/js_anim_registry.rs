@@ -167,6 +167,11 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
     // spec `ic` 字段；缺省/其他值 false = replace，刀前行为恒等）。
     let iteration_composite = spec.get("ic").and_then(Json::as_str) == Some("accumulate");
     let order = spec.get("ord").and_then(json_f64).unwrap_or(0.0);
+    let implicit_sides: Vec<f64> = spec
+        .get("imp")
+        .and_then(Json::as_array)
+        .map(|arr| arr.iter().filter_map(json_f64).collect())
+        .unwrap_or_default();
     let mut underlying_values = std::collections::HashMap::new();
     if let Some(und) = spec.get("und").and_then(Json::as_object) {
         for (k, v) in und {
@@ -233,6 +238,9 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
     });
     if !started {
         return 0;
+    }
+    if !implicit_sides.is_empty() {
+        CLOCK.with(|cell| cell.borrow_mut().set_implicit_sides(clock_id, &implicit_sides));
     }
     ENTRIES.with(|cell| {
         cell.borrow_mut().push(JsAnimEntry {

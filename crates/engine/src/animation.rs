@@ -141,6 +141,10 @@ pub struct AnimationState {
     /// 合成与端点预合成的 U 侧。CSSA 通道 start 时从元素 computed 捕获；WAAPI
     /// 通道由 shim gCS 预读经 [`AnimationConfig::underlying_values`] 注入。
     pub underlying_values: HashMap<String, String>,
+    /// 端点合成前的原始关键帧快照（动态 underlying 变更时重算预合成端点）。
+    pub raw_keyframes: Vec<KeyframePoint>,
+    /// WAAPI shim 补齐的隐式 0%/100% 端点帧 offset（值随当前 underlying 更新）。
+    pub implicit_sides: Vec<f64>,
     /// 刀 k265b：iterationComposite accumulate（web-animations-2 §3.4）——活跃
     /// 相位 tick 第 `iteration` 迭代（0 基）端点按 `V ⊕ (iteration×T)` 累加后
     /// 插值（`interpolate_keyframes_accumulate` 变体；fill/finished 终态未做
@@ -1562,6 +1566,62 @@ pub(crate) fn compose_animation_value(
                 .unwrap_or_else(|| animated.to_string())
         }
         _ => animated.to_string(),
+    }
+}
+
+/// Dynamic composite order: recompute endpoint-precomposed keyframes for `prop`
+/// from raw keyframes when the underlying value changes (implicit 0%/100%
+/// frames take the current underlying; add/accumulate frames are re-composed).
+fn recompose_dynamic_property(anim: &mut AnimationState, prop: &str, value: Option<&str>) {
+    if anim.raw_keyframes.is_empty() || anim.compose_result.contains_key(prop) {
+        return;
+    }
+    let anim_comp = anim.composition.clone();
+    let has_implicit = anim.implicit_sides.iter().any(|s| {
+        anim.raw_keyframes
+            .iter()
+            .any(|p| (p.offset - *s).abs() < 1e-6 && p.properties.contains_key(prop))
+    });
+    let has_add = anim.raw_keyframes.iter().any(|p| {
+        p.properties.contains_key(prop)
+            && matches!(
+                p.composition.clone().unwrap_or_else(|| anim_comp.clone()),
+                AnimationCompositionValue::Add | AnimationCompositionValue::Accumulate
+            )
+    });
+    if !has_implicit && !has_add {
+        return;
+    }
+    let sides = &anim.implicit_sides;
+    let raw = &anim.raw_keyframes;
+    let n = anim.keyframes.len().min(raw.len());
+    for i in 0..n {
+        let rp = &raw[i];
+        let Some(raw_val) = rp.properties.get(prop) else {
+            continue;
+        };
+        if !anim.keyframes[i].properties.contains_key(prop) {
+            continue;
+        }
+        let is_implicit = sides.iter().any(|s| (s - rp.offset).abs() < 1e-6);
+        let op = rp.composition.clone().unwrap_or_else(|| anim_comp.clone());
+        let new_val = if is_implicit {
+            match value {
+                Some(v) if !v.trim().is_empty() => v.to_string(),
+                _ => raw_val.clone(),
+            }
+        } else if matches!(
+            op,
+            AnimationCompositionValue::Add | AnimationCompositionValue::Accumulate
+        ) {
+            match value {
+                Some(v) if !v.trim().is_empty() => compose_animation_value(prop, &op, Some(v), raw_val.trim()),
+                _ => raw_val.clone(),
+            }
+        } else {
+            raw_val.clone()
+        };
+        anim.keyframes[i].properties.insert(prop.to_string(), new_val);
     }
 }
 
@@ -8051,6 +8111,8 @@ impl AnimationClock {
         resolve_keyframe_keywords(&mut points, None, None);
         for state in states.iter_mut() {
             state.keyframes = points.clone();
+            state.raw_keyframes = points.clone();
+            state.implicit_sides.clear();
         }
         self.keyframes_registry.insert(rule.name.clone(), points);
         true
@@ -8090,27 +8152,30 @@ impl AnimationClock {
             return;
         };
         for state in states.iter_mut() {
-            for point in state.keyframes.iter_mut() {
-                for (p_name, p_value) in point.properties.iter_mut() {
-                    if p_value.trim().eq_ignore_ascii_case("revert")
-                        && let Some(resolved) = zero_style_system::inheritance::ua_revert_endpoint_value(ua_ctx, p_name)
-                    {
-                        *p_value = resolved;
-                    } else if p_name.eq_ignore_ascii_case("text-shadow")
-                        && let Some(resolved) = serialize_text_shadow_resolved(p_value, ua_ctx)
-                    {
-                        // WAAPI text-shadow currentColor / font-relative endpoint
-                        // resolution (css-color-4 §5.4; loaded with underlying=None).
-                        *p_value = resolved;
-                    } else if p_name.eq_ignore_ascii_case("box-shadow")
-                        && let Some(resolved) = serialize_box_shadow_resolved(p_value, ua_ctx)
-                    {
-                        // 刀 k38388：WAAPI 通道 box-shadow 端点同解析（css-backgrounds-3
-                        // §6.1 缺色 = currentColor / font-relative 字号定死；装载窗
-                        // underlying=None 不走 [`resolve_keyframe_keywords`] 预处理，
-                        // 首咨询补解析——revert 同合同先例，幂等：解析后端点全 Px
-                        // 显色，重读恒等）。
-                        *p_value = resolved;
+            for points in [&mut state.keyframes, &mut state.raw_keyframes] {
+                for point in points.iter_mut() {
+                    for (p_name, p_value) in point.properties.iter_mut() {
+                        if p_value.trim().eq_ignore_ascii_case("revert")
+                            && let Some(resolved) =
+                                zero_style_system::inheritance::ua_revert_endpoint_value(ua_ctx, p_name)
+                        {
+                            *p_value = resolved;
+                        } else if p_name.eq_ignore_ascii_case("text-shadow")
+                            && let Some(resolved) = serialize_text_shadow_resolved(p_value, ua_ctx)
+                        {
+                            // WAAPI text-shadow currentColor / font-relative endpoint
+                            // resolution (css-color-4 §5.4; loaded with underlying=None).
+                            *p_value = resolved;
+                        } else if p_name.eq_ignore_ascii_case("box-shadow")
+                            && let Some(resolved) = serialize_box_shadow_resolved(p_value, ua_ctx)
+                        {
+                            // 刀 k38388：WAAPI 通道 box-shadow 端点同解析（css-backgrounds-3
+                            // §6.1 缺色 = currentColor / font-relative 字号定死；装载窗
+                            // underlying=None 不走 [`resolve_keyframe_keywords`] 预处理，
+                            // 首咨询补解析——revert 同合同先例，幂等：解析后端点全 Px
+                            // 显色，重读恒等）。
+                            *p_value = resolved;
+                        }
                     }
                 }
             }
@@ -8133,23 +8198,25 @@ impl AnimationClock {
             return;
         };
         for state in states.iter_mut() {
-            for point in state.keyframes.iter_mut() {
-                for (p_name, p_value) in point.properties.iter_mut() {
-                    let v = p_value.trim();
-                    // start 通道已解析 initial/非继承 unset（无元素依赖），
-                    // 本解析只收 `inherit` / 继承属性 `unset` 两形残留。
-                    let inherited = zero_style_system::PropertyRegistry::is_inherited(p_name);
-                    let is_inherit =
-                        v.eq_ignore_ascii_case("inherit") || (v.eq_ignore_ascii_case("unset") && inherited);
-                    if is_inherit {
-                        let Some(src) = parent.or(Some(base)) else {
-                            continue;
-                        };
-                        let inh = crate::js_dom_bridge::computed_style::serialize_computed_property_with_sibling(
-                            src, p_name, None,
-                        );
-                        if !inh.is_empty() {
-                            *p_value = inh;
+            for points in [&mut state.keyframes, &mut state.raw_keyframes] {
+                for point in points.iter_mut() {
+                    for (p_name, p_value) in point.properties.iter_mut() {
+                        let v = p_value.trim();
+                        // start 通道已解析 initial/非继承 unset（无元素依赖），
+                        // 本解析只收 `inherit` / 继承属性 `unset` 两形残留。
+                        let inherited = zero_style_system::PropertyRegistry::is_inherited(p_name);
+                        let is_inherit =
+                            v.eq_ignore_ascii_case("inherit") || (v.eq_ignore_ascii_case("unset") && inherited);
+                        if is_inherit {
+                            let Some(src) = parent.or(Some(base)) else {
+                                continue;
+                            };
+                            let inh = crate::js_dom_bridge::computed_style::serialize_computed_property_with_sibling(
+                                src, p_name, None,
+                            );
+                            if !inh.is_empty() {
+                                *p_value = inh;
+                            }
                         }
                     }
                 }
@@ -8210,6 +8277,7 @@ impl AnimationClock {
         //（值 = underlying）与 add op 的合成语义未处理（corpus 全显式帧面）。
         let mut compose_result: HashMap<String, AnimationCompositionValue> = HashMap::new();
         let mut underlying_values = config.underlying_values.clone();
+        let raw_keyframes;
         {
             let is_add = |op: &AnimationCompositionValue| {
                 matches!(
@@ -8246,6 +8314,8 @@ impl AnimationClock {
                 }
             }
             // 逐属性收集出现帧的 op 序列（帧内声明 ?? 动画级 ?? replace）。
+            // 先留存端点预合成前的原始帧供动态 underlying 变更时重算。
+            raw_keyframes = keyframes.clone();
             let mut prop_ops: HashMap<String, Vec<AnimationCompositionValue>> = HashMap::new();
             for point in &keyframes {
                 for pname in point.properties.keys() {
@@ -8564,6 +8634,8 @@ impl AnimationClock {
             composition: config.composition.clone(),
             compose_result,
             underlying_values,
+            raw_keyframes,
+            implicit_sides: Vec::new(),
             iteration_composite: config.iteration_composite,
         };
 
@@ -8649,6 +8721,16 @@ impl AnimationClock {
                         anim.underlying_values.remove(prop);
                     }
                 }
+                recompose_dynamic_property(anim, prop, value);
+            }
+        }
+    }
+
+    /// WAAPI shim 标记隐式 0%/100% 端点帧所在侧（供动态 underlying 重算）。
+    pub fn set_implicit_sides(&mut self, clock_id: u64, sides: &[f64]) {
+        if let Some(animations) = self.active_animations.get_mut(&clock_id) {
+            for anim in animations.iter_mut() {
+                anim.implicit_sides = sides.to_vec();
             }
         }
     }
