@@ -24595,9 +24595,11 @@
         // 零桥回调回归。跨代际才走快照真含判定（`_zwHandleInHostSnapshot`：任一桥
         // 未注册返 false → 消零保持，零回归）。
         // https://dom.spec.whatwg.org/#concept-node-remove
-        if (_pa45 && _rv45 && _rv45.__zwHandle
+        var _rv45H = _zwProxyHandleFast(_rv45);
+        var _rv45S = _zwProxySelFast(_rv45);
+        if (_pa45 && _rv45 && _rv45H
             && _rv45._zwPaGen45 !== (typeof _zwApplyGeneration === 'function' ? _zwApplyGeneration() : 0)
-            && _zwHandleInHostSnapshot(_rv45.__zwHandle)) {
+            && _zwHandleInHostSnapshot(_rv45H)) {
           _rv45._zwAppl45 = true; // 压实豁免标记：handle-only 但快照真移除，非死数据
           _pa45 = false;
         }
@@ -24610,9 +24612,9 @@
         //（`_zwSelInHostSnapshot`）。sel 条目压实天然豁免（`__zwSelector` 真），无需
         // `_zwAppl45` 标记。
         // https://dom.spec.whatwg.org/#concept-node-remove
-        if (_pa45 && _rv45 && !_rv45.__zwHandle && _rv45.__zwSelector
+        if (_pa45 && _rv45 && !_rv45H && _rv45S
             && _rv45._zwPaGen45 !== (typeof _zwApplyGeneration === 'function' ? _zwApplyGeneration() : 0)
-            && _zwSelInHostSnapshot(_rv45.__zwSelector)) {
+            && _zwSelInHostSnapshot(_rv45S)) {
           _pa45 = false;
         }
         _wasPA.push(_pa45);
@@ -24643,7 +24645,8 @@
         // 强引用旧 handle proxy 永不回收 → V8 堆随 subtest 线性涨 → GC 成本线性涨 → 总时间
         // 二次（GR3 探针 tc/apc/ib 三段同涨的根源）。仅 handle 键（'@h'）可安全清：同 handle
         // 不会再被访问（节点已消零）；sel 键保留（快照节点 identity 稳定语义）。
-        if (_rv && _rv.__zwHandle) {
+        var _rvH = _zwProxyHandleFast(_rv);
+        if (_rv && _rvH) {
           // R4005：purge 前 stash WeakRef 复活条目（页面弃持后 deref 自清——泄漏
           // 口径不变；仍持有时 `_makeProxy` miss 恢复原对象，identity 断修复）。
           if (typeof WeakRef === 'function' && typeof _zwProxyWeakResurrect !== 'undefined'
@@ -24658,18 +24661,18 @@
               //（cleanup 内抛出打断 harness——popover-attribute-all-elements canvas
               // dir/wm 案页挂死根因；s393「_makeProxy 契约恒返 proxy」同一不变量，
               // 入缓存通道一为 R315 翻转、一为本表复活）。
-              var _r4005obj = _proxyCache['@' + _rv.__zwHandle] || _rv;
-              _zwProxyWeakResurrect.set('@' + _rv.__zwHandle, new WeakRef(_r4005obj));
+              var _r4005obj = _proxyCache['@' + _rvH] || _rv;
+              _zwProxyWeakResurrect.set('@' + _rvH, new WeakRef(_r4005obj));
             } catch (_e4005wr) {}
           }
           // R52：消零节点的 proxy/expando 缓存清理（强引用泄漏 → V8 堆涨）。**仅清不参与子树
           // 遍历的表**——`_handleChildren`/`_zwNodeParent` 保留（invalidate 后的 CE 断连传播
           //（_ceApplyConn 子树展开）仍依赖它们，R2994 测试实证提前清破坏 disconnectedCallback）。
-          delete _proxyCache['@' + _rv.__zwHandle];
+          delete _proxyCache['@' + _rvH];
           // S1e：R98 CE 原型 memo 与 _proxyCache 同生命周期（同键域 handle 键）——
           // 消零节点条目同步清，防 memo 沿 subtest 泄漏同 R52 口径。
-          _zwR98ProtoMemoDelete('@' + _rv.__zwHandle);
-          if (typeof _clsProxyCache !== 'undefined') delete _clsProxyCache['@' + _rv.__zwHandle];
+          _zwR98ProtoMemoDelete('@' + _rvH);
+          if (typeof _clsProxyCache !== 'undefined') delete _clsProxyCache['@' + _rvH];
           // slice47：`_zwAppl45` 压实豁免标记存于 per-element `_expando` 旁表（set trap
           // R3069 fallthrough 落表，part05.js `_ex2[p] = value`）——本清除在豁免标记
           // **同一 invalidate 内后执行**（上方 slice45 豁免门 10490 置标 → 此处删表），
@@ -24690,7 +24693,7 @@
           // 即本行、被守卫跳过；导航级 `__zw_reset_form_state` 整表重置除外）——标记
           // bucket 会话内滞留（语义死键），与上方 sel 键保留设计同族，有界驻留申报
           // 见 PR #115 交付卡（F-2，PR #115 缺陷首轮）。
-          var _ex47 = _expando['@' + _rv.__zwHandle];
+          var _ex47 = _expando['@' + _rvH];
           // 刀k220（wptfyi-dom form-associated 簇 own 槽断链归因）：页面 expando
           // 键存在时整桶保留，仅纯内部键桶照删——旧条件把页面 own 槽（CE 页
           // `control.internals_` 等）随消零一并湮灭，remove/append 序列后读
@@ -24717,7 +24720,7 @@
               }
             }
           }
-          if (_ex47 && !_ex47._zwAppl45 && !_k220PageKey) delete _expando['@' + _rv.__zwHandle];
+          if (_ex47 && !_ex47._zwAppl45 && !_k220PageKey) delete _expando['@' + _rvH];
         }
       }
       // 刀127：命中条目**不出数组**（旧密集 filter 重建/稀疏定点 splice 已删——见上方
@@ -24734,7 +24737,10 @@
             var _rs45k = String(_rn.__zwSelector);
             _zwPRSelsMemo.set(_rs45k, (_zwPRSelsMemo.get(_rs45k) || 0) + 1);
           }
-          if (_zwPRHdlsMemo && _rn.__zwHandle) _zwPRHdlsMemo.add(String(_rn.__zwHandle));
+          if (_zwPRHdlsMemo) {
+            var _rsH = _zwProxyHandleFast(_rn);
+            if (_rsH) _zwPRHdlsMemo.add(String(_rsH));
+          }
         }
       }
     }
@@ -24782,7 +24788,10 @@
               var _rd45c = (_zwPRSelsMemo.get(_rd45k) || 0) - 1;
               if (_rd45c > 0) _zwPRSelsMemo.set(_rd45k, _rd45c); else _zwPRSelsMemo.delete(_rd45k);
             }
-            if (_zwPRHdlsMemo && nd0.__zwHandle) _zwPRHdlsMemo.delete(String(nd0.__zwHandle));
+            if (_zwPRHdlsMemo) {
+              var _rdH = _zwProxyHandleFast(nd0);
+              if (_rdH) _zwPRHdlsMemo.delete(String(_rdH));
+            }
             _zwPendingRemoved.splice(ri, 1);
           }
           _zwPendingRemovedSet.delete(nd0);

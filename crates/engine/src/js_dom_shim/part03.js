@@ -33632,39 +33632,49 @@
   // 且该族值唯一（frameName 计数器），与 host 侧 unique_selector_for_node 的 name/target
   // 属性锚同源。
   // 返值：匹配节点 / undefined（不归一）。
+  var _zwPendingParsedCache = { key: '', list: [] };
   function _zwPendingParsedForSel(sel, _unusedProp) {
     if (typeof _zwPendingByParent === 'undefined' || !_zwPendingByParent || typeof __zw_get_tag !== 'function') {
       return undefined;
     }
-    var cand = null;
-    var candCount = 0;
-    try {
-      _zwPendingByParent.forEach(function (bucket) {
-        if (!bucket || !bucket.added || !bucket.added.length) return;
-        for (var i = 0; i < bucket.added.length; i++) {
-          var nd = bucket.added[i];
-          if (!nd || nd.nodeType !== 1 || nd.__zwHandle || nd.__zwSelector) continue;
-          if (!nd._zwSelPendingParent) continue;
-          // R4000：全量收集——旧版 `candCount > 1` 提前 return 把盖章面截到前 2 个候选，
-          // 同 turn 第二批 insertAdjacentHTML 的 pending 节点永无签名章（sig=undefined），
-          // hits 恒 0 → sel proxy 兄弟导航断链（populateForm t2/t3 根因）。「签名歧义 →
-          // 保守不归一」由下方 `hits === 1` 唯一性判定实现，不以候选数截断。
-          var tag = '';
-          try { tag = String(nd.tagName || '').toUpperCase(); } catch (_et) {}
-          var attrs = { id: '', name: '', class: '', target: '' };
-          try {
-            attrs.id = String(nd.id || '');
-            attrs.name = String(nd.getAttribute('name') || '');
-            attrs.class = String(nd.getAttribute('class') || nd.className || '');
-            attrs.target = String(nd.getAttribute('target') || '');
-          } catch (_ea) {}
-          nd.__zwSig3k = tag + '|' + attrs.id + '|' + attrs.name + '|' + attrs.class + '|' + attrs.target;
-          cand = nd; // 记最后一个，计数在签名比较时统一
-          candCount++;
-        }
-      });
-    } catch (_ew) { return undefined; }
-    if (candCount === 0) return undefined;
+    if (typeof _zwPendingByParent.size === 'number' && _zwPendingByParent.size === 0) return undefined;
+    // OPTIMIZATION：候选 parsed pending 节点按 pending/文档代际缓存——旧实现每次
+    // sibling 查询都 Map.forEach 全桶 + 读每节点 nodeType/__zwHandle/__zwSelector 触发
+    // proxy trap（bilibili 装载期 nextSibling/previousSibling 热读主源）。缓存空候选时
+    // 后续调用 O(1) 返回。
+    var _ppKey = (globalThis.__zwXPathDocRev | 0) + ':' + (typeof _zwPAGen !== 'undefined' ? _zwPAGen : 0)
+      + ':' + (typeof _zwPendingAdded !== 'undefined' && _zwPendingAdded ? _zwPendingAdded.length : 0)
+      + ':' + (typeof _zwPendingRemoved !== 'undefined' && _zwPendingRemoved ? _zwPendingRemoved.length : 0)
+      + ':' + ((typeof _zwApplyGeneration === 'function') ? _zwApplyGeneration() : 0);
+    if (_zwPendingParsedCache.key !== _ppKey) {
+      var _ppList = [];
+      try {
+        _zwPendingByParent.forEach(function (bucket) {
+          if (!bucket || !bucket.added || !bucket.added.length) return;
+          for (var i = 0; i < bucket.added.length; i++) {
+            var nd = bucket.added[i];
+            if (!nd || nd.nodeType !== 1) continue;
+            if (_zwProxyHandleFast(nd) || _zwProxySelFast(nd)) continue;
+            if (!nd._zwSelPendingParent) continue;
+            var tag = '';
+            try { tag = String(nd.tagName || '').toUpperCase(); } catch (_et) {}
+            var attrs = { id: '', name: '', class: '', target: '' };
+            try {
+              attrs.id = String(nd.id || '');
+              attrs.name = String(nd.getAttribute('name') || '');
+              attrs.class = String(nd.getAttribute('class') || nd.className || '');
+              attrs.target = String(nd.getAttribute('target') || '');
+            } catch (_ea) {}
+            nd.__zwSig3k = tag + '|' + attrs.id + '|' + attrs.name + '|' + attrs.class + '|' + attrs.target;
+            if (tag) _ppList.push(nd);
+          }
+        });
+      } catch (_ew) { _ppList = []; }
+      _zwPendingParsedCache.key = _ppKey;
+      _zwPendingParsedCache.list = _ppList;
+    }
+    var _ppCands = _zwPendingParsedCache.list;
+    if (!_ppCands.length) return undefined;
     // sel 签名（host apply-pending 视图）与候选比对；多候选时选唯一签名命中。
     var selTag = '', selId = '', selName = '', selCls = '', selTarget = '';
     try {
@@ -33676,15 +33686,9 @@
     } catch (_es) { return undefined; }
     var selSig = selTag + '|' + selId + '|' + selName + '|' + selCls + '|' + selTarget;
     var hit = null, hits = 0;
-    try {
-      _zwPendingByParent.forEach(function (bucket) {
-        if (!bucket || !bucket.added) return;
-        for (var j = 0; j < bucket.added.length; j++) {
-          var nd2 = bucket.added[j];
-          if (nd2 && nd2.__zwSig3k === selSig) { hit = nd2; hits++; }
-        }
-      });
-    } catch (_ec) { return undefined; }
+    for (var _ppj = 0; _ppj < _ppCands.length; _ppj++) {
+      if (_ppCands[_ppj] && _ppCands[_ppj].__zwSig3k === selSig) { hit = _ppCands[_ppj]; hits++; }
+    }
     if (hits === 1 && hit && selTag) return hit;
     return undefined;
   }

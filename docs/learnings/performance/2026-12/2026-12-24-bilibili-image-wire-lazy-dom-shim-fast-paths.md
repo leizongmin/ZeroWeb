@@ -187,3 +187,10 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 探针复查显示首版 key `(href, XPathDocRev, ApplyGeneration, ParentLinkGen, pendingAdded/removed.length, _zwPAGen)` 在装载期每次普通 mutation 后失效，`__zw_query_all` 仍 85–160 次/12 秒。改为无 base 态仅键 `(href, ApplyGeneration)`：`_zwHCLiveInvalidate` 的 childList `addFlat` 展平扫描一旦发现 `BASE` 标签立即置空 `__zwDocBaseURLCache`；普通 attr/text/非 base 节点插入/删除不再使缓存失效（存在 base 时仍实时查找不缓存）。
 - 验证：12 秒探针（els 962）`__zw_query_all` 160→11 次/12 秒，`__zw_contains` 44027→6951、总宿主回调 1798→1425ms（页面体量 1637→962 同步缩小）；动态注入 `<base href>`、改 href 的 `document.baseURI` 验证通过；`test_r5325_form_action_reflection_document_url_vs_base`、`parent_node`（10）、`effective_rect_handler`（3）、`get_elements_by_tag_name`（7）、`live_childnodes` 通过；shim 语法检查通过。
 - 小型页面 3 次有效 fresh profile `loadMs` 6474 / 6219 / 6258 ms（中位数 6258ms，`els` 969/969/969）；缓存消除后 load 未显著变化，说明宿主 base 查询已非剩余主瓶颈。
+
+## 追加：pending parsed 候选代际缓存与 HCLive 内部 fast helper
+
+- 装载期 5.2 秒 get trap 栈采样（已移除）在 base 缓存后显示 `_zwPendingParsedForSel` 的 `_zwPendingByParent.forEach` 是剩余最大 `__zwHandle`/`nodeType` 读源（sibling 热读每次重扫全桶）。新增 `_zwPendingParsedCache` 按 `(XPathDocRev, _zwPAGen, pendingAdded/removed 长度, ApplyGeneration)` 缓存候选 parsed pending 节点与签名，空候选时后续 sibling 查询 O(1) 返回；`_zwPendingByParent.size === 0` 直接早退。
+- `_zwHCLiveInvalidate` 移除表中 `_rv45`/`_rv`/`_rn`/`nd0` 的 `.__zwHandle`/`.__zwSelector` 读改走 `_zwProxyHandleFast`/`_zwProxySelFast`，避免 remove 批逐节点触发 get trap。
+- 定向测试通过：`parent_node`（10）、`child_nodes`（6）、`next_sibling`、`htmlcollection`（4）、`get_elements_by_tag_name`（7）、`insert_adjacent`（22）、`adjacent`（25）、`populate`、`r4000`、`pending`（23）、`s421_pending_handle_rect`（2）、`s423_pending_selector_rect`（2）、`effective_rect_handler`（3）、`generation_cache`（13）；shim 语法检查通过。
+- 小型页面 3 次有效 fresh profile `loadMs` 6195 / 6270 / 6133 ms（中位数 6195ms，`els` 969/969/969）。
