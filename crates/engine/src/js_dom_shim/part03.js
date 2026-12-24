@@ -26033,73 +26033,75 @@
       localTime = anim.currentTime - (st == null ? 0 : st);
     }
 
-    // §4.9.2 active time：before/after 相位仅 fill backwards/forwards/both 提供
-    // activeTime（0 / activeDuration），fill none → null（progress 随之 null——
-    // assert_phase 以「fill none 下 progress 是否 null」判相位）。
+    // §4.9.2 相位边界按 endTime 裁剪后的活动区间计算；负 playbackRate 时
+    // 起始边界归属 before、活动末端归属 active。
+    var negRate = !!(anim && Number(anim.playbackRate) < 0);
+    var beforeActive = Math.max(Math.min(t.delay, endTime), 0);
+    var activeAfter = Math.max(Math.min(t.delay + activeDuration, endTime), 0);
+    var isBefore = false;
+    var isAfter = false;
+    if (localTime !== null) {
+      if (negRate ? localTime <= beforeActive : localTime < beforeActive) isBefore = true;
+      else if (negRate ? localTime > activeAfter : localTime >= activeAfter) isAfter = true;
+    }
+
+    // §4.7.2 active time：before/after 相位仅 fill backwards/forwards/both 提供
+    // activeTime，fill none → null（progress 随之 null）。
     var activeTime = null;
     if (localTime !== null) {
-      if (localTime < t.delay) {
-        if (fill === 'backwards' || fill === 'both') activeTime = 0;
-      } else if (localTime < t.delay + activeDuration) {
-        activeTime = localTime - t.delay;
+      if (isBefore) {
+        if (fill === 'backwards' || fill === 'both') activeTime = Math.max(localTime - t.delay, 0);
+      } else if (isAfter) {
+        if (fill === 'forwards' || fill === 'both') {
+          activeTime = Math.max(Math.min(localTime - t.delay, activeDuration), 0);
+        }
       } else {
-        if (fill === 'forwards' || fill === 'both') activeTime = activeDuration;
+        activeTime = localTime - t.delay;
       }
     }
 
-    // §4.9.3 overall progress 统一模型：before→iterationStart / active→
-    // activeTime/duration + iterationStart / after→iterationStart + iterations
-    //（零时长无 active 相位——activeDuration 0 时 localTime ≥ delay 即 after）；
-    // §4.9.3 整数 overall progress 的迭代进度为 1（边界）；§4.9.4 current
-    // iteration：after 相位 = ceil(iterationStart + iterations) − 1（无限迭代 →
-    // Infinity），迭代数 0 → iterationStart 取整，active 相位 = floor(overall)。
+    // §4.7.3–§4.7.7 overall/simple/current iteration/directed/transformed progress。
     var progress = null;
     var currentIteration = null;
     if (activeTime !== null) {
       var overall;
-      var isAfter = (localTime >= t.delay + activeDuration);
-      if (localTime < t.delay) {
-        overall = t.iterationStart;
-      } else if (isAfter) {
-        overall = t.iterationStart + t.iterations;
-      } else {
-        overall = (activeTime / duration) + t.iterationStart;
-      }
-      if (isAfter && iterations === Infinity) {
-        // 无限迭代 after 相位极限：进度 1、迭代索引 Infinity（零时长无限迭代页）。
-        progress = 1;
-        currentIteration = Infinity;
-      } else {
-        var idx = Math.floor(overall);
-        var frac = overall - idx;
-        var directed = frac;
-        var dir = t.direction;
-        if (dir === 'reverse') {
-          directed = 1 - frac;
-        } else if (dir === 'alternate' || dir === 'alternate-reverse') {
-          var even = (idx % 2 === 0);
-          if (dir === 'alternate') directed = even ? frac : 1 - frac;
-          else directed = even ? 1 - frac : frac;
-        }
-        progress = (isAfter && frac === 0 && overall > 0 && iterations !== 0) ? 1 : directed;
-        if (isAfter) {
-          if (iterations === 0) currentIteration = Math.floor(t.iterationStart);
-          else currentIteration = Math.ceil(t.iterationStart + iterations) - 1;
-        } else {
-          currentIteration = idx;
-        }
-      }
-    }
+      if (duration === 0) overall = isBefore ? 0 : iterations;
+      else overall = activeTime / duration;
+      overall = overall + t.iterationStart;
 
-    if (progress !== null) {
-      progress = _zwEvalEasing(t.easing, progress);
+      var simple;
+      if (overall === Infinity) simple = t.iterationStart % 1;
+      else simple = overall % 1;
+      if (simple === 0 && !isBefore && activeTime === activeDuration && iterations !== 0) {
+        simple = 1;
+      }
+
+      if (isAfter && iterations === Infinity) currentIteration = Infinity;
+      else if (simple === 1) currentIteration = Math.floor(overall) - 1;
+      else currentIteration = Math.floor(overall);
+
+      var currentDir = 'forwards';
+      var dir = t.direction;
+      if (dir === 'reverse') currentDir = 'reverse';
+      else if (dir === 'alternate' || dir === 'alternate-reverse') {
+        var d = currentIteration;
+        if (d === Infinity) currentDir = 'forwards';
+        else {
+          if (dir === 'alternate-reverse') d = d + 1;
+          currentDir = (d % 2 === 0) ? 'forwards' : 'reverse';
+        }
+      }
+      var directed = (currentDir === 'forwards') ? simple : (1 - simple);
+      var beforeFlag = (isBefore && currentDir === 'forwards') ||
+        (isAfter && currentDir === 'reverse');
+      progress = _zwEvalEasing(t.easing, directed, beforeFlag);
     }
     // §4.9.2 相位命名。
     var phase;
     if (localTime === null) phase = 'idle';
-    else if (localTime < t.delay) phase = 'before';
-    else if (localTime < t.delay + activeDuration) phase = 'active';
-    else phase = 'after';
+    else if (isBefore) phase = 'before';
+    else if (isAfter) phase = 'after';
+    else phase = 'active';
 
     return {
       startTime: anim ? (anim.startTime == null ? 0 : anim.startTime) : 0,
@@ -26253,9 +26255,75 @@
     }
     return yForT((lo + hi) / 2);
   }
-  function _zwEvalEasing(e, p) {
+  function _zwEvalLinearEasing(inner, p) {
+    // css-easing-2 §linear-easing-function
+    var chunks = String(inner).split(',');
+    var stops = [];
+    for (var i = 0; i < chunks.length; i++) {
+      var toks = chunks[i].replace(/^\s+|\s+$/g, '').split(/\s+/);
+      var out = null, pos = [];
+      for (var ti = 0; ti < toks.length; ti++) {
+        var tk = toks[ti];
+        if (!tk) continue;
+        if (/%$/.test(tk)) {
+          var pn = parseFloat(tk);
+          if (isNaN(pn)) return p;
+          pos.push(pn / 100);
+        } else {
+          var on = Number(tk);
+          if (!isFinite(on)) return p;
+          out = on;
+        }
+      }
+      if (pos.length > 2) return p;
+      if (out === null) out = stops.length ? stops[stops.length - 1].out : 0;
+      stops.push({ out: out, pos: pos });
+    }
+    var n = stops.length;
+    if (!n) return p;
+    if (n === 1) return stops[0].out;
+    function _pair(st, def) {
+      if (!st.pos.length) st.pos = [def, def];
+      else if (st.pos.length === 1) st.pos = [st.pos[0], st.pos[0]];
+    }
+    _pair(stops[0], 0);
+    _pair(stops[n - 1], 1);
+    var i = 0;
+    while (i < n) {
+      if (stops[i].pos.length) { i++; continue; }
+      var j = i;
+      while (j < n && !stops[j].pos.length) j++;
+      var start = stops[i - 1].pos[stops[i - 1].pos.length - 1];
+      var end = stops[j].pos[0];
+      var count = j - i + 1;
+      for (var k = i; k < j; k++) {
+        var q = start + (end - start) * (k - i + 1) / count;
+        stops[k].pos = [q, q];
+      }
+      i = j;
+    }
+    if (p <= stops[0].pos[0]) return stops[0].out;
+    for (i = 0; i < n; i++) {
+      var st = stops[i];
+      if (st.pos.length === 2 && st.pos[0] !== st.pos[1] &&
+          p >= st.pos[0] && p <= st.pos[1]) return st.out;
+      if (i === n - 1) break;
+      var curEnd = st.pos[st.pos.length - 1];
+      var nextStart = stops[i + 1].pos[0];
+      if (p >= curEnd && p <= nextStart) {
+        if (nextStart <= curEnd) return stops[i + 1].out;
+        var t = (p - curEnd) / (nextStart - curEnd);
+        return st.out + (stops[i + 1].out - st.out) * t;
+      }
+    }
+    return stops[n - 1].out;
+  }
+  function _zwEvalEasing(e, p, beforeFlag) {
     var s = _zwCanonicalEasing(typeof e === 'string' ? e : 'linear') || 'linear';
     if (s === 'linear') return p;
+    if (s.indexOf('linear(') === 0) {
+      return _zwEvalLinearEasing(s.slice(7, -1), p);
+    }
     if (s === 'ease') return _zwCubicBezier(p, 0.25, 0.1, 0.25, 1);
     if (s === 'ease-in') return _zwCubicBezier(p, 0.42, 0, 1, 1);
     if (s === 'ease-out') return _zwCubicBezier(p, 0, 0, 0.58, 1);
@@ -26267,12 +26335,19 @@
     }
     m = /^steps\((\d+)(?:,\s*(start|end|jump-start|jump-end|jump-none|jump-both))?\)$/.exec(s);
     if (m) {
+      // css-easing-2 §step-easing-functions
       var n = Number(m[1]), kw = m[2] || 'end';
-      if (n <= 0) return p;
-      if (kw === 'start' || kw === 'jump-start') return Math.min(1, Math.floor(p * n + 1) / n);
-      if (kw === 'jump-both') return Math.min(1, Math.floor(p * n + 1) / (n + 1));
-      if (kw === 'jump-none') return n > 1 ? Math.min(1, Math.floor(p * n) / (n - 1)) : p;
-      return Math.min(1, Math.floor(p * n) / n);
+      if (!(n >= 1)) return p;
+      var jumps = n;
+      if (kw === 'jump-none') jumps = n - 1;
+      else if (kw === 'jump-both') jumps = n + 1;
+      var scaled = p * n;
+      var step = Math.floor(scaled);
+      if (kw === 'start' || kw === 'jump-start' || kw === 'jump-both') step += 1;
+      if (beforeFlag && scaled === Math.floor(scaled)) step -= 1;
+      if (p >= 0 && step < 0) step = 0;
+      if (p <= 1 && step > jumps) step = jumps;
+      return step / jumps;
     }
     return p;
   }
