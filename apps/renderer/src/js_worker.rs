@@ -2445,6 +2445,26 @@ fn js_worker_main(
     canvas_registry: std::sync::Arc<std::sync::Mutex<zero_engine::js_dom_bridge::CanvasRegistry>>,
     #[cfg(test)] execution_count: Arc<AtomicU64>,
 ) {
+    // Stage 0 测量基建（perf-mem bilibili 装载轮）：`ZW_PROF_HIGH_RES_TIMER=1` 时把
+    // Windows 系统定时器分辨率提到 1ms——`--prof` 的 tick 采样器走 OS 定时器，默认
+    // 15.6ms 分辨率下实测 tick 间隔中位 15.7ms（p90 62ms）且 load 窗中段整段饿死
+    //（target/v8prof-attr.mjs 密度图；Chrome Profiler 同窗 500µs 采样 9,065 个对照）。
+    // 1ms 分辨率恢复采样密度后，函数级归因才有统计功效。进程级副作用（全局定时器
+    // 加速）：仅显式 env 门控的测量运行启用，生产零变化；进程生命周期内不归还
+    //（timeEndPeriod 省略——测量进程随退出销毁）。
+    #[cfg(windows)]
+    if std::env::var("ZW_PROF_HIGH_RES_TIMER").as_deref() == Ok("1") {
+        #[link(name = "winmm")]
+        unsafe extern "system" {
+            fn timeBeginPeriod(ms: u32) -> u32;
+        }
+        // SAFETY: winmm timeBeginPeriod 为进程级定时器分辨率请求，单线程启动期调用，
+        // 参数恒 1（合法范围 1-15）；无返回值消费面。
+        unsafe {
+            timeBeginPeriod(1);
+        }
+        tracing::info!("profiling high-res timer enabled (ZW_PROF_HIGH_RES_TIMER=1)");
+    }
     let js_config = SandboxConfig {
         persistent_context: true,
         timeout_ms: TAB_JS_EXEC_TIMEOUT_MS,

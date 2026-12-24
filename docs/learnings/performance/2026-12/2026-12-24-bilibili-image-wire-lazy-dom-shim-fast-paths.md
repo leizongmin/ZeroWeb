@@ -598,6 +598,12 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **测量盲区定谳（RFC Stage 0）**：我们侧 `--prof` 采样器不可靠——270 ticks、间隔中位 15.7ms（p90 62ms）、µs 时间轴、**load 窗口中段（1-3.75s）全空**且零 EXTERNAL 态样本，总时长推算自相矛盾；Chrome CDP Profiler domain 同期 9,065 样本（500µs 间隔）干净可用。我们的 headless CDP **未实现 Profiler domain**（Profiler.stop 返回空）。「bundle 执行 1.6s 中纯页面 JS 占比」因此**当前不可分解**——1.1s「页面 JS」估值混入了 wire/调度/等待。RFC Stage 0 = 实现 renderer CDP Profiler domain（V8 CpuProfiler 桥，~1-2 天）或修复 --prof 采样可靠性，之后才可能把结构刀的 A/B 验证做到签名级。
 - **RFC 主案收紧**（原生路由切片的论据重构）：其 loadMs 论据不靠装载窗口 wire（已 memo 化），而靠 ①逐操作 25-30x 税在页面框架代码（Vue 响应式/模板编译产物的属性密集循环）里的放大——需 Stage 0 的可靠采样器定位页面函数级差距；②装载后 953k 陷阱入口的持续 CPU（4-8 倍总 CPU 差的主体）。
 
+## 追加：Stage 0 落地——高分辨率定时器修复 --prof 采样（270→2700 ticks），CPU 差精确化为 5.6x
+
+- **根因**：`--prof` tick 采样器走 OS 定时器，Windows 默认 15.6ms 分辨率 → 实测间隔中位 15.7ms（p90 62ms）且 load 窗中段饿死。**修复**：js_worker bootstrap 增 `ZW_PROF_HIGH_RES_TIMER=1` 门控的 `timeBeginPeriod(1)`（winmm；进程级副作用仅显式测量运行承担）。实测 270 → **2700 ticks**（恰为 15.7ms→1ms 预测比 10x），GC 态样本出现，deeper-JS-frame 未命中仅 9.8%。
+- **签名级归因**（probe_pre 插桩 run，`:28:24` 468 ticks=17.3% 为探针包装器，扣除后 ~2232 有效）：**JS 线程忙 ~2.7s（1ms 采样）vs Chrome 同窗 ~0.48s = 精确 5.6x CPU 差**。引擎 shim 胶水面合计 ~30%：`decode :33597` 109 ticks（4.0%，wire payload 解码——新发现热点）、`_fcKind` 2.7%、gCS query 2.9%、`_io_rectFromSelBatch` 3.7%（上轮批量刀在剖面可见）、`__zw_load_module` 2.1%、`_zwTrapGetBodyRef` 1.8%、set/write 2%、querySelectorAll 1.2%、`_domRectFromId`/`_childNodeList`/`_r140Refresh`/`_makeResponseFromWire`/`_zwDocAllElements`/`_makeProxy` 各 0.6-0.9%。native top 57%（V8 内建嵌入段）+ ntdll 16.5%（syscall/分配 churn）+ VCRUNTIME 5.6%。
+- **RFC 数据基座齐备**：页面函数级差距（我们 vs Chrome 同函数分布）、wire decode 热点（decode/fcKind/makeResponse ~7%）、原生路由/双布局两案的量化前置全部就位。Stage 1 候选排序更新：A) wire payload decode 通道（~110ms，避免 base64/串化或增批）；B) 原生路由切片（多周）；C) 双布局合并（多会话）。
+
 
 
 
