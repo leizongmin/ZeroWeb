@@ -12393,6 +12393,9 @@
       // R330：htmlCtx 查询时捕获（主文档 HTML——document 级调用者的 context 是主文档；
       // cross-document 委托已在函数头分流）。
       var _r330Html = _zwCtxIsHtmlDoc(null, null);
+      if (typeof _zwDocTagCollectionCached === 'function') {
+        return _zwDocTagCollectionCached(_r120Tag, _r330Html);
+      }
       return _zwMakeCollection(
         _zwUpgradeTagEnumIdentity(_zwFilterByTagNameNS(_zwDocAllElements(), _r120Tag, undefined, _r330Html)),
         true, { matches: _zwLiveMatchesFor(_r120Tag, undefined, _r330Html) });

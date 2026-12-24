@@ -29042,6 +29042,35 @@
     return out;
   }
 
+  // OPTIMIZATION：文档级 getElementsByTagName 同视图重复 tag 查询备忘——bilibili
+  // 装载期页面脚本（log-reporter / biliMirror 等）在装载期反复调用 gETB('meta')
+  // （探针 114 次调用/命中 81 次）：旧路径每次全量过滤 1600+ 元素并重建 live
+  // HTMLCollection（含 pending 合并扫描与 live 登记）。键含视图戳、apply 代际、
+  // pending added 代际/长度与 removed 长度，任一变化整体换代；同键直接复用集合对象，
+  // 换代后的新集合与旧集合均保持 live 维护语义。
+  var _zwDocTagCollCache = { tok: null, map: null };
+  function _zwDocTagCollectionCached(input, htmlCtx) {
+    var _stamp = (typeof __zw_dom_view_stamp === 'function') ? String(__zw_dom_view_stamp() || '') : '';
+    var tok = _stamp + '\x1e'
+      + (typeof _zwApplyGeneration === 'function' ? _zwApplyGeneration() : 0) + '\x1e'
+      + _zwPAGen + '\x1e'
+      + (_zwPendingAdded ? _zwPendingAdded.length : 0) + '\x1e'
+      + (_zwPendingRemoved ? _zwPendingRemoved.length : 0);
+    if (_zwDocTagCollCache.tok !== tok) {
+      _zwDocTagCollCache.tok = tok;
+      _zwDocTagCollCache.map = new Map();
+    }
+    var key = (htmlCtx ? '1' : '0') + '\x1f' + _zwAsciiLower(String(input));
+    var hit = _zwDocTagCollCache.map.get(key);
+    if (hit !== undefined) return hit;
+    var out = _zwFilterByTagNameNS(_zwDocAllElements(), input, undefined, htmlCtx);
+    var coll = _zwMakeCollection(
+      _zwUpgradeTagEnumIdentity(out),
+      true, { matches: _zwLiveMatchesFor(input, undefined, htmlCtx) });
+    _zwDocTagCollCache.map.set(key, coll);
+    return coll;
+  }
+
   function _descendantElements(sel) {
     var out = [];
     if (!sel) return out;

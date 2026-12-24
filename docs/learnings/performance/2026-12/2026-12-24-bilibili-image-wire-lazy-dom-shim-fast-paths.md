@@ -395,3 +395,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 临时诊断（`ZW_HV_DIAG2`，已还原）显示 handle 视图槽在 `SetDomSnapshot` 后频繁无法走 `sync_handle_view_drain` 增量同步：`prev` 槽的 `ceq=0`、`aeq=0`，即外部 CSS/adopted 源 `Arc::ptr_eq` 失配，触发全量 parse+cascade 50-70ms/次。原因是每帧 `SetDomSnapshot` 都调用 `set_active_external_css`/`__zw_adopted_restore`，旧实现无条件 `Arc::from(css)` 新建指针，即使文本完全相同。
 - `computed_style_cache.rs` 的 `set_active_external_css`、`set_active_external_css_entries`、`set_active_shadow_css_entries`、`set_active_adopted_css` 改为内容相同保留既有 `Arc`；`entries` 通道仍同步派生 blob（空 entries 清空 blob 的语义保持）。诊断复测中 `ceq=1`、`aeq=1`，`ensure` 开始出现 `branch=sync`（drain 链增量推进）。
 - 验证：`zero-engine --lib generation_cache` 13 项通过、`external_css` 2 项通过；`cargo fmt --all -- --check` 通过；rebuild release 通过；fresh profile bilibili 3 次有效 `loadMs` 3944 / 3885 / 3929 ms（中位数 3929ms，前轮 3873ms；els 1914–2223 页面变体，暂未见清晰 load 差）。
+
+## 追加：document.getElementsByTagName 同视图集合缓存
+
+- 临时 `probe_s95`（`target/probe_s95.mjs`，未提交）计数显示装载期 `document.getElementsByTagName('meta')` 被页面脚本（log-reporter / biliMirror 等）反复调用，5 秒窗 139 次累计约 334ms；分段诊断（`__getetbDiag`，已还原）把 114 次调用拆为过滤扫描 43.6ms、集合构建 101.8ms（`_zwMakeCollection` 每次扫描 pending added/removed 并注册 live 集合）。
+- `part05.js` 新增 `_zwDocTagCollectionCached(input, htmlCtx)`：键含 `__zw_dom_view_stamp()`、apply 代际、`_zwPAGen`、pending added/removed 长度，键不变时复用过滤后的 live HTMLCollection 对象，变化时整体换代重建（旧集合仍随 `_zwLiveCollections` 保持 live 维护）；`part06.js` 的 document 级 `getElementsByTagName` 优先走该缓存。
+- 验证：`zero-engine --lib get_elements_by_tag_name` 7 项、`live_collection` 4 项通过；`cargo fmt --all -- --check` 通过；rebuild release 通过；`probe_s95` 装载期 `getETB` 76.13ms/50 次降至 58.15ms/49 次（5 秒窗 180.02ms/146 次降至 132.63ms/149 次，不同页面变体）；fresh profile bilibili 3 次有效 `loadMs` 3937 / 3906 / 3904 ms（中位数 3906ms，前轮 3929ms；els 1668–2279 页面变体）。
