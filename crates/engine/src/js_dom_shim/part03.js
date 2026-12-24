@@ -25947,6 +25947,26 @@
   // 播放语义保持「瞬间完成」近似（running→defer finished），时序断言族按真实缺口
   // Fail/Timeout，不放容差（goal 契约 DC-3 如实标注）。
 
+  function _zwPseudoSyntaxError(msg) {
+    var C = globalThis.DOMException || DOMException || Error;
+    return new C(msg, 'SyntaxError');
+  }
+  function _zwNormalizePseudoElement(v) {
+    if (v === undefined || v === null) return null;
+    var s = String(v).trim();
+    var m = /^::([a-zA-Z-][\w-]*)$/.exec(s);
+    if (!m) throw _zwPseudoSyntaxError("Invalid pseudo-element selector '" + s + "'");
+    var name = m[1].toLowerCase();
+    var allowed = {
+      before: 1, after: 1, marker: 1, placeholder: 1, 'file-selector-button': 1,
+      backdrop: 1, 'first-line': 1, 'first-letter': 1, selection: 1,
+      'details-content': 1, 'target-text': 1, 'spelling-error': 1,
+      'grammar-error': 1, 'search-text': 1,
+    };
+    if (!allowed[name]) throw _zwPseudoSyntaxError("Invalid pseudo-element selector '" + s + "'");
+    return '::' + name;
+  }
+
   // EffectTiming 默认值（KeyframeEffectOptions / OptionalEffectTiming）。
   function _zwEffBaseTiming() {
     return {
@@ -26011,7 +26031,7 @@
           if (ic !== 'replace' && ic !== 'accumulate') throw new TypeError('Invalid iterationComposite');
           t.iterationComposite = ic;
         }
-        if (options.pseudoElement !== undefined && options.pseudoElement !== null) t.pseudoElement = String(options.pseudoElement);
+        if (options.pseudoElement !== undefined && options.pseudoElement !== null) t.pseudoElement = _zwNormalizePseudoElement(options.pseudoElement);
       } else if (typeof options !== 'undefined') {
         throw new TypeError('Invalid KeyframeEffect options');
       }
@@ -26827,7 +26847,7 @@
   });
   Object.defineProperty(KeyframeEffect.prototype, 'pseudoElement', {
     get: function () { return this._timing.pseudoElement || null; },
-    set: function (v) { this._timing.pseudoElement = (v == null) ? null : String(v); },
+    set: function (v) { this._timing.pseudoElement = _zwNormalizePseudoElement(v); },
     configurable: true,
   });
   try { KeyframeEffect.prototype[Symbol.toStringTag] = 'KeyframeEffect'; } catch (_e) {}
