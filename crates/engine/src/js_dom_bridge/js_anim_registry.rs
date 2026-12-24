@@ -696,6 +696,8 @@ fn query_core(
                         continue;
                     }
                     clock.resolve_revert_keyframes(e.clock_id, base);
+                    let dyn_u = super::computed_style::serialize_computed_property_with_sibling(base, prop, sibling);
+                    clock.set_animation_underlying(e.clock_id, prop, if dyn_u.trim().is_empty() { None } else { Some(dyn_u.as_str()) });
                     let t = entry_eval_time(&mut clock, e, now);
                     let prog = if e.dur_s > 0.0 { (t - e.delay_s) / e.dur_s } else { 1.0 };
                     let open_interval = prog > 0.0 && prog < 1.0;
@@ -753,6 +755,17 @@ fn query_core(
                 // handle/sel lane 沿 gCS 读点传父，无父 lane 回落 base 同式近似）。
                 // 幂等，解析先于 tick。
                 clock.resolve_keyword_endpoints(e.clock_id, base, parent);
+                // Dynamic composite order: an additive/accumulate animation's
+                // underlying value is the result of animations below it in the
+                // stack (or the current base computed value for the first one).
+                let dyn_underlying = latest.clone().unwrap_or_else(|| {
+                    super::computed_style::serialize_computed_property_with_sibling(base, prop, sibling)
+                });
+                clock.set_animation_underlying(
+                    e.clock_id,
+                    prop,
+                    if dyn_underlying.trim().is_empty() { None } else { Some(dyn_underlying.as_str()) },
+                );
                 let t = entry_eval_time(&mut clock, e, now);
                 // fallback 检测（A/B 定谳 2026-11-15，REGRESSED=245 归因）：开区间
                 // 进度内 raw 恒等端点原文 = 引擎未真插值（关键字/calc-size/url 等

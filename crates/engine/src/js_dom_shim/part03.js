@@ -28391,7 +28391,9 @@
         // 保形透传（_zwMbMixed 同语义，引擎 ② 混合臂端点预合成消费）。
         var _zwIsLp = _zp === 'width' || _zp === 'height' || _zp === 'max-width' ||
           _zp === 'max-height' || _zp === 'min-width' || _zp === 'min-height' ||
-          _zp === 'flex-basis' || _zp === 'offset-distance';
+          _zp === 'flex-basis' || _zp === 'offset-distance' ||
+          _zp === 'margin-left' || _zp === 'margin-right' ||
+          _zp === 'margin-top' || _zp === 'margin-bottom';
         // 刀 k179（wptfyi-css，2026-11-30）：grid-template-columns/rows 入引擎合成
         // 分类——引擎域门已收（animation.rs :4451 名单）＋加法走 post-compose 泳道
         //（compose_animation_value add_track_lists 臂，**不在** :4495 预合成名单——

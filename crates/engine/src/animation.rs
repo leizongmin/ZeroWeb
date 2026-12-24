@@ -1064,10 +1064,12 @@ pub(crate) fn compose_animation_value(
         // 等关键字端点、em/嵌套 calc）→ animated 原样（§5.4.4 不可加回落动画值——
         // 不可加 underlying 的 fit-content 面与关键字端点面均由本回落实现）。
         "width" | "height" | "max-width" | "max-height" | "min-width" | "min-height" | "flex-basis"
-        | "offset-distance" => match (parse_lp_terms(u), parse_lp_terms(animated)) {
-            (Some((upx, upc)), Some((apx, apc))) => render_lp_terms(upx + apx, upc + apc),
-            _ => animated.to_string(),
-        },
+        | "offset-distance" | "margin-left" | "margin-right" | "margin-top" | "margin-bottom" => {
+            match (parse_lp_terms(u), parse_lp_terms(animated)) {
+                (Some((upx, upc)), Some((apx, apc))) => render_lp_terms(upx + apx, upc + apc),
+                _ => animated.to_string(),
+            }
+        }
         // 刀 k283：transform-origin 逐轴 LP 加法（web-animations-1 §5.4.4 addition
         // + css-transforms-1 §transform-origin-property x/y/z 轴独立插值域）。两端点
         // 经文法单源 [`zero_css_parser::values::parse_transform_origin`] 归一（关键
@@ -8312,6 +8314,10 @@ impl AnimationClock {
                             | "max-height"
                             | "min-width"
                             | "min-height"
+                            | "margin-left"
+                            | "margin-right"
+                            | "margin-top"
+                            | "margin-bottom"
                             // 刀 k179：grid-template-* 轨道列表逐轨加法（css-grid-1
                             // #interpolation-of-grid-template-columns-and-rows addition；
                             // 异型轨 addend 回落由 [`compose_animation_value`] 臂承载）。
@@ -8626,6 +8632,23 @@ impl AnimationClock {
         if let Some(animations) = self.active_animations.get_mut(&element_id) {
             for anim in animations.iter_mut() {
                 anim.start_time = start;
+            }
+        }
+    }
+
+    /// WAAPI JS 动画注册表动态 underlying 注入（composite effect stack）：
+    /// 在每次 gCS 咨询的 tick 前，把当前叠加栈的已完成值作为该动画 underlying。
+    pub fn set_animation_underlying(&mut self, element_id: u64, prop: &str, value: Option<&str>) {
+        if let Some(animations) = self.active_animations.get_mut(&element_id) {
+            for anim in animations.iter_mut() {
+                match value {
+                    Some(v) if !v.trim().is_empty() => {
+                        anim.underlying_values.insert(prop.to_string(), v.to_string());
+                    }
+                    _ => {
+                        anim.underlying_values.remove(prop);
+                    }
+                }
             }
         }
     }
