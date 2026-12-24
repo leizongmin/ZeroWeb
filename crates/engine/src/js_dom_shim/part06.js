@@ -15736,7 +15736,18 @@
             globalThis.__zwDocWriteNestedDrive();
             if (globalThis.__zwDocWriteNestedBusy) return;
           }
-          var _dwsWm = _dwsThrowaway ? _dwsEvalSlot + 1 : (globalThis.__zwDocWriteExecWatermark || 0);
+          // 刀k541（wptfyi-html）：会话臂求值窗即时 pass 起点修正——k301 会话臂
+          // src 载荷不进 face 槽位清单（part15b flushStash src 分支 roots 排除，
+          // 链泵以 `__zwDocWritePendingSlot=0` 哨兵驻留），part03 求值窗从哨兵
+          // 派生 EvalSlot=0 非真实槽位；旧 ev+1 起点把会话清单（纯 inline 产物，
+          // 索引自 0 起）首个新写内联跳过——009/012 嵌套 write 的 written inline
+          // 落后续主链晚执行（a-c-b 序）。会话在途时清单只含 inline 产物（roots
+          // 追加序稳定）且已执行槽位有 DoneSlots 记账（执行前先标），从 0 起走查
+          // 安全；非会话臂维持 ev+1（真实槽位算术，041 既有面）。
+          // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-write-steps
+          var _dwsWm = _dwsThrowaway
+            ? ((globalThis.__zwDwSActive === true) ? 0 : _dwsEvalSlot + 1)
+            : (globalThis.__zwDocWriteExecWatermark || 0);
           var _dwsGuard = 0;
           while (_dwsWm < _dwsList.length && _dwsGuard++ < 1024) {
             var _dwsEl = _dwsList[_dwsWm];
