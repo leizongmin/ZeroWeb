@@ -4195,7 +4195,12 @@
             // fourParent 残留；t1 无槽形态 mark 正常生效反证分叉）。标记中节点先走
             // 下游 `_parentNodeFor`（其头部 mark 短路返 null，spec remove() 后
             // parentNode null——上游注记「removed 标记已在上游短路」实指此）。
-            if (_xlPending && _xlPending.parentSel
+            // 刀k546（wptfyi-html）：parentHandle 槽臂同门（s325 对称）——R5241 容器
+            // 槽臂补上后，mirror 域章子槽形 `{parentSel:null, parentHandle:rootHandle}`
+            // （part05 s173 镜像构建同款）在 remove() 后仍指旧 handle 父（pn=11；
+            // zz-k545-m3 实证）——removed 标记中节点同走下游 `_parentNodeFor` 短路返
+            // null（spec concept-node-remove「set parent」对容器父同效）。
+            if (_xlPending && (_xlPending.parentSel || _xlPending.parentHandle)
                 && typeof _zwIsRemoved === 'function' && _zwIsRemoved(sel)) {
               _xlPending = null;
             }
@@ -14773,6 +14778,32 @@
               } catch (_eK502rp) {}
               try { if (typeof __zw_remove === 'function') __zw_remove(_r125Wire); } catch (_eR125r) {}
               _zwMarkRemoved(_r125Sel, child && child.__zwHandle, _zwK411SigOf(child));
+              // 刀k546（wptfyi-html）：handle 父 registry 同步——child 章元素（无
+              // __zwHandle）挂 handle 父（声明式 SR proxy / fragment proxy，
+              // childNodes 直读 `_handleChildren`）时，R2994/R195 臂门（child.__zwHandle /
+              // container 限定）不命中，registry 永不剔除 → 死元素滞留
+              // childNodes/qSA/getElementById 三面（WPT form.html test 5「elements
+              // after removing the button」；m1/t5c/m2 勘形探针 inKids identity 实证）
+              // 。R2927/R2928 同款面（identity filter，非成员零操作——主树 sel 父
+              // registry 无条目零影响）。
+              // https://dom.spec.whatwg.org/#concept-node-remove
+              if (handle && typeof _unrecordHandleChild === 'function') {
+                _unrecordHandleChild(handle, child);
+              }
+              // 刀k546（wptfyi-html）：removeChild 路径同款 registry 插入缓存物化
+              //（上方 trap remove 臂头注全案）——仅无 `__zwHandle` 的 shadow 镜像/s176
+              // 子（walk 供位依赖面）在移除窗口写父 SR wrapper 的 `_zwCERegistry`
+              // 槽值入 child own 槽，s325 门断供位后 resolver 首查位命中。
+              // https://wicg.github.io/webcomponents/proposals/Scoped-Custom-Element-Registries
+              try {
+                var _k546RmReg = (!child.__zwHandle && handle && typeof _wrapHandle === 'function'
+                  && _wrapHandle(handle) && _wrapHandle(handle)._zwCERegistry !== undefined)
+                  ? _wrapHandle(handle)._zwCERegistry : undefined;
+                if (_k546RmReg !== undefined && typeof _zwCeElRegSlots !== 'undefined'
+                    && _zwCeElRegSlots && child && child.nodeType === 1) {
+                  _zwCeElRegSlots.set(child, _k546RmReg);
+                }
+              } catch (_eK546RmSt2) {}
               // 刀k502：被移节点自身的 removing steps 触发 form owner 重置
               //（HTML §4.10.18.3——FORM 直拔断指针、listed 控件直拔落祖先臂）。
               try { if (typeof globalThis.__zwK502MarkDirectMove === 'function') globalThis.__zwK502MarkDirectMove(child); } catch (_eK502dm4) {}
@@ -15770,6 +15801,29 @@
                   // mouse_boundary_events_on_image_map "new <area> is available" 断言面。
                   __zw_insert_adjacent_html(refNode.__zwSelector, 'beforebegin', _zwIb9Serialized(newNode));
                 } else __zw_insert_before(sel, newNode.__zwHandle, refNode.__zwSelector);
+                // 刀k546（wptfyi-html）：handle 父 + 章元素 ref（解析声明式 shadow 子，
+                // __zwSelector 章形无 __zwHandle——m2 探针实锉 registry identity）按位
+                // 记录。旧版本臂零 registry 记录（无 splice 无 append）→ mirror 域
+                // childNodes/qSA 视图缺新子，`_zwSiCompare545` 分歧点键解析 miss 返 0
+                // 保源序 → 树序断言错位（WPT form.html test 5「The 2nd element should
+                // be the button」——elements[1] 得 input 而非 insertBefore 于引用目标
+                // 前的新钮）。R97 fragment / R101 handle-ref 两臂同款 splice 先例。
+                // refNode 为 registry 成员（章 wrapper identity）→ indexOf 直接定位；
+                // ref 缺席兜尾附（同 R101 apply 侧 miss 降级 append 语义）。仅元素子
+                // 入册（文本子 wire 面=既有缺口，不扩）。
+                // https://dom.spec.whatwg.org/#concept-node-pre-insert
+                if (handle && newNode && newNode.nodeType === 1) {
+                  if (!_handleChildren[handle]) _handleChildren[handle] = [];
+                  var _k546Reg = _handleChildren[handle];
+                  var _k546At = _k546Reg.indexOf(refNode);
+                  if (_k546At >= 0) _k546Reg.splice(_k546At, 0, newNode);
+                  else _k546Reg.push(newNode);
+                  try {
+                    if (typeof _zwNodeParent !== 'undefined' && _zwNodeParent && newNode.__zwHandle) {
+                      _zwNodeParent[newNode.__zwHandle] = { parentSel: null, parentHandle: handle, nextSibling: null };
+                    }
+                  } catch (_eK546np) {}
+                }
               } else if (handle && refNode.__zwHandle) {
                 // js-dom M3 R97：refNode 为 create 句柄节点（comment marker / detached 元素，
                 // 无 selector）但父是 handle 容器——JS 侧 registry 插入（appendChild R84 路径
@@ -16810,6 +16864,34 @@
               _rmPrev = ceSelf.previousSibling || null;
               _rmNext = ceSelf.nextSibling || null;
             } catch (_e) {}
+            // 刀k546（wptfyi-html）：父 handle 移除前捕获（下方三分支 wire 后统一
+            // 消费剔除 registry；_rmParent 同窗口语义——wire 发射后的本地移除标记
+            // 会令 parentNode 读 null，不可后补）。
+            var _k546RmPh = null;
+            try {
+              _k546RmPh = (_rmParent && _rmParent.__zwHandle) ? _rmParent.__zwHandle : null;
+            } catch (_eK546ph) {}
+            // 刀k546（wptfyi-html）：scoped registry 插入缓存物化于移除时点——
+            // 上游语义＝创建时上下文盖章、移除不清除且**插入不重盖**
+            //（element-mutation「preserve global」三测：轻世界子入 scoped 根仍保
+            // global——其解析走 handle 印/文档默认，不依赖 walk 供位）。本臂只对
+            // **无 `__zwHandle` 的 shadow 镜像/s176 子**（连接态解析依赖
+            // pending-parent 槽供位的 parentNode walk——s10 刀④）写缓存：刀k546
+            // s325 门切断供位后 walk 落文档默认 → null→object 假变
+            //（element-mutation-null-registry-removal「should remain null after
+            // removal」钉面）。移除窗口（parentNode 链尚完整）读 `_rmParent`（SR
+            // wrapper）的 `_zwCERegistry` 槽写入自元素 own 槽（resolver 首查位）；
+            // 显式槽（对象/null 印）才写，无属性 SR 维持动态解析。
+            // https://wicg.github.io/webcomponents/proposals/Scoped-Custom-Element-Registries
+            try {
+              var _k546RmReg = (!ceSelf.__zwHandle && _rmParent
+                && _rmParent._zwCERegistry !== undefined)
+                ? _rmParent._zwCERegistry : undefined;
+              if (_k546RmReg !== undefined && typeof _zwCeElRegSlots !== 'undefined'
+                  && _zwCeElRegSlots && ceSelf && ceSelf.nodeType === 1) {
+                _zwCeElRegSlots.set(ceSelf, _k546RmReg);
+              }
+            } catch (_eK546RmSt) {}
             _zwRemoveIframeWindowClientForNode(ceSelf);
             // WC-M1 切片 3：el.remove() 的 CE 断连派发提前到 host 移除前（此刻
             // parentNode 链完整——_ceApplyConn 断开分支的 root walk 记录当下树文档，
@@ -16986,6 +17068,18 @@
                 try { _zwK502OwnerSweepPost502(_k502SmSnap); } catch (_eK502sr) {}
               }
               try { ceSelf.__zwLastRemoveWireSel = _k261Wire; } catch (_eK261s) {}
+            }
+            // 刀k546（wptfyi-html）：handle 父 registry 同步——element.remove() 面同
+            // removeChild R125 臂缺口（该处注全案）：章元素（无 __zwHandle）挂 handle
+            // 父（声明式 SR mirror proxy，childNodes/qSA/getElementById 读
+            // `_handleChildren` registry）时，三分支 wire 发射均不剔除 registry →
+            // 死元素滞留查询面（WPT form.html test 5「elements after removing the
+            // button」；zz-k545-m3 双路径分叉实锤——removeChild 直调 qDirect=1 而
+            // btn.remove() qRm=2）。主树 sel 父 registry 无条目 → identity filter
+            // 零操作（R2927/R2928 同款面）。
+            // https://dom.spec.whatwg.org/#concept-node-remove
+            if (_k546RmPh && typeof _unrecordHandleChild === 'function') {
+              _unrecordHandleChild(_k546RmPh, ceSelf);
             }
             // WAB2-M3-s2：移除子树含全屏元素 → fullscreenElement 同步置 null + 异步 change
             //（target=document）。见 part06 _fsOnNodeRemoved。

@@ -36426,7 +36426,9 @@
       var _ePnPending = null;
       var _ePnEx = _expando[key];
       if (_ePnEx && _ePnEx._zwSelPendingParent) _ePnPending = _ePnEx._zwSelPendingParent;
-      if (_ePnPending && _ePnPending.parentSel
+      // 刀k546（wptfyi-html）：parentHandle 臂同门（part04 trap parentNode getter
+      // s325 对称注全案）——removed 标记中节点先落 `_parentNodeFor` 头部短路。
+      if (_ePnPending && (_ePnPending.parentSel || _ePnPending.parentHandle)
           && typeof _zwIsRemoved === 'function' && _zwIsRemoved(sel)) {
         _ePnPending = null;
       }
