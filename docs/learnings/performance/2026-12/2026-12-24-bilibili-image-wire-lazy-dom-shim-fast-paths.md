@@ -413,3 +413,10 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 临时诊断（`ZW_HV_DIAG2`，已还原）显示 handle 视图槽在装载期的样式重算占 `ensure` 大头（多次 30–75ms）：`collect_handle_view_changes` 对每条 `InsertAdjacentText` 无条件把目标与父级都加入 changed，bilibili 对 `div.container` 的数千次文本插入导致整个容器子树反复重算；同时 `compute_styles_incremental_cached` 在祖先链缓存命中时对每个命中祖先克隆整份 `ComputedStyle`/`CustomProperties`，且每个 changed 节点重复构建空 `ShadowScopeView`。
 - `computed_style_cache.rs` 新增 `_hv_element_is_empty_for_style`（同 `:empty` 匹配语义），`InsertAdjacentText` 只把真实改变空状态的容器（或 textarea 的 `:blank`/`:placeholder-shown`）加入 changed；`style-system/src/lib.rs` 的 `compute_styles_incremental_impl` 延迟到最近命中祖先处一次性物化 parent_style/parent_custom/self.custom_properties，并把 `incremental_shadow_view` 提到循环外构建，保持逐项语义等价。
 - 验证：`zero-engine --lib insert_adjacent` 22 项通过、`zero-style-system --lib incremental` 16 项通过；`cargo fmt --all -- --check` 通过；rebuild release 通过；fresh profile bilibili 3 次有效 `loadMs` 4068 / 3914 / 3846 ms（中位数 3914ms，前轮 3892ms；els 1683/2274/1773 页面变体，load 差在波动带内）。
+
+## 追加：handle 视图 drain 记录仅在重放成功后消费
+
+- 临时 `ZW_HV_DIAG2` 日志（已还原）显示装载期 `sync_handle_view_drain` 出现 `sync_fail prev_v`（`prev_v=2439` vs `muts=985`、`prev_v=2252` vs `muts=3`、`prev_v=2614` vs `muts=80`）与 `start_miss recs=0`；旧实现在校验 `prev_v`、逐批 replay 和 pending 应用之前就 `drain(start..)`/`records.clear()`，一旦任一阶段返回 `None`，队列中已发布记录被连同后续批一起丢弃。
+- `computed_style_cache.rs` 的 `sync_handle_view_drain` 改为只读克隆衔接链，先完成 `prev_v` 边界校验、逐批 `_hv_apply_drain_slice` 与 pending 重放；全部成功后才加锁移除衔接链末批及其之前前缀，保留 replay 期间并发新发布的记录；失败时原队列不变，由 `DRAIN_RECORDS_CAP` 与 `clear_generation_cache` 兜底。
+- 新增 `drain_record_retention_tests::handle_drain_failure_keeps_records_and_success_preserves_newer` 钉测：`prev_v` 越界失败后记录仍在队列，随后合法重放成功消费该链且保留重放期间追加的后续批。
+- 验证：`zero-engine --lib computed_style_cache::` 8 项通过；`cargo fmt --all -- --check` 通过；rebuild release 通过；fresh profile bilibili 3 次有效 `loadMs` 3937 / 3947 / 3868 ms（中位数 3937ms，前轮 3914ms；els 2242/1513/2274 页面变体，差异在波动带内）。
