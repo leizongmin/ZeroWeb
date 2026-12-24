@@ -120,6 +120,19 @@ fn test_native_route_doc_dual_arm_faces() {
             .value,
         "null"
     );
+    // S-A.2' getAttribute 路由 flip：route ON 下 shim proxy 的 getAttribute 调用经
+    // flip 走原生 consult（R3030 双臂等值）+ wrapper 身份稳定（memo 面）。
+    assert_eq!(
+        sandbox
+            .execute(
+                "document.body.setAttribute('data-flip', 'fv');\
+                 var proxyGet = document.body.getAttribute;\
+                 proxyGet.call(document.body, 'data-flip') + '|' + (document.body.getAttribute === document.body.getAttribute)"
+            )
+            .unwrap()
+            .value,
+        "fv|true"
+    );
     // documentElement tagName 双臂对照。
     assert_eq!(
         sandbox

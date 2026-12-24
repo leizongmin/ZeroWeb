@@ -56342,6 +56342,20 @@ return e;
         // 密集读且深臂原在 2600+ 行分支链尾）。语义与原深臂逐位一致（_zwClassNameResolve
         // 共享体：SVG ns SameObject 门 + _readClass 缓存读）。
         if (prop === 'className') return _zwClassNameResolve(key, sel, handle, proxy);
+        // S-A.2' getAttribute 路由 flip（native-dom-routing-rfc §5.2——通用 API 面，
+        // 无 shim 级缓存竞争=原生 consult 赢面）：`__ZW_NATIVE_ROUTE` 门控下经原生
+        // 对象 getAttribute（attr-fresh consult，S-B 通道，零 marshaling）。expando
+        // own 遮蔽守卫（页面重定义 el.getAttribute 回落原链）；CE accessor 已在 R98
+        // 门派发不受影响；wrapper 经 _zwMemo 缓存身份稳定（function 值 memo 面不变）。
+        if (prop === 'getAttribute' && globalThis.__ZW_NATIVE_ROUTE === 1 && globalThis.__zwNativeElFor) {
+          var _gaExp = _expando[key];
+          if (!(_gaExp && Object.prototype.hasOwnProperty.call(_gaExp, 'getAttribute'))) {
+            var _gaNel = (sel && sel.length) ? globalThis.__zwNativeElFor(sel) : null;
+            if (_gaNel) {
+              return function (name) { return _gaNel.getAttribute(name); };
+            }
+          }
+        }
         if (prop === 'ownerDocument') {
           if (handle && globalThis.__zwAdoptDocByHandle && Object.prototype.hasOwnProperty.call(globalThis.__zwAdoptDocByHandle, String(handle))) {
             return globalThis.__zwAdoptDocByHandle[String(handle)] || undefined;
