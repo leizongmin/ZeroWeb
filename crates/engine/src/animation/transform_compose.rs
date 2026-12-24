@@ -790,11 +790,17 @@ fn mat4_recompose(d: &Decomp) -> Mat4 {
 /// 分解加法（css-transforms-2 §15 accumulate 矩阵语义）：平移/skew 算术加、
 /// scale 一基和、quaternion xyz 加 + w 一基和后归一（§15 one-based 垫齐）。
 fn decomp_add(a: &Decomp, b: &Decomp) -> Decomp {
-    let mut quat = [0.0f64; 4];
-    for i in 0..3 {
-        quat[i] = a.quat[i] + b.quat[i];
-    }
-    quat[3] = a.quat[3] + b.quat[3] - 1.0;
+    // Accumulate quaternion rotations by composing them (Hamilton product) then
+    // normalizing; component-wise addition does not correspond to rotation
+    // accumulation (WPT transform-matrix3d accumulate 45° ⊕acc −90° = −45°).
+    let (x1, y1, z1, w1) = (a.quat[0], a.quat[1], a.quat[2], a.quat[3]);
+    let (x2, y2, z2, w2) = (b.quat[0], b.quat[1], b.quat[2], b.quat[3]);
+    let mut quat = [
+        w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+        w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+        w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+        w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+    ];
     let len = (quat[0] * quat[0] + quat[1] * quat[1] + quat[2] * quat[2] + quat[3] * quat[3]).sqrt();
     if len > 1e-9 {
         for v in &mut quat {

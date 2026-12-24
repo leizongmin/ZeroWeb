@@ -28480,6 +28480,7 @@
         var _zwIsSp = _zp === 'text-indent' || _zp === 'letter-spacing' || _zp === 'word-spacing';
         var _zwIsClip = _zp === 'clip';
         var _zwIsFilter = _zp === 'filter' || _zp === 'backdrop-filter';
+        var _zwIsRuleColor = _zp === 'column-rule-color' || _zp === 'row-rule-color';
         // 刀k38411（wptfyi-css，2026-12-23）：css-backgrounds composition 九长手
         // 入引擎合成分类——border-image 三长手与 mask-border 三长手同文法同解析器
         //（逐槽同型求和，animation.rs 域门＋compose 三臂＋换道名单已备）、
@@ -28495,10 +28496,10 @@
           _zp === 'border-top-right-radius' || _zp === 'border-bottom-left-radius' ||
           _zp === 'border-bottom-right-radius' || _zp === 'background-position' ||
           _zp === 'background-size';
-        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && !_zwIsOp && !_zwIsOpa && !_zwIsTx && !_zwIsSp && !_zwIsClip && !_zwIsFilter && !_zwIsBg && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
+        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && !_zwIsOp && !_zwIsOpa && !_zwIsTx && !_zwIsSp && !_zwIsClip && !_zwIsFilter && !_zwIsRuleColor && !_zwIsBg && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
         var _u = _ops[0];
         for (var _oi = 1; _oi < _ops.length; _oi++) { if (_ops[_oi] !== _u) { _u = ''; break; } }
-        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs || _zwIsPal || _zwIsOp || _zwIsTx || _zwIsSp || _zwIsClip || _zwIsFilter || _zwIsBg) && _u === '') { _zwMbMixed = true; continue; }
+        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs || _zwIsPal || _zwIsOp || _zwIsTx || _zwIsSp || _zwIsClip || _zwIsFilter || _zwIsRuleColor || _zwIsBg) && _u === '') { _zwMbMixed = true; continue; }
         if (_u !== 'add' && _u !== 'accumulate') { _zwEngOk = false; break; }
         if (_zwUniOp === '') { _zwUniOp = _u; }
         else if (_zwUniOp !== _u) { _zwEngOk = false; break; }

@@ -920,6 +920,34 @@ pub(crate) fn compose_animation_value(
         // 与 replace 端点插值；均匀 add 面合成结果恒 underlying＝动画无效应（规范
         // 语义）。caller 仅对 add 帧/登记属性调用本函数，replace 面不触本臂。
         "aspect-ratio" => u.to_string(),
+        // rule color list addition (css-gaps-1 §column-row-rule-color; Web
+        // Animations §5.4.4 color addition per list item). Support a single
+        // plain color item; multi-segment/repeat forms fall back to animated.
+        "column-rule-color" | "row-rule-color" => {
+            use zero_css_parser::values::{ColorValue, parse_rule_color_list, rule_color_list_single_color};
+            let parse_single = |x: &str| -> Option<ColorValue> {
+                let segs = parse_rule_color_list(x.trim())?;
+                rule_color_list_single_color(&segs).cloned()
+            };
+            let (Some(a), Some(b)) = (parse_single(u), parse_single(animated)) else {
+                return animated.to_string();
+            };
+            let ca = crate::resolve_color_current(&a, &ColorValue::CurrentColor);
+            let cb = crate::resolve_color_current(&b, &ColorValue::CurrentColor);
+            let (a1, a2) = (ca.a as f64 / 255.0, cb.a as f64 / 255.0);
+            let alpha = (a1 + a2).min(1.0);
+            if alpha <= 0.0 {
+                return "rgba(0, 0, 0, 0)".to_string();
+            }
+            let ch = |x: u8, y: u8| (x as f64 * a1 + y as f64 * a2) / alpha;
+            format!(
+                "rgba({}, {}, {}, {:.3})",
+                format_interp_num(ch(ca.r, cb.r)),
+                format_interp_num(ch(ca.g, cb.g)),
+                format_interp_num(ch(ca.b, cb.b)),
+                alpha
+            )
+        }
         "vertical-align" => match (parse_px_strict(u), parse_px_strict(animated)) {
             (Some(up), Some(vp)) => format!("{}px", format_interp_num(up + vp)),
             _ => animated.to_string(),
@@ -8269,6 +8297,8 @@ impl AnimationClock {
                             | "offset-distance"
                             | "filter"
                             | "backdrop-filter"
+                            | "column-rule-color"
+                            | "row-rule-color"
                             | "mask-border-slice"
                             | "mask-border-width"
                             | "mask-border-outset"
