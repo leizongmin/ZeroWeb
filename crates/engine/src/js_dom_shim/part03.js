@@ -27246,7 +27246,12 @@
       var ct = null;
       try { ct = this.currentTime; } catch (_eStCt) { ct = this._currentTime; }
       if (ct === null || ct === undefined) {
-        this._playState = 'idle';
+        if (this._pendingPause) this._playState = 'paused';
+        else if ((this._startTime !== undefined && this._startTime !== null) || this._pendingPlay) {
+          this._playState = 'running';
+        } else {
+          this._playState = 'idle';
+        }
       } else if (this._pendingPause || this._playState === 'paused') {
         this._playState = 'paused';
       } else {
@@ -27372,7 +27377,9 @@
         return 'paused';
       }
     }
-    if (ct === null || ct === undefined) return 'idle';
+    if (ct === null || ct === undefined) {
+      return (hasStart || anim._pendingPlay) ? 'running' : 'idle';
+    }
     var rate = _zwAnimEffectiveRate(anim);
     if (!rate) return 'running';
     var end = _zwAnimEffectEndTime(anim);
@@ -27444,12 +27451,15 @@
     var effEnd = _zwAnimEffectEndTime(self);
     var ct = null;
     try { ct = self.currentTime; } catch (_ePlCt) { ct = self._currentTime; }
+    var abortedPause = !!self._pendingPause;
+    var prePauseStart = (abortedPause && self._zwPrePauseStart !== undefined) ? self._zwPrePauseStart : null;
     // Web Animations §4.5.8 playing an animation（auto-rewind 分支）：
     // effective playback rate >= 0 时 unresolved/<0/>=end 回到 0；< 0 时
     // unresolved/<=0/>end 回到 effect end，正无穷 end 抛 InvalidStateError。
     // https://drafts.csswg.org/web-animations-1/#playing-an-animation-section
+    var didSeek = false;
     if (rate >= 0) {
-      if (ct === null || ct === undefined || ct < 0 || ct >= effEnd) ct = 0;
+      if (ct === null || ct === undefined || ct < 0 || ct >= effEnd) { ct = 0; didSeek = true; }
     } else if (ct === null || ct === undefined || ct <= 0 || ct > effEnd) {
       if (!isFinite(effEnd)) {
         throw new (globalThis.DOMException || DOMException || Error)(
@@ -27457,7 +27467,12 @@
           'InvalidStateError');
       }
       ct = effEnd;
+      didSeek = true;
     }
+    var hasResolvedStart = self._startTime !== undefined && self._startTime !== null;
+    var keepStart = !didSeek && rate !== 0 && self._pendingPlaybackRate == null
+      && (hasResolvedStart || prePauseStart !== null);
+    if (keepStart) self._holdActive = false;
     self._zwExplicitSeek = false;
     if (!self._zwTlSec) {
       var hadPending = !!(self._pendingPlay || self._pendingPause || self._pending);
@@ -27471,9 +27486,14 @@
     self._pendingPause = false;
     self._pendingPlay = true;
     self._pending = true;
-    self._startTime = null;
-    self._holdActive = (rate === 0);
-    self._currentTime = ct;
+    if (keepStart) {
+      if (!hasResolvedStart && prePauseStart !== null) self._startTime = prePauseStart;
+    } else {
+      self._startTime = null;
+      self._holdActive = (rate === 0);
+      self._currentTime = ct;
+    }
+    self._zwPrePauseStart = null;
     if (self._zwAutoPlay) {
       if (!rate) self._playState = 'running';
       else if (rate > 0) self._playState = (ct >= effEnd) ? 'finished' : 'running';
@@ -27536,6 +27556,7 @@
         }
         ct = rate0 < 0 ? end0 : 0;
       }
+      self._zwPrePauseStart = (self._startTime !== undefined && self._startTime !== null) ? self._startTime : null;
       self._currentTime = ct;
       self._startTime = null;
       var hadPending = !!(self._pendingPlay || self._pendingPause || self._pending);
@@ -27555,6 +27576,7 @@
           if (tl === null || tl === undefined) return;
           self._pendingPause = false;
           self._pending = false;
+          self._zwPrePauseStart = null;
           _zwAnimResolveReady(self);
         }
       });
@@ -27962,6 +27984,9 @@
           if (isFinite(rate)) return (Number(tl) - Number(this._startTime)) * rate;
         }
       }
+      if (!this._holdActive && this._startTime !== undefined && this._startTime !== null && !this._timeline) {
+        return null;
+      }
       return this._currentTime;
     },
     set: function (v) {
@@ -27996,6 +28021,7 @@
         if (this._pendingPause) {
           this._pendingPause = false;
           this._pending = false;
+          this._zwPrePauseStart = null;
           if (typeof this._zwResolveReadyNow === 'function') this._zwResolveReadyNow();
         }
       }
@@ -28030,8 +28056,17 @@
     configurable: true,
   });
   Object.defineProperty(Animation.prototype, 'timeline', {
-    get: function () { return this._timeline || _zwGetDocumentTimeline(); },
-    set: function (v) { this._timeline = v; },
+    get: function () { return this._timeline === undefined ? _zwGetDocumentTimeline() : this._timeline; },
+    set: function (v) {
+      var nt = (v === undefined) ? null : v;
+      if (nt === this._timeline) return;
+      if (this._zwTlSec) { this._timeline = nt; return; }
+      var prevState = _zwAnimPlayStateNow(this);
+      this._timeline = nt;
+      // Web Animations §4.5.2 setting the timeline：若 start time 已解析，清除 hold time。
+      if (this._startTime !== undefined && this._startTime !== null) this._holdActive = false;
+      if (typeof this._zwSyncTimeState === 'function') this._zwSyncTimeState(prevState);
+    },
     configurable: true,
   });
   Object.defineProperty(Animation.prototype, 'playState', {
