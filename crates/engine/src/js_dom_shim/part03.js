@@ -27020,7 +27020,7 @@
     }
     this._committed = true;
   };
-  Animation.prototype.persist = function () {};
+  Animation.prototype.persist = function () { this._zwPersisted = true; this._zwReplaced = false; };
   // 动画值进 gCS 刀：currentTime 改原型访问器——set 通知引擎注册表 seek（hold
   // 冻结点，ms；Web Animations §5.1 currentTime）；get 返回 held 值（含 null）。
   // 构造器/_finishNow/cancel 的 `this.currentTime = ...` 赋值经此路由，读面零漂移
@@ -27083,6 +27083,7 @@
   globalThis.Animation = Animation;
 
   // el.animate 入口（R2965/R3067 消费签名不变）：真 Animation + KeyframeEffect，
+  var _zwJsaSeq = 0;
   // 创建即 play（瞬间完成），注册表供 Element/Document.getAnimations()。
   function _makeAnimation(keyframes, options, sel, handle, targetEl) {
     var effectOptions = (options != null && typeof options === 'object') ? options
@@ -27104,6 +27105,7 @@
     anim.play();
     var _akey = _elKey(sel, handle);
     (_elementAnimations[_akey] || (_elementAnimations[_akey] = [])).push(anim);
+    anim._zwSeq = ++_zwJsaSeq;
     // wptfyi-css 动画值进 gCS 刀（2026-11-15）：JS 动画引擎侧登记——harness
     // Web Animations 方法 `animate(...)→pause()→currentTime=t` 后同步 gCS 读值
     //（interpolation-testcommon 三方法值域主通道）。finished+fill forwards 终态
@@ -29311,12 +29313,118 @@
       },
       writable: true, enumerable: false, configurable: true,
     });
+    function _zwJsaRelevant(a) {
+      if (!a || a.playState === 'idle') return false;
+      if (a._zwReplaced) return false;
+      var eff = a._effect, timing = eff && eff._timing;
+      if (!timing) return true;
+      var ct = _zwEffComputedTiming(timing);
+      var local = ct.localTime;
+      if (local === null) return false;
+      var fill = ct.fill;
+      var bwd = (fill === 'backwards' || fill === 'both');
+      var fwd = (fill === 'forwards' || fill === 'both');
+      var delay = Number(ct.delay) || 0;
+      var actDur = Number(ct.activeDuration) || 0;
+      var phase = (local < delay) ? 'before' : ((local < delay + actDur) ? 'active' : 'after');
+      var inEffect = (phase === 'active') || (phase === 'before' && bwd) || (phase === 'after' && fwd);
+      if (ct.endTime <= local && !(phase === 'after' && fwd) && !(phase === 'before' && bwd)) inEffect = false;
+      var rate = Number(a.playbackRate);
+      if (rate < 0) return local <= 0 ? bwd : true;
+      if (rate === 0) return inEffect;
+      if (a.playState === 'finished') return inEffect;
+      if (inEffect) return true;
+      return local < ct.endTime;
+    }
+    function _zwJsaProps(a) {
+      var out = {};
+      var kfs = a && a._effect && a._effect._keyframes || [];
+      for (var i = 0; i < kfs.length; i++) {
+        var fr = kfs[i] || {};
+        for (var k in fr) {
+          if (!Object.prototype.hasOwnProperty.call(fr, k)) continue;
+          if (k === 'offset' || k === 'computedOffset' || k === 'easing' || k === 'composite') continue;
+          out[k] = true;
+        }
+      }
+      return out;
+    }
+    function _zwJsaOverlap(a, b) {
+      if (!a || !b) return false;
+      if (a._sel != null && b._sel != null && a._sel !== b._sel) return false;
+      if (a._handle != null && b._handle != null && a._handle !== b._handle) return false;
+      if ((a._sel == null && a._handle == null) || (b._sel == null && b._handle == null)) return false;
+      var pa = _zwJsaProps(a), pb = _zwJsaProps(b);
+      for (var k in pa) if (pb[k]) return true;
+      return false;
+    }
+    function _zwJsaGetAnimations(target, _sel, _hnd, options, key) {
+      _sel = _sel || null;
+      _hnd = _hnd || null;
+      var opts = (options && typeof options === 'object') ? options : {};
+      if (opts.pseudoElement !== undefined && opts.pseudoElement !== null) {
+        var pe = String(opts.pseudoElement);
+        if (!/^(::?(before|after|first-line|first-letter|marker)|::(part|highlight|slotted|cue)\([^)]*\))$/.test(pe)) {
+          throw new (globalThis.DOMException || DOMException || Error)("Invalid pseudo-element selector '" + pe + "'", 'SyntaxError');
+        }
+        return [];
+      }
+      var ownKey = key || _elKey(_sel, _hnd);
+      var keys = [ownKey];
+      if (opts.subtree === true) {
+        try {
+          var desc = (target && typeof target.querySelectorAll === 'function') ? target.querySelectorAll('*') : null;
+          if (desc && desc.length) {
+            for (var di = 0; di < desc.length; di++) {
+              var de = desc[di];
+              if (!de || de.nodeType !== 1) continue;
+              var dk = _elKey(de.__zwSelector || null, de.__zwHandle || null);
+              if (dk && keys.indexOf(dk) < 0) keys.push(dk);
+            }
+          }
+        } catch (_eSub) {}
+      }
+      var seen = [], out = [];
+      for (var ki = 0; ki < keys.length; ki++) {
+        var arr = _elementAnimations[keys[ki]] || [];
+        for (var ai = 0; ai < arr.length; ai++) {
+          var a = arr[ai];
+          if (!a || seen.indexOf(a) >= 0) continue;
+          seen.push(a);
+          if (_zwJsaRelevant(a)) out.push(a);
+        }
+      }
+      var out2 = [];
+      for (var oi = 0; oi < out.length; oi++) {
+        var cur = out[oi];
+        var replaced = false;
+        if (cur.playState === 'finished' && !cur._zwPersisted) {
+          var ct = cur._effect && cur._effect._timing ? _zwEffComputedTiming(cur._effect._timing) : null;
+          if (ct && (ct.fill === 'forwards' || ct.fill === 'both')) {
+            for (var oj = 0; oj < out.length; oj++) {
+              var later = out[oj];
+              if (later === cur) continue;
+              if ((later._zwSeq || 0) <= (cur._zwSeq || 0)) continue;
+              if ((later.playState === 'finished' || later.playState === 'running' || later.playState === 'paused') && _zwJsaOverlap(cur, later)) {
+                replaced = true;
+                break;
+              }
+            }
+          }
+        }
+        if (replaced) cur._zwReplaced = true;
+        else out2.push(cur);
+      }
+      out2.sort(function (x, y) { return (x._zwSeq || 0) - (y._zwSeq || 0); });
+      return out2;
+    }
+    globalThis.__zwJsaGetAnimations = _zwJsaGetAnimations;
     Object.defineProperty(globalThis.Element.prototype, 'getAnimations', {
-      value: function () {
+      value: function (options) {
         var _sel = (this && this.__zwSelector) || null;
         var _hnd = (this && this.__zwHandle) || null;
-        var _anims = _elementAnimations[_elKey(_sel, _hnd)] || [];
-        return _anims.filter(function (a) { return a && a.playState !== 'idle'; }).slice();
+        var _key = _elKey(_sel, _hnd);
+        return _zwJsaGetAnimations(this, _sel, _hnd, options, _key);
       },
       writable: true, enumerable: false, configurable: true,
     });

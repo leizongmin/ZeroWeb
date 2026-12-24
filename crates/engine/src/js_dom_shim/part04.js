@@ -11036,9 +11036,14 @@
         // `prop\x1Ffrom\x1Fto\x1Fdur\x1Fdelay\x1Fstart\x1Fdisc`，条目间 `\x1E`。
         // typeof 守卫——通道缺席时零扰动回落（cancelled 条目本地摘除集防重复浮出）。
         if (prop === 'getAnimations') {
-          return function () {
-            var _anims = _elementAnimations[key] || [];
-            var _out = _anims.filter(function (a) { return a && a.playState !== 'idle'; }).slice();
+          return function (options) {
+            var _out = [];
+            if (typeof globalThis.__zwJsaGetAnimations === 'function') {
+              _out = globalThis.__zwJsaGetAnimations(this, sel, handle, options, key);
+            } else {
+              var _anims = _elementAnimations[key] || [];
+              _out = _anims.filter(function (a) { return a && a.playState !== 'idle'; }).slice();
+            }
             // 双身份路由（s161 同款）：sel 通道（Gen world）优先，handle 通道
             // （View world，createElement 产物无 __zwSelector）回落。
             var _tsRaw = '';
