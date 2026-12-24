@@ -15,7 +15,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 const SUBCLASS_ID: usize = 0x5A57_5442;
-const WINDOW_CONTROL_BUTTON_WIDTH: f32 = 46.0;
+// 与 layout::WINDOW_CONTROL_BTN_WIDTH 保持同步（34px 紧凑按钮）。
+const WINDOW_CONTROL_BUTTON_WIDTH: f32 = 34.0;
 // 顶栏高（单行工具栏；与 crate::layout::TOP_BAR_HEIGHT 同值——本模块在
 // winit 子类回调内无法引用 crate 路径，保持字面同步）。
 const TOP_BAR_HEIGHT: f32 = 44.0;

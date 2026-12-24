@@ -7596,3 +7596,68 @@ fn sidebar_scroll_clamps_and_keeps_active_row_visible() {
     let (first_y, _) = app.tab_layout_rect_for_test(app.smoke_tab_ids()[0]).expect("first row");
     assert!(first_y < 0.0, "20+ 行场景首行应滚出视口顶部（y={first_y}）");
 }
+
+/// 地址药丸几何契约（D 方案 44px 单行顶栏）：
+/// - 标准宽度（1024）下药丸可见（≥120px 隐藏阈值）且不与窗口控制段重叠；
+/// - 窄窗口（工作区小于 chrome 预算）下宽度被钳制为非负、且低于隐藏阈值
+///   （渲染层整体跳过，不再出现负宽度退化导致的残缺圆角与悬浮图标；
+///   地址仍可经 Ctrl+L 键盘编辑）。
+#[test]
+fn address_pill_layout_degrades_gracefully_on_narrow_windows() {
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.physical_size = (1024, 768);
+    app.scale_factor = 1.0;
+    let (x, y, w, h) = app.address_bar_layout_for_test();
+    assert!(w >= 120.0, "标准宽度下药丸必须可见（≥120 阈值）: w={w}");
+    assert!(h > 0.0, "药丸高度必须为正: h={h}");
+    assert!(
+        y >= 0.0 && y + h <= layout::TOP_BAR_HEIGHT + 0.5,
+        "药丸必须垂直落在顶栏内: y={y} h={h}"
+    );
+    let controls_right = 1024.0 - layout::WINDOW_CONTROLS_WIDTH;
+    assert!(
+        x + w <= controls_right,
+        "药丸右缘不得侵入窗口控制段: x+w={} > {controls_right}",
+        x + w
+    );
+
+    // 窄窗口（工作区小于 chrome 预算）回归防护：历史上 bar_w 未钳制时算出负值。
+    app.physical_size = (656, 768);
+    let (_, _, w_narrow, _) = app.address_bar_layout_for_test();
+    assert!(
+        w_narrow >= 0.0 && w_narrow < 120.0,
+        "窄窗口下药丸宽度应钳制为非负且低于显示阈值: w={w_narrow}"
+    );
+}
+
+/// 标准宽度下药丸真实绘制：CPU 全帧采样药丸中心为白底（区别于纸色工具栏），
+/// 同高度药丸外侧为纸色对照。窄窗口隐藏行为由上一测试的阈值契约锁定。
+#[test]
+fn address_pill_paints_on_standard_width() {
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.physical_size = (1024, 768);
+    app.scale_factor = 1.0;
+    // 像素断言绑定亮色 token（#FFFFFF 药丸 / #F5F4F1 工具栏）：
+    // 测试进程会继承系统暗色主题，不强制则断言随环境漂移。
+    app.parity_set_color_scheme(zero_engine::PrefersColorSchemeValue::Light);
+    let (bx, by, bw, bh) = app.address_bar_layout_for_test();
+    let fb = app.render_cpu_frame_for_test(1024, 768);
+    let px = |x: f32, y: f32| -> (u8, u8, u8) {
+        let xi = (x.round() as usize).min(1023);
+        let yi = (y.round() as usize).min(767);
+        let base = (yi * 1024 + xi) * 4;
+        (fb.data[base], fb.data[base + 1], fb.data[base + 2])
+    };
+    let cy = by + bh * 0.5;
+    let (r, g, b) = px(bx + bw * 0.5, cy);
+    assert!(
+        r > 250 && g > 250 && b > 250,
+        "药丸中心应为白底（address_bar_bg）: ({r},{g},{b})"
+    );
+    let (r, g, b) = px(bx - 20.0, cy);
+    assert_eq!(
+        (r, g, b),
+        (245, 244, 241),
+        "药丸外侧同高度应为纸色工具栏（background）: ({r},{g},{b})"
+    );
+}

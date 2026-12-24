@@ -46,8 +46,9 @@ pub const TOOLBAR_DOWNLOAD_BUTTON_WIDTH: f32 = 32.0;
 pub const TOOLBAR_THEME_BUTTON_WIDTH: f32 = 32.0;
 /// Width of the trailing browser menu button slot.
 pub const TOOLBAR_MENU_BUTTON_WIDTH: f32 = 32.0;
-/// Width of one custom window control button.
-pub const WINDOW_CONTROL_BTN_WIDTH: f32 = 46.0;
+/// Width of one custom window control button (顶栏单行内的紧凑宽度，与
+/// windows_titlebar.rs 的 Snap Layout 命中区常量保持同步)。
+pub const WINDOW_CONTROL_BTN_WIDTH: f32 = 34.0;
 /// Total width reserved for custom window controls.
 pub const WINDOW_CONTROLS_WIDTH: f32 = WINDOW_CONTROL_BTN_WIDTH * 3.0;
 /// Size of the compact hover background behind a window control icon.

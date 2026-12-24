@@ -16,6 +16,11 @@ impl BrowserApp {
         s: f32,
     ) {
         let (bar_x, bar_y, bar_w, bar_h) = self.address_bar_layout();
+        // 最小可用宽度以下不绘制药丸及其内部图标（窄窗口下预算不足，
+        // 负/极小宽度会退化为残缺圆角与悬浮图标；地址仍可经 Ctrl+L 编辑）。
+        if bar_w < 120.0 * s {
+            return;
+        }
         // 聚焦态边框加粗到 2px，强化焦点感知（参考 Chrome）。
         // 窗口失焦时不加粗，避免在非激活窗口留下误导性焦点高亮。
         let border = if self.address_bar_focused && self.window_focused {

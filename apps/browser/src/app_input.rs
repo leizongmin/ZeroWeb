@@ -1667,10 +1667,12 @@ impl BrowserApp {
             + theme_w
             + layout::TOOLBAR_TRAILING_GAP * s
             + menu_w;
-        let bar_w = self.physical_size.0 as f32 - bar_x - trailing_reserved;
+        let bar_w = (self.physical_size.0 as f32 - bar_x - trailing_reserved).max(0.0);
         // 顶栏单行：药丸在 TOP_BAR_HEIGHT 内垂直居中（设计稿 34px 全圆角胶囊）。
         let pill_h = layout::ADDRESS_BAR_PILL_HEIGHT * s;
         let bar_y = ((layout::TOP_BAR_HEIGHT * s) - pill_h) * 0.5;
+        // 窄窗口（工作区小于侧栏+导航+尾随预算）时 bar_w 会被挤成 0，
+        // 渲染层按最小可用宽度阈值整体跳过药丸，避免残留孤立图标。
         (bar_x.round(), bar_y.round(), bar_w.round(), pill_h.round())
     }
 
