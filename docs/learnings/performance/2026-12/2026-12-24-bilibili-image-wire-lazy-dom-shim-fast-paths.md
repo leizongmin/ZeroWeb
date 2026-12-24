@@ -274,3 +274,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - K3 样式探针（`ZW_K3_STYLE_PROBE`）显示 bilibili 全量样式 1,286 元素约 60ms：match 23ms、cascade 2.8ms、computed 35ms；全量样式在装载期多个 frame/handle 视图重建中重复执行。`resolve_computed_style_with_container` 原先接收 `&ComputedStyle` 后每元素 `style.clone()` 一份约 3.3KB 的基样式再就地解析（含 Vec/String/Arc 字段克隆）。
 - `computed.rs` 新增 `resolve_computed_style_with_container_owned`，直接消费 `ComputedStyle` 所有权并在 `resolve_font_size`/font-relative 前置读取后原地写回；公开 `resolve_computed_style_with_container` 保留为对旧签名的克隆包装以兼容既有调用/测试；`lib.rs` 的级联后计算路径改调 owned 入口（调用后不再使用基样式）。
 - 验证：`zero-style-system --lib pseudo` 75 项、`container` 152 项通过；`cargo fmt --all -- --check` 通过。K3 探针（elements≥1200）同页前后对比：平均 full style wall 61.1→59.3ms、computed 35.2→33.0ms（match 22.9→23.5ms 为同量级波动）；每次全量样式约省 2ms。
+
+## 追加：无 env/var/ident 的级联值跳过 var 解析
+
+- K3 探针 `computed_ms` 仍约 33ms：`resolve_var_in_cascaded` 对每个非 `--` 级联值都执行 `resolve_env`、`resolve_var_checked`、`ident` 扫描与再次 `resolve_env`，即使普通值（`block`/`none`/`0` 等，无 env()/var()/ident()）也逐值克隆两次。bilibili 全量 1,286 元素重复运行。
+- `lib.rs` 的 `resolve_var_in_cascaded` 在非自定义属性分支前加纯函数快路：`!contains_env_function(v) && !contains_var_function(v) && !ident::has_ident_call(v)` 时直接 `Some((k.clone(), v.clone()))`；语义等价（完整路径对无函数调用值最终原样返回）。
+- 验证：`zero-style-system --lib pseudo` 75、`container` 152 项通过；K3 探针（elements≥1200，同页前后）平均 wall 59.3→56.9ms、computed 33.0→31.4ms（match 23.5→22.7ms 同量级波动），每次全量样式约再省 2.4ms；`cargo fmt --all -- --check` 通过。

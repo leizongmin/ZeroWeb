@@ -6989,6 +6989,14 @@ fn resolve_var_in_cascaded(
             if k.starts_with("--") {
                 return Some((k.clone(), v.clone()));
             }
+            // OPTIMIZATION: 无 env()/var()/ident() 调用的普通声明经下方完整流程仍逐值
+            // 克隆回原文并重复扫描三次；直接原样返回，语义等价。
+            if !computed::contains_env_function(v)
+                && !computed::contains_var_function(v)
+                && !crate::property::ident::has_ident_call(v)
+            {
+                return Some((k.clone(), v.clone()));
+            }
             // k288：槽级 IACVT 裁定（css-variables-1 §3.4 invalid at
             // computed-value time——var() 代入失败＝guaranteed-invalid → 声明
             // 弃置＝unset 语义：继承属性自然继承父计算值（cycles 页 test5
