@@ -178,8 +178,9 @@ pub static K279_FACE: &[u8] = b"zw-k279-ident-substitution\n";
 /// 不触发——转义感知跳越）。词边界同 [`crate::has_substitution_fn_call`]
 ///（前邻 ident 续字符者属更长 ident，`xident(` 不识别）。
 pub(crate) fn has_ident_call(value: &str) -> bool {
-    let lower = value.to_ascii_lowercase();
-    let b = lower.as_bytes();
+    // OPTIMIZATION: 逐字节 ASCII 大小写不敏感匹配，避免每声明值一次
+    // to_ascii_lowercase 的整串分配（compute 期每元素多属性调用）。
+    let b = value.as_bytes();
     let mut i = 0usize;
     while i < b.len() {
         if b[i] == b'"' || b[i] == b'\'' {
@@ -199,7 +200,9 @@ pub(crate) fn has_ident_call(value: &str) -> bool {
             }
             continue;
         }
-        if b[i..].starts_with(b"ident(") {
+        if b.get(i..i + 6)
+            .is_some_and(|window| window.eq_ignore_ascii_case(b"ident("))
+        {
             let ok_prev = i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'-' || b[i - 1] == b'_');
             if ok_prev {
                 return true;

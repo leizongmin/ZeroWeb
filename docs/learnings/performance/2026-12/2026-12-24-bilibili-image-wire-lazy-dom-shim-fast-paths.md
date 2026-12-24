@@ -280,3 +280,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - K3 探针 `computed_ms` 仍约 33ms：`resolve_var_in_cascaded` 对每个非 `--` 级联值都执行 `resolve_env`、`resolve_var_checked`、`ident` 扫描与再次 `resolve_env`，即使普通值（`block`/`none`/`0` 等，无 env()/var()/ident()）也逐值克隆两次。bilibili 全量 1,286 元素重复运行。
 - `lib.rs` 的 `resolve_var_in_cascaded` 在非自定义属性分支前加纯函数快路：`!contains_env_function(v) && !contains_var_function(v) && !ident::has_ident_call(v)` 时直接 `Some((k.clone(), v.clone()))`；语义等价（完整路径对无函数调用值最终原样返回）。
 - 验证：`zero-style-system --lib pseudo` 75、`container` 152 项通过；K3 探针（elements≥1200，同页前后）平均 wall 59.3→56.9ms、computed 33.0→31.4ms（match 23.5→22.7ms 同量级波动），每次全量样式约再省 2.4ms；`cargo fmt --all -- --check` 通过。
+
+## 追加：`has_ident_call` 去掉逐值小写分配
+
+- K3 探针指出 computed 仍约 31ms，其中 `resolve_var_in_cascaded` 快路对每个普通声明值都会调用 `has_ident_call`，而旧实现先 `value.to_ascii_lowercase()` 分配一份新串再扫 `ident(`；bilibili 全量 1,286 元素 × 多声明属性反复分配。
+- `property/ident.rs` 的 `has_ident_call` 改为直接逐字节 `eq_ignore_ascii_case(b"ident(")` 匹配（保持 string token 跳越与词边界语义），不再分配小写副本。功能等价测试 `zero-style-system --lib ident` 20 项通过。
+- K3 探针（elements≥1200，同页前后）平均 wall 56.85→56.03ms、computed 31.44→30.98ms（match 22.72→22.34ms 同量级波动）；`cargo fmt --all -- --check` 通过。
