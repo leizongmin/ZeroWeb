@@ -624,6 +624,18 @@ impl BrowserApp {
             }
         }
 
+        // 标签拖拽（垂直侧栏）：左键按住时移动超过阈值即激活拖拽，实时更新 current_y。
+        if let Some(drag) = self.tab_drag.as_mut() {
+            drag.current_y = y as f32;
+            // 阈值 4 物理像素，避免普通点击被误判为拖拽。
+            if !drag.active && (drag.current_y - drag.press_y).abs() > 4.0 {
+                drag.active = true;
+            }
+            if drag.active {
+                self.needs_redraw = true;
+            }
+        }
+
         // 自动补全悬停
         if self.address_bar_focused && !self.autocomplete.suggestions.is_empty() {
             let hovered = self.autocomplete_hit_test(x, y);
@@ -752,6 +764,23 @@ impl BrowserApp {
         x_f >= bar_x && x_f <= bar_x + bar_w && y_f >= bar_y && y_f <= bar_y + bar_h
     }
 
+    /// 标签拖拽释放：按鼠标 y 计算目标 index 并调用 move_tab 重排序。
+    fn finish_tab_drag(&mut self, drag: &TabDragState) {
+        // 用当前 tab_layout（稳定槽位，tab_layout 序 = shell 标签序）计算目标 index。
+        // 鼠标 y 落在哪个行中点之前，就插入到那个行的位置。
+        let mut target_index: Option<usize> = None;
+        for (i, &(_id, ry, rh)) in self.tab_layout.iter().enumerate() {
+            let mid = ry + rh * 0.5;
+            if drag.current_y < mid {
+                target_index = Some(i);
+                break;
+            }
+        }
+        let target_index = target_index.unwrap_or(self.tab_layout.len().saturating_sub(1));
+        self.shell.move_tab(drag.tab_id, target_index);
+        self.needs_redraw = true;
+    }
+
     /// 侧栏行悬停 tooltip 候选更新：仅侧栏区、无菜单时计入；悬停目标变化即重置
     /// 延迟计时，移出即隐藏（Chrome tooltip 同语义）。候选条件与旧压缩标签一致：
     /// 标题在行内被截断时才显示完整标题 + URL。
@@ -759,7 +788,7 @@ impl BrowserApp {
         let s = self.scale_factor;
         let x_f = x as f32;
         let y_f = y as f32;
-        let candidate = if !self.context_menu.visible && x_f < self.sidebar_width_for(s) {
+        let candidate = if self.tab_drag.is_none() && !self.context_menu.visible && x_f < self.sidebar_width_for(s) {
             self.tab_layout
                 .iter()
                 .find_map(|&(id, ry, rh)| (y_f >= ry && y_f < ry + rh).then_some(id))
@@ -827,6 +856,7 @@ impl BrowserApp {
                     self.scrollbar_drag = None;
                     self.content_pointer_drag = None;
                     self.tab_bar_drag_press = None;
+                    self.tab_drag = None;
                     self.address_bar_drag = false;
                     self.page_selection_drag = false;
                     return;
@@ -842,6 +872,14 @@ impl BrowserApp {
                 });
                 self.tab_bar_drag_press = None;
                 self.address_bar_drag = false;
+                // 标签拖拽释放：若已激活，按鼠标 y 计算目标 index 重排序。
+                if let Some(drag) = self.tab_drag.take() {
+                    if drag.active {
+                        self.finish_tab_drag(&drag);
+                        self.page_selection_drag = false;
+                        return;
+                    }
+                }
                 if was_scrollbar_drag || was_scroll_drag {
                     self.page_selection_drag = false;
                     return;
@@ -1041,11 +1079,28 @@ impl BrowserApp {
                 if is_double_click {
                     self.last_tab_click_time = None;
                     self.last_tab_click_id = None;
+                    self.tab_drag = None;
                     self.close_tab_by_id(id);
                     return;
                 }
                 self.last_tab_click_time = Some(now);
                 self.last_tab_click_id = Some(id);
+                // 记录标签拖拽候选：active=false，待鼠标移动超过阈值才激活。
+                // 释放前若未激活则按普通点击处理。拖标签行不触发窗口拖拽
+                //（tab_bar_drag_press 仅空白处按下才置位）。
+                // FIXME(ui-redesign 蓝图 v1)：收缩态（图标轨）不启用拖拽，后续支持。
+                if !self.sidebar_collapsed
+                    && let Some(&(_, row_y, row_h)) = self.tab_layout.iter().find(|&(tid, _, _)| *tid == id)
+                {
+                    self.tab_drag = Some(TabDragState {
+                        tab_id: id,
+                        press_y: y_f,
+                        row_origin_y: row_y,
+                        row_h,
+                        current_y: y_f,
+                        active: false,
+                    });
+                }
                 if Some(id) != self.shell.active_tab_id() {
                     self.shell.switch_tab(id);
                     self.shell.set_tab_needs_attention(id, false);

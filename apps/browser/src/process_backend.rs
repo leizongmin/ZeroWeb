@@ -190,6 +190,10 @@ pub struct ProcessTabBackend {
     viewport: (u32, u32),
     device_scale_factor: f32,
     javascript_enabled: bool,
+    /// 当前颜色方案（TabManager::new 透传保存；renderer 创建/认领后立即下发——
+    /// SetColorScheme 变更广播有 dedup，启动时已生效的 scheme 不会重发，新
+    /// renderer 初始恒 Light，暗色系统下不补发会让 loadHtml 页面亮色渲染）。
+    color_scheme: PrefersColorSchemeValue,
     storage: Arc<Mutex<StorageManager>>,
     private_storage: Arc<Mutex<StorageManager>>,
     private_tabs: HashSet<TabId>,
@@ -301,26 +305,33 @@ impl ProcessTabBackend {
     }
 
     /// 创建多进程后端。缺失的 renderer binary 会在创建 tab 时作为启动错误报告。
-    pub fn try_new() -> Self {
+    pub fn try_new(color_scheme: PrefersColorSchemeValue) -> Self {
         let renderer_bin = resolve_renderer_binary().unwrap_or_else(|| PathBuf::from(renderer_binary_filename()));
         tracing::info!("Multi-process renderer binary: {}", renderer_bin.display());
-        Self::with_renderer_bin(renderer_bin)
+        Self::with_renderer_bin_and_service_worker_owner(renderer_bin, color_scheme, browser_service_worker_owner())
     }
 
     fn with_renderer_bin(renderer_bin: PathBuf) -> Self {
-        Self::with_renderer_bin_and_service_worker_owner(renderer_bin, browser_service_worker_owner())
+        // 测试构造（unused-renderer 桩）：颜色方案缺省 Light，测试可直接覆写。
+        Self::with_renderer_bin_and_service_worker_owner(
+            renderer_bin,
+            PrefersColorSchemeValue::Light,
+            browser_service_worker_owner(),
+        )
     }
 
     #[cfg(test)]
     fn with_renderer_bin_and_service_worker_persistence(renderer_bin: PathBuf, path: PathBuf) -> Self {
         Self::with_renderer_bin_and_service_worker_owner(
             renderer_bin,
+            PrefersColorSchemeValue::Light,
             BrowserServiceWorkerOwner::with_persistence(path),
         )
     }
 
     fn with_renderer_bin_and_service_worker_owner(
         renderer_bin: PathBuf,
+        color_scheme: PrefersColorSchemeValue,
         service_worker_owner: BrowserServiceWorkerOwner,
     ) -> Self {
         let storage = browser_storage_manager();
@@ -336,6 +347,7 @@ impl ProcessTabBackend {
             viewport: (800, 600),
             device_scale_factor: 1.0,
             javascript_enabled: true,
+            color_scheme,
             storage,
             private_storage: Arc::new(Mutex::new(StorageManager::new())),
             private_tabs: HashSet::new(),
@@ -1811,6 +1823,15 @@ impl ProcessTabBackend {
             }),
         );
         self.send_to_renderer(tab_id, IpcMessageKind::SetJavascriptEnabled(self.javascript_enabled));
+        // renderer 创建/认领后立即同步当前颜色方案（SetColorScheme 变更广播带
+        // dedup，启动时 env 已生效则不会重发；renderer 初始恒 Light，暗色系统下
+        // 不补发会让 loadHtml 页面以亮色渲染）。
+        self.send_to_renderer(
+            tab_id,
+            IpcMessageKind::SetColorScheme(SetColorSchemeParams {
+                scheme: Self::ipc_color_scheme(self.color_scheme),
+            }),
+        );
     }
 
     /// T12 预热触发入口（每次主循环 poll tick 由 app 经 TabManager 转发一次）。
@@ -2113,16 +2134,22 @@ impl ProcessTabBackend {
 
     /// 广播颜色方案到所有 live 渲染进程。
     pub fn set_color_scheme(&mut self, scheme: PrefersColorSchemeValue) {
-        let ipc_scheme = match scheme {
-            PrefersColorSchemeValue::Light => IpcColorScheme::Light,
-            PrefersColorSchemeValue::Dark => IpcColorScheme::Dark,
-        };
+        self.color_scheme = scheme;
+        let ipc_scheme = Self::ipc_color_scheme(scheme);
         let tabs: Vec<TabId> = self.tab_to_renderer.keys().copied().collect();
         for tab_id in tabs {
             self.send_to_renderer(
                 tab_id,
                 IpcMessageKind::SetColorScheme(SetColorSchemeParams { scheme: ipc_scheme }),
             );
+        }
+    }
+
+    /// 应用颜色方案 → IPC 枚举换算。
+    fn ipc_color_scheme(scheme: PrefersColorSchemeValue) -> IpcColorScheme {
+        match scheme {
+            PrefersColorSchemeValue::Light => IpcColorScheme::Light,
+            PrefersColorSchemeValue::Dark => IpcColorScheme::Dark,
         }
     }
 
@@ -3218,6 +3245,35 @@ mod compositor_fallback_tests {
         backend.remove_renderer(tab_id);
 
         assert!(!backend.tab_to_renderer.contains_key(&tab_id));
+    }
+
+    /// renderer 创建/认领尾段应向该 renderer 下发当前颜色方案：SetColorScheme
+    /// 仅在变更时广播（TabManager dedup），启动时已生效的 scheme 不会重发——
+    /// 不在 attach 后补发则新 renderer 初始恒 Light，暗色系统下 loadHtml 页面
+    /// 亮色渲染。经 `TEST_RENDERER_OUTBOUND` 捕获出站 IPC。
+    #[test]
+    #[serial_test::serial]
+    fn attach_tab_renderer_tail_sends_current_color_scheme() {
+        use zero_engine::PrefersColorSchemeValue;
+        use zero_protocol::message::IpcColorScheme;
+
+        let _multiprocess_guard = lock_multiprocess_tests();
+        let _ = take_test_renderer_outbound(); // 清前序测试残留
+        let mut backend = ProcessTabBackend::with_renderer_bin(PathBuf::from("unused-renderer"));
+        backend.color_scheme = PrefersColorSchemeValue::Dark;
+        let tab_id = TabId(91);
+        backend.tab_to_renderer.insert(tab_id, 92);
+
+        backend.attach_tab_renderer_tail(tab_id, (800, 600));
+
+        let outbound = take_test_renderer_outbound();
+        assert!(
+            outbound.iter().any(|k| matches!(
+                k,
+                IpcMessageKind::SetColorScheme(p) if matches!(p.scheme, IpcColorScheme::Dark)
+            )),
+            "renderer attach 尾段应下发 SetColorScheme(Dark)，实得出站: {outbound:?}"
+        );
     }
 
     /// R3293（S0）/ R3298（S1）：`send_user_scroll` 向渲染进程发 `ScrollEvent` IPC（激活既有 R3253

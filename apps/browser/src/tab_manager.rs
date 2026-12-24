@@ -130,7 +130,7 @@ impl TabManager {
             process_backend: if cfg!(test) {
                 None
             } else {
-                Some(ProcessTabBackend::try_new())
+                Some(ProcessTabBackend::try_new(color_scheme))
             },
             viewport,
             device_scale_factor: 1.0,
@@ -177,7 +177,7 @@ impl TabManager {
     /// 二进制不可用时回退 worker——`try_new` 返 None）。
     #[cfg(test)]
     pub fn enable_multiprocess_for_test(&mut self) {
-        self.process_backend = Some(ProcessTabBackend::try_new());
+        self.process_backend = Some(ProcessTabBackend::try_new(self.color_scheme));
     }
 
     /// 显式终止所有渲染子进程。

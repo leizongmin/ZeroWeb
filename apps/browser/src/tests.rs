@@ -7665,18 +7665,26 @@ fn address_pill_paints_on_standard_width() {
 /// 侧栏收缩图标轨契约：
 /// - toggle 后 `sidebar_width_for` 返回 48px 轨宽，行布局仍写入 `tab_layout`
 ///   （图标行可切换/中键关闭/右键菜单），active 行滚入视口约束保持；
+/// - toggle 后 `shell.settings().sidebar_collapsed` 同步翻转（测试构建只翻转
+///   内存设置不落盘，见 toggle_sidebar 注释；字段持久化由 browser-shell 测试覆盖）；
 /// - 收缩态 tooltip 候选恒为真（无标题，hover 即提示页面）；
-/// - 再 toggle 恢复展开宽度（220px）。
+/// - 再 toggle 恢复展开宽度（220px），设置同步还原。
 #[test]
 fn sidebar_collapse_switches_to_icon_rail_and_back() {
     let mut app = BrowserApp::new(RenderMode::Cpu);
     app.physical_size = (1024, 768);
     app.scale_factor = 1.0;
     app.new_tab(None);
+    // 测试共享真实 profile 的 settings.json：先归零收缩态（真实档案/前次运行可能
+    // 遗留 collapsed=true），与 show_bookmarks_bar 用例的「先隔离再恢复」同款。
+    // 经 settings_mut 只改内存，不落盘（toggle_sidebar 测试构建同样不落盘）。
+    app.shell.settings_mut().sidebar_collapsed = false;
+    app.sidebar_collapsed = false;
     assert_eq!(app.sidebar_width_for(1.0), layout::SIDEBAR_WIDTH);
 
     app.toggle_sidebar();
     assert_eq!(app.sidebar_width_for(1.0), layout::SIDEBAR_RAIL_WIDTH);
+    assert!(app.shell.settings().sidebar_collapsed, "toggle 后设置应已翻转");
     let _ = app.build_scene_for_test(1024, 768);
     let active = app.shell.active_tab_id().unwrap();
     let (row_y, row_h) = app.tab_layout_rect_for_test(active).expect("collapsed row layout");
@@ -7688,24 +7696,134 @@ fn sidebar_collapse_switches_to_icon_rail_and_back() {
 
     app.toggle_sidebar();
     assert_eq!(app.sidebar_width_for(1.0), layout::SIDEBAR_WIDTH);
+    assert!(!app.shell.settings().sidebar_collapsed, "展开后设置应还原");
 }
 
-/// 顶栏第 0 位导航按钮 = 侧栏切换：点击后翻转收缩态（命中区与渲染同源）。
+/// 顶栏第 0 位导航按钮 = 侧栏切换：点击后翻转收缩态（命中区与渲染同源），
+/// `shell.settings().sidebar_collapsed` 同步翻转。
 #[test]
 fn nav_first_button_toggles_sidebar() {
     let mut app = BrowserApp::new(RenderMode::Cpu);
     app.physical_size = (1024, 768);
     app.scale_factor = 1.0;
     app.new_tab(None);
+    // 共享 profile：先归零收缩态（真实档案可能遗留 collapsed=true）；只改内存不落盘。
+    app.shell.settings_mut().sidebar_collapsed = false;
+    app.sidebar_collapsed = false;
     assert!(!app.sidebar_collapsed);
 
     let cx = |app: &BrowserApp| f64::from(app.nav_buttons_origin_x() + 18.0);
     app.handle_mouse_click(cx(&app), 22.0, true, "Left");
     app.handle_mouse_click(cx(&app), 22.0, false, "Left");
     assert!(app.sidebar_collapsed, "点击第 0 位导航按钮应收缩侧栏");
+    assert!(app.shell.settings().sidebar_collapsed, "收缩态应同步到设置");
 
     // 收缩后导航原点随 48px 轨宽左移，坐标需按新几何重取。
     app.handle_mouse_click(cx(&app), 22.0, true, "Left");
     app.handle_mouse_click(cx(&app), 22.0, false, "Left");
     assert!(!app.sidebar_collapsed, "再次点击应展开侧栏");
+    assert!(!app.shell.settings().sidebar_collapsed, "展开态应还原设置");
+}
+
+/// 侧栏纵向拖拽重排（旧横向机制 y 轴化）契约：
+/// - 按下行 + 移动超 4px 阈值激活拖拽（不足阈值仍是普通点击）；
+/// - 拖拽中让位目标与释放落位一致：跨过兄弟中点 → 兄弟向空槽位移 ±row_h，
+///   拖拽行自身跟随鼠标（不占让位位移）；
+/// - 释放按 y 对稳定槽位中点求目标 index，调 shell.move_tab 重排序，
+///   拖拽态清除；
+/// - 让位动画位移应用到行绘制（paint offset 朝目标方向）。
+#[test]
+fn sidebar_tab_drag_yields_and_drops_as_indicated() {
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.physical_size = (1024, 768);
+    app.scale_factor = 1.0;
+    // BrowserApp::new 自带 1 枚初始标签，再新建 2 枚共 3 行（无 pinned，tab_layout 序 = 标签序）。
+    app.new_tab(Some("https://zw-drag.test/second.html"));
+    app.new_tab(Some("https://zw-drag.test/third.html"));
+    // 共享 profile：拖拽只在展开态生效，先归零收缩态（真实档案可能遗留）；
+    // 经 settings_mut 只改内存，不落盘。
+    app.shell.settings_mut().sidebar_collapsed = false;
+    app.sidebar_collapsed = false;
+    let _ = app.build_scene_for_test(1024, 768);
+    let ids = app.tab_layout_ids_for_test();
+    assert_eq!(ids.len(), 3, "前置：3 枚标签行（无 pinned，tab_layout 序 = 标签序）");
+    let row_h = app.tab_layout_rect_for_test(ids[0]).unwrap().1;
+    let cx = f64::from(app.sidebar_width_for(1.0) * 0.5);
+
+    // 按下第 0 行中心：移动 2px 未过阈值，不激活拖拽。
+    let (ry0, rh0) = app.tab_layout_rect_for_test(ids[0]).unwrap();
+    let press_y = f64::from(ry0 + rh0 * 0.5);
+    app.handle_mouse_move(cx, press_y);
+    app.handle_mouse_click(cx, press_y, true, "Left");
+    app.handle_mouse_move(cx, press_y + 2.0);
+    assert!(!app.tab_drag_active_for_test(), "移动 2px 未过 4px 阈值不激活拖拽");
+
+    // 移到第 2 行槽位后半段：越阈值激活；目标 index = 2，
+    // ids[1]/ids[2] 让位目标 = -row_h（上移一格），拖拽行自身无让位位移。
+    let (ry2, _) = app.tab_layout_rect_for_test(ids[2]).unwrap();
+    let drop_y = f64::from(ry2 + row_h * 0.75);
+    app.handle_mouse_move(cx, drop_y);
+    assert!(app.tab_drag_active_for_test(), "移动超阈值应激活拖拽");
+    let targets = app.tab_drag_yield_targets_for_test();
+    assert_eq!(targets.get(&ids[1]), Some(&-row_h), "被跨过的 ids[1] 应上移一格");
+    assert_eq!(targets.get(&ids[2]), Some(&-row_h), "被跨过的 ids[2] 应上移一格");
+    assert!(!targets.contains_key(&ids[0]), "拖拽行自身不占让位位移");
+
+    // 渲染一帧：让位动画位移应用到行绘制（朝目标方向，指数平滑起步）。
+    let _ = app.build_scene_for_test(1024, 768);
+    let off1 = app
+        .tab_drag_paint_offsets_for_test()
+        .get(&ids[1])
+        .copied()
+        .unwrap_or(0.0);
+    assert!(
+        off1 < 0.0,
+        "ids[1] 绘制位移应朝上（负 y），实得 {off1}；active={} layout={:?}",
+        app.tab_drag_active_for_test(),
+        app.tab_layout_ids_for_test()
+    );
+
+    // 释放：落位与拖拽中指示一致——ids[0] 移到 index 2，拖拽态清除。
+    app.handle_mouse_click(cx, drop_y, false, "Left");
+    assert!(!app.tab_drag_active_for_test(), "释放后拖拽态应清除");
+    let _ = app.build_scene_for_test(1024, 768);
+    assert_eq!(
+        app.tab_layout_ids_for_test(),
+        vec![ids[1], ids[2], ids[0]],
+        "释放后标签序应与让位指示一致"
+    );
+}
+
+/// 收缩态（图标轨）不启用纵向拖拽（FIXME: 后续支持收缩态行拖拽）：
+/// 按下行移动超阈值不进入拖拽，行点击切换行为不受影响。
+#[test]
+fn sidebar_collapsed_does_not_arm_row_drag() {
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.physical_size = (1024, 768);
+    app.scale_factor = 1.0;
+    // BrowserApp::new 自带 1 枚初始标签，再新建 1 枚共 2 行。
+    app.new_tab(Some("https://zw-drag.test/second.html"));
+    // 共享 profile：先归零收缩态再进入收缩用例，收尾恢复展开态；全程只改内存
+    // 不落盘（不向共享 profile 遗留收缩态）。
+    app.shell.settings_mut().sidebar_collapsed = false;
+    app.sidebar_collapsed = false;
+    app.toggle_sidebar();
+    let _ = app.build_scene_for_test(1024, 768);
+    assert!(app.sidebar_collapsed, "前置：侧栏已收缩");
+
+    let ids = app.tab_layout_ids_for_test();
+    let (ry0, rh0) = app.tab_layout_rect_for_test(ids[0]).unwrap();
+    let cx = f64::from(app.sidebar_width_for(1.0) * 0.5);
+    app.handle_mouse_move(cx, f64::from(ry0 + rh0 * 0.5));
+    app.handle_mouse_click(cx, f64::from(ry0 + rh0 * 0.5), true, "Left");
+    app.handle_mouse_move(cx, f64::from(ry0 + rh0 * 0.5 + 16.0));
+    assert!(!app.tab_drag_active_for_test(), "收缩态不应激活行拖拽");
+
+    // 释放回落普通点击路径：切换/保持活动标签，无重排。
+    app.handle_mouse_click(cx, f64::from(ry0 + rh0 * 0.5 + 16.0), false, "Left");
+    assert_eq!(app.tab_layout_ids_for_test().len(), 2, "释放不触发重排（标签数不变）");
+
+    // 收尾恢复展开态（持久化设置不遗留 collapsed=true 污染共享 profile）。
+    app.toggle_sidebar();
+    assert!(!app.sidebar_collapsed && !app.shell.settings().sidebar_collapsed);
 }

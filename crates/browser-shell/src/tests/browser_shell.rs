@@ -761,6 +761,14 @@ fn test_browser_shell_apply_settings() {
     assert!(shell.settings().show_bookmarks_bar);
     shell.apply_settings(|settings| settings.show_bookmarks_bar = false);
     assert!(!shell.settings().show_bookmarks_bar);
+    // 侧栏收缩态切换经 apply_settings 持久化（toggle_sidebar 同路径）。
+    assert!(!shell.settings().sidebar_collapsed);
+    shell.apply_settings(|settings| settings.sidebar_collapsed = true);
+    assert!(shell.settings().sidebar_collapsed);
+    // 收尾还原（共享真实 profile settings.json：遗留 collapsed=true 会让同机
+    // 后续构造 BrowserApp 的用例读到 48px 轨宽，几何断言漂移）。
+    shell.apply_settings(|settings| settings.sidebar_collapsed = false);
+    assert!(!shell.settings().sidebar_collapsed);
 }
 
 #[test]
