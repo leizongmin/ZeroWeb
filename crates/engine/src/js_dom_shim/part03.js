@@ -5965,6 +5965,37 @@
       });
       _imSrc = undefined;
     }
+    // 刀uir-imgro（wptfyi-network img-src-redirect-upgrade-reporting 簇）：img
+    // report-only 初检臂——RO meta 政策（fsredirect 同款扫描，enforce/RO 两列表
+    // 分离）对请求 URL 同构判定但不阻止装载：violation 由宿主 packed 回调携出、
+    // `_zwFrameSrcDispatchViolation` disposition='report' 派发（CSP3 §report-
+    // violation）。重定向 hop 臂在 fetch wrapper 逐跳循环（pre-upgrade URL 判定，
+    // part01 刀uir-imgro 注）；本臂覆盖初检面（upgrade-insecure-requests-reporting
+    // 「Upgraded image is reported」http 初始 URL 判据）。enforce 阻断臂前置
+    //（_imSrc 已清＝不重复上报，与帧检查臂「RO 在 enforce 判通过后照跑」同形）。
+    //   https://www.w3.org/TR/CSP3/#report-only
+    if (_imSrc && typeof _zwFrameSrcScanPolicies === 'function'
+        && typeof globalThis.__zwCspImgCheckReportOnly === 'function') {
+      var _imRos = _zwFrameSrcScanPolicies()[1] || '';
+      if (_imRos) {
+        // 幂等印（元素＋URL 键）——update-the-image-data 的 detached 延步 run 与
+        // settle 后重入 run 双过检查点（探针 zzprobe-uir1 双派实锤）；violation
+        // 语义＝每请求一报（spec report-violation），同一请求的重入 run 不重复
+        // 上报（async_test done() 二次调用面——img-src-redirect-upgrade-reporting
+        // 页 waitForViolation resolve 后再收事件会二次 done 翻红）。换源重启
+        //（新 URL 新键）照常重报。
+        var _imRoKey = _imKey + '\u001f' + _imSrc;
+        globalThis._zwImgRoSent5277 = globalThis._zwImgRoSent5277 || {};
+        if (!globalThis._zwImgRoSent5277[_imRoKey]) {
+          globalThis._zwImgRoSent5277[_imRoKey] = true;
+          var _imRoChk = '0';
+          try { _imRoChk = String(globalThis.__zwCspImgCheckReportOnly(_imSrc, _imRos, _imCspPos) || ''); } catch (_eImRo0) { _imRoChk = '0'; }
+          if (_imRoChk.indexOf('1') === 0) {
+            _zwFrameSrcDispatchViolation(_imRoChk.split('\u001f'), 'report');
+          }
+        }
+      }
+    }
     var _imFail = function () {
       _zwImgDispatch('error');
     };

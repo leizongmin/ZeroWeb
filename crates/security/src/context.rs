@@ -284,6 +284,38 @@ impl SecurityContext {
         None
     }
 
+    /// img-src report-only 判定（刀uir-imgro，wptfyi-network
+    /// img-src-redirect-upgrade-reporting 簇——sidecar
+    /// `Content-Security-Policy-Report-Only` 经 meta 转注入（runner 载荷通道），
+    /// RO 政策对 img 请求 URL 做**与 enforce 同构的判定**但不阻止装载——返回
+    /// 首个违规政策的 violation 供 shim 以 disposition='report' 派发
+    ///（CSP3 §report-violation：RO 政策违规只上报不执法）。RO 列表独立判——
+    /// 不与 enforce 快照混并（同 [`Self::check_frame_report_only_with_meta_policies`]
+    /// 口径）。重定向 hop 臂携原始 request URL 作 blockedURI 上报（语义收口在
+    /// 宿主回调第 4 参 report override，shim 逐跳传入）。
+    /// https://www.w3.org/TR/CSP3/#report-only
+    pub fn check_image_report_only_with_meta_policies(
+        &self,
+        resolved_url: &str,
+        ro_policies: &[String],
+    ) -> Option<CspViolation> {
+        let origin = self.page_origin.as_ref();
+        for raw in ro_policies {
+            if raw.is_empty() {
+                continue;
+            }
+            let policy = ContentSecurityPolicy::parse(raw);
+            if !policy.is_image_allowed(resolved_url, origin) {
+                return Some(CspViolation {
+                    effective_directive: policy.effective_image_directive().to_string(),
+                    blocked_uri: resolved_url.to_string(),
+                    original_policy: raw.clone(),
+                });
+            }
+        }
+        None
+    }
+
     /// base-uri 检查点（刀baseuri）——`<base href>` 文档基 URL 车道。
     ///
     /// 多政策并集语义同 [`Self::check_image`]。`base-uri` 不回退 default-src

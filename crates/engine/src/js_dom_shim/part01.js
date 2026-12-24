@@ -9004,6 +9004,24 @@
       // 落 error，iframe 保持 null，浏览器路径 iframe defer）。dummy 本地文件即时，
       // 消除 async fetch 与 window load 的竞态（用例 load 后 getWin 读 documentElement）。
       var _r115Url = _zwResolveIframeSrc(_r115Src);
+      // 刀uir-frame（wptfyi-network upgrade-insecure-requests-reporting 簇）：UIR
+      // 政策页帧导航升级臂——spec 逐请求升级（#upgrade-request，secure 页锚同
+      // connect 车道刀uir 形）；scheme 前缀互换端口保留（downgrade 语料 origin 形
+      // `http://[host]:[https-port]` 升级回 https 即装载）。升级在 fscheck/RO
+      // 检查之后（CSP 判定面＝pre-upgrade 原始 URL——RO 上报与 enforce 判定的
+      // blockedURI 语义，upgrade-insecure-requests-reporting 语料「升级仍上报」
+      // 判据面），`entry.url`/后续 finish 管线随升级形定格＝帧 location 为升级后
+      // URL（navigated-iframe 语料 `e.data.location == upgraded` 断言面）。
+      // FIXME: 帧重定向逐跳升级（fetch spec HTTP-redirect fetch 每网络事务）——
+      // 本语料面无帧 redirect，`_zwFollowIframeRedirects` 内逐跳臂待勘。
+      //   https://w3c.github.io/webappsec-upgrade-insecure-requests/#upgrade-request
+      if (_zwUirPagePolicy() && String(_r115Url).indexOf('http://') === 0) {
+        var _zwFrameUirPage = '';
+        try { _zwFrameUirPage = String(globalThis.location.href || ''); } catch (_eUirFp) {}
+        if (_zwFrameUirPage.indexOf('https://') === 0 || _zwFrameUirPage.indexOf('wss://') === 0) {
+          _r115Url = 'https://' + String(_r115Url).slice('http://'.length);
+        }
+      }
       try {
         var _r115PendingId = 'r115iframe:' + frameKey + ':' + (++_zwIframeFetchSeq);
         _zwObserveIframeWindowClient(_r115Entry, frameKey, _r115Url);
@@ -13083,6 +13101,29 @@
             }
             var nextUrl = hopUrl;
             try { nextUrl = new URL(loc, hopUrl).href; } catch (_eHopLoc) {}
+            // 刀uir-imgro（wptfyi-network img-src-redirect-upgrade-reporting 簇）：
+            // img 车道重定向 hop RO 检查——pre-upgrade nextUrl 判定（升级臂在后，
+            // RO 上报面见升级前 http 形＝语料「升级仍上报」判据）；violation
+            // blockedURI 取原始 request URL（`url`＝wrapper 头部 resolved input，
+            // CSP3 create-violation-for-global 的 request 槽——img-src-redirect-
+            // upgrade-reporting 断言原始 redirect.py 全形，Chromium 同口径）。
+            // RO 只上报不阻止：派发后装载继续（升级臂→终跳照常）。政策面扫描
+            // 同 fsredirect 形（_zwFrameSrcScanPolicies RO 列表，\u001e join 宿主
+            // 逐条 parse）。仅 img 车道（no-cors/混合门双旗，picture/媒体车道
+            // 不吃 img-src 面）；connect 车道零触碰。
+            //   https://www.w3.org/TR/CSP3/#report-only
+            if ((_zwImgChannel || _zwImgMixedLane) && !_zwPicMixedLane && !_zwMediaMixedLane
+                && typeof _zwFrameSrcScanPolicies === 'function'
+                && typeof globalThis.__zwCspImgCheckReportOnly === 'function') {
+              var _zwHopRos = _zwFrameSrcScanPolicies()[1] || '';
+              if (_zwHopRos) {
+                var _zwHopRoChk = '0';
+                try { _zwHopRoChk = String(globalThis.__zwCspImgCheckReportOnly(nextUrl, _zwHopRos, '', url) || ''); } catch (_eHopRo) { _zwHopRoChk = '0'; }
+                if (_zwHopRoChk.indexOf('1') === 0) {
+                  _zwFrameSrcDispatchViolation(_zwHopRoChk.split('\u001f'), 'report');
+                }
+              }
+            }
             // 刀mixed-2（wptfyi-network DC-2）：img/媒体 autoupgrade 车道重定向跳
             // 升级——真实浏览器逐网络事务升级含重定向跳（mixed gen swap-scheme
             // upgraded 臂：初始 http 升级 https 后 301 swap Location 回 http，

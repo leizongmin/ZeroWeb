@@ -5273,6 +5273,64 @@ impl WebView {
                 }
             }),
         );
+        // 刀uir-imgro（wptfyi-network img-src-redirect-upgrade-reporting 簇）：img
+        // report-only 检查点（`__zwCspImgCheckReportOnly` 原生回调：RO meta 政策对
+        // img 请求 URL 同构判定但不阻止装载——violation 由 shim 以
+        // disposition='report' 派发，同 `__zwCspFrameSrcCheckReportOnly` 契约形）。
+        // 契约 '1\u{1f}dir\u{1f}policy\u{1f}blockedURI' / '0'，第二参＝RO meta 串
+        //（\u001e join），第 3 参＝位置包（file\u001fL\u001fC，初检臂捕窗），第 4 参
+        //＝report override——重定向 hop 臂以**升级前** hop URL 判定（UIR 升级臂在
+        // fetch wrapper hop 循环后置）、violation blockedURI 取原始 request URL
+        //（CSP3 create-violation-for-global 的 request 槽；语料
+        // img-src-redirect-upgrade-reporting 断言原始 redirect.py 全形，Chromium
+        // 同口径）。缺省＝raw 保留臂语义（同 `__zwCspImgCheck` 刀rpvpos 注）。
+        // https://www.w3.org/TR/CSP3/#report-only
+        let img_ro_csp_ctx = self.config.csp_enforcement.then(|| self.security_context.clone());
+        let img_ro_page_url = std::sync::Arc::clone(&self.page_url_wire);
+        sandbox.register_callback(
+            "__zwCspImgCheckReportOnly",
+            Box::new(move |args: &[String]| -> String {
+                let Some(ctx) = img_ro_csp_ctx.as_ref() else {
+                    return "0".to_string();
+                };
+                let src = args.first().cloned().unwrap_or_default();
+                if src.is_empty() {
+                    return "0".to_string();
+                }
+                let ro_policies: Vec<String> = args
+                    .get(1)
+                    .map(|packed| {
+                        packed
+                            .split('\u{1e}')
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let page = img_ro_page_url.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let abs = zero_engine::resolve_document_url(&page, &src);
+                match ctx.check_image_report_only_with_meta_policies(&abs, &ro_policies) {
+                    Some(violation) => {
+                        let report_override = args.get(3).filter(|s| !s.is_empty()).cloned();
+                        let blocked_for_event = match report_override {
+                            Some(report) => report,
+                            None => {
+                                if src.contains("://") {
+                                    src.clone()
+                                } else {
+                                    violation.blocked_uri.clone()
+                                }
+                            }
+                        };
+                        format!(
+                            "1\u{1f}{}\u{1f}{}\u{1f}{}",
+                            violation.effective_directive, violation.original_policy, blocked_for_event
+                        )
+                    }
+                    None => "0".to_string(),
+                }
+            }),
+        );
         // 刀rpcsp-media：media-src 检查点快照（`__zwCspMediaCheck` 原生回调：resolve
         // abs → check_media → 阻止返 '1\u{1f}dir\u{1f}policy\u{1f}blockedURI'，放行
         // '0'——shim 媒体装载车道即时派 violation + error settle，runner 静态车道同查

@@ -4320,7 +4320,14 @@ fn inject_csp_sidecar_meta_gen_http_rp(root: &Path, page_relative: &str, source:
         || page_relative == "content-security-policy/frame-src/frame-src-same-document.sub.html"
         || page_relative == "content-security-policy/frame-src/frame-src-same-document-meta.sub.html"
         || page_relative == "content-security-policy/frame-src/frame-src-redirect.html"
-        || page_relative == "content-security-policy/frame-src/frame-src-sandboxed-allowed.html")
+        || page_relative == "content-security-policy/frame-src/frame-src-sandboxed-allowed.html"
+        // 刀uir-imgro（wptfyi-network img-src-redirect-upgrade-reporting 簇）：RO+UIR
+        // 两页 sidecar 开闸——RO img/frame 检查通道（`__zwCspImgCheckReportOnly`
+        // 初检臂＋fetch wrapper hop 臂＋fsredirect 帧首跳 RO 臂）与帧 UIR 升级臂
+        //（part01 刀uir-frame）齐备后政策头可达（两页 .html.headers 携
+        // CSP-Report-Only＋upgrade-insecure-requests 双头）。
+        || page_relative == "content-security-policy/securitypolicyviolation/img-src-redirect-upgrade-reporting.https.html"
+        || page_relative == "content-security-policy/securitypolicyviolation/upgrade-insecure-requests-reporting.https.html")
     {
         return source.to_string();
     }
