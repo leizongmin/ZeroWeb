@@ -18743,6 +18743,15 @@
     Object.defineProperty(el, 'accessKey', { configurable: true, get: function () { return el._zwCanvasGlob('accesskey'); }, set: function (v) { el._zwCanvasGlobSet('accesskey', v); } });
     Object.defineProperty(el, 'autofocus', { configurable: true, get: function () { return el.hasAttribute('autofocus'); }, set: function (v) { if (v) el.setAttribute('autofocus', ''); else el.removeAttribute('autofocus'); } });
     Object.defineProperty(el, 'hidden', { configurable: true, get: function () { return el.hasAttribute('hidden'); }, set: function (v) { if (v) el.setAttribute('hidden', ''); else el.removeAttribute('hidden'); } });
+    // 刀k540（wptfyi-html）：inert 布尔反射补臂——全局反射面（R5009 片 e）建面时
+    // reflection.js 尚未测 inert（k526 刷入 `reflects("boolean","inert",…)` 行后 36F
+    // 显形）：createElement('canvas') 走本 standalone 工厂（part06 分岔早 return）无
+    // proxy trap，缺 own 访问器时 IDL 读落穿 part17 stub 层恒返类型缺省（探针实证：
+    // part17 stub 层对 CANVAS 的 inert 读 hasAttr=true 仍付缺省 false，setAttribute
+    // 后 IDL get 仍 false）。语义同 autofocus/hidden：getter 按内容属性 presence，setter
+    // ToBoolean——true setAttribute('inert','') / false removeAttribute。
+    // https://html.spec.whatwg.org/multipage/interaction.html#the-inert-attribute
+    Object.defineProperty(el, 'inert', { configurable: true, get: function () { return el.hasAttribute('inert'); }, set: function (v) { if (v) el.setAttribute('inert', ''); else el.removeAttribute('inert'); } });
     Object.defineProperty(el, 'tabIndex', {
       configurable: true,
       get: function () {
