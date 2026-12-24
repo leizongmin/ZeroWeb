@@ -6840,6 +6840,11 @@
   }
   function _zwFinishIframeEntry(entry, frameKey, url, wire) {
     if (!entry || entry.state === 'done' || entry.state === 'error') return;
+    // 刀xo-auxstub（wptfyi-network auxiliary-blank-document 簇）：companion
+    // stop() 中止在途装载（part01b stop 置印）——entry.doc 不覆盖（k283
+    // companion doc getter 恒回落初始 stub doc＝transient about:blank 面）、
+    // settle 回调不跑（中止导航无 load）。
+    if (entry.stopped === true) return;
     try {
       if (!wire || String(wire).indexOf('__zw_fetch_error:') === 0) {
         entry.state = 'error';

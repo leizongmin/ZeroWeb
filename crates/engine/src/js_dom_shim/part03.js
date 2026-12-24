@@ -45361,6 +45361,15 @@ return e;
         // 帧页 `document.body.appendChild` 走本合成体视图（非 part05 工厂方法——
         // probe4 定谳：工厂钩零命中），docHint=doc 直判连接。
         try { if (typeof _zwFrameElLoadBridge === 'function') _zwFrameElLoadBridge(c, body, doc); } catch (_eRptag3lb) {}
+        // 刀xo-auxstub：aux companion stub doc img settle 臂（`_zwAuxStub` 印唯一
+        // 门，part01b companion 创建盖章；普通 inert/detached doc 零触碰）——
+        // img src 已设后 append 触发（真案 img.src= 先于 append；ParentNode
+        // .append 经本站 appendChild 同链）。
+        try {
+          if (c && c.nodeType === 1 && doc && doc._zwAuxStub === true) {
+            _zwAuxStubImgSettle(c, doc);
+          }
+        } catch (_eXoStub) {}
         return r;
       },
       // js-dom M4 R87：body 的 insertBefore（WPT NodeIterator-removal 恢复段经

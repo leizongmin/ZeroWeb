@@ -1754,6 +1754,27 @@
         closed: false,
         name: _zwTargetName,
         close: function () { this.closed = true; },
+        // 刀xo-auxstub（wptfyi-network auxiliary-blank-document 簇）：stop() 中止
+        // 在途 aux entry 装载——transient about:blank 面（案 2/3：open(url) 后
+        // stop，documentURI 恒 about:blank）。置 entry.stopped → finish 管线早退
+        //（part01）：entry.doc 不覆盖（k283 companion doc getter 恒回落初始 stub
+        // doc）、settle 回调不跑（中止导航无 load）。无 entry（about:blank 首开
+        // stub）自然 no-op（spec：已载文档 stop 无装载面可中止）。
+        // https://html.spec.whatwg.org/multipage/window-object.html#dom-window-stop
+        stop: function () {
+          try {
+            var _zwStopK = _zwAuxKey;
+            if (_zwStopK == null && _zwIsNamed && globalThis.__zwAuxOpenByName
+                && Object.prototype.hasOwnProperty.call(globalThis.__zwAuxOpenByName, _zwTargetName)
+                && globalThis.__zwAuxOpenByName[_zwTargetName]) {
+              _zwStopK = globalThis.__zwAuxOpenByName[_zwTargetName].key;
+            }
+            if (_zwStopK != null && typeof _iframeDocCache !== 'undefined'
+                && _iframeDocCache[_zwStopK]) {
+              _iframeDocCache[_zwStopK].stopped = true;
+            }
+          } catch (_eXoStop) {}
+        },
         focus: function () {},
         blur: function () {}
       };
@@ -1849,6 +1870,12 @@
           } catch (_eK188g) {}
         });
       try { _zwOpenDoc.defaultView = _zwOpenWin; } catch (_eOpenDv) {}
+      // 刀xo-auxstub（wptfyi-network auxiliary-blank-document 簇）：stub doc 印
+      //（part03 body 站 img settle 臂唯一门——普通 inert/detached doc 零触碰）
+      // ＋companion fetch 委托（_zwFrameImgSrcLoad 工厂管线 win.fetch 面——
+      // about:blank aux 窗继承 opener 设置，globalThis.fetch 同域同源）。
+      try { _zwOpenDoc._zwAuxStub = true; } catch (_eXoStP1) {}
+      try { _zwOpenWin.fetch = function (u, o) { return globalThis.fetch(u, o); }; } catch (_eXoStF1) {}
       // named 复用 registry 记录（含 about:blank 首开——key null 复用补建）
       if (_zwIsNamed) {
         try {

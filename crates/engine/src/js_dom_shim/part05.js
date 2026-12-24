@@ -6376,11 +6376,67 @@
   // 门：`_zwCreatorDoc` 印 + `doc._zwMarkup` 帧印 + parent 链 nodeType 9 连接
   // 走查（同 _zwFrameElLoadBridge——detached/createHTMLDocument 工厂 doc 零触碰）。
   // https://html.spec.whatwg.org/multipage/images.html#updating-the-image-data
+  // 刀xo-auxstub（wptfyi-network auxiliary-blank-document 簇）：aux companion
+  // stub doc img settle（part03 body 站消费——about:blank 初文档／stop() 瞬态
+  // doc 共用；`_zwAuxStub` 印唯一门，part01b companion 创建盖章）。放行→盖
+  // creator 印复用工厂装载管线（_zwFrameImgSrcLoad，stub doc 门放宽）；阻断→
+  // 微任务 error＋SPV 落 stub doc 站（violation target=win.document 严格面——
+  // 主站队列事件晚到不抢 race）。字段：语料仅断 type/target——directive/policy
+  // 缺真值回调（FIXME: img packed 检查点回调未接入）。
+  // https://html.spec.whatwg.org/multipage/images.html#updating-the-image-data
+  function _zwAuxStubImgSettle(el, doc) {
+    var tag = '';
+    try { tag = String(el.localName || el.tagName || '').toLowerCase(); } catch (_eXoStT) {}
+    if (tag !== 'img') return;
+    var srcI = '';
+    try { srcI = String(el.getAttribute('src') || ''); } catch (_eXoStS) {}
+    if (!srcI) return;
+    try { if (el._zwAuxStubSettled) return; el._zwAuxStubSettled = true; } catch (_eXoStD) {}
+    var base = (typeof globalThis._zwDocBaseURL === 'function')
+      ? globalThis._zwDocBaseURL() : String(globalThis.location.href || 'about:blank');
+    var absI;
+    try { absI = new globalThis.URL(srcI, base).href; } catch (_eXoStU) { return; }
+    var blI = '0';
+    try {
+      blI = (typeof globalThis.__zwCspImgCheck === 'function')
+        ? String(globalThis.__zwCspImgCheck(absI, '', '')) : '0';
+    } catch (_eXoStC) { blI = '0'; }
+    if (blI === '1') {
+      // spec: queue a task——error 事件异步派发；SPV 落 stub doc 站（宿主检查
+      // 点已把 violation 入主站共享队列，本站派发先于其交付循环）。
+      Promise.resolve().then(function () {
+        try { el.dispatchEvent(_makeEvent('error', {})); } catch (_eXoStE) {}
+        try {
+          var evI = _makeEvent('securitypolicyviolation', { bubbles: true, cancelable: false });
+          var duI = 'about:blank';
+          try { duI = String(doc.documentURI || 'about:blank'); } catch (_eXoStDu) {}
+          evI.documentURI = duI;
+          evI.referrer = '';
+          evI.effectiveDirective = 'img-src';
+          evI.violatedDirective = 'img-src';
+          evI.originalPolicy = '';
+          evI.blockedURI = absI;
+          evI.sourceFile = duI;
+          evI.sample = '';
+          evI.disposition = 'enforce';
+          evI.statusCode = 200;
+          evI.lineNumber = 0;
+          evI.columnNumber = 0;
+          doc.dispatchEvent(evI);
+        } catch (_eXoStV) {}
+      });
+      return;
+    }
+    try { if (!el._zwCreatorDoc) el._zwCreatorDoc = doc; } catch (_eXoStP) {}
+    try { _zwFrameImgSrcLoad(el); } catch (_eXoStL) {}
+  }
   function _zwFrameImgSrcLoad(el) {
     if (!el || el.nodeType !== 1) return;
     var doc = null;
     try { doc = el._zwCreatorDoc || null; } catch (_eRt3id) { doc = null; }
-    if (!doc || doc._zwMarkup === undefined) return;
+    // 刀xo-auxstub：`_zwAuxStub` 印（aux companion stub doc）同享工厂管线门
+    //（普通 detached/inert doc 维持早退＝既有语义零变化）。
+    if (!doc || (doc._zwMarkup === undefined && doc._zwAuxStub !== true)) return;
     var conn = false;
     try {
       var anc = el.parentNode, g = 0;
