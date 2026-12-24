@@ -491,6 +491,21 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 验证：`zero-engine --lib lazy_refresh` 2 项钉测（defer 后读前刷新内容更新 / reset 清空登记）通过；gETB 7 + live_collection 4 + current_script 系定向通过；fmt --check 通过；release 重建通过。bench A/B（同窗口文件交换）：新 4002/4091/4212 vs 旧 3999/4083/4126——统计相同（节实 ~10×15ms parse 被噪声淹没；worker 臂耗时确降，模块/子资源相位后续可用 census 复核）。tab_js_worker 同型路径未接线（挂账，bilibili 走 renderer 不受影响）。
 - 提交陷阱沉淀：①PowerShell `>` 重定向按宿主编码重写（`git show > file` 得到的是 UTF-16 重编码而非 blob 原字节，byte 级比对必须 `cmd /c` 或 node 读）；②rustfmt `newline_style=Auto` 在 Windows 把本仓 LF 源文件写成 CRLF——fmt 后过 LF 归一再提交（本轮 gc.rs 608 行假 diff 根因）。
 
+## 追加：伪类键化实施计划（WithVars → bilibili On 的最后一刀，挂账细节定谳）
+
+- 已验证事实：bilibili 主 CSS 伪类面 = `:hover` 156（恒不匹配，R 索引跳过门）、`:active` 39（同门）、`:focus` 20（.focus() 桥 per-pass 冻结）、`:root` 20（位置/状态无关）、`:not()` 35（参数递归 attr/class 安全域）、`:last-child` 11 / `:first-child` 4 / `:nth-*()` 86（兄弟位次）、`:visited` 3（per-pass 冻结）、`:focus-visible` / `-webkit-autofill` / `:target`（同恒不匹配或 per-pass 冻结）。无 `:has()`、无 `@property`、无 `attr()` 函数值。
+- 实施步骤（全部改动面在 `crates/style-system/src/lib.rs`，其他文件零改动）：
+  1. `rules_var_key_safe` 谓词 `Simple(name)` 臂白名单扩展：`"root"` + `"hover"|"active"|"focus-visible"|"autofill"|"-webkit-autofill"`（恒不匹配集）+ `"focus"|"visited"|"target"`（per-pass 冻结集）——`:lang`（lang 属性键外）、`:empty`（子树依赖）、`:first-child` 等位次族不入此白名单（另由 sibling_pos 入键闭合）。
+  2. `StyleKey` 增 `sibling_pos: (u32, u32)` 字段（Base 恒 `(0,0)`，派生 Eq/Hash 兼容历史键）+ `from_element_with_attrs(e, names, pos, parent, unkeyed)` 构造器（pos 由调用方按位次伪类门计算）。
+  3. 新增 `stylesheet_has_positional_pseudo(stylesheets) -> bool`：Simple 位次族名 + `NthChild`/`NthLastChild`/`NthOfType`/`NthLastOfType`/`NthChildOf` 专用变体 + `:not/:is/:where` 参数递归。
+  4. `resolve_style_key_mode` 增 `var_eligible: bool` 参数（= `!tree_counting && !random && scope_fn_tables.is_empty() && registered_properties.is_empty() && js_registered_properties_snapshot().is_empty()`）——WithAttrs 优先，WithVars 次之（`var_eligible && rules_var_key_safe`），否则 Off。
+  5. `compute_styles_recursive` 签名 `cache_safe: bool` → `key_mode: StyleKeyCacheMode` + `key_attr_names: Option<&HashSet<String>>` + `sibling_pos_in_key: bool` 三参数穿透（4 个调用点：全量 1113、增量 1494、shadow 子树 2652、slot 子树 2704）；`WithAttrs | WithVars` 臂构造时 `sibling_pos_in_key` 为 true 则计算 `(元素序, 同类型序)` 调 `set_sibling_pos`。
+  6. 全量路径（1070 区）与增量路径（`build_incremental_sheet_analysis` + `IncrementalSheetAnalysis` 结构体）计算 `var_eligible`/`sibling_pos_in_key`/`style_key_attr_names` 三值下行。
+  7. kill-switch `ZW_STYLE_KEY_ATTR=0` 全模式回退两态。
+- 验证面：S11 现有钉测 + 新增 WithVars 6 项（谓词域含 :root/:hover/:focus/:visited 白名单、模式门、`:root{--c}` 解析、`data-t` 覆写分键、内联 `style='--c'` 祖先分键、兄弟位次伪类页 first-child 不串色 + sibling_pos 命中）；bilibili K3 probe `style_cache_hit` 预期 55 → 数千（首个 bilibili On 判定）；bench_batch 3 + A/B 文件交换。
+- 补丁方法教训（本轮反复失败根因）：PS 内联 `node -e` 多行模板字符串含反引号/中文/`&` 均脆弱——大块 Rust 代码改动写 `.cjs` 补丁脚本文件（文本 → 字节 → 字符集 → 拼接），或直接用 edit 工具逐 edit 块走；避免 PS 内联多行 JS。
+
+
 ## 追加：WithVars 模式（var() 页键化）——bilibili 仍 Off 的第二门定谳（:hover/兄弟位次伪类）
 
 - 实施：`StyleKeyCacheMode::WithVars`——在 WithAttrs 键域（引用属性名 ∪ style ∪ presentational 入键 + 父键链）上放开声明域（`--*` 声明与 `var()` 值）。正确性论证入档：声明匹配 = f(元素身份键)，custom props 求值 = f(自身匹配声明 + 祖先求值态)——祖先求值态随祖先键递归携带，键链闭合全部输入。启用门 = tree-counting/random/scope_fn 排除 + **注册表双空**（CSS `@property` 构建集 + JS `CSS.registerProperty` k285 镜像快照均空——注册属性引入键外初始值/继承语义）；`attr()` 函数值保守排除。谓词 `rules_var_key_safe`：选择器域同 attr 门（逻辑伪类参数递归）+ 命名伪类白名单（仅 `:root`——位置/状态无关；:hover 态、:first-child/:nth-* 兄弟位次、:lang 键外均排除）。
