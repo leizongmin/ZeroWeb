@@ -4463,21 +4463,30 @@
           // 代际或 `_zwLiveNLSync` 强制刷新时重算。
           var _r140HasRefreshed = false;
           var _r140LastRev = -1, _r140LastGen = -1, _r140LastPL = -1, _r140LastAdd = -1, _r140LastRem = -1;
+          var _r140LastSt = -1;
           var _r140Refresh = function (arr) {
             var _r140RevNow = globalThis.__zwXPathDocRev | 0;
             var _r140GenNow = (typeof _zwApplyGeneration === 'function') ? _zwApplyGeneration() : 0;
             var _r140PLNow = (typeof _zwParentLinkGen === 'number') ? _zwParentLinkGen : 0;
             var _r140AddNow = (typeof _zwPendingAdded !== 'undefined' && _zwPendingAdded) ? _zwPendingAdded.length : 0;
             var _r140RemNow = (typeof _zwPendingRemoved !== 'undefined' && _zwPendingRemoved) ? _zwPendingRemoved.length : 0;
+            // 刀k535（wptfyi-html）：第六元——流域树写入（placeNodeS 插树、k476
+            // 区域清扫、flushStashS 物化、k438TplForPatchS finalize）不经本侧变异
+            // 记账管道，五元全盲；流窗内已建 live 视图持旧，DPU marker 走查 miss
+            // ＝template-for 20 漂移脸根因。part15 每个流树写步后 bump
+            // __zwStreamTreeGen（见 part15-positional.js _p15ViewBump），此处入元
+            // 令步后任何视图读重建——恢复 pre-4987 逐读重建语义，仅限流变更窗；
+            // 流外零 bump 零成本。
+            var _r140StNow = globalThis.__zwStreamTreeGen | 0;
             if (_r140HasRefreshed
                 && _r140RevNow === _r140LastRev && _r140GenNow === _r140LastGen
                 && _r140PLNow === _r140LastPL && _r140AddNow === _r140LastAdd
-                && _r140RemNow === _r140LastRem) {
+                && _r140RemNow === _r140LastRem && _r140StNow === _r140LastSt) {
               return arr.length;
             }
             _r140HasRefreshed = true;
             _r140LastRev = _r140RevNow; _r140LastGen = _r140GenNow; _r140LastPL = _r140PLNow;
-            _r140LastAdd = _r140AddNow; _r140LastRem = _r140RemNow;
+            _r140LastAdd = _r140AddNow; _r140LastRem = _r140RemNow; _r140LastSt = _r140StNow;
             var view;
             if (_r140IsContainer) {
               // k131（css-mixins mixin-shadow-dom 判读黑根因收口）：shadow 容器的

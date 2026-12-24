@@ -1730,6 +1730,18 @@
       }
       return -1;
     };
+    // 刀k535（wptfyi-html）：流域树写代际 bump。流域插树（placeNodeS 落位、
+    // flushStashS 物化、k476 区域清扫、k438TplForPatchS finalize）不经 part04
+    // 变异记账管道（XPathDocRev/applyGeneration/ParentLinkGen/pendingAdded/
+    // pendingRemoved 五元全盲）——流窗内已建 live childNodes 视图持旧，DPU
+    // marker 走查 miss＝template-for 20 漂移脸根因。本 flush 内每个树写步
+    // （procOpS/flushStashesS/close 终局环）后 bump 一次，R140 快照把该代际
+    // 入元，步后任何视图读强制重建（恢复 pre-4987 逐读重建语义，仅限流变更
+    // 窗；流外零 bump）。纯计数器自增可忽略；多余 bump 仅令下次读重建，无
+    // 正确性风险。
+    var _p15ViewBump = function () {
+      globalThis.__zwStreamTreeGen = ((globalThis.__zwStreamTreeGen | 0) + 1) | 0;
+    };
     var _p15Flush = function (st, isClose) {
       var buf = st.buffer;
       if (!buf && !isClose) return;
@@ -3227,12 +3239,19 @@
           // 反应内置旗（probe a2 定谳：teardown 已触发而 wiS 位 op 仍落位＝
           // 前置检查对同轮 flushStashesS 内置旗盲）。
           if (st.k387AbortReq === true) { abortS = true; break; }
+          // k535：pop 点整装（stash 物化/脚本 eval 的树写）后先 bump——本 op
+          // 的 marker 走查/区域清扫须见其结果（模板 op 前的 stash 收口序）。
+          _p15ViewBump();
           if (!procOpS(workS[wiS])) nextS.push(workS[wiS]);
+          // k535：op 落位/清扫/stash 后视图代际 bump（含 defer 返回——defer 无
+          // 树写，多余 bump 无害）。
+          _p15ViewBump();
         }
         if (abortS) break;
         // 轮尾 flush（本轮边界未触发的 pop 整装收尾——defer 队仍指 stash 子树
         // 的保持 defer）。
         flushStashesS(workS, workS.length, nextS);
+        _p15ViewBump();
         if (nextS.length === workS.length) {
           // 无进展轮＝残余 op 祖先确死（droppedFids 网外孤儿）——按 drop 记账
           // 出清防死循环（子孙 defer 依 droppedFids 同轮判死，一并出清）。
@@ -3255,6 +3274,7 @@
       // 尾 flush：feed 窗内已 pop 未整装的 stash（工作清单收口后全量整装——
       // defer 队已出清，无子树 op 残余）。
       flushStashesS([], 0, null);
+      _p15ViewBump();
       if (isClose) {
         // close 收尾：EOF 弹栈无观测口（finish 触发 pop 不入清单）——残余根
         // stash 全量整装（DSR 形跳过——宿主 sr 字段/SR op 下发消费）；style
@@ -3263,6 +3283,9 @@
           var cfFid = st.pendOrder[cfI];
           var cfRec = st.pendStash[cfFid];
           if (!cfRec || cfRec.root !== true) continue;
+          // k535：环顶 bump——上一 finalize（摘 marker/补丁内容落位）后本环
+          // k438TplForPatchS 的 marker 走查须见其结果（多模板 close 序）。
+          _p15ViewBump();
           // 刀k508-r2（wptfyi-dom）：streamTgt 残余 stash 的 close 终局改走
           // streamed finalize（摘 marker＋stash 消费、模板不物化）——语料 2/4
           // chunk 形末 chunk 截尾丢 `</template>` 尾 `>`（harness split 为
@@ -3316,9 +3339,15 @@
           try { _p15NeuterBlockedS(st); } catch (_eK387nb) {}
           try { _p15LightAbortState(st); } catch (_eK387la) {}
         }
+        // k535：abort 收口前 bump——流内已插树（abort 不回滚落位内容）对
+        // flush 返回后的视图读可见（缓存视图跨出流窗仍持旧的面）。
+        _p15ViewBump();
         return true;
       }
       st.parsing = false;
+      // k535：flush 出口 bump——close 终局/drain 尾之后的页面读（chained
+      // stream、断言序列化前走查）不落五元盲区。
+      _p15ViewBump();
       return false;
     };
     // 逐写体（k348 自 sink write 抽出——原体不动，便于错误臂包裹）。
