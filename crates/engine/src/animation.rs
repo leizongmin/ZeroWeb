@@ -896,6 +896,7 @@ pub(crate) fn compose_animation_value(
     }
     match name {
         "text-shadow" | "box-shadow" => format!("{u}, {animated}"),
+        "filter" | "backdrop-filter" => compose_filter_composition(op, u, animated),
         "fill-opacity" | "flood-opacity" | "stop-opacity" | "stroke-opacity" => {
             match (parse_svg_opacity(u), parse_svg_opacity(animated)) {
                 (Some(up), Some(av)) => crate::js_dom_bridge::computed_style::format_num((up + av).clamp(0.0, 1.0), ""),
@@ -1029,12 +1030,11 @@ pub(crate) fn compose_animation_value(
         // 规范形串化（[`render_lp_terms`]）。任一侧不可解析（auto/none/min-content
         // 等关键字端点、em/嵌套 calc）→ animated 原样（§5.4.4 不可加回落动画值——
         // 不可加 underlying 的 fit-content 面与关键字端点面均由本回落实现）。
-        "width" | "height" | "max-width" | "max-height" | "min-width" | "min-height" => {
-            match (parse_lp_terms(u), parse_lp_terms(animated)) {
-                (Some((upx, upc)), Some((apx, apc))) => render_lp_terms(upx + apx, upc + apc),
-                _ => animated.to_string(),
-            }
-        }
+        "width" | "height" | "max-width" | "max-height" | "min-width" | "min-height" | "flex-basis"
+        | "offset-distance" => match (parse_lp_terms(u), parse_lp_terms(animated)) {
+            (Some((upx, upc)), Some((apx, apc))) => render_lp_terms(upx + apx, upc + apc),
+            _ => animated.to_string(),
+        },
         // 刀 k283：transform-origin 逐轴 LP 加法（web-animations-1 §5.4.4 addition
         // + css-transforms-1 §transform-origin-property x/y/z 轴独立插值域）。两端点
         // 经文法单源 [`zero_css_parser::values::parse_transform_origin`] 归一（关键
@@ -5318,6 +5318,77 @@ fn filter_function_initial(f: &zero_css_parser::values::FilterValue) -> zero_css
     }
 }
 
+/// Filter list composition for composite add/accumulate (CSS Filter Effects 1
+/// §interpolation of filters + Web Animations §5.4.4). Add concatenates filter
+/// lists; accumulate combines same-ordered functions using their additive
+/// identity (identity=1 for brightness/contrast/opacity/saturate, 0 otherwise).
+fn compose_filter_composition(op: &AnimationCompositionValue, u: &str, animated: &str) -> String {
+    use zero_css_parser::values::{FilterValue as F, parse_filter_list};
+    let is_none = |s: &str| {
+        let t = s.trim();
+        t.is_empty() || t.eq_ignore_ascii_case("none")
+    };
+    match op {
+        AnimationCompositionValue::Add => {
+            if is_none(u) {
+                animated.trim().to_string()
+            } else if is_none(animated) {
+                u.trim().to_string()
+            } else {
+                format!("{} {}", u.trim(), animated.trim())
+            }
+        }
+        AnimationCompositionValue::Accumulate => {
+            let (Some(ua), Some(va)) = (parse_filter_list(u), parse_filter_list(animated)) else {
+                return animated.to_string();
+            };
+            if ua.is_empty() && va.is_empty() {
+                return "none".to_string();
+            }
+            if ua.len() != va.len() {
+                return animated.to_string();
+            }
+            let mut out = Vec::with_capacity(ua.len());
+            for (a, b) in ua.iter().zip(va.iter()) {
+                let s = match (a, b) {
+                    (F::Blur(x), F::Blur(y)) => format!("blur({}px)", format_interp_num((*x + *y) as f64)),
+                    (F::Brightness(x), F::Brightness(y)) => {
+                        format!("brightness({})", format_interp_num(((*x + *y) - 1.0).max(0.0) as f64))
+                    }
+                    (F::Contrast(x), F::Contrast(y)) => {
+                        format!("contrast({})", format_interp_num(((*x + *y) - 1.0).max(0.0) as f64))
+                    }
+                    (F::Saturate(x), F::Saturate(y)) => {
+                        format!("saturate({})", format_interp_num(((*x + *y) - 1.0).max(0.0) as f64))
+                    }
+                    (F::Opacity(x), F::Opacity(y)) => {
+                        format!(
+                            "opacity({})",
+                            format_interp_num(((*x + *y) - 1.0).clamp(0.0, 1.0) as f64)
+                        )
+                    }
+                    (F::Grayscale(x), F::Grayscale(y)) => {
+                        format!("grayscale({})", format_interp_num((*x + *y).clamp(0.0, 1.0) as f64))
+                    }
+                    (F::Invert(x), F::Invert(y)) => {
+                        format!("invert({})", format_interp_num((*x + *y).clamp(0.0, 1.0) as f64))
+                    }
+                    (F::Sepia(x), F::Sepia(y)) => {
+                        format!("sepia({})", format_interp_num((*x + *y).clamp(0.0, 1.0) as f64))
+                    }
+                    (F::HueRotate(x), F::HueRotate(y)) => {
+                        format!("hue-rotate({}deg)", format_interp_num((*x + *y) as f64))
+                    }
+                    _ => return animated.to_string(),
+                };
+                out.push(s);
+            }
+            out.join(" ")
+        }
+        _ => animated.to_string(),
+    }
+}
+
 /// 线性插值。
 // R5191：pub(crate)——transform 函数列表插值（animation/transform_interp.rs）复用。
 pub(crate) fn lerp(a: f64, b: f64, t: f64) -> f64 {
@@ -8051,6 +8122,10 @@ impl AnimationClock {
                             | "word-spacing"
                             | "text-indent"
                             | "clip"
+                            | "flex-basis"
+                            | "offset-distance"
+                            | "filter"
+                            | "backdrop-filter"
                             | "mask-border-slice"
                             | "mask-border-width"
                             | "mask-border-outset"

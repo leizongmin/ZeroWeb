@@ -1253,7 +1253,13 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
             if rg == cg { rg } else { format!("{rg} {cg}") }
         }
         "row-gap" => length(&style.row_gap),
-        "column-gap" => length(&style.column_gap),
+        "column-gap" => {
+            if matches!(style.column_gap, LengthValue::Auto) {
+                "normal".to_string()
+            } else {
+                length(&style.column_gap)
+            }
+        }
         // letter-spacing：Chromium 150 oracle 把 0 值（默认 / normal / 显式 0/0px）恒归一为 "normal"
         //（normal 与 0 在 layout 等价；ZW parse 已把 normal→Px(0.0)，故 Px(0.0)→"normal" 精确对齐）。
         // 非 0 长度才返 "Npx"。word-spacing 不归一（恒 "0px"）。

@@ -28389,7 +28389,8 @@
         // 分类面（web-animations-1 §5.4.4）同影族一致；混合 op 帧级 composite
         // 保形透传（_zwMbMixed 同语义，引擎 ② 混合臂端点预合成消费）。
         var _zwIsLp = _zp === 'width' || _zp === 'height' || _zp === 'max-width' ||
-          _zp === 'max-height' || _zp === 'min-width' || _zp === 'min-height';
+          _zp === 'max-height' || _zp === 'min-width' || _zp === 'min-height' ||
+          _zp === 'flex-basis' || _zp === 'offset-distance';
         // 刀 k179（wptfyi-css，2026-11-30）：grid-template-columns/rows 入引擎合成
         // 分类——引擎域门已收（animation.rs :4451 名单）＋加法走 post-compose 泳道
         //（compose_animation_value add_track_lists 臂，**不在** :4495 预合成名单——
@@ -28477,6 +28478,7 @@
         // https://drafts.csswg.org/css-text-3/#text-indent-property
         var _zwIsSp = _zp === 'text-indent' || _zp === 'letter-spacing' || _zp === 'word-spacing';
         var _zwIsClip = _zp === 'clip';
+        var _zwIsFilter = _zp === 'filter' || _zp === 'backdrop-filter';
         // 刀k38411（wptfyi-css，2026-12-23）：css-backgrounds composition 九长手
         // 入引擎合成分类——border-image 三长手与 mask-border 三长手同文法同解析器
         //（逐槽同型求和，animation.rs 域门＋compose 三臂＋换道名单已备）、
@@ -28492,10 +28494,10 @@
           _zp === 'border-top-right-radius' || _zp === 'border-bottom-left-radius' ||
           _zp === 'border-bottom-right-radius' || _zp === 'background-position' ||
           _zp === 'background-size';
-        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && !_zwIsOp && !_zwIsOpa && !_zwIsTx && !_zwIsSp && !_zwIsClip && !_zwIsBg && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
+        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && !_zwIsOp && !_zwIsOpa && !_zwIsTx && !_zwIsSp && !_zwIsClip && !_zwIsFilter && !_zwIsBg && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
         var _u = _ops[0];
         for (var _oi = 1; _oi < _ops.length; _oi++) { if (_ops[_oi] !== _u) { _u = ''; break; } }
-        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs || _zwIsPal || _zwIsOp || _zwIsTx || _zwIsSp || _zwIsClip || _zwIsBg) && _u === '') { _zwMbMixed = true; continue; }
+        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs || _zwIsPal || _zwIsOp || _zwIsTx || _zwIsSp || _zwIsClip || _zwIsFilter || _zwIsBg) && _u === '') { _zwMbMixed = true; continue; }
         if (_u !== 'add' && _u !== 'accumulate') { _zwEngOk = false; break; }
         if (_zwUniOp === '') { _zwUniOp = _u; }
         else if (_zwUniOp !== _u) { _zwEngOk = false; break; }
@@ -28515,6 +28517,8 @@
             var _zwUndCascade = (_zp2 === 'width' || _zp2 === 'height' ||
               _zp2 === 'max-width' || _zp2 === 'max-height' ||
               _zp2 === 'min-width' || _zp2 === 'min-height' ||
+              _zp2 === 'flex-basis' || _zp2 === 'offset-distance' ||
+              _zp2 === 'filter' || _zp2 === 'backdrop-filter' ||
               // k38362：transform 六属性 und 预读同走 cascade 口径——gCS 默认
               // 口径把函数列表压成 resolved matrix（k239 读面），accumulate 同型
               // 快速路径（translate 分量和/scale 一基和）退化为矩阵分解加法
@@ -28711,7 +28715,7 @@
           // 委托表含 text-justify＋canonicalize 串化（枚举五值全）。
           // https://drafts.csswg.org/css-text-4/#propdef-text-justify
           if ((/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
-               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order|fit-tolerance|flow-tolerance|text-align-last|letter-spacing|word-spacing|text-justify|font-style|line-height|flex-basis)$/.test(_zwWaapiPropKebab(_zgk)) ||
+               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order|fit-tolerance|flow-tolerance|text-align-last|letter-spacing|word-spacing|text-justify|font-style|line-height|flex-basis|clip|column-gap|row-gap)$/.test(_zwWaapiPropKebab(_zgk)) ||
                  (/^(width|height|min-width|max-width|min-height|max-height)$/.test(_zwWaapiPropKebab(_zgk)) &&
                   /^(auto|fit-content|min-content|max-content|stretch|none)$/.test(_zgvT))))) {
             _zwUnsafe = true; break;
@@ -29040,7 +29044,7 @@
         // word-spacing endpoints against the target's own font-size and root
         // font-size so the Rust LP interpolator sees canonical px/% terms.
         try {
-          var _zwSpProps = { 'letter-spacing': true, 'word-spacing': true, 'offset-distance': true, 'flex-basis': true, 'perspective-origin': true };
+          var _zwSpProps = { 'letter-spacing': true, 'word-spacing': true, 'offset-distance': true, 'flex-basis': true, 'perspective-origin': true, 'perspective': true, 'outline-offset': true };
           var _zwSpCtx0 = null;
           var _zwSpUnitRe = /(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)(rem|em)/gi;
           for (var _zsi = 0; _zsi < _zwSpec.kf.length; _zsi++) {
