@@ -29143,18 +29143,22 @@
 
   // OPTIMIZATION：文档级 getElementsByTagName 同视图重复 tag 查询备忘——bilibili
   // 装载期页面脚本（log-reporter / biliMirror 等）在装载期反复调用 gETB('meta')
-  // （探针 114 次调用/命中 81 次）：旧路径每次全量过滤 1600+ 元素并重建 live
-  // HTMLCollection（含 pending 合并扫描与 live 登记）。键含视图戳、apply 代际、
-  // pending added 代际/长度与 removed 长度，任一变化整体换代；同键直接复用集合对象，
-  // 换代后的新集合与旧集合均保持 live 维护语义。
+  // （探针 133 次/138ms）。旧键含视图戳全串（含 host mutations count，每次 JS 变异
+  // 都变）、apply 代际、pending added/removed——JS 侧每次 append/remove 都会换代，
+  // 重建过滤数组 + 新建 live 集合并登记 _zwLiveCollections（集合数随调用累积，每次
+  // 变异又遍历全部 live 集合）。活集合本身已由 _zwHCLiveInvalidate 按 mutation 维护
+  // 成员增删，宿主视图身份只需保留视图戳的 (epoch, ptr, drain, view_gen) 四项并
+  // 保留 apply 代际（apply 换代/解析补偿清算边界）。键相同直接复用集合对象；换代后
+  // 的新集合与旧集合仍随 _zwLiveCollections 保持 live 维护语义。
   var _zwDocTagCollCache = { tok: null, map: null };
   function _zwDocTagCollectionCached(input, htmlCtx) {
-    var _stamp = (typeof __zw_dom_view_stamp === 'function') ? String(__zw_dom_view_stamp() || '') : '';
-    var tok = _stamp + '\x1e'
-      + (typeof _zwApplyGeneration === 'function' ? _zwApplyGeneration() : 0) + '\x1e'
-      + _zwPAGen + '\x1e'
-      + (_zwPendingAdded ? _zwPendingAdded.length : 0) + '\x1e'
-      + (_zwPendingRemoved ? _zwPendingRemoved.length : 0);
+    var _stampFull = (typeof __zw_dom_view_stamp === 'function') ? String(__zw_dom_view_stamp() || '') : '';
+    var _sp = _stampFull ? _stampFull.split(':') : null;
+    var _stampDoc = (_sp && _sp.length >= 5)
+      ? (_sp[0] + ':' + _sp[1] + ':' + _sp[3] + ':' + _sp[4])
+      : _stampFull;
+    var tok = _stampDoc + '\x1e'
+      + (typeof _zwApplyGeneration === 'function' ? _zwApplyGeneration() : 0);
     if (_zwDocTagCollCache.tok !== tok) {
       _zwDocTagCollCache.tok = tok;
       _zwDocTagCollCache.map = new Map();

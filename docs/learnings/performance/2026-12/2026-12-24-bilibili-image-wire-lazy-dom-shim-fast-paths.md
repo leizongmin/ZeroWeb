@@ -448,3 +448,10 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - `apps/renderer/src/js_worker.rs` 新增 `command_dirties_document_context` 与 `document_context_pristine` 状态：bootstrap 后未执行非空页面脚本/快照（空 Execute、配置类命令与无可执行页面回调的 ResolveAsyncCallback 不弄脏）时，`ResetDocumentState` 跳过 `reset_context` 与 shim/counter-plugin/video facade 重装，保留 bootstrap 的 shim/原生绑定，首个快照走既有同代 refresh 快路；任何 Execute(非空)/ExecuteModule/AutomationEval/SetDomSnapshot/DispatchIndexedDbConnectionEvent 后恢复完整复位，复位臂结束重置为 `true`（新文档 pristine 起点）。
 - 验证：定向 `renderer_js_worker_reset_document_state_clears_handle_selector_map` 通过；`zero-renderer --lib js_worker::tests` 116 passed / 8 failed（抽查 `resolve_batch_drain_preserves_order_and_keeps_aside_command_p103` 在 f01f5182d clean HEAD 上复现同一 `__zwtid:1` 前置噪声，属既有基线）；`cargo fmt --all -- --check` 通过；rebuild release 通过。
 - `ZW_JS_WORKER_CENSUS` 单轮实测 `ResetDocumentState` arm `elapsed_ms` 96→0（总 t=0ms，shim 重装消失）；fresh profile bilibili 3 次有效 `loadMs` 3918 / 3920 / 3939 ms（中位数 3920ms，前轮 3945 / 3645 / 3849 中位 3849ms；els 1775/1622/1576、req 188/171/165，页面变体与网络波动主导跨轮差，census 消减为确定证据）。
+
+## 追加：getElementsByTagName 同视图缓存去掉 pending/计数键
+
+- `probe_s95`（5 秒窗）显示 `document.getElementsByTagName` 133 次 138.6ms，其中 `'meta'` 128 次，前载窗 49 次 62.5ms；旧 `_zwDocTagCollectionCached` 键包含视图戳全串（含 host mutations count，每次 JS 变异改变）、`_zwPAGen`、pending added/removed 长度，导致 bilibili 装载期页面脚本反复调用 `gETB('meta')` 时频繁换代，重建过滤数组并新建 live 集合登记进 `_zwLiveCollections`。
+- `part05.js` 的 `_zwDocTagCollectionCached` 键收窄为视图戳身份四元组（epoch/ptr/drain/view_gen，去掉 mutation count）加 `_zwApplyGeneration`；同视图 JS 变异期间的成员增删由既有 `_zwHCLiveInvalidate` 对 live 集合维护，保留 apply 代际换代边界。
+- 验证：`zero-engine --lib get_elements_by_tag_name` 7 项通过、`live_collection` 4 项通过、`htmlcollection` 4 项通过；shim 按装配序拼接 + `node --check target/shim_check.js` 通过；rebuild release 通过。
+- `probe_s95` 单轮（els 1668→1838 页面变体）：`getETB` 138.6ms/133 次→77.9ms/151 次，前载 49 次 62.5→42.5ms。fresh profile bilibili 3 次有效 `loadMs` 3852 / 3811 / 3658 ms（中位数 3811ms，前轮 3918 / 3920 / 3939 中位 3920ms；els 1985/2248/1962、req 187/188/177，页面体量更大且网络波动主导，probe 回调消减为确定证据）。
