@@ -319,6 +319,116 @@ fn parse_p3_channels(s: &str) -> Option<zero_render_foundation::color::Color> {
     })
 }
 
+/// 刀k38435：canvas 路径专用 oklch()/oklab() 浮点解析（css-color-4 §10.4/§10.5：
+/// number/percent、h 单位 deg/grad/rad/turn、`none`→0、`/ alpha`）。
+/// css-parser 的 `parse_oklch` 在 parse 阶段即量化为 u8 sRGB（R2269），而 unorm8
+/// 画布须以浮点分量先走 §14.2.2 色域映射再量化，故此处自解析。分量 round-trip
+/// f32：浏览器颜色分量以 32 位浮点存储（Blink Color/SkColor4f 语义），
+/// oklch(0.9999999999990905 …) 的 L 存储后恰为 1.0 → §14.2.2 步骤 3 白场分支
+///（csswg-drafts#14698 边缘案例以 32 位精度为前提，wpt 93903eabea）。
+/// 返回 (OKLab L, a, b, alpha)（alpha [0,1]）。
+fn parse_oklch_oklab_for_canvas(s: &str) -> Option<(f64, f64, f64, f64)> {
+    let t = s.trim();
+    let lower = t.to_ascii_lowercase();
+    let is_oklch = lower.starts_with("oklch(");
+    let is_oklab = !is_oklch && lower.starts_with("oklab(");
+    if !is_oklch && !is_oklab {
+        return None;
+    }
+    let inner = lower
+        .strip_prefix(if is_oklch { "oklch(" } else { "oklab(" })?
+        .strip_suffix(')')?;
+    // 组件 token：number / percent / none（CSS Color 4 none→0，宽容处理）。
+    let mut tokens = inner.split_whitespace().peekable();
+    let mut comps = [0.0f64; 3];
+    let mut alpha = 1.0f64;
+    // 百分比基准（css-color-4 §10.4/§10.5）：L 0..1；oklch C 与 oklab a/b 0..0.4。
+    let bases: [f64; 3] = if is_oklch { [1.0, 0.4, 1.0] } else { [1.0, 0.4, 0.4] };
+    for i in 0..3 {
+        let tok = tokens.next()?;
+        comps[i] = parse_canvas_component(tok, bases[i])?;
+    }
+    if let Some(tok) = tokens.next() {
+        if tok == "/" {
+            alpha = parse_canvas_alpha(tokens.next()?)?;
+        } else {
+            let rest = tok.strip_prefix('/')?;
+            alpha = parse_canvas_alpha(rest)?;
+        }
+    }
+    if tokens.next().is_some() {
+        return None;
+    }
+    // 分量存储精度 f32（见上注）；oklch → OKLab：a = C·cos(h°), b = C·sin(h°)。
+    let f32ify = |x: f64| x as f32 as f64;
+    if is_oklch {
+        let l = f32ify(comps[0]);
+        let c = f32ify(comps[1]);
+        let h = f32ify(comps[2]).to_radians();
+        Some((l, c * h.cos(), c * h.sin(), alpha))
+    } else {
+        Some((f32ify(comps[0]), f32ify(comps[1]), f32ify(comps[2]), alpha))
+    }
+}
+
+/// oklch()/oklab() 单分量解析：`none`→0、percent→比例×base、纯 number→原值；
+/// h 分量（base=1 的第三参）附带 deg/grad/rad/turn 单位（css-color-4 §10.5）。
+fn parse_canvas_component(tok: &str, base: f64) -> Option<f64> {
+    if tok.eq_ignore_ascii_case("none") {
+        return Some(0.0);
+    }
+    if let Some(p) = tok.strip_suffix('%') {
+        return Some(p.parse::<f64>().ok()? / 100.0 * base);
+    }
+    // 角度单位后缀（deg 为 CSS 缺省单位可显式书写；其余换算到度）。
+    if let Some(v) = tok.strip_suffix("deg") {
+        return v.parse::<f64>().ok();
+    }
+    if let Some(v) = tok.strip_suffix("grad") {
+        return Some(v.parse::<f64>().ok()? * 0.9);
+    }
+    if let Some(v) = tok.strip_suffix("rad") {
+        return Some(v.parse::<f64>().ok()? * 180.0 / std::f64::consts::PI);
+    }
+    if let Some(v) = tok.strip_suffix("turn") {
+        return Some(v.parse::<f64>().ok()? * 360.0);
+    }
+    tok.parse::<f64>().ok()
+}
+
+/// oklch()/oklab() alpha 解析（number [0,1] / percent / none→0）。
+fn parse_canvas_alpha(tok: &str) -> Option<f64> {
+    if tok.eq_ignore_ascii_case("none") {
+        return Some(0.0);
+    }
+    if let Some(p) = tok.strip_suffix('%') {
+        return Some(p.parse::<f64>().ok()? / 100.0);
+    }
+    Some(tok.parse::<f64>().ok()?.clamp(0.0, 1.0))
+}
+
+/// 刀k38435：oklch()/oklab() → §14.2.2 色域映射 → 画布空间 u8（fill/stroke 共用）。
+/// 仅 srgb/display-p3 画布（unorm8 语义：色域外分量必须映射，css-color-4
+/// #css-gamut-mapping）；linear/f16 画布存线性/浮点值不走此路径（返回 None 保
+/// 既有转换）。传递函数 sRGB 与 display-p3 同曲线（css-color-4 §9.2）。
+fn gamut_map_canvas_color(s: &str, cs: zero_canvas::CanvasColorSpace) -> Option<zero_render_foundation::color::Color> {
+    let dest = match cs {
+        zero_canvas::CanvasColorSpace::Srgb => zero_render_foundation::color_space::GamutDest::Srgb,
+        zero_canvas::CanvasColorSpace::DisplayP3 => zero_render_foundation::color_space::GamutDest::DisplayP3,
+        _ => return None,
+    };
+    let (l, a, b, alpha) = parse_oklch_oklab_for_canvas(s)?;
+    let (lr, lg, lb) = zero_render_foundation::color_space::css_gamut_map_oklab(l, a, b, dest);
+    let enc = zero_render_foundation::color_space::srgb_encode;
+    let q = |c: f64| ((enc(c) * 255.0).round().clamp(0.0, 255.0)) as u8;
+    Some(zero_render_foundation::color::Color {
+        r: q(lr),
+        g: q(lg),
+        b: q(lb),
+        a: ((alpha * 255.0).round().clamp(0.0, 255.0)) as u8,
+    })
+}
+
 /// R34xx：Canvas 颜色属性 getter 的规范化序列化（spec：opaque → `#rrggbb`，alpha → `rgba(...)`——
 /// 2d.shadow.attributes.shadowColor.valid 断言 'lime' → '#00ff00'、'RGBA(0,255,0,0)' → 'rgba(0, 255, 0, 0)'）。
 fn color_to_canvas_css(c: &zero_render_foundation::color::Color) -> String {
@@ -680,6 +790,13 @@ pub fn canvas_context_op(reg: &mut CanvasRegistry, handle: &str, op: &str, args:
                     && let Some(c) = parse_p3_channels(arg(0))
                 {
                     ctx.set_fill_color_raw(c);
+                } else if !ctx.is_float16_of()
+                    && let Some(c) = gamut_map_canvas_color(arg(0), ctx.color_space_of())
+                {
+                    // 刀k38435：oklch()/oklab() → §14.2.2 色域映射（unorm8 画布不存
+                    // 越界分量——css-color-4 #css-gamut-mapping；linear/f16 画布在
+                    // helper 内回落 None 走既有转换）。
+                    ctx.set_fill_color_raw(c);
                 } else if let Some(color) = try_parse_canvas_color(arg(0)) {
                     ctx.set_fill_color(color);
                 }
@@ -694,6 +811,11 @@ pub fn canvas_context_op(reg: &mut CanvasRegistry, handle: &str, op: &str, args:
                 if ctx.color_space_of() == zero_canvas::CanvasColorSpace::DisplayP3
                     && let Some(c) = parse_p3_channels(arg(0))
                 {
+                    ctx.set_stroke_color_raw(c);
+                } else if !ctx.is_float16_of()
+                    && let Some(c) = gamut_map_canvas_color(arg(0), ctx.color_space_of())
+                {
+                    // 刀k38435：同 setFillStyle 的 oklch()/oklab() 色域映射臂。
                     ctx.set_stroke_color_raw(c);
                 } else if let Some(color) = try_parse_canvas_color(arg(0)) {
                     ctx.set_stroke_color(color);
@@ -2310,5 +2432,68 @@ mod tests {
         ));
         assert_eq!(&p0b[..3], &[255, 0, 0], "插值后起点仍红: {p0b:?}");
         assert!(pmb[0] > 0 && pmb[1] > 0 && pmb[2] < 100, "插值后中点仍黄绿: {pmb:?}");
+    }
+}
+
+#[cfg(test)]
+mod oklch_canvas_tests {
+    use super::*;
+
+    /// 刀k38435：不截断 oklch/oklab 解析 + f32 分量存储精度。
+    #[test]
+    fn test_parse_oklch_oklab_components() {
+        // oklch(90% 0.35 0) → L=0.9, a=0.35, b≈0；分量 f32 往返（0.35f32 偏差 ~6e-9），
+        // 基准取 0.9f32 as f64 而非 f64 字面量。
+        let (l, a, b, alpha) = parse_oklch_oklab_for_canvas("oklch(90% 0.35 0)").unwrap();
+        assert!((l - 0.9f32 as f64).abs() < 1e-12 && (a - 0.35f32 as f64).abs() < 1e-12);
+        assert!(b.abs() < 1e-12 && alpha == 1.0);
+        // oklab 直取 + alpha percent（0.5 为 2 的幂，f32 往返精确）
+        let (l, a, b, alpha) = parse_oklch_oklab_for_canvas("oklab(50% 0.1 -0.1 / 50%)").unwrap();
+        assert!((l - 0.5).abs() < 1e-12 && (a - 0.1f32 as f64).abs() < 1e-12);
+        assert!((b + 0.1f32 as f64).abs() < 1e-12 && (alpha - 0.5).abs() < 1e-12);
+        // none → 0（css-color-4 #missing——none-components-treated-as-zero 页语义）
+        let (l, a, b, _) = parse_oklch_oklab_for_canvas("oklch(0.7 0.15 none)").unwrap();
+        assert!((l - 0.7f32 as f64).abs() < 1e-12 && (a - 0.15f32 as f64).abs() < 1e-12);
+        assert!(b.abs() < 1e-12);
+        // hue 单位换算：turn → 360 倍；h=90° → a=C·cos≈0、b=C·sin≈C
+        let (l, a, b, _) = parse_oklch_oklab_for_canvas("oklch(0.7 0.1 0.25turn)").unwrap();
+        assert!((l - 0.7f32 as f64).abs() < 1e-12);
+        assert!(a.abs() < 1e-9 && (b - 0.1f32 as f64).abs() < 1e-12);
+        // 大写函数名（CSS 大小写不敏感）
+        assert!(parse_oklch_oklab_for_canvas("OKLCH(0.5 0.1 30)").is_some());
+        // 非 oklch/oklab → None
+        assert!(parse_oklch_oklab_for_canvas("rgb(1, 2, 3)").is_none());
+        assert!(parse_oklch_oklab_for_canvas("color(display-p3 1 0 0)").is_none());
+        // 分量缺失 → None
+        assert!(parse_oklch_oklab_for_canvas("oklch(0.5 0.1)").is_none());
+        // 过多组件 → None
+        assert!(parse_oklch_oklab_for_canvas("oklch(0.5 0.1 30 9)").is_none());
+    }
+
+    /// f32 存储精度：L=0.9999999999990905 round-trip f32 后恰为 1.0 → 白场分支
+    ///（csswg-drafts#14698 边缘案例，wpt canvas-srgb-gamut-mapping 的 mapped
+    /// [255,255,255]±2；f64 直算会给 [255,255,172] 的 MINDE 值）。
+    #[test]
+    fn test_white_edge_case_float32_storage() {
+        let c = gamut_map_canvas_color(
+            "oklch(0.9999999999990905 0.4 105.5)",
+            zero_canvas::CanvasColorSpace::Srgb,
+        )
+        .unwrap();
+        assert_eq!((c.r, c.g, c.b), (255, 255, 255));
+    }
+
+    /// 常规案例 + f32 化不破坏既有值（oracle 35 案同源口径）。
+    #[test]
+    fn test_gamut_map_canvas_regular_cases() {
+        // oklch(90% 0.35 0) → sRGB：MINDE [255, 200.23, 219.68]
+        let c = gamut_map_canvas_color("oklch(90% 0.35 0)", zero_canvas::CanvasColorSpace::Srgb).unwrap();
+        assert_eq!((c.r, c.g, c.b), (255, 200, 220));
+        // 近黑边缘案例：映射到 [0,0,0]±6 而非截断紫 [160,0,255]
+        let c = gamut_map_canvas_color("oklch(1.54% 0.90 275.02)", zero_canvas::CanvasColorSpace::Srgb).unwrap();
+        assert!(c.r <= 6 && c.g <= 6 && c.b <= 6, "({},{},{})", c.r, c.g, c.b);
+        // linear/f16 画布 → None（回落既有转换路径）
+        assert!(gamut_map_canvas_color("oklch(0.5 0.2 30)", zero_canvas::CanvasColorSpace::SrgbLinear).is_none());
+        assert!(gamut_map_canvas_color("oklch(0.5 0.2 30)", zero_canvas::CanvasColorSpace::DisplayP3Linear).is_none());
     }
 }

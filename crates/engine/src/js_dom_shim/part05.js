@@ -18928,12 +18928,22 @@
       var _gcs = _zwCanvasCtxSettings(arguments[1]);
       if (el._ctx) return el._ctx._zwCtxType === 'webgl' ? null : el._ctx;
       if (typeof __zw_canvas_op !== 'function') return null;
+      var _ctK38435 = (arguments.length > 1 && arguments[1] && typeof arguments[1] === 'object' && typeof arguments[1].colorType === 'string')
+        ? arguments[1].colorType : 'unorm8';
       var id = __zw_canvas_op('0', 'getContext2d', String(el.width), String(el.height),
-        _gcs.colorSpace,
-        (arguments.length > 1 && arguments[1] && typeof arguments[1] === 'object' && typeof arguments[1].colorType === 'string')
-          ? arguments[1].colorType : 'unorm8');
+        _gcs.colorSpace, _ctK38435);
       if (!id || String(id).charAt(0) === '!') return null;
       el._ctx = _zwMakeCtx2d(String(id));
+      // 刀k38435：记录创建属性——getContextAttributes() 语义（HTML
+      // #dom-context-2d-getcontextattributes；canvas-display-p3-gamut-mapping 断言
+      // colorSpace；colorType 来自 canvas color-type 提案——2d.color.space.* 语料）。
+      el._ctx._attrs = {
+        alpha: _gcs.alpha === undefined ? true : _gcs.alpha,
+        colorSpace: _gcs.colorSpace,
+        colorType: _ctK38435,
+        desynchronized: _gcs.desynchronized === undefined ? false : _gcs.desynchronized,
+        willReadFrequently: _gcs.willReadFrequently === undefined ? false : _gcs.willReadFrequently
+      };
       // R57：写 data-zw-canvas-ctx（painter 桥接 canvas 像素为页面图元——DOM canvas
       // 路径 part04 同语义；standalone 此前缺此属性，append 后 painter 找不到 ctx）。
       if (_handle && typeof __zw_set_attr_handle === 'function') {
@@ -20345,16 +20355,24 @@
     }
     if (this._ctx) return this._ctx;
     if (typeof __zw_canvas_op !== 'function') return null;
+    var _ocOpts = (arguments.length > 1 && arguments[1] && typeof arguments[1] === 'object') ? arguments[1] : {};
+    var _ocs = (typeof _ocOpts.colorSpace === 'string') ? _ocOpts.colorSpace : 'srgb';
+    var _oct = (typeof _ocOpts.colorType === 'string') ? _ocOpts.colorType : 'unorm8';
     var id = __zw_canvas_op('0', 'getContext2d', String(this.width), String(this.height),
-      (arguments.length > 1 && arguments[1] && typeof arguments[1] === 'object' && typeof arguments[1].colorSpace === 'string')
-        ? arguments[1].colorSpace : 'srgb',
-      (arguments.length > 1 && arguments[1] && typeof arguments[1] === 'object' && typeof arguments[1].colorType === 'string')
-        ? arguments[1].colorType : 'unorm8');
+      _ocs, _oct);
     if (!id || String(id).charAt(0) === '!') return null;
     this._ctx = _zwMakeCtx2d(String(id));
     // R34xx（color-type 目录）：记录 canvas 色彩空间（f16 浮点转换基准）。
-    this._ctx._cs = (arguments.length > 1 && arguments[1] && typeof arguments[1] === 'object' && typeof arguments[1].colorSpace === 'string')
-      ? arguments[1].colorSpace : 'srgb';
+    this._ctx._cs = _ocs;
+    // 刀k38435：创建属性记录（同 DOM canvas getContext——getContextAttributes 语义；
+    // worker 变体不做字典校验，字段宽容读取保持既有行为）。
+    this._ctx._attrs = {
+      alpha: _ocOpts.alpha === undefined ? true : _ocOpts.alpha,
+      colorSpace: _ocs,
+      colorType: _oct,
+      desynchronized: _ocOpts.desynchronized === undefined ? false : _ocOpts.desynchronized,
+      willReadFrequently: _ocOpts.willReadFrequently === undefined ? false : _ocOpts.willReadFrequently
+    };
     // R34xx：OffscreenCanvasRenderingContext2D 独立接口（spec——worker 变体的
     // self.OffscreenCanvasRenderingContext2D + 其 prototype 扩展/覆写生效）。
     // 懒创建（CanvasRenderingContext2D 由 _zwMakeCtx2d 头部确保存在）；prototype
@@ -20524,6 +20542,26 @@
       get: function () { return this._canvas; }
     });
     _zwAccName(Object.getOwnPropertyDescriptor(proto, 'canvas').get, 'get canvas');
+    // 刀k38435：getContextAttributes（HTML #dom-context-2d-getcontextattributes——
+    // 返回创建时 settings 的副本（每次新对象，调用方改写不回写状态）；colorType
+    // 来自 canvas color-type 提案字段。属性源：两个 getContext 工厂的 `_attrs`
+    // 槽（part05 DOM canvas / OffscreenCanvas）；缺槽（帧工厂等旁路创建）回落
+    // spec 字典缺省。k123 stub（part18-exclude-idl 表 req=0）在成员已存在时跳过。
+    Object.defineProperty(proto, 'getContextAttributes', {
+      value: function getContextAttributes() {
+        var a = this._attrs || {};
+        return {
+          alpha: a.alpha === undefined ? true : a.alpha,
+          colorSpace: a.colorSpace === undefined ? 'srgb' : a.colorSpace,
+          colorType: a.colorType === undefined ? 'unorm8' : a.colorType,
+          desynchronized: a.desynchronized === undefined ? false : a.desynchronized,
+          willReadFrequently: a.willReadFrequently === undefined ? false : a.willReadFrequently
+        };
+      },
+      writable: true,
+      enumerable: true,
+      configurable: true
+    });
     // R3079：fillStyle/strokeStyle 接受颜色串或 CanvasGradient 对象。spec — 设渐变后 getter 返回该渐变对象。
     // 渐变对象带 _zwGrad 标记（_zwMakeGradient）；命中走 setFillStyleGradient/setStrokeStyleGradient（host 查渐变
     // 注册表克隆到 context 样式），否则按颜色串解析。

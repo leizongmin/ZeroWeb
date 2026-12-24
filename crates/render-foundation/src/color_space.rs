@@ -150,6 +150,146 @@ fn oklab_to_srgb_u8(l: f64, a: f64, b: f64) -> (u8, u8, u8) {
     (linear_srgb_to_u8(lr), linear_srgb_to_u8(lg), linear_srgb_to_u8(lb))
 }
 
+// ── 画布色域映射（CSS Color 4 §14.2.1/§14.2.2）────────────────────────
+
+/// 刀k38435：画布色域映射目的地（css-color-4 §14.2.2 的 destination；对应 canvas
+/// 2d `getContext({colorSpace})` 的取值）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GamutDest {
+    /// sRGB 画布（css-color-4 §8）。
+    Srgb,
+    /// display-p3 画布（css-color-4 §9.2；传递函数与 sRGB 相同）。
+    DisplayP3,
+}
+
+/// 线性 sRGB → 线性 display-p3 复合矩阵（css-color-4 §19 有理矩阵
+/// XYZ_to_lin_P3 × lin_sRGB_to_XYZ 的 Fractions 精确乘积；字面量取 f64
+/// 最短 round-trip 形，与 17 位直誊逐位同值）。
+const SRGB_TO_P3_LIN: [f64; 9] = [
+    0.8224619687143623,
+    0.17753803128563775,
+    0.0,
+    0.03319419885096162,
+    0.9668058011490384,
+    0.0,
+    0.017082630721120033,
+    0.07239744066396347,
+    0.9105199286149165,
+];
+
+/// 线性 display-p3 → 线性 sRGB 复合矩阵（css-color-4 §19 有理矩阵
+/// XYZ_to_lin_sRGB × lin_P3_to_XYZ 的 Fractions 精确乘积）。
+/// 注意 (2,2)=1.0983 是正确的：P3 蓝原色与 sRGB 蓝同色度但亮度不同
+///（Y 0.0793 vs 0.0722），蓝列**不是**恒等列。
+const P3_TO_SRGB_LIN: [f64; 9] = [
+    1.2249401762805598,
+    -0.22494017628055996,
+    0.0,
+    -0.04205695470968816,
+    1.042056954709688,
+    0.0,
+    -0.019637554590334432,
+    -0.07863604555063189,
+    1.0982736001409663,
+];
+
+/// 刀k38435：css-color-4 §14.2.2 binary search gamut mapping with local MINDE
+/// —— unorm8 画布 fillStyle/strokeStyle 的 oklch()/oklab() 语义：色域外颜色按
+/// 恒定 OKLab 亮度/色相降 chroma 至 deltaEOK(clipped, current) < JND，而非逐通道
+/// 截断（逐通道截断产生色相偏移——§14.1.1）。输入 OKLab 分量（L 常态 [0,1]，
+/// a/b 无界），返回目的地空间**线性** RGB（clip 步已截到 [0,1]；调用方再做传递
+/// 函数编码）。伪代码逐字对齐：<https://drafts.csswg.org/css-color-4/#GMA-Binary-local-MINDE>
+pub fn css_gamut_map_oklab(l: f64, a: f64, b: f64, dest: GamutDest) -> (f64, f64, f64) {
+    // spec 步骤 8-9：JND 0.02（deltaEOK）；epsilon 0.0001。
+    const JND: f64 = 0.02;
+    const EPS: f64 = 0.0001;
+    // in-gamut 判定浮点噪声容忍（线性分量 [-1e-6, 1+1e-6] 视为在色域内；
+    // k38435 oracle 按此口径对 WPT 全部 35 案验证通过）。
+    const G_EPS: f64 = 1e-6;
+
+    let cos_h = b.atan2(a).cos();
+    let sin_h = b.atan2(a).sin();
+    let c0 = a.hypot(b);
+
+    // chroma → 目的地线性 RGB（恒定 L/h 射线，spec 步骤 2 的 origin_OkLCh 形）
+    let lin_of = |chroma: f64| {
+        let (lr, lg, lb) = oklab_to_linear_srgb(l, chroma * cos_h, chroma * sin_h);
+        match dest {
+            GamutDest::Srgb => (lr, lg, lb),
+            GamutDest::DisplayP3 => mat3_mul(SRGB_TO_P3_LIN, lr, lg, lb),
+        }
+    };
+    let clamp01 = |x: f64| x.clamp(0.0, 1.0);
+    // clip（spec 步骤 10）：线性分量截断——传递函数单调且 0/1 为不动点，与
+    // gamma 空间截断等价。
+    let clip = |chroma: f64| {
+        let (r, g, bl) = lin_of(chroma);
+        (clamp01(r), clamp01(g), clamp01(bl))
+    };
+    let in_gamut = |chroma: f64| {
+        let (r, g, bl) = lin_of(chroma);
+        (-G_EPS..=1.0 + G_EPS).contains(&r)
+            && (-G_EPS..=1.0 + G_EPS).contains(&g)
+            && (-G_EPS..=1.0 + G_EPS).contains(&bl)
+    };
+    // 目的地线性 RGB → OKLab（deltaEOK 距离用——§20.3 OKLab 欧氏距离）
+    let ok_of = |rgb: (f64, f64, f64)| match dest {
+        GamutDest::Srgb => linear_srgb_to_oklab(rgb.0, rgb.1, rgb.2),
+        GamutDest::DisplayP3 => {
+            let (lr, lg, lb) = mat3_mul(P3_TO_SRGB_LIN, rgb.0, rgb.1, rgb.2);
+            linear_srgb_to_oklab(lr, lg, lb)
+        }
+    };
+    let delta_ok = |clipped: (f64, f64, f64), cur_a: f64, cur_b: f64| {
+        let ok = ok_of(clipped);
+        ((ok.0 - l).powi(2) + (ok.1 - cur_a).powi(2) + (ok.2 - cur_b).powi(2)).sqrt()
+    };
+
+    // 步骤 3-4：L ≥ 1 → 媒体白；L ≤ 0 → 媒体黑（先于 in-gamut 检查）。
+    if l >= 1.0 {
+        return (1.0, 1.0, 1.0);
+    }
+    if l <= 0.0 {
+        return (0.0, 0.0, 0.0);
+    }
+    // 步骤 6：已在色域内 → relative colorimetric 直转。
+    if in_gamut(c0) {
+        let rgb = lin_of(c0);
+        return (clamp01(rgb.0), clamp01(rgb.1), clamp01(rgb.2));
+    }
+    // 步骤 11-14：初始 clip 的 deltaEOK < JND → 直接取 clipped。
+    let mut clipped = clip(c0);
+    if delta_ok(clipped, a, b) < JND {
+        return clipped;
+    }
+    // 步骤 15-18：chroma 二分。min 侧须真实在色域内（min_inGamut 门控——否则
+    // E<JND 的 clip 值只是「视觉不可分辨」，仍可能在色域外）。
+    let mut min = 0.0f64;
+    let mut max = c0;
+    let mut min_in_gamut = true;
+    while max - min > EPS {
+        let chroma = (min + max) / 2.0;
+        if min_in_gamut && in_gamut(chroma) {
+            min = chroma;
+            continue;
+        }
+        let c = clip(chroma);
+        let e = delta_ok(c, chroma * cos_h, chroma * sin_h);
+        if e < JND {
+            if JND - e < EPS {
+                return c;
+            }
+            min_in_gamut = false;
+            min = chroma;
+        } else {
+            max = chroma;
+        }
+        clipped = c;
+    }
+    // 步骤 19：返回最后的 clipped。
+    clipped
+}
+
 // ── 色相插值（CSS Color 4 §13.5）──────────────────────────────────────
 
 /// 计算两色相 h0→h1 在指定 hue method 下的插值色相（h0 + t·delta）。
@@ -891,5 +1031,113 @@ mod r56h_tests {
         let (x, y, z) = srgb_u8_to_prophoto(255, 0, 0);
         let (r, g, b) = prophoto_to_srgb_u8(x, y, z);
         assert!(approx(r, 255) && approx(g, 0) && approx(b, 0), "{r} {g} {b}");
+    }
+}
+
+#[cfg(test)]
+mod gamut_map_tests {
+    use super::*;
+
+    /// oklch → OKLab → §14.2.2 色域映射 → sRGB 传递函数编码 → u8（测试链路与
+    /// engine canvas 桥的 oklch 臂同构）。
+    fn oklch_to_u8(l: f64, c: f64, h_deg: f64, dest: GamutDest) -> (u8, u8, u8) {
+        let rad = h_deg.to_radians();
+        let (lr, lg, lb) = css_gamut_map_oklab(l, c * rad.cos(), c * rad.sin(), dest);
+        let q = |x: f64| (srgb_encode(x) * 255.0).round().clamp(0.0, 255.0) as u8;
+        (q(lr), q(lg), q(lb))
+    }
+
+    /// css-color-4 §14.1.3 示例色（display-p3 黄 → sRGB）。注意示例正文给出的
+    /// oklch(0.96476 0.21094 110.23) = srgb(0.99116 0.99733 0.00001) 是**色域边界
+    /// 交点**（引言演示用）；§14.2.2 binary search 算法按 JND 提前收敛，结果为
+    /// srgb(0.99623 0.99901 0.00000)——与 color.js toGamut({method:'css'}) 一致
+    ///（k38435 node 实测）。
+    #[test]
+    fn test_gamut_map_p3_yellow_to_srgb() {
+        let (lr, lg, lb) = {
+            let rad = 110.23_f64.to_radians();
+            css_gamut_map_oklab(0.96476, 0.24503 * rad.cos(), 0.24503 * rad.sin(), GamutDest::Srgb)
+        };
+        let enc = |x: f64| (srgb_encode(x) * 1000.0).round() / 1000.0;
+        let er = enc(lr);
+        let eg = enc(lg);
+        assert!((er - 0.99623).abs() < 2e-3, "r={er}");
+        assert!((eg - 0.99901).abs() < 2e-3, "g={eg}");
+        assert!(lb.abs() < 2e-3, "b={lb}");
+    }
+
+    /// L 出 [0,1] → 媒体白/黑（spec 步骤 3-4，先于 in-gamut 检查）。
+    #[test]
+    fn test_gamut_map_white_black_branches() {
+        assert_eq!(css_gamut_map_oklab(1.0, 0.4, 0.3, GamutDest::Srgb), (1.0, 1.0, 1.0));
+        assert_eq!(
+            css_gamut_map_oklab(0.0, 0.4, 0.3, GamutDest::DisplayP3),
+            (0.0, 0.0, 0.0)
+        );
+        assert_eq!(css_gamut_map_oklab(1.5, 0.1, 0.1, GamutDest::Srgb), (1.0, 1.0, 1.0));
+    }
+
+    /// 色域内颜色直转不变形（spec 步骤 6）。
+    #[test]
+    fn test_gamut_map_in_gamut_passthrough() {
+        // sRGB 红 oklch(0.627955 0.257683 29.234)：色域内 → 原样。
+        let (r, g, b) = oklch_to_u8(0.627955, 0.257683, 29.234, GamutDest::Srgb);
+        assert!((r as i16 - 255).abs() <= 1 && g <= 2 && b <= 2, "({r},{g},{b})");
+    }
+
+    /// WPT canvas-srgb-gamut-mapping 案例（MINDE 注释值——三算法均值±tol 更宽，
+    /// 此处按 MINDE 本值断言）。
+    #[test]
+    fn test_gamut_map_wpt_cases_srgb() {
+        // oklch(90% 0.35 0)：MINDE [255.00, 200.23, 219.68]
+        assert_eq!(oklch_to_u8(0.9, 0.35, 0.0, GamutDest::Srgb), (255, 200, 220));
+        // oklch(80% 0.35 0)：MINDE [255.00, 145.71, 185.67]
+        assert_eq!(oklch_to_u8(0.8, 0.35, 0.0, GamutDest::Srgb), (255, 146, 186));
+        // 近白案例：oklch(0.99999994 0.05 0) MINDE [255.00, 248.98, 254.37]
+        //（页面 mapped [255,253,255]±6）
+        assert_eq!(oklch_to_u8(0.99999994, 0.05, 0.0, GamutDest::Srgb), (255, 249, 254));
+    }
+
+    /// 近黑边缘案例（csswg-drafts#14698 引入）：低亮度高 chroma 仍映射到近黑，
+    /// 而非截断成蓝/紫（clipped [160,0,255]）。
+    #[test]
+    fn test_gamut_map_near_black_edge() {
+        let (r, g, b) = oklch_to_u8(0.0154, 0.90, 275.02, GamutDest::Srgb);
+        assert!(r <= 6 && g <= 6 && b <= 6, "({r},{g},{b}) want [0,0,0]±6");
+    }
+
+    /// display-p3 目的地（WPT canvas-display-p3-gamut-mapping 页 MINDE 注释值）。
+    #[test]
+    fn test_gamut_map_wpt_cases_p3() {
+        // oklch(90% 0.3 240) → p3：MINDE [183.85, 228.53, 255.00]
+        assert_eq!(oklch_to_u8(0.9, 0.3, 240.0, GamutDest::DisplayP3), (184, 229, 255));
+        // oklch(50% 0.35 210) → p3：MINDE [0.00, 115.10, 138.38]
+        assert_eq!(oklch_to_u8(0.5, 0.35, 210.0, GamutDest::DisplayP3), (0, 115, 138));
+    }
+
+    /// 复合矩阵常数与 §19 分步（lin sRGB→XYZ→lin P3）一致（防护誊写错误）。
+    #[test]
+    fn test_composite_matrices_match_chained() {
+        // §19 有理矩阵直取（免十进制誊写）：lin_sRGB_to_XYZ 与 XYZ_to_lin_P3。
+        let srgb2xyz: [[f64; 3]; 3] = [
+            [506752.0 / 1228815.0, 87881.0 / 245763.0, 12673.0 / 70218.0],
+            [87098.0 / 409605.0, 175762.0 / 245763.0, 12673.0 / 175545.0],
+            [7918.0 / 409605.0, 87881.0 / 737289.0, 1001167.0 / 1053270.0],
+        ];
+        let xyz2p3: [[f64; 3]; 3] = [
+            [446124.0 / 178915.0, -333277.0 / 357830.0, -72051.0 / 178915.0],
+            [-14852.0 / 17905.0, 63121.0 / 35810.0, 423.0 / 17905.0],
+            [11844.0 / 330415.0, -50337.0 / 660830.0, 316169.0 / 330415.0],
+        ];
+        for i in 0..3 {
+            for j in 0..3 {
+                let chained: f64 = (0..3).map(|t| xyz2p3[i][t] * srgb2xyz[t][j]).sum();
+                assert!(
+                    (chained - SRGB_TO_P3_LIN[i * 3 + j]).abs() < 1e-12,
+                    "({i},{j}) chained={chained} vs {}",
+                    SRGB_TO_P3_LIN[i * 3 + j]
+                );
+            }
+        }
     }
 }
