@@ -604,6 +604,12 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **签名级归因**（probe_pre 插桩 run，`:28:24` 468 ticks=17.3% 为探针包装器，扣除后 ~2232 有效）：**JS 线程忙 ~2.7s（1ms 采样）vs Chrome 同窗 ~0.48s = 精确 5.6x CPU 差**。引擎 shim 胶水面合计 ~30%：`decode :33597` 109 ticks（4.0%）——**已定位 = `TextDecoder.decode()`**（blob 轴线 33597 = part02.js:1805，encoding-compat M2 host 有状态 decoder；bilibili fetch 响应体 2.9MB JS+文档+JSON 全经 shim TextDecoder→host wire 往返解码，潜在刀面：utf-8 快路/wire 直返串化）、`_fcKind` 2.7%、gCS query 2.9%、`_io_rectFromSelBatch` 3.7%（上轮批量刀在剖面可见）、`__zw_load_module` 2.1%、`_zwTrapGetBodyRef` 1.8%、set/write 2%、querySelectorAll 1.2%、`_domRectFromId`/`_childNodeList`/`_r140Refresh`/`_makeResponseFromWire`/`_zwDocAllElements`/`_makeProxy` 各 0.6-0.9%。native top 57%（V8 内建嵌入段）+ ntdll 16.5%（syscall/分配 churn）+ VCRUNTIME 5.6%。
 - **RFC 数据基座齐备**：页面函数级差距（我们 vs Chrome 同函数分布）、wire decode 热点（decode/fcKind/makeResponse ~7%）、原生路由/双布局两案的量化前置全部就位。Stage 1 候选排序更新：A) wire payload decode 通道（~110ms，避免 base64/串化或增批）；B) 原生路由切片（多周）；C) 双布局合并（多会话）。
 
+## 追加：Stage 1-A 落地——TextDecoder ASCII 快路（文件交换 A/B 三臂定谳）
+
+- **实施**（part02.js `_zwUtf8FastDecode` + decode 非 stream 臂）：仅**全 ASCII** 响应体走快路（批量 `String.fromCharCode.apply` 8192-chunk 直组串），含多字节返 null 回落逐字节状态机（U+FFFD/fatal/long-form 排除语义逐位不变）；stream 面不走快路（跨 chunk 状态驻留不变）。
+- **A/B 三臂**（同机同协议文件交换，3MB 合成体）：①纯 ASCII：状态机 114-115ms → 快路 **44-63ms（~2x）**；②mixed 1% 多字节：escape+decodeURIComponent 全串两遍臂 122-149ms **慢于**状态机 115-119ms（首轮实现的该臂被 A/B 否证弃用）→ 回落臂 113-120ms 持平 ✓；③语义 parity 钉测 7 面（ASCII/多字节 BMP+astral/非法 non-fatal U+FFFD/overlong/截断尾/fatal throw/stream 驻留）+ 既有 streaming/legacy labels/R2771 全绿。
+- **预期 loadMs 效应**：bilibili 装载窗口 decode 税 109ms 中响应体主体为纯 ASCII JS/JSON → 减半 ≈ **-40~60ms**——签名级（decode tick 份额）可验，loadMs 仍在散布带边缘；后续按 ZW_PROF_HIGH_RES_TIMER=1 + v8prof-attr.mjs 复测 decode 份额（预期 109→~50 ticks）。
+
 
 
 
