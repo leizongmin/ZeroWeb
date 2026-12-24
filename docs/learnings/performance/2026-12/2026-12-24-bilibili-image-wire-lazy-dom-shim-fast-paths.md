@@ -585,6 +585,13 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **下一刀排序**：A) gBCR 强制布局成本（259.6ms/145 次，单次 107ms 单点）——pending 布局重算的增量化为最大单项；B) 原生绑定覆盖审计——js_worker 已装 `install_worker_native_dom_bindings`（R384 default-on）但热路径仍走 `__zw_*` 字符串 wire（__zw_parent 20,492 次、get_attr_handle 7,650 次）——查这些算子为何未走原生通道；C) 定时器/IO 唤醒节流对照 Chrome 语义。每刀独立 A/B。
 - 工具沉淀：`target/chrome-profiler.mjs`（Profiler domain 采样 + 自时间聚合 + load 事件标记；注意 .mjs 内不能用 require——JSON 落盘改 import fs）。
 
+## 追加：候选刀 A/B 实施前审计——双双否证（memo 已存在 / 原生通道是未路由脚手架）
+
+- **刀 B（原生绑定覆盖审计）定谳**：R384 装的原生绑定是**已安装未路由的脚手架**——webview（webview.rs:4238）与 worker（js_worker.rs:1566）两路径都只经 escape-hatch 注册 `__zw_native_get_document`/`__zw_native_create_element` 等**工厂全局**，shim 对其零引用（全 shim 仅 part03:2460 一处注释）；页面对象恒为 shim proxy（953k 陷阱入口佐证）。mod.rs:11 明示「run_page_scripts 生产接线…为**下一切片**」——即生产路由从未实施。「恢复原生通道」= 补完整个路由切片（shim proxy 承载 FORM named-first 门/CE 机制/expando/live collections 数千行为面），多周工程非单刀。原生绑定在 dom_bindings 自测（直呼 escape-hatch）可达，生产页面不可达。
+- **刀 A（gBCR 增量化）实施前审计**：`RECT_LAYOUT_CACHE` 布局 memo **已存在**（rect_bridge.rs:440-479，键 html+drain_gen+mlen+viewport + `generation_cache_matches` 校验 css/adopted/外链条目代际）；命中校验用 `Arc::ptr_eq` O(1)（computed_style_cache.rs:7094）。145 次 gBCR = 1 次 107ms 冷窗口首算（1MB HTML parse+style+layout，正当成本）+ 144 次 × ~1.8ms 命中（含 ~1MB html 串比较 ~0.1ms/次）。剩余可削减 ~50-150ms（命中路径解析+校验），非此前估的 250ms 单刀。
+- **真正的结构肥肉（下一阶段排序）**：①**双布局**——worker 桥 pending 视图（gBCR/gCS 触发）与渲染管线 mutationrender 对同一文档各算一遍布局（156 次 mutationrender × 全管线 vs 桥内 RECT_LAYOUT_CACHE），共享/合并是架构刀；②**原生路由切片**（mod.rs:11 挂账的下一切片）——让页面可见 DOM 走原生对象，绕开 953k 陷阱入口与字符串 wire，预期削减 shim 层大部分诱增 CPU；③两者都是多会话工程，单轮 A/B 验证的微刀已收敛殆尽（各 ~50-150ms 理论面）。
+- 结论诚实化：Session 已实施的可单轮完成 knives（陷阱快路/IO 批量/谓词放宽/DOM 惰性化）理论面均在 50-150ms 级且多被散布带吞没；3.3s 差距的主体（bundle 执行 1.6s vs Chrome 0.2s）需要 ②原生路由 或 ③双布局合并 这类多会话结构刀才能撼动。
+
 
 
 
