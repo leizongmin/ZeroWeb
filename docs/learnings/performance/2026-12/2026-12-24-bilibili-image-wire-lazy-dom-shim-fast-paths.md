@@ -407,3 +407,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 临时分段计时（`__s95Seg`，已还原）显示 `__zw_set_current_script` 20 次共 46–49ms，其中 `_zwIsRemovedNode` 占 25ms、元素解析占 20ms；装载期多数时刻 `_zwRemovedSels`/`_zwRemovedHandles` 均为空，但每次仍沿 `parentNode` 链走查 4 层代理。
 - `part03.js` 新增 `_zwRemovedSelsCount`/`_zwRemovedHandlesCount` 维护（mark/unmark 用 `hasOwnProperty` 防原型键污染、`__zwPa2ClearRemovedTables` 归零）；`_zwIsRemovedNode` 在计数均为 0 时直接返回 false，`_zwIsRemoved` 同步加门。
 - 验证：`zero-engine --lib remove` 69 项通过；`cargo fmt --all -- --check` 通过；rebuild release 通过；`probe_s95` 同页 `__zw_set_current_script` 52.65ms/20 次降至 26.03ms/20 次；fresh profile bilibili 3 次有效 `loadMs` 3892 / 3930 / 3879 ms（中位数 3892ms，前轮 3906ms；els 1668–2204 页面变体）。
+
+## 追加：InsertAdjacentText 变更收窄与增量祖先链延迟物化
+
+- 临时诊断（`ZW_HV_DIAG2`，已还原）显示 handle 视图槽在装载期的样式重算占 `ensure` 大头（多次 30–75ms）：`collect_handle_view_changes` 对每条 `InsertAdjacentText` 无条件把目标与父级都加入 changed，bilibili 对 `div.container` 的数千次文本插入导致整个容器子树反复重算；同时 `compute_styles_incremental_cached` 在祖先链缓存命中时对每个命中祖先克隆整份 `ComputedStyle`/`CustomProperties`，且每个 changed 节点重复构建空 `ShadowScopeView`。
+- `computed_style_cache.rs` 新增 `_hv_element_is_empty_for_style`（同 `:empty` 匹配语义），`InsertAdjacentText` 只把真实改变空状态的容器（或 textarea 的 `:blank`/`:placeholder-shown`）加入 changed；`style-system/src/lib.rs` 的 `compute_styles_incremental_impl` 延迟到最近命中祖先处一次性物化 parent_style/parent_custom/self.custom_properties，并把 `incremental_shadow_view` 提到循环外构建，保持逐项语义等价。
+- 验证：`zero-engine --lib insert_adjacent` 22 项通过、`zero-style-system --lib incremental` 16 项通过；`cargo fmt --all -- --check` 通过；rebuild release 通过；fresh profile bilibili 3 次有效 `loadMs` 4068 / 3914 / 3846 ms（中位数 3914ms，前轮 3892ms；els 1683/2274/1773 页面变体，load 差在波动带内）。

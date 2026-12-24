@@ -1355,6 +1355,16 @@ impl StyleSystem {
         } else {
             None
         };
+        let incremental_empty_index = matcher::build_stylesheet_index_with_media(&[], None);
+        let incremental_shadow_view = ShadowScopeView {
+            scopes: &[],
+            indexes: &[],
+            empty_index: &incremental_empty_index,
+            // 增量路径恒 light 子树（shadow 封闭变更入口已退全量）——文档表通道
+            // 不可达，空视图对齐 scopes 面。
+            doc_sheets: &[],
+            doc_index: &incremental_empty_index,
+        };
         for &nid in &process_changed {
             // 祖先链（父级及以上）单节点重算 → 恢复父 style + custom 继承链。
             let mut chain: Vec<NodeId> = Vec::new();
@@ -1369,22 +1379,33 @@ impl StyleSystem {
             // 链走自根向下压入的容器条目数——本 changed 项结束后弹回，
             // 下一 changed 项从干净链开始（≡ 全量递归的平衡 push/pop）。
             let mut pushed_containers = 0usize;
+            // OPTIMIZATION：祖先链缓存命中项延迟物化——旧实现对每个命中祖先克隆
+            // 整份 ComputedStyle + CustomProperties（多 changed 节点 × 深度 × 每项
+            // 3KB 表拷贝，bilibili 装载期增量样式 30-50ms/次）；改为只记最近命中
+            // cid，下一未命中祖先或链尾递归前一次性物化，语义与逐层覆盖等价。
+            let mut cached_last: Option<NodeId> = None;
             for &cid in &chain {
                 let Some(node_data) = doc.get(cid) else { continue };
                 if !matches!(&node_data.kind, NodeKind::Element(_)) {
                     continue;
                 }
                 if let Some(cache) = chain_cache.as_ref()
-                    && let Some((cs, cc, ce)) = cache.get(&cid)
+                    && let Some((_cs, _cc, ce)) = cache.get(&cid)
                 {
-                    parent_style = Some(cs.clone());
-                    parent_custom = cc.clone();
-                    self.custom_properties = cc.clone();
                     if let Some(ce) = ce {
-                        self.container_chain.push(ce.clone());
+                        let ce_clone = ce.clone();
+                        self.container_chain.push(ce_clone);
                         pushed_containers += 1;
                     }
+                    cached_last = Some(cid);
                     continue;
+                }
+                if let Some(prev_cid) = cached_last.take() {
+                    if let Some((cs, cc, _ce)) = chain_cache.as_ref().and_then(|c| c.get(&prev_cid)) {
+                        parent_style = Some(cs.clone());
+                        parent_custom = cc.clone();
+                        self.custom_properties = cc.clone();
+                    }
                 }
                 let mut s = *self.compute_element_style_internal(
                     doc,
@@ -1445,20 +1466,17 @@ impl StyleSystem {
                 parent_style = Some(s.clone());
                 styles.insert(cid, s);
             }
+            if let Some(prev_cid) = cached_last {
+                if let Some((cs, cc, _ce)) = chain_cache.as_ref().and_then(|c| c.get(&prev_cid)) {
+                    parent_style = Some(cs.clone());
+                    parent_custom = cc.clone();
+                    self.custom_properties = cc.clone();
+                }
+            }
             // 变更节点 + 子树重算（含伪元素与既有递归完整逻辑）。递归内部按
             // 下行语义自行压/弹变更节点自身条目，这里先弹回链走压入的部分。
             // s168：增量路径无 shadow 作用域输入——shadow 封闭变更已在入口退全量，
             // 此处恒 light 子树，空视图即可（ShadowRoot 分支不可达）。
-            let incremental_empty_index = matcher::build_stylesheet_index_with_media(&[], None);
-            let incremental_shadow_view = ShadowScopeView {
-                scopes: &[],
-                indexes: &[],
-                empty_index: &incremental_empty_index,
-                // 增量路径恒 light 子树（shadow 封闭变更入口已退全量）——文档表通道
-                // 不可达，空视图对齐 scopes 面。
-                doc_sheets: &[],
-                doc_index: &incremental_empty_index,
-            };
             self.compute_styles_recursive(
                 doc,
                 nid,

@@ -2468,6 +2468,25 @@ fn _hv_is_connected_element(doc: &Document, nid: NodeId) -> bool {
     matches!(doc.get(nid).map(|n| &n.kind), Some(zero_dom::NodeKind::Element(_))) && _hv_is_connected(doc, nid)
 }
 
+/// 视图 `:empty` 匹配快照（同 matcher::is_empty_element）：无元素子且无非空文本子
+///（注释/PI/空文本不计）。InsertAdjacentText 只有把「空容器」变为非空才改变元素
+/// 选择器匹配；已有元素子或非空文本子时插入文本不影响任何元素样式（文本排版由布局
+/// 吸收，元素匹配、继承与子样式不变）。
+fn _hv_element_is_empty_for_style(doc: &Document, nid: NodeId) -> bool {
+    let Some(node) = doc.get(nid) else {
+        return false;
+    };
+    for &child in &node.children {
+        let Some(ch) = doc.get(child) else { continue };
+        match &ch.kind {
+            zero_dom::NodeKind::Element(_) => return false,
+            zero_dom::NodeKind::Text(t) if !t.content.is_empty() => return false,
+            _ => {}
+        }
+    }
+    true
+}
+
 fn _hv_push_changed(doc: &Document, out: &mut Vec<NodeId>, nid: NodeId) {
     if _hv_is_connected_element(doc, nid) {
         out.push(nid);
@@ -2745,17 +2764,42 @@ fn collect_handle_view_changes(
                     }
                 }
             }
-            DomMutation::InsertAdjacentText { selector, .. } => {
+            DomMutation::InsertAdjacentText {
+                selector,
+                position,
+                text,
+            } => {
                 let nid = super::find_by_selector(doc, selector)?;
                 if is_style_or_meta(doc, nid) || !_hv_is_element(doc, Some(nid))? {
                     return None;
                 }
-                _hv_push_changed(doc, &mut plan.changed, nid);
-                if let Some(p) = doc.parent_node(nid) {
+                let parent = doc.parent_node(nid);
+                if let Some(p) = parent {
                     if is_style_or_meta(doc, p) {
                         return None;
                     }
-                    _hv_push_changed(doc, &mut plan.changed, p);
+                }
+                // OPTIMIZATION：插入文本节点只可能改变插入容器的 `:empty`（以及
+                // textarea 的 `:blank`/`:placeholder-shown` 空内容判定），不影响选项/
+                // 兄弟元素计数（元素子才计数）与 textarea 之外的继承；旧实现无条件把
+                // 目标与父级都入 changed，bilibili 装载期对 div.container 的数千次
+                // InsertAdjacentText 每次都整棵容器子树重算样式（~50ms/次）。
+                // 容器非空（已有元素子或非空文本）且非 textarea → 无需重算任何样式。
+                let container = match position.as_str() {
+                    "beforebegin" | "afterend" => parent,
+                    _ => Some(nid),
+                };
+                if let Some(c) = container
+                    && _hv_is_element(doc, Some(c)) == Some(true)
+                    && !text.is_empty()
+                {
+                    let is_textarea = matches!(
+                        doc.get(c).map(|n| &n.kind),
+                        Some(zero_dom::NodeKind::Element(e)) if e.local_name() == "textarea"
+                    );
+                    if is_textarea || _hv_element_is_empty_for_style(doc, c) {
+                        _hv_push_changed(doc, &mut plan.changed, c);
+                    }
                 }
             }
             DomMutation::AppendChild {
