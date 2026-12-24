@@ -9935,8 +9935,10 @@ fn stylesheet_has_tree_counting(rules: &[zero_css_parser::ast::Rule]) -> bool {
 /// 声明值含 tree-counting 函数形（大小写不敏感——函数名 parse 期
 /// eq_ignore_ascii_case 同口径）。
 fn decl_value_has_tree_counting(value: &str) -> bool {
-    let v = value.to_ascii_lowercase();
-    v.contains("sibling-index(") || v.contains("sibling-count(")
+    value
+        .as_bytes()
+        .windows(14)
+        .any(|w| w.eq_ignore_ascii_case(b"sibling-index(") || w.eq_ignore_ascii_case(b"sibling-count("))
 }
 
 /// 级联值表含 tree-counting 函数形（每元素求值门控：仅 sibling 页承担
@@ -9952,16 +9954,13 @@ fn cascaded_has_tree_counting(cascaded: &HashMap<String, String>) -> bool {
 /// oracle 豁免门；字符串字面内词假阳无害，假阳方向＝放行后续站＝
 /// k259 前行为）。
 pub(crate) fn has_substitution_fn_call(value: &str) -> bool {
-    let lower = value.to_ascii_lowercase();
-    let b = lower.as_bytes();
-    for i in 0..b.len() {
-        let hit = (b[i] == b'v' && lower[i..].starts_with("var(")) || (b[i] == b'e' && lower[i..].starts_with("env("));
-        if hit {
-            // 词边界：前邻非 ident 续字符（`xvar(` 不识别）。
-            let ok_prev = i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'-' || b[i - 1] == b'_');
-            if ok_prev {
-                return true;
-            }
+    // OPTIMIZATION: 无分配字节窗口扫描（旧实现每值 to_ascii_lowercase 分配）。
+    let b = value.as_bytes();
+    for (i, window) in b.windows(4).enumerate() {
+        if (window.eq_ignore_ascii_case(b"var(") || window.eq_ignore_ascii_case(b"env("))
+            && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'-' || b[i - 1] == b'_'))
+        {
+            return true;
         }
     }
     false
@@ -9974,10 +9973,13 @@ pub(crate) fn has_substitution_fn_call(value: &str) -> bool {
 /// 按 [`crate::cascade`] k272 机制（旁表登记＋4.53 站规则粒度重选）消费；
 /// 常规属性 deferred 形（attr(var(--y), revert-rule)）产物经 4.77 站重选。
 fn is_css_wide_keyword_value(value: &str) -> bool {
-    matches!(
-        value.trim().to_ascii_lowercase().as_str(),
-        "inherit" | "initial" | "unset" | "revert" | "revert-layer" | "revert-rule"
-    )
+    let v = value.trim();
+    v.eq_ignore_ascii_case("inherit")
+        || v.eq_ignore_ascii_case("initial")
+        || v.eq_ignore_ascii_case("unset")
+        || v.eq_ignore_ascii_case("revert")
+        || v.eq_ignore_ascii_case("revert-layer")
+        || v.eq_ignore_ascii_case("revert-rule")
 }
 
 /// 值内出现 revert 族关键字（revert/revert-layer/revert-rule）——k273 if()/

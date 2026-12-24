@@ -74,14 +74,13 @@ pub(crate) struct IfEvalCtx<'a> {
 /// if 调用）。站前 any() 预滤门；字符串字面内形似体由站内字符串感知
 /// 解析天然跳过。
 pub(crate) fn has_if_call(value: &str) -> bool {
-    let lower = value.to_ascii_lowercase();
-    let bytes = lower.as_bytes();
-    for k in 0..bytes.len().saturating_sub(2) {
-        if &bytes[k..k + 3] == b"if(" {
-            // ident 边界：`notify(` 的 if( 前是 ident 字符 → 非独立函数名。
-            if k > 0 && is_ident_byte(bytes[k - 1]) {
-                continue;
-            }
+    // OPTIMIZATION: 无分配逐字节 ASCII 大小写不敏感扫描（旧实现每值 lowercase 整串）。
+    let bytes = value.as_bytes();
+    if bytes.len() < 3 {
+        return false;
+    }
+    for k in 0..=bytes.len() - 3 {
+        if bytes[k..k + 3].eq_ignore_ascii_case(b"if(") && (k == 0 || !is_ident_byte(bytes[k - 1])) {
             return true;
         }
     }

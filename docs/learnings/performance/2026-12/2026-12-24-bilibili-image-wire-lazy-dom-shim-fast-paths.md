@@ -340,3 +340,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 临时 `COMPDIAG`（`ZW_COMP_DIAG`，已还原）显示计算样式 29ms 拆分：`inherit` 12ms、`custom` 5.5ms、`xform` 4.9ms、`varres` 3.4ms、`compute` 1.2ms。
 - `resolve_var_in_cascaded` 的 `filter_map().collect()` 因 `size_hint().0 = 0` 从零容量反复扩容；改为 `HashMap::with_capacity(cascaded.len())` 后 `extend`。`compute_element_style_internal` 中 `own_typed_registered_active`、`has_var_values` 先判断 `registered_properties` 非空再扫描 cascaded/custom map，空白注册页免逐元素全表扫描。
 - 验证：`zero-style-system --lib inherit` 241 项、`var` 191 项通过；`cargo fmt --all -- --check` 通过；fresh profile bilibili 3 次 `loadMs` 6103 / 6316 / 6041 ms（中位 6103ms，页面/网络波动带内）。
+
+## 追加：if()/substitution/tree-counting 值扫描去小写分配
+
+- `if_function::has_if_call`、`has_substitution_fn_call`、`decl_value_has_tree_counting`、`is_css_wide_keyword_value` 在样式值门禁/生产 IACVT 扫描热路径上每值调用：旧实现分别 `to_ascii_lowercase()` 分配整串后 `contains`/线性扫描。
+- 改为字节窗口 `eq_ignore_ascii_case` 无分配扫描（保持 ident 前邻边界语义）；`is_css_wide_keyword_value` 改链式 `eq_ignore_ascii_case` 匹配 trim 后关键字。
+- 验证：`zero-style-system --lib if_function` 18 项、`tree_counting` 10 项通过；`cargo fmt --all -- --check` 通过；同页探针 K3 `wall 57.4→51.3ms`、`computed 30.8→27.5ms`，大帧 `style_ms ~76.1→65.7ms`；fresh profile bilibili 3 次 `loadMs` 5931 / 6277 / 5909 ms（中位 5931ms，前轮 6103ms）。
