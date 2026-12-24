@@ -227,3 +227,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 级联递归原对每个元素构造 `ContainerEntry`（含 `element_attrs_snapshot` 全属性 HashMap）并压入 `container_chain`，供 `@container` 与 `cq*` 单位消费。bilibili 三张样式表（2451 条规则）经扫描不含 `@container`/`cq*` 单位/`@function`，内联 `style` 也无 `cq*` 单位，容器上下文在该页不可观察。
 - `StyleSystem` 新增 `container_context_active`：全量入口按文档/影子样式表与内联 `style` 扫描判定，增量入口同样判定；`false` 时跳过每元素容器条目创建、属性快照、伪元素临时入链与 `container_context_from_chain`，增量 `chain_cache` 的容器位改 `Option`。命中 `@container`、`@function` 容器条件或任一 `cq*` 单位（含 keyframes/@position-try/@property initial-value 与内联 `style`、shadow 子树）仍走完整容器链。
 - 验证：`zero-style-system --lib container` 152 项、`pseudo` 75 项通过；`cargo fmt --all`、`git diff --check` 通过。K3 探针 `wall 42–44ms`（同页 45–47ms），5.2 秒探针（els 927）宿主总回调 921.6ms，`__zw_get_computed_style_by_handle` 175.9ms、`__zw_getBoundingClientRect` 195.5ms、`__zw_set_current_script` 49.5ms。小型页 fresh profile 3 次 `loadMs` 6310 / 6499 / 6697 ms（`els` 2260/973/926、`req` 232/152/151，页面变体与网络波动主导）。
+
+## 追加：增量 changed 过滤被祖先覆盖的后代
+
+- 临时诊断（`ZW_HV_DIAG` 写 `target/hvdiag.log`，已移除）显示 handle 视图槽链式增量在追加 393 个新样式节点时 `style dt=82.2ms`：`changed` 含祖先-后代嵌套时原逻辑保守禁用 `chain_cache`，且对每个 changed 节点各自调用 `compute_styles_recursive` 重算整棵子树，批量新增嵌套子树退化为重复子树递归。
+- `compute_styles_incremental_impl` 先构造 `process_changed`：去重并过滤祖先也在 `changed` 中的后代（祖先子树递归已按最终 DOM 重算全部后代）；剩余顶层节点互无祖先关系，统一启用 `chain_cache`。新增 `test_incremental_nested_changed_subtree_matches_full` 覆盖嵌套 changed + 新增子树与全量级联逐值一致。
+- 验证：`zero-style-system --lib incremental` 16 项、新增测试通过；小型页 fresh profile 3 次 `loadMs` 6177 / 6147 / 6183 ms（中位数 6177ms，`els` 973/926/926、`req` 171/150/151），较上一轮中位数 6499ms 降低约 322ms。

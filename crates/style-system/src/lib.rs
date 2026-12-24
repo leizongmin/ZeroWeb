@@ -1316,29 +1316,41 @@ impl StyleSystem {
         let other_pseudo_keys = &prepared.other_pseudo_keys;
         // OPTIMIZATION：多 changed 节点共享祖先链时复用祖先链计算结果——同一调用内
         // 每个 changed 逐级从根重算父样式/自定义属性/容器条目（N 项 × 深度），
-        // bilibili 装载期 122–2484 项批次 comp 80–112ms；非嵌套 changed 集内
-        // 祖先样式只依赖祖先自身（:has 已退全量），缓存 (style, custom, container_entry)
-        // 可复用。changed 存在祖先-后代嵌套时保守禁用缓存保持原语义。
+        // bilibili 装载期 122–2484 项批次 comp 80–112ms。changed 含祖先-后代时，
+        // 祖先项的子树递归已按最终 DOM 重算全部后代，过滤被祖先覆盖的后代/重复项；
+        // 剩余项必互无祖先关系（:has 已退全量），可统一缓存 (style, custom,
+        // container_entry) 并避免嵌套 changed 的重复子树递归（批量新增子树 O(N²)→O(N)）。
+        let process_changed: Vec<NodeId> = if changed.len() > 1 {
+            let changed_set: std::collections::HashSet<NodeId> = changed.iter().copied().collect();
+            let mut seen = std::collections::HashSet::new();
+            changed
+                .iter()
+                .copied()
+                .filter(|&n| {
+                    if !seen.insert(n) {
+                        return false;
+                    }
+                    let mut cur = doc.parent_node(n);
+                    while let Some(p) = cur {
+                        if changed_set.contains(&p) {
+                            return false;
+                        }
+                        cur = doc.parent_node(p);
+                    }
+                    true
+                })
+                .collect()
+        } else {
+            changed.to_vec()
+        };
         let mut chain_cache: Option<
             std::collections::HashMap<NodeId, (ComputedStyle, CustomProperties, Option<matcher::ContainerEntry>)>,
-        > = None;
-        if changed.len() > 1 {
-            let changed_set: std::collections::HashSet<NodeId> = changed.iter().copied().collect();
-            let nested = changed.iter().any(|&n| {
-                let mut cur = doc.parent_node(n);
-                while let Some(p) = cur {
-                    if changed_set.contains(&p) {
-                        return true;
-                    }
-                    cur = doc.parent_node(p);
-                }
-                false
-            });
-            if !nested {
-                chain_cache = Some(std::collections::HashMap::new());
-            }
-        }
-        for &nid in changed {
+        > = if process_changed.len() > 1 {
+            Some(std::collections::HashMap::new())
+        } else {
+            None
+        };
+        for &nid in &process_changed {
             // 祖先链（父级及以上）单节点重算 → 恢复父 style + custom 继承链。
             let mut chain: Vec<NodeId> = Vec::new();
             let mut cur = doc.parent_node(nid);

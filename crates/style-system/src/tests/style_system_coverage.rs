@@ -1046,3 +1046,69 @@ fn test_incremental_multi_changed_chain_cache_matches_full() {
         zero_css_parser::values::ColorValue::Rgba(0, 128, 0, 255)
     );
 }
+
+/// 增量 changed 含祖先-后代嵌套与新增子树：过滤被祖先子树递归覆盖的后代后，
+/// 结果仍与全量级联逐值一致，且多个顶层 changed 共享祖先链可复用缓存。
+#[test]
+fn test_incremental_nested_changed_subtree_matches_full() {
+    use zero_css_parser::Parser as CssParser;
+
+    let html = r#"<html><body>
+        <main id="feed"><section class="card"><p class="t">old</p></section></main>
+        <aside id="side"><div class="card"><span class="t">side</span></div></aside>
+    </body></html>"#;
+    let css = r#"
+        .card { color: rgb(1, 2, 3); --x: 2px; }
+        .card p.t, .card span.t { font-size: calc(10px + var(--x, 0px)); }
+        #feed > .new-card { color: red; background-color: blue; }
+        .new-card .child { color: inherit; margin-left: 4px; }
+        .card::before { content: "pre"; }
+    "#;
+    let mut doc = zero_dom::parse_html(html);
+    let stylesheets = vec![CssParser::parse_stylesheet(css)];
+    let mut sys = StyleSystem::new();
+    sys.set_viewport(800.0, 600.0);
+    let full = sys.compute_styles(&doc, &stylesheets);
+
+    let feed = doc.query_selector(doc.root(), "#feed").expect("#feed");
+    let card = doc.query_selector(doc.root(), "#feed .card").expect("feed card");
+    let old_p = doc.query_selector(doc.root(), "#feed .t").expect("feed t");
+    let side_card = doc.query_selector(doc.root(), "#side .card").expect("side card");
+    doc.set_attribute(old_p, "style", "color: purple; font-size: 21px");
+
+    // 在 #feed 下新增嵌套子树，changed 同时含祖先（card）与全部后代（old_p/新节点）。
+    let mut changed = vec![card, old_p, side_card];
+    let mut parent = feed;
+    for (i, tag) in ["div", "div", "div", "span"].into_iter().enumerate() {
+        let el = doc.create_element(tag);
+        doc.set_attribute(el, "class", if i == 0 { "new-card" } else { "child" });
+        doc.append_child(parent, el).unwrap();
+        changed.push(el);
+        parent = el;
+    }
+
+    let mut incr = full.clone();
+    let mut sys2 = StyleSystem::new();
+    sys2.set_viewport(800.0, 600.0);
+    sys2.compute_styles_incremental(&doc, &stylesheets, &changed, &mut incr);
+    let full2 = sys.compute_styles(&doc, &stylesheets);
+
+    assert_eq!(full2.len(), incr.len(), "map size");
+    for (nid, style) in &full2 {
+        let got = incr.get(nid).expect("incremental has node");
+        assert_eq!(style.color, got.color, "node {nid:?} color");
+        assert_eq!(style.background_color, got.background_color, "node {nid:?} bg");
+        assert_eq!(style.font_size, got.font_size, "node {nid:?} font-size");
+        assert_eq!(style.margin_left, got.margin_left, "node {nid:?} margin-left");
+        assert_eq!(style.display, got.display, "node {nid:?} display");
+    }
+    let new_card = doc.query_selector(doc.root(), ".new-card").expect(".new-card");
+    assert_eq!(
+        incr.get(&new_card).expect("new-card").color,
+        zero_css_parser::values::ColorValue::Rgba(255, 0, 0, 255)
+    );
+    assert_eq!(
+        incr.get(&old_p).expect("old_p").font_size,
+        zero_css_parser::values::LengthValue::Px(21.0)
+    );
+}
