@@ -7962,7 +7962,7 @@
   // already-started 面，暂不打标待语料需求补章；cloneNode 克隆件传播面已补（s120：
   // _zwDeepCloneEl 章随源传播 + part04 s95 块源章检查）。
   // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
-  var _zwScriptMaybeStartDynamic = function (el) {
+  var _zwScriptMaybeStartDynamic = function (el, k538ChildText) {
     if (!el) return;
     // 刀sdprop：创建者信任快照（spec：el 的 creator script = 触发 prepare 的
     // mutation 时正在运行的经典脚本）——本函数在 mutation 同步段直呼，而 classic
@@ -8075,6 +8075,24 @@
       // https://html.spec.whatwg.org/multipage/scripting.html#dom-script-text
       var text = '';
       try {
+        // 刀k538：children-changed 触发源权威组合（part01 容器臂第二参传入）——
+        // notify 窗口内 R140 childNodes 活视图未物化本批 pending（execution-timing/
+        // 127/128 探针 kids=0/cnl=0 双盲），textContent 回落首查 lw 槽，而
+        // appendChild 的 SetText 通道把 frag 全文本序列化入槽（元素子文本并入＝
+        // 泄漏）。组合串由调用方按 spec child text content 组成：既有子 el.text
+        //（树视图）＋本批 addedNodes 直接子 Text data（记录权威，元素子跳过）。
+        // enforcement 页维持旧读路（TT 信任快照比对语义不动）。
+        // https://dom.spec.whatwg.org/#concept-child-text-content
+        var _k538Hint = null;
+        try {
+          if (k538ChildText != null
+              && !(typeof globalThis.__zwTtEnforced === 'function' && globalThis.__zwTtEnforced())) {
+            _k538Hint = String(k538ChildText);
+          }
+        } catch (_eK538h) {}
+        if (_k538Hint != null) {
+          text = _k538Hint;
+        } else {
         var _t109raw = el.text;
         if (_t109raw == null || String(_t109raw).trim() === '') {
           // 刀㊷：enforcement 页回落读走 JS 侧融合遍历（part14 §6.2b
@@ -8093,6 +8111,7 @@
           } catch (_eTc109k9) { text = ''; }
         } else {
           text = String(_t109raw);
+        }
         }
       } catch (_eTx109) {
         try { text = String(el.textContent || ''); } catch (_eTc109) {}

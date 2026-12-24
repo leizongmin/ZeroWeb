@@ -16085,15 +16085,13 @@
               }
             } catch (_eS110aa) {}
           }
-        } else if (baseRecord.type === 'childList') {
-          if (typeof _realTag === 'function' && _zwTagFast(sel, handle) === 'SCRIPT'
-              && typeof _makeProxy === 'function') {
-            _zwScriptMaybeStartDynamic(_makeProxy(sel, handle));
-          }
-          // 插入臂（addedNodes 中的 script 元素自身触发）自 s109 起挂此处，s111 移至
-          // 本函数 childList 记账段（链接登记之后）——spec 原子插入语义要求批插入先
-          // 完成全部 generic insert 再按序跑 script post-connection steps。
         }
+        // 刀k538：s109 childList 容器触发臂移至本函数 s111 插入臂之后（链接记账＋
+        // 批内 script post-connection 完成后）——序依据＝语料 execution-timing/128
+        //（fragment 内嵌套 script 的 #3 须先于容器 body 执行）与 DOM insert 旧序
+        //（逐节点 post-connection 在批尾 children-changed 之前；2025 起 DOM spec
+        // 重排为 children-changed 先行，spec 例子与语料相反，按语料锚定）。容器
+        // 臂本体＋源组合见下方 k538 块。
       } catch (_e109) {}
     }
     var id = _mo_id(handle, sel);
@@ -16456,6 +16454,48 @@
             } catch (_e109a) {}
           }
         }
+      }
+      // 刀k538：s109 SCRIPT 容器 children-changed 触发臂（自 notify 头部移此，见
+      // 上方分流注记）。源组合＝spec child text content（直接子 Text data 树序
+      // 拼接，元素/注释子不计）：既有子取 el.text（R140 树视图——notify 窗口内
+      // 本批 pending 未物化，既有子视图正确）＋本批 addedNodes 直接子 Text data
+      //（mutation record 权威——127/128 探针实证该窗口 childNodes/cnl 视图 0 子、
+      // textContent 读 lw 槽且 appendChild SetText 通道把 frag 全文本（含元素子
+      // 文本）序列化入槽，均不可作源）。removed-only childList 无 added 传
+      // el.text 基读——被摘子在活视图 flush 前仍计入源，语料无此形（FIXME 记账）。
+      // prepare 第二参仅非 enforcement 页采纳（TT 信任快照语义不动，见 part03）。
+      // https://html.spec.whatwg.org/multipage/scripting.html#script-children-changed-steps
+      // https://dom.spec.whatwg.org/#concept-child-text-content
+      if (baseRecord && baseRecord.type === 'childList'
+          && typeof _realTag === 'function' && _zwTagFast(sel, handle) === 'SCRIPT'
+          && typeof _makeProxy === 'function') {
+        var _k538AddText = '';
+        try {
+          var _k538Adds = baseRecord.addedNodes;
+          if (_k538Adds) {
+            for (var _k538Ai = 0; _k538Ai < _k538Adds.length; _k538Ai++) {
+              var _k538An = _k538Adds[_k538Ai];
+              if (_k538An && _k538An.nodeType === 3) {
+                _k538AddText += String(_k538An.data != null ? _k538An.data
+                  : (_k538An.nodeValue != null ? _k538An.nodeValue : ''));
+              }
+            }
+          }
+        } catch (_eK538at) {}
+        var _k538Src = _k538AddText;
+        try {
+          var _k538El = _makeProxy(sel, handle);
+          var _k538Base = String(_k538El.text == null ? '' : _k538El.text);
+          // 刀k538b：单文本 append 走 SetText 线时视图已物化本批（056 探针实证
+          // el.text 已含注入文本），直接复合双计（056 注入文本双 eval 根因）；
+          // 后缀吻合判物化——物化态视图即 post 态 child text content（spec 取
+          // 当前树），仅 fragment pending 窗（视图盲，127/128 实证 el.text 空）
+          // 才复合 addedNodes 文本。
+          _k538Src = (_k538AddText !== ''
+              && _k538Base.slice(-_k538AddText.length) === _k538AddText)
+            ? _k538Base : (_k538Base + _k538AddText);
+        } catch (_eK538bs) {}
+        _zwScriptMaybeStartDynamic(_makeProxy(sel, handle), _k538Src);
       }
       // slice36（RP-3 动态名面）：Window named access 动态名注册/注销——须在反链记账
       // 之后（`_zwDocContains36` 文档树判定与树序 `compareDocumentPosition` 走
