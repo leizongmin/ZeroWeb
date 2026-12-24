@@ -26877,23 +26877,23 @@
 
   // DocumentTimeline（§6.2）——currentTime = now() − originTime；document.timeline
   // 默认实例（originTime 0）。raf-coarsened-time（hr-time）同依赖。
+  var _zwDocTlSharedNow = null;
+  function _zwDocTlSampleNow() {
+    if (_zwDocTlSharedNow === null) {
+      _zwDocTlSharedNow = (typeof _perfNow === 'function') ? _perfNow() : 0;
+      _defer(function () { _zwDocTlSharedNow = null; });
+    }
+    return _zwDocTlSharedNow;
+  }
   function DocumentTimeline(options) {
     if (!(this instanceof DocumentTimeline)) {
       throw new TypeError("Constructor DocumentTimeline requires 'new'");
     }
     this._originTime = (options && typeof options === 'object' && options.originTime != null)
       ? Number(options.originTime) : 0;
-    this._zwCacheValid = false;
-    this._zwCacheVal = 0;
   }
   DocumentTimeline.prototype.getCurrentTime = function () {
-    if (!this._zwCacheValid) {
-      this._zwCacheVal = (typeof _perfNow === 'function' ? _perfNow() : 0) - this._originTime;
-      this._zwCacheValid = true;
-      var self = this;
-      _defer(function () { self._zwCacheValid = false; });
-    }
-    return this._zwCacheVal;
+    return _zwDocTlSampleNow() - this._originTime;
   };
   Object.defineProperty(DocumentTimeline.prototype, 'currentTime', {
     get: function () { return this.getCurrentTime(); },
