@@ -8,7 +8,7 @@ head, style, title { display: none; }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
-/* Quiet 体系（D 方向配色）× Focus 排版（B 方向：问候 + 搜索 + 列表行）。 */
+/* Quiet 配色（D 方向）× Focus 极简排版（B 方向：问候 + 日期 + 搜索 + 列表）。 */
 body {
   font-family: sans-serif;
   background: #f5f4f1;
@@ -18,7 +18,7 @@ body {
 .page {
   max-width: 600px;
   margin: 0 auto;
-  padding: 64px 32px 16px;
+  padding: 88px 32px 16px;
 }
 
 .eyebrow {
@@ -34,18 +34,17 @@ body {
   font-weight: 300;
   letter-spacing: -0.01em;
   line-height: 1.15;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
-.tagline {
-  font-size: 13px;
-  line-height: 1.6;
+.date {
+  font-size: 12px;
   color: #7a766e;
-  margin-bottom: 24px;
+  margin-bottom: 26px;
 }
 
 .search-area {
-  margin: 0 0 24px;
+  margin: 0 0 28px;
 }
 
 .search-form {
@@ -84,7 +83,6 @@ body {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-bottom: 24px;
 }
 
 .link-tile {
@@ -113,68 +111,6 @@ body {
   color: #7a766e;
 }
 
-/* Built different 压缩为单行特性 chips。 */
-.features {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 20px;
-}
-
-.feature-chip {
-  font-size: 11px;
-  color: #57534a;
-  background: #ffffff;
-  border: 1px solid rgba(27, 26, 24, 0.06);
-  border-radius: 99px;
-  padding: 5px 12px;
-}
-
-.feature-chip b {
-  font-weight: 600;
-  color: #1b1a18;
-}
-
-.shortcuts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 18px;
-  margin-bottom: 20px;
-}
-
-.shortcut {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: #57534a;
-  white-space: nowrap;
-}
-
-.shortcut kbd {
-  display: inline-block;
-  min-width: 24px;
-  padding: 3px 6px;
-  font-size: 11px;
-  font-family: sans-serif;
-  text-align: center;
-  background: #ffffff;
-  border: 1px solid rgba(27, 26, 24, 0.12);
-  border-radius: 5px;
-}
-
-.shortcut-label {
-  margin-left: 4px;
-  color: #7a766e;
-}
-
-.footer {
-  margin-top: 18px;
-  text-align: center;
-  font-size: 12px;
-  color: #96928a;
-}
-
 @media (prefers-color-scheme: dark) {
   body {
     background: #1c1b19;
@@ -183,7 +119,7 @@ body {
 
   .eyebrow { color: #969289; }
   .greet { color: #eceae6; }
-  .tagline { color: #969289; }
+  .date { color: #969289; }
   .section-title { color: #969289; }
 
   .search-input {
@@ -203,31 +139,14 @@ body {
 
   .link-title { color: #eceae6; }
   .link-sub { color: #969289; }
-
-  .feature-chip {
-    color: #b5b1a8;
-    background: #272623;
-    border-color: rgba(236, 234, 230, 0.09);
-  }
-
-  .feature-chip b { color: #eceae6; }
-
-  .shortcut { color: #b5b1a8; }
-  .shortcut kbd {
-    background: #272623;
-    border-color: rgba(236, 234, 230, 0.12);
-    color: #eceae6;
-  }
-  .shortcut-label { color: #969289; }
-  .footer { color: #969289; }
 }
   </style>
 </head>
 <body>
   <div class="page">
     <p class="eyebrow">Welcome · 欢迎</p>
-    <h1 class="greet">欢迎回来</h1>
-    <p class="tagline">ZeroBrowser · A cross-platform browser built in Rust · 基于 Rust 的跨平台浏览器</p>
+    <h1 class="greet"><!-- greeting -->欢迎回来</h1>
+    <p class="date"><!-- greeting-date --></p>
 
     <section class="search-area">
       <!-- search-box -->
@@ -255,32 +174,6 @@ body {
         </a>
       </div>
     </section>
-
-    <section class="section">
-      <h2 class="section-title">Built different · 核心特性</h2>
-      <div class="features">
-        <span class="feature-chip"><b>自研内核</b> · Rust 渲染管线</span>
-        <span class="feature-chip"><b>跨平台</b> · Linux/macOS/Windows/Android</span>
-        <span class="feature-chip"><b>可嵌入</b> · ZeroWebView</span>
-        <span class="feature-chip"><b>开源</b> · MIT</span>
-      </div>
-    </section>
-
-    <section class="section">
-      <h2 class="section-title">Keyboard · 快捷键</h2>
-      <div class="shortcuts">
-        <div class="shortcut"><kbd>Ctrl</kbd><span>+</span><kbd>L</kbd><span class="shortcut-label">地址栏</span></div>
-        <div class="shortcut"><kbd>Ctrl</kbd><span>+</span><kbd>T</kbd><span class="shortcut-label">新标签</span></div>
-        <div class="shortcut"><kbd>Ctrl</kbd><span>+</span><kbd>W</kbd><span class="shortcut-label">关闭</span></div>
-        <div class="shortcut"><kbd>Ctrl</kbd><span>+</span><kbd>R</kbd><span class="shortcut-label">刷新</span></div>
-        <div class="shortcut"><kbd>Ctrl</kbd><span>+</span><kbd>F</kbd><span class="shortcut-label">查找</span></div>
-        <div class="shortcut"><kbd>F5</kbd><span class="shortcut-label">刷新</span></div>
-      </div>
-    </section>
-
-    <footer class="footer">
-      <p>Type a URL in the address bar · 在地址栏输入 URL 开始浏览</p>
-    </footer>
   </div>
 </body>
 </html>

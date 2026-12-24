@@ -1005,12 +1005,13 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 
 /// 生成新标签页 HTML。
 ///
-/// 在静态欢迎页模板基础上注入两块内容：
+/// 在静态欢迎页模板基础上注入四块内容：
+/// - 问候语时段文案 + 日期行（B 方向极简排版，见 [`welcome_greeting_and_date`]）；
 /// - 中央搜索框（Chrome 新标签页行为）：表单直接以当前搜索引擎的结果页 URL 为
 ///   action（多进程下表单提交由渲染端自导航，`zero://` 动作不可达，故不走路由）；
 ///   百度查询参数为 `wd`，其余为 `q`。
 /// - 历史记录中最新的站点（按 host 去重、时间倒序，最多 5 个，仅 http/https）
-///   注入 Explore 区域上方；无历史时该区域为空，默认快捷方式始终保留在下方。
+///   注入「继续阅读」区域；无历史时该区域为空，默认快捷方式始终保留在下方。
 pub fn generate_welcome_html(
     history: &zero_browser_shell::History,
     search_engine: zero_browser_shell::SearchEngine,
@@ -1056,9 +1057,74 @@ pub fn generate_welcome_html(
     } else {
         format!(r#"<div class="links" style="margin-bottom:14px;">{tiles}</div>"#)
     };
+    let (greeting, date_line) = welcome_greeting_and_date();
+    // 「<!-- greeting -->欢迎回来」整体替换：静态回退文案即替换目标，
+    // 生成态只保留时段问候（oracle 走静态模板，回退文案可见且确定性）。
     WELCOME_HTML
+        .replace("<!-- greeting -->欢迎回来", greeting)
+        .replace("<!-- greeting-date -->", &date_line)
         .replace("<!-- search-box -->", &search_box)
         .replace("<!-- recent-sites -->", &recent)
+}
+
+/// 欢迎页问候语 + 日期行（B 方向 NTP 排版）。时段与日期按本地时间：
+/// Windows 经 `GetLocalTime`，Unix 经 `localtime_r`，其余平台回退 UTC
+/// （与 [`unix_secs_to_local_days`] 同一降级约定）。
+#[cfg(windows)]
+fn welcome_greeting_and_date() -> (&'static str, String) {
+    use windows_sys::Win32::Foundation::SYSTEMTIME;
+    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+    let mut st: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    // SAFETY：`st` 指向本函数栈上有效内存；GetLocalTime 不保留入参指针。
+    unsafe {
+        GetLocalTime(&mut st);
+    }
+    let greeting = match st.wHour {
+        5..=10 => "早上好",
+        11..=12 => "中午好",
+        13..=17 => "下午好",
+        _ => "晚上好",
+    };
+    let weekday = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"][(st.wDayOfWeek as usize) % 7];
+    (greeting, format!("{} 月 {} 日 {}", st.wMonth, st.wDay, weekday))
+}
+
+#[cfg(unix)]
+fn welcome_greeting_and_date() -> (&'static str, String) {
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let time = unix_seconds_now().min(i64::MAX as u64) as libc::time_t;
+    // SAFETY：`tm` 指向本函数栈上有效内存；`localtime_r` 线程安全、不保留入参指针。
+    unsafe {
+        libc::localtime_r(&time, &mut tm);
+    }
+    let greeting = match tm.tm_hour {
+        5..=10 => "早上好",
+        11..=12 => "中午好",
+        13..=17 => "下午好",
+        _ => "晚上好",
+    };
+    let days = local_today_days();
+    let (_, month, day) = civil_from_days(days);
+    let weekday = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"][weekday_index(days)];
+    (greeting, format!("{month} 月 {day} 日 {weekday}"))
+}
+
+/// 其余平台：UTC 回退（问候语/日期随时区差偏移，可接受降级）。
+#[cfg(not(any(unix, windows)))]
+fn welcome_greeting_and_date() -> (&'static str, String) {
+    let hour = (unix_seconds_now().min(i64::MAX as u64) as i64)
+        .div_euclid(3600)
+        .rem_euclid(24) as u32;
+    let greeting = match hour {
+        5..=10 => "早上好",
+        11..=12 => "中午好",
+        13..=17 => "下午好",
+        _ => "晚上好",
+    };
+    let days = local_today_days();
+    let (_, month, day) = civil_from_days(days);
+    let weekday = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"][weekday_index(days)];
+    (greeting, format!("{month} 月 {day} 日 {weekday}"))
 }
 
 /// 提取 http/https URL 的 host 段（含端口；无 `://` 前缀或空 host 返回 None）。
@@ -2071,6 +2137,29 @@ mod tests {
         assert!(html.contains("&lt;script&gt;"));
         // 标题与 tab 标题同源。
         assert!(html.contains(error_page_tab_title()));
+    }
+
+    /// 问候语时段文案与日期行占位必须被替换（B 排版：h1 问候 + muted 日期行），
+    /// 且不得残留占位注释或静态回退文案。
+    #[test]
+    fn generate_welcome_html_injects_greeting_and_date_line() {
+        let history = zero_browser_shell::History::default();
+        let html = generate_welcome_html(&history, zero_browser_shell::SearchEngine::Google);
+        assert!(!html.contains("<!-- greeting -->"), "问候占位必须被替换");
+        assert!(!html.contains("<!-- greeting-date -->"), "日期占位必须被替换");
+        assert!(
+            ["早上好", "中午好", "下午好", "晚上好"]
+                .iter()
+                .any(|g| html.contains(g)),
+            "问候语必须为时段文案之一"
+        );
+        // 日期行形如「12 月 24 日 星期四」。
+        assert!(
+            html.contains(" 日 星期"),
+            "日期行必须包含「N 月 N 日 星期X」: 需含『日 星期』"
+        );
+        // 静态回退文案在生成态不应保留。
+        assert!(!html.contains("欢迎回来"), "生成态应显示时段问候而非静态回退");
     }
 
     #[test]

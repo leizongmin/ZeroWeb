@@ -34,7 +34,10 @@ impl BrowserApp {
         let cap_h = layout::SIDEBAR_CAP_HEIGHT * s;
         // flex spacer 的最小间隔：内容放得下时「固定」分区贴底，贴底前至少留此间隔。
         let spacer_min = 8.0 * s;
-        let viewport_h = (height as f32 - 2.0 * pad_v).max(0.0);
+        // macOS 一体化标题栏：顶部为 traffic lights 预留（行从其下方起绘，
+        // 该区域为窗口拖拽空白）；全屏/其他平台为 0。
+        let top_inset = self.sidebar_top_inset_for(s);
+        let viewport_h = (height as f32 - top_inset - pad_v).max(0.0);
         let icon_size = layout::TAB_ICON_SIZE * s;
         let spinner_angle = self.chrome_anim_start.elapsed().as_secs_f32() * 3.5;
         let active_id = self.shell.active_tab_id();
@@ -135,10 +138,10 @@ impl BrowserApp {
             } else {
                 row.group_index as f32 * (row_h + gap)
             };
-            let row_y = pad_v + content_y - self.sidebar_scroll_y;
+            let row_y = top_inset + content_y - self.sidebar_scroll_y;
             self.tab_layout.push((row.id, row_y, row_h));
             // 滚出可视区的行不绘制（命中区同样随屏幕外坐标失效）。
-            if row_y + row_h <= pad_v || row_y >= height as f32 - pad_v {
+            if row_y + row_h <= top_inset || row_y >= height as f32 - pad_v {
                 continue;
             }
 
@@ -307,7 +310,7 @@ impl BrowserApp {
         }
         // 「新建标签页」行：普通区尾部（内容坐标 = 普通行区之后）。
         let new_tab_content_y = normal_count as f32 * (row_h + gap);
-        let new_tab_y = pad_v + new_tab_content_y - self.sidebar_scroll_y;
+        let new_tab_y = top_inset + new_tab_content_y - self.sidebar_scroll_y;
         let new_tab_visible = new_tab_y + row_h > pad_v && new_tab_y < height as f32 - pad_v;
         if new_tab_visible {
             let plus_hover = self.pointer_in_rect(pad_h, new_tab_y, row_w, row_h);
@@ -355,7 +358,7 @@ impl BrowserApp {
 
         // 「固定」分区 cap + pinned 行（底部）。收缩态：标题换成发丝分隔线。
         if pinned_count > 0 {
-            let cap_y = pad_v + pinned_content_y - self.sidebar_scroll_y;
+            let cap_y = top_inset + pinned_content_y - self.sidebar_scroll_y;
             if cap_y + cap_h > pad_v && cap_y < height as f32 {
                 if collapsed {
                     fills.push(rect_fill(

@@ -94,7 +94,9 @@ pub const BOOKMARKS_BAR_ICON_SIZE: f32 = 14.0;
 /// Text size in the bookmarks bar.
 pub const BOOKMARKS_BAR_FONT_SIZE: f32 = 12.0;
 /// macOS inset reserved for traffic lights in unified titlebar mode.
-pub const MACOS_TRAFFIC_LIGHT_INSET: f32 = 78.0;
+/// macOS 一体化标题栏下侧栏顶部为 traffic lights 预留的高度（纵向侧栏时
+/// 交通灯覆盖侧栏左上角，行内容从其下方起绘；该区域为窗口拖拽空白区）。
+pub const SIDEBAR_TOP_INSET_MACOS: f32 = 38.0;
 /// Height of the find bar.
 pub const FIND_BAR_HEIGHT: f32 = 36.0;
 /// Width of the floating find bar panel.

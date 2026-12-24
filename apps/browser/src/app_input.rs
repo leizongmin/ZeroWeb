@@ -3,11 +3,7 @@
 
 /// 平台主修饰键前缀（macOS: ⌘，其他: Ctrl+），用于菜单快捷键提示。
 fn mod_prefix() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "⌘"
-    } else {
-        "Ctrl+"
-    }
+    if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" }
 }
 
 impl BrowserApp {
@@ -188,11 +184,7 @@ impl BrowserApp {
         self.dispatch_user_scroll_for(tab_id, delta_x, delta_y);
 
         if crate::compositor_client::async_scroll_enabled() {
-            if let Some(submission) = self
-                .tabs
-                .snapshot(tab_id)
-                .and_then(|snap| snap.compositor_submission)
-            {
+            if let Some(submission) = self.tabs.snapshot(tab_id).and_then(|snap| snap.compositor_submission) {
                 let scroll = self.tab_scroll_state(tab_id);
                 crate::compositor_client::set_scroll(
                     submission.surface_id,
@@ -222,7 +214,11 @@ impl BrowserApp {
         let layout = self.page_scroll_layout(tab_id);
         let current = self.tab_scroll_state(tab_id);
         // 连续滚轮在既有动画目标上累积位移，以当前视觉位置为新起点重启动画。
-        let target = self.scroll_anim.get(&tab_id).map(page_scroll::ScrollAnimation::target).unwrap_or(current);
+        let target = self
+            .scroll_anim
+            .get(&tab_id)
+            .map(page_scroll::ScrollAnimation::target)
+            .unwrap_or(current);
         let to = page_scroll::clamp_scroll(
             TabScrollState {
                 x: target.x + delta_x,
@@ -407,7 +403,6 @@ impl BrowserApp {
         }
     }
 
-
     /// 按像素量滚动当前活动标签页（正值向下）。
     fn scroll_active_page_by_px(&mut self, dy: f32) {
         if dy == 0.0 {
@@ -488,7 +483,8 @@ impl BrowserApp {
     }
 
     /// 循环切换活跃标签（`reverse=true` 向前，否则向后）。
-    fn cycle_active_tab(&mut self, reverse: bool) {        let active_id = match self.shell.active_tab_id() {
+    fn cycle_active_tab(&mut self, reverse: bool) {
+        let active_id = match self.shell.active_tab_id() {
             Some(id) => id,
             None => return,
         };
@@ -608,17 +604,18 @@ impl BrowserApp {
                     // hover 到 sub_menu 项时自动展开，hover 离开则收起
                     let new_open = hovered.and_then(|i| {
                         let item = self.context_menu.items.get(i)?;
-                        if item.is_sub_menu() && item.enabled() { Some(i) } else { None }
+                        if item.is_sub_menu() && item.enabled() {
+                            Some(i)
+                        } else {
+                            None
+                        }
                     });
                     if new_open != self.context_menu.open_sub_menu {
                         self.context_menu.open_sub_menu = new_open;
                         self.context_menu.sub_menu_hovered = None;
                     }
                     self.needs_redraw = true;
-                } else if !in_bridge
-                    && hovered.is_none()
-                    && self.context_menu.open_sub_menu.is_some()
-                {
+                } else if !in_bridge && hovered.is_none() && self.context_menu.open_sub_menu.is_some() {
                     // 鼠标移出主菜单且不在桥接区：收起子菜单
                     self.context_menu.open_sub_menu = None;
                     self.context_menu.sub_menu_hovered = None;
@@ -731,27 +728,16 @@ impl BrowserApp {
         }
         let width = self.physical_size.0;
         let height = self.physical_size.1;
-        let hover = self
-            .shell
-            .active_tab_id()
-            .and_then(|tab_id| {
-                let (cx, cy, cw, ch) = self.page_content_rect_for(width, height);
-                let layout = self.page_scroll_layout_for(tab_id, width, height);
-                if !layout.show_vertical && !layout.show_horizontal {
-                    return None;
-                }
-                let scroll = self.tab_scroll_state(tab_id);
-                let geometry = crate::page_scroll::scrollbar_geometry(
-                    &layout,
-                    scroll,
-                    cx,
-                    cy,
-                    cw,
-                    ch,
-                    self.scale_factor,
-                );
-                crate::page_scroll::hit_test_scrollbar(x as f32, y as f32, &geometry)
-            });
+        let hover = self.shell.active_tab_id().and_then(|tab_id| {
+            let (cx, cy, cw, ch) = self.page_content_rect_for(width, height);
+            let layout = self.page_scroll_layout_for(tab_id, width, height);
+            if !layout.show_vertical && !layout.show_horizontal {
+                return None;
+            }
+            let scroll = self.tab_scroll_state(tab_id);
+            let geometry = crate::page_scroll::scrollbar_geometry(&layout, scroll, cx, cy, cw, ch, self.scale_factor);
+            crate::page_scroll::hit_test_scrollbar(x as f32, y as f32, &geometry)
+        });
         if hover != self.scrollbar_hover {
             self.scrollbar_hover = hover;
             self.needs_redraw = true;
@@ -762,8 +748,7 @@ impl BrowserApp {
         if !self.shell.find_state().is_active() {
             return false;
         }
-        let (bar_x, bar_y, bar_w, bar_h) =
-            self.find_bar_rect_for(self.physical_size.0, self.physical_size.1);
+        let (bar_x, bar_y, bar_w, bar_h) = self.find_bar_rect_for(self.physical_size.0, self.physical_size.1);
         x_f >= bar_x && x_f <= bar_x + bar_w && y_f >= bar_y && y_f <= bar_y + bar_h
     }
 
@@ -896,10 +881,7 @@ impl BrowserApp {
                     if self.address_bar_hit_test(x as f32, y as f32) {
                         if let Some(text) = self.page_selection_text() {
                             self.address_bar.set_text(text.clone());
-                            self.address_bar.set_cursor(
-                                self.address_bar.text().len(),
-                                false,
-                            );
+                            self.address_bar.set_cursor(self.address_bar.text().len(), false);
                             self.address_bar_focused = true;
                             // T37：聚焦重置光标闪烁相位，光标立即可见。
                             self.address_bar_cursor_phase = Instant::now();
@@ -1203,8 +1185,7 @@ impl BrowserApp {
 
         // 5. 浮动查找栏点击
         if self.find_bar_hit_test(x_f, y_f) {
-            let (bar_x, _bar_y, bar_w, _bar_h) =
-                self.find_bar_rect_for(self.physical_size.0, self.physical_size.1);
+            let (bar_x, _bar_y, bar_w, _bar_h) = self.find_bar_rect_for(self.physical_size.0, self.physical_size.1);
             let close_x = bar_x + bar_w - 40.0 * s;
             if x_f >= close_x {
                 self.shell.find_close();
@@ -1304,7 +1285,8 @@ impl BrowserApp {
         // 下载面板「Show in folder」按钮命中（面板悬浮于页面区右下，先于页面派发）。
         if button == "Left"
             && pressed
-            && let Some((bx, by, bw, bh)) = self.download_panel_action_rect_for(self.physical_size.0, self.physical_size.1)
+            && let Some((bx, by, bw, bh)) =
+                self.download_panel_action_rect_for(self.physical_size.0, self.physical_size.1)
             && x_f >= bx
             && x_f < bx + bw
             && y_f >= by
@@ -1324,9 +1306,17 @@ impl BrowserApp {
                 if button == "Left" && pressed {
                     let s = self.scale_factor;
                     let (restore, dismiss) = Self::session_restore_button_rects(bubble, s);
-                    if x_f >= restore.0 && x_f < restore.0 + restore.2 && y_f >= restore.1 && y_f < restore.1 + restore.3 {
+                    if x_f >= restore.0
+                        && x_f < restore.0 + restore.2
+                        && y_f >= restore.1
+                        && y_f < restore.1 + restore.3
+                    {
                         self.restore_pending_session();
-                    } else if x_f >= dismiss.0 && x_f < dismiss.0 + dismiss.2 && y_f >= dismiss.1 && y_f < dismiss.1 + dismiss.3 {
+                    } else if x_f >= dismiss.0
+                        && x_f < dismiss.0 + dismiss.2
+                        && y_f >= dismiss.1
+                        && y_f < dismiss.1 + dismiss.3
+                    {
                         self.dismiss_session_restore();
                     }
                 }
@@ -1346,7 +1336,8 @@ impl BrowserApp {
             && y_f < by + bh
         {
             if button == "Left" && pressed {
-                if let Some((ux, uy, uw, uh)) = self.closed_tab_toast_undo_rect_for(self.physical_size.0, self.physical_size.1)
+                if let Some((ux, uy, uw, uh)) =
+                    self.closed_tab_toast_undo_rect_for(self.physical_size.0, self.physical_size.1)
                     && x_f >= ux
                     && x_f < ux + uw
                     && y_f >= uy
@@ -1502,9 +1493,7 @@ impl BrowserApp {
                 if in_address_bar {
                     self.address_bar_ime_preedit = text;
                     self.needs_redraw = true;
-                } else if !in_find_bar
-                    && let Some(tab_id) = self.shell.active_tab_id()
-                {
+                } else if !in_find_bar && let Some(tab_id) = self.shell.active_tab_id() {
                     self.tabs.dispatch_ime_event(
                         tab_id,
                         zero_protocol::message::ImeEventParams {
@@ -1601,11 +1590,7 @@ impl BrowserApp {
                 .unwrap_or(glyph.font_id.0);
             self.font_loader.measure_advance(font_id, ch, glyph.font_size)
         });
-        if text.is_empty() {
-            None
-        } else {
-            Some(text)
-        }
+        if text.is_empty() { None } else { Some(text) }
     }
 
     fn page_doc_point(&self, x_f: f32, y_f: f32) -> Option<(TabId, f32, f32)> {
@@ -1637,7 +1622,7 @@ impl BrowserApp {
     /// 导航按钮区起点 x（物理像素）：侧栏右缘 + macOS traffic light inset + 行首留白。
     pub(crate) fn nav_buttons_origin_x(&self) -> f32 {
         let s = self.scale_factor;
-        self.sidebar_width_for(s) + self.tab_bar_leading_inset() * s + layout::NAV_SECTION_LEADING_PAD * s
+        self.sidebar_width_for(s) + layout::NAV_SECTION_LEADING_PAD * s
     }
 
     /// 导航区总跨度（物理像素）：行首留白 + 5 按钮（第 0 位为侧栏切换）+ 与地址栏的间隔。
@@ -1648,7 +1633,7 @@ impl BrowserApp {
     fn address_bar_layout(&self) -> (f32, f32, f32, f32) {
         let s = self.scale_factor;
         let bar_x = self.sidebar_width_for(s)
-            + self.tab_bar_leading_inset() * s
+            + layout::NAV_SECTION_LEADING_PAD * s
             + self.nav_section_span(s)
             + layout::ADDRESS_BAR_PADDING * s;
         // 自绘窗口控制占据顶栏最右段（无自绘的平台贴右缘），地址药丸与尾随按钮
@@ -1826,14 +1811,16 @@ impl BrowserApp {
                     .collect()
             };
             items.push(MenuItem::separator());
-            items.push(MenuItem::action(
-                "history_view_all",
-                match language {
-                    UiLanguage::ZhCn => "查看全部历史",
-                    UiLanguage::EnUs => "View all history",
-                },
-            )
-            .with_shortcut(format!("{}H", mod_prefix())));
+            items.push(
+                MenuItem::action(
+                    "history_view_all",
+                    match language {
+                        UiLanguage::ZhCn => "查看全部历史",
+                        UiLanguage::EnUs => "View all history",
+                    },
+                )
+                .with_shortcut(format!("{}H", mod_prefix())),
+            );
             items.push(MenuItem::action(
                 "history_clear_all",
                 match language {
@@ -1890,14 +1877,16 @@ impl BrowserApp {
                     UiLanguage::EnUs => "Manage bookmarks",
                 },
             ));
-            items.push(MenuItem::action(
-                "browser_menu_add_bookmark",
-                match language {
-                    UiLanguage::ZhCn => "为此标签页添加书签",
-                    UiLanguage::EnUs => "Bookmark this tab",
-                },
-            )
-            .with_shortcut(format!("{}D", mod_prefix())));
+            items.push(
+                MenuItem::action(
+                    "browser_menu_add_bookmark",
+                    match language {
+                        UiLanguage::ZhCn => "为此标签页添加书签",
+                        UiLanguage::EnUs => "Bookmark this tab",
+                    },
+                )
+                .with_shortcut(format!("{}D", mod_prefix())),
+            );
             items
         };
 
@@ -1917,14 +1906,16 @@ impl BrowserApp {
                     .collect()
             };
             items.push(MenuItem::separator());
-            items.push(MenuItem::action(
-                "downloads_view_all",
-                match language {
-                    UiLanguage::ZhCn => "查看全部下载",
-                    UiLanguage::EnUs => "View all downloads",
-                },
-            )
-            .with_shortcut(format!("{}J", mod_prefix())));
+            items.push(
+                MenuItem::action(
+                    "downloads_view_all",
+                    match language {
+                        UiLanguage::ZhCn => "查看全部下载",
+                        UiLanguage::EnUs => "View all downloads",
+                    },
+                )
+                .with_shortcut(format!("{}J", mod_prefix())),
+            );
             items.push(MenuItem::action("downloads_clear_completed", clear_label));
             items
         };
@@ -1938,10 +1929,16 @@ impl BrowserApp {
         ];
 
         let items = vec![
-            MenuItem::action("browser_menu_new_tab", browser_menu_label(BrowserMenuLabel::NewTab, language))
-                .with_shortcut(format!("{}T", mod_prefix())),
-            MenuItem::action("browser_menu_new_private_tab", browser_menu_label(BrowserMenuLabel::NewPrivateTab, language))
-                .with_shortcut(format!("{}Shift+N", mod_prefix())),
+            MenuItem::action(
+                "browser_menu_new_tab",
+                browser_menu_label(BrowserMenuLabel::NewTab, language),
+            )
+            .with_shortcut(format!("{}T", mod_prefix())),
+            MenuItem::action(
+                "browser_menu_new_private_tab",
+                browser_menu_label(BrowserMenuLabel::NewPrivateTab, language),
+            )
+            .with_shortcut(format!("{}Shift+N", mod_prefix())),
             MenuItem::separator(),
             MenuItem::action(
                 "browser_menu_reload_all",
@@ -1971,10 +1968,16 @@ impl BrowserApp {
             MenuItem::separator(),
             MenuItem::segmented("browser_menu_zoom", zoom_items),
             MenuItem::separator(),
-            MenuItem::action("browser_menu_about", browser_menu_label(BrowserMenuLabel::AboutBrowser, language)),
+            MenuItem::action(
+                "browser_menu_about",
+                browser_menu_label(BrowserMenuLabel::AboutBrowser, language),
+            ),
             MenuItem::separator(),
-            MenuItem::action("browser_menu_settings", browser_menu_label(BrowserMenuLabel::Settings, language))
-                .with_shortcut(format!("{},", mod_prefix())),
+            MenuItem::action(
+                "browser_menu_settings",
+                browser_menu_label(BrowserMenuLabel::Settings, language),
+            )
+            .with_shortcut(format!("{},", mod_prefix())),
         ];
         // 贴右/下缘翻转（T6-I2），几何与渲染/命中测试同源；菜单打开即清除
         // 链接悬停状态栏（T6-I7）。
@@ -2016,20 +2019,18 @@ impl BrowserApp {
         let language = UiLanguage::detect_from_env();
 
         // 取当前标签页 URL → Origin，查询真实权限状态。
-        let current_url: Option<String> = self
-            .shell
-            .active_tab()
-            .and_then(|t| t.url())
-            .map(|u| u.to_string());
-        let permissions: Vec<(zero_security::permission::PermissionName, zero_security::permission::PermissionState)> =
-            if let Some(url_str) = current_url.as_deref() {
-                match zero_security::origin::Origin::parse(url_str) {
-                    Ok(origin) => self.permissions.get_all_for_origin(&origin),
-                    Err(_) => Vec::new(),
-                }
-            } else {
-                Vec::new()
-            };
+        let current_url: Option<String> = self.shell.active_tab().and_then(|t| t.url()).map(|u| u.to_string());
+        let permissions: Vec<(
+            zero_security::permission::PermissionName,
+            zero_security::permission::PermissionState,
+        )> = if let Some(url_str) = current_url.as_deref() {
+            match zero_security::origin::Origin::parse(url_str) {
+                Ok(origin) => self.permissions.get_all_for_origin(&origin),
+                Err(_) => Vec::new(),
+            }
+        } else {
+            Vec::new()
+        };
 
         let items: Vec<MenuItem> = if permissions.is_empty() {
             vec![MenuItem::action_disabled(
@@ -2100,11 +2101,7 @@ impl BrowserApp {
         let s = self.scale_factor;
         let (slot_x, slot_y, _slot_w, slot_h) = self.address_bar_leading_slot_rect();
         let language = UiLanguage::detect_from_env();
-        let page_kind = Self::address_bar_page_kind(
-            self.shell
-                .active_tab()
-                .and_then(|tab| tab.url()),
-        );
+        let page_kind = Self::address_bar_page_kind(self.shell.active_tab().and_then(|tab| tab.url()));
         let (protocol_label, bookmark_label, cookie_label) = match language {
             UiLanguage::ZhCn => (
                 match page_kind {
@@ -2150,11 +2147,7 @@ impl BrowserApp {
         ];
 
         // 贴左/下缘翻转（与 show_site_permissions_menu 同一几何策略）。
-        let (menu_x, menu_y) = self.flipped_menu_origin(
-            slot_x as f64,
-            (slot_y + slot_h + 4.0 * s) as f64,
-            &items,
-        );
+        let (menu_x, menu_y) = self.flipped_menu_origin(slot_x as f64, (slot_y + slot_h + 4.0 * s) as f64, &items);
         self.context_menu = ContextMenuState {
             visible: true,
             context_type: ContextType::Page,
@@ -2237,10 +2230,8 @@ impl BrowserApp {
             MenuItem::action("tab_close", tab_menu_label(TabMenuLabel::Close, language))
                 .with_shortcut(format!("{}W", mod_prefix())),
             {
-                let mut item = MenuItem::action(
-                    "tab_close_others",
-                    tab_menu_label(TabMenuLabel::CloseOthers, language),
-                );
+                let mut item =
+                    MenuItem::action("tab_close_others", tab_menu_label(TabMenuLabel::CloseOthers, language));
                 item.set_enabled(can_close_others);
                 item
             },
@@ -2323,14 +2314,10 @@ impl BrowserApp {
         self.autocomplete.clear();
         self.needs_redraw = true;
     }
-
 }
 
 /// 权限名称的本地化标签（用于站点权限菜单展示）。
-fn permission_label(
-    name: &zero_security::permission::PermissionName,
-    language: UiLanguage,
-) -> &'static str {
+fn permission_label(name: &zero_security::permission::PermissionName, language: UiLanguage) -> &'static str {
     use zero_security::permission::PermissionName::*;
     match (name, language) {
         (Camera, UiLanguage::ZhCn) => "摄像头",

@@ -734,7 +734,7 @@ fn custom_window_frame_border_on_wayland_when_not_maximized() {
     );
 }
 
-/// 全屏状态切换应触发重绘，且 macOS 全屏时标签栏左侧 traffic light 留白应消失。
+/// 全屏状态切换应触发重绘，且 macOS 全屏时侧栏顶部 traffic light 留白应消失。
 #[test]
 fn fullscreen_toggle_updates_state_and_leading_inset() {
     let mut app = BrowserApp::new(RenderMode::Cpu);
@@ -742,8 +742,9 @@ fn fullscreen_toggle_updates_state_and_leading_inset() {
 
     app.set_window_fullscreen(true);
     assert!(app.window_is_fullscreen_for_test());
-    // macOS 全屏时不应为 traffic lights 预留留白
-    assert_eq!(app.tab_bar_leading_inset(), 0.0);
+    // macOS 全屏时不应为 traffic lights 预留侧栏顶部留白（本测试平台非 macOS，
+    // 恒为 0；macOS 上全屏 false 时为 SIDEBAR_TOP_INSET_MACOS）。
+    assert_eq!(app.sidebar_top_inset_for(1.0), 0.0);
 
     app.set_window_fullscreen(false);
     assert!(!app.window_is_fullscreen_for_test());
@@ -3169,7 +3170,7 @@ fn open_settings_page_loads_in_webview() {
 #[test]
 fn welcome_page_has_bilingual_content_and_links() {
     assert!(pages::WELCOME_HTML.contains("Welcome · 欢迎"));
-    assert!(pages::WELCOME_HTML.contains("Built different"));
+    assert!(pages::WELCOME_HTML.contains("欢迎回来"));
     assert!(pages::WELCOME_HTML.contains("href=\"https://example.com\""));
     assert!(pages::WELCOME_HTML.contains("prefers-color-scheme: dark"));
 }
@@ -4534,11 +4535,11 @@ fn refresh_button_click_stops_loading_when_loading() {
     app.shell.refresh();
     assert!(app.shell.active_tab().unwrap().is_loading());
 
-    // 计算刷新按钮中心坐标（导航区第 3 个按钮，index 2）
+    // 计算刷新按钮中心坐标（导航区第 4 个按钮，index 3；第 0 位为侧栏切换）
     let s = app.scale_factor;
     let nav_btn_w = layout::NAV_BUTTON_WIDTH * s;
     let refresh_btn_cx =
-        app.sidebar_width_for(s) + (layout::NAV_SECTION_LEADING_PAD + nav_btn_w * 2.0 + nav_btn_w / 2.0);
+        app.sidebar_width_for(s) + (layout::NAV_SECTION_LEADING_PAD + nav_btn_w * 3.0 + nav_btn_w / 2.0);
     let btn_cy = (layout::TOP_BAR_HEIGHT * s) / 2.0;
 
     app.handle_mouse_click(refresh_btn_cx as f64, btn_cy as f64, true, "Left");
@@ -7515,15 +7516,14 @@ fn sidebar_row_click_switches_active_tab() {
     app.handle_mouse_click(cx, cy, false, "Left");
     assert_eq!(app.shell.active_tab_id(), Some(first), "点击首行应切回第一个标签");
 
-    // 行间空白（首行与「新建标签页」行之间）：不切换、不新建。
-    let (ny, _, _, _) = app.new_tab_row_rect_for_test().expect("new tab row");
-    let blank_y = (((row_y + row_h) + ny) * 0.5) as f64;
+    // 侧栏空白（行列表下方的 flex spacer 区域）：不切换、不新建、可拖窗口。
+    let blank_y = 750.0f64.min((app.physical_size.1 as f64) - 60.0);
     let active_before = app.shell.active_tab_id();
     let count_before = app.shell.tab_count();
     app.handle_mouse_click(cx, blank_y, true, "Left");
     app.handle_mouse_click(cx, blank_y, false, "Left");
-    assert_eq!(app.shell.active_tab_id(), active_before, "行间空白不应切换标签");
-    assert_eq!(app.shell.tab_count(), count_before, "行间空白不应新建标签");
+    assert_eq!(app.shell.active_tab_id(), active_before, "侧栏空白不应切换标签");
+    assert_eq!(app.shell.tab_count(), count_before, "侧栏空白不应新建标签");
 }
 
 /// 侧栏 close 渐进披露：active 行 close 命中生效；非活动行不渲染 close
@@ -7680,11 +7680,11 @@ fn sidebar_collapse_switches_to_icon_rail_and_back() {
     let _ = app.build_scene_for_test(1024, 768);
     let active = app.shell.active_tab_id().unwrap();
     let (row_y, row_h) = app.tab_layout_rect_for_test(active).expect("collapsed row layout");
-    assert!(row_h > 0.0 && row_y >= 0.0, "收缩态行仍应落在视口内（y={row_y} h={row_h}）");
     assert!(
-        app.sidebar_row_title_truncated(active),
-        "收缩态行 tooltip 候选应恒为真"
+        row_h > 0.0 && row_y >= 0.0,
+        "收缩态行仍应落在视口内（y={row_y} h={row_h}）"
     );
+    assert!(app.sidebar_row_title_truncated(active), "收缩态行 tooltip 候选应恒为真");
 
     app.toggle_sidebar();
     assert_eq!(app.sidebar_width_for(1.0), layout::SIDEBAR_WIDTH);

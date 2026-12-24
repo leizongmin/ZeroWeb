@@ -834,11 +834,11 @@ impl BrowserApp {
         is_wayland() || cfg!(target_os = "windows")
     }
 
-    /// macOS 一体化标题栏（系统 traffic lights 与标签栏同排）。
-    /// 全屏时 traffic lights 移走，无需为它们预留左侧留白。
-    pub fn tab_bar_leading_inset(&self) -> f32 {
+    /// macOS 一体化标题栏：侧栏顶部为 traffic lights 预留垂直留白（纵向侧栏下
+    /// 交通灯位于窗口左上、覆盖侧栏首行区域）。全屏时 traffic lights 移走，不预留。
+    pub fn sidebar_top_inset_for(&self, scale: f32) -> f32 {
         if uses_unified_titlebar() && !self.window_is_fullscreen {
-            layout::MACOS_TRAFFIC_LIGHT_INSET
+            layout::SIDEBAR_TOP_INSET_MACOS * scale
         } else {
             0.0
         }
