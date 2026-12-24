@@ -2924,8 +2924,50 @@ pub fn register_dom_callbacks(
         Box::new(move |args| {
             let elem_sel = args.first().map(String::from).unwrap_or_default();
             let sel = args.get(1).map(String::from).unwrap_or_default();
+            // OPTIMIZATION：同视图代际下重复的子树 querySelectorAll（bilibili 装载期
+            // `head.getElementsByTagName('meta')` 的 308 次探测占 50ms）按
+            // (视图键, elem_sel, sel) 记忆；键与 178 attr_fresh 视图同源
+            // （dom_arc/mut_arc/count/drain_gen/view_gen/applied），任一变化即整体换代，
+            // 结果与现算逐字节一致。
+            let count = m.lock().unwrap_or_else(|e| e.into_inner()).len();
+            let drain_gen = MUT_DRAIN_GEN.load(Ordering::Relaxed);
+            let view_gen = DOM_VIEW_GEN.load(Ordering::Relaxed);
+            let applied = MUT_APPLIED_CURSOR.with(|cursor| cursor.get());
+            let mut hit: Option<String> = None;
+            SUB_QUERY_ALL_MEMO.with(|slot| {
+                let mut guard = slot.borrow_mut();
+                let fresh = guard.as_ref().is_some_and(|(k, _)| {
+                    Arc::ptr_eq(&k.0, &html)
+                        && Arc::ptr_eq(&k.1, &m)
+                        && k.2 == count
+                        && k.3 == drain_gen
+                        && k.4 == view_gen
+                        && k.5 == applied
+                });
+                if !fresh {
+                    *guard = Some((
+                        (Arc::clone(&html), Arc::clone(&m), count, drain_gen, view_gen, applied),
+                        std::collections::HashMap::new(),
+                    ));
+                }
+                if let Some((_, map)) = guard.as_ref() {
+                    hit = map.get(&elem_sel).and_then(|inner| inner.get(&sel)).cloned();
+                }
+            });
+            if let Some(v) = hit {
+                return v;
+            }
             // k353：attr_fresh 同上（qSA 子树通道与 qS 子树通道视图一致）。
-            with_query_view_doc_attr_fresh(&html, &m, |doc, _| query_all_in_subtree_doc(doc, &elem_sel, &sel))
+            let value =
+                with_query_view_doc_attr_fresh(&html, &m, |doc, _| query_all_in_subtree_doc(doc, &elem_sel, &sel));
+            SUB_QUERY_ALL_MEMO.with(|slot| {
+                if let Some((_, map)) = slot.borrow_mut().as_mut() {
+                    map.entry(elem_sel.clone())
+                        .or_default()
+                        .insert(sel.clone(), value.clone());
+                }
+            });
+            value
         }),
     );
 
@@ -8233,6 +8275,23 @@ thread_local! {
     static TAG_MEMO: std::cell::RefCell<
         Option<((Arc<std::sync::Mutex<String>>, Arc<std::sync::Mutex<Vec<DomMutation>>>, usize, usize, usize), std::collections::HashMap<String, String>)>,
     > = const { std::cell::RefCell::new(None) };
+
+    /// [`__zw_query_all_sub`] 视图代际子树查询备忘：`(视图键, elem_sel→sel→结果)`。
+    /// 键 = `(dom_arc, mut_arc, count, drain_gen, view_gen, applied)`（与 TAG_MEMO 同
+    /// 恒等式 + 已应用游标）；任一变化即整表作废，单槽有界。
+    static SUB_QUERY_ALL_MEMO: std::cell::RefCell<
+        Option<(
+            (
+                Arc<std::sync::Mutex<String>>,
+                Arc<std::sync::Mutex<Vec<DomMutation>>>,
+                usize,
+                usize,
+                usize,
+                usize,
+            ),
+            std::collections::HashMap<String, std::collections::HashMap<String, String>>,
+        )>,
+    > = const { RefCell::new(None) };
 }
 
 // `__zw_get_attr_lw` / `__zw_has_attr_lw` 共享热路径备忘（OP-139，T87 bilibili 归因：

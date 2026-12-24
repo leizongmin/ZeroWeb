@@ -238,3 +238,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 
 - `compute_styles_for_doc_full` 每次全量重建调用 `memoized_external_sheet` 取解析表后，`collect_stylesheets_with_parsed_external` 经 `pre_parsed: Option<&Stylesheet>` 在 `parse_sheets_with_doc_mixins` 再 `sheet.clone()` 一次（2451 规则 AST 双份深拷贝）；外链结构化条目在场时 collector 走条目交错装配并忽略 blob 预解析表，该克隆完全无用。
 - 改 `collect_stylesheets_with_parsed_external` / `parse_sheets_with_doc_mixins` 接收 `Option<Stylesheet>` 所有权，预解析表直接 move 入输出；`memoized_external_sheet` 在 `active_external_css_entries()` 非空时直接返 `None`，跳过无用 AST 克隆。`zero-engine --lib mixin` 10 项通过；5.2 秒探针（els 928）宿主总回调 906.8ms（gCS 173.5ms、gBCR 188.8ms，较上一同量级探针 921.6ms / 175.9ms / 195.5ms）。
+
+## 追加：子树 querySelectorAll 视图代际备忘
+
+- 探针细分（`__zw_query_all_sub` detail）显示 304 次调用 42.7ms 中 252 次（后一轮 308 次 50.3ms）是同一 `head >> meta` 子树查询（`head.getElementsByTagName('meta')` 路径反复扫描 head 子树）。
+- 新增 `SUB_QUERY_ALL_MEMO`：键 = `(dom_arc, mut_arc, count, drain_gen, view_gen, applied)` + `elem_sel`/`sel` 二层表（与 `TAG_MEMO` 同视图恒等式 + 已应用游标）；同视图代际重复子树查询直接返回记忆串，键变即整表作废，不跨 pending 污染。
+- 验证：`zero-engine --lib query_all` 3 项通过；5.2 秒探针（els 927）`__zw_query_all_sub` 312 次 21.3ms（对照前次 304 次 42.7ms，减少约 21ms；该轮 gBCR 波动放大，宿主总回调不作同量级横比）。
