@@ -17084,11 +17084,15 @@
       return this._rootMargins.map(function(m) { return m.val + (m.pct ? '%' : 'px'); }).join(' ');
     }, enumerable: true, configurable: true });
   // 计算单个 target 的 intersection 数据（rect / ratio / isIntersecting）。
-  globalThis.IntersectionObserver.prototype._compute = function(id) {
+  // OPTIMIZATION：`_rootBase` 由 `_schedule` 每次派发预读一次传入——旧实现每 target
+  // 重读 root rect（rootSel 时逐 target 付一次 gBCR host 往返；默认 root 时逐元素
+  // innerWidth/innerHeight 读）。同一派发微任务内 DOM/布局不可变，root rect 恒同值。
+  globalThis.IntersectionObserver.prototype._compute = function(id, _rootBase) {
     var t = this._targets[id];
     if (!t) return null;
     var sel = t.proxy.__zwSelector;
-    var rootRect = this._rootSel
+    var rootRect = _rootBase !== undefined ? _rootBase
+      : this._rootSel
       ? _io_rectFromSel(this._rootSel)
       : { x: 0, y: 0, w: globalThis.innerWidth | 0, h: globalThis.innerHeight | 0 };
     // root == target（event-loop-spec M1 切片 3c）：spec skip-to-step-11 臂——intersection
@@ -17137,6 +17141,11 @@
     var self = this;
     _defer(function() {
       self._scheduled = false;
+      // OPTIMIZATION：root rect 每派发预读一次（同微任务内 DOM/布局不可变），逐
+      // target 传入 `_compute`——旧实现每 target 一次 gBCR/innerWidth 读。
+      var _ioRootBase = self._rootSel
+        ? _io_rectFromSel(self._rootSel)
+        : { x: 0, y: 0, w: globalThis.innerWidth | 0, h: globalThis.innerHeight | 0 };
       var entries = [];
       for (var id in self._targets) {
         var _t = self._targets[id];
@@ -17147,7 +17156,7 @@
         var _od = null;
         try { _od = _t.proxy.ownerDocument; } catch (_eOd) {}
         if (_od && _od !== globalThis.document) continue;
-        var c = self._compute(id);
+        var c = self._compute(id, _ioRootBase);
         if (!c) continue;
         var index = self._thresholdIndex(c.ratio, c.isIntersecting);
         if (self._crossed(id, index, c.isIntersecting)) {

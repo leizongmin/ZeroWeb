@@ -478,4 +478,11 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 归因结论：~1.5s「页面 JS」= ①页面 bundle 自身执行（Chrome 同样支付）；②**每次 DOM 操作的 shim 代理陷阱/过滤税**（`_zwFilterByTagNameNS`、`_zwTrapGetBodyRef`、get/set 陷阱、IO shim 每 target 逐个 gBCR）——这是与 Chrome 差距中可优化部分；③timer/fetch 异步续体 glue。code-creation 名内 `:A:B` 位置语义未解（与装配行号/脚本 id 均不符），函数名级已足够定位下一轮优化面：元素代理 `get` 陷阱与 `_zwTrapGetBodyRef` 回落链、`_zwFilterByTagNameNS` 主循环（payload 表命中时仍逐元素 4 项代际比较 + 2 次 `map.has`）、IO `_compute` 每 target 重读 root rect。
 - 工具化沉淀：`ZW_V8_FLAGS` 直透 V8 flags 已可用；`--log-api`/采样密度调参在本 v8 crate 构建无效，后续函数级计时须走 shim/绑定侧 env 门控计数器（勿再依赖 `--prof` 采样密度）。
 
+## 追加：IO root rect 每派发一次与 gETB 主循环代际校验外提
+
+- 按上轮函数名级归因落地两项低风险 shim 税优化：① `IntersectionObserver._compute` 增加可选 `_rootBase` 参数，`_schedule` 每次派发微任务预读 root rect 一次逐 target 传入（同微任务内 DOM/布局不可变；旧实现每 target 一次 gBCR/innerWidth 读，rootSel 观察器逐 target 付 host 往返）；② `_zwFilterByTagNameNS` 主循环的 payload 表代际校验（逐元素 4 项比较 ×2 表 + `typeof` 函数读，采样 62 tick 主税）外提为批前单次 `_fCacheOk` 布尔，失效时逐元素回落 proxy 读语义不变。元素代理 `get` 陷阱已经 T79/刀k233 多轮优化（内部键顶部短路、per-proxy 方法 memo、收养版本号缓存），本轮不动。
+- 验证：`zero-engine --lib get_elements_by_tag_name` 7 项、`live_collection` 4 项、`intersection` 5 项通过；shim 装配 + `node --check` 通过；`cargo fmt --all -- --check` 通过；release 重建通过。`probe_pre` 单轮（els 2240）gBCR 224.8ms/145 与基线同带——bilibili IO 用默认 viewport root，③ 的 rootSel 收益在其页面不显现，JS 内循环收益不进宿主回调统计。
+- 基准 A/B（文件交换法，不用 stash）：新代码两批 6 样本 3832–4126（中位 ~4061），旧代码同窗口批 4032/4039/4117（中位 4039）——高段为环境漂移（DCL 501–549 稳定、req 179–203 同涨），改动无回归亦无可测 loadMs 收益；两项为逻辑严格减负，WPT 导入面（gETB 家族/IO rootMargin 等 16 项）全绿兜底。元素代理陷阱税（~78 tick）留待 env 门控计数器量化后再动。
+
+
 

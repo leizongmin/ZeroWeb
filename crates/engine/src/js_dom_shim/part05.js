@@ -28831,6 +28831,17 @@
     var out = [];
     // ns 惰性读：仅 nsWant==='*' 以外的 NS 变体与非 NS 分支需要 ns（isHtml 折叠）。
     var needNs = !(nsMode && nsWant === '*');
+    // OPTIMIZATION：payload 表代际校验原为逐元素 4 项比较 ×2 表 + typeof 函数读
+    //（bilibili gETB 主循环采样 62 tick 主税）——批前算一次布尔，循环内只查表。
+    // 失效语义不变：`_fCacheOk` false 时逐元素回落 proxy 读（现状行为）。
+    var _fCacheOk = false;
+    if (_zwTagCache && _zwSelNsCache) {
+      var _fGen = (typeof _zwApplyGeneration === 'function' ? _zwApplyGeneration() : 0);
+      _fCacheOk = _zwTagCache.gen === _fGen && _zwTagCache.added === _zwPAGen
+          && _zwTagCache.removed === _zwPendingRemoved.length
+          && _zwSelNsCache.gen === _fGen && _zwSelNsCache.added === _zwPAGen
+          && _zwSelNsCache.removed === _zwPendingRemoved.length;
+    }
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
       // s433（html-semantics）：nodeType 过滤改**身份判定**——_makeProxy/_wrapHandle
@@ -28867,16 +28878,10 @@
       try { _fSel = _fS || null; } catch (_eFs) { _fSel = null; }
       var _fTag = null;
       var _fNs = null;
-      if (_fSel != null && _zwTagCache && _zwSelNsCache) {
-        var _fGen = (typeof _zwApplyGeneration === 'function' ? _zwApplyGeneration() : 0);
-        if (_zwTagCache.gen === _fGen && _zwTagCache.added === _zwPAGen
-            && _zwTagCache.removed === _zwPendingRemoved.length
-            && _zwSelNsCache.gen === _fGen && _zwSelNsCache.added === _zwPAGen
-            && _zwSelNsCache.removed === _zwPendingRemoved.length) {
-          if (_zwTagCache.map.has(_fSel) && _zwSelNsCache.map.has(_fSel)) {
-            _fTag = _zwTagCache.map.get(_fSel);
-            _fNs = _zwSelNsCache.map.get(_fSel);
-          }
+      if (_fSel != null && _fCacheOk) {
+        if (_zwTagCache.map.has(_fSel) && _zwSelNsCache.map.has(_fSel)) {
+          _fTag = _zwTagCache.map.get(_fSel);
+          _fNs = _zwSelNsCache.map.get(_fSel);
         }
       }
       var ns = null;
